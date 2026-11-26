@@ -174,7 +174,9 @@ impl Run {
                     self.control.person = Some(kind);
                     self.control.end(NotRunReason::Stopped, self.now);
                 }
-                if matches!(self.pending, Pending::Wait { .. }) {
+                // A person line's wait is withdrawn as a wait is (FX-ASK1): a stop does not wait
+                // for a person's answer.
+                if matches!(self.pending, Pending::Wait { .. } | Pending::Person { .. }) {
                     self.pending = Pending::Nothing;
                 }
             }
@@ -188,7 +190,7 @@ impl Run {
                     return Err(unexpected("pause already requested"));
                 }
                 self.control.pause_requested = true;
-                if matches!(self.pending, Pending::Wait { .. }) {
+                if matches!(self.pending, Pending::Wait { .. } | Pending::Person { .. }) {
                     self.pending = Pending::Nothing;
                 }
             }
@@ -204,7 +206,7 @@ impl Run {
                 if let Some(session) = &mut self.session {
                     session.pause_at = None;
                 }
-                if matches!(self.pending, Pending::Wait { .. }) {
+                if matches!(self.pending, Pending::Wait { .. } | Pending::Person { .. }) {
                     self.pending = Pending::Nothing;
                 }
                 out.push(Effect::Record(EventBody::Pause(PauseEvent {
@@ -454,7 +456,7 @@ impl Run {
             let at = after(self.now, cx.config.call_deadline_ms)?;
             self.control.cancel_at = Some(at);
             out.push(Effect::Safety(SafetyEffect::WakeAt { at }));
-        } else if matches!(self.pending, Pending::Wait { .. }) {
+        } else if matches!(self.pending, Pending::Wait { .. } | Pending::Person { .. }) {
             self.pending = Pending::Nothing;
         }
         Ok(())

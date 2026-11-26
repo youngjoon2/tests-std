@@ -33,7 +33,15 @@ fn lines_of_node(node: &PlanNode) -> u64 {
         | PlanNodeKind::WaitUntil { .. }
         | PlanNodeKind::Let { .. }
         | PlanNodeKind::Stop { .. }
-        | PlanNodeKind::Attach { .. } => 1,
+        | PlanNodeKind::Attach { .. }
+        | PlanNodeKind::Operator { .. } => 1,
+        // An `ask` writes its `ask` line and its verdict line (FX-ASK1, judgment C3), when the
+        // plan holds its text; a text a run fills in may hold no value, and then only the
+        // verdict line (an error) is written.
+        PlanNodeKind::Ask { text } => match text {
+            PlanValue::Literal(_) | PlanValue::Default(_) | PlanValue::Dut { .. } => 2,
+            _ => 1,
+        },
         PlanNodeKind::Window(window) => windows(std::slice::from_ref(window)),
         PlanNodeKind::Step(step) => lines_of(&step.nodes),
         PlanNodeKind::Call(call) => lines_of(&call.nodes).saturating_add(windows(&call.windows)),

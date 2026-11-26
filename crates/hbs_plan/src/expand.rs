@@ -9,7 +9,7 @@ use hbs_catalog::{
 };
 use hbs_catalog::{GroupCommandError, group_command};
 use hbs_schema::{Diagnostic, DiagnosticData, Name, ScopeSeg, Severity, TypeName, ValueType};
-use hbs_script::{Call, Node, NodeKind, ValueExpr};
+use hbs_script::{Call, Node, NodeKind, PersonKeyword, ValueExpr};
 use hbs_text::ByteRange;
 
 use crate::action::written_arguments;
@@ -78,6 +78,16 @@ fn holds_step(node: &Node) -> bool {
     node.children
         .iter()
         .any(|child| matches!(child.kind, NodeKind::Step(_)) || holds_step(child))
+}
+
+/// The first person line (`ask`, `operator`) of the node's subtree, in line order (package
+/// FX-ASK1). The groups its `call` lines name are looked at when they are expanded.
+fn first_person(node: &Node) -> Option<PersonKeyword> {
+    node.children.iter().find_map(|child| match &child.kind {
+        NodeKind::Ask(_) => Some(PersonKeyword::Ask),
+        NodeKind::Operator(_) => Some(PersonKeyword::Operator),
+        _ => first_person(child),
+    })
 }
 
 /// The end of the last line of a node's subtree.
@@ -563,6 +573,12 @@ impl<'a> Binder<'a> {
             self.report(ctx, PlanKind::StepInStep, node.range);
             return None;
         }
+        // Package FX-ASK1: a group with a person line, called while a watch is armed, is
+        // refused on the call line as the line itself would be in the body.
+        if let Some(person) = first_person(target.group.node).filter(|_| ctx.watched) {
+            self.report(ctx, crate::bind::while_watching(person), node.range);
+            return None;
+        }
         let Some(def) = self.definition(&target) else {
             if let Some(used) = self.used.get_mut(target.group.file) {
                 *used = true;
@@ -589,6 +605,7 @@ impl<'a> Binder<'a> {
             roles: Roles::Group(roles.clone()),
             check,
             in_step: ctx.in_step,
+            watched: ctx.watched,
             loops: ctx.loops,
             calls: ctx.calls.iter().copied().chain([key]).collect(),
             floor: mark,

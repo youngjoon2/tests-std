@@ -63,6 +63,13 @@ fn inconclusive(reason: InconclusiveReason) -> &'static str {
             crate::presentation::label("Insufficient samples", "표본 부족")
         }
         InconclusiveReason::WeakOrigin => crate::presentation::label("Weak evidence", "약한 근거"),
+        // The person lines (record version 4, FX-ASK1): the fixed words of ux 3.
+        InconclusiveReason::NoOperator => {
+            StatusWord::NoOperator.text(crate::presentation::language())
+        }
+        InconclusiveReason::OperatorTimeout => {
+            StatusWord::OperatorDidNotAnswerInTime.text(crate::presentation::language())
+        }
         other => unreachable!("no word for the reason {other:?} in hbs_cli.md 7.2"),
     }
 }
@@ -78,6 +85,10 @@ pub(crate) fn not_evaluated_in(lang: Language, reason: NotEvaluatedReason) -> &'
     match reason {
         NotEvaluatedReason::EarlierFailure => lang.label("Previous failure", "앞의 실패"),
         NotEvaluatedReason::EarlierError => lang.label("Previous error", "앞의 오류"),
+        // The lines an `operator` without an answer cut (record version 4, FX-ASK1): the word of
+        // its cut, the fixed words of ux 3 (7.9).
+        NotEvaluatedReason::NoOperator => StatusWord::NoOperator.text(lang),
+        NotEvaluatedReason::OperatorTimeout => StatusWord::OperatorDidNotAnswerInTime.text(lang),
         other => match NotRunReason::of_cut_line(other).and_then(|end| end_word_in(lang, end)) {
             Some(word) => word,
             None => unreachable!("no word for the reason {other:?} in hbs_cli.md 7.2"),
@@ -526,6 +537,7 @@ mod tests {
             file_setup_failed: false,
             stopped: None,
             cut_by: None,
+            operator_cut: None,
         }
     }
 

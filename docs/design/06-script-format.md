@@ -39,7 +39,7 @@ test 전원을 넣으면 부팅한다
 - 줄 머리의 탭은 파일당 진단 하나와 일괄 수정으로 처리한다.
 - 토큰은 ASCII 공백으로만 나눈다. 토큰 사이의 탭, 줄바꿈 없는 공백(U+00A0), 전각 공백(U+3000), 둥근 따옴표는 진단과 수정이 붙는다. 따옴표 안과 제목 안은 예외다.
 - 줄의 첫 토큰은 키워드이거나 `역할.명령`이다. 사용자가 지은 이름이 줄 머리에 오지 않는다. 그래서 키워드 오타는 카탈로그 없이도 오타로 잡힌다. 예외는 명령 줄 아래의 인자 줄(`이름=값`)뿐이다.
-- 키워드는 문맥으로만 예약된다. 줄 머리 키워드: `hbt uses import group param test about id tags duts needs on watch setup teardown step within expect always never wait let call start stop attach repeat for in`. 줄 안의 정해진 자리에만 오는 낱말: `until timeout each in as for full needs fail contains matches then`. 그 밖의 자리에서는 이름으로 써도 된다(`probe.wait_halt timeout=5s`).
+- 키워드는 문맥으로만 예약된다. 줄 머리 키워드: `hbt uses import group param test about id tags duts needs on watch setup teardown step within expect always never wait let call start stop attach repeat for in`. 사람의 줄의 머리 키워드 둘도 줄 머리 키워드다: `ask operator`([ADR 0043](../adr/0043-operator-lines-and-ai-turns.md)). 줄 안의 정해진 자리에만 오는 낱말: `until timeout each in as for full needs fail contains matches then`. 그 밖의 자리에서는 이름으로 써도 된다(`probe.wait_halt timeout=5s`).
 - 이름은 `[A-Za-z_][A-Za-z0-9_]*`이고 대소문자를 가린다(`KL30` 가능). 역할, 그룹, 인자, 핸들, 태그, 기능 표지, DUT 프로필, 레일, 변수의 이름이 모두 이 규칙을 따른다. 팩의 것은 점으로 한정한다(`acme.adc_read`).
 - `test`, `step`, `about` 뒤는 줄 끝까지 그대로 제목이나 설명이다. 어느 언어로 써도 된다. 이 줄에서는 `#`도 글자다. `about`은 여러 줄로 반복해 쓸 수 있다.
 - 그 밖의 줄에서 `#`은 줄 머리 또는 공백 뒤에서 주석을 시작한다(따옴표 밖).
@@ -177,12 +177,16 @@ values  = value { "," value }
 | `watch always C`, `watch never C` | 테스트 머리 | setup 뒤부터 teardown 전까지 배경에서 본다 | 위반 시각을 기록하고 실패, 정리로 간다 |
 | `start … as h`, `stop h`, `attach h` | 어디나 | 자원을 잡는다, 놓는다, 산출물을 결과에 붙인다 | 시작하지 못한 핸들은 "시작되지 않음"으로 기록하고 넘어간다 |
 | `repeat N`, `for each` | 본문, step, 그룹 | 본문을 반복한다 | 안쪽 줄의 규칙대로 |
+| `ask "질문"` | 본문, step, 준비, 정리, 그룹. 창 안과 `watch`가 무장된 동안은 아니다 | 판정하는 줄이다. 사람에게 묻고 답을 기다린다. 예이면 통과, 아니오이면 실패다 | 물을 사람이 없으면 판정 불가(운영자 없음), 기다림의 한계가 지나면 판정 불가(운영자 응답 시간 넘김) |
+| `operator "지시"` | `ask`와 같다 | 판정하는 줄이 아니다. 사람에게 지시를 보이고, 사람이 확인할 때까지 기다린 뒤 다음 줄로 간다 | 물을 사람이 없거나 한계가 지나면 그 테스트를 거기서 끊는다. 테스트는 판정 불가이고 이유는 `ask`와 같다. 남은 판정 줄은 미평가(그 이유)이고 정리는 돈다 |
 
 문맥이 결과의 종류를 정한다. 본문에서는 실패다. `setup` 안에서는 무엇이든 오류(준비 실패)다. `teardown` 안에서는 "정리 실패"라는 별도 결과이고, 계속 진행하며, 판정을 고쳐 쓰지 않는다. 빈 `within`과 빈 `step`, `always … for`, 창 밖에서 사건을 기대하는 줄은 오류다.
 
+**사람의 줄.** `ask`와 `operator`의 질문과 지시는 따옴표 글 하나다. `$` 참조를 쓰면 그 자리의 값으로 풀어 보인다(글 인자의 규칙과 같다). `within` 창 안과 `watch`가 무장된 동안(`watch`가 있는 테스트의 본문과 거기서 부른 그룹)에는 쓰지 않는다. 정적 검사의 오류이고 이유가 보인다(`ask-in-window`, `operator-in-window`, `ask-while-watching`, `operator-while-watching`). 사람에게 물을 통로가 없는 실행(명령줄 `hbs run`, 무인 허가 실행, 앱이 통로를 열기 전의 엔진)에서는 위 표의 "물을 사람이 없으면"이 된다. 기다림의 한계와 시간은 [7장](07-engine.md)과 [8장](08-debugging.md)이다. 물음, 지시, 답(예, 아니오, 확인, 없음, 시간 넘김)과 그 시각(엔진 시계)이 기록에 남고, 답한 사람의 신원은 적지 않는다. 코드 명령이 사람에게 묻는 호스트 콜백은 없다([ADR 0043](../adr/0043-operator-lines-and-ai-turns.md)).
+
 ## 6.7 판정과 실패 처리
 
-- **판정.** 통과 / 실패 / 판정 불가(이유) / 미평가(이유) / 오류 / 건너뜀(이유) / 중단 / 판정 없음. 부모는 자식 가운데 가장 무거운 것을 따른다(중단, 오류, 실패, 판정 불가, 통과 순). 끝까지 돌았지만 판정 줄이 하나도 없는 테스트는 "판정 없음"이다. 통과가 아니다.
+- **판정.** 통과 / 실패 / 판정 불가(이유) / 미평가(이유) / 오류 / 건너뜀(이유) / 중단 / 판정 없음. 부모는 자식 가운데 가장 무거운 것을 따른다(중단, 오류, 실패, 판정 불가, 통과 순). 끝까지 돌았지만 판정 줄이 하나도 없는 테스트는 "판정 없음"이다. 통과가 아니다. `ask`는 판정 줄이고 그 값의 출처는 "사람의 답"이다. `operator`는 판정 줄이 아니다. `operator`가 끊은 테스트는 판정 불가(운영자 없음 또는 운영자 응답 시간 넘김)다. 테스트의 `setup` 안의 `ask`에 답이 없으면(물을 사람이 없거나 한계가 지나면) 준비 실패가 아니다: `operator`처럼 그 테스트를 끊고, 테스트는 판정 불가(같은 이유), 남은 판정 줄은 미평가(그 이유)이고 정리는 돈다. 무인 실행에서 사람의 줄이 든 테스트는 판정 불가로 남는다. `setup`의 `ask`에 "아니오"라고 답하면 준비 실패다. 보고서(JUnit, CSV)의 근거 줄은 테스트에 그 판정을 처음 준 줄이다. `operator`가 끊은 테스트에서 그 앞에 같은 판정의 줄이 없으면 근거 줄은 끊은 `operator` 줄이고, 관측은 답(없음, 시간 넘김), 출처는 "사람의 답"이다.
 - **한 창 안의 줄은 함께 돌고 전부 판정된다.** 측정 다섯을 한 창에 쓰면 다섯 개의 판정이 남는다.
 - **실패 뒤.** 기대가 실패하면 그 step의 남은 줄은 미평가다. 기본(`on fail stop`)은 남은 step도 미평가로 두고 정리로 간다. 테스트 머리에 `on fail continue`를 쓰면 다음 step을 돈다. 오류와 `watch` 위반은 언제나 정리로 간다(O9).
 - **테스트의 setup과 teardown.** setup이 실패하면 테스트는 오류다. teardown은 테스트에 들어갔으면 언제나 돈다. 자기 실패를 넘어 계속하고 기한이 있다.

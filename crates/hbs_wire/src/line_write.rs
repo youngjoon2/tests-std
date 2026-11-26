@@ -81,6 +81,8 @@ fn kind(body: &EventBody) -> Result<&'static str, WireError> {
         EventBody::Stop(_) => "stop",
         EventBody::NotRun(_) => "not_run",
         EventBody::RunEnd(_) => "run_end",
+        EventBody::Ask(_) => "ask",
+        EventBody::Operator(_) => "operator",
         _ => return Err(unencodable("a line kind this version does not know")),
     })
 }

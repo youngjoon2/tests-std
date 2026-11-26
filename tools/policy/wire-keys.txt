@@ -341,3 +341,8 @@ output
 # static input carries (snapshot v2, member `protections` of a device and its `protects`).
 protections
 protects
+
+# Record version 4 (FX-ASK1, hbs_wire.md 8.6): the answer member of the `ask` and `operator`
+# lines (`step`, `text`, `t` and `clock` are listed above). The bare word stays free, so
+# hbs_assist's "answer" (a kind of agent message piece, no JSON key) is not refused.
+answer

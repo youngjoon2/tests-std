@@ -63,7 +63,8 @@ fn procedures() {
         );
         assert_eq!(ran.exit_code, Some(0), "{dut}: {}", text(&ran.stderr));
         let read = hbs_run_store::fold_run(&run_folder(&out)).unwrap();
-        assert_eq!(read.header.record, 3, "{dut}");
+        // Record version 3 named every procedure file; version 4 (FX-ASK1) keeps that.
+        assert_eq!(read.header.record, hbs_record::RECORD_VERSION, "{dut}");
         let procedures: Vec<(&str, &hbs_schema::Digest)> = read
             .header
             .inputs
@@ -123,7 +124,12 @@ fn the_reference_record_of_version_3() {
     let reference = include_str!("../../../../fixtures/s8/procedure_layers/layers.run.jsonl");
     let expected = lf_lines(reference);
     assert_eq!(written.len(), expected.len());
-    assert_eq!(mask_header(&written[0]).unwrap(), expected[0]);
+    // The reference of version 3 as a writer of this version writes it (FX-ASK1: only the
+    // `record` member of the header changes; its inputs hold their `path_kind`).
+    assert_eq!(
+        mask_header(&written[0]).unwrap(),
+        crate::support::reversioned(expected[0])
+    );
     for (index, (line, reference)) in written.iter().zip(&expected).enumerate().skip(1) {
         assert_eq!(line, reference, "record line {}", index + 1);
     }

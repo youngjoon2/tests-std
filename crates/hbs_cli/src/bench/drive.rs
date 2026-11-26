@@ -679,6 +679,12 @@ impl Drive<'_, '_, '_> {
                     now,
                 )?;
             }
+            // A person line (FX-ASK1, `hbs_cli.md` 7.9): this host has no channel to a person
+            // (a run of the command line, a run under a permit), so the answer is `none` at once.
+            Effect::Person(_) => self.input(Input::Person {
+                now,
+                answer: hbs_record::OperatorAnswer::NoOperator,
+            })?,
             other => {
                 return Err(error(hbs_schema::human_text!(
                     "Unsupported engine request in this bench session: {other:?}",

@@ -62,8 +62,9 @@ pub const ERRORS_BOOT_SCRIPT_DIAG: &str = "hbs-diag 1\n\
 pub const ERRORS_CYCLE_SCRIPT_DIAG: &str = "hbs-diag 1\n";
 
 /// Every case of the diagnostic corpus of contract 22, `fixtures/s2/script/diag/`: one per
-/// kind of `hbs_script.md` 20, then the four cases that hold several forms.
-pub const S2_DIAG_CASES: [DiagCase; 33] = [
+/// kind of `hbs_script.md` 20, then the four cases that hold several forms. The cases of the two
+/// kinds of package FX-ASK1 are `fixtures/s9/operator/diag/`.
+pub const S2_DIAG_CASES: [DiagCase; 35] = [
     s2_case(
         "version_unknown",
         include_str!("../../../../fixtures/s2/script/diag/version_unknown.hbt"),
@@ -208,6 +209,17 @@ pub const S2_DIAG_CASES: [DiagCase; 33] = [
         "depth_limit",
         include_str!("../../../../fixtures/s2/script/diag/depth_limit.hbt"),
         include_str!("../../../../fixtures/s2/script/diag/depth_limit.diag"),
+    ),
+    // The two kinds of package FX-ASK1 (`hbs_script.md` 20), in their own folder.
+    s2_case(
+        "ask_in_window",
+        include_str!("../../../../fixtures/s9/operator/diag/ask_in_window.hbt"),
+        include_str!("../../../../fixtures/s9/operator/diag/ask_in_window.diag"),
+    ),
+    s2_case(
+        "operator_in_window",
+        include_str!("../../../../fixtures/s9/operator/diag/operator_in_window.hbt"),
+        include_str!("../../../../fixtures/s9/operator/diag/operator_in_window.diag"),
     ),
     s2_case(
         "broken_head",

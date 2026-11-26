@@ -67,6 +67,12 @@ pub enum ProjectedKind {
     WaitUntil { length: Length, timeout: Length },
     /// `expect C` outside a window: one reading at that point.
     Check,
+    /// `ask TEXT` (package FX-ASK1): a person's answer at that point. How long it takes is a
+    /// person's, not the plan's, and no word of [`LengthUnknown`] names it, so the part carries
+    /// no length.
+    Ask,
+    /// `operator TEXT` (package FX-ASK1): a person's step, as `Ask`.
+    Operator,
     /// `let` outside a window.
     Let { slot: SlotId },
     /// `start`: it opens a resource lane.
@@ -307,6 +313,8 @@ fn parts(
                     timeout: length(timeout, source)?,
                 },
                 PlanNodeKind::Check(_) => ProjectedKind::Check,
+                PlanNodeKind::Ask { .. } => ProjectedKind::Ask,
+                PlanNodeKind::Operator { .. } => ProjectedKind::Operator,
                 PlanNodeKind::Let { slot, .. } => ProjectedKind::Let { slot: *slot },
                 PlanNodeKind::Start(start) => ProjectedKind::Start(ProjectedStart {
                     role: start.role.clone(),

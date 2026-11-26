@@ -309,9 +309,10 @@ pub fn drive_probed(
 /// The engine clock after an input.
 pub fn time_of(input: &Input, now: Nanos) -> Nanos {
     match input {
-        Input::Started { now, .. } | Input::TimeReached { now } | Input::PortLost { now, .. } => {
-            *now
-        }
+        Input::Started { now, .. }
+        | Input::TimeReached { now }
+        | Input::PortLost { now, .. }
+        | Input::Person { now, .. } => *now,
         Input::Reply { at, .. }
         | Input::SafeResult { at, .. }
         | Input::Subscribed { at, .. }

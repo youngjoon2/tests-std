@@ -338,6 +338,22 @@ pub mod record {
 
 손 기준 기록 `fixtures/s7/ports/sim_lost.run.jsonl`, `a_sim_lost.run.jsonl`, `stream_faults.run.jsonl`(판 3)은 줄마다 읽고 같은 바이트로 다시 쓴다. 넓힌 판 1 기준(`fixtures/s1/runs/sim_lost`, `fixtures/s2/runs/a_sim_lost`, `stream_faults`)은 바이트가 그대로이고 이 절의 시험이 둘을 견준다. 시험: `tests/port_lines/`(손 기준의 왕복과 타입 있는 꼴과 접기, 끊은 줄을 빼면 판 1 기준과 같다는 것, 판 1·2 머리에서의 `Misplaced`, `a_sim_lost`가 `record-version.cases`만 바꾼 머리와 1단계 기록의 줄이라는 것).
 
+### 8.6 FX-ASK1: 사람의 줄 (기록 판 4, ADR 0043)
+
+줄 종류 둘 `ask`, `operator`와 판정 줄의 모드 `ask`, `node_error`의 단계 `operator`, 미평가와 판정 불가의 이유 `no_operator`, `operator_timeout`을 더한다. 멤버의 차례는 `step`, `text`, `answer`, `t`, `clock`이고 모두 있어야 한다. `answer`는 `ask`가 `yes no none timeout`, `operator`가 `confirmed none timeout` 가운데 하나다. 그 밖의 답(다른 줄의 답, 모르는 철자)은 `WrongType { field: "answer" }`이고 쓰는 쪽도 그런 줄을 쓰지 않는다(`Unencodable`). 읽기는 줄마다이고 판을 보지 않는다: 판 1~3 기록의 이 줄과 철자는 접기가 `Misplaced`로 거부한다(`hbs_record.md` 「기록 판 4: 사람의 줄」). 출처는 줄 종류다. `origin` 멤버는 없다.
+
+손 바이트(실제 기준 `fixtures/s9/operator/operator.run.jsonl`의 7~10행, 다이제스트는 줄였다):
+
+```text
+{"k":"ask","n":6,"step":{"in":"sha256:c2f3…","line":8,"path":["file","test:1"]},"text":"Is the LED green?","answer":"none","t":[0,0],"clock":"virtual","source":"simulated"}
+{"k":"verdict","n":7,"step":{"in":"sha256:c2f3…","line":8,"path":["file","test:1"]},"mode":"ask","samples":0,"verdict":"inconclusive","reason":"no_operator","source":"simulated"}
+{"k":"operator","n":8,"step":{"in":"sha256:c2f3…","line":9,"path":["file","test:1"]},"text":"Press the reset button","answer":"none","t":[0,0],"clock":"virtual","source":"simulated"}
+{"k":"verdict","n":9,"step":{"in":"sha256:c2f3…","line":10,"path":["file","test:1"]},"mode":"expect","samples":0,"verdict":"not_evaluated","reason":"no_operator","source":"simulated"}
+```
+
+- `ask`와 `operator`는 다른 크레이트의 글자로도 쓰인다(`hbs_script`의 머리 키워드, 다른 시험의 글자). 그래서 `tools/policy/wire-fields.txt`에 넣지 않았다. 새 멤버 `answer`는 `tools/policy/wire-keys.txt`에 더했다(수정 회차 1의 F4): 이 크레이트 밖의 Rust 글자에서 JSON 키 꼴(`"answer":`)은 거부되고 맨 낱말은 그대로 쓴다(`hbs_assist`의 메시지 조각 종류). `step`, `text`, `t`, `clock`은 이미 그 목록에 있다.
+- 시험: `tests/person_lines/`(답마다 줄의 왕복, 다른 줄의 답과 모르는 철자의 거부, 손 기준 둘(`operator.run.jsonl`, `cut.run.jsonl`)의 왕복과 접기, 판 3 머리·판정 줄 없는 `ask`·답과 다른 판정·끊음 없는 미평가·모드 `expect`의 `inconclusive(no_operator)`·`ask` 줄 없이 판정된 모드 `ask`·판 3의 단계 `operator`인 `node_error`·정리 안의 `not_evaluated(no_operator)`의 `Misplaced`). `tests/pin/`은 판 4를 박는다.
+
 ## 9. 기준 대화록 (주인: 계약 18)
 
 `fixtures/s1/transcripts/`. `.gitattributes`의 `* -text` 아래에서 바이트 그대로다. 모두 ASCII(UTF-8), LF, BOM 없음, 끝 줄바꿈 하나, 탭·빈 줄·줄 끝 공백이 없다. 손으로 썼고 제품 코드가 만든 것을 옮기지 않았다(15절).

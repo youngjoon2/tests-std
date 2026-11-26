@@ -29,6 +29,9 @@ pub struct RecordLines {
     owners: Vec<Owner>,
     open: Option<usize>,
     lines: Vec<Gathered>,
+    /// The `ask` line just taken (record version 4): the verdict line of mode `ask` after it
+    /// is reported with its answer and time.
+    asked: Option<crate::PersonEvent>,
 }
 
 /// The test or the file scope a line stands in.
@@ -54,6 +57,8 @@ struct Gathered {
 enum Body {
     Verdict(VerdictEvent),
     Let(LetEvent),
+    /// A judged `ask` (record version 4): its verdict line and its `ask` line.
+    Ask(VerdictEvent, crate::PersonEvent),
 }
 
 impl RecordLines {
@@ -65,7 +70,18 @@ impl RecordLines {
     /// stand in and its `leave` closes it, as a file's setup and teardown do; a `verdict` and a
     /// `let` line are kept with the scope open at it; every other line is passed over.
     pub fn push(&mut self, event: &Event) {
+        let asked = self.asked.take();
         match &event.body {
+            EventBody::Ask(line) => self.asked = Some(line.clone()),
+            EventBody::Verdict(verdict) if verdict.mode == crate::Mode::Ask && asked.is_some() => {
+                if let Some(line) = asked {
+                    self.lines.push(Gathered {
+                        n: event.n,
+                        owner: self.open,
+                        line: Body::Ask(verdict.clone(), line),
+                    });
+                }
+            }
             EventBody::Enter(enter) => {
                 let owner = match enter.scope {
                     ScopeKind::Test => Owner::Test {
@@ -332,6 +348,7 @@ pub fn export_lines(
                 .as_ref()
                 .map_or(&verdict.step, |unrun| &unrun.planned_step),
             Body::Let(line) => &line.step,
+            Body::Ask(_, line) => &line.step,
         };
         let (text, ends) = if files.contains_key(&step.input) {
             let copy = copy_of(&mut copies, &step.input, &mut load)?;
@@ -345,36 +362,66 @@ pub fn export_lines(
             (String::new(), None)
         };
         let no_bound = || ("", Bound::default(), Bound::default());
-        let (kind, mode, name, verdict, reason, value, origin, samples, written, evidence, clock) =
-            match &gathered.line {
-                Body::Verdict(line) => (
-                    "verdict",
-                    line.mode.as_str(),
-                    "",
-                    line.verdict.kind().as_str(),
-                    line.verdict.reason().unwrap_or(""),
-                    line.value.as_ref(),
-                    line.origin,
-                    line.samples.to_string(),
-                    ends.unwrap_or_else(no_bound),
-                    line.evidence,
-                    line.clock,
-                ),
-                Body::Let(line) => (
-                    "measurement",
-                    "",
-                    line.name.as_str(),
-                    "",
-                    "",
-                    Some(&line.value),
-                    line.origin,
-                    String::new(),
-                    no_bound(),
-                    line.evidence,
-                    line.clock,
-                ),
-            };
-        let (value, unit) = value.map(value_and_unit).unwrap_or_default();
+        let measured = |value: Option<&LineValue>| value.map(value_and_unit).unwrap_or_default();
+        let (
+            kind,
+            mode,
+            name,
+            verdict,
+            reason,
+            (value, unit),
+            origin,
+            samples,
+            written,
+            evidence,
+            clock,
+        ) = match &gathered.line {
+            Body::Verdict(line) => (
+                "verdict",
+                line.mode.as_str(),
+                "",
+                line.verdict.kind().as_str(),
+                line.verdict.reason().unwrap_or(""),
+                measured(line.value.as_ref()),
+                line.origin.map_or("", |origin| origin.as_str()),
+                line.samples.to_string(),
+                ends.unwrap_or_else(no_bound),
+                line.evidence,
+                line.clock,
+            ),
+            Body::Let(line) => (
+                "measurement",
+                "",
+                line.name.as_str(),
+                "",
+                "",
+                measured(Some(&line.value)),
+                line.origin.map_or("", |origin| origin.as_str()),
+                String::new(),
+                no_bound(),
+                line.evidence,
+                line.clock,
+            ),
+            // A judged `ask` (record version 4, FX-ASK1): the answer of its `ask` line is
+            // its value, the person's answer its origin, and the time from the asking to the
+            // answer its interval, on the clock of the `ask` line.
+            Body::Ask(line, asked) => (
+                "verdict",
+                line.mode.as_str(),
+                "",
+                line.verdict.kind().as_str(),
+                line.verdict.reason().unwrap_or(""),
+                (asked.answer.as_str().to_owned(), String::new()),
+                crate::OPERATOR_ANSWER,
+                line.samples.to_string(),
+                no_bound(),
+                Some(hbs_schema::TimeInterval {
+                    earliest: Some(asked.t.start),
+                    latest: asked.t.end,
+                }),
+                Some(asked.clock),
+            ),
+        };
         let (op, low, high) = written;
         let from = evidence
             .and_then(|interval| interval.earliest)
@@ -406,7 +453,7 @@ pub fn export_lines(
                 reason,
                 &value,
                 &unit,
-                origin.map_or("", |origin| origin.as_str()),
+                origin,
                 &samples,
                 op,
                 &low.value,

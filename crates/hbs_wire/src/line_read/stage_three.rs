@@ -284,6 +284,36 @@ pub(super) fn body(
                 clock,
             })
         }
+        // Record version 4 (FX-ASK1): a person line. The answer is one of that line's: an `ask`
+        // is not confirmed, an `operator` is answered neither yes nor no. Which version holds it
+        // is the fold's (`hbs_record.md`).
+        "ask" | "operator" => {
+            let step = step(fields)?;
+            let text = fields.string("text")?;
+            let answer = fields.parsed("answer", hbs_record::OperatorAnswer::parse)?;
+            let fits = if kind == "ask" {
+                answer.of_ask()
+            } else {
+                answer.of_operator()
+            };
+            if !fits {
+                return Err(WireError::WrongType { field: "answer" });
+            }
+            let t = read_span(fields.req("t")?, "t")?;
+            let clock = fields.parsed("clock", ClockName::parse)?;
+            let line = hbs_record::PersonEvent {
+                step,
+                text,
+                answer,
+                t,
+                clock,
+            };
+            if kind == "ask" {
+                EventBody::Ask(line)
+            } else {
+                EventBody::Operator(line)
+            }
+        }
         _ => return Err(WireError::WrongType { field: "k" }),
     })
 }

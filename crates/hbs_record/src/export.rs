@@ -1,9 +1,9 @@
 //! Report projections of a folded run, contract 19.
 use crate::{
-    Capability, EndState, Header, LineResult, LineValue, NotRunEvent, NotRunReason, RunResult,
-    TestResult,
+    Capability, EndState, Header, LineResult, LineValue, NotRunEvent, NotRunReason, PersonCut,
+    RunResult, TestResult,
 };
-use hbs_schema::{Digest, Name, Source, Value, Verdict, VerdictKind};
+use hbs_schema::{Digest, Name, Source, StepRef, Value, Verdict, VerdictKind};
 use hbs_script::{NodeKind, parse};
 use hbs_text::TextDocument;
 use std::collections::HashMap;
@@ -17,7 +17,17 @@ use std::collections::HashMap;
 /// unrun, its reason the end's spelling (`safety_requested`, `control_lost`, `port_lost`, ...).
 /// FX-END: a test an end without a line of its own aborted has that end's spelling as its
 /// reason, and the `[run]` row names the end of a `run_end` line though no test was left unrun.
+/// FX-ASK1 (record version 4): an `ask` that decided its test has the answer of its `ask` line
+/// as what was observed and [`OPERATOR_ANSWER`] as its origin; an `operator` without an answer
+/// that cut its test decides it when no verdict line before it has the test's verdict, with its
+/// answer and the same origin (judgment C2); the reasons `no_operator` and `operator_timeout`
+/// stand where any reason does.
 pub const EXPORT_VERSION: u32 = 2;
+
+/// The origin cell of an `ask` line in a report (record version 4, FX-ASK1): the person's answer
+/// (사람의 답). It is the line kind's, not a device origin's (`hbs_schema::Origin` has no such
+/// spelling, so no device can say it).
+pub const OPERATOR_ANSWER: &str = "operator_answer";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExportFormat {
@@ -157,9 +167,9 @@ struct Row<'a> {
     evidence: Option<Evidence>,
 }
 
-/// The deciding line of a test that failed, was inconclusive or erred: the first of its
-/// verdict lines, in record order, whose verdict is the test's. Only recorded facts: the line
-/// as written in the input copy, and the value and origin its verdict line holds.
+/// The deciding line of a test that failed, was inconclusive or erred ([`deciding_line`]).
+/// Only recorded facts: the line as written in the input copy, and the value and origin its
+/// verdict line holds (a person line's answer and the person's answer as its origin).
 struct Evidence {
     line: u32,
     expected: String,
@@ -196,13 +206,47 @@ pub(crate) fn line_text(document: &TextDocument, line: u32) -> Option<String> {
         .map(|text| text.trim().to_owned())
 }
 
-fn deciding_line(test: &TestResult) -> Option<&LineResult> {
-    matches!(
+/// The line that decided a test, for its evidence.
+enum Deciding<'a> {
+    /// A verdict line.
+    Line(&'a LineResult),
+    /// The `operator` line without an answer that cut the test (record version 4, judgment C2).
+    Cut(&'a PersonCut),
+}
+
+impl<'a> Deciding<'a> {
+    fn step(&self) -> &'a StepRef {
+        match *self {
+            Deciding::Line(line) => &line.step,
+            Deciding::Cut(cut) => &cut.step,
+        }
+    }
+}
+
+/// The deciding line of a test that failed, was inconclusive or erred: the first, in record
+/// order, of its verdict lines and of the `operator` line that cut it, whose verdict is the
+/// test's.
+fn deciding_line(test: &TestResult) -> Option<Deciding<'_>> {
+    if !matches!(
         test.verdict,
         Verdict::Fail | Verdict::Inconclusive(_) | Verdict::Error
-    )
-    .then(|| test.lines.iter().find(|line| line.verdict == test.verdict))
-    .flatten()
+    ) {
+        return None;
+    }
+    let first = test
+        .lines
+        .iter()
+        .position(|line| line.verdict == test.verdict);
+    match &test.operator_cut {
+        Some(cut)
+            if cut.verdict() == test.verdict && first.is_none_or(|first| first >= cut.after) =>
+        {
+            Some(Deciding::Cut(cut))
+        }
+        _ => first
+            .and_then(|first| test.lines.get(first))
+            .map(Deciding::Line),
+    }
 }
 
 /// The test file's identity in a report (export version 2, GEN-R-18): its recorded path made
@@ -391,34 +435,47 @@ pub fn export(
     }
     let mut evidence = Vec::with_capacity(run.tests.len());
     for test in &run.tests {
-        let Some(line) = deciding_line(test) else {
+        let Some(deciding) = deciding_line(test) else {
             evidence.push(None);
             continue;
         };
-        if !documents.contains_key(&line.step.input) {
-            let document = checked(&line.step.input, &mut load)?;
-            documents.insert(&line.step.input, document);
+        let step = deciding.step();
+        if !documents.contains_key(&step.input) {
+            let document = checked(&step.input, &mut load)?;
+            documents.insert(&step.input, document);
         }
         let expected = documents
-            .get(&line.step.input)
-            .and_then(|document| line_text(document, line.step.line))
+            .get(&step.input)
+            .and_then(|document| line_text(document, step.line))
             .ok_or_else(|| ExportError::MissingTest {
-                digest: line.step.input.clone(),
-                line: line.step.line,
+                digest: step.input.clone(),
+                line: step.line,
             })?;
+        // A person line (record version 4): what was observed is the answer its line holds,
+        // and the source is the person's answer, from the line's kind (FX-ASK1): an `ask`'s, and
+        // the `operator` that cut the test (judgment C2).
+        let (observed, origin) = match deciding {
+            Deciding::Line(line) => {
+                let kept = line.evidence.as_deref();
+                (
+                    kept.and_then(|kept| kept.value.as_ref())
+                        .map(value_text)
+                        .or_else(|| {
+                            kept.and_then(|kept| kept.answer)
+                                .map(|a| a.as_str().to_owned())
+                        }),
+                    kept.and_then(|kept| kept.origin)
+                        .map(|origin| origin.as_str())
+                        .or_else(|| kept.and_then(|kept| kept.answer).map(|_| OPERATOR_ANSWER)),
+                )
+            }
+            Deciding::Cut(cut) => (Some(cut.answer.as_str().to_owned()), Some(OPERATOR_ANSWER)),
+        };
         evidence.push(Some(Evidence {
-            line: line.step.line,
+            line: step.line,
             expected,
-            observed: line
-                .evidence
-                .as_ref()
-                .and_then(|kept| kept.value.as_ref())
-                .map(value_text),
-            origin: line
-                .evidence
-                .as_ref()
-                .and_then(|kept| kept.origin)
-                .map(|origin| origin.as_str()),
+            observed,
+            origin,
         }));
     }
     let issues = run_outcome(run);

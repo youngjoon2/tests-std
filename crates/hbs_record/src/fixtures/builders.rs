@@ -374,6 +374,7 @@ pub fn test_result(
         file_setup_failed: false,
         stopped: None,
         cut_by: None,
+        operator_cut: None,
     }
 }
 
