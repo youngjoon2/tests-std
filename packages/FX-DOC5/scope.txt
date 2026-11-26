@@ -1,0 +1,12 @@
+# FX-DOC5: last document alignment after FX-ASK3 (FX-DOC4 requests 2-4, requirement GEN-R-21)
+base PENDING
+path docs/manual/**
+path docs/spec/ux.md
+path docs/spec/requirements.md
+path docs/spec/glossary.md
+path docs/interfaces/**
+path fixtures/README.md
+protected docs/design/README.md
+protected docs/design/07-engine.md
+protected docs/adr/README.md
+crate hbstudio
