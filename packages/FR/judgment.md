@@ -881,3 +881,14 @@ FX-ENG5(N, 엔진)는 FX-CLI5·FX-D26과 겹치지 않는 때에 띄운다.
 | 요청 3: ADR 0043을 ADR 색인과 설계 README 결정 목록에 | 받는다 | FX-DOC5 |
 | 요청 4: FX-ASK3 뒤의 ux 3절 물음 아이콘 행, 설명서의 시계 이름, 늦은 답, 재개 뒤 한계 | 받는다 | FX-DOC5 |
 | 남은 것 6: 요구 문서에 사람의 줄(GEN-R-21) 행 | 받는다 | FX-DOC5 |
+
+### FX-ASK3 (2026-11-26)
+
+| 항목 | 판정 | 꾸러미 |
+|---|---|---|
+| 보고(dfdbf0d3) | 주도 세션이 `hbs_wire`의 차이를 읽음. `run.person_ended`의 선택 멤버 `answer?`(엔진 스스로의 답, 없으면 바이트 그대로), 거부 철자표 `PersonRefusal`과 `asking_ended`, 늦은 답의 `person_answer_late`, 손 대화록 `bench-person.transcript`. F1~F5, C1~C4 받는다. 검토가 낸 경미와 계약 문제의 꾸러미라 따로 검토 없음(ADR 0026) | - |
+| main과 충돌(`hbs_engine.md` 17.8.1, FX-DOC4와 맞붙은 줄) | 수정 회차 1에서 main a5e720f 병합 | FX-ASK3 |
+| 요청 1: 남은 시간의 시계 이름 `엔진` | 받는다. 이 PC의 단조 카운터이고, 시뮬레이션의 가상 시계는 묻는 동안 선다. ux 3절에 그 문장 | FX-DOC5 |
+| 요청 2: 설명서 | 받는다 | FX-DOC5 |
+| 새 fixture `s9/operator/bench-person.transcript` | README 몫 | FX-DOC5 |
+| 소유자 확인: 줄의 끝 표시와 정보 아이콘 머리, 답 단추의 Tab 차례 | 소유자 화면 확인 목록 | BOARD |
