@@ -532,7 +532,7 @@ impl Listed<'_> { pub fn name(&self) -> &Name; }
 | `tolerance-below-zero` | error | 0보다 작은 허용 오차 | 허용 오차 |
 | `test-name-ambiguous` | error | 테스트 제목이 파일의 다른 테스트의 `id`다, 또는 그 거꾸로(판단 D-16, 4.10절의 14) | 뒤의 제목이나 `id` 이름 |
 | `window-reversed` | error | `within D .. T`의 D가 T보다 늦다(나열한 값의 어느 짝이든, FR-FNA-18). 판정 구간 `[d + D, d + T]`가 시작보다 먼저 끝난다 | `within` 줄의 노드 범위 |
-| `record-lines-exceeded` | warning | GEN-R-19: 파일 `setup`·`teardown`과 테스트의 줄이 쓰는 기록 줄이 `warn_record_lines`의 상한(호출자가 주는 `hbs_record::MAX_RECORD_LINES`)보다 많다. 아래쪽 어림이다: 동작, 대기, 판정하는 줄, `let`, 자원 줄, 사람의 줄, 창의 판정 줄마다 한 줄, 계획이 아는 `repeat`의 횟수와 `for each`의 값 수를 곱한다. 횟수를 실행이 채우는 반복은 한 회차도 세지 않는다. 건너뛴 테스트는 세지 않는다. 계획을 거절하지 않는다 | 테스트 제목 줄의 노드 범위 |
+| `record-lines-exceeded` | warning | GEN-R-19: 파일 `setup`·`teardown`과 테스트의 줄이 쓰는 기록 줄이 `warn_record_lines`의 상한(호출자가 주는 `hbs_record::MAX_RECORD_LINES`)보다 많다. 아래쪽 어림이다: 동작, 대기, 판정하는 줄, `let`, 자원 줄, `operator`, 창의 판정 줄마다 한 줄, 글을 계획이 가진 `ask`(따옴표 글, `$dut.` 값)는 `ask` 줄과 판정 줄의 두 줄(FX-ASK1 검토의 판정 C3, 글을 실행이 채우는 `ask`는 값이 없으면 판정 줄만 쓰므로 한 줄), 계획이 아는 `repeat`의 횟수와 `for each`의 값 수를 곱한다. 횟수를 실행이 채우는 반복은 한 회차도 세지 않는다. 건너뛴 테스트는 세지 않는다. 계획을 거절하지 않는다 | 테스트 제목 줄의 노드 범위 |
 | `ask-while-watching` | error | 꾸러미 FX-ASK1: `watch`가 무장된 동안의 `ask`. `watch` 줄이 있는 테스트의 본문(step, 반복 안 포함)의 줄, 또는 그 본문에서 부른 그룹이 줄 차례로 처음 가진 사람의 줄이 `ask`인 `call` 줄이다(설계 6.6절: 감시는 setup 뒤부터 teardown 전까지 돈다). 그 줄에는 노드가 없고 그 그룹은 펼치지 않는다. 준비와 정리, `watch`가 없는 테스트, 파일 `setup`·`teardown`의 사람의 줄은 받는다. 그룹이 부르는 그룹은 펼칠 때 그 `call` 줄에서 본다 | 그 줄의 노드 범위 |
 | `operator-while-watching` | error | 같은 규칙의 `operator` | 그 줄의 노드 범위 |
 

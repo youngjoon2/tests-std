@@ -63,14 +63,38 @@ impl OperatorAnswer {
         }
     }
 
-    /// Why an `operator` with this answer cut its test: the reason of the lines it cut. `None`
-    /// when the person confirmed, and for the answers of an `ask`.
+    /// Why a person line with this answer cut its part (an `operator` in a setup or a body, an
+    /// `ask` in a test's setup): the reason of the lines it cut. `None` when the person
+    /// answered (confirmed, yes, no).
     pub fn cut(self) -> Option<NotEvaluatedReason> {
         match self {
             OperatorAnswer::NoOperator => Some(NotEvaluatedReason::NoOperator),
             OperatorAnswer::Timeout => Some(NotEvaluatedReason::OperatorTimeout),
             _ => None,
         }
+    }
+}
+
+/// The `operator` line without an answer that cut a test's setup or body (record version 4,
+/// judgment C2 on the FX-ASK1 review): the test's 판정 불가 is its (no verdict line holds it), so
+/// a report names it as the test's deciding line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PersonCut {
+    pub step: StepRef,
+    /// `none` or `timeout`.
+    pub answer: OperatorAnswer,
+    /// How many of the test's verdict lines ([`TestResult::lines`](crate::TestResult::lines))
+    /// stand before it in record order.
+    pub after: usize,
+}
+
+impl PersonCut {
+    /// The 판정 불가 the cut gave its test: `no_operator` or `operator_timeout`.
+    pub fn verdict(&self) -> Verdict {
+        Verdict::Inconclusive(match self.answer {
+            OperatorAnswer::Timeout => InconclusiveReason::OperatorTimeout,
+            _ => InconclusiveReason::NoOperator,
+        })
     }
 }
 

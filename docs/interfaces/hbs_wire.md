@@ -351,8 +351,8 @@ pub mod record {
 {"k":"verdict","n":9,"step":{"in":"sha256:c2f3…","line":10,"path":["file","test:1"]},"mode":"expect","samples":0,"verdict":"not_evaluated","reason":"no_operator","source":"simulated"}
 ```
 
-- `ask`와 `operator`는 다른 크레이트의 글자로도 쓰인다(`hbs_script`의 머리 키워드, 다른 시험의 글자). 그래서 `tools/policy/wire-fields.txt`에 넣지 않았다.
-- 시험: `tests/person_lines/`(답마다 줄의 왕복, 다른 줄의 답과 모르는 철자의 거부, 손 기준의 왕복과 접기, 판 3 머리·판정 줄 없는 `ask`·답과 다른 판정·끊음 없는 미평가의 `Misplaced`). `tests/pin/`은 판 4를 박는다.
+- `ask`와 `operator`는 다른 크레이트의 글자로도 쓰인다(`hbs_script`의 머리 키워드, 다른 시험의 글자). 그래서 `tools/policy/wire-fields.txt`에 넣지 않았다. 새 멤버 `answer`는 `tools/policy/wire-keys.txt`에 더했다(수정 회차 1의 F4): 이 크레이트 밖의 Rust 글자에서 JSON 키 꼴(`"answer":`)은 거부되고 맨 낱말은 그대로 쓴다(`hbs_assist`의 메시지 조각 종류). `step`, `text`, `t`, `clock`은 이미 그 목록에 있다.
+- 시험: `tests/person_lines/`(답마다 줄의 왕복, 다른 줄의 답과 모르는 철자의 거부, 손 기준 둘(`operator.run.jsonl`, `cut.run.jsonl`)의 왕복과 접기, 판 3 머리·판정 줄 없는 `ask`·답과 다른 판정·끊음 없는 미평가·모드 `expect`의 `inconclusive(no_operator)`·`ask` 줄 없이 판정된 모드 `ask`·판 3의 단계 `operator`인 `node_error`·정리 안의 `not_evaluated(no_operator)`의 `Misplaced`). `tests/pin/`은 판 4를 박는다.
 
 ## 9. 기준 대화록 (주인: 계약 18)
 

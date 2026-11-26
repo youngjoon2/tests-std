@@ -497,13 +497,13 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 
 명령줄에는 사람에게 물을 통로가 없다. `hbs run`(시뮬레이션과 벤치, 무인 허가 실행 포함)의 호스트는 엔진의 `Effect::Person`마다 그 자리에서 `Input::Person { answer: none }`으로 답한다(`hbs_engine.md` 17.8.1절). 시뮬레이션에서 가상 시간은 흐르지 않는다. 엔진 모드의 통로는 꾸러미 FX-ASK2가 연다. 그 전까지 엔진 모드도 같다.
 
-- `ask`는 `판정 불가(운영자 없음)` / `Indeterminate (No operator)`다. 본문에서는 아무것도 멈추지 않는다.
+- `ask`는 `판정 불가(운영자 없음)` / `Indeterminate (No operator)`다. 본문에서는 아무것도 멈추지 않는다. 테스트 준비의 `ask`는 `operator`처럼 그 테스트를 끊고, 준비 실패가 아니다(주도 세션 판정 C1).
 - `operator`는 그 테스트를 끊는다. 테스트는 `판정 불가(운영자 없음)`이고, 그 뒤의 판정 줄은 `미평가(운영자 없음)` / `Not evaluated (No operator)`, 정리는 돈다, 다음 테스트가 돈다.
 - 시간 넘김의 낱말은 `운영자 응답 시간 넘김` / `Operator did not answer in time`이다(엔진이 실제 시계로 한계를 넘긴 줄). 두 낱말은 `ux.md` 3절의 고정 문구이고 `StatusWord::NoOperator`, `StatusWord::OperatorDidNotAnswerInTime`이 준다.
 - 종료 코드는 판정 불가의 1이다(다른 규칙이 먼저 아니면).
-- 내보내기 셋은 판 4 기록을 읽는다(`hbs_record.md` 「기록 판 4: 사람의 줄」): 테스트를 정한 `ask`의 답이 관측값, `operator_answer`가 출처다.
+- 내보내기 셋은 판 4 기록을 읽는다(`hbs_record.md` 「기록 판 4: 사람의 줄」): 테스트를 정한 `ask`의 답이 관측값, `operator_answer`가 출처다. `operator`가 끊은 테스트는 그 앞에 같은 판정의 줄이 없으면 끊은 `operator` 줄이 근거 줄이고 그 답이 관측값이다(판정 C2).
 
-**시험.** `tests/fx_ask1/`: 실제 `hbs.exe`(얼린 제품)와 `hbs-sim.exe`로 `fixtures/s9/operator/operator.hbt`를 돌린다. 기록이 손 기준 `operator.run.jsonl`(판 4)과 가린 머리 밖에서 바이트로 같고, 결과 줄이 `[시뮬레이션 실행] 판정 불가(운영자 없음): …`이고, 종료 1이며, JUnit·CSV·줄 단위 CSV가 손 기준과 같다. `tests/fx_gen/fx_gen2.rs`는 판 3 기준(`layers`)을 `support::reversioned`로 이 판의 머리와 견준다.
+**시험.** `tests/fx_ask1/`: 실제 `hbs.exe`(얼린 제품)와 `hbs-sim.exe`로 `fixtures/s9/operator/operator.hbt`를 돌린다. 기록이 손 기준 `operator.run.jsonl`(판 4)과 가린 머리 밖에서 바이트로 같고, 결과 줄이 `[시뮬레이션 실행] 판정 불가(운영자 없음): …`이고, 종료 1이며, JUnit·CSV·줄 단위 CSV가 손 기준과 같다. 수정 회차 1: `cut.hbt`(본문의 `operator`만, 준비의 `ask`, 준비의 `operator`가 끊은 테스트 셋)도 같게 돌려 `cut.run.jsonl`과 바이트로 견주고, 셋 모두 판정 불가이고 준비 실패가 없으며, JUnit(`cut.xml`)과 CSV가 손 기준과 같다. `tests/fx_gen/fx_gen2.rs`는 판 3 기준(`layers`)을 `support::reversioned`로 이 판의 머리와 견준다.
 
 ## 8. 메시지 표
 

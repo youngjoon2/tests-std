@@ -422,6 +422,7 @@ fn the_results_of_a_fold_hold_their_arguments() {
             file_setup_failed: false,
             stopped: None,
             cut_by: None,
+            operator_cut: None,
         }
     );
     let end = || end_state_result(name("main"), "1".to_owned(), EndState::Confirmed);

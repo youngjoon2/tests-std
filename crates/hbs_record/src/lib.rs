@@ -18,7 +18,7 @@ pub use lines::{LINE_EXPORT_VERSION, RecordLines, export_lines};
 mod event;
 mod fold;
 mod person;
-pub use person::{OperatorAnswer, PersonEvent};
+pub use person::{OperatorAnswer, PersonCut, PersonEvent};
 mod spelling;
 mod stage_three;
 mod streaming;

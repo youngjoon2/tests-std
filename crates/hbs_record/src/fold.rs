@@ -13,7 +13,7 @@ use crate::event::{
     ActionOutcome, EndState, Enter, Event, EventBody, FaultKind, Flow, IterInfo, Leave,
     LineOutcome, Mode, ReadCause, ResourceEvent, ResourceOp, ResourceOutcome, ScopeKind,
 };
-use crate::person::OperatorAnswer;
+use crate::person::{OperatorAnswer, PersonCut};
 use crate::stage_three::{
     ControlLoss, NodeErrorEvent, NotRunEvent, NotRunReason, RunEndEvent, StopEvent, StopKind,
 };
@@ -134,6 +134,10 @@ pub struct TestResult {
     /// [`Verdict::Aborted`] and this is its reason: 중단(<the end>). `None` when no such end cut
     /// it. A lost control side or port is said by its own line and its flow, as before.
     pub cut_by: Option<NotRunReason>,
+    /// Record version 4: the `operator` line without an answer that cut the test's setup or
+    /// body, the first that did (FX-ASK1, judgment C2). `None` when none cut it (one in the
+    /// teardown cuts nothing).
+    pub operator_cut: Option<PersonCut>,
 }
 
 /// The fold of the file scope of one test file.
@@ -759,6 +763,17 @@ impl Folder {
                 let open = self.open()?;
                 let place = open.place(&line.step)?;
                 if let Some(reason) = line.answer.cut() {
+                    // The test's deciding line in a report (judgment C2): the first cut.
+                    if let Outer::Test(test) = &mut open.outer
+                        && place.context != Context::Teardown
+                        && test.operator_cut.is_none()
+                    {
+                        test.operator_cut = Some(PersonCut {
+                            step: line.step.clone(),
+                            answer: line.answer,
+                            after: test.lines.len(),
+                        });
+                    }
                     open.unanswered(n, place, reason);
                     if place.context == Context::Teardown {
                         self.cleanup(n, Some(&line.step), reason.as_str());
@@ -1430,7 +1445,8 @@ impl Open {
     /// when it carries a weight; in a setup or a teardown it is no check, and one that is not
     /// `pass` fails the setup or the cleanup. A not-evaluated line of a setup an end of the run
     /// cut (a person's stop, any end from record version 3) is what the end left unrun: it fails
-    /// no setup.
+    /// no setup. An `ask` of a test's setup without an answer fails no setup either: it cut that
+    /// setup as an `operator` does ([`Open::unanswered`], record version 4, judgment C1).
     fn judged(
         &mut self,
         at: u64,
@@ -1439,6 +1455,9 @@ impl Open {
         answer: Option<OperatorAnswer>,
     ) {
         let verdict = event.verdict;
+        let unanswered = answer
+            .and_then(OperatorAnswer::cut)
+            .filter(|_| place.context == Context::Setup && matches!(self.outer, Outer::Test(_)));
         let cut = (!self.cut.is_empty() || !self.unanswered.is_empty())
             && place.context == Context::Setup
             && matches!(verdict, Verdict::NotEvaluated(_));
@@ -1452,6 +1471,16 @@ impl Open {
             verdict,
             evidence: LineEvidence::of(event, answer),
         };
+        if let Some(reason) = unanswered {
+            if let Some(scope) = self.scope_at(place) {
+                scope.lines.push(line.clone());
+            }
+            if let Outer::Test(test) = &mut self.outer {
+                test.lines.push(line);
+            }
+            self.unanswered(at, place, reason);
+            return;
+        }
         if let Some(scope) = self.scope_at(place) {
             scope.lines.push(line.clone());
             scope.weighing.give(at, verdict);
@@ -1511,11 +1540,12 @@ impl Open {
         }
     }
 
-    /// An `operator` line without an answer (record version 4, FX-ASK1), with the reason of its
-    /// cut. In a setup or a body it is 판정 불가 for its scope and the test, without a failed
-    /// setup (nothing failed), and the lines it cut stand after it, not evaluated for it. In a
-    /// file setup it is 판정 불가 for the root and a failed file setup: the file's tests do not
-    /// run. In a teardown it is a failed cleanup and cuts nothing.
+    /// A person line without an answer that cut its part (record version 4, FX-ASK1): an
+    /// `operator` line, or the verdict line of an `ask` of a test's setup (judgment C1), with the
+    /// reason of its cut. In a setup or a body it is 판정 불가 for its scope and the test, without
+    /// a failed setup (nothing failed), and the lines it cut stand after it, not evaluated for it.
+    /// In a file setup it is 판정 불가 for the root and a failed file setup: the file's tests do
+    /// not run. In a teardown it is a failed cleanup and cuts nothing.
     fn unanswered(&mut self, at: u64, place: Place, reason: NotEvaluatedReason) {
         let verdict = Verdict::Inconclusive(match reason {
             NotEvaluatedReason::OperatorTimeout => InconclusiveReason::OperatorTimeout,
@@ -1588,6 +1618,7 @@ struct OpenTest {
     file_setup_failed: bool,
     stopped: Option<StopKind>,
     cut_by: Option<NotRunReason>,
+    operator_cut: Option<PersonCut>,
 }
 
 impl OpenTest {
@@ -1605,6 +1636,7 @@ impl OpenTest {
             file_setup_failed: false,
             stopped: None,
             cut_by: None,
+            operator_cut: None,
         }
     }
 
@@ -1642,6 +1674,7 @@ impl OpenTest {
             file_setup_failed: self.file_setup_failed,
             stopped: self.stopped,
             cut_by: self.cut_by,
+            operator_cut: self.operator_cut,
         }
     }
 }

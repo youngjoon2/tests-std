@@ -6,7 +6,10 @@
 //!   judging lines after it are not evaluated for it), and the teardown and the next test run;
 //! - the wait for the answer is as long as the pause limit, which the DUT profile only shortens;
 //! - on the simulator virtual time stands while a person answers; on a run whose clock is real
-//!   the wait ends `timeout` at its limit.
+//!   the wait ends `timeout` at its limit, and an answer at the limit or after it is not taken;
+//! - a person line of a test's setup without an answer cuts the test, which is 판정 불가 and no
+//!   setup failure; a no to an `ask` of a setup fails the setup (judgment C1);
+//! - the text a person is shown is the line's value (`$dut.`).
 //!
 //! Each test names the behaviour it catches.
 
@@ -15,11 +18,16 @@ use std::rc::Rc;
 
 use hbs_engine::*;
 use hbs_record::{EventBody, Mode, OperatorAnswer, PersonEvent, RunResult, VerdictEvent};
-use hbs_schema::fixtures::seconds;
+use hbs_schema::fixtures::{name, seconds};
 use hbs_schema::{InconclusiveReason, Nanos, NotEvaluatedReason, Verdict};
 
+use super::fx_end::{bus_drive, frame};
 use super::fx_eng1::{Drive, Driven};
 use super::fx_eng4::folded;
+use crate::stage_two::MS;
+
+/// One second in nanoseconds.
+const SECOND: u64 = 1_000_000_000;
 
 /// An `ask` (line 6) between powering and a check (line 7), and a cleanup (line 9).
 const ASKED: &str = "uses supply main\n\ntest Asked\n  main.set voltage=12V limit=2A\n  main.on\n  ask \"Is the LED green?\"\n  expect main.output == on\n  teardown\n    main.off\n";
@@ -379,4 +387,255 @@ fn an_answer_of_the_other_line_is_refused() {
         let driven = drive.run(started);
         assert_eq!(person_lines(&driven.lines)[0].1.answer, right);
     }
+}
+
+/// The verdicts of the lines on `line`, in record order.
+fn verdicts_on(lines: &[EventBody], line: u32) -> Vec<Verdict> {
+    verdicts(lines)
+        .into_iter()
+        .filter(|verdict| verdict.step.line == line)
+        .map(|verdict| verdict.verdict)
+        .collect()
+}
+
+/// Fix round 1, F1: on a run whose clock is real (a rehearsal session) an answer that comes at
+/// the end of the wait or after it is not taken: whatever it says (yes, no, confirmed), the line
+/// ends `timeout`, from the asking to the answer's instant. The `ask` is
+/// 판정 불가(운영자 응답 시간 넘김); the `operator` cuts its test with `operator_timeout`.
+/// Catches an engine that takes a late answer (an `ask` passed or failed by it, an `operator`
+/// confirmed by it that goes on), and one that takes the answer at the limit itself.
+#[test]
+fn an_answer_at_or_after_the_limit_on_a_real_clock_ends_the_line_with_a_timeout() {
+    for (text, line, answer) in [
+        (ASKED, PersonLine::Ask, OperatorAnswer::Yes),
+        (ASKED, PersonLine::Ask, OperatorAnswer::No),
+        (TOLD, PersonLine::Operator, OperatorAnswer::Confirmed),
+    ] {
+        for late in [0, SECOND] {
+            let (mut drive, started) = Drive::rehearsal(text);
+            drive.person = Box::new(move |request, _| Input::Person {
+                now: Nanos(request.until.0 + late),
+                answer,
+            });
+            let driven = drive.run(started);
+            let people = person_lines(&driven.lines);
+            let [(_, person)] = people.as_slice() else {
+                panic!("one person line: {:#?}", driven.lines);
+            };
+            assert_eq!(person.answer, OperatorAnswer::Timeout, "{answer:?} {late}");
+            assert_eq!(
+                person.t.end.0 - person.t.start.0,
+                PAUSE_LIMIT_MS * 1_000_000 + late
+            );
+            let result = folded(&driven.lines, true);
+            let timed_out = Verdict::Inconclusive(InconclusiveReason::OperatorTimeout);
+            match line {
+                PersonLine::Ask => {
+                    assert_eq!(verdicts_on(&driven.lines, 6), [timed_out]);
+                    assert_eq!(verdict_of(&result, "Asked"), timed_out);
+                }
+                PersonLine::Operator => {
+                    assert_eq!(
+                        verdicts_on(&driven.lines, 7),
+                        [Verdict::NotEvaluated(NotEvaluatedReason::OperatorTimeout)]
+                    );
+                    assert_eq!(verdict_of(&result, "Told"), timed_out);
+                }
+            }
+        }
+    }
+}
+
+/// A window on a bus frame (line 8) after powering, then an `ask` (line 9).
+const FRAMED: &str = "uses supply main\nuses can bus\n\ntest Framed\n  main.set voltage=12V limit=2A\n  main.on\n    within 1 s\n      expect bus.frame id=0x123\n  ask \"Is the LED green?\"\n";
+
+/// Fix round 1, F1: on a bench-shaped session (a real clock) a stream message that comes while
+/// a person is asked moves the engine's clock past the wait's end without ending the wait; the
+/// answer that comes then, at that instant, is not taken: the `ask` ends `timeout`. The message
+/// is written before the `ask` line, and the window's check before it passed. Catches an engine
+/// that takes the answer once a stream message moved its clock past the limit.
+#[test]
+fn an_answer_after_a_stream_message_moved_the_clock_past_the_limit_is_a_timeout() {
+    let (mut drive, started) = bus_drive(FRAMED);
+    let mut sent = false;
+    let mut given = false;
+    drive.before = Box::new(move |effect, now, _| match effect {
+        Effect::Call { call, .. } if call.parts().member == name("on") => {
+            sent = true;
+            Vec::new()
+        }
+        Effect::WaitUntil { .. } if sent && !given => {
+            given = true;
+            vec![frame(1, Nanos(now.0 + 100 * MS))]
+        }
+        Effect::Person(request) => vec![frame(2, Nanos(request.until.0 + SECOND))],
+        _ => Vec::new(),
+    });
+    drive.person = Box::new(|request, _| Input::Person {
+        now: Nanos(request.until.0 + SECOND),
+        answer: OperatorAnswer::Yes,
+    });
+    let driven = drive.run(started);
+    assert_eq!(
+        verdicts_on(&driven.lines, 8),
+        [Verdict::Pass],
+        "{:#?}",
+        driven.lines
+    );
+    let people = person_lines(&driven.lines);
+    let [(true, asked)] = people.as_slice() else {
+        panic!("one ask line: {:#?}", driven.lines);
+    };
+    assert_eq!(asked.answer, OperatorAnswer::Timeout);
+    assert_eq!(
+        verdicts_on(&driven.lines, 9),
+        [Verdict::Inconclusive(InconclusiveReason::OperatorTimeout)]
+    );
+    let message = driven
+        .lines
+        .iter()
+        .position(|line| matches!(line, EventBody::Stream(stream) if stream.seq == 2));
+    let line = driven
+        .lines
+        .iter()
+        .position(|line| matches!(line, EventBody::Ask(_)));
+    assert!(
+        message.is_some() && message < line,
+        "the message moved the clock before the answer: {:#?}",
+        driven.lines
+    );
+}
+
+/// A test whose setup has a person line `line` (line 5) and a check (line 6), then powers and
+/// checks in its body (line 9); its cleanup powers off (line 11).
+fn prepared(line: &str) -> String {
+    format!(
+        "uses supply main\n\ntest Prepared\n  setup\n    {line}\n    expect main.output == off\n  main.set voltage=12V limit=2A\n  main.on\n  expect main.output == on\n  teardown\n    main.off\n"
+    )
+}
+
+/// Judgment C1 and F2 (fix round 1): a person line of a test's setup without an answer (none
+/// on the simulator, a timeout on a real clock) cuts the test there as an `operator` does: the
+/// setup's check and the body's are not evaluated for its reason, blocked by no line, the body
+/// does not power, the cleanup powers off, and the test is 판정 불가 for that reason without a
+/// failed setup (준비 실패). An `ask`'s own verdict line is that 판정 불가. Catches a setup's
+/// `ask` without an answer that fails the setup or does not cut it, a setup's `operator` folded
+/// as a failed setup (its cut lines of the setup included), and a cut with another reason.
+#[test]
+fn a_person_line_of_a_setup_without_an_answer_cuts_the_test_without_a_failed_setup() {
+    for person in [
+        "ask \"Is the board seated?\"",
+        "operator \"Plug the cable\"",
+    ] {
+        for rehearsal in [false, true] {
+            let (mut drive, started) = if rehearsal {
+                Drive::rehearsal(&prepared(person))
+            } else {
+                Drive::simulated(&prepared(person), |_| {})
+            };
+            let reason = if rehearsal {
+                drive.person = Box::new(|request, _| Input::TimeReached { now: request.until });
+                NotEvaluatedReason::OperatorTimeout
+            } else {
+                NotEvaluatedReason::NoOperator
+            };
+            let inconclusive = Verdict::Inconclusive(match reason {
+                NotEvaluatedReason::OperatorTimeout => InconclusiveReason::OperatorTimeout,
+                _ => InconclusiveReason::NoOperator,
+            });
+            let driven = drive.run(started);
+            let asked = person.starts_with("ask");
+            let own: Vec<Verdict> = if asked {
+                vec![inconclusive]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(verdicts_on(&driven.lines, 5), own, "{person}");
+            for line in [6, 9] {
+                assert_eq!(
+                    verdicts_on(&driven.lines, line),
+                    [Verdict::NotEvaluated(reason)],
+                    "{person} line {line}: {:#?}",
+                    driven.lines
+                );
+            }
+            assert!(
+                verdicts(&driven.lines)
+                    .iter()
+                    .all(|verdict| verdict.unrun.is_none()),
+                "no line blocked the cut lines: {:#?}",
+                driven.lines
+            );
+            let action_on = |line: u32| {
+                driven.lines.iter().any(
+                    |body| matches!(body, EventBody::Action(action) if action.step.line == line),
+                )
+            };
+            assert!(!action_on(8), "the body did not power: {:#?}", driven.lines);
+            assert!(action_on(11), "the cleanup ran: {:#?}", driven.lines);
+            let result = folded(&driven.lines, rehearsal);
+            assert_eq!(verdict_of(&result, "Prepared"), inconclusive, "{person}");
+            assert!(!result.tests[0].setup_failed, "{person}");
+            assert_eq!(driven.end, Some(RunEnd::Completed));
+        }
+    }
+}
+
+/// Judgment C1: an `ask` of a test's setup that a person answers no fails the setup, as before:
+/// the test is an error (준비 실패) and its lines after the `ask` are not evaluated for the
+/// earlier error; answered yes, the test runs and passes. Catches a no of a setup taken for a
+/// cut without a failure, and a cut where the person answered.
+#[test]
+fn an_answered_ask_of_a_setup_fails_or_passes_the_setup() {
+    let text = prepared("ask \"Is the board seated?\"");
+    let no = answered(&text, false, OperatorAnswer::No);
+    assert_eq!(verdicts_on(&no.lines, 5), [Verdict::Fail]);
+    for line in [6, 9] {
+        assert_eq!(
+            verdicts_on(&no.lines, line),
+            [Verdict::NotEvaluated(NotEvaluatedReason::EarlierError)],
+            "line {line}: {:#?}",
+            no.lines
+        );
+    }
+    let result = folded(&no.lines, false);
+    assert_eq!(verdict_of(&result, "Prepared"), Verdict::Error);
+    assert!(result.tests[0].setup_failed);
+    let yes = answered(&text, false, OperatorAnswer::Yes);
+    let result = folded(&yes.lines, false);
+    assert_eq!(verdict_of(&result, "Prepared"), Verdict::Pass);
+    assert!(!result.tests[0].setup_failed);
+}
+
+/// F2 (fix round 1, decision 2): the text a person line shows is its value where it stands: a
+/// `$dut.` reference is the profile's value (`ecu_a`'s `var.boot_banner` is `BOOT OK`), in the
+/// request the host gets and in the line the record keeps, for an `ask` and an `operator`.
+/// Catches a text shown empty, as written (`$dut.var.boot_banner`) or from another place.
+#[test]
+fn a_person_line_shows_its_text_from_the_profile() {
+    let text = "uses supply main\n\ntest Shown\n  ask $dut.var.boot_banner\n  operator $dut.var.boot_banner\n";
+    let (mut drive, started) = Drive::simulated(text, |_| {});
+    let shown: Rc<RefCell<Vec<String>>> = Rc::default();
+    let seen = shown.clone();
+    drive.person = Box::new(move |request, now| {
+        seen.borrow_mut().push(request.text.clone());
+        Input::Person {
+            now,
+            answer: match request.line {
+                PersonLine::Ask => OperatorAnswer::Yes,
+                PersonLine::Operator => OperatorAnswer::Confirmed,
+            },
+        }
+    });
+    let driven = drive.run(started);
+    assert_eq!(*shown.borrow(), ["BOOT OK", "BOOT OK"]);
+    let texts: Vec<&str> = person_lines(&driven.lines)
+        .into_iter()
+        .map(|(_, line)| line.text.as_str())
+        .collect();
+    assert_eq!(texts, ["BOOT OK", "BOOT OK"]);
+    assert_eq!(
+        verdict_of(&folded(&driven.lines, false), "Shown"),
+        Verdict::Pass
+    );
 }

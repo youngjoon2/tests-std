@@ -103,6 +103,36 @@ test Unwatched\n  ask \"Is the LED green?\"\n  call told psu=main\n";
     );
 }
 
+/// Judgment C3 on the FX-ASK1 review (GEN-R-19): an `ask` whose text the plan holds (written or
+/// from the profile) writes two record lines, its `ask` line and its verdict line; an
+/// `operator` writes one. A test of 100 rounds of two `ask`s and an `operator` writes at least
+/// 500: warned above 499, not at 500. Catches an `ask` counted as one line, an `operator`
+/// counted as two, and an `ask` of the profile's text counted otherwise.
+#[test]
+fn an_ask_counts_two_record_lines_and_an_operator_one() {
+    let text = "uses supply main\ntest Asked\n  repeat 100\n    ask \"Is the LED green?\"\n    ask $dut.var.boot_banner\n    operator \"Press the button\"\n";
+    let file = written(text, 'd');
+    let warned = |limit| {
+        let mut plan = Declarations::ecu_a().build(&[file.source()], &[]);
+        hbs_plan::warn_record_lines(&mut plan, limit);
+        plan.diagnostics()
+            .iter()
+            .filter(|diagnostic| diagnostic.kind.0 == "record-lines-exceeded")
+            .map(|diagnostic| {
+                diagnostic
+                    .translation
+                    .as_ref()
+                    .map(|(_, text)| text.to_string())
+                    .unwrap_or_default()
+            })
+            .collect::<Vec<String>>()
+    };
+    let over = warned(499);
+    assert_eq!(over.len(), 1, "{over:?}");
+    assert!(over[0].contains("at least 500 record lines"), "{over:?}");
+    assert_eq!(warned(500), Vec::<String>::new());
+}
+
 /// Catches a text place that takes any value: a quantity is not a text (`value-type`).
 #[test]
 fn a_person_line_takes_a_text_only() {

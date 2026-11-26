@@ -1410,6 +1410,9 @@ pub struct PersonEvent { pub step: StepRef, pub text: String, pub answer: Operat
 // EventBody::Ask(PersonEvent), EventBody::Operator(PersonEvent)                   // 판 4
 // Mode::Ask ("ask"), NodePhase::Operator ("operator")                             // 판 4
 // LineEvidence { value, origin, answer: Option<OperatorAnswer> }                  // 판 4: 판정한 `ask`의 답
+pub struct PersonCut { pub step: StepRef, pub answer: OperatorAnswer, pub after: usize }
+impl PersonCut { pub fn verdict(&self) -> Verdict; }                           // 판 4: 끊은 `operator`
+// TestResult::operator_cut: Option<PersonCut>                                     // 판 4(판정 C2)
 pub const OPERATOR_ANSWER: &str = "operator_answer";                            // 내보내기의 출처 칸
 ```
 
@@ -1419,22 +1422,23 @@ pub const OPERATOR_ANSWER: &str = "operator_answer";                            
 
 **접기.**
 
-1. `ask` 줄은 자기 단계의 자리에 서고 답은 `ask`의 것(`confirmed` 밖)이다. 바로 다음 줄은 같은 단계의 모드 `ask` 판정 줄이어야 한다. 그 줄의 판정은 그 답의 것(`yes` 통과, `no` 실패, `none` `inconclusive(no_operator)`, `timeout` `inconclusive(operator_timeout)`)이고, 판정 밖에는 아무것도 담지 않는다(표본 0, 창·증거·값·출처·시계·간격·노트 없음). 어긋나면 `Misplaced`다.
+1. `ask` 줄은 자기 단계의 자리에 서고 답은 `ask`의 것(`confirmed` 밖)이다. 바로 다음 줄은 같은 단계의 모드 `ask` 판정 줄이어야 한다. 그 줄의 판정은 그 답의 것(`yes` 통과, `no` 실패, `none` `inconclusive(no_operator)`, `timeout` `inconclusive(operator_timeout)`)이고, 판정 밖에는 아무것도 담지 않는다(표본 0, 창·증거·값·출처·시계·간격·노트 없음). 어긋나면 `Misplaced`다. 그 판정 줄은 다른 판정 줄처럼 자리를 정한다. 다만 테스트 준비 문맥에서 답이 `none`이나 `timeout`인 판정 줄은 준비 실패를 세우지 않고 아래 4의 `operator`처럼 그 준비를 끊는다(주도 세션 판정 C1): 그 범위와 테스트에 `inconclusive(<이유>)`를 주고, 그 뒤의 `not_evaluated(<이유>)` 줄이 4의 자리 규칙으로 선다. 준비의 `no`는 준비 실패이고, 파일 준비의 판정 줄은 통과가 아니면 지금처럼 파일 준비 실패다.
 2. `ask` 줄 없는 모드 `ask` 판정 줄은 돌지 않은 `ask`다: `not_evaluated(<이유>)`(일반 규칙대로)나, 글을 보이지 못한 `error`뿐이다.
 3. `inconclusive(no_operator)`와 `inconclusive(operator_timeout)`은 모드 `ask`의 판정 줄에만 선다.
 4. `operator` 줄은 자기 단계의 자리에 서고 답은 `operator`의 것(`confirmed`, `none`, `timeout`)이다. `confirmed`는 아무것도 주지 않는다. `none`과 `timeout`은:
    - 테스트의 준비나 본문에서: 그 범위와 테스트에 `inconclusive(<이유>)`를 준다. 준비 실패는 세우지 않는다(아무것도 실패하지 않았다). 그 뒤의 `not_evaluated(no_operator)`나 `not_evaluated(operator_timeout)` 줄이 그 범위에 선다(위 「끝이 끊은 판정 줄」의 자리 규칙: 담은 것 없음, `unrun` 없음, 정리 문맥 아님, 들어가지 않은 범위는 가까운 열린 범위). 준비 문맥의 그 줄은 준비 실패를 세우지 않는다.
    - 파일 준비에서: 뿌리에 `inconclusive(<이유>)`를 주고 파일 준비 실패를 세운다. 그 파일의 테스트는 `file_setup_failed`로 나간다(엔진이 오류의 멈춤처럼 다룬다).
    - 정리에서: 정리 실패이고(`cleanup_failures`의 `kind`는 이유의 철자) 아무것도 끊지 않는다.
-   - 그 `operator` 줄 없는 `not_evaluated(no_operator|operator_timeout)` 줄은 `Misplaced`다.
+   - 그 `operator` 줄(또는 1의 준비의 `ask`) 없는 `not_evaluated(no_operator|operator_timeout)` 줄은 `Misplaced`다. 정리 문맥의 그 줄도 `Misplaced`다(정리에서는 아무것도 끊지 않는다).
+   - 테스트의 준비나 본문을 끊은 첫 `operator` 줄은 `TestResult::operator_cut`에 남는다(단계, 답, 그 앞에 선 테스트의 판정 줄 수 `after`). 내보내기가 근거 줄로 쓴다.
 5. 단계 `operator`의 `node_error`는 판 4에만 선다.
 6. 테스트의 판정은 지금 규칙대로 가장 무거운 것이다: 끊긴 테스트는 판정 불가(그 이유)이고 종료 코드는 1이다(다른 규칙이 2나 4를 먼저 주지 않으면).
 
-**내보내기.** JUnit과 CSV(판 2)는 판정한 `ask`가 테스트를 정한 줄이면 그 `ask` 줄의 답을 관측값(`observed`)으로, `operator_answer`를 출처(`origin`)로 싣는다. 줄 단위 내보내기(판 1)는 판정한 `ask`의 행에 답을 값으로, `operator_answer`를 출처로, `ask` 줄의 시계와 `t`를 구간으로 싣는다. 이유 `no_operator`, `operator_timeout`은 다른 이유와 같은 칸에 선다. 내보내기의 판 번호는 그대로다(칸이 같고 값의 철자만 늘었다).
+**내보내기.** JUnit과 CSV(판 2)는 판정한 `ask`가 테스트를 정한 줄이면 그 `ask` 줄의 답을 관측값(`observed`)으로, `operator_answer`를 출처(`origin`)로 싣는다. 테스트를 정한 줄은 기록 차례로 처음 테스트의 판정을 가진 줄이고, `operator`가 끊은 테스트에서는 그 `operator` 줄도 후보다(판정 C2): 판정이 끊음의 `inconclusive(<이유>)`이고 그 앞에 같은 판정의 판정 줄이 없으면 근거 줄(`evidence_line`)은 그 `operator` 줄, 기대(`expected`)는 입력 사본에 적힌 그 줄, 관측은 답(`none`, `timeout`), 출처는 `operator_answer`다. 줄 단위 내보내기(판 1)는 판정한 `ask`의 행에 답을 값으로, `operator_answer`를 출처로, `ask` 줄의 시계와 `t`를 구간으로 싣는다. 이유 `no_operator`, `operator_timeout`은 다른 이유와 같은 칸에 선다. 내보내기의 판 번호는 그대로다(칸이 같고 값의 철자만 늘었다).
 
-**손 기준(새 파일, `fixtures/s9/operator/`).** `operator.hbt`(준비에서 전원, `ask`, `operator`, 확인 하나, 정리), `operator.run.jsonl`(그 테스트를 `hbs run --simulated`가 쓰는 가린 머리의 판 4 기록: 머리는 2단계 `a_pass`의 머리에서 `record`, 다이제스트, 입력 다이제스트를 손으로 셈한 것이다), `operator.xml`(JUnit), CSV와 줄 단위 CSV는 `hbs_cli`의 `tests/fx_ask1/`이 바이트로 적는다. `record-version.cases`(판 1·3의 머리 앞부분과 이 판의 것: 판 1·3 기준을 이 판의 쓰는 쪽과 견줄 때 `record`만 바꾼다).
+**손 기준(새 파일, `fixtures/s9/operator/`).** `operator.hbt`(준비에서 전원, `ask`, `operator`, 확인 하나, 정리), `operator.run.jsonl`(그 테스트를 `hbs run --simulated`가 쓰는 가린 머리의 판 4 기록: 머리는 2단계 `a_pass`의 머리에서 `record`, 다이제스트, 입력 다이제스트를 손으로 셈한 것이다), `operator.xml`(JUnit), CSV와 줄 단위 CSV는 `hbs_cli`의 `tests/fx_ask1/`이 바이트로 적는다. `record-version.cases`(판 1·3의 머리 앞부분과 이 판의 것: 판 1·3 기준을 이 판의 쓰는 쪽과 견줄 때 `record`만 바꾼다). 수정 회차 1: `cut.hbt`(본문의 `operator`만이 끊은 테스트, 준비의 `ask`가 끊은 테스트, 준비의 `operator`가 끊은 테스트), `cut.run.jsonl`(같은 꼴의 가린 머리의 판 4 기록), `cut.xml`(JUnit). CSV는 `hbs_cli`의 `tests/fx_ask1/`이 바이트로 적는다.
 
-**시험.** `hbs_wire`의 `tests/person_lines/`(줄의 왕복과 답의 거부, 손 기준의 접기, 자리 없는 꼴: 판 3, 판정 줄 없는 `ask`, 답과 다른 판정, 끊음 없는 미평가), `hbs_engine`의 `tests/stage_three/fx_ask1.rs`(엔진이 쓴 줄의 접기), `hbs_cli`의 `tests/fx_ask1/`(실제 실행과 세 내보내기), `tests/fold/mod.rs`의 `the_record_version_is_4_and_versions_1_to_3_are_still_read`.
+**시험.** `hbs_wire`의 `tests/person_lines/`(줄의 왕복과 답의 거부, 손 기준 둘의 접기, 자리 없는 꼴: 판 3, 판정 줄 없는 `ask`, 답과 다른 판정, 끊음 없는 미평가, 모드 `expect`의 `inconclusive(no_operator)`, `ask` 줄 없이 판정된 모드 `ask`, 판 3의 단계 `operator`인 `node_error`, 정리 안의 `not_evaluated(no_operator)`), `hbs_engine`의 `tests/stage_three/fx_ask1.rs`(엔진이 쓴 줄의 접기), `hbs_cli`의 `tests/fx_ask1/`(실제 실행과 내보내기), `tests/fold/mod.rs`의 `the_record_version_is_4_and_versions_1_to_3_are_still_read`.
 
 ## 내보내기 판 2 (FX-ENG1, FR-VER-13·GEN-X-08·GEN-R-18)
 

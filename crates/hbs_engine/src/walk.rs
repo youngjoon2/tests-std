@@ -219,11 +219,12 @@ enum Stop {
     /// reason `stopped` (FR judgment D-1, FX-ENG2). It is no failure: a file setup it cut did not
     /// fail, and the file's tests are unrun, not 파일 준비 실패.
     Person,
-    /// An `operator` line without an answer (record version 4, FX-ASK1): it cuts the setup or
-    /// the body of its test, which is 판정 불가 for it, and the lines that do not run are not
-    /// evaluated with its reason (`no_operator`, `operator_timeout`). The teardown runs, and the
-    /// next test. In a file setup the setup failed (파일 준비 실패), as an error's does.
-    Operator(NotEvaluatedReason),
+    /// A person line without an answer (record version 4, FX-ASK1): an `operator` in a setup or
+    /// a body, an `ask` in a test's setup (judgment C1). It cuts that part of its test, which is
+    /// 판정 불가 for it, and the lines that do not run are not evaluated with its reason
+    /// (`no_operator`, `operator_timeout`). The teardown runs, and the next test. An `operator`
+    /// in a file setup fails that setup (파일 준비 실패), as an error does.
+    Unanswered(NotEvaluatedReason),
 }
 
 /// Judged observers in record order, each paired with the source line that may stop setup.
@@ -1565,13 +1566,11 @@ fn test_step(
                 return Ok(TestStepped::Mismatch);
             }
             if section.frames.is_empty() {
-                if let Some(stopped) = section.stopped {
-                    // A setup that stops is a failed setup: the test errs, whatever stopped it,
-                    // but an `operator` without an answer, which failed nothing (FX-ASK1).
-                    test.stop = Some(match stopped {
-                        Stop::Operator(_) => stopped,
-                        _ => Stop::Error,
-                    });
+                if section.stopped.is_some() {
+                    // A setup that stops leaves the test `stopped_on_error`, whatever stopped it.
+                    // Whether the test erred is its lines' (a person line without an answer
+                    // failed nothing: its test is 판정 불가, FX-ASK1).
+                    test.stop = Some(Stop::Error);
                     test.at =
                         TestAt::Teardown(Section::new(Part::Teardown, Root::Teardown(test.test)));
                 } else {
@@ -1683,7 +1682,7 @@ fn test_step(
             let flow = match test.stop {
                 None | Some(Stop::StepFailure) => Flow::RanToEnd,
                 Some(Stop::Failure) => Flow::StoppedOnFail,
-                Some(Stop::Error | Stop::Person | Stop::Operator(_)) => Flow::StoppedOnError,
+                Some(Stop::Error | Stop::Person | Stop::Unanswered(_)) => Flow::StoppedOnError,
                 Some(Stop::Watch) => Flow::StoppedOnWatch,
             };
             leave(
@@ -1979,7 +1978,7 @@ fn stop_now(
     // An `operator` without an answer is no failure to pause at (FX-ASK1).
     if run.control.stops == 0
         && !section.part.goes_on()
-        && !matches!(stop, Stop::Watch | Stop::Operator(_))
+        && !matches!(stop, Stop::Watch | Stop::Unanswered(_))
         && section.debug_failure.is_none()
         && let Some(debug) = &mut run.debug
         && debug.pause_on_failure
@@ -2817,7 +2816,7 @@ fn run_stop(
     let blocked_by = section
         .setup_failure
         .take()
-        .filter(|_| !matches!(stop, Stop::Person | Stop::Operator(_)));
+        .filter(|_| !matches!(stop, Stop::Person | Stop::Unanswered(_)));
     let reason = not_evaluated_reason(part, stop);
     let flow = match (part, stop) {
         (Part::Body, Stop::Failure | Stop::StepFailure) => Flow::StoppedOnFail,
@@ -2912,7 +2911,7 @@ fn run_stop(
 fn not_evaluated_reason(part: Part, stop: Stop) -> NotEvaluatedReason {
     match (part, stop) {
         (_, Stop::Person) => NotEvaluatedReason::Stopped,
-        (_, Stop::Operator(reason)) => reason,
+        (_, Stop::Unanswered(reason)) => reason,
         (Part::Body, Stop::Failure | Stop::StepFailure | Stop::Watch) => {
             NotEvaluatedReason::EarlierFailure
         }
@@ -5054,12 +5053,14 @@ fn action_reply(
 // ----- answers -----
 
 /// The answer to the person line that asks (FX-ASK1): the line of the current node, which must
-/// be asking.
+/// be asking. An answer that came `late` (at the end of the wait or after it, on a run whose
+/// clock is real) is not taken: the line ends `timeout` (F1).
 pub(crate) fn person_answered(
     run: &mut Run,
     cx: &Context,
     walk: &mut Walk,
     answer: OperatorAnswer,
+    late: bool,
     out: &mut Vec<Effect>,
 ) -> Result<(), EngineError> {
     let (section, ctx) = section_of(&mut walk.at, walk.file, cx).ok_or_else(lost_place)?;
@@ -5076,12 +5077,19 @@ pub(crate) fn person_answered(
             "an ask is answered yes, no, none or timeout; an operator confirmed, none or timeout",
         ));
     }
+    let answer = if late {
+        OperatorAnswer::Timeout
+    } else {
+        answer
+    };
     person_finished(run, cx, section, ctx, *person, answer, out)
 }
 
 /// A person line ended with `answer` (FX-ASK1, design 6.6): its line, from the asking to now.
-/// An `ask` is judged by its answer, as a judging line outside a window is. An `operator`
-/// without an answer cuts its setup or body ([`Stop::Operator`]); in a teardown it cuts nothing.
+/// An `ask` is judged by its answer, as a judging line outside a window is, but one of a test's
+/// setup without an answer cuts that setup as an `operator` does (judgment C1: the test is
+/// 판정 불가, not 준비 실패). An `operator` without an answer cuts its setup or body
+/// ([`Stop::Unanswered`]); in a teardown it cuts nothing.
 fn person_finished(
     run: &mut Run,
     cx: &Context,
@@ -5124,29 +5132,46 @@ fn person_finished(
                     notes: Vec::new(),
                 }),
             );
-            judged_line(run, cx, section, ctx, judged, out)
+            match answer.cut().filter(|_| ctx.part == Part::Setup) {
+                Some(reason) => unanswered(run, cx, section, ctx, reason, out),
+                None => judged_line(run, cx, section, ctx, judged, out),
+            }
         }
         crate::PersonLine::Operator => {
             record(out, EventBody::Operator(line));
             match answer.cut().filter(|_| !ctx.part.goes_on()) {
-                Some(reason) => {
-                    if !stop_now(
-                        run,
-                        cx,
-                        section,
-                        ctx,
-                        Stop::Operator(reason),
-                        Some(Vec::new()),
-                        out,
-                    )? {
-                        done(section);
-                    }
+                Some(reason) => unanswered(run, cx, section, ctx, reason, out),
+                None => {
+                    done(section);
+                    Ok(())
                 }
-                None => done(section),
             }
-            Ok(())
         }
     }
+}
+
+/// A person line without an answer cuts its part (FX-ASK1): [`Stop::Unanswered`] with the
+/// reason of its lines.
+fn unanswered(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    ctx: Ctx,
+    reason: NotEvaluatedReason,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    if !stop_now(
+        run,
+        cx,
+        section,
+        ctx,
+        Stop::Unanswered(reason),
+        Some(Vec::new()),
+        out,
+    )? {
+        done(section);
+    }
+    Ok(())
 }
 
 /// The answer to a call of the walk: a sample of a polled line, or the call of the current

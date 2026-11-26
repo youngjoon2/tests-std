@@ -1152,7 +1152,9 @@ impl Run {
     /// `Person`: the answer to the person line that asks (FX-ASK1, `hbs_engine.md` 17.8.1). On a
     /// simulated run virtual time does not run while a person answers: the answer comes at the
     /// engine's now. On a run whose clock is real a `timeout` comes at the request's `until` or
-    /// later, never before it.
+    /// later, never before it, and an answer at `until` or later is not taken: the wait ended,
+    /// and the line ends `timeout` (FX-ASK1 F1; the clock may have reached `until` by this input
+    /// or by a stream message before it).
     fn person_answered(
         &mut self,
         cx: &Context,
@@ -1176,12 +1178,13 @@ impl Run {
                 "a timeout before the end of the person line's wait",
             ));
         }
+        let late = !cx.simulated() && now >= until;
         self.pending = Pending::Nothing;
         self.now = now;
         let stage = mem::replace(&mut self.stage, Stage::Finished);
         self.stage = match stage {
             Stage::Walking(mut walk) => {
-                walk::person_answered(self, cx, &mut walk, answer, out)?;
+                walk::person_answered(self, cx, &mut walk, answer, late, out)?;
                 Stage::Walking(walk)
             }
             _ => return Err(lost_place()),

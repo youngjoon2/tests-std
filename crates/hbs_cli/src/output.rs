@@ -537,6 +537,7 @@ mod tests {
             file_setup_failed: false,
             stopped: None,
             cut_by: None,
+            operator_cut: None,
         }
     }
 

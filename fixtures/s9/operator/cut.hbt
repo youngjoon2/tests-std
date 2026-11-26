@@ -1,0 +1,20 @@
+uses supply main
+
+test Told without an operator
+  id told
+  operator "Press the reset button"
+  expect main.output == off
+
+test Asked before the body
+  id asked
+  setup
+    ask "Is the board seated?"
+    expect main.output == off
+  expect main.output == off
+
+test Told before the body
+  id prepared
+  setup
+    operator "Plug the cable"
+    expect main.output == off
+  expect main.output == off
