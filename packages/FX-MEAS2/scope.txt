@@ -1,5 +1,5 @@
 # FX-MEAS2: the results screen's line export and the export's remains (judgment 99, GEN-R-17 screen, FX-MEAS requests 1-3, 6)
-base PENDING
+base 0ede7cf263172ffa630c63e1db4536cc0cb49c86
 path crates/hbs_record/src/**
 path crates/hbs_record/tests/**
 path crates/hbs_runs/src/**
