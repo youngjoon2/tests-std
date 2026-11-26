@@ -56,6 +56,35 @@ fn open_settings(h: &mut AppHarness) {
     h.settle();
 }
 
+/// Shows the bench panel in the main window.
+fn show_bench_panel(h: &mut AppHarness) {
+    let shell = h.read(|a, _| a.shell().unwrap().clone());
+    h.main_window()
+        .update(|w, cx| {
+            shell.update(cx, |s, cx| {
+                s.activate_panel("hbstudio.panel.bench", true, w, cx)
+            })
+        })
+        .unwrap();
+    h.settle();
+}
+
+/// The reason of the palette's row `title`; `None` for an enabled row.
+fn palette_reason(h: &mut AppHarness, title: &str) -> Option<String> {
+    let picker = crate::scenario::palette_query(h, title);
+    let found = h.read(|_, cx| {
+        picker
+            .read(cx)
+            .items()
+            .iter()
+            .find(|item| item.label.as_ref() == title)
+            .map(|item| item.disabled_reason.as_ref().map(|r| r.to_string()))
+    });
+    h.main_window().key("escape");
+    h.settle();
+    found.unwrap_or_else(|| panic!("no palette row {title}"))
+}
+
 /// Catches a settings window that draws [안전 상태로] only beside bench state words (a
 /// connection, a stale or changed observation, a waiting recovery) while the status bar draws
 /// it for the ledger's channels, and a press of it that goes another way than the status bar's:
@@ -163,7 +192,9 @@ fn connect(h: &mut AppHarness, connected: bool) {
 /// Catches a ledger that could not be read leaving no [안전 상태로] in either window (whether an
 /// earlier session left power on is then unknown, said only once in a notice), a button drawn
 /// enabled for it or with another reason than the station's (`Disconnected` is what a connected
-/// bench's `bench.safe` would say), a press of any of the three ways that sends a request, a
+/// bench's `bench.safe` would say), the bench panel's button or the palette's row saying
+/// another reason than the two windows' (fix F1: five places, one judgment), a press of any of
+/// the three ways that sends a request, a
 /// button that stays off after a read found channels or stays after a read found none, focus
 /// left on the settings button once it is gone, and a settings window that does not follow the
 /// status bar's other input, a connection. The engine is a hand barrier (no process); the
@@ -214,6 +245,23 @@ fn an_unread_ledger_keeps_make_safe_off_in_both_windows_until_a_read_finds_chann
     ];
     assert_eq!(both(&mut h, SAFE, SETTINGS_SAFE), [true, true]);
     assert_eq!(both(&mut h, off[0], off[1]), [true, true]);
+    // Fix F1: the bench panel's [안전 상태로] and the palette's row say the same one judgment,
+    // not `연결 안 됨`.
+    assert_eq!(
+        hbs_view_bench::BenchAction::MakeSafe
+            .unavailable(&b)
+            .map(|why| format!("쓸 수 없음({})", why.korean)),
+        Some(reason.clone())
+    );
+    show_bench_panel(&mut h);
+    let mut main = h.main_window();
+    main.draw();
+    let in_panel = leak(format!("text:안전 상태로 · {reason}"));
+    assert!(main.cx.debug_bounds(in_panel).is_some(), "{in_panel}");
+    assert_eq!(
+        palette_reason(&mut h, "벤치: 안전 상태로"),
+        Some(reason.clone())
+    );
     let said = format!("안전 상태로 · {reason} · 요청을 보내지 않음: 장비를 직접 확인하세요");
     click(h.main_window(), SAFE);
     h.settle();

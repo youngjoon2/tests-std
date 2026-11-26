@@ -701,9 +701,16 @@ fn wave2_availability(
             let action = super::commands::bench_action_of(id)?;
             let bench = &models.station.read(cx).snapshot().bench;
             // The reason the panel's off button and the bench page's give for the same state:
-            // one function (FX-WIZ2, FR-GAP-17).
+            // one function (FX-WIZ2, FR-GAP-17). That of `안전 상태로` is the station's one
+            // judgment, made at run time (FX-SAFE3); a palette row is one line.
             match action.unavailable(bench) {
-                Some(phrase) => reason(phrase),
+                Some(why) => Availability::Unavailable(
+                    OneLine::bilingual_shared(
+                        crate::status::one_line(&why.english).into(),
+                        crate::status::one_line(&why.korean).into(),
+                    )
+                    .unwrap_or_else(|| fixed.pending.clone()),
+                ),
                 None => Availability::Available,
             }
         }

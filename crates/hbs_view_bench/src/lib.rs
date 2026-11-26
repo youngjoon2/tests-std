@@ -122,21 +122,25 @@ impl BenchAction {
     }
     /// Why the action cannot run in `s`'s state, in both languages; `None` while it can
     /// ([`BenchAction::enabled`]). The bench panel's buttons, the bench page's and the palette's
-    /// rows give this reason for the same state (FR-GAP-17, FX-WIZ).
-    pub fn unavailable(self, s: &BenchSnapshot) -> Option<hbs_ui::UiPhrase> {
+    /// rows give this reason for the same state (FR-GAP-17, FX-WIZ). That of `안전 상태로` is
+    /// the station's one judgment, the status bar's, the settings window's and Ctrl+Shift+F12's
+    /// (`BenchSnapshot::make_safe_unavailable`, FX-SAFE3): its words can hold the text of an
+    /// energization ledger that could not be read.
+    pub fn unavailable(self, s: &BenchSnapshot) -> Option<ActionReason> {
         if self.enabled(s) {
             return None;
         }
         if self == Self::MakeSafe {
-            let [english, korean] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
-                .map(|lang| s.safety_request_unavailable_in(lang.labels()));
-            return Some(hbs_ui::UiPhrase::new(english?, korean?));
+            return s.make_safe_unavailable().map(|reason| ActionReason {
+                english: reason.english.into(),
+                korean: reason.korean.into(),
+            });
         }
         let needs_none = matches!(
             self,
             Self::Setup | Self::Preflight | Self::Connect | Self::Discover | Self::PickDocument
         );
-        Some(if s.pending.is_some() {
+        let phrase = if s.pending.is_some() {
             hbs_ui::UiPhrase::new(
                 "Waiting for a bench reply",
                 "벤치 요청의 응답을 기다리는 중",
@@ -155,7 +159,29 @@ impl BenchAction {
                 "Not possible in the current bench state",
                 "현재 벤치 상태에서는 할 수 없음",
             )
-        })
+        };
+        Some(phrase.into())
+    }
+}
+/// Why a bench action cannot run, in both languages ([`BenchAction::unavailable`]). Most are
+/// fixed words; that of `안전 상태로` is the station's, made at run time (FX-SAFE3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActionReason {
+    pub english: SharedString,
+    pub korean: SharedString,
+}
+impl ActionReason {
+    /// The words in `lang`.
+    pub fn text(&self, lang: hbs_ui::UiLanguage) -> &str {
+        lang.select(&self.english, &self.korean)
+    }
+}
+impl From<hbs_ui::UiPhrase> for ActionReason {
+    fn from(phrase: hbs_ui::UiPhrase) -> Self {
+        Self {
+            english: phrase.english.into(),
+            korean: phrase.korean.into(),
+        }
     }
 }
 /// A `통전 가능성 남음` row was activated (Enter, Space or a double press): make the ledger's

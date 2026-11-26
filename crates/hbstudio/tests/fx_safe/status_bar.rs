@@ -191,8 +191,8 @@ fn without_channels_there_is_no_button_and_while_a_recovery_waits_it_is_off(
     assert_eq!(
         hbs_view_bench::BenchAction::MakeSafe
             .unavailable(&b)
-            .map(|p| p.korean),
-        Some("엔진 응답 대기")
+            .map(|p| p.korean.to_string()),
+        Some("엔진 응답 대기".to_owned())
     );
     assert!(drawn(&mut h, SAFE));
     assert!(drawn(&mut h, OFF_AWAITING), "drawn enabled while it waits");

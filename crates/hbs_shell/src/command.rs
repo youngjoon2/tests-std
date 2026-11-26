@@ -82,7 +82,7 @@ pub struct CommandContext {
 /// (plan G-7). The reason of an unavailable command and the description of a command are of
 /// this type (the lead's answer to row 2, requests 1 and 3).
 #[derive(Clone, Debug)]
-pub struct OneLine(SharedString, Option<&'static str>);
+pub struct OneLine(SharedString, Option<SharedString>);
 
 // The one-line contract identifies a value by its source spelling. Its optional
 // presentation is selected independently, as with diagnostic messages.
@@ -114,17 +114,23 @@ impl OneLine {
     }
 
     pub fn bilingual(english: &'static str, korean: &'static str) -> Option<Self> {
+        Self::bilingual_shared(english.into(), korean.into())
+    }
+    /// As [`OneLine::bilingual`], for words made at run time (package FX-SAFE3: a reason that
+    /// holds another value's text, such as the energization ledger's read failure). `None`
+    /// when either half is not one line.
+    pub fn bilingual_shared(english: SharedString, korean: SharedString) -> Option<Self> {
         let ko = Self::new(korean)?;
-        Self::new(english)?;
-        Some(Self(ko.0, Some(english)))
+        let en = Self::new(english)?;
+        Some(Self(ko.0, Some(en.0)))
     }
     pub fn text_in(&self, lang: hbs_ui::UiLanguage) -> &str {
-        lang.select(self.1.unwrap_or(&self.0), &self.0)
+        lang.select(self.1.as_deref().unwrap_or(&self.0), &self.0)
     }
 
     /// A checked pair of the shell's own one-line words.
     fn pair(english: &'static str, korean: &'static str) -> Self {
-        Self(korean.into(), Some(english))
+        Self(korean.into(), Some(english.into()))
     }
     pub(crate) fn no_tab() -> Self {
         Self::pair("No open document tab", UNAVAILABLE_NO_DOCUMENT_TAB)

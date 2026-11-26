@@ -561,6 +561,10 @@ impl Shell {
 - **한 줄 글**(`OneLine`, 계획 G-7). 쓸 수 없는 이유와 명령의 설명은 검사한 값이다: `OneLine::new`는
   비었거나 공백뿐이거나 줄바꿈이 든 글이면 `None`이다. 그래서 이유가 빈 꺼진 항목
   (`MissingDisabledReason`)과 줄바꿈이 든 이유·설명(`Multiline`)이 고르기 목록에 가지 않는다.
+  두 언어의 짝은 `OneLine::bilingual(&'static str, &'static str)`이고, 실행 때 짓는 짝은
+  `OneLine::bilingual_shared(SharedString, SharedString)`이다(꾸러미 FX-SAFE3 수정 회차 1. 저장소의 글이
+  든 팔레트 벤치 줄의 이유, `hbstudio.md` 「연결 없이 안전 상태로」). 둘 다 두 쪽을 같은 검사로 보고,
+  `text_in(언어)`가 그 언어의 쪽을 준다. 같음과 해시는 전처럼 한국어 쪽으로 본다.
 - **쓸 수 있는지** [요구](`ux.md` 2.1.2의 "실제로 동작하는 것만"). 검사(`available_when`)는
   `CommandContext`와 앱 상태를 받는다. 검사는 **동기**다: 셸의 갱신 안에서 돌므로 셸을 읽거나 갱신하지
   않고, 셸에서 필요한 것은 `CommandContext`로 받는다. 셸은 팔레트를 열 때 모든 검사에 묻고, 고른
