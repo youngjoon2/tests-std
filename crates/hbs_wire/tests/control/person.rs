@@ -91,6 +91,8 @@ fn the_person_lines_read_and_write_the_hand_bytes() {
             text,
         );
     }
+    // The ends before FX-ASK3 have no answer member, and an end without one writes them as
+    // they were.
     let ended = each("run.person_ended");
     assert_eq!(ended.len(), 4);
     for (token, text) in (1..).zip(ended) {
@@ -98,10 +100,182 @@ fn the_person_lines_read_and_write_the_hand_bytes() {
             PersonEnded {
                 run: "00000001".into(),
                 token,
+                answer: None,
             },
             text,
         );
     }
+}
+
+const BENCH: &str = include_str!("../../../../fixtures/s9/operator/bench-person.transcript");
+
+/// The params of every line of the bench transcript with `method`, in order.
+fn bench_each(method: &str) -> Vec<&'static str> {
+    BENCH
+        .lines()
+        .filter(|line| line.contains(&format!("\"method\":\"{method}\"")))
+        .map(params)
+        .collect()
+}
+
+/// The error objects of the bench transcript's refusals, in order.
+fn bench_errors() -> Vec<&'static str> {
+    BENCH
+        .lines()
+        .filter_map(|line| line.strip_prefix("< {\"error\":"))
+        .map(|rest| {
+            rest.split_once(",\"id\":")
+                .map(|(error, _)| error)
+                .unwrap_or_else(|| panic!("no id after the error: {rest}"))
+        })
+        .collect()
+}
+
+/// FX-ASK3 (F1, C2): the bench transcript's lines. An end of an asking the engine ended itself
+/// names the answer it gave the line (`timeout`); the refusals of a client's answer to an asking
+/// that had ended name their reason, which the table knows as an end of the asking. The slips:
+/// the answer member dropped, renamed or written for an end without one (the ends of
+/// `person.transcript` keep their bytes, above), a late answer refused as another reason, a
+/// reason read as one that leaves the asking open.
+#[test]
+fn the_bench_ends_and_refusals_read_and_write_the_hand_bytes() {
+    let asks = bench_each("run.person_asked");
+    assert_eq!(asks.len(), 2);
+    let asked = |token, line, at: u32, text: &str, instant: u64, until: u64| PersonAsked {
+        run: "00000001".into(),
+        token,
+        line: Known::Known(line),
+        step: step(at, 1),
+        text: text.into(),
+        limit_ms: 2_000,
+        at: (Known::Known(ClockName::Engine), Nanos(instant)),
+        until: Nanos(until),
+    };
+    check(
+        asked(
+            1,
+            PersonLine::Ask,
+            8,
+            "Is the LED green?",
+            1_000_000,
+            2_001_000_000,
+        ),
+        asks[0],
+    );
+    check(
+        asked(
+            2,
+            PersonLine::Operator,
+            9,
+            "Press the reset button",
+            2_001_500_000,
+            4_001_000_000,
+        ),
+        asks[1],
+    );
+    let ended = bench_each("run.person_ended");
+    assert_eq!(ended.len(), 2);
+    for (token, text) in (1..).zip(ended) {
+        check(
+            PersonEnded {
+                run: "00000001".into(),
+                token,
+                answer: Some(Known::Known(PersonReply::Timeout)),
+            },
+            text,
+        );
+    }
+    let answers = bench_each("run.person_answer");
+    for (token, (text, reply)) in (1..).zip(
+        answers
+            .iter()
+            .zip([PersonReply::Timeout, PersonReply::Confirmed]),
+    ) {
+        check(
+            PersonAnswer {
+                run: "*".into(),
+                token,
+                answer: Known::Known(reply),
+            },
+            text,
+        );
+    }
+    let errors = bench_errors();
+    assert_eq!(errors.len(), 2);
+    for (text, reason) in errors
+        .iter()
+        .zip([PersonRefusal::NotAsking, PersonRefusal::Late])
+    {
+        let error = ErrorObject {
+            code: ErrorKind::InvalidRequest.code(),
+            message: "invalid_request".into(),
+            data: ErrorData {
+                kind: Known::Known(reason.kind()),
+                detail: Some(reason.as_str().into()),
+                reason: None,
+            },
+        };
+        check(error, text);
+        assert!(reason.asking_ended(), "{reason:?}");
+    }
+    // An end's answer this version does not know is kept as written; a known one held as
+    // unknown is not written.
+    let unknown = bench_each("run.person_ended")[0].replace("timeout", "abandoned");
+    let read = PersonEnded::decode(&raw(&unknown)).unwrap().value;
+    assert_eq!(read.answer, Some(Known::Unrecognized("abandoned".into())));
+    check(read, &unknown);
+    let held = PersonEnded {
+        run: "r".into(),
+        token: 1,
+        answer: Some(Known::Unrecognized("timeout".into())),
+    };
+    assert!(held.encode().is_err());
+}
+
+/// FX-ASK3 (F1, F4): the reasons of a refused answer by hand: their spellings, their error kinds
+/// and which of them say the asking had ended. The slips: a reason spelled otherwise than the
+/// engine writes it, `person_answer_pending` refused as anything but busy, a refusal that leaves
+/// the asking open (`answer_unfit`, `person_answer_refused`) taken as its end, or an end
+/// (`person_run_ended`) taken as a failure of the answer.
+#[test]
+fn the_refusals_of_an_answer_are_the_hand_table() {
+    let table = PersonRefusal::ALL.map(|r| (r.as_str(), r.kind(), r.asking_ended()));
+    assert_eq!(
+        table,
+        [
+            ("no_person_asking", ErrorKind::InvalidRequest, true),
+            ("answer_unfit", ErrorKind::InvalidRequest, false),
+            ("person_answer_refused", ErrorKind::InvalidRequest, false),
+            ("person_answer_pending", ErrorKind::Busy, false),
+            ("person_run_ended", ErrorKind::InvalidRequest, true),
+            ("person_answer_late", ErrorKind::InvalidRequest, true),
+            ("engine_error", ErrorKind::OutcomeUnknown, false),
+        ]
+    );
+    for reason in PersonRefusal::ALL {
+        assert_eq!(PersonRefusal::parse(reason.as_str()), Some(reason));
+    }
+    assert_eq!(PersonRefusal::parse("stale_debug_token"), None);
+}
+
+/// FX-ASK3 (F3): an asking whose wait left is longer than its whole limit is refused both ways,
+/// and so is a limit too long to measure in nanoseconds: no client is given a length it cannot
+/// measure. The slips: the wait left taken past the limit the asking states, a limit whose
+/// nanoseconds overflow read as a short one.
+#[test]
+fn an_asking_whose_wait_is_longer_than_its_limit_is_refused() {
+    let first = bench_each("run.person_asked")[0];
+    // Its wait left is the whole limit: one millisecond less of limit is too short for it.
+    let short = first.replace(r#""limit_ms":2000"#, r#""limit_ms":1999"#);
+    assert_ne!(short, first);
+    assert!(PersonAsked::decode(&raw(&short)).is_err(), "{short}");
+    let huge = first.replace(r#""limit_ms":2000"#, &format!(r#""limit_ms":{}"#, u64::MAX));
+    assert!(PersonAsked::decode(&raw(&huge)).is_err(), "{huge}");
+    let mut long = PersonAsked::decode(&raw(first)).unwrap().value;
+    long.limit_ms = 1_999;
+    assert!(long.encode().is_err());
+    long.limit_ms = u64::MAX;
+    assert!(long.encode().is_err());
 }
 
 /// The three methods are the control channel's: the asking and its end go from the engine as

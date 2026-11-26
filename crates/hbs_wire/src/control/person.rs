@@ -46,4 +46,47 @@ pub struct PersonAnswer {
 pub struct PersonEnded {
     pub run: String,
     pub token: u64,
+    /// FX-ASK3: the answer the engine itself gave the line, as the record spells it: `timeout`
+    /// when its wait reached its limit on a clock that is real, whether or not a client's answer
+    /// came at the limit or after it (that answer was refused, `person_answer_late`). `None` when
+    /// the line took the client's answer (its reply said so) or a stop, a pause, a lost port,
+    /// safing or the run's end withdrew the asking. Absent from the bytes when `None`: the ends
+    /// before the package are written as they were.
+    pub answer: Option<Known<PersonReply>>,
+}
+
+spelling_table!(PersonRefusal, 7, {
+    NotAsking => "no_person_asking",
+    Unfit => "answer_unfit",
+    Refused => "person_answer_refused",
+    Pending => "person_answer_pending",
+    RunEnded => "person_run_ended",
+    Late => "person_answer_late",
+    EngineError => "engine_error",
+});
+
+/// The reasons the engine gives in `data.detail` when it refuses a `run.person_answer`
+/// (`hbs_wire.md` 25.1.2); a reason the client does not know stays the raw detail.
+impl PersonRefusal {
+    /// The error kind the engine refuses with for this reason.
+    pub fn kind(self) -> super::ErrorKind {
+        match self {
+            Self::Pending => super::ErrorKind::Busy,
+            Self::EngineError => super::ErrorKind::OutcomeUnknown,
+            Self::NotAsking | Self::Unfit | Self::Refused | Self::RunEnded | Self::Late => {
+                super::ErrorKind::InvalidRequest
+            }
+        }
+    }
+
+    /// FX-ASK3: whether the refusal says the asking had ended before the answer reached it (no
+    /// asking open with that token, the run ended, or its wait had reached its limit): the
+    /// asking's end is the engine's to say (`run.person_ended`, `run.finished`), and the
+    /// refusal is no failure of the answer's. The other reasons leave the asking open.
+    pub fn asking_ended(self) -> bool {
+        match self {
+            Self::NotAsking | Self::RunEnded | Self::Late => true,
+            Self::Unfit | Self::Refused | Self::Pending | Self::EngineError => false,
+        }
+    }
 }

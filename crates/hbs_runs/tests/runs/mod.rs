@@ -1,4 +1,5 @@
 //! N owns the control transcripts used to exercise Runs.
+mod fx_ask3;
 #[cfg(feature = "fixtures")]
 mod fx_start;
 mod live;

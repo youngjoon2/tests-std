@@ -129,7 +129,10 @@ async fn the_model_answers_each_asking_and_times_out_at_the_limit(cx: &mut TestA
         let wait = run.person.clone().unwrap_or_else(|| panic!("no question"));
         assert_eq!(wait.answering, None);
         // The engine's limit is 60 s and virtual time stands: the whole of it is left.
-        assert_eq!(wait.deadline - wait.received, Duration::from_secs(60));
+        assert_eq!(
+            wait.deadline.map(|deadline| deadline - wait.received),
+            Some(Duration::from_secs(60))
+        );
         let other = if answer == PersonReply::Confirmed {
             PersonReply::Yes
         } else {
@@ -165,8 +168,9 @@ async fn the_model_answers_each_asking_and_times_out_at_the_limit(cx: &mut TestA
     // limit, and only then the model answers `timeout`.
     let run = observed(&mut snapshots, "the last asking", |run| asked(run, 4)).await;
     let wait = run.person.clone().unwrap_or_else(|| panic!("no question"));
+    let deadline = wait.deadline.unwrap_or_else(|| panic!("no deadline"));
     cx.executor()
-        .advance_clock(wait.deadline - wait.received - Duration::from_millis(1));
+        .advance_clock(deadline - wait.received - Duration::from_millis(1));
     cx.run_until_parked();
     let before = service.read_with(cx, |s, _| s.snapshot());
     let still = before

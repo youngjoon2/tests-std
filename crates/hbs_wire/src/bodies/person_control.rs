@@ -4,15 +4,28 @@ use super::*;
 use hbs_schema::{ClockName, Nanos};
 bodies!(c::PersonAsked, c::PersonAnswer, c::PersonEnded);
 
+/// FX-ASK3 (F3): the wait left of an asking (`until - at`) is never more than its whole limit
+/// (`limit_ms`): the engine's `until` is the instant it first asked plus the limit, and it asks
+/// no earlier than that. An asking that says otherwise has no length a client can measure.
+fn wait_fits(asked: &c::PersonAsked) -> Result<(), WireError> {
+    let (_, at) = &asked.at;
+    if asked.until < *at {
+        return Err(bad("a person line's wait ends before its asking"));
+    }
+    let limit = asked.limit_ms.checked_mul(1_000_000);
+    if limit.is_none_or(|limit| asked.until.0 - at.0 > limit) {
+        return Err(bad("a person line's wait is longer than its limit"));
+    }
+    Ok(())
+}
+
 impl Shape for c::PersonAsked {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
         if self.text.is_empty() {
             return Err(bad("a person line without its text"));
         }
+        wait_fits(self)?;
         let (clock, at) = &self.at;
-        if self.until < *at {
-            return Err(bad("a person line's wait ends before its asking"));
-        }
         out.string("run", &self.run);
         out.number("token", self.token);
         out.string(
@@ -48,10 +61,7 @@ impl Shape for c::PersonAsked {
         if text.is_empty() {
             return Err(bad("a person line without its text"));
         }
-        if until < at {
-            return Err(bad("a person line's wait ends before its asking"));
-        }
-        Ok(Self {
+        let asked = Self {
             run,
             token,
             line,
@@ -60,7 +70,9 @@ impl Shape for c::PersonAsked {
             limit_ms,
             at: (clock, at),
             until,
-        })
+        };
+        wait_fits(&asked)?;
+        Ok(asked)
     }
 }
 
@@ -92,12 +104,28 @@ impl Shape for c::PersonEnded {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
         out.string("run", &self.run);
         out.number("token", self.token);
+        // FX-ASK3: the engine's own answer of the line, when it gave one.
+        if let Some(answer) = &self.answer {
+            out.string(
+                "answer",
+                spelling(
+                    "answer",
+                    answer,
+                    c::PersonReply::as_str,
+                    c::PersonReply::parse,
+                )?,
+            );
+        }
         Ok(())
     }
     fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
         Ok(Self {
             run: f.string("run")?,
             token: f.u64("token")?,
+            answer: f
+                .opt("answer")
+                .map(|v| known_of(v, "answer", c::PersonReply::parse))
+                .transpose()?,
         })
     }
 }

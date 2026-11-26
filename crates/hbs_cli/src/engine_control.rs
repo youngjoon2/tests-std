@@ -1053,10 +1053,8 @@ fn serve(
                                     active
                                         .as_ref()
                                         .ok_or_else(|| {
-                                            (
-                                                c::ErrorKind::InvalidRequest,
-                                                "no_person_asking".into(),
-                                            )
+                                            let none = c::PersonRefusal::NotAsking;
+                                            (none.kind(), none.as_str().to_owned())
                                         })?
                                         .bridge
                                         .request_person(id.clone(), answer)

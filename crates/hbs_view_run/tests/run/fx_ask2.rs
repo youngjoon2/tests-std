@@ -47,7 +47,7 @@ fn asking(line: PersonLine, now: Instant, answering: Option<PersonReply>) -> Run
             until: Nanos(60_000_000_000),
         }),
         received: now,
-        deadline: now + Duration::from_secs(60),
+        deadline: Some(now + Duration::from_secs(60)),
         answering,
     }));
     snapshot
@@ -107,9 +107,9 @@ fn the_question_shows_its_text_place_time_left_and_answers_in_both_languages(
             [
                 "사람의 답을 기다림 · 질문",
                 "example.hbt · 줄 8",
-                "남은 시간 약 60초 · 실제 시간",
+                "남은 시간 약 60초 · 엔진 시계",
                 "사람의 답을 기다림 · 지시",
-                "남은 시간 약 30초 · 실제 시간",
+                "남은 시간 약 30초 · 엔진 시계",
             ],
         ),
         (
@@ -117,9 +117,9 @@ fn the_question_shows_its_text_place_time_left_and_answers_in_both_languages(
             [
                 "Awaiting operator answer · Question",
                 "example.hbt · Line 8",
-                "About 60 s left · Real time",
+                "About 60 s left · Engine clock",
                 "Awaiting operator answer · Instruction",
-                "About 30 s left · Real time",
+                "About 30 s left · Engine clock",
             ],
         ),
     ] {

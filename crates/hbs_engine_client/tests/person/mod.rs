@@ -134,6 +134,118 @@ fn each_asking_reaches_the_caller_and_its_answer_goes_for_it_alone() {
     check_journal(&executable, SCRIPT);
 }
 
+const BENCH: &str = include_str!("../../../../fixtures/s9/operator/bench-person.transcript");
+
+/// FX-ASK3 (F1, C2), the client half of the bench transcript: the caller's `timeout` that came
+/// after the engine ended the asking at its limit is refused as an end of the asking, and the end
+/// that came first names the engine's answer; an answer of the caller's after that end is not
+/// sent (`NotReady`, an end too); the person's late `confirmed` is refused as late, and its end
+/// names `timeout`. The journal is the transcript's lines. The slips: a refusal of an ended
+/// asking classed as a failure of the answer (the app would show it as an error), the end's
+/// answer dropped, a late answer taken.
+#[test]
+fn a_bench_answer_to_an_ended_asking_is_refused_as_its_end() {
+    if supervised("person::a_bench_answer_to_an_ended_asking_is_refused_as_its_end") {
+        return;
+    }
+    let executable = install("person-bench", format!("{BENCH}! exit 0\n"));
+    let (mut control, mut events) = launched(&executable);
+    block_on(control.handshake_bench(peer_info())).unwrap();
+    let started = match block_on(control.start(request(BENCH, c::Method::Start))).unwrap() {
+        StartOutcome::Started(started) => started,
+        other => panic!("{other:?}"),
+    };
+    let answer = |token, answer| PersonAnswer {
+        run: started.run.clone(),
+        token,
+        answer: Known::Known(answer),
+    };
+    let ClientEvent::Person(first) = event(&mut events) else {
+        panic!("no first asking");
+    };
+    assert_eq!(
+        (first.token, first.at.0.clone(), first.limit_ms),
+        (1, Known::Known(ClockName::Engine), 2_000)
+    );
+    let refused = block_on(control.answer_person(answer(1, PersonReply::Timeout))).unwrap_err();
+    let ClientError::Remote(remote) = &refused else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(remote.data.detail.as_deref(), Some("no_person_asking"));
+    assert!(refused.person_asking_ended(), "{refused:?}");
+    let ClientEvent::PersonEnded(ended) = event(&mut events) else {
+        panic!("no end of the first asking");
+    };
+    assert_eq!(
+        (ended.token, ended.answer),
+        (1, Some(Known::Known(PersonReply::Timeout)))
+    );
+    let after = block_on(control.answer_person(answer(1, PersonReply::Yes))).unwrap_err();
+    assert_eq!(after, ClientError::NotReady);
+    assert!(after.person_asking_ended());
+    let ClientEvent::Person(second) = event(&mut events) else {
+        panic!("no second asking");
+    };
+    assert_eq!(second.line, Known::Known(PersonLine::Operator));
+    let late = block_on(control.answer_person(answer(2, PersonReply::Confirmed))).unwrap_err();
+    let ClientError::Remote(remote) = &late else {
+        panic!("{late:?}");
+    };
+    assert_eq!(remote.data.detail.as_deref(), Some("person_answer_late"));
+    assert!(late.person_asking_ended(), "{late:?}");
+    let ClientEvent::PersonEnded(ended) = event(&mut events) else {
+        panic!("no end of the second asking");
+    };
+    assert_eq!(
+        (ended.token, ended.answer),
+        (2, Some(Known::Known(PersonReply::Timeout)))
+    );
+    let ClientEvent::Finished(finished) = event(&mut events) else {
+        panic!("the run did not finish");
+    };
+    assert_eq!(finished.exit_code, 1);
+    block_on(control.shutdown()).unwrap();
+    check_journal(&executable, BENCH);
+}
+
+/// FX-ASK3 (F1): which refusals of an answer say the asking had ended, by hand: the client's own
+/// (`NotReady`) and the engine's `invalid_request` with an ending reason; not the reasons that
+/// leave the asking open, not an ending reason under another kind, not a reason this version does
+/// not know, not the session's end. The slips: an engine that refused the answer while it still
+/// asks shown as an end (the question would stay without a notice and without its answers), a
+/// lost session taken as an end of the asking.
+#[test]
+fn the_refusals_that_end_an_asking_are_the_wire_tables() {
+    let remote = |kind: c::ErrorKind, detail: Option<&str>| {
+        ClientError::Remote(c::ErrorObject {
+            code: kind.code(),
+            message: kind.as_str().into(),
+            data: c::ErrorData {
+                kind: Known::Known(kind),
+                detail: detail.map(str::to_owned),
+                reason: None,
+            },
+        })
+    };
+    use c::ErrorKind::{Busy, InvalidRequest, OutcomeUnknown};
+    for (error, ended) in [
+        (ClientError::NotReady, true),
+        (remote(InvalidRequest, Some("no_person_asking")), true),
+        (remote(InvalidRequest, Some("person_run_ended")), true),
+        (remote(InvalidRequest, Some("person_answer_late")), true),
+        (remote(InvalidRequest, Some("person_answer_refused")), false),
+        (remote(InvalidRequest, Some("answer_unfit")), false),
+        (remote(Busy, Some("person_answer_pending")), false),
+        (remote(OutcomeUnknown, Some("engine_error")), false),
+        (remote(Busy, Some("no_person_asking")), false),
+        (remote(InvalidRequest, Some("no_person_here")), false),
+        (remote(InvalidRequest, None), false),
+        (ClientError::Ended(EngineEnd::Unknown), false),
+    ] {
+        assert_eq!(error.person_asking_ended(), ended, "{error:?}");
+    }
+}
+
 /// The engine's askings in order or the protocol's end: an asking while another is open (its end
 /// missing), an end of an asking not open, the run's end while one is open, a token not past the
 /// last. Each ends the session with the line received. The slips: a second question shown over

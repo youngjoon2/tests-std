@@ -206,6 +206,7 @@ fn view(
         folder: folder.map(Arc::from),
         outcome: outcome.map(Arc::new),
         person: None,
+        person_end: None,
     }
 }
 

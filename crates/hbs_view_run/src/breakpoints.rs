@@ -98,6 +98,12 @@ pub enum BreakpointListEvent {
 /// The breakpoint sets a remove-all question counted, by document.
 type Counted = Vec<(DocumentId, Arc<Breakpoints>)>;
 
+/// The list's buttons: [줄로 가기], [지우기], [모두 지우기].
+const BUTTONS: usize = 3;
+/// The places the list takes in the Tab order from the `tab_index` it is given: the list itself,
+/// then its buttons (FX-ASK3 F2: the run panel puts its next handles after them).
+pub(crate) const TAB_STOPS: isize = 1 + BUTTONS as isize;
+
 /// The breakpoint list. Created by the run panel ([`crate::RunPanel::breakpoints`]).
 pub struct BreakpointList {
     services: RunServices,
@@ -105,7 +111,7 @@ pub struct BreakpointList {
     list: Entity<VirtualList>,
     rows: Rc<RefCell<Arc<[BreakpointListRow]>>>,
     /// The focus of [줄로 가기], [지우기], [모두 지우기].
-    buttons: [FocusHandle; 3],
+    buttons: [FocusHandle; BUTTONS],
     work: Option<Task<()>>,
     /// The remove-all question shown, with the sets it counted.
     confirm: Option<(SharedString, Counted)>,

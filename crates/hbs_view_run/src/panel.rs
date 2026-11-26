@@ -56,8 +56,17 @@ pub struct RunPanel {
     pub(super) person: Option<crate::person::PersonFrame>,
     pub(super) person_focus: [FocusHandle; 2],
     pub(super) person_tick: Option<gpui::Task<()>>,
+    /// How the last line ended without the person's answer (FX-ASK3), made in `show`.
+    pub(super) person_end: Option<crate::person::PersonEndFrame>,
     _subscriptions: Vec<Subscription>,
 }
+
+/// The panel's places in the Tab order, after its own `tab_index` (FX-ASK3 F2): no two handles
+/// share one. The panel's own nine, [결과 보기], the breakpoint list and its three buttons, then
+/// the answers of a person line.
+const RESULTS_TAB: isize = 9;
+const BREAKPOINTS_TAB: isize = 10;
+const PERSON_TAB: isize = BREAKPOINTS_TAB + crate::breakpoints::TAB_STOPS;
 pub fn create_run_panel(
     s: RunServices,
     a: Entity<UiAppearance>,
@@ -69,8 +78,9 @@ pub fn create_run_panel(
     let launch = s.launch(cx);
     cx.new(|cx| {
         let mut previous = lang;
-        let breakpoints =
-            cx.new(|cx| crate::BreakpointList::new(s.clone(), a.clone(), tab_index + 10, cx));
+        let breakpoints = cx.new(|cx| {
+            crate::BreakpointList::new(s.clone(), a.clone(), tab_index + BREAKPOINTS_TAB, cx)
+        });
         let subs = vec![
             cx.subscribe(
                 &breakpoints,
@@ -153,14 +163,17 @@ pub fn create_run_panel(
             end_basis: None,
             series_lines: Arc::from([]),
             series_basis: None,
-            results_focus: focus_handle(tab_index + 9, cx),
+            results_focus: focus_handle(tab_index + RESULTS_TAB, cx),
             inspection: Arc::from([]),
             breakpoints,
             replaying: None,
             replay_frame: None,
             person: None,
-            person_focus: std::array::from_fn(|i| focus_handle(tab_index + 11 + i as isize, cx)),
+            person_focus: std::array::from_fn(|i| {
+                focus_handle(tab_index + PERSON_TAB + i as isize, cx)
+            }),
             person_tick: None,
+            person_end: None,
             tick: None,
             clock: None,
             frame: RunFrame {
@@ -426,9 +439,11 @@ impl RunPanel {
         // The inspection of a halt (FX-LIVE): the run's observation and its monitor's values.
         self.inspection =
             current.map_or_else(|| Arc::from([]), |r| crate::inspection::lines(lang, r, &st));
-        // The person line asked now (FX-ASK2), its time left on the model's clock.
+        // The person line asked now (FX-ASK2), its time left on the model's clock; or, while
+        // none is asked, how the last line ended without the person's answer (FX-ASK3).
         let person =
             current.and_then(|r| crate::person::frame(lang, r, cx.background_executor().now()));
+        self.person_end = current.and_then(|r| crate::person::end_frame(lang, r));
         let clock = current
             .and_then(|r| {
                 debug

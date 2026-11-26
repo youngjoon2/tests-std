@@ -8,6 +8,17 @@ use hbs_schema::StepRef;
 // refuses past; the two may not part.
 const _: () = assert!(hbs_engine::INSPECTION_ENTRIES_MAX == control::INSPECTION_ENTRIES_MAX);
 
+/// Whether a debugger holds the run: at a breakpoint, paused or at a failure (FX-ASK3 F5). The one
+/// judgment of the simulation session (its idle loop, the end of a person's asking) and the bench
+/// drive (the end of a person's asking): a halt state either holds the run or does not, and the
+/// match names each, so a new one is decided here for both.
+pub(crate) fn debugger_holds(engine: &Engine) -> bool {
+    engine.debug_position().is_some_and(|p| match p.state {
+        DebugPhase::AtBreakpoint | DebugPhase::Paused | DebugPhase::AtFailure => true,
+        DebugPhase::Running | DebugPhase::StopRequested | DebugPhase::Ended => false,
+    })
+}
+
 #[derive(Default)]
 pub(super) struct State {
     latest: Option<Box<DebugChanged>>,

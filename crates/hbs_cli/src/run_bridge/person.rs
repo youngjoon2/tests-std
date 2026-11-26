@@ -3,14 +3,31 @@
 //! (`run.person_answer`) and says when it no longer asks (`run.person_ended`). The run worker owns
 //! the asking; the control owner carries the answer to it as a signal, as a debug control.
 use super::*;
-use control::{PersonAnswer, PersonAsked, PersonEnded, PersonLine, PersonReply};
+use control::{PersonAnswer, PersonAsked, PersonEnded, PersonLine, PersonRefusal, PersonReply};
 use hbs_engine::{Effect, Engine, EngineError, PersonRequest};
 use hbs_rpc::Id;
 
-/// The asking the run worker waits on: its token and its line.
+/// The asking the run worker waits on: its token, its line and its step, and the answer the
+/// engine itself gave the line while it was asked (FX-ASK3: its wait reached its limit on a real
+/// clock), which its end names.
 struct Open {
     token: u64,
     line: PersonLine,
+    step: hbs_schema::StepRef,
+    took: Option<PersonReply>,
+}
+
+/// A refusal of the client's answer with its reason (`hbs_wire.md` 25.1.2).
+fn refusal(reason: PersonRefusal) -> (control::ErrorKind, String) {
+    (reason.kind(), reason.as_str().to_owned())
+}
+
+/// The person line `effects` write, if any: the line of the asking that an input ended.
+fn person_line(effects: &[Effect]) -> Option<&hbs_record::PersonEvent> {
+    effects.iter().find_map(|effect| match effect {
+        Effect::Record(EventBody::Ask(line) | EventBody::Operator(line)) => Some(line),
+        _ => None,
+    })
 }
 
 /// What the client is told of the askings, in the order the run made them.
@@ -52,24 +69,32 @@ impl State {
             self.out.push_back(Out::Ended(PersonEnded {
                 run: run.to_owned(),
                 token: open.token,
+                answer: open.took.map(Known::Known),
             }));
         }
         true
     }
 
-    /// The run ended: no asking is open, and an answer not yet taken is refused.
+    /// The run ended: no asking is open, and an answer not yet taken is refused: the run's end
+    /// ended its asking (`person_run_ended`).
     pub(super) fn ended(&mut self, run: Option<&str>) {
         if let Some(run) = run {
             self.close(run);
         }
         if let Some((id, _, _)) = self.pending.take() {
-            self.reply = Some((
-                id,
-                Err((
-                    control::ErrorKind::InvalidRequest,
-                    "person_run_ended".into(),
-                )),
-            ));
+            self.reply = Some((id, Err(refusal(PersonRefusal::RunEnded))));
+        }
+    }
+
+    /// A line the record accepted (FX-ASK3): the person line of the asking open now is the
+    /// engine's own end of it, no answer of the client's having been taken (a taken answer
+    /// closes the asking before its line is written): its end names that answer.
+    pub(super) fn recorded(&mut self, body: &EventBody) {
+        if let (EventBody::Ask(line) | EventBody::Operator(line), Some(open)) =
+            (body, &mut self.open)
+            && line.step == open.step
+        {
+            open.took = Some(line.answer);
         }
     }
 }
@@ -101,7 +126,12 @@ impl RunBridge {
             hbs_engine::PersonLine::Ask => PersonLine::Ask,
             hbs_engine::PersonLine::Operator => PersonLine::Operator,
         };
-        s.person.open = Some(Open { token, line });
+        s.person.open = Some(Open {
+            token,
+            line,
+            step: request.step.clone(),
+            took: None,
+        });
         s.person.out.push_back(Out::Asked(Box::new(PersonAsked {
             run,
             token,
@@ -141,28 +171,28 @@ impl RunBridge {
         id: Id,
         request: PersonAnswer,
     ) -> Result<(), (control::ErrorKind, String)> {
-        use control::ErrorKind::{Busy, InvalidRequest, Unsupported};
         let mut s = self.state();
+        // A run that completed ended its asking too: no asking is open.
         if s.completed
             || s.identity
                 .as_ref()
                 .is_none_or(|started| started.run != request.run)
         {
-            return Err((InvalidRequest, "no_person_asking".into()));
+            return Err(refusal(PersonRefusal::NotAsking));
         }
         let Some(open) = s.person.open.as_ref().filter(|o| o.token == request.token) else {
-            return Err((InvalidRequest, "no_person_asking".into()));
+            return Err(refusal(PersonRefusal::NotAsking));
         };
         let answer = match request.answer {
             Known::Known(answer) => answer,
-            Known::Unrecognized(raw) => return Err((Unsupported, raw)),
+            Known::Unrecognized(raw) => return Err((control::ErrorKind::Unsupported, raw)),
         };
         if !fits(open.line, answer) {
-            return Err((InvalidRequest, "answer_unfit".into()));
+            return Err(refusal(PersonRefusal::Unfit));
         }
         if s.person.pending.is_some() || s.person.reply.is_some() || s.signals.len() >= SIGNALS_MAX
         {
-            return Err((Busy, "person_answer_pending".into()));
+            return Err(refusal(PersonRefusal::Pending));
         }
         s.person.pending = Some((id, request.token, answer));
         s.signals.push_back(Signal::Person);
@@ -184,7 +214,7 @@ impl RunBridge {
         let Some((id, answer)) = self.answer_of_open() else {
             return Ok(Vec::new());
         };
-        self.answered(id, engine.handle(Input::Person { now, answer }))
+        self.answered(id, answer, engine.handle(Input::Person { now, answer }))
     }
 
     /// The answer taken, when it still answers the asking open now. One that no longer does is
@@ -200,49 +230,51 @@ impl RunBridge {
         {
             return Some((id, answer));
         }
-        s.person.reply = Some((
-            id,
-            Err((
-                control::ErrorKind::InvalidRequest,
-                "no_person_asking".into(),
-            )),
-        ));
+        s.person.reply = Some((id, Err(refusal(PersonRefusal::NotAsking))));
         drop(s);
         self.to_owner.wake();
         None
     }
 
-    /// What the engine made of the answer `id`: taken (the asking ends), refused as an input
-    /// (the engine is as it was, the run goes on), or an engine error, which ends the run.
+    /// What the engine made of the answer `id` (`given`): taken (the asking ends), refused as an
+    /// input (the engine is as it was, the run goes on), or an engine error, which ends the run.
+    /// FX-ASK3 (C2): on a real clock the engine does not take an answer that came at the limit
+    /// or after it, and writes the line with another answer (`timeout`). The client is told
+    /// that its answer was not taken (`person_answer_late`) and the asking's end names the
+    /// engine's answer: the client shows no answer the record does not hold.
     fn answered(
         &self,
         id: Id,
+        given: PersonReply,
         result: Result<Vec<Effect>, EngineError>,
     ) -> Result<Vec<Effect>, EngineError> {
         let mut s = self.state();
         let effects = match result {
             Ok(effects) => {
-                s.person.reply = Some((id, Ok(())));
+                let took = person_line(&effects)
+                    .map(|line| line.answer)
+                    .filter(|answer| *answer != given);
+                s.person.reply = Some((
+                    id,
+                    match took {
+                        Some(_) => Err(refusal(PersonRefusal::Late)),
+                        None => Ok(()),
+                    },
+                ));
+                if let Some(open) = &mut s.person.open {
+                    open.took = took;
+                }
                 if let Some(run) = s.identity.as_ref().map(|started| started.run.clone()) {
                     s.person.close(&run);
                 }
                 Ok(effects)
             }
             Err(EngineError::UnexpectedInput { .. }) => {
-                s.person.reply = Some((
-                    id,
-                    Err((
-                        control::ErrorKind::InvalidRequest,
-                        "person_answer_refused".into(),
-                    )),
-                ));
+                s.person.reply = Some((id, Err(refusal(PersonRefusal::Refused))));
                 Ok(Vec::new())
             }
             Err(error) => {
-                s.person.reply = Some((
-                    id,
-                    Err((control::ErrorKind::OutcomeUnknown, "engine_error".into())),
-                ));
+                s.person.reply = Some((id, Err(refusal(PersonRefusal::EngineError))));
                 Err(error)
             }
         };
@@ -293,8 +325,16 @@ mod tests {
         while let Poll::Ready(update) = bridge.poll_output(false, &mut cx) {
             seen.push(match update {
                 Update::Person(asked) => format!("asked {}", asked.token),
-                Update::PersonEnded(ended) => format!("ended {}", ended.token),
+                // An end names the engine's own answer of the line when it gave one (FX-ASK3).
+                Update::PersonEnded(ended) => match &ended.answer {
+                    None => format!("ended {}", ended.token),
+                    Some(Known::Known(answer)) => {
+                        format!("ended {} {}", ended.token, answer.as_str())
+                    }
+                    Some(Known::Unrecognized(raw)) => format!("ended {} {raw}", ended.token),
+                },
                 Update::PersonReply(_, result) => format!("reply {result:?}"),
+                Update::Finished(_) => "finished".into(),
                 _ => "other".into(),
             });
         }
@@ -441,16 +481,22 @@ mod tests {
             hbs_schema::ClockName::Engine,
         );
         let _ = sent(&bridge);
-        let refusal = EngineError::UnexpectedInput {
+        let refused = EngineError::UnexpectedInput {
             detail: "a timeout before the end of the person line's wait".into(),
         };
-        assert_eq!(bridge.answered(id(1), Err(refusal)), Ok(Vec::new()));
+        assert_eq!(
+            bridge.answered(id(1), PersonReply::Timeout, Err(refused)),
+            Ok(Vec::new())
+        );
         assert!(bridge.asking());
         assert_eq!(
             sent(&bridge),
             [r#"reply Err((InvalidRequest, "person_answer_refused"))"#]
         );
-        assert_eq!(bridge.answered(id(2), Ok(Vec::new())), Ok(Vec::new()));
+        assert_eq!(
+            bridge.answered(id(2), PersonReply::Yes, Ok(Vec::new())),
+            Ok(Vec::new())
+        );
         assert!(!bridge.asking());
         assert_eq!(sent(&bridge), ["reply Ok(())", "ended 1"]);
         bridge.ask(
@@ -459,8 +505,143 @@ mod tests {
             hbs_schema::ClockName::Engine,
         );
         assert_eq!(
-            bridge.answered(id(3), Err(EngineError::AlreadyFinished)),
+            bridge.answered(id(3), PersonReply::Yes, Err(EngineError::AlreadyFinished)),
             Err(EngineError::AlreadyFinished)
         );
+    }
+
+    /// The person line the engine writes for the asking open now (the test's step), with `answer`.
+    fn line_of(answer: PersonReply) -> hbs_record::PersonEvent {
+        hbs_record::PersonEvent {
+            step: request(hbs_engine::PersonLine::Ask).step,
+            text: "Is the LED green?".into(),
+            answer,
+            t: hbs_schema::TimeSpan {
+                start: Nanos(0),
+                end: Nanos(60_000_000_000),
+            },
+            clock: hbs_schema::ClockName::Engine,
+        }
+    }
+
+    /// FX-ASK3 (C2): on a real clock an answer that reached the engine at the limit or after it
+    /// is not taken: the engine writes the line `timeout`. The client's reply says the answer was
+    /// late, and the end names the engine's answer; an answer the engine took as given is taken,
+    /// its end without an answer. The slips: a late answer replied as taken (the app shows an
+    /// answer the record does not hold), the end not naming `timeout`, an answer the line took
+    /// refused.
+    #[test]
+    fn a_late_answer_is_refused_and_its_end_names_the_engines_answer() {
+        let bridge = bridge();
+        bridge.ask(
+            &request(hbs_engine::PersonLine::Ask),
+            Nanos(0),
+            hbs_schema::ClockName::Engine,
+        );
+        let _ = sent(&bridge);
+        let late = || {
+            vec![Effect::Record(EventBody::Ask(line_of(
+                PersonReply::Timeout,
+            )))]
+        };
+        assert_eq!(
+            bridge.answered(id(1), PersonReply::Yes, Ok(late())),
+            Ok(late())
+        );
+        assert!(!bridge.asking());
+        assert_eq!(
+            sent(&bridge),
+            [
+                r#"reply Err((InvalidRequest, "person_answer_late"))"#,
+                "ended 1 timeout"
+            ]
+        );
+        bridge.ask(
+            &request(hbs_engine::PersonLine::Ask),
+            Nanos(0),
+            hbs_schema::ClockName::Engine,
+        );
+        let _ = sent(&bridge);
+        let taken = || vec![Effect::Record(EventBody::Ask(line_of(PersonReply::No)))];
+        assert_eq!(
+            bridge.answered(id(2), PersonReply::No, Ok(taken())),
+            Ok(taken())
+        );
+        assert_eq!(sent(&bridge), ["reply Ok(())", "ended 2"]);
+    }
+
+    /// FX-ASK3 (F1): the engine ends the asking open by itself (its wait reached its limit on a
+    /// real clock): the record takes its line while the asking is open, and its end names that
+    /// answer. A line of another step does not end it, and a line written after the asking
+    /// closed names nothing. The slips: the engine's own end told as one without an answer (the
+    /// app cannot say the line's end), another line's answer taken for the asking's.
+    #[test]
+    fn the_engines_own_end_of_an_asking_names_its_answer() {
+        let bridge = bridge();
+        bridge.ask(
+            &request(hbs_engine::PersonLine::Ask),
+            Nanos(0),
+            hbs_schema::ClockName::Engine,
+        );
+        let _ = sent(&bridge);
+        let mut other = line_of(PersonReply::Confirmed);
+        other.step.line = 9;
+        bridge.recorded(&EventBody::Operator(other));
+        bridge.recorded(&EventBody::Ask(line_of(PersonReply::Timeout)));
+        bridge.person_closed();
+        assert_eq!(sent(&bridge), ["ended 1 timeout"]);
+        // Written while no asking is open: the next asking's end names nothing of it.
+        bridge.recorded(&EventBody::Ask(line_of(PersonReply::Timeout)));
+        bridge.ask(
+            &request(hbs_engine::PersonLine::Ask),
+            Nanos(0),
+            hbs_schema::ClockName::Engine,
+        );
+        assert_eq!(sent(&bridge), ["asked 2"]);
+        bridge.person_closed();
+        assert_eq!(sent(&bridge), ["ended 2"]);
+    }
+
+    /// FX-ASK3 (F4 (c)): an answer taken for the run worker but not yet given to the engine when
+    /// the run ends is refused as the run's end (`person_run_ended`), before the asking's end and
+    /// `run.finished`; an answer after the run's end finds no asking (`no_person_asking`). The
+    /// slips: the pending answer left without a reply (the client waits for it forever), replied
+    /// as taken, or refused after `run.finished`.
+    #[test]
+    fn an_answer_pending_at_the_runs_end_is_refused_as_the_runs_end() {
+        let bridge = bridge();
+        bridge.ask(
+            &request(hbs_engine::PersonLine::Ask),
+            Nanos(0),
+            hbs_schema::ClockName::Virtual,
+        );
+        assert_eq!(sent(&bridge), ["asked 1"]);
+        assert_eq!(
+            bridge.request_person(id(5), answer(1, PersonReply::Yes)),
+            Ok(())
+        );
+        bridge.finished(control::Finished {
+            target: Known::Known(control::Target::Simulated),
+            run: "00000001".into(),
+            exit_code: 3,
+            complete: true,
+            directory: "runs/x".into(),
+        });
+        assert_eq!(
+            sent(&bridge),
+            [
+                r#"reply Err((InvalidRequest, "person_run_ended"))"#,
+                "ended 1",
+                "finished"
+            ]
+        );
+        assert_eq!(
+            bridge.request_person(id(6), answer(1, PersonReply::No)),
+            Err((
+                control::ErrorKind::InvalidRequest,
+                "no_person_asking".into()
+            ))
+        );
+        assert!(bridge.answer_of_open().is_none());
     }
 }

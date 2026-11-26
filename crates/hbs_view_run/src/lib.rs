@@ -192,7 +192,7 @@ pub use breakpoints::{
 mod debug_controls;
 pub use debug_controls::DebugFrame;
 mod person;
-pub use person::PersonFrame;
+pub use person::{PersonEndFrame, PersonFrame};
 mod end_facts;
 pub use end_facts::END_FACTS_MAX;
 mod inspection;

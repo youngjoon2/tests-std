@@ -65,10 +65,19 @@ RunPanelError::Unavailable와 RunPanelEvent::Notice는 원인을 LocalizedText�
 
 - **표면.** `RunPanel::person() -> Option<PersonFrame>`: 패널이 그린 물음의 실행과 토큰, 머리 `사람의 답을 기다림 · 질문`(`ask`) / `사람의 답을 기다림 · 지시`(`operator`), 실행이 보인 글, `<파일> · 줄 <n>`, 남은 시간, 답 단추들(낱말과 켜짐). `RunPanel::answer_person(answer)`는 단추와 같은 길이다. 단추의 id는 `person-yes`, `person-no`, `person-confirm`이다.
 - **답.** `ask`는 [예]·[아니오], `operator`는 [확인]이다(`PersonWait::answers`). 누르면 그린 토큰의 답이 모델로 간다(`Runs::answer_person`). 답이 엔진의 답을 기다리는 동안 단추는 `쓸 수 없음(엔진 응답 대기)`이다. 모르는 줄 종류에는 단추가 없다(`이 버전이 모르는 값 <철자>`).
-- **남은 시간.** 모델의 시계(`BackgroundExecutor::now`)로 잰 실제 시간이다: `남은 시간 약 <n>초 · 실제 시간`(올림). 1초마다, 물음이 바뀔 때 다시 짓는다. 시뮬레이션의 가상 시계는 묻는 동안 서므로 쓰지 않는다. 한계에 닿으면 모델이 `timeout`을 주고, 엔진이 물음을 끝내면 패널에서 사라진다.
+- **남은 시간.** 모델의 시계(`BackgroundExecutor::now`)로 잰 실제 시간이다: `남은 시간 약 <n>초 · 엔진 시계`(올림, 시계 이름은 아래 FX-ASK3의 C3). 1초마다, 물음이 바뀔 때 다시 짓는다. 시뮬레이션의 가상 시계는 묻는 동안 서므로 쓰지 않는다. 한계에 닿으면 모델이 `timeout`을 주고, 엔진이 물음을 끝내면 패널에서 사라진다.
 - **정지와 일시 정지.** 단추를 바꾸지 않는다: [정지]와 디버그 조작은 지금처럼 쓸 수 있고, 엔진이 기다림을 거두면 물음이 끝난다.
-- **새 화면 라벨(두 언어).** `Awaiting operator answer · {}`/`사람의 답을 기다림 · {}`, `Question`/`질문`, `Instruction`/`지시`, `About {} s left · Real time`/`남은 시간 약 {}초 · 실제 시간`, `Yes`/`예`, `No`/`아니오`, `Confirm`/`확인`, `No question awaits an answer`/`답을 기다리는 물음 없음`, `The line does not take this answer`/`이 줄이 받지 않는 답`. 새 상태 낱말은 없다(`엔진 응답 대기`, `이 버전이 모르는 값`은 ux 3절의 것). 끝난 실행의 개수 줄은 `verdict_text_in`의 새 이유를 쓴다: `판정 불가(운영자 응답 시간 넘김)`.
+- **새 화면 라벨(두 언어).** `Awaiting operator answer · {}`/`사람의 답을 기다림 · {}`, `Question`/`질문`, `Instruction`/`지시`, `About {} s left · {} clock`/`남은 시간 약 {}초 · {} 시계`(FX-ASK3 C3, 앞 판은 `· Real time`/`· 실제 시간`), `Yes`/`예`, `No`/`아니오`, `Confirm`/`확인`, `No question awaits an answer`/`답을 기다리는 물음 없음`, `The line does not take this answer`/`이 줄이 받지 않는 답`. 새 상태 낱말은 없다(`엔진 응답 대기`, `이 버전이 모르는 값`은 ux 3절의 것). 끝난 실행의 개수 줄은 `verdict_text_in`의 새 이유를 쓴다: `판정 불가(운영자 응답 시간 넘김)`.
 - **시험.** `tests/run/fx_ask2.rs`(손 스냅숏, 두 언어: `ask`와 `operator`의 머리·글·자리·남은 시간·단추, 손 시계 30 s 뒤의 남은 시간, 답을 기다리는 동안 꺼진 단추와 거부, 물음이 끝난 뒤 없음; 손 기록 `answered.run.jsonl`의 개수 줄), `src/person.rs`의 남은 시간 올림, 조립 `hbstudio`의 `tests/fx_ask2`(실제 엔진, 클릭).
+
+#### FX-ASK3 · 줄의 끝, 시계 이름, 포커스 순위 (FX-ASK2 검토의 F1, F2, F3, C2, C3)
+
+- **시계 이름(C3).** 남은 시간 줄은 ux 3절의 시계 이름을 쓴다: `남은 시간 약 <n>초 · 엔진 시계` / `About <n> s left · Engine clock`. 모델의 시계는 이 PC의 단조 카운터이고, 그 시계 이름이 `엔진`이다(벤치 실행의 엔진이 그 카운터로 돈다, `hbs_engine.md` 17.1). 시뮬레이션의 가상 시계는 묻는 동안 서므로 쓰지 않는다. 앞 판의 `실제 시간`은 ux 3절의 시계 이름이 아니었다. 모델이 한계를 재지 못하면(`PersonWait::deadline`이 `None`, `hbs_runs.md`의 FX-ASK3) 그 줄은 `남은 시간 · 쓸 수 없음(한계를 잴 수 없음)` / `Time left · Unavailable (limit cannot be measured)`이고 다시 짓지 않는다.
+- **머리(C3).** `사람의 답을 기다림 · 질문|지시`는 패널의 화면 라벨이고 상태 낱말이 아니다(실행 상태는 `실행 중` 그대로). 정보 아이콘과 함께 그린다(앞 판은 경고 아이콘이었다).
+- **줄의 끝(F1, C2).** 엔진이 더 묻지 않고 그 줄이 사람의 답 없이 끝났으면(`RunView::person_end`) 물음 자리에 그 끝이 선다: 머리 `<질문|지시> · <답의 낱말>`(지금은 `질문 · 운영자 응답 시간 넘김` / `Question · Operator did not answer in time`, ux 3절의 고정 문구), 글, `<파일> · 줄 <n>`, 단추 없음, 경고 아이콘. 다음 물음과 실행의 끝이 지운다. `RunPanel::person_end() -> Option<PersonEndFrame>`(`id`, `token`, `heading`, `text`, `place`)이 그 틀이다. 모르는 답 철자는 `이 버전이 모르는 값 <철자>`다. 끝난 물음에 간 답의 거부는 알림이 아니다(모델이 제어 오류를 내지 않는다). 그래서 벤치에서 한계 뒤에 누른 [확인]은 답한 것으로 보이지 않고 그 줄의 끝(`운영자 응답 시간 넘김`)이 보인다.
+- **포커스 순위(F2).** 패널의 Tab 순위는 겹치지 않는다: 패널 자신의 아홉(`tab_index + 0..8`), [결과 보기](`+ 9`), 중단점 목록과 그 단추 셋(`+ 10..13`, `breakpoints::TAB_STOPS`), 그다음 사람의 줄의 답 단추(`+ 14`, `+ 15`). 앞 판은 답 단추가 `+ 11`, `+ 12`라 중단점 단추와 같은 순위였다.
+- **새 화면 라벨(두 언어).** `{} · {}`(줄의 끝 머리, 둘 다 기존 낱말), `About {} s left · {} clock`/`남은 시간 약 {}초 · {} 시계`, `Time left · Unavailable (limit cannot be measured)`/`남은 시간 · 쓸 수 없음(한계를 잴 수 없음)`. 새 상태 낱말은 없다(`엔진`, `쓸 수 없음(이유)`, `운영자 응답 시간 넘김`은 ux 3절의 것).
+- **시험.** `tests/run/fx_ask3.rs`: `a_bench_line_the_engine_ended_shows_its_end_without_a_notice`(station과 재생 상대 엔진의 벤치 실행, 손 대본 `tests/run/bench-person.peer`: 남은 시간 `남은 시간 약 2초 · 엔진 시계`, 머리의 정보 아이콘, 모델의 한계에서 간 `timeout`의 거부와 클릭한 [확인]의 늦은 거부에 알림 없음, 첫 줄의 끝 `timeout`, 둘째 줄의 끝 `지시 · 운영자 응답 시간 넘김`이 두 언어로 경고 아이콘과 함께 그려짐, 실행의 끝에 없음, 보낸 줄이 대본의 줄), `the_answers_of_a_question_take_their_own_places_in_the_tab_order`(손 스냅숏: Tab이 지나는 핸들의 순위가 모두 다르고 답 단추 둘이 새 자리). `src/person.rs`의 `the_time_left_is_whole_seconds_rounded_up_on_the_engine_clock`.
 
 ### FX-BRK · 중단점 목록 (판정 96, FR-GAP-23, FR-UXB-30)
 

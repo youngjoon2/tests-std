@@ -421,3 +421,154 @@ fn a_stop_while_a_person_is_asked_ends_the_asking_and_the_run() {
     );
     engine.shutdown();
 }
+
+/// The notifications until the first one with `method`, that one last.
+fn until(engine: &mut Engine, method: c::Method) -> Vec<Message> {
+    let mut seen = Vec::new();
+    loop {
+        let message = engine.next();
+        let done = method_of(message.raw()).as_deref() == Some(method.as_str());
+        seen.push(message);
+        if done {
+            return seen;
+        }
+    }
+}
+
+/// The last `run.debug_changed` among `seen`.
+fn last_debug(seen: &[Message]) -> Option<c::DebugChanged> {
+    seen.iter()
+        .rev()
+        .find(|m| method_of(m.raw()).as_deref() == Some(c::Method::DebugChanged.as_str()))
+        .map(|m| {
+            c::DebugChanged::decode(m.field("params").unwrap())
+                .unwrap()
+                .value
+        })
+}
+
+fn asking(message: &Message) -> c::PersonAsked {
+    c::PersonAsked::decode(message.field("params").unwrap())
+        .unwrap()
+        .value
+}
+
+/// FX-ASK3 (C1, the behaviour the lead took): a debug pause while a person is asked withdraws the
+/// asking (its end comes, with no answer of the engine's), and after the resume the same line is
+/// asked again with a new token, the same instant of asking and the same end of its wait on the
+/// virtual clock: the wait left is the whole limit again, which the client measures afresh (the
+/// virtual clock stood, and the engine knows no real time). The slips: the asking left open over
+/// the pause, the line not asked again, an end of the wait moved by the pause, a resumed asking
+/// that gives the client less than the limit to measure while virtual time stood.
+#[test]
+fn a_simulated_line_asked_again_after_a_pause_has_its_whole_limit_left() {
+    if support::supervised(
+        "fx_ask2::a_simulated_line_asked_again_after_a_pause_has_its_whole_limit_left",
+    ) {
+        return;
+    }
+    let (executable, project, output) = case();
+    let mut engine = Engine::launch(&executable, &project);
+    // A debug start needs the controls of a client that asked for them in its handshake.
+    let mut init = c::Initialize::decode(sent(c::Method::Initialize).field("params").unwrap())
+        .unwrap()
+        .value;
+    init.bench_control = Some(true);
+    let hello = engine.call(c::Method::Initialize, &init.encode().unwrap());
+    assert!(hello.field("result").is_some(), "{}", hello.raw());
+    // The transcript's start, pinned as `start` pins it, as a debug start.
+    let mut start = c::Start::decode(sent(c::Method::Start).field("params").unwrap())
+        .unwrap()
+        .value;
+    start.tests = vec![pin(&project, "tests/answered.hbt")];
+    start.profile_chain = vec![pin(&project, "duts/board_a.dut.toml")];
+    start.output_parent = output.to_str().unwrap().to_owned();
+    let reply = |message: Message| {
+        c::StartReply::decode(
+            message
+                .field("result")
+                .unwrap_or_else(|| panic!("no result: {}", message.raw())),
+        )
+        .unwrap()
+        .value
+    };
+    let c::StartReply::NotStarted(refused) =
+        reply(engine.call(c::Method::Start, &start.encode().unwrap()))
+    else {
+        panic!("the placeholder run input digest started a run");
+    };
+    let c::RefusalData::DigestMismatch { actual, .. } = refused.reason else {
+        panic!("{:?}", refused.reason);
+    };
+    start.input_sha256 = Some(actual);
+    let debug = c::DebugStart {
+        start,
+        breakpoints: Vec::new(),
+        pause_on_failure: false,
+        inspect: None,
+    };
+    let c::StartReply::Started(started) =
+        reply(engine.call(c::Method::DebugStart, &debug.encode().unwrap()))
+    else {
+        panic!("the debug start did not start");
+    };
+    let seen = until(&mut engine, c::Method::PersonAsked);
+    let first = asking(seen.last().unwrap());
+    let running = last_debug(&seen).unwrap_or_else(|| panic!("no debug observation"));
+    let control = |token, operation| c::DebugControl {
+        run: started.run.clone(),
+        token,
+        operation: Known::Known(operation),
+        breakpoints: None,
+    };
+    let paused = engine.call(
+        c::Method::DebugControl,
+        &control(running.token, c::DebugOperation::Pause)
+            .encode()
+            .unwrap(),
+    );
+    assert!(paused.field("result").is_some(), "{}", paused.raw());
+    // The pause withdraws the asking: its end, without an answer of the engine's.
+    let mut seen = until(&mut engine, c::Method::PersonEnded);
+    let ended = c::PersonEnded::decode(seen.last().unwrap().field("params").unwrap())
+        .unwrap()
+        .value;
+    assert_eq!((ended.token, ended.answer), (first.token, None));
+    let held = loop {
+        if let Some(debug) =
+            last_debug(&seen).filter(|d| d.state == Known::Known(c::DebugState::Paused))
+        {
+            break debug;
+        }
+        seen = until(&mut engine, c::Method::DebugChanged);
+    };
+    let resumed = engine.call(
+        c::Method::DebugControl,
+        &control(held.token, c::DebugOperation::Continue)
+            .encode()
+            .unwrap(),
+    );
+    assert!(resumed.field("result").is_some(), "{}", resumed.raw());
+    let again = asking(until(&mut engine, c::Method::PersonAsked).last().unwrap());
+    assert_eq!(
+        (again.token, again.step.clone(), again.text.clone()),
+        (first.token + 1, first.step.clone(), first.text.clone())
+    );
+    assert_eq!(
+        (again.at.clone(), again.until),
+        (first.at.clone(), first.until)
+    );
+    assert_eq!(again.until.0 - again.at.1.0, again.limit_ms * 1_000_000);
+    // The rest of the run is not this test's: a stop ends it.
+    let stop = engine.call(
+        c::Method::Stop,
+        &c::Stop {
+            run: started.run.clone(),
+        }
+        .encode()
+        .unwrap(),
+    );
+    assert!(stop.field("result").is_some(), "{}", stop.raw());
+    until(&mut engine, c::Method::Finished);
+    engine.shutdown();
+}
