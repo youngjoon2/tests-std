@@ -561,6 +561,10 @@ impl Shell {
 - **한 줄 글**(`OneLine`, 계획 G-7). 쓸 수 없는 이유와 명령의 설명은 검사한 값이다: `OneLine::new`는
   비었거나 공백뿐이거나 줄바꿈이 든 글이면 `None`이다. 그래서 이유가 빈 꺼진 항목
   (`MissingDisabledReason`)과 줄바꿈이 든 이유·설명(`Multiline`)이 고르기 목록에 가지 않는다.
+  두 언어의 짝은 `OneLine::bilingual(&'static str, &'static str)`이고, 실행 때 짓는 짝은
+  `OneLine::bilingual_shared(SharedString, SharedString)`이다(꾸러미 FX-SAFE3 수정 회차 1. 저장소의 글이
+  든 팔레트 벤치 줄의 이유, `hbstudio.md` 「연결 없이 안전 상태로」). 둘 다 두 쪽을 같은 검사로 보고,
+  `text_in(언어)`가 그 언어의 쪽을 준다. 같음과 해시는 전처럼 한국어 쪽으로 본다.
 - **쓸 수 있는지** [요구](`ux.md` 2.1.2의 "실제로 동작하는 것만"). 검사(`available_when`)는
   `CommandContext`와 앱 상태를 받는다. 검사는 **동기**다: 셸의 갱신 안에서 돌므로 셸을 읽거나 갱신하지
   않고, 셸에서 필요한 것은 `CommandContext`로 받는다. 셸은 팔레트를 열 때 모든 검사에 묻고, 고른
@@ -1962,7 +1966,7 @@ hbstudio의 `activate_panel`은 키가 아니라 조립이 명령에서 부르�
 - 셸은 `MakeSafe`를 Ctrl+Shift+F12에 바인딩한다. 주 창과 설정 창 두 문맥이 같은 앱 동작을 쓴다. 편집 키, 수식 없는 디버거 키, Windows 시스템 단축키와 겹치지 않게 골랐다. 등록자는 앱에 동작 처리기 하나를 단다. 모달의 가용성 검사와 별개로 호출한다.
 - **전용 키**(FR-UXA-1). `DEDICATED_KEYS`(`ctrl-s`, `ctrl-shift-f12`)는 어떤 글자 칸도 삼키지 않는 키다. 실행 파일은 키트의 입력 보호를 `hbs_ui::install_text_input_keymap_passing(cx, &DEDICATED_KEYS)`로 설치한다. 그래서 한글을 조합하는 동안에도 안전 상태로가 돌고(`ux.md` 2.2, 7.1), Ctrl+S는 원문 보기의 조합을 먼저 확정하고 저장한다(49.5). 그 밖의 셸 키는 조합 중에 막힌다(46.10).
 - `Shell::set_connected_bench(Option<u64>, window, cx)`는 호스트에서 받은 세션 세대를 받는다. 연결 중에 상태 표시줄 왼쪽의 고정 단추가 같은 동작을 실행한다. 나머지 항목을 가로로 움직여도 이 단추는 보인다.
-- **연결 없이 그리는 안전 단추**(꾸러미 FX-SAFE2, FX-SAFE의 목표 2). `Shell::set_safety_offered(bool, window, cx)`는 연결된 세대가 없어도(`set_connected_bench(None)`) 그 고정 단추를 그릴지다. 등록자는 연결 없이 누르기가 안전 상태로 보낼 것이 있을 때 참을 준다(조립: Station의 마지막 통전 기록부 읽기에 채널이 있음, `hbstudio.md` 「연결 없이 안전 상태로」). 연결된 세대가 있으면 이 값과 상관없이 그린다. 같은 단추다: 모양과 이유는 `set_safety_unavailable`의 것이고 누르면 `MakeSafe`다. 연결이 아니다: 창 닫기는 벤치 물음 없이 문서 저장 절차로 간다. 단추를 더 그리지 않게 되면 그 단추에 있던 포커스는 상태 표시줄 영역으로 간다(46.4). 처음 부르기 전에는 거짓이다. 시험: `src/shell_tests.rs`의 `the_safety_button_offered_without_a_connection_is_drawn_and_asks`.
+- **연결 없이 그리는 안전 단추**(꾸러미 FX-SAFE2, FX-SAFE의 목표 2). `Shell::set_safety_offered(bool, window, cx)`는 연결된 세대가 없어도(`set_connected_bench(None)`) 그 고정 단추를 그릴지다. 등록자는 연결 없이 누르기가 안전 상태로 보낼 것이 있거나 그것을 알 수 없을 때 참을 준다(조립: Station의 마지막 통전 기록부 읽기에 채널이 있음, 또는 그 읽기가 실패함. 실패면 `set_safety_unavailable`의 이유로 꺼진 채 그린다. 꾸러미 FX-SAFE3, `hbstudio.md` 「연결 없이 안전 상태로」). 설정 창의 같은 단추는 등록자가 이 규칙(연결된 세대 또는 offered)으로 그린다. 연결된 세대가 있으면 이 값과 상관없이 그린다. 같은 단추다: 모양과 이유는 `set_safety_unavailable`의 것이고 누르면 `MakeSafe`다. 연결이 아니다: 창 닫기는 벤치 물음 없이 문서 저장 절차로 간다. 단추를 더 그리지 않게 되면 그 단추에 있던 포커스는 상태 표시줄 영역으로 간다(46.4). 처음 부르기 전에는 거짓이다. 시험: `src/shell_tests.rs`의 `the_safety_button_offered_without_a_connection_is_drawn_and_asks`.
 - 연결된 세대에서 창 닫기를 요청하면 저장 여부보다 먼저 `안전 상태로 만들고 닫기`와 `취소`를 묻는다. 기본과 Escape는 취소다. 열린 다른 모달이 있으면 닫기를 거절한다. 수락 때만 `BenchCloseRequest`를 발행한다. 요청의 세대는 `session()`으로 읽는다.
 - 등록자는 호스트 응답을 받아 모든 채널이 안전하고 세션이 닫혔을 때 같은 요청과 Ok(())를 `finish_bench_close`로 돌려준다. 그때부터 48.6의 문서 저장 확인이 이어진다. 확인 실패는 원인이 있는 Err(OneLine)으로 보낸다. 연결과 창이 유지되고 다음 닫기는 다시 묻는다. 같은 세대에서 재시도한 이전 답이나 다른 세대의 답은 Ok(false)다. 세대가 바뀌면 이전 물음과 걸린 닫기도 취소한다.
 - DUT·벤치 선택은 48.4의 FinderItem으로 선언된 항목을 제공한다. 식별자는 목록이 선언한 값이고 표시는 label과 detail이다. 실행 중 선택 가용성은 등록자가 검사한다.

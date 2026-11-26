@@ -25,6 +25,8 @@
 //!   package S2-RF-G).
 //! - `document`: the evidence tests of the tables of `hbs_view_settings.md` (S2-CG decisions
 //!   13).
+//! - `safety`: the safety button `안전 상태로` under the status bar's condition (package
+//!   FX-SAFE3).
 
 mod cost;
 mod disk;
@@ -32,6 +34,7 @@ mod document;
 mod files;
 mod keys;
 mod kit;
+mod safety;
 mod search;
 mod unknown;
 mod unusable;

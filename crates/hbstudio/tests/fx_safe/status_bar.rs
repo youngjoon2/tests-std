@@ -119,7 +119,7 @@ async fn without_a_connection_the_status_bar_makes_the_ledgers_channels_safe(
 }
 
 /// The engine's answer confirming and clearing both channels of `desk3`.
-fn cleared() -> RecoveryReport {
+pub(super) fn cleared() -> RecoveryReport {
     let channel = |channel: &str, role: &str| RecoveredChannel {
         bench: "desk3".into(),
         device: "psu1".into(),
@@ -191,8 +191,8 @@ fn without_channels_there_is_no_button_and_while_a_recovery_waits_it_is_off(
     assert_eq!(
         hbs_view_bench::BenchAction::MakeSafe
             .unavailable(&b)
-            .map(|p| p.korean),
-        Some("엔진 응답 대기")
+            .map(|p| p.korean.to_string()),
+        Some("엔진 응답 대기".to_owned())
     );
     assert!(drawn(&mut h, SAFE));
     assert!(drawn(&mut h, OFF_AWAITING), "drawn enabled while it waits");

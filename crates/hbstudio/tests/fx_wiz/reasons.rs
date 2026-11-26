@@ -74,12 +74,14 @@ fn panel_words(action: BenchAction, bench: &BenchSnapshot) -> Option<String> {
     })
 }
 
-/// For a bench disconnected, waiting for a reply, in an unknown state, connected, and connected
-/// while making safe: every palette row's reason is `BenchAction::unavailable`'s for its action,
-/// and the panel's and the page's off buttons say the same words. Catches a reason the palette
-/// works out apart from the panel's (FX-WIZ's `bench_reason`): a reason worded or judged there
-/// differently from the panel's function shows a different row here. The states cover each of
-/// the function's reasons.
+/// For a bench disconnected, waiting for a reply, in an unknown state, connected, connected
+/// while making safe, and disconnected with an energization ledger that could not be read:
+/// every palette row's reason is `BenchAction::unavailable`'s for its action, and the panel's
+/// and the page's off buttons say the same words. Catches a reason the palette works out apart
+/// from the panel's (FX-WIZ's `bench_reason`): a reason worded or judged there differently from
+/// the panel's function shows a different row here. The states cover each of the function's
+/// reasons; that of `안전 상태로` for the unread ledger is the station's one judgment with the
+/// store's words (FX-SAFE3 fix F1), not `연결 안 됨`.
 #[gpui::test]
 fn the_palette_the_panel_and_the_page_give_the_bench_panels_one_reason(cx: &mut TestAppContext) {
     let (scratch, mut h, _peer) = bench_project(cx, "fx-wiz2-reasons");
@@ -91,7 +93,7 @@ fn the_palette_the_panel_and_the_page_give_the_bench_panels_one_reason(cx: &mut 
         bench.connection = Some(41);
         bench.observation = Some(Arc::new(observation(41, DeviceIdentity::Matched)));
     };
-    let states: [(&str, &Make<'_>); 5] = [
+    let states: [(&str, &Make<'_>); 6] = [
         ("disconnected", &|_: &mut BenchSnapshot| {}),
         ("waiting", &|bench: &mut BenchSnapshot| {
             bench.pending = Some(BenchOperation::Preflight)
@@ -101,6 +103,11 @@ fn the_palette_the_panel_and_the_page_give_the_bench_panels_one_reason(cx: &mut 
         ("making safe", &|bench: &mut BenchSnapshot| {
             connected(bench);
             bench.pending = Some(BenchOperation::MakeSafe);
+        }),
+        ("ledger unread", &|bench: &mut BenchSnapshot| {
+            bench.ledger = Some(hbs_station::LedgerReading::Failed(Arc::new(
+                hbs_schema::human_text!("EXAMPLE", "예시"),
+            )))
         }),
     ];
     let mut reasons = BTreeSet::new();
@@ -157,6 +164,7 @@ fn the_palette_the_panel_and_the_page_give_the_bench_panels_one_reason(cx: &mut 
                 "연결 안 됨",
                 "현재 벤치 상태에서는 할 수 없음",
                 "엔진 응답 대기",
+                "통전 기록부를 읽지 못함: 예시",
             ]
             .map(|reason| format!("쓸 수 없음({reason})"))
         )

@@ -854,3 +854,27 @@ fn replay(cx: &mut TestAppContext, case: &PaletteCase) {
         }
     }
 }
+
+/// Package FX-SAFE3 fix F1: catches a pair made at run time (a reason that holds the
+/// energization ledger's read failure) that loses a half, gives one language for both, or
+/// takes a half that is not one line. Each language gets its own words, and either half with
+/// a line break or no text refuses the pair, as `bilingual` does.
+#[test]
+fn a_pair_made_at_run_time_keeps_both_languages_and_is_one_line() {
+    let english = String::from("the energization ledger could not be read: EXAMPLE");
+    let korean = String::from("통전 기록부를 읽지 못함: 예시");
+    let pair = OneLine::bilingual_shared(english.clone().into(), korean.clone().into()).unwrap();
+    assert_eq!(pair.text_in(hbs_ui::UiLanguage::English), english);
+    assert_eq!(pair.text_in(hbs_ui::UiLanguage::Korean), korean);
+    assert_eq!(pair.as_str(), korean);
+    for (english, korean) in [("a\nb", "가"), ("a", "가\r나"), ("", "가"), ("a", " ")] {
+        assert_eq!(
+            OneLine::bilingual_shared(english.into(), korean.into()),
+            None,
+            "{english:?} {korean:?}"
+        );
+    }
+    let fixed = OneLine::bilingual("Disconnected", "연결 안 됨").unwrap();
+    assert_eq!(fixed.text_in(hbs_ui::UiLanguage::English), "Disconnected");
+    assert_eq!(fixed.text_in(hbs_ui::UiLanguage::Korean), "연결 안 됨");
+}

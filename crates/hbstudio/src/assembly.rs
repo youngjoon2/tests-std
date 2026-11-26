@@ -703,14 +703,20 @@ impl Assembly {
     /// settings window (FR-UXA-24, FX-UI2 request 4): what the bench's words say, with an icon,
     /// and why a press of `안전 상태로` would send nothing now. The status bar draws the button
     /// without a connection while the station's last ledger read holds channels (FX-SAFE2): a
-    /// press makes them safe through the engine, and its reason is the same judgment's.
+    /// press makes them safe through the engine, and its reason is the same judgment's. A
+    /// ledger that could not be read keeps it drawn, off with that reason (FX-SAFE3). The
+    /// settings window draws it when the status bar does.
     pub(super) fn sync_bench_chrome(&mut self, cx: &mut App) {
         let bench = &self.models.station.read(cx).snapshot().bench;
-        let labels = crate::text::model_language(self.parts.look().language).labels();
+        let language = self.parts.look().language;
         let (icon, tone) = bench_style(bench);
-        let safety: Option<SharedString> =
-            bench.safety_request_unavailable_in(labels).map(Into::into);
-        let offered = !bench.ledger_channels().is_empty();
+        let safety: Option<SharedString> = bench.make_safe_unavailable().map(|reason| {
+            language
+                .select(&reason.english, &reason.korean)
+                .clone()
+                .into()
+        });
+        let offered = bench.safety_offered();
         self.in_main_window(cx, |shell, w, cx| {
             shell.update(cx, |s, cx| {
                 s.set_bench_status_style(hbs_shell::BenchStatusStyle { icon, tone }, cx);
@@ -724,6 +730,7 @@ impl Assembly {
                 v.set_safety_unavailable(safety, cx);
             });
         }
+        self.sync_settings_safety(cx);
     }
 
     /// A folder other than the open one was opened (FR-UXA-3): a DUT profile or bench file

@@ -284,6 +284,7 @@ impl SettingsView {
 - 설정 창을 열 때 그 창의 `UiAppearance`로 뷰를 만들고 뷰의 handle로 포커스를 준다. 설정의 사건으로 모양을 그 창에도 적용한다(계획 7.4의 8).
 - `CloseRequested`에 창을 닫는다. `OpenFileRequested`에 설정 파일을 주 창에 문서로 열고 그 문서가 저장되면 `Settings::reload`를 부른다(OD-38). 주 창이 닫히면 설정 창도 닫는다(계획 7.4의 6).
 - `FieldRejected([영어, 한국어])`와 `RenderFailed([영어, 한국어])`를 주 창의 언어의 글로 알림에 보인다(49.16, S7-LANG2): 키트가 받지 않은 편집과 키트가 그리지 못한 글이다. 뷰는 그것을 스스로 그리지 않는다.
+- **안전 단추를 그릴지**(꾸러미 FX-SAFE3). `SettingsView::set_safety_drawn(bool, window, cx)`가 참일 때 창 아래의 [안전 상태로]를 그린다. 조립은 주 창의 상태 표시줄이 그 단추를 그리는 조건(연결된 벤치, 또는 연결 없이 `set_safety_offered`, `hbs_shell.md` 「4단계 안전 제어」)을 준다. 벤치 상태 글(`set_bench_status`)과는 따로다: 글만, 단추만, 둘 다 그릴 수 있다(전에는 글이 있을 때만 단추를 그렸다). 모양과 이유는 `set_safety_unavailable`의 것이고 누르면 `SettingsViewEvent::MakeSafe`다. 단추를 더 그리지 않게 되면 그 단추에 있던 포커스는 검색 칸으로 간다(49.15의 12). 처음 부르기 전에는 거짓이다. 시험: `tests/settings/safety.rs`의 `the_safety_button_is_drawn_by_the_status_bars_condition_and_asks`.
 
 **가정하면 안 되는 것.**
 

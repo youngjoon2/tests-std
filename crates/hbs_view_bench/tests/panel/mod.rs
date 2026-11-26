@@ -41,11 +41,22 @@ fn ledger_lists_saved_channel_names_without_connecting_and_keeps_read_failures_v
     std::fs::write(&path, b"{").unwrap();
     visual.update(|_, cx| panel.update(cx, |p, cx| p.read_ledger(cx)));
     visual.run_until_parked();
+    // FX-SAFE3 fix F1: the store's own words for the broken file, read here beside the panel.
+    let store = hbs_workspace::StoreRoot::new(path.parent().unwrap().to_path_buf()).unwrap();
+    let read = hbs_workspace::energize_channels(&store)
+        .unwrap_err()
+        .message_in(hbs_workspace::Language::Korean);
     visual.update(|w, cx| {
         w.draw(cx).clear(cx);
         let p = panel.read(cx);
         assert!(p.frame(cx).rows.is_empty());
         assert!(p.ledger_status.starts_with("통전 기록부 · 쓸 수 없음("));
+        // Without a connection, `안전 상태로` says the station's one judgment: the ledger that
+        // could not be read, not `연결 안 됨`.
+        assert_eq!(
+            p.safe_label.as_ref(),
+            format!("안전 상태로 · 쓸 수 없음(통전 기록부를 읽지 못함: {read})")
+        );
     });
 }
 
@@ -753,10 +764,8 @@ fn the_bench_page_asks_for_the_panels_actions_and_shows_identities_and_discovery
         ("bench-page-identify", BenchAction::Preflight),
         ("bench-page-connect", BenchAction::Connect),
     ] {
-        let reason = action
-            .unavailable(&snap)
-            .unwrap()
-            .text(hbs_ui::UiLanguage::Korean);
+        let why = action.unavailable(&snap).unwrap();
+        let reason = why.text(hbs_ui::UiLanguage::Korean);
         assert_eq!(reason, "벤치가 연결되어 있음");
         let selector: &'static str =
             Box::leak(format!("{id}-unavailable:쓸 수 없음({reason})").into_boxed_str());
