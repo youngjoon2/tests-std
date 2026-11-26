@@ -1,5 +1,5 @@
 # FX-SAFE3: the settings window's Make safe and the unread energization ledger (FX-SAFE2 requests 1, 3)
-base PENDING
+base ba225d82fa13f7ba9471ca2958b026b763a1e3d2
 path crates/hbs_view_settings/src/**
 path crates/hbs_view_settings/tests/**
 path crates/hbs_shell/src/**
