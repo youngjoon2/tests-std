@@ -21,6 +21,9 @@ pub(super) struct Active {
     /// The limit of the person line asked now, measured in real time on the model's clock
     /// (FX-ASK2): at its end the model answers `timeout`. Dropped with the asking.
     person_timer: Option<gpui::Task<()>>,
+    /// The token of the engine's last asking (FX-ASK3): a reply that comes after a later asking
+    /// does not stand as the end of the line asked now.
+    person_last: u64,
 }
 impl AcceptedStops {
     fn accepted(self) -> Self {
@@ -218,6 +221,7 @@ impl Runs {
             waiting: Vec::new(),
             in_series,
             person_timer: None,
+            person_last: 0,
         });
         snapshot.last = Some(request.clone());
         snapshot.last_choices = choices.clone();
@@ -237,6 +241,7 @@ impl Runs {
             folder: None,
             outcome: None,
             person: None,
+            person_end: None,
         }));
         self.changed(cx);
         cx.spawn(async move |this, cx| {
@@ -465,15 +470,23 @@ impl Runs {
     }
 
     /// The limit of the asking `token` of run `id` was reached on the model's clock: unless it
-    /// ended or was answered meanwhile, the model answers `timeout` (FX-ASK2).
+    /// ended or was answered meanwhile, or the run is ending, the model answers `timeout`
+    /// (FX-ASK2).
     fn person_timed_out(&mut self, id: RunId, token: u64, cx: &mut Context<Self>) {
+        let running = self
+            .active
+            .as_ref()
+            .is_some_and(|a| a.id == id && !a.finishing && !a.starting);
         let open = self.snapshot.current.as_ref().is_some_and(|r| {
             r.id == id
                 && r.person
                     .as_ref()
                     .is_some_and(|p| p.asked.token == token && p.answering.is_none())
         });
-        if open && let Err(error) = self.send_person_answer(id, token, PersonReply::Timeout, cx) {
+        if running
+            && open
+            && let Err(error) = self.send_person_answer(id, token, PersonReply::Timeout, cx)
+        {
             cx.emit(RunsEvent::ControlError {
                 id,
                 detail: hbs_schema::language::LocalizedText::render(|lang| error.reason_in(lang)),
@@ -512,6 +525,7 @@ impl Runs {
                 "답이 엔진 응답을 기다림"
             )));
         }
+        let line = asked.asked.clone();
         let reply = active
             .control
             .borrow_mut()
@@ -530,41 +544,81 @@ impl Runs {
         );
         cx.spawn(async move |this, cx| {
             let result = reply.await;
-            let _ = this.update(cx, |s, cx| {
-                let Err(error) = result else {
-                    return;
-                };
-                // Refused: the question stays while the engine asks it, and takes an answer again.
-                s.update_current(
-                    |r| {
-                        if let Some(p) = r.person.as_mut().filter(|p| p.asked.token == token) {
-                            Arc::make_mut(p).answering = None;
-                        }
-                    },
-                    cx,
-                );
-                if s.active.as_ref().is_some_and(|a| a.id == id) {
-                    cx.emit(RunsEvent::ControlError {
-                        id,
-                        detail: hbs_schema::language::LocalizedText::render(|lang| {
-                            error.detail_in(lang)
-                        }),
-                    });
-                }
-                // A limit reached while the refused answer was on its way is not lost.
-                let now = cx.background_executor().now();
-                let late = s.snapshot.current.as_ref().is_some_and(|r| {
-                    r.person
-                        .as_ref()
-                        .is_some_and(|p| p.asked.token == token && p.deadline <= now)
-                });
-                if late && answer != PersonReply::Timeout {
-                    s.person_timed_out(id, token, cx);
-                }
+            let _ = this.update(cx, |s, cx| match result {
+                Ok(_) => s.person_answer_taken(id, &line, answer, cx),
+                // FX-ASK3 (F1): the asking had ended before the answer reached it (the engine's
+                // limit, a stop, a pause, the run's end): no failure of the answer's, and no
+                // notice. The question stays without its answers until the engine says the end,
+                // which names the line's answer when the engine gave it one (`timeout`).
+                Err(error) if error.person_asking_ended() => {}
+                Err(error) => s.person_answer_refused(id, token, answer, &error, cx),
             });
         })
         .detach();
         Ok(())
+    }
+
+    /// The engine took `answer` for the asking `line` (FX-ASK3): the model's own `timeout` is
+    /// the line's end without the person's answer, and stands as such (`RunView::person_end`)
+    /// unless the engine asked again meanwhile. The person's answer leaves no end to show.
+    fn person_answer_taken(
+        &mut self,
+        id: RunId,
+        line: &Arc<PersonAsked>,
+        answer: PersonReply,
+        cx: &mut Context<Self>,
+    ) {
+        if answer != PersonReply::Timeout {
+            return;
+        }
+        // The asking is still the engine's last one: no asking came after it.
+        let last = self
+            .active
+            .as_ref()
+            .is_some_and(|a| a.id == id && a.person_last == line.token);
+        if last && self.snapshot.current.as_ref().is_some_and(|r| r.id == id) {
+            let end = Arc::new(PersonEnd {
+                asked: line.clone(),
+                answer: Known::Known(PersonReply::Timeout),
+            });
+            self.update_current(|r| r.person_end = Some(end), cx);
+        }
+    }
+
+    /// The engine refused `answer` to the asking `token` and still asks it (an answer it did not
+    /// take, one at a time): the question takes an answer again, the refusal is said, and a limit
+    /// reached while the refused answer was on its way is not lost.
+    fn person_answer_refused(
+        &mut self,
+        id: RunId,
+        token: u64,
+        answer: PersonReply,
+        error: &ClientError,
+        cx: &mut Context<Self>,
+    ) {
+        self.update_current(
+            |r| {
+                if let Some(p) = r.person.as_mut().filter(|p| p.asked.token == token) {
+                    Arc::make_mut(p).answering = None;
+                }
+            },
+            cx,
+        );
+        if self.active.as_ref().is_some_and(|a| a.id == id) {
+            cx.emit(RunsEvent::ControlError {
+                id,
+                detail: hbs_schema::language::LocalizedText::render(|lang| error.detail_in(lang)),
+            });
+        }
+        let now = cx.background_executor().now();
+        let late = self.snapshot.current.as_ref().is_some_and(|r| {
+            r.person.as_ref().is_some_and(|p| {
+                p.asked.token == token && p.deadline.is_some_and(|deadline| deadline <= now)
+            })
+        });
+        if late && answer != PersonReply::Timeout {
+            self.person_timed_out(id, token, cx);
+        }
     }
 
     /// The engine accepted a stop of the person's, sent by `stop` or as a debug Stop; the engine
@@ -673,25 +727,50 @@ impl Runs {
             ClientEvent::Person(asked) if active.engine_run.as_ref() == Some(&asked.run) => {
                 let (id, token) = (active.id, asked.token);
                 let received = cx.background_executor().now();
+                // The wire gives `until >= at` (and the wait at most its limit).
                 let left =
                     std::time::Duration::from_nanos(asked.until.0.saturating_sub(asked.at.1.0));
-                let deadline = received.checked_add(left).unwrap_or(received);
+                // FX-ASK3 (F3): an instant the clock cannot hold is no deadline: the limit is not
+                // measured, no `timeout` goes, and the model says why. Nothing stands in its
+                // place.
+                let deadline = person_deadline(received, left);
                 let wait = Arc::new(PersonWait {
                     asked: asked.clone(),
                     received,
                     deadline,
                     answering: None,
                 });
-                let timer = cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(left).await;
-                    let _ = this.update(cx, |s, cx| s.person_timed_out(id, token, cx));
+                let timer = deadline.map(|_| {
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(left).await;
+                        let _ = this.update(cx, |s, cx| s.person_timed_out(id, token, cx));
+                    })
                 });
                 if let Some(active) = &mut self.active {
-                    active.person_timer = Some(timer);
+                    active.person_timer = timer;
+                    active.person_last = token;
                 }
-                self.update_current(|r| r.person = Some(wait), cx);
+                self.update_current(
+                    |r| {
+                        r.person = Some(wait);
+                        r.person_end = None;
+                    },
+                    cx,
+                );
+                if deadline.is_none() {
+                    let nanos = left.as_nanos();
+                    cx.emit(RunsEvent::ControlError {
+                        id,
+                        detail: hbs_schema::human_text!(
+                            "The limit of the person line cannot be measured on this clock · {nanos} ns left",
+                            "사람의 줄의 한계를 이 시계로 잴 수 없음 · 남은 길이 {nanos} ns"
+                        ),
+                    });
+                }
             }
-            // The engine no longer asks that asking: the question goes, with its limit.
+            // The engine no longer asks that asking: the question goes, with its limit. An end
+            // that names the line's answer (FX-ASK3: the engine's `timeout`) stands as the
+            // line's end.
             ClientEvent::PersonEnded(ended)
                 if active.engine_run.as_ref() == Some(&ended.run)
                     && self.snapshot.current.as_ref().is_some_and(|r| {
@@ -703,7 +782,18 @@ impl Runs {
                 if let Some(active) = &mut self.active {
                     active.person_timer = None;
                 }
-                self.update_current(|r| r.person = None, cx);
+                self.update_current(
+                    |r| {
+                        let wait = r.person.take();
+                        if let (Some(wait), Some(answer)) = (wait, &ended.answer) {
+                            r.person_end = Some(Arc::new(PersonEnd {
+                                asked: wait.asked.clone(),
+                                answer: answer.clone(),
+                            }));
+                        }
+                    },
+                    cx,
+                );
             }
             ClientEvent::Progress(progress)
                 if active.engine_run.as_ref() == Some(&progress.run) =>
@@ -797,8 +887,9 @@ impl Runs {
         run.stop_pending = false;
         run.frames = Arc::from([]);
         // No question outlives its run (FX-ASK2): the engine's rules decide what an unanswered
-        // line became, and the record says it.
+        // line became, and the record says it. Nor does a line's end (FX-ASK3).
         run.person = None;
+        run.person_end = None;
         run.outcome = Some(Arc::new(RunOutcome {
             cause,
             exit,

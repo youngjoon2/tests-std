@@ -185,14 +185,8 @@ impl Drive<'_, '_, '_> {
         let Some(until) = self.asked else {
             return;
         };
-        let held = self.engine.debug_position().is_some_and(|p| {
-            matches!(
-                p.state,
-                hbs_engine::DebugPhase::AtBreakpoint
-                    | hbs_engine::DebugPhase::Paused
-                    | hbs_engine::DebugPhase::AtFailure
-            )
-        });
+        // The simulation session's judgment of a held run (FX-ASK3 F5): one function for both.
+        let held = crate::run_bridge::debugger_holds(&self.engine);
         if self.engine.is_finished() || held || self.engine.waiting_until() != Some(until) {
             self.person_ended();
         }

@@ -336,6 +336,30 @@ fn remote_detail(lang: hbs_schema::language::Language, error: &ErrorObject) -> S
     text
 }
 impl ClientError {
+    /// FX-ASK3 (F1): whether this refusal of [`crate::EngineControl::answer_person`] says the
+    /// asking had ended before the answer reached it, so the asking's end is the engine's to say
+    /// (`run.person_ended`, `run.finished`) and the refusal is no failure of the answer's: the
+    /// client no longer had that asking open (`NotReady`: its end came first), or the engine
+    /// refused it as no asking open, the run's end or an answer after the limit
+    /// (`hbs_wire::control::PersonRefusal::asking_ended`). Any other refusal leaves the asking
+    /// open, or ends the session.
+    pub fn person_asking_ended(&self) -> bool {
+        match self {
+            Self::NotReady => true,
+            Self::Remote(error) => {
+                error.data.kind
+                    == hbs_wire::Known::Known(hbs_wire::control::ErrorKind::InvalidRequest)
+                    && error
+                        .data
+                        .detail
+                        .as_deref()
+                        .and_then(hbs_wire::control::PersonRefusal::parse)
+                        .is_some_and(hbs_wire::control::PersonRefusal::asking_ended)
+            }
+            Self::Launch(_) | Self::Transport(_) | Self::Protocol(_) | Self::Ended(_) => false,
+        }
+    }
+
     /// The underlying cause and any original remote text, in `lang`. There is no default
     /// language: the displaying layer passes its window's (S7-LANG4).
     pub fn detail_in(&self, lang: hbs_schema::language::Language) -> String {

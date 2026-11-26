@@ -238,7 +238,7 @@ async fn a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers(
             assert_eq!(frame.heading.as_ref(), "사람의 답을 기다림 · 질문");
             assert_eq!(frame.text.as_ref(), "Is the LED green?");
             assert_eq!(frame.place.as_ref(), "answered.hbt · 줄 8");
-            assert_eq!(frame.remaining.as_ref(), "남은 시간 약 60초 · 실제 시간");
+            assert_eq!(frame.remaining.as_ref(), "남은 시간 약 60초 · 엔진 시계");
         }
         if token == 2 {
             assert_eq!(frame.heading.as_ref(), "사람의 답을 기다림 · 지시");
@@ -272,12 +272,11 @@ async fn a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers(
     // it is still asked and no answer went; at the limit the app answers `timeout`.
     let run = until(&mut h, &events, "the last question", |r| asking(r, 4)).await;
     let wait = run.person.clone().unwrap_or_else(|| panic!("no question"));
-    assert_eq!(wait.deadline - wait.received, Duration::from_secs(60));
+    let deadline = wait.deadline.unwrap_or_else(|| panic!("no deadline"));
+    assert_eq!(deadline - wait.received, Duration::from_secs(60));
     // The heartbeats of the events before this one may have moved the clock since the question
     // came: what is left is measured from now.
-    let left = wait
-        .deadline
-        .saturating_duration_since(h.cx.executor().now());
+    let left = deadline.saturating_duration_since(h.cx.executor().now());
     assert!(left > Duration::from_millis(1), "{left:?} left");
     h.cx.executor()
         .advance_clock(left - Duration::from_millis(1));

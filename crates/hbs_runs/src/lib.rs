@@ -42,8 +42,12 @@ pub use hbs_engine_client::{PersonAsked, PersonLine, PersonReply};
 pub struct PersonWait {
     pub asked: Arc<PersonAsked>,
     pub received: std::time::Instant,
-    /// `received` plus the wait's length left when the engine asked (`until - at`).
-    pub deadline: std::time::Instant,
+    /// `received` plus the wait's length left when the engine asked (`until - at`). `None` when
+    /// the model's clock cannot hold that instant (FX-ASK3 F3): the limit is then not measured
+    /// and no `timeout` is sent; the model said why (`RunsEvent::ControlError`). The wire never
+    /// gives a wait longer than its limit (`hbs_wire.md` 25.1.2), and the engine's limit is a
+    /// minute at most, so the clock of this version holds it.
+    pub deadline: Option<std::time::Instant>,
     pub answering: Option<PersonReply>,
 }
 impl PersonWait {
@@ -56,10 +60,32 @@ impl PersonWait {
             Known::Unrecognized(_) => &[],
         }
     }
-    /// What is left of the wait at `now`, in real time; zero once its limit is reached.
-    pub fn left(&self, now: std::time::Instant) -> std::time::Duration {
-        self.deadline.saturating_duration_since(now)
+    /// What is left of the wait at `now`, in real time; zero once its limit is reached. `None`
+    /// when the limit is not measured ([`PersonWait::deadline`]).
+    pub fn left(&self, now: std::time::Instant) -> Option<std::time::Duration> {
+        self.deadline
+            .map(|deadline| deadline.saturating_duration_since(now))
     }
+}
+
+/// The instant a wait of `left` from `received` ends on the model's clock, or `None` when the
+/// clock cannot hold it (FX-ASK3 F3): no instant is made up in its place.
+pub fn person_deadline(
+    received: std::time::Instant,
+    left: std::time::Duration,
+) -> Option<std::time::Instant> {
+    received.checked_add(left)
+}
+
+/// FX-ASK3 (F1, C2): how the last person line the engine asked ended when no answer of the
+/// person's ended it: the answer the line took instead, as the engine said it (`timeout` when its
+/// wait reached its limit: the end the engine named, or the model's own `timeout` the engine
+/// took). A line the person's answer ended, or a stop, a pause or the run's end withdrew, leaves
+/// none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PersonEnd {
+    pub asked: Arc<PersonAsked>,
+    pub answer: Known<PersonReply>,
 }
 /// FX-LIVE: what a debug halt shows of its run, as [`DebugChanged::inspection`] carries it.
 pub use hbs_engine_client::{
@@ -282,6 +308,11 @@ pub struct RunView {
     pub outcome: Option<Arc<RunOutcome>>,
     /// The person line the engine asks the run's person now (FX-ASK2); `None` when it asks none.
     pub person: Option<Arc<PersonWait>>,
+    /// How the last asking ended without the person's answer (FX-ASK3), from its end until the
+    /// engine asks again or the run ends; `None` when no such end stands. The model's own
+    /// `timeout` that the engine took stands here from its reply, which may come just before the
+    /// asking's end: a screen shows it once [`RunView::person`] is `None`.
+    pub person_end: Option<Arc<PersonEnd>>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunOutcome {

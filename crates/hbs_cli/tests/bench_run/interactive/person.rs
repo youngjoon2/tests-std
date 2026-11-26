@@ -98,7 +98,14 @@ fn a_bench_run_asks_the_person_and_its_limit_ends_on_the_engines_clock() {
     while client.person_ends.is_empty() {
         client.read();
     }
-    assert_eq!(client.person_ends[0].token, 1);
+    // The line took the client's answer: its end names no answer of the engine's (FX-ASK3).
+    assert_eq!(
+        (
+            client.person_ends[0].token,
+            client.person_ends[0].answer.clone()
+        ),
+        (1, None)
+    );
     while client.persons.len() < 2 {
         client.read();
     }
@@ -119,11 +126,18 @@ fn a_bench_run_asks_the_person_and_its_limit_ends_on_the_engines_clock() {
         "{early:?}"
     );
     assert_eq!(client.person_ends.len(), 1);
-    // No answer: the engine ends the wait at its limit on its own clock.
+    // No answer: the engine ends the wait at its limit on its own clock, and its end names the
+    // answer it gave the line (FX-ASK3 F1: the client can say how the line ended).
     while client.person_ends.len() < 2 {
         client.read();
     }
-    assert_eq!(client.person_ends[1].token, 2);
+    assert_eq!(
+        (
+            client.person_ends[1].token,
+            client.person_ends[1].answer.clone()
+        ),
+        (2, Some(Known::Known(c::PersonReply::Timeout)))
+    );
     while client.finished.is_empty() {
         client.read();
     }

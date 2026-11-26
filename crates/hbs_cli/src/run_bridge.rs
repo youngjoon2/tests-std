@@ -323,6 +323,8 @@ impl RunBridge {
     /// Called only after the record accepted a line. Stack depth has the engine/record bound.
     pub(crate) fn recorded(&self, body: &EventBody) {
         let mut state = self.state();
+        // The person line of the asking open now (FX-ASK3): the engine ended it by itself.
+        state.person.recorded(body);
         match body {
             EventBody::Enter(enter) => state.scopes.push(enter.clone()),
             EventBody::Leave(leave) => {
@@ -492,4 +494,5 @@ impl io::Write for Diagnostics {
 }
 
 mod debug;
+pub(crate) use debug::debugger_holds;
 mod person;

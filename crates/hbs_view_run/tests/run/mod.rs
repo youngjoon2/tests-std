@@ -1,5 +1,6 @@
 #![cfg(test)]
 mod fx_ask2;
+mod fx_ask3;
 mod fx_brk;
 mod fx_clean;
 #[cfg(feature = "fixtures")]

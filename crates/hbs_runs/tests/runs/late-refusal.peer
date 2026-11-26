@@ -1,0 +1,16 @@
+hbs-transcript 1 control · FX-ASK3 F4 (b): a simulation run whose engine refuses an answer only after the model's clock reached the limit (the refusal is late: it comes with the heartbeat after it); the model then answers timeout
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"}}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated"]}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"run.start","params":{"tests":[{"path":"*","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"profile_chain":[{"path":"*","sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}],"input_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"*"}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"started","target":"simulated","run":"00000001","directory":"*","started_utc":"20260101T000000Z"}}
+< {"jsonrpc":"2.0","method":"run.person_asked","params":{"run":"00000001","token":1,"line":"ask","step":{"in":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","line":8,"path":["file","test:1"]},"text":"Is the LED green?","limit_ms":60000,"at_ns":0,"clock":"virtual","until_ns":60000000000}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"run.person_answer","params":{"run":"*","token":1,"answer":"yes"}}
+< {"error":{"code":106,"message":"invalid_request","data":{"kind":"invalid_request","detail":"person_answer_refused"}},"id":"rpc:3","jsonrpc":"2.0"}
+! late
+> {"jsonrpc":"2.0","method":"engine.heartbeat","params":{}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"run.person_answer","params":{"run":"*","token":1,"answer":"timeout"}}
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"status":"requested"}}
+< {"jsonrpc":"2.0","method":"run.person_ended","params":{"run":"00000001","token":1}}
+< {"jsonrpc":"2.0","method":"run.finished","params":{"target":"simulated","run":"00000001","exit_code":1,"complete":true,"directory":"*"}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"engine.shutdown","params":{}}
+< {"id":"rpc:5","jsonrpc":"2.0","result":{}}

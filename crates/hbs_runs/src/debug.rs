@@ -254,6 +254,7 @@ mod live_tests {
             folder: None,
             outcome: None,
             person: None,
+            person_end: None,
         };
         assert_eq!(view.debug_action(Stop), Ok(DebugOperation::Stop));
         assert_eq!(

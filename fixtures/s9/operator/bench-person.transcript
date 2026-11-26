@@ -1,0 +1,16 @@
+hbs-transcript 1 control · FX-ASK3: a bench run whose engine asks the client's person on the engine clock. The engine ends the first asking at its limit by itself, its end naming the answer timeout, and refuses the client's timeout that came after that end (no_person_asking). The person's confirmed to the second asking comes after its limit: refused (person_answer_late), and its end names timeout
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"},"bench_control":true}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated","bench"]}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"run.start","params":{"tests":[{"path":"*","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"profile_chain":[{"path":"*","sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}],"input_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","target":"bench","bench_session":7,"selection":{"tests":[],"tags":[]},"output_parent":"*"}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"started","target":"bench","run":"00000001","directory":"*","started_utc":"20260101T000000Z"}}
+< {"jsonrpc":"2.0","method":"run.person_asked","params":{"run":"00000001","token":1,"line":"ask","step":{"in":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","line":8,"path":["file","test:1"]},"text":"Is the LED green?","limit_ms":2000,"at_ns":1000000,"clock":"engine","until_ns":2001000000}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"run.person_answer","params":{"run":"*","token":1,"answer":"timeout"}}
+< {"jsonrpc":"2.0","method":"run.person_ended","params":{"run":"00000001","token":1,"answer":"timeout"}}
+< {"error":{"code":106,"message":"invalid_request","data":{"kind":"invalid_request","detail":"no_person_asking"}},"id":"rpc:3","jsonrpc":"2.0"}
+< {"jsonrpc":"2.0","method":"run.person_asked","params":{"run":"00000001","token":2,"line":"operator","step":{"in":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","line":9,"path":["file","test:1"]},"text":"Press the reset button","limit_ms":2000,"at_ns":2001500000,"clock":"engine","until_ns":4001000000}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"run.person_answer","params":{"run":"*","token":2,"answer":"confirmed"}}
+< {"error":{"code":106,"message":"invalid_request","data":{"kind":"invalid_request","detail":"person_answer_late"}},"id":"rpc:4","jsonrpc":"2.0"}
+< {"jsonrpc":"2.0","method":"run.person_ended","params":{"run":"00000001","token":2,"answer":"timeout"}}
+< {"jsonrpc":"2.0","method":"run.finished","params":{"target":"bench","run":"00000001","exit_code":1,"complete":true,"directory":"*"}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"engine.shutdown","params":{}}
+< {"id":"rpc:5","jsonrpc":"2.0","result":{}}

@@ -1120,16 +1120,37 @@ S3-N4l 작은 계약 변경: ReceivedEvent.unknown_fields는 이름만이 아니
 |---|---|---|---|
 | `run.person_asked` | E→C 알림 Normal | `run, token, line, step, text, limit_ms, at_ns, clock, until_ns` | 없음 |
 | `run.person_answer` | C→E 요청 Normal | `run, token, answer` | `StopRequested {status:"requested"}`(접수), 또는 오류 답 |
-| `run.person_ended` | E→C 알림 Normal | `run, token` | 없음 |
+| `run.person_ended` | E→C 알림 Normal | `run, token, answer?`(`answer`는 FX-ASK3, 아래 25.1.2.1) | 없음 |
 
-- **물음(`run.person_asked`).** `token`은 그 실행의 물음마다 1부터 하나씩 는다(디버그 토큰과 따로 센다). `line`은 `ask`나 `operator`이고 모르는 철자는 원문으로 지닌다(그 줄에는 답할 수 없다). `step`은 기록의 `StepRef` 꼴, `text`는 풀린 질문·지시(비지 않는다), `limit_ms`는 한계의 길이(엔진 상수 `PAUSE_LIMIT_MS`, DUT 프로필이 줄이기만 한다), `at_ns`·`clock`은 물은 순간의 엔진 시각과 그 시계, `until_ns`는 그 시계로 기다림이 끝나는 순간(`at_ns`보다 앞서지 않는다)이다. 남은 길이는 `until_ns - at_ns`이고 클라이언트가 그 길이를 실제 시간으로 잰다. 시뮬레이션에서는 사람이 답하는 동안 가상 시간이 흐르지 않으므로 `until_ns`에 가상 시계로 닿지 않는다. 일시 정지 뒤 다시 물으면 같은 줄이 새 토큰으로 오고, `until_ns`는 처음 물은 것의 그대로다.
-- **답(`run.person_answer`).** `answer`는 기록의 철자(`yes`, `no`, `confirmed`, `timeout`, `none`)다. 엔진은 지금 열린 물음의 토큰이고 그 줄에 맞는 답만 받는다: `ask`는 `yes`·`no`, `operator`는 `confirmed`, 둘 다 `timeout`(클라이언트가 한계를 잰 끝). `none`은 통로가 없을 때 엔진 스스로의 답이라 클라이언트의 답이 아니다. 접수 답은 실행 일꾼이 그 답을 엔진에 준 뒤에 온다. 거부는 오류 답이고 `data.detail`이 까닭이다: 열린 물음이 아님(이미 끝났거나 다른 토큰) `invalid_request`/`no_person_asking`, 줄에 맞지 않는 답 `invalid_request`/`answer_unfit`, 엔진이 받지 않은 답(시계가 실제인 실행의 한계 전 `timeout` 같은 것, 엔진은 그대로이고 실행은 계속된다) `invalid_request`/`person_answer_refused`, 앞 답이 아직 걸림 `busy`/`person_answer_pending`, 모르는 철자 `unsupported`(원문), 실행이 끝남 `invalid_request`/`person_run_ended`. 엔진 오류는 `outcome_unknown`/`engine_error`이고 그 실행은 엔진 오류로 끝난다.
-- **끝(`run.person_ended`).** 엔진이 그 물음을 더는 묻지 않는다: 답을 받았다, 시계가 실제인 실행(벤치)에서 기다림이 한계에 닿았다, 정지·일시 정지·포트 상실·안전화가 거두었다, 실행이 끝났다. 무엇이었는지는 기록이 말한다. 물음마다 하나이고 다음 물음 전, `run.finished` 전에 온다. 보내기 전에 끝난 물음은 보내지 않는다(물음도 끝도). 받는 쪽은 열린 물음이 있는데 온 물음, 열린 물음이 아닌 끝, 지난 토큰보다 크지 않은 토큰, 열린 물음이 남은 `run.finished`를 원문을 가진 프로토콜 끝으로 다룬다(`hbs_engine_client.md`).
+- **물음(`run.person_asked`).** `token`은 그 실행의 물음마다 1부터 하나씩 는다(디버그 토큰과 따로 센다). `line`은 `ask`나 `operator`이고 모르는 철자는 원문으로 지닌다(그 줄에는 답할 수 없다). `step`은 기록의 `StepRef` 꼴, `text`는 풀린 질문·지시(비지 않는다), `limit_ms`는 한계의 길이(엔진 상수 `PAUSE_LIMIT_MS`, DUT 프로필이 줄이기만 한다), `at_ns`·`clock`은 물은 순간의 엔진 시각과 그 시계, `until_ns`는 그 시계로 기다림이 끝나는 순간(`at_ns`보다 앞서지 않는다)이다. 남은 길이는 `until_ns - at_ns`이고 클라이언트가 그 길이를 실제 시간으로 잰다. 시뮬레이션에서는 사람이 답하는 동안 가상 시간이 흐르지 않으므로 `until_ns`에 가상 시계로 닿지 않는다. 일시 정지 뒤 다시 물으면 같은 줄이 새 토큰으로 오고, `until_ns`는 처음 물은 것의 그대로다. 시뮬레이션에서는 묻는 동안과 멈춘 동안 가상 시계가 서 있어 다시 물은 `at_ns`도 처음 물은 순간이다: 남은 길이가 다시 한계 전체이고, 클라이언트는 다시 물을 때마다 한계를 처음부터 잰다(FX-ASK3 C1, 엔진이 실제 시간을 모르므로 받은 동작이다). 시계가 실제인 실행에서는 `at_ns`가 다시 물은 순간이라 남은 길이만 잰다. 남은 길이는 한계보다 길지 않다(`until_ns - at_ns ≤ limit_ms`, FX-ASK3 F3): 읽기와 쓰기가 그렇지 않은 물음과 ns로 셀 수 없는 `limit_ms`를 거부한다.
+- **답(`run.person_answer`).** `answer`는 기록의 철자(`yes`, `no`, `confirmed`, `timeout`, `none`)다. 엔진은 지금 열린 물음의 토큰이고 그 줄에 맞는 답만 받는다: `ask`는 `yes`·`no`, `operator`는 `confirmed`, 둘 다 `timeout`(클라이언트가 한계를 잰 끝). `none`은 통로가 없을 때 엔진 스스로의 답이라 클라이언트의 답이 아니다. 접수 답은 실행 일꾼이 그 답을 엔진에 주고 엔진이 그 줄을 그 답으로 적은 뒤에 온다. 거부는 오류 답이고 `data.detail`이 까닭이다: 열린 물음이 아님(이미 끝났거나 다른 토큰, 실행이 끝난 뒤 온 답도) `invalid_request`/`no_person_asking`, 줄에 맞지 않는 답 `invalid_request`/`answer_unfit`, 엔진이 받지 않은 답(시계가 실제인 실행의 한계 전 `timeout` 같은 것, 엔진은 그대로이고 실행은 계속된다) `invalid_request`/`person_answer_refused`, 앞 답이 아직 걸림 `busy`/`person_answer_pending`, 모르는 철자 `unsupported`(원문), 실행이 끝날 때 아직 엔진에 주지 않고 걸려 있던 답 `invalid_request`/`person_run_ended`, 시계가 실제인 실행에서 한계에 닿은 뒤 엔진에 닿은 답 `invalid_request`/`person_answer_late`(FX-ASK3 C2, 엔진은 그 답을 받지 않고 그 줄을 `timeout`으로 적는다). 엔진 오류는 `outcome_unknown`/`engine_error`이고 그 실행은 엔진 오류로 끝난다.
+- **끝(`run.person_ended`).** 엔진이 그 물음을 더는 묻지 않는다: 답을 받았다, 시계가 실제인 실행(벤치)에서 기다림이 한계에 닿았다, 정지·일시 정지·포트 상실·안전화가 거두었다, 실행이 끝났다. 무엇이었는지는 기록이 말한다. 엔진 스스로 그 줄에 답을 준 끝은 그 답을 `answer`로 싣는다(25.1.2.1). 물음마다 하나이고 다음 물음 전, `run.finished` 전에 온다. 보내기 전에 끝난 물음은 보내지 않는다(물음도 끝도). 받는 쪽은 열린 물음이 있는데 온 물음, 열린 물음이 아닌 끝, 지난 토큰보다 크지 않은 토큰, 열린 물음이 남은 `run.finished`를 원문을 가진 프로토콜 끝으로 다룬다(`hbs_engine_client.md`).
 - **가림.** 세 메서드의 `run`을 가린다(25.4절의 "run"). 질문 글과 다이제스트는 가리지 않는다.
 - **Rust.** `control::{PersonAsked, PersonAnswer, PersonEnded, PersonLine, PersonReply(= hbs_record::OperatorAnswer)}`, `Method::{PersonAsked, PersonAnswer, PersonEnded}`. 몸의 읽기와 쓰기는 빈 글과 `until_ns < at_ns`를 거부하고, 아는 철자를 모르는 것으로 지닌 값은 쓰지 않는다.
 - **손 기준.** [`fixtures/s9/operator/person.transcript`](../../fixtures/s9/operator/person.transcript)(`hbs-transcript 1 control`): `fixtures/s9/operator/project/tests/answered.hbt`의 시뮬레이션 실행(initialize, start, started), 물음 넷과 답(`yes`, `confirmed`, `no`, 클라이언트의 `timeout`)과 접수 답과 끝, finished, shutdown. 테스트 파일·프로필·실행 입력의 다이제스트는 자리 표시다(엔진 쪽 시험이 실제 다이제스트를 자리 표시로 바꿔 견준다).
 - **정책.** `tools/policy/wire-fields.txt`에 `run.person_asked`, `run.person_answer`, `run.person_ended`, `limit_ms`를 더했다. `at_ns`, `until_ns`는 이미 있고 `answer`는 `wire-keys.txt`에 있다(8.6절). `run`, `token`, `line`, `step`, `text`, `clock`은 흔한 키다.
 - **시험.** `tests/control/person.rs`(손 바이트의 읽기와 쓰기, 방향·종류·칸과 가림, 거부하는 꼴과 모르는 철자). 엔진 쪽 `hbs_cli` `tests/fx_ask2`(실제 `hbs.exe engine`과 `hbs-sim.exe`), 클라이언트 쪽 `hbs_engine_client` `tests/person`, 모델 쪽 `hbs_runs` `tests/runs/person.rs`, 앱 쪽 `hbstudio` `tests/fx_ask2`가 같은 대화록을 쓴다.
+
+##### 25.1.2.1 FX-ASK3 · 엔진 스스로의 끝과 늦은 답 (FX-ASK2 검토의 F1, F3, F4, C1, C2)
+
+- **끝의 답(`run.person_ended`의 `answer?`).** 엔진 스스로 그 줄에 준 답, 기록의 철자다. 지금은 `timeout`뿐이다: 시계가 실제인 실행에서 기다림이 한계에 닿았거나, 한계에 닿은 뒤 클라이언트의 답이 왔다(그 답은 `person_answer_late`로 거부된다). 클라이언트의 답을 받은 끝(그 접수 답이 갔다)과 정지·일시 정지·포트 상실·안전화·실행의 끝이 거둔 끝에는 없다. 없으면 바이트에 멤버가 없다: 앞 판의 끝(`person.transcript`)은 바이트 그대로다. 모르는 철자는 원문으로 지닌다. 엔진 쪽은 실행 다리가 연 물음 동안 기록이 받은 그 줄의 사람의 줄(`ask`·`operator`)로 안다(`hbs_cli.md`의 「엔진 제어의 사람의 줄」).
+- **거부의 까닭 표(`PersonRefusal`).** 위 25.1.2절의 `data.detail` 철자를 닫힌 표로 둔다. 철자, 오류 종류, 물음이 끝났다는 뜻인지:
+
+  | 철자 | 종류 | 물음이 끝남 |
+  |---|---|---|
+  | `no_person_asking` | `invalid_request` | 예 |
+  | `answer_unfit` | `invalid_request` | 아니오 |
+  | `person_answer_refused` | `invalid_request` | 아니오 |
+  | `person_answer_pending` | `busy` | 아니오 |
+  | `person_run_ended` | `invalid_request` | 예 |
+  | `person_answer_late` | `invalid_request` | 예 |
+  | `engine_error` | `outcome_unknown` | 아니오 |
+
+  "물음이 끝남"은 답이 닿기 전에 그 물음이 끝났다는 것이다(그 끝은 엔진이 `run.person_ended`나 `run.finished`로 말한다). 답의 실패가 아니라서 클라이언트는 그것을 오류로 보이지 않는다(`hbs_engine_client.md`, `hbs_runs.md`의 FX-ASK3).
+- **남은 길이와 한계.** 25.1.2절의 「물음」대로 `until_ns - at_ns ≤ limit_ms`(ns로 셈)이고, 읽기와 쓰기가 어긴 물음을 거부한다. 클라이언트에 잴 수 없는 길이를 주지 않는다.
+- **Rust.** `control::PersonEnded::answer: Option<Known<PersonReply>>`, `control::PersonRefusal`(`ALL`, `as_str`, `parse`, `kind`, `asking_ended`).
+- **손 기준.** [`fixtures/s9/operator/bench-person.transcript`](../../fixtures/s9/operator/bench-person.transcript)(`hbs-transcript 1 control`, 손으로 썼다): 벤치 실행(`bench_control`이 있는 initialize, `bench_session` 7의 시작)에서 엔진 시계(`engine`, 한계 2 s)로 묻는 물음 둘. 첫 물음은 엔진이 한계에서 스스로 끝내고(끝의 `answer` `timeout`) 그 뒤에 온 클라이언트의 `timeout`을 `no_person_asking`으로 거부한다. 둘째 물음(`operator`)은 한계 뒤에 온 `confirmed`를 `person_answer_late`로 거부하고 끝의 `answer`가 `timeout`이다. 그다음 finished, shutdown. `person.transcript`의 바이트는 그대로다.
+- **시험.** `tests/control/person.rs`의 `the_bench_ends_and_refusals_read_and_write_the_hand_bytes`(손 바이트의 끝·답·거부, 끝의 모르는 답 철자, 모르는 것으로 지닌 아는 철자를 쓰지 않음), `the_refusals_of_an_answer_are_the_hand_table`(까닭 표), `an_asking_whose_wait_is_longer_than_its_limit_is_refused`(한계보다 긴 남은 길이와 ns로 셀 수 없는 한계를 양쪽에서 거부). 클라이언트 쪽 `hbs_engine_client` `tests/person`과 모델 쪽 `hbs_runs` `tests/runs/fx_ask3.rs`가 같은 대화록을 쓴다.
 
 ### 25.2 시작의 경계와 오류
 

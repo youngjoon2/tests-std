@@ -828,18 +828,6 @@ fn end_early(
     host.tail()
 }
 
-/// Whether a debugger holds the run (at a breakpoint, paused, at a failure).
-fn suspended(engine: &Engine) -> bool {
-    engine.debug_position().is_some_and(|p| {
-        matches!(
-            p.state,
-            hbs_engine::DebugPhase::AtBreakpoint
-                | hbs_engine::DebugPhase::Paused
-                | hbs_engine::DebugPhase::AtFailure
-        )
-    })
-}
-
 /// The declaration of reading `member` of the type of `role`.
 fn reading<'r>(
     roles: &[PlanRole],
@@ -1078,7 +1066,7 @@ impl Drive<'_, '_, '_> {
                 continue;
             }
             let bridge = self.host.bridge.clone();
-            let paused = suspended(self.engine) && bridge.is_some();
+            let paused = crate::run_bridge::debugger_holds(self.engine) && bridge.is_some();
             // A person line the client's person answers (FX-ASK2): the engine waits for no
             // device, and the virtual clock stands while the person answers.
             let asking = bridge.as_ref().is_some_and(|bridge| bridge.asking());
@@ -1225,7 +1213,9 @@ impl Drive<'_, '_, '_> {
     fn perform(&mut self, effects: Vec<Effect>) -> Result<Option<Effect>, Failure> {
         let terminal = self.perform_effects(effects)?;
         if let Some(bridge) = &self.host.bridge
-            && (terminal.is_some() || suspended(self.engine) || self.engine.is_finished())
+            && (terminal.is_some()
+                || crate::run_bridge::debugger_holds(self.engine)
+                || self.engine.is_finished())
         {
             bridge.person_closed();
         }
