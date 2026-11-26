@@ -1525,7 +1525,9 @@ impl Drive<'_, '_, '_> {
             // (`run.person_asked`), and the engine waits for no device until the answer comes as
             // a signal ([`Drive::next_effect`]). Virtual time does not run meanwhile; the client
             // measures the limit in real time and answers `timeout` when it is reached.
-            Effect::Person(request) if let Some(bridge) = &self.host.bridge => {
+            Effect::Person(request)
+                if let Some(bridge) = self.host.bridge.as_ref().filter(|b| b.person_channel()) =>
+            {
                 bridge.ask(&request, self.now, self.clock);
                 return Ok(Driven::Effects(Vec::new()));
             }

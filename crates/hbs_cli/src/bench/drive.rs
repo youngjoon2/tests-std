@@ -721,7 +721,9 @@ impl Drive<'_, '_, '_> {
             // asked (`run.person_asked`). The answer comes as a signal; the wait ends at its
             // `until` on the engine clock, which the loop reads (`waiting_until`). The devices
             // stay as they are meanwhile and the watchdogs are kept as before.
-            Effect::Person(request) if let Some(bridge) = self.run_bridge() => {
+            Effect::Person(request)
+                if let Some(bridge) = self.run_bridge().filter(|b| b.person_channel()) =>
+            {
                 bridge.ask(&request, now, hbs_schema::ClockName::Engine);
                 self.asked = Some(request.until);
             }

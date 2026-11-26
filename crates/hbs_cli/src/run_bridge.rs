@@ -138,6 +138,10 @@ pub(crate) struct RunBridge {
     /// The start asked for real speed (FX-START, FR-GAP-14): the session paces the virtual time
     /// of the simulation against the wall clock (`session::Pacer`).
     real_time: bool,
+    /// The run is a run of the engine mode, whose client is the channel to a person (FX-ASK2):
+    /// its person lines are asked of the client. A run of the command line has a bridge for its
+    /// console's signals and no such channel: its person lines are answered `none`.
+    person_channel: bool,
     state: Mutex<State>,
     to_owner: AtomicWaker,
     to_run: AtomicWaker,
@@ -237,6 +241,18 @@ impl RunBridge {
     /// Whether the run's virtual time keeps behind the wall clock (FX-START).
     pub(crate) fn real_time(&self) -> bool {
         self.real_time
+    }
+
+    /// The bridge of a run of the engine mode, whose client the person lines are asked of
+    /// (FX-ASK2).
+    pub(crate) fn with_person_channel(mut self) -> Self {
+        self.person_channel = true;
+        self
+    }
+
+    /// Whether a person is asked through this bridge (FX-ASK2): only a run of the engine mode.
+    pub(crate) fn person_channel(&self) -> bool {
+        self.person_channel
     }
 
     /// The bridge of a simulated start that asked for its run's monitor (FX-SIMMON).

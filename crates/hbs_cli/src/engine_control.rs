@@ -909,7 +909,10 @@ fn serve(
                                     Ok((start, debug, inspect)) => {
                                         // The inspection of each halt (FX-LIVE), for a debug
                                         // start that asked for it, simulated or bench.
-                                        let bridge = RunBridge::configured(debug);
+                                        // The client is the run's channel to a person
+                                        // (FX-ASK2): its person lines are asked of it.
+                                        let bridge =
+                                            RunBridge::configured(debug).with_person_channel();
                                         let bridge = if inspect {
                                             bridge.with_inspection()
                                         } else {
