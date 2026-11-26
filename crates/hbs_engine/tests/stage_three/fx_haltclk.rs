@@ -42,11 +42,17 @@ enum Halt {
     Failure,
 }
 
+/// A rest of the run, with nothing outstanding: its debug state, the instant of its position and
+/// the engine's wait.
+type Rest = (DebugPhase, Nanos, Option<Nanos>);
+
+/// What the drive saw of the engine after an effect's inputs: its debug position and its wait.
+type Seen = Option<(DebugPosition, Option<Nanos>)>;
+
 /// What a run gave.
 struct Halted {
-    /// Each time the run rested with nothing outstanding: its debug state, the instant of its
-    /// position and the engine's wait.
-    rests: Vec<(DebugPhase, Nanos, Option<Nanos>)>,
+    /// Each time the run rested with nothing outstanding.
+    rests: Vec<Rest>,
     /// The engine's wait while the run was halted, at each effect a halted run gave.
     halted_waits: Vec<Option<Nanos>>,
     /// The reads asked while the run was halted: the line of each and the instant it was asked.
@@ -103,8 +109,8 @@ fn run(text: &str, rehearsal: bool, halt: Option<Halt>) -> Halted {
         drive.debug(breaks, matches!(halt, Halt::Failure));
     }
     // The engine's debug position and wait after each effect's inputs.
-    let seen: Rc<RefCell<Option<(DebugPosition, Option<Nanos>)>>> = Rc::default();
-    let rests: Rc<RefCell<Vec<(DebugPhase, Nanos, Option<Nanos>)>>> = Rc::default();
+    let seen: Rc<RefCell<Seen>> = Rc::default();
+    let rests: Rc<RefCell<Vec<Rest>>> = Rc::default();
     let halted_waits: Rc<RefCell<Vec<Option<Nanos>>>> = Rc::default();
     let halted_reads: Rc<RefCell<Vec<(u32, Nanos)>>> = Rc::default();
 
