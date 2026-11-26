@@ -1,5 +1,5 @@
 # FX-AI2: the next AI request works on the previous turn's copy (owner answer 2026-11-26, FR-UXB-6 rest)
-base PENDING
+base 1ee682d378342153caf701efd511e2e9e8806b4f
 path crates/hbs_assist/**
 path crates/hbs_agent/src/**
 path crates/hbs_agent/tests/**
