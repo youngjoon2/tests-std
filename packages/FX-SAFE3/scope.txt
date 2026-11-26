@@ -19,3 +19,5 @@ crate hbstudio
 path crates/hbs_view_bench/src/**
 path crates/hbs_view_bench/tests/**
 path docs/interfaces/hbs_view_bench.md
+path crates/hbstudio/src/assembly_register.rs
+path crates/hbstudio/tests/fx_wiz/reasons.rs
