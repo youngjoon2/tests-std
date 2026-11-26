@@ -459,8 +459,11 @@ impl<'p> Lines<'p> {
             PlanNodeKind::Repeat { nodes, .. } | PlanNodeKind::ForEach { nodes, .. } => {
                 self.nodes(nodes);
             }
-            PlanNodeKind::Wait { .. } | PlanNodeKind::Stop { .. } | PlanNodeKind::Attach { .. } => {
-            }
+            PlanNodeKind::Wait { .. }
+            | PlanNodeKind::Stop { .. }
+            | PlanNodeKind::Attach { .. }
+            | PlanNodeKind::Ask { .. }
+            | PlanNodeKind::Operator { .. } => {}
         }
     }
 

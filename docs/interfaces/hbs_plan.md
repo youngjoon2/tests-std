@@ -91,7 +91,8 @@ pub struct PlanNode { pub step: StepRef, pub source: SourceMap, pub kind: PlanNo
     Step(PlanStep), Call(PlanCall), WaitUntil { observation: Observation, timeout: PlanValue },
     Let { slot: SlotId, reading: ObservedSource }, Window(PlanWindow), Start(PlanStart),
     Stop { slot: SlotId }, Attach { slot: SlotId }, Repeat { count: PlanValue, nodes: Vec<PlanNode> },
-    ForEach { slot: SlotId, values: Vec<PlanValue>, nodes: Vec<PlanNode> } }
+    ForEach { slot: SlotId, values: Vec<PlanValue>, nodes: Vec<PlanNode> },
+    Ask { text: PlanValue }, Operator { text: PlanValue } }   // 사람의 줄(꾸러미 FX-ASK1, 4.12절)
 pub struct PlanStep { pub title: Option<String>, pub nodes: Vec<PlanNode> }
 pub struct PlanCall { pub name: TypeName, pub origin: CallOrigin, pub args: Vec<(Name, PlanValue)>,
     pub roles: Vec<(Name, Name)>, pub nodes: Vec<PlanNode>, pub windows: Vec<PlanWindow> }
@@ -531,12 +532,16 @@ impl Listed<'_> { pub fn name(&self) -> &Name; }
 | `tolerance-below-zero` | error | 0보다 작은 허용 오차 | 허용 오차 |
 | `test-name-ambiguous` | error | 테스트 제목이 파일의 다른 테스트의 `id`다, 또는 그 거꾸로(판단 D-16, 4.10절의 14) | 뒤의 제목이나 `id` 이름 |
 | `window-reversed` | error | `within D .. T`의 D가 T보다 늦다(나열한 값의 어느 짝이든, FR-FNA-18). 판정 구간 `[d + D, d + T]`가 시작보다 먼저 끝난다 | `within` 줄의 노드 범위 |
-| `record-lines-exceeded` | warning | GEN-R-19: 파일 `setup`·`teardown`과 테스트의 줄이 쓰는 기록 줄이 `warn_record_lines`의 상한(호출자가 주는 `hbs_record::MAX_RECORD_LINES`)보다 많다. 아래쪽 어림이다: 동작, 대기, 판정하는 줄, `let`, 자원 줄, 창의 판정 줄마다 한 줄, 계획이 아는 `repeat`의 횟수와 `for each`의 값 수를 곱한다. 횟수를 실행이 채우는 반복은 한 회차도 세지 않는다. 건너뛴 테스트는 세지 않는다. 계획을 거절하지 않는다 | 테스트 제목 줄의 노드 범위 |
+| `record-lines-exceeded` | warning | GEN-R-19: 파일 `setup`·`teardown`과 테스트의 줄이 쓰는 기록 줄이 `warn_record_lines`의 상한(호출자가 주는 `hbs_record::MAX_RECORD_LINES`)보다 많다. 아래쪽 어림이다: 동작, 대기, 판정하는 줄, `let`, 자원 줄, 사람의 줄, 창의 판정 줄마다 한 줄, 계획이 아는 `repeat`의 횟수와 `for each`의 값 수를 곱한다. 횟수를 실행이 채우는 반복은 한 회차도 세지 않는다. 건너뛴 테스트는 세지 않는다. 계획을 거절하지 않는다 | 테스트 제목 줄의 노드 범위 |
+| `ask-while-watching` | error | 꾸러미 FX-ASK1: `watch`가 무장된 동안의 `ask`. `watch` 줄이 있는 테스트의 본문(step, 반복 안 포함)의 줄, 또는 그 본문에서 부른 그룹이 줄 차례로 처음 가진 사람의 줄이 `ask`인 `call` 줄이다(설계 6.6절: 감시는 setup 뒤부터 teardown 전까지 돈다). 그 줄에는 노드가 없고 그 그룹은 펼치지 않는다. 준비와 정리, `watch`가 없는 테스트, 파일 `setup`·`teardown`의 사람의 줄은 받는다. 그룹이 부르는 그룹은 펼칠 때 그 `call` 줄에서 본다 | 그 줄의 노드 범위 |
+| `operator-while-watching` | error | 같은 규칙의 `operator` | 그 줄의 노드 범위 |
 
 **두 크레이트의 같은 철자.** 장소 규칙 가운데 글만 보면 되는 것은 `hbs_script`의 것이다(OD-18 (a), 층 `structure`): `always-needs-window`, `never-needs-window`, `hold-needs-window`, `hold-not-allowed`, `empty-window`, `step-in-step`(글로 겹친 `step`), `window-not-attached`. 이 크레이트의 같은 철자는 층으로 가린다.
 
 - `always-needs-window`와 `empty-window`는 이 크레이트의 종류가 아니다. 1단계의 결합이 둘을 `binding`으로 냈고(계획 W-2 (a)) S2-N9a가 없앴다(꾸러미 S2-C 결정 9절 행 b의 9, 16절): 창 밖의 `always`는 스크립트의 진단 하나가 대신하고 노드가 없으며, 줄이 깨졌거나 묶이지 않은 판정 줄만 있는 창은 그 줄들의 진단이 대신하고 관측자 없이 남는다(`tests/cases/`의 `always_needs_window`, `empty_window`). 그래서 두 철자는 `structure` 층에만 선다.
 - `step-in-step`(`binding`)은 그룹을 펼쳐야 아는 경우, 곧 `step`이 든 그룹을 `step` 안에서 부른 `call` 줄이다. 글로 겹친 `step`은 스크립트의 것이다.
+- 사람의 줄(꾸러미 FX-ASK1): `within` 창 안의 `ask`, `operator`는 글만 보면 되므로 스크립트의 `ask-in-window`, `operator-in-window`다(`hbs_script.md` 19.1절). `watch`가 무장된 동안은 그룹을 펼쳐야 알므로 이 크레이트의 `ask-while-watching`, `operator-while-watching`이다.
+- 사람의 줄의 글은 글 인자와 같은 규칙으로 묶는다: `ValueType::Text`로 `"..."`, `'...'`, 글을 주는 `$dut.` 값(`PlanValue::Dut`), 실행이 채우는 `$이름`(`PlanValue::Slot`)을 받고, 그 밖은 `value-type`이나 `ref-type`이다. 계획의 글 꼴은 `ask <값>`, `operator <값>`이다(5절의 값 꼴). 계획 투영은 `ProjectedKind::Ask`, `ProjectedKind::Operator`이고 길이가 없다: 사람이 답하는 시간은 계획이 알지 못하고, `LengthUnknown`에 그 낱말이 없다(그 열거를 빠짐없이 가르는 크레이트가 이 꾸러미 밖이다).
 - `safe-word-unknown`은 `hbs_catalog`도 쓴다(`hbs_catalog.md` 16.11절, 타입 파일의 `safe.default`가 위치가 아님, 범위는 타입 파일의 바이트). 이 크레이트의 것은 시험 파일의 `uses` 줄에 서고 DUT 프로필의 역할이 쓴 낱말을 말한다. 둘은 진단이 든 문서와 그것을 낸 크레이트로 가린다(꾸러미 S2-C 결정 24절 7).
 
 ### 4.13 정적 검사
@@ -1665,4 +1670,4 @@ PreflightKind::VerificationUnavailable의 철자는 verification-unavailable이�
 
 ### 테스트 CSV 변환의 Rust 표면
 
-scenario_csv::convert(document, from, registry)는 Format::Csv 또는 Format::Hbt에서 반대 형식의 String, 혹은 Vec<Refusal>을 준다. `.hbt`에서 CSV로 바꿀 때 거절은 원인이 된 줄 하나에 서고 detail은 그 원인을 이름 짓는다(원문을 되풀이하지 않는다, FR-VER-8): 숫자가 아닌 테스트나 step 제목은 그 줄만 거절하고 그 아래 줄은 따로 본다, 팩이 대응을 선언하지 않은 읽기의 기대는 `Unresolved`(꼴을 보기 전에 대응을 본다), 어느 줄도 쓰지 않는 역할의 `uses` 줄만 거절한다(다른 줄이 읽는 역할의 `uses` 줄은 원인이 아니다). Refusal의 line은 1부터인 원문 줄이고 original은 원문이다. reason은 Reason의 Syntax, Params, Unresolved, Conflict, Structure, Timing, Limit, Declaration 중 하나다. label(Language)는 detail과 해당 언어의 translated가 있으면 그 번역을 써서 줄·이유·원문을 낸다. HEADER, MAX_BYTES, MAX_ROWS는 형식 계약의 표준 머리와 8 MiB·100,000행 상한이다.
+scenario_csv::convert(document, from, registry)는 Format::Csv 또는 Format::Hbt에서 반대 형식의 String, 혹은 Vec<Refusal>을 준다. `.hbt`에서 CSV로 바꿀 때 거절은 원인이 된 줄 하나에 서고 detail은 그 원인을 이름 짓는다(원문을 되풀이하지 않는다, FR-VER-8): 숫자가 아닌 테스트나 step 제목은 그 줄만 거절하고 그 아래 줄은 따로 본다, 팩이 대응을 선언하지 않은 읽기의 기대는 `Unresolved`(꼴을 보기 전에 대응을 본다), 어느 줄도 쓰지 않는 역할의 `uses` 줄만 거절한다(다른 줄이 읽는 역할의 `uses` 줄은 원인이 아니다), 사람의 줄 `ask`, `operator`는 step 안에서 `Structure`이고 detail이 "사람이 답하는 줄에는 CSV 꼴이 없음"이다(꾸러미 FX-ASK1, ADR 0038의 결정 4). Refusal의 line은 1부터인 원문 줄이고 original은 원문이다. reason은 Reason의 Syntax, Params, Unresolved, Conflict, Structure, Timing, Limit, Declaration 중 하나다. label(Language)는 detail과 해당 언어의 translated가 있으면 그 번역을 써서 줄·이유·원문을 낸다. HEADER, MAX_BYTES, MAX_ROWS는 형식 계약의 표준 머리와 8 MiB·100,000행 상한이다.

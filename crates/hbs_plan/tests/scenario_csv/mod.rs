@@ -560,3 +560,25 @@ fn a_refusal_names_its_cause_on_the_line_that_is_its_cause() {
         .is_ok()
     );
 }
+
+/// Package FX-ASK1 (ADR 0038 decision 4): the person lines `ask` and `operator` have no CSV
+/// form, and each is refused on its own line with that cause; the `wait` beside them converts.
+/// Catches a person line dropped from the CSV without a refusal, and a refusal that says only
+/// that the line has no form.
+#[test]
+fn a_person_line_is_refused_with_its_cause() {
+    let reg = registry(false);
+    let text = "test 1\n  step 1\n    wait 12 ms\n    ask \"Is the LED green?\"\n    operator \"Press the button\"\n";
+    let errors = convert(&doc(text), Format::Hbt, &reg).unwrap_err();
+    let said: Vec<(usize, Reason)> = errors
+        .iter()
+        .map(|error| (error.line, error.reason.clone()))
+        .collect();
+    assert_eq!(said, [(4, Reason::Structure), (5, Reason::Structure)]);
+    for error in &errors {
+        let english = error.label(hbs_schema::language::Language::English);
+        assert!(english.contains("a person answers"), "{english}");
+        let korean = error.label(hbs_schema::language::Language::Korean);
+        assert!(korean.contains("사람이 답하는 줄"), "{korean}");
+    }
+}

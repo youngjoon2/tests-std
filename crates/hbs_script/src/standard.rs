@@ -326,6 +326,14 @@ impl Writer<'_> {
                 self.values(values)?;
             }
             NodeKind::ArgumentLine(args) => self.named(args, ARGUMENTS)?,
+            NodeKind::Ask(text) => {
+                self.word("ask");
+                self.value(text, At::Spaced(PLAIN))?;
+            }
+            NodeKind::Operator(text) => {
+                self.word("operator");
+                self.value(text, At::Spaced(PLAIN))?;
+            }
             NodeKind::Broken | NodeKind::Uninterpreted => return None,
         }
         Some(())

@@ -267,7 +267,10 @@ fn parts_of_node(source: &str, kind: &NodeKind, into: &mut Vec<Token>) {
                 part(into, full, TokenClass::Keyword);
             }
         }
-        NodeKind::Wait(value) | NodeKind::Repeat(value) => parts_of_value(source, value, into),
+        NodeKind::Wait(value)
+        | NodeKind::Repeat(value)
+        | NodeKind::Ask(value)
+        | NodeKind::Operator(value) => parts_of_value(source, value, into),
         NodeKind::WaitUntil { condition, timeout } => {
             parts_of_condition(source, condition, into);
             parts_of_value(source, timeout, into);

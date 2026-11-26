@@ -121,6 +121,34 @@ pub enum NodeKind {
     /// `NAME=value [NAME=value ..]` under an action, `call` or `start` line: one argument or
     /// more.
     ArgumentLine(Vec<Argument>),
+    /// `ask VALUE`: a question a person answers yes or no, a judging line (design 6.6). The
+    /// value as written: a `"..."` text or a `$` reference; that it is a text is the plan's
+    /// question, as for a text argument.
+    Ask(Spanned<ValueExpr>),
+    /// `operator VALUE`: an instruction a person confirms before the next line runs (design
+    /// 6.6). Not a judging line. The value as `Ask` has it.
+    Operator(Spanned<ValueExpr>),
+}
+
+/// The head keywords of the person lines `ask` and `operator` (design 6.2, package FX-ASK1).
+///
+/// They stand apart from [`Keyword`]: other crates match the 29 words of [`Keyword`]
+/// exhaustively (the keyword entries of `hbs_catalog`, the author forms of `hbs_workspace`),
+/// and a word added there would stop them compiling. `hbs_script.md` 18.1 lists both sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PersonKeyword {
+    Ask,
+    Operator,
+}
+
+impl PersonKeyword {
+    /// The word as design 6.2 writes it.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            PersonKeyword::Ask => "ask",
+            PersonKeyword::Operator => "operator",
+        }
+    }
 }
 
 /// The keywords that can start a line (design 6.2).

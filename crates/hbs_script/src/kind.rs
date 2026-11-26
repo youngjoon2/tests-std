@@ -70,6 +70,11 @@ pub enum ScriptKind {
     IdDuplicate,
     /// A line nested at [`MAX_DEPTH`](crate::MAX_DEPTH) or deeper.
     DepthLimit,
+    /// An `ask` line under a `within` line: a window does not wait for a person (design 6.6,
+    /// package FX-ASK1).
+    AskInWindow,
+    /// An `operator` line under a `within` line, as [`ScriptKind::AskInWindow`].
+    OperatorInWindow,
 }
 
 impl ScriptKind {
@@ -105,6 +110,8 @@ impl ScriptKind {
             ScriptKind::StepInStep => "step-in-step",
             ScriptKind::IdDuplicate => "id-duplicate",
             ScriptKind::DepthLimit => "depth-limit",
+            ScriptKind::AskInWindow => "ask-in-window",
+            ScriptKind::OperatorInWindow => "operator-in-window",
         }
     }
 
@@ -127,7 +134,9 @@ impl ScriptKind {
             | ScriptKind::EmptyBlock
             | ScriptKind::StepInStep
             | ScriptKind::IdDuplicate
-            | ScriptKind::DepthLimit => Layer::Structure,
+            | ScriptKind::DepthLimit
+            | ScriptKind::AskInWindow
+            | ScriptKind::OperatorInWindow => Layer::Structure,
             ScriptKind::VersionUnknown
             | ScriptKind::UnknownKeyword
             | ScriptKind::NumberInvalid
@@ -205,6 +214,8 @@ pub(crate) enum PlainKind {
     StepInStep,
     IdDuplicate,
     DepthLimit,
+    AskInWindow,
+    OperatorInWindow,
     /// `line-invalid` of `import "..."`: the path is a `"..."` text (design 6.3).
     ImportText,
 }
@@ -241,6 +252,8 @@ impl PlainKind {
             PlainKind::StepInStep => ScriptKind::StepInStep,
             PlainKind::IdDuplicate => ScriptKind::IdDuplicate,
             PlainKind::DepthLimit => ScriptKind::DepthLimit,
+            PlainKind::AskInWindow => ScriptKind::AskInWindow,
+            PlainKind::OperatorInWindow => ScriptKind::OperatorInWindow,
             PlainKind::ImportText => ScriptKind::LineInvalid,
         }
     }
@@ -357,6 +370,14 @@ impl PlainKind {
                 "Nesting limit exceeded. This line and its children could not be read.",
                 "줄이 너무 깊다. 이 줄과 그 아래의 줄은 읽지 않았다",
             ),
+            PlainKind::AskInWindow => Phrase::new(
+                "An ask cannot stand in a within window: the window's time runs while a person answers. Write it outside the window.",
+                "`ask`는 `within` 창 안에 쓰지 않는다. 사람이 답하는 동안에도 창의 시간이 흐른다. 창 밖에 써라",
+            ),
+            PlainKind::OperatorInWindow => Phrase::new(
+                "An operator step cannot stand in a within window: the window's time runs while a person confirms. Write it outside the window.",
+                "`operator`는 `within` 창 안에 쓰지 않는다. 사람이 확인하는 동안에도 창의 시간이 흐른다. 창 밖에 써라",
+            ),
             PlainKind::ImportText => Phrase::new(
                 "Write the import path in single quotes ('...'): in \"...\" a backslash is read as an escape.",
                 "import의 경로는 작은따옴표로 쓴다('...'). \"...\" 안의 `\\`는 탈출로 읽힌다",
@@ -415,7 +436,7 @@ mod tests {
     const ERROR: Severity = Severity::Error;
 
     /// The table of `hbs_script.md` 20, copied by hand in its order: name, layer, severity.
-    const TABLE: [(ScriptKind, &str, Layer, Severity); 29] = [
+    const TABLE: [(ScriptKind, &str, Layer, Severity); 31] = [
         (ScriptKind::VersionUnknown, "version-unknown", SYNTAX, ERROR),
         (
             ScriptKind::TitleDuplicate,
@@ -485,11 +506,18 @@ mod tests {
         (ScriptKind::StepInStep, "step-in-step", STRUCTURE, ERROR),
         (ScriptKind::IdDuplicate, "id-duplicate", STRUCTURE, ERROR),
         (ScriptKind::DepthLimit, "depth-limit", STRUCTURE, ERROR),
+        (ScriptKind::AskInWindow, "ask-in-window", STRUCTURE, ERROR),
+        (
+            ScriptKind::OperatorInWindow,
+            "operator-in-window",
+            STRUCTURE,
+            ERROR,
+        ),
     ];
 
     /// Every plain kind with the kind of the table it is, written by hand in the order of the
     /// table of `hbs_script.md` 20: every kind but `window-not-attached`.
-    const PLAIN: [(PlainKind, ScriptKind); 28] = [
+    const PLAIN: [(PlainKind, ScriptKind); 30] = [
         (PlainKind::VersionUnknown, ScriptKind::VersionUnknown),
         (PlainKind::TitleDuplicate, ScriptKind::TitleDuplicate),
         (PlainKind::SectionOrder, ScriptKind::SectionOrder),
@@ -518,6 +546,8 @@ mod tests {
         (PlainKind::StepInStep, ScriptKind::StepInStep),
         (PlainKind::IdDuplicate, ScriptKind::IdDuplicate),
         (PlainKind::DepthLimit, ScriptKind::DepthLimit),
+        (PlainKind::AskInWindow, ScriptKind::AskInWindow),
+        (PlainKind::OperatorInWindow, ScriptKind::OperatorInWindow),
     ];
 
     /// The match has no wildcard arm: a plain kind added to the type stops the compilation
@@ -551,7 +581,9 @@ mod tests {
             | PlainKind::EmptyBlock
             | PlainKind::StepInStep
             | PlainKind::IdDuplicate
-            | PlainKind::DepthLimit => PLAIN.iter().any(|(listed, _)| *listed == plain),
+            | PlainKind::DepthLimit
+            | PlainKind::AskInWindow
+            | PlainKind::OperatorInWindow => PLAIN.iter().any(|(listed, _)| *listed == plain),
             // The second sentence of `line-invalid` (`hbs_script.md` 20), not in `PLAIN`.
             PlainKind::ImportText => false,
         }
@@ -581,8 +613,8 @@ mod tests {
 
     #[test]
     fn every_kind_has_the_layer_and_severity_of_the_table_of_section_20() {
-        // Twenty-nine distinct kinds: every kind, since `tests/kind` pins the enumeration to
-        // its twenty-nine names with an exhaustive match.
+        // Thirty-one distinct kinds: every kind, since `tests/kind` pins the enumeration to
+        // its thirty-one names with an exhaustive match.
         let names: HashSet<&str> = TABLE.iter().map(|(kind, ..)| kind.as_str()).collect();
         assert_eq!(names.len(), TABLE.len());
         let range = ByteRange { start: 3, end: 9 };

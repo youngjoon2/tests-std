@@ -6,8 +6,9 @@ use hbs_script::ScriptKind;
 /// Every kind with its fixed name, in the order of the table of section 20. The names of
 /// design 6.9 (`orphan-indent`, `tab-in-line`, `window-not-attached`) keep their spelling. The
 /// fourteen kinds after `child-not-allowed` are those contract 22 adds; the subset boundary
-/// `not-supported-yet` of contract 15 is gone (section 16.3).
-pub const NAMES: [(ScriptKind, &str); 29] = [
+/// `not-supported-yet` of contract 15 is gone (section 16.3). The last two are the person lines
+/// in a window (package FX-ASK1).
+pub const NAMES: [(ScriptKind, &str); 31] = [
     (ScriptKind::VersionUnknown, "version-unknown"),
     (ScriptKind::TitleDuplicate, "title-duplicate"),
     (ScriptKind::SectionOrder, "section-order"),
@@ -37,6 +38,8 @@ pub const NAMES: [(ScriptKind, &str); 29] = [
     (ScriptKind::StepInStep, "step-in-step"),
     (ScriptKind::IdDuplicate, "id-duplicate"),
     (ScriptKind::DepthLimit, "depth-limit"),
+    (ScriptKind::AskInWindow, "ask-in-window"),
+    (ScriptKind::OperatorInWindow, "operator-in-window"),
 ];
 
 /// The match has no wildcard arm: a kind added to the enumeration stops the compilation
@@ -71,7 +74,9 @@ fn listed(kind: ScriptKind) -> bool {
         | ScriptKind::EmptyBlock
         | ScriptKind::StepInStep
         | ScriptKind::IdDuplicate
-        | ScriptKind::DepthLimit => NAMES.iter().any(|(named, _)| *named == kind),
+        | ScriptKind::DepthLimit
+        | ScriptKind::AskInWindow
+        | ScriptKind::OperatorInWindow => NAMES.iter().any(|(named, _)| *named == kind),
     }
 }
 

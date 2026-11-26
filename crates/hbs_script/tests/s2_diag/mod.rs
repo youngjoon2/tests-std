@@ -77,9 +77,9 @@ fn entries(diag: &str) -> Vec<Entry<'_>> {
 }
 
 /// The cases in the order of the corpus: one per kind of the description document, section
-/// 20 (the kinds of contract 15 first), then four cases that
+/// 20 (the kinds of contract 15 first, the two of package FX-ASK1 last), then four cases that
 /// hold several forms.
-const CASE_NAMES: [&str; 33] = [
+const CASE_NAMES: [&str; 35] = [
     "version_unknown",
     "title_duplicate",
     "section_order",
@@ -109,6 +109,8 @@ const CASE_NAMES: [&str; 33] = [
     "step_in_step",
     "id_duplicate",
     "depth_limit",
+    "ask_in_window",
+    "operator_in_window",
     "broken_head",
     "number_forms",
     "forms_all",
@@ -136,7 +138,9 @@ fn layer_and_severity(kind: &str) -> (Layer, Severity) {
         | "empty-block"
         | "step-in-step"
         | "id-duplicate"
-        | "depth-limit" => (Layer::Structure, Severity::Error),
+        | "depth-limit"
+        | "ask-in-window"
+        | "operator-in-window" => (Layer::Structure, Severity::Error),
         "window-not-attached" => (Layer::Structure, Severity::Warning),
         other => panic!("`{other}` is not a kind a reference of contract 22 may hold"),
     }
@@ -280,6 +284,8 @@ fn expected(name: &str) -> Vec<(usize, &'static str, &'static str)> {
         ],
         "id_duplicate" => vec![(8, "id-duplicate", "boot_check")],
         "depth_limit" => vec![(19, "depth-limit", "main.on")],
+        "ask_in_window" => vec![(6, "ask-in-window", "ask \"Is the LED green?\"")],
+        "operator_in_window" => vec![(6, "operator-in-window", "operator \"Press the button\"")],
         "broken_head" => vec![(3, "unknown-keyword", "tset")],
         "number_forms" | "forms_all" | "keywords_as_names" => Vec::new(),
         other => panic!("no expectation was written for the case `{other}`"),
@@ -342,7 +348,7 @@ fn check_reference(name: &str, text: &str, diag: &str, hand: Vec<(usize, &str, &
 }
 
 #[test]
-fn the_corpus_holds_the_thirty_three_cases_by_name_and_in_order() {
+fn the_corpus_holds_the_thirty_five_cases_by_name_and_in_order() {
     let names: Vec<&str> = S2_DIAG_CASES.iter().map(|case| case.name).collect();
     assert_eq!(names, CASE_NAMES);
     for name in CASE_NAMES {

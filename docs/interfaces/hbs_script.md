@@ -679,11 +679,14 @@ S2-N4a가 `parse`를 계약 22의 규칙으로 바꾸어 3~15절 가운데 다�
 | (여기서 5.2절의 글자 검사를 한다) | |
 | 부모가 타입 있는 명령, `call`, `start` 줄이고, 첫 조각이 이름이고 둘째 조각이 `=`인 줄 | 인자 줄. 키워드보다 먼저 본다: `id=0x18FF50E5`와 `in = 3`도 인자 줄이다 |
 | 머리 키워드 29개 | 그 키워드의 꼴(18.2절) |
+| 정확히 `ask`, `operator`(사람의 줄, 꾸러미 FX-ASK1) | 그 키워드의 꼴(18.2절) |
 | 이름 둘을 점 하나로 이은 것 | 명령 |
 | 이름 셋을 점으로 이은 것 | 벤더 동작 |
 | 그 밖 | `Broken`, `unknown-keyword` |
 
 키워드와 이름은 대소문자를 가린다. 키워드는 줄 머리에서만 키워드다(`on.set`, `for.on`은 명령이다). 머리가 정해지면 자리(19절)를 보고, 그다음에 줄의 나머지를 읽는다.
+
+**사람의 줄의 머리(꾸러미 FX-ASK1).** 설계 6.2절의 줄 머리 키워드는 31개다. 공개 표면의 `Keyword`는 그 가운데 29개이고, `ask`와 `operator`는 따로 `PersonKeyword`다(`as_str`이 `ask`, `operator`). 다른 크레이트(`hbs_catalog`의 키워드 항목, `hbs_workspace`의 작성 폼)가 `Keyword`를 빠짐없이 가르므로, 거기에 낱말을 더하면 그 크레이트가 컴파일되지 않는다. 그래서 키워드 항목, 완성, 삽입 메뉴(`InsertionRules::accepts`)는 아직 두 낱말을 모른다.
 
 ### 18.2 꼴과 결과
 
@@ -716,6 +719,7 @@ S2-N4a가 `parse`를 계약 22의 규칙으로 바꾸어 3~15절 가운데 다�
 | `for` | `for each 이름` 끝, 또는 그 뒤에 `in`과 값 목록 | `ForEach`. 값 목록은 값 하나와 그 뒤의 "`,`와 값"의 되풀이 |
 | `in` | `in`과 값 목록 끝 | `In` |
 | 인자 줄 | 인자 하나 이상 끝 | `ArgumentLine`. 범위는 `Node::range` |
+| `ask`, `operator` | 키워드와 값 하나 끝(꾸러미 FX-ASK1) | `Ask`, `Operator`. 값은 쓴 그대로다. 그 값이 글(`"..."`이나 글을 주는 `$` 참조)인지는 글 인자처럼 계획이 본다 |
 
 - **`then`.** `expect`, `always`, `never`, `watch` 줄에서 조건(과 `for 값`)이 끝난 자리의 조각이 `then`이면 줄은 `Broken`, `then-reserved`이고 범위는 그 조각이다(설계 6.5절: 순서 있는 기대를 위해 예약한 낱말). 아무것도 가정하지 않는다.
 - 값의 꼴은 17.4~17.9절이고, 값에서 걸린 진단(`number-invalid`, `unit-on-radix`, `unit-not-ascii`, `escape-invalid`)이 그 줄의 진단이다.
@@ -728,7 +732,7 @@ S2-N4a가 `parse`를 계약 22의 규칙으로 바꾸어 3~15절 가운데 다�
 
 ### 19.1 자리가 받는 줄
 
-**항목 줄**은 명령, `call`, `start`, `within`, `wait`, `wait until`, `expect`, `always`, `never`, `let`, `stop`, `attach`, `repeat`, `for each`다. **본문 줄**은 항목 줄과 `step`이다. **머리 줄**은 `about`, `id`, `tags`, `duts`, `needs`, `on`, `watch`다.
+**항목 줄**은 명령, `call`, `start`, `within`, `wait`, `wait until`, `expect`, `always`, `never`, `let`, `stop`, `attach`, `repeat`, `for each`, 그리고 사람의 줄 `ask`, `operator`다(꾸러미 FX-ASK1). **본문 줄**은 항목 줄과 `step`이다. **머리 줄**은 `about`, `id`, `tags`, `duts`, `needs`, `on`, `watch`다.
 
 | 부모 | 받는 줄 |
 |---|---|
@@ -744,7 +748,7 @@ S2-N4a가 `parse`를 계약 22의 규칙으로 바꾸어 3~15절 가운데 다�
 | `within` | `expect`, `always`, `never`, `let` |
 | 그 밖의 타입 있는 줄, `Broken` | 없음 |
 
-받지 않으면 `Broken`, `child-not-allowed`다. 그 줄은 묶는 머리가 되므로 그 아래의 줄은 `Uninterpreted`다.
+받지 않으면 `Broken`, `child-not-allowed`다. 그 줄은 묶는 머리가 되므로 그 아래의 줄은 `Uninterpreted`다. 예외는 `within` 아래의 사람의 줄이다: `Broken`이고 종류는 `ask-in-window`나 `operator-in-window`다. 글이 이유를 말한다(창 안에서는 사람이 답하는 동안에도 창의 시간이 흐른다, 설계 6.6절). `watch`가 무장된 동안의 사람의 줄은 그룹 호출을 펼쳐야 알므로 계획의 종류다(`hbs_plan.md` 4.12절).
 
 ### 19.2 구획 순서
 
@@ -820,6 +824,10 @@ S2-N4a가 `parse`를 계약 22의 규칙으로 바꾸어 3~15절 가운데 다�
 | `step-in-step` | `structure` | `error` | `Step`(타입을 지킨다) | 19.3절 |
 | `id-duplicate` | `structure` | `error` | `Id`(타입을 지킨다) | 19.3절 |
 | `depth-limit` | `structure` | `error` | `Broken` | `Node::range` |
+| `ask-in-window` | `structure` | `error` | `Broken` | `Node::range`(19.1절, 꾸러미 FX-ASK1) |
+| `operator-in-window` | `structure` | `error` | `Broken` | `Node::range`(19.1절, 꾸러미 FX-ASK1) |
+
+두 종류의 말뭉치는 `fixtures/s9/operator/diag/`의 `ask_in_window`, `operator_in_window`다(27.3절의 말뭉치에 이어 붙는다).
 
 줄 하나의 진단 수:
 

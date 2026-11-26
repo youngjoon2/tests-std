@@ -341,6 +341,10 @@ enum GLine {
     ForEach(&'static str, Vec<GValue>, Vec<GLine>),
     In(Vec<GValue>),
     ArgumentLine(Vec<(&'static str, GValue, bool)>),
+    /// `ask VALUE` (package FX-ASK1).
+    Ask(GValue),
+    /// `operator VALUE` (package FX-ASK1).
+    Operator(GValue),
 }
 
 const TITLES: &[&str] = &["Boot", "Power on # 1", "전원 확인", "a  b"];
@@ -386,7 +390,7 @@ fn under_a_send(dice: &mut Dice) -> Vec<GLine> {
 
 /// An item line that is not a loop (section 19.1): what a `setup` and a `teardown` hold.
 fn item(dice: &mut Dice) -> GLine {
-    match dice.roll(11) {
+    match dice.roll(13) {
         0..=3 => GLine::Action {
             role: dice.pick(ROLES),
             vendor: dice.once_in(4).then_some("acme"),
@@ -413,7 +417,9 @@ fn item(dice: &mut Dice) -> GLine {
         7 => GLine::Wait(value(dice)),
         8 => GLine::WaitUntil(condition(dice), value(dice)),
         9 => GLine::Expect(condition(dice), None),
-        _ => GLine::Let(dice.pick(VARIABLES), source(dice)),
+        10 => GLine::Let(dice.pick(VARIABLES), source(dice)),
+        11 => GLine::Ask(value(dice)),
+        _ => GLine::Operator(value(dice)),
     }
 }
 
@@ -1228,6 +1234,14 @@ impl Printer {
                 self.token("wait");
                 NodeKind::Wait(self.value(value))
             }
+            GLine::Ask(value) => {
+                self.token("ask");
+                NodeKind::Ask(self.value(value))
+            }
+            GLine::Operator(value) => {
+                self.token("operator");
+                NodeKind::Operator(self.value(value))
+            }
             GLine::WaitUntil(condition, timeout) => {
                 self.token("wait");
                 self.token("until");
@@ -1707,6 +1721,8 @@ fn the_generator_writes_every_line_form_and_every_value_form() {
         "ForEach",
         "In",
         "ArgumentLine",
+        "Ask",
+        "Operator",
     ] {
         assert!(
             seen.iter().any(|head| head == kind),

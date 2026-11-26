@@ -33,7 +33,9 @@ fn lines_of_node(node: &PlanNode) -> u64 {
         | PlanNodeKind::WaitUntil { .. }
         | PlanNodeKind::Let { .. }
         | PlanNodeKind::Stop { .. }
-        | PlanNodeKind::Attach { .. } => 1,
+        | PlanNodeKind::Attach { .. }
+        | PlanNodeKind::Ask { .. }
+        | PlanNodeKind::Operator { .. } => 1,
         PlanNodeKind::Window(window) => windows(std::slice::from_ref(window)),
         PlanNodeKind::Step(step) => lines_of(&step.nodes),
         PlanNodeKind::Call(call) => lines_of(&call.nodes).saturating_add(windows(&call.windows)),

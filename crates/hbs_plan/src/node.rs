@@ -58,6 +58,13 @@ pub enum PlanNodeKind {
         values: Vec<PlanValue>,
         nodes: Vec<PlanNode>,
     },
+    /// `ask TEXT` (package FX-ASK1): a judging line. A person answers the question yes
+    /// (passed) or no (failed); a run without a person to ask is indeterminate (design 6.6).
+    /// `text` is a text, or a name the run fills in with one.
+    Ask { text: PlanValue },
+    /// `operator TEXT` (package FX-ASK1): a person's step, not a judging line. The run waits
+    /// until the person confirms it, then goes on (design 6.6).
+    Operator { text: PlanValue },
 }
 
 /// A `step` block.
