@@ -17,7 +17,15 @@ use std::collections::HashMap;
 /// unrun, its reason the end's spelling (`safety_requested`, `control_lost`, `port_lost`, ...).
 /// FX-END: a test an end without a line of its own aborted has that end's spelling as its
 /// reason, and the `[run]` row names the end of a `run_end` line though no test was left unrun.
+/// FX-ASK1 (record version 4): an `ask` that decided its test has the answer of its `ask` line
+/// as what was observed and [`OPERATOR_ANSWER`] as its origin; the reasons `no_operator` and
+/// `operator_timeout` stand where any reason does.
 pub const EXPORT_VERSION: u32 = 2;
+
+/// The origin cell of an `ask` line in a report (record version 4, FX-ASK1): the person's answer
+/// (사람의 답). It is the line kind's, not a device origin's (`hbs_schema::Origin` has no such
+/// spelling, so no device can say it).
+pub const OPERATOR_ANSWER: &str = "operator_answer";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExportFormat {
@@ -406,19 +414,23 @@ pub fn export(
                 digest: line.step.input.clone(),
                 line: line.step.line,
             })?;
+        // An `ask` (record version 4): what was observed is the answer its `ask` line holds,
+        // and the source is the person's answer, from the line's kind (FX-ASK1).
+        let kept = line.evidence.as_deref();
         evidence.push(Some(Evidence {
             line: line.step.line,
             expected,
-            observed: line
-                .evidence
-                .as_ref()
+            observed: kept
                 .and_then(|kept| kept.value.as_ref())
-                .map(value_text),
-            origin: line
-                .evidence
-                .as_ref()
+                .map(value_text)
+                .or_else(|| {
+                    kept.and_then(|kept| kept.answer)
+                        .map(|a| a.as_str().to_owned())
+                }),
+            origin: kept
                 .and_then(|kept| kept.origin)
-                .map(|origin| origin.as_str()),
+                .map(|origin| origin.as_str())
+                .or_else(|| kept.and_then(|kept| kept.answer).map(|_| OPERATOR_ANSWER)),
         }));
     }
     let issues = run_outcome(run);

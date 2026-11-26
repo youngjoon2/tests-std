@@ -1290,6 +1290,21 @@ JSON을 읽는 것은 호스트/드라이버이고 엔진은 `ReportedIdentity`�
 
 `KICK_PERIOD_MS = 250`이다. 각 장비의 arm 되읽기가 state와 주기를 확인하는 즉시 그 장비에 첫 Kick을 내고, 이후 엔진 Wake에서만 주기 Kick을 낸다. 다른 장비의 무장 절차가 진행 중이어도 확인한 장비의 주기는 계속된다. 호스트나 연결 스레드의 독립 주기 발행은 없다. 대상 장비는 접속점마다 최대 8개다. 장비가 알리지 않은 watchdog을 지어내거나 무장 안 된 장비에 자동 kick을 보내지 않는다. 사용자가 명시적으로 부르는 타입의 watchdog.kick은 일반 가드 호출로 남는다. 시뮬레이터 세션은 자동 kick/health를 새로 발생시키지 않는다. 연습에서 쌍둥이에 보내는 kick/health는 결함 모드·선언의 답을 계약 33b대로 받는다. 이 실제 쌍둥이 처리(기존 unsupported/stderr 제한 포함)는 S3-F1과 32b 채택 때 닫는다.
 
+#### 17.8.1 FX-ASK1: 사람의 줄의 기다림 (설계 6.6절, 7장, 8장, ADR 0043)
+
+계획의 `PlanNodeKind::Ask { text }`와 `Operator { text }`(`hbs_plan.md` 2절)를 엔진이 이렇게 돈다.
+
+- **표면(더하기만).** `Effect::Person(PersonRequest)`와 `Input::Person { now, answer: hbs_record::OperatorAnswer }`, `PersonRequest { step, line: PersonLine, text, until, limit_ms }`, `PersonLine { Ask, Operator }`. 효과는 끝 효과이고 그 답이 `Input::Person`이다. 엔진 안의 기다림은 `Pending::Person { until }`다. `waiting_until()`은 시계가 실제인 실행에서 그 `until`을 준다.
+- **글.** 노드를 시작할 때 글을 그 자리의 값으로 푼다(`$` 참조, 글 인자와 같다). 값이 없는 이름이면 다른 노드처럼 `unfilled`다: `ask`는 그 판정 줄이 `error`(또는 앞의 실패이면 `not_evaluated(earlier_failure)`)이고, `operator`는 `node_error` 줄(단계 `operator`, 원인 `value_unavailable`)이다.
+- **한계.** `until`은 물은 순간에 `PAUSE_LIMIT_MS`를 더한 것이다. DUT 프로필의 `pause_limit`은 더 짧게만 만든다(17.8절의 일시 정지와 같은 상수와 같은 프로필 키). `limit_ms`는 그 길이다.
+- **답의 검사.** `ask`는 `yes`, `no`, `none`, `timeout`, `operator`는 `confirmed`, `none`, `timeout`만 받는다. 그 밖은 `unexpected`이고 실행은 그대로다. 묻는 줄이 없으면(`Pending::Person`이 아니면) 거부한다.
+- **시간.** 시뮬레이터 세션에서는 기다리는 동안 가상 시간이 흐르지 않는다: 엔진은 `WaitUntil`을 내지 않고, 답의 `now`는 엔진의 지금과 같아야 한다(다르면 거부). `timeout`은 한계를 실제 시간으로 잰 호스트가 준다. 시계가 실제인 실행(연습, 벤치)에서는 `now >= until`인 입력(`TimeReached`, `Wake`, 그 밖)이 오면 엔진이 그 줄을 `timeout`으로 끝낸다. 그 전에 호스트가 준 `timeout`은 거부한다. 기다리는 동안 kick은 지금처럼 돈다(`Wake`는 기다림과 상관없이 받는다).
+- **줄.** 답이 오면(또는 시간이 넘으면) `ask`나 `operator` 줄을 쓴다: 단계, 보인 글, 답, `t = [물은 순간, 끝난 순간]`, 실행의 시계. `ask`는 바로 뒤에 모드 `ask`의 판정 줄을 쓴다. 판정은 `yes` 통과, `no` 실패, `none` `inconclusive(no_operator)`, `timeout` `inconclusive(operator_timeout)`이고 그 줄은 판정 밖에 아무것도 담지 않는다(`samples` 0, 창·증거·값·출처 없음). 그 판정은 창 밖의 판정 줄처럼 멈춤을 정한다(본문의 실패는 `on fail`대로, 준비에서는 통과가 아니면 준비 실패, 정리는 계속).
+- **`operator`의 끊음.** 답이 `none`이나 `timeout`이면, 준비나 본문에서는 멈춤 `Operator(<이유>)`가 그 부분을 끊는다. 돌지 않은 판정 줄은 `not_evaluated(no_operator)`나 `not_evaluated(operator_timeout)`이고(FX-ENG5의 `cut_part`와 같은 규칙, 막은 줄 없음), 열린 범위는 `stopped_on_error`로 나간다. 준비를 끊으면 테스트의 watch와 본문 줄도 그 이유로 미평가다. 테스트는 정리와 해제를 거쳐 `stopped_on_error`로 나가고 다음 테스트가 돈다. 실행의 끝(`Control::end`)은 아니다. 파일 준비를 끊으면 오류의 멈춤처럼 그 파일의 테스트는 `file_setup_failed`다. 정리 안에서는 아무것도 끊지 않고 다음 줄로 간다. 디버그의 "실패에서 멈추기"는 이 멈춤에서 멈추지 않는다.
+- **제어.** 정지, 일시 정지, 재개, 시뮬레이터의 안전화는 `Pending::Person`을 기다림처럼 거둔다. 정지는 사람의 답을 기다리지 않고, 묻던 `ask`의 판정 줄은 정지의 미평가다. 일시 정지 뒤 재개하면 같은 줄이 다시 묻는다(처음 물은 순간과 한계는 그대로). 포트 상실 때 묻던 줄에는 줄이 없다.
+- **명령줄 호스트.** `hbs_cli`의 시뮬레이터 호스트와 벤치 호스트는 사람에게 물을 통로가 없다: 요청마다 그 자리에서 `none`으로 답한다(`hbs_cli.md` 7.9). 앱의 통로는 꾸러미 FX-ASK2가 연다.
+- **시험.** `tests/stage_three/fx_ask1.rs`: 답마다의 판정, `operator`의 끊음과 정리·다음 테스트, 정리와 파일 준비의 `operator`, 가상 시간과 프로필이 줄인 한계, 실제 시계의 `timeout`, 다른 줄의 답의 거부.
+
 ### 17.9 저장 안전 계획, 순서와 사다리
 
 **장비 교차 한계(판정 31, FR 판정 96의 D-9).** 엔진이 지은 완전한 역할 순서에서, 장비 A의 두 역할 사이에 다른 장비 B의 역할이 끼면 안전 계획 작성 시 실행을 거부한다. B가 같은 접속점에 있든 다른 접속점에 있든 같다: 한 장비의 역할들은 시작 지연 하나를 쓰므로, 그 사이에 적힌 다른 장비의 차례를 지킬 수 없다. 무장 검사에도 같은 거부가 선다. 세션을 열 때 한 접속점에 다중 역할 장비와 다른 장비가 함께 있으면 그 접속점의 열린 역할 전체를 safe_order에 장비끼리 붙여 명시해야 한다. 그 접속점에서 빠진 역할은 `safe_order_incomplete`로 사전 점검에서 거부한다. 모두 명시했으나 장비가 교차하면 `safe_order_interleaved`다. 단일 장비 접속점과 모든 장비가 한 역할씩인 접속점은 열린 역할을 모두 명시할 필요가 없다. 벤치 호스트는 열 역할의 배선에서 접속점과 장비를 구해 드라이버 시작과 장비 열기 전에 검사한다. 시뮬레이션 호스트도 첫 안전 계획과 energize 전에 엔진의 순수 함수 `validate_session_order`를 호출한다. `SafeOrderBinding { role, connection, device }`는 호스트가 아는 실제 라우팅이며 역할 이름에서 장비를 추정하지 않는다. 진단 `safe_order_interleaved`의 글에는 돌아온 역할, 끼어든 역할, 두 장비와 두 접속점, 그 장비의 앞 역할을 적고, 빠뜨린 역할까지 safe_order에서 장비끼리 붙여 쓰도록 알린다. 다른 접속점의 역할이 서로 다른 두 장비 사이에 끼는 것은 허용하고 항목별 지연이 그 차례를 보존한다. 손 기준은 `fixtures/s3/adapter/safe-order.cases`(판 2), 관문 연결은 L4다. 4단계 O1에서 접속점 전체 계획을 한 번에 시작하는 확장을 다시 검토한다.

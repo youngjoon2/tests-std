@@ -72,7 +72,9 @@ pub(crate) fn decode(line: &str, units: &UnitTable) -> Result<Received<Event>, W
         "let" => EventBody::Let(r.binding(f)?),
         "resource" => EventBody::Resource(resource(f)?),
         "arm" | "pause" | "ladder" | "connection" | "control_lost" | "journal_failure"
-        | "node_error" | "stop" | "not_run" | "run_end" => stage_three::body(&r, &kind, f)?,
+        | "node_error" | "stop" | "not_run" | "run_end" | "ask" | "operator" => {
+            stage_three::body(&r, &kind, f)?
+        }
         _ => return Err(WireError::WrongType { field: "k" }),
     };
     let source = fields.parsed("source", Source::parse)?;

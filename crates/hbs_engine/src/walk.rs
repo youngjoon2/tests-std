@@ -25,8 +25,8 @@ use hbs_plan::{
 };
 use hbs_record::{
     Enter, EventBody, FaultEvent, FaultKind, Flow, IterInfo, Leave, LetEvent, LetSource,
-    LineOutcome, Mode, NotRunReason, ReadCause, RefusalError, ResourceEvent, ResourceOp,
-    ResourceOutcome, ScopeKind, StreamRef, SubscribeEvent, VerdictNote, WaitEvent,
+    LineOutcome, Mode, NotRunReason, OperatorAnswer, ReadCause, RefusalError, ResourceEvent,
+    ResourceOp, ResourceOutcome, ScopeKind, StreamRef, SubscribeEvent, VerdictNote, WaitEvent,
 };
 use hbs_schema::{
     ClockName, Detail, InconclusiveReason, Name, Nanos, NotEvaluatedReason, Origin, ScopeSeg,
@@ -219,6 +219,11 @@ enum Stop {
     /// reason `stopped` (FR judgment D-1, FX-ENG2). It is no failure: a file setup it cut did not
     /// fail, and the file's tests are unrun, not 파일 준비 실패.
     Person,
+    /// An `operator` line without an answer (record version 4, FX-ASK1): it cuts the setup or
+    /// the body of its test, which is 판정 불가 for it, and the lines that do not run are not
+    /// evaluated with its reason (`no_operator`, `operator_timeout`). The teardown runs, and the
+    /// next test. In a file setup the setup failed (파일 준비 실패), as an error's does.
+    Operator(NotEvaluatedReason),
 }
 
 /// Judged observers in record order, each paired with the source line that may stop setup.
@@ -317,6 +322,21 @@ enum Work {
     Windows(Vec<OpenWindow>),
     /// The event lines of the node's windows are being armed (E1); then the node goes on.
     Arming(Then),
+    /// A person line asks a person (FX-ASK1): its request is given, or given again after a
+    /// pause or a stop withdrew it.
+    Person(Box<PersonWork>),
+}
+
+/// A person line that asks (FX-ASK1): what it asks, when it began to ask, and when the wait
+/// for the answer ends.
+#[derive(Clone, Debug)]
+struct PersonWork {
+    step: StepRef,
+    line: crate::PersonLine,
+    text: String,
+    asked: Nanos,
+    until: Nanos,
+    limit_ms: u64,
 }
 
 /// What a node does once its event lines are armed.
@@ -879,6 +899,8 @@ fn lines_of(node: &PlanNode, iters: &[Iter], out: &mut Vec<(StepRef, Mode)>) {
     match &node.kind {
         PlanNodeKind::Invoke(invoke) => window_lines(&invoke.windows, iters, out),
         PlanNodeKind::Check(_) => out.push((rewrite(&node.step, iters), Mode::Expect)),
+        // An `ask` is a judging line (FX-ASK1); an `operator` is none.
+        PlanNodeKind::Ask { .. } => out.push((rewrite(&node.step, iters), Mode::Ask)),
         PlanNodeKind::Window(window) => window_lines(std::slice::from_ref(window), iters, out),
         PlanNodeKind::Start(start) => window_lines(&start.windows, iters, out),
         PlanNodeKind::Call(call) => {
@@ -1543,9 +1565,13 @@ fn test_step(
                 return Ok(TestStepped::Mismatch);
             }
             if section.frames.is_empty() {
-                if section.stopped.is_some() {
-                    // A setup that stops is a failed setup: the test errs, whatever stopped it.
-                    test.stop = Some(Stop::Error);
+                if let Some(stopped) = section.stopped {
+                    // A setup that stops is a failed setup: the test errs, whatever stopped it,
+                    // but an `operator` without an answer, which failed nothing (FX-ASK1).
+                    test.stop = Some(match stopped {
+                        Stop::Operator(_) => stopped,
+                        _ => Stop::Error,
+                    });
                     test.at =
                         TestAt::Teardown(Section::new(Part::Teardown, Root::Teardown(test.test)));
                 } else {
@@ -1657,7 +1683,7 @@ fn test_step(
             let flow = match test.stop {
                 None | Some(Stop::StepFailure) => Flow::RanToEnd,
                 Some(Stop::Failure) => Flow::StoppedOnFail,
-                Some(Stop::Error | Stop::Person) => Flow::StoppedOnError,
+                Some(Stop::Error | Stop::Person | Stop::Operator(_)) => Flow::StoppedOnError,
                 Some(Stop::Watch) => Flow::StoppedOnWatch,
             };
             leave(
@@ -1950,9 +1976,10 @@ fn stop_now(
         Some(halt) => halt,
         None => first_stop(waiting, new),
     };
+    // An `operator` without an answer is no failure to pause at (FX-ASK1).
     if run.control.stops == 0
         && !section.part.goes_on()
-        && stop != Stop::Watch
+        && !matches!(stop, Stop::Watch | Stop::Operator(_))
         && section.debug_failure.is_none()
         && let Some(debug) = &mut run.debug
         && debug.pause_on_failure
@@ -2785,12 +2812,12 @@ fn run_stop(
     out: &mut Vec<Effect>,
 ) -> Result<bool, EngineError> {
     let part = section.part;
-    // A person's stop failed no line of a setup: what it cuts is said under its own place, not
-    // under a line that blocked it.
+    // A person's stop failed no line of a setup, nor an `operator` without an answer (FX-ASK1):
+    // what it cuts is said under its own place, not under a line that blocked it.
     let blocked_by = section
         .setup_failure
         .take()
-        .filter(|_| stop != Stop::Person);
+        .filter(|_| !matches!(stop, Stop::Person | Stop::Operator(_)));
     let reason = not_evaluated_reason(part, stop);
     let flow = match (part, stop) {
         (Part::Body, Stop::Failure | Stop::StepFailure) => Flow::StoppedOnFail,
@@ -2885,6 +2912,7 @@ fn run_stop(
 fn not_evaluated_reason(part: Part, stop: Stop) -> NotEvaluatedReason {
     match (part, stop) {
         (_, Stop::Person) => NotEvaluatedReason::Stopped,
+        (_, Stop::Operator(reason)) => reason,
         (Part::Body, Stop::Failure | Stop::StepFailure | Stop::Watch) => {
             NotEvaluatedReason::EarlierFailure
         }
@@ -3032,8 +3060,9 @@ fn frame_current(frame: &Frame, nodes: &[PlanNode], iters: &[Iter]) -> Vec<(Step
                 window_lines(&call.windows, iters, &mut lines);
             }
         }
-        // A node not begun yet (a stop between two nodes, or before the first) does not run.
-        Work::Start | Work::Arming(_) | Work::Acting(_) => {
+        // A node not begun yet (a stop between two nodes, or before the first) does not run, nor
+        // a person line whose answer did not come (FX-ASK1).
+        Work::Start | Work::Arming(_) | Work::Acting(_) | Work::Person(_) => {
             if let Some(node) = nodes.get(frame.next) {
                 lines_of(node, iters, &mut lines);
             }
@@ -3419,6 +3448,34 @@ fn part_step(
                 wait_for(run, &found, Some(due), out)?;
             }
         }
+        // A person line (FX-ASK1): on a run whose clock is real the wait ends at `until` without
+        // an answer; else the request is given (again, after a pause or a stop withdrew it). A
+        // simulated run asks no time to pass while a person answers.
+        Work::Person(person) => {
+            if !cx.simulated() && run.now >= person.until {
+                return person_finished(
+                    run,
+                    cx,
+                    section,
+                    ctx,
+                    *person,
+                    OperatorAnswer::Timeout,
+                    out,
+                )
+                .map(|()| false);
+            }
+            out.push(Effect::Person(crate::PersonRequest {
+                step: person.step.clone(),
+                line: person.line,
+                text: person.text.clone(),
+                until: person.until,
+                limit_ms: person.limit_ms,
+            }));
+            run.pending = Pending::Person {
+                until: person.until,
+            };
+            top(section)?.work = Work::Person(person);
+        }
         Work::Until(polled) => {
             if polled.line.decided() {
                 done(section);
@@ -3788,6 +3845,10 @@ fn node_error(
                 Some(resolved.value),
             ),
         },
+        // An `operator` whose text holds no value (FX-ASK1): its text is unavailable.
+        PlanNodeKind::Operator { text } => {
+            (hbs_record::NodePhase::Operator, unavailable(text)?, None)
+        }
         PlanNodeKind::Repeat { count, .. } => match value::resolve(count, slots) {
             Err(_) => (hbs_record::NodePhase::Repeat, unavailable(count)?, None),
             Ok(resolved) => (
@@ -3985,6 +4046,47 @@ fn begin(
                 start: run.now,
                 due,
             };
+        }
+        // A person line (FX-ASK1): its text as the run shows it, and the wait for the answer,
+        // as long as the pause limit (the engine constant the DUT profile only shortens).
+        PlanNodeKind::Ask { text } | PlanNodeKind::Operator { text } => {
+            let shown = match value::resolve(text, &run.slots) {
+                Ok(resolved) => match resolved.value {
+                    Value::Text(shown) => shown,
+                    // The plan types the text as a text; anything else is no text to show.
+                    _ => {
+                        return unfilled(
+                            run,
+                            cx,
+                            section,
+                            ctx,
+                            node,
+                            iters,
+                            Unfilled::Errored,
+                            out,
+                        );
+                    }
+                },
+                Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
+            };
+            let line = match node.kind {
+                PlanNodeKind::Ask { .. } => crate::PersonLine::Ask,
+                _ => crate::PersonLine::Operator,
+            };
+            let until = crate::session::duration_deadline(
+                run.now,
+                cx.dut.pause_limit.as_ref(),
+                crate::PAUSE_LIMIT_MS,
+            )?;
+            let limit_ms = until.0.saturating_sub(run.now.0) / 1_000_000;
+            top(section)?.work = Work::Person(Box::new(PersonWork {
+                step,
+                line,
+                text: shown,
+                asked: run.now,
+                until,
+                limit_ms,
+            }));
         }
         PlanNodeKind::Check(observation) => {
             let (test, weak) = match value::resolve_test(&observation.test, &run.slots) {
@@ -4950,6 +5052,102 @@ fn action_reply(
 }
 
 // ----- answers -----
+
+/// The answer to the person line that asks (FX-ASK1): the line of the current node, which must
+/// be asking.
+pub(crate) fn person_answered(
+    run: &mut Run,
+    cx: &Context,
+    walk: &mut Walk,
+    answer: OperatorAnswer,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let (section, ctx) = section_of(&mut walk.at, walk.file, cx).ok_or_else(lost_place)?;
+    let frame = top(section)?;
+    let Work::Person(person) = std::mem::replace(&mut frame.work, Work::Start) else {
+        return Err(lost_place());
+    };
+    let fits = match person.line {
+        crate::PersonLine::Ask => answer.of_ask(),
+        crate::PersonLine::Operator => answer.of_operator(),
+    };
+    if !fits {
+        return Err(unexpected(
+            "an ask is answered yes, no, none or timeout; an operator confirmed, none or timeout",
+        ));
+    }
+    person_finished(run, cx, section, ctx, *person, answer, out)
+}
+
+/// A person line ended with `answer` (FX-ASK1, design 6.6): its line, from the asking to now.
+/// An `ask` is judged by its answer, as a judging line outside a window is. An `operator`
+/// without an answer cuts its setup or body ([`Stop::Operator`]); in a teardown it cuts nothing.
+fn person_finished(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    ctx: Ctx,
+    person: PersonWork,
+    answer: OperatorAnswer,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let line = hbs_record::PersonEvent {
+        step: person.step.clone(),
+        text: person.text,
+        answer,
+        t: TimeSpan {
+            start: person.asked,
+            end: run.now,
+        },
+        clock: cx.clock(),
+    };
+    match person.line {
+        crate::PersonLine::Ask => {
+            record(out, EventBody::Ask(line));
+            let judged = answer.ask_verdict().ok_or_else(lost_place)?;
+            record(
+                out,
+                EventBody::Verdict(hbs_record::VerdictEvent {
+                    step: person.step,
+                    unrun: None,
+                    mode: Mode::Ask,
+                    window: None,
+                    evidence: None,
+                    clock: None,
+                    value: None,
+                    origin: None,
+                    samples: 0,
+                    gap: None,
+                    verdict: judged,
+                    hold: None,
+                    through: None,
+                    notes: Vec::new(),
+                }),
+            );
+            judged_line(run, cx, section, ctx, judged, out)
+        }
+        crate::PersonLine::Operator => {
+            record(out, EventBody::Operator(line));
+            match answer.cut().filter(|_| !ctx.part.goes_on()) {
+                Some(reason) => {
+                    if !stop_now(
+                        run,
+                        cx,
+                        section,
+                        ctx,
+                        Stop::Operator(reason),
+                        Some(Vec::new()),
+                        out,
+                    )? {
+                        done(section);
+                    }
+                }
+                None => done(section),
+            }
+            Ok(())
+        }
+    }
+}
 
 /// The answer to a call of the walk: a sample of a polled line, or the call of the current
 /// node or of a release.

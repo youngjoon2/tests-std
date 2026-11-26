@@ -696,6 +696,8 @@ fn node_uses<'p>(nodes: &'p [PlanNode], out: &mut Vec<Use<'p>>) {
                 node_uses(nodes, out);
             }
             PlanNodeKind::Wait { duration } => value_uses(duration, out),
+            // A person line uses no role (FX-ASK1): its text only.
+            PlanNodeKind::Ask { text } | PlanNodeKind::Operator { text } => value_uses(text, out),
             PlanNodeKind::Stop { .. } | PlanNodeKind::Attach { .. } => {}
             _ => out.push(Use::Unknown),
         }

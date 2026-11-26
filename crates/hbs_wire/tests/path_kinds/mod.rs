@@ -42,7 +42,7 @@ fn header_of(events: &[Event]) -> &Header {
 fn the_reference_record_says_the_kind_of_each_path_and_only_version_3_holds_it() {
     let events = events(PATHS);
     let header = header_of(&events);
-    assert_eq!(header.record, hbs_record::RECORD_VERSION);
+    assert_eq!(header.record, 3);
     let kinds: Vec<(&str, Option<PathKind>)> = header
         .inputs
         .iter()

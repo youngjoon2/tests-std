@@ -129,6 +129,7 @@ vocabulary! {
     CommandedUnconfirmed => ("Commanded (unconfirmed)", "지령(미확인)"),
     SetpointReadback => ("Setpoint readback", "설정값 되읽기"),
     Unknown => ("Unknown", "알 수 없음"),
+    OperatorAnswer => ("Operator answer", "사람의 답"),
     Simulation => ("Simulation", "시뮬레이션"),
     BenchDriver => ("Bench driver", "벤치 드라이버"),
     Disconnected => ("Disconnected", "연결 안 됨"),
@@ -263,6 +264,8 @@ vocabulary! {
     AgentError => ("Agent error", "에이전트 오류"),
     ExplicitlyPermitted => ("Explicitly permitted", "명시 허용"),
     CannotConvert => ("Cannot convert", "변환할 수 없음"),
+    NoOperator => ("No operator", "운영자 없음"),
+    OperatorDidNotAnswerInTime => ("Operator did not answer in time", "운영자 응답 시간 넘김"),
 }
 
 /// Render the reason inside the fixed two-language availability label.

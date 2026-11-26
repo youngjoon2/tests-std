@@ -30,13 +30,16 @@ use crate::value::{LineLimitNote, LineQuantity, LineValue};
 /// first of them for the profile's one procedure file. FX-END adds to version 3 the line of a
 /// run's end that has no line of its own ([`RunEndEvent`]), and FX-CLI5 the optional member of
 /// each input that says what its path is ([`Header::path_kinds`]); neither stands anywhere in a
-/// record of version 1 or 2.
-pub const RECORD_VERSION: u32 = 3;
+/// record of version 1 or 2. Version 4 (FX-ASK1) adds the person lines: the `ask` and
+/// `operator` lines ([`EventBody::Ask`], [`EventBody::Operator`]), the verdict of mode `ask`
+/// ([`Mode::Ask`]), and the reasons `no_operator` and `operator_timeout` of 판정 불가 and 미평가;
+/// none of them stands anywhere in a record of version 1 to 3.
+pub const RECORD_VERSION: u32 = 4;
 
-/// The record versions the fold reads: versions 1 and 2 as before and this version. A line that
-/// only version 2 has stands nowhere in a record of version 1 (`hbs_record.md`, FX-STOP
-/// section); version 3 has every line of version 2.
-pub const RECORD_VERSIONS_READ: [u32; 3] = [1, 2, RECORD_VERSION];
+/// The record versions the fold reads: versions 1 to 3 as before and this version. A line that
+/// only a later version has stands nowhere in a record of an earlier one (`hbs_record.md`,
+/// FX-STOP section); each version has every line of the one before.
+pub const RECORD_VERSIONS_READ: [u32; 4] = [1, 2, 3, RECORD_VERSION];
 
 /// The first line of a record. Members `tool.version`, `run`, `started_utc` and
 /// `inputs[].path` change from run to run; a reference record holds `*` there.
@@ -1005,6 +1008,8 @@ pub enum Mode {
     Let,
     /// A `wait until` that timed out.
     WaitUntil,
+    /// An `ask` (record version 4, FX-ASK1): its `ask` line holds the question and the answer.
+    Ask,
 }
 
 spellings!(Mode {
@@ -1015,6 +1020,7 @@ spellings!(Mode {
     WatchNever => "watch_never",
     Let => "let",
     WaitUntil => "wait_until",
+    Ask => "ask",
 });
 
 /// A note a verdict line carries beside its verdict.
@@ -1337,6 +1343,11 @@ pub enum EventBody {
     NotRun(NotRunEvent),
     /// Record version 3 (FX-END): the run's end that has no line of its own.
     RunEnd(RunEndEvent),
+    /// Record version 4 (FX-ASK1): an `ask` line, the question and its answer. The verdict
+    /// line of mode `ask` follows it.
+    Ask(crate::PersonEvent),
+    /// Record version 4 (FX-ASK1): an `operator` line, the instruction and its answer.
+    Operator(crate::PersonEvent),
 }
 
 /// A session request has no authored step. Each outcome appends a new line.

@@ -1514,6 +1514,12 @@ impl Drive<'_, '_, '_> {
                     Waited::Lost { why, left } => self.lost(&why, left, written),
                 }
             }
+            // A person line (FX-ASK1, `hbs_cli.md` 7.9): the command line has no channel to a
+            // person, so the answer is `none` at once, at the engine's now. No virtual time runs.
+            Effect::Person(_) => Input::Person {
+                now: self.now,
+                answer: hbs_record::OperatorAnswer::NoOperator,
+            },
             other => unreachable!("an effect this host does not know: {other:?}"),
         }))
     }

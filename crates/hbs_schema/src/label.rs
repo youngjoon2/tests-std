@@ -135,6 +135,12 @@ pub enum InconclusiveReason {
     ObservationGap,
     TooFewSamples,
     WeakOrigin,
+    /// An `ask` the run had no person to ask (record version 4, package FX-ASK1): 운영자 없음 /
+    /// No operator.
+    NoOperator,
+    /// An `ask` no person answered within the limit (record version 4): 운영자 응답 시간 넘김 /
+    /// Operator did not answer in time.
+    OperatorTimeout,
 }
 
 spellings!(InconclusiveReason {
@@ -144,6 +150,8 @@ spellings!(InconclusiveReason {
     ObservationGap => "observation_gap",
     TooFewSamples => "too_few_samples",
     WeakOrigin => "weak_origin",
+    NoOperator => "no_operator",
+    OperatorTimeout => "operator_timeout",
 });
 
 /// Why a judging line was not evaluated.
@@ -178,6 +186,12 @@ pub enum NotEvaluatedReason {
     IdentityMismatch,
     /// Another error that ended the run cut the line (record version 3, FX-ENG5).
     RunError,
+    /// An `operator` line the run had no person to ask cut the line's test (record version 4,
+    /// package FX-ASK1). Its word is the cut's: 미평가(운영자 없음) / Not evaluated (No operator).
+    NoOperator,
+    /// An `operator` line no person confirmed within the limit cut the line's test (record
+    /// version 4): 미평가(운영자 응답 시간 넘김).
+    OperatorTimeout,
 }
 
 spellings!(NotEvaluatedReason {
@@ -193,6 +207,8 @@ spellings!(NotEvaluatedReason {
     Suspended => "suspended",
     IdentityMismatch => "identity_mismatch",
     RunError => "run_error",
+    NoOperator => "no_operator",
+    OperatorTimeout => "operator_timeout",
 });
 
 /// Why a test was skipped.

@@ -249,6 +249,25 @@ pub(super) fn body(
             }
             timestamp(out, value.at, value.clock);
         }
+        // Record version 4 (FX-ASK1): a person line, the text the run showed, the answer, and
+        // the time from the asking to the answer.
+        EventBody::Ask(value) | EventBody::Operator(value) => {
+            let fits = match body {
+                EventBody::Ask(_) => value.answer.of_ask(),
+                _ => value.answer.of_operator(),
+            };
+            if !fits {
+                return Err(unencodable("answer: no answer of this line"));
+            }
+            step(out, &value.step)?;
+            out.string("text", &value.text);
+            out.string("answer", value.answer.as_str());
+            out.array("t", |items| {
+                write_span(items, &value.t);
+                Ok(())
+            })?;
+            out.string("clock", value.clock.as_str());
+        }
         _ => return Err(unencodable("a line kind this version does not know")),
     }
     Ok(())

@@ -96,7 +96,8 @@ fn read(record: &str) -> Vec<Event> {
     let EventBody::Header(fields) = &header.body else {
         panic!("no header");
     };
-    assert_eq!(fields.record, hbs_record::RECORD_VERSION);
+    // The hand records of FX-ENG5 are of version 3, which every later version still reads.
+    assert_eq!(fields.record, 3);
     let (units, problems) = unit_table(fields);
     assert!(problems.is_empty());
     let mut events = vec![header.clone()];

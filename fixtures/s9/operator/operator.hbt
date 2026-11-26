@@ -1,0 +1,12 @@
+uses supply main
+
+test Asked and told without an operator
+  id operator
+  setup
+    main.set voltage=12V limit=2A
+    main.on
+  ask "Is the LED green?"
+  operator "Press the reset button"
+  expect main.output == on
+  teardown
+    main.off

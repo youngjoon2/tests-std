@@ -244,6 +244,11 @@ pub(crate) enum Pending {
         sent: Nanos,
         step: StepRef,
     },
+    /// A person line asks a person (FX-ASK1): no device exchange is outstanding, so a stop, a
+    /// pause and the safing withdraw it as they withdraw a wait. `until` is the request's.
+    Person {
+        until: Nanos,
+    },
 }
 
 /// The record line a call gets when its result is known.
@@ -666,6 +671,7 @@ impl Run {
                     at,
                 } => self.safe_result(cx, role, outcome, channels, at, &mut out)?,
                 Input::TimeReached { now } => self.time_reached(cx, now)?,
+                Input::Person { now, answer } => self.person_answered(cx, now, answer, &mut out)?,
                 Input::PortLost {
                     detail,
                     now,
@@ -823,6 +829,14 @@ impl Run {
                 if session.devices.iter().any(|d| d.storing) {
                     return Ok(());
                 }
+            }
+            // A person line's wait on a run whose clock is real ends at its `until`, whichever
+            // input brought the clock there (FX-ASK1): the walk then ends the line `timeout`.
+            if let Pending::Person { until } = self.pending
+                && !cx.simulated()
+                && self.now >= until
+            {
+                self.pending = Pending::Nothing;
             }
             let resting = matches!(self.pending, Pending::Nothing);
             if !resting {
@@ -1100,6 +1114,20 @@ impl Run {
     /// simulated run the time the simulator reached is the watermark of every subscription
     /// (B16 (c), V3).
     fn time_reached(&mut self, cx: &Context, now: Nanos) -> Result<(), EngineError> {
+        // A person line's wait on a run whose engine clock is real (FX-ASK1): the time asked for
+        // is its `until`, and the walk ends the wait with `timeout` when it is reached.
+        if let Pending::Person { until } = self.pending
+            && !cx.simulated()
+        {
+            if now < self.now || now < until {
+                return Err(unexpected(
+                    "the time reached is before the end of the person line's wait",
+                ));
+            }
+            self.pending = Pending::Nothing;
+            self.now = now;
+            return Ok(());
+        }
         let Pending::Wait { at, streamed } = mem::replace(&mut self.pending, Pending::Nothing)
         else {
             return Err(unexpected("no wait is outstanding"));
@@ -1118,6 +1146,46 @@ impl Run {
                 subscription.raise(now);
             }
         }
+        Ok(())
+    }
+
+    /// `Person`: the answer to the person line that asks (FX-ASK1, `hbs_engine.md` 17.8.1). On a
+    /// simulated run virtual time does not run while a person answers: the answer comes at the
+    /// engine's now. On a run whose clock is real a `timeout` comes at the request's `until` or
+    /// later, never before it.
+    fn person_answered(
+        &mut self,
+        cx: &Context,
+        now: Nanos,
+        answer: hbs_record::OperatorAnswer,
+        out: &mut Vec<Effect>,
+    ) -> Result<(), EngineError> {
+        let Pending::Person { until } = self.pending else {
+            return Err(unexpected("no person line is asking"));
+        };
+        if now < self.now {
+            return Err(unexpected("the answer is before the engine clock"));
+        }
+        if cx.simulated() && now != self.now {
+            return Err(unexpected(
+                "virtual time does not run while a person answers: the answer comes at the engine's now",
+            ));
+        }
+        if !cx.simulated() && answer == hbs_record::OperatorAnswer::Timeout && now < until {
+            return Err(unexpected(
+                "a timeout before the end of the person line's wait",
+            ));
+        }
+        self.pending = Pending::Nothing;
+        self.now = now;
+        let stage = mem::replace(&mut self.stage, Stage::Finished);
+        self.stage = match stage {
+            Stage::Walking(mut walk) => {
+                walk::person_answered(self, cx, &mut walk, answer, out)?;
+                Stage::Walking(walk)
+            }
+            _ => return Err(lost_place()),
+        };
         Ok(())
     }
 
@@ -1736,7 +1804,7 @@ impl Run {
         let accepted = match (&pending, written) {
             (Pending::Nothing, None) if self.debug.is_some() && self.control.paused => true,
             (Pending::Nothing, _) => false,
-            (Pending::Wait { .. }, _) => true,
+            (Pending::Wait { .. } | Pending::Person { .. }, _) => true,
             (_, written) => written.is_some(),
         };
         if !accepted {
@@ -1846,8 +1914,9 @@ impl Run {
                     }),
                 );
             }
-            // Whether the time was reached is not known: no wait line.
-            Pending::Wait { .. } | Pending::Nothing => {}
+            // Whether the time was reached is not known: no wait line. A person line that was
+            // asking has no answer: no person line (FX-ASK1).
+            Pending::Wait { .. } | Pending::Person { .. } | Pending::Nothing => {}
         }
         // 2. The fault.
         record(

@@ -6,7 +6,9 @@
 //! and what the engine records for each, is in the description document (sections 4 and 5).
 
 use hbs_record::{EventBody, LineThrough, SafePlanLine, StreamRef};
-use hbs_schema::{ClockName, Detail, Name, Nanos, Origin, Rating, TimeInterval, TimeSpan, Value};
+use hbs_schema::{
+    ClockName, Detail, Name, Nanos, Origin, Rating, StepRef, TimeInterval, TimeSpan, Value,
+};
 
 use crate::call::CallSerial;
 use crate::guard::CheckedCall;
@@ -180,6 +182,30 @@ pub enum RunEnd {
     Interrupted,
 }
 
+/// Which person line asks (package FX-ASK1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PersonLine {
+    /// `ask`: a question answered yes or no, a judging line.
+    Ask,
+    /// `operator`: an instruction the person confirms.
+    Operator,
+}
+
+/// What a person line asks a person (package FX-ASK1, `hbs_engine.md` 17.8.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PersonRequest {
+    pub step: StepRef,
+    pub line: PersonLine,
+    /// The question or the instruction as the run shows it: a `$` reference resolved.
+    pub text: String,
+    /// When the wait for the answer ends, on the engine clock: the pause limit after the
+    /// asking (the engine constant, which the DUT profile only shortens, design 8). On a
+    /// simulated run the host measures the same length in real time.
+    pub until: Nanos,
+    /// The length of the limit in milliseconds, for a host that measures it in real time.
+    pub limit_ms: u64,
+}
+
 /// What the host reports to the engine.
 ///
 /// Contract 29d adds the inputs of bundle B (`Subscribed`, `Marked`, `Stream`); contract 32
@@ -250,6 +276,16 @@ pub enum Input {
         outcome: ExchangeOutcome,
         mark_seq: Option<u64>,
         at: TimeSpan,
+    },
+    /// The answer to [`Effect::Person`] (package FX-ASK1), at `now` on the engine clock. An
+    /// `ask` takes `Yes`, `No`, `NoOperator` or `Timeout`; an `operator` takes `Confirmed`,
+    /// `NoOperator` or `Timeout`. A host without a channel to a person answers `NoOperator` at
+    /// once. On a simulated run virtual time does not run while a person answers: `now` is the
+    /// engine's now, and `Timeout` is the host's, which measures the limit in real time. On any
+    /// other run the engine ends the wait itself at the request's `until`.
+    Person {
+        now: Nanos,
+        answer: hbs_record::OperatorAnswer,
     },
     /// One `device.event` message of a subscription (contract 29d). The one input that answers
     /// no effect: it comes between an effect and its answer, and the outstanding exchange stays
@@ -322,6 +358,9 @@ pub enum Effect {
     Mark {
         stream: StreamRef,
     },
+    /// Ask a person (package FX-ASK1): show the question of an `ask` or the instruction of an
+    /// `operator` and give its answer. A terminal effect, answered by [`Input::Person`].
+    Person(PersonRequest),
     /// Append this line to the attachment of the started capture `handle` (contract 29d, H4):
     /// the `event` line of each message of its stream while it is started. Not terminal, like
     /// `Record`.
