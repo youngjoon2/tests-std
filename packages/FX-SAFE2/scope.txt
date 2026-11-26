@@ -1,5 +1,5 @@
 # FX-SAFE2: the status bar's Make safe without a connection (FX-DOC2 finding, FX-SAFE goal 2)
-base 2e8d116ec7211b0138a9018149025e9a328896d8
+base b29ffa506bf89acb8d33c8ab10d9a95b2121c6b0
 path crates/hbs_shell/src/**
 path crates/hbs_shell/tests/**
 path crates/hbstudio/src/assembly_bench.rs
