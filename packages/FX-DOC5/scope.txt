@@ -1,5 +1,5 @@
 # FX-DOC5: last document alignment after FX-ASK3 (FX-DOC4 requests 2-4, requirement GEN-R-21)
-base PENDING
+base c33f1b26118f8a38cf72164436a2f8725c28a2ee
 path docs/manual/**
 path docs/spec/ux.md
 path docs/spec/requirements.md
