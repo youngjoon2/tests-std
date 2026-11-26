@@ -29,3 +29,7 @@ protected tools/policy/wire-keys.txt
 crate hbstudio
 crate hbs_simhost
 path crates/hbstudio/tests/run/stage_five.rs
+path crates/hbs_simhost/**
+path crates/hbs_sim/src/**
+path crates/hbs_sim/tests/**
+path crates/hbstudio/src/assembly_bench.rs
