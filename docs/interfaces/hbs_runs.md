@@ -31,7 +31,8 @@
 - **시작.** `Runs::start_with(generation, control, request, choices, debug, cx)`가 하나의 시작이다. `start`는 기본 선택, `start_debug`는 기본 선택과 디버그다. 시작 줄은 파일 하나면 앞과 같은 `input_sha256`, 여럿이면 파일 차례의 `test_inputs`(`hbs_wire.md` 25.1.1절), 이미지는 `images`, 실제 속도는 시뮬레이션 시작에만 `real_time: true`다. 벤치 시작은 실제 속도를 싣지 않는다. 기본 선택의 시작 바이트는 앞 판과 같다.
 - **`RunView::choices`, `RunsSnapshot::last_choices`.** 실행이 가진 선택과 마지막 실행의 선택(「마지막 실행 다시」가 같은 파일·이미지·속도로 돈다).
 - **여러 DUT 프로필(`RunSeries`).** `Runs::begin_series(profiles, cx)`가 프로필 차례의 실행들을 연다. 그 뒤 시작하는 실행은 그 차례의 실행이고, 끝난 실행이 `RunSeries::ended`에 차례대로 쌓인다(각자 자기 기록). `Runs::stop_series(why, cx)`는 아직 돌지 않은 프로필이 돌지 않는 까닭(두 언어)을 남긴다. 실행을 하나씩 여는 것은 화면(`hbs_view_run`)이고 모델은 세지 않는다. `RunsSnapshot::series`가 마지막 선택의 것이다. `RunSeries::worst_first()`는 끝난 실행을 명령줄의 종료 코드 차례(4, 2, 1, 0, 3, `hbs_cli.md` 20.7.1)로, 종료 코드가 없는 실행(시작 거부, 결과 불명, 엔진의 끝)을 맨 앞에 두며 같은 것끼리는 돈 차례다. `RunOutcome::exit_code() -> Option<u8>`는 그 코드다(기록 크레이트 없이 화면이 쓴다).
-- **시험.** `src/control.rs`의 `a_run_of_two_files_an_image_and_real_speed_is_the_hand_transcripts_start`(손 대화록 `fixtures/s9/start/start.transcript`의 시작 줄과 바이트로 같음), `tests/runs/fx_start.rs`(가장 나쁜 실행이 앞, 코드 없는 실행이 맨 앞, 같은 코드는 차례 유지). fixture: `fixtures::series(profiles, ended, stopped)`, `fixtures::ended_run(profile, code)`.
+- **차례의 수명(`fix.md` F2).** 차례가 도는 동안(멈추지 않았고 끝난 실행이 프로필보다 적음) 시작한 실행만 그 차례의 실행이다: `RunView::in_series`가 참이고, 끝나면 `RunSeries::ended`에 들어간다. 그 밖의 시작(차례가 끝나거나 멈춘 뒤, 차례 없는 실행)은 `RunsSnapshot::series`를 지운다: 앞 차례의 줄은 그 차례의 실행에만 붙는다.
+- **시험.** `src/control.rs`의 `a_run_of_two_files_an_image_and_real_speed_is_the_hand_transcripts_start`(손 대화록 `fixtures/s9/start/start.transcript`의 시작 줄과 바이트로 같음), `tests/runs/fx_start.rs`(가장 나쁜 실행이 앞, 코드 없는 실행이 맨 앞, 같은 코드는 차례 유지). 차례 뒤의 한 실행은 `hbstudio`의 `fx_start::two_profiles_are_two_runs_and_the_worst_stands_first`가 본다. fixture: `fixtures::series(profiles, ended, stopped)`, `fixtures::ended_run(profile, code)`(차례의 실행), `fixtures::run_of_no_series()`.
 
 ## 원천과 증거
 
