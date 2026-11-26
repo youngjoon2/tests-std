@@ -945,8 +945,9 @@ struct Drive<'s, 'a, 'b> {
 enum Driven {
     Input(Input),
     Effect(Box<Effect>),
-    /// A control signal withdrew a paced wait (FX-START): its effects were performed, and the
-    /// engine goes on from them (a pause holds it, a stop cleans up).
+    /// A control signal withdrew a wait before its advance was sent (FX-START, FX-PAUSE: at the
+    /// wait's start, [`Drive::at_wait_start`]): its effects were performed, and the engine goes
+    /// on from them (a pause holds it, a stop cleans up).
     Effects(Vec<Effect>),
 }
 
@@ -1512,6 +1513,14 @@ impl Drive<'_, '_, '_> {
     /// stays outstanding, kept with the credit the message owed ([`Abandoned`]), and nothing
     /// more is sent unless the run fails before the engine finishes (`hbs_cli.md` 6.6 2, 21.9
     /// item 13). A failure stops the run with the exchange still outstanding (21.3 "중단 길").
+    ///
+    /// The control signals that come meanwhile are applied as they come, but not while the
+    /// `sim.advance` of a wait is outstanding (`under` is [`Under::Advance`], FX-PAUSE): a pause,
+    /// a stop or a safing then would withdraw the engine's wait whose answer is still to come,
+    /// and that answer would reach the engine as the time reached of a wait it no longer has.
+    /// Such signals stay in the bridge until the answer went to the engine; the next wait's
+    /// start takes them ([`Drive::advance`]), or the next exchange, or the time between
+    /// exchanges ([`Drive::next_effect`]). A run that ends first never takes them.
     fn wait(
         &mut self,
         started: Result<Exchange, Answer>,
@@ -1521,9 +1530,10 @@ impl Drive<'_, '_, '_> {
             Ok(exchange) => exchange,
             Err(answer) => return Ok(Waited::Answer(answer)),
         };
+        let signals = !matches!(under, Under::Advance { .. });
         loop {
-            let next = if self.host.bridge.is_some() || self.wake.is_some() {
-                let bridge = self.host.bridge.clone();
+            let bridge = self.host.bridge.clone().filter(|_| signals);
+            let next = if bridge.is_some() || self.wake.is_some() {
                 let wait = self.wake.map_or(self.host.limits.sim_reply, |(_, due)| {
                     due.saturating_duration_since(std::time::Instant::now())
                 });
@@ -1594,8 +1604,9 @@ impl Drive<'_, '_, '_> {
             match next {
                 Next::Answer(answer) => {
                     // Reading diagnostics can deliver a console/control fact while Link is
-                    // taking this reply. Apply that fact before the reply advances the plan.
-                    if let Some(bridge) = self.host.bridge.clone() {
+                    // taking this reply. Apply that fact before the reply advances the plan
+                    // (not after an advance: its signals wait for the next wait's start).
+                    if let Some(bridge) = bridge {
                         let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
                         for _ in 0..=crate::run_bridge::SIGNALS_MAX {
                             let std::task::Poll::Ready(signal) = bridge.poll_signal(&mut cx) else {
@@ -1640,7 +1651,25 @@ impl Drive<'_, '_, '_> {
 
     /// The engine's wait until `to`: `sim.advance { to }` (`hbs_cli.md` 21.2), its stream
     /// messages handed to the engine at their instants, its answer the time reached.
+    ///
+    /// Before the advance is sent, the control signals already in the bridge are applied at the
+    /// wait's start ([`Drive::at_wait_start`], FX-PAUSE), without waiting for more: those that
+    /// came while the advance of the wait before was outstanding ([`Drive::wait`] leaves them
+    /// there until its answer went to the engine), so they take effect at the end of that wait,
+    /// where the simulator and the engine both are. A signal that ends this wait ends it before
+    /// anything is sent.
     fn advance(&mut self, to: Nanos) -> Result<Driven, Stop> {
+        if let Some(bridge) = self.host.bridge.clone() {
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            for _ in 0..=crate::run_bridge::SIGNALS_MAX {
+                let std::task::Poll::Ready(signal) = bridge.poll_signal(&mut cx) else {
+                    break;
+                };
+                if let Some(driven) = self.at_wait_start(signal, to)? {
+                    return Ok(driven);
+                }
+            }
+        }
         let from = self.now;
         let started = self.link.advance(to.0);
         let mut under = Under::Advance { streams: 0, to };
@@ -1708,11 +1737,30 @@ impl Drive<'_, '_, '_> {
         Ok(driven)
     }
 
+    /// A control signal applied at the start of the engine's wait until `to`, before its
+    /// `sim.advance` is sent ([`Drive::advance`], [`Drive::pace_until`]): at the host's now, the
+    /// engine's and the simulator's instant (a person's pause holds the run there, a stop stops
+    /// it there). `Some` ends the wait: the signal gave the next exchange, or withdrew the wait
+    /// ([`Engine::waiting_until`] is no longer `to`) and the engine goes on from its effects.
+    /// `None`: the wait still stands.
+    fn at_wait_start(
+        &mut self,
+        signal: crate::run_bridge::Signal,
+        to: Nanos,
+    ) -> Result<Option<Driven>, Stop> {
+        let effects = signal
+            .apply(self.now, self.engine, self.host.bridge.as_deref())
+            .map_err(|error| self.stop(Failure::engine(error)))?;
+        if let Some(effect) = self.perform(effects).map_err(|f| self.stop(f))? {
+            return Ok(Some(Driven::Effect(Box::new(effect))));
+        }
+        Ok((self.engine.waiting_until() != Some(to)).then(|| Driven::Effects(Vec::new())))
+    }
+
     /// Until `due`, the wall instant a paced wait until `to` is sent: the control signals
-    /// (applied at the host's now, the wait's start) and what the simulator writes. `Some` ends
-    /// the wait: a signal withdrew it ([`Engine::waiting_until`] is no longer `to`) or gave the
-    /// next exchange, a stream message's record failed, or the simulator was lost. `None`: the
-    /// wait is due.
+    /// (applied at the host's now, the wait's start, [`Drive::at_wait_start`]) and what the
+    /// simulator writes. `Some` ends the wait: a signal withdrew it or gave the next exchange, a
+    /// stream message's record failed, or the simulator was lost. `None`: the wait is due.
     fn pace_until(
         &mut self,
         due: std::time::Instant,
@@ -1747,14 +1795,8 @@ impl Drive<'_, '_, '_> {
             match event {
                 Paced::Due => return Ok(None),
                 Paced::Control(signal) => {
-                    let effects = signal
-                        .apply(self.now, self.engine, bridge.as_deref())
-                        .map_err(|error| self.stop(Failure::engine(error)))?;
-                    if let Some(effect) = self.perform(effects).map_err(|f| self.stop(f))? {
-                        return Ok(Some(Driven::Effect(Box::new(effect))));
-                    }
-                    if self.engine.waiting_until() != Some(to) {
-                        return Ok(Some(Driven::Effects(Vec::new())));
+                    if let Some(driven) = self.at_wait_start(signal, to)? {
+                        return Ok(Some(driven));
                     }
                 }
                 Paced::Device(Ok(message)) => match self.stream(&message, &mut Under::Idle) {
@@ -2805,6 +2847,329 @@ mod monitor_lines {
                 Seen::Batch(2, Nanos(2), vec!["tail".to_owned()]),
                 Seen::Finished
             ]
+        );
+    }
+}
+
+#[cfg(test)]
+mod deferred {
+    //! FX-PAUSE: the control signals that come while the `sim.advance` of a wait is outstanding
+    //! stay in the bridge until its answer went to the engine as the time reached; the next
+    //! wait's start takes them, before that wait's advance is sent (`Drive::wait`,
+    //! `Drive::advance`, `hbs_cli.md` 「FX-PAUSE」). The simulator is the replay peer of
+    //! `hbs_testkit`. Its script is made of lines of the hand transcripts
+    //! `fixtures/s3/control/stop_safe_sim.script` and `fixtures/s2/transcripts/a_pass.transcript`:
+    //! it writes the ready mark of the first (a `log` line) under the first wait's advance, before
+    //! that advance's answer. The host's error stream gives the signals when the link says that
+    //! line (as `console::tests::flow` does), so they come while that advance is outstanding
+    //! however fast or slow the PC is. What the host sent is the peer's journal.
+
+    use std::fs;
+    use std::io::{self, Write};
+    use std::path::Path;
+    use std::sync::Arc;
+    use std::task::{Context, Poll, Waker};
+
+    use hbs_record::{EventBody, ExitCode, PauseAction, ReadCause, StopKind};
+    use hbs_rpc::Message;
+    use hbs_schema::{Nanos, TimeInterval, TimeSpan};
+    use hbs_testkit::peer::{journal_path, script_path};
+    use hbs_wire::{Known, control as c, device::mask_transcript_line};
+
+    use crate::peer::{replay_peer, supervised};
+    use crate::run_bridge::{RunBridge, Signal, Update};
+    use crate::{HostLimits, InputRef, Install, RunRequest};
+
+    const STOP: &str = include_str!("../../../fixtures/s3/control/stop_safe_sim.script");
+    const PASS: &str = include_str!("../../../fixtures/s2/transcripts/a_pass.transcript");
+
+    /// The ready mark of [`STOP`]'s `log` line.
+    const READY: &[u8] = b"EXAMPLE_CONTROL_READY";
+
+    /// The test of this module, by hand: `main.off`, then two waits of 1 ms and a check.
+    const WAITS: &str = "uses supply main\n\ntest Two waits\n  main.off\n  wait 1 ms\n  wait 1 ms\n  \
+                         expect main.output == off\n";
+
+    /// The end of the first wait of [`WAITS`] on the virtual clock.
+    const FIRST_END: Nanos = Nanos(1_000_000);
+
+    /// The one line of `transcript` that starts with `prefix` (`> ` or `< `) and holds `text`.
+    fn line_with<'t>(transcript: &'t str, prefix: &str, text: &str) -> &'t str {
+        let found: Vec<&str> = transcript
+            .lines()
+            .filter(|line| line.starts_with(prefix) && line.contains(text))
+            .collect();
+        let [line] = found.as_slice() else {
+            panic!("{prefix}{text}: {found:?}");
+        };
+        line
+    }
+
+    /// A script line with the id of its message replaced by `rpc:<to>`: the replay peer answers
+    /// by position, and the host numbers its requests in the order it sends them.
+    fn renumbered(line: &str, to: u32) -> String {
+        let (prefix, text) = line.split_at(2);
+        let id = Message::parse(text.as_bytes())
+            .unwrap()
+            .field("id")
+            .unwrap()
+            .get()
+            .to_owned();
+        assert_eq!(text.matches(&id).count(), 1, "{line}");
+        format!("{prefix}{}", text.replace(&id, &format!("\"rpc:{to}\"")))
+    }
+
+    /// The request and the reply of `id` (`"rpc:<n>"`) in [`STOP`], renumbered `to`, each with
+    /// `edit` applied.
+    fn exchange(id: u32, to: u32, edit: impl Fn(&str) -> String) -> [String; 2] {
+        let id = format!("\"rpc:{id}\"");
+        ["> ", "< "].map(|prefix| renumbered(&edit(line_with(STOP, prefix, &id)), to))
+    }
+
+    /// What the peer is to receive and answer: the greeting, the open and the safe plan of
+    /// [`STOP`]; its `main.off` as the call `c1`; the advance of [`PASS`]'s first wait with its
+    /// instant made 1 ms, and [`STOP`]'s ready mark before its answer; then [`STOP`]'s end safing
+    /// (`device.safe`, the confirming read as the call `c2` with its value at 1 ms),
+    /// `device.close` and `shutdown`. No second advance: the signals end the second wait before
+    /// it is sent.
+    fn script() -> String {
+        let same = |line: &str| line.to_owned();
+        let mut lines = vec![STOP.lines().next().unwrap().to_owned()];
+        for id in 1..=3 {
+            lines.extend(exchange(id, id, same));
+        }
+        lines.extend(exchange(8, 4, |line| line.replace("\"c5\"", "\"c1\"")));
+        let advance = PASS
+            .lines()
+            .find(|line| line.starts_with("> ") && line.contains("sim.advance"))
+            .unwrap();
+        let id = Message::parse(&advance.as_bytes()[2..])
+            .unwrap()
+            .field("id")
+            .unwrap()
+            .get()
+            .to_owned();
+        let at = |line: &str| renumbered(&line.replace("100000000", "1000000"), 5);
+        lines.push(at(advance));
+        lines.push(line_with(STOP, "< ", "EXAMPLE_CONTROL_READY").to_owned());
+        lines.push(at(line_with(PASS, "< ", &id)));
+        lines.extend(exchange(9, 6, same));
+        lines.extend(exchange(10, 7, |line| {
+            line.replace("\"c6\"", "\"c2\"")
+                .replace("[0,0]", "[1000000,1000000]")
+        }));
+        lines.extend(exchange(11, 8, same));
+        lines.extend(exchange(12, 9, same));
+        lines.join("\n") + "\n"
+    }
+
+    fn copy_tree(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+
+    /// The host's error stream. When the link says the ready mark: a person's pause of the debug
+    /// run (with the token of its latest report) and then a stop, given once.
+    struct Inject {
+        bridge: Arc<RunBridge>,
+        bytes: Vec<u8>,
+        given: bool,
+    }
+    impl Write for Inject {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.bytes.extend_from_slice(bytes);
+            if !self.given && self.bytes.windows(READY.len()).any(|bytes| bytes == READY) {
+                self.given = true;
+                let mut cx = Context::from_waker(Waker::noop());
+                let mut token = None;
+                while let Poll::Ready(update) = self.bridge.poll_output(true, &mut cx) {
+                    if let Update::Debug(report) = update {
+                        token = Some(report.token);
+                    }
+                }
+                let pause = c::DebugControl {
+                    run: self.bridge.identity().unwrap().run,
+                    token: token.unwrap(),
+                    operation: Known::Known(c::DebugOperation::Pause),
+                    breakpoints: None,
+                };
+                self.bridge
+                    .request_debug(hbs_rpc::Id::String("pause".to_owned()), pause)
+                    .unwrap();
+                self.bridge.signal(Signal::Stop);
+            }
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A person's pause and a stop given while the advance of the first wait is outstanding take
+    /// effect at that wait's end (1 ms), where the simulator is, before anything more is sent.
+    /// The run ends complete with the stopped run's 2. The peer got no second advance: the end
+    /// safing came after the first. The record holds the first wait done ([0, 1 ms]), the pause
+    /// and the stop at 1 ms, and the end safing's confirming read at 1 ms on the engine's clock
+    /// and in the twin's value. The slips: a signal applied while the advance is outstanding, or
+    /// before its answer reached the engine (the pause withdraws the wait at 0 and the answer
+    /// is refused: the run ends as an internal error; or the stop lands at 0, a wait behind the
+    /// simulator), the signals kept past the next wait's start (a second advance the script does
+    /// not hold), a signal lost (no pause or no stop line) or applied twice.
+    #[test]
+    fn a_pause_and_a_stop_under_an_advance_take_effect_at_its_end() {
+        if supervised(
+            "session::deferred::a_pause_and_a_stop_under_an_advance_take_effect_at_its_end",
+        ) {
+            return;
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let case = std::env::current_dir().unwrap();
+        let install = case.join("install");
+        let project = case.join("project");
+        // The script's greeting names the type-set digest of the frozen std supply, as the
+        // scripts of `console::tests::flow` do.
+        copy_tree(
+            &root.join("fixtures/s4/frozen-product/packs"),
+            &install.join("packs"),
+        );
+        copy_tree(&root.join("fixtures/s1/project"), &project);
+        fs::write(project.join("tests/waits.hbt"), WAITS).unwrap();
+        let sim = install.join("hbs-sim.exe");
+        fs::copy(replay_peer(), &sim).unwrap();
+        let script = script();
+        fs::write(script_path(&sim), &script).unwrap();
+        let bridge = Arc::new(RunBridge::configured(Some((Vec::new(), false))));
+        let mut err = Inject {
+            bridge: bridge.clone(),
+            bytes: Vec::new(),
+            given: false,
+        };
+        let request = RunRequest {
+            tests: vec![InputRef {
+                path: project.join("tests/waits.hbt"),
+                expected: None,
+            }],
+            dut: InputRef {
+                path: project.join("duts/board_a.dut.toml"),
+                expected: None,
+            },
+            target: hbs_engine::RunTarget::Simulated,
+            out: case.join("runs"),
+            selection: hbs_plan::Selection::default(),
+            images: Vec::new(),
+            require: None,
+            expected: None,
+        };
+        let result = crate::run::run_observed(
+            &request,
+            &Install::beside(&install.join("hbs.exe")).with_user_packs(case.join("user-packs")),
+            &HostLimits::PRODUCT,
+            "fixture",
+            &mut io::sink(),
+            &mut err,
+            Some(bridge.clone()),
+        );
+        let said = String::from_utf8_lossy(&err.bytes).into_owned();
+        assert!(
+            matches!(result, Ok(ExitCode::Errored)),
+            "{result:?}: {said}"
+        );
+        assert!(err.given, "the ready mark was not said: {said}");
+        let journal = fs::read_to_string(journal_path(&sim)).unwrap();
+        let sent: Vec<String> = journal
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .map(|line| mask_transcript_line(line).unwrap())
+            .collect();
+        let expected: Vec<&str> = script
+            .lines()
+            .filter_map(|line| line.strip_prefix("> "))
+            .collect();
+        assert_eq!(sent, expected, "{said}");
+        let folder = bridge.identity().unwrap().directory;
+        let events: Vec<EventBody> = hbs_run_store::read_run(Path::new(&folder))
+            .unwrap()
+            .events
+            .into_iter()
+            .map(|event| event.body)
+            .collect();
+        assert!(
+            matches!(events.last(), Some(EventBody::Tail)),
+            "{events:#?}"
+        );
+        let waits: Vec<TimeSpan> = events
+            .iter()
+            .filter_map(|event| match event {
+                EventBody::Wait(wait) => Some(wait.t),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            waits,
+            [TimeSpan {
+                start: Nanos(0),
+                end: FIRST_END
+            }],
+            "{events:#?}"
+        );
+        let pauses: Vec<(PauseAction, Nanos)> = events
+            .iter()
+            .filter_map(|event| match event {
+                EventBody::Pause(pause) => Some((pause.action, pause.at)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            pauses.first(),
+            Some(&(PauseAction::Paused, FIRST_END)),
+            "{events:#?}"
+        );
+        assert!(pauses.iter().all(|(_, at)| *at == FIRST_END), "{events:#?}");
+        let stops: Vec<(StopKind, Nanos)> = events
+            .iter()
+            .filter_map(|event| match event {
+                EventBody::Stop(stop) => Some((stop.kind, stop.at)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stops, [(StopKind::Stop, FIRST_END)], "{events:#?}");
+        // The engine's interval of each confirming read, and the instants its values carry.
+        let confirms = events
+            .iter()
+            .filter_map(|event| match event {
+                EventBody::Read(read) if read.cause == ReadCause::SafeConfirm => Some((
+                    read.t,
+                    read.values.iter().map(|value| value.t).collect::<Vec<_>>(),
+                )),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let at = TimeInterval {
+            earliest: Some(FIRST_END),
+            latest: FIRST_END,
+        };
+        assert_eq!(
+            confirms,
+            [(
+                Some(TimeSpan {
+                    start: FIRST_END,
+                    end: FIRST_END
+                }),
+                vec![at]
+            )],
+            "{events:#?}"
         );
     }
 }
