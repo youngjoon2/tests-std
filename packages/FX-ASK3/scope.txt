@@ -1,5 +1,5 @@
 # FX-ASK3: what FX-ASK2's review left (F1-F5, C1-C4)
-base PENDING
+base 7e221cac86f284e2b08ace5cefca8c4a3b318dea
 path crates/hbs_wire/src/**
 path crates/hbs_wire/tests/**
 path crates/hbs_cli/src/**

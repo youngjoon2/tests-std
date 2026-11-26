@@ -1,5 +1,5 @@
 # FX-DOC4: documents after FX-ASK2 (manual, ux, fixture guide, interface docs; FX-DOC3 requests 2-5)
-base PENDING
+base 7e221cac86f284e2b08ace5cefca8c4a3b318dea
 path docs/manual/**
 path docs/spec/ux.md
 path docs/spec/requirements.md
