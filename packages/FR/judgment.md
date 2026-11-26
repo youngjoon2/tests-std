@@ -770,3 +770,11 @@ FX-ENG5(N, 엔진)는 FX-CLI5·FX-D26과 겹치지 않는 때에 띄운다.
 | 시험하지 않은 `Write` 두 길 | 경미, 받음. 차례를 사건으로 정할 수 없다는 보고를 받는다 | - |
 | 절차 어긋남 | 변이 확인을 `git checkout <base> -- <파일>`과 `Copy-Item`으로, 재현 시험을 `Move-Item`으로 옮김. 자기 worktree 안이고 커밋 내용은 편집 도구로 씀. 기록만 하고, FX-PAUSE 지시에 "변이 확인도 편집 도구로"를 적었다 | - |
 | 새 fixture `fixtures/s9/credit/` | README 몫 | FX-DOC3 |
+
+### FX-MEAS2 (2026-11-26)
+
+| 항목 | 판정 | 꾸러미 |
+|---|---|---|
+| 보고(blocked, 2cb1e61b) | 팔레트 명령 수 시험이 범위 밖(주도 세션의 범위 잘못), FX-ASK1과 `export.rs`·`hbs_record.md`에서 충돌. 수정 회차 1(F1 범위 넓힘, F2 main 2e8d116 병합) | FX-MEAS2 |
+| 요청 3: README와 설명서의 내보내기 줄 | 받는다 | FX-DOC3 |
+| 요청 4: 판 2의 `evidence_file` 열 | 하지 않는다(내보내기 판의 계약 변경). 후속 후보 | - |
