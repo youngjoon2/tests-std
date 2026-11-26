@@ -134,6 +134,68 @@ fn the_copy_is_one_first_line_and_the_step_bytes_and_the_edit_goes_back_in_place
     ));
 }
 
+/// Package FX-AI2: the next request carries the step copy an earlier turn left, cut from the
+/// whole document the review keeps. The same first line heads the step's bytes of that
+/// document, and putting them back gives that document again; the review of the next turn is of
+/// the original with them. Catches a continued copy that holds the original step (the earlier
+/// turn's change lost), the whole document, a new first line, and a document changed outside
+/// the step cut as if it were not.
+#[test]
+fn a_step_copy_continues_from_the_document_an_earlier_turn_left() {
+    let original = doc(SCRIPT);
+    let range = picked(&original, 5).unwrap();
+    let step = StepAttachment::new(original.clone(), range, "example.hbt").unwrap();
+    let header = String::from_utf8(step.copy.as_bytes().to_vec())
+        .unwrap()
+        .split_inclusive('\n')
+        .next()
+        .unwrap()
+        .to_owned();
+    let left = String::from_utf8(SCRIPT.to_vec()).unwrap().replacen(
+        "  step Delay\n    wait 1 ms\n",
+        "  step Delay\n    wait 2 ms\n    wait 3 ms\n",
+        1,
+    );
+    let continued = step.continued(&doc(left.as_bytes())).unwrap();
+    assert_eq!(
+        continued.copy.as_bytes(),
+        format!("{header}  step Delay\n    wait 2 ms\n    wait 3 ms\n").as_bytes()
+    );
+    assert_eq!(continued.original.as_bytes(), SCRIPT);
+    assert_eq!(
+        continued.merge(&continued.copy).unwrap().as_bytes(),
+        left.as_bytes()
+    );
+    // Unchanged in the next turn, the proposal is still of the whole document the earlier turn
+    // left.
+    let unchanged = Proposal {
+        id: AttachmentId(4),
+        base_revision: TextBuffer::new((*original).clone()).revision(),
+        base: continued.copy.clone(),
+        target: continued.copy.clone(),
+    };
+    let whole = continued.whole(unchanged).unwrap();
+    assert_eq!(
+        (whole.base.as_bytes(), whole.target.as_bytes()),
+        (SCRIPT, left.as_bytes())
+    );
+    // Every change gone (all of them rejected): the copy is the step as it was.
+    assert_eq!(
+        step.continued(&original).unwrap().copy.as_bytes(),
+        step.copy.as_bytes()
+    );
+    let outside = left.replacen("uses supply main", "uses supply aux", 1);
+    let refused = step.continued(&doc(outside.as_bytes())).unwrap_err();
+    assert_eq!(
+        crate::refusal_message(&refused).text(crate::Language::Korean),
+        "step 범위 밖이 바뀐 사본"
+    );
+    assert_eq!(
+        crate::refusal_message(&refused).text(crate::Language::English),
+        "Copy changed outside the step range"
+    );
+}
+
 /// A step of a CRLF document: the first line ends with CRLF and a last line without an ending
 /// is closed with CRLF. Catches LF forced into a CRLF document.
 #[test]

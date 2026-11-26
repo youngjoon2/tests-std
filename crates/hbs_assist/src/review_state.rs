@@ -190,7 +190,67 @@ pub struct ReviewSummary {
     pub added: usize,
     pub uncounted: usize,
 }
+/// What a review still proposes for one attachment (package FX-AI2): the review's file of it,
+/// the units of its rows (not those accepted, which are in the document, nor those rejected,
+/// whose rows are gone) and whether any of those rows is `낡음`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Remaining {
+    pub file: usize,
+    pub units: Vec<usize>,
+    pub stale: bool,
+}
 impl ReviewSnapshot {
+    /// What the review still proposes for the attachment `id`: `None` when no row of a compared
+    /// file of it proposes a change (the turn left it as it was, every change was accepted or
+    /// rejected, or its copy could not be compared). The next request of the conversation works
+    /// on the copy that holds those changes ([`Self::copy_of`]).
+    pub fn remaining(&self, id: AttachmentId) -> Option<Remaining> {
+        let file = self
+            .files
+            .iter()
+            .position(|f| f.id == id && f.comparison.is_ok())?;
+        let mut units = Vec::new();
+        let mut stale = false;
+        for row in self.rows.iter().filter(|r| r.file == file) {
+            if let Some(unit) = row.unit {
+                units.push(unit);
+                stale |= row.stale;
+            }
+        }
+        (!units.is_empty()).then_some(Remaining { file, units, stale })
+    }
+    /// The copy that holds what `remaining` proposes, in the review's terms: its base (the
+    /// document, or the redacted copy of it) with the changes of those units, so a rejected
+    /// change is not in it. It is of the size of the document; a caller runs it off the
+    /// foreground.
+    pub fn copy_of(
+        &self,
+        remaining: &Remaining,
+    ) -> Result<Arc<hbs_text::TextDocument>, ReviewRefusal> {
+        self.files
+            .get(remaining.file)
+            .ok_or(ReviewRefusal::UnknownFragment)?
+            .comparison
+            .as_ref()
+            .map_err(Clone::clone)?
+            .target_for(&remaining.units)
+    }
+    /// The review with only the rows of the files of the attachments `ids`: what a request
+    /// that failed before its review leaves of the review it began over, for the copies it
+    /// carried (package FX-AI2).
+    pub fn keeping(&self, ids: &[AttachmentId]) -> Self {
+        let rows: Arc<[ReviewRow]> = self
+            .rows
+            .iter()
+            .filter(|r| self.files.get(r.file).is_some_and(|f| ids.contains(&f.id)))
+            .cloned()
+            .collect();
+        Self {
+            bulk_available: rows.iter().any(|r| r.selectable && !r.individual),
+            files: self.files.clone(),
+            rows,
+        }
+    }
     /// The counts of [`ReviewSummary`] over the review's rows, or `None` when it proposes
     /// nothing. It reads each row's comparison ([`Self::changes`]), so a view computes it off
     /// the render.
