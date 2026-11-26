@@ -649,6 +649,74 @@ fn the_connected_safety_button_stays_before_the_scrolling_status_items(cx: &mut 
     assert!(f.cx.debug_bounds("shell-safe-first").is_none());
 }
 
+/// Package FX-SAFE2: catches a safety button drawn only for a connected session while the host
+/// offers it without one, an offer taken as a connection (a window close that asks to make a
+/// bench safe), and focus left on the button once it is not drawn. Offered without a
+/// connection the button is the fixed first item and a press runs `MakeSafe`, drawn off with its
+/// reason too; a window close asks nothing of a bench; taken away, focus on it goes to the
+/// status bar, while a connected session keeps it drawn and focused.
+#[gpui::test]
+fn the_safety_button_offered_without_a_connection_is_drawn_and_asks(cx: &mut TestAppContext) {
+    let mut f = Fixture::new(cx, true, None);
+    let asked = Rc::new(Cell::new(0));
+    let count = asked.clone();
+    f.cx.update(|_, cx| {
+        cx.on_action(move |_: &crate::MakeSafe, _| count.set(count.get() + 1));
+    });
+    let offer = |f: &mut Fixture, offered: bool| {
+        f.cx.update(|w, cx| {
+            f.view
+                .update(cx, |s, cx| s.set_safety_offered(offered, w, cx))
+        });
+        f.draw();
+    };
+    let button_focused = |f: &mut Fixture| {
+        f.cx.update(|w, cx| f.view.read(cx).safety_focus.is_focused(w))
+    };
+    f.draw();
+    assert!(f.cx.debug_bounds("shell-safe-first").is_none());
+    offer(&mut f, true);
+    let fixed = f.cx.debug_bounds("shell-safe-first").unwrap();
+    let viewport = f.cx.debug_bounds("shell-status-scroll").unwrap();
+    assert!(fixed.right() <= viewport.left() && fixed.size.width > px(0.));
+    f.cx.simulate_click(fixed.center(), Modifiers::none());
+    f.draw();
+    assert_eq!(asked.get(), 1);
+    f.cx.update(|_, cx| {
+        f.view.update(cx, |s, cx| {
+            s.set_safety_unavailable(Some("Awaiting engine response".into()), cx)
+        })
+    });
+    f.draw();
+    assert!(
+        f.cx.debug_bounds("bench-safe-unavailable:Unavailable (Awaiting engine response)")
+            .is_some()
+    );
+    f.cx.simulate_click(fixed.center(), Modifiers::none());
+    f.draw();
+    assert_eq!(asked.get(), 2);
+    let closed =
+        f.cx.update(|w, cx| f.view.update(cx, |s, cx| s.request_close_window(w, cx)));
+    assert!(closed.is_ok());
+    assert!(f.view.read_with(&f.cx, |s, _| s.layer.is_none()));
+    assert!(button_focused(&mut f));
+    offer(&mut f, false);
+    assert!(f.cx.debug_bounds("shell-safe-first").is_none());
+    assert!(f.cx.update(|w, cx| f.view.read(cx).status_focus.focus_handle().is_focused(w)));
+    offer(&mut f, true);
+    f.cx.update(|w, cx| {
+        f.view
+            .update(cx, |s, cx| s.set_connected_bench(Some(1), w, cx))
+    });
+    f.draw();
+    f.cx.simulate_click(fixed.center(), Modifiers::none());
+    f.draw();
+    assert_eq!(asked.get(), 3);
+    offer(&mut f, false);
+    assert!(f.cx.debug_bounds("shell-safe-first").is_some());
+    assert!(button_focused(&mut f));
+}
+
 /// FR-UXA-35: catches a Tab order of the status bar that is not its drawn order. From the
 /// status region Tab goes through the safety button, the five region buttons, the registered
 /// item and the three context choices, left to right. Before FX-UI1b the choices took the

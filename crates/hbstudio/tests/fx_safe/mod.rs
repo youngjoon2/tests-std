@@ -8,6 +8,10 @@
 //! `fixtures/s9/safe/`; the ledger is the scratch app's machine store (never the product's).
 //! Nothing here opens a device: the real engine's path is `hbs_cli`'s `bench_run::interactive::
 //! recovery` tests.
+//!
+//! - `status_bar`: the status bar's [안전 상태로] without a connection (package FX-SAFE2).
+
+mod status_bar;
 
 use crate::support::{AppHarness, ScratchApp};
 use gpui::{Subscription, TestAppContext};

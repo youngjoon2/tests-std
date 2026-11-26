@@ -19,6 +19,7 @@ use gpui::{AppContext, Context, Entity, EventEmitter, Focusable, SharedString, W
 use hbs_ui::{
     UiLanguage, UiPhrase,
     modal::{Modal, ModalChosen, ModalSpec},
+    restore_hidden_focus,
 };
 
 /// The answer `모두 저장` of the window-close confirmation: its index in
@@ -158,6 +159,37 @@ impl Shell {
             self.safety_reason = reason;
             cx.notify();
         }
+    }
+    /// Whether the status bar draws [안전 상태로] while no bench session is connected
+    /// (`set_connected_bench(None)`): the host has something a press makes safe without a
+    /// connection (package FX-SAFE2: channels in the last read of the energization ledger). With
+    /// a connected session the button is drawn either way. It is the same button: its look is
+    /// `set_safety_unavailable`'s and a press runs `MakeSafe`. It is no connection: a window
+    /// close asks no bench question for it. When the button stops being drawn, focus on it goes
+    /// to the status bar (46.4). `false` until a first call.
+    pub fn set_safety_offered(
+        &mut self,
+        offered: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.safety_offered == offered {
+            return;
+        }
+        self.safety_offered = offered;
+        if !self.safety_drawn() {
+            restore_hidden_focus(
+                &self.safety_focus,
+                &self.status_focus.focus_handle(),
+                window,
+                cx,
+            );
+        }
+        cx.notify();
+    }
+    /// Whether the status bar draws [안전 상태로]: a connected session, or one offered without.
+    pub(super) fn safety_drawn(&self) -> bool {
+        self.connected_bench.is_some() || self.safety_offered
     }
     pub fn set_connected_bench(
         &mut self,
