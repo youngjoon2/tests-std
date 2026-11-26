@@ -15,7 +15,7 @@ F6 [주요] main과의 의미 충돌.
   - 병합에 글자 충돌이 나면 두 쪽을 모두 지키도록 편집 도구로 푼다.
   - FX-PAUSE의 시험(`crates/hbs_cli/tests/fx_pause/`, 범위 안)과 그 밖에 병합으로 들어온 짓기 자리를 새 필드에 맞춘다. 기대는 바꾸지 않는다.
   - FX-HALTCLK(시뮬레이션의 멈춤 동안 가상 시계가 섬)이 FX-LIVE의 들여다보기 시험에 닿는지도 본다.
-  - 핵심 gate에 더해, 병합한 트리에서 `.\tools\cargo.ps1 test -p hbs_cli --all-features '--' --skip nothing`처럼 `hbs_cli` 시험 대상 전부가 지어지고 통과하는지 확인한다. gate가 고르지 않는 대상도 포함한다. 결과를 보고에 적는다.
+  - 핵심 gate에 더해, 병합한 트리에서 `.\tools\cargo.ps1 test -p hbs_cli --all-features`로 `hbs_cli` 시험 대상 전부가 지어지고 통과하는지 확인한다. gate가 고르지 않는 대상도 포함한다. 결과를 보고에 적는다.
 
 ## 하는 법
 
