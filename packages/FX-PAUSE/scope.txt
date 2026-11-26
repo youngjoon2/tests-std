@@ -1,5 +1,5 @@
 # FX-PAUSE: a pause while sim.advance is outstanding ends the run as an internal error (FX-CREDIT goal 4, request 1)
-base PENDING
+base 8914bce1089c43bb0ee3b2ab330902b21a0f6c94
 path crates/hbs_cli/src/session.rs
 path crates/hbs_cli/src/run_bridge.rs
 path crates/hbs_cli/src/run_bridge/**
