@@ -239,7 +239,9 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | 제품 `conformance/common.vectors`, `conformance/supply@1.vectors`, `conformance/relay@1.vectors` | 계약 34c | `hbs-vectors 1` | 순서·값·필수 EOF·표준 근거·선언 멤버, 실제 바이트는 N6c | hbs_link, hbs_cli 시험 |
 | 제품 `templates/<이름>/{pack.toml,*.driver.toml}` 네 팩(3단계. 지금은 여덟, 아래 「templates」) | 계약 34c/35 | 매니페스트 version, `# hbs-descriptor 1` | 복호·타입·digest·선언한 표준 바이트, 모두 템플릿(미검증) | 적합성/CLI, 드라이버 |
 | `s3/conformance/{malformed,wrong_sim}/` | 계약 34c | 각 pack version | 문법 거부 / 독립 쌍둥이와 값 불일치 | hbs_cli 시험, N6c/N6 |
+| `s3/conformance/code_adapter/pack.toml` | 계약 34c | 머리 주석 `# hbs-conformance-refusal 1`, 매니페스트 0.1.0 | 실행 드라이버(`run`) 하나뿐이고 실행 파일은 없는 팩. 독립 적합성 상대(`test_peer`)가 없어 `hbs pack test`가 아무것도 띄우지 않고 `실행 드라이버의 독립 적합성 상대 선언 없음`으로 거부하는지(종료 2, 저장소 기록 없음, `hbs_cli.md` 22.6절) | `hbs_cli`의 `tests/pack_commands`(`bad_descriptors_and_wrong_twins_report_the_actual_failure_and_code_adapters_never_start`) |
 | `s3/conformance/refusals.cases` | 계약 34c | `hbs-conformance-refusals 1` | 거부 단계와 원인 | 같은 쪽 |
+| `s3/conformance/replay.cases`, `replay-driver.transcript`, `replay-twin.transcript`, `replay-eof-empty.transcript` | 계약 34c(적합성 러너) | `hbs-conformance-replay-cases 1`(바꿔 넣는 값의 이름과 글), 대화록은 `hbs-transcript 1` | 독립 릴레이 드라이버와 타입 있는 릴레이 쌍둥이의 재생 상대로 러너를 모는 손 교환, 저장한 바이트 없이 EOF가 오면 실패해야 하는 사례 | `hbs_link`의 `tests/conformance_process` |
 | `s3/digests/conformance.txt` | 계약 34c | `hbs-conformance-digests 2` | 파일 SHA-256와 정렬된 pack 내용 해시. 판 2는 Modbus 국번의 출처를 바로잡은 기술 파일과 해당 팩의 해시. 3단계 당시 네 팩의 바이트 기준으로 남았다 | 지금 읽는 시험은 없다. 지금 실리는 바이트의 기준은 아래 「templates」의 `s4/transport/templates.digests`다 |
 
 `templates`는 설치 팩 발견 자리 밖의 제품 데이터이며 `packs/std`/레지스트리 digest에 넣지 않는다. 표준과 지은 값의 경계, 독립 상대의 한계는 `docs/interfaces/conformance.md`다. 이 행은 s2 자료를 고치지 않는다.
@@ -283,9 +285,183 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 
 `s3/user/packs/demo/0.1.0/`은 s2 팩의 세 파일 그대로, `0.2.0/`은 s3 팩의 네 파일 그대로다. 정확한 고정이 두 판 가운데 하나를 고르고, 프로젝트와 같은 바이트는 두 자리의 하나인 팩이며, 다른 바이트는 어느 쪽도 고르지 않는 충돌이다. 사용자 자리 복사본의 존재는 신뢰 허용을 뜻하지 않는다.
 
+### cli
+
+`s3/cli/n6.cases`(`hbs-cli-n6-cases 1`)는 3단계 명령줄 몫(N6)의 사례 표다. 줄마다 `<영역>|<입력>|<기대>`이고, 이미지 바꿔치기와 고정, `--require verified`, `pack enable`의 id 확인, `pack list`, 장치 프로토콜 판, health, EOF의 안전 바이트, 기본값 없는 숫자 입력, 고아 프로세스, 잠금의 열두 줄이다. `hbs_cli`의 `tests/pack_projection`이 읽는다.
+
+### driver_std
+
+`hbs-driver-std`(기술 파일 드라이버)의 실행 시험 자료다. 장치와 값은 지어낸 것이고 실장비 주장은 없다(팩 머리 주석 `Invented device, no hardware claim`). `hbs_driver_std`의 `tests/runtime`이 읽고, `runtime.lines`는 `hbs_driver_gdb`와 `hbs_driver_t32`의 `tests/native`도 읽는다(같은 장치 프로토콜 글).
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `runtime.lines` | `hbs-driver-runtime 1` | 장치 프로토콜 요청·답의 글 조각(`@ID@`, `@METHOD@`, `@PARAMS@`, `@HASH@` 자리 표시)과 초기화의 몸 |
+| `drain/pack.toml`, `drain/relay.driver.toml`, `drain.digest` | `# hbs-driver-fixture 1`, `# hbs-descriptor 1`, `hbs-driver-fixture-digests 1` | 동작 앞에 오류 질의(`error_drain`)를 비우는 지어낸 릴레이 팩 `example.drain_relay`와 두 파일·팩의 SHA-256 |
+| `health/pack.toml`, `health/relay.driver.toml`, `health.digest` | `# hbs-driver-fixture 1`, `# hbs-descriptor 1`, `hbs-driver-digests 1` | 지어낸 health·제어 어휘의 릴레이 팩 `example.health_relay`와 그 SHA-256 |
+| `safe-drain.lines`, `safe-opc.lines` | `hbs-safe-drain 1`, `hbs-safe-opc 1` | 안전 동작 앞뒤의 오류 비우기와 OPC 확인에서 오가는 바이트(16진)와 답의 조각 |
+
+### link
+
+`hbs_link`(장비 링크)의 프로세스 감독 손 대화록이다. 모두 `hbs-transcript 1`이다. 다이제스트는 `0…0` 자리 표시다.
+
+| 파일 | 무엇 | 읽는 시험 |
+|---|---|---|
+| `control.transcript` | 제어 차선의 알림(`device.cancel`, `device.kick`)과 `device.health` | `hbs_link`의 `tests/hosting` |
+| `silent.transcript` | `shutdown`에 답하지 않는 상대(`! hold`) | 같다 |
+| `exit.transcript` | 곧 끝나는 상대(`! exit 0`) | 같다 |
+| `restart-initial.transcript`, `restart-safe.transcript` | 처음 열기(`mode` `normal`)와 안전만 하는 다시 열기(`safe_only`) | `hbs_cli`의 `tests/link/restart.rs` |
+| `recovery-serials.transcript` | 복구에서 장비마다 따로 매기는 번호 | `hbs_cli`의 `tests/link/recovery_serials.rs` |
+
+### store
+
+PC 저장소(`hbs_machine_store`)의 파일마다 판 1 견본이다(`store_revision` 1). 이름, 주소, 다이제스트는 지어낸 값이다(`example.device`, `EXAMPLE_SESSION`, `tcp:192.0.2.1:1234`, `sha256:aaaa…`). `hbs_machine_store`의 `tests/storage`가 읽고 쓴 바이트와 견준다.
+
+| 파일 | 무엇 | 그 밖에 읽는 곳 |
+|---|---|---|
+| `trust.json` | 팩 허용 기록(`admissions`) | — |
+| `conformance.json` | 적합성 결과(`reports`) | — |
+| `permits.json` | 무인 실행 허가(`grants`) | `hbs_cli`의 `src/permits.rs` 단위 시험 |
+| `locks.json` | 장비 잠금(`owners`) | — |
+| `energize.json`, `energize-before-recovery.json` | 통전 기록부(`intentions`)와 복구 전의 기록부 | `energize.json`은 `hbs_view_bench`의 `tests/panel`, `hbstudio`의 `tests/fx_ui2`도 |
+
+## 4단계 (`fixtures/s4/`)
+
+4단계(벤치 연결과 무장) 꾸러미와 그 수정 꾸러미가 만든 손 기준이다. 규칙 1~8은 그대로다. 주소는 문서용(192.0.2.0/24)과 지어낸 이름(`EXAMPLE-PORT`, `EXAMPLE0001`)뿐이고, 실장비를 열지 않는다. 대화록과 상대 각본은 `hbs-transcript 1`이고 첫 줄 끝의 글이 사례를 말한다.
+
+### s4/bench
+
+| 파일 | 판, 꼴 | 무엇 | 읽는 시험 |
+|---|---|---|---|
+| `status-words.txt` | `hbs-bench-status 1` | 벤치, 장비, 장비 신원, 채널 끝 상태의 고정 낱말(ux 3절) | `hbs_station`의 `src/words.rs` 단위 시험 |
+| `channel-rows.txt` | `hbs-channel-rows 3` | 벤치 패널 장비 트리의 행(깊이, 이름, 오른쪽 글) | `hbs_view_bench`의 `src/rows.rs` 단위 시험 |
+| `settings.bench.toml` | `schema = 1` | 장비 하나(`tcp:192.0.2.1:4100`), 주석과 한국어 값이 든 설정, 배선 하나 | `hbs_view_bench`의 `tests/panel`, `hbs_workspace`의 `tests/bench_document`, `hbstudio`의 `tests/stage4`, `fx_ui1b`, `fx_wiz` |
+| `parent.dut.toml`, `leaf.dut.toml` | `schema = 1` | 레일 `main`을 둔 부모와 그것을 잇고 한계 `input`만 적은 잎 | `hbs_view_dut`의 `tests/fields/limits.rs`, `hbstudio`의 `tests/stage4`, `fx_ui1b`, `fx_wiz` |
+
+### s4/control
+
+벤치 제어 통로(묶음 C)와 장치 쪽 상대의 손 기준이다.
+
+| 파일 | 무엇 | 읽는 시험 |
+|---|---|---|
+| `engine.transcript`, `engine-simulation-only.transcript`, `lifetime.transcript` | 앱과 엔진의 악수(`bench_control` 참과 거짓), 벤치 세션의 수명 | `hbs_cli`의 `tests/control`(셋 모두), `tests/fx_pause`·`fx_start`·`fx_stop`(`engine`). `lifetime`은 `hbs_engine_client`의 `tests/bench`, `hbs_wire`의 `tests/control/bench.rs`도 |
+| `bench.transcript` | 4단계 벤치 제어의 긴 손 세션 | `hbs_cli`의 `tests/bench_run/interactive/transcript.rs`, `hbs_engine_client`의 `tests/bench` |
+| `client-bench.peer`, `client-edge.peer`, `unsolicited-bench.peer`, `invalid-change.line` | 클라이언트 쪽 재생 상대: 벤치 세션, 경계 사례, 청하지 않은 벤치 대상, 잘못된 `bench.changed` 한 줄 | `client-edge`는 `hbs_wire`의 `tests/control/bench.rs`, 나머지는 `hbs_engine_client`의 `tests/bench` |
+| `evidence-vocabulary.transcript`, `idle-observation.json` | 근거 어휘가 든 사전 점검 교환, 유휴 기한이 있는 관찰 한 개 | `hbs_wire`의 `tests/control/bench.rs` |
+| `discovery.transcript` | 장치 탐색의 교환 | `hbs_wire`의 `tests/bundle_c`, `hbs_cli`의 `tests/bench_run/interactive.rs` |
+| `endpoint-open.lines`, `endpoint-safety.lines` | 끝점이 든 열기 답, 끝점마다의 안전 답(`hbs-lines 1 bundle C`) | `hbs_cli`의 `tests/link/replies.rs` |
+| `interactive.request`, `heartbeat.notification`, `serial.candidates`, `mixed-serial.candidates`, `inventory.peer` | 시험 클라이언트가 짓는 요청의 꼴, 심장박동 알림, 주입한 직렬 포트 후보(지어낸 주소), 열지 않는 재고 조사 상대 | `hbs_cli`의 `tests/bench_run/interactive.rs`(`interactive.request`와 `heartbeat.notification`은 `tests/fx_simcmd`도) |
+| `late-body.peer`, `safety-fault.peer`, `opening-fault.peer`, `bus-open-recovery.peer`, `unconfirmed-close.peer` | 장치 쪽 상대 각본: 취소 뒤에 늦게 온 몸, 안전 동작의 고장, 열기의 고장, 버스 열기 복구의 독립 되읽기, 확인 그룹이 없는 닫기 | `hbs_cli`의 `tests/bench_run/interactive/` 아래 `callback_faults.rs`, `debug_faults.rs`, `exchange_faults.rs`, `manual.rs`, `opening.rs`, `protection_faults.rs`, `transcript.rs` |
+| `resident-start.transcript`, `approval-dialog.peer`, `lost-close.peer`, `reopen-commanded.peer`, `reopen-confirmed.peer` | 앱이 띄운 엔진과의 재생 상대: 상주 시작, 승인 대화 상자, 권한을 잃은 닫기, 엔진 세대를 넘는 창 닫기(지령됨과 확인됨) | `hbstudio`의 `tests/run/resident.rs` |
+| `protection.peer` | 보호와 워치독 무장의 장치 쪽 각본 | 지금 이 파일을 경로로 읽는 시험을 찾지 못했다(`hbs_cli`의 `tests/bench_run/interactive/protection.rs`는 시험 안에서 바이트를 짓는다) |
+
+### s4/frozen-product
+
+`packs/std/`(`pack.toml`과 `types/` 아래 타입 파일 여섯)는 제품 std 0.3.0의 얼린 사본이다. 2·3단계의 얼린 손 기준 기록과 대화록이 이 판을 인용하므로, 그 기준과 견주는 실행은 이 자리를 제품 자리로 쓴다(`hbs_files::fixtures::frozen_product_place()`, `hbs_catalog::fixtures`의 `std_pack.rs`, 2단계 절의 덧붙임 7). 저장소의 제품 자리 `packs/`(`product_place()`, 지금 std 0.7.0)와는 따로다. `header.cases`(`hbs-product-header 1`)는 그 팩 항목이 기록 머리에 실리는 두 꼴(`product`, `product_unverified`)이다. 읽는 곳: `hbs_catalog`, `hbs_files`의 fixture 모듈, `hbs_cli`의 `src/run.rs`·`src/session.rs`·`src/console/tests/flow.rs` 단위 시험과 `tests/support`(`header.cases`), `hbs_engine_client`의 `tests/real`, `hbs_view_bench`의 `tests/setup`. 지금 실리는 std 0.7.0의 다이제스트는 `s7/csv/std.digests`다.
+
+### s4/protected_supply
+
+보호 그룹이 든 지어낸 루프백 전원 팩 `example.protected`(`pack.toml`, `supply.driver.toml`, 머리 주석 `# hbs-pack 1`, `# hbs-descriptor 1`)과 그 프로필 `rig.dut.toml`(`rig_a`)이다. `hbs_cli`의 `tests/bench_run/interactive/protection.rs`와 `hbs_view_bench`의 `tests/approval/live.rs`가 사본 벤치에 놓고 쓴다.
+
+### s4/transport
+
+| 파일 | 판, 꼴 | 무엇 | 읽는 시험 |
+|---|---|---|---|
+| `hid.cases` | `hbs-hid-cases 2` | HID 보고서의 번호, 길이, 바이트와 받는 결과(`ok`, 짧음, 김, 다른 번호) | `hbs_transport`의 `tests/hid_reports` |
+| `slcan.cases`, `slcan-session.cases` | `hbs-slcan-cases 2`, `hbs-slcan-session 2` | SLCAN 프레임 글과 세션의 보내기·받기 바이트 | `hbs_driver_std`의 `tests/codecs` |
+| `relay-eof.cases` | `hbs-relay-eof 1` | 릴레이 템플릿마다 EOF에서 보내는 안전 바이트 | `hbs_driver_std`의 `tests/runtime/relay_eof.rs` |
+| `templates.digests` | `hbs-conformance-digests 3` | 3단계 절의 「templates」 | `hbs_cli`의 `tests/conformance_data`, `hbs_driver_std`의 `tests/runtime` |
+| `asymmetric_hid/pack.toml`, `asymmetric_hid/relay.driver.toml` | `# hbs-template 2`, `# hbs-descriptor 2` | 보내는 보고서와 받는 보고서의 길이가 다른 시험 HID 릴레이 팩 `example.hid_relay` | `hbs_cli`의 `tests/pack_commands` |
+
+## 5단계 (`fixtures/s5/`)
+
+5단계(디버그, 수동 조작, 코드 명령, 팩 관리) 꾸러미와 그 수정 꾸러미가 만든 손 기준이다. 규칙 1~8은 그대로다. 대화록과 각본은 `hbs-transcript 1`(첫 줄 끝의 글이 사례를 말한다), 줄 견본은 `hbs-lines 1 <묶음>`이다. 주소와 이름은 지어낸 값이다.
+
+### s5/control
+
+| 파일 | 무엇 | 읽는 시험 |
+|---|---|---|
+| `command.transcript`, `bench-command.transcript`, `callback-identity.peer`, `command-checks.lines`, `command-peer-faults.lines`, `command-values.lines` | 코드 명령(묶음 D)의 손 세션, 벤치의 호스트 콜백, 신원 거절, 명령의 검사 줄, 상대 고장, 기록의 값 줄 | `hbs_wire`의 `tests/command`, `tests/lines`, `hbs_link`의 `src/command.rs` 단위 시험, `hbs_cli`의 `tests/bench_run/commands.rs`, `interactive/callback_faults.rs`, `tests/support` |
+| `debug-session.transcript`, `debug-cycle.transcript`, `wrong-run.notification`, `virtual-pause.lines`, `focused-debug-keys.peer` | 디버그 제어의 세션과 첫 회차, 다른 실행의 `run.debug_changed`, 가상 시계의 일시 정지 기록 줄, 포커스가 있는 디버그 키 | `hbs_wire`의 `tests/control/debug.rs`, `tests/stage_three_record`, `hbs_engine_client`의 `tests/bench`, `tests/real`, `hbs_cli`의 `tests/bench_run/interactive/debug_faults.rs`, `tests/fx_stop`, `hbstudio`의 `tests/run/stage_five.rs` |
+| `manual.transcript`, `manual.lines`, `manual-scope.transcript`, `manual-scope-options.transcript`, `manual-results.cases`, `manual-device-faults.lines`, `observe.transcript`, `monitor-credit.notification`, `bus-open.json` | 수동 조작과 모니터: 손 세션, 기록 줄, 범위와 그 선택지, 결과 철자 일곱, 장치 고장, 관찰 구독, 모니터 credit, 통전 기록부의 버스 열기 항목(`bus_opens`, 지어낸 주소) | `hbs_wire`의 `tests/control/monitor.rs`, `tests/lines`, `hbs_engine_client`의 `tests/bench`, `hbs_cli`의 `tests/bench_run/interactive.rs`, `interactive/manual.rs`, `callback_faults.rs`, `hbs_machine_store`의 `tests/storage`(`bus-open.json`) |
+| `arming-recovery.peer` | 앞서 건 보호 한계를 독립으로 관찰하는 무장 복구 | `hbs_cli`의 `tests/bench_run/interactive/protection_faults.rs` |
+| `pack-management.transcript`, `pack-modal.peer`, `pack-test.transcript`, `inspect-pack.toml` | 팩 관리 요청, 팩 대화 상자, 코드 명령 팩의 적합성, 살펴볼 팩 매니페스트 | `hbs_wire`의 `tests/control/monitor.rs`, `hbs_cli`의 `tests/bench_run/interactive/packs.rs`, `tests/pack_commands/external.rs`, `hbstudio`의 `tests/run/stage_five.rs` |
+| `history-removal.cases` | 실행 이력 지우기의 사례(`hbs-cases 1 history-removal`) | `hbs_runs`의 `tests/results` |
+
+### s5/debugger
+
+디버거 드라이버(`hbs_driver_gdb`, `hbs_driver_t32`)와 타깃 자료다. `state-be64.elf`는 상태 기호가 든 작은(392바이트) 빅 엔디언 64비트 ELF다.
+
+| 파일 | 무엇 | 읽는 시험 |
+|---|---|---|
+| `native-rsp/pack.toml`, `native-t32/pack.toml`, `native-t32/target.toml`, `target-layout.toml` | 지어낸 GDB RSP·TRACE32 팩 `example.rsp`, `example.t32`, 타깃 표, 타깃 배치 | `hbs_driver_gdb`·`hbs_driver_t32`의 `tests/native`, `hbs_cli`의 `tests/bench_run/commands.rs`, `interactive/dll_fault.rs`, `interactive/live.rs`, `hbs_files`의 `src/debugger_layout.rs` |
+| `rsp.lines`, `operation.lines`, `t32-actions.lines`, `state.lines` | RSP 패킷 바이트, 디버거 동작, TRACE32 동작, TRACE32 상태의 ABI | `hbs_driver_gdb`의 `tests/framing.rs`, `tests/native`, `hbs_driver_t32`의 `tests/native`, `tests/states.rs` |
+| `state-be64.elf` | 상태 기호가 든 ELF | `hbs_files`의 `src/image/symbols.rs` 단위 시험, 두 드라이버의 `tests/native` |
+| `native-probe.transcript`, `python-relay-manifest.toml`, `python-open-refused.transcript`, `resumed-call.faults.toml` | 네이티브 디버거 허용과 읽기만 하는 탐침, 인터프리터 팩 매니페스트(`템플릿(미검증)`), 허용한 인터프리터의 열기 실패, 둘째 `main.on`을 거부하는 결함 계획(`schema = 1`) | `hbs_cli`의 `tests/bench_run/commands.rs`, `tests/pack_commands/external.rs`, `hbs_engine_client`의 `tests/real` |
+
+### s5/demo
+
+프로젝트가 핀한 demo 0.3.0이다(`hbstudio.toml`, `.hbstudio/packs/demo/`의 `pack.toml`, `types/fan.type.toml`, `commands/fan.hbt`, `fan.driver.toml`, `spin_sample.py`, `duts/rig_a.dut.toml`, `duts/rig_a.sim.toml`, `tests/sample.hbt`). 뜻과 한계는 `docs/interfaces/demo-pack.md` 13절(3부 · 외부 코드 명령)이다. 코드 팩의 절대 인터프리터 경로와 허용 기록은 저장소에 넣지 않는다. 읽는 곳: `hbs_files`의 `tests/data_files`, `hbs_cli`의 `tests/check/calls.rs`, `hbs_workspace`의 `tests/derived`.
+
+### s5/store, s5/ui
+
+- `s5/store/development.json`: PC 저장소의 개발 중 허용(`store_revision` 1). `hbs_machine_store`의 `tests/storage`가 읽는다.
+- `s5/ui/debug.keys`(`hbs-debug-keys 2`): 디버그 키 여섯과 그 명령 id, 한국어 팔레트 제목. `hbs_shell`의 `src/tests.rs`와 `hbstudio`의 `tests/scenario/commands.rs`(팔레트 명령 수)가 읽는다.
+
+## 6단계 (`fixtures/s6/`)
+
+6단계(AI 도우미, 지식 통로, 구조 편집) 꾸러미와 그 수정 꾸러미가 만든 손 기준이다. 규칙 1~8은 그대로다. 에이전트의 글과 id는 지어낸 것이다.
+
+### s6/acp
+
+ACP(에이전트 통신) 메시지 한 개짜리 JSON과 재생 상대 각본(`hbs-transcript 1`)이다.
+
+| 파일 | 무엇 | 읽는 시험 |
+|---|---|---|
+| `minimal-init.json`, `claude-session.json`, `cancelled.json`, `turn-v1.jsonl`, `id-only-permission.json` | 가장 작은 초기화 답, Claude 세션 인자, 취소된 턴의 끝, 판 1 턴, id만 있는 권한 요청 | `hbs_agent`의 `src/acp/tests.rs`, `src/acp/events.rs` |
+| `config.script`, `supervised-turn.script`, `permission-lifecycle.script`, `login-required.script`, `turn-eof.script`, `version-refusal.script` | 세션 선택지, 감독한 턴, 권한의 수명, 로그인 필요, 턴 중의 EOF, 판 거절 | `hbs_agent`의 `tests/session` |
+| `titled-permission.json`, `titled-tool-call.json`, `permission-model.json`, `no-reject-model.json`, `usage-model.json`, `two-cards.jsonl` | 제목 있는 권한 요청과 도구 호출, 권한 선택지의 모양, 거절 없는 선택지, 사용량 알림, 권한 카드 둘 | `hbs_assist`의 `src/session.rs` 단위 시험, `hbs_view_conversation`의 `src/tests.rs` |
+
+### s6/knowledge
+
+조회 전용 지식 통로(`hbs_knowledge_mcp`)의 판 2 손 기준이다. 스냅숏(`snapshot-v2.json`, `static-v2.json`, `all-declarations-v2.json`, `all-declarations-page-v2.json`), 계산 결과(`check-result-v2.json`, `plan-result-v2.json`, `handshake-results-v2.json`), 요청 열(`handshake-v2.jsonl`, `static-v2.jsonl`, `read-only-v2.jsonl`, `invalid-v2.jsonl`, `parser-errors-v2.input.jsonl`)과 그 답(`parser-errors-v2.output.jsonl`, `unknown-tool-v2.json`)이다. 다이제스트 값은 자리 표시(`sha256:bbbb…`)이거나 손으로 셌다. 읽는 곳: `hbs_knowledge_mcp`의 `tests/protocol.rs`, `tests/queries/`, `hbs_wire`의 `tests/knowledge`, `hbs_agent`의 `tests/session`, `hbstudio`의 `tests/stage6`.
+
+### s6/review
+
+| 파일 | 판, 꼴 | 무엇 | 읽는 시험 |
+|---|---|---|---|
+| `impact.cases` | `hbs-plan-impact 1` | 검토 위험 표시 다섯(전원 넣는 동작, 설정값, 관측자, 놓지 않는 자원, unguarded·벤더)의 오르는 바뀜과 그렇지 않은 바뀜 | `hbs_plan`의 `tests/impact` |
+| `profile.cases` | `hbs-profile-review 1` | DUT 프로필의 가린 사본과 바꿀 수 있는 키 | `hbs_files`의 `tests/review_profile` |
+| `profile-private.dut.toml`, `profile-copy.dut.toml` | `schema = 1`, `# [redacted]` | 가리기 전의 프로필과 그 가린 사본 | `hbs_assist`의 `src/proposal/tests.rs` |
+
+### s6/author, s6/scenario
+
+- `s6/author/interaction.tsv`(`version 1`): 구조 편집 명령의 id와 두 언어 제목. `s6/author/scenario.hbt`: 구조 편집 시험의 테스트 파일. `hbstudio`의 `src/assembly_register.rs` 단위 시험(팔레트 등록)과 `tests/stage6/author.rs`가 읽는다.
+- `s6/scenario/commands.tsv`(`version 1`): 대화·검토 명령의 id와 영어 제목. `before.hbt`, `eligible.hbt`, `proposed.hbt`: 대화 시나리오의 고치기 전, 받을 수 있는 제안, 제안. `review.script`(`hbs-transcript 1`): 그 대화의 재생 상대. `hbstudio`의 `src/assembly_register.rs` 단위 시험(`commands.tsv`), `tests/stage6`, `tests/scenario/commands.rs`, `tests/fx_ai`, `tests/fx_ai2`, `tests/fx_ui2/profile_review.rs`가 읽는다.
+
 ## 7단계 (`fixtures/s7/`)
 
-7단계 꾸러미가 만든 폴더(`author`, `control`, `csv`, `diagnostics`, `export`)에 수정 꾸러미(FX-*)가 더한 폴더의 손 기준이다. 7단계 꾸러미가 만든 폴더의 절은 이 파일에 아직 없다. 절은 폴더 이름의 사전 차례다.
+7단계 꾸러미가 만든 폴더(`author`, `control`, `csv`, `diagnostics`, `export`)에 수정 꾸러미(FX-*)가 더한 폴더의 손 기준이다. 절은 폴더 이름의 사전 차례다.
+
+### s7/author
+
+구조 편집 시험의 예제 프로필이다. `example.dut.toml`(`schema = 1`)과 규칙 없는 모델 `example.sim.toml`(`schema = 1` 한 줄). `hbstudio`의 `tests/stage6/author.rs`가 `s6/author/scenario.hbt`와 함께 쓴다.
+
+### s7/control
+
+`language.input.jsonl`: 엔진 제어의 입력 세 줄(악수와 그 뒤의 줄들). `hbs_cli`의 `tests/binary`(`engine_stderr_uses_the_console_language_while_rpc_replies_match`)가 실제 `hbs.exe engine`의 표준 입력으로 주고, 엔진 stderr의 진단은 `--lang`을 따르고 RPC 답은 언어와 상관없이 같은지 본다.
+
+### s7/csv
+
+테스트의 CSV 형식(`TC#,Sequence,Command,Params,WindowTime,Description`)과 `.hbt` 사이 변환의 손 기준이다(`docs/interfaces/scenario-csv.md`, `hbs_plan.md`의 「테스트 문서의 CSV 형식」).
+
+| 파일 | 판, 꼴 | 무엇 | 읽는 시험 |
+|---|---|---|---|
+| `wait.csv`, `wait.hbt` | CSV, `.hbt` | 대기 한 줄의 두 형식 | `hbs_plan`의 `tests/scenario_csv`, `hbstudio`의 `tests/test_formats`, `tests/fx_ui1/files.rs` |
+| `action-event.csv`, `action-event.hbt`, `pulse.type.toml`, `example-map.toml` | CSV, `.hbt`, 타입 파일 판 1, 대응표 `version = 1` | 동작과 사건의 슬롯, 그 시험의 펄스 타입 `example.pulse@1`과 명령 대응표 | `hbs_plan`의 `tests/scenario_csv`, `hbs_files`의 `tests/load_cases`(`example-map.toml`) |
+| `timing.csv`, `timing.txt` | CSV, `hbs-csv-timeline 1` | 슬롯마다(`TC#/Sequence`)의 시작, 대기, 끝의 시간표 | `hbs_plan`의 `tests/scenario_csv` |
+| `refusal.csv`, `refusal.hbt` | CSV, `.hbt` | 줄마다 거부되는 변환 | `hbs_plan`의 `tests/scenario_csv`, `hbstudio`의 `tests/test_formats`, `tests/fx_ui1b/views.rs` |
+| `quoted.csv` | CSV | 주석 줄과 따옴표 칸 | `hbs_plan`의 `src/scenario_csv/cells.rs` 단위 시험 |
+| `std.digests` | `hbs-conformance-digests 1` | 제품 std(지금 0.7.0)의 파일 여덟과 팩 다이제스트(`hbs_files::PRODUCT_PACK_TABLE`의 값과 같다) | `hbs_files`의 `src/product.rs`, `tests/product_check`, `hbs_catalog`의 `src/fixtures/std_pack.rs`, `tests/protects`, `hbs_view_source`의 `tests/part2/completion.rs` |
 
 ### s7/d26 (FX-D26, 판정 99의 판단 D-26)
 
@@ -298,6 +474,10 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `guard.driver.toml` | 기술 파일, LF | 지어낸 ASCII 규약: `ID?`, `OFF`, `OUT?`, `CAP`. `cap`의 확인 읽기 `guard_state`는 선언하지 않는다(그래서 선언된 보호의 되읽기가 없다) |
 | `protection.driver.toml` | 기술 파일, LF | 같은 규약에서 `CAP` 대신 `TRIM`. `trim`의 확인 읽기 `trim_state`도 선언하지 않는다(이름으로 고르면 되읽기가 없는 보호가 된다) |
 | `rig.dut.toml` | UTF-8, LF | 역할 `main`(`example.psu`)이 레일 `vbat`을 댄다(그래서 하드웨어 보호가 없으면 소프트웨어 한계뿐 근거가 선다) |
+
+### s7/diagnostics
+
+`boot.en.messages`(`hbs-messages 1`): 2단계 절의 `s2/errors/boot.messages`를 영어로 쓴 것이다. 같은 위치와 종류에 언어를 고르지 않은 `hbs check`(기본 영어)의 글이다(판단 D-27 뒤로 아홉 줄, `hbs_bench.md`의 `var` 항목). `hbs_cli`의 `tests/check/acceptance.rs`가 실제 `hbs.exe`의 표준 오류와 견준다.
 
 ### s7/ends (FX-ENG4, 기록 판 2. FX-END, FX-ENG5, 기록 판 3)
 
@@ -315,6 +495,19 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `cut-lines.csv`, `cut-lines.xml` | 내보내기 판 2, CSV는 CRLF | 그 기록의 내보내기: 테스트 `aborted`·`safety_requested`(검사 2), `[run]`의 `safety_requested` |
 | `stop-then-make-safe.run.jsonl` | 기록 판 3, LF | 같은 실행에서 `wait`(11행) 중 사람의 첫 정지(`stop`, 11행)와 그 정지가 끊은 12행(`not_evaluated(stopped)`), 정리의 `main.off`(14행)에 답하는 동안 온 "안전 상태로"의 `run_end`(`safety_requested`, 14행, `teardown`), 테스트를 떠남, 끝 안전화. 머리와 1~22행은 `cut-lines`와 같다 |
 | `stop-then-make-safe.csv`, `stop-then-make-safe.xml` | 내보내기 판 2, CSV는 CRLF | 그 기록의 내보내기: 테스트 `aborted`·`stop`(검사 2), `[run]`의 `stop; safety_requested` |
+
+### s7/export
+
+실행 기록 내보내기 판 2(JUnit, CSV, `hbs_record.md`의 내보내기 판 2 절)의 손 기준이다. CSV는 CRLF, JUnit은 LF다.
+
+| 파일 | 판, 꼴 | 무엇 | 읽는 시험 |
+|---|---|---|---|
+| `bench.hbt`, `bench.csv`, `bench.xml` | `.hbt`, 내보내기 판 2 | 판정 낱말마다의 테스트(제목에 `&`, 큰따옴표, 쉼표가 든 테스트 포함)와 그 두 형식 | `hbs_record`의 `tests/export` |
+| `outcomes.tsv` | `version 1` | 판정마다 이유, 검사 수, 내보낸 낱말, JUnit의 자리(`case`, `failure`, `error`, `skipped`) | `hbs_record`의 `tests/export` |
+| `run-edge.csv`, `run-edge.xml` | 내보내기 판 2 | 연습 실행에서 미완과 제어 상실이 겹친 `[run]` 행 | `hbs_record`의 `tests/export` |
+| `no-verdict.csv`, `no-verdict.xml` | 내보내기 판 2 | 판정 줄 없는 테스트의 `no_verdict_line`과 `checks=0` | `hbs_record`의 `tests/export`, `tests/lines`, `hbs_cli`의 `tests/export`, `hbs_view_results`의 `tests/results/fx_res.rs` |
+| `bench-end.hbt`, `bench-end.run.jsonl`, `bench-end.csv`, `bench-end.xml` | `.hbt`, 기록 판 1, 내보내기 판 2 | 벤치 실행의 기록(테스트는 통과, 채널의 끝 상태 `unknown`)과 그 두 형식: `[run]`이 `main/1=unknown`을 말한다 | `hbs_cli`의 `tests/export`, `hbs_record`의 `src/fixtures/mod.rs` |
+| `torn-tail.csv` | 내보내기 판 2 | 마지막 줄이 찢긴 기록의 CSV(`[run]`의 `incomplete`) | `hbs_cli`의 `tests/export` |
 
 ### s7/paths (FX-CLI5, 기록 판 3)
 
@@ -388,6 +581,16 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 
 단계 계약이 아니라 수정 꾸러미가 만든 폴더다(처음은 FX-SIMCMD). 절은 폴더 이름의 사전 차례다.
 
+### s9/ai_turns (FX-AI2, FR-UXB-6의 남은 몫)
+
+`turns.script` 하나다. 같은 대화의 다음 요청이 앞 턴의 사본 위에서 일하는지 보는 재생 상대(`hbs-peer`)의 ACP 대본이다(`hbs-transcript 1`). 손으로 썼다.
+
+- 초기화와 `session/new`. 머리 지시는 `! capture @EDIT_DIR@ "cwd":" "`다.
+- `session/prompt` 다섯. 첫째·둘째·넷째·다섯째는 사본 폴더 안 `example.hbt` 위치의 편집 권한 요청 하나(`allow_once`)와 `end_turn`이다. 셋째는 JSON-RPC 오류 응답(`-32603`, `Example failure`)이다.
+- 끝은 `! hold`다.
+
+`hbstudio`의 `tests/fx_ai2`(두 시험)가 읽는다. 첫 시험은 대역의 일지를 대본의 `> ` 줄과 견주고, 둘째 대화에는 `s6/scenario/review.script`를 쓴다.
+
 ### s9/bench_wizard (FX-WIZ, FX-WIZ2, 판정 96 물결 3, FR-UXB-21)
 
 벤치 설정 마법사가 쓰는 두 파일의 손 기준이다(`hbs_view_bench.md` 38.2의 「FX-WIZ · 설정 마법사의 단계」). 모두 손으로 썼다: FX-WIZ가 기존 마법사 시험의 손 문자열을 파일로 옮겼다. 판 필드는 `schema = 1`이다. UTF-8, LF, 마지막 LF이고 ASCII다. 주소와 신원 값은 지어낸 것이다(`EXAMPLE0001`, `EXAMPLE_APPROVED`). `hbs_view_bench`의 `tests/setup/`(`wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery`)이 데모 팩으로 마법사의 단계를 지나 저장한 두 파일을 이것과 바이트로 견주고, 두 언어로 지은 바이트가 같은지도 본다. FX-WIZ2는 쓰기 함수(`BenchSetup::compose`)를 바꾸지 않았고, 같은 시험이 그대로 이 바이트와 견준다.
@@ -410,6 +613,23 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 
 대화록 여섯은 `hbs_link`의 `tests/conformance_process/mod.rs`(`the_answer_to_another_transaction_must_lose_the_association`, `an_exception_reply_must_be_the_devices_refusal_and_keep_the_association`)가 읽는다. 대화록의 요청 줄은 문서이고 일지와 견주지 않는다: 시험은 상대가 드라이버에 넣은 바이트를 손 값과 견준다. 첫 회차에 둔 `template.digests`는 수정 회차 1에서 지웠다. 새 템플릿 `templates/modbus_tcp_supply`의 다이제스트는 `fixtures/s4/transport/templates.digests` 판 3에 있다(3단계 절의 「templates」).
 
+### s9/credit (FX-CREDIT, FX-START의 요청 1)
+
+`end_after_batches.transcript`(`hbs-transcript 1 control`) 하나다. 엔진이 실행을 스스로 끝내는 꼴이다(제어 상실 뒤처럼, `hbs_cli.md`의 FX-SIMMON 절): 악수, `monitor:true` 시작, 시작됨, 진행, 배치 둘, `run.finished`(`exit_code 2`, `complete`). 엔진이 credit을 읽지 않으므로 클라이언트의 credit 줄은 없다. 손으로 썼고, 줄의 꼴은 `s9/sim_monitor/run-monitor.transcript`와 `s3/control/c_s1_boot.transcript`를 따랐다. `hbs_engine_client`의 `tests/credit`의 첫 두 시험이 읽는다. 끝 지시(`! exit 0`, `! hold`)는 시험이 붙인다.
+
+### s9/live (FX-LIVE, FR-GAP-5, FR-UXB-1)
+
+디버그 멈춤의 들여다보기(`run.debug_start`의 `inspect`, `run.debug_changed`의 `inspection`, 새 알림 `run.debug_inspection`, `hbs_wire.md`의 FX-LIVE 절)의 손 기준이다. 모두 손으로 썼다.
+
+| 파일 | 판, 꼴 | 무엇 | 읽는 시험 |
+|---|---|---|---|
+| `project/tests/live.hbt` | UTF-8, LF | 공급기와 콘솔. 준비에서 공급기를 켜고, 핸들 `log`로 `uart.capture`를 잡고, `watch never uart.line contains "PANIC"`를 둔다. 500 ms 뒤 전류 0.25 A를 0.5 A .. 1 A로 판정해 실패한다 | `hbs_cli`의 `tests/fx_live`(실제 엔진) |
+| `project/duts/board_l.dut.toml`, `project/duts/board_l.sim.toml` | `schema = 1` | `s9/sim_monitor`의 `board_m`과 같은 규칙(켠 뒤 300 ms에 `READY`와 250 mA) | 같다 |
+| `inspection.transcript` | `hbs-transcript 1 control` | 앱의 악수(`bench_control`), `"inspect":true`로 청한 디버그 시작(다이제스트 자리 표시), 시작 답, 실패 멈춤의 `run.debug_changed`(쌍 `output`, 핸들 `log`, 0 ns의 `watch never`, 타깃 없음), 그 토큰의 정지와 답 | `hbs_wire`의 `tests/control/live.rs`, `hbs_cli`의 `tests/fx_live`(테스트 파일 다이제스트를 자리 표시로 바꿔 견준다), `hbs_engine_client`의 `tests/live`(재생 상대) |
+| `inspection.lines` | `#` 줄은 주석 | `run.debug_changed`의 몸 두 줄: 벤치의 일시 정지(놓는 동작의 보유, 수동 보유, 읽은 타깃, 창 전의 사건 줄, 넘친 수), 시뮬레이션의 중단점(읽지 않은 타깃과 답 없는 타깃) | `hbs_wire`의 `tests/control/live.rs` |
+| `manual.transcript` | `hbs-transcript 1 control` | 벤치 디버그 멈춤에서 수동 호출 뒤 같은 토큰의 `run.debug_inspection`(수정 회차 1의 F2) | `hbs_wire`의 `tests/control/live.rs`, `hbs_engine_client`의 `tests/live`, `hbs_runs`의 `tests/runs/live.rs` |
+| `probe.peer` | `hbs-transcript 1 device` | 벤치 시험의 디버거 타깃: `s5/debugger/native-rsp` 팩의 드라이버로 둔 재생 상대의 장치 대화록. 팩 다이제스트는 시험이 셈해 자리 표시를 바꾼다 | `hbs_cli`의 `tests/bench_run/interactive/live.rs` |
+
 ### s9/measurements (FX-MEAS, 판정 99의 GEN-R-17, GEN-V-09)
 
 줄 단위 내보내기(`hbs export --format csv-lines`, `hbs_record.md` 「줄 단위 내보내기 판 1」)와 역할이 대는 레일의 참조(`$dut.role.<역할>.rail.<필드>`)의 손 기준이다. 모두 손으로 썼다. 줄 단위 보고는 CRLF라 손 바이트를 파일이 아니라 `hbs_record::fixtures`의 상수(`LINES_RAILS`)로 썼다. 아래 두 파일은 UTF-8, LF, 마지막 LF다.
@@ -419,7 +639,16 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `rails.hbt` | UTF-8, LF | `uses supply main`, 파일 준비(`set`, `on`, 판정 줄 `expect main.output == on`)와 정리(`off`), 테스트 `Rail and measurements`(`id rails`): `let floor = main.current`, `$dut.role.main.rail.min .. $dut.role.main.rail.max`의 범위, 쓴 상한, 허용 오차(`12 V +- 5 %`), `$floor` 경계, 실패하는 범위(`1 A .. 2 A`)와 그 뒤의 미평가 줄 |
 | `rails.run.jsonl` | 기록 판 3, LF | `rails.hbt`를 1단계 `board_a`(`s1/project/duts/board_a.dut.toml`, `board_a.sim.toml`)로 도는 시뮬레이션 실행의 기록. 머리의 경로는 손으로 적은 `tests/rails.hbt`, `duts/board_a.*`(타입 파일은 `*`)이고 `input_digest`는 가짜(`sha256:000…0`)다. 내보내기는 이 값들을 읽지 않는다 |
 
-`hbs_cli`의 `tests/fx_meas/`가 실제 `hbs.exe`로 이 기록의 `export --format csv-lines`를 `LINES_RAILS`와 바이트로 견주고(`--lang` 없음, `en`, `ko`), `rails.hbt`를 `board_a`로 실제로 돌린 실행의 보고도 `LINES_RAILS`와 같음을 본다(손 기록이 엔진이 쓰는 기록이라는 확인).
+`hbs_cli`의 `tests/fx_meas/`가 실제 `hbs.exe`로 이 기록의 `export --format csv-lines`를 `LINES_RAILS`와 바이트로 견주고(`--lang` 없음, `en`, `ko`), `rails.hbt`를 `board_a`로 실제로 돌린 실행의 보고도 `LINES_RAILS`와 같음을 본다(손 기록이 엔진이 쓰는 기록이라는 확인). FX-MEAS2부터 `hbs_runs`·`hbs_view_results`의 `tests/results/fx_meas2.rs`와 `hbstudio`의 `tests/fx_meas`도 결과 화면과 팔레트의 줄 단위 내보내기를 이 기준(`hbs_runs::fixtures`의 `RAILS_*`)과 견준다.
+
+FX-MEAS2(판 2의 근거 줄이 팩의 그룹 명령 파일에 있을 때)가 더한 두 파일이다. 손으로 썼다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `group_fail.hbt` | UTF-8, LF | `uses supply main`, `uses lab.dmm meter`, `call lab.check_voltage meter=meter lo=4V hi=5V`와 그 뒤의 `expect`. `s8/multi_profile`의 `nova_base`로 돈다 |
+| `group_fail.run.jsonl` | 기록 판 3, LF | 그 실행. 팩의 `commands/check.hbt` 10행이 3.3 V로 실패한다. 실제 실행이 쓴 줄을 보며 손으로 썼고, `tool.version`, `started_utc`, 설치 자리의 절대 경로 셋(std 타입)은 `*`, `input_digest`는 가짜 `sha256:000…`, `run`은 `00000001`이다 |
+
+손 기준 출력은 `hbs_record::fixtures`의 `GROUP_FAIL_CSV`, `GROUP_FAIL_JUNIT`이다(근거 줄의 `expected`가 빈 글, `crates/hbs_record/src/fixtures/group_evidence.rs`). 읽는 시험: `hbs_cli`의 `tests/fx_meas/group_file.rs`(실제 `hbs.exe`. 실제 실행은 `multi_profile` 사본에 이 테스트 파일을 넣어 돈다), `hbs_runs`·`hbs_view_results`의 `tests/results/fx_meas2.rs`(`hbs_record::fixtures::TEXT_RUN_GROUP_FAIL`).
 
 ### s9/new_project (FX-NEWPRJ, 판정 96 물결 3, FR-GAP-3)
 
@@ -433,6 +662,19 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `start.hbt` | UTF-8, LF | 시작 테스트 `Safe state`: 역할마다 타입의 안전 동작(`off`)과 확인 조건(`expect <역할>.output == off`) |
 | `.gitignore` | UTF-8, LF | `.hbstudio/runs/` 한 줄(설계 7장, 예제와 같다). 이 폴더에 둔 이 파일이 git에 거르는 것은 없는 폴더 `.hbstudio/runs/`뿐이다 |
 | `.editorconfig` | UTF-8, LF | `[*.hbt]`의 `indent_style = space`, `indent_size = 2`(설계 6.2, 6.10) |
+
+### s9/operator (FX-ASK1, GEN-R-21, ADR 0043, 기록 판 4)
+
+사람의 줄 `ask`(판정 줄)와 `operator`(사람의 단계)의 손 기준이다(`hbs_record.md` 「기록 판 4: 사람의 줄」, `hbs_cli.md` 7.9). 모두 손으로 썼다. 기록의 머리는 2단계 `a_pass`의 꼴로 가렸고, 입력 다이제스트는 `hbs_files.md` 29.3절의 줄로 손으로 셌다. CSV와 줄 단위 CSV의 손 기준은 CRLF라 `hbs_cli`의 `tests/fx_ask1/mod.rs` 상수(`CUT_CSV` 같은 것)로 썼다.
+
+| 파일 | 판, 꼴 | 무엇 | 읽는 시험 |
+|---|---|---|---|
+| `operator.hbt` | UTF-8, LF | 테스트 하나: 준비에서 공급기를 켜고, `ask "Is the LED green?"`, `operator "Press the reset button"`, `expect`, 정리의 `main.off` | `hbs_cli`의 `tests/fx_ask1` |
+| `operator.run.jsonl` | 기록 판 4 | 그 테스트를 운영자 없이(호스트가 `none`으로 답함) 돈 시뮬레이션 실행: `ask`는 판정 불가(`no_operator`), `operator`가 테스트를 끊고 그 뒤의 판정 줄은 `not_evaluated(no_operator)`, 정리가 돈다 | `hbs_cli`의 `tests/fx_ask1`(실제 실행과 가린 머리 밖에서 바이트로 같음), `hbs_wire`의 `tests/person_lines` |
+| `operator.xml` | 내보내기 판 2 | 그 기록의 JUnit. 근거는 `ask`(8행)이고 관측값은 답, 출처는 `operator_answer`다 | `hbs_cli`의 `tests/fx_ask1` |
+| `cut.hbt`, `cut.run.jsonl`, `cut.xml` | UTF-8 LF, 기록 판 4, 내보내기 판 2 | 수정 회차 1: 본문의 `operator`만 끊은 테스트, 준비의 `ask`가 끊은 테스트, 준비의 `operator`가 끊은 테스트. 셋 모두 판정 불가이고 준비 실패가 없다. JUnit의 근거는 끊은 사람의 줄이다 | `hbs_cli`의 `tests/fx_ask1`, `hbs_wire`의 `tests/person_lines`(`cut.run.jsonl`) |
+| `record-version.cases` | `hbs-record-version 2` | 판 1·3 기준 기록의 머리(`record` 멤버의 앞부분)를 판 4로 견줄 때 바꾸는 글 셋 | `hbs_cli`의 `tests/support`(`reissued_header`) |
+| `diag/ask_in_window.hbt`, `.diag`, `diag/operator_in_window.hbt`, `.diag` | UTF-8 LF, `hbs-diag 1` | `within` 창 아래의 사람의 줄: `ask-in-window`, `operator-in-window`(층 structure, 오류)의 진단 말뭉치 | `hbs_script`의 `src/fixtures/stage2.rs`(`S2_DIAG_CASES`)와 `tests/s2_diag` |
 
 ### s9/register (FX-FMT, 판정 99의 GEN-R-13)
 
@@ -484,6 +726,17 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `project/duts/board_m.sim.toml` | UTF-8, LF | 출력이 켜지고 9 V 이상이면 300 ms 뒤 `uart`에 `READY`, 250 mA를 끈다 |
 | `project/tests/monitor.hbt` | UTF-8, LF | 설정, 켜기와 `within 1 s expect uart.line contains "READY"`, 전류 판정, 정리의 끄기 |
 | `run-monitor.transcript` | `hbs-transcript 1` | 시작(`"monitor":true`, 다이제스트 자리 `a…`·`c…`·`b…`)과 답, 배치 다섯(설정값 되읽기 12 V·2 A, 줄 `READY` 300 ms, 전류 0.25 A, 끄기의 출력 `off`, 정리가 닫은 `uart`의 상태 `closed`)과 각 크레딧. 배치는 모두 `run.finished` 전에 온다. 끝(종료 코드 0), 마지막 크레딧, 끝내기 |
+
+### s9/start (FX-START, FR-UXB-25, FR-GAP-10 (2), FR-GAP-14, FR-FNB-27)
+
+실행 설정의 남은 입력(테스트 파일 여럿과 그 실행 다이제스트 `test_inputs`, 태그, 이미지 바꿔치기 `images`, 실제 속도 `real_time`, `hbs_wire.md` 25.1.1)이 든 엔진 제어 시작의 손 기준이다. 모두 손으로 썼다. 경로는 가렸다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `start.lines` | `hbs-lines 1 control` | 시작 다섯 줄: 두 파일의 `test_inputs`와 태그, 이미지 둘(UTF-8 경로 하나), 모니터와 실제 속도, 벤치 세션과 이미지, 두 파일의 `input_sha256`과 `real_time:false` |
+| `start.transcript` | `hbs-transcript 1 control` | 초기화, 두 파일·`test_inputs`·이미지·실제 속도의 `run.start`, 시작됨, 끝남, shutdown |
+
+읽는 시험: `hbs_wire`의 `tests/control/start.rs`(두 파일), `hbs_runs`의 `src/control.rs` 단위 시험 `a_run_of_two_files_an_image_and_real_speed_is_the_hand_transcripts_start`(`start.transcript`).
 
 ### s9/twin (FX-TWIN, 판정 99의 GEN-R-10, GEN-V-11, GEN-V-12. FX-STD7)
 

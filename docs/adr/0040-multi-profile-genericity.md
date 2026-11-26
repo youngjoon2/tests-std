@@ -4,7 +4,7 @@
 
 | 상태 | 날짜 | 결정자 | 출처 |
 |---|---|---|---|
-| 승인. D-19~D-28은 주도 세션의 판단이고, 일부는 아직 구현 중이다(아래 결과) | 2026-11-25 | 소유자(범용성의 정의), 주도 세션(D-19~D-28) | 소유자 정의: 판정 파일 `D:\hbstudio-wt\coord\packages\S3-C\decisions.md` 98절의 5, 지시 `packages/GEN/brief.md`의 "범용성의 뜻". 판정: `D:\hbstudio-wt\coord\packages\FR\judgment.md` 8절(판정 99). 검토: `packages/GEN-X/review.md`, `packages/GEN-C/review-GEN-R.md`, `packages/GEN-C/review-GEN-V.md` |
+| 승인. D-19~D-28은 주도 세션의 판단이다. 구현은 D-24의 보류한 둘을 빼고 main에 있다(아래 결과) | 2026-11-25 | 소유자(범용성의 정의), 주도 세션(D-19~D-28) | 소유자 정의: 판정 파일 `D:\hbstudio-wt\coord\packages\S3-C\decisions.md` 98절의 5, 지시 `packages/GEN/brief.md`의 "범용성의 뜻". 판정: `D:\hbstudio-wt\coord\packages\FR\judgment.md` 8절(판정 99). 검토: `packages/GEN-X/review.md`, `packages/GEN-C/review-GEN-R.md`, `packages/GEN-C/review-GEN-V.md` |
 
 ## 맥락
 
@@ -52,9 +52,11 @@
   - main에 있다: D-19, D-21, D-23. D-24에서 보류한 둘을 뺀 몫. D-25(계획과 가드). D-27의 `features` 힌트. D-20의 `duts`·`needs` 몫. D-22의 계획·정적 검사 몫. 꾸러미는 FX-GEN, FX-GEN-W, FX-ENG2다. 내보내기의 프로필과 결과 줄의 프로필(FX-ENG1, FX-STOP). 회귀 fixture `fixtures/s8/multi_profile/`.
   - 하는 중: D-20의 선택(`--test`·`--tag`) 몫, D-22의 기록 머리(그 전에는 `hbs run`이 먼 층이나 절차 파일이 import한 파일의 줄을 돌리려 하면 「쓸 수 없음」으로 멈춘다), D-27의 `[var]` 키 단위 합침(FX-GEN2). D-26(FX-BENCH).
   - 물결 3: D-28.
-  - 그때까지의 한계는 사용자 설명서의 「멀티 프로필로 보드 계열 짜기」 장이 적는다.
+  - 그 뒤(2026-11-26, main `ae7a2dd` 기준): 하는 중이던 몫이 모두 들어왔다. D-20의 선택 몫, D-22의 기록 머리, D-27의 `[var]` 키 단위 합침은 꾸러미 FX-GEN2가, D-26은 FX-D26이 넣었다. D-28은 명령줄 몫(`hbs run … --simulated`와 `hbs check`의 여러 `--dut`)을 FX-PROF가, 화면의 실행 설정에서 프로필 여럿을 고르는 몫을 FX-START가 넣었다. D-24는 판정이 보류한 둘(같은 차원·배율인 같은 기호의 선언을 하나로 보기, 모호한 기호를 쓰지 않는 멤버만 남기기)을 뺀 몫이다.
+  - 지금의 한계는 사용자 설명서의 「멀티 프로필로 보드 계열 짜기」 장이 적는다.
 - 설계 6.7절의 "적용 범위"와 6.8절의 절차 문장이 이 결정을 따른다.
 - 설계 6.9절의 오류 말뭉치 예(`cycle.hbt`의 `ecu_b`에 `var.alive_id`가 없다)와 14장의 "적은 표는 통째로 바뀐다"는 D-27의 `[var]` 합침과 함께 그 fixture를 고칠 때 바뀐다.
+  - 그 뒤: FX-GEN2가 fixture를 고쳤고(`ecu_b`가 `alive_id`를 물려받음), 문서 2차 1부(FX-DOC2)가 설계 6.9절과 14장을 고쳤다.
 - 계약 문서의 변경은 각 꾸러미가 했다: `hbs_cli.md` 20.4, `hbs_plan.md` 4.10·4.12, `hbs_bench.md` 17, `hbs_catalog.md` 16.7, `hbs_schema.md` 4.6, `hbs_workspace.md` 27.40.1, `hbs_engine.md` 6.1.
 
 ## 대체하는 기록

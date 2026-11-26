@@ -1103,9 +1103,9 @@ pub fn condition_of(text: &str, source: Source, check: Check) -> Condition;
 | `orphan-indent` | 20번 줄, 부모가 주석(19번 줄)이 된 줄 | 구조(이 크레이트) |
 | `path-needs-raw` | 21번 줄 `image="scripts\reset.cmm"` | 결합 |
 | `unresolved` | 6번 줄 `uses acme.chamber box` | 결합 |
-| `dut-value-missing` | `cycle.hbt` 10번 줄 `$dut.var.alive_id`, 6번 줄의 `duts ecu_a ecu_b` | 결합 |
+이 크레이트의 층의 줄은 `ERRORS_BOOT_SCRIPT_DIAG`(셋)와 `ERRORS_CYCLE_SCRIPT_DIAG`(없음)다. 계약 25의 `boot.diag`와 `cycle.diag`는 이 줄들을 그대로 담고 결합 층의 줄을 더한다.
 
-이 크레이트의 층의 줄은 `ERRORS_BOOT_SCRIPT_DIAG`(셋)와 `ERRORS_CYCLE_SCRIPT_DIAG`(없음)다. 계약 25의 `boot.diag`와 `cycle.diag`는 이 줄들을 그대로 담고 결합 층의 줄을 더한다. `dut-value-missing`이 나려면 `ecu_a` 프로필에 `var.alive_id`가 있고 `ecu_b`에 없어야 한다(계약 23의 프로필, 30절의 요청).
+판단 D-27(FX-GEN2) 앞에는 표에 `dut-value-missing`(`cycle.hbt` 10번 줄 `$dut.var.alive_id`, 6번 줄의 `duts ecu_a ecu_b`) 행이 더 있었다. 그 진단은 `ecu_a`에 `var.alive_id`가 있고 `ecu_b`에 없어야 났다(계약 23의 프로필, 30절의 요청). D-27 뒤로 `[var]`은 키 단위로 합쳐져 `ecu_b`가 `alive_id`를 물려받으므로(`hbs_bench.md` 17절) 그 줄은 없고, 6.9절의 목록도 위 아홉 줄이다. `cycle.hbt`의 바이트는 그대로다.
 
 ### 27.5 물러난 기준
 

@@ -660,13 +660,13 @@ impl Listed<'_> { pub fn name(&self) -> &Name; }
 | 파일 | 결합 층의 줄 |
 |---|---|
 | `boot.hbt` | 6행 `acme.chamber` `unresolved`(풀리지 않음), 6행 `box` `role-undeclared`, 10행 `2` `unit-missing`, 11행 `main.on` `left-held`(경고), 12행 `uart.line` `needs-window`, 13행 `Ms` `unit-unknown`, 15행 `ign.close` `left-held`(경고), 17행 `needs-hold`(경고, 노드 범위), 21행 `"scripts\reset.cmm"` `path-needs-raw` |
-| `cycle.hbt` | 8행 `main.on` `left-held`(경고), 10행 `$dut.var.alive_id` `dut-value-missing`(데이터 `Profile { ecu_b }`) |
+| `cycle.hbt` | 8행 `main.on` `left-held`(경고). 판단 D-27(FX-GEN2) 앞에는 10행 `$dut.var.alive_id` `dut-value-missing`(데이터 `Profile { ecu_b }`)도 있었다. 이제 `ecu_b`가 `[var]`을 키 단위로 합쳐 `ecu_a`의 `alive_id`를 물려받으므로(`hbs_bench.md` 17절) 그 줄은 없다 |
 
 - 설계 6.9절에 없는 줄이 넷이다. `box`의 `role-undeclared`: `ecu_a`에 역할 `box`가 없다(4.1절의 규칙은 타입이 풀리지 않아도 역할을 따로 본다. 1단계의 결합도 그렇다). `left-held` 셋: 말뭉치의 `main.on`과 `ign.close`를 놓는 줄이 없다(위 규칙). 10행의 `main.set`은 단위가 없어 노드가 없지만 앞선 설정으로 센다(4.13.7절의 2): 11행에 `energize-unset`은 없다.
 - 14행의 줄(탭)은 스크립트의 `tab-in-line`만 받는다. 결합할 것이 남으면 `main.set voltage=12V limit=2A`이고 진단이 없다.
-- `boot.messages`는 설계 6.9절의 열 줄을 `hbs check`가 쓰는 꼴(`hbs_cli.md` 7.3절)로 담는다. 첫 줄 `hbs-messages 1`, 그다음 줄마다 `<파일 이름>:<줄>:<칸> <심각도>[<종류>] <메시지>`(풀리지 않음은 `unresolved`만), 사이는 공백 하나, LF. 차례는 `boot.hbt`, `cycle.hbt`의 파일 차례이고 파일 안에서는 위치의 차례다. 위치는 말뭉치 파일의 것이다(OD-25 (a)). 메시지는 6.9절의 글이고, 두 줄로 쓴 것은 공백 하나로 잇는다. `(빠른 수정)`도 글의 일부다.
-- 위치와 글이 6.9절의 목록 그대로다. `dut-value-missing`의 `(6행)`은 말뭉치의 `duts` 줄이다: 줄 번호는 위치이고 위치는 말뭉치의 것이다. 6.9절의 목록이 처음에는 다른 위치와 `(12행)`을 적었고, 단계 끝 문서 손질(꾸러미 S2-D3)이 그것을 말뭉치에 맞췄다(OD-25 (a)).
-- 열 줄 가운데 셋(`tab-in-line`, `window-not-attached`, `orphan-indent`)은 `hbs_script`의 진단이다. 그 메시지도 이 파일이 고정한다(`hbs_script.md` 20절). `window-not-attached`의 글은 윗줄의 머리(`ign.close`)를 넣는다(15절의 95).
+- `boot.messages`는 설계 6.9절의 아홉 줄을 `hbs check`가 쓰는 꼴(`hbs_cli.md` 7.3절)로 담는다. 모두 `boot.hbt`의 줄이다(D-27 앞에는 `cycle.hbt`의 `dut-value-missing`을 더해 열 줄이었다). 첫 줄 `hbs-messages 1`, 그다음 줄마다 `<파일 이름>:<줄>:<칸> <심각도>[<종류>] <메시지>`(풀리지 않음은 `unresolved`만), 사이는 공백 하나, LF. 차례는 파일 안 위치의 차례다. 위치는 말뭉치 파일의 것이다(OD-25 (a)). 메시지는 6.9절의 글이고, 두 줄로 쓴 것은 공백 하나로 잇는다. `(빠른 수정)`도 글의 일부다.
+- 위치와 글이 6.9절의 목록 그대로다. 6.9절의 목록이 처음에는 다른 위치를 적었고, 단계 끝 문서 손질(꾸러미 S2-D3)이 그것을 말뭉치에 맞췄다(OD-25 (a)).
+- 아홉 줄 가운데 셋(`tab-in-line`, `window-not-attached`, `orphan-indent`)은 `hbs_script`의 진단이다. 그 메시지도 이 파일이 고정한다(`hbs_script.md` 20절). `window-not-attached`의 글은 윗줄의 머리(`ign.close`)를 넣는다(15절의 95).
 
 #### 4.13.4 1단계 계획 fixture의 2단계 짝 (OD-20 (b))
 
@@ -703,7 +703,7 @@ impl Listed<'_> { pub fn name(&self) -> &Name; }
 
 시험(`tests/checks/`): 사례가 검사마다 하나이고 표의 차례다. 파일의 바이트(LF, BOM 없음, 첫 줄). 어느 파일도 스크립트 층의 진단이 없다. `.diag`가 손의 표를 바이트로 센 것이다. 실패 파일의 진단은 그 종류와 4.12절의 심각도로 한 범위에 선다. 지금의 결합(계약 43)이 이미 그 답을 내는 파일 서른여섯 개는 `build`가 표와 같다(나머지는 계약 25의 꼴이나 검사다). 말뭉치의 스크립트 줄이 계약 22의 것이고 해석기가 그것만 낸다. `boot.messages`가 6.9절의 글이고 그 위치와 종류가 말뭉치의 진단이다. 두 프로필이 그 파일의 키와 범위이고 역할마다 그 사례의 잘못을 지닌다. 짝이 1단계 fixture에 주기와 진단만 더한 것이고, 그 주기와 `needs-hold`, `energize-unset`의 자리를 시험이 규칙에서 다시 센다.
 
-S2-N9b가 닫았다(13.5절): 사례마다 `build`(실패 파일은 `.diag`, 통과 파일은 진단 없음과 돌 수 있음), 말뭉치의 `.diag`와 진단의 글(`boot.messages`), 1단계 시나리오 시험을 짝으로 옮겼다. `hbs check`가 쓰는 `boot.messages`의 열 줄은 S2-N16a다.
+S2-N9b가 닫았다(13.5절): 사례마다 `build`(실패 파일은 `.diag`, 통과 파일은 진단 없음과 돌 수 있음), 말뭉치의 `.diag`와 진단의 글(`boot.messages`), 1단계 시나리오 시험을 짝으로 옮겼다. `hbs check`가 쓰는 `boot.messages`의 줄(그때 열 줄, D-27 뒤로 아홉 줄, 4.13.3절)은 S2-N16a다.
 
 꾸러미 S2-AN(2단계 ACC 확인의 G2)이 `tests/profile_column/`을 더했다.
 
@@ -1007,7 +1007,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 
 - `binding::scenarios`: 2단계 시나리오 열 개마다 `build`(`pair`는 `build_run`)가 `plan_<id>()`와 같고(해석한 스크립트와 손으로 지은 스크립트 둘 다로) `render`가 `.plan` 글과 같다. 둘 다 정적 검사의 것(실효 주기, `left-held`, `stimulus-unconfirmed`)을 뺀다. 뺀 것이 그 셋뿐이라는 것도 본다.
 - `binding::expansion`: `boot`와 `s3_cycle`의 펼친 줄마다 그룹 파일의 줄과 호출 자리의 경로, 한 테스트에서 한 그룹을 두 번 부른 두 단계 참조, `group-recursion`, `import-cycle`, `group-duplicate`, `import`의 답마다의 종류, `MAX_CALL_DEPTH`와 호출 너머의 `MAX_LOOP_DEPTH`(4.10절의 12), `step-in-step`, 그룹 파일의 진단과 `call-has-errors`, 절차와 목록의 프로필, 팩 그룹과 그 범위.
-- `binding::values`: `dut-value-missing`(실행의 프로필, 말뭉치 `cycle.hbt`의 `ecu_b`), `ref-unknown`, `ref-type`, `let-duplicate`, 선언된 기본값, `path-needs-raw`, 반복 값마다의 한계와 시간, 반복 값의 타입, 반복의 상한 셋, 허용 오차와 그 오류, `unit` 인자와 파생 읽기.
+- `binding::values`: `dut-value-missing`(실행의 프로필. 말뭉치 `cycle.hbt`의 `ecu_b`는 D-27 뒤로 `[var]`을 키 단위로 합쳐 `alive_id`를 물려받아 그 진단이 없다는 것), `ref-unknown`, `ref-type`, `let-duplicate`, 선언된 기본값, `path-needs-raw`, 반복 값마다의 한계와 시간, 반복 값의 타입, 반복의 상한 셋, 허용 오차와 그 오류, `unit` 인자와 파생 읽기.
 - `binding::classes`: 등급 규칙 `needs-window`, `occurs-needs-event`, `wait-until-event`, `hold-on-event` 마다 사례 하나, 그리고 사건이 창과 `watch`에서, 레벨이 어디서나 묶인다는 것.
 - `binding::duts`: `NotApplicable`로 건너뛴 테스트에 노드가 없고 실행의 프로필에 대한 진단이 없다, 건너뛴 테스트의 목록의 프로필 검사, `FeatureMissing`과 `feature-missing`, `dut-profile-unknown`과 `-unreadable`, `boot`가 `ecu_a`와 `ecu_b`에서 오류 없이 돈다, 그룹 멤버의 `group-missing`.
 - `binding::runs`: `role-conflict`, 둘째 시험 파일의 진단, `source-mismatch`.
@@ -1020,7 +1020,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 
 새 시험은 `tests/scenarios/binding/checks/`(정적 검사)와 `tests/preflight/`(사전 점검)이다.
 
-- `tests/checks`: 사례 서른다섯마다 통과 파일은 진단이 없고 돌며, 실패 파일은 `.diag`의 진단(종류, 범위, 심각도, 층, 데이터)을 낸다. 말뭉치 두 파일이 `.diag`를 내고, 열 줄의 글이 `boot.messages`의 글이다. 검사 파일, 말뭉치, 코드 명령에서 `not-supported-yet`은 코드 명령에만 선다.
+- `tests/checks`: 사례 서른다섯마다 통과 파일은 진단이 없고 돌며, 실패 파일은 `.diag`의 진단(종류, 범위, 심각도, 층, 데이터)을 낸다. 말뭉치 두 파일이 `.diag`를 내고, 줄의 글(D-27 뒤로 아홉 줄, 4.13.3절)이 `boot.messages`의 글이다. 검사 파일, 말뭉치, 코드 명령에서 `not-supported-yet`은 코드 명령에만 선다.
 - `binding::scenarios`: 2단계 시나리오 열 개의 `build`가 `plan_<id>()`와 통째로 같고 `render`가 `.plan` 글과 바이트로 같다. 시나리오마다 정적 검사의 경고가 그 fixture의 것뿐이다.
 - `binding::checks`: 실효 주기(창, `watch`, `wait until`, 사건과 창 밖 읽기와 창 안 `let`은 없음), `needs-hold`의 꼴과 그 글의 머무름, `order-on-word`의 자리(확인, 창, 낱말의 슬롯, `in`), `window-too-short`(전형 지연, `T - D`, 같으면 받음, 반복 값), 차례의 검사(파일 범위와 테스트들의 상태, 멈춘 핸들의 `stop`, `attach`, 그룹의 핸들과 상태 쌍, 펼침이 둘이어도 한 번), `energize-unset`의 차례, 실행의 안전 차례, 프로필 없는 `RoleSafe::NotKnown`, `unguarded-not-allowed`.
 - `tests/preflight`: `PreflightKind`마다 사례(`CannotSimulate`은 쌍둥이 없는 타입, 항목 없는 멤버, 엔진이 스스로 읽는 확인 읽기, 사건을 읽는 모델 조건), 이미지 다섯 갈래와 경로로 쓴 이미지, 벤치 넷, 풀리지 않은 줄과 코드 명령은 사전 점검에 닿지 않음, 선택.

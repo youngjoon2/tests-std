@@ -11,7 +11,11 @@
 //! preflight, FX-SIMCMD the host) when this PC permits its pack, by the bench's rule; the real
 //! `hbs.exe` reads this PC's store, which permits no pack of the fixture, so its run is refused
 //! as `code-host-unavailable` with that reason (`fx_simcmd` runs one to its end with a store that
-//! permits it). A run of a farther layer's procedure file runs since the record names every
+//! permits it). That cell depends on the machine (the kind of S3-CS; the FR judgment on the
+//! FX-SIMCMD requests): its expectation holds while this PC's machine store does not permit the
+//! pack `lab`. If the owner permits `lab` on this PC, the run starts the command and the cell's
+//! expectation changes (`fixtures/README.md`, `s8/multi_profile`). A run of a farther layer's
+//! procedure file runs since the record names every
 //! procedure file (judgment D-22, record version 3, FX-GEN2). A negative limit at run time is
 //! the guard's since FX-ENG2 (judgment D-25).
 
@@ -501,7 +505,8 @@ fn each_profile_has_its_own_procedures_and_roles() {
 /// and the engine's guard take (D-25, the guard since FX-ENG2: the test has no judging line, so
 /// it has no verdict); a `host_only` code command a simulation runs (D-8) when this PC permits
 /// its pack, which `hbs run --simulated` refuses as `code-host-unavailable` with the reason that
-/// this PC does not permit the fixture's pack (the run would start the command otherwise);
+/// this PC does not permit the fixture's pack (the run would start the command otherwise: the
+/// cell depends on this PC's machine store not permitting `lab`, see the module's note);
 /// unresolved lines; orion, which has no cell, holds the test that applies to it as an error.
 /// Catches: the gauge type removed by a file-scoped unit rule, `limit-negative` in the plan of
 /// the nova boards, the guard's `negative` refusal of -1 kPa under min -2 kPa (the error of

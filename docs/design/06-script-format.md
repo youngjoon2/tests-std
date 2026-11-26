@@ -27,7 +27,7 @@ test 전원을 넣으면 부팅한다
 4. 장비에 시키는 줄은 `역할.명령 이름=값 …`이다.
 5. 양에는 단위를 붙인다. `12V`와 `12 V` 둘 다 된다. 단위가 없으면 오류다. 기본 단위는 없다.
 6. 다른 곳에서 읽어 오는 값에는 `$`가 붙는다. `$dut.…`는 DUT 프로필의 값이다.
-7. 판정하는 줄은 `expect`, `always`, `never`로 시작한다.
+7. 판정하는 줄은 `expect`, `always`, `never`로 시작한다. 사람에게 묻는 `ask`도 판정하는 줄이다. 사람에게 지시하는 `operator`는 판정하지 않는다(6.6절).
 8. "시간 안에 일어나야 한다"는 `within` 아래에 쓴다. 창은 자기가 붙은 명령에서 센다.
 9. `setup`은 준비, `teardown`은 정리다. 정리는 앞이 실패해도 돈다.
 10. 장비 모델, 포트, 주소는 쓰지 않는다. 쓸 자리가 없다.
@@ -98,6 +98,7 @@ item    = action | window
         | "wait" DURATION | "wait" "until" cond "timeout" DURATION
         | "expect" cond | "let" NAME "=" source
         | "stop" NAME | "attach" NAME
+        | "ask" value | "operator" value                      # 사람의 줄: 값은 글(6.6절). 창 안에는 쓰지 않는다
         | "repeat" COUNT body
         | "for" "each" NAME [ "in" values ] { "in" values } body
 action  = ROLE "." VERB args | "call" QNAME args | "start" ROLE "." NAME args "as" NAME

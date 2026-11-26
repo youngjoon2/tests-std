@@ -1400,7 +1400,7 @@ pub struct CompletionList { pub request: CompletionRequest, pub document: Docume
 
 ### 27.32.1 프로젝트 검사 (꾸러미 FX-PRJ, 판정 96 물결 3, FR-UXA-45, FR-GAP-19)
 
-ADR 0032 Q가 「4단계를 다시 정할 때 본다」고 미룬 프로젝트 범위 분석을 주도 세션의 판단(FX-PRJ 지시의 판단 1~5)이 닫았다. 결정 기록(ADR)은 문서 꾸러미가 쓴다. 문제 패널이 그것을 보인다(`hbs_view_problems.md` 1.1), 조립의 팔레트 명령은 `hbstudio.md` 49.31.2다.
+ADR 0032 Q가 「4단계를 다시 정할 때 본다」고 미룬 프로젝트 범위 분석을 주도 세션의 판단(FX-PRJ 지시의 판단 1~5)이 닫았다. 결정 기록은 [ADR 0042](../adr/0042-project-scope-of-the-problems-panel.md)다(문서 2차 FX-DOC2가 썼다). 문제 패널이 그것을 보인다(`hbs_view_problems.md` 1.1), 조립의 팔레트 명령은 `hbstudio.md` 49.31.2다.
 
 ```rust
 pub const PROJECT_CHECK_FILES_MAX: usize = 500;                      // [출발점]
