@@ -125,6 +125,11 @@ pub struct RecordedVerdict {
     pub number: u64,
     pub source: Source,
     pub judgement: VerdictEvent,
+    /// The person's answer a judging line of mode `ask` was judged by (FX-ASK2, record version
+    /// 4): the answer of the `ask` line of the same step right before it. `None` for every other
+    /// line. A screen shows it with the origin `사람의 답` (ux 3): the verdict line itself holds
+    /// no value and no origin.
+    pub answer: Option<hbs_record::OperatorAnswer>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredText {

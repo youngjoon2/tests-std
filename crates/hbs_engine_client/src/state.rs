@@ -42,6 +42,10 @@ pub(crate) struct State {
     /// observation had a clock: a halt's inspection again (`run.debug_inspection`, FX-LIVE fix
     /// round 1) comes only at it, and an observer's interval needs that clock.
     pub(crate) halt_clocked: Option<bool>,
+    /// The active run's askings of a person line (FX-ASK2): the last token it asked and the
+    /// asking open now. Each asking ends before the next one and before `run.finished`.
+    pub(crate) person_last: u64,
+    pub(crate) person_open: Option<u64>,
     pub(crate) transition: Option<Transition>,
     pub(crate) end: Option<EngineEnd>,
     /// The first end is the transport's, observed outside the event stream (FX-CREDIT): a write
@@ -72,6 +76,8 @@ impl Session {
                 debug_token: None,
                 monitored: false,
                 inspected: false,
+                person_last: 0,
+                person_open: None,
                 halt_clocked: None,
                 transition: None,
                 end: None,

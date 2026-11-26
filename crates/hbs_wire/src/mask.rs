@@ -74,6 +74,10 @@ pub(crate) fn control_line(line: &str) -> Result<String, WireError> {
                 | Method::DebugControl
                 | Method::DebugChanged
                 | Method::DebugInspection
+                // FX-ASK2: the run a person is asked in, answers in and is no longer asked in.
+                | Method::PersonAsked
+                | Method::PersonAnswer
+                | Method::PersonEnded
                 | Method::RunMonitorChanged
                 | Method::RunMonitorCredit,
             ) => targets.extend(member(params, "run")),

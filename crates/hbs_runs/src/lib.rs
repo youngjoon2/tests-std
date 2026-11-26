@@ -15,7 +15,8 @@ pub use result::*;
 mod words;
 pub use words::{
     PREFLIGHT_SPELLINGS_WITHOUT_A_WORD, aborted_by_end_in, aborted_by_stop_in, let_source_text_in,
-    not_run_text_in, not_run_verdict_in, preflight_refusal_text_in, stop_text_in, verdict_text_in,
+    not_run_text_in, not_run_verdict_in, person_answer_text_in, preflight_refusal_text_in,
+    stop_text_in, verdict_text_in,
 };
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
@@ -28,6 +29,38 @@ use hbs_text::TextDocument;
 use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc};
 
 pub use hbs_engine_client::{DebugChanged, DebugOperation, DebugState, Frame, FrameKind, Known};
+/// FX-ASK2: a person line the engine asks the run's person, and the answers a person gives.
+pub use hbs_engine_client::{PersonAsked, PersonLine, PersonReply};
+
+/// A person line the engine of the current run asks its person (FX-ASK2, ADR 0043): the engine's
+/// asking, when it reached the model and when its wait ends in real time, both on the model's
+/// clock (the foreground executor's, which a windowless test advances by hand), and the answer
+/// sent while its reply has not come. The engine's limit (`limit_ms`) is measured here in real
+/// time: at `deadline` the model answers `timeout` (a simulated run's virtual time does not run
+/// while a person answers). It goes away with the asking's end, which the engine says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PersonWait {
+    pub asked: Arc<PersonAsked>,
+    pub received: std::time::Instant,
+    /// `received` plus the wait's length left when the engine asked (`until - at`).
+    pub deadline: std::time::Instant,
+    pub answering: Option<PersonReply>,
+}
+impl PersonWait {
+    /// The answers the person gives this line: `예` and `아니오` to an `ask`, `확인` to an
+    /// `operator`. None to a line this version does not know: no answer is guessed for it.
+    pub fn answers(&self) -> &'static [PersonReply] {
+        match self.asked.line {
+            Known::Known(PersonLine::Ask) => &[PersonReply::Yes, PersonReply::No],
+            Known::Known(PersonLine::Operator) => &[PersonReply::Confirmed],
+            Known::Unrecognized(_) => &[],
+        }
+    }
+    /// What is left of the wait at `now`, in real time; zero once its limit is reached.
+    pub fn left(&self, now: std::time::Instant) -> std::time::Duration {
+        self.deadline.saturating_duration_since(now)
+    }
+}
 /// FX-LIVE: what a debug halt shows of its run, as [`DebugChanged::inspection`] carries it.
 pub use hbs_engine_client::{
     HeldBy, HeldEntry, HeldKind, Inspection, ManualCompletion, ObserverEntry, ObserverMode,
@@ -247,6 +280,8 @@ pub struct RunView {
     pub frames: Arc<[Frame]>,
     pub folder: Option<Arc<Path>>,
     pub outcome: Option<Arc<RunOutcome>>,
+    /// The person line the engine asks the run's person now (FX-ASK2); `None` when it asks none.
+    pub person: Option<Arc<PersonWait>>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunOutcome {

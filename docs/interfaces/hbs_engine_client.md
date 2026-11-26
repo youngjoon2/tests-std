@@ -146,6 +146,12 @@ BenchControl은 후보 조회, 사전 점검, 연결, 무장, 유지, 안전 요
   그 밖(청하지 않은 시작, 더 작거나 아직 보지 못한 토큰, 멈춤이 아닌 토큰)은 원문을 가진 프로토콜 끝이다(`Unexpected`). 클라이언트의 디버그 토큰은 바뀌지 않는다: 같은 토큰의 `run.debug_control`은 그대로 보낼 수 있고, `run.debug_changed`의 토큰 규칙(같거나 작은 토큰은 프로토콜 끝)도 그대로다. 멈춤의 상태는 `run.finished`와 새 시작이 지운다.
 - **시험.** `tests/live`: 손 대화록 `fixtures/s9/live/inspection.transcript`의 재생 상대로 청한 시작의 실패 멈춤이 보유 둘(줄 8·9), watch 하나, 타깃 없음과 함께 호출자에게 가고 정지가 그 토큰으로 가며 보낸 줄이 대화록의 줄과 같음, `inspect`를 뺀 시작의 같은 관찰은 원문을 가진 프로토콜 끝. 손 대화록 `fixtures/s9/live/manual.transcript`(벤치)로 멈춤의 수동 호출 뒤 같은 토큰의 들여다보기 둘(쌍이 빠짐, 타깃의 상태와 원천 `bench`)이 호출자에게 가고 그 토큰의 계속이 받아들여지며 보낸 줄이 대화록의 줄과 같음. 앞 토큰·아직 보지 못한 토큰·청하지 않은 시작·멈춤이 아닌 토큰의 다시 보냄은 원문을 가진 프로토콜 끝.
 
+### FX-ASK2 · 사람의 물음과 답 (ADR 0043)
+
+- **사건.** `run.person_asked`는 `ClientEvent::Person(Arc<PersonAsked>)`, `run.person_ended`는 `ClientEvent::PersonEnded(PersonEnded)`로 간다(`hbs_wire.md` 25.1.2절). 받는 것은 활성 실행의 것이고, 물음은 열린 물음이 없을 때 지난 토큰보다 큰 토큰으로만, 끝은 열린 물음의 토큰으로만 온다. 열린 물음이 남은 `run.finished`, 그 밖의 차례는 원문을 가진 프로토콜 끝이다(`Unexpected`). 시작의 답과 `run.finished`가 물음의 상태를 지운다. 다시 내보내는 wire 타입: `PersonAsked`, `PersonAnswer`, `PersonEnded`, `PersonLine`, `PersonReply`.
+- **요청.** `EngineControl::answer_person(PersonAnswer) -> Reply<StopRequested>`는 열린 물음의 토큰과 활성 실행의 답만 보낸다(그 밖은 보내지 않고 `NotReady`). 답이 그 줄에 맞는지는 엔진이 본다. 접수 답은 엔진이 답을 받았다는 것이고, 물음의 끝은 사건으로 온다. 클라이언트는 한계를 재지 않는다(타이머가 없다): 재는 것은 모델이다(`hbs_runs.md`).
+- **시험.** `tests/person`: 손 대화록 `fixtures/s9/operator/person.transcript`의 재생 상대로 물음 넷이 줄·글·한계·엔진 시각과 함께 호출자에게 가고, 열린 물음이 아닌 토큰의 답은 보내지 않으며, 끝이 다음 물음 전에 가고, 보낸 줄이 대화록의 줄과 같음. 열린 물음 위의 물음, 열린 물음이 아닌 끝, 열린 물음이 남은 `run.finished`, 지난 토큰을 다시 쓴 물음은 원문을 가진 프로토콜 끝.
+
 ### FX-START · 시작의 새 멤버 (판정 96 물결 3)
 
 `StartRequest`(wire `Start`)의 새 멤버 `test_inputs`(파일마다의 실행 다이제스트), `images`(이미지 대체, 다시 내보내는 `ImageInput {name, path}`), `real_time`(실제 속도)은 `hbs_wire.md` 25.1.1절 그대로이고, `input_sha256`은 `Option`이 되었다(둘 중 하나). 클라이언트는 이 멤버를 해석하지 않고 wire가 부호화한다: 맞지 않는 조합(두 다이제스트, 개수가 다른 `test_inputs`, 벤치의 `real_time`)은 쓰기 전 부호화 거절이다. 사건과 credit은 그대로다.

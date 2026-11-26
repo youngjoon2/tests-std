@@ -251,6 +251,30 @@ impl ControlEvents {
                 }
                 Ok(ClientEvent::Inspection(std::sync::Arc::new(again)))
             }
+            // FX-ASK2: the active run asks the caller's person. Its tokens grow, and an asking
+            // ends before the next one: an asking of another run, a token not past the last one,
+            // or one while another is open is the protocol's end with the line.
+            Some(c::Method::PersonAsked) => {
+                let asked: c::PersonAsked = codec::body(message, "params")?;
+                if asked.run != active.run
+                    || asked.token <= state.person_last
+                    || state.person_open.is_some()
+                {
+                    return Err(codec::unexpected(message));
+                }
+                state.person_last = asked.token;
+                state.person_open = Some(asked.token);
+                Ok(ClientEvent::Person(std::sync::Arc::new(asked)))
+            }
+            // The end of the asking open, and only of it.
+            Some(c::Method::PersonEnded) => {
+                let ended: c::PersonEnded = codec::body(message, "params")?;
+                if ended.run != active.run || state.person_open != Some(ended.token) {
+                    return Err(codec::unexpected(message));
+                }
+                state.person_open = None;
+                Ok(ClientEvent::PersonEnded(ended))
+            }
             Some(c::Method::Progress) => {
                 let progress: Progress = codec::body(message, "params")?;
                 if progress.run != active.run || progress.target != active.target {
@@ -260,9 +284,11 @@ impl ControlEvents {
             }
             Some(c::Method::Finished) => {
                 let finished: Finished = codec::body(message, "params")?;
+                // No asking outlives its run (FX-ASK2): its end comes first.
                 if finished.run != active.run
                     || finished.target != active.target
                     || finished.directory != active.directory
+                    || state.person_open.is_some()
                 {
                     return Err(codec::unexpected(message));
                 }
@@ -272,6 +298,7 @@ impl ControlEvents {
                 state.monitored = false;
                 state.inspected = false;
                 state.halt_clocked = None;
+                state.person_last = 0;
                 Ok(ClientEvent::Finished(finished))
             }
             _ => Err(codec::unexpected(message)),

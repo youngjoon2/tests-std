@@ -150,6 +150,7 @@ pub fn pass_results() -> RunResults {
                 number: e.n,
                 source: e.source,
                 judgement,
+                answer: None,
             }),
             _ => None,
         })
@@ -204,6 +205,7 @@ fn view(
         frames: frames.into(),
         folder: folder.map(Arc::from),
         outcome: outcome.map(Arc::new),
+        person: None,
     }
 }
 

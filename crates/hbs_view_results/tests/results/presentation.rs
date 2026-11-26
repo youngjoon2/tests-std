@@ -35,6 +35,7 @@ fn tree_rows_name_stimulus_verification_and_the_clock_of_each_recorded_interval(
                     number: e.n,
                     source: e.source,
                     judgement,
+                    answer: None,
                 })
             }
             _ => None,

@@ -7,6 +7,7 @@ use hbs_schema::{Source, Verdict};
 use hbs_text::{ByteRange, Patch, TextDocument};
 use hbs_view_results::{LinkState, ResultsEvent, ResultsView};
 use hbs_workspace::EditMerge;
+mod fx_ask2;
 mod fx_clean;
 mod fx_meas2;
 mod fx_mrg2;
@@ -625,6 +626,7 @@ fn hand_iterations_and_absent_judgements_remain_distinct_from_attachment_faults(
                     number: e.n,
                     source: e.source,
                     judgement: j.clone(),
+                    answer: None,
                 }),
                 _ => None,
             })
@@ -718,6 +720,7 @@ fn two_files_keep_their_own_setup_test_evidence_and_teardown(cx: &mut TestAppCon
                 number: event.n,
                 source: event.source,
                 judgement: judgement.clone(),
+                answer: None,
             }),
             _ => None,
         })
@@ -783,6 +786,7 @@ fn suite_setup_and_teardown_surround_the_recorded_test_and_evidence(cx: &mut Tes
                 number: event.n,
                 source: event.source,
                 judgement: judgement.clone(),
+                answer: None,
             })
         })
         .collect();

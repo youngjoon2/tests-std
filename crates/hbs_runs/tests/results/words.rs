@@ -125,9 +125,47 @@ fn every_verdict_has_its_words_and_its_reason() {
             "Skipped (Required feature missing)",
             "건너뜀(필요한 기능 없음)",
         ),
+        // FX-ASK2: a person line without an answer, in ux 3's fixed words (before the package
+        // these read `이 버전이 모르는 값 no_operator`).
+        (
+            Verdict::Inconclusive(I::NoOperator),
+            "Indeterminate (No operator)",
+            "판정 불가(운영자 없음)",
+        ),
+        (
+            Verdict::Inconclusive(I::OperatorTimeout),
+            "Indeterminate (Operator did not answer in time)",
+            "판정 불가(운영자 응답 시간 넘김)",
+        ),
+        (
+            Verdict::NotEvaluated(N::NoOperator),
+            "Not evaluated (No operator)",
+            "미평가(운영자 없음)",
+        ),
+        (
+            Verdict::NotEvaluated(N::OperatorTimeout),
+            "Not evaluated (Operator did not answer in time)",
+            "미평가(운영자 응답 시간 넘김)",
+        ),
     ] {
         assert_eq!(verdict_text_in(English, verdict), english);
         assert_eq!(verdict_text_in(Korean, verdict), korean);
+    }
+    // FX-ASK2: the answers of a person line as values, the two without a person in ux 3's words.
+    use hbs_record::OperatorAnswer as A;
+    for (answer, english, korean) in [
+        (A::Yes, "Yes", "예"),
+        (A::No, "No", "아니오"),
+        (A::Confirmed, "Confirm", "확인"),
+        (A::NoOperator, "No operator", "운영자 없음"),
+        (
+            A::Timeout,
+            "Operator did not answer in time",
+            "운영자 응답 시간 넘김",
+        ),
+    ] {
+        assert_eq!(person_answer_text_in(English, answer), english);
+        assert_eq!(person_answer_text_in(Korean, answer), korean);
     }
     assert_eq!(
         aborted_by_stop_in(Korean, StopKind::SecondStop),

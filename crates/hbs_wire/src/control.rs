@@ -41,7 +41,7 @@ macro_rules! spelling_table {
     };
 }
 
-spelling_table!(Method, 29, {
+spelling_table!(Method, 32, {
     Initialize => "engine.initialize",
     Start => "run.start",
     Stop => "run.stop",
@@ -77,6 +77,11 @@ spelling_table!(Method, 29, {
     // FX-LIVE (fix round 1, F2): a halt's new inspection, at the same token, when what the engine
     // holds changed while it is held (a manual call or read).
     DebugInspection => "run.debug_inspection",
+    // FX-ASK2: a person line the engine asks the client's person, that person's answer, and the
+    // end of the asking.
+    PersonAsked => "run.person_asked",
+    PersonAnswer => "run.person_answer",
+    PersonEnded => "run.person_ended",
 });
 
 impl Method {
@@ -87,6 +92,8 @@ impl Method {
             | Self::BenchChanged
             | Self::DebugChanged
             | Self::DebugInspection
+            | Self::PersonAsked
+            | Self::PersonEnded
             | Self::MonitorChanged
             | Self::RunMonitorChanged => Direction::EngineToClient,
             _ => Direction::ClientToEngine,
@@ -104,6 +111,8 @@ impl Method {
             | Self::BenchChanged
             | Self::DebugChanged
             | Self::DebugInspection
+            | Self::PersonAsked
+            | Self::PersonEnded
             | Self::MonitorChanged
             | Self::RunMonitorChanged => MessageKind::Notification,
             _ => MessageKind::Request,
@@ -342,3 +351,6 @@ pub use monitor::*;
 
 mod debug;
 pub use debug::*;
+
+mod person;
+pub use person::*;

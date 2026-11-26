@@ -1,0 +1,19 @@
+uses supply main
+
+test Answered by a person
+  id answered
+  setup
+    main.set voltage=12V limit=2A
+    main.on
+  ask "Is the LED green?"
+  operator "Press the reset button"
+  main.off
+
+test Answered no
+  id refused
+  wait 100 ms
+  ask "Did the display light?"
+
+test Not answered in time
+  id late
+  ask "Is the fan running?"

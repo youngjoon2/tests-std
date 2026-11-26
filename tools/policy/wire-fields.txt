@@ -131,6 +131,13 @@ observers_omitted
 from_ns
 # FX-LIVE fix round 1 (the review's F2): the method of a halt's inspection again at its token.
 run.debug_inspection
+# FX-ASK2 (hbs_wire.md, a person line asked over the control channel): the three methods and the
+# distinctive member of the asking (`at_ns` and `until_ns` are listed above; `run`, `token`,
+# `line`, `step`, `text`, `clock` and `answer` are in wire-keys.txt or stay out of it).
+run.person_asked
+run.person_answer
+run.person_ended
+limit_ms
 
 # Stage 6 (contracts 41 and 42, S3-C decision 86.3, report-6 "requests to the lead"): ACP members,
 # methods and session update kinds, and the knowledge MCP and snapshot v2 members that are distinctive.

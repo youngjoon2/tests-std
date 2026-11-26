@@ -149,14 +149,35 @@ pub(crate) fn value(lang: hbs_ui::UiLanguage, v: &LineValue) -> String {
 }
 pub(crate) fn evidence(lang: hbs_ui::UiLanguage, e: &RecordedVerdict) -> String {
     let j = &e.judgement;
+    let event = hbs_ui::ui_format!(
+        lang,
+        "Event {} · {}",
+        "사건 {} · {}",
+        e.number,
+        source(lang, e.source)
+    );
+    // A judging line of mode `ask` (FX-ASK2): judged by the person's answer, which is its value,
+    // and its origin is `사람의 답` (ux 3), from the record's `ask` line. No device gave it.
+    if let Some(answer) = e.answer {
+        return [
+            event,
+            hbs_ui::ui_format!(
+                lang,
+                "Value {}",
+                "값 {}",
+                hbs_runs::person_answer_text_in(crate::model_language(lang), answer)
+            ),
+            hbs_ui::ui_format!(
+                lang,
+                "Origin {}",
+                "출처 {}",
+                hbs_schema::language::StatusWord::OperatorAnswer.label_with(lang.labels())
+            ),
+        ]
+        .join(" · ");
+    }
     let mut parts = vec![
-        hbs_ui::ui_format!(
-            lang,
-            "Event {} · {}",
-            "사건 {} · {}",
-            e.number,
-            source(lang, e.source)
-        ),
+        event,
         hbs_ui::ui_format!(
             lang,
             "Value {}",

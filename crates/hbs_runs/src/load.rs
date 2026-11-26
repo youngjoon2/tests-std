@@ -227,6 +227,7 @@ fn read_record(
     // The judging and measurement lines the line report reads (FX-MEAS2), as `hbs export`
     // gathers them.
     let mut lines = hbs_record::RecordLines::new();
+    let mut asking: Option<(hbs_schema::StepRef, hbs_record::OperatorAnswer)> = None;
     // A last line cut without its LF ends the fold instead of failing it (judgment D-11): the
     // whole lines before it are the result, which has no tail and so is incomplete.
     let folded = hbs_run_store::fold_run_to_torn(folder, |event| {
@@ -240,10 +241,16 @@ fn read_record(
                 manual_intervention |= e.is_intervention();
                 manual.push((event.n, event.source, e.clone()));
             }
+            // FX-ASK2: the answer an `ask` gave its judging line, which follows it.
+            EventBody::Ask(asked) => asking = Some((asked.step.clone(), asked.answer)),
             EventBody::Verdict(value) => verdicts.push(RecordedVerdict {
                 number: event.n,
                 source: event.source,
                 judgement: value.clone(),
+                answer: asking
+                    .take()
+                    .filter(|(step, _)| value.mode == hbs_record::Mode::Ask && *step == value.step)
+                    .map(|(_, answer)| answer),
             }),
             EventBody::EndState(channel) => end_states.push(RecordedEndState {
                 number: event.n,

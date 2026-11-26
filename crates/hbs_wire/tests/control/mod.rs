@@ -5,6 +5,7 @@ mod debug;
 mod live;
 mod masks;
 mod monitor;
+mod person;
 mod recover;
 mod start;
 
@@ -74,6 +75,10 @@ fn control_methods_and_targets_are_fixed_and_independent() {
                 Notification,
                 MessageClass::Normal
             ),
+            // FX-ASK2: a person asked, the person's answer, the asking's end.
+            ("run.person_asked", Up, Notification, MessageClass::Normal),
+            ("run.person_answer", Down, Request, MessageClass::Normal),
+            ("run.person_ended", Up, Notification, MessageClass::Normal),
         ]
     );
     for method in Method::ALL {

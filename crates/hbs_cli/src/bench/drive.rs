@@ -70,6 +70,9 @@ struct Drive<'a, 'e, 'w> {
     refused: bool,
     emergency: bool,
     record_error: Option<CliError>,
+    /// The end on the engine clock of the wait of the person line the client's person is asked
+    /// (FX-ASK2), while it is asked.
+    asked: Option<Nanos>,
 }
 pub(super) fn run(
     host: &mut Host<'_, '_>,
@@ -148,6 +151,7 @@ fn begin<'a, 'e, 'w>(
         refused: false,
         emergency: false,
         record_error: None,
+        asked: None,
     })
 }
 
@@ -172,6 +176,34 @@ impl Drive<'_, '_, '_> {
         }
         Ok(())
     }
+    /// FX-ASK2: the engine no longer asks the person line it asked (its wait ends at `asked` on
+    /// the engine clock, which is real here) once its wait is not the engine's outstanding one
+    /// any more (the line took an answer or reached its limit, or a stop, a pause, a lost port or
+    /// safing withdrew it), the debugger holds the run, or the run finished. The client is told
+    /// (`run.person_ended`).
+    fn person_watch(&mut self) {
+        let Some(until) = self.asked else {
+            return;
+        };
+        let held = self.engine.debug_position().is_some_and(|p| {
+            matches!(
+                p.state,
+                hbs_engine::DebugPhase::AtBreakpoint
+                    | hbs_engine::DebugPhase::Paused
+                    | hbs_engine::DebugPhase::AtFailure
+            )
+        });
+        if self.engine.is_finished() || held || self.engine.waiting_until() != Some(until) {
+            self.person_ended();
+        }
+    }
+    fn person_ended(&mut self) {
+        if self.asked.take().is_some()
+            && let Some(bridge) = self.run_bridge()
+        {
+            bridge.person_closed();
+        }
+    }
     fn route(&self, role: &Name) -> Result<&Route, CliError> {
         self.bound
             .routes
@@ -190,6 +222,7 @@ impl Drive<'_, '_, '_> {
             if let Some(effect) = self.effects.pop_front() {
                 if matches!(effect, Effect::Finished(_)) {
                     self.send_debug_position()?;
+                    self.person_watch();
                     if self.finish_round()? {
                         break;
                     }
@@ -199,6 +232,7 @@ impl Drive<'_, '_, '_> {
                 continue;
             }
             self.send_debug_position()?;
+            self.person_watch();
             if let Output::Live(live) = &mut self.host
                 && self.record_error.is_none()
                 && !self.emergency
@@ -343,7 +377,12 @@ impl Drive<'_, '_, '_> {
                             ) {
                                 live.shutdown = true;
                             }
-                            if signal != crate::run_bridge::Signal::Debug {
+                            // A debug control and a person's answer (FX-ASK2) are no stop.
+                            if !matches!(
+                                signal,
+                                crate::run_bridge::Signal::Debug
+                                    | crate::run_bridge::Signal::Person
+                            ) {
                                 live.invalidate_work();
                             }
                         }
@@ -677,6 +716,14 @@ impl Drive<'_, '_, '_> {
                     StreamRequest::Mark(stream),
                     now,
                 )?;
+            }
+            // A person line of a bench run of the engine mode (FX-ASK2): the client's person is
+            // asked (`run.person_asked`). The answer comes as a signal; the wait ends at its
+            // `until` on the engine clock, which the loop reads (`waiting_until`). The devices
+            // stay as they are meanwhile and the watchdogs are kept as before.
+            Effect::Person(request) if let Some(bridge) = self.run_bridge() => {
+                bridge.ask(&request, now, hbs_schema::ClockName::Engine);
+                self.asked = Some(request.until);
             }
             // A person line (FX-ASK1, `hbs_cli.md` 7.9): this host has no channel to a person
             // (a run of the command line, a run under a permit), so the answer is `none` at once.

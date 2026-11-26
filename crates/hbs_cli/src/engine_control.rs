@@ -1038,6 +1038,30 @@ fn serve(
                                 .err()
                                 .map(|(kind, detail)| reject(&server, id, kind, Some(detail)))
                         }
+                        // FX-ASK2: the client's person answers the asking open of the active
+                        // run, simulated or bench. The reply comes once the run worker gave the
+                        // engine the answer, or refused it.
+                        (Some(c::Method::PersonAnswer), Some(id)) => {
+                            let result = body::<c::PersonAnswer>(&message)
+                                .map_err(|_| {
+                                    (c::ErrorKind::InvalidRequest, "invalid_body".to_owned())
+                                })
+                                .and_then(|answer| {
+                                    active
+                                        .as_ref()
+                                        .ok_or_else(|| {
+                                            (
+                                                c::ErrorKind::InvalidRequest,
+                                                "no_person_asking".into(),
+                                            )
+                                        })?
+                                        .bridge
+                                        .request_person(id.clone(), answer)
+                                });
+                            result
+                                .err()
+                                .map(|(kind, detail)| reject(&server, id, kind, Some(detail)))
+                        }
                         (Some(c::Method::Stop), Some(id)) => match body::<c::Stop>(&message) {
                             Ok(stop)
                                 if active
@@ -1284,10 +1308,18 @@ fn serve(
             Ready::Run(Update::Monitor(batch)) => {
                 Some(notify(&server, c::Method::RunMonitorChanged, &*batch))
             }
-            Ready::Run(Update::DebugReply(id, result)) => Some(match result {
-                Ok(()) => respond(&server, &id, &c::StopRequested {}),
-                Err((kind, detail)) => reject(&server, &id, kind, Some(detail)),
-            }),
+            Ready::Run(Update::DebugReply(id, result) | Update::PersonReply(id, result)) => {
+                Some(match result {
+                    Ok(()) => respond(&server, &id, &c::StopRequested {}),
+                    Err((kind, detail)) => reject(&server, &id, kind, Some(detail)),
+                })
+            }
+            Ready::Run(Update::Person(asked)) => {
+                Some(notify(&server, c::Method::PersonAsked, &*asked))
+            }
+            Ready::Run(Update::PersonEnded(ended)) => {
+                Some(notify(&server, c::Method::PersonEnded, &ended))
+            }
             Ready::Run(Update::Progress(frames)) => {
                 let active = active
                     .as_mut()

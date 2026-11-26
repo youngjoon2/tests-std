@@ -828,6 +828,18 @@ fn end_early(
     host.tail()
 }
 
+/// Whether a debugger holds the run (at a breakpoint, paused, at a failure).
+fn suspended(engine: &Engine) -> bool {
+    engine.debug_position().is_some_and(|p| {
+        matches!(
+            p.state,
+            hbs_engine::DebugPhase::AtBreakpoint
+                | hbs_engine::DebugPhase::Paused
+                | hbs_engine::DebugPhase::AtFailure
+        )
+    })
+}
+
 /// The declaration of reading `member` of the type of `role`.
 fn reading<'r>(
     roles: &[PlanRole],
@@ -1041,10 +1053,11 @@ impl Drive<'_, '_, '_> {
     }
 
     /// The next exchange the engine gives. Between exchanges the engine may wait for no device:
-    /// a debugger suspended the run, or a code command's process runs (FR judgment D-8). The
-    /// virtual clock then stays at the last observed instant while the pipes are served: the
-    /// control pipe, the simulator's stream messages and its end, and the process, which the
-    /// real-time limit of its invocation bounds (`packs::command::host::PROCESS_LIMIT`).
+    /// a debugger suspended the run, a code command's process runs (FR judgment D-8), or the
+    /// client's person answers a person line (FX-ASK2). The virtual clock then stays at the last
+    /// observed instant while the pipes are served: the control pipe, the simulator's stream
+    /// messages and its end, and the process, which the real-time limit of its invocation bounds
+    /// (`packs::command::host::PROCESS_LIMIT`).
     fn next_effect(&mut self, mut effects: Vec<Effect>) -> Result<Effect, Stop> {
         enum Idle {
             Control(crate::run_bridge::Signal),
@@ -1064,17 +1077,12 @@ impl Drive<'_, '_, '_> {
                     .map_err(|e| self.stop(Failure::engine(e)))?;
                 continue;
             }
-            let suspended = self.engine.debug_position().is_some_and(|p| {
-                matches!(
-                    p.state,
-                    hbs_engine::DebugPhase::AtBreakpoint
-                        | hbs_engine::DebugPhase::Paused
-                        | hbs_engine::DebugPhase::AtFailure
-                )
-            });
             let bridge = self.host.bridge.clone();
-            let paused = suspended && bridge.is_some();
-            if !paused && !self.commands.active() {
+            let paused = suspended(self.engine) && bridge.is_some();
+            // A person line the client's person answers (FX-ASK2): the engine waits for no
+            // device, and the virtual clock stands while the person answers.
+            let asking = bridge.as_ref().is_some_and(|bridge| bridge.asking());
+            if !paused && !asking && !self.commands.active() {
                 return Err(self.stop(Failure::engine(EngineError::UnexpectedInput {
                     detail: "no exchange or debug pause after input".into(),
                 })));
@@ -1209,7 +1217,22 @@ impl Drive<'_, '_, '_> {
 
     /// The record lines and the attachment lines of `effects`, appended in order, and the
     /// terminal effect among them.
+    ///
+    /// A person line the engine asks the client's person (FX-ASK2) ends here when the engine no
+    /// longer asks: it gave another exchange (one at a time: an engine that asks gives none),
+    /// holds the run for the debugger, or finished. The bridge then tells the client
+    /// (`run.person_ended`); the answer the engine took ended it already.
     fn perform(&mut self, effects: Vec<Effect>) -> Result<Option<Effect>, Failure> {
+        let terminal = self.perform_effects(effects)?;
+        if let Some(bridge) = &self.host.bridge
+            && (terminal.is_some() || suspended(self.engine) || self.engine.is_finished())
+        {
+            bridge.person_closed();
+        }
+        Ok(terminal)
+    }
+
+    fn perform_effects(&mut self, effects: Vec<Effect>) -> Result<Option<Effect>, Failure> {
         let mut terminal = None;
         let was_failed = self.record_failure.is_some();
         for effect in effects {
@@ -1497,6 +1520,14 @@ impl Drive<'_, '_, '_> {
                     }
                     Waited::Lost { why, left } => self.lost(&why, left, written),
                 }
+            }
+            // A person line of a run of the engine mode (FX-ASK2): the client's person is asked
+            // (`run.person_asked`), and the engine waits for no device until the answer comes as
+            // a signal ([`Drive::next_effect`]). Virtual time does not run meanwhile; the client
+            // measures the limit in real time and answers `timeout` when it is reached.
+            Effect::Person(request) if let Some(bridge) = &self.host.bridge => {
+                bridge.ask(&request, self.now, self.clock);
+                return Ok(Driven::Effects(Vec::new()));
             }
             // A person line (FX-ASK1, `hbs_cli.md` 7.9): the command line has no channel to a
             // person, so the answer is `none` at once, at the engine's now. No virtual time runs.
