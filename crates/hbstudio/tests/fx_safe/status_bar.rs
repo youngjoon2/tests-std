@@ -119,7 +119,7 @@ async fn without_a_connection_the_status_bar_makes_the_ledgers_channels_safe(
 }
 
 /// The engine's answer confirming and clearing both channels of `desk3`.
-fn cleared() -> RecoveryReport {
+pub(super) fn cleared() -> RecoveryReport {
     let channel = |channel: &str, role: &str| RecoveredChannel {
         bench: "desk3".into(),
         device: "psu1".into(),

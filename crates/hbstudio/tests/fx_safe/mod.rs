@@ -10,7 +10,10 @@
 //! recovery` tests.
 //!
 //! - `status_bar`: the status bar's [안전 상태로] without a connection (package FX-SAFE2).
+//! - `settings`: the settings window's [안전 상태로] under the status bar's condition, and the
+//!   button of both windows while the ledger could not be read (package FX-SAFE3).
 
+mod settings;
 mod status_bar;
 
 use crate::support::{AppHarness, ScratchApp};

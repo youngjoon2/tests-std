@@ -201,6 +201,86 @@ fn a_connection_whose_engine_is_gone_does_not_hold_back_a_recovery(cx: &mut Test
     assert_eq!(b.safety_request_unavailable_in(english), None);
 }
 
+/// FX-SAFE3. Catches a [안전 상태로] not offered while the ledger could not be read (whether an
+/// earlier session left power on is then unknown), one offered before a read or for a read
+/// without channels, and a reason other than the ledger's for it: without a live connection a
+/// failed read is the reason, the words of `recovery_unavailable` in both languages, not
+/// `Disconnected`; a recovery that waits and a bench connected in a live session keep theirs.
+#[gpui::test]
+fn an_unread_ledger_offers_make_safe_off_with_the_ledgers_reason(cx: &mut TestAppContext) {
+    let port = BenchBarrier::default();
+    let station = cx.new(|cx| Station::new(None, cx));
+    station.update(cx, |s, cx| attach_bench(s, 8, port.clone(), cx));
+    let bench = |cx: &mut TestAppContext| station.read_with(cx, |s, _| s.snapshot().bench.clone());
+    let both = |text: Option<hbs_schema::language::LocalizedText>| {
+        text.map(|text| [text.english, text.korean])
+    };
+    let words = |english: &str, korean: &str| Some([english.to_owned(), korean.to_owned()]);
+    let disconnected = words("Disconnected", "연결 안 됨");
+    let unread = words(
+        "the energization ledger could not be read: EXAMPLE",
+        "통전 기록부를 읽지 못함: 예시",
+    );
+    let b = bench(cx);
+    assert!(!b.safety_offered());
+    assert_eq!(both(b.make_safe_unavailable()), disconnected);
+    let failed = LedgerReading::Failed(Arc::new(hbs_schema::human_text!("EXAMPLE", "예시")));
+    station.update(cx, |s, cx| s.note_ledger(failed.clone(), cx));
+    let b = bench(cx);
+    assert!(b.safety_offered());
+    assert_eq!(both(b.make_safe_unavailable()), unread);
+    assert_eq!(both(b.recovery_unavailable(None)), unread);
+    station.update(cx, |s, cx| s.note_ledger(read(&[]), cx));
+    let b = bench(cx);
+    assert!(!b.safety_offered());
+    assert_eq!(both(b.make_safe_unavailable()), disconnected);
+    station.update(cx, |s, cx| s.note_ledger(read(&asked().asked), cx));
+    let b = bench(cx);
+    assert!(b.safety_offered());
+    assert_eq!(b.make_safe_unavailable(), None);
+    station
+        .update(cx, |s, cx| {
+            s.request_bench(BenchRequest::Recover(asked()), cx)
+        })
+        .unwrap();
+    let Some(BenchCall::Recover(_, reply)) = port.next_call() else {
+        panic!("expected a recovery")
+    };
+    // A read that fails while the recovery waits: the wait is the reason.
+    station.update(cx, |s, cx| s.note_ledger(failed.clone(), cx));
+    let b = bench(cx);
+    assert!(b.safety_offered());
+    assert_eq!(
+        both(b.make_safe_unavailable()),
+        words("Awaiting engine response", "엔진 응답 대기")
+    );
+    reply.send(Ok(answer())).unwrap();
+    cx.run_until_parked();
+    assert_eq!(both(bench(cx).make_safe_unavailable()), unread);
+    station
+        .update(cx, |s, cx| {
+            s.request_bench(BenchRequest::Connect(super::files()), cx)
+        })
+        .unwrap();
+    let Some(BenchCall::Connect(_, reply)) = port.next_call() else {
+        panic!("expected connect")
+    };
+    reply
+        .send(Ok(super::observation(
+            17,
+            hbs_engine_client::BenchPhase::Armed,
+        )))
+        .unwrap();
+    cx.run_until_parked();
+    let b = bench(cx);
+    assert!(b.session_safety_available() && b.safety_offered());
+    assert_eq!(b.make_safe_unavailable(), None);
+    station.update(cx, |s, cx| s.end_session(cx)).unwrap();
+    let b = bench(cx);
+    assert_eq!(b.connection, Some(17));
+    assert_eq!(both(b.make_safe_unavailable()), unread);
+}
+
 /// FX-SAFE fix F1. Catches a recovery read as confirmed from `all_confirmed` alone: an answer
 /// that names none, or not all, of the channels asked for is not confirmed, and those channels
 /// are the unanswered ones, in the order asked.

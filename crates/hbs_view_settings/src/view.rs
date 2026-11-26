@@ -133,6 +133,9 @@ pub struct SettingsView {
     bench_style: (Icon, hbs_ui::StatusTone),
     /// Why the safety button cannot send now, in the window's language (FX-UI2 request 4).
     safety_reason: Option<SharedString>,
+    /// Whether the safety button is drawn: when the main window's status bar draws its own
+    /// (FX-SAFE3).
+    safety_drawn: bool,
     bench_focus: FocusHandle,
     services: SettingsServices,
     appearance: Entity<UiAppearance>,
@@ -215,7 +218,8 @@ fn fixed<T, E: std::fmt::Debug>(result: Result<T, E>, what: &str) -> T {
 }
 
 impl SettingsView {
-    /// The bench's state words; `None` hides the row.
+    /// The bench's state words; `None` draws none. The safety button beside them is drawn by
+    /// [`Self::set_safety_drawn`], with or without them (FX-SAFE3).
     pub fn set_bench_status(&mut self, status: Option<SharedString>, cx: &mut Context<Self>) {
         if self.bench_status != status {
             self.bench_status = status;
@@ -243,6 +247,23 @@ impl SettingsView {
             self.safety_reason = reason;
             cx.notify();
         }
+    }
+    /// Whether the window draws the safety button `안전 상태로`, with or without the bench's
+    /// state words: the assembly gives the main window's status bar's condition (a connected
+    /// bench, or something a press makes safe or cannot know without one; FX-SAFE3), so both
+    /// windows draw it at the same time. A press emits [`SettingsViewEvent::MakeSafe`]. When
+    /// it stops being drawn, focus on it goes to the search field (49.15 item 12). `false`
+    /// until a first call.
+    pub fn set_safety_drawn(&mut self, drawn: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.safety_drawn == drawn {
+            return;
+        }
+        self.safety_drawn = drawn;
+        if !drawn && self.bench_focus.is_focused(window) {
+            let search = self.search.read(cx).focus_handle(cx);
+            window.focus(&search, cx);
+        }
+        cx.notify();
     }
     /// A view over `services`, drawn with `appearance` (the settings window's own). It does
     /// not fail (plan G-7). The assembly builds it when it opens the settings window. It asks
@@ -388,6 +409,7 @@ impl SettingsView {
             bench_status: None,
             bench_style: (Icon::Info, hbs_ui::StatusTone::Info),
             safety_reason: None,
+            safety_drawn: false,
             bench_focus: focus_handle(0, cx),
             services,
             appearance,
@@ -1236,47 +1258,52 @@ impl Render for SettingsView {
             root = root.child(self.banner_element(index, banner, style, cx));
         }
         root = root.child(div().flex().flex_1().min_h_0().child(left).child(right));
-        if let Some(status) = &self.bench_status {
-            let (icon, tone) = &self.bench_style;
+        // The safety button when the status bar draws its own (FX-SAFE3), and the bench's state
+        // words when there are any; either can be there without the other.
+        let mut bench_row = None;
+        if self.safety_drawn {
             let weak = cx.weak_entity();
-            let label = status.clone();
-            root = root.child(
-                div()
-                    .flex()
-                    .child(
-                        Button::new(
-                            "settings-bench-safe",
-                            style.language.label("Make safe", "안전 상태로"),
-                            &self.bench_focus,
-                            self.appearance.clone(),
-                        )
-                        .unavailable(self.safety_reason.as_ref().map(|reason| {
-                            SharedString::from(hbs_ui::ui_format!(
-                                style.language,
-                                "Unavailable ({reason})",
-                                "쓸 수 없음({reason})"
-                            ))
-                        }))
-                        .on_activate(move |_, cx| {
-                            let _ = weak.update(cx, |_, cx| cx.emit(SettingsViewEvent::MakeSafe));
-                        }),
+            bench_row = Some(
+                div().flex().child(
+                    Button::new(
+                        "settings-bench-safe",
+                        style.language.label("Make safe", "안전 상태로"),
+                        &self.bench_focus,
+                        self.appearance.clone(),
                     )
-                    .child(
-                        div()
-                            .debug_selector(move || format!("bench-status-{label}"))
-                            .children(
-                                hbs_ui::StatusLabel::new(
-                                    status.clone(),
-                                    *icon,
-                                    *tone,
-                                    self.appearance.clone(),
-                                )
-                                .ok(),
-                            ),
-                    ),
+                    .unavailable(self.safety_reason.as_ref().map(|reason| {
+                        SharedString::from(hbs_ui::ui_format!(
+                            style.language,
+                            "Unavailable ({reason})",
+                            "쓸 수 없음({reason})"
+                        ))
+                    }))
+                    .on_activate(move |_, cx| {
+                        let _ = weak.update(cx, |_, cx| cx.emit(SettingsViewEvent::MakeSafe));
+                    }),
+                ),
             );
         }
-        root
+        if let Some(status) = &self.bench_status {
+            let (icon, tone) = &self.bench_style;
+            let label = status.clone();
+            bench_row = Some(
+                bench_row.unwrap_or_else(|| div().flex()).child(
+                    div()
+                        .debug_selector(move || format!("bench-status-{label}"))
+                        .children(
+                            hbs_ui::StatusLabel::new(
+                                status.clone(),
+                                *icon,
+                                *tone,
+                                self.appearance.clone(),
+                            )
+                            .ok(),
+                        ),
+                ),
+            );
+        }
+        root.children(bench_row)
     }
 }
 

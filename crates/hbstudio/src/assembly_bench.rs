@@ -321,10 +321,11 @@ impl Assembly {
             ),
         }
     }
-    /// The status bar button, Ctrl+Shift+F12 and the bench panel's button: a request that
-    /// cannot go is not dropped silently. The notice gives the reason the bench panel gives, and
-    /// when no engine session carries the request, that the devices are to be checked directly
-    /// (FR-UXB-5).
+    /// The status bar button, the settings window's, Ctrl+Shift+F12 and the bench panel's
+    /// button: a request that cannot go is not dropped silently. The notice gives the reason the
+    /// two windows' buttons are drawn off with (`make_safe_unavailable`: the bench panel's, or a
+    /// ledger that could not be read, FX-SAFE3), and when no engine session carries the
+    /// request, that the devices are to be checked directly (FR-UXB-5).
     pub(super) fn make_safe(&mut self, cx: &mut Context<Self>) {
         let snap = self.models.station.read(cx).snapshot();
         if snap.bench.session_safety_available() {
@@ -344,13 +345,13 @@ impl Assembly {
                     | hbs_station::BenchOperation::Recover
             )
         );
+        let reason = snap.bench.make_safe_unavailable();
         self.translated_notice(
             NoticeLevel::Warning,
             move |lang| {
-                let reason = snap
-                    .bench
-                    .safety_request_unavailable_in(crate::text::model_language(lang).labels())
-                    .unwrap_or_default();
+                let reason = reason.as_ref().map_or("", |reason| {
+                    lang.select(reason.english.as_str(), reason.korean.as_str())
+                });
                 let mut text = hbs_ui::ui_format!(
                     lang,
                     "Make safe · Unavailable ({reason})",
@@ -959,6 +960,31 @@ impl Assembly {
         if let Some(v) = &self.settings_view {
             v.update(cx, |v, cx| v.set_bench_status(status, cx));
         }
+        // The connected bench is one input of the status bar's [안전 상태로] (FX-SAFE3).
+        self.sync_settings_safety(cx);
+    }
+    /// The settings window draws [안전 상태로] when the main window's status bar does
+    /// (FX-SAFE3): by the two inputs the assembly gives the shell, the connected bench
+    /// (`set_connected_bench`, the close target kept here) or a button offered without one
+    /// (`set_safety_offered`: `BenchSnapshot::safety_offered`), the shell's own rule
+    /// (`hbs_shell.md` 「연결 없이 그리는 안전 단추」). Called after either input is given, so the
+    /// two windows end each change alike whichever of the station's handlers runs first.
+    pub(super) fn sync_settings_safety(&mut self, cx: &mut gpui::App) {
+        let (Some(view), Some(handle)) = (self.settings_view.clone(), self.settings_window) else {
+            return;
+        };
+        let drawn = self.bench.close_target.is_some()
+            || self
+                .models
+                .station
+                .read(cx)
+                .snapshot()
+                .bench
+                .safety_offered();
+        // `Err` when the settings window is gone: nothing is drawn there.
+        let _ = handle.update(cx, |_, window, cx| {
+            view.update(cx, |v, cx| v.set_safety_drawn(drawn, window, cx))
+        });
     }
     fn approval(&mut self, purpose: ApprovalPurpose, cx: &mut Context<Self>) {
         let Some(look) = self.main_appearance.clone() else {

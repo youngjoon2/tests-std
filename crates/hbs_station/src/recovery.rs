@@ -174,6 +174,35 @@ impl BenchSnapshot {
             _ => &[],
         }
     }
+    /// Whether the status bar's and the settings window's [안전 상태로] is drawn without a
+    /// connection (FX-SAFE2, FX-SAFE3): the last ledger read holds channels a press makes safe,
+    /// or the ledger could not be read, so whether an earlier session left power on is not
+    /// known (honesty rule 2: the button stays, off with [`Self::make_safe_unavailable`]'s
+    /// reason). Not before a first read, and not for a read without channels.
+    pub fn safety_offered(&self) -> bool {
+        match &self.ledger {
+            Some(LedgerReading::Read(channels)) => !channels.is_empty(),
+            Some(LedgerReading::Failed(_)) => true,
+            None => false,
+        }
+    }
+    /// Why a press of "안전 상태로" (the status bar's, the settings window's, Ctrl+Shift+F12)
+    /// would send nothing now, in both languages; `None` when it goes. It is
+    /// [`Self::safety_request_unavailable_in`]'s reason, except that without a live connection
+    /// a ledger that could not be read is the reason ([`Self::recovery_unavailable`]'s
+    /// `통전 기록부를 읽지 못함: <글>`, FX-SAFE3): no press can go past it.
+    pub fn make_safe_unavailable(&self) -> Option<LocalizedText> {
+        self.safety_request_unavailable_in(|english, _| english)?;
+        if let Some(failed @ Blocked::Failed(_)) = self.recovery_blocked(None) {
+            return Some(failed.text());
+        }
+        let [english, korean] = hbs_schema::language::Language::ALL
+            .map(|lang| self.safety_request_unavailable_in(lang.labels()));
+        Some(LocalizedText {
+            english: english?.to_owned(),
+            korean: korean?.to_owned(),
+        })
+    }
     /// Whether a press of "안전 상태로" goes to the connected bench (`bench.safe`).
     pub fn session_safety_available(&self) -> bool {
         self.session_safety_unavailable_in(|english, _| english)
