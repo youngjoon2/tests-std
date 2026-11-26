@@ -892,3 +892,4 @@ FX-ENG5(N, 엔진)는 FX-CLI5·FX-D26과 겹치지 않는 때에 띄운다.
 | 요청 2: 설명서 | 받는다 | FX-DOC5 |
 | 새 fixture `s9/operator/bench-person.transcript` | README 몫 | FX-DOC5 |
 | 소유자 확인: 줄의 끝 표시와 정보 아이콘 머리, 답 단추의 Tab 차례 | 소유자 화면 확인 목록 | BOARD |
+| FX-ASK3 수정 회차 1(97808645) | main a5e720f 병합, `hbs_engine.md` 17.8.1의 두 글을 나란히. 작업공간 짓기 통과. 받는다 | - |
