@@ -237,10 +237,10 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | 자리 | 주인 | 판 | 비교 | 읽는 쪽 |
 |---|---|---|---|---|
 | 제품 `conformance/common.vectors`, `conformance/supply@1.vectors`, `conformance/relay@1.vectors` | 계약 34c | `hbs-vectors 1` | 순서·값·필수 EOF·표준 근거·선언 멤버, 실제 바이트는 N6c | hbs_link, hbs_cli 시험 |
-| 제품 `templates/<이름>/{pack.toml,*.driver.toml}` 네 팩 | 계약 34c/35 | 매니페스트 version, `# hbs-descriptor 1` | 복호·타입·digest·선언한 표준 바이트, 모두 템플릿(미검증) | 적합성/CLI, 드라이버 |
+| 제품 `templates/<이름>/{pack.toml,*.driver.toml}` 네 팩(3단계. 지금은 여덟, 아래 「templates」) | 계약 34c/35 | 매니페스트 version, `# hbs-descriptor 1` | 복호·타입·digest·선언한 표준 바이트, 모두 템플릿(미검증) | 적합성/CLI, 드라이버 |
 | `s3/conformance/{malformed,wrong_sim}/` | 계약 34c | 각 pack version | 문법 거부 / 독립 쌍둥이와 값 불일치 | hbs_cli 시험, N6c/N6 |
 | `s3/conformance/refusals.cases` | 계약 34c | `hbs-conformance-refusals 1` | 거부 단계와 원인 | 같은 쪽 |
-| `s3/digests/conformance.txt` | 계약 34c | `hbs-conformance-digests 2` | 파일 SHA-256와 정렬된 pack 내용 해시. 판 2는 Modbus 국번의 출처를 바로잡은 기술 파일과 해당 팩의 해시 | hbs_cli 시험 |
+| `s3/digests/conformance.txt` | 계약 34c | `hbs-conformance-digests 2` | 파일 SHA-256와 정렬된 pack 내용 해시. 판 2는 Modbus 국번의 출처를 바로잡은 기술 파일과 해당 팩의 해시. 3단계 당시 네 팩의 바이트 기준으로 남았다 | 지금 읽는 시험은 없다. 지금 실리는 바이트의 기준은 아래 「templates」의 `s4/transport/templates.digests`다 |
 
 `templates`는 설치 팩 발견 자리 밖의 제품 데이터이며 `packs/std`/레지스트리 digest에 넣지 않는다. 표준과 지은 값의 경계, 독립 상대의 한계는 `docs/interfaces/conformance.md`다. 이 행은 s2 자료를 고치지 않는다.
 
@@ -269,7 +269,9 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 
 ### templates
 
-위 conformance 표의 네 제품 팩이다. 설치 templates/<이름>/은 발견 자리 밖이다. 규칙 1의 제품 데이터 덧붙임은 packs/std/뿐 아니라 templates/와 conformance/에도 적용한다. std와 기존 레지스트리 다이제스트에 섞지 않으며 파일 머리와 표의 근거·지은 값·템플릿(미검증) 표시를 보존한다.
+3단계에는 위 conformance 표의 네 제품 팩이었다. 설치 templates/<이름>/은 발견 자리 밖이다. 규칙 1의 제품 데이터 덧붙임은 packs/std/뿐 아니라 templates/와 conformance/에도 적용한다. std와 기존 레지스트리 다이제스트에 섞지 않으며 파일 머리와 표의 근거·지은 값·템플릿(미검증) 표시를 보존한다.
+
+지금 실리는 기술 파일 템플릿은 여덟 팩이다: `ascii_relay`, `hex_relay`, `hid_relay`, `modbus_relay`, `modbus_tcp_supply`, `scpi_serial_supply`, `scpi_supply`, `slcan_can`. 그 파일과 팩 다이제스트의 손 기준은 `fixtures/s4/transport/templates.digests`(`hbs-conformance-digests 3`)다: `file|<경로>|sha256:<값>` 27줄(`conformance/`의 벡터 여섯, `s3/conformance/`의 다섯, 템플릿 열여섯)과 `pack|<id>|sha256:<값>` 8줄. 판 3은 FX-CONF가 여덟째 `templates/modbus_tcp_supply`(`템플릿(미검증)`, std `supply@1`, Modbus TCP)의 두 파일과 팩을 더한 판이다. `hbs_cli`의 `tests/conformance_data/`가 판, 줄 수, 파일마다의 다이제스트를 보고, `hbs_driver_std`의 `tests/runtime/`이 팩 다이제스트를 찾아 쓴다. 표준과 지은 값의 경계는 `docs/interfaces/conformance.md` 6절이다.
 
 ### demo
 
@@ -280,6 +282,58 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 ### user
 
 `s3/user/packs/demo/0.1.0/`은 s2 팩의 세 파일 그대로, `0.2.0/`은 s3 팩의 네 파일 그대로다. 정확한 고정이 두 판 가운데 하나를 고르고, 프로젝트와 같은 바이트는 두 자리의 하나인 팩이며, 다른 바이트는 어느 쪽도 고르지 않는 충돌이다. 사용자 자리 복사본의 존재는 신뢰 허용을 뜻하지 않는다.
+
+## 7단계 (`fixtures/s7/`)
+
+7단계 꾸러미가 만든 폴더(`author`, `control`, `csv`, `diagnostics`, `export`)에 수정 꾸러미(FX-*)가 더한 폴더의 손 기준이다. 7단계 꾸러미가 만든 폴더의 절은 이 파일에 아직 없다. 절은 폴더 이름의 사전 차례다.
+
+### s7/d26 (FX-D26, 판정 99의 판단 D-26)
+
+벤치 호스트가 보호를 그룹 이름이 아니라 타입의 선언(`protects`)으로 고르는지 부르는 자리에서 보는 손 기준이다. 모두 손으로 썼다. `hbs_cli`의 `tests/bench_run/interactive/declared_groups.rs`가 프로젝트 팩으로 복사해 허용하고, 루프백 재생 상대로 연결한다. FX-PROF부터 `hbs_cli`의 `tests/fx_prof/bench.rs`도 이 팩을 회귀 프로젝트(`s8/multi_profile`)의 사본에 더해 고정하고 `rig.dut.toml`을 `rig_a`로 복사해 `hbs check --bench`를 돌린다: 드라이버의 그룹이 `guard`이면 한계 경고가 없고, `protection`이면 `warning[software-limit-only]` 한 줄이며 종료는 둘 다 0이다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `pack.toml` | UTF-8, LF | 프로젝트 팩 `example.guarded` 0.1.0: 타입 하나와 기술 파일 드라이버 `example.guarded`(TCP, 기술 파일 `psu.driver.toml`). 드라이버의 `groups`는 `["guard"]`이고, 시험의 둘째 경우가 `["protection"]`으로 바꾼다. 기술 파일은 시험이 아래 둘 가운데 그 그룹의 것을 `psu.driver.toml`로 복사한다(드라이버가 제공하지 않는 그룹의 멤버 템플릿은 팩 검사가 거부한다) |
+| `types/psu.type.toml` | 타입 파일 판 1, LF | `example.psu@1`(채널별): 안전 `off`, 레벨 `output`. 그룹 `guard`는 `protects = "hardware"`이고 `setpoint` 동작 `cap`(`confirmed_by = "guard_state"`). 그룹 `protection`은 선언이 없는 보통 그룹이고 `setpoint` 동작 `trim`(`confirmed_by = "trim_state"`). 쌍둥이는 완전성 규칙만 채운다 |
+| `guard.driver.toml` | 기술 파일, LF | 지어낸 ASCII 규약: `ID?`, `OFF`, `OUT?`, `CAP`. `cap`의 확인 읽기 `guard_state`는 선언하지 않는다(그래서 선언된 보호의 되읽기가 없다) |
+| `protection.driver.toml` | 기술 파일, LF | 같은 규약에서 `CAP` 대신 `TRIM`. `trim`의 확인 읽기 `trim_state`도 선언하지 않는다(이름으로 고르면 되읽기가 없는 보호가 된다) |
+| `rig.dut.toml` | UTF-8, LF | 역할 `main`(`example.psu`)이 레일 `vbat`을 댄다(그래서 하드웨어 보호가 없으면 소프트웨어 한계뿐 근거가 선다) |
+
+### s7/ends (FX-ENG4, 기록 판 2. FX-END, FX-ENG5, 기록 판 3)
+
+정지 밖의 끝이 남긴 돌지 않은 테스트(FX-ENG4), 끝 자체를 적는 줄 `run_end`(FX-END), 끝이 끊은 판정 줄과 뒤의 끝(FX-ENG5)의 손 기준이다. 모두 손으로 썼다. 다이제스트는 제품 코드 밖에서 SHA-256으로 해시했다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `make-safe.run.jsonl` | 기록 판 3, LF | 1단계 `s1/project/tests/no_verdict.hbt`(테스트 하나)를 `board_a`로 도는 시뮬레이션 실행에서 `wait`(7행) 중 "안전 상태로"가 온 기록: `run_end`(`safety_requested`, 7행), 테스트를 `stopped_on_error`로 떠남, 끝 안전화, 확인됨. 경로는 프로젝트 상대(타입 파일은 `*`). `hbs_wire`의 `tests/run_end_lines/`가 줄마다 왕복하고 접고 내보낸다 |
+| `make-safe.csv`, `make-safe.xml` | 내보내기 판 2, CSV는 CRLF | 그 기록의 내보내기: 테스트 `aborted`·`safety_requested`(검사 0), `[run]`의 `safety_requested` |
+| `ecu_a.dut.toml` | UTF-8, LF | `s2/example/duts/ecu_a.dut.toml`에서 `[identify]`의 기대값만 `0xEC0A0002`로 바꾼 것(모델은 `0xEC0A0001`을 둔다). `hbs_cli`의 `tests/fx_end/`가 예제 복사본의 프로필을 이것으로 바꿔 실제 시뮬레이터로 신원 불일치를 낸다 |
+| `identity-mismatch.csv`, `identity-mismatch.xml` | 내보내기 판 2, CSV는 CRLF | 그 실행(`s2_flash.hbt`)의 내보내기: `Flash and run` `aborted`·`identity_mismatch`(검사 0), `[run]`의 `identity_mismatch`. 경로는 프로젝트 상대, `dut_digest`는 이 `ecu_a.dut.toml`의 것 |
+| `port-lost.script` | `hbs-transcript 1 bundle B` | `s7/stop/two.hbt`를 `board_a`로 도는 `hbs run`의 재생 상대: `s3/control/stop_safe_sim.script`의 첫 요청들(초기화, 열기, 안전 계획, `set`, `setpoint`, `on`) 뒤에 `on`에 답하지 않고 `! exit 1`로 끝난다(포트 상실) |
+| `port-lost.csv`, `port-lost.xml` | 내보내기 판 2, CSV는 CRLF | 그 실행의 내보내기: 첫 테스트 `error`(이유 없음), 둘째 `not_evaluated`·`port_lost`, `[run]`의 `port_lost; main/1=unknown`. 경로를 받은 그대로인 절대 경로라 파일은 다이제스트다 |
+| `cut-lines.run.jsonl` | 기록 판 3, LF | 1단계 `s1/project/tests/pass.hbt`를 `board_a`로 도는 시뮬레이션 실행에서 `wait`(11행) 중 "안전 상태로"가 온 기록: `run_end`(`safety_requested`, 11행), 그 끝이 끊은 12행의 `expect`가 `not_evaluated(safety_requested)`, 테스트를 `stopped_on_error`로 떠남, 끝 안전화, 확인됨. 머리 뒤 1~22행은 1단계 기준 기록 `s1/runs/pass.run.jsonl`의 그 줄이다. 경로는 프로젝트 상대(타입 파일은 `*`). `hbs_wire`의 `tests/cut_lines/`가 줄마다 왕복하고 접고 내보낸다 |
+| `cut-lines.csv`, `cut-lines.xml` | 내보내기 판 2, CSV는 CRLF | 그 기록의 내보내기: 테스트 `aborted`·`safety_requested`(검사 2), `[run]`의 `safety_requested` |
+| `stop-then-make-safe.run.jsonl` | 기록 판 3, LF | 같은 실행에서 `wait`(11행) 중 사람의 첫 정지(`stop`, 11행)와 그 정지가 끊은 12행(`not_evaluated(stopped)`), 정리의 `main.off`(14행)에 답하는 동안 온 "안전 상태로"의 `run_end`(`safety_requested`, 14행, `teardown`), 테스트를 떠남, 끝 안전화. 머리와 1~22행은 `cut-lines`와 같다 |
+| `stop-then-make-safe.csv`, `stop-then-make-safe.xml` | 내보내기 판 2, CSV는 CRLF | 그 기록의 내보내기: 테스트 `aborted`·`stop`(검사 2), `[run]`의 `stop; safety_requested` |
+
+### s7/paths (FX-CLI5, 기록 판 3)
+
+머리 입력의 경로 종류(`path_kind`, `hbs_record.md` 「기록 판 3: 입력 경로의 종류」)의 손 기준이다. 모두 손으로 썼다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `paths.run.jsonl` | 기록 판 3, LF | 1단계 `s1/runs/nothing.run.jsonl`(머리와 꼬리)을 판 3으로 다시 쓴 것: 테스트·프로필·모델의 경로는 프로젝트 뿌리에서(`tests/nothing.hbt` 등, `from_root`), 타입 파일은 문서용 절대 경로 `C:\EXAMPLE\packs\std\types\supply.type.toml`을 받은 그대로(`as_received`). 다이제스트는 그 1단계 기록의 것이다(파일은 `s1/project`의 것). `run`과 `started_utc`는 문서용 값이다. `hbs_wire`의 `tests/path_kinds/`가 줄마다 왕복하고 접는다 |
+| `path-kind.cases` | `hbs-input-path-kind 1` | 판 1 기준 기록의 가린 머리를 이 판이 쓴 가린 머리로 견줄 때(`hbs_cli`의 `support::reissued_header`) 입력마다 더하는 가린 멤버: 입력 배열의 여는 글, 닫는 글, 입력 하나의 끝(앞과 뒤) |
+
+### s7/ports (FX-PORT, 기록 판 3)
+
+포트 상실이 끊은 판정 줄(`not_evaluated(port_lost)`, `hbs_record.md` 「포트 상실이 끊은 판정 줄」)의 손 기준이다. 모두 손으로 썼다: 판 1 기준의 머리에서 `record`만 3으로 바꾸고, `fault` `port_lost` 줄 뒤에 끊은 줄을 넣고, 그 뒤 줄의 `n`을 다시 매겼다. 넓힌 판 1 기준은 바이트를 바꾸지 않았다. 포트 상실 실행을 기준 기록과 견주는 시험(`hbs_engine`의 `replay`, `stage_two::scenarios`, `hbs_cli`의 `scenarios::peer`, `streams`)이 이것과 견준다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `sim_lost.run.jsonl` | 기록 판 3, LF | `s1/runs/sim_lost.run.jsonl`에 창의 9행(`expect`), 10행(`always`), 그 뒤 12행(`expect`)의 `not_evaluated(port_lost)`(n 8~10) |
+| `a_sim_lost.run.jsonl` | 기록 판 3, LF | `s2/runs/a_sim_lost.run.jsonl`의 머리(`record` 3) 아래 `sim_lost.run.jsonl`의 머리 뒤 줄 그대로. `hbs run`이 쓰는 기록(가린 머리) |
+| `stream_faults.run.jsonl` | 기록 판 3, LF | `s2/runs/stream_faults.run.jsonl`에 일곱째 step의 44행(`expect`)의 `not_evaluated(port_lost)`(n 47) |
 
 ### s7/stop (FX-STOP, 기록 판 2)
 
@@ -293,15 +347,31 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `debug-stop.csv`, `debug-stop.xml` | 같다 | 예제 `suite.hbt`를 `ecu_a`로, 실제 시뮬레이터의 디버그 Stop(17행 중단점): `Boot windows` `aborted`·`stop`, `Second profile only` 건너뜀 그대로, `Ignition glitch` `not_evaluated`·`stopped`. 경로는 프로젝트 상대(`tests/suite.hbt`) |
 | `record-version.cases` | `hbs-record-version 1` | 판 1 기준 기록의 머리를 이 판(FX-STOP 때 2, FX-GEN2부터 3)으로 견줄 때 바꾸는 한 멤버(`record`)의 앞과 뒤 |
 
-### s7/ports (FX-PORT, 기록 판 3)
+## 수정 꾸러미의 폴더 (`fixtures/s8/`)
 
-포트 상실이 끊은 판정 줄(`not_evaluated(port_lost)`, `hbs_record.md` 「포트 상실이 끊은 판정 줄」)의 손 기준이다. 모두 손으로 썼다: 판 1 기준의 머리에서 `record`만 3으로 바꾸고, `fault` `port_lost` 줄 뒤에 끊은 줄을 넣고, 그 뒤 줄의 `n`을 다시 매겼다. 넓힌 판 1 기준은 바이트를 바꾸지 않았다. 포트 상실 실행을 기준 기록과 견주는 시험(`hbs_engine`의 `replay`, `stage_two::scenarios`, `hbs_cli`의 `scenarios::peer`, `streams`)이 이것과 견준다.
+단계 계약이 아니라 수정 꾸러미가 만든 폴더다(처음은 FX-GEN). 절은 폴더 이름의 사전 차례다.
+
+### s8/multi_profile (FX-GEN, 판정 99)
+
+범용성 검토(GEN-V, GEN-X)의 시험 프로젝트를 회귀 fixture로 둔 것이다. 모두 손으로 썼다. `hbs_cli`의 `tests/fx_gen/`이 실제 `hbs.exe`와 실제 시뮬레이터로 테스트 파일 × DUT 프로필의 표를 돌리고(`fmt --check`, `check`, `plan`, `run --simulated`, `export`) 칸마다 손으로 쓴 기대와 견준다. 같은 프로젝트를 `hbs_cli`의 `tests/fx_meas/`(FX-MEAS: 다섯 보드에서 공통 테스트가 역할이 대는 레일을 읽고 줄 단위 내보내기에 그 경계가 실린다)와 `tests/fx_prof/`(FX-PROF: 프로필 축의 실행과 `hbs check --bench`), `hbs_workspace`의 `tests/derived/multi_profile.rs`, `tests/derived/fx_gen_w2.rs`, `tests/derived/fx_ui3.rs`, `tests/project_check/`, `tests/registry/drivers.rs`, `hbstudio`의 `tests/fx_prj/`도 읽는다. 바꿔 보는 변형의 파일은 아래 `s8/multi_profile_variants`다.
+
+| 파일 | 무엇 |
+|---|---|
+| `hbstudio.toml` | 프로젝트. 팩 `lab`을 `=0.1.0`으로 고정한다 |
+| `duts/nova_base.dut.toml`, `nova_a.dut.toml`, `nova_b.dut.toml`, `orion.dut.toml` | 프로필 사슬(`nova_a`·`nova_b` → `nova_base`)과 다른 보드 `orion`. 층마다 `procedures`, `[var]` 상속 |
+| `duts/nova.sim.toml`, `orion.sim.toml` | 두 보드의 시뮬레이션 모델 |
+| `duts/*.proc.hbt`, `duts/family.hbt`, `commands/common.hbt` | 절차 파일과 그 import |
+| `tests/*.hbt` | 표의 테스트 파일(목록 프로필, 보드마다의 한계, 0 아래의 값 `signed.hbt`, 모든 보드에서 일부러 실패하는 `negatives.hbt`, 코드 명령 `code.hbt`, 풀리지 않는 줄의 `broken.hbt` 등). 공통 테스트 `all_boards.hbt`의 `Soak without panic`은 보드의 레일을 `$dut.role.main.rail.min`으로 읽는다(FX-MEAS가 `nova_base`, `nova_b`, `orion`의 `var.rail_floor`를 지우고 이 참조로 바꿨다. 값은 모두 그 레일의 `min`과 같았다) |
+| `.hbstudio/packs/lab/` | 프로젝트 팩 `lab`: 타입 넷, 드라이버 기술 파일 하나, 명령 파일 셋(`commands/`), `host_only` 코드 명령 `lab.sample@1`(`sample.py`). 이 PC의 저장소가 `lab`을 허용하지 않으면 그 실행은 `code-host-unavailable`로 거부된다(기계 의존, S3-CS와 같은 종류). `tests/fx_gen/`의 `code` 칸 기대(`code-host-unavailable: lab.sample@1: the selected pack is not permitted to run`)는 실제 `hbs.exe`가 읽는 이 PC의 기계 저장소가 `lab`을 허용하지 않는다는 데 기댄다. 소유자가 이 PC에서 `lab`을 허용하면 그 실행은 명령을 띄우고 그 칸의 기대가 바뀐다(판정 「FX-SIMCMD의 요청에 대한 판정」의 기계 의존) |
+
+### s8/multi_profile_variants (FX-GEN, 판정 99)
+
+`s8/multi_profile`을 바꿔 보는 변형의 손 기준이다. 모두 손으로 썼다. 바이트는 LF이고 ASCII다. 시험이 프로젝트 사본의 같은 자리에 복사해 쓴다. 지운 보드의 변형은 파일이 없다: `hbs_cli`의 `tests/fx_gen/`이 사본에서 `nova_b`의 프로필과 절차 파일을 지운다.
 
 | 파일 | 판, 꼴 | 무엇 |
 |---|---|---|
-| `sim_lost.run.jsonl` | 기록 판 3, LF | `s1/runs/sim_lost.run.jsonl`에 창의 9행(`expect`), 10행(`always`), 그 뒤 12행(`expect`)의 `not_evaluated(port_lost)`(n 8~10) |
-| `a_sim_lost.run.jsonl` | 기록 판 3, LF | `s2/runs/a_sim_lost.run.jsonl`의 머리(`record` 3) 아래 `sim_lost.run.jsonl`의 머리 뒤 줄 그대로. `hbs run`이 쓰는 기록(가린 머리) |
-| `stream_faults.run.jsonl` | 기록 판 3, LF | `s2/runs/stream_faults.run.jsonl`에 일곱째 step의 44행(`expect`)의 `not_evaluated(port_lost)`(n 47) |
+| `added/duts/nova_c.dut.toml` | `schema = 1`, LF | 더한 보드 `nova_c`: `nova_base`를 잇고 `features = ["can_bus"]`라 물려받은 `nova_family`를 빠뜨린다(힌트 `features-dropped`, 판단 D-27). `hbs_cli`의 `tests/fx_gen/`(공통 파일을 돌리고 계열 전용 테스트는 건너뜀), `tests/fx_meas/`(다섯째 보드), `hbs_workspace`의 `tests/derived/multi_profile.rs`, `tests/derived/fx_gen_w2.rs`가 쓴다 |
+| `edited/commands/common.hbt` | UTF-8, LF | 한 번 고친 공통 그룹 `shutdown`(`wait 5 ms`를 더함). `hbs_cli`의 `tests/fx_gen/`이 모든 보드의 계획에 그 줄이 있고 모든 보드가 그대로 도는지 본다 |
 
 ### s8/procedure_layers (FX-GEN2, 기록 판 3)
 
@@ -314,27 +384,83 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `tests/layers.hbt` | UTF-8, LF | `call dut.boot`, `call dut.settle` |
 | `layers.run.jsonl` | 기록 판 3 | 고정 제품 자리(std 0.3.0, `product_unverified`)로 `leaf`를 도는 `hbs run --simulated`의 기록. 머리의 가릴 필드는 `*`(FX-CLI5부터 입력마다의 `path_kind`도 가린 `*`로 있다). 머리의 `procedure` 입력 셋(잎, 부모, 부모가 import한 파일)과 실행 입력 다이제스트(그 셋을 `procedure` 줄로)를 손으로 해시했다 |
 
-### s7/paths (FX-CLI5, 기록 판 3)
+## 수정 꾸러미의 폴더 (`fixtures/s9/`)
 
-머리 입력의 경로 종류(`path_kind`, `hbs_record.md` 「기록 판 3: 입력 경로의 종류」)의 손 기준이다. 모두 손으로 썼다.
+단계 계약이 아니라 수정 꾸러미가 만든 폴더다(처음은 FX-SIMCMD). 절은 폴더 이름의 사전 차례다.
+
+### s9/bench_wizard (FX-WIZ, FX-WIZ2, 판정 96 물결 3, FR-UXB-21)
+
+벤치 설정 마법사가 쓰는 두 파일의 손 기준이다(`hbs_view_bench.md` 38.2의 「FX-WIZ · 설정 마법사의 단계」). 모두 손으로 썼다: FX-WIZ가 기존 마법사 시험의 손 문자열을 파일로 옮겼다. 판 필드는 `schema = 1`이다. UTF-8, LF, 마지막 LF이고 ASCII다. 주소와 신원 값은 지어낸 것이다(`EXAMPLE0001`, `EXAMPLE_APPROVED`). `hbs_view_bench`의 `tests/setup/`(`wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery`)이 데모 팩으로 마법사의 단계를 지나 저장한 두 파일을 이것과 바이트로 견주고, 두 언어로 지은 바이트가 같은지도 본다. FX-WIZ2는 쓰기 함수(`BenchSetup::compose`)를 바꾸지 않았고, 같은 시험이 그대로 이 바이트와 견준다.
 
 | 파일 | 판, 꼴 | 무엇 |
 |---|---|---|
-| `paths.run.jsonl` | 기록 판 3, LF | 1단계 `s1/runs/nothing.run.jsonl`(머리와 꼬리)을 판 3으로 다시 쓴 것: 테스트·프로필·모델의 경로는 프로젝트 뿌리에서(`tests/nothing.hbt` 등, `from_root`), 타입 파일은 문서용 절대 경로 `C:\EXAMPLE\packs\std\types\supply.type.toml`을 받은 그대로(`as_received`). 다이제스트는 그 1단계 기록의 것이다(파일은 `s1/project`의 것). `run`과 `started_utc`는 문서용 값이다. `hbs_wire`의 `tests/path_kinds/`가 줄마다 왕복하고 접는다 |
-| `path-kind.cases` | `hbs-input-path-kind 1` | 판 1 기준 기록의 가린 머리를 이 판이 쓴 가린 머리로 견줄 때(`hbs_cli`의 `support::reissued_header`) 입력마다 더하는 가린 멤버: 입력 배열의 여는 글, 닫는 글, 입력 하나의 끝(앞과 뒤) |
+| `board.dut.toml` | `schema = 1`, LF | DUT 프로필 `board`: 역할 `cooler`(`demo.fan`)와 그 한계 종류 `speed`가 묶인 `[limit.speed_bound]`의 `max = "2500 rpm"` |
+| `desk.bench.toml` | `schema = 1`, LF | 벤치 `desk`: 장비 `fan`(드라이버 `demo.fan_ascii`, 탐색한 주소 `serial:usb=FFFF:0001:EXAMPLE0001`, 기대 신원 `serial = "EXAMPLE_APPROVED"`)과 배선 `cooler = "fan"` |
 
-### s8/multi_profile (FX-GEN, 판정 99)
+### s9/conformance (FX-CONF, 판정 99의 GEN-R-13, FX-FMT의 요청 1)
 
-범용성 검토(GEN-V, GEN-X)의 시험 프로젝트를 회귀 fixture로 둔 것이다. 모두 손으로 썼다. `hbs_cli`의 `tests/fx_gen/`이 실제 `hbs.exe`와 실제 시뮬레이터로 테스트 파일 × DUT 프로필의 표를 돌리고(`fmt --check`, `check`, `plan`, `run --simulated`, `export`) 칸마다 손으로 쓴 기대와 견준다. `hbs_workspace`의 `tests/derived/multi_profile.rs`도 읽는다.
+`hbs pack test`의 적합성 상대와 러너(`hbs_link`)가 `modbus_tcp` 프레이밍과 `reg` 자리를 읽고 쓰는 손 기준이다(`docs/interfaces/hbs_link.md` 「적합성 상대의 Modbus TCP와 레지스터」, `docs/interfaces/conformance.md` 5절). 모두 손으로 썼다: MBAP 머리와 PDU는 규격(MODBUS Messaging on TCP/IP Implementation Guide V1.0b 3.1.3, MODBUS Application Protocol V1.1b3 4.1과 7)에서 옮겼고, 기능 코드와 주소는 지어낸 것이다. 모두 UTF-8, LF, 마지막 LF다. 러너는 장비를 유닛 1로 연다(메모리 시험의 대표값이며 장비 기본값이 아니다). 그래서 프레임의 유닛은 1이고, 유닛 검사를 보는 `refused` 두 줄만 `ff`와 `00`이다. 실제 Modbus TCP 장비와 게이트웨이와의 동작은 실장비 미검증이다.
 
-| 파일 | 무엇 |
-|---|---|
-| `hbstudio.toml` | 프로젝트. 팩 `lab`을 `=0.1.0`으로 고정한다 |
-| `duts/nova_base.dut.toml`, `nova_a.dut.toml`, `nova_b.dut.toml`, `orion.dut.toml` | 프로필 사슬(`nova_a`·`nova_b` → `nova_base`)과 다른 보드 `orion`. 층마다 `procedures`, `[var]` 상속 |
-| `duts/nova.sim.toml`, `orion.sim.toml` | 두 보드의 시뮬레이션 모델 |
-| `duts/*.proc.hbt`, `duts/family.hbt`, `commands/common.hbt` | 절차 파일과 그 import |
-| `tests/*.hbt` | 표의 테스트 파일(목록 프로필, 보드마다의 한계, 0 아래의 값 `signed.hbt`, 모든 보드에서 일부러 실패하는 `negatives.hbt`, 코드 명령 `code.hbt`, 풀리지 않는 줄의 `broken.hbt` 등) |
-| `.hbstudio/packs/lab/` | 프로젝트 팩 `lab`: 타입 넷, 드라이버 기술 파일 하나, 명령 파일 셋(`commands/`), `host_only` 코드 명령 `lab.sample@1`(`sample.py`). 이 PC의 저장소가 `lab`을 허용하지 않으면 그 실행은 `code-host-unavailable`로 거부된다(기계 의존, S3-CS와 같은 종류) |
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `peer.cases` | `hbs-conformance-modbus-peer 1` | 바이트 상대의 손 프레임: 연 장비 하나의 교환 넷(번호 1~4), 다시 연 뒤의 교환 하나(번호는 1부터 다시, 선언 상태는 남음), 넷째 교환 뒤 다섯째 요청을 거부하는 줄 열둘(트랜잭션 번호, 프로토콜, 길이, 유닛, 짧은 머리, PDU, 규칙), 러너가 붙잡은 답에서 짓는 잘못된 답 다섯(`another_transaction` 둘, `exception` 둘, `malformed` 하나). `hbs_link`의 `tests/conformance_peer/modbus.rs`와 `tests/conformance_process/mod.rs`가 읽는다 |
+| `tcp-twin.transcript` | `hbs-transcript 1` | 독립 쌍둥이의 재생: 인사, 열기, `state` 읽기 하나(`open`) |
+| `tcp-another.transcript`, `tcp-exception.transcript` | 같다 | 규칙을 지키는 재생 드라이버: 다른 트랜잭션의 답을 원문과 함께 `outcome_unknown`으로 내고 다음 교환을 쓰기 전에 거부함, 예외 답을 장비의 거부(`rejected`)로 내고 다음 교환이 자기 답을 읽음 |
+| `tcp-another-kept.transcript`, `tcp-exception-unknown.transcript`, `tcp-exception-lost.transcript` | 같다 | 규칙을 어기는 재생 드라이버: 다른 트랜잭션의 답 뒤에도 대응을 지킴, 예외 답을 `outcome_unknown`으로 냄, 예외 답 뒤 대응을 잃음 |
+
+대화록 여섯은 `hbs_link`의 `tests/conformance_process/mod.rs`(`the_answer_to_another_transaction_must_lose_the_association`, `an_exception_reply_must_be_the_devices_refusal_and_keep_the_association`)가 읽는다. 대화록의 요청 줄은 문서이고 일지와 견주지 않는다: 시험은 상대가 드라이버에 넣은 바이트를 손 값과 견준다. 첫 회차에 둔 `template.digests`는 수정 회차 1에서 지웠다. 새 템플릿 `templates/modbus_tcp_supply`의 다이제스트는 `fixtures/s4/transport/templates.digests` 판 3에 있다(3단계 절의 「templates」).
+
+### s9/measurements (FX-MEAS, 판정 99의 GEN-R-17, GEN-V-09)
+
+줄 단위 내보내기(`hbs export --format csv-lines`, `hbs_record.md` 「줄 단위 내보내기 판 1」)와 역할이 대는 레일의 참조(`$dut.role.<역할>.rail.<필드>`)의 손 기준이다. 모두 손으로 썼다. 줄 단위 보고는 CRLF라 손 바이트를 파일이 아니라 `hbs_record::fixtures`의 상수(`LINES_RAILS`)로 썼다. 아래 두 파일은 UTF-8, LF, 마지막 LF다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `rails.hbt` | UTF-8, LF | `uses supply main`, 파일 준비(`set`, `on`, 판정 줄 `expect main.output == on`)와 정리(`off`), 테스트 `Rail and measurements`(`id rails`): `let floor = main.current`, `$dut.role.main.rail.min .. $dut.role.main.rail.max`의 범위, 쓴 상한, 허용 오차(`12 V +- 5 %`), `$floor` 경계, 실패하는 범위(`1 A .. 2 A`)와 그 뒤의 미평가 줄 |
+| `rails.run.jsonl` | 기록 판 3, LF | `rails.hbt`를 1단계 `board_a`(`s1/project/duts/board_a.dut.toml`, `board_a.sim.toml`)로 도는 시뮬레이션 실행의 기록. 머리의 경로는 손으로 적은 `tests/rails.hbt`, `duts/board_a.*`(타입 파일은 `*`)이고 `input_digest`는 가짜(`sha256:000…0`)다. 내보내기는 이 값들을 읽지 않는다 |
+
+`hbs_cli`의 `tests/fx_meas/`가 실제 `hbs.exe`로 이 기록의 `export --format csv-lines`를 `LINES_RAILS`와 바이트로 견주고(`--lang` 없음, `en`, `ko`), `rails.hbt`를 `board_a`로 실제로 돌린 실행의 보고도 `LINES_RAILS`와 같음을 본다(손 기록이 엔진이 쓰는 기록이라는 확인).
+
+### s9/new_project (FX-NEWPRJ, 판정 96 물결 3, FR-GAP-3)
+
+새 프로젝트 마법사가 쓰는 파일의 손 기준이다(`hbs_workspace.md` 27.3.2). 모두 손으로 썼다. 경우는 수용 기준 1의 것이다: DUT 프로필 `board`, std `supply@1`의 역할 `main`과 `aux`, `main`의 한계 `voltage`를 `9 V` .. `16 V`로 친 것. `hbs_workspace`의 `tests/new_project/`와 `hbstudio`의 `tests/fx_newprj/`가 쓴 바이트를 견준다. 판 필드는 각 형식의 것이다(`schema = 1`. 테스트 파일은 `hbt` 줄이 없어 판 1).
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `hbstudio.toml` | UTF-8, LF | `[type]`의 `supply = 1` 하나 |
+| `board.dut.toml` | UTF-8, LF | `sim = "board.sim.toml"`, 역할 둘(`main`은 `[role.main.limits]`의 `voltage = "main_voltage"`), `[limit.main_voltage]`의 `min = "9 V"`, `max = "16 V"` |
+| `board.sim.toml` | UTF-8, LF | `schema = 1` 한 줄: 규칙 없는 모델 |
+| `start.hbt` | UTF-8, LF | 시작 테스트 `Safe state`: 역할마다 타입의 안전 동작(`off`)과 확인 조건(`expect <역할>.output == off`) |
+| `.gitignore` | UTF-8, LF | `.hbstudio/runs/` 한 줄(설계 7장, 예제와 같다). 이 폴더에 둔 이 파일이 git에 거르는 것은 없는 폴더 `.hbstudio/runs/`뿐이다 |
+| `.editorconfig` | UTF-8, LF | `[*.hbt]`의 `indent_style = space`, `indent_size = 2`(설계 6.2, 6.10) |
+
+### s9/register (FX-FMT, 판정 99의 GEN-R-13)
+
+레지스터 형식 `reg`(`docs/interfaces/hbs_bench.md` 32.3.1)와 프레이밍 `modbus_tcp`(32.5.1)의 손 기준이다. 모두 손으로 썼다: 바이트는 규격의 머리 표와 정수의 손 계산에서 옮겼고 시험 대상 코덱이 낸 것을 쓰지 않았다. 레지스터 주소와 값은 지어낸 것이고 실장비 값은 없다. 모두 UTF-8, LF, 마지막 LF다. FX-CONF(정수 레지스터 자리, 적합성 상대의 Modbus TCP와 레지스터)가 `formats.cases`를 판 2로 올리고, `integers.cases`를 더하고, `pack/supply.driver.toml`에 적합성 상대의 `[sim]`을 더했다(`pack.digest`는 다시 셌다). 적합성 상대 자신의 손 기준은 위 `s9/conformance`다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `formats.cases` | `hbs-register-formats 2` | `ok` 줄은 받는 꼴(형, 바이트 차례, 워드 차례, 배율, 단위, 자릿수), `int` 줄은 배율 없는 정수 레지스터의 형과 두 차례, `bad` 줄은 모순이나 빠진 선언마다 하나의 진단 종류. 판 2(FX-CONF)에서 `int` 줄을 더하고 `reg(s16,msb_first)`의 key-missing 줄을 뺐다: 배율 없는 `reg`는 정수 레지스터이고, 양 자리에 쓰면 순수 층이 아니라 결합 층의 template-type이다. `hbs_bench`의 `tests/descriptors/registers.rs`가 읽는다 |
+| `values.cases` | `hbs-register-values 1` | 부호 있는 16·32·64비트와 부호 없는 값, 네 바이트·워드 차례, 배율 0.01 V·0.1 A·10 mV·0.5 degC의 보내기·받기 바이트, 범위·배율·단위 밖의 거부, 폭이 다른 답. `hbs_driver_std`의 `tests/codecs/registers.rs`가 읽는다. 적합성 상대의 레지스터 철자도 이 바이트와 견준다(`hbs_link`의 `tests/conformance_peer/modbus.rs`) |
+| `integers.cases` | `hbs-register-integers 1` | 정수 레지스터(배율 없는 `reg`)의 손 바이트: `both` 22줄(s8~s64의 음수와 경계, 바이트·워드 차례의 네 조합, 부호 없는 최댓값), `refuse` 10줄(형의 범위 밖, 바이트를 짓기 전에 거부), `width` 4줄(폭이 다른 답의 거부). `hbs_driver_std`의 `tests/codecs/registers.rs`와 `hbs_link`의 `tests/conformance_peer/modbus.rs`가 읽는다 |
+| `mbap.cases` | `hbs-modbus-tcp-frames 1` | MBAP 머리를 붙이고 번호를 매긴 요청, 답의 본문, 예외 응답, 머리 필드마다 어긋난 답의 거부. `hbs_driver_std`의 `tests/codecs/modbus_tcp.rs`가 읽는다. 적합성 상대의 MBAP 프레임도 이것과 견준다(`hbs_link`의 `tests/conformance_peer/modbus.rs`) |
+| `pack/pack.toml`, `pack/supply.driver.toml` | 매니페스트 0.1.0, `# hbs-descriptor 1` | 시험 팩 `example.register_supply`: std `supply@1`을 지어낸 레지스터 지도의 Modbus TCP 기술 파일로 구현한다(16비트 0.01 V, 워드 차례가 다른 32비트 0.1 A 둘). 신원 질의는 모델 코드 레지스터의 고정 답이다. FX-CONF가 기술 파일에 적합성 상대의 `[sim]`(쓴 레지스터 토큰을 그대로 지니고, 켜진 동안만 전압, 전류 0인 이상 무부하 모델)과 머리 주석 세 줄을 더했다. 드라이버가 보내고 받는 바이트는 그대로다. `hbs_driver_std`의 `tests/codecs/registers.rs`(기술 파일의 바이너리 템플릿에 놓인 레지스터)와 `tests/runtime/`, `hbs_cli`의 `tests/fx_conf/`(`hbs pack test`가 실제 제품 드라이버와 독립 시뮬레이터에 대어 모든 능력 `자기 시뮬레이션과 일치`로 통과. 실장비 검증이 아니다)가 쓴다 |
+| `pack.digest` | `hbs-driver-digests 1` | 두 파일과 팩의 SHA-256. 파일은 `Get-FileHash`, 팩은 정렬한 `file <경로> sha256:<값>` 두 줄(끝 LF)을 메모리에서 `Get-FileHash -InputStream`과 .NET `SHA256`으로 따로 셌다. FX-CONF의 `[sim]` 뒤에 같은 방법으로 다시 셌다(판은 1 그대로). `hbs_driver_std`의 `tests/runtime/`이 읽는다 |
+| `session.lines` | `hbs-register-session 1` | 그 팩을 127.0.0.1 루프백 상대에 붙인 세션: 프로토콜 글 조각과, 상대가 받을 여섯 요청과 쓸 답. 첫 요청은 열기의 신원 질의(번호 1)이고 다섯째 답은 다른 트랜잭션 번호다. `hbs_driver_std`의 `tests/runtime/modbus_tcp.rs`가 읽는다 |
+| `replies.lines` | `hbs-register-replies 1` | 같은 팩의 세션 셋: 템플릿보다 짧은 9바이트 예외 응답, 그 뒤의 정상 답, 길이 필드 0·1·255인 답과 그때 받은 머리 6바이트. 같은 시험 파일이 읽는다 |
+
+### s9/safe (FX-SAFE, 판정 96 물결 3, FR-GAP-12)
+
+연결 없이 안전 상태로(`bench.recover`, `hbs_wire.md` 29.1)의 손 기준이다. 모두 손으로 썼다. 주소는 문서용(192.0.2.0/24), 세션은 `EXAMPLE_SESSION`과 `EXAMPLE_LATER`다. `hbs_wire`의 `tests/control/recover.rs`, `hbs_engine_client`의 `tests/bench`, `hbs_view_bench`의 `tests/panel/fx_safe.rs`(`energize.json`), `hbstudio`의 `tests/fx_safe/`가 읽는다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `recover.transcript` | `hbs-transcript 1`(heartbeat aside) | 벤치 제어 악수, `bench.recover` 하나(벤치 경로는 `*`)와 그 답: 벤치 `desk3`의 `psu1 output 1 main` 확인·정산, `2 aux` 실패. 그 뒤 shutdown |
+| `recover-lost.script` | 같다 | 같은 악수와 `bench.recover` 뒤 답 없이 `! exit 1`(답을 잃음) |
+| `recover-after-discover.transcript` | 같다 | 같은 악수, 먼저 보낸 `bench.discover`(`rigol.dp800`, `tcp`)와 빈 답, 그 뒤에 간 `bench.recover`와 `recover.transcript`의 답, shutdown(수정 회차 1의 F4: 다른 벤치 요청 뒤에서 기다린 복구) |
+| `recovery.lines` | `hbs-lines 1 control` | 요청 하나(한글과 공백이 든 경로), 답 셋(빈 답, 안전 동작 없는 채널과 두 언어 까닭·버스 둘·장애, 지령됨·정산·어댑터 까닭과 모르는 outcome `future_outcome`), 거부되는 꼴 둘(`reason` 없는 장애, 빈 경로의 요청) |
+| `energize.json` | PC 저장 판 1 | 통전 기록부: 벤치 `desk3`(예제 `s2/example/benches/desk3.bench.toml`의 이름)의 `psu1 output` 채널 1(`main`)과 2(`aux`) |
+| `energize-after.json` | 같다 | 엔진이 채널 1을 확인해 지운 뒤의 기록부: 채널 2와, 그 사이 다른 세션(`EXAMPLE_LATER`)이 남긴 벤치 `lab2`의 `psu9 output` 채널 1(`main`, 192.0.2.11). 답으로 센 기록부(채널 2만)와 다르다(수정 회차 1의 F3) |
 
 ### s9/sim_command (FX-SIMCMD, 판정 96의 D-8)
 
@@ -374,72 +500,3 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `tests/ask.hbt` | UTF-8, LF | 테스트 셋: 버전을 묻고 답을 기다림, 두 번 묻고 두 번 답을 기다림, CAN 진단 요청과 응답 프레임. `board`에서 모두 통과, `mute`에서 답을 기다리는 창마다 실패 |
 | `duts/std_load.dut.toml`, `duts/std_load.sim.toml` | UTF-8, LF | FX-STD7: 역할 `main`(std `supply`) 하나의 프로필과, 전원이 켜지면 150 mA를 모는 모델(조건은 출력뿐) |
 | `tests/std_limit.hbt` | UTF-8, LF | FX-STD7: 테스트 셋: 1 A 제한에서 부하와 설정 전압(통과), 100 mA 제한에서 부하를 기대함(실패: 전류의 읽기 줄이 `0.1 A`), 100 mA 제한의 전압(값 없음, 그 읽기는 결과 모름이고 줄은 오류). std에는 `mode`가 없다 |
-
-### s9/new_project (FX-NEWPRJ, 판정 96 물결 3, FR-GAP-3)
-
-새 프로젝트 마법사가 쓰는 파일의 손 기준이다(`hbs_workspace.md` 27.3.2). 모두 손으로 썼다. 경우는 수용 기준 1의 것이다: DUT 프로필 `board`, std `supply@1`의 역할 `main`과 `aux`, `main`의 한계 `voltage`를 `9 V` .. `16 V`로 친 것. `hbs_workspace`의 `tests/new_project/`와 `hbstudio`의 `tests/fx_newprj/`가 쓴 바이트를 견준다. 판 필드는 각 형식의 것이다(`schema = 1`. 테스트 파일은 `hbt` 줄이 없어 판 1).
-
-| 파일 | 판, 꼴 | 무엇 |
-|---|---|---|
-| `hbstudio.toml` | UTF-8, LF | `[type]`의 `supply = 1` 하나 |
-| `board.dut.toml` | UTF-8, LF | `sim = "board.sim.toml"`, 역할 둘(`main`은 `[role.main.limits]`의 `voltage = "main_voltage"`), `[limit.main_voltage]`의 `min = "9 V"`, `max = "16 V"` |
-| `board.sim.toml` | UTF-8, LF | `schema = 1` 한 줄: 규칙 없는 모델 |
-| `start.hbt` | UTF-8, LF | 시작 테스트 `Safe state`: 역할마다 타입의 안전 동작(`off`)과 확인 조건(`expect <역할>.output == off`) |
-| `.gitignore` | UTF-8, LF | `.hbstudio/runs/` 한 줄(설계 7장, 예제와 같다). 이 폴더에 둔 이 파일이 git에 거르는 것은 없는 폴더 `.hbstudio/runs/`뿐이다 |
-| `.editorconfig` | UTF-8, LF | `[*.hbt]`의 `indent_style = space`, `indent_size = 2`(설계 6.2, 6.10) |
-
-### s9/safe (FX-SAFE, 판정 96 물결 3, FR-GAP-12)
-
-연결 없이 안전 상태로(`bench.recover`, `hbs_wire.md` 29.1)의 손 기준이다. 모두 손으로 썼다. 주소는 문서용(192.0.2.0/24), 세션은 `EXAMPLE_SESSION`과 `EXAMPLE_LATER`다. `hbs_wire`의 `tests/control/recover.rs`, `hbs_engine_client`의 `tests/bench`, `hbs_view_bench`의 `tests/panel/fx_safe.rs`(`energize.json`), `hbstudio`의 `tests/fx_safe/`가 읽는다.
-
-| 파일 | 판, 꼴 | 무엇 |
-|---|---|---|
-| `recover.transcript` | `hbs-transcript 1`(heartbeat aside) | 벤치 제어 악수, `bench.recover` 하나(벤치 경로는 `*`)와 그 답: 벤치 `desk3`의 `psu1 output 1 main` 확인·정산, `2 aux` 실패. 그 뒤 shutdown |
-| `recover-lost.script` | 같다 | 같은 악수와 `bench.recover` 뒤 답 없이 `! exit 1`(답을 잃음) |
-| `recover-after-discover.transcript` | 같다 | 같은 악수, 먼저 보낸 `bench.discover`(`rigol.dp800`, `tcp`)와 빈 답, 그 뒤에 간 `bench.recover`와 `recover.transcript`의 답, shutdown(수정 회차 1의 F4: 다른 벤치 요청 뒤에서 기다린 복구) |
-| `recovery.lines` | `hbs-lines 1 control` | 요청 하나(한글과 공백이 든 경로), 답 셋(빈 답, 안전 동작 없는 채널과 두 언어 까닭·버스 둘·장애, 지령됨·정산·어댑터 까닭과 모르는 outcome `future_outcome`), 거부되는 꼴 둘(`reason` 없는 장애, 빈 경로의 요청) |
-| `energize.json` | PC 저장 판 1 | 통전 기록부: 벤치 `desk3`(예제 `s2/example/benches/desk3.bench.toml`의 이름)의 `psu1 output` 채널 1(`main`)과 2(`aux`) |
-| `energize-after.json` | 같다 | 엔진이 채널 1을 확인해 지운 뒤의 기록부: 채널 2와, 그 사이 다른 세션(`EXAMPLE_LATER`)이 남긴 벤치 `lab2`의 `psu9 output` 채널 1(`main`, 192.0.2.11). 답으로 센 기록부(채널 2만)와 다르다(수정 회차 1의 F3) |
-
-### s9/register (FX-FMT, 판정 99의 GEN-R-13)
-
-레지스터 형식 `reg`(`docs/interfaces/hbs_bench.md` 32.3.1)와 프레이밍 `modbus_tcp`(32.5.1)의 손 기준이다. 모두 손으로 썼다: 바이트는 규격의 머리 표와 정수의 손 계산에서 옮겼고 시험 대상 코덱이 낸 것을 쓰지 않았다. 레지스터 주소와 값은 지어낸 것이고 실장비 값은 없다. 모두 UTF-8, LF, 마지막 LF다.
-
-| 파일 | 판, 꼴 | 무엇 |
-|---|---|---|
-| `formats.cases` | `hbs-register-formats 1` | `ok` 줄은 받는 꼴(형, 바이트 차례, 워드 차례, 배율, 단위, 자릿수), `bad` 줄은 모순이나 빠진 선언마다 하나의 진단 종류. `hbs_bench`의 `tests/descriptors/registers.rs`가 읽는다 |
-| `values.cases` | `hbs-register-values 1` | 부호 있는 16·32·64비트와 부호 없는 값, 네 바이트·워드 차례, 배율 0.01 V·0.1 A·10 mV·0.5 degC의 보내기·받기 바이트, 범위·배율·단위 밖의 거부, 폭이 다른 답. `hbs_driver_std`의 `tests/codecs/registers.rs`가 읽는다 |
-| `mbap.cases` | `hbs-modbus-tcp-frames 1` | MBAP 머리를 붙이고 번호를 매긴 요청, 답의 본문, 예외 응답, 머리 필드마다 어긋난 답의 거부. `tests/codecs/modbus_tcp.rs`가 읽는다 |
-| `pack/pack.toml`, `pack/supply.driver.toml` | 매니페스트 0.1.0, `# hbs-descriptor 1` | 시험 팩 `example.register_supply`: std `supply@1`을 지어낸 레지스터 지도의 Modbus TCP 기술 파일로 구현한다(16비트 0.01 V, 워드 차례가 다른 32비트 0.1 A 둘). 신원 질의는 모델 코드 레지스터의 고정 답이다 |
-| `pack.digest` | `hbs-driver-digests 1` | 두 파일과 팩의 SHA-256. 파일은 `Get-FileHash`, 팩은 정렬한 `file <경로> sha256:<값>` 두 줄(끝 LF)을 메모리에서 `Get-FileHash -InputStream`과 .NET `SHA256`으로 따로 셌다 |
-| `session.lines` | `hbs-register-session 1` | 그 팩을 127.0.0.1 루프백 상대에 붙인 세션: 프로토콜 글 조각과, 상대가 받을 여섯 요청과 쓸 답. 첫 요청은 열기의 신원 질의(번호 1)이고 다섯째 답은 다른 트랜잭션 번호다. `hbs_driver_std`의 `tests/runtime/modbus_tcp.rs`가 읽는다 |
-| `replies.lines` | `hbs-register-replies 1` | 같은 팩의 세션 셋: 템플릿보다 짧은 9바이트 예외 응답, 그 뒤의 정상 답, 길이 필드 0·1·255인 답과 그때 받은 머리 6바이트. 같은 시험 파일이 읽는다 |
-
-### s7/ends (FX-ENG4, 기록 판 2. FX-END, FX-ENG5, 기록 판 3)
-
-정지 밖의 끝이 남긴 돌지 않은 테스트(FX-ENG4), 끝 자체를 적는 줄 `run_end`(FX-END), 끝이 끊은 판정 줄과 뒤의 끝(FX-ENG5)의 손 기준이다. 모두 손으로 썼다. 다이제스트는 제품 코드 밖에서 SHA-256으로 해시했다.
-
-| 파일 | 판, 꼴 | 무엇 |
-|---|---|---|
-| `make-safe.run.jsonl` | 기록 판 3, LF | 1단계 `s1/project/tests/no_verdict.hbt`(테스트 하나)를 `board_a`로 도는 시뮬레이션 실행에서 `wait`(7행) 중 "안전 상태로"가 온 기록: `run_end`(`safety_requested`, 7행), 테스트를 `stopped_on_error`로 떠남, 끝 안전화, 확인됨. 경로는 프로젝트 상대(타입 파일은 `*`). `hbs_wire`의 `tests/run_end_lines/`가 줄마다 왕복하고 접고 내보낸다 |
-| `make-safe.csv`, `make-safe.xml` | 내보내기 판 2, CSV는 CRLF | 그 기록의 내보내기: 테스트 `aborted`·`safety_requested`(검사 0), `[run]`의 `safety_requested` |
-| `ecu_a.dut.toml` | UTF-8, LF | `s2/example/duts/ecu_a.dut.toml`에서 `[identify]`의 기대값만 `0xEC0A0002`로 바꾼 것(모델은 `0xEC0A0001`을 둔다). `hbs_cli`의 `tests/fx_end/`가 예제 복사본의 프로필을 이것으로 바꿔 실제 시뮬레이터로 신원 불일치를 낸다 |
-| `identity-mismatch.csv`, `identity-mismatch.xml` | 내보내기 판 2, CSV는 CRLF | 그 실행(`s2_flash.hbt`)의 내보내기: `Flash and run` `aborted`·`identity_mismatch`(검사 0), `[run]`의 `identity_mismatch`. 경로는 프로젝트 상대, `dut_digest`는 이 `ecu_a.dut.toml`의 것 |
-| `port-lost.script` | `hbs-transcript 1 bundle B` | `s7/stop/two.hbt`를 `board_a`로 도는 `hbs run`의 재생 상대: `s3/control/stop_safe_sim.script`의 첫 요청들(초기화, 열기, 안전 계획, `set`, `setpoint`, `on`) 뒤에 `on`에 답하지 않고 `! exit 1`로 끝난다(포트 상실) |
-| `port-lost.csv`, `port-lost.xml` | 내보내기 판 2, CSV는 CRLF | 그 실행의 내보내기: 첫 테스트 `error`(이유 없음), 둘째 `not_evaluated`·`port_lost`, `[run]`의 `port_lost; main/1=unknown`. 경로를 받은 그대로인 절대 경로라 파일은 다이제스트다 |
-| `cut-lines.run.jsonl` | 기록 판 3, LF | 1단계 `s1/project/tests/pass.hbt`를 `board_a`로 도는 시뮬레이션 실행에서 `wait`(11행) 중 "안전 상태로"가 온 기록: `run_end`(`safety_requested`, 11행), 그 끝이 끊은 12행의 `expect`가 `not_evaluated(safety_requested)`, 테스트를 `stopped_on_error`로 떠남, 끝 안전화, 확인됨. 머리 뒤 1~22행은 1단계 기준 기록 `s1/runs/pass.run.jsonl`의 그 줄이다. 경로는 프로젝트 상대(타입 파일은 `*`). `hbs_wire`의 `tests/cut_lines/`가 줄마다 왕복하고 접고 내보낸다 |
-| `cut-lines.csv`, `cut-lines.xml` | 내보내기 판 2, CSV는 CRLF | 그 기록의 내보내기: 테스트 `aborted`·`safety_requested`(검사 2), `[run]`의 `safety_requested` |
-| `stop-then-make-safe.run.jsonl` | 기록 판 3, LF | 같은 실행에서 `wait`(11행) 중 사람의 첫 정지(`stop`, 11행)와 그 정지가 끊은 12행(`not_evaluated(stopped)`), 정리의 `main.off`(14행)에 답하는 동안 온 "안전 상태로"의 `run_end`(`safety_requested`, 14행, `teardown`), 테스트를 떠남, 끝 안전화. 머리와 1~22행은 `cut-lines`와 같다 |
-| `stop-then-make-safe.csv`, `stop-then-make-safe.xml` | 내보내기 판 2, CSV는 CRLF | 그 기록의 내보내기: 테스트 `aborted`·`stop`(검사 2), `[run]`의 `stop; safety_requested` |
-
-### s7/d26 (FX-D26, 판정 99의 판단 D-26)
-
-벤치 호스트가 보호를 그룹 이름이 아니라 타입의 선언(`protects`)으로 고르는지 부르는 자리에서 보는 손 기준이다. 모두 손으로 썼다. `hbs_cli`의 `tests/bench_run/interactive/declared_groups.rs`가 프로젝트 팩으로 복사해 허용하고, 루프백 재생 상대로 연결한다.
-
-| 파일 | 판, 꼴 | 무엇 |
-|---|---|---|
-| `pack.toml` | UTF-8, LF | 프로젝트 팩 `example.guarded` 0.1.0: 타입 하나와 기술 파일 드라이버 `example.guarded`(TCP, 기술 파일 `psu.driver.toml`). 드라이버의 `groups`는 `["guard"]`이고, 시험의 둘째 경우가 `["protection"]`으로 바꾼다. 기술 파일은 시험이 아래 둘 가운데 그 그룹의 것을 `psu.driver.toml`로 복사한다(드라이버가 제공하지 않는 그룹의 멤버 템플릿은 팩 검사가 거부한다) |
-| `types/psu.type.toml` | 타입 파일 판 1, LF | `example.psu@1`(채널별): 안전 `off`, 레벨 `output`. 그룹 `guard`는 `protects = "hardware"`이고 `setpoint` 동작 `cap`(`confirmed_by = "guard_state"`). 그룹 `protection`은 선언이 없는 보통 그룹이고 `setpoint` 동작 `trim`(`confirmed_by = "trim_state"`). 쌍둥이는 완전성 규칙만 채운다 |
-| `guard.driver.toml` | 기술 파일, LF | 지어낸 ASCII 규약: `ID?`, `OFF`, `OUT?`, `CAP`. `cap`의 확인 읽기 `guard_state`는 선언하지 않는다(그래서 선언된 보호의 되읽기가 없다) |
-| `protection.driver.toml` | 기술 파일, LF | 같은 규약에서 `CAP` 대신 `TRIM`. `trim`의 확인 읽기 `trim_state`도 선언하지 않는다(이름으로 고르면 되읽기가 없는 보호가 된다) |
-| `rig.dut.toml` | UTF-8, LF | 역할 `main`(`example.psu`)이 레일 `vbat`을 댄다(그래서 하드웨어 보호가 없으면 소프트웨어 한계뿐 근거가 선다) |

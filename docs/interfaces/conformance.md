@@ -20,7 +20,7 @@ judge(key, vectors, results)는 ConformanceReport를 준다. VectorResult는 정
 
 ## 3. 독립성과 이름 붙은 한계
 
-L-CONF-PARSER: [sim] 상대와 드라이버는 hbs_bench의 템플릿 문법 해석기를 공유한다. 같은 문법 파서 결함이 양쪽에 비칠 수 있다. 상대는 드라이버의 요청 인코더와 응답 파서를 부르지 않는다. C3b e의 표준 바이트 기대값은 제품이 독립적으로 손으로 쓰고 규격과 절을 적는다. 통과는 그 기대와 자기 시뮬레이션의 일치만 뜻한다.
+L-CONF-PARSER: [sim] 상대와 드라이버는 hbs_bench의 템플릿 문법 해석기와, 레지스터 자리의 배치 검사(`RegisterLayout::consistent`, FX-CONF)를 공유한다. 같은 해석기·검사의 결함이 양쪽에 비칠 수 있다. 상대는 드라이버의 요청 인코더와 응답 파서를 부르지 않는다. C3b e의 표준 바이트 기대값은 제품이 독립적으로 손으로 쓰고 규격과 절을 적는다. 통과는 그 기대와 자기 시뮬레이션의 일치만 뜻한다.
 
 벡터는 제품 데이터 `conformance/<type>@<major>.vectors`, 첫 줄 `hbs-vectors 1`이며 hbs_link가 싣는다. 공통 몫은 `common.vectors`다. EOF 한가함·막힌 호출·중단 불가 호출, 안전 계획, 신원 질의/열기의 sent, 기한·취소·스트림·오류·프로토콜 판을 실제 프로세스로 확인할 행은 N6c/GATE가 채운다. 실제 COM/HID/DLL/장비/바깥 네트워크는 열지 않는다.
 
@@ -57,9 +57,17 @@ Base는 declared_base, protocol_refusal 및 일치하는 template의 손 바이�
 
 선택 인자는 타입의 명시한 default, range 안의 결정적 대표값, 선언 enum 순서에서 만들고 출처를 보고한다. 값을 만들 수 없는 종류는 실패/쓸 수 없음이지 0·통과가 아니다. 바이트 전송 기한 초과, 취소 뒤 재송신 없음, 잘못된 응답의 원문, 스트림 credit/mark는 공통 declarations의 실행 검사다. 이것들의 기한은 코드 상수와 기술 파일 reply_timeout이며 새 설정은 없다.
 
+`modbus_tcp` 프레이밍의 기술 파일에는 공통 declarations의 오류 사례(`malformed`, `cancel`, `no_reply`)에 잘못된 답 둘이 더해진다(FX-CONF, [hbs_link.md](hbs_link.md) 「적합성 상대의 Modbus TCP와 레지스터」). 둘 다 막힌 읽기의 붙잡은 답에서만 짓는다. 사례마다 바이트 요청은 한 번만 나가야 하고(재송신 없음), 사례 뒤에 장비를 닫았다 다시 연다.
+
+- `another_transaction`(다른 트랜잭션의 답): 붙잡은 답의 번호에 1을 더한 답(0xFFFF 다음은 0)이다. 결과는 원문을 담은 `outcome_unknown`이어야 하고, 그 뒤 정상 교환은 장비에 쓰기 전에 오류여야 한다(응답 대응 상실). 어기면 `an exchange after the answer to another transaction was not refused before its write`로 실패한다.
+- `exception`(예외 답): 요청의 기능 코드 + 0x80, 예외 코드 4의 답이다(Application Protocol V1.1b3 7). 결과는 `rejected`(장비의 거부)여야 하고, 다음 읽기가 자기 답을 읽어 독립 쌍둥이와 같아야 한다(응답 대응 유지). 어기면 `a Modbus TCP exception reply is not the device's refusal (outcome rejected)` 또는 `the exchange after a Modbus TCP exception reply did not read its own answer`로 실패한다.
+- 두 사례가 규칙대로 끝나면 고른 언어 하나의 단계 노트가 남는다: `Modbus TCP answer to another transaction: outcome_unknown with its raw bytes; the next exchange was refused before its write` / `Modbus TCP 다른 트랜잭션의 답: 원문과 함께 outcome_unknown이고 다음 교환은 쓰기 전에 거부됐다`, `Modbus TCP exception reply: the device's refusal (outcome rejected); the next exchange read its own answer` / `Modbus TCP 예외 답: 장비의 거부(outcome rejected)이고 다음 교환은 자기 답을 읽었다`.
+- `modbus_tcp`의 `malformed`(바이너리 프레임의 마지막 바이트를 뺀 답)는 MBAP 길이가 남은 바이트를 기다리게 하므로 기술 파일의 reply_timeout 뒤 원문을 담은 `outcome_unknown`이다. 장비의 거부(`rejected` 결과)는 실패 글에서 `the device refused the call (outcome rejected): <답 원문>`으로 따로 이름 붙는다.
+- 두 판정은 손으로 쓴 재생 드라이버 대화록 `fixtures/s9/conformance/tcp-*.transcript`(규칙을 지키는 드라이버 둘, 어기는 드라이버 셋, 독립 쌍둥이 하나)에 대고 본다. 실제 제품 드라이버의 통과 실행(`hbs_cli`의 `fx_conf`)은 두 노트로 두 사례가 돌았음을 본다. 실제 Modbus TCP 장비와 게이트웨이는 실장비 미검증이다.
+
 ## 6. 실리는 템플릿과 표준 기대
 
-설치 `templates/<이름>/`의 일곱 팩은 발견 자리 밖에 있고 레지스트리/std digest에 들지 않는다. 모두 `템플릿(미검증)`이며 각 파일 머리에 표준과 지은 값을 가른다. 현재 파일과 pack digest는 `fixtures/s4/transport/templates.digests` 판 2에 있다. 3단계 당시의 바이트 기준은 `fixtures/s3/digests/conformance.txt`에 있다. 3단계 기준 판 2는 Modbus 국번의 원천을 바로잡은 판이다. 4단계 기준 판 2는 일곱 기술 파일의 명시적 템플릿 지정을 포함한다. 파일 SHA와 pack의 정렬된 `file <path> sha256:...` 줄 SHA를 독립 SHA-256으로 적었다. 기준 바이트는 드라이버 코덱 출력으로 만들지 않았다.
+설치 `templates/<이름>/`의 기술 파일 템플릿 여덟 팩은 발견 자리 밖에 있고 레지스트리/std digest에 들지 않는다. 모두 `템플릿(미검증)`이며 각 파일 머리에 표준과 지은 값을 가른다. 현재 파일과 pack digest는 `fixtures/s4/transport/templates.digests` 판 3에 있다. 3단계 당시의 바이트 기준은 `fixtures/s3/digests/conformance.txt`에 있다. 3단계 기준 판 2는 Modbus 국번의 원천을 바로잡은 판이다. 4단계 기준 판 2는 일곱 기술 파일의 명시적 템플릿 지정을 포함했고, 판 3은 여덟째 `templates/modbus_tcp_supply`의 두 파일과 팩을 더했다(FX-CONF, 파일 27, 팩 8). 파일 SHA와 pack의 정렬된 `file <path> sha256:...` 줄 SHA를 독립 SHA-256으로 적었다. 기준 바이트는 드라이버 코덱 출력으로 만들지 않았다.
 
 | 템플릿 | 표준인 몫 | 지은 몫 |
 |---|---|---|
@@ -70,6 +78,7 @@ Base는 declared_base, protocol_refusal 및 일치하는 template의 손 바이�
 | slcan_can | ACCES의 고전 CAN 표준·확장 데이터, 원격 요청, O·C·f·CR·BEL | 예제의 115200 8N1, 250 ms, 자동 시작 꺼짐, 손 메모리 상대와 표본 |
 | hid_relay | Ontrak ADU100 출력 ID 1과 7바이트 본문, 보고서 크기 | 예제 기한 250 ms, 메모리 접점 모델과 초기값 |
 | scpi_serial_supply | SCPI 공통 질의와 출력·전압·전류 명령 | 시리얼 배선·포트 설정, 응답 기한과 이상적인 무부하 모델 |
+| modbus_tcp_supply | [Application V1.1b3](https://www.modbus.org/file/secure/modbusprotocolspecification.pdf) 6.1/6.3/6.4/6.5/6.12의 기능·PDU와 7의 예외 답; Messaging on TCP/IP Implementation Guide V1.0b 3.1.3의 MBAP 머리 | 채널 1, 코일 0이 출력, holding 0x0000·0x0001이 전압 설정·전류 한계, input 0x0010·0x0011이 측정 전압·전류(각각 부호 없는 16비트 하나, 높은 바이트 먼저, 0.01 V·0.001 A), 250 ms timeout, 신원 질의 없음(`identify = "none"`), 유닛은 벤치 장비의 unit, 이상적인 무부하 모델. 실제 Modbus TCP 장비와 게이트웨이는 실장비 미검증 |
 
 바이트 기대 줄마다 규격과 절 또는 `Invented`를 적는다. RTU의 선택 unit/coil이 포함된 전체 프레임은 그 선택을 전제로 규격 인코딩을 검사하는 값이며 해당 주소 대응이 규격이라는 뜻이 아니다. 템플릿의 통과는 실장비 검증 수준을 높이지 않는다.
 
@@ -77,11 +86,11 @@ Base는 declared_base, protocol_refusal 및 일치하는 template의 손 바이�
 
 ## 7. 실행 준비와 관찰 (N6c)
 
-ConformanceRequest의 `descriptor_file`은 팩 매니페스트 기준 상대 파일이며 `declarations`는 검사된 선언의 투영이다. TypeCase는 타입, 채널 여부, 드라이버가 제공하는 그룹, 동작·읽기·스트림·안전 위치와 채널별 독립 쌍둥이 역할을 가진다. Parameter는 이름·타입·required·default·range의 스키마다. 실제 벤치의 설정이나 주소를 담지 않는다. settings/target도 이 스키마로 주며 선택기는 default, 포함 범위의 아래 끝, 선언 enum의 첫 낱말, bool 도메인의 false 순으로 고른다. 선택할 수 없는 선택 매개변수는 생략하고 필수 매개변수는 실패한다. 선택 출처와 값을 단계 주석에 적는다. RTU의 국번 1은 메모리 시험에서 명시한 대표값이며 장비 기본값이 아니다.
+ConformanceRequest의 `descriptor_file`은 팩 매니페스트 기준 상대 파일이며 `declarations`는 검사된 선언의 투영이다. TypeCase는 타입, 채널 여부, 드라이버가 제공하는 그룹, 동작·읽기·스트림·안전 위치와 채널별 독립 쌍둥이 역할을 가진다. Parameter는 이름·타입·required·default·range의 스키마다. 실제 벤치의 설정이나 주소를 담지 않는다. settings/target도 이 스키마로 주며 선택기는 default, 포함 범위의 아래 끝, 선언 enum의 첫 낱말, bool 도메인의 false 순으로 고른다. 선택할 수 없는 선택 매개변수는 생략하고 필수 매개변수는 실패한다. 선택 출처와 값을 단계 주석에 적는다. RTU의 국번 1과 Modbus TCP의 유닛 1은 메모리 시험에서 명시한 대표값이며 장비 기본값이 아니다: 러너는 `modbus_rtu`와 `modbus_tcp` 장비를 모두 `device.open.unit = "1"`로 연다(FX-CONF, [hbs_link.md](hbs_link.md) 「적합성 상대의 Modbus TCP와 레지스터」). Modbus TCP에서 열기의 unit을 쓰지 않고 다른 값을 박은 드라이버는 상대의 유닛 검사에서 실패한다. 그러나 열기의 unit을 무시하고 1을 박은 드라이버는 이 시험이 잡지 못한다. RTU의 국번 1과 같은 한계다.
 
 TwinSource는 설치된 simulator의 절대 경로, 해시를 붙인 Type/Units/Dut/Sim 입력의 절대 경로와 registry_digest다. 기존 `hbs-sim.exe --input`과 묶음 C를 사용한다. 타입마다 제공 그룹에 해당하는 required_vectors를 짓고 모든 필수 벡터의 정확한 내용을 검사한 뒤 프로세스를 연다. 선언하지 않은 타입·그룹이나 중복 결과로 수준을 만들 수 없다. 여러 타입이 같은 능력을 제공하면 모두 통과해야 그 능력이 SelfSimulated다.
 
-바이트 상대는 채널마다 분리한 상태와 전체 요청의 유일한 매치를 사용한다. set과 capture는 답의 가지와 map까지 확인한 뒤 한 번에 반영한다. 응답에는 선언 상태만 쓰고 이름에서 값을 만들지 않는다. 프레이밍과 sum8/xor8/Modbus CRC는 드라이버 구현을 부르지 않고 계산한다. 한 프레임 64 KiB, 채널 1024개, 템플릿 매치 작업 131072회·동시 후보 512개가 상한이며 넘으면 실패한다. 한 자식의 실제 송수신·알림·보류 일지는 1 MiB/4096항목이고 요청·종료의 호스트 상한은 각각 5 s다. 호출 deadline은 4 s로 하여 타입 있는 실패를 받을 여유를 둔다. 이들은 설정이 아닌 코드 상수다.
+바이트 상대는 채널마다 분리한 상태와 전체 요청의 유일한 매치를 사용한다. set과 capture는 답의 가지와 map까지 확인한 뒤 한 번에 반영한다. 응답에는 선언 상태만 쓰고 이름에서 값을 만들지 않는다. 프레이밍과 sum8/xor8/Modbus CRC는 드라이버 구현을 부르지 않고 계산한다. Modbus TCP의 MBAP 머리(트랜잭션 번호, 프로토콜, 길이, 유닛)와 `reg` 자리의 철자도 상대 자신의 계산이다(FX-CONF, [hbs_link.md](hbs_link.md) 「적합성 상대의 Modbus TCP와 레지스터」). 한 프레임 64 KiB, 채널 1024개, 템플릿 매치 작업 131072회·동시 후보 512개가 상한이며 넘으면 실패한다. 한 자식의 실제 송수신·알림·보류 일지는 1 MiB/4096항목이고 요청·종료의 호스트 상한은 각각 5 s다. 호출 deadline은 4 s로 하여 타입 있는 실패를 받을 여유를 둔다. 이들은 설정이 아닌 코드 상수다.
 
 각 안전 위치를 새 프로세스에서 확인한다. 안전 verb 이외의 제공 동작으로 상태를 바꾼 뒤 명시한 안전화 및 EOF를 시험한다. EOF 직전 마지막 계획을 다시 저장하고 채널 순서를 뒤집어 앞 판을 잘못 쓰는 구현을 잡는다. EOF 뒤에는 stdin에 답을 넣을 수 없으므로 stdout의 실제 안전 명령과 순서·종료를 관찰하고, 그 명령이 바꾼 메모리 상대의 상태를 독립 쌍둥이 읽기와 견준다. 이 마지막 상태 질의는 모델 관찰이며 실제 EOF 뒤 송수신 일지에 넣지 않는다. 명시적 안전화는 채널별 commanded도 확인한다. 스트림은 선언한 [sim] 표본으로 필드·타입·출처·시계·credit·mark·stop을 검사하고 `형식만 본다`를 남긴다.
 

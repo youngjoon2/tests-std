@@ -199,12 +199,18 @@ alive_id = 0x123
 
 - 역할 `bus`는 이 장의 테스트가 쓰지 않는다. [6.11절](06-script-format.md#611-시나리오)의 S3이 `uses can bus`와 `duts ecu_a ecu_b`로 쓴다. 2단계의 계약은 이 장의 예제와 S1~S3을 프로젝트 폴더 하나로 시험하므로 이 프로필에 있다([ADR 0028](../adr/0028-stage-2-contract-decisions.md)).
 - `[var]`의 TOML 글은 글이다. 양은 `{ quantity = "5 V" }`처럼 드러내어 쓴다. 제품은 글의 철자에서 양을 읽지 않는다. `boot_banner`는 글이다([ADR 0028](../adr/0028-stage-2-contract-decisions.md)). `alive_id`는 정수다.
-- `alive_id`도 이 장의 테스트가 쓰지 않는다. [6.9절](06-script-format.md#69-흔한-실수와-메시지)의 오류 말뭉치 `cycle.hbt`가 `duts ecu_a ecu_b`의 테스트에서 `$dut.var.alive_id`를 부르고, `ecu_b`에 그 값이 없어서 `dut-value-missing`이 난다([hbs_script.md](../interfaces/hbs_script.md) 27.4절).
+- `alive_id`도 이 장의 테스트가 쓰지 않는다. [6.9절](06-script-format.md#69-흔한-실수와-메시지)의 오류 말뭉치 `cycle.hbt`가 `duts ecu_a ecu_b`의 테스트에서 `$dut.var.alive_id`를 부른다. `ecu_b`는 아래처럼 그 값을 물려받으므로 그 줄에 진단이 없다(판단 D-27). 판단 D-27 앞에는 `ecu_b`에 그 값이 없어서 `dut-value-missing`이 났다.
 - `safe_order`는 `ign`과 `main`만 적는다. 목록이 빠뜨린 역할은 그 뒤에 목록이 없을 때의 차례로 안전화된다. 빠뜨린 역할 가운데 그 역할이 쓸 수 있는 동작으로 전원을 넣을 수 있는 것이 없으므로 정적 검사의 경고도 없다([7장](07-engine.md)).
 - 역할을 레일이 아닌 한계에 묶을 때는 `[limit.<이름>]`(`max`, 선택 `min`)을 두고 그 역할의 `[role.<r>.limits]`에 `<한계 종류> = "<한계 이름>"`을 적는다. 이 예제의 역할은 `feeds`로 레일에 묶으므로 쓰지 않는다. `feeds`가 있는 역할은 `voltage`와 `current`를 `limits`로 다시 묶을 수 없다([hbs_bench.md](../interfaces/hbs_bench.md) 3절, 16.2절, 16.3절).
 - `[image]`의 항목은 경로 글이거나 표 `{ path = "<경로>", sha256 = "<다이제스트>", base = <정수> }`다. 프로필이 `sha256`을 고정했는데 이미지의 해시가 다르면 사전 점검 오류다([7장](07-engine.md)). `base`는 이진 파일의 시작 주소이고 ELF와 Intel HEX에는 쓰지 않는다([hbs_bench.md](../interfaces/hbs_bench.md) 16.5절, [hbs_files.md](../interfaces/hbs_files.md) 22절).
 
-`ecu_b.dut.toml`은 물려받고 다른 것만 적는다. 적은 표는 통째로 바뀐다(합치지 않는다). 그래서 `ecu_b`는 `alive_id` 없는 자기 `[var]`를 적어 `ecu_a`의 `alive_id`를 물려받지 않는다. 물려받은 안전 항목은 무장 대화상자에 출처와 함께 보인다.
+`ecu_b.dut.toml`은 물려받고 다른 것만 적는다. 바꾸는 단위는 표마다 다르다([hbs_bench.md](../interfaces/hbs_bench.md) 17절).
+
+- `[rail.<r>]`, `[limit.<n>]`, `[role.<r>]`는 그 이름의 항목을 통째로 바꾼다. `ecu_b`의 `[rail.vbat]`는 네 키를 모두 다시 적는다. 다른 레일과 역할은 물려받는다.
+- `[image]`와 `[identify]`는 적은 표가 통째로 바뀐다(합치지 않는다). 뿌리의 배열(`features`, `safe_order`, `allow_unguarded`)도 통째로 바뀐다. 물려받은 기능이 빠지면 그 이름을 든 힌트 `features-dropped`가 선다.
+- `[var]`은 키 단위로 합친다(판단 D-27). 가까운 층의 같은 키가 이기고 먼 층의 다른 키는 남는다. 그래서 `ecu_b`는 `boot_banner`만 적은 자기 `[var]`를 쓰고도 `ecu_a`의 `alive_id`를 물려받는다.
+
+물려받은 안전 항목은 무장 대화상자에 출처와 함께 보인다.
 
 ```toml
 schema = 1
@@ -431,7 +437,7 @@ test Marker in RAM
 1. **정적 검사.** 레지스트리가 `psu.set`을 `supply@1`에 묶는다. `2A`는 레일의 3 A 아래다. `ecu_b`에서는 레일의 2 A와 같으므로 통과한다. `probe.load`는 `flash`를 요구하고 역할이 그것을 요구한다. `$dut.var.boot_banner`는 목록의 두 프로필에 모두 있다.
 2. **시뮬레이션 실행.** `hbs run tests\boot.hbt --dut duts\ecu_a.dut.toml --simulated --out runs\`에는 벤치 파일이 필요 없다. 쌍둥이와 모델의 첫 규칙이 `probe.go` 뒤 가상 시간 300 ms에 배너를 내고, 창은 전류가 200 ms 머문 뒤 일찍 끝난다. 종료 코드는 0이고 기록의 모든 줄에 `"source":"simulated"`가 찍힌다. 시각이 있는 줄에는 모두 `"clock":"virtual"`이 붙는다.
 3. **벤치 실행.** 개발자가 `desk3`을 고르고 연결한다. 릴레이 보드는 "포트를 열 때 제어선이 바뀔 수 있음"을 먼저 보이고, 채널 상태는 "알 수 없음"으로 시작한다. 무장은 한 번 한다. 대화상자는 vbat 한계, 전원의 "OVP 16 V / OCP 3 A 요청, 받아들인 값 되읽음", 릴레이 보드의 "소프트웨어 한계뿐, 신원 선언 없음", 드라이버별 검증 수준, 실제 안전 순서(`ign → main`, 그다음 목록이 빠뜨린 역할)와 최악의 안전화 시간을 보인다. 실행은 어댑터 프로세스 넷(접속점마다 하나)을 거쳐 전원 장치, 릴레이 보드, TRACE32, 콘솔을 움직인다. `main.on` 전에 엔진이 설정값을 되읽는다. `probe.load` 전에 보드 신원과 이미지 구간을 확인한다.
-4. **다른 보드.** `ecu_b`는 보드를 바꿔 꽂고 DUT 프로필을 바꾼 뒤 다시 무장해서 돈다. 실행이 따로이고 기록도 따로다.
+4. **다른 보드.** `ecu_b`는 보드를 바꿔 꽂고 DUT 프로필을 바꾼 뒤 다시 무장해서 돈다. 실행이 따로이고 기록도 따로다. 벤치 실행은 프로필 하나다. 시뮬레이션에서는 `--dut duts\ecu_a.dut.toml --dut duts\ecu_b.dut.toml`처럼 `--dut`를 두 번 주어 한 명령으로 두 프로필을 돌린다. 그때도 프로필마다 실행과 기록 폴더가 따로이고, 끝에 프로필별 요약이 붙는다([6.7절](06-script-format.md#67-판정과-실패-처리)의 프로필 축).
 
 벤치 실행의 기록 두 줄:
 
