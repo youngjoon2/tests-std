@@ -839,3 +839,14 @@ FX-ENG5(N, 엔진)는 FX-CLI5·FX-D26과 겹치지 않는 때에 띄운다.
 | FX-SAFE3 수정 회차 1(6a812bbd) | `BenchAction::unavailable`이 소유한 두 언어 `ActionReason`을 냄(MakeSafe는 `make_safe_unavailable`), `OneLine::bilingual_shared`를 더하기만, 팔레트 줄이 같은 글. 다섯 곳 한 판단. 받는다 | - |
 | 요청 1: 설명서 | 받는다 | FX-DOC3 |
 | 소유자 확인: 벤치 패널 라벨과 팔레트 줄에 긴 이유가 든 모양 | 소유자 화면 확인 목록 | BOARD |
+
+### FX-DOC3 (2026-11-26)
+
+| 항목 | 판정 | 꾸러미 |
+|---|---|---|
+| 보고(a350eccf) | 주도 세션이 코드 파일의 차이가 주석뿐임을 확인. 2부 목록 B1~B21, FX-DOC3 판정 행, 설명서·ux·요구·용어집·fixture 안내. 받는다 | - |
+| 요청 2: 설계 README 52행(FX-START 「하는 중」) | 받는다 | FX-DOC4 |
+| 요청 3: 읽는 시험이 없는 `s4/control/protection.peer` | FX-DOC4가 읽는 곳을 다시 찾고, 없으면 지우고 안내의 행도 지운다 | FX-DOC4 |
+| 요청 4: `hbs_engine.md` 1553행 「ADR은 문서 꾸러미가 쓴다」 | 받는다 | FX-DOC4 |
+| 남은 것 3: `hbs_workspace.md` 601행의 깨진 링크 | 받는다 | FX-DOC4 |
+| 요청 5: FX-ASK2의 설명서와 안내 몫 | 받는다 | FX-DOC4 |
