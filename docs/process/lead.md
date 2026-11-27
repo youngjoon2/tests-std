@@ -149,7 +149,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\ops\worktree.ps1
 - 피벗 전의 설치본은 `n<숫자>`와 `g<숫자>`를 모르는 폴더로 보고 커밋을 거부한다. 설치하지 않으면 구현 에이전트의 첫 커밋([AGENTS.md](../../AGENTS.md) 8절 4번)이 막히고, hook은 건너뛸 수 없다(같은 문서 7절).
 - `Add`, `Switch`, `Remove`를 처음 쓸 때는 같은 인자에 `-DryRun`을 붙여 먼저 본다. gate 자체 시험은 이 동작들을 `-DryRun`으로만 본다. 실제 실행은 주도 세션의 첫 사용이 처음이다([setup.md](setup.md) 7절).
 
-**빌드 토큰.** cargo는 빌드 자리가 있어야 돈다. 자리는 모든 worktree를 합쳐 둘이다(`D:\hbstudio\.git\hbs-build-tokens\slot-1.lock`, `slot-2.lock`). gate의 cargo 단계와 `tools\cargo.ps1`이 자리를 잡는다. 다른 길로 cargo를 돌리지 않는다.
+**빌드 토큰.** cargo는 빌드 자리가 있어야 돈다. 자리는 모든 worktree를 합쳐 둘이다(`D:\hbstudio\.git\hbs-build-tokens\slot-1.lock`, `slot-2.lock`). gate의 cargo 단계와 `tools\cargo.ps1`이 자리를 잡는다. `cmd.exe`의 `tools\cargo.cmd`도 같은 두 자리를 같은 규칙으로 잡는다(ADR 0044). 다른 길로 cargo를 돌리지 않는다.
 
 ```powershell
 .\tools\cargo.ps1 test -p hbs_text
@@ -159,6 +159,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\ops\worktree.ps1
 - 자리가 없으면 기다린다. 기다리기 시작할 때와 1분마다 자리의 주인(프로세스, worktree, 명령)을 찍는다. 60분이 지나면 실패한다.
 - 자리를 내주기 전에 그 worktree가 있는 드라이브의 여유를 본다. 30 GB 아래면 빌드를 거부한다.
 - 작업 수는 2로 고정이다. 다른 `-j` 값과 `+toolchain`은 거부한다.
+- 자리의 값과 하위 명령 목록은 `tools\lib\tokens.ps1`과 `tools\lib\TokenNative.cs`(`cargo.cmd`의 도우미) 두 곳에 있다. 바꾸는 꾸러미는 둘 다 범위에 넣는다. gate 자체 시험이 두 값이 같은지 본다.
 - 컴파일하지 않는 하위 명령(`fmt`, `metadata`, `tree`, `deny`, `clean` 등)은 자리 없이 돈다.
 - 글은 여럿이 동시에 써도 된다. 그래서 띄우는 에이전트 수는 자리 수보다 많아도 되지만, 대기가 60분 한도를 넘지 않을 만큼만 띄운다.
 

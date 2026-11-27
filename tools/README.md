@@ -1,16 +1,18 @@
 # tools: gate, build tokens, policy
 
-Everything here runs on Windows PowerShell 5.1. Scripts are ASCII only (5.1 reads a UTF-8 file without
-BOM as ANSI); the gate checks that. Run `.\ops\env.ps1` once per shell, inside your own worktree, before
-any command below.
+Everything here runs on Windows PowerShell 5.1, except the cmd.exe entries `cargo.cmd`, `ops\env.cmd` and
+`ops\setup.cmd` (section "cmd.exe entries"). PowerShell scripts are ASCII only (5.1 reads a UTF-8 file
+without BOM as ANSI); `.cmd` files are ASCII with CRLF line ends; the gate checks both. Run `.\ops\env.ps1`
+(or `ops\env.cmd` in cmd.exe) once per shell, inside your own worktree, before any command below.
 
 | File | What it is |
 |---|---|
 | `gate.ps1` | The gate: `-Mode core` for a package, `-Mode full` for the workspace |
-| `test-gate.ps1` | Self-tests of the gate, the scanner, the token script, the hook and `ops\worktree.ps1` |
+| `test-gate.ps1` | Self-tests of the gate, the scanner, the token scripts, the cmd.exe entries, the hook and `ops\worktree.ps1` |
 | `cargo.ps1` | Run cargo under the build-token rules (use it for every ad-hoc cargo command) |
+| `cargo.cmd` | The same from cmd.exe, on the same slots (section "cmd.exe entries") |
 | `lib\tokens.ps1` | Build slots, disk check, two jobs (used by `gate.ps1`, `cargo.ps1`, `ops\worktree.ps1`) |
-| `lib\TokenNative.cs` | The job object that ties a slot holder's children to it, loaded by `Add-Type` (C# 5) |
+| `lib\TokenNative.cs` | The job object that ties a slot holder's children to it, loaded by `Add-Type` (C# 5); with `HBS_CARGO_EXE` defined also the token helper of `cargo.cmd` (class `CargoCmd`) |
 | `lib\RustScan.cs` | Rust tokenizer, path checker, module-source checker and test-code finder, loaded by `Add-Type` (C# 5) |
 | `policy\layers.json` | Layer policy: every planned crate, its layer and allowed dependencies, reach rules, API rules |
 | `policy\clippy-pure.toml` | The `clippy.toml` every pure crate carries (per-crate clippy lists, design 11 rule 1) |
@@ -44,6 +46,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\cargo.ps1 test -p hbs_text -- --nocapture
 ```
 
+The same from cmd.exe (a bare `--` arrives unchanged there):
+
+```bat
+ops\env.cmd
+tools\cargo.cmd test -p hbs_text --all-features
+tools\cargo.cmd clippy -p hbs_text --all-targets -- -D warnings
+```
+
 The last gate line is `[gate] PASS (<mode>: <stages>)` or `[gate] FAIL [<stage>]: <reason>`; the exit code
 is 0 or 1. Details of a failure are the `[gate]   ...` lines just above it. In those lines and in the
 reason, every character of a banned term (`policy\names.json`) is printed as `?`, so a file whose name
@@ -59,7 +69,7 @@ Stages run cheapest first, so a path or layer problem shows in seconds, not afte
 | inputs | yes | yes | arguments, `-Tree` is a top-level working tree, scope file parsing, base is a commit and an ancestor of HEAD |
 | toolchain | yes | yes | cargo on PATH, `rustc -vV` is 1.98.1 / x86_64-pc-windows-msvc; `CARGO_TARGET_DIR`, `RUSTUP_TOOLCHAIN`, `CLIPPY_CONF_DIR` unset |
 | paths | yes | no | every changed path since base (committed, index, working tree, untracked) matches the scope; two paths that differ only in letter case are two paths |
-| format | yes | yes | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; no links; `cargo fmt --all -- --check` |
+| format | yes | yes | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; ASCII and CRLF in `.cmd` (any letter case, any folder; a lone LF or CR fails; the only exception to LF); no links; `cargo fmt --all -- --check` |
 | layers | whole tree | whole tree | `cargo metadata` against `policy\layers.json`, path packages outside the workspace, the `fixtures` feature, clippy configuration files, module sources (`#[path]`, `include!`), fixture paths, forbidden-API scan; finds the compile-time reads (`include_str!`, `include_bytes!`) and prints the unresolved ones, and each crate's test code for the proof-pack scan |
 | scans | whole tree | whole tree | text files the scans cannot read, names, the proof pack's names, wire fields and wire keys, private paths, stage-stub marker, subset marker |
 | dependencies | whole tree | whole tree | cargo-deny licenses and sources (as before, see below) |
@@ -558,6 +568,67 @@ no fixture path); for code the executables compile, the build without features (
   verify-project read-manifest generate-lockfile update fetch clean search config`) run without a slot.
 - `cargo.ps1` prints `[cargo.ps1] REFUSED: <reason>` and exits 2 when it refuses; otherwise the exit code
   is cargo's.
+- `-V`, `--version`, `-h`, `--help` and `--list` before any subcommand mean no subcommand (no slot); they
+  are compared as written, so `-v` (`--verbose`) does not count and `cargo.ps1 -v build` takes a slot (until
+  ENV-CMD it ran without one).
+- The slot folder is found with `git rev-parse --path-format=absolute --git-common-dir`, read as UTF-8
+  whatever the console's code page, so the `.ps1` tools and `cargo.cmd` name the same folder also when the
+  repository's path is not ASCII.
+- **Shared with cmd.exe.** `cargo.cmd` takes the same two slots by the same rules (next section): the same
+  slot files, owner record, stale rules, wait and messages, the same job object (`lib\TokenNative.cs`), the
+  same plan. A holder of either side counts against the two. The values (two slots, 30 GB, 60 minutes, two
+  jobs, the two subcommand lists) are written in `lib\tokens.ps1` and in class `CargoCmd` of
+  `lib\TokenNative.cs`; `test-gate.ps1` checks that they are equal and that both make the same plan for the
+  same arguments. `CARGO_INCREMENTAL=0` and `CARGO_BUILD_JOBS=2` are set in `Invoke-HbsCargo` and in
+  `cargo.cmd`; the self-tests see both values arrive at cargo.
+
+## cmd.exe entries (`cargo.cmd`, `ops\env.cmd`, `ops\setup.cmd`)
+
+For a PC where PowerShell cannot run (execution policy, AppLocker, constrained language mode): preparing,
+building, testing and running work from `cmd.exe` alone (ADR 0044). The gate, the self-tests,
+`ops\worktree.ps1` and the package procedure stay PowerShell (`docs\process\setup.md` section 11).
+
+| Entry | What it does |
+|---|---|
+| `ops\setup.cmd` | Checks every prerequisite where the build looks for it and prints one line each (`ok`, `missing`, `unchecked`, `info`) with what to do; changes nothing. `ops\setup.cmd apply` first sets what the repository can set itself, then checks again. Exit 0 when everything is in place, 1 otherwise, 2 for a wrong argument |
+| `ops\env.cmd` | The checks of `ops\env.ps1` in the same order and with the same OK line; on success the calling session keeps the cargo bin folder first on PATH, `GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=never`. A failed check prints `[env.cmd] REFUSED: <reason>`, exits 1 and leaves the session as it was |
+| `tools\cargo.cmd` | The rules of `cargo.ps1` on the same slots; `[cargo.cmd] REFUSED: <reason>` and exit 2 when it refuses, otherwise cargo's exit code |
+
+- **`cargo.cmd` and its helper.** cmd.exe has no job object and no file held open with delete-on-close, so
+  the slot rules run in a helper: `lib\TokenNative.cs` compiled with `HBS_CARGO_EXE` by the C# compiler of
+  the .NET Framework 4 that is part of Windows (`%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`,
+  the compiler `Add-Type` also uses) into `target\hbs-tools\hbs-cargo.exe` of the tree. `cargo.cmd` builds it
+  again whenever the source differs from the copy it was built from (`hbs-cargo.source.cs` beside it);
+  a source that does not compile is a refusal with the compiler's messages. It first asks the helper
+  (`check`) whether the arguments need a slot (refusals are decided there too). Without a slot `cargo.cmd`
+  runs cargo itself with the arguments as given, so that no running helper keeps `cargo clean` from
+  removing `target\`. With one, the helper (`run`) takes the slot, ties itself to the job object, runs
+  cargo in the same console with the planned arguments (each quoted for the C runtime's rules, so spaces,
+  Hangul and the arguments after `--` arrive unchanged) and returns cargo's exit code. The helper starts
+  cargo at `%USERPROFILE%\.cargo\bin\cargo.exe` (the place `ops\env.cmd` checks) and finds `git.exe` in a
+  folder of PATH. In the slot folder its owner record is the helper's process. An argument that holds a
+  character cmd.exe treats specially (`& | < > ^`) must be quoted.
+- **`ops\setup.cmd`.** It looks where the build looks: git in PATH; rustup in `%USERPROFILE%\.cargo\bin`;
+  the pinned toolchain and rustfmt and clippy (`rustup toolchain list`, `rustup component list
+  --installed`); the MSVC linker by letting rustc of the pinned toolchain link a test program (rustc finds
+  `link.exe` and the Windows SDK libraries itself); `fxc.exe` as the build script of `gpui_windows` finds it
+  for release builds (`GPUI_FXC_PATH` when it names something that exists, else `where.exe fxc.exe`, else
+  `bin\<newest version>\x64\fxc.exe` below the Windows 10 SDK folder that the registry names); the C#
+  compiler `cargo.cmd` needs; a rustup override for the repository root; the four local git settings of
+  `docs\process\setup.md` section 3; the hook (`<git common dir>\hooks\pre-commit` with the bytes of
+  `ops\hooks\pre-commit`); cargo-deny is only reported. The checks write only below `target\hbs-setup\`.
+  `apply` does only this, and only for what is not in place: the git settings; copies the hook (the bytes
+  `ops\worktree.ps1 -Action Hook` copies); with rustup present `rustup toolchain install
+  1.98.1-x86_64-pc-windows-msvc --component rustfmt --component clippy --no-self-update`, then, with the
+  toolchain in place, `rustup override set 1.98.1-x86_64-pc-windows-msvc --path <repository root>`. It never
+  installs git, rustup, Visual Studio or a Windows SDK, never changes the machine's default toolchain, never
+  updates rustup, downloads nothing itself (rustup fetches the toolchain) and never runs cargo.
+- **Bytes.** `.cmd` files are ASCII with CRLF line ends: cmd.exe finds labels wrongly in a batch file whose
+  lines end in LF alone. Git changes no line ends here (`* -text`), so they are stored as CRLF. The format
+  stage fails on a lone LF, a lone CR or a byte above 127 in any `.cmd` file.
+- **Running them.** `AGENTS.md` section 4 and `quality-rules.md` WU-2 still forbid running `.cmd` and `.bat`
+  files, for the product and for agents. The exception is these repository files: people run them, and the
+  self-tests and their checks run them with `cmd.exe`.
 
 ## Worktrees and hook
 
@@ -588,7 +659,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ops\worktree.ps1 -Action Hoo
 - **Switch** reuses a clean warm worktree: `git switch -c pkg/<id> <base>`, keeping `target\`.
 - **Remove** requires a clean worktree, unsets the override, then `git worktree remove`; the branch stays.
 - **Hook** copies `ops\hooks\pre-commit` into the shared hooks folder (`<git common dir>\hooks`) unless
-  the installed copy is identical. Re-run it whenever the hook changes.
+  the installed copy is identical. Re-run it whenever the hook changes. From cmd.exe, `ops\setup.cmd apply`
+  installs the same bytes (it compares bytes; `-Action Hook` compares the text).
 
 Hook rules (`ops\hooks\pre-commit`): the main working tree must be named `hbstudio` and commits only on
 `main`; `coord` commits only on `coord`; `n<digits>` and `g<digits>` commit only on `pkg/<something>`;
@@ -662,6 +734,16 @@ repository, so a fixture gate uses the fixture's policy and its own slot folder.
   made from a stand-in source whose `policy\` lists differ from the repository's: names added to
   both wire lists, the `except` lines of `wire-keys.txt` taken out, and another `names.json` and
   `layers.json`. They must pass the same; their names end in `.other-lists`.
+
+- **cmd.exe entries.** They run in `cmd.exe /d` with a PATH that holds no folder with `powershell.exe` or
+  `pwsh.exe` and, first, a folder whose `powershell.exe` and `pwsh.exe` are stand-ins that record any start
+  (none may happen); the `.cmd` files and the helper's source must not name either program. The fixture
+  repository lies in a folder with a space and parentheses. cargo, rustup and rustc are stand-ins (a small
+  C# program that records its arguments, environment and folder and answers from a reply file) in a
+  fixture profile (`USERPROFILE`) wherever a case must not touch the real toolchain; the real ones run only
+  for read-only rustup commands, `rustc -vV`, the linker probe and builds of the fixture workspace. rustup's
+  overrides and toolchains are never set: `ops\setup.cmd apply` reaches only the stand-in there, and the
+  git settings and the hook it changes are the fixture's.
 
 Git commands that commit or add worktrees run only inside those fixture repositories:
 `GIT_CEILING_DIRECTORIES` keeps git from reaching the enclosing repository and every call first checks
@@ -773,7 +855,34 @@ slot file released while another process reads it (delete pending: busy, never a
 without an owner record, disk threshold, the 30 GB and two-slot constants, `-j`
 handling, no slot for `fmt` and `metadata`, the wrapper's refusal); the hook (each worktree kind and
 branch, detached HEAD, wrong folder, an `hbstudio-wt` folder that is not beside the integration tree
-for `n`, `g` and `coord`, a worktree of a main tree not named `hbstudio`, frozen and unknown names).
+for `n`, `g` and `coord`, a worktree of a main tree not named `hbstudio`, frozen and unknown names); the
+cmd.exe entries: `ops\env.cmd` (the OK line below an override, the cargo bin folder first once after two
+calls, the git variables kept; each stop with its one reason and exit 1: no cargo.exe, `CARGO_TARGET_DIR`,
+`RUSTUP_TOOLCHAIN`, no covering override (a string prefix that is no parent folder and a parent with
+another toolchain do not cover) without starting rustc, a wrong host, a failing `rustc -vV`; the session as
+it was after a stop; the real toolchain), `tools\cargo.cmd` (spaces, Hangul, an embedded quote and the
+arguments after `--` reach cargo unchanged with `-j 2` after the subcommand and `CARGO_BUILD_JOBS=2`,
+`CARGO_INCREMENTAL=0`; cargo's exit code; `-v build` takes a slot; `fmt`, `metadata` and `clean` without a
+slot and unchanged; the refusals of `-j 4`, `-j4`, `--jobs=3`, `+nightly`, no arguments, `CARGO_TARGET_DIR`
+and `RUSTUP_TOOLCHAIN` without starting cargo; the helper built again after its source changes, and a
+source that does not compile refused; no slot file left after a normal or a failed build; the real cargo
+running a fixture program with those arguments, its tests, and `cargo clean` removing `target\`), the
+helper's rules (its values and its plan equal `lib\tokens.ps1`'s for every listed subcommand and for flag,
+`-j` and refusal cases; its command-line quoting) and its slots in process (two slots, a third waiting and
+timing out with the holder named, release, stale by start time and by an exited process, a slot file
+released while read, owner records that are none, the disk threshold, each side reading the other's owner
+record), sharing (a `.ps1` holder and a `cmd.exe` holder take the two slots; a third `.ps1` holder times out
+naming both, a third `cmd.exe` build waits naming both and does not start until a slot frees; the helper
+killed without its process tree ends its stand-in build before its slot is free; no slot left; `cargo.ps1`
+releasing its slot when cargo fails), `ops\setup.cmd` (a wrong argument; check only: one line per item in
+order with what to do, nothing changed in the fixture, the hook or rustup, also with the real toolchain and
+on this repository, where the exit code follows the lines; apply: the three missing git settings, the hook
+and the toolchain install reach the fixture and the stand-in, the override is not set without the
+toolchain; apply again with the toolchain in place: only the override is set, nothing that is right is
+touched, the linker probe uses the pinned toolchain; the hook bytes equal those `ops\worktree.ps1 -Action
+Hook` installs), the slot folder of a repository whose path is not ASCII named alike by both sides under
+the OEM code page, and the format stage on `.cmd` files (lone LF, lone CR, LF in one line, a Hangul byte,
+`.CMD`, a `.cmd` under `tools/policy/`, a `.ps1` with CRLF; well-formed files pass).
 
 ## Policy decisions to confirm
 

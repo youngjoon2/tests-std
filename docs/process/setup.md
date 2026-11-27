@@ -10,7 +10,7 @@
 
 | 항목 | 상태 |
 |---|---|
-| OS와 셸 | Windows 11. 셸은 Windows PowerShell 5.1이다. `&&`, `||`, 삼항 연산자가 없다 |
+| OS와 셸 | Windows 11. 셸은 Windows PowerShell 5.1이다. `&&`, `||`, 삼항 연산자가 없다. PowerShell을 못 쓰는 PC의 길은 `cmd.exe`의 `ops\setup.cmd`, `ops\env.cmd`, `tools\cargo.cmd`다(11절, 2026-11-27 추가) |
 | Rust | 1.98.1. 기계 기본값은 `stable-x86_64-pc-windows-gnu`이고 그대로 둔다. `1.98.1-x86_64-pc-windows-msvc`가 따로 설치되어 있고 폴더별 override로 고른다(4절) |
 | cargo, rustup | `%USERPROFILE%\.cargo\bin`에 있고 PATH에 없다. `ops\env.ps1`이 셸마다 넣는다. rustup은 1.29.3이다 |
 | cargo-deny | 0.20.2. cargo 홈에 있다. gate의 `dependencies` 단계가 이 판의 동작에 맞춰져 있다 |
@@ -84,6 +84,11 @@ git -C D:\hbstudio config merge.conflictstyle zdiff3
 
 - 맞으면 `hbstudio env OK: release: 1.98.1, host: x86_64-pc-windows-msvc, cwd=<폴더>`를 찍는다. 스크립트는 아무것도 고치지 않는다.
 - 환경 변수는 프로세스마다 있다. 도구 호출 사이에 셸 상태가 남지 않으면 `env.ps1`과 그다음 명령을 같은 호출 안에서 실행한다.
+- `cmd.exe`에서는 `ops\env.cmd`다. 같은 확인을 같은 차례로 하고 같은 OK 줄을 찍는다. 확인 하나가 어긋나면 `[env.cmd] REFUSED: <이유>` 한 줄을 찍고 종료 코드 1로 끝나며 세션을 바꾸지 않는다. 맞으면 cargo bin 폴더(맨 앞에 없을 때만 넣는다), `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`가 부른 세션에 남는다. 다른 일괄 파일 안에서는 `call ops\env.cmd`로 부른다.
+
+```bat
+ops\env.cmd
+```
 - cargo, rustc, `env.ps1`은 worktree 안을 현재 폴더로 두고만 실행한다. cargo 캐시나 체크아웃 폴더처럼 override가 없는 곳에서 rustc가 뜨면 rustup이 그 폴더의 툴체인 파일을 따라 GNU 툴체인을 내려받기 시작한다(한 번 있었다).
 - **툴체인을 설치하거나 지우지 않는다.** 에이전트도 주도 세션도 같다. 필요해지면 소유자에게 묻는다. 기계 기본값(GNU)은 바꾸지 않는다.
 
@@ -96,6 +101,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ops\worktree.ps1 -Action Hoo
 ```
 
 - 설치본이 원본과 같으면 `[worktree] hook already installed: …`를 찍고 아무것도 하지 않는다. 다르면 `> copy …` 줄을 찍고, 복사하고, `[worktree] hook installed`를 찍는다. `-DryRun`을 붙이면 같은 줄을 찍지만 복사하지 않는다. 그래서 `-DryRun`의 출력에 `> copy …` 줄이 있으면 설치본이 원본과 다른 것이다.
+- `cmd.exe`에서는 `ops\setup.cmd`가 설치본을 원본과 바이트로 견주어 `hook` 줄에 찍고, `ops\setup.cmd apply`가 다를 때만 같은 바이트로 복사한다(11절).
 - **원본이 바뀔 때마다, 그리고 clone한 뒤에 다시 실행한다.** 피벗 전의 hook은 `n<숫자>`와 `g<숫자>`를 모르는 폴더로 보고 커밋을 거부한다. 첫 꾸러미 worktree를 만들기 전에 새 hook이 설치되어 있어야 한다.
 - 2026-11-19에 확인했을 때 설치본은 아직 피벗 전의 것이었다(원본과 다르다). 설치는 주도 세션이 한다([lead.md](lead.md) 6절). 주도 세션은 세션을 시작할 때마다 `-DryRun`으로 설치본을 원본과 견준다(같은 문서 2절).
 
@@ -125,6 +131,8 @@ cargo를 도는 일은 모든 worktree를 합쳐 둘까지다. gate의 cargo 단
 
 - 자리는 `D:\hbstudio\.git\hbs-build-tokens\slot-1.lock`, `slot-2.lock` 파일이다. cargo가 도는 동안만 있고, 주인 프로세스가 어떤 이유로든 끝나면 Windows가 지운다. 주인이 사라진 자리는 다음 cargo가 치운다. 손으로 지우지 않는다.
 - 문턱 아래면 `tools\cargo.ps1`은 `[cargo.ps1] REFUSED: <이유>`를 찍고 종료 코드 2로 끝난다. gate는 `[gate] FAIL [<단계>]: …`로 끝난다. `ops\worktree.ps1`의 `Add`와 `Switch`도 같은 문턱을 본다.
+- `cmd.exe`에서는 `tools\cargo.cmd`가 같은 두 자리를 같은 규칙으로 잡는다. PowerShell 쪽과 섞어 써도 모든 worktree를 합쳐 둘이다. 거부하면 `[cargo.cmd] REFUSED: <이유>`를 찍고 종료 코드 2로 끝난다. 규칙은 cmd.exe에 없는 잡 객체와 닫으면 지워지는 파일이 필요해서 도우미가 지킨다. 도우미는 `tools\lib\TokenNative.cs`를 Windows의 .NET Framework 4 C# 컴파일러로 지은 `target\hbs-tools\hbs-cargo.exe`이고, 원본이 바뀌면 `cargo.cmd`가 다시 짓는다([tools/README.md](../../tools/README.md) "cmd.exe entries").
+- 위 표의 값(자리 2, 작업 수 2, 문턱 30 GB, 기다림 60분)과 짓는 하위 명령·짓지 않는 하위 명령의 목록은 `tools\lib\tokens.ps1`과 `tools\lib\TokenNative.cs`의 `CargoCmd` 두 곳에 있다. 하나를 바꾸면 둘 다 바꾼다. `tools\test-gate.ps1`이 두 값이 같은지, 같은 인자에 같은 계획을 내는지 본다.
 - 여유를 만드는 방법은 [lead.md](lead.md) 16절에 있다.
 
 임시로 cargo를 돌릴 때:
@@ -137,6 +145,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\cargo.ps1 test -p hbs_
 ```
 
 PowerShell 프롬프트에서 스크립트를 부르면 PowerShell이 따옴표 없는 `--`를 지운다. 그래서 `'--'`로 쓴다. `powershell -File`로 부르면 그대로 간다.
+
+`cmd.exe`에서는 `--`를 그대로 쓴다. cmd.exe가 특별히 읽는 글자(`& | < > ^`)가 든 인자는 따옴표로 묶는다.
+
+```bat
+tools\cargo.cmd test -p hbs_text --all-features
+tools\cargo.cmd clippy -p hbs_text --all-targets -- -D warnings
+tools\cargo.cmd clean
+```
 
 ## 7. 꾸러미 worktree 만들기와 지우기
 
@@ -213,3 +229,41 @@ rustup override list
 
 - `--no-self-update`를 빼지 않는다. 이 옵션 없이 설치했을 때 rustup이 스스로 갱신하는 도중에 같은 스크립트가 cargo를 불러서, cargo bin 폴더의 프록시 실행 파일들이 0바이트로 남은 적이 있다. 같은 증상을 만나면 그 폴더에서 크기가 0인 exe를 찾는다. rustup 갱신과 cargo 호출을 한 스크립트에 이어 쓰지 않는다.
 - 위의 `cargo install`은 작업공간을 빌드하지 않는 준비 명령이라 토큰 스크립트를 거치지 않는다. 다른 cargo가 돌지 않을 때 한다. 설치된 cargo-deny가 0.20.2가 아니면 `tools\README.md`의 dependencies 단계 설명을 다시 확인한다.
+- `cmd.exe`에서는 2, 4(툴체인 설치와 `D:\hbstudio`의 override), 5를 `ops\setup.cmd apply`가 한다(11절). 먼저 `ops\setup.cmd`로 무엇이 없는지 보고, 툴체인 설치는 소유자의 승인을 받은 뒤 `apply`를 부른다. cargo-deny의 설치는 하지 않는다(gate에만 필요하고, gate는 PowerShell이다).
+
+```bat
+cd /d D:\hbstudio
+ops\setup.cmd
+ops\setup.cmd apply
+```
+
+## 11. 명령 프롬프트(cmd.exe)만 있는 PC
+
+소유자 지시(2026-11-27)로 PowerShell을 못 쓰는 PC에서도 준비하고 빌드할 수 있게 했다. 예: 실행 정책이나 AppLocker가 스크립트를 막는 PC, 제한 언어 모드가 `Add-Type`을 막는 PC. 결정은 [ADR 0044](../adr/0044-build-from-cmd.md)다.
+
+| 되는 것 | 길 |
+|---|---|
+| 필요조건 확인과 저장소가 할 수 있는 준비 | `ops\setup.cmd`, `ops\setup.cmd apply` |
+| 셸 준비 | `ops\env.cmd` |
+| 빌드, 시험, 실행, 정리 | `tools\cargo.cmd build`, `test`, `run`, `clean` 등. 빌드 자리는 PowerShell 쪽과 같은 둘이다 |
+
+| 안 되는 것 | 이유 |
+|---|---|
+| gate(`tools\gate.ps1`)와 자체 시험(`tools\test-gate.ps1`) | PowerShell에 남는다(ADR 0044 판단 2). 꾸러미의 인수와 병합 전의 확인은 이 PC에서 한다 |
+| 꾸러미 worktree 만들기와 지우기(`ops\worktree.ps1`) | 같다. 꾸러미 절차는 이 PC에서 PowerShell로 한다 |
+| cargo-deny 설치와 `dependencies` 단계 | gate에만 필요하다. `ops\setup.cmd`는 있는지만 알린다 |
+| git, rustup, Visual Studio(MSVC C++ 빌드 도구), Windows SDK의 설치 | 사람이 한다. `ops\setup.cmd`가 없는 것과 설치할 것을 적는다 |
+
+필요한 것: Windows 10/11 x64, git(PATH에), rustup(`%USERPROFILE%\.cargo\bin`), Visual Studio 2022 Build Tools의 "C++를 사용한 데스크톱 개발"(MSVC와 Windows SDK). 앱의 release 빌드는 Windows SDK의 `fxc.exe`도 쓴다(gpui의 셰이더). `tools\cargo.cmd`의 도우미를 짓는 C# 컴파일러는 Windows의 .NET Framework 4.8에 들어 있다.
+
+**처음 준비 순서.**
+
+1. git을 설치한다. 저장소를 받는다. git이 파일을 건드리기 전에 줄바꿈 변환을 끈다: `git clone -c core.autocrlf=false <주소> D:\hbstudio`. 저장소의 `.gitattributes`(`* -text`)도 변환을 막지만, 3절의 설정은 받은 뒤 `apply`가 한다.
+2. rustup을 설치한다(https://rustup.rs 의 `rustup-init.exe`. `--default-toolchain none`이면 다른 툴체인을 받지 않는다). 새 `cmd.exe`를 연다.
+3. Visual Studio 2022 Build Tools를 설치한다(위의 워크로드).
+4. 저장소 뿌리에서 `ops\setup.cmd`를 부른다. 줄마다 `ok`, `missing`, `unchecked`, `info`와 할 일이 나온다. 아무것도 바꾸지 않는다(검사 파일은 `target\hbs-setup\` 아래에만 쓴다).
+5. `ops\setup.cmd apply`를 부른다. git 로컬 설정 넷, hook, 고정 툴체인과 rustfmt·clippy(`--no-self-update`. rustup이 툴체인을 내려받는다), 저장소 뿌리의 override를 한다. 이미 맞는 것은 건드리지 않는다. 끝에 다시 확인해 `[setup] READY`면 종료 코드 0이다.
+6. 저장소 안에서 `ops\env.cmd`를 부르고 `tools\cargo.cmd`로 빌드한다. 예: `tools\cargo.cmd test -p hbs_text --all-features`, `tools\cargo.cmd build --release -p hbstudio`.
+
+- `ops\env.cmd`와 `ops\setup.cmd`는 rustup과 git의 답을 콘솔의 코드 페이지로 읽는다. `ops\env.ps1`, `ops\worktree.ps1`과 같다. 그래서 저장소의 경로에 ASCII가 아닌 글자가 있으면 override 확인과 hook 위치가 맞지 않을 수 있다(그때는 거부하거나 `missing`으로 찍는다). `tools\cargo.cmd`의 도우미와 `tools\lib\tokens.ps1`은 빌드 자리의 폴더를 UTF-8로 읽으므로 두 쪽이 같은 자리를 쓴다.
+- `.cmd` 파일은 ASCII이고 줄 끝이 CRLF다. 고칠 때 줄 끝을 바꾸지 않는다(gate의 형식 단계가 본다).

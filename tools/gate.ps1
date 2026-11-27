@@ -324,14 +324,25 @@ function Get-LineNumber([string]$Text, [int]$Index) {
 function Test-SourceFormat([string[]]$Files) {
     $errors = @()
     foreach ($path in $Files) {
-        $lf = $path -match '\.(rs|toml|ps1|psm1|psd1|cs)$' -or $path -match '^tools/policy/' -or $path -match '^ops/hooks/'
-        if (-not $lf) { continue }
+        # cmd.exe scripts are the one exception to LF: ASCII with CRLF line ends, because cmd.exe
+        # finds labels wrongly in a batch file whose lines end in LF alone (ADR 0044).
+        $crlf = $path -match '\.cmd$'
+        $lf = -not $crlf -and ($path -match '\.(rs|toml|ps1|psm1|psd1|cs)$' -or $path -match '^tools/policy/' -or $path -match '^ops/hooks/')
+        if (-not $lf -and -not $crlf) { continue }
         $full = Join-Path $script:TreeRoot $path
         if ((Get-Item -LiteralPath $full).Attributes -band [IO.FileAttributes]::ReparsePoint) {
             $errors += "source must not be a filesystem link: $path"
             continue
         }
         $bytes = [IO.File]::ReadAllBytes($full)
+        if ($crlf) {
+            for ($i = 0; $i -lt $bytes.Length; $i++) {
+                if ($bytes[$i] -eq 10 -and ($i -eq 0 -or $bytes[$i - 1] -ne 13)) { $errors += "CRLF required in cmd.exe scripts; LF without CR found: $path"; break }
+                if ($bytes[$i] -eq 13 -and ($i + 1 -ge $bytes.Length -or $bytes[$i + 1] -ne 10)) { $errors += "CRLF required in cmd.exe scripts; CR without LF found: $path"; break }
+            }
+            if (@($bytes | Where-Object { $_ -gt 127 }).Count -gt 0) { $errors += "cmd.exe scripts must be ASCII: $path" }
+            continue
+        }
         if ($bytes -contains [byte]13) { $errors += "LF required; CR byte found: $path" }
         if ($path -match '\.(ps1|psm1|psd1|cs)$' -and @($bytes | Where-Object { $_ -gt 127 }).Count -gt 0) {
             $errors += "PowerShell 5.1 sources (and C# loaded by them) must be ASCII: $path"
