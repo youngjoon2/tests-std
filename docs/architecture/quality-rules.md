@@ -167,7 +167,7 @@ ID는 다시 쓰지 않는다. 없앤 ID는 14장에 있다.
 | ID | 규칙 | 확인 |
 |---|---|---|
 | WU-1 | 자식 프로세스 인자는 argv로 하나씩 넘긴다. 명령줄 문자열을 조립하지 않고 셸을 거치지 않는다 | gate(시험): `hbs_rpc` |
-| WU-2 | `.cmd`와 `.bat`를 실행하지 않는다. 실행하는 것은 네이티브 exe, `node.exe <entry.js>`, 그리고 팩 매니페스트가 선언한 인터프리터뿐이다. 인터프리터의 경로는 사람이 허용할 때 고른 것이고 이 PC의 신뢰 기록에 있다 | gate(시험), 검토 |
+| WU-2 | `.cmd`와 `.bat`를 실행하지 않는다. 실행하는 것은 네이티브 exe, `node.exe <entry.js>`, 그리고 팩 매니페스트가 선언한 인터프리터뿐이다. 인터프리터의 경로는 사람이 허용할 때 고른 것이고 이 PC의 신뢰 기록에 있다 | gate(시험), 검토. 금지는 제품이 자식 프로세스로 띄우는 것과 에이전트가 셸 스크립트를 실행하는 것에 그대로다. 예외는 저장소의 준비·빌드 입구 `ops\*.cmd`, `tools\*.cmd`다: 사람이 실행하고, 그 자체 시험(`tools\test-gate.ps1`)과 그 확인이 `cmd.exe`로 실행한다([ADR 0044](../adr/0044-build-from-cmd.md)) |
 | WU-3 | 자식 프로세스를 띄울 때 콘솔 창이 보이지 않는다 | gate(시험): `hbs_rpc` |
 | WU-4 | 한글과 공백이 든 경로가 열기, 저장, 인자 전달, 작업공간 전부에서 동작한다. 시험 fixture에 그런 경로를 둔다 | gate(시험) |
 | WU-5 | 텍스트 입력의 IME 범위는 UTF-16 단위다. UTF-8 바이트 위치, 문자 수, UTF-16 단위를 섞지 않는다. 한글 음절과 BMP 밖 문자를 시험에 넣는다 | gate(시험): `hbs_ui` |
@@ -234,9 +234,9 @@ HB는 피벗 전 절의 머리글자를 그대로 둔 것이다. HB-1과 HB-2는
 | LN-2 | clippy 경고는 0건이다. 크레이트별 금지 목록을 지킨다 | gate(clippy), gate(금지 API) |
 | LN-3 | 시험 밖에서 `unwrap`, `expect`, `dbg!`, `todo!`를 쓰지 않는다. `#[ignore]`로 통과시키지 않는다 | gate(clippy): 시험 밖의 `unwrap`, `expect`, `dbg!`, `todo!`. 소스에서 끌 수 없다. `#[ignore]`는 검토 |
 | LN-4 | lint를 끄는 표시(allow)에는 이유를 적는다 | 검토 |
-| LN-5 | 소스 파일의 줄바꿈은 LF다. git은 아무것도 변환하지 않는다(`.gitattributes`가 `* -text`). 바이트가 중요한 fixture는 TS-8을 따른다 | gate(fmt): `.rs`, `.toml`, PowerShell과 C# 소스, 정책 파일, hook의 LF. 그 밖의 파일(문서, fixture)은 검토 |
+| LN-5 | 소스 파일의 줄바꿈은 LF다. git은 아무것도 변환하지 않는다(`.gitattributes`가 `* -text`). 바이트가 중요한 fixture는 TS-8을 따른다. 예외는 `.cmd` 파일이다: 줄 끝이 CRLF다. cmd.exe가 LF만 있는 일괄 파일에서 레이블을 잘못 찾는다([ADR 0044](../adr/0044-build-from-cmd.md)) | gate(fmt): `.rs`, `.toml`, PowerShell과 C# 소스, 정책 파일, hook의 LF. `.cmd`의 CRLF(따로 있는 LF나 CR이 실패다). 그 밖의 파일(문서, fixture)은 검토 |
 | LN-6 | gate는 MSVC 호스트에서 돌린다. gate가 호스트를 먼저 확인한다 | gate(호스트 확인) |
-| LN-7 | `.ps1` 파일은 ASCII로만 쓴다 | gate(fmt) |
+| LN-7 | `.ps1` 파일과 `.cmd` 파일은 ASCII로만 쓴다 | gate(fmt) |
 
 ## 11. Rust 방식 (RS)
 
@@ -260,7 +260,7 @@ Zed의 방식을 따른다([설계 11장](../design/11-modules.md)).
 
 | ID | 규칙 | 확인 |
 |---|---|---|
-| AR-1 | cargo는 빌드 토큰이 있어야 돈다. 토큰은 둘이다. 모든 cargo 호출은 작업 수 2로 돈다 | 도구가 강제한다(`tools/lib/tokens.ps1`. gate의 cargo 단계가 모두 이것을 거친다) |
+| AR-1 | cargo는 빌드 토큰이 있어야 돈다. 토큰은 둘이다. 모든 cargo 호출은 작업 수 2로 돈다 | 도구가 강제한다(`tools/lib/tokens.ps1`. gate의 cargo 단계가 모두 이것을 거친다. `cmd.exe`의 `tools/cargo.cmd`는 같은 두 토큰을 `tools/lib/TokenNative.cs`의 도우미로 잡는다. 두 쪽의 값과 계획이 같은지는 gate 자체 시험이 본다) |
 | AR-2 | 토큰을 내주기 전에 디스크 여유를 확인한다. 문턱 아래면 빌드하지 않는다 | 도구가 강제한다(위와 같다) |
 | AR-3 | gpui worktree는 둘까지만 둔다. gpui 없는 크레이트의 worktree는 쓰고 버린다 | 도구가 강제한다(`ops\worktree.ps1`이 G 차선의 한도를 확인한다). 주도 세션 |
 | AR-4 | 산출물 정책은 뿌리 매니페스트에 둔다: dev와 test의 디버그 정보 축소, gate 빌드에서 incremental 끔. 단계를 병합할 때마다 clean한다 | 검토, 주도 세션 |

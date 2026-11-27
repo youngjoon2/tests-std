@@ -19,6 +19,11 @@
 # Slot files appear and disappear at any moment (other processes take and release slots), so a
 # slot file is opened once per look and every answer comes from that open: a file that vanishes
 # meanwhile makes the slot free or busy for this round, never an error.
+#
+# tools\cargo.cmd keeps the same rules for cmd.exe with its own helper (class CargoCmd in
+# lib\TokenNative.cs, compiled with HBS_CARGO_EXE): the same slot files, owner record, stale rules,
+# job object and cargo plan, so holders of both sides share the two slots. The values below are
+# written there too; tools\test-gate.ps1 checks that both are the same.
 
 Set-StrictMode -Version Latest
 
@@ -37,10 +42,26 @@ $script:HbsJobsSubcommands = @('build', 'b', 'check', 'c', 'test', 't', 'clippy'
     'bench', 'doc', 'd', 'rustc', 'rustdoc', 'fix')
 
 function Get-HbsTokenDir([string]$RepoPath) {
-    $common = @(& git -C $RepoPath rev-parse --path-format=absolute --git-common-dir)
-    if ($LASTEXITCODE -ne 0 -or $common.Count -ne 1) {
-        throw "Cannot find the git common directory of $RepoPath (git rev-parse failed)."
-    }
+    # git's answer is read as UTF-8 whatever the console's code page, as the helper of
+    # tools\cargo.cmd reads it, so that both sides name the same folder also when the repository's
+    # path is not ASCII (native output is otherwise decoded with the console's code page).
+    $git = @(Get-Command git -CommandType Application -ErrorAction SilentlyContinue)
+    if ($git.Count -eq 0) { throw "Cannot find the git common directory of $RepoPath (git is not on PATH)." }
+    $repo = $RepoPath
+    if ($repo.EndsWith('\')) { $repo += '.' }
+    $info = New-Object Diagnostics.ProcessStartInfo($git[0].Source, ('-C "' + $repo + '" rev-parse --path-format=absolute --git-common-dir'))
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $true
+    $info.StandardOutputEncoding = New-Object Text.UTF8Encoding($false)
+    $process = [Diagnostics.Process]::Start($info)
+    try {
+        $output = $process.StandardOutput.ReadToEnd()
+        $process.WaitForExit()
+        $common = @($output -split "`r?`n" | Where-Object { $_.Length -gt 0 })
+        if ($process.ExitCode -ne 0 -or $common.Count -ne 1) {
+            throw "Cannot find the git common directory of $RepoPath (git rev-parse failed)."
+        }
+    } finally { $process.Dispose() }
     return Join-Path ([IO.Path]::GetFullPath($common[0])) 'hbs-build-tokens'
 }
 
@@ -250,7 +271,9 @@ function Get-HbsCargoPlan([string[]]$Arguments) {
     $index = -1
     for ($k = 0; $k -lt $arguments.Count; $k++) {
         if (-not $arguments[$k].StartsWith('-')) { $index = $k; break }
-        if ($arguments[$k] -in @('-V', '--version', '-h', '--help', '--list')) { break }
+        # Compared as written: cargo's -v is --verbose, not -V (-in would match it and the build
+        # after it would run without a slot).
+        if ($arguments[$k] -cin @('-V', '--version', '-h', '--help', '--list')) { break }
     }
     $sub = ''
     if ($index -ge 0) { $sub = $arguments[$index] }

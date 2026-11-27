@@ -1,5 +1,6 @@
-# Self-tests for tools\gate.ps1, tools\lib\RustScan.cs, tools\lib\tokens.ps1, tools\lib\TokenNative.cs,
-# tools\cargo.ps1, ops\hooks\pre-commit and ops\worktree.ps1. Run .\ops\env.ps1 first, then:
+# Self-tests for tools\gate.ps1, tools\lib\RustScan.cs, tools\lib\tokens.ps1, tools\lib\TokenNative.cs
+# (the job object and the helper of tools\cargo.cmd), tools\cargo.ps1, tools\cargo.cmd, ops\env.cmd,
+# ops\setup.cmd, ops\hooks\pre-commit and ops\worktree.ps1. Run .\ops\env.ps1 first, then:
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
 #
@@ -1166,6 +1167,796 @@ function Test-WorktreeScript {
     }
 }
 
+# ---- cmd.exe entry points (ops\env.cmd, ops\setup.cmd, tools\cargo.cmd) ---------------------
+# They run in cmd.exe (/d: no AutoRun) with a PATH that holds no folder with powershell.exe or
+# pwsh.exe and, first, a folder whose powershell.exe and pwsh.exe are stand-ins that record any
+# start: nothing the scripts start may start PowerShell. cargo, rustup and rustc, which the scripts
+# find at the fixed place %USERPROFILE%\.cargo\bin, are stand-ins in a fixture profile wherever a
+# case must not touch the real toolchain; the real ones run only for read-only commands, a test
+# program and builds of a fixture workspace. Every repository changed here is a fixture repository
+# under target\gate-selftest\ (rustup's state is only read, never set).
+
+$script:CmdExe = Join-Path $env:SystemRoot 'System32\cmd.exe'
+$script:Csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$script:Oem = [Text.Encoding]::GetEncoding([Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage)
+$script:Pinned = '1.98.1-x86_64-pc-windows-msvc'
+$script:CmdPath = $env:PATH
+$script:Hangul = [string][char]0xD55C + [char]0xAE00
+
+$script:StandInSource = @'
+// Stand-in for a program the cmd.exe scripts start (tools\test-gate.ps1). Each start is recorded in
+// calls\<name>-<pid>.txt beside it: name, process id, CARGO_BUILD_JOBS and CARGO_INCREMENTAL ("-"
+// when unset), the current folder and every argument, both as UTF-16 code units in hex. The file
+// <name>.reply beside it says what to answer: blocks "when <arguments joined by spaces>" (a last
+// "when *" matches anything) with lines "out <text>" (<TAB> is a tab), "exit <code>" and "hold" (writes
+// calls\<name>-<pid>.holding and waits until it is killed).
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Text;
+using System.Threading;
+
+public static class StandIn
+{
+    static string Hex(string text)
+    {
+        var hex = new StringBuilder();
+        foreach (char c in text) hex.Append(((int)c).ToString("x4"));
+        return hex.ToString();
+    }
+
+    public static int Main(string[] args)
+    {
+        string exe = Assembly.GetEntryAssembly().Location;
+        string dir = Path.GetDirectoryName(exe);
+        string name = Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
+        int pid = Process.GetCurrentProcess().Id;
+        var record = new StringBuilder(name + "\t" + pid);
+        foreach (string key in new[] { "CARGO_BUILD_JOBS", "CARGO_INCREMENTAL" })
+            record.Append("\t" + (Environment.GetEnvironmentVariable(key) ?? "-"));
+        record.Append("\t" + Hex(Environment.CurrentDirectory));
+        foreach (string argument in args) record.Append("\t" + Hex(argument));
+        string calls = Path.Combine(dir, "calls");
+        Directory.CreateDirectory(calls);
+        File.WriteAllText(Path.Combine(calls, name + "-" + pid + ".txt"), record.ToString() + "\n");
+        string reply = Path.Combine(dir, name + ".reply");
+        if (!File.Exists(reply)) return 0;
+        string joined = string.Join(" ", args);
+        bool active = false;
+        foreach (string line in File.ReadAllLines(reply))
+        {
+            if (line.StartsWith("when "))
+            {
+                if (active) break;
+                string key = line.Substring(5);
+                active = key == "*" || key == joined;
+                continue;
+            }
+            if (!active) continue;
+            if (line.StartsWith("out ")) Console.WriteLine(line.Substring(4).Replace("<TAB>", "\t"));
+            else if (line.StartsWith("exit ")) return int.Parse(line.Substring(5));
+            else if (line == "hold")
+            {
+                File.WriteAllText(Path.Combine(calls, name + "-" + pid + ".holding"), "");
+                Thread.Sleep(600000);
+            }
+        }
+        return 0;
+    }
+}
+'@
+
+function Write-Bytes([string]$Path, [byte[]]$Bytes) {
+    $dir = Split-Path -Parent $Path
+    if ($dir) { [void][IO.Directory]::CreateDirectory($dir) }
+    [IO.File]::WriteAllBytes($Path, $Bytes)
+}
+
+function ConvertFrom-Hex([string]$Hex) {
+    $text = New-Object Text.StringBuilder
+    for ($k = 0; $k + 4 -le $Hex.Length; $k += 4) { [void]$text.Append([char][Convert]::ToInt32($Hex.Substring($k, 4), 16)) }
+    return $text.ToString()
+}
+
+function Test-SameList([string[]]$Actual, [string[]]$Expected) {
+    if (@($Actual).Count -ne @($Expected).Count) { return $false }
+    for ($k = 0; $k -lt @($Expected).Count; $k++) { if (-not [string]::Equals(@($Actual)[$k], @($Expected)[$k], [StringComparison]::Ordinal)) { return $false } }
+    return $true
+}
+
+function Format-Items([string[]]$Items) { return '[' + ((@($Items) | ForEach-Object { "'$_'" }) -join ', ') + ']' }
+
+function New-StandInFolder([string]$Dir, [string[]]$Names) {
+    [void][IO.Directory]::CreateDirectory($Dir)
+    foreach ($name in $Names) { [IO.File]::Copy($script:StandInExe, (Join-Path $Dir "$name.exe"), $true) }
+}
+
+function Set-Reply([string]$Dir, [string]$Name, [string]$Text) { Write-Text (Join-Path $Dir "$Name.reply") $Text }
+
+function Clear-Calls([string]$Dir) {
+    $calls = Join-Path $Dir 'calls'
+    if (Test-Path -LiteralPath $calls) { Remove-Item -LiteralPath $calls -Recurse -Force }
+}
+
+function Get-Calls([string]$Dir, [string]$Name) {
+    $calls = Join-Path $Dir 'calls'
+    if (-not (Test-Path -LiteralPath $calls)) { return @() }
+    return @(Get-ChildItem -LiteralPath $calls -Filter "$Name-*.txt" | Sort-Object LastWriteTimeUtc | ForEach-Object {
+        $fields = [IO.File]::ReadAllText($_.FullName).TrimEnd("`n").Split("`t")
+        $arguments = @()
+        for ($k = 5; $k -lt $fields.Length; $k++) { $arguments += ,(ConvertFrom-Hex $fields[$k]) }
+        [pscustomobject]@{ Pid = [int]$fields[1]; Jobs = $fields[2]; Incremental = $fields[3]; Cwd = (ConvertFrom-Hex $fields[4]); Arguments = $arguments }
+    })
+}
+
+function Get-CallsWith([string]$Dir, [string]$Name, [string[]]$Arguments) {
+    return @(Get-Calls $Dir $Name | Where-Object { Test-SameList $_.Arguments $Arguments })
+}
+
+function New-CmdInfo([string]$Arguments, [string]$Cwd, [hashtable]$Environment) {
+    $info = New-Object Diagnostics.ProcessStartInfo($script:CmdExe, $Arguments)
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.WorkingDirectory = $Cwd
+    $info.EnvironmentVariables['PATH'] = $script:CmdPath
+    # What the cases check must come from the scripts, not from this process (Invoke-HbsCargo
+    # leaves CARGO_BUILD_JOBS and CARGO_INCREMENTAL set here).
+    foreach ($name in @('CARGO_BUILD_JOBS', 'CARGO_INCREMENTAL', 'CARGO_TARGET_DIR', 'RUSTUP_TOOLCHAIN', 'GIT_TERMINAL_PROMPT', 'GCM_INTERACTIVE', 'GPUI_FXC_PATH')) {
+        if ($info.EnvironmentVariables.ContainsKey($name)) { $info.EnvironmentVariables.Remove($name) }
+    }
+    foreach ($name in @($Environment.Keys)) { $info.EnvironmentVariables[$name] = [string]$Environment[$name] }
+    return $info
+}
+
+function Invoke-CmdLine([string]$Line, [string]$Cwd, [hashtable]$Environment = @{}, [string]$LogName = '', [switch]$Delayed, [int]$TimeoutSeconds = 600) {
+    # One cmd.exe command line; stdout, then stderr, read as the console's code page (the scripts'
+    # own lines are ASCII).
+    $switches = '/d /s /c'
+    if ($Delayed) { $switches = '/d /v:on /s /c' }
+    $info = New-CmdInfo ($switches + ' "' + $Line + '"') $Cwd $Environment
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.StandardOutputEncoding = $script:Oem
+    $info.StandardErrorEncoding = $script:Oem
+    $process = [Diagnostics.Process]::Start($info)
+    try {
+        $out = $process.StandardOutput.ReadToEndAsync()
+        $err = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
+            $process.Kill()
+            throw "cmd.exe /c $Line did not end within $TimeoutSeconds s"
+        }
+        $process.WaitForExit()
+        $code = $process.ExitCode
+        $text = ($out.Result + $err.Result).Replace("`r`n", "`n").TrimEnd("`n")
+    } finally { $process.Dispose() }
+    if ($LogName) { Write-Text (Join-Path $script:Logs $LogName) ("> $Line`n" + $text + "`n") }
+    return [pscustomobject]@{ Code = $code; Text = $text }
+}
+
+function Start-CmdLine([string]$Line, [string]$Cwd, [hashtable]$Environment, [string]$OutFile) {
+    # A cmd.exe command line left running; its output goes to $OutFile (Read-SharedText).
+    return [Diagnostics.Process]::Start((New-CmdInfo ('/d /s /c "' + $Line + ' > "' + $OutFile + '" 2>&1"') $Cwd $Environment))
+}
+
+function Read-SharedText([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return '' }
+    $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try { return (New-Object IO.StreamReader($stream, $script:Oem)).ReadToEnd().Replace("`r`n", "`n") } finally { $stream.Dispose() }
+}
+
+function Wait-Until([scriptblock]$Condition, [int]$Seconds) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while (-not (& $Condition)) {
+        if ((Get-Date) -ge $deadline) { return $false }
+        Start-Sleep -Milliseconds 200
+    }
+    return $true
+}
+
+function Get-InnerMessage($ErrorRecord) {
+    # The message of an exception thrown inside a .NET method called from here.
+    $exception = $ErrorRecord.Exception
+    while (($exception -is [Management.Automation.MethodInvocationException] -or $exception -is [Reflection.TargetInvocationException]) -and $null -ne $exception.InnerException) {
+        $exception = $exception.InnerException
+    }
+    return $exception.Message
+}
+
+function Stop-FixtureProcesses([string]$Base) {
+    # Ends what a failed case may have left running: the helper, stand-ins and cmd.exe started
+    # from the fixture folder.
+    foreach ($process in @(Get-Process -Name 'hbs-cargo', 'cargo', 'rustup', 'rustc', 'powershell', 'pwsh' -ErrorAction SilentlyContinue)) {
+        $path = $null
+        try { $path = $process.Path } catch [ComponentModel.Win32Exception] { $path = $null }
+        if ($path -and $path.StartsWith($Base, [StringComparison]::OrdinalIgnoreCase) -and -not $process.HasExited) { $process.Kill() }
+    }
+}
+
+function New-CmdFixture {
+    # A fixture repository in a folder with a space and parentheses, holding copies of the scripts
+    # under test and a one-crate workspace; a fixture profile with stand-ins; the trap folder.
+    $base = Join-Path $script:Root 'cmd x (y)'
+    $repo = Join-Path $base 'repo'
+    New-FixtureRepo $repo
+    foreach ($relative in @('ops\env.cmd', 'ops\setup.cmd', 'ops\hooks\pre-commit', 'tools\cargo.cmd', 'tools\cargo.ps1', 'tools\lib\TokenNative.cs', 'tools\lib\tokens.ps1')) {
+        $target = Join-Path $repo $relative
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+        [IO.File]::Copy((Join-Path $script:Repo $relative), $target)
+    }
+    Write-Text (Join-Path $repo '.gitignore') "target/`n"
+    Write-Text (Join-Path $repo 'Cargo.toml') "[workspace]`nresolver = `"2`"`nmembers = [`"argdump`"]`n"
+    Write-Text (Join-Path $repo 'argdump\Cargo.toml') "[package]`nname = `"argdump`"`nversion = `"0.1.0`"`nedition = `"2021`"`npublish = false`n"
+    Write-Text (Join-Path $repo 'argdump\src\main.rs') @'
+//! Fixture program of tools/test-gate.ps1: prints each argument as UTF-16 code units in hex.
+fn main() {
+    for argument in std::env::args().skip(1) {
+        let hex: String = argument.encode_utf16().map(|unit| format!("{unit:04x}")).collect();
+        println!("arg {hex}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn adds() {
+        assert_eq!(1 + 1, 2);
+    }
+}
+'@
+    [void](Invoke-FixtureGit $repo @('add', '-A'))
+    [void](Invoke-FixtureGit $repo @('commit', '-q', '-m', 'cmd fixture'))
+
+    $standInDir = Join-Path $base 'standin'
+    Write-Text (Join-Path $standInDir 'standin.cs') $script:StandInSource
+    $script:StandInExe = Join-Path $standInDir 'standin.exe'
+    $build = Invoke-Native $script:Csc @('/nologo', '/noconfig', '/r:System.dll', "/out:$($script:StandInExe)", (Join-Path $standInDir 'standin.cs')) 'cmd-standin-build.log'
+    if ($build.Code -ne 0) { throw "The stand-in program did not build: $($build.Text)" }
+    $fakeProfile = Join-Path $base 'profile'
+    $bin = Join-Path $fakeProfile '.cargo\bin'
+    New-StandInFolder $bin @('cargo', 'rustup', 'rustc')
+    $noCargo = Join-Path $base 'profile-nocargo'
+    New-StandInFolder (Join-Path $noCargo '.cargo\bin') @('rustup', 'rustc')
+    $trap = Join-Path $base 'trap'
+    New-StandInFolder $trap @('powershell', 'pwsh')
+    $entries = @($env:PATH -split ';' | Where-Object {
+        $dir = $_.Trim().Trim('"')
+        $dir.Length -gt 0 -and -not (Test-Path -LiteralPath (Join-Path $dir 'powershell.exe')) -and -not (Test-Path -LiteralPath (Join-Path $dir 'pwsh.exe'))
+    })
+    $script:CmdPath = (@($trap) + $entries) -join ';'
+    return [pscustomobject]@{ Base = $base; Repo = $repo; Profile = $fakeProfile; Bin = $bin; NoCargo = $noCargo; Trap = $trap
+        Lock = (Join-Path $repo '.git\hbs-build-tokens'); Helper = $null }
+}
+
+function Test-CmdStatic {
+    # The scripts and the helper's source name no PowerShell program; the PATH the cases use finds
+    # only the trap's powershell.exe.
+    $files = @(@(Get-ChildItem -LiteralPath (Join-Path $script:Repo 'ops') -Filter '*.cmd') + @(Get-ChildItem -LiteralPath (Join-Path $script:Repo 'tools') -Filter '*.cmd'))
+    $names = @($files | ForEach-Object { $_.Name } | Sort-Object) -join ','
+    $hits = @($files | Where-Object { [IO.File]::ReadAllText($_.FullName) -match '(?i)powershell|pwsh' } | ForEach-Object { $_.Name })
+    $source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'lib\TokenNative.cs'))
+    $regions = [regex]::Matches($source, '(?s)#if HBS_CARGO_EXE(.*?)#endif')
+    foreach ($region in $regions) { if ($region.Groups[1].Value -match '(?i)powershell|pwsh') { $hits += 'lib\TokenNative.cs (HBS_CARGO_EXE)' } }
+    Record 'cmd-scripts-name-no-powershell' ($names -ceq 'cargo.cmd,env.cmd,setup.cmd' -and $regions.Count -eq 2 -and $hits.Count -eq 0) "scripts: $names; helper regions: $($regions.Count); naming PowerShell: $($hits -join ', ')"
+}
+
+function Test-EnvCmd($Fixture) {
+    $bin = $Fixture.Bin
+    $envCmd = '"' + (Join-Path $Fixture.Repo 'ops\env.cmd') + '"'
+    $below = Join-Path $Fixture.Repo 'sub dir'
+    [void][IO.Directory]::CreateDirectory($below)
+    $fakeProfile = @{ USERPROFILE = $Fixture.Profile }
+    $rustcOk = "when -vV`nout rustc 1.98.1 (48a229cea 2026-09-01)`nout binary: rustc`nout host: x86_64-pc-windows-msvc`nout release: 1.98.1`nout LLVM version: 21.1.0`n"
+    # rustup pads the folder before the tab. An entry that is a string prefix of the repository but
+    # not a parent folder, and a parent with another toolchain, must not count.
+    $covering = "when override list`nout $($Fixture.Base)\rep    <TAB>$($script:Pinned)`nout $($Fixture.Base)    <TAB>1.98.1-x86_64-pc-windows-gnu`nout $($Fixture.Repo)    <TAB>$($script:Pinned)`n"
+    $notCovering = "when override list`nout $($Fixture.Base)\rep    <TAB>$($script:Pinned)`nout $($Fixture.Base)    <TAB>1.98.1-x86_64-pc-windows-gnu`n"
+    Set-Reply $bin 'rustup' $covering
+    Set-Reply $bin 'rustc' $rustcOk
+
+    Clear-Calls $bin
+    $run = Invoke-CmdLine ($envCmd + ' & echo [exit=!errorlevel!] & echo [path=!PATH!] & echo [gtp=!GIT_TERMINAL_PROMPT!] [gcm=!GCM_INTERACTIVE!]') $below $fakeProfile 'env-cmd-ok.log' -Delayed
+    $path = [regex]::Match($run.Text, '(?m)^\[path=(.*)\] *$').Groups[1].Value
+    $ok = $run.Text -match ('(?m)^hbstudio env OK: release: 1\.98\.1, host: x86_64-pc-windows-msvc, cwd=' + [regex]::Escape($below) + ' *$') -and
+        $run.Text -match '\[exit=0\]' -and $path.StartsWith($bin + ';', [StringComparison]::OrdinalIgnoreCase) -and
+        $run.Text -match '\[gtp=0\] \[gcm=never\]' -and @(Get-Calls $bin 'rustc').Count -eq 2
+    Record 'env-cmd-ok-below-the-override' $ok "exit $($run.Code): $($run.Text)"
+    $run = Invoke-CmdLine ($envCmd + ' & ' + $envCmd + ' & echo [path=!PATH!]') $below $fakeProfile 'env-cmd-twice.log' -Delayed
+    $path = [regex]::Match($run.Text, '(?m)^\[path=(.*)\] *$').Groups[1].Value
+    Record 'env-cmd-cargo-bin-first-once' ($path.StartsWith($bin + ';', [StringComparison]::OrdinalIgnoreCase) -and -not $path.StartsWith($bin + ';' + $bin + ';', [StringComparison]::OrdinalIgnoreCase)) "PATH starts: $($path.Substring(0, [Math]::Min(200, $path.Length)))"
+
+    # Each stop: one reason, exit 1, the session as it was, and rustc not started where the check
+    # comes before it.
+    $cases = @(
+        [pscustomobject]@{ Name = 'env-cmd-no-cargo'; Environment = @{ USERPROFILE = $Fixture.NoCargo }; Rustup = $covering; Rustc = $rustcOk
+            Reason = ('cargo\.exe not found in ' + [regex]::Escape((Join-Path $Fixture.NoCargo '.cargo\bin'))); Bin = (Join-Path $Fixture.NoCargo '.cargo\bin'); RustcRuns = $false }
+        [pscustomobject]@{ Name = 'env-cmd-target-dir-set'; Environment = @{ USERPROFILE = $Fixture.Profile; CARGO_TARGET_DIR = 'D:\elsewhere' }; Rustup = $covering; Rustc = $rustcOk
+            Reason = 'CARGO_TARGET_DIR is set \(D:\\elsewhere\)\. Every worktree must use its own target folder\.'; Bin = $bin; RustcRuns = $false }
+        [pscustomobject]@{ Name = 'env-cmd-rustup-toolchain-set'; Environment = @{ USERPROFILE = $Fixture.Profile; RUSTUP_TOOLCHAIN = 'stable' }; Rustup = $covering; Rustc = $rustcOk
+            Reason = 'RUSTUP_TOOLCHAIN is set \(stable\)\. This repository selects the toolchain with a per-directory rustup override\.'; Bin = $bin; RustcRuns = $false }
+        [pscustomobject]@{ Name = 'env-cmd-no-covering-override'; Environment = $fakeProfile; Rustup = $notCovering; Rustc = $rustcOk
+            Reason = ('No rustup override for 1\.98\.1-x86_64-pc-windows-msvc covers this folder \(' + [regex]::Escape($below) + '\)\. Run env\.cmd with the current folder inside your own worktree\. rustc was not started\.'); Bin = $bin; RustcRuns = $false }
+        [pscustomobject]@{ Name = 'env-cmd-wrong-toolchain'; Environment = $fakeProfile; Rustup = $covering
+            Rustc = "when -vV`nout rustc 1.98.1 (48a229cea 2026-09-01)`nout host: x86_64-pc-windows-gnu`nout release: 1.98.1`n"
+            Reason = 'Wrong toolchain \(release: 1\.98\.1 / host: x86_64-pc-windows-gnu\)\. This folder needs: rustup override set 1\.98\.1-x86_64-pc-windows-msvc'; Bin = $bin; RustcRuns = $true }
+        [pscustomobject]@{ Name = 'env-cmd-rustc-fails'; Environment = $fakeProfile; Rustup = $covering; Rustc = "when -vV`nexit 3`n"
+            Reason = 'rustc -vV failed \(exit 3\)'; Bin = $bin; RustcRuns = $true }
+    )
+    foreach ($case in $cases) {
+        Set-Reply $case.Bin 'rustup' $case.Rustup
+        Set-Reply $case.Bin 'rustc' $case.Rustc
+        Clear-Calls $case.Bin
+        $run = Invoke-CmdLine $envCmd $below $case.Environment ($case.Name + '.log')
+        $lines = @($run.Text -split "`n" | Where-Object { $_.Trim().Length -gt 0 })
+        $rustc = @(Get-Calls $case.Bin 'rustc').Count
+        $ok = $run.Code -eq 1 -and $lines.Count -eq 1 -and $lines[0] -match ('^\[env\.cmd\] REFUSED: ' + $case.Reason + ' *$') -and (($rustc -gt 0) -eq $case.RustcRuns)
+        Record $case.Name $ok "exit $($run.Code), rustc started $rustc time(s): $($run.Text)"
+    }
+    Set-Reply $bin 'rustup' $covering
+    Set-Reply $bin 'rustc' $rustcOk
+    $run = Invoke-CmdLine ($envCmd + ' & echo [path=!PATH!] [gtp=!GIT_TERMINAL_PROMPT!]') $below @{ USERPROFILE = $Fixture.Profile; CARGO_TARGET_DIR = 'D:\elsewhere' } 'env-cmd-refused-session.log' -Delayed
+    $path = [regex]::Match($run.Text, '(?m)^\[path=(.*)\] \[gtp=').Groups[1].Value
+    Record 'env-cmd-refusal-leaves-the-session' ($run.Text -match 'REFUSED' -and [string]::Equals($path, $script:CmdPath, [StringComparison]::OrdinalIgnoreCase) -and $run.Text -notmatch '\[gtp=0\]') $run.Text
+
+    # The real toolchain, in the fixture (covered by this worktree's override).
+    $run = Invoke-CmdLine $envCmd $Fixture.Repo @{} 'env-cmd-real.log'
+    Record 'env-cmd-real-toolchain' ($run.Code -eq 0 -and $run.Text -match ('(?m)^hbstudio env OK: release: 1\.98\.1, host: x86_64-pc-windows-msvc, cwd=' + [regex]::Escape($Fixture.Repo) + ' *$')) "exit $($run.Code): $($run.Text)"
+}
+
+function Test-CargoCmd($Fixture) {
+    $bin = $Fixture.Bin
+    $repo = $Fixture.Repo
+    $fakeProfile = @{ USERPROFILE = $Fixture.Profile }
+    Set-Reply $bin 'cargo' "when build -j 2 -p hold`nhold`nwhen build -j 2 -p fail`nexit 7`nwhen *`nexit 0`n"
+    $slotFiles = { @(Get-ChildItem -LiteralPath $Fixture.Lock -Filter 'slot-*.lock' -ErrorAction SilentlyContinue).Count }
+
+    # Spaces, Hangul and the arguments after -- reach cargo unchanged; -j 2 goes after the
+    # subcommand; the slot is taken and released; cargo sees CARGO_BUILD_JOBS=2, CARGO_INCREMENTAL=0.
+    Clear-Calls $bin
+    $run = Invoke-CmdLine ('tools\cargo.cmd test --features "a b" -p x -- "c d" ' + $script:Hangul + ' -- --exact "say \"hi\""') $repo $fakeProfile 'cargo-cmd-arguments.log'
+    $expected = @('test', '-j', '2', '--features', 'a b', '-p', 'x', '--', 'c d', $script:Hangul, '--', '--exact', 'say "hi"')
+    $calls = @(Get-Calls $bin 'cargo')
+    $ok = $run.Code -eq 0 -and $calls.Count -eq 1 -and (Test-SameList $calls[0].Arguments $expected) -and $calls[0].Jobs -eq [string]$HbsCargoJobs -and
+        $calls[0].Incremental -eq '0' -and $run.Text -match '(?m)^\[tokens\] slot-1 of 2 taken; free space ' -and $run.Text -match '(?m)^> cargo test -j 2 --features a b -p x -- c d ' -and (& $slotFiles) -eq 0
+    Record 'cargo-cmd-arguments-unchanged' $ok ("exit $($run.Code); cargo got $(if ($calls.Count) { Format-Items $calls[0].Arguments } else { 'no call' })" +
+        " jobs=$(if ($calls.Count) { $calls[0].Jobs }) incremental=$(if ($calls.Count) { $calls[0].Incremental }); slot files left: $(& $slotFiles); $($run.Text)")
+    Clear-Calls $bin
+    $run = Invoke-CmdLine 'tools\cargo.cmd build -p fail' $repo $fakeProfile 'cargo-cmd-exit-code.log'
+    Record 'cargo-cmd-exit-code-is-cargos' ($run.Code -eq 7 -and @(Get-CallsWith $bin 'cargo' @('build', '-j', '2', '-p', 'fail')).Count -eq 1 -and (& $slotFiles) -eq 0) "exit $($run.Code); slot files left: $(& $slotFiles); $($run.Text)"
+    # -v is --verbose: the build after it takes a slot.
+    Clear-Calls $bin
+    $run = Invoke-CmdLine 'tools\cargo.cmd -v build' $repo $fakeProfile 'cargo-cmd-verbose.log'
+    Record 'cargo-cmd-verbose-build-takes-a-slot' ($run.Code -eq 0 -and $run.Text -match '\[tokens\] slot-1 of 2 taken' -and @(Get-CallsWith $bin 'cargo' @('-v', 'build', '-j', '2')).Count -eq 1) "exit $($run.Code): $($run.Text)"
+
+    # Subcommands that never compile run without a slot and unchanged, with the same environment.
+    foreach ($case in @(@('fmt', '--all', '--', '--check'), @('metadata', '--format-version', '1'), @('clean'))) {
+        Clear-Calls $bin
+        $run = Invoke-CmdLine ('tools\cargo.cmd ' + ($case -join ' ')) $repo $fakeProfile ('cargo-cmd-no-slot-' + $case[0] + '.log')
+        $calls = @(Get-Calls $bin 'cargo')
+        $ok = $run.Code -eq 0 -and $calls.Count -eq 1 -and (Test-SameList $calls[0].Arguments $case) -and $calls[0].Jobs -eq '2' -and $calls[0].Incremental -eq '0' -and
+            $run.Text -notmatch '\[tokens\]' -and $run.Text -match ('(?m)^> cargo ' + [regex]::Escape($case -join ' ') + ' *$')
+        Record ('cargo-cmd-no-slot-' + $case[0]) $ok "exit $($run.Code); cargo got $(if ($calls.Count) { Format-Items $calls[0].Arguments } else { 'no call' }): $($run.Text)"
+    }
+
+    # Refusals: one line, exit 2, cargo not started.
+    $refusals = @(
+        ,@('build -j 4', @{}, "Cargo jobs are fixed at 2 on this PC; got '-j 4'\.")
+        ,@('build -j4', @{}, "Cargo jobs are fixed at 2 on this PC; got '-j4 4'\.")
+        ,@('build --jobs=3', @{}, "Cargo jobs are fixed at 2 on this PC; got '--jobs=3 3'\.")
+        ,@('+nightly build', @{}, "Toolchain overrides \(\+nightly\) are not allowed; the worktree's rustup override selects the toolchain\.")
+        ,@('', @{}, 'No cargo arguments given\.')
+        ,@('build', @{ CARGO_TARGET_DIR = 'D:\elsewhere' }, 'CARGO_TARGET_DIR is set \(D:\\elsewhere\); every worktree builds into its own target folder\.')
+        ,@('fmt', @{ RUSTUP_TOOLCHAIN = 'stable' }, 'RUSTUP_TOOLCHAIN is set \(stable\); the rustup override selects the toolchain\.')
+    )
+    $failures = @()
+    foreach ($refusal in $refusals) {
+        Clear-Calls $bin
+        $environment = @{ USERPROFILE = $Fixture.Profile } + $refusal[1]
+        $run = Invoke-CmdLine ('tools\cargo.cmd ' + $refusal[0]).TrimEnd() $repo $environment
+        $lines = @($run.Text -split "`n" | Where-Object { $_.Trim().Length -gt 0 })
+        if (-not ($run.Code -eq 2 -and $lines.Count -eq 1 -and $lines[0] -match ('^\[cargo\.cmd\] REFUSED: ' + $refusal[2] + ' *$') -and @(Get-Calls $bin 'cargo').Count -eq 0)) {
+            $failures += "'$($refusal[0])': exit $($run.Code): $($run.Text)"
+        }
+    }
+    Record 'cargo-cmd-refusals' ($failures.Count -eq 0) ($failures -join ' | ')
+
+    # The helper is built again when its source changes; a source that does not compile is a
+    # refusal with the compiler's messages, and cargo does not start.
+    $source = Join-Path $repo 'tools\lib\TokenNative.cs'
+    $original = [IO.File]::ReadAllBytes($source)
+    $exe = Join-Path $repo 'target\hbs-tools\hbs-cargo.exe'
+    $copy = Join-Path $repo 'target\hbs-tools\hbs-cargo.source.cs'
+    $before = (Get-Item -LiteralPath $exe).LastWriteTimeUtc
+    try {
+        Write-Bytes $source ($original + $script:Utf8.GetBytes("// changed by tools/test-gate.ps1`n"))
+        $run = Invoke-CmdLine 'tools\cargo.cmd fmt' $repo $fakeProfile 'cargo-cmd-rebuild.log'
+        $same = [Convert]::ToBase64String([IO.File]::ReadAllBytes($copy)) -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes($source))
+        Record 'cargo-cmd-rebuilds-a-changed-helper' ($run.Code -eq 0 -and $same -and (Get-Item -LiteralPath $exe).LastWriteTimeUtc -gt $before) "exit $($run.Code), copy equals source: $same; $($run.Text)"
+        Write-Bytes $source ($original + $script:Utf8.GetBytes("this is not C#`n"))
+        Clear-Calls $bin
+        $run = Invoke-CmdLine 'tools\cargo.cmd fmt' $repo $fakeProfile 'cargo-cmd-helper-error.log'
+        Record 'cargo-cmd-helper-that-does-not-compile' ($run.Code -eq 2 -and $run.Text -match 'error CS' -and $run.Text -match '(?m)^\[cargo\.cmd\] REFUSED: the C# compiler could not build tools\\lib\\TokenNative\.cs' -and @(Get-Calls $bin 'cargo').Count -eq 0 -and
+            @(Get-ChildItem -LiteralPath (Split-Path -Parent $exe) -Filter '*.new' -ErrorAction SilentlyContinue).Count -eq 0) "exit $($run.Code): $($run.Text)"
+    } finally {
+        Write-Bytes $source $original
+    }
+    $run = Invoke-CmdLine 'tools\cargo.cmd fmt' $repo $fakeProfile 'cargo-cmd-rebuild-back.log'
+    if ($run.Code -ne 0) { throw "tools\cargo.cmd did not rebuild its helper from the restored source: $($run.Text)" }
+    # The helper as built from the source under test, for the in-process cases.
+    $Fixture.Helper = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe)).GetType('HbsTokens.CargoCmd', $true)
+}
+
+function Test-HelperRules($Fixture) {
+    # The helper and tools\lib\tokens.ps1 hold the same values and make the same plan.
+    $helper = $Fixture.Helper
+    $values = "slots $($helper::Slots)/$HbsTokenSlots, free GB $($helper::MinFreeGB)/$HbsTokenMinFreeGB, minutes $($helper::TimeoutMinutes)/$HbsTokenTimeoutMinutes, jobs $($helper::CargoJobs)/$HbsCargoJobs"
+    $ok = $helper::Slots -eq $HbsTokenSlots -and $helper::MinFreeGB -eq $HbsTokenMinFreeGB -and $helper::TimeoutMinutes -eq $HbsTokenTimeoutMinutes -and
+        $helper::CargoJobs -eq $HbsCargoJobs -and (Test-SameList ($helper::NoTokenSubcommands) $HbsNoTokenSubcommands) -and (Test-SameList ($helper::JobsSubcommands) $HbsJobsSubcommands)
+    Record 'cargo-rules-same-on-both-sides' $ok $values
+    # Every listed subcommand, the flags before a subcommand, -j forms, refusals.
+    $vectors = @(@($HbsJobsSubcommands + $HbsNoTokenSubcommands) | ForEach-Object { ,@($_, '-p', 'x') })
+    $vectors += @(@('-v', 'build'), @('--verbose', 'build'), @('-q', 'check', '-p', 'x'), @('-V'), @('--version'), @('-h'), @('--help'), @('--list'),
+        @('help', 'build'), @('install', 'x'), @('Clippy'), @('FMT', '--all'), @('build', '-j', '2'), @('build', '--jobs', '2'), @('build', '-j2'),
+        @('build', '--jobs=2'), @('build', '-J', '2'), @('test', '--', '-j', '4'), @('build', '-j', '4'), @('build', '-j'), @('build', '--jobs=3'),
+        @('build', '-jobs'), @('+nightly', 'build'), @('test', '--', '+x'), @('run', '-p', 'x', '--', 'a b', $script:Hangul), @())
+    $differences = @()
+    foreach ($vector in $vectors) {
+        $arguments = [string[]]@($vector)
+        try { $plan = Get-HbsCargoPlan $arguments; $ps = 'plan ' + (Format-Items $plan.Arguments) + ' slot=' + $plan.NeedsToken } catch { $ps = 'refused ' + $_.Exception.Message }
+        try { $plan = $helper::MakePlan($arguments); $cs = 'plan ' + (Format-Items $plan.Arguments) + ' slot=' + $plan.NeedsToken } catch { $cs = 'refused ' + (Get-InnerMessage $_) }
+        if (-not [string]::Equals($ps, $cs, [StringComparison]::Ordinal)) { $differences += "$(Format-Items $arguments): ps1 $ps; helper $cs" }
+    }
+    Record 'cargo-plan-same-on-both-sides' ($differences.Count -eq 0 -and $vectors.Count -gt 40) ("$($vectors.Count) argument lists; " + ($differences -join ' | '))
+    $plan = Get-HbsCargoPlan @('-v', 'build')
+    Record 'cargo-plan-verbose-build-needs-a-slot' ($plan.NeedsToken -and ($plan.Arguments -join ' ') -ceq '-v build -j 2') ($plan.Arguments -join ' ')
+    $line = $helper::JoinCommandLine([string[]]@('a b', 'c"d', 'e\', 'f\\"g', '', $script:Hangul, 'plain'))
+    Record 'helper-command-line-quoting' ($line -ceq ('"a b" "c\"d" e\ "f\\\\\"g" "" ' + $script:Hangul + ' plain')) $line
+}
+
+function Test-HelperSlots($Fixture) {
+    # The helper's slot rules in this process, with the parameters the cmd.exe side cannot vary
+    # (time limit, threshold), as the .ps1 cases above do for tools\lib\tokens.ps1.
+    $helper = $Fixture.Helper
+    $dir = Join-Path $script:Root 'tokens-helper'
+    [void][IO.Directory]::CreateDirectory($dir)
+    $log = New-Object IO.StringWriter
+    $a = $null; $b = $null; $c = $null
+    try {
+        $a = $helper::Enter($dir, $script:Root, 'a', 2, [int64]0, 5, 1, $log)
+        $b = $helper::Enter($dir, $script:Root, 'b', 2, [int64]0, 5, 1, $log)
+        Record 'helper-tokens-two-slots' ($a.Slot -eq 1 -and $b.Slot -eq 2 -and (Test-Path (Join-Path $dir 'slot-2.lock'))) "slots $($a.Slot), $($b.Slot)"
+        $message = ''
+        try { $c = $helper::Enter($dir, $script:Root, 'c', 2, [int64]0, 1, 1, $log) } catch { $message = Get-InnerMessage $_ }
+        Record 'helper-tokens-third-waits-and-times-out' ($null -eq $c -and $message -match 'No build slot became free within 1 s' -and $message -match "slot-1: pid $PID" -and
+            $log.ToString() -match '\[tokens\] waiting for a build slot \(up to 1 s\)\. Holders: slot-1: pid ') $message
+        $helper::Exit($a); $a = $null
+        $c = $helper::Enter($dir, $script:Root, 'c', 2, [int64]0, 5, 1, $log)
+        Record 'helper-tokens-release-frees-slot' ($c.Slot -eq 1) "got slot $($c.Slot)"
+        $helper::Exit($b); $b = $null
+        $helper::Exit($c); $c = $null
+        Record 'helper-tokens-release-deletes-files' (@(Get-ChildItem -LiteralPath $dir -Filter 'slot-*.lock').Count -eq 0) 'slot files left behind'
+
+        # Stale: this process with another start time; an exited process.
+        Write-Text (Join-Path $dir 'slot-1.lock') ('{"pid":' + $PID + ',"start":"1","worktree":"x","acquired":"x","command":"stale"}')
+        $state = $helper::GetSlotState((Join-Path $dir 'slot-1.lock'))
+        $a = $helper::Enter($dir, $script:Root, 'a', 2, [int64]0, 5, 1, $log)
+        Record 'helper-tokens-stale-start-time' ($state.State -eq 'stale' -and $a.Slot -eq 1 -and $log.ToString() -match "\[tokens\] removing stale slot-1 \(pid $PID, worktree x, since x: stale\)") "state $($state.State), slot $($a.Slot)"
+        $helper::Exit($a); $a = $null
+        $info = New-Object Diagnostics.ProcessStartInfo('cmd.exe', '/d /c exit 0')
+        $info.UseShellExecute = $false; $info.CreateNoWindow = $true
+        $gone = [Diagnostics.Process]::Start($info)
+        try { $goneStart = $gone.StartTime.ToUniversalTime().Ticks } catch { $goneStart = 0 }
+        $gone.WaitForExit()
+        Write-Text (Join-Path $dir 'slot-2.lock') ('{"pid":' + $gone.Id + ',"start":"' + $goneStart + '","worktree":"x","acquired":"x","command":"exited"}')
+        $state = $helper::GetSlotState((Join-Path $dir 'slot-2.lock'))
+        Record 'helper-tokens-stale-exited-owner' ($state.State -eq 'stale' -and $state.Owner.Pid -eq $gone.Id) "state $($state.State)"
+        Remove-Item -LiteralPath (Join-Path $dir 'slot-2.lock')
+
+        # A slot file released while another process reads it: busy, never an error.
+        $path = Join-Path $dir 'slot-1.lock'
+        $holder = [IO.FileStream]::new($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read, 4096, [IO.FileOptions]::DeleteOnClose)
+        $reader = $null
+        try {
+            $bytes = $script:Utf8.GetBytes('{"pid":' + $PID + ',"start":"1","worktree":"x","acquired":"x","command":"vanishing"}')
+            $holder.Write($bytes, 0, $bytes.Length); $holder.Flush()
+            $reader = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+            $holder.Dispose()
+            $state = $null; $stateError = ''
+            try { $state = $helper::GetSlotState($path) } catch { $stateError = Get-InnerMessage $_ }
+            $message = ''
+            try { $c = $helper::Enter($dir, $script:Root, 'c', 1, [int64]0, 1, 1, $log) } catch { $message = Get-InnerMessage $_ }
+            Record 'helper-tokens-vanishing-slot-file-is-busy' ($null -ne $state -and $state.State -eq 'busy' -and $null -eq $c -and
+                $message -match '^No build slot became free within 1 s\. Holders: slot-1: owner unknown, being released$') "state: $(if ($state) { $state.State }) $stateError; wait: $message"
+        } finally {
+            $holder.Dispose()
+            if ($null -ne $reader) { $reader.Dispose() }
+        }
+
+        # Slot files that are no owner record: busy while young, stale when old.
+        $kinds = @()
+        foreach ($content in @('garbage {', '{"pid":"x","start":"1","worktree":"x","acquired":"x","command":"x"}', '{"pid":1}', '5')) {
+            Write-Text $path $content
+            $young = $helper::GetSlotState($path).State
+            [IO.File]::SetLastWriteTimeUtc($path, [DateTime]::UtcNow.AddMinutes(-5))
+            $old = $helper::GetSlotState($path).State
+            $kinds += "$young/$old"
+        }
+        Remove-Item -LiteralPath $path
+        Record 'helper-tokens-owner-record-unreadable' (($kinds -join ',') -eq 'busy/stale,busy/stale,busy/stale,busy/stale') ($kinds -join ',')
+
+        # The owner record of either side is read by the other.
+        $ps = Enter-HbsBuildToken -LockDir $dir -Worktree $script:Root -Command 'from the .ps1 side' -Slots 1 -TimeoutSeconds 5 6>$null
+        try {
+            $seen = $helper::GetSlotState((Join-Path $dir 'slot-1.lock'))
+        } finally { Exit-HbsBuildToken $ps }
+        $a = $helper::Enter($dir, $script:Root, 'from the helper', 1, [int64]0, 5, 1, $log)
+        $seenBack = Get-HbsSlotState (Join-Path $dir 'slot-1.lock')
+        $helper::Exit($a); $a = $null
+        Record 'tokens-owner-records-read-on-both-sides' ($seen.State -eq 'busy' -and $seen.Owner.Pid -eq $PID -and $seen.Owner.Command -ceq 'from the .ps1 side' -and
+            $seenBack.State -eq 'busy' -and [int]$seenBack.Owner.pid -eq $PID -and $seenBack.Owner.command -ceq 'from the helper') "helper saw $($seen.State) $($seen.Owner.Command); ps1 saw $($seenBack.State) $($seenBack.Owner.command)"
+
+        # Disk threshold: refused at once, with the free space in the message.
+        $message = ''
+        $started = Get-Date
+        $free = $helper::GetFreeBytes($script:Root)
+        try { $c = $helper::Enter($dir, $script:Root, 'c', 2, [int64]($free + 1TB), 5, 1, $log) } catch { $message = Get-InnerMessage $_ }
+        Record 'helper-tokens-disk-threshold' ($null -eq $c -and $message -match 'Free space on .* is [0-9.,]+ GB, below the [0-9.,]+ GB threshold\. No build started' -and ((Get-Date) - $started).TotalSeconds -lt 10) $message
+    } finally {
+        foreach ($t in @($a, $b, $c)) { if ($null -ne $t) { $helper::Exit($t) } }
+    }
+}
+
+function Test-CmdSharing($Fixture) {
+    # Holders of both sides share the two slots: a third build waits and names the holders, takes
+    # a slot when one ends, and a cmd.exe holder killed without its process tree ends its build
+    # before its slot is free (criterion 3).
+    $bin = $Fixture.Bin
+    $repo = $Fixture.Repo
+    $lock = Get-HbsTokenDir $repo
+    $fakeProfile = @{ USERPROFILE = $Fixture.Profile }
+    Set-Reply $bin 'cargo' "when build -j 2 -p hold`nhold`nwhen *`nexit 0`n"
+    Clear-Calls $bin
+    $psHolder = $null; $hold = $null; $third = $null; $taken = $null
+    try {
+        $ready = Join-Path $Fixture.Base 'ps-holder-ready.txt'
+        $script = ". '" + (Join-Path $PSScriptRoot 'lib\tokens.ps1') + "'; `$t = Enter-HbsBuildToken -LockDir '" + $lock + "' -Worktree '" + $repo +
+            "' -Command 'ps holder'; [IO.File]::WriteAllText('" + $ready + "', 'x'); Start-Sleep -Seconds 300"
+        $info = New-Object Diagnostics.ProcessStartInfo('powershell.exe', ('-NoProfile -ExecutionPolicy Bypass -Command "' + $script + '"'))
+        $info.UseShellExecute = $false; $info.CreateNoWindow = $true
+        $psHolder = [Diagnostics.Process]::Start($info)
+        $readyOk = Wait-Until { Test-Path -LiteralPath $ready } 60
+        $holdOut = Join-Path $Fixture.Base 'hold.out'
+        $hold = Start-CmdLine 'tools\cargo.cmd build -p hold' $repo $fakeProfile $holdOut
+        $holdOk = Wait-Until { @(Get-ChildItem -LiteralPath (Join-Path $bin 'calls') -Filter 'cargo-*.holding' -ErrorAction SilentlyContinue).Count -eq 1 } 60
+        $one = Get-HbsSlotState (Join-Path $lock 'slot-1.lock')
+        $two = Get-HbsSlotState (Join-Path $lock 'slot-2.lock')
+        $helperId = 0
+        if ($null -ne $two.Owner) { $helperId = [int]$two.Owner.pid }
+        $helper = Get-Process -Id $helperId -ErrorAction SilentlyContinue
+        Record 'cmd-and-ps1-holders-share-the-slots' ($readyOk -and $holdOk -and $one.State -eq 'busy' -and [int]$one.Owner.pid -eq $psHolder.Id -and $two.State -eq 'busy' -and
+            $null -ne $helper -and $helper.ProcessName -eq 'hbs-cargo' -and $two.Owner.command -ceq 'cargo build -j 2 -p hold') (
+            "ps1 holder ready: $readyOk, cmd holder building: $holdOk; slot-1 $($one.State) $(if ($one.Owner) { $one.Owner.pid }); slot-2 $($two.State) $(if ($two.Owner) { $two.Owner.command }); $(Read-SharedText $holdOut)")
+
+        $message = ''
+        try { $taken = Enter-HbsBuildToken -LockDir $lock -Worktree $repo -Command 'third from the .ps1 side' -TimeoutSeconds 1 -PollSeconds 1 6>$null } catch { $message = $_.Exception.Message }
+        Record 'ps1-side-waits-for-a-cmd-holder' ($null -eq $taken -and $message -match "Holders: slot-1: pid $($psHolder.Id), worktree [^;]*: ps holder; slot-2: pid $helperId, worktree [^;]*: cargo build -j 2 -p hold$") $message
+        Exit-HbsBuildToken $taken; $taken = $null
+
+        $thirdOut = Join-Path $Fixture.Base 'third.out'
+        $third = Start-CmdLine 'tools\cargo.cmd build -p quick' $repo $fakeProfile $thirdOut
+        $waiting = Wait-Until { (Read-SharedText $thirdOut) -match 'waiting for a build slot' } 60
+        $text = Read-SharedText $thirdOut
+        $early = @(Get-CallsWith $bin 'cargo' @('build', '-j', '2', '-p', 'quick')).Count
+        Record 'cmd-side-waits-and-names-the-holders' ($waiting -and $early -eq 0 -and
+            $text -match "\[tokens\] waiting for a build slot \(up to 3600 s\)\. Holders: slot-1: pid $($psHolder.Id), worktree [^;]*: ps holder; slot-2: pid $helperId, worktree [^;]*: cargo build -j 2 -p hold") "started early: $early; $text"
+        $psHolder.Kill()
+        [void]$psHolder.WaitForExit(30000)
+        $ended = $third.WaitForExit(60000)
+        $text = Read-SharedText $thirdOut
+        Record 'cmd-side-takes-a-slot-when-one-ends' ($ended -and $third.ExitCode -eq 0 -and $text -match '\[tokens\] slot-1 of 2 taken' -and @(Get-CallsWith $bin 'cargo' @('build', '-j', '2', '-p', 'quick')).Count -eq 1) "ended: $ended; $text"
+
+        $marker = @(Get-ChildItem -LiteralPath (Join-Path $bin 'calls') -Filter 'cargo-*.holding')[0]
+        $build = Get-Process -Id ([int]($marker.Name -replace '^cargo-(\d+)\.holding$', '$1')) -ErrorAction SilentlyContinue
+        if ($null -eq $build -or $null -eq $helper) {
+            Record 'cmd-killed-helper-ends-its-build' $false 'the cmd.exe holder or its stand-in build was not running'
+        } else {
+            [void]$build.Handle
+            $before = (Get-HbsSlotState (Join-Path $lock 'slot-2.lock')).State
+            $helper.Kill()
+            [void]$helper.WaitForExit(30000)
+            $buildEnded = $build.WaitForExit(30000)
+            $message = ''
+            try { $taken = Enter-HbsBuildToken -LockDir $lock -Worktree $repo -Command 'after the kill' -TimeoutSeconds 10 -PollSeconds 1 6>$null } catch { $message = $_.Exception.Message }
+            Record 'cmd-killed-helper-ends-its-build' ($before -eq 'busy' -and $buildEnded -and $null -ne $taken) ("slot before the kill: $before; " +
+                "stand-in build still running=$(-not $build.HasExited); next holder: $(if ($taken) { 'slot ' + $taken.Slot } else { $message })")
+            Exit-HbsBuildToken $taken; $taken = $null
+        }
+        [void]$hold.WaitForExit(30000)
+        Record 'cmd-and-ps1-slots-all-released' (@(Get-ChildItem -LiteralPath $lock -Filter 'slot-*.lock' -ErrorAction SilentlyContinue).Count -eq 0) (
+            "left: $(@(Get-ChildItem -LiteralPath $lock -Filter 'slot-*.lock' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ', ')")
+    } finally {
+        Exit-HbsBuildToken $taken
+        foreach ($process in @($psHolder, $hold, $third)) { if ($null -ne $process -and -not $process.HasExited) { $process.Kill() } }
+        Stop-FixtureProcesses $Fixture.Base
+    }
+
+    # The .ps1 side releases its slot when cargo fails (the cmd.exe side: cargo-cmd-exit-code).
+    Set-Reply $bin 'cargo' "when build -j 2 -p fail`nexit 7`nwhen *`nexit 0`n"
+    $saved = $env:PATH
+    try {
+        $env:PATH = $bin + ';' + $saved
+        $run = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'tools\cargo.ps1'), 'build', '-p', 'fail') 'cargo-ps1-error.log'
+    } finally { $env:PATH = $saved }
+    Record 'cargo-ps1-error-releases-its-slot' ($run.Code -eq 7 -and $run.Text -match 'slot-1 of 2 taken' -and @(Get-ChildItem -LiteralPath $lock -Filter 'slot-*.lock' -ErrorAction SilentlyContinue).Count -eq 0) "exit $($run.Code): $($run.Text)"
+}
+
+function Get-SetupState([string]$Repo) {
+    # What ops\setup.cmd may change: the local git configuration, the hook, rustup's overrides and
+    # toolchains (read only).
+    $common = (Invoke-Native 'git' @('-C', $Repo, 'rev-parse', '--path-format=absolute', '--git-common-dir') '').Text.Trim()
+    $hook = Join-Path ([IO.Path]::GetFullPath($common)) 'hooks\pre-commit'
+    $hookText = 'absent'
+    if (Test-Path -LiteralPath $hook) { $hookText = [Convert]::ToBase64String([IO.File]::ReadAllBytes($hook)) }
+    $rustup = Join-Path $env:USERPROFILE '.cargo\bin\rustup.exe'
+    return @(
+        (Invoke-Native 'git' @('-C', $Repo, 'config', '--local', '--list') '').Text
+        $hookText
+        (Invoke-Native $rustup @('override', 'list') '').Text
+        (Invoke-Native $rustup @('toolchain', 'list') '').Text
+    ) -join "`n----`n"
+}
+
+function Test-SetupCmd($Fixture) {
+    $bin = $Fixture.Bin
+    $repo = $Fixture.Repo
+    $fakeProfile = @{ USERPROFILE = $Fixture.Profile }
+    $tc = $script:Pinned
+    $installLine = "rustup toolchain install $tc --component rustfmt --component clippy --no-self-update"
+    $missing = "when toolchain list`nout stable-x86_64-pc-windows-gnu (default)`nwhen override list`nout no overrides`n"
+    $present = "when toolchain list`nout stable-x86_64-pc-windows-gnu (default)`nout $tc`nwhen component list --installed --toolchain $tc`nout cargo-x86_64-pc-windows-msvc`nout clippy-x86_64-pc-windows-msvc`nout rustfmt-x86_64-pc-windows-msvc`nwhen override list`nout no overrides`n"
+    Set-Reply $bin 'rustc' "when *`nexit 0`n"
+
+    $run = Invoke-CmdLine 'ops\setup.cmd bogus' $repo $fakeProfile 'setup-cmd-argument.log'
+    Record 'setup-cmd-refuses-other-arguments' ($run.Code -eq 2 -and $run.Text -match '^\[setup\] REFUSED: ops\\setup\.cmd takes no argument \(check only\) or apply\.') "exit $($run.Code): $($run.Text)"
+
+    # Check only, with a toolchain that is missing: one line per item with what to do, nothing changed.
+    Set-Reply $bin 'rustup' $missing
+    Clear-Calls $bin
+    $before = Get-SetupState $repo
+    $run = Invoke-CmdLine 'ops\setup.cmd' $repo $fakeProfile 'setup-cmd-check.log'
+    $after = Get-SetupState $repo
+    $expected = @(
+        '^\[setup\] ok        git: git version '
+        '^\[setup\] ok        rustup: rustup\.exe in %USERPROFILE%\\\.cargo\\bin$'
+        ('^\[setup\] missing   toolchain: ' + [regex]::Escape($tc) + ' is not installed\. To do: ops\\setup\.cmd apply \(it runs: ' + [regex]::Escape($installLine) + '\)$')
+        ('^\[setup\] unchecked MSVC linker: needs the toolchain ' + [regex]::Escape($tc) + '$')
+        '^\[setup\] (ok        |missing   )fxc\.exe: '
+        '^\[setup\] ok        C# compiler: csc\.exe of the \.NET Framework 4'
+        ('^\[setup\] missing   override: no rustup override for ' + [regex]::Escape($repo) + '\. To do: ops\\setup\.cmd apply \(it runs: rustup override set ' + [regex]::Escape($tc) + ' --path ' + [regex]::Escape($repo) + '\)$')
+        '^\[setup\] ok        git core\.autocrlf: false$'
+        '^\[setup\] missing   git core\.longpaths: not set, wants true\. To do: ops\\setup\.cmd apply \(it runs: git config --local core\.longpaths true\)$'
+        '^\[setup\] missing   git core\.quotepath: not set, wants false\.'
+        '^\[setup\] missing   git merge\.conflictstyle: not set, wants zdiff3\.'
+        '^\[setup\] missing   hook: .*\\\.git\\hooks\\pre-commit is missing or differs from ops\\hooks\\pre-commit\. To do: ops\\setup\.cmd apply'
+        '^\[setup\] info      cargo-deny: not in %USERPROFILE%\\\.cargo\\bin; building does not need it, only the gate'
+        '^\[setup\] NOT READY: \d+ item\(s\) above are missing or could not be checked$'
+    )
+    $lines = @($run.Text -split "`n" | Where-Object { $_.Trim().Length -gt 0 })
+    $order = ($lines.Count -eq $expected.Count)
+    for ($k = 0; $order -and $k -lt $expected.Count; $k++) { if ($lines[$k] -notmatch $expected[$k]) { $order = $false } }
+    $changing = @(Get-Calls $bin 'rustup' | Where-Object { $_.Arguments[0] -ne 'toolchain' -or $_.Arguments[1] -ne 'list' } | Where-Object { $_.Arguments[0] -ne 'override' -or $_.Arguments[1] -ne 'list' })
+    Record 'setup-cmd-check-lines' ($run.Code -eq 1 -and $order) "exit $($run.Code): $($run.Text)"
+    Record 'setup-cmd-check-changes-nothing' ([string]::Equals($before, $after, [StringComparison]::Ordinal) -and $changing.Count -eq 0) "state changed: $(-not [string]::Equals($before, $after, [StringComparison]::Ordinal)); rustup calls beyond the lists: $($changing.Count)"
+
+    # Check only with the real toolchain: rustup is only read, rustc links a test program.
+    $before = Get-SetupState $repo
+    $run = Invoke-CmdLine 'ops\setup.cmd' $repo @{} 'setup-cmd-check-real.log'
+    $after = Get-SetupState $repo
+    Record 'setup-cmd-check-real-toolchain' ($run.Code -eq 1 -and $run.Text -match ('(?m)^\[setup\] ok        toolchain: ' + [regex]::Escape($tc) + ' with rustfmt and clippy$') -and
+        $run.Text -match ('(?m)^\[setup\] ok        MSVC linker: rustc ' + [regex]::Escape($tc) + ' linked a test program$') -and
+        $run.Text -match ('(?m)^\[setup\] missing   override: no rustup override for ' + [regex]::Escape($repo) + '\. To do: ') -and [string]::Equals($before, $after, [StringComparison]::Ordinal)) "exit $($run.Code), state changed: $(-not [string]::Equals($before, $after, [StringComparison]::Ordinal)): $($run.Text)"
+
+    # apply: the git settings and the hook in the fixture; the rustup steps reach only the stand-in.
+    Clear-Calls $bin
+    $run = Invoke-CmdLine 'ops\setup.cmd apply' $repo $fakeProfile 'setup-cmd-apply.log'
+    $common = Join-Path $repo '.git'
+    $hookSame = (Test-Path -LiteralPath (Join-Path $common 'hooks\pre-commit')) -and [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $common 'hooks\pre-commit'))) -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $repo 'ops\hooks\pre-commit')))
+    $config = (Invoke-FixtureGit $repo @('config', '--local', '--list')) -split "`n"
+    $configOk = ($config -ccontains 'core.autocrlf=false') -and ($config -ccontains 'core.longpaths=true') -and ($config -ccontains 'core.quotepath=false') -and ($config -ccontains 'merge.conflictstyle=zdiff3')
+    $installs = @(Get-CallsWith $bin 'rustup' @('toolchain', 'install', $tc, '--component', 'rustfmt', '--component', 'clippy', '--no-self-update')).Count
+    $sets = @(Get-Calls $bin 'rustup' | Where-Object { $_.Arguments[0] -eq 'override' -and $_.Arguments[1] -eq 'set' }).Count
+    $ok = $run.Code -eq 1 -and $hookSame -and $configOk -and $installs -eq 1 -and $sets -eq 0 -and
+        $run.Text -match '(?m)^> git config --local core\.longpaths true$' -and $run.Text -match '(?m)^> git config --local merge\.conflictstyle zdiff3$' -and
+        $run.Text -notmatch 'config --local core\.autocrlf' -and $run.Text -match '(?m)^> copy .*\\ops\\hooks\\pre-commit -> .*\\\.git\\hooks\\pre-commit$' -and
+        $run.Text -match ('(?m)^> ' + [regex]::Escape($installLine) + '$') -and $run.Text -match ('(?m)^\[setup\] the override is not set: ' + [regex]::Escape($tc) + ' is not installed$') -and
+        $run.Text -match '(?m)^\[setup\] after apply:$' -and $run.Text -match '(?m)^\[setup\] ok        git core\.longpaths: true$' -and $run.Text -match '(?m)^\[setup\] ok        hook: '
+    Record 'setup-cmd-apply-git-settings-hook-and-toolchain' $ok "exit $($run.Code), hook same: $hookSame, config: $configOk, installs: $installs, override sets: $($sets): $($run.Text)"
+
+    # apply again with the toolchain in place: only the override is set (with the pinned
+    # toolchain, for the repository root); what is right is left alone.
+    Set-Reply $bin 'rustup' $present
+    Clear-Calls $bin
+    $run = Invoke-CmdLine 'ops\setup.cmd apply' $repo $fakeProfile 'setup-cmd-apply-override.log'
+    $sets = @(Get-CallsWith $bin 'rustup' @('override', 'set', $tc, '--path', $repo)).Count
+    $installs = @(Get-Calls $bin 'rustup' | Where-Object { $_.Arguments[0] -eq 'toolchain' -and $_.Arguments[1] -eq 'install' }).Count
+    $probe = @(Get-CallsWith $bin 'rustc' @(('+' + $tc), '--edition', '2021', '-o', (Join-Path $repo 'target\hbs-setup\probe.exe'), (Join-Path $repo 'target\hbs-setup\probe.rs'))).Count
+    $ok = $sets -eq 1 -and $installs -eq 0 -and $probe -ge 1 -and $run.Text -notmatch '(?m)^> git ' -and $run.Text -notmatch '(?m)^> copy ' -and
+        $run.Text -match ('(?m)^> rustup override set ' + [regex]::Escape($tc) + ' --path ' + [regex]::Escape($repo) + '$') -and $run.Text -match ('(?m)^\[setup\] ok        MSVC linker: ')
+    Record 'setup-cmd-apply-sets-only-what-is-missing' $ok "override sets: $sets, installs: $installs, probes: $($probe): $($run.Text)"
+
+    # The hook it installs has the bytes ops\worktree.ps1 -Action Hook installs.
+    $other = Join-Path $Fixture.Base 'hook-ps1'
+    New-FixtureRepo $other
+    foreach ($relative in @('ops\worktree.ps1', 'ops\hooks\pre-commit', 'tools\lib\tokens.ps1')) {
+        $target = Join-Path $other $relative
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+        [IO.File]::Copy((Join-Path $script:Repo $relative), $target)
+    }
+    $run = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $other 'ops\worktree.ps1'), '-Action', 'Hook') 'setup-cmd-hook-ps1.log'
+    $psHook = Join-Path $other '.git\hooks\pre-commit'
+    $same = $run.Code -eq 0 -and (Test-Path -LiteralPath $psHook) -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($psHook)) -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $common 'hooks\pre-commit')))
+    Record 'setup-cmd-hook-bytes-as-worktree-ps1' $same "worktree.ps1 exit $($run.Code): $($run.Text)"
+
+    # Check only, on this repository: nothing changes, and the exit code follows the lines.
+    $before = Get-SetupState $script:Repo
+    $run = Invoke-CmdLine ('"' + (Join-Path $script:Repo 'ops\setup.cmd') + '"') $script:Repo @{} 'setup-cmd-check-this-repository.log'
+    $after = Get-SetupState $script:Repo
+    $open = @($run.Text -split "`n" | Where-Object { $_ -match '^\[setup\] (missing|unchecked) ' }).Count
+    Record 'setup-cmd-check-this-repository-changes-nothing' ([string]::Equals($before, $after, [StringComparison]::Ordinal) -and (($run.Code -eq 0) -eq ($open -eq 0)) -and $run.Code -in @(0, 1)) "exit $($run.Code), open items $open, state changed: $(-not [string]::Equals($before, $after, [StringComparison]::Ordinal))"
+}
+
+function Test-CargoCmdReal($Fixture) {
+    # The real cargo through tools\cargo.cmd, in the fixture workspace: the arguments after -- reach
+    # the program unchanged, tests run, and cargo clean removes target\ with the helper in it.
+    $repo = $Fixture.Repo
+    $run = Invoke-CmdLine ('tools\cargo.cmd run -q -p argdump -- "a b" ' + $script:Hangul + ' -- --x') $repo @{} 'cargo-cmd-real-run.log'
+    $got = @($run.Text -split "`n" | Where-Object { $_ -match '^arg [0-9a-f]*$' } | ForEach-Object { ConvertFrom-Hex ($_.Substring(4)) })
+    Record 'cargo-cmd-real-run-arguments' ($run.Code -eq 0 -and (Test-SameList $got @('a b', $script:Hangul, '--', '--x')) -and $run.Text -match '\[tokens\] slot-1 of 2 taken') "exit $($run.Code), program got $(Format-Items $got): $($run.Text)"
+    $run = Invoke-CmdLine 'tools\cargo.cmd test -q -p argdump' $repo @{} 'cargo-cmd-real-test.log'
+    Record 'cargo-cmd-real-test' ($run.Code -eq 0 -and $run.Text -match 'test result: ok\. 1 passed') "exit $($run.Code): $($run.Text)"
+    $run = Invoke-CmdLine 'tools\cargo.cmd clean' $repo @{} 'cargo-cmd-real-clean.log'
+    Record 'cargo-cmd-real-clean-removes-target' ($run.Code -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $repo 'target'))) "exit $($run.Code): $($run.Text)"
+}
+
+function Test-TokenDirNonAscii($Fixture) {
+    # Both sides name the same slot folder for a repository whose path is not ASCII, also when the
+    # console's code page is the OEM one.
+    $dir = Join-Path $Fixture.Base ('repo ' + $script:Hangul)
+    New-FixtureRepo $dir
+    $previous = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = $script:Oem
+        $ps = Get-HbsTokenDir $dir
+    } catch { $ps = 'failed: ' + $_.Exception.Message } finally { [Console]::OutputEncoding = $previous }
+    $helper = $Fixture.Helper
+    try { $cs = $helper::GetTokenDir($dir) } catch { $cs = 'failed: ' + (Get-InnerMessage $_) }
+    $expected = Join-Path $dir '.git\hbs-build-tokens'
+    Record 'tokens-dir-same-on-both-sides-for-a-non-ascii-path' ([string]::Equals($ps, $expected, [StringComparison]::OrdinalIgnoreCase) -and [string]::Equals($cs, $expected, [StringComparison]::OrdinalIgnoreCase)) "ps1: $ps; helper: $cs"
+}
+
+function Test-CmdEntry {
+    $fixture = New-CmdFixture
+    try {
+        Test-CmdStatic
+        $where = Invoke-CmdLine 'where powershell.exe pwsh.exe' $fixture.Repo @{} 'cmd-path-where.log'
+        $found = @($where.Text -split "`n" | Where-Object { $_ -match '\.exe *$' } | ForEach-Object { $_.Trim() })
+        Record 'cmd-path-finds-only-the-trap' ((Test-SameList $found @((Join-Path $fixture.Trap 'powershell.exe'), (Join-Path $fixture.Trap 'pwsh.exe')))) $where.Text
+        Test-EnvCmd $fixture
+        Test-CargoCmd $fixture
+        Test-HelperRules $fixture
+        Test-HelperSlots $fixture
+        Test-CmdSharing $fixture
+        Test-SetupCmd $fixture
+        Test-TokenDirNonAscii $fixture
+        Test-CargoCmdReal $fixture
+        $trapped = @(Get-ChildItem -LiteralPath (Join-Path $fixture.Trap 'calls') -ErrorAction SilentlyContinue)
+        Record 'cmd-scripts-start-no-powershell' ($trapped.Count -eq 0) "started: $(@($trapped | ForEach-Object { $_.Name }) -join ', ')"
+    } finally {
+        Stop-FixtureProcesses $fixture.Base
+    }
+}
+
 # ---- gate cases -----------------------------------------------------------------------------
 
 function Test-ListCases {
@@ -2152,6 +2943,30 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
     Add-Text (Join-Path $dir 'crates\hbs_text\src\lib.rs') "pub fn   badly_formatted( ) -> u8 {1}`n"
     $scope = Write-Scope $dir @() -Permissive
     Assert-GateFail 'format-rustfmt' (Invoke-FixtureGate 'format-rustfmt' $dir @('-Mode', 'core', '-Scope', $scope)) 'format' @('cargo fmt failed')
+    # format: cmd.exe scripts are ASCII with CRLF line ends (in any letter case of .cmd, in any
+    # folder); every other source keeps LF.
+    $dir = New-Case 'format-cmd'
+    Write-Bytes (Join-Path $dir 'tools\lf.cmd') $script:Utf8.GetBytes("@echo off`nexit /b 0`n")
+    Write-Bytes (Join-Path $dir 'tools\cr.cmd') $script:Utf8.GetBytes("@echo off`r`nexit /b 0`r")
+    Write-Bytes (Join-Path $dir 'tools\mixed.cmd') $script:Utf8.GetBytes("@echo off`r`nrem one line`nexit /b 0`r`n")
+    Write-Bytes (Join-Path $dir 'ops\wide.cmd') $script:Utf8.GetBytes("@echo off`r`nrem " + $script:Hangul + "`r`n")
+    Write-Bytes (Join-Path $dir 'docs\upper.CMD') $script:Utf8.GetBytes("@echo off`n")
+    Write-Bytes (Join-Path $dir 'ops\good.cmd') $script:Utf8.GetBytes("@echo off`r`nexit /b 0`r`n")
+    Write-Bytes (Join-Path $dir 'tools\policy\notes.cmd') $script:Utf8.GetBytes("@echo off`r`n")
+    Write-Bytes (Join-Path $dir 'crates\hbs_text\src\crlf.ps1') $script:Utf8.GetBytes("# x`r`n")
+    $scope = Write-Scope $dir @() -Permissive
+    $result = Invoke-FixtureGate 'format-cmd' $dir @('-Mode', 'core', '-Scope', $scope)
+    Assert-GateFail 'format-cmd-crlf-and-ascii' $result 'format' @(
+        'CRLF required in cmd\.exe scripts; LF without CR found: tools/lf\.cmd', 'CRLF required in cmd\.exe scripts; CR without LF found: tools/cr\.cmd',
+        'CRLF required in cmd\.exe scripts; LF without CR found: tools/mixed\.cmd', 'cmd\.exe scripts must be ASCII: ops/wide\.cmd',
+        'CRLF required in cmd\.exe scripts; LF without CR found: docs/upper\.CMD', 'LF required; CR byte found: crates/hbs_text/src/crlf\.ps1',
+        'FAIL \[format\]: 6 source format problem\(s\)')
+    Record 'format-cmd-well-formed-pass' ($result.Text -notmatch 'good\.cmd' -and $result.Text -notmatch 'notes\.cmd') 'a well-formed .cmd file was reported'
+    $dir = New-Case 'format-cmd-pass'
+    Write-Bytes (Join-Path $dir 'ops\good.cmd') $script:Utf8.GetBytes("@echo off`r`nexit /b 0`r`n")
+    Write-Bytes (Join-Path $dir 'tools\last.cmd') $script:Utf8.GetBytes("@echo off`r`nexit /b 0")
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GatePass 'format-cmd-passes' (Invoke-FixtureGate 'format-cmd-pass' $dir @('-Mode', 'core', '-Scope', $scope))
 
     # dependencies: a forbidden license reaches cargo-deny through the metadata rewrite. The
     # package comes from a vendored copy that replaces crates.io (a directory source), because
@@ -2285,6 +3100,7 @@ try {
     Test-Tokens
     Test-Hook
     Test-WorktreeScript
+    Test-CmdEntry
     New-Template 'template' $script:Repo
     Test-ListCases
     Test-GateCases
