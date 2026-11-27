@@ -5,7 +5,7 @@ use gpui::{
 };
 use hbs_assist::{AgentInputs, CodexPaths};
 use std::{cell::RefCell, path::Path, rc::Rc};
-fn key(cx: &mut VisualTestContext, key: &'static str) {
+pub(crate) fn key(cx: &mut VisualTestContext, key: &'static str) {
     cx.update(|window, cx| {
         window.dispatch_event(
             PlatformInput::KeyDown(KeyDownEvent {
@@ -271,7 +271,7 @@ fn permission_keys_use_the_focused_card_when_two_requests_are_pending() {
 }
 
 /// The panel's model in the Ready phase and a window drawing the panel, in Korean.
-fn ready_panel() -> (
+pub(crate) fn ready_panel() -> (
     TestAppContext,
     gpui::Entity<Assist>,
     gpui::Entity<ConversationPanel>,
@@ -316,7 +316,7 @@ fn note(app: &mut TestAppContext, model: &gpui::Entity<Assist>, text: String) {
         )
     });
 }
-fn drawn(cx: &mut VisualTestContext, text: &str) -> bool {
+pub(crate) fn drawn(cx: &mut VisualTestContext, text: &str) -> bool {
     cx.run_until_parked();
     cx.update(|w, cx| w.draw(cx).clear(cx));
     let selector: &'static str = Box::leak(hbs_ui::text_selector(text).into_boxed_str());
@@ -364,7 +364,7 @@ fn a_long_answer_is_read_to_its_last_line_and_the_history_follows_the_newest_row
 }
 
 /// The model's turn in the panel of `ready_panel`, with the hand ACP messages `messages` seen.
-fn observe(app: &mut TestAppContext, model: &gpui::Entity<Assist>, messages: &[String]) {
+pub(crate) fn observe(app: &mut TestAppContext, model: &gpui::Entity<Assist>, messages: &[String]) {
     model.update(app, |m, cx| {
         let turn = m.begin_prompt("example".into(), cx).unwrap();
         let mut decoder = hbs_assist::acp::ReplayDecoder::new("example".into());
@@ -378,7 +378,10 @@ fn observe(app: &mut TestAppContext, model: &gpui::Entity<Assist>, messages: &[S
         }
     });
 }
-fn painted(cx: &mut VisualTestContext, panel: &gpui::Entity<ConversationPanel>) -> Vec<String> {
+pub(crate) fn painted(
+    cx: &mut VisualTestContext,
+    panel: &gpui::Entity<ConversationPanel>,
+) -> Vec<String> {
     cx.run_until_parked();
     cx.update(|w, cx| w.draw(cx).clear(cx));
     panel.read_with(cx, |p, _| {
@@ -846,12 +849,12 @@ fn a_chip_names_the_earlier_turns_copy_it_carries_and_says_when_it_is_stale() {
 }
 
 /// The kit's status selector of a state line with `icon` and `words`.
-fn status_selector(icon: hbs_ui::icons::Icon, words: &str) -> &'static str {
+pub(crate) fn status_selector(icon: hbs_ui::icons::Icon, words: &str) -> &'static str {
     Box::leak(format!("status:{}:{words}", icon.file_name()).into_boxed_str())
 }
 
 /// The index of the first history row of `panel` that `matches`.
-fn history_row(
+pub(crate) fn history_row(
     cx: &mut VisualTestContext,
     panel: &gpui::Entity<ConversationPanel>,
     matches: impl Fn(&HistoryLine) -> bool,
@@ -863,7 +866,7 @@ fn history_row(
             .unwrap_or_else(|| panic!("no such history row: {:?}", p.history))
     })
 }
-fn clipboard(cx: &mut VisualTestContext) -> Option<String> {
+pub(crate) fn clipboard(cx: &mut VisualTestContext) -> Option<String> {
     cx.read_from_clipboard().and_then(|item| item.text())
 }
 

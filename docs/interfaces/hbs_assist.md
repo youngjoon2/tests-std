@@ -49,6 +49,8 @@ UC-6.2 흐름 1의 「열린 `.hbt` 파일이나 step 범위」와 연 폴더 �
 pub mod operate {
     pub use hbs_control_mcp::host::ChannelEnd;
     pub use hbs_wire::operate::{Approval, Grade, Operation, Outcome, Refusal, Words};
+    pub use hbs_wire::operate::{BenchStart, DebugAction, LookSetting, OPERATIONS, OperationSpec,
+        RecordFormat, RunTargetChoice, SettingInput, SimulationStart, spec_named};   // AIC-V 수정 회차 1
     pub struct OperationCard { pub number: u64, pub turn: u64, pub operation: Arc<Operation>, pub state: CardState }
     pub enum CardState { Checking, AwaitingApproval, Performing(Approval), AwaitingArming(Approval),
         AwaitingBenchRun(Approval), AwaitingPreRun(Approval), AwaitingWizard(Approval), Ended(Arc<Outcome>) }
@@ -77,6 +79,8 @@ impl Assist {
 }
 // 골격: 여덟 메서드는 OperateError::NotInThisStage. 계획의 꾸러미 A가 본문을 쓴다.
 ```
+
+- **다시 내보내는 것(꾸러미 AIC-V 수정 회차 1, 주도 세션이 허락한 계약 변경).** `Operation`의 인자 타입(`SimulationStart`, `BenchStart`, `RecordFormat`, `LookSetting`, `SettingInput`, `RunTargetChoice`, `DebugAction`)과 동작의 표(`OPERATIONS`, 그 행의 타입 `OperationSpec`, 이름으로 찾는 `spec_named`)를 `hbs_wire::operate`에서 그대로 다시 내보낸다(`pub use`뿐, 새 타입과 본문은 없다). 까닭: 대화 패널(`hbs_view_conversation`)은 계층상 `hbs_wire`에 닿지 않는데, 카드의 제목(이름으로 표에서)과 인자의 철자(`as_str()`, `SettingInput`의 갈래)를 그리고, 그 시험이 서른다섯 동작을 짓는다.
 
 - **상태의 낱말.** `CardState`의 갈래마다 `ux.md` 3절 "AI 조작" 축의 낱말 하나다: `Checking` `가용성 확인 중`, `AwaitingApproval` `허용 기다림`, `Performing` `수행 중`, `AwaitingArming` `무장 확인 기다림`, `AwaitingBenchRun` `벤치 실행 확인 기다림`, `AwaitingPreRun` `실행 전 확인 기다림`, `AwaitingWizard` `마법사 기다림`, `Ended`는 결과의 낱말(`수행함`, `수행하지 못함(이유)`, `쓸 수 없음(이유)`, `거부됨(이유)`, `철회됨`). 갈래가 지닌 `Approval`은 둘째 축("AI 조작 승인")이고 `None`이면 낱말이 없다. 손 기준의 `! card <n> <상태>[ · <승인>]` 줄이 이 갈래의 차례를 적는다(계약 59의 4.1절, 9절).
 
@@ -131,7 +135,7 @@ impl Assist {
   | `pause_run` | Debug: Pause / 디버그: 일시 정지 |
   | `make_safe` | Bench: Make safe / 벤치: 안전 상태로 |
 
-  인자의 줄은 `<인자 이름> <값>`을 ` · `로 잇는다(`file welcome.hbt · test Power on`). 인자 이름은 표의 철자 그대로이고 옮기지 않는다. 결과의 줄은 결과 객체에서 짓는다: `수행함 · 실행 <engine_run>`, `쓸 수 없음(<reason의 그 언어>)` 같은 꼴. 그 밖의 글은 구현 꾸러미 V가 정해 `hbs_view_conversation.md`에 적는다.
+  인자의 줄은 `<인자 이름> <값>`을 ` · `로 잇는다(`file welcome.hbt · test Power on`). 인자 이름은 표의 철자 그대로이고 옮기지 않는다. 닫힌 값(`format`, `key`, `target`, `action`)은 표의 철자(`as_str()`)이고 설정의 `value`는 받은 글이나 정수다. 카드의 결과는 상태 줄이다: 결과의 낱말과 그 이유와 승인(`수행함 · 허용됨`, `쓸 수 없음(<reason의 그 언어>)`, `수행하지 못함(<reason>) · 허용됨`). 사실(`facts`)의 줄은 카드에 없다: 사실은 전송의 글이고 뷰는 전송 필드 이름을 읽지 않는다(설계 11장 규칙 5). 사람은 조작의 결과를 앱의 그 화면(실행 패널, 결과 보기, 탭)에서 본다(판정 AIC-V의 R5). 그 밖의 글은 구현 꾸러미 V가 정해 `hbs_view_conversation.md`에 적었다.
 - 시험(구현 꾸러미 A): 손 기준 `fixtures/s10/control/*.operate`의 `!` 줄의 카드 상태 차례를 모델 시험이 따른다(통로는 시험 대역).
 
 ## 강제 종료 뒤 남는 대화 사본

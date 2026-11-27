@@ -579,6 +579,15 @@ impl Assembly {
             ConversationAction::InputRefused(e) => {
                 return Err(HostMessage::render(|_| e.to_string()));
             }
+            // Contract 59 (4.1): the person's answer on an operation card and [거두기] on the
+            // conversation's allowed list go to the model as they are; the rest of the
+            // operations' assembly is package AIC-P's.
+            ConversationAction::AnswerOperation(card, answer) => model
+                .update(cx, |m, cx| m.answer_card(*card, *answer, cx))
+                .map_err(operate_refusal)?,
+            ConversationAction::RevokeAllowed(operation) => model
+                .update(cx, |m, cx| m.revoke_allowed(operation, cx))
+                .map_err(operate_refusal)?,
         }
         Ok(())
     }
@@ -1724,5 +1733,107 @@ mod copy_name_tests {
         );
         let folded: std::collections::BTreeSet<_> = got.iter().map(|n| n.to_uppercase()).collect();
         assert_eq!(folded.len(), got.len());
+    }
+}
+
+/// Why the model did not take the person's answer on an operation card or a [거두기] (contract
+/// 59, 4.1), in both languages: the conversation shows it as it shows its other refusals.
+fn operate_refusal(error: hbs_assist::operate::OperateError) -> HostMessage {
+    use hbs_assist::operate::OperateError;
+    match error {
+        OperateError::NotInThisStage => HostMessage::new(Caption::new(
+            "AI operation: not in this stage",
+            "AI 조작: 이 단계에 없음",
+        )),
+        OperateError::UnknownCard(card) => HostMessage::render(|lang| {
+            hbs_schema::human_format!(lang, "No operation card {card}", "조작 카드 {card} 없음")
+        }),
+        OperateError::NotAwaiting(card) => HostMessage::render(|lang| {
+            hbs_schema::human_format!(
+                lang,
+                "Operation card {card} does not wait for this answer",
+                "조작 카드 {card}는 이 답을 기다리지 않음"
+            )
+        }),
+        OperateError::NotAllowed(operation) => HostMessage::render(|lang| {
+            hbs_schema::human_format!(
+                lang,
+                "Not always allowed in this conversation: {operation}",
+                "이 대화에서 늘 허용하지 않은 동작: {operation}"
+            )
+        }),
+    }
+}
+
+#[cfg(test)]
+mod operation_answer_tests {
+    use super::*;
+    use crate::AppInputs;
+    use gpui::TestAppContext;
+    use hbs_assist::operate::{CardAnswer, Operation};
+    use hbs_workspace::AppFolders;
+
+    /// Package AIC-V (fix round 1, V1): the panel's answer on an operation card and its
+    /// [거두기] reach the model's `answer_card` and `revoke_allowed`, and what the model says
+    /// back (its skeleton's `NotInThisStage` until package AIC-A) is told to the person in both
+    /// languages, as the conversation's other refusals are. Catches an arm that drops the action
+    /// (nothing reaches the model, nothing is said) and a refusal told in one language only.
+    #[gpui::test]
+    fn an_operation_answer_and_a_revoke_reach_the_model_and_its_refusal_is_told(
+        cx: &mut TestAppContext,
+    ) {
+        let root = hbs_testkit::scratch_dir("aic-v-answer");
+        let folder = |name: &str| {
+            let path = root.join(name);
+            std::fs::create_dir(&path).unwrap();
+            Arc::<Path>::from(path.as_path())
+        };
+        let folders = AppFolders {
+            roaming: folder("roaming"),
+            local: folder("local"),
+        };
+        let assembly = cx
+            .update(|cx| Assembly::start(AppInputs::new(Ok(folders)), cx))
+            .unwrap();
+        cx.run_until_parked();
+        let (model, panel) = cx.read(|cx| {
+            let assembly = assembly.read(cx);
+            (
+                assembly.models().assist().clone(),
+                assembly.conversation_panel().unwrap(),
+            )
+        });
+        let notices = |cx: &mut TestAppContext| {
+            model.read_with(cx, |m, _| {
+                m.conversation()
+                    .rows
+                    .iter()
+                    .filter(|row| row.caption.english == "Conversation notice")
+                    .map(|row| {
+                        (
+                            row.body_in(hbs_assist::Language::English).to_string(),
+                            row.body_in(hbs_assist::Language::Korean).to_string(),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert!(notices(cx).is_empty());
+        let saving = Operation::SaveDocument {
+            path: "welcome.hbt".into(),
+        };
+        for action in [
+            ConversationAction::AnswerOperation(1, CardAnswer::Allow),
+            ConversationAction::RevokeAllowed(saving.name()),
+        ] {
+            panel.update(cx, |_, cx| cx.emit(action));
+            cx.run_until_parked();
+        }
+        let told = (
+            "AI operation: not in this stage".to_owned(),
+            "AI 조작: 이 단계에 없음".to_owned(),
+        );
+        assert_eq!(notices(cx), [told.clone(), told]);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
