@@ -1,4 +1,4 @@
-# AIC-A: conversation channel, operation card model, new file proposal (AI operation channel, wave 3, G)
+# AIC-A: conversation channel, operation card model, new file proposal (AI operation channel, wave 3, G). Fix round 1: assembly files for the review of a new file proposal
 base aea15b45a86030b215265b7ff20ebaa295fce33f
 path crates/hbs_agent/src/**
 path crates/hbs_agent/tests/**
@@ -11,4 +11,7 @@ path docs/interfaces/hbs_assist.md
 path docs/interfaces/hbs_view_review.md
 path docs/interfaces/hbs_control_mcp.md
 protected crates/hbs_assist/Cargo.toml
+path crates/hbstudio/src/assembly_assist.rs
+path crates/hbstudio/src/assembly_assist_review.rs
+path crates/hbstudio/tests/**
 crate hbstudio
