@@ -97,6 +97,7 @@ fn a_header_and_its_parts_hold_their_arguments_and_no_model_and_no_driver() {
         Header {
             arming: None,
             bench: None,
+            started_by: None,
 
             record: 1,
             protocol: 2,

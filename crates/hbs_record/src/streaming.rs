@@ -3,6 +3,10 @@
 use crate::fold::{Folder, Refusal};
 use crate::{Event, EventBody, FoldError, MAX_RECORD_LINES, RECORD_VERSIONS_READ, RunResult};
 
+/// The first record version whose header may say who started the run
+/// ([`Header::started_by`](crate::Header::started_by), contract 59).
+const STARTED_BY_SINCE: u32 = 4;
+
 /// Keeps only open scopes and accumulated results, never the event log or its header.
 pub struct RecordFold {
     folder: Folder,
@@ -36,6 +40,11 @@ impl RecordFold {
         // Only a header of version 3 says what an input's path is (FX-CLI5): in a header of
         // version 1 or 2 every path is the text as received, and the member has no place.
         if header.record < 3 && header.path_kinds.iter().any(Option::is_some) {
+            return Err(FoldError::Misplaced { n: 0 });
+        }
+        // Only a header of version 4 says who started the run (contract 59, 8): the member has
+        // no place in a header of version 1 to 3, whatever it holds.
+        if header.record < STARTED_BY_SINCE && header.started_by.is_some() {
             return Err(FoldError::Misplaced { n: 0 });
         }
         if event.source != header.target {

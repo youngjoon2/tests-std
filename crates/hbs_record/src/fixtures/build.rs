@@ -146,6 +146,7 @@ pub(crate) fn header(parts: HeaderParts<'_>) -> EventBody {
     EventBody::Header(Header {
         arming: None,
         bench: None,
+        started_by: None,
 
         record: REFERENCE_RECORD,
         protocol: 1,

@@ -127,6 +127,46 @@ fn only_a_header_of_version_3_says_what_its_paths_are() {
     }
 }
 
+/// Contract 59, 8 (package AIC-R): a header of version 4 may say who started the run
+/// (`started_by`), a value this version reads or one kept as the member's text, and the fold
+/// gives the same result and exit code with it as without it. A header of version 1 to 3 has no
+/// such member: there it is `Misplaced` at the header whatever it holds, and the same header
+/// without it folds as before. The slips: a fold that refuses the member of version 4, one that
+/// takes it in a header of before, one whose verdicts, end or exit code change with it.
+#[test]
+fn only_a_header_of_version_4_says_who_started_the_run() {
+    use hbs_record::started_by::{AgentApproval, AgentName, StartedBy, StartedByRecord};
+    let read = StartedByRecord::Read(StartedBy::Agent {
+        agent: AgentName::Claude,
+        approval: AgentApproval::Asked,
+    });
+    let kept =
+        StartedByRecord::Unrecognized("the text of a member this version does not read".into());
+    let with = |version: u32, by: Option<StartedByRecord>| {
+        let mut events = events_pass();
+        let EventBody::Header(header) = &mut events[0].body else {
+            panic!("a record starts with its header");
+        };
+        header.record = version;
+        header.started_by = by;
+        events
+    };
+    let plain = fold(&with(4, None)).unwrap();
+    for by in [read, kept] {
+        let folded = fold(&with(4, Some(by.clone()))).unwrap();
+        assert_eq!(folded, plain, "{by:?}");
+        assert_eq!(exit_code(&folded), exit_code(&plain), "{by:?}");
+        for version in [1, 2, 3] {
+            assert_eq!(
+                fold(&with(version, Some(by.clone()))),
+                Err(FoldError::Misplaced { n: 0 }),
+                "{version} {by:?}"
+            );
+            assert_eq!(fold(&with(version, None)).as_ref(), Ok(&plain), "{version}");
+        }
+    }
+}
+
 #[test]
 fn every_scenario_record_folds_to_its_result_and_exit() {
     for scenario in scenarios() {

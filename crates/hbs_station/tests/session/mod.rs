@@ -237,6 +237,7 @@ async fn only_a_ready_foreground_advances_the_replay_heartbeat(cx: &mut TestAppC
         monitor: None,
         images: vec![],
         real_time: None,
+        requested_by: None,
     });
     let StartOutcome::Started(started) = start.await.unwrap_or_else(|error| panic!("{error:?}"))
     else {

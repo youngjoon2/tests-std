@@ -185,8 +185,9 @@ pub struct RunRequest {
 }
 
 /// What a run's start gives besides its [`RunRequest`] (FX-START; FR-UXB-25, FR-GAP-10 (2),
-/// FR-GAP-14, FR-FNB-27): the run's other test files, the image overrides and real speed. The
-/// default is a run of the request's one file, the profile's images and the virtual clock.
+/// FR-GAP-14, FR-FNB-27): the run's other test files, the image overrides and real speed, and who
+/// started it (contract 59, 8). The default is a person's run of the request's one file, the
+/// profile's images and the virtual clock.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RunChoices {
     /// The test files after [`RunRequest::file`], in the order chosen, each with the run input
@@ -200,6 +201,12 @@ pub struct RunChoices {
     /// A simulated run's virtual time does not go ahead of the wall clock (`run.start` member
     /// `real_time`). A bench run is in real time and never carries it.
     pub real_time: bool,
+    /// An AI operation of a conversation starts the run, with the approval of its card (contract
+    /// 59, 8; `run.start` member `requested_by`, which the engine writes into the record header
+    /// as `started_by`). `None` (the default) is every other start, a person's: its bytes are
+    /// those of before. "마지막 실행 다시" is a person's button and does not take it over
+    /// ([`RunsSnapshot::last_choices`] never holds it).
+    pub started_by: Option<hbs_record::started_by::StartedBy>,
 }
 
 /// A test file of a run after its first (FX-START).
@@ -420,6 +427,11 @@ pub enum RunTone {
     Error,
 }
 impl RunView {
+    /// Who started the run, as its start said (contract 59, 8): [`RunChoices::started_by`] of
+    /// the run's choices. `None`: no AI operation started it.
+    pub fn started_by(&self) -> Option<hbs_record::started_by::StartedBy> {
+        self.choices.started_by
+    }
     /// The run's state words (ux 3, the run state axis) in `lang`: its phase while it runs, its
     /// end words once it ended (`RunOutcome::message_in`; `끝남 · 결과 불명` for an end without an
     /// outcome). The one mapping every screen that names a run's state uses (the run panel, its
@@ -482,6 +494,17 @@ pub struct RunEntry {
     /// `None` when the header could not be read, like `target` and `source`.
     pub header: Option<Arc<hbs_record::Header>>,
     pub state: EntryState,
+}
+impl RunEntry {
+    /// Who started the run, from the record's header (contract 59, 8): `Some(Some(_))` when the
+    /// header holds the member `started_by`, `Some(None)` when the header was read and holds none
+    /// (no AI operation of this app started the run: which start it was, the record does not
+    /// say), `None` when the header could not be read (then it is not known either way).
+    pub fn started_by(&self) -> Option<Option<&hbs_record::started_by::StartedByRecord>> {
+        self.header
+            .as_deref()
+            .map(|header| header.started_by.as_ref())
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HistoryState {

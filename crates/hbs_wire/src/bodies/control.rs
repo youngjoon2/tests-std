@@ -200,6 +200,11 @@ impl Shape for c::Start {
         if let Some(real_time) = self.real_time {
             out.bool("real_time", real_time);
         }
+        // Who started the run (contract 59, 8): the last member, only for a run an AI operation
+        // starts.
+        if let Some(by) = &self.requested_by {
+            crate::line_write::started_by(out, "requested_by", by)?;
+        }
         Ok(())
     }
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
@@ -268,7 +273,12 @@ impl Shape for c::Start {
             .map(|v| v.bool("real_time"))
             .transpose()?;
         check_simulated(&target, real_time, "real_time")?;
+        let requested_by = match fields.opt("requested_by") {
+            Some(node) => Some(crate::line_read::started_by(fields, node, "requested_by")?),
+            None => None,
+        };
         Ok(Self {
+            requested_by,
             bench_session,
             tests,
             profile_chain,

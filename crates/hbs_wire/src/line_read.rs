@@ -28,6 +28,8 @@ use crate::time::{read_interval, read_span};
 use crate::value::{self, Grammar, KindFault, Scalar};
 
 mod stage_three;
+mod started_by;
+pub(crate) use started_by::started_by;
 
 /// The spelling of the outcome of a refused action or read.
 const REFUSED: &str = "refused";
@@ -362,9 +364,19 @@ fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
         })?,
         None => Vec::new(),
     };
+    // Who started the run (contract 59, 8), when the control side said so.
+    let started_by = match opt(fields, "started_by")? {
+        Some(node) => Some(started_by::record_of(started_by(
+            fields,
+            node,
+            "started_by",
+        )?)),
+        None => None,
+    };
     Ok(Header {
         arming: stage_three::optional(fields, "arming", stage_three::arming)?.map(Box::new),
         bench: stage_three::optional(fields, "bench", stage_three::bench)?.map(Box::new),
+        started_by,
 
         record,
         protocol,

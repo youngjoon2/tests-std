@@ -235,6 +235,7 @@ fn start_of(project: &Path, tests: &[&str], chain: &[&str], out: &Path) -> c::St
         monitor: None,
         images: Vec::new(),
         real_time: None,
+        requested_by: None,
     }
 }
 

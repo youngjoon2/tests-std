@@ -843,6 +843,7 @@ mod tests {
         crate::presentation::korean_transcript();
         // The header members the result lines read: the profile, the model, the test input.
         let mut header = Header {
+            started_by: None,
             record: hbs_record::RECORD_VERSION,
             protocol: 1,
             tool: Tool {

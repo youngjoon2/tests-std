@@ -33,7 +33,9 @@ use crate::value::{LineLimitNote, LineQuantity, LineValue};
 /// record of version 1 or 2. Version 4 (FX-ASK1) adds the person lines: the `ask` and
 /// `operator` lines ([`EventBody::Ask`], [`EventBody::Operator`]), the verdict of mode `ask`
 /// ([`Mode::Ask`]), and the reasons `no_operator` and `operator_timeout` of 판정 불가 and 미평가;
-/// none of them stands anywhere in a record of version 1 to 3.
+/// none of them stands anywhere in a record of version 1 to 3. The header member that says an AI
+/// operation started the run ([`Header::started_by`], contract 59) grows version 4 too: it stands
+/// in no header of version 1 to 3.
 pub const RECORD_VERSION: u32 = 4;
 
 /// The record versions the fold reads: versions 1 to 3 as before and this version. A line that
@@ -98,6 +100,14 @@ pub struct Header {
     pub arming: Option<Box<ArmingHeader>>,
     /// Device identity reports. No inferred bench identity in a simulation.
     pub bench: Option<Box<BenchHeader>>,
+    /// Who started the run, as the control side said in the start's `requested_by` (record
+    /// version 4, contract 59 section 8; ADR 0045): the engine copies it and does not check it.
+    /// The app says it only for a run an AI operation of a conversation started. `None`: the
+    /// header has no such member, so no AI operation of this app started the run (a person's
+    /// start, the command line `hbs run`, a record of before); which of them it was, the record
+    /// does not say. A header of version 1 to 3 that holds it does not fold
+    /// ([`FoldError::Misplaced`](crate::FoldError::Misplaced) of line 0).
+    pub started_by: Option<crate::started_by::StartedByRecord>,
 }
 
 impl Header {

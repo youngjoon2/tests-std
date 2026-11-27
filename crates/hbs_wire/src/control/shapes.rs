@@ -1,6 +1,6 @@
 //! Typed control bodies with lossless opaque values for unknown reply variants.
 
-use super::{ErrorKind, FrameKind, RefusalKind, Target};
+use super::{ErrorKind, FrameKind, RefusalKind, StartedBy, Target};
 use crate::device::PeerInfo;
 use crate::{Known, RawJson};
 use hbs_schema::StepRef;
@@ -65,6 +65,13 @@ pub struct Start {
     /// not to let the virtual time of this simulation run go ahead of the wall clock. Only a
     /// simulated start carries it. It changes no byte of the record.
     pub real_time: Option<bool>,
+    /// Who started the run (contract 59, 8; member `requested_by` after `real_time`, the last of
+    /// the start, the inner start of a debug start too): the app gives it only for a run an AI
+    /// operation of a conversation starts. Absent, the start's bytes are those of before (a
+    /// person's start). The engine writes it into the record header as `started_by` and does not
+    /// check it. A value this version does not read is kept as the member's JSON text
+    /// (`Known::Unrecognized`), and one this version reads is never written as that text.
+    pub requested_by: Option<Known<StartedBy>>,
 }
 
 /// One image override of a start (FX-START): a name the run's DUT profile declares and the file

@@ -71,10 +71,7 @@ impl ResultsView {
                 };
             }
             RecordAction::ExportJunit | RecordAction::ExportCsv | RecordAction::ExportLines => {
-                if self.record.is_none() || self.wanted.is_none() {
-                    return Some(NO_RECORD);
-                }
-                return self.export.is_some().then_some(EXPORTING);
+                return self.export_reason(self.wanted.as_ref().and(self.record.as_deref()));
             }
             _ => {}
         }
@@ -97,6 +94,19 @@ impl ResultsView {
                 .then_some(AT_START),
             _ => (position.position == RecordedPosition::End).then_some(AT_END),
         }
+    }
+    /// Why an export of `record` cannot run now, in both languages; `None` while it can. The one
+    /// judgment of the view's three exports (FX-RES, FX-MEAS2), given the record to export: the
+    /// buttons give it the selected record, and the AI operation `export_record` the record it
+    /// names (contract 59, J7), whatever record is selected. No record: `고른 기록 없음`. While an
+    /// export of this view is under way (its warning, path window, writing or replace question):
+    /// `기록을 내보내는 중`. A record that did not end is exported, and its export says so
+    /// (BB-FG): it is no reason.
+    pub fn export_reason(&self, record: Option<&RunResults>) -> Option<UiPhrase> {
+        if record.is_none() {
+            return Some(NO_RECORD);
+        }
+        self.export.is_some().then_some(EXPORTING)
     }
     /// Why the deletion cannot run now: the marked records' when rows are marked, else the
     /// selected record's.

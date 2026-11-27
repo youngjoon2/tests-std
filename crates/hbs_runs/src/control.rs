@@ -108,6 +108,9 @@ fn message(
         output_parent: wire_path(&request.out)?,
         images,
         real_time,
+        // Only a start an AI operation makes says who started it (contract 59, 8): a person's
+        // start has no member, its bytes those of before.
+        requested_by: choices.started_by.map(Known::Known),
     })
 }
 
@@ -224,7 +227,16 @@ impl Runs {
             person_last: 0,
         });
         snapshot.last = Some(request.clone());
-        snapshot.last_choices = choices.clone();
+        // "마지막 실행 다시" is a person's button: it runs the same files, images and speed, and
+        // does not take over who started the run before (contract 59, 8).
+        snapshot.last_choices = if choices.started_by.is_some() {
+            Arc::new(RunChoices {
+                started_by: None,
+                ..(*choices).clone()
+            })
+        } else {
+            choices.clone()
+        };
         snapshot.current = Some(Arc::new(RunView {
             debug: None,
             debug_received: None,
@@ -1060,6 +1072,7 @@ mod tests {
                 path: Path::new("C:/EXAMPLE/build/app.elf").into(),
             }]),
             real_time: true,
+            started_by: None,
         };
         let start =
             message(&request, &choices, false).unwrap_or_else(|error| panic!("request: {error:?}"));

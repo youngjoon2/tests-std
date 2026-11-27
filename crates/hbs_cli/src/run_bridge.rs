@@ -142,6 +142,10 @@ pub(crate) struct RunBridge {
     /// its person lines are asked of the client. A run of the command line has a bridge for its
     /// console's signals and no such channel: its person lines are answered `none`.
     person_channel: bool,
+    /// Who started the run, as the start's `requested_by` said (contract 59, 8): the header's
+    /// `started_by`, copied and not checked. `None`: the start said nothing (a person's start,
+    /// and every run of the command line).
+    started_by: Option<hbs_record::started_by::StartedByRecord>,
     state: Mutex<State>,
     to_owner: AtomicWaker,
     to_run: AtomicWaker,
@@ -253,6 +257,26 @@ impl RunBridge {
     /// Whether a person is asked through this bridge (FX-ASK2): only a run of the engine mode.
     pub(crate) fn person_channel(&self) -> bool {
         self.person_channel
+    }
+
+    /// The bridge of a start that said who started the run (`requested_by`, contract 59, 8):
+    /// the value as received, a spelling this version does not know kept as its text.
+    pub(crate) fn with_started_by(
+        mut self,
+        requested_by: Option<hbs_wire::Known<hbs_wire::control::StartedBy>>,
+    ) -> Self {
+        use hbs_record::started_by::StartedByRecord;
+        self.started_by = requested_by.map(|by| match by {
+            hbs_wire::Known::Known(by) => StartedByRecord::Read(by),
+            hbs_wire::Known::Unrecognized(text) => StartedByRecord::Unrecognized(text),
+        });
+        self
+    }
+
+    /// Writes who started the run into its header, when the start said so (contract 59, 8):
+    /// the engine copies the value and does not check it.
+    pub(crate) fn mark_started_by(&self, header: &mut hbs_record::Header) {
+        header.started_by.clone_from(&self.started_by);
     }
 
     /// The bridge of a simulated start that asked for its run's monitor (FX-SIMMON).
@@ -496,3 +520,59 @@ impl io::Write for Diagnostics {
 mod debug;
 pub(crate) use debug::debugger_holds;
 mod person;
+
+#[cfg(test)]
+mod started_by_tests {
+    use super::RunBridge;
+    use hbs_record::EventBody;
+    use hbs_record::started_by::{AgentApproval, AgentName, StartedBy, StartedByRecord};
+    use hbs_wire::Known;
+
+    /// The header of the hand record `fixtures/s1/runs/pass.run.jsonl`, as read.
+    fn header() -> hbs_record::Header {
+        const PASS: &str = include_str!("../../../fixtures/s1/runs/pass.run.jsonl");
+        let first = PASS.lines().next().unwrap_or_default();
+        match hbs_wire::record::decode_line(first, &hbs_schema::UnitTable::product()) {
+            Ok(read) => match read.value.body {
+                EventBody::Header(header) => header,
+                other => panic!("a record starts with its header: {other:?}"),
+            },
+            Err(error) => panic!("{error:?}: {first}"),
+        }
+    }
+
+    /// Contract 59, 8: the header says who started the run as the start said it, a value this
+    /// version reads or one kept as its text, and nothing for a start that said nothing. The
+    /// slips: the engine that checks or changes the value, drops a text it does not read, or
+    /// writes someone for a start without the member.
+    #[test]
+    fn the_header_says_who_started_the_run_as_the_start_said_it() {
+        let by = StartedBy::Agent {
+            agent: AgentName::Copilot,
+            approval: AgentApproval::WithoutApproval,
+        };
+        for (requested, written) in [
+            (None, None),
+            (Some(Known::Known(by)), Some(StartedByRecord::Read(by))),
+            (
+                Some(Known::Unrecognized("the member as received".to_owned())),
+                Some(StartedByRecord::Unrecognized(
+                    "the member as received".to_owned(),
+                )),
+            ),
+        ] {
+            let mut marked = header();
+            RunBridge::default()
+                .with_started_by(requested.clone())
+                .mark_started_by(&mut marked);
+            assert_eq!(
+                marked,
+                hbs_record::Header {
+                    started_by: written,
+                    ..header()
+                },
+                "{requested:?}"
+            );
+        }
+    }
+}

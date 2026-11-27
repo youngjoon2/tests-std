@@ -162,7 +162,7 @@ BenchControl은 후보 조회, 사전 점검, 연결, 무장, 유지, 안전 요
 
 ### AI 조작 · 시작의 `requested_by` (계약 59, ADR 0045)
 
-`StartRequest`(wire `Start`, 디버그 시작의 안쪽도)의 선택 멤버 `requested_by`(`hbs_wire.md`의 「시작한 쪽」, 타입 `hbs_record::started_by::StartedBy`)도 FX-START의 멤버처럼 클라이언트가 해석하지 않고 wire가 부호화한다. 앱은 AI 조작이 시작하는 실행에만 싣는다(`hbs_runs.md`의 「AI 조작: 시작한 쪽」). 멤버가 없는 시작의 바이트는 그대로다. 필드는 계획의 꾸러미 R이 더한다(`StartRequest`를 구조체 식으로 짓는 범위 밖 크레이트가 있다). 사건과 credit은 그대로다. 손 기준은 `fixtures/s10/control/agent-start.transcript`다.
+`StartRequest`(wire `Start`, 디버그 시작의 안쪽도)의 선택 멤버 `requested_by`(`hbs_wire.md`의 「시작한 쪽」, 타입 `hbs_record::started_by::StartedBy`)도 FX-START의 멤버처럼 클라이언트가 해석하지 않고 wire가 부호화한다. 앱은 AI 조작이 시작하는 실행에만 싣는다(`hbs_runs.md`의 「AI 조작: 시작한 쪽」). 멤버가 없는 시작의 바이트는 그대로다. 필드는 구현 꾸러미 AIC-R이 더했다(`StartRequest::requested_by: Option<Known<StartedBy>>`, 꼴과 읽기는 `hbs_wire.md`의 「시작한 쪽」). 이 크레이트의 코드는 바뀌지 않았다: `start`와 `start_debug`가 받은 몸을 그대로 부호화한다. 사건과 credit은 그대로다. 손 기준은 `fixtures/s10/control/agent-start.transcript`다. 시험: 그 대화록의 재생 상대로 모델의 시작이 보낸 줄을 견주는 `hbs_runs`의 `tests/runs/started_by.rs`, 몸의 바이트는 `hbs_wire`의 `tests/control/requested_by.rs`.
 
 ### FX-CREDIT · 전송 끝 뒤의 쓰기와 이미 받은 줄 (FX-START 보고 요청 1)
 

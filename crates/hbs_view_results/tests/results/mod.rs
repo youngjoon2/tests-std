@@ -21,6 +21,7 @@ mod fx_ui2e;
 mod fx_ui3;
 mod navigation;
 mod painted_failures;
+mod started_by;
 use navigation::Probe;
 use std::{cell::RefCell, fs, path::Path, rc::Rc, sync::Arc};
 

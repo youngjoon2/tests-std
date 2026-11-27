@@ -8,6 +8,9 @@ pub use crate::discovery::{
 };
 pub use bench::*;
 mod shapes;
+/// Who started a run, the value of a start's `requested_by` (contract 59, 8): the record's types,
+/// as `PersonReply` is the record's answer.
+pub use hbs_record::started_by::{AgentApproval, AgentName, StartedBy};
 pub use shapes::*;
 
 use crate::WireError;

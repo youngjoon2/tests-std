@@ -19,6 +19,8 @@ use crate::time::{write_interval, write_span};
 use crate::value;
 
 mod stage_three;
+mod started_by;
+pub(crate) use started_by::started_by;
 
 pub(crate) fn encode(event: &Event, units: &UnitTable) -> Result<String, WireError> {
     let w = Writer {
@@ -333,6 +335,10 @@ impl Writer<'_> {
         }
         if let Some(bench) = &header.bench {
             out.object("bench", |out| stage_three::bench(out, bench))?;
+        }
+        // Last of the header, before the line's `source` (contract 59, 8).
+        if let Some(by) = &header.started_by {
+            started_by(out, "started_by", &started_by::known_of(by))?;
         }
         Ok(())
     }
