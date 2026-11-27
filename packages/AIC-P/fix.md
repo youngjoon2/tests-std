@@ -1,21 +1,34 @@
-# AIC-P 회차 2 (막힘을 푼 이어 하기)
+# AIC-P 회차 3 (시험을 채우고 이 판의 몫을 닫음)
 
-- reviewed_commit: 0bfa3cdae2f1c8e3b905022d69e63e0cf342e7b5(base, 커밋 없음) | 검토: 없음(별도 검토는 구현 뒤) | 판정: 이 파일과 `packages/FR/judgment.md`의 「AIC-P」 절
-- 앞 보고는 `report-r1.md`(status: blocked)다. 이 회차의 보고를 `report.md`에 새로 쓴다. "변경 요약"의 맨 앞에 아래 번호마다 한 일을 적고, 그다음 지시(`brief.md`) 전체의 구현을 적는다.
-- 같은 worktree, 같은 가지다. 범위가 넓어졌다(`scope.txt`: `crates/hbs_assist/src/operate.rs`).
+- reviewed_commit: 7198dcbbe9aea9f3a2c408058cc56d3b1a9a488d | 검토: 없음(별도 검토는 이 회차 뒤) | 판정: 이 파일과 `packages/FR/judgment.md`의 「AIC-P」 절
+- 앞 보고는 `report-r1.md`(막힘), `report-r2.md`(blocked, gate PASS)다. 앞 회차의 판정은 `fix-r2.md`다. 이 회차의 보고를 `report.md`에 새로 쓴다. "변경 요약"의 맨 앞에 아래 번호마다 한 일을 적는다.
+- 같은 worktree, 같은 가지에 커밋을 더한다. 범위가 넓어졌다(`scope.txt`: `crates/hbs_runs/src/lib.rs`, `pub use`만).
 
 ## 주도 세션의 판정
 
-P1. **사실 짓기의 다시 내보내기(B1).** (a)를 고른다. 계약 변경을 주도 세션이 이 파일로 허락한다. `hbs_assist::operate`가 `hbs_wire::operate`의 사실 짓기(`performed`, `Facts`, 사실의 입력 타입)를 `pub use`로 다시 내보낸다. 이름이 겹치는 `hbs_wire::operate::OperateError`는 다른 이름(예: `FactsError`)으로 내보낸다. 새 타입이나 본문은 짓지 않는다. `hbs_assist.md`의 「다시 내보내는 것」과 계약 59의 10절에 적는다. 정책(`layers.json`)은 바꾸지 않는다.
+Q1. **지을 수 없는 사실 열둘(요청 1).** 이 꾸러미에서 하지 않는다. 범위 밖 크레이트(`hbs_workspace`, `hbs_runs`, `hbs_station`, `hbs_plan`, `hbs_wire`의 사실)에 표면을 더하는 계약 변경 꾸러미 **AIC-F**가 이 꾸러미 병합 뒤에 그 열둘을 닫는다. 그때까지 그 조작이 `수행하지 못함(이 판에서 지을 수 없는 사실: {멤버})`로 끝나는 것은 받는다(0이나 빈 목록으로 채우지 않았다). 보고에 그 표를 그대로 둔다. 단 `get_run`의 `run.started_by`는 Q2로 이 회차에 닫는다.
 
-P2. **시작한 쪽의 타입(B2).** (a)를 고른다. `hbs_assist::operate`가 `StartedBy`, `AgentName`, `AgentApproval`을 다시 내보낸다(`hbs_wire::control`이 이미 다시 내보내는 그것). `Cargo.toml`과 `Cargo.lock`은 바꾸지 않는다.
+Q2. **`StartedByRecord`(요청 2).** `hbs_runs`가 `hbs_record::started_by::StartedByRecord`를 `pub use`로 다시 내보낸다(`RunEntry::started_by()`가 이미 그 값을 준다). 그것으로 `get_run`의 AI 실행의 `run.started_by`를 짓는다. `hbs_runs.md`에 한 줄 적는다(범위 밖 문서라 보고에 적고 문서 꾸러미가 옮긴다).
 
-P3. **연결점의 시험(Q1).** (a)를 고른다. 디렉터리 심볼릭 링크(`std::os::windows::fs::symlink_dir`)로 대화 폴더로 가는 링크를 만든다. 계약 59의 4.4절은 링크와 연결점을 같은 최종 경로 견줌으로 다룬다. 보고의 「남은 것」에 연결점 자체는 시험하지 않았다고 적는다. 링크를 만들지 못하는 환경(권한)이면 시험이 그 사실을 원인과 함께 실패로 드러낸다(조용히 건너뛰지 않는다).
+Q3. **벤치 세션의 재생 대본(요청 3).** 이 꾸러미가 쓴다. 시험의 손 대본은 `crates/hbstudio/tests/` 아래에 둔다(이미 `tests/aic_p/*.script`가 있다). 엔진 쪽 재생 상대의 대본 꼴과 그 규칙(손으로 쓴 값, 시험 대상이 만든 값을 쓰지 않음)은 지금 시험들의 전례를 따른다.
 
-P4. **사실이 줄 한도를 넘을 때(Q2).** 카드를 `수행하지 못함`으로 끝내고 `could_not_perform`으로 답한다. 이유는 `결과가 줄 한도를 넘음 ({n}바이트)` / `The result exceeds the line bound ({n} bytes)`다. 줄일 목록이 있는 결과는 AIC-W의 쪽 줄임이 맞추므로, 이 갈래는 줄일 목록이 없는 조회(`get_plan` 같은 것)에서만 난다. 바꿈·실행·벤치의 사실은 크기가 정해져 있어 이 갈래에 닿지 않음을 시험이나 근거로 보고에 적는다. 계약 59의 7절 「크기」에 적는다. `ux.md`의 자리는 문서 꾸러미가 옮긴다(보고에 적는다).
+Q4. **이 회차에 채울 시험.** 안전과 무장의 길이 먼저다.
+   1. 기준 3(ACC-7.11): 앱에서 `bench-arming.operate`(무장되지 않은 벤치: [허용] 뒤 무장 대화상자, 사람의 [무장] 전에는 엔진에 시작이 가지 않음, 무장 뒤 시작, 취소는 `수행하지 못함(무장 확인 취소)`과 시작 없음)와 `bench-armed.operate`(설정 11이 켜진 무장된 세션에서도 벤치 실행 확인, [시작] 전에는 시작 없음, [취소]는 `수행하지 못함(벤치 실행 확인 취소)`).
+   2. 기준 4: 수락한 전원 넣는 줄이 있으면 설정 11이 켜져도 실행 전 확인이 뜨고, 사람의 답 전에는 시작이 가지 않는다.
+   3. 기준 5: 사람이 같은 때 실행을 시작하면 허용된 조작이 실행 바로 전의 다시 묻기에서 `쓸 수 없음(다른 실행이 진행 중임)`. 벤치 실행 확인을 기다리는 동안 턴이 취소되면 그 창이 닫히고 시작이 가지 않는다.
+   4. 기준 7: 사람이 마법사로 만들면 `수행함`과 `project`·`profile`. `bench_discover`가 찾은 수만 돌려준다(주소·신원 없음).
+   5. 기준 8: 「가용성 판단의 자리」에서 나눈 판단마다 명령과 조작이 같은 상태에서 같은 이유를 주는 사례(동작마다 하나). `open_folder`, `open_document`, `save_document`, `choose_dut`, `list_records`, `get_run`이 화면을 사람의 명령과 같게 바꾸거나 같은 사실을 준다.
+   6. 판단 5의 남은 것: AIC-S의 설정 11 잘못된 값이 상태 표시줄에 드는 시험, AIC-V의 그려진 `수행함` 카드(실제 모델).
+   - withdrawn의 둘째 카드(수행 중 철회)처럼 앱에서 차례를 정할 수 없는 것은 모델 시험이 본다는 근거와 함께 남겨도 된다. sleep으로 때를 맞추지 않는다.
 
-P5. **나눔.** 꾸러미를 나누지 않는다. 지시 전체를 이 회차에 구현한다. 막히면 하던 것을 커밋하고 그 자리를 보고한다.
+Q5. **프로젝트 밖의 탭(요청 4).** 빼기만 하면 없는 것이 없다고 보이지 않는다(`AGENTS.md` 2절의 6). 사실에 그 수를 싣는 것은 사실 타입의 변경이라 AIC-F가 한다(`get_state`에 프로젝트 밖 탭의 수). 이 회차는 지금대로 빼고, 보고의 「남은 것」에 적는다.
+
+Q6. **서버가 이른 `notifications/initialized`를 버림(요청 5).** 결함으로 보지 않는다. MCP의 클라이언트는 `initialize`의 답을 받은 뒤에 그 알림을 보낸다. 시험의 악수는 MCP의 차례를 지킨다.
 
 ## 수용 기준
 
-`brief.md`의 수용 기준 전부와, P1~P4가 계약과 코드에 같은 말로 있는 것.
+1. 핵심 gate PASS.
+2. Q2: AI가 시작한 실행의 `get_run`에 `run.started_by`가 손 바이트로 있다.
+3. Q4의 1~6이 사건으로 촉발되는 창 없는 앱 시험으로 있다. 남긴 것은 근거와 함께 보고에 있다.
+4. 새 시험마다 잡을 변이를 보고에 적는다.
+5. 끝 줄: 이 회차에 남긴 것이 Q1·Q5의 AIC-F 몫과 Q4의 근거 있는 예외뿐이면 `status: done`, `gate=PASS`로 끝낸다.
