@@ -990,3 +990,15 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | 수정 회차 요청 2: `wire-keys.txt`의 흔한 이름(`review`, `proposed`, `found`, `driver`, `transport`, `project`, `profile`, `requestId`) | 요청 6과 같다. 그 이름이 필요한 꾸러미가 막히면 주도 세션이 정책 파일을 조정한다 | 뒤 |
 | 수정 회차 요청 3: A는 BB-DOC 뒤 | 이미 병합됨(b485853) | - |
 | 수정 회차 남은 것: 범위 밖 크레이트 문서의 절(`hbs_view_dut.md`, `hbs_view_review.md`, `hbs_view_run.md`), ux 3절 표 옮김, 손님 셋(`busy`, `protocol-unsupported`, `hello-required`)은 앱 쪽만 시험 | 계획대로 P, A, V가 한다 | AIC-P, AIC-A, AIC-V |
+
+### AIC-W (2026-11-28)
+
+| 항목 | 판정 | 꾸러미 |
+|---|---|---|
+| 보고(5b7e007f) | `hbs_wire::operate`의 코덱 다섯 모듈(표, 인자, 통로, MCP, 사실), 시험 스물일곱. 동작의 표는 그대로. 계약의 빈 곳 넷이 남아 수정 회차 1로 닫는다(`packages/AIC-W/fix.md`) | AIC-W 수정 회차 1 |
+| 요청 1: `get_run`의 `verdicts` 꼴 | 제안을 받는다: `[{"verdict", "count"}]`, 판정 축의 차례, 0인 판정은 쓰지 않음, 기록이 없으면 `null`. 계약 3.1절에 적고 사실 짓기를 더한다 | AIC-W 수정 회차 1 |
+| 요청 2: 고른 읽기 1~7 | 모두 받는다. 계약 59의 3·7절에 적는다 | AIC-W 수정 회차 1 |
+| 요청 3: 쪽으로 주는 목록의 `truncated` | 두지 않는다. 쪽이 있는 결과는 짧은 쪽과 `next_offset`으로 말하고, 쪽이 없는 결과만 `truncated`. 계약 7절을 고친다 | AIC-W 수정 회차 1 |
+| 요청 4: 이스케이프 뒤 MCP 줄의 한도 | 정한다. MCP 답 줄도 `hbs_rpc::MAX_LINE_BYTES` 안. 쪽 줄임이 MCP 줄도 본다. MCP 요청 id는 JSON 길이 256바이트 이하, 더 긴 id의 `tools/call`은 서버가 앱에 보내기 전에 `-32600`으로 거부(상수와 오류 짝은 `hbs_wire::operate`, 거부는 M) | AIC-W 수정 회차 1, AIC-M |
+| 요청 5: `wire-keys.txt`의 새 키 | 막히지 않았다. AIC-C 요청 6과 함께 뒤에 정한다 | 뒤 |
+| 남은 것: 통로 쪽의 일반 오류 | 이 회차에 짓지 않는다. M이 계약 6.3·6.4절대로 하고, 계약에 없는 답이 필요하면 보고한다 | AIC-M |
