@@ -7,11 +7,12 @@
 
 use crate::disk::io_failure;
 use crate::document_words::io_text_in;
+use crate::made::{self, Made};
 use crate::new_project::NewProjectFiles;
 use hbs_schema::Name;
 use hbs_schema::language::LocalizedText;
 use std::fs;
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 /// The files of a project that [`create_new_project`] wrote.
@@ -35,40 +36,54 @@ pub fn new_project_place(folder: &Path, name: &str) -> Result<PathBuf, Localized
 /// Writes `files` into `<folder>\<name>`, which is checked as [`new_project_place`] checks it
 /// and made when it is absent. Each file is a new file (`create_new`): a file that appeared
 /// meanwhile is not replaced, and the write fails. The project is made whole or not at all
-/// (FR-ALL-19, as the example): when a file cannot be written, the files this call wrote, and
-/// the folder when this call made it, are removed again, and the first cause is returned. A
-/// removal that fails too is named after it (`남은 폴더 {path}: {cause}`), and that folder stays.
+/// (FR-ALL-19, as the example): when a file cannot be written, the files this call made, and
+/// the folder when this call made it, are removed again, and the first cause is returned. Each
+/// file is held while the project is made and a rollback removes exactly the files this call
+/// made, a file whose bytes could not be written among them (BB-X-5, BB-X-9, `made`). What
+/// could not be removed is named after the first cause, as the example names it
+/// (`남은 파일 {경로}: {원인}`, `남은 폴더 {경로}: {원인}`), and stays: also in an empty folder
+/// that was there before, so the next try's `폴더가 비어 있지 않음` has its reason on screen.
 pub fn create_new_project(
     folder: &Path,
     name: &str,
     files: &NewProjectFiles,
 ) -> Result<CreatedProject, LocalizedText> {
+    create_project(folder, name, files, &mut |_, file, bytes| {
+        made::fill(file, bytes)
+    })
+}
+
+/// [`create_new_project`] with the way one made file is filled given, so a test can make a
+/// write fail (and act as another writer meanwhile).
+fn create_project(
+    folder: &Path,
+    name: &str,
+    files: &NewProjectFiles,
+    fill: &mut made::Fill<'_>,
+) -> Result<CreatedProject, LocalizedText> {
     let (root, absent) = place(folder, name)?;
     if absent {
         fs::create_dir(&root).map_err(|failure| system(&root, &failure))?;
     }
-    let mut written = Vec::new();
+    let mut made = Made::new();
     for (file, text) in files.files() {
         let path = root.join(file);
-        if let Err(failure) = write_new(&path, text.as_bytes()) {
+        if let Err(failure) = made.create(&path, |handle| fill(&path, handle, text.as_bytes())) {
             let cause = system(&path, &failure);
-            return Err(match remove_made(&root, absent, &written) {
-                Ok(()) => cause,
-                Err(left) => {
-                    let left = system(&root, &left);
-                    LocalizedText::render(|lang| {
-                        hbs_schema::human_format!(
-                            lang,
-                            "{} · Remaining folder {}",
-                            "{} · 남은 폴더 {}",
-                            cause.text(lang),
-                            left.text(lang)
-                        )
-                    })
-                }
-            });
+            let left = made.remove();
+            // Only a folder this call made is removed, and only when it is empty, so nothing
+            // another program put there goes with it.
+            let kept = if absent {
+                fs::remove_dir(&root).err()
+            } else {
+                None
+            };
+            return Err(made::failure(
+                cause,
+                &left,
+                kept.as_ref().map(|e| (root.as_path(), e)),
+            ));
         }
-        written.push(path);
     }
     Ok(CreatedProject {
         profile: root.join(files.profile()),
@@ -135,34 +150,10 @@ fn system(path: &Path, failure: &io::Error) -> LocalizedText {
     LocalizedText::render(|lang| format!("{} · {}", path.display(), io_text_in(lang, &failure)))
 }
 
-/// Writes `bytes` to a new file at `path` and syncs it. A file this made and could not fill is
-/// removed again; when that removal fails, the folder removal after it fails and says so.
-fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = fs::File::create_new(path)?;
-    let filled = file.write_all(bytes).and_then(|()| file.sync_all());
-    if filled.is_err() {
-        drop(file);
-        // A file that stays is reported by the folder removal after this.
-        let _ = fs::remove_file(path);
-    }
-    filled
-}
-
-/// Removes the files `written`, then the folder `root` when this call made it. The folder is
-/// removed only when it is empty, so nothing another program put there goes with it.
-fn remove_made(root: &Path, made: bool, written: &[PathBuf]) -> io::Result<()> {
-    for path in written {
-        fs::remove_file(path)?;
-    }
-    if made {
-        fs::remove_dir(root)?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::File;
 
     /// Catches a failed write that leaves the files written before it, or the folder this call
     /// made (FR-ALL-19 as the example): the third file cannot be made, nothing stays, and the
@@ -225,6 +216,130 @@ mod tests {
         match fs::read_dir(&root) {
             Ok(mut entries) => assert!(entries.next().is_none()),
             Err(failure) => panic!("listing {} failed: {failure}", root.display()),
+        }
+        if let Err(failure) = fs::remove_dir_all(&parent) {
+            panic!("removing {} failed: {failure}", parent.display());
+        }
+    }
+
+    fn three() -> NewProjectFiles {
+        NewProjectFiles::from_parts(
+            vec![
+                ("a.toml".into(), "a".into()),
+                ("b.toml".into(), "b".into()),
+                ("c.hbt".into(), "c".into()),
+            ],
+            "a.toml".into(),
+        )
+    }
+
+    fn names(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = match fs::read_dir(folder) {
+            Ok(entries) => entries
+                .map(|entry| match entry {
+                    Ok(entry) => entry.file_name().to_string_lossy().into_owned(),
+                    Err(failure) => panic!("listing failed: {failure}"),
+                })
+                .collect(),
+            Err(failure) => panic!("listing {} failed: {failure}", folder.display()),
+        };
+        names.sort();
+        names
+    }
+
+    /// BB-X-5: catches a rollback that removes another writer's file at the name of a file this
+    /// call made, into an absent folder and into an empty folder that was there. While the
+    /// project is made, another writer tries to put its own `a.toml` in place of the one this
+    /// call made (a replacing rename, a removal, a write over it): each is refused, since the
+    /// file is held. The rollback after the failed third file removes exactly the files it
+    /// made; the other writer's file stays with its bytes, in the folder that therefore stays
+    /// (named as remaining when this call made it). Before BB-FG the rename replaced `a.toml`
+    /// and the rollback removed the other writer's bytes by that name.
+    #[test]
+    fn another_writers_file_is_not_removed() {
+        for there in [false, true] {
+            let parent = hbs_testkit::scratch_dir("newprj-other-writer");
+            let root = parent.join("board");
+            if there && let Err(failure) = fs::create_dir(&root) {
+                panic!("making {} failed: {failure}", root.display());
+            }
+            let theirs = root.join("theirs.toml");
+            let mut refused = Vec::new();
+            let mut another_writer = |path: &Path, file: &mut File, bytes: &[u8]| {
+                if path.ends_with("c.hbt") {
+                    fs::write(&theirs, b"THEIRS")?;
+                    let mine = path.with_file_name("a.toml");
+                    refused.push(fs::rename(&theirs, &mine).is_err());
+                    refused.push(fs::remove_file(&mine).is_err());
+                    refused.push(fs::write(&mine, b"THEIRS").is_err());
+                    return Err(io::Error::other("EXAMPLE disk full"));
+                }
+                made::fill(file, bytes)
+            };
+            let Err(failure) = create_project(&parent, "board", &three(), &mut another_writer)
+            else {
+                panic!("the failed write was not reported");
+            };
+            assert_eq!(refused, [true, true, true], "the made file was not held");
+            assert_eq!(names(&root), ["theirs.toml"]);
+            match fs::read(&theirs) {
+                Ok(bytes) => assert_eq!(bytes, b"THEIRS"),
+                Err(failure) => panic!("the other writer's file is gone: {failure}"),
+            }
+            assert!(!failure.korean.contains("남은 파일"), "{failure:?}");
+            let folder = format!(" · 남은 폴더 {}: ", root.display());
+            assert_eq!(failure.korean.contains(&folder), !there, "{failure:?}");
+            if let Err(failure) = fs::remove_dir_all(&parent) {
+                panic!("removing {} failed: {failure}", parent.display());
+            }
+        }
+    }
+
+    /// BB-X-9: catches, in an empty folder that was there before, a made file whose bytes
+    /// could not be written and that could not be removed either, left unsaid (the folder is not
+    /// removed, so before BB-FG nothing named it and only the first cause came back). The second
+    /// file's write fails after some of its bytes and its rollback name is taken (a folder
+    /// there), so it cannot be moved aside: the failure names it with its path and the system's
+    /// cause after the first cause, in both languages, and the next try at the same place is
+    /// refused as not empty, with that folder, so the reason is on screen.
+    #[test]
+    fn a_made_file_left_in_a_folder_that_was_there_is_named() {
+        use std::io::Write;
+        let parent = hbs_testkit::scratch_dir("newprj-left-file");
+        let root = parent.join("board");
+        if let Err(failure) = fs::create_dir(&root) {
+            panic!("making {} failed: {failure}", root.display());
+        }
+        let mut fail_and_block = |path: &Path, file: &mut File, bytes: &[u8]| {
+            if path.ends_with("b.toml") {
+                file.write_all(b"par")?;
+                fs::create_dir(made::aside(path))?;
+                return Err(io::Error::other("EXAMPLE disk full"));
+            }
+            made::fill(file, bytes)
+        };
+        let Err(failure) = create_project(&parent, "board", &three(), &mut fail_and_block) else {
+            panic!("the failed write was not reported");
+        };
+        let b = root.join("b.toml");
+        for (text, file) in [
+            (&failure.korean, "남은 파일"),
+            (&failure.english, "Remaining file"),
+        ] {
+            let said = format!("{0} · EXAMPLE disk full · {file} {0}: ", b.display());
+            assert!(text.starts_with(&said), "{text}");
+            assert!(!text.contains("남은 폴더") && !text.contains("Remaining folder"));
+        }
+        assert_eq!(names(&root), ["b.toml", "b.toml.hbs-rollback"]);
+        match new_project_place(&parent, "board") {
+            Err(refused) => assert_eq!(
+                refused.korean,
+                format!("폴더가 비어 있지 않음 · {}", root.display())
+            ),
+            Ok(place) => panic!(
+                "the place with the left file was taken: {}",
+                place.display()
+            ),
         }
         if let Err(failure) = fs::remove_dir_all(&parent) {
             panic!("removing {} failed: {failure}", parent.display());

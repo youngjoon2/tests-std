@@ -241,9 +241,11 @@ impl Assembly {
     /// The energization ledger's channels left by an earlier session: at start they are named
     /// in a notice, with what to do: the bench panel lists them too, but only once it is opened
     /// (FR-GAP-12). A ledger that cannot be read says so. Every read is given to the station
-    /// (`Station::note_ledger`), the one read the panel's rows and "안전 상태로" without a
+    /// (`Station::note_ledger_read`), the one read the panel's rows and "안전 상태로" without a
     /// connection go by; a read at start or for an opened project names its channels in the
-    /// prompt with its action, a read after an answer does not ask again (FX-SAFE).
+    /// prompt with its action, a read after an answer does not ask again (FX-SAFE). The read
+    /// takes its number from the station before it reads (BB-X-4), so one that ends after a
+    /// read that began later (the bench panel's, or another of the assembly's) changes nothing.
     fn read_left_energized(&self, why: LedgerRead, cx: &mut Context<Self>) {
         let root = match &self.models.machine_root {
             Some(Ok(root)) => root.clone(),
@@ -256,21 +258,43 @@ impl Assembly {
             }
             None => return,
         };
+        // No number left: the station holds that failure, and nothing is read.
+        let Some(number) = self
+            .models
+            .station
+            .update(cx, |s, cx| s.begin_ledger_read(cx))
+        else {
+            return;
+        };
         let read = cx.background_spawn(async move { hbs_workspace::energize_channels(&root) });
         cx.spawn(async move |this, cx| {
             let result = read.await;
             let _ = this.update(cx, |this, cx| {
                 let reading = hbs_view_bench::ledger::reading(&result);
-                this.models
+                let held = this
+                    .models
                     .station
-                    .update(cx, |s, cx| s.note_ledger(reading.clone(), cx));
-                this.say_left_energized(reading, why == LedgerRead::Start, cx);
-                if why != LedgerRead::Answer {
-                    this.offer_left_energized(cx);
-                }
+                    .update(cx, |s, cx| s.note_ledger_read(number, reading, cx));
+                this.left_energized_read(why, held, cx);
             });
         })
         .detach();
+    }
+    /// A read of the ledger for `why` ended; `held` says whether the station took it. What is
+    /// said and asked is the station's last read: this read's, or that of a read that began
+    /// later and was given first (BB-X-4), never a read the station refused. The start notice
+    /// is said once the start's read ended, of that last read; another read that the station
+    /// refused says nothing (the later read says its own failure).
+    fn left_energized_read(&mut self, why: LedgerRead, held: bool, cx: &mut Context<Self>) {
+        let last = self.models.station.read(cx).snapshot().bench.ledger.clone();
+        if let Some(reading) = last
+            && (held || why == LedgerRead::Start)
+        {
+            self.say_left_energized(reading, why == LedgerRead::Start, cx);
+        }
+        if why != LedgerRead::Answer {
+            self.offer_left_energized(cx);
+        }
     }
     /// The start notice of the ledger's channels, with the way without a connection (the
     /// prompt's and the status bar's [안전 상태로]) and the direct check (FX-SAFE R1); a read

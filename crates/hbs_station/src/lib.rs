@@ -179,6 +179,10 @@ pub struct Station {
     bench_serial: u64,
     /// The number of the last recovery without a connection (FX-SAFE).
     recovery_number: u64,
+    /// The number of the last read of this PC's energization ledger that began, and that of the
+    /// read the snapshot's `ledger` is (BB-X-4, [`LedgerTicket`]).
+    ledger_begun: u64,
+    ledger_held: u64,
 }
 impl EventEmitter<StationEvent> for Station {}
 impl Station {
@@ -190,6 +194,8 @@ impl Station {
             bench_port: None,
             bench_serial: 0,
             recovery_number: 0,
+            ledger_begun: 0,
+            ledger_held: 0,
             place: place.clone(),
             snapshot: Arc::new(StationSnapshot {
                 engine: place.ok_or(EngineUnavailable::NoPlace),

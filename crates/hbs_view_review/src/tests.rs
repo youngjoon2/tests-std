@@ -279,3 +279,119 @@ fn fragments_of_one_file_are_told_apart_and_compared_line_by_line() {
         "Lines 2–3 removed"
     );
 }
+
+/// BB-X-6 (FR judgment 「BB-X」; `hbs_view_review.md`, the detail of a fragment): catches a
+/// detail that makes the text and the element of every changed line of the chosen fragment in
+/// each render. One fragment changes 600 lines (1200 lines of comparison); with it chosen, a
+/// render paints the place line and only the few changed lines the bounded detail shows, its
+/// first ones; scrolling the detail shows its last line, still with only a few painted. Before
+/// BB-FG every render painted all 1200.
+#[test]
+fn a_fragment_of_many_lines_draws_only_the_lines_in_view() {
+    const LINES: usize = 600;
+    let mut app = TestAppContext::single();
+    app.update(|cx| {
+        install_keymap(cx);
+        hbs_ui::install_text_input_keymap(cx).unwrap();
+    });
+    let model = app.new(Assist::new);
+    let text = |wait: &str| {
+        let mut text = String::from("test Example\n  step A\n");
+        for _ in 0..LINES {
+            text.push_str(&format!("    wait {wait} s\n"));
+        }
+        text
+    };
+    let base = TextBuffer::new(TextDocument::parse(text("1").as_bytes()).unwrap());
+    let doc = ReviewedDocument::prepare(
+        Proposal {
+            id: AttachmentId(1),
+            base_revision: base.revision(),
+            base: base.snapshot(),
+            target: Arc::new(TextDocument::parse(text("2").as_bytes()).unwrap()),
+        },
+        ReviewKind::Script,
+        |_| Ok(Assessment::default()),
+    )
+    .unwrap();
+    let review = ReviewSnapshot::prepare(vec![ReviewFile {
+        id: AttachmentId(1),
+        name: "example.hbt".into(),
+        comparison: Ok(doc),
+    }]);
+    let line = Agent::Claude
+        .resolve(AgentInputs::<()> {
+            claude: Ok(Path::new(r"C:\EXAMPLE\peer.exe").into()),
+            codex: Err(()),
+            copilot: Err(()),
+            local_app_data: Err(()),
+        })
+        .unwrap();
+    model.update(&mut app, |a, cx| {
+        let t = a.ask_to_launch(line, cx).unwrap();
+        a.accept_launch(&t, cx).unwrap();
+        a.opened(&t, cx);
+        let turn = a.begin_prompt("review".into(), cx).unwrap();
+        assert!(a.finish_reviewed_turn(&turn, &acp::StopReason::EndTurn, review, cx));
+    });
+    let m = model.clone();
+    let window = app.open_window(size(px(620.), px(720.)), move |w, cx| {
+        let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        ReviewPanel::new(m, appearance, cx)
+    });
+    let panel = window.root(&mut app).unwrap();
+    let mut cx = VisualTestContext::from_window(window.into(), &app);
+    cx.run_until_parked();
+    let rows = cx.update(|_, cx| panel.read(cx).frame(cx).rows.len());
+    assert_eq!(rows, 1, "one fragment");
+    cx.update(|_, cx| {
+        panel
+            .read(cx)
+            .list
+            .clone()
+            .update(cx, |l, cx| l.select(0, cx).unwrap());
+    });
+    cx.run_until_parked();
+    let changes = cx.update(|_, cx| panel.read(cx).row_changes(0, cx).unwrap());
+    assert_eq!(changes.lines.len(), 2 * LINES);
+    let painted = |cx: &mut VisualTestContext| {
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        let drawn = cx.update(|_, cx| panel.read(cx).painted_text());
+        let lines: Vec<String> = drawn
+            .iter()
+            .filter(|t| t.starts_with("- ") || t.starts_with("+ "))
+            .map(|t| t.to_string())
+            .collect();
+        (drawn, lines)
+    };
+    let (drawn, lines) = painted(&mut cx);
+    assert!(
+        drawn.iter().any(|t| t.as_ref() == "줄 3–602 → 3–602"),
+        "{drawn:?}"
+    );
+    assert!(
+        (1..=20).contains(&lines.len()),
+        "{} changed lines painted",
+        lines.len()
+    );
+    assert_eq!(lines[0], "- 3:     wait 1 s");
+    let detail = cx
+        .debug_bounds("review-detail-lines")
+        .unwrap_or_else(|| panic!("the detail's lines were not drawn"));
+    cx.simulate_event(gpui::ScrollEvent {
+        position: detail.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-1_000_000.))),
+        ..Default::default()
+    });
+    let (_, lines) = painted(&mut cx);
+    assert!(
+        (1..=20).contains(&lines.len()),
+        "{} changed lines painted",
+        lines.len()
+    );
+    assert_eq!(
+        lines.last().map(String::as_str),
+        Some("+ 602:     wait 2 s")
+    );
+}

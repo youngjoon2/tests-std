@@ -779,4 +779,5 @@ fn the_bench_page_asks_for_the_panels_actions_and_shows_identities_and_discovery
     );
 }
 
+mod bb_fg;
 mod fx_safe;

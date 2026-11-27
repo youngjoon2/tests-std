@@ -1,3 +1,4 @@
+mod ledger_order;
 mod recovery;
 
 use gpui::{AppContext, TestAppContext};

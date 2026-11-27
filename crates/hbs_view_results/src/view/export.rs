@@ -43,6 +43,24 @@ fn format_name(lang: hbs_ui::UiLanguage, format: ExportKind) -> &'static str {
     }
 }
 
+/// What an export says after its path of a record that did not end (BB-X-2, the screen's
+/// share): ` · 기록 미완` when the record has no tail, and after it the row of its torn last line
+/// when it has one, the words the record's own rows show (`Incomplete record`, `Torn last line
+/// · …`). Empty for a record that ended. The exported bytes are the same either way, and the
+/// line CSV carries no such fact, so the screen says it.
+fn incomplete_words(lang: hbs_ui::UiLanguage, record: &RunResults) -> String {
+    let mut words = String::new();
+    if !record.result().complete {
+        words.push_str(" · ");
+        words.push_str(lang.label("Incomplete record", crate::RECORD_INCOMPLETE));
+    }
+    if let Some(torn) = record.torn_line() {
+        words.push_str(" · ");
+        words.push_str(&crate::words::torn_line(lang, torn));
+    }
+    words
+}
+
 /// The end of the file name the system path window offers after the run folder's name.
 fn offered_end(format: ExportKind) -> &'static str {
     match format {
@@ -231,13 +249,22 @@ impl ResultsView {
         };
         match answer {
             Ok(()) => {
-                self.export = None;
-                self.message_icon = Icon::Info;
+                // The record exported is the one asked for, whatever is chosen now.
+                let incomplete = self
+                    .export
+                    .take()
+                    .map(|export| incomplete_words(lang, &export.record))
+                    .unwrap_or_default();
+                self.message_icon = if incomplete.is_empty() {
+                    Icon::Info
+                } else {
+                    Icon::Warning
+                };
                 self.frame.message = Some(
                     hbs_ui::ui_format!(
                         lang,
-                        "Exported · {} · {}",
-                        "내보냄 · {} · {}",
+                        "Exported · {} · {}{incomplete}",
+                        "내보냄 · {} · {}{incomplete}",
                         format_name(lang, format),
                         path.display()
                     )

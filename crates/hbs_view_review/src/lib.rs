@@ -58,6 +58,46 @@ pub fn diff_text(line: &hbs_assist::DiffLine) -> String {
     format!("{mark} {}: {}", line.line, line.text)
 }
 
+/// The height of the detail under the list, in pixels.
+const DETAIL_MAX: f32 = 240.;
+/// The most height the changed lines take in the detail, in pixels; more scroll in it.
+const DETAIL_LINES_MAX: f32 = 192.;
+
+/// The changed lines of the selected fragment (`row`): a list of one-line rows of a bounded
+/// height that makes only the rows in view (BB-X-6, `AGENTS.md` 11), so a render of a fragment
+/// of many lines makes the text and the element of those few. Its scroll place is the row's: a
+/// fragment chosen next shows its first line. The texts are those the whole list showed.
+fn diff_lines(
+    row: usize,
+    lines: Arc<[hbs_assist::DiffLine]>,
+    painted: hbs_ui::TextFrame,
+    style: hbs_ui::UiStyle,
+) -> gpui::UniformList {
+    gpui::uniform_list(
+        ("review-detail-lines", row),
+        lines.len(),
+        move |range, _, _| {
+            range
+                .filter_map(|index| lines.get(index))
+                .map(|line| {
+                    let token = match line.side {
+                        DiffSide::Removed => hbs_ui::theme::Token::Deleted,
+                        DiffSide::Added => hbs_ui::theme::Token::Created,
+                    };
+                    div()
+                        .text_color(style.theme.color(token))
+                        .whitespace_nowrap()
+                        .child(painted.label(diff_text(line)))
+                })
+                .collect::<Vec<_>>()
+        },
+    )
+    .with_sizing_behavior(gpui::ListSizingBehavior::Infer)
+    .max_h(gpui::px(DETAIL_LINES_MAX))
+    .w_full()
+    .debug_selector(|| "review-detail-lines".into())
+}
+
 pub const CONTEXT: &str = "HbsReview";
 actions!(
     hbs_review,
@@ -305,30 +345,28 @@ impl Render for ReviewPanel {
             );
         }
         area = area.child(div().flex_1().min_h_0().child(self.list.clone()));
-        let active = self.current(cx).and_then(|i| frame.rows.get(i));
-        if let Some(row) = active {
+        let selected = self.current(cx);
+        let active = selected.and_then(|i| frame.rows.get(i));
+        if let (Some(index), Some(row)) = (selected, active) {
             let mut detail = div()
                 .id("review-detail")
-                .max_h(gpui::px(240.))
+                .flex()
+                .flex_col()
+                .max_h(gpui::px(DETAIL_MAX))
                 .overflow_y_scroll();
             // Line by line (FR-UXB-17): each removed and each added line with its sign and
             // number, in the deleted and created colours. Until the comparison is made, and
             // for a row without one, the two excerpts as before.
-            match self.current(cx).and_then(|i| self.row_changes(i, cx)) {
+            match self.row_changes(index, cx) {
                 Some(changes) => {
-                    detail = detail.child(self.painted.label(place_text(lang, &changes)));
-                    for line in changes.lines.iter() {
-                        let token = match line.side {
-                            DiffSide::Removed => hbs_ui::theme::Token::Deleted,
-                            DiffSide::Added => hbs_ui::theme::Token::Created,
-                        };
-                        detail = detail.child(
-                            div()
-                                .text_color(style.theme.color(token))
-                                .whitespace_nowrap()
-                                .child(self.painted.label(diff_text(line))),
-                        );
-                    }
+                    detail = detail
+                        .child(self.painted.label(place_text(lang, &changes)))
+                        .child(diff_lines(
+                            index,
+                            changes.lines,
+                            self.painted.clone(),
+                            style,
+                        ));
                 }
                 None => {
                     detail = detail
