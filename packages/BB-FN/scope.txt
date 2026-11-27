@@ -1,0 +1,12 @@
+# BB-FN: save replace, engine exit code, export of a record without its tail, manual (BB-X, N share)
+base a603a55fd4df162b2ea5e4a10bb3bb412704f61c
+path crates/hbs_files/**
+path crates/hbs_cli/**
+path crates/hbs_record/**
+path crates/hbs_run_store/**
+path docs/interfaces/hbs_files.md
+path docs/interfaces/hbs_cli.md
+path docs/interfaces/hbs_record.md
+path docs/interfaces/hbs_run_store.md
+path docs/manual/**
+crate hbs_workspace
