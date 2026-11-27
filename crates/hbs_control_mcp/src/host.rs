@@ -67,7 +67,8 @@ pub enum ChannelEvent {
 /// Why the channel ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChannelEnd {
-    /// The server closed its end, or the app closed the channel.
+    /// The server closed its end (a read or a write of the app met it), or the app closed the
+    /// channel.
     Closed,
     /// The greeting's secret was not the ticket's (`ticket_refused`): the app closed the pipe.
     TicketRefused,
@@ -75,16 +76,16 @@ pub enum ChannelEnd {
     /// `protocol_unsupported` for another protocol; the app closed the pipe), or a later line is
     /// not this contract's message (a bounded excerpt as received).
     Protocol(String),
-    /// The pipe failed: the system's text.
+    /// The pipe failed for another cause than its end: the system's text.
     Io(String),
 }
 
 /// Why the channel could not be made or written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChannelError {
-    /// The channel has ended.
+    /// The channel has ended. A write that met the server's end gone is `Ended(Closed)`.
     Ended(ChannelEnd),
-    /// A system call failed: its text.
+    /// A system call failed for another cause than the pipe's end: its text.
     Io(String),
     /// The outcome is not one the codec writes as a channel line (`encode_outcome`'s cause: a
     /// card 0, an empty reason, facts that are not one object, a line over the bound). Nothing
@@ -148,13 +149,22 @@ impl Channel {
     }
 
     /// Answers the request `request` with `outcome` (6.4). Returns once the line is written to
-    /// the pipe.
+    /// the pipe. When the server's end has gone (the server ended) the line is not written and
+    /// the error is `Ended(Closed)`, also before the events have come to that end; a write that
+    /// fails otherwise is `Io`.
     pub fn reply(&self, request: &RequestId, outcome: &Outcome) -> Result<(), ChannelError> {
         if let Some(end) = lock(&self.shared.state).end.clone() {
             return Err(ChannelError::Ended(end));
         }
         let line = encode_outcome(request, outcome).map_err(ChannelError::Unwritable)?;
-        self.shared.write_line(&line)
+        self.shared
+            .write_line(&line)
+            .map_err(|unwritten| match unwritten {
+                Unwritten::Ended(end) => ChannelError::Ended(end),
+                Unwritten::Failed(text) => ChannelError::Io(text),
+                // Only `close` stops a write, and it takes the channel.
+                Unwritten::Stopped => ChannelError::Ended(ChannelEnd::Closed),
+            })
     }
 
     /// Closes the pipe; the server's next read ends.
@@ -236,6 +246,16 @@ enum PipeState {
     Closed(ChannelEnd),
 }
 
+/// Why a line was not written.
+enum Unwritten {
+    /// The channel had ended, or the other end has gone: the channel's end.
+    Ended(ChannelEnd),
+    /// The write failed for another cause: the system's text.
+    Failed(String),
+    /// `close` stopped the write.
+    Stopped,
+}
+
 #[derive(Default)]
 struct State {
     events: VecDeque<ChannelEvent>,
@@ -309,20 +329,22 @@ impl Shared {
         }
     }
 
-    /// Writes one line and its LF.
-    fn write_line(&self, line: &str) -> Result<(), ChannelError> {
+    /// Writes one line and its LF. A write that meets the other end gone is the channel's end
+    /// (`Closed`), as a read that meets it is ([`is_pipe_end`]).
+    fn write_line(&self, line: &str) -> Result<(), Unwritten> {
         let writer = lock(&self.writer);
         let pipe = match &writer.pipe {
             PipeState::Open(pipe) => raw(pipe),
-            PipeState::Closed(end) => return Err(ChannelError::Ended(end.clone())),
+            PipeState::Closed(end) => return Err(Unwritten::Ended(end.clone())),
         };
         let mut bytes = Vec::with_capacity(line.len() + 1);
         bytes.extend_from_slice(line.as_bytes());
         bytes.push(b'\n');
         match pipe::write_all(pipe, &bytes, &writer.done, &self.stop) {
             Ok(Done::Completed(())) => Ok(()),
-            Ok(Done::Stopped) => Err(ChannelError::Ended(ChannelEnd::Closed)),
-            Err(error) => Err(ChannelError::Io(error.to_string())),
+            Ok(Done::Stopped) => Err(Unwritten::Stopped),
+            Err(error) if is_pipe_end(&error) => Err(Unwritten::Ended(ChannelEnd::Closed)),
+            Err(error) => Err(Unwritten::Failed(error.to_string())),
         }
     }
 
@@ -435,8 +457,10 @@ fn first_message(shared: &Shared, lines: &mut Lines, pipe: HANDLE, secret: &str)
     };
     match shared.write_line(&reply) {
         Ok(()) => {}
-        Err(ChannelError::Ended(_)) => return First::Ended(None),
-        Err(error) => return First::Ended(Some(ChannelEnd::Io(error.to_string()))),
+        // The guest left before it read the answer: the channel ends as at the pipe's end.
+        Err(Unwritten::Ended(end)) => return First::Ended(Some(end)),
+        Err(Unwritten::Failed(text)) => return First::Ended(Some(ChannelEnd::Io(text))),
+        Err(Unwritten::Stopped) => return First::Ended(None),
     }
     let connected = ChannelEvent::Connected {
         server_version: hello.server_version,
@@ -484,6 +508,146 @@ fn same_secret(sent: &str, ticket: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hbs_testkit::{Limits, Role, supervise};
+    use hbs_wire::operate::Refusal;
+    use std::fs::{File, OpenOptions};
+    use std::future::Future;
+    use std::io::{Read, Write};
+    use std::pin::pin;
+    use std::task::Wake;
+    use std::thread::Thread;
+    use std::time::Duration;
+
+    /// The limits of a supervised case: test constants, not product timeouts.
+    const LIMITS: Limits = Limits {
+        case: Duration::from_secs(60),
+        reap: Duration::from_secs(10),
+    };
+
+    struct Parker(Thread);
+
+    impl Wake for Parker {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+
+    /// Polls `future` on this thread until it is ready, parked between wakes.
+    fn block_on<F: Future>(future: F) -> F::Output {
+        let waker = Waker::from(Arc::new(Parker(thread::current())));
+        let mut context = Context::from_waker(&waker);
+        let mut future = pin!(future);
+        loop {
+            match future.as_mut().poll(&mut context) {
+                Poll::Ready(output) => return output,
+                Poll::Pending => thread::park(),
+            }
+        }
+    }
+
+    /// The hand reference of a greeting and a look (contract 59, 9) and the hand ticket whose
+    /// secret its greeting carries.
+    const LOOK: &str = include_str!("../../../fixtures/s10/control/look.operate");
+    const TICKET: &[u8] = include_bytes!("../../../fixtures/s10/control/ticket.json");
+
+    /// The lines of `LOOK` of one head (`p> `, `p< `), in order.
+    fn look(head: &str) -> Vec<&'static str> {
+        LOOK.split_terminator('\n')
+            .filter_map(|line| line.strip_prefix(head))
+            .collect()
+    }
+
+    /// The next line the guest reads, without its LF.
+    fn read_line(guest: &mut File) -> Vec<u8> {
+        let mut line = Vec::new();
+        let mut byte = [0_u8; 1];
+        while line.last() != Some(&b'\n') {
+            guest
+                .read_exact(&mut byte)
+                .unwrap_or_else(|error| panic!("reading the pipe: {error}"));
+            line.push(byte[0]);
+        }
+        line.pop();
+        line
+    }
+
+    /// A reply after the server's end has gone is the channel's end, not a failure of the
+    /// system (review F2 of AIC-M). The test is the server on the pipe: it greets with the
+    /// reference's greeting (the channel's secret in place of the hand ticket's) and reads the
+    /// reference's answer, then sends the reference's request, numbered on, as many times as the
+    /// channel holds events, so that the reader holds the last one and waits for room; it reads
+    /// no further and cannot have seen the pipe's end. The test closes its end, as the server's
+    /// exit closes it. The reply's write then meets the closed end (`ERROR_NO_DATA`, "The pipe is
+    /// being closed") and is `Ended(Closed)`; the events still give the greeting and every
+    /// request, then `Ended(Closed)`. Catches a reply that gives the system's text (`Io`) for the
+    /// end of the pipe.
+    #[test]
+    fn a_reply_after_the_server_has_gone_is_the_channels_end() {
+        if supervise(
+            "host::tests::a_reply_after_the_server_has_gone_is_the_channels_end",
+            LIMITS,
+        ) == Role::Supervisor
+        {
+            return;
+        }
+        let (mut channel, ticket) = Channel::open().unwrap_or_else(|error| panic!("{error}"));
+        let mut guest = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&ticket.pipe)
+            .unwrap_or_else(|error| panic!("{}: {error}", ticket.pipe));
+        let hand = Ticket::decode(TICKET).unwrap_or_else(|error| panic!("{error}"));
+        let greeting = look("p> ")[0].replace(&hand.secret, &ticket.secret);
+        guest
+            .write_all(format!("{greeting}\n").as_bytes())
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(
+            String::from_utf8_lossy(&read_line(&mut guest)),
+            look("p< ")[0]
+        );
+        // The reference's request `op:2`, numbered on. The greeting's event and these fill the
+        // events but for the last request.
+        let numbers = 2..EVENT_CAPACITY + 2;
+        let requests: String = numbers
+            .clone()
+            .map(|n| {
+                let request = look("p> ")[1].replace("\"op:2\"", &format!("\"op:{n}\""));
+                format!("{request}\n")
+            })
+            .collect();
+        guest
+            .write_all(requests.as_bytes())
+            .unwrap_or_else(|error| panic!("{error}"));
+        drop(guest);
+        let answer = Outcome::Refused {
+            card: 1,
+            by: Refusal::Person,
+        };
+        assert_eq!(
+            channel.reply(&RequestId("op:2".to_owned()), &answer),
+            Err(ChannelError::Ended(ChannelEnd::Closed))
+        );
+        assert_eq!(
+            block_on(channel.next_event()),
+            Ok(ChannelEvent::Connected {
+                server_version: "*".to_owned()
+            })
+        );
+        for n in numbers {
+            assert_eq!(
+                block_on(channel.next_event()),
+                Ok(ChannelEvent::Request {
+                    id: RequestId(format!("op:{n}")),
+                    operation: Operation::GetState
+                })
+            );
+        }
+        assert_eq!(
+            block_on(channel.next_event()),
+            Ok(ChannelEvent::Ended(ChannelEnd::Closed))
+        );
+        channel.close().unwrap_or_else(|error| panic!("{error}"));
+    }
 
     /// A pipe another program made first under the name (with room for more instances and its
     /// own descriptor) makes the app's pipe fail: the app does not join it as a second

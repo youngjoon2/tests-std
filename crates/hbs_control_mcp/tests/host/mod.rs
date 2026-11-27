@@ -4,7 +4,7 @@
 //! `p>` lines (the hand ticket's secret replaced by the channel's) and reads the channel's
 //! `p<` lines as bytes.
 
-use crate::support::{LIMITS, Peer, block_on, ready_now, try_make_pipe};
+use crate::support::{LIMITS, Peer, block_on, long_result, ready_now, try_make_pipe};
 use hbs_control_mcp::host::{Channel, ChannelEnd, ChannelError, ChannelEvent};
 use hbs_testkit::{Role, supervise};
 use hbs_wire::operate::{
@@ -13,7 +13,9 @@ use hbs_wire::operate::{
 };
 use std::ffi::c_void;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use windows::Win32::Foundation::{ERROR_PIPE_BUSY, HANDLE, HLOCAL, LocalFree};
+use windows::Win32::Foundation::{
+    ERROR_PIPE_BUSY, ERROR_PIPE_LISTENING, HANDLE, HLOCAL, LocalFree,
+};
 use windows::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
 use windows::Win32::Security::{
     ACCESS_ALLOWED_ACE, ACL, ACL_SIZE_INFORMATION, AclSizeInformation, DACL_SECURITY_INFORMATION,
@@ -422,6 +424,74 @@ fn close_ends_the_pipe_and_a_waiting_future() {
         block_on(waiting),
         Ok(ChannelEvent::Ended(ChannelEnd::Closed))
     );
+}
+
+/// A guest that greets and leaves before it reads the answer ends the channel as at the pipe's
+/// end, not with the system's text (review F2 of AIC-M). The order is made by events: an answer
+/// longer than the pipe's buffer is being written first (the app replies before the greeting
+/// here only to hold the pipe's writer), and the guest takes one byte of it, so its write has
+/// begun and waits for the guest to read the rest. The guest then greets and closes its end. The
+/// channel's answer to the greeting waits for that write, so it is written after the guest has
+/// gone. The close cuts the long write (`ERROR_BROKEN_PIPE`) and the answer's write meets the
+/// closed end (`ERROR_NO_DATA`): the long reply is `Ended(Closed)`, and the channel's only event
+/// is `Ended(Closed)`. Catches a channel that ends with `Io` when the guest has gone, or a reply
+/// that says `Io` when its write is cut by the other end's close.
+#[test]
+fn a_guest_gone_before_the_greetings_answer_ends_the_channel_closed() {
+    if supervise(
+        "host::a_guest_gone_before_the_greetings_answer_ends_the_channel_closed",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let (mut channel, ticket) = open();
+    let mut peer = guest(&ticket);
+    let long = long_result();
+    let replied = std::thread::scope(|scope| {
+        let writing = scope.spawn(|| channel.reply(&RequestId("op:2".to_owned()), &long));
+        assert!(peer.take_byte().is_some(), "the long answer is not written");
+        peer.write_line(with_secret(lines(LOOK, "p> ")[0], &ticket).as_bytes());
+        drop(peer);
+        writing.join()
+    });
+    assert_eq!(
+        replied.ok(),
+        Some(Err(ChannelError::Ended(ChannelEnd::Closed)))
+    );
+    assert_eq!(
+        next(&mut channel),
+        Ok(ChannelEvent::Ended(ChannelEnd::Closed))
+    );
+    assert_eq!(
+        next(&mut channel),
+        Err(ChannelError::Ended(ChannelEnd::Closed))
+    );
+    channel.close().unwrap_or_else(|error| panic!("{error}"));
+}
+
+/// A write that fails for another cause than the pipe's end stays the system's failure (review
+/// F2 of AIC-M): before any guest has joined, the pipe only listens, and a reply's write fails
+/// with `ERROR_PIPE_LISTENING`. The reply is `Io` with the system's text of that code. Catches a
+/// channel that says `Ended(Closed)` for every failed write.
+#[test]
+fn a_reply_before_any_guest_is_the_systems_failure() {
+    if supervise(
+        "host::a_reply_before_any_guest_is_the_systems_failure",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let (channel, _ticket) = open();
+    let answer = Outcome::Withdrawn { card: 1 };
+    let replied = channel.reply(&RequestId("op:2".to_owned()), &answer);
+    let code = format!("(os error {})", ERROR_PIPE_LISTENING.0);
+    assert!(
+        matches!(&replied, Err(ChannelError::Io(text)) if text.ends_with(&code)),
+        "{replied:?}"
+    );
+    channel.close().unwrap_or_else(|error| panic!("{error}"));
 }
 
 /// An outcome the codec does not write is refused and nothing goes on the pipe; the channel

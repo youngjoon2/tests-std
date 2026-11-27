@@ -1,0 +1,15 @@
+hbs-operate 1 hbs_control_mcp tests: the agent's initialize comes before the app's answer to the greeting; the server answers it only once that answer has come, and the channel is then open
+# Written by hand for the order of the handshake (AIC-M2, review F3 of AIC-M). The greeting, the handshake and its answers as in fixtures/s10/control/look.operate, in another order: the app holds the greeting's answer until the ping after the initialize is answered, which shows the server has read the initialize and written nothing for it. The app's answer is a hand value; its card says nothing about the app's model.
+p> {"jsonrpc":"2.0","id":"op:1","method":"operate.hello","params":{"protocol":1,"secret":"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff","server":{"name":"hbs_control_mcp","version":"*"}}}
+a> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"example-agent","version":"0.0.0"}}}
+a> {"jsonrpc":"2.0","id":2,"method":"ping"}
+a< {"jsonrpc":"2.0","id":2,"result":{}}
+! pipe quiet
+p< {"jsonrpc":"2.0","id":"op:1","result":{"protocol":1}}
+! channel open
+a< {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"hbs_control_mcp","version":"*"},"instructions":"Operates the running hbstudio app for this conversation, the same way the person does. Change, run and bench operations wait for the person's approval unless the person turned approval off. The person confirms every bench run; arming, accepting reviewed changes and creating a project stay with the person."}}
+a> {"jsonrpc":"2.0","method":"notifications/initialized"}
+a> {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+p> {"jsonrpc":"2.0","id":"op:2","method":"operate.request","params":{"operation":"get_state","arguments":{}}}
+p< {"jsonrpc":"2.0","id":"op:2","result":{"outcome":"refused","card":1,"by":"no_turn"}}
+a< {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"outcome\":\"refused\",\"card\":1,\"by\":\"no_turn\"}"}],"isError":true}}

@@ -1,0 +1,11 @@
+hbs-operate 1 hbs_control_mcp tests: the agent's initialize comes before the app's answer to the greeting, and the app closes the pipe without an answer; the handshake fails with the system's text once the pipe has ended
+# Written by hand for the order of the handshake (AIC-M2, review F3 of AIC-M). The greeting and the initialize as in fixtures/s10/control/look.operate. data.detail is the system's text and is written as *.
+p> {"jsonrpc":"2.0","id":"op:1","method":"operate.hello","params":{"protocol":1,"secret":"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff","server":{"name":"hbs_control_mcp","version":"*"}}}
+a> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"example-agent","version":"0.0.0"}}}
+a> {"jsonrpc":"2.0","id":2,"method":"ping"}
+a< {"jsonrpc":"2.0","id":2,"result":{}}
+! pipe quiet
+! channel closed by the app before it answered the greeting
+a< {"jsonrpc":"2.0","id":1,"error":{"code":-32021,"message":"channel_unavailable","data":{"detail":"*"}}}
+a> {"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}
+a< {"jsonrpc":"2.0","id":3,"error":{"code":-32010,"message":"initialize_incomplete","data":null}}

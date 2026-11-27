@@ -1,0 +1,12 @@
+hbs-operate 1 hbs_control_mcp tests: the agent's initialize comes before the app's answer to the greeting, and the app refuses the greeting; the handshake fails with that cause once the refusal has come
+# Written by hand for the order of the handshake (AIC-M2, review F3 of AIC-M). The lines as in fixtures/s10/control/ticket-refused.operate and ticket-unavailable.operate, in another order: the app holds its refusal until the ping after the initialize is answered.
+p> {"jsonrpc":"2.0","id":"op:1","method":"operate.hello","params":{"protocol":1,"secret":"ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100","server":{"name":"hbs_control_mcp","version":"*"}}}
+a> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"example-agent","version":"0.0.0"}}}
+a> {"jsonrpc":"2.0","id":2,"method":"ping"}
+a< {"jsonrpc":"2.0","id":2,"result":{}}
+! pipe quiet
+p< {"jsonrpc":"2.0","id":"op:1","error":{"code":-32030,"message":"ticket_refused","data":null}}
+! channel closed by the app; the pipe had one instance, so the channel of this conversation ends here
+a< {"jsonrpc":"2.0","id":1,"error":{"code":-32021,"message":"channel_unavailable","data":{"detail":"ticket_refused"}}}
+a> {"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}
+a< {"jsonrpc":"2.0","id":3,"error":{"code":-32010,"message":"initialize_incomplete","data":null}}

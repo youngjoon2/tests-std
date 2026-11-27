@@ -10,17 +10,15 @@
 //! the reference's line, and the channel answers the greeting itself.
 
 use crate::support::{
-    LIMITS, Peer, Step, accept, assert_line, block_on, connect_state, fresh_pipe_name, make_pipe,
-    steps,
+    LIMITS, Peer, Step, accept, assert_line, block_on, connect_state, fresh_pipe_name, long_result,
+    make_pipe, steps,
 };
 use hbs_control_mcp::host::{Channel, ChannelEnd, ChannelError, ChannelEvent};
 use hbs_control_mcp::{ArgsError, TicketError, load_ticket, parse_server_args};
-use hbs_rpc::RawValue;
 use hbs_testkit::{Role, Started, scratch_dir, start_bounded, supervise};
-use hbs_wire::RawJson;
 use hbs_wire::operate::{
-    Approval, ChannelMessage, ChannelReply, Outcome, RequestId, TICKET_ARG, Ticket,
-    decode_channel_line, decode_reply_line, encode_channel_message, encode_outcome, encode_request,
+    ChannelMessage, ChannelReply, RequestId, TICKET_ARG, Ticket, decode_channel_line,
+    decode_reply_line, encode_channel_message, encode_outcome, encode_request,
 };
 use std::ffi::OsString;
 use std::os::windows::io::OwnedHandle;
@@ -95,9 +93,24 @@ const REFERENCES: [(&str, &str); 18] = [
     ("id-bound", include_str!("../data/id-bound.operate")),
     ("too-long", include_str!("../data/too-long.operate")),
 ];
+// This crate's references of an `initialize` that comes before the app's answer to the
+// greeting (review F3 of AIC-M). Played with the raw app end only: it writes the greeting's
+// answer where the reference has it, while `host::Channel` answers the greeting at once.
+const INITIALIZE_FIRST: [(&str, &str); 3] = [
+    (
+        "initialize-first",
+        include_str!("../data/initialize-first.operate"),
+    ),
+    (
+        "initialize-first-refused",
+        include_str!("../data/initialize-first-refused.operate"),
+    ),
+    (
+        "initialize-first-closed",
+        include_str!("../data/initialize-first-closed.operate"),
+    ),
+];
 const TICKET: &[u8] = include_bytes!("../../../../fixtures/s10/control/ticket.json");
-/// How many escaped quotes the long result of `too-long.operate` holds.
-const LONG_QUOTES: usize = 120_000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -121,18 +134,6 @@ enum App {
         channel: Option<Channel>,
         ended: Option<ChannelEnd>,
     },
-}
-
-/// The app's long result of `too-long.operate`: performed, card 1, facts of one text of
-/// escaped quotes.
-fn long_result() -> Outcome {
-    let facts = format!("{{\"x\":\"{}\"}}", "\\\"".repeat(LONG_QUOTES));
-    let facts = RawValue::from_string(facts).unwrap_or_else(|error| panic!("{error}"));
-    Outcome::Performed {
-        card: 1,
-        approval: Approval::None,
-        facts: RawJson::new(facts),
-    }
 }
 
 impl App {
@@ -444,6 +445,31 @@ fn the_server_and_the_host_channel_play_the_references() {
     }
     for (case, text) in REFERENCES {
         replay(case, text, Mode::Host);
+    }
+}
+
+/// An `initialize` that comes before the app's answer to the greeting waits for that answer
+/// (6.3: the handshake fails with the greeting's cause), in an order the test makes by events
+/// (review F3 of AIC-M). The raw app end has read the greeting and holds its answer; the agent
+/// sends `initialize` and then `ping`, and the ping's answer, the first line on stdout, shows
+/// that the server has read the `initialize` and written nothing for it. Only then the answer
+/// comes: the greeting's result, its refusal (-32030, the app closes the pipe), or the pipe's
+/// end without an answer. The waiting `initialize` is answered as that says: the handshake's
+/// result and a call carried to the app; -32021 `ticket_refused`; -32021 with the system's text
+/// (and -32010 after both). Catches a server that answers the `initialize` before the
+/// greeting's answer (a success, or any other line), one that leaves it unanswered once the
+/// answer has come, and one that answers it with a success after a refusal or the pipe's end.
+#[test]
+fn an_initialize_before_the_greetings_answer_waits_for_it() {
+    if supervise(
+        "server::an_initialize_before_the_greetings_answer_waits_for_it",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    for (case, text) in INITIALIZE_FIRST {
+        replay(case, text, Mode::Raw);
     }
 }
 
