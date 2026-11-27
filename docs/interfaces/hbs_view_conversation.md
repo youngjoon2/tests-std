@@ -52,9 +52,18 @@
 
 ## AI 조작 카드 (계약 59, ADR 0045)
 
-모델의 카드(`hbs_assist`의 `Assist::operations`, 「AI 조작」)를 그린다. 이 패널은 카드를 그리고 사람의 답을 모델에 줄 뿐이다: 실행 크레이트에 닿지 않는다(gate의 `reach` 규칙 그대로). 본문은 계획의 꾸러미 V가 쓴다. 지금 표면은 바뀌지 않는다.
+모델의 카드(`hbs_assist`의 `Assist::operations`, 「AI 조작」)를 그린다. 이 패널은 카드를 그리고 사람의 답을 모델에 줄 뿐이다: 실행 크레이트에 닿지 않는다(gate의 `reach` 규칙 그대로). 본문은 꾸러미 AIC-V가 썼다(`src/operations.rs`). 아래의 「꾸러미 AIC-V가 정한 것」이 그 글과 차이를 적는다.
 
-- **자리.** 카드는 대화 기록 안, 그 조작을 부른 도구 호출의 마지막 행 뒤에 그린다(권한 카드와 같은 자리 규칙. 그 행이 기록 한도로 빠졌으면 기록 끝). 카드의 줄마다 기록의 한 행이고 키트의 행 높이로 가상화한다. 권한 카드와 달리 끝난 카드도 기록에 남는다: 상태와 결과의 줄을 지닌 채.
+```rust
+pub enum ConversationAction { /* 앞의 갈래 그대로 */
+    AnswerOperation(u64, hbs_assist::operate::CardAnswer),   // 카드 번호와 [허용] · [이 대화에서 늘 허용] · [거부]
+    RevokeAllowed(&'static str) }                            // [거두기]: 늘 허용 목록의 동작 이름
+impl ConversationPanel {
+    pub fn show_operations(&mut self, snapshot: Arc<OperateSnapshot>, window, cx);   // 모델이 바뀔 때마다 패널이 부른다
+}
+```
+
+- **자리.** 카드는 대화 기록 안, 그 조작을 부른 도구 호출의 마지막 행 뒤에 그린다(권한 카드와 같은 자리 규칙. 그 행이 기록 한도로 빠졌으면 기록 끝). 카드의 줄마다 기록의 한 행이고 키트의 행 높이로 가상화한다. 권한 카드와 달리 끝난 카드도 기록에 남는다: 상태와 결과의 줄을 지닌 채. (꾸러미 AIC-V: 카드(`OperationCard`)는 대화의 도구 호출을 모른다. 그래서 카드는 모두 기록 끝, 대화의 행과 자리를 찾지 못한 권한 카드 뒤에 카드의 차례로 온다. 아래 「꾸러미 AIC-V가 정한 것」.)
 - **줄.** 머리 `조작 <번호> · <제목>`(제목은 `hbs_assist.md`의 표. 그 두 언어의 짝은 이 크레이트가 지닌다), `등급 · <조회|바꿈|실행|벤치|안전 쪽>` / `Grade · <Look|Change|Run|Bench|Safe side>`, 인자의 줄(인자가 있을 때), 상태의 줄(ux 3절의 "AI 조작" 축 낱말과 아이콘, 승인이 있으면 ` · <"AI 조작 승인" 축 낱말>`, 끝나면 결과의 줄). 갈래와 낱말의 대응은 `hbs_assist.md`의 「상태의 낱말」이다. 쓸 수 없음은 `쓸 수 없음(<이유>)`이다. 카드 한도로 빠진 카드가 있으면(`OperateSnapshot::dropped`) 첫 카드 위에 그 수의 줄이 있다(기록 행의 빠진 수와 같은 꼴).
 - **답.** `허용 기다림`인 카드는 [허용], [이 대화에서 늘 허용], [거부] 단추(`ConversationAction`의 새 갈래, 꾸러미 V가 더한다)를 단다. 키는 권한 카드와 같다(ux 8.1): 그 카드에 포커스가 있을 때 허용 `Shift+Alt+A`, 거부 `Shift+Alt+X`. 권한 카드와 조작 카드가 함께 기다리면 키는 포커스가 있는 카드의 것이다. 포커스가 없으면 아무것도 고르지 않는다 [출발점]. 기다림 넷(무장, 벤치 실행 확인, 실행 전 확인, 마법사)의 카드에는 단추가 없다: 답은 그 창에서 사람이 한다.
 - **머리 아래 줄.** 통로를 쓸 수 없으면 `AI 조작 · 쓸 수 없음(<이유>)`(Warning), 설정 11이 켜져 있으면 `AI 조작 · 승인 없이 진행(설정 11)`(Warning)이 늘 보인다(ux 3절의 고정 문구).
@@ -62,3 +71,13 @@
 - **render.** 카드의 줄은 모델 스냅샷이 바뀔 때 짓고 render에서 짓지 않는다(기록 행과 같다). 카드 수에 비례해 그리지 않는다: 보이는 행만 짓는다.
 - **복사.** Ctrl+C는 고른 행이 카드의 행이면 그 카드의 줄 전부다(권한 카드와 같다).
 - 시험(꾸러미 V): 손 기준 `fixtures/s10/control/*.operate`의 `! card` 줄 차례를 모델 스냅샷(공개 필드 다섯을 손으로 지은 것)으로 그리고, 상태마다 낱말과 아이콘, 승인의 낱말, 답 단추의 유무, 키, 끝난 카드가 남는 것, 빠진 수, 늘 허용 목록의 줄과 [거두기]를 본다.
+
+### 꾸러미 AIC-V가 정한 것
+
+- **글.** 머리 `조작 <번호> · <제목>` / `Operation <n> · <title>`. 등급 `등급 · 조회|바꿈|실행|벤치|안전 쪽` / `Grade · Look|Change|Run|Bench|Safe side`. 인자의 줄은 `hbs_assist.md`의 꼴 그대로이고(이름은 표의 철자, ` · `로 이음, 두 언어가 같다), 에이전트가 주지 않은 선택 인자는 없고 참·거짓은 `true` / `false`다. 상태의 줄은 `ux.md` 3의 두 축이다: `<상태>[ · <승인>]`, 이유가 있는 낱말은 `(이유)` 자리에 그 이유(`거부됨(사람)`, `수행하지 못함(무장 확인 취소) · 허용됨`, `쓸 수 없음(<reason의 그 언어>)`). `거부됨`의 다섯 이유는 `ux.md` 3의 글이다. 끝난 카드의 상태의 줄이 결과의 줄이다(낱말, 이유, 승인). 결과 객체의 사실(`facts`)은 그리지 않는다: 아래 「차이」. 단추 [허용] / [Allow], [이 대화에서 늘 허용] / [Always allow in this conversation], [거부] / [Refuse]는 한 행에 있다. 빠진 카드의 줄은 `생략된 조작 카드 · <n>` / `Omitted operation cards · <n>`(기록 행의 `생략된 대화 행 · <n>`과 같은 꼴)이고 첫 카드 위의 기록 행이다.
+- **머리 아래 줄.** 패널의 맨 위, 모든 단계에서: 통로를 쓸 수 없으면 `AI 조작 · 쓸 수 없음(<이유>)`(`ChannelState::Unavailable`은 모델의 글, `Ended`는 `통로가 닫힘`, `통로 인증 실패`, `통로 규약 오류 <받은 이름>`, 파이프의 실패는 `통로가 닫힘: <시스템의 글>`), 설정 11이 켜지면 `AI 조작 · 승인 없이 진행(설정 11)`, 늘 허용한 동작마다 `AI 조작 · 늘 허용(이 대화) · <제목>`과 [거두기] / [Revoke]. `NotOpened`, `AwaitingServer`, `Open`은 줄이 없다. 늘 허용 줄의 제목은 그 동작의 가장 새 카드에서 읽는다. 그 동작의 카드가 한도로 다 빠졌으면 동작 이름(도구 이름) 그대로다.
+- **아이콘.** `ux.md` 3 「라벨의 아이콘」의 「대화 패널의 조작 카드」 행 그대로다. 상태의 줄의 첫 조각에 붙는다(`status:<아이콘>:<글>` 선택자).
+- **키와 포커스.** Shift+Alt+A와 Shift+Alt+X는 답 단추에 포커스가 있는 조작 카드의 [허용]과 [거부]다. 아니면 선택지에 포커스가 있는 권한 카드, 또는 조작 카드가 기다리지 않을 때의 하나뿐인 권한 카드다(전과 같다). 두 종류가 함께 기다리고 포커스가 어느 카드에도 없으면 아무것도 고르지 않는다. 답 단추에서 Escape는 [거부]다. 처음 포커스(ux 8.1): 카드가 `허용 기다림`이 될 때 패널이 포커스를 지니고 다른 카드의 단추에 포커스가 없으면 그 카드의 [거부]가 포커스를 받는다. 패널 밖(편집기 같은 것)의 포커스는 가져오지 않는다. 포커스를 지닌 답 단추가 사라지면(답했거나 카드가 끝남) 기록이 포커스를 받는다.
+- **render.** 카드의 줄과 머리 아래 줄은 `show_operations`(모델이 바뀔 때)와 화면 언어가 바뀔 때 짓는다. render는 지은 행을 가상 목록으로 그릴 뿐이다.
+- **차이(리드에게 요청한 것, 꾸러미 AIC-V의 보고).** (1) 자리: 카드에 도구 호출 id가 없어 기록 끝에 그린다. (2) `수행함 · 실행 <engine_run>` 같은 사실의 줄은 그리지 않는다: 사실은 `RawJson`의 글이고 뷰는 전송 필드 이름으로 읽지 않는다(설계 11장 규칙 5). (3) 인자 `format`, `key`, `value`, `target`, `action`의 값은 표의 철자가 아니라 프로그램의 값 글(`Debug`)이다: 그 타입(`RecordFormat`, `LookSetting`, `SettingInput`, `RunTargetChoice`, `DebugAction`)을 `hbs_assist`가 내보내지 않고 뷰는 `hbs_wire`에 닿지 않는다.
+- 시험: `src/operations/tests.rs`의 `every_card_line_of_the_references_is_the_state_line_the_panel_draws`(손 기준 열여덟 파일의 `! card` 줄 87), `each_state_line_has_both_languages_and_its_icon`, `a_card_is_drawn_with_its_head_grade_arguments_and_state_icon`, `only_a_card_waiting_for_approval_has_the_three_answers_and_they_answer_it`, `the_answer_keys_go_to_the_card_with_the_focus`, `ended_cards_stay_only_the_rows_in_view_are_built_and_dropped_cards_are_counted`, `the_lines_under_the_head_say_the_channel_and_setting_11`(`ticket-refused`, `hello-required`, `protocol-unsupported`의 `! conversation` 줄), `each_allowed_operation_has_its_line_and_revoke`(`kind-allowed`의 `! allowed` 줄), `the_title_of_each_operation_is_the_contract_tables`(`hbs_assist.md`의 표, 지을 수 있는 동작 스물아홉), `the_argument_line_names_each_given_argument`, `ctrl_c_copies_the_lines_of_the_chosen_operation_card`.

@@ -218,6 +218,23 @@ vocabulary! {
     Problem => ("Problem", "문제"),
     Warning => ("Warning", "경고"),
     Hint => ("Hint", "힌트"),
+    // The "AI 조작" axis: the state of one operation card (contract 59, 4.1), in the order a
+    // card passes through them.
+    CheckingAvailability => ("Checking availability", "가용성 확인 중"),
+    AwaitingApproval => ("Awaiting approval", "허용 기다림"),
+    Performing => ("Performing", "수행 중"),
+    AwaitingArmingConfirmation => ("Awaiting arming confirmation", "무장 확인 기다림"),
+    AwaitingBenchRunConfirmation => ("Awaiting bench run confirmation", "벤치 실행 확인 기다림"),
+    AwaitingPreRunConfirmation => ("Awaiting pre-run confirmation", "실행 전 확인 기다림"),
+    AwaitingTheWizard => ("Awaiting the wizard", "마법사 기다림"),
+    Performed => ("Performed", "수행함"),
+    CouldNotPerform => ("Could not perform (reason)", "수행하지 못함(이유)"),
+    Refused => ("Refused (reason)", "거부됨(이유)"),
+    Withdrawn => ("Withdrawn", "철회됨"),
+    // The "AI 조작 승인" axis: how a performing, waiting or ended card was approved.
+    Allowed => ("Allowed", "허용됨"),
+    AlwaysAllowedInThisConversation => ("Always allowed (this conversation)", "늘 허용(이 대화)"),
+    ProceededWithoutApproval => ("Proceeded without approval", "승인 없이 진행"),
     OutcomeUnknown => ("Outcome unknown", "결과 불명"),
     IncompleteRecord => ("Incomplete record", "기록 미완"),
     AttachmentDoesNotMatchTheRecord => ("Attachment does not match the record", "첨부가 기록과 맞지 않음"),
@@ -266,6 +283,20 @@ vocabulary! {
     CannotConvert => ("Cannot convert", "변환할 수 없음"),
     NoOperator => ("No operator", "운영자 없음"),
     OperatorDidNotAnswerInTime => ("Operator did not answer in time", "운영자 응답 시간 넘김"),
+    // Why an AI operation's argument is not taken (contract 59, 4.4); the path follows the word
+    // after one space.
+    PathInsideAConversationFolder => ("Path inside a conversation folder", "대화 폴더 안의 경로"),
+    NotARecentFolder => ("Not a recent folder", "최근 폴더가 아님"),
+    PathOutsideTheProject => ("Path outside the project", "프로젝트 밖의 경로"),
+    CouldNotCheckThePath => ("Could not check the path", "경로를 확인하지 못함"),
+    NoSuchFileInTheProject => ("No such file in the project", "프로젝트에 없는 파일"),
+    // The lines under the conversation panel's head (contract 59, 4.1, 4.2, 6).
+    AiOperationsUnavailable => ("AI operations · Unavailable (reason)", "AI 조작 · 쓸 수 없음(이유)"),
+    AiOperationsProceedingWithoutApproval => ("AI operations · Proceeding without approval (setting 11)", "AI 조작 · 승인 없이 진행(설정 11)"),
+    AiOperationsAlwaysAllowed => ("AI operations · Always allowed (this conversation)", "AI 조작 · 늘 허용(이 대화)"),
+    // The row of a record an AI operation started (contract 59, 8); the agent and the approval
+    // follow after ` · `.
+    StartedByAnAiAgent => ("Started · AI agent", "시작 · AI 에이전트"),
 }
 
 /// Render the reason inside the fixed two-language availability label.

@@ -3,14 +3,17 @@ use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Render, ScrollStrategy,
     SharedString, UniformListScrollHandle, Window, actions, div, prelude::*, uniform_list,
 };
+use hbs_assist::operate::{CardAnswer, CardState, OperateSnapshot};
 use hbs_assist::{Agent, Assist, ConversationSnapshot, LaunchTicket, Phase};
 use hbs_ui::{
     Button, InputTextStyle, TextArea, TextAreaEvent, UiAppearance, focus_handle, focus_scope,
 };
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 mod chips;
 mod config;
+mod operations;
 pub use chips::{AttachmentChoice, CarriedCopy, StepLabel};
 pub const CONTEXT: &str = "HbsConversation";
 actions!(hbs_conversation, [AllowOnce, RejectOnce]);
@@ -36,6 +39,13 @@ pub enum ConversationAction {
     Select(hbs_assist::acp::PermissionToken, String),
     InputRefused(SharedString),
     Rejected(ConversationRefusal),
+    /// The person's answer on the AI operation card `card` that waits for approval (contract
+    /// 59, 4.1): [허용], [이 대화에서 늘 허용] or [거부], or their keys. The assembly gives it to
+    /// the model (`Assist::answer_card`).
+    AnswerOperation(u64, CardAnswer),
+    /// [거두기] on the line of an operation allowed in the conversation (contract 59, 4.1): the
+    /// assembly takes it off the conversation's allowed list (`Assist::revoke_allowed`).
+    RevokeAllowed(&'static str),
 }
 /// The longest piece of one answer line drawn in one history row. A longer line goes on in the
 /// next rows, so every row has the same height and the whole answer can be scrolled to and read
@@ -69,6 +79,17 @@ enum HistoryLine {
         token: hbs_assist::acp::PermissionToken,
         choice: usize,
     },
+    /// A piece of a line of the AI operation card `card` (contract 59): its head, its grade or
+    /// its arguments, or its state, drawn with the state's icon on its first piece.
+    Operation {
+        text: SharedString,
+        card: u64,
+        icon: Option<hbs_ui::icons::Icon>,
+    },
+    /// The three answers of the operation card `card`, which waits for approval.
+    Answers { card: u64 },
+    /// How many operation cards the card bound dropped, above the first card left.
+    DroppedOperations { text: SharedString },
 }
 /// `line` in pieces of at most [`HISTORY_LINE_CHARS`] characters (one empty piece for an empty
 /// line), its CR dropped.
@@ -83,15 +104,19 @@ fn pieces(line: &str) -> Vec<SharedString> {
         .map(|piece| piece.iter().collect::<String>().into())
         .collect()
 }
-/// The history rows of `rows` and the pending `cards` in `language`: each message's caption,
-/// then each line of its body, in pieces of at most [`HISTORY_LINE_CHARS`] characters. A card is
-/// drawn in the history at its tool's place (ux 8.1): after the last row that reports its tool
-/// call (the call's reports and its permission request). A card whose tool has no row left (the
-/// history dropped them for its size) comes after the last row. Built when the conversation,
-/// its cards or the language change, never while drawing.
+/// The history rows of `rows`, the pending `cards` and the AI operation cards of `operate` in
+/// `language`: each message's caption, then each line of its body, in pieces of at most
+/// [`HISTORY_LINE_CHARS`] characters. A card is drawn in the history at its tool's place (ux
+/// 8.1): after the last row that reports its tool call (the call's reports and its permission
+/// request). A card whose tool has no row left (the history dropped them for its size) comes
+/// after the last row. The operation cards come last, in their order, ended ones too: a card
+/// knows no tool call of the conversation, so none has a row of its own to follow (the report
+/// of package AIC-V). Built when the conversation, its cards, the operations or the language
+/// change, never while drawing.
 fn history_lines(
     rows: &std::collections::VecDeque<hbs_assist::ConversationRow>,
     cards: &[hbs_assist::PermissionCard],
+    operate: &OperateSnapshot,
     language: hbs_ui::UiLanguage,
 ) -> Vec<HistoryLine> {
     let places: Vec<Option<usize>> = cards
@@ -147,7 +172,36 @@ fn history_lines(
             card_rows(&mut lines, card);
         }
     }
+    operation_rows(&mut lines, operate, language);
     lines
+}
+/// The rows of the AI operation cards (`hbs_view_conversation.md` 「AI 조작 카드」): the line of
+/// the cards the card bound dropped, then each card's lines in pieces as a message's lines, and
+/// the answers of a card that waits for approval. A card that ended keeps its rows.
+fn operation_rows(
+    lines: &mut Vec<HistoryLine>,
+    operate: &OperateSnapshot,
+    language: hbs_ui::UiLanguage,
+) {
+    if operate.dropped != 0 {
+        lines.push(HistoryLine::DroppedOperations {
+            text: operations::dropped_text(language, operate.dropped).into(),
+        });
+    }
+    for card in operate.cards.iter() {
+        for (text, icon) in operations::card_lines(language, card) {
+            for (index, text) in text.split('\n').flat_map(pieces).enumerate() {
+                lines.push(HistoryLine::Operation {
+                    text,
+                    card: card.number,
+                    icon: if index == 0 { icon } else { None },
+                });
+            }
+        }
+        if matches!(card.state, CardState::AwaitingApproval) {
+            lines.push(HistoryLine::Answers { card: card.number });
+        }
+    }
 }
 pub struct ConversationPanel {
     painted: hbs_ui::TextFrame,
@@ -156,7 +210,16 @@ pub struct ConversationPanel {
     history: Arc<[HistoryLine]>,
     history_basis: Option<Arc<std::collections::VecDeque<hbs_assist::ConversationRow>>>,
     history_cards: Option<Arc<Vec<hbs_assist::PermissionCard>>>,
+    history_operations: Option<Arc<OperateSnapshot>>,
     history_language: hbs_ui::UiLanguage,
+    /// The AI operations drawn: the model's snapshot as `show_operations` last took it.
+    operations: Arc<OperateSnapshot>,
+    /// The lines under the panel's head for `operations`, made when it or the language changes.
+    operation_head: Arc<[operations::HeadLine]>,
+    /// The focus of the three answers of each operation card that waits for approval.
+    operation_focus: BTreeMap<u64, [FocusHandle; 3]>,
+    /// The focus of [거두기] of each operation allowed in the conversation.
+    revoke_focus: BTreeMap<&'static str, FocusHandle>,
     /// The counts of the change summary bar (ux 8.1) for the review it was made from; made off
     /// the render when the review changes.
     summary: Option<(Arc<hbs_assist::ReviewSnapshot>, hbs_assist::ReviewSummary)>,
@@ -237,6 +300,8 @@ impl ConversationPanel {
             this.input.update(cx, |text, cx| {
                 text.set_disabled(!matches!(frame.phase, Phase::Ready(_)), window, cx)
             });
+            let operations = this.model.read(cx).operations();
+            this.show_operations(operations, window, cx);
             this.update_history(cx);
             this.update_summary(cx);
             cx.notify();
@@ -254,6 +319,7 @@ impl ConversationPanel {
                 }
                 language = next;
                 this.translate_attachments(next, window, cx);
+                this.update_operation_head(cx);
                 this.update_history(cx);
                 if let Some(options) = &this.options {
                     let lang = appearance.read(cx).snapshot().language;
@@ -284,11 +350,17 @@ impl ConversationPanel {
         input.update(cx, |text, cx| {
             text.set_disabled(!matches!(initial.phase, Phase::Ready(_)), window, cx)
         });
+        let operations = model.read(cx).operations();
         let mut panel = Self {
             history: Arc::from([]),
             history_basis: None,
             history_cards: None,
+            history_operations: None,
             history_language: appearance.read(cx).snapshot().language,
+            operations: Arc::new(OperateSnapshot::closed()),
+            operation_head: Arc::from([]),
+            operation_focus: BTreeMap::new(),
+            revoke_focus: BTreeMap::new(),
             summary: None,
             summary_task: None,
             history_scroll: UniformListScrollHandle::new(),
@@ -305,9 +377,87 @@ impl ConversationPanel {
             focus: focus_handle(0, cx),
             buttons: std::array::from_fn(|i| focus_handle(i as isize + 1, cx)),
         };
+        panel.show_operations(operations, window, cx);
         panel.update_history(cx);
         panel.update_summary(cx);
         panel
+    }
+    /// Shows the AI operations of `snapshot`, the model's `Assist::operations` (the panel takes
+    /// it whenever the model changes): the card lines and the lines under the head are made
+    /// here, not while drawing. A card that comes to wait for approval while the panel holds the
+    /// focus and no other card's button has it takes the focus on its [거부] (`ux.md` 8.1: the
+    /// first focus is [거부]); when a card's answers go away while one of them has the focus,
+    /// the history takes it.
+    pub fn show_operations(
+        &mut self,
+        snapshot: Arc<OperateSnapshot>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if Arc::ptr_eq(&snapshot, &self.operations) {
+            return;
+        }
+        let awaiting: Vec<u64> = snapshot
+            .cards
+            .iter()
+            .filter(|card| matches!(card.state, CardState::AwaitingApproval))
+            .map(|card| card.number)
+            .collect();
+        let in_panel = self.focus.contains_focused(window, cx);
+        let on_card = self
+            .permission_focus
+            .values()
+            .map(|handles| handles.as_slice())
+            .chain(
+                self.operation_focus
+                    .values()
+                    .map(|handles| handles.as_slice()),
+            )
+            .flatten()
+            .any(|handle| handle.is_focused(window));
+        let gone_focused = self
+            .operation_focus
+            .iter()
+            .filter(|(card, _)| !awaiting.contains(card))
+            .flat_map(|(_, handles)| handles.iter())
+            .any(|handle| handle.is_focused(window));
+        self.operation_focus
+            .retain(|card, _| awaiting.contains(card));
+        let mut arrived = None;
+        for card in awaiting {
+            if let std::collections::btree_map::Entry::Vacant(entry) =
+                self.operation_focus.entry(card)
+            {
+                entry.insert(std::array::from_fn(|_| focus_handle(10, cx)));
+                arrived.get_or_insert(card);
+            }
+        }
+        self.revoke_focus
+            .retain(|name, _| snapshot.allowed.contains(name));
+        for name in snapshot.allowed.iter() {
+            self.revoke_focus
+                .entry(*name)
+                .or_insert_with(|| focus_handle(10, cx));
+        }
+        self.operations = snapshot;
+        if gone_focused {
+            self.history_focus.focus(window, cx);
+        }
+        if let Some(card) = arrived
+            && in_panel
+            && (!on_card || gone_focused)
+            && let Some([.., refuse]) = self.operation_focus.get(&card)
+        {
+            refuse.focus(window, cx);
+        }
+        self.update_operation_head(cx);
+        self.update_history(cx);
+        cx.notify();
+    }
+    /// Remakes the lines under the head for the operations drawn, in the window's language.
+    fn update_operation_head(&mut self, cx: &mut Context<Self>) {
+        let language = self.appearance.read(cx).snapshot().language;
+        self.operation_head = operations::head_lines(language, &self.operations).into();
     }
     /// Counts the review for the change summary bar in the background when the review changed
     /// (ux 8.1). A review that proposes nothing has no bar.
@@ -339,13 +489,14 @@ impl ConversationPanel {
             });
         }));
     }
-    /// Rebuilds the history rows when the conversation or the language changed. A history that
-    /// was at its end (or fits) follows the newest row; one the person scrolled up stays where
-    /// it is (FR-UXB-3).
+    /// Rebuilds the history rows when the conversation, the operations drawn or the language
+    /// changed. A history that was at its end (or fits) follows the newest row; one the person
+    /// scrolled up stays where it is (FR-UXB-3).
     fn update_history(&mut self, cx: &mut Context<Self>) {
         let conversation = self.model.read(cx).conversation();
         let rows = conversation.rows.clone();
         let cards = conversation.permissions.clone();
+        let operations = self.operations.clone();
         let language = self.appearance.read(cx).snapshot().language;
         if self
             .history_basis
@@ -355,12 +506,17 @@ impl ConversationPanel {
                 .history_cards
                 .as_ref()
                 .is_some_and(|basis| Arc::ptr_eq(basis, &cards))
+            && self
+                .history_operations
+                .as_ref()
+                .is_some_and(|basis| Arc::ptr_eq(basis, &operations))
             && self.history_language == language
         {
             return;
         }
         let follow = self.history_scroll.is_scrolled_to_end() != Some(false);
-        let history: Arc<[HistoryLine]> = history_lines(&rows, &cards, language).into();
+        let history: Arc<[HistoryLine]> =
+            history_lines(&rows, &cards, &operations, language).into();
         // The chosen row stays chosen while it is the same row; one the rebuild moved or
         // removed is no longer chosen (no other row is chosen in its place).
         self.history_chosen = self
@@ -369,6 +525,7 @@ impl ConversationPanel {
         self.history = history;
         self.history_basis = Some(rows);
         self.history_cards = Some(cards);
+        self.history_operations = Some(operations);
         self.history_language = language;
         if follow {
             self.history_scroll.scroll_to_bottom();
@@ -419,6 +576,21 @@ impl ConversationPanel {
                 lines.extend(card_lines(language, card));
                 Some(lines.join("\n"))
             }
+            // An operation card's row gives the card's lines, as a permission card's does.
+            HistoryLine::Operation { card, .. } | HistoryLine::Answers { card } => {
+                let card = self
+                    .history_operations
+                    .as_ref()?
+                    .cards
+                    .iter()
+                    .find(|drawn| drawn.number == *card)?;
+                let lines: Vec<String> = operations::card_lines(language, card)
+                    .into_iter()
+                    .map(|(text, _)| text)
+                    .collect();
+                Some(lines.join("\n"))
+            }
+            HistoryLine::DroppedOperations { text } => Some(text.to_string()),
         }
     }
     /// The history's keys while it has focus: the chosen row up or down, a page, the first or
@@ -468,9 +640,27 @@ impl ConversationPanel {
         cx.stop_propagation();
         cx.notify();
     }
+    /// Shift+Alt+A and Shift+Alt+X (ux 8.1): the AI operation card whose answers have the focus
+    /// takes them as [허용] and [거부]; else the permission card whose choices have it, or the
+    /// one permission card when no operation card waits beside it. With cards of both kinds
+    /// waiting and none focused, nothing is chosen.
     fn permission_key(&self, reject: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(card) = self
+            .operation_focus
+            .iter()
+            .find(|(_, handles)| handles.iter().any(|handle| handle.is_focused(window)))
+            .map(|(card, _)| *card)
+        {
+            let answer = if reject {
+                CardAnswer::Refuse
+            } else {
+                CardAnswer::Allow
+            };
+            cx.emit(ConversationAction::AnswerOperation(card, answer));
+            return;
+        }
         let frame = self.frame(cx);
-        let index = if frame.permissions.len() == 1 {
+        let index = if frame.permissions.len() == 1 && self.operation_focus.is_empty() {
             Some(0)
         } else {
             frame.permissions.iter().position(|card| {
@@ -642,6 +832,48 @@ fn choice_row(
     }
     Some(children)
 }
+/// The answers of the operation card `card` that waits for approval (contract 59, 4.1): [허용],
+/// [이 대화에서 늘 허용] and [거부], each a button that gives the answer to the assembly. `None`
+/// when the card no longer waits in the frame.
+fn answer_row(
+    handles: &BTreeMap<u64, [FocusHandle; 3]>,
+    card: u64,
+    language: hbs_ui::UiLanguage,
+    appearance: &Entity<UiAppearance>,
+    view: &gpui::WeakEntity<ConversationPanel>,
+) -> Option<Vec<gpui::AnyElement>> {
+    let handles = handles.get(&card)?;
+    let answers = [
+        (language.label("Allow", "허용"), CardAnswer::Allow),
+        (
+            language.label("Always allow in this conversation", "이 대화에서 늘 허용"),
+            CardAnswer::AllowInConversation,
+        ),
+        (language.label("Refuse", "거부"), CardAnswer::Refuse),
+    ];
+    Some(
+        answers
+            .into_iter()
+            .zip(handles)
+            .enumerate()
+            .map(|(index, ((label, answer), focus))| {
+                let view = view.clone();
+                Button::new(
+                    ("operation-answer", index),
+                    label,
+                    focus,
+                    appearance.clone(),
+                )
+                .on_activate(move |_, cx| {
+                    let _ = view.update(cx, |_, cx| {
+                        cx.emit(ConversationAction::AnswerOperation(card, answer))
+                    });
+                })
+                .into_any_element()
+            })
+            .collect(),
+    )
+}
 /// The words of the change summary bar (ux 8.1): the files with a proposed change and the
 /// lines their compared changes remove and add; files whose change could not be compared are
 /// named apart, since their lines are not counted (and with no compared file, no line count).
@@ -693,6 +925,35 @@ impl Render for ConversationPanel {
         // The panel fills its region: the history takes the height the other rows leave
         // (FX-UI3, FR judgment 96 on the FX-AI request 2).
         let mut ui = div().size_full().flex().flex_col();
+        // The lines under the head (ux 8.1): the AI operation channel when it cannot be used,
+        // setting 11 while it is on, and the operations allowed in the conversation with their
+        // [거두기], in every phase.
+        for (index, line) in self.operation_head.iter().enumerate() {
+            let mut row = div().flex().items_center().gap_1().child(state_line(
+                &self.painted,
+                line.text.clone(),
+                line.icon,
+                &style,
+            ));
+            if let Some(name) = line.revoke
+                && let Some(focus) = self.revoke_focus.get(name)
+            {
+                let view = cx.weak_entity();
+                row = row.child(
+                    Button::new(
+                        ("revoke-allowed", index),
+                        style.language.label("Revoke", "거두기"),
+                        focus,
+                        self.appearance.clone(),
+                    )
+                    .on_activate(move |_, cx| {
+                        let _ = view
+                            .update(cx, |_, cx| cx.emit(ConversationAction::RevokeAllowed(name)));
+                    }),
+                );
+            }
+            ui = ui.child(row);
+        }
         match &frame.phase {
             Phase::Closed | Phase::Unavailable(_) => {
                 if matches!(frame.phase, Phase::Closed) {
@@ -869,6 +1130,7 @@ impl Render for ConversationPanel {
                 // the history at its tool's place (ux 8.1), its choices as buttons.
                 let cards = frame.permissions.clone();
                 let handles = Arc::new(self.permission_focus.clone());
+                let answering = Arc::new(self.operation_focus.clone());
                 let painted = self.painted.clone();
                 let appearance = self.appearance.clone();
                 let view = cx.weak_entity();
@@ -938,6 +1200,56 @@ impl Render for ConversationPanel {
                                                         &handles,
                                                         *token,
                                                         *choice,
+                                                        language,
+                                                        &appearance,
+                                                        &view,
+                                                    ) {
+                                                        Some(children) => row.children(children),
+                                                        None => row,
+                                                    }
+                                                }
+                                                HistoryLine::Operation {
+                                                    text,
+                                                    icon: Some(icon),
+                                                    ..
+                                                } => row.pl(gpui::px(24.)).child(state_line(
+                                                    &painted,
+                                                    text.clone(),
+                                                    *icon,
+                                                    &style,
+                                                )),
+                                                HistoryLine::Operation { text, .. }
+                                                | HistoryLine::DroppedOperations { text } => row
+                                                    .pl(gpui::px(24.))
+                                                    .child(card_text(&painted, text.clone())),
+                                                HistoryLine::Answers { card } => {
+                                                    let card = *card;
+                                                    let refuse = view.clone();
+                                                    let row = row
+                                                        .pl(gpui::px(24.))
+                                                        .flex()
+                                                        .items_center()
+                                                        .gap_1()
+                                                        // Escape on an answer is [거부] (ux 8.1).
+                                                        .on_key_down(move |event, _, cx| {
+                                                            if event.keystroke.key == "escape"
+                                                                && event.keystroke.modifiers
+                                                                    == gpui::Modifiers::default()
+                                                            {
+                                                                let _ = refuse.update(cx, |_, cx| {
+                                                                    cx.emit(
+                                                                        ConversationAction::AnswerOperation(
+                                                                            card,
+                                                                            CardAnswer::Refuse,
+                                                                        ),
+                                                                    )
+                                                                });
+                                                                cx.stop_propagation();
+                                                            }
+                                                        });
+                                                    match answer_row(
+                                                        &answering,
+                                                        card,
                                                         language,
                                                         &appearance,
                                                         &view,

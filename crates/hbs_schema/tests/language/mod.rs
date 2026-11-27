@@ -67,6 +67,39 @@ fn each_word_in_both_ux_tables_has_its_declared_translation() {
     assert_eq!(actual, specified);
 }
 
+/// Package AIC-V: the words of `ux.md` 3 are in the two tables this file compares with
+/// `StatusWord`, and no other table of status words stands in the section before its icons (the
+/// AI operation words stood in a table of their own after the rules until they were moved).
+/// Catches a word table put back after the rules, where the comparison above does not read it.
+#[test]
+fn no_table_of_words_stands_outside_the_two_compared_tables() {
+    let section = UX.split_once("## 3. 상태 낱말").unwrap().1;
+    let (_, after_rules) = section.split_once("규칙 [요구]").unwrap();
+    let (before_icons, _) = after_rules.split_once("**라벨의 아이콘**").unwrap();
+    let rows: Vec<_> = before_icons
+        .lines()
+        .filter(|line| line.starts_with('|'))
+        .collect();
+    assert!(rows.is_empty(), "{rows:?}");
+    // The moved rows are read by the comparison: the first word of each AI axis is a word.
+    for (korean, english) in [
+        ("가용성 확인 중", "Checking availability"),
+        ("허용됨", "Allowed"),
+        (
+            "AI 조작 · 쓸 수 없음(이유)",
+            "AI operations · Unavailable (reason)",
+        ),
+        ("시작 · AI 에이전트", "Started · AI agent"),
+    ] {
+        assert!(
+            StatusWord::ALL.iter().any(|word| {
+                word.text(Language::Korean) == korean && word.text(Language::English) == english
+            }),
+            "{korean}"
+        );
+    }
+}
+
 #[test]
 fn translated_arguments_can_change_order_but_not_names_or_counts() {
     use hbs_schema::language::matching_arguments;
