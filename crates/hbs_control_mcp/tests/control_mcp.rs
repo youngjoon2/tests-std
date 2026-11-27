@@ -5,6 +5,13 @@
 //! (a line that is not a JSON-RPC message, a reply to no request, a tool list that is not the
 //! table, a tool result whose text is not the app's result, a card line that says another thing
 //! than the answer) fails before anyone builds on it.
+//!
+//! The server's bytes against these references are in `server` (package M), the app's end of
+//! the channel against a guest in `host`.
+
+mod host;
+mod server;
+mod support;
 
 use hbs_record::started_by::{AgentApproval, AgentName, StartedBy};
 use hbs_rpc::{Id, Message, MessageKind};

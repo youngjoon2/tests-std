@@ -2219,8 +2219,10 @@ dependencies = [
  "futures",
  "hbs_record",
  "hbs_rpc",
+ "hbs_testkit",
  "hbs_wire",
  "serde_json",
+ "windows 0.62.2",
 ]
 
 [[package]]
