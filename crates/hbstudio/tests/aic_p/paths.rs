@@ -131,9 +131,30 @@ async fn unavailable_operations_say_the_reason_of_their_command_and_of_their_pat
         super::masked_eq(&hand("r-start-again", &[]), &answered),
         "{answered}"
     );
+    // While it runs, the choices are off with their commands' reason (criterion 8): the
+    // palette's DUT profile and target pickers.
+    for (card, line, id) in [
+        (10, "c8-pick-board", hbstudio::COMMAND_PICK_DUT),
+        (11, "c8-pick-bench", hbstudio::COMMAND_PICK_TARGET),
+    ] {
+        o.send(&hand(line, &[]));
+        let (outcome, _) = o.ended(card).await;
+        let shell = o.h.read(|a, _| a.shell().unwrap());
+        let refused =
+            o.h.main_window()
+                .update(|w, cx| shell.update(cx, |s, cx| s.run_command(id, w, cx)));
+        let Err(hbs_shell::ShellError::Unavailable { reason, .. }) = refused else {
+            panic!("{id}: {refused:?}");
+        };
+        assert_eq!(
+            unavailable_ko(&outcome),
+            reason.text_in(hbs_ui::UiLanguage::Korean),
+            "{line} and {id}"
+        );
+    }
     // The first stop ends the run (the safe side asks no approval).
     o.send(&hand("c-stop", &[]));
-    let (outcome, _) = o.ended(10).await;
+    let (outcome, _) = o.ended(12).await;
     assert!(matches!(outcome, Outcome::Performed { .. }), "{outcome:?}");
     o.leave();
 }

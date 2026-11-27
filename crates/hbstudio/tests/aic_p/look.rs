@@ -42,5 +42,60 @@ async fn the_state_is_what_the_screen_shows(cx: &mut TestAppContext) {
     );
     assert!(masked_eq(answers[2], &answered), "{answered}");
     assert!(matches!(o.card(1), Some(CardState::Ended(_))));
+    // The conversation panel draws the real model's ended card: its state line `수행함` with
+    // its icon (judgment 5, AIC-V), the panel brought forward as the palette's show does.
+    let selector: &'static str = Box::leak(
+        format!("status:{}:수행함", hbs_ui::icons::Icon::Info.file_name()).into_boxed_str(),
+    );
+    let shell = o.h.read(|a, _| a.shell().unwrap());
+    o.h.main_window()
+        .update(|w, cx| {
+            shell.update(cx, |s, cx| {
+                s.activate_panel("hbstudio.panel.conversation", true, w, cx)
+            })
+        })
+        .unwrap();
+    o.h.settle();
+    let mut main = o.h.main_window();
+    main.draw();
+    assert!(
+        main.cx.debug_bounds(selector).is_some(),
+        "no drawn {selector}"
+    );
+    drop(main);
+    o.finish();
+}
+
+/// Judgment 5, AIC-S: a value of setting 11 that is not a boolean is the settings item's
+/// problem in the status bar, and the setting is off: a change card waits for the person's
+/// answer. Catches an invalid value taken as on, and one left out of the status bar.
+#[gpui::test]
+async fn an_invalid_setting_11_is_in_the_status_bar_and_is_off(cx: &mut TestAppContext) {
+    if hbs_testkit::supervise(
+        "aic_p::look::an_invalid_setting_11_is_in_the_status_bar_and_is_off",
+        super::LIMITS,
+    ) == hbs_testkit::Role::Supervisor
+    {
+        return;
+    }
+    let mut o = operated(
+        cx,
+        "aic-p-setting",
+        b"language = 'ko'\nagent_operations_without_approval = \"yes\"\n",
+        None,
+    )
+    .await;
+    let line = o.h.status().settings;
+    assert!(
+        line.as_ref()
+            .is_some_and(|l| l.kind == hbstudio::StatusKind::SettingsInvalid),
+        "{line:?}"
+    );
+    let refused = reference("refused.operate");
+    o.send(super::tool_calls(&refused)[0]);
+    o.until(1, |s| matches!(s, CardState::AwaitingApproval))
+        .await;
+    o.answer(1, hbs_assist::operate::CardAnswer::Refuse);
+    o.ended(1).await;
     o.finish();
 }

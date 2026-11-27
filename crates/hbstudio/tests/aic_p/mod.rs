@@ -13,16 +13,23 @@
 //!   conversation folders (a link too), a folder never opened, paths outside the project, an
 //!   export over a file.
 //! - `runs`: `allowed-simulation.operate`, `without-approval.operate` (ACC-7.10, 7.12): the run
-//!   panel's start with who started it, its record row, the first stop.
+//!   panel's start with who started it, get_run's started_by, the first stop, a person's start
+//!   meanwhile, the pre-run confirmation of an accepted energizing line.
 //! - `cards`: `refused.operate`, `kind-allowed.operate`, `turn-cancel.operate`,
 //!   `withdrawn.operate`, `channel-closed.operate` (ACC-7.10, 7.13): the person's answers through
 //!   the conversation panel, the allowed list, the turn, the agent's cancel, the close.
+//! - `bench`: `bench-arming.operate`, `bench-armed.operate` (ACC-7.11, 7.13): the arming dialog
+//!   and the bench run confirmation, every time, and the turn's cancel closing it.
+//! - `same`: criterion 8, the operations' reasons and screens are the commands'; ACC-7.16's
+//!   discovery count.
 //! - `wizard`: `new-project.operate` (ACC-7.16): the wizard opened at its first step.
 
+mod bench;
 mod cards;
 mod look;
 mod paths;
 mod runs;
+mod same;
 mod wizard;
 
 use crate::support::{AppHarness, ScratchApp};
@@ -179,6 +186,20 @@ pub async fn operated(
     settings: &[u8],
     script: Option<&str>,
 ) -> Operated {
+    operated_with(cx, name, settings, script, &[], None).await
+}
+
+/// [`operated`] with the files `extra` (a project path and its bytes) written into the project
+/// before the app opens it, and the pack trust store `trust` (`trust.json` of the install's
+/// trust root) when one is given.
+pub async fn operated_with(
+    cx: &mut TestAppContext,
+    name: &str,
+    settings: &[u8],
+    script: Option<&str>,
+    extra: &[(&str, &[u8])],
+    trust: Option<&[u8]>,
+) -> Operated {
     let scratch = ScratchApp::new(name);
     scratch.write(&scratch.settings_file(), settings);
     let inputs = crate::support::engine::install(&scratch);
@@ -203,6 +224,14 @@ pub async fn operated(
         &project.join("board.sim.toml"),
         &fs::read(scratch.project_path("duts/ecu_a.sim.toml")).unwrap(),
     );
+    if let Some(trust) = trust {
+        scratch.write(&scratch.root().join("station").join("trust.json"), trust);
+    }
+    for (relative, bytes) in extra {
+        let mut path = project.clone();
+        path.extend(relative.split('/'));
+        scratch.write(&path, bytes);
+    }
     cx.executor().allow_parking();
     let mut h = AppHarness::start(cx, inputs).unwrap();
     h.settle();
@@ -353,6 +382,23 @@ impl Operated {
     }
 }
 
+/// Clicks the button whose label carries the selector `<id>-label`, as the person
+/// does, then lets the work it started end.
+pub fn click(o: &mut Operated, id: &str) {
+    let mut main = o.h.main_window();
+    main.draw();
+    let selector: &'static str = Box::leak(format!("{id}-label").into_boxed_str());
+    let bounds = main
+        .cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("missing {selector}"));
+    main.cx
+        .simulate_click(bounds.center(), gpui::Modifiers::none());
+    main.draw();
+    drop(main);
+    o.h.settle();
+}
+
 /// The reason of an unavailable outcome, in Korean.
 pub fn unavailable_ko(outcome: &Outcome) -> String {
     match outcome {
@@ -408,6 +454,7 @@ fn the_renumbered_lines_are_the_references() {
     let proposal = reference("import-proposal.operate");
     let unavailable = reference("unavailable.operate");
     let kinds = reference("kind-allowed.operate");
+    let armed = reference("bench-armed.operate");
     for (name, line) in [
         ("c-import-old", tool_calls(&proposal)[0]),
         ("r-import-old", tool_results(&proposal)[0]),
@@ -420,6 +467,7 @@ fn the_renumbered_lines_are_the_references() {
         ("c-save-4", tool_calls(&kinds)[1]),
         ("r-save-4", tool_results(&kinds)[1]),
         ("c-save-5", tool_calls(&kinds)[2]),
+        ("c-bench-run-4", tool_calls(&armed)[0]),
     ] {
         assert_eq!(digitless(&hand(name, &[])), digitless(line), "{name}");
     }

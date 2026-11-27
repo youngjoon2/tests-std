@@ -270,11 +270,10 @@ impl Assembly {
                 .collect()
         });
         // Who started it (8): the record's member, or for a run with no record yet the start's
-        // own, which only a record value can carry (the report names the gap).
-        let started_by = match (results, run.started_by()) {
-            (Some(record), _) => record.started_by().cloned(),
-            (None, None) => None,
-            (None, Some(_)) => return Err(not_given("run.started_by")),
+        // own (`RunView::started_by`, a record value through `hbs_runs::StartedByRecord`).
+        let started_by = match results {
+            Some(record) => record.started_by().cloned(),
+            None => run.started_by().map(hbs_runs::StartedByRecord::Read),
         };
         Ok(Some(RunFacts {
             state: both(|lang| run.state_words(lang)),

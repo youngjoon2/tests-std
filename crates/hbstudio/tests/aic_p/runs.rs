@@ -1,7 +1,7 @@
 //! `allowed-simulation.operate`, `without-approval.operate` (ACC-7.10, ACC-7.12): the run panel's
 //! start of an operation says who started it, and the first stop is the panel's [정지].
 use super::{
-    lines, masked_eq, operated, reference, script, tool_calls, tool_results, without_digests,
+    hand, lines, masked_eq, operated, reference, script, tool_calls, tool_results, without_digests,
 };
 use gpui::TestAppContext;
 use hbs_assist::operate::{Approval, CardAnswer, CardState, Outcome};
@@ -9,7 +9,7 @@ use std::fs;
 use std::path::Path;
 
 /// The requests the replay engine received, masked, without the heartbeats; none before it ran.
-fn journal(program: &Path) -> Vec<String> {
+pub(super) fn journal(program: &Path) -> Vec<String> {
     let journal = match fs::read_to_string(hbs_testkit::peer::journal_path(program)) {
         Ok(journal) => journal,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
@@ -86,6 +86,12 @@ async fn an_allowed_run_starts_on_the_panels_path_and_says_who_started_it(cx: &m
         without_digests(lines(&transcript, "> ")[1]),
         "the start the engine received: {got:?}"
     );
+    // `get_run` of that run (the replay engine writes no record) says who started it as the
+    // start said (fix round 3, Q2).
+    o.send(&hand("c-get-run", &[]));
+    let (outcome, answered) = o.ended(2).await;
+    assert!(matches!(outcome, Outcome::Performed { .. }), "{outcome:?}");
+    assert!(answered.contains(&hand("f-started-by", &[])), "{answered}");
     o.leave();
 }
 
@@ -149,5 +155,140 @@ async fn without_approval_the_run_proceeds_and_the_stop_is_the_first(cx: &mut Te
     let got = journal(&o.engine);
     assert_eq!(without_digests(&got[1]), without_digests(start), "{got:?}");
     assert_eq!(got[2], requests[2], "the stop the engine received: {got:?}");
+    o.leave();
+}
+
+/// The palette's or the panel's `shell.run.start` as the person runs it, in the main window.
+fn person_runs(o: &mut super::Operated, id: &str) -> Result<(), hbs_shell::ShellError> {
+    let shell = o.h.read(|a, _| a.shell().unwrap());
+    let result =
+        o.h.main_window()
+            .update(|w, cx| shell.update(cx, |s, cx| s.run_command(id, w, cx)));
+    o.h.settle();
+    result
+}
+
+/// ACC-7.13: while the card of an operation's start waits for approval, the person starts a run
+/// of their own; the person's [허용] then meets the availability asked again right before the
+/// start, `쓸 수 없음(다른 실행이 진행 중임)`, and no second start goes to the engine. Catches a
+/// start judged only before the approval, and a second run started over the person's.
+#[gpui::test]
+async fn a_persons_start_meanwhile_makes_the_allowed_start_unavailable(cx: &mut TestAppContext) {
+    if hbs_testkit::supervise(
+        "aic_p::runs::a_persons_start_meanwhile_makes_the_allowed_start_unavailable",
+        super::LIMITS,
+    ) == hbs_testkit::Role::Supervisor
+    {
+        return;
+    }
+    let engine = script("held-run.script");
+    let mut o = operated(cx, "aic-p-meanwhile", b"language = 'ko'\n", Some(&engine)).await;
+    o.send(&hand("c-start-welcome", &[]));
+    o.until(1, |s| matches!(s, CardState::AwaitingApproval))
+        .await;
+    // The person's start: `shell.run.start` opens the run settings, the person confirms.
+    person_runs(&mut o, hbs_shell::RUN_START).unwrap();
+    let view = o.h.read(|a, _| a.run_settings().unwrap());
+    view.update(&mut o.h.cx, |v, cx| {
+        v.select_scope(hbs_runs::RunScope::File, cx)
+    })
+    .unwrap();
+    o.h.main_window()
+        .update(|w, cx| view.update(cx, |v, cx| v.confirm(w, cx)))
+        .unwrap();
+    o.h.settle();
+    let runs = o.h.read(|a, _| a.models().runs().unwrap().clone());
+    runs.condition::<hbs_runs::RunsEvent>(&o.h.cx, |r, _| {
+        r.snapshot()
+            .current
+            .as_ref()
+            .is_some_and(|run| run.engine_run.is_some())
+    })
+    .await;
+    let started = journal(&o.engine).len();
+    o.answer(1, CardAnswer::Allow);
+    let (outcome, _) = o.ended(1).await;
+    assert_eq!(super::unavailable_ko(&outcome), "다른 실행이 진행 중임");
+    o.h.settle();
+    assert_eq!(journal(&o.engine).len(), started, "no second start");
+    person_runs(&mut o, hbs_shell::RUN_STOP).unwrap();
+    o.leave();
+}
+
+/// The digest of [`super::WELCOME`], by hand (`sha256` of its bytes).
+const WELCOME_SHA256: &str =
+    "sha256:b2a7d4db3cf875ac6c54f2454a504faf67b1401ddf0409f1f600a28a949394b5";
+
+/// ACC-7.12: a line the person accepted from a review as energizing makes the next run of its
+/// file ask the pre-run confirmation, and setting 11 does not skip it: the card waits for the
+/// person (`실행 전 확인 기다림`) and no start goes without the person's answer (here the turn is
+/// cancelled instead). Catches setting 11 taken for the person's confirmation of an energizing
+/// line, and a start before the person's answer.
+#[gpui::test]
+async fn an_accepted_energizing_line_asks_before_the_run_even_without_approval(
+    cx: &mut TestAppContext,
+) {
+    if hbs_testkit::supervise(
+        "aic_p::runs::an_accepted_energizing_line_asks_before_the_run_even_without_approval",
+        super::LIMITS,
+    ) == hbs_testkit::Role::Supervisor
+    {
+        return;
+    }
+    let engine = script("allowed.script");
+    let mut o = operated(
+        cx,
+        "aic-p-prerun",
+        b"language = 'ko'\nagent_operations_without_approval = true\n",
+        Some(&engine),
+    )
+    .await;
+    // The person accepted the welcome test's third line as energizing (the review's record).
+    let file = hbs_runs::RunInputFile {
+        path: o.project.join("welcome.hbt").as_path().into(),
+        digest: hbs_schema::Digest::new(WELCOME_SHA256).unwrap(),
+    };
+    let accepted = hbs_runs::reviewed_input::ReviewedRunInput {
+        file: file.clone(),
+        lines: std::sync::Arc::from([hbs_runs::reviewed_input::ReviewedLine {
+            file,
+            line: std::num::NonZeroU32::new(3).unwrap(),
+            text: "    wait 1 ms".into(),
+            impact: hbs_runs::reviewed_input::RunImpact::Energize,
+        }]),
+    };
+    let runs = o.h.read(|a, _| a.models().runs().unwrap().clone());
+    runs.update(&mut o.h.cx, |r, cx| r.note_reviewed(accepted, cx));
+    o.h.settle();
+    let allowed = reference("allowed-simulation.operate");
+    o.send(tool_calls(&allowed)[0]);
+    o.until(1, |s| matches!(s, CardState::AwaitingPreRun(_)))
+        .await;
+    let before = journal(&o.engine);
+    assert!(
+        before.len() < 2,
+        "no start before the person's answer: {before:?}"
+    );
+    // No answer of the person's: the turn's cancel ends the card, and still nothing starts.
+    let turn = o.model.read_with(&o.h.cx, |m, _| m.active_turn().unwrap());
+    o.model
+        .update(&mut o.h.cx, |m, cx| assert!(m.request_cancel(&turn, cx)));
+    let (outcome, _) = o.ended(1).await;
+    assert!(
+        matches!(
+            outcome,
+            Outcome::Refused {
+                by: hbs_assist::operate::Refusal::TurnCancelled,
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+    o.h.settle();
+    let after = journal(&o.engine);
+    assert!(
+        after.len() < 2,
+        "no start without the person's answer: {after:?}"
+    );
     o.leave();
 }
