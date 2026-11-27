@@ -171,9 +171,11 @@ fn the_record_of_a_run_an_ai_operation_started_says_so_and_its_source_says_nothi
 
 /// Every agent and approval in the words of ux 3's AI operation approval axis, both languages;
 /// `승인 없이 진행` with the Warning icon, the others Info. A member this version does not read is
-/// `시작 · 이 버전이 모르는 값 <원문>`, the member's text as the record holds it. The slips: an
-/// approval worded with another word of the axis or a spelling, the agent's spelling for its name,
-/// the Warning icon lost or put on every row, an unknown member dropped or shown as a known one.
+/// `시작 · 이 버전이 모르는 값 <원문>`, the member's text as the record holds it, drawn with the Info
+/// icon (`hbs_view_results.md` 「AI 조작」) in both languages. The slips: an approval worded with
+/// another word of the axis or a spelling, the agent's spelling for its name, the Warning icon
+/// lost or put on every row, an unknown member dropped or shown as a known one, the unknown
+/// member's row drawn with another icon.
 #[gpui::test]
 fn each_agent_and_approval_and_a_member_this_version_does_not_read_have_their_words(
     cx: &mut TestAppContext,
@@ -232,6 +234,11 @@ fn each_agent_and_approval_and_a_member_this_version_does_not_read_have_their_wo
         };
         let rows = all_rows(&mut v, &view);
         assert!(has(&rows, &unknown), "{lang:?}: {rows:#?}");
+        assert_eq!(
+            icon_of(&mut v, &view, &unknown),
+            Icon::Info,
+            "{lang:?} {unknown}"
+        );
     }
 }
 
