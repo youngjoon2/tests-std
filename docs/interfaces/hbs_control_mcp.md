@@ -5,7 +5,7 @@ AI 에이전트가 실행 중인 앱의 주요 동작을 시키는 길이다. �
 - 크레이트: `hbs_control_mcp`(IO 계층, 라이브러리와 실행 파일 하나). 라이브러리에는 서버 몫(`serve`, 표 읽기)과 앱 쪽 끝(`host`, 파이프를 만들고 받는다)이 있다. 앱 쪽 끝을 쓰는 것은 `hbs_assist`뿐이다.
 - 메시지의 꼴과 전송 필드 이름은 `hbs_wire::operate`에만 있다(설계 11장 규칙 5).
 - 하지 않는 일: 프로세스를 띄우지 않는다. 네트워크를 쓰지 않는다. 엔진, 장비, 모델, UI 크레이트에 닿지 않는다(설계 11장 규칙 8, gate의 `reach`와 `api` 규칙). 승인, 가용성, 가드를 판단하지 않는다: 판단은 모두 앱이 한다. 서버는 MCP와 통로 사이를 옮길 뿐이다.
-- 상태: 골격 병합 대상(꾸러미 AIC-C, 수정 회차 1). 표면과 상수는 진짜이고, 본문이 필요한 자리는 `NotInThisStage`다. 구현은 `D:\hbstudio-wt\coord\packages\AIC-C\plan.md`의 꾸러미가 한다.
+- 상태: 골격 병합 대상(꾸러미 AIC-C, 수정 회차 1). 표면과 상수는 진짜이고, 본문이 필요한 자리는 `NotInThisStage`다. 구현은 `D:\hbstudio-wt\coord\packages\AIC-C\plan.md`의 꾸러미가 한다. `hbs_wire::operate`의 코덱과 사실 짓기는 구현 꾸러미 AIC-W가 채웠다(10절): 그 크레이트에 `NotInThisStage`가 없다. `get_run`의 사실 짓기는 없다(`verdicts`의 꼴이 3.1절에 없다. AIC-W 보고서의 요청).
 
 ## 1. 근거
 
@@ -324,6 +324,7 @@ AI가 시작하는 실행(`start_simulation`, `start_bench_run`, `replay_plan`)�
   - `every_card_line_reads_one_way_and_says_what_the_app_answers`: `! card` 줄이 두 축의 낱말이고, 카드의 번호와 차례, 승인이 바뀌지 않음, 끝 뒤에 줄이 없음, 끝과 다음 `p<` 답이 같은 결과·이유·승인을 말함.
   - `the_ticket_is_a_version_a_pipe_name_and_a_secret`: 표의 꼴, 인사의 비밀이 표의 것(`ticket-refused` 말고). 인사가 없는 파일은 `ticket-unavailable`과 `hello-required` 둘뿐.
   - `the_agent_started_record_and_start_carry_one_started_by`: 기록의 본문이 원천 기록과 같고 머리에 멤버 하나만 더하고, 시작의 마지막 멤버가 같은 값.
+- 시험(구현 꾸러미 AIC-W): `hbs_wire`의 `tests/operate/`가 코덱을 이 대화록으로 본다. 표의 읽기와 쓰기, 모든 `p>` 줄의 읽기와 같은 바이트의 쓰기, 손 값으로 쓴 앱의 답과 모든 `p<` 줄의 서버 쪽 읽기(결과 다섯, 거부의 `by` 다섯, -32030, -32031, -32032), `look.operate`의 도구 목록과 악수, 모든 `tools/call`이 손 기준의 요청이나 오류(`unknown_tool`, `invalid_params`)가 됨, 모든 도구 결과의 글이 앱의 결과 바이트이고 `channel_closed`가 서버의 것임, 수행한 답 열하나의 사실을 손 입력으로 지음, 줄 한도의 쪽 줄임(`hbs_wire.md`의 「AI 조작」).
 - 서버의 바이트는 구현 꾸러미가 이 대화록으로 시험하고(계획의 꾸러미 M), 앱 쪽 끝과 카드의 차례는 A가, 조립의 같은 길은 P가 본다.
 
 ## 10. 골격과 크레이트
@@ -350,7 +351,7 @@ pub mod host {
 // 본문이 필요한 자리는 NotInThisStage(ArgsError, TicketError, ServeError, ChannelError의 갈래)
 ```
 
-- `hbs_wire::operate`: 상수(`TICKET_ARG`, `TICKET_VERSION`, `CHANNEL_PROTOCOL`, `CHANNEL_LINE_BYTES`, `PIPE_PREFIX`, `PIPE_HEX_LEN`, `SECRET_HEX_LEN`, `RECORD_PAGE`, `TEST_PAGE`, `TOOL_COUNT`(35), `METHOD_HELLO`, `METHOD_REQUEST`, `METHOD_WITHDRAW`), `Grade`, `OperationSpec`과 `OPERATIONS`(3절의 표: 이름, 등급, 영어 설명, 차례), `spec_named`, `Operation`(동작과 타입 있는 인자: `SimulationStart`, `BenchStart`, `RecordFormat`, `LookSetting`, `SettingInput`, `RunTargetChoice`, `DebugAction`), `Words`, `Approval`, `Refusal`, `Outcome`, `OutcomeKind`, `Ticket`, `Hello`, `RequestId`, `ChannelMessage`, `OperateError`, 코덱 함수(`Ticket::encode`·`decode`, `decode_channel_line`, `encode_outcome`, `encode_request`, `operation_of_tool_call`, `tool_list`, `tool_result`: 골격). 표 상수와 `Operation::name`·`grade`, `Outcome::kind`, `OutcomeKind::as_str`는 진짜다. 소스 안 시험이 서른다섯 갈래 모두의 대응(갈래 → 행의 이름과 등급, 손으로 쓴 표와 견줌)을 보고, 이 크레이트의 시험이 표가 손 기준의 도구 목록과 같은지 본다.
+- `hbs_wire::operate`: 상수(`TICKET_ARG`, `TICKET_VERSION`, `CHANNEL_PROTOCOL`, `CHANNEL_LINE_BYTES`, `PIPE_PREFIX`, `PIPE_HEX_LEN`, `SECRET_HEX_LEN`, `RECORD_PAGE`, `TEST_PAGE`, `TOOL_COUNT`(35), `METHOD_HELLO`, `METHOD_REQUEST`, `METHOD_WITHDRAW`), `Grade`, `OperationSpec`과 `OPERATIONS`(3절의 표: 이름, 등급, 영어 설명, 차례), `spec_named`, `Operation`(동작과 타입 있는 인자: `SimulationStart`, `BenchStart`, `RecordFormat`, `LookSetting`, `SettingInput`, `RunTargetChoice`, `DebugAction`), `Words`, `Approval`, `Refusal`, `Outcome`, `OutcomeKind`, `Ticket`, `Hello`, `RequestId`, `ChannelMessage`, `OperateError`, 코덱 함수(`Ticket::encode`·`decode`, `decode_channel_line`, `encode_outcome`, `encode_request`, `operation_of_tool_call`, `tool_list`, `tool_result`). 표 상수와 `Operation::name`·`grade`, `Outcome::kind`, `OutcomeKind::as_str`는 계약 꾸러미가 넣었다. 소스 안 시험이 서른다섯 갈래 모두의 대응(갈래 → 행의 이름과 등급, 손으로 쓴 표와 견줌)을 보고, 이 크레이트의 시험이 표가 손 기준의 도구 목록과 같은지 본다. 코덱은 구현 꾸러미 AIC-W가 채웠고, 서버와 앱이 통로의 줄을 모두 이 모듈로 쓰고 읽도록 짝을 더했다: `encode_channel_message`(인사, 요청, 철회), `encode_hello_reply`, `encode_channel_fault`와 `ChannelFault`(첫 메시지의 거부 셋), `decode_reply_line`과 `ChannelReply`, `decode_outcome`, `initialize`, `channel_closed_result`, `ServerFault`, `tool_call_fault`, `SERVER_NAME`, `INSTRUCTIONS`, 그리고 사실 짓기 `Facts`와 `performed`(3절의 결과 칸, 7절의 꼴, 줄 한도의 쪽 줄임). 표면과 읽기는 `hbs_wire.md`의 「AI 조작」이다.
 - `hbs_record::started_by`: `StartedBy`, `AgentApproval`과 그 철자(진짜). 머리의 멤버(`Header::started_by`)는 구현 꾸러미 R이 더한다: 지금 더하면 `Header`를 구조체 식으로 짓는 범위 밖의 자리(`hbs_cli`의 `src/output.rs`·`src/run.rs`·`tests/fx_start`, `hbs_record`의 `src/fixtures`·`tests/builders`, `hbs_wire`의 `src/line_read.rs`·`tests/generated`)가 깨진다.
 - `hbs_agent`: `OPERATE_SERVER_NAME`, `OpenControl`, `Conversation::open_with_control`(골격), `OpenFailure::Control`.
 - `hbs_assist::operate`: 카드와 승인의 표면(`hbs_assist.md`의 「AI 조작」): `CardState`(상태 축의 갈래 전부), `CardWait`(`Arming`, `BenchRun`, `PreRun`, `Wizard`), `NewFileProposal`, `OperateSnapshot`(공개 필드 전부: `channel`, `cards`, `dropped`, `without_approval`, `allowed`), `OperateEvent`(`Check`, `Perform`, `Ended`), `OperateError`. `Assist`의 메서드 `card_available`, `answer_card`, `card_waits`, `card_resumes`, `finish_operation`, `set_operations_without_approval`, `revoke_allowed`, `propose_new_file`(골격).
