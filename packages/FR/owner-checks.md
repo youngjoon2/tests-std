@@ -181,6 +181,10 @@
   - 사진과 글이 어긋나는 곳(FX-DOC1, FX-DOC2): welcome, example-source, explorer, run-panel, results, pack-manager, bench, problems. 모든 사진이 꺼진 단추와 메뉴의 모양이 생기기 전 화면이다.
   - 더할 사진 자리 아홉. 판정이 소유자 확인표에 올리라고 했다: 새 프로젝트 마법사, 벤치 설정 마법사의 단계 줄, 「통전 가능성 남은 채널」 확인 창과 답 행, 계획 재생 띠와 「계획 · 줄 n」, 중단점 목록, 문제 패널의 프로젝트 범위, 단계 보기의 창 레인 칸, 모니터 머리와 효과 등급 줄, 문맥 메뉴.
   - FX-DOC3이 더한 절(실행 설정의 새 행, 차례 줄, 들여다보기, 사본 칩)에도 사진이 없다.
+- cmd만 있는 PC의 준비와 빌드(ENV-CMD, ADR 0044, `docs\process\setup.md` 11절). 이 PC에서는 rustup과 git 설정을 바꾸는 갈래를 실행하지 않았다.
+  - `ops\setup.cmd`: 줄마다 `ok`/`missing`/`unchecked`/`info`와 할 일이 읽히는지. 없는 것을 설치하라는 안내가 맞는지
+  - `ops\setup.cmd apply`: git 로컬 설정, hook, 고정 툴체인, override를 한 뒤 `[setup] READY`로 끝나는지
+  - 새 `cmd.exe`에서 `ops\env.cmd` 뒤 `tools\cargo.cmd build --release -p hbstudio`가 끝나는지
 - 결정 대기(판정 파일에 답이 없음): FX-CLI2가 `hbs permit list`의 만료를 UTC로 보이게 했다. ux 3절은 UTC를 기록 머리와 이력에만 쓴다. 보고는 이것을 「소유자 확인 필요」로 적었다. 판정은 상태 낱말(요청 3)만 다뤘다.
 - 판정 파일과 BOARD에서 소유자의 답을 기다리는 다른 제안은 찾지 못했다. GEN-R-21, FX-UI2 요청 5, 6절의 네 묶음은 모두 "권장대로 진행"으로 답이 났다.
 
