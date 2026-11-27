@@ -4,11 +4,50 @@
 //! operations an agent may ask for (ADR 0045). The MCP bodies the server writes to the agent are
 //! built from the same table.
 //!
-//! The table, the grades and the constants are real. The codecs are the skeleton of the contract
-//! package AIC-C and return `OperateError::NotInThisStage`; package W of the AIC-C plan writes
-//! them against the hand references in `fixtures/s10/control/`.
+//! The table, the grades and the constants came with the contract package AIC-C; package W of
+//! its plan wrote the codecs against the hand references in `fixtures/s10/control/`:
+//!
+//! - the ticket file ([`Ticket::encode`], [`Ticket::decode`]);
+//! - the channel lines both ways: what the server writes ([`encode_channel_message`],
+//!   [`encode_request`]) and the app reads ([`decode_channel_line`]), what the app writes
+//!   ([`encode_outcome`], [`encode_hello_reply`], [`encode_channel_fault`]) and the server reads
+//!   ([`decode_reply_line`], [`decode_outcome`]);
+//! - the MCP bodies of the operation server ([`initialize`], [`tool_list`],
+//!   [`operation_of_tool_call`], [`tool_result`], [`channel_closed_result`], [`ServerFault`],
+//!   [`tool_call_fault`]);
+//! - the facts of a performed operation from typed inputs ([`Facts`], [`performed`]), cut to the
+//!   channel's line bound.
+//!
+//! Every text is written with the members in the contract's order and no white space, and read
+//! back strictly: a key twice, a member the contract does not hold, a value of the wrong form and
+//! an empty text where a value belongs are refused with their cause. Nothing is written that the
+//! reader would not read back as the same value.
 
 use crate::{RawJson, WireError};
+
+mod arguments;
+mod channel;
+mod facts;
+mod mcp;
+mod ticket;
+
+pub use channel::{
+    ChannelFault, ChannelReply, decode_channel_line, decode_outcome, decode_reply_line,
+    encode_channel_fault, encode_channel_message, encode_hello_reply, encode_outcome,
+    encode_request,
+};
+pub use facts::{
+    Arming, Basis, BenchFact, BenchState, BenchesFacts, CapabilityLevel, Choice, DeviceFact,
+    DiagnosticFact, DiagnosticScope, DiagnosticsFacts, DocumentState, EndState, Evidence, Fact,
+    Facts, Frame, Freshness, Halt, PackFact, PackPlace, PacksFacts, PersonLineKind, PersonQuestion,
+    PlanFacts, PreflightProblem, ProfileFact, ProfilesFacts, RecordEntry, RecordFacts, RecordTest,
+    RecordsFacts, RunFacts, RunSelection, RunStarted, SafeVia, Severity, StateFacts, TestEntry,
+    TestFile, TestFileTests, TestsFacts, Text, TimeLeft, Unreadable, VerdictCount, Word, performed,
+};
+pub use mcp::{
+    INSTRUCTIONS, SERVER_NAME, ServerFault, channel_closed_result, check_mcp_id, initialize,
+    operation_of_tool_call, tool_call_fault, tool_list, tool_result,
+};
 
 /// The server's argument before the ticket's absolute path (6.1): `--ticket <path>`.
 pub const TICKET_ARG: &str = "--ticket";
@@ -18,6 +57,13 @@ pub const TICKET_VERSION: u32 = 1;
 pub const CHANNEL_PROTOCOL: u32 = 1;
 /// One channel line without its LF (6.3): the line bound of `hbs_rpc::MAX_LINE_BYTES`.
 pub const CHANNEL_LINE_BYTES: usize = 256 * 1024;
+/// One MCP line the server writes to the agent, without its LF (6.5): contract 41's frame
+/// bound, the number of `hbs_rpc::MAX_LINE_BYTES`. A tool result carries the app's result
+/// escaped, so its line is longer than the channel line it came on.
+pub const MCP_LINE_BYTES: usize = 256 * 1024;
+/// The longest MCP request id the server takes, as the JSON text it was received as (6.5). A
+/// `tools/call` with a longer id is refused before it reaches the app ([`check_mcp_id`]).
+pub const MCP_ID_BYTES: usize = 256;
 /// The pipe name before its random part (6.2, 6.3).
 pub const PIPE_PREFIX: &str = r"\\.\pipe\hbstudio-operate-";
 /// The lowercase hex digits of the pipe name's random part.
@@ -351,6 +397,33 @@ pub struct BenchStart {
     pub debug: bool,
 }
 
+/// A closed table of spellings, in the order of the tool's `enum` (3, `tools/list`).
+macro_rules! spelled {
+    ($kind:ident { $($variant:ident => $spelling:literal),+ $(,)? }) => {
+        impl $kind {
+            /// Every value, in the order of the tool's `enum`.
+            pub const ALL: &'static [$kind] = &[$($kind::$variant),+];
+            /// The spellings, in the same order.
+            pub const SPELLINGS: &'static [&'static str] = &[$($spelling),+];
+
+            /// The spelling.
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $($kind::$variant => $spelling,)+
+                }
+            }
+
+            /// The value of a spelling; `None` for every other text.
+            pub fn parse(text: &str) -> Option<$kind> {
+                match text {
+                    $($spelling => Some($kind::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
 /// `export_record`'s `format`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecordFormat {
@@ -358,6 +431,12 @@ pub enum RecordFormat {
     Csv,
     Lines,
 }
+
+spelled!(RecordFormat {
+    Junit => "junit",
+    Csv => "csv",
+    Lines => "lines",
+});
 
 /// `set_setting`'s `key`: the look settings only (ADR 0045 B, 10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -367,6 +446,13 @@ pub enum LookSetting {
     ContentFontSize,
     Language,
 }
+
+spelled!(LookSetting {
+    ThemeMode => "theme_mode",
+    UiFontSize => "ui_font_size",
+    ContentFontSize => "content_font_size",
+    Language => "language",
+});
 
 /// `set_setting`'s `value`: a text or an integer, as the key takes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -382,6 +468,11 @@ pub enum RunTargetChoice {
     Bench,
 }
 
+spelled!(RunTargetChoice {
+    Simulated => "simulated",
+    Bench => "bench",
+});
+
 /// `debug_control`'s `action`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DebugAction {
@@ -390,6 +481,13 @@ pub enum DebugAction {
     StepIn,
     StepOut,
 }
+
+spelled!(DebugAction {
+    Continue => "continue",
+    StepOver => "step_over",
+    StepIn => "step_in",
+    StepOut => "step_out",
+});
 
 /// One operation with its typed arguments: what `tools/call` and `operate.request` carry
 /// (3, 6.4, 6.5). A path is the project path as given, or the absolute path the table allows;
@@ -574,6 +672,21 @@ pub enum Approval {
 }
 
 impl Approval {
+    /// The four approvals, in the order of 6.4.
+    pub const ALL: [Approval; 4] = [
+        Approval::None,
+        Approval::Asked,
+        Approval::KindAllowed,
+        Approval::WithoutApproval,
+    ];
+
+    /// The approval of a spelling; `None` for every other text.
+    pub fn parse(text: &str) -> Option<Approval> {
+        Approval::ALL
+            .into_iter()
+            .find(|approval| approval.as_str() == text)
+    }
+
     /// The spelling of `approval`.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -607,6 +720,22 @@ pub enum Refusal {
 }
 
 impl Refusal {
+    /// The five refusals, in the order of 6.4.
+    pub const ALL: [Refusal; 5] = [
+        Refusal::Person,
+        Refusal::TurnCancelled,
+        Refusal::NoTurn,
+        Refusal::Busy,
+        Refusal::ConversationClosed,
+    ];
+
+    /// The refusal of a spelling; `None` for every other text.
+    pub fn parse(text: &str) -> Option<Refusal> {
+        Refusal::ALL
+            .into_iter()
+            .find(|refusal| refusal.as_str() == text)
+    }
+
     /// The spelling of `by`.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -698,6 +827,13 @@ impl OutcomeKind {
         OutcomeKind::ChannelClosed,
     ];
 
+    /// The kind of a spelling; `None` for every other text.
+    pub fn parse(text: &str) -> Option<OutcomeKind> {
+        OutcomeKind::ALL
+            .into_iter()
+            .find(|kind| kind.as_str() == text)
+    }
+
     /// The spelling of `outcome`.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -736,9 +872,29 @@ pub struct Hello {
     pub server_version: String,
 }
 
-/// The JSON-RPC id of an `operate.request`, as the server wrote it (`"op:<n>"`, 6.3).
+/// The JSON-RPC id of a channel request, as the server wrote it (`"op:<n>"`, 6.3: from
+/// `"op:1"`, one up for each request). The codecs read and write only that form: `op:` and a
+/// decimal number from 1 without leading zeros that fits 64 bits.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RequestId(pub String);
+
+impl RequestId {
+    /// The id of the `n`th request of a channel (`n` from 1; the greeting is the first).
+    pub fn nth(n: std::num::NonZeroU64) -> RequestId {
+        RequestId(format!("op:{n}"))
+    }
+
+    /// Whether the id is of the form the server writes.
+    pub fn is_well_formed(&self) -> bool {
+        let Some(digits) = self.0.strip_prefix("op:") else {
+            return false;
+        };
+        !digits.is_empty()
+            && !digits.starts_with('0')
+            && digits.bytes().all(|byte| byte.is_ascii_digit())
+            && digits.parse::<u64>().is_ok()
+    }
+}
 
 /// One message the app reads from the channel (6.4).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -748,15 +904,31 @@ pub enum ChannelMessage {
     Withdraw { request: RequestId },
 }
 
-/// Why a channel body or an MCP body could not be read or written.
+/// Why a ticket, a channel line or an MCP body could not be read or written. Every variant
+/// names its cause; no value is chosen in place of the one that was wrong.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OperateError {
-    /// The codec of this contract is not written yet (package W of the AIC-C plan).
-    NotInThisStage,
-    /// The JSON is not what the contract holds.
+    /// The JSON is not what the contract holds: no object (or no JSON, or no UTF-8), a key twice
+    /// (`DuplicateKey`), a member missing, a member of the wrong type or of a form its type
+    /// cannot hold (an empty text where a value belongs, a hex text of the wrong length or
+    /// case, an id that is not `op:<n>`), or a typed value that cannot be written so that it
+    /// reads back as itself (`Unencodable`).
     Wire(WireError),
-    /// A tool name the table does not hold (`unknown_tool`, 6.5).
+    /// A member the contract does not hold, by its path from the text's object
+    /// (`arguments.extra`): the inputs are closed (`additionalProperties: false`, 6.2, 6.5).
+    UnknownMember(String),
+    /// A tool name the table does not hold (`unknown_tool`, 6.5), as received.
     UnknownTool(String),
+    /// A channel method this contract does not hold (`method_not_found`, 6.6), as received.
+    UnknownMethod(String),
+    /// A ticket of another version (6.2): the version as read.
+    TicketVersion(u64),
+    /// The text holds this contract's values but not in its one form: the members in the
+    /// table's order, no white space, and for the ticket one line and one LF (6.2). Read from
+    /// the app's own reply, a result in another form could not be carried as its bytes (6.5).
+    NotCanonical,
+    /// One channel line longer than `CHANNEL_LINE_BYTES` without its LF (6.3): its length.
+    LineTooLong { bytes: usize },
 }
 
 impl From<WireError> for OperateError {
@@ -765,49 +937,28 @@ impl From<WireError> for OperateError {
     }
 }
 
-impl Ticket {
-    /// The ticket file's bytes (6.2).
-    pub fn encode(&self) -> Result<Vec<u8>, OperateError> {
-        Err(OperateError::NotInThisStage)
+/// The words in English, the language of the server's fixed text (7): what the server writes
+/// into `data.detail` and its own diagnostics.
+impl std::fmt::Display for OperateError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            OperateError::Wire(error) => write!(f, "{error}"),
+            OperateError::UnknownMember(path) => write!(f, "Unknown member: {path}"),
+            OperateError::UnknownTool(name) => write!(f, "Unknown tool: {name}"),
+            OperateError::UnknownMethod(method) => write!(f, "Unknown method: {method}"),
+            OperateError::TicketVersion(version) => {
+                write!(f, "Unknown ticket version: {version}")
+            }
+            OperateError::NotCanonical => f.write_str("Not in the contract's form"),
+            OperateError::LineTooLong { bytes } => write!(
+                f,
+                "Line too long: {bytes} bytes, the bound is {CHANNEL_LINE_BYTES}"
+            ),
+        }
     }
-
-    /// Reads a ticket file: version, members, the pipe name's and the secret's form.
-    pub fn decode(_bytes: &[u8]) -> Result<Ticket, OperateError> {
-        Err(OperateError::NotInThisStage)
-    }
 }
 
-/// Reads one channel line the server wrote (6.4).
-pub fn decode_channel_line(_line: &[u8]) -> Result<ChannelMessage, OperateError> {
-    Err(OperateError::NotInThisStage)
-}
-
-/// The app's reply line to an `operate.request`.
-pub fn encode_outcome(_id: &RequestId, _outcome: &Outcome) -> Result<String, OperateError> {
-    Err(OperateError::NotInThisStage)
-}
-
-/// The server's request line for an operation read from `tools/call`.
-pub fn encode_request(_id: &RequestId, _operation: &Operation) -> Result<String, OperateError> {
-    Err(OperateError::NotInThisStage)
-}
-
-/// Reads the `name` and `arguments` of an MCP `tools/call` into an operation: an unknown name
-/// is `UnknownTool`, a wrong argument shape is `Wire`.
-pub fn operation_of_tool_call(_params: &str) -> Result<Operation, OperateError> {
-    Err(OperateError::NotInThisStage)
-}
-
-/// The MCP `tools/list` result: the table in its order with each input schema (6.5).
-pub fn tool_list() -> Result<RawJson, OperateError> {
-    Err(OperateError::NotInThisStage)
-}
-
-/// The MCP `tools/call` result of an outcome: its JSON as the one text content, `isError` when
-/// it is not `performed` (6.5).
-pub fn tool_result(_outcome: &Outcome) -> Result<RawJson, OperateError> {
-    Err(OperateError::NotInThisStage)
-}
+impl std::error::Error for OperateError {}
 
 #[cfg(test)]
 mod tests {

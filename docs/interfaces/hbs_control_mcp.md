@@ -5,7 +5,7 @@ AI 에이전트가 실행 중인 앱의 주요 동작을 시키는 길이다. �
 - 크레이트: `hbs_control_mcp`(IO 계층, 라이브러리와 실행 파일 하나). 라이브러리에는 서버 몫(`serve`, 표 읽기)과 앱 쪽 끝(`host`, 파이프를 만들고 받는다)이 있다. 앱 쪽 끝을 쓰는 것은 `hbs_assist`뿐이다.
 - 메시지의 꼴과 전송 필드 이름은 `hbs_wire::operate`에만 있다(설계 11장 규칙 5).
 - 하지 않는 일: 프로세스를 띄우지 않는다. 네트워크를 쓰지 않는다. 엔진, 장비, 모델, UI 크레이트에 닿지 않는다(설계 11장 규칙 8, gate의 `reach`와 `api` 규칙). 승인, 가용성, 가드를 판단하지 않는다: 판단은 모두 앱이 한다. 서버는 MCP와 통로 사이를 옮길 뿐이다.
-- 상태: 골격 병합 대상(꾸러미 AIC-C, 수정 회차 1). 표면과 상수는 진짜이고, 본문이 필요한 자리는 `NotInThisStage`다. 구현은 `D:\hbstudio-wt\coord\packages\AIC-C\plan.md`의 꾸러미가 한다.
+- 상태: 골격 병합 대상(꾸러미 AIC-C, 수정 회차 1). 표면과 상수는 진짜이고, 본문이 필요한 자리는 `NotInThisStage`다. 구현은 `D:\hbstudio-wt\coord\packages\AIC-C\plan.md`의 꾸러미가 한다. `hbs_wire::operate`의 코덱과 사실 짓기는 구현 꾸러미 AIC-W가 채웠다(10절): 그 크레이트에 `NotInThisStage`가 없다. 수정 회차 1이 주도 세션의 판정(W1~W4)대로 `get_run`의 `verdicts`, 3절의 읽기, 7절의 「크기」, 6.5절의 MCP 줄 한도와 요청 id를 적고 지었다.
 
 ## 1. 근거
 
@@ -45,15 +45,15 @@ hbstudio.exe: hbs_assist(통로, 조작 카드, 승인) → hbstudio(조립: 같
 | 동작 | 같은 길 | 인자 | 결과(`facts`) | 쓸 수 없는 이유(예) |
 |---|---|---|---|---|
 | `get_state` | 상태 표시줄, 문서 탭, 벤치 패널, 실행 패널이 읽는 스냅샷(Workspace, Station, Runs) | 없음 | `project`(`{"name"}` 또는 `null`), `documents`(열린 문서 탭의 차례로 `{"path", "unsaved", "saving", "active"}`), `choices`(`dut`, `bench`, `target`: 고른 이름 `{"name"}`, `{"unavailable": 글}`, 또는 고르지 않음 `null`), `bench`(`{"state": 글, "connected"}`: 벤치 축 낱말), `run`(`{"state": 글}`: 실행 상태 낱말), `approval`(`{"without_approval"}`: 설정 11의 지금 값), `turn`(이 대화의 턴 번호) | 없음 |
-| `list_tests` | 탐색의 테스트 행(저장된 바이트 또는 열린 문서) | `file`?(없으면 프로젝트의 테스트 파일 모두) | `files`: `{"path", "basis": "document" \| "saved", "tests": [{"id" \| null, "title", "tags", "line"}], "unreadable"?: 글}`, `truncated` | `열린 폴더 없음`, `프로젝트에 없는 파일 {path}` |
-| `get_diagnostics` | 문제 패널(열린 문서 범위와 프로젝트 범위, ADR 0042). `file`이 없으면 프로젝트 검사(`hbstudio.problems.check_project`)를 돌린다 | `file`? | `scope`(`document` \| `project`), `freshness`(`current` \| `stale`), `diagnostics`: `{"path", "line", "column", "severity": "error" \| "warning" \| "hint" \| "unresolved", "kind", "excerpt"}`, `not_run`: 돌지 않은 층의 글, `truncated` | 그 명령의 이유(`열린 폴더 없음`), `문서가 열려 있지 않음` |
+| `list_tests` | 탐색의 테스트 행(저장된 바이트 또는 열린 문서) | `file`?(없으면 프로젝트의 테스트 파일 모두) | `files`: `{"path", "basis": "document" \| "saved", "tests": [{"id" \| null, "title", "tags", "line"}], "unreadable"?: 글}`, `truncated`. 읽지 못한 파일은 `"tests":[]`와 `unreadable`이다(`tests`는 늘 있다) | `열린 폴더 없음`, `프로젝트에 없는 파일 {path}` |
+| `get_diagnostics` | 문제 패널(열린 문서 범위와 프로젝트 범위, ADR 0042). `file`이 없으면 프로젝트 검사(`hbstudio.problems.check_project`)를 돌린다 | `file`? | `scope`(`document` \| `project`), `freshness`(`current` \| `stale`), `diagnostics`: `{"path", "line", "column", "severity": "error" \| "warning" \| "hint" \| "unresolved", "kind", "excerpt"}`(`line`과 `column`은 1부터, 문제 패널이 보이는 대로), `not_run`: 돌지 않은 층마다 그 글의 목록(모든 층이 돌았으면 빈 목록), `truncated` | 그 명령의 이유(`열린 폴더 없음`), `문서가 열려 있지 않음` |
 | `get_plan` | 단계 보기와 다이어그램의 파생 계획(고른 DUT 프로필) | `file`, `profile`? | `path`, `profile`, `freshness`, `basis`, `plan`(표준 계획 글, 계약 41의 `plan`과 같은 글), `diagnostics` | `DUT 프로필을 고르지 않음`, `문서가 열려 있지 않음` |
-| `get_run` | 실행 패널(`RunsSnapshot`) | 없음 | `run`: `null`(실행이 한 번도 없음) 또는 `{"state": 글, "stage": 글, "file", "selection": {"tests", "tags"}, "profile", "engine_run" \| null, "record" \| null, "position" \| null, "person" \| null, "halt" \| null, "verdicts" \| null, "started_by"}`. `position`은 실행 중 위치의 틀(`{"kind", "title", "line"}`, 바깥부터), `person`은 사람의 물음(`{"line": "ask" \| "operator", "text", "left": {"seconds", "clock": "engine"} \| {"unavailable": 글}}`), `halt`는 디버그 멈춤(`{"state": 글, "line"}`), `verdicts`는 접은 기록의 판정별 수(기록이 없으면 `null`) | 없음 |
-| `list_records` | 결과 패널의 이력(`Runs::read_history`) | `offset`? | `total`, `offset`, `next_offset` \| `null`, `records`(64개까지): `{"id"(실행 폴더 이름), "started_utc", "target", "exit_code" \| null, "complete" \| null, "started_by", "unreadable"?: 글}` | `열린 폴더 없음` |
-| `get_record` | 결과 보기(`open_record`와 접기) | `id`, `offset`? | `id`, `target`, `dut`, `started_utc`, `started_by`, `complete`, `exit_code` \| `null`, `flags`, `tests`(32개까지, `{"title", "id" \| null, "verdict": 낱말, "evidence": [{"line", "value" \| null, "unit" \| null, "origin": 낱말, "interval_ns": [a \| null, b], "clock"}]}`), `end_states`(`{"role", "channel", "state": 낱말}`), `total_tests`, `next_offset` \| `null` | `기록 없음 {id}`, 읽기 오류의 글 |
-| `list_packs` | 팩 관리자(레지스트리와 신뢰 기록의 읽기) | 없음 | `packs`: `{"id", "version", "place": "product" \| "user" \| "project", "state": 낱말, "levels": [{"capability", "level": 낱말}]}`, `problems`: 글 | 레지스트리를 읽지 못한 이유 |
+| `get_run` | 실행 패널(`RunsSnapshot`) | 없음 | `run`: `null`(실행이 한 번도 없음) 또는 `{"state": 글, "stage": 글, "file", "selection": {"tests", "tags"}, "profile", "engine_run" \| null, "record" \| null, "position" \| null, "person" \| null, "halt" \| null, "verdicts" \| null, "started_by"}`. `position`은 실행 중 위치의 틀(`{"kind", "title", "line"}`, 바깥부터), `person`은 사람의 물음(`{"line": "ask" \| "operator", "text", "left": {"seconds", "clock": "engine"} \| {"unavailable": 글}}`), `halt`는 디버그 멈춤(`{"state": 글, "line"}`), `verdicts`는 접은 기록의 판정별 수 `[{"verdict": 낱말, "count": n}]`이다: 단위는 결과 패널의 판정별 수(`hbs_runs::verdict_counts_in`, 이유가 다른 판정은 다른 낱말), 차례는 판정 축의 차례, 수가 0인 판정은 쓰지 않는다(테스트가 없는 기록은 빈 목록), 기록이 없으면 `null`이다(판정 AIC-W 수정 회차 1의 W1). `left.seconds`는 남은 시간을 내린 정수 초다. 위치가 없으면 `position`은 `null`이고 틀이 없는 위치(`[]`)는 쓰지 않는다. `selection`의 두 목록은 실행이 받은 그대로다(둘 다 비면 모든 테스트) | 없음 |
+| `list_records` | 결과 패널의 이력(`Runs::read_history`) | `offset`? | `total`, `offset`, `next_offset` \| `null`, `records`(64개까지): `{"id"(실행 폴더 이름), "started_utc", "target", "exit_code" \| null, "complete" \| null, "started_by", "unreadable"?: 글}`. 읽지 못한 기록에서 모르는 `started_utc`, `target`, `started_by`는 7절의 `{"unavailable": 글}` 또는 `{"unknown": 글}`이다(`started_by`의 `null`은 "AI 조작이 시작하지 않음"이라 모름에 쓰지 않는다) | `열린 폴더 없음` |
+| `get_record` | 결과 보기(`open_record`와 접기) | `id`, `offset`? | `id`, `target`, `dut`, `started_utc`, `started_by`, `complete`, `exit_code` \| `null`, `flags`(머리의 `flags` 철자 목록), `tests`(32개까지, `{"title", "id" \| null, "verdict": 낱말, "evidence": [{"line", "value" \| null, "unit" \| null, "origin": 낱말, "interval_ns": [a \| null, b], "clock"}]}`. `value`와 `unit`은 빈 글이 아닌 글이거나 `null`), `end_states`(`{"role", "channel", "state": 낱말}`), `total_tests`, `next_offset` \| `null` | `기록 없음 {id}`, 읽기 오류의 글 |
+| `list_packs` | 팩 관리자(레지스트리와 신뢰 기록의 읽기) | 없음 | `packs`: `{"id", "version", "place": "product" \| "user" \| "project", "state": 낱말, "levels": [{"capability", "level": 낱말}]}`, `problems`: 문제마다 그 글의 목록(문제가 없으면 빈 목록) | 레지스트리를 읽지 못한 이유 |
 | `list_profiles` | 상태 표시줄의 DUT 고르기 목록 | 없음 | `profiles`: `{"name", "path", "extends": [이름]}`, `unreadable`: `{"path", "reason": 글}` | `열린 폴더 없음` |
-| `list_benches` | 상태 표시줄의 벤치 고르기 목록 | 없음 | `benches`: `{"name", "path", "devices": [{"name", "type", "driver"}]}`, `unreadable`. 주소, 시리얼, 신원, 배선 표는 싣지 않는다(설계 9장의 가림) | `열린 폴더 없음` |
+| `list_benches` | 상태 표시줄의 벤치 고르기 목록 | 없음 | `benches`: `{"name", "path", "devices": [{"name", "type", "driver"}]}`, `unreadable`(`list_profiles`와 같은 `{"path", "reason": 글}`의 목록). 주소, 시리얼, 신원, 배선 표는 싣지 않는다(설계 9장의 가림) | `열린 폴더 없음` |
 
 ### 3.2 바꿈 (카드)
 
@@ -241,6 +241,7 @@ AI가 시작하는 실행(`start_simulation`, `start_bench_run`, `replay_plan`)�
 - 악수가 실패하면(`-32020`, `-32021`) 그 뒤의 요청은 계약 41처럼 `-32010 initialize_incomplete`다(`ticket-unavailable.operate`).
 - `tools/list`는 3절의 표 차례로 도구 서른다섯을 준다: `name`, `description`(영어 한 문장, 등급과 승인을 말한다), `inputSchema`(JSON Schema 객체, `additionalProperties: false`). 손 기준은 [`fixtures/s10/control/look.operate`](../../fixtures/s10/control/look.operate)의 `tools/list` 답이다. 목록은 그 순간의 가용성을 보지 않는다: 쓸 수 없는 동작도 있고, 부르면 이유를 받는다.
 - `tools/call`은 `name`과 `arguments`를 받는다. 서버는 이름과 인자의 꼴만 본다(`hbs_wire::operate::Operation`으로 읽는다). 모르는 이름은 `-32602 unknown_tool`, 꼴이 틀리면 `-32602 invalid_params`이고 앱에 닿지 않는다. 읽히면 `operate.request`를 보내고 그 답을 기다려, `{"content":[{"type":"text","text":"<결과 객체의 JSON>"}],"isError":<performed가 아니면 true>}`로 돌려준다. 그 글은 앱이 보낸 `result`의 바이트 그대로다(다시 쓰지 않는다). 서버가 앱에 보내는 `arguments`는 읽은 `Operation`을 다시 쓴 것이다: 표의 멤버 차례, 없는 선택 멤버는 쓰지 않음, `debug`는 참일 때만.
+- **MCP 줄의 한도와 요청 id**(판정 AIC-W 수정 회차 1의 W4). 서버가 에이전트에게 쓰는 줄도 `hbs_rpc::MAX_LINE_BYTES`(`hbs_wire::operate::MCP_LINE_BYTES`, LF 뺌) 안이다. 도구 결과는 앱의 결과 글을 이스케이프해 실으므로 통로 줄이 한도 안이어도 더 길다: 결과 짓기의 쪽 줄임이 그 MCP 답 줄도 한도 안에 들게 한다(7절의 「크기」). MCP 요청 id는 받은 JSON 글의 길이가 `MCP_ID_BYTES`(256바이트) 이하다. 더 긴 id의 `tools/call`은 서버가 앱에 보내기 전에 거부하고 조작은 일어나지 않는다: `-32600 request_id_limit`, `data.detail`은 원인의 영어 글(`The request id is <n> bytes of JSON; the bound is 256 bytes`), 답의 id는 `null`이다(계약 41이 받지 않는 id에 답하는 꼴). 짝은 `hbs_wire::operate::check_mcp_id`와 `ServerFault::RequestIdTooLong`이고 거부는 서버(꾸러미 M)가 한다.
 - 통로가 끝났으면(파이프 EOF, 쓰기 실패) 그 뒤의 `tools/call`은 앱에 닿지 않고 서버가 지은 `isError` 결과다: `{"outcome":"channel_closed","reason":{"en":"The operation channel of this conversation is closed","ko":"이 대화의 조작 통로가 닫힘"}}`(`OutcomeKind::ChannelClosed`, `channel-closed.operate`). 서버는 다시 붙지 않는다. stdin이 끝나면 서버도 끝난다.
 - 에이전트가 진행 중인 `tools/call`을 `notifications/cancelled`(`requestId`)로 취소하면 서버가 그 `operate.request`의 `operate.withdraw`를 보내고, 그 MCP 요청에는 답하지 않는다(MCP의 취소 규칙). 늦게 온 앱의 답은 버린다(`withdrawn.operate`). 이미 답한 요청의 취소와 모르는 id의 취소는 버린다.
 
@@ -250,6 +251,7 @@ AI가 시작하는 실행(`start_simulation`, `start_bench_run`, `replay_plan`)�
 |---|---|---|
 | -32602 | MCP, 통로 | `unknown_tool`, `invalid_params` |
 | -32601 | MCP, 통로 | `method_not_found` |
+| -32600 | MCP | `request_id_limit`: `tools/call`의 id가 JSON으로 256바이트를 넘음(`data.detail`에 원인, 답의 id는 `null`). 앱에 닿지 않는다(6.5절) |
 | -32010 | MCP | 초기화 순서 또는 중복(`initialize_incomplete`, `initialize_repeated`, 계약 41과 같다) |
 | -32011 | MCP, 통로 | 겹친 객체 키 |
 | -32013 | MCP, 통로 | 요청 프레임 한도 |
@@ -264,11 +266,15 @@ AI가 시작하는 실행(`start_simulation`, `start_bench_run`, `replay_plan`)�
 
 - **언어.** 서버가 쓰는 고정 글(도구 설명, `instructions`, 오류와 결과의 철자)은 영어다. 에이전트에게 쓰는 글이기 때문이다(FX-AI의 사본 첫 줄과 같다). 화면이 보이는 글(「쓸 수 없음(이유)」의 이유, 상태 낱말, 거부 글)은 두 언어의 짝 `{"en": …, "ko": …}`으로 그대로 돌려준다. 화면 언어 하나만 고르지 않는다.
 - **낱말.** 상태 낱말은 짝에 그 기록·프로토콜 철자를 더한다: `{"spelling": "passed", "en": "Passed", "ko": "통과"}`. 철자가 없는 낱말(실행 상태 같은 것)은 짝만이다. 이 판이 모르는 철자는 `spelling`에 원문 그대로이고 짝은 「이 버전이 모르는 값 {철자}」다(FB-2).
+- **글의 목록.** 3절이 늘 있는 멤버에 "글"을 적은 목록(`get_diagnostics`의 `not_run`, `list_packs`의 `problems`)은 두 언어 짝의 목록이고, 없으면 빈 목록이다.
 - **모르는 것.** 모르는 값은 0, `false`, 빈 글, 통과로 채우지 않는다. 표가 `null`을 적은 자리(없음이 뜻인 자리)만 `null`이다. 그 밖의 모르는 값은 `{"unavailable": 글}`(쓸 수 없음) 또는 `{"unknown": 글}`(알 수 없음)이다.
 - **시각.** 시각과 길이에는 시계 이름이 붙는다(`clock`: `engine`, `virtual`, `adapter`, `device`). 벽시계 UTC는 기록의 시작 시각(`started_utc`)뿐이다(ux 3절).
 - **단계와 원천.** 실행과 기록의 사실에는 단계 낱말(`stage`: `시뮬레이션 실행` / `벤치 실행`)과 역할의 원천이 붙는다. 시뮬레이션 통과를 벤치 통과로 말하지 않는다.
 - **가림.** 벤치 파일의 주소, 시리얼, 장비 신원, 배선, 호스트 이름은 어떤 사실에도 싣지 않는다(설계 9장, AST-8과 같은 규칙). 탐색이 찾은 것도 그렇다(`bench_discover`는 수만 돌려준다). 프로젝트 밖의 절대 경로도 싣지 않는다(3절의 경로).
-- **크기.** 목록은 쪽으로 준다(`offset`, `next_offset`). 결과 객체 한 줄이 한도(6.3절)를 넘으면 그 쪽을 줄이고 `truncated`가 참이다. 자르고 아무 말 없이 두지 않는다.
+- **크기.** 결과는 두 줄에 실린다: 앱의 답 줄(통로, 6.3절의 `CHANNEL_LINE_BYTES`, id는 가장 긴 `op:<n>`으로 잰다)과 서버의 MCP 답 줄(결과 글을 이스케이프해 실은 줄, 6.5절의 `MCP_LINE_BYTES`, id의 몫은 `MCP_ID_BYTES`로 잰다). 둘 가운데 하나라도 한도를 넘으면 목록을 앞에서부터 든 만큼으로 줄이고 그것을 말한다. 자르고 아무 말 없이 두지 않는다(판정 AIC-W 수정 회차 1의 W3, W4).
+  - 쪽으로 주는 결과(`offset`·`next_offset`이 있는 `list_records`, `get_record`)는 더 짧은 쪽과 그 `next_offset`(빠진 첫 항목)으로 말한다. `truncated`는 없다.
+  - 쪽이 없는 결과(`list_tests`, `get_diagnostics`)는 `truncated`가 참이다. `list_tests`는 테스트 하나를 한 항목으로, 테스트가 없는 파일과 읽지 못한 파일을 한 항목으로 센다(파일의 차례대로, 자른 자리의 파일은 앞의 테스트만).
+  - 줄일 목록이 없는 결과가 넘거나, 항목이 하나도 없는 목록도 넘으면 그 결과를 쓰지 않는다(`hbs_wire::operate::performed`의 `LineTooLong`).
 
 ## 8. 기록에서 시작한 쪽
 
@@ -324,6 +330,7 @@ AI가 시작하는 실행(`start_simulation`, `start_bench_run`, `replay_plan`)�
   - `every_card_line_reads_one_way_and_says_what_the_app_answers`: `! card` 줄이 두 축의 낱말이고, 카드의 번호와 차례, 승인이 바뀌지 않음, 끝 뒤에 줄이 없음, 끝과 다음 `p<` 답이 같은 결과·이유·승인을 말함.
   - `the_ticket_is_a_version_a_pipe_name_and_a_secret`: 표의 꼴, 인사의 비밀이 표의 것(`ticket-refused` 말고). 인사가 없는 파일은 `ticket-unavailable`과 `hello-required` 둘뿐.
   - `the_agent_started_record_and_start_carry_one_started_by`: 기록의 본문이 원천 기록과 같고 머리에 멤버 하나만 더하고, 시작의 마지막 멤버가 같은 값.
+- 시험(구현 꾸러미 AIC-W): `hbs_wire`의 `tests/operate/`가 코덱을 이 대화록으로 본다. 표의 읽기와 쓰기, 모든 `p>` 줄의 읽기와 같은 바이트의 쓰기, 손 값으로 쓴 앱의 답과 모든 `p<` 줄의 서버 쪽 읽기(결과 다섯, 거부의 `by` 다섯, -32030, -32031, -32032), `look.operate`의 도구 목록과 악수, 모든 `tools/call`이 손 기준의 요청이나 오류(`unknown_tool`, `invalid_params`)가 됨, 모든 도구 결과의 글이 앱의 결과 바이트이고 `channel_closed`가 서버의 것임, 수행한 답 열하나의 사실을 손 입력으로 지음, `get_run`의 손 사례(판정 여럿, 하나, 기록 없음, 실행 없음), 줄 한도의 쪽 줄임(통로 줄과 이스케이프 뒤의 MCP 답 줄), 256바이트와 257바이트의 MCP id(`hbs_wire.md`의 「AI 조작」).
 - 서버의 바이트는 구현 꾸러미가 이 대화록으로 시험하고(계획의 꾸러미 M), 앱 쪽 끝과 카드의 차례는 A가, 조립의 같은 길은 P가 본다.
 
 ## 10. 골격과 크레이트
@@ -350,7 +357,7 @@ pub mod host {
 // 본문이 필요한 자리는 NotInThisStage(ArgsError, TicketError, ServeError, ChannelError의 갈래)
 ```
 
-- `hbs_wire::operate`: 상수(`TICKET_ARG`, `TICKET_VERSION`, `CHANNEL_PROTOCOL`, `CHANNEL_LINE_BYTES`, `PIPE_PREFIX`, `PIPE_HEX_LEN`, `SECRET_HEX_LEN`, `RECORD_PAGE`, `TEST_PAGE`, `TOOL_COUNT`(35), `METHOD_HELLO`, `METHOD_REQUEST`, `METHOD_WITHDRAW`), `Grade`, `OperationSpec`과 `OPERATIONS`(3절의 표: 이름, 등급, 영어 설명, 차례), `spec_named`, `Operation`(동작과 타입 있는 인자: `SimulationStart`, `BenchStart`, `RecordFormat`, `LookSetting`, `SettingInput`, `RunTargetChoice`, `DebugAction`), `Words`, `Approval`, `Refusal`, `Outcome`, `OutcomeKind`, `Ticket`, `Hello`, `RequestId`, `ChannelMessage`, `OperateError`, 코덱 함수(`Ticket::encode`·`decode`, `decode_channel_line`, `encode_outcome`, `encode_request`, `operation_of_tool_call`, `tool_list`, `tool_result`: 골격). 표 상수와 `Operation::name`·`grade`, `Outcome::kind`, `OutcomeKind::as_str`는 진짜다. 소스 안 시험이 서른다섯 갈래 모두의 대응(갈래 → 행의 이름과 등급, 손으로 쓴 표와 견줌)을 보고, 이 크레이트의 시험이 표가 손 기준의 도구 목록과 같은지 본다.
+- `hbs_wire::operate`: 상수(`TICKET_ARG`, `TICKET_VERSION`, `CHANNEL_PROTOCOL`, `CHANNEL_LINE_BYTES`, `PIPE_PREFIX`, `PIPE_HEX_LEN`, `SECRET_HEX_LEN`, `RECORD_PAGE`, `TEST_PAGE`, `TOOL_COUNT`(35), `METHOD_HELLO`, `METHOD_REQUEST`, `METHOD_WITHDRAW`), `Grade`, `OperationSpec`과 `OPERATIONS`(3절의 표: 이름, 등급, 영어 설명, 차례), `spec_named`, `Operation`(동작과 타입 있는 인자: `SimulationStart`, `BenchStart`, `RecordFormat`, `LookSetting`, `SettingInput`, `RunTargetChoice`, `DebugAction`), `Words`, `Approval`, `Refusal`, `Outcome`, `OutcomeKind`, `Ticket`, `Hello`, `RequestId`, `ChannelMessage`, `OperateError`, 코덱 함수(`Ticket::encode`·`decode`, `decode_channel_line`, `encode_outcome`, `encode_request`, `operation_of_tool_call`, `tool_list`, `tool_result`). 표 상수와 `Operation::name`·`grade`, `Outcome::kind`, `OutcomeKind::as_str`는 계약 꾸러미가 넣었다. 소스 안 시험이 서른다섯 갈래 모두의 대응(갈래 → 행의 이름과 등급, 손으로 쓴 표와 견줌)을 보고, 이 크레이트의 시험이 표가 손 기준의 도구 목록과 같은지 본다. 코덱은 구현 꾸러미 AIC-W가 채웠고, 서버와 앱이 통로의 줄을 모두 이 모듈로 쓰고 읽도록 짝을 더했다: `encode_channel_message`(인사, 요청, 철회), `encode_hello_reply`, `encode_channel_fault`와 `ChannelFault`(첫 메시지의 거부 셋), `decode_reply_line`과 `ChannelReply`, `decode_outcome`, `initialize`, `channel_closed_result`, `ServerFault`, `tool_call_fault`, `check_mcp_id`, `SERVER_NAME`, `INSTRUCTIONS`, `MCP_LINE_BYTES`, `MCP_ID_BYTES`, 그리고 사실 짓기 `Facts`(서른다섯 동작 모두)와 `performed`(3절의 결과 칸, 7절의 꼴, 두 줄의 한도에 맞춘 쪽 줄임). 표면과 읽기는 `hbs_wire.md`의 「AI 조작」이다.
 - `hbs_record::started_by`: `StartedBy`, `AgentApproval`과 그 철자(진짜). 머리의 멤버(`Header::started_by`)는 구현 꾸러미 R이 더한다: 지금 더하면 `Header`를 구조체 식으로 짓는 범위 밖의 자리(`hbs_cli`의 `src/output.rs`·`src/run.rs`·`tests/fx_start`, `hbs_record`의 `src/fixtures`·`tests/builders`, `hbs_wire`의 `src/line_read.rs`·`tests/generated`)가 깨진다.
 - `hbs_agent`: `OPERATE_SERVER_NAME`, `OpenControl`, `Conversation::open_with_control`(골격), `OpenFailure::Control`.
 - `hbs_assist::operate`: 카드와 승인의 표면(`hbs_assist.md`의 「AI 조작」): `CardState`(상태 축의 갈래 전부), `CardWait`(`Arming`, `BenchRun`, `PreRun`, `Wizard`), `NewFileProposal`, `OperateSnapshot`(공개 필드 전부: `channel`, `cards`, `dropped`, `without_approval`, `allowed`), `OperateEvent`(`Check`, `Perform`, `Ended`), `OperateError`. `Assist`의 메서드 `card_available`, `answer_card`, `card_waits`, `card_resumes`, `finish_operation`, `set_operations_without_approval`, `revoke_allowed`, `propose_new_file`(골격).
