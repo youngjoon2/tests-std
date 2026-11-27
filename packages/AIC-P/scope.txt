@@ -1,4 +1,4 @@
-# AIC-P: assembly, the same path as the person's commands (AI operation channel, wave 4, G). Separate review
+# AIC-P: assembly, the same path as the person's commands (AI operation channel, wave 4, G). Separate review. Round 2: hbs_assist::operate re-exports (pub use only)
 base 0bfa3cdae2f1c8e3b905022d69e63e0cf342e7b5
 path crates/hbstudio/src/**
 path crates/hbstudio/tests/**
@@ -9,6 +9,7 @@ path crates/hbs_view_bench/tests/**
 path crates/hbs_view_dut/src/**
 path crates/hbs_view_dut/tests/**
 path crates/hbs_assist/src/peer.rs
+path crates/hbs_assist/src/operate.rs
 path docs/interfaces/hbstudio.md
 path docs/interfaces/hbs_view_run.md
 path docs/interfaces/hbs_view_bench.md
