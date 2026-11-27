@@ -1071,3 +1071,10 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | 검토 F2: 모르는 철자 행의 Info 아이콘을 시험이 보지 않음 | 받는다(경미) | AIC-R2 |
 | 검토 C1~C4 | 보고의 R1~R4와 같다. 위 판정대로(C1·C3 글은 AIC-DOC, C2·C4는 AIC-P) | AIC-P, AIC-DOC |
 | 검토 확인하지 못한 것: 벤치 세션 실행과 모델의 디버그 시작의 시작한 쪽 | AIC-P의 앱 시험에 벤치 실행의 시작한 쪽을 넣는다 | AIC-P |
+
+### AIC-M2 (2026-11-28)
+
+| 항목 | 판정 | 꾸러미 |
+|---|---|---|
+| 보고(9fb7dc08) | 검토 F1(Authorization을 dev 의존으로, `dependencies.md`의 판정 전 글), F2(파이프의 끝인 오류 표 109·232·233, 앱 쪽 쓰기와 인사 답의 끝이 `Ended(Closed)`, 그 밖은 `Io`), F3(`initialize`가 인사의 답보다 먼저인 세 길을 사건으로 촉발하는 시험) 모두 고침. `Cargo.lock` 바뀜 없음. M의 검토를 받은 꾸러미의 후속이라 별도 검토를 다시 띄우지 않는다(ADR 0026). 받는다 | - |
+| 요청 1: 계약 59의 10절 의존 줄(Authorization은 dev, Cryptography를 더함), 9절의 M 시험 줄(손 기준 여섯, 새 시험 다섯), 10절의 `reply` 끝의 뜻 | AIC-P가 고친다(AIC-A는 이미 돌고 있다) | AIC-P |
