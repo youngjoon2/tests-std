@@ -17,6 +17,7 @@
 )]
 
 mod args;
+mod bb_fn;
 mod fx_cli2;
 
 mod bench_run;

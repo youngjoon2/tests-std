@@ -415,6 +415,13 @@ fn error_message(error: &CliError) -> String {
 /// input stays open (no JSON, no UTF-8, over its bound, a reply nothing asked for, a message of
 /// no protocol) is `protocol_fault`. The diagnostic line names the same fault with its transport
 /// text ("Transport message: …").
+/// Whether a control loss ends the engine mode as `Errored` (2, `hbs_cli.md` 22.4): a write that
+/// failed, and a fault of the channel (`protocol_fault`, BB-X-1). The end of the input and an
+/// expired heartbeat end it as `Closed` (0), as before.
+fn errs(loss: ControlLoss) -> bool {
+    matches!(loss, ControlLoss::OutputFailed | ControlLoss::ProtocolFault)
+}
+
 fn control_loss(event: &Event) -> ControlLoss {
     match event {
         Event::Fault(error) | Event::Ended(hbs_rpc::EndReason::Fault(error)) => match error.kind {
@@ -635,7 +642,9 @@ fn serve(
     let mut active: Option<Active> = None;
     let mut last_heartbeat = Instant::now();
     let mut lost: Option<ControlLoss> = None;
-    let mut output_failed = false;
+    // A loss that ends the engine as `Errored`: once one was met, a later loss does not end it
+    // as `Closed`.
+    let mut errored = false;
     let mut last_receipt = None;
     let mut run_first = false;
     loop {
@@ -659,7 +668,7 @@ fn serve(
             if let Some(receipt) = last_receipt {
                 let _closed = finish_output(&server, receipt);
             }
-            return Ok(if output_failed {
+            return Ok(if errored {
                 EngineCode::Errored
             } else {
                 EngineCode::Closed
@@ -1175,7 +1184,7 @@ fn serve(
             }
             Ready::Control(Some(Event::Ended(reason))) => {
                 let loss = control_loss(&Event::Ended(reason));
-                output_failed |= loss == ControlLoss::OutputFailed;
+                errored |= errs(loss);
                 lost = Some(loss);
                 if let Some(active) = &active {
                     active.bridge.signal(Signal::Lost(loss));
@@ -1232,7 +1241,7 @@ fn serve(
                     ),
                 );
                 let loss = control_loss(&event);
-                output_failed |= loss == ControlLoss::OutputFailed;
+                errored |= errs(loss);
                 lost = Some(loss);
                 if let Some(active) = &active {
                     active.bridge.signal(Signal::Lost(loss));
@@ -1358,7 +1367,7 @@ fn serve(
                 Err(error) => {
                     crate::text::say(err, &error_message(&error));
                     lost = Some(ControlLoss::OutputFailed);
-                    output_failed = true;
+                    errored = true;
                     if let Some(active) = &active {
                         active
                             .bridge

@@ -243,8 +243,12 @@ fn main() -> ExitCode {
             let result = hbs_cli::export_record(&folder, format, &mut out);
             return match result {
                 Ok(None) => ExitCode::SUCCESS,
-                Ok(Some(torn)) => {
+                Ok(Some(hbs_cli::Incomplete::Torn(torn))) => {
                     tell(&[&hbs_cli::torn_note(&folder, &torn)]);
+                    ExitCode::SUCCESS
+                }
+                Ok(Some(hbs_cli::Incomplete::NoTail { last })) => {
+                    tell(&[&hbs_cli::no_tail_note(&folder, last)]);
                     ExitCode::SUCCESS
                 }
                 Err(error) => {

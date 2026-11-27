@@ -132,11 +132,13 @@ fn finished(connection: &Connection, events: &mut Events, stderr: &mut Vec<u8>) 
 
 /// A run of `pass.hbt` on `board_a` through the engine mode against the replay peer with
 /// `script`, started as `c_stop.transcript` starts it; `act` runs at the peer's ready mark.
-/// The engine's stderr, the reported finish (none when the control was lost) and the run folder.
+/// The engine's stderr, the reported finish (none when the control was lost) and the run folder;
+/// the engine ends with `exit`.
 fn peer_run(
     script: &str,
     act: &dyn Fn(&mut Connection, &str),
     wait_finish: bool,
+    exit: i64,
 ) -> (Vec<u8>, Option<c::Finished>, std::path::PathBuf) {
     support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
@@ -186,7 +188,7 @@ fn peer_run(
     assert!(
         matches!(
             reaped,
-            hbs_rpc::Reaped::Exited(hbs_rpc::Exit { code: Some(0) })
+            hbs_rpc::Reaped::Exited(hbs_rpc::Exit { code: Some(code) }) if code == exit
         ),
         "{reaped:?}: {}",
         String::from_utf8_lossy(&stderr)
@@ -223,7 +225,7 @@ fn a_second_run_stop_of_the_engine_mode_records_both_stops_and_folds_aborted() {
         stop(connection, run);
         stop(connection, run);
     };
-    let (_, done, folder) = peer_run(CANCEL, &twice, true);
+    let (_, done, folder) = peer_run(CANCEL, &twice, true, 0);
     let done = done.unwrap();
     assert!(done.complete);
     assert_eq!(done.exit_code, 2);
@@ -249,6 +251,8 @@ fn a_second_run_stop_of_the_engine_mode_records_both_stops_and_folds_aborted() {
 /// FR-FNB-13: a reply nothing asked for, written on the control input while it stays open, is a
 /// control loss of its own: `protocol_fault`, not `eof`. The diagnostic line names the same fault
 /// with its transport text. Before the fix the record said `eof` though the input was open.
+/// The engine, its control lost to the channel's fault, ends with 2 after the run (BB-FN,
+/// BB-X-1: before that it ended with 0).
 #[test]
 fn a_wrong_control_line_is_recorded_as_a_protocol_fault() {
     if support::supervised("fx_stop::a_wrong_control_line_is_recorded_as_a_protocol_fault") {
@@ -262,7 +266,7 @@ fn a_wrong_control_line_is_recorded_as_a_protocol_fault() {
             )
             .unwrap();
     };
-    let (stderr, _, folder) = peer_run(CANCEL, &wrong, false);
+    let (stderr, _, folder) = peer_run(CANCEL, &wrong, false, 2);
     let record = hbs_run_store::read_run(&folder).unwrap();
     let losses: Vec<_> = record
         .events
