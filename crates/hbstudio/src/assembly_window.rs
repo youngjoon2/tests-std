@@ -276,6 +276,8 @@ impl Assembly {
         subscriptions.extend(self.register_run_events(cx));
         subscriptions.extend(self.stage5_events(&shell, cx));
         subscriptions.extend(self.assist_events(cx));
+        // After the conversation's own: an operation's card is answered on the person's path.
+        subscriptions.extend(self.operate_events(cx));
         subscriptions.extend(self.remembered_choice_events(&shell, cx));
         self._subscriptions.extend(subscriptions);
         self.shell = Some(shell);
@@ -337,7 +339,10 @@ impl Assembly {
             let Some(path) = restore.queue.pop_front() else {
                 break;
             };
-            if self.open(&path, NavTarget::Start, Purpose::Session(path.clone()), cx) {
+            if self
+                .open(&path, NavTarget::Start, Purpose::Session(path.clone()), cx)
+                .is_ok()
+            {
                 return;
             }
         }

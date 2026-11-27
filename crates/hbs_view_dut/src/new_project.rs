@@ -358,6 +358,36 @@ impl NewProjectWizard {
         w.offer_all(cx);
         w
     }
+    /// The wizard an AI operation opens (contract 59, 3.2, `new_project`): besides the folder
+    /// [`Self::new`] puts in, the project name of step 1 and the DUT profile name of step 2 are
+    /// filled in with `project` and `profile` as given. The wizard stays at its first step and
+    /// checks nothing here: the person goes on with [다음], and the steps check the fields as
+    /// they check what a person typed. A text the field does not take stays out of it, and the
+    /// status says why (as for the folder).
+    pub fn fill_names(
+        &mut self,
+        project: &str,
+        profile: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for (field, text) in [
+            (NewProjectField::Project, project),
+            (NewProjectField::Dut, profile),
+        ] {
+            let filled = self.inputs[field as usize]
+                .input
+                .update(cx, |i, cx| i.set_value(text, window, cx));
+            if let Err(error) = filled {
+                let lang = self.lang(cx);
+                let reason = error.message_in(lang);
+                self.status =
+                    hbs_ui::ui_format!(lang, "Input error · {reason}", "입력 오류 · {reason}")
+                        .into();
+            }
+        }
+        cx.notify();
+    }
     fn field(
         field: NewProjectField,
         look: &Entity<UiAppearance>,

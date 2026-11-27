@@ -10,7 +10,7 @@ use crate::support::{AppHarness, ScratchApp};
 use gpui::{Entity, TestAppContext};
 use hbs_assist::{
     Agent, AgentInputs, Assist, AssistEvent, CodexPaths, Language,
-    operate::{CardAnswer, Channel, ChannelState, Link, NewFileProposal, Outcome, Words},
+    operate::{CardAnswer, CardState, Channel, ChannelState, Link, NewFileProposal},
 };
 use hbs_runs::reviewed_input::RunImpact;
 use hbs_text::TextDocument;
@@ -72,14 +72,18 @@ fn notices(h: &AppHarness, model: &Entity<Assist>) -> Vec<String> {
     })
 }
 
-/// The card `card` of an `import_test` to `target`: requested on the pipe, available, allowed
-/// by the person (the assembly's and the person's parts).
+/// The card `card` of an `import_test` to `target`: requested on the pipe, checked available by
+/// the assembly (package AIC-P), then allowed by the person, and in the same step the test's own
+/// proposal of `bytes` for it: the project holds no `legacy/old.csv`, so the assembly's own
+/// conversion does not perform and ends the card, and the test's proposal stands (the review's
+/// path of a new file is what this test sees; the import's own is `aic_p`'s).
 async fn importing(
     h: &mut AppHarness,
     model: &Entity<Assist>,
     server: &mut Server,
     card: u64,
     target: &str,
+    bytes: &[u8],
 ) {
     let request = sent()[1]
         .replace("op:2", &format!("op:{}", card + 1))
@@ -87,31 +91,50 @@ async fn importing(
     server.send(&request);
     model
         .condition::<AssistEvent>(&h.cx, move |m, _| {
-            m.operations().cards.iter().any(|c| c.number == card)
+            m.operations()
+                .cards
+                .iter()
+                .any(|c| c.number == card && matches!(c.state, CardState::AwaitingApproval))
         })
         .await;
+    let proposal = NewFileProposal {
+        card,
+        target: target.into(),
+        text: text(bytes),
+        source: "legacy/old.csv".into(),
+    };
     model.update(&mut h.cx, |m, cx| {
-        m.card_available(card, cx).unwrap();
         m.answer_card(card, CardAnswer::Allow, cx).unwrap();
+        m.propose_new_file(proposal, cx).unwrap();
     });
-}
-
-/// Ends the performing card `card` (the operation's facts are package AIC-P's).
-fn finish(h: &mut AppHarness, model: &Entity<Assist>, card: u64) {
-    model.update(&mut h.cx, |m, cx| {
-        m.finish_operation(
-            card,
-            Outcome::Unavailable {
-                card,
-                reason: Words {
-                    en: "EXAMPLE".into(),
-                    ko: "EXAMPLE".into(),
-                },
-            },
-            cx,
-        )
-        .unwrap()
+    model
+        .condition::<AssistEvent>(&h.cx, move |m, _| {
+            m.operations()
+                .cards
+                .iter()
+                .any(|c| c.number == card && matches!(c.state, CardState::Ended(_)))
+        })
+        .await;
+    // The answer goes out to the pipe (the model's background task writes it): read it so that
+    // the next request is the server's next.
+    h.settle();
+    let ended = model.read_with(&h.cx, |m, _| {
+        m.operations()
+            .cards
+            .iter()
+            .find(|c| c.number == card)
+            .map(|c| c.state.clone())
     });
+    assert!(
+        matches!(
+            ended,
+            Some(CardState::Ended(ref outcome))
+                if matches!(**outcome, hbs_assist::operate::Outcome::CouldNotPerform { .. })
+        ),
+        "{ended:?}"
+    );
+    let answered = server.read();
+    assert!(!answered.is_empty(), "the card's answer on the pipe");
 }
 
 /// Acceptance 3 of the fix round: in the order of `import-proposal.operate` the review gets a
@@ -222,20 +245,7 @@ async fn a_new_file_goes_through_the_review_and_is_written_new_on_accept(cx: &mu
     });
 
     // Card 1 proposes the energizing file; before the analysis it is not acceptable.
-    importing(&mut h, &model, &mut server, 1, "tests/old.hbt").await;
-    let proposal = |card: u64, target: &str, bytes: &[u8]| NewFileProposal {
-        card,
-        target: target.into(),
-        text: text(bytes),
-        source: "legacy/old.csv".into(),
-    };
-    model
-        .update(&mut h.cx, |m, cx| {
-            m.propose_new_file(proposal(1, "tests/old.hbt", RISKY), cx)
-        })
-        .unwrap();
-    let pending = model.read_with(&h.cx, |m, _| m.review());
-    assert!(!pending.new_files[0].selectable && !pending.bulk_available);
+    importing(&mut h, &model, &mut server, 1, "tests/old.hbt", RISKY).await;
     let old = project.join("tests").join("old.hbt");
     assert!(!old.exists(), "a proposal writes no file");
     model
@@ -255,23 +265,10 @@ async fn a_new_file_goes_through_the_review_and_is_written_new_on_accept(cx: &mu
         "{:?}",
         analysed.notes
     );
-    finish(&mut h, &model, 1);
 
     // Card 2 proposes a quiet file, card 3 a file that is there already.
-    importing(&mut h, &model, &mut server, 2, "tests/quiet.hbt").await;
-    model
-        .update(&mut h.cx, |m, cx| {
-            m.propose_new_file(proposal(2, "tests/quiet.hbt", QUIET), cx)
-        })
-        .unwrap();
-    finish(&mut h, &model, 2);
-    importing(&mut h, &model, &mut server, 3, "example.hbt").await;
-    model
-        .update(&mut h.cx, |m, cx| {
-            m.propose_new_file(proposal(3, "example.hbt", QUIET), cx)
-        })
-        .unwrap();
-    finish(&mut h, &model, 3);
+    importing(&mut h, &model, &mut server, 2, "tests/quiet.hbt", QUIET).await;
+    importing(&mut h, &model, &mut server, 3, "example.hbt", QUIET).await;
     model
         .condition::<AssistEvent>(&h.cx, |m, _| {
             m.review().new_files.iter().all(|f| f.analysed)

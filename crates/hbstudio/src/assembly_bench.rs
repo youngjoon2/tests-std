@@ -437,14 +437,16 @@ impl Assembly {
                     self.show_finder(FinderKind::Bench, cx);
                 }
             }
-            BenchAction::Arm | BenchAction::IssuePermit => self.approval(
-                if action == BenchAction::Arm {
-                    ApprovalPurpose::Arm
-                } else {
-                    ApprovalPurpose::Permit
-                },
-                cx,
-            ),
+            BenchAction::Arm | BenchAction::IssuePermit => {
+                self.approval(
+                    if action == BenchAction::Arm {
+                        ApprovalPurpose::Arm
+                    } else {
+                        ApprovalPurpose::Permit
+                    },
+                    cx,
+                );
+            }
             BenchAction::Connect | BenchAction::Preflight => {
                 self.inspect(action == BenchAction::Connect, cx)
             }
@@ -1010,14 +1012,17 @@ impl Assembly {
             view.update(cx, |v, cx| v.set_safety_drawn(drawn, window, cx))
         });
     }
-    fn approval(&mut self, purpose: ApprovalPurpose, cx: &mut Context<Self>) {
-        let Some(look) = self.main_appearance.clone() else {
-            return;
-        };
+    /// The arming or permit dialog the bench panel's buttons open; the dialog, or `None` when
+    /// it did not open (a notice says why). An AI bench run's arming opens the same one
+    /// (contract 59, 4.3).
+    pub(super) fn approval(
+        &mut self,
+        purpose: ApprovalPurpose,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<ApprovalDialog>> {
+        let look = self.main_appearance.clone()?;
         let station = self.models.station.clone();
-        let Some(id) = hbs_shell::DialogId::new("hbstudio.bench.approval") else {
-            return;
-        };
+        let id = hbs_shell::DialogId::new("hbstudio.bench.approval")?;
         let bundle = (purpose == ApprovalPurpose::Permit).then(|| self.current_test_bundle(cx));
         let result = self.in_main_window(cx, |shell, w, cx| {
             let lang = look.read(cx).snapshot().language;
@@ -1032,8 +1037,8 @@ impl Assembly {
             Ok::<_, String>(view)
         });
         match result {
-            Some(Ok(view)) => cx
-                .subscribe(
+            Some(Ok(view)) => {
+                cx.subscribe(
                     &view,
                     move |this, _, _: &hbs_view_bench::ApprovalClosed, cx| {
                         if let Some(Err(e)) = this.in_main_window(cx, |shell, w, cx| {
@@ -1043,10 +1048,84 @@ impl Assembly {
                         }
                     },
                 )
-                .detach(),
-            Some(Err(e)) => self.notice(NoticeLevel::Warning, e, cx),
-            None => (),
+                .detach();
+                Some(view)
+            }
+            Some(Err(e)) => {
+                self.notice(NoticeLevel::Warning, e, cx);
+                None
+            }
+            None => None,
         }
+    }
+    /// A bench action an AI operation asks for: the bench panel's button's own handling.
+    pub(super) fn operate_bench_action(&mut self, action: BenchAction, cx: &mut Context<Self>) {
+        self.bench_action(action, cx);
+    }
+    /// `bench_discover` (contract 59, 3.4): the discovery finder's choice of `driver` and
+    /// `transport`, as the registry names them, discovered as the finder's choice is. The query,
+    /// or why it cannot be: the registry's state, a pair the registry does not hold, a driver
+    /// whose pack this PC does not allow.
+    pub(super) fn discover_for_operation(
+        &mut self,
+        driver: &str,
+        transport: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<DiscoveryQuery, hbs_assist::operate::Words> {
+        let words = |english: String, korean: String| hbs_assist::operate::Words {
+            en: english,
+            ko: korean,
+        };
+        let ready = self
+            .models
+            .registries()
+            .map(|r| r.read(cx).state())
+            .and_then(|state| match state.as_ref() {
+                hbs_workspace::RegistryState::Ready(ready) => Some(ready.clone()),
+                _ => None,
+            })
+            .ok_or_else(|| words("registry not ready".into(), "레지스트리 준비 중".into()))?;
+        let choice = ready
+            .bench_drivers()
+            .iter()
+            .find_map(|d| {
+                (d.driver.as_str() == driver)
+                    .then(|| {
+                        d.transports
+                            .iter()
+                            .find(|t| t.as_str() == transport)
+                            .map(|_| d)
+                    })
+                    .flatten()
+            })
+            .map(|d| DiscoveryChoice {
+                query: DiscoveryQuery {
+                    driver: driver.to_owned(),
+                    transport: transport.to_owned(),
+                },
+                refused: (!d.selectable()).then(|| {
+                    [
+                        hbs_workspace::Language::English,
+                        hbs_workspace::Language::Korean,
+                    ]
+                    .map(|lang| d.pack_status(lang))
+                }),
+            })
+            .ok_or_else(|| {
+                super::operate::render(|lang| {
+                    hbs_ui::ui_format!(
+                        lang,
+                        "No such transport in the registry {driver} · {transport}",
+                        "레지스트리에 없는 전송 {driver} · {transport}"
+                    )
+                })
+            })?;
+        if let Some([english, korean]) = choice.refused {
+            return Err(words(english.into(), korean.into()));
+        }
+        let query = choice.query.clone();
+        self.discover(choice, cx);
+        Ok(query)
     }
     /// The active test's run input digest: the test bundle a run of it presents (FR-UXB-8).
     fn current_test_bundle(

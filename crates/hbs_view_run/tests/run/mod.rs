@@ -1,4 +1,5 @@
 #![cfg(test)]
+mod aic_p;
 mod fx_ask2;
 mod fx_ask3;
 mod fx_brk;

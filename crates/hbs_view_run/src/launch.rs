@@ -221,9 +221,14 @@ pub(super) struct Launch {
     running: Option<hbs_runs::RunId>,
     generation: Option<u64>,
     owns_session: bool,
+    /// The start an AI operation asked for and that has not started or failed yet (contract 59,
+    /// 4.3): who started it (its `started_by` goes into the run's choices); its steps are told
+    /// as [`crate::OperationStep`].
+    operation: Option<RunChoices>,
     _subscriptions: Vec<Subscription>,
 }
 impl EventEmitter<LaunchEvent> for Launch {}
+impl EventEmitter<crate::OperationStep> for Launch {}
 impl Launch {
     pub fn new(s: &RunServices, cx: &mut Context<Self>) -> Self {
         let subscriptions = vec![
@@ -251,7 +256,52 @@ impl Launch {
             running: None,
             generation: None,
             owns_session: false,
+            operation: None,
             _subscriptions: subscriptions,
+        }
+    }
+    /// The start of an AI operation (contract 59, 3.3, 3.4): one test file, the workspace's DUT
+    /// profile and target, on the run settings' own path (the inputs, the review of accepted
+    /// lines, the session, `Runs::start_with`). Its review is shown on the panel, as a rerun's
+    /// is, so the person sees it with no settings window open. `who` gives the run's
+    /// `started_by`; the steps are told as [`crate::OperationStep`].
+    pub(super) fn start_operation(
+        &mut self,
+        file: Arc<Path>,
+        scope: RunScope,
+        debug: bool,
+        who: RunChoices,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        self.available(cx)?;
+        let Some(profile) = self.context.read(cx).snapshot().dut.clone() else {
+            return Err(error(crate::words(|lang| {
+                lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
+            })));
+        };
+        self.review_for_rerun = true;
+        self.operation = Some(who);
+        let choice = LaunchChoice {
+            files: vec![file],
+            scope,
+            profiles: vec![profile],
+            images: Arc::from([]),
+            real_time: false,
+            mode: debug.then_some(false),
+        };
+        let started = self.confirm(choice, cx);
+        if let Err(e) = &started
+            && self.operation.take().is_some()
+        {
+            let RunPanelError::Unavailable(why) = e;
+            cx.emit(crate::OperationStep::Failed(why.clone()));
+        }
+        started
+    }
+    /// The operation's start began a run with `id`.
+    fn operation_started(&mut self, id: hbs_runs::RunId, cx: &mut Context<Self>) {
+        if self.operation.take().is_some() {
+            cx.emit(crate::OperationStep::Started(id));
         }
     }
     pub(super) fn answer_review(
@@ -272,16 +322,28 @@ impl Launch {
             self.runs.update(cx, |runs, _| runs.cancel_review());
             self.pending = None;
             self.work = None;
+            if self.operation.take().is_some() {
+                cx.emit(crate::OperationStep::ReviewCancelled);
+            }
             cx.emit(LaunchEvent::Idle);
             return;
         }
         self.runs
             .update(cx, |runs, _| runs.confirm_review(shown.review()));
+        if self.operation.is_some() {
+            cx.emit(crate::OperationStep::Reviewed);
+        }
         let _outcome = self.advance(true, cx);
     }
     pub(super) fn dismiss_review(&mut self, cx: &mut Context<Self>) {
         if let Some(review) = self.review.clone() {
             self.answer_review(&review, false, cx);
+        }
+    }
+    /// Cancels the review of an AI operation's start; nothing for a person's own.
+    pub(super) fn dismiss_operation_review(&mut self, cx: &mut Context<Self>) {
+        if self.operation.is_some() {
+            self.dismiss_review(cx);
         }
     }
     fn set_work(&mut self, w: WorkStep, cx: &mut Context<Self>) {
@@ -309,6 +371,9 @@ impl Launch {
             )
         {
             let _ = self.station.update(cx, |s, cx| s.end_session(cx));
+        }
+        if self.operation.take().is_some() {
+            cx.emit(crate::OperationStep::Failed(detail.clone()));
         }
         cx.emit(LaunchEvent::Failed(detail));
     }
@@ -788,13 +853,17 @@ impl Launch {
                         return Err(e);
                     }
                 };
-                let (mut request, choices) = match make_request(&readies, scope, &extras) {
+                let (mut request, mut choices) = match make_request(&readies, scope, &extras) {
                     Ok(made) => made,
                     Err(e) => {
                         self.fail(crate::words(|lang| e.text(lang)), cx);
                         return Err(e);
                     }
                 };
+                // An AI operation's start says who started it (contract 59, 8).
+                if let Some(who) = &self.operation {
+                    choices.started_by = who.started_by;
+                }
                 request.target = target;
                 if let Some(review) = self
                     .runs
@@ -802,6 +871,9 @@ impl Launch {
                 {
                     self.review = Some(crate::review::Prompt::new(review));
                     self.set_work(WorkStep::Review, cx);
+                    if self.operation.is_some() {
+                        cx.emit(crate::OperationStep::Review);
+                    }
                     return Ok(());
                 }
                 let bench_run = matches!(request.target, hbs_runs::RunTarget::Bench { .. });
@@ -830,6 +902,7 @@ impl Launch {
                             self.begin_live(id, resolved, cx);
                             self.last_mode = mode;
                             self.work = None;
+                            self.operation_started(id, cx);
                             cx.emit(LaunchEvent::Started);
                             return Ok(());
                         }
@@ -1048,6 +1121,7 @@ impl Launch {
                         self.begin_live(id, p.resolved, cx);
                         self.last_mode = p.mode;
                         self.work = None;
+                        self.operation_started(id, cx);
                         cx.emit(LaunchEvent::Started);
                     }
                     Err(e) => self.fail(

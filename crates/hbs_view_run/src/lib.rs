@@ -159,6 +159,43 @@ pub enum RunPanelEvent {
     Settings,
     Notice(hbs_schema::language::LocalizedText),
 }
+/// What became of a start an AI operation asked for with [`RunPanel::start_for_operation`]
+/// (contract 59, 4.3): the host moves the operation's card along. The person's own starts tell
+/// none of these.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OperationStep {
+    /// The confirmation of accepted review lines (AST-9) is on the panel, as a rerun's is
+    /// ([`RevealReview`]): the person answers it.
+    Review,
+    /// The person confirmed the review lines: the start goes on.
+    Reviewed,
+    /// The person cancelled the review lines' confirmation: no run starts.
+    ReviewCancelled,
+    /// The start did not go on, and why.
+    Failed(hbs_schema::language::LocalizedText),
+    /// The run started on the model with this id; the engine's answer to the start comes on
+    /// the runs' snapshot.
+    Started(hbs_runs::RunId),
+}
+/// What an AI operation starts (contract 59, 3.3, 3.4): one saved test file of the project, the
+/// test or tag it is chosen by, debug or not, and who starts it. The workspace's DUT profile and
+/// target are the run's, as for a person's start from the run settings.
+#[derive(Clone, Debug)]
+pub struct OperationStart {
+    pub file: Arc<Path>,
+    pub scope: RunScope,
+    pub debug: bool,
+    /// The start's choices that are the operation's own: its `started_by` (the rest of the
+    /// run's choices are the launch's, as for the run settings).
+    pub who: hbs_runs::RunChoices,
+}
+/// The row that says an AI operation started the run (contract 59, 8; ux 3:
+/// `시작 · AI 에이전트 · <이름> · <승인>`), as the host words it from the run's
+/// `RunView::started_by()` with its icon: this crate does not read the record's types. `None`
+/// for a run no AI operation started: no row.
+pub type StartedByWords = Rc<
+    dyn Fn(&hbs_runs::RunView, hbs_ui::UiLanguage) -> Option<(SharedString, hbs_ui::icons::Icon)>,
+>;
 fn label(
     lang: hbs_ui::UiLanguage,
     text: impl Into<SharedString>,

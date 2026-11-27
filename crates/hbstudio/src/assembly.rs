@@ -29,6 +29,8 @@ mod finder;
 mod live_line;
 #[path = "assembly_nav_line.rs"]
 mod nav_line;
+#[path = "assembly_operate.rs"]
+mod operate;
 #[path = "assembly_quit.rs"]
 mod quit;
 #[path = "assembly_register.rs"]
@@ -225,6 +227,8 @@ pub struct Assembly {
     /// that document's analysis is published (FR-ALL-25).
     author_waiting: Option<(DocumentId, Option<hbs_text::LineId>)>,
     assist: assist::Runtime,
+    /// The AI operation the assembly holds (contract 59, `assembly_operate.rs`).
+    operate: operate::Runtime,
     runtime: run::Runtime,
     bench: bench::BenchRuntime,
     models: Models,
@@ -507,6 +511,7 @@ impl Assembly {
             author: None,
             author_waiting: None,
             assist: Default::default(),
+            operate: Default::default(),
             runtime: run::Runtime::default(),
             bench: Default::default(),
             status: StatusFrame::default(),
@@ -759,20 +764,33 @@ impl Assembly {
     /// `NavigatorEvent::Requested` does. A refused or failed open is a notice and opens no
     /// tab.
     pub fn open_document(&mut self, path: &Path, target: NavTarget, cx: &mut Context<Self>) {
-        self.live_line.supersede();
-        self.line_navigation.latest = None;
-        self.open(path, target, Purpose::Navigate, cx);
+        // A refusal was said in a notice.
+        let _ = self.open_document_request(path, target, cx);
     }
 
-    /// Asks the documents service to open `path`; its answer does what `purpose` says.
-    /// `false` when the call refused at once (a notice).
+    /// [`Self::open_document`], with the open request whose answer opens the tab, or the
+    /// refusal that was said in a notice: the AI operation `open_document` waits for that answer
+    /// (contract 59, 3.2).
+    pub(super) fn open_document_request(
+        &mut self,
+        path: &Path,
+        target: NavTarget,
+        cx: &mut Context<Self>,
+    ) -> Result<OpenRequest, hbs_workspace::OpenError> {
+        self.live_line.supersede();
+        self.line_navigation.latest = None;
+        self.open(path, target, Purpose::Navigate, cx)
+    }
+
+    /// Asks the documents service to open `path`; its answer does what `purpose` says. The
+    /// refusal of the call when it refused at once (a notice).
     fn open(
         &mut self,
         path: &Path,
         target: NavTarget,
         purpose: Purpose,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) -> Result<OpenRequest, hbs_workspace::OpenError> {
         match self
             .models
             .documents
@@ -780,7 +798,7 @@ impl Assembly {
         {
             Ok(request) => {
                 self.opens.insert(request, Opening { target, purpose });
-                true
+                Ok(request)
             }
             Err(error) => {
                 self.translated_notice(
@@ -788,7 +806,7 @@ impl Assembly {
                     |lang| open_failed_text_in(lang, path, &error),
                     cx,
                 );
-                false
+                Err(error)
             }
         }
     }

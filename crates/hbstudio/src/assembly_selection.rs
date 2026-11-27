@@ -236,6 +236,14 @@ impl Assembly {
             self.open_document(&change.path, NavTarget::Start, cx);
         }
     }
+    /// The target the person's prompt (or the AI operation `choose_target`) chose for the next
+    /// run, with the DUT profile and the bench file kept.
+    pub(super) fn choose_target(&mut self, next: Target, cx: &mut Context<Self>) {
+        let context = self.models.context.read(cx).snapshot();
+        self.models.context.update(cx, |s, cx| {
+            s.set(context.dut.clone(), context.bench.clone(), Some(next), cx)
+        });
+    }
     pub(super) fn selection_answer(
         &mut self,
         id: &str,
@@ -281,10 +289,7 @@ impl Assembly {
                     );
                     return true;
                 }
-                let context = self.models.context.read(cx).snapshot();
-                self.models.context.update(cx, |s, cx| {
-                    s.set(context.dut.clone(), context.bench.clone(), Some(next), cx)
-                });
+                self.choose_target(next, cx);
             }
             _ => return false,
         }

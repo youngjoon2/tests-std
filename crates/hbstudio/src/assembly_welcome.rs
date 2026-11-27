@@ -96,36 +96,13 @@ impl Assembly {
                 .await;
             let _ = this.update(cx, |this, cx| match result {
                 Ok(p) => {
-                    // One that began while the files were written: the example is there and
-                    // the notice says so, but it is not opened under the run or the bench.
-                    if this.welcome_busy(cx) {
-                        let root = p.root.clone();
+                    if let Err((level, why)) = this.open_example_project(&p, cx) {
                         this.translated_notice(
-                            NoticeLevel::Warning,
-                            move |lang| {
-                                hbs_ui::ui_format!(
-                                    lang,
-                                    "Example project created at {} and not opened: Unavailable (bench connected or run in progress)",
-                                    "예제 프로젝트를 {}에 만들었고 열지 않음: 쓸 수 없음(벤치 연결 또는 실행 중)",
-                                    root.display()
-                                )
-                            },
+                            level,
+                            move |lang| lang.select(why.en.as_str(), why.ko.as_str()).to_owned(),
                             cx,
                         );
-                        return;
                     }
-                    if let Err(e) = this.open_folder(&p.root, cx) {
-                        this.translated_notice(
-                            NoticeLevel::Error,
-                            |lang| crate::text::folder_refused_text_in(lang, &p.root, &e),
-                            cx,
-                        );
-                        return;
-                    }
-                    this.models.context.update(cx, |c, cx| {
-                        c.set(Some(p.profile.into()), None, Some(Target::Simulation), cx)
-                    });
-                    this.open_document(&p.document, NavTarget::Start, cx);
                 }
                 Err(why) => this.translated_notice(
                     NoticeLevel::Error,
@@ -136,12 +113,64 @@ impl Assembly {
         })
         .detach();
     }
+    /// Why the welcome page's actions do not change the workspace now, in both languages
+    /// (`welcome_busy`, the words of its notice): the AI operations `open_example` and
+    /// `new_project` give the same (contract 59, 3.2).
+    pub(super) fn example_reason(&self, cx: &gpui::App) -> Option<hbs_assist::operate::Words> {
+        self.welcome_busy(cx).then(|| {
+            super::operate::phrase(
+                "bench connected or run in progress",
+                "벤치 연결 또는 실행 중",
+            )
+        })
+    }
+    /// Opens the example made at `p` (FR-UXA-38): its folder, its DUT profile with the
+    /// simulation as the target, and its document. One made while a run or a bench connection
+    /// began is there and not opened, and the words say so.
+    pub(super) fn open_example_project(
+        &mut self,
+        p: &hbs_workspace::ExampleProject,
+        cx: &mut Context<Self>,
+    ) -> Result<(), (NoticeLevel, hbs_assist::operate::Words)> {
+        if self.welcome_busy(cx) {
+            let root = p.root.display().to_string();
+            return Err((
+                NoticeLevel::Warning,
+                super::operate::render(|lang| {
+                    hbs_ui::ui_format!(
+                        lang,
+                        "Example project created at {root} and not opened: Unavailable (bench connected or run in progress)",
+                        "예제 프로젝트를 {root}에 만들었고 열지 않음: 쓸 수 없음(벤치 연결 또는 실행 중)"
+                    )
+                }),
+            ));
+        }
+        if let Err(e) = self.open_folder(&p.root, cx) {
+            return Err((
+                NoticeLevel::Error,
+                super::operate::render(|lang| {
+                    crate::text::folder_refused_text_in(lang, &p.root, &e)
+                }),
+            ));
+        }
+        let profile = p.profile.clone();
+        self.models.context.update(cx, |c, cx| {
+            c.set(Some(profile.into()), None, Some(Target::Simulation), cx)
+        });
+        self.open_document(&p.document, NavTarget::Start, cx);
+        Ok(())
+    }
     /// The new project wizard (FX-NEWPRJ, FR-GAP-3) with `folder` in its folder field. Nothing is
     /// written until its last step; a project it made is opened at once: the folder, its DUT
-    /// profile with the simulation as the target, and its start test.
-    pub(super) fn new_project_at(&mut self, folder: &Path, cx: &mut Context<Self>) {
+    /// profile with the simulation as the target, and its start test. The wizard, or `None`
+    /// when it did not open (a notice says why).
+    pub(super) fn new_project_at(
+        &mut self,
+        folder: &Path,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<NewProjectWizard>> {
         if !self.workspace_available(cx) {
-            return;
+            return None;
         }
         let Some(registries) = self.models.registries().cloned() else {
             self.translated_notice(
@@ -149,14 +178,10 @@ impl Assembly {
                 |lang| lang.label("Unavailable (no registry)", "쓸 수 없음(레지스트리 없음)"),
                 cx,
             );
-            return;
+            return None;
         };
-        let Some(id) = hbs_shell::DialogId::new("hbstudio.new_project") else {
-            return;
-        };
-        let Some(look) = self.main_appearance.clone() else {
-            return;
-        };
+        let id = hbs_shell::DialogId::new("hbstudio.new_project")?;
+        let look = self.main_appearance.clone()?;
         let folder = folder.to_path_buf();
         let result = self.in_main_window(cx, |shell, w, cx| {
             let view = cx.new(|cx| NewProjectWizard::new(registries, &folder, look, w, cx));
@@ -165,8 +190,8 @@ impl Assembly {
                 .map(|_| view)
         });
         match result {
-            Some(Ok(v)) => cx
-                .subscribe(&v, move |this, _, e: &NewProjectEvent, cx| {
+            Some(Ok(v)) => {
+                cx.subscribe(&v, move |this, _, e: &NewProjectEvent, cx| {
                     let closed = this.in_main_window(cx, |s, w, cx| {
                         s.update(cx, |s, cx| s.close_dialog(&id, w, cx))
                     });
@@ -177,9 +202,14 @@ impl Assembly {
                         this.open_new_project(made, cx);
                     }
                 })
-                .detach(),
-            Some(Err(e)) => self.error_notice(NoticeLevel::Error, &e, cx),
-            None => (),
+                .detach();
+                Some(v)
+            }
+            Some(Err(e)) => {
+                self.error_notice(NoticeLevel::Error, &e, cx);
+                None
+            }
+            None => None,
         }
     }
     /// Opens a project the wizard made, as the example is opened: its folder, its DUT profile

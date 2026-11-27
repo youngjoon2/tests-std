@@ -605,6 +605,7 @@ impl Assembly {
         let context = self.review_context(cx)?;
         let ConversationPlaces {
             knowledge_executable,
+            operate_executable,
             conversations,
         } = self.models.conversation_places.clone().map_err(|e| {
             use crate::inputs::ConversationPlaceError::*;
@@ -700,13 +701,17 @@ impl Assembly {
                         return;
                     }
                 };
-                let (peer, mut events, work) = Peer::start(
+                // Contract 59 (6.1): the operation server after the knowledge server; its
+                // channel comes to the model through the link.
+                let (peer, mut events, work, link) = Peer::start_with_control(
                     t.clone(),
                     line,
                     conversations,
                     knowledge_executable,
                     snapshot,
+                    operate_executable,
                 );
+                model.update(cx, |m, cx| m.attach_operations(&t, link, cx));
                 s.assist.peer = Some(peer);
                 cx.background_spawn(work).detach();
                 cx.spawn(async move |this, cx| {
@@ -1739,7 +1744,7 @@ mod copy_name_tests {
 
 /// Why the model did not take the person's answer on an operation card or a [거두기] (contract
 /// 59, 4.1), in both languages: the conversation shows it as it shows its other refusals.
-fn operate_refusal(error: hbs_assist::operate::OperateError) -> HostMessage {
+pub(super) fn operate_refusal(error: hbs_assist::operate::OperateError) -> HostMessage {
     use hbs_assist::operate::OperateError;
     match error {
         OperateError::UnknownCard(card) => HostMessage::render(|lang| {

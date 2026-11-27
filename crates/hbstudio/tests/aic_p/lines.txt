@@ -1,0 +1,19 @@
+aic-p 1 the hand lines of the AIC-P tests, one `<name> <line>` a line; `@NAME@` is a value the test puts in (a scratch path, its backslashes escaped)
+c-import-inside {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"import_test","arguments":{"source":"@INSIDE@","target":"tests/new.hbt"}}}
+c-open-elsewhere {"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"open_folder","arguments":{"path":"@ELSEWHERE@"}}}
+c-import-linked {"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"import_test","arguments":{"source":"linked/session-1-1/edits/new.csv","target":"tests/new.hbt"}}}
+c-open-outside {"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"open_document","arguments":{"path":"../outside.hbt"}}}
+c-export-over {"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"export_test","arguments":{"source":"welcome.hbt","target":"welcome.csv"}}}
+c-import-old {"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"import_test","arguments":{"source":"legacy/old.csv","target":"tests/old.hbt"}}}
+r-import-old {"jsonrpc":"2.0","id":16,"result":{"content":[{"type":"text","text":"{\"outcome\":\"performed\",\"card\":6,\"approval\":\"asked\",\"facts\":{\"target\":\"tests/old.hbt\",\"review\":\"proposed\"}}"}],"isError":false}}
+c-start-old {"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"start_simulation","arguments":{"file":"tests/old.hbt"}}}
+c-start-welcome {"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"start_simulation","arguments":{"file":"welcome.hbt"}}}
+c-start-again {"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"start_simulation","arguments":{"file":"welcome.hbt"}}}
+r-start-again {"jsonrpc":"2.0","id":19,"result":{"content":[{"type":"text","text":"{\"outcome\":\"unavailable\",\"card\":9,\"reason\":{\"en\":\"Another run is in progress\",\"ko\":\"다른 실행이 진행 중임\"}}"}],"isError":true}}
+c-stop {"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"stop_run","arguments":{}}}
+c-wizard {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"new_project","arguments":{"folder":"@FOLDER@","project":"bench_a","profile":"board_a"}}}
+c-save-3 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"save_document","arguments":{"path":"welcome.hbt"}}}
+r-save-3 {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"outcome\":\"performed\",\"card\":2,\"approval\":\"kind_allowed\",\"facts\":{\"path\":\"welcome.hbt\"}}"}],"isError":false}}
+c-save-4 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"save_document","arguments":{"path":"welcome.hbt"}}}
+r-save-4 {"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"{\"outcome\":\"performed\",\"card\":3,\"approval\":\"kind_allowed\",\"facts\":{\"path\":\"welcome.hbt\"}}"}],"isError":false}}
+c-save-5 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"save_document","arguments":{"path":"welcome.hbt"}}}

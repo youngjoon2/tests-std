@@ -58,6 +58,10 @@ pub struct RunPanel {
     pub(super) person_tick: Option<gpui::Task<()>>,
     /// How the last line ended without the person's answer (FX-ASK3), made in `show`.
     pub(super) person_end: Option<crate::person::PersonEndFrame>,
+    /// The host's wording of who started a run (contract 59, 8), and the row it gave for the
+    /// current run, made in `show`.
+    started_by_words: Option<crate::StartedByWords>,
+    started_by: Option<(SharedString, Icon)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -147,6 +151,11 @@ pub fn create_run_panel(
                     }
                 },
             ),
+            // The steps of an AI operation's start go to the host (contract 59, 4.3).
+            cx.subscribe(
+                &launch,
+                |_: &mut RunPanel, _, step: &crate::OperationStep, cx| cx.emit(step.clone()),
+            ),
         ];
         let snapshot = s.runs.read(cx).snapshot();
         let mut view = RunPanel {
@@ -174,6 +183,8 @@ pub fn create_run_panel(
             }),
             person_tick: None,
             person_end: None,
+            started_by_words: None,
+            started_by: None,
             tick: None,
             clock: None,
             frame: RunFrame {
@@ -248,6 +259,39 @@ impl RunPanel {
         self.rounds = Some(rounds);
         let _ = self.show(self.snapshot.clone(), cx);
     }
+    /// The host's wording of who started a run (contract 59, 8): the panel shows its row
+    /// (`시작 · AI 에이전트 · …`) under the run's DUT profile, as the results do.
+    pub fn set_started_by_words(&mut self, words: crate::StartedByWords, cx: &mut Context<Self>) {
+        self.started_by_words = Some(words);
+        let _ = self.show(self.snapshot.clone(), cx);
+    }
+    /// The row of who started the current run, with its icon; `None` without a run or for a run
+    /// no AI operation started.
+    pub fn started_by_line(&self) -> Option<(SharedString, Icon)> {
+        self.started_by.clone()
+    }
+    /// Starts what an AI operation asked for (contract 59, 3.3, 3.4) on the run settings' own
+    /// path, with [`Self::start_reason`] checked first as the button checks it. Its review of
+    /// accepted lines is shown on the panel; its steps are told as [`crate::OperationStep`].
+    pub fn start_for_operation(
+        &mut self,
+        start: crate::OperationStart,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        if let Some(reason) = self.start_reason(cx) {
+            return Err(RunPanelError::Unavailable(reason));
+        }
+        self.launch.update(cx, |l, cx| {
+            l.start_operation(start.file, start.scope, start.debug, start.who, cx)
+        })
+    }
+    /// Closes the confirmation of accepted review lines that an AI operation's start shows, as
+    /// its [취소] does: the operation's card ended (contract 59, 4.3). A review of the person's
+    /// own start is left as it is.
+    pub fn cancel_operation_review(&mut self, cx: &mut Context<Self>) {
+        self.launch
+            .update(cx, |l, cx| l.dismiss_operation_review(cx));
+    }
     pub fn show(
         &mut self,
         snapshot: Arc<RunsSnapshot>,
@@ -258,53 +302,17 @@ impl RunPanel {
         let phase = current.map(|r| r.phase);
         let status = current.map(|r| r.state_words(crate::model_language(lang)));
         let st = self.services.station.read(cx).snapshot();
-        let start =
-            if phase.is_some_and(|p| p != Phase::Ended) || self.launch.read(cx).work.is_some() {
-                disabled(lang.label("Another run is in progress", "다른 실행이 진행 중임"))
-            } else if !self.services.station.read(cx).can_attempt_launch()
-                && let Err(e) = &st.engine
-            {
-                disabled(&e.message_in(crate::model_language(lang)))
-            } else if !matches!(
-                st.session,
-                SessionState::Idle | SessionState::Ended(_) | SessionState::Ready
-            ) {
-                disabled(lang.label("Engine session open", "엔진 세션이 열려 있음"))
-            } else {
-                ActionState::Enabled
-            };
-        let debug = current.and_then(|r| crate::debug_controls::frame(lang, r));
-        // The first accepted stop goes through cleanup; the second skips cleanup and goes to the
-        // safe sequence. Stop stays on until the engine has accepted that one too (ux 7).
-        // A sent stop whose reply has not come takes no other stop (one at a time): Stop is off
-        // with that reason until the engine answers. A run that is starting has no engine run
-        // to stop yet.
-        let stop = match current {
-            Some(r) if r.phase != Phase::Ended && r.stop_pending => {
-                disabled(AWAITING_ENGINE.text(lang))
-            }
-            _ => match (&debug, current.map(|r| (r.phase, r.stops))) {
-                (Some(frame), _) => frame.stop.clone(),
-                (None, Some((Phase::Running, _))) => ActionState::Enabled,
-                (None, Some((Phase::StopRequested, AcceptedStops::SkippingCleanup))) => {
-                    disabled(STOP_ALREADY_REQUESTED.text(lang))
-                }
-                (None, Some((Phase::StopRequested, _))) => ActionState::Enabled,
-                (None, Some((Phase::Starting, _))) => {
-                    disabled(hbs_schema::language::StatusWord::Starting.label_with(lang.labels()))
-                }
-                _ => disabled(lang.label("No run to stop", "정지할 실행 없음")),
-            },
+        let start = match self.start_reason_in(lang, &snapshot, cx) {
+            Some(reason) => disabled(&reason),
+            None => ActionState::Enabled,
         };
+        let debug = current.and_then(|r| crate::debug_controls::frame(lang, r));
         // A run takes the debug keys from a plan replay: the replay ends and the position is the
         // run's (FX-REPLAY). Without a run in progress the stop ends the replay.
         let in_progress = current.is_some_and(|r| r.phase != Phase::Ended);
         let replay_ended = in_progress && self.replaying.take().is_some();
         self.replay_frame = self.replay_frame_in(lang);
-        let stop = match &self.replay_frame {
-            Some(replay) if !in_progress => replay.stop.clone(),
-            _ => stop,
-        };
+        let stop = stop_state_in(lang, current, debug.as_ref(), self.replay_frame.as_ref());
         // A rerun runs the last DUT and target or nothing: one the workspace no longer has is
         // off with the last run's DUT and target, before the key is pressed (FR-UXB-28).
         let context = self.services.context.read(cx).snapshot();
@@ -436,6 +444,10 @@ impl RunPanel {
                     |d| Arc::from(d.observation.frames.as_slice()),
                 )
         });
+        // Who started the run, when an AI operation did (contract 59, 8), in the host's words.
+        self.started_by = current
+            .zip(self.started_by_words.as_ref())
+            .and_then(|(run, words)| words(run, lang));
         // The inspection of a halt (FX-LIVE): the run's observation and its monitor's values.
         self.inspection =
             current.map_or_else(|| Arc::from([]), |r| crate::inspection::lines(lang, r, &st));
@@ -494,6 +506,70 @@ impl RunPanel {
         }
         cx.notify();
         Ok(())
+    }
+    /// Why [시작] cannot start a run now, in both languages; `None` while it can (contract 59,
+    /// 3.3; `plan.md` 「가용성 판단의 자리」). The panel's button, `shell.run.start` and an AI
+    /// operation's `start_simulation` and `start_bench_run` give this one judgment: a run or a
+    /// launch in progress, the engine that cannot be launched, an engine session that is open.
+    pub fn start_reason(&self, cx: &App) -> Option<hbs_schema::language::LocalizedText> {
+        let snapshot = self.services.runs.read(cx).snapshot();
+        let [english, korean] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+            .map(|lang| self.start_reason_in(lang, &snapshot, cx));
+        Some(hbs_schema::language::LocalizedText {
+            english: english?,
+            korean: korean?,
+        })
+    }
+    /// [시작]'s judgment in `lang` over the runs snapshot `snapshot`.
+    fn start_reason_in(
+        &self,
+        lang: hbs_ui::UiLanguage,
+        snapshot: &RunsSnapshot,
+        cx: &App,
+    ) -> Option<String> {
+        let phase = snapshot.current.as_deref().map(|r| r.phase);
+        let station = self.services.station.read(cx);
+        let st = station.snapshot();
+        if phase.is_some_and(|p| p != Phase::Ended) || self.launch.read(cx).work.is_some() {
+            Some(
+                lang.label("Another run is in progress", "다른 실행이 진행 중임")
+                    .to_owned(),
+            )
+        } else if !station.can_attempt_launch()
+            && let Err(e) = &st.engine
+        {
+            Some(e.message_in(crate::model_language(lang)))
+        } else if !matches!(
+            st.session,
+            SessionState::Idle | SessionState::Ended(_) | SessionState::Ready
+        ) {
+            Some(
+                lang.label("Engine session open", "엔진 세션이 열려 있음")
+                    .to_owned(),
+            )
+        } else {
+            None
+        }
+    }
+    /// Why [정지] stops nothing now, in both languages; `None` while it stops the run (or, with
+    /// no run in progress, ends the plan replay). The panel's button, `shell.run.stop` and an AI
+    /// operation's `stop_run` give this one judgment (contract 59, 3.5).
+    pub fn stop_reason(&self, cx: &App) -> Option<hbs_schema::language::LocalizedText> {
+        let snapshot = self.services.runs.read(cx).snapshot();
+        let current = snapshot.current.as_deref();
+        let [english, korean] =
+            [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean].map(|lang| {
+                let debug = current.and_then(|r| crate::debug_controls::frame(lang, r));
+                let replay = self.replay_frame_in(lang);
+                match stop_state_in(lang, current, debug.as_ref(), replay.as_ref()) {
+                    ActionState::Enabled => None,
+                    ActionState::Unavailable(reason) => Some(reason.to_string()),
+                }
+            });
+        Some(hbs_schema::language::LocalizedText {
+            english: english?,
+            korean: korean?,
+        })
     }
     pub fn stop(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Result<(), RunPanelError> {
         // The key and the command answer as the button shows: off, with its reason.
@@ -580,6 +656,42 @@ fn round_text(lang: hbs_ui::UiLanguage, round: u32, total: Option<Option<u32>>) 
 fn disabled(s: &str) -> ActionState {
     ActionState::Unavailable(Arc::from(s))
 }
+/// [정지]'s judgment in `lang`: of the run `current` with its debug toolbar `debug`, or, with no
+/// run in progress, of the plan replay `replay`.
+fn stop_state_in(
+    lang: hbs_ui::UiLanguage,
+    current: Option<&hbs_runs::RunView>,
+    debug: Option<&crate::DebugFrame>,
+    replay: Option<&crate::ReplayFrame>,
+) -> ActionState {
+    // The first accepted stop goes through cleanup; the second skips cleanup and goes to the
+    // safe sequence. Stop stays on until the engine has accepted that one too (ux 7).
+    // A sent stop whose reply has not come takes no other stop (one at a time): Stop is off
+    // with that reason until the engine answers. A run that is starting has no engine run
+    // to stop yet.
+    let stop = match current {
+        Some(r) if r.phase != Phase::Ended && r.stop_pending => {
+            disabled(AWAITING_ENGINE.text(lang))
+        }
+        _ => match (debug, current.map(|r| (r.phase, r.stops))) {
+            (Some(frame), _) => frame.stop.clone(),
+            (None, Some((Phase::Running, _))) => ActionState::Enabled,
+            (None, Some((Phase::StopRequested, AcceptedStops::SkippingCleanup))) => {
+                disabled(STOP_ALREADY_REQUESTED.text(lang))
+            }
+            (None, Some((Phase::StopRequested, _))) => ActionState::Enabled,
+            (None, Some((Phase::Starting, _))) => {
+                disabled(hbs_schema::language::StatusWord::Starting.label_with(lang.labels()))
+            }
+            _ => disabled(lang.label("No run to stop", "정지할 실행 없음")),
+        },
+    };
+    let in_progress = current.is_some_and(|r| r.phase != Phase::Ended);
+    match replay {
+        Some(replay) if !in_progress => replay.stop.clone(),
+        _ => stop,
+    }
+}
 /// The panel's first line while there is no run: the target of the next run, labelled as the
 /// settings label it (FR-ALL-11).
 fn next_target(lang: hbs_ui::UiLanguage, target: Option<hbs_workspace::Target>) -> SharedString {
@@ -627,6 +739,7 @@ pub(super) fn button_text(
     }
 }
 impl EventEmitter<RunPanelEvent> for RunPanel {}
+impl EventEmitter<crate::OperationStep> for RunPanel {}
 /// The panel shows the confirmation of a rerun (Ctrl+Shift+F5) and has moved focus into it: the
 /// host brings the panel forward, or the prompt stays hidden behind another panel (FR-UXB-4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -761,6 +874,11 @@ impl Render for RunPanel {
                         lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
                             .into()
                     }),
+            )
+            .children(
+                self.started_by
+                    .iter()
+                    .map(|(text, icon)| crate::label(lang, text.clone(), *icon, &self.appearance)),
             )
             .child(crate::label(
                 lang,

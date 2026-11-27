@@ -3,11 +3,15 @@
 use hbs_workspace::{AppFolders, FolderError, PackPlaceInputs};
 use std::path::PathBuf;
 
-/// The two independent roots supplied to a conversation. Resolving these paths
+/// The independent roots supplied to a conversation. Resolving these paths
 /// neither starts a server nor creates a workspace.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConversationPlaces {
     pub knowledge_executable: PathBuf,
+    /// The AI operation server (contract 59, 6.1): beside the installed engine, as the
+    /// knowledge server is. When the file is not there the conversation opens with the
+    /// knowledge server only and its operations are `쓸 수 없음(조작 서버 없음 {경로})`.
+    pub operate_executable: PathBuf,
     pub conversations: PathBuf,
 }
 
@@ -80,6 +84,7 @@ impl AppInputs {
         }
         Ok(ConversationPlaces {
             knowledge_executable: engine.path().with_file_name("hbs_knowledge_mcp.exe"),
+            operate_executable: engine.path().with_file_name("hbs_control_mcp.exe"),
             conversations: folders.local.join("conversations"),
         })
     }
@@ -101,6 +106,8 @@ mod tests {
     use hbs_station::EnginePlace;
     use std::{path::Path, sync::Arc};
 
+    /// Catches the operation server placed anywhere but beside the installed engine, or a
+    /// conversation place without it (contract 59, 6.1).
     #[test]
     fn the_knowledge_server_follows_the_installed_engine_and_copies_follow_local_app_data() {
         let folders = AppFolders {
@@ -119,6 +126,9 @@ mod tests {
         let expected = ConversationPlaces {
             knowledge_executable: PathBuf::from(
                 r"C:\EXAMPLE\Product With Spaces\hbs_knowledge_mcp.exe",
+            ),
+            operate_executable: PathBuf::from(
+                r"C:\EXAMPLE\Product With Spaces\hbs_control_mcp.exe",
             ),
             conversations: PathBuf::from(r"C:\EXAMPLE\Local\hbstudio\conversations"),
         };
