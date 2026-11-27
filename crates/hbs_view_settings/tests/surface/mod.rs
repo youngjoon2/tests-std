@@ -21,6 +21,8 @@ mod view;
 const UX: &str = include_str!("../../../../docs/spec/ux.md");
 const REFERENCE: &str = include_str!("../../../../docs/spec/zed-reference.md");
 const QUALITY: &str = include_str!("../../../../docs/architecture/quality-rules.md");
+/// The contract of this crate, for the words its section of setting 11 gives (package AIC-S).
+const VIEW_DOC: &str = include_str!("../../../../docs/interfaces/hbs_view_settings.md");
 
 /// The heading of `ux.md` 11, the settings screen.
 const UX_11: &str = "## 11. 설정 화면";

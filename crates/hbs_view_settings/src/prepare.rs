@@ -1,6 +1,10 @@
 //! What the settings view draws, prepared from a settings snapshot and the state of each
 //! control (`hbs_view_settings.md` 49.5, 49.6, 49.8). Functions over values: the view calls
 //! them when an event or an input arrives, never in its render (PF-1).
+//!
+//! The input check of the four appearance fields and the wording of the workspace's refusal
+//! are public (`appearance_change`, `field_refusal`): the AI operation `set_setting` calls the
+//! same functions as the window's fields (contract 59 3 "같은 길", plan J7; package AIC-S).
 
 use std::sync::Arc;
 
@@ -16,14 +20,16 @@ use crate::frame::{
     BannerButton, BannerFrame, BannerKind, FieldFrame, ItemButton, ItemButtonFrame, ItemFrame,
     ItemLine, ItemLineKind,
 };
-use crate::items::{SETTINGS_ITEMS, SettingsCategory, SettingsControl, SettingsItem};
+use crate::items::{
+    AppearanceSetting, SETTINGS_ITEMS, SettingsCategory, SettingsControl, SettingsItem,
+};
 use crate::text::{
     EMPTY_REASON, FieldRefusal, SETTINGS_CHANGED_ON_DISK, SETTINGS_DRAWN_WITH_DEFAULT,
     SETTINGS_FILE_ERROR, SETTINGS_NEXT_AGENT, SETTINGS_PENDING, SETTINGS_SIZE_LARGEST,
-    SETTINGS_SIZE_SMALLEST, SETTINGS_WRITING, broken_text_in, excerpt_text, folder_detail_text,
-    invalid_banner_text_in, invalid_text_in, no_folder_text_in, not_stored_text_in,
-    path_use_line_in, refused_text_in, too_large_text_in, unavailable_in, unreadable_text_in,
-    write_failure_text_in,
+    SETTINGS_SIZE_SMALLEST, SETTINGS_TREATED_AS_OFF, SETTINGS_WITHOUT_APPROVAL, SETTINGS_WRITING,
+    broken_text_in, excerpt_text, folder_detail_text, invalid_banner_text_in, invalid_text_in,
+    no_folder_text_in, not_stored_text_in, path_use_line_in, refused_text_in, toggle_text_in,
+    too_large_text_in, unavailable_in, unreadable_text_in, write_failure_text_in,
 };
 
 /// What the view holds for one item besides the snapshot: the user's text and why it was not
@@ -63,12 +69,18 @@ pub(crate) fn file_off(file: &SettingsFile) -> Option<FileOff> {
         SettingsFile::Missing | SettingsFile::Read => None,
     }
 }
-/// The reason of [`file_off`] in the window's language: `찾는 중` before the first read ends,
-/// `설정 파일 오류` for a file that cannot be used.
-fn file_reason_in(lang: hbs_ui::UiLanguage, file: &SettingsFile) -> Option<&'static str> {
-    file_off(file).map(|off| match off {
-        FileOff::NotRead => lang.label("Searching", SETTINGS_PENDING),
-        FileOff::Unusable => lang.label("Settings file error", SETTINGS_FILE_ERROR),
+/// Why every control of the window is off now (49.5 "꺼진 컨트롤"), as `쓸 수 없음(이유)` in
+/// `lang`: `쓸 수 없음(찾는 중)` before the first read ends, `쓸 수 없음(설정 파일 오류)` for a
+/// file that cannot be used; `None` while the controls are on. Public: it is the availability
+/// of the AI operation `set_setting`, which gives the reason the window's control shows
+/// (contract 59 3 "같은 길", plan J7; package AIC-S).
+pub fn controls_unavailable_in(lang: hbs_ui::UiLanguage, file: &SettingsFile) -> Option<String> {
+    file_off(file).map(|off| {
+        let reason = match off {
+            FileOff::NotRead => lang.label("Searching", SETTINGS_PENDING),
+            FileOff::Unusable => lang.label("Settings file error", SETTINGS_FILE_ERROR),
+        };
+        unavailable_in(lang, reason)
     })
 }
 
@@ -96,13 +108,26 @@ mod mode_word_tests {
     }
 }
 
-/// The field's text for a value: the word, the number, or the path as it is.
+/// The field's text for a value: the word, the number, or the path as it is. Setting 11 has
+/// no field; its value is the file's word `true` or `false`.
 fn value_text(value: &SettingValue) -> SharedString {
     match value {
         SettingValue::Language(language) => language.code().into(),
         SettingValue::Mode(mode) => mode_word(*mode),
         SettingValue::Px(px) => SharedString::from(px.to_string()),
         SettingValue::Path(path) => SharedString::from(path.to_string()),
+        SettingValue::Flag(flag) => SharedString::from(flag.to_string()),
+    }
+}
+
+/// Whether the toggle of setting 11 is on: the workspace's one meaning of the setting
+/// (`SettingsSnapshot::agent_operations_without_approval`: on for the value `true` only;
+/// unset, `false` and an invalid value are off, contract 59 4.2). `None` while the value is
+/// not known: the toggle shows no state then, neither on nor off.
+pub(crate) fn toggle_on(snapshot: &SettingsSnapshot) -> Option<bool> {
+    match snapshot.values[SettingKey::AgentOperationsWithoutApproval.index()] {
+        SettingState::Unknown => None,
+        _ => Some(snapshot.agent_operations_without_approval()),
     }
 }
 
@@ -129,7 +154,8 @@ pub(crate) fn placeholder(item: &SettingsItem) -> Option<SharedString> {
         | SettingKey::CodexNodePath
         | SettingKey::CodexEntryPath
         | SettingKey::CopilotPath
-        | SettingKey::CodexCliPath => None,
+        | SettingKey::CodexCliPath
+        | SettingKey::AgentOperationsWithoutApproval => None,
     }
 }
 
@@ -148,36 +174,45 @@ pub(crate) fn font_in_use(key: SettingKey, state: &SettingState) -> Option<u32> 
     }
 }
 
-/// What sending a field's text asks of the settings service.
+/// What a field's text, or a press, asks of the settings service: `Settings::set` with the
+/// value, or `Settings::reset`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Send {
+pub enum SettingChange {
     Set(SettingValue),
     Reset,
 }
 
-/// What a sent text asks (49.5 "보내기"): an empty text resets the key; a mode is one of the
-/// three words letter for letter; a font size is ASCII digits (a number beyond `u32` is out of
-/// range, anything else is of the wrong type; the workspace checks the range); a path is the
-/// text as it is, not trimmed. A text the view does not send is refused with its reason.
-pub(crate) fn parse_text(control: SettingsControl, text: &str) -> Result<Send, FieldRefusal> {
+/// The input check of the field of an appearance setting (49.5 "보내기"), the one function the
+/// window's field and the AI operation `set_setting` call (contract 59 3.2; plan J7): an empty
+/// text resets the key; the screen language is `en` or `ko` and a mode one of the three words,
+/// letter for letter; a font size is ASCII digits (a number beyond `u32` is out of range,
+/// anything else is of the wrong type). A text that is not taken is refused with the reason the
+/// field shows (`refused_text_in`). The workspace checks the font range when the value is sent:
+/// its refusal is worded by [`field_refusal`]. An integer value is given as its decimal digits,
+/// as the field holds it. The agent paths and setting 11 are no `AppearanceSetting`: this
+/// function is never asked about them (contract 59 3.6).
+pub fn appearance_change(
+    setting: AppearanceSetting,
+    text: &str,
+) -> Result<SettingChange, FieldRefusal> {
     if text.is_empty() {
-        return Ok(Send::Reset);
+        return Ok(SettingChange::Reset);
     }
-    match control {
-        SettingsControl::Language => hbs_workspace::Language::parse(text)
-            .map(|l| Send::Set(SettingValue::Language(l)))
+    match setting {
+        AppearanceSetting::Language => hbs_workspace::Language::parse(text)
+            .map(|l| SettingChange::Set(SettingValue::Language(l)))
             .ok_or(FieldRefusal::Invalid(SettingFault::UnknownLanguage)),
-        SettingsControl::Mode => THEME_MODE_WORDS
+        AppearanceSetting::ThemeMode => THEME_MODE_WORDS
             .iter()
             .find(|(_, word)| *word == text)
-            .map(|(mode, _)| Send::Set(SettingValue::Mode(*mode)))
+            .map(|(mode, _)| SettingChange::Set(SettingValue::Mode(*mode)))
             .ok_or(FieldRefusal::Invalid(SettingFault::UnknownWord)),
-        SettingsControl::FontSize => {
+        AppearanceSetting::UiFontSize | AppearanceSetting::ContentFontSize => {
             if !text.bytes().all(|byte| byte.is_ascii_digit()) {
                 return Err(FieldRefusal::Invalid(SettingFault::WrongType));
             }
             text.parse::<u32>()
-                .map(|px| Send::Set(SettingValue::Px(px)))
+                .map(|px| SettingChange::Set(SettingValue::Px(px)))
                 .map_err(|_| {
                     FieldRefusal::Invalid(SettingFault::OutOfRange {
                         min: FONT_PX_MIN,
@@ -185,13 +220,34 @@ pub(crate) fn parse_text(control: SettingsControl, text: &str) -> Result<Send, F
                     })
                 })
         }
-        SettingsControl::Path => Ok(Send::Set(SettingValue::Path(Arc::from(text)))),
     }
 }
 
+/// What a sent text of the field of `key` asks (49.5 "보내기"): an appearance field's text by
+/// [`appearance_change`]; a path field's text resets when it is empty and is sent as it is
+/// otherwise, not trimmed (the workspace refuses a path that is not absolute). Setting 11 has
+/// no field and sends no text: its toggle asks [`toggle_change`].
+pub(crate) fn field_change(key: SettingKey, text: &str) -> Result<SettingChange, FieldRefusal> {
+    match AppearanceSetting::of(key) {
+        Some(setting) => appearance_change(setting, text),
+        None if text.is_empty() => Ok(SettingChange::Reset),
+        None => Ok(SettingChange::Set(SettingValue::Path(Arc::from(text)))),
+    }
+}
+
+/// What a press of the toggle of setting 11 asks: the other state, written as `true` or
+/// `false` (`hbs_workspace.md` 「AI 조작의 승인」: the toggle writes `true` or `false`). An
+/// unset, `false` or invalid value is off, so the press turns it on; `true` turns it off.
+/// `None` while the value is not known: the toggle is off then (49.5 "꺼진 컨트롤").
+pub(crate) fn toggle_change(snapshot: &SettingsSnapshot) -> Option<SettingChange> {
+    toggle_on(snapshot).map(|on| SettingChange::Set(SettingValue::Flag(!on)))
+}
+
 /// The workspace's refusal as the view words it (49.5 "거부"): `Invalid(f)` and
-/// `FileNotUsable` as they are, any other answer with its spelling (FB-2).
-pub(crate) fn field_refusal(error: &SettingsError) -> FieldRefusal {
+/// `FileNotUsable` as they are, any other answer with its spelling (FB-2). Public with
+/// [`appearance_change`]: the AI operation `set_setting` words the refusal of its `set` as the
+/// window does (plan J7).
+pub fn field_refusal(error: &SettingsError) -> FieldRefusal {
     match error {
         SettingsError::Invalid(fault) => FieldRefusal::Invalid(fault.clone()),
         SettingsError::FileNotUsable => FieldRefusal::FileNotUsable,
@@ -338,9 +394,16 @@ pub(crate) fn item_frame(
 ) -> ItemFrame {
     let index = item.key.index();
     let value = &snapshot.values[index];
-    let off = file_reason_in(lang, &snapshot.file)
-        .map(|reason| SharedString::from(unavailable_in(lang, reason)));
-    let field = if !text.is_empty() {
+    let off = controls_unavailable_in(lang, &snapshot.file).map(SharedString::from);
+    let field = if item.control == SettingsControl::Toggle {
+        match toggle_on(snapshot) {
+            Some(on) => FieldFrame::Toggle {
+                on,
+                text: SharedString::from(toggle_text_in(lang, item, on)),
+            },
+            None => FieldFrame::Hidden,
+        }
+    } else if !text.is_empty() {
         FieldFrame::Text(SharedString::from(text.to_owned()))
     } else if matches!(value, SettingState::Unknown) {
         FieldFrame::Hidden
@@ -385,12 +448,24 @@ pub(crate) fn item_frame(
             ItemLineKind::Invalid,
             invalid_text_in(lang, raw, fault),
         ));
-        if item.control != SettingsControl::Path {
-            lines.push(ItemLine::new(
-                ItemLineKind::DrawnWithDefault,
-                lang.label("Using default for display", SETTINGS_DRAWN_WITH_DEFAULT),
-            ));
+        match item.control {
+            SettingsControl::Path => {}
+            SettingsControl::Toggle => lines.push(ItemLine::new(
+                ItemLineKind::TreatedAsOff,
+                lang.label("Treated as off", SETTINGS_TREATED_AS_OFF),
+            )),
+            SettingsControl::Mode | SettingsControl::Language | SettingsControl::FontSize => lines
+                .push(ItemLine::new(
+                    ItemLineKind::DrawnWithDefault,
+                    lang.label("Using default for display", SETTINGS_DRAWN_WITH_DEFAULT),
+                )),
         }
+    }
+    if item.control == SettingsControl::Toggle && toggle_on(snapshot) == Some(true) {
+        lines.push(ItemLine::new(
+            ItemLineKind::WithoutApproval,
+            lang.label("Proceeded without approval", SETTINGS_WITHOUT_APPROVAL),
+        ));
     }
     if let Some((refusal, _)) = &state.refused {
         lines.push(ItemLine::new(
@@ -452,6 +527,14 @@ mod search_language_tests {
     #[test]
     fn a_query_in_either_language_finds_the_item() {
         assert_eq!(keys("언어"), [SettingKey::Language]);
-        assert_eq!(keys("Language"), [SettingKey::Language]);
+        // The English description of setting 11 holds the letters of the query in order (the
+        // kit's scattered match): the search shows it too (49.8; package AIC-S).
+        assert_eq!(
+            keys("Language"),
+            [
+                SettingKey::Language,
+                SettingKey::AgentOperationsWithoutApproval
+            ]
+        );
     }
 }

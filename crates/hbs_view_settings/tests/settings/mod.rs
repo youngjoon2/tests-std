@@ -27,7 +27,10 @@
 //!   13).
 //! - `safety`: the safety button `안전 상태로` under the status bar's condition (package
 //!   FX-SAFE3).
+//! - `approval`: setting 11, its toggle and its lines, and the input check of the appearance
+//!   fields that the AI operation `set_setting` calls (package AIC-S).
 
+mod approval;
 mod cost;
 mod disk;
 mod document;
@@ -231,7 +234,10 @@ pub enum Part {
 fn stops_of(control: SettingsControl) -> usize {
     match control {
         SettingsControl::FontSize => 4,
-        SettingsControl::Mode | SettingsControl::Language | SettingsControl::Path => 2,
+        SettingsControl::Mode
+        | SettingsControl::Language
+        | SettingsControl::Path
+        | SettingsControl::Toggle => 2,
     }
 }
 
@@ -404,6 +410,41 @@ pub fn path_item(
     }
 }
 
+/// The toggle of setting 11 with the text its state shows: its mark and the item's name.
+pub fn toggle(on: bool) -> FieldFrame {
+    let text = if on {
+        "☑ AI 조작을 승인 없이 진행"
+    } else {
+        "☐ AI 조작을 승인 없이 진행"
+    };
+    FieldFrame::Toggle {
+        on,
+        text: text.into(),
+    }
+}
+
+/// The item of setting 11: its toggle and `기본값으로`.
+pub fn toggle_item(
+    field: FieldFrame,
+    disabled: Option<&str>,
+    reset: Option<&str>,
+    lines: Vec<ItemLine>,
+) -> ItemFrame {
+    ItemFrame {
+        key: SettingKey::AgentOperationsWithoutApproval,
+        control: SettingsControl::Toggle,
+        field,
+        disabled: disabled.map(|text| text.to_owned().into()),
+        buttons: vec![button(ItemButton::Reset, reset)],
+        lines,
+    }
+}
+
+/// The item of setting 11 when the file does not hold it: off, nothing to reset.
+pub fn toggle_unset() -> ItemFrame {
+    toggle_item(toggle(false), None, Some(OFF_EMPTY), vec![])
+}
+
 /// The path keys in the order the window shows them.
 pub const PATH_KEYS: [SettingKey; 5] = [
     SettingKey::ClaudePath,
@@ -424,8 +465,9 @@ pub fn banner(kind: BannerKind, text: &str, button: Option<BannerButton>) -> Ban
     }
 }
 
-/// The eight items of a file that cannot be used (49.5, `ux.md` 11): no value shown, every
-/// control and button off with `쓸 수 없음(설정 파일 오류)`, a path `쓸 수 없음(설정 오류)`.
+/// The ten items of a file that cannot be used (49.5, `ux.md` 11): no value shown, every
+/// control and button off with `쓸 수 없음(설정 파일 오류)`, a path `쓸 수 없음(설정 오류)`,
+/// the toggle of setting 11 without a state.
 pub fn unusable_items() -> Vec<ItemFrame> {
     let path_lines = || {
         vec![
@@ -460,6 +502,12 @@ pub fn unusable_items() -> Vec<ItemFrame> {
             path_lines(),
         ));
     }
+    items.push(toggle_item(
+        FieldFrame::Hidden,
+        Some(OFF_FILE),
+        Some(OFF_FILE),
+        vec![],
+    ));
     items
 }
 

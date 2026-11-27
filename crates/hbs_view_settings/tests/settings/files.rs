@@ -13,7 +13,8 @@ use hbs_workspace::{SettingKey, SettingsFile};
 use crate::support::SettingsHarness;
 
 /// The items of `SETTINGS_ALL_KEYS` with the line each path has: `찾는 중` before the answer,
-/// then `쓸 수 없음(파일 없음)` (the paths are invented).
+/// then `쓸 수 없음(파일 없음)` (the paths are invented). Setting 11 is on: its toggle is on and
+/// the word `승인 없이 진행` is beside it.
 fn all_keys(path_line: (ItemLineKind, &str)) -> Vec<ItemFrame> {
     let paths = [
         (SettingKey::ClaudePath, r"C:\hbs-fixture\agents\claude.exe"),
@@ -52,12 +53,18 @@ fn all_keys(path_line: (ItemLineKind, &str)) -> Vec<ItemFrame> {
             ],
         ));
     }
+    items.push(toggle_item(
+        toggle(true),
+        None,
+        None,
+        vec![line(ItemLineKind::WithoutApproval, "승인 없이 진행")],
+    ));
     items
 }
 
-/// The path items of a text that sets no path.
+/// The agent items of a text that sets no path and not setting 11.
 fn empty_paths() -> Vec<ItemFrame> {
-    PATH_KEYS
+    let mut items: Vec<ItemFrame> = PATH_KEYS
         .iter()
         .map(|key| {
             path_item(
@@ -71,7 +78,9 @@ fn empty_paths() -> Vec<ItemFrame> {
                 ],
             )
         })
-        .collect()
+        .collect();
+    items.push(toggle_unset());
+    items
 }
 
 /// `SETTINGS_COMMENTS_UNKNOWN`: two set values, the rest unset.
@@ -219,6 +228,7 @@ fn wrong_types() -> Vec<ItemFrame> {
                 line(ItemLineKind::NextAgent, NEXT),
             ],
         ),
+        toggle_unset(),
     ]
 }
 
@@ -455,7 +465,7 @@ fn before_the_first_read_nothing_is_shown_and_every_control_is_off(cx: &mut Test
     );
     choose_with(&mut h, SettingsCategory::Agents, key_now);
     assert_eq!(h.snapshot().file, SettingsFile::NotRead);
-    let expected: Vec<ItemFrame> = PATH_KEYS
+    let mut expected: Vec<ItemFrame> = PATH_KEYS
         .iter()
         .map(|key| {
             path_item(
@@ -470,6 +480,8 @@ fn before_the_first_read_nothing_is_shown_and_every_control_is_off(cx: &mut Test
             )
         })
         .collect();
+    // The toggle shows no state and is off before the read: neither on nor off is known.
+    expected.push(toggle_item(FieldFrame::Hidden, off, off, vec![]));
     assert_eq!(h.frame().items, expected);
     // Once read, the values are shown.
     h.draw();

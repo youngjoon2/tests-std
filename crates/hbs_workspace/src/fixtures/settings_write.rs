@@ -21,6 +21,10 @@
 //!
 //! The paths are invented (`C:\hbs-fixture\...`). A write that sets a path makes the service
 //! ask the disk about it (27.7 item 9); no case depends on that answer.
+//!
+//! The last five cases write setting 11 (`agent_operations_without_approval`, contract 59;
+//! package AIC-S): the toggle writes the TOML booleans `true` and `false` with the same rules,
+//! and `기본값으로` removes the key's line.
 
 use std::sync::Arc;
 
@@ -235,6 +239,54 @@ pub fn set_cases() -> Vec<SetCase> {
             key: SettingKey::UiFontSize,
             change: SetChange::Reset,
             after: b"theme_mode = \"dark\"\n",
+        },
+        SetCase {
+            name: "set_the_flag_keeps_comments_and_unknown_keys",
+            before: concat!(
+                "# AI 조작\n",
+                "agent_operations_without_approval = false # 승인을 기다림\n",
+                "buffer_font_size = 14\n",
+                "theme_mode = \"dark\"\n",
+            )
+            .as_bytes(),
+            key: SettingKey::AgentOperationsWithoutApproval,
+            change: SetChange::Set(SettingValue::Flag(true)),
+            after: concat!(
+                "# AI 조작\n",
+                "agent_operations_without_approval = true # 승인을 기다림\n",
+                "buffer_font_size = 14\n",
+                "theme_mode = \"dark\"\n",
+            )
+            .as_bytes(),
+        },
+        SetCase {
+            name: "set_the_flag_off",
+            before: b"ui_font_size = 16\r\nagent_operations_without_approval = true\r\n",
+            key: SettingKey::AgentOperationsWithoutApproval,
+            change: SetChange::Set(SettingValue::Flag(false)),
+            after: b"ui_font_size = 16\r\nagent_operations_without_approval = false\r\n",
+        },
+        SetCase {
+            name: "set_the_flag_over_a_text",
+            before: b"agent_operations_without_approval = \"true\"\nui_font_size = 16\n",
+            key: SettingKey::AgentOperationsWithoutApproval,
+            change: SetChange::Set(SettingValue::Flag(true)),
+            after: b"agent_operations_without_approval = true\nui_font_size = 16\n",
+        },
+        SetCase {
+            name: "insert_the_flag_after_the_last_line",
+            before: "# 설정\ntheme_mode = \"dark\"\n".as_bytes(),
+            key: SettingKey::AgentOperationsWithoutApproval,
+            change: SetChange::Set(SettingValue::Flag(true)),
+            after: "# 설정\ntheme_mode = \"dark\"\nagent_operations_without_approval = true\n"
+                .as_bytes(),
+        },
+        SetCase {
+            name: "reset_the_flag",
+            before: b"ui_font_size = 16\nagent_operations_without_approval = true\ntheme_mode = \"light\"\n",
+            key: SettingKey::AgentOperationsWithoutApproval,
+            change: SetChange::Reset,
+            after: b"ui_font_size = 16\ntheme_mode = \"light\"\n",
         },
     ]
 }

@@ -1,8 +1,9 @@
 //! The settings view entity (S2-CG plan 7.3; `hbs_view_settings.md` 49.3 to 49.9).
 //!
 //! The view holds the last settings snapshot it received, the kit's controls (a search field,
-//! a combo box for the theme mode, a text input for every other item, the buttons) and what
-//! the next render draws. Everything it draws is prepared when an event or an input arrives
+//! a combo box for the theme mode and the screen language, a text input for the font sizes and
+//! the paths, a button as the toggle of setting 11, the buttons) and what the next render
+//! draws. Everything it draws is prepared when an event or an input arrives
 //! (`prepare`); `render` draws the prepared values and records them (PF-1). Every write goes
 //! through `Settings::set` and `Settings::reset`; the view never touches the settings file and
 //! never applies appearance.
@@ -29,7 +30,7 @@ use hbs_workspace::{
 };
 
 use crate::frame::{
-    BannerButton, BannerFrame, CategoryFrame, ItemButton, ItemFrame, SettingsFrame,
+    BannerButton, BannerFrame, CategoryFrame, FieldFrame, ItemButton, ItemFrame, SettingsFrame,
     UnknownListFrame, UnknownRowFrame,
 };
 use crate::items::{
@@ -37,8 +38,8 @@ use crate::items::{
 };
 use crate::keymap::{Close, FocusSearch, SETTINGS_CONTEXT};
 use crate::prepare::{
-    ItemState, Send, banners, field_refusal, file_off, font_in_use, item_frame, parse_text,
-    placeholder, shown_text, visible_items,
+    ItemState, SettingChange, banners, field_change, field_refusal, file_off, font_in_use,
+    item_frame, placeholder, shown_text, toggle_change, visible_items,
 };
 use crate::text::{
     SETTINGS_NO_MATCH, SETTINGS_OPEN_FILE, SETTINGS_RELOAD, SETTINGS_RESET,
@@ -105,12 +106,22 @@ const UNKNOWN_ROWS_SHOWN: usize = 8;
 /// The width of the left column, in rem of the UI font [ours].
 const LEFT_COLUMN_REM: f32 = 14.;
 
+/// The kit's widget of an item's control.
+enum Widget {
+    /// A text field: the theme mode's and the language's are the kit's combo box around its
+    /// input.
+    Field {
+        combo: Option<Entity<ComboBox>>,
+        input: Entity<TextInput>,
+    },
+    /// The toggle of setting 11: the kit's button with this focus handle. It has no text.
+    Toggle(FocusHandle),
+}
+
 /// One item's control and what the view holds for it.
 struct Control {
     item: &'static SettingsItem,
-    /// The theme mode's combo box; its input is `input`.
-    combo: Option<Entity<ComboBox>>,
-    input: Entity<TextInput>,
+    widget: Widget,
     step_down: Option<FocusHandle>,
     step_up: Option<FocusHandle>,
     reset: FocusHandle,
@@ -122,6 +133,31 @@ struct Control {
     /// (a value the one-line field cannot hold): the kit also emits each as `Rejected`, which
     /// is then not the user's and is no notice (`hbs_ui.md` 277: the `Result` or the event).
     own_refusals: usize,
+}
+
+impl Control {
+    /// The text input of a field; `None` for the toggle.
+    fn input(&self) -> Option<&Entity<TextInput>> {
+        match &self.widget {
+            Widget::Field { input, .. } => Some(input),
+            Widget::Toggle(_) => None,
+        }
+    }
+
+    /// The combo box of the theme mode and of the language.
+    fn combo(&self) -> Option<&Entity<ComboBox>> {
+        match &self.widget {
+            Widget::Field { combo, .. } => combo.as_ref(),
+            Widget::Toggle(_) => None,
+        }
+    }
+
+    /// The field's text now; the toggle has none.
+    fn text(&self, cx: &App) -> SharedString {
+        self.input().map_or_else(SharedString::default, |input| {
+            SharedString::from(input.read(cx).value().to_owned())
+        })
+    }
 }
 
 /// The content of the settings window: the categories on the left, the items of the chosen
@@ -310,7 +346,7 @@ impl SettingsView {
         let mut controls = Vec::with_capacity(SETTINGS_ITEMS.len());
         for (index, item) in SETTINGS_ITEMS.iter().enumerate() {
             let tab = TAB_ITEMS + TAB_PER_ITEM * index as isize;
-            let (combo, input) = match item.control {
+            let widget = match item.control {
                 SettingsControl::Mode | SettingsControl::Language => {
                     let combo = cx.new(|cx| {
                         ComboBox::new(appearance.clone(), InputTextStyle::Ui, tab, window, cx)
@@ -336,7 +372,10 @@ impl SettingsView {
                         },
                     ));
                     let input = combo.read(cx).input();
-                    (Some(combo), input)
+                    Widget::Field {
+                        combo: Some(combo),
+                        input,
+                    }
                 }
                 SettingsControl::FontSize | SettingsControl::Path => {
                     let input = cx.new(|cx| {
@@ -353,14 +392,14 @@ impl SettingsView {
                     subscriptions.push(cx.on_blur(&focus, window, move |this, window, cx| {
                         this.on_field_blur(index, window, cx)
                     }));
-                    (None, input)
+                    Widget::Field { combo: None, input }
                 }
+                SettingsControl::Toggle => Widget::Toggle(focus_handle(tab, cx)),
             };
             let steps = item.control == SettingsControl::FontSize;
             controls.push(Control {
                 item,
-                combo,
-                input,
+                widget,
                 step_down: steps.then(|| focus_handle(tab + 1, cx)),
                 step_up: steps.then(|| focus_handle(tab + 2, cx)),
                 reset: focus_handle(tab + 3, cx),
@@ -487,7 +526,7 @@ impl SettingsView {
     /// Brings one control to the current snapshot (49.5): its refusal ends when its value
     /// changed; the field keeps a refused text, and the user's text while it has focus;
     /// otherwise it shows the snapshot's value. A value that is not known is never shown and
-    /// its control is off.
+    /// its control is off. The toggle has no field: its state is prepared from the snapshot.
     fn sync_control(
         &mut self,
         index: usize,
@@ -515,7 +554,9 @@ impl SettingsView {
             _ => None,
         };
         let off = file_off(&snapshot.file).is_some();
-        let input = control.input.clone();
+        let Some(input) = control.input().cloned() else {
+            return;
+        };
         let shown = shown_text(value);
         let (focused, composing) = {
             let field = input.read(cx);
@@ -588,7 +629,7 @@ impl SettingsView {
             // The languages' names follow the window's language (FR-UXA-25, FR-UXA-51).
             for control in &self.controls {
                 if control.item.control == SettingsControl::Language
-                    && let Some(combo) = &control.combo
+                    && let Some(combo) = control.combo()
                 {
                     fixed(
                         combo.update(cx, |combo, cx| {
@@ -609,13 +650,11 @@ impl SettingsView {
             .iter()
             .map(|&index| {
                 let control = &self.controls[index];
-                item_frame(
-                    language,
-                    control.item,
-                    &self.snapshot,
-                    &control.state,
-                    control.input.read(cx).value(),
-                )
+                let text = match control.input() {
+                    Some(input) => input.read(cx).value(),
+                    None => "",
+                };
+                item_frame(language, control.item, &self.snapshot, &control.state, text)
             })
             .collect();
         let empty = (!self.query.is_empty() && items.is_empty())
@@ -749,7 +788,7 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(combo) = self.controls[index].combo.clone() else {
+        let Some(combo) = self.controls[index].combo().cloned() else {
             return;
         };
         match event {
@@ -792,7 +831,7 @@ impl SettingsView {
     /// Focus leaves a text field: its text is sent (49.5 "보내기"). The theme mode is sent by
     /// choosing or by `Enter` only.
     fn on_field_blur(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let text = SharedString::from(self.controls[index].input.read(cx).value().to_owned());
+        let text = self.controls[index].text(cx);
         self.send(index, text, window, cx);
     }
 
@@ -822,7 +861,7 @@ impl SettingsView {
             self.prepare(window, cx);
             return;
         }
-        let answer = parse_text(item.control, &text).and_then(|send| self.ask(key, send, cx));
+        let answer = field_change(key, &text).and_then(|change| self.ask(key, change, cx));
         self.answered(index, answer, text, window, cx);
     }
 
@@ -830,14 +869,14 @@ impl SettingsView {
     fn ask(
         &mut self,
         key: SettingKey,
-        send: Send,
+        change: SettingChange,
         cx: &mut Context<Self>,
     ) -> Result<(), crate::text::FieldRefusal> {
         self.services
             .settings
-            .update(cx, |settings, cx| match send {
-                Send::Set(value) => settings.set(key, value, cx),
-                Send::Reset => settings.reset(key, cx),
+            .update(cx, |settings, cx| match change {
+                SettingChange::Set(value) => settings.set(key, value, cx),
+                SettingChange::Reset => settings.reset(key, cx),
             })
             .map_err(|error| field_refusal(&error))
     }
@@ -877,13 +916,28 @@ impl SettingsView {
         if file_off(&self.snapshot.file).is_some() {
             return;
         }
-        let control = self.controls[index].item.control;
-        let Ok(change @ Send::Set(_)) = parse_text(control, id) else {
+        let key = self.controls[index].item.key;
+        let Ok(change @ SettingChange::Set(_)) = field_change(key, id) else {
             return;
         };
-        let text = SharedString::from(self.controls[index].input.read(cx).value().to_owned());
-        let answer = self.ask(self.controls[index].item.key, change, cx);
+        let text = self.controls[index].text(cx);
+        let answer = self.ask(key, change, cx);
         self.answered(index, answer, text, window, cx);
+    }
+
+    /// A press of the toggle of setting 11: the other state is set at once (`true` or
+    /// `false`; `hbs_workspace.md` 「AI 조작의 승인」). An unset or invalid value is off, so the
+    /// press turns it on. Nothing while the control is off.
+    fn toggle(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if file_off(&self.snapshot.file).is_some() {
+            return;
+        }
+        let key = self.controls[index].item.key;
+        let Some(change) = toggle_change(&self.snapshot) else {
+            return;
+        };
+        let answer = self.ask(key, change, cx);
+        self.answered(index, answer, SharedString::default(), window, cx);
     }
 
     /// `-` or `+`: one less or one more than the size in use (49.5).
@@ -901,8 +955,8 @@ impl SettingsView {
             // The button is off at the end.
             _ => return,
         };
-        let text = SharedString::from(self.controls[index].input.read(cx).value().to_owned());
-        let answer = self.ask(key, Send::Set(SettingValue::Px(target)), cx);
+        let text = self.controls[index].text(cx);
+        let answer = self.ask(key, SettingChange::Set(SettingValue::Px(target)), cx);
         self.answered(index, answer, text, window, cx);
     }
 
@@ -914,8 +968,8 @@ impl SettingsView {
         {
             return;
         }
-        let text = SharedString::from(self.controls[index].input.read(cx).value().to_owned());
-        let answer = self.ask(key, Send::Reset, cx);
+        let text = self.controls[index].text(cx);
+        let answer = self.ask(key, SettingChange::Reset, cx);
         self.answered(index, answer, text, window, cx);
     }
 
@@ -1044,9 +1098,33 @@ impl SettingsView {
         let metrics = style.metrics;
         let theme = style.theme;
         let control = &self.controls[index];
-        let field: AnyElement = match &control.combo {
-            Some(combo) => combo.clone().into_any_element(),
-            None => control.input.clone().into_any_element(),
+        let field: AnyElement = match &control.widget {
+            Widget::Field {
+                combo: Some(combo), ..
+            } => combo.clone().into_any_element(),
+            Widget::Field { combo: None, input } => input.clone().into_any_element(),
+            Widget::Toggle(focus) => {
+                // The prepared mark and name; a value not known shows the name alone, off.
+                let (text, on) = match &frame.field {
+                    FieldFrame::Toggle { on, text } => (text.clone(), *on),
+                    _ => (
+                        SharedString::from(control.item.label_in(style.language)),
+                        false,
+                    ),
+                };
+                Button::new(
+                    ("settings-toggle", index),
+                    text,
+                    focus,
+                    self.appearance.clone(),
+                )
+                .selected(on)
+                .disabled(frame.disabled.is_some())
+                .on_activate(Self::on_press(cx, move |this, window, cx| {
+                    this.toggle(index, window, cx)
+                }))
+                .into_any_element()
+            }
         };
         let mut row = div()
             .flex()

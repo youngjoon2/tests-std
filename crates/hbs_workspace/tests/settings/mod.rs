@@ -21,6 +21,8 @@ use hbs_workspace::{
 use crate::documents2::lock_file;
 use crate::support::{Recorder, Scratch, app_folders};
 
+mod approval;
+
 /// A settings service over the app folders, with a recorder of its events. It starts its
 /// first read at once.
 fn start(

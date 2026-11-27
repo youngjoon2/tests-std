@@ -48,7 +48,8 @@ fn the_search_shows_the_items_whose_name_or_description_match(cx: &mut TestAppCo
     assert_eq!(h.frame().empty, None);
     // A query of the other category: the Korean descriptions of two agent items hold it, and
     // the English names of all five and the English description of the UI font size do; the
-    // search looks at both languages (FR-UXA-51).
+    // search looks at both languages (FR-UXA-51). The English name of setting 11 holds its
+    // letters scattered ("Proceed with AI operations without").
     search_for(&mut h, "PATH");
     assert_eq!(
         drawn(&mut h),
@@ -58,9 +59,13 @@ fn the_search_shows_the_items_whose_name_or_description_match(cx: &mut TestAppCo
             SettingKey::CodexNodePath,
             SettingKey::CodexEntryPath,
             SettingKey::CodexCliPath,
-            SettingKey::CopilotPath
+            SettingKey::CopilotPath,
+            SettingKey::AgentOperationsWithoutApproval
         ]
     );
+    // Setting 11 by a word of its name (package AIC-S).
+    search_for(&mut h, "승인");
+    assert_eq!(drawn(&mut h), [SettingKey::AgentOperationsWithoutApproval]);
     // A query across both categories, in the order of the items: every description has its
     // letters (the Codex note scattered: "비었거나 ... 없으면").
     search_for(&mut h, "비었으면");
@@ -95,7 +100,8 @@ fn the_search_shows_the_items_whose_name_or_description_match(cx: &mut TestAppCo
             SettingKey::CodexNodePath,
             SettingKey::CodexEntryPath,
             SettingKey::CodexCliPath,
-            SettingKey::CopilotPath
+            SettingKey::CopilotPath,
+            SettingKey::AgentOperationsWithoutApproval
         ]
     );
     assert_eq!(

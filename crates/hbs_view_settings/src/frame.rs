@@ -99,6 +99,9 @@ pub enum FieldFrame {
     Empty { placeholder: Option<SharedString> },
     /// The field holds this text: the setting's value, or a typed text that was not taken.
     Text(SharedString),
+    /// The toggle of setting 11 and its text (`toggle_text_in`): on only for the value
+    /// `true`; unset, `false` and an invalid value are off. A value not known is `Hidden`.
+    Toggle { on: bool, text: SharedString },
 }
 
 /// A button of an item.
@@ -128,7 +131,8 @@ pub struct ItemFrame {
     pub field: FieldFrame,
     /// Why the control is off, as `쓸 수 없음(이유)`; `None` when it is on.
     pub disabled: Option<SharedString>,
-    /// The buttons in their order: the minus and plus of a font size, then `기본값으로`.
+    /// The buttons in their order: the minus and plus of a font size, then `기본값으로`. The
+    /// toggle of setting 11 is the control, not a button.
     pub buttons: Vec<ItemButtonFrame>,
     /// The lines under the control, in the order of `ItemLineKind`.
     pub lines: Vec<ItemLine>,
@@ -141,6 +145,10 @@ pub enum ItemLineKind {
     Invalid,
     /// An invalid appearance value: the default is drawn (`기본값으로 그리는 중`).
     DrawnWithDefault,
+    /// An invalid value of setting 11: it is off (`꺼짐으로 다룸`).
+    TreatedAsOff,
+    /// Setting 11 is on (`승인 없이 진행`).
+    WithoutApproval,
     /// A value the user typed or chose was not taken: the reason.
     Refused,
     /// A write of the key runs or waits (`저장 중`).
@@ -159,8 +167,12 @@ impl ItemLineKind {
     /// The icon drawn beside the line's text (`ux.md` 3: icon and words) [ours].
     pub const fn icon(self) -> Icon {
         match self {
-            ItemLineKind::Invalid | ItemLineKind::PathUnavailable => Icon::Warning,
-            ItemLineKind::DrawnWithDefault | ItemLineKind::NextAgent => Icon::Info,
+            ItemLineKind::Invalid
+            | ItemLineKind::PathUnavailable
+            | ItemLineKind::WithoutApproval => Icon::Warning,
+            ItemLineKind::DrawnWithDefault
+            | ItemLineKind::TreatedAsOff
+            | ItemLineKind::NextAgent => Icon::Info,
             ItemLineKind::Refused | ItemLineKind::NotStored => Icon::Error,
             ItemLineKind::Writing | ItemLineKind::PathChecking => Icon::Refresh,
         }

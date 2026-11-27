@@ -29,6 +29,10 @@ fn mode() -> SetChange {
     SetChange::Set(SettingValue::Mode(ThemeModeSetting::Dark))
 }
 
+fn flag(on: bool) -> SetChange {
+    SetChange::Set(SettingValue::Flag(on))
+}
+
 const OUT_OF_RANGE: SettingsError =
     SettingsError::Invalid(SettingFault::OutOfRange { min: 12, max: 24 });
 
@@ -82,6 +86,20 @@ fn refusals_come_in_their_order_and_change_nothing(cx: &mut TestAppContext) {
         ),
         (SettingKey::ClaudePath, mode(), SettingsError::WrongKind),
         (SettingKey::CodexCliPath, px(12), SettingsError::WrongKind),
+        // Setting 11 takes a flag only, and no other setting takes one (package AIC-S).
+        (
+            SettingKey::AgentOperationsWithoutApproval,
+            px(1),
+            SettingsError::WrongKind,
+        ),
+        (
+            SettingKey::AgentOperationsWithoutApproval,
+            path(r"C:\hbs-fixture\a.exe"),
+            SettingsError::WrongKind,
+        ),
+        (SettingKey::UiFontSize, flag(true), SettingsError::WrongKind),
+        (SettingKey::ThemeMode, flag(false), SettingsError::WrongKind),
+        (SettingKey::ClaudePath, flag(true), SettingsError::WrongKind),
         (SettingKey::UiFontSize, px(11), OUT_OF_RANGE),
         (SettingKey::ContentFontSize, px(25), OUT_OF_RANGE),
         (
