@@ -985,3 +985,8 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | 요청 8: 범위 밖에 남은 옛 문장(설계 16장 83·1480·1515·1545·1626행, `zed-reference.md` 30·514·735·751행) | 수정 회차에서 고친다(범위를 넓힘) | AIC-C 수정 회차 |
 | 요청 9: 계약 번호 59 | 받는다 | - |
 | 별도 검토(`review.md`): 수정 필요, 주요 F1(검토하지 않은 내용으로 실행: 대화의 사본을 `import_test`·`open_folder`로 들임), 경미 F2~F7, 계약의 문제 다섯 | F1~F7 받는다. 판정 J1~J7은 `fix.md`. F1은 AI의 실행이 사람이 수락했거나 사람이 쓴 내용으로만 돈다는 보장으로 닫는다: 대화 폴더의 경로 거부, `import_test`는 제안으로, `open_folder`는 최근 폴더만, `install_pack`은 사람만. 계약의 문제 1(무장 횟수)은 요청 1의 판정(실행마다 사람의 확인)으로 닫는다. 소유자의 말 "무장 확인 창은 매번 사람이 직접"을 더 엄격하게 읽은 것이라 소유자에게 다시 묻지 않는다 | AIC-C 수정 회차 1 |
+| 수정 회차 1(26c8805d) | J1~J7, F1~F7 모두 고침, 이의 없음. 주도 세션이 차이를 읽음: 계약 59의 3.4절(`start_bench_run`의 `arming`: `armed_by_person` \| `confirmed_by_person`), 4.2·4.3절(벤치 실행 확인 창, 설정 11과 늘 허용이 건너뛰지 않음), 4.4절(대화 폴더 경로 거부, 가져오기는 새 파일 제안, 폴더 열기는 최근 폴더만, 팩 설치는 사람만, 같은 꼴의 다른 길), 3.6절(사람만 표), ADR 0045 B의 12와 D의 21~24, 손 기준 열여덟. 표는 서른다섯. 재검토 없음(ADR 0026). 핵심 gate는 꾸러미 트리의 사본(gate.ps1과 `tools/lib`가 그대로, 정책 차이는 더함과 좁힘뿐). 받는다 | - |
+| 수정 회차 요청 1: R의 범위에 fixture 모듈(`crates/hbs_record/src/fixtures/**`, `crates/hbs_runs/src/fixtures/**`) | 받는다(예외). R은 그 두 폴더에서 새 선택 필드를 `None`으로 더하는 것만 한다. 값, 차례, 다른 필드는 바꾸지 않는다. `fixtures/README.md` 규칙 3의 예외로 R의 지시에 적는다 | AIC-R |
+| 수정 회차 요청 2: `wire-keys.txt`의 흔한 이름(`review`, `proposed`, `found`, `driver`, `transport`, `project`, `profile`, `requestId`) | 요청 6과 같다. 그 이름이 필요한 꾸러미가 막히면 주도 세션이 정책 파일을 조정한다 | 뒤 |
+| 수정 회차 요청 3: A는 BB-DOC 뒤 | 이미 병합됨(b485853) | - |
+| 수정 회차 남은 것: 범위 밖 크레이트 문서의 절(`hbs_view_dut.md`, `hbs_view_review.md`, `hbs_view_run.md`), ux 3절 표 옮김, 손님 셋(`busy`, `protocol-unsupported`, `hello-required`)은 앱 쪽만 시험 | 계획대로 P, A, V가 한다 | AIC-P, AIC-A, AIC-V |
