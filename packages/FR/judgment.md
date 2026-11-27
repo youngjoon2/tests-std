@@ -1002,3 +1002,15 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | 요청 4: 이스케이프 뒤 MCP 줄의 한도 | 정한다. MCP 답 줄도 `hbs_rpc::MAX_LINE_BYTES` 안. 쪽 줄임이 MCP 줄도 본다. MCP 요청 id는 JSON 길이 256바이트 이하, 더 긴 id의 `tools/call`은 서버가 앱에 보내기 전에 `-32600`으로 거부(상수와 오류 짝은 `hbs_wire::operate`, 거부는 M) | AIC-W 수정 회차 1, AIC-M |
 | 요청 5: `wire-keys.txt`의 새 키 | 막히지 않았다. AIC-C 요청 6과 함께 뒤에 정한다 | 뒤 |
 | 남은 것: 통로 쪽의 일반 오류 | 이 회차에 짓지 않는다. M이 계약 6.3·6.4절대로 하고, 계약에 없는 답이 필요하면 보고한다 | AIC-M |
+
+### AIC-S (2026-11-28)
+
+| 항목 | 판정 | 꾸러미 |
+|---|---|---|
+| 보고(b6dbece9) | 설정 11의 키·값·읽기·쓰기(`Flag`, 참·거짓만 켜짐, 그 밖은 꺼짐과 원문·이유), 설정 창의 토글(키트 `Button`), `승인 없이 진행`·`꺼짐으로 다룸` 줄, 값을 모르면 표시 없음, 모양 설정 넷의 입력 검사를 공개 함수로 나눔(`appearance_change`, `field_refusal`, `controls_unavailable_in`). `crates/hbstudio/**`는 고치지 않음. 받는다 | - |
+| 요청 1: `ux.md` 11절 설명 글의 고침과 `Treated as off` | 받는다. 판단 2(건너뛰지 않는 것을 모두 듦)대로다 | - |
+| 요청 2: 설정 창의 영어 `Proceeded without approval` | 지금 그대로 둔다(3절 승인 축의 짝). 낱말을 `StatusWord`로 옮기는 AIC-V 뒤, 머리 줄의 짝과 맞출지 단계 끝 검토에서 본다 | 뒤(경미) |
+| 요청 3: 키트의 토글 | 후속 후보(경미). 키트 계약 변경이 필요하다 | 뒤 |
+| 요청 4: 더 공개한 `field_refusal`·`controls_unavailable_in` | 받는다. AIC-P의 부르는 차례(가용성 → 입력 검사 → 작업공간 → 이유)에 맞다. P의 지시에 그 차례를 적는다 | AIC-P |
+| 남은 것: 설정 11의 잘못된 값이 상태 표시줄에 드는 조립 시험, Tab 차례(열째 항목 46~49, 배너 50) | P가 상태 표시줄 시험을 더한다. Tab 차례는 항목이 늘 때 본다 | AIC-P |
+| 소유자 확인 | 토글의 `☑`/`☐`, `selected` 색, 줄의 자리, 영어 낱말. owner-checks J12 | owner-checks |
