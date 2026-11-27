@@ -18,13 +18,13 @@ BB-FN과 BB-FG가 화면과 명령줄의 글을 바꾸거나 더했다. 설명�
    - 사용자가 그것을 보면 무엇인지 알 수 있게 쓴다. 계약 `docs/interfaces/hbs_files.md`의 「프로세스가 끝나도」 하위 절을 따른다.
 
 5. BB-FG 별도 검토의 F1과 「계약의 문제」(`packages/BB-FG/review.md`). 글만 고친다.
-   - `docs/interfaces/hbs_station.md`의 「기록부의 읽기」, `hbs_view_bench.md`의 「한 읽기」, `hbstudio.md`의 「읽기」: 윗 항목이 아래의 「읽기의 차례」(배경 읽기는 `note_ledger_read`, `note_ledger`는 곧바로 끝나는 읽기뿐)와 같은 규칙을 말하게 한다
-   - `hbs_workspace.md`의 예제 시험 수, `hbs_view_review.md`의 새 항목 자리
+   - `docs/interfaces/hbs_view_review.md`의 새 항목 자리(파일 끝 줄이 되지 않게, 다루는 절 안의 하위 항목으로)
+   - 같은 F1의 `hbs_station.md`, `hbs_view_bench.md`, `hbstudio.md`, `hbs_workspace.md` 몫은 같은 때 그 문서를 고치는 꾸러미 AIC-C가 한다. 고치지 않는다
    - 설명서 575행의 옛 꼴 「· 남은 폴더 {경로 · 원인}」, 5528행 근처의 표
 
 ## 목표
 
-위 다섯을 설명서와 계약 문서 `docs/manual/README.md`의 해당 장에 맞춘다.
+위 다섯을 설명서 `docs/manual/README.md`의 해당 장과, 5가 적은 계약 문서에 맞춘다.
 
 - 해당 장: 「예제 열기」, 「새 프로젝트」, 결과 화면의 내보내기(2008행 근처), 화면 글 대조표(5977행 근처), 「hbs export」, 「hbs engine」, 저장을 다루는 장.
 - 대조표에는 영어·한국어 짝을 둔다.

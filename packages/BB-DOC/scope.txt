@@ -1,0 +1,4 @@
+# BB-DOC: manual after BB-FN and BB-FG, hbs_view_review.md item placement
+base 5b7056196e6b959869b6dd5a47e35a54fabcc512
+path docs/manual/**
+path docs/interfaces/hbs_view_review.md
