@@ -1,0 +1,11 @@
+# AIC-V: operation cards view and words (AI operation channel, wave 2, G)
+base 66d90f125fc4d2987d2574628735677ee8b39d83
+path crates/hbs_view_conversation/src/**
+path crates/hbs_view_conversation/tests/**
+path crates/hbs_schema/src/language.rs
+path crates/hbs_schema/src/language/**
+path crates/hbs_schema/tests/**
+path docs/interfaces/hbs_view_conversation.md
+path docs/interfaces/hbs_schema.md
+path docs/spec/ux.md
+crate hbstudio
