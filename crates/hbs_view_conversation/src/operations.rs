@@ -6,8 +6,8 @@
 
 use gpui::SharedString;
 use hbs_assist::operate::{
-    Approval, CardState, ChannelEnd, ChannelState, Grade, OperateSnapshot, Operation,
-    OperationCard, Outcome, Refusal, Words,
+    Approval, CardState, ChannelEnd, ChannelState, Grade, OPERATIONS, OperateSnapshot, Operation,
+    OperationCard, Outcome, Refusal, SettingInput, Words,
 };
 use hbs_assist::{Caption, StatusWord};
 use hbs_ui::{UiLanguage, icons::Icon};
@@ -157,63 +157,66 @@ pub(crate) fn state_icon(state: CardWord<'_>, approval: Approval) -> Icon {
     }
 }
 
-/// The title of an operation in both languages (`hbs_assist.md` 「카드의 글」).
-pub(crate) fn title(operation: &Operation) -> Caption {
-    match operation {
-        Operation::GetState => Caption::new("Look at the state", "상태 보기"),
-        Operation::ListTests { .. } => Caption::new("List tests", "테스트 목록"),
-        Operation::GetDiagnostics { .. } => Caption::new("Look at diagnostics", "진단 보기"),
-        Operation::GetPlan { .. } => Caption::new("Look at the plan", "계획 보기"),
-        Operation::GetRun => Caption::new("Look at the run", "실행 보기"),
-        Operation::ListRecords { .. } => Caption::new("List run records", "실행 기록 목록"),
-        Operation::GetRecord { .. } => Caption::new("Look at a run record", "실행 기록 보기"),
-        Operation::ListPacks => Caption::new("List packs", "팩 목록"),
-        Operation::ListProfiles => Caption::new("List DUT profiles", "DUT 프로필 목록"),
-        Operation::ListBenches => Caption::new("List bench files", "벤치 파일 목록"),
-        Operation::OpenFolder { .. } => Caption::new("Project: Open folder", "프로젝트: 폴더 열기"),
-        Operation::NewProject { .. } => {
-            Caption::new("Project: New project", "프로젝트: 새 프로젝트")
-        }
-        Operation::OpenExample { .. } => Caption::new(
-            "Open the example on the simulation bench",
-            "시뮬레이션 벤치에서 예제 열기",
-        ),
-        Operation::OpenDocument { .. } => Caption::new("File: Open file", "파일: 파일 열기"),
-        Operation::NewTest { .. } => Caption::new("File: New test", "파일: 새 테스트"),
-        Operation::SaveDocument { .. } => Caption::new("Tab: Save", "탭: 저장"),
-        Operation::ImportTest { .. } => Caption::new("Import test file", "테스트 파일 가져오기"),
-        Operation::ExportTest { .. } => Caption::new("Export test file", "테스트 파일 내보내기"),
-        Operation::ExportRecord { .. } => {
-            Caption::new("Results: Export record", "결과: 기록 내보내기")
-        }
-        Operation::SetSetting { .. } => Caption::new("Settings: Set", "설정: 바꾸기"),
-        Operation::ChooseDut { .. } => Caption::new(
-            "Workspace: Choose DUT profile",
-            "작업공간: DUT 프로필 고르기",
-        ),
-        Operation::ChooseBench { .. } => {
-            Caption::new("Workspace: Choose bench file", "작업공간: 벤치 파일 고르기")
-        }
-        Operation::ChooseTarget { .. } => {
-            Caption::new("Workspace: Choose target", "작업공간: 대상 고르기")
-        }
-        Operation::StartSimulation(_) => {
-            Caption::new("Run: Start simulation run", "실행: 시뮬레이션 실행 시작")
-        }
-        Operation::DebugControl { .. } => {
-            Caption::new("Debug: Continue or step", "디버그: 계속 또는 step")
-        }
-        Operation::SetBreakpoint { .. } => Caption::new("Debug: Breakpoint", "디버그: 중단점"),
-        Operation::ReplayPlan { .. } => Caption::new("Debug: Plan replay", "디버그: 계획 재생"),
-        Operation::BenchDiscover { .. } => Caption::new("Bench: Discover", "벤치: 탐색"),
-        Operation::BenchConnect => Caption::new("Bench: Connect", "벤치: 연결"),
-        Operation::BenchPreflight => Caption::new("Bench: Run preflight", "벤치: 사전 점검 시작"),
-        Operation::StartBenchRun(_) => Caption::new("Run: Start bench run", "실행: 벤치 실행 시작"),
-        Operation::BenchClose => Caption::new("Bench: Close connection", "벤치: 연결 닫기"),
-        Operation::StopRun => Caption::new("Run: Stop", "실행: 정지"),
-        Operation::PauseRun => Caption::new("Debug: Pause", "디버그: 일시 정지"),
-        Operation::MakeSafe => Caption::new("Bench: Make safe", "벤치: 안전 상태로"),
-    }
+/// The titles of the operations in both languages (`hbs_assist.md` 「카드의 글」), in the order
+/// of the operation table (`OPERATIONS`): one title for each row.
+const TITLES: [Caption; OPERATIONS.len()] = [
+    Caption::new("Look at the state", "상태 보기"),
+    Caption::new("List tests", "테스트 목록"),
+    Caption::new("Look at diagnostics", "진단 보기"),
+    Caption::new("Look at the plan", "계획 보기"),
+    Caption::new("Look at the run", "실행 보기"),
+    Caption::new("List run records", "실행 기록 목록"),
+    Caption::new("Look at a run record", "실행 기록 보기"),
+    Caption::new("List packs", "팩 목록"),
+    Caption::new("List DUT profiles", "DUT 프로필 목록"),
+    Caption::new("List bench files", "벤치 파일 목록"),
+    Caption::new("Project: Open folder", "프로젝트: 폴더 열기"),
+    Caption::new("Project: New project", "프로젝트: 새 프로젝트"),
+    Caption::new(
+        "Open the example on the simulation bench",
+        "시뮬레이션 벤치에서 예제 열기",
+    ),
+    Caption::new("File: Open file", "파일: 파일 열기"),
+    Caption::new("File: New test", "파일: 새 테스트"),
+    Caption::new("Tab: Save", "탭: 저장"),
+    Caption::new("Import test file", "테스트 파일 가져오기"),
+    Caption::new("Export test file", "테스트 파일 내보내기"),
+    Caption::new("Results: Export record", "결과: 기록 내보내기"),
+    Caption::new("Settings: Set", "설정: 바꾸기"),
+    Caption::new(
+        "Workspace: Choose DUT profile",
+        "작업공간: DUT 프로필 고르기",
+    ),
+    Caption::new("Workspace: Choose bench file", "작업공간: 벤치 파일 고르기"),
+    Caption::new("Workspace: Choose target", "작업공간: 대상 고르기"),
+    Caption::new("Run: Start simulation run", "실행: 시뮬레이션 실행 시작"),
+    Caption::new("Debug: Continue or step", "디버그: 계속 또는 step"),
+    Caption::new("Debug: Breakpoint", "디버그: 중단점"),
+    Caption::new("Debug: Plan replay", "디버그: 계획 재생"),
+    Caption::new("Bench: Discover", "벤치: 탐색"),
+    Caption::new("Bench: Connect", "벤치: 연결"),
+    Caption::new("Bench: Run preflight", "벤치: 사전 점검 시작"),
+    Caption::new("Run: Start bench run", "실행: 벤치 실행 시작"),
+    Caption::new("Bench: Close connection", "벤치: 연결 닫기"),
+    Caption::new("Run: Stop", "실행: 정지"),
+    Caption::new("Debug: Pause", "디버그: 일시 정지"),
+    Caption::new("Bench: Make safe", "벤치: 안전 상태로"),
+];
+
+/// The title of the operation named `name` in the operation table; `None` for a name the table
+/// does not hold.
+pub(crate) fn title_named(name: &str) -> Option<Caption> {
+    OPERATIONS
+        .iter()
+        .zip(TITLES)
+        .find(|(spec, _)| spec.name == name)
+        .map(|(_, title)| title)
+}
+
+/// The title of the operation named `name` in `language`; a name the table does not hold is
+/// shown as it is.
+fn title_text(language: UiLanguage, name: &'static str) -> &'static str {
+    title_named(name).map_or(name, |title| language.label(title.english, title.korean))
 }
 
 /// The words of an operation's grade on its card (`hbs_view_conversation.md`).
@@ -230,8 +233,8 @@ fn grade_text(language: UiLanguage, grade: Grade) -> &'static str {
 /// The arguments of an operation as its card names them (`hbs_assist.md` 「카드의 글」): the
 /// table's name of each argument the operation holds, in the table's order, and its value as
 /// given. An optional argument the agent left out is not there; a flag is `true` or `false`.
-/// The spelled values (`format`, `key`, `value`, `target`, `action`) are written as the program
-/// holds them: their types are not reachable from this crate (the report of package AIC-V).
+/// A value of a closed set (`format`, `key`, `target`, `action`) is the table's spelling of it;
+/// a setting's `value` is the text or the integer given.
 fn arguments(operation: &Operation) -> Vec<(&'static str, String)> {
     let mut named = Vec::new();
     let mut put = |name: &'static str, value: Option<String>| {
@@ -283,16 +286,22 @@ fn arguments(operation: &Operation) -> Vec<(&'static str, String)> {
         }
         Operation::ExportRecord { id, format, path } => {
             put("id", Some(id.clone()));
-            put("format", Some(format!("{format:?}")));
+            put("format", Some(format.as_str().to_owned()));
             put("path", Some(path.clone()));
         }
         Operation::SetSetting { key, value } => {
-            put("key", Some(format!("{key:?}")));
-            put("value", Some(format!("{value:?}")));
+            put("key", Some(key.as_str().to_owned()));
+            put(
+                "value",
+                Some(match value {
+                    SettingInput::Text(text) => text.clone(),
+                    SettingInput::Integer(number) => number.to_string(),
+                }),
+            );
         }
         Operation::ChooseDut { profile } => put("profile", Some(profile.clone())),
         Operation::ChooseBench { bench } => put("bench", Some(bench.clone())),
-        Operation::ChooseTarget { target } => put("target", Some(format!("{target:?}"))),
+        Operation::ChooseTarget { target } => put("target", Some(target.as_str().to_owned())),
         Operation::StartSimulation(start) => {
             put("file", Some(start.file.clone()));
             put("test", start.test.clone());
@@ -300,7 +309,7 @@ fn arguments(operation: &Operation) -> Vec<(&'static str, String)> {
             put("profile", start.profile.clone());
             put("debug", Some(start.debug.to_string()));
         }
-        Operation::DebugControl { action } => put("action", Some(format!("{action:?}"))),
+        Operation::DebugControl { action } => put("action", Some(action.as_str().to_owned())),
         Operation::SetBreakpoint { file, line, on } => {
             put("file", Some(file.clone()));
             put("line", Some(line.to_string()));
@@ -340,7 +349,6 @@ pub(crate) fn card_lines(
     language: UiLanguage,
     card: &OperationCard,
 ) -> Vec<(String, Option<Icon>)> {
-    let title = title(&card.operation);
     let mut lines = vec![
         (
             hbs_ui::ui_format!(
@@ -348,7 +356,7 @@ pub(crate) fn card_lines(
                 "Operation {} · {}",
                 "조작 {} · {}",
                 card.number,
-                language.label(title.english, title.korean)
+                title_text(language, card.operation.name())
             ),
             None,
         ),
@@ -385,10 +393,11 @@ pub(crate) fn dropped_text(language: UiLanguage, dropped: u64) -> String {
 }
 
 /// Why the channel ended, in the words of `ux.md` 3 (`AI 조작 · 쓸 수 없음(이유)`): a protocol
-/// error names what was refused as received, a failed pipe gives the system's text.
+/// error names what was refused as received, a failed pipe gives the system's text after
+/// `통로가 닫힘: ` (`ux.md` 3, the phrase `통로가 닫힘`).
 fn end_text(language: UiLanguage, end: &ChannelEnd) -> String {
     match end {
-        ChannelEnd::Closed => language.label("Channel closed", "통로가 닫힘").to_owned(),
+        ChannelEnd::Closed => word(language, StatusWord::ChannelClosed).to_owned(),
         ChannelEnd::TicketRefused => language
             .label("Channel authentication failed", "통로 인증 실패")
             .to_owned(),
@@ -397,9 +406,7 @@ fn end_text(language: UiLanguage, end: &ChannelEnd) -> String {
             "Channel protocol error {name}",
             "통로 규약 오류 {name}"
         ),
-        ChannelEnd::Io(text) => {
-            hbs_ui::ui_format!(language, "Channel closed: {text}", "통로가 닫힘: {text}")
-        }
+        ChannelEnd::Io(text) => format!("{}: {text}", word(language, StatusWord::ChannelClosed)),
     }
 }
 
@@ -414,9 +421,8 @@ pub(crate) struct HeadLine {
 
 /// The lines under the panel's head (`ux.md` 8.1, 3): the channel when it cannot be used
 /// (`Warning`), setting 11 while it is on (`Warning`), and each operation allowed in the
-/// conversation in the order the person allowed it (`Info`, with [거두기]). An allowed
-/// operation is titled by the newest card of it the snapshot holds; one whose cards the card
-/// bound dropped all is named by its tool name.
+/// conversation in the order the person allowed it (`Info`, with [거두기]), titled from the
+/// operation table by its name, whether or not a card of it is still in the snapshot.
 pub(crate) fn head_lines(language: UiLanguage, snapshot: &OperateSnapshot) -> Vec<HeadLine> {
     let mut lines = Vec::new();
     let channel = match &snapshot.channel {
@@ -446,17 +452,11 @@ pub(crate) fn head_lines(language: UiLanguage, snapshot: &OperateSnapshot) -> Ve
         });
     }
     for name in snapshot.allowed.iter() {
-        let titled = snapshot
-            .cards
-            .iter()
-            .rev()
-            .find(|card| card.operation.name() == *name)
-            .map(|card| title(&card.operation));
-        let titled = titled.map_or(*name, |title| language.label(title.english, title.korean));
         lines.push(HeadLine {
             text: format!(
-                "{} · {titled}",
-                word(language, StatusWord::AiOperationsAlwaysAllowed)
+                "{} · {}",
+                word(language, StatusWord::AiOperationsAlwaysAllowed),
+                title_text(language, name)
             )
             .into(),
             icon: Icon::Info,

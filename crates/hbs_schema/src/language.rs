@@ -297,6 +297,9 @@ vocabulary! {
     // The row of a record an AI operation started (contract 59, 8); the agent and the approval
     // follow after ` · `.
     StartedByAnAiAgent => ("Started · AI agent", "시작 · AI 에이전트"),
+    // Why the conversation's operation channel ended (contract 59, 6); a failed pipe adds `: `
+    // and the system's text.
+    ChannelClosed => ("Channel closed", "통로가 닫힘"),
 }
 
 /// Render the reason inside the fixed two-language availability label.

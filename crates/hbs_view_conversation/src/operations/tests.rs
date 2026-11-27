@@ -8,7 +8,10 @@ use crate::tests::{
 };
 use crate::{ConversationAction, ConversationPanel, HistoryLine};
 use gpui::{Entity, VisualTestContext};
-use hbs_assist::operate::CardAnswer;
+use hbs_assist::operate::{
+    BenchStart, CardAnswer, DebugAction, LookSetting, RecordFormat, RunTargetChoice,
+    SimulationStart,
+};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -1082,13 +1085,13 @@ fn each_allowed_operation_has_its_line_and_revoke() {
     ));
     assert!(cx.debug_bounds("text:Revoke").is_some());
     set_language(&mut cx, &panel, UiLanguage::Korean);
-    // The cards of an allowed operation all dropped: the line names it by its tool name.
+    // The cards of an allowed operation all dropped: the line still has its title, from the
+    // operation table.
     let mut bare = operate.clone();
     bare.cards = Arc::from([]);
     bare.allowed = Arc::from([saving.name()]);
     show(&mut cx, &panel, bare);
-    let named = format!("AI 조작 · 늘 허용(이 대화) · {}", saving.name());
-    assert!(status_drawn(&mut cx, Icon::Info, &named), "{named}");
+    assert!(status_drawn(&mut cx, Icon::Info, save_line), "{save_line}");
     // The list emptied: no line and no [거두기].
     let mut none = operate;
     none.allowed = Arc::from([]);
@@ -1097,72 +1100,186 @@ fn each_allowed_operation_has_its_line_and_revoke() {
     assert!(cx.debug_bounds("text:거두기").is_none());
 }
 
-/// The operations a test can build here, one per operation of the table whose arguments this
-/// crate can name: the others hold argument types `hbs_assist` does not export.
-fn buildable() -> Vec<Operation> {
+/// Each operation of the table, in its order, with arguments a test gives it, and the argument
+/// line a card draws for it (none for an operation without arguments).
+fn every_operation() -> Vec<(Operation, Option<&'static str>)> {
     let text = |t: &str| t.to_owned();
     vec![
-        Operation::GetState,
-        Operation::ListTests { file: None },
-        Operation::GetDiagnostics { file: None },
-        Operation::GetPlan {
-            file: text("a.hbt"),
-            profile: None,
-        },
-        Operation::GetRun,
-        Operation::ListRecords { offset: None },
-        Operation::GetRecord {
-            id: text("run"),
-            offset: None,
-        },
-        Operation::ListPacks,
-        Operation::ListProfiles,
-        Operation::ListBenches,
-        Operation::OpenFolder { path: text("C:") },
-        Operation::NewProject {
-            folder: text("C:"),
-            project: text("p"),
-            profile: text("b"),
-        },
-        Operation::OpenExample { folder: text("C:") },
-        Operation::OpenDocument { path: text("a") },
-        Operation::NewTest { path: text("a") },
-        Operation::SaveDocument { path: text("a") },
-        Operation::ImportTest {
-            source: text("a"),
-            target: text("b"),
-        },
-        Operation::ExportTest {
-            source: text("a"),
-            target: text("b"),
-        },
-        Operation::ChooseDut { profile: text("b") },
-        Operation::ChooseBench { bench: text("d") },
-        Operation::SetBreakpoint {
-            file: text("a"),
-            line: 1,
-            on: false,
-        },
-        Operation::ReplayPlan {
-            file: text("a"),
-            profile: None,
-        },
-        Operation::BenchDiscover {
-            driver: text("d"),
-            transport: text("t"),
-        },
-        Operation::BenchConnect,
-        Operation::BenchPreflight,
-        Operation::BenchClose,
-        Operation::StopRun,
-        Operation::PauseRun,
-        Operation::MakeSafe,
+        (Operation::GetState, None),
+        (
+            Operation::ListTests {
+                file: Some(text("welcome.hbt")),
+            },
+            Some("file welcome.hbt"),
+        ),
+        (
+            Operation::GetDiagnostics {
+                file: Some(text("welcome.hbt")),
+            },
+            Some("file welcome.hbt"),
+        ),
+        (
+            Operation::GetPlan {
+                file: text("welcome.hbt"),
+                profile: Some(text("board")),
+            },
+            Some("file welcome.hbt · profile board"),
+        ),
+        (Operation::GetRun, None),
+        (
+            Operation::ListRecords { offset: Some(64) },
+            Some("offset 64"),
+        ),
+        (
+            Operation::GetRecord {
+                id: text("run-1"),
+                offset: Some(32),
+            },
+            Some("id run-1 · offset 32"),
+        ),
+        (Operation::ListPacks, None),
+        (Operation::ListProfiles, None),
+        (Operation::ListBenches, None),
+        (
+            Operation::OpenFolder {
+                path: text(r"C:\EXAMPLE\demo"),
+            },
+            Some(r"path C:\EXAMPLE\demo"),
+        ),
+        (
+            Operation::NewProject {
+                folder: text(r"C:\EXAMPLE"),
+                project: text("demo"),
+                profile: text("board"),
+            },
+            Some(r"folder C:\EXAMPLE · project demo · profile board"),
+        ),
+        (
+            Operation::OpenExample {
+                folder: text(r"C:\EXAMPLE"),
+            },
+            Some(r"folder C:\EXAMPLE"),
+        ),
+        (
+            Operation::OpenDocument {
+                path: text("welcome.hbt"),
+            },
+            Some("path welcome.hbt"),
+        ),
+        (
+            Operation::NewTest {
+                path: text("tests/new.hbt"),
+            },
+            Some("path tests/new.hbt"),
+        ),
+        (save("welcome.hbt"), Some("path welcome.hbt")),
+        (
+            Operation::ImportTest {
+                source: text("old.csv"),
+                target: text("tests/new.hbt"),
+            },
+            Some("source old.csv · target tests/new.hbt"),
+        ),
+        (
+            Operation::ExportTest {
+                source: text("welcome.hbt"),
+                target: text("out.csv"),
+            },
+            Some("source welcome.hbt · target out.csv"),
+        ),
+        (
+            Operation::ExportRecord {
+                id: text("run-1"),
+                format: RecordFormat::Lines,
+                path: text("out.csv"),
+            },
+            Some("id run-1 · format lines · path out.csv"),
+        ),
+        (
+            Operation::SetSetting {
+                key: LookSetting::UiFontSize,
+                value: SettingInput::Integer(14),
+            },
+            Some("key ui_font_size · value 14"),
+        ),
+        (
+            Operation::ChooseDut {
+                profile: text("board"),
+            },
+            Some("profile board"),
+        ),
+        (
+            Operation::ChooseBench {
+                bench: text("desk1"),
+            },
+            Some("bench desk1"),
+        ),
+        (
+            Operation::ChooseTarget {
+                target: RunTargetChoice::Simulated,
+            },
+            Some("target simulated"),
+        ),
+        (
+            Operation::StartSimulation(SimulationStart {
+                file: text("welcome.hbt"),
+                test: Some(text("Power on")),
+                tag: None,
+                profile: Some(text("board")),
+                debug: false,
+            }),
+            Some("file welcome.hbt · test Power on · profile board · debug false"),
+        ),
+        (
+            Operation::DebugControl {
+                action: DebugAction::StepOver,
+            },
+            Some("action step_over"),
+        ),
+        (
+            Operation::SetBreakpoint {
+                file: text("welcome.hbt"),
+                line: 12,
+                on: true,
+            },
+            Some("file welcome.hbt · line 12 · on true"),
+        ),
+        (
+            Operation::ReplayPlan {
+                file: text("welcome.hbt"),
+                profile: None,
+            },
+            Some("file welcome.hbt"),
+        ),
+        (
+            Operation::BenchDiscover {
+                driver: text("std"),
+                transport: text("serial"),
+            },
+            Some("driver std · transport serial"),
+        ),
+        (Operation::BenchConnect, None),
+        (Operation::BenchPreflight, None),
+        (
+            Operation::StartBenchRun(BenchStart {
+                file: text("welcome.hbt"),
+                test: None,
+                tag: Some(text("smoke")),
+                debug: true,
+            }),
+            Some("file welcome.hbt · tag smoke · debug true"),
+        ),
+        (Operation::BenchClose, None),
+        (Operation::StopRun, None),
+        (Operation::PauseRun, None),
+        (Operation::MakeSafe, None),
     ]
 }
 
-/// The title of each operation is the one of the contract table (`hbs_assist.md` 「카드의 글」),
-/// in both languages. Catches a title that is not the table's (a palette title of another
-/// command, a word changed in one language).
+/// V2 of the fix round: the title of each of the thirty-five operations is the one of the
+/// contract table (`hbs_assist.md` 「카드의 글」) in both languages, found by the operation's
+/// name in the operation table. Catches a title that is not the table's (a palette title of
+/// another command, a word changed in one language) and titles out of the table's order.
 #[test]
 fn the_title_of_each_operation_is_the_contract_tables() {
     let contract = include_str!("../../../../docs/interfaces/hbs_assist.md");
@@ -1182,81 +1299,87 @@ fn the_title_of_each_operation_is_the_contract_tables() {
             Some((name, english, korean))
         })
         .collect();
-    assert_eq!(table.len(), 35, "the rows of the table");
-    let operations = buildable();
-    assert_eq!(operations.len(), 29);
-    for operation in operations {
-        let (_, english, korean) = table
-            .iter()
-            .find(|(name, _, _)| *name == operation.name())
-            .unwrap_or_else(|| panic!("{} is not in the table", operation.name()));
-        let title = title(&operation);
-        assert_eq!((title.english, title.korean), (*english, *korean));
+    assert_eq!(table.len(), OPERATIONS.len(), "the rows of the table");
+    let operations = every_operation();
+    let names: Vec<&str> = operations.iter().map(|(op, _)| op.name()).collect();
+    let listed: Vec<&str> = OPERATIONS.iter().map(|spec| spec.name).collect();
+    assert_eq!(
+        names, listed,
+        "one operation of each row, in the table's order"
+    );
+    for ((operation, _), (name, english, korean)) in operations.iter().zip(&table) {
+        assert_eq!(operation.name(), *name);
+        let title = title_named(name).unwrap_or_else(|| panic!("no title for {name}"));
+        assert_eq!((title.english, title.korean), (*english, *korean), "{name}");
     }
+    assert_eq!(title_named("no such operation"), None);
 }
 
 /// The argument line names each argument the operation holds as the table spells it, in its
 /// order, with its value as given, and leaves out an optional argument the agent did not give;
-/// an operation without arguments has no line. Catches an absent argument drawn as empty and
-/// arguments drawn in another order.
+/// a value of a closed set is the table's spelling, a setting's value the text or the integer
+/// given; an operation without arguments has no line. Catches an absent argument drawn as
+/// empty, arguments drawn in another order, and a spelled value drawn as the program's name of
+/// it (`Lines`, `UiFontSize`, `Text("dark")`).
 #[test]
 fn the_argument_line_names_each_given_argument() {
-    let cases = [
-        (Operation::GetState, None),
+    let mut cases = every_operation();
+    cases.extend([
         (Operation::ListTests { file: None }, None),
         (
-            Operation::ListTests {
-                file: Some("welcome.hbt".into()),
+            Operation::SetSetting {
+                key: LookSetting::ThemeMode,
+                value: SettingInput::Text("dark".into()),
             },
-            Some("file welcome.hbt"),
+            Some("key theme_mode · value dark"),
         ),
         (
-            Operation::GetPlan {
-                file: "welcome.hbt".into(),
-                profile: Some("board".into()),
-            },
-            Some("file welcome.hbt · profile board"),
-        ),
-        (
-            Operation::GetRecord {
+            Operation::ExportRecord {
                 id: "run-1".into(),
-                offset: Some(64),
+                format: RecordFormat::Junit,
+                path: r"C:\EXAMPLE\out.xml".into(),
             },
-            Some("id run-1 · offset 64"),
+            Some(r"id run-1 · format junit · path C:\EXAMPLE\out.xml"),
         ),
         (
-            Operation::NewProject {
-                folder: r"C:\EXAMPLE".into(),
-                project: "demo".into(),
-                profile: "board".into(),
+            Operation::ChooseTarget {
+                target: RunTargetChoice::Bench,
             },
-            Some(r"folder C:\EXAMPLE · project demo · profile board"),
+            Some("target bench"),
         ),
         (
-            Operation::ImportTest {
-                source: "old.csv".into(),
-                target: "tests/new.hbt".into(),
+            Operation::DebugControl {
+                action: DebugAction::Continue,
             },
-            Some("source old.csv · target tests/new.hbt"),
+            Some("action continue"),
         ),
-        (
-            Operation::SetBreakpoint {
-                file: "welcome.hbt".into(),
-                line: 7,
-                on: false,
-            },
-            Some("file welcome.hbt · line 7 · on false"),
-        ),
-        (
-            Operation::BenchDiscover {
-                driver: "std".into(),
-                transport: "serial".into(),
-            },
-            Some("driver std · transport serial"),
-        ),
-    ];
+    ]);
     for (operation, line) in cases {
         assert_eq!(arguments_line(&operation).as_deref(), line, "{operation:?}");
+    }
+}
+
+/// V2 of the fix round (acceptance 2): every operation that has arguments draws its argument
+/// line on its card with the table's spellings, in both languages. Catches an argument line
+/// left out of the drawn card and one drawn with the program's names of the spelled values.
+#[test]
+fn every_argument_line_is_drawn_with_the_tables_spellings_in_both_languages() {
+    let (_app, _model, panel, mut cx) = ready_panel();
+    let drawn_lines: Vec<(Operation, &str)> = every_operation()
+        .into_iter()
+        .filter_map(|(operation, line)| line.map(|line| (operation, line)))
+        .collect();
+    assert_eq!(drawn_lines.len(), 24, "the operations with arguments");
+    for language in [UiLanguage::Korean, UiLanguage::English] {
+        set_language(&mut cx, &panel, language);
+        for (operation, line) in &drawn_lines {
+            show(
+                &mut cx,
+                &panel,
+                snapshot(vec![card(1, operation.clone(), At::Waiting.state(1))]),
+            );
+            assert!(drawn(&mut cx, line), "{language:?}: {line}");
+        }
     }
 }
 

@@ -15,6 +15,13 @@ use crate::HostMessage;
 use gpui::SharedString;
 pub use hbs_control_mcp::host::ChannelEnd;
 pub use hbs_wire::operate::{Approval, Grade, Operation, Outcome, Refusal, Words};
+/// The argument types of [`Operation`] and the operation table, for the conversation view that
+/// draws a card's title and arguments and for the tests that build operations (AIC-V fix round
+/// 1; the view's layer does not reach `hbs_wire`).
+pub use hbs_wire::operate::{
+    BenchStart, DebugAction, LookSetting, OPERATIONS, OperationSpec, RecordFormat, RunTargetChoice,
+    SettingInput, SimulationStart, spec_named,
+};
 use std::sync::Arc;
 
 /// One operation's card (4.1): its number in the conversation (from 1), the turn it came in,
