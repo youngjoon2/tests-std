@@ -1,11 +1,15 @@
-# AIC-V: operation cards view and words (AI operation channel, wave 2, G)
-base 66d90f125fc4d2987d2574628735677ee8b39d83
+# AIC-V: operation cards view and words (AI operation channel, wave 2, G). Fix round 1: base moved to main 79b9e61 (merged into pkg/AIC-V), scope widened
+base 79b9e61ab26b679d1a76c76fe80289acf819c64f
 path crates/hbs_view_conversation/src/**
 path crates/hbs_view_conversation/tests/**
 path crates/hbs_schema/src/language.rs
 path crates/hbs_schema/src/language/**
 path crates/hbs_schema/tests/**
+path crates/hbs_assist/src/operate.rs
+path crates/hbstudio/src/assembly_assist.rs
 path docs/interfaces/hbs_view_conversation.md
 path docs/interfaces/hbs_schema.md
+path docs/interfaces/hbs_assist.md
 path docs/spec/ux.md
+crate hbs_assist
 crate hbstudio
