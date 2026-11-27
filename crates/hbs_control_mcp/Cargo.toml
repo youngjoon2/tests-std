@@ -1,0 +1,24 @@
+[package]
+name = "hbs_control_mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The AI operation channel (contract 59, ADR 0045): the stdio MCP server an agent starts
+# (the bin) and the app's end of the conversation's named pipe (`host`, used by hbs_assist).
+# No process spawning, no network, no engine, device, model or UI crate (tools/policy/layers.json).
+# The Win32 pipe calls and their `windows` features come with package M of the AIC-C plan
+# (docs/architecture/dependencies.md, chapter 2).
+[dependencies]
+hbs_rpc.workspace = true
+hbs_wire.workspace = true
+serde_json.workspace = true
+futures.workspace = true
+
+[dev-dependencies]
+# The spellings of the record's started_by member, for the form test of the hand references.
+hbs_record.workspace = true
+
+[lints]
+workspace = true

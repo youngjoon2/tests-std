@@ -1,0 +1,16 @@
+hbs-operate 1 contract 59: a pipe client sends a second operation before the first has ended; the app refuses the second at once as busy, and the first goes on to the person's answer
+# The client greeted with the ticket's secret but is not this version's server, which passes MCP calls on one at a time: only the app's side is tested with these lines. Setting 11 is off.
+p> {"jsonrpc":"2.0","id":"op:1","method":"operate.hello","params":{"protocol":1,"secret":"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff","server":{"name":"hbs_control_mcp","version":"*"}}}
+p< {"jsonrpc":"2.0","id":"op:1","result":{"protocol":1}}
+! channel open
+! turn 1 started
+p> {"jsonrpc":"2.0","id":"op:2","method":"operate.request","params":{"operation":"start_simulation","arguments":{"file":"welcome.hbt"}}}
+! card 1 가용성 확인 중
+! card 1 허용 기다림
+p> {"jsonrpc":"2.0","id":"op:3","method":"operate.request","params":{"operation":"get_state","arguments":{}}}
+! card 2 거부됨(앞 조작이 끝나지 않음)
+p< {"jsonrpc":"2.0","id":"op:3","result":{"outcome":"refused","card":2,"by":"busy"}}
+! person refuse 1
+! card 1 거부됨(사람)
+p< {"jsonrpc":"2.0","id":"op:2","result":{"outcome":"refused","card":1,"by":"person"}}
+! turn 1 ended

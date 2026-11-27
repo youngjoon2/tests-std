@@ -168,3 +168,12 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 - **찢긴 마지막 줄(D-11).** 마지막 줄이 찢긴 기록(계약 36의 `RunResults::torn_line`)을 열면 온전한 줄까지의 결과 행이 보이고, `기록 미완` 행 다음에 Warning 아이콘의 `찢긴 마지막 줄 · <경로> · <n>행 · <바이트 수>바이트 · <바이트>` / `Torn last line · <path> · line <n> · <count> bytes · <bytes>` 행이 온다. 같은 글이 `ShownRecord::notices`에도 있다. 바이트는 앞의 `TORN_SHOWN_BYTES`(96)바이트까지만 보인다. UTF-8이면 글로(제어 문자는 `\u{…}`), 아니면 16진으로 쓴다. 더 길면 `처음 96바이트 · …` / `first 96 bytes · …`다. 이력 행은 지금처럼 `기록 미완 · 종료 코드 <n>`이다.
 - **실행 아닌 폴더(D-12).** 이력에서 시작이 없는 항목(계약 36: 기록 폴더 안의 이름 꼴이 틀린 폴더)은 한 행이다: `기록 · 쓸 수 없음(<폴더>: 실행 기록 이름 오류 · <이름>)` / `Record · Unavailable (<folder>: Invalid run record name · <name>)`, Warning 아이콘. 시작·단계·원천·크기를 짓지 않는다. 나머지 실행 행은 그대로 보인다. 그 행을 고르면 그 이유를 알리고, 지우기는 모델이 그 이유로 거절한다.
 - 시험: `tests/results/fx_ui2c.rs`.
+
+## AI 조작: 시작한 쪽 (계약 59, ADR 0045)
+
+- **행.** 기록 머리에 `started_by`가 있으면(계약 36의 `RunResults`와 `RunEntry`가 지닌 `StartedByRecord`, `hbs_runs.md`의 「AI 조작: 시작한 쪽」) 결과 보기의 머리 행들 뒤와 이력 행의 끝에 `시작 · AI 에이전트 · <이름> · <승인>` / `Started · AI agent · <name> · <approval>`(ux 3절의 「AI 조작의 낱말」)을 Info 아이콘으로 보인다. `<이름>`은 `Claude`, `Codex`, `Copilot`, `<승인>`은 `허용됨`, `늘 허용(이 대화)`, `승인 없이 진행`이다. 승인 없이 진행이면 아이콘은 Warning이다 [출발점].
+- **없음.** 멤버가 없는 기록에는 이 행이 없다. AI 조작이 시작하지 않은 실행이다(계약 59의 8절). `시작 · 사람`이나 `시작 · 명령줄`로 짓지 않는다.
+- **모르는 철자.** `Unrecognized(원문)`은 `시작 · 이 버전이 모르는 값 <원문>`이다(FB-2).
+- 내보내기의 바이트는 그대로다(JUnit, CSV, 줄 단위 CSV에 시작한 쪽은 없다).
+- **내보내기 판단의 나눔.** AI의 `export_record`는 `id`로 기록을 고른다(계약 59의 3.2절). 내보내기의 가용성(`action_reason`의 `ExportJunit`, `ExportCsv`, `ExportLines` 갈래: 고른 기록, 기록 미완)은 지금 고른 기록에 묶인 `ResultsView`의 메서드다. 그 판단을 기록 하나를 받는 함수로 나눠 `action_reason`과 조립의 조작이 함께 부른다(둘째 판단을 짓지 않는다).
+- 본문은 계획의 꾸러미 R이 쓴다(이 크레이트의 표면은 지금 그대로다). 시험: 손 기준 `fixtures/s10/control/agent-started.run.jsonl`의 행과 멤버 없는 기록에 행이 없음, 나눈 판단이 결과 보기의 단추와 같은 이유를 줌.

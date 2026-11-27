@@ -1988,7 +1988,7 @@ BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 
   - **만든 것만 지움(꾸러미 BB-FG, BB-X-5·BB-X-9).** 만든 파일은 예제를 다 만들 때까지 열어 두고 읽기만 나눈다(`src/made.rs`): 그동안 다른 작성자는 그 파일을 쓰거나, 이름을 바꾸거나, 다른 파일로 바꾸거나, 지울 수 없다. 바이트를 다 쓰지 못한 파일도 만든 파일이다. 되돌리기는 경로로 지우지 않는다: 만든 파일마다 그 파일의 핸들로 곁의 `<이름>.hbs-rollback`으로 옮기고(`hbs_files::rename_handle_no_replace`), 닫고, 거기서 지운다. 그래서 다른 작성자가 둔 파일은 지우지 않고, 그 파일이 있어 폴더를 지우지 못하면 `남은 폴더 {경로}: {원인}`으로 알린다. 옮기거나 지우지 못한 만든 파일은 남고, 첫 원인 뒤 폴더 앞에 `남은 파일 {경로}: {원인}`(`Remaining file {path}: {cause}`, 남은 자리)이 붙는다. 새 프로젝트의 쓰기(27.3.2)도 같은 모듈이다. 남는 틈: 옮긴 파일을 닫고 지우기 전의 한순간에 다른 작성자가 바로 그 `<이름>.hbs-rollback`에 파일을 두면 그것을 지운다(핸들로 지우는 Win32 호출은 이 크레이트의 의존에 없다).
   - 시험: `src/example.rs`의 `another_writers_file_is_not_removed_and_its_folder_is_named`(만들기 동안 다른 작성자의 바꾸는 이름 바꾸기·지우기·덮어쓰기가 거부되고, 되돌리기 뒤에 그 파일이 바이트 그대로 남고 폴더가 남은 폴더로 알려짐), `a_made_file_that_cannot_be_removed_is_named_with_the_first_cause`(쓰다 실패한 파일을 옮길 이름이 막혀 남으면 경로와 원인, 그다음 남은 폴더, 두 언어).
 - **구조 편집의 거절**(FR-UXA-7). `AuthorIssue::originals()`: 거절이 인용한 원문 글, 이유마다 하나(인용이 없으면 빈 글). 대화 상자는 그 글로 거절이 가리키는 칸을 찾는다.
-- 시험: `documents`의 잠금과 저장 한도는 `hbstudio`의 `fx_ui1::armed`와 이 크레이트의 `run_inputs::a_test_beyond_the_line_limit_is_not_saved_and_is_no_saved_input`, TOML 거절은 `analysis::text::a_toml_document_the_parser_refuses_is_not_toml`과 `derived::toml`, 예제는 `example`의 `#[cfg(test)]` 두 시험이다.
+- 시험: `documents`의 잠금과 저장 한도는 `hbstudio`의 `fx_ui1::armed`와 이 크레이트의 `run_inputs::a_test_beyond_the_line_limit_is_not_saved_and_is_no_saved_input`, TOML 거절은 `analysis::text::a_toml_document_the_parser_refuses_is_not_toml`과 `derived::toml`, 예제는 `example`의 `#[cfg(test)]` 다섯 시험이다(`a_failed_write_leaves_nothing_and_the_same_parent_works_again`, `the_example_keeps_its_run_records_out_of_git`, `a_folder_that_cannot_be_removed_is_named_with_the_first_cause`, `another_writers_file_is_not_removed_and_its_folder_is_named`, `a_made_file_that_cannot_be_removed_is_named_with_the_first_cause`. 꾸러미 AIC-C가 BB-FG 별도 검토 F1대로 수를 고쳤다).
 
 ## 꾸러미 FX-UI1b (물결 2)
 
@@ -2004,3 +2004,22 @@ BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 
 - **층 이유의 원인**(FR-UXA-44). `layer_reason_with_cause_in(reason, language)`은 `layer_reason_text_in`의 글에 `DutProfileNotLoaded`와 `ProfileNotLoaded`의 원인을 ` · ` 뒤에 붙인다. 한 문서의 층을 보이는 뷰(원문 뷰의 띠와 완성의 거절, 문제 패널)가 이것을 쓰고, 짧은 글이 맞는 자리(명령 패널, 다이어그램, 실행 패널의 상태 줄)는 `layer_reason_text_in` 그대로다. 원인은 이렇다: 사슬의 오류와 절차 파일의 오류는 그 오류의 글(파일 경로와 운영체제 원문), UTF-8이 아닌 절차 파일은 `{경로}: {n}바이트에서 올바르지 않은 UTF-8`, 오류 발견은 첫 오류의 `{파일 이름}:{줄}: {메시지}`와 더 있으면 ` 외 {수}건`이다. `ProjectFile`은 원인을 싣지 않는 값이라 그대로다(보고서의 요청). (꾸러미 FX-GEN-W가 고쳤다: `ProjectFile`이 원인을 싣고 같은 꼴로 붙는다. `ProfileNotLoaded`는 지웠다. 27.40.1의 3, 5.)
 - **설정 항목 보기의 이유**(FR-UXA-18). `document_words::form_reasons_in(language, writable, doc) -> [Option<&str>; 3]`은 [되돌리기], [다시 하기], [저장]이 쓸 수 없는 이유다: `문서가 닫힘`, `안전 항목 읽기 전용`, `되돌릴 편집 없음`, `다시 할 편집 없음`, 저장 중의 낱말, `저장할 변경 없음`.
 - **예제의 `.gitignore`**(FR-FNB-26). 예제 만들기는 다섯 파일을 쓴다. 다섯째는 `.gitignore`이고 그 글은 `.hbstudio/runs/` 한 줄이다.
+
+## AI 조작의 승인: 설정 11 (계약 59, ADR 0045)
+
+`quality-rules.md` 2장의 11 "AI 조작을 승인 없이 진행". 이 크레이트의 몫은 설정의 읽기와 쓰기(27.7, 27.20)에 키 하나를 더하는 것이다. 본문은 계획의 꾸러미 S가 쓴다. 지금 표면은 바뀌지 않는다: `SettingKey`와 `SETTING_KEYS`(아홉)를 견주는 시험이 이 꾸러미의 범위 밖(`tests/surface/contract27`)에 있다.
+
+- **키와 값.** `SettingKey::AgentOperationsWithoutApproval`, 파일의 키 `agent_operations_without_approval`, `quality-rules.md`의 번호 11. `SETTING_KEYS`는 열이 된다(차례의 끝). 값은 `SettingValue::Flag(bool)`(새 갈래)이고 TOML의 참·거짓만 받는다. 글 `"true"`, 정수 같은 다른 값은 `Invalid`(원문과 이유 `값의 종류가 맞지 않음`)다. `is_path`는 거짓이다.
+- **비었을 때와 잘못된 값.** 없으면 `Unset`이고 뜻은 꺼짐이다. `Invalid`도 꺼짐으로 친다(그 원문과 이유는 지금의 잘못된 값처럼 설정 창과 상태 표시줄에 보인다). 설정 파일 오류(`Broken`, 읽지 못함, 폴더를 모름)일 때도 꺼짐으로 친다. 켜짐으로 짐작하지 않는다. 쓰는 쪽은 그 뜻을 한 함수로 준다(`SettingsSnapshot::agent_operations_without_approval() -> bool`).
+- **쓰기.** 설정 창의 토글이 `true`나 `false`를 쓴다(27.20의 건드린 바이트만 규칙 그대로). `기본값으로`는 키를 지운다.
+- **조립.** 스냅샷이 바뀔 때마다 그 값을 `hbs_assist::Assist::set_operations_without_approval`에 준다(`hbstudio.md`의 「AI 조작의 조립」).
+- 시험(꾸러미 S): 키의 표(`SETTING_KEYS`와 `quality-rules.md` 2의 근거 시험, 그 번호 칸을 `11`로 고침), 참·거짓의 읽기, 글 `"true"`의 거부, 빈 값·잘못된 값·깨진 파일의 꺼짐, 건드린 바이트만의 쓰기.
+- **바꿈은 사람만.** 설정 11과 에이전트 경로(설정 2~5, 9)를 바꾸는 AI 조작은 없다. AI의 `set_setting`은 모양 설정 넷(6, 7, 8, 10)만 받는다(계약 59의 3.2절, ADR 0045 B의 10).
+
+### AI 조작이 읽는 것 (계약 59의 4.4절)
+
+이 크레이트의 표면은 바뀌지 않는다. 조립이 AI 조작의 경로 규칙에 지금의 표면을 읽는다.
+
+- **최근 폴더.** AI의 `open_folder`는 UI 상태의 최근 폴더(27.8, `RECENT_FOLDERS_MAX`)에 있는 폴더만 받는다. 목록에 드는 규칙은 지금 그대로다: 앱이 연 폴더(`hbstudio.md`의 「최근 폴더는 `open_folder`가 성공할 때마다 맨 앞」).
+- **예제.** AI의 `open_example`은 `create_welcome_example`을 그대로 부른다: 준 부모 아래 새 폴더에 제품의 바이트를 쓰고, 있는 폴더에는 쓰지 않는다.
+- **새 파일.** AI의 `import_test`가 제안한 새 파일을 사람이 검토에서 수락하면, 조립이 지금의 새 파일 쓰기(`new_test`와 같은 덮지 않는 쓰기)로 쓴다.

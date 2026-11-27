@@ -1,0 +1,39 @@
+hbs-operate 1 contract 59: an operation that cannot run now gets a card that ends with the reason the person sees, without asking for approval; a path into a conversation folder and a folder the person never opened are not available either; a wrong argument shape and a person-only action never reach the app
+# Greeting and handshake as in look.operate. Setting 11 is off.
+# The conversations root of this app is C:\EXAMPLE\conversations and this conversation's folder is session-1-1 under it. The recent folders hold C:\EXAMPLE\example only.
+p> {"jsonrpc":"2.0","id":"op:1","method":"operate.hello","params":{"protocol":1,"secret":"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff","server":{"name":"hbs_control_mcp","version":"*"}}}
+p< {"jsonrpc":"2.0","id":"op:1","result":{"protocol":1}}
+! channel open
+a> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"example-agent","version":"0.0.0"}}}
+a< {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"hbs_control_mcp","version":"*"},"instructions":"Operates the running hbstudio app for this conversation, the same way the person does. Change, run and bench operations wait for the person's approval unless the person turned approval off. The person confirms every bench run; arming, accepting reviewed changes and creating a project stay with the person."}}
+a> {"jsonrpc":"2.0","method":"notifications/initialized"}
+! run the person started a simulation run of welcome.hbt from the run panel; it is running
+! turn 1 started
+a> {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"start_simulation","arguments":{"file":"welcome.hbt"}}}
+p> {"jsonrpc":"2.0","id":"op:2","method":"operate.request","params":{"operation":"start_simulation","arguments":{"file":"welcome.hbt"}}}
+! card 1 가용성 확인 중
+! card 1 쓸 수 없음(다른 실행이 진행 중임)
+p< {"jsonrpc":"2.0","id":"op:2","result":{"outcome":"unavailable","card":1,"reason":{"en":"Another run is in progress","ko":"다른 실행이 진행 중임"}}}
+a< {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"outcome\":\"unavailable\",\"card\":1,\"reason\":{\"en\":\"Another run is in progress\",\"ko\":\"다른 실행이 진행 중임\"}}"}],"isError":true}}
+# A CSV the agent wrote in its edit copies: the path is inside a conversation folder (4.4).
+a> {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"import_test","arguments":{"source":"C:\\EXAMPLE\\conversations\\session-1-1\\edits\\new.csv","target":"tests/new.hbt"}}}
+p> {"jsonrpc":"2.0","id":"op:3","method":"operate.request","params":{"operation":"import_test","arguments":{"source":"C:\\EXAMPLE\\conversations\\session-1-1\\edits\\new.csv","target":"tests/new.hbt"}}}
+! card 2 가용성 확인 중
+! card 2 쓸 수 없음(대화 폴더 안의 경로 C:\EXAMPLE\conversations\session-1-1\edits\new.csv)
+p< {"jsonrpc":"2.0","id":"op:3","result":{"outcome":"unavailable","card":2,"reason":{"en":"Path inside a conversation folder C:\\EXAMPLE\\conversations\\session-1-1\\edits\\new.csv","ko":"대화 폴더 안의 경로 C:\\EXAMPLE\\conversations\\session-1-1\\edits\\new.csv"}}}
+a< {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"outcome\":\"unavailable\",\"card\":2,\"reason\":{\"en\":\"Path inside a conversation folder C:\\\\EXAMPLE\\\\conversations\\\\session-1-1\\\\edits\\\\new.csv\",\"ko\":\"대화 폴더 안의 경로 C:\\\\EXAMPLE\\\\conversations\\\\session-1-1\\\\edits\\\\new.csv\"}}"}],"isError":true}}
+# A folder the person never opened in this app (4.4).
+a> {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"open_folder","arguments":{"path":"C:\\EXAMPLE\\elsewhere"}}}
+p> {"jsonrpc":"2.0","id":"op:4","method":"operate.request","params":{"operation":"open_folder","arguments":{"path":"C:\\EXAMPLE\\elsewhere"}}}
+! card 3 가용성 확인 중
+! card 3 쓸 수 없음(최근 폴더가 아님 C:\EXAMPLE\elsewhere)
+p< {"jsonrpc":"2.0","id":"op:4","result":{"outcome":"unavailable","card":3,"reason":{"en":"Not a recent folder C:\\EXAMPLE\\elsewhere","ko":"최근 폴더가 아님 C:\\EXAMPLE\\elsewhere"}}}
+a< {"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"{\"outcome\":\"unavailable\",\"card\":3,\"reason\":{\"en\":\"Not a recent folder C:\\\\EXAMPLE\\\\elsewhere\",\"ko\":\"최근 폴더가 아님 C:\\\\EXAMPLE\\\\elsewhere\"}}"}],"isError":true}}
+# The server reads the name and the arguments' shape; none of the next three reaches the app and no card is made. install_pack is the person's (3.6).
+a> {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"start_simulation","arguments":{"file":3}}}
+a< {"jsonrpc":"2.0","id":5,"error":{"code":-32602,"message":"invalid_params","data":null}}
+a> {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"arm_bench","arguments":{}}}
+a< {"jsonrpc":"2.0","id":6,"error":{"code":-32602,"message":"unknown_tool","data":"arm_bench"}}
+a> {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"install_pack","arguments":{"folder":"C:\\EXAMPLE\\pack","place":"project"}}}
+a< {"jsonrpc":"2.0","id":7,"error":{"code":-32602,"message":"unknown_tool","data":"install_pack"}}
+! turn 1 ended

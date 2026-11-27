@@ -160,6 +160,10 @@ BenchControl은 후보 조회, 사전 점검, 연결, 무장, 유지, 안전 요
 
 - FX-START 보고가 본 것(전송 끝 뒤에 거절된 credit이 세션을 먼저 끝내 뒤에 온 `run.finished`가 호출자에게 가지 않음)은 아래 「FX-CREDIT」이 고쳤다.
 
+### AI 조작 · 시작의 `requested_by` (계약 59, ADR 0045)
+
+`StartRequest`(wire `Start`, 디버그 시작의 안쪽도)의 선택 멤버 `requested_by`(`hbs_wire.md`의 「시작한 쪽」, 타입 `hbs_record::started_by::StartedBy`)도 FX-START의 멤버처럼 클라이언트가 해석하지 않고 wire가 부호화한다. 앱은 AI 조작이 시작하는 실행에만 싣는다(`hbs_runs.md`의 「AI 조작: 시작한 쪽」). 멤버가 없는 시작의 바이트는 그대로다. 필드는 계획의 꾸러미 R이 더한다(`StartRequest`를 구조체 식으로 짓는 범위 밖 크레이트가 있다). 사건과 credit은 그대로다. 손 기준은 `fixtures/s10/control/agent-start.transcript`다.
+
 ### FX-CREDIT · 전송 끝 뒤의 쓰기와 이미 받은 줄 (FX-START 보고 요청 1)
 
 엔진이 실행을 스스로 끝내면(제어 상실) 남은 배치를 확인 없이 보내고 `run.finished`를 쓴 뒤 곧 끝난다(`hbs_cli.md` FX-SIMMON). 클라이언트가 그 배치를 넘기며 쓰는 credit은 쓰는 쪽이 이미 끝나 거부된다. 앞 판은 그 거부로 세션을 곧 끝내, RPC가 받아 둔 `run.finished`가 호출자에게 가지 않았고 모델의 끝 원인이 기록과 달랐다(`hbstudio`의 `run::stage_five` 제어 상실 시험이 흔들린 원인).

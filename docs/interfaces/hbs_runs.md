@@ -34,6 +34,12 @@
 - **차례의 수명(`fix.md` F2).** 차례가 도는 동안(멈추지 않았고 끝난 실행이 프로필보다 적음) 시작한 실행만 그 차례의 실행이다: `RunView::in_series`가 참이고, 끝나면 `RunSeries::ended`에 들어간다. 그 밖의 시작(차례가 끝나거나 멈춘 뒤, 차례 없는 실행)은 `RunsSnapshot::series`를 지운다: 앞 차례의 줄은 그 차례의 실행에만 붙는다.
 - **시험.** `src/control.rs`의 `a_run_of_two_files_an_image_and_real_speed_is_the_hand_transcripts_start`(손 대화록 `fixtures/s9/start/start.transcript`의 시작 줄과 바이트로 같음), `tests/runs/fx_start.rs`(가장 나쁜 실행이 앞, 코드 없는 실행이 맨 앞, 같은 코드는 차례 유지). 차례 뒤의 한 실행은 `hbstudio`의 `fx_start::two_profiles_are_two_runs_and_the_worst_stands_first`가 본다. fixture: `fixtures::series(profiles, ended, stopped)`, `fixtures::ended_run(profile, code)`(차례의 실행), `fixtures::run_of_no_series()`.
 
+### AI 조작: 시작한 쪽 (계약 59, ADR 0045)
+
+- **시작.** AI 조작의 시작만 시작한 쪽을 엔진에 알린다(`run.start`의 `requested_by`, `hbs_wire.md`의 「시작한 쪽」). 실을 자리는 시작의 선택이다: `RunChoices::started_by: Option<hbs_record::started_by::StartedBy>`. `Default`는 `None`(멤버 없음)이다: 사람의 시작은 지금 바이트 그대로이고, AI 조작의 시작만 조립이 `Some(Agent { agent, approval })`를 준다(`hbstudio.md`의 「AI 조작의 조립」). 「마지막 실행 다시」는 사람의 단추이므로 `None`이다(앞 실행의 시작한 쪽을 물려받지 않는다).
+- **보이기.** `RunView::started_by`는 그 실행의 선택의 값이다. 이력의 `RunEntry`와 결과(`RunResults`)는 기록 머리의 `started_by`(`hbs_record`의 `StartedByRecord`, 없으면 `None`)를 그대로 지닌다. `None`은 AI 조작이 시작하지 않은 실행이다(`hbs_control_mcp.md` 8절). 화면은 그때 시작한 쪽의 줄을 그리지 않는다(`hbs_view_results.md`).
+- **구현.** 계획의 꾸러미 R이 더한다. 지금 더하지 않은 까닭: `RunChoices`를 구조체 식으로 짓는 범위 밖의 자리(`hbs_view_run/src/launch.rs`)와 `StartRequest`를 짓는 자리(`hbs_station/tests/session/mod.rs`)가 있다. 꾸러미 R의 범위가 그 둘을 든다. 기본 선택의 시작 바이트는 그대로라 앞의 손 대화록과 견주는 시험은 바뀌지 않는다.
+
 ## 원천과 증거
 
 끝 알림이 준 폴더와 `open_record(folder,cx)`는 같은 읽기를 사용한다. 기록의 머리와 `RecordFold`로 접은 `RunResult`가 결과다. `RunResults`는 이를 머리·접기·판정 줄·첨부·입력으로 나누어 읽게 한다. 기록에 거부가 있으면 `refusal()`이 단계와 진단을 포함한 원래 사건을 준다. 머리가 준 대상, 장비 역할의 원천·드라이버·검증 수준을 표시한다. `RecordedVerdict`에는 원래 줄 번호, 호스트가 찍은 원천과 `VerdictEvent`의 값·단위·출처·구간·시계·표본 수·최장 간격·미평가 이유가 남는다. G3의 읽기는 기록 줄을 접을 때 머리·거부·판정·첨부의 필요한 원문 정보를 함께 모은다. 전송의 끝남만으로 통과를 만들지 않는다. 마지막 완전한 줄 뒤에 tail 사건이 없으면 미완이다. LF가 없는 마지막 바이트가 있으면 접기 결과를 발행하지 않고 `ResultsError::MissingLf`에 파일 경로·1부터 센 줄 번호·원문 바이트를 함께 보존한다. 상태 글은 줄 번호와 바이트 수를 보인다. 첨부의 LF 없는 끝줄도 문자 인코딩과 관계없이 원문 바이트와 이 짧은 이유를 함께 보존한다. LF 포함 4 MiB를 넘으면 `ResultsError::LineTooLong`에 파일 경로·줄 번호·한도를 남긴다. 판정 없음·미평가·판정 불가·건너뜀은 각 값으로 남는다. 파일 범위 setup·teardown의 판정과 호출은 `FileResult.setup/teardown`에 있고 채널별 끝 상태는 `RunResult.end_states`에 있다. `end_states()`는 각 원래 줄의 번호, 원천과 `EndStateEvent`의 역할·채널·상태·선택 이유(종류와 글)를 보존한다. 이유가 비었으면 그 사실을 보인다.

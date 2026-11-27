@@ -12,7 +12,7 @@
   "sets": {
     "pure": ["hbs_text", "hbs_schema", "hbs_script", "hbs_catalog", "hbs_bench", "hbs_plan", "hbs_engine", "hbs_record", "hbs_sim", "hbs_debug"],
     "pure_data": ["hbs_text", "hbs_schema", "hbs_script", "hbs_catalog", "hbs_bench", "hbs_plan", "hbs_record", "hbs_debug"],
-    "io": ["hbs_rpc", "hbs_wire", "hbs_files", "hbs_run_store", "hbs_machine_store", "hbs_link", "hbs_engine_client", "hbs_adapter", "hbs_transport", "hbs_agent", "hbs_knowledge_mcp"],
+    "io": ["hbs_rpc", "hbs_wire", "hbs_files", "hbs_run_store", "hbs_machine_store", "hbs_link", "hbs_engine_client", "hbs_adapter", "hbs_transport", "hbs_agent", "hbs_knowledge_mcp", "hbs_control_mcp"],
     "model": ["hbs_workspace", "hbs_station", "hbs_runs", "hbs_assist"],
     "views": ["hbs_view_source", "hbs_view_steps", "hbs_view_diagram", "hbs_view_explorer", "hbs_view_command", "hbs_view_problems", "hbs_view_settings", "hbs_view_bench", "hbs_view_dut", "hbs_view_packs", "hbs_view_monitor", "hbs_view_run", "hbs_view_results", "hbs_view_conversation", "hbs_view_review", "hbs_view_welcome"],
     "ui": ["hbs_ui", "hbs_shell", "@views"],
@@ -57,6 +57,7 @@
     "hbs_transport": { "layer": "io", "deps": ["@pure_data"] },
     "hbs_agent": { "layer": "io", "deps": ["@pure_data", "hbs_rpc", "hbs_wire"] },
     "hbs_knowledge_mcp": { "layer": "io", "deps": ["@pure_data", "hbs_rpc", "hbs_wire", "hbs_files"] },
+    "hbs_control_mcp": { "layer": "io", "deps": ["hbs_rpc", "hbs_wire", "hbs_record"] },
 
     "hbs_cli": { "layer": "exe", "deps": ["@pure", "hbs_rpc", "hbs_wire", "hbs_files", "hbs_run_store", "hbs_machine_store", "hbs_link"] },
     "hbs_simhost": { "layer": "exe", "deps": ["@pure_data", "hbs_sim", "hbs_rpc", "hbs_wire", "hbs_files", "hbs_adapter"] },
@@ -68,7 +69,7 @@
     "hbs_workspace": { "layer": "model", "deps": ["@pure_data", "hbs_wire", "hbs_files", "hbs_machine_store"] },
     "hbs_station": { "layer": "model", "deps": ["@pure_data", "hbs_wire", "hbs_engine_client"] },
     "hbs_runs": { "layer": "model", "deps": ["@pure_data", "hbs_wire", "hbs_engine_client", "hbs_run_store"] },
-    "hbs_assist": { "layer": "model", "deps": ["@pure_data", "hbs_wire", "hbs_files", "hbs_agent"] },
+    "hbs_assist": { "layer": "model", "deps": ["@pure_data", "hbs_wire", "hbs_files", "hbs_agent", "hbs_control_mcp"] },
 
     "hbs_ui": { "layer": "ui", "deps": [] },
     "hbs_shell": { "layer": "ui", "deps": ["hbs_ui"] },
@@ -104,6 +105,7 @@
     { "rule": "design 11 rule 6: hbs_sim and hbs_simhost do not depend on driver crates", "from": ["hbs_sim", "hbs_simhost"], "to": ["@drivers"] },
     { "rule": "conversation and review cannot reach run control", "from": ["hbs_view_conversation", "hbs_view_review"], "to": ["hbs_runs", "hbs_station", "hbs_engine_client"] },
     { "rule": "design 11 rule 7 (brief): hbs_knowledge_mcp does not depend on hbs_agent, model or UI crates", "from": ["hbs_knowledge_mcp"], "to": ["hbs_agent", "@model", "@ui"] },
+    { "rule": "design 11 rule 8 (ADR 0045, contract 59): the operation server reaches no engine, device, agent, model or UI crate; its only way to the app is the conversation's pipe", "from": ["hbs_control_mcp"], "to": ["hbs_engine", "hbs_engine_client", "hbs_link", "hbs_transport", "hbs_machine_store", "hbs_files", "hbs_run_store", "hbs_adapter", "hbs_agent", "hbs_knowledge_mcp", "hbs_cli", "@drivers", "@model", "@ui"] },
     { "rule": "design 11 rule 5: the hbs_testkit peer answers with raw fixture lines, without the codec", "from": ["hbs_testkit"], "to": ["hbs_wire"] }
   ],
   "integrationTests": {
@@ -317,6 +319,20 @@
       "idents": []
     },
     {
+      "name": "control-mcp",
+      "about": "Design 11 rule 8 (ADR 0045, contract 59): the operation server starts no process and uses no network. hbs_rpc is allowed for the JSON-RPC message reading, not for launching (LaunchSpec, run, connect, connect_device). Its only way to the app is the conversation's named pipe; the app judges every operation.",
+      "appliesTo": ["hbs_control_mcp"],
+      "except": [],
+      "moduleImports": "resolve",
+      "ffi": "allow",
+      "paths": [
+        "std::process", "hbs_rpc::LaunchSpec", "hbs_rpc::run", "hbs_rpc::connect", "hbs_rpc::connect_device", "hbs_rpc::connect_device_capturing_stderr", "hbs_rpc::end_recorded",
+        "std::net"
+      ],
+      "macros": [],
+      "idents": []
+    },
+    {
       "name": "machine-store-app",
       "about": "G plan OD-41 (a) narrowed by the lead after contract 51 (S3-C1 g, S3-C decisions 56): hbs_workspace, tests included, may name only the read-only surface hbs_machine_store::read and, behind the fixtures feature that only test builds enable, hbs_machine_store::fixtures. The host surfaces write (permits, device locks, the energize log, trust-record writes) and format stay out of the GUI process; private modules cannot be named",
       "appliesTo": ["hbs_workspace"],
@@ -380,7 +396,7 @@
       "hbs_station": ["hbs_testkit"],
       "hbs_runs": ["hbs_testkit"],
       "hbs_agent": ["hbs_testkit"],
-      "hbstudio": ["hbs_cli", "hbs_simhost", "hbs_testkit", "hbs_knowledge_mcp"]
+      "hbstudio": ["hbs_cli", "hbs_simhost", "hbs_testkit", "hbs_knowledge_mcp", "hbs_control_mcp"]
     }
   }
 }

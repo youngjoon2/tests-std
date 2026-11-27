@@ -80,7 +80,7 @@ DUT나 벤치를 고르지 않고 [사전 점검 시작]이나 [연결](모니�
 
 #### FX-SAFE · 기록부 행의 안전 상태로와 그 답 (판정 96 물결 3, FR-GAP-12)
 
-- **한 읽기(수정 회차 1의 F2).** 패널의 기록부 행과 줄 `통전 기록부 · 마지막 조회 N채널`(또는 `쓸 수 없음(<이유>)`)은 Station의 마지막 읽기(`BenchSnapshot::ledger`)다. 패널이 처음 만들어질 때와 [통전 기록부 다시 읽기](`BenchPanel::read_ledger`, 공개)의 읽기는 `ledger::reading`으로 Station에 준다(`Station::note_ledger`). 조립의 읽기도 같은 값을 바꾸므로, 화면의 행과 연결 없는 "안전 상태로"의 가용성과 대상이 같은 읽기다. 패널이 읽는 동안은 `찾는 중`, 저장소 위치가 없으면 `쓸 수 없음(저장소 위치 없음)`이다.
+- **한 읽기(수정 회차 1의 F2).** 패널의 기록부 행과 줄 `통전 기록부 · 마지막 조회 N채널`(또는 `쓸 수 없음(<이유>)`)은 Station의 마지막 읽기(`BenchSnapshot::ledger`)다. 패널이 처음 만들어질 때와 [통전 기록부 다시 읽기](`BenchPanel::read_ledger`, 공개)의 읽기는 `ledger::reading`으로 Station에 준다. 주는 길은 아래 「읽기의 차례」다: 배경 읽기는 읽기 전에 받은 번호로 준다(`Station::begin_ledger_read`, `Station::note_ledger_read`). `Station::note_ledger`는 곧바로 끝나는 읽기(저장소 위치 자체가 오류)뿐이다(꾸러미 AIC-C, BB-FG 별도 검토 F1). 조립의 읽기도 같은 값을 바꾸므로, 화면의 행과 연결 없는 "안전 상태로"의 가용성과 대상이 같은 읽기다. 패널이 읽는 동안은 `찾는 중`, 저장소 위치가 없으면 `쓸 수 없음(저장소 위치 없음)`이다.
   - **읽기의 차례(꾸러미 BB-FG, BB-X-4).** 패널의 읽기는 읽기 전에 Station에서 번호를 받고(`Station::begin_ledger_read`) 읽은 것을 그 번호로 준다(`Station::note_ledger_read`). 읽기가 끝나면 행, 줄, [안전 상태로]는 패널 자신의 읽기가 아니라 Station의 마지막 읽기다: 그 사이 더 늦게 시작한 읽기(조립의 것)가 먼저 왔으면 Station이 패널의 읽기를 받지 않고, 화면은 그 늦은 읽기 그대로다. 저장소 위치 자체가 오류인 읽기는 곧바로 끝나는 읽기(`note_ledger`)다. [통전 기록부 다시 읽기]를 다시 누르면 끝나지 않은 앞 읽기는 버린다. 시험: `tests/panel/bb_fg.rs`의 `the_panels_read_that_ends_after_a_later_read_changes_nothing`(패널의 다시 읽기가 `찾는 중`인 동안 늦게 시작한 읽기가 채널을 주고, 빈 기록부를 읽은 패널의 읽기가 뒤에 끝남), `an_earlier_read_that_ends_after_the_panels_read_changes_nothing`(앞서 시작한 빈 읽기가 패널의 읽기 뒤에 끝남).
 - **행의 동작.** `통전 가능성 남음` 행을 활성화하면(Enter, Space, 두 번 누르기) 패널은 `LedgerSafe { bench }`(그 행의 기록된 벤치 이름)를 낸다. 조립이 그 벤치 파일을 찾아 연결 없이 엔진에 묻는다(`hbstudio.md`의 「연결 없이 안전 상태로」). 패널은 스스로 요청을 보내지 않는다. 행의 글은 그대로다.
 - **[안전 상태로].** 단추의 가용성은 지금처럼 `BenchAction::enabled`(곧 Station의 `can_request_safety`)이다: 연결이 없어도 마지막 읽기에 채널이 있으면 켜진다. 이유는 `BenchAction::unavailable`이 주는 Station의 한 판단 `BenchSnapshot::make_safe_unavailable`이다(꾸러미 FX-SAFE3 수정 회차 1의 F1). 상태 표시줄, 설정 창, Ctrl+Shift+F12와 같은 이유이고, 연결 없이 기록부를 읽지 못했으면 `쓸 수 없음(통전 기록부를 읽지 못함: <글>)`이다(전에는 `연결 안 됨`). 시험: `tests/panel/mod.rs`의 `ledger_lists_saved_channel_names_without_connecting_and_keeps_read_failures_visible`(패널의 읽기가 실패하면 단추의 라벨이 그 이유다), `hbstudio`의 `fx_wiz::reasons`(읽지 못한 기록부의 상태)와 `fx_safe::settings`(다섯 곳).
@@ -116,3 +116,15 @@ DUT나 벤치를 고르지 않고 [사전 점검 시작]이나 [연결](모니�
 ### FX-UI2c · 거부의 이유 (판정 96, FR-FNB-3의 화면 몫)
 
 벤치 요청의 거부(`BenchSnapshot::error`의 `BenchFault::Client`)는 상세 줄에 엔진의 상세와 함께 호스트의 이유를 그 창의 언어로 보인다(` · 이유 · <이유>`, 계약 33d). `BenchPanel::detail()`은 그 상세 줄의 글이다(`status()`와 같은 읽기). 시험: `hbstudio`의 `fx_ui2c::a_refused_pack_or_bench_request_shows_the_hosts_reason_in_the_window_language`.
+
+## AI 조작: 벤치 실행 확인 (계약 59, ADR 0045)
+
+사람이 무장한 세션에서 AI가 벤치 실행을 시작할 때마다 사람에게 뜨는 창이다(계약 59의 4.3절, ADR 0045 B의 12). 무장되지 않은 벤치에서는 지금의 무장 대화상자가 그 확인이고 이 창은 뜨지 않는다. 본문은 계획의 꾸러미 P가 이 크레이트에 더한다(지금 표면은 그대로다).
+
+- **자리와 모양.** 조립이 셸의 대화 상자 층(`hbs_shell.md` 55.5)에 띄우는 보기다. 제목 `AI가 시작하는 벤치 실행` / `Bench run an AI operation starts`. 행: 벤치 이름과 그 상태 낱말(`무장됨`), DUT 프로필, 테스트 파일과 고른 테스트·태그(없으면 `모든 테스트`), 디버그 여부, 대화의 에이전트와 카드 번호(`조작 <번호>`). 단추 [시작] / [Start]와 [취소] / [Cancel] [출발점].
+- **키.** 처음 포커스와 Escape는 [취소]다. [시작]에는 키가 없다: 포커스를 옮겨 Enter나 Space로 누른다. 대화 상자 층이라 "안전 상태로"의 키는 그대로 닿는다(55.5의 2).
+- **답.** 보기는 사람의 누름을 사건(`Start`, `Cancel`)으로 낼 뿐이다. 조립이 [시작]에 그 실행을 시작하고(`arming: confirmed_by_person`), [취소]에 카드를 `수행하지 못함(벤치 실행 확인 취소)`로 끝낸다. 어떤 조작, 설정, 늘 허용도 이 창을 대신하지 않는다.
+- **창이 떠 있는 동안 벤치가 바뀌면.** 무장이 풀리거나 연결이 끊기면 [시작]은 `쓸 수 없음(<이유>)`로 꺼진다(`BenchAction::unavailable`과 같은 이유). 그 카드가 끝나면(`OperateEvent::Ended`) 조립이 창을 닫는다.
+- **render.** 행은 창을 띄울 때 한 번 짓고 render에서 짓지 않는다.
+- **탐색의 결과.** AI의 `bench_discover`는 사람의 탐색과 같은 자리에 찾은 것을 보이고, 조작의 결과에는 찾은 수만 싣는다(주소, 신원은 싣지 않는다).
+- 시험(꾸러미 P): 창 없는 시험으로 행의 글(두 언어), 처음 포커스와 Escape, [시작]과 [취소]의 사건, 무장이 풀린 뒤 [시작]이 꺼짐을 본다. 조립의 차례는 `hbstudio`의 시험이 손 기준 `fixtures/s10/control/bench-armed.operate`로 본다.

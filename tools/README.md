@@ -262,7 +262,11 @@ gate; the gate prints how many crates it checked.
   target; `from`/`to`/`via` = these crates must not reach the target except through `via`.
   Encoded: `hbs_transport` only from `hbs_driver_*`; `hbs_link` only from `hbs_cli`; model crates reach
   `hbs_engine` only through `hbs_engine_client`; `hbs_sim` and `hbs_simhost` never reach a driver crate;
-  `hbs_knowledge_mcp` never reaches `hbs_agent`, model or UI crates; `hbs_testkit` never reaches `hbs_wire`.
+  `hbs_knowledge_mcp` never reaches `hbs_agent`, model or UI crates; `hbs_control_mcp` (the AI operation
+  server, design rule 8) never reaches the engine (`hbs_engine`, `hbs_engine_client`, `hbs_link`,
+  `hbs_cli`), the device side (`hbs_transport`, `hbs_adapter`, `hbs_machine_store`, the drivers), the
+  stores (`hbs_files`, `hbs_run_store`), `hbs_agent`, `hbs_knowledge_mcp`, model or UI crates;
+  `hbs_testkit` never reaches `hbs_wire`.
 - `integrationTests`: at most one integration test target per crate (design chapter 12 artifact policy);
   `hbs_rpc` is listed as a pre-pivot exception.
 - `api`: the forbidden-API rules (next section).
@@ -336,6 +340,12 @@ Each rule's roots are `std`, `core`, `alloc` and the first segment of each of it
   API of `hbs_rpc`: `hbs_rpc::LaunchSpec`, `hbs_rpc::run`, `hbs_rpc::connect`; the server loop stays
   allowed), no `std::net`, no file writes (`std::fs::write`, `OpenOptions`, `File::create`,
   `create_dir*`, `remove_*`, `rename`, `copy`, `hard_link`, `soft_link`, `DirBuilder`, ...).
+- **control-mcp** (`hbs_control_mcp`, design rule 8, ADR 0045): no processes (`std::process`, and the
+  launching API of `hbs_rpc`: `LaunchSpec`, `run`, `connect`, `connect_device`,
+  `connect_device_capturing_stderr`, `end_recorded`; its JSON-RPC message reading stays allowed) and no
+  `std::net`. The crate's only way to the app is the conversation's named pipe; the general spawn, ffi
+  and device rules apply too (so `windows::Win32::Networking` and extern blocks stay refused). File
+  writes are not listed: the app's end of the channel writes nothing, and the review sees the server.
 - **machine-store-app** (`hbs_workspace`, tests included; G plan OD-41 (a), first step): no path of
   `hbs_machine_store`. The one-segment path matches every path of the crate by prefix, as in
   `knowledge`. The edge `hbs_workspace` → `hbs_machine_store` reaches the store's whole surface
@@ -922,7 +932,8 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
 8. Model crates may not depend on each other, on `hbs_rpc`, `hbs_link`, `hbs_adapter`, `hbs_transport`,
    `hbs_knowledge_mcp`, `hbs_engine` or `hbs_sim`. Allowed: pure data crates, `hbs_wire`, and per crate
    `hbs_files` (workspace, assist), `hbs_engine_client` (station, runs), `hbs_run_store` (runs),
-   `hbs_agent` (assist).
+   `hbs_agent` (assist), `hbs_control_mcp` (assist: the app's end of the AI operation channel, design
+   rule 8).
 9. Views may not depend on `hbs_engine` or `hbs_sim` (the design allows "pure crates"; rule 4 says the
    engine is reached through `hbs_engine_client`), nor on `hbs_shell`.
 10. `hbs_shell` depends only on `hbs_ui`; `hbstudio` depends only on pure data, model and UI crates, not on
@@ -942,7 +953,11 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
     no `std::net`, no listed file-write APIs (best effort: a write through a type the scan cannot see,
     for example a `File` obtained elsewhere and written with `std::io::Write`, is not caught; there is
     no clippy list for this crate), plus the general spawn, ffi and device rules. Reading environment
-    variables is not forbidden there.
+    variables is not forbidden there. `hbs_control_mcp` rule 8 is enforced as: the crate row's
+    dependencies (`hbs_rpc`, `hbs_wire`, and `hbs_record` for tests), the `reach` rule above, and the
+    api rule `control-mcp` (no `std::process`, no launching API of `hbs_rpc`, no `std::net`), plus the
+    general spawn, ffi and device rules. Not encoded: that the server and the app's end only carry
+    messages and judge nothing (the review sees it).
 16. The name scan matches the old identifiers as substrings (so a new identifier that merely starts with one would be
     flagged) and the old CSV column name as a whole word. The bare words for "stand-in", "mock" and "job"
     from the stage-0 list are not scanned: they have current meanings (the Windows job object in

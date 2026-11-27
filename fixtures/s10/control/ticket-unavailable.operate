@@ -1,0 +1,6 @@
+hbs-operate 1 contract 59: the server cannot read the ticket its argument names; the MCP handshake fails with that cause, the server never reaches a pipe, and a later request is refused as before a handshake
+# The ticket file is missing. data.detail is the system's text and is written as *.
+a> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"example-agent","version":"0.0.0"}}}
+a< {"jsonrpc":"2.0","id":1,"error":{"code":-32020,"message":"ticket_unavailable","data":{"detail":"*"}}}
+a> {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
+a< {"jsonrpc":"2.0","id":2,"error":{"code":-32010,"message":"initialize_incomplete","data":null}}

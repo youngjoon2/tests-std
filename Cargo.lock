@@ -2159,6 +2159,7 @@ dependencies = [
  "gpui",
  "hbs_agent",
  "hbs_bench",
+ "hbs_control_mcp",
  "hbs_files",
  "hbs_plan",
  "hbs_schema",
@@ -2209,6 +2210,17 @@ dependencies = [
  "hbs_text",
  "hbs_wire",
  "windows 0.62.2",
+]
+
+[[package]]
+name = "hbs_control_mcp"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "hbs_record",
+ "hbs_rpc",
+ "hbs_wire",
+ "serde_json",
 ]
 
 [[package]]

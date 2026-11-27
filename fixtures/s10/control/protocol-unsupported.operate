@@ -1,0 +1,6 @@
+hbs-operate 1 contract 59: a pipe client with the ticket's secret greets with a protocol this app does not speak; the app refuses it with the protocols it speaks and closes the pipe
+# The client is not this version's server, which always greets with protocol 1: only the app's side is tested with these lines.
+p> {"jsonrpc":"2.0","id":"op:1","method":"operate.hello","params":{"protocol":2,"secret":"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff","server":{"name":"hbs_control_mcp","version":"*"}}}
+p< {"jsonrpc":"2.0","id":"op:1","error":{"code":-32031,"message":"protocol_unsupported","data":{"supported":[1]}}}
+! channel closed by the app; the pipe had one instance, so the channel of this conversation ends here
+! conversation AI 조작 · 쓸 수 없음(통로 규약 오류 protocol_unsupported)

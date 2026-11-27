@@ -12,7 +12,7 @@
 
 **FX-AI2 · 앞 턴의 사본.** 같은 대화의 다음 턴에 호스트가 주는 바이트는 앞 턴이 남긴 사본일 수 있다(설계 9장의 「턴 사이의 사본」, 계약 42의 `hbs_assist` FX-AI2 절). 이 크레이트는 그대로다: 턴 시작에 받은 바이트를 사본에 쓰고(`Workspace::resync`, 같은 이름은 지우고 새로 만든다), 턴 끝에 그 바이트와 회수한 바이트를 견준다. 그래서 `Proposal.base`는 보낸 사본이고, 바뀌지 않은 사본은 `Unchanged`다. 문서와의 비교는 조립이 한다.
 
-권한 요청은 현재 세션과 진행 중 턴에 묶는다. `execute`와 작업 디렉터리 바깥의 경로는 거부한다. 한 번 허용·거절만 선택할 수 있고, 거절 선택지가 없으면 그 턴을 취소한다. 취소 뒤 도착한 권한과 늦은 응답도 그 세션의 사건으로 남긴다. ACP 권한 질의는 OS의 격리 보증과 다르다. 앱에는 AI를 위한 연결·무장·실행 호출 표면이 없다.
+권한 요청은 현재 세션과 진행 중 턴에 묶는다. `execute`와 작업 디렉터리 바깥의 경로는 거부한다. 한 번 허용·거절만 선택할 수 있고, 거절 선택지가 없으면 그 턴을 취소한다. 취소 뒤 도착한 권한과 늦은 응답도 그 세션의 사건으로 남긴다. ACP 권한 질의는 OS의 격리 보증과 다르다. 이 크레이트에는 AI를 위한 연결·무장·실행 호출 표면이 없다. AI가 시키는 앱의 조작은 계약 59의 조작 통로로 앱(`hbs_assist`와 조립)이 받고, 이 크레이트는 그 서버를 `session/new`에 줄 뿐이다(아래 「AI 조작」).
 
 **FX-UI2d · 통신 고장의 타입.** `acp::TransportError`와 `acp::TransportErrorKind`는 `hbs_rpc`의 `Error`와 `ErrorKind`를 다시 내보낸 것이다. `TransportEvent::Fault`의 고장과 쓰기 영수증(`written`, `notification`)의 고장이 그 타입이다. 대화 모델이 그 고장을 두 언어의 머리 아래 원문으로 쓸 때 이름을 댄다(계약 42의 `hbs_assist` FX-UI2d 절). 공개 표면을 넓힐 뿐이다.
 
@@ -25,6 +25,15 @@
 권한 판정은 현재 턴의 같은 `toolCallId`에 대해 먼저 받은 도구 호출과 갱신, 권한 요청의 순서로 필드를 합친다. 빠진 필드는 직전 값을 유지하고 명시한 위치 목록은 이전 목록을 대체한다. 합친 종류가 없거나 이 판이 모르면 이유를 보이고 자동 거절한다. `other`는 알려진 종류다. 실행이나 사본 폴더 밖의 위치도 자동 거절한다. 턴마다 호출 범위를 새로 보관한다. 128개 한도 또는 잘못된 범위 갱신으로 더 이상 확인할 수 없는 턴은 남은 권한을 자동 거절한다.
 
 DUT 프로필 첨부 칩에는 가림 표시가 붙는다. 사본은 고정된 가림 줄과 루트 features, var의 값만 담는다. 나머지 표와 주석은 사본에 싣지 않는다. 원본의 주소·신원·이미지·쌍둥이·대상 설정은 원래 바이트 그대로 보존한다. 사용자가 수락하면 원본에서 허용한 키를 찾아 그 편집만 적용한다. 가림 줄 변경이나 보호된 경로 추가는 이유를 붙여 거부한다.
+
+## AI 조작: 둘째 MCP 서버와 표 (계약 59, ADR 0045)
+
+- **표면(골격, 꾸러미 AIC-C).** `OPERATE_SERVER_NAME = "hbstudio-operate"`. `conversation::OpenControl { executable, ticket_path, ticket }`, `Conversation::open_with_control(Open, OpenControl) -> Result<Opening, OpenError>`, `OpenFailure::Control(ControlFailure)`, `ControlFailure { NotInThisStage, Executable(WorkspaceError), Ticket(WorkspaceError) }`. 지금의 `open`과 `Open`은 그대로다(`Open`을 구조체 식으로 짓는 시험이 있다). 본문은 계획의 꾸러미 A가 쓴다.
+- **띄우기.** `open_with_control`은 `open`과 같은 차례로 열되, 지식 서버 다음에 둘째 서버 `{"name":"hbstudio-operate","command":<executable>,"args":["--ticket",<ticket_path>],"env":[]}`를 준다(`hbs_wire::operate::TICKET_ARG`). 실행 파일은 지식 서버와 같은 검사(절대 경로, `.exe`, 있는 파일)를 받고, 실패는 `ControlFailure::Executable`이다.
+- **표.** `ticket_path`는 대화 폴더(`SessionPlaces`의 부모) 아래 `control\ticket.json`이다: 편집 사본(`edits`)과 지식(`knowledge`)의 형제 폴더. 이 크레이트가 스냅샷과 같은 핸들 기준으로 쓰고(새 파일, 덮지 않음), 닫을 때 에이전트 프로세스의 회수를 확인한 뒤에만 지운다(스냅샷과 같다). 쓰지 못하면 `ControlFailure::Ticket`이고 에이전트를 띄우지 않는다. 바이트는 호출자가 준다(`hbs_wire::operate::Ticket::encode`). 이 크레이트는 파이프를 만들지 않는다(`hbs_control_mcp::host`, `hbs_assist`).
+- **그대로인 것.** `execute`의 거부, 사본 밖 위치의 거부, 권한 질의의 규칙, 띄우기 확인(ADR 0022의 5)은 그대로다. 조작 서버의 도구 호출 전에 에이전트가 권한 요청을 보내면(미검증) 그것은 위 권한 규칙대로 다뤄진다(종류가 `other`면 고를 수 있다). 그 권한 카드와 앱의 조작 카드는 따로다(계약 59의 12절).
+- 강제 종료 뒤 남는 대화 폴더(아래 절)에 표 파일이 남을 수 있다. 그 비밀로 열 파이프는 앱이 끝나며 함께 닫혔다(파이프는 앱 프로세스의 것이다).
+- **대화 폴더는 조작의 입력이 아니다.** 에이전트가 쓰는 편집 사본(`edits`)과 가린 지식(`knowledge`), 표(`control`)는 대화 폴더들의 뿌리 아래에 있다. AI 조작은 그 뿌리 안의 경로를 받지 않는다(계약 59의 4.4절의 (a)): 에이전트가 사본에 쓴 내용은 변경 검토의 수락을 지나야만 문서가 된다. 이 크레이트의 표면은 바뀌지 않는다. 조립이 그 뿌리(`ConversationPlaces::conversations`)를 안다.
 
 ## 강제 종료 뒤 남는 대화 사본
 

@@ -16,6 +16,8 @@ hbs_files.workspace = true
 hbs_bench.workspace = true
 gpui.workspace = true
 hbs_agent.workspace = true
+# Contract 59 (ADR 0045): the app's end of the conversation's operation channel.
+hbs_control_mcp.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

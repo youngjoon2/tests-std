@@ -24,6 +24,30 @@ pub struct Open {
     pub meta: Option<Box<RawValue>>,
 }
 
+/// Contract 59 (6.1, 6.2): the operation server given in `session/new` after the knowledge
+/// server, and the ticket this crate writes into the conversation folder for it. The caller
+/// (`hbs_assist`) made the pipe and the ticket's bytes (`hbs_control_mcp::host`).
+pub struct OpenControl {
+    /// The absolute path of `hbs_control_mcp.exe` beside the installed engine.
+    pub executable: PathBuf,
+    /// `<conversation folder>\control\ticket.json`: a sibling folder of the copies and the
+    /// knowledge snapshot, under the same conversation folder.
+    pub ticket_path: PathBuf,
+    /// The ticket file's bytes (`hbs_wire::operate::Ticket::encode`).
+    pub ticket: Vec<u8>,
+}
+
+/// Why the operation server could not be given (`OpenFailure::Control`).
+#[derive(Debug)]
+pub enum ControlFailure {
+    /// The opening with the operation server is not written yet (package A of the AIC-C plan).
+    NotInThisStage,
+    /// The server's executable is not an absolute path of an existing `.exe` file.
+    Executable(WorkspaceError),
+    /// The ticket could not be written beside the copies and the snapshot.
+    Ticket(WorkspaceError),
+}
+
 /// Drive completion AND events, including during initialize/session/new.
 pub struct Opening {
     pub abort: futures::channel::oneshot::Sender<()>,
@@ -60,6 +84,8 @@ pub enum OpenFailure {
     Workspace(WorkspaceError),
     Snapshot(WorkspaceError),
     Acp(acp::Error),
+    /// Contract 59: the operation server or its ticket.
+    Control(ControlFailure),
 }
 
 #[derive(Debug)]
@@ -247,6 +273,23 @@ impl Conversation {
             abort,
             completion,
             events,
+        })
+    }
+
+    /// Contract 59: opens like [`Conversation::open`] and gives the agent the operation server
+    /// as the second MCP server of `session/new` (name `OPERATE_SERVER_NAME`, arguments
+    /// `--ticket <ticket_path>`), after writing the ticket. Closing removes the ticket with the
+    /// snapshot, only after the agent's process was reaped.
+    pub async fn open_with_control(
+        options: Open,
+        _control: OpenControl,
+    ) -> Result<Opening, OpenError> {
+        Err(OpenError {
+            cause: OpenFailure::Control(ControlFailure::NotInThisStage),
+            cleanup: Box::new(empty_close(
+                &options.launch.workspace,
+                &options.snapshot_path,
+            )),
         })
     }
 

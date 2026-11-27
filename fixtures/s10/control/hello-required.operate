@@ -1,0 +1,6 @@
+hbs-operate 1 contract 59: a pipe client sends a request before its greeting; the app refuses it and closes the pipe
+# The client is not this version's server, which greets first: only the app's side is tested with these lines.
+p> {"jsonrpc":"2.0","id":"op:1","method":"operate.request","params":{"operation":"get_state","arguments":{}}}
+p< {"jsonrpc":"2.0","id":"op:1","error":{"code":-32032,"message":"hello_required","data":null}}
+! channel closed by the app; the pipe had one instance, so the channel of this conversation ends here
+! conversation AI 조작 · 쓸 수 없음(통로 규약 오류 hello_required)
