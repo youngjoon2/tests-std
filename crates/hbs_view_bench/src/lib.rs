@@ -598,13 +598,17 @@ impl BenchPanel {
     }
     /// The panel's [통전 기록부 다시 읽기]: reads this PC's energization ledger in the background
     /// and gives the station what it read, so the station's availability of "안전 상태로"
-    /// without a connection and its channels are those of the rows shown (FX-SAFE fix F2).
+    /// without a connection and its channels are those of the rows shown (FX-SAFE fix F2). The
+    /// read takes its number from the station before it reads (BB-X-4): when it ends after a
+    /// read that began later (the assembly's) was given, the station keeps that one, and so do
+    /// the rows.
     pub fn read_ledger(&mut self, cx: &mut Context<Self>) {
         let root = match &self.machine_root {
             Some(Ok(root)) => root.clone(),
             Some(Err(error)) => {
                 let reading = ledger::reading(&Err(error.clone()));
-                self.ledger_read_done(reading, cx);
+                self.station.update(cx, |s, cx| s.note_ledger(reading, cx));
+                self.ledger_read_done(cx);
                 return;
             }
             None => {
@@ -613,22 +617,32 @@ impl BenchPanel {
                 return;
             }
         };
+        // No number left: the station holds that failure, and nothing is read.
+        let Some(number) = self.station.update(cx, |s, cx| s.begin_ledger_read(cx)) else {
+            self.ledger_read = None;
+            self.ledger_read_done(cx);
+            return;
+        };
         self.ledger_searching = true;
         self.refresh_ledger_text(cx);
         let read = cx.background_spawn(async move { hbs_workspace::energize_channels(&root) });
         self.ledger_read = Some(cx.spawn(async move |view, cx| {
             let result = read.await;
             let _ = view.update(cx, |panel, cx| {
-                panel.ledger_read_done(ledger::reading(&result), cx)
+                let reading = ledger::reading(&result);
+                panel
+                    .station
+                    .update(cx, |s, cx| s.note_ledger_read(number, reading, cx));
+                panel.ledger_read_done(cx)
             });
         }));
         cx.notify();
     }
-    fn ledger_read_done(&mut self, reading: hbs_station::LedgerReading, cx: &mut Context<Self>) {
+    /// The panel's own read ended (or could not begin): the rows and the ledger line are the
+    /// station's last read, which is this read unless one that began later was given first.
+    fn ledger_read_done(&mut self, cx: &mut Context<Self>) {
         self.ledger_searching = false;
-        self.station
-            .update(cx, |s, cx| s.note_ledger(reading.clone(), cx));
-        self.ledger = Some(reading);
+        self.ledger = self.station.read(cx).snapshot().bench.ledger.clone();
         self.refresh_ledger_text(cx);
         self.project(cx);
         cx.notify();

@@ -29,10 +29,11 @@ impl LedgerChannel {
     }
 }
 
-/// This PC's energization ledger as the app last read it, by whichever read came last (the
-/// assembly's at start, for a project and after an answer; the bench panel's on its own and
-/// on its button). The panel's `통전 가능성 남음` rows, whether "안전 상태로" goes without a
-/// connection, and the channels it asks for all come from this one value (FX-SAFE fix F2).
+/// This PC's energization ledger as the app last read it: of the reads given, the one that
+/// began last (BB-X-4; the assembly's at start, for a project and after an answer; the bench
+/// panel's on its own and on its button). The panel's `통전 가능성 남음` rows, whether "안전
+/// 상태로" goes without a connection, and the channels it asks for all come from this one value
+/// (FX-SAFE fix F2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LedgerReading {
     /// The channels with an energize intent, in the ledger's order.
@@ -40,6 +41,13 @@ pub enum LedgerReading {
     /// The ledger could not be read: the store's words.
     Failed(Arc<LocalizedText>),
 }
+
+/// One read of this PC's energization ledger, numbered when it began (BB-X-4,
+/// [`Station::begin_ledger_read`]). The station takes what a read found only when no read that
+/// began after it was given first, so a read that ends late never replaces a later one's
+/// reading, whichever reader (the assembly, the bench panel) made either.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LedgerTicket(u64);
 
 /// A recovery to ask for: the saved bench file the engine reads, and the ledger channels the
 /// app asks it for (the engine takes every entry at that file's addresses).
@@ -211,9 +219,57 @@ impl BenchSnapshot {
 }
 
 impl Station {
-    /// What the app read of this PC's energization ledger, every time it reads it. It is no
-    /// state of a channel and nothing here counts one off.
+    /// Begins a read of this PC's energization ledger (BB-X-4): its number, which the reader
+    /// takes before it reads and gives back with what it found ([`Self::note_ledger_read`]).
+    /// When the numbers are used up no read begins: the station's ledger is then a failed read
+    /// with that reason (`ledger read numbers exhausted` / `통전 기록부 읽기 번호를 모두 사용함`),
+    /// and the reader reads nothing.
+    pub fn begin_ledger_read(&mut self, cx: &mut Context<Self>) -> Option<LedgerTicket> {
+        match self.ledger_begun.checked_add(1) {
+            Some(number) => {
+                self.ledger_begun = number;
+                Some(LedgerTicket(number))
+            }
+            None => {
+                let exhausted = hbs_schema::human_text!(
+                    "ledger read numbers exhausted",
+                    "통전 기록부 읽기 번호를 모두 사용함"
+                );
+                self.note_ledger(LedgerReading::Failed(Arc::new(exhausted)), cx);
+                None
+            }
+        }
+    }
+
+    /// What the read `read` found of this PC's energization ledger (a failure too). The station
+    /// takes it only when no read that began after `read` was given first: then it is the
+    /// station's last read and `true` comes back. Otherwise nothing changes and `false` comes
+    /// back: the later read stays, whichever order the reads end in (BB-X-4). It is no state of
+    /// a channel and nothing here counts one off.
+    pub fn note_ledger_read(
+        &mut self,
+        read: LedgerTicket,
+        reading: LedgerReading,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if read.0 <= self.ledger_held {
+            return false;
+        }
+        self.ledger_held = read.0;
+        self.hold_ledger(reading, cx);
+        true
+    }
+
+    /// What the app read of this PC's energization ledger in a read that began and ended at
+    /// once (a store location that is itself an error has nothing to wait for): it began after
+    /// every read begun so far, so none of them is taken after it.
     pub fn note_ledger(&mut self, reading: LedgerReading, cx: &mut Context<Self>) {
+        self.ledger_held = self.ledger_begun;
+        self.hold_ledger(reading, cx);
+    }
+
+    /// `reading` is the station's last read now; the same reading again sends no event.
+    fn hold_ledger(&mut self, reading: LedgerReading, cx: &mut Context<Self>) {
         if self.snapshot.bench.ledger.as_ref() == Some(&reading) {
             return;
         }

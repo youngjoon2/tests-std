@@ -337,7 +337,7 @@ impl StepsView {
         let mut row = built.lines.get(&self.frame.highlighted?).copied();
         while let Some(index) = row {
             if let Some(line) = built.rows[index].line
-                && built.card_lines.contains(&line)
+                && built.card_lines.contains_key(&line)
             {
                 return Some(line);
             }
@@ -1178,9 +1178,11 @@ impl Render for StepsView {
             });
         });
         // The chosen card by its words, so that what the buttons act on is on screen
-        // (FR-UXA-20).
+        // (FR-UXA-20): its record by the index made with the cards, so the render does not
+        // walk the document's cards (BB-X-7).
         let chosen = card.and_then(|line| {
-            let record = self.frame.cards.iter().find(|c| c.source.line == line)?;
+            let built = self.built.as_ref()?;
+            let record = built.cards.get(*built.card_lines.get(&line)?)?;
             let words = record.title.clone().unwrap_or_else(|| record.raw.clone());
             Some(SharedString::from(hbs_ui::ui_format!(
                 lang,
@@ -1234,7 +1236,7 @@ impl Render for StepsView {
                             .items_center()
                             .min_w_0()
                             .overflow_hidden()
-                            .child(words)
+                            .child(hbs_ui::painted_text(words))
                     })),
             )
             // The plan replay's place: the position word `계획` with its line, or `낡음`

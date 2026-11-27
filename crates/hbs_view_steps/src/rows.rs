@@ -40,7 +40,9 @@ pub(crate) struct Built {
     pub(crate) cards: Arc<[CardRecord]>,
     pub(crate) rows: Arc<[Row]>,
     pub(crate) lines: HashMap<LineId, usize>,
-    pub(crate) card_lines: HashSet<LineId>,
+    /// The cards of this file by their line: the index in `cards` of the first card of that
+    /// line. The chosen card's words are looked up here, never by a walk of `cards` (BB-X-7).
+    pub(crate) card_lines: HashMap<LineId, usize>,
     /// The window lanes of each card of this file that has a window (FX-LANE).
     pub(crate) lanes: crate::lanes::LanesByCard,
 }
@@ -357,13 +359,14 @@ impl Built {
                 )
             })
             .collect();
+        let mut card_lines = HashMap::new();
+        for (index, card) in builder.cards.iter().enumerate() {
+            if card.source.file == builder.file {
+                card_lines.entry(card.source.line).or_insert(index);
+            }
+        }
         Self {
-            card_lines: builder
-                .cards
-                .iter()
-                .filter(|card| card.source.file == builder.file)
-                .map(|card| card.source.line)
-                .collect(),
+            card_lines,
             cards: builder.cards.into(),
             rows: builder.rows.into(),
             lines: builder.lines,

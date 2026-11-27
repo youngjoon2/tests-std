@@ -137,8 +137,8 @@ pub struct BenchSnapshot {
     early: Option<Arc<BenchObservation>>,
     /// FX-SAFE: the last recovery without a connection and what came of it.
     pub recovery: Option<Arc<LedgerRecovery>>,
-    /// FX-SAFE: this PC's energization ledger as the app last read it
-    /// (`Station::note_ledger`); `None` before any read.
+    /// FX-SAFE: this PC's energization ledger as the app last read it, the read given that
+    /// began last (`Station::note_ledger_read`, BB-X-4); `None` before any read.
     pub ledger: Option<LedgerReading>,
 }
 
