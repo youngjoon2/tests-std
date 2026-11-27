@@ -2013,7 +2013,7 @@ S3-ON이 관문 전의 P-1 거부를 거두었다. `run --bench`, `safe`, `probe
 
 | 명령 | 0 | 1 | 2 | 4 |
 |---|---|---|---|---|
-| engine | 정상 제어 종료(Closed) | 없음 | 제어/호스트 오류(Errored) | 없음: 개별 실행 결과는 기록과 finished에 있음 |
+| engine | 정상 제어 종료(Closed) | 없음 | 제어/호스트 오류(Errored). 통로 오류로 잃은 제어 포함(22.5절의 「엔진 모드의 종료 코드」, BB-FN) | 없음: 개별 실행 결과는 기록과 finished에 있음 |
 | pack test | 모든 벡터 통과(Passed) | 벡터 실패(Failed) | 오류 | 없음 |
 | pack enable | 허용함(Enabled) | 입력 id 불일치(IdMismatch), 쓰기 없음 | 오류 | 없음 |
 | pack list | 표시함(Listed) | 없음 | 오류 | 없음 |
@@ -2036,6 +2036,19 @@ engine의 stdio는 rpc::serve_stdio가 한 번 소유한 (Server, Events)다. st
 | engine.shutdown | 한가할 때만 종료. 실행 중이면 busy이며 정지나 kill의 대신이 아님 |
 | 제어 EOF/심장박동 끊김/출력 칸 넘침 | 같은 ControlLost 중단 길, 성공으로 끝내지 않음 |
 | 받을 수 없는 제어 줄(JSON 아님, 묻지 않은 응답, 줄 길이 넘침 등, 입력은 열림) | 같은 중단 길, 원인 `protocol_fault`(FR-FNB-13, FX-STOP). 진단 줄 `hbs: 엔진 제어: 쓸 수 없음(통신 원문: …)`이 같은 고장을 말한다 |
+
+**엔진 모드의 종료 코드(BB-FN, 판정 BB-X의 BB-X-1).** 22.4절의 `EngineCode`다. 실행이 있으면 엔진은 그 실행이 끝난 뒤(중단 길과 `run.finished`) 끝나고, 실행의 결과는 기록과 `run.finished`에 있다(종료 코드가 아니다).
+
+| 엔진이 끝난 까닭 | 종료 코드 | stderr |
+|---|---|---|
+| `engine.shutdown`에 답함(한가할 때) | 0 (`Closed`) | 없음 |
+| 지원하지 않는 프로토콜 판의 `engine.initialize`(`protocol_mismatch` 답 뒤) | 2 (`Errored`) | 없음 |
+| 통로 오류로 잃은 제어: 받을 수 없는 제어 줄(위 표의 `protocol_fault`. 악수 앞이든 뒤든) | 2 (`Errored`). BB-FN 앞에는 0이었다 | `hbs: Engine control: Unavailable (Transport message: <동작> · <세부>)` / `hbs: 엔진 제어: 쓸 수 없음(통신 원문: <동작> · <세부>)` 한 줄(그대로) |
+| 제어 출력을 쓰지 못함(`output_failed`) | 2 (`Errored`) | 그 원인 |
+| 제어 입력의 끝(EOF)과 심장박동 만료 | 이 계약이 정하지 않았다. 지금 구현은 0(`Closed`)이고 BB-FN은 바꾸지 않았다(주도 세션에 요청) | — |
+
+- 제어를 잃은 뒤에는 그 통로의 요청을 더 받지 않는다: 뒤이어 온 `engine.shutdown`에도 답하지 않는다.
+- 시험: `tests/bb_fn/`의 `a_control_line_the_engine_cannot_take_ends_it_with_2_and_a_shutdown_with_0`(실제 `hbs.exe engine`, `--lang` 없음·`en`·`ko`: 악수 앞의 JSON 아닌 줄, 악수 뒤의 JSON 아닌 줄, 묻지 않은 응답은 2와 원인 한 줄과 그 뒤 답 없음, 손 악수 `c_handshake`는 0과 두 답), `tests/fx_stop/`의 `a_wrong_control_line_is_recorded_as_a_protocol_fault`(실행 중의 묻지 않은 응답: 기록의 `protocol_fault`, 엔진 2). EOF와 심장박동의 0은 `tests/control/`의 `lost_control` 시험들이 지금처럼 본다.
 
 진행은 최신 위치로 합칠 수 있으며 판정이 아니다. run.finished는 실행 기록의 접힌 결과이며 GUI가 성공을 다시 판정하지 않는다. 제어 대화록과 가린 s1_boot 기록은 기존 run 기준과 같아야 한다(P-6). 제어 메시지 "안전 상태로"와 c_safe 대화록은 3단계에 없다(판정 5절, S3-C2a a2, wire 25절). 엔진 내부의 SessionControl::Safety를 제품 제어 프로토콜에 추가하지 않는다.
 
@@ -2309,7 +2322,7 @@ probe의 --redacted는 순번, 신원 비교, 응답 유무, 검사 위치·원�
 
 ### FX-MEAS · 줄 단위 내보내기 `--format csv-lines` (판정 99의 GEN-R-17)
 
-- `hbs export <실행 폴더> --format csv-lines`는 그 기록의 판정 줄과 측정 줄(`let`)을 한 행씩 싣는 줄 단위 CSV(`hbs_record.md` 「줄 단위 내보내기 판 1」)를 stdout에 쓴다. 읽기, 사본의 확인, 찢긴 마지막 줄(판단 D-11), 원인 글과 종료 코드는 `junit`, `csv`와 같다. 바이트는 언어 선택에 독립이다.
+- `hbs export <실행 폴더> --format csv-lines`는 그 기록의 판정 줄과 측정 줄(`let`)을 한 행씩 싣는 줄 단위 CSV(`hbs_record.md` 「줄 단위 내보내기 판 1」)를 stdout에 쓴다. 읽기, 사본의 확인, 찢긴 마지막 줄(판단 D-11), 꼬리 줄이 없는 기록의 알림(BB-FN, 「FR 수정 FX-CLI」의 `hbs export` 문단 아래), 원인 글과 종료 코드는 `junit`, `csv`와 같다. 바이트는 언어 선택에 독립이다.
 - 기록은 줄마다 접으며(`fold_run_to_torn`의 `observe`) 그 줄을 `hbs_record::RecordLines`에도 넘긴다. 기록 전체를 쥐지 않는다.
 - `--format`의 값은 `junit`, `csv`, `csv-lines`의 셋이고 그 밖은 지금처럼 `InvalidValue { option: "--format" }`(종료 2)다. 대소문자가 다른 철자도 그 밖이다.
 - **표면.** `Command::Export { folder, format }`의 `format`은 `ExportKind`다: `Report(ExportFormat)`(판 2의 `junit`, `csv`) 또는 `Lines`. `export_record(folder, format: impl Into<ExportKind>, out)`는 `ExportFormat`도 받는다(`From<ExportFormat>`). FX-MEAS2가 아래처럼 바꿨다.
@@ -2320,6 +2333,8 @@ probe의 --redacted는 순번, 신원 비교, 응답 유무, 검사 위치·원�
 
 ```rust
 pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind는 hbs_record::ExportKind를 다시 내보낸 것
+// BB-FN부터: pub use export::{ExportKind, Incomplete, export_record, no_tail_note, torn_note}
+// (「FR 수정 FX-CLI」의 `hbs export` 문단 아래 「꼬리 줄이 없는 기록」)
 ```
 
 - **한 짓기.** `ExportKind`는 `hbs_record`로 옮겼고(`hbs_record.md` FX-MEAS2 하위 절) `export.rs`와 `lib.rs`가 다시 내보낸다. 그래서 크레이트 밖에서도 `hbs_cli::ExportKind`(또는 `hbs_record::ExportKind`)로 닿는다. `export_record`는 기록을 줄마다 접으며 `Lines`일 때만 줄을 모으고 `hbs_record::export_report`로 바이트를 짓는다. 결과 화면(`hbs_runs::RunResults::export`)도 그 함수로 지으므로 같은 기록의 두 진입점은 같은 바이트다.
@@ -2359,7 +2374,12 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
 
 **벤치 제어의 거부(FR-FNB-3, FR-FNB-14).** 팩 요청과 철자가 없는 호스트 거부(그 밖의 오류는 지금처럼 `bench_request_refused`)의 오류 답에 호스트의 이유를 영어와 한국어로 싣는다(`hbs_wire.md`의 `data.reason`). 벤치 실행 시작의 거부는 원인마다 세부가 다르다: 열린 벤치가 없으면 `invalid_request / no_open_bench`, 몸에 세대가 없으면 `invalid_request / invalid_body`, 작업 통로가 닫혔으면 `io`, 진행 중인 요청과 겹치면 `busy`(세부 없음).
 
-**`hbs export`(FR-FNB-7, FR-VER-12, FR-FNB-23, FR-VER-7, 판단 D-11).** 원인 글은 `hbs export · <폴더> · <원인>` 한 줄이고 `hbs:`가 다시 나오지 않으며, 경로는 호출자가 준 철자다(`\\?\` 접두가 없다). 마지막 줄이 찢긴 기록은 그 앞의 온전한 줄까지 미완 실행으로 내보내고(종료 0, `[run]` 항목의 `incomplete`), stderr에 `hbs export · <폴더> · <기록>:<줄>: incomplete record: the last line ends without its line feed (<n> bytes, not exported); the whole lines before it are exported` / `… 기록 미완: 마지막 줄이 줄바꿈 없이 끝났다(<n>바이트, 내보내지 않음). 그 앞의 온전한 줄까지 내보냈다`를 쓴다. 기준: `fixtures/s7/export/torn-tail.csv`. `export_record`는 찢긴 줄을 돌려주고 `torn_note`가 그 글을 짓는다.
+**`hbs export`(FR-FNB-7, FR-VER-12, FR-FNB-23, FR-VER-7, 판단 D-11).** 원인 글은 `hbs export · <폴더> · <원인>` 한 줄이고 `hbs:`가 다시 나오지 않으며, 경로는 호출자가 준 철자다(`\\?\` 접두가 없다). 마지막 줄이 찢긴 기록은 그 앞의 온전한 줄까지 미완 실행으로 내보내고(종료 0, `[run]` 항목의 `incomplete`), stderr에 `hbs export · <폴더> · <기록>:<줄>: incomplete record: the last line ends without its line feed (<n> bytes, not exported); the whole lines before it are exported` / `… 기록 미완: 마지막 줄이 줄바꿈 없이 끝났다(<n>바이트, 내보내지 않음). 그 앞의 온전한 줄까지 내보냈다`를 쓴다. 기준: `fixtures/s7/export/torn-tail.csv`. `export_record`는 찢긴 줄을 돌려주고 `torn_note`가 그 글을 짓는다(BB-FN부터 `Incomplete::Torn`으로, 아래).
+
+- **꼬리 줄이 없는 기록(BB-FN, 판정 BB-X의 BB-X-2).** 모든 줄이 LF로 끝나지만 마지막 줄이 꼬리(`tail`)가 아닌 기록(`hbs_run_store.md` 6절의 6: `complete: false`)도 세 형식(`junit`, `csv`, `csv-lines`) 모두 그 줄까지 미완 실행으로 내보내고 종료 0이다. 바이트는 앞과 같다: 판 2는 `[run]` 항목의 이유에 `incomplete`가 들고, 줄 단위 내보내기는 판정·측정 줄만 싣는 꼴이라(`hbs_record.md` 「줄 단위 내보내기 판 1」) 완성 기록의 것과 같다. 그래서 BB-FN부터 세 형식 모두 stderr에 찢긴 줄의 알림과 같은 꼴의 한 줄을 쓴다: `hbs export · <폴더> · <기록>:<마지막 줄>: incomplete record: the record ends with this line, without its tail line; all its lines are exported` / `hbs export · <폴더> · <기록>:<마지막 줄>: 기록 미완: 기록이 꼬리 줄 없이 이 줄에서 끝났다. 모든 줄을 내보냈다`(`--lang`의 언어, 없으면 영어). `<마지막 줄>`은 기록의 마지막 줄의 번호(1부터)다. 앞에는 stderr가 비어 있어, 특히 줄 단위 CSV에서는 내보낸 실행이 미완이라는 사실이 어디에도 보이지 않았다. 찢긴 기록에는 지금처럼 찢긴 줄의 알림 하나만 쓴다(그 기록도 꼬리가 없다).
+- **표면.** `export_record`의 답은 `io::Result<Option<Incomplete>>`다(앞에는 `io::Result<Option<TornLine>>`. 이 크레이트 밖의 호출자는 없다). `pub enum Incomplete { Torn(TornLine), NoTail { last: u64 } }`: 완성 기록은 `None`, 찢긴 기록은 `Torn`, 꼬리 줄만 없는 기록은 `NoTail`(`last`는 마지막 줄의 번호)이다. `pub fn no_tail_note(folder: &Path, last: u64) -> String`이 위의 글을 짓는다. `lib.rs`는 `pub use export::{ExportKind, Incomplete, export_record, no_tail_note, torn_note}`다.
+- 결과 화면의 내보내기 몫은 이 꾸러미의 것이 아니다(BB-FG).
+- 시험: `tests/bb_fn/`의 `a_record_without_its_tail_is_exported_with_a_note_that_it_is_incomplete`(실제 `hbs.exe`, `--lang` 없음·`en`·`ko`. 꼬리 줄만 뺀 `no_verdict` 기록의 세 형식: CSV는 `torn-tail.csv`, JUnit은 이 꾸러미가 손으로 쓴 `tests/bb_fn/no-tail.xml`, 줄 단위는 `LINES_NONE`. 꼬리 줄만 뺀 `rails` 기록의 줄 단위는 `LINES_RAILS`. 종료 0과 알림의 줄 그대로). 찢긴 기록의 알림이 하나뿐인 것은 `tests/export`의 `a_record_with_a_torn_last_line_exports_its_whole_lines_as_incomplete`가 본다.
 
 **드라이버.** driver_std는 주 동작을 보낸 뒤 `*OPC?` 단계의 실패를 `outcome_unknown`으로 낸다(`hbs_driver_std.md`, FR-FNB-1). driver_gdb는 `E NN`과 NAK를 장비의 거절 결과(`outcome: rejected`)로, 쓰기 전 취소를 `not_sent`로 낸다(`hbs_driver_gdb.md`, FR-FNB-17·18).
 

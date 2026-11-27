@@ -597,7 +597,10 @@ test Safe state
 - 테스트 행을 두 번 누르거나 <kbd>Enter</kbd>를 누르면 파일을 열고 그 테스트로 갑니다. 테스트가 든 파일 행에서 <kbd>Enter</kbd>는 펼치기만 합니다.
 - 이미 열린 파일이면 그 탭이 앞으로 오고, 파일 행으로 다시 열었으면 캐럿은 있던 자리에 그대로 있습니다. 경고 아이콘이 붙은 문제 행은 눌러도 아무 일도 없습니다.
 - <kbd>Ctrl+C</kbd>는 고른 행의 글을 복사합니다([목록과 트리 다루기](#목록과-트리-다루기)).
-- 확장자가 소문자가 아닌 테스트 파일(예: `TC.CSV`, `Boot.HBT`)은 테스트 파일이 아닌 보통 문서로 열리고, 경고 「{경로}: 테스트 파일이 아님: 확장자 {확장자}는 소문자 .hbt나 .csv가 아님」이 뜹니다. 명령줄과 엔진도 소문자 확장자만 테스트 파일로 봅니다. 이름을 소문자 확장자로 바꾸세요.
+- 확장자가 소문자가 아닌 테스트 파일(예: `TC.CSV`, `Boot.HBT`)은 테스트 파일이 아닌 보통 문서로 열리고, 경고 「{경로}: 테스트 파일이 아님: 확장자 {확장자}는 소문자 .hbt나 .csv가 아님」이 뜹니다. 이름을 소문자 확장자로 바꾸세요.
+  - 앱의 실행은 엔진(`hbs engine`)에 지금 테스트 문서의 실행 입력을 보냅니다. 실행 입력은 소문자 `.hbt` 문서의 분석에서만 나오므로, 앱이 대문자 확장자 파일을 테스트로 엔진에 보내는 일은 없습니다.
+  - 명령줄은 다릅니다. `hbs run`, `hbs check`, `hbs plan`은 테스트 파일 인자의 확장자를 보지 않고, 준 파일을 그대로 `.hbt` 글로 읽습니다. 그래서 `Boot.HBT`도 검사하고 계획을 짓고 돌립니다(`.csv`도 `.hbt` 글로 읽혀 진단이 납니다).
+  - 확장자를 보는 명령은 `hbs fmt`뿐입니다. 파일 이름이 대소문자까지 정확히 `{이름}.hbt`가 아니면 `hbs: expected an .hbt file: {인자}`(`--lang ko`: `hbs: .hbt 파일이 아니다: {인자}`)와 사용법 줄을 쓰고 종료 코드 2로 끝납니다([사용법 오류](#사용법-오류)).
 
 > **알아 두기: 탐색은 스스로 새로 고치지 않습니다**
 >
@@ -4332,7 +4335,7 @@ Record: D:\example\runs\20261125T010203Z-00000001
 | 그 밖(`code-host-unavailable`, `permit-missing`, `model-role-unknown`, `image-missing` 등) | `hbs: [사전 점검] {종류}: {대상}`. 대응하는 상태 낱말이 없어 철자만 보입니다 | `hbs: [Preflight] {종류}: {대상}` |
 
 - 사용법 오류, 파일이나 프로필을 읽지 못함, `--image`, `--out`으로 멈추면 실행 폴더가 생기지 않습니다. 정적 검사와 사전 점검의 거부는 거부를 적은 실행 폴더를 남기고, 결과 줄(프로필 줄과 기록 줄)도 씁니다.
-- 진단 줄은 `{경로}:{줄}:{칸} {심각도}[{종류}] {메시지}` 꼴이고 `hbs check`와 같습니다.
+- 진단 줄은 `{경로}:{줄}:{칸} {심각도}[{종류}] {메시지}` 꼴이고 `hbs check`와 같습니다. 다만 심각도와 종류가 둘 다 `unresolved`인 진단(선언되지 않은 동사 같은 것)은 종류를 겹쳐 쓰지 않고 `{경로}:{줄}:{칸} unresolved {메시지}`입니다. 예: `tests/broken.hbt:5:8 unresolved Unresolved. The registry or type does not declare this name. Execution is unavailable.`(`--lang ko`: `tests/broken.hbt:5:8 unresolved 풀리지 않음: 레지스트리나 타입에 이 이름이 없다. 줄은 그대로 두고 실행은 거부한다`)
 - 먼 층의 절차 파일과 절차 파일이 import한 파일의 줄도 그대로 돕니다. 기록 머리가 실행에 쓰인 절차 파일을 모두 적습니다(기록 판 3).
 
 ### hbs check와 hbs plan
@@ -4381,7 +4384,7 @@ hbs.exe check --bench benches\desk.bench.toml
 | `run` | 깨끗함 | 실패, 판정 불가 | 오류, 중단, 거부 등 | 돈 테스트 없음 | 기록 미완, 벤치의 미확인 끝 상태 |
 | `check`, `plan`, `check --bench` | 세는 문제 없음 | 세는 문제 있음(아래) | 적재 오류 | — | — |
 | `fmt` | 바꿀 것 없음, 또는 바뀐 파일을 씀 | `--check`가 바뀔 파일을 찾음 | 읽지 못함, UTF-8 아님, 정리 거절, 디스크에서 바뀜, 저장 실패 | — | — |
-| `export` | 내보냄(찢긴 기록 포함) | — | 인자, 읽기, 기록, 출력의 오류 | — | — |
+| `export` | 내보냄(찢긴 기록과 꼬리 줄이 없는 기록 포함) | — | 인자, 읽기, 기록, 출력의 오류 | — | — |
 | `pack test` | 모든 벡터 통과 | 벡터 실패 | 오류 | — | — |
 | `pack enable` | 허용함 | 읽은 줄이 팩 id가 아니거나 입력이 끝남. 기록하지 않음 | 오류 | — | — |
 | `pack list`, `permit list` | 보임 | — | 오류 | — | — |
@@ -4439,11 +4442,16 @@ hbs.exe export <실행 폴더> --format csv-lines
 - `hbs export · {폴더} · {기록}:{줄}: incomplete record: the last line ends without its line feed ({n} bytes, not exported); the whole lines before it are exported`
 - `--lang ko`: `hbs export · {폴더} · {기록}:{줄}: 기록 미완: 마지막 줄이 줄바꿈 없이 끝났다({n}바이트, 내보내지 않음). 그 앞의 온전한 줄까지 내보냈다`
 
+**꼬리 줄이 없는 기록.** 모든 줄이 줄바꿈으로 끝났지만 마지막 줄이 기록의 꼬리 줄(`tail`)이 아니면(기록을 쓰던 엔진이 줄과 줄 사이에서 멈춘 기록) 모든 줄을 미완 실행으로 내보내고 종료 코드 0입니다. JUnit과 CSV는 실행 단위 항목의 이유에 `incomplete`가 듭니다. 줄 단위 CSV는 판정 줄과 측정 줄만 싣는 꼴이라 완성된 기록의 것과 바이트가 같습니다. 그래서 세 형식 모두 표준 오류에 아래 줄이 나옵니다. {줄}은 기록의 마지막 줄의 번호입니다.
+
+- `hbs export · {폴더} · {기록}:{줄}: incomplete record: the record ends with this line, without its tail line; all its lines are exported`
+- `--lang ko`: `hbs export · {폴더} · {기록}:{줄}: 기록 미완: 기록이 꼬리 줄 없이 이 줄에서 끝났다. 모든 줄을 내보냈다`
+
 **내보낸 문서의 꼴.** JUnit과 CSV의 판은 2입니다. JUnit의 속성, CSV의 열 19개, 실패의 근거, 정지와 미완의 행, 판정마다 JUnit에서의 자리는 [실행 기록 내보내기](#실행-기록-내보내기)에 있습니다. 결과 패널의 내보내기와 같은 바이트입니다. 실패한 테스트의 근거 줄이 팩의 그룹 명령 파일에 있으면 그 줄의 `expected`가 비고(CSV 빈 칸, JUnit `expected=""`) 내보내기는 이어 갑니다.
 
 **줄 단위 CSV(`csv-lines`).** JUnit과 CSV는 테스트마다 한 행이라 잰 값이 없습니다. 줄 단위 CSV는 판정 줄(`expect`, `always`, `never`, `watch` 등)과 측정 줄(`let`)마다 한 행이고 기록 순서입니다. 생산 테스트나 추세 보기처럼 측정을 쓰는 도구가 `run.jsonl`을 직접 풀지 않고 읽게 하려는 꼴입니다. 판은 1입니다(`export_version` 열).
 
-- 바이트: UTF-8, BOM 없음, CRLF, 머리 행 하나. 쉼표, 큰따옴표, 줄바꿈이 든 칸은 큰따옴표로 감쌉니다(CSV와 같은 규칙). `--lang`은 바이트를 바꾸지 않습니다. 읽기, 입력 사본의 확인, 찢긴 마지막 줄, 실패의 글과 종료 코드는 `junit`·`csv`와 같습니다.
+- 바이트: UTF-8, BOM 없음, CRLF, 머리 행 하나. 쉼표, 큰따옴표, 줄바꿈이 든 칸은 큰따옴표로 감쌉니다(CSV와 같은 규칙). `--lang`은 바이트를 바꾸지 않습니다. 읽기, 입력 사본의 확인, 찢긴 마지막 줄, 꼬리 줄이 없는 기록의 알림, 실패의 글과 종료 코드는 `junit`·`csv`와 같습니다. 실행이 미완인지는 행에 없으므로 표준 오류의 알림으로 보세요.
 - 열(32개): `export_version,source,rehearsal,dut,file,test_line,id,title,n,kind,part,line_file,line,text,mode,name,verdict,reason,value,unit,origin,samples,op,min,min_unit,min_from,max,max_unit,max_from,clock,from_ns,to_ns`
 
 | 열 | 싣는 것 |
@@ -4529,6 +4537,8 @@ export_version,source,rehearsal,dut,file,test_line,id,title,n,kind,part,line_fil
 앱이 실행 하나 동안, 또는 벤치 연결 동안 띄우는 엔진 모드입니다. 표준 입력과 출력은 앱과 주고받는 제어 통로라서 사람이 칠 명령이 아닙니다.
 
 - 인자를 받지 않습니다. 종료 코드는 정상 종료 0, 제어나 호스트 오류 2이고, 실행마다의 결과는 실행 기록에 있습니다.
+  - 정상 종료는 앱이 보낸 `engine.shutdown`에 답하고 끝난 것입니다.
+  - 제어 오류: 지원하지 않는 프로토콜 판의 `engine.initialize`, 제어 통로가 받을 수 없는 줄(JSON이 아닌 줄, 묻지 않은 응답, 너무 긴 줄 등), 제어 출력을 쓰지 못함. 받을 수 없는 줄을 받으면 엔진은 제어를 잃고 표준 오류에 `hbs: Engine control: Unavailable (Transport message: {동작} · {세부})`(`--lang ko`: `hbs: 엔진 제어: 쓸 수 없음(통신 원문: {동작} · {세부})`)를 쓴 뒤, 그 뒤의 요청에 답하지 않고(실행 중이면 그 실행을 중단하고 기록을 끝낸 뒤) 종료 코드 2로 끝납니다. 예: `hbs: Engine control: Unavailable (Transport message: match response · response has no outstanding request)`.
 - `--lang`은 엔진의 표준 오류(진단)에만 쓰입니다. 앱에 보내는 답의 바이트는 언어와 상관없이 같습니다.
 - 엔진이 실행 폴더를 만들기 전에 시작을 거부하면, 글로 된 까닭은 영어와 한국어를 함께 보냅니다. 앱은 그 가운데 화면 언어의 것을 실행 상태 줄에 보입니다([실행 상태의 흐름](#실행-상태의-흐름)).
 - 엔진 모드의 실행은 사람에게 묻는 줄(`ask`, `operator`)에 닿으면 이 통로로 앱에 묻고(`run.person_asked`), 앱이 보낸 사람의 답(`run.person_answer`)을 받고, 그 물음이 끝났다고 알립니다(`run.person_ended`). 명령줄 `hbs run`은 묻지 않고 `운영자 없음`으로 답을 받습니다([사람에게 묻는 줄](#사람에게-묻는-줄)).

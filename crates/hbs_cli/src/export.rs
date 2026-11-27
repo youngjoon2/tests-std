@@ -45,22 +45,37 @@ fn cause(error: &StoreError, record: &Path) -> String {
     }
 }
 
+/// Why an exported run is incomplete, for the caller to say beside the bytes (judgment D-11,
+/// BB-X-2): the bytes of every format stay what they are, and the line report has no run row
+/// that could say it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Incomplete {
+    /// The last line ends without its LF ([`torn_note`]).
+    Torn(TornLine),
+    /// Every line is whole, and the last one, `last` (counted from 1), is not the tail line
+    /// ([`no_tail_note`]).
+    NoTail { last: u64 },
+}
+
 /// Writes the export of the record in `folder` to `out`: a report of export version 2, or the
 /// line report (the lines gathered as the record is folded line by line), both made by
 /// `hbs_record::export_report`, as the results screen's are (FX-MEAS2). The paths in a cause are spelled as the caller gave `folder`; the inputs are read from
 /// the parent of its absolute form. A record whose last line was cut without its LF (judgment
-/// D-11) is exported up to its whole lines as an incomplete run, and the answer names that torn
-/// line for the caller to show.
+/// D-11) is exported up to its whole lines as an incomplete run; a record of whole lines without
+/// its tail line is exported as the incomplete run it is (BB-X-2). The answer names either for
+/// the caller to show; it is `None` for a complete record.
 pub fn export_record(
     folder: &Path,
     format: impl Into<ExportKind>,
     out: &mut dyn Write,
-) -> io::Result<Option<TornLine>> {
+) -> io::Result<Option<Incomplete>> {
     let kind = format.into();
     let record = folder.join("run.jsonl");
     let absolute = std::path::absolute(folder)?;
     let mut lines = RecordLines::new();
+    let mut whole: u64 = 0;
     let run = fold_run_to_torn(&absolute, |event| {
+        whole += 1;
         if kind == ExportKind::Lines {
             lines.push(event);
         }
@@ -104,7 +119,11 @@ pub fn export_record(
         .map_err(|error| io::Error::other(explain(error)))?;
     out.write_all(contents.as_bytes())?;
     out.flush()?;
-    Ok(run.torn)
+    Ok(match run.torn {
+        Some(torn) => Some(Incomplete::Torn(torn)),
+        None if !run.result.complete => Some(Incomplete::NoTail { last: whole }),
+        None => None,
+    })
 }
 
 /// The note after an export whose record ends in a torn line (judgment D-11): the record file,
@@ -117,5 +136,17 @@ pub fn torn_note(folder: &Path, torn: &TornLine) -> String {
         folder.join("run.jsonl").display(),
         torn.number,
         torn.raw.len()
+    )
+}
+
+/// The note after an export whose record has whole lines only but no tail line (BB-X-2): the
+/// record file and its last line, in the form of [`torn_note`]; the export holds every line.
+pub fn no_tail_note(folder: &Path, last: u64) -> String {
+    crate::console_format!(
+        "hbs export · {} · {}:{}: incomplete record: the record ends with this line, without its tail line; all its lines are exported",
+        "hbs export · {} · {}:{}: 기록 미완: 기록이 꼬리 줄 없이 이 줄에서 끝났다. 모든 줄을 내보냈다",
+        folder.display(),
+        folder.join("run.jsonl").display(),
+        last
     )
 }

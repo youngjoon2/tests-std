@@ -119,36 +119,52 @@ pub fn save_file(
     bytes: &[u8],
     baseline: SaveBaseline<'_>,
 ) -> Result<(), SaveFailure> {
-    save_between(target, bytes, baseline, &mut || {})
+    save_between(target, bytes, baseline, &mut |_| {})
 }
 
-/// `save_file` with `between` called after the comparison and the temporary write, just
-/// before the target is replaced: the moment another writer could act (tests act there).
+/// The moments of a save between two of its steps (BB-X-3): where another writer could act,
+/// or the process could end. Tests act there; a product save passes a hook that does nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Moment {
+    /// Compared, and the temporary file written and synced; nothing is replaced yet.
+    Written,
+    /// The held target moved to its set-aside name; the target's name is free.
+    SetAside,
+    /// The temporary file took the target's name; the old bytes are still at the set-aside name.
+    Published,
+    /// The set-aside file is marked for deletion; closing its handle deletes it.
+    Marked,
+    /// The set-aside file refused its mark (a read-only file), the new file left the target's
+    /// name again, and the held file is not back at it yet.
+    Withdrawn,
+}
+
+/// `save_file` with `moment` called at each [`Moment`] the save passes.
 fn save_between(
     target: SaveTarget,
     bytes: &[u8],
     baseline: SaveBaseline<'_>,
-    between: &mut dyn FnMut(),
+    moment: &mut dyn FnMut(Moment),
 ) -> Result<(), SaveFailure> {
     match baseline {
         SaveBaseline::Replace => {
             drop(write_temporary(&target, bytes)?);
-            between();
+            moment(Moment::Written);
             replace(&target)
         }
         SaveBaseline::Absent => {
             compare(&target.target, baseline)?;
             let file = write_temporary(&target, bytes)?;
-            between();
+            moment(Moment::Written);
             publish_new(&target, file, Appeared::Step)
         }
         SaveBaseline::Unchanged { .. } | SaveBaseline::Seen(_) => {
             let held = pin(&target.target)?;
             compare(&target.target, baseline)?;
             let file = write_temporary(&target, bytes)?;
-            between();
+            moment(Moment::Written);
             match held {
-                Some(held) => swap(&target, held, file),
+                Some(held) => swap(&target, held, file, moment),
                 None => publish_new(&target, file, Appeared::Changed),
             }
         }
@@ -280,13 +296,25 @@ fn pin(_path: &Path) -> Result<Option<File>, SaveFailure> {
     ))
 }
 
-/// Replaces the held target with the synced temporary file. The held name moves aside to
-/// `.hbs-save-<pid>-<n>.old` and is marked for deletion; the temporary file takes the
-/// target's name without replacing anything; closing the held handle deletes the old bytes.
+/// Replaces the held target with the synced temporary file, in an order that keeps the last
+/// saved bytes under a name at every moment, also when the process ends between two steps
+/// (BB-X-3): the held name moves aside to `.hbs-save-<pid>-<n>.old`; the temporary file takes
+/// the target's name without replacing anything; only then is the set-aside file marked for
+/// deletion, and closing the held handle deletes the old bytes. An ended process leaves the
+/// old bytes at the target, the new bytes there, or the old bytes at the set-aside name.
+///
 /// A failure before the new name is taken moves the held file back. A file another writer
 /// created at the name in the moment it was free stays, and the answer is the change on disk.
+/// A set-aside file that refuses its mark (a read-only file) is not replaced: the new file,
+/// which nobody else can open, leaves the name again (marked and closed), and the held file
+/// moves back.
 #[cfg(windows)]
-fn swap(target: &SaveTarget, held: File, file: File) -> Result<(), SaveFailure> {
+fn swap(
+    target: &SaveTarget,
+    held: File,
+    file: File,
+    moment: &mut dyn FnMut(Moment),
+) -> Result<(), SaveFailure> {
     let names = std::path::absolute(&target.target).and_then(|path| {
         std::path::absolute(target.temporary.with_extension("old")).map(|aside| (path, aside))
     });
@@ -301,35 +329,60 @@ fn swap(target: &SaveTarget, held: File, file: File) -> Result<(), SaveFailure> 
         drop(file);
         return Err(failed(SaveStep::Replace, error, discard(&target.temporary)));
     }
-    if let Err(error) = mark_deleted(&held, true) {
+    moment(Moment::SetAside);
+    if let Err(error) = crate::rename_handle_no_replace(&file, &path) {
         drop(file);
-        let leftover = restore(&held, &path, &aside).or_else(|| discard(&target.temporary));
+        let leftover = discard(&target.temporary);
+        if error.kind() == io::ErrorKind::AlreadyExists {
+            // The other writer's file stays; the compared bytes go with the held handle. When
+            // they cannot be marked, they stay at the set-aside name, which the answer names.
+            return match mark_deleted(&held, true) {
+                Ok(()) => {
+                    drop(held);
+                    changed_now(&target.target, error, leftover)
+                }
+                Err(failure) => Err(failed(
+                    SaveStep::Replace,
+                    error,
+                    Some(SaveLeftover {
+                        path: aside,
+                        failure: failure.into(),
+                    }),
+                )),
+            };
+        }
+        let restored = restore(&held, &path, &aside);
+        return Err(failed(SaveStep::Replace, error, restored.or(leftover)));
+    }
+    moment(Moment::Published);
+    if let Err(error) = mark_deleted(&held, true) {
+        let withdrawn = mark_deleted(&file, true);
+        drop(file);
+        let leftover = match withdrawn {
+            Ok(()) => {
+                moment(Moment::Withdrawn);
+                restore(&held, &path, &aside)
+            }
+            Err(failure) => Some(SaveLeftover {
+                path: aside,
+                failure: failure.into(),
+            }),
+        };
         return Err(failed(SaveStep::Replace, error, leftover));
     }
-    let publish = crate::rename_handle_no_replace(&file, &path);
+    moment(Moment::Marked);
     drop(file);
-    let Err(error) = publish else {
-        drop(held);
-        return Ok(());
-    };
-    let leftover = discard(&target.temporary);
-    if error.kind() == io::ErrorKind::AlreadyExists {
-        // The compared bytes go with the held handle; the other writer's file stays.
-        drop(held);
-        return changed_now(&target.target, error, leftover);
-    }
-    let restored = match mark_deleted(&held, false) {
-        Ok(()) => restore(&held, &path, &aside),
-        Err(failure) => Some(SaveLeftover {
-            path: aside,
-            failure: failure.into(),
-        }),
-    };
-    Err(failed(SaveStep::Replace, error, restored.or(leftover)))
+    drop(held);
+    Ok(())
 }
 
 #[cfg(not(windows))]
-fn swap(target: &SaveTarget, held: File, file: File) -> Result<(), SaveFailure> {
+fn swap(
+    target: &SaveTarget,
+    held: File,
+    file: File,
+    _moment: &mut dyn FnMut(Moment),
+) -> Result<(), SaveFailure> {
     drop((held, file));
     Err(failed(
         SaveStep::Replace,
@@ -456,8 +509,10 @@ mod tests {
         let path = root.join("created.hbt");
         let target = prepare_save(&path).unwrap();
         let temporary = target.temporary().to_path_buf();
-        let result = save_between(target, b"imported", SaveBaseline::Absent, &mut || {
-            fs::write(&path, b"other writer").unwrap()
+        let result = save_between(target, b"imported", SaveBaseline::Absent, &mut |now| {
+            if now == Moment::Written {
+                fs::write(&path, b"other writer").unwrap()
+            }
         });
         assert!(matches!(
             result,
@@ -491,8 +546,10 @@ mod tests {
             prepare_save(&path).unwrap(),
             b"first",
             baseline,
-            &mut || {
-                second = Some(save_file(prepare_save(&path).unwrap(), b"second", baseline));
+            &mut |now| {
+                if now == Moment::Written {
+                    second = Some(save_file(prepare_save(&path).unwrap(), b"second", baseline));
+                }
             },
         );
         assert_eq!(first, Ok(()));
@@ -547,7 +604,11 @@ mod tests {
                 prepare_save(&path).unwrap(),
                 b"mine",
                 SaveBaseline::Seen(&SaveVersion::of(b"old")),
-                &mut || attempt = Some(writer(&path, &theirs)),
+                &mut |now| {
+                    if now == Moment::Written {
+                        attempt = Some(writer(&path, &theirs))
+                    }
+                },
             );
             assert_eq!(saved, Ok(()), "{name}");
             assert!(
@@ -579,8 +640,10 @@ mod tests {
         for baseline in baselines {
             let target = prepare_save(&path).unwrap();
             let temporary = target.temporary().to_path_buf();
-            let result = save_between(target, b"mine", baseline, &mut || {
-                fs::write(&path, b"theirs").unwrap()
+            let result = save_between(target, b"mine", baseline, &mut |now| {
+                if now == Moment::Written {
+                    fs::write(&path, b"theirs").unwrap()
+                }
             });
             assert_eq!(
                 result,
@@ -593,6 +656,154 @@ mod tests {
             fs::remove_file(&path).unwrap();
         }
         fs::remove_dir_all(root).unwrap();
+    }
+
+    const ENDED_CASE: &str =
+        "save::tests::a_process_ended_at_any_moment_of_a_replacement_keeps_the_last_saved_bytes";
+    /// The `--skip` value that makes this test executable a child that ends at a moment; the
+    /// moment follows it. The spaces keep it from matching any test name.
+    const ENDED_CHILD: &str = "hbs-files save child ";
+    const ENDED_DOCUMENT: &str = "저장 문서.hbt";
+    const OLD: &str = "old bytes";
+    const NEW: &str = "new bytes";
+    const ENDED_LIMITS: hbs_testkit::Limits = hbs_testkit::Limits {
+        case: std::time::Duration::from_secs(60),
+        reap: std::time::Duration::from_secs(10),
+    };
+    const MOMENTS: [Moment; 5] = [
+        Moment::Written,
+        Moment::SetAside,
+        Moment::Published,
+        Moment::Marked,
+        Moment::Withdrawn,
+    ];
+
+    /// What the child writes on stdout when it reaches `moment`; the parent ends it then.
+    fn reached(moment: Moment) -> String {
+        format!("hbs-files save reached {moment:?}\n")
+    }
+
+    /// The child: saves `NEW` over `OLD` in its working folder and, at `wanted`, says so and
+    /// waits on its input, which stays open until the parent has ended this process.
+    fn end_at(wanted: Moment) {
+        let path = std::env::current_dir().unwrap().join(ENDED_DOCUMENT);
+        let baseline = SaveBaseline::Unchanged {
+            bytes: OLD.as_bytes(),
+            missing: MissingFile::Refuse,
+        };
+        let target = prepare_save(&path).unwrap();
+        let result = save_between(target, NEW.as_bytes(), baseline, &mut |now| {
+            if now == wanted {
+                print!("{}", reached(now));
+                io::stdout().flush().unwrap();
+                let _ended_first = io::stdin().read_exact(&mut [0]);
+                panic!("the child was not ended at {now:?}");
+            }
+        });
+        panic!("the save ended without reaching {wanted:?}: {result:?}");
+    }
+
+    /// Each file in `folder` by what it is (the target, the temporary file, the set-aside
+    /// file) with its text, in that order of names.
+    fn left_in(folder: &Path) -> Vec<(&'static str, String)> {
+        let mut left: Vec<_> = fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                let name = entry.file_name().into_string().unwrap();
+                let kind = match name.strip_prefix(".hbs-save-") {
+                    _ if name == ENDED_DOCUMENT => "target",
+                    Some(rest) if rest.ends_with(".tmp") => "temporary",
+                    Some(rest) if rest.ends_with(".old") => "set aside",
+                    _ => panic!("a file nobody made is left: {name}"),
+                };
+                (kind, fs::read_to_string(entry.path()).unwrap())
+            })
+            .collect();
+        left.sort();
+        left
+    }
+
+    fn set_read_only(path: &Path, read_only: bool) {
+        let mut permissions = fs::metadata(path).unwrap().permissions();
+        permissions.set_readonly(read_only);
+        fs::set_permissions(path, permissions).unwrap();
+    }
+
+    /// BB-X-3: a process that ends between two steps of a replacement keeps the last saved
+    /// bytes. The child (this test executable again) saves new bytes over old ones and is ended
+    /// from outside (`end_root_after`, the process is terminated) at one moment. What then
+    /// stays beside the target is one of the judgment's three: the old bytes at the target
+    /// (written), the new bytes there (published, marked), or the old bytes at the set-aside
+    /// name (set aside, and the way back of a read-only target). No other file stays. Before
+    /// the fix the set-aside file was marked for deletion before the new file took the name: a
+    /// process ended between the two left the old bytes at no name and the new ones only at the
+    /// temporary name.
+    #[test]
+    fn a_process_ended_at_any_moment_of_a_replacement_keeps_the_last_saved_bytes() {
+        if let Some(wanted) = std::env::args().find_map(|arg| {
+            let name = arg.strip_prefix(ENDED_CHILD)?.to_owned();
+            MOMENTS
+                .into_iter()
+                .find(|moment| format!("{moment:?}") == name)
+        }) {
+            return end_at(wanted);
+        }
+        if hbs_testkit::supervise(ENDED_CASE, ENDED_LIMITS) == hbs_testkit::Role::Supervisor {
+            return;
+        }
+        let program = std::env::current_exe().unwrap();
+        // What stays: each file by what it is, with its text.
+        type Left = &'static [(&'static str, &'static str)];
+        let written: Left = &[("target", OLD), ("temporary", NEW)];
+        let set_aside: Left = &[("set aside", OLD), ("temporary", NEW)];
+        let published: Left = &[("set aside", OLD), ("target", NEW)];
+        let cases: [(bool, Moment, Left); 8] = [
+            (false, Moment::Written, written),
+            (false, Moment::SetAside, set_aside),
+            (false, Moment::Published, published),
+            (false, Moment::Marked, &[("target", NEW)]),
+            (true, Moment::Written, written),
+            (true, Moment::SetAside, set_aside),
+            (true, Moment::Published, published),
+            (true, Moment::Withdrawn, &[("set aside", OLD)]),
+        ];
+        let mut lost = Vec::new();
+        for (read_only, moment, expected) in cases {
+            let folder = hbs_testkit::scratch_dir("files-save-ended");
+            let path = folder.join(ENDED_DOCUMENT);
+            fs::write(&path, OLD.as_bytes()).unwrap();
+            set_read_only(&path, read_only);
+            let args = [
+                "--exact",
+                ENDED_CASE,
+                "--nocapture",
+                "--test-threads=1",
+                "--skip",
+            ]
+            .map(std::ffi::OsString::from)
+            .into_iter()
+            .chain([format!("{ENDED_CHILD}{moment:?}").into()])
+            .collect::<Vec<_>>();
+            let mut child = hbs_testkit::start_bounded(&program, &args, &folder, b"", ENDED_LIMITS);
+            child.end_root_after(reached(moment).as_bytes());
+            let ended = child.finish();
+            let context = format!("{moment:?}, read-only {read_only}");
+            assert_eq!(ended.exit_code, Some(99), "{context}: ended from outside");
+            let expected: Vec<_> = expected
+                .iter()
+                .map(|(kind, text)| (*kind, (*text).to_owned()))
+                .collect();
+            let left = left_in(&folder);
+            if left != expected {
+                lost.push(format!("{context}: left {left:?}, expected {expected:?}"));
+            }
+            for entry in fs::read_dir(&folder).unwrap() {
+                set_read_only(&entry.unwrap().path(), false);
+            }
+            fs::remove_dir_all(folder).unwrap();
+        }
+        assert!(lost.is_empty(), "{}", lost.join("\n"));
     }
 
     #[test]
