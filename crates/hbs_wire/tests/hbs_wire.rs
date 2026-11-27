@@ -22,7 +22,9 @@
 //! cut and the line of a later end, with their hand records (FX-ENG5); the judging lines a lost port
 //! cut, with the hand records of version 3 of `sim_lost`, `a_sim_lost` and `stream_faults`
 //! (FX-PORT). And the person lines of version 4, with the hand record of a run without an
-//! operator (FX-ASK1).
+//! operator (FX-ASK1). And the codecs of the AI operation channel against its hand references
+//! (contract 59, package AIC-W): the ticket, the pipe lines both ways, the MCP tool list, calls
+//! and results, the facts of the performed operations, and the line bound.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -40,6 +42,7 @@ mod knowledge;
 mod line_values;
 mod lines;
 mod masks;
+mod operate;
 mod path_kinds;
 mod person_lines;
 mod pin;
