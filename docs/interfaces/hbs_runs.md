@@ -38,7 +38,7 @@
 
 - **시작.** AI 조작의 시작만 시작한 쪽을 엔진에 알린다(`run.start`의 `requested_by`, `hbs_wire.md`의 「시작한 쪽」). 실을 자리는 시작의 선택이다: `RunChoices::started_by: Option<hbs_record::started_by::StartedBy>`. `Default`는 `None`(멤버 없음)이다: 사람의 시작은 지금 바이트 그대로이고, AI 조작의 시작만 조립이 `Some(Agent { agent, approval })`를 준다(`hbstudio.md`의 「AI 조작의 조립」). 「마지막 실행 다시」는 사람의 단추이므로 `None`이다(앞 실행의 시작한 쪽을 물려받지 않는다).
 - **보이기.** `RunView::started_by`는 그 실행의 선택의 값이다. 이력의 `RunEntry`와 결과(`RunResults`)는 기록 머리의 `started_by`(`hbs_record`의 `StartedByRecord`, 없으면 `None`)를 그대로 지닌다. `None`은 AI 조작이 시작하지 않은 실행이다(`hbs_control_mcp.md` 8절). 화면은 그때 시작한 쪽의 줄을 그리지 않는다(`hbs_view_results.md`).
-- **구현.** 계획의 꾸러미 R이 더한다. 지금 더하지 않은 까닭: `RunChoices`를 구조체 식으로 짓는 범위 밖 크레이트(`hbs_view_run`, `hbstudio`의 시험)가 있다. 기본 선택의 시작 바이트는 그대로라 앞의 손 대화록과 견주는 시험은 바뀌지 않는다.
+- **구현.** 계획의 꾸러미 R이 더한다. 지금 더하지 않은 까닭: `RunChoices`를 구조체 식으로 짓는 범위 밖의 자리(`hbs_view_run/src/launch.rs`)와 `StartRequest`를 짓는 자리(`hbs_station/tests/session/mod.rs`)가 있다. 꾸러미 R의 범위가 그 둘을 든다. 기본 선택의 시작 바이트는 그대로라 앞의 손 대화록과 견주는 시험은 바뀌지 않는다.
 
 ## 원천과 증거
 

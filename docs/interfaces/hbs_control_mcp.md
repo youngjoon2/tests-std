@@ -5,19 +5,20 @@ AI 에이전트가 실행 중인 앱의 주요 동작을 시키는 길이다. �
 - 크레이트: `hbs_control_mcp`(IO 계층, 라이브러리와 실행 파일 하나). 라이브러리에는 서버 몫(`serve`, 표 읽기)과 앱 쪽 끝(`host`, 파이프를 만들고 받는다)이 있다. 앱 쪽 끝을 쓰는 것은 `hbs_assist`뿐이다.
 - 메시지의 꼴과 전송 필드 이름은 `hbs_wire::operate`에만 있다(설계 11장 규칙 5).
 - 하지 않는 일: 프로세스를 띄우지 않는다. 네트워크를 쓰지 않는다. 엔진, 장비, 모델, UI 크레이트에 닿지 않는다(설계 11장 규칙 8, gate의 `reach`와 `api` 규칙). 승인, 가용성, 가드를 판단하지 않는다: 판단은 모두 앱이 한다. 서버는 MCP와 통로 사이를 옮길 뿐이다.
-- 상태: 골격 병합 대상(꾸러미 AIC-C). 표면과 상수는 진짜이고, 본문이 필요한 자리는 `NotInThisStage`다. 구현은 `D:\hbstudio-wt\coord\packages\AIC-C\plan.md`의 꾸러미가 한다.
+- 상태: 골격 병합 대상(꾸러미 AIC-C, 수정 회차 1). 표면과 상수는 진짜이고, 본문이 필요한 자리는 `NotInThisStage`다. 구현은 `D:\hbstudio-wt\coord\packages\AIC-C\plan.md`의 꾸러미가 한다.
 
 ## 1. 근거
 
 | 이 문서의 내용 | 온 곳 |
 |---|---|
 | 같은 길, 동작의 등급, 승인과 설정 11, 보이기와 기록, 통로, 차례와 취소, 돌려주는 사실, 그대로인 것, 화면 언어 | ADR 0045의 A(판단 1~9) |
-| 모양 설정만 바꿈으로 읽음, 실행 전 확인은 사람만, 무장의 횟수 | ADR 0045의 B(10~12) |
+| 모양 설정만 바꿈으로 읽음, 실행 전 확인은 사람만, AI 벤치 실행마다 사람의 확인 | ADR 0045의 B(10~12). 주도 세션이 확인했다(판정 AIC-C의 요청 1·3) |
+| 사람만과 벤치 등급의 나머지와 새 프로젝트의 마법사, 사람이 수락했거나 쓴 내용으로만 실행, 늘 허용 목록, 덮지 않는 내보내기 | ADR 0045의 D(21~24). 주도 세션의 판정(AIC-C 수정 회차 1의 J1~J7) |
 | 서버, 파이프, 표, 턴에 묶임, 승인의 단위, 설정 키, 기록 멤버, 언어, 미검증 | ADR 0045의 C(13~20). 이 꾸러미가 정했다 |
 | 에이전트가 MCP 서버를 받는 자리(`session/new`의 `mcpServers`) | 계약 42(`hbs_agent.md`), ADR 0022의 3 |
 | 실제 에이전트는 알리고 확인한 뒤에만 띄운다. 격리는 미검증 | ADR 0022의 5 |
 | MCP 악수, 프레임 한도, 오류 코드의 꼴 | 계약 41(`hbs_knowledge_mcp.md`)과 같게 했다 |
-| 무장은 사람의 동작이고 벤치 세션에 한 번 | 설계 7장, O2, HB-14 |
+| 무장은 사람의 동작이고, 사람이 시작하는 실행에는 벤치 세션에 한 번 | 설계 7장, O2, HB-14. AI가 시작하는 벤치 실행은 실행마다 사람이 확인한다(B의 12) |
 
 ## 2. 모양
 
@@ -35,9 +36,9 @@ hbstudio.exe: hbs_assist(통로, 조작 카드, 승인) → hbstudio(조립: 같
 
 ## 3. 동작 표
 
-같은 길: 표의 "같은 길" 칸은 사람이 그 동작을 하는 명령(팔레트의 id)과 그것이 부르는 모델의 일이다. 조작은 그 명령의 가용성 검사와 **같은 함수**를 지나고, 쓸 수 없으면 그 검사가 사람에게 보이는 이유(`OneLine`의 두 언어)를 그대로 돌려준다. 명령이 활성 탭이나 대화 상자에서 고르는 것(파일, 테스트, 경로)은 조작의 인자가 대신한다. 그래서 가용성 함수 하나가 두 호출자(명령, 조작)를 갖도록 조립이 나눈다. 인자 자체의 문제(프로젝트에 없는 파일, 고를 수 없는 이름)는 같은 꼴의 이유로 돌려준다.
+같은 길: 표의 "같은 길" 칸은 사람이 그 동작을 하는 명령(팔레트의 id)과 그것이 부르는 모델의 일이다. 조작은 그 명령의 가용성 검사와 **같은 함수**를 지나고, 쓸 수 없으면 그 검사가 사람에게 보이는 이유(`OneLine`의 두 언어)를 그대로 돌려준다. 명령이 활성 탭이나 대화 상자에서 고르는 것(파일, 테스트, 경로)은 조작의 인자가 대신한다. 그래서 가용성 함수 하나가 두 호출자(명령, 조작)를 갖도록 조립이 나눈다. 동작마다 그 판단이 지금 어느 크레이트의 어느 표면에 있는지는 계획(`plan.md`의 「가용성 판단의 자리」)이 적는다. 가용성을 먼저 보고, 그다음 인자를 본다: 인자 자체의 문제(프로젝트에 없는 파일, 고를 수 없는 이름, 4.4절의 경로)는 같은 꼴의 이유(`unavailable`)로 돌려준다.
 
-경로: `path`, `file`, `source`, `target`은 열린 프로젝트의 뿌리에서 쓴 경로(`/`로 이은 보통 이름)다. 절대 경로를 받는 칸은 표가 그렇게 적는다(폴더 열기, 예제 열기, 프로젝트 밖의 가져오기·내보내기). 사실(결과)에는 프로젝트 밖의 절대 경로를 싣지 않는다. 에이전트가 준 경로는 받은 글 그대로 되돌린다.
+경로: `path`, `file`, `source`, `target`은 프로젝트 경로(열린 프로젝트의 뿌리에서 `/`로 이은 보통 이름)다. 절대 경로를 받는 칸은 표가 그렇게 적는다. 모든 경로 인자는 4.4절의 규칙을 지난다. 사실(결과)에는 프로젝트 밖의 절대 경로를 싣지 않는다. 에이전트가 준 경로는 받은 글 그대로 되돌린다(이유의 `{path}`도 그렇다).
 
 ### 3.1 조회 (승인 없음)
 
@@ -58,28 +59,30 @@ hbstudio.exe: hbs_assist(통로, 조작 카드, 승인) → hbstudio(조립: 같
 
 | 동작 | 같은 길 | 인자 | 결과 | 쓸 수 없는 이유(예) |
 |---|---|---|---|---|
-| `open_folder` | `hbstudio.project.open_folder`(경로 창 대신 인자) | `path`(절대 폴더 경로) | `project`: `{"name"}` | 그 명령의 이유, `폴더 없음 {path}` |
+| `open_folder` | `hbstudio.project.open_folder`(경로 창 대신 인자). 받는 폴더는 사람이 이 앱에서 연 적이 있는 폴더(`hbstudio.project.open_recent`의 최근 폴더 목록)뿐이다(4.4절의 (c)) | `path`(절대 폴더 경로) | `project`: `{"name"}` | 그 명령의 이유, `최근 폴더가 아님 {path}`, `폴더 없음 {path}` |
+| `new_project` | `hbstudio.project.new_project`의 새 프로젝트 마법사(`hbs_view_dut`). 조작은 1·2단계의 칸(폴더, 프로젝트 이름, DUT 프로필 이름)을 채워 마법사를 1단계로 열 뿐이다. 3·4단계(역할, 장비 타입, 안전 위치, 한계)와 [만들기]는 사람이 한다. 카드는 사람이 만들거나 닫을 때까지 `마법사 기다림`이다(4.3절) | `folder`(절대 폴더 경로: 프로젝트를 만들 부모), `project`(프로젝트 이름), `profile`(DUT 프로필 이름) | `project`: `{"name"}`, `profile`: 사람이 만든 그대로의 이름(사람이 칸을 고쳤으면 고친 것) | 그 명령의 이유(`벤치 연결 또는 실행 중`). 칸의 꼴과 자리는 사람이 [다음]을 누를 때 마법사가 본다: 조작은 칸을 채울 뿐 검사하지 않는다. 사람이 닫으면 `could_not_perform`(`마법사를 닫음`) |
+| `open_example` | 환영 쪽의 "시뮬레이션 벤치에서 예제 열기"(`hbs_workspace::create_welcome_example`: 준 폴더 아래 새 폴더에 제품의 예제 바이트를 쓴다. 있는 폴더에는 쓰지 않는다) | `folder`(절대 폴더 경로: 예제 폴더를 만들 부모) | `project`: `{"name"}` | 그 명령의 이유, 예제 만들기의 거부 글 |
 | `open_document` | 탐색의 열기(탭 열기, `Documents::open`) | `path` | `path`, `already_open` | `열린 폴더 없음`, 여는 한도의 거부(`OpenError`의 글: 크기, 줄 길이, UTF-8) |
-| `new_test` | `hbstudio.file.new_test`(경로 창 대신 인자) | `path` | `path` | 그 명령의 이유, `파일이 이미 있음 {path}` |
+| `new_test` | `hbstudio.file.new_test`(경로 창 대신 인자. 내용은 앱의 틀이다) | `path` | `path` | 그 명령의 이유, `파일이 이미 있음 {path}` |
 | `save_document` | `shell.tab.save`(그 탭의 `SaveRequested`) | `path` | `path` | `문서가 열려 있지 않음`, `저장 중`(그 쓰기가 끝나지 않음) |
-| `import_test` | `hbstudio.test.import`(옛 CSV를 `.hbt`로, ADR 0038) | `source`(CSV, 절대 또는 프로젝트 경로), `target` | `target` | 그 명령의 이유, 변환의 거부 글(`변환할 수 없음`과 그 이유) |
-| `export_test` | `hbstudio.test.export` | `source`, `target`(절대 또는 프로젝트 경로) | `target` | 그 명령의 이유 |
-| `export_record` | `hbstudio.results.export_junit`, `export_csv`, `export_lines`(경로 창 대신 인자) | `id`, `format`(`junit` \| `csv` \| `lines`), `path` | `path` | 결과 보기의 `action_reason`(`고른 기록 없음`, `기록 미완`), `기록 없음 {id}` |
-| `install_pack` | 팩 관리자의 폴더에서 설치(ADR 0039) | `folder`(절대 경로), `place`(`project` \| `user`) | `pack`: `{"id", "version", "state": 낱말}`. 설치한 팩은 `허용 안 됨`이다: 허용은 사람만 한다 | 설치의 거부 글 |
+| `import_test` | `hbstudio.test.import`(옛 CSV를 `.hbt`로, ADR 0038)의 변환. 파일을 쓰지 않는다: 변환한 `.hbt`를 `target`의 새 파일 제안으로 변경 검토에 넣는다(4.4절의 (b)). 수락은 사람이 한다 | `source`(CSV: 프로젝트 경로나 절대 경로), `target`(프로젝트 경로, 아직 없는 파일) | `target`, `review`(`proposed`) | 그 명령의 이유, 변환의 거부 글(`변환할 수 없음`과 그 이유), `파일이 이미 있음 {target}` |
+| `export_test` | `hbstudio.test.export`의 변환과 쓰기. 덮어쓰지 않는다 | `source`(프로젝트의 `.hbt`), `target`(프로젝트 경로나 절대 경로) | `target` | 그 명령의 이유. 대상이 이미 있으면 쓰지 않고 `could_not_perform`(`대상이 이미 있음 {target}`) |
+| `export_record` | `hbstudio.results.export_junit`, `export_csv`, `export_lines`(경로 창 대신 인자, `Runs::export_record`의 덮지 않는 쓰기) | `id`, `format`(`junit` \| `csv` \| `lines`), `path`(프로젝트 경로나 절대 경로) | `path` | 그 기록의 내보내기 판단(결과 보기의 `action_reason`과 같은 함수를 기록 하나에 부른 것: `기록 미완`), `기록 없음 {id}`. 대상이 이미 있으면 쓰지 않고 `could_not_perform`(`대상이 이미 있음 {path}`) |
 | `set_setting` | 설정 창의 그 항목(즉시 쓰기, `hbs_workspace` 27.7) | `key`(`theme_mode` \| `ui_font_size` \| `content_font_size` \| `language`), `value`(글 또는 정수) | `key`, `value` | 받지 않는 값의 글(`받지 않는 값: {이유}`), `설정 파일 오류` |
 | `choose_dut` | `hbstudio.workspace.pick_dut` | `profile`(이름) | `dut`: `{"name"}` | `실행 중`, `프로젝트에 없는 DUT 프로필 {profile}` |
 | `choose_bench` | `hbstudio.workspace.pick_bench` | `bench`(이름) | `bench`: `{"name"}` | `실행 중`, 그 명령의 이유 |
 | `choose_target` | `hbstudio.workspace.pick_target` | `target`(`simulated` \| `bench`) | `target` | `실행 중`, 그 명령의 이유 |
-| `open_example` | 환영 쪽의 "시뮬레이션 벤치에서 예제 열기" | `folder`(절대 경로) | `project`: `{"name"}` | 예제 만들기의 거부 글 |
 
-파일의 내용을 바꾸는 조작은 없다. 내용은 지금처럼 사본의 제안과 변경 검토로 간다(설계 9장). `save_document`는 문서의 지금 바이트(사람의 편집과 수락한 제안)를 쓸 뿐이다.
+- 파일의 내용을 바꾸는 조작은 없다. 내용은 지금처럼 사본의 제안과 변경 검토로 간다(설계 9장). `save_document`는 문서의 지금 바이트(사람의 편집과 수락한 제안)를 쓸 뿐이다. `import_test`는 쓰지 않고 제안한다.
+- 팩 설치(폴더에서 설치)는 도구가 없다: 사람만이다(3.6절, 4.4절의 (d)).
+- 내보내기(`export_test`, `export_record`)는 어떤 인자로도 덮어쓰지 않는다. `replace` 같은 인자는 없다. 사람의 길은 OS 저장 창의 덮어쓰기 확인과 `Runs::export_record`의 `replace`를 지나지만, 그 물음은 사람만 답한다(ADR 0045 D의 24).
 
 ### 3.3 실행 (카드)
 
 | 동작 | 같은 길 | 인자 | 결과 | 쓸 수 없는 이유(예) |
 |---|---|---|---|---|
-| `start_simulation` | `shell.run.start`의 실행 설정 화면이 시작하는 길(`Runs::start_with`, 대상 시뮬레이션). 수락한 검토 줄의 실행 전 확인(AST-9)은 같은 길에 그대로 있고 사람이 답한다 | `file`, `test`?(id 또는 제목), `tag`?, `profile`?(없으면 고른 DUT 프로필), `debug`?(기본 `false`, `true`면 그 문서의 중단점으로 디버그 시작) | `engine_run`, `record`(실행 폴더 이름) \| `null`, `target`(`simulated`), `debug` | 그 명령의 이유(`실행 중`, `열린 폴더 없음`), `저장 안 된 편집 {file}`(AI는 저장된 파일로만 시작한다. `save_document`가 먼저다), `DUT 프로필을 고르지 않음`. 엔진의 시작 거부는 `could_not_perform`(`RunOutcome::message_in`의 글) |
-| `debug_control` | 실행·디버그 패널의 F5, F10, F11, Shift-F11(진행 중인 실행의 멈춤, 없으면 패널이 지닌 계획 재생) | `action`(`continue` \| `step_over` \| `step_in` \| `step_out`) | `status`(`requested`) | 계약 54의 조작 표의 이유(`진행 중인 실행 없음`, 멈추지 않음) |
+| `start_simulation` | `shell.run.start`의 실행 설정 화면이 시작하는 길(`Runs::start_with`, 대상 시뮬레이션). 수락한 검토 줄의 실행 전 확인(AST-9)은 같은 길에 그대로 있고 사람이 답한다 | `file`, `test`?(id 또는 제목), `tag`?, `profile`?(없으면 고른 DUT 프로필), `debug`?(기본 `false`, `true`면 그 문서의 중단점으로 디버그 시작) | `engine_run`, `record`(실행 폴더 이름) \| `null`, `target`(`simulated`), `debug` | 그 명령의 이유(실행 패널의 `다른 실행이 진행 중임`, 엔진을 쓸 수 없는 이유, `열린 폴더 없음`), `프로젝트에 없는 파일 {file}`, `저장 안 된 편집 {file}`(AI는 저장된 파일로만 시작한다. `save_document`가 먼저다), `DUT 프로필을 고르지 않음`. 엔진의 시작 거부는 `could_not_perform`(`RunOutcome::message_in`의 글) |
+| `debug_control` | 실행·디버그 패널의 F5, F10, F11, Shift-F11(진행 중인 실행의 멈춤, 없으면 패널이 지닌 계획 재생) | `action`(`continue` \| `step_over` \| `step_in` \| `step_out`) | `status`(`requested`) | 계약 54의 조작 표의 이유(`진행 중인 실행 없음`, `현재 디버그 위치에서 쓸 수 없음`) |
 | `set_breakpoint` | F9와 중단점 목록 | `file`, `line`, `on` | `path`, `line`, `state`(중단점 축 낱말, 걸지 못하면 그 이유) | `문서가 열려 있지 않음` |
 | `replay_plan` | 테스트 파일의 디버그 키가 여는 계획 재생(설계 8장) | `file`, `profile`? | `path`, `freshness` | `저장 안 된 편집 {file}`, `DUT 프로필을 고르지 않음` |
 
@@ -87,9 +90,11 @@ hbstudio.exe: hbs_assist(통로, 조작 카드, 승인) → hbstudio(조립: 같
 
 | 동작 | 같은 길 | 인자 | 결과 | 쓸 수 없는 이유(예) |
 |---|---|---|---|---|
+| `bench_discover` | `hbstudio.bench.discover`(탐색의 찾기 창이 고르는 드라이버·전송 대신 인자). 찾은 것(주소, 신원)은 그 명령이 사람에게 보이는 자리에 보이고 결과에 싣지 않는다(7절의 가림) | `driver`, `transport`(레지스트리의 이름) | `driver`, `transport`, `found`(찾은 것의 수) | 그 명령의 이유(`레지스트리 준비 중`, `BenchAction::Discover`의 이유), `레지스트리에 없는 전송 {driver} · {transport}`. 탐색의 실패는 `could_not_perform`(그 글) |
 | `bench_connect` | `hbstudio.bench.connect`(고른 벤치 파일) | 없음 | `bench`: `{"name"}`, `state`(벤치 축 낱말) | 그 명령의 이유(`벤치 파일을 고르지 않음`, 신원·팩 허용의 거부) |
 | `bench_preflight` | `hbstudio.bench.preflight` | 없음 | `problems`: `{"kind", "subject", "text": 글}`(빈 목록은 문제 없음) | 그 명령의 이유 |
-| `start_bench_run` | `start_simulation`과 같은 길, 대상 벤치. 벤치가 무장되지 않았으면 같은 길의 무장 대화상자가 사람에게 뜨고 사람이 답한다(4.3절) | `file`, `test`?, `tag`?, `debug`? | `engine_run`, `record` \| `null`, `target`(`bench`), `debug`, `arming`(`already_armed` \| `armed_by_person`) | 그 명령의 이유(`연결 안 됨`), `저장 안 된 편집 {file}`. 사람이 무장을 취소하면 `could_not_perform`(`무장 확인 취소`) |
+| `start_bench_run` | `start_simulation`과 같은 길, 대상 벤치. 실행마다 사람의 확인을 받는다(4.3절): 벤치가 무장되지 않았으면 같은 길의 무장 대화상자, 이미 무장된 세션이면 벤치 실행 확인. 설정 11과 늘 허용은 그것을 건너뛰지 않는다 | `file`, `test`?, `tag`?, `debug`? | `engine_run`, `record` \| `null`, `target`(`bench`), `debug`, `arming`(`armed_by_person`: 사람이 그 실행의 무장 대화상자에서 무장했다 \| `confirmed_by_person`: 무장된 세션에서 사람이 그 실행을 확인했다) | 그 명령의 이유(`연결 안 됨`), `프로젝트에 없는 파일 {file}`, `저장 안 된 편집 {file}`. 사람이 취소하면 `could_not_perform`(`무장 확인 취소`, `벤치 실행 확인 취소`) |
+| `bench_close` | `hbstudio.bench.close`(`BenchRequest::Close`) | 없음 | `state`(벤치 축 낱말) | 그 명령의 이유(`BenchAction::Close`의 이유) |
 
 ### 3.5 안전 쪽 (승인 없음)
 
@@ -101,42 +106,40 @@ hbstudio.exe: hbs_assist(통로, 조작 카드, 승인) → hbstudio(조립: 같
 
 ### 3.6 사람만 (도구 없음)
 
-AI 도구가 없다. 표 밖의 이름은 서버가 `unknown_tool`로 거부한다(6.5절).
+AI 도구가 없다. 표 밖의 이름은 서버가 `unknown_tool`로 거부한다(6.5절). 조작이 이 창들을 띄울 수는 있어도(무장, 벤치 실행 확인, 실행 전 확인, 마법사) 답과 누름은 사람만 한다.
 
 | 동작 | 근거 |
 |---|---|
 | 무장 확인의 응답(무장 대화상자의 [무장], 장비별 승인 `hbstudio.bench.approval`) | ADR 0045 판단 2, 설계 7장, HB-14 |
-| 변경 검토의 수락(조각, 모두 수락), 수락한 줄의 실행 전 확인 | 판단 2, ADR 0045 B의 11, AST-9 |
-| 팩 허용(신뢰), 허가 발급(`hbstudio.bench.permit`) | 판단 2 |
+| 벤치 실행 확인의 응답([시작], [취소]) | ADR 0045 B의 12, 4.3절 |
+| 변경 검토의 수락(조각, 모두 수락, 새 파일의 제안), 수락한 줄의 실행 전 확인 | 판단 2, ADR 0045 B의 11, AST-9, 4.4절 |
+| 팩 설치(폴더에서 설치), 팩 허용(신뢰), 허가 발급(`hbstudio.bench.permit`) | 판단 2, ADR 0045 D의 22: 에이전트가 지은 폴더의 선언이 시뮬레이션과 벤치 실행에 쓰일 수 있다 |
+| 에이전트 경로(설정 2~5, 9)와 설정 11의 바꿈 | ADR 0045 B의 10, D의 21: 다음에 띄울 에이전트 프로그램, 승인 자체 |
+| 무장 유지(`hbstudio.bench.keep`), 정지 유지 | D의 21: 전원이 든 벤치가 기다리는 시간을 늘린다. 설계 8장은 "사람이 정지 유지를 누르면"이라고 적는다 |
+| 기록 삭제(`hbstudio.results.remove`) | D의 21, 설계 7장: "기록 정리가 크기를 보이고 사람이 고른다" |
+| 새 프로젝트 마법사의 3·4단계(역할, 장비 타입, 안전 위치, 한계)와 [만들기] | D의 21, 설계 9장의 허용 목록 밖 키 |
 | 모니터의 수동 동사 | 판단 2 |
 | 두 번째 정지(정리를 건너뜀) | 판단 2 |
 | DUT 프로필의 허용 목록 밖 키, 벤치 배선 표(벤치 설정 마법사 `hbstudio.bench.setup`가 쓰는 것) | 판단 2, 설계 9장 |
 | 사람의 줄(`ask`, `operator`)의 답 | 설계 7장("AI 대화나 자동화는 답하지 않는다"), ADR 0043 |
 | 에이전트 띄우기의 확인 | ADR 0022의 5 |
+| 늘 허용을 거두는 것(4.1절) | ADR 0045 D의 23 |
 
-### 3.7 주도 세션 판단 필요 (도구 없음, 판단이 날 때까지)
+### 3.7 첫 걸음에 두지 않는 것 (도구 없음)
 
-판단이 배정하지 않은 동작이다. 판단이 날 때까지 도구를 두지 않는다. 권장은 「리드에게 남긴 물음」(13절)이다.
-
-| 동작 | 같은 길 | 걸리는 것 |
-|---|---|---|
-| 에이전트 경로(설정 2~5, 9)와 설정 11의 바꿈 | 설정 창 | 다음에 띄울 에이전트 프로그램, 승인 자체 |
-| 무장 유지(`hbstudio.bench.keep`), 정지 유지 | 벤치 패널, 디버그 띠 | 전원이 든 벤치가 기다리는 시간을 늘린다. 설계 8장은 "사람이 정지 유지를 누르면"이라고 적는다 |
-| 벤치 탐색(`hbstudio.bench.discover`) | 벤치 패널 | 엔진을 거쳐 통신을 연다. 판단의 등급 목록에 없다 |
-| 연결 닫기(`hbstudio.bench.close`) | 벤치 패널 | 사람의 벤치 세션을 끝낸다 |
-| 새 프로젝트(`hbstudio.project.new_project`) | 새 프로젝트 마법사 | 마법사가 DUT 프로필의 역할, 안전 위치, 한계를 쓴다(허용 목록 밖 키) |
-| 기록 삭제(`hbstudio.results.remove`) | 결과 패널 | 설계 7장: "기록 정리가 크기를 보이고 사람이 고른다" |
-
-그 밖에 이 첫 걸음에 두지 않는 것: 화면만 바꾸는 명령(패널 보기, 하위 보기, 찾기, 기록 걷기의 커서, 탭 옮기기. 같은 사실을 조회가 준다), 문서 정리(`hbstudio.editor.format_document`: 내용을 바꾸므로 제안으로 간다), 대화 자신의 명령(첨부 고르기, 세션 닫기).
+화면만 바꾸는 명령(패널 보기, 하위 보기, 찾기, 기록 걷기의 커서, 탭 옮기기. 같은 사실을 조회가 준다), 문서 정리(`hbstudio.editor.format_document`: 내용을 바꾸므로 제안으로 간다), 대화 자신의 명령(첨부 고르기, 세션 닫기). 표 밖이라 서버가 `unknown_tool`로 거부한다.
 
 ## 4. 승인과 설정 11
 
 ### 4.1 카드
 
-- 앱은 받은 조작마다 대화에 **조작 카드** 하나를 둔다. 카드에는 번호(대화 안에서 1부터), 동작(두 언어의 제목), 등급, 인자(두 언어의 줄), 상태, 결과가 있다. 조회와 안전 쪽, 쓸 수 없는 조작도 카드로 남는다.
-- 카드의 상태는 `ux.md` 3절 「AI 조작의 낱말」의 "AI 조작" 축 낱말이다: `허용 기다림`, `허용됨`, `늘 허용(이 대화)`, `승인 없이 진행`, `거부됨(이유)`, `철회됨`, `무장 확인 기다림`, `실행 전 확인 기다림`, `수행 중`, `수행함`, `수행하지 못함(이유)`, 그리고 가용성 축의 `쓸 수 없음(이유)`.
-- 앱은 받은 조작의 가용성을 먼저 본다. 쓸 수 없으면 승인을 묻지 않고 카드를 `쓸 수 없음(이유)`로 끝내고 답한다(`unavailable.operate`).
+- 앱은 받은 조작마다 대화에 **조작 카드** 하나를 둔다. 카드에는 번호(대화 안에서 1부터), 동작(두 언어의 제목), 등급, 인자(두 언어의 줄), 상태, 승인, 결과가 있다. 조회와 안전 쪽, 쓸 수 없는 조작, 곧바로 거부된 조작도 카드로 남는다.
+- 카드의 낱말은 `ux.md` 3절 「AI 조작의 낱말」의 두 축이다.
+  - **상태("AI 조작" 축).** 카드가 지나는 차례로: `가용성 확인 중`, `허용 기다림`, `수행 중`, `무장 확인 기다림`, `벤치 실행 확인 기다림`, `실행 전 확인 기다림`, `마법사 기다림`. 끝: `수행함`, `수행하지 못함(이유)`, `쓸 수 없음(이유)`(가용성 축), `거부됨(이유)`, `철회됨`. 골격의 `hbs_assist::operate::CardState`가 갈래마다 이 낱말 하나다.
+  - **승인("AI 조작 승인" 축).** `허용됨`(`asked`), `늘 허용(이 대화)`(`kind_allowed`), `승인 없이 진행`(`without_approval`). `수행 중`, 네 기다림, `수행함`, `수행하지 못함(이유)`의 카드에 상태 뒤 ` · `로 붙는다(`수행 중 · 허용됨`). 조회와 안전 쪽(`none`)과 그 밖의 상태에는 승인 낱말이 없다. 한 카드의 승인은 정해지면 바뀌지 않는다.
+- 앱은 받은 조작의 가용성을 먼저 본다(`가용성 확인 중`). 쓸 수 없으면 승인을 묻지 않고 카드를 `쓸 수 없음(이유)`로 끝내고 답한다(`unavailable.operate`).
 - 바꿈·실행·벤치 조작은 설정 11이 꺼졌고 그 대화에서 그 동작을 늘 허용하지 않았으면 `허용 기다림`이다. 카드의 답은 셋이다: [허용](`허용됨`), [이 대화에서 늘 허용](`늘 허용(이 대화)`: 그 동작 하나, 그 대화 동안), [거부](`거부됨(사람)`). 사람만 누른다. 키는 `ux.md` 8.1절이다.
+- **늘 허용 목록.** 대화 패널은 그 대화의 늘 허용 목록(`OperateSnapshot::allowed`, 허용한 차례)을 늘 보이고, 사람이 하나씩 거둔다(`Assist::revoke_allowed`, [거두기]). 거둔 동작의 다음 조작은 다시 `허용 기다림`이다. 이미 수행 중인 카드는 바뀌지 않는다. 목록은 대화와 함께 잊는다. ux 8.1이 ACP의 "항상" 선택지를 끈 이유("기억된 것을 Studio가 보거나 되돌릴 수 없다")가 여기에는 없다: 이 기억은 앱의 것이고 사람이 보고 되돌린다(`kind-allowed.operate`).
 - 허용 뒤 수행하기 바로 전에 앱은 가용성을 다시 본다(팔레트가 실행 바로 전에 다시 묻는 것과 같다, `hbs_shell.md` 46.8). 그새 쓸 수 없게 되었으면 `쓸 수 없음(이유)`이다.
 
 ### 4.2 설정 11
@@ -144,22 +147,43 @@ AI 도구가 없다. 표 밖의 이름은 서버가 `unknown_tool`로 거부한�
 - `quality-rules.md` 2장의 11 "AI 조작을 승인 없이 진행", `settings.toml`의 뿌리 키 `agent_operations_without_approval`, 값 `true`/`false`, 비었을 때 꺼짐, 즉시 적용(다음에 받는 조작부터).
 - 켜지면 바꿈·실행·벤치 조작은 카드를 기다리지 않고 `승인 없이 진행`으로 수행한다. 카드는 기록으로 대화에 남는다.
 - 잘못된 값과 읽지 못한 설정 파일은 꺼짐으로 친다. 그 원문과 이유는 설정 창과 상태 표시줄이 보인다(ST-6의 모양 설정과 같은 보이기). 켜짐으로 짐작하지 않는다.
-- 설정 11이 바꾸지 않는 것: 무장 확인, 변경 검토의 수락과 실행 전 확인, 3.6절의 "사람만" 동작.
+- 설정 11과 늘 허용이 바꾸지 않는 것: 무장 확인, 벤치 실행 확인, 변경 검토의 수락과 실행 전 확인, 새 프로젝트 마법사의 사람 몫, 3.6절의 "사람만" 동작(`bench-armed.operate`).
 
 ### 4.3 수행 중에 사람이 답하는 창
 
-- **무장.** `start_bench_run`이 받아들여졌는데 벤치가 무장되지 않았으면, 조립은 사람의 [무장]과 같은 길로 무장 대화상자를 띄우고 카드는 `무장 확인 기다림`이다. 사람이 무장하면 실행을 시작한다(결과의 `arming`이 `armed_by_person`). 사람이 취소하면 `수행하지 못함(무장 확인 취소)`이다. 이미 무장된 세션이면 대화상자는 뜨지 않는다(`already_armed`, O2). AI 도구는 무장 대화상자에 답하지 못한다.
-- **실행 전 확인.** 수락한 검토의 전원 넣는 줄이나 오른 설정값이 있으면(AST-9) 같은 확인 창이 사람에게 뜨고 카드는 `실행 전 확인 기다림`이다. 취소하면 `수행하지 못함(실행 전 확인 취소)`이다.
-- 이 창들은 사람의 창이다. 기다리는 동안 턴이 취소되면 조작은 거부되지만 창은 남는다: 사람이 무장하면 벤치는 무장되고, 실행은 시작하지 않는다. 에이전트의 철회(5절)는 이 기다림을 끝내지 않는다: 수행을 시작한 조작이다.
+AI가 시작하는 벤치 실행은 실행마다 사람의 확인을 받는다(ADR 0045 B의 12). 사람이 시작하는 실행은 지금처럼 무장이 벤치 세션에 한 번이다(O2).
+
+- **무장(벤치가 무장되지 않음).** `start_bench_run`이 받아들여졌는데 벤치가 무장되지 않았으면, 조립은 사람의 [무장]과 같은 길로 무장 대화상자를 띄우고 카드는 `무장 확인 기다림`이다(`Assist::card_waits(Arming)`). 그 무장 대화상자가 그 실행의 사람 확인이다. 사람이 무장하면 실행을 시작한다(결과의 `arming`이 `armed_by_person`). 사람이 취소하면 `수행하지 못함(무장 확인 취소)`이다(`bench-arming.operate`).
+- **벤치 실행 확인(이미 무장된 세션).** 사람이 앞서 무장한 세션이면 조립은 **벤치 실행 확인** 창을 셸의 대화 상자 층(`hbs_shell.md` 55.5)에 띄우고 카드는 `벤치 실행 확인 기다림`이다(`card_waits(BenchRun)`). 창은 그 실행의 벤치와 그 상태 낱말, DUT 프로필, 테스트 파일과 고른 테스트·태그, 디버그 여부, 대화의 에이전트와 카드 번호를 보이고 [시작]과 [취소]를 단다. 처음 포커스와 Escape는 [취소]다(`ux.md` 8.1). 사람이 [시작]을 누르면 실행을 시작한다(`arming`이 `confirmed_by_person`). [취소]는 `수행하지 못함(벤치 실행 확인 취소)`이다(`bench-armed.operate`). 설정 11, 늘 허용, 카드의 [허용]은 이 창을 대신하지 않는다.
+- **실행 전 확인.** 수락한 검토의 전원 넣는 줄이나 오른 설정값이 있으면(AST-9) 같은 확인 창이 사람에게 뜨고 카드는 `실행 전 확인 기다림`이다(`card_waits(PreRun)`). 벤치 실행이면 무장이나 벤치 실행 확인 뒤에 뜬다. 취소하면 `수행하지 못함(실행 전 확인 취소)`이다.
+- **새 프로젝트 마법사.** `new_project`가 마법사를 열면 카드는 `마법사 기다림`이다(`card_waits(Wizard)`). 사람이 만들면(`Created`) `수행함`이고, 닫으면 `수행하지 못함(마법사를 닫음)`이다(`new-project.operate`).
+- 사람이 답하면 조립은 `Assist::card_resumes`로 카드를 다시 `수행 중`으로 두고 이어 간다.
+- 이 창들은 사람의 창이다. 기다리는 동안 턴이 취소되거나 대화가 닫히면 카드는 거부되고(5절) 모델은 `OperateEvent::Ended`를 낸다. 조립은 그 카드만을 위한 창(벤치 실행 확인, 실행 전 확인)을 닫고, 사람 자신의 창(무장 대화상자, 마법사)은 남긴다: 사람이 무장하면 벤치는 무장되고 사람이 만들면 프로젝트가 만들어지지만, 그 조작의 실행은 시작하지 않고 답도 없다. 에이전트의 철회(5절)는 이 기다림을 끝내지 않는다: 수행을 시작한 조작이다.
+
+### 4.4 내용과 경로: 사람이 수락했거나 쓴 내용으로만 실행
+
+AI가 시작하는 실행(`start_simulation`, `start_bench_run`, `replay_plan`)은 사람이 수락했거나 사람이 쓴 내용의 파일로만 돈다(11절의 보장, ADR 0045 D의 22, 소유자의 답 3 "AI는 수락된 파일로만 실행을 시킨다"). 실행 입력이 될 수 있는 내용(테스트, 프로젝트 명령, DUT 프로필과 절차, 시뮬레이션 모델, 벤치 파일, 팩의 선언)이 조작으로 들어오는 길을 다음처럼 막는다.
+
+- **(a) 대화 폴더의 경로.** 경로를 받는 모든 조작(`list_tests`, `get_diagnostics`, `get_plan`, `open_folder`, `new_project`, `open_example`, `open_document`, `new_test`, `save_document`, `import_test`, `export_test`, `export_record`, `start_simulation`, `set_breakpoint`, `replay_plan`, `start_bench_run`)의 경로 인자가 대화 폴더들의 뿌리(`hbstudio`의 `ConversationPlaces::conversations`) 안을 가리키면 거부한다: `대화 폴더 안의 경로 {path}` / `Path inside a conversation folder {path}`. 그 대화만이 아니라 뿌리 아래 모두다: 편집 사본(`edits`), 가린 지식(`knowledge`), 조작 표의 자리(`control`), 강제 종료 뒤 남은 대화 폴더. 견주는 법: 프로젝트 경로는 열린 프로젝트의 뿌리에 이은 뒤, 절대 경로는 그대로, OS가 푼 최종 경로(링크, 연결점, 짧은 이름을 푼 것. 아직 없는 대상은 가장 가까운 있는 조상을 푼 것)로 뿌리의 최종 경로와 대소문자 없이 견준다. 풀지 못하면 `경로를 확인하지 못함 {path}: {시스템의 글}` / `Could not check the path {path}: {system text}`다(`unavailable.operate`).
+- **(b) 가져오기는 제안이다.** `import_test`는 파일을 쓰지 않는다. 조립이 사람의 가져오기와 같은 변환을 하고, 변환한 `.hbt`를 `target`의 새 파일 제안으로 변경 검토에 넣는다(`Assist::propose_new_file`, `NewFileProposal`). 검토는 그것을 빈 기준과 견준 새 파일로 보이고(계획의 앞뒤 비교와 그 표시는 지금 검토 그대로: 전원 넣는 줄은 모두 새로 는 줄이다), 수락은 사람이 한다. 수락하면 조립이 그 파일을 새로 쓰고(덮지 않음: 그새 생겼으면 `파일이 이미 있음 {path}`로 수락이 거부된다) 탭으로 연다. 거절하면 아무것도 쓰지 않는다. 수락 전에는 파일이 없으므로 그 경로의 실행은 `프로젝트에 없는 파일 {path}`다(`import-proposal.operate`).
+- **(c) 폴더 열기는 최근 폴더만.** `open_folder`는 최근 폴더 목록(`hbs_workspace`의 UI 상태의 최근 폴더, `RECENT_FOLDERS_MAX`개. `hbstudio.project.open_recent`가 보이는 목록)에 있는 폴더만 받는다. 그 밖은 `최근 폴더가 아님 {path}` / `Not a recent folder {path}`다. 견주기는 (a)와 같은 최종 경로다. 목록에 드는 것은 지금 규칙 그대로 앱이 연 폴더다: 사람이 연 폴더, 사람이 마법사로 만든 프로젝트, 앱이 제품 바이트로 만든 예제.
+- **(d) 팩 설치는 사람만.** 폴더에서 팩을 설치하는 도구는 없다(3.6절). 허용되지 않은 팩의 선언도 카탈로그와 정적 검사와 시뮬레이션 실행에 쓰이므로(`ux.md` 3절의 「허용되지 않은 팩」), 에이전트가 지은 폴더를 설치하게 하면 검토하지 않은 선언이 실행에 든다.
+- **같은 꼴의 다른 길.** 경로나 내용을 받아 실행 입력이 될 수 있는 조작에는 같은 규칙이 걸린다.
+  - 프로젝트 경로(`file`, `path`, `source`, `target`에 표가 절대 경로를 허락하지 않은 것)는 열린 프로젝트 안이다: 절대 경로, 드라이브 이름, `\`, `..`·`.`·빈 이름이 든 경로는 `프로젝트 밖의 경로 {path}` / `Path outside the project {path}`다.
+  - 실행의 `file`은 프로젝트의 저장된 파일이다: 저장 안 된 편집은 `저장 안 된 편집 {file}`, 없으면 `프로젝트에 없는 파일 {file}`. 저장된 바이트는 사람의 편집과 사람이 수락한 제안이다(`save_document`는 그것을 쓸 뿐이다).
+  - `open_example`은 제품의 예제 바이트를 새 폴더에만 쓴다. `new_project`의 파일은 사람이 마법사의 [만들기]로 쓴다. `new_test`의 내용은 앱의 틀이다.
+  - `choose_dut`, `choose_bench`는 경로가 아니라 프로젝트 목록의 이름만 받는다.
+  - `export_test`, `export_record`는 실행 입력을 짓지 않는다. (a)는 걸리고 덮어쓰지 않는다(3.2절).
+- **이 보장이 말하지 않는 것.** 에이전트 프로세스가 ACP 권한 밖(작업 디렉터리 밖의 프로젝트 폴더나 최근 폴더)에 직접 쓰지 않는다는 것은 확인되지 않았다: ACP 권한 질의는 OS의 격리가 아니다(계약 42, ADR 0022의 5). 그렇게 쓴 파일은 사람이 쓴 파일과 구별되지 않는다. 이 보장은 조작이 받는 경로와 내용에 대한 것이다(12절, 설계 13장의 위험).
 
 ## 5. 차례, 턴, 취소, 끝
 
-- **한 번에 하나.** 한 대화의 조작은 한 번에 하나다. 앞 조작이 끝나기 전에 온 조작은 `거부됨(앞 조작이 끝나지 않음)`(`busy`)이다. 서버는 MCP의 요청을 하나씩 옮기므로 보통 닿지 않는다.
+- **한 번에 하나.** 한 대화의 조작은 한 번에 하나다. 앞 조작이 끝나기 전에 온 조작은 `거부됨(앞 조작이 끝나지 않음)`(`busy`)이다. 서버는 MCP의 요청을 하나씩 옮기므로 보통 닿지 않는다(표를 읽고 직접 붙은 손님의 경우는 `busy.operate`).
 - **턴에 묶임.** 앱은 진행 중인 턴(보낸 요청에 에이전트의 답이 오기 전)의 조작만 받는다. 턴 밖의 조작은 `거부됨(진행 중인 턴 없음)`(`no_turn`)이다.
-- **턴 취소.** 사람이 턴을 취소하면(대화의 정지, 계약 42) 그 턴에서 아직 수행하지 않은 조작(`허용 기다림`, `무장 확인 기다림`, `실행 전 확인 기다림`)은 `거부됨(턴 취소)`(`turn_cancelled`)이고, 그 턴에 뒤이어 온 조작도 같다. 이미 시작한 실행은 그대로 돈다. 사람은 실행 패널에서 정지할 수 있고, AI도 다음 턴에 `stop_run`을 시킬 수 있다.
-- **철회.** 에이전트가 MCP로 도구 호출을 취소하면 서버가 `operate.withdraw`를 보낸다. `허용 기다림`인 카드는 `철회됨`이다. 수행을 시작한 조작은 철회되지 않고 끝까지 간다(그 결과는 카드에 남는다).
-- **사람과 같은 때.** 사람이 같은 때 조작해도 둘 다 같은 길과 같은 가용성 검사를 지난다. 먼저 수행한 쪽이 상태를 바꾸면 다른 쪽은 그 상태의 이유(`실행 중` 같은 것)를 받는다.
-- **대화의 끝.** 대화가 닫히면 앱은 기다리던 조작을 `거부됨(대화 닫힘)`(`conversation_closed`)으로 답하고, 파이프를 닫고, 표를 지운다.
+- **턴 취소.** 사람이 턴을 취소하면(대화의 정지, 계약 42) 그 턴에서 아직 수행하지 않은 조작(`가용성 확인 중`, `허용 기다림`, `무장 확인 기다림`, `벤치 실행 확인 기다림`, `실행 전 확인 기다림`, `마법사 기다림`)은 `거부됨(턴 취소)`(`turn_cancelled`)이고, 그 턴에 뒤이어 온 조작도 같다(곧바로 끝나고 가용성을 보지 않는다). 기다리던 카드는 `OperateEvent::Ended`다(4.3절). 이미 시작한 실행은 그대로 돈다. 사람은 실행 패널에서 정지할 수 있고, AI도 다음 턴에 `stop_run`을 시킬 수 있다.
+- **철회.** 에이전트가 MCP로 도구 호출을 취소하면 서버가 `operate.withdraw`를 보낸다. `가용성 확인 중`이나 `허용 기다림`인 카드는 `철회됨`이고 앱은 그 요청에 `withdrawn`을 답한다. 수행을 시작한 조작(`수행 중`과 네 기다림)은 철회되지 않고 끝까지 가며 앱은 그 결과를 답한다(`withdrawn.operate`). 카드가 사람에게 사실을 보인다.
+- **사람과 같은 때.** 사람이 같은 때 조작해도 둘 다 같은 길과 같은 가용성 검사를 지난다. 먼저 수행한 쪽이 상태를 바꾸면 다른 쪽은 그 상태의 이유(`다른 실행이 진행 중임` 같은 것)를 받는다.
+- **대화의 끝.** 대화가 닫히면 앱은 끝나지 않은 카드를 `거부됨(대화 닫힘)`(`conversation_closed`)으로 답하고(`OperateEvent::Ended`), 파이프를 닫고, 표를 지운다(`channel-closed.operate`).
 
 ## 6. 통로
 
@@ -171,7 +195,7 @@ AI 도구가 없다. 표 밖의 이름은 서버가 `unknown_tool`로 거부한�
 
 ### 6.2 표
 
-대화 폴더의 `control\ticket.json`(지식 디렉터리와 편집 사본과 따로, 계약 42의 대화 폴더 아래). 앱이 쓰고 대화가 끝날 때 지운다. UTF-8 JSON 객체 하나, 멤버 차례대로:
+대화 폴더의 `control\ticket.json`(지식 디렉터리와 편집 사본과 따로, 계약 42의 대화 폴더 아래). 앱이 쓰고 대화가 끝날 때 지운다. UTF-8 JSON 객체 한 줄(흰 칸 없음)과 LF 하나, 멤버 차례대로:
 
 | 멤버 | 꼴 | 뜻 |
 |---|---|---|
@@ -185,7 +209,7 @@ AI 도구가 없다. 표 밖의 이름은 서버가 `unknown_tool`로 거부한�
 
 - 앱이 만든다(Win32 `CreateNamedPipeW`): 양방향, 바이트 모드, `FILE_FLAG_FIRST_PIPE_INSTANCE`, `PIPE_REJECT_REMOTE_CLIENTS`, 인스턴스 하나, 이 사용자의 SID만 허용하는 보안 서술자. 이름의 32 hex는 대화마다 새 임의 값이다.
 - 서버는 시작하자마자 표를 읽고 파이프에 붙고(읽기·쓰기, 만들지 않음) 인사를 보낸다. 표를 읽지 못하거나 붙지 못하거나 인사가 거부되면 MCP 악수가 그 원인으로 실패한다(6.5절).
-- 첫 클라이언트의 인사가 거부되면 앱은 그 파이프를 닫는다. 인스턴스가 하나라서 그 대화의 통로는 거기서 끝난다: 대화에 `AI 조작 · 쓸 수 없음(통로 인증 실패)`가 보인다. 다시 열지 않는다.
+- **첫 메시지의 거부.** 앱은 첫 클라이언트의 첫 메시지를 이 차례로 본다: 인사(`operate.hello`)가 아니면 `-32032 hello_required`, 비밀이 표의 것과 다르면 `-32030 ticket_refused`, 비밀이 맞는데 모르는 판이면 `-32031 protocol_unsupported`(`data.supported`: `[1]`). 셋 모두 앱이 오류를 답하고 그 파이프를 닫는다. 인스턴스가 하나라서 그 대화의 통로는 거기서 끝난다: 대화에 `AI 조작 · 쓸 수 없음(통로 인증 실패)`(-32030) 또는 `AI 조작 · 쓸 수 없음(통로 규약 오류 {이름})`(-32031, -32032의 `message` 철자)가 보인다. 다시 열지 않는다(`ticket-refused.operate`, `protocol-unsupported.operate`, `hello-required.operate`). 이 판의 서버는 늘 판 1로 먼저 인사하므로 뒤의 둘은 다른 손님(다른 판, 표를 읽고 직접 붙은 손님)의 경우다.
 - 줄은 UTF-8 JSON-RPC 2.0 메시지 하나이고 LF로 끝난다. 한 줄은 LF를 빼고 262,144바이트까지다(`hbs_wire::operate::CHANNEL_LINE_BYTES`, `hbs_rpc::MAX_LINE_BYTES`와 같은 수). 겹친 키는 형식 오류다.
 - 요청 id는 서버가 `"op:1"`부터 하나씩 올려 붙인다. 인사가 `"op:1"`이다.
 
@@ -193,31 +217,32 @@ AI 도구가 없다. 표 밖의 이름은 서버가 `unknown_tool`로 거부한�
 
 | 메서드 | 방향 | params | 답 |
 |---|---|---|---|
-| `operate.hello` | 서버 → 앱 요청 | `protocol`(`1`), `secret`, `server`(`{"name", "version"}`) | `{"protocol":1}`. 거부는 오류 답(6.6절) |
+| `operate.hello` | 서버 → 앱 요청 | `protocol`(`1`), `secret`, `server`(`{"name", "version"}`) | `{"protocol":1}`. 거부는 오류 답(6.3, 6.6절) |
 | `operate.request` | 서버 → 앱 요청 | `operation`(3절의 동작 이름), `arguments`(객체) | 결과 객체(아래) |
-| `operate.withdraw` | 서버 → 앱 알림 | `request`(철회하는 `operate.request`의 id) | 없음 |
+| `operate.withdraw` | 서버 → 앱 알림 | `request`(철회하는 `operate.request`의 id. 앱이 아직 답하지 않은 것) | 없음 |
 
-결과 객체는 `outcome`으로 갈린다. 멤버 차례는 적힌 대로다.
+메서드 철자는 `hbs_wire::operate::METHOD_HELLO`, `METHOD_REQUEST`, `METHOD_WITHDRAW`다. 결과 객체는 `outcome`(`hbs_wire::operate::OutcomeKind`)으로 갈린다. 멤버 차례는 적힌 대로다.
 
 | `outcome` | 멤버 | 뜻 |
 |---|---|---|
 | `performed` | `card`, `approval`, `facts` | 수행했다. `facts`는 3절의 결과 |
 | `unavailable` | `card`, `reason` | 쓸 수 없다. `reason`은 사람에게 보이는 「쓸 수 없음(이유)」의 이유 짝 |
 | `refused` | `card`, `by` | 거부됐다. `by`: `person`, `turn_cancelled`, `no_turn`, `busy`, `conversation_closed` |
-| `could_not_perform` | `card`, `approval`, `reason` | 받아들여 수행하려 했으나 이루지 못했다(엔진의 시작 거부, 결과 불명, 무장 확인 취소, 실행 전 확인 취소, 쓰기 실패) |
+| `could_not_perform` | `card`, `approval`, `reason` | 받아들여 수행하려 했으나 이루지 못했다(엔진의 시작 거부, 결과 불명, 무장 확인 취소, 벤치 실행 확인 취소, 실행 전 확인 취소, 마법사를 닫음, 대상이 이미 있음, 쓰기 실패) |
 | `withdrawn` | `card` | 에이전트가 철회했다 |
 
 - `approval`: `none`(조회와 안전 쪽), `asked`(사람이 이 카드에서 [허용]), `kind_allowed`(이 대화에서 그 동작을 늘 허용), `without_approval`(설정 11).
 - `reason`은 두 언어의 짝 `{"en": …, "ko": …}`이다(7절).
-- 수행의 결과는 그 동작이 화면에서 이룬 첫 사실까지다: 실행의 시작은 엔진이 시작을 받아들였을 때(`started`)이고, 실행이 끝나기를 기다리지 않는다. 그 뒤의 일은 `get_run`이 말한다.
+- 수행의 결과는 그 동작이 화면에서 이룬 첫 사실까지다: 실행의 시작은 엔진이 시작을 받아들였을 때(`started`)이고, 실행이 끝나기를 기다리지 않는다. 그 뒤의 일은 `get_run`이 말한다. 새 프로젝트는 마법사의 `Created`까지다.
 
 ### 6.5 MCP (에이전트 ↔ 서버)
 
 - 악수는 `initialize`, `notifications/initialized` 차례다. 판 협상, 서버 정보, 프레임 한도, 겹친 키, `ping`은 계약 41과 같다. `serverInfo`는 `{"name":"hbs_control_mcp","version":<판>}`, `instructions`는 기준 대화록의 영어 글이다.
-- `tools/list`는 3절의 표 차례로 도구를 준다: `name`, `description`(영어 한 문장, 등급과 승인을 말한다), `inputSchema`(JSON Schema 객체, `additionalProperties: false`). 손 기준은 [`fixtures/s10/control/look.operate`](../../fixtures/s10/control/look.operate)의 `tools/list` 답이다. 목록은 그 순간의 가용성을 보지 않는다: 쓸 수 없는 동작도 있고, 부르면 이유를 받는다.
+- 악수가 실패하면(`-32020`, `-32021`) 그 뒤의 요청은 계약 41처럼 `-32010 initialize_incomplete`다(`ticket-unavailable.operate`).
+- `tools/list`는 3절의 표 차례로 도구 서른다섯을 준다: `name`, `description`(영어 한 문장, 등급과 승인을 말한다), `inputSchema`(JSON Schema 객체, `additionalProperties: false`). 손 기준은 [`fixtures/s10/control/look.operate`](../../fixtures/s10/control/look.operate)의 `tools/list` 답이다. 목록은 그 순간의 가용성을 보지 않는다: 쓸 수 없는 동작도 있고, 부르면 이유를 받는다.
 - `tools/call`은 `name`과 `arguments`를 받는다. 서버는 이름과 인자의 꼴만 본다(`hbs_wire::operate::Operation`으로 읽는다). 모르는 이름은 `-32602 unknown_tool`, 꼴이 틀리면 `-32602 invalid_params`이고 앱에 닿지 않는다. 읽히면 `operate.request`를 보내고 그 답을 기다려, `{"content":[{"type":"text","text":"<결과 객체의 JSON>"}],"isError":<performed가 아니면 true>}`로 돌려준다. 그 글은 앱이 보낸 `result`의 바이트 그대로다(다시 쓰지 않는다). 서버가 앱에 보내는 `arguments`는 읽은 `Operation`을 다시 쓴 것이다: 표의 멤버 차례, 없는 선택 멤버는 쓰지 않음, `debug`는 참일 때만.
-- 통로가 끝났으면(파이프 EOF, 쓰기 실패) 그 뒤의 `tools/call`은 `isError`인 결과 `{"outcome":"channel_closed","reason":{"en":"The operation channel of this conversation is closed","ko":"이 대화의 조작 통로가 닫힘"}}`이다. 서버는 다시 붙지 않는다. stdin이 끝나면 서버도 끝난다.
-- 에이전트가 진행 중인 `tools/call`을 `notifications/cancelled`로 취소하면 서버가 `operate.withdraw`를 보내고, 그 MCP 요청에는 답하지 않는다(MCP의 취소 규칙). 늦게 온 앱의 답은 버린다. 카드가 사람에게 사실을 보인다.
+- 통로가 끝났으면(파이프 EOF, 쓰기 실패) 그 뒤의 `tools/call`은 앱에 닿지 않고 서버가 지은 `isError` 결과다: `{"outcome":"channel_closed","reason":{"en":"The operation channel of this conversation is closed","ko":"이 대화의 조작 통로가 닫힘"}}`(`OutcomeKind::ChannelClosed`, `channel-closed.operate`). 서버는 다시 붙지 않는다. stdin이 끝나면 서버도 끝난다.
+- 에이전트가 진행 중인 `tools/call`을 `notifications/cancelled`(`requestId`)로 취소하면 서버가 그 `operate.request`의 `operate.withdraw`를 보내고, 그 MCP 요청에는 답하지 않는다(MCP의 취소 규칙). 늦게 온 앱의 답은 버린다(`withdrawn.operate`). 이미 답한 요청의 취소와 모르는 id의 취소는 버린다.
 
 ### 6.6 오류 코드
 
@@ -225,15 +250,15 @@ AI 도구가 없다. 표 밖의 이름은 서버가 `unknown_tool`로 거부한�
 |---|---|---|
 | -32602 | MCP, 통로 | `unknown_tool`, `invalid_params` |
 | -32601 | MCP, 통로 | `method_not_found` |
-| -32010 | MCP | 초기화 순서 또는 중복 |
+| -32010 | MCP | 초기화 순서 또는 중복(`initialize_incomplete`, `initialize_repeated`, 계약 41과 같다) |
 | -32011 | MCP, 통로 | 겹친 객체 키 |
 | -32013 | MCP, 통로 | 요청 프레임 한도 |
 | -32014 | MCP | 최소 응답도 한도 초과 |
 | -32020 | MCP | `ticket_unavailable`: 표를 읽지 못함(`data.detail`에 원인) |
 | -32021 | MCP | `channel_unavailable`: 파이프에 붙지 못함, 인사 거부(`data.detail`: `ticket_refused`, `protocol_unsupported`, 시스템의 글) |
 | -32030 | 통로 | `ticket_refused`: 비밀이 맞지 않음. 앱이 파이프를 닫는다 |
-| -32031 | 통로 | `protocol_unsupported`(`data.supported`: `[1]`) |
-| -32032 | 통로 | `hello_required`: 인사 전의 요청 |
+| -32031 | 통로 | `protocol_unsupported`(`data.supported`: `[1]`). 앱이 파이프를 닫는다 |
+| -32032 | 통로 | `hello_required`: 인사 전의 요청. 앱이 파이프를 닫는다 |
 
 ## 7. 돌려주는 사실의 꼴과 언어
 
@@ -242,7 +267,7 @@ AI 도구가 없다. 표 밖의 이름은 서버가 `unknown_tool`로 거부한�
 - **모르는 것.** 모르는 값은 0, `false`, 빈 글, 통과로 채우지 않는다. 표가 `null`을 적은 자리(없음이 뜻인 자리)만 `null`이다. 그 밖의 모르는 값은 `{"unavailable": 글}`(쓸 수 없음) 또는 `{"unknown": 글}`(알 수 없음)이다.
 - **시각.** 시각과 길이에는 시계 이름이 붙는다(`clock`: `engine`, `virtual`, `adapter`, `device`). 벽시계 UTC는 기록의 시작 시각(`started_utc`)뿐이다(ux 3절).
 - **단계와 원천.** 실행과 기록의 사실에는 단계 낱말(`stage`: `시뮬레이션 실행` / `벤치 실행`)과 역할의 원천이 붙는다. 시뮬레이션 통과를 벤치 통과로 말하지 않는다.
-- **가림.** 벤치 파일의 주소, 시리얼, 장비 신원, 배선, 호스트 이름은 어떤 사실에도 싣지 않는다(설계 9장, AST-8과 같은 규칙). 프로젝트 밖의 절대 경로도 싣지 않는다(3절의 경로).
+- **가림.** 벤치 파일의 주소, 시리얼, 장비 신원, 배선, 호스트 이름은 어떤 사실에도 싣지 않는다(설계 9장, AST-8과 같은 규칙). 탐색이 찾은 것도 그렇다(`bench_discover`는 수만 돌려준다). 프로젝트 밖의 절대 경로도 싣지 않는다(3절의 경로).
 - **크기.** 목록은 쪽으로 준다(`offset`, `next_offset`). 결과 객체 한 줄이 한도(6.3절)를 넘으면 그 쪽을 줄이고 `truncated`가 참이다. 자르고 아무 말 없이 두지 않는다.
 
 ## 8. 기록에서 시작한 쪽
@@ -253,7 +278,7 @@ AI 도구가 없다. 표 밖의 이름은 서버가 `unknown_tool`로 거부한�
 - **결과 화면.** 결과 보기와 이력은 멤버가 있으면 `시작 · AI 에이전트 · <이름> · <승인 낱말>`을 보인다. 없으면 그 줄이 없다: 사람이라고도 명령줄이라고도 짓지 않는다(`hbs_view_results.md`).
 - **조작 결과.** `get_run`, `list_records`, `get_record`의 `started_by`는 멤버가 있으면 같은 값 `{"by":"agent","agent","approval"}`이고, 없으면 `null`(AI 조작이 시작하지 않음)이다. 모르는 철자의 멤버는 `{"unrecognized": <멤버의 원문>}`이다.
 - 내보내기(JUnit, CSV, 줄 단위 CSV)의 바이트는 그대로다. 시작한 쪽은 싣지 않는다.
-- 실행 중의 AI 조작(정지, 디버그 조작)은 대화의 카드에 남고, 기록에는 엔진이 적는 지금의 줄(정지, 디버그) 그대로다. 그 조작을 누가 시켰는지는 기록에 없다.
+- 실행 중의 AI 조작(정지, 디버그 조작)은 대화의 카드에 남고, 기록에는 엔진이 적는 지금의 줄(정지, 디버그) 그대로다. 그 조작을 누가 시켰는지는 기록에 없다. 벤치 실행 확인의 답(`confirmed_by_person`)도 기록에 없고 카드와 결과에만 있다.
 
 ## 9. 기준 대화록
 
@@ -261,27 +286,45 @@ AI 도구가 없다. 표 밖의 이름은 서버가 `unknown_tool`로 거부한�
 
 - **꼴 `hbs-operate 1`.** 1줄은 `hbs-operate 1 <설명>`이다. 그다음 한 줄에 하나:
   - `a> ` + 에이전트가 서버의 stdin에 쓴 MCP 줄, `a< ` + 서버가 stdout에 쓴 MCP 줄,
-  - `p> ` + 서버가 파이프에 쓴 줄, `p< ` + 앱이 파이프에 쓴 줄,
-  - `! ` + 그 순간 앱 쪽의 사건이나 상태(메시지가 아니다): `! card <번호> <낱말>`(카드의 상태, 한국어 낱말), `! person <동작>`(사람이 누른 것), `! turn <사건>`, `! dialog <창>`, `! setting 11 on`, `! engine <사건>`(조립이 엔진에 보낸 것과 받은 것, 바이트는 [`agent-start.transcript`](../../fixtures/s10/control/agent-start.transcript)).
+  - `p> ` + 서버(또는 다른 손님)가 파이프에 쓴 줄, `p< ` + 앱이 파이프에 쓴 줄,
+  - `! ` + 그 순간 앱 쪽의 사건이나 상태(메시지가 아니다): `! card <번호> <상태>[ · <승인>]`(카드의 상태와 승인, 4.1절의 두 축의 한국어 낱말), `! person <동작>`(사람이 누른 것), `! turn <사건>`, `! dialog <창>`, `! wizard <사건>`, `! review <사건>`, `! allowed <동작 또는 none>`(늘 허용 목록), `! setting 11 on`, `! bench <벤치> <낱말>`, `! engine <사건>`(조립이 엔진에 보낸 것과 받은 것, 바이트는 [`agent-start.transcript`](../../fixtures/s10/control/agent-start.transcript)), `! channel <사건>`, `! conversation <줄>`.
   - `# `로 시작하는 줄은 설명이다.
-- `a`와 `p` 줄의 내용은 그 차례 그대로의 바이트다. 버전과 다이제스트, 실행 id 자리는 `*`이다(엔진 대화록의 가림과 같다).
-- 파일:
+- **카드 줄.** 카드는 지나는 상태를 모두 차례로 적는다: `가용성 확인 중`에서 시작하거나(곧바로 거부된 카드는 그 끝 하나), 끝 상태 하나로 끝난다. 끝 줄 바로 다음의 `p<` 줄이 그 카드의 답이고 같은 결과, 같은 이유(그 한국어), 같은 승인을 말한다. 골격의 `CardState` 갈래와 낱말이 하나씩 맞는다(4.1절).
+- `a`와 `p` 줄의 내용은 그 차례 그대로의 바이트다. 버전과 다이제스트, 실행 id 자리와 시스템의 글(`data.detail`)은 `*`이다(엔진 대화록의 가림과 같다).
+- 파일과 그것이 보는 쪽(서버: 계획의 꾸러미 M, 앱 쪽 끝과 모델: A, 조립: P):
 
-| 파일 | 담는 경우 |
-|---|---|
-| `ticket.json` | 표(6.2절) |
-| `look.operate` | 인사, 악수, `tools/list`(도구 33개), 조회(`get_state`): 카드 `수행함`, 승인 `none` |
-| `allowed-simulation.operate` | 승인된 시뮬레이션 실행: `허용 기다림`, 사람의 [허용], `수행 중`, 엔진의 시작, `수행함`(`approval: asked`) |
-| `refused.operate` | 거부된 조작: `save_document`가 `허용 기다림`에서 사람의 [거부]로 `거부됨(사람)` |
-| `unavailable.operate` | 「쓸 수 없음(이유)」: 실행 중의 `start_simulation`이 카드 없이 기다리지 않고 `쓸 수 없음(실행 중)`, 그리고 꼴이 틀린 인자가 앱에 닿지 않는 `-32602` |
-| `bench-arming.operate` | 벤치 실행에서 무장 확인을 사람이 하는 차례: [허용], `무장 확인 기다림`, 사람의 [무장], 시작, `수행함`(`arming: armed_by_person`) |
-| `without-approval.operate` | 설정 11이 켜진 진행: 카드가 기다리지 않고 `승인 없이 진행`, 시작(`approval: without_approval`). 같은 대화의 안전 쪽 `stop_run`은 설정과 상관없이 승인이 없음(`none`) |
-| `turn-cancel.operate` | 턴 취소: `허용 기다림`인 조작이 `거부됨(턴 취소)`, 같은 턴의 다음 조작도 `turn_cancelled`, 턴 밖의 조작은 `no_turn` |
-| `ticket-refused.operate` | 인증: 비밀이 틀린 인사의 `-32030`, 악수의 `-32021`(`ticket_refused`) |
-| `agent-start.transcript` | `hbs-transcript 1 control`: AI가 시작한 시뮬레이션 실행의 엔진 대화록(`run.start`의 `requested_by`) |
-| `agent-started.run.jsonl` | 머리에 `started_by`가 든 판 4 기록(`fixtures/s9/operator/operator.run.jsonl`의 머리에 멤버 하나를 손으로 더했다) |
+| 파일 | 담는 경우 | 보는 쪽 |
+|---|---|---|
+| `ticket.json` | 표(6.2절) | M, A |
+| `look.operate` | 인사, 악수, `tools/list`(도구 35개), 조회(`get_state`): `가용성 확인 중`, `수행 중`, `수행함`, 승인 `none` | M, A, P |
+| `allowed-simulation.operate` | 승인된 시뮬레이션 실행: `허용 기다림`, 사람의 [허용], `수행 중 · 허용됨`, 엔진의 시작, `수행함 · 허용됨`(`approval: asked`) | M, A, P |
+| `refused.operate` | 거부된 조작: `save_document`가 `허용 기다림`에서 사람의 [거부]로 `거부됨(사람)` | M, A, P |
+| `unavailable.operate` | 「쓸 수 없음(이유)」: 사람의 실행이 도는 동안의 `start_simulation`이 카드를 두고 승인을 묻지 않고 `쓸 수 없음(다른 실행이 진행 중임)`(실행 패널의 이유). 대화 폴더 안의 경로(`대화 폴더 안의 경로 {path}`), 최근 폴더가 아닌 폴더(`최근 폴더가 아님 {path}`). 꼴이 틀린 인자(`-32602 invalid_params`)와 표 밖의 이름(`arm_bench`, 사람만인 `install_pack`의 `unknown_tool`)은 앱에 닿지 않는다 | M, A, P |
+| `bench-arming.operate` | 무장되지 않은 벤치의 벤치 실행: [허용] 뒤 `무장 확인 기다림 · 허용됨`. 사람의 취소로 `수행하지 못함(무장 확인 취소)`, 다음 카드는 사람의 [무장] 뒤 시작(`arming: armed_by_person`) | M, A, P |
+| `bench-armed.operate` | 사람이 무장한 세션, 설정 11 켜짐: 카드는 기다리지 않아도 실행마다 `벤치 실행 확인 기다림 · 승인 없이 진행`. 사람의 [시작]으로 시작(`arming: confirmed_by_person`), 다음 카드는 [취소]로 `수행하지 못함(벤치 실행 확인 취소)` | M, A, P |
+| `without-approval.operate` | 설정 11이 켜진 진행: 카드가 기다리지 않고 `수행 중 · 승인 없이 진행`, 시작(`approval: without_approval`). 같은 대화의 안전 쪽 `stop_run`은 설정과 상관없이 승인이 없음(`none`) | M, A, P |
+| `kind-allowed.operate` | [이 대화에서 늘 허용]: 다음 같은 동작은 기다리지 않음(`늘 허용(이 대화)`), 사람이 목록에서 거두면 그다음은 다시 `허용 기다림` | M, A, P |
+| `turn-cancel.operate` | 턴 취소: `허용 기다림`인 조작이 `거부됨(턴 취소)`, 같은 턴의 다음 조작도 `turn_cancelled`, 턴 밖의 조작은 `no_turn` | M, A, P |
+| `withdrawn.operate` | 철회: `허용 기다림`인 카드에 `notifications/cancelled`, `operate.withdraw`, `철회됨`과 `withdrawn`. 수행 중인 카드는 끝까지 가고 앱은 답하며, 서버는 두 취소된 요청에 답하지 않는다 | M, A |
+| `busy.operate` | 한 번에 하나: 앞 조작이 끝나기 전에 온 둘째 요청이 곧바로 `거부됨(앞 조작이 끝나지 않음)`(`busy`), 앞 조작은 그대로 간다. 요청을 하나씩 옮기지 않는 손님의 경우다 | A |
+| `channel-closed.operate` | 대화의 끝: 기다리던 카드가 `거부됨(대화 닫힘)`, 파이프가 닫힌 뒤의 `tools/call`에 서버가 지은 `channel_closed` | M, A, P |
+| `new-project.operate` | 새 프로젝트 마법사: `마법사 기다림 · 허용됨`, 사람이 닫으면 `수행하지 못함(마법사를 닫음)`, 사람이 만들면 `수행함`(`project`, `profile`) | M, A, P |
+| `import-proposal.operate` | 가져오기는 제안: 변환한 `.hbt`가 변경 검토의 새 파일 제안(`review: proposed`)이고 파일이 없으므로 그 경로의 실행은 `쓸 수 없음(프로젝트에 없는 파일 {path})` | M, A, P |
+| `ticket-refused.operate` | 인증: 비밀이 틀린 인사의 `-32030`, 악수의 `-32021`(`ticket_refused`) | M, A |
+| `ticket-unavailable.operate` | 표를 읽지 못한 서버: 악수의 `-32020`(`data.detail`은 `*`), 그 뒤 요청의 `-32010 initialize_incomplete`. 파이프 줄이 없다 | M |
+| `protocol-unsupported.operate` | 비밀이 맞고 판 2를 말하는 손님: `-32031`과 `data.supported`, 파이프 닫힘 | A |
+| `hello-required.operate` | 인사 전에 요청한 손님: `-32032`, 파이프 닫힘 | A |
+| `agent-start.transcript` | `hbs-transcript 1 control`: AI가 시작한 시뮬레이션 실행의 엔진 대화록(`run.start`의 `requested_by`) | R, P |
+| `agent-started.run.jsonl` | 머리에 `started_by`가 든 판 4 기록(`fixtures/s9/operator/answered.run.jsonl`의 머리에 멤버 하나를 손으로 더했다) | R |
 
-- 시험: 이 크레이트의 `tests/control_mcp.rs`가 손 기준의 꼴을 본다: `every_operate_reference_is_json_rpc_in_order`(형식 줄, LF만, 줄 머리 다섯, 줄마다 JSON-RPC 2.0, 답마다 같은 통로의 열린 요청 하나, 남은 요청 없음), `the_tools_listed_are_the_operation_table_in_its_order`(`tools/list`의 이름과 설명이 `OPERATIONS`의 차례와 같고 스키마가 닫힘), `a_tool_results_text_is_the_apps_result_as_sent`(도구 결과의 글이 앱의 `result` 바이트와 같고 `isError`가 `performed`가 아닐 때만), `the_ticket_is_a_version_a_pipe_name_and_a_secret`, `the_agent_started_record_and_start_carry_one_started_by`(기록의 본문이 원천 기록과 같고 머리에 멤버 하나만 더하고, 시작의 마지막 멤버가 같은 값). 서버의 바이트는 구현 꾸러미가 이 대화록으로 시험하고(계획의 꾸러미 M), 앱의 카드와 차례는 조립 꾸러미가(계획의 꾸러미 P) 본다.
+- 시험: 이 크레이트의 `tests/control_mcp.rs`가 손 기준의 꼴을 본다:
+  - `every_operate_reference_is_json_rpc_in_order`: 형식 줄, LF만, 줄 머리 다섯, 줄마다 JSON-RPC 2.0, 답마다 같은 통로의 열린 요청 하나, 남은 요청 없음. 에이전트가 취소한 MCP 요청은 답이 없어야 하고, 철회는 앱이 아직 답하지 않은 파이프 요청을 가리킨다.
+  - `the_tools_listed_are_the_operation_table_in_its_order`: `tools/list`의 이름과 설명이 `OPERATIONS`의 차례와 같고 스키마가 닫힘.
+  - `a_tool_results_text_is_the_apps_result_as_sent`: 도구 결과의 글이 그 호출이 된 파이프 요청의 앱 `result` 바이트와 같고 `isError`가 `performed`가 아닐 때만. 파이프 요청이 되지 않은 호출의 결과는 서버가 지은 `channel_closed`와 그 두 언어의 이유뿐.
+  - `every_card_line_reads_one_way_and_says_what_the_app_answers`: `! card` 줄이 두 축의 낱말이고, 카드의 번호와 차례, 승인이 바뀌지 않음, 끝 뒤에 줄이 없음, 끝과 다음 `p<` 답이 같은 결과·이유·승인을 말함.
+  - `the_ticket_is_a_version_a_pipe_name_and_a_secret`: 표의 꼴, 인사의 비밀이 표의 것(`ticket-refused` 말고). 인사가 없는 파일은 `ticket-unavailable`과 `hello-required` 둘뿐.
+  - `the_agent_started_record_and_start_carry_one_started_by`: 기록의 본문이 원천 기록과 같고 머리에 멤버 하나만 더하고, 시작의 마지막 멤버가 같은 값.
+- 서버의 바이트는 구현 꾸러미가 이 대화록으로 시험하고(계획의 꾸러미 M), 앱 쪽 끝과 카드의 차례는 A가, 조립의 같은 길은 P가 본다.
 
 ## 10. 골격과 크레이트
 
@@ -301,25 +344,28 @@ pub mod host {
     }
     pub enum ChannelEvent { Connected { server_version: String }, Request { id: RequestId, operation: Operation },
         Withdrawn { id: RequestId }, Ended(ChannelEnd) }
-    pub enum ChannelEnd { Closed, TicketRefused, Protocol(String), Io(String) }
+    pub enum ChannelEnd { Closed, TicketRefused, Protocol(String), Io(String) }   // Protocol: protocol_unsupported, hello_required
     pub enum ChannelError { NotInThisStage, Ended(ChannelEnd), Io(String) }
 }
 // 본문이 필요한 자리는 NotInThisStage(ArgsError, TicketError, ServeError, ChannelError의 갈래)
 ```
 
-- `hbs_wire::operate`: 상수(`TICKET_ARG`, `TICKET_VERSION`, `CHANNEL_PROTOCOL`, `CHANNEL_LINE_BYTES`, `PIPE_PREFIX`, `PIPE_HEX_LEN`, `SECRET_HEX_LEN`, `RECORD_PAGE`, `TEST_PAGE`, `TOOL_COUNT`), `Grade`, `OperationSpec`과 `OPERATIONS`(3절의 표: 이름, 등급, 영어 설명, 차례), `spec_named`, `Operation`(동작과 타입 있는 인자: `SimulationStart`, `BenchStart`, `RecordFormat`, `InstallPlace`, `LookSetting`, `SettingInput`, `RunTargetChoice`, `DebugAction`), `Words`, `Approval`, `Refusal`, `Outcome`, `Ticket`, `Hello`, `RequestId`, `ChannelMessage`, `OperateError`, 코덱 함수(`Ticket::encode`·`decode`, `decode_channel_line`, `encode_outcome`, `encode_request`, `operation_of_tool_call`, `tool_list`, `tool_result`: 골격). 표 상수와 `Operation::name`·`grade`는 진짜다. 소스 안 시험이 표와 갈래가 맞는지 보고, 이 크레이트의 시험이 표가 손 기준의 도구 목록과 같은지 본다.
-- `hbs_record::started_by`: `StartedBy`, `AgentApproval`과 그 철자(진짜). 머리의 멤버(`Header::started_by`)는 구현 꾸러미 R이 더한다: 지금 더하면 `Header`를 구조체 식으로 짓는 범위 밖 크레이트(`hbs_cli`, `hbs_engine`, `hbs_files`, `hbs_run_store`, `hbs_runs`의 시험)가 깨진다.
+- `hbs_wire::operate`: 상수(`TICKET_ARG`, `TICKET_VERSION`, `CHANNEL_PROTOCOL`, `CHANNEL_LINE_BYTES`, `PIPE_PREFIX`, `PIPE_HEX_LEN`, `SECRET_HEX_LEN`, `RECORD_PAGE`, `TEST_PAGE`, `TOOL_COUNT`(35), `METHOD_HELLO`, `METHOD_REQUEST`, `METHOD_WITHDRAW`), `Grade`, `OperationSpec`과 `OPERATIONS`(3절의 표: 이름, 등급, 영어 설명, 차례), `spec_named`, `Operation`(동작과 타입 있는 인자: `SimulationStart`, `BenchStart`, `RecordFormat`, `LookSetting`, `SettingInput`, `RunTargetChoice`, `DebugAction`), `Words`, `Approval`, `Refusal`, `Outcome`, `OutcomeKind`, `Ticket`, `Hello`, `RequestId`, `ChannelMessage`, `OperateError`, 코덱 함수(`Ticket::encode`·`decode`, `decode_channel_line`, `encode_outcome`, `encode_request`, `operation_of_tool_call`, `tool_list`, `tool_result`: 골격). 표 상수와 `Operation::name`·`grade`, `Outcome::kind`, `OutcomeKind::as_str`는 진짜다. 소스 안 시험이 서른다섯 갈래 모두의 대응(갈래 → 행의 이름과 등급, 손으로 쓴 표와 견줌)을 보고, 이 크레이트의 시험이 표가 손 기준의 도구 목록과 같은지 본다.
+- `hbs_record::started_by`: `StartedBy`, `AgentApproval`과 그 철자(진짜). 머리의 멤버(`Header::started_by`)는 구현 꾸러미 R이 더한다: 지금 더하면 `Header`를 구조체 식으로 짓는 범위 밖의 자리(`hbs_cli`의 `src/output.rs`·`src/run.rs`·`tests/fx_start`, `hbs_record`의 `src/fixtures`·`tests/builders`, `hbs_wire`의 `src/line_read.rs`·`tests/generated`)가 깨진다.
 - `hbs_agent`: `OPERATE_SERVER_NAME`, `OpenControl`, `Conversation::open_with_control`(골격), `OpenFailure::Control`.
-- `hbs_assist::operate`: 카드와 승인의 표면(`hbs_assist.md`의 「AI 조작」).
-- 계층: `hbs_control_mcp`는 IO 계층이고 `hbs_rpc`, `hbs_wire`에만 의존한다. `hbs_assist`가 그것에 의존한다. `tools/policy/layers.json`의 `reach` 규칙이 `hbs_control_mcp`에서 엔진·장비·모델·UI 크레이트로 가는 길을 막고, `api` 규칙 `control-mcp`가 프로세스 띄우기(`std::process`, `hbs_rpc`의 띄우기 API)와 `std::net`을 막는다.
-- 의존: `serde_json`, `futures`(허용 목록 안). 파이프의 Win32 호출에 드는 `windows` 기능(Win32_System_Pipes, Win32_Security, Win32_Security_Authorization, Win32_Storage_FileSystem, Win32_System_IO, Win32_Foundation, Win32_System_Threading)은 구현 꾸러미 M이 요청한다(`dependencies.md` 2장, 이 꾸러미의 보고의 「리드에게 요청」).
+- `hbs_assist::operate`: 카드와 승인의 표면(`hbs_assist.md`의 「AI 조작」): `CardState`(상태 축의 갈래 전부), `CardWait`(`Arming`, `BenchRun`, `PreRun`, `Wizard`), `NewFileProposal`, `OperateSnapshot`(공개 필드 전부: `channel`, `cards`, `dropped`, `without_approval`, `allowed`), `OperateEvent`(`Check`, `Perform`, `Ended`), `OperateError`. `Assist`의 메서드 `card_available`, `answer_card`, `card_waits`, `card_resumes`, `finish_operation`, `set_operations_without_approval`, `revoke_allowed`, `propose_new_file`(골격).
+- 계층: `hbs_control_mcp`는 IO 계층이고 `hbs_rpc`, `hbs_wire`에만 의존한다(시험은 `hbs_record`도). `hbs_assist`가 그것에 의존한다. `tools/policy/layers.json`의 `reach` 규칙이 `hbs_control_mcp`에서 엔진·장비·에이전트·모델·UI 크레이트로 가는 길을 막고, `api` 규칙 `control-mcp`가 프로세스 띄우기(`std::process`, `hbs_rpc`의 띄우기 API)와 `std::net`을 막는다.
+- 의존: `serde_json`, `futures`(허용 목록 안). 파이프의 Win32 호출에 드는 `windows` 기능(Win32_System_Pipes, Win32_Security, Win32_Security_Authorization, Win32_Storage_FileSystem, Win32_System_IO, Win32_Foundation, Win32_System_Threading)은 구현 꾸러미 M이 그 범위의 `crates/hbs_control_mcp/Cargo.toml`과 `Cargo.lock`에 더한다(주도 세션이 받았다: 판정 AIC-C의 요청 5).
 
 ## 11. 보장과 가정하면 안 되는 것
 
 **보장:**
 - 조작은 사람의 명령과 같은 가용성 함수와 같은 모델 길을 지난다. 쓸 수 없으면 사람에게 보이는 이유 그대로다.
-- 바꿈·실행·벤치 조작은 설정 11이 꺼진 동안 사람의 [허용] 없이 수행하지 않는다.
-- 무장 확인, 변경 검토의 수락, 실행 전 확인, 3.6절의 동작에는 도구가 없다. 설정 11은 그것을 바꾸지 않는다.
+- 바꿈·실행·벤치 조작은 설정 11이 꺼진 동안 사람의 [허용](또는 그 대화의 늘 허용) 없이 수행하지 않는다. 늘 허용 목록은 대화에 보이고 사람이 거둔다.
+- AI가 시작하는 벤치 실행은 실행마다 사람의 확인(무장 대화상자 또는 벤치 실행 확인) 없이 시작하지 않는다. 설정 11과 늘 허용은 그것을 건너뛰지 않는다.
+- AI가 시작하는 실행은 사람이 수락했거나 사람이 쓴 내용의 파일로만 돈다: 대화 폴더 안의 경로를 받지 않고, 가져오기는 검토의 제안이고, 폴더 열기는 최근 폴더만이고, 팩 설치는 사람만이다(4.4절).
+- 무장 확인, 벤치 실행 확인, 변경 검토의 수락, 실행 전 확인, 3.6절의 동작에는 도구가 없다. 설정 11은 그것을 바꾸지 않는다.
+- AI의 내보내기는 덮어쓰지 않는다.
 - 진행 중인 턴 밖의 조작과 취소된 턴의 조작은 수행하지 않는다.
 - 모든 조작이 대화에 카드로 남는다. AI가 시작한 실행의 기록 머리에 시작한 쪽이 있다.
 - 서버는 프로세스를 띄우지 않고 네트워크를 쓰지 않으며 엔진·장비에 닿지 않는다(gate).
@@ -330,22 +376,26 @@ pub mod host {
 - 도구 목록이 지금 쓸 수 있는 동작이다.
 - 카드가 없으면 조작이 없었다(대화가 닫힌 뒤에는 카드가 보이지 않는다. 기록의 `started_by`가 남는다).
 - `started_by`가 없으면 사람이 시작했다.
+- 에이전트가 ACP 권한 밖에 쓰지 않는다(4.4절의 끝, 12절). 프로젝트 폴더의 파일은 사람이 쓴 것이다.
 - 실제 에이전트가 이 통로를 이렇게 쓴다(12절).
 
 ## 12. 미검증
 
-실제 에이전트를 띄우지 않았다(ADR 0022의 5). 아래는 확인하지 않은 것이고, 소유자의 실제 에이전트 점검에 올린다.
+실제 에이전트를 띄우지 않았다(ADR 0022의 5). 아래는 확인하지 않은 것이고, 소유자의 실제 에이전트 점검에 올린다(소유자 확인 목록).
 
 - Claude(ACP 어댑터), Codex(ACP), Copilot(`--acp`)이 `session/new`의 stdio MCP 서버 둘을 모두 띄우는지. ACP는 에이전트가 stdio MCP를 지원해야 한다고 적지만 셋 각각은 확인하지 않았다.
-- 에이전트가 MCP 도구를 부르기 전에 자기 권한 요청(`session/request_permission`)을 보내는지, 그 종류(`kind`)가 무엇인지. 보내면 계약 42의 권한 카드가 먼저 뜨고, 앱의 조작 카드가 그 뒤에 뜬다(두 번 묻는다). 설정 11은 에이전트의 권한 요청을 끄지 못한다.
+- 에이전트가 MCP 도구를 부르기 전에 자기 권한 요청(`session/request_permission`)을 보내는지, 그 종류(`kind`)가 무엇인지. 보내면 계약 42의 권한 카드가 먼저 뜨고, 앱의 조작 카드가 그 뒤에 뜬다(두 번 묻는다). 설정 11은 에이전트의 권한 요청을 끄지 못한다(판정 AIC-C의 요청 4: 소유자 확인).
 - 에이전트가 진행 중인 도구 호출을 `notifications/cancelled`로 취소하는지, 턴 취소(`session/cancel`) 때 그렇게 하는지.
-- 오래 걸리는 도구 호출(사람이 카드나 무장 대화상자에 답하기를 기다림)에 에이전트가 시간 한도를 두는지. 두면 그 호출은 에이전트 쪽에서 끝나고, 앱의 카드는 철회(취소가 오면)나 그대로 남는다.
+- 오래 걸리는 도구 호출(사람이 카드, 무장 대화상자, 벤치 실행 확인, 마법사에 답하기를 기다림)에 에이전트가 시간 한도를 두는지. 두면 그 호출은 에이전트 쪽에서 끝나고, 앱의 카드는 철회(취소가 오면)나 그대로 남는다.
 - 에이전트가 서버를 다시 띄우는지(인스턴스가 하나라 둘째 서버는 붙지 못한다).
 - Claude의 `strictMcpConfig`(계약 42의 `_meta`)가 둘째 서버를 막지 않는지.
+- 에이전트 프로세스가 ACP 권한 밖(작업 디렉터리 밖)의 파일에 직접 쓰지 않는지. 쓰면 그 파일은 사람이 쓴 파일과 구별되지 않고, 4.4절의 보장은 그 파일에 미치지 않는다.
 
-## 13. 리드에게 남긴 물음
+## 13. 판정으로 닫은 물음
 
-1. **무장의 횟수(ADR 0045 B의 12).** AI가 시작하는 벤치 실행마다 무장 대화상자를 사람에게 다시 받을지. 지금 계약은 O2대로 세션에 한 번이고, 이미 무장된 세션에서는 카드(또는 설정 11)가 그 실행의 승인이다. 권장: 지금대로. 설정 11이 켜진 때만 AI의 벤치 실행에 무장 대화상자를 다시 받는 안도 있다.
-2. **3.7절의 동작.** 권장: 에이전트 경로와 설정 11의 바꿈, 무장 유지, 정지 유지, 새 프로젝트, 기록 삭제는 사람만. 벤치 탐색은 벤치 등급. 연결 닫기는 벤치 등급.
-3. **실행 전 확인(B의 11).** 수락한 검토 줄의 실행 전 확인을 사람만으로 읽었다. 판단 2의 "사람만" 목록에 더할지.
-4. **바꿈의 설정(B의 10).** 판단 2의 "설정"을 모양 설정 넷으로 읽었다.
+앞 회차가 남긴 물음 넷은 주도 세션의 판정(AIC-C 수정 회차 1의 J1~J3)으로 닫았다. 남은 물음은 없다.
+
+1. **무장의 횟수(ADR 0045 B의 12).** 권장(세션에 한 번)을 받지 않았다. AI가 시작하는 벤치 실행은 실행마다 사람의 확인을 받는다: 무장되지 않았으면 무장 대화상자, 이미 무장된 세션이면 벤치 실행 확인. 설정 11과 늘 허용은 건너뛰지 않는다. 사람이 시작하는 실행은 O2 그대로다(4.3절).
+2. **앞의 3.7절의 동작.** 에이전트 경로와 설정 11의 바꿈, 무장 유지, 정지 유지, 기록 삭제는 사람만(3.6절). 벤치 탐색과 연결 닫기는 벤치 등급(3.4절). 새 프로젝트는 바꿈 등급의 마법사 열기(3.2절).
+3. **실행 전 확인(B의 11).** 사람만으로 확인했다.
+4. **바꿈의 설정(B의 10).** 모양 설정 넷으로 확인했다.

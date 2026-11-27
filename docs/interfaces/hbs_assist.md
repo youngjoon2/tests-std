@@ -50,15 +50,18 @@ pub mod operate {
     pub use hbs_control_mcp::host::ChannelEnd;
     pub use hbs_wire::operate::{Approval, Grade, Operation, Outcome, Refusal, Words};
     pub struct OperationCard { pub number: u64, pub turn: u64, pub operation: Arc<Operation>, pub state: CardState }
-    pub enum CardState { Checking, AwaitingApproval, Performing(Approval), AwaitingArming(Approval), AwaitingPreRun(Approval), Ended(Arc<Outcome>) }
+    pub enum CardState { Checking, AwaitingApproval, Performing(Approval), AwaitingArming(Approval),
+        AwaitingBenchRun(Approval), AwaitingPreRun(Approval), AwaitingWizard(Approval), Ended(Arc<Outcome>) }
     pub enum CardAnswer { Allow, AllowInConversation, Refuse }
-    pub enum CardWait { Arming, PreRun }
+    pub enum CardWait { Arming, BenchRun, PreRun, Wizard }
+    pub struct NewFileProposal { pub card: u64, pub target: String, pub bytes: Arc<str>, pub source: String }
     pub enum ChannelState { NotOpened, AwaitingServer, Open { server_version: SharedString }, Ended(ChannelEnd), Unavailable(HostMessage) }
-    pub struct OperateSnapshot { pub channel: ChannelState, pub cards: Arc<[OperationCard]>, pub without_approval: bool, pub allowed: Arc<[&'static str]> }
+    pub struct OperateSnapshot { pub channel: ChannelState, pub cards: Arc<[OperationCard]>, pub dropped: u64,
+        pub without_approval: bool, pub allowed: Arc<[&'static str]> }       // 공개 필드 전부. 꾸러미 A는 더하지 않는다
     impl OperateSnapshot { pub fn closed() -> OperateSnapshot; }
     pub enum OperateEvent { Check { card: u64, operation: Arc<Operation> },
-        Perform { card: u64, operation: Arc<Operation>, approval: Approval } }
-    pub enum OperateError { NotInThisStage, UnknownCard(u64), NotAwaiting(u64) }
+        Perform { card: u64, operation: Arc<Operation>, approval: Approval }, Ended { card: u64 } }
+    pub enum OperateError { NotInThisStage, UnknownCard(u64), NotAwaiting(u64), NotAllowed(String) }
 }
 impl EventEmitter<operate::OperateEvent> for Assist {}
 impl Assist {
@@ -66,22 +69,29 @@ impl Assist {
     pub fn card_available(&mut self, card: u64, cx) -> Result<(), OperateError>;
     pub fn answer_card(&mut self, card: u64, answer: CardAnswer, cx) -> Result<(), OperateError>;
     pub fn card_waits(&mut self, card: u64, wait: CardWait, cx) -> Result<(), OperateError>;
+    pub fn card_resumes(&mut self, card: u64, cx) -> Result<(), OperateError>;
     pub fn finish_operation(&mut self, card: u64, outcome: Outcome, cx) -> Result<(), OperateError>;
     pub fn set_operations_without_approval(&mut self, on: bool, cx) -> Result<(), OperateError>;
+    pub fn revoke_allowed(&mut self, operation: &str, cx) -> Result<(), OperateError>;
+    pub fn propose_new_file(&mut self, proposal: NewFileProposal, cx) -> Result<(), OperateError>;
 }
-// 골격: 다섯 메서드는 OperateError::NotInThisStage. 계획의 꾸러미 A가 본문을 쓴다.
+// 골격: 여덟 메서드는 OperateError::NotInThisStage. 계획의 꾸러미 A가 본문을 쓴다.
 ```
+
+- **상태의 낱말.** `CardState`의 갈래마다 `ux.md` 3절 "AI 조작" 축의 낱말 하나다: `Checking` `가용성 확인 중`, `AwaitingApproval` `허용 기다림`, `Performing` `수행 중`, `AwaitingArming` `무장 확인 기다림`, `AwaitingBenchRun` `벤치 실행 확인 기다림`, `AwaitingPreRun` `실행 전 확인 기다림`, `AwaitingWizard` `마법사 기다림`, `Ended`는 결과의 낱말(`수행함`, `수행하지 못함(이유)`, `쓸 수 없음(이유)`, `거부됨(이유)`, `철회됨`). 갈래가 지닌 `Approval`은 둘째 축("AI 조작 승인")이고 `None`이면 낱말이 없다. 손 기준의 `! card <n> <상태>[ · <승인>]` 줄이 이 갈래의 차례를 적는다(계약 59의 4.1절, 9절).
 
 - **통로를 지님.** 대화를 열 때(`peer`의 `serve`) `hbs_control_mcp::host::Channel::open`으로 파이프와 표를 만들고, `hbs_agent::Conversation::open_with_control`로 둘째 서버를 준다. 조작 서버의 실행 파일은 조립이 준다(지식 서버 곁, `ConversationPlaces`). 없거나 통로를 만들지 못하면 `ChannelState::Unavailable`이고 대화는 지식 서버만으로 연다(`open`). 인사 전은 `AwaitingServer`, 인사 뒤는 `Open`, 끝나면 `Ended`다. 대화가 닫히면 통로를 닫는다.
 - **받기.** 통로의 `Request`마다 카드 하나를 다음 번호로 만든다. 카드의 `turn`은 그때의 턴 번호(`ConversationSnapshot::turns`)다. 진행 중인 턴이 없으면 `Refused(NoTurn)`, 그 턴이 취소되었으면 `Refused(TurnCancelled)`, 앞 카드가 끝나지 않았으면 `Refused(Busy)`로 곧바로 끝내고 답한다. 그 밖에는 `Checking`이고 `OperateEvent::Check`를 낸다.
 - **가용성 먼저.** 조립은 `Check`를 받으면 그 동작의 같은 길의 가용성을 본다. 쓸 수 없으면 `finish_operation(Unavailable { reason })`이다: 승인을 묻지 않는다(계약 59의 4.1절). 쓸 수 있으면 `card_available(card)`이다.
 - **승인.** `card_available` 뒤에, 등급이 승인을 받지 않으면(조회, 안전 쪽) `Performing(Approval::None)`으로 `OperateEvent::Perform`을 낸다. 받으면 설정 11이 켜졌으면 `Performing(WithoutApproval)`, 그 대화에서 그 동작을 늘 허용했으면 `Performing(KindAllowed)`이고 `Perform`을 낸다. 아니면 `AwaitingApproval`이다. `answer_card`: `Allow`는 `Performing(Asked)`, `AllowInConversation`은 그 동작을 `allowed`에 더하고 `Performing(KindAllowed)`이며 둘 다 `Perform`을 낸다. `Refuse`는 `Ended(Refused(Person))`이고 답한다. 기다리지 않는 카드에는 `NotAwaiting`이다. 조립은 `Perform`을 받으면 수행하기 바로 전에 가용성을 다시 본다(그새 쓸 수 없게 되었으면 `Unavailable`로 끝낸다).
-- **기다림.** `card_waits(Arming | PreRun)`은 수행 중인 카드를 `AwaitingArming`, `AwaitingPreRun`으로 둔다(사람의 창이 떴다). 조립이 창의 답 뒤에 다시 수행하거나 `finish_operation`으로 끝낸다.
-- **끝.** `finish_operation(card, outcome)`은 카드를 `Ended(outcome)`으로 두고 통로에 답한다(`Channel::reply`). 통로의 `Withdrawn`은 `AwaitingApproval`인 카드를 `Ended(Withdrawn)`으로 끝내고 답한다. 수행 중인 카드는 그대로 둔다.
-- **턴 취소와 대화의 끝.** 턴 취소(`cancel_turn`, 계약 42)가 요청되면 그 턴의 `AwaitingApproval`, `AwaitingArming`, `AwaitingPreRun` 카드를 `Ended(Refused(TurnCancelled))`로 끝내고 답한다. 그 턴의 끝이 오기 전에 오는 요청도 같다. 대화가 닫히면 끝나지 않은 카드를 `Refused(ConversationClosed)`로 답하고 통로를 닫는다. `allowed`는 대화와 함께 잊는다.
+- **기다림.** `card_waits(Arming | BenchRun | PreRun | Wizard)`은 수행 중인 카드를 `AwaitingArming`, `AwaitingBenchRun`, `AwaitingPreRun`, `AwaitingWizard`로 둔다(사람의 창이 떴다. 승인은 그대로 지닌다). 사람이 답하면 조립이 `card_resumes(card)`로 `Performing`으로 되돌리고 이어 가거나, `finish_operation`으로 끝낸다(취소는 `CouldNotPerform`). 기다리지 않는 카드에는 `NotAwaiting`이다. AI 벤치 실행은 무장 여부와 상관없이 늘 `Arming` 또는 `BenchRun`을 지난다(계약 59의 4.3절): 설정 11과 `allowed`는 이 기다림을 바꾸지 않는다.
+- **끝.** `finish_operation(card, outcome)`은 카드를 `Ended(outcome)`으로 두고 통로에 답한다(`Channel::reply`). 통로의 `Withdrawn`은 `Checking`이나 `AwaitingApproval`인 카드를 `Ended(Withdrawn)`으로 끝내고 답한다. 수행 중인 카드와 네 기다림은 그대로 둔다(끝까지 가고 그 결과를 답한다).
+- **턴 취소와 대화의 끝.** 턴 취소(`cancel_turn`, 계약 42)가 요청되면 그 턴의 `Checking`, `AwaitingApproval`과 네 기다림의 카드를 `Ended(Refused(TurnCancelled))`로 끝내고 답한다. 그 턴의 끝이 오기 전에 오는 요청도 같다. 대화가 닫히면 끝나지 않은 카드를 `Refused(ConversationClosed)`로 답하고 통로를 닫는다. 조립이 잡고 있던 카드(`Checking`, `Performing`, 네 기다림)를 끝내면 `OperateEvent::Ended { card }`를 낸다: 조립은 그 카드만을 위한 창(벤치 실행 확인, 실행 전 확인)을 닫고 더 가지 않는다(계약 59의 4.3절). `allowed`는 대화와 함께 잊는다.
+- **늘 허용 목록.** `allowed`는 사람이 `AllowInConversation`을 누른 차례의 동작 이름이다. `revoke_allowed(name)`은 그 이름을 빼고 사건을 낸다. 목록에 없으면 `NotAllowed(name)`이다. 거둔 뒤 그 동작의 다음 카드는 `AwaitingApproval`이다. 이미 `Performing`인 카드는 바뀌지 않는다(계약 59의 4.1절, `kind-allowed.operate`).
+- **새 파일의 제안.** `propose_new_file(NewFileProposal)`: `import_test`의 조립이 변환한 바이트를 준다. 모델은 그것을 검토의 새 파일 제안으로 둔다: 기준은 빈 문서, 대상은 그 바이트, 이름은 `target`. 지금 검토(`ReviewSnapshot`)의 행과 같은 규칙(계획의 앞뒤 비교와 표시, 미확정, "모두 수락"에서 빠짐)을 지나고, 수락과 거절은 사람만 한다. 수락하면 검토가 조립에 그 파일의 새 쓰기를 알리고(덮지 않음. 그새 생겼으면 `파일이 이미 있음 {path}`로 수락이 거부된다), 거절하면 버린다. 쓰기 전에는 파일이 없다. 대상이 프로젝트 경로가 아니거나 검토가 같은 `target`을 이미 지니면 거부한다. 수락 뒤 그 파일은 사람이 수락한 내용이다(계약 59의 4.4절의 (b)). 검토의 행과 화면(`hbs_view_review`)은 구현 꾸러미 A가 더한다.
 - **설정 11.** `set_operations_without_approval(on)`: 조립이 작업공간의 설정 값(`hbs_workspace`의 「AI 조작의 승인」)을 줄 때마다 부른다. 잘못된 값과 읽지 못한 파일은 조립이 `false`로 준다. 이미 `AwaitingApproval`인 카드는 바뀌지 않는다(다음 조작부터).
-- **스냅샷.** `operations()`는 불변 판이고 카드 수에 비례해 복제하지 않는다(`Arc`). 카드는 대화의 기록 행 한도와 같은 한도로 오래된 것부터 빠지고 빠진 수를 센다(구현 꾸러미 A가 `ConversationSnapshot::dropped_rows`와 같은 꼴로 더한다).
-- **카드의 글.** 동작의 제목은 두 언어의 짝이다. 팔레트에 같은 일의 명령이 있으면 그 제목이다.
+- **스냅샷.** `operations()`는 불변 판이고 카드 수에 비례해 복제하지 않는다(`Arc`). 카드는 대화의 기록 행 한도와 같은 한도로 오래된 것부터 빠지고 빠진 수를 `dropped`에 센다(`ConversationSnapshot::dropped_rows`와 같은 꼴). 공개 필드는 이 골격의 다섯이 전부다: 구현 꾸러미 A는 필드를 더하지 않는다(뷰의 시험이 스냅샷을 구조체 식으로 짓는다).
+- **카드의 글.** 동작의 제목은 두 언어의 짝이다. 팔레트에 같은 일의 명령이 있으면 그 제목이다. 아래 표는 계약이고, 글을 그리는 것은 뷰(`hbs_view_conversation`, 구현 꾸러미 V)다: 모델은 동작(`Operation`)만 지닌다.
 
   | 동작 | 제목 (English / 한국어) |
   |---|---|
@@ -96,25 +106,27 @@ impl Assist {
   | `list_profiles` | List DUT profiles / DUT 프로필 목록 |
   | `list_benches` | List bench files / 벤치 파일 목록 |
   | `open_folder` | Project: Open folder / 프로젝트: 폴더 열기 |
+  | `new_project` | Project: New project / 프로젝트: 새 프로젝트 |
+  | `open_example` | Open the example on the simulation bench / 시뮬레이션 벤치에서 예제 열기 |
   | `open_document` | File: Open file / 파일: 파일 열기 |
   | `new_test` | File: New test / 파일: 새 테스트 |
   | `save_document` | Tab: Save / 탭: 저장 |
   | `import_test` | Import test file / 테스트 파일 가져오기 |
   | `export_test` | Export test file / 테스트 파일 내보내기 |
   | `export_record` | Results: Export record / 결과: 기록 내보내기 |
-  | `install_pack` | Packs: Install from folder / 팩: 폴더에서 설치 |
   | `set_setting` | Settings: Set / 설정: 바꾸기 |
   | `choose_dut` | Workspace: Choose DUT profile / 작업공간: DUT 프로필 고르기 |
   | `choose_bench` | Workspace: Choose bench file / 작업공간: 벤치 파일 고르기 |
   | `choose_target` | Workspace: Choose target / 작업공간: 대상 고르기 |
-  | `open_example` | Open the example on the simulation bench / 시뮬레이션 벤치에서 예제 열기 |
   | `start_simulation` | Run: Start simulation run / 실행: 시뮬레이션 실행 시작 |
   | `debug_control` | Debug: Continue or step / 디버그: 계속 또는 step |
   | `set_breakpoint` | Debug: Breakpoint / 디버그: 중단점 |
   | `replay_plan` | Debug: Plan replay / 디버그: 계획 재생 |
+  | `bench_discover` | Bench: Discover / 벤치: 탐색 |
   | `bench_connect` | Bench: Connect / 벤치: 연결 |
   | `bench_preflight` | Bench: Run preflight / 벤치: 사전 점검 시작 |
   | `start_bench_run` | Run: Start bench run / 실행: 벤치 실행 시작 |
+  | `bench_close` | Bench: Close connection / 벤치: 연결 닫기 |
   | `stop_run` | Run: Stop / 실행: 정지 |
   | `pause_run` | Debug: Pause / 디버그: 일시 정지 |
   | `make_safe` | Bench: Make safe / 벤치: 안전 상태로 |

@@ -29,7 +29,7 @@ pub const RECORD_PAGE: usize = 64;
 /// The tests of one `get_record` page (3.1).
 pub const TEST_PAGE: usize = 32;
 /// The number of operations, the tools of `tools/list` (3).
-pub const TOOL_COUNT: usize = 33;
+pub const TOOL_COUNT: usize = 35;
 
 /// The grade of an operation (ADR 0045, judgment 2). The person-only actions have no
 /// operation and so no grade.
@@ -41,7 +41,8 @@ pub enum Grade {
     Change,
     /// 실행: as `Change`.
     Run,
-    /// 벤치: as `Change`; the arming dialog stays the person's.
+    /// 벤치: as `Change`; the arming dialog stays the person's, and every bench run waits for
+    /// the person's confirmation whatever the approval (4.3).
     Bench,
     /// 안전 쪽: no approval.
     SafeSide,
@@ -173,7 +174,19 @@ pub const OPERATIONS: [OperationSpec; TOOL_COUNT] = [
     spec!(
         "open_folder",
         Change,
-        "Change: open a folder as the project.",
+        "Change: open as the project a folder the person opened before in this app (a recent folder).",
+        waits
+    ),
+    spec!(
+        "new_project",
+        Change,
+        "Change: open the new project wizard with the folder, the project name and the DUT profile name filled in; the person completes it and creates the project.",
+        waits
+    ),
+    spec!(
+        "open_example",
+        Change,
+        "Change: create the example project in a new folder under the given folder and open it.",
         waits
     ),
     spec!(
@@ -197,25 +210,19 @@ pub const OPERATIONS: [OperationSpec; TOOL_COUNT] = [
     spec!(
         "import_test",
         Change,
-        "Change: convert a test CSV file into a .hbt file.",
+        "Change: convert a test CSV file into a new .hbt file proposed in the review; nothing is written until the person accepts it.",
         waits
     ),
     spec!(
         "export_test",
         Change,
-        "Change: convert a .hbt file into a test CSV file.",
+        "Change: convert a .hbt file of the project into a test CSV file; an existing file is never replaced.",
         waits
     ),
     spec!(
         "export_record",
         Change,
-        "Change: export a run record as JUnit XML, CSV or line CSV.",
-        waits
-    ),
-    spec!(
-        "install_pack",
-        Change,
-        "Change: install a pack from a folder; only the person enables it.",
+        "Change: export a run record as JUnit XML, CSV or line CSV; an existing file is never replaced.",
         waits
     ),
     spec!(
@@ -243,12 +250,6 @@ pub const OPERATIONS: [OperationSpec; TOOL_COUNT] = [
         waits
     ),
     spec!(
-        "open_example",
-        Change,
-        "Change: create the example project in a folder and open it.",
-        waits
-    ),
-    spec!(
         "start_simulation",
         Run,
         "Run: start a simulation run of a saved test file.",
@@ -273,6 +274,12 @@ pub const OPERATIONS: [OperationSpec; TOOL_COUNT] = [
         waits
     ),
     spec!(
+        "bench_discover",
+        Bench,
+        "Bench: discover what one driver finds on one of its transports; the addresses are shown to the person, not returned.",
+        waits
+    ),
+    spec!(
         "bench_connect",
         Bench,
         "Bench: connect the chosen bench.",
@@ -287,7 +294,13 @@ pub const OPERATIONS: [OperationSpec; TOOL_COUNT] = [
     spec!(
         "start_bench_run",
         Bench,
-        "Bench: start a bench run of a saved test file; when the bench is not armed, the person answers the arming dialog.",
+        "Bench: start a bench run of a saved test file; the person confirms every bench run, in the arming dialog when the bench is not armed.",
+        waits
+    ),
+    spec!(
+        "bench_close",
+        Bench,
+        "Bench: close the bench connection.",
         waits
     ),
     spec!(
@@ -346,13 +359,6 @@ pub enum RecordFormat {
     Lines,
 }
 
-/// `install_pack`'s `place`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InstallPlace {
-    Project,
-    User,
-}
-
 /// `set_setting`'s `key`: the look settings only (ADR 0045 B, 10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LookSetting {
@@ -386,8 +392,9 @@ pub enum DebugAction {
 }
 
 /// One operation with its typed arguments: what `tools/call` and `operate.request` carry
-/// (3, 6.4, 6.5). A path is the project-relative path as given, or the absolute path the
-/// table allows; the app checks it, this type does not.
+/// (3, 6.4, 6.5). A path is the project path as given, or the absolute path the table allows;
+/// the app checks it (3's paths: no path into a conversation folder, a project path stays in
+/// the project), this type does not.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Operation {
     GetState,
@@ -415,6 +422,16 @@ pub enum Operation {
     OpenFolder {
         path: String,
     },
+    /// The wizard's first two steps (3.2): the parent folder, the project name and the DUT
+    /// profile name. The person does the rest and presses [만들기].
+    NewProject {
+        folder: String,
+        project: String,
+        profile: String,
+    },
+    OpenExample {
+        folder: String,
+    },
     OpenDocument {
         path: String,
     },
@@ -437,10 +454,6 @@ pub enum Operation {
         format: RecordFormat,
         path: String,
     },
-    InstallPack {
-        folder: String,
-        place: InstallPlace,
-    },
     SetSetting {
         key: LookSetting,
         value: SettingInput,
@@ -453,9 +466,6 @@ pub enum Operation {
     },
     ChooseTarget {
         target: RunTargetChoice,
-    },
-    OpenExample {
-        folder: String,
     },
     StartSimulation(SimulationStart),
     DebugControl {
@@ -470,9 +480,15 @@ pub enum Operation {
         file: String,
         profile: Option<String>,
     },
+    /// A driver and one of its transports, as the registry names them (3.4).
+    BenchDiscover {
+        driver: String,
+        transport: String,
+    },
     BenchConnect,
     BenchPreflight,
     StartBenchRun(BenchStart),
+    BenchClose,
     StopRun,
     PauseRun,
     MakeSafe,
@@ -493,28 +509,30 @@ impl Operation {
             Operation::ListProfiles => 8,
             Operation::ListBenches => 9,
             Operation::OpenFolder { .. } => 10,
-            Operation::OpenDocument { .. } => 11,
-            Operation::NewTest { .. } => 12,
-            Operation::SaveDocument { .. } => 13,
-            Operation::ImportTest { .. } => 14,
-            Operation::ExportTest { .. } => 15,
-            Operation::ExportRecord { .. } => 16,
-            Operation::InstallPack { .. } => 17,
-            Operation::SetSetting { .. } => 18,
-            Operation::ChooseDut { .. } => 19,
-            Operation::ChooseBench { .. } => 20,
-            Operation::ChooseTarget { .. } => 21,
-            Operation::OpenExample { .. } => 22,
+            Operation::NewProject { .. } => 11,
+            Operation::OpenExample { .. } => 12,
+            Operation::OpenDocument { .. } => 13,
+            Operation::NewTest { .. } => 14,
+            Operation::SaveDocument { .. } => 15,
+            Operation::ImportTest { .. } => 16,
+            Operation::ExportTest { .. } => 17,
+            Operation::ExportRecord { .. } => 18,
+            Operation::SetSetting { .. } => 19,
+            Operation::ChooseDut { .. } => 20,
+            Operation::ChooseBench { .. } => 21,
+            Operation::ChooseTarget { .. } => 22,
             Operation::StartSimulation(_) => 23,
             Operation::DebugControl { .. } => 24,
             Operation::SetBreakpoint { .. } => 25,
             Operation::ReplayPlan { .. } => 26,
-            Operation::BenchConnect => 27,
-            Operation::BenchPreflight => 28,
-            Operation::StartBenchRun(_) => 29,
-            Operation::StopRun => 30,
-            Operation::PauseRun => 31,
-            Operation::MakeSafe => 32,
+            Operation::BenchDiscover { .. } => 27,
+            Operation::BenchConnect => 28,
+            Operation::BenchPreflight => 29,
+            Operation::StartBenchRun(_) => 30,
+            Operation::BenchClose => 31,
+            Operation::StopRun => 32,
+            Operation::PauseRun => 33,
+            Operation::MakeSafe => 34,
         }
     }
 
@@ -644,7 +662,61 @@ impl Outcome {
     pub fn is_error(&self) -> bool {
         !matches!(self, Outcome::Performed { .. })
     }
+
+    /// Which outcome this is.
+    pub fn kind(&self) -> OutcomeKind {
+        match self {
+            Outcome::Performed { .. } => OutcomeKind::Performed,
+            Outcome::Unavailable { .. } => OutcomeKind::Unavailable,
+            Outcome::Refused { .. } => OutcomeKind::Refused,
+            Outcome::CouldNotPerform { .. } => OutcomeKind::CouldNotPerform,
+            Outcome::Withdrawn { .. } => OutcomeKind::Withdrawn,
+        }
+    }
 }
+
+/// The spellings of `outcome` (6.4, 6.5). `ChannelClosed` is the server's own result once the
+/// channel has ended; the app never answers it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutcomeKind {
+    Performed,
+    Unavailable,
+    Refused,
+    CouldNotPerform,
+    Withdrawn,
+    ChannelClosed,
+}
+
+impl OutcomeKind {
+    /// The kinds in the order of 6.4, then the server's own.
+    pub const ALL: [OutcomeKind; 6] = [
+        OutcomeKind::Performed,
+        OutcomeKind::Unavailable,
+        OutcomeKind::Refused,
+        OutcomeKind::CouldNotPerform,
+        OutcomeKind::Withdrawn,
+        OutcomeKind::ChannelClosed,
+    ];
+
+    /// The spelling of `outcome`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            OutcomeKind::Performed => "performed",
+            OutcomeKind::Unavailable => "unavailable",
+            OutcomeKind::Refused => "refused",
+            OutcomeKind::CouldNotPerform => "could_not_perform",
+            OutcomeKind::Withdrawn => "withdrawn",
+            OutcomeKind::ChannelClosed => "channel_closed",
+        }
+    }
+}
+
+/// The server's greeting on the channel (6.4).
+pub const METHOD_HELLO: &str = "operate.hello";
+/// One operation the server passes on (6.4).
+pub const METHOD_REQUEST: &str = "operate.request";
+/// The notification that withdraws an earlier `operate.request` (6.4).
+pub const METHOD_WITHDRAW: &str = "operate.withdraw";
 
 /// The ticket file of one conversation (6.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -741,8 +813,152 @@ pub fn tool_result(_outcome: &Outcome) -> Result<RawJson, OperateError> {
 mod tests {
     use super::*;
 
-    /// The table and the variants agree, so `Operation::name` is the tool the table lists at
-    /// that place. Catches a variant mapped to another row and a name listed twice.
+    /// The tool name and the grade of every variant, written by hand from contract 59's table.
+    /// The match has no catch-all arm, so a variant added without its row here does not
+    /// compile.
+    fn by_hand(operation: &Operation) -> (&'static str, Grade) {
+        use Grade::{Bench, Change, Look, Run, SafeSide};
+        match operation {
+            Operation::GetState => ("get_state", Look),
+            Operation::ListTests { .. } => ("list_tests", Look),
+            Operation::GetDiagnostics { .. } => ("get_diagnostics", Look),
+            Operation::GetPlan { .. } => ("get_plan", Look),
+            Operation::GetRun => ("get_run", Look),
+            Operation::ListRecords { .. } => ("list_records", Look),
+            Operation::GetRecord { .. } => ("get_record", Look),
+            Operation::ListPacks => ("list_packs", Look),
+            Operation::ListProfiles => ("list_profiles", Look),
+            Operation::ListBenches => ("list_benches", Look),
+            Operation::OpenFolder { .. } => ("open_folder", Change),
+            Operation::NewProject { .. } => ("new_project", Change),
+            Operation::OpenExample { .. } => ("open_example", Change),
+            Operation::OpenDocument { .. } => ("open_document", Change),
+            Operation::NewTest { .. } => ("new_test", Change),
+            Operation::SaveDocument { .. } => ("save_document", Change),
+            Operation::ImportTest { .. } => ("import_test", Change),
+            Operation::ExportTest { .. } => ("export_test", Change),
+            Operation::ExportRecord { .. } => ("export_record", Change),
+            Operation::SetSetting { .. } => ("set_setting", Change),
+            Operation::ChooseDut { .. } => ("choose_dut", Change),
+            Operation::ChooseBench { .. } => ("choose_bench", Change),
+            Operation::ChooseTarget { .. } => ("choose_target", Change),
+            Operation::StartSimulation(_) => ("start_simulation", Run),
+            Operation::DebugControl { .. } => ("debug_control", Run),
+            Operation::SetBreakpoint { .. } => ("set_breakpoint", Run),
+            Operation::ReplayPlan { .. } => ("replay_plan", Run),
+            Operation::BenchDiscover { .. } => ("bench_discover", Bench),
+            Operation::BenchConnect => ("bench_connect", Bench),
+            Operation::BenchPreflight => ("bench_preflight", Bench),
+            Operation::StartBenchRun(_) => ("start_bench_run", Bench),
+            Operation::BenchClose => ("bench_close", Bench),
+            Operation::StopRun => ("stop_run", SafeSide),
+            Operation::PauseRun => ("pause_run", SafeSide),
+            Operation::MakeSafe => ("make_safe", SafeSide),
+        }
+    }
+
+    /// One value of every variant.
+    fn one_of_each() -> Vec<Operation> {
+        let file = || "tests/a.hbt".to_owned();
+        vec![
+            Operation::GetState,
+            Operation::ListTests { file: None },
+            Operation::GetDiagnostics { file: None },
+            Operation::GetPlan {
+                file: file(),
+                profile: None,
+            },
+            Operation::GetRun,
+            Operation::ListRecords { offset: None },
+            Operation::GetRecord {
+                id: "20261127T000000Z-1".into(),
+                offset: None,
+            },
+            Operation::ListPacks,
+            Operation::ListProfiles,
+            Operation::ListBenches,
+            Operation::OpenFolder {
+                path: "C:\\EXAMPLE".into(),
+            },
+            Operation::NewProject {
+                folder: "C:\\EXAMPLE".into(),
+                project: "bench_a".into(),
+                profile: "board_a".into(),
+            },
+            Operation::OpenExample {
+                folder: "C:\\EXAMPLE".into(),
+            },
+            Operation::OpenDocument { path: file() },
+            Operation::NewTest { path: file() },
+            Operation::SaveDocument { path: file() },
+            Operation::ImportTest {
+                source: "legacy/a.csv".into(),
+                target: file(),
+            },
+            Operation::ExportTest {
+                source: file(),
+                target: "out/a.csv".into(),
+            },
+            Operation::ExportRecord {
+                id: "20261127T000000Z-1".into(),
+                format: RecordFormat::Junit,
+                path: "out/a.xml".into(),
+            },
+            Operation::SetSetting {
+                key: LookSetting::Language,
+                value: SettingInput::Text("ko".into()),
+            },
+            Operation::ChooseDut {
+                profile: "board".into(),
+            },
+            Operation::ChooseBench {
+                bench: "desk1".into(),
+            },
+            Operation::ChooseTarget {
+                target: RunTargetChoice::Simulated,
+            },
+            Operation::StartSimulation(SimulationStart {
+                file: file(),
+                test: None,
+                tag: None,
+                profile: None,
+                debug: false,
+            }),
+            Operation::DebugControl {
+                action: DebugAction::StepOver,
+            },
+            Operation::SetBreakpoint {
+                file: file(),
+                line: 3,
+                on: true,
+            },
+            Operation::ReplayPlan {
+                file: file(),
+                profile: None,
+            },
+            Operation::BenchDiscover {
+                driver: "std".into(),
+                transport: "tcp".into(),
+            },
+            Operation::BenchConnect,
+            Operation::BenchPreflight,
+            Operation::StartBenchRun(BenchStart {
+                file: file(),
+                test: None,
+                tag: None,
+                debug: false,
+            }),
+            Operation::BenchClose,
+            Operation::StopRun,
+            Operation::PauseRun,
+            Operation::MakeSafe,
+        ]
+    }
+
+    /// The table, the variants and the hand mapping agree: every row has one variant, and every
+    /// variant's `name` and `grade` are its row's as written by hand. Catches two arms of
+    /// `Operation::index` swapped (any of the thirty-five), a row with no variant or two, a name
+    /// listed twice, and a description whose ending does not say the row's approval.
     #[test]
     fn every_row_is_one_operation_and_names_are_unique() {
         for (index, spec) in OPERATIONS.iter().enumerate() {
@@ -759,39 +975,14 @@ mod tests {
             };
             assert!(spec.description.ends_with(ending), "{}", spec.name);
         }
-        let samples = [
-            (Operation::GetState, "get_state", Grade::Look),
-            (Operation::ListBenches, "list_benches", Grade::Look),
-            (
-                Operation::OpenExample {
-                    folder: "C:\\EXAMPLE".into(),
-                },
-                "open_example",
-                Grade::Change,
-            ),
-            (
-                Operation::ReplayPlan {
-                    file: "tests/a.hbt".into(),
-                    profile: None,
-                },
-                "replay_plan",
-                Grade::Run,
-            ),
-            (
-                Operation::StartBenchRun(BenchStart {
-                    file: "tests/a.hbt".into(),
-                    test: None,
-                    tag: None,
-                    debug: false,
-                }),
-                "start_bench_run",
-                Grade::Bench,
-            ),
-            (Operation::MakeSafe, "make_safe", Grade::SafeSide),
-        ];
-        for (operation, name, grade) in samples {
-            assert_eq!(operation.name(), name);
-            assert_eq!(operation.grade(), grade);
+        let all = one_of_each();
+        let mut rows: Vec<usize> = all.iter().map(Operation::index).collect();
+        rows.sort_unstable();
+        assert_eq!(rows, (0..TOOL_COUNT).collect::<Vec<_>>());
+        for operation in &all {
+            let (name, grade) = by_hand(operation);
+            assert_eq!(operation.name(), name, "{operation:?}");
+            assert_eq!(operation.grade(), grade, "{operation:?}");
         }
     }
 }

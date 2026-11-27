@@ -166,6 +166,33 @@ impl Assist {
     ) -> Result<(), operate::OperateError> {
         Err(operate::OperateError::NotInThisStage)
     }
+    /// Contract 59 (4.3): the person answered the window a waiting card waited for, so the
+    /// assembly goes on performing it (`수행 중` again).
+    pub fn card_resumes(
+        &mut self,
+        _card: u64,
+        _cx: &mut Context<Self>,
+    ) -> Result<(), operate::OperateError> {
+        Err(operate::OperateError::NotInThisStage)
+    }
+    /// Contract 59 (4.1): the person takes an operation off the conversation's allowed list;
+    /// its next card waits for approval again.
+    pub fn revoke_allowed(
+        &mut self,
+        _operation: &str,
+        _cx: &mut Context<Self>,
+    ) -> Result<(), operate::OperateError> {
+        Err(operate::OperateError::NotInThisStage)
+    }
+    /// Contract 59 (4.4): a new file an operation proposes in the review (`import_test`).
+    /// Nothing is written until the person accepts it there.
+    pub fn propose_new_file(
+        &mut self,
+        _proposal: operate::NewFileProposal,
+        _cx: &mut Context<Self>,
+    ) -> Result<(), operate::OperateError> {
+        Err(operate::OperateError::NotInThisStage)
+    }
     /// Contract 59 (6.4): the assembly's outcome of a performed card, answered on the channel.
     pub fn finish_operation(
         &mut self,

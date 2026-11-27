@@ -31,7 +31,9 @@ pub enum ChannelEnd {
     Closed,
     /// The greeting's secret was not the ticket's (`ticket_refused`): the app closed the pipe.
     TicketRefused,
-    /// A line that is not this contract's message, as received (bounded excerpt).
+    /// The first message was refused for its form (6.3: `hello_required` before a greeting,
+    /// `protocol_unsupported` for another protocol; the app closed the pipe), or a later line is
+    /// not this contract's message (a bounded excerpt as received).
     Protocol(String),
     /// The pipe failed: the system's text.
     Io(String),

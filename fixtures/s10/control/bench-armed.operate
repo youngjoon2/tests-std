@@ -1,0 +1,37 @@
+hbs-operate 1 contract 59: bench runs an AI operation starts on a bench the person armed before; setting 11 is on, yet every bench run waits for the person's confirmation of that run: the person confirms one and cancels the next
+! setting 11 on
+# settings.toml holds agent_operations_without_approval = true. Greeting and handshake as in look.operate.
+# The person connected and armed the bench desk1 for a run of their own, which ended; the bench stays armed (design 7).
+p> {"jsonrpc":"2.0","id":"op:1","method":"operate.hello","params":{"protocol":1,"secret":"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff","server":{"name":"hbs_control_mcp","version":"*"}}}
+p< {"jsonrpc":"2.0","id":"op:1","result":{"protocol":1}}
+! channel open
+a> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"example-agent","version":"0.0.0"}}}
+a< {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"hbs_control_mcp","version":"*"},"instructions":"Operates the running hbstudio app for this conversation, the same way the person does. Change, run and bench operations wait for the person's approval unless the person turned approval off. The person confirms every bench run; arming, accepting reviewed changes and creating a project stay with the person."}}
+a> {"jsonrpc":"2.0","method":"notifications/initialized"}
+! bench desk1 무장됨
+! turn 1 started
+a> {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"start_bench_run","arguments":{"file":"welcome.hbt"}}}
+p> {"jsonrpc":"2.0","id":"op:2","method":"operate.request","params":{"operation":"start_bench_run","arguments":{"file":"welcome.hbt"}}}
+! card 1 가용성 확인 중
+! card 1 수행 중 · 승인 없이 진행
+! dialog bench run confirmation for card 1: the bench desk1 (무장됨), the DUT profile board, welcome.hbt, all its tests, the conversation's agent Claude; [시작] and [취소]; no tool answers it
+! card 1 벤치 실행 확인 기다림 · 승인 없이 진행
+! person confirm bench run
+! card 1 수행 중 · 승인 없이 진행
+! engine run.start of welcome.hbt with target bench, the bench session and requested_by {"by":"agent","agent":"claude","approval":"without_approval"}
+! engine started
+! card 1 수행함 · 승인 없이 진행
+p< {"jsonrpc":"2.0","id":"op:2","result":{"outcome":"performed","card":1,"approval":"without_approval","facts":{"engine_run":"*","record":"*","target":"bench","debug":false,"arming":"confirmed_by_person"}}}
+a< {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"outcome\":\"performed\",\"card\":1,\"approval\":\"without_approval\",\"facts\":{\"engine_run\":\"*\",\"record\":\"*\",\"target\":\"bench\",\"debug\":false,\"arming\":\"confirmed_by_person\"}}"}],"isError":false}}
+! engine finished; the bench stays armed
+a> {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"start_bench_run","arguments":{"file":"welcome.hbt"}}}
+p> {"jsonrpc":"2.0","id":"op:3","method":"operate.request","params":{"operation":"start_bench_run","arguments":{"file":"welcome.hbt"}}}
+! card 2 가용성 확인 중
+! card 2 수행 중 · 승인 없이 진행
+! dialog bench run confirmation for card 2, as for card 1
+! card 2 벤치 실행 확인 기다림 · 승인 없이 진행
+! person cancel bench run
+! card 2 수행하지 못함(벤치 실행 확인 취소) · 승인 없이 진행
+p< {"jsonrpc":"2.0","id":"op:3","result":{"outcome":"could_not_perform","card":2,"approval":"without_approval","reason":{"en":"Bench run confirmation cancelled","ko":"벤치 실행 확인 취소"}}}
+a< {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"outcome\":\"could_not_perform\",\"card\":2,\"approval\":\"without_approval\",\"reason\":{\"en\":\"Bench run confirmation cancelled\",\"ko\":\"벤치 실행 확인 취소\"}}"}],"isError":true}}
+! turn 1 ended

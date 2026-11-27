@@ -175,4 +175,5 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 - **없음.** 멤버가 없는 기록에는 이 행이 없다. AI 조작이 시작하지 않은 실행이다(계약 59의 8절). `시작 · 사람`이나 `시작 · 명령줄`로 짓지 않는다.
 - **모르는 철자.** `Unrecognized(원문)`은 `시작 · 이 버전이 모르는 값 <원문>`이다(FB-2).
 - 내보내기의 바이트는 그대로다(JUnit, CSV, 줄 단위 CSV에 시작한 쪽은 없다).
-- 본문은 계획의 꾸러미 V가 쓴다(이 크레이트의 표면은 지금 그대로다). 시험: 손 기준 `fixtures/s10/control/agent-started.run.jsonl`의 행과 멤버 없는 기록에 행이 없음.
+- **내보내기 판단의 나눔.** AI의 `export_record`는 `id`로 기록을 고른다(계약 59의 3.2절). 내보내기의 가용성(`action_reason`의 `ExportJunit`, `ExportCsv`, `ExportLines` 갈래: 고른 기록, 기록 미완)은 지금 고른 기록에 묶인 `ResultsView`의 메서드다. 그 판단을 기록 하나를 받는 함수로 나눠 `action_reason`과 조립의 조작이 함께 부른다(둘째 판단을 짓지 않는다).
+- 본문은 계획의 꾸러미 R이 쓴다(이 크레이트의 표면은 지금 그대로다). 시험: 손 기준 `fixtures/s10/control/agent-started.run.jsonl`의 행과 멤버 없는 기록에 행이 없음, 나눈 판단이 결과 보기의 단추와 같은 이유를 줌.

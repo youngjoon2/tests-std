@@ -1,6 +1,6 @@
 # 아키텍처 개요
 
-hbstudio 구조에서 모든 꾸러미가 지켜야 하는 것만 한 장에 적는다: 하나뿐인 경로, 계층, 의존 규칙 일곱(DR-1~DR-7), 불변식(I1~I15). 크레이트별 책임과 이유는 [설계 11장](../design/11-modules.md)에 있고 여기서 되풀이하지 않는다. 이 문서는 주도 세션이 고친다.
+hbstudio 구조에서 모든 꾸러미가 지켜야 하는 것만 한 장에 적는다: 하나뿐인 경로, 계층, 의존 규칙 여덟(DR-1~DR-8), 불변식(I1~I15). 크레이트별 책임과 이유는 [설계 11장](../design/11-modules.md)에 있고 여기서 되풀이하지 않는다. 이 문서는 주도 세션이 고친다.
 
 ## 1. 경로는 하나다
 
@@ -23,6 +23,7 @@ hbstudio 구조에서 모든 꾸러미가 지켜야 하는 것만 한 장에 적
 - 엔진은 일어난 일을 기록(`run.jsonl`)으로 쓴다. 결과는 기록의 투영이다(`hbs_record`, `hbs_run_store`).
 - 프로세스는 셋으로 나뉜다. GUI(`hbstudio.exe`)는 엔진(`hbs.exe engine`)을 stdio 제어 통로로 부린다. 엔진은 어댑터를 장비 프로토콜(줄 단위 JSON-RPC, stdio)로 부린다. GUI는 장비에 닿지 않는다([설계 7장](../design/07-engine.md)).
 - 같은 엔진 실행 파일이 CI 실행기다. GUI와 엔진은 같은 바이트로 각자 계획을 만들고 입력 다이제스트를 견준다.
+- AI 에이전트가 시키는 앱의 조작은 새 경로가 아니다. 에이전트가 띄우는 조작 서버(`hbs_control_mcp`)는 대화의 이름 있는 파이프로 GUI에 닿을 뿐이고, GUI가 사람의 명령과 같은 길로 위의 경로를 탄다([ADR 0045](../adr/0045-ai-agent-operates-the-app.md), 계약 59).
 
 ## 2. 계층
 
@@ -31,7 +32,7 @@ hbstudio 구조에서 모든 꾸러미가 지켜야 하는 것만 한 장에 적
 | 계층 | 정의 | 크레이트 |
 |---|---|---|
 | 순수 | 외부 크레이트, IO, 시계, 스레드가 없다. 입력이 같으면 결과가 같다 | `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`, `hbs_plan`, `hbs_engine`, `hbs_record`, `hbs_sim`, `hbs_debug` |
-| IO | 파일, 프로세스, 프로토콜, 통신을 다룬다. gpui를 쓰지 않는다 | `hbs_rpc`, `hbs_wire`, `hbs_files`, `hbs_run_store`, `hbs_machine_store`, `hbs_link`, `hbs_engine_client`, `hbs_adapter`, `hbs_transport`, `hbs_agent`, `hbs_knowledge_mcp` |
+| IO | 파일, 프로세스, 프로토콜, 통신을 다룬다. gpui를 쓰지 않는다 | `hbs_rpc`, `hbs_wire`, `hbs_files`, `hbs_run_store`, `hbs_machine_store`, `hbs_link`, `hbs_engine_client`, `hbs_adapter`, `hbs_transport`, `hbs_agent`, `hbs_knowledge_mcp`, `hbs_control_mcp` |
 | 실행 파일(창 없음) | 엔진과 CLI, 시뮬레이터 호스트, 드라이버 | `hbs_cli`(`hbs.exe`), `hbs_simhost`(`hbs-sim.exe`), `hbs_driver_std`, `hbs_driver_gdb`, `hbs_driver_t32` |
 | 모델 | 화면이 쓰는 상태와 서비스. gpui를 쓰지만 그리지 않는다 | `hbs_workspace`, `hbs_station`, `hbs_runs`, `hbs_assist` |
 | UI | 그린다 | `hbs_ui`, `hbs_shell`, `hbs_view_*`, `hbstudio`(조립만) |
@@ -41,7 +42,7 @@ hbstudio 구조에서 모든 꾸러미가 지켜야 하는 것만 한 장에 적
 
 ## 3. 의존 규칙
 
-gate가 기계로 검사한다. gate가 보지 못하는 부분은 "확인" 칸에 검토로 적었다. "금지 API"는 `layers` 단계의 소스 훑기와 `clippy` 단계의 금지 목록이다([quality-rules.md](quality-rules.md)의 "확인 칸의 뜻"). 번호는 [설계 11장](../design/11-modules.md)의 의존 규칙 1~7과 같다.
+gate가 기계로 검사한다. gate가 보지 못하는 부분은 "확인" 칸에 검토로 적었다. "금지 API"는 `layers` 단계의 소스 훑기와 `clippy` 단계의 금지 목록이다([quality-rules.md](quality-rules.md)의 "확인 칸의 뜻"). 번호는 [설계 11장](../design/11-modules.md)의 의존 규칙 1~8과 같다.
 
 | ID | 규칙 | 확인 |
 |---|---|---|
@@ -52,6 +53,7 @@ gate가 기계로 검사한다. gate가 보지 못하는 부분은 "확인" 칸�
 | DR-5 | 전송 필드 이름은 `hbs_wire`에만 있다. 기준 대화록은 명세에서 손으로 쓴다. `hbs_testkit`의 상대 하나는 코덱 없이 원문 fixture 줄로 답한다 | gate(전송 필드 훑기): 목록에 적힌 이름만 본다. 전송 필드 목록은 `tools\policy\wire-fields.txt`와 `wire-keys.txt`에 있다. gate(계층): `hbs_testkit`이 `hbs_wire`에 닿지 않는다. 손으로 썼는지는 검토 |
 | DR-6 | `hbs_sim`과 `hbs_simhost`는 드라이버에 의존하지 않고, 쌍둥이 쪽은 기술 파일을 해석하지 않는다(ADR 0032의 O, P) | gate(계층): 드라이버 크레이트 어느 것에도 닿지 않는다. `hbs_bench`의 기술 파일·템플릿 파서 모듈에 닿지 않는 것은 `api` 규칙이 본다(S3-C0이 규칙을 둔다). `[sim]` 상대가 템플릿 해석을 함께 쓰는 한계는 ADR 0032의 P |
 | DR-7 | `hbs_knowledge_mcp`에는 프로세스 띄우기, 네트워크, 쓰기가 없다 | gate(금지 API): 소스 훑기(프로세스와 `hbs_rpc`의 띄우기 API, 네트워크, 나열한 파일 쓰기 API)와 공통의 프로세스 띄우기 clippy 목록. 이 크레이트만의 clippy 목록은 없다. gate(계층): `hbs_agent`, 모델, UI 크레이트에 닿지 않는다. 검토: 훑기가 이름을 대지 못하는 타입으로 하는 쓰기 |
+| DR-8 | `hbs_control_mcp`(AI 조작 통로)에는 프로세스 띄우기와 네트워크가 없고 `hbs_rpc`, `hbs_wire`에만 의존한다. 엔진, 장비, 에이전트, 모델, UI 크레이트에 닿지 않는다. 앱 쪽에서 그것을 쓰는 것은 `hbs_assist`뿐이고 조작은 조립이 사람의 명령과 같은 길로 한다([ADR 0045](../adr/0045-ai-agent-operates-the-app.md)) | gate(금지 API): `api` 규칙 `control-mcp`(`std::process`, `hbs_rpc`의 띄우기 API, `std::net`)와 공통의 spawn·ffi·device 규칙. gate(계층): 크레이트 행의 의존(`hbs_rpc`, `hbs_wire`, 시험의 `hbs_record`)과 `reach` 규칙(엔진, 장비, 에이전트, 지식 서버, 모델, UI 크레이트에 닿지 않음). 검토: 앱 쪽 끝이 판단하지 않고 옮기기만 하는지, 조작이 사람의 명령과 같은 가용성 함수를 지나는지 |
 
 보충:
 

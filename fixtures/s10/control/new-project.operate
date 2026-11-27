@@ -1,0 +1,36 @@
+hbs-operate 1 contract 59: new_project opens the new project wizard with its first two steps filled in; the person closes it once, then completes the roles and limits and presses [만들기]; the card waits for the wizard each time
+# Greeting and handshake as in look.operate. Setting 11 is off. No bench is connected and no run is in progress.
+p> {"jsonrpc":"2.0","id":"op:1","method":"operate.hello","params":{"protocol":1,"secret":"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff","server":{"name":"hbs_control_mcp","version":"*"}}}
+p< {"jsonrpc":"2.0","id":"op:1","result":{"protocol":1}}
+! channel open
+a> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"example-agent","version":"0.0.0"}}}
+a< {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"hbs_control_mcp","version":"*"},"instructions":"Operates the running hbstudio app for this conversation, the same way the person does. Change, run and bench operations wait for the person's approval unless the person turned approval off. The person confirms every bench run; arming, accepting reviewed changes and creating a project stay with the person."}}
+a> {"jsonrpc":"2.0","method":"notifications/initialized"}
+! turn 1 started
+a> {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"new_project","arguments":{"folder":"C:\\EXAMPLE\\projects","project":"bench_a","profile":"board_a"}}}
+p> {"jsonrpc":"2.0","id":"op:2","method":"operate.request","params":{"operation":"new_project","arguments":{"folder":"C:\\EXAMPLE\\projects","project":"bench_a","profile":"board_a"}}}
+! card 1 가용성 확인 중
+! card 1 허용 기다림
+! person allow 1
+! card 1 수행 중 · 허용됨
+! dialog new project wizard at step 1 with the folder C:\EXAMPLE\projects, the project name bench_a and the DUT profile name board_a filled in; no tool fills steps 3 and 4 or presses [만들기]
+! card 1 마법사 기다림 · 허용됨
+! person close wizard
+! card 1 수행하지 못함(마법사를 닫음) · 허용됨
+p< {"jsonrpc":"2.0","id":"op:2","result":{"outcome":"could_not_perform","card":1,"approval":"asked","reason":{"en":"Wizard closed","ko":"마법사를 닫음"}}}
+a< {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"outcome\":\"could_not_perform\",\"card\":1,\"approval\":\"asked\",\"reason\":{\"en\":\"Wizard closed\",\"ko\":\"마법사를 닫음\"}}"}],"isError":true}}
+a> {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"new_project","arguments":{"folder":"C:\\EXAMPLE\\projects","project":"bench_a","profile":"board_a"}}}
+p> {"jsonrpc":"2.0","id":"op:3","method":"operate.request","params":{"operation":"new_project","arguments":{"folder":"C:\\EXAMPLE\\projects","project":"bench_a","profile":"board_a"}}}
+! card 2 가용성 확인 중
+! card 2 허용 기다림
+! person allow 2
+! card 2 수행 중 · 허용됨
+! dialog new project wizard at step 1, filled in as for card 1
+! card 2 마법사 기다림 · 허용됨
+! person [다음] twice, adds the role psu of a supply type with its safe position, [다음], applies a limit of psu, [다음], [만들기]
+! wizard Created C:\EXAMPLE\projects\bench_a
+! card 2 수행함 · 허용됨
+p< {"jsonrpc":"2.0","id":"op:3","result":{"outcome":"performed","card":2,"approval":"asked","facts":{"project":{"name":"bench_a"},"profile":"board_a"}}}
+a< {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"outcome\":\"performed\",\"card\":2,\"approval\":\"asked\",\"facts\":{\"project\":{\"name\":\"bench_a\"},\"profile\":\"board_a\"}}"}],"isError":false}}
+! app opens C:\EXAMPLE\projects\bench_a as the project, as after the person's own wizard
+! turn 1 ended

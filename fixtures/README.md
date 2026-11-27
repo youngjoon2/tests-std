@@ -759,3 +759,21 @@ FX-MEAS2(판 2의 근거 줄이 팩의 그룹 명령 파일에 있을 때)가 �
 | `tests/ask.hbt` | UTF-8, LF | 테스트 셋: 버전을 묻고 답을 기다림, 두 번 묻고 두 번 답을 기다림, CAN 진단 요청과 응답 프레임. `board`에서 모두 통과, `mute`에서 답을 기다리는 창마다 실패 |
 | `duts/std_load.dut.toml`, `duts/std_load.sim.toml` | UTF-8, LF | FX-STD7: 역할 `main`(std `supply`) 하나의 프로필과, 전원이 켜지면 150 mA를 모는 모델(조건은 출력뿐) |
 | `tests/std_limit.hbt` | UTF-8, LF | FX-STD7: 테스트 셋: 1 A 제한에서 부하와 설정 전압(통과), 100 mA 제한에서 부하를 기대함(실패: 전류의 읽기 줄이 `0.1 A`), 100 mA 제한의 전압(값 없음, 그 읽기는 결과 모름이고 줄은 오류). std에는 `mode`가 없다 |
+
+## AI 조작의 폴더 (`fixtures/s10/`)
+
+7단계 뒤의 AI 조작 묶음(AIC, ADR 0045)이 쓰는 기준이다. 계약 꾸러미 AIC-C가 손으로 썼다.
+
+### s10/control (AIC-C, 계약 59)
+
+AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp.md`)의 9절이 원문이고, 파일마다 담는 경우와 그것을 보는 쪽(서버, 앱 쪽 끝과 모델, 조립)은 그 표에 있다. 모두 손으로 썼고 시험 대상 코덱이 낸 것을 옮기지 않았다(규칙 2).
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `ticket.json` | UTF-8, 한 줄과 LF, `ticket_version` 1 | 표: 판, 파이프 이름(`\\.\pipe\hbstudio-operate-` + 소문자 hex 32자), 비밀(소문자 hex 64자). 값은 눈에 띄는 가짜 무늬다 |
+| `*.operate`(열여덟) | 첫 줄 `hbs-operate 1 <설명>`, UTF-8, LF | 대화록: `a>`·`a<`(MCP), `p>`·`p<`(파이프)는 그 차례의 바이트, `!`는 앱 쪽의 사건과 카드의 상태(`! card <번호> <상태>[ · <승인>]`), `#`는 설명. 버전, 다이제스트, 실행 id, 시스템의 글 자리는 `*`. 경우: 조회와 도구 목록(`look`), 승인된 시뮬레이션(`allowed-simulation`), 거부(`refused`), 쓸 수 없음과 경로 거부(`unavailable`), 무장되지 않은 벤치(`bench-arming`), 무장된 세션의 벤치 실행 확인(`bench-armed`), 설정 11(`without-approval`), 늘 허용과 거둠(`kind-allowed`), 턴 취소(`turn-cancel`), 철회(`withdrawn`), 한 번에 하나(`busy`), 대화의 끝과 `channel_closed`(`channel-closed`), 새 프로젝트 마법사(`new-project`), 가져오기의 제안(`import-proposal`), 인증 거부(`ticket-refused`), 표를 읽지 못함(`ticket-unavailable`), 모르는 판(`protocol-unsupported`), 인사 전의 요청(`hello-required`) |
+| `agent-start.transcript` | `hbs-transcript 1 control` | AI가 시작한 시뮬레이션 실행의 엔진 대화록: `run.start`의 마지막 멤버 `requested_by` |
+| `agent-started.run.jsonl` | 머리의 `record` 4 | 머리에 `started_by`가 든 기록. `fixtures/s9/operator/answered.run.jsonl`의 머리에 멤버 하나를 손으로 더했고 본문은 그 파일과 바이트로 같다 |
+
+- 값: 경로는 가짜 `C:\EXAMPLE\…`, 에이전트 이름은 `example-agent`, 벤치는 `desk1`, 프로젝트는 `example`, `bench_a`다(규칙 6).
+- 읽는 시험: `hbs_control_mcp`의 `tests/control_mcp.rs`가 모든 파일의 꼴을 본다(JSON-RPC의 차례와 취소, 도구 목록이 `hbs_wire::operate::OPERATIONS`와 같음, 도구 결과의 글이 앱의 답과 같음, `! card` 줄이 상태·승인의 두 축이고 그 끝이 다음 답과 같음, 표와 인사의 비밀, 기록과 시작의 `started_by`). 서버·앱 쪽 끝·모델·조립의 바이트와 차례는 구현 꾸러미(AIC-C 계획의 W, M, A, R, P)가 이 파일로 본다.

@@ -1,19 +1,22 @@
 //! The form of the hand references of contract 59 (`fixtures/s10/control/`,
 //! `docs/interfaces/hbs_control_mcp.md` 9). These references are the contract's norm; the bytes
-//! the server and the app write are tested against them by the implementation packages M and P
-//! of the AIC-C plan. Here: the files are what the contract says they are, so a hand slip
+//! the server and the app write are tested against them by the implementation packages M, A and
+//! P of the AIC-C plan. Here: the files are what the contract says they are, so a hand slip
 //! (a line that is not a JSON-RPC message, a reply to no request, a tool list that is not the
-//! table, a tool result whose text is not the app's result) fails before anyone builds on it.
+//! table, a tool result whose text is not the app's result, a card line that says another thing
+//! than the answer) fails before anyone builds on it.
 
 use hbs_record::started_by::{AgentApproval, AgentName, StartedBy};
 use hbs_rpc::{Id, Message, MessageKind};
 use hbs_wire::knowledge::mcp::names;
 use hbs_wire::operate::{
-    OPERATIONS, PIPE_HEX_LEN, PIPE_PREFIX, SECRET_HEX_LEN, TICKET_VERSION, TOOL_COUNT,
+    Approval, METHOD_HELLO, METHOD_REQUEST, METHOD_WITHDRAW, OPERATIONS, OutcomeKind, PIPE_HEX_LEN,
+    PIPE_PREFIX, Refusal, SECRET_HEX_LEN, TICKET_VERSION, TOOL_COUNT,
 };
 use serde_json::{Map, Value};
 
-const OPERATE: [(&str, &str); 8] = [
+// One literal path per reference, so the gate sees which files this test reads.
+const OPERATE: [(&str, &str); 18] = [
     (
         "look",
         include_str!("../../../fixtures/s10/control/look.operate"),
@@ -35,22 +38,65 @@ const OPERATE: [(&str, &str); 8] = [
         include_str!("../../../fixtures/s10/control/bench-arming.operate"),
     ),
     (
+        "bench-armed",
+        include_str!("../../../fixtures/s10/control/bench-armed.operate"),
+    ),
+    (
         "without-approval",
         include_str!("../../../fixtures/s10/control/without-approval.operate"),
+    ),
+    (
+        "kind-allowed",
+        include_str!("../../../fixtures/s10/control/kind-allowed.operate"),
     ),
     (
         "turn-cancel",
         include_str!("../../../fixtures/s10/control/turn-cancel.operate"),
     ),
     (
+        "withdrawn",
+        include_str!("../../../fixtures/s10/control/withdrawn.operate"),
+    ),
+    (
+        "busy",
+        include_str!("../../../fixtures/s10/control/busy.operate"),
+    ),
+    (
+        "channel-closed",
+        include_str!("../../../fixtures/s10/control/channel-closed.operate"),
+    ),
+    (
+        "new-project",
+        include_str!("../../../fixtures/s10/control/new-project.operate"),
+    ),
+    (
+        "import-proposal",
+        include_str!("../../../fixtures/s10/control/import-proposal.operate"),
+    ),
+    (
         "ticket-refused",
         include_str!("../../../fixtures/s10/control/ticket-refused.operate"),
+    ),
+    (
+        "ticket-unavailable",
+        include_str!("../../../fixtures/s10/control/ticket-unavailable.operate"),
+    ),
+    (
+        "protocol-unsupported",
+        include_str!("../../../fixtures/s10/control/protocol-unsupported.operate"),
+    ),
+    (
+        "hello-required",
+        include_str!("../../../fixtures/s10/control/hello-required.operate"),
     ),
 ];
 const TICKET: &str = include_str!("../../../fixtures/s10/control/ticket.json");
 const AGENT_START: &str = include_str!("../../../fixtures/s10/control/agent-start.transcript");
 const AGENT_STARTED: &str = include_str!("../../../fixtures/s10/control/agent-started.run.jsonl");
 const ANSWERED: &str = include_str!("../../../fixtures/s9/operator/answered.run.jsonl");
+
+/// The MCP notification by which the agent cancels one of its requests.
+const CANCELLED: &str = "notifications/cancelled";
 
 /// One message line of an `hbs-operate 1` reference: its channel (`a` MCP, `p` the pipe), its
 /// direction (`>` toward the app side, `<` back) and the message.
@@ -101,15 +147,32 @@ fn json(text: &str) -> Value {
     serde_json::from_str(text).unwrap_or_else(|error| panic!("not JSON: {error}: {text}"))
 }
 
+fn params(message: &Message) -> Value {
+    json(message.field(names::PARAMS).map_or("null", |raw| raw.get()))
+}
+
+/// The JSON-RPC id a notification names in its params (`requestId`, `request`).
+fn named_id(value: &Value) -> Id {
+    match value {
+        Value::String(text) => Id::String(text.clone()),
+        Value::Number(number) => Id::Number(number.to_string()),
+        other => panic!("not an id: {other}"),
+    }
+}
+
 /// Every reference holds only JSON-RPC 2.0 lines in order: requests and notifications go
 /// toward the app side, every reply answers one earlier unanswered request of its own channel,
-/// ids are not reused, and every request is answered. Catches a reply line with a mistyped id,
-/// a reply on the wrong channel, a request sent twice and a request left without its answer.
+/// ids are not reused, and every request is answered, but for an MCP request the agent
+/// cancelled, which is never answered (6.5). A withdrawal names a pipe request the app has not
+/// answered yet. Catches a reply line with a mistyped id, a reply on the wrong channel, a
+/// request sent twice, a request left without its answer, a reply to a cancelled request and a
+/// withdrawal of nothing.
 #[test]
 fn every_operate_reference_is_json_rpc_in_order() {
     for (case, text) in OPERATE {
         let mut open: Vec<(char, Id)> = Vec::new();
         let mut seen: Vec<(char, Id)> = Vec::new();
+        let mut cancelled: Vec<Id> = Vec::new();
         for line in lines(case, text) {
             let number = line.number;
             match &line.message.kind {
@@ -123,11 +186,26 @@ fn every_operate_reference_is_json_rpc_in_order() {
                     seen.push(key.clone());
                     open.push(key);
                 }
-                MessageKind::Notification { .. } => {
+                MessageKind::Notification { method } => {
                     assert!(line.toward_app, "{case}:{number}: a notification back");
+                    let named = |member: &str| named_id(&params(&line.message)[member]);
+                    if line.channel == 'a' && method == CANCELLED {
+                        let key = ('a', named("requestId"));
+                        let at = open.iter().position(|request| *request == key);
+                        let at = at.unwrap_or_else(|| panic!("{case}:{number}: cancels nothing"));
+                        cancelled.push(open.remove(at).1);
+                    }
+                    if line.channel == 'p' && method == METHOD_WITHDRAW {
+                        let key = ('p', named("request"));
+                        assert!(open.contains(&key), "{case}:{number}: withdraws nothing");
+                    }
                 }
                 MessageKind::Response { id, .. } => {
                     assert!(!line.toward_app, "{case}:{number}: a reply toward the app");
+                    assert!(
+                        line.channel != 'a' || !cancelled.contains(id),
+                        "{case}:{number}: a reply to a cancelled request"
+                    );
                     let key = (line.channel, id.clone());
                     let at = open
                         .iter()
@@ -185,50 +263,289 @@ fn the_tools_listed_are_the_operation_table_in_its_order() {
     }
 }
 
-/// A tool result's text is the app's result as the app sent it, byte for byte, and the result
-/// is an error exactly when the outcome is not `performed` (6.5). Catches a reference whose MCP
-/// text says another card, outcome or fact than the pipe, and an `isError` that disagrees.
+/// The text and the members of a tool result, when the reply is a result with one text.
+fn tool_text(case: &str, line: &Line) -> Option<(String, Value)> {
+    let raw = line.message.field(names::RESULT)?;
+    let result = json(raw.get());
+    let content = result[names::CONTENT].as_array()?;
+    assert_eq!(content.len(), 1, "{case}:{}", line.number);
+    let shown = content[0][names::TEXT]
+        .as_str()
+        .unwrap_or_else(|| panic!("{case}:{}: no text", line.number));
+    Some((shown.to_owned(), result))
+}
+
+/// A tool result's text is the app's result to the pipe request that tool call became, byte for
+/// byte, and the result is an error exactly when the outcome is not `performed` (6.5). A tool
+/// call that became no pipe request is answered only by the server's own `channel_closed`, with
+/// its reason in both languages. Catches a reference whose MCP text says another card, outcome
+/// or fact than the pipe, an `isError` that disagrees, and a server-made result that is not the
+/// contract's.
 #[test]
 fn a_tool_results_text_is_the_apps_result_as_sent() {
     let mut compared = 0;
+    let mut closed = 0;
     for (case, text) in OPERATE {
-        let mut last_app_result: Option<String> = None;
+        let mut calling: Option<Id> = None;
+        let mut paired: Vec<(Id, Id)> = Vec::new();
+        let mut answered: Vec<(Id, String)> = Vec::new();
         for line in lines(case, text) {
             let number = line.number;
-            match (line.channel, line.toward_app) {
-                ('a', true) => last_app_result = None,
-                ('p', false) => {
-                    last_app_result = line
-                        .message
-                        .field(names::RESULT)
-                        .map(|raw| raw.get().to_owned());
+            match (&line.message.kind, line.channel, line.toward_app) {
+                (MessageKind::Request { id, method }, 'a', true) if method == names::TOOLS_CALL => {
+                    calling = Some(id.clone());
                 }
-                ('a', false) => {
-                    let Some(raw) = line.message.field(names::RESULT) else {
+                (MessageKind::Request { id, method }, 'p', true) if method == METHOD_REQUEST => {
+                    if let Some(call) = calling.take() {
+                        paired.push((call, id.clone()));
+                    }
+                }
+                (MessageKind::Response { id, .. }, 'p', false) => {
+                    if let Some(raw) = line.message.field(names::RESULT) {
+                        answered.push((id.clone(), raw.get().to_owned()));
+                    }
+                }
+                (MessageKind::Response { id, .. }, 'a', false) => {
+                    let Some((shown, result)) = tool_text(case, &line) else {
                         continue;
                     };
-                    let result = json(raw.get());
-                    let Some(content) = result[names::CONTENT].as_array() else {
-                        continue;
-                    };
-                    assert_eq!(content.len(), 1, "{case}:{number}");
-                    let shown = content[0][names::TEXT]
-                        .as_str()
-                        .unwrap_or_else(|| panic!("{case}:{number}: no text"));
-                    let sent = last_app_result
-                        .take()
-                        .unwrap_or_else(|| panic!("{case}:{number}: no app result"));
-                    assert_eq!(shown, sent, "{case}:{number}");
-                    let performed = json(shown)["outcome"].as_str() == Some("performed");
+                    let pipe = paired.iter().find(|(call, _)| call == id).map(|(_, p)| p);
                     let error = result["isError"].as_bool();
-                    assert_eq!(error, Some(!performed), "{case}:{number}");
-                    compared += 1;
+                    match pipe {
+                        Some(pipe) => {
+                            let sent = answered
+                                .iter()
+                                .find(|(request, _)| request == pipe)
+                                .map(|(_, raw)| raw.as_str())
+                                .unwrap_or_else(|| panic!("{case}:{number}: no app result"));
+                            assert_eq!(shown, sent, "{case}:{number}");
+                            let outcome = json(&shown)["outcome"].as_str().map(str::to_owned);
+                            let performed = outcome.as_deref() == Some("performed");
+                            assert_eq!(error, Some(!performed), "{case}:{number}");
+                            compared += 1;
+                        }
+                        None => {
+                            let made: Map<String, Value> = serde_json::from_str(&shown)
+                                .unwrap_or_else(|e| panic!("{case}:{number}: {e}"));
+                            let members: Vec<&str> = made.keys().map(String::as_str).collect();
+                            assert_eq!(members, ["outcome", "reason"], "{case}:{number}");
+                            let outcome = made["outcome"].as_str();
+                            assert_eq!(outcome, Some(OutcomeKind::ChannelClosed.as_str()));
+                            let reason = &made["reason"];
+                            assert_eq!(
+                                reason["en"].as_str(),
+                                Some("The operation channel of this conversation is closed")
+                            );
+                            assert_eq!(reason["ko"].as_str(), Some("이 대화의 조작 통로가 닫힘"));
+                            assert_eq!(error, Some(true), "{case}:{number}");
+                            closed += 1;
+                        }
+                    }
                 }
                 _ => {}
             }
         }
     }
-    assert_eq!(compared, 10, "the tool results of the references");
+    assert_eq!(compared, 23, "the tool results of the references");
+    assert_eq!(closed, 1, "the server's own results of the references");
+}
+
+/// The approval word of a card line and the spelling it stands for (`ux.md` 3, 「AI 조작의
+/// 낱말」: the "AI 조작 승인" axis).
+const APPROVALS: [(&str, Approval); 3] = [
+    ("허용됨", Approval::Asked),
+    ("늘 허용(이 대화)", Approval::KindAllowed),
+    ("승인 없이 진행", Approval::WithoutApproval),
+];
+/// The reason word of `거부됨(…)` and the `by` it stands for.
+const REFUSALS: [(&str, Refusal); 5] = [
+    ("사람", Refusal::Person),
+    ("턴 취소", Refusal::TurnCancelled),
+    ("진행 중인 턴 없음", Refusal::NoTurn),
+    ("앞 조작이 끝나지 않음", Refusal::Busy),
+    ("대화 닫힘", Refusal::ConversationClosed),
+];
+/// The states a card passes through before its end (the "AI 조작" axis), and whether the state
+/// carries the approval.
+const PASSING: [(&str, bool); 7] = [
+    ("가용성 확인 중", false),
+    ("허용 기다림", false),
+    ("수행 중", true),
+    ("무장 확인 기다림", true),
+    ("벤치 실행 확인 기다림", true),
+    ("실행 전 확인 기다림", true),
+    ("마법사 기다림", true),
+];
+
+/// The end a card line names: the outcome it stands for and the reason word inside `(…)`.
+fn end_of(state: &str) -> Option<(OutcomeKind, Option<&str>)> {
+    let inner = |head: &str| {
+        state
+            .strip_prefix(head)
+            .and_then(|rest| rest.strip_prefix('('))
+            .and_then(|rest| rest.strip_suffix(')'))
+    };
+    match state {
+        "수행함" => Some((OutcomeKind::Performed, None)),
+        "철회됨" => Some((OutcomeKind::Withdrawn, None)),
+        _ => [
+            ("수행하지 못함", OutcomeKind::CouldNotPerform),
+            ("쓸 수 없음", OutcomeKind::Unavailable),
+            ("거부됨", OutcomeKind::Refused),
+        ]
+        .into_iter()
+        .find_map(|(head, kind)| inner(head).map(|reason| (kind, Some(reason)))),
+    }
+}
+
+/// One card's line that ends it, waiting for the app's answer to say the same.
+struct Ending {
+    number: usize,
+    card: u64,
+    kind: OutcomeKind,
+    reason: Option<String>,
+    approval: Option<Approval>,
+}
+
+/// The answer after an ending card line says that card, that outcome, that reason (its Korean)
+/// and that approval.
+fn check_answer(case: &str, ending: &Ending, answer: &Value) {
+    let at = format!("{case}:{}", ending.number);
+    assert_eq!(answer["card"].as_u64(), Some(ending.card), "{at}");
+    assert_eq!(
+        answer["outcome"].as_str(),
+        Some(ending.kind.as_str()),
+        "{at}"
+    );
+    match ending.kind {
+        OutcomeKind::Unavailable | OutcomeKind::CouldNotPerform => {
+            let ko = answer["reason"]["ko"].as_str();
+            assert_eq!(ko, ending.reason.as_deref(), "{at}");
+        }
+        OutcomeKind::Refused => {
+            let by = REFUSALS
+                .iter()
+                .find(|(word, _)| Some(*word) == ending.reason.as_deref())
+                .map(|(_, by)| by.as_str());
+            assert!(by.is_some(), "{at}: not a refusal word");
+            assert_eq!(answer["by"].as_str(), by, "{at}");
+        }
+        _ => {}
+    }
+    if matches!(
+        ending.kind,
+        OutcomeKind::Performed | OutcomeKind::CouldNotPerform
+    ) {
+        let approval = ending.approval.unwrap_or(Approval::None);
+        assert_eq!(answer["approval"].as_str(), Some(approval.as_str()), "{at}");
+    } else {
+        assert!(
+            ending.approval.is_none(),
+            "{at}: an approval on {:?}",
+            ending.kind
+        );
+    }
+}
+
+/// Every `! card` line reads one way (9, F2 of the AIC-C review): `! card <n> <state>` and, for
+/// a state that carries it, ` · <approval>`; the states are the "AI 조작" axis, the approval
+/// the "AI 조작 승인" axis. A card is numbered in the order it first shows, starts at
+/// `가용성 확인 중` or ends at once (a refusal before any check), keeps its approval once it
+/// has one, shows nothing after its end, and its end is followed by the app's answer for that
+/// card saying the same outcome, reason and approval. Catches a card line with a word outside
+/// the axes, an approval on a state that has none, a card that skips its check, a card line
+/// after its end, and a card line that disagrees with the pipe.
+#[test]
+fn every_card_line_reads_one_way_and_says_what_the_app_answers() {
+    let mut ended_cards = 0;
+    for (case, text) in OPERATE {
+        let mut cards: Vec<(u64, bool, Option<Approval>)> = Vec::new();
+        let mut waiting: Option<Ending> = None;
+        for (index, line) in text.split_terminator('\n').enumerate() {
+            let number = index + 1;
+            if let Some(answer) = line.strip_prefix("p< ") {
+                let message = Message::parse(answer.as_bytes())
+                    .unwrap_or_else(|e| panic!("{case}:{number}: {e:?}"));
+                if let (Some(ending), Some(raw)) = (waiting.take(), message.field(names::RESULT)) {
+                    check_answer(case, &ending, &json(raw.get()));
+                    ended_cards += 1;
+                }
+                continue;
+            }
+            let Some(rest) = line.strip_prefix("! card ") else {
+                continue;
+            };
+            assert!(
+                waiting.is_none(),
+                "{case}:{number}: a card line before the answer"
+            );
+            let (card, said) = rest
+                .split_once(' ')
+                .unwrap_or_else(|| panic!("{case}:{number}: {line}"));
+            let card: u64 = card
+                .parse()
+                .unwrap_or_else(|_| panic!("{case}:{number}: card number {card}"));
+            let (state, approval) = match said.split_once(" · ") {
+                Some((state, word)) => {
+                    let approval = APPROVALS.iter().find(|(w, _)| *w == word);
+                    let approval = approval
+                        .unwrap_or_else(|| panic!("{case}:{number}: approval {word}"))
+                        .1;
+                    (state, Some(approval))
+                }
+                None => (said, None),
+            };
+            let known = cards.iter().position(|(n, _, _)| *n == card);
+            let at = match known {
+                Some(at) => at,
+                None => {
+                    let next = u64::try_from(cards.len() + 1).ok();
+                    assert_eq!(Some(card), next, "{case}:{number}: numbering");
+                    cards.push((card, false, None));
+                    let first_is_check = state == PASSING[0].0;
+                    assert!(
+                        first_is_check || end_of(state).is_some(),
+                        "{case}:{number}: a card starts at {state}"
+                    );
+                    cards.len() - 1
+                }
+            };
+            let (_, ended, kept) = &mut cards[at];
+            assert!(!*ended, "{case}:{number}: a card line after the card's end");
+            if kept.is_some() {
+                assert_eq!(approval, *kept, "{case}:{number}: the approval changed");
+            }
+            if approval.is_some() {
+                *kept = approval;
+            }
+            if let Some((_, carries)) = PASSING.iter().find(|(word, _)| *word == state) {
+                assert!(
+                    *carries || approval.is_none(),
+                    "{case}:{number}: an approval on {state}"
+                );
+                continue;
+            }
+            let (kind, reason) =
+                end_of(state).unwrap_or_else(|| panic!("{case}:{number}: state {state}"));
+            *ended = true;
+            waiting = Some(Ending {
+                number,
+                card,
+                kind,
+                reason: reason.map(str::to_owned),
+                approval,
+            });
+        }
+        assert!(
+            waiting.is_none(),
+            "{case}: a card's end without the app's answer"
+        );
+        assert!(
+            cards.iter().all(|(_, ended, _)| *ended),
+            "{case}: a card that never ends"
+        );
+    }
+    assert_eq!(ended_cards, 27, "the cards of the references");
 }
 
 fn hex(text: &str, digits: usize) -> bool {
@@ -239,9 +556,11 @@ fn hex(text: &str, digits: usize) -> bool {
 }
 
 /// The ticket holds, in order, the version, the pipe name and the secret of their forms (6.2),
-/// and every greeting of the references but `ticket-refused` carries that secret. Catches a
-/// ticket of another version, a pipe name outside the prefix, an upper-case or short secret, and
-/// a reference greeting with a secret the ticket does not hold.
+/// and every greeting of the references carries that secret but the one of `ticket-refused`.
+/// Two references have no greeting: the server that never reached a pipe and the client that
+/// asked first. Catches a ticket of another version, a pipe name outside the prefix, an
+/// upper-case or short secret, a reference greeting with a secret the ticket does not hold, and
+/// a reference that lost its greeting.
 #[test]
 fn the_ticket_is_a_version_a_pipe_name_and_a_secret() {
     let ticket: Map<String, Value> =
@@ -256,21 +575,24 @@ fn the_ticket_is_a_version_a_pipe_name_and_a_secret() {
     assert!(hex(random, PIPE_HEX_LEN), "{pipe}");
     let secret = values[2].as_str().unwrap_or_default();
     assert!(hex(secret, SECRET_HEX_LEN), "{secret}");
+    let mut without = Vec::new();
     for (case, text) in OPERATE {
-        let greeting = lines(case, text)
+        let first = lines(case, text)
             .into_iter()
-            .find(|line| line.channel == 'p' && line.toward_app)
-            .unwrap_or_else(|| panic!("{case}: no greeting"));
-        let params = json(
-            greeting
-                .message
-                .field(names::PARAMS)
-                .map_or("null", |raw| raw.get()),
-        );
+            .find(|line| line.channel == 'p' && line.toward_app);
+        let greeting = first.filter(|line| {
+            matches!(&line.message.kind, MessageKind::Request { method, .. } if method == METHOD_HELLO)
+        });
+        let Some(greeting) = greeting else {
+            without.push(case);
+            continue;
+        };
+        let params = params(&greeting.message);
         let sent = params["secret"].as_str().unwrap_or_default();
         assert!(hex(sent, SECRET_HEX_LEN), "{case}");
         assert_eq!(sent == secret, case != "ticket-refused", "{case}");
     }
+    assert_eq!(without, ["ticket-unavailable", "hello-required"]);
 }
 
 /// The record of an AI-started run is the answered record of FX-ASK2 with one header member
