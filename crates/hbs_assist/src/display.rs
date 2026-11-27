@@ -60,7 +60,8 @@ pub(super) fn stop(reason: &acp::StopReason) -> Caption {
         acp::StopReason::Unknown(_) => UNKNOWN,
     }
 }
-const MAX_ROWS: usize = 256;
+/// The history rows a conversation keeps; its operation cards keep the same bound.
+pub(crate) const MAX_ROWS: usize = 256;
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 impl ConversationSnapshot {
     pub(super) fn row(&mut self, caption: Caption, body: impl Into<SharedString>) {

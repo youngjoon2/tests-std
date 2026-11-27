@@ -11,7 +11,8 @@ pub use hbs_agent::{Attachment as CopyAttachment, DocumentResult};
 use hbs_agent::{
     Attachment, SessionPlaces,
     conversation::{
-        CloseReport, ControlFailure, Conversation, Open, OpenError, OpenFailure, Step, TurnReport,
+        CloseReport, ControlFailure, Conversation, Open, OpenControl, OpenError, OpenFailure, Step,
+        TurnReport,
     },
 };
 pub use hbs_wire::knowledge::Snapshot as Knowledge;
@@ -73,6 +74,7 @@ impl Peer {
             .try_send(request)
             .map_err(|e| Self::input_error(e.is_full()))
     }
+    /// Opens the conversation with the knowledge server only: it has no operation channel.
     pub fn start(
         ticket: LaunchTicket,
         line: Arc<Line>,
@@ -80,9 +82,66 @@ impl Peer {
         knowledge_program: PathBuf,
         knowledge: Knowledge,
     ) -> (Self, PeerEvents, BoxFuture<'static, ()>) {
+        Self::begin(ticket, line, root, knowledge_program, knowledge, None)
+    }
+
+    /// Contract 59 (6.1, 6.2): opens the conversation with the operation server
+    /// `operate_program` (`hbs_control_mcp.exe` beside the installed engine, as the assembly's
+    /// places name it) after the knowledge server. The peer makes the conversation's channel
+    /// (`hbs_control_mcp::host::Channel`: the pipe and the ticket) once the conversation's
+    /// folder is made, writes the ticket there through `Conversation::open_with_control` and
+    /// gives the channel to the model through the returned [`crate::operate::Link`]
+    /// ([`crate::Assist::attach_operations`]). When the server is not there or the channel or
+    /// its ticket cannot be made, the link says why (`AI 조작 · 쓸 수 없음(이유)`) and the
+    /// conversation opens with the knowledge server only; no other program stands in.
+    pub fn start_with_control(
+        ticket: LaunchTicket,
+        line: Arc<Line>,
+        root: PathBuf,
+        knowledge_program: PathBuf,
+        knowledge: Knowledge,
+        operate_program: PathBuf,
+    ) -> (
+        Self,
+        PeerEvents,
+        BoxFuture<'static, ()>,
+        crate::operate::Link,
+    ) {
+        let (link, operations) = crate::operate::Link::pair();
+        let (peer, events, work) = Self::begin(
+            ticket,
+            line,
+            root,
+            knowledge_program,
+            knowledge,
+            Some(Control {
+                program: operate_program,
+                link,
+            }),
+        );
+        (peer, events, work, operations)
+    }
+
+    fn begin(
+        ticket: LaunchTicket,
+        line: Arc<Line>,
+        root: PathBuf,
+        knowledge_program: PathBuf,
+        knowledge: Knowledge,
+        control: Option<Control>,
+    ) -> (Self, PeerEvents, BoxFuture<'static, ()>) {
         let (tx, rx) = mpsc::channel(8);
         let (output, events) = mpsc::channel(16);
-        let work = serve(line, root, knowledge_program, knowledge, rx, output).boxed();
+        let work = serve(
+            line,
+            root,
+            knowledge_program,
+            knowledge,
+            control,
+            rx,
+            output,
+        )
+        .boxed();
         (
             Self {
                 ticket,
@@ -92,6 +151,104 @@ impl Peer {
             work,
         )
     }
+}
+
+/// The operation server of a conversation and the link its channel goes through.
+struct Control {
+    program: PathBuf,
+    link: crate::operate::link::LinkSender,
+}
+
+/// Why the conversation has no operation channel, in the words of `ux.md` 3
+/// (`AI 조작 · 쓸 수 없음(이유)`): the server's file is not there.
+fn no_server(program: &std::path::Path) -> HostMessage {
+    let path = program.display().to_string();
+    HostMessage::render(|lang| {
+        hbs_schema::human_format!(lang, "No operation server {path}", "조작 서버 없음 {path}")
+    })
+}
+
+/// `통로를 만들지 못함: {시스템의 글}` (`ux.md` 3), with the system's text and what the opening
+/// left of the ticket.
+fn could_not_make(reasons: &[HostMessage]) -> HostMessage {
+    HostMessage::render(|lang| {
+        let text = reasons
+            .iter()
+            .map(|reason| reason.text(lang))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        hbs_schema::human_format!(
+            lang,
+            "Could not make the channel: {text}",
+            "통로를 만들지 못함: {text}"
+        )
+    })
+}
+
+/// Opens the conversation with the operation server, or without it when the server or the
+/// channel cannot be (contract 59, 6.1). The link gets the channel once the agent was started
+/// with the server; it gets nothing when the conversation itself did not open.
+async fn open_operating(
+    options: impl Fn() -> Open,
+    control: Control,
+    ticket_path: &std::path::Path,
+) -> Result<hbs_agent::conversation::Opening, OpenError> {
+    let Control { program, link } = control;
+    let made = hbs_control_mcp::host::Channel::open()
+        .map_err(|error| vec![system_text(crate::operate::link::system_text(&error))])
+        .and_then(|(channel, ticket)| {
+            // The channel's own ticket is of the form the codec writes; its refusal is told
+            // by its spelling.
+            ticket
+                .encode()
+                .map(|bytes| (channel, bytes))
+                .map_err(|cause| vec![system_text(format!("{cause:?}"))])
+        });
+    let (channel, bytes) = match made {
+        Ok(made) => made,
+        Err(reasons) => {
+            link.send(Err(could_not_make(&reasons)));
+            return Conversation::open(options()).await;
+        }
+    };
+    let opened = Conversation::open_with_control(
+        options(),
+        OpenControl {
+            executable: program.clone(),
+            ticket_path: ticket_path.to_owned(),
+            ticket: bytes,
+        },
+    )
+    .await;
+    match opened {
+        Ok(opening) => {
+            link.send(Ok(channel));
+            Ok(opening)
+        }
+        Err(OpenError {
+            cause: OpenFailure::Control(failure),
+            cleanup: report,
+        }) => {
+            let reason = match &failure {
+                ControlFailure::Executable(_) => no_server(&program),
+                ControlFailure::Ticket(error) => {
+                    let mut reasons = vec![workspace_error(error)];
+                    reasons.extend(cleanup(&report));
+                    could_not_make(&reasons)
+                }
+            };
+            // Its pipe is closed here: the conversation opens without it.
+            drop(channel);
+            link.send(Err(reason));
+            Conversation::open(options()).await
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// A text of the system or of a codec, the same in both languages (`ux.md` 1).
+fn system_text(text: String) -> HostMessage {
+    HostMessage::render(|_| text.clone())
 }
 type Rx = mpsc::Receiver<PeerCommand>;
 type Tx = mpsc::Sender<PeerEvent>;
@@ -219,6 +376,9 @@ fn cleanup(report: &CloseReport) -> Vec<HostMessage> {
         |e: &hbs_agent::CleanupError| workspace_error(&e.cause)
     );
     check!(report.snapshot, report.snapshot_path, workspace_error);
+    if let Some(ticket) = &report.ticket_path {
+        check!(report.ticket, ticket, workspace_error);
+    }
     errors
 }
 fn turn_error(error: hbs_agent::conversation::TurnStartError) -> HostMessage {
@@ -284,13 +444,6 @@ fn failed(error: OpenError, line: &Line) -> (bool, Vec<HostMessage>) {
         | OpenFailure::Control(ControlFailure::Executable(e) | ControlFailure::Ticket(e)) => {
             Some(workspace_error(e))
         }
-        // Contract 59: the skeleton's opening with the operation server (package A writes it).
-        OpenFailure::Control(ControlFailure::NotInThisStage) => {
-            Some(HostMessage::new(Caption::new(
-                "Operation server: not in this stage",
-                "조작 서버: 이 단계에 없음",
-            )))
-        }
         OpenFailure::SnapshotEncoding(_) => Some(HostMessage::new(Caption::new(
             "Could not encode the knowledge snapshot",
             "지식 스냅샷을 기록할 수 없음",
@@ -320,6 +473,7 @@ async fn serve(
     root: PathBuf,
     knowledge_program: PathBuf,
     knowledge: Knowledge,
+    control: Option<Control>,
     mut commands: Rx,
     mut events: Tx,
 ) {
@@ -338,7 +492,7 @@ async fn serve(
             return;
         }
     };
-    let options = Open {
+    let options = || Open {
         launch: acp::Launch {
             executable: line.executable.clone(),
             args: line.args.clone(),
@@ -346,12 +500,16 @@ async fn serve(
             workspace: places.edits.clone(),
             confirmation: Some(acp::LaunchConfirmation::UserConfirmedMcpInheritance),
         },
-        knowledge_executable: knowledge_program,
+        knowledge_executable: knowledge_program.clone(),
         snapshot_path: places.snapshot.clone(),
-        snapshot: knowledge,
+        snapshot: knowledge.clone(),
         meta: line.meta.clone(),
     };
-    let result = match Conversation::open(options).await {
+    let opened = match control {
+        None => Conversation::open(options()).await,
+        Some(control) => open_operating(options, control, &places.ticket).await,
+    };
+    let result = match opened {
         Err(e) => failed(e, &line),
         Ok(opening) => {
             let mut transport = opening.events.fuse();

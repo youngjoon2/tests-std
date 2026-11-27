@@ -32,27 +32,42 @@ impl Check {
         &self,
         attachment: &Attached,
         text: &TextDocument,
+        sites: Option<&mut Sites>,
+    ) -> Result<Assessment, ReviewRefusal> {
+        self.assess_at(
+            &attachment.base.path,
+            &attachment.base.text,
+            attachment.target.kind,
+            text,
+            sites,
+        )
+    }
+    /// The review's analysis of `text` in the place of `base` at `path`: the data checks, then
+    /// for a test or a DUT profile the plan of every test root before and after, its risks and
+    /// unresolved sites, and the raised lines into `sites`.
+    fn assess_at(
+        &self,
+        path: &Arc<Path>,
+        base: &TextDocument,
+        kind: ReviewKind,
+        text: &TextDocument,
         mut sites: Option<&mut Sites>,
     ) -> Result<Assessment, ReviewRefusal> {
-        let path = &attachment.base.path;
         let mut assessment = Assessment {
             unresolved: self
                 .context
-                .check_review_data(path, &attachment.base.text, text)
+                .check_review_data(path, base, text)
                 .map_err(|e| ReviewRefusal::Explained(e.label, e.raw))?,
             risks: vec![],
         };
-        if !matches!(
-            attachment.target.kind,
-            ReviewKind::Script | ReviewKind::DutProfile
-        ) {
+        if !matches!(kind, ReviewKind::Script | ReviewKind::DutProfile) {
             return Ok(assessment);
         }
         let digest = sites.as_ref().map(|_| hbs_assist::proposal::digest(text));
         for (root, source) in &self.roots {
             let (delta, files) = self
                 .context
-                .compare_inputs(root, source, path, &attachment.base.text, text)
+                .compare_inputs(root, source, path, base, text)
                 .map_err(|reason| {
                     ReviewRefusal::NoAnalysis(hbs_schema::language::LocalizedText::render(|lang| {
                         hbs_workspace::layer_reason_text_in(&reason, lang)
@@ -107,9 +122,7 @@ impl Check {
             assessment.risks.extend(found.risks);
             assessment.unresolved.extend(found.unresolved);
         }
-        if attachment.target.kind == ReviewKind::Script
-            && !self.roots.iter().any(|(p, _)| p == path)
-        {
+        if kind == ReviewKind::Script && !self.roots.iter().any(|(p, _)| p == path) {
             return Err(ReviewRefusal::Explained(
                 Caption::new("No current test input", "현재 테스트 입력 없음"),
                 path.display().to_string(),
@@ -130,6 +143,124 @@ impl Check {
         }
     }
 }
+/// A new file an AI operation proposes (contract 59, 4.4 (b)) where the review places it: the
+/// file `target` of the open project at `path`, its text against an empty base.
+struct NewFile {
+    card: u64,
+    target: SharedString,
+    path: Arc<Path>,
+    text: Arc<TextDocument>,
+}
+/// The empty document a new file is compared with.
+fn empty_base() -> TextDocument {
+    match TextDocument::parse(b"") {
+        Ok(document) => document,
+        Err(failure) => unreachable!("no bytes are not UTF-8: {failure:?}"),
+    }
+}
+/// `파일이 이미 있음 {경로}` with the target as given (contract 59, 4.4 (b)): why an accept
+/// writes nothing.
+fn exists_message(target: &SharedString) -> HostMessage {
+    let target = target.clone();
+    HostMessage::render(|lang| {
+        hbs_schema::human_format!(
+            lang,
+            "File already exists {}",
+            "파일이 이미 있음 {}",
+            target
+        )
+    })
+}
+/// `파일이 이미 있음` with the target as given (contract 59, 4.4 (b)): the note of a proposal
+/// whose file is there.
+fn exists_refusal(target: &str) -> ReviewRefusal {
+    ReviewRefusal::Explained(
+        Caption::new("File already exists", "파일이 이미 있음"),
+        target.to_owned(),
+    )
+}
+/// The review's analysis of a new file (contract 59, 4.4 (b)) by the function a review takes:
+/// nothing may be at its path; the file is one more test root of the plan, compared with an
+/// empty base, so every energizing or raised line is a new one. With `sites` the raised lines
+/// are collected for the next run's confirmation.
+fn assess_new(
+    context: ReviewContext,
+    file: &NewFile,
+    sites: Option<&mut Sites>,
+) -> Result<Assessment, ReviewRefusal> {
+    match std::fs::symlink_metadata(&file.path) {
+        Ok(_) => return Err(exists_refusal(&file.target)),
+        Err(found) if found.kind() == std::io::ErrorKind::NotFound => {}
+        Err(found) => {
+            return Err(ReviewRefusal::Explained(
+                Caption::new("Could not check the path", "경로를 확인하지 못함"),
+                format!("{} · {:?}", file.target, found.kind()),
+            ));
+        }
+    }
+    let mut check = Check::new(context)?;
+    let empty = Arc::new(empty_base());
+    check.roots.push((file.path.clone(), empty.clone()));
+    hbs_assist::proposal::assess_new_file(&file.text, |text| {
+        check.assess_at(&file.path, &empty, ReviewKind::Script, text, sites)
+    })
+}
+/// Whether a write failed because the target is there already: found at the compare, or made
+/// between the compare and the publish (`scenario_file::publish`, the base `Absent`).
+fn already_there(failure: &hbs_workspace::scenario_file::FileError) -> bool {
+    matches!(
+        failure,
+        hbs_workspace::scenario_file::FileError::Write(
+            hbs_workspace::SaveError::ChangedOnDisk { .. }
+                | hbs_workspace::SaveError::Io {
+                    step: hbs_workspace::SaveStep::Replace,
+                    failure: hbs_workspace::IoFailure {
+                        kind: std::io::ErrorKind::AlreadyExists,
+                        ..
+                    },
+                    leftover: None,
+                }
+        )
+    )
+}
+/// Accepting a new file (contract 59, 4.4 (b)): the review's analysis again, with its raised
+/// lines; a risk needs the person's own confirmation; then the file is written new, never over
+/// a file (one made meanwhile refuses the accept and keeps its bytes). The lines for the next
+/// run's confirmation come back.
+fn write_new(
+    context: ReviewContext,
+    file: &NewFile,
+    confirmed: bool,
+) -> Result<Option<ReviewedRunInput>, HostMessage> {
+    // A file made since the proposal: nothing is written over it.
+    if std::fs::symlink_metadata(&file.path).is_ok() {
+        return Err(exists_message(&file.target));
+    }
+    let mut sites = Sites::default();
+    let refused = |reason: ReviewRefusal| hbs_assist::refusal_message(&reason);
+    let assessment = assess_new(context, file, Some(&mut sites)).map_err(refused)?;
+    if !assessment.risks.is_empty() && !confirmed {
+        return Err(refused(ReviewRefusal::IndividualConfirmation));
+    }
+    let change =
+        reviewed_lines(&empty_base(), &file.text, sites, file.path.clone()).map_err(refused)?;
+    match hbs_workspace::scenario_file::publish(
+        &file.path,
+        hbs_workspace::scenario_file::Format::Hbt,
+        file.text.as_bytes(),
+    ) {
+        Ok(()) => Ok(change),
+        Err(failure) if already_there(&failure) => Err(exists_message(&file.target)),
+        Err(failure) => Err(HostMessage::render(|lang| failure.message(lang))),
+    }
+}
+/// The analysis could not be made: the row shows it as a review shows a row without analysis.
+fn no_analysis(message: HostMessage) -> ReviewRefusal {
+    ReviewRefusal::NoAnalysis(hbs_schema::language::LocalizedText::render(|lang| {
+        message.text(lang).to_owned()
+    }))
+}
+
 fn prepare(
     selected: &[Attached],
     report: CopyReport,
@@ -510,6 +641,127 @@ impl Assembly {
     fn review_changed_message() -> HostMessage {
         HostMessage::new(Caption::new("Review inputs changed", "검토 기준이 바뀜"))
     }
+    /// The new file of card `card` where the open project places it, or why it has no place.
+    fn new_file(&self, card: u64, cx: &App) -> Option<Result<NewFile, ReviewRefusal>> {
+        let review = self.models.assist.read(cx).review();
+        let row = review.new_files.iter().find(|f| f.card == card)?;
+        let state = self.models.project.read(cx).state();
+        let Some(root) = crate::assembly::folder_root(&state) else {
+            return Some(Err(ReviewRefusal::Explained(
+                Caption::new("No open folder", crate::commands::UNAVAILABLE_NO_FOLDER),
+                String::new(),
+            )));
+        };
+        let path = row
+            .target
+            .split('/')
+            .fold(root.to_path_buf(), |path, name| path.join(name));
+        Some(Ok(NewFile {
+            card,
+            target: row.target.clone(),
+            path: path.into(),
+            text: row.text.clone(),
+        }))
+    }
+    /// Contract 59 (4.4 (b)): analyses the new file of card `card` as a review is analysed,
+    /// off the foreground, and gives the analysis to the model (`AssistEvent::NewFileProposed`).
+    pub(super) fn review_new_file(&mut self, card: u64, cx: &mut Context<Self>) {
+        let model = self.models.assist.clone();
+        let file = match self.new_file(card, cx) {
+            None => return,
+            Some(Ok(file)) => file,
+            Some(Err(reason)) => {
+                model.update(cx, |m, cx| m.assess_new_file(card, Err(reason), cx));
+                return;
+            }
+        };
+        let context = match self.review_context(cx) {
+            Ok(context) => context,
+            Err(message) => {
+                model.update(cx, |m, cx| {
+                    m.assess_new_file(card, Err(no_analysis(message)), cx)
+                });
+                return;
+            }
+        };
+        let work = cx.background_spawn(async move { assess_new(context, &file, None) });
+        cx.spawn(async move |this, cx| {
+            let assessment = work.await;
+            // The assembly or its model is gone: no one to show the analysis.
+            let _ = this.update(cx, |s, cx| {
+                s.models
+                    .assist
+                    .update(cx, |m, cx| m.assess_new_file(card, assessment, cx))
+            });
+        })
+        .detach();
+    }
+    /// Writes the accepted new files `cards` (with the person's confirmation of each, for a
+    /// risky one) one after another off the foreground: a written file leaves the review, its
+    /// raised lines go to the next run's confirmation and its tab opens; a refusal is told.
+    /// Then, when `rows` is given, the review's other rows are accepted as "모두 수락" does.
+    fn accept_new_files(&mut self, cards: Vec<(u64, bool)>, rows: bool, cx: &mut Context<Self>) {
+        let context = match self.review_context(cx) {
+            Ok(context) => context,
+            Err(message) => {
+                self.host_chat_notice(message, cx);
+                return;
+            }
+        };
+        let mut files = Vec::new();
+        for (card, confirmed) in cards {
+            match self.new_file(card, cx) {
+                Some(Ok(file)) => files.push((file, confirmed)),
+                Some(Err(reason)) => {
+                    self.host_chat_notice(hbs_assist::refusal_message(&reason), cx)
+                }
+                None => {}
+            }
+        }
+        self.assist.editing = true;
+        let work = cx.background_spawn(async move {
+            files
+                .into_iter()
+                .map(|(file, confirmed)| {
+                    let written = write_new(context.clone(), &file, confirmed);
+                    (file, written)
+                })
+                .collect::<Vec<_>>()
+        });
+        cx.spawn(async move |this, cx| {
+            let written = work.await;
+            let _ = this.update(cx, |s, cx| {
+                s.assist.editing = false;
+                for (file, result) in written {
+                    match result {
+                        Ok(change) => {
+                            s.models
+                                .assist
+                                .update(cx, |m, cx| m.accepted_new_file(file.card, cx));
+                            if let Some(change) = change {
+                                s.models
+                                    .runs
+                                    .update(cx, |r, cx| r.note_reviewed(change, cx));
+                            }
+                            s.open_document(&file.path, hbs_workspace::NavTarget::Start, cx);
+                            if let Err(failure) = s.models.project.update(cx, |p, cx| p.rescan(cx))
+                            {
+                                s.error_notice(NoticeLevel::Warning, &failure, cx);
+                            }
+                        }
+                        Err(reason) => s.host_chat_notice(reason, cx),
+                    }
+                }
+                if rows {
+                    let basis = s.models.assist.read(cx).review();
+                    if basis.rows.iter().any(|r| r.selectable && !r.individual) {
+                        s.accept_rows(&ReviewAction::AcceptAll { basis }, cx);
+                    }
+                }
+            });
+        })
+        .detach();
+    }
     pub(super) fn review_action(&mut self, action: &ReviewAction, cx: &mut Context<Self>) {
         if self.assist.editing {
             return;
@@ -520,6 +772,36 @@ impl Assembly {
         if !Arc::ptr_eq(&basis, &self.models.assist.read(cx).review()) {
             return;
         }
+        // A new file's row (contract 59, 4.4 (b)) after the rows; "모두 수락" takes the new files
+        // that need no confirmation of their own first, then the rows.
+        match action {
+            ReviewAction::Accept { row, confirmed, .. } if *row >= basis.rows.len() => {
+                if let Some(file) = basis.new_files.get(row - basis.rows.len()) {
+                    self.accept_new_files(vec![(file.card, *confirmed)], false, cx);
+                }
+                return;
+            }
+            ReviewAction::AcceptAll { .. } => {
+                let eligible: Vec<_> = basis
+                    .new_files
+                    .iter()
+                    .filter(|f| f.selectable && !f.individual)
+                    .map(|f| (f.card, false))
+                    .collect();
+                if !eligible.is_empty() {
+                    self.accept_new_files(eligible, true, cx);
+                    return;
+                }
+            }
+            ReviewAction::Accept { .. } => {}
+        }
+        self.accept_rows(action, cx);
+    }
+    /// The accept of the review's rows (fragments of the attached documents).
+    fn accept_rows(&mut self, action: &ReviewAction, cx: &mut Context<Self>) {
+        let basis = match action {
+            ReviewAction::Accept { basis, .. } | ReviewAction::AcceptAll { basis } => basis.clone(),
+        };
         let context = match self.review_context(cx) {
             Ok(v) => v,
             Err(e) => {

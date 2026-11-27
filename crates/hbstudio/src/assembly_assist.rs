@@ -339,10 +339,11 @@ impl Assembly {
         // accepted or a rejected fragment (FX-AI2).
         subs.push(cx.subscribe(
             &self.models.assist,
-            |s, _, event: &hbs_assist::AssistEvent, cx| {
-                if matches!(event, hbs_assist::AssistEvent::ReviewChanged) {
-                    s.refresh_chips(cx);
-                }
+            |s, _, event: &hbs_assist::AssistEvent, cx| match event {
+                hbs_assist::AssistEvent::ReviewChanged => s.refresh_chips(cx),
+                // Contract 59 (4.4 (b)): a new file is analysed as a review is.
+                hbs_assist::AssistEvent::NewFileProposed { card } => s.review_new_file(*card, cx),
+                hbs_assist::AssistEvent::ConversationChanged => {}
             },
         ));
         self.update_agent_paths(cx);
@@ -1741,10 +1742,6 @@ mod copy_name_tests {
 fn operate_refusal(error: hbs_assist::operate::OperateError) -> HostMessage {
     use hbs_assist::operate::OperateError;
     match error {
-        OperateError::NotInThisStage => HostMessage::new(Caption::new(
-            "AI operation: not in this stage",
-            "AI 조작: 이 단계에 없음",
-        )),
         OperateError::UnknownCard(card) => HostMessage::render(|lang| {
             hbs_schema::human_format!(lang, "No operation card {card}", "조작 카드 {card} 없음")
         }),
@@ -1762,6 +1759,24 @@ fn operate_refusal(error: hbs_assist::operate::OperateError) -> HostMessage {
                 "이 대화에서 늘 허용하지 않은 동작: {operation}"
             )
         }),
+        // Contract 59 (4.4): the refusals of a new file's proposal.
+        OperateError::NotProjectPath(path) => HostMessage::render(|lang| {
+            hbs_schema::human_format!(
+                lang,
+                "Path outside the project {path}",
+                "프로젝트 밖의 경로 {path}"
+            )
+        }),
+        OperateError::NotATestFile(path) => HostMessage::render(|lang| {
+            hbs_schema::human_format!(lang, "Not a test file {path}", "테스트 파일이 아님 {path}")
+        }),
+        OperateError::AlreadyProposed(path) => HostMessage::render(|lang| {
+            hbs_schema::human_format!(
+                lang,
+                "New file already proposed {path}",
+                "이미 제안된 새 파일 {path}"
+            )
+        }),
     }
 }
 
@@ -1773,11 +1788,14 @@ mod operation_answer_tests {
     use hbs_assist::operate::{CardAnswer, Operation};
     use hbs_workspace::AppFolders;
 
-    /// Package AIC-V (fix round 1, V1): the panel's answer on an operation card and its
-    /// [거두기] reach the model's `answer_card` and `revoke_allowed`, and what the model says
-    /// back (its skeleton's `NotInThisStage` until package AIC-A) is told to the person in both
-    /// languages, as the conversation's other refusals are. Catches an arm that drops the action
-    /// (nothing reaches the model, nothing is said) and a refusal told in one language only.
+    /// Package AIC-V (fix round 1, V1) and AIC-A (fix round 1, A1): the panel's answer on an
+    /// operation card and its [거두기] reach the model's `answer_card` and `revoke_allowed`, and
+    /// what the model says back is told to the person in both languages, as the conversation's
+    /// other refusals are. With no conversation the answer is the model's `UnknownCard` and the
+    /// revoke its `NotAllowed`, two different words, so each arm is told by its own method's
+    /// answer. Catches an arm that drops the action (nothing reaches the model, nothing is said),
+    /// the two arms swapped or sent to one method (the words of the other), and a refusal told in
+    /// one language only.
     #[gpui::test]
     fn an_operation_answer_and_a_revoke_reach_the_model_and_its_refusal_is_told(
         cx: &mut TestAppContext,
@@ -1829,11 +1847,19 @@ mod operation_answer_tests {
             panel.update(cx, |_, cx| cx.emit(action));
             cx.run_until_parked();
         }
-        let told = (
-            "AI operation: not in this stage".to_owned(),
-            "AI 조작: 이 단계에 없음".to_owned(),
+        assert_eq!(
+            notices(cx),
+            [
+                (
+                    "No operation card 1".to_owned(),
+                    "조작 카드 1 없음".to_owned()
+                ),
+                (
+                    "Not always allowed in this conversation: save_document".to_owned(),
+                    "이 대화에서 늘 허용하지 않은 동작: save_document".to_owned(),
+                ),
+            ]
         );
-        assert_eq!(notices(cx), [told.clone(), told]);
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

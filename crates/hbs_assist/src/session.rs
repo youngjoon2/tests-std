@@ -62,6 +62,9 @@ impl Assist {
         true
     }
     pub fn unavailable(&mut self, reason: HostMessage, cx: &mut Context<Self>) {
+        // The conversation ends: its open operation card is refused and its channel closed
+        // (contract 59, 5).
+        self.close_operations(cx);
         self.session = None;
         self.turn = None;
         Arc::make_mut(&mut self.conversation).permissions = Arc::default();
@@ -78,11 +81,16 @@ impl Assist {
         }
     }
     pub fn closing(&mut self, cx: &mut Context<Self>) {
+        // The person closes the conversation: the cards and the channel end before the agent
+        // (contract 59, 5; `channel-closed.operate`).
+        self.close_operations(cx);
         self.turn = None;
         Arc::make_mut(&mut self.conversation).permissions = Arc::default();
         self.phase(Phase::Closing, cx);
     }
     pub fn close(&mut self, cx: &mut Context<Self>) {
+        self.close_operations(cx);
+        self.clear_operations(cx);
         self.session = None;
         self.turn = None;
         self.conversation = Arc::new(ConversationSnapshot::closed());
@@ -97,8 +105,8 @@ impl Assist {
         }
         let turn = Turn(Arc::new(()));
         self.turn = Some(turn.clone());
-        self.review = Arc::default();
-        cx.emit(AssistEvent::ReviewChanged);
+        // The new files AI operations proposed stay: no copy carries them (contract 59, 4.4).
+        self.set_review(ReviewSnapshot::default(), cx);
         let snapshot = Arc::make_mut(&mut self.conversation);
         snapshot.message_turn = snapshot.message_turn.saturating_add(1);
         snapshot.row(USER, text);
@@ -122,6 +130,9 @@ impl Assist {
         snapshot.row(CANCEL_REQUESTED, "");
         snapshot.permissions = Arc::default();
         self.phase(Phase::Cancelling(agent), cx);
+        // The turn's operation that has not performed is refused (contract 59, 5).
+        let turn = self.conversation.turns();
+        self.cancel_operations(turn, cx);
         true
     }
     pub fn finish_turn(
@@ -138,6 +149,9 @@ impl Assist {
         };
         let caption = stop(reason);
         self.turn = None;
+        // The turn's operation that has not begun to perform is refused (contract 59, 5).
+        let number = self.conversation.turns();
+        self.end_turn_operations(number, cx);
         let snapshot = Arc::make_mut(&mut self.conversation);
         snapshot.permissions = Arc::default();
         snapshot.row(caption, reason.as_str().to_owned());
@@ -325,6 +339,8 @@ impl Assist {
             _ => return,
         };
         self.turn = None;
+        let number = self.conversation.turns();
+        self.end_turn_operations(number, cx);
         Arc::make_mut(&mut self.conversation).permissions = Arc::default();
         self.host_note(Caption::new("Turn failed", "턴 실패"), why, cx);
         self.phase(Phase::Ready(agent), cx);
@@ -338,9 +354,7 @@ impl Assist {
         if !Arc::ptr_eq(&self.review, shown) {
             return false;
         }
-        self.review = Arc::new(review);
-        cx.emit(AssistEvent::ReviewChanged);
-        cx.notify();
+        self.set_review(review, cx);
         true
     }
 }

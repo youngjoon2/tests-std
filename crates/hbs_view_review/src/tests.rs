@@ -395,3 +395,38 @@ fn a_fragment_of_many_lines_draws_only_the_lines_in_view() {
         Some("+ 602:     wait 2 s")
     );
 }
+
+/// A2 (contract 59, 4.4 (b); `hbs_view_review.md` 「AI 조작: 새 파일의 제안」): the row of a new
+/// file and its source line in both languages, and the entry that may be accepted is told by
+/// its own flags after the review's rows. Catches the words of another language, a source line
+/// without its card or its source, and a new file's entry read as a row's.
+#[test]
+fn a_new_file_row_and_its_source_are_in_each_language() {
+    let file = NewFileRow {
+        card: 3,
+        target: "tests/old.hbt".into(),
+        source: "legacy/old.csv".into(),
+        text: Arc::new(TextDocument::parse(b"test Old\n").unwrap()),
+        analysed: true,
+        notes: Arc::from([]),
+        selectable: true,
+        individual: true,
+    };
+    use hbs_ui::UiLanguage::{English, Korean};
+    assert_eq!(new_file_text(English, &file), "New file tests/old.hbt");
+    assert_eq!(new_file_text(Korean, &file), "새 파일 tests/old.hbt");
+    assert_eq!(
+        new_file_source_text(English, &file),
+        "AI operation card 3 · import legacy/old.csv"
+    );
+    assert_eq!(
+        new_file_source_text(Korean, &file),
+        "AI 조작 카드 3 · 가져오기 legacy/old.csv"
+    );
+    let review = ReviewSnapshot {
+        new_files: Arc::from([file]),
+        ..ReviewSnapshot::default()
+    };
+    assert_eq!(acceptance(&review, 0), Some((true, true)));
+    assert_eq!(acceptance(&review, 1), None);
+}

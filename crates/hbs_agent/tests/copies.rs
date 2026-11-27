@@ -1,3 +1,6 @@
+// Assertions and harness setup may panic in test code (LN-3).
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 mod session;
 use hbs_agent::{Attachment, AttachmentId, DocumentResult, Workspace};
 use hbs_text::{TextBuffer, TextDocument};

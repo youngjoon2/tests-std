@@ -37,14 +37,15 @@ pub struct OpenControl {
     pub ticket: Vec<u8>,
 }
 
-/// Why the operation server could not be given (`OpenFailure::Control`).
+/// Why the operation server could not be given (`OpenFailure::Control`). Either is found before
+/// the agent is started, and nothing of the conversation is left: the copies and the snapshot
+/// are not made yet, and a ticket that was begun is removed (`CloseReport::ticket`).
 #[derive(Debug)]
 pub enum ControlFailure {
-    /// The opening with the operation server is not written yet (package A of the AIC-C plan).
-    NotInThisStage,
     /// The server's executable is not an absolute path of an existing `.exe` file.
     Executable(WorkspaceError),
-    /// The ticket could not be written beside the copies and the snapshot.
+    /// The ticket could not be written beside the copies and the snapshot: its path is not
+    /// `<conversation folder>\<folder>\<file>` beside them, or the new file failed.
     Ticket(WorkspaceError),
 }
 
@@ -67,12 +68,17 @@ pub enum Step<T, E> {
 pub struct CloseReport {
     pub workspace_path: PathBuf,
     pub snapshot_path: PathBuf,
+    /// The operation channel's ticket (contract 59, 6.2), when the conversation was opened with
+    /// the operation server.
+    pub ticket_path: Option<PathBuf>,
     pub process: Step<Exit, acp::Error>,
     /// Rollback of a marker created by a failed empty-workspace preparation.
     /// The caller's original empty directory is retained in this case.
     pub preparation: Step<(), WorkspaceError>,
     pub workspace: Step<(), CleanupError>,
     pub snapshot: Step<(), WorkspaceError>,
+    /// The ticket's removal: like the snapshot's, only once the process was reaped.
+    pub ticket: Step<(), WorkspaceError>,
 }
 
 #[derive(Debug)]
@@ -153,6 +159,8 @@ pub struct Conversation {
     workspace: Workspace,
     snapshot: OwnedSnapshot,
     snapshot_path: PathBuf,
+    /// The operation channel's ticket, written like the snapshot (contract 59, 6.2).
+    ticket: Option<(PathBuf, OwnedSnapshot)>,
     pub initialization: acp::Initialization,
     pub session: acp::SessionInfo,
     pending: Option<PendingTurn>,
@@ -165,8 +173,32 @@ pub struct Conversation {
 
 impl Conversation {
     pub async fn open(options: Open) -> Result<Opening, OpenError> {
+        Self::open_servers(options, None).await
+    }
+
+    /// Contract 59 (6.1, 6.2): opens like [`Conversation::open`] and gives the agent the
+    /// operation server as the second MCP server of `session/new`, after the knowledge server:
+    /// name `OPERATE_SERVER_NAME`, the executable, arguments `--ticket <ticket_path>`, no
+    /// environment. The executable takes the knowledge server's checks (an absolute path of an
+    /// existing `.exe` file): `ControlFailure::Executable`. The ticket is written as a new file
+    /// through the same handles as the snapshot, before the copies are prepared and the agent
+    /// is started: `ControlFailure::Ticket` when it cannot be, and the agent is not started.
+    /// Closing removes the ticket with the snapshot, only once the agent's process was reaped;
+    /// unreaped, it stays (`CloseReport::ticket`).
+    pub async fn open_with_control(
+        options: Open,
+        control: OpenControl,
+    ) -> Result<Opening, OpenError> {
+        Self::open_servers(options, Some(control)).await
+    }
+
+    async fn open_servers(
+        options: Open,
+        control: Option<OpenControl>,
+    ) -> Result<Opening, OpenError> {
         let root = options.launch.workspace.clone();
         let mut cleanup = empty_close(&root, &options.snapshot_path);
+        cleanup.ticket_path = control.as_ref().map(|c| c.ticket_path.clone());
         let failure = |cause, cleanup| OpenError {
             cause,
             cleanup: Box::new(cleanup),
@@ -195,6 +227,30 @@ impl Conversation {
                 cleanup,
             ));
         }
+        if let Some(control) = &control {
+            validate_executable(&control.executable).map_err(|e| {
+                failure(
+                    OpenFailure::Control(ControlFailure::Executable(e)),
+                    cleanup.clone(),
+                )
+            })?;
+            // A folder of its own beside the copies and the snapshot, under the same
+            // conversation folder (6.2).
+            let beside = control
+                .ticket_path
+                .parent()
+                .filter(|dir| dir.is_absolute() && dir.parent() == root.parent())
+                .is_some_and(|dir| dir != root && dir != snapshot_dir);
+            if !beside {
+                return Err(failure(
+                    OpenFailure::Control(ControlFailure::Ticket(WorkspaceError::new(
+                        &control.ticket_path,
+                        WorkspaceErrorKind::InvalidRoot,
+                    ))),
+                    cleanup,
+                ));
+            }
+        }
         let args = vec![
             hbs_wire::knowledge::SNAPSHOT_ARG.into(),
             options.snapshot_path.as_os_str().to_owned(),
@@ -203,12 +259,46 @@ impl Conversation {
             .snapshot
             .encode()
             .map_err(|e| failure(OpenFailure::SnapshotEncoding(e), cleanup.clone()))?;
+        let mut servers = vec![acp::StdioMcpServer {
+            name: KNOWLEDGE_SERVER_NAME.into(),
+            command: options.knowledge_executable,
+            args,
+            env: vec![],
+        }];
+        // The ticket is written first: when it cannot be, nothing else of the conversation is
+        // made and the caller may open the conversation without the operation server.
+        let mut ticket = None;
+        if let Some(control) = control {
+            match OwnedSnapshot::create(&control.ticket_path, &root, &control.ticket) {
+                Ok(owned) => ticket = Some((control.ticket_path.clone(), owned)),
+                Err(error) => {
+                    cleanup.ticket = match error.snapshot {
+                        Some(owned) => Step::Finished((*owned).remove()),
+                        None => Step::NotNeeded,
+                    };
+                    return Err(failure(
+                        OpenFailure::Control(ControlFailure::Ticket(error.cause)),
+                        cleanup,
+                    ));
+                }
+            }
+            servers.push(acp::StdioMcpServer {
+                name: crate::OPERATE_SERVER_NAME.into(),
+                command: control.executable,
+                args: vec![
+                    hbs_wire::operate::TICKET_ARG.into(),
+                    control.ticket_path.into_os_string(),
+                ],
+                env: vec![],
+            });
+        }
         let workspace = match Workspace::prepare_empty_for_conversation(&root) {
             Ok(workspace) => workspace,
             Err(error) => {
                 if let Some(result) = error.cleanup {
                     cleanup.preparation = Step::Finished(result.map_err(|error| *error));
                 }
+                cleanup.ticket = remove_ticket(ticket);
                 return Err(failure(OpenFailure::Workspace(error.cause), cleanup));
             }
         };
@@ -220,6 +310,7 @@ impl Conversation {
                     Some(snapshot) => Step::Finished((*snapshot).remove()),
                     None => Step::NotNeeded,
                 };
+                cleanup.ticket = remove_ticket(ticket);
                 return Err(failure(OpenFailure::Snapshot(error.cause), cleanup));
             }
         };
@@ -228,6 +319,7 @@ impl Conversation {
             Err(error) => {
                 cleanup.workspace = Step::Finished(Workspace::cleanup(&root));
                 cleanup.snapshot = Step::Finished(snapshot.remove());
+                cleanup.ticket = remove_ticket(ticket);
                 return Err(failure(OpenFailure::Acp(error), cleanup));
             }
         };
@@ -239,20 +331,20 @@ impl Conversation {
             macro_rules! handshake {
                 ($request:expr)=>{{
                     let mut pending=match $request {
-                        Ok(response)=>response.fuse(),Err(error)=>return Err(startup_failure(client,workspace,snapshot,cleanup,error).await),
+                        Ok(response)=>response.fuse(),Err(error)=>return Err(startup_failure(client,workspace,snapshot,ticket,cleanup,error).await),
                     };
                     futures::select_biased!{
                         ()=stop=>{
-                            let mut report=startup_failure(client,workspace,snapshot,cleanup,acp::Error::new(acp::ErrorKind::WrongPhase)).await;
+                            let mut report=startup_failure(client,workspace,snapshot,ticket,cleanup,acp::Error::new(acp::ErrorKind::WrongPhase)).await;
                             report.cause=OpenFailure::Closed;return Err(report);
                         },
-                        result=pending=>match result{Ok(value)=>value,Err(error)=>return Err(startup_failure(client,workspace,snapshot,cleanup,error).await)},
+                        result=pending=>match result{Ok(value)=>value,Err(error)=>return Err(startup_failure(client,workspace,snapshot,ticket,cleanup,error).await)},
                     }
                 }};
             }
             let initialization=handshake!(client.initialize());
             let session_options=acp::SessionOptions{
-                mcp_servers:vec![acp::StdioMcpServer{name:KNOWLEDGE_SERVER_NAME.into(),command:options.knowledge_executable,args,env:vec![]}],
+                mcp_servers:servers,
                 meta:options.meta,
             };
             let session=handshake!(client.new_session(session_options));
@@ -261,6 +353,7 @@ impl Conversation {
                 workspace,
                 snapshot,
                 snapshot_path: options.snapshot_path,
+                ticket,
                 initialization,
                 session,
                 pending: None,
@@ -273,23 +366,6 @@ impl Conversation {
             abort,
             completion,
             events,
-        })
-    }
-
-    /// Contract 59: opens like [`Conversation::open`] and gives the agent the operation server
-    /// as the second MCP server of `session/new` (name `OPERATE_SERVER_NAME`, arguments
-    /// `--ticket <ticket_path>`), after writing the ticket. Closing removes the ticket with the
-    /// snapshot, only after the agent's process was reaped.
-    pub async fn open_with_control(
-        options: Open,
-        _control: OpenControl,
-    ) -> Result<Opening, OpenError> {
-        Err(OpenError {
-            cause: OpenFailure::Control(ControlFailure::NotInThisStage),
-            cleanup: Box::new(empty_close(
-                &options.launch.workspace,
-                &options.snapshot_path,
-            )),
         })
     }
 
@@ -398,6 +474,7 @@ impl Conversation {
 
     pub async fn close(self) -> CloseReport {
         let mut report = empty_close(self.workspace.root(), &self.snapshot_path);
+        report.ticket_path = self.ticket.as_ref().map(|(path, _)| path.clone());
         report.process = Step::Finished(match self.reclaimed {
             Some(result) => result,
             None => self.client.close().await,
@@ -409,6 +486,7 @@ impl Conversation {
             report.workspace = Step::ProcessNotReaped;
             report.snapshot = Step::ProcessNotReaped;
         }
+        report.ticket = after_process(&report.process, self.ticket);
         report
     }
 }
@@ -542,10 +620,32 @@ fn empty_close(root: &Path, snapshot: &Path) -> CloseReport {
     CloseReport {
         workspace_path: root.to_owned(),
         snapshot_path: snapshot.to_owned(),
+        ticket_path: None,
         process: Step::NotNeeded,
         preparation: Step::NotNeeded,
         workspace: Step::NotNeeded,
         snapshot: Step::NotNeeded,
+        ticket: Step::NotNeeded,
+    }
+}
+/// Removes a ticket no process was started with.
+fn remove_ticket(ticket: Option<(PathBuf, OwnedSnapshot)>) -> Step<(), WorkspaceError> {
+    match ticket {
+        Some((_, owned)) => Step::Finished(owned.remove()),
+        None => Step::NotNeeded,
+    }
+}
+/// The ticket's step once the agent's process step is known: removed only when the process was
+/// reaped (the server it started may still read the file otherwise); kept, its handles closed,
+/// when it was not.
+fn after_process(
+    process: &Step<Exit, acp::Error>,
+    ticket: Option<(PathBuf, OwnedSnapshot)>,
+) -> Step<(), WorkspaceError> {
+    match ticket {
+        None => Step::NotNeeded,
+        Some((_, owned)) if process_reaped(process) => Step::Finished(owned.remove()),
+        Some(_) => Step::ProcessNotReaped,
     }
 }
 fn reclaimed(error: &acp::Error) -> Option<Result<Exit, acp::Error>> {
@@ -561,6 +661,7 @@ async fn startup_failure(
     client: acp::Client,
     workspace: Workspace,
     snapshot: OwnedSnapshot,
+    ticket: Option<(PathBuf, OwnedSnapshot)>,
     mut cleanup: CloseReport,
     error: acp::Error,
 ) -> OpenError {
@@ -575,6 +676,7 @@ async fn startup_failure(
         cleanup.workspace = Step::ProcessNotReaped;
         cleanup.snapshot = Step::ProcessNotReaped;
     }
+    cleanup.ticket = after_process(&cleanup.process, ticket);
     OpenError {
         cause: OpenFailure::Acp(error),
         cleanup: Box::new(cleanup),
@@ -666,6 +768,47 @@ mod tests {
         assert_eq!(grouped[0].errors, vec![error]);
         assert_eq!(grouped[0].preparation_failure.as_ref(), Some(&failure));
         assert_eq!(listing, original);
+    }
+    /// Contract 59 (6.2): the ticket written for the operation server is removed only once the
+    /// agent's process was reaped; with the process not reaped (no proof, or a failed close) it
+    /// stays, as the snapshot does. Catches a ticket removed while the server may still read it
+    /// and one left behind after a reaped close.
+    #[cfg(windows)]
+    #[test]
+    fn a_ticket_is_removed_only_after_the_agent_was_reaped() {
+        let scratch = hbs_testkit::scratch_dir("agent-ticket");
+        let edits = scratch.join("edits");
+        let control = scratch.join("control");
+        std::fs::create_dir(&edits).unwrap();
+        std::fs::create_dir(&control).unwrap();
+        let path = control.join("ticket.json");
+        let cases = [
+            (Step::ProcessNotReaped, true),
+            (Step::NotNeeded, true),
+            (
+                Step::Finished(Err(acp::Error::new(acp::ErrorKind::WrongPhase))),
+                true,
+            ),
+            (Step::Finished(Ok(Exit { code: Some(3) })), false),
+        ];
+        for (process, kept) in cases {
+            let owned = OwnedSnapshot::create(&path, &edits, b"EXAMPLE ticket\n")
+                .unwrap_or_else(|error| panic!("{error:?}"));
+            let step = after_process(&process, Some((path.clone(), owned)));
+            assert_eq!(path.exists(), kept, "{process:?}");
+            if kept {
+                assert!(matches!(step, Step::ProcessNotReaped), "{step:?}");
+                assert_eq!(std::fs::read(&path).unwrap(), b"EXAMPLE ticket\n");
+                std::fs::remove_file(&path).unwrap();
+            } else {
+                assert!(matches!(step, Step::Finished(Ok(()))), "{step:?}");
+            }
+        }
+        assert!(matches!(
+            after_process(&Step::NotNeeded, None),
+            Step::NotNeeded
+        ));
+        std::fs::remove_dir_all(scratch).unwrap();
     }
     #[test]
     fn cleanup_requires_positive_process_reclamation_even_when_exit_was_unsuccessful() {

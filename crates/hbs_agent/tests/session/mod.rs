@@ -254,4 +254,5 @@ fn configuration_sends_only_the_current_peer_choice_and_replaces_its_list() {
     assert_eq!(actual, expected);
 }
 
+mod control;
 mod lifecycle;

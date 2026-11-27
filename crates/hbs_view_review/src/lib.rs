@@ -3,7 +3,7 @@ use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Render, Window,
     actions, div, prelude::*,
 };
-use hbs_assist::{Assist, AssistEvent, DiffSide, ReviewSnapshot, RowChanges};
+use hbs_assist::{Assist, AssistEvent, DiffSide, NewFileRow, ReviewSnapshot, RowChanges};
 use hbs_ui::list::{ListSelection, VirtualList};
 use hbs_ui::{Button, UiAppearance, focus_handle, focus_scope};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
@@ -48,6 +48,34 @@ pub fn place_text(lang: hbs_ui::UiLanguage, changes: &RowChanges) -> String {
         (None, None) => lang.label("No changed line", "바뀐 줄 없음").into(),
     }
 }
+/// The row of a new file an AI operation proposes (contract 59, 4.4 (b)): `새 파일 {경로}` /
+/// `New file {path}`.
+pub fn new_file_text(lang: hbs_ui::UiLanguage, file: &NewFileRow) -> String {
+    hbs_ui::ui_format!(lang, "New file {}", "새 파일 {}", file.target)
+}
+/// Where a new file comes from: `AI 조작 카드 {n} · 가져오기 {원본 경로}` /
+/// `AI operation card {n} · import {source path}`.
+pub fn new_file_source_text(lang: hbs_ui::UiLanguage, file: &NewFileRow) -> String {
+    hbs_ui::ui_format!(
+        lang,
+        "AI operation card {} · import {}",
+        "AI 조작 카드 {} · 가져오기 {}",
+        file.card,
+        file.source
+    )
+}
+/// Whether the entry `index` of the review (its rows, then its new files) may be accepted, and
+/// whether it needs the person's own confirmation first.
+fn acceptance(review: &ReviewSnapshot, index: usize) -> Option<(bool, bool)> {
+    match review.rows.get(index) {
+        Some(row) => Some((row.selectable, row.individual)),
+        None => review
+            .new_files
+            .get(index - review.rows.len())
+            .map(|f| (f.selectable, f.individual)),
+    }
+}
+
 /// One line of the comparison as drawn: `-` for a line the fragment removes, `+` for one it
 /// adds, its line number, then its text. The sign, not the colour, tells them apart.
 pub fn diff_text(line: &hbs_assist::DiffLine) -> String {
@@ -157,12 +185,24 @@ impl ReviewPanel {
         let compared = changes.clone();
         let list = cx.new(|cx| {
             VirtualList::new(
-                model.read(cx).review().rows.len(),
+                model.read(cx).review().entries(),
                 "",
                 appearance.clone(),
                 0,
                 move |i, style, _, cx| {
                     let current = source.read(cx).review();
+                    // A new file's row (contract 59, 4.4 (b)) after the review's rows.
+                    if let Some(file) = i
+                        .checked_sub(current.rows.len())
+                        .and_then(|j| current.new_files.get(j))
+                    {
+                        let mut label =
+                            div().child(hbs_ui::painted_text(new_file_text(style.language, file)));
+                        if let Some((note, _)) = file.notes.first() {
+                            label = label.child(style.language.label(note.english, note.korean));
+                        }
+                        return label.into_any_element();
+                    }
                     let Some(row) = current.rows.get(i) else {
                         return div().into_any_element();
                     };
@@ -183,7 +223,7 @@ impl ReviewPanel {
         cx.subscribe(&model, |this: &mut Self, _, event, cx| {
             if matches!(event, AssistEvent::ReviewChanged) {
                 this.confirmation = None;
-                let count = this.frame(cx).rows.len();
+                let count = this.frame(cx).entries();
                 this.list.update(cx, |l, cx| {
                     l.clear_selection(cx);
                     l.set_count(count, cx);
@@ -230,6 +270,7 @@ impl ReviewPanel {
         let task = cx.background_spawn(async move {
             (0..work.rows.len())
                 .map(|row| work.changes(row))
+                .chain((0..work.new_files.len()).map(|file| work.new_file_changes(file)))
                 .collect::<Arc<[_]>>()
         });
         self.comparing = Some(cx.spawn(async move |this, cx| {
@@ -268,10 +309,10 @@ impl ReviewPanel {
         }
         let basis = self.frame(cx);
         let Some(row) = self.current(cx) else { return };
-        let Some(unit) = basis.rows.get(row).filter(|r| r.selectable) else {
+        let Some((true, individual)) = acceptance(&basis, row) else {
             return;
         };
-        if unit.individual {
+        if individual {
             self.confirmation = Some((basis, row));
             self.buttons[5].focus(window, cx);
             cx.notify();
@@ -338,7 +379,7 @@ impl Render for ReviewPanel {
             .on_action(cx.listener(|v, _: &AcceptAll, _, cx| v.bulk(cx)))
             .on_action(cx.listener(|v, _: &RejectAll, _, cx| v.reject(true, cx)))
             .on_action(cx.listener(|v, _: &CancelConfirmation, w, cx| v.cancel(w, cx)));
-        if frame.rows.is_empty() {
+        if frame.entries() == 0 {
             return area.child(
                 self.painted
                     .label(lang.label("No proposed changes", "변경 제안 없음")),
@@ -347,6 +388,38 @@ impl Render for ReviewPanel {
         area = area.child(div().flex_1().min_h_0().child(self.list.clone()));
         let selected = self.current(cx);
         let active = selected.and_then(|i| frame.rows.get(i));
+        let new_file = selected
+            .and_then(|i| i.checked_sub(frame.rows.len()))
+            .and_then(|j| frame.new_files.get(j));
+        let accepted = selected.and_then(|i| acceptance(&frame, i));
+        if let (Some(index), Some(file)) = (selected, new_file) {
+            // A new file (contract 59, 4.4 (b)): where it comes from, its lines (all added), the
+            // notes of its analysis.
+            let mut detail = div()
+                .id("review-detail")
+                .flex()
+                .flex_col()
+                .max_h(gpui::px(DETAIL_MAX))
+                .overflow_y_scroll()
+                .child(self.painted.label(new_file_source_text(lang, file)));
+            // Its lines come with the comparison, made off the render.
+            if let Some(changes) = self.row_changes(index, cx) {
+                detail = detail
+                    .child(self.painted.label(place_text(lang, &changes)))
+                    .child(diff_lines(
+                        index,
+                        changes.lines,
+                        self.painted.clone(),
+                        style,
+                    ));
+            }
+            for (note, raw) in file.notes.iter() {
+                detail = detail
+                    .child(self.painted.label(lang.label(note.english, note.korean)))
+                    .child(lang.select(&raw[0], &raw[1]).clone());
+            }
+            area = area.child(detail);
+        }
         if let (Some(index), Some(row)) = (selected, active) {
             let mut detail = div()
                 .id("review-detail")
@@ -395,9 +468,9 @@ impl Render for ReviewPanel {
                 (
                     0,
                     lang.label("Accept", "수락"),
-                    active.is_some_and(|r| r.selectable),
+                    accepted.is_some_and(|(selectable, _)| selectable),
                 ),
-                (1, lang.label("Reject", "거절"), active.is_some()),
+                (1, lang.label("Reject", "거절"), accepted.is_some()),
                 (
                     2,
                     lang.label("Accept all", "모두 수락"),
@@ -432,7 +505,7 @@ impl Render for ReviewPanel {
                     0 if active.is_some_and(|r| r.stale) => {
                         lang.label("the document changed", "원문이 바뀜")
                     }
-                    0 if active.is_some() => {
+                    0 if accepted.is_some() => {
                         lang.label("this fragment cannot be accepted", "수락할 수 없는 조각")
                     }
                     2 => lang.label(

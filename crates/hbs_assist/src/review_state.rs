@@ -199,7 +199,124 @@ pub struct Remaining {
     pub units: Vec<usize>,
     pub stale: bool,
 }
+/// A new file an AI operation proposes (contract 59, 4.4 (b); `hbs_view_review.md`
+/// 「AI 조작: 새 파일의 제안」): the review's row `새 파일 {target}` with its source line
+/// `AI 조작 카드 {card} · 가져오기 {source}`. Its base is the empty document; the proposal is the
+/// whole file, accepted or rejected whole. It takes the review's analysis of a document (the
+/// plan before and after, the energizing and raised lines, unresolved lines), made by the
+/// assembly where it makes the review's (`Assist::assess_new_file`). Until then, and when the
+/// analysis is unavailable, it shows what a row without analysis shows and cannot be accepted.
+#[derive(Clone, Debug)]
+pub struct NewFileRow {
+    /// The operation card that proposed it.
+    pub card: u64,
+    /// The project path of the new file, as the operation gave it.
+    pub target: SharedString,
+    /// Where the bytes came from, as the operation gave it (the CSV's path).
+    pub source: SharedString,
+    /// The file's text.
+    pub text: Arc<hbs_text::TextDocument>,
+    /// Whether the analysis came (it may have refused the file).
+    pub analysed: bool,
+    pub notes: Arc<[(Caption, [SharedString; 2])]>,
+    /// Whether the person may accept it: analysed, its text and plan read, nothing unresolved.
+    pub selectable: bool,
+    /// Whether it needs the person's own confirmation (an energizing or raised line, any risk
+    /// of the review) and so stays out of "모두 수락".
+    pub individual: bool,
+}
+impl NewFileRow {
+    /// A new proposal, before the analysis.
+    pub(crate) fn proposed(
+        card: u64,
+        target: SharedString,
+        source: SharedString,
+        text: Arc<hbs_text::TextDocument>,
+    ) -> Self {
+        let pending = ReviewRefusal::NoAnalysis(hbs_schema::language::LocalizedText {
+            english: String::new(),
+            korean: String::new(),
+        });
+        Self {
+            card,
+            target,
+            source,
+            text,
+            analysed: false,
+            notes: vec![refusal(&pending)].into(),
+            selectable: false,
+            individual: false,
+        }
+    }
+    /// The row once the analysis `assessment` came: a refusal is its note and the row cannot be
+    /// accepted; each risk is a note and the row needs the person's own confirmation.
+    pub(crate) fn assessed(
+        &mut self,
+        assessment: Result<crate::proposal::Assessment, ReviewRefusal>,
+    ) {
+        self.analysed = true;
+        let assessment = assessment.and_then(|a| {
+            if a.unresolved.is_empty() {
+                Ok(a)
+            } else {
+                Err(ReviewRefusal::Unresolved(a.unresolved))
+            }
+        });
+        match assessment {
+            Ok(a) => {
+                self.notes = a
+                    .risks
+                    .iter()
+                    .map(|r| {
+                        (
+                            risk(r.kind),
+                            std::array::from_fn(|_| r.subject.clone().into()),
+                        )
+                    })
+                    .collect();
+                self.individual = !a.risks.is_empty();
+                self.selectable = true;
+            }
+            Err(error) => {
+                self.notes = vec![refusal(&error)].into();
+                self.individual = false;
+                self.selectable = false;
+            }
+        }
+    }
+}
+
 impl ReviewSnapshot {
+    /// The review's rows and then its new files: the count of its list.
+    pub fn entries(&self) -> usize {
+        self.rows.len() + self.new_files.len()
+    }
+    /// Whether "모두 수락" has something to take: a row or a new file that is selectable and
+    /// needs no confirmation of its own.
+    pub(crate) fn bulk(&self) -> bool {
+        self.rows.iter().any(|r| r.selectable && !r.individual)
+            || self.new_files.iter().any(|f| f.selectable && !f.individual)
+    }
+    /// The lines of the new file `index` as a comparison with the empty base: every line is
+    /// added. It is of the size of the file; a view makes it off the render.
+    pub fn new_file_changes(&self, index: usize) -> Option<RowChanges> {
+        let file = self.new_files.get(index)?;
+        let mut lines = Vec::new();
+        let whole = hbs_text::ByteRange {
+            start: 0,
+            end: file.text.as_bytes().len(),
+        };
+        lines_in(&file.text, whole, DiffSide::Added, false, &mut lines);
+        let after = match (lines.first(), lines.last()) {
+            (Some(first), Some(last)) => Some((first.line, last.line)),
+            _ => None,
+        };
+        Some(RowChanges {
+            before: None,
+            after,
+            lines: lines.into(),
+        })
+    }
     /// What the review still proposes for the attachment `id`: `None` when no row of a compared
     /// file of it proposes a change (the turn left it as it was, every change was accepted or
     /// rejected, or its copy could not be compared). The next request of the conversation works
@@ -245,17 +362,20 @@ impl ReviewSnapshot {
             .filter(|r| self.files.get(r.file).is_some_and(|f| ids.contains(&f.id)))
             .cloned()
             .collect();
-        Self {
-            bulk_available: rows.iter().any(|r| r.selectable && !r.individual),
+        let mut kept = Self {
+            bulk_available: false,
             files: self.files.clone(),
             rows,
-        }
+            new_files: self.new_files.clone(),
+        };
+        kept.bulk_available = kept.bulk();
+        kept
     }
     /// The counts of [`ReviewSummary`] over the review's rows, or `None` when it proposes
     /// nothing. It reads each row's comparison ([`Self::changes`]), so a view computes it off
     /// the render.
     pub fn summary(&self) -> Option<ReviewSummary> {
-        if self.rows.is_empty() {
+        if self.rows.is_empty() && self.new_files.is_empty() {
             return None;
         }
         let mut files = std::collections::BTreeSet::new();
@@ -277,7 +397,11 @@ impl ReviewSnapshot {
                 }
             }
         }
-        summary.files = files.len();
+        // A new file adds each of its lines (its base is empty).
+        for file in self.new_files.iter() {
+            summary.added += file.text.lines().len();
+        }
+        summary.files = files.len() + self.new_files.len();
         summary.uncounted = uncounted.len();
         Some(summary)
     }
@@ -348,7 +472,7 @@ impl ReviewSnapshot {
             notes.push(refusal(&ReviewRefusal::Stale));
             row.notes = notes.into();
         }
-        self.bulk_available = self.rows.iter().any(|r| r.selectable && !r.individual);
+        self.bulk_available = self.bulk();
         true
     }
 
@@ -455,6 +579,7 @@ impl ReviewSnapshot {
             bulk_available: rows.iter().any(|r| r.selectable && !r.individual),
             files: files.into(),
             rows: rows.into(),
+            new_files: Arc::default(),
         }
     }
 }
@@ -467,22 +592,45 @@ impl Assist {
         row: Option<usize>,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !Arc::ptr_eq(&self.review, basis) || row.is_some_and(|i| i >= basis.rows.len()) {
+        if !Arc::ptr_eq(&self.review, basis) || row.is_some_and(|i| i >= basis.entries()) {
             return false;
         }
-        let snapshot = Arc::make_mut(&mut self.review);
-        let rows: Vec<_> = snapshot
-            .rows
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| row.is_some_and(|reject| reject != *i))
-            .map(|(_, r)| r.clone())
-            .collect();
-        snapshot.bulk_available = rows.iter().any(|r| r.selectable && !r.individual);
-        snapshot.rows = rows.into();
+        let mut snapshot = (*self.review).clone();
+        // A new file's row: its proposal goes and nothing is written (contract 59, 4.4 (b)).
+        // Rejecting all takes the new files too.
+        let proposed = row.and_then(|i| i.checked_sub(basis.rows.len()));
+        match proposed {
+            Some(j) => {
+                if j < self.operating.proposals.len() {
+                    self.operating.proposals.remove(j);
+                }
+            }
+            None => {
+                let rows: Vec<_> = snapshot
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| row.is_some_and(|reject| reject != *i))
+                    .map(|(_, r)| r.clone())
+                    .collect();
+                snapshot.rows = rows.into();
+                if row.is_none() {
+                    self.operating.proposals.clear();
+                }
+            }
+        }
+        self.set_review(snapshot, cx);
+        true
+    }
+
+    /// Publishes `review` with the model's new files (contract 59, 4.4 (b)): they are the
+    /// conversation's, whatever turn's review the assembly gives.
+    pub(crate) fn set_review(&mut self, mut review: ReviewSnapshot, cx: &mut Context<Self>) {
+        review.new_files = self.operating.proposals.iter().cloned().collect();
+        review.bulk_available = review.bulk();
+        self.review = Arc::new(review);
         cx.emit(AssistEvent::ReviewChanged);
         cx.notify();
-        true
     }
 
     /// Only a completed, still-current turn may publish its proposed changes.
@@ -496,9 +644,7 @@ impl Assist {
         if !self.finish_turn(turn, reason, cx) {
             return false;
         }
-        self.review = Arc::new(review);
-        cx.emit(AssistEvent::ReviewChanged);
-        cx.notify();
+        self.set_review(review, cx);
         true
     }
 }

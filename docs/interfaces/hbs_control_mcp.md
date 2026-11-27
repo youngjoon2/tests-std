@@ -5,7 +5,7 @@ AI 에이전트가 실행 중인 앱의 주요 동작을 시키는 길이다. �
 - 크레이트: `hbs_control_mcp`(IO 계층, 라이브러리와 실행 파일 하나). 라이브러리에는 서버 몫(`serve`, 표 읽기)과 앱 쪽 끝(`host`, 파이프를 만들고 받는다)이 있다. 앱 쪽 끝을 쓰는 것은 `hbs_assist`뿐이다.
 - 메시지의 꼴과 전송 필드 이름은 `hbs_wire::operate`에만 있다(설계 11장 규칙 5).
 - 하지 않는 일: 프로세스를 띄우지 않는다. 네트워크를 쓰지 않는다. 엔진, 장비, 모델, UI 크레이트에 닿지 않는다(설계 11장 규칙 8, gate의 `reach`와 `api` 규칙). 승인, 가용성, 가드를 판단하지 않는다: 판단은 모두 앱이 한다. 서버는 MCP와 통로 사이를 옮길 뿐이다.
-- 상태: 골격 병합 대상(꾸러미 AIC-C, 수정 회차 1). 표면과 상수는 진짜이고, 본문이 필요한 자리는 `NotInThisStage`다. 구현은 `D:\hbstudio-wt\coord\packages\AIC-C\plan.md`의 꾸러미가 한다. `hbs_wire::operate`의 코덱과 사실 짓기는 구현 꾸러미 AIC-W가 채웠다(10절): 그 크레이트에 `NotInThisStage`가 없다. 수정 회차 1이 주도 세션의 판정(W1~W4)대로 `get_run`의 `verdicts`, 3절의 읽기, 7절의 「크기」, 6.5절의 MCP 줄 한도와 요청 id를 적고 지었다. `hbs_control_mcp`의 본문(인자와 표 읽기, 서버, 앱 쪽 끝 `host::Channel`)은 구현 꾸러미 AIC-M이 채웠다(9절의 「시험(구현 꾸러미 AIC-M)」): 이 크레이트에 `NotInThisStage`가 없다. 10절의 골격과 다른 세 자리는 AIC-M 보고의 요청이고 주도 세션의 판정을 기다린다: `serve`의 `input`은 `Send + 'static`이다(에이전트의 입력을 따로 읽는 스레드가 있어 호출을 기다리는 동안 취소를 읽는다), `ChannelError`에 갈래 `Unwritable`(코덱이 쓰지 않는 결과)이 있다, 표의 임의 값(파이프 이름, 비밀)은 `windows`의 기능 Win32_Security_Cryptography(`BCryptGenRandom`)로 짓는다.
+- 상태: 계약 꾸러미 AIC-C(수정 회차 1)가 표면, 상수, 손 기준을 넣었고 구현 꾸러미가 본문을 채운다(`D:\hbstudio-wt\coord\packages\AIC-C\plan.md`). `hbs_wire::operate`의 코덱과 사실 짓기는 AIC-W가 채웠다(10절). 그 수정 회차 1이 주도 세션의 판정(W1~W4)대로 `get_run`의 `verdicts`, 3절의 읽기, 7절의 「크기」, 6.5절의 MCP 줄 한도와 요청 id를 적고 지었다. `hbs_control_mcp`의 본문(인자와 표 읽기, 서버, 앱 쪽 끝 `host::Channel`)은 AIC-M이 채웠다(9절의 「시험(구현 꾸러미 AIC-M)」). 두 크레이트에 `NotInThisStage`가 없다. AIC-M이 골격과 다르게 지은 세 자리는 주도 세션이 받았고(판정 AIC-M의 요청 1·2) 10절이 그것을 적는다: `serve`의 `input`은 `Send + 'static`이다, `ChannelError`에 `Unwritable`이 있다, 표의 임의 값은 `windows`의 기능 Win32_Security_Cryptography(`BCryptGenRandom`)로 짓는다. 대화의 통로와 카드 모델(`hbs_assist::operate`), 둘째 서버의 띄우기(`hbs_agent`의 `Conversation::open_with_control`), 새 파일의 제안(`Assist::propose_new_file`과 검토의 새 파일 행, 4.4절의 (b))은 AIC-A가 채웠다(9절의 「시험(구현 꾸러미 AIC-A)」). 세 크레이트(`hbs_agent`, `hbs_assist`, `hbs_view_review`)에 `NotInThisStage`가 없다. 조립의 같은 길(`import_test`가 변환해 제안을 넘기는 것 포함)은 꾸러미 P가 한다.
 
 ## 1. 근거
 
@@ -165,7 +165,7 @@ AI가 시작하는 벤치 실행은 실행마다 사람의 확인을 받는다(A
 AI가 시작하는 실행(`start_simulation`, `start_bench_run`, `replay_plan`)은 사람이 수락했거나 사람이 쓴 내용의 파일로만 돈다(11절의 보장, ADR 0045 D의 22, 소유자의 답 3 "AI는 수락된 파일로만 실행을 시킨다"). 실행 입력이 될 수 있는 내용(테스트, 프로젝트 명령, DUT 프로필과 절차, 시뮬레이션 모델, 벤치 파일, 팩의 선언)이 조작으로 들어오는 길을 다음처럼 막는다.
 
 - **(a) 대화 폴더의 경로.** 경로를 받는 모든 조작(`list_tests`, `get_diagnostics`, `get_plan`, `open_folder`, `new_project`, `open_example`, `open_document`, `new_test`, `save_document`, `import_test`, `export_test`, `export_record`, `start_simulation`, `set_breakpoint`, `replay_plan`, `start_bench_run`)의 경로 인자가 대화 폴더들의 뿌리(`hbstudio`의 `ConversationPlaces::conversations`) 안을 가리키면 거부한다: `대화 폴더 안의 경로 {path}` / `Path inside a conversation folder {path}`. 그 대화만이 아니라 뿌리 아래 모두다: 편집 사본(`edits`), 가린 지식(`knowledge`), 조작 표의 자리(`control`), 강제 종료 뒤 남은 대화 폴더. 견주는 법: 프로젝트 경로는 열린 프로젝트의 뿌리에 이은 뒤, 절대 경로는 그대로, OS가 푼 최종 경로(링크, 연결점, 짧은 이름을 푼 것. 아직 없는 대상은 가장 가까운 있는 조상을 푼 것)로 뿌리의 최종 경로와 대소문자 없이 견준다. 풀지 못하면 `경로를 확인하지 못함 {path}: {시스템의 글}` / `Could not check the path {path}: {system text}`다(`unavailable.operate`).
-- **(b) 가져오기는 제안이다.** `import_test`는 파일을 쓰지 않는다. 조립이 사람의 가져오기와 같은 변환을 하고, 변환한 `.hbt`를 `target`의 새 파일 제안으로 변경 검토에 넣는다(`Assist::propose_new_file`, `NewFileProposal`). 검토는 그것을 빈 기준과 견준 새 파일로 보이고(계획의 앞뒤 비교와 그 표시는 지금 검토 그대로: 전원 넣는 줄은 모두 새로 는 줄이다), 수락은 사람이 한다. 수락하면 조립이 그 파일을 새로 쓰고(덮지 않음: 그새 생겼으면 `파일이 이미 있음 {path}`로 수락이 거부된다) 탭으로 연다. 거절하면 아무것도 쓰지 않는다. 수락 전에는 파일이 없으므로 그 경로의 실행은 `프로젝트에 없는 파일 {path}`다(`import-proposal.operate`).
+- **(b) 가져오기는 제안이다.** `import_test`는 파일을 쓰지 않는다. 조립이 사람의 가져오기와 같은 변환을 하고, 변환한 `.hbt`를 `target`의 새 파일 제안으로 변경 검토에 넣는다(`Assist::propose_new_file`, `NewFileProposal`). 검토는 그것을 빈 기준과 견준 새 파일로 보이고(계획의 앞뒤 비교와 그 표시는 지금 검토 그대로: 전원 넣는 줄은 모두 새로 는 줄이다), 수락은 사람이 한다. 분석은 지금 검토의 분석이 일어나는 곳(조립의 검토 준비)에서 같은 함수로 한다. 분석이 오기 전과 분석하지 못하면 그 행은 분석 없는 검토 행 그대로이고 수락할 수 없다(위험 없음으로 보이지 않는다). 전원 넣는 줄이나 오른 설정값이 든 제안은 개별 확인이고 "모두 수락"에서 빠진다. 대상이 프로젝트 경로가 아니거나 테스트 파일이 아니거나 검토가 같은 대상을 이미 제안하면 제안이 거부되고(`OperateError::NotProjectPath`, `NotATestFile`, `AlreadyProposed`), 대상 자리에 이미 파일이 있으면 그 행이 `파일이 이미 있음`으로 거부된다. 수락하면 조립이 그 파일을 새로 쓰고(덮지 않음: 그새 생겼으면 `파일이 이미 있음 {path}`로 수락이 거부되고 그 파일의 바이트는 그대로다) 탭으로 연다. 거절하면 아무것도 쓰지 않는다. 행의 글은 `hbs_view_review.md`의 「AI 조작: 새 파일의 제안」, 모델의 표면은 `hbs_assist.md`의 「AI 조작」이다(판정 AIC-A 수정 회차 1의 A2). 수락 전에는 파일이 없으므로 그 경로의 실행은 `프로젝트에 없는 파일 {path}`다(`import-proposal.operate`).
 - **(c) 폴더 열기는 최근 폴더만.** `open_folder`는 최근 폴더 목록(`hbs_workspace`의 UI 상태의 최근 폴더, `RECENT_FOLDERS_MAX`개. `hbstudio.project.open_recent`가 보이는 목록)에 있는 폴더만 받는다. 그 밖은 `최근 폴더가 아님 {path}` / `Not a recent folder {path}`다. 견주기는 (a)와 같은 최종 경로다. 목록에 드는 것은 지금 규칙 그대로 앱이 연 폴더다: 사람이 연 폴더, 사람이 마법사로 만든 프로젝트, 앱이 제품 바이트로 만든 예제.
 - **(d) 팩 설치는 사람만.** 폴더에서 팩을 설치하는 도구는 없다(3.6절). 허용되지 않은 팩의 선언도 카탈로그와 정적 검사와 시뮬레이션 실행에 쓰이므로(`ux.md` 3절의 「허용되지 않은 팩」), 에이전트가 지은 폴더를 설치하게 하면 검토하지 않은 선언이 실행에 든다.
 - **같은 꼴의 다른 길.** 경로나 내용을 받아 실행 입력이 될 수 있는 조작에는 같은 규칙이 걸린다.
@@ -182,6 +182,8 @@ AI가 시작하는 실행(`start_simulation`, `start_bench_run`, `replay_plan`)�
 - **턴에 묶임.** 앱은 진행 중인 턴(보낸 요청에 에이전트의 답이 오기 전)의 조작만 받는다. 턴 밖의 조작은 `거부됨(진행 중인 턴 없음)`(`no_turn`)이다.
 - **턴 취소.** 사람이 턴을 취소하면(대화의 정지, 계약 42) 그 턴에서 아직 수행하지 않은 조작(`가용성 확인 중`, `허용 기다림`, `무장 확인 기다림`, `벤치 실행 확인 기다림`, `실행 전 확인 기다림`, `마법사 기다림`)은 `거부됨(턴 취소)`(`turn_cancelled`)이고, 그 턴에 뒤이어 온 조작도 같다(곧바로 끝나고 가용성을 보지 않는다). 기다리던 카드는 `OperateEvent::Ended`다(4.3절). 이미 시작한 실행은 그대로 돈다. 사람은 실행 패널에서 정지할 수 있고, AI도 다음 턴에 `stop_run`을 시킬 수 있다.
 - **철회.** 에이전트가 MCP로 도구 호출을 취소하면 서버가 `operate.withdraw`를 보낸다. `가용성 확인 중`이나 `허용 기다림`인 카드는 `철회됨`이고 앱은 그 요청에 `withdrawn`을 답한다. 수행을 시작한 조작(`수행 중`과 네 기다림)은 철회되지 않고 끝까지 가며 앱은 그 결과를 답한다(`withdrawn.operate`). 카드가 사람에게 사실을 보인다.
+- **취소 없이 끝난 턴**(판정 AIC-A 수정 회차 1의 A3). 턴이 취소 없이 끝나면(에이전트의 답, 턴의 실패) 그 턴의 카드 가운데 수행을 시작하지 않은 것(`가용성 확인 중`, `허용 기다림`)은 `거부됨(진행 중인 턴 없음)`(`no_turn`)으로 끝내고 답한다. 사람의 창을 기다리거나 수행 중인 카드는 끝까지 간다(턴 취소의 규칙과 같다).
+- **통로의 끝**(같은 판정). 통로가 끝나면(서버가 끝남, 파이프의 실패) 수행을 시작하지 않은 카드는 가용성 축의 `쓸 수 없음(통로가 닫힘)`으로 끝난다. 답은 보낼 곳이 없고, 사람은 그 뒤 [허용]할 수 없다. 수행 중이거나 사람의 창을 기다리는 카드는 끝까지 가고 답은 버린다. 조립이 잡고 있던 카드를 모델이 끝내면 `OperateEvent::Ended`다.
 - **사람과 같은 때.** 사람이 같은 때 조작해도 둘 다 같은 길과 같은 가용성 검사를 지난다. 먼저 수행한 쪽이 상태를 바꾸면 다른 쪽은 그 상태의 이유(`다른 실행이 진행 중임` 같은 것)를 받는다.
 - **대화의 끝.** 대화가 닫히면 앱은 끝나지 않은 카드를 `거부됨(대화 닫힘)`(`conversation_closed`)으로 답하고(`OperateEvent::Ended`), 파이프를 닫고, 표를 지운다(`channel-closed.operate`).
 
@@ -219,9 +221,11 @@ AI가 시작하는 실행(`start_simulation`, `start_bench_run`, `replay_plan`)�
 |---|---|---|---|
 | `operate.hello` | 서버 → 앱 요청 | `protocol`(`1`), `secret`, `server`(`{"name", "version"}`) | `{"protocol":1}`. 거부는 오류 답(6.3, 6.6절) |
 | `operate.request` | 서버 → 앱 요청 | `operation`(3절의 동작 이름), `arguments`(객체) | 결과 객체(아래) |
-| `operate.withdraw` | 서버 → 앱 알림 | `request`(철회하는 `operate.request`의 id. 앱이 아직 답하지 않은 것) | 없음 |
+| `operate.withdraw` | 서버 → 앱 알림 | `request`(철회하는 `operate.request`의 id. 서버가 그 답을 아직 받지 않은 것) | 없음 |
 
 메서드 철자는 `hbs_wire::operate::METHOD_HELLO`, `METHOD_REQUEST`, `METHOD_WITHDRAW`다. 결과 객체는 `outcome`(`hbs_wire::operate::OutcomeKind`)으로 갈린다. 멤버 차례는 적힌 대로다.
+
+- **이미 답한 요청의 철회**(판정 AIC-M의 검토 계약의 문제 1). 서버는 에이전트의 입력과 파이프를 다른 스레드가 읽으므로, 앱의 답이 파이프에 있는 동안 온 취소로 앱이 방금 답한 요청의 `operate.withdraw`를 보낼 수 있다(손 기준에는 그 차례가 없다: 9절의 형식 시험이 보는 것은 손 기준의 성질이다). 앱(`hbs_assist`)은 이미 답한 요청과 모르는 요청의 철회를 받고 아무것도 하지 않는다: 카드는 그대로이고 둘째 답은 없다. 서버는 늦게 온 답처럼 그 답을 버린다(6.5절).
 
 | `outcome` | 멤버 | 뜻 |
 |---|---|---|
@@ -242,7 +246,8 @@ AI가 시작하는 실행(`start_simulation`, `start_bench_run`, `replay_plan`)�
 - `tools/list`는 3절의 표 차례로 도구 서른다섯을 준다: `name`, `description`(영어 한 문장, 등급과 승인을 말한다), `inputSchema`(JSON Schema 객체, `additionalProperties: false`). 손 기준은 [`fixtures/s10/control/look.operate`](../../fixtures/s10/control/look.operate)의 `tools/list` 답이다. 목록은 그 순간의 가용성을 보지 않는다: 쓸 수 없는 동작도 있고, 부르면 이유를 받는다.
 - `tools/call`은 `name`과 `arguments`를 받는다. 서버는 이름과 인자의 꼴만 본다(`hbs_wire::operate::Operation`으로 읽는다). 모르는 이름은 `-32602 unknown_tool`, 꼴이 틀리면 `-32602 invalid_params`이고 앱에 닿지 않는다. 읽히면 `operate.request`를 보내고 그 답을 기다려, `{"content":[{"type":"text","text":"<결과 객체의 JSON>"}],"isError":<performed가 아니면 true>}`로 돌려준다. 그 글은 앱이 보낸 `result`의 바이트 그대로다(다시 쓰지 않는다). 서버가 앱에 보내는 `arguments`는 읽은 `Operation`을 다시 쓴 것이다: 표의 멤버 차례, 없는 선택 멤버는 쓰지 않음, `debug`는 참일 때만.
 - **MCP 줄의 한도와 요청 id**(판정 AIC-W 수정 회차 1의 W4). 서버가 에이전트에게 쓰는 줄도 `hbs_rpc::MAX_LINE_BYTES`(`hbs_wire::operate::MCP_LINE_BYTES`, LF 뺌) 안이다. 도구 결과는 앱의 결과 글을 이스케이프해 실으므로 통로 줄이 한도 안이어도 더 길다: 결과 짓기의 쪽 줄임이 그 MCP 답 줄도 한도 안에 들게 한다(7절의 「크기」). MCP 요청 id는 받은 JSON 글의 길이가 `MCP_ID_BYTES`(256바이트) 이하다. 더 긴 id의 `tools/call`은 서버가 앱에 보내기 전에 거부하고 조작은 일어나지 않는다: `-32600 request_id_limit`, `data.detail`은 원인의 영어 글(`The request id is <n> bytes of JSON; the bound is 256 bytes`), 답의 id는 `null`이다(계약 41이 받지 않는 id에 답하는 꼴). 짝은 `hbs_wire::operate::check_mcp_id`와 `ServerFault::RequestIdTooLong`이고 거부는 서버(꾸러미 M)가 한다.
-- 통로가 끝났으면(파이프 EOF, 쓰기 실패) 그 뒤의 `tools/call`은 앱에 닿지 않고 서버가 지은 `isError` 결과다: `{"outcome":"channel_closed","reason":{"en":"The operation channel of this conversation is closed","ko":"이 대화의 조작 통로가 닫힘"}}`(`OutcomeKind::ChannelClosed`, `channel-closed.operate`). 서버는 다시 붙지 않는다. stdin이 끝나면 서버도 끝난다.
+- **한도를 넘는 MCP 답 줄**(판정 AIC-M의 요청 3의 7, 검토 계약의 문제 3). 서버가 에이전트에게 쓸 답 줄이 `MCP_LINE_BYTES`를 넘으면 그 줄 대신 id가 `null`인 `-32014 response_id_limit`를 곧바로 쓴다. 계약 41의 서버(`hbs_knowledge_mcp`)는 먼저 id를 담은 `isError` 결과(`response_frame_limit`)를 쓰고 그것도 넘을 때만 -32014를 쓰지만, 이 판의 서버는 그 단계가 없다: 그 `tools/call`에는 자기 id의 답이 없다. 앱의 결과는 결과 짓기의 쪽 줄임(7절의 「크기」)으로 두 줄의 한도 안에 들므로 이 판의 앱이 보내는 결과로는 닿지 않는 갈래다.
+- 통로가 끝났으면(파이프 EOF, 쓰기 실패) 그 뒤의 `tools/call`은 앱에 닿지 않고 서버가 지은 `isError` 결과다: `{"outcome":"channel_closed","reason":{"en":"The operation channel of this conversation is closed","ko":"이 대화의 조작 통로가 닫힘"}}`(`OutcomeKind::ChannelClosed`, `channel-closed.operate`). 앱이 답하기 전에 통로가 끝난 호출(보낸 `operate.request`와 줄을 기다리던 호출)도 같은 결과다: 그 글은 통로가 닫혔다고만 말하고, 앱이 그 조작을 수행했는지는 서버가 모른다(판정 AIC-M의 요청 3의 5). 취소된 호출에는 답하지 않는다. 서버는 다시 붙지 않는다. stdin이 끝나면 서버도 끝난다.
 - 에이전트가 진행 중인 `tools/call`을 `notifications/cancelled`(`requestId`)로 취소하면 서버가 그 `operate.request`의 `operate.withdraw`를 보내고, 그 MCP 요청에는 답하지 않는다(MCP의 취소 규칙). 늦게 온 앱의 답은 버린다(`withdrawn.operate`). 이미 답한 요청의 취소와 모르는 id의 취소는 버린다.
 
 ### 6.6 오류 코드
@@ -255,7 +260,7 @@ AI가 시작하는 실행(`start_simulation`, `start_bench_run`, `replay_plan`)�
 | -32010 | MCP | 초기화 순서 또는 중복(`initialize_incomplete`, `initialize_repeated`, 계약 41과 같다) |
 | -32011 | MCP, 통로 | 겹친 객체 키 |
 | -32013 | MCP, 통로 | 요청 프레임 한도 |
-| -32014 | MCP | 최소 응답도 한도 초과 |
+| -32014 | MCP | 최소 응답도 한도 초과. 이 판의 서버는 답 줄이 `MCP_LINE_BYTES`를 넘으면 곧바로 이것을 id `null`로 쓴다(6.5절) |
 | -32020 | MCP | `ticket_unavailable`: 표를 읽지 못함(`data.detail`에 원인) |
 | -32021 | MCP | `channel_unavailable`: 파이프에 붙지 못함, 인사 거부(`data.detail`: `ticket_refused`, `protocol_unsupported`, 시스템의 글) |
 | -32030 | 통로 | `ticket_refused`: 비밀이 맞지 않음. 앱이 파이프를 닫는다 |
@@ -337,6 +342,12 @@ AI가 시작하는 실행(`start_simulation`, `start_bench_run`, `replay_plan`)�
   - `server::the_arguments_are_one_ticket_pair`, `server::the_ticket_file_is_read_once_and_strictly`, `server::the_long_result_fits_the_channel_line_and_not_the_mcp_line`.
   - `host::*`: 시험이 파이프의 손님이 되어 손 기준의 `p>` 줄(표의 비밀을 채널의 것으로 바꿈)을 쓰고 앱 쪽 끝의 `p<` 줄을 바이트로 읽는다. 인사와 요청, 답, 철회, 손님의 끝. 첫 메시지의 거부 셋(`ticket-refused`, `hello-required`, `protocol-unsupported`)과 읽지 못한 첫 줄의 -32032(`"id":null`), 거부 뒤 닫힌 파이프와 다시 붙지 못함. 인사 뒤 계약 밖의 줄이 그 줄의 발췌로 `Ended(Protocol)`이고 파이프가 닫힘. 둘째 손님의 `ERROR_PIPE_BUSY`. 파이프의 DACL이 이 사용자 SID를 허용하는 항목 하나이고, 인스턴스 하나, 바이트 파이프, `PIPE_REJECT_REMOTE_CLIENTS`(`GetNamedPipeInfo`가 보인다). `close`가 파이프와 기다리던 future를 끝냄. 코덱이 쓰지 않는 결과의 `Unwritable`.
   - `host::tests`: 다른 프로그램이 먼저 만든 같은 이름의 파이프에 붙지 않음(`FILE_FLAG_FIRST_PIPE_INSTANCE`), 임의 값의 꼴, 비밀의 비교.
+- 시험(구현 꾸러미 AIC-A): `hbs_assist`의 소스 안 시험 `operate::tests`와 통합 시험 `tests/operate.rs`, `hbs_agent`의 `tests/session/control.rs`와 소스 안 시험 `conversation::tests`.
+  - `operate::tests::the_references_give_their_card_states_and_answers`: 위 표에서 A인 파일 가운데 모델이 보는 열넷(`look`, `allowed-simulation`, `refused`, `unavailable`, `bench-arming`, `bench-armed`, `without-approval`, `kind-allowed`, `turn-cancel`, `withdrawn`, `busy`, `channel-closed`, `new-project`, `import-proposal`)의 `p>` 줄을 통로의 사건으로 모델에 주고, `! person`·`! turn`·`! setting` 줄을 사람의 몫으로, 모델이 옮기지 않는 `! card` 줄의 옮김을 조립의 몫(`card_available`, `card_waits`, `card_resumes`, `finish_operation`, 결과는 다음 `p<` 줄)으로 한다. 카드마다 `! card` 줄의 상태·승인 차례가 같고, 모델이 통로에 넘긴 답이 `p<` 줄과 바이트로 같고 그 차례에 하나씩이며, `Perform`은 수행 중이 된 카드마다 하나다.
+  - `operate::tests`의 나머지: 턴 취소(가용성 확인 중·허용 기다림·네 기다림의 카드와 그 턴의 다음 요청, `Ended`, 수행 중인 카드는 그대로, 턴 끝 뒤의 `no_turn`), 대화의 끝(`conversation_closed`, `Ended`, 통로의 끝, 늘 허용을 잊음), 철회(가용성 확인 중·허용 기다림만, 이미 답한 요청의 철회는 아무것도 하지 않음, 거부와 철회는 `Perform`이 없음), 설정 11과 늘 허용(동작 하나, 대화 하나, 거두기), 상태 밖의 호출의 거부, 카드 한도, 앞 통로의 사건 버림.
+  - `tests/operate.rs`: 실제 `host::Channel`과 시험이 맡은 파이프 손님. `look`의 인사(채널의 비밀)와 조회 하나가 파이프에서 카드로, 답이 파이프로 손 기준의 바이트로 간다. `ticket-refused`, `protocol-unsupported`, `hello-required`의 첫 메시지가 손 기준의 바이트로 거부되고 파이프가 닫히며 모델의 통로가 `Ended(TicketRefused)`·`Ended(Protocol(<이름>))`다. `busy`의 두 답이 파이프에 그 차례로 간다. 파이프 버퍼보다 긴 답이 아무도 읽지 않는 동안 `finish_operation`과 대화의 닫기로 받아지고, 서버가 읽으면 줄이 온전히 오고 그 뒤에 파이프가 닫힌다.
+  - 수정 회차 1: `operate::tests`의 턴의 끝과 통로의 끝(A3), 새 파일의 제안(A2: 분석 전·분석의 셋·거부 셋·수명), `hbs_view_review`의 `a_new_file_row_and_its_source_are_in_each_language`, `hbstudio`의 `tests/aic_a`(`import-proposal.operate`의 차례에서 실제 파이프와 실제 분석으로: 새 파일 행과 출처 줄이 그려짐, 분석 전 수락할 수 없음, 전원 넣는 파일은 개별 확인과 "모두 수락"에서 빠짐, 있는 대상의 거부, "모두 수락"의 새 쓰기와 탭, 확인 없는 수락의 거부, 그새 생긴 파일 위의 거부와 그 바이트, 확인한 수락의 쓰기와 다음 실행의 확인 줄, 거절은 쓰지 않음).
+  - `hbs_agent`: `session::control::the_operation_server_follows_the_knowledge_server_and_its_ticket_goes_with_the_close`(재생 상대의 일지에서 `session/new`의 서버 둘, 표의 자리와 바이트, 회수한 닫기 뒤 표가 없음), `session::control::a_missing_server_or_an_unwritable_ticket_starts_no_agent`(`ControlFailure::Executable`과 `Ticket`, 에이전트를 띄우지 않음, 있는 파일을 덮지 않음), `conversation::tests::a_ticket_is_removed_only_after_the_agent_was_reaped`(회수하지 못하면 표가 남음).
 - 서버의 바이트는 구현 꾸러미가 이 대화록으로 시험하고(계획의 꾸러미 M), 앱 쪽 끝과 카드의 차례는 A가, 조립의 같은 길은 P가 본다.
 
 ## 10. 골격과 크레이트
@@ -345,28 +356,28 @@ AI가 시작하는 실행(`start_simulation`, `start_bench_run`, `replay_plan`)�
 // hbs_control_mcp
 pub fn parse_server_args(args: impl IntoIterator<Item = OsString>) -> Result<PathBuf, ArgsError>;   // --ticket <절대 경로>
 pub fn load_ticket(path: &Path) -> Result<hbs_wire::operate::Ticket, TicketError>;
-pub fn serve(ticket: Result<Ticket, TicketError>, input: impl BufRead, output: impl Write,
-    diagnostics: impl Write) -> Result<(), ServeError>;
+pub fn serve(ticket: Result<Ticket, TicketError>, input: impl BufRead + Send + 'static,
+    output: impl Write, diagnostics: impl Write) -> Result<(), ServeError>;   // 입력은 따로 읽는 스레드가 읽는다
 pub mod host {
     pub struct Channel { /* 비공개 */ }                  // 앱 쪽 끝. 대화 하나에 하나
     impl Channel {
         pub fn open() -> Result<(Channel, Ticket), ChannelError>;          // 파이프와 비밀을 만든다
         pub fn next_event(&mut self) -> BoxFuture<'static, Result<ChannelEvent, ChannelError>>;  // 배경 스레드가 읽는다
-        pub fn reply(&self, request: &RequestId, outcome: &Outcome) -> Result<(), ChannelError>;
+        pub fn reply(&self, request: &RequestId, outcome: &Outcome) -> Result<(), ChannelError>;  // 줄이 파이프에 들 때까지
         pub fn close(self) -> Result<(), ChannelError>;
     }
     pub enum ChannelEvent { Connected { server_version: String }, Request { id: RequestId, operation: Operation },
         Withdrawn { id: RequestId }, Ended(ChannelEnd) }
     pub enum ChannelEnd { Closed, TicketRefused, Protocol(String), Io(String) }   // Protocol: protocol_unsupported, hello_required
-    pub enum ChannelError { NotInThisStage, Ended(ChannelEnd), Io(String) }
+    pub enum ChannelError { Ended(ChannelEnd), Io(String), Unwritable(OperateError) }   // Unwritable: 코덱이 쓰지 않는 결과
 }
-// 본문이 필요한 자리는 NotInThisStage(ArgsError, TicketError, ServeError, ChannelError의 갈래)
 ```
 
 - `hbs_wire::operate`: 상수(`TICKET_ARG`, `TICKET_VERSION`, `CHANNEL_PROTOCOL`, `CHANNEL_LINE_BYTES`, `PIPE_PREFIX`, `PIPE_HEX_LEN`, `SECRET_HEX_LEN`, `RECORD_PAGE`, `TEST_PAGE`, `TOOL_COUNT`(35), `METHOD_HELLO`, `METHOD_REQUEST`, `METHOD_WITHDRAW`), `Grade`, `OperationSpec`과 `OPERATIONS`(3절의 표: 이름, 등급, 영어 설명, 차례), `spec_named`, `Operation`(동작과 타입 있는 인자: `SimulationStart`, `BenchStart`, `RecordFormat`, `LookSetting`, `SettingInput`, `RunTargetChoice`, `DebugAction`), `Words`, `Approval`, `Refusal`, `Outcome`, `OutcomeKind`, `Ticket`, `Hello`, `RequestId`, `ChannelMessage`, `OperateError`, 코덱 함수(`Ticket::encode`·`decode`, `decode_channel_line`, `encode_outcome`, `encode_request`, `operation_of_tool_call`, `tool_list`, `tool_result`). 표 상수와 `Operation::name`·`grade`, `Outcome::kind`, `OutcomeKind::as_str`는 계약 꾸러미가 넣었다. 소스 안 시험이 서른다섯 갈래 모두의 대응(갈래 → 행의 이름과 등급, 손으로 쓴 표와 견줌)을 보고, 이 크레이트의 시험이 표가 손 기준의 도구 목록과 같은지 본다. 코덱은 구현 꾸러미 AIC-W가 채웠고, 서버와 앱이 통로의 줄을 모두 이 모듈로 쓰고 읽도록 짝을 더했다: `encode_channel_message`(인사, 요청, 철회), `encode_hello_reply`, `encode_channel_fault`와 `ChannelFault`(첫 메시지의 거부 셋), `decode_reply_line`과 `ChannelReply`, `decode_outcome`, `initialize`, `channel_closed_result`, `ServerFault`, `tool_call_fault`, `check_mcp_id`, `SERVER_NAME`, `INSTRUCTIONS`, `MCP_LINE_BYTES`, `MCP_ID_BYTES`, 그리고 사실 짓기 `Facts`(서른다섯 동작 모두)와 `performed`(3절의 결과 칸, 7절의 꼴, 두 줄의 한도에 맞춘 쪽 줄임). 표면과 읽기는 `hbs_wire.md`의 「AI 조작」이다.
 - `hbs_record::started_by`: `StartedBy`, `AgentApproval`과 그 철자(진짜). 머리의 멤버(`Header::started_by`)는 구현 꾸러미 R이 더한다: 지금 더하면 `Header`를 구조체 식으로 짓는 범위 밖의 자리(`hbs_cli`의 `src/output.rs`·`src/run.rs`·`tests/fx_start`, `hbs_record`의 `src/fixtures`·`tests/builders`, `hbs_wire`의 `src/line_read.rs`·`tests/generated`)가 깨진다.
-- `hbs_agent`: `OPERATE_SERVER_NAME`, `OpenControl`, `Conversation::open_with_control`(골격), `OpenFailure::Control`.
-- `hbs_assist::operate`: 카드와 승인의 표면(`hbs_assist.md`의 「AI 조작」): `CardState`(상태 축의 갈래 전부), `CardWait`(`Arming`, `BenchRun`, `PreRun`, `Wizard`), `NewFileProposal`, `OperateSnapshot`(공개 필드 전부: `channel`, `cards`, `dropped`, `without_approval`, `allowed`), `OperateEvent`(`Check`, `Perform`, `Ended`), `OperateError`. `Assist`의 메서드 `card_available`, `answer_card`, `card_waits`, `card_resumes`, `finish_operation`, `set_operations_without_approval`, `revoke_allowed`, `propose_new_file`(골격).
+- `host::Channel::reply`는 줄을 파이프에 다 쓸 때까지 돌아오지 않는다: 서버가 파이프를 읽지 않으면(에이전트가 서버의 stdout을 읽지 않아 서버가 막힌 때) 한도 없이 기다린다(판정 AIC-M의 검토 계약의 문제 2). 그래서 앱(`hbs_assist`)은 `reply`를 전경(gpui 주 스레드)에서 부르지 않는다: 통로를 지닌 배경 실행기의 일이 답을 차례로 쓴다(`hbs_assist.md`의 「AI 조작」). 막힌 `reply`는 파이프의 끝이 끝낸다: 대화가 닫히며 에이전트의 프로세스 트리(그 서버)가 끝나면 쓰기가 실패하고 돌아온다. `close`와 `Drop`의 멈춤 사건도 막힌 쓰기를 끝내지만(`close`의 join은 멈춤 사건이 끝내므로 한도가 있다), `close(self)`는 채널을 가져가므로 같은 채널을 빌린 `reply`가 도는 동안에는 부를 수 없다: 이 판의 앱에서 막힌 답을 끝내는 것은 파이프의 끝뿐이다(주도 세션이 이 판에서 받았다. 채널을 가져가지 않는 닫기는 후속 후보다: 판정 「AIC-A」의 요청 3).
+- `hbs_agent`: `OPERATE_SERVER_NAME`, `OpenControl`, `Conversation::open_with_control`, `OpenFailure::Control(ControlFailure::{Executable, Ticket})`, `SessionPlaces::ticket`(대화 폴더의 `control\ticket.json`), `CloseReport::{ticket_path, ticket}`(`hbs_agent.md`의 「AI 조작」).
+- `hbs_assist::operate`: 카드와 승인의 표면(`hbs_assist.md`의 「AI 조작」): `CardState`(상태 축의 갈래 전부), `CardWait`(`Arming`, `BenchRun`, `PreRun`, `Wizard`), `NewFileProposal { card, target, text, source }`(수정 회차 1: 바이트 대신 글), `OperateSnapshot`(공개 필드 전부: `channel`, `cards`, `dropped`, `without_approval`, `allowed`), `OperateEvent`(`Check`, `Perform`, `Ended`), `OperateError`(`UnknownCard`, `NotAwaiting`, `NotAllowed`, 새 파일의 거부 `NotProjectPath`, `NotATestFile`, `AlreadyProposed`), 통로가 모델에 오는 `Link`, 다시 내보내는 `Channel`. `Assist`의 메서드 `attach_operations`, `card_available`, `answer_card`, `card_waits`, `card_resumes`, `finish_operation`, `set_operations_without_approval`, `revoke_allowed`, `propose_new_file`, `assess_new_file`, `accepted_new_file`, `peer::Peer::start_with_control`. 검토의 새 파일: `ReviewSnapshot::new_files`, `NewFileRow`, `AssistEvent::NewFileProposed`, `proposal::assess_new_file`.
 - 계층: `hbs_control_mcp`는 IO 계층이고 `hbs_rpc`, `hbs_wire`에만 의존한다(시험은 `hbs_record`도). `hbs_assist`가 그것에 의존한다. `tools/policy/layers.json`의 `reach` 규칙이 `hbs_control_mcp`에서 엔진·장비·에이전트·모델·UI 크레이트로 가는 길을 막고, `api` 규칙 `control-mcp`가 프로세스 띄우기(`std::process`, `hbs_rpc`의 띄우기 API)와 `std::net`을 막는다.
 - 의존: `serde_json`, `futures`(허용 목록 안). 파이프의 Win32 호출에 드는 `windows` 기능(Win32_System_Pipes, Win32_Security, Win32_Security_Authorization, Win32_Storage_FileSystem, Win32_System_IO, Win32_Foundation, Win32_System_Threading)은 구현 꾸러미 M이 그 범위의 `crates/hbs_control_mcp/Cargo.toml`과 `Cargo.lock`에 더한다(주도 세션이 받았다: 판정 AIC-C의 요청 5).
 

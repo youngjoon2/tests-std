@@ -47,7 +47,7 @@ UC-6.2 흐름 1의 「열린 `.hbt` 파일이나 step 범위」와 연 폴더 �
 
 ```rust
 pub mod operate {
-    pub use hbs_control_mcp::host::ChannelEnd;
+    pub use hbs_control_mcp::host::{Channel, ChannelEnd};                    // Channel: 꾸러미 AIC-A(시험의 채널)
     pub use hbs_wire::operate::{Approval, Grade, Operation, Outcome, Refusal, Words};
     pub use hbs_wire::operate::{BenchStart, DebugAction, LookSetting, OPERATIONS, OperationSpec,
         RecordFormat, RunTargetChoice, SettingInput, SimulationStart, spec_named};   // AIC-V 수정 회차 1
@@ -56,18 +56,35 @@ pub mod operate {
         AwaitingBenchRun(Approval), AwaitingPreRun(Approval), AwaitingWizard(Approval), Ended(Arc<Outcome>) }
     pub enum CardAnswer { Allow, AllowInConversation, Refuse }
     pub enum CardWait { Arming, BenchRun, PreRun, Wizard }
-    pub struct NewFileProposal { pub card: u64, pub target: String, pub bytes: Arc<str>, pub source: String }
+    pub struct NewFileProposal { pub card: u64, pub target: String, pub text: Arc<TextDocument>, pub source: String }   // AIC-A 수정 회차 1: bytes → text
     pub enum ChannelState { NotOpened, AwaitingServer, Open { server_version: SharedString }, Ended(ChannelEnd), Unavailable(HostMessage) }
     pub struct OperateSnapshot { pub channel: ChannelState, pub cards: Arc<[OperationCard]>, pub dropped: u64,
         pub without_approval: bool, pub allowed: Arc<[&'static str]> }       // 공개 필드 전부. 꾸러미 A는 더하지 않는다
     impl OperateSnapshot { pub fn closed() -> OperateSnapshot; }
     pub enum OperateEvent { Check { card: u64, operation: Arc<Operation> },
         Perform { card: u64, operation: Arc<Operation>, approval: Approval }, Ended { card: u64 } }
-    pub enum OperateError { NotInThisStage, UnknownCard(u64), NotAwaiting(u64), NotAllowed(String) }
+    pub enum OperateError { UnknownCard(u64), NotAwaiting(u64), NotAllowed(String),
+        NotProjectPath(String), NotATestFile(String), AlreadyProposed(String) }      // 뒤의 셋: AIC-A 수정 회차 1
+    pub struct Link { /* 비공개 */ }                                      // 통로가 모델에 오는 길(꾸러미 AIC-A)
+    impl Link { pub fn ready(channel: Channel) -> Link; }                 // 피어 밖에서 만든 채널(시험)
 }
+impl Peer {
+    pub fn start_with_control(ticket, line, root, knowledge_program, knowledge,
+        operate_program: PathBuf) -> (Peer, PeerEvents, BoxFuture<'static, ()>, operate::Link);   // 꾸러미 AIC-A
+}
+pub struct ReviewSnapshot { pub bulk_available: bool, pub files: Arc<[ReviewFile]>, pub rows: Arc<[ReviewRow]>,
+    pub new_files: Arc<[NewFileRow]> }                                     // new_files: AIC-A 수정 회차 1
+pub struct NewFileRow { pub card: u64, pub target: SharedString, pub source: SharedString,
+    pub text: Arc<TextDocument>, pub analysed: bool, pub notes: Arc<[(Caption, [SharedString; 2])]>,
+    pub selectable: bool, pub individual: bool }
+impl ReviewSnapshot { pub fn entries(&self) -> usize; pub fn new_file_changes(&self, index: usize) -> Option<RowChanges>; }
+pub enum AssistEvent { ConversationChanged, ReviewChanged, NewFileProposed { card: u64 } }
+pub mod proposal { pub fn assess_new_file(text: &TextDocument,
+    analyze: impl FnOnce(&TextDocument) -> Result<Assessment, ReviewRefusal>) -> Result<Assessment, ReviewRefusal>; }
 impl EventEmitter<operate::OperateEvent> for Assist {}
 impl Assist {
-    pub fn operations(&self) -> Arc<operate::OperateSnapshot>;                       // 진짜
+    pub fn operations(&self) -> Arc<operate::OperateSnapshot>;
+    pub fn attach_operations(&mut self, ticket: &LaunchTicket, link: operate::Link, cx);   // 꾸러미 AIC-A
     pub fn card_available(&mut self, card: u64, cx) -> Result<(), OperateError>;
     pub fn answer_card(&mut self, card: u64, answer: CardAnswer, cx) -> Result<(), OperateError>;
     pub fn card_waits(&mut self, card: u64, wait: CardWait, cx) -> Result<(), OperateError>;
@@ -76,25 +93,33 @@ impl Assist {
     pub fn set_operations_without_approval(&mut self, on: bool, cx) -> Result<(), OperateError>;
     pub fn revoke_allowed(&mut self, operation: &str, cx) -> Result<(), OperateError>;
     pub fn propose_new_file(&mut self, proposal: NewFileProposal, cx) -> Result<(), OperateError>;
+    pub fn assess_new_file(&mut self, card: u64, assessment: Result<Assessment, ReviewRefusal>, cx) -> bool;
+    pub fn accepted_new_file(&mut self, card: u64, cx) -> bool;           // 두 메서드: AIC-A 수정 회차 1
 }
-// 골격: 여덟 메서드는 OperateError::NotInThisStage. 계획의 꾸러미 A가 본문을 쓴다.
+// 계약 꾸러미 AIC-C의 골격을 구현 꾸러미 AIC-A가 채웠다. NotInThisStage는 없다.
 ```
 
 - **다시 내보내는 것(꾸러미 AIC-V 수정 회차 1, 주도 세션이 허락한 계약 변경).** `Operation`의 인자 타입(`SimulationStart`, `BenchStart`, `RecordFormat`, `LookSetting`, `SettingInput`, `RunTargetChoice`, `DebugAction`)과 동작의 표(`OPERATIONS`, 그 행의 타입 `OperationSpec`, 이름으로 찾는 `spec_named`)를 `hbs_wire::operate`에서 그대로 다시 내보낸다(`pub use`뿐, 새 타입과 본문은 없다). 까닭: 대화 패널(`hbs_view_conversation`)은 계층상 `hbs_wire`에 닿지 않는데, 카드의 제목(이름으로 표에서)과 인자의 철자(`as_str()`, `SettingInput`의 갈래)를 그리고, 그 시험이 서른다섯 동작을 짓는다.
 
 - **상태의 낱말.** `CardState`의 갈래마다 `ux.md` 3절 "AI 조작" 축의 낱말 하나다: `Checking` `가용성 확인 중`, `AwaitingApproval` `허용 기다림`, `Performing` `수행 중`, `AwaitingArming` `무장 확인 기다림`, `AwaitingBenchRun` `벤치 실행 확인 기다림`, `AwaitingPreRun` `실행 전 확인 기다림`, `AwaitingWizard` `마법사 기다림`, `Ended`는 결과의 낱말(`수행함`, `수행하지 못함(이유)`, `쓸 수 없음(이유)`, `거부됨(이유)`, `철회됨`). 갈래가 지닌 `Approval`은 둘째 축("AI 조작 승인")이고 `None`이면 낱말이 없다. 손 기준의 `! card <n> <상태>[ · <승인>]` 줄이 이 갈래의 차례를 적는다(계약 59의 4.1절, 9절).
 
-- **통로를 지님.** 대화를 열 때(`peer`의 `serve`) `hbs_control_mcp::host::Channel::open`으로 파이프와 표를 만들고, `hbs_agent::Conversation::open_with_control`로 둘째 서버를 준다. 조작 서버의 실행 파일은 조립이 준다(지식 서버 곁, `ConversationPlaces`). 없거나 통로를 만들지 못하면 `ChannelState::Unavailable`이고 대화는 지식 서버만으로 연다(`open`). 인사 전은 `AwaitingServer`, 인사 뒤는 `Open`, 끝나면 `Ended`다. 대화가 닫히면 통로를 닫는다.
-- **받기.** 통로의 `Request`마다 카드 하나를 다음 번호로 만든다. 카드의 `turn`은 그때의 턴 번호(`ConversationSnapshot::turns`)다. 진행 중인 턴이 없으면 `Refused(NoTurn)`, 그 턴이 취소되었으면 `Refused(TurnCancelled)`, 앞 카드가 끝나지 않았으면 `Refused(Busy)`로 곧바로 끝내고 답한다. 그 밖에는 `Checking`이고 `OperateEvent::Check`를 낸다.
+- **통로를 지님.** 조립은 대화를 `Peer::start_with_control`로 연다(조작 서버의 실행 파일은 조립이 준다: 지식 서버 곁, `ConversationPlaces`). 피어의 `serve`가 대화 폴더를 만든 뒤 `hbs_control_mcp::host::Channel::open`으로 파이프와 표를 만들고, `hbs_agent::Conversation::open_with_control`로 표를 `SessionPlaces::ticket`에 쓰며 둘째 서버를 준다. 피어는 에이전트를 띄운 뒤 채널을 돌려받은 `operate::Link`로 넘기고, 조립은 그 링크를 `Assist::attach_operations`에 준다. 실행 파일이 없으면(`ControlFailure::Executable`) 링크는 `조작 서버 없음 {경로}` / `No operation server {path}`, 통로나 표를 만들지 못하면(`Channel::open`의 실패, `ControlFailure::Ticket`) `통로를 만들지 못함: {시스템의 글}` / `Could not make the channel: {system text}`(표를 지우지 못했으면 그 글도)이고 `ChannelState::Unavailable`이다. 그때 대화는 지식 서버만으로 연다(`open`). 대화 자체가 열리지 못하면 링크는 아무것도 주지 않는다(`NotOpened`, 대화가 `Unavailable`이다). `Peer::start`로 연 대화는 통로가 없다(`NotOpened`). 링크를 받기 전은 `NotOpened`, 채널을 받으면 인사 전은 `AwaitingServer`, 인사 뒤는 `Open`, 끝나면 `Ended`다. 다른 세션의 링크와 대화가 끝난 뒤에 온 채널은 닫는다(배경 실행기에서). 대화가 닫히면 통로를 닫는다.
+- **통로의 답.** 채널은 모델이 띄운 배경 실행기의 일이 지닌다: 채널의 사건을 받은 차례대로 모델에 주고(전경의 일이 `delivered`로 넣는다), 모델이 넘긴 답을 넘긴 차례대로 `Channel::reply`로 쓴다. 그래서 모델은 `reply`를 전경(gpui 주 스레드)에서 부르지 않는다(판정 AIC-M의 검토 계약의 문제 2): 모델은 채널을 지니지 않고 답을 그 일의 줄(`mpsc`)에 넣을 뿐이다. `reply`는 서버가 파이프를 읽을 때까지 막힐 수 있고, 그동안 그 일은 사건을 읽지 않는다: 사건은 채널(한도 16)과 파이프에서 기다리므로 기다리는 답의 수는 이미 넘긴 사건의 수까지다. 통로를 닫으라는 것(모델이 줄을 끊음)은 그 앞의 답을 다 쓴 뒤에 온다. 막힌 답은 파이프의 끝이 끝낸다: 대화가 닫히며 에이전트의 프로세스 트리(그 서버)가 끝나면 쓰기가 실패하고 돌아오고, 그 뒤 일이 채널을 닫는다(`close`의 join). `Channel::close(self)`는 채널을 가져가므로 답이 그것을 빌린 동안에는 부를 수 없다: 이 판에서 막힌 답을 끝내는 것은 파이프의 끝이다(계약 59의 10절. 주도 세션이 이 판에서 받았고, 채널을 가져가지 않는 닫기는 후속 후보다: 판정 「AIC-A」의 요청 3). 쓰지 못한 답(채널이 끝나지 않았는데 시스템의 글, 또는 코덱이 쓰지 않는 결과 `Unwritable`)은 대화의 기록 행 `AI 조작의 답을 보내지 못함` / `AI operation answer not sent`(본문 `카드 {n} · {글}`)이다. 채널이 끝나서 쓰지 못한 답은 따로 말하지 않는다: 통로의 상태(`Ended`)가 그것이다. 채널의 닫기가 실패하면 `Ended(Io(글))`이다.
+- **받기.** 통로의 `Request`마다 카드 하나를 다음 번호로 만든다(1부터, 곧바로 거부한 카드도 번호를 받는다). 카드의 `turn`은 그때의 턴 번호(`ConversationSnapshot::turns`)다. 진행 중인 턴(`Prompt` 또는 `Cancelling`의 턴)이 없으면 `Refused(NoTurn)`, 그 턴이 취소되었으면(`Cancelling`) `Refused(TurnCancelled)`, 앞 카드가 끝나지 않았으면 `Refused(Busy)`로 곧바로 끝내고 답한다(이 차례로 본다). 그 밖에는 `Checking`이고 `OperateEvent::Check`를 낸다. 그래서 끝나지 않은 카드는 늘 하나까지다.
 - **가용성 먼저.** 조립은 `Check`를 받으면 그 동작의 같은 길의 가용성을 본다. 쓸 수 없으면 `finish_operation(Unavailable { reason })`이다: 승인을 묻지 않는다(계약 59의 4.1절). 쓸 수 있으면 `card_available(card)`이다.
-- **승인.** `card_available` 뒤에, 등급이 승인을 받지 않으면(조회, 안전 쪽) `Performing(Approval::None)`으로 `OperateEvent::Perform`을 낸다. 받으면 설정 11이 켜졌으면 `Performing(WithoutApproval)`, 그 대화에서 그 동작을 늘 허용했으면 `Performing(KindAllowed)`이고 `Perform`을 낸다. 아니면 `AwaitingApproval`이다. `answer_card`: `Allow`는 `Performing(Asked)`, `AllowInConversation`은 그 동작을 `allowed`에 더하고 `Performing(KindAllowed)`이며 둘 다 `Perform`을 낸다. `Refuse`는 `Ended(Refused(Person))`이고 답한다. 기다리지 않는 카드에는 `NotAwaiting`이다. 조립은 `Perform`을 받으면 수행하기 바로 전에 가용성을 다시 본다(그새 쓸 수 없게 되었으면 `Unavailable`로 끝낸다).
+- **승인.** `card_available`(카드가 `Checking`이 아니면 `NotAwaiting`) 뒤에, 등급이 승인을 받지 않으면(조회, 안전 쪽) `Performing(Approval::None)`으로 `OperateEvent::Perform`을 낸다. 설정 11과 늘 허용 목록은 이때(승인을 정할 때) 읽는다. 받으면 설정 11이 켜졌으면 `Performing(WithoutApproval)`, 그 대화에서 그 동작을 늘 허용했으면 `Performing(KindAllowed)`이고 `Perform`을 낸다. 아니면 `AwaitingApproval`이다. `answer_card`: `Allow`는 `Performing(Asked)`, `AllowInConversation`은 그 동작을 `allowed`에 더하고 `Performing(KindAllowed)`이며 둘 다 `Perform`을 낸다. `Refuse`는 `Ended(Refused(Person))`이고 답한다. 기다리지 않는 카드에는 `NotAwaiting`이다. 조립은 `Perform`을 받으면 수행하기 바로 전에 가용성을 다시 본다(그새 쓸 수 없게 되었으면 `Unavailable`로 끝낸다).
 - **기다림.** `card_waits(Arming | BenchRun | PreRun | Wizard)`은 수행 중인 카드를 `AwaitingArming`, `AwaitingBenchRun`, `AwaitingPreRun`, `AwaitingWizard`로 둔다(사람의 창이 떴다. 승인은 그대로 지닌다). 사람이 답하면 조립이 `card_resumes(card)`로 `Performing`으로 되돌리고 이어 가거나, `finish_operation`으로 끝낸다(취소는 `CouldNotPerform`). 기다리지 않는 카드에는 `NotAwaiting`이다. AI 벤치 실행은 무장 여부와 상관없이 늘 `Arming` 또는 `BenchRun`을 지난다(계약 59의 4.3절): 설정 11과 `allowed`는 이 기다림을 바꾸지 않는다.
-- **끝.** `finish_operation(card, outcome)`은 카드를 `Ended(outcome)`으로 두고 통로에 답한다(`Channel::reply`). 통로의 `Withdrawn`은 `Checking`이나 `AwaitingApproval`인 카드를 `Ended(Withdrawn)`으로 끝내고 답한다. 수행 중인 카드와 네 기다림은 그대로 둔다(끝까지 가고 그 결과를 답한다).
-- **턴 취소와 대화의 끝.** 턴 취소(`cancel_turn`, 계약 42)가 요청되면 그 턴의 `Checking`, `AwaitingApproval`과 네 기다림의 카드를 `Ended(Refused(TurnCancelled))`로 끝내고 답한다. 그 턴의 끝이 오기 전에 오는 요청도 같다. 대화가 닫히면 끝나지 않은 카드를 `Refused(ConversationClosed)`로 답하고 통로를 닫는다. 조립이 잡고 있던 카드(`Checking`, `Performing`, 네 기다림)를 끝내면 `OperateEvent::Ended { card }`를 낸다: 조립은 그 카드만을 위한 창(벤치 실행 확인, 실행 전 확인)을 닫고 더 가지 않는다(계약 59의 4.3절). `allowed`는 대화와 함께 잊는다.
+- **끝.** `finish_operation(card, outcome)`은 카드를 `Ended(outcome)`으로 두고 통로에 답한다(위 「통로의 답」). 받는 결과는 카드의 상태에 맞는 것뿐이다: `Checking`에는 `Unavailable`, `Performing`에는 그 승인의 `Performed`·`CouldNotPerform`과 다시 본 가용성의 `Unavailable`, 네 기다림에는 그 승인의 `Performed`·`CouldNotPerform`. 다른 카드의 번호, 다른 승인, `Refused`와 `Withdrawn`(모델의 것), `AwaitingApproval`과 끝난 카드에는 `NotAwaiting`이고 카드는 그대로다. 통로의 `Withdrawn`은 `Checking`이나 `AwaitingApproval`인 카드를 `Ended(Withdrawn)`으로 끝내고 답한다(`Checking`이면 `OperateEvent::Ended`도). 수행 중인 카드와 네 기다림은 그대로 둔다(끝까지 가고 그 결과를 답한다). 이미 답한 요청과 모르는 요청의 철회는 아무것도 하지 않는다: 서버의 두 스레드가 앱이 방금 답한 요청의 철회를 보낼 수 있다(판정 AIC-M의 검토 계약의 문제 1, 계약 59의 6.4절).
+- **턴 취소와 대화의 끝.** 턴 취소(`request_cancel`, 계약 42)가 받아들여지면 그 턴의 `Checking`, `AwaitingApproval`과 네 기다림의 카드를 `Ended(Refused(TurnCancelled))`로 끝내고 답한다. 그 턴의 끝이 오기 전에 오는 요청도 같다. 대화가 닫히면(`closing`, `unavailable`, `close`) 끝나지 않은 카드를 `Refused(ConversationClosed)`로 답하고 통로를 닫는다(통로가 이미 끝났으면 그 끝의 까닭을 그대로 두고, 아니면 `Ended(Closed)`). 카드는 대화가 지워질 때까지(`close`, 새 대화의 `accept_launch`) 남는다.
+- **턴의 끝과 통로의 끝**(판정 AIC-A 수정 회차 1의 A3, 계약 59의 5절). 취소 없이 끝난 턴(`finish_turn`, `failed_host_turn`)은 그 턴의 카드 가운데 수행을 시작하지 않은 것(`Checking`, `AwaitingApproval`)을 `Ended(Refused(NoTurn))`로 끝내고 답한다(`Checking`이면 `OperateEvent::Ended`도). 수행 중이거나 사람의 창을 기다리는 카드는 끝까지 간다. 통로가 끝나면(`ChannelEvent::Ended`) 수행을 시작하지 않은 카드를 가용성 축의 `Ended(Unavailable(통로가 닫힘))`로 끝낸다: 답은 보낼 곳이 없어 보내지 않고, 사람은 그 뒤 [허용]할 수 없다(`NotAwaiting`). 수행 중이거나 사람의 창을 기다리는 카드는 끝까지 가고, 그 결과는 받지만 답은 버린다(끝난 통로에는 답을 넘기지 않는다). `OperateEvent::Ended`의 규칙은 같다: 조립이 잡고 있던 카드를 모델이 끝낼 때다. 조립이 잡고 있던 카드(`Checking`, `Performing`, 네 기다림)를 끝내면 `OperateEvent::Ended { card }`를 낸다: 조립은 그 카드만을 위한 창(벤치 실행 확인, 실행 전 확인)을 닫고 더 가지 않는다(계약 59의 4.3절). `allowed`는 대화와 함께 잊는다.
 - **늘 허용 목록.** `allowed`는 사람이 `AllowInConversation`을 누른 차례의 동작 이름이다. `revoke_allowed(name)`은 그 이름을 빼고 사건을 낸다. 목록에 없으면 `NotAllowed(name)`이다. 거둔 뒤 그 동작의 다음 카드는 `AwaitingApproval`이다. 이미 `Performing`인 카드는 바뀌지 않는다(계약 59의 4.1절, `kind-allowed.operate`).
-- **새 파일의 제안.** `propose_new_file(NewFileProposal)`: `import_test`의 조립이 변환한 바이트를 준다. 모델은 그것을 검토의 새 파일 제안으로 둔다: 기준은 빈 문서, 대상은 그 바이트, 이름은 `target`. 지금 검토(`ReviewSnapshot`)의 행과 같은 규칙(계획의 앞뒤 비교와 표시, 미확정, "모두 수락"에서 빠짐)을 지나고, 수락과 거절은 사람만 한다. 수락하면 검토가 조립에 그 파일의 새 쓰기를 알리고(덮지 않음. 그새 생겼으면 `파일이 이미 있음 {path}`로 수락이 거부된다), 거절하면 버린다. 쓰기 전에는 파일이 없다. 대상이 프로젝트 경로가 아니거나 검토가 같은 `target`을 이미 지니면 거부한다. 수락 뒤 그 파일은 사람이 수락한 내용이다(계약 59의 4.4절의 (b)). 검토의 행과 화면(`hbs_view_review`)은 구현 꾸러미 A가 더한다.
+- **새 파일의 제안**(계약 59의 4.4절의 (b), 판정 AIC-A 수정 회차 1의 A2. 주도 세션이 허락한 계약 변경: `NewFileProposal::text`, `assess_new_file`, `accepted_new_file`, `AssistEvent::NewFileProposed`, `ReviewSnapshot::new_files`와 `NewFileRow`, `OperateError`의 세 갈래).
+  - **제안.** `propose_new_file(NewFileProposal)`: `import_test`의 조립이 변환한 `.hbt`의 글(`text`)을 준다. 카드는 그 `import_test`를 같은 `source`와 `target`으로 수행 중이어야 한다(아니면 `NotAwaiting`, 없는 카드는 `UnknownCard`). 대상이 프로젝트 경로가 아니면(절대 경로, 드라이브, `\`, 빈·`.`·`..` 이름) `NotProjectPath`, 테스트 파일이 아니면 `NotATestFile`, 검토가 같은 대상을 이미 제안하면(대소문자 없이) `AlreadyProposed`다(셋 다 받은 글 그대로). 받으면 모델이 그 제안을 지니고 검토의 `new_files`에 둔다: 행의 차례는 검토의 행들 다음(`rows.len() + j`), 기준은 빈 문서다. 파일은 쓰지 않는다. 모델은 `AssistEvent::NewFileProposed { card }`를 낸다.
+  - **분석.** 조립은 그 사건에 지금 검토의 분석이 일어나는 곳(`hbstudio`의 검토 준비)에서 같은 함수로 분석한다: 대상 자리에 무엇이 있으면 `파일이 이미 있음`, 그 밖에는 그 파일을 테스트 뿌리 하나로 더해 빈 기준과 견준 계획의 앞뒤 비교(`proposal::assess_new_file`: 문법 오류와 풀리지 않은 줄은 거부, 그다음 검토의 분석)다. 결과는 `assess_new_file(card, 결과)`로 온다. 그 전에는, 그리고 분석하지 못하면, 행은 분석 없는 검토 행이 보이는 그대로다: 수락할 수 없고 `쓸 수 없음(검사할 수 없음)`의 표시(분석하지 못했으면 그 까닭). 위험 없음으로 보이지 않는다. 위험(전원 넣는 줄, 오른 설정값, 관측 약화 같은 검토의 위험)이 있으면 행은 개별 확인이고 "모두 수락"에서 빠진다(`individual`). 거부(`파일이 이미 있음`, 문법, 미확정)는 행의 표시이고 수락할 수 없다.
+  - **수락과 거절.** 파일은 한 덩어리로 수락한다. 수락은 지금 검토의 수락이 가는 조립의 길(`ReviewAction::Accept`의 그 행, `AcceptAll`)이다. 조립은 분석을 다시 하고(전원 넣는 줄은 실행 전 확인의 입력이 된다), 위험이 있는데 사람의 개별 확인이 없으면 거부한다. 그다음 새로 쓴다(덮지 않음: 그새 그 자리에 파일이 생겼으면 수락이 `파일이 이미 있음 {경로}`로 거부되고 그 파일의 바이트는 그대로다). 쓰면 `accepted_new_file(card)`로 제안이 검토에서 빠지고 그 파일이 탭으로 열린다. 거절(`reject_review`의 그 행, 모두 거절)은 제안을 버리고 아무것도 쓰지 않는다. 수락 뒤 그 파일은 사람이 수락한 내용이다.
+  - **수명.** 제안은 대화의 것이다: 턴이 바뀌어도(`begin_prompt`, 턴의 검토, `publish_review`) 남고, 어떤 검토가 발행되든 모델의 목록이 보인다. 대화가 지워지면(`close`, 새 대화) 없어진다. `ReviewSnapshot::summary`는 새 파일의 줄을 모두 더한 줄로 센다.
 - **설정 11.** `set_operations_without_approval(on)`: 조립이 작업공간의 설정 값(`hbs_workspace`의 「AI 조작의 승인」)을 줄 때마다 부른다. 잘못된 값과 읽지 못한 파일은 조립이 `false`로 준다. 이미 `AwaitingApproval`인 카드는 바뀌지 않는다(다음 조작부터).
-- **스냅샷.** `operations()`는 불변 판이고 카드 수에 비례해 복제하지 않는다(`Arc`). 카드는 대화의 기록 행 한도와 같은 한도로 오래된 것부터 빠지고 빠진 수를 `dropped`에 센다(`ConversationSnapshot::dropped_rows`와 같은 꼴). 공개 필드는 이 골격의 다섯이 전부다: 구현 꾸러미 A는 필드를 더하지 않는다(뷰의 시험이 스냅샷을 구조체 식으로 짓는다).
+- **스냅샷.** `operations()`는 불변 판이고 카드 수에 비례해 복제하지 않는다(`Arc`). 카드는 대화의 기록 행 한도(행 256개)와 같은 한도로 끝난 것 가운데 오래된 것부터 빠지고 빠진 수를 `dropped`에 센다(`ConversationSnapshot::dropped_rows`와 같은 꼴). 끝나지 않은 카드는 빠지지 않는다. 모델이 바꿀 때마다 새 판을 짓고 `AssistEvent::ConversationChanged`를 낸다. 공개 필드는 이 골격의 다섯이 전부다: 구현 꾸러미 A는 필드를 더하지 않았다(뷰의 시험이 스냅샷을 구조체 식으로 짓는다).
 - **카드의 글.** 동작의 제목은 두 언어의 짝이다. 팔레트에 같은 일의 명령이 있으면 그 제목이다. 아래 표는 계약이고, 글을 그리는 것은 뷰(`hbs_view_conversation`, 구현 꾸러미 V)다: 모델은 동작(`Operation`)만 지닌다.
 
   | 동작 | 제목 (English / 한국어) |
@@ -136,7 +161,8 @@ impl Assist {
   | `make_safe` | Bench: Make safe / 벤치: 안전 상태로 |
 
   인자의 줄은 `<인자 이름> <값>`을 ` · `로 잇는다(`file welcome.hbt · test Power on`). 인자 이름은 표의 철자 그대로이고 옮기지 않는다. 닫힌 값(`format`, `key`, `target`, `action`)은 표의 철자(`as_str()`)이고 설정의 `value`는 받은 글이나 정수다. 카드의 결과는 상태 줄이다: 결과의 낱말과 그 이유와 승인(`수행함 · 허용됨`, `쓸 수 없음(<reason의 그 언어>)`, `수행하지 못함(<reason>) · 허용됨`). 사실(`facts`)의 줄은 카드에 없다: 사실은 전송의 글이고 뷰는 전송 필드 이름을 읽지 않는다(설계 11장 규칙 5). 사람은 조작의 결과를 앱의 그 화면(실행 패널, 결과 보기, 탭)에서 본다(판정 AIC-V의 R5). 그 밖의 글은 구현 꾸러미 V가 정해 `hbs_view_conversation.md`에 적었다.
-- 시험(구현 꾸러미 A): 손 기준 `fixtures/s10/control/*.operate`의 `!` 줄의 카드 상태 차례를 모델 시험이 따른다(통로는 시험 대역).
+- 시험(수정 회차 1): `src/operate/tests.rs`의 `a_turns_end_and_a_channels_end_end_the_cards_not_begun`, `a_channels_end_ends_a_checked_card_and_lets_a_performing_one_finish`(A3), `a_new_file_proposal_is_a_review_row_that_its_analysis_makes_acceptable`(A2: 행, 분석 전, 분석의 셋, 거부 셋, 턴을 넘어 남음, 거절·수락·지움), `src/operate/new_file.rs`의 `a_project_path_is_slash_separated_names_inside_the_project`. 조립의 분석과 수락은 `hbstudio`의 `tests/aic_a`가 본다.
+- 시험(구현 꾸러미 A): `src/operate/tests.rs`가 손 기준 `fixtures/s10/control/*.operate` 열넷의 `p>` 줄을 통로의 사건으로 주고 `!` 줄의 카드 상태·승인 차례와 `p<` 줄의 답(모델이 채널의 일에 넘긴 답을 코덱으로 쓴 바이트)을 견준다(`the_references_give_their_card_states_and_answers`, 조립과 사람의 몫은 시험이 한다). 같은 파일의 `a_cancelled_turn_refuses_its_cards_that_have_not_performed`, `the_conversations_end_refuses_its_open_card_and_closes_the_channel`, `a_withdrawal_ends_only_a_card_that_has_not_performed`, `setting_11_and_the_allowed_list_decide_only_what_they_cover`, `a_call_out_of_the_cards_state_is_refused`, `the_card_bound_keeps_the_open_card`, `a_delivery_of_an_earlier_channel_is_dropped`. `tests/operate.rs`는 실제 `host::Channel`과 시험이 맡은 파이프 손님으로 인사와 그 거부 셋(`ticket-refused`, `protocol-unsupported`, `hello-required`), 조회 하나, `busy`, 파이프 버퍼보다 긴 답과 그 뒤의 닫기를 본다(계약 59의 9절의 「시험(구현 꾸러미 AIC-A)」).
 
 ## 강제 종료 뒤 남는 대화 사본
 
