@@ -121,6 +121,7 @@ pub struct Assist {
     conversation: Arc<ConversationSnapshot>,
     review: Arc<ReviewSnapshot>,
     operate: Arc<operate::OperateSnapshot>,
+    operating: operate::Operating,
 }
 impl EventEmitter<AssistEvent> for Assist {}
 impl EventEmitter<operate::OperateEvent> for Assist {}
@@ -133,82 +134,12 @@ impl Assist {
             conversation: Arc::new(ConversationSnapshot::closed()),
             review: Arc::default(),
             operate: Arc::new(operate::OperateSnapshot::closed()),
+            operating: operate::Operating::new(false),
         }
     }
     /// Contract 59: the conversation's operation channel and cards.
     pub fn operations(&self) -> Arc<operate::OperateSnapshot> {
         self.operate.clone()
-    }
-    /// Contract 59 (4.1): the assembly found the checked card available; the model then
-    /// performs it, or lets it wait for the person's approval.
-    pub fn card_available(
-        &mut self,
-        _card: u64,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), operate::OperateError> {
-        Err(operate::OperateError::NotInThisStage)
-    }
-    /// Contract 59 (4.1): the person's answer on a card that waits for approval.
-    pub fn answer_card(
-        &mut self,
-        _card: u64,
-        _answer: operate::CardAnswer,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), operate::OperateError> {
-        Err(operate::OperateError::NotInThisStage)
-    }
-    /// Contract 59 (4.3): the performing card waits for a window the person answers.
-    pub fn card_waits(
-        &mut self,
-        _card: u64,
-        _wait: operate::CardWait,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), operate::OperateError> {
-        Err(operate::OperateError::NotInThisStage)
-    }
-    /// Contract 59 (4.3): the person answered the window a waiting card waited for, so the
-    /// assembly goes on performing it (`수행 중` again).
-    pub fn card_resumes(
-        &mut self,
-        _card: u64,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), operate::OperateError> {
-        Err(operate::OperateError::NotInThisStage)
-    }
-    /// Contract 59 (4.1): the person takes an operation off the conversation's allowed list;
-    /// its next card waits for approval again.
-    pub fn revoke_allowed(
-        &mut self,
-        _operation: &str,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), operate::OperateError> {
-        Err(operate::OperateError::NotInThisStage)
-    }
-    /// Contract 59 (4.4): a new file an operation proposes in the review (`import_test`).
-    /// Nothing is written until the person accepts it there.
-    pub fn propose_new_file(
-        &mut self,
-        _proposal: operate::NewFileProposal,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), operate::OperateError> {
-        Err(operate::OperateError::NotInThisStage)
-    }
-    /// Contract 59 (6.4): the assembly's outcome of a performed card, answered on the channel.
-    pub fn finish_operation(
-        &mut self,
-        _card: u64,
-        _outcome: operate::Outcome,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), operate::OperateError> {
-        Err(operate::OperateError::NotInThisStage)
-    }
-    /// Contract 59 (4.2): setting 11 as the workspace reads it; an invalid or unread value is off.
-    pub fn set_operations_without_approval(
-        &mut self,
-        _on: bool,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), operate::OperateError> {
-        Err(operate::OperateError::NotInThisStage)
     }
     pub fn set_agent_availability(
         &mut self,
@@ -271,6 +202,8 @@ impl Assist {
         self.session = Some(ticket.clone());
         self.review = Arc::default();
         cx.emit(AssistEvent::ReviewChanged);
+        // A new conversation: its cards, channel and allowed list are its own (contract 59).
+        self.clear_operations(cx);
         self.conversation = Arc::new(ConversationSnapshot::closed());
         self.phase(Phase::Opening(line.details.agent), cx);
         Some(line)

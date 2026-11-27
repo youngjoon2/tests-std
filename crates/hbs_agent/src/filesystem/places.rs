@@ -46,6 +46,10 @@ impl Created {
 pub struct SessionPlaces {
     pub edits: PathBuf,
     pub snapshot: PathBuf,
+    /// `<conversation folder>\control\ticket.json` (contract 59, 6.2): where the operation
+    /// channel's ticket is written when the conversation opens with the operation server. The
+    /// folder is made with the others; the file is written by `Conversation::open_with_control`.
+    pub ticket: PathBuf,
     #[cfg(windows)]
     created: Vec<Created>,
 }
@@ -84,9 +88,10 @@ impl SessionPlaces {
             let mut result = Self {
                 edits: container.path.join("edits"),
                 snapshot: container.path.join("knowledge").join("snapshot.json"),
+                ticket: container.path.join("control").join("ticket.json"),
                 created: vec![container],
             };
-            for child in ["edits", "knowledge"] {
+            for child in ["edits", "knowledge", "control"] {
                 match Created::new(&result.created[0].path, child) {
                     Ok(directory) => result.created.push(directory),
                     Err(e) => {

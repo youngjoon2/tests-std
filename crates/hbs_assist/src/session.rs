@@ -62,6 +62,9 @@ impl Assist {
         true
     }
     pub fn unavailable(&mut self, reason: HostMessage, cx: &mut Context<Self>) {
+        // The conversation ends: its open operation card is refused and its channel closed
+        // (contract 59, 5).
+        self.close_operations(cx);
         self.session = None;
         self.turn = None;
         Arc::make_mut(&mut self.conversation).permissions = Arc::default();
@@ -78,11 +81,16 @@ impl Assist {
         }
     }
     pub fn closing(&mut self, cx: &mut Context<Self>) {
+        // The person closes the conversation: the cards and the channel end before the agent
+        // (contract 59, 5; `channel-closed.operate`).
+        self.close_operations(cx);
         self.turn = None;
         Arc::make_mut(&mut self.conversation).permissions = Arc::default();
         self.phase(Phase::Closing, cx);
     }
     pub fn close(&mut self, cx: &mut Context<Self>) {
+        self.close_operations(cx);
+        self.clear_operations(cx);
         self.session = None;
         self.turn = None;
         self.conversation = Arc::new(ConversationSnapshot::closed());
@@ -122,6 +130,9 @@ impl Assist {
         snapshot.row(CANCEL_REQUESTED, "");
         snapshot.permissions = Arc::default();
         self.phase(Phase::Cancelling(agent), cx);
+        // The turn's operation that has not performed is refused (contract 59, 5).
+        let turn = self.conversation.turns();
+        self.cancel_operations(turn, cx);
         true
     }
     pub fn finish_turn(
