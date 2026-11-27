@@ -1,0 +1,8 @@
+# AIC-M2: follow-up of the AIC-M review (minor F1-F3)
+base aea15b45a86030b215265b7ff20ebaa295fce33f
+path crates/hbs_control_mcp/src/**
+path crates/hbs_control_mcp/tests/**
+path docs/architecture/dependencies.md
+protected crates/hbs_control_mcp/Cargo.toml
+protected Cargo.lock
+crate hbs_assist
