@@ -3,7 +3,7 @@ mod display;
 mod review;
 mod review_state;
 pub use review_state::{
-    DiffLine, DiffSide, Remaining, ReviewFile, ReviewRow, ReviewSummary, RowChanges,
+    DiffLine, DiffSide, NewFileRow, Remaining, ReviewFile, ReviewRow, ReviewSummary, RowChanges,
     refusal_message,
 };
 pub mod bench_attachment;
@@ -107,11 +107,21 @@ pub struct ReviewSnapshot {
     pub bulk_available: bool,
     pub files: Arc<[ReviewFile]>,
     pub rows: Arc<[ReviewRow]>,
+    /// The new files AI operations propose (contract 59, 4.4 (b)), after the rows in the
+    /// review's order: the row index `rows.len() + j` is `new_files[j]`. The model keeps them
+    /// across the turns' reviews; whatever review is published, the model's list is the one
+    /// shown.
+    pub new_files: Arc<[NewFileRow]>,
 }
 #[derive(Clone, Debug)]
 pub enum AssistEvent {
     ConversationChanged,
     ReviewChanged,
+    /// A new file of the operation card `card` was proposed: the assembly analyses it as it
+    /// analyses a review (`Assist::assess_new_file`).
+    NewFileProposed {
+        card: u64,
+    },
 }
 
 pub struct Assist {
@@ -200,10 +210,10 @@ impl Assist {
         }
         let line = preview.line.clone();
         self.session = Some(ticket.clone());
-        self.review = Arc::default();
-        cx.emit(AssistEvent::ReviewChanged);
-        // A new conversation: its cards, channel and allowed list are its own (contract 59).
+        // A new conversation: its cards, channel, allowed list and new files are its own
+        // (contract 59).
         self.clear_operations(cx);
+        self.set_review(ReviewSnapshot::default(), cx);
         self.conversation = Arc::new(ConversationSnapshot::closed());
         self.phase(Phase::Opening(line.details.agent), cx);
         Some(line)

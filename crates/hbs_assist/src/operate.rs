@@ -18,11 +18,15 @@
 
 mod cards;
 pub(crate) mod link;
+mod new_file;
 #[cfg(test)]
 mod tests;
 
 use crate::HostMessage;
 use gpui::SharedString;
+/// The app's end of a conversation's channel, for a channel made outside the peer
+/// ([`Link::ready`]: a test that plays the server's part on the pipe).
+pub use hbs_control_mcp::host::Channel;
 pub use hbs_control_mcp::host::ChannelEnd;
 pub use hbs_wire::operate::{Approval, Grade, Operation, Outcome, Refusal, Words};
 /// The argument types of [`Operation`] and the operation table, for the conversation view that
@@ -105,8 +109,8 @@ pub struct NewFileProposal {
     pub card: u64,
     /// The project path of the new file, as the operation gave it.
     pub target: String,
-    /// The file's bytes (the converted `.hbt`).
-    pub bytes: Arc<str>,
+    /// The file's text (the converted `.hbt`).
+    pub text: Arc<hbs_text::TextDocument>,
     /// Where the bytes came from, as the operation gave it (the CSV's path).
     pub source: String,
 }
@@ -181,9 +185,6 @@ pub enum OperateEvent {
 /// Why a card call was not taken.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OperateError {
-    /// Not written in this package: the new file proposal (`propose_new_file`) waits for the
-    /// lead's decisions on its review row (AIC-A report).
-    NotInThisStage,
     /// No card of that number in this conversation (a card the bound dropped is not known).
     UnknownCard(u64),
     /// The card is not in the state the call answers: an answer on a card that does not wait
@@ -193,6 +194,14 @@ pub enum OperateError {
     NotAwaiting(u64),
     /// The operation is not in the conversation's allowed list (`revoke_allowed`).
     NotAllowed(String),
+    /// A new file's target that is no project path (`propose_new_file`, contract 59, 4.4: an
+    /// absolute path, a drive, `\`, an empty, `.` or `..` name), as given.
+    NotProjectPath(String),
+    /// A new file's target that is no test file (`propose_new_file`: the proposal is a
+    /// converted `.hbt`), as given.
+    NotATestFile(String),
+    /// The review already proposes a new file at that target (`propose_new_file`), as given.
+    AlreadyProposed(String),
 }
 
 /// The model's state of the conversation's operations: the cards the snapshot shows and what it
@@ -213,6 +222,9 @@ pub(crate) struct Operating {
     pub(crate) link: Option<futures::channel::mpsc::UnboundedSender<Command>>,
     /// The channel the deliveries are taken from: one up for each channel attached.
     pub(crate) generation: u64,
+    /// The new files the conversation's operations proposed, in the order they came
+    /// (`ReviewSnapshot::new_files`).
+    pub(crate) proposals: Vec<crate::NewFileRow>,
 }
 
 impl Operating {
@@ -228,6 +240,7 @@ impl Operating {
             channel: ChannelState::NotOpened,
             link: None,
             generation: 0,
+            proposals: Vec::new(),
         }
     }
 

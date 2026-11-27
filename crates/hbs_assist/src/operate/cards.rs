@@ -5,8 +5,8 @@
 //! `card_waits`, `card_resumes` and `finish_operation`.
 
 use super::{
-    CardAnswer, CardState, CardWait, ChannelState, Command, Delivery, Link, NewFileProposal,
-    OperateError, OperateEvent, OperationCard, link,
+    CardAnswer, CardState, CardWait, ChannelState, Command, Delivery, Link, OperateError,
+    OperateEvent, OperationCard, link,
 };
 use crate::{Assist, AssistEvent, Caption, HostMessage, LaunchTicket, Phase};
 use futures::StreamExt;
@@ -18,6 +18,17 @@ use std::sync::Arc;
 /// The cards a conversation keeps: the bound of its history rows (`ConversationSnapshot`). The
 /// oldest ended card goes first and is counted in `dropped`; the open card stays.
 const CARDS_MAX: usize = crate::display::MAX_ROWS;
+
+/// Who ends a card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ending {
+    /// The assembly's outcome (`finish_operation`).
+    Assembly,
+    /// The model's refusal or withdrawal, answered on the channel.
+    Model,
+    /// The model's, when the channel has ended: there is no one to answer.
+    Unanswered,
+}
 
 /// Whether the assembly holds a card in this state: it checks, performs or waits on it, so a
 /// card the model ends there is an `OperateEvent::Ended` for it (4.3, 5).
@@ -151,6 +162,7 @@ impl Assist {
                     self.operating.channel = ChannelState::Ended(end);
                     self.publish_operations(cx);
                 }
+                self.channel_ended(cx);
             }
             Delivery::NotAnswered { card, error } => {
                 let raw = link::system_text(&error);
@@ -232,7 +244,7 @@ impl Assist {
             self.operating.cards[index].state,
             CardState::Checking | CardState::AwaitingApproval
         ) {
-            self.end_card(index, Outcome::Withdrawn { card }, cx);
+            self.end_card(index, Outcome::Withdrawn { card }, Ending::Model, cx);
         }
     }
 
@@ -305,6 +317,7 @@ impl Assist {
                     card,
                     by: Refusal::Person,
                 },
+                Ending::Model,
                 cx,
             ),
         }
@@ -376,7 +389,7 @@ impl Assist {
         if !taken {
             return Err(OperateError::NotAwaiting(card));
         }
-        self.end_card(index, outcome, cx);
+        self.end_card(index, outcome, Ending::Assembly, cx);
         Ok(())
     }
 
@@ -413,17 +426,6 @@ impl Assist {
         Ok(())
     }
 
-    /// Contract 59 (4.4): a new file an operation proposes in the review (`import_test`).
-    /// Nothing is written until the person accepts it there. Not written in this package: its
-    /// review row waits for the lead's decisions (AIC-A report).
-    pub fn propose_new_file(
-        &mut self,
-        _proposal: NewFileProposal,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), OperateError> {
-        Err(OperateError::NotInThisStage)
-    }
-
     /// The person cancelled the turn `turn` (5): its card that has not performed (checked,
     /// waiting for approval or for a person's window) is refused `turn_cancelled` and answered;
     /// one that performs goes on. Requests of the turn that come later are refused as they come.
@@ -440,9 +442,65 @@ impl Assist {
                     card: number,
                     by: Refusal::TurnCancelled,
                 },
+                Ending::Model,
                 cx,
             );
         }
+    }
+
+    /// The turn `turn` ended without a cancel (5): its card that has not begun to perform
+    /// (checked or waiting for approval) is refused `no_turn` and answered; one that performs or
+    /// waits for a person's window goes on to its end.
+    pub(crate) fn end_turn_operations(&mut self, turn: u64, cx: &mut Context<Self>) {
+        let Some(index) = self.open_index() else {
+            return;
+        };
+        let card = &self.operating.cards[index];
+        if card.turn == turn
+            && matches!(
+                card.state,
+                CardState::Checking | CardState::AwaitingApproval
+            )
+        {
+            let number = card.number;
+            self.end_card(
+                index,
+                Outcome::Refused {
+                    card: number,
+                    by: Refusal::NoTurn,
+                },
+                Ending::Model,
+                cx,
+            );
+        }
+    }
+
+    /// The channel ended (5): the card that has not begun to perform is `쓸 수 없음(통로가 닫힘)`
+    /// and has no answer to send; the person cannot allow it afterwards. A card that performs
+    /// or waits for a person's window goes on; its answer is dropped.
+    fn channel_ended(&mut self, cx: &mut Context<Self>) {
+        let Some(index) = self.open_index() else {
+            return;
+        };
+        if !matches!(
+            self.operating.cards[index].state,
+            CardState::Checking | CardState::AwaitingApproval
+        ) {
+            return;
+        }
+        let card = self.operating.cards[index].number;
+        let closed = hbs_schema::language::StatusWord::ChannelClosed.phrase();
+        let [en, ko] =
+            [crate::Language::English, crate::Language::Korean].map(|l| l.text(closed).to_owned());
+        self.end_card(
+            index,
+            Outcome::Unavailable {
+                card,
+                reason: hbs_wire::operate::Words { en, ko },
+            },
+            Ending::Unanswered,
+            cx,
+        );
     }
 
     /// The conversation ends (5): its card that has not ended is refused
@@ -457,6 +515,7 @@ impl Assist {
                     card: number,
                     by: Refusal::ConversationClosed,
                 },
+                Ending::Model,
                 cx,
             );
         }
@@ -476,6 +535,9 @@ impl Assist {
         self.operating = super::Operating::new(self.operating.without_approval);
         self.operating.generation = generation;
         self.publish_operations(cx);
+        // Its new files go with it.
+        let review = (*self.review).clone();
+        self.set_review(review, cx);
     }
 
     /// Drops the link: the task writes the answers it has and then closes the channel. True when
@@ -484,7 +546,7 @@ impl Assist {
         self.operating.link.take().is_some()
     }
 
-    fn card_index(&self, card: u64) -> Option<usize> {
+    pub(super) fn card_index(&self, card: u64) -> Option<usize> {
         self.operating.cards.iter().position(|c| c.number == card)
     }
 
@@ -506,18 +568,18 @@ impl Assist {
         cx.emit(event);
     }
 
-    /// Ends the card at `index` with `outcome` and answers its request. A card the assembly held
-    /// is also an `OperateEvent::Ended` when the model ends it (not when the assembly does).
-    fn end_card(&mut self, index: usize, outcome: Outcome, cx: &mut Context<Self>) {
+    /// Ends the card at `index` with `outcome` and answers its request (`Ending::Unanswered`:
+    /// the channel has ended, there is no one to answer). A card the assembly held is also an
+    /// `OperateEvent::Ended` when the model ends it (not when the assembly does).
+    fn end_card(&mut self, index: usize, outcome: Outcome, by: Ending, cx: &mut Context<Self>) {
         let number = self.operating.cards[index].number;
-        let by_model = matches!(outcome, Outcome::Refused { .. } | Outcome::Withdrawn { .. });
-        let told = by_model && held(&self.operating.cards[index].state);
+        let told = by != Ending::Assembly && held(&self.operating.cards[index].state);
         self.operating.cards[index].state = CardState::Ended(Arc::new(outcome.clone()));
         if let Some((open, id)) = self.operating.open.take() {
-            if open == number {
-                self.send(number, id, outcome);
-            } else {
+            if open != number {
                 self.operating.open = Some((open, id));
+            } else if by != Ending::Unanswered {
+                self.send(number, id, outcome);
             }
         }
         self.bound_cards();
@@ -530,6 +592,10 @@ impl Assist {
     /// Hands an answer to the channel's task. Without a channel (closed already) there is no one
     /// to answer.
     fn send(&mut self, card: u64, id: RequestId, outcome: Outcome) {
+        // An ended channel takes no answer: it is dropped (5).
+        if matches!(self.operating.channel, ChannelState::Ended(_)) {
+            return;
+        }
         if let Some(link) = &self.operating.link {
             // The task has ended only when the channel's close failed or the model went: the
             // answer has no channel then.

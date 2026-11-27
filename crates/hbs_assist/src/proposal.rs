@@ -403,6 +403,42 @@ fn assess(
     Ok((report, mapped))
 }
 
+/// The review of a new test file an AI operation proposes (contract 59, 4.4 (b)): the whole
+/// file against an empty base, by the rules a fragment of a review takes. Its errors and
+/// unresolved lines refuse it (`Syntax`, `Unresolved`); then `analyze` is the review's analysis
+/// of the file (the plan before and after, its risks and unresolved sites), as for any review.
+/// The file is accepted whole, so it is assessed whole.
+pub fn assess_new_file(
+    text: &TextDocument,
+    analyze: impl FnOnce(&TextDocument) -> Result<Assessment, ReviewRefusal>,
+) -> Result<Assessment, ReviewRefusal> {
+    let parsed = hbs_script::parse(text);
+    let failures: Vec<_> = parsed
+        .diagnostics
+        .iter()
+        .filter(|d| matches!(d.severity, Severity::Error | Severity::Unresolved))
+        .collect();
+    if !failures.is_empty() {
+        let syntax = failures.iter().any(|d| d.severity == Severity::Error);
+        let messages = failures
+            .into_iter()
+            .map(|d| {
+                hbs_schema::language::LocalizedText::render(|lang| d.message_in(lang).to_owned())
+            })
+            .collect();
+        return Err(if syntax {
+            ReviewRefusal::Syntax(messages)
+        } else {
+            ReviewRefusal::Unresolved(messages)
+        });
+    }
+    let report = analyze(text)?;
+    if !report.unresolved.is_empty() {
+        return Err(ReviewRefusal::Unresolved(report.unresolved));
+    }
+    Ok(report)
+}
+
 impl ReviewedDocument {
     /// Recreate the proposed result of only the visible fragments on the old base.
     /// It is a comparison target, never an edit applied to the user's document.

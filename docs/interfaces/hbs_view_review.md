@@ -19,3 +19,13 @@
 - **상세의 바뀐 줄은 보이는 줄만 짓는다(꾸러미 BB-FG, BB-X-6).** 상세(높이 240 px까지, 넘치면 스크롤)의 바뀐 줄은 높이가 192 px까지인 한 줄 행의 목록이다(`gpui::uniform_list`, 크기는 내용에서 재고 그 높이로 묶는다). render는 보이는 행의 글과 요소만 짓는다: 고른 조각의 바뀐 줄 수에 비례하는 일이 없다(`AGENTS.md` 11절). 줄의 글, 차례, 색은 전과 같다. 목록은 초점을 받지 않아 키 흐름은 그대로이고, 바퀴로 스크롤한다. 스크롤 자리는 행마다 따로라 다른 조각을 고르면 그 첫 줄부터 보인다. 비교가 오기 전의 변경 전·제안 글은 그대로다. 시험: `src/tests.rs`의 `a_fragment_of_many_lines_draws_only_the_lines_in_view`(600줄을 바꾼 조각 하나, 비교 1200줄: 그린 바뀐 줄이 20 이하이고 첫 줄부터, 스크롤하면 마지막 줄 `+ 602:     wait 2 s`까지 가고 그때도 20 이하).
 
 시험: `src/tests.rs`의 `fragments_of_one_file_are_told_apart_and_compared_line_by_line`(목록 행과 상세의 줄 비교). 상세의 바뀐 줄을 보이는 줄만 짓는 것은 위 항목의 시험이 본다.
+
+## AI 조작: 새 파일의 제안 (계약 59의 4.4절 (b), 꾸러미 AIC-A 수정 회차 1)
+
+AI의 가져오기(`import_test`)는 파일을 쓰지 않고, 변환한 `.hbt`를 새 파일의 제안으로 검토에 넣는다(`hbs_assist.md`의 「AI 조작」, `ReviewSnapshot::new_files`). 패널은 그것을 검토의 행들 다음에 같은 목록의 행으로 보인다(목록의 수는 `ReviewSnapshot::entries`).
+
+- **행.** `새 파일 {경로}` / `New file {path}`(`new_file_text`). 첫 표시가 있으면 행의 다른 것처럼 그 낱말이 붙는다(분석 전 `쓸 수 없음(검사할 수 없음)`, 위험, 거부).
+- **상세.** 출처 줄 `AI 조작 카드 {n} · 가져오기 {원본 경로}` / `AI operation card {n} · import {source path}`(`new_file_source_text`), 그다음 비교(`ReviewSnapshot::new_file_changes`: 빈 기준과 견준 것이라 모든 줄이 `+ {번호}: {글}`이고 자리는 `줄 {a–b} 추가`), 그다음 표시마다 그 낱말과 원문. 비교는 행의 비교처럼 그리기 밖(배경)에서 만들고, 오기 전에는 줄을 그리지 않는다.
+- **수락과 거절.** 지금 검토의 행과 같은 단추와 낱말과 키다: [수락]은 그 행이 수락할 수 있을 때만(분석이 왔고 거부되지 않음), 위험이 있으면 [이 변경 확인]을 거친다. [모두 수락]은 위험 없는 새 파일도 받는다. [거절]과 [모두 거절]은 제안을 버린다(`Assist::reject_review`). 수락은 `ReviewAction::Accept`의 그 행 번호(`rows.len() + j`)와 `AcceptAll`로 조립에 간다.
+- `ux.md`의 자리(검토 패널의 행과 상세의 글)는 문서 꾸러미가 옮긴다.
+- 시험: `src/tests.rs`의 `a_new_file_row_and_its_source_are_in_each_language`(두 언어의 행과 출처 줄, 그 행의 수락 표시). 그려진 행과 상세는 `hbstudio`의 `tests/aic_a`가 본다.

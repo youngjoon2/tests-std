@@ -1017,3 +1017,404 @@ fn an_answer_not_written_is_told_and_an_end_keeps_its_reason(cx: &mut TestAppCon
         ChannelState::Ended(ChannelEnd::Io(_))
     ));
 }
+
+/// A3 (contract 59, 5): a turn that ends without a cancel refuses its card that is checked
+/// (with `Ended`, the assembly held it) or waits for approval (`no_turn`, answered); a card
+/// that waits for a person's window goes on. A failed turn is the same. When the channel ends,
+/// the card that waits for approval is `쓸 수 없음(통로가 닫힘)` with no answer and cannot be
+/// allowed afterwards. Catches a turn's end that leaves a card to be allowed outside any turn,
+/// one that ends a card past its approval, and a card allowed after its channel ended.
+#[gpui::test]
+fn a_turns_end_and_a_channels_end_end_the_cards_not_begun(cx: &mut TestAppContext) {
+    let mut play = Play::new(cx);
+    let no_turn = |n| refused(n, Refusal::NoTurn);
+    // Waiting for approval when the turn ends.
+    play.begin(cx);
+    play.request(cx, 2, save());
+    play.model
+        .update(cx, |m, cx| m.card_available(1, cx))
+        .unwrap();
+    play.taken();
+    play.end_turn(cx, acp::StopReason::EndTurn);
+    assert!(same(&play.card(cx, 1).state, &no_turn(1)));
+    assert_eq!(
+        play.answer(),
+        expected(
+            2,
+            Outcome::Refused {
+                card: 1,
+                by: Refusal::NoTurn
+            }
+        )
+    );
+    assert!(play.taken().is_empty(), "the assembly did not hold it");
+    // Checked when the turn fails.
+    play.begin(cx);
+    play.request(cx, 3, Operation::GetState);
+    play.taken();
+    let turn = play.turn.take().unwrap();
+    play.model.update(cx, |m, cx| {
+        m.failed_host_turn(&turn, crate::HostMessage::render(|_| "EXAMPLE".into()), cx)
+    });
+    assert!(same(&play.card(cx, 2).state, &no_turn(2)));
+    assert!(matches!(
+        play.taken()[..],
+        [OperateEvent::Ended { card: 2 }]
+    ));
+    assert!(play.answer().is_some());
+    // Waiting for the arming dialog: it goes on past the turn's end.
+    play.begin(cx);
+    play.request(cx, 4, bench_run());
+    play.model.update(cx, |m, cx| {
+        m.card_available(3, cx).unwrap();
+        m.answer_card(3, CardAnswer::Allow, cx).unwrap();
+        m.card_waits(3, CardWait::Arming, cx).unwrap();
+    });
+    play.end_turn(cx, acp::StopReason::EndTurn);
+    assert!(matches!(
+        play.card(cx, 3).state,
+        CardState::AwaitingArming(Approval::Asked)
+    ));
+    assert_eq!(play.answer(), None);
+    play.model
+        .update(cx, |m, cx| {
+            m.finish_operation(
+                3,
+                Outcome::CouldNotPerform {
+                    card: 3,
+                    approval: Approval::Asked,
+                    reason: Words {
+                        en: "Arming cancelled".into(),
+                        ko: "무장 확인 취소".into(),
+                    },
+                },
+                cx,
+            )
+        })
+        .unwrap();
+    assert!(play.answer().is_some());
+
+    // The channel ends while a card waits for approval.
+    play.begin(cx);
+    play.request(cx, 5, save());
+    play.model
+        .update(cx, |m, cx| m.card_available(4, cx))
+        .unwrap();
+    play.taken();
+    play.deliver(
+        cx,
+        hbs_control_mcp::host::ChannelEvent::Ended(ChannelEnd::Closed),
+    );
+    assert_eq!(words(&play.card(cx, 4).state), "쓸 수 없음(통로가 닫힘)");
+    assert_eq!(play.answer(), None, "no one to answer");
+    assert!(play.taken().is_empty());
+    assert_eq!(
+        play.model
+            .update(cx, |m, cx| m.answer_card(4, CardAnswer::Allow, cx)),
+        Err(OperateError::NotAwaiting(4))
+    );
+    assert!(
+        play.taken().is_empty(),
+        "no Perform after the channel ended"
+    );
+}
+
+/// A checked card when the channel ends is `쓸 수 없음(통로가 닫힘)` and `Ended` for the
+/// assembly; a performing card goes on and its outcome is taken, its answer dropped. Catches a
+/// channel's end that leaves the check running, ends a performing card, or sends an answer.
+#[gpui::test]
+fn a_channels_end_ends_a_checked_card_and_lets_a_performing_one_finish(cx: &mut TestAppContext) {
+    let mut play = Play::new(cx);
+    play.begin(cx);
+    play.request(cx, 2, Operation::GetState);
+    play.taken();
+    play.deliver(
+        cx,
+        hbs_control_mcp::host::ChannelEvent::Ended(ChannelEnd::Io("EXAMPLE".into())),
+    );
+    assert_eq!(words(&play.card(cx, 1).state), "쓸 수 없음(통로가 닫힘)");
+    assert!(matches!(
+        play.taken()[..],
+        [OperateEvent::Ended { card: 1 }]
+    ));
+
+    let mut play = Play::new(cx);
+    play.begin(cx);
+    play.request(cx, 2, save());
+    play.model.update(cx, |m, cx| {
+        m.card_available(1, cx).unwrap();
+        m.answer_card(1, CardAnswer::Allow, cx).unwrap();
+    });
+    play.taken();
+    play.deliver(
+        cx,
+        hbs_control_mcp::host::ChannelEvent::Ended(ChannelEnd::Closed),
+    );
+    assert!(matches!(
+        play.card(cx, 1).state,
+        CardState::Performing(Approval::Asked)
+    ));
+    assert!(play.taken().is_empty());
+    play.model
+        .update(cx, |m, cx| {
+            m.finish_operation(
+                1,
+                Outcome::Performed {
+                    card: 1,
+                    approval: Approval::Asked,
+                    facts: facts(),
+                },
+                cx,
+            )
+        })
+        .unwrap();
+    assert_eq!(words(&play.card(cx, 1).state), "수행함 · 허용됨");
+    assert_eq!(play.answer(), None, "the answer is dropped");
+}
+
+/// The card of an `import_test` the test performs (requested, available, allowed).
+fn importing(play: &mut Play, cx: &mut TestAppContext, n: u64, target: &str) -> u64 {
+    play.request(
+        cx,
+        n,
+        Operation::ImportTest {
+            source: "legacy/old.csv".into(),
+            target: target.into(),
+        },
+    );
+    let card = n - 1;
+    play.model.update(cx, |m, cx| {
+        m.card_available(card, cx).unwrap();
+        m.answer_card(card, CardAnswer::Allow, cx).unwrap();
+    });
+    card
+}
+
+fn proposal(card: u64, target: &str) -> NewFileProposal {
+    NewFileProposal {
+        card,
+        target: target.into(),
+        text: Arc::new(
+            hbs_text::TextDocument::parse(b"test Old\n  step Power\n    main.on\n").unwrap(),
+        ),
+        source: "legacy/old.csv".into(),
+    }
+}
+
+/// A2 (contract 59, 4.4 (b)): the performing `import_test` card's new file is a row of the
+/// review after the rows, not acceptable until the assembly's analysis came (the note of a row
+/// without analysis, never risk-free), and the assembly is told to analyse it. The analysis
+/// makes it acceptable (and part of "모두 수락"), or needs the person's own confirmation for a
+/// risk (out of "모두 수락"), or refuses it with its cause. It stays through the next turn's
+/// review; rejecting it, accepting it (the assembly wrote it) and clearing the conversation take
+/// it away. The three refusals of `propose_new_file` name their cause. Catches a proposal shown
+/// as risk-free before its analysis, a risky one in "모두 수락", a proposal lost at a turn's end,
+/// and a duplicate or a path outside the project taken.
+#[gpui::test]
+fn a_new_file_proposal_is_a_review_row_that_its_analysis_makes_acceptable(cx: &mut TestAppContext) {
+    let mut play = Play::new(cx);
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let seen = told.clone();
+    cx.update(|cx| {
+        cx.subscribe(&play.model, move |_, event: &crate::AssistEvent, _| {
+            if let crate::AssistEvent::NewFileProposed { card } = event {
+                seen.borrow_mut().push(*card);
+            }
+        })
+        .detach()
+    });
+    play.begin(cx);
+    let card = importing(&mut play, cx, 2, "tests/old.hbt");
+    // Not the card's own target: not this card's proposal.
+    assert_eq!(
+        play.model.update(cx, |m, cx| m
+            .propose_new_file(proposal(card, "tests/other.hbt"), cx)),
+        Err(OperateError::NotAwaiting(card))
+    );
+    assert_eq!(
+        play.model.update(cx, |m, cx| m
+            .propose_new_file(proposal(9, "tests/old.hbt"), cx)),
+        Err(OperateError::UnknownCard(9))
+    );
+    play.model
+        .update(cx, |m, cx| {
+            m.propose_new_file(proposal(card, "tests/old.hbt"), cx)
+        })
+        .unwrap();
+    assert_eq!(*told.borrow(), [card]);
+    let review = play.model.read_with(cx, |m, _| m.review());
+    assert_eq!(review.entries(), 1);
+    let file = &review.new_files[0];
+    assert_eq!(
+        (file.target.as_ref(), file.source.as_ref(), file.card),
+        ("tests/old.hbt", "legacy/old.csv", card)
+    );
+    assert!(!file.analysed && !file.selectable && !review.bulk_available);
+    assert_eq!(
+        file.notes[0].0.korean, "쓸 수 없음(검사할 수 없음)",
+        "a row without analysis"
+    );
+    let changes = review.new_file_changes(0).unwrap();
+    assert_eq!((changes.before, changes.after), (None, Some((1, 3))));
+    assert!(
+        changes
+            .lines
+            .iter()
+            .all(|l| l.side == crate::DiffSide::Added)
+    );
+    play.model
+        .update(cx, |m, cx| {
+            m.finish_operation(
+                card,
+                Outcome::Performed {
+                    card,
+                    approval: Approval::Asked,
+                    facts: facts(),
+                },
+                cx,
+            )
+        })
+        .unwrap();
+
+    // The three refusals.
+    for (n, target, error) in [
+        (
+            3,
+            r"..\old.hbt",
+            OperateError::NotProjectPath(r"..\old.hbt".into()),
+        ),
+        (
+            4,
+            "tests/old.csv",
+            OperateError::NotATestFile("tests/old.csv".into()),
+        ),
+        (
+            5,
+            "TESTS/OLD.hbt",
+            OperateError::AlreadyProposed("TESTS/OLD.hbt".into()),
+        ),
+    ] {
+        let card = importing(&mut play, cx, n, target);
+        assert_eq!(
+            play.model
+                .update(cx, |m, cx| m.propose_new_file(proposal(card, target), cx)),
+            Err(error)
+        );
+        play.model
+            .update(cx, |m, cx| {
+                m.finish_operation(
+                    card,
+                    Outcome::Unavailable {
+                        card,
+                        reason: Words {
+                            en: "EXAMPLE".into(),
+                            ko: "EXAMPLE".into(),
+                        },
+                    },
+                    cx,
+                )
+            })
+            .unwrap();
+    }
+
+    // The analysis: no risk, a risk, a refusal.
+    let entry = |play: &Play, cx: &mut TestAppContext| {
+        play.model.read_with(cx, |m, _| {
+            let review = m.review();
+            let file = review.new_files[0].clone();
+            (file, review.bulk_available)
+        })
+    };
+    assert!(play.model.update(cx, |m, cx| m.assess_new_file(
+        card,
+        Ok(crate::proposal::Assessment::default()),
+        cx
+    )));
+    let (file, bulk) = entry(&play, cx);
+    assert!(file.analysed && file.selectable && !file.individual && bulk);
+    assert!(file.notes.is_empty());
+    let energize = crate::proposal::Assessment {
+        risks: vec![hbs_plan::impact::Impact {
+            kind: hbs_plan::impact::ImpactKind::Energize,
+            subject: "main".into(),
+            before: None,
+            after: None,
+        }],
+        unresolved: vec![],
+    };
+    play.model
+        .update(cx, |m, cx| m.assess_new_file(card, Ok(energize), cx));
+    let (file, bulk) = entry(&play, cx);
+    assert!(file.selectable && file.individual && !bulk);
+    assert_eq!(file.notes[0].0.korean, "전원 넣는 동작 증가");
+    play.model.update(cx, |m, cx| {
+        m.assess_new_file(
+            card,
+            Err(crate::proposal::ReviewRefusal::Explained(
+                crate::Caption::new("File already exists", "파일이 이미 있음"),
+                "tests/old.hbt".into(),
+            )),
+            cx,
+        )
+    });
+    let (file, bulk) = entry(&play, cx);
+    assert!(!file.selectable && !bulk);
+    assert_eq!(file.notes[0].0.korean, "파일이 이미 있음");
+    assert!(!play.model.update(cx, |m, cx| m.assess_new_file(
+        99,
+        Ok(crate::proposal::Assessment::default()),
+        cx
+    )));
+
+    // It stays through the next turn's review and goes when rejected.
+    play.end_turn(cx, acp::StopReason::EndTurn);
+    play.begin(cx);
+    let review = play.model.read_with(cx, |m, _| m.review());
+    assert_eq!(review.new_files.len(), 1);
+    let shown = review.clone();
+    assert!(play.model.update(cx, |m, cx| m.publish_review(
+        &shown,
+        crate::ReviewSnapshot::default(),
+        cx
+    )));
+    let review = play.model.read_with(cx, |m, _| m.review());
+    assert_eq!(review.new_files.len(), 1, "the model's list is shown");
+    assert!(
+        play.model
+            .update(cx, |m, cx| m.reject_review(&review, Some(0), cx))
+    );
+    assert!(
+        play.model
+            .read_with(cx, |m, _| m.review())
+            .new_files
+            .is_empty()
+    );
+
+    // Accepted (the assembly wrote it), and a cleared conversation.
+    let card = importing(&mut play, cx, 6, "tests/next.hbt");
+    play.model
+        .update(cx, |m, cx| {
+            m.propose_new_file(proposal(card, "tests/next.hbt"), cx)
+        })
+        .unwrap();
+    assert!(play.model.update(cx, |m, cx| m.accepted_new_file(card, cx)));
+    assert!(!play.model.update(cx, |m, cx| m.accepted_new_file(card, cx)));
+    assert!(
+        play.model
+            .read_with(cx, |m, _| m.review())
+            .new_files
+            .is_empty()
+    );
+    play.model
+        .update(cx, |m, cx| {
+            m.propose_new_file(proposal(card, "tests/next.hbt"), cx)
+        })
+        .unwrap();
+    play.model.update(cx, |m, cx| m.close(cx));
+    assert!(
+        play.model
+            .read_with(cx, |m, _| m.review())
+            .new_files
+            .is_empty()
+    );
+}

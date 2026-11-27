@@ -25,6 +25,8 @@
 #[cfg(not(feature = "fixtures"))]
 compile_error!("the hbstudio tests use hbstudio::fixtures: run cargo with --all-features");
 
+// Package AIC-A (fix round 1): a new file an AI operation proposes, through the review.
+mod aic_a;
 mod bb_fg;
 mod fx_ai;
 mod fx_ai2;

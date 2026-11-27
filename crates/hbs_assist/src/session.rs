@@ -105,8 +105,8 @@ impl Assist {
         }
         let turn = Turn(Arc::new(()));
         self.turn = Some(turn.clone());
-        self.review = Arc::default();
-        cx.emit(AssistEvent::ReviewChanged);
+        // The new files AI operations proposed stay: no copy carries them (contract 59, 4.4).
+        self.set_review(ReviewSnapshot::default(), cx);
         let snapshot = Arc::make_mut(&mut self.conversation);
         snapshot.message_turn = snapshot.message_turn.saturating_add(1);
         snapshot.row(USER, text);
@@ -149,6 +149,9 @@ impl Assist {
         };
         let caption = stop(reason);
         self.turn = None;
+        // The turn's operation that has not begun to perform is refused (contract 59, 5).
+        let number = self.conversation.turns();
+        self.end_turn_operations(number, cx);
         let snapshot = Arc::make_mut(&mut self.conversation);
         snapshot.permissions = Arc::default();
         snapshot.row(caption, reason.as_str().to_owned());
@@ -336,6 +339,8 @@ impl Assist {
             _ => return,
         };
         self.turn = None;
+        let number = self.conversation.turns();
+        self.end_turn_operations(number, cx);
         Arc::make_mut(&mut self.conversation).permissions = Arc::default();
         self.host_note(Caption::new("Turn failed", "턴 실패"), why, cx);
         self.phase(Phase::Ready(agent), cx);
@@ -349,9 +354,7 @@ impl Assist {
         if !Arc::ptr_eq(&self.review, shown) {
             return false;
         }
-        self.review = Arc::new(review);
-        cx.emit(AssistEvent::ReviewChanged);
-        cx.notify();
+        self.set_review(review, cx);
         true
     }
 }
