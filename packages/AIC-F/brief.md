@@ -33,7 +33,8 @@ AIC-P(조립)가 동작 서른다섯을 사람의 명령과 같은 길로 이었
 1. 열두 조작마다 사실을 짓는 창 없는 앱 시험이 있고, 그 사실이 같은 상태의 사람 화면이 보이는 값과 같다.
 2. `get_state`의 프로젝트 밖 탭 수, `get_run`의 판정 철자를 보는 시험.
 3. 트리에 `이 판에서 지을 수 없는 사실`이 없다.
-4. 핵심 gate PASS. 새 시험마다 잡을 변이를 보고에 적는다.
+4. AIC-P가 남긴 같은 길의 시험(판정 「AIC-P」 회차 3 요청 1): 명령과 조작이 같은 상태에서 같은 이유를 주는 사례를 AIC-P가 본 것 밖의 동작마다 하나(`list_tests`, `get_diagnostics`, `get_plan`, `list_packs`, `list_profiles`, `list_benches`, `new_project`, `open_example`, `new_test`, `import_test`, `export_test`, `debug_control`, `set_breakpoint`, `replay_plan`, `bench_discover`, `make_safe`), `save_document`의 화면(더러움이 풀림), 실행 전 확인의 [확인하고 실행] 뒤 시작, `pause_run`·`debug_control`의 수행 흐름, 사실이 줄 한도를 넘을 때의 `could_not_perform`(AIC-P 회차 2 판정 P4). 앱에서 차례를 정할 수 없는 것은 근거와 함께 남긴다.
+5. 핵심 gate PASS. 새 시험마다 잡을 변이를 보고에 적는다.
 
 ## 보고
 
