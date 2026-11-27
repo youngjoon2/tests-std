@@ -40,9 +40,17 @@ pub(crate) fn os_error(error: windows::core::Error) -> io::Error {
     }
 }
 
-/// Whether `error` is the end of the pipe: the other end closed it (or disconnected it).
+/// The system's codes of a call on a pipe whose other end has gone: a read past the bytes it
+/// left (`ERROR_BROKEN_PIPE`, "The pipe has been ended"), a write toward an end that closed or is
+/// closing (`ERROR_NO_DATA`, "The pipe is being closed"; both ends here are in blocking mode, so
+/// the code is never a non-blocking read that found nothing), and a call on a pipe that was
+/// disconnected (`ERROR_PIPE_NOT_CONNECTED`, "No process is on the other end of the pipe").
+const PIPE_END: [WIN32_ERROR; 3] = [ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_NOT_CONNECTED];
+
+/// Whether `error` is the end of the pipe: the other end closed it (or disconnected it), seen by
+/// a read or by a write. Every other failure is not.
 pub(crate) fn is_pipe_end(error: &io::Error) -> bool {
-    [ERROR_BROKEN_PIPE, ERROR_PIPE_NOT_CONNECTED]
+    PIPE_END
         .iter()
         .any(|code| i32::try_from(code.0).ok() == error.raw_os_error())
 }
@@ -309,4 +317,39 @@ impl Lines {
 /// The first `EXCERPT_BYTES` bytes of a line as text (`hbs_rpc` keeps the same bound).
 pub(crate) fn excerpt(line: &[u8]) -> String {
     String::from_utf8_lossy(&line[..line.len().min(EXCERPT_BYTES)]).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Foundation::{
+        ERROR_ACCESS_DENIED, ERROR_INVALID_HANDLE, ERROR_PIPE_BUSY, ERROR_PIPE_LISTENING,
+    };
+
+    fn os(code: WIN32_ERROR) -> io::Error {
+        io::Error::from_raw_os_error(i32::try_from(code.0).unwrap_or_else(|e| panic!("{e}")))
+    }
+
+    /// The pipe's end is the three codes of the other end gone, and nothing else: not a pipe that
+    /// no client has joined yet, a busy pipe, a refused or invalid handle, a cancelled call, or a
+    /// failure without a system code. Catches a set that loses one of the three (a write toward
+    /// an end that has gone would then say the system's text) and a set that takes the code of
+    /// another failure (that failure would then say the channel ended).
+    #[test]
+    fn the_pipe_end_is_the_other_end_gone_and_nothing_else() {
+        for code in [ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_NOT_CONNECTED] {
+            assert!(is_pipe_end(&os(code)), "{code:?}");
+        }
+        for code in [
+            ERROR_PIPE_LISTENING,
+            ERROR_PIPE_BUSY,
+            ERROR_ACCESS_DENIED,
+            ERROR_INVALID_HANDLE,
+            ERROR_OPERATION_ABORTED,
+        ] {
+            assert!(!is_pipe_end(&os(code)), "{code:?}");
+        }
+        let took_none = io::Error::new(io::ErrorKind::WriteZero, "the pipe took no bytes");
+        assert!(!is_pipe_end(&took_none));
+    }
 }

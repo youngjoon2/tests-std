@@ -1,9 +1,12 @@
 //! What the server and host tests share: a small executor for the channel's futures, the two
 //! ends a test can play on a pipe (the app's raw end, the server's raw end), the reading of an
-//! `hbs-operate 1` reference into steps, and the comparison of a line with a reference line
-//! whose `"*"` values are masked (9: versions and the system's texts).
+//! `hbs-operate 1` reference into steps, the comparison of a line with a reference line whose
+//! `"*"` values are masked (9: versions and the system's texts), and the app's long result.
 
+use hbs_rpc::RawValue;
 use hbs_testkit::Limits;
+use hbs_wire::RawJson;
+use hbs_wire::operate::{Approval, Outcome};
 use std::fs::File;
 use std::future::Future;
 use std::io::{Read, Write};
@@ -28,6 +31,22 @@ pub const LIMITS: Limits = Limits {
     case: Duration::from_secs(60),
     reap: Duration::from_secs(10),
 };
+
+/// How many escaped quotes the long result holds.
+const LONG_QUOTES: usize = 120_000;
+
+/// The app's long result of `too-long.operate`: performed, card 1, facts of one text of
+/// escaped quotes. Its channel line (about 240 KB) is within the line bound and longer than the
+/// pipe's buffer (64 KB).
+pub fn long_result() -> Outcome {
+    let facts = format!("{{\"x\":\"{}\"}}", "\\\"".repeat(LONG_QUOTES));
+    let facts = RawValue::from_string(facts).unwrap_or_else(|error| panic!("{error}"));
+    Outcome::Performed {
+        card: 1,
+        approval: Approval::None,
+        facts: RawJson::new(facts),
+    }
+}
 
 struct Parker(Thread);
 
@@ -122,6 +141,16 @@ impl Peer {
                 }
                 Err(error) => panic!("reading the pipe failed: {error}"),
             }
+        }
+    }
+
+    /// Waits for one byte the other end writes and takes it; `None` at the end of the pipe.
+    pub fn take_byte(&mut self) -> Option<u8> {
+        let mut byte = [0_u8; 1];
+        match self.file.read(&mut byte) {
+            Ok(0) => None,
+            Ok(_) => Some(byte[0]),
+            Err(error) => panic!("reading the pipe failed: {error}"),
         }
     }
 

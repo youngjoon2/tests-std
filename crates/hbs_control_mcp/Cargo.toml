@@ -18,11 +18,15 @@ futures.workspace = true
 # row): the app's end makes it (Win32_System_Pipes) with a descriptor that admits this user only
 # (Win32_Security; the process token's user: Win32_System_Threading) and reads it in the
 # background with overlapped calls (Win32_System_IO, Win32_Storage_FileSystem, events of
-# Win32_System_Threading); the server opens it. Win32_Security_Authorization reads the pipe's
-# DACL back in the tests. Win32_Security_Cryptography is the random source of the pipe name
-# and the secret (BCryptGenRandom): requested from the lead in the AIC-M report.
+# Win32_System_Threading); the server opens it. Win32_Security_Cryptography is the random
+# source of the pipe name and the secret (BCryptGenRandom; judgment AIC-M, request 1).
 [target.'cfg(windows)'.dependencies]
-windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Threading"] }
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Threading"] }
+
+# The tests read the pipe's DACL back (GetSecurityInfo): Win32_Security_Authorization, which the
+# product does not use (judgment AIC-M, review F1).
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "=0.62.2", features = ["Win32_Security_Authorization"] }
 
 [dev-dependencies]
 # The spellings of the record's started_by member, for the form test of the hand references.
