@@ -1,6 +1,7 @@
-//! The app settings: the nine of `quality-rules.md` 2, read from one TOML file (contract 27
+//! The app settings: the ten of `quality-rules.md` 2, read from one TOML file (contract 27
 //! row a; S2-CG plan 4.2 "settings", 4.3 items 29 to 33, OD-16) and written one key at a time
-//! (row a2; 4.3 item 34, `hbs_workspace.md` 27.20; package S2-G3b).
+//! (row a2; 4.3 item 34, `hbs_workspace.md` 27.20; package S2-G3b). Setting 11, the approval
+//! of AI operations, is contract 59's (ADR 0045; package AIC-S).
 //!
 //! The service reads the file on the background executor when it is made and on `reload`
 //! (`hbs_workspace.md` 27.7), with the stage-1 TOML tree of `hbs_files`, and asks the disk once
@@ -36,7 +37,7 @@ pub const SETTINGS_FILE: &str = "settings.toml";
 /// `SettingsFile::TooLarge` and is not parsed ([ours]).
 pub const SETTINGS_MAX_BYTES: usize = 1 << 20;
 
-/// One of the nine settings, in the order of the rows of `quality-rules.md` 2 (rows 2 to 10).
+/// One of the ten settings, in the order of the rows of `quality-rules.md` 2 (rows 2 to 11).
 /// `index` is the position in `SETTING_KEYS` and in the arrays of `SettingsSnapshot`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SettingKey {
@@ -58,6 +59,9 @@ pub enum SettingKey {
     CodexCliPath = 7,
     /// Row 10. Human-facing display language.
     Language = 8,
+    /// Row 11. AI operations proceed without approval (contract 59 4.2, ADR 0045): a TOML
+    /// boolean; anything but `true` is off (`SettingsSnapshot::agent_operations_without_approval`).
+    AgentOperationsWithoutApproval = 9,
 }
 
 impl SettingKey {
@@ -81,7 +85,7 @@ impl SettingKey {
 
 /// Each setting with its key in the file and its row in `quality-rules.md` 2. The file keys
 /// are this contract's names ([ours]); everything else is the table's.
-pub const SETTING_KEYS: [(SettingKey, &str, u8); 9] = [
+pub const SETTING_KEYS: [(SettingKey, &str, u8); 10] = [
     (SettingKey::ClaudePath, "claude_path", 2),
     (SettingKey::CodexNodePath, "codex_node_path", 3),
     (SettingKey::CodexEntryPath, "codex_entry_path", 4),
@@ -91,6 +95,11 @@ pub const SETTING_KEYS: [(SettingKey, &str, u8); 9] = [
     (SettingKey::ContentFontSize, "content_font_size", 8),
     (SettingKey::CodexCliPath, "codex_cli_path", 9),
     (SettingKey::Language, "language", 10),
+    (
+        SettingKey::AgentOperationsWithoutApproval,
+        "agent_operations_without_approval",
+        11,
+    ),
 ];
 
 /// The UI font size when the setting is unset or invalid (row 7).
@@ -131,13 +140,15 @@ pub enum SettingValue {
     Px(u32),
     /// An absolute path, as written (escapes resolved).
     Path(Arc<str>),
+    /// A TOML boolean: setting 11 (`true` / `false`, contract 59 4.2).
+    Flag(bool),
 }
 
 /// Why a value in the file is not a value of its setting.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SettingFault {
     /// The value is not of the setting's TOML type (a string for paths and the mode, an
-    /// integer for sizes).
+    /// integer for sizes, a boolean for setting 11).
     WrongType,
     /// An integer outside `min..=max`.
     OutOfRange {
@@ -346,7 +357,7 @@ pub enum SettingsFile {
     },
 }
 
-/// A key of the file that is not one of the nine, kept and shown as
+/// A key of the file that is not one of the ten, kept and shown as
 /// `이 버전이 모르는 설정`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnknownSetting {
@@ -362,10 +373,10 @@ pub struct SettingsSnapshot {
     /// The file on disk differs from the bytes this service last read or wrote (row a2's
     /// writes find it).
     pub changed_on_disk: bool,
-    pub values: [SettingState; 9],
-    pub stored: [Stored; 9],
-    pub paths: [PathUse; 9],
-    /// The keys that are not one of the nine, in file order.
+    pub values: [SettingState; 10],
+    pub stored: [Stored; 10],
+    pub paths: [PathUse; 10],
+    /// The keys that are not one of the ten, in file order.
     pub unknown: Arc<[UnknownSetting]>,
 }
 
@@ -376,6 +387,19 @@ impl SettingsSnapshot {
             SettingState::Set(SettingValue::Language(language)) => *language,
             _ => Language::default(),
         }
+    }
+
+    /// Whether AI operations proceed without approval (setting 11; contract 59 4.2,
+    /// `hbs_workspace.md` 「AI 조작의 승인」): `true` only while the snapshot shows the value
+    /// `true`. Unset, `false`, an invalid value (its raw text and reason stay shown), a value
+    /// not known (not read yet, a broken, unreadable or too large file, no folder) are all off:
+    /// the setting is never guessed on. The shown value is the user's choice from the call of
+    /// `Settings::set` on (27.20 item 2), as for the look settings.
+    pub fn agent_operations_without_approval(&self) -> bool {
+        matches!(
+            self.values[SettingKey::AgentOperationsWithoutApproval.index()],
+            SettingState::Set(SettingValue::Flag(true))
+        )
     }
 }
 
@@ -399,11 +423,11 @@ pub struct Settings {
     running: bool,
     /// The token of the newest question about each key's path: an answer with another token
     /// is not placed (G-10).
-    asked: [u64; 9],
+    asked: [u64; 10],
     /// The token of the next question.
     next_token: u64,
     /// The failed write of each key whose `stored` is `No(WriteRefusal::Io(..))` (ER-4).
-    write_failures: [Option<SettingsWriteFailure>; 9],
+    write_failures: [Option<SettingsWriteFailure>; 10],
 }
 
 /// What the service knows of the file's bytes.
@@ -477,7 +501,7 @@ impl Settings {
             known: Known::Unusable,
             queue: VecDeque::new(),
             running: false,
-            asked: [0; 9],
+            asked: [0; 10],
             next_token: 1,
             write_failures: SETTING_KEYS.map(|_| None),
         };
@@ -618,7 +642,7 @@ impl Settings {
         // The answers of the questions asked before this read are not placed (G-10): the read
         // asks about what it finds.
         let token = self.new_token();
-        self.asked = [token; 9];
+        self.asked = [token; 10];
         let reading = cx.background_spawn(async move { read_settings(&path) });
         // `update` answers `None` when the service was released before the read ended.
         cx.spawn(async move |this, cx| -> Option<()> {
@@ -645,7 +669,7 @@ impl Settings {
             }
         }
         let token = self.new_token();
-        self.asked = [token; 9];
+        self.asked = [token; 10];
         let mut questions = Vec::new();
         let paths = SETTING_KEYS.map(|(key, _, _)| {
             if !key.is_path() {
@@ -807,6 +831,7 @@ fn refuse_kind(key: SettingKey, value: &SettingValue) -> Result<(), SettingsErro
         SettingValue::Mode(_) => key == SettingKey::ThemeMode,
         SettingValue::Px(_) => matches!(key, SettingKey::UiFontSize | SettingKey::ContentFontSize),
         SettingValue::Path(_) => key.is_path(),
+        SettingValue::Flag(_) => key == SettingKey::AgentOperationsWithoutApproval,
     };
     if fits {
         Ok(())
@@ -831,7 +856,8 @@ fn refuse_value(value: &SettingValue) -> Result<(), SettingsError> {
         SettingValue::Language(_)
         | SettingValue::Mode(_)
         | SettingValue::Px(_)
-        | SettingValue::Path(_) => Ok(()),
+        | SettingValue::Path(_)
+        | SettingValue::Flag(_) => Ok(()),
     }
 }
 
@@ -958,7 +984,7 @@ fn compare(target: &Path, known: Option<&[u8]>) -> Result<Option<Vec<u8>>, IoFai
 }
 
 /// The token of a value in the file (27.20 item 4.3): the mode's word and the path as a
-/// string, the font size as an integer.
+/// string, the font size as an integer, setting 11 as `true` or `false`.
 fn scalar(value: &SettingValue) -> TomlScalar {
     match value {
         SettingValue::Language(language) => TomlScalar::Text(language.code().into()),
@@ -970,6 +996,7 @@ fn scalar(value: &SettingValue) -> TomlScalar {
         }
         SettingValue::Px(px) => TomlScalar::Integer(i128::from(*px)),
         SettingValue::Path(path) => TomlScalar::Text(path.to_string()),
+        SettingValue::Flag(flag) => TomlScalar::Bool(*flag),
     }
 }
 
@@ -977,7 +1004,7 @@ fn scalar(value: &SettingValue) -> TomlScalar {
 struct FileRead {
     file: SettingsFile,
     known: Known,
-    values: [SettingState; 9],
+    values: [SettingState; 10],
     unknown: Arc<[UnknownSetting]>,
 }
 
@@ -1106,6 +1133,11 @@ fn decode_value(key: SettingKey, value: &TreeValue, text: &str) -> SettingState 
                     max: FONT_PX_MAX,
                 }),
             }
+        }
+        // Setting 11 takes a TOML boolean only: the text `"true"` and an integer are of the
+        // wrong type (contract 59 4.2).
+        (SettingKey::AgentOperationsWithoutApproval, TreeKind::Bool(flag)) => {
+            SettingState::Set(SettingValue::Flag(*flag))
         }
         (key, TreeKind::Text(path)) if key.is_path() => {
             if Path::new(path).is_absolute() {

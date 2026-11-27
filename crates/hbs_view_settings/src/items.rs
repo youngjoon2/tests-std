@@ -1,5 +1,6 @@
-//! The two categories and the nine items of the settings window (`ux.md` 11; S2-CG plan 7.3
-//! items 1 and 2; `quality-rules.md` 2).
+//! The two categories and the ten items of the settings window (`ux.md` 11; S2-CG plan 7.3
+//! items 1 and 2; `quality-rules.md` 2), and the four appearance settings an AI operation may
+//! set (contract 59 3.2 `set_setting`, ADR 0045 B 10; package AIC-S).
 
 use hbs_workspace::SettingKey;
 
@@ -8,7 +9,7 @@ use hbs_workspace::SettingKey;
 pub enum SettingsCategory {
     /// 모양: the theme mode and the two font sizes.
     Appearance,
-    /// 에이전트: the five agent paths.
+    /// 에이전트: the five agent paths, then setting 11 (the approval of AI operations).
     Agents,
 }
 
@@ -36,6 +37,10 @@ pub enum SettingsControl {
     FontSize,
     /// An agent path: a text input.
     Path,
+    /// Setting 11, a TOML boolean: a toggle (`ux.md` 11: Zed's true-or-false control). The
+    /// kit has no toggle; it is the kit's `Button`, selected while on, with the mark `☑` or `☐`
+    /// before the item's name (the toggle of the permit dialog, `hbs_view_bench`).
+    Toggle,
 }
 
 /// One item of the right column.
@@ -70,10 +75,15 @@ impl SettingsItem {
 const CODEX_ENGLISH_NOTE: &str = "Codex requires the configured node.exe, entry file and CLI executable. Each path must point to an existing file.";
 const CODEX_NOTE: &str = "Codex의 node.exe, 진입 파일, CLI 가운데 하나라도 비었거나 그 자리에 없으면 Codex를 쓸 수 없다. 다른 경로로 대신하지 않는다.";
 
-/// The nine items in the order the window shows them: the category 모양 first, then
-/// 에이전트, each in the order of `ux.md` 11 (theme mode, UI font size, content font size;
-/// Claude, Codex `node.exe`, entry file and CLI, Copilot).
-pub const SETTINGS_ITEMS: [SettingsItem; 9] = [
+/// The description of setting 11 (`ux.md` 11, in both languages): what it changes, and what
+/// it never skips (contract 59 4.2, ADR 0045 B 11 and 12).
+const APPROVAL_ENGLISH_NOTE: &str = "When on, change, run and bench AI operations do not wait for approval on the conversation's card. Arming, the confirmation of every AI bench run (the arming dialog or the bench run confirmation), accepting reviewed changes and the pre-run confirmation, the person's part of the new project wizard and the person-only actions stay as they are.";
+const APPROVAL_NOTE: &str = "켜면 바꿈·실행·벤치 등급의 AI 조작이 대화의 카드에서 허용을 기다리지 않는다. 무장 확인, AI 벤치 실행마다의 확인(무장 대화상자나 벤치 실행 확인), 변경 검토의 수락과 실행 전 확인, 새 프로젝트 마법사의 사람 몫, 사람만의 동작은 그대로다.";
+
+/// The ten items in the order the window shows them: the category 모양 first, then
+/// 에이전트, each in the order of `ux.md` 11 (screen language, theme mode, UI font size,
+/// content font size; Claude, Codex `node.exe`, entry file and CLI, Copilot, then setting 11).
+pub const SETTINGS_ITEMS: [SettingsItem; 10] = [
     SettingsItem {
         key: SettingKey::Language,
         english_label: "Language",
@@ -155,6 +165,15 @@ pub const SETTINGS_ITEMS: [SettingsItem; 9] = [
         label: "Copilot의 실행 파일 경로",
         note: "비었으면 Copilot을 쓸 수 없다. PATH를 탐색하지 않는다.",
     },
+    SettingsItem {
+        key: SettingKey::AgentOperationsWithoutApproval,
+        english_label: "Proceed with AI operations without approval",
+        english_note: APPROVAL_ENGLISH_NOTE,
+        category: SettingsCategory::Agents,
+        control: SettingsControl::Toggle,
+        label: "AI 조작을 승인 없이 진행",
+        note: APPROVAL_NOTE,
+    },
 ];
 
 /// The item of `key` in [`SETTINGS_ITEMS`]. Every key has exactly one.
@@ -169,6 +188,60 @@ pub fn settings_item(key: SettingKey) -> &'static SettingsItem {
         SettingKey::CodexEntryPath => 6,
         SettingKey::CodexCliPath => 7,
         SettingKey::CopilotPath => 8,
+        SettingKey::AgentOperationsWithoutApproval => 9,
     };
     &SETTINGS_ITEMS[index]
+}
+
+/// One of the four appearance settings (`quality-rules.md` 2, rows 6, 7, 8 and 10): the only
+/// settings an AI operation may set (contract 59 3.2 `set_setting`; ADR 0045 B 10). The agent
+/// paths and setting 11 are not among them: they are the person's only (contract 59 3.6), so
+/// no value of this type names them and `appearance_change` cannot be asked about them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AppearanceSetting {
+    Language,
+    ThemeMode,
+    UiFontSize,
+    ContentFontSize,
+}
+
+/// The appearance settings in the order of the window's category 모양.
+pub const APPEARANCE_SETTINGS: [AppearanceSetting; 4] = [
+    AppearanceSetting::Language,
+    AppearanceSetting::ThemeMode,
+    AppearanceSetting::UiFontSize,
+    AppearanceSetting::ContentFontSize,
+];
+
+impl AppearanceSetting {
+    /// The workspace's key of the setting.
+    pub const fn key(self) -> SettingKey {
+        match self {
+            AppearanceSetting::Language => SettingKey::Language,
+            AppearanceSetting::ThemeMode => SettingKey::ThemeMode,
+            AppearanceSetting::UiFontSize => SettingKey::UiFontSize,
+            AppearanceSetting::ContentFontSize => SettingKey::ContentFontSize,
+        }
+    }
+
+    /// The appearance setting of `key`; `None` for an agent path and for setting 11.
+    pub const fn of(key: SettingKey) -> Option<AppearanceSetting> {
+        match key {
+            SettingKey::Language => Some(AppearanceSetting::Language),
+            SettingKey::ThemeMode => Some(AppearanceSetting::ThemeMode),
+            SettingKey::UiFontSize => Some(AppearanceSetting::UiFontSize),
+            SettingKey::ContentFontSize => Some(AppearanceSetting::ContentFontSize),
+            SettingKey::ClaudePath
+            | SettingKey::CodexNodePath
+            | SettingKey::CodexEntryPath
+            | SettingKey::CopilotPath
+            | SettingKey::CodexCliPath
+            | SettingKey::AgentOperationsWithoutApproval => None,
+        }
+    }
+
+    /// The window's item of the setting.
+    pub fn item(self) -> &'static SettingsItem {
+        settings_item(self.key())
+    }
 }

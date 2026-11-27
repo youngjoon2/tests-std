@@ -29,11 +29,13 @@ enum Kind {
     Mode,
     Language,
     Px(u32),
+    /// Setting 11: a TOML boolean, off when empty.
+    Flag,
 }
 
 /// The settings, hand-copied from `quality-rules.md` 2: key, row, the name in the table, and
 /// what the value is.
-const ROWS: [(SettingKey, u8, &str, Kind); 9] = [
+const ROWS: [(SettingKey, u8, &str, Kind); 10] = [
     (
         SettingKey::ClaudePath,
         2,
@@ -73,6 +75,27 @@ const ROWS: [(SettingKey, u8, &str, Kind); 9] = [
         Kind::Path,
     ),
     (SettingKey::Language, 10, "화면 언어", Kind::Language),
+    (
+        SettingKey::AgentOperationsWithoutApproval,
+        11,
+        "AI 조작을 승인 없이 진행",
+        Kind::Flag,
+    ),
+];
+
+/// The file keys of `quality-rules.md` 2, hand-copied: the key in backticks and the row it is
+/// paired with.
+const FILE_KEYS: [(&str, u8); 10] = [
+    ("claude_path", 2),
+    ("codex_node_path", 3),
+    ("codex_entry_path", 4),
+    ("copilot_path", 5),
+    ("theme_mode", 6),
+    ("ui_font_size", 7),
+    ("content_font_size", 8),
+    ("codex_cli_path", 9),
+    ("language", 10),
+    ("agent_operations_without_approval", 11),
 ];
 
 /// The rows of the settings table of `quality-rules.md` 2: number and the other cells.
@@ -126,9 +149,10 @@ fn the_settings_types_are_comparable_values() {
 }
 
 /// The copy test of `SETTING_KEYS`: the keys in row order, the file keys of this contract,
-/// the rows; `index` is the position and `is_path` the five path rows.
+/// the rows; `index` is the position and `is_path` the five path rows. Setting 11 is the last
+/// (package AIC-S) and is no path.
 #[test]
-fn setting_keys_are_the_nine_settings_in_row_order() {
+fn setting_keys_are_the_ten_settings_in_row_order() {
     assert_eq!(
         SETTING_KEYS,
         [
@@ -141,6 +165,11 @@ fn setting_keys_are_the_nine_settings_in_row_order() {
             (SettingKey::ContentFontSize, "content_font_size", 8),
             (SettingKey::CodexCliPath, "codex_cli_path", 9),
             (SettingKey::Language, "language", 10),
+            (
+                SettingKey::AgentOperationsWithoutApproval,
+                "agent_operations_without_approval",
+                11,
+            ),
         ]
     );
     for (position, (key, _, row)) in SETTING_KEYS.into_iter().enumerate() {
@@ -149,14 +178,17 @@ fn setting_keys_are_the_nine_settings_in_row_order() {
     }
 }
 
-/// The evidence test: the table of `quality-rules.md` 2 has rows 1 to 9, row 1 removed, and
+/// The evidence test: the table of `quality-rules.md` 2 has rows 1 to 11, row 1 removed, and
 /// each other row is the setting `SETTING_KEYS` gives that number, with a file path, the
-/// three mode words, or whole pixels and the defaults 16 and 15.
+/// three mode words, whole pixels and the defaults 16 and 15, or `true` / `false` off when
+/// empty and at once (setting 11). Catches a row of the table that `SETTING_KEYS` lacks (the
+/// number cell `11(계약 59)` read no row 11 before package AIC-S) and a key with another row.
 #[test]
 fn setting_keys_are_the_rows_of_the_quality_rules_table() {
     let rows = table_rows();
     let numbers: Vec<u8> = rows.iter().map(|(number, _)| *number).collect();
-    assert_eq!(numbers, (1..=10).collect::<Vec<u8>>());
+    assert_eq!(numbers, (1..=11).collect::<Vec<u8>>());
+    assert_eq!(ROWS.len(), SETTING_KEYS.len());
     assert!(rows[0].1[0].starts_with("(없앰"), "{:?}", rows[0]);
     for ((key, row, name, kind), (listed, _, listed_row)) in ROWS.into_iter().zip(SETTING_KEYS) {
         assert_eq!((key, row), (listed, listed_row));
@@ -187,10 +219,59 @@ fn setting_keys_are_the_rows_of_the_quality_rules_table() {
                 assert_eq!(cells[1], "정수 px", "row {row}");
                 assert_eq!(cells[2], default.to_string(), "row {row}");
             }
+            Kind::Flag => {
+                assert_eq!(cells[1], "`true` / `false`", "row {row}");
+                assert!(
+                    cells[2].starts_with("`false`. 꺼짐"),
+                    "row {row}: {cells:?}"
+                );
+                assert!(cells[3].starts_with("즉시"), "row {row}: {cells:?}");
+            }
         }
     }
     assert_eq!(UI_FONT_DEFAULT, 16);
     assert_eq!(CONTENT_FONT_DEFAULT, 15);
+}
+
+/// The evidence test of the file keys: the table "파일의 키" of `quality-rules.md` 2 pairs each
+/// key of `SETTING_KEYS` with its row, in its order, and holds no other key; the bullet
+/// "파일의 키" of `ux.md` 11 names each key with its row. Catches a file key `SETTING_KEYS`
+/// spells otherwise than the documents, or pairs with another row.
+#[test]
+fn the_file_keys_are_those_of_the_quality_rules_and_ux() {
+    let Some(start) = QUALITY_RULES.find("| 파일의 키 | 설정(위 표의 번호) |") else {
+        panic!("quality-rules.md has no table of file keys");
+    };
+    let listed: Vec<(String, u8)> = QUALITY_RULES[start..]
+        .lines()
+        .skip(2)
+        .take_while(|line| line.starts_with('|'))
+        .map(|line| {
+            let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+            let key = cells[1].trim_matches('`').to_owned();
+            let number: String = cells[2].chars().take_while(char::is_ascii_digit).collect();
+            match number.parse() {
+                Ok(number) => (key, number),
+                Err(error) => panic!("{line}: {error}"),
+            }
+        })
+        .collect();
+    let expected: Vec<(String, u8)> = FILE_KEYS
+        .iter()
+        .map(|(key, row)| ((*key).to_owned(), *row))
+        .collect();
+    assert_eq!(listed, expected);
+    let keys: Vec<(&str, u8)> = SETTING_KEYS
+        .iter()
+        .map(|(_, key, row)| (*key, *row))
+        .collect();
+    assert_eq!(keys, FILE_KEYS);
+    let Some(bullet) = UX.lines().find(|line| line.starts_with("- **파일의 키.**")) else {
+        panic!("ux.md 11 has no bullet of file keys");
+    };
+    for (key, row) in FILE_KEYS {
+        assert!(bullet.contains(&format!("{row} `{key}`")), "{row} {key}");
+    }
 }
 
 /// The copy test of the mode words and the default mode.
@@ -284,6 +365,7 @@ fn a_new_settings_service_has_read_nothing(cx: &mut TestAppContext) {
                 PathUse::NotAPathKey,
                 PathUse::NotAPathKey,
                 path_error,
+                PathUse::NotAPathKey,
                 PathUse::NotAPathKey,
             ],
             unknown: Arc::from([]),

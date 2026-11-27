@@ -23,8 +23,8 @@ fn file_key(key: SettingKey) -> &'static str {
 }
 
 /// The value token a write puts in the file (`hbs_files.md` 21): a basic string with the
-/// escapes of TOML's table for `\` and `"`, or a decimal integer. No case holds a control
-/// character, whose escape the rule does not spell out.
+/// escapes of TOML's table for `\` and `"`, a decimal integer, or `true` / `false`. No case
+/// holds a control character, whose escape the rule does not spell out.
 fn token(value: &SettingValue) -> String {
     let text = |text: &str| {
         assert!(
@@ -41,6 +41,7 @@ fn token(value: &SettingValue) -> String {
         },
         SettingValue::Px(px) => px.to_string(),
         SettingValue::Path(path) => text(path),
+        SettingValue::Flag(flag) => flag.to_string(),
     }
 }
 
@@ -214,6 +215,7 @@ fn each_write_leaves_the_value_it_asked_for() {
                         THEME_MODE_WORDS.iter().any(|(m, w)| m == mode && w == word)
                     }
                     (TreeKind::Text(path), SettingValue::Path(expected)) => **path == **expected,
+                    (TreeKind::Bool(flag), SettingValue::Flag(expected)) => flag == expected,
                     _ => false,
                 };
                 assert!(written, "{}: {:?} is not {value:?}", case.name, entry.value);
@@ -319,6 +321,20 @@ fn the_write_cases_cover_the_rules() {
     any("a path setting", &|c| c.key.is_path());
     any("the mode", &|c| c.key == SettingKey::ThemeMode);
     any("a font size", &|c| c.key == SettingKey::UiFontSize);
+    let flag = |c: &SetCase| c.key == SettingKey::AgentOperationsWithoutApproval;
+    any("setting 11 turned on over false", &|c| {
+        flag(c) && c.change == SetChange::Set(SettingValue::Flag(true)) && holds(c)
+    });
+    any("setting 11 turned off", &|c| {
+        flag(c) && c.change == SetChange::Set(SettingValue::Flag(false))
+    });
+    any("setting 11 over the text \"true\"", &|c| {
+        flag(c) && text(c.before).contains("= \"true\"") && !text(c.after).contains('"')
+    });
+    any("setting 11 inserted", &|c| {
+        flag(c) && is_set(c) && !holds(c)
+    });
+    any("setting 11 reset", &|c| flag(c) && is_reset(c) && holds(c));
 }
 
 /// A write keeps the kind of every line break it does not remove: a CRLF text has no bare LF

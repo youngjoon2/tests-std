@@ -1,7 +1,7 @@
 //! The categories and the items (S2-CG plan 7.3 items 1 and 2): copy tests and evidence
 //! tests against `ux.md` 11 and the table of `quality-rules.md` 2.
 
-use super::{QUALITY, QUALITY_2, UX, UX_11};
+use super::{QUALITY, QUALITY_2, UX, UX_11, VIEW_DOC};
 use crate::support::{SpecTable, code_spans, section, spec_table};
 use hbs_view_settings::{
     SETTINGS_CATEGORIES, SETTINGS_ITEMS, SETTINGS_NEXT_AGENT, SettingsCategory, SettingsControl,
@@ -14,6 +14,9 @@ use hbs_workspace::{
 use std::collections::HashSet;
 
 const CODEX_NOTE: &str = "Codex의 node.exe, 진입 파일, CLI 가운데 하나라도 비었거나 그 자리에 없으면 Codex를 쓸 수 없다. 다른 경로로 대신하지 않는다.";
+/// The description of setting 11 in both languages, hand-copied from `ux.md` 11.
+const APPROVAL_NOTE: &str = "켜면 바꿈·실행·벤치 등급의 AI 조작이 대화의 카드에서 허용을 기다리지 않는다. 무장 확인, AI 벤치 실행마다의 확인(무장 대화상자나 벤치 실행 확인), 변경 검토의 수락과 실행 전 확인, 새 프로젝트 마법사의 사람 몫, 사람만의 동작은 그대로다.";
+const APPROVAL_ENGLISH_NOTE: &str = "When on, change, run and bench AI operations do not wait for approval on the conversation's card. Arming, the confirmation of every AI bench run (the arming dialog or the bench run confirmation), accepting reviewed changes and the pre-run confirmation, the person's part of the new project wizard and the person-only actions stay as they are.";
 
 /// The hand-written copy of `SETTINGS_ITEMS`: key, category, control, label, note.
 fn expected_items() -> [(
@@ -22,9 +25,9 @@ fn expected_items() -> [(
     SettingsControl,
     &'static str,
     &'static str,
-); 9] {
+); 10] {
     use SettingsCategory::{Agents, Appearance};
-    use SettingsControl::{FontSize, Mode, Path};
+    use SettingsControl::{FontSize, Mode, Path, Toggle};
     [
         (
             SettingKey::Language,
@@ -88,6 +91,13 @@ fn expected_items() -> [(
             Path,
             "Copilot의 실행 파일 경로",
             "비었으면 Copilot을 쓸 수 없다. PATH를 탐색하지 않는다.",
+        ),
+        (
+            SettingKey::AgentOperationsWithoutApproval,
+            Agents,
+            Toggle,
+            "AI 조작을 승인 없이 진행",
+            APPROVAL_NOTE,
         ),
     ]
 }
@@ -170,6 +180,9 @@ fn every_setting_has_one_item_with_the_control_of_its_kind() {
             SettingKey::UiFontSize | SettingKey::ContentFontSize => {
                 (SettingsCategory::Appearance, SettingsControl::FontSize)
             }
+            SettingKey::AgentOperationsWithoutApproval => {
+                (SettingsCategory::Agents, SettingsControl::Toggle)
+            }
             _ => (SettingsCategory::Agents, SettingsControl::Path),
         };
         assert_eq!(
@@ -220,12 +233,20 @@ fn the_items_are_in_the_order_ux_11_lists_them() {
         .map(|item| item.label)
         .collect();
     assert_eq!(appearance, labels.join(", "));
-    // "에이전트"(경로 다섯: Claude, Codex의 `node.exe`·진입 파일·CLI, Copilot)
+    // "에이전트"(경로 다섯: Claude, Codex의 `node.exe`·진입 파일·CLI, Copilot. 그 뒤에 설정 11
+    // "AI 조작을 승인 없이 진행")
     let agents = line
         .split_once("\"에이전트\"(")
         .map(|(_, rest)| rest)
         .unwrap();
-    let words = ["Claude", "node.exe", "진입 파일", "CLI", "Copilot"];
+    let words = [
+        "Claude",
+        "node.exe",
+        "진입 파일",
+        "CLI",
+        "Copilot",
+        "AI 조작을 승인 없이 진행",
+    ];
     let places: Vec<_> = words
         .iter()
         .map(|word| agents.find(word).unwrap())
@@ -285,6 +306,23 @@ fn every_note_says_what_quality_rules_2_says_when_the_setting_is_empty() {
             );
             continue;
         }
+        if item.control == SettingsControl::Toggle {
+            // Setting 11 is off when empty, waits for the person's [허용] when off, and what
+            // it never skips is listed in the column "적용": the note says each.
+            assert!(empty.starts_with("`false`. 꺼짐"), "{key:?}: {empty}");
+            assert!(empty.contains("[허용]을 기다린다"), "{key:?}: {empty}");
+            assert!(item.note.contains("허용을 기다리지 않는다"), "{key:?}");
+            for phrase in [
+                "무장 확인",
+                "AI 벤치 실행마다의 확인",
+                "변경 검토의 수락과 실행 전 확인",
+                "사람만의 동작",
+            ] {
+                assert!(applies.contains(phrase), "{key:?}: {phrase} in {applies}");
+                assert!(item.note.contains(phrase), "{key:?}: {phrase}");
+            }
+            continue;
+        }
         let default = match key {
             SettingKey::Language => "en".to_owned(),
             SettingKey::ThemeMode => {
@@ -297,7 +335,7 @@ fn every_note_says_what_quality_rules_2_says_when_the_setting_is_empty() {
             }
             SettingKey::UiFontSize => UI_FONT_DEFAULT.to_string(),
             SettingKey::ContentFontSize => CONTENT_FONT_DEFAULT.to_string(),
-            _ => unreachable!("{key:?} is a path"),
+            _ => unreachable!("{key:?} is a path or the toggle"),
         };
         assert!(empty.replace('`', "").starts_with(&default), "{key:?}");
         assert!(
@@ -309,5 +347,68 @@ fn every_note_says_what_quality_rules_2_says_when_the_setting_is_empty() {
             let said = empty.contains(phrase) || applies.contains(phrase);
             assert_eq!(item.note.contains(phrase), said, "{key:?}: {phrase}");
         }
+    }
+}
+
+/// Catches a name or a description of setting 11 that is not the one of `ux.md` 11 and
+/// `hbs_view_settings.md` (「설정 11」): the description in both languages is the pair of code
+/// spans of `ux.md` 11, the name in both languages is the contract's.
+#[test]
+fn the_toggle_of_setting_11_has_the_words_of_ux_11() {
+    use hbs_ui::UiLanguage::{English, Korean};
+    let item = settings_item(SettingKey::AgentOperationsWithoutApproval);
+    assert_eq!(item.note_in(Korean), APPROVAL_NOTE);
+    assert_eq!(item.note_in(English), APPROVAL_ENGLISH_NOTE);
+    assert_eq!(item.label_in(Korean), "AI 조작을 승인 없이 진행");
+    assert_eq!(
+        item.label_in(English),
+        "Proceed with AI operations without approval"
+    );
+    let screen = section(UX, UX_11);
+    assert!(
+        screen.contains(&format!(
+            "설명 `{APPROVAL_NOTE}` / `{APPROVAL_ENGLISH_NOTE}`"
+        )),
+        "the description of ux.md 11"
+    );
+    assert!(VIEW_DOC.contains(
+        "항목의 이름 `AI 조작을 승인 없이 진행` / `Proceed with AI operations without approval`"
+    ));
+}
+
+/// Catches an input type of the AI's `set_setting` that takes an agent path or setting 11
+/// (contract 59 3.6: the person's only) or misses an appearance setting: the four appearance
+/// settings are exactly the items of the category 모양, each its own key, and no other key has
+/// one.
+#[test]
+fn the_appearance_settings_are_the_four_items_of_the_category_appearance() {
+    use hbs_view_settings::{APPEARANCE_SETTINGS, AppearanceSetting};
+    let appearance: Vec<SettingKey> = SETTINGS_ITEMS
+        .iter()
+        .filter(|item| item.category == SettingsCategory::Appearance)
+        .map(|item| item.key)
+        .collect();
+    let keys: Vec<SettingKey> = APPEARANCE_SETTINGS.iter().map(|s| s.key()).collect();
+    assert_eq!(keys, appearance);
+    assert_eq!(
+        keys,
+        [
+            SettingKey::Language,
+            SettingKey::ThemeMode,
+            SettingKey::UiFontSize,
+            SettingKey::ContentFontSize
+        ]
+    );
+    for (key, _, _) in SETTING_KEYS {
+        let of = AppearanceSetting::of(key);
+        assert_eq!(of.map(AppearanceSetting::key), of.and(Some(key)), "{key:?}");
+        assert_eq!(of.is_some(), appearance.contains(&key), "{key:?}");
+    }
+    assert_eq!(
+        AppearanceSetting::of(SettingKey::AgentOperationsWithoutApproval),
+        None
+    );
+    for setting in APPEARANCE_SETTINGS {
+        assert_eq!(setting.item().key, setting.key());
     }
 }

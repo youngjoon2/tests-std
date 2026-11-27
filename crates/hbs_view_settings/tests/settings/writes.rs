@@ -29,6 +29,8 @@ enum Drive {
     EmptyEnter,
     /// `기본값으로` is off: nothing to reset.
     ResetOff,
+    /// The toggle of setting 11, pressed with `Space` (package AIC-S).
+    Toggle,
 }
 
 /// The way each write case of `set_cases()` is driven: every way of 49.5 is used.
@@ -59,13 +61,26 @@ fn drive_of(name: &str) -> Drive {
         "reset_without_a_final_line_break" => Drive::Reset,
         "reset_an_invalid_value" => Drive::Reset,
         "reset_a_key_the_file_does_not_hold" => Drive::ResetOff,
+        "set_the_flag_keeps_comments_and_unknown_keys" => Drive::Toggle,
+        "set_the_flag_off" => Drive::Toggle,
+        // The text `"true"` is invalid, so the toggle is off and a press turns it on.
+        "set_the_flag_over_a_text" => Drive::Toggle,
+        "insert_the_flag_after_the_last_line" => Drive::Toggle,
+        "reset_the_flag" => Drive::Reset,
         other => panic!("no way to drive the write case {other}"),
     }
 }
 
 /// Checks that a drive asks what the case's change is, so a wrong row of `drive_of` fails here
-/// and not as a byte difference.
-fn assert_drive_fits(name: &str, key: SettingKey, drive: Drive, change: &SetChange, shown: u32) {
+/// and not as a byte difference. `shown` is the font size in use, `on` whether the toggle is on.
+fn assert_drive_fits(
+    name: &str,
+    key: SettingKey,
+    drive: Drive,
+    change: &SetChange,
+    shown: u32,
+    on: bool,
+) {
     let words = ["system", "light", "dark"];
     let fits = match (drive, change) {
         (Drive::Choose(index), SetChange::Set(SettingValue::Mode(mode))) => {
@@ -89,7 +104,12 @@ fn assert_drive_fits(name: &str, key: SettingKey, drive: Drive, change: &SetChan
             SettingValue::Language(language) => text == language.code(),
             SettingValue::Px(px) => text.parse::<u32>().ok() == Some(*px),
             SettingValue::Path(path) => text == &**path,
+            // Setting 11 has no text field.
+            SettingValue::Flag(_) => false,
         },
+        (Drive::Toggle, SetChange::Set(SettingValue::Flag(flag))) => {
+            key == SettingKey::AgentOperationsWithoutApproval && *flag != on
+        }
         (Drive::StepDown, SetChange::Set(SettingValue::Px(px))) => *px + 1 == shown,
         (Drive::StepUp, SetChange::Set(SettingValue::Px(px))) => *px == shown + 1,
         (Drive::Reset | Drive::EmptyEnter | Drive::ResetOff, SetChange::Reset) => true,
@@ -117,14 +137,15 @@ fn every_write_case_through_its_control_gives_the_bytes_of_the_case(cx: &mut Tes
     let mut h = SettingsHarness::new(cx, None);
     h.draw();
     let cases = set_cases();
-    assert_eq!(cases.len(), 22, "a new write case needs a row in drive_of");
+    assert_eq!(cases.len(), 27, "a new write case needs a row in drive_of");
     for case in &cases {
         h.scratch().write_settings(case.before);
         h.update_settings(|settings, cx| settings.reload(cx));
         h.draw();
         let drive = drive_of(case.name);
         let shown = size_in_use(&mut h, case.key);
-        assert_drive_fits(case.name, case.key, drive, &case.change, shown);
+        let on = h.snapshot().agent_operations_without_approval();
+        assert_drive_fits(case.name, case.key, drive, &case.change, shown, on);
         match drive {
             Drive::Choose(index) => {
                 focus_part(&mut h, case.key, Part::Control);
@@ -149,6 +170,10 @@ fn every_write_case_through_its_control_gives_the_bytes_of_the_case(cx: &mut Tes
                 let reset = item(&mut h, case.key).buttons.last().cloned().unwrap();
                 assert_eq!(reset.disabled.as_deref(), Some(OFF_EMPTY), "{}", case.name);
                 h.key("enter");
+            }
+            Drive::Toggle => {
+                focus_part(&mut h, case.key, Part::Control);
+                h.key("space");
             }
         }
         h.draw();

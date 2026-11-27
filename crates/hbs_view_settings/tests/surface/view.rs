@@ -46,6 +46,10 @@ fn every_banner_and_line_kind_has_its_icon() {
     let lines = [
         (ItemLineKind::Invalid, Icon::Warning),
         (ItemLineKind::DrawnWithDefault, Icon::Info),
+        // Setting 11 (package AIC-S): its invalid value's line in the place of the default's,
+        // and the word `승인 없이 진행` with the Warning icon (`hbs_view_settings.md`).
+        (ItemLineKind::TreatedAsOff, Icon::Info),
+        (ItemLineKind::WithoutApproval, Icon::Warning),
         (ItemLineKind::Refused, Icon::Error),
         (ItemLineKind::Writing, Icon::Refresh),
         (ItemLineKind::NotStored, Icon::Error),
@@ -57,7 +61,7 @@ fn every_banner_and_line_kind_has_its_icon() {
         assert_eq!(kind.icon(), icon, "{kind:?}");
     }
     let kinds: HashSet<_> = lines.iter().map(|(kind, _)| *kind).collect();
-    assert_eq!(kinds.len(), 8);
+    assert_eq!(kinds.len(), 10);
 }
 
 #[test]

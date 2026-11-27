@@ -175,7 +175,7 @@ fn the_settings_texts_have_their_named_properties() {
         .map(|entry| entry.key.as_str())
         .collect();
     let file_keys: Vec<&str> = SETTING_KEYS.iter().map(|(_, key, _)| *key).collect();
-    assert_eq!(keys, file_keys, "all eight keys in table order");
+    assert_eq!(keys, file_keys, "all the keys in table order");
 
     let comments = text(SETTINGS_COMMENTS_UNKNOWN);
     assert!(comments.lines().any(|line| line.starts_with('#')));
@@ -237,6 +237,9 @@ fn decoded(key: SettingKey, bytes: &[u8], value: &TreeValue) -> SettingState {
             } else {
                 invalid(SettingFault::OutOfRange { min: 12, max: 24 })
             }
+        }
+        (SettingKey::AgentOperationsWithoutApproval, TreeKind::Bool(flag)) => {
+            SettingState::Set(SettingValue::Flag(*flag))
         }
         (key, TreeKind::Text(path)) if key.is_path() => {
             if Path::new(path).is_absolute() {

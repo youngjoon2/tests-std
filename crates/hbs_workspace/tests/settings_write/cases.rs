@@ -8,7 +8,9 @@ use std::fs;
 
 use gpui::TestAppContext;
 use hbs_workspace::fixtures::{SetChange, set_cases};
-use hbs_workspace::{SETTINGS_FILE, SettingKey, SettingState, SettingValue, SettingsFile, Stored};
+use hbs_workspace::{
+    SETTING_KEYS, SETTINGS_FILE, SettingKey, SettingState, SettingValue, SettingsFile, Stored,
+};
 
 use super::{call, now, snapshots, started, text_of, write_settings};
 use crate::support::{Scratch, app_folders, file_names};
@@ -44,7 +46,7 @@ fn each_write_case_gives_its_bytes(cx: &mut TestAppContext) {
         };
         assert_eq!(accepted.values[index], shown(&case.change), "{}", case.name);
         assert_eq!(accepted.stored[index], Stored::Writing, "{}", case.name);
-        for other in 0..8 {
+        for other in 0..SETTING_KEYS.len() {
             if other != index {
                 assert_eq!(
                     accepted.values[other], before.values[other],
