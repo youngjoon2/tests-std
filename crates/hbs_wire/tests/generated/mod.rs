@@ -8,13 +8,16 @@
 //! Generated decimals are `Decimal` values, so a generated line holds each in the text
 //! `Decimal` writes, the only spelling a record line is read in; texts near the decimal
 //! grammar, most of them other spellings, are generated apart and are refused or read back
-//! as the same bytes.
+//! as the same bytes. A header's `started_by` that this version does not read is a JSON text
+//! kept as received, generated with drawn escapes and characters outside ASCII, and stands in
+//! the line as those bytes.
 
 mod stage_three;
 mod stage_two;
 
 use crate::support::{json_string, raw};
 use hbs_record::fixtures::{self as record, TEXT_RUN_PASS};
+use hbs_record::started_by::{AgentApproval, AgentName, StartedBy, StartedByRecord};
 use hbs_record::{
     ActionEvent, ActionOutcome, EndState, EventBody, FaultEvent, FaultKind, Flow, Header,
     InputKind, LimitRefusal, LineOutcome, Mode, PreconditionCause, ReadCause, ReadEvent,
@@ -559,6 +562,137 @@ fn refusal(g: &mut Gen) -> RefusalError {
     }
 }
 
+/// `text` as a JSON string, each character in a spelling JSON allows for it, drawn: as itself
+/// where it may stand so, its short escape where it has one, or `\u` escapes (a surrogate pair
+/// outside the first plane) with hex digits in either case. Most texts are not the spelling
+/// `serde_json` writes, and the ones with characters outside ASCII hold them as such or escaped.
+fn spelled(g: &mut Gen, text: &str) -> String {
+    let mut out = String::from('"');
+    for c in text.chars() {
+        let short = match c {
+            '"' => Some("\\\""),
+            '\\' => Some("\\\\"),
+            '/' => Some("\\/"),
+            '\u{8}' => Some("\\b"),
+            '\u{c}' => Some("\\f"),
+            '\n' => Some("\\n"),
+            '\r' => Some("\\r"),
+            '\t' => Some("\\t"),
+            _ => None,
+        };
+        let bare = c >= ' ' && c != '"' && c != '\\';
+        match (g.below(3), short) {
+            (0, _) if bare => out.push(c),
+            (1, Some(short)) => out.push_str(short),
+            _ => {
+                let mut units = [0u16; 2];
+                for unit in c.encode_utf16(&mut units).iter() {
+                    out.push_str("\\u");
+                    for digit in format!("{unit:04x}").chars() {
+                        out.push(if g.flag() {
+                            digit.to_ascii_uppercase()
+                        } else {
+                            digit
+                        });
+                    }
+                }
+            }
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// A spelling `known` does not hold: one of `stems` with a drawn text after it.
+fn unknown_spelling(g: &mut Gen, stems: &[&str], known: impl Fn(&str) -> bool) -> String {
+    let text = format!("{}{}", g.pick(stems), g.text());
+    assert!(!known(&text), "{text}");
+    text
+}
+
+/// The text of a `started_by` this version does not read, as another version may write it
+/// (`hbs_wire.md` 「시작한 쪽」): a `by` it does not know, with an `agent` and an `approval` of
+/// any JSON or none; or `by` `agent` with an agent it does not know, or a known agent and an
+/// approval it does not know. Members of other names stand among them, all in a drawn order,
+/// and every key and string is [`spelled`] with drawn escapes.
+fn kept_started_by(g: &mut Gen) -> String {
+    let unknown_agent = |g: &mut Gen| {
+        unknown_spelling(g, &["gemini", "Claude", "claude ", ""], |text| {
+            AgentName::parse(text).is_some()
+        })
+    };
+    let unknown_approval = |g: &mut Gen| {
+        unknown_spelling(g, &["maybe", "Asked", "none", ""], |text| {
+            AgentApproval::parse(text).is_some()
+        })
+    };
+    let mut members: Vec<(String, String)> = Vec::new();
+    match g.below(3) {
+        0 => {
+            let by = unknown_spelling(g, &["robot", "person", "Agent", "agent ", ""], |text| {
+                text == "agent"
+            });
+            members.push(("by".to_owned(), spelled(g, &by)));
+            for key in ["agent", "approval"] {
+                if g.flag() {
+                    let value = if g.flag() {
+                        let text = g.text();
+                        spelled(g, &text)
+                    } else {
+                        g.json().get().to_owned()
+                    };
+                    members.push((key.to_owned(), value));
+                }
+            }
+        }
+        shape => {
+            let (agent, approval) = if shape == 1 {
+                let agent = unknown_agent(g);
+                let approval = if g.flag() {
+                    g.pick(&AgentApproval::ALL).as_str().to_owned()
+                } else {
+                    unknown_approval(g)
+                };
+                (agent, approval)
+            } else {
+                let agent = g.pick(&AgentName::ALL).as_str().to_owned();
+                (agent, unknown_approval(g))
+            };
+            for (key, text) in [
+                ("by", "agent"),
+                ("agent", agent.as_str()),
+                ("approval", approval.as_str()),
+            ] {
+                members.push((key.to_owned(), spelled(g, text)));
+            }
+        }
+    }
+    for key in distinct(g, 2) {
+        members.push((key, g.json().get().to_owned()));
+    }
+    for at in (1..members.len()).rev() {
+        members.swap(at, g.below(at + 1));
+    }
+    let members: Vec<String> = members
+        .iter()
+        .map(|(key, value)| format!("{}:{value}", spelled(g, key)))
+        .collect();
+    format!("{{{}}}", members.join(","))
+}
+
+/// Who started the run (contract 59, 8), in each form a header holds: none, a value this version
+/// reads, or the member's text kept as received.
+fn started_by(g: &mut Gen) -> Option<StartedByRecord> {
+    match g.below(3) {
+        0 => None,
+        1 => Some(StartedByRecord::Read(StartedBy::Agent {
+            agent: g.pick(&AgentName::ALL),
+            approval: g.pick(&AgentApproval::ALL),
+        })),
+        _ => Some(StartedByRecord::Unrecognized(kept_started_by(g))),
+    }
+}
+
 fn header(g: &mut Gen) -> Header {
     let source = g.pick(&[Source::Simulated, Source::Bench]);
     // Drawn in the order of the members, so the generator gives what it gave for a literal.
@@ -602,8 +736,10 @@ fn header(g: &mut Gen) -> Header {
         }
     });
     let flags = g.list(2, Gen::text);
+    let started_by = started_by(g);
     Header {
         sim_model,
+        started_by,
         ..record::header(
             version,
             protocol,
@@ -883,9 +1019,29 @@ fn a_line_with_a_decimal_in_any_spelling_is_refused_or_written_back_as_itself() 
     );
 }
 
+/// `text`, one JSON value, as `serde_json` writes it again (members in their order): the
+/// spelling a writer that does not keep the text as received would give.
+fn written_again(text: &str) -> String {
+    let value: serde_json::Value = match serde_json::from_str(text) {
+        Ok(value) => value,
+        Err(error) => panic!("{text}: {error}"),
+    };
+    match serde_json::to_string(&value) {
+        Ok(again) => again,
+        Err(error) => panic!("{text}: {error}"),
+    }
+}
+
+/// Every kind of record line, generated, is read back as written with no unknown member and
+/// written again as the same bytes. The header's `started_by` comes in its three forms (none, a
+/// value this version reads, a text kept as received), and a kept text stands in the line byte
+/// for byte. The slip it catches beyond the others: a kept text written again instead of as
+/// received (`{"by":"röbot"}` as `{"by":"röbot"}`); the generator reaches kept texts that
+/// `serde_json` writes in other bytes and kept texts with characters outside ASCII.
 #[test]
 fn every_generated_record_line_is_read_back_as_written() {
     let mut g = Gen(3);
+    let (mut none, mut read_value, mut respelled, mut beyond_ascii) = (0, 0, 0, 0);
     for _ in 0..CASES {
         for kind in 0..=12 {
             let event = record::event(
@@ -907,6 +1063,32 @@ fn every_generated_record_line_is_read_back_as_written() {
                 encode_line(&read.value, &UnitTable::product()).as_deref(),
                 Ok(line.as_str())
             );
+            if let EventBody::Header(header) = &event.body {
+                match &header.started_by {
+                    None => none += 1,
+                    Some(StartedByRecord::Read(_)) => read_value += 1,
+                    Some(StartedByRecord::Unrecognized(text)) => {
+                        assert!(
+                            line.contains(&format!(",\"started_by\":{text},")),
+                            "{text}: {line}"
+                        );
+                        if written_again(text) != *text {
+                            respelled += 1;
+                        }
+                        if !text.is_ascii() {
+                            beyond_ascii += 1;
+                        }
+                    }
+                }
+            }
         }
     }
+    // The generator reaches every form, and kept texts that a writer writing them again changes.
+    assert!(
+        none > CASES / 8
+            && read_value > CASES / 8
+            && respelled > CASES / 8
+            && beyond_ascii > CASES / 8,
+        "none {none}, read {read_value}, respelled {respelled}, outside ASCII {beyond_ascii}"
+    );
 }
