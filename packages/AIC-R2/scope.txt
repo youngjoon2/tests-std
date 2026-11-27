@@ -1,0 +1,5 @@
+# AIC-R2: follow-up of the AIC-R review (minor F1, F2): tests only
+base 2330655481b64612215cf7cc15733195f0bdce69
+path crates/hbs_wire/tests/generated/**
+path crates/hbs_wire/tests/hbs_wire.rs
+path crates/hbs_view_results/tests/**
