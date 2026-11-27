@@ -103,6 +103,7 @@ pub fn events_demo_fan_limit() -> Vec<Event> {
         EventBody::Header(Header {
             arming: None,
             bench: None,
+            started_by: None,
 
             record: REFERENCE_RECORD,
             protocol: 1,
@@ -316,6 +317,7 @@ fn variant_header(
     EventBody::Header(Header {
         arming: None,
         bench: None,
+        started_by: None,
 
         record: REFERENCE_RECORD,
         protocol: 1,

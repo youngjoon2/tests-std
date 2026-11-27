@@ -289,6 +289,7 @@ fn debug_start(engine: &mut Engine, project: &Path, out: &Path) -> c::Started {
             monitor: None,
             images: Vec::new(),
             real_time: None,
+            requested_by: None,
         },
         breakpoints: Vec::new(),
         pause_on_failure: false,

@@ -641,6 +641,7 @@ fn the_engine_mode_runs_the_command_too() {
         monitor: None,
         images: Vec::new(),
         real_time: None,
+        requested_by: None,
     };
     let c::StartReply::NotStarted(refused) = client.start(&start) else {
         panic!("a start with a run input digest of zeros started");
@@ -740,6 +741,7 @@ fn the_engine_mode_refuses_real_speed_for_a_code_command() {
         monitor: None,
         images: Vec::new(),
         real_time: Some(true),
+        requested_by: None,
     };
     let c::StartReply::NotStarted(refused) = client.start(&start) else {
         panic!("a start with a run input digest of zeros started");

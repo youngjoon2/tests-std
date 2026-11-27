@@ -57,6 +57,7 @@ pub fn header(
     Header {
         arming: None,
         bench: None,
+        started_by: None,
 
         record,
         protocol,

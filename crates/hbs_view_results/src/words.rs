@@ -496,8 +496,53 @@ fn profile_path(h: &hbs_record::Header) -> Option<&str> {
         .find(|i| i.kind == hbs_record::InputKind::Dut && i.input == h.dut.input)
         .map(|i| i.path.as_str())
 }
+/// The row of who started the run, when the record header says an AI operation did (contract
+/// 59, 8; ux 3 「시작 · AI 에이전트」): `시작 · AI 에이전트 · <이름> · <승인>`, the approval in
+/// the words of the AI operation approval axis. Info, and Warning when the operation proceeded
+/// without approval. A member this version does not read is
+/// `시작 · 이 버전이 모르는 값 <원문>` (FB-2), the member's text as the record holds it.
+pub(crate) fn started_by(
+    lang: hbs_ui::UiLanguage,
+    by: &hbs_record::started_by::StartedByRecord,
+) -> (String, Icon) {
+    use hbs_record::started_by::{AgentApproval, AgentName, StartedBy, StartedByRecord};
+    use hbs_schema::language::StatusWord as W;
+    let started = W::StartedByAnAiAgent.label_with(lang.labels());
+    match by {
+        StartedByRecord::Read(StartedBy::Agent { agent, approval }) => {
+            let name = match agent {
+                AgentName::Claude => "Claude",
+                AgentName::Codex => "Codex",
+                AgentName::Copilot => "Copilot",
+            };
+            let (word, icon) = match approval {
+                AgentApproval::Asked => (W::Allowed, Icon::Info),
+                AgentApproval::KindAllowed => (W::AlwaysAllowedInThisConversation, Icon::Info),
+                AgentApproval::WithoutApproval => (W::ProceededWithoutApproval, Icon::Warning),
+            };
+            (
+                format!("{started} · {name} · {}", word.label_with(lang.labels())),
+                icon,
+            )
+        }
+        StartedByRecord::Unrecognized(text) => {
+            // The row's first word (`시작` / `Started`), before the agent the record does not
+            // say in a form this version reads.
+            let head = started.split_once(" · ").map_or(started, |(head, _)| head);
+            (
+                format!(
+                    "{head} · {} {text}",
+                    W::ValueUnknownToThisVersion.label_with(lang.labels())
+                ),
+                Icon::Info,
+            )
+        }
+    }
+}
 /// The run's context from its record header, one line each (FR-UXB-9): the DUT profile, the
-/// test files, the selection, the flags, and every pack with the state it was used in.
+/// test files, the selection, the flags, and every pack with the state it was used in. Last,
+/// who started the run when an AI operation did (contract 59, 8): no row when the header does
+/// not say so, neither a person nor the command line.
 pub(crate) fn run_context(lang: hbs_ui::UiLanguage, h: &hbs_record::Header) -> Vec<(String, Icon)> {
     let mut lines = vec![(
         match profile_path(h) {
@@ -561,10 +606,14 @@ pub(crate) fn run_context(lang: hbs_ui::UiLanguage, h: &hbs_record::Header) -> V
             ),
         });
     }
+    if let Some(by) = &h.started_by {
+        lines.push(started_by(lang, by));
+    }
     lines
 }
 /// The history row's short form of the same context: DUT, test file names, selection, the
-/// flags when there are any and each pack that was not permitted as it was used.
+/// flags when there are any and each pack that was not permitted as it was used. At its end,
+/// who started the run when an AI operation did (contract 59, 8).
 pub(crate) fn run_summary(lang: hbs_ui::UiLanguage, h: &hbs_record::Header) -> String {
     let mut parts = vec![format!("DUT {}", h.dut.name.as_str())];
     for input in h
@@ -593,6 +642,9 @@ pub(crate) fn run_summary(lang: hbs_ui::UiLanguage, h: &hbs_record::Header) -> S
                 ));
             }
         }
+    }
+    if let Some(by) = &h.started_by {
+        parts.push(started_by(lang, by).0);
     }
     parts.join(" · ")
 }

@@ -38,7 +38,18 @@
 
 - **시작.** AI 조작의 시작만 시작한 쪽을 엔진에 알린다(`run.start`의 `requested_by`, `hbs_wire.md`의 「시작한 쪽」). 실을 자리는 시작의 선택이다: `RunChoices::started_by: Option<hbs_record::started_by::StartedBy>`. `Default`는 `None`(멤버 없음)이다: 사람의 시작은 지금 바이트 그대로이고, AI 조작의 시작만 조립이 `Some(Agent { agent, approval })`를 준다(`hbstudio.md`의 「AI 조작의 조립」). 「마지막 실행 다시」는 사람의 단추이므로 `None`이다(앞 실행의 시작한 쪽을 물려받지 않는다).
 - **보이기.** `RunView::started_by`는 그 실행의 선택의 값이다. 이력의 `RunEntry`와 결과(`RunResults`)는 기록 머리의 `started_by`(`hbs_record`의 `StartedByRecord`, 없으면 `None`)를 그대로 지닌다. `None`은 AI 조작이 시작하지 않은 실행이다(`hbs_control_mcp.md` 8절). 화면은 그때 시작한 쪽의 줄을 그리지 않는다(`hbs_view_results.md`).
-- **구현.** 계획의 꾸러미 R이 더한다. 지금 더하지 않은 까닭: `RunChoices`를 구조체 식으로 짓는 범위 밖의 자리(`hbs_view_run/src/launch.rs`)와 `StartRequest`를 짓는 자리(`hbs_station/tests/session/mod.rs`)가 있다. 꾸러미 R의 범위가 그 둘을 든다. 기본 선택의 시작 바이트는 그대로라 앞의 손 대화록과 견주는 시험은 바뀌지 않는다.
+- **구현(구현 꾸러미 AIC-R).** 셋은 메서드다. 값은 한 곳(선택, 머리)에만 있고 따로 지니지 않는다.
+
+```rust
+impl RunView    { pub fn started_by(&self) -> Option<StartedBy>; }                      // self.choices.started_by
+impl RunResults { pub fn started_by(&self) -> Option<&StartedByRecord>; }               // 머리의 멤버
+impl RunEntry   { pub fn started_by(&self) -> Option<Option<&StartedByRecord>>; }       // 머리를 읽지 못했으면 None
+```
+
+  - `RunEntry::started_by`의 바깥 `None`은 머리를 읽지 못한 항목이다(모름. `Some(None)`과 다르다: 그것은 머리를 읽었고 멤버가 없다). 조작 결과 `list_records`의 `started_by`가 모름을 `{"unavailable"}`·`{"unknown"}`으로, 없음을 `null`로 가른다(`hbs_control_mcp.md` 3.1절).
+  - `start_with`가 `RunChoices::started_by`를 시작에 싣는다(`requested_by`, 디버그 시작의 안쪽도). 「마지막 실행 다시」를 위한 `RunsSnapshot::last_choices`에는 싣지 않는다(`started_by: None`, 파일·이미지·속도는 그대로). 실행 패널의 시작과 다시(`hbs_view_run`의 `launch.rs`)는 `None`을 준다.
+  - 기본 선택의 시작 바이트는 그대로라 앞의 손 대화록과 견주는 시험은 바뀌지 않는다.
+  - 시험: `tests/runs/started_by.rs`(손 대화록 `fixtures/s10/control/agent-start.transcript`의 재생 상대: 모니터를 구독한 시작이 `requested_by`를 맨 끝에 실어 대화록의 줄과 같음, 실행 보기가 시작부터 끝까지 그 값, `last_choices`는 기본 선택), `tests/results/started_by.rs`(손 기록 `agent-started.run.jsonl`과 원천 `answered.run.jsonl`을 실행 폴더에서 엶: 결과의 값과 없음, 같은 접기, 세 형식의 내보내기 바이트가 같음, 이력 항목의 값·없음·모름).
 
 ## 원천과 증거
 

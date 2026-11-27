@@ -24,7 +24,9 @@
 //! (FX-PORT). And the person lines of version 4, with the hand record of a run without an
 //! operator (FX-ASK1). And the codecs of the AI operation channel against its hand references
 //! (contract 59, package AIC-W): the ticket, the pipe lines both ways, the MCP tool list, calls
-//! and results, the facts of the performed operations, and the line bound.
+//! and results, the facts of the performed operations, and the line bound. And who started a run
+//! (contract 59, 8, package AIC-R): the start's `requested_by` and the header's `started_by`,
+//! with the hand references `agent-start.transcript` and `agent-started.run.jsonl`.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -59,6 +61,7 @@ mod stage_three_record;
 mod stage_three_transcripts;
 mod stage_two_lines;
 mod stage_two_transcripts;
+mod started_by;
 mod stop_lines;
 mod support;
 mod transcripts;

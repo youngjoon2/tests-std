@@ -22,6 +22,7 @@ pub(super) fn run_request(case: &Case, req: &BenchRunRequest, generation: u64) -
         monitor: None,
         images: vec![],
         real_time: None,
+        requested_by: None,
     }
 }
 

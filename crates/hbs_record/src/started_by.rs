@@ -4,10 +4,9 @@
 //! The app gives it only for a run an AI operation started; a person's start and the command
 //! line carry no member, and a record without it was not started by an AI operation of this app.
 //!
-//! The types and their spellings are real. The header member itself (`Header::started_by`)
-//! is added by package R of the AIC-C plan: adding a field now would break the struct
-//! expressions of `Header` in crates outside this contract package (`hbs_record.md`,
-//! 「시작한 쪽」).
+//! The header member is [`Header::started_by`](crate::Header::started_by) (package AIC-R): a
+//! header of version 4 may hold it, one of version 1 to 3 holds it in no place
+//! (`hbs_record.md`, 「시작한 쪽」).
 
 /// Who started the run. The engine copies what the app said and does not check it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -34,6 +34,7 @@ fn header() -> EventBody {
     EventBody::Header(Header {
         arming: None,
         bench: None,
+        started_by: None,
 
         record: REFERENCE_RECORD,
         protocol: 1,

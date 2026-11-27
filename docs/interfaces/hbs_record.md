@@ -1455,13 +1455,16 @@ pub mod started_by {
 }
 ```
 
-**머리 멤버(계획의 꾸러미 R이 더한다).** `Header::started_by: Option<StartedByRecord>`. 엔진 모드의 실행에서 앱이 `run.start`의 `requested_by`로 알린 값이다(`hbs_wire.md`의 「시작한 쪽」). 앱은 AI 조작이 시작한 실행에만 알린다. 없으면 `None`이다: 사람의 시작, 명령줄 `hbs run`, 이 판 앞의 기록. 앱과 엔진이 한 설치의 같은 판이므로 `None`은 "이 앱의 AI 조작이 시작하지 않음"이다. 그 가운데 어느 것인지는 말하지 않는다(사람으로 짓지 않는다). 지금 이 꾸러미가 필드를 더하지 않은 까닭: `Header`를 구조체 식으로 짓는 범위 밖의 자리가 깨진다. 그 자리는 `hbs_cli`의 `src/output.rs`, `src/run.rs`, `tests/fx_start/mod.rs`, 이 크레이트의 `src/fixtures/`(`build.rs`, `builders.rs`, `records_b.rs`, `stage2.rs`, `stage3.rs`, `variants.rs`)와 `tests/builders/mod.rs`, `hbs_wire`의 `src/line_read.rs`와 `tests/generated/mod.rs`다(`hbs_engine`, `hbs_files`, `hbs_run_store`, `hbs_runs`는 머리를 읽거나 필드를 고쳐 쓸 뿐 구조체 식으로 짓지 않는다). 꾸러미 R의 범위가 그 자리를 모두 든다.
+**머리 멤버(구현 꾸러미 AIC-R).** `Header::started_by: Option<StartedByRecord>`. 엔진 모드의 실행에서 앱이 `run.start`의 `requested_by`로 알린 값이다(`hbs_wire.md`의 「시작한 쪽」). 앱은 AI 조작이 시작한 실행에만 알린다. 없으면 `None`이다: 사람의 시작, 명령줄 `hbs run`, 이 판 앞의 기록. 앱과 엔진이 한 설치의 같은 판이므로 `None`은 "이 앱의 AI 조작이 시작하지 않음"이다. 그 가운데 어느 것인지는 말하지 않는다(사람으로 짓지 않는다).
+
+- **짓는 자리.** `Header`를 구조체 식으로 짓는 자리는 모두 `started_by: None`을 더했다(값이 없는 머리다): `hbs_cli`의 `src/run.rs`(실행의 머리. 엔진 모드의 시작이 알렸으면 실행 다리가 뒤에 적는다, `hbs_cli.md`의 「엔진 제어의 시작한 쪽」), `src/bench/manual.rs`(수동 세션의 기록), `src/output.rs`의 시험, 이 크레이트의 `src/fixtures/`(`build.rs`, `builders.rs`, `records_b.rs` 둘, `stage2.rs` 둘, `variants.rs`. 주도 세션이 받은 fixture 모듈의 예외: 새 필드를 `None`으로 더한 줄 하나씩이고 그 밖의 값과 차례는 그대로다)와 `tests/builders/mod.rs`. `hbs_wire`의 `src/line_read.rs`는 그 멤버를 읽어 채운다. 계약이 든 나머지 자리는 고칠 것이 없었다: `stage3.rs`는 앞의 머리를 고쳐 쓰고, `hbs_wire`의 `tests/generated/`는 나머지를 빌더로 채우며(`..`), `hbs_cli`의 `tests/fx_start/mod.rs`는 머리를 읽을 뿐이다.
 
 - **원천.** 그 값은 제어 쪽(앱)이 알린 것이다. 엔진은 확인하지 않고, 결과 화면은 "앱이 알린 시작한 쪽"으로 보인다(HB-25: 원천은 호스트가 아는 것만 적는다. 엔진이 아는 것은 앱이 그렇게 말했다는 것이다).
 - **접기.** 판 4의 머리에서 받는다. 판 1~3의 머리에 멤버가 있으면 그 머리는 그 판에 자리가 없다: `Misplaced { n: 0 }`. 결과(`RunResult`)는 머리를 지니지 않으므로 읽는 쪽은 머리를 본다. 판정, 종료 코드, 내보내기의 바이트는 그 멤버와 상관없다.
 - **견줌.** 가리지 않는다. 기준 기록의 바이트는 그대로다(멤버가 없다).
 - **손 기준.** `fixtures/s10/control/agent-started.run.jsonl`(머리에 `{"by":"agent","agent":"claude","approval":"asked"}`). 그 본문은 `fixtures/s9/operator/answered.run.jsonl`과 바이트로 같다(`hbs_control_mcp`의 `tests/control_mcp.rs`가 본다).
-- **시험(꾸러미 R).** 손 기준의 접기와 왕복(`hbs_wire`), 판 1~3의 머리에 멤버가 있으면 `Misplaced`, 모르는 철자의 원문, 엔진이 `requested_by`를 그대로 적음(`hbs_cli`).
+- **접기의 자리.** `RecordFold::new`가 머리에서 본다(판 1·2의 `path_kind`와 같은 자리): 판이 4보다 작고 멤버가 있으면 `FoldError::Misplaced { n: 0 }`이다. 값이 무엇이든 같다(`Unrecognized`도).
+- **시험(꾸러미 AIC-R).** 이 크레이트의 `tests/fold/mod.rs`의 `only_a_header_of_version_4_says_who_started_the_run`(판 4의 머리에서 읽는 값과 원문 모두 결과와 종료 코드가 멤버 없는 것과 같음, 판 1~3에서는 `Misplaced { n: 0 }`, 멤버 없는 판 1~3은 그대로 접힘). `hbs_wire`의 `tests/started_by/`(손 기준의 읽기와 바이트 왕복, 원천 기록과 같은 접기와 종료 코드, 판 1~3의 `Misplaced`, 모르는 철자의 원문, 꼴이 틀린 멤버의 거부). 엔진이 `requested_by`를 그대로 적음은 `hbs_cli`의 `tests/fx_ask2/started_by.rs`다.
 
 ## 내보내기 판 2 (FX-ENG1, FR-VER-13·GEN-X-08·GEN-R-18)
 

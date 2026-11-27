@@ -18,6 +18,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod started_by;
+
 const SCRIPT: &str = include_str!("../../../../fixtures/s9/operator/person.transcript");
 const RECORD: &str = include_str!("../../../../fixtures/s9/operator/answered.run.jsonl");
 const TEST: &str = include_str!("../../../../fixtures/s9/operator/project/tests/answered.hbt");

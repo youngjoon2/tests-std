@@ -472,6 +472,7 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
         monitor: None,
         images: vec![],
         real_time: None,
+        requested_by: None,
     };
     let mut previous_generation = start.clone();
     previous_generation.bench_session = Some(id.session + 1);

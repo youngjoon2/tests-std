@@ -2240,6 +2240,15 @@ OrphanRecovery는 다음 호스트의 첫 관찰 시각을 주입한 단조 시�
   - `tests/fx_pause`: 실제 `hbs.exe engine`과 `hbs-sim.exe`, `fixtures/s8/multi_profile`의 사본과 거기 쓴 `tests/waits.hbt`(단계 `Hold`의 `repeat` 안에 `wait 1 ms`만). 기다림 사이의 일시 정지가 `Paused`로 서고, [계속] 뒤의 둘째 일시 정지도 선다. 정지가 받아들여지고 `run.finished`가 완결(종료 2)이며 기록에 꼬리가 있다. 일시 정지·재개·정지 줄과 끝 안전화 확인 읽기의 엔진 시각이 같고, 쌍둥이가 준 값의 시각도 같다. 일시 정지 없는 디버그 정지도 같다.
   - `tests/fx_start`의 실제 속도 시험은 그대로 통과한다.
 
+### 엔진 제어의 시작한 쪽 (계약 59, ADR 0045; 구현 꾸러미 AIC-R)
+
+`run.start`와 `run.debug_start`의 안쪽 `start`가 실은 선택 멤버 `requested_by`(`hbs_wire.md`의 「시작한 쪽」)를 엔진은 받은 그대로 기록 머리의 `started_by`에 적는다(`hbs_record.md`의 「시작한 쪽」). 엔진은 그 값을 확인하지 않는다.
+
+- **다리.** 엔진 모드가 시작마다 짓는 실행 다리가 그 값을 지닌다(`RunBridge::with_started_by`). 이 판이 읽는 값은 `StartedByRecord::Read`, 모르는 철자의 멤버는 받은 글 그대로 `StartedByRecord::Unrecognized`다. 머리를 짓는 자리(`run.rs`의 `header`, 시뮬레이션과 벤치 실행이 같은 곳)에서 디버그 플래그를 적는 것과 같이 다리가 머리에 적는다(`RunBridge::mark_started_by`). 멤버가 없는 시작의 다리는 아무것도 적지 않는다.
+- **명령줄.** `hbs run`과 무인 허가 실행, 수동 세션의 기록은 멤버를 쓰지 않는다(`started_by: None`). 기준 기록과 견주는 `hbs run`의 시험(`tests/fx_ask1`, `tests/scenarios` 따위)이 바이트 그대로 통과한다.
+- **판과 판정.** 기록 판은 4 그대로다. 판정, 종료 코드, `run.finished`, 내보내기(`hbs export`의 JUnit, CSV, 줄 단위 CSV)의 바이트는 그 멤버와 상관없다. 결과 줄(7절)과 그 밖의 사람용 출력은 시작한 쪽을 보이지 않는다(계약이 정하지 않았다).
+- **시험.** `src/run_bridge.rs`의 `started_by_tests::the_header_says_who_started_the_run_as_the_start_said_it`(읽는 값, 모르는 글, 멤버 없음). `tests/fx_ask2/started_by.rs`의 `the_engine_writes_who_the_start_says_started_the_run_into_its_header`(실제 `hbs.exe engine`과 `hbs-sim.exe`, 손 테스트 `answered.hbt`): 손 대화록 `fixtures/s10/control/agent-start.transcript`의 시작(모니터 구독과 `requested_by`)으로 돈 실행의 기록이 손 기록 `fixtures/s10/control/agent-started.run.jsonl`과 같고(머리는 가린 뒤), 멤버를 뺀 같은 시작의 기록이 `fixtures/s9/operator/answered.run.jsonl`과 같다.
+
 ## 5단계 계약 39 · 코드 명령
 
 사용자가 현재 바이트를 허용한 팩마다 코드 명령 연결 하나를 둔다. 인터프리터는 팩 신뢰 기록에 있는 절대 경로만 쓴다. 팩이 낸 장비 주소나 프로그램 경로를 호스트 콜백으로 해석하지 않는다. [손 기준과 묶음 D](hbs_wire.md#32-계약-39--코드-명령의-묶음-d)

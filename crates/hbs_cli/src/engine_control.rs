@@ -937,11 +937,16 @@ fn serve(
                                         };
                                         // Real speed (FX-START, FR-GAP-14): the wire takes it
                                         // only on a simulated start. The record is the same.
-                                        let bridge = Arc::new(if start.real_time == Some(true) {
+                                        let bridge = if start.real_time == Some(true) {
                                             bridge.with_real_time()
                                         } else {
                                             bridge
-                                        });
+                                        };
+                                        // Who started the run (contract 59, 8): the engine
+                                        // writes it into the header as received.
+                                        let bridge = Arc::new(
+                                            bridge.with_started_by(start.requested_by.clone()),
+                                        );
                                         let target = start.target.clone();
                                         let session = start.bench_session;
                                         match request(start) {
@@ -1450,6 +1455,7 @@ mod refusal_words_tests {
             monitor: None,
             images: vec![],
             real_time: None,
+            requested_by: None,
         }
     }
 

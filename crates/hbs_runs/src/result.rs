@@ -339,6 +339,12 @@ impl RunResults {
     pub fn header(&self) -> &Header {
         &self.header
     }
+    /// Who started the run, from the record's header as read (contract 59, 8): the member
+    /// `started_by`, or `None` when the header holds none (no AI operation of this app started
+    /// the run; which start it was, the record does not say).
+    pub fn started_by(&self) -> Option<&hbs_record::started_by::StartedByRecord> {
+        self.header.started_by.as_ref()
+    }
     pub fn result(&self) -> &RunResult {
         &self.result
     }

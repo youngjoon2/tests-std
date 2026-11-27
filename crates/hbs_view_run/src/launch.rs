@@ -1410,6 +1410,9 @@ fn make_request(
             .collect(),
         images: extras.images.clone(),
         real_time: extras.real_time,
+        // The run panel's start and "마지막 실행 다시" are a person's (contract 59, 8): the
+        // start says nobody else started it.
+        started_by: None,
     };
     Ok((request, choices))
 }

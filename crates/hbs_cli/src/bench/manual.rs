@@ -388,6 +388,8 @@ impl Idle {
         let mut header = Header {
             arming: None,
             bench: None,
+            // A manual session's record is no run a start asked for.
+            started_by: None,
             record: hbs_record::RECORD_VERSION,
             protocol: hbs_wire::PROTOCOL,
             tool: Tool {

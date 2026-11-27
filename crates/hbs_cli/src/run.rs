@@ -395,6 +395,7 @@ fn run_target(
     );
     if let Some(bridge) = &bridge {
         bridge.mark_debug(&mut header);
+        bridge.mark_started_by(&mut header);
     }
     let mut header = Some(header);
     let args = arguments(&files, &stored, units);
@@ -853,6 +854,9 @@ fn header(of: &HeaderOf<'_>, run: &str) -> Header {
     Header {
         arming: None,
         bench: None,
+        // The command line says nobody started it; an engine-mode start that said who did marks
+        // the header after (`RunBridge::mark_started_by`).
+        started_by: None,
 
         record: RECORD_VERSION,
         protocol: hbs_wire::PROTOCOL,
