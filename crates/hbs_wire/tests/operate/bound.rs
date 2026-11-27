@@ -1,17 +1,22 @@
-//! The line bound (6.3, 7's size): a result whose line would be longer than
-//! `CHANNEL_LINE_BYTES` has its page cut and says so; no longer line is written.
+//! The line bounds (6.3, 6.5, 7's size): a result whose channel line would be longer than
+//! `CHANNEL_LINE_BYTES`, or whose MCP reply line (the result escaped, to an id of
+//! `MCP_ID_BYTES`) longer than `MCP_LINE_BYTES`, has its list cut and says so; no longer line is
+//! written.
 
 use std::num::NonZeroU32;
 
 use super::facts::{text, words};
 use hbs_schema::Source;
 use hbs_wire::RawJson;
+use hbs_wire::knowledge::mcp;
 use hbs_wire::operate::{
     Approval, Basis, CHANNEL_LINE_BYTES, DiagnosticFact, DiagnosticScope, DiagnosticsFacts, Fact,
-    Facts, Freshness, OperateError, Operation, Outcome, PlanFacts, RecordEntry, RecordsFacts,
-    RequestId, Severity, TestEntry, TestFile, TestFileTests, TestsFacts, encode_outcome, performed,
+    Facts, Freshness, MCP_ID_BYTES, MCP_LINE_BYTES, OperateError, Operation, Outcome, PlanFacts,
+    RecordEntry, RecordsFacts, RequestId, Severity, TestEntry, TestFile, TestFileTests, TestsFacts,
+    encode_outcome, performed, tool_result,
 };
 use serde_json::Value;
+use serde_json::value::RawValue;
 
 /// The longest id a reply answers.
 fn widest() -> RequestId {
@@ -196,4 +201,104 @@ fn a_line_over_the_bound_is_not_written() {
         encode_outcome(&RequestId("op:2".to_owned()), &outcome),
         Err(OperateError::LineTooLong { .. })
     ));
+}
+
+/// The MCP reply line that carries `outcome` to a request of the longest id the server takes,
+/// as the server writes it with contract 41's envelope.
+fn widest_mcp_line(outcome: &Outcome) -> String {
+    let id = format!("\"{}\"", "x".repeat(MCP_ID_BYTES - 2));
+    assert_eq!(id.len(), MCP_ID_BYTES);
+    let id = RawValue::from_string(id).unwrap_or_else(|error| panic!("{error}"));
+    let body = tool_result(outcome).unwrap_or_else(|error| panic!("{error:?}"));
+    let body = serde_json::from_str(body.get()).unwrap_or_else(|error| panic!("{error}"));
+    mcp::success(&id, &body)
+}
+
+/// `count` tests whose titles are mostly what JSON escapes: quotes, backslashes and control
+/// characters, so that the result grows when the server escapes it into its tool result.
+fn escaped_tests(count: usize) -> TestsFacts {
+    let title = "\"\\\u{1}".repeat(300);
+    TestsFacts {
+        files: vec![TestFile {
+            path: text("tests/quotes.hbt"),
+            basis: Basis::Document,
+            tests: TestFileTests::Read(
+                (0..count)
+                    .map(|n| TestEntry {
+                        id: Some(text(&format!("T{n}"))),
+                        title: title.clone(),
+                        tags: vec![],
+                        line: u32::try_from(n + 1)
+                            .ok()
+                            .and_then(NonZeroU32::new)
+                            .unwrap_or_else(|| panic!("line {n}")),
+                    })
+                    .collect(),
+            ),
+        }],
+    }
+}
+
+/// A result whose text JSON escapes again is cut so that the server's MCP reply line, to an id
+/// of the longest the server takes, stays within `MCP_LINE_BYTES` (judgment W4), with the
+/// channel line within its bound too; one more test would pass the MCP bound. The channel line
+/// alone would have held far more. Catches a fit that measures the channel line only (the MCP
+/// line then passes its bound), one that measures the MCP line with a short id, and one that
+/// cuts more than the MCP line needs.
+#[test]
+fn a_result_the_server_escapes_is_cut_to_fit_the_mcp_line() {
+    let outcome = list_tests(escaped_tests(400)).unwrap();
+    let facts = facts_of(&outcome);
+    assert_eq!(facts["truncated"], Value::Bool(true));
+    let kept = facts["files"][0]["tests"].as_array().unwrap().len();
+    assert!(kept > 0, "{kept}");
+    let channel = encode_outcome(&widest(), &outcome).unwrap();
+    assert!(channel.len() <= CHANNEL_LINE_BYTES);
+    assert!(
+        channel.len() < CHANNEL_LINE_BYTES * 4 / 5,
+        "the MCP line, not the channel line, bounds this cut: {}",
+        channel.len()
+    );
+    assert!(widest_mcp_line(&outcome).len() <= MCP_LINE_BYTES);
+    let exactly = list_tests(escaped_tests(kept)).unwrap();
+    assert_eq!(facts_of(&exactly)["truncated"], Value::Bool(false));
+    assert!(widest_mcp_line(&exactly).len() <= MCP_LINE_BYTES);
+    let one_more = list_tests(escaped_tests(kept + 1)).unwrap();
+    assert_eq!(facts_of(&one_more)["truncated"], Value::Bool(true));
+}
+
+/// Facts without a list whose channel line fits but whose MCP reply line would not are not
+/// written: the plan text is quotes, twice as long once the server escapes it. Catches a writer
+/// that lets through a result the server could not carry to the agent.
+#[test]
+fn a_result_whose_mcp_line_would_pass_its_bound_is_not_written() {
+    let plan = Facts::GetPlan(PlanFacts {
+        path: text("tests/a.hbt"),
+        profile: text("board"),
+        freshness: Freshness::Current,
+        basis: Basis::Saved,
+        plan: "\"".repeat(100_000),
+        diagnostics: vec![],
+    });
+    let operation = Operation::GetPlan {
+        file: "tests/a.hbt".to_owned(),
+        profile: None,
+    };
+    let result = performed(&operation, 1, Approval::None, &plan);
+    assert!(
+        matches!(result, Err(OperateError::LineTooLong { bytes }) if bytes > MCP_LINE_BYTES),
+        "{result:?}"
+    );
+    // The same facts on the channel alone fit: it is the MCP line that refuses them.
+    let facts = format!(
+        r#"{{"path":"tests/a.hbt","profile":"board","freshness":"current","basis":"saved","plan":{},"diagnostics":[]}}"#,
+        serde_json::to_string(&"\"".repeat(100_000)).unwrap()
+    );
+    let outcome = Outcome::Performed {
+        card: 1,
+        approval: Approval::None,
+        facts: RawJson::new(RawValue::from_string(facts).unwrap()),
+    };
+    assert!(encode_outcome(&widest(), &outcome).unwrap().len() <= CHANNEL_LINE_BYTES);
+    assert!(widest_mcp_line(&outcome).len() > MCP_LINE_BYTES);
 }

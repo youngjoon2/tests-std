@@ -9,9 +9,6 @@
 //! record or protocol spelling ([`Word`]). No input carries a bench file's address, serial,
 //! identity, wiring or host name (7's masking): [`Facts::BenchDiscover`] holds the count of what
 //! was found, and [`BenchFact`] the devices' names, types and drivers.
-//!
-//! `get_run`'s facts are not here: the column does not say the form of `verdicts` (the folded
-//! record's count by verdict). The report of package W asks the lead for it.
 
 use std::num::{NonZeroU32, NonZeroU64};
 
@@ -20,6 +17,7 @@ use hbs_schema::language::StatusWord;
 use hbs_schema::{ClockName, Source, TimeInterval};
 
 use super::channel::{check_words, encode_outcome, raw};
+use super::mcp::widest_mcp_reply;
 use super::{
     Approval, LookSetting, OPERATIONS, OperateError, Operation, Outcome, RECORD_PAGE, RequestId,
     RunTargetChoice, SettingInput, TEST_PAGE, Words,
@@ -242,6 +240,103 @@ pub struct DocumentState {
 pub struct BenchState {
     pub state: Words,
     pub connected: bool,
+}
+
+/// `get_run` (3.1): the current or the last run of the run panel (`RunsSnapshot`). `None` in
+/// [`Facts::GetRun`] is an app with no run yet (`"run":null`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunFacts {
+    /// The run state word (no spelling, 7).
+    pub state: Words,
+    /// The stage word: `시뮬레이션 실행` / `벤치 실행` (7).
+    pub stage: Words,
+    pub file: Text,
+    pub selection: RunSelection,
+    pub profile: Text,
+    /// The engine's run id; `None` before the engine took the start (`null`).
+    pub engine_run: Option<Text>,
+    /// The run folder's name; `None` when the run has none (`null`).
+    pub record: Option<Text>,
+    /// The frames of the position in the run, outermost first; `None` when the run is at no
+    /// position (`null`). A position of no frame is not written.
+    pub position: Option<Vec<Frame>>,
+    /// The person line the run asks now; `None` when it asks none (`null`).
+    pub person: Option<PersonQuestion>,
+    /// The debug halt; `None` when the run is not halted (`null`).
+    pub halt: Option<Halt>,
+    /// The folded record's count by verdict, in the order of the verdict axis, with no verdict
+    /// no test has; `None` when the run has no record (`null`). A record without tests has an
+    /// empty list.
+    pub verdicts: Option<Vec<VerdictCount>>,
+    /// Who started the run (8): `None` is a run without the member (`null`).
+    pub started_by: Option<StartedByRecord>,
+}
+
+/// The selection a run started with, as written (two empty lists: every test).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunSelection {
+    /// Test titles or ids.
+    pub tests: Vec<Text>,
+    pub tags: Vec<Text>,
+}
+
+/// One frame of a run's position.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Frame {
+    pub kind: Text,
+    /// The title as the file writes it.
+    pub title: String,
+    pub line: NonZeroU32,
+}
+
+/// Which person line asks (`line`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PersonLineKind {
+    Ask,
+    Operator,
+}
+
+impl PersonLineKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PersonLineKind::Ask => "ask",
+            PersonLineKind::Operator => "operator",
+        }
+    }
+}
+
+/// The person's question of a run (3.1 `person`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PersonQuestion {
+    pub line: PersonLineKind,
+    /// The question's text as the test writes it.
+    pub text: String,
+    pub left: TimeLeft,
+}
+
+/// What is left of a person line's wait.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TimeLeft {
+    /// Whole seconds left, rounded down: `{"seconds":n,"clock":"engine"}`.
+    Seconds(u64),
+    /// The wait is not measured, and why: `{"unavailable": 글}`.
+    Unavailable(Words),
+}
+
+/// A debug halt (3.1 `halt`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Halt {
+    /// The halt's state word.
+    pub state: Words,
+    pub line: NonZeroU32,
+}
+
+/// How many tests of the folded record have one verdict (`{"verdict": 낱말, "count": n}`): the
+/// unit of the results panel's count by verdict (`hbs_runs::verdict_counts_in`). Never 0.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerdictCount {
+    pub verdict: Word,
+    pub count: NonZeroU64,
 }
 
 /// `list_tests` (3.1). `truncated` is written by [`performed`].
@@ -467,14 +562,15 @@ pub struct PreflightProblem {
     pub text: Words,
 }
 
-/// The facts of one performed operation, by the operation (3). `get_run` has none yet (module
-/// documentation).
+/// The facts of one performed operation, by the operation (3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Facts {
     GetState(StateFacts),
     ListTests(TestsFacts),
     GetDiagnostics(DiagnosticsFacts),
     GetPlan(PlanFacts),
+    /// `None`: no run yet (`"run":null`).
+    GetRun(Option<RunFacts>),
     ListRecords(RecordsFacts),
     GetRecord(RecordFacts),
     ListPacks(PacksFacts),
@@ -575,6 +671,7 @@ impl Facts {
             Facts::ListTests(_) => 1,
             Facts::GetDiagnostics(_) => 2,
             Facts::GetPlan(_) => 3,
+            Facts::GetRun(_) => 4,
             Facts::ListRecords(_) => 5,
             Facts::GetRecord(_) => 6,
             Facts::ListPacks(_) => 7,
@@ -633,12 +730,14 @@ impl Facts {
     }
 }
 
-/// The outcome of a performed operation with its facts (6.4), whose reply line fits the bound
-/// of 6.3 whatever request id it answers. When the full facts do not fit, the page is cut to the
-/// most items that do, and the cut says so (7): `truncated` true for `list_tests` and
-/// `get_diagnostics`, a shorter page with its `next_offset` for `list_records` and
-/// `get_record`. Facts that cannot be cut and do not fit are `LineTooLong`; so are cut facts
-/// whose page of no item does not fit.
+/// The outcome of a performed operation with its facts (6.4), whose lines fit their bounds
+/// whatever ids they answer (7): the app's reply line on the channel (6.3, the longest
+/// `op:<n>`) and the server's MCP reply line that carries it, escaped, to the agent (6.5, an MCP
+/// id of `MCP_ID_BYTES`, within `MCP_LINE_BYTES`). When the full facts do not fit, the list is
+/// cut to the most items that do, and the cut says so (7): a result without pages
+/// (`list_tests`, `get_diagnostics`) says `truncated`, a page (`list_records`, `get_record`) is a
+/// shorter page with its `next_offset`. Facts that cannot be cut and do not fit are
+/// `LineTooLong`; so are cut facts whose list of no item does not fit.
 ///
 /// Refused as `Unencodable`: facts of another operation than `operation`, an approval that is
 /// not the operation's grade (`none` exactly for the look and safe-side grades, 6.4), an empty
@@ -700,18 +799,30 @@ fn widest_id() -> RequestId {
     RequestId(format!("op:{}", u64::MAX))
 }
 
-fn fits(outcome: &Outcome) -> Result<bool, OperateError> {
+/// The length of the line that carries `outcome` past its bound, if one does: the channel reply
+/// to the longest id, then the MCP reply to the longest MCP id.
+fn over(outcome: &Outcome) -> Result<Option<usize>, OperateError> {
     match encode_outcome(&widest_id(), outcome) {
-        Ok(_) => Ok(true),
-        Err(OperateError::LineTooLong { .. }) => Ok(false),
-        Err(error) => Err(error),
+        Ok(_) => {}
+        Err(OperateError::LineTooLong { bytes }) => return Ok(Some(bytes)),
+        Err(error) => return Err(error),
     }
+    let mcp = widest_mcp_reply(outcome)?;
+    Ok((mcp > super::MCP_LINE_BYTES).then_some(mcp))
+}
+
+fn fits(outcome: &Outcome) -> Result<bool, OperateError> {
+    Ok(over(outcome)?.is_none())
 }
 
 fn too_long(outcome: &Outcome) -> OperateError {
-    match encode_outcome(&widest_id(), outcome) {
+    match over(outcome) {
+        Ok(Some(bytes)) => OperateError::LineTooLong { bytes },
+        Ok(None) => WireError::Unencodable {
+            detail: "a result that fits was taken for one that does not".to_owned(),
+        }
+        .into(),
         Err(error) => error,
-        Ok(line) => OperateError::LineTooLong { bytes: line.len() },
     }
 }
 
@@ -945,6 +1056,13 @@ fn write_facts(facts: &Facts, cut: Option<usize>, out: &mut Object<'_>) -> Resul
                 Ok(())
             })
         }
+        Facts::GetRun(run) => match run {
+            Some(run) => out.object("run", |item| write_run(run, item)),
+            None => {
+                out.null("run");
+                Ok(())
+            }
+        },
         Facts::ListRecords(page) => write_records(page, cut, out),
         Facts::GetRecord(record) => write_record(record, cut, out),
         Facts::ListPacks(packs) => {
@@ -1109,6 +1227,76 @@ fn write_facts(facts: &Facts, cut: Option<usize>, out: &mut Object<'_>) -> Resul
             Ok(())
         }
     }
+}
+
+fn write_run(run: &RunFacts, out: &mut Object<'_>) -> Result<(), WireError> {
+    words(out, "state", &run.state)?;
+    words(out, "stage", &run.stage)?;
+    out.string("file", run.file.as_str());
+    out.object("selection", |selection| {
+        texts(selection, "tests", &run.selection.tests);
+        texts(selection, "tags", &run.selection.tags);
+        Ok(())
+    })?;
+    out.string("profile", run.profile.as_str());
+    opt_text(out, "engine_run", &run.engine_run);
+    opt_text(out, "record", &run.record);
+    match &run.position {
+        Some(frames) if frames.is_empty() => {
+            return Err(WireError::Unencodable {
+                detail: "a position of no frame: no position is null".to_owned(),
+            });
+        }
+        Some(frames) => out.array("position", |items| {
+            for frame in frames {
+                items.object(|item| {
+                    item.string("kind", frame.kind.as_str());
+                    item.string("title", &frame.title);
+                    item.number("line", frame.line);
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        })?,
+        None => out.null("position"),
+    }
+    match &run.person {
+        Some(person) => out.object("person", |item| {
+            item.string("line", person.line.as_str());
+            item.string("text", &person.text);
+            item.object("left", |left| match &person.left {
+                TimeLeft::Seconds(seconds) => {
+                    left.number("seconds", seconds);
+                    left.string("clock", ClockName::Engine.as_str());
+                    Ok(())
+                }
+                TimeLeft::Unavailable(why) => words(left, "unavailable", why),
+            })
+        })?,
+        None => out.null("person"),
+    }
+    match &run.halt {
+        Some(halt) => out.object("halt", |item| {
+            words(item, "state", &halt.state)?;
+            item.number("line", halt.line);
+            Ok(())
+        })?,
+        None => out.null("halt"),
+    }
+    match &run.verdicts {
+        Some(counts) => out.array("verdicts", |items| {
+            for count in counts {
+                items.object(|item| {
+                    word(item, "verdict", &count.verdict)?;
+                    item.number("count", count.count);
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        })?,
+        None => out.null("verdicts"),
+    }
+    started_by(out, "started_by", &run.started_by)
 }
 
 fn write_state(state: &StateFacts, out: &mut Object<'_>) -> Result<(), WireError> {

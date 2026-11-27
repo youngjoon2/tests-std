@@ -39,13 +39,13 @@ pub use channel::{
 pub use facts::{
     Arming, Basis, BenchFact, BenchState, BenchesFacts, CapabilityLevel, Choice, DeviceFact,
     DiagnosticFact, DiagnosticScope, DiagnosticsFacts, DocumentState, EndState, Evidence, Fact,
-    Facts, Freshness, PackFact, PackPlace, PacksFacts, PlanFacts, PreflightProblem, ProfileFact,
-    ProfilesFacts, RecordEntry, RecordFacts, RecordTest, RecordsFacts, RunStarted, SafeVia,
-    Severity, StateFacts, TestEntry, TestFile, TestFileTests, TestsFacts, Text, Unreadable, Word,
-    performed,
+    Facts, Frame, Freshness, Halt, PackFact, PackPlace, PacksFacts, PersonLineKind, PersonQuestion,
+    PlanFacts, PreflightProblem, ProfileFact, ProfilesFacts, RecordEntry, RecordFacts, RecordTest,
+    RecordsFacts, RunFacts, RunSelection, RunStarted, SafeVia, Severity, StateFacts, TestEntry,
+    TestFile, TestFileTests, TestsFacts, Text, TimeLeft, Unreadable, VerdictCount, Word, performed,
 };
 pub use mcp::{
-    INSTRUCTIONS, SERVER_NAME, ServerFault, channel_closed_result, initialize,
+    INSTRUCTIONS, SERVER_NAME, ServerFault, channel_closed_result, check_mcp_id, initialize,
     operation_of_tool_call, tool_call_fault, tool_list, tool_result,
 };
 
@@ -57,6 +57,13 @@ pub const TICKET_VERSION: u32 = 1;
 pub const CHANNEL_PROTOCOL: u32 = 1;
 /// One channel line without its LF (6.3): the line bound of `hbs_rpc::MAX_LINE_BYTES`.
 pub const CHANNEL_LINE_BYTES: usize = 256 * 1024;
+/// One MCP line the server writes to the agent, without its LF (6.5): contract 41's frame
+/// bound, the number of `hbs_rpc::MAX_LINE_BYTES`. A tool result carries the app's result
+/// escaped, so its line is longer than the channel line it came on.
+pub const MCP_LINE_BYTES: usize = 256 * 1024;
+/// The longest MCP request id the server takes, as the JSON text it was received as (6.5). A
+/// `tools/call` with a longer id is refused before it reaches the app ([`check_mcp_id`]).
+pub const MCP_ID_BYTES: usize = 256;
 /// The pipe name before its random part (6.2, 6.3).
 pub const PIPE_PREFIX: &str = r"\\.\pipe\hbstudio-operate-";
 /// The lowercase hex digits of the pipe name's random part.

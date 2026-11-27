@@ -5,10 +5,11 @@ use super::{Line, case_lines, heads, member_text};
 use hbs_wire::WireError;
 use hbs_wire::knowledge::mcp;
 use hbs_wire::operate::{
-    BenchStart, ChannelFault, ChannelMessage, DebugAction, LookSetting, OperateError, Operation,
-    RecordFormat, RequestId, RunTargetChoice, ServerFault, SettingInput, SimulationStart,
-    TOOL_COUNT, channel_closed_result, decode_channel_line, decode_outcome, encode_request,
-    initialize, operation_of_tool_call, tool_call_fault, tool_list, tool_result,
+    BenchStart, ChannelFault, ChannelMessage, DebugAction, LookSetting, MCP_ID_BYTES, OperateError,
+    Operation, RecordFormat, RequestId, RunTargetChoice, ServerFault, SettingInput,
+    SimulationStart, TOOL_COUNT, channel_closed_result, check_mcp_id, decode_channel_line,
+    decode_outcome, encode_request, initialize, operation_of_tool_call, tool_call_fault, tool_list,
+    tool_result,
 };
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -582,4 +583,27 @@ fn the_reader_keeps_every_schema_of_the_hand_tool_list() {
         );
     }
     assert_eq!(seen, 44, "the properties of the thirty-five schemas");
+}
+
+/// The MCP request id bound (judgment W4): an id of 256 bytes of JSON is taken, one of 257 is
+/// refused with -32600 and its cause, a line that answers no id, written by hand. Catches a
+/// bound off by one, an id measured without its quotes, and a refusal of another code, message
+/// or data, or one that echoes the long id.
+#[test]
+fn a_tool_call_with_an_id_over_the_bound_is_refused_before_the_app() {
+    assert_eq!(MCP_ID_BYTES, 256);
+    let fitting = format!("\"{}\"", "x".repeat(254));
+    assert_eq!(fitting.len(), 256);
+    assert_eq!(check_mcp_id(&fitting), Ok(()));
+    let number = "9".repeat(256);
+    assert_eq!(check_mcp_id(&number), Ok(()));
+    let over = format!("\"{}\"", "x".repeat(255));
+    assert_eq!(over.len(), 257);
+    let refusal = check_mcp_id(&over);
+    assert_eq!(refusal, Err(ServerFault::RequestIdTooLong { bytes: 257 }));
+    let fault = refusal.err().map(|fault| fault.fault()).unwrap();
+    assert_eq!(
+        mcp::failure(None, fault),
+        r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"request_id_limit","data":{"detail":"The request id is 257 bytes of JSON; the bound is 256 bytes"}}}"#
+    );
 }

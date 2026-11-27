@@ -9,11 +9,12 @@ use hbs_wire::WireError;
 use hbs_wire::operate::{
     Approval, Arming, Basis, BenchFact, BenchStart, BenchState, CapabilityLevel, Choice,
     DeviceFact, DiagnosticFact, DiagnosticScope, DiagnosticsFacts, DocumentState, EndState,
-    Evidence, Fact, Facts, Freshness, LookSetting, OPERATIONS, OperateError, Operation, PackFact,
-    PackPlace, PacksFacts, PlanFacts, PreflightProblem, ProfileFact, RecordEntry, RecordFacts,
-    RecordTest, RecordsFacts, RequestId, RunStarted, RunTargetChoice, SafeVia, SettingInput,
-    Severity, SimulationStart, StateFacts, TestEntry, TestFile, TestFileTests, TestsFacts, Text,
-    Unreadable, Word, Words, encode_outcome, performed,
+    Evidence, Fact, Facts, Frame, Freshness, Halt, LookSetting, OPERATIONS, OperateError,
+    Operation, PackFact, PackPlace, PacksFacts, PersonLineKind, PersonQuestion, PlanFacts,
+    PreflightProblem, ProfileFact, RecordEntry, RecordFacts, RecordTest, RecordsFacts, RequestId,
+    RunFacts, RunSelection, RunStarted, RunTargetChoice, SafeVia, SettingInput, Severity,
+    SimulationStart, StateFacts, TestEntry, TestFile, TestFileTests, TestsFacts, Text, TimeLeft,
+    Unreadable, VerdictCount, Word, Words, encode_outcome, performed,
 };
 
 pub(super) fn text(value: &str) -> Text {
@@ -578,14 +579,10 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
     ];
     let mut rows: Vec<usize> = cases.iter().map(|(facts, _)| facts.index()).collect();
     rows.push(Facts::GetState(look_state()).index());
+    rows.push(Facts::GetRun(None).index());
     rows.sort_unstable();
-    // Every row but get_run's (4), whose facts the column does not fix.
-    assert_eq!(
-        rows,
-        (0..OPERATIONS.len())
-            .filter(|row| *row != 4)
-            .collect::<Vec<_>>()
-    );
+    // Every row: get_state and get_run have their own tests.
+    assert_eq!(rows, (0..OPERATIONS.len()).collect::<Vec<_>>());
     for (facts, expected) in cases {
         let operation = operation_of(&facts);
         let approval = if operation.grade().needs_approval() {
@@ -612,6 +609,7 @@ fn operation_of(facts: &Facts) -> Operation {
             file: path(),
             profile: None,
         },
+        4 => Operation::GetRun,
         5 => Operation::ListRecords { offset: None },
         6 => Operation::GetRecord {
             id: "x".to_owned(),
@@ -853,4 +851,146 @@ fn no_input_carries_where_a_device_is() {
         (name.as_str(), device_type.as_str(), driver.as_str()),
         ("psu", "supply@1", "std")
     );
+}
+
+fn count(verdict: Word, n: u64) -> VerdictCount {
+    VerdictCount {
+        verdict,
+        count: NonZeroU64::new(n).unwrap_or_else(|| panic!("count 0")),
+    }
+}
+
+fn get_run(run: Option<RunFacts>) -> Result<String, OperateError> {
+    let outcome = performed(&Operation::GetRun, 1, Approval::None, &Facts::GetRun(run))?;
+    let hbs_wire::operate::Outcome::Performed { facts, .. } = outcome else {
+        panic!("not performed");
+    };
+    Ok(facts.get().to_owned())
+}
+
+/// `get_run`'s facts (3.1, judgment W1) are the column's members in order, written by hand for
+/// a run with several verdicts, one with a single verdict, one without a record, and no run at
+/// all: `verdicts` is `[{"verdict": 낱말, "count": n}]` in the order given, `null` without a
+/// record; `person.left` is whole seconds on the engine's clock or `{"unavailable": 글}`;
+/// `position` is the frames outermost first or `null`. Catches a member of `get_run` in another
+/// order, `verdicts` written as an object or `[]` for a run without a record, a count written as
+/// a word, the clock of `left` left out, and `started_by` written for a run without it.
+#[test]
+fn get_runs_facts_are_the_columns_members_in_order() {
+    let agent = StartedByRecord::Read(StartedBy::Agent {
+        agent: AgentName::Claude,
+        approval: AgentApproval::Asked,
+    });
+    let several = RunFacts {
+        state: words("Running", "실행 중"),
+        stage: words("Simulation run", "시뮬레이션 실행"),
+        file: text("welcome.hbt"),
+        selection: RunSelection {
+            tests: vec![text("T1")],
+            tags: vec![text("smoke")],
+        },
+        profile: text("board"),
+        engine_run: Some(text("run-7")),
+        record: Some(text("20261127T000000Z-1")),
+        position: Some(vec![
+            Frame {
+                kind: text("test"),
+                title: "Boot".to_owned(),
+                line: line(4),
+            },
+            Frame {
+                kind: text("step"),
+                title: "psu.set".to_owned(),
+                line: line(6),
+            },
+        ]),
+        person: Some(PersonQuestion {
+            line: PersonLineKind::Ask,
+            text: "Is the LED on?".to_owned(),
+            left: TimeLeft::Seconds(42),
+        }),
+        halt: None,
+        verdicts: Some(vec![
+            count(spelled("passed", "Passed", "통과"), 3),
+            count(spelled("failed", "Failed", "실패"), 1),
+        ]),
+        started_by: Some(agent),
+    };
+    assert_eq!(
+        get_run(Some(several)).unwrap(),
+        r#"{"run":{"state":{"en":"Running","ko":"실행 중"},"stage":{"en":"Simulation run","ko":"시뮬레이션 실행"},"file":"welcome.hbt","selection":{"tests":["T1"],"tags":["smoke"]},"profile":"board","engine_run":"run-7","record":"20261127T000000Z-1","position":[{"kind":"test","title":"Boot","line":4},{"kind":"step","title":"psu.set","line":6}],"person":{"line":"ask","text":"Is the LED on?","left":{"seconds":42,"clock":"engine"}},"halt":null,"verdicts":[{"verdict":{"spelling":"passed","en":"Passed","ko":"통과"},"count":3},{"verdict":{"spelling":"failed","en":"Failed","ko":"실패"},"count":1}],"started_by":{"by":"agent","agent":"claude","approval":"asked"}}}"#
+    );
+    let single = RunFacts {
+        state: words("Halted", "멈춤"),
+        stage: words("Bench run", "벤치 실행"),
+        file: text("welcome.hbt"),
+        selection: RunSelection {
+            tests: vec![],
+            tags: vec![],
+        },
+        profile: text("board"),
+        engine_run: Some(text("run-8")),
+        record: Some(text("20261127T000000Z-2")),
+        position: None,
+        person: Some(PersonQuestion {
+            line: PersonLineKind::Operator,
+            text: "Connect the probe".to_owned(),
+            left: TimeLeft::Unavailable(words("Not measured", "재지 않음")),
+        }),
+        halt: Some(Halt {
+            state: words("Halted at a breakpoint", "중단점에서 멈춤"),
+            line: line(12),
+        }),
+        verdicts: Some(vec![count(
+            spelled(
+                "inconclusive",
+                "Inconclusive (no sample)",
+                "판정 불가(표본 없음)",
+            ),
+            1,
+        )]),
+        started_by: None,
+    };
+    assert_eq!(
+        get_run(Some(single)).unwrap(),
+        r#"{"run":{"state":{"en":"Halted","ko":"멈춤"},"stage":{"en":"Bench run","ko":"벤치 실행"},"file":"welcome.hbt","selection":{"tests":[],"tags":[]},"profile":"board","engine_run":"run-8","record":"20261127T000000Z-2","position":null,"person":{"line":"operator","text":"Connect the probe","left":{"unavailable":{"en":"Not measured","ko":"재지 않음"}}},"halt":{"state":{"en":"Halted at a breakpoint","ko":"중단점에서 멈춤"},"line":12},"verdicts":[{"verdict":{"spelling":"inconclusive","en":"Inconclusive (no sample)","ko":"판정 불가(표본 없음)"},"count":1}],"started_by":null}}"#
+    );
+    let without_record = RunFacts {
+        state: words("Start refused", "시작 거부됨"),
+        stage: words("Simulation run", "시뮬레이션 실행"),
+        file: text("welcome.hbt"),
+        selection: RunSelection {
+            tests: vec![],
+            tags: vec![text("smoke")],
+        },
+        profile: text("board"),
+        engine_run: None,
+        record: None,
+        position: None,
+        person: None,
+        halt: None,
+        verdicts: None,
+        started_by: None,
+    };
+    assert_eq!(
+        get_run(Some(without_record.clone())).unwrap(),
+        r#"{"run":{"state":{"en":"Start refused","ko":"시작 거부됨"},"stage":{"en":"Simulation run","ko":"시뮬레이션 실행"},"file":"welcome.hbt","selection":{"tests":[],"tags":["smoke"]},"profile":"board","engine_run":null,"record":null,"position":null,"person":null,"halt":null,"verdicts":null,"started_by":null}}"#
+    );
+    assert_eq!(get_run(None).unwrap(), r#"{"run":null}"#);
+    // A record without tests has no verdict: an empty list, not null.
+    let mut no_tests = without_record.clone();
+    no_tests.record = Some(text("20261127T000000Z-3"));
+    no_tests.verdicts = Some(vec![]);
+    assert!(
+        get_run(Some(no_tests))
+            .unwrap()
+            .contains(r#""verdicts":[],"#)
+    );
+    // No position is null; a position of no frame is not written.
+    let mut empty = without_record;
+    empty.position = Some(vec![]);
+    assert!(matches!(
+        get_run(Some(empty)),
+        Err(OperateError::Wire(WireError::Unencodable { .. }))
+    ));
 }

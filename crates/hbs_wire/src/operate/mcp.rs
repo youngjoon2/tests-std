@@ -5,7 +5,7 @@
 //! bounds are contract 41's (`crate::knowledge::mcp`).
 
 use super::channel::{ChannelFault, result_text, write_words};
-use super::{OPERATIONS, OperateError, Operation, OutcomeKind, Words, arguments};
+use super::{MCP_ID_BYTES, OPERATIONS, OperateError, Operation, OutcomeKind, Words, arguments};
 use crate::json::{self, Fields};
 use crate::knowledge::mcp::{self as knowledge_mcp, Fault, Params};
 use crate::{RawJson, WireError};
@@ -104,6 +104,28 @@ pub fn channel_closed_result() -> Result<RawJson, OperateError> {
     content(&text, true)
 }
 
+/// The head and the member name of an MCP reply line, as contract 41's `success` writes it:
+/// `{"jsonrpc":"2.0","id":<id>,"result":<body>}`.
+const REPLY_HEAD: &str = "{\"jsonrpc\":\"2.0\",\"id\":";
+const REPLY_RESULT: &str = ",\"result\":";
+
+/// The length of the MCP reply line that carries `outcome`'s tool result to a request whose id
+/// is the longest the server takes (`MCP_ID_BYTES`).
+pub(super) fn widest_mcp_reply(outcome: &super::Outcome) -> Result<usize, OperateError> {
+    let body = tool_result(outcome)?;
+    Ok(REPLY_HEAD.len() + MCP_ID_BYTES + REPLY_RESULT.len() + body.get().len() + 1)
+}
+
+/// Whether the server takes an MCP request id (6.5): its JSON text as received is at most
+/// `MCP_ID_BYTES` long. A longer one is `RequestIdTooLong`, refused before the app: the reply
+/// line of its tool result could pass `MCP_LINE_BYTES`.
+pub fn check_mcp_id(id: &str) -> Result<(), ServerFault> {
+    if id.len() > MCP_ID_BYTES {
+        return Err(ServerFault::RequestIdTooLong { bytes: id.len() });
+    }
+    Ok(())
+}
+
 fn content(text: &str, is_error: bool) -> Result<RawJson, OperateError> {
     let body = json::object(|out| {
         out.array("content", |items| {
@@ -119,8 +141,8 @@ fn content(text: &str, is_error: bool) -> Result<RawJson, OperateError> {
     super::channel::raw(body)
 }
 
-/// Why the operation server's handshake failed (6.5, 6.6). The error bodies are contract 41's
-/// (`knowledge::mcp::failure` writes the line).
+/// Why the operation server refused the handshake or a request (6.5, 6.6). The error bodies
+/// are contract 41's (`knowledge::mcp::failure` writes the line).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ServerFault {
     /// -32020 `ticket_unavailable`: the ticket could not be read; `detail` is the cause (the
@@ -132,6 +154,10 @@ pub enum ServerFault {
     /// -32021 `channel_unavailable`: the pipe could not be joined or the greeting not carried;
     /// `detail` is the system's text.
     ChannelUnavailable { detail: String },
+    /// -32600 `request_id_limit`: a request whose id is `bytes` long as JSON, over
+    /// `MCP_ID_BYTES` ([`check_mcp_id`]). Its line answers no id (`"id":null`, as contract 41
+    /// answers an id it does not take): the server writes it with `failure(None, …)`.
+    RequestIdTooLong { bytes: usize },
 }
 
 impl ServerFault {
@@ -139,14 +165,21 @@ impl ServerFault {
     pub fn fault(&self) -> Fault {
         let (code, message, detail) = match self {
             ServerFault::TicketUnavailable { detail } => {
-                (-32020, "ticket_unavailable", detail.as_str())
+                (-32020, "ticket_unavailable", detail.clone())
             }
             ServerFault::GreetingRefused(refusal) => {
-                (-32021, "channel_unavailable", refusal.message())
+                (-32021, "channel_unavailable", refusal.message().to_owned())
             }
             ServerFault::ChannelUnavailable { detail } => {
-                (-32021, "channel_unavailable", detail.as_str())
+                (-32021, "channel_unavailable", detail.clone())
             }
+            ServerFault::RequestIdTooLong { bytes } => (
+                -32600,
+                "request_id_limit",
+                format!(
+                    "The request id is {bytes} bytes of JSON; the bound is {MCP_ID_BYTES} bytes"
+                ),
+            ),
         };
         Fault::new(code, message).detail(json!({ "detail": detail }))
     }
