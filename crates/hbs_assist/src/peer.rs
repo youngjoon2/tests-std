@@ -10,7 +10,9 @@ pub use hbs_agent::conversation::TurnReport as CopyReport;
 pub use hbs_agent::{Attachment as CopyAttachment, DocumentResult};
 use hbs_agent::{
     Attachment, SessionPlaces,
-    conversation::{CloseReport, Conversation, Open, OpenError, OpenFailure, Step, TurnReport},
+    conversation::{
+        CloseReport, ControlFailure, Conversation, Open, OpenError, OpenFailure, Step, TurnReport,
+    },
 };
 pub use hbs_wire::knowledge::Snapshot as Knowledge;
 use std::{path::PathBuf, sync::Arc};
@@ -278,7 +280,17 @@ fn failed(error: OpenError, line: &Line) -> (bool, Vec<HostMessage>) {
         ))),
         OpenFailure::KnowledgeExecutable(e)
         | OpenFailure::Workspace(e)
-        | OpenFailure::Snapshot(e) => Some(workspace_error(e)),
+        | OpenFailure::Snapshot(e)
+        | OpenFailure::Control(ControlFailure::Executable(e) | ControlFailure::Ticket(e)) => {
+            Some(workspace_error(e))
+        }
+        // Contract 59: the skeleton's opening with the operation server (package A writes it).
+        OpenFailure::Control(ControlFailure::NotInThisStage) => {
+            Some(HostMessage::new(Caption::new(
+                "Operation server: not in this stage",
+                "조작 서버: 이 단계에 없음",
+            )))
+        }
         OpenFailure::SnapshotEncoding(_) => Some(HostMessage::new(Caption::new(
             "Could not encode the knowledge snapshot",
             "지식 스냅샷을 기록할 수 없음",

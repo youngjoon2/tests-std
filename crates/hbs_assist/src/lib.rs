@@ -7,6 +7,7 @@ pub use review_state::{
     refusal_message,
 };
 pub mod bench_attachment;
+pub mod operate;
 pub mod profile_attachment;
 pub mod proposal;
 pub mod step_attachment;
@@ -119,8 +120,10 @@ pub struct Assist {
     turn: Option<Turn>,
     conversation: Arc<ConversationSnapshot>,
     review: Arc<ReviewSnapshot>,
+    operate: Arc<operate::OperateSnapshot>,
 }
 impl EventEmitter<AssistEvent> for Assist {}
+impl EventEmitter<operate::OperateEvent> for Assist {}
 impl Assist {
     pub fn new(_: &mut Context<Self>) -> Self {
         Self {
@@ -129,7 +132,56 @@ impl Assist {
             turn: None,
             conversation: Arc::new(ConversationSnapshot::closed()),
             review: Arc::default(),
+            operate: Arc::new(operate::OperateSnapshot::closed()),
         }
+    }
+    /// Contract 59: the conversation's operation channel and cards.
+    pub fn operations(&self) -> Arc<operate::OperateSnapshot> {
+        self.operate.clone()
+    }
+    /// Contract 59 (4.1): the assembly found the checked card available; the model then
+    /// performs it, or lets it wait for the person's approval.
+    pub fn card_available(
+        &mut self,
+        _card: u64,
+        _cx: &mut Context<Self>,
+    ) -> Result<(), operate::OperateError> {
+        Err(operate::OperateError::NotInThisStage)
+    }
+    /// Contract 59 (4.1): the person's answer on a card that waits for approval.
+    pub fn answer_card(
+        &mut self,
+        _card: u64,
+        _answer: operate::CardAnswer,
+        _cx: &mut Context<Self>,
+    ) -> Result<(), operate::OperateError> {
+        Err(operate::OperateError::NotInThisStage)
+    }
+    /// Contract 59 (4.3): the performing card waits for a window the person answers.
+    pub fn card_waits(
+        &mut self,
+        _card: u64,
+        _wait: operate::CardWait,
+        _cx: &mut Context<Self>,
+    ) -> Result<(), operate::OperateError> {
+        Err(operate::OperateError::NotInThisStage)
+    }
+    /// Contract 59 (6.4): the assembly's outcome of a performed card, answered on the channel.
+    pub fn finish_operation(
+        &mut self,
+        _card: u64,
+        _outcome: operate::Outcome,
+        _cx: &mut Context<Self>,
+    ) -> Result<(), operate::OperateError> {
+        Err(operate::OperateError::NotInThisStage)
+    }
+    /// Contract 59 (4.2): setting 11 as the workspace reads it; an invalid or unread value is off.
+    pub fn set_operations_without_approval(
+        &mut self,
+        _on: bool,
+        _cx: &mut Context<Self>,
+    ) -> Result<(), operate::OperateError> {
+        Err(operate::OperateError::NotInThisStage)
     }
     pub fn set_agent_availability(
         &mut self,

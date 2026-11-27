@@ -27,6 +27,8 @@ pub mod knowledge;
 mod line_read;
 mod line_write;
 mod mask;
+// The AI operation channel (contract 59, ADR 0045): ticket, channel messages, operation table.
+pub mod operate;
 mod ratings;
 pub mod record;
 mod time;

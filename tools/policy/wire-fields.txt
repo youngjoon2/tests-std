@@ -189,3 +189,60 @@ static_input
 selected_profile
 unresolved_effect_lines
 needs_groups
+
+# The AI operation channel (contract 59, ADR 0045; contract package AIC-C): the start member and
+# the record header member of who started a run, the channel's methods, the operation names (the
+# MCP tools), and the distinctive spellings of the ticket and the outcomes. Common names (by,
+# agent, approval, outcome, card, facts, reason, secret, pipe) and the spellings hbs_record holds
+# (asked, kind_allowed, without_approval, claude, codex, copilot) are not listed here.
+started_by
+requested_by
+operate.hello
+operate.request
+operate.withdraw
+ticket_version
+engine_run
+could_not_perform
+turn_cancelled
+no_turn
+conversation_closed
+already_armed
+armed_by_person
+channel_closed
+ticket_refused
+ticket_unavailable
+channel_unavailable
+hello_required
+get_state
+list_tests
+get_diagnostics
+get_plan
+get_run
+list_records
+get_record
+list_packs
+list_profiles
+list_benches
+open_folder
+open_document
+new_test
+save_document
+import_test
+export_test
+export_record
+install_pack
+set_setting
+choose_dut
+choose_bench
+choose_target
+open_example
+start_simulation
+debug_control
+set_breakpoint
+replay_plan
+bench_connect
+bench_preflight
+start_bench_run
+stop_run
+pause_run
+make_safe

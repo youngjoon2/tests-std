@@ -32,7 +32,7 @@
 
 ## 3. 계약 목록
 
-번호는 다시 쓰지 않는다. 1~12는 피벗 전 등록부의 번호다. 3, 4, 10만 남았고 나머지 크레이트는 `legacy\`로 갔다가 3단계 끝에 지웠다. 6단계가 셋(`hbs_agent`, `hbs_knowledge_mcp`, `hbs_view_conversation`)을 새 계약으로 가져왔고 `legacy\`는 7단계에 없어졌다(원천은 태그 `pre-pivot`). 새 계약은 13부터다. 43~47은 1단계의 계약이지만 나중에 더해서 번호가 뒤다(ADR 0024). 48~50은 2단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0028](../adr/0028-stage-2-contract-decisions.md)의 F). 51~58은 3단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 B). "문서" 칸은 `docs\interfaces\` 아래의 파일이고, 계약이 병합될 때 생긴다.
+번호는 다시 쓰지 않는다. 59는 7단계 뒤의 AI 조작(3.7절)이다. 1~12는 피벗 전 등록부의 번호다. 3, 4, 10만 남았고 나머지 크레이트는 `legacy\`로 갔다가 3단계 끝에 지웠다. 6단계가 셋(`hbs_agent`, `hbs_knowledge_mcp`, `hbs_view_conversation`)을 새 계약으로 가져왔고 `legacy\`는 7단계에 없어졌다(원천은 태그 `pre-pivot`). 새 계약은 13부터다. 43~47은 1단계의 계약이지만 나중에 더해서 번호가 뒤다(ADR 0024). 48~50은 2단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0028](../adr/0028-stage-2-contract-decisions.md)의 F). 51~58은 3단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 B). "문서" 칸은 `docs\interfaces\` 아래의 파일이고, 계약이 병합될 때 생긴다.
 
 ### 3.1 유지한 계약
 
@@ -140,6 +140,16 @@
 
 - 5단계 끝에 묶음 D를 동결했다(2026-11-24, 수정 회차 끝 `c388fe3`, S3-C 판정 80절의 12). 7단계에는 새 번호의 계약이 없고 앞 계약을 넓혔다: 계약 50에 더한 테스트 CSV 형식(`scenario-csv.md`, ADR 0038), 기록의 JUnit·CSV 내보내기와 `hbs export`(`hbs_record.md`, `hbs_cli.md`), 사용자 명세 `docs/spec/scenario-and-export.md`. 병합(7단계, main `fe3a27d`). 공개 안정 선언이 남았다(5장).
 - 5단계는 계약 목록에 새 번호 없이 앞 계약을 넓혔다: 36·37(`hbs_station`, `hbs_runs`: 디버그 위치, 모니터, 수동 조작, 기록 삭제), 38(새 화면 `hbs_view_monitor`, `hbs_view_packs`와 ux 3절의 5단계 낱말), 46·48·49(디버거 키 여섯과 결과 패널의 기록 걷기, 팩 관리자 탭, 조립), 33의 제어 통로(디버그·모니터·수동·팩 관리 멤버, `hbs_wire.md` 33절), 51(개발 중 허용과 신원 기록), 53(정리와 격리의 기록 몫), 54(`hbs_debug`의 표는 엔진 상태 기계의 투영, 판정 80절의 7). 근거는 `D:\hbstudio-wt\coord\packages\S47-X\plan-5.md`와 판정 75~80절이다.
+
+### 3.7 7단계 뒤: AI 조작 ([ADR 0045](../adr/0045-ai-agent-operates-the-app.md))
+
+| # | 계약 | 크레이트 | 문서 | 상태 |
+|---|---|---|---|---|
+| 59 | AI 조작 통로: 동작 표(등급, 같은 길, 인자, 결과, 쓸 수 없는 이유), 승인과 설정 11, 통로(stdio MCP 서버, 이름 있는 파이프, 표, 인사, 메시지, 끝), 기록의 시작한 쪽, 돌려주는 사실의 꼴과 언어. 손 기준 `fixtures/s10/control/` | `hbs_control_mcp`(새), `hbs_wire`(`operate`, `run.start`의 `requested_by`, 머리의 `started_by`), `hbs_record`(`started_by`), `hbs_agent`(둘째 서버와 표), `hbs_assist`(카드와 승인), `hbstudio`(같은 길), `hbs_workspace`·`hbs_view_settings`(설정 11), `hbs_view_conversation`(카드), `hbs_view_results`·`hbs_runs`(시작한 쪽) | `hbs_control_mcp.md`(원문), 각 크레이트 문서의 「AI 조작」 절 | 골격 병합 대상(꾸러미 AIC-C). 구현은 AIC-C의 계획 |
+
+- 계약 41의 규칙(지식 서버에는 프로세스, 네트워크, 쓰기가 없다)은 그대로다. 조작은 따로 둔 서버다.
+- 계약 42의 "앱에는 AI를 위한 연결·무장·실행 호출 표면이 없다"는 계약 59가 바꾼다: AI의 조작은 사람의 명령과 같은 길이고, 무장 확인과 수락은 사람만이다. 모델 계층(`hbs_assist`)은 지금처럼 엔진에 닿지 않는다.
+- 계약 33(엔진 제어)의 `run.start`에 선택 멤버 `requested_by`, 계약 53(기록)의 머리에 선택 멤버 `started_by`를 자라는 규칙(5장)으로 더한다. `PROTOCOL`과 `RECORD_VERSION`은 오르지 않는다.
 
 ## 4. 유지한 계약의 보장
 

@@ -2004,3 +2004,11 @@ TEST_FORMAT_KEY는 ux 7.1절의 형식 보기 키다. LayoutTextError::text_in�
 - **벤치 상태의 라벨**(FR-UXA-24, FR-UXB-10의 셸 몫). 벤치 상태 글은 `StatusLabel`이다. 아이콘과 색조는 `set_bench_status_style(BenchStatusStyle { icon, tone })`로 조립이 준다(기본은 `Info`). 글은 전처럼 `set_bench_status`다.
 - **안전 단추의 이유**(FX-UI2 요청 4, FR-UXB-5의 남은 몫). `set_safety_unavailable(Option<SharedString>)`: 안전 요청을 보낼 수 없으면 [안전 상태로]를 꺼진 모양과 이유(`Button::unavailable`)로 그린다. 누르면 전처럼 명령이 돌아 FX-UI2의 알림이 뜬다.
 - **창 제목**(FR-UXA-40). `APP_NAME = "hbstudio"`. `window_title()`은 제목이 없으면 `hbstudio`, 있으면 `{제목} — hbstudio`이고, 셸은 그 글을 OS 창 제목에도 준다. 앱이 그린 제목줄도 제목이 없으면 `hbstudio`다.
+
+## AI 조작과 셸 (계약 59, ADR 0045)
+
+셸의 표면은 바뀌지 않는다. AI 조작은 조립이 사람의 명령과 같은 길로 한다(`hbstudio.md`의 「AI 조작의 조립」).
+
+- 인자 없는 명령의 조작은 `Shell::run_command(id)`다(46.8: 미룬 실행, 실행 바로 전의 다시 묻기, `UnknownCommand`와 `Unavailable { id, reason }`). 이유는 등록한 쪽의 `available_when`이 준 `OneLine`이고, 조작은 그 두 언어를 그대로 돌려준다.
+- 셸의 명령 넷(탭 저장·닫기·다음·이전)과 겹침 층은 조작이 쓰지 않는다: `save_document`는 조립이 그 문서의 저장을 직접 부르고(46.10의 저장), 탭을 옮기는 조작은 없다. 조작 카드는 대화 패널의 기록 안에 그려지는 행이고 셸의 겹침 층이 아니다. 그래서 층이 떠 있는 동안에도 카드는 층과 다투지 않고, 어떤 카드도 "안전 상태로"의 키를 삼키지 못한다(46.6 그대로).
+- 무장 대화상자와 닫기 확인 같은 셸의 대화 상자 층(55.5)에 AI 도구가 답하는 길은 없다. 조작이 그 창을 띄울 수는 있어도 답은 사람의 키와 누름뿐이다.

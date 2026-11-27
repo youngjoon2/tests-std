@@ -52,6 +52,8 @@ members = [
     "crates/hbs_view_monitor",
     "crates/hbs_view_dut",
     "crates/hbs_view_welcome",
+    # The AI operation channel (contract 59, ADR 0045; contract package AIC-C).
+    "crates/hbs_control_mcp",
 ]
 
 [workspace.package]
@@ -69,6 +71,7 @@ hbs_view_conversation = { path = "crates/hbs_view_conversation" }
 hbs_view_review = { path = "crates/hbs_view_review" }
 hbs_agent = { path = "crates/hbs_agent" }
 hbs_knowledge_mcp = { path = "crates/hbs_knowledge_mcp" }
+hbs_control_mcp = { path = "crates/hbs_control_mcp" }
 hbs_text = { path = "crates/hbs_text" }
 hbs_schema = { path = "crates/hbs_schema" }
 hbs_script = { path = "crates/hbs_script" }

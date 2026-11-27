@@ -1617,3 +1617,28 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 ```
 
 `tools/policy/wire-fields.txt`에 줄 종류 `not_run`을 더했다. 멤버 이름(`kind`, `step`, `at`, `clock`, `title`, `reason`)은 이미 `wire-keys.txt`의 일반 이름이다. 시험: `tests/stop_lines/`(손 바이트의 읽기와 쓰기, 없는 꼴의 거부), `tests/pin/`(기록 판 2).
+
+## AI 조작 (계약 59, ADR 0045)
+
+### 조작 통로의 몸 (`hbs_wire::operate`)
+
+표, 통로의 메시지, MCP 몸의 꼴은 [`hbs_control_mcp.md`](hbs_control_mcp.md)의 3, 6, 7절이 원문이고, 이 모듈이 그 이름의 유일한 자리다(설계 11장 규칙 5). 표면은 그 문서의 10절이다.
+
+- **진짜.** 상수, `Grade`, `OPERATIONS`(동작 이름, 등급, 영어 설명, 표의 차례), `spec_named`, `Operation::{index, spec, name, grade}`, `Approval::{as_str, of_record}`, `Refusal::as_str`, `Outcome::{card, is_error}`. 소스 안 시험 `operate::tests::every_row_is_one_operation_and_names_are_unique`.
+- **골격(계획의 꾸러미 W).** `Ticket::{encode, decode}`, `decode_channel_line`, `encode_outcome`, `encode_request`, `operation_of_tool_call`, `tool_list`, `tool_result`: `OperateError::NotInThisStage`. 쓰는 꼴: 멤버는 문서의 표 차례, 흰 칸 없음, 겹친 키 거부, 모르는 멤버 거부(`additionalProperties: false`와 같은 뜻), 줄 한도 `CHANNEL_LINE_BYTES`. `tool_result`의 글은 받은 결과 객체의 바이트 그대로다. 손 기준은 `fixtures/s10/control/*.operate`, `ticket.json`이다.
+- **사실(`facts`).** 동작마다의 결과 객체 짓기(3절의 "결과" 칸)는 꾸러미 W가 이 모듈에 타입 있는 입력으로 더한다. 조립은 그 입력을 모델 스냅샷에서 채운다. 이름은 이 모듈에만 있다.
+
+### 시작한 쪽: `run.start`의 `requested_by`와 머리의 `started_by`
+
+25.1.1절의 시작 몸(디버그 시작의 안쪽 `start`도)에 선택 멤버 `requested_by`를 더한다. 멤버 차례의 맨 뒤다: `…, monitor?, images?, real_time?, requested_by?`. 묶음 C의 자라는 규칙이고(`interfaces.md` 5장) `CONTROL_PROTOCOL`은 그대로다. 멤버가 없는 시작은 앞 판과 같은 바이트다. 앱은 AI 조작이 시작하는 실행에만 이 멤버를 싣는다: 사람의 시작은 지금 바이트 그대로다.
+
+| 꼴 | 뜻 |
+|---|---|
+| `{"by":"agent","agent":"claude" \| "codex" \| "copilot","approval":"asked" \| "kind_allowed" \| "without_approval"}` | 대화의 AI 조작이 시작했다. `approval`은 그 카드의 승인. `by`는 지금 `agent` 하나이고, 다른 시작한 쪽이 생기면 더하는 자리다 |
+
+- 타입은 `hbs_record::started_by::StartedBy`다(`PersonReply = hbs_record::OperatorAnswer`와 같은 꼴). 읽기는 모르는 철자를 원문으로 지닌다(`Known`). 아는 철자를 모르는 것으로 지닌 값은 쓰지 않는다.
+- 엔진은 받은 값을 기록 머리의 선택 멤버 `started_by`에 같은 꼴로 쓴다. 머리 멤버 차례의 맨 뒤(모든 줄의 끝 멤버 `source` 앞)다. 명령줄 `hbs run`과 `requested_by`가 없는 시작은 그 멤버를 쓰지 않는다. 기록 판은 4 그대로다(8절과 `hbs_record.md`의 「시작한 쪽」). 기준 기록을 견줄 때 가리지 않는다(실행마다 달라지는 값이 아니다).
+- 가림: 25.4절의 대화록 가림에 더할 것이 없다(값이 실행마다 같다).
+- 손 기준: [`fixtures/s10/control/agent-start.transcript`](../../fixtures/s10/control/agent-start.transcript)(`hbs-transcript 1 control`: initialize, `monitor`와 `requested_by`가 든 시뮬레이션 시작, started, finished, shutdown), [`fixtures/s10/control/agent-started.run.jsonl`](../../fixtures/s10/control/agent-started.run.jsonl)(머리에 `started_by`가 든 판 4 기록. `fixtures/s9/operator/answered.run.jsonl`의 머리에 멤버 하나를 손으로 더했다). 앞 대화록과 기록의 바이트는 그대로다.
+- Rust(계획의 꾸러미 R): `control::Start::requested_by: Option<Known<StartedBy>>`(디버그 시작의 안쪽도 같은 `Start`), 머리의 `Header::started_by`(`hbs_record`). 지금 더하지 않은 까닭: 그 구조체를 구조체 식으로 짓는 범위 밖 크레이트(`hbs_runs`, `hbs_cli`, `hbs_engine` 등의 시험)가 깨진다. 꾸러미 R의 범위가 그 크레이트들을 든다.
+- 정책: `tools/policy/wire-fields.txt`에 `started_by`, `requested_by`, 통로의 메서드 셋(`operate.hello`, `operate.request`, `operate.withdraw`), 동작 이름 서른셋, 통로와 결과의 철자(`ticket_version`, `engine_run`, `could_not_perform`, `turn_cancelled`, `no_turn`, `conversation_closed`, `already_armed`, `armed_by_person`, `channel_closed`, `ticket_refused`, `ticket_unavailable`, `channel_unavailable`, `hello_required`)를 더했다(꾸러미 AIC-C). `by`, `agent`, `approval`, `outcome`, `card`, `facts`, `reason`, `secret`, `pipe` 같은 흔한 이름과 `hbs_record`가 쓰는 철자(`asked`, `kind_allowed`, `without_approval`, `claude`, `codex`, `copilot`)는 더하지 않았다(주도 세션이 병합 뒤 `wire-keys.txt`에 정한다).

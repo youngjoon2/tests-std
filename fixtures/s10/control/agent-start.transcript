@@ -1,0 +1,8 @@
+hbs-transcript 1 control · contract 59: a simulation run an AI operation started with the person's approval on the card; run.start carries requested_by as its last member and the engine writes it into the record header as started_by
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"}}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated"]}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"run.start","params":{"tests":[{"path":"*","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"profile_chain":[{"path":"*","sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}],"input_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"*","monitor":true,"requested_by":{"by":"agent","agent":"claude","approval":"asked"}}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"started","target":"simulated","run":"*","directory":"*","started_utc":"*"}}
+< {"jsonrpc":"2.0","method":"run.finished","params":{"target":"simulated","run":"*","exit_code":0,"complete":true,"directory":"*"}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"engine.shutdown","params":{}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{}}
