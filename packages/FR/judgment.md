@@ -1053,3 +1053,16 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | 검토 계약의 문제 3: 줄 한도를 넘는 답에 id 없는 -32014를 곧바로 씀(계약 41은 id 있는 `isError` 결과를 먼저) | 이 판의 읽기를 받는다(앱의 결과는 AIC-W의 쪽 줄임으로 한도 안이라 닿지 않는 갈래). 계약 6.5·6.6절에 적는다 | AIC-A |
 | 검토 계약의 문제 4: 10절 골격 블록, 상태 줄, `dependencies.md`의 `windows` 행이 판정 전의 글 | 10절과 상태 줄은 AIC-A, `dependencies.md`는 AIC-M2 | AIC-A, AIC-M2 |
 | 검토 확인하지 못한 것: 원격 손님, 제한된 토큰·AppContainer·낮은 무결성으로 띄운 서버의 접속 | 실제 에이전트의 소유자 확인에 더한다(owner-checks 3절) | owner-checks |
+
+### AIC-R (2026-11-28)
+
+| 항목 | 판정 | 꾸러미 |
+|---|---|---|
+| 보고(b8f2ddd2) | 기록 머리 `started_by`(판 4만, 판 1~3이면 `Misplaced`), 시작 몸의 `requested_by`(디버그 시작의 안쪽도), 엔진 모드가 머리에 적음, 명령줄과 수동 세션은 없음, `RunChoices::started_by`, 보기 셋의 메서드, 결과 보기와 이력의 행, 내보내기 판단 `export_reason`. fixture 모듈은 `hbs_record/src/fixtures/`의 일곱 자리에 `started_by: None`만 더함(주도 세션이 차이를 읽어 확인, 판단 2의 예외 안). 별도 검토를 띄움 | AIC-R 검토 |
+| 요청 R1: 「내보내기 판단의 나눔」의 "기록 미완" | 받는다. 실제 이유는 `고른 기록 없음`, `기록을 내보내는 중`이다(끝나지 않은 기록은 거부하지 않고 알림에 붙인다, BB-FG). `hbs_view_results.md`의 글은 문서 꾸러미가 고치고, P는 `export_reason`의 이유 그대로 쓴다 | AIC-DOC, AIC-P |
+| 요청 R2: 계약 59 10절의 `hbs_record::started_by` 항목이 옛 글 | P가 고친다(P의 범위에 계약 59가 든다) | AIC-P |
+| 요청 R3: P에 알릴 표면 | P의 지시에 적는다 | AIC-P |
+| 요청 R4: 실행 패널의 시작한 쪽 행(ux 3절) | P가 한다(`hbs_view_run`은 P의 범위). `RunView::started_by()`로 그린다 | AIC-P |
+| 남은 것 3: 이력 행의 아이콘 | 받는다. 이력 행은 아이콘이 하나(기록의 상태)라 글로 붙인다. 문서 꾸러미가 계약 글을 맞춘다 | AIC-DOC |
+| 남은 것 4: `hbs show` 등 명령줄 출력 | 바꾸지 않는다(계약에 없음). 후속 후보(경미) | 뒤 |
+| 남은 것 6: 속성 시험의 생성기가 `started_by`를 만들지 않음 | 받는다. 손 사례 아홉과 모르는 값, 꼴이 틀린 값으로 본다 | - |

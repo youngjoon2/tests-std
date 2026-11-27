@@ -20,6 +20,7 @@
    - AIC-S: `set_setting`은 `controls_unavailable_in` → `appearance_change` → `Settings::set`/`reset` → `field_refusal`의 차례로 설정 창과 같은 길이다(`LookSetting` → `AppearanceSetting`). 스냅샷마다 설정 11을 모델에 준다. 설정 11의 잘못된 값이 상태 표시줄에 드는 조립 시험을 더한다.
    - AIC-W: `get_run`의 `person.left`는 모델의 `PersonWait::left`를 그대로 싣는다(시계 이름 `engine`, `ux.md` 3절).
    - AIC-V: 그려진 `수행함` 카드를 실제 모델로 보는 앱 시험. 카드의 답과 거두기가 서로 다른 모델 메서드로 가는 것을 결과로 가르는 시험. `hbs_view_run`의 `File not in the project`를 계약 59의 영어 `No such file in the project`와 맞춘다.
+   - AIC-R: 시작한 쪽은 `RunView::started_by()`, `RunEntry::started_by()`(`Option<Option<_>>`, 바깥 `None`은 모름), `RunResults::started_by()` 메서드다. 조작의 시작은 `RunChoices { started_by: Some(StartedBy::Agent { .. }), .. }`로 `start_with`에 준다. `export_record`의 가용성은 `ResultsView::export_reason(Some(&record))`의 이유 그대로다(`고른 기록 없음`, `기록을 내보내는 중`. "기록 미완"은 이유가 아니다). 실행 패널에 `시작 · AI 에이전트 · …` 행을 더한다(ux 3절, `RunView::started_by()`). 계약 59 10절의 `hbs_record::started_by` 항목을 구현대로 고친다.
    - AIC-A: 그 보고의 「리드에게 요청」과 판정을 읽는다(이 꾸러미를 띄울 때 주도 세션이 이 줄 아래에 덧붙인다).
 6. 이 꾸러미는 별도 검토가 붙는다(ADR 0026: 실행과 무장의 길, 벤치 실행 확인, 경로 규칙).
 
