@@ -909,3 +909,15 @@ FX-ENG5(N, 엔진)는 FX-CLI5·FX-D26과 겹치지 않는 때에 띄운다.
 | 보고(ab4afcf4) | 글만. 설계 7장, ADR 색인과 설계 README의 0043, ux 3절(물음 아이콘 행, 시계 이름 문장, 허가 만료 UTC), 설명서의 엔진 시계·줄의 끝·늦은 답·재개 뒤 한계, 요구 HBT-15, fixture 안내의 `bench-person.transcript`. 받는다 | - |
 | 요청 2: 설계 6장 186행에 벤치의 엔진 몫 | 후속 후보(경미). 틀린 문장이 아니고, 벤치의 몫은 7장과 계약 문서에 있다 | 뒤 |
 | 요청 3: 쓸 수 없는 남은 시간 줄의 아이콘 | `Info` 그대로 받는다. 지금 엔진으로는 닿지 않는 줄이다(FX-ASK3 F3) | - |
+
+### ENV-CMD (2026-11-27, 소유자 지시 "cmd만 쓸수있는 환경에서도 빌드및 환경세팅")
+
+| 항목 | 판정 | 꾸러미 |
+|---|---|---|
+| 보고(203ba218) | 주도 세션이 `AGENTS.md`, `quality-rules.md`, `lead.md`, `tools\gate.ps1`, `tools\lib\tokens.ps1`의 차이와 `tools\cargo.cmd`, `ops\setup.cmd` 전문, ADR 0044, `setup.md` 11절을 읽음. main 사본의 핵심 gate PASS, `tools\test-gate.ps1` PASS(347). 받는다 | - |
+| 요청 1: PowerShell 쪽 변경 둘(`Get-HbsTokenDir`의 UTF-8 읽기, 멈춤 플래그의 대소문자 비교) | 받는다. 첫째는 두 쪽이 같은 자리 폴더를 쓰는 데 필요하다. 둘째는 `cargo.ps1 -v build`가 자리 없이 빌드하던 실제 결함을 고친다 | - |
+| 요청 2: 툴체인을 rustup이 내려받는 것, 확인 모드가 `target\hbs-setup\`에 쓰는 것 | 받는다. 판단 6이 시킨 설치이고, 생성물은 `target\` 아래라는 규칙(AGENTS.md 6절)대로다 | - |
+| 요청 3: CRLF 규칙을 `.bat`에도 | 하지 않는다. 저장소에 `.bat`가 없고, 입구는 `.cmd` 셋이다 | - |
+| 요청 4: cmd.exe만으로 앱의 release 빌드 | 병합 뒤 push 전에 주도 세션이 한다(PowerShell 폴더를 뺀 PATH) | - |
+| 주도 세션이 찾은 것: 소스 빌드로는 앱 실행 폴더가 갖춰지지 않음 | 후속 후보. 앱은 엔진(`hbs.exe`)을 자기 곁에서, 제품 팩을 곁의 `packs`에서 찾는다(`hbs_files::places`). 폴더가 없으면 빈 목록이다. `cargo build -p hbstudio`는 엔진과 `packs`를 그 곁에 두지 않는다. PowerShell 길에도 있던 일이고 이 꾸러미의 범위가 아니다. 설치 폴더를 만드는 길(두 셸)을 따로 자른다 | 뒤 |
+| 소유자 확인 | cmd만 있는 PC에서 `ops\setup.cmd`(확인과 `apply`), `ops\env.cmd`, `tools\cargo.cmd`. 이 PC에서는 rustup과 git 설정을 바꾸는 갈래를 실행하지 않았다 | owner-checks |
