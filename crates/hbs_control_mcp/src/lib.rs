@@ -9,12 +9,11 @@
 //!
 //! The crate starts no process, uses no network and reaches no engine, device, model or UI
 //! crate (`tools/policy/layers.json`: the `reach` rule and the `control-mcp` api rule). Message
-//! shapes and field names are `hbs_wire::operate`'s.
-//!
-//! Skeleton of the contract package AIC-C: the bodies return `NotInThisStage`; package M of the
-//! AIC-C plan writes them against the hand references in `fixtures/s10/control/`.
+//! shapes and field names are `hbs_wire::operate`'s. Windows only: the channel is a Win32 named
+//! pipe.
 
 pub mod host;
+mod pipe;
 mod server;
 mod ticket;
 

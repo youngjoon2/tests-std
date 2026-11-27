@@ -1,0 +1,14 @@
+hbs-operate 1 hbs_control_mcp tests: an answer of the app whose tool result would make the MCP line longer than its bound is not written; in its place goes contract 41's error of a reply that cannot be made within the bound, and the server goes on
+# Written by hand for the server's MCP line bound (6.5). Greeting and handshake as in fixtures/s10/control/look.operate. The app's answer is a performed result of card 1 whose facts hold one text of 120000 escaped quotes: its channel line is within CHANNEL_LINE_BYTES, its escaped MCP line is not. The test writes that line where the next ! line stands.
+p> {"jsonrpc":"2.0","id":"op:1","method":"operate.hello","params":{"protocol":1,"secret":"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff","server":{"name":"hbs_control_mcp","version":"*"}}}
+p< {"jsonrpc":"2.0","id":"op:1","result":{"protocol":1}}
+a> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"example-agent","version":"0.0.0"}}}
+a< {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"hbs_control_mcp","version":"*"},"instructions":"Operates the running hbstudio app for this conversation, the same way the person does. Change, run and bench operations wait for the person's approval unless the person turned approval off. The person confirms every bench run; arming, accepting reviewed changes and creating a project stay with the person."}}
+a> {"jsonrpc":"2.0","method":"notifications/initialized"}
+! turn 1 started
+a> {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+p> {"jsonrpc":"2.0","id":"op:2","method":"operate.request","params":{"operation":"get_state","arguments":{}}}
+! long result op:2
+a< {"jsonrpc":"2.0","id":null,"error":{"code":-32014,"message":"response_id_limit","data":null}}
+a> {"jsonrpc":"2.0","id":3,"method":"ping"}
+a< {"jsonrpc":"2.0","id":3,"result":{}}

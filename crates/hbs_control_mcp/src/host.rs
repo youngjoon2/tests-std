@@ -2,13 +2,53 @@
 //! pipe the app makes (this user only, remote clients refused, one instance), the ticket that
 //! names it, and the messages the server sends. Owned by `hbs_assist`, one per conversation.
 //! Reads run on a background thread; the model polls [`Channel::next_event`] on its executor.
+//!
+//! The channel carries messages; it judges no operation. What it checks is the contract's
+//! first message (6.3): a greeting, with the ticket's secret, of protocol 1. A first message that
+//! fails gets its error reply and the pipe is closed; so is a later line that is not one of the
+//! contract's messages (6.4), without a reply (the contract writes none for the channel). The
+//! pipe has one instance and is not offered again: once its client has gone, the channel is over.
 
+mod descriptor;
+mod random;
+
+use crate::pipe::{self, Done, Event, Line, Lines, excerpt, is_pipe_end};
 use futures::future::BoxFuture;
-use hbs_wire::operate::{Operation, Outcome, RequestId, Ticket};
+use hbs_wire::operate::{
+    CHANNEL_PROTOCOL, ChannelFault, ChannelMessage, OperateError, Operation, Outcome, PIPE_HEX_LEN,
+    PIPE_PREFIX, RequestId, SECRET_HEX_LEN, Ticket, decode_channel_line, encode_channel_fault,
+    encode_hello_reply, encode_outcome,
+};
+use std::collections::VecDeque;
+use std::io;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::task::{Context, Poll, Waker};
+use std::thread::{self, JoinHandle};
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Storage::FileSystem::{
+    FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX,
+};
+use windows::Win32::System::Pipes::{
+    CreateNamedPipeW, NAMED_PIPE_MODE, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
+    PIPE_TYPE_BYTE, PIPE_WAIT,
+};
+use windows::core::HSTRING;
+
+/// How many events wait for the model at most; the reader waits for room beyond that, so a
+/// client that floods the pipe is held back by the pipe itself.
+const EVENT_CAPACITY: usize = 16;
+/// The pipe's buffer sizes the system is asked for (advisory; a longer line still passes).
+const PIPE_BUFFER_BYTES: u32 = 64 * 1024;
+/// The pipe's mode (6.3): bytes, blocking calls, no client from another computer.
+const PIPE_MODE: NAMED_PIPE_MODE = NAMED_PIPE_MODE(
+    PIPE_TYPE_BYTE.0 | PIPE_READMODE_BYTE.0 | PIPE_WAIT.0 | PIPE_REJECT_REMOTE_CLIENTS.0,
+);
 
 /// One conversation's channel. Made by [`Channel::open`]; closing it closes the pipe.
 pub struct Channel {
-    _private: (),
+    shared: Arc<Shared>,
+    reader: Option<JoinHandle<()>>,
 }
 
 /// What the app reads from the channel, in the order it arrived.
@@ -42,33 +82,461 @@ pub enum ChannelEnd {
 /// Why the channel could not be made or written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChannelError {
-    /// The pipe of this contract is not written yet (package M).
-    NotInThisStage,
     /// The channel has ended.
     Ended(ChannelEnd),
     /// A system call failed: its text.
     Io(String),
+    /// The outcome is not one the codec writes as a channel line (`encode_outcome`'s cause: a
+    /// card 0, an empty reason, facts that are not one object, a line over the bound). Nothing
+    /// was written; the channel goes on.
+    Unwritable(OperateError),
 }
+
+impl std::fmt::Display for ChannelError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ChannelError::Ended(end) => write!(f, "the operation channel ended: {end:?}"),
+            ChannelError::Io(text) => f.write_str(text),
+            ChannelError::Unwritable(error) => write!(f, "the answer was not written: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for ChannelError {}
 
 impl Channel {
     /// Makes the pipe of a new conversation with a new random name and secret, and the ticket
     /// that names them. The caller writes the ticket into the conversation folder (`hbs_agent`).
     pub fn open() -> Result<(Channel, Ticket), ChannelError> {
-        Err(ChannelError::NotInThisStage)
+        let io = |error: io::Error| ChannelError::Io(error.to_string());
+        let ticket = Ticket {
+            pipe: format!("{PIPE_PREFIX}{}", random::hex(PIPE_HEX_LEN).map_err(io)?),
+            secret: random::hex(SECRET_HEX_LEN).map_err(io)?,
+        };
+        let pipe = make_pipe(&ticket.pipe).map_err(io)?;
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State::default()),
+            room: Condvar::new(),
+            writer: Mutex::new(Writer {
+                pipe: PipeState::Open(pipe),
+                done: Event::new().map_err(io)?,
+            }),
+            stop: Event::new().map_err(io)?,
+        });
+        let reading = Arc::clone(&shared);
+        let secret = ticket.secret.clone();
+        let reader = thread::Builder::new()
+            .name("hbs_control_mcp channel".to_owned())
+            .spawn(move || read_channel(&reading, &secret))
+            .map_err(io)?;
+        Ok((
+            Channel {
+                shared,
+                reader: Some(reader),
+            },
+            ticket,
+        ))
     }
 
-    /// The next event of the channel.
+    /// The next event of the channel. After [`ChannelEvent::Ended`] the future gives
+    /// [`ChannelError::Ended`]. One future at a time: the one polled last is the one woken.
     pub fn next_event(&mut self) -> BoxFuture<'static, Result<ChannelEvent, ChannelError>> {
-        Box::pin(futures::future::ready(Err(ChannelError::NotInThisStage)))
+        let shared = Arc::clone(&self.shared);
+        Box::pin(futures::future::poll_fn(move |context| {
+            shared.poll_event(context)
+        }))
     }
 
-    /// Answers the request `request` with `outcome` (6.4).
-    pub fn reply(&self, _request: &RequestId, _outcome: &Outcome) -> Result<(), ChannelError> {
-        Err(ChannelError::NotInThisStage)
+    /// Answers the request `request` with `outcome` (6.4). Returns once the line is written to
+    /// the pipe.
+    pub fn reply(&self, request: &RequestId, outcome: &Outcome) -> Result<(), ChannelError> {
+        if let Some(end) = lock(&self.shared.state).end.clone() {
+            return Err(ChannelError::Ended(end));
+        }
+        let line = encode_outcome(request, outcome).map_err(ChannelError::Unwritable)?;
+        self.shared.write_line(&line)
     }
 
     /// Closes the pipe; the server's next read ends.
-    pub fn close(self) -> Result<(), ChannelError> {
-        Err(ChannelError::NotInThisStage)
+    pub fn close(mut self) -> Result<(), ChannelError> {
+        self.shut()
+    }
+
+    /// Stops the reader, waits for it, closes the pipe and ends the events (`Closed` when the
+    /// channel had not ended).
+    fn shut(&mut self) -> Result<(), ChannelError> {
+        let Some(reader) = self.reader.take() else {
+            return Ok(());
+        };
+        lock(&self.shared.state).stopping = true;
+        self.shared.room.notify_all();
+        // Without the stop event the reader would not wake; it is not waited for then.
+        self.shared
+            .stop
+            .set()
+            .map_err(|error| ChannelError::Io(error.to_string()))?;
+        let joined = reader.join();
+        self.shared.finish(ChannelEnd::Closed);
+        joined.map_err(|_| ChannelError::Io("the channel's reader stopped by a panic".to_owned()))
+    }
+}
+
+impl Drop for Channel {
+    fn drop(&mut self) {
+        // A channel dropped without `close` is closed the same way; there is no one to tell
+        // when that fails.
+        let _ = self.shut();
+    }
+}
+
+/// Makes the pipe (6.3): two-way, bytes, overlapped calls, the first and only instance of its
+/// name, remote clients refused, this user only.
+fn make_pipe(name: &str) -> io::Result<OwnedHandle> {
+    let descriptor = descriptor::UserOnly::new()?;
+    // SAFETY: the name is a valid wide string for the call; the attributes point into
+    // `descriptor`, which lives until the call returns.
+    let handle = unsafe {
+        CreateNamedPipeW(
+            &HSTRING::from(name),
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_MODE,
+            1,
+            PIPE_BUFFER_BYTES,
+            PIPE_BUFFER_BYTES,
+            0,
+            Some(descriptor.attributes()),
+        )
+    };
+    if handle.is_invalid() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a valid handle that this call created and nothing else owns.
+    Ok(unsafe { OwnedHandle::from_raw_handle(handle.0) })
+}
+
+/// What the reader thread and the app's threads share.
+struct Shared {
+    state: Mutex<State>,
+    /// Signalled when an event was taken, or when the channel stops.
+    room: Condvar,
+    /// The pipe for writing (one line at a time) and for closing.
+    writer: Mutex<Writer>,
+    /// Set by `close`: ends the reader's waits.
+    stop: Event,
+}
+
+struct Writer {
+    pipe: PipeState,
+    done: Event,
+}
+
+enum PipeState {
+    Open(OwnedHandle),
+    /// Closed when the channel ended, for this end.
+    Closed(ChannelEnd),
+}
+
+#[derive(Default)]
+struct State {
+    events: VecDeque<ChannelEvent>,
+    waker: Option<Waker>,
+    /// Set when the channel ended; the `Ended` event may still wait in `events`.
+    end: Option<ChannelEnd>,
+    /// The end given to the model as `Ended`; later polls give it as the error.
+    delivered: Option<ChannelEnd>,
+    /// Set by `close`: the reader stops waiting for room.
+    stopping: bool,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    // No code holding these locks panics; a poisoned guard still holds consistent data.
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Shared {
+    fn poll_event(&self, context: &mut Context<'_>) -> Poll<Result<ChannelEvent, ChannelError>> {
+        let mut state = lock(&self.state);
+        if let Some(event) = state.events.pop_front() {
+            if let ChannelEvent::Ended(end) = &event {
+                state.delivered = Some(end.clone());
+            }
+            self.room.notify_all();
+            return Poll::Ready(Ok(event));
+        }
+        if let Some(end) = &state.delivered {
+            return Poll::Ready(Err(ChannelError::Ended(end.clone())));
+        }
+        state.waker = Some(context.waker().clone());
+        Poll::Pending
+    }
+
+    /// Queues one event of the reader, waiting for room. False when the channel stops.
+    fn push(&self, event: ChannelEvent) -> bool {
+        let mut state = lock(&self.state);
+        while state.events.len() >= EVENT_CAPACITY && !state.stopping {
+            state = self
+                .room
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        if state.stopping {
+            return false;
+        }
+        state.events.push_back(event);
+        if let Some(waker) = state.waker.take() {
+            waker.wake();
+        }
+        true
+    }
+
+    /// Ends the events with `end` and closes the pipe, once: the first end stays.
+    fn finish(&self, end: ChannelEnd) {
+        let first = {
+            let mut state = lock(&self.state);
+            if state.end.is_some() {
+                return;
+            }
+            state.end = Some(end.clone());
+            // The last event goes in even when the queue is full: it is the only one that
+            // follows.
+            state.events.push_back(ChannelEvent::Ended(end.clone()));
+            state.waker.take()
+        };
+        // A reply that is writing finishes its line first; the pipe closes after it.
+        lock(&self.writer).pipe = PipeState::Closed(end);
+        if let Some(waker) = first {
+            waker.wake();
+        }
+    }
+
+    /// Writes one line and its LF.
+    fn write_line(&self, line: &str) -> Result<(), ChannelError> {
+        let writer = lock(&self.writer);
+        let pipe = match &writer.pipe {
+            PipeState::Open(pipe) => raw(pipe),
+            PipeState::Closed(end) => return Err(ChannelError::Ended(end.clone())),
+        };
+        let mut bytes = Vec::with_capacity(line.len() + 1);
+        bytes.extend_from_slice(line.as_bytes());
+        bytes.push(b'\n');
+        match pipe::write_all(pipe, &bytes, &writer.done, &self.stop) {
+            Ok(Done::Completed(())) => Ok(()),
+            Ok(Done::Stopped) => Err(ChannelError::Ended(ChannelEnd::Closed)),
+            Err(error) => Err(ChannelError::Io(error.to_string())),
+        }
+    }
+
+    /// The pipe's handle for the reader. The reader is the only one that closes it while it
+    /// runs (`finish`), and `close` closes it only after the reader has ended.
+    fn reading_handle(&self) -> Option<HANDLE> {
+        match &lock(&self.writer).pipe {
+            PipeState::Open(pipe) => Some(raw(pipe)),
+            PipeState::Closed(_) => None,
+        }
+    }
+}
+
+fn raw(pipe: &OwnedHandle) -> HANDLE {
+    HANDLE(pipe.as_raw_handle())
+}
+
+/// The reader thread: waits for the client, checks the first message, then passes the
+/// messages on until the channel ends. The pipe is closed when it ends.
+fn read_channel(shared: &Shared, secret: &str) {
+    if let Some(end) = run(shared, secret) {
+        shared.finish(end);
+    }
+}
+
+/// How the channel ended, or `None` when `close` stopped it.
+fn run(shared: &Shared, secret: &str) -> Option<ChannelEnd> {
+    let io = |error: io::Error| Some(ChannelEnd::Io(error.to_string()));
+    let pipe = shared.reading_handle()?;
+    let mut lines = match Lines::new() {
+        Ok(lines) => lines,
+        Err(error) => return io(error),
+    };
+    let connecting = match Event::new() {
+        Ok(event) => event,
+        Err(error) => return io(error),
+    };
+    match pipe::connect(pipe, &connecting, &shared.stop) {
+        Ok(Done::Completed(())) => {}
+        Ok(Done::Stopped) => return None,
+        Err(error) => return io(error),
+    }
+    match first_message(shared, &mut lines, pipe, secret) {
+        First::Greeted => {}
+        First::Ended(end) => return end,
+    }
+    loop {
+        let line = match lines.next(pipe, &shared.stop) {
+            Line::Text(line) => line,
+            Line::TooLong(head) | Line::Unterminated(head) => {
+                return Some(ChannelEnd::Protocol(excerpt(&head)));
+            }
+            Line::End(error) => return Some(end_of(&error)),
+            Line::Stopped => return None,
+        };
+        let event = match decode_channel_line(&line) {
+            Ok(ChannelMessage::Request { id, operation }) => {
+                ChannelEvent::Request { id, operation }
+            }
+            Ok(ChannelMessage::Withdraw { request }) => ChannelEvent::Withdrawn { id: request },
+            // A second greeting and every line the codec does not read are outside the
+            // contract's messages after the greeting (6.4).
+            Ok(ChannelMessage::Hello { .. }) | Err(_) => {
+                return Some(ChannelEnd::Protocol(excerpt(&line)));
+            }
+        };
+        if !shared.push(event) {
+            return None;
+        }
+    }
+}
+
+enum First {
+    Greeted,
+    /// The channel is over (`None`: stopped by `close`).
+    Ended(Option<ChannelEnd>),
+}
+
+/// The first message of the first client (6.3), in the contract's order: not a greeting is
+/// `hello_required`, another secret `ticket_refused`, another protocol `protocol_unsupported`.
+/// A refusal is answered before the pipe is closed.
+fn first_message(shared: &Shared, lines: &mut Lines, pipe: HANDLE, secret: &str) -> First {
+    let line = match lines.next(pipe, &shared.stop) {
+        Line::Text(line) => line,
+        // Not a line the codec reads, so not a greeting.
+        Line::TooLong(_) | Line::Unterminated(_) => {
+            return refuse(shared, None, &ChannelFault::HelloRequired);
+        }
+        Line::End(error) => return First::Ended(Some(end_of(&error))),
+        Line::Stopped => return First::Ended(None),
+    };
+    let (id, hello) = match decode_channel_line(&line) {
+        Ok(ChannelMessage::Hello { id, hello }) => (id, hello),
+        Ok(ChannelMessage::Request { id, .. }) => {
+            return refuse(shared, Some(&id), &ChannelFault::HelloRequired);
+        }
+        Ok(ChannelMessage::Withdraw { .. }) | Err(_) => {
+            return refuse(shared, None, &ChannelFault::HelloRequired);
+        }
+    };
+    if !same_secret(&hello.secret, secret) {
+        return refuse(shared, Some(&id), &ChannelFault::TicketRefused);
+    }
+    if hello.protocol != CHANNEL_PROTOCOL {
+        return refuse(shared, Some(&id), &ChannelFault::protocol_unsupported());
+    }
+    let reply = match encode_hello_reply(&id) {
+        Ok(reply) => reply,
+        Err(error) => return First::Ended(Some(ChannelEnd::Io(error.to_string()))),
+    };
+    match shared.write_line(&reply) {
+        Ok(()) => {}
+        Err(ChannelError::Ended(_)) => return First::Ended(None),
+        Err(error) => return First::Ended(Some(ChannelEnd::Io(error.to_string()))),
+    }
+    let connected = ChannelEvent::Connected {
+        server_version: hello.server_version,
+    };
+    if shared.push(connected) {
+        First::Greeted
+    } else {
+        First::Ended(None)
+    }
+}
+
+/// Answers a refused first message and ends the channel with the refusal. When the answer
+/// cannot be written (the client has gone already), the refusal is still why it ended. The
+/// answer of an id the codec read is always written (the codec writes what it read).
+fn refuse(shared: &Shared, id: Option<&RequestId>, fault: &ChannelFault) -> First {
+    if let Ok(line) = encode_channel_fault(id, fault) {
+        let _ = shared.write_line(&line);
+    }
+    First::Ended(Some(match fault {
+        ChannelFault::TicketRefused => ChannelEnd::TicketRefused,
+        other => ChannelEnd::Protocol(other.message().to_owned()),
+    }))
+}
+
+/// The end the pipe's end or failure stands for.
+fn end_of(error: &io::Error) -> ChannelEnd {
+    if is_pipe_end(error) {
+        ChannelEnd::Closed
+    } else {
+        ChannelEnd::Io(error.to_string())
+    }
+}
+
+/// Whether the greeting's secret is the ticket's, comparing every byte (no early return on the
+/// first difference).
+fn same_secret(sent: &str, ticket: &str) -> bool {
+    sent.len() == ticket.len()
+        && sent
+            .bytes()
+            .zip(ticket.bytes())
+            .fold(0_u8, |differ, (a, b)| differ | (a ^ b))
+            == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A pipe another program made first under the name (with room for more instances and its
+    /// own descriptor) makes the app's pipe fail: the app does not join it as a second
+    /// instance, which would carry the other program's descriptor. Catches a pipe made without
+    /// FILE_FLAG_FIRST_PIPE_INSTANCE (the system then makes the second instance).
+    #[test]
+    fn a_pipe_made_first_by_another_is_not_joined() {
+        let name = format!(
+            "{PIPE_PREFIX}{}",
+            random::hex(PIPE_HEX_LEN).unwrap_or_else(|error| panic!("{error}"))
+        );
+        // SAFETY: a valid name; the default descriptor; the handle is owned below.
+        let other = unsafe {
+            CreateNamedPipeW(
+                &HSTRING::from(name.as_str()),
+                PIPE_ACCESS_DUPLEX,
+                PIPE_MODE,
+                255,
+                0,
+                0,
+                0,
+                None,
+            )
+        };
+        assert!(!other.is_invalid(), "{}", io::Error::last_os_error());
+        // SAFETY: the handle was just made and nothing else owns it.
+        let other = unsafe { OwnedHandle::from_raw_handle(other.0) };
+        let made = make_pipe(&name);
+        assert!(made.is_err(), "the app's pipe joined another program's");
+        drop(other);
+    }
+
+    /// The random parts are lowercase hex of their length and differ between calls. Catches a
+    /// fixed or short secret and upper-case digits the ticket would refuse.
+    #[test]
+    fn random_parts_are_lowercase_hex_of_their_length() {
+        let one = random::hex(SECRET_HEX_LEN).unwrap_or_else(|error| panic!("{error}"));
+        let two = random::hex(SECRET_HEX_LEN).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(one.len(), SECRET_HEX_LEN);
+        assert!(
+            one.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        );
+        assert_ne!(one, two);
+    }
+
+    /// The secret comparison is equality. Catches a comparison that takes a prefix or ignores
+    /// the length.
+    #[test]
+    fn the_secret_is_compared_whole() {
+        assert!(same_secret("00ff", "00ff"));
+        assert!(!same_secret("00ff", "00fe"));
+        assert!(!same_secret("00f", "00ff"));
+        assert!(!same_secret("00ff0", "00ff"));
     }
 }

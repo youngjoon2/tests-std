@@ -5,7 +5,7 @@ AI 에이전트가 실행 중인 앱의 주요 동작을 시키는 길이다. �
 - 크레이트: `hbs_control_mcp`(IO 계층, 라이브러리와 실행 파일 하나). 라이브러리에는 서버 몫(`serve`, 표 읽기)과 앱 쪽 끝(`host`, 파이프를 만들고 받는다)이 있다. 앱 쪽 끝을 쓰는 것은 `hbs_assist`뿐이다.
 - 메시지의 꼴과 전송 필드 이름은 `hbs_wire::operate`에만 있다(설계 11장 규칙 5).
 - 하지 않는 일: 프로세스를 띄우지 않는다. 네트워크를 쓰지 않는다. 엔진, 장비, 모델, UI 크레이트에 닿지 않는다(설계 11장 규칙 8, gate의 `reach`와 `api` 규칙). 승인, 가용성, 가드를 판단하지 않는다: 판단은 모두 앱이 한다. 서버는 MCP와 통로 사이를 옮길 뿐이다.
-- 상태: 골격 병합 대상(꾸러미 AIC-C, 수정 회차 1). 표면과 상수는 진짜이고, 본문이 필요한 자리는 `NotInThisStage`다. 구현은 `D:\hbstudio-wt\coord\packages\AIC-C\plan.md`의 꾸러미가 한다. `hbs_wire::operate`의 코덱과 사실 짓기는 구현 꾸러미 AIC-W가 채웠다(10절): 그 크레이트에 `NotInThisStage`가 없다. 수정 회차 1이 주도 세션의 판정(W1~W4)대로 `get_run`의 `verdicts`, 3절의 읽기, 7절의 「크기」, 6.5절의 MCP 줄 한도와 요청 id를 적고 지었다.
+- 상태: 골격 병합 대상(꾸러미 AIC-C, 수정 회차 1). 표면과 상수는 진짜이고, 본문이 필요한 자리는 `NotInThisStage`다. 구현은 `D:\hbstudio-wt\coord\packages\AIC-C\plan.md`의 꾸러미가 한다. `hbs_wire::operate`의 코덱과 사실 짓기는 구현 꾸러미 AIC-W가 채웠다(10절): 그 크레이트에 `NotInThisStage`가 없다. 수정 회차 1이 주도 세션의 판정(W1~W4)대로 `get_run`의 `verdicts`, 3절의 읽기, 7절의 「크기」, 6.5절의 MCP 줄 한도와 요청 id를 적고 지었다. `hbs_control_mcp`의 본문(인자와 표 읽기, 서버, 앱 쪽 끝 `host::Channel`)은 구현 꾸러미 AIC-M이 채웠다(9절의 「시험(구현 꾸러미 AIC-M)」): 이 크레이트에 `NotInThisStage`가 없다. 10절의 골격과 다른 세 자리는 AIC-M 보고의 요청이고 주도 세션의 판정을 기다린다: `serve`의 `input`은 `Send + 'static`이다(에이전트의 입력을 따로 읽는 스레드가 있어 호출을 기다리는 동안 취소를 읽는다), `ChannelError`에 갈래 `Unwritable`(코덱이 쓰지 않는 결과)이 있다, 표의 임의 값(파이프 이름, 비밀)은 `windows`의 기능 Win32_Security_Cryptography(`BCryptGenRandom`)로 짓는다.
 
 ## 1. 근거
 
@@ -331,6 +331,12 @@ AI가 시작하는 실행(`start_simulation`, `start_bench_run`, `replay_plan`)�
   - `the_ticket_is_a_version_a_pipe_name_and_a_secret`: 표의 꼴, 인사의 비밀이 표의 것(`ticket-refused` 말고). 인사가 없는 파일은 `ticket-unavailable`과 `hello-required` 둘뿐.
   - `the_agent_started_record_and_start_carry_one_started_by`: 기록의 본문이 원천 기록과 같고 머리에 멤버 하나만 더하고, 시작의 마지막 멤버가 같은 값.
 - 시험(구현 꾸러미 AIC-W): `hbs_wire`의 `tests/operate/`가 코덱을 이 대화록으로 본다. 표의 읽기와 쓰기, 모든 `p>` 줄의 읽기와 같은 바이트의 쓰기, 손 값으로 쓴 앱의 답과 모든 `p<` 줄의 서버 쪽 읽기(결과 다섯, 거부의 `by` 다섯, -32030, -32031, -32032), `look.operate`의 도구 목록과 악수, 모든 `tools/call`이 손 기준의 요청이나 오류(`unknown_tool`, `invalid_params`)가 됨, 모든 도구 결과의 글이 앱의 결과 바이트이고 `channel_closed`가 서버의 것임, 수행한 답 열하나의 사실을 손 입력으로 지음, `get_run`의 손 사례(판정 여럿, 하나, 기록 없음, 실행 없음), 줄 한도의 쪽 줄임(통로 줄과 이스케이프 뒤의 MCP 답 줄), 256바이트와 257바이트의 MCP id(`hbs_wire.md`의 「AI 조작」).
+- 시험(구현 꾸러미 AIC-M): 이 크레이트의 `tests/control_mcp.rs`의 `server`와 `host`, 소스 안 시험 `host::tests`.
+  - `server::the_server_writes_the_references_bytes_to_a_raw_app_end`: 한도 있는 감독기 아래 실제 `hbs_control_mcp.exe`를 띄우고, 시험이 에이전트(stdin, stdout)와 시험이 만든 날 파이프의 앱 몫을 하며 `a>`·`p<` 줄을 준다. 위 표에서 M인 열다섯 파일과 이 크레이트의 손 기준 셋(`tests/data/`: `queue.operate` 앞 호출의 답 전에 온 호출이 차례대로 기다림과 기다리는 호출의 취소, `id-bound.operate` 256바이트와 257바이트의 MCP id, `too-long.operate` MCP 줄이 한도를 넘는 답의 -32014)에서 서버의 `a<`·`p>` 줄이 바이트로 같다(`"*"`는 판과 시스템의 글). 서버는 입력의 끝에서 0으로 끝나고, 그때 파이프에 더 쓴 것이 없고, 앱이 닫은 뒤 같은 이름의 새 인스턴스에 다시 붙지 않는다.
+  - `server::the_server_and_the_host_channel_play_the_references`: 같은 열여덟 파일을 `host::Channel`을 앱 쪽 끝으로 돌린다. 사건(요청, 철회)을 코덱으로 쓴 줄이 손 기준의 `p>` 줄이고, `p<` 줄의 답을 `reply`로 주면 에이전트가 손 기준의 `a<` 줄을 받고, `ticket-refused`는 `Ended(TicketRefused)`, 서버의 입력이 끝나면 `Ended(Closed)`다.
+  - `server::the_arguments_are_one_ticket_pair`, `server::the_ticket_file_is_read_once_and_strictly`, `server::the_long_result_fits_the_channel_line_and_not_the_mcp_line`.
+  - `host::*`: 시험이 파이프의 손님이 되어 손 기준의 `p>` 줄(표의 비밀을 채널의 것으로 바꿈)을 쓰고 앱 쪽 끝의 `p<` 줄을 바이트로 읽는다. 인사와 요청, 답, 철회, 손님의 끝. 첫 메시지의 거부 셋(`ticket-refused`, `hello-required`, `protocol-unsupported`)과 읽지 못한 첫 줄의 -32032(`"id":null`), 거부 뒤 닫힌 파이프와 다시 붙지 못함. 인사 뒤 계약 밖의 줄이 그 줄의 발췌로 `Ended(Protocol)`이고 파이프가 닫힘. 둘째 손님의 `ERROR_PIPE_BUSY`. 파이프의 DACL이 이 사용자 SID를 허용하는 항목 하나이고, 인스턴스 하나, 바이트 파이프, `PIPE_REJECT_REMOTE_CLIENTS`(`GetNamedPipeInfo`가 보인다). `close`가 파이프와 기다리던 future를 끝냄. 코덱이 쓰지 않는 결과의 `Unwritable`.
+  - `host::tests`: 다른 프로그램이 먼저 만든 같은 이름의 파이프에 붙지 않음(`FILE_FLAG_FIRST_PIPE_INSTANCE`), 임의 값의 꼴, 비밀의 비교.
 - 서버의 바이트는 구현 꾸러미가 이 대화록으로 시험하고(계획의 꾸러미 M), 앱 쪽 끝과 카드의 차례는 A가, 조립의 같은 길은 P가 본다.
 
 ## 10. 골격과 크레이트

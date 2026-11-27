@@ -1,0 +1,31 @@
+hbs-operate 1 hbs_control_mcp tests: calls that come before the answer of the call the app has wait behind it in order; a waiting call the agent cancels never reaches the app and is not answered; cancelling an answered or unknown request changes nothing
+# Written by hand for the server's queue (AIC-M acceptance 5). Greeting and handshake as in fixtures/s10/control/look.operate. The app's answers are hand values; their cards say nothing about the app's model.
+p> {"jsonrpc":"2.0","id":"op:1","method":"operate.hello","params":{"protocol":1,"secret":"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff","server":{"name":"hbs_control_mcp","version":"*"}}}
+p< {"jsonrpc":"2.0","id":"op:1","result":{"protocol":1}}
+a> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"example-agent","version":"0.0.0"}}}
+a< {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"hbs_control_mcp","version":"*"},"instructions":"Operates the running hbstudio app for this conversation, the same way the person does. Change, run and bench operations wait for the person's approval unless the person turned approval off. The person confirms every bench run; arming, accepting reviewed changes and creating a project stay with the person."}}
+a> {"jsonrpc":"2.0","method":"notifications/initialized"}
+! turn 1 started
+a> {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"start_simulation","arguments":{"file":"welcome.hbt"}}}
+p> {"jsonrpc":"2.0","id":"op:2","method":"operate.request","params":{"operation":"start_simulation","arguments":{"file":"welcome.hbt"}}}
+# Two more calls before the app answers op:2; the agent cancels the second of them.
+a> {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+a> {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"save_document","arguments":{"path":"welcome.hbt"}}}
+a> {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":4}}
+# The answer to the ping comes after the server read the three lines before it: neither waiting call is on the pipe.
+a> {"jsonrpc":"2.0","id":5,"method":"ping"}
+a< {"jsonrpc":"2.0","id":5,"result":{}}
+! pipe quiet
+p< {"jsonrpc":"2.0","id":"op:2","result":{"outcome":"refused","card":1,"by":"person"}}
+a< {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"outcome\":\"refused\",\"card\":1,\"by\":\"person\"}"}],"isError":true}}
+# Only now the next waiting call goes to the app.
+p> {"jsonrpc":"2.0","id":"op:3","method":"operate.request","params":{"operation":"get_state","arguments":{}}}
+p< {"jsonrpc":"2.0","id":"op:3","result":{"outcome":"refused","card":2,"by":"busy"}}
+a< {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"outcome\":\"refused\",\"card\":2,\"by\":\"busy\"}"}],"isError":true}}
+# A cancellation of an answered request and of one never made: no withdrawal, no answer.
+a> {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":3}}
+a> {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":99}}
+a> {"jsonrpc":"2.0","id":6,"method":"ping"}
+a< {"jsonrpc":"2.0","id":6,"result":{}}
+! pipe quiet
+# The cancelled call 4 never reaches the app: after the end of the input the pipe ends with nothing more on it.
