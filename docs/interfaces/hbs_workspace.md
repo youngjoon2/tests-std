@@ -625,6 +625,7 @@ pub const NEW_PROJECT_EDITORCONFIG: &str; // 세 줄 "[*.hbt]", "indent_style = 
 1. `WorkspaceContext`는 고른 DUT 프로필, 벤치, 대상을 쥔다. 셋 다 선택 사항이다: "고르지 않음"은 값이지 기본값이 아니다(설계 2장). 처음에는 셋 다 `None`이고 세대가 0이다. (본문은 행 a다.)
 2. `set(dut, bench, target)`은 셋을 모두 바꾸고, 세대를 하나 올리고, `ContextEvent::Changed(새 스냅샷)`을 한 번 낸다. 같은 값으로 불러도 그렇다. `snapshot()`은 다음 `set`까지 같은 `Arc`다.
 3. 2단계에는 이것을 고르는 화면이 없다(고르기는 4단계, `ux.md` 2.1절). 시험이 고른다. 경로는 확인하지 않는다: 있는지, 맞는 파일인지는 행 b의 분석이 읽을 때 드러난다.
+   - 뒤에 바뀜: 3단계부터 화면이 고른다(main `5e0d66c`의 실행 설정. 상태 표시줄의 고르기는 main `a216431`). 기준 트리에서 `set`을 부르는 곳은 `hbs_view_run`의 `src/settings.rs`(실행 설정의 DUT 프로필과 대상)와 `src/launch.rs`(`choose_profile`), `hbstudio`의 `src/assembly_selection.rs`(`apply_wiring`, `choose_target`), `src/assembly_welcome.rs`(`open_example_project`, `open_new_project`, `setup_at`), `src/assembly.rs`(`leave_other_folder_choices`: 다른 폴더를 열면 그 폴더 밖의 선택을 지운다)다. 되살림(27.8.1)은 `src/assembly_window.rs`가 부르는 `finish_restore`가 `restore`로 한다. `set`이 경로를 확인하지 않는 것은 그대로다.
 4. 행 b의 분석은 `ContextEvent`로 문맥이 바뀐 것을 안다(계획 4.3의 19).
 
 ### 27.6 공유 선택과 이동
@@ -697,6 +698,7 @@ pub const NEW_PROJECT_EDITORCONFIG: &str; // 세 줄 "[*.hbt]", "indent_style = 
 **보장.**
 
 - 서비스 여섯(`Documents`, `Project`, `WorkspaceContext`, `Navigator`, `Settings`, `UiStateStore`)은 gpui 엔티티이고, 불변 `Arc` 스냅샷을 주고, 바뀐 것을 사건으로만 알리고, `cx.notify()`를 부르지 않는다(OD-15, RS-1). IO는 배경 실행기에서, 상태 변경은 전경에서만 한다(PF-3). 늦게 온 배경 결과가 지금 상태와 맞지 않으면 버리고 지금 것으로 놓지 않는다(계획 G-10, I3).
+  - 뒤에 바뀜: 4단계에 더한 엔티티 `SetupWrite`(벤치 설정 마법사의 두 파일 쓰기, 「[벤치 설정의 두 파일 쓰기](#벤치-설정의-두-파일-쓰기)」)는 이 여섯에 들지 않는다. 바뀔 때마다 `SetupWriteEvent::Changed`를 내고 `cx.notify()`도 부른다(main `a216431`). 이 크레이트에서 `cx.notify()`를 부르는 엔티티는 그것 하나다. 쓰는 쪽(`hbs_view_bench`의 `src/setup.rs`)은 사건을 구독한다.
 - 사용자가 보지 않은 디스크의 판을 덮어쓰지 않는다. 새 문서는 파일을 쓰지 않는다. 다시 읽기는 되돌릴 수 있다. 실패한 저장의 남은 임시 파일은 숨지 않는다(`leftover`).
 - 모르는 것은 값이다: `Scanning`, `NotRead`와 `Unknown`, `NotChecked`, `Truncated`, `Unreadable`, `TooDeep`, `Link`. 0, 빈 목록, 기본값, "없음"으로 바꾸지 않는다(FB-5).
 - 프로젝트 스냅샷의 항목은 계약의 차례이고(`new`가 본다), 파일 목록은 그 차례다.
@@ -1999,6 +2001,7 @@ BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 
 
 - **대문자 확장자**(FR-UXA-48). 파일 종류는 `hbs_files`의 정확한 대소문자 규칙 그대로다(이 꾸러미는 `hbs_files`를 고치지 않는다). `scenario_file::format_of(path)`는 테스트 형식을 묻고, `letter_case_suffix(path)`는 소문자로 쓰면 테스트 형식인 확장자(`.CSV`, `.HBT`)를 준다. 읽기와 가져오기의 거절은 `FileError::LetterCase { found }`: `테스트 파일이 아님: 확장자 {found}는 소문자 .hbt나 .csv가 아님`(`Not a test file: the extension {found} is not lowercase .hbt or .csv`)이다.
 - **문서 정리**(FR-GAP-11). `standard_form(text) -> Result<String, FormatRefusal>`은 `hbs fmt`와 같은 표준형이다(`hbs_script`의 것을 그대로 부른다). `FormatRefusal`을 다시 내보낸다.
+  - 바로잡음: 시그니처는 `standard_form(text: &hbs_text::TextDocument) -> Result<Vec<hbs_text::Patch>, FormatRefusal>`이다. 답은 `text`를 표준형(설계 6.3)으로 바꾸는 패치들이다(`text`의 파싱 위에 `hbs_script::format`을 그대로 부른다). 문법이나 구조 오류가 있는 문서는 통째로 거절한다. 편집기의 `문서 정리`가 그 패치들을 한 걸음으로 적용한다. 막는 일이라 부르는 쪽이 배경 실행기에서 부른다(`src/lib.rs`의 문서 주석). 이 함수를 넣은 병합(main `9d7558b`)부터 코드가 그렇다.
 - **완성의 거절과 문맥**(FR-UXA-28, GEN-X-06). `ReachError`와 `reach_error_text_in(error, language)`(`명령 파일 두 개가 {이름}를 선언함`)을 내보낸다. `CompletionList.context`는 목록을 만든 문맥의 세대(`Now::context`)다. 소비자는 다른 세대의 목록을 버리고, 보인 목록도 문맥이 바뀌면 고르지 않는다.
 - **완성 항목의 팩**(FR-UXA-29). 멤버, 인자, 열거 낱말은 그 이름을 선언한 타입들의 팩이다: 선언한 타입들의 팩이 모두 같으면 그 팩, 다르거나 선언한 타입이 없으면 `NotNamed`다. `true`와 `false`는 `NoPack`이다. 계약 25가 후보의 타입을 주지 않아 이름으로 묻는다.
 - **검사한 프로필**(GEN-R-7). `DocumentAnalysis.profile`은 벤치 층이 돈 문맥의 DUT 프로필 경로다(돌지 않았으면 `None`). 문제 패널이 층 요약에 그 이름을 보인다. `CompletionList.profile`은 `$dut.` 값과 `dut.` 절차가 온 문맥의 프로필이다. 원문 뷰가 그 항목 옆에 이름을 보인다. 목록 프로필(`duts`)의 절차를 읽는 몫은 FX-GEN이다(판단 D-19). (작업공간의 몫은 꾸러미 FX-GEN-W가 했다: 27.40.1.)
@@ -2033,3 +2036,108 @@ BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 
 - **최근 폴더.** AI의 `open_folder`는 UI 상태의 최근 폴더(27.8, `RECENT_FOLDERS_MAX`)에 있는 폴더만 받는다. 목록에 드는 규칙은 지금 그대로다: 앱이 연 폴더(`hbstudio.md`의 「최근 폴더는 `open_folder`가 성공할 때마다 맨 앞」).
 - **예제.** AI의 `open_example`은 `create_welcome_example`을 그대로 부른다: 준 부모 아래 새 폴더에 제품의 바이트를 쓰고, 있는 폴더에는 쓰지 않는다.
 - **새 파일.** AI의 `import_test`가 제안한 새 파일을 사람이 검토에서 수락하면, 조립이 지금의 새 파일 쓰기(`new_test`와 같은 덮지 않는 쓰기)로 쓴다.
+
+## 공개 표면의 나머지
+
+앞 절들이 적지 않은 `pub` 항목이다(기준 main `72ad54d`). 시그니처는 코드 그대로이고, 뜻은 그 코드의 문서 주석과 본문에서 왔다. 다른 크레이트의 계약에 이미 적힌 것은 마지막 소절이 그 절로 잇는다.
+
+### 디버그 실행의 몫 (Documents)
+
+디버그 실행의 중단점 답과 실행 중 위치를 문서 서비스가 쥔다. 실행 설정(`hbs_view_run`의 `src/launch.rs`, `src/settings.rs`)이 놓고, 원문 gutter(`hbs_view_source`)와 중단점 목록(위 「[중단점 목록이 읽는 것](#중단점-목록이-읽는-것-꾸러미-fx-brk-판정-96-fr-gap-23-fr-uxb-30)」의 `BreakpointRow::shown`)이 읽는다.
+
+```rust
+impl Documents {
+    pub fn set_live_breakpoints(&mut self, accepted: Option<Arc<RunBreakpoints>>, cx: &mut Context<Self>);
+    pub fn live_breakpoints(&self, id: DocumentId) -> Option<Option<Arc<SourceBreakpoints>>>;
+    pub fn set_live_step(&mut self, step: Option<&hbs_schema::StepRef>, cx: &mut Context<Self>);
+    pub fn live_step(&self) -> Option<Arc<hbs_schema::StepRef>>;
+    pub fn debug_scope(&self, id: DocumentId) -> Option<&hbs_plan::Selection>;
+    pub fn select_debug_scope(&mut self, id: DocumentId, scope: hbs_plan::Selection, cx: &mut Context<Self>);
+}
+```
+
+- `set_live_breakpoints`: 디버그 실행의 중단점(`RunBreakpoints`)을 둔다. `None`은 디버그 실행이 없다는 것이다. 부를 때마다 `LiveLineChanged`를 낸다. 실행 설정은 시작을 엔진이 받기 전에는 답(`sources`)이 빈 값을, 엔진이 받은 뒤와 교체의 답 뒤에는 엔진이 받은 값을, 실행이 끝나면 `None`을 준다.
+- `live_breakpoints(id)`: 바깥 `None`은 그 문서가 디버그 실행 밖이라는 것이다(디버그 실행이 없거나 그 문서가 실행의 기준 `BreakpointBasis`에 들지 않는다). 안쪽 `None`은 그 문서의 지금 중단점이나 원문의 판을 엔진이 아직 받지 않았다는 것이다. 실행의 답이 그 문서의 지금 판의 것이고, 문서가 저장 안 됨이 아니고, 지금 중단점 모음과 같은 `Arc`일 때만 `Some(답)`이다.
+- `set_live_step`, `live_step`: 엔진의 실행 중 위치(`StepRef`)다. 값이 바뀔 때만 `LiveLineChanged`를 낸다. 실행 설정이 실행 모델의 디버그 위치를 주고, 끝난 실행은 `None`이다. 위치를 이 문서의 줄로 바꾸는 것은 `live_source_row`다(아래 「다른 계약에 적힌 것」).
+- `debug_scope`, `select_debug_scope`: 문서마다의 디버그 선택(`hbs_plan::Selection`, 다시 내보낸 이름 `DebugSelection`)이다. 값이 바뀔 때만 `BreakpointChange`를 낸다. 실행 설정이 고른 범위(파일 전체, 테스트 하나, 태그 하나)를 그 테스트 문서에 준다.
+
+### 구조 편집의 원문
+
+```rust
+impl Analysis {
+    pub fn author_source(&self, id: DocumentId) -> Result<AuthorSource, AnalysisError>;
+}
+#[derive(Clone)] pub struct AuthorSource { pub key: AnalysisKey, /* 비공개 */ }
+#[derive(Clone, Copy, Debug)] pub enum AuthorOp {
+    Insert(hbs_script::WritePlace), Duplicate(LineId), Remove(LineId), Move { line: LineId, up: bool } }
+impl AuthorSource {
+    pub fn duplicate_fields(&self, line: LineId) -> Option<AuthorChoice>;
+    pub fn units(&self) -> &hbs_schema::UnitTable;
+    pub fn choices(&self, place: hbs_script::WritePlace) -> Result<Vec<AuthorChoice>, AuthorIssue>;
+    pub fn preview(&self, plan: &hbs_script::EditPlan) -> Result<String, AuthorIssue>;
+    pub fn prepare(&self, op: AuthorOp, choice: Option<&AuthorChoice>, values: &[String])
+        -> Result<hbs_script::EditPlan, AuthorIssue>;
+}
+```
+
+- `author_source(id)`: 그 테스트 문서의 지금 분석이 쓴 작성 입력을, 그 분석의 키(`key`)와 함께 준다(「시나리오 작성」의 기준). 열린 문서가 아니면 `UnknownDocument`, 테스트 파일이 아니면 `Unavailable(LayerReason::NotThisKind)`, 발행한 분석이 지금 원하는 키의 것이 아니거나 분석이 돌거나 기다리면 `AnalysisPending`이다.
+- `AuthorSource`의 함수는 모두 그 판의 글 위에서 답한다. `choices(place)`는 그 자리에 넣을 수 있는 선언이다(넣을 수 없는 것은 `disabled`에 이유). `duplicate_fields(line)`은 복제할 그룹이나 테스트의 새 이름 칸이다(그 정의에 `id` 줄이 있으면 `id` 칸도). 그룹이나 테스트가 아니면 `None`이다. `prepare`는 `AuthorOp`의 편집 계획을 짓고, `preview`는 그 계획의 바뀌는 자리와 앞뒤 발췌다(위 FX-UI1b의 「미리 보기의 자리」). `units()`는 그 판의 단위 표다.
+- `AuthorOp`: 자리(`WritePlace`)에 넣기, 블록 복제(그룹과 테스트는 새 이름과 `id`로), 블록 지우기, 형제 사이에서 위나 아래로 옮기기(`hbs_script::move_sibling`)다.
+- 부르는 곳: `hbs_view_command`의 `src/author.rs`(구조 편집 대화 상자), `hbstudio`의 `src/assembly_author.rs`. 시험: `tests/derived/mod.rs`, `tests/derived/fx_ask2.rs`, `tests/derived/fx_gen_w2.rs`.
+
+### 풀리지 않은 계획 줄
+
+`pub fn unresolved_plan_lines(analysis: &DocumentAnalysis, text: &TextDocument) -> Vec<LineId>`: 정적 계획이 원문의 식을 묶지 못한 줄이다. 파일 차례이고 한 줄은 한 번이다. 심각도가 `Unresolved`인 발견의 시작 줄이고, 벤치 층(`CheckLayer::Bench`)이 `Unavailable`이면 `$dut.`로 시작하는 참조 토큰의 줄도 든다. 이 줄은 해석기가 참조로 분류한 토큰만 본다: 글 리터럴, 주석, 제목은 그런 줄을 만들지 않는다. 부르는 곳: `hbs_view_steps`의 `src/rows.rs`, `hbs_view_diagram`의 `src/layout.rs`.
+
+### 벤치 설정의 두 파일 쓰기
+
+벤치 설정 마법사(`hbs_view_bench`의 `src/setup.rs`)가 확인한 설정의 두 새 문서(DUT 프로필과 벤치 파일)를 `Documents`로 만들고 저장한다. 4단계에 더했다(main `a216431`).
+
+```rust
+pub struct SetupWrite { /* 비공개 */ }                      // gpui 엔티티, EventEmitter<SetupWriteEvent>
+pub enum SetupWriteEvent { Changed, Saved { dut: PathBuf, bench: PathBuf } }
+impl SetupWrite {
+    pub fn new(documents: Entity<Documents>, folder: &Path, texts: SetupTexts, cx: &mut Context<Self>) -> Self;
+    pub fn begin(&mut self, cx: &mut Context<Self>);
+    pub fn can_retry(&self) -> bool;
+    pub fn states_in(&self, lang: Language) -> [(Arc<Path>, String); 2];
+}
+```
+
+- `new`: 두 파일은 `folder`에 `SetupTexts`의 `dut_file`, `bench_file`을 붙인 경로이고 글은 `dut`, `bench`다(`BenchSetup::compose`의 값). 문서 서비스의 사건을 구독한다.
+- `begin`: 폴더가 절대 경로가 아니거나 파일이 그 폴더 바로 안이 아니면 두 파일 모두 실패다(`선택한 폴더 안의 파일 이름 필요`). 그 밖에는 아직 문서가 없는 파일마다 `Documents::create`를 부른다. 두 파일의 문서가 모두 생긴 뒤에만 쓴다: 같은 전경 갱신에서 둘을 먼저 대어 보고(만든 뒤 다른 편집이 있으면 `문서를 만든 뒤 다른 편집이 있음`, 저장할 판이 달라졌으면 `저장할 문서의 판이 달라짐`), 그다음 글을 한 편집 걸음으로 넣고(`EditMerge::NewStep`) 저장한다. 실패가 하나라도 있으면 그 뒤로 가지 않는다. 이미 시작했고 다시 할 수 없으면 아무것도 하지 않는다.
+- `can_retry`: 실패한 파일이 있고 만들기나 저장이 도는 파일이 없을 때 참이다. 다시 `begin`하면 실패한 파일만 다시 한다: 저장이 실패한 문서는 다시 저장하고, 저장된 파일은 그 결과를 지닌다.
+- 사건: 바뀔 때마다 `Changed`를 내고 `cx.notify()`를 부른다(27.9의 「뒤에 바뀜」). 두 파일이 모두 저장되면 `Saved { dut, bench }`를 낸다. 글을 넣기 전에 만든 문서가 닫히면 그 파일은 `문서가 닫힘`으로 실패한다.
+- `states_in`의 낱말은 위 「화면 언어의 나머지 글」이다. 시험: `hbs_view_bench`의 `tests/setup/mod.rs`(`an_existing_bench_prevents_both_setup_writes_and_preserves_its_bytes`, `wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery`).
+
+### 팩의 폴더
+
+`Registries::pack_folder(&self, pack: &hbs_catalog::PackEntry, place: hbs_catalog::PackPlace) -> Option<PathBuf>`: 레지스트리가 그 팩을 그 자리에서 읽었을 때(`pack.places`에 그 자리가 있을 때) 그 팩의 폴더다. 제품 자리는 `PackPlaceInputs::product` 아래 `<id>`, 사용자 자리는 `with_user`가 준 자리 아래 `<id>\<판>`, 프로젝트 자리는 프로젝트 파일을 읽었을 때 `hbs_files::project_pack_place`(프로젝트 파일의 폴더) 아래 `<id>`다. 그 밖에는 `None`이다. 경로를 짓기만 하고 폴더를 훑지 않는다. 부르는 곳: 팩 관리자(`hbs_view_packs`의 `src/lib.rs`)가 목록에서 고른 팩의 폴더를 폴더 칸에 넣는다.
+
+### 검토의 거부 글
+
+```rust
+pub struct ReviewIssue { pub label: hbs_schema::language::Phrase, pub raw: String }
+impl ReviewContext {
+    pub fn roots(&self) -> Result<ReviewRoots, ReviewIssue>;   // ReviewRoots = Vec<(Arc<Path>, Arc<TextDocument>)>. 그 별칭은 비공개 모듈에 있어 크레이트 밖에 이름이 없다
+    pub fn check_review_data(&self, path: &Path, base: &TextDocument, text: &TextDocument)
+        -> Result<Vec<hbs_schema::language::LocalizedText>, ReviewIssue>;
+}
+```
+
+- `ReviewIssue`: 제품의 설명(`label`, 두 언어의 짝)과 그 원래 자리나 원문 값(`raw`, 없으면 빈 글)이다. 짓는 것은 이 크레이트뿐이다(생성자가 비공개다).
+- `roots`: 검토가 계획을 견줄 테스트 뿌리다. 열린 테스트 문서는 편집기의 글이고, 프로젝트 스냅샷의 테스트 파일 가운데 열리지 않은 것은 디스크의 바이트(테스트 입력의 한도)다. 경로마다 한 번이다. 연 폴더가 없으면 열린 문서뿐이다. 거부는 훑기가 끝나지 않은 스냅샷(`프로젝트 탐색이 불완전함`), 훑는 중이거나 실패한 프로젝트(`프로젝트 탐색을 쓸 수 없음`), 읽지 못한 파일, UTF-8이 아닌 파일이다. 문서 주석대로 파일의 내용은 이 길로 대화의 스냅샷에 들지 않는다.
+- `check_review_data`: 테스트가 아닌 문서(TOML)에서 바뀐 글이 새로 낸 진단의 글이다. 새 글의 오류와 미확정 진단 가운데, 바뀌지 않은 자리에서 기준 글(`base`)에 같은 진단(범위, 종류, 심각도, 메시지)이 있던 것을 뺀다. 테스트 파일은 빈 목록이다. 거부는 TOML이 아닌 글(`TOML 문법 오류`, `잘못된 UTF-8 바이트 위치`), 모르는 원문 형식, 줄 비교의 한도를 넘음(`쓸 수 없음(비교 한도를 넘음)`)이다.
+- 조립(`hbstudio`의 `src/assembly_assist_review.rs`)이 두 거부를 검토의 거부 `hbs_assist`의 `ReviewRefusal::Explained`로 옮긴다.
+
+### 다른 계약에 적힌 것
+
+| 항목 | 표면(코드 그대로) | 적힌 곳 |
+|---|---|---|
+| `NavLineEvent`, `Navigator::request_line`, `Navigator::answer_line` | `Navigator`가 `NavLineEvent`(`Requested { number, path, recorded, line }`, `Answered { number, result }`)를 낸다. `request_line(&mut self, path: Arc<Path>, recorded: Arc<TextDocument>, line: u32, cx) -> NavRequestId`는 `Requested`를, `answer_line(&mut self, number: NavRequestId, result: Result<(DocumentId, LineId), Arc<str>>, cx)`는 `Answered`를 낸다. `line`은 기록한 문서의 1부터 센 물리 줄이다 | 조립의 답: [hbstudio.md 「기록에서 원문 줄로 이동」](hbstudio.md#기록에서-원문-줄로-이동-판정-62). 부르는 뷰: [hbs_view_results.md 「기록에서 줄로」](hbs_view_results.md#기록에서-줄로), [hbs_view_problems.md 1.1절](hbs_view_problems.md#11-프로젝트-검사의-범위-꾸러미-fx-prj-판정-96-물결-3-fr-uxa-45-fr-gap-19). `answer_line`은 그 이름으로는 어느 계약에도 없고, 조립의 `src/assembly_nav_line.rs`가 부른다 |
+| `ReviewContext`, `Analysis::review_context` | `review_context(&self, cx: &gpui::App) -> Result<ReviewContext, LayerReason>`: 레지스트리가 준비되지 않았으면 `RegistryLoading`, 프로젝트 파일에 결함이 있으면 `ProjectFile`이다. `ReviewContext`(`Clone`)는 그때의 레지스트리, 문맥, 프로젝트, 열린 문서의 스냅샷을 쥐고 `is_current`, `knowledge`, `with_edit`, `compare`, `compare_inputs`, `roots`, `check_review_data`를 준다 | [hbstudio.md 「AI 조작의 조립」](hbstudio.md#ai-조작의-조립-계약-59-adr-0045)의 「새 파일 제안의 낡음」, 위 「검토의 거부 글」 |
+| `energize_channels` | `pub use hbs_machine_store::read::{ChannelKey, StoreError, StoreRoot, energize_channels}` | [hbs_machine_store.md 8절](hbs_machine_store.md#8-통전-의도와-지움), [hbstudio.md 「안전 상태로와 남은 통전의 알림」](hbstudio.md#안전-상태로와-남은-통전의-알림-허가의-테스트-묶음-꾸러미-fx-ui2-판정-96-fx-ui2-요청-2) |
+| `Documents::toggle_breakpoint` | `toggle_breakpoint(&mut self, id: DocumentId, base: Revision, row: usize, cx) -> Result<(), BreakpointError>`: `row`는 `base` 판의 0부터 센 물리 줄이다. 그 줄의 중단점이 있으면 빼고 없으면 둔다. 테스트 파일이 아니면 `NotTest`, 판이 다르면 `Stale`, 줄이 없으면 `NoLine`, 더할 때 그 문서에 이미 4096개가 있으면 `Limit`이다. 바꾸면 `BreakpointChange`를 낸다. 편집, 되돌리기 걸음, 저장 안 됨은 없다 | [hbstudio.md 「AI 조작의 조립」](hbstudio.md#ai-조작의-조립-계약-59-adr-0045)(`set_breakpoint`) |
+| `LiveLineChanged` | `pub struct LiveLineChanged;` `Documents`가 낸다(위 「디버그 실행의 몫」) | [hbstudio.md 49.11.3](hbstudio.md#49113-꾸러미-fx-brk-중단점-목록-판정-96-fr-gap-23-fr-uxb-30) |
+| `live_source_row` | `live_source_row(doc: &DocumentSnapshot, step: &StepRef) -> Option<usize>`: 문서가 저장 안 됨이 아니고, 그 줄이 있고, 문서의 바이트 다이제스트가 위치의 입력(`step.input`)과 같을 때만 0부터 센 물리 줄(`step.line - 1`)이다 | [hbstudio.md 「계획 재생」](hbstudio.md#계획-재생-꾸러미-fx-replay-판정-96-물결-3-fr-gap-4-fr-uxb-2-fr-all-09) |
+| `DutDocumentReader` | `DutDocumentReader`(`Default`)의 `resolve(&mut self, path: &Path, bytes: &[u8], units: &UnitTable, lang: Language) -> Result<(Tree, DutProfile), String>`: 고치는 잎을 지금 저장된 부모들 위에서 푼다(엔진과 같은 사슬 길이, 파일 이름, 고리의 규칙). 장비에 닿지 않는다 | [hbs_view_run.md 「FX-START」](hbs_view_run.md#fx-start--테스트-파일-여러-프로필-이미지-실제-속도-판정-96-물결-3-fr-uxb-25-fr-gap-10-2-fr-gap-14-fr-fnb-27-판단-d-28의-화면-몫) |

@@ -6,9 +6,11 @@
 
 `start_session`은 시뮬레이션 실행 하나를 위한 요청이다. 한가한 엔진을 미리 띄우지 않는다. 요청을 받아들이면 새 세대의 `Starting`을 발행하고 33d의 `launch`로 그 파일에 argv 하나 `engine`을 보낸다. 프로세스 소유 정책은 Cooperative다. 악수에 성공해야 `Ready`와 `SessionReady {generation, control}`을 발행한다. 세션이 도는 동안 겹치는 시작은 거부한다. 경로 찾기, 자동 재시작, 모의 접속으로의 대체를 하지 않는다.
 
+뒤에 바뀜: 4단계부터 `start_session`은 실행 패널 밖에서도 부른다(main `a216431`). 엔진 세션이 `Idle`이거나 끝났을 때 그 일의 세션을 연다. 기준 트리에서 부르는 곳은 실행 패널의 시작(`hbs_view_run`의 `src/launch.rs`), 벤치 설정 마법사의 탐색(`hbs_view_bench`의 `src/setup.rs`), 팩 관리자의 [폴더 검사] 단추(`hbs_view_packs`의 `src/manager.rs`), 조립의 벤치 연결과 사전 점검, 탐색, 연결 없는 "안전 상태로"(`hbstudio`의 `src/assembly_bench.rs`의 `begin_inspect`, `discover`, `pump_recovery`)다. 한가한 엔진을 미리 띄우지 않는 것, 겹치는 시작의 거부, 띄우는 길은 그대로다.
+
 ## 전달과 시간
 
-33d의 단일 수신자 `ControlEvents`는 Station이 소유한다. 배경 실행기가 `next_event`를 기다리고, 전경이 같은 세대의 `StationEvent::Control {generation,event}`을 발행한다. 전경에서 공유하는 송신 손잡이는 `Rc<RefCell<EngineControl>>`이다. 송신 호출로 future를 꺼낸 직후 빌림을 끝낸다. 조립은 같은 세대의 사건을 Runs에 전달한다. 진단 바이트와 잃은 진단 수는 클라이언트의 별도 사건으로 남는다. `Changed`는 새 불변 스냅샷을 싣는다.
+33d의 단일 수신자 `ControlEvents`는 Station이 소유한다. 배경 실행기가 `next_event`를 기다리고, 전경이 같은 세대의 `StationEvent::Control {generation,event}`을 발행한다. 전경에서 공유하는 송신 손잡이는 `Rc<RefCell<EngineControl>>`이다. 송신 호출로 future를 꺼낸 직후 빌림을 끝낸다. 사건을 Runs에 전달하는 것은 실행 패널의 시작 모델(`hbs_view_run`의 `src/launch.rs`, 크레이트 안의 `Launch`)이다. 그 실행이 쓰는 엔진 세대의 사건만 전달한다: 실행은 `Runs::start_with`로 시작하고(세션을 새로 열었으면 `SessionReady`가 온 뒤, 벤치 실행처럼 이미 `Ready`인 세션이면 곧바로), `StationEvent::Control`은 `Runs::receive`에 준다. 조립(`hbstudio`)은 전달하지 않는다. 진단 바이트와 잃은 진단 수는 클라이언트의 별도 사건으로 남는다. `Changed`는 새 불변 스냅샷을 싣는다.
 
 심장박동은 `Ready`인 세대의 전경 타이머에만 붙는다. 주기는 33d의 `HEARTBEAT_INTERVAL_MS`이고 대기, 끝내기, 해제에는 타이머가 없다. 전경이 막히면 함께 멎는다. 진행을 확인하기 위한 주기적 조회를 하지 않는다. OS 대기가 없는 모델 시험은 같은 전경 송신 경로에서 세션을 열기 전, 네 주기의 직전과 경계, 해제 후의 횟수를 확인한다. 실제 프로세스 재생에서는 OS를 기다리는 동안에도 박동이 올 수 있으므로 33c 대본의 aside에 받은 박동을 따로 기록하고 요청 교환과 실제 종료를 확인한다.
 

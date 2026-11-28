@@ -2,9 +2,12 @@
 
 계약 49(첫 실행 가능한 앱)의 세 크레이트 가운데 조립과 실행 파일의 설명 문서다. 나머지 둘은 `hbs_view_explorer.md`와 `hbs_view_settings.md`에 있다. 구현과 시험은 `crates/hbstudio/`에 있다.
 
-- 크레이트: `hbstudio`. 실행 파일 계층이고 창을 연다(`tools/policy/layers.json`: `layer: exe`, `gpui: all`, 의존은 `@pure_data`, `@model`, `@ui`). `[lib]`(시험이 돌리는 조립)과 `[[bin]] hbstudio`(그것을 띄우는 실행 파일)가 있다. 일반 의존은 `gpui`, `gpui_platform`, `hbs_ui`, `hbs_shell`, `hbs_workspace`, 세 뷰, `hbs_text`다. 시험에서만 `gpui`의 `test-support`, `hbs_workspace`, `hbs_shell`, `hbs_view_source`, `hbs_plan`의 `fixtures`, `hbs_testkit`을 쓴다. 자기 `fixtures` 기능이 있다(49.16). 새 외부 크레이트는 없다.
+- 크레이트: `hbstudio`. 실행 파일 계층이고 창을 연다(`tools/policy/layers.json`: `layer: exe`, `gpui: all`, 의존은 `@pure_data`, `@model`, `@ui`). `[lib]`(시험이 돌리는 조립)과 `[[bin]] hbstudio`(그것을 띄우는 실행 파일)가 있다. 일반 의존은 `gpui`, `gpui_platform`과 `hbs_*` 스물다섯이다: 모델 넷(`hbs_workspace`, `hbs_assist`, `hbs_station`, `hbs_runs`), 키트와 셸(`hbs_ui`, `hbs_shell`), 뷰 열여섯(`hbs_view_source`, `hbs_view_explorer`, `hbs_view_settings`, `hbs_view_steps`, `hbs_view_command`, `hbs_view_problems`, `hbs_view_diagram`, `hbs_view_run`, `hbs_view_results`, `hbs_view_bench`, `hbs_view_packs`, `hbs_view_monitor`, `hbs_view_dut`, `hbs_view_welcome`, `hbs_view_conversation`, `hbs_view_review`), 순수 크레이트 셋(`hbs_text`, `hbs_schema`, `hbs_plan`). 시험에서만 `gpui`의 `test-support`, 열두 크레이트의 `fixtures`(`hbs_workspace`, `hbs_shell`, `hbs_view_source`, `hbs_view_steps`, `hbs_view_command`, `hbs_view_problems`, `hbs_view_diagram`, `hbs_station`, `hbs_runs`, `hbs_view_run`, `hbs_view_results`, `hbs_view_packs`), `hbs_testkit`을 쓴다. 자기 `fixtures` 기능이 있다(49.16). 예제 `studio_measure`(`examples/studio_measure/main.rs`)가 있다. 외부 크레이트는 `gpui`와 `gpui_platform`뿐이다.
 - 하는 일: 만드는 차례, 등록(패널, 상태 표시줄 항목, 명령, 메뉴), 모델의 사건을 셸의 호출이나 뷰의 메서드로 옮기는 구독, 상태 표시줄 항목 셋. 탭과 문서를 잇고, 저장과 닫기와 창 닫기의 차례를 지키고, 알림을 보이고, 세션을 되살린다.
-- 하지 않는 일: 규칙을 두지 않는다(계획 G-9). 무엇이 저장 안 됨인지(작업공간), 찾기의 순위(셸), 누르면 무엇이 열리는지(탐색), 어느 파일이 찾기에 드는지(작업공간)는 그 주인의 것이고 거기서 시험한다. 예외는 하나다: 메시지 항목의 알림 기록(`NoticeLog`, 49.8). 파일을 직접 읽거나 쓰지 않는다(작업공간이 한다). 프로세스를 띄우지 않는다. 명령줄과 환경 변수를 읽지 않는다(ST-4).
+- 하지 않는 일: 규칙을 두지 않는다(계획 G-9). 무엇이 저장 안 됨인지(작업공간), 찾기의 순위(셸), 누르면 무엇이 열리는지(탐색), 어느 파일이 찾기에 드는지(작업공간)는 그 주인의 것이고 거기서 시험한다. 예외는 하나다: 메시지 항목의 알림 기록(`NoticeLog`, 49.8). 파일의 내용을 직접 읽거나 쓰지 않는다(작업공간과 `hbs_runs`가 한다). 프로세스를 띄우지 않는다. 명령줄과 환경 변수를 읽지 않는다(ST-4). 예외로 AI 조작과 그 새 파일 제안은 경로에 무엇이 있는지를 파일 시스템에 직접 묻는다. 내용은 읽지 않는다(「AI 조작의 조립」, 계약 59의 4.4절).
+  - `std::fs::symlink_metadata`: 덮어쓰지 않기 위해, 대상 자리에 무엇이 있으면 거절한다. 새 파일 제안의 분석(`assembly_assist_review.rs`의 `assess_new`), `new_test`의 인자(`assembly_operate.rs`의 `argument_state`), `export_test`와 `export_record`의 대상(`assembly_operate_act.rs`)이다.
+  - `Path::is_dir`, `Path::is_file`: `open_folder`의 폴더가 있는지(`argument_state`), 실행할 파일이 있는지(`run_file_state`) 본다(`assembly_operate.rs`).
+  - `std::fs::canonicalize`: 조작이 준 경로를 OS가 푼 최종 경로로 견준다(4.4절, `assembly_operate_paths.rs`, 배경 실행기).
 - 상태: 꾸러미 S2-CGc1(계약 49의 행 c1)이 1부의 표면, 표, 문구와 문구 함수, 상태 줄의 함수, 알림 기록, fixture, 시험 틀, 확인할 것 1과 3을 썼다. 꾸러미 S2-G7이 1부의 본문을 쓰고 단계 표지를 지웠다(49.17). 1부의 표면은 모두 동작한다. S2-G7이 정한 읽기는 49.19 끝에 있다. 2부(개요 패널, 편집기 명령 넷, 레지스트리와 분석)는 행 c2(S2-CGc2)가 표면을 썼고(49.20~49.28) 꾸러미 S2-G10이 본문을 썼다. S2-G10이 더한 접근자 하나와 정한 읽기는 49.29에 있다. 이 크레이트에는 단계 표지가 없다.
 - 표기. **[출발점]**은 계획이 "[ours]"로 적은 값이거나 이 계약이 정한 값이다: 설계, `ux.md`, 참고서가 정하지 않았다. Zed의 사실이 아니고 소유자 화면 확인표 1차에 오른다(`ux.md` 12절). "계획"은 꾸러미 S2-CG의 `plan.md`이고 "결정"은 그 `decisions.md`다. "참고서 §N"은 `zed-reference.md`의 절이다.
 
@@ -27,20 +30,22 @@
 | 무엇 | 소스(`crates/hbstudio/src/`) | 시험(`tests/hbstudio.rs`의 모듈) |
 |---|---|---|
 | 들어오는 것 | `inputs.rs` | `surface/inputs.rs` |
-| 조립, 모델, 사건, 시작의 오류 | `assembly.rs`와 그 자식 모듈(S2-G7): `assembly_register.rs`(창까지 쥐는 등록), `assembly_window.rs`(주 창, 세션, 설정 창, 모양), `assembly_tabs.rs`(문서와 탭, 저장, 디스크에서 바뀐 파일), `assembly_quit.rs`(창 닫기와 끝내는 차례), `assembly_finder.rs`(파일 찾기의 목록), `assembly_commands.rs`(명령과 메뉴가 하는 일) | `start`, `finder`(S2-G7), `scenario`(S2-G10) |
+| 조립, 모델, 사건, 시작의 오류 | `assembly.rs`와 그 자식 모듈 열일곱(`#[path]`로 들인다). S2-G7이 둔 여섯: `assembly_register.rs`(창까지 쥐는 등록), `assembly_window.rs`(주 창, 세션, 설정 창, 모양), `assembly_tabs.rs`(문서와 탭, 저장, 디스크에서 바뀐 파일), `assembly_quit.rs`(창 닫기와 끝내는 차례), `assembly_finder.rs`(파일 찾기의 목록), `assembly_commands.rs`(명령과 메뉴가 하는 일). 뒤에 더한 열하나: `assembly_assist.rs`(대화와 검토, 그 자식 `assembly_assist_review.rs`), `assembly_author.rs`(구조 편집), `assembly_bench.rs`(벤치), `assembly_live_line.rs`(멈춘 위치와 계획 재생의 자리), `assembly_nav_line.rs`(기록에서 원문 줄로), `assembly_operate.rs`(AI 조작, 그 자식 `assembly_operate_act.rs`, `assembly_operate_check.rs`, `assembly_operate_look.rs`, `assembly_operate_paths.rs`, `assembly_operate_run.rs`), `assembly_run.rs`(실행 쪽, 49.33), `assembly_selection.rs`(DUT·벤치·대상의 고름), `assembly_stage5.rs`(5단계의 명령과 패널), `assembly_test_file.rs`(테스트 파일의 명령), `assembly_welcome.rs`(환영 쪽). `assembly_commands.rs`는 자식으로 `commands_wave3.rs`, `commands_brk.rs`, `commands_prj.rs`, `assembly_problems.rs`를 들인다. 파일마다 하는 일은 [코드 지도](../architecture/code-map/app.md#hbstudio)에 있다 | `start`, `finder`(S2-G7), `scenario`(S2-G10), 그 밖은 49.16 |
 | 명령, 메뉴, 이유 | `commands.rs` | `fixture`, `start/commands.rs` |
 | 2부의 명령 넷(행 c2) | `commands_part2.rs` | `fixture/part2.rs`, `scenario`(S2-G10) |
+| 3부의 명령, 하위 보기와 패널의 id(49.31) | `commands_part3.rs` | `fixture/part3.rs`, `stage3` |
+| 4부의 실행 명령, 패널과 대화 상자의 id(49.33), 물결 2의 명령(`COMMANDS_WAVE2`, 「꾸러미 FX-UI1b (물결 2)」의 4, 49.11.1) | `commands_part4.rs` | `fixture/part4.rs`, `fx_ui1b/palette.rs`, `fx_ui2d/palette.rs`, 등록한 명령의 수는 `scenario/commands.rs` |
 | 상태 항목의 id, 낱말, 줄 | `status.rs` | `surface/status.rs`, `fixture` |
 | 상태 항목의 `Render` 엔티티 | `items.rs`(S2-G7) | `start/status.rs` |
 | 알림 기록 | `notices.rs` | `surface/notices.rs` |
 | 물음의 문구, 실패의 낱말 | `text.rs` | `surface/text.rs`, `fixture` |
 | 실행 파일 | `main.rs` | 없음(빌드만 한다, 49.15) |
-| fixture | `fixtures/part1.rs`, `fixtures/part2.rs`(행 c2) | `fixture` |
+| fixture | `fixtures/part1.rs`, `fixtures/part2.rs`(행 c2), `fixtures/part3.rs`(49.31의 손 사본, 거절되는 빠른 수정의 이음), `fixtures/part4.rs`(49.33과 설계 14장 예제의 손 사본), `fixtures/english.rs`(1~4부 명령 제목, 메뉴, 물음의 답의 영어, S7-LANG2) | `fixture`. `part3`은 `stage3`, `scenario`도, `part4`는 `run`, `scenario`, `fx_brk`, `fx_live`, `fx_replay`, `fx_simmon`, `fx_ui3`도 읽는다 |
 | 시험 틀 | | `support`(그 시험은 `support/tests.rs`) |
 
 ## 49.2 표면
 
-값 타입은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `AppFolders`, `FolderError`, `Documents`, `Project`, `ProjectError`, `WorkspaceContext`, `Navigator`, `NavTarget`, `Settings`, `UiStateStore`, `DocumentId`, `DocumentSnapshot`, `SettingsSnapshot`과 실패 값들은 `hbs_workspace`의 것이다. `Shell`, `TabId`, `RegistrationError`, `ShellError`는 `hbs_shell`, `Icon`, `StatusTone`, `ModalSpec`, `ModalError`는 `hbs_ui`의 것이다.
+값 타입은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `AppFolders`, `FolderError`, `Documents`, `Project`, `ProjectError`, `WorkspaceContext`, `Navigator`, `NavTarget`, `Settings`, `UiStateStore`, `DocumentId`, `DocumentSnapshot`, `SettingsSnapshot`과 실패 값들은 `hbs_workspace`의 것이다. `Shell`, `TabId`, `RegistrationError`, `ShellError`는 `hbs_shell`, `Icon`, `StatusTone`, `ModalSpec`, `ModalError`는 `hbs_ui`의 것이다. 뒤에 더한 접근자의 타입은 이렇다: `Station`, `EnginePlace`는 `hbs_station`, `Runs`는 `hbs_runs`, `Assist`는 `hbs_assist`, `StepsView`는 `hbs_view_steps`, `DiagramView`는 `hbs_view_diagram`, `CommandView`와 `AuthorDialog`는 `hbs_view_command`, `ProblemsView`는 `hbs_view_problems`, `RunPanel`과 `RunSettingsView`는 `hbs_view_run`, `ResultsView`는 `hbs_view_results`, `BenchPanel`은 `hbs_view_bench`, `WelcomeView`는 `hbs_view_welcome`, `MonitorPanel`은 `hbs_view_monitor`, `PacksPanel`은 `hbs_view_packs`, `ConversationPanel`은 `hbs_view_conversation`, `ReviewPanel`은 `hbs_view_review`의 것이다.
 
 ```rust
 // 들어오는 것(inputs.rs)
@@ -49,7 +54,12 @@ impl AppInputs {
     pub fn new(folders: Result<AppFolders, FolderError>) -> AppInputs;
     pub fn folders(&self) -> &Result<AppFolders, FolderError>;
     // 행 c2: pub fn with_pack_places(self, places: PackPlaceInputs) -> AppInputs;  pub fn pack_places(&self) -> Option<&PackPlaceInputs>;  (49.20)
+    // 4부: pub fn with_engine(self, place: EnginePlace) -> Self;  pub fn engine(&self) -> Option<&EnginePlace>;  (49.33)
+    // 6단계: pub fn conversation_places(&self) -> Result<ConversationPlaces, ConversationPlaceError>;  (「6단계 조립 (계약 49)」, 「AI 조작의 조립」)
 }
+pub struct ConversationPlaces { pub knowledge_executable: PathBuf, pub operate_executable: PathBuf, pub conversations: PathBuf }
+pub enum ConversationPlaceError { UnknownInstallation, AppFolders(FolderError), RelativeLocalFolder(PathBuf) }
+pub use hbs_station::EnginePlace;
 
 // 조립(assembly.rs)
 pub enum StartError { Keymap(SharedString), Registration(RegistrationError), Window(SharedString) }   // 글은 message_in(언어)(S7-LANG4)
@@ -61,6 +71,8 @@ impl Models {
     pub fn context(&self) -> &Entity<WorkspaceContext>;  pub fn navigator(&self) -> &Entity<Navigator>;
     pub fn settings(&self) -> &Entity<Settings>;  pub fn ui_state(&self) -> &Entity<UiStateStore>;
     // 행 c2: registries(), analysis() -> Option<&Entity<…>>  (49.20)
+    // 4부: pub fn station(&self) -> Option<&Entity<Station>>;  pub fn runs(&self) -> Option<&Entity<Runs>>;  (49.33. 지금은 늘 Some)
+    // 6단계: pub fn assist(&self) -> &Entity<Assist>;
 }
 pub struct Assembly { /* 비공개 */ }                              // EventEmitter<AssemblyEvent>
 impl Assembly {
@@ -78,6 +90,15 @@ impl Assembly {
     pub fn notices(&self) -> &NoticeLog;
     pub fn open_folder(&mut self, root: &Path, cx: &mut Context<Self>) -> Result<(), ProjectError>;
     pub fn open_document(&mut self, path: &Path, target: NavTarget, cx: &mut Context<Self>);
+    // 그 뒤의 접근자. 패널은 주 창의 공장이 만든 뒤에 Some이다(WindowParts, assembly_register.rs).
+    // 3부(49.31): pub fn steps_view(&self, tab: &TabId) -> Option<Entity<StepsView>>;  pub fn diagram_view(&self, tab: &TabId) -> Option<Entity<DiagramView>>;
+    //     pub fn command_view(&self) -> Option<Entity<CommandView>>;  pub fn problems_view(&self) -> Option<Entity<ProblemsView>>;
+    // 4부(49.33): pub fn run_panel(&self) -> Option<Entity<RunPanel>>;  pub fn results_view(&self) -> Option<Entity<ResultsView>>;
+    //     pub fn run_settings(&self) -> Option<Entity<RunSettingsView>>;   // 열린 실행 설정 대화 상자
+    //     pub fn bench_panel(&self) -> Option<Entity<BenchPanel>>;  pub fn welcome_view(&self) -> Option<Entity<WelcomeView>>;   // 4단계
+    // 5단계: pub fn monitor_panel(&self) -> Option<Entity<MonitorPanel>>;  pub fn packs_panel(&self) -> Option<Entity<PacksPanel>>;
+    // 6단계: pub fn conversation_panel(&self) -> Option<Entity<ConversationPanel>>;  pub fn review_panel(&self) -> Option<Entity<ReviewPanel>>;
+    //     pub fn author_dialog(&self) -> Option<Entity<AuthorDialog>>;   // 열린 구조 편집 대화 상자
 }
 
 // 명령과 메뉴(commands.rs). id는 49.11의 표
@@ -88,6 +109,16 @@ pub const MENU: [(UiPhrase /* 두 언어의 이름 */, &str /* 돌리는 명령�
 pub const UNAVAILABLE_NO_FOLDER, UNAVAILABLE_NO_SETTINGS_FOLDER, UNAVAILABLE_NO_SETTINGS_FILE, UNAVAILABLE_PENDING: &str;
 // 행 c2(commands_part2.rs): COMMAND_EDITOR_COMPLETIONS, COMMAND_EDITOR_QUICK_FIX, COMMAND_EDITOR_NEXT_DIAGNOSTIC,
 //     COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC: &str;  COMMANDS_PART2: [(&str, UiPhrase); 4]  (49.21)
+// 3부(commands_part3.rs, 49.31): COMMAND_VIEW_SOURCE, COMMAND_VIEW_STEPS, COMMAND_VIEW_DIAGRAM, COMMAND_PICK_DUT,
+//     SUBVIEW_SOURCE, SUBVIEW_STEPS, SUBVIEW_DIAGRAM, PANEL_COMMAND, PANEL_PROBLEMS: &str;  COMMANDS_STAGE3: [(&str, UiPhrase); 5]
+// 4부(commands_part4.rs, 49.33): PANEL_RUN, PANEL_RESULTS, RUN_SETTINGS_DIALOG: &str;  COMMANDS_STAGE4: [(&str, UiPhrase); 3]
+// 물결 2(commands_part4.rs, 「꾸러미 FX-UI1b (물결 2)」의 4, 49.11.1): COMMAND_OPEN_RECENT, COMMAND_SHOW_EXPLORER, COMMAND_SHOW_OUTLINE,
+//     COMMAND_SHOW_COMMAND, COMMAND_SHOW_BENCH, COMMAND_SHOW_RUN, COMMAND_SHOW_RESULTS, COMMAND_PICK_BENCH, COMMAND_PICK_TARGET,
+//     COMMAND_FORMAT_DOCUMENT, COMMAND_BENCH_SETUP, COMMAND_BENCH_DISCOVER, COMMAND_BENCH_PREFLIGHT, COMMAND_BENCH_CONNECT,
+//     COMMAND_BENCH_ARM, COMMAND_BENCH_KEEP, COMMAND_BENCH_SAFE, COMMAND_BENCH_PERMIT, COMMAND_BENCH_CLOSE,
+//     COMMAND_CONVERSATION_ATTACH, COMMAND_CONVERSATION_CLOSE: &str;  COMMANDS_WAVE2: [(&str, UiPhrase); 29]
+// 그 밖의 명령 표(COMMANDS_WAVE3, COMMANDS_BRK, COMMANDS_PRJ, COMMANDS_NEWPRJ, assembly_stage5.rs의 commands(),
+//     assembly_register.rs의 INTERACTION_COMMANDS)는 조립 안의 것이고 내보내지 않는다.
 
 // 상태 항목(status.rs)
 pub const STATUS_DOCUMENT: &str = "hbstudio.status.document";  pub const STATUS_SETTINGS: &str = "hbstudio.status.settings";
@@ -106,7 +137,8 @@ pub fn more_text_in(lang: UiLanguage, more: usize) -> String;
 // 알림(notices.rs)
 pub const NOTICES_MAX: usize = 100;                                // [출발점]
 pub enum NoticeLevel { Error, Warning }                            // + Copy, Hash; const fn kind(self) -> StatusKind
-pub struct Notice { pub level: NoticeLevel, pub text: SharedString }   // Notice::new(level, text)
+pub struct Notice { pub level: NoticeLevel, pub text: SharedString, /* 비공개: translations */ }   // 크레이트 밖에서는 Notice::new(level, text)로만 짓는다
+// translations는 조립이 두 언어로 지은 알림의 [영어, 한국어]다. 설정의 화면 언어가 바뀌면 기록이 text를 그 언어로 바꾼다(NoticeLog의 크레이트 안 set_language). Notice::new의 알림은 None이다.
 pub struct NoticeLog { /* 비공개 */ }                              // + Default
 impl NoticeLog {
     pub fn new() -> NoticeLog;  pub fn push(&mut self, notice: Notice);
@@ -126,6 +158,7 @@ pub fn open_error_text_in(lang: Language, error: &OpenError) -> String;
 pub fn open_failed_text_in(lang: UiLanguage, path: &Path, error: &OpenError) -> String;  pub fn reload_failed_text_in(lang: UiLanguage, path: &Path, error: &OpenError) -> String;
 pub fn create_failed_text_in(lang: UiLanguage, path: &Path, failure: &CreateFailure) -> String;  pub fn create_refused_text_in(lang: UiLanguage, path: &Path, error: &CreateError) -> String;
 pub fn save_cause_text_in(lang: Language, error: &SaveError) -> String;  pub fn save_error_text_in(lang: UiLanguage, error: &SaveError) -> String;
+pub fn closed_save_failed_text_in(lang: UiLanguage, path: &Path, error: &SaveError) -> String;   // S2-RF-G(49.5의 7, 49.30)
 pub fn folder_refused_text_in(lang: UiLanguage, path: &Path, error: &ProjectError) -> String;  pub fn folder_failed_text_in(lang: UiLanguage, path: &Path, failure: &IoFailure) -> String;
 pub fn app_folders_text_in(lang: UiLanguage, error: &FolderError) -> String;
 pub fn ui_state_fault_text_in(lang: UiLanguage, fault: &UiStateFault) -> String;  pub fn ui_state_load_text_in(lang: UiLanguage, load: &UiStateLoad) -> Option<String>;
@@ -139,7 +172,7 @@ pub fn layout_rejected_text_in(lang: UiLanguage, cause: &str) -> String;  pub fn
 
 ## 49.3 시작의 차례 (계획 7.4의 1)
 
-1. **`start`.** 차례대로: 셸의 `install_keymap`, 설정 창의 `hbs_view_settings::install_keymap`, 키트의 `install_text_input_keymap`(앞의 둘 뒤, 마지막. 키트 T058, `hbs_view_settings.md` 49.10). 모델 엔티티 여섯(`Documents`, `Project`(`ScanLimits::PRODUCT`), `WorkspaceContext`, `Navigator`, `Settings`(`AppInputs`의 폴더), `UiStateStore`(같은 폴더)). 행 c2부터 입력에 팩 자리가 있으면 그 뒤에 `Registries`와 `Analysis`(49.20). 등록(패널 `탐색`(`hbs_view_explorer::EXPLORER_TITLE`)을 왼쪽에, 행 c2부터 `개요`를 왼쪽에. 상태 항목 셋을 `STATUS_ITEMS`의 차례로. `COMMANDS`의 명령. `MENU`)은 창까지 `Registry`로 쥔다. 패널의 공장이 모델을 쥐므로 모델이 등록보다 먼저다(계획 7.4의 1은 등록을 먼저 적었다, 49.19의 읽기 7). 그리고 `UiStateStore::load`(배경 실행기). `start`가 `Err`를 돌려주는 것은 이 동기 부분의 실패뿐이다: 키트가 보호를 거절함(`Keymap`), 셸이 고정 표의 등록을 거절함(`Registration`). 둘 다 이 크레이트의 결함이고 시험이 잡는다.
+1. **`start`.** 차례대로: 키 묶음 여섯. 셸의 `install_keymap`과 `install_debug_keymap`, 변경 검토의 `hbs_view_review::install_keymap`, 대화의 `hbs_view_conversation::install_keymap`, 설정 창의 `hbs_view_settings::install_keymap`, 키트의 `install_text_input_keymap_passing(cx, &hbs_shell::DEDICATED_KEYS)`(앞의 다섯 뒤, 마지막. 키트 T058, `hbs_view_settings.md` 49.10, 전용 키는 「작성 화면의 고침」의 1). 모델 엔티티: 작업공간의 여섯(`Documents`, `Project`(`ScanLimits::PRODUCT`), `WorkspaceContext`, `Navigator`, `Settings`(`AppInputs`의 폴더), `UiStateStore`(같은 폴더)). 행 c2부터 입력에 팩 자리가 있으면 그 뒤에 `Registries`와 `Analysis`(49.20). 그 뒤에 `Assist`, `Station`(입력의 엔진 자리, `AppInputs::engine`, 49.33), `Runs`. 등록(패널 `탐색`(`hbs_view_explorer::EXPLORER_TITLE`)을 왼쪽에, 행 c2부터 `개요`를 왼쪽에. 상태 항목 셋을 `STATUS_ITEMS`의 차례로. `COMMANDS`의 명령. `MENU`)은 창까지 `Registry`로 쥔다. 패널의 공장이 모델을 쥐므로 모델이 등록보다 먼저다(계획 7.4의 1은 등록을 먼저 적었다, 49.19의 읽기 7). 그리고 `UiStateStore::load`(배경 실행기). 끝으로 앱 전체의 `hbs_shell::MakeSafe` 동작 처리기를 단다(두 창의 안전 키, `hbs_shell.md`의 「4단계 안전 제어」). `start`가 `Err`를 돌려주는 것은 이 동기 부분의 실패뿐이다: 키트가 보호를 거절함(`Keymap`), 셸이 고정 표의 등록을 거절함(`Registration`). 둘 다 이 크레이트의 결함이고 시험이 잡는다.
 2. **창.** `UiStateEvent::Loaded`가 오면: 배치 글의 `layout_from_text`, `PreparedLayout::for_app`, 주 창(`window_options`), 쥔 등록으로 `Shell::new`, 그다음 세션 복원(49.10). 창은 작고 한도가 있는 읽기 하나(`UI_STATE_MAX_BYTES`)만 기다린다: 훑기, 레지스트리, 설정 파일, 문서를 기다리지 않고 프로세스를 띄우지 않는다(PF-5, R4).
 3. **시작의 문제는 창에 보인다.** 콘솔이 없기 때문이다(실행 파일은 `windows_subsystem = "windows"`). 앱 폴더를 모름(`AppInputs`가 `Err`), 읽지 못했거나 거절한 UI 상태 파일, 셸이 거절한 배치 글은 각각 기본 배치의 창을 열고 알림 하나가 된다(49.14의 `app_folders_text`, `ui_state_load_text`, `layout_rejected_text`). 앱 폴더를 모르면 설정 항목도 `쓸 수 없음(설정 폴더를 알 수 없음: …)`을 보인다(49.7). 어느 것도 프로세스를 끝내지 않는다.
 4. **조용한 실패는 하나다.** 주 창이 열리지 않으면(`App::open_window`의 `Err`) 보일 곳이 없다. 조립은 `AssemblyEvent::WindowFailed(StartError::Window(gpui의 글))`을 내고 앱을 끝낸다. 실행 파일은 그 사건을 받아 0이 아닌 코드로 끝난다. 이것이 이 앱의 유일한 조용한 실패다.
@@ -444,7 +477,7 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
 
 ## 49.16 fixture, 시험 대상, 사례 목록
 
-**fixture**(`src/fixtures/part1.rs`, 행 c1이 썼고 물결 꾸러미는 고치지 않는다. 행 c2는 자기 파일 `fixtures/part2.rs`에 `expected_commands_part2()`를 두었다, 49.26).
+**fixture**(`src/fixtures/part1.rs`, 행 c1이 썼고 물결 꾸러미는 고치지 않는다. 행 c2는 자기 파일 `fixtures/part2.rs`에 `expected_commands_part2()`를 두었다, 49.26). 뒤에 더한 `fixtures/part3.rs`, `part4.rs`, `english.rs`는 49.1의 표에 있다.
 
 | 값 | 담은 것 | 읽는 쪽 |
 |---|---|---|
@@ -464,6 +497,48 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
 | `surface` | 동작하는 것(49.17): `AppInputs`, `StartError`의 글과 `AssemblyEvent`, 알림 기록의 걸음 표와 찬 기록, 문서·설정 항목의 줄과 종류의 아이콘·색조, 문구 함수마다의 표, 두 크레이트의 한 사실(49.9), 확인할 것 3의 탐침(49.18) | 행 c1 |
 | `start`, `finder` | 행 c1: 빈 모듈. S2-G7: 아래 사례 목록과 단계 표지를 보는 시험 | S2-G7 |
 | `scenario` | 행 c1: 빈 모듈. S2-G10: 2부의 이은 시나리오(계획 1.2 물결 3) | S2-G10 |
+
+**뒤에 더한 시험 모듈.** `tests/hbstudio.rs`의 모듈은 마흔셋이다(폴더 하나가 `mod.rs`를 가진 모듈 하나다. `tests/measurements/`는 모듈이 아니고 예제 `studio_measure`가 `#[path]`로 읽는다). 위 표의 여섯 밖의 서른일곱은 아래다. 보는 것은 각 `mod.rs`의 머리 주석에서 줄였다.
+
+| 모듈 | 보는 것 | 이 문서의 절 |
+|---|---|---|
+| `stage3` | 3부의 조립 시나리오 | 49.31 |
+| `run` | 엔진 입력과 이은 3단계 실행 | 49.33 |
+| `stage4` | DUT 프로필 폼의 저장된 값 대조와 벤치 권한의 다시 확인, 이미 있는 자리를 거절하는 환영 예제, 두 창의 안전 키와 연결된 창 닫기, 상태 표시줄의 고르기와 배선 바꿈 | 「4단계 창 조립 계약」, 49.22 |
+| `stage6` | 패널의 사건에서 대본 ACP 프로세스까지 | 「6단계 조립」 |
+| `lang` | S7-LANG2의 표가 적은 화면 글을 두 언어로 | 「7단계 · 두 언어의 화면 글」 |
+| `test_formats` | 형식 보기 전환과 가져오기·내보내기의 같은 변환 | 없음 |
+| `ui_corner` | 주 창의 각진 상자(ADR 0046) | 없음 |
+| `bb_fg` | 검토 BB-X의 G 몫. `ledger`: 통전 기록부 읽기의 차례(BB-X-4) | 「연결 없이 안전 상태로」 |
+| `aic_a` | AI 조작이 제안한 새 파일이 변경 검토를 지남 | 「AI 조작의 조립」 |
+| `aic_f` | 조작이 주는 사실이 화면의 값과 같음 | 「AI 조작의 조립」 |
+| `aic_p` | AI 조작이 사람의 길로 감(실제 조작 서버 `hbs_control_mcp.exe`) | 「AI 조작의 조립」 |
+| `aic_stale` | 새 파일 제안의 행이 분석이 읽는 입력의 바뀜으로 `낡음` | 「AI 조작의 조립」 |
+| `fx_ai` | 보조 영역의 대화와 검토, step 범위와 열지 않은 파일의 첨부 | 「대화와 검토의 자리, step 범위와 열지 않은 파일의 첨부」 |
+| `fx_ai2` | 앞 턴의 사본 위에서 일하는 다음 요청 | 「앞 턴의 사본 위에서 일하는 다음 요청」 |
+| `fx_ask2` | 사람의 줄의 물음과 답(실제 `hbs.exe`, `hbs-sim.exe`) | 「사람의 물음과 답」 |
+| `fx_auth` | 문맥 메뉴, 키워드 줄의 값 폼, `파일: 새 테스트`의 골격, 폴더마다의 마지막 선택 | 49.10.1, 49.11.2 |
+| `fx_brk` | 중단점 목록 | 49.11.3 |
+| `fx_lane` | 단계 카드의 창 레인, 다이어그램의 축, 이동의 `소속 바뀜` 줄 | 없음 |
+| `fx_live` | 멈춘 자리의 들여다보기(실제 엔진의 디버그 실행) | 「멈춘 자리의 들여다보기」 |
+| `fx_meas` | 줄 단위 CSV 내보내기의 팔레트 명령 | 49.11.1.2 |
+| `fx_mon` | 모니터의 고르기와 효과 등급 | 없음 |
+| `fx_newprj` | 환영 쪽과 팔레트의 `새 프로젝트` | 49.22.1 |
+| `fx_prj` | `문제: 프로젝트 검사` | 49.31.2 |
+| `fx_replay` | 계획 재생 | 「계획 재생」 |
+| `fx_res` | 결과 흐름의 명령과 [결과 보기] | 49.11.1.1 |
+| `fx_safe` | 앞 세션이 남긴 통전 채널과 연결 없이 안전 상태로 | 「연결 없이 안전 상태로」 |
+| `fx_simmon` | 시뮬레이션 실행의 모니터 | 「시뮬레이션 실행의 모니터」 |
+| `fx_start` | 실행 설정의 파일, 태그, DUT 프로필, 이미지 파일이 실제 엔진에 닿음 | 49.33.2 |
+| `fx_ui1` | 작성 화면의 결함(FX-UI1) | 「작성 화면의 고침」 |
+| `fx_ui1b` | 작성 화면의 나머지 | 「꾸러미 FX-UI1b (물결 2)」 |
+| `fx_ui2` | 실행·결과·벤치·AI 화면의 이음(재시작을 지난 수락 기록, 다시 실행의 확인, 거절된 안전 상태로 같은 것) | 49.33.1, 「안전 상태로와 남은 통전의 알림, 허가의 테스트 묶음」 |
+| `fx_ui2b` | 도는 회차가 실행 바이트의 계획에서 반복의 합을 보임 | 49.33.1 |
+| `fx_ui2c` | 거절된 팩·벤치 요청이 창의 언어로 호스트의 이유를 보임 | 없음 |
+| `fx_ui2d` | 결과 패널 단추의 팔레트와 멈춘 실행의 결과 | 49.11.1 |
+| `fx_ui2e` | 단계 보기의 [n줄로 가기]와 기록 판정 낱말의 한 표 | 49.31.1 |
+| `fx_ui3` | 화면의 나머지(가운데 탭의 검토, 팔레트의 가용성, 사전 점검의 거절 낱말, 모니터의 가드 등급) | 49.11.3, 49.31.2, 「FX-UI3 · 검토의 자리」 |
+| `fx_wiz` | 벤치 패널의 [탐색], 벤치 쪽의 탐색·신원 확인·연결, 고른 뒤 이어지는 누름 | 「꾸러미 FX-UI1b (물결 2)」의 4 |
 
 **사례 목록**(S2-G7이 `tests/start/`와 `tests/finder/`에 시험으로 쓴다, 계획 G-15, 1.2 물결 2). 프로젝트는 `ScratchApp::write_project`로 쓰고 앱 폴더는 스크래치다. 기다림은 `settle`(`run_until_parked`)이고 sleep이 없다.
 
@@ -1073,7 +1148,7 @@ FX-UI1b가 셋째 규칙의 `LEFT_TO_OTHERS`에 적은 열한 자리를 고쳤�
 2. **「보기: 원문」**(FR-UXA-17). 읽기 전용 탭과 변환 보기에서도 켜져 있다.
 3. **앱 메뉴**(FR-UXA-18). 메뉴 항목은 명령을 단 항목(`add_command_menu`)이라 쓸 수 없으면 이유와 함께 꺼진다.
 4. **팔레트의 새 명령**(FR-UXA-56, FR-GAP-17, FR-UXA-36, FR-GAP-11). `COMMANDS_WAVE2`의 21개: `프로젝트: 최근 폴더 열기`, `탐색: 탐색 보기`, `개요: 개요 보기`, `명령: 명령 패널 보기`, `벤치: 벤치 패널 보기`, `실행: 실행·디버그 보기`, `결과: 결과 보기`, `작업공간: 벤치 파일 고르기`, `작업공간: 대상 고르기`, `편집기: 문서 정리`, 벤치 패널의 단추 아홉(`벤치: 벤치 설정`, `탐색`, `사전 점검 시작`, `연결`, `무장`, `무장 유지`, `안전 상태로`, `무인 실행 허가`, `연결 닫기`), `대화: 첨부 고르기`, `대화: 세션 닫기`. 벤치 명령은 벤치 패널의 단추와 같은 가용성과 이유이고 같은 동작을 부른다. 벤치 파일과 대상 고르기는 상태 표시줄의 단추와 같은 이유(`choice_reason`)다. 기록 삭제와 기록 걷기의 명령 일곱은 FX-UI1b 뒤에 FX-UI2d가 같은 표에 더했고(49.11.1, 표는 28개), 결과 흐름의 일곱은 FX-RES가 `commands_wave3.rs`에 더했다(49.11.1.1).
-   - **FX-WIZ2 · 벤치 명령의 이유는 한 함수(판정 96의 FX-WIZ 요청 3).** 벤치 명령 아홉의 가용성과 이유는 `hbs_view_bench::BenchAction::unavailable(&BenchSnapshot)`의 답이다(`assembly_register.rs`의 가용성이 그것을 부른다). 패널의 단추와 벤치 쪽의 단추가 쓰는 함수와 같다. 조립이 따로 짓던 `bench_reason`은 지웠다. 시험: `tests/fx_wiz/reasons.rs`의 `the_palette_the_panel_and_the_page_give_the_bench_panels_one_reason`.
+   - **FX-WIZ2 · 벤치 명령의 이유는 한 함수(판정 96의 FX-WIZ 요청 3).** 벤치 명령 아홉의 가용성과 이유는 `hbs_view_bench::BenchAction::unavailable(&BenchSnapshot)`의 답이다(`assembly_register.rs`의 가용성이 그것을 부른다). 패널의 단추와 벤치 쪽의 단추가 쓰는 함수와 같다. 조립이 따로 짓던 `bench_reason`은 지웠다. 시험: `tests/fx_wiz/reasons.rs`의 `the_palette_the_panel_and_the_page_give_the_bench_panels_one_reason`. 뒤에 바뀜: AI 조작의 가용성을 위해 `assembly_operate.rs`에 같은 이름의 비공개 메서드 `Assembly::bench_reason`이 다시 생겼다. 그것은 `BenchAction::unavailable`의 답을 조작의 두 언어 글(`Words`)로 감쌀 뿐이라 이유를 짓는 판단은 여전히 그 함수 하나다(main `15fa57c`).
 5. **문서 정리**(FR-GAP-11). `편집기: 문서 정리`는 `.hbt` 문서를 `hbs fmt`와 같은 표준형(`hbs_workspace::standard_form`)으로 바꾸는 한 편집이고 되돌리기 한 걸음이다. 이미 표준형이면 바꾸지 않는다. 표준형으로 만들 수 없으면 그 이유의 알림이다.
 6. **최근 폴더**(FR-UXA-36, FR-GAP-16). 환영 쪽의 목록과 팔레트의 `프로젝트: 최근 폴더 열기`(최근 폴더의 고르기 목록)가 UI 상태의 최근 폴더를 연다. 최근 폴더가 없으면 명령은 `쓸 수 없음(최근 폴더 없음)`이다. 폴더를 열지 못하면 경로와 원인의 알림이다.
 7. **새 문서의 이름**(FR-UXA-58의 이름·확장자 몫). 「새 문서」의 경로 창은 `new.hbt`를 채워 연다. 확장자 없이 이름만 치면 `.hbt`를 붙인다.

@@ -132,7 +132,8 @@ DUT나 벤치를 고르지 않고 [사전 점검 시작]이나 [연결](모니�
 ```rust
 pub const BENCH_RUN_TITLE: UiPhrase;                 // AI가 시작하는 벤치 실행
 pub struct BenchRunRequest { pub bench: SharedString, pub profile: SharedString, pub file: SharedString,
-    pub selection: Option<SharedString>, pub debug: bool, pub agent: SharedString, pub card: u64 }
+    pub selection: Option<BenchRunSelection>, pub debug: bool, pub agent: SharedString, pub card: u64 }
+pub enum BenchRunSelection { Test(SharedString), Tag(SharedString) }   // 고른 테스트나 태그, 조작이 준 이름. None은 파일의 모든 테스트
 pub enum BenchRunAnswer { Start, Cancel }            // 사건
 pub struct BenchRunConfirmation;                     // + Render, Focusable(처음 포커스 [취소]), EventEmitter<BenchRunAnswer>
 impl BenchRunConfirmation {
@@ -147,6 +148,7 @@ impl BenchRunConfirmation {
 
 - 행(창의 언어): `벤치 · <이름> · <상태 낱말>`, `DUT 프로필 · <이름>`, `테스트 파일 · <파일> · <고른 테스트·태그 | 모든 테스트>`, `디버그 · 켬 | 끔`, `에이전트 · <이름> · 조작 <번호>` [출발점].
 - 시험(AIC-P): `run_confirm::tests::the_confirmation_shows_the_run_and_gives_only_the_persons_presses`(두 언어의 행, 무장되지 않은 벤치의 꺼진 [시작]이 사건을 내지 않음, 처음 포커스 [취소], Escape의 `Cancel`). 무장이 풀리는 차례와 조립의 차례(`bench-armed.operate`)는 이 판의 시험이 돌지 않았다: 무장된 벤치 세션의 재생 대화록이 없다(보고의 남은 것).
+  - 뒤에 바뀜: 조립의 차례는 이제 `hbstudio`의 `tests/aic_p/bench.rs`의 `an_armed_bench_run_waits_for_the_persons_confirmation`이 본다. 손 재생 대본 `bench-armed.script`(`crates/hbstudio/tests/aic_p/`)와 손 기준 `fixtures/s10/control/bench-armed.operate`로, 설정 11이 켜지고 벤치가 무장된 세션에서 카드마다 이 창이 뜨고 행이 그 실행을 이름하며, [시작]이 실행을 시작하고 [취소]와 확인 중의 턴 취소는 시작을 보내지 않는 것을 본다(main `15fa57c`). 창이 떠 있는 동안 무장이 풀리는 차례는 이 시험이 보지 않는다.
 
 - **자리와 모양.** 조립이 셸의 대화 상자 층(`hbs_shell.md` 55.5)에 띄우는 보기다. 제목 `AI가 시작하는 벤치 실행` / `Bench run an AI operation starts`. 행: 벤치 이름과 그 상태 낱말(`무장됨`), DUT 프로필, 테스트 파일과 고른 테스트·태그(없으면 `모든 테스트`), 디버그 여부, 대화의 에이전트와 카드 번호(`조작 <번호>`). 단추 [시작] / [Start]와 [취소] / [Cancel] [출발점].
 - **키.** 처음 포커스와 Escape는 [취소]다. [시작]에는 키가 없다: 포커스를 옮겨 Enter나 Space로 누른다. 대화 상자 층이라 "안전 상태로"의 키는 그대로 닿는다(55.5의 2).

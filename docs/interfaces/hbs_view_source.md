@@ -46,8 +46,11 @@ impl SourceServices {
 #[non_exhaustive] pub enum SourceViewError { UnknownDocument, Editor(EditorError) }   // + Copy. 글은 text_in(언어)(S7-LANG4). 행 c1의 단계 표지 갈래는 S2-G9가 지웠다
 #[non_exhaustive] pub enum SourceNotice { Rejected(EditorError), RenderFailed(SharedString), TargetGone }
                                                                // 글은 text(언어)(S7-LANG4). 행 c2: CompletionUnavailable, FixRefused, FixStale(9.2).
-                                                               // 행 c1의 단계 표지 갈래는 S2-G9가 지웠다
+                                                               // 행 c1의 단계 표지 갈래는 S2-G9가 지웠다.
+                                                               // 5단계: Breakpoint(hbs_workspace::BreakpointError)(아래 2절 끝의 「뒤에 바뀜」).
+                                                               // FX-UI1b: EditRefused, NoCompletions(「꾸러미 FX-UI1b (물결 2)」)
 pub enum SourceViewEvent { Notice(SourceNotice) }
+pub struct AuthorLine(pub Option<LineId>);   // 구조 편집을 청한 줄(「원문의 문맥 메뉴」). LineId는 hbs_text의 것
 
 pub struct SourceViewFrame { /* 비공개 */ }
 impl SourceViewFrame {
@@ -58,7 +61,7 @@ impl SourceViewFrame {
     // 행 c2: strip, analysis, freshness, pending_reveal (9.2, 9.8의 4)
 }
 
-pub struct SourceView { /* 비공개 */ }   // Render, Focusable, EventEmitter<SourceViewEvent>
+pub struct SourceView { /* 비공개 */ }   // Render, Focusable, EventEmitter<SourceViewEvent>, EventEmitter<AuthorLine>
 impl SourceView {
     pub fn new(services: SourceServices, id: DocumentId, appearance: Entity<UiAppearance>, tab_index: isize,
         window: &mut Window, cx: &mut Context<Self>) -> Self;
@@ -66,12 +69,24 @@ impl SourceView {
     pub fn perform(&mut self, action: EditorAction, window: &mut Window, cx: &mut Context<Self>) -> Result<(), SourceViewError>;
     pub fn reveal(&mut self, target: &NavTarget, window: &mut Window, cx: &mut Context<Self>) -> Result<(), SourceViewError>;
     pub fn frame(&self, cx: &App) -> SourceViewFrame;
+    // 5단계(아래 「뒤에 바뀜」). BreakpointError, BreakpointRow는 hbs_workspace의 것
+    pub fn toggle_current_breakpoint(&mut self, cx: &mut Context<Self>) -> Result<(), BreakpointError>;
+    pub fn breakpoint_rows(&self) -> Arc<[BreakpointRow]>;
+    // FX-UI1(아래 「뒤에 바뀜」)
+    pub fn share_selection(&mut self, cx: &mut Context<Self>);
 }
 ```
 
 - **넓힘의 자리**(계획 G-14). `SourceServices`는 비공개 필드와 생성자를, `SourceViewFrame`은 비공개 필드와 접근자를 갖고(기록은 뷰만 만든다), 알림과 오류의 두 열거는 `#[non_exhaustive]`다. 그래서 행 c2가 서비스, 기록, 갈래를 더해도 쓰는 쪽(조립)의 코드가 깨지지 않는다. 조립은 알림과 오류의 갈래를 짜 맞추지 않고 `Display`의 글을 쓴다(4절). `SourceViewEvent`는 갈래가 하나이고 `#[non_exhaustive]`가 아니다: 2부도 사건을 더하지 않는다(계획 5.3), 그리고 조립이 그 갈래를 남김없이 받는다.
 - 행 c2가 더한 표면은 계획 5.3절의 "row c2" 묶음과 그 둘레다: `SourceServices::with_analysis`, 표 넷과 그 함수, 진단 띠와 그 글, `OutlineView`와 그 문구, 알림 갈래 셋, 기록의 2부. 9.2절이 그 자리다.
 - 파일 종류를 묻는 함수는 없다. 1부의 옵션은 모든 문서에 같다(3.1의 3).
+- 뒤에 바뀜: 뷰는 `SourceViewEvent` 말고 사건 `AuthorLine`도 낸다(`EventEmitter<AuthorLine>`). `SourceViewEvent`는 여전히 갈래 하나이고, 구조 편집을 청한 줄은 이 따로 된 사건으로 간다. 조립이 그 줄로 구조 편집 대화 상자를 연다(「원문의 문맥 메뉴」, main `4863b65`).
+- 뒤에 바뀜: 5단계가 중단점의 표면을 더했다(main `30399e8`).
+  - `toggle_current_breakpoint`는 캐럿의 줄에서 중단점을 켜고 끈다. 뷰가 쥔 판으로 `Documents::toggle_breakpoint`를 부른다. 쥔 글이 없으면 `BreakpointError::UnknownDocument`, 캐럿이 줄 바꿈으로 끝나는 글의 끝 행에 있으면 `BreakpointError::NoLine`이다. 조립이 셸의 `shell.debug.breakpoint`(`f9`)를 받으면 활성 탭의 원문 보기에 부른다.
+  - `breakpoint_rows`는 gutter가 마지막으로 그린 중단점의 행이다(`Documents::shown_breakpoints`의 답).
+  - `SourceNotice::Breakpoint(e)`는 gutter를 눌러 청한 켜고 끄기(위젯의 `EditorEvent::ToggleBreakpoint`)를 문서 서비스가 거절했거나, 위젯이 gutter의 표시를 받지 않았다(`BreakpointError::NoLine`)는 알림이다. 글은 `중단점 · 쓸 수 없음({이유})`(`Breakpoint · …`)이다.
+  - 시험: `tests/surface/mod.rs`의 `gutter_and_caret_share_document_breakpoints_without_dirtying_the_saved_input`.
+- 뒤에 바뀜: `share_selection`은 공유 선택이 다른 문서를 가리키거나 비었을 때 캐럿의 줄을 공유 선택으로 만든다(FR-UXA-4). 조립이 그 뷰의 탭이 보이게 될 때 부른다. 공유 선택이 이미 이 문서에 있으면 그대로 둔다. 쥔 글이 없거나 캐럿이 줄 바꿈으로 끝나는 글의 끝 행에 있으면 아무것도 하지 않는다(main `f49d9bc`).
 
 ## 3. 1부의 동작 (꾸러미 S2-G2가 썼다)
 

@@ -30,7 +30,7 @@ StepRef의 입력 다이제스트로 읽은 실행 당시 원문과 열린 문�
 
 **행의 복사(FR-UXB-13, FX-UI2d).** 이력과 기록의 두 트리는 키트의 트리라 Ctrl+C가 고른 행의 글(`<글> · <세부>`)을 복사한다. 이력 행의 글에는 실행 폴더의 경로가 있어 설명서의 내보내기 명령줄에 옮길 수 있다. 시험: `tests/results/fx_ui2d.rs`의 `ctrl_c_copies_the_chosen_history_row_with_its_folder_and_a_record_row`.
 
-- `tests/surface`에서 서비스, 두 경고 낱말과 아이콘, 단계 낱말을 확인한다. `tests/results`는 손 기록의 증거와 끝 상태, 미완, 판정 없음과 이유 있는 판정, 행이 없는 정적·사전 점검 거부의 머리를 확인한다.
+- `tests/surface`에서 서비스 셋(`runs`, `documents`, `navigator`)을 확인한다. 두 경고 낱말(`기록 미완`, `첨부가 기록과 맞지 않음`)과 `Warning` 아이콘, 단계 낱말은 `tests/results`가 그린 행에서 확인한다: `mod.rs`의 `recorded_evidence_channels_history_and_actual_stage_survive_presentation`(`기록 미완`, 단계 낱말), `hand_iterations_and_absent_judgements_remain_distinct_from_attachment_faults`(`첨부가 기록과 맞지 않음`), 그리고 `bb_fg.rs`와 `fx_ui2c.rs`(`기록 미완`). 낱말의 확인은 main `df6221c`가 `tests/surface`에서 옮겼다. `tests/results`는 손 기록의 증거와 끝 상태, 미완, 판정 없음과 이유 있는 판정, 행이 없는 정적·사전 점검 거부의 머리를 확인한다.
 - 같은 한글 CRLF 줄, 위에 줄을 넣어 옮긴 줄, 지운 줄과 비교 한도를 각각 확인한다. 열린 경로의 별칭, 함께 열린 다른 문서, 늦은 답, 기록 교체, 닫기와 열기 실패를 번호 붙은 탐색 사건으로 구별한다.
 - 10,000개 검사 행을 가진 기록에서도 한 화면이 만드는 행의 수는 100개 미만이다.
 

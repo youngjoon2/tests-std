@@ -52,8 +52,8 @@ pub mod operate {
     pub use hbs_wire::operate::{BenchStart, DebugAction, LookSetting, OPERATIONS, OperationSpec,
         RecordFormat, RunTargetChoice, SettingInput, SimulationStart, spec_named};   // AIC-V 수정 회차 1
     pub use hbs_wire::operate::{performed, Facts, OperateError as FactsError, /* 사실의 입력 타입:
-        Arming, Basis, BenchFact, BenchState, BenchesFacts, CapabilityLevel, Choice, DeviceFact,
-        DiagnosticFact, DiagnosticScope, DiagnosticsFacts, DocumentState, EndState, Evidence, Fact,
+        Arming, Basis, BenchFact, BenchState, BenchesFacts, Choice, DeviceFact,
+        DiagnosticFact, DiagnosticScope, DiagnosticsFacts, DocumentState, EndState, Fact,
         Frame, Freshness, Halt, PackFact, PackPlace, PacksFacts, PersonLineKind, PersonQuestion,
         PlanFacts, PreflightProblem, ProfileFact, ProfilesFacts, RecordEntry, RecordFacts,
         RecordTest, RecordsFacts, RunFacts, RunSelection, RunStarted, SafeVia, Severity, StateFacts,
@@ -111,6 +111,7 @@ impl Assist {
 ```
 
 - **사실 짓기와 시작한 쪽의 다시 내보내기(꾸러미 AIC-P 회차 2의 P1·P2, 주도 세션이 허락한 계약 변경).** 조립(`hbstudio`)은 계층상 `hbs_wire`에 닿지 않는데, 수행한 조작의 답(`Outcome::Performed`)의 `facts`를 짓고(`performed`와 `Facts`, 사실의 입력 타입) 조작이 시작하는 실행의 `RunChoices::started_by`를 짓는다(`StartedBy`, `AgentName`, `AgentApproval`). 그래서 `hbs_wire::operate`의 사실 짓기와 `hbs_wire::control`의 시작한 쪽 타입을 그대로 다시 내보낸다(`pub use`뿐, 새 타입과 본문은 없다). 이름이 겹치는 `hbs_wire::operate::OperateError`(사실 짓기의 오류, `LineTooLong` 포함)는 `FactsError`로 내보낸다. 정책(`layers.json`)은 그대로다.
+  - 뒤에 바뀜: 사실의 입력 타입 가운데 `CapabilityLevel`과 `Evidence`는 꾸러미 AIC-F가 `hbs_wire::operate`에서 지웠고 이 모듈도 다시 내보내지 않는다(main `45b9cc5`). 위 코드 블록은 지금의 목록이다.
   - 기록 머리의 값 `StartedByRecord`는 `hbs_runs`가 다시 내보낸다(AIC-P 회차 3의 Q2). 조립은 기록을 읽은 실행에는 기록의 값(`RunResults::started_by`)을, 기록이 아직 없는 실행에는 `RunView::started_by`를 `StartedByRecord::Read`로 싣는다.
 - **`Peer::start`를 지움(AIC-P).** 대화는 `Peer::start_with_control`로만 연다(조작 서버가 없으면 그 링크가 이유를 말하고 지식 서버만으로 연다). 조작 통로가 없는 열기(`Peer::start`)는 쓰이지 않아 지웠다.
 - **다시 내보내는 것(꾸러미 AIC-V 수정 회차 1, 주도 세션이 허락한 계약 변경).** `Operation`의 인자 타입(`SimulationStart`, `BenchStart`, `RecordFormat`, `LookSetting`, `SettingInput`, `RunTargetChoice`, `DebugAction`)과 동작의 표(`OPERATIONS`, 그 행의 타입 `OperationSpec`, 이름으로 찾는 `spec_named`)를 `hbs_wire::operate`에서 그대로 다시 내보낸다(`pub use`뿐, 새 타입과 본문은 없다). 까닭: 대화 패널(`hbs_view_conversation`)은 계층상 `hbs_wire`에 닿지 않는데, 카드의 제목(이름으로 표에서)과 인자의 철자(`as_str()`, `SettingInput`의 갈래)를 그리고, 그 시험이 서른다섯 동작을 짓는다.
