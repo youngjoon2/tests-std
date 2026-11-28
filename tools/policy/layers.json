@@ -1,6 +1,6 @@
 {
   "about": [
-    "Layer policy for tools/gate.ps1 (stage 'layers'). Source: design chapter 11 (crate table and the seven dependency rules).",
+    "Layer policy for tools/gate.ps1 (stage 'layers'). Source: design chapter 11 (crate table and the eight dependency rules).",
     "Every planned crate is listed. A workspace crate that is missing here fails the gate.",
     "'deps' lists the workspace crates a crate may depend on directly, for every dependency kind (normal, build, dev).",
     "An entry starting with '@' names a set from 'sets'. Pure crates get their 'deps' from 'pureOrder' (only strictly lower tiers) plus 'extraDeps'.",

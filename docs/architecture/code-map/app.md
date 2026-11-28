@@ -127,7 +127,7 @@ flowchart TD
 
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
-| `lib.rs` | 공개 표면을 다시 내보낸다. 뷰가 의존할 수 없는 `hbs_files`, `hbs_plan`, `hbs_script`, `hbs_debug`, `hbs_machine_store::read`의 값도 넘겨준다. 작은 함수 셋을 직접 둔다 | `standard_form`, `new_test_skeleton`, `reach_error_text_in`, `NEW_TEST_TITLE` |
+| `lib.rs` | 공개 표면을 다시 내보낸다. 뷰가 의존할 수 없는 `hbs_files`, `hbs_machine_store::read`의 값을 넘겨주고, `hbs_plan`, `hbs_script`, `hbs_debug`(뷰도 의존할 수 있는 `@pure_data`)의 몇 값도 함께 넘겨준다. 작은 함수 셋을 직접 둔다 | `standard_form`, `new_test_skeleton`, `reach_error_text_in`, `NEW_TEST_TITLE` |
 | `documents.rs` | entity `Documents`. 열린 문서마다 `hbs_text::TextBuffer`를 쥐고 열기, 편집, 줄 옮기기, 되돌리기, 저장, 만들기, 다시 읽기, 닫기를 한다. 안전 항목 잠금, 문서마다의 중단점 모음과 디버그 선택, 실행 중 줄도 쥔다. 파일 일은 배경 실행기 | `Documents`, `Documents::edit`, `Documents::save_with`, `Documents::set_safety_locked`, `DOCUMENT_MAX_BYTES`, `LINE_MAX_BYTES` |
 | `snapshot.rs` | 문서 하나의 불변 스냅샷과 문서 서비스의 사건 | `DocumentSnapshot`, `DocumentEvent` |
 | `change.rs` | 판 하나를 낸 변경의 값 | `DocumentChange`, `ChangeSpan`, `ChangeCause`, `EditMerge` |
@@ -202,7 +202,7 @@ flowchart TD
 - gate: `tools/policy/layers.json`의 `tools/policy/layers.json`의 `deps`는 `@pure_data`, `hbs_wire`, `hbs_files`, `hbs_machine_store`이고 레이어는 `model`이다(`gpui_platform` 없음). `api` 규칙 `machine-store-app`이 `hbs_machine_store`를 `read`(시험은 `fixtures`)로만 좁힌다. 모든 크레이트의 `spawn`, `ffi`, `device`, `no-window-control`, `end-recorded-cli-only`도 걸린다. `hbs_engine_client`에 의존하지 않으므로 엔진에 닿지 않는다(`reach`).
 - 스레드: 파일 IO와 해석은 `cx.background_spawn`이고 상태는 전경에서만 바뀐다([quality-rules.md](../quality-rules.md) PF-3). 늦게 온 결과는 세대나 키로 견주어 놓지 않는다(I3). 서비스는 `cx.notify`를 부르지 않고 사건만 낸다([계약 27.9](../../interfaces/hbs_workspace.md#279-보장-호출자의-의무-가정하면-안-되는-것)). 예외는 `SetupWrite`다: `SetupWriteEvent::Changed`와 함께 `cx.notify`를 부른다.
 - 불변식([overview.md](../overview.md#4-불변식)): I1(편집은 건드린 바이트만 바꾸는 패치다), I2(`SelectionSnapshot`과 중단점은 `LineId`로 가리키고 `Documents::move_lines`도 줄 ID를 지킨다), I3(`AnalysisKey`의 네 수, `freshness`, `ProjectCheckSnapshot`의 `freshness`), I9(`Analysis::run_inputs`는 관련 문서가 모두 저장되었을 때만 `Ready`이고 숨은 저장이 없다).
-- `crates/hbs_workspace/src/lib.rs`의 다시 내보내기는 뷰가 `hbs_files`, `hbs_plan`, `hbs_machine_store`에 의존할 수 없어서 있다. 지우면 뷰가 깨진다.
+- `crates/hbs_workspace/src/lib.rs`의 다시 내보내기는 뷰가 IO 크레이트 `hbs_files`, `hbs_machine_store`에 의존할 수 없어서 있다(`hbs_plan`은 `@pure_data`라 뷰도 의존할 수 있다). 지우면 뷰가 깨진다.
 - 만드는 차례가 있다: `Registries::new`는 `Project`와 `Documents`를, `Analysis::new`는 `Documents`, `Project`, `Registries`, `WorkspaceContext`의 사건을 따른다.
 - 기능 `fixtures`는 dev-dependencies만 켠다. `Registries`에 그 기능 뒤의 필드(`hold_publication`)가 있다. fixture 스냅샷의 문서 id는 raw 1이고 서비스는 2부터 준다(`FIRST_DOCUMENT`).
 - `crates/hbs_workspace/src/example.rs`는 `templates/welcome/`의 파일을 `include_bytes!`로 묻는다. 설정 키는 `SETTING_KEYS`가 전부다([quality-rules.md](../quality-rules.md#2-설정-st)).
@@ -331,7 +331,7 @@ flowchart TD
 - `crates/hbs_runs/tests/results/`: 손 기록을 스크래치 실행 폴더에 두고 디스크에서 연다. 접기와 이력, 찢긴 마지막 줄, 지우기, 내보내기(`fx_res.rs`, `fx_meas2.rs`), 끝과 `let`(`fx_ui2e.rs`, `fx_ui3.rs`), 시작한 쪽(`started_by.rs`). 자료 `file-scopes.lines`, `unknown-channel.lines`. 이 폴더의 `input_reads.rs`, `record_paths.rs`, `words.rs`는 `crates/hbs_runs/src/load.rs`, `crates/hbs_runs/src/words.rs`가 `#[path]`로 넣는 단위 시험이다.
 - `crates/hbs_runs/tests/reviewed_input/`(세션을 넘는 확인 기록, 읽지 못한 기록과 쓰지 못한 기록), `crates/hbs_runs/tests/fixture/`(손 스냅샷이 서로 다른 값인지), `crates/hbs_runs/tests/surface/`(새 모델의 `NotRead`).
 - `crates/hbs_runs/src/`의 단위 시험: `control.rs`(시작 줄의 바이트, `fixtures/s9/start/start.transcript`), `debug.rs`, `lib.rs`, `reviewed_input.rs`, `time_text.rs`.
-- fixture: `crates/hbs_runs/src/fixtures/`와 저장소 `fixtures/`의 손 기록과 대화록(`s1`부터 `s10`까지). `crates/hbs_runs/tests/support/mod.rs`의 `SCRIPTS`가 `fixtures/s3/control/`의 여덟을 든다.
+- fixture: `crates/hbs_runs/src/fixtures/`와 저장소 `fixtures/`의 손 기록과 대화록(`s1`, `s2`, `s3`, `s5`, `s7`, `s9`, `s10`). `crates/hbs_runs/tests/support/mod.rs`의 `SCRIPTS`가 `fixtures/s3/control/`의 여덟을 든다.
 - 시험 실행 파일: `testBins.map`이 이 크레이트에 `hbs_testkit`을 둔다. 방식은 `hbs_station`과 같다(`crates/hbs_runs/tests/support/mod.rs`의 `built`, `replay`: `hbs-peer.exe`를 스크래치의 `hbs.exe`로 복사). `crates/hbs_runs/tests/runs/replay.rs`는 `hbs_testkit::supervise`의 감독기 안에서 돈다.
 - 명령: `.\tools\cargo.ps1 test -p hbs_runs --all-features`. 기능 없이 돌리면 `fixtures`를 쓰는 무리가 빠진다. 함께 돌릴 하류: `hbs_view_results`, `hbs_view_run`, `hbstudio`.
 
@@ -382,7 +382,7 @@ flowchart TD
 
 - 모델은 엔진, 장비, 실행에 닿지 않는다. `hbs_engine_client`, `hbs_station`, `hbs_runs`에 의존하지 않고, 승인과 턴만 판단한다. 수행은 조립이 한다. 앱에서 `hbs_control_mcp`를 쓰는 것은 이 크레이트뿐이다([설계 11장](../../design/11-modules.md) 규칙 8).
 - 배경 일과 스레드:
-  - 피어의 `serve`(`crates/hbs_assist/src/peer.rs`)는 대화 하나의 future다. 조립이 `background_spawn`으로 돌린다. 에이전트 프로세스와 지식·조작 서버는 `hbs_agent`가 띄운다. 명령 줄은 8, 사건 줄은 16의 `mpsc`다.
+  - 피어의 `serve`(`crates/hbs_assist/src/peer.rs`)는 대화 하나의 future다. 조립이 `background_spawn`으로 돌린다. 에이전트 프로세스는 `hbs_agent`가 `hbs_rpc::connect`(`OwnedTree`)로 띄운다. 지식·조작 서버는 `hbs_agent`가 `session/new`의 `mcp_servers`에 실행 줄(`acp::StdioMcpServer`)을 적고 에이전트가 띄운다. 명령 줄은 8, 사건 줄은 16의 `mpsc`다.
   - 조작 통로: `Assist::attach_operations`가 링크를 기다리고, 채널을 받으면 `crates/hbs_assist/src/operate/link.rs`의 `drive`를 배경 실행기에서 돌린다. 답을 쓰는 것은 그 일이 만드는 OS 스레드 하나(`hbs_assist operation channel`)다. `Channel::reply`는 서버가 읽을 때까지 막힐 수 있어서 전경에서도 실행기의 스레드에서도 부르지 않는다. 사건은 `DELIVERIES`(16) 한도의 줄로 전경에 온다.
   - 닫기는 서버를 기다리지 않는다. 쓰이지 않은 답이 있으면 채널의 `Closer`로 닫고, 마지막 답은 `Channel::reply_without_waiting`으로 파이프가 곧바로 받을 때만 간다([hbs_control_mcp.md 10절](../../interfaces/hbs_control_mcp.md#10-골격과-크레이트)).
   - 검토 준비와 `ReviewSnapshot::copy_of`, `ReviewSnapshot::changes`는 문서 크기에 비례한다. 부르는 쪽이 그리기 밖, 배경에서 부른다.
@@ -1508,7 +1508,7 @@ flowchart TD
 다른 크레이트의 실행 파일(`tools/policy/layers.json`의 `testBins`에서 `map`의 `hbstudio` 줄): `hbs_cli`([io.md](io.md#hbs_cli))의 `hbs.exe`, `hbs_simhost`([io.md](io.md#hbs_simhost))의 `hbs-sim.exe`와 `hbs-sim-faults.exe`, `hbs_testkit`의 `hbs-peer.exe`, `hbs_knowledge_mcp`([io.md](io.md#hbs_knowledge_mcp))의 `hbs_knowledge_mcp.exe`, `hbs_control_mcp`([io.md](io.md#hbs_control_mcp))의 `hbs_control_mcp.exe`.
 
 - 시험은 이것들을 `CARGO_BIN_EXE_hbstudio` 곁(빌드 폴더)에서 찾아 스크래치 설치(`target\testkit\` 아래)로 복사한다. `crates/hbstudio/tests/support/engine.rs`의 `install`은 제품 팩, 예제 프로젝트, `hbs.exe`, `hbs-sim.exe`를 복사만 하고 프로세스를 열지 않는다. `hbs-peer.exe`는 그것이 대신하는 프로그램의 이름으로 복사하고 곁에 손 대본을 둔다(`hbs_testkit::peer::script_path`, 받은 줄은 `journal_path`).
-- 프로세스는 앱의 모델이 띄우고(엔진은 `hbs_station`, 에이전트와 지식·조작 서버는 `hbs_assist`), 시험이 직접 띄울 때는 `hbs_testkit::start_bounded`, `hbs_testkit::run_bounded`다. 프로세스가 도는 시험은 `hbs_testkit::supervise`로 소유한 Windows job 안의 일꾼 프로세스에서 다시 돈다(시험마다 `Limits`). 실장비, 실제 포트, 실제 에이전트는 없다.
+- 프로세스는 앱의 모델이 띄우고(엔진은 `hbs_station`이 `hbs_engine_client`로, 에이전트는 `hbs_assist`가 `hbs_agent`로. 지식·조작 서버는 에이전트가 띄운다), 시험이 직접 띄울 때는 `hbs_testkit::start_bounded`, `hbs_testkit::run_bounded`다. 프로세스가 도는 시험은 `hbs_testkit::supervise`로 소유한 Windows job 안의 일꾼 프로세스에서 다시 돈다(시험마다 `Limits`). 실장비, 실제 포트, 실제 에이전트는 없다.
 - 프로세스 없이 벤치를 쥐는 시험은 station의 fixture 상대(`hbs_station::fixtures::publish`)를 쓴다.
 
 자료: `crates/hbstudio/src/fixtures/`, 다른 크레이트의 `fixtures`(`hbs_workspace::fixtures`의 계약 27 프로젝트·예제·제품 팩 자리, `hbs_view_source::fixtures::scenario`, `hbs_station::fixtures`, `hbs_runs::fixtures`), 저장소 `fixtures/s1/`~`fixtures/s10/`의 손 파일, 시험 폴더 안의 손 파일(`aic_f`·`aic_p`의 대본과 `lines.txt`, `crates/hbstudio/tests/fx_simmon/brk-replace.peer`, `crates/hbstudio/tests/fx_ui2c/refusals.peer`, `crates/hbstudio/tests/run/stop.script`, `crates/hbstudio/tests/run/stop.run.jsonl`, `crates/hbstudio/tests/run/close-record.cases`).

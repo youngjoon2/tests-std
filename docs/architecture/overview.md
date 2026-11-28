@@ -35,7 +35,8 @@ hbstudio 구조에서 모든 꾸러미가 지켜야 하는 것만 한 장에 적
 | IO | 파일, 프로세스, 프로토콜, 통신을 다룬다. gpui를 쓰지 않는다 | `hbs_rpc`, `hbs_wire`, `hbs_files`, `hbs_run_store`, `hbs_machine_store`, `hbs_link`, `hbs_engine_client`, `hbs_adapter`, `hbs_transport`, `hbs_agent`, `hbs_knowledge_mcp`, `hbs_control_mcp` |
 | 실행 파일(창 없음) | 엔진과 CLI, 시뮬레이터 호스트, 드라이버 | `hbs_cli`(`hbs.exe`), `hbs_simhost`(`hbs-sim.exe`), `hbs_driver_std`, `hbs_driver_gdb`, `hbs_driver_t32` |
 | 모델 | 화면이 쓰는 상태와 서비스. gpui를 쓰지만 그리지 않는다 | `hbs_workspace`, `hbs_station`, `hbs_runs`, `hbs_assist` |
-| UI | 그린다 | `hbs_ui`, `hbs_shell`, `hbs_view_*`, `hbstudio`(조립만) |
+| UI | 그린다 | `hbs_ui`, `hbs_shell`, `hbs_view_*` |
+| 실행 파일(앱 창) | 조립만. 모델과 UI를 묶어 창을 띄운다. gpui를 쓴다(`tools/policy/layers.json`의 `layer: exe`, `gpui: all`) | `hbstudio`(`hbstudio.exe`) |
 | 개발 전용 | 시험 도구. 제품에 들어가지 않는다 | `hbs_testkit` |
 
 지금 작업공간에 있는 것은 뿌리 `Cargo.toml`의 `members` 목록이다(51개). 위 표의 크레이트는 모두 들어왔다. 크레이트는 단계마다 계약과 함께 들어왔고, 7단계 뒤의 `hbs_control_mcp`도 계약 59와 함께 들어왔다([interfaces.md](interfaces.md)). 피벗 전 크레이트는 3단계 끝에 지웠고, 6단계가 셋(`hbs_agent`, `hbs_knowledge_mcp`, `hbs_view_conversation`)을 새 계약으로 가져왔다. `legacy\` 폴더는 7단계에 없어졌다(원천은 태그 `pre-pivot`).
@@ -98,7 +99,11 @@ Rust 코드는 Zed의 방식을 따른다([quality-rules.md](quality-rules.md) 1
 | 문서 | 내용 |
 |---|---|
 | [설계](../design/11-modules.md) | 크레이트별 책임, 의존 규칙의 이유, Rust 방식 |
+| [runtime.md](runtime.md) | 실행 구조: 프로세스와 띄우는 자리, 통로, 스레드, 주요 흐름, 디스크 위의 상태, 빌드와 설치 배치, 시계 |
+| [code-map/README.md](code-map/README.md) | 코드 지도의 색인: 뿌리 폴더, 크레이트 51개의 표, 기능에서 코드로, 고치는 법. 크레이트마다의 파일 지도는 [pure.md](code-map/pure.md), [io.md](code-map/io.md), [app.md](code-map/app.md) |
 | [interfaces.md](interfaces.md) | 단계마다 먼저 병합하는 계약의 목록과 상태 |
 | [quality-rules.md](quality-rules.md) | 규칙 목록과 확인 방법 |
 | [dependencies.md](dependencies.md) | 허용 의존성과 요청 절차 |
 | [requirements.md](../spec/requirements.md), [ux.md](../spec/ux.md), [glossary.md](../spec/glossary.md) | 요구, 화면 기준, 용어 |
+| [functional-spec.md](../spec/functional-spec.md) | 기능 사양서: 구현된 기능마다 입구, 규칙과 한계, 검증 수준, 크레이트 |
+| [handover.md](../process/handover.md) | 이어받기 안내: 지금 상태, 열린 일, 처음 할 일 |

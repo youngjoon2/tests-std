@@ -46,7 +46,7 @@ main `20eff48` 기준. 이 파일의 개수(파일 수, 줄 수)는 모두 그 �
 | 남이 띄운 프로세스 끝내기(`hbs_rpc::end_recorded`) | `hbs_cli`의 다음 시작만 | `api` 규칙 `end-recorded-cli-only` |
 | 창을 앞으로 가져오기, 입력 합성 | 없음 | `api` 규칙 `no-window-control`. `hbs_cli`의 `Win32_UI_WindowsAndMessaging`은 전원 알림용이다 |
 
-`hbs_knowledge_mcp`과 `hbs_control_mcp`은 띄우는 API를 쓰지 않는다(`api` 규칙 `knowledge`, `control-mcp`). 두 서버는 `hbs_rpc`의 서버 루프와 메시지 읽기만 쓴다.
+`hbs_knowledge_mcp`과 `hbs_control_mcp`은 띄우는 API를 쓰지 않는다(`api` 규칙 `knowledge`, `control-mcp`). 두 서버는 `hbs_rpc`의 서버 루프(`serve_stdio`)를 쓰지 않는다. 자기 줄 고리에서 `hbs_rpc`의 메시지 읽기(`Message`, 조작 서버는 `object_fields`도)와 줄 한도 `MAX_LINE_BYTES`만 쓴다.
 
 ### 전송 필드 이름의 자리 (DR-5)
 
@@ -54,7 +54,7 @@ main `20eff48` 기준. 이 파일의 개수(파일 수, 줄 수)는 모두 그 �
 - gate의 `scans` 단계가 `hbs_wire` 밖의 모든 `.rs` 파일에서 문자열 글자를 훑는다. 목록은 `tools/policy/wire-fields.txt`(흔한 낱말이 아닌 이름)와 `tools/policy/wire-keys.txt`(JSON 키로 쓴 이름만)이다. 목록의 내용은 그 파일에 있고 여기에 옮기지 않는다. 규칙은 [tools/README.md](../../../tools/README.md)의 "Scans"다.
 - `wire-keys.txt`는 `except hbs_rpc` 한 줄로 `hbs_rpc`를 뺀다. JSON-RPC 봉투와 MCP 필드(`id`, `code`, `message` 같은 것)는 `hbs_rpc`의 어휘다.
 - 기준 대화록과 기록은 명세에서 손으로 쓴 데이터 파일이다(`fixtures/`). 데이터 파일은 훑지 않는다. `hbs_testkit`의 재생 상대는 코덱 없이 원문 줄로 답하고, `reach` 규칙이 `hbs_testkit` → `hbs_wire`를 막는다.
-- 새 멤버 이름을 더하는 일은 계약 꾸러미의 일이고, 두 목록(`tools/` 아래, 보호 경로)은 주도 세션이 고친다.
+- 새 멤버 이름을 더하는 일은 계약 꾸러미의 일이다. 두 목록(`tools/` 아래, 보호 경로)은 그 꾸러미가 범위 파일의 `protected` 줄로 채우고([lead.md](../../process/lead.md) 4절), 주도 세션이 병합 몫의 직접 커밋으로 조정하기도 한다.
 
 ### 의존 그림
 
@@ -123,7 +123,7 @@ flowchart LR
   cmcp --> wire
 ```
 
-이 계층 밖에서 이 계층을 쓰는 것: 모델 크레이트 `hbs_workspace`(`hbs_wire`, `hbs_files`, `hbs_machine_store`), `hbs_station`(`hbs_wire`, `hbs_engine_client`), `hbs_runs`(`hbs_engine_client`, `hbs_run_store`), `hbs_assist`(`hbs_wire`, `hbs_files`, `hbs_agent`, `hbs_control_mcp`). 절은 [app.md](app.md#hbs_workspace)에 있다.
+이 계층 밖에서 이 계층을 쓰는 것: 모델 크레이트 `hbs_workspace`(`hbs_wire`, `hbs_files`, `hbs_machine_store`), `hbs_station`(`hbs_engine_client`), `hbs_runs`(`hbs_engine_client`, `hbs_run_store`), `hbs_assist`(`hbs_wire`, `hbs_files`, `hbs_agent`, `hbs_control_mcp`). 절은 [app.md](app.md#hbs_workspace)에 있다.
 
 ### 한눈 표
 
@@ -617,7 +617,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | 책임(설계 11장) | 조회 전용 지식 통로 |
 | `src` | 5 파일, 453줄 |
 
-**의존.** 순수: [hbs_text](pure.md#hbs_text), [hbs_schema](pure.md#hbs_schema), [hbs_plan](pure.md#hbs_plan), [hbs_script](pure.md#hbs_script). IO: `hbs_files`(다이제스트만), `hbs_wire`, `hbs_rpc`(서버 루프의 줄 한도만). 외부: `serde_json`. 쓰는 크레이트는 없다. 앱의 시험(`hbstudio`)이 실행 파일을 쓴다(`testBins.map`).
+**의존.** 순수: [hbs_text](pure.md#hbs_text), [hbs_schema](pure.md#hbs_schema), [hbs_plan](pure.md#hbs_plan), [hbs_script](pure.md#hbs_script). IO: `hbs_files`(다이제스트만), `hbs_wire`, `hbs_rpc`(메시지 읽기와 줄 한도 `MAX_LINE_BYTES`만). 외부: `serde_json`. 쓰는 크레이트는 없다. 앱의 시험(`hbstudio`)이 실행 파일을 쓴다(`testBins.map`).
 
 **바이너리.**
 
@@ -1055,7 +1055,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 | `types/raw.type.toml` | `raw@1` |
 
 - **읽는 곳.** 제품: `hbs_files::load_registry`(제품 자리의 팩마다 `hbs_files::product_state`로 상태를 매긴다), 그 위의 `hbs.exe`와 앱. 시험: `hbs_catalog`의 fixture(`TEXT_STD_SUPPLY` 같은 바이트), `hbs_files`의 `tests/std_pack_files`, `tests/product_check`, `tests/registry_load`, `hbs_driver_std`의 시험.
-- **고칠 때.** 한 바이트라도 바꾸면 팩 다이제스트가 바뀐다. 그래서 `hbs_files`의 `PRODUCT_PACK_TABLE`(`src/product.rs`), `fixtures/s2/digests/std.txt`와 `registry.txt`, 그 다이제스트를 인용하는 기록과 대화록이 함께 바뀐다. 개정의 선례는 [hbs_catalog.md](../../interfaces/hbs_catalog.md) 17.4~17.6절이고 재발행의 방법은 [fixtures/README.md](../../../fixtures/README.md)의 2단계 절 "규칙에 덧붙임" 7이다. 계약 변경 꾸러미의 일이다.
+- **고칠 때.** 한 바이트라도 바꾸면 팩 다이제스트가 바뀐다. 그래서 `hbs_files`의 `PRODUCT_PACK_TABLE`(`src/product.rs`), 지금 std의 손 다이제스트 `fixtures/s7/csv/std.digests`, 그 다이제스트를 인용하는 기록과 대화록이 함께 바뀐다(`fixtures/s2/digests/`의 `std.txt`와 `registry.txt`는 얼린 std 0.3.0을 인용하는 2·3단계 기준이다, [fixtures/README.md](../../../fixtures/README.md)). 개정의 선례는 [hbs_catalog.md](../../interfaces/hbs_catalog.md) 17.4~17.6절이고 재발행의 방법은 [fixtures/README.md](../../../fixtures/README.md)의 2단계 절 "규칙에 덧붙임" 7이다. 계약 변경 꾸러미의 일이다.
 - 옛 std의 얼린 사본이 둘 있다: `fixtures/s1/types/supply.type.toml`(1단계 바이트)과 `fixtures/s4/frozen-product/packs/std/`(`hbs_files::fixtures::frozen_product_place()`).
 
 ### templates

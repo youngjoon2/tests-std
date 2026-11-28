@@ -138,19 +138,21 @@ cargo를 도는 일은 모든 worktree를 합쳐 둘까지다. gate의 cargo 단
 임시로 cargo를 돌릴 때:
 
 ```powershell
-.\tools\cargo.ps1 test -p hbs_text
-.\tools\cargo.ps1 clippy -p hbs_text --all-targets '--' -D warnings
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\cargo.ps1 test -p hbs_text -- --nocapture
+.\tools\cargo.ps1 test -p hbs_text --all-features
+.\tools\cargo.ps1 clippy -p hbs_text --all-targets --all-features '--' -D warnings
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\cargo.ps1 test -p hbs_text --all-features -- --nocapture
 .\tools\cargo.ps1 clean
 ```
 
 PowerShell 프롬프트에서 스크립트를 부르면 PowerShell이 따옴표 없는 `--`를 지운다. 그래서 `'--'`로 쓴다. `powershell -File`로 부르면 그대로 간다.
 
+시험과 `clippy --all-targets`에는 gate처럼 `--all-features`를 붙인다. 없으면 열일곱 크레이트의 시험 대상이 `compile_error!`로 멈춘다(목록은 [tools/README.md](../../tools/README.md)의 Commands).
+
 `cmd.exe`에서는 `--`를 그대로 쓴다. cmd.exe가 특별히 읽는 글자(`& | < > ^`)가 든 인자는 따옴표로 묶는다.
 
 ```bat
 tools\cargo.cmd test -p hbs_text --all-features
-tools\cargo.cmd clippy -p hbs_text --all-targets -- -D warnings
+tools\cargo.cmd clippy -p hbs_text --all-targets --all-features -- -D warnings
 tools\cargo.cmd clean
 ```
 

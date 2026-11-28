@@ -12,8 +12,8 @@ hbstudio의 문서를 폴더마다 안내합니다: 무엇이 들었는지, 누�
 |---|---|---|
 | **사용자**(앱을 쓰는 사람) | [사용 설명서](manual/README.md)의 [처음 띄우기와 화면 언어](manual/README.md#처음-띄우기와-화면-언어), 그다음 [빠른 시작](manual/README.md#빠른-시작) | 하려는 일의 장, [상태 낱말](manual/README.md#상태-낱말), [문제 해결](manual/README.md#문제-해결), [지금 판의 한계](manual/README.md#지금-판의-한계) |
 | **테스트 작성자** | 설명서의 [명령을 치지 않고 쓰기](manual/README.md#명령을-치지-않고-쓰기), [DUT 프로필과 상속](manual/README.md#dut-프로필과-상속), [멀티 프로필로 보드 계열 짜기](manual/README.md#멀티-프로필로-보드-계열-짜기), [판정 읽는 법](manual/README.md#판정-읽는-법), [명령줄과 종료 코드](manual/README.md#명령줄과-종료-코드) | [설계 6장](design/06-script-format.md)(`.hbt` 형식), [14장](design/14-example.md)(전체 예제), [용어집](spec/glossary.md), 따라 하기 [scenario-and-export.md](spec/scenario-and-export.md) |
-| **기여자** | [design/README.md](design/README.md), 그다음 설계 [0](design/00-conclusion-and-decisions.md), [1](design/01-product-and-principles.md), [2](design/02-domain-model.md)장 | [architecture/overview.md](architecture/overview.md), [architecture/quality-rules.md](architecture/quality-rules.md), 접점 등록부 [architecture/interfaces.md](architecture/interfaces.md), [process/workflow.md](process/workflow.md), [tools/README.md](../tools/README.md) |
-| **에이전트**(구현, 검토) | [AGENTS.md](../AGENTS.md)와 꾸러미의 `brief.md`: 둘이 역할 문서 전부입니다 | 지시가 필독으로 적은 문서. [CLAUDE.md](../CLAUDE.md)는 주도 세션만의 것입니다 |
+| **기여자** | [process/handover.md](process/handover.md)(끝난 것과 열린 것, 처음 할 명령), [design/README.md](design/README.md), 그다음 설계 [0](design/00-conclusion-and-decisions.md), [1](design/01-product-and-principles.md), [2](design/02-domain-model.md)장 | [architecture/overview.md](architecture/overview.md), 코드 지도 [architecture/code-map/README.md](architecture/code-map/README.md), [architecture/runtime.md](architecture/runtime.md), [spec/functional-spec.md](spec/functional-spec.md), [architecture/quality-rules.md](architecture/quality-rules.md), 접점 등록부 [architecture/interfaces.md](architecture/interfaces.md), [process/workflow.md](process/workflow.md), [tools/README.md](../tools/README.md) |
+| **에이전트**(구현, 검토) | [AGENTS.md](../AGENTS.md)와 꾸러미의 `brief.md`: 둘이 역할 문서 전부입니다 | 지시가 필독으로 적은 문서, 그리고 코드가 어디 있는지는 코드 지도 [architecture/code-map/README.md](architecture/code-map/README.md). 누가 무엇을 먼저 읽는지는 [process/handover.md](process/handover.md)에 있습니다. [CLAUDE.md](../CLAUDE.md)는 주도 세션만의 것입니다 |
 
 ## 폴더 일곱
 
@@ -22,10 +22,10 @@ hbstudio의 문서를 폴더마다 안내합니다: 무엇이 들었는지, 누�
 | [`manual/`](#manual-사용-설명서) | 사용 설명서 | 사용자, 테스트 작성자 | [manual/README.md](manual/README.md) |
 | [`design/`](#design-규범-설계) | 구현이 따르는 설계 | 기여자, 에이전트 | [design/README.md](design/README.md) |
 | [`adr/`](#adr-결정-기록) | 결정 기록과 그 이유 | 왜 그런지 묻는 누구나 | [adr/README.md](adr/README.md) |
-| [`spec/`](#spec-요구와-화면-기준) | 요구, 수용 체크리스트, 화면 기준, 낱말 | 기여자, 검토자. 낱말은 테스트 작성자도 | [spec/requirements.md](spec/requirements.md) |
-| [`architecture/`](#architecture-계층-규칙-계약) | 계층, 규칙, 허용 의존성, 접점 등록부 | 기여자, 에이전트 | [architecture/overview.md](architecture/overview.md) |
+| [`spec/`](#spec-요구와-화면-기준) | 요구, 수용 체크리스트, 화면 기준, 낱말, 기능 사양서 | 기여자, 검토자. 낱말은 테스트 작성자도 | [spec/requirements.md](spec/requirements.md) |
+| [`architecture/`](#architecture-계층-규칙-계약) | 계층, 규칙, 허용 의존성, 접점 등록부, 실행 구조, 코드 지도 | 기여자, 에이전트 | [architecture/overview.md](architecture/overview.md) |
 | [`interfaces/`](#interfaces-계약) | 크레이트 사이의 계약 문서 | 크레이트를 맡은 기여자와 에이전트 | [architecture/interfaces.md](architecture/interfaces.md) |
-| [`process/`](#process-일하는-방식) | 꾸러미의 흐름, 주도 세션, 이 PC | 기여자, 주도 세션 | [process/workflow.md](process/workflow.md) |
+| [`process/`](#process-일하는-방식) | 이어받기, 꾸러미의 흐름, 주도 세션, 이 PC | 기여자, 주도 세션 | [process/workflow.md](process/workflow.md) |
 
 [`assets/`](assets)에는 README 파일의 그림(로고)이 있습니다.
 
@@ -58,7 +58,7 @@ hbstudio의 문서를 폴더마다 안내합니다: 무엇이 들었는지, 누�
 ### `adr/`: 결정 기록
 
 - **읽는 사람:** 무언가가 왜 지금 모양인지 알고 싶은 누구나.
-- **든 것:** 2026-11-19의 범용 벤치 스튜디오 전환([ADR 0016](adr/0016-generic-bench-studio-pivot.md))부터의 기록 0016~0045입니다. 그 전의 기록 0001~0015는 git 태그 `pre-pivot`에 있습니다.
+- **든 것:** 2026-11-19의 범용 벤치 스튜디오 전환([ADR 0016](adr/0016-generic-bench-studio-pivot.md))부터의 기록 0016~0046입니다. 그 전의 기록 0001~0015는 git 태그 `pre-pivot`에 있습니다.
 - **시작할 곳:** 색인 [adr/README.md](adr/README.md). 기록마다 요약, 결정자, 날짜, 상태가 있습니다.
 
 ### `spec/`: 요구와 화면 기준
@@ -72,6 +72,7 @@ hbstudio의 문서를 폴더마다 안내합니다: 무엇이 들었는지, 누�
 | [glossary.md](spec/glossary.md) | 낱말: 한국어 낱말, 영어 식별자, 한 줄 뜻, 설계의 장 |
 | [scenario-and-export.md](spec/scenario-and-export.md) | 시나리오를 쓰는 데서 내보낸 기록을 CI에서 읽는 데까지의 짧은 따라 하기 |
 | [zed-reference.md](spec/zed-reference.md) | Zed가 하는 일과 공개 출처: 결정 D5의 근거 |
+| [functional-spec.md](spec/functional-spec.md) | 기능 사양서: 구현된 기능마다(`FS-<영역>-<번호>`) 입구, 규칙과 한계, 검증 수준, 크레이트. 명령줄·파일 형식·설정·화면의 참조 표, 없는 것과 한계 |
 
 - **시작할 곳:** [requirements.md](spec/requirements.md). 화면의 낱말은 [ux.md](spec/ux.md) 3절.
 
@@ -85,8 +86,11 @@ hbstudio의 문서를 폴더마다 안내합니다: 무엇이 들었는지, 누�
 | [quality-rules.md](architecture/quality-rules.md) | 모든 변경이 지키고 검토가 인용하는, ID가 붙은 규칙 |
 | [dependencies.md](architecture/dependencies.md) | 쓸 수 있는 외부 크레이트, 라이선스, git 출처, 기각한 것 |
 | [interfaces.md](architecture/interfaces.md) | 접점 등록부: 계약마다 번호, 크레이트, 문서, 상태, 그리고 프로토콜 묶음마다 동결한 때 |
+| [runtime.md](architecture/runtime.md) | 실행 구조: 프로세스와 띄우는 자리, 통로, 스레드, 주요 흐름, 디스크 위의 상태, 빌드와 설치 배치, 시계 |
+| [code-map/README.md](architecture/code-map/README.md) | 코드 지도의 색인: 뿌리 폴더, 크레이트 51개, 기능에서 코드로, 자주 하는 변경을 고치는 법 |
+| [code-map/pure.md](architecture/code-map/pure.md), [io.md](architecture/code-map/io.md), [app.md](architecture/code-map/app.md) | 크레이트마다 파일별 코드 지도: 순수 크레이트, IO 크레이트·창 없는 실행 파일·시험 도구·데이터 폴더, 모델·UI·조립 |
 
-- **시작할 곳:** [overview.md](architecture/overview.md).
+- **시작할 곳:** [overview.md](architecture/overview.md), 그다음 [code-map/README.md](architecture/code-map/README.md).
 
 ### `interfaces/`: 계약
 
@@ -104,8 +108,9 @@ hbstudio의 문서를 폴더마다 안내합니다: 무엇이 들었는지, 누�
 | [workflow.md](process/workflow.md) | 꾸러미가 지시에서 병합까지 가는 길, 파일 형식(`brief.md`, `scope.txt`, `report.md`, `review.md`, `fix.md`), gate |
 | [lead.md](process/lead.md) | 주도 세션의 절차 |
 | [setup.md](process/setup.md) | 개발 PC: 배치, 저장소 밖의 상태, 툴체인, 커밋 hook, 빌드 자리, 꾸러미 worktree, 명령 프롬프트만 있는 PC |
+| [handover.md](process/handover.md) | 저장소 이어받기: 누가 무엇을 먼저 읽는지, 기준 커밋의 상태와 그 근거, 열린 일, 처음 할 명령 |
 
-- **시작할 곳:** [workflow.md](process/workflow.md).
+- **시작할 곳:** 이어받을 때는 [handover.md](process/handover.md), 그 밖에는 [workflow.md](process/workflow.md).
 - **고치는 사람:** 주도 세션입니다. 에이전트에게 `docs/process/`, `docs/design/`, `docs/adr/`는 보호 경로입니다([AGENTS.md](../AGENTS.md) 7절).
 
 ## `docs/` 밖

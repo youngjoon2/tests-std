@@ -1,6 +1,6 @@
 # hbstudio 에이전트 지침
 
-Instruction-Rev: 18
+Instruction-Rev: 19
 
 구현 에이전트와 검토 에이전트에게는 이 파일과 꾸러미의 지시(`brief.md`)가 역할 문서 전부다. 고치는 것은 주도 세션뿐이다.
 
@@ -61,13 +61,14 @@ Instruction-Rev: 18
 | IO: gpui 없음 | rpc, wire, files, run_store, machine_store, link, engine_client, adapter, transport, agent, knowledge_mcp, control_mcp |
 | 실행 파일: 창 없음 | cli(`hbs.exe`), simhost(`hbs-sim.exe`), driver_std, driver_gdb, driver_t32 |
 | 모델: gpui를 쓰되 그리지 않음 | workspace, station, runs, assist |
-| UI | ui, shell, view_*, `hbstudio`(조립만) |
+| UI | ui, shell, view_* |
+| 실행 파일: 앱 창(gpui를 씀) | `hbstudio`(`hbstudio.exe`, 조립만) |
 | 개발 전용: dev 의존으로만 | testkit |
 
 gate가 `tools/policy/layers.json`으로 검사한다.
 
 1. 순수의 순서는 text → schema → script, catalog, bench → plan → record, engine, sim, debug다. script는 catalog와 plan에 의존하지 않는다. 금지 API는 시험 코드에도 적용된다(`tools/README.md`).
-2. gpui는 모델과 UI에만 나온다. 뷰는 ui, 모델, 순수 크레이트에만 의존한다. ui는 다른 `hbs_*`를 모른다.
+2. gpui는 모델과 UI에만 나온다(조립 `hbstudio`도 쓴다. `layers.json`의 `layer: exe`, `gpui: all`). 뷰는 ui, 모델, 순수 크레이트에만 의존한다. ui는 다른 `hbs_*`를 모른다.
 3. 프로세스는 rpc만 띄운다(시험은 testkit의 한도 있는 감독기로). 장비 통신은 transport에만 있고 드라이버만 링크한다.
 4. link는 cli만 링크한다. 모델은 engine_client로만 엔진에 닿는다.
 5. 전송 필드 이름은 wire에만 있다. 기준 대화록은 명세에서 손으로 쓴다.
@@ -79,7 +80,7 @@ gate가 `tools/policy/layers.json`으로 검사한다.
 
 - Windows 11, Windows PowerShell 5.1(`&&`, `||`, 삼항 연산자 없음). `.ps1`은 ASCII로만 쓴다.
 - 새 셸에서는 먼저 자기 worktree 안에서 `.\ops\env.ps1`을 실행한다(셸 상태가 남지 않는 도구에서는 같은 호출 안에서). Rust 1.98.1 MSVC인지 확인한다. 실패하면 고치지 말고 보고한다. 툴체인을 설치하거나 지우지 않는다.
-- cargo는 토큰 스크립트로만 돌린다: `.\tools\cargo.ps1 test -p <크레이트>`. 빌드 자리는 모든 worktree에 둘, 작업 수는 2다. `-j`를 바꾸지 않는다. 자리를 기다리는 것은 정상이다. 드라이브 여유가 30 GB 아래면 `REFUSED`이고 그때는 보고한다. 프롬프트에서는 구분자를 `'--'`로 쓴다.
+- cargo는 토큰 스크립트로만 돌린다: `.\tools\cargo.ps1 test -p <크레이트> --all-features`. 시험과 `clippy --all-targets`는 gate처럼 `--all-features`를 붙인다. 기능 `fixtures` 없이는 열일곱 크레이트의 시험 대상이 `compile_error!`로 멈추고(text, schema, script, catalog, bench, plan, engine, record, workspace, ui, shell, view_source, view_steps, view_command, view_problems, view_diagram, `hbstudio`), 다른 크레이트의 `fixtures` 시험(runs, view_bench의 `approval`, link의 적합성 두 무리 같은 것)은 말없이 빠진다(`tools/README.md`의 Commands). 빌드 자리는 모든 worktree에 둘, 작업 수는 2다. `-j`를 바꾸지 않는다. 자리를 기다리는 것은 정상이다. 드라이브 여유가 30 GB 아래면 `REFUSED`이고 그때는 보고한다. 프롬프트에서는 구분자를 `'--'`로 쓴다.
 - cargo와 gate는 자기 worktree에서만, 한 번에 하나만, Git Bash를 거치지 않고 PowerShell에서 직접 돌린다.
 - 생성물(빌드 산출물, 내려받은 것, 실행 기록, 임시 파일)은 전부 자기 worktree의 `target\` 아래에 둔다.
 - PowerShell을 못 쓰는 PC에서는 `cmd.exe`로 `ops\setup.cmd`(필요조건 확인과 준비), `ops\env.cmd`, `tools\cargo.cmd`를 쓴다. 되는 것은 준비, 빌드, 시험, 실행이다. gate, 자체 시험, `ops\worktree.ps1`과 꾸러미 절차는 이 PC에서 PowerShell로 한다(`docs\process\setup.md` 11절).
@@ -181,7 +182,7 @@ F1 [차단|주요|경미] 위치. 어긴 요구.
 ## 13. 문서 색인
 
 - `docs/design/`, `docs/adr/`: 설계, 결정 기록
-- `docs/spec/`: 요구, 화면 기준과 상태 낱말, 용어, Zed 기준 참고서
-- `docs/architecture/`, `docs/interfaces/`: 계층과 불변식, 품질 규칙, 허용 의존성, 계약
-- `docs/process/`: `workflow.md`(꾸러미, 파일 형식, gate), `lead.md`(주도 세션), `setup.md`(이 PC)
+- `docs/spec/`: 요구, 화면 기준과 상태 낱말, 용어, Zed 기준 참고서, `functional-spec.md`(기능 사양서: 구현된 기능마다 입구, 규칙과 한계, 검증 수준, 크레이트)
+- `docs/architecture/`, `docs/interfaces/`: 계층과 불변식, 품질 규칙, 허용 의존성, 계약, `runtime.md`(실행 구조: 프로세스, 통로, 스레드, 흐름, 디스크 위의 상태), `code-map/`(코드 지도: 색인 `README.md`의 뿌리 폴더·크레이트 표·기능에서 코드로·고치는 법, 크레이트마다의 파일 지도 `pure.md`, `io.md`, `app.md`)
+- `docs/process/`: `handover.md`(이어받기: 지금 상태, 열린 일, 처음 할 일), `workflow.md`(꾸러미, 파일 형식, gate), `lead.md`(주도 세션), `setup.md`(이 PC)
 - `tools/README.md`: gate, 범위 파일, 빌드 토큰, 정책

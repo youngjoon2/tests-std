@@ -41,9 +41,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
 
 # Ad-hoc cargo. From a PowerShell prompt quote the separator: PowerShell drops a bare -- before a
 # script sees it (through powershell -File it arrives unchanged).
-.\tools\cargo.ps1 test -p hbs_text
-.\tools\cargo.ps1 clippy -p hbs_text --all-targets '--' -D warnings
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\cargo.ps1 test -p hbs_text -- --nocapture
+.\tools\cargo.ps1 test -p hbs_text --all-features
+.\tools\cargo.ps1 clippy -p hbs_text --all-targets --all-features '--' -D warnings
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\cargo.ps1 test -p hbs_text --all-features -- --nocapture
 ```
 
 The same from cmd.exe (a bare `--` arrives unchanged there):
@@ -51,8 +51,18 @@ The same from cmd.exe (a bare `--` arrives unchanged there):
 ```bat
 ops\env.cmd
 tools\cargo.cmd test -p hbs_text --all-features
-tools\cargo.cmd clippy -p hbs_text --all-targets -- -D warnings
+tools\cargo.cmd clippy -p hbs_text --all-targets --all-features -- -D warnings
 ```
+
+Run tests and `clippy --all-targets` with `--all-features`, as the gate's `clippy` and `tests` stages
+do. Without the feature `fixtures`, the integration test target of seventeen crates stops at a
+`compile_error!` that says so: `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`,
+`hbs_plan`, `hbs_engine`, `hbs_record`, `hbs_workspace`, `hbs_ui`, `hbs_shell`, `hbs_view_source`,
+`hbs_view_steps`, `hbs_view_command`, `hbs_view_problems`, `hbs_view_diagram` and `hbstudio` (the
+first lines of `crates\<name>\tests\<name>.rs`). In other crates with a `fixtures` feature, the tests
+that use it sit behind `#[cfg(feature = "fixtures")]` and are left out without a word (for example
+in `hbs_runs`, the `approval` tests of `hbs_view_bench`, and the `hbs_link` modules
+`conformance_judgment` and `conformance_process`). `--all-features` runs what the gate runs.
 
 The last gate line is `[gate] PASS (<mode>: <stages>)` or `[gate] FAIL [<stage>]: <reason>`; the exit code
 is 0 or 1. Details of a failure are the `[gate]   ...` lines just above it. In those lines and in the
@@ -234,7 +244,7 @@ All scope errors are listed together; the gate stops in `inputs` before any buil
 
 ## Layer policy (`policy\layers.json`)
 
-Source: design chapter 11 (crate table and the seven dependency rules). Every planned crate is listed with
+Source: design chapter 11 (crate table and the eight dependency rules). Every planned crate is listed with
 its layer: `pure`, `io`, `model`, `ui`, `exe` or `dev`. A workspace crate missing from the file fails the
 gate; the gate prints how many crates it checked.
 

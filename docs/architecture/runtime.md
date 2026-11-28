@@ -2,7 +2,7 @@
 
 main `20eff48` 기준.
 
-지금 트리가 실제로 도는 방식을 한데 적은 지도다: 떠 있는 프로세스와 그것을 띄우는 자리(1절), 프로세스 사이의 통로(2절), 프로세스마다의 스레드(3절), 사용자의 동작 하나가 지나는 크레이트(4절), 디스크에 남는 상태(5절), 빌드와 설치 배치(6절), 시계(7절). 규범이 아니다. 지켜야 할 규칙은 [overview.md](overview.md)의 DR-1~DR-8과 I1~I15이고, 뜻과 이유는 [설계](../design/README.md)와 계약 문서(`docs/interfaces/`)에 있다. 여기서는 그 절로 링크하고, 코드가 규칙을 어디서 지키는지만 번호로 가리킨다. 크레이트 안의 파일마다의 지도는 [code-map/pure.md](code-map/pure.md), [code-map/io.md](code-map/io.md), [code-map/app.md](code-map/app.md)다. 세 파일은 같은 때 다른 꾸러미가 쓰므로 이 판에서는 링크가 아직 닿지 않을 수 있다.
+지금 트리가 실제로 도는 방식을 한데 적은 지도다: 떠 있는 프로세스와 그것을 띄우는 자리(1절), 프로세스 사이의 통로(2절), 프로세스마다의 스레드(3절), 사용자의 동작 하나가 지나는 크레이트(4절), 디스크에 남는 상태(5절), 빌드와 설치 배치(6절), 시계(7절). 규범이 아니다. 지켜야 할 규칙은 [overview.md](overview.md)의 DR-1~DR-8과 I1~I15이고, 뜻과 이유는 [설계](../design/README.md)와 계약 문서(`docs/interfaces/`)에 있다. 여기서는 그 절로 링크하고, 코드가 규칙을 어디서 지키는지만 번호로 가리킨다. 크레이트 안의 파일마다의 지도는 [code-map/pure.md](code-map/pure.md), [code-map/io.md](code-map/io.md), [code-map/app.md](code-map/app.md)이고, 그 색인은 [code-map/README.md](code-map/README.md)다.
 
 파일 경로는 크레이트 폴더에서의 상대 경로다(`hbs_cli`의 `src/run.rs`는 `crates/hbs_cli/src/run.rs`). 처음 읽는 사람은 1절과 2절을 읽고, 고칠 동작의 흐름(4절)과 그 흐름이 링크한 계약으로 간다.
 
@@ -28,7 +28,7 @@ flowchart TD
 ```
 
 - 앱은 장비에 닿지 않는다. 장비에 바이트를 보내는 것은 드라이버 프로세스뿐이고, 장비 통신 크레이트 `hbs_transport`는 드라이버만 링크한다(DR-3).
-- 프로세스를 띄우는 코드는 `hbs_rpc` 하나다(DR-3). 아래의 "띄우는 쪽"은 `hbs_rpc::connect`나 `hbs_rpc::connect_device`에 `LaunchSpec`을 주는 자리다. `LaunchSpec`은 실행 파일의 절대 경로, argv, cwd, 환경(`Environment`), 종료 정책(`Termination`)을 모두 요구하고 기본값이 없다. PATH 탐색, 셸 문자열, `.cmd`는 없다([hbs_rpc.md](../interfaces/hbs_rpc.md)).
+- 제품의 프로세스를 띄우는 코드는 `hbs_rpc` 하나다(DR-3). 시험에서는 `hbs_testkit`의 감독기도 띄운다. 아래의 "띄우는 쪽"은 `hbs_rpc::connect`나 `hbs_rpc::connect_device`에 `LaunchSpec`을 주는 자리다. `LaunchSpec`은 실행 파일의 절대 경로, argv, cwd, 환경(`Environment`), 종료 정책(`Termination`)을 모두 요구하고 기본값이 없다. PATH 탐색, 셸 문자열, `.cmd`는 없다([hbs_rpc.md](../interfaces/hbs_rpc.md)).
 - 종료 정책은 셋이다(`hbs_rpc` `src/process.rs`의 `Termination`). `Cooperative`는 stdin을 닫고 기다리기만 한다. `OwnedTree`는 강제로 끝낼 수 있는 프로세스 트리다. `SafeOnEof`는 연결의 Job 안에 두되 닫혀도 죽이지 않는다: 연결을 잃은 자식은 stdin EOF를 보고 저장한 안전 계획을 한 뒤 스스로 끝난다(I8, [hbs_rpc.md 「SafeOnEof와 장비 연결의 넓힘」](../interfaces/hbs_rpc.md#safeoneof와-장비-연결의-넓힘-계약-31과-단위-33a)).
 - 앱은 지식 서버와 조작 서버를 띄우지 않는다. 앱이 ACP `session/new`의 `mcpServers`에 그 실행 줄을 적고, 에이전트가 띄운다.
 
@@ -191,7 +191,7 @@ flowchart TD
 
 1. 실행 패널(`hbs_view_run` `src/launch.rs`)의 시작. 실행은 저장된 파일로만 한다(I9). 입력은 `hbs_workspace` `src/run_inputs.rs`가 지금 분석 세대의 저장된 파일로 짓는다: 경로, 파일마다의 `sha256`, 실행 입력 다이제스트, 실행 폴더의 부모(`hbs_files::run_folder_place`, `<프로젝트>\.hbstudio\runs`).
 2. 엔진 세션이 준비되지 않았으면 `hbs_station`의 `Station::start_session`이 엔진을 띄우고 악수한다(1.2). 심장박동이 시작된다.
-3. `hbs_runs` `src/control.rs`의 `Runs::start` → `EngineControl::start` → `run.start`.
+3. `hbs_view_run` `src/launch.rs`의 `Launch` → `hbs_runs` `src/control.rs`의 `Runs::start_with` → `EngineControl::start` → `run.start`.
 4. 엔진: 제어 소유자가 `hbs-run` 스레드를 띄운다. `hbs_cli` `src/run.rs`의 `run_observed`가 적재기로 같은 파일을 다시 읽고 다이제스트를 견준다(다르면 `NotStarted`의 `digest_mismatch`이고 실행 폴더가 없다). 계획을 짓고(`hbs_plan`), 실행 폴더(`hbs_run_store::create_run`), 입력 사본(`RunStore::store_input`), 기록 머리를 쓴다. 폴더가 생겼으면 `Started`로 답한다. 계획이 사전 점검에서 거부되면(쌍둥이가 없는 역할, `host_only`가 아닌 코드 명령 같은 것) 그 거부를 기록에 적고 시뮬레이터를 띄우지 않으며, 종료 2의 `run.finished`가 온다.
 5. `hbs_cli` `src/session.rs`가 `hbs-sim.exe`를 띄우고(`hbs_link`의 `session::Link`) `initialize`, 역할마다 `device.open`을 보낸다. 엔진 상태 기계(`hbs_engine` `src/engine.rs`의 `handle`)가 낸 효과마다 교환 하나다. 호출은 가드를 지난다(I12). 기다림은 `sim.advance`로 가상 시간을 옮긴다. 기록 줄은 `RunStore::append`가 쓴다.
 6. 진행은 `run.progress`로 온다(credit 하나에 하나) → `hbs_runs` → 실행 패널. 판정은 싣지 않는다.
@@ -219,8 +219,8 @@ flowchart TD
 
 ### 4.6 디버그 세션
 
-1. 중단점: `hbs_workspace` `src/breakpoints.rs`가 문서마다 쥔다(`hbs_debug`의 `Breakpoints`). 실행 패널의 목록은 `hbs_view_run` `src/breakpoints.rs`다.
-2. 시작: 디버그 키 → `hbs_runs` `Runs::start_debug` → `EngineControl::start_debug`(`run.debug_start`. 안의 `start`는 `run.start`와 같은 몸) → 엔진의 실행 작업자, 디버그 다리(`hbs_cli` `src/run_bridge/debug.rs`).
+1. 중단점: `hbs_workspace` `src/documents.rs`의 `Documents`가 문서마다 쥔다(`hbs_debug`의 `Breakpoints`). 엔진 위치로 푸는 것은 `src/breakpoints.rs`다. 실행 패널의 목록은 `hbs_view_run` `src/breakpoints.rs`다.
+2. 시작: `hbs_view_run`의 `Launch` → `hbs_runs` `Runs::start_with`(디버그 인자와 함께) → `EngineControl::start_debug`(`run.debug_start`. 안의 `start`는 `run.start`와 같은 몸) → 엔진의 실행 작업자, 디버그 다리(`hbs_cli` `src/run_bridge/debug.rs`).
 3. 엔진 상태 기계의 디버그 결정(`hbs_engine` `src/debug.rs`): 중단점의 동작을 보내기 전에 멈춘다. 멈출 때마다 `run.debug_changed`(위치, 토큰, 들여다보기)를 보내고, 멈춘 동안 쥔 것이 바뀌면 `run.debug_inspection`을 보낸다.
 4. 조작: Continue, Pause, Step Over, Step In, Step Out, Stop → `run.debug_control`. 토큰을 실어 보내므로 낡은 요청은 동작하지 못한다. 멈춘 동안의 수동 호출도 가드를 지나고 실행에 "수동 개입"이 붙는다(`hbs_engine` `src/manual.rs`).
 5. 위치 보이기: `hbs_runs` `src/debug.rs` → `hbstudio` `src/assembly_live_line.rs`. 실행한 바이트와 같은 저장된 문서에서만 그 줄을 보인다.
@@ -415,7 +415,7 @@ flowchart TD
 |---|---|---|
 | 처음 준비 | 사람이 한다([setup.md 4절](../process/setup.md#4-툴체인)) | `ops\setup.cmd`(확인만), `ops\setup.cmd apply`(git 설정, hook, 고정 툴체인, override) |
 | 셸 준비 | `.\ops\env.ps1` | `ops\env.cmd` |
-| 빌드와 시험 | `.\tools\cargo.ps1 build …`, `.\tools\cargo.ps1 test -p <크레이트>` | `tools\cargo.cmd build …`, `tools\cargo.cmd test -p <크레이트>` |
+| 빌드와 시험 | `.\tools\cargo.ps1 build …`, `.\tools\cargo.ps1 test -p <크레이트> --all-features` | `tools\cargo.cmd build …`, `tools\cargo.cmd test -p <크레이트> --all-features` |
 | gate | `tools\gate.ps1`, `tools\test-gate.ps1` | 없다 |
 
 - 두 입구는 모든 worktree를 합쳐 빌드 자리 둘과 작업 수 2를 같이 쓰고, 드라이브 여유가 30 GB 아래면 거부한다. `tools\cargo.cmd`는 도우미 `target\hbs-tools\hbs-cargo.exe`를 `tools\lib\TokenNative.cs`에서 지어 쓴다([setup.md 6절](../process/setup.md#6-빌드-토큰과-디스크-문턱), [11절](../process/setup.md#11-명령-프롬프트cmdexe만-있는-pc), [tools/README.md 「Build tokens」](../../tools/README.md#build-tokens-cargops1-libtokensps1), [「cmd.exe entries」](../../tools/README.md#cmdexe-entries-cargocmd-opsenvcmd-opssetupcmd)).
@@ -431,7 +431,7 @@ flowchart TD
 | 어댑터 시계 | `adapter` | 제품 어댑터 런타임이 읽은 순간을 시스템 공통 단조 카운터로 찍는다(`hbs_adapter` `src/clock.rs`, `QueryPerformanceCounter`). 지연 한도 `LATENCY_BOUND_MS`(100)를 `initialize`의 답에서 선언한다 | 구간의 끝으로 기록한다 |
 | 장비 시계 | `device` | 장비가 준 시각 | 기록만 하고 쓰지 않는다 |
 
-- 기록 하나의 머리(`hbs_record`의 `Header`)에 그 기록의 시계 `clock`이 하나 있다. 대상이 정한다: 시뮬레이션은 `virtual`, 벤치는 `engine`이다(`hbs_engine` `src/target.rs`의 `RunTarget`).
+- 기록 하나의 머리(`hbs_record`의 `Header`)에 그 기록의 시계 `clock`이 하나 있다. `hbs_engine` `src/target.rs`의 `RunConfig::clock`이 정한다: 무장이 필요한 세션(벤치 실행, 연습 세션)은 `engine`, 그 밖의 시뮬레이션은 `virtual`이다.
 - 벽시계는 시험 시간이 아니다. 쓰이는 곳은 기록 머리의 `started_utc`와 실행 폴더 이름(`hbs_cli` `src/utc.rs`), 허가의 만료(`hbs permit list`)다. 시뮬레이션 기록의 본문에는 벽시계나 실측값이 없고, 실행마다 다른 머리 필드는 이름으로 가린다([hbs_record.md](../interfaces/hbs_record.md)).
 - 실제 속도로 맞춰 보는 것은 UI 상태다. 고르면 엔진이 가상 시간의 기다림을 실제 시간에 맞춰 보낸다(`hbs_cli` `src/pace.rs`). 가상 시간의 규칙은 그대로다.
 - 시험 시간과 별개로 실제 시간으로 재는 한도는 모두 코드 상수다. 설정이나 환경 변수로 바뀌지 않는다.

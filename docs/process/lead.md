@@ -26,6 +26,8 @@
 
 읽는 순서: `CLAUDE.md` → 이 문서 → `D:\hbstudio-wt\coord\BOARD.md` → [docs/design/README.md](../design/README.md). 그다음 보드를 실제 상태와 대조한다. 전부 읽기 전용이다.
 
+처음 이어받는 세션은 [handover.md](handover.md)(기준 커밋에서 끝난 것, 열린 일, 처음 할 명령)와 [코드 지도의 색인](../architecture/code-map/README.md)(크레이트 표, 기능에서 코드로, 고치는 법)도 읽는다.
+
 ```powershell
 git -C D:\hbstudio status --porcelain
 git -C D:\hbstudio log --oneline --first-parent -10
@@ -152,10 +154,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\ops\worktree.ps1
 **빌드 토큰.** cargo는 빌드 자리가 있어야 돈다. 자리는 모든 worktree를 합쳐 둘이다(`D:\hbstudio\.git\hbs-build-tokens\slot-1.lock`, `slot-2.lock`). gate의 cargo 단계와 `tools\cargo.ps1`이 자리를 잡는다. `cmd.exe`의 `tools\cargo.cmd`도 같은 두 자리를 같은 규칙으로 잡는다(ADR 0044). 다른 길로 cargo를 돌리지 않는다.
 
 ```powershell
-.\tools\cargo.ps1 test -p hbs_text
-.\tools\cargo.ps1 clippy -p hbs_text --all-targets '--' -D warnings
+.\tools\cargo.ps1 test -p hbs_text --all-features
+.\tools\cargo.ps1 clippy -p hbs_text --all-targets --all-features '--' -D warnings
 ```
 
+- 시험과 `clippy --all-targets`에는 gate처럼 `--all-features`를 붙인다. 없으면 열일곱 크레이트의 시험 대상이 `compile_error!`로 멈춘다(목록은 [tools/README.md](../../tools/README.md)의 Commands).
 - 자리가 없으면 기다린다. 기다리기 시작할 때와 1분마다 자리의 주인(프로세스, worktree, 명령)을 찍는다. 60분이 지나면 실패한다.
 - 자리를 내주기 전에 그 worktree가 있는 드라이브의 여유를 본다. 30 GB 아래면 빌드를 거부한다.
 - 작업 수는 2로 고정이다. 다른 `-j` 값과 `+toolchain`은 거부한다.
