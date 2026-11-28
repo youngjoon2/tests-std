@@ -1,0 +1,8 @@
+# DOC-FIN: the last doc alignments (hbs_ui NOTICE corners, zed-reference corners, manual version line, ADR index O1 and legacy, lead.md 11-12 "when" cells, HB-11 per contract 34c) (docs only, N)
+base e95adb88d8749daabd88c74fe2a879da3e5a6a81
+path crates/hbs_ui/NOTICE.md
+path docs/spec/zed-reference.md
+path docs/manual/README.md
+path docs/architecture/quality-rules.md
+protected docs/adr/README.md
+protected docs/process/lead.md
