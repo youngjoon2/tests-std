@@ -43,9 +43,6 @@ pub const SETTINGS_TREATED_AS_OFF: &str = "꺼짐으로 다룸";
 /// head while setting 11 is on, for the same meaning (`ux.md` 3, the second table; package
 /// AIC-TGL). Its English is `AI operations · Proceeding without approval (setting 11)`.
 pub const SETTINGS_WITHOUT_APPROVAL: &str = "AI 조작 · 승인 없이 진행(설정 11)";
-/// The English of [`SETTINGS_WITHOUT_APPROVAL`].
-pub(crate) const SETTINGS_WITHOUT_APPROVAL_ENGLISH: &str =
-    "AI operations · Proceeding without approval (setting 11)";
 /// The search field's placeholder [ours].
 pub const SETTINGS_SEARCH_PLACEHOLDER: &str = "설정 찾기";
 /// The message when no item matches the query [ours, after the palette's
