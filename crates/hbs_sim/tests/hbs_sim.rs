@@ -22,8 +22,8 @@
 //! And for package FX-TWIN (sections 5.6 and 6.5): the model's answer rules, which answer each
 //! call of a twin's verb (`answer_rules`), and the further cases of a twin reading, with which a
 //! supply twin reads its limit (`reading_cases`). And for package FX-STD7: the supply of the std
-//! pack this build ships (0.7.0), which reads its limit and trips on the current that flows
-//! (`shipped_supply`).
+//! pack this build ships (0.7.1, whose supply file is the one of 0.7.0), which reads its limit
+//! and trips on the current that flows (`shipped_supply`).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.

@@ -1,5 +1,6 @@
-//! The supply of the std pack this build ships (std 0.7.0, package FX-STD7, the rest of
-//! GEN-V-12, `hbs_catalog.md` 17.6): its twin holds its load at its current limit, with the
+//! The supply of the std pack this build ships (std 0.7.1, whose supply file is the one of
+//! 0.7.0: package FX-STD7, the rest of GEN-V-12, `hbs_catalog.md` 17.6 and 17.7): its twin
+//! holds its load at its current limit, with the
 //! further cases of a twin reading (`hbs_sim.md` 5.6), and trips on the current that flows. The
 //! type is the hand-made value of the shipped file (`product_supply_v1`, which `hbs_catalog`'s
 //! tests decode the file to). The board draws 150 mA once powered. The clock is the world's

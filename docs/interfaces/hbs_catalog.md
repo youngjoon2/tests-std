@@ -982,7 +982,7 @@ S2-N6이 아래의 답을 16절의 복호로 바꿨다. `tests/std_stage_one`은
 ### 17.1 자리와 매니페스트
 
 - `packs/std/pack.toml`과 `types/` 아래의 타입 파일 여섯이다. 전환 꾸러미 S2-CX 전까지는 같은 바이트가 옮겨 둔 자리 `fixtures/s2/packs/std/`에 있었다(꾸러미 S2-C 계획 W-5, L-8, 8절). 매니페스트의 꼴은 `hbs_bench.md` 24절이다: `id = "std"`, `version = "0.3.0"`(계약 변경 S3-CS가 0.2.0에서 올렸다, 17.4절), `host_api = "^1"`, `license = "LicenseRef-hbstudio"`, `files`(자신과 타입 파일 여섯, 그 차례), `[[type]]` 여섯(`file`, 같은 차례). 드라이버, 명령, 단위는 없다. std 팩은 맨 이름을 선언한다(id 규칙의 예외).
-- 라이선스 `LicenseRef-hbstudio`는 이 계약이 정한 자리표다. 제품의 라이선스는 소유자가 정한다(꾸러미 S2-C2 보고의 요청. ADR 0032 S: 답이 오기 전에는 자리표시 그대로다). 2단계의 버전 `0.2.0`도 자리표였고, 3단계 개정의 판은 `0.3.0`이다(ADR 0032 S).
+- 라이선스 `LicenseRef-hbstudio`는 이 계약이 정한 자리표다. 제품의 라이선스는 소유자가 정한다(꾸러미 S2-C2 보고의 요청. ADR 0032 S: 답이 오기 전에는 자리표시 그대로다). 2단계의 버전 `0.2.0`도 자리표였고, 3단계 개정의 판은 `0.3.0`이다(ADR 0032 S). 뒤에 바뀜: 소유자가 답했고(2026-11-29) 제품 std의 `license`는 0.7.1부터 `MIT OR Apache-2.0`이다(17.7절, [ADR 0048](../adr/0048-license-mit-or-apache-2.0.md)). 이 절과 19절의 값은 동결 입력 0.3.0(`fixtures/s4/frozen-product/packs/std/`)의 것이고, 그 사본의 `license`는 자리표시 그대로다.
 - 2단계에는 이 팩이 제품 자리에서 검증되지 않은 상태(`ProductUnverified`, OD-46 (a))로 쓰였다. 3단계에는 `hbs_files`의 제품 팩 기대 표(id, 판, 팩 다이제스트)가 확인하고, 같으면 `Product`다(계약 변경 S3-CS, `hbs_files.md` 33절, 23.3절). 상태의 이름은 계약 26의 것이다.
 
 ### 17.2 여섯 파일의 내용
@@ -1040,7 +1040,7 @@ S2-N6이 아래의 답을 16절의 복호로 바꿨다. `tests/std_stage_one`은
 
 ### 17.5 제품 개정 0.6.0: 보호 그룹의 선언 (FX-D26, FR 판정 99의 판단 D-26)
 
-이 개정 때 제품이 싣는 std(`packs/std/`)는 0.6.0이었다(0.4.0은 `can@1`의 그룹 `extended`, 0.5.0은 CSV 대응표). 지금 판은 0.7.0이다(17.6절). 17.1~17.4절의 표와 19절의 fixture는 동결 입력 0.3.0(`fixtures/s4/frozen-product/packs/std/`)의 것이고 그대로다.
+이 개정 때 제품이 싣는 std(`packs/std/`)는 0.6.0이었다(0.4.0은 `can@1`의 그룹 `extended`, 0.5.0은 CSV 대응표). 그 뒤의 판은 0.7.0(17.6절)과 지금의 0.7.1(17.7절)이다. 17.1~17.4절의 표와 19절의 fixture는 동결 입력 0.3.0(`fixtures/s4/frozen-product/packs/std/`)의 것이고 그대로다.
 
 | 파일 | 바뀐 줄 |
 |---|---|
@@ -1074,9 +1074,32 @@ GEN-V-12의 남은 몫이다. 0.6.0의 `supply` 쌍둥이는 전류 제한을 �
 | 팩 `std 0.7.0` | `hbs_files.md` 20절: 나열된 파일 여덟의 `file` 줄을 정렬한 글 | `0fce93037d0403fa2f7841f364c8eced2e959ab29f053cff26233bd87af5f8e7` |
 | 레지스트리 내용 | `hbs_files.md` 29.2절: `pack demo 0.2.0 sha256:af8f0d56…14f9d`, `pack std 0.7.0 sha256:0fce9303…5f8e7`, `pin demo.fan 1` | `d3c1344d83854a29f81da93d5bbe64982b2e1154bdea9a23f0e6e23248c98c31` |
 
-- 다른 여섯 파일(`csv-map.toml`, `relay`, `debugger`, `console`, `can`, `raw`)의 다이제스트는 0.6.0 그대로다. 기대 표는 `hbs_files.md` 33절, 파일별 줄은 `fixtures/s7/csv/std.digests`다.
+- 다른 여섯 파일(`csv-map.toml`, `relay`, `debugger`, `console`, `can`, `raw`)의 다이제스트는 0.6.0 그대로다. 기대 표는 `hbs_files.md` 33절, 파일별 줄은 `fixtures/s7/csv/std.digests`다(그 `pack.toml`과 팩의 줄은 0.7.1이 바꿨다, 17.7절).
 - **fixture.** `fixtures::product_supply_v1()`의 쌍둥이가 이 개정의 손 값이다(동결 쌍둥이에서 두 읽기 항목과 규칙을 손으로 다시 적었다). `digest_product_supply()`는 위 표의 값이다. `std_registry_declared()`가 그 supply를 쓰므로 엔진의 무장 시험이 같은 쌍둥이를 본다.
-- **시험.** `hbs_catalog/tests/std_limit`: 실린 파일이 동결 파일에 0.6.0의 다섯 줄과 0.7.0의 다섯 줄만 그 자리에 더하고 바꾼 것이고, 진단 없이 `product_supply_v1()`로 복호되며, 두 읽기의 `when`과 갈래, 규칙의 조건이 위와 같고, 그 밖의 타입과 쌍둥이는 동결의 것과 같다(새 읽기 없음). `tests/protects`가 다이제스트를 `std.digests`와 견준다. `hbs_sim/tests/shipped_supply`(주입한 가상 시계): 그 타입의 세계가 제한 안에서 부하를, 제한 위에서 제한과 필드 없는 전압을 읽고, 실제 전류가 OCP를 넘을 때만 트립한다(제한 100 mA와 OCP 50 mA는 트립, 제한 40 mA와 같은 OCP는 트립하지 않고 `0.04 A`). 같은 경우를 동결 supply는 부하로 읽고 트립한다. 전압을 조건으로 제한보다 많이 모는 보드는 지연 10 ms면 고른 뒤에 몰지 않고(`0 A`, `12 V`, 다음 바뀜 20 ms), 지연이 0이면 `on`이 `Unsettled { at: 0 }`이다. `hbs_cli/tests/fx_std7`: 실제 `hbs.exe run --simulated`로 `fixtures/s9/twin`의 프로필 `std_load`(std `supply` 역할 `main`, 150 mA를 모는 보드)와 `tests/std_limit.hbt`를 돌려, 1 A 제한은 통과하고 100 mA 제한에서 전류의 읽기 줄이 `0.1 A`이고 부하를 기대한 테스트가 실패하며, 그 제한의 전압은 결과 모름이고 오류다(종료 2). 기록 머리의 std는 0.7.0, 위의 팩 다이제스트, `product`다. `hbs_files/tests/product_check`가 표와 `std.digests`를 견주고 0.6.0의 판과 지문을 이 판의 제품이 아니라고 본다.
+- **시험.** `hbs_catalog/tests/std_limit`: 실린 파일이 동결 파일에 0.6.0의 다섯 줄과 0.7.0의 다섯 줄만 그 자리에 더하고 바꾼 것이고, 진단 없이 `product_supply_v1()`로 복호되며, 두 읽기의 `when`과 갈래, 규칙의 조건이 위와 같고, 그 밖의 타입과 쌍둥이는 동결의 것과 같다(새 읽기 없음). `tests/protects`가 다이제스트를 `std.digests`와 견준다. `hbs_sim/tests/shipped_supply`(주입한 가상 시계): 그 타입의 세계가 제한 안에서 부하를, 제한 위에서 제한과 필드 없는 전압을 읽고, 실제 전류가 OCP를 넘을 때만 트립한다(제한 100 mA와 OCP 50 mA는 트립, 제한 40 mA와 같은 OCP는 트립하지 않고 `0.04 A`). 같은 경우를 동결 supply는 부하로 읽고 트립한다. 전압을 조건으로 제한보다 많이 모는 보드는 지연 10 ms면 고른 뒤에 몰지 않고(`0 A`, `12 V`, 다음 바뀜 20 ms), 지연이 0이면 `on`이 `Unsettled { at: 0 }`이다. `hbs_cli/tests/fx_std7`: 실제 `hbs.exe run --simulated`로 `fixtures/s9/twin`의 프로필 `std_load`(std `supply` 역할 `main`, 150 mA를 모는 보드)와 `tests/std_limit.hbt`를 돌려, 1 A 제한은 통과하고 100 mA 제한에서 전류의 읽기 줄이 `0.1 A`이고 부하를 기대한 테스트가 실패하며, 그 제한의 전압은 결과 모름이고 오류다(종료 2). 기록 머리의 std는 0.7.0, 위의 팩 다이제스트, `product`다(0.7.1부터 그 판과 17.7절의 팩 다이제스트다). `hbs_files/tests/product_check`가 표와 `std.digests`를 견주고 0.6.0의 판과 지문을 이 판의 제품이 아니라고 본다.
+
+### 17.7 제품 개정 0.7.1: 매니페스트의 라이선스 (꾸러미 LIC, ADR 0048)
+
+소유자의 답(2026-11-29)으로 저장소의 라이선스가 `MIT OR Apache-2.0`이 되었다([ADR 0048](../adr/0048-license-mit-or-apache-2.0.md)). 제품 std의 매니페스트가 자리표시(17.1절) 대신 그 SPDX 식을 적는다. 팩의 라이선스는 팩 대화상자가 사람에게 보이는 값이다(설계 4장).
+
+| 파일 | 바뀐 줄 |
+|---|---|
+| `pack.toml` | `version = "0.7.1"`(0.7.0), `license = "MIT OR Apache-2.0"`(`LicenseRef-hbstudio`) |
+
+- **판.** 팩 semver(설계 4장)의 패치 자리를 올렸다. 바뀐 것은 매니페스트의 두 줄이고, 타입 파일 여섯과 `csv-map.toml`의 바이트는 0.7.0 그대로다. 그래서 복호한 타입, 레지스트리의 선언, 쌍둥이(17.6절)가 0.7.0과 같다. 이 저장소의 판 요구로 `^0.7`은 0.7.1에도 맞는다(`hbs_bench.md`의 `VersionReq::matches`). 앞의 개정(0.4.0~0.7.0)은 타입이나 쌍둥이를 바꿔 부(minor) 자리를 올렸다. 제품 팩 확인은 판과 팩 다이제스트를 바이트로 견주므로(`hbs_files.md` 33절) 0.7.0을 싣는 설치는 이 판에서 `ProductUnverified`다.
+- **손 계산.** 바이트와 줄은 `wc -lc`, 다이제스트는 Git Bash `sha256sum`(해시한 글은 `printf`로 꾸러미 worktree의 `target\` 아래 파일에 썼다)과, PowerShell이 따로 지은 바이트를 `Get-FileHash -InputStream`과 .NET `SHA256`으로 셌고 같았다. 같은 두 방법으로 0.7.0의 팩 다이제스트 `0fce9303…5f8e7`, 레지스트리 내용 다이제스트 셋(`d3c1344d…98c31`, `353b7fff…cf6a3`, `9fc0b878…c3814`), 실행 입력 다이제스트 `176f7bf3…9d3d9`를 먼저 재현했다. 제품 실행 파일과 시험 대상 코드는 부르지 않았다.
+
+| 값 | 해시한 것 | sha256 |
+|---|---|---|
+| `pack.toml` | 파일(548바이트, 32줄) | `d7204c95cce8f458bf8ff559426578e15a229e3717ca0d7f92c7c86ac419b56b` |
+| 팩 `std 0.7.1` | `hbs_files.md` 20절: 나열된 파일 여덟의 `file` 줄을 정렬한 글 | `4d08d5426d064f5d497cb3749b68f7192f614f799fcc9224b451243c317939e9` |
+| 레지스트리 내용(데모) | `hbs_files.md` 29.2절: `pack demo 0.2.0 sha256:af8f0d56…14f9d`, `pack std 0.7.1 sha256:4d08d542…939e9`, `pin demo.fan 1` | `48a34e57f5c18dd25587ab8afc59caca03ca5a55f564094af93eab53a972939e` |
+| 레지스트리 내용(std만) | `pack std 0.7.1 sha256:4d08d542…939e9`: 프로젝트 파일 없이 제품 자리의 std만 고른 레지스트리 | `712832143bfb964001e48ee403d32acbe766bc9b339bc533adbad33a55333877` |
+| 레지스트리 내용(`s8/multi_profile`) | `pack lab 0.1.0 sha256:124e1826…87b26`, `pack std 0.7.1 sha256:4d08d542…939e9`, 그 `hbstudio.toml`의 `[type]` 고정 일곱(`pin can 1` … `pin supply 1`), 정렬 | `a47ebd05b91be7a3ebe405a2213fbb23ec82326cac887fd90e16251cac0c59ce` |
+| 실행 입력(`s9/operator`의 `answered`) | `hbs_files.md` 29.3절: `test`(`answered.hbt`), `dut`, `sim`(1단계 `board_a`의 두 파일), `registry`(위의 std만) | `7cb54275297a2fb9447f1f8b5cdb4a269409efdd89b43ab50ea0061ceb5673b8` |
+
+- **기준.** `fixtures/s7/csv/std.digests`의 `pack.toml`과 팩의 줄, 손 기준 기록 셋의 머리(`fixtures/README.md`의 `s7/csv` 절): `s9/operator/answered.run.jsonl`과 `s10/control/agent-started.run.jsonl`은 `registry`, `input_digest`, std 팩 항목(판, 팩 다이제스트)이, `s9/measurements/group_fail.run.jsonl`은 `registry`와 std 팩 항목이 바뀌었다(그 `input_digest`는 가짜 `sha256:000…` 그대로다). 기록 판(`record`)은 오르지 않았다(내용만 바뀌었다). 동결 입력 0.3.0과 그것을 인용하는 1~3단계 기준, `std_pack_entry()` 같은 19절의 fixture는 그대로다. 템플릿 팩의 `license = "MIT"`도 그대로다(ADR 0048).
+- **시험.** `hbs_files/tests/product_check`: 표가 0.7.1과 위의 팩 다이제스트이고 `std.digests`와 같으며, 0.7.0과 그 팩 다이제스트, 0.6.0과 그것은 이 판의 제품이 아니고, 적재기가 저장소의 std 매니페스트에서 판 0.7.1과 `license` `MIT OR Apache-2.0`을 읽는다. 실제 `hbs.exe`: `hbs_cli/tests/fx_std7`(기록 머리의 std가 0.7.1, 위의 팩 다이제스트, `product`), `tests/fx_ask2`(그 `started_by` 시험이 실제 기록의 머리를 가린 뒤 `agent-started`, `answered`의 머리와 바이트로 견준다), `tests/bench_run/interactive.rs`·`interactive/safety.rs`(위의 데모 레지스트리 값으로 실행 입력을 짓는다), `interactive/callback_faults.rs`(판 0.7.1). 앱: `hbs_workspace/tests/trust`(std가 `Product`이고 레지스트리 내용 다이제스트가 위의 데모 값), `hbs_view_results/tests/results/started_by.rs`(결과 보기의 팩 줄 `std 0.7.1`).
 
 ## 18. 하류에 둔 적응 (계약 24의 W-3)
 

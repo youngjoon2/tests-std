@@ -17,7 +17,7 @@
   <img alt="UI: gpui" src="https://img.shields.io/badge/UI-gpui-5B5BD6?style=flat-square">
   <img alt="화면 언어: 영어와 한국어" src="https://img.shields.io/badge/UI-English%20%7C%20%ED%95%9C%EA%B5%AD%EC%96%B4-555555?style=flat-square">
   <img alt="실장비: 미검증" src="https://img.shields.io/badge/real%20hardware-not%20verified-E67E22?style=flat-square">
-  <img alt="라이선스: 정해지지 않음" src="https://img.shields.io/badge/license-not%20decided-9E9E9E?style=flat-square">
+  <a href="#라이선스"><img alt="라이선스: MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-0366D6?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -316,7 +316,14 @@ tools/         gate, 빌드 자리를 지키는 cargo 래퍼, 계층과 훑기 �
 
 ## 라이선스
 
-정해지지 않았습니다. 저장소에 `LICENSE` 파일이 없습니다. 아래의 제3자 자료는 각자의 라이선스를 따릅니다.
+`MIT OR Apache-2.0`. hbstudio는 아래 둘 가운데 하나를 골라 쓸 수 있습니다.
+
+- Apache License, Version 2.0([`LICENSE-APACHE`](LICENSE-APACHE))
+- MIT 라이선스([`LICENSE-MIT`](LICENSE-MIT))
+
+따로 밝히지 않는 한, 이 저장소에 넣으려고 일부러 낸 기여(Apache-2.0 라이선스가 정의한 뜻)는 위와 같은 이중 라이선스를 따르며 다른 조건은 붙지 않습니다.
+
+아래의 제3자 자료는 각자의 라이선스를 따릅니다.
 
 ## 감사의 말
 

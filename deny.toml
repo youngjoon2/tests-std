@@ -22,7 +22,10 @@ allow = [
 unused-allowed-license = "allow"
 
 [licenses.private]
-# Product licensing is not decided yet. cargo-deny 0.20.2 applies this
+# The repository is licensed MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE,
+# ADR 0048). The workspace crates are not published (publish = false) and their
+# manifests carry no license field: the root license files cover them, and this
+# flag leaves them out of the check. cargo-deny 0.20.2 applies this
 # flag to external publish=false packages too. tools/gate.ps1 supplies metadata
 # with publication restrictions cleared ONLY for non-workspace package IDs.
 # Use this policy through the gate: every external license is then checked,

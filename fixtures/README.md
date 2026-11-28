@@ -357,7 +357,7 @@ PC 저장소(`hbs_machine_store`)의 파일마다 판 1 견본이다(`store_revi
 
 ### s4/frozen-product
 
-`packs/std/`(`pack.toml`과 `types/` 아래 타입 파일 여섯)는 제품 std 0.3.0의 얼린 사본이다. 2·3단계의 얼린 손 기준 기록과 대화록이 이 판을 인용하므로, 그 기준과 견주는 실행은 이 자리를 제품 자리로 쓴다(`hbs_files::fixtures::frozen_product_place()`, `hbs_catalog::fixtures`의 `std_pack.rs`, 2단계 절의 덧붙임 7). 저장소의 제품 자리 `packs/`(`product_place()`, 지금 std 0.7.0)와는 따로다. `header.cases`(`hbs-product-header 1`)는 그 팩 항목이 기록 머리에 실리는 두 꼴(`product`, `product_unverified`)이다. 읽는 곳: `hbs_catalog`, `hbs_files`의 fixture 모듈, `hbs_cli`의 `src/run.rs`·`src/session.rs`·`src/console/tests/flow.rs` 단위 시험과 `tests/support`(`header.cases`), `hbs_engine_client`의 `tests/real`, `hbs_view_bench`의 `tests/setup`. 지금 실리는 std 0.7.0의 다이제스트는 `s7/csv/std.digests`다.
+`packs/std/`(`pack.toml`과 `types/` 아래 타입 파일 여섯)는 제품 std 0.3.0의 얼린 사본이다. 2·3단계의 얼린 손 기준 기록과 대화록이 이 판을 인용하므로, 그 기준과 견주는 실행은 이 자리를 제품 자리로 쓴다(`hbs_files::fixtures::frozen_product_place()`, `hbs_catalog::fixtures`의 `std_pack.rs`, 2단계 절의 덧붙임 7). 저장소의 제품 자리 `packs/`(`product_place()`, 지금 std 0.7.1)와는 따로다. `header.cases`(`hbs-product-header 1`)는 그 팩 항목이 기록 머리에 실리는 두 꼴(`product`, `product_unverified`)이다. 읽는 곳: `hbs_catalog`, `hbs_files`의 fixture 모듈, `hbs_cli`의 `src/run.rs`·`src/session.rs`·`src/console/tests/flow.rs` 단위 시험과 `tests/support`(`header.cases`), `hbs_engine_client`의 `tests/real`, `hbs_view_bench`의 `tests/setup`. 지금 실리는 std 0.7.1의 다이제스트는 `s7/csv/std.digests`다.
 
 ### s4/protected_supply
 
@@ -462,7 +462,14 @@ ACP(에이전트 통신) 메시지 한 개짜리 JSON과 재생 상대 각본(`h
 | `timing.csv`, `timing.txt` | CSV, `hbs-csv-timeline 1` | 슬롯마다(`TC#/Sequence`)의 시작, 대기, 끝의 시간표 | `hbs_plan`의 `tests/scenario_csv` |
 | `refusal.csv`, `refusal.hbt` | CSV, `.hbt` | 줄마다 거부되는 변환 | `hbs_plan`의 `tests/scenario_csv`, `hbstudio`의 `tests/test_formats`, `tests/fx_ui1b/views.rs` |
 | `quoted.csv` | CSV | 주석 줄과 따옴표 칸 | `hbs_plan`의 `src/scenario_csv/cells.rs` 단위 시험 |
-| `std.digests` | `hbs-conformance-digests 1` | 제품 std(지금 0.7.0)의 파일 여덟과 팩 다이제스트(`hbs_files::PRODUCT_PACK_TABLE`의 값과 같다) | `hbs_files`의 `src/product.rs`, `tests/product_check`, `hbs_catalog`의 `src/fixtures/std_pack.rs`, `tests/protects`, `hbs_view_source`의 `tests/part2/completion.rs` |
+| `std.digests` | `hbs-conformance-digests 1` | 제품 std(지금 0.7.1)의 파일 여덟과 팩 다이제스트(`hbs_files::PRODUCT_PACK_TABLE`의 값과 같다) | `hbs_files`의 `src/product.rs`, `tests/product_check`, `hbs_catalog`의 `src/fixtures/std_pack.rs`, `tests/protects`, `hbs_view_source`의 `tests/part2/completion.rs` |
+
+**제품 개정 0.7.1의 재발행(꾸러미 LIC, ADR 0048).** 제품 std의 `pack.toml`이 `license = "MIT OR Apache-2.0"`과 `version = "0.7.1"`을 적어(`docs/interfaces/hbs_catalog.md` 17.7절) 그 파일과 팩의 다이제스트가 바뀌었다. 지금 제품 std를 인용하는 손 기준 넷을 제자리에서 다시 냈다.
+
+- `std.digests`: `file|packs/std/pack.toml|…`와 `pack|std|…` 두 줄. 판 줄(`hbs-conformance-digests 1`)은 그대로다.
+- 기록 셋의 머리 줄만: `s9/operator/answered.run.jsonl`과 `s10/control/agent-started.run.jsonl`은 `registry`(std만 고른 레지스트리), `input_digest`, std 팩 항목의 `version`과 `digest`. `s9/measurements/group_fail.run.jsonl`은 `registry`(`s8/multi_profile`의 `lab`과 std, 고정 일곱)와 std 팩 항목의 `version`과 `digest`(그 `input_digest`는 가짜 `sha256:000…` 그대로다). 기록 판(`record`)은 오르지 않았다. 머리 뒤의 줄은 바이트가 그대로다.
+- 만든 방법: 값은 해시한 글을 `printf`로 꾸러미 worktree의 `target\` 아래 파일에 써서 Git Bash `sha256sum`으로 세고, 같은 글을 PowerShell이 따로 지은 바이트로 `Get-FileHash`와 .NET `SHA256`이 세어 같았다(규칙 2). 그 전에 같은 방법으로 0.7.0의 옛 값(팩, 레지스트리 셋, 실행 입력)을 재현했다. 머리는 커밋하지 않은 작은 PowerShell 스크립트가 옛 값의 글을 새 값으로 바꿨다: 옛 글마다 파일에 한 번, 머리 줄에 있음을 먼저 보았고 제품 코드를 부르지 않았다. 값의 표는 `hbs_catalog.md` 17.7절이다.
+- 그대로인 것: `s4/frozen-product/`(동결 std 0.3.0, `license`는 자리표시 `LicenseRef-hbstudio`)와 그것을 인용하는 1~3단계 기준, `s9/twin`의 파일(주석의 `std 0.7.0`은 쌍둥이의 전류 제한이 들어온 개정을 말한다).
 
 ### s7/d26 (FX-D26, 판정 99의 판단 D-26)
 
@@ -647,7 +654,7 @@ FX-MEAS2(판 2의 근거 줄이 팩의 그룹 명령 파일에 있을 때)가 �
 | 파일 | 판, 꼴 | 무엇 |
 |---|---|---|
 | `group_fail.hbt` | UTF-8, LF | `uses supply main`, `uses lab.dmm meter`, `call lab.check_voltage meter=meter lo=4V hi=5V`와 그 뒤의 `expect`. `s8/multi_profile`의 `nova_base`로 돈다 |
-| `group_fail.run.jsonl` | 기록 판 3, LF | 그 실행. 팩의 `commands/check.hbt` 10행이 3.3 V로 실패한다. 실제 실행이 쓴 줄을 보며 손으로 썼고, `tool.version`, `started_utc`, 설치 자리의 절대 경로 셋(std 타입)은 `*`, `input_digest`는 가짜 `sha256:000…`, `run`은 `00000001`이다 |
+| `group_fail.run.jsonl` | 기록 판 3, LF | 그 실행. 팩의 `commands/check.hbt` 10행이 3.3 V로 실패한다. 실제 실행이 쓴 줄을 보며 손으로 썼고, `tool.version`, `started_utc`, 설치 자리의 절대 경로 셋(std 타입)은 `*`, `input_digest`는 가짜 `sha256:000…`, `run`은 `00000001`이다. 머리의 `registry`와 std 팩 항목은 제품 std 0.7.1의 값이다(꾸러미 LIC가 다시 셌다, `s7/csv` 절) |
 
 손 기준 출력은 `hbs_record::fixtures`의 `GROUP_FAIL_CSV`, `GROUP_FAIL_JUNIT`이다(근거 줄의 `expected`가 빈 글, `crates/hbs_record/src/fixtures/group_evidence.rs`). 읽는 시험: `hbs_cli`의 `tests/fx_meas/group_file.rs`(실제 `hbs.exe`. 실제 실행은 `multi_profile` 사본에 이 테스트 파일을 넣어 돈다), `hbs_runs`·`hbs_view_results`의 `tests/results/fx_meas2.rs`(`hbs_record::fixtures::TEXT_RUN_GROUP_FAIL`).
 
@@ -678,7 +685,7 @@ FX-MEAS2(판 2의 근거 줄이 팩의 그룹 명령 파일에 있을 때)가 �
 | `diag/ask_in_window.hbt`, `.diag`, `diag/operator_in_window.hbt`, `.diag` | UTF-8 LF, `hbs-diag 1` | `within` 창 아래의 사람의 줄: `ask-in-window`, `operator-in-window`(층 structure, 오류)의 진단 말뭉치 | `hbs_script`의 `src/fixtures/stage2.rs`(`S2_DIAG_CASES`)와 `tests/s2_diag` |
 | `person.transcript` | `hbs-transcript 1 control` | FX-ASK2: `project/tests/answered.hbt`의 시뮬레이션 실행에서 엔진이 클라이언트의 사람에게 사람의 줄마다 묻는 손 대화록. 악수, 시작, 물음 넷(`run.person_asked`: `yes`, `confirmed`, `no`, 그리고 클라이언트가 실제 시간으로 잰 한계의 `timeout`), 답마다 접수 `{"status":"requested"}`와 그 물음의 끝(`run.person_ended`), 끝(`exit_code 1`), 끝내기. 다이제스트는 자리 표시(`a…`, `b…`, `c…`)이고 가린 칸은 `*`다 | `hbs_wire`의 `tests/control/person.rs`, `hbs_cli`의 `tests/fx_ask2`(실제 엔진), `hbs_engine_client`의 `tests/person`(재생 상대), `hbs_runs`의 `tests/runs/person.rs` |
 | `project/tests/answered.hbt` | UTF-8, LF | FX-ASK2: 테스트 셋. 준비에서 공급기를 켜고 `ask`와 `operator`를 묻는 테스트, `wait 100 ms` 뒤의 `ask`, `ask` 하나만 있는 테스트. 1단계 `board_a`(`s1/project/duts/board_a.dut.toml`, `board_a.sim.toml`)로 돈다 | `hbs_cli`의 `tests/fx_ask2`, `hbstudio`의 `tests/fx_ask2`(앱의 실행과 계획 재생) |
-| `answered.run.jsonl` | 기록 판 4 | FX-ASK2: 그 실행에 사람이 `yes`, `confirmed`, `no`로 답하고 넷째에 답하지 않은 기록. 첫 테스트 통과, 둘째 실패, 셋째 판정 불가(`operator_timeout`)다. 머리는 가렸고(`tool.version`, `run`, `started_utc`, 입력의 `path`와 `path_kind`가 `*`), 레지스트리·실행 입력·테스트 파일 다이제스트는 지금 제품 std 0.7.0으로 `hbs_files.md` 29.2·29.3절의 줄을 손으로 셌다 | `hbs_cli`·`hbstudio`의 `tests/fx_ask2`(실제 실행의 머리 뒤 줄이 바이트로 같고 머리는 가린 칸 밖에서 같음), `hbs_view_results`의 `tests/results/fx_ask2.rs`, `hbs_view_run`의 `tests/run/fx_ask2.rs` |
+| `answered.run.jsonl` | 기록 판 4 | FX-ASK2: 그 실행에 사람이 `yes`, `confirmed`, `no`로 답하고 넷째에 답하지 않은 기록. 첫 테스트 통과, 둘째 실패, 셋째 판정 불가(`operator_timeout`)다. 머리는 가렸고(`tool.version`, `run`, `started_utc`, 입력의 `path`와 `path_kind`가 `*`), 레지스트리·실행 입력·테스트 파일 다이제스트는 지금 제품 std로 `hbs_files.md` 29.2·29.3절의 줄을 손으로 셌다(FX-ASK2는 0.7.0으로, 꾸러미 LIC가 0.7.1로 다시 셌다, `s7/csv` 절) | `hbs_cli`·`hbstudio`의 `tests/fx_ask2`(실제 실행의 머리 뒤 줄이 바이트로 같고 머리는 가린 칸 밖에서 같음), `hbs_view_results`의 `tests/results/fx_ask2.rs`, `hbs_view_run`의 `tests/run/fx_ask2.rs` |
 | `readable.cases` | `hbs-readable-header 1`, 탭으로 나눈 줄 | FX-ASK2: 손 기록의 가린 머리 멤버 셋(`run`, `started_utc`, `path_kind`)을 실행이 쓰는 꼴로 바꾸는 표. 전송 키 정책 때문에 Rust 글자가 아니라 데이터 파일이다 | `hbs_view_results`의 `tests/results/fx_ask2.rs`, `hbs_view_run`의 `tests/run/fx_ask2.rs`, `hbstudio`의 `tests/fx_ask2` |
 | `bench-person.transcript` | `hbs-transcript 1 control` | FX-ASK3: 벤치 실행(`bench_control`이 있는 악수, `bench_session` 7의 시작)에서 엔진이 엔진 시계(`engine`, 한계 2 s)로 묻는 물음 둘의 손 대화록. 첫 물음(`ask`)은 엔진이 한계에서 스스로 끝내고 그 끝(`run.person_ended`)이 `answer` `timeout`을 싣는다. 그 뒤에 온 클라이언트의 `timeout`은 `no_person_asking`으로 거부된다. 둘째 물음(`operator`)에 한계 뒤에 온 `confirmed`는 `person_answer_late`로 거부되고 그 끝의 `answer`가 `timeout`이다. 그다음 끝(`exit_code 1`), 끝내기. 다이제스트는 자리 표시(`a…`, `b…`, `c…`)이고 가린 칸은 `*`다. `person.transcript`의 바이트는 그대로다. 같은 물음과 답의 손 대본은 `hbs_view_run`의 `tests/run/bench-person.peer`(시험 폴더 안)다: 심장박동을 `! aside`로 비켜 두고, 실행의 끝이 세션의 끝(`engine.shutdown`)에 온다 | `hbs_wire`의 `tests/control/person.rs`, `hbs_engine_client`의 `tests/person`(재생 상대), `hbs_runs`의 `tests/runs/fx_ask3.rs` |
 
