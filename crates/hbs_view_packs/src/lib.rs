@@ -16,6 +16,10 @@ use hbs_ui::{
 };
 use hbs_workspace::{ProjectFileState, Registries, RegistryEvent, RegistryState};
 pub use manager::PackConfirmation;
+/// The words the pack manager shows of a pack's state and of a registry problem, for an AI
+/// operation that answers what the manager shows (package AIC-F fix round 2, H2).
+pub use problems::label as registry_problem_text_in;
+pub use state as pack_state_text_in;
 use std::{
     cell::RefCell,
     path::{Path, PathBuf},
@@ -66,7 +70,9 @@ fn icon_row(text: SharedString, icon: Option<Icon>, style: hbs_ui::UiStyle) -> g
         .child(text)
         .into_any_element()
 }
-fn state(lang: hbs_ui::UiLanguage, s: PackState) -> &'static str {
+/// The words the pack manager shows of a pack's state (package AIC-F fix round 2, H2: the
+/// words of `list_packs`' `state`).
+pub fn state(lang: hbs_ui::UiLanguage, s: PackState) -> &'static str {
     match s {
         PackState::Product => {
             hbs_schema::language::StatusWord::ProductLocationVerified.label_with(lang.labels())

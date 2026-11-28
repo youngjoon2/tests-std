@@ -37,3 +37,13 @@ pub fn activate(panel: &mut PacksPanel, op: Op, cx: &mut Context<PacksPanel>) {
 pub fn message(panel: &PacksPanel) -> Option<SharedString> {
     panel.message.clone()
 }
+/// The labels of the rows the pack list shows, in its order (package AIC-F fix round 2: a test
+/// holds an AI operation's `list_packs` against them).
+pub fn rows(panel: &PacksPanel) -> Vec<SharedString> {
+    panel
+        .rows
+        .borrow()
+        .iter()
+        .map(|item| item.label.clone())
+        .collect()
+}

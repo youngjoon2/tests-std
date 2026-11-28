@@ -358,7 +358,11 @@ pub(crate) fn checked(
     Ok(source.document)
 }
 
-pub(crate) fn test_ids(
+/// The id of each test of the input copy `document` (of digest `digest`), by the 1-based line of
+/// its `test` line: its `id` line's name, `None` for a test without one; a test with two `id`
+/// lines is [`ExportError::AmbiguousId`]. The reading the CSV export names its tests' ids by
+/// (package AIC-F fix round 2, H1: an AI operation's `get_record` gives the same ids).
+pub fn test_ids(
     digest: &Digest,
     document: &TextDocument,
 ) -> Result<HashMap<u32, Option<Name>>, ExportError> {

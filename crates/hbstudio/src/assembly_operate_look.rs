@@ -4,10 +4,11 @@ use super::{phrase, text, unwritable};
 use crate::assembly::Assembly;
 use gpui::{App, AppContext, Context};
 use hbs_assist::operate::{
-    Approval, Basis, BenchFact, BenchState, BenchesFacts, Choice, DeviceFact, DocumentState, Fact,
-    Facts, Frame, Halt, Operation, PersonLineKind, PersonQuestion, ProfileFact, ProfilesFacts,
-    RecordEntry, RecordsFacts, RunFacts, RunSelection, RunTargetChoice, StateFacts, TestEntry,
-    TestFile, TestFileTests, TestsFacts, Text, TimeLeft, Unreadable, VerdictCount, Word, Words,
+    Approval, Basis, BenchFact, BenchState, BenchesFacts, Choice, DeviceFact, DocumentState,
+    EndState, Fact, Facts, Frame, Halt, Operation, PackFact, PackPlace, PacksFacts, PersonLineKind,
+    PersonQuestion, ProfileFact, ProfilesFacts, RecordEntry, RecordFacts, RecordTest, RecordsFacts,
+    RunFacts, RunSelection, RunTargetChoice, StateFacts, TestEntry, TestFile, TestFileTests,
+    TestsFacts, Text, TimeLeft, Unreadable, VerdictCount, Word, Words,
 };
 use hbs_schema::language::{Language, StatusWord};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -18,17 +19,9 @@ use std::sync::Arc;
 /// refuses a longer page.
 const RECORD_PAGE: usize = 64;
 
-/// `이 판에서 지을 수 없는 사실: {member}`: a fact the contract asks for that the person's screen
-/// does not hold (package AIC-F's report names each and why). Said, never filled with a guess.
-pub(super) fn not_given(member: &str) -> Words {
-    super::render(|lang| {
-        hbs_ui::ui_format!(
-            lang,
-            "Facts this version cannot give: {member}",
-            "이 판에서 지을 수 없는 사실: {member}"
-        )
-    })
-}
+/// The tests of one `get_record` page (contract 59, 3.1: `TEST_PAGE`); the facts' builder
+/// refuses a longer page.
+const TEST_PAGE: usize = 32;
 
 /// The project path of `path` (names joined with `/` from `root`); `None` outside the project.
 pub(super) fn project_path_of(root: Option<&Path>, path: &Path) -> Option<String> {
@@ -74,7 +67,10 @@ impl Assembly {
             Operation::ListRecords { offset } => self
                 .records_facts(offset.unwrap_or(0), cx)
                 .map(Facts::ListRecords),
-            Operation::GetRecord { .. } => Err(not_given("tests[].id, tests[].evidence")),
+            Operation::GetRecord { id, offset } => {
+                self.record_facts_for(card, operation, approval, id, offset.unwrap_or(0), cx);
+                return;
+            }
             Operation::ListTests { .. } => {
                 self.tests_facts(paths.first(), cx).map(Facts::ListTests)
             }
@@ -82,7 +78,7 @@ impl Assembly {
                 self.picker_facts_for(card, operation, approval, cx);
                 return;
             }
-            Operation::ListPacks => Err(not_given("packs[].state, problems")),
+            Operation::ListPacks => self.packs_facts(cx).map(Facts::ListPacks),
             _ => Err(super::misrouted()),
         };
         match facts {
@@ -222,6 +218,118 @@ impl Assembly {
                 }
                 match made {
                     Ok(facts) => this.finish_facts(card, &operation, approval, facts, cx),
+                    Err(reason) => this.could_not(card, reason, cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// `list_packs` (3.1): the pack manager's rows of the registry it shows, one per pack and
+    /// place, with the manager's words of its state (`hbs_view_packs::pack_state_text_in`), and
+    /// its registry problems' words (`registry_problem_text_in`). While the registry loads the
+    /// manager says `찾는 중`: so does the card.
+    fn packs_facts(&self, cx: &App) -> Result<PacksFacts, Words> {
+        let Some(registries) = self.models.registries() else {
+            return Err(super::one_line(&self.fixed.no_packs));
+        };
+        let state = registries.read(cx).state();
+        let hbs_workspace::RegistryState::Ready(ready) = &*state else {
+            return Err(phrase("Searching", "찾는 중"));
+        };
+        let registry = &ready.snapshot().registry;
+        let mut packs = Vec::new();
+        for pack in registry.packs() {
+            for place in &pack.places {
+                packs.push(PackFact {
+                    id: text(pack.id.as_str()).ok_or_else(|| unwritable("packs[].id"))?,
+                    version: text(pack.version.as_str())
+                        .ok_or_else(|| unwritable("packs[].version"))?,
+                    place: match place.as_str() {
+                        "product" => PackPlace::Product,
+                        "user" => PackPlace::User,
+                        "project" => PackPlace::Project,
+                        other => return Err(unwritable(&format!("packs[].place {other}"))),
+                    },
+                    state: Word {
+                        spelling: text(pack.state.as_str()),
+                        words: super::render(|lang| {
+                            hbs_view_packs::pack_state_text_in(lang, pack.state).to_owned()
+                        }),
+                    },
+                });
+            }
+        }
+        let problems = registry
+            .problems()
+            .iter()
+            .map(|problem| {
+                super::render(|lang| hbs_view_packs::registry_problem_text_in(lang, problem))
+            })
+            .collect();
+        Ok(PacksFacts { packs, problems })
+    }
+
+    /// `get_record` (3.1): the record of the history `id` names as the results view reads it
+    /// (`Runs::read_record`, which leaves the view as it is), one page of its tests from
+    /// `offset`: each test's verdict as the results view words it, its id as the CSV export
+    /// names it (`RunResults::test_id`), its evidence rows as the view draws them
+    /// (`hbs_view_results::tests_evidence_in`); the tests an end left unrun after them with their
+    /// `미평가` word; the end states with the view's words.
+    fn record_facts_for(
+        &mut self,
+        card: u64,
+        operation: &Arc<Operation>,
+        approval: Approval,
+        id: &str,
+        offset: u64,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(folder) = self.record_folder(id, cx) else {
+            let reason = super::act::no_record(id);
+            self.finish(
+                card,
+                hbs_assist::operate::Outcome::Unavailable { card, reason },
+                cx,
+            );
+            return;
+        };
+        // The exit code the results panel's history row holds.
+        let exit_code = match &self.models.runs.read(cx).snapshot().history {
+            hbs_runs::HistoryState::Ready(entries) => entries
+                .iter()
+                .find(|entry| entry.folder == folder)
+                .and_then(|entry| match &entry.state {
+                    hbs_runs::EntryState::Recorded { exit, .. } => Some(*exit as i64),
+                    hbs_runs::EntryState::Unreadable(_) => None,
+                }),
+            _ => None,
+        };
+        if let Some(held) = &mut self.operate.held {
+            held.wait = super::Wait::Looking;
+        }
+        let read = self
+            .models
+            .runs
+            .update(cx, |runs, cx| runs.read_record(&folder, cx));
+        let id = id.to_owned();
+        let operation = operation.clone();
+        cx.spawn(async move |this, cx| {
+            let made = match read.await {
+                Ok(results) => record_facts(&id, &results, exit_code, offset),
+                Err(error) => Err(super::spoken(|lang| error.message_in(lang))),
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this
+                    .held(card)
+                    .is_none_or(|held| !matches!(held.wait, super::Wait::Looking))
+                {
+                    return;
+                }
+                match made {
+                    Ok(facts) => {
+                        this.finish_facts(card, &operation, approval, Facts::GetRecord(facts), cx)
+                    }
                     Err(reason) => this.could_not(card, reason, cx),
                 }
             });
@@ -572,6 +680,98 @@ impl Assembly {
             records,
         })
     }
+}
+
+/// `get_record`'s facts of the record `results` (its folder's name `id`), the page of its tests
+/// from `offset`. Blocking (the evidence rows and the ids read the record's input copies).
+fn record_facts(
+    id: &str,
+    results: &hbs_runs::RunResults,
+    exit_code: Option<i64>,
+    offset: u64,
+) -> Result<RecordFacts, Words> {
+    let header = results.header();
+    let folded = results.result();
+    let total = folded.tests.len() + folded.not_run.len();
+    let start = usize::try_from(offset).unwrap_or(usize::MAX).min(total);
+    let [evidence_en, evidence_ko] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+        .map(|lang| hbs_view_results::tests_evidence_in(lang, results));
+    let test_id = |step: &hbs_schema::StepRef| -> Result<Option<Text>, Words> {
+        match results.test_id(step) {
+            Ok(Some(name)) => Ok(Some(
+                text(name.as_str()).ok_or_else(|| unwritable("tests[].id"))?,
+            )),
+            Ok(None) => Ok(None),
+            Err(error) => Err(super::spoken(|lang| error.message_in(lang))),
+        }
+    };
+    let mut tests = Vec::new();
+    for at in start..total.min(start.saturating_add(TEST_PAGE)) {
+        if let Some(test) = folded.tests.get(at) {
+            let verdict = Word {
+                spelling: text(test.verdict.kind().as_str()),
+                words: super::spoken(|lang| {
+                    hbs_runs::aborted_by_end_in(lang, test)
+                        .unwrap_or_else(|| hbs_runs::verdict_text_in(lang, test.verdict))
+                }),
+            };
+            let en = evidence_en.get(at).cloned().unwrap_or_default();
+            let ko = evidence_ko.get(at).cloned().unwrap_or_default();
+            tests.push(RecordTest {
+                title: test.title.clone(),
+                id: test_id(&test.step)?,
+                verdict,
+                evidence: en
+                    .into_iter()
+                    .zip(ko)
+                    .map(|(en, ko)| Words { en, ko })
+                    .collect(),
+            });
+        } else if let Some(unrun) = folded.not_run.get(at - folded.tests.len()) {
+            tests.push(RecordTest {
+                title: unrun.title.clone(),
+                id: test_id(&unrun.step)?,
+                verdict: Word {
+                    spelling: text(hbs_schema::VerdictKind::NotEvaluated.as_str()),
+                    words: super::spoken(|lang| hbs_runs::not_run_verdict_in(lang, unrun.reason)),
+                },
+                evidence: Vec::new(),
+            });
+        }
+    }
+    let mut end_states = Vec::new();
+    for end in results.end_states() {
+        let state = end.channel.state;
+        end_states.push(EndState {
+            role: text(end.channel.role.as_str()).ok_or_else(|| unwritable("end_states[].role"))?,
+            channel: text(end.channel.channel.as_str())
+                .ok_or_else(|| unwritable("end_states[].channel"))?,
+            state: Word {
+                spelling: text(state.as_str()),
+                words: super::render(|lang| {
+                    hbs_view_results::end_state_text_in(lang, state).to_owned()
+                }),
+            },
+        });
+    }
+    let mut flags = Vec::new();
+    for flag in &header.flags {
+        flags.push(text(flag.as_str()).ok_or_else(|| unwritable("flags"))?);
+    }
+    Ok(RecordFacts {
+        id: text(id).ok_or_else(|| unwritable("id"))?,
+        target: header.target,
+        dut: text(header.dut.name.as_str()).ok_or_else(|| unwritable("dut"))?,
+        started_utc: text(header.started_utc.as_str()).ok_or_else(|| unwritable("started_utc"))?,
+        started_by: results.started_by().cloned(),
+        complete: folded.complete,
+        exit_code,
+        flags,
+        offset: start as u64,
+        tests,
+        end_states,
+        total_tests: total as u64,
+    })
 }
 
 /// The project path and the picker's name of a file of the pickers.

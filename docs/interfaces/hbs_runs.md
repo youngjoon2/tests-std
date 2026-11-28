@@ -39,6 +39,7 @@
 - **시작.** AI 조작의 시작만 시작한 쪽을 엔진에 알린다(`run.start`의 `requested_by`, `hbs_wire.md`의 「시작한 쪽」). 실을 자리는 시작의 선택이다: `RunChoices::started_by: Option<hbs_record::started_by::StartedBy>`. `Default`는 `None`(멤버 없음)이다: 사람의 시작은 지금 바이트 그대로이고, AI 조작의 시작만 조립이 `Some(Agent { agent, approval })`를 준다(`hbstudio.md`의 「AI 조작의 조립」). 「마지막 실행 다시」는 사람의 단추이므로 `None`이다(앞 실행의 시작한 쪽을 물려받지 않는다).
 - **보이기.** `RunView::started_by`는 그 실행의 선택의 값이다. 이력의 `RunEntry`와 결과(`RunResults`)는 기록 머리의 `started_by`(`hbs_record`의 `StartedByRecord`, 없으면 `None`)를 그대로 지닌다. `None`은 AI 조작이 시작하지 않은 실행이다(`hbs_control_mcp.md` 8절). 화면은 그때 시작한 쪽의 줄을 그리지 않는다(`hbs_view_results.md`).
 - **기록 읽기(계약 변경 꾸러미 AIC-F).** `Runs::read_record(&self, folder: &Path, cx: &Context<Runs>) -> Task<Result<Arc<RunResults>, ResultsError>>`는 `open_record`와 같은 읽기와 접기를 배경 실행기에서 하고 결과를 부른 쪽에만 준다: `RunsEvent::Opened`를 내지 않으므로 열린 기록을 기다리는 결과 보기가 그것을 받지 않는다. AI 조작 `export_record`가 내보낼 기록을 결과 보기를 바꾸지 않고 읽는다(`hbs_control_mcp.md` 3.2절). 시험: `tests/results/mod.rs`의 `a_record_read_for_its_caller_is_the_opened_one_and_emits_nothing`.
+- **테스트 id(계약 변경 꾸러미 AIC-F 수정 회차 2).** `RunResults::test_id(&self, step: &StepRef) -> Result<Option<Name>, ExportFailure>`: 그 `test` 줄의 테스트의 id를 CSV 내보내기가 짓는 그대로 준다(`hbs_record::test_ids`를 기록의 입력 사본에). `None`은 `id` 줄이 없는 테스트다. 사본이 없으면 `ExportFailure::Input`, 사본에 그 테스트가 없거나 id가 둘이면 `ExportFailure::Bytes`다. AI 조작 `get_record`의 `tests[].id`다.
 - **구현(구현 꾸러미 AIC-R).** 셋은 메서드다. 값은 한 곳(선택, 머리)에만 있고 따로 지니지 않는다.
 
 ```rust

@@ -307,14 +307,9 @@ fn collect_iterations(
         path.pop();
     }
 }
-pub(crate) fn read(
-    lang: hbs_ui::UiLanguage,
-    folder: Arc<Path>,
-    r: &RunResults,
-    generation: u64,
-) -> Items {
-    let refusal = r.refusal().map(|r| r.stage);
-    let stage = words::stage(lang, r.header().target, refusal);
+/// The record's verdict events by the step of the line they judged (an unrun line's planned
+/// step), each step's in record order: a line's row takes the next one of its step.
+fn verdict_events(r: &RunResults) -> HashMap<&StepRef, VecDeque<&RecordedVerdict>> {
     let mut events: HashMap<&StepRef, VecDeque<&RecordedVerdict>> = HashMap::new();
     for e in r.verdicts() {
         events
@@ -327,6 +322,37 @@ pub(crate) fn read(
             .or_default()
             .push_back(e);
     }
+    events
+}
+
+/// The evidence rows this view shows of each test of `r`'s fold (`RunResult::tests`, in its
+/// order), in `lang`: for each of the test's verdict lines the row the view draws under it, the
+/// words of [`words::evidence`] of the line's verdict event, in the test's line order. A line
+/// without an event has no row (package AIC-F fix round 2, H1: `get_record`'s `evidence`).
+pub fn tests_evidence_in(lang: hbs_ui::UiLanguage, r: &RunResults) -> Vec<Vec<String>> {
+    let mut events = verdict_events(r);
+    r.result()
+        .tests
+        .iter()
+        .map(|test| {
+            test.lines
+                .iter()
+                .filter_map(|line| events.get_mut(&line.step).and_then(VecDeque::pop_front))
+                .map(|e| words::evidence(lang, e))
+                .collect()
+        })
+        .collect()
+}
+
+pub(crate) fn read(
+    lang: hbs_ui::UiLanguage,
+    folder: Arc<Path>,
+    r: &RunResults,
+    generation: u64,
+) -> Items {
+    let refusal = r.refusal().map(|r| r.stage);
+    let stage = words::stage(lang, r.header().target, refusal);
+    let events = verdict_events(r);
     let mut builder = Builder {
         lang,
         stage: stage.clone(),

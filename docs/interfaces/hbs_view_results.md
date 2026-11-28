@@ -181,3 +181,11 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
   - 낱말은 `hbs_schema`의 `StatusWord`다: `StartedByAnAiAgent`, 승인 축의 `Allowed`, `AlwaysAllowedInThisConversation`, `ProceededWithoutApproval`, 모르는 철자의 `ValueUnknownToThisVersion`. 모르는 철자의 행 머리(`시작` / `Started`)는 `StartedByAnAiAgent`의 첫 낱말이고, 그 행의 아이콘은 Info다.
   - 나눈 판단은 `ResultsView::export_reason(record: Option<&RunResults>) -> Option<UiPhrase>`다. `action_reason`의 세 내보내기 갈래가 고른 기록으로 그것을 부른다. 이유는 단추의 것 그대로다: 기록이 없으면 `고른 기록 없음`, 이 보기의 내보내기가 진행 중이면(경고, 경로 창, 쓰기, 바꾸기 물음) 어느 기록이든 `기록을 내보내는 중`. 끝나지 않은 기록은 내보내고 그 사실을 말하므로(BB-FG) 이유가 아니다. 기록 하나를 주면 고른 기록과 상관없이 그 기록의 이유다.
   - 시험: `tests/results/started_by.rs`의 `the_record_of_a_run_an_ai_operation_started_says_so_and_its_source_says_nothing`(손 기준 `agent-started.run.jsonl`과 원천 `answered.run.jsonl`을 실행 폴더에서 엶, 두 언어: 행의 글·자리·Info, 원천에는 행 없음, 그 밖의 행이 같음, 이력 세부의 끝), `each_agent_and_approval_and_a_member_this_version_does_not_read_have_their_words`(에이전트 셋과 승인 셋의 낱말과 아이콘, 모르는 철자), `the_export_judgment_given_a_record_says_what_the_buttons_say`(고른 기록 없음, 고르지 않은 기록, 끝나지 않은 기록, 내보내는 중). 내보내기 바이트가 그대로임은 `hbs_runs`의 `tests/results/started_by.rs`다.
+
+## AI 조작: 결과 보기의 글 (계약 59, 꾸러미 AIC-F 수정 회차 2)
+
+결과 보기가 보이는 글을 AI 조작 `get_record`가 같은 함수로 싣도록 공개했다. 그리기는 바뀌지 않는다.
+
+- `pub fn tests_evidence_in(lang: UiLanguage, record: &RunResults) -> Vec<Vec<String>>`: 접은 기록의 테스트(`RunResult::tests`)마다, 그 판정 줄 아래에 이 보기가 그리는 증거 행의 글(`words::evidence`, 사람의 답인 `ask` 줄 포함)을 줄의 차례로 준다. 행이 판정 사건을 고르는 법은 그리기와 같은 함수다(`verdict_events`: 줄의 step마다 기록 차례로 하나씩).
+- `pub use words::end as end_state_text_in`: 통로의 끝 상태의 낱말.
+- 시험: 조립의 `aic_f::views::a_record_is_the_results_views`(보기가 그리는 행의 낱말과 같은 기록의 사실).
