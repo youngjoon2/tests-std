@@ -35,7 +35,7 @@
 - worktree마다 자기 `target\`을 쓴다. `CARGO_TARGET_DIR`을 설정하지 않는다.
 - O8: 답을 받았다(2026-11-19). 피벗 전 worktree 다섯 곳의 target을 지웠다(ADR 0024).
 - 2026-11-19에 지운 것은 `dev-a`, `dev-b`, `review`, `review-2`, `review-3`의 `target\`뿐이다. `dev-c`와 `dev-d`에는 `target\`이 없었다. 소스, 가지, 태그, worktree 폴더는 그때 그대로 두었다. D: 여유는 118 GB에서 632 GB가 됐다([ADR 0024](../adr/0024-stage-0-closing-decisions.md)).
-- 피벗 전 worktree 일곱(`dev-a`~`dev-d`, `review`, `review-2`, `review-3`)은 3단계 끝(2026-11-23)에 지웠다. 가지는 남았다(S3-C 판정 63절). 지금 worktree는 `coord`, `g1`, `g2`다. N 차선 worktree는 꾸러미가 필요할 때 만든다.
+- 피벗 전 worktree 일곱(`dev-a`~`dev-d`, `review`, `review-2`, `review-3`)은 3단계 끝(2026-11-23)에 지웠다. 가지는 남았다(S3-C 판정 63절). worktree는 조율 worktree `coord` 하나, G 차선 둘(`g<숫자>`. 따뜻하게 두고 다음 꾸러미로 돌려쓴다), N 차선(`n<숫자>`. 꾸러미마다 만들고 병합하면 지운다)이다. 어느 때 있는 worktree는 `git -C D:\hbstudio worktree list`로 본다(3절).
 - 피벗 전 상태는 태그 `pre-pivot`이다. 병합하지 않은 가지 끝은 `pre-pivot-T123`, `pre-pivot-T124`에 있다. 피벗 전의 `task/*` 가지는 로컬에만 있고 손대지 않는다.
 
 ## 3. 저장소 밖에 있는 상태
@@ -67,7 +67,7 @@ git -C D:\hbstudio config merge.conflictstyle zdiff3
 
 - 툴체인은 Rust 1.98.1 MSVC다. 뿌리의 `rust-toolchain.toml`은 버전만 정하고 호스트(msvc, gnu)는 정하지 못한다. 그래서 override가 없는 폴더에서는 rustup이 기계 기본값인 GNU를 고르고, gpui 없는 크레이트가 틀린 툴체인으로 조용히 빌드된다.
 - 그래서 worktree 루트마다 override를 건다. override는 절대 경로로 rustup의 홈에 저장되므로 worktree를 새로 만들거나 옮기면 다시 건다. 꾸러미 worktree는 `ops\worktree.ps1`이 걸고 푼다(7절).
-- 지금 override가 걸린 곳: `D:\hbstudio`, `g1`, `g2`. `coord`에는 없다.
+- override가 걸리는 곳: `D:\hbstudio`(10절의 준비)와 꾸러미 worktree마다(`n<숫자>`, `g<숫자>`. `ops\worktree.ps1`이 `Add`에서 걸고 `Remove`에서 푼다). `coord`에는 없다. 어느 때 걸린 곳은 `rustup override list`로 본다(3절).
 - **새 셸에서는 먼저 `.\ops\env.ps1`을 실행한다.** 현재 폴더는 자기 worktree 안이어야 한다.
 
 ```powershell
@@ -103,7 +103,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ops\worktree.ps1 -Action Hoo
 - 설치본이 원본과 같으면 `[worktree] hook already installed: …`를 찍고 아무것도 하지 않는다. 다르면 `> copy …` 줄을 찍고, 복사하고, `[worktree] hook installed`를 찍는다. `-DryRun`을 붙이면 같은 줄을 찍지만 복사하지 않는다. 그래서 `-DryRun`의 출력에 `> copy …` 줄이 있으면 설치본이 원본과 다른 것이다.
 - `cmd.exe`에서는 `ops\setup.cmd`가 설치본을 원본과 바이트로 견주어 `hook` 줄에 찍고, `ops\setup.cmd apply`가 다를 때만 같은 바이트로 복사한다(11절).
 - **원본이 바뀔 때마다, 그리고 clone한 뒤에 다시 실행한다.** 피벗 전의 hook은 `n<숫자>`와 `g<숫자>`를 모르는 폴더로 보고 커밋을 거부한다. 첫 꾸러미 worktree를 만들기 전에 새 hook이 설치되어 있어야 한다.
-- 2026-11-19에 확인했을 때 설치본은 아직 피벗 전의 것이었다(원본과 다르다). 설치는 주도 세션이 한다([lead.md](lead.md) 6절). 주도 세션은 세션을 시작할 때마다 `-DryRun`으로 설치본을 원본과 견준다(같은 문서 2절).
+- 2026-11-19에 확인했을 때 설치본은 아직 피벗 전의 것이었다(원본과 다르다). 그 뒤 새 hook이 설치되었고, 2026-11-28에 설치본은 원본과 같았다(파일 해시로 견줌). 설치는 주도 세션이 한다([lead.md](lead.md) 6절). 주도 세션은 세션을 시작할 때마다 `-DryRun`으로 설치본을 원본과 견준다(같은 문서 2절).
 
 hook이 강제하는 짝:
 
@@ -177,7 +177,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ops\worktree.ps1 -Action Rem
 - **돌려쓰기(`Switch`).** 따뜻한 worktree가 깨끗할 때만 한다. `git switch -c pkg/<id> <base>`를 한다. `target\`이 남으므로 gpui를 다시 빌드하지 않는다.
 - **지우기(`Remove`).** worktree가 깨끗해야 한다. override를 푼 뒤 `git worktree remove`를 한다. 가지는 남는다.
 - 거부하면 `[worktree] REFUSED: <이유>`를 찍고 종료 코드 1로 끝난다. 아무것도 바꾸지 않은 것이다.
-- `Add`, `Switch`, `Remove`의 실제 실행은 이 문서를 쓸 때까지 한 번도 없었다. gate 자체 시험은 `-DryRun`만 본다. 처음 쓸 때는 `-DryRun`으로 먼저 본다.
+- 주도 세션은 1단계부터 꾸러미마다 `Add`, `Switch`, `Remove`를 실제로 써 왔다. gate 자체 시험은 `-DryRun`만 본다. 처음 쓰는 동작은 `-DryRun`으로 먼저 본다.
 - 꾸러미 worktree를 손으로(`git worktree` 명령으로) 만들거나 지우지 않는다. override가 어긋난다.
 
 ## 8. 원격과 올리는 가지
@@ -191,7 +191,7 @@ git -C D:\hbstudio-wt\coord push origin coord
 ```
 
 - 꾸러미 가지(`pkg/*`)와 피벗 전의 가지(`task/*`)는 올리지 않는다.
-- 태그 `pre-pivot`, `pre-pivot-T122`, `pre-pivot-T123`, `pre-pivot-T124`는 `legacy\`를 지운 뒤 옛 자료의 원천이 된다. 넷 모두 원격에 있다(2026-11-23, `git ls-remote --tags origin`으로 확인).
+- 태그 `pre-pivot`, `pre-pivot-T122`, `pre-pivot-T123`, `pre-pivot-T124`가 옛 자료의 원천이다. `legacy\`는 7단계에 지웠다(S7-L). 넷 모두 원격에 있다(2026-11-23, `git ls-remote --tags origin`으로 확인).
 - 저장소가 밖으로 나간다. 그래서 커밋하는 글과 fixture, 조율 worktree의 파일에 실제 장비 값, 사용자 경로, 사용자 이름, credential을 넣지 않는다.
 - 병합은 로컬 절차다. GitHub의 PR 기능은 쓰지 않는다.
 - 자격 증명은 Git Credential Manager에 있다. `ops\env.ps1`을 거친 셸에서는 git이 인증 창을 띄우지 않으므로, 자격 증명이 없으면 push는 실패한다. 그때는 소유자가 한 번 인증한다.
