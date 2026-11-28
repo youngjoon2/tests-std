@@ -81,7 +81,9 @@ fn place(lang: hbs_ui::UiLanguage, p: &PlaceProblem) -> String {
         ),
     }
 }
-pub(super) fn label(lang: hbs_ui::UiLanguage, p: &P) -> String {
+/// The words the pack manager shows of a registry problem, after `레지스트리 · ` (package AIC-F
+/// fix round 2, H2: the words of `list_packs`' `problems`).
+pub fn label(lang: hbs_ui::UiLanguage, p: &P) -> String {
     match p {
         P::PlaceNotRead { place } => hbs_ui::ui_format!(
             lang,

@@ -24,6 +24,9 @@ use hbs_ui::{
     tree::{Tree, TreeEvent, TreeFrame},
 };
 use rows::Rows;
+/// The bench panel's rows of an observation, for the facts of an AI operation that answers what
+/// the panel shows (package AIC-F fix round 1, G5).
+pub use rows::{ObservedRow, ObservedRowKind, observed_rows};
 use std::{collections::HashSet, rc::Rc, sync::Arc};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

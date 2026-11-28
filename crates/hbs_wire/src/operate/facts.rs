@@ -14,7 +14,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use hbs_record::started_by::{StartedBy, StartedByRecord};
 use hbs_schema::language::StatusWord;
-use hbs_schema::{ClockName, Source, TimeInterval};
+use hbs_schema::{ClockName, Source};
 
 use super::channel::{check_words, encode_outcome, raw};
 use super::mcp::widest_mcp_reply;
@@ -212,8 +212,11 @@ impl SafeVia {
 pub struct StateFacts {
     /// The open project's name; `None` when no folder is open (`null`).
     pub project: Option<Text>,
-    /// The open document tabs, in their order.
+    /// The open document tabs of the project's files, in their order.
     pub documents: Vec<DocumentState>,
+    /// How many open document tabs are of files outside the project: their paths are no fact
+    /// (3's paths), their count is (judgment AIC-P round 3, request 4).
+    pub documents_outside: u64,
     pub dut: Choice<Text>,
     pub bench: Choice<Text>,
     pub target: Choice<RunTargetChoice>,
@@ -323,12 +326,15 @@ pub enum TimeLeft {
     Unavailable(Words),
 }
 
-/// A debug halt (3.1 `halt`).
+/// A debug halt (3.1 `halt`), as the run panel's debug band shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Halt {
-    /// The halt's state word.
+    /// The halt's state word; a state this version does not know is its `이 버전이 모르는 값
+    /// {철자}` words (FB-2).
     pub state: Words,
-    pub line: NonZeroU32,
+    /// The line it is held at; `None` for a halt the engine reported at no step, whose band
+    /// shows its state only (`null`).
+    pub line: Option<NonZeroU32>,
 }
 
 /// How many tests of the folded record have one verdict (`{"verdict": 낱말, "count": n}`): the
@@ -368,7 +374,10 @@ pub struct TestEntry {
     pub id: Option<Text>,
     /// The title as the file writes it.
     pub title: String,
-    pub tags: Vec<Text>,
+    /// The names of its `tags` lines; `Fact::Unknown` when a line of the test could not be
+    /// typed, so a `tags` line may be among them (the explorer's `태그를 읽지 못함`), never an
+    /// empty list (7, package AIC-F).
+    pub tags: Fact<Vec<Text>>,
     pub line: NonZeroU32,
 }
 
@@ -455,19 +464,9 @@ pub struct RecordTest {
     pub title: String,
     pub id: Option<Text>,
     pub verdict: Word,
-    pub evidence: Vec<Evidence>,
-}
-
-/// One piece of a test's evidence.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Evidence {
-    pub line: NonZeroU32,
-    pub value: Option<Text>,
-    pub unit: Option<Text>,
-    pub origin: Word,
-    /// `interval_ns`: `[a | null, b]`.
-    pub interval: TimeInterval,
-    pub clock: ClockName,
+    /// The results view's evidence rows of the test's verdict lines, each its text in both
+    /// languages (package AIC-F fix round 1, G1: the view's words, never a shape of their own).
+    pub evidence: Vec<Words>,
 }
 
 /// The state a role's channel ended in.
@@ -486,20 +485,15 @@ pub struct PacksFacts {
     pub problems: Vec<Words>,
 }
 
+/// One pack at one place, as the pack manager lists it. The verification levels are no fact of
+/// a pack: they are only in the report of a folder the person inspected (package AIC-F fix round
+/// 1, G4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackFact {
     pub id: Text,
     pub version: Text,
     pub place: PackPlace,
     pub state: Word,
-    pub levels: Vec<CapabilityLevel>,
-}
-
-/// The verification level of one capability.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CapabilityLevel {
-    pub capability: Text,
-    pub level: Word,
 }
 
 /// A file of a list that could not be read.
@@ -537,11 +531,11 @@ pub struct BenchFact {
     pub devices: Vec<DeviceFact>,
 }
 
-/// A bench device by its name, its type and its driver: nothing of where it is.
+/// A bench device of the saved bench file by its name and its driver: nothing of where it is.
+/// The file names no device type (package AIC-F fix round 1, G3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceFact {
     pub name: Text,
-    pub device_type: Text,
     pub driver: Text,
 }
 
@@ -627,8 +621,11 @@ pub enum Facts {
     SetBreakpoint {
         path: Text,
         line: NonZeroU32,
-        /// The breakpoint axis word, or why it could not be set.
-        state: Words,
+        /// The line the run stops at for this breakpoint as the breakpoint list shows it (its
+        /// own line, or the line it moved to); `Known(None)` once it is cleared (`null`); why it
+        /// stops nowhere (`{"unavailable": 글}`, a line it cannot be set on) or that it is not
+        /// known yet (`{"unknown": 글}`, `중단점 확인 대기`) (package AIC-F fix round 1, G6).
+        stops_at: Fact<Option<NonZeroU32>>,
     },
     ReplayPlan {
         path: Text,
@@ -1072,16 +1069,7 @@ fn write_facts(facts: &Facts, cut: Option<usize>, out: &mut Object<'_>) -> Resul
                         item.string("id", pack.id.as_str());
                         item.string("version", pack.version.as_str());
                         item.string("place", pack.place.as_str());
-                        word(item, "state", &pack.state)?;
-                        item.array("levels", |levels| {
-                            for level in &pack.levels {
-                                levels.object(|entry| {
-                                    entry.string("capability", level.capability.as_str());
-                                    word(entry, "level", &level.level)
-                                })?;
-                            }
-                            Ok(())
-                        })
+                        word(item, "state", &pack.state)
                     })?;
                 }
                 Ok(())
@@ -1117,7 +1105,6 @@ fn write_facts(facts: &Facts, cut: Option<usize>, out: &mut Object<'_>) -> Resul
                             for device in &bench.devices {
                                 devices.object(|entry| {
                                     entry.string("name", device.name.as_str());
-                                    entry.string("type", device.device_type.as_str());
                                     entry.string("driver", device.driver.as_str());
                                     Ok(())
                                 })?;
@@ -1178,10 +1165,17 @@ fn write_facts(facts: &Facts, cut: Option<usize>, out: &mut Object<'_>) -> Resul
             requested(out);
             Ok(())
         }
-        Facts::SetBreakpoint { path, line, state } => {
+        Facts::SetBreakpoint {
+            path,
+            line,
+            stops_at,
+        } => {
             out.string("path", path.as_str());
             out.number("line", line);
-            words(out, "state", state)
+            fact(out, "stops_at", stops_at, |out, key, line| {
+                opt_number(out, key, *line);
+                Ok(())
+            })
         }
         Facts::ReplayPlan { path, freshness } => {
             out.string("path", path.as_str());
@@ -1278,7 +1272,7 @@ fn write_run(run: &RunFacts, out: &mut Object<'_>) -> Result<(), WireError> {
     match &run.halt {
         Some(halt) => out.object("halt", |item| {
             words(item, "state", &halt.state)?;
-            item.number("line", halt.line);
+            opt_number(item, "line", halt.line);
             Ok(())
         })?,
         None => out.null("halt"),
@@ -1316,6 +1310,7 @@ fn write_state(state: &StateFacts, out: &mut Object<'_>) -> Result<(), WireError
         }
         Ok(())
     })?;
+    out.number("documents_outside", state.documents_outside);
     out.object("choices", |choices| {
         choice(choices, "dut", &state.dut, Text::as_str)?;
         choice(choices, "bench", &state.bench, Text::as_str)?;
@@ -1368,7 +1363,10 @@ fn write_tests(
                         entries.object(|entry| {
                             opt_text(entry, "id", &test.id);
                             entry.string("title", &test.title);
-                            texts(entry, "tags", &test.tags);
+                            fact(entry, "tags", &test.tags, |out, key, tags| {
+                                texts(out, key, tags);
+                                Ok(())
+                            })?;
                             entry.number("line", test.line);
                             Ok(())
                         })?;
@@ -1455,22 +1453,7 @@ fn write_record(
                 word(item, "verdict", &test.verdict)?;
                 item.array("evidence", |entries| {
                     for evidence in &test.evidence {
-                        entries.object(|entry| {
-                            entry.number("line", evidence.line);
-                            opt_text(entry, "value", &evidence.value);
-                            opt_text(entry, "unit", &evidence.unit);
-                            word(entry, "origin", &evidence.origin)?;
-                            entry.array("interval_ns", |ends| {
-                                match evidence.interval.earliest {
-                                    Some(earliest) => ends.number(earliest.0),
-                                    None => ends.null(),
-                                }
-                                ends.number(evidence.interval.latest.0);
-                                Ok(())
-                            })?;
-                            entry.string("clock", evidence.clock.as_str());
-                            Ok(())
-                        })?;
+                        words_item(entries, evidence)?;
                     }
                     Ok(())
                 })

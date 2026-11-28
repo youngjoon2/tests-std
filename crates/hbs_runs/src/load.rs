@@ -1,6 +1,6 @@
 //! Incremental, off-foreground reads for both live completions and reopened records.
 use super::*;
-use gpui::AppContext;
+use gpui::{AppContext, Task};
 use hbs_record::{EventBody, ResourceEvent, ResourceOp, ResourceOutcome};
 use hbs_schema::Source;
 use std::collections::HashMap;
@@ -544,6 +544,19 @@ impl Runs {
         })
         .detach();
         Ok(())
+    }
+    /// The record of the run folder `folder`, read and folded on the background executor as
+    /// [`Runs::open_record`] reads it, answered to the caller only: no [`RunsEvent::Opened`], so
+    /// no view that waits for an opened record takes it (package AIC-F: an AI operation's
+    /// `export_record` reads the record it exports without changing what the results view
+    /// shows).
+    pub fn read_record(
+        &self,
+        folder: &Path,
+        cx: &Context<Self>,
+    ) -> Task<Result<Arc<RunResults>, ResultsError>> {
+        let folder = Arc::<Path>::from(folder);
+        cx.background_spawn(async move { record(&folder) })
     }
     pub fn open_record(&mut self, folder: &Path, cx: &mut Context<Self>) -> Result<(), RunError> {
         let folder = Arc::<Path>::from(folder);

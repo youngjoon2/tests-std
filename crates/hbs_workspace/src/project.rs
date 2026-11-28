@@ -22,7 +22,7 @@ use std::sync::atomic::{self, AtomicBool};
 use gpui::{AppContext, Context, Entity, EventEmitter, Subscription};
 use hbs_files::{FileKind, kind_of};
 
-use crate::index::{IndexTable, ScanFiles, index_file};
+use crate::index::{IndexTable, Indexed, ScanFiles, index_file};
 use crate::scan::{self, Walked};
 use crate::{DocumentEvent, DocumentId, Documents, IoFailure, OpenError};
 
@@ -263,6 +263,15 @@ impl ProjectSnapshot {
     /// snapshot has no such entry.
     pub fn index(&self, entry: u32) -> Option<&FileIndex> {
         self.index.get(usize::try_from(entry).ok()?)
+    }
+
+    /// The 1-based number of the `test` line of the test at `test` in entry `entry`'s index (the
+    /// order of its `FileIndex::Tests` value), in the saved bytes the index was read from: the
+    /// line of the test an explorer test row names (package AIC-F, `list_tests` of contract 59).
+    /// `None` when the entry's index holds no such test.
+    pub fn test_line(&self, entry: u32, test: usize) -> Option<std::num::NonZeroU32> {
+        let lines = self.index.lines(usize::try_from(entry).ok()?)?;
+        lines.get(test).copied().flatten()
     }
 
     /// The entries that are open documents with unsaved edits, ascending (contract 27 row a2,
@@ -716,7 +725,7 @@ impl Project {
         if current.index(entry) != Some(&FileIndex::NotIndexed) {
             let index = current
                 .index_table()
-                .with(entry as usize, FileIndex::NotIndexed);
+                .with(entry as usize, Indexed::of(FileIndex::NotIndexed));
             self.place(current.with_index(index), cx);
         }
         let indexing = cx.background_spawn(async move { index_file(&path) });
@@ -738,7 +747,7 @@ impl Project {
         generation: u64,
         entry: u32,
         read: u64,
-        value: FileIndex,
+        value: Indexed,
         cx: &mut Context<Self>,
     ) {
         if self.reading.get(&entry) != Some(&read) {

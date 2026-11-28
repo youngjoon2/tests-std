@@ -4,6 +4,7 @@
 //! touch the disk block and run on the gpui background executor.
 
 use std::collections::HashMap;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -16,29 +17,63 @@ use crate::{EntryKind, FileIndex, ProjectSnapshot, Tags, TestEntry, TestKey};
 /// The entries of one chunk of an [`IndexTable`]. A code constant (RS-5).
 const INDEX_CHUNK: usize = 256;
 
+/// What the index keeps of one entry: its value and, for a `FileIndex::Tests` value, the line
+/// of each test's `test` line in the bytes it was read from, in the order of its tests (package
+/// AIC-F: the line `list_tests` gives). Other values keep no line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Indexed {
+    pub(crate) value: FileIndex,
+    pub(crate) lines: Arc<[Option<NonZeroU32>]>,
+}
+
+impl Indexed {
+    /// A value that keeps no line.
+    pub(crate) fn of(value: FileIndex) -> Indexed {
+        Indexed {
+            value,
+            lines: Arc::from([]),
+        }
+    }
+}
+
 /// The index values of a snapshot, one per entry in entry order, kept in chunks: a snapshot
 /// that changes one entry's value copies one chunk and the list of chunks, not every entry, so
 /// the foreground only places what changed (27.16 item 10).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct IndexTable {
-    chunks: Arc<[Arc<[FileIndex]>]>,
+    chunks: Arc<[Arc<[Indexed]>]>,
 }
 
 impl IndexTable {
     pub(crate) fn new(values: &[FileIndex]) -> IndexTable {
+        let values: Vec<Indexed> = values.iter().cloned().map(Indexed::of).collect();
+        IndexTable::of(&values)
+    }
+
+    pub(crate) fn of(values: &[Indexed]) -> IndexTable {
         IndexTable {
             chunks: values.chunks(INDEX_CHUNK).map(Arc::from).collect(),
         }
     }
 
-    pub(crate) fn get(&self, entry: usize) -> Option<&FileIndex> {
+    fn slot(&self, entry: usize) -> Option<&Indexed> {
         self.chunks
             .get(entry / INDEX_CHUNK)?
             .get(entry % INDEX_CHUNK)
     }
 
+    pub(crate) fn get(&self, entry: usize) -> Option<&FileIndex> {
+        self.slot(entry).map(|slot| &slot.value)
+    }
+
+    /// The lines of the tests of entry `entry`, in the order of its `FileIndex::Tests` value;
+    /// empty for any other value.
+    pub(crate) fn lines(&self, entry: usize) -> Option<&[Option<NonZeroU32>]> {
+        self.slot(entry).map(|slot| &slot.lines[..])
+    }
+
     /// The table with `value` at `entry`; the same table when there is no such entry.
-    pub(crate) fn with(&self, entry: usize, value: FileIndex) -> IndexTable {
+    pub(crate) fn with(&self, entry: usize, value: Indexed) -> IndexTable {
         let mut chunks = self.chunks.to_vec();
         if let Some(chunk) = chunks.get_mut(entry / INDEX_CHUNK) {
             let mut values = chunk.to_vec();
@@ -55,25 +90,39 @@ impl IndexTable {
 
 /// What the test index knows of the test file at `path`: its saved bytes read under the rules
 /// of opening a document (size, UTF-8, line length; 27.16 item 4), or why they could not be.
-pub(crate) fn index_file(path: &Path) -> FileIndex {
+pub(crate) fn index_file(path: &Path) -> Indexed {
     match disk::read_document(path) {
-        Ok(document) => FileIndex::Tests(tests_of(&document)),
-        Err(error) => FileIndex::Unreadable(error),
+        Ok(document) => {
+            let (tests, lines) = tests_of(&document);
+            Indexed {
+                value: FileIndex::Tests(tests.into()),
+                lines: lines.into(),
+            }
+        }
+        Err(error) => Indexed::of(FileIndex::Unreadable(error)),
     }
 }
 
 /// The tests a test file names (27.16 item 5): one per typed `test` line of the tree's top
-/// level, in line order. A `test` line the parser could not type is not one.
-pub(crate) fn tests_of(document: &TextDocument) -> Arc<[TestEntry]> {
+/// level, in line order. A `test` line the parser could not type is not one. With each, the
+/// 1-based number of its `test` line in `document` (`None` only for a line the document does not
+/// number, which the parse of that document never gives).
+pub(crate) fn tests_of(document: &TextDocument) -> (Vec<TestEntry>, Vec<Option<NonZeroU32>>) {
     let script = hbs_script::parse(document);
     script
         .nodes
         .iter()
         .filter_map(|node| match &node.kind {
-            NodeKind::Test(title) => Some(test_entry(&title.value, &node.children)),
+            NodeKind::Test(title) => Some((
+                test_entry(&title.value, &node.children),
+                document
+                    .line(node.line)
+                    .and_then(|line| u32::try_from(line.number).ok())
+                    .and_then(NonZeroU32::new),
+            )),
             _ => None,
         })
-        .collect()
+        .unzip()
 }
 
 /// One test: its title as the parser gives it, the name of its first typed `id` line or else
@@ -195,7 +244,10 @@ mod tests {
             .collect();
         let table = IndexTable::new(&values);
         for entry in [0, 255, 256, 511, 599] {
-            let changed = table.with(entry, FileIndex::Tests(std::sync::Arc::from([])));
+            let changed = table.with(
+                entry,
+                super::Indexed::of(FileIndex::Tests(std::sync::Arc::from([]))),
+            );
             for (other, value) in values.iter().enumerate() {
                 let expected = if other == entry {
                     FileIndex::Tests(std::sync::Arc::from([]))
@@ -207,7 +259,10 @@ mod tests {
             assert_eq!(table.get(entry), Some(&values[entry]), "the old table");
         }
         assert_eq!(table.get(count), None);
-        assert_eq!(table.with(count, FileIndex::NotIndexed), table);
+        assert_eq!(
+            table.with(count, super::Indexed::of(FileIndex::NotIndexed)),
+            table
+        );
         assert_eq!(IndexTable::new(&[]).get(0), None);
     }
 }

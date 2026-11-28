@@ -20,3 +20,10 @@
 ### FX-UI2c · 거부의 이유 (판정 96, FR-FNB-3의 화면 몫)
 
 엔진이 팩 요청을 거부하며 제어 오류 답에 호스트의 이유(`data.reason`, 두 언어)를 실으면 `팩 작업 실패 · {상세}`의 상세 끝에 그 창의 언어로 ` · 이유 · <이유>` / ` · Reason · <reason>`이 온다(계약 33d의 `ClientError::detail_in`). 이 패널은 상세를 바꾸지 않고 그대로 보인다. 다른 언어의 이유는 보이지 않는다. 시험 진입점 `fixtures::message(panel)`은 패널의 알림 줄이다. 시험: `hbstudio`의 `fx_ui2c::a_refused_pack_or_bench_request_shows_the_hosts_reason_in_the_window_language`(재생 상대의 거부 답).
+
+## AI 조작: 팩 관리자의 글 (계약 59, 꾸러미 AIC-F 수정 회차 2)
+
+팩 관리자가 보이는 글을 AI 조작 `list_packs`가 같은 함수로 싣도록 공개했다. 그리기는 바뀌지 않는다.
+
+- `pub fn pack_state_text_in(lang, PackState) -> &'static str`(행의 상태 낱말, 내부 이름 `state`)와 `pub fn registry_problem_text_in(lang, &RegistryProblem) -> String`(`레지스트리 · ` 뒤의 문제 글, 내부 이름 `problems::label`).
+- fixture: `fixtures::rows(&PacksPanel) -> Vec<SharedString>`(목록 행의 글, 차례대로). 시험은 조립의 `aic_f::views::the_packs_are_the_pack_managers`.

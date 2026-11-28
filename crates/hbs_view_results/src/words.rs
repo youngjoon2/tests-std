@@ -26,7 +26,9 @@ pub(crate) fn source(lang: hbs_ui::UiLanguage, s: Source) -> &'static str {
         Source::Bench => hbs_schema::language::StatusWord::BenchDriver.label_with(lang.labels()),
     }
 }
-pub(crate) fn end(lang: hbs_ui::UiLanguage, s: EndState) -> &'static str {
+/// The words this view shows of a channel's end state (package AIC-F fix round 2, H1: the words
+/// of `get_record`'s `end_states`).
+pub fn end(lang: hbs_ui::UiLanguage, s: EndState) -> &'static str {
     match s {
         EndState::Confirmed => {
             hbs_schema::language::StatusWord::Confirmed.label_with(lang.labels())

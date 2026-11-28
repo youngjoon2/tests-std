@@ -27,8 +27,9 @@ fn now(project: &Entity<Project>, cx: &mut TestAppContext) -> Arc<ProjectSnapsho
 const ADDED: &str = "test 둘째 시험\n  tags late\n";
 
 /// The saved `boot.hbt`: `NotIndexed` placed at once after the raised input generation, then
-/// the index of the saved bytes; every other entry keeps its value, every snapshot is of the
-/// first scan (generation, entries, file list) and the input generation rose once.
+/// the index of the saved bytes with each test's line (package AIC-F); every other entry keeps
+/// its value, every snapshot is of the first scan (generation, entries, file list) and the input
+/// generation rose once.
 #[gpui::test]
 fn a_saved_test_file_is_indexed_again(cx: &mut TestAppContext) {
     let scratch = Scratch::new("ws2b-index-saved");
@@ -75,6 +76,14 @@ fn a_saved_test_file_is_indexed_again(cx: &mut TestAppContext) {
             by_title("둘째 시험", known(&["late"]))
         ]
     );
+    // Package AIC-F: the read of the saved bytes places each test's line with its value.
+    let saved_text = std::fs::read_to_string(root.join("tests").join("boot.hbt")).unwrap();
+    let line_of = |head: &str| {
+        let at = saved_text.lines().position(|line| line == head).unwrap();
+        std::num::NonZeroU32::new(u32::try_from(at + 1).unwrap())
+    };
+    assert_eq!(last.test_line(boot, 0), line_of("test 전원 켜기"));
+    assert_eq!(last.test_line(boot, 1), line_of("test 둘째 시험"));
     for entry in 0..first.entries().len() as u32 {
         if entry != boot {
             assert_eq!(last.index(entry), first.index(entry), "entry {entry}");

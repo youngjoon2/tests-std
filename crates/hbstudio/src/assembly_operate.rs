@@ -9,6 +9,7 @@
 //!
 //! - `paths`: the paths' rules (4.4), checked on the background executor.
 //! - `look`: the facts of the look operations.
+//! - `check`: the facts of the problems panel's rows and of the derived plan.
 //! - `act`: the change operations.
 //! - `run`: the run, bench and safe-side operations and the person's windows they open (4.3).
 //!
@@ -19,6 +20,8 @@
 
 #[path = "assembly_operate_act.rs"]
 mod act;
+#[path = "assembly_operate_check.rs"]
+mod check;
 #[path = "assembly_operate_look.rs"]
 mod look;
 #[path = "assembly_operate_paths.rs"]
@@ -39,6 +42,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use paths::{PathArg, PathKind, PathRules};
+pub(super) use run::BenchPress;
 
 /// The card the assembly holds, and what it waits for.
 pub(super) struct Held {
@@ -63,6 +67,11 @@ pub(super) enum Wait {
     Creating(PathBuf),
     /// A background write (`export_test`, `export_record`, `open_example`).
     Writing,
+    /// A look's facts made on the background executor (`get_diagnostics`, `get_plan`), or a
+    /// record read for its export (`export_record`).
+    Looking,
+    /// The project check `get_diagnostics` runs, with the subscription to its changes.
+    ProjectCheck { _changed: Subscription },
     /// A run's start (`start_simulation`, `start_bench_run`), and its run once the model has it.
     Starting(run::Starting),
     /// One of the person's windows (4.3), with the subscription to its answer.
@@ -221,6 +230,19 @@ fn too_long(bytes: usize) -> Words {
             lang,
             "The result exceeds the line bound ({bytes} bytes)",
             "결과가 줄 한도를 넘음 ({bytes}바이트)"
+        )
+    })
+}
+
+/// `사실을 쓰지 못함: {detail}`: a value the screen holds that the facts cannot carry (an empty
+/// name, a name that is not Unicode, a line 0), or the codec's refusal of the facts. Said, never
+/// filled with a guess or left out of a list (7).
+pub(super) fn unwritable(detail: &str) -> Words {
+    render(|lang| {
+        hbs_ui::ui_format!(
+            lang,
+            "The facts could not be written: {detail}",
+            "사실을 쓰지 못함: {detail}"
         )
     })
 }
@@ -460,20 +482,11 @@ impl Assembly {
             },
             // A value the codec does not write: the phrase in each language, the codec's own
             // words as its detail.
-            Err(other) => {
-                let detail = other.to_string();
-                Outcome::CouldNotPerform {
-                    card,
-                    approval,
-                    reason: render(|lang| {
-                        hbs_ui::ui_format!(
-                            lang,
-                            "The facts could not be written: {detail}",
-                            "사실을 쓰지 못함: {detail}"
-                        )
-                    }),
-                }
-            }
+            Err(other) => Outcome::CouldNotPerform {
+                card,
+                approval,
+                reason: unwritable(&other.to_string()),
+            },
         };
         self.finish(card, outcome, cx);
     }
@@ -511,6 +524,33 @@ impl Assembly {
             &self.parts,
             cx,
         )
+    }
+
+    /// The command's availability `id` in `context`.
+    pub(super) fn command_availability_in(
+        &self,
+        id: &str,
+        context: &CommandContext,
+        cx: &App,
+    ) -> Availability {
+        super::register::availability(id, context, &self.models, &self.fixed, &self.parts, cx)
+    }
+
+    /// The context a command of a tab has when the open document at `path` is the active tab:
+    /// its tab and the subview it shows (no tab when the document is not open).
+    fn document_context(&self, path: Option<&PathBuf>, cx: &App) -> CommandContext {
+        let tab = path
+            .and_then(|path| self.document_at(path, cx))
+            .and_then(|doc| self.tab_of(doc.id));
+        let active_subview = match (&tab, &self.shell) {
+            (Some(tab), Some(shell)) => shell.read(cx).subview(tab),
+            _ => None,
+        };
+        CommandContext {
+            active_tab: tab,
+            active_subview,
+            focused_panel: None,
+        }
     }
 
     /// Whether the operation can run now: the same judgment as its command (3; `plan.md`
@@ -570,10 +610,10 @@ impl Assembly {
                 reason_of(self.command_availability(run::debug_command(*action), cx))
             }
             O::PauseRun => reason_of(self.command_availability(hbs_shell::DEBUG_COMMANDS[1].1, cx)),
-            O::SetBreakpoint { .. } | O::ReplayPlan { .. } => match self.models.analysis() {
-                Some(_) => Ok(()),
-                None => Err(one_line(&self.fixed.no_packs)),
-            },
+            // F9's and the debug key's judgments are of a tab: they are asked with the file's
+            // document as the active tab once its path is checked (`argument_state`, package
+            // AIC-F fix round 1, G8).
+            O::SetBreakpoint { .. } | O::ReplayPlan { .. } => Ok(()),
             O::BenchDiscover { .. } => self.bench_reason(hbs_view_bench::BenchAction::Discover, cx),
             O::BenchConnect => self.bench_reason(hbs_view_bench::BenchAction::Connect, cx),
             O::BenchPreflight => self.bench_reason(hbs_view_bench::BenchAction::Preflight, cx),
@@ -643,19 +683,60 @@ impl Assembly {
             O::ExportTest { source, .. } if !source.to_ascii_lowercase().ends_with(".hbt") => {
                 Err(one_line(&self.fixed.no_such_view))
             }
-            O::ReplayPlan { file, .. } => self.run_file_state(file, paths, cx),
+            // The debug key's judgment with the file's tab active (G8): a plan replay where the
+            // key opens one; then the run's inputs as a run's (4.4).
+            O::ReplayPlan { file, profile } => {
+                let context = self.document_context(paths.first(), cx);
+                reason_of(self.command_availability_in(
+                    hbs_shell::DEBUG_COMMANDS[0].1,
+                    &context,
+                    cx,
+                ))?;
+                self.run_file_state(file, paths, cx)?;
+                self.chosen_profile(profile.as_deref(), cx)?;
+                match paths.first().and_then(|p| self.document_at(p, cx)) {
+                    Some(_) => Ok(()),
+                    None => Err(word(StatusWord::DocumentIsNotOpen)),
+                }
+            }
+            // F9's judgment with the file's tab active (G8): a test document's source.
+            O::SetBreakpoint { .. } => {
+                let context = self.document_context(paths.first(), cx);
+                reason_of(self.command_availability_in(
+                    hbs_shell::DEBUG_COMMANDS[2].1,
+                    &context,
+                    cx,
+                ))
+            }
             O::SaveDocument { .. } => match paths.first().and_then(|p| self.document_at(p, cx)) {
                 None => Err(word(StatusWord::DocumentIsNotOpen)),
                 // The save of the document that runs has not ended.
                 Some(doc) if doc.saving.is_some() => Err(word(StatusWord::Saving)),
                 Some(_) => Ok(()),
             },
-            O::SetBreakpoint { .. } | O::GetDiagnostics { file: Some(_) } | O::GetPlan { .. } => {
+            O::GetDiagnostics { file: Some(_) } => {
                 match paths.first().and_then(|p| self.document_at(p, cx)) {
                     Some(_) => Ok(()),
                     None => Err(word(StatusWord::DocumentIsNotOpen)),
                 }
             }
+            // `get_plan` (3.1): the plan of the workspace's DUT profile, the one the steps view
+            // and the diagram derive; the profile it names is that one.
+            O::GetPlan { profile, .. } => {
+                if paths
+                    .first()
+                    .and_then(|p| self.document_at(p, cx))
+                    .is_none()
+                {
+                    return Err(word(StatusWord::DocumentIsNotOpen));
+                }
+                self.chosen_profile(profile.as_deref(), cx)
+            }
+            O::ListTests { file: Some(file) } => self.test_file_state(file, paths, cx),
+            O::ExportRecord { id, .. } => match self.record_folder(id, cx) {
+                Some(_) => Ok(()),
+                None => Err(act::no_record(id)),
+            },
             O::NewTest { path } => match paths.first() {
                 Some(at) if std::fs::symlink_metadata(at).is_ok() => Err(render(|lang| {
                     hbs_ui::ui_format!(
@@ -673,6 +754,51 @@ impl Assembly {
                 _ => Ok(()),
             },
             _ => Ok(()),
+        }
+    }
+
+    /// The DUT profile an operation names: none (the workspace's), or the workspace's own by its
+    /// name. The workspace has to have one.
+    fn chosen_profile(&self, named: Option<&str>, cx: &App) -> Result<(), Words> {
+        let context = self.models.context.read(cx).snapshot();
+        let Some(dut) = context.dut.as_deref() else {
+            return Err(phrase(
+                "No DUT profile selected",
+                "DUT 프로필을 고르지 않음",
+            ));
+        };
+        match named {
+            Some(name) if look::chosen_name(dut, ".dut.toml").as_deref() != Some(name) => {
+                Err(phrase(
+                    "The chosen DUT profile is not the workspace's",
+                    "고른 DUT 프로필이 작업공간의 것이 아님",
+                ))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// `list_tests`' file (3.1): a test file of the explorer's scan, or why it is none.
+    fn test_file_state(&self, given: &str, paths: &[PathBuf], cx: &App) -> Result<(), Words> {
+        let Some(at) = paths.first() else {
+            return Err(paths::with_path(StatusWord::NoSuchFileInTheProject, given));
+        };
+        let listed = self.scanned(cx).and_then(|snapshot| {
+            (0u32..)
+                .zip(snapshot.entries())
+                .find(|(_, entry)| snapshot.root().join(&entry.path) == *at)
+                .map(|(number, _)| snapshot.kind(number))
+        });
+        match listed {
+            Some(Some(hbs_workspace::FileKind::Test)) => Ok(()),
+            Some(_) => Err(render(|lang| {
+                hbs_ui::ui_format!(
+                    lang,
+                    "Not a test file {given}",
+                    "테스트 파일이 아님 {given}"
+                )
+            })),
+            None => Err(paths::with_path(StatusWord::NoSuchFileInTheProject, given)),
         }
     }
 
@@ -748,16 +874,17 @@ impl Assembly {
     ) {
         use Operation as O;
         match &**operation {
+            O::GetDiagnostics { .. } | O::GetPlan { .. } => {
+                self.perform_check(card, operation, approval, &paths, cx)
+            }
             O::GetState
             | O::ListTests { .. }
-            | O::GetDiagnostics { .. }
-            | O::GetPlan { .. }
             | O::GetRun
             | O::ListRecords { .. }
             | O::GetRecord { .. }
             | O::ListPacks
             | O::ListProfiles
-            | O::ListBenches => self.perform_look(card, operation, approval, cx),
+            | O::ListBenches => self.perform_look(card, operation, approval, &paths, cx),
             O::StartSimulation(_)
             | O::StartBenchRun(_)
             | O::DebugControl { .. }

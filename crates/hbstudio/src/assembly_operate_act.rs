@@ -19,6 +19,20 @@ fn target_exists(target: &str) -> Words {
     })
 }
 
+/// What an `export_record` asks: the record's folder, the export, the checked target and the
+/// target as the operation gave it.
+struct ExportAsked {
+    folder: Arc<Path>,
+    kind: hbs_runs::ExportKind,
+    path: PathBuf,
+    given: String,
+}
+
+/// `기록 없음 {id}`: no record of the history has that id (3.2).
+pub(super) fn no_record(id: &str) -> Words {
+    render(|lang| hbs_ui::ui_format!(lang, "No record {id}", "기록 없음 {id}"))
+}
+
 /// The file error of a test file's conversion, in both languages.
 fn file_error(error: &hbs_workspace::scenario_file::FileError) -> Words {
     super::spoken(|lang| error.message(lang))
@@ -46,7 +60,7 @@ impl Assembly {
                             Facts::OpenFolder { project },
                             cx,
                         ),
-                        None => self.could_not(card, super::look::not_given("project.name"), cx),
+                        None => self.could_not(card, super::unwritable("project.name"), cx),
                     }
                 }
                 Err(error) => self.could_not(
@@ -129,9 +143,11 @@ impl Assembly {
             Operation::ExportTest { target, .. } => {
                 self.export_test_for(card, paths, target.clone(), cx)
             }
-            Operation::ExportRecord { path: given, .. } => {
-                self.export_record_for(card, path, given.clone(), cx)
-            }
+            Operation::ExportRecord {
+                id,
+                format,
+                path: given,
+            } => self.export_record_for(card, id, *format, path, given.clone(), cx),
             Operation::SetSetting { key, value } => {
                 self.set_setting_for(card, operation, approval, *key, value, cx)
             }
@@ -248,7 +264,7 @@ impl Assembly {
                         Facts::NewProject { project, profile },
                         cx,
                     ),
-                    None => self.could_not(card, super::look::not_given("project, profile"), cx),
+                    None => self.could_not(card, super::unwritable("project, profile"), cx),
                 }
             }
         }
@@ -286,9 +302,7 @@ impl Assembly {
                                 Facts::OpenExample { project },
                                 cx,
                             ),
-                            None => {
-                                this.could_not(card, super::look::not_given("project.name"), cx)
-                            }
+                            None => this.could_not(card, super::unwritable("project.name"), cx),
                         },
                         Err((_, reason)) => this.could_not(card, reason, cx),
                     },
@@ -376,7 +390,7 @@ impl Assembly {
                             Facts::ImportTest { target },
                             cx,
                         ),
-                        None => this.could_not(card, super::look::not_given("target"), cx),
+                        None => this.could_not(card, super::unwritable("target"), cx),
                     },
                     Err(error) => {
                         let message = super::refusal_text(error);
@@ -446,7 +460,7 @@ impl Assembly {
                         Facts::ExportTest { target },
                         cx,
                     ),
-                    (Ok(()), None) => this.could_not(card, super::look::not_given("target"), cx),
+                    (Ok(()), None) => this.could_not(card, super::unwritable("target"), cx),
                     (Err(error), _) => this.could_not(card, file_error(&error), cx),
                 }
             });
@@ -454,12 +468,15 @@ impl Assembly {
         .detach();
     }
 
-    /// `export_record` (3.2): the results' export of one record, never over a file. The
-    /// record's results are no surface the assembly reaches (the report names the gap): past the
-    /// target's check the card does not perform.
+    /// `export_record` (3.2): the results' export of one record of the history, never over a
+    /// file: the record read as the results view reads it (`Runs::read_record`, which leaves the
+    /// results view as it is), the export's judgment of the results view for that record
+    /// (`ResultsView::export_reason`), then `Runs::export_record` without `replace`.
     fn export_record_for(
         &mut self,
         card: u64,
+        id: &str,
+        format: hbs_assist::operate::RecordFormat,
         path: PathBuf,
         given: String,
         cx: &mut Context<Self>,
@@ -468,7 +485,140 @@ impl Assembly {
             self.could_not(card, target_exists(&given), cx);
             return;
         }
-        self.could_not(card, super::look::not_given("record results"), cx);
+        let Some(folder) = self.record_folder(id, cx) else {
+            let reason = no_record(id);
+            self.finish(
+                card,
+                hbs_assist::operate::Outcome::Unavailable { card, reason },
+                cx,
+            );
+            return;
+        };
+        if let Some(held) = &mut self.operate.held {
+            held.wait = Wait::Looking;
+        }
+        let kind = match format {
+            hbs_assist::operate::RecordFormat::Junit => {
+                hbs_runs::ExportKind::Report(hbs_runs::ExportFormat::Junit)
+            }
+            hbs_assist::operate::RecordFormat::Csv => {
+                hbs_runs::ExportKind::Report(hbs_runs::ExportFormat::Csv)
+            }
+            hbs_assist::operate::RecordFormat::Lines => hbs_runs::ExportKind::Lines,
+        };
+        let read = self
+            .models
+            .runs
+            .update(cx, |runs, cx| runs.read_record(&folder, cx));
+        cx.spawn(async move |this, cx| {
+            let read = read.await;
+            let asked = ExportAsked {
+                folder,
+                kind,
+                path,
+                given,
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.export_read_record(card, asked, read, cx)
+            });
+        })
+        .detach();
+    }
+
+    /// The record `export_record` exports was read: the results view's judgment of its export,
+    /// then the write that never replaces a file.
+    fn export_read_record(
+        &mut self,
+        card: u64,
+        asked: ExportAsked,
+        read: Result<Arc<hbs_runs::RunResults>, hbs_runs::ResultsError>,
+        cx: &mut Context<Self>,
+    ) {
+        let ExportAsked {
+            folder,
+            kind,
+            path,
+            given,
+        } = asked;
+        let Some(held) = self
+            .held(card)
+            .filter(|held| matches!(held.wait, Wait::Looking))
+        else {
+            return;
+        };
+        let (operation, approval) = (
+            held.operation.clone(),
+            held.approval.unwrap_or(Approval::None),
+        );
+        let results = match read {
+            Ok(results) => results,
+            Err(error) => {
+                self.could_not(card, super::spoken(|lang| error.message_in(lang)), cx);
+                return;
+            }
+        };
+        // The results view's export judgment, called for this one record (3.2).
+        let refused = match self.results_view() {
+            Some(view) => view.read(cx).export_reason(Some(&results)),
+            None => Some(hbs_ui::UiPhrase::new(
+                "No record selected",
+                "고른 기록 없음",
+            )),
+        };
+        if let Some(why) = refused {
+            let reason = phrase(why.english, why.korean);
+            self.finish(
+                card,
+                hbs_assist::operate::Outcome::Unavailable { card, reason },
+                cx,
+            );
+            return;
+        }
+        let wrote = self.models.runs.update(cx, |runs, cx| {
+            runs.export_record(folder, results, kind, Arc::from(path.as_path()), None, cx)
+        });
+        cx.spawn(async move |this, cx| {
+            let wrote = wrote.await;
+            let _ = this.update(cx, |this, cx| {
+                if this
+                    .held(card)
+                    .is_none_or(|held| !matches!(held.wait, Wait::Looking))
+                {
+                    return;
+                }
+                match (wrote, text(given.clone())) {
+                    (Ok(()), Some(path)) => this.finish_facts(
+                        card,
+                        &operation,
+                        approval,
+                        Facts::ExportRecord { path },
+                        cx,
+                    ),
+                    (Ok(()), None) => this.could_not(card, super::unwritable("path"), cx),
+                    // Never over a file (3.2): a file made meanwhile is the target's.
+                    (Err(hbs_runs::ExportFailure::Exists { .. }), _) => {
+                        this.could_not(card, target_exists(&given), cx)
+                    }
+                    (Err(error), _) => {
+                        this.could_not(card, super::spoken(|lang| error.message_in(lang)), cx)
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The run folder of the history's record `id` (its folder's name), as the results panel
+    /// lists it.
+    pub(super) fn record_folder(&self, id: &str, cx: &gpui::App) -> Option<Arc<Path>> {
+        let runs = self.models.runs.read(cx).snapshot();
+        match &runs.history {
+            hbs_runs::HistoryState::Ready(entries) => entries
+                .iter()
+                .find(|entry| entry.folder.file_name().and_then(|n| n.to_str()) == Some(id))
+                .map(|entry| entry.folder.clone()),
+            _ => None,
+        }
     }
 
     /// `set_setting` (3.2): the settings window's item, the same checks in the same order:
@@ -566,7 +716,7 @@ impl Assembly {
             return;
         }
         let Some(named) = text(name) else {
-            self.could_not(card, super::look::not_given("name"), cx);
+            self.could_not(card, super::unwritable("name"), cx);
             return;
         };
         let facts = if dut {
@@ -631,7 +781,7 @@ impl Assembly {
                         Facts::OpenDocument { path, already_open },
                         cx,
                     ),
-                    None => self.could_not(card, super::look::not_given("path"), cx),
+                    None => self.could_not(card, super::unwritable("path"), cx),
                 }
             }
             (
@@ -661,7 +811,7 @@ impl Assembly {
                     Some(path) => {
                         self.finish_facts(card, &operation, approval, Facts::NewTest { path }, cx)
                     }
-                    None => self.could_not(card, super::look::not_given("path"), cx),
+                    None => self.could_not(card, super::unwritable("path"), cx),
                 }
             }
             (Wait::Creating(at), E::CreateFailed { path, failure, .. }) if **path == **at => {
@@ -676,7 +826,7 @@ impl Assembly {
                 Some(path) => {
                     self.finish_facts(card, &operation, approval, Facts::SaveDocument { path }, cx)
                 }
-                None => self.could_not(card, super::look::not_given("path"), cx),
+                None => self.could_not(card, super::unwritable("path"), cx),
             },
             (Wait::Saving(doc), E::SaveFailed { id, error, .. }) if id == doc => {
                 let error = error.clone();

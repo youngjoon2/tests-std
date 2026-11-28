@@ -2023,7 +2023,12 @@ BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 
 
 ### AI 조작이 읽는 것 (계약 59의 4.4절)
 
-이 크레이트의 표면은 바뀌지 않는다. 조립이 AI 조작의 경로 규칙에 지금의 표면을 읽는다.
+조립이 AI 조작의 경로 규칙에 지금의 표면을 읽는다. 표면에 더한 것은 셋이다(계약 변경 꾸러미 AIC-F와 그 수정 회차 1).
+
+- **프로필 사슬.** `pub use hbs_files::{ProfileChain, read_profile_chain, read_profile_chain_in}`: 엔진과 실행 설정이 읽는 그 사슬 읽기를 다시 내보낸다. AI 조작 `list_profiles`의 `extends`가 그 부모의 이름이다(G2).
+- **저장된 벤치 장비.** `saved_bench_devices(bench: &Path) -> Result<Vec<(Name, TypeName)>, LocalizedText>`: 저장된 벤치 파일을 벤치 패널의 검사처럼 읽고(`saved_bench_files`의 한도) 분석처럼 풀어(`hbs_bench::decode_bench`) 장비의 이름과 드라이버 id를 파일의 차례로 준다. 주소, 단위, 신원, 설정은 주지 않는다. AI 조작 `list_benches`의 `devices`다(G3). 시험은 조립의 `aic_f::pickers`.
+
+- **테스트의 줄.** `ProjectSnapshot::test_line(&self, entry: u32, test: usize) -> Option<NonZeroU32>`: 색인의 `FileIndex::Tests`의 `test`번째 테스트의 `test` 줄의 1부터 센 줄(색인이 읽은 저장된 바이트의 것)이다. 색인이 그 테스트를 지니지 않으면 `None`이다. 색인이 이미 파싱한 줄을 지닐 뿐이고(내부의 `Indexed`), `TestEntry`와 `FileIndex`는 그대로다. 탐색의 테스트 행이 가리키는 줄이고, AI 조작 `list_tests`의 `line`이다(`hbs_control_mcp.md` 3.1절). 시험: `tests/index/files.rs`의 `each_test_of_the_index_has_its_line`, `tests/index/rebuild.rs`의 `a_saved_test_file_is_indexed_again`(저장 뒤 다시 읽은 줄).
 
 - **최근 폴더.** AI의 `open_folder`는 UI 상태의 최근 폴더(27.8, `RECENT_FOLDERS_MAX`)에 있는 폴더만 받는다. 목록에 드는 규칙은 지금 그대로다: 앱이 연 폴더(`hbstudio.md`의 「최근 폴더는 `open_folder`가 성공할 때마다 맨 앞」).
 - **예제.** AI의 `open_example`은 `create_welcome_example`을 그대로 부른다: 준 부모 아래 새 폴더에 제품의 바이트를 쓰고, 있는 폴더에는 쓰지 않는다.

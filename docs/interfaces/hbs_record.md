@@ -1559,3 +1559,7 @@ pub fn export_report(header: &Header, run: &RunResult, lines: &RecordLines, kind
 손 기준은 `fixtures/s7/export/`에 있다. 별표는 기존 손 기록이 경로와 실행 이름에 사용한 실제 값이다. 기존 1단계 기록 `no_verdict.run.jsonl`과 함께 읽는다.
 
 실행 단위 [run]의 이유는 incomplete, control_lost, refused, arm.<상태>, 기록 순서의 fault 종류, 확인되지 않은 끝 상태의 <역할>/<채널>=<상태> 순으로 적는다. 여러 이유는 세미콜론과 공백 하나로 잇는다. confirmed는 오류를 더하지 않는다. 완료되고 테스트가 없으며 다른 오류가 없으면 no_tests로 건너뛴다. 한 입력 digest가 여러 경로에 있으면 테스트 행의 file에는 그 digest를 쓴다.
+
+## AI 조작: 테스트 id의 읽기 (계약 59, 꾸러미 AIC-F 수정 회차 2)
+
+- `pub fn test_ids(digest: &Digest, document: &TextDocument) -> Result<HashMap<u32, Option<Name>>, ExportError>`: 입력 사본의 테스트마다 그 `test` 줄의 1부터 센 줄로 id(`id` 줄의 이름, 없으면 `None`)를 준다. `id` 줄이 둘인 테스트는 `ExportError::AmbiguousId`다. CSV 내보내기가 테스트의 id를 짓는 그 읽기이고, 바뀌지 않았다(공개만 했다). `hbs_runs::RunResults::test_id`가 이것으로 AI 조작 `get_record`의 `tests[].id`를 준다.

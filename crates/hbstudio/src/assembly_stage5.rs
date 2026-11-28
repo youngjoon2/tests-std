@@ -71,7 +71,7 @@ pub(super) fn commands() -> impl Iterator<Item = (&'static str, UiPhrase)> {
 }
 
 /// Why a command of stage 5 did nothing, worded in either language (ADR 0037 A).
-enum StageFailure {
+pub(super) enum StageFailure {
     NoSourceEditor,
     NoRecord,
     NoRun,
@@ -83,7 +83,7 @@ enum StageFailure {
 }
 
 /// Why a plan replay of the active test document did not open (FX-REPLAY).
-enum ReplayRefusal {
+pub(super) enum ReplayRefusal {
     /// The last request still opens one.
     Opening,
     /// The document's analysis has not come yet.
@@ -415,11 +415,30 @@ impl Assembly {
         tab: Option<&hbs_shell::TabId>,
         cx: &mut Context<Self>,
     ) -> Result<(), StageFailure> {
-        use hbs_workspace::{BreakpointBasis, BreakpointError, RunInputsState};
-        let refuse = |why| Err(StageFailure::Replay(why));
         let document = tab
             .and_then(|tab| self.document_of(tab))
             .ok_or(StageFailure::NoSourceEditor)?;
+        self.open_plan_replay_of(
+            document,
+            |this, opened, cx| {
+                if let Err(why) = opened {
+                    this.error_notice(NoticeLevel::Warning, &why, cx);
+                }
+            },
+            cx,
+        )
+    }
+    /// Opens the plan replay of `document` as the debug key on its tab does (`replay_plan`,
+    /// contract 59, 3.3, gives the document by its file): `Err` when it cannot start, else `done`
+    /// says whether the run panel took the replay once its plan was made.
+    pub(super) fn open_plan_replay_of(
+        &mut self,
+        document: DocumentId,
+        done: impl FnOnce(&mut Self, Result<(), StageFailure>, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> Result<(), StageFailure> {
+        use hbs_workspace::{BreakpointBasis, BreakpointError, RunInputsState};
+        let refuse = |why| Err(StageFailure::Replay(why));
         let panel = self.run_panel().ok_or(StageFailure::NoRun)?;
         if self.runtime.replay_opening {
             return refuse(ReplayRefusal::Opening);
@@ -529,9 +548,7 @@ impl Assembly {
                             })
                             .map_err(ReplayRefusal::Panel)
                     });
-                if let Err(why) = started {
-                    this.error_notice(NoticeLevel::Warning, &StageFailure::Replay(why), cx);
-                }
+                done(this, started.map_err(StageFailure::Replay), cx);
             });
         })
         .detach();

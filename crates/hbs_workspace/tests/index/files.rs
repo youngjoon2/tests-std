@@ -127,6 +127,42 @@ fn the_tests_of_a_file_are_named_from_its_lines(cx: &mut TestAppContext) {
     indexed("ws2b-index-lines", &files, cx);
 }
 
+/// Package AIC-F: each test of the index has the 1-based number of its `test` line in the saved
+/// bytes, in the order of the index's tests (`ProjectSnapshot::test_line`), past a test line
+/// without a type and a blank line; a test past the last, and a file that is no test, have none.
+/// Catches a 0-based line, the line of another test (an index taken from the parse's lines rather
+/// than the tests'), and a line given for a test the index does not hold.
+#[gpui::test]
+fn each_test_of_the_index_has_its_line(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("aicf-index-lines");
+    scratch.write(
+        &["둘.hbt"],
+        "test 첫째
+  tags a
+
+test
+test 둘째
+"
+        .as_bytes(),
+    );
+    scratch.write(
+        &["메모.txt"],
+        b"test not a test
+",
+    );
+    let (_documents, project, events) = project(ScanLimits::PRODUCT, cx);
+    let snapshot = scan(&project, &events, scratch.root(), cx);
+    all_indexed(&snapshot);
+    let two = entry_of(&snapshot, &["둘.hbt"]);
+    let line = |n: u32| std::num::NonZeroU32::new(n);
+    assert_eq!(snapshot.test_line(two, 0), line(1));
+    assert_eq!(snapshot.test_line(two, 1), line(5));
+    assert_eq!(snapshot.test_line(two, 2), None);
+    let note = entry_of(&snapshot, &["메모.txt"]);
+    assert_eq!(snapshot.test_line(note, 0), None);
+    scratch.finish();
+}
+
 /// A file the open rules refuse is `Unreadable` with that refusal, and the other files of the
 /// scan are indexed all the same: bytes that are not UTF-8, a file over the size limit
 /// (2 097 153 bytes), a line over the line limit, a file another handle holds.

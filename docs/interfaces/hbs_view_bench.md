@@ -147,3 +147,9 @@ impl BenchRunConfirmation {
 - **render.** 행은 창을 띄울 때 한 번 짓고 render에서 짓지 않는다.
 - **탐색의 결과.** AI의 `bench_discover`는 사람의 탐색과 같은 자리에 찾은 것을 보이고, 조작의 결과에는 찾은 수만 싣는다(주소, 신원은 싣지 않는다).
 - 시험(꾸러미 P): `run_confirm::tests::the_confirmation_shows_the_run_and_gives_only_the_persons_presses`가 행의 글(두 언어, 고른 테스트·태그도 그 창의 언어: `테스트 …`/`태그 …`, `BenchRunSelection`), 처음 포커스와 Escape, 무장되지 않은 벤치의 꺼진 [시작]을 본다. 조립의 차례는 `hbstudio`의 `tests/aic_p/bench.rs`가 손 기준 `bench-arming.operate`, `bench-armed.operate`와 손 재생 대본으로 본다.
+
+## AI 조작: 관찰의 행 (계약 59, 꾸러미 AIC-F 수정 회차 1)
+
+- `pub fn observed_rows(lang: UiLanguage, observation: &BenchObservation) -> Vec<ObservedRow>`: 벤치 패널의 트리가 그 관찰에서 그리는 행(`Rows::prepare`와 같은 행, 모든 마디가 열린 것, 탐색·복구·통전 기록부의 행은 뺌)을 패널의 차례로 준다. `ObservedRow { kind, subject, label, detail, icon }`, `ObservedRowKind::{Connection, Device, Channel}`(`as_str`: `connection`, `device`, `channel`). `subject`는 행이 가리키는 이름이다(접속점, 장비, 통로는 `장비 · 끝점 · 통로`). 트리의 그리기는 바뀌지 않는다.
+- AI 조작 `bench_preflight`의 `problems`는 사전 점검의 관찰의 이 행 가운데 아이콘이 `Warning`이나 `Error`인 행이다(`hbs_control_mcp.md` 3.4절, 판정 G5).
+- 시험: `rows::tests::the_observed_rows_are_the_trees_rows_with_their_kind_and_subject`, 조립의 `aic_f::bench::a_preflights_problems_are_the_panels_warned_rows`.

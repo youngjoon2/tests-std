@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use hbs_files::FileKind;
 
 use crate::disk::io_failure;
-use crate::index::{IndexTable, ScanFiles, index_file};
+use crate::index::{IndexTable, Indexed, ScanFiles, index_file};
 use crate::project::sibling_order;
 use crate::{
     EntryIssue, EntryKind, FileIndex, IoFailure, ProjectEntry, ProjectSnapshot, ScanLimits,
@@ -176,12 +176,12 @@ pub(crate) fn walk(
         }
         index.push(match snapshot.kind(number) {
             Some(FileKind::Test) => index_file(&root.join(&entry.path)),
-            _ => FileIndex::NotATest,
+            _ => Indexed::of(FileIndex::NotATest),
         });
     }
     let files = ScanFiles::new(canonical, &snapshot);
     let snapshot = snapshot
-        .with_index(IndexTable::new(&index))
+        .with_index(IndexTable::of(&index))
         .with_unsaved(files.unsaved(dirty));
     Walked::Done(Scanned { snapshot, files })
 }

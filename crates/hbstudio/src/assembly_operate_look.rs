@@ -1,33 +1,27 @@
 //! The look operations (contract 59, 3.1): facts made from the snapshots the screen draws, once
 //! when the operation is performed (never while drawing).
-use super::{phrase, text};
+use super::{phrase, text, unwritable};
 use crate::assembly::Assembly;
-use gpui::{App, Context};
+use gpui::{App, AppContext, Context};
 use hbs_assist::operate::{
-    Approval, BenchState, Choice, DocumentState, Fact, Facts, Frame, Halt, Operation,
-    PersonLineKind, PersonQuestion, RecordEntry, RecordsFacts, RunFacts, RunSelection,
-    RunTargetChoice, StateFacts, TimeLeft, VerdictCount, Word, Words,
+    Approval, Basis, BenchFact, BenchState, BenchesFacts, Choice, DeviceFact, DocumentState,
+    EndState, Fact, Facts, Frame, Halt, Operation, PackFact, PackPlace, PacksFacts, PersonLineKind,
+    PersonQuestion, ProfileFact, ProfilesFacts, RecordEntry, RecordFacts, RecordTest, RecordsFacts,
+    RunFacts, RunSelection, RunTargetChoice, StateFacts, TestEntry, TestFile, TestFileTests,
+    TestsFacts, Text, TimeLeft, Unreadable, VerdictCount, Word, Words,
 };
 use hbs_schema::language::{Language, StatusWord};
 use std::num::{NonZeroU32, NonZeroU64};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// The records of one `list_records` page (contract 59, 3.1: `RECORD_PAGE`); the facts' builder
 /// refuses a longer page.
 const RECORD_PAGE: usize = 64;
 
-/// `이 판에서 지을 수 없는 사실: {member}`: a fact the contract asks for that no model surface of
-/// this version gives the assembly (the report names each). Said, never filled with a guess.
-pub(super) fn not_given(member: &str) -> Words {
-    super::render(|lang| {
-        hbs_ui::ui_format!(
-            lang,
-            "Facts this version cannot give: {member}",
-            "이 판에서 지을 수 없는 사실: {member}"
-        )
-    })
-}
+/// The tests of one `get_record` page (contract 59, 3.1: `TEST_PAGE`); the facts' builder
+/// refuses a longer page.
+const TEST_PAGE: usize = 32;
 
 /// The project path of `path` (names joined with `/` from `root`); `None` outside the project.
 pub(super) fn project_path_of(root: Option<&Path>, path: &Path) -> Option<String> {
@@ -64,6 +58,7 @@ impl Assembly {
         card: u64,
         operation: &Arc<Operation>,
         approval: Approval,
+        paths: &[PathBuf],
         cx: &mut Context<Self>,
     ) {
         let facts = match &**operation {
@@ -72,18 +67,286 @@ impl Assembly {
             Operation::ListRecords { offset } => self
                 .records_facts(offset.unwrap_or(0), cx)
                 .map(Facts::ListRecords),
-            Operation::GetRecord { .. } => Err(not_given("record")),
-            Operation::ListTests { .. } => Err(not_given("files[].tests[].line")),
-            Operation::ListProfiles => Err(not_given("profiles[].extends")),
-            Operation::ListBenches => Err(not_given("benches[].devices")),
-            Operation::ListPacks => Err(not_given("packs[].levels")),
-            Operation::GetDiagnostics { .. } => Err(not_given("diagnostics")),
-            Operation::GetPlan { .. } => Err(not_given("plan")),
+            Operation::GetRecord { id, offset } => {
+                self.record_facts_for(card, operation, approval, id, offset.unwrap_or(0), cx);
+                return;
+            }
+            Operation::ListTests { .. } => {
+                self.tests_facts(paths.first(), cx).map(Facts::ListTests)
+            }
+            Operation::ListProfiles | Operation::ListBenches => {
+                self.picker_facts_for(card, operation, approval, cx);
+                return;
+            }
+            Operation::ListPacks => self.packs_facts(cx).map(Facts::ListPacks),
             _ => Err(super::misrouted()),
         };
         match facts {
             Ok(facts) => self.finish_facts(card, operation, approval, facts, cx),
             Err(reason) => self.could_not(card, reason, cx),
+        }
+    }
+
+    /// `list_tests` (3.1): the explorer's test rows, of the test file at `only` or of every test
+    /// file of the project, in the explorer's order. The rows are the test index's, of the saved
+    /// bytes (the explorer's, OD-30: `basis` `saved`, its `저장된 내용 기준` too), each test at the
+    /// line of its `test` line in those bytes; a file not indexed yet or not readable is the
+    /// explorer's note of it, tags not known are not known.
+    fn tests_facts(&self, only: Option<&PathBuf>, cx: &App) -> Result<TestsFacts, Words> {
+        let Some(snapshot) = self.scanned(cx) else {
+            return Err(phrase("Searching", hbs_view_explorer::EXPLORER_SCANNING));
+        };
+        let root = snapshot.root().clone();
+        let mut files = Vec::new();
+        for (number, entry) in (0u32..).zip(snapshot.entries()) {
+            if snapshot.kind(number) != Some(hbs_workspace::FileKind::Test) {
+                continue;
+            }
+            let at = root.join(&entry.path);
+            if only.is_some_and(|only| *only != at) {
+                continue;
+            }
+            let path = project_path_of(Some(&*root), &at)
+                .and_then(text)
+                .ok_or_else(|| unwritable("files[].path"))?;
+            let tests = match snapshot.index(number) {
+                Some(hbs_workspace::FileIndex::Tests(tests)) => {
+                    let mut read = Vec::with_capacity(tests.len());
+                    for (at, test) in tests.iter().enumerate() {
+                        read.push(TestEntry {
+                            id: match &test.key {
+                                hbs_workspace::TestKey::Id(id) => {
+                                    Some(text(&**id).ok_or_else(|| unwritable("tests[].id"))?)
+                                }
+                                hbs_workspace::TestKey::Title(_) => None,
+                            },
+                            title: test.title.to_string(),
+                            tags: match &test.tags {
+                                hbs_workspace::Tags::Known(names) => Fact::Known(
+                                    names
+                                        .iter()
+                                        .map(|name| text(&**name))
+                                        .collect::<Option<Vec<_>>>()
+                                        .ok_or_else(|| unwritable("tests[].tags"))?,
+                                ),
+                                hbs_workspace::Tags::Unknown => Fact::Unknown(phrase(
+                                    "Could not read tags",
+                                    hbs_view_explorer::EXPLORER_TAGS_UNKNOWN,
+                                )),
+                            },
+                            line: snapshot
+                                .test_line(number, at)
+                                .ok_or_else(|| unwritable("tests[].line"))?,
+                        });
+                    }
+                    TestFileTests::Read(read)
+                }
+                Some(hbs_workspace::FileIndex::Unreadable(error)) => {
+                    TestFileTests::Unreadable(super::render(|lang| {
+                        hbs_view_explorer::open_error_note(lang, error)
+                            .as_ref()
+                            .to_owned()
+                    }))
+                }
+                _ => TestFileTests::Unreadable(phrase(
+                    "Searching",
+                    hbs_view_explorer::EXPLORER_SCANNING,
+                )),
+            };
+            files.push(TestFile {
+                path,
+                basis: Basis::Saved,
+                tests,
+            });
+        }
+        Ok(TestsFacts { files })
+    }
+
+    /// `list_profiles`, `list_benches` (3.1): the files of the status bar's pickers (the scan's
+    /// DUT profiles, or its bench files, in the scan's order), each read on the background
+    /// executor as the engine reads it: a profile's chain (`read_profile_chain`, its parents
+    /// nearest first), a bench file's devices by name and driver (`saved_bench_devices`). A file
+    /// that cannot be read is `unreadable` with why.
+    fn picker_facts_for(
+        &mut self,
+        card: u64,
+        operation: &Arc<Operation>,
+        approval: Approval,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(snapshot) = self.scanned(cx) else {
+            self.could_not(
+                card,
+                phrase("Searching", hbs_view_explorer::EXPLORER_SCANNING),
+                cx,
+            );
+            return;
+        };
+        let profiles = matches!(**operation, Operation::ListProfiles);
+        let kind = if profiles {
+            hbs_workspace::FileKind::DutProfile
+        } else {
+            hbs_workspace::FileKind::Bench
+        };
+        let root = snapshot.root().clone();
+        let files: Vec<PathBuf> = snapshot
+            .files()
+            .iter()
+            .filter(|file| snapshot.kind(file.entry) == Some(kind))
+            .filter_map(|file| snapshot.entries().get(file.entry as usize))
+            .map(|entry| root.join(&entry.path))
+            .collect();
+        if let Some(held) = &mut self.operate.held {
+            held.wait = super::Wait::Looking;
+        }
+        let made = cx.background_spawn(async move {
+            if profiles {
+                profiles_facts(&root, &files).map(Facts::ListProfiles)
+            } else {
+                benches_facts(&root, &files).map(Facts::ListBenches)
+            }
+        });
+        let operation = operation.clone();
+        cx.spawn(async move |this, cx| {
+            let made = made.await;
+            let _ = this.update(cx, |this, cx| {
+                if this
+                    .held(card)
+                    .is_none_or(|held| !matches!(held.wait, super::Wait::Looking))
+                {
+                    return;
+                }
+                match made {
+                    Ok(facts) => this.finish_facts(card, &operation, approval, facts, cx),
+                    Err(reason) => this.could_not(card, reason, cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// `list_packs` (3.1): the pack manager's rows of the registry it shows, one per pack and
+    /// place, with the manager's words of its state (`hbs_view_packs::pack_state_text_in`), and
+    /// its registry problems' words (`registry_problem_text_in`). While the registry loads the
+    /// manager says `찾는 중`: so does the card.
+    fn packs_facts(&self, cx: &App) -> Result<PacksFacts, Words> {
+        let Some(registries) = self.models.registries() else {
+            return Err(super::one_line(&self.fixed.no_packs));
+        };
+        let state = registries.read(cx).state();
+        let hbs_workspace::RegistryState::Ready(ready) = &*state else {
+            return Err(phrase("Searching", "찾는 중"));
+        };
+        let registry = &ready.snapshot().registry;
+        let mut packs = Vec::new();
+        for pack in registry.packs() {
+            for place in &pack.places {
+                packs.push(PackFact {
+                    id: text(pack.id.as_str()).ok_or_else(|| unwritable("packs[].id"))?,
+                    version: text(pack.version.as_str())
+                        .ok_or_else(|| unwritable("packs[].version"))?,
+                    place: match place.as_str() {
+                        "product" => PackPlace::Product,
+                        "user" => PackPlace::User,
+                        "project" => PackPlace::Project,
+                        other => return Err(unwritable(&format!("packs[].place {other}"))),
+                    },
+                    state: Word {
+                        spelling: text(pack.state.as_str()),
+                        words: super::render(|lang| {
+                            hbs_view_packs::pack_state_text_in(lang, pack.state).to_owned()
+                        }),
+                    },
+                });
+            }
+        }
+        let problems = registry
+            .problems()
+            .iter()
+            .map(|problem| {
+                super::render(|lang| hbs_view_packs::registry_problem_text_in(lang, problem))
+            })
+            .collect();
+        Ok(PacksFacts { packs, problems })
+    }
+
+    /// `get_record` (3.1): the record of the history `id` names as the results view reads it
+    /// (`Runs::read_record`, which leaves the view as it is), one page of its tests from
+    /// `offset`: each test's verdict as the results view words it, its id as the CSV export
+    /// names it (`RunResults::test_id`), its evidence rows as the view draws them
+    /// (`hbs_view_results::tests_evidence_in`); the tests an end left unrun after them with their
+    /// `미평가` word; the end states with the view's words.
+    fn record_facts_for(
+        &mut self,
+        card: u64,
+        operation: &Arc<Operation>,
+        approval: Approval,
+        id: &str,
+        offset: u64,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(folder) = self.record_folder(id, cx) else {
+            let reason = super::act::no_record(id);
+            self.finish(
+                card,
+                hbs_assist::operate::Outcome::Unavailable { card, reason },
+                cx,
+            );
+            return;
+        };
+        // The exit code the results panel's history row holds.
+        let exit_code = match &self.models.runs.read(cx).snapshot().history {
+            hbs_runs::HistoryState::Ready(entries) => entries
+                .iter()
+                .find(|entry| entry.folder == folder)
+                .and_then(|entry| match &entry.state {
+                    hbs_runs::EntryState::Recorded { exit, .. } => Some(*exit as i64),
+                    hbs_runs::EntryState::Unreadable(_) => None,
+                }),
+            _ => None,
+        };
+        if let Some(held) = &mut self.operate.held {
+            held.wait = super::Wait::Looking;
+        }
+        let read = self
+            .models
+            .runs
+            .update(cx, |runs, cx| runs.read_record(&folder, cx));
+        let id = id.to_owned();
+        let operation = operation.clone();
+        cx.spawn(async move |this, cx| {
+            let made = match read.await {
+                Ok(results) => record_facts(&id, &results, exit_code, offset),
+                Err(error) => Err(super::spoken(|lang| error.message_in(lang))),
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this
+                    .held(card)
+                    .is_none_or(|held| !matches!(held.wait, super::Wait::Looking))
+                {
+                    return;
+                }
+                match made {
+                    Ok(facts) => {
+                        this.finish_facts(card, &operation, approval, Facts::GetRecord(facts), cx)
+                    }
+                    Err(reason) => this.could_not(card, reason, cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The open folder's scan the explorer shows: the ready one, or while a new scan runs the
+    /// one before it.
+    pub(super) fn scanned(&self, cx: &App) -> Option<Arc<hbs_workspace::ProjectSnapshot>> {
+        match &*self.models.project.read(cx).state() {
+            hbs_workspace::ProjectState::Ready(snapshot)
+            | hbs_workspace::ProjectState::Scanning {
+                previous: Some(snapshot),
+                ..
+            } => Some(snapshot.clone()),
+            _ => None,
         }
     }
 
@@ -96,6 +359,7 @@ impl Assembly {
             .and_then(|n| n.to_str())
             .and_then(text);
         let mut documents = Vec::new();
+        let mut documents_outside = 0u64;
         if let Some(shell) = &self.shell {
             let shell = shell.read(cx);
             let active = shell.active_tab();
@@ -106,10 +370,18 @@ impl Assembly {
                 else {
                     continue;
                 };
-                // A path outside the project is not a fact (3's paths): its tab is left out.
-                let Some(path) = project_path_of(root.as_deref(), &doc.path).and_then(text) else {
+                // A path outside the project is not a fact (3's paths): its tab is counted, its
+                // path is not given.
+                if !root
+                    .as_deref()
+                    .is_some_and(|root| doc.path.starts_with(root))
+                {
+                    documents_outside += 1;
                     continue;
-                };
+                }
+                let path = project_path_of(root.as_deref(), &doc.path)
+                    .and_then(text)
+                    .ok_or_else(|| unwritable("documents[].path"))?;
                 documents.push(DocumentState {
                     path,
                     unsaved: doc.dirty,
@@ -132,6 +404,7 @@ impl Assembly {
         Ok(StateFacts {
             project,
             documents,
+            documents_outside,
             dut: chosen(context.dut.as_deref(), ".dut.toml"),
             bench: chosen(context.bench.as_deref(), ".bench.toml"),
             target: match context.target {
@@ -155,7 +428,7 @@ impl Assembly {
                 .read(cx)
                 .snapshot()
                 .agent_operations_without_approval(),
-            turn: NonZeroU64::new(turn).ok_or_else(|| not_given("turn"))?,
+            turn: NonZeroU64::new(turn).ok_or_else(|| unwritable("turn"))?,
         })
     }
 
@@ -193,12 +466,12 @@ impl Assembly {
                 tags: Vec::new(),
             },
             hbs_runs::RunScope::Test(name) => RunSelection {
-                tests: vec![text(name.to_string()).ok_or_else(|| not_given("run.selection"))?],
+                tests: vec![text(name.to_string()).ok_or_else(|| unwritable("run.selection"))?],
                 tags: Vec::new(),
             },
             hbs_runs::RunScope::Tag(name) => RunSelection {
                 tests: Vec::new(),
-                tags: vec![text(name.as_str()).ok_or_else(|| not_given("run.selection"))?],
+                tags: vec![text(name.as_str()).ok_or_else(|| unwritable("run.selection"))?],
             },
         };
         // The panel's frames, every one of them: a frame the facts cannot carry (an empty kind,
@@ -213,10 +486,10 @@ impl Assembly {
                     hbs_runs::Known::Unrecognized(word) => word.to_string(),
                 };
                 frames.push(Frame {
-                    kind: text(kind).ok_or_else(|| not_given("run.position.kind"))?,
+                    kind: text(kind).ok_or_else(|| unwritable("run.position.kind"))?,
                     title: f.title.to_string(),
                     line: NonZeroU32::new(f.step.line)
-                        .ok_or_else(|| not_given("run.position.line"))?,
+                        .ok_or_else(|| unwritable("run.position.line"))?,
                 });
             }
             Some(frames)
@@ -233,7 +506,7 @@ impl Assembly {
                         PersonLineKind::Operator
                     }
                     // A line this version does not know is no `ask` nor `operator` (FB-2).
-                    _ => return Err(not_given("run.person.line")),
+                    _ => return Err(unwritable("run.person.line")),
                 },
             )),
         };
@@ -257,8 +530,10 @@ impl Assembly {
                 .zip(ko)
                 .filter_map(|(en, ko)| {
                     Some(VerdictCount {
+                        // The verdict axis' spelling of the count's verdict word (judgment
+                        // AIC-P C2): the record's spelling, without the reason the words carry.
                         verdict: Word {
-                            spelling: None,
+                            spelling: text(en.kind.as_str()),
                             words: Words {
                                 en: en.word,
                                 ko: ko.word,
@@ -269,31 +544,45 @@ impl Assembly {
                 })
                 .collect()
         });
-        // The halt the run panel shows (3.1): a debug run held at a pause, a breakpoint or a
-        // failure, with its line; a halt state this version does not know is a fact not given.
+        // The halt the run panel's debug band shows (3.1): a debug run held at a pause, a
+        // breakpoint or a failure, with its line when the engine gave its step (a halt at no
+        // step shows its state only: `null`); a state this version does not know is shown as
+        // the band shows it, `이 버전이 모르는 값 {철자}` (FB-2), never left out.
         let halt = match run.debug.as_deref() {
-            Some(debug) if run.phase != hbs_runs::Phase::Ended => match &debug.state {
-                hbs_runs::Known::Known(state) => {
-                    let word = match state {
-                        hbs_runs::DebugState::Paused => Some(StatusWord::Paused),
-                        hbs_runs::DebugState::AtBreakpoint => Some(StatusWord::PausedBreakpoint),
-                        hbs_runs::DebugState::AtFailure => Some(StatusWord::PausedFailureOrError),
-                        _ => None,
-                    };
-                    match word {
-                        Some(word) => Some(Halt {
-                            state: super::word(word),
-                            line: debug
-                                .step
-                                .as_ref()
-                                .and_then(|step| NonZeroU32::new(step.line))
-                                .ok_or_else(|| not_given("run.halt.line"))?,
-                        }),
-                        None => None,
+            Some(debug) if run.phase != hbs_runs::Phase::Ended => {
+                let state = match &debug.state {
+                    hbs_runs::Known::Known(hbs_runs::DebugState::Paused) => {
+                        Some(super::word(StatusWord::Paused))
                     }
+                    hbs_runs::Known::Known(hbs_runs::DebugState::AtBreakpoint) => {
+                        Some(super::word(StatusWord::PausedBreakpoint))
+                    }
+                    hbs_runs::Known::Known(hbs_runs::DebugState::AtFailure) => {
+                        Some(super::word(StatusWord::PausedFailureOrError))
+                    }
+                    hbs_runs::Known::Known(_) => None,
+                    hbs_runs::Known::Unrecognized(raw) => {
+                        let phrase = StatusWord::ValueUnknownToThisVersion.phrase();
+                        Some(Words {
+                            en: format!("{} {raw}", phrase.english),
+                            ko: format!("{} {raw}", phrase.korean),
+                        })
+                    }
+                };
+                match state {
+                    Some(state) => Some(Halt {
+                        state,
+                        line: match &debug.step {
+                            Some(step) => Some(
+                                NonZeroU32::new(step.line)
+                                    .ok_or_else(|| unwritable("run.halt.line"))?,
+                            ),
+                            None => None,
+                        },
+                    }),
+                    None => None,
                 }
-                hbs_runs::Known::Unrecognized(_) => return Err(not_given("run.halt.state")),
-            },
+            }
             _ => None,
         };
         // Who started it (8): the record's member, or for a run with no record yet the start's
@@ -305,14 +594,14 @@ impl Assembly {
         Ok(Some(RunFacts {
             state: both(|lang| run.state_words(lang)),
             stage,
-            file: named(&request.file.path).ok_or_else(|| not_given("run.file"))?,
+            file: named(&request.file.path).ok_or_else(|| unwritable("run.file"))?,
             selection,
             profile: request
                 .profile_chain
                 .first()
                 .and_then(|p| chosen_name(&p.path, ".dut.toml"))
                 .and_then(text)
-                .ok_or_else(|| not_given("run.profile"))?,
+                .ok_or_else(|| unwritable("run.profile"))?,
             engine_run: run.engine_run.as_deref().and_then(text),
             record: run
                 .folder
@@ -354,7 +643,7 @@ impl Assembly {
                     .file_name()
                     .and_then(|name| name.to_str())
                     .and_then(text)
-                    .ok_or_else(|| not_given("records[].id"))?;
+                    .ok_or_else(|| unwritable("records[].id"))?;
                 Ok(RecordEntry {
                     id,
                     started_utc: entry
@@ -391,6 +680,186 @@ impl Assembly {
             records,
         })
     }
+}
+
+/// `get_record`'s facts of the record `results` (its folder's name `id`), the page of its tests
+/// from `offset`. Blocking (the evidence rows and the ids read the record's input copies).
+fn record_facts(
+    id: &str,
+    results: &hbs_runs::RunResults,
+    exit_code: Option<i64>,
+    offset: u64,
+) -> Result<RecordFacts, Words> {
+    let header = results.header();
+    let folded = results.result();
+    let total = folded.tests.len() + folded.not_run.len();
+    let start = usize::try_from(offset).unwrap_or(usize::MAX).min(total);
+    let [evidence_en, evidence_ko] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+        .map(|lang| hbs_view_results::tests_evidence_in(lang, results));
+    let test_id = |step: &hbs_schema::StepRef| -> Result<Option<Text>, Words> {
+        match results.test_id(step) {
+            Ok(Some(name)) => Ok(Some(
+                text(name.as_str()).ok_or_else(|| unwritable("tests[].id"))?,
+            )),
+            Ok(None) => Ok(None),
+            Err(error) => Err(super::spoken(|lang| error.message_in(lang))),
+        }
+    };
+    let mut tests = Vec::new();
+    for at in start..total.min(start.saturating_add(TEST_PAGE)) {
+        if let Some(test) = folded.tests.get(at) {
+            let verdict = Word {
+                spelling: text(test.verdict.kind().as_str()),
+                words: super::spoken(|lang| {
+                    hbs_runs::aborted_by_end_in(lang, test)
+                        .unwrap_or_else(|| hbs_runs::verdict_text_in(lang, test.verdict))
+                }),
+            };
+            let en = evidence_en.get(at).cloned().unwrap_or_default();
+            let ko = evidence_ko.get(at).cloned().unwrap_or_default();
+            tests.push(RecordTest {
+                title: test.title.clone(),
+                id: test_id(&test.step)?,
+                verdict,
+                evidence: en
+                    .into_iter()
+                    .zip(ko)
+                    .map(|(en, ko)| Words { en, ko })
+                    .collect(),
+            });
+        } else if let Some(unrun) = folded.not_run.get(at - folded.tests.len()) {
+            tests.push(RecordTest {
+                title: unrun.title.clone(),
+                id: test_id(&unrun.step)?,
+                verdict: Word {
+                    spelling: text(hbs_schema::VerdictKind::NotEvaluated.as_str()),
+                    words: super::spoken(|lang| hbs_runs::not_run_verdict_in(lang, unrun.reason)),
+                },
+                evidence: Vec::new(),
+            });
+        }
+    }
+    let mut end_states = Vec::new();
+    for end in results.end_states() {
+        let state = end.channel.state;
+        end_states.push(EndState {
+            role: text(end.channel.role.as_str()).ok_or_else(|| unwritable("end_states[].role"))?,
+            channel: text(end.channel.channel.as_str())
+                .ok_or_else(|| unwritable("end_states[].channel"))?,
+            state: Word {
+                spelling: text(state.as_str()),
+                words: super::render(|lang| {
+                    hbs_view_results::end_state_text_in(lang, state).to_owned()
+                }),
+            },
+        });
+    }
+    let mut flags = Vec::new();
+    for flag in &header.flags {
+        flags.push(text(flag.as_str()).ok_or_else(|| unwritable("flags"))?);
+    }
+    Ok(RecordFacts {
+        id: text(id).ok_or_else(|| unwritable("id"))?,
+        target: header.target,
+        dut: text(header.dut.name.as_str()).ok_or_else(|| unwritable("dut"))?,
+        started_utc: text(header.started_utc.as_str())
+            .ok_or_else(|| unwritable("record.started_utc"))?,
+        started_by: results.started_by().cloned(),
+        complete: folded.complete,
+        exit_code,
+        flags,
+        offset: start as u64,
+        tests,
+        end_states,
+        total_tests: total as u64,
+    })
+}
+
+/// The project path and the picker's name of a file of the pickers.
+fn picked(root: &Path, path: &Path, suffix: &str) -> Result<(Text, Text), Words> {
+    let shown = project_path_of(Some(root), path)
+        .and_then(text)
+        .ok_or_else(|| unwritable("path"))?;
+    let name = chosen_name(path, suffix)
+        .and_then(text)
+        .ok_or_else(|| unwritable("name"))?;
+    Ok((shown, name))
+}
+
+/// `list_profiles`' facts of the DUT profile files `files` under `root`: each with the chain the
+/// engine reads from it, its parents' names nearest first. Blocking.
+fn profiles_facts(root: &Path, files: &[PathBuf]) -> Result<ProfilesFacts, Words> {
+    let mut profiles = Vec::new();
+    let mut unreadable = Vec::new();
+    for path in files {
+        let (shown, name) = picked(root, path, ".dut.toml")?;
+        match hbs_workspace::read_profile_chain(path, &[]) {
+            Ok(chain) => {
+                let mut extends = Vec::new();
+                for parent in chain.files.iter().skip(1) {
+                    extends.push(
+                        chosen_name(&parent.path, ".dut.toml")
+                            .and_then(text)
+                            .ok_or_else(|| unwritable("extends"))?,
+                    );
+                }
+                profiles.push(ProfileFact {
+                    name,
+                    path: shown,
+                    extends,
+                });
+            }
+            // Each language's words of the read in that language (a limit's detail is in it).
+            Err(_) => unreadable.push(Unreadable {
+                path: shown,
+                reason: super::spoken(|lang| {
+                    match hbs_workspace::read_profile_chain_in(path, &[], lang) {
+                        Err(error) => error.message_in(lang),
+                        Ok(_) => StatusWord::OutcomeUnknown.text(lang).to_owned(),
+                    }
+                }),
+            }),
+        }
+    }
+    Ok(ProfilesFacts {
+        profiles,
+        unreadable,
+    })
+}
+
+/// `list_benches`' facts of the bench files `files` under `root`: each with its saved devices by
+/// name and driver. Blocking.
+fn benches_facts(root: &Path, files: &[PathBuf]) -> Result<BenchesFacts, Words> {
+    let mut benches = Vec::new();
+    let mut unreadable = Vec::new();
+    for path in files {
+        let (shown, name) = picked(root, path, ".bench.toml")?;
+        match hbs_workspace::saved_bench_devices(path) {
+            Ok(devices) => {
+                let mut listed = Vec::with_capacity(devices.len());
+                for (device, driver) in devices {
+                    listed.push(DeviceFact {
+                        name: text(device.as_str()).ok_or_else(|| unwritable("devices[].name"))?,
+                        driver: text(driver.as_str())
+                            .ok_or_else(|| unwritable("devices[].driver"))?,
+                    });
+                }
+                benches.push(BenchFact {
+                    name,
+                    path: shown,
+                    devices: listed,
+                });
+            }
+            Err(reason) => unreadable.push(Unreadable {
+                path: shown,
+                reason: super::localized(&reason),
+            }),
+        }
+    }
+    Ok(BenchesFacts {
+        benches,
+        unreadable,
+    })
 }
 
 #[cfg(test)]

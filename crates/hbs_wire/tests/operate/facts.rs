@@ -4,17 +4,17 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use super::{all_lines, heads};
 use hbs_record::started_by::{AgentApproval, AgentName, StartedBy, StartedByRecord};
-use hbs_schema::{ClockName, Nanos, Source, TimeInterval};
+use hbs_schema::Source;
 use hbs_wire::WireError;
 use hbs_wire::operate::{
-    Approval, Arming, Basis, BenchFact, BenchStart, BenchState, CapabilityLevel, Choice,
-    DeviceFact, DiagnosticFact, DiagnosticScope, DiagnosticsFacts, DocumentState, EndState,
-    Evidence, Fact, Facts, Frame, Freshness, Halt, LookSetting, OPERATIONS, OperateError,
-    Operation, PackFact, PackPlace, PacksFacts, PersonLineKind, PersonQuestion, PlanFacts,
-    PreflightProblem, ProfileFact, RecordEntry, RecordFacts, RecordTest, RecordsFacts, RequestId,
-    RunFacts, RunSelection, RunStarted, RunTargetChoice, SafeVia, SettingInput, Severity,
-    SimulationStart, StateFacts, TestEntry, TestFile, TestFileTests, TestsFacts, Text, TimeLeft,
-    Unreadable, VerdictCount, Word, Words, encode_outcome, performed,
+    Approval, Arming, Basis, BenchFact, BenchStart, BenchState, Choice, DeviceFact, DiagnosticFact,
+    DiagnosticScope, DiagnosticsFacts, DocumentState, EndState, Fact, Facts, Frame, Freshness,
+    Halt, LookSetting, OPERATIONS, OperateError, Operation, PackFact, PackPlace, PacksFacts,
+    PersonLineKind, PersonQuestion, PlanFacts, PreflightProblem, ProfileFact, RecordEntry,
+    RecordFacts, RecordTest, RecordsFacts, RequestId, RunFacts, RunSelection, RunStarted,
+    RunTargetChoice, SafeVia, SettingInput, Severity, SimulationStart, StateFacts, TestEntry,
+    TestFile, TestFileTests, TestsFacts, Text, TimeLeft, Unreadable, VerdictCount, Word, Words,
+    encode_outcome, performed,
 };
 
 pub(super) fn text(value: &str) -> Text {
@@ -80,6 +80,7 @@ fn look_state() -> StateFacts {
             saving: false,
             active: true,
         }],
+        documents_outside: 0,
         dut: Choice::Chosen(text("board")),
         bench: Choice::NotChosen,
         target: Choice::Chosen(RunTargetChoice::Simulated),
@@ -235,8 +236,8 @@ fn every_performed_reply_of_the_references_is_written_from_typed_facts() {
 /// The facts of every operation that has them, with every member filled, are the bytes of
 /// 3's "결과" column in its order, written by hand. Catches a member of any of the thirty-four
 /// in another order or under another name, a `null` written where the column has a value or
-/// the other way round, a state word without its spelling, and a page's `next_offset` or
-/// `truncated` not written.
+/// the other way round, a state word without its spelling, a page's `next_offset` or
+/// `truncated` not written, and tags that are not known written as a list (package AIC-F).
 #[test]
 fn the_facts_of_every_operation_are_the_columns_members_in_order() {
     let pair = || words("Connected", "연결됨");
@@ -264,14 +265,20 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
                             TestEntry {
                                 id: Some(text("T1")),
                                 title: "Boot".to_owned(),
-                                tags: vec![text("smoke"), text("power")],
+                                tags: Fact::Known(vec![text("smoke"), text("power")]),
                                 line: line(4),
                             },
                             TestEntry {
                                 id: None,
                                 title: "Idle".to_owned(),
-                                tags: vec![],
+                                tags: Fact::Known(vec![]),
                                 line: line(9),
+                            },
+                            TestEntry {
+                                id: None,
+                                title: "Broken".to_owned(),
+                                tags: Fact::Unknown(words("Could not read tags", "태그를 읽지 못함")),
+                                line: line(12),
                             },
                         ]),
                     },
@@ -282,7 +289,7 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
                     },
                 ],
             }),
-            r#"{"files":[{"path":"tests/a.hbt","basis":"document","tests":[{"id":"T1","title":"Boot","tags":["smoke","power"],"line":4},{"id":null,"title":"Idle","tags":[],"line":9}]},{"path":"tests/b.hbt","basis":"saved","tests":[],"unreadable":{"en":"Not UTF-8","ko":"UTF-8이 아님"}}],"truncated":false}"#.to_owned(),
+            r#"{"files":[{"path":"tests/a.hbt","basis":"document","tests":[{"id":"T1","title":"Boot","tags":["smoke","power"],"line":4},{"id":null,"title":"Idle","tags":[],"line":9},{"id":null,"title":"Broken","tags":{"unknown":{"en":"Could not read tags","ko":"태그를 읽지 못함"}},"line":12}]},{"path":"tests/b.hbt","basis":"saved","tests":[],"unreadable":{"en":"Not UTF-8","ko":"UTF-8이 아님"}}],"truncated":false}"#.to_owned(),
         ),
         (
             Facts::GetDiagnostics(DiagnosticsFacts {
@@ -352,17 +359,10 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
                     title: "Boot".to_owned(),
                     id: None,
                     verdict: spelled("passed", "Passed", "통과"),
-                    evidence: vec![Evidence {
-                        line: line(7),
-                        value: Some(text("12.0")),
-                        unit: Some(text("V")),
-                        origin: spelled("measured", "Measurement", "측정"),
-                        interval: TimeInterval {
-                            earliest: None,
-                            latest: Nanos(5),
-                        },
-                        clock: ClockName::Engine,
-                    }],
+                    evidence: vec![words(
+                        "Event 3 · Simulation · Value 12.0 V · Origin Measurement",
+                        "사건 3 · 시뮬레이션 · 값 12.0 V · 출처 측정",
+                    )],
                 }],
                 end_states: vec![EndState {
                     role: text("psu"),
@@ -374,7 +374,7 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
                 }],
                 total_tests: 1,
             }),
-            r#"{"id":"20261127T000000Z-1","target":"bench","dut":"board","started_utc":"2026-11-27T00:00:00Z","started_by":{"unrecognized":{"by":"robot"}},"complete":false,"exit_code":null,"flags":["debug"],"tests":[{"title":"Boot","id":null,"verdict":{"spelling":"passed","en":"Passed","ko":"통과"},"evidence":[{"line":7,"value":"12.0","unit":"V","origin":{"spelling":"measured","en":"Measurement","ko":"측정"},"interval_ns":[null,5],"clock":"engine"}]}],"end_states":[{"role":"psu","channel":"out1","state":{"en":"Off","ko":"꺼짐"}}],"total_tests":1,"next_offset":null}"#.to_owned(),
+            r#"{"id":"20261127T000000Z-1","target":"bench","dut":"board","started_utc":"2026-11-27T00:00:00Z","started_by":{"unrecognized":{"by":"robot"}},"complete":false,"exit_code":null,"flags":["debug"],"tests":[{"title":"Boot","id":null,"verdict":{"spelling":"passed","en":"Passed","ko":"통과"},"evidence":[{"en":"Event 3 · Simulation · Value 12.0 V · Origin Measurement","ko":"사건 3 · 시뮬레이션 · 값 12.0 V · 출처 측정"}]}],"end_states":[{"role":"psu","channel":"out1","state":{"en":"Off","ko":"꺼짐"}}],"total_tests":1,"next_offset":null}"#.to_owned(),
         ),
         (
             Facts::ListPacks(PacksFacts {
@@ -383,14 +383,10 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
                     version: text("0.3.0"),
                     place: PackPlace::Product,
                     state: spelled("product", "Product", "제품"),
-                    levels: vec![CapabilityLevel {
-                        capability: text("supply@1"),
-                        level: spelled("simulated", "Simulated", "시뮬레이션"),
-                    }],
                 }],
                 problems: vec![words("Two packs of one id", "같은 id의 팩 둘")],
             }),
-            r#"{"packs":[{"id":"std","version":"0.3.0","place":"product","state":{"spelling":"product","en":"Product","ko":"제품"},"levels":[{"capability":"supply@1","level":{"spelling":"simulated","en":"Simulated","ko":"시뮬레이션"}}]}],"problems":[{"en":"Two packs of one id","ko":"같은 id의 팩 둘"}]}"#.to_owned(),
+            r#"{"packs":[{"id":"std","version":"0.3.0","place":"product","state":{"spelling":"product","en":"Product","ko":"제품"}}],"problems":[{"en":"Two packs of one id","ko":"같은 id의 팩 둘"}]}"#.to_owned(),
         ),
         (
             Facts::ListProfiles(hbs_wire::operate::ProfilesFacts {
@@ -413,13 +409,12 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
                     path: text("benches/desk1.toml"),
                     devices: vec![DeviceFact {
                         name: text("psu"),
-                        device_type: text("supply@1"),
                         driver: text("std"),
                     }],
                 }],
                 unreadable: vec![],
             }),
-            r#"{"benches":[{"name":"desk1","path":"benches/desk1.toml","devices":[{"name":"psu","type":"supply@1","driver":"std"}]}],"unreadable":[]}"#.to_owned(),
+            r#"{"benches":[{"name":"desk1","path":"benches/desk1.toml","devices":[{"name":"psu","driver":"std"}]}],"unreadable":[]}"#.to_owned(),
         ),
         (
             Facts::OpenFolder {
@@ -515,9 +510,28 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
             Facts::SetBreakpoint {
                 path: text("tests/a.hbt"),
                 line: line(12),
-                state: words("Set", "걸림"),
+                stops_at: Fact::Known(Some(line(14))),
             },
-            r#"{"path":"tests/a.hbt","line":12,"state":{"en":"Set","ko":"걸림"}}"#.to_owned(),
+            r#"{"path":"tests/a.hbt","line":12,"stops_at":14}"#.to_owned(),
+        ),
+        (
+            Facts::SetBreakpoint {
+                path: text("tests/a.hbt"),
+                line: line(12),
+                stops_at: Fact::Known(None),
+            },
+            r#"{"path":"tests/a.hbt","line":12,"stops_at":null}"#.to_owned(),
+        ),
+        (
+            Facts::SetBreakpoint {
+                path: text("tests/a.hbt"),
+                line: line(12),
+                stops_at: Fact::Unknown(words(
+                    "Breakpoint awaiting confirmation",
+                    "중단점 확인 대기",
+                )),
+            },
+            r#"{"path":"tests/a.hbt","line":12,"stops_at":{"unknown":{"en":"Breakpoint awaiting confirmation","ko":"중단점 확인 대기"}}}"#.to_owned(),
         ),
         (
             Facts::ReplayPlan {
@@ -581,6 +595,8 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
     rows.push(Facts::GetState(look_state()).index());
     rows.push(Facts::GetRun(None).index());
     rows.sort_unstable();
+    // `set_breakpoint` has a case for each kind of `stops_at`.
+    rows.dedup();
     // Every row: get_state and get_run have their own tests.
     assert_eq!(rows, (0..OPERATIONS.len()).collect::<Vec<_>>());
     for (facts, expected) in cases {
@@ -686,14 +702,16 @@ fn operation_of(facts: &Facts) -> Operation {
 /// unknown choice is written as `{"unavailable":…}`, a value the model does not know as
 /// `{"unavailable":…}` or `{"unknown":…}`, never as `false`, 0 or an empty text; a pair with
 /// an empty text is not written; a spelling this version does not know keeps the spelling and
-/// says so. Catches an empty name passed through, an unavailable choice written as `null` or
-/// `false`, and an unknown spelling written as a known word.
+/// says so; the tabs outside the project are their count, never their paths. Catches an empty
+/// name passed through, an unavailable choice written as `null` or `false`, an unknown spelling
+/// written as a known word, and the count of the tabs outside the project left out or misplaced.
 #[test]
 fn an_unknown_value_is_never_written_as_a_value() {
     assert_eq!(Text::new(""), None);
     assert!(NonZeroU64::new(0).is_none(), "no turn 0");
     let mut state = look_state();
     state.project = None;
+    state.documents_outside = 2;
     state.bench = Choice::Unavailable(words("Registry not ready", "레지스트리 준비 중"));
     let outcome = performed(
         &Operation::GetState,
@@ -706,6 +724,12 @@ fn an_unknown_value_is_never_written_as_a_value() {
         panic!("not performed");
     };
     assert!(facts.get().starts_with(r#"{"project":null,"documents":"#));
+    // The tabs outside the project are a count after the project's tabs, never their paths.
+    assert!(
+        facts
+            .get()
+            .contains(r#""active":true}],"documents_outside":2,"choices":"#)
+    );
     assert!(facts.get().contains(
         r#""bench":{"unavailable":{"en":"Registry not ready","ko":"레지스트리 준비 중"}}"#
     ));
@@ -838,19 +862,11 @@ fn no_input_carries_where_a_device_is() {
             .cloned()
             .collect();
     assert_eq!(members, ["driver", "transport", "found"]);
-    let DeviceFact {
-        name,
-        device_type,
-        driver,
-    } = DeviceFact {
+    let DeviceFact { name, driver } = DeviceFact {
         name: text("psu"),
-        device_type: text("supply@1"),
         driver: text("std"),
     };
-    assert_eq!(
-        (name.as_str(), device_type.as_str(), driver.as_str()),
-        ("psu", "supply@1", "std")
-    );
+    assert_eq!((name.as_str(), driver.as_str()), ("psu", "std"));
 }
 
 fn count(verdict: Word, n: u64) -> VerdictCount {
@@ -874,7 +890,8 @@ fn get_run(run: Option<RunFacts>) -> Result<String, OperateError> {
 /// record; `person.left` is whole seconds on the engine's clock or `{"unavailable": 글}`;
 /// `position` is the frames outermost first or `null`. Catches a member of `get_run` in another
 /// order, `verdicts` written as an object or `[]` for a run without a record, a count written as
-/// a word, the clock of `left` left out, and `started_by` written for a run without it.
+/// a word, the clock of `left` left out, `started_by` written for a run without it, and the
+/// `line` of a halt at no step left out instead of `null` (package AIC-F).
 #[test]
 fn get_runs_facts_are_the_columns_members_in_order() {
     let agent = StartedByRecord::Read(StartedBy::Agent {
@@ -939,7 +956,7 @@ fn get_runs_facts_are_the_columns_members_in_order() {
         }),
         halt: Some(Halt {
             state: words("Halted at a breakpoint", "중단점에서 멈춤"),
-            line: line(12),
+            line: Some(line(12)),
         }),
         verdicts: Some(vec![count(
             spelled(
@@ -985,6 +1002,17 @@ fn get_runs_facts_are_the_columns_members_in_order() {
         get_run(Some(no_tests))
             .unwrap()
             .contains(r#""verdicts":[],"#)
+    );
+    // A halt at no step is its state with a `null` line (the run panel's band shows no line).
+    let mut stepless = without_record.clone();
+    stepless.halt = Some(Halt {
+        state: words("Paused", "일시 정지"),
+        line: None,
+    });
+    assert!(
+        get_run(Some(stepless))
+            .unwrap()
+            .contains(r#""halt":{"state":{"en":"Paused","ko":"일시 정지"},"line":null},"#)
     );
     // No position is null; a position of no frame is not written.
     let mut empty = without_record;

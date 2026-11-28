@@ -24,11 +24,11 @@
 //!   discovery count.
 //! - `wizard`: `new-project.operate` (ACC-7.16): the wizard opened at its first step.
 
-mod bench;
+pub(crate) mod bench;
 mod cards;
 mod look;
 mod paths;
-mod runs;
+pub(crate) mod runs;
 mod same;
 mod wizard;
 
@@ -200,10 +200,55 @@ pub async fn operated_with(
     extra: &[(&str, &[u8])],
     trust: Option<&[u8]>,
 ) -> Operated {
+    operated_as(
+        cx,
+        Setup {
+            name,
+            settings,
+            script,
+            extra,
+            trust,
+            open: true,
+            packs: true,
+        },
+    )
+    .await
+}
+
+/// What an [`Operated`] app is made of (package AIC-F): [`operated_with`]'s values, whether the
+/// app opens the project (and chooses the DUT profile `board`, the simulation target and the tab
+/// of welcome.hbt) or no folder, and whether the install has its pack places (without them the
+/// app has no analysis, as an install without packs).
+pub struct Setup<'a> {
+    pub name: &'a str,
+    pub settings: &'a [u8],
+    pub script: Option<&'a str>,
+    pub extra: &'a [(&'a str, &'a [u8])],
+    pub trust: Option<&'a [u8]>,
+    pub open: bool,
+    pub packs: bool,
+}
+
+/// The app of `setup`, its conversation's operation channel greeted by the server.
+pub async fn operated_as(cx: &mut TestAppContext, setup: Setup<'_>) -> Operated {
+    let Setup {
+        name,
+        settings,
+        script,
+        extra,
+        trust,
+        open,
+        packs,
+    } = setup;
     let scratch = ScratchApp::new(name);
     scratch.write(&scratch.settings_file(), settings);
-    let inputs = crate::support::engine::install(&scratch);
+    let mut inputs = crate::support::engine::install(&scratch);
     let engine = inputs.engine().unwrap().path().to_owned();
+    if !packs {
+        inputs = scratch
+            .inputs()
+            .with_engine(inputs.engine().unwrap().clone());
+    }
     if let Some(script) = script {
         fs::copy(
             Path::new(env!("CARGO_BIN_EXE_hbstudio")).with_file_name("hbs-peer.exe"),
@@ -235,22 +280,24 @@ pub async fn operated_with(
     cx.executor().allow_parking();
     let mut h = AppHarness::start(cx, inputs).unwrap();
     h.settle();
-    h.update(|a, cx| a.open_folder(&project, cx)).unwrap();
-    h.settle();
-    let welcome = project.join("welcome.hbt");
-    let board = project.join("board.dut.toml");
-    h.update(|a, cx| {
-        a.models().context().update(cx, |c, cx| {
-            c.set(
-                Some(board.as_path().into()),
-                None,
-                Some(Target::Simulation),
-                cx,
-            )
+    if open {
+        h.update(|a, cx| a.open_folder(&project, cx)).unwrap();
+        h.settle();
+        let welcome = project.join("welcome.hbt");
+        let board = project.join("board.dut.toml");
+        h.update(|a, cx| {
+            a.models().context().update(cx, |c, cx| {
+                c.set(
+                    Some(board.as_path().into()),
+                    None,
+                    Some(Target::Simulation),
+                    cx,
+                )
+            });
+            a.open_document(&welcome, NavTarget::Start, cx);
         });
-        a.open_document(&welcome, NavTarget::Start, cx);
-    });
-    h.settle();
+        h.settle();
+    }
     let model = h.read(|a, _| a.models().assist().clone());
     let root = Path::new(r"C:\EXAMPLE");
     let line = Agent::Claude

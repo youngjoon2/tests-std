@@ -11,7 +11,7 @@
 
 mod export;
 pub use export::{
-    EXPORT_VERSION, ExportError, ExportFormat, ExportSource, OPERATOR_ANSWER, export,
+    EXPORT_VERSION, ExportError, ExportFormat, ExportSource, OPERATOR_ANSWER, export, test_ids,
 };
 mod lines;
 pub use lines::{ExportKind, LINE_EXPORT_VERSION, RecordLines, export_lines, export_report};

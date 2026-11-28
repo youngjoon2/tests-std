@@ -27,7 +27,7 @@
 mod analysis;
 mod bench_document;
 mod bench_pins;
-pub use bench_pins::saved_bench_files;
+pub use bench_pins::{saved_bench_devices, saved_bench_files};
 pub use hbs_bench::AddressProblem;
 mod example;
 pub use example::{ExampleProject, create_welcome_example};
@@ -130,6 +130,10 @@ pub use hbs_files::{
     ChainError, Excerpt, FileKind, FindProjectError, InputError, KnownFolder, PatchError,
     TomlError, excerpt, kind_of,
 };
+/// The profile chain as the engine and the run settings read it (the leaf, then each file its
+/// root `extends` names), passed on so that the assembly lists a profile's parents as the chain
+/// read gives them (package AIC-F fix round 1, G2: `list_profiles`' `extends`).
+pub use hbs_files::{ProfileChain, read_profile_chain, read_profile_chain_in};
 pub use hbs_machine_store::read::{ChannelKey, StoreError, StoreRoot, energize_channels};
 /// Why a completion list has no candidates (`CompletionList::problem`), so that a view can say
 /// it (`reach_error_text_in`).

@@ -20,7 +20,7 @@ const ARMING: &str = "hbstudio.bench.approval";
 const BENCH_RUN: &str = "hbstudio.bench.run-confirm";
 
 /// The id of the dialog the main window shows, if any.
-fn overlay(o: &Operated) -> Option<String> {
+pub(crate) fn overlay(o: &Operated) -> Option<String> {
     o.h.read(|a, cx| match a.shell().unwrap().read(cx).overlay() {
         Some(hbs_shell::ShellOverlay::Dialog { id }) => Some(id.as_str().to_owned()),
         _ => None,
@@ -44,7 +44,7 @@ async fn revision(o: &Operated, station: &Entity<Station>, revision: u64) {
 /// The bench `desk1` of the project with the DUT profile `board` and the bench target, connected
 /// as the bench panel's [연결] does (the replay engine answers revision 1, not armed); armed as
 /// the panel's [무장] does when `armed` (revision 2).
-async fn connect(o: &mut Operated, armed: bool) {
+pub(crate) async fn connect(o: &mut Operated, armed: bool) {
     let bench = o.project.join("desk1.bench.toml");
     fs::write(&bench, b"schema = 1\nname = \"desk1\"\n").unwrap();
     let board = o.project.join("board.dut.toml");

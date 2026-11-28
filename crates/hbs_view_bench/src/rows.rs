@@ -13,6 +13,61 @@ pub(super) struct Rows {
     lang: hbs_ui::UiLanguage,
     items: Vec<(TreeRow, Option<usize>)>,
     positions: HashMap<SharedString, usize>,
+    /// For the rows of an observation, what each one is and the name it points at.
+    observed: Vec<(usize, ObservedRowKind, String)>,
+}
+
+/// What a row of the bench panel made of an observation is (package AIC-F fix round 1, G5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObservedRowKind {
+    /// An endpoint the devices are reached by.
+    Connection,
+    Device,
+    Channel,
+}
+
+impl ObservedRowKind {
+    /// The spelling of the kind: `connection`, `device`, `channel`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ObservedRowKind::Connection => "connection",
+            ObservedRowKind::Device => "device",
+            ObservedRowKind::Channel => "channel",
+        }
+    }
+}
+
+/// One row of the bench panel made of an observation: its kind, the name it points at (the
+/// connection, the device, or `device · endpoint · channel`), its label and detail as drawn in
+/// the language asked for, and its icon.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObservedRow {
+    pub kind: ObservedRowKind,
+    pub subject: String,
+    pub label: SharedString,
+    pub detail: SharedString,
+    pub icon: Icon,
+}
+
+/// The rows the bench panel shows of `observation` in `lang`, in the panel's order, every node
+/// open: the same rows its tree draws (`Rows::prepare`), without the rows of the discovery, the
+/// recovery or the energization ledger (package AIC-F fix round 1, G5: the problems of
+/// `bench_preflight` are the ones of these with a warning or an error icon).
+pub fn observed_rows(lang: hbs_ui::UiLanguage, observation: &BenchObservation) -> Vec<ObservedRow> {
+    let rows = Rows::prepare(lang, Some(observation), &HashSet::new());
+    rows.observed
+        .iter()
+        .filter_map(|(index, kind, subject)| {
+            let (row, _) = rows.items.get(*index)?;
+            Some(ObservedRow {
+                kind: *kind,
+                subject: subject.clone(),
+                label: row.label.clone(),
+                detail: row.detail.clone().unwrap_or_default(),
+                icon: row.icon?,
+            })
+        })
+        .collect()
 }
 
 /// The row id of a ledger channel's `통전 가능성 남음` row.
@@ -175,8 +230,9 @@ impl Rows {
             Some(&c.channel),
         ));
         detail.push_str(lang.label(" · Age unknown", " · 나이 알 수 없음"));
+        let subject = format!("{} · {} · {}", c.device, c.endpoint, c.channel);
         let label = if parent.is_none() {
-            format!("{} · {} · {}", c.device, c.endpoint, c.channel)
+            subject.clone()
         } else {
             format!("{} · {}", c.endpoint, c.channel)
         };
@@ -193,7 +249,7 @@ impl Rows {
             }
             (_, severity) => severity,
         };
-        self.push(
+        let index = self.push(
             parent,
             id(&["channel", connection, &c.device, &c.endpoint, &c.channel]),
             &label,
@@ -201,6 +257,8 @@ impl Rows {
             None,
             super::severity_style(severity).0,
         );
+        self.observed
+            .push((index, ObservedRowKind::Channel, subject));
     }
     pub(super) fn prepare(
         lang: hbs_ui::UiLanguage,
@@ -253,6 +311,8 @@ impl Rows {
                 Some(open),
                 Icon::Link,
             );
+            rows.observed
+                .push((root, ObservedRowKind::Connection, connection.to_owned()));
             if !open {
                 continue;
             }
@@ -275,6 +335,8 @@ impl Rows {
                     children.map(|_| open),
                     Icon::Info,
                 );
+                rows.observed
+                    .push((node, ObservedRowKind::Device, device.device.clone()));
                 if open && let Some(children) = children {
                     for c in children {
                         rows.channel(Some(node), Some(device), c);
@@ -442,5 +504,73 @@ mod tests {
             ]
             .map(Some)
         );
+    }
+
+    /// Package AIC-F fix round 1, G5: the rows `observed_rows` gives are the tree's rows of the
+    /// observation, each with its kind and the name it points at (a channel under its device by
+    /// `device · endpoint · channel`), in the tree's order and with its label, detail and icon.
+    /// Catches a row of the tree left out, a kind or a subject of another row, and a label or an
+    /// icon that is not the tree's.
+    #[test]
+    fn the_observed_rows_are_the_trees_rows_with_their_kind_and_subject() {
+        let device = BenchDevice {
+            device: "bridge".into(),
+            connection: "bus".into(),
+            state: Known::Known(DevicePhase::Connected),
+            identity: Known::Known(DeviceIdentity::Matched),
+            unreadable_protection: None,
+            unverified_safety: None,
+            evidence: vec![],
+        };
+        let channel = |device: &str, n: &str, outcome| BenchChannel {
+            device: device.into(),
+            endpoint: "port".into(),
+            channel: n.into(),
+            role: None,
+            outcome,
+            detail: None,
+        };
+        let report = BenchObservation {
+            idle_time: None,
+            session: 8,
+            revision: None,
+            closed: false,
+            state: Known::Known(BenchPhase::Disarmed),
+            fingerprint: None,
+            channels: vec![
+                channel("bridge", "1", Some(Known::Known(ChannelOutcome::Confirmed))),
+                channel("bridge", "2", Some(Known::Known(ChannelOutcome::Failed))),
+                channel("spare", "3", None),
+            ],
+            devices: vec![device],
+            permit: None,
+            evidence: vec![],
+            detail: None,
+        };
+        let lang = hbs_ui::UiLanguage::Korean;
+        let tree = Rows::prepare(lang, Some(&report), &HashSet::new());
+        let observed = observed_rows(lang, &report);
+        let kinds: Vec<_> = observed
+            .iter()
+            .map(|r| (r.kind, r.subject.as_str()))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (ObservedRowKind::Connection, "bus"),
+                (ObservedRowKind::Device, "bridge"),
+                (ObservedRowKind::Channel, "bridge · port · 1"),
+                (ObservedRowKind::Channel, "bridge · port · 2"),
+                (ObservedRowKind::Channel, "spare · port · 3"),
+            ]
+        );
+        assert_eq!(observed.len(), tree.len());
+        for (index, row) in observed.iter().enumerate() {
+            let drawn = tree.row(index).unwrap();
+            assert_eq!(row.label, drawn.label, "{index}");
+            assert_eq!(Some(row.detail.clone()), drawn.detail, "{index}");
+            assert_eq!(Some(row.icon), drawn.icon, "{index}");
+        }
+        assert_eq!(ObservedRowKind::Channel.as_str(), "channel");
     }
 }

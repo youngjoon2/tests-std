@@ -41,7 +41,7 @@ fn tests(count: usize, size: usize) -> TestsFacts {
                     .map(|n| TestEntry {
                         id: Some(text(&format!("T{n}"))),
                         title: format!("{n:0>size$}"),
-                        tags: vec![],
+                        tags: Fact::Known(vec![]),
                         line: u32::try_from(n + 1)
                             .ok()
                             .and_then(NonZeroU32::new)
@@ -227,7 +227,7 @@ fn escaped_tests(count: usize) -> TestsFacts {
                     .map(|n| TestEntry {
                         id: Some(text(&format!("T{n}"))),
                         title: title.clone(),
-                        tags: vec![],
+                        tags: Fact::Known(vec![]),
                         line: u32::try_from(n + 1)
                             .ok()
                             .and_then(NonZeroU32::new)

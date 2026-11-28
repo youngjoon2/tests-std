@@ -159,6 +159,39 @@ fn export_reason_in(lang: hbs_schema::language::Language, error: &ExportError) -
 }
 
 impl RunResults {
+    /// The id of the test whose `test` line is `step`, as the CSV export names it
+    /// (`hbs_record::test_ids` of the run's copy of its input): the name of its `id` line, `None`
+    /// for a test without one. A copy the record does not have is [`ExportFailure::Input`]; a test
+    /// the copy does not hold or names twice is [`ExportFailure::Bytes`] (package AIC-F fix round
+    /// 2, H1: `get_record`'s `tests[].id`).
+    pub fn test_id(
+        &self,
+        step: &hbs_schema::StepRef,
+    ) -> Result<Option<hbs_schema::Name>, ExportFailure> {
+        let document = match self.input_text(&step.input) {
+            Ok(Some(document)) => document,
+            Ok(None) => {
+                return Err(ExportFailure::Input {
+                    digest: step.input.clone(),
+                    cause: None,
+                });
+            }
+            Err(cause) => {
+                return Err(ExportFailure::Input {
+                    digest: step.input.clone(),
+                    cause: Some(cause),
+                });
+            }
+        };
+        let ids = hbs_record::test_ids(&step.input, &document).map_err(ExportFailure::Bytes)?;
+        ids.get(&step.line).cloned().ok_or_else(|| {
+            ExportFailure::Bytes(hbs_record::ExportError::MissingTest {
+                digest: step.input.clone(),
+                line: step.line,
+            })
+        })
+    }
+
     /// The export of this record as `kind` (a report of export version 2 in a format, or the line
     /// report, FX-MEAS2): the bytes `hbs export <its folder> --format <kind>` writes, made by
     /// `hbs_record::export_report` from the header, the fold, the lines the read gathered and the

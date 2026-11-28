@@ -9,7 +9,7 @@ use std::fs;
 use std::path::Path;
 
 /// The requests the replay engine received, masked, without the heartbeats; none before it ran.
-pub(super) fn journal(program: &Path) -> Vec<String> {
+pub(crate) fn journal(program: &Path) -> Vec<String> {
     let journal = match fs::read_to_string(hbs_testkit::peer::journal_path(program)) {
         Ok(journal) => journal,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),

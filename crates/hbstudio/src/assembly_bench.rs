@@ -144,9 +144,12 @@ impl Assembly {
                         .is_some_and(|p| p.generation != value.generation)
                     {
                         this.bench.inspection = None;
-                        this.translated_notice(
+                        this.inspection_failed(
                             NoticeLevel::Warning,
-                            |lang| lang.label("Preflight is stale", "사전 점검이 낡음"),
+                            |lang| {
+                                lang.label("Preflight is stale", "사전 점검이 낡음")
+                                    .to_owned()
+                            },
                             cx,
                         );
                     }
@@ -513,7 +516,7 @@ impl Assembly {
                     }
                     Err(e) => {
                         this.bench.inspection = None;
-                        this.translated_notice(
+                        this.inspection_failed(
                             NoticeLevel::Error,
                             |l| e.text(crate::text::model_language(l)).to_owned(),
                             cx,
@@ -557,13 +560,14 @@ impl Assembly {
                     });
                 if dirty {
                     self.bench.inspection = None;
-                    self.translated_notice(
+                    self.inspection_failed(
                         NoticeLevel::Warning,
                         |lang| {
                             lang.label(
                                 "Unsaved · Bench or DUT profile",
                                 "저장 안 됨 · 벤치 또는 DUT 프로필",
                             )
+                            .to_owned()
                         },
                         cx,
                     );
@@ -579,8 +583,34 @@ impl Assembly {
         };
         if let Err(e) = r {
             self.bench.inspection = None;
-            self.error_notice(NoticeLevel::Error, &e, cx);
+            self.inspection_failed(
+                NoticeLevel::Error,
+                |lang| crate::notices::NoticeError::notice_text(&e, lang),
+                cx,
+            );
         }
+    }
+    /// The press's inspection ended without reaching the engine's answer: the person's notice
+    /// says why, and an AI operation's `bench_connect` that waits on it ends with the same words
+    /// (contract 59, 3.4).
+    fn inspection_failed(
+        &mut self,
+        level: NoticeLevel,
+        render: impl Fn(hbs_ui::UiLanguage) -> String,
+        cx: &mut Context<Self>,
+    ) {
+        let reason = super::operate::render(&render);
+        self.translated_notice(level, render, cx);
+        self.operate_bench_failed(super::operate::BenchPress::Inspection, reason, cx);
+    }
+    /// Whether a press of [연결] or [사전 점검] is between its press and the engine's answer (its
+    /// files read, its engine session starting, its preflight sent).
+    pub(super) fn inspection_running(&self) -> bool {
+        self.bench.inspection.is_some()
+    }
+    /// Whether a discovery waits for its engine session.
+    pub(super) fn discovery_waiting(&self) -> bool {
+        self.bench.discovery.is_some()
     }
     /// Asks for the missing DUT or bench with its finder; the choice goes on with the press
     /// (FX-WIZ, FR-UXB-20). A finder that does not come up leaves nothing waiting.
@@ -821,7 +851,10 @@ impl Assembly {
         ) && let Err(e) = self.models.station.update(cx, |s, cx| s.start_session(cx))
         {
             self.bench.discovery = None;
-            self.error_notice(NoticeLevel::Error, &e, cx);
+            self.discovery_failed(
+                |lang| crate::notices::NoticeError::notice_text(&e, lang),
+                cx,
+            );
             return;
         }
         self.send_discovery(cx);
@@ -839,13 +872,13 @@ impl Assembly {
             }
             SessionState::Ended(_) | SessionState::ControlEnded(_) => {
                 self.bench.discovery = None;
-                self.translated_notice(
-                    NoticeLevel::Error,
+                self.discovery_failed(
                     |lang| {
                         lang.label(
                             "The engine session for discovery has ended",
                             "탐색의 엔진 세션이 끝남",
                         )
+                        .to_owned()
                     },
                     cx,
                 );
@@ -853,7 +886,24 @@ impl Assembly {
             _ => {}
         }
     }
+    /// The discovery's engine session did not come: the person's notice says why, and an AI
+    /// operation's `bench_discover` that waits on it ends with the same words (contract 59, 3.4).
+    fn discovery_failed(
+        &mut self,
+        render: impl Fn(hbs_ui::UiLanguage) -> String,
+        cx: &mut Context<Self>,
+    ) {
+        let reason = super::operate::render(&render);
+        self.translated_notice(NoticeLevel::Error, render, cx);
+        self.operate_bench_failed(super::operate::BenchPress::Discovery, reason, cx);
+    }
     fn bench_changed(&mut self, cx: &mut Context<Self>) {
+        self.bench_state_changed(cx);
+        // An AI operation's bench press ends on what the person's path made of the change (the
+        // inspection taken, the review opened, the discovery sent), not on the change alone.
+        self.operate_station(cx);
+    }
+    fn bench_state_changed(&mut self, cx: &mut Context<Self>) {
         self.send_discovery(cx);
         self.recovery_changed(cx);
         let snap = self.models.station.read(cx).snapshot();
@@ -895,13 +945,14 @@ impl Assembly {
                 SessionState::Ready => self.begin_inspect(cx),
                 SessionState::Ended(_) | SessionState::ControlEnded(_) => {
                     self.bench.inspection = None;
-                    self.translated_notice(
+                    self.inspection_failed(
                         NoticeLevel::Error,
                         |lang| {
                             lang.label(
                                 "The engine session for preflight has ended",
                                 "사전 점검의 엔진 세션이 끝남",
                             )
+                            .to_owned()
                         },
                         cx,
                     );
@@ -1192,6 +1243,9 @@ impl Assembly {
             Some(Err(e)) => self.notice(NoticeLevel::Warning, e, cx),
             None => (),
         }
+        // An AI operation's `bench_connect` waits while the review is open (C3), and ends when
+        // it could not open.
+        self.operate_station(cx);
     }
     pub(super) fn before_path(&mut self, purpose: PathPurpose, cx: &mut Context<Self>) -> bool {
         if self
