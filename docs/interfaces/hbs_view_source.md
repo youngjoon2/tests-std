@@ -74,6 +74,9 @@ impl SourceView {
     pub fn breakpoint_rows(&self) -> Arc<[BreakpointRow]>;
     // FX-UI1(아래 「뒤에 바뀜」)
     pub fn share_selection(&mut self, cx: &mut Context<Self>);
+    // FX-REPLAY(「꾸러미 FX-UI1b (물결 2)」의 「계획 재생의 자리」). LocalizedText는 hbs_schema::language의 것
+    pub fn set_plan_position(&mut self, line: Option<LineId>, words: Option<LocalizedText>, cx: &mut Context<Self>);
+    pub fn plan_position(&self) -> (Option<LineId>, Option<SharedString>);
 }
 ```
 

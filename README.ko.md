@@ -253,7 +253,7 @@ tools\cargo.cmd test -p hbs_text --all-features
 
 - `env`가 먼저 셸을 확인합니다(Rust 1.98.1 MSVC 호스트, override). 어긋나면 이유를 보이고 멈춥니다.
 - cargo는 `tools\cargo.ps1`이나 `tools\cargo.cmd`로만 돌립니다. 모든 worktree가 빌드 자리 둘을 나눠 쓰고 작업 수는 2이며, 드라이브 여유가 30 GB 아래면 빌드를 거부합니다.
-- PowerShell 프롬프트에서는 cargo의 구분자를 따옴표로 씁니다: `.\tools\cargo.ps1 clippy -p hbs_text --all-targets '--' -D warnings`.
+- PowerShell 프롬프트에서는 cargo의 구분자를 따옴표로 씁니다: `.\tools\cargo.ps1 clippy -p hbs_text --all-targets --all-features '--' -D warnings`.
 
 gate는 PowerShell에서만 돕니다. 마지막 줄이 `[gate] PASS (…)`나 `[gate] FAIL [<단계>]: <이유>`입니다:
 

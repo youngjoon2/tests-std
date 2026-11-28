@@ -1,6 +1,6 @@
 # 이어받기 안내
 
-main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다. 이 저장소를 처음 이어받는 사람(새 주도 세션, 구현·검토 에이전트, 사람 기여자)이 어디서 시작하고, 지금 무엇이 끝났고 무엇이 열려 있고, 처음에 무엇을 할지 적는다. 이 문서는 주도 세션이 고친다.
+main `7e4c32e`(`7e4c32eb23e15645b1417bbe52b6c0e0c14ff222`) 기준이다. 이 저장소를 처음 이어받는 사람(새 주도 세션, 구현·검토 에이전트, 사람 기여자)이 어디서 시작하고, 지금 무엇이 끝났고 무엇이 열려 있고, 처음에 무엇을 할지 적는다. 이 문서는 주도 세션이 고친다.
 
 - 2절과 3절은 기준 커밋의 사진이다. 그 뒤의 상태는 실시간 원천에서 읽는다: 조율 가지 `coord`의 `BOARD.md`(보드), 조율 가지 `coord`의 `packages/FR/owner-checks.md`(소유자 확인 목록), [수용 체크리스트](../spec/requirements.md#4-수용-체크리스트). 이 PC에서 조율 가지는 `D:\hbstudio-wt\coord`에 있다([setup.md](setup.md) 2절).
 - 절차는 되풀이하지 않는다. 주도 세션의 절차는 [lead.md](lead.md), 꾸러미의 흐름과 파일 형식은 [workflow.md](workflow.md), 에이전트의 규칙은 [AGENTS.md](../../AGENTS.md), 이 PC의 배치는 [setup.md](setup.md), 도구는 [tools/README.md](../../tools/README.md)다.
@@ -27,7 +27,9 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다. 이 저
 
 ## 2. 지금 상태 (main `72ad54d`)
 
-설계 12장의 단계 0~7, 그 뒤의 전체 검토와 수정 물결, AI 조작과 그 후속, 문서 정리가 모두 main에 병합됐다. 아래 커밋은 모두 `git log --first-parent 72ad54dc`에 있다.
+기준은 이 문서 머리의 main `7e4c32e`다. 절 제목의 `72ad54d`는 이 문서를 처음 쓴 때의 기준이고, 절 제목을 바꾸지 않으려고 그대로 둔다.
+
+설계 12장의 단계 0~7, 그 뒤의 전체 검토와 수정 물결, AI 조작과 그 후속, 문서 정리가 모두 main에 병합됐다. 아래 커밋은 모두 `git log --first-parent 7e4c32eb`에 있다.
 
 ### 2.1 끝난 것과 근거
 
@@ -48,8 +50,8 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다. 이 저
 | AI 조작의 후속 | `8e451db`, `6674db0`, `f2c5b15`, `ffaca1b`, `01eb4ec`, 상태 칸 `20eff48` | 판정 파일 「AIC-CLI」~「AIC-CLOSE」 |
 | 문서 정리와 각진 모서리 | `196cc4f`, `7da3cf4`, `68a54fc`, `e95adb8`, `27b9655` | [ADR 0046](../adr/0046-square-corners.md). 판정 파일 「DOC-HOME」~「DOC-FIN」 |
 | 문서 정리 물결 1: 기능 사양서, 실행 구조, 코드 지도 셋 | `9b7e07e`, `1128499`, `d5a03f5`, `b9a3f92`, `72ad54d` | 판정 파일 「DOC-SET 물결 1」 |
+| 문서 정리 물결 2: 코드 지도의 색인과 이 문서(DOC-HAND), 계약 문서·요구·등록부·설계의 글을 코드에 맞춤(DOC-ALIGN) | `65182af`, `7e4c32e` | [ADR 0047](../adr/0047-containment-and-orphan-check-at-bench-binding.md). 판정 파일 「DOC-SET 물결 2」 |
 
-- 기준 커밋에서 같은 때 도는 것: 문서 정리 물결 2. 이 문서와 코드 지도의 색인, 그리고 계약 문서·요구·등록부·설계의 글을 코드에 맞추는 일이다(판정 파일 「DOC-SET 물결 1」의 표). 결과는 보드에서 본다.
 - 프로토콜 묶음 A~D는 동결했다. 공개 안정 선언은 아직 하지 않았다(ACC-7.4, 실장비 확인 뒤).
 - 실장비 연결과 무장은 3단계 안전 관문 뒤에 켜졌다(ACC-3.13). 그러나 이 PC에는 장비가 없고([setup.md](setup.md) 9절), 아무것도 실장비로 확인하지 않았다.
 
@@ -108,7 +110,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다. 이 저
 
 ### 3.4 경미한 후속 후보
 
-원천은 보드와 판정 파일이다. 항목마다 기준 트리의 코드와 문서에서 지금도 열려 있는지 확인했다. 상태는 열림(근거 위치), 닫힘(닫은 main 커밋), 판단할 수 없음(이유) 가운데 하나다.
+원천은 보드와 판정 파일이다. 항목마다 기준 트리의 코드와 문서에서 지금도 열려 있는지 확인했다. 상태는 열림(근거 위치), 닫힘(닫은 main 커밋), 판단할 수 없음(이유) 가운데 하나다. 「닫힘: DOC-LAST」는 꾸러미 DOC-LAST가 닫은 것이고, 그 병합의 main 커밋은 병합한 뒤에 주도 세션이 적는다.
 
 **AI 조작과 문서 정리 뒤**
 
@@ -145,11 +147,11 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다. 이 저
 
 | 항목 | 상태 | 근거 |
 |---|---|---|
-| 팩 관리자의 허용 기록 문제 줄이 다음 레지스트리 사건까지 예전 언어로 남음 | 닫힘(`a124294`) | `crates/hbs_view_packs/src/lib.rs`가 문제를 값(`trust_shown`)으로 쥐고 언어가 바뀌면 다시 짓는다. 시험은 `crates/hbs_view_packs/src/manager/tests.rs`. 보드의 그 줄과 ACC-7.5 상태 칸의 "남은 경미"는 낡았다 |
+| 팩 관리자의 허용 기록 문제 줄이 다음 레지스트리 사건까지 예전 언어로 남음 | 닫힘(`a124294`) | `crates/hbs_view_packs/src/lib.rs`가 문제를 값(`trust_shown`)으로 쥐고 언어가 바뀌면 다시 짓는다. 시험은 `crates/hbs_view_packs/src/manager/tests.rs`. 보드의 그 줄은 낡았다. ACC-7.5 상태 칸의 "남은 경미"는 닫힘: DOC-LAST |
 | 감지 장치가 보지 않는 꼴(`.korean` 칸 단독, 다른 크레이트의 `Display`) | 닫힘(`9d7558b`, 남은 예외는 `e83a306`) | `crates/hbstudio/tests/surface/one_language.rs`의 `korean_member_alone`, `SHOWN_NAMES`. 남은 것: 예외 표의 `hbs_workspace/src/registry.rs` 줄이 든 이유("the operating system's I/O error")가 그 자리의 값(`InputLimitExceeded`)과 다르다 |
 | 화면에 아직 그려지지 않는 `InputLimitExceeded`·`WireError`의 한국어 `Display` | 닫힘(`63d7d9b`) | 두 `Display`가 영어다(`crates/hbs_files/src/limits.rs`, `crates/hbs_wire/src/common.rs`). 남은 것: `WireError`의 두 언어 글은 판정 파일 9절의 보류(FX-UI2d 요청 3)이고, `InputLimitExceeded`의 영어 `Display`가 작업공간의 문제 글에 들어간다(`crates/hbs_workspace/src/registry.rs`의 `project_bytes`) |
 
-**문서 정리 물결 1이 찾은 것**(판정 파일 「DOC-SET 물결 1」, 모두 "뒤"). 기준 커밋은 그 판정의 트리(`20eff48`)에 문서 다섯만 더했으므로 코드의 사실은 그대로다.
+**문서 정리 물결 1이 찾은 것**(판정 파일 「DOC-SET 물결 1」, 모두 "뒤"). 기준 커밋은 그 판정의 트리(`20eff48`)에 문서와 도구의 글(`tools/README.md`, `tools/policy/layers.json`의 `about` 한 줄)만 더했으므로(`git diff --stat 20eff48 7e4c32e`) 코드의 사실은 그대로다.
 
 | 항목 | 상태 | 근거 |
 |---|---|---|
@@ -157,6 +159,25 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다. 이 저
 | 드라이버 능력별 낱말 둘을 짓는 곳이 없음 | 열림 | `StatusWord`의 `ReadVerifiedOnThisDevice`, `OperationAndSafetyVerifiedOnThisDevice`를 `crates/hbs_schema/src/language.rs` 밖에서 부르지 않는다([기능 사양서](../spec/functional-spec.md#2-요구와-다른-점) 2절 D2) |
 | `testBins.map`에 빠진 실행 파일 셋 | 열림 | `hbs_station`, `hbs_view_run`, `hbs_view_bench`의 시험이 다른 꾸러미의 실행 파일을 복사한다([app.md](../architecture/code-map/app.md)의 그 절). 깨끗한 `target`에서 확인하지 않았다 |
 | 그 밖의 경미 | 열림 | 코드 주석의 어긋남 일곱, `hbs_driver_t32::state_result`를 시험만 부름, 정책의 `hbs_rpc` 시험 예외(`integrationTests`), `conformance/debugger@1.vectors`의 손 다이제스트 없음, 셸이 조립의 명령 id 둘(`REVIEW_COMMAND`, `SWITCH_FORMAT_COMMAND`)을 앎, `Link::launch` 주석의 "cooperative" |
+
+**문서 정리 물결 2가 찾은 것**(판정 파일 「DOC-SET 물결 2」, 꾸러미 DOC-HAND와 DOC-ALIGN의 보고)
+
+| 항목 | 상태 | 근거 |
+|---|---|---|
+| 같은 뜻의 "다음 시작"이 남은 곳([ADR 0047](../adr/0047-containment-and-orphan-check-at-bench-binding.md)의 결과): [설계 16장](../design/16-stages-3-to-7.md) 3.2절 표의 「엔진과 안전」 행과 UC-3.10, [hbs_rpc.md](../interfaces/hbs_rpc.md)의 「프로세스 신원과 기록된 프로세스 끝내기」 | 닫힘: DOC-LAST | 16장은 이력의 글을 두고 「뒤에 바뀜」을 붙였다. `hbs_rpc.md`는 부르는 자리를 적었다: `crates/hbs_cli/src/bench/mod.rs`의 `before_lock`이 부르는 `crates/hbs_cli/src/machine.rs`의 `OrphanRecovery::at_start` |
+| [설계 7장](../design/07-engine.md) 「장비 소유와 통전 기록부」의 차례 | 닫힘: DOC-LAST | `before_lock`은 남은 의도를 알리고, 통전 가능성이 남았으면 `hbs safe --bench <파일>`을 제안하고, 그다음에 고아 어댑터를 끝낸다 |
+| [dependencies.md](../architecture/dependencies.md) 1장 `futures` 행의 `hbs_driver_std` | 닫힘: DOC-LAST | `crates/hbs_driver_std/Cargo.toml`에 `futures`가 없다. S3-C0이 넣은 의존을 main `df6221c`가 뺐다 |
+| [hbs_view_bench.md](../interfaces/hbs_view_bench.md)의 "조립에 따로 짓던 `bench_reason`은 없다" | 닫힘: DOC-LAST | `crates/hbstudio/src/assembly_operate.rs`의 비공개 `bench_reason`(main `15fa57c`)은 `BenchAction::unavailable`의 답을 감쌀 뿐이다 |
+| [hbstudio.md](../interfaces/hbstudio.md) 49.11.1의 "`COMMANDS_WAVE2`는 28개다" | 닫힘: DOC-LAST | `crates/hbstudio/src/commands_part4.rs`의 `COMMANDS_WAVE2`는 29개다(main `0f3cc0b`) |
+| 뷰 계약 2절의 골격에 빠진 공개 항목 | 닫힘: DOC-LAST | `StepsFrame::rows`([hbs_view_steps.md](../interfaces/hbs_view_steps.md)), `ProblemRecord`의 `line_id`([hbs_view_problems.md](../interfaces/hbs_view_problems.md)), `SourceView::set_plan_position`과 `plan_position`([hbs_view_source.md](../interfaces/hbs_view_source.md)), `SettingsItem`의 비공개 필드 `english_label`, `english_note`([hbs_view_settings.md](../interfaces/hbs_view_settings.md)) |
+| [ux.md](../spec/ux.md) 11절의 Tab 차례에 모르는 키의 목록이 없음 | 닫힘: DOC-LAST | `crates/hbs_view_settings/src/view.rs`의 `TAB_UNKNOWN = 60`이 차례의 끝이다 |
+| 지도의 낡은 메모: [기능 사양서](../spec/functional-spec.md) 2절의 D1·D4와 FS-DUT-9, [pure.md](../architecture/code-map/pure.md)의 `hbs_record` 주의, [app.md](../architecture/code-map/app.md)의 `hbs_ui` 책임 줄 | 닫힘: DOC-LAST | 요구 ENG-1·UI-9, 계약 `hbs_record.md`의 머리, 설계 11장의 `hbs_ui` 줄, 설계 7장이 main `7e4c32e`에서 코드와 같아졌다 |
+| `tools/cargo.ps1`, `tools/cargo.cmd`의 머리 주석과 뿌리 README의 시험·clippy 예에 `--all-features`가 없음 | 닫힘: DOC-LAST | 기능 없이는 `crates/hbs_text/tests/hbs_text.rs`의 `compile_error!`로 멈춘다 |
+| ACC-7.5 상태 칸의 "남은 경미" | 닫힘: DOC-LAST | 그 몫은 main `a124294`가 닫았다(위 「범용성 검토 뒤」의 첫 줄) |
+| `StepsFrame::layer`를 직접 보는 시험 | 열림 | `crates/hbs_view_steps/tests/`와 `crates/hbstudio/tests/`에 그 필드를 읽는 시험이 없다. `crates/hbstudio/tests/stage3/views.rs`가 읽는 `layer`는 명령 보기 `CommandFrame`의 것이다 |
+| 코드 주석의 어긋남 다섯(DOC-ALIGN 보고의 「남은 것」 9) | 열림 | `crates/hbs_shell/src/keymap.rs`의 `KEYMAP` 주석(열여섯까지만 센다. 표는 열여덟 줄), `crates/hbs_workspace/src/context.rs`의 머리 주석, `crates/hbs_workspace/src/analysis.rs`의 `author_source`와 `crates/hbs_workspace/src/documents.rs`의 `set_live_breakpoints`의 주석, `crates/hbs_workspace/src/registry.rs`의 `state` 위의 주석, `crates/hbs_link/src/session.rs`의 `Link::launch` 주석(위 표의 "cooperative"와 같은 것) |
+| DR-2와 설계 11장 규칙 2의 "gpui는 모델과 UI 크레이트에만" | 열림 | [overview.md](../architecture/overview.md)의 DR-2와 [설계 11장](../design/11-modules.md)의 규칙 2가 그렇게 적는다. `tools/policy/layers.json`의 `hbstudio`는 `layer: exe`, `gpui: all`이다. 계층 표(overview.md 2절, [AGENTS.md](../../AGENTS.md) 5절)와 AGENTS.md 5절 규칙 2의 괄호는 그 사실을 적었다 |
+| `one_language.rs` 예외 표의 이유 글, 작업공간의 문제 글에 든 영어 `Display` | 열림 | 위 「범용성 검토 뒤」 둘째·셋째 줄의 남은 것과 같다. 판정 파일 9절의 `WireError` 보류와 함께 본다 |
 
 ## 4. 일을 이어가는 법
 
@@ -167,7 +188,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다. 이 저
 ```powershell
 Set-Location D:\hbstudio; .\ops\env.ps1
 git -C D:\hbstudio status --porcelain
-git -C D:\hbstudio log --oneline --first-parent 72ad54dc..main
+git -C D:\hbstudio log --oneline --first-parent 7e4c32eb..main
 ```
 
 - `env.ps1`은 `hbstudio env OK: release: 1.98.1, host: x86_64-pc-windows-msvc, cwd=…`를 찍어야 한다. 어긋나면 고치지 않고 멈춘다(툴체인을 설치하거나 지우지 않는다).

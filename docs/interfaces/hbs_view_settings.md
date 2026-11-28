@@ -41,7 +41,9 @@ pub enum SettingsCategory { Appearance, Agents }                                
 pub const SETTINGS_CATEGORIES: [(SettingsCategory, UiPhrase); 2];                 // Appearance / 모양, Agents / 에이전트
 pub enum SettingsControl { Mode, Language, FontSize, Path, Toggle }                // + Copy, Hash. Toggle: 설정 11(AIC-S)
 pub struct SettingsItem { pub key: SettingKey, pub category: SettingsCategory, pub control: SettingsControl,
-    pub label: &'static str, pub note: &'static str }                             // + Copy
+    pub label: &'static str, english_label: &'static str, english_note: &'static str,
+    pub note: &'static str }                                                      // + Copy. 비공개 필드 둘이 있어 크레이트 밖에서는
+                                                                                  // 구조체 식으로 짓지 못한다(항목은 SETTINGS_ITEMS, settings_item)
 pub const SETTINGS_ITEMS: [SettingsItem; 10];                                      // 창의 차례
 impl SettingsItem { pub fn label_in(&self, language: hbs_ui::UiLanguage) -> &'static str; pub fn note_in(&self, language: hbs_ui::UiLanguage) -> &'static str;
     pub const fn name(&self) -> hbs_ui::UiPhrase; }                               // name: 두 언어의 이름

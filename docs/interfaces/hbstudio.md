@@ -299,7 +299,7 @@ pub fn layout_rejected_text_in(lang: UiLanguage, cause: &str) -> String;  pub fn
 
 ### 49.11.1 꾸러미 FX-UI2d: 결과 패널의 단추를 팔레트에서 (판정 96 9절, FR-GAP-17, FX-UI1b 요청 1)
 
-`COMMANDS_WAVE2`는 28개다. FX-UI1b의 21개 뒤에 결과 패널의 단추 일곱이 온다.
+`COMMANDS_WAVE2`는 28개다. FX-UI1b의 21개 뒤에 결과 패널의 단추 일곱이 온다. 뒤에 바뀜: 29개다. 꾸러미 FX-AUTH가 `편집기: 문서 정리` 뒤에 `파일: 새 테스트`(`hbstudio.file.new_test`)를 더했다(49.11.2, main `0f3cc0b`). 결과 패널의 단추 일곱은 여전히 끝에 온다.
 
 | id | 제목 | 하는 일 |
 |---|---|---|

@@ -400,7 +400,7 @@ DUT 프로필 쪽: DUT 프로필을 항목 목록으로 보고 고친다.
 장비 잠금과 통전 기록부는 PC 단위다.
 
 - **입구.** 없음(엔진이 쓴다). 벤치 패널의 통전 기록부 줄과 [통전 기록부 다시 읽기], 앱을 띄울 때의 「통전 가능성 남음」 알림.
-- **규칙과 한계.** 자리는 로컬 앱 데이터의 `hbstudio\station` 아래다. 두 번째 엔진은 잠금에 막힌다. 통전 기록부는 전원을 넣기 전에 의도를 적는다. 비정상 종료 뒤의 다음 시작은 살아 있을 수 있는 채널을 이름으로 알리고 고아 어댑터를 끝낸다.
+- **규칙과 한계.** 자리는 로컬 앱 데이터의 `hbstudio\station` 아래다. 두 번째 엔진은 잠금에 막힌다. 통전 기록부는 전원을 넣기 전에 의도를 적는다. 비정상 종료 뒤에는 장비를 잠그는 다음 길(벤치 연결, 탐침, 연결 없는 안전화, 명령줄 벤치 실행)이 잠그기 전에 살아 있을 수 있는 채널을 이름으로 알리고, 통전 가능성이 남았으면 `hbs safe --bench <파일>`을 제안하고, 기록된 고아 어댑터를 끝낸다. 엔진 프로세스가 뜰 때는 하지 않는다([ADR 0047](../adr/0047-containment-and-orphan-check-at-bench-binding.md)).
 - **검증.** ACC-3.7, ACC-3.17 자동 시험으로 확인.
 - **근거.** DUT-8. 설계 [7장](../design/07-engine.md) 장비 소유. [`hbs_machine_store.md`](../interfaces/hbs_machine_store.md). 설명서 [통전 기록부](../manual/README.md#통전-기록부).
 - **크레이트.** [`hbs_machine_store`], [`hbs_cli`], [`hbs_station`], [`hbs_view_bench`].
@@ -1407,14 +1407,14 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 
 ## 2. 요구와 다른 점
 
-요구, 설명서, 코드가 서로 다른 곳이다. 어느 쪽도 고치지 않았다. 고치는 것은 주도 세션의 몫이다.
+요구, 설명서, 코드가 서로 다른 곳이다. 어느 쪽도 고치지 않았다. 고치는 것은 주도 세션의 몫이다. 뒤에 맞춘 항목은 「코드의 사실」 칸 끝에 「맞춤」과 그 main 커밋을 적는다.
 
 | # | 자리 | 규범이나 설명서의 글 | 코드의 사실 |
 |---|---|---|---|
-| D1 | [요구 ENG-1](requirements.md#17-엔진과-안전-eng) | "명령줄은 `run`, `check`, `plan`, `fmt`, `pack test`·`enable`·`list`, `probe`, `safe`다" | `hbs.exe`의 명령은 열하나다. `export`, `engine`, `permit`, `help`가 더 있다(`crates/hbs_cli/src/main.rs`의 `help`, `crates/hbs_cli/src/command.rs`의 `parse_args`). `export`는 EXE-6이 이름 짓고, 나머지 셋은 요구에 이름이 없다 |
+| D1 | [요구 ENG-1](requirements.md#17-엔진과-안전-eng) | "명령줄은 `run`, `check`, `plan`, `fmt`, `pack test`·`enable`·`list`, `probe`, `safe`다" | `hbs.exe`의 명령은 열하나다. `export`, `engine`, `permit`, `help`가 더 있다(`crates/hbs_cli/src/main.rs`의 `help`, `crates/hbs_cli/src/command.rs`의 `parse_args`). `export`는 EXE-6이 이름 짓고, 나머지 셋은 요구에 이름이 없다. 맞춤(main `7e4c32e`): 요구 ENG-1이 이제 열하나를 모두 적는다 |
 | D2 | [ux.md 3절](ux.md#3-상태-낱말)의 드라이버(능력별) 행 | 낱말 넷: 선언됨 / 자기 시뮬레이션과 일치 / 이 장비에서 읽기 검증 / 이 장비에서 동작·안전 검증 | `hbs_schema::language`의 `StatusWord`에 넷이 다 있으나 뒤의 둘(`ReadVerifiedOnThisDevice`, `OperationAndSafetyVerifiedOnThisDevice`)은 그 파일 밖의 소스에서 부르지 않는다. 앞의 둘(`Declared`, `MatchesOwnSimulation`)은 `hbs_link`, `hbs_view_packs`, `hbs_view_results` 등이 부른다. 화면은 앞의 둘만 이름으로 보이고 그 밖은 「이 버전이 모르는 값 {값}」이다(설명서 「지금 판의 한계」와 같다). 검증 수준을 올리는 길(F7.8)이 없어서다 |
 | D3 | [요구 DUT-7](requirements.md#15-dut-프로필과-벤치-dut) | 벤치 설정 흐름에 "신원 확인" 단계가 있다 | 마법사의 그 단계는 기대 신원을 고르는 데까지이고 실제 대조는 연결 뒤 벤치 패널과 사전 점검이 한다(`crates/hbs_view_bench/src/setup.rs`, 설계 16장 4.2절, 설명서 「지금 판의 한계」) |
-| D4 | [요구 UI-9](requirements.md#114-ui와-zed-준수-ui) | 환영 쪽의 항목은 셋 | `WelcomeAction::ALL`은 넷이다: 「새 프로젝트」가 더 있다(`crates/hbs_view_welcome/src/lib.rs`, 설계 16장 4.2절). 최근 폴더 목록도 있다 |
+| D4 | [요구 UI-9](requirements.md#114-ui와-zed-준수-ui) | 환영 쪽의 항목은 셋 | `WelcomeAction::ALL`은 넷이다: 「새 프로젝트」가 더 있다(`crates/hbs_view_welcome/src/lib.rs`, 설계 16장 4.2절). 최근 폴더 목록도 있다. 맞춤(main `7e4c32e`): 요구 UI-9가 이제 「새 프로젝트」와 최근 폴더 목록을 적는다 |
 | D5 | [ACC-0.2](requirements.md#4-수용-체크리스트) | "링크 검사가 통과한다"(자동 시험으로 확인) | 지금 `tools/gate.ps1`의 단계(`inputs`, `toolchain`, `paths`, `format`, `layers`, `scans`, `dependencies`, `clippy`, `tests`)에 Markdown 링크 검사가 없다. `format` 단계의 "no links"는 파일 시스템 링크다(`tools/README.md`). 문서 링크를 기계로 보는 단계가 트리에 없다 |
 
 ## 3. 참조 표
