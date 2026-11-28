@@ -1,0 +1,10 @@
+# WIN-CORNER: square outer window corners on Windows 11 (the DWM corner preference for every window the app opens), ADR 0049, docs (G)
+base ea7c27f9fb0dd93f4888bbe377ad7e98a27cce17
+path crates/hbstudio/src/**
+path crates/hbstudio/tests/**
+path docs/spec/ux.md
+path docs/interfaces/hbstudio.md
+path docs/architecture/dependencies.md
+protected crates/hbstudio/Cargo.toml
+protected Cargo.lock
+protected docs/adr/0049-square-window-corners.md
