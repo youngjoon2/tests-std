@@ -4,9 +4,9 @@ use super::{phrase, text};
 use crate::assembly::Assembly;
 use gpui::{App, Context};
 use hbs_assist::operate::{
-    Approval, BenchState, Choice, DocumentState, Fact, Facts, Frame, Operation, PersonLineKind,
-    PersonQuestion, RecordEntry, RecordsFacts, RunFacts, RunSelection, RunTargetChoice, StateFacts,
-    TimeLeft, VerdictCount, Word, Words,
+    Approval, BenchState, Choice, DocumentState, Fact, Facts, Frame, Halt, Operation,
+    PersonLineKind, PersonQuestion, RecordEntry, RecordsFacts, RunFacts, RunSelection,
+    RunTargetChoice, StateFacts, TimeLeft, VerdictCount, Word, Words,
 };
 use hbs_schema::language::{Language, StatusWord};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -79,7 +79,7 @@ impl Assembly {
             Operation::ListPacks => Err(not_given("packs[].levels")),
             Operation::GetDiagnostics { .. } => Err(not_given("diagnostics")),
             Operation::GetPlan { .. } => Err(not_given("plan")),
-            _ => return,
+            _ => Err(super::misrouted()),
         };
         match facts {
             Ok(facts) => self.finish_facts(card, operation, approval, facts, cx),
@@ -155,7 +155,7 @@ impl Assembly {
                 .read(cx)
                 .snapshot()
                 .agent_operations_without_approval(),
-            turn: NonZeroU64::new(turn).ok_or_else(|| super::word(StatusWord::NoActiveRun))?,
+            turn: NonZeroU64::new(turn).ok_or_else(|| not_given("turn"))?,
         })
     }
 
@@ -269,6 +269,33 @@ impl Assembly {
                 })
                 .collect()
         });
+        // The halt the run panel shows (3.1): a debug run held at a pause, a breakpoint or a
+        // failure, with its line; a halt state this version does not know is a fact not given.
+        let halt = match run.debug.as_deref() {
+            Some(debug) if run.phase != hbs_runs::Phase::Ended => match &debug.state {
+                hbs_runs::Known::Known(state) => {
+                    let word = match state {
+                        hbs_runs::DebugState::Paused => Some(StatusWord::Paused),
+                        hbs_runs::DebugState::AtBreakpoint => Some(StatusWord::PausedBreakpoint),
+                        hbs_runs::DebugState::AtFailure => Some(StatusWord::PausedFailureOrError),
+                        _ => None,
+                    };
+                    match word {
+                        Some(word) => Some(Halt {
+                            state: super::word(word),
+                            line: debug
+                                .step
+                                .as_ref()
+                                .and_then(|step| NonZeroU32::new(step.line))
+                                .ok_or_else(|| not_given("run.halt.line"))?,
+                        }),
+                        None => None,
+                    }
+                }
+                hbs_runs::Known::Unrecognized(_) => return Err(not_given("run.halt.state")),
+            },
+            _ => None,
+        };
         // Who started it (8): the record's member, or for a run with no record yet the start's
         // own (`RunView::started_by`, a record value through `hbs_runs::StartedByRecord`).
         let started_by = match results {
@@ -295,7 +322,7 @@ impl Assembly {
                 .and_then(text),
             position,
             person,
-            halt: None,
+            halt,
             verdicts,
             started_by,
         }))
@@ -336,13 +363,25 @@ impl Assembly {
                         .and_then(text)
                         .map_or_else(unknown, Fact::Known),
                     target: entry.target.map_or_else(unknown, Fact::Known),
-                    exit_code: None,
-                    complete: None,
+                    exit_code: match &entry.state {
+                        hbs_runs::EntryState::Recorded { exit, .. } => Some(*exit as i64),
+                        hbs_runs::EntryState::Unreadable(_) => None,
+                    },
+                    complete: match &entry.state {
+                        hbs_runs::EntryState::Recorded { complete, .. } => Some(*complete),
+                        hbs_runs::EntryState::Unreadable(_) => None,
+                    },
                     started_by: match entry.started_by() {
                         Some(by) => Fact::Known(by.cloned()),
                         None => unknown(),
                     },
-                    unreadable: None,
+                    // The results panel's row of a record it could not read: its reason.
+                    unreadable: match &entry.state {
+                        hbs_runs::EntryState::Unreadable(error) => {
+                            Some(super::spoken(|lang| error.message_in(lang)))
+                        }
+                        hbs_runs::EntryState::Recorded { .. } => None,
+                    },
                 })
             })
             .collect::<Result<_, Words>>()?;

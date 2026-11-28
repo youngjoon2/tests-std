@@ -43,6 +43,7 @@ fn the_start_and_stop_judgments_are_the_buttons(cx: &mut TestAppContext) {
                     scope: hbs_runs::RunScope::File,
                     debug: false,
                     who: hbs_runs::RunChoices::default(),
+                    bench: false,
                 },
                 cx,
             )

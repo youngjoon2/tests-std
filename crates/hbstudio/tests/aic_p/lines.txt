@@ -33,3 +33,10 @@ c8-records {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"list
 f-total-zero \"total\":0
 c8-pick-board {"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"choose_dut","arguments":{"profile":"board"}}}
 c8-pick-bench {"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"choose_target","arguments":{"target":"bench"}}}
+c6-pick-missing {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"choose_dut","arguments":{"profile":"missing"}}}
+c6-setting-bad {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"set_setting","arguments":{"key":"theme_mode","value":"purple"}}}
+c6-bench-run {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"start_bench_run","arguments":{"file":"welcome.hbt"}}}
+c6-export-profile {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"export_test","arguments":{"source":"board.dut.toml","target":"board.csv"}}}
+c6-start-sim {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"start_simulation","arguments":{"file":"welcome.hbt"}}}
+f-recorded \"exit_code\":0,\"complete\":true
+c2-records {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_records","arguments":{}}}

@@ -215,15 +215,37 @@ async fn a_persons_start_meanwhile_makes_the_allowed_start_unavailable(cx: &mut 
     o.leave();
 }
 
+/// The person accepted the welcome test's third line as energizing (the review's record, as
+/// `Runs::note_reviewed` keeps it after the review's acceptance).
+pub(super) fn accept_energizing(o: &mut super::Operated) {
+    let file = hbs_runs::RunInputFile {
+        path: o.project.join("welcome.hbt").as_path().into(),
+        digest: hbs_schema::Digest::new(WELCOME_SHA256).unwrap(),
+    };
+    let accepted = hbs_runs::reviewed_input::ReviewedRunInput {
+        file: file.clone(),
+        lines: std::sync::Arc::from([hbs_runs::reviewed_input::ReviewedLine {
+            file,
+            line: std::num::NonZeroU32::new(3).unwrap(),
+            text: "    wait 1 ms".into(),
+            impact: hbs_runs::reviewed_input::RunImpact::Energize,
+        }]),
+    };
+    let runs = o.h.read(|a, _| a.models().runs().unwrap().clone());
+    runs.update(&mut o.h.cx, |r, cx| r.note_reviewed(accepted, cx));
+    o.h.settle();
+}
 /// The digest of [`super::WELCOME`], by hand (`sha256` of its bytes).
 const WELCOME_SHA256: &str =
     "sha256:b2a7d4db3cf875ac6c54f2454a504faf67b1401ddf0409f1f600a28a949394b5";
 
-/// ACC-7.12: a line the person accepted from a review as energizing makes the next run of its
-/// file ask the pre-run confirmation, and setting 11 does not skip it: the card waits for the
-/// person (`실행 전 확인 기다림`) and no start goes without the person's answer (here the turn is
-/// cancelled instead). Catches setting 11 taken for the person's confirmation of an energizing
-/// line, and a start before the person's answer.
+/// ACC-7.12, fix round 4's F1: a line the person accepted from a review as energizing makes the
+/// next run of its file ask the pre-run confirmation, setting 11 does not skip it, and it is shown
+/// to the person on the run panel (drawn with no settings window open): the card waits
+/// (`실행 전 확인 기다림`) and no start goes; the person's [취소] ends it `수행하지 못함(실행 전 확인
+/// 취소)` with no start; on the next card the person's [확인하고 실행] starts the run. Catches
+/// setting 11 taken for the person's confirmation, a confirmation drawn nowhere (the person
+/// cannot answer it), a start before the answer, and a cancel taken for a start.
 #[gpui::test]
 async fn an_accepted_energizing_line_asks_before_the_run_even_without_approval(
     cx: &mut TestAppContext,
@@ -243,52 +265,48 @@ async fn an_accepted_energizing_line_asks_before_the_run_even_without_approval(
         Some(&engine),
     )
     .await;
-    // The person accepted the welcome test's third line as energizing (the review's record).
-    let file = hbs_runs::RunInputFile {
-        path: o.project.join("welcome.hbt").as_path().into(),
-        digest: hbs_schema::Digest::new(WELCOME_SHA256).unwrap(),
-    };
-    let accepted = hbs_runs::reviewed_input::ReviewedRunInput {
-        file: file.clone(),
-        lines: std::sync::Arc::from([hbs_runs::reviewed_input::ReviewedLine {
-            file,
-            line: std::num::NonZeroU32::new(3).unwrap(),
-            text: "    wait 1 ms".into(),
-            impact: hbs_runs::reviewed_input::RunImpact::Energize,
-        }]),
-    };
-    let runs = o.h.read(|a, _| a.models().runs().unwrap().clone());
-    runs.update(&mut o.h.cx, |r, cx| r.note_reviewed(accepted, cx));
-    o.h.settle();
+    accept_energizing(&mut o);
+
     let allowed = reference("allowed-simulation.operate");
+    // Card 1: the person cancels the confirmation the panel shows.
     o.send(tool_calls(&allowed)[0]);
     o.until(1, |s| matches!(s, CardState::AwaitingPreRun(_)))
         .await;
-    let before = journal(&o.engine);
-    assert!(
-        before.len() < 2,
-        "no start before the person's answer: {before:?}"
-    );
-    // No answer of the person's: the turn's cancel ends the card, and still nothing starts.
-    let turn = o.model.read_with(&o.h.cx, |m, _| m.active_turn().unwrap());
-    o.model
-        .update(&mut o.h.cx, |m, cx| assert!(m.request_cancel(&turn, cx)));
+    assert!(journal(&o.engine).len() < 2, "no start before the answer");
+    // The panel came forward with the review's focus: Escape is its [취소].
+    crate::scenario::press(&mut o.h, "escape");
+    o.h.settle();
     let (outcome, _) = o.ended(1).await;
+    assert_eq!(super::could_not_ko(&outcome), "실행 전 확인 취소");
+    o.h.settle();
+    assert!(journal(&o.engine).len() < 2, "no start after the cancel");
+    // Card 2: the person confirms it; the run starts.
+    accept_energizing(&mut o);
+    o.send(&hand("c-start-welcome", &[]));
+    o.until(2, |s| {
+        matches!(s, CardState::AwaitingPreRun(_) | CardState::Ended(_))
+    })
+    .await;
+    // The first focus is [취소]; Tab goes to [확인하고 실행], Enter presses it.
+    crate::scenario::press(&mut o.h, "tab");
+    crate::scenario::press(&mut o.h, "enter");
+    o.h.settle();
+    let (outcome, _) = o.ended(2).await;
     assert!(
         matches!(
             outcome,
-            Outcome::Refused {
-                by: hbs_assist::operate::Refusal::TurnCancelled,
+            Outcome::Performed {
+                approval: Approval::WithoutApproval,
                 ..
             }
         ),
         "{outcome:?}"
     );
     o.h.settle();
-    let after = journal(&o.engine);
-    assert!(
-        after.len() < 2,
-        "no start without the person's answer: {after:?}"
+    assert_eq!(
+        journal(&o.engine).len(),
+        lines(&engine, "> ").len(),
+        "the start (and the session's end) after the person's answer"
     );
     o.leave();
 }

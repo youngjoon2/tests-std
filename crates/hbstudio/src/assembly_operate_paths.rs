@@ -144,23 +144,51 @@ fn inside(path: &[String], root: &[String]) -> bool {
     path.len() >= root.len() && path[..root.len()] == *root
 }
 
+/// The OS's own text of `error` (its message, as the system writes it).
 fn system_text(error: &std::io::Error) -> String {
-    format!("{:?}", error.kind())
+    error.to_string()
+}
+
+/// Judgment C1 (4.4 (a)): a path on another host (`\\server\share`, `\\?\UNC\…`) or a device
+/// path (`\\.\…`, a verbatim path that is no local drive's) is refused as written, before any
+/// final path is asked for: nothing connects to another host before the person's answer.
+fn remote(path: &Path) -> bool {
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => !matches!(
+            prefix.kind(),
+            std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)
+        ),
+        _ => false,
+    }
+}
+
+/// `원격 경로를 받지 않음 {path}` with the path as given.
+fn remote_refused(given: &str) -> Words {
+    super::render(|lang| {
+        hbs_ui::ui_format!(
+            lang,
+            "Remote paths are not accepted {given}",
+            "원격 경로를 받지 않음 {given}"
+        )
+    })
 }
 
 /// Checks `args` under `rules` (4.4) and gives the path each names, in their order: the joined
 /// path of a project path, the absolute path as given. Reads the disk: run it in the background.
+/// A failure to check names the argument as given (never the conversation folders' own path).
 pub(super) fn check(args: &[PathArg], rules: &PathRules) -> Result<Vec<PathBuf>, Words> {
-    let root =
-        match &rules.conversations {
-            Some(conversations) => Some(folded(&final_path(conversations).map_err(|e| {
-                not_checked(&conversations.display().to_string(), &system_text(&e))
-            })?)),
-            None => None,
-        };
+    let root = rules.conversations.as_ref().map(|c| final_path(c));
     let mut paths = Vec::new();
     for arg in args {
         let path = named(arg, rules.project.as_deref())?;
+        if remote(&path) {
+            return Err(remote_refused(&arg.given));
+        }
+        let root = match &root {
+            Some(Ok(root)) => Some(folded(root)),
+            Some(Err(e)) => return Err(not_checked(&arg.given, &system_text(e))),
+            None => None,
+        };
         let resolved = final_path(&path).map_err(|e| not_checked(&arg.given, &system_text(&e)))?;
         let names = folded(&resolved);
         if root.as_ref().is_some_and(|root| inside(&names, root)) {
@@ -186,6 +214,62 @@ pub(super) fn check(args: &[PathArg], rules: &PathRules) -> Result<Vec<PathBuf>,
 mod tests {
     use super::*;
 
+    /// Judgment C1: a UNC path, its verbatim form and a device path are refused before any final
+    /// path is asked for (nothing connects), with the path as given; a local drive's path is not.
+    /// Catches a remote path resolved (the OS would connect to the host) and a local one refused.
+    #[test]
+    fn remote_and_device_paths_are_refused_without_resolving() {
+        let rules = PathRules {
+            project: None,
+            conversations: None,
+            recent: None,
+        };
+        for given in [
+            r"\\192.0.2.1\share\a.hbt",
+            r"\\?\UNC\192.0.2.1\share\a.hbt",
+            r"\\.\COM1",
+            r"\\?\Volume{00000000-0000-0000-0000-000000000000}\a.hbt",
+        ] {
+            let args = [PathArg {
+                kind: PathKind::Absolute,
+                given: given.to_owned(),
+            }];
+            let refused = check(&args, &rules).unwrap_err();
+            assert_eq!(refused.ko, format!("원격 경로를 받지 않음 {given}"));
+            assert_eq!(refused.en, format!("Remote paths are not accepted {given}"));
+        }
+        assert!(!remote(Path::new(r"C:\EXAMPLE\a.hbt")));
+        assert!(!remote(Path::new(r"\\?\C:\EXAMPLE\a.hbt")));
+    }
+
+    /// F10: a path the OS cannot resolve says the OS's text, not a Rust name, and the
+    /// conversation folders' root that cannot be resolved is not named: the argument is.
+    /// Catches `PermissionDenied`-like names and the root's absolute path in the reason.
+    #[test]
+    fn a_failure_names_the_argument_and_the_systems_text() {
+        let error = std::io::Error::from_raw_os_error(5);
+        assert_eq!(system_text(&error), error.to_string());
+        assert_ne!(system_text(&error), format!("{:?}", error.kind()));
+        let rules = PathRules {
+            project: None,
+            // A root the OS refuses to resolve (a NUL in a name).
+            conversations: Some(PathBuf::from(
+                "C:\\EXAMPLE\\root-EXAMPLE\u{0}\\conversations",
+            )),
+            recent: None,
+        };
+        let args = [PathArg {
+            kind: PathKind::Absolute,
+            given: r"C:\EXAMPLE\given.hbt".to_owned(),
+        }];
+        let refused = check(&args, &rules).unwrap_err();
+        assert!(
+            refused.ko.contains(r"C:\EXAMPLE\given.hbt"),
+            "{}",
+            refused.ko
+        );
+        assert!(!refused.ko.contains("root-EXAMPLE"), "{}", refused.ko);
+    }
     /// Catches a project path that leaves the project (`..`, a drive, a root, `\`, an empty or
     /// `.` name) taken, and a nested plain name refused.
     #[test]

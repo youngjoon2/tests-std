@@ -281,9 +281,7 @@ impl RunPanel {
         if let Some(reason) = self.start_reason(cx) {
             return Err(RunPanelError::Unavailable(reason));
         }
-        self.launch.update(cx, |l, cx| {
-            l.start_operation(start.file, start.scope, start.debug, start.who, cx)
-        })
+        self.launch.update(cx, |l, cx| l.start_operation(start, cx))
     }
     /// Closes the confirmation of accepted review lines that an AI operation's start shows, as
     /// its [취소] does: the operation's card ended (contract 59, 4.3). A review of the person's

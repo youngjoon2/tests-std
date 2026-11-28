@@ -79,7 +79,9 @@ impl Assembly {
                 if let Some(held) = &mut self.operate.held {
                     held.wait = Wait::Creating(path.clone());
                 }
-                self.create_document(&path, true, cx);
+                if let Err(reason) = self.create_document(&path, true, cx) {
+                    self.could_not(card, reason, cx);
+                }
             }
             Operation::SaveDocument { .. } => {
                 let Some(doc) = self.document_at(&path, cx) else {
@@ -175,7 +177,7 @@ impl Assembly {
                     cx,
                 );
             }
-            _ => {}
+            _ => self.could_not(card, super::misrouted(), cx),
         }
     }
 
@@ -308,6 +310,7 @@ impl Assembly {
         cx: &mut Context<Self>,
     ) {
         let Some(from) = paths.first().cloned() else {
+            self.could_not(card, super::misrouted(), cx);
             return;
         };
         if let Err(error) = hbs_workspace::scenario_file::format_of(&from) {
@@ -400,6 +403,7 @@ impl Assembly {
         cx: &mut Context<Self>,
     ) {
         let (Some(source), Some(to)) = (paths.first().cloned(), paths.get(1).cloned()) else {
+            self.could_not(card, super::misrouted(), cx);
             return;
         };
         if std::fs::symlink_metadata(&to).is_ok() {
@@ -478,30 +482,16 @@ impl Assembly {
         value: &hbs_assist::operate::SettingInput,
         cx: &mut Context<Self>,
     ) {
-        use hbs_assist::operate::{LookSetting, SettingInput};
-        use hbs_view_settings::{AppearanceSetting, SettingChange};
-        let setting = match key {
-            LookSetting::ThemeMode => AppearanceSetting::ThemeMode,
-            LookSetting::UiFontSize => AppearanceSetting::UiFontSize,
-            LookSetting::ContentFontSize => AppearanceSetting::ContentFontSize,
-            LookSetting::Language => AppearanceSetting::Language,
-        };
-        let typed = match value {
-            SettingInput::Text(text) => text.clone(),
-            SettingInput::Integer(n) => n.to_string(),
-        };
+        use hbs_view_settings::SettingChange;
         let refused = |refusal: &hbs_view_settings::FieldRefusal| {
             render(|lang| hbs_view_settings::refused_text_in(lang, refusal))
         };
-        let change = match hbs_view_settings::appearance_change(setting, &typed) {
-            Ok(change) => change,
-            Err(refusal) => {
+        let (setting, change) = match setting_change(key, value) {
+            Ok(made) => made,
+            Err(reason) => {
                 self.finish(
                     card,
-                    hbs_assist::operate::Outcome::Unavailable {
-                        card,
-                        reason: refused(&refusal),
-                    },
+                    hbs_assist::operate::Outcome::Unavailable { card, reason },
                     cx,
                 );
                 return;
@@ -547,35 +537,16 @@ impl Assembly {
         dut: bool,
         cx: &mut Context<Self>,
     ) {
-        let suffix = if dut { ".dut.toml" } else { ".bench.toml" };
-        let found = self
-            .project_files(cx)
-            .into_iter()
-            .find(|path| chosen_name(path, suffix).is_some_and(|n| n == name));
-        let Some(path) = found else {
-            let reason = if dut {
-                render(|lang| {
-                    hbs_ui::ui_format!(
-                        lang,
-                        "No such DUT profile in the project {name}",
-                        "프로젝트에 없는 DUT 프로필 {name}"
-                    )
-                })
-            } else {
-                render(|lang| {
-                    hbs_ui::ui_format!(
-                        lang,
-                        "No such bench file in the project {name}",
-                        "프로젝트에 없는 벤치 파일 {name}"
-                    )
-                })
-            };
-            self.finish(
-                card,
-                hbs_assist::operate::Outcome::Unavailable { card, reason },
-                cx,
-            );
-            return;
+        let path = match self.file_choice(name, dut, cx) {
+            Ok(path) => path,
+            Err(reason) => {
+                self.finish(
+                    card,
+                    hbs_assist::operate::Outcome::Unavailable { card, reason },
+                    cx,
+                );
+                return;
+            }
         };
         let kind = if dut {
             hbs_shell::ContextChoice::Dut
@@ -595,6 +566,7 @@ impl Assembly {
             return;
         }
         let Some(named) = text(name) else {
+            self.could_not(card, super::look::not_given("name"), cx);
             return;
         };
         let facts = if dut {
@@ -716,5 +688,69 @@ impl Assembly {
             }
             _ => {}
         }
+    }
+}
+
+/// The settings window's own reading of a setting operation's value (AIC-S's order:
+/// `appearance_change`): the setting and its change, or the window's refusal.
+pub(super) fn setting_change(
+    key: hbs_assist::operate::LookSetting,
+    value: &hbs_assist::operate::SettingInput,
+) -> Result<
+    (
+        hbs_view_settings::AppearanceSetting,
+        hbs_view_settings::SettingChange,
+    ),
+    Words,
+> {
+    use hbs_assist::operate::{LookSetting, SettingInput};
+    use hbs_view_settings::AppearanceSetting;
+    let setting = match key {
+        LookSetting::ThemeMode => AppearanceSetting::ThemeMode,
+        LookSetting::UiFontSize => AppearanceSetting::UiFontSize,
+        LookSetting::ContentFontSize => AppearanceSetting::ContentFontSize,
+        LookSetting::Language => AppearanceSetting::Language,
+    };
+    let typed = match value {
+        SettingInput::Text(text) => text.clone(),
+        SettingInput::Integer(n) => n.to_string(),
+    };
+    hbs_view_settings::appearance_change(setting, &typed)
+        .map(|change| (setting, change))
+        .map_err(|refusal| render(|lang| hbs_view_settings::refused_text_in(lang, &refusal)))
+}
+
+impl Assembly {
+    /// The file of the project's list the status bar's picker chooses for `name` (3.2), or the
+    /// operation's reason: `프로젝트에 없는 DUT 프로필 {name}` / `프로젝트에 없는 벤치 파일 {name}`.
+    pub(super) fn file_choice(
+        &self,
+        name: &str,
+        dut: bool,
+        cx: &gpui::App,
+    ) -> Result<Arc<Path>, Words> {
+        let suffix = if dut { ".dut.toml" } else { ".bench.toml" };
+        self.project_files(cx)
+            .into_iter()
+            .find(|path| chosen_name(path, suffix).is_some_and(|n| n == name))
+            .ok_or_else(|| {
+                if dut {
+                    render(|lang| {
+                        hbs_ui::ui_format!(
+                            lang,
+                            "No such DUT profile in the project {name}",
+                            "프로젝트에 없는 DUT 프로필 {name}"
+                        )
+                    })
+                } else {
+                    render(|lang| {
+                        hbs_ui::ui_format!(
+                            lang,
+                            "No such bench file in the project {name}",
+                            "프로젝트에 없는 벤치 파일 {name}"
+                        )
+                    })
+                }
+            })
     }
 }

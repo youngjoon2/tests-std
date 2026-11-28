@@ -725,7 +725,11 @@ impl Assembly {
             COMMAND_NEW_DOCUMENT
         };
         match chosen {
-            Chosen::Path(path) => self.create_document(&with_test_extension(path), skeleton, cx),
+            // A refusal is the notice the person reads (`create_document` shows it).
+            Chosen::Path(path) => {
+                let _shown_as_notice =
+                    self.create_document(&with_test_extension(path), skeleton, cx);
+            }
             Chosen::Nothing => {}
             Chosen::Failed(text) => {
                 self.translated_notice(
@@ -740,7 +744,15 @@ impl Assembly {
     /// `Documents::create` at `path`; `Created` opens its tab, `CreateFailed` is a notice. With
     /// `skeleton` a test file starts with the skeleton of one test in the window's language
     /// (`Documents::create_with`, FX-AUTH); any other document is empty.
-    pub(super) fn create_document(&mut self, path: &Path, skeleton: bool, cx: &mut Context<Self>) {
+    /// Makes the new document `path` (its tab opens on `DocumentEvent::Created`). A creation the
+    /// documents refuse at once is the notice, and its words are given back: an AI operation's
+    /// card ends with them (it waits for no event that will not come).
+    pub(super) fn create_document(
+        &mut self,
+        path: &Path,
+        skeleton: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), hbs_assist::operate::Words> {
         let test = skeleton && hbs_workspace::kind_of(path) == hbs_workspace::FileKind::Test;
         let language = crate::text::model_language(self.parts.look().language);
         let created = self.models.documents.update(cx, |documents, cx| {
@@ -756,7 +768,11 @@ impl Assembly {
                 |lang| create_refused_text_in(lang, path, &error),
                 cx,
             );
+            return Err(super::operate::render(|lang| {
+                create_refused_text_in(lang, path, &error)
+            }));
         }
+        Ok(())
     }
 
     /// `설정: 설정 파일 열기` and the settings window's `설정 파일 열기` (49.5 item 6, 49.13):

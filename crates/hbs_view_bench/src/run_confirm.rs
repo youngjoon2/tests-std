@@ -28,14 +28,21 @@ pub struct BenchRunRequest {
     pub profile: SharedString,
     /// The test file, as the operation named it.
     pub file: SharedString,
-    /// The test or the tag the run is chosen by, as named (`test …`, `tag …`); `None` for all
-    /// the file's tests.
-    pub selection: Option<SharedString>,
+    /// The test or the tag the run is chosen by, as named; `None` for all the file's tests.
+    pub selection: Option<BenchRunSelection>,
     pub debug: bool,
     /// The conversation's agent, as the conversation names it.
     pub agent: SharedString,
     /// The operation card's number in its conversation.
     pub card: u64,
+}
+
+/// What a bench run is chosen by, besides its file: a test or a tag, by the name the operation
+/// gave (the row says which in the window's language: `test …` / `테스트 …`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BenchRunSelection {
+    Test(SharedString),
+    Tag(SharedString),
 }
 
 /// The person's press (the window's only answers).
@@ -163,10 +170,13 @@ impl BenchRunConfirmation {
 
 /// The rows of `request` in `lang`, the bench's state words `state` beside its name.
 fn rows_in(lang: UiLanguage, request: &BenchRunRequest, state: &str) -> Arc<[SharedString]> {
-    let selection = request.selection.as_ref().map_or_else(
-        || lang.label("All tests", "모든 테스트").to_owned(),
-        |chosen| chosen.to_string(),
-    );
+    let selection = match &request.selection {
+        None => lang.label("All tests", "모든 테스트").to_owned(),
+        Some(BenchRunSelection::Test(name)) => {
+            hbs_ui::ui_format!(lang, "test {name}", "테스트 {name}")
+        }
+        Some(BenchRunSelection::Tag(name)) => hbs_ui::ui_format!(lang, "tag {name}", "태그 {name}"),
+    };
     let debug = if request.debug {
         lang.label("Debug · On", "디버그 · 켬")
     } else {
@@ -329,14 +339,14 @@ mod tests {
         assert_eq!(english[2].as_ref(), "Test file · welcome.hbt · All tests");
         assert_eq!(english[4].as_ref(), "Agent · Claude · Operation 2");
         let chosen = BenchRunRequest {
-            selection: Some("test Power on".into()),
+            selection: Some(BenchRunSelection::Test("Power on".into())),
             debug: true,
             ..request()
         };
         let korean = rows_in(UiLanguage::Korean, &chosen, "무장됨");
         assert_eq!(
             korean[2].as_ref(),
-            "테스트 파일 · welcome.hbt · test Power on"
+            "테스트 파일 · welcome.hbt · 테스트 Power on"
         );
         assert_eq!(korean[3].as_ref(), "디버그 · 켬");
     }

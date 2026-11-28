@@ -219,7 +219,7 @@ pub type StartedByWords = Rc<dyn Fn(&RunView, UiLanguage) -> Option<(SharedStrin
 ```
 
 - **판단의 나눔.** 패널의 [시작]·[정지]의 판단을 함수로 나눴다(`plan.md` 「가용성 판단의 자리」). 단추와 키와 `shell.run.start`·`shell.run.stop`이 같은 함수를 지나고, AI 조작 `start_simulation`·`start_bench_run`·`stop_run`이 그 두 언어를 받는다. 사람의 동작은 바뀌지 않았다.
-- **조작의 시작.** `start_for_operation`은 [시작]의 판단을 본 뒤 실행 설정의 길(`Launch`: 입력, 저장, 수락한 줄의 실행 전 확인, 세션, `Runs::start_with`)로 파일 하나와 작업공간의 DUT 프로필·대상을 시작한다. 실행 전 확인은 다시 실행처럼 패널에 뜨고(`RevealReview`), 차례는 `OperationStep`이다. `who`의 `started_by`가 시작의 `requested_by`가 된다. 사람의 시작은 지금 그대로 멤버가 없다.
+- **조작의 시작.** `start_for_operation`은 [시작]의 판단을 본 뒤 실행 설정의 길(`Launch`: 입력, 저장, 수락한 줄의 실행 전 확인, 세션, `Runs::start_with`)로 파일 하나와 작업공간의 DUT 프로필·대상을 시작한다. 실행 전 확인은 다시 실행처럼 패널에 뜨고(`confirm`이 조작의 시작이면 `review_for_rerun`을 지녀 `RevealReview`를 낸다. 수정 회차의 F1), 차례는 `OperationStep`이다. `OperationStart::bench`는 그 동작의 대상이다: 실행 바로 전의 대상이 다르면 시작하지 않고 `OperationStep::Unavailable(대상 · …)`이다(F3). `who`의 `started_by`가 시작의 `requested_by`가 된다. 사람의 시작은 지금 그대로 멤버가 없다.
 - **시작한 쪽의 행.** 이 크레이트는 기록의 타입을 읽지 않으므로 그 글은 호스트가 준다(`set_started_by_words`). 행은 실행의 DUT 프로필 줄 다음이다(ux 3의 `시작 · AI 에이전트 · <이름> · <승인>`).
 - **낱말.** 실행 설정이 파일을 찾지 못한 이유는 고정 어휘 `프로젝트에 없는 파일` / `No such file in the project`(`StatusWord::NoSuchFileInTheProject`)다(판정 AIC-V의 R7).
 - 시험: `tests/run/aic_p.rs`의 `the_start_and_stop_judgments_are_the_buttons`. 조작의 시작과 행은 `hbstudio`의 `tests/aic_p`가 본다.

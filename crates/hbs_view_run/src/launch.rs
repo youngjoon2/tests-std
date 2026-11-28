@@ -225,6 +225,8 @@ pub(super) struct Launch {
     /// 4.3): who started it (its `started_by` goes into the run's choices); its steps are told
     /// as [`crate::OperationStep`].
     operation: Option<RunChoices>,
+    /// Whether that operation's target is the bench (`OperationStart::bench`).
+    operation_bench: bool,
     _subscriptions: Vec<Subscription>,
 }
 impl EventEmitter<LaunchEvent> for Launch {}
@@ -257,6 +259,7 @@ impl Launch {
             generation: None,
             owns_session: false,
             operation: None,
+            operation_bench: false,
             _subscriptions: subscriptions,
         }
     }
@@ -267,12 +270,16 @@ impl Launch {
     /// `started_by`; the steps are told as [`crate::OperationStep`].
     pub(super) fn start_operation(
         &mut self,
-        file: Arc<Path>,
-        scope: RunScope,
-        debug: bool,
-        who: RunChoices,
+        start: crate::OperationStart,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
+        let crate::OperationStart {
+            file,
+            scope,
+            debug,
+            who,
+            bench,
+        } = start;
         self.available(cx)?;
         let Some(profile) = self.context.read(cx).snapshot().dut.clone() else {
             return Err(error(crate::words(|lang| {
@@ -281,6 +288,7 @@ impl Launch {
         };
         self.review_for_rerun = true;
         self.operation = Some(who);
+        self.operation_bench = bench;
         let choice = LaunchChoice {
             files: vec![file],
             scope,
@@ -297,6 +305,35 @@ impl Launch {
             cx.emit(crate::OperationStep::Failed(why.clone()));
         }
         started
+    }
+    /// Why the operation's start cannot run on `target`: another target than its own.
+    fn wrong_target(
+        &self,
+        target: &hbs_runs::RunTarget,
+    ) -> Option<hbs_schema::language::LocalizedText> {
+        self.operation.as_ref()?;
+        let bench = matches!(target, hbs_runs::RunTarget::Bench { .. });
+        if bench == self.operation_bench {
+            return None;
+        }
+        let (english, korean) = if bench {
+            ("Target · Bench run", "대상 · 벤치 실행")
+        } else {
+            ("Target · Simulation run", "대상 · 시뮬레이션 실행")
+        };
+        Some(crate::words(move |lang| lang.label(english, korean)))
+    }
+    /// The operation's start ends unavailable: nothing starts, the launch is idle again.
+    fn operation_unavailable(
+        &mut self,
+        why: hbs_schema::language::LocalizedText,
+        cx: &mut Context<Self>,
+    ) {
+        let operation = self.operation.take();
+        self.fail(why.clone(), cx);
+        if operation.is_some() {
+            cx.emit(crate::OperationStep::Unavailable(why));
+        }
     }
     /// The operation's start began a run with `id`.
     fn operation_started(&mut self, id: hbs_runs::RunId, cx: &mut Context<Self>) {
@@ -428,7 +465,10 @@ impl Launch {
                 "벤치 실행은 DUT 프로필 하나로 돈다",
             );
         }
-        self.review_for_rerun = false;
+        // A person's confirm shows its review in the run settings; an AI operation's start
+        // (`start_operation`) shows it on the panel, as a rerun's is: no settings window is open
+        // for it (contract 59, 4.3).
+        self.review_for_rerun = self.operation.is_some();
         let extras = Extras {
             images: choice.images.clone(),
             real_time: choice.real_time,
@@ -863,6 +903,13 @@ impl Launch {
                 // An AI operation's start says who started it (contract 59, 8).
                 if let Some(who) = &self.operation {
                     choices.started_by = who.started_by;
+                }
+                // An AI operation runs only on its own target (contract 59, 4.3): the person may
+                // have changed it while the start waited; a bench run never starts without the
+                // person's arming or bench run confirmation of that operation.
+                if let Some(why) = self.wrong_target(&target) {
+                    self.operation_unavailable(why.clone(), cx);
+                    return Err(RunPanelError::Unavailable(why));
                 }
                 request.target = target;
                 if let Some(review) = self

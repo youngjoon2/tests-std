@@ -146,4 +146,4 @@ impl BenchRunConfirmation {
 - **창이 떠 있는 동안 벤치가 바뀌면.** 무장이 풀리거나 연결이 끊기면 [시작]은 `쓸 수 없음(<이유>)`로 꺼진다(`BenchAction::unavailable`과 같은 이유). 그 카드가 끝나면(`OperateEvent::Ended`) 조립이 창을 닫는다.
 - **render.** 행은 창을 띄울 때 한 번 짓고 render에서 짓지 않는다.
 - **탐색의 결과.** AI의 `bench_discover`는 사람의 탐색과 같은 자리에 찾은 것을 보이고, 조작의 결과에는 찾은 수만 싣는다(주소, 신원은 싣지 않는다).
-- 시험(꾸러미 P): 창 없는 시험으로 행의 글(두 언어), 처음 포커스와 Escape, [시작]과 [취소]의 사건, 무장이 풀린 뒤 [시작]이 꺼짐을 본다. 조립의 차례는 `hbstudio`의 시험이 손 기준 `fixtures/s10/control/bench-armed.operate`로 본다.
+- 시험(꾸러미 P): `run_confirm::tests::the_confirmation_shows_the_run_and_gives_only_the_persons_presses`가 행의 글(두 언어, 고른 테스트·태그도 그 창의 언어: `테스트 …`/`태그 …`, `BenchRunSelection`), 처음 포커스와 Escape, 무장되지 않은 벤치의 꺼진 [시작]을 본다. 조립의 차례는 `hbstudio`의 `tests/aic_p/bench.rs`가 손 기준 `bench-arming.operate`, `bench-armed.operate`와 손 재생 대본으로 본다.

@@ -1059,6 +1059,16 @@ impl Assembly {
         }
     }
     /// A bench action an AI operation asks for: the bench panel's button's own handling.
+    /// Whether the person's connection review of the bench panel's [연결] is open.
+    pub(super) fn connection_review_open(&self) -> bool {
+        self.bench.review.is_some()
+    }
+    /// Whether the main window shows one of the person's windows (a dialog or a prompt).
+    pub(super) fn window_open(&self, cx: &gpui::App) -> bool {
+        self.shell
+            .as_ref()
+            .is_some_and(|shell| shell.read(cx).overlay().is_some())
+    }
     pub(super) fn operate_bench_action(&mut self, action: BenchAction, cx: &mut Context<Self>) {
         self.bench_action(action, cx);
     }
@@ -1286,6 +1296,8 @@ impl Assembly {
         if let Err(e) = review.update(cx, |v, cx| v.answer(choice, cx)) {
             self.notice(NoticeLevel::Warning, e, cx);
         }
+        // An AI operation's `bench_connect` waits for this review (C3): its end is now.
+        self.operate_station(cx);
         true
     }
 }

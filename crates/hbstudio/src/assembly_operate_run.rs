@@ -6,10 +6,10 @@ use super::{Held, Wait, localized, look::not_given, phrase, text, word};
 use crate::assembly::Assembly;
 use gpui::{App, AppContext, Context, Subscription};
 use hbs_assist::operate::{
-    Approval, Arming, CardWait, DebugAction, Facts, Operation, RunStarted, SafeVia, Words,
+    Approval, Arming, CardWait, DebugAction, Facts, Operation, Outcome, RunStarted, SafeVia, Words,
 };
 use hbs_schema::language::StatusWord;
-use hbs_view_bench::{BenchRunAnswer, BenchRunConfirmation, BenchRunRequest};
+use hbs_view_bench::{BenchRunAnswer, BenchRunConfirmation, BenchRunRequest, BenchRunSelection};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -39,7 +39,10 @@ pub(in crate::assembly) enum Window {
 
 /// What a bench operation waits for on the station.
 pub(in crate::assembly) enum BenchWait {
-    Connect,
+    /// The bench panel's [연결]; `reviewed` once the person's connection review was open.
+    Connect {
+        reviewed: bool,
+    },
     Close,
     Discover(hbs_station::DiscoveryQuery),
 }
@@ -72,7 +75,7 @@ impl Assembly {
     /// only once: a second stop, which skips cleanup, is the person's (3.5, 3.6).
     pub(super) fn stop_available(&self, cx: &App) -> Result<(), Words> {
         let Some(panel) = self.parts.run.borrow().clone() else {
-            return Err(super::one_line(&self.fixed.no_packs));
+            return Err(no_run_panel());
         };
         if let Some(reason) = panel.read(cx).stop_reason(cx) {
             return Err(localized(&reason));
@@ -88,6 +91,57 @@ impl Assembly {
                 Err(word(StatusWord::StopRequested))
             }
             Some(_) => Ok(()),
+        }
+    }
+
+    /// The state a run operation needs, judged before the approval and again right before it
+    /// performs (contract 59, 4.1): `start_simulation` on the simulation target with the
+    /// workspace's profile, `start_bench_run` on the bench target with a connection, and for a
+    /// bench that is not armed the person's [무장] judgment (`BenchAction::Arm`); a tag name
+    /// that is one.
+    pub(super) fn start_state(&self, operation: &Operation, cx: &App) -> Result<(), Words> {
+        let context = self.models.context.read(cx).snapshot();
+        match operation {
+            Operation::StartSimulation(start) => {
+                if context.target == Some(hbs_workspace::Target::Bench) {
+                    return Err(phrase("Target · Bench run", "대상 · 벤치 실행"));
+                }
+                if let Some(profile) = &start.profile
+                    && context
+                        .dut
+                        .as_deref()
+                        .and_then(|p| super::look::chosen_name(p, ".dut.toml"))
+                        .as_deref()
+                        != Some(profile.as_str())
+                {
+                    return Err(phrase(
+                        "The chosen DUT profile is not the workspace's",
+                        "고른 DUT 프로필이 작업공간의 것이 아님",
+                    ));
+                }
+                scope_of(start.test.as_deref(), start.tag.as_deref()).map(|_| ())
+            }
+            Operation::StartBenchRun(start) => {
+                match context.target {
+                    Some(hbs_workspace::Target::Bench) => {}
+                    None => return Err(phrase("Target not selected", "대상을 고르지 않음")),
+                    Some(_) => {
+                        return Err(phrase("Target · Simulation run", "대상 · 시뮬레이션 실행"));
+                    }
+                }
+                let station = self.models.station.read(cx).snapshot();
+                if station.bench.connection.is_none() {
+                    return Err(word(StatusWord::Disconnected));
+                }
+                let armed = station.bench.current_observation().is_some_and(|r| {
+                    r.state == hbs_station::Known::Known(hbs_station::BenchPhase::Armed)
+                });
+                if !armed {
+                    self.bench_reason(hbs_view_bench::BenchAction::Arm, cx)?;
+                }
+                scope_of(start.test.as_deref(), start.tag.as_deref()).map(|_| ())
+            }
+            _ => Ok(()),
         }
     }
 
@@ -166,33 +220,8 @@ impl Assembly {
         let unavailable = |reason| hbs_assist::operate::Outcome::Unavailable { card, reason };
         match &**operation {
             Operation::StartSimulation(start) => {
-                let context = self.models.context.read(cx).snapshot();
-                if context.target == Some(hbs_workspace::Target::Bench) {
-                    self.finish(
-                        card,
-                        unavailable(phrase("Target · Bench run", "대상 · 벤치 실행")),
-                        cx,
-                    );
-                    return;
-                }
-                if let Some(profile) = &start.profile
-                    && context
-                        .dut
-                        .as_deref()
-                        .and_then(|p| super::look::chosen_name(p, ".dut.toml"))
-                        .as_deref()
-                        != Some(profile.as_str())
-                {
-                    self.finish(
-                        card,
-                        unavailable(phrase(
-                            "The chosen DUT profile is not the workspace's",
-                            "고른 DUT 프로필이 작업공간의 것이 아님",
-                        )),
-                        cx,
-                    );
-                    return;
-                }
+                // The target, the profile and the tag were judged before the approval and again
+                // right before this (`start_state`).
                 let scope = scope_of(start.test.as_deref(), start.tag.as_deref());
                 let planned = Planned {
                     scope,
@@ -202,20 +231,9 @@ impl Assembly {
                 self.start_for(card, approval, paths, planned, cx);
             }
             Operation::StartBenchRun(start) => {
-                let context = self.models.context.read(cx).snapshot();
-                if context.target != Some(hbs_workspace::Target::Bench) {
-                    let reason = match context.target {
-                        None => phrase("Target not selected", "대상을 고르지 않음"),
-                        Some(_) => phrase("Target · Simulation run", "대상 · 시뮬레이션 실행"),
-                    };
-                    self.finish(card, unavailable(reason), cx);
-                    return;
-                }
+                // The target, the connection and the person's [무장] judgment were judged
+                // before the approval and again right before this (`start_state`).
                 let bench = self.models.station.read(cx).snapshot().bench.clone();
-                if bench.connection.is_none() {
-                    self.finish(card, unavailable(word(StatusWord::Disconnected)), cx);
-                    return;
-                }
                 let armed = bench.current_observation().is_some_and(|r| {
                     r.state == hbs_station::Known::Known(hbs_station::BenchPhase::Armed)
                 });
@@ -227,6 +245,7 @@ impl Assembly {
             }
             Operation::StopRun => {
                 let Some(panel) = self.parts.run.borrow().clone() else {
+                    self.could_not(card, no_run_panel(), cx);
                     return;
                 };
                 let stopped =
@@ -293,15 +312,18 @@ impl Assembly {
             }
             Operation::BenchConnect => {
                 if let Some(held) = &mut self.operate.held {
-                    held.wait = Wait::Bench(BenchWait::Connect);
+                    held.wait = Wait::Bench(BenchWait::Connect { reviewed: false });
                 }
                 self.operate_bench_action(hbs_view_bench::BenchAction::Connect, cx);
+                // A press the person's path refused at once (a notice) ends the card now.
+                self.operate_station(cx);
             }
             Operation::BenchClose => {
                 if let Some(held) = &mut self.operate.held {
                     held.wait = Wait::Bench(BenchWait::Close);
                 }
                 self.operate_bench_action(hbs_view_bench::BenchAction::Close, cx);
+                self.operate_station(cx);
             }
             Operation::BenchDiscover { driver, transport } => {
                 match self.discover_for_operation(driver, transport, cx) {
@@ -309,6 +331,7 @@ impl Assembly {
                         if let Some(held) = &mut self.operate.held {
                             held.wait = Wait::Bench(BenchWait::Discover(query));
                         }
+                        self.operate_station(cx);
                     }
                     Err(reason) => self.finish(card, unavailable(reason), cx),
                 }
@@ -316,7 +339,7 @@ impl Assembly {
             Operation::BenchPreflight => self.could_not(card, not_given("problems"), cx),
             Operation::SetBreakpoint { .. } => self.could_not(card, not_given("state"), cx),
             Operation::ReplayPlan { .. } => self.could_not(card, not_given("freshness"), cx),
-            _ => {}
+            _ => self.could_not(card, super::misrouted(), cx),
         }
     }
 
@@ -364,6 +387,7 @@ impl Assembly {
             scope,
             debug,
             who,
+            bench: arming.is_some(),
         };
         if let Err(error) = panel.update(cx, |p, cx| p.start_for_operation(start, cx))
             && self.held(card).is_some()
@@ -415,6 +439,10 @@ impl Assembly {
                 cx,
             ),
             S::Failed(why) => self.could_not(card, localized(why), cx),
+            S::Unavailable(why) => {
+                let reason = localized(why);
+                self.finish(card, Outcome::Unavailable { card, reason }, cx)
+            }
             S::Started(id) => starting.run = Some(*id),
         }
     }
@@ -476,7 +504,7 @@ impl Assembly {
     }
 
     /// The station changed: an arming the person sent, a bench request's answer.
-    pub(super) fn operate_station(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::assembly) fn operate_station(&mut self, cx: &mut Context<Self>) {
         let snapshot = self.models.station.read(cx).snapshot();
         let bench = &snapshot.bench;
         let Some(held) = &self.operate.held else {
@@ -498,11 +526,28 @@ impl Assembly {
                 if armed {
                     self.armed_start(card, cx);
                 } else {
-                    self.could_not(card, phrase("Arming cancelled", "무장 확인 취소"), cx);
+                    // The person pressed [무장] and the bench is not armed: why, not a cancel.
+                    let reason = match bench.error.as_deref() {
+                        Some(fault) => super::spoken(|lang| fault.description_in(lang)),
+                        None => super::spoken(|lang| bench.status_in(lang.labels())),
+                    };
+                    self.could_not(card, reason, cx);
                 }
             }
-            Wait::Bench(BenchWait::Connect) if bench.pending.is_none() => {
-                if let Some(observation) = bench.current_observation() {
+            // The bench panel's [연결] (C3): while the person's connection review is open the
+            // card performs; its end is the connection, the station's failure, or the review's
+            // cancel.
+            Wait::Bench(BenchWait::Connect { reviewed }) if bench.pending.is_none() => {
+                let reviewed = *reviewed;
+                if self.connection_review_open() {
+                    if let Some(held) = &mut self.operate.held {
+                        held.wait = Wait::Bench(BenchWait::Connect { reviewed: true });
+                    }
+                    return;
+                }
+                if bench.connection.is_some()
+                    && let Some(observation) = bench.current_observation()
+                {
                     let name = self
                         .models
                         .context
@@ -528,20 +573,39 @@ impl Assembly {
                 } else if let Some(fault) = bench.error.as_deref() {
                     let reason = super::spoken(|lang| fault.description_in(lang));
                     self.could_not(card, reason, cx);
+                } else if reviewed {
+                    self.could_not(
+                        card,
+                        phrase("Connection review cancelled", "연결 검토 취소"),
+                        cx,
+                    );
+                } else {
+                    // The person's path refused the press at once (its notice says why).
+                    self.could_not(card, word(StatusWord::Disconnected), cx);
                 }
             }
-            Wait::Bench(BenchWait::Close)
-                if bench.pending.is_none() && bench.connection.is_none() =>
-            {
-                let state = super::spoken(|lang| bench.status_in(lang.labels()));
-                self.finish_facts(card, &operation, approval, Facts::BenchClose { state }, cx);
+            // The bench panel's [닫기]: closed, the station's failure, or a close that did not go
+            // (the person's own prompt about the last channel states answers it).
+            Wait::Bench(BenchWait::Close) if bench.pending.is_none() => {
+                if bench.connection.is_none() {
+                    let state = super::spoken(|lang| bench.status_in(lang.labels()));
+                    self.finish_facts(card, &operation, approval, Facts::BenchClose { state }, cx);
+                } else if let Some(fault) = bench.error.as_deref() {
+                    let reason = super::spoken(|lang| fault.description_in(lang));
+                    self.could_not(card, reason, cx);
+                } else if !self.window_open(cx) {
+                    self.could_not(card, phrase("Bench not closed", "벤치를 닫지 않음"), cx);
+                }
             }
-            Wait::Bench(BenchWait::Discover(query))
-                if bench.discovery.as_ref() == Some(query) && bench.pending.is_none() =>
-            {
+            // The discovery finder's choice: found, or the station's failure (the session's
+            // start too).
+            Wait::Bench(BenchWait::Discover(query)) if bench.pending.is_none() => {
                 let (driver, transport) =
                     (text(query.driver.clone()), text(query.transport.clone()));
-                match (&bench.candidates, driver.zip(transport)) {
+                let found = (bench.discovery.as_ref() == Some(query))
+                    .then_some(bench.candidates.as_ref())
+                    .flatten();
+                match (found, driver.zip(transport)) {
                     (Some(found), Some((driver, transport))) => self.finish_facts(
                         card,
                         &operation,
@@ -553,14 +617,15 @@ impl Assembly {
                         },
                         cx,
                     ),
+                    (Some(_), None) => self.could_not(card, not_given("driver, transport"), cx),
                     (None, _) => {
-                        let reason = match bench.error.as_deref() {
-                            Some(fault) => super::spoken(|lang| fault.description_in(lang)),
-                            None => word(StatusWord::OutcomeUnknown),
+                        let reason = match (bench.error.as_deref(), &snapshot.engine) {
+                            (Some(fault), _) => super::spoken(|lang| fault.description_in(lang)),
+                            (None, Err(error)) => super::spoken(|lang| error.message_in(lang)),
+                            (None, Ok(_)) => word(StatusWord::OutcomeUnknown),
                         };
                         self.could_not(card, reason, cx);
                     }
-                    (Some(_), None) => self.could_not(card, not_given("driver, transport"), cx),
                 }
             }
             _ => {}
@@ -640,6 +705,7 @@ impl Assembly {
         cx: &mut Context<Self>,
     ) {
         let Operation::StartBenchRun(start) = operation else {
+            self.could_not(card, super::misrouted(), cx);
             return;
         };
         let Some(root) = self.project_root(cx) else {
@@ -707,8 +773,8 @@ impl Assembly {
             return;
         };
         let selection = match (&start.test, &start.tag) {
-            (Some(test), _) => Some(format!("test {test}").into()),
-            (None, Some(tag)) => Some(format!("tag {tag}").into()),
+            (Some(test), _) => Some(BenchRunSelection::Test(test.clone().into())),
+            (None, Some(tag)) => Some(BenchRunSelection::Tag(tag.clone().into())),
             (None, None) => None,
         };
         let request = BenchRunRequest {
@@ -784,6 +850,11 @@ struct Planned {
     scope: Result<hbs_runs::RunScope, Words>,
     debug: bool,
     arming: Option<Arming>,
+}
+
+/// Why a run operation has no run panel to go through: the app opened without one.
+fn no_run_panel() -> Words {
+    phrase("No run panel", "실행 패널 없음")
 }
 
 /// The run scope of an operation's `test` (an id or a title) or `tag`.

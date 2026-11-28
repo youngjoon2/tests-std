@@ -173,6 +173,9 @@ pub enum OperationStep {
     ReviewCancelled,
     /// The start did not go on, and why.
     Failed(hbs_schema::language::LocalizedText),
+    /// The start met a state its operation cannot run in, right before the start (contract 59,
+    /// 4.1): the run target is no longer the operation's own. No run starts.
+    Unavailable(hbs_schema::language::LocalizedText),
     /// The run started on the model with this id; the engine's answer to the start comes on
     /// the runs' snapshot.
     Started(hbs_runs::RunId),
@@ -188,6 +191,10 @@ pub struct OperationStart {
     /// The start's choices that are the operation's own: its `started_by` (the rest of the
     /// run's choices are the launch's, as for the run settings).
     pub who: hbs_runs::RunChoices,
+    /// The operation's own target (contract 59, 4.3): a bench run (`start_bench_run`, after the
+    /// person's arming or bench run confirmation) or a simulation (`start_simulation`). The run
+    /// starts only on that target: a target the person changed meanwhile ends it unavailable.
+    pub bench: bool,
 }
 /// The row that says an AI operation started the run (contract 59, 8; ux 3:
 /// `시작 · AI 에이전트 · <이름> · <승인>`), as the host words it from the run's

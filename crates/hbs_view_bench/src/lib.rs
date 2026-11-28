@@ -7,7 +7,9 @@ pub mod ledger;
 mod run_confirm;
 mod setup;
 pub use approval::{ApprovalClosed, ApprovalDialog, ApprovalPurpose, ConnectionReview};
-pub use run_confirm::{BENCH_RUN_TITLE, BenchRunAnswer, BenchRunConfirmation, BenchRunRequest};
+pub use run_confirm::{
+    BENCH_RUN_TITLE, BenchRunAnswer, BenchRunConfirmation, BenchRunRequest, BenchRunSelection,
+};
 pub use setup::{BenchSetupWizard, SetupField, SetupStep, SetupWizardEvent};
 mod rows;
 pub use editor::{BenchEditor, BenchEditorEvent, BenchEditorServices, BenchPageAction};

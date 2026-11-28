@@ -93,6 +93,15 @@ pub(super) fn localized(text: &LocalizedText) -> Words {
     }
 }
 
+/// Why a card reached a handling that is not its operation's (no branch answers otherwise):
+/// said, never left without an answer.
+pub(super) fn misrouted() -> Words {
+    phrase(
+        "The operation reached another kind's handling",
+        "다른 갈래의 처리에 닿은 조작",
+    )
+}
+
 /// Both languages of a fixed phrase.
 pub(super) fn phrase(english: &str, korean: &str) -> Words {
     Words {
@@ -449,15 +458,22 @@ impl Assembly {
                 approval,
                 reason: too_long(bytes),
             },
-            // A value the codec does not write: its words, in its language, in both.
-            Err(other) => Outcome::CouldNotPerform {
-                card,
-                approval,
-                reason: Words {
-                    en: other.to_string(),
-                    ko: other.to_string(),
-                },
-            },
+            // A value the codec does not write: the phrase in each language, the codec's own
+            // words as its detail.
+            Err(other) => {
+                let detail = other.to_string();
+                Outcome::CouldNotPerform {
+                    card,
+                    approval,
+                    reason: render(|lang| {
+                        hbs_ui::ui_format!(
+                            lang,
+                            "The facts could not be written: {detail}",
+                            "사실을 쓰지 못함: {detail}"
+                        )
+                    }),
+                }
+            }
         };
         self.finish(card, outcome, cx);
     }
@@ -611,8 +627,22 @@ impl Assembly {
     ) -> Result<(), Words> {
         use Operation as O;
         match operation {
-            O::StartSimulation(start) => self.run_file_state(&start.file, paths, cx),
-            O::StartBenchRun(start) => self.run_file_state(&start.file, paths, cx),
+            O::StartSimulation(start) => {
+                self.run_file_state(&start.file, paths, cx)?;
+                self.start_state(operation, cx)
+            }
+            O::StartBenchRun(start) => {
+                self.run_file_state(&start.file, paths, cx)?;
+                self.start_state(operation, cx)
+            }
+            O::ChooseDut { profile } => self.file_choice(profile, true, cx).map(|_| ()),
+            O::ChooseBench { bench } => self.file_choice(bench, false, cx).map(|_| ()),
+            O::SetSetting { key, value } => act::setting_change(*key, value).map(|_| ()),
+            // `hbstudio.test.export`'s judgment by the argument (plan AIC-P): only a test file of
+            // the project has the export; another file's tab is `이 탭에 해당 보기가 없음`.
+            O::ExportTest { source, .. } if !source.to_ascii_lowercase().ends_with(".hbt") => {
+                Err(one_line(&self.fixed.no_such_view))
+            }
             O::ReplayPlan { file, .. } => self.run_file_state(file, paths, cx),
             O::SaveDocument { .. } => match paths.first().and_then(|p| self.document_at(p, cx)) {
                 None => Err(word(StatusWord::DocumentIsNotOpen)),
@@ -672,11 +702,37 @@ impl Assembly {
                 hbs_ui::ui_format!(lang, "Unsaved edits {given}", "저장 안 된 편집 {given}")
             }));
         }
-        if self.models.context.read(cx).snapshot().dut.is_none() {
+        let context = self.models.context.read(cx).snapshot();
+        if context.dut.is_none() {
             return Err(phrase(
                 "No DUT profile selected",
                 "DUT 프로필을 고르지 않음",
             ));
+        }
+        // Judgment C4 (contract 59, 4.4): an AI operation's run saves nothing for the person. A
+        // run input with unsaved edits (the DUT profile, the bench file, a simulation model of
+        // the project) is not available, as the test file's are.
+        let root = self.project_root(cx);
+        let docs = self.models.documents.read(cx);
+        for doc in docs.ids().into_iter().filter_map(|id| docs.snapshot(id)) {
+            let input = context.dut.as_deref() == Some(&*doc.path)
+                || context.bench.as_deref() == Some(&*doc.path)
+                || doc
+                    .path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.to_ascii_lowercase().ends_with(".sim.toml"));
+            if input && doc.dirty {
+                // A file outside the project is named by its file name (3: no absolute path).
+                let shown =
+                    look::project_path_of(root.as_deref(), &doc.path).unwrap_or_else(|| {
+                        let name = doc.path.file_name().and_then(|n| n.to_str());
+                        name.unwrap_or_default().to_owned()
+                    });
+                return Err(render(|lang| {
+                    hbs_ui::ui_format!(lang, "Unsaved edits {shown}", "저장 안 된 편집 {shown}")
+                }));
+            }
         }
         Ok(())
     }
