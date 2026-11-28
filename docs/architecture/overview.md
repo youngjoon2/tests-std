@@ -38,7 +38,7 @@ hbstudio 구조에서 모든 꾸러미가 지켜야 하는 것만 한 장에 적
 | UI | 그린다 | `hbs_ui`, `hbs_shell`, `hbs_view_*`, `hbstudio`(조립만) |
 | 개발 전용 | 시험 도구. 제품에 들어가지 않는다 | `hbs_testkit` |
 
-지금 작업공간에 있는 것은 뿌리 `Cargo.toml`의 `members` 목록이다. 나머지는 단계마다 계약과 함께 들어온다([interfaces.md](interfaces.md)). 피벗 전 크레이트는 3단계 끝에 지웠고, 6단계가 셋(`hbs_agent`, `hbs_knowledge_mcp`, `hbs_view_conversation`)을 새 계약으로 가져왔다. `legacy\` 폴더는 7단계에 없어졌다(원천은 태그 `pre-pivot`).
+지금 작업공간에 있는 것은 뿌리 `Cargo.toml`의 `members` 목록이다(51개). 위 표의 크레이트는 모두 들어왔다. 크레이트는 단계마다 계약과 함께 들어왔고, 7단계 뒤의 `hbs_control_mcp`도 계약 59와 함께 들어왔다([interfaces.md](interfaces.md)). 피벗 전 크레이트는 3단계 끝에 지웠고, 6단계가 셋(`hbs_agent`, `hbs_knowledge_mcp`, `hbs_view_conversation`)을 새 계약으로 가져왔다. `legacy\` 폴더는 7단계에 없어졌다(원천은 태그 `pre-pivot`).
 
 ## 3. 의존 규칙
 
@@ -51,7 +51,7 @@ gate가 기계로 검사한다. gate가 보지 못하는 부분은 "확인" 칸�
 | DR-3 | 프로세스를 띄우는 일은 `hbs_rpc`에만 있다. 장비 통신은 `hbs_transport`에만 있고 드라이버 실행 파일만 링크한다 | gate(금지 API): 프로세스 띄우기는 소스 훑기와 clippy 목록(`hbs_rpc`와 개발 전용 `hbs_testkit`만 예외), 장비 통신 API는 소스 훑기(`hbs_transport`와 `hbs_testkit`만 예외). gate(계층): `hbs_transport`에 닿는 것은 드라이버 크레이트뿐이다. 검토: 훑기가 못 보는 길(파일 API로 포트 이름을 여는 것) |
 | DR-4 | `hbs_link`는 `hbs_cli`만 링크한다. 모델 크레이트는 `hbs_engine_client`로만 엔진에 닿는다 | gate(계층) |
 | DR-5 | 전송 필드 이름은 `hbs_wire`에만 있다. 기준 대화록은 명세에서 손으로 쓴다. `hbs_testkit`의 상대 하나는 코덱 없이 원문 fixture 줄로 답한다 | gate(전송 필드 훑기): 목록에 적힌 이름만 본다. 전송 필드 목록은 `tools\policy\wire-fields.txt`와 `wire-keys.txt`에 있다. gate(계층): `hbs_testkit`이 `hbs_wire`에 닿지 않는다. 손으로 썼는지는 검토 |
-| DR-6 | `hbs_sim`과 `hbs_simhost`는 드라이버에 의존하지 않고, 쌍둥이 쪽은 기술 파일을 해석하지 않는다(ADR 0032의 O, P) | gate(계층): 드라이버 크레이트 어느 것에도 닿지 않는다. `hbs_bench`의 기술 파일·템플릿 파서 모듈에 닿지 않는 것은 `api` 규칙이 본다(S3-C0이 규칙을 둔다). `[sim]` 상대가 템플릿 해석을 함께 쓰는 한계는 ADR 0032의 P |
+| DR-6 | `hbs_sim`과 `hbs_simhost`는 드라이버에 의존하지 않고, 쌍둥이 쪽은 기술 파일을 해석하지 않는다(ADR 0032의 O, P) | gate(계층): 드라이버 크레이트 어느 것에도 닿지 않는다. `hbs_bench`의 기술 파일·템플릿 파서 모듈에 닿지 않는 것은 `api` 규칙 `twins-no-descriptor-parsing`이 본다(3단계 끝에 주도 세션이 두었다, main `b9fdab0`). `[sim]` 상대가 템플릿 해석을 함께 쓰는 한계는 ADR 0032의 P |
 | DR-7 | `hbs_knowledge_mcp`에는 프로세스 띄우기, 네트워크, 쓰기가 없다 | gate(금지 API): 소스 훑기(프로세스와 `hbs_rpc`의 띄우기 API, 네트워크, 나열한 파일 쓰기 API)와 공통의 프로세스 띄우기 clippy 목록. 이 크레이트만의 clippy 목록은 없다. gate(계층): `hbs_agent`, 모델, UI 크레이트에 닿지 않는다. 검토: 훑기가 이름을 대지 못하는 타입으로 하는 쓰기 |
 | DR-8 | `hbs_control_mcp`(AI 조작 통로)에는 프로세스 띄우기와 네트워크가 없고 `hbs_rpc`, `hbs_wire`에만 의존한다. 엔진, 장비, 에이전트, 모델, UI 크레이트에 닿지 않는다. 앱 쪽에서 그것을 쓰는 것은 `hbs_assist`뿐이고 조작은 조립이 사람의 명령과 같은 길로 한다([ADR 0045](../adr/0045-ai-agent-operates-the-app.md)) | gate(금지 API): `api` 규칙 `control-mcp`(`std::process`, `hbs_rpc`의 띄우기 API, `std::net`)와 공통의 spawn·ffi·device 규칙. gate(계층): 크레이트 행의 의존(`hbs_rpc`, `hbs_wire`, 시험의 `hbs_record`)과 `reach` 규칙(엔진, 장비, 에이전트, 지식 서버, 모델, UI 크레이트에 닿지 않음). 검토: 앱 쪽 끝이 판단하지 않고 옮기기만 하는지, 조작이 사람의 명령과 같은 가용성 함수를 지나는지 |
 
