@@ -171,11 +171,11 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 
 ## AI 조작: 시작한 쪽 (계약 59, ADR 0045)
 
-- **행.** 기록 머리에 `started_by`가 있으면(계약 36의 `RunResults`와 `RunEntry`가 지닌 `StartedByRecord`, `hbs_runs.md`의 「AI 조작: 시작한 쪽」) 결과 보기의 머리 행들 뒤와 이력 행의 끝에 `시작 · AI 에이전트 · <이름> · <승인>` / `Started · AI agent · <name> · <approval>`(ux 3절의 「AI 조작의 낱말」)을 Info 아이콘으로 보인다. `<이름>`은 `Claude`, `Codex`, `Copilot`, `<승인>`은 `허용됨`, `늘 허용(이 대화)`, `승인 없이 진행`이다. 승인 없이 진행이면 아이콘은 Warning이다 [출발점].
+- **행.** 기록 머리에 `started_by`가 있으면(계약 36의 `RunResults`와 `RunEntry`가 지닌 `StartedByRecord`, `hbs_runs.md`의 「AI 조작: 시작한 쪽」) 결과 보기의 머리 행들 뒤에 `시작 · AI 에이전트 · <이름> · <승인>` / `Started · AI agent · <name> · <approval>`(ux 3절의 「AI 조작의 낱말」)의 행을 Info 아이콘으로 보인다. `<이름>`은 `Claude`, `Codex`, `Copilot`, `<승인>`은 `허용됨`, `늘 허용(이 대화)`, `승인 없이 진행`이다. 승인 없이 진행이면 그 행의 아이콘은 Warning이다 [출발점]. 이력 행에는 같은 글을 세부의 끝에 글로만 붙인다: 이력 행의 아이콘은 하나(그 기록의 상태)이고 시작한 쪽은 그것을 바꾸지 않는다(판정 AIC-R의 남은 것 3, 아래 「구현」).
 - **없음.** 멤버가 없는 기록에는 이 행이 없다. AI 조작이 시작하지 않은 실행이다(계약 59의 8절). `시작 · 사람`이나 `시작 · 명령줄`로 짓지 않는다.
 - **모르는 철자.** `Unrecognized(원문)`은 `시작 · 이 버전이 모르는 값 <원문>`이다(FB-2).
 - 내보내기의 바이트는 그대로다(JUnit, CSV, 줄 단위 CSV에 시작한 쪽은 없다).
-- **내보내기 판단의 나눔.** AI의 `export_record`는 `id`로 기록을 고른다(계약 59의 3.2절). 내보내기의 가용성(`action_reason`의 `ExportJunit`, `ExportCsv`, `ExportLines` 갈래: 고른 기록, 기록 미완)은 지금 고른 기록에 묶인 `ResultsView`의 메서드다. 그 판단을 기록 하나를 받는 함수로 나눠 `action_reason`과 조립의 조작이 함께 부른다(둘째 판단을 짓지 않는다).
+- **내보내기 판단의 나눔.** AI의 `export_record`는 `id`로 기록을 고른다(계약 59의 3.2절). 내보내기의 가용성(`action_reason`의 `ExportJunit`, `ExportCsv`, `ExportLines` 갈래)은 지금 고른 기록에 묶인 `ResultsView`의 메서드다. 이유는 둘이다: 기록이 없으면 `고른 기록 없음` / `No record selected`, 이 보기의 내보내기가 진행 중이면 `기록을 내보내는 중` / `Exporting a record`. `기록 미완`은 이유가 아니다: 끝나지 않은 기록은 거부하지 않고 내보내며 그 사실을 끝의 알림에 붙인다(꾸러미 BB-FG, 판정 AIC-R의 요청 R1). 그 판단을 기록 하나를 받는 함수로 나눠 `action_reason`과 조립의 조작이 함께 부른다(둘째 판단을 짓지 않는다).
 - **구현(구현 꾸러미 AIC-R).**
   - 결과 보기의 행은 기록 머리의 문맥 행들(`DUT 프로필`, 테스트 파일, 선택, 플래그, 팩) 바로 뒤, 그 마지막이다. 문맥 행처럼 「실패만 보기」에서는 숨는다. 이력 행은 세부(`DUT <이름> · …`)의 끝에 ` · 시작 · AI 에이전트 · <이름> · <승인>`이 붙는다(이력 행의 아이콘은 그 기록의 상태 그대로다). 머리를 읽지 못한 행에는 세부가 없다(지금처럼).
   - 낱말은 `hbs_schema`의 `StatusWord`다: `StartedByAnAiAgent`, 승인 축의 `Allowed`, `AlwaysAllowedInThisConversation`, `ProceededWithoutApproval`, 모르는 철자의 `ValueUnknownToThisVersion`. 모르는 철자의 행 머리(`시작` / `Started`)는 `StartedByAnAiAgent`의 첫 낱말이고, 그 행의 아이콘은 Info다.
