@@ -162,6 +162,7 @@
 - M6. 작업 표시줄과 Alt+Tab의 OS 창 제목이 `{title} — hbstudio`여야 한다 (FX-UI1b)
 - M7. 꺼진 단추의 툴팁을 뷰 전반에서 본다 (FX-UI1b)
 - M8. 명령줄을 본다. 새 진단 문장, CSV 거절 원인, `hbs-sim` 끝의 stderr 줄(`Unavailable (not serving) · 쓸 수 없음(서빙하지 않음)` 등)이 콘솔에서 읽혀야 한다 (FX-PLAN)
+- M-README. GitHub에서 저장소 첫 화면 `README.md`와 `README.ko.md`의 모습: 가운데 머리와 로고(밝은·어두운 테마), 배지, Mermaid 그림, 알림 상자, 사진 너비, 언어 전환 줄 (DOC-HOME)
 
 ## 2. 실장비 확인
 - R1. 벤치 실행에서 사람의 줄이 묻는 동안 장비 상태가 그대로여야 한다. 시험은 루프백 재생 상대뿐이다 (FX-ASK2, FX-DOC4)

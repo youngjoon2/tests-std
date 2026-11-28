@@ -1,0 +1,17 @@
+# UI-CORNER: square corners for every box in the app (owner instruction 2026-11-28), ADR 0046, ux 9, design 10, the kit contract, the manual's toggle words (G)
+base ffaca1bd35ccc8e453ceef2cfd6f120c524f801d
+path crates/hbs_ui/src/**
+path crates/hbs_ui/tests/**
+path crates/hbs_view_run/src/**
+path crates/hbs_view_run/tests/**
+path crates/hbs_view_diagram/tests/**
+path crates/hbstudio/src/**
+path crates/hbstudio/tests/**
+path docs/spec/ux.md
+path docs/interfaces/hbs_ui.md
+path docs/interfaces/hbs_view_run.md
+path docs/interfaces/hbstudio.md
+path docs/manual/README.md
+protected docs/design/10-ui.md
+protected docs/adr/0046-square-corners.md
+protected docs/adr/README.md

@@ -1186,3 +1186,23 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | 요청 5: 조립의 시험이 설정 창의 줄을 `StatusWord`와 직접 견줌 | 하지 않는다. `ux.md` 3의 행을 거쳐 `hbs_schema`와 이 뷰의 시험이 둘 다 견준다 | - |
 | 남은 것: 견본 창(`examples/gallery`)의 토글 쪽 | 후속 후보(경미) | 뒤 |
 
+### AIC-DOC2 (2026-11-28)
+
+| 항목 | 판정 | 꾸러미 |
+|---|---|---|
+| 보고(241206f5) | 설명서(토글, 낡은 새 파일 행과 본 분석으로만 수락, `hbs export`의 시작한 쪽 줄, 대조표, 한계, 판 줄 f2c5b15), `ux.md` 3절 「AI 조작의 이유 글」과 8.1, `hbs_ui` NOTICE의 `src/toggle.rs`. 글만. 받는다 | - |
+| 인수의 gate | 첫 실행 FAIL [tests]: `hbstudio` `fx_brk::debug::a_breakpoint_removed_in_the_list_awaits_the_engines_answer`가 끝난 뒤 시험 폴더를 지우다 `os error 5`(액세스 거부). 글만 바꾼 꾸러미라 원인이 아니다. 같은 트리에서 다시 돌려 PASS. 시험 도움(`crates/hbstudio/tests/support/mod.rs` 225행)의 폴더 지우기가 Windows의 늦게 풀리는 핸들에 약한 것은 후속 후보(경미) | 뒤 |
+| 요청 1: `ux.md` 3절 「라벨의 아이콘」 표의 변경 검토 행 | 받는다 | UI-CORNER |
+| 요청 2: 8.1 「새 파일의 제안」의 표기 | [요구]다(낡은 행을 수락하지 않음, 본 분석으로만 수락) | UI-CORNER |
+| 요청 3: NOTICE 94행의 `toggle` | 받는다 | - |
+
+### DOC-HOME (2026-11-28, 소유자 요청 "문서 정리, 첫 화면 README 영어·한국어")
+
+| 항목 | 판정 | 꾸러미 |
+|---|---|---|
+| 보고(b7dd246a) | 뿌리 `README.md`·`README.ko.md`(언어 전환 줄, 가운데 머리와 배지, 실장비 미검증 알림, 설명서 사진 둘, 기능, Mermaid 동작 그림, `templates/welcome` 예, 명령줄, 수용 체크리스트의 상태 표, 시작하기(cmd와 PowerShell), 문서 지도, 라이선스 "정해지지 않음", 감사), `docs/README.md`·`.ko.md`(읽는 사람 넷, 폴더 일곱), 각진 로고 SVG, 설계 목차의 AI 조작 상태 문장. 둥근 모서리 지양(띄운 뒤 더한 소유자 지시)을 반영. 주도 세션이 README를 읽음, main 사본의 핵심 gate PASS, 병합 뒤 네 파일의 링크 280개와 앵커를 다시 확인(깨짐 0). 받는다 | - |
+| 요청 1: `example-source.png`의 저장소 빌드 경로 | 받는다. 저장소의 빌드 폴더이고 사용자 이름이나 프로필 폴더가 아니며, 설명서에 이미 실린 그림이다 | - |
+| 요청 2: GitHub에서의 모습 | owner-checks M | owner-checks |
+| 요청 3: 범위 밖의 낡은 문장 1~7 | 1(adr README의 `legacy\`)과 6(템플릿 팩 수)은 UI-CORNER, 2·3·4는 DOC-TIDY, 5는 AIC-DOC2가 이미 고침, 7(계약 59 행의 구현 목록)은 주도 세션의 상태 칸 | UI-CORNER, DOC-TIDY, 주도 세션 |
+| 요청 4: 소스에서 앱 실행 폴더를 짓는 절차 | 이미 보드의 후속 후보다(ENV-CMD 뒤). 요청받지 않았다 | 뒤 |
+
