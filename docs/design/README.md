@@ -24,7 +24,7 @@
 | [13-risks-and-exclusions.md](13-risks-and-exclusions.md) | 13. 위험과 제외 | 위험과 첫 릴리스에서 뺀 것 |
 | [14-example.md](14-example.md) | 14. 예제 | 타입 정의, DUT 프로필, 시뮬레이션 모델, 벤치, 사용자 드라이버와 명령, 테스트, 기록 줄 |
 | [15-owner-decisions.md](15-owner-decisions.md) | 15. 남은 소유자 결정 | O1~O9의 선택지, 영향, 권장 |
-| [16-stages-3-to-7.md](16-stages-3-to-7.md) | 16. 3~7단계: 기능, 사용 사례, 구현 계획 | 2단계 끝에 쓴 3~7단계의 기능, 사용 사례(UC), 계약과 물결 표, 넘겨받은 일, 3단계 안전 관문 전체, 장비 없는 검증, 소유자 몫, 일정 추정. 3단계는 12장을 읽은 계획이고 4~7단계는 잠정이다(ADR 0026 결정 4) |
+| [16-stages-3-to-7.md](16-stages-3-to-7.md) | 16. 3~7단계: 기능, 사용 사례, 구현 계획 | 2단계 끝에 쓴 3~7단계의 기능, 사용 사례(UC), 계약과 물결 표, 넘겨받은 일, 3단계 안전 관문 전체, 장비 없는 검증, 소유자 몫, 일정 추정. 3단계는 12장을 읽은 계획이고, 4~7단계는 이 장을 쓸 때 잠정이었다(ADR 0026 결정 4). 4~7단계는 그 뒤 끝났다([수용 체크리스트](../spec/requirements.md#4-수용-체크리스트)) |
 | [appendix-a-reuse-map.md](appendix-a-reuse-map.md) | 부록 A. 현재 코드 재사용 지도 | 옛 크레이트마다 가져가는 것과 버리는 것 |
 | [appendix-b-format-candidates.md](appendix-b-format-candidates.md) | 부록 B. 검토한 스크립트 형식 후보와 고르지 않은 이유 | 형식 후보 심사와 들여쓰기 DSL에 접붙인 것 |
 | [appendix-c-critique-changes.md](appendix-c-critique-changes.md) | 부록 C. 비판 검토에서 바뀐 것 | 비판 검토의 지적과 바뀐 설계 |
@@ -43,7 +43,7 @@ D1~D5는 확정이다. [0장](00-conclusion-and-decisions.md)의 표와 같다.
 
 남은 결정 O1~O9와 권장 기본값은 [0장](00-conclusion-and-decisions.md)의 상태 표와 [15장](15-owner-decisions.md)에 있다. 답이 없으면 권장값으로 진행한다. 0단계를 닫으며 정한 것은 [ADR 0024](../adr/0024-stage-0-closing-decisions.md)에 있다.
 
-- O1: 타입 집합은 기본 다섯(supply, relay, debugger, console, can)으로 간다. 소유자의 장비 목록(모델과 연결 방식)은 4단계의 꾸러미를 자르기 전까지 받는다([ADR 0030](../adr/0030-stage-3-without-devices.md)의 결정 7. 3단계는 장비 없이 가상 환경으로 검증한다).
+- O1: 타입 집합은 기본 다섯(supply, relay, debugger, console, can)으로 간다. 소유자의 장비 목록(모델과 연결 방식)은 아직 받지 않았다. 그 기한이던 "4단계의 꾸러미를 자르기 전"([ADR 0030](../adr/0030-stage-3-without-devices.md)의 결정 7)은 지났다: 3단계는 장비 없이 가상 환경으로 검증했고(ADR 0030), 4~7단계도 장비와 장비 목록 없이 끝났다. 목록이 필요한 4단계 꾸러미 둘(소유자 장비의 기술 파일 S4-N4, VISA 대비책 S4-N5)은 하지 않았다([ADR 0035](../adr/0035-stages-4-to-7-in-one-codex-session.md)의 결정 7). 실장비 확인(ACC-4.3, ACC-4.4, ACC-5.2, ACC-7.3)은 목록과 장비가 생긴 뒤의 소유자 몫이다([수용 체크리스트](../spec/requirements.md#4-수용-체크리스트)).
 - O8: 답을 받았다(2026-11-19). 피벗 전 worktree 다섯 곳의 target을 지웠다(ADR 0024).
 
 7단계 뒤의 전체 검토와 범용성 검토에서 정한 것(2026-11-25):
