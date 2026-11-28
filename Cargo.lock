@@ -2785,6 +2785,8 @@ dependencies = [
  "hbs_view_steps",
  "hbs_view_welcome",
  "hbs_workspace",
+ "raw-window-handle",
+ "windows 0.62.2",
 ]
 
 [[package]]

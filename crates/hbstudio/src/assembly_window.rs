@@ -139,7 +139,8 @@ impl Assembly {
         };
         let parts = Rc::clone(&self.parts);
         let options = prepared.window_options();
-        let opened = cx.open_window(options, move |window, cx| {
+        // Through the one place that asks for square outer corners (ADR 0049).
+        let opened = crate::app_window::open(cx, options, move |window, cx| {
             let appearance = parts.appearance(window, cx);
             cx.new(|cx| Shell::new(registry, appearance, prepared, window, cx))
         });
@@ -437,7 +438,8 @@ impl Assembly {
         };
         let made: Rc<RefCell<Option<Entity<UiAppearance>>>> = Rc::default();
         let slot = Rc::clone(&made);
-        let opened = cx.open_window(WindowOptions::default(), move |window, cx| {
+        // Through the one place that asks for square outer corners (ADR 0049).
+        let opened = crate::app_window::open(cx, WindowOptions::default(), move |window, cx| {
             let appearance = cx.new(|cx| {
                 let mut appearance =
                     UiAppearance::new(look.mode, look.ui, look.content, window, cx);

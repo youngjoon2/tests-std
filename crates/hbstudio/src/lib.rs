@@ -13,6 +13,8 @@
 //! - `items`: the three status items as `Render` entities.
 //! - `notices`: the notice log of the message item.
 //! - `text`: the changed-on-disk question and the words of failures.
+//! - `app_window`: the one place where a window opens, which asks Windows 11 not to round its
+//!   outer corners (ADR 0049).
 //!
 //! Package S2-CGc1 (contract row c1) wrote the surface and package S2-G7 the body of part 1
 //! (`hbstudio.md` 49.17). Package S2-CGc2 (contract row c2) added the surface of part 2: the
@@ -21,6 +23,7 @@
 //! four commands, the analysis given to every source view and to the panel, and the product
 //! pack place the executable gives (49.29).
 
+mod app_window;
 mod assembly;
 mod commands;
 mod commands_part2;

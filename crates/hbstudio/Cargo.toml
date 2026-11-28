@@ -53,6 +53,15 @@ hbs_view_monitor.workspace = true
 hbs_view_dut.workspace = true
 hbs_view_welcome.workspace = true
 
+# Square outer window corners on Windows 11 (ADR 0049, package WIN-CORNER;
+# docs/architecture/dependencies.md, chapter 1): the DWM corner preference of every window the
+# app opens (src/app_window.rs). `raw-window-handle` gives the window's Win32 handle (gpui's
+# `Window` implements its `HasWindowHandle`; gpui does not re-export the crate), at the version
+# gpui's graph already locks.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
+raw-window-handle = "=0.6.2"
+
 [dev-dependencies]
 hbs_view_packs = { workspace = true, features = ["fixtures"] }
 gpui = { workspace = true, features = ["test-support"] }
