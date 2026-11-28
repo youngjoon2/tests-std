@@ -1139,3 +1139,6 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | 요청 1: 막은 여섯 | `get_record`: 테스트 id는 CSV 내보내기의 읽기를 공개, 증거는 결과 보기의 행 글(두 언어). `list_profiles`: 사슬 읽기를 다시 내보내 `extends`. `list_benches`: 장비의 `name`, `driver`만(`type` 뺌). `list_packs`: `levels` 뺌. `bench_preflight`: 패널 행 가운데 Warning·Error 아이콘인 행. `set_breakpoint`: `state` 대신 `stops_at`(지우면 `null`). 계약 59 3절을 바꾼다 | AIC-F 수정 회차 1 |
 | 요청 2: `Halt::line`의 `null`, `TestEntry::tags`의 `{"unknown"}` | 받는다 | - |
 | 요청 3: `set_breakpoint`·`replay_plan`의 판단이 사람의 명령과 다름 | 사람의 명령의 판단을 그 문서에 적용한다(같은 이유) | AIC-F 수정 회차 1 |
+| 수정 회차 1(b9b9b768, blocked, gate PASS) | G2·G3·G5·G6·G8 고침, G7 받음. G1·G4는 계약과 사실 타입만(조립이 짓는 글이 범위 밖 뷰 `hbs_view_results`, `hbs_view_packs`의 비공개 함수). 범위에서 두 뷰를 뺀 것은 주도 세션의 빠짐이다. 수정 회차 2(`fix.md`, 범위 넓힘) | AIC-F 수정 회차 2 |
+| 수정 회차 1 요청 2: `stops_at`의 `{"unavailable"}`(걸 수 없는 줄)과 `{"unknown"}`(확인 대기) | 받는다(7절의 꼴) | AIC-F 수정 회차 2 |
+| 수정 회차 1 요청 3: `bench_preflight`의 `kind`는 패널 행의 갈래 | 받는다(`connection`, `device`, `channel`) | AIC-F 수정 회차 2 |
