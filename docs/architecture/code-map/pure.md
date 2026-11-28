@@ -626,7 +626,7 @@ flowchart TD
 - 상한: `MAX_RECORD_LINES`(1,000,000), `MAX_RECORD_LINE_BYTES`(4 MiB), `MAX_SCOPE_DEPTH`(64). `hbs_engine`의 `lib.rs`가 `MAX_SCOPE_DEPTH`를 컴파일 때 단언한다.
 - 없는 값은 없다고 보인다. 표에 없는 단위는 `UnknownUnit`, 기록에 없는 값은 빈 칸이다(I4, 정직성 규칙 6).
 - 머리의 `target`(`Source`)이 실행이 몬 대상이고, 기록의 모든 줄이 그것을 원천으로 진다(`Header`의 문서, I13). 판정은 기록에서만 접는다.
-- 매니페스트와 계약 문서 머리가 다르다: `hbs_script`는 일반 의존이고 `export.rs`와 `lines.rs`가 쓴다. 계약 문서 머리는 그것을 fixture만의 의존으로 적는다(보고서에 요청했다).
+- `hbs_script`는 일반 의존이다. `export.rs`와 `lines.rs`가 실행 폴더에 저장한 입력 사본의 테스트를 `hbs_script::parse`로 읽는다. 계약 문서 머리([hbs_record.md](../../interfaces/hbs_record.md))도 그렇게 적는다.
 - 공통 규칙 말고 이 크레이트에만 걸리는 gate 규칙은 없다.
 
 ### 시험

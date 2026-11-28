@@ -403,7 +403,7 @@ flowchart TD
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
-| `crates/hbs_ui` | UI | 없음(견본 예제 `gallery`) | [hbs_ui.md](../../interfaces/hbs_ui.md) | 위젯 키트와 테마. 추가: 문서 편집기 위젯, picker, 표, 트리, 토글, 단위 칸, 모달, 팝오버, 진행 표시, 띠 그래프, 폼 배치 | 파일 55개, 30174줄 |
+| `crates/hbs_ui` | UI | 없음(견본 예제 `gallery`) | [hbs_ui.md](../../interfaces/hbs_ui.md) | 위젯 키트와 테마. 추가: 문서 편집기 위젯(`editor::DocumentEditor`), picker(`Picker`), 표(`Table`), 트리(`Tree`), 토글(`Toggle`), 모달(`Modal`), 메뉴(`Menu`), 콤보 상자(`ComboBox`), 띠 그래프(`debug_display::StripChart`) | 파일 55개, 30174줄 |
 
 **의존.** 쓰는 것: 외부 `gpui` 하나. 다른 `hbs_*`는 모른다. 시험만: 외부 `gpui_platform`(그리고 `gpui`의 `test-support` 기능). 쓰는 쪽: `hbs_shell`([#hbs_shell](#hbs_shell)), `hbs_view_bench`, `hbs_view_command`, `hbs_view_conversation`, `hbs_view_diagram`, `hbs_view_dut`, `hbs_view_explorer`, `hbs_view_monitor`, `hbs_view_packs`, `hbs_view_problems`, `hbs_view_results`, `hbs_view_review`, `hbs_view_run`, `hbs_view_settings`, `hbs_view_source`, `hbs_view_steps`, `hbs_view_welcome`, `hbstudio`([#hbstudio](#hbstudio)).
 

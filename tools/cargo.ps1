@@ -1,8 +1,8 @@
 # Run cargo under the build-token rules. Use it for every ad-hoc cargo command.
 #
 #   .\ops\env.ps1                       (once per shell, inside your worktree)
-#   .\tools\cargo.ps1 test -p hbs_text
-#   .\tools\cargo.ps1 clippy -p hbs_text --all-targets '--' -D warnings
+#   .\tools\cargo.ps1 test -p hbs_text --all-features
+#   .\tools\cargo.ps1 clippy -p hbs_text --all-targets --all-features '--' -D warnings
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\cargo.ps1 clippy -p hbs_text -- -D warnings
 #
 # Quote the separator ('--') when calling the script from a PowerShell prompt: PowerShell removes a

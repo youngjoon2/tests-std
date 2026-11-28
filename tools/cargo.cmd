@@ -2,8 +2,8 @@
 rem Run cargo under the build-token rules from cmd.exe: the cmd.exe entry of tools\cargo.ps1.
 rem
 rem   ops\env.cmd                       (once per cmd.exe session, inside your own worktree)
-rem   tools\cargo.cmd test -p hbs_text
-rem   tools\cargo.cmd clippy -p hbs_text --all-targets -- -D warnings
+rem   tools\cargo.cmd test -p hbs_text --all-features
+rem   tools\cargo.cmd clippy -p hbs_text --all-targets --all-features -- -D warnings
 rem
 rem The rules are those of tools\cargo.ps1 (tools\README.md, "Build tokens"), on the same two
 rem build slots: a build started here and one started by the .ps1 tools count together.

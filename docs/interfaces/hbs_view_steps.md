@@ -36,6 +36,8 @@
 `parts`는 원래 `Projected` 값이므로 창의 앵커·지연·길이·표식·자원 레인과 반복의
 값을 잃지 않는다. `frame(cx)` 복제와 render는 전체 문서 크기에 비례하지 않는다.
 `rows_built`는 마지막 프레임에서 실제 지은 행 수, `visible`은 그 행들의 줄이다.
+`rows: Arc<[hbs_ui::tree::TreeRowFrame]>`는 그 행들의 기록이다. `frame(cx)`이 키트 트리의 마지막 paint 기록(`TreeFrame`의 `rows`)을
+그대로 싣는다: 행마다 색인, 이름표, 세부, 아이콘, 자리, 깊이, 펼침, 고름, 표시, 결함이다. 화면을 읽은 값이 아니다.
 
 ## 3. 카드와 레인
 

@@ -253,7 +253,7 @@ tools\cargo.cmd test -p hbs_text --all-features
 
 - `env` checks the shell first (Rust 1.98.1 with the MSVC host, the override in place) and stops with the reason when something is off.
 - Run cargo only through `tools\cargo.ps1` or `tools\cargo.cmd`: all worktrees share two build slots with two jobs each, and a build is refused when the drive has less than 30 GB free.
-- From a PowerShell prompt, quote cargo's separator: `.\tools\cargo.ps1 clippy -p hbs_text --all-targets '--' -D warnings`.
+- From a PowerShell prompt, quote cargo's separator: `.\tools\cargo.ps1 clippy -p hbs_text --all-targets --all-features '--' -D warnings`.
 
 The gate runs from PowerShell only. Its last line is `[gate] PASS (…)` or `[gate] FAIL [<stage>]: <reason>`:
 
