@@ -406,7 +406,25 @@ flowchart TD
 
 ### 6.3 소스 빌드에서 실행 폴더로
 
-- **이 저장소에는 실행 폴더를 만드는 길이 없다.** 설치 프로그램도, 실행 파일과 `packs\`를 한 폴더에 모으는 스크립트(`ops\`, `tools\`)도, 그런 코드도 없다. 뿌리 [README.md 「Running a build」](../../README.md#running-a-build)가 이 사실과 곁에 있어야 할 파일을 적는다.
+설치 프로그램은 없다. 소스 빌드에서 6.2절의 배치를 짓는 길은 두 셸의 스크립트 하나다(꾸러미 APP-DIR): PowerShell의 `ops\build-app.ps1`과 cmd.exe의 `ops\build-app.cmd`가 같은 일을 하고, 사람은 그 뒤 `target\app\hbstudio.exe`를 띄운다. 뿌리 [README.md 「Running a build」](../../README.md#running-a-build)가 쓰는 법을 적는다.
+
+```text
+<worktree>\target\app\           스크립트가 짓는 유일한 출력 폴더
+  hbstudio.exe                   hbstudio의 bin
+  hbs.exe                        hbs_cli의 bin hbs
+  hbs-sim.exe                    hbs_simhost의 bin hbs-sim
+  hbs-driver-std.exe             hbs_driver_std의 bin
+  hbs_knowledge_mcp.exe          hbs_knowledge_mcp의 bin
+  hbs_control_mcp.exe            hbs_control_mcp의 bin
+  packs\                         worktree의 packs\ 사본(시험의 제품 자리 hbs_files::fixtures::product_place와 같은 폴더)
+  templates\                     worktree의 templates\ 사본
+```
+
+- **차례.** 스크립트는 자기가 놓인 worktree를 짓는다(현재 폴더와 상관없다). 그 뿌리에서 `ops\env.ps1`·`ops\env.cmd`의 확인을 거치고(어긋나면 짓지 않고 멈춘다), `tools\cargo.ps1`·`tools\cargo.cmd`로 `build --release --locked`에 실행 파일마다의 `-p`와 `--bin`을 주어 짓는다. 빌드 자리, 작업 수, 디스크 문턱은 그 입구의 규칙 그대로다(6.4절). 빌드가 `target\release\`에 실행 파일을 다 남겼는지 본 뒤에만 `target\app\`을 지우고(그 폴더 안뿐이다. 링크는 따라가지 않고 링크만 지운다) 새로 꾸린다. 그래서 빌드가 실패하면 앞의 `target\app\`이 그대로 남는다.
+- **끝.** 종료 코드는 꾸렸으면 0, 셸 확인, 빌드, 꾸리기 가운데 하나가 실패하면 1(마지막 줄 `[build-app] REFUSED: …`나 `[build-app] FAILED: …`가 이유를 말한다), 인자를 주면 2다. 옵션, 설정, 스크립트 자신의 환경 변수, 다른 출력 폴더는 없다.
+- **넣지 않는 것.** 시험 전용 실행 파일 셋(1.2절)과 디버거 드라이버 `hbs-driver-gdb.exe`, `hbs-driver-t32.exe`. 코드가 디버거 드라이버를 `hbs.exe` 곁에서 찾지 않는다(6.2절의 `native_driver`): 드라이버는 자기를 나열한 디버거 팩의 폴더에서, 그 팩의 파일일 때만 돈다. 그래서 설치 폴더의 사본은 아무도 띄우지 않는다. 디버거 팩을 쓰는 사람은 `.\tools\cargo.ps1 build --release -p hbs_driver_gdb`(또는 `hbs_driver_t32`)로 지어 그 팩 폴더에 넣는다. `conformance\`도 넣지 않는다(실행 중에 읽지 않는다).
+- **`templates\`를 넣는 이유.** 코드는 `Install::templates`로 `<설치 폴더>\templates` 경로를 짓기만 하고 읽지 않는다(6.2절). 그러나 [설명서](../manual/README.md)의 「적합성과 템플릿」이 드라이버 템플릿 팩이 설치 폴더의 `templates\`에 있다고 적고, 팩 작성자가 그 폴더를 복사해 쓴다([기능 사양서](../spec/functional-spec.md)). 코드가 짓는 자리와 문서가 말하는 자리가 같으므로 저장소의 `templates\`를 그대로 옮긴다. 환영 쪽 예제 `templates\welcome\`도 함께 옮겨진다(앱은 그것을 컴파일 때 넣었으므로 읽지 않는다).
+- **어긋남의 확인.** gate 자체 시험(`tools\test-gate.ps1`의 `build-app-*`)이 두 스크립트를 stand-in cargo로 돌려, 꾸린 폴더의 이름과 자리가 코드가 짓는 것과 같은지 본다. 이름은 그것을 짓는 소스 줄에서 읽는다(`hbs_files` `src/places.rs`의 `engine_path`와 `PRODUCT_PACKS`, `hbs_cli` `src/install.rs`의 `Install::beside`, `hbstudio` `src/inputs.rs`의 `conversation_places`, `hbs_files` `src/product.rs`의 제품 팩 표). 제품 소스가 `with_file_name`으로 짓는 실행 파일 이름은 모두 배치에 있어야 하고, 실행 파일마다 그것을 짓는 bin 대상(`cargo metadata`)이 빌드 명령에 있어야 한다. 두 셸이 같은 파일을 꾸리는지, 실패에서 폴더가 그대로인지도 본다([tools/README.md 「App folder」](../../tools/README.md#app-folder-opsbuild-appps1-opsbuild-appcmd)). 이 확인은 자체 시험에 있으므로 핵심 gate는 돌리지 않는다.
 - 창 없는 끝에서 끝 시험은 시험마다 스크래치 폴더에 배치를 짓는다: `hbs_cli` `tests/support/mod.rs`(`hbs.exe`, `hbs-sim.exe` 자리에 실제 시뮬레이터나 `hbs-peer.exe`, 저장소의 `packs/`), `hbstudio` `tests/support/engine.rs`(`install_with_packs`: `install\hbs.exe`, `install\hbs-sim.exe`, `install\packs`, 스크래치의 `station`). AI 시험은 `hbs_knowledge_mcp.exe`도 옮긴다.
 
 ### 6.4 두 셸의 준비와 빌드 입구
@@ -416,9 +434,10 @@ flowchart TD
 | 처음 준비 | 사람이 한다([setup.md 4절](../process/setup.md#4-툴체인)) | `ops\setup.cmd`(확인만), `ops\setup.cmd apply`(git 설정, hook, 고정 툴체인, override) |
 | 셸 준비 | `.\ops\env.ps1` | `ops\env.cmd` |
 | 빌드와 시험 | `.\tools\cargo.ps1 build …`, `.\tools\cargo.ps1 test -p <크레이트> --all-features` | `tools\cargo.cmd build …`, `tools\cargo.cmd test -p <크레이트> --all-features` |
+| 앱 실행 폴더(6.3절) | `.\ops\build-app.ps1` | `ops\build-app.cmd` |
 | gate | `tools\gate.ps1`, `tools\test-gate.ps1` | 없다 |
 
-- 두 입구는 모든 worktree를 합쳐 빌드 자리 둘과 작업 수 2를 같이 쓰고, 드라이브 여유가 30 GB 아래면 거부한다. `tools\cargo.cmd`는 도우미 `target\hbs-tools\hbs-cargo.exe`를 `tools\lib\TokenNative.cs`에서 지어 쓴다([setup.md 6절](../process/setup.md#6-빌드-토큰과-디스크-문턱), [11절](../process/setup.md#11-명령-프롬프트cmdexe만-있는-pc), [tools/README.md 「Build tokens」](../../tools/README.md#build-tokens-cargops1-libtokensps1), [「cmd.exe entries」](../../tools/README.md#cmdexe-entries-cargocmd-opsenvcmd-opssetupcmd)).
+- 두 입구는 모든 worktree를 합쳐 빌드 자리 둘과 작업 수 2를 같이 쓰고, 드라이브 여유가 30 GB 아래면 거부한다. `tools\cargo.cmd`는 도우미 `target\hbs-tools\hbs-cargo.exe`를 `tools\lib\TokenNative.cs`에서 지어 쓴다([setup.md 6절](../process/setup.md#6-빌드-토큰과-디스크-문턱), [11절](../process/setup.md#11-명령-프롬프트cmdexe만-있는-pc), [tools/README.md 「Build tokens」](../../tools/README.md#build-tokens-cargops1-libtokensps1), [「cmd.exe entries」](../../tools/README.md#cmdexe-entries-cargocmd-opsenvcmd-opssetupcmd-opsbuild-appcmd)).
 
 ## 7. 시간과 시계
 

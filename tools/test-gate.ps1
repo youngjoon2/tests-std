@@ -1,6 +1,7 @@
 # Self-tests for tools\gate.ps1, tools\lib\RustScan.cs, tools\lib\tokens.ps1, tools\lib\TokenNative.cs
 # (the job object and the helper of tools\cargo.cmd), tools\cargo.ps1, tools\cargo.cmd, ops\env.cmd,
-# ops\setup.cmd, ops\hooks\pre-commit and ops\worktree.ps1. Run .\ops\env.ps1 first, then:
+# ops\setup.cmd, ops\build-app.ps1, ops\build-app.cmd, ops\hooks\pre-commit and ops\worktree.ps1. Run
+# .\ops\env.ps1 first, then:
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
 #
@@ -1294,8 +1295,8 @@ function Get-CallsWith([string]$Dir, [string]$Name, [string[]]$Arguments) {
     return @(Get-Calls $Dir $Name | Where-Object { Test-SameList $_.Arguments $Arguments })
 }
 
-function New-CmdInfo([string]$Arguments, [string]$Cwd, [hashtable]$Environment) {
-    $info = New-Object Diagnostics.ProcessStartInfo($script:CmdExe, $Arguments)
+function New-CmdInfo([string]$Arguments, [string]$Cwd, [hashtable]$Environment, [string]$Program = $script:CmdExe) {
+    $info = New-Object Diagnostics.ProcessStartInfo($Program, $Arguments)
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
     $info.WorkingDirectory = $Cwd
@@ -1309,30 +1310,45 @@ function New-CmdInfo([string]$Arguments, [string]$Cwd, [hashtable]$Environment) 
     return $info
 }
 
-function Invoke-CmdLine([string]$Line, [string]$Cwd, [hashtable]$Environment = @{}, [string]$LogName = '', [switch]$Delayed, [int]$TimeoutSeconds = 600) {
-    # One cmd.exe command line; stdout, then stderr, read as the console's code page (the scripts'
-    # own lines are ASCII).
-    $switches = '/d /s /c'
-    if ($Delayed) { $switches = '/d /v:on /s /c' }
-    $info = New-CmdInfo ($switches + ' "' + $Line + '"') $Cwd $Environment
-    $info.RedirectStandardOutput = $true
-    $info.RedirectStandardError = $true
-    $info.StandardOutputEncoding = $script:Oem
-    $info.StandardErrorEncoding = $script:Oem
-    $process = [Diagnostics.Process]::Start($info)
+function Invoke-StartInfo([Diagnostics.ProcessStartInfo]$Info, [string]$Label, [int]$TimeoutSeconds) {
+    # Runs $Info to its end; stdout, then stderr, read as the console's code page (the scripts' own
+    # lines are ASCII).
+    $Info.RedirectStandardOutput = $true
+    $Info.RedirectStandardError = $true
+    $Info.StandardOutputEncoding = $script:Oem
+    $Info.StandardErrorEncoding = $script:Oem
+    $process = [Diagnostics.Process]::Start($Info)
     try {
         $out = $process.StandardOutput.ReadToEndAsync()
         $err = $process.StandardError.ReadToEndAsync()
         if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
             $process.Kill()
-            throw "cmd.exe /c $Line did not end within $TimeoutSeconds s"
+            throw "$Label did not end within $TimeoutSeconds s"
         }
         $process.WaitForExit()
         $code = $process.ExitCode
         $text = ($out.Result + $err.Result).Replace("`r`n", "`n").TrimEnd("`n")
     } finally { $process.Dispose() }
-    if ($LogName) { Write-Text (Join-Path $script:Logs $LogName) ("> $Line`n" + $text + "`n") }
     return [pscustomobject]@{ Code = $code; Text = $text }
+}
+
+function Invoke-CmdLine([string]$Line, [string]$Cwd, [hashtable]$Environment = @{}, [string]$LogName = '', [switch]$Delayed, [int]$TimeoutSeconds = 600) {
+    # One cmd.exe command line.
+    $switches = '/d /s /c'
+    if ($Delayed) { $switches = '/d /v:on /s /c' }
+    $run = Invoke-StartInfo (New-CmdInfo ($switches + ' "' + $Line + '"') $Cwd $Environment) "cmd.exe /c $Line" $TimeoutSeconds
+    if ($LogName) { Write-Text (Join-Path $script:Logs $LogName) ("> $Line`n" + $run.Text + "`n") }
+    return $run
+}
+
+function Invoke-PsFile([string]$File, [string[]]$Arguments, [string]$Cwd, [hashtable]$Environment, [string]$LogName) {
+    # One run of a .ps1 file in its own powershell.exe, started as a person starts it with -File, with
+    # the PATH and the environment of the cmd.exe cases (New-CmdInfo).
+    $line = '-NoProfile -ExecutionPolicy Bypass -File "' + $File + '"'
+    foreach ($argument in $Arguments) { $line += ' ' + $argument }
+    $run = Invoke-StartInfo (New-CmdInfo $line $Cwd $Environment (Join-Path $PSHOME 'powershell.exe')) "powershell.exe -File $File" 600
+    if ($LogName) { Write-Text (Join-Path $script:Logs $LogName) ("> powershell.exe $line`n" + $run.Text + "`n") }
+    return $run
 }
 
 function Start-CmdLine([string]$Line, [string]$Cwd, [hashtable]$Environment, [string]$OutFile) {
@@ -1380,11 +1396,13 @@ function New-CmdFixture {
     $base = Join-Path $script:Root 'cmd x (y)'
     $repo = Join-Path $base 'repo'
     New-FixtureRepo $repo
-    foreach ($relative in @('ops\env.cmd', 'ops\setup.cmd', 'ops\hooks\pre-commit', 'tools\cargo.cmd', 'tools\cargo.ps1', 'tools\lib\TokenNative.cs', 'tools\lib\tokens.ps1')) {
+    foreach ($relative in @('ops\env.cmd', 'ops\env.ps1', 'ops\setup.cmd', 'ops\build-app.cmd', 'ops\build-app.ps1', 'ops\hooks\pre-commit', 'tools\cargo.cmd', 'tools\cargo.ps1', 'tools\lib\TokenNative.cs', 'tools\lib\tokens.ps1')) {
         $target = Join-Path $repo $relative
         [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
         [IO.File]::Copy((Join-Path $script:Repo $relative), $target)
     }
+    # What ops\build-app.ps1 and ops\build-app.cmd copy into the app folder.
+    foreach ($folder in @('packs', 'templates')) { Copy-Tree (Join-Path $script:Repo $folder) (Join-Path $repo $folder) }
     Write-Text (Join-Path $repo '.gitignore') "target/`n"
     Write-Text (Join-Path $repo 'Cargo.toml') "[workspace]`nresolver = `"2`"`nmembers = [`"argdump`"]`n"
     Write-Text (Join-Path $repo 'argdump\Cargo.toml') "[package]`nname = `"argdump`"`nversion = `"0.1.0`"`nedition = `"2021`"`npublish = false`n"
@@ -1438,7 +1456,7 @@ function Test-CmdStatic {
     $source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'lib\TokenNative.cs'))
     $regions = [regex]::Matches($source, '(?s)#if HBS_CARGO_EXE(.*?)#endif')
     foreach ($region in $regions) { if ($region.Groups[1].Value -match '(?i)powershell|pwsh') { $hits += 'lib\TokenNative.cs (HBS_CARGO_EXE)' } }
-    Record 'cmd-scripts-name-no-powershell' ($names -ceq 'cargo.cmd,env.cmd,setup.cmd' -and $regions.Count -eq 2 -and $hits.Count -eq 0) "scripts: $names; helper regions: $($regions.Count); naming PowerShell: $($hits -join ', ')"
+    Record 'cmd-scripts-name-no-powershell' ($names -ceq 'build-app.cmd,cargo.cmd,env.cmd,setup.cmd' -and $regions.Count -eq 2 -and $hits.Count -eq 0) "scripts: $names; helper regions: $($regions.Count); naming PowerShell: $($hits -join ', ')"
 }
 
 function Test-EnvCmd($Fixture) {
@@ -1935,6 +1953,300 @@ function Test-TokenDirNonAscii($Fixture) {
     Record 'tokens-dir-same-on-both-sides-for-a-non-ascii-path' ([string]::Equals($ps, $expected, [StringComparison]::OrdinalIgnoreCase) -and [string]::Equals($cs, $expected, [StringComparison]::OrdinalIgnoreCase)) "ps1: $ps; helper: $cs"
 }
 
+# ---- app folder (ops\build-app.ps1, ops\build-app.cmd) --------------------------------------
+# The app folder both scripts lay out is compared with what the code finds there. Each name is read
+# from the line of product source that forms it (Get-CodeLayout), each executable comes with the bin
+# target that builds it (cargo metadata of this repository), and every executable name that
+# product source forms with with_file_name must be in the layout. So a name changed on either side,
+# or a new one in the code, fails here. The scripts run in the cmd.exe fixture with stand-in cargo,
+# rustup and rustc in the fixture profile; target\release\ holds a stand-in file for every bin
+# target, so nothing is compiled and nothing laid out is started.
+
+function Find-SourceName([string]$Relative, [string]$Pattern, [string]$What, $Problems) {
+    # The group 'name' of the one match of $Pattern in the repository file $Relative ('' when the
+    # pattern has no such group); $null, with a problem, when it matches no time or more than once.
+    $path = Join-Path $script:Repo $Relative
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        $Problems.Add("$Relative is not there, so $What is not read from it")
+        return $null
+    }
+    $found = [regex]::Matches([IO.File]::ReadAllText($path), $Pattern)
+    if ($found.Count -ne 1) {
+        $Problems.Add("$Relative forms $What $($found.Count) time(s) in the form this check reads, not once: change the layout of ops\build-app.ps1 and ops\build-app.cmd and this check with it")
+        return $null
+    }
+    if ($found[0].Groups['name'].Success) { return $found[0].Groups['name'].Value }
+    return ''
+}
+
+function Get-CodeLayout {
+    # What the code finds in the app folder: Entries (Name; Kind file or folder; From, the
+    # repository folder a folder is a copy of), Bins (bin target -> package, for every bin target of
+    # the workspace), Packs (the product pack place's name), PackIds (the product packs
+    # hbs-driver-std.exe reads below it), Swept (the executable names product source forms with
+    # with_file_name) and Problems.
+    $problems = New-Object 'Collections.Generic.List[string]'
+    $entries = New-Object 'Collections.Generic.List[object]'
+    $places = 'crates/hbs_files/src/places.rs'
+    $install = 'crates/hbs_cli/src/install.rs'
+    $inputs = 'crates/hbstudio/src/inputs.rs'
+
+    Push-Location -LiteralPath $script:Repo
+    try {
+        $json = @(Invoke-HbsCargo -Arguments @('metadata', '--no-deps', '--format-version', '1', '--locked') -LockDir (Get-HbsTokenDir $script:Repo) -Worktree $script:Repo -Capture) -join "`n"
+    } finally { Pop-Location }
+    $metadata = $json | ConvertFrom-Json
+    $bins = New-Object 'Collections.Generic.Dictionary[string,string]' -ArgumentList ([StringComparer]::Ordinal)
+    $appBins = @()
+    foreach ($package in @($metadata.packages)) {
+        foreach ($target in @($package.targets)) {
+            if (-not (@($target.kind) -ccontains 'bin')) { continue }
+            if ($bins.ContainsKey($target.name)) { $problems.Add("two packages build $($target.name).exe") } else { $bins[$target.name] = $package.name }
+            if ($package.name -ceq 'hbstudio') { $appBins += $target.name }
+        }
+    }
+    # The app: the one bin target of package hbstudio, whose path app_places and engine_path take.
+    if ($appBins.Count -eq 1) {
+        $entries.Add([pscustomobject]@{ Name = $appBins[0] + '.exe'; Kind = 'file'; From = '' })
+    } else {
+        $problems.Add("package hbstudio has $($appBins.Count) bin targets, not the one app")
+    }
+    $source = Find-SourceName 'crates/hbs_files/src/fixtures/mod.rs' 'pub fn product_place\(\) -> PathBuf \{\s*repository\(\)\.join\("(?<name>[^"]+)"\)\s*\}' 'the repository folder that is the product pack place (hbs_files::fixtures::product_place)' $problems
+    $named = @(
+        ,@($places, 'pub fn engine_path\(executable: &Path\) -> PathBuf \{\s*executable\.with_file_name\("(?<name>[^"]+)"\)\s*\}', 'file', '', 'the engine beside the app (hbs_files::engine_path)')
+        ,@($install, 'const SIM_HOST: &str = "(?<name>[^"]+)";', 'file', '', 'the simulator host beside hbs.exe (Install::sim_host)')
+        ,@($install, 'driver_std: executable\.with_file_name\("(?<name>[^"]+)"\)', 'file', '', 'the descriptor driver beside hbs.exe (Install::driver_std)')
+        ,@($inputs, 'knowledge_executable: engine\.path\(\)\.with_file_name\("(?<name>[^"]+)"\)', 'file', '', 'the knowledge server beside hbs.exe (AppInputs::conversation_places)')
+        ,@($inputs, 'operate_executable: engine\.path\(\)\.with_file_name\("(?<name>[^"]+)"\)', 'file', '', 'the operation server beside hbs.exe (AppInputs::conversation_places)')
+        ,@($places, 'pub const PRODUCT_PACKS: &str = "(?<name>[^"]+)";', 'folder', $source, 'the product pack place (hbs_files::PRODUCT_PACKS)')
+        ,@($install, 'templates: executable\.with_file_name\("(?<name>[^"]+)"\)', 'folder', 'templates', 'the templates beside hbs.exe (Install::templates)')
+    )
+    $packs = $null
+    foreach ($anchor in $named) {
+        $name = Find-SourceName $anchor[0] $anchor[1] $anchor[4] $problems
+        if ($null -eq $name) { continue }
+        $entries.Add([pscustomobject]@{ Name = $name; Kind = $anchor[2]; From = $anchor[3] })
+        if ($anchor[1].StartsWith('pub const PRODUCT_PACKS', [StringComparison]::Ordinal)) { $packs = $name }
+    }
+    # The places that use those names: hbs.exe, the app and hbs-driver-std.exe all look in the
+    # folder of their own executable.
+    $formed = @(
+        ,@($places, 'product_packs: executable\.with_file_name\(PRODUCT_PACKS\)', 'the product pack place beside the app (hbs_files::app_places)')
+        ,@('crates/hbs_workspace/src/folders.rs', 'engine: Arc::from\(hbs_files::engine_path\(executable\)\)', 'the engine of the app (hbs_workspace::app_places)')
+        ,@($install, 'use hbs_files::PRODUCT_PACKS;', 'the product pack place of hbs.exe, named by hbs_files')
+        ,@($install, 'packs: executable\.with_file_name\(PRODUCT_PACKS\)', 'the product pack place beside hbs.exe (Install::packs)')
+        ,@($install, 'sim_host: executable\.with_file_name\(SIM_HOST\)', 'the simulator host beside hbs.exe (Install::sim_host)')
+        ,@('crates/hbs_driver_std/src/load.rs', 'install\s*\.join\(hbs_files::PRODUCT_PACKS\)\s*\.join\(expected\.id\)', 'the product packs hbs-driver-std.exe reads beside itself')
+    )
+    foreach ($anchor in $formed) { [void](Find-SourceName $anchor[0] $anchor[1] $anchor[2] $problems) }
+    $table = Find-SourceName 'crates/hbs_files/src/product.rs' '(?s)pub const PRODUCT_PACK_TABLE: &\[ExpectedPack\] = &\[(?<name>.*?)\];' 'the product pack table (hbs_files::PRODUCT_PACK_TABLE)' $problems
+    $ids = @()
+    if ($null -ne $table) { $ids = @([regex]::Matches($table, 'id: "(?<id>[^"]+)"') | ForEach-Object { $_.Groups['id'].Value }) }
+    if ($ids.Count -eq 0) { $problems.Add('no product pack id read from hbs_files::PRODUCT_PACK_TABLE') }
+
+    # Every executable name product source forms with with_file_name (a literal, or a constant of
+    # the same file) is one the layout holds.
+    $exes = @($entries | Where-Object { $_.Kind -eq 'file' } | ForEach-Object { $_.Name })
+    $swept = New-Object 'Collections.Generic.List[string]'
+    foreach ($file in [IO.Directory]::GetFiles((Join-Path $script:Repo 'crates'), '*.rs', [IO.SearchOption]::AllDirectories)) {
+        $relative = $file.Substring($script:Repo.Length + 1).Replace('\', '/')
+        if ($relative -notmatch '^crates/[^/]+/src/') { continue }
+        $text = [IO.File]::ReadAllText($file)
+        foreach ($call in [regex]::Matches($text, 'with_file_name\(\s*(?:"(?<literal>[^"]*)"|(?<constant>[A-Z][A-Z0-9_]*))\s*\)')) {
+            $name = $call.Groups['literal'].Value
+            if ($call.Groups['constant'].Success) {
+                $name = ''
+                $value = [regex]::Match($text, '\bconst ' + $call.Groups['constant'].Value + ': &str = "(?<value>[^"]*)";')
+                if ($value.Success) { $name = $value.Groups['value'].Value }
+            }
+            if (-not $name.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $swept.Add("${relative}: $name")
+            if ([Array]::IndexOf([string[]]$exes, $name) -lt 0) { $problems.Add("$relative forms $name beside an executable, and the layout does not hold it") }
+        }
+    }
+    if ($swept.Count -eq 0) { $problems.Add('the sweep found no executable name formed with with_file_name') }
+    return [pscustomobject]@{ Entries = $entries.ToArray(); Bins = $bins; Packs = $packs; PackIds = $ids; Swept = $swept.ToArray(); Problems = $problems }
+}
+
+function Get-Listing([string]$Dir) {
+    # Every folder (with a trailing \) and every file (with its SHA-256) below $Dir, as paths
+    # relative to it, in ordinal order.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $items = New-Object 'Collections.Generic.List[string]'
+    try {
+        foreach ($folder in [IO.Directory]::GetDirectories($Dir, '*', [IO.SearchOption]::AllDirectories)) { $items.Add($folder.Substring($Dir.Length + 1) + '\') }
+        foreach ($file in [IO.Directory]::GetFiles($Dir, '*', [IO.SearchOption]::AllDirectories)) {
+            $items.Add($file.Substring($Dir.Length + 1) + ' ' + [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($file))).Replace('-', ''))
+        }
+    } finally { $sha.Dispose() }
+    $array = $items.ToArray()
+    [Array]::Sort($array, [StringComparer]::Ordinal)
+    return ,$array
+}
+
+function Get-OrdinalSet([string[]]$Items) {
+    $set = New-Object 'Collections.Generic.SortedSet[string]' -ArgumentList ([StringComparer]::Ordinal)
+    foreach ($item in $Items) { [void]$set.Add($item) }
+    return ,([string[]]@($set))
+}
+
+function Get-AppProblems([string]$App, $Layout, [string]$Release) {
+    # How the app folder $App differs from the layout the code finds: names, kinds, the built files
+    # and the copied folders.
+    if (-not (Test-Path -LiteralPath $App -PathType Container)) { return @('there is no target\app\') }
+    $problems = @()
+    $actual = [string[]]@([IO.Directory]::GetFileSystemEntries($App) | ForEach-Object { [IO.Path]::GetFileName($_) })
+    $expected = [string[]]@($Layout.Entries | ForEach-Object { $_.Name })
+    foreach ($name in $expected) { if ([Array]::IndexOf($actual, $name) -lt 0) { $problems += "it lacks $name" } }
+    foreach ($name in $actual) { if ([Array]::IndexOf($expected, $name) -lt 0) { $problems += "it holds $name, which the code does not find" } }
+    foreach ($entry in $Layout.Entries) {
+        $path = Join-Path $App $entry.Name
+        if ($entry.Kind -eq 'file') {
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+            $built = Join-Path $Release $entry.Name
+            if (-not (Test-Path -LiteralPath $built -PathType Leaf) -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) -cne [Convert]::ToBase64String([IO.File]::ReadAllBytes($built))) {
+                $problems += "$($entry.Name) is not the built target\release\$($entry.Name)"
+            }
+        } elseif (Test-Path -LiteralPath $path -PathType Container) {
+            if (-not $entry.From) { continue }
+            $got = Get-Listing $path
+            $want = Get-Listing (Join-Path $script:Repo $entry.From)
+            if (-not (Test-SameList $got $want)) {
+                $problems += "$($entry.Name)\ is not a copy of the repository's $($entry.From)\ ($($got.Count) entries, $($want.Count) wanted)"
+            }
+        } else {
+            $problems += "$($entry.Name) is not a folder"
+        }
+    }
+    foreach ($id in $Layout.PackIds) {
+        if (-not (Test-Path -LiteralPath (Join-Path $App "$($Layout.Packs)\$id\pack.toml") -PathType Leaf)) { $problems += "it lacks the product pack $($Layout.Packs)\$id\pack.toml" }
+    }
+    return $problems
+}
+
+function Get-BuildCallProblems($Calls, $Layout) {
+    # How the one cargo start differs from a release build of the bin targets that make the layout's
+    # executables, each with its package.
+    $Calls = @($Calls)
+    if ($Calls.Count -ne 1) { return @("cargo started $($Calls.Count) time(s), not once") }
+    $arguments = [string[]]@($Calls[0].Arguments)
+    $problems = @()
+    $head = @('build', '-j', [string]$HbsCargoJobs, '--release', '--locked')
+    if ($arguments.Count -lt $head.Count -or -not (Test-SameList ([string[]]$arguments[0..($head.Count - 1)]) $head)) { $problems += "cargo got $(Format-Items $arguments)" }
+    $packages = @(); $bins = @(); $other = @()
+    for ($k = $head.Count; $k -lt $arguments.Count; $k++) {
+        if ($arguments[$k] -ceq '-p' -and $k + 1 -lt $arguments.Count) { $packages += $arguments[$k + 1]; $k++ }
+        elseif ($arguments[$k] -ceq '--bin' -and $k + 1 -lt $arguments.Count) { $bins += $arguments[$k + 1]; $k++ }
+        else { $other += $arguments[$k] }
+    }
+    $wantBins = @(); $wantPackages = @()
+    foreach ($entry in @($Layout.Entries | Where-Object { $_.Kind -eq 'file' })) {
+        $bin = $entry.Name.Substring(0, $entry.Name.Length - 4)
+        if (-not $entry.Name.EndsWith('.exe', [StringComparison]::Ordinal) -or -not $Layout.Bins.ContainsKey($bin)) { $problems += "no bin target of the workspace builds $($entry.Name)"; continue }
+        $wantBins += $bin
+        $wantPackages += $Layout.Bins[$bin]
+    }
+    if (-not (Test-SameList (Get-OrdinalSet $bins) (Get-OrdinalSet $wantBins)) -or $bins.Count -ne (Get-OrdinalSet $bins).Count) { $problems += "cargo built the bins $(Format-Items $bins), not $(Format-Items (Get-OrdinalSet $wantBins))" }
+    if (-not (Test-SameList (Get-OrdinalSet $packages) (Get-OrdinalSet $wantPackages))) { $problems += "cargo built the packages $(Format-Items $packages), not $(Format-Items (Get-OrdinalSet $wantPackages))" }
+    if ($other.Count -gt 0) { $problems += "cargo got other arguments too: $(Format-Items $other)" }
+    return $problems
+}
+
+function Invoke-BuildApp([string]$Shell, $Fixture, [string[]]$Arguments, [hashtable]$Environment, [string]$LogName) {
+    # One run of ops\build-app.<Shell> of the fixture, from a folder below the tree's root: its exit
+    # code, its output, its last [build-app] line and (cmd) the calling session's folder after it.
+    $cwd = Join-Path $Fixture.Repo 'sub dir'
+    [void][IO.Directory]::CreateDirectory($cwd)
+    $after = $cwd
+    if ($Shell -eq 'ps1') {
+        $run = Invoke-PsFile (Join-Path $Fixture.Repo 'ops\build-app.ps1') $Arguments $cwd $Environment $LogName
+        $code = $run.Code
+    } else {
+        $line = '"' + (Join-Path $Fixture.Repo 'ops\build-app.cmd') + '"'
+        foreach ($argument in $Arguments) { $line += ' ' + $argument }
+        $run = Invoke-CmdLine ($line + ' & echo [exit=!errorlevel!] [cwd=!CD!]') $cwd $Environment $LogName -Delayed
+        $tail = [regex]::Match($run.Text, '(?m)^\[exit=(\d+)\] \[cwd=(.*?)\] *$')
+        $code = -1; $after = ''
+        if ($tail.Success) { $code = [int]$tail.Groups[1].Value; $after = $tail.Groups[2].Value }
+    }
+    $lines = @($run.Text -split "`n" | Where-Object { $_.StartsWith('[build-app] ', [StringComparison]::Ordinal) })
+    $last = ''
+    if ($lines.Count -gt 0) { $last = $lines[$lines.Count - 1].TrimEnd() }
+    return [pscustomobject]@{ Code = $code; Text = $run.Text; Last = $last; Cwd = $after }
+}
+
+function Test-BuildApp($Fixture) {
+    $layout = Get-CodeLayout
+    $shown = @($layout.Entries | ForEach-Object { if ($_.Kind -eq 'folder') { $_.Name + '\' } else { $_.Name } })
+    Record 'build-app-layout-read-from-the-code' ($layout.Problems.Count -eq 0) ("layout $(Format-Items $shown), product packs $(Format-Items $layout.PackIds), executable names swept $($layout.Swept.Count); " + ($layout.Problems -join ' | '))
+    if ($layout.Problems.Count -gt 0) { return }
+
+    $bin = $Fixture.Bin
+    $repo = $Fixture.Repo
+    $release = Join-Path $repo 'target\release'
+    $app = Join-Path $repo 'target\app'
+    foreach ($name in @($layout.Bins.Keys)) { Write-Text (Join-Path $release "$name.exe") "stand-in for $name.exe`n" }
+    $fakeProfile = @{ USERPROFILE = $Fixture.Profile }
+    $rustcOk = "when -vV`nout rustc 1.98.1 (48a229cea 2026-09-01)`nout host: x86_64-pc-windows-msvc`nout release: 1.98.1`n"
+    Set-Reply $bin 'rustup' "when override list`nout $repo    <TAB>$($script:Pinned)`n"
+    Set-Reply $bin 'rustc' $rustcOk
+    Set-Reply $bin 'cargo' "when *`nexit 0`n"
+    $outside = Join-Path $Fixture.Base 'outside the app'
+    $kept = Join-Path $outside 'keep.txt'
+    $okLine = '[build-app] OK: target\app\ is laid out; start target\app\hbstudio.exe'
+
+    $listings = @{}
+    foreach ($shell in @('ps1', 'cmd')) {
+        # A left-over app folder: a file, a folder that is no pack, and a junction to a folder outside
+        # it. The run removes them and nothing outside target\app\.
+        Write-Text (Join-Path $app 'left-over.txt') "x`n"
+        Write-Text (Join-Path $app "packs\gone\pack.toml") "x`n"
+        Write-Text $kept "keep`n"
+        [void](New-Item -ItemType Junction -Path (Join-Path $app 'link') -Target $outside)
+        Clear-Calls $bin
+        $run = Invoke-BuildApp $shell $Fixture @() $fakeProfile "build-app-$shell.log"
+        $problems = @(Get-AppProblems $app $layout $release) + @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $layout)
+        Record "build-app-$shell-lays-out-what-the-code-finds" ($run.Code -eq 0 -and $run.Last -ceq $okLine -and $problems.Count -eq 0) "exit $($run.Code); $($problems -join '; '); $($run.Text)"
+        Record "build-app-$shell-removes-only-inside-the-app-folder" ((Test-Path -LiteralPath $kept -PathType Leaf) -and -not (Test-Path -LiteralPath (Join-Path $app 'link'))) "kept outside: $(Test-Path -LiteralPath $kept); link left: $(Test-Path -LiteralPath (Join-Path $app 'link'))"
+        $listings[$shell] = Get-Listing $app
+        if ($shell -eq 'cmd') { Record 'build-app-cmd-keeps-the-callers-folder' ([string]::Equals($run.Cwd, (Join-Path $repo 'sub dir'), [StringComparison]::OrdinalIgnoreCase)) "folder after the call: $($run.Cwd)" }
+    }
+    $same = Test-SameList $listings['ps1'] $listings['cmd']
+    Record 'build-app-both-shells-lay-out-the-same-files' ($same -and $listings['ps1'].Count -gt 0) "ps1: $($listings['ps1'].Count) entries, cmd: $($listings['cmd'].Count) entries"
+
+    # The failures leave target\app\ as it was and say why.
+    # The last executable of the layout that a bin target builds (so the case runs also while the
+    # code names one that none builds, which the cases above report).
+    $missing = @($layout.Entries | Where-Object { $_.Kind -eq 'file' -and (Test-Path -LiteralPath (Join-Path $release $_.Name) -PathType Leaf) })[-1].Name
+    foreach ($shell in @('ps1', 'cmd')) {
+        $before = Get-Listing $app
+        Set-Reply $bin 'cargo' "when *`nexit 7`n"
+        Clear-Calls $bin
+        $run = Invoke-BuildApp $shell $Fixture @() $fakeProfile "build-app-$shell-build-fails.log"
+        Record "build-app-$shell-build-failure-leaves-the-folder" ($run.Code -eq 1 -and $run.Last -ceq "[build-app] FAILED: the build failed (tools\cargo.$shell exit 7); target\app\ was not changed." -and
+            @(Get-Calls $bin 'cargo').Count -eq 1 -and (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
+        Set-Reply $bin 'cargo' "when *`nexit 0`n"
+
+        $aside = Join-Path $Fixture.Base "$missing.aside"
+        [IO.File]::Move((Join-Path $release $missing), $aside)
+        try { $run = Invoke-BuildApp $shell $Fixture @() $fakeProfile "build-app-$shell-not-built.log" } finally { [IO.File]::Move($aside, (Join-Path $release $missing)) }
+        Record "build-app-$shell-missing-executable-leaves-the-folder" ($run.Code -eq 1 -and $run.Last -ceq "[build-app] FAILED: the build left no target\release\$missing; target\app\ was not changed." -and
+            (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
+
+        Set-Reply $bin 'rustc' "when -vV`nout rustc 1.98.1 (48a229cea 2026-09-01)`nout host: x86_64-pc-windows-gnu`nout release: 1.98.1`n"
+        Clear-Calls $bin
+        $run = Invoke-BuildApp $shell $Fixture @() $fakeProfile "build-app-$shell-refused.log"
+        Set-Reply $bin 'rustc' $rustcOk
+        Record "build-app-$shell-shell-check-refusal-builds-nothing" ($run.Code -eq 1 -and $run.Last.StartsWith('[build-app] REFUSED: ', [StringComparison]::Ordinal) -and $run.Last.EndsWith('; nothing was built.', [StringComparison]::Ordinal) -and
+            $run.Text -match 'Wrong toolchain \(release: 1\.98\.1 / host: x86_64-pc-windows-gnu\)' -and @(Get-Calls $bin 'cargo').Count -eq 0 -and (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
+
+        Clear-Calls $bin
+        $run = Invoke-BuildApp $shell $Fixture @('now') $fakeProfile "build-app-$shell-argument.log"
+        Record "build-app-$shell-takes-no-argument" ($run.Code -eq 2 -and $run.Last -ceq "[build-app] REFUSED: ops\build-app.$shell takes no argument." -and
+            @(Get-Calls $bin 'cargo').Count -eq 0 -and @(Get-Calls $bin 'rustc').Count -eq 0 -and (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
+    }
+}
+
 function Test-CmdEntry {
     $fixture = New-CmdFixture
     try {
@@ -1949,6 +2261,7 @@ function Test-CmdEntry {
         Test-CmdSharing $fixture
         Test-SetupCmd $fixture
         Test-TokenDirNonAscii $fixture
+        Test-BuildApp $fixture
         Test-CargoCmdReal $fixture
         $trapped = @(Get-ChildItem -LiteralPath (Join-Path $fixture.Trap 'calls') -ErrorAction SilentlyContinue)
         Record 'cmd-scripts-start-no-powershell' ($trapped.Count -eq 0) "started: $(@($trapped | ForEach-Object { $_.Name }) -join ', ')"

@@ -85,6 +85,7 @@ main `7e4c32e`(`7e4c32eb23e15645b1417bbe52b6c0e0c14ff222`) 기준이다. 이 저
 - 실제 에이전트의 로그인과 MCP 상속(ACC-6.1)
 - AI 조작의 실물 창(ACC-7.11)과 실제 에이전트 왕복(ACC-7.14)
 - cmd만 있는 PC의 `ops\setup.cmd apply`([setup.md](setup.md) 11절)
+- 앱 실행 폴더(`ops\build-app.ps1`, `ops\build-app.cmd`)에서 띄운 `target\app\hbstudio.exe`의 실물 창. 창 없이는 그 폴더의 `hbs.exe`로 시뮬레이션 실행과 팩 목록까지만 확인했다(꾸러미 APP-DIR)
 - GitHub에서 README가 그려지는 모양(M-README)
 - 각진 모서리와 토글 손잡이의 구분(J15)
 - 설명서 사진 다시 찍기(지금 사진은 둥근 모서리 때의 화면)
@@ -126,7 +127,8 @@ main `7e4c32e`(`7e4c32eb23e15645b1417bbe52b6c0e0c14ff222`) 기준이다. 이 저
 | 대화 닫기 검토 F4: 감독기 없는 시험 | 열림 | 같은 파일의 `answers_taken_are_written_without_the_tasks_next_turn`이 시험 스레드에서 막히는 읽기를 쓴다. 이 크레이트의 dev 의존에 감독기가 없다 |
 | invoke 길의 소스 훑기(gate에 없음) | 열림 | `tools/policy/layers.json`의 `api` 규칙에 그 훑기가 없다. [설계 16장](../design/16-stages-3-to-7.md)과 [hbs_cli.md](../interfaces/hbs_cli.md)가 할 일로 적고, [quality-rules.md](../architecture/quality-rules.md)의 HB-11 확인 칸이 "그 훑기는 gate에 없다"고 적는다 |
 | 계약 34c의 개발 중 허용 글 | 열림 | [conformance.md](../interfaces/conformance.md)의 34c 절은 다이제스트가 맞는 허용 기록만 말한다. 코드는 개발 중 허용을 받는다(`crates/hbs_cli/src/packs/command_test.rs`의 `development_folder` 갈래). 그 갈래를 적는 곳은 [hbs_machine_store.md](../interfaces/hbs_machine_store.md)뿐이다 |
-| 소스 빌드로 앱 실행 폴더(곁의 `hbs.exe`, `hbs-sim.exe`, 드라이버, `packs`)를 만드는 길 | 열림 | 그런 스크립트나 코드가 없다([실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절). 배치를 짓는 것은 시험 도움뿐이다. `Install::templates`(`crates/hbs_cli/src/install.rs`)를 부르는 제품 코드도 없다 |
+| 소스 빌드로 앱 실행 폴더(곁의 `hbs.exe`, `hbs-sim.exe`, 드라이버, `packs`)를 만드는 길 | 닫힘(꾸러미 APP-DIR) | `ops\build-app.ps1`과 `ops\build-app.cmd`가 제품 실행 파일 여섯을 release로 짓고 worktree의 `target\app\`에 코드가 찾는 배치대로 꾸린다([실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절). 배치가 코드와 어긋나면 `tools/test-gate.ps1`의 `build-app-*`가 실패한다. 실물 창(`target\app\hbstudio.exe`)은 소유자 확인이다 |
+| `Install::templates`를 부르는 제품 코드가 없음 | 열림 | `crates/hbs_cli/src/install.rs`의 `templates()`를 부르는 것은 시험(`crates/hbs_cli/tests/surface/stage_three.rs`)뿐이다. 앱 실행 폴더는 그 자리에 `templates\`를 꾸리지만(설명서 「적합성과 템플릿」의 설치 폴더) 제품 코드는 읽지 않는다 |
 
 **전체 검토 뒤**
 

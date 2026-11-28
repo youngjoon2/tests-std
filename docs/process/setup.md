@@ -156,6 +156,17 @@ tools\cargo.cmd clippy -p hbs_text --all-targets --all-features -- -D warnings
 tools\cargo.cmd clean
 ```
 
+**앱 실행 폴더.** 소스에서 지은 앱을 띄우려면 실행 파일들과 제품 팩을 한 폴더에 모아야 한다. 명령 하나가 한다(꾸러미 APP-DIR).
+
+```powershell
+.\ops\build-app.ps1
+```
+
+- 스크립트가 놓인 worktree를 짓는다. 그 뿌리에서 `env.ps1`의 확인을 거친 뒤 `tools\cargo.ps1 build --release --locked`로 제품 실행 파일 여섯을 짓고(빌드 자리 하나를 위의 규칙대로 잡는다), worktree의 `target\app\`에 `hbstudio.exe`, `hbs.exe`, `hbs-sim.exe`, `hbs-driver-std.exe`, `hbs_knowledge_mcp.exe`, `hbs_control_mcp.exe`, `packs\`, `templates\`를 꾸린다. 그다음 `target\app\hbstudio.exe`를 띄운다.
+- 돌릴 때마다 `target\app\`을 지우고 새로 꾸린다. 지우는 것은 그 폴더 안뿐이다. 빌드가 실패하면 폴더를 건드리지 않는다. 마지막 줄이 `[build-app] OK: …`, `[build-app] REFUSED: …`, `[build-app] FAILED: …` 가운데 하나이고, 종료 코드는 0, 1(인자를 주면 2)이다.
+- 배치와 넣지 않는 것(디버거 드라이버, 시험 전용 실행 파일)은 [실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절에 있다. 그 배치가 코드가 찾는 자리와 같은지는 `tools\test-gate.ps1`이 본다.
+- cmd.exe에서는 `ops\build-app.cmd`다(11절).
+
 ## 7. 꾸러미 worktree 만들기와 지우기
 
 주도 세션만 한다. `D:\hbstudio`에서, `.\ops\env.ps1`과 같은 호출 안에서 실행한다.
@@ -248,6 +259,7 @@ ops\setup.cmd apply
 | 필요조건 확인과 저장소가 할 수 있는 준비 | `ops\setup.cmd`, `ops\setup.cmd apply` |
 | 셸 준비 | `ops\env.cmd` |
 | 빌드, 시험, 실행, 정리 | `tools\cargo.cmd build`, `test`, `run`, `clean` 등. 빌드 자리는 PowerShell 쪽과 같은 둘이다 |
+| 앱 실행 폴더 `target\app\` | `ops\build-app.cmd`. `ops\build-app.ps1`과 같은 확인, 같은 빌드, 같은 배치다(6절). PowerShell을 부르지 않는다 |
 
 | 안 되는 것 | 이유 |
 |---|---|
@@ -266,6 +278,7 @@ ops\setup.cmd apply
 4. 저장소 뿌리에서 `ops\setup.cmd`를 부른다. 줄마다 `ok`, `missing`, `unchecked`, `info`와 할 일이 나온다. 아무것도 바꾸지 않는다(검사 파일은 `target\hbs-setup\` 아래에만 쓴다).
 5. `ops\setup.cmd apply`를 부른다. git 로컬 설정 넷, hook, 고정 툴체인과 rustfmt·clippy(`--no-self-update`. rustup이 툴체인을 내려받는다), 저장소 뿌리의 override를 한다. 이미 맞는 것은 건드리지 않는다. 끝에 다시 확인해 `[setup] READY`면 종료 코드 0이다.
 6. 저장소 안에서 `ops\env.cmd`를 부르고 `tools\cargo.cmd`로 빌드한다. 예: `tools\cargo.cmd test -p hbs_text --all-features`, `tools\cargo.cmd build --release -p hbstudio`.
+7. 앱을 띄우려면 `ops\build-app.cmd`로 앱 실행 폴더를 꾸리고 `target\app\hbstudio.exe`를 띄운다. 스크립트가 `ops\env.cmd`의 확인과 `tools\cargo.cmd build --release --locked`를 스스로 한다. `build --release -p hbstudio`만으로는 `hbstudio.exe` 하나만 생기고, 곁에 `hbs.exe`가 없으면 앱의 엔진 세션은 쓸 수 없다([실행 구조](../architecture/runtime.md#62-설치-배치와-찾는-규칙) 6.2절).
 
 - `ops\env.cmd`와 `ops\setup.cmd`는 rustup과 git의 답을 콘솔의 코드 페이지로 읽는다. `ops\env.ps1`, `ops\worktree.ps1`과 같다. 그래서 저장소의 경로에 ASCII가 아닌 글자가 있으면 override 확인과 hook 위치가 맞지 않을 수 있다(그때는 거부하거나 `missing`으로 찍는다). `tools\cargo.cmd`의 도우미와 `tools\lib\tokens.ps1`은 빌드 자리의 폴더를 UTF-8로 읽으므로 두 쪽이 같은 자리를 쓴다.
 - `.cmd` 파일은 ASCII이고 줄 끝이 CRLF다. 고칠 때 줄 끝을 바꾸지 않는다(gate의 형식 단계가 본다).
