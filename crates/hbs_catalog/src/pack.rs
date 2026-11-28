@@ -33,7 +33,7 @@ pub enum PackState {
     /// it (plan OD-46 (a)); since the contract change S3-CS the loader gives it to a pack of the
     /// product place whose id, version and pack digest are an entry of the table `hbs.exe` is
     /// built with (`hbs_files::PRODUCT_PACK_TABLE`, `hbs_files::product_state`): the shipped std
-    /// 0.7.0.
+    /// 0.7.1.
     Product,
     /// A pack in the product place that nothing verified. Not the state that needs no
     /// admission.

@@ -1,6 +1,6 @@
 # 코드 지도: IO 크레이트, 창 없는 실행 파일, 시험 도구, 데이터 폴더
 
-main `20eff48` 기준. 이 파일의 개수(파일 수, 줄 수)는 모두 그 커밋의 트리에서 센 것이다. 줄 수는 `.rs` 파일의 줄 수 합이다.
+main `20eff48` 기준. 이 파일의 개수(파일 수, 줄 수)는 모두 그 커밋의 트리에서 센 것이다. 줄 수는 `.rs` 파일의 줄 수 합이다. 예외는 [packs/std](#packsstd) 절의 `pack.toml` 행과 개정의 선례다: main `1b556ee`(꾸러미 LIC가 std를 0.7.1로 올렸다)의 트리로 맞췄다.
 
 이 파일은 IO 계층 열둘, 창 없는 실행 파일 다섯, 개발 전용 `hbs_testkit`, 그리고 시험과 실행이 읽는 데이터 폴더 넷(`packs/`, `templates/`, `conformance/`, `fixtures/`)이 코드의 어느 파일에 있는지를 적는다. 지켜야 할 것(경로, 계층, DR-1~DR-8, I1~I15)은 [overview.md](../overview.md), 크레이트의 책임은 [설계 11장](../../design/11-modules.md), 계약 목록은 [interfaces.md](../interfaces.md)에 있다. 여기서는 되풀이하지 않고 가리킨다.
 
@@ -1045,7 +1045,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 
 | 파일 | 내용 |
 |---|---|
-| `pack.toml` | 매니페스트: `id = "std"`, `version = "0.7.0"`, `host_api`, `files` 목록(여덟), `[[type]]` 여섯 |
+| `pack.toml` | 매니페스트: `id = "std"`, `version = "0.7.1"`, `host_api`, `license = "MIT OR Apache-2.0"`([ADR 0048](../../adr/0048-license-mit-or-apache-2.0.md)), `files` 목록(여덟), `[[type]]` 여섯. 0.7.1이 바꾼 것은 이 파일의 `version`과 `license`뿐이고, 아래 타입 파일 여섯(그 쌍둥이 포함)과 `csv-map.toml`은 0.7.0의 바이트다 |
 | `csv-map.toml` | 테스트 CSV 형식의 명령 대응 표(`version = 1`, `[[command]]`). 형식은 [scenario-csv.md](../../interfaces/scenario-csv.md) |
 | `types/supply.type.toml` | `supply@1`(전원)과 그 쌍둥이 |
 | `types/relay.type.toml` | `relay@1` |
@@ -1055,7 +1055,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 | `types/raw.type.toml` | `raw@1` |
 
 - **읽는 곳.** 제품: `hbs_files::load_registry`(제품 자리의 팩마다 `hbs_files::product_state`로 상태를 매긴다), 그 위의 `hbs.exe`와 앱. 시험: `hbs_catalog`의 fixture(`TEXT_STD_SUPPLY` 같은 바이트), `hbs_files`의 `tests/std_pack_files`, `tests/product_check`, `tests/registry_load`, `hbs_driver_std`의 시험.
-- **고칠 때.** 한 바이트라도 바꾸면 팩 다이제스트가 바뀐다. 그래서 `hbs_files`의 `PRODUCT_PACK_TABLE`(`src/product.rs`), 지금 std의 손 다이제스트 `fixtures/s7/csv/std.digests`, 그 다이제스트를 인용하는 기록과 대화록이 함께 바뀐다(`fixtures/s2/digests/`의 `std.txt`와 `registry.txt`는 얼린 std 0.3.0을 인용하는 2·3단계 기준이다, [fixtures/README.md](../../../fixtures/README.md)). 개정의 선례는 [hbs_catalog.md](../../interfaces/hbs_catalog.md) 17.4~17.6절이고 재발행의 방법은 [fixtures/README.md](../../../fixtures/README.md)의 2단계 절 "규칙에 덧붙임" 7이다. 계약 변경 꾸러미의 일이다.
+- **고칠 때.** 한 바이트라도 바꾸면 팩 다이제스트가 바뀐다. 그래서 `hbs_files`의 `PRODUCT_PACK_TABLE`(`src/product.rs`), 지금 std의 손 다이제스트 `fixtures/s7/csv/std.digests`, 그 다이제스트를 인용하는 기록과 대화록이 함께 바뀐다(`fixtures/s2/digests/`의 `std.txt`와 `registry.txt`는 얼린 std 0.3.0을 인용하는 2·3단계 기준이다, [fixtures/README.md](../../../fixtures/README.md)). 개정의 선례는 [hbs_catalog.md](../../interfaces/hbs_catalog.md) 17.4~17.7절이고 재발행의 방법은 [fixtures/README.md](../../../fixtures/README.md)의 2단계 절 "규칙에 덧붙임" 7이다. 계약 변경 꾸러미의 일이다.
 - 옛 std의 얼린 사본이 둘 있다: `fixtures/s1/types/supply.type.toml`(1단계 바이트)과 `fixtures/s4/frozen-product/packs/std/`(`hbs_files::fixtures::frozen_product_place()`).
 
 ### templates
