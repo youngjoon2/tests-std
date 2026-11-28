@@ -1,24 +1,35 @@
 //! The way from the conversation's channel to the model (contract 59, 6.3, 6.4): the [`Link`]
-//! the peer fills when it has made the channel, and the background task that owns the channel
+//! the peer fills when it has made the channel, and the background task that drives the channel
 //! once the model has it.
 //!
-//! The task reads the channel's events and hands them to the model in their order, and writes
-//! the model's answers in theirs. `Channel::reply` returns once its line is in the pipe, which
-//! waits while the server does not read; so it is never called on the foreground. While an
-//! answer waits, the task reads no event: the events wait in the channel (its bound) and the
-//! server's lines in the pipe, so the answers that wait are bounded by the events already
-//! handed over. A waiting answer ends when its line is written or when the pipe ends (the
-//! server ends with the agent the conversation's close ends); the close the model asks for
-//! comes after it (`Channel::close` takes the channel, which the answer borrows).
+//! The task hands the channel's events to the model in their order, and the model's answers to
+//! the channel's thread in theirs. `Channel::reply` returns once its line is in the pipe, which
+//! waits while the server does not read; so it is never called on the foreground, and not on an
+//! executor's thread either: a thread of the channel holds it, writes the answers one after
+//! another, and between its writes gives the task the future of the channel's next event. While
+//! an answer waits, no event is read: the events wait in the channel (its bound) and the server's
+//! lines in the pipe, so the answers that wait are bounded by the events already handed over.
+//! The task itself never waits on the pipe; it takes the model's commands at all times.
+//!
+//! The model's close (the link's end, or its last answer `Command::Close`) does not wait for the
+//! server (contract 59, 5 and 10): when an answer the task handed over is not written yet, the
+//! task closes the channel with its closer, which ends the answer that waits at once (its line is
+//! not written whole) and every answer after it, the last one too. When every answer is written,
+//! the last answer is written only when the pipe takes it at once
+//! (`Channel::reply_without_waiting`). Then the thread closes the channel (its `close` joins the
+//! channel's reader, which the close has stopped) and ends, and the task with it.
 
 use crate::HostMessage;
 use futures::{
     FutureExt, SinkExt, StreamExt,
     channel::{mpsc, oneshot},
-    future,
+    future::{self, BoxFuture, Fuse, FusedFuture},
 };
-use hbs_control_mcp::host::{Channel, ChannelEnd, ChannelError, ChannelEvent};
+use hbs_control_mcp::host::{Channel, ChannelEnd, ChannelError, ChannelEvent, Closer};
 use hbs_wire::operate::{Outcome, RequestId};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
 
 /// The events the task hands over at most before the model has taken them.
 pub(crate) const DELIVERIES: usize = 16;
@@ -69,6 +80,14 @@ pub(crate) enum Command {
         id: RequestId,
         outcome: Outcome,
     },
+    /// The conversation's close: answer the request `id` of card `card` with `outcome` as the
+    /// channel's last line, then close the channel (the model drops the link after it). The
+    /// answer is written when every answer before it is written and the pipe takes it at once.
+    Close {
+        card: u64,
+        id: RequestId,
+        outcome: Outcome,
+    },
 }
 
 /// What the task hands to the model.
@@ -81,52 +100,267 @@ pub(crate) enum Delivery {
     NotAnswered { card: u64, error: ChannelError },
 }
 
-/// Owns `channel` until `commands` ends: hands its events to `deliveries` and writes the answers.
-/// Then it closes the channel; a failed close is the channel's end.
-pub(crate) async fn drive(
+/// One answer for the channel.
+struct Answer {
+    card: u64,
+    id: RequestId,
+    outcome: Outcome,
+}
+
+/// The future of the channel's next event (`Channel::next_event`).
+type NextEvent = BoxFuture<'static, Result<ChannelEvent, ChannelError>>;
+
+/// What the task asks of the channel's thread, in its order.
+enum Order {
+    /// Write this answer (`Channel::reply`: it waits while the server does not read).
+    Reply(Answer),
+    /// Write the conversation's last answer without waiting (`Channel::reply_without_waiting`).
+    Last(Answer),
+    /// Give the future of the channel's next event.
+    NextEvent(oneshot::Sender<NextEvent>),
+}
+
+/// What the channel's thread tells the task.
+enum Report {
+    /// The answer of card `card` was not written for another cause than the channel's end.
+    NotAnswered { card: u64, error: ChannelError },
+    /// The channel's close failed.
+    CloseFailed(ChannelError),
+}
+
+/// The task's way to the channel's thread.
+struct Holder {
+    orders: std::sync::mpsc::Sender<Order>,
+    /// The answers the task ordered (`Order::Reply`).
+    ordered: u64,
+    /// The answers the thread has written or failed to write.
+    written: Arc<AtomicU64>,
+}
+
+impl Holder {
+    /// Starts the thread that holds `channel`: it writes the answers it is given one after
+    /// another, gives the futures of the events between its writes, and when the orders end it
+    /// closes the channel and ends (dropping `reports`). When the thread cannot be made, the
+    /// channel goes with it (it is closed as it is dropped) and the error is the system's.
+    fn start(channel: Channel, reports: mpsc::UnboundedSender<Report>) -> std::io::Result<Holder> {
+        let (orders, taken) = std::sync::mpsc::channel();
+        let written = Arc::new(AtomicU64::new(0));
+        let counted = Arc::clone(&written);
+        thread::Builder::new()
+            .name("hbs_assist operation channel".to_owned())
+            .spawn(move || hold(channel, &taken, &reports, &counted))?;
+        Ok(Holder {
+            orders,
+            ordered: 0,
+            written,
+        })
+    }
+
+    /// Hands an order to the thread. A thread that has ended (its reports have ended or end
+    /// soon) takes none: the task learns it from the reports.
+    fn order(&mut self, order: Order) {
+        if matches!(order, Order::Reply(_)) {
+            self.ordered += 1;
+        }
+        let _ = self.orders.send(order);
+    }
+
+    /// Whether an answer the task ordered is not written yet: it is being written, perhaps
+    /// waiting for the server, or waits behind one.
+    fn writing(&self) -> bool {
+        self.written.load(Ordering::Acquire) < self.ordered
+    }
+}
+
+/// The channel's thread: the orders in their order, then the channel's close.
+fn hold(
     mut channel: Channel,
-    mut commands: mpsc::UnboundedReceiver<Command>,
-    mut deliveries: mpsc::Sender<Delivery>,
+    orders: &std::sync::mpsc::Receiver<Order>,
+    reports: &mpsc::UnboundedSender<Report>,
+    written: &AtomicU64,
 ) {
-    let mut ended = false;
-    loop {
-        // A future for each turn of the loop: the one polled last is the one the channel wakes.
-        let event = if ended {
-            future::pending().boxed()
-        } else {
-            channel.next_event()
+    for order in orders {
+        let (card, result) = match order {
+            Order::Reply(answer) => {
+                let result = channel.reply(&answer.id, &answer.outcome);
+                written.fetch_add(1, Ordering::Release);
+                (answer.card, result)
+            }
+            Order::Last(answer) => (
+                answer.card,
+                channel.reply_without_waiting(&answer.id, &answer.outcome),
+            ),
+            Order::NextEvent(give) => {
+                // A task that went takes no future.
+                let _ = give.send(channel.next_event());
+                continue;
+            }
         };
-        futures::select_biased! {
-            command = commands.next() => match command {
-                Some(Command::Reply { card, id, outcome }) => match channel.reply(&id, &outcome) {
-                    // The channel's end is its state, which the model has from the events.
-                    Ok(()) | Err(ChannelError::Ended(_)) => {}
-                    Err(error) => {
-                        if deliveries.send(Delivery::NotAnswered { card, error }).await.is_err() {
-                            break;
-                        }
-                    }
-                },
-                None => break,
-            },
-            event = event.fuse() => match event {
-                Ok(event) => {
-                    ended = matches!(event, ChannelEvent::Ended(_));
-                    if deliveries.send(Delivery::Event(event)).await.is_err() {
-                        break;
-                    }
-                }
-                Err(_) => ended = true,
-            },
+        match result {
+            // The channel's end is its state, which the model has from the events.
+            Ok(()) | Err(ChannelError::Ended(_)) => {}
+            Err(error) => {
+                // A task that went has no one to tell.
+                let _ = reports.unbounded_send(Report::NotAnswered { card, error });
+            }
         }
     }
     if let Err(error) = channel.close() {
-        let end = ChannelEnd::Io(system_text(&error));
-        // A model that went has no one to tell.
-        let _ = deliveries
-            .send(Delivery::Event(ChannelEvent::Ended(end)))
-            .await;
+        let _ = reports.unbounded_send(Report::CloseFailed(error));
     }
+}
+
+/// Closes the channel when the task goes, also when the task is dropped while an answer waits
+/// (the executor dropped it): that answer then ends and the thread closes the channel. After
+/// the thread's own close it closes nothing more.
+struct Closing(Closer);
+
+impl Drop for Closing {
+    fn drop(&mut self) {
+        // The channel is closed for its answers and events whatever the stop's call gives;
+        // there is no one to tell.
+        let _ = self.0.close();
+    }
+}
+
+/// Drives `channel` until the model's close: hands its events to `deliveries` and the answers
+/// to the channel's thread. Then the thread closes the channel and the task ends with it; a
+/// failed close is the channel's end.
+pub(crate) async fn drive(
+    channel: Channel,
+    mut commands: mpsc::UnboundedReceiver<Command>,
+    mut deliveries: mpsc::Sender<Delivery>,
+) {
+    let closing = Closing(channel.closer());
+    let (told, mut reports) = mpsc::unbounded();
+    let mut holder = match Holder::start(channel, told) {
+        Ok(holder) => Some(holder),
+        // The thread was not made; the channel went with it and is closed. The system's
+        // failure is told by its spelling, as `system_text` tells what the channel says.
+        Err(error) => {
+            let end = ChannelEnd::Io(format!("{error:?}"));
+            let _ = deliveries
+                .send(Delivery::Event(ChannelEvent::Ended(end)))
+                .await;
+            return;
+        }
+    };
+    // The future of the next event, once the thread has given it, and the ask for it.
+    let mut event: Option<NextEvent> = None;
+    let mut asked: Fuse<oneshot::Receiver<NextEvent>> = Fuse::terminated();
+    let mut ended = false;
+    loop {
+        if let Some(holder) = holder.as_mut()
+            && !ended
+            && event.is_none()
+            && asked.is_terminated()
+        {
+            let (give, given) = oneshot::channel();
+            holder.order(Order::NextEvent(give));
+            asked = given.fuse();
+        }
+        let next = match event.as_mut() {
+            Some(next) => next.left_future(),
+            None => future::pending().right_future(),
+        };
+        let command = if holder.is_some() {
+            commands.next().left_future()
+        } else {
+            future::pending().right_future()
+        };
+        let mut close = None;
+        futures::select_biased! {
+            report = reports.next() => match report {
+                Some(Report::NotAnswered { card, error }) => {
+                    if deliveries.send(Delivery::NotAnswered { card, error }).await.is_err() {
+                        // The model went: it has no one to answer.
+                        close = Some(None);
+                    }
+                }
+                Some(Report::CloseFailed(error)) => {
+                    let end = ChannelEnd::Io(system_text(&error));
+                    // A model that went has no one to tell.
+                    let _ = deliveries.send(Delivery::Event(ChannelEvent::Ended(end))).await;
+                }
+                // The thread has ended: after the close, or stopped by a panic before it. Then
+                // the channel went with it, and its drop closed it: the app closed the channel
+                // (the panic's message is the panic hook's to write).
+                None => {
+                    if holder.is_some() {
+                        let end = ChannelEvent::Ended(ChannelEnd::Closed);
+                        let _ = deliveries.send(Delivery::Event(end)).await;
+                    }
+                    break;
+                }
+            },
+            command = command.fuse() => match command {
+                // An ended channel writes no answer.
+                Some(Command::Reply { .. }) if ended => {}
+                Some(Command::Reply { card, id, outcome }) => {
+                    if let Some(holder) = holder.as_mut() {
+                        holder.order(Order::Reply(Answer { card, id, outcome }));
+                    }
+                }
+                Some(Command::Close { card, id, outcome }) => {
+                    close = Some(Some(Answer { card, id, outcome }));
+                }
+                None => close = Some(None),
+            },
+            given = asked => {
+                // A thread that went gives none: its reports end.
+                if let Ok(next) = given
+                    && holder.is_some()
+                {
+                    event = Some(next);
+                }
+            },
+            got = next.fuse() => {
+                event = None;
+                match got {
+                    Ok(got) => {
+                        ended = matches!(got, ChannelEvent::Ended(_));
+                        if deliveries.send(Delivery::Event(got)).await.is_err() {
+                            // The model went: it has no one to answer.
+                            close = Some(None);
+                        }
+                    }
+                    Err(_) => ended = true,
+                }
+            },
+        }
+        if let Some(last) = close
+            && let Some(holder) = holder.take()
+        {
+            // No event is handed over after the model's close.
+            event = None;
+            asked = Fuse::terminated();
+            if let Err(error) = close_with(holder, last, &closing.0) {
+                let end = ChannelEnd::Io(system_text(&error));
+                let _ = deliveries
+                    .send(Delivery::Event(ChannelEvent::Ended(end)))
+                    .await;
+            }
+        }
+    }
+}
+
+/// The model's close, with its last answer when it gave one, without waiting for the server:
+/// when an answer is not written yet the closer closes the channel (the answer that waits ends,
+/// no answer after it is written); else the last answer goes as the channel's last line, one
+/// the pipe takes at once or not at all. The orders end: the thread closes the channel. `Err`
+/// when the closer's stop could not be told (the system's text).
+fn close_with(
+    mut holder: Holder,
+    last: Option<Answer>,
+    closer: &Closer,
+) -> Result<(), ChannelError> {
+    if holder.writing() {
+        return closer.close();
+    }
+    if let Some(answer) = last {
+        holder.order(Order::Last(answer));
+    }
+    Ok(())
 }
 
 /// The words of a channel error for the screen (`ux.md` 1, the system's text): the system's
@@ -139,3 +373,6 @@ pub(crate) fn system_text(error: &ChannelError) -> String {
         ChannelError::Unwritable(cause) => format!("{cause:?}"),
     }
 }
+
+#[cfg(test)]
+mod tests;

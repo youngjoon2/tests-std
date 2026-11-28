@@ -1,0 +1,334 @@
+//! The channel's task with a real channel (`hbs_control_mcp::host::Channel`) whose pipe client is
+//! the test (contract 59, 5 and 10; AIC-CLOSE): the model's close does not wait for the server.
+//! The test plays the model's part on the task's commands and deliveries, and the server's on
+//! the pipe: it greets with the channel's own secret and then reads only what a case says.
+//!
+//! An answer longer than the pipe's buffer is one whose write waits for the guest: the guest
+//! takes its first byte (so the write has begun) and no more, and the rest does not fit the
+//! buffer.
+//!
+//! A read that waits for the app runs on a thread of its own and the test awaits it, as it
+//! awaits the task: what does not come fails the test at the scheduler's limit for a parked
+//! test instead of holding the test's thread.
+
+use super::*;
+use gpui::TestAppContext;
+use hbs_wire::operate::{ChannelReply, Refusal, Ticket, decode_reply_line};
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
+
+const LOOK: &str = include_str!("../../../../../fixtures/s10/control/look.operate");
+const CHANNEL_CLOSED: &str =
+    include_str!("../../../../../fixtures/s10/control/channel-closed.operate");
+const BUSY: &str = include_str!("../../../../../fixtures/s10/control/busy.operate");
+/// The hand ticket's secret, which the references' greetings carry.
+const REFERENCE_SECRET: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+/// The reference's lines after `head`, in order.
+fn lines(reference: &'static str, head: &str) -> Vec<&'static str> {
+    reference
+        .lines()
+        .filter_map(|line| line.strip_prefix(head))
+        .collect()
+}
+
+/// The request and the outcome of a reference's answer line.
+fn answer_of(line: &str) -> (RequestId, Outcome) {
+    match decode_reply_line(line.as_bytes()) {
+        Ok(ChannelReply::Answered { id, outcome }) => (id, outcome),
+        other => panic!("not an answer: {other:?}"),
+    }
+}
+
+/// The look's answer (`look.operate`, `op:2`) with a document name of 200 KB: its line is longer
+/// than the pipe's 64 KB buffer.
+fn long_answer() -> (RequestId, Outcome) {
+    let long =
+        lines(LOOK, "p< ")[1].replace("welcome.hbt", &format!("{}.hbt", "x".repeat(200 * 1024)));
+    answer_of(&long)
+}
+
+/// The pipe's client: the test in the server's place.
+struct Guest {
+    file: File,
+    pending: Vec<u8>,
+}
+
+impl Guest {
+    /// Joins the channel's pipe and greets with the reference's greeting (the channel's secret),
+    /// then reads the channel's answer.
+    fn greeted(ticket: &Ticket) -> Guest {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&ticket.pipe)
+            .unwrap_or_else(|error| panic!("{}: {error}", ticket.pipe));
+        let mut guest = Guest {
+            file,
+            pending: Vec::new(),
+        };
+        let greeting = lines(LOOK, "p> ")[0].replace(REFERENCE_SECRET, &ticket.secret);
+        guest
+            .file
+            .write_all(format!("{greeting}\n").as_bytes())
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(guest.line().as_deref(), Some(lines(LOOK, "p< ")[0]));
+        guest
+    }
+
+    /// The next line the app wrote, without its LF; `None` at the end of the pipe.
+    fn line(&mut self) -> Option<String> {
+        loop {
+            if let Some(at) = self.pending.iter().position(|byte| *byte == b'\n') {
+                let rest = self.pending.split_off(at + 1);
+                let mut line = std::mem::replace(&mut self.pending, rest);
+                line.pop();
+                return Some(String::from_utf8(line).unwrap_or_else(|error| panic!("{error}")));
+            }
+            let mut chunk = [0_u8; 64 * 1024];
+            match self.file.read(&mut chunk) {
+                Ok(0) => {
+                    assert!(self.pending.is_empty(), "bytes without an LF at the end");
+                    return None;
+                }
+                Ok(count) => self.pending.extend_from_slice(&chunk[..count]),
+                Err(error) => panic!("reading the pipe failed: {error}"),
+            }
+        }
+    }
+
+    /// Waits for one byte the app writes and takes it.
+    async fn take_byte(&mut self) -> u8 {
+        assert!(self.pending.is_empty(), "bytes read before");
+        let mut file = self.reader();
+        off_thread(move || {
+            let mut byte = [0_u8; 1];
+            file.read_exact(&mut byte)
+                .unwrap_or_else(|error| panic!("reading the pipe failed: {error}"));
+            byte[0]
+        })
+        .await
+    }
+
+    /// The bytes left up to the pipe's end.
+    async fn rest(&mut self) -> Vec<u8> {
+        let mut rest = std::mem::take(&mut self.pending);
+        let mut file = self.reader();
+        let more = off_thread(move || {
+            let mut more = Vec::new();
+            file.read_to_end(&mut more)
+                .unwrap_or_else(|error| panic!("reading the pipe failed: {error}"));
+            more
+        })
+        .await;
+        rest.extend(more);
+        rest
+    }
+
+    /// Another handle of the guest's end, for a read on another thread.
+    fn reader(&self) -> File {
+        self.file
+            .try_clone()
+            .unwrap_or_else(|error| panic!("{error}"))
+    }
+}
+
+/// Runs `read` on a thread of its own and awaits what it gives.
+async fn off_thread<T: Send + 'static>(read: impl FnOnce() -> T + Send + 'static) -> T {
+    let (done, read_out) = oneshot::channel();
+    thread::spawn(move || {
+        // The test has gone when no one awaits the read.
+        let _ = done.send(read());
+    });
+    read_out.await.expect("the read's thread panicked")
+}
+
+/// The task over a channel whose guest has greeted, and the model's ends of it.
+struct Started {
+    guest: Guest,
+    commands: Option<mpsc::UnboundedSender<Command>>,
+    deliveries: mpsc::Receiver<Delivery>,
+    task: gpui::Task<()>,
+}
+
+impl Started {
+    /// The task over a new channel, once it has handed over the greeting's event.
+    async fn new(cx: &mut TestAppContext) -> Started {
+        cx.executor().allow_parking();
+        let (channel, ticket) = Channel::open().unwrap_or_else(|error| panic!("{error}"));
+        let guest = Guest::greeted(&ticket);
+        let (commands, orders) = mpsc::unbounded();
+        let (deliveries, mut delivered) = mpsc::channel(DELIVERIES);
+        let task = cx.executor().spawn(drive(channel, orders, deliveries));
+        let greeting = delivered.next().await;
+        assert!(
+            matches!(
+                greeting,
+                Some(Delivery::Event(ChannelEvent::Connected { .. }))
+            ),
+            "{greeting:?}"
+        );
+        Started {
+            guest,
+            commands: Some(commands),
+            deliveries: delivered,
+            task,
+        }
+    }
+
+    fn send(&mut self, command: Command) {
+        self.commands
+            .as_ref()
+            .unwrap_or_else(|| panic!("the link was dropped"))
+            .unbounded_send(command)
+            .unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    /// An answer longer than the pipe's buffer, whose write has begun and waits for the guest.
+    async fn long_answer_waits(&mut self, cx: &mut TestAppContext) {
+        let (id, outcome) = long_answer();
+        self.send(Command::Reply {
+            card: 1,
+            id,
+            outcome,
+        });
+        // The task hands the answer to its thread, which writes it.
+        cx.run_until_parked();
+        assert_eq!(self.guest.take_byte().await, b'{');
+    }
+
+    /// What the task delivered after the greeting's event, once it has ended: nothing (no
+    /// answer was told as not written, no event after the model's close, and the channel's end
+    /// is the model's own close).
+    fn delivered_the_greeting_only(&mut self) {
+        let mut delivered = Vec::new();
+        while let Ok(delivery) = self.deliveries.try_recv() {
+            delivered.push(delivery);
+        }
+        assert!(delivered.is_empty(), "{delivered:?}");
+    }
+}
+
+/// AC 4 (the model drops the link): an answer the server does not read is being written, and
+/// the model drops the link. The task ends (its future completes) without the guest reading on
+/// or closing its end, and the guest then reads the pipe's end without the answer's whole line.
+/// Catches a close that waits for the answer (the task would not end while the guest does not
+/// read), and an answer written whole after the close.
+#[gpui::test]
+async fn a_dropped_link_does_not_wait_for_an_answer_the_server_does_not_read(
+    cx: &mut TestAppContext,
+) {
+    let mut started = Started::new(cx).await;
+    started.long_answer_waits(cx).await;
+    drop(started.commands.take());
+    (&mut started.task).await;
+    let rest = started.guest.rest().await;
+    assert!(
+        !rest.contains(&b'\n'),
+        "a whole line after the close ({} bytes)",
+        rest.len()
+    );
+    started.delivered_the_greeting_only();
+}
+
+/// Answers the task has taken are written by the channel's thread without another turn of the
+/// task: the two answers of `busy.operate` handed over in one turn reach the guest in their
+/// order while the test's thread runs no task (its reads wait on this thread). Catches answers
+/// that wait for the task to take the channel back between them: the second would wait for a
+/// turn the test does not give, and the test would not end (this crate's tests have no case
+/// limit; the gate's run would not end either).
+#[gpui::test]
+async fn answers_taken_are_written_without_the_tasks_next_turn(cx: &mut TestAppContext) {
+    let mut started = Started::new(cx).await;
+    let answered = lines(BUSY, "p< ");
+    for (line, card) in [(answered[1], 2), (answered[2], 1)] {
+        let (id, outcome) = answer_of(line);
+        started.send(Command::Reply { card, id, outcome });
+    }
+    cx.run_until_parked();
+    assert_eq!(started.guest.line().as_deref(), Some(answered[1]));
+    assert_eq!(started.guest.line().as_deref(), Some(answered[2]));
+    drop(started.commands.take());
+    (&mut started.task).await;
+    assert_eq!(started.guest.line(), None);
+    started.delivered_the_greeting_only();
+}
+
+/// The conversation's close with its last answer while no answer is being written (contract
+/// 59, 5; `channel-closed.operate`): the pipe takes the answer at once, so the guest, which has
+/// read nothing since the greeting, finds the reference's answer line, then the pipe's end; the
+/// task ends. Catches a close that drops its last answer (as a close before it would) and one
+/// that leaves the pipe open.
+#[gpui::test]
+async fn the_close_writes_its_last_answer_when_the_pipe_takes_it(cx: &mut TestAppContext) {
+    let mut started = Started::new(cx).await;
+    let answered = lines(CHANNEL_CLOSED, "p< ")[1];
+    let (id, outcome) = answer_of(answered);
+    assert!(matches!(
+        outcome,
+        Outcome::Refused {
+            card: 1,
+            by: Refusal::ConversationClosed
+        }
+    ));
+    started.send(Command::Close {
+        card: 1,
+        id,
+        outcome,
+    });
+    drop(started.commands.take());
+    (&mut started.task).await;
+    assert_eq!(started.guest.line().as_deref(), Some(answered));
+    assert_eq!(started.guest.line(), None);
+    started.delivered_the_greeting_only();
+}
+
+/// The conversation's close with its last answer while an answer the server does not read is
+/// being written: that answer ends, the last answer is not written after it, and the task ends;
+/// the guest reads no whole line, then the pipe's end. Catches a close that waits for the
+/// answer before its last one (the task does not end), and a last answer that reaches the pipe
+/// after the cut line, by the task or the channel (the server would read one line of neither).
+#[gpui::test]
+async fn the_last_answer_is_not_written_after_an_answer_the_close_ended(cx: &mut TestAppContext) {
+    let mut started = Started::new(cx).await;
+    started.long_answer_waits(cx).await;
+    let (id, outcome) = answer_of(lines(CHANNEL_CLOSED, "p< ")[1]);
+    started.send(Command::Close {
+        card: 1,
+        id,
+        outcome,
+    });
+    drop(started.commands.take());
+    (&mut started.task).await;
+    let rest = started.guest.rest().await;
+    assert!(
+        !rest.contains(&b'\n'),
+        "a whole line after the close ({} bytes)",
+        rest.len()
+    );
+    started.delivered_the_greeting_only();
+}
+
+/// A last answer that the pipe does not take at once (the guest reads nothing and the line is
+/// longer than the pipe's buffer) is not waited for: the task ends while the guest still reads
+/// nothing, and the guest then reads no whole line and the pipe's end. Catches a last answer
+/// written with a reply that waits for the server.
+#[gpui::test]
+async fn a_last_answer_the_pipe_does_not_take_at_once_is_not_waited_for(cx: &mut TestAppContext) {
+    let mut started = Started::new(cx).await;
+    let (id, outcome) = long_answer();
+    started.send(Command::Close {
+        card: 1,
+        id,
+        outcome,
+    });
+    drop(started.commands.take());
+    (&mut started.task).await;
+    let rest = started.guest.rest().await;
+    assert!(
+        !rest.contains(&b'\n'),
+        "a whole line after the close ({} bytes)",
+        rest.len()
+    );
+    started.delivered_the_greeting_only();
+}

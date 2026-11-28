@@ -10,8 +10,10 @@
 //! The channel (`hbs_control_mcp::host::Channel`) is made by the peer when it opens the
 //! conversation with the operation server ([`crate::peer::Peer::start_with_control`]) and
 //! reaches the model through a [`Link`] ([`crate::Assist::attach_operations`]). A background
-//! task owns it: it reads its events for the model and writes the model's answers, so no
-//! answer is written on the foreground (an answer waits until the server reads the pipe).
+//! task drives it: it hands its events to the model and the model's answers to a thread of the
+//! channel that writes them, so no answer is written on the foreground or holds an executor's
+//! thread (an answer waits until the server reads the pipe). The conversation's close does not
+//! wait for the server: the task ends an answer that waits (contract 59, 5 and 10).
 //!
 //! The public fields of the snapshot are the whole set (a view's test builds the snapshot by
 //! hand).
@@ -232,8 +234,9 @@ pub(crate) struct Operating {
     pub(crate) allowed: Vec<&'static str>,
     pub(crate) without_approval: bool,
     pub(crate) channel: ChannelState,
-    /// The answers and the close for the task that owns the channel; dropping it closes the
-    /// channel once the answers before were written.
+    /// The answers and the close for the task that owns the channel; dropping it (after the
+    /// conversation's last answer, `Command::Close`, when there is one) closes the channel
+    /// without waiting for the server.
     pub(crate) link: Option<futures::channel::mpsc::UnboundedSender<Command>>,
     /// The channel the deliveries are taken from: one up for each channel attached.
     pub(crate) generation: u64,

@@ -149,10 +149,11 @@ impl Play {
         });
     }
 
-    /// The next answer handed to the channel: the request it answers and the outcome.
+    /// The next answer handed to the channel (the conversation's last one goes with the close):
+    /// the request it answers and the outcome.
     fn answer(&mut self) -> Option<(RequestId, Outcome)> {
         match self.commands.try_recv() {
-            Ok(Command::Reply { card, id, outcome }) => {
+            Ok(Command::Reply { card, id, outcome } | Command::Close { card, id, outcome }) => {
                 assert_eq!(outcome.card(), card);
                 Some((id, outcome))
             }
@@ -555,9 +556,11 @@ fn a_cancelled_turn_refuses_its_cards_that_have_not_performed(cx: &mut TestAppCo
 /// AC 4 (the conversation's end): a performing card is refused `conversation_closed` and
 /// answered before the channel closes, the assembly hears `Ended`, the channel is `Ended(Closed)`,
 /// the allowed list is forgotten and the link to the channel's task is dropped (its close comes
-/// after the answer). Clearing the conversation clears its cards; a new one starts from card 1
-/// with its own allowed list. Catches a card left open at the close, an answer after the close,
-/// and an allowed kind that outlives its conversation.
+/// after the answer). The answer is the channel's last line: it goes with the close
+/// (`Command::Close`, AIC-CLOSE), not as an answer the task would wait to write. Clearing the
+/// conversation clears its cards; a new one starts from card 1 with its own allowed list.
+/// Catches a card left open at the close, an answer after the close, the close's answer handed
+/// as one that may wait, and an allowed kind that outlives its conversation.
 #[gpui::test]
 fn the_conversations_end_refuses_its_open_card_and_closes_the_channel(cx: &mut TestAppContext) {
     let mut play = Play::new(cx);
@@ -585,8 +588,16 @@ fn the_conversations_end_refuses_its_open_card_and_closes_the_channel(cx: &mut T
         ChannelState::Ended(ChannelEnd::Closed)
     ));
     assert!(snapshot.allowed.is_empty());
+    let last = match play.commands.try_recv() {
+        Ok(Command::Close { card, id, outcome }) => {
+            assert_eq!(card, 1);
+            Some((id, outcome))
+        }
+        Ok(Command::Reply { card, .. }) => panic!("card {card}'s answer may wait at the close"),
+        Err(error) => panic!("no answer at the close: {error:?}"),
+    };
     assert_eq!(
-        play.answer(),
+        last,
         expected(
             2,
             Outcome::Refused {
