@@ -1,0 +1,5 @@
+# AIC-CLI: hbs export tells on stderr that an AI operation started the record's run (CLI contract change, N)
+base 7ff0aa076c399852523763c3882649c102edea3c
+path crates/hbs_cli/src/**
+path crates/hbs_cli/tests/**
+path docs/interfaces/hbs_cli.md

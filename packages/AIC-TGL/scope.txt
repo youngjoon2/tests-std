@@ -1,0 +1,13 @@
+# AIC-TGL: the kit's toggle, used by setting 11 and the bench view's two marks; setting 11's line on the settings window (G)
+base 7ff0aa076c399852523763c3882649c102edea3c
+path crates/hbs_ui/src/**
+path crates/hbs_ui/tests/**
+path crates/hbs_view_settings/src/**
+path crates/hbs_view_settings/tests/**
+path crates/hbs_view_bench/src/**
+path crates/hbs_view_bench/tests/**
+path docs/interfaces/hbs_ui.md
+path docs/interfaces/hbs_view_settings.md
+path docs/interfaces/hbs_view_bench.md
+path docs/spec/ux.md
+crate hbstudio

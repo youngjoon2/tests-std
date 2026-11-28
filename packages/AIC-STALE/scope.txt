@@ -1,0 +1,13 @@
+# AIC-STALE: a new-file proposal row goes stale when its analysis's inputs change and is analysed again; the facts' member text without wire field names, and the two result members in wire-fields.txt (G)
+base 7ff0aa076c399852523763c3882649c102edea3c
+path crates/hbstudio/src/**
+path crates/hbstudio/tests/**
+path crates/hbs_assist/src/**
+path crates/hbs_assist/tests/**
+path crates/hbs_view_review/src/**
+path crates/hbs_view_review/tests/**
+path docs/interfaces/hbs_view_review.md
+path docs/interfaces/hbs_assist.md
+path docs/interfaces/hbstudio.md
+protected tools/policy/wire-fields.txt
+crate hbs_view_conversation
