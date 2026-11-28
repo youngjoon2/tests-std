@@ -1,0 +1,22 @@
+# DOC-LAST: the last loose ends of the docs set (stale map notes, handover snapshot, "next start" per ADR 0047, small contract and spec lines, cargo script header comments, README clippy example) (docs and comments only, N)
+base 7e4c32eb23e15645b1417bbe52b6c0e0c14ff222
+path docs/spec/functional-spec.md
+path docs/architecture/code-map/pure.md
+path docs/architecture/code-map/app.md
+path docs/architecture/dependencies.md
+path docs/interfaces/hbs_rpc.md
+path docs/interfaces/hbs_view_bench.md
+path docs/interfaces/hbstudio.md
+path docs/interfaces/hbs_view_steps.md
+path docs/interfaces/hbs_view_problems.md
+path docs/interfaces/hbs_view_source.md
+path docs/interfaces/hbs_view_settings.md
+path docs/spec/ux.md
+path docs/spec/requirements.md
+path README.md
+path README.ko.md
+protected docs/process/handover.md
+protected docs/design/07-engine.md
+protected docs/design/16-stages-3-to-7.md
+protected tools/cargo.ps1
+protected tools/cargo.cmd
