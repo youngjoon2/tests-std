@@ -2,7 +2,7 @@
 
 계약 49(첫 실행 가능한 앱)의 세 크레이트 가운데 조립과 실행 파일의 설명 문서다. 나머지 둘은 `hbs_view_explorer.md`와 `hbs_view_settings.md`에 있다. 구현과 시험은 `crates/hbstudio/`에 있다.
 
-- 크레이트: `hbstudio`. 실행 파일 계층이고 창을 연다(`tools/policy/layers.json`: `layer: exe`, `gpui: all`, 의존은 `@pure_data`, `@model`, `@ui`). `[lib]`(시험이 돌리는 조립)과 `[[bin]] hbstudio`(그것을 띄우는 실행 파일)가 있다. 일반 의존은 `gpui`, `gpui_platform`과 `hbs_*` 스물다섯이다: 모델 넷(`hbs_workspace`, `hbs_assist`, `hbs_station`, `hbs_runs`), 키트와 셸(`hbs_ui`, `hbs_shell`), 뷰 열여섯(`hbs_view_source`, `hbs_view_explorer`, `hbs_view_settings`, `hbs_view_steps`, `hbs_view_command`, `hbs_view_problems`, `hbs_view_diagram`, `hbs_view_run`, `hbs_view_results`, `hbs_view_bench`, `hbs_view_packs`, `hbs_view_monitor`, `hbs_view_dut`, `hbs_view_welcome`, `hbs_view_conversation`, `hbs_view_review`), 순수 크레이트 셋(`hbs_text`, `hbs_schema`, `hbs_plan`). 시험에서만 `gpui`의 `test-support`, 열두 크레이트의 `fixtures`(`hbs_workspace`, `hbs_shell`, `hbs_view_source`, `hbs_view_steps`, `hbs_view_command`, `hbs_view_problems`, `hbs_view_diagram`, `hbs_station`, `hbs_runs`, `hbs_view_run`, `hbs_view_results`, `hbs_view_packs`), `hbs_testkit`을 쓴다. 자기 `fixtures` 기능이 있다(49.16). 예제 `studio_measure`(`examples/studio_measure/main.rs`)가 있다. 외부 크레이트는 `gpui`와 `gpui_platform`뿐이다.
+- 크레이트: `hbstudio`. 실행 파일 계층이고 창을 연다(`tools/policy/layers.json`: `layer: exe`, `gpui: all`, 의존은 `@pure_data`, `@model`, `@ui`). `[lib]`(시험이 돌리는 조립)과 `[[bin]] hbstudio`(그것을 띄우는 실행 파일)가 있다. 일반 의존은 `gpui`, `gpui_platform`과 `hbs_*` 스물다섯이다: 모델 넷(`hbs_workspace`, `hbs_assist`, `hbs_station`, `hbs_runs`), 키트와 셸(`hbs_ui`, `hbs_shell`), 뷰 열여섯(`hbs_view_source`, `hbs_view_explorer`, `hbs_view_settings`, `hbs_view_steps`, `hbs_view_command`, `hbs_view_problems`, `hbs_view_diagram`, `hbs_view_run`, `hbs_view_results`, `hbs_view_bench`, `hbs_view_packs`, `hbs_view_monitor`, `hbs_view_dut`, `hbs_view_welcome`, `hbs_view_conversation`, `hbs_view_review`), 순수 크레이트 셋(`hbs_text`, `hbs_schema`, `hbs_plan`). 시험에서만 `gpui`의 `test-support`, 열두 크레이트의 `fixtures`(`hbs_workspace`, `hbs_shell`, `hbs_view_source`, `hbs_view_steps`, `hbs_view_command`, `hbs_view_problems`, `hbs_view_diagram`, `hbs_station`, `hbs_runs`, `hbs_view_run`, `hbs_view_results`, `hbs_view_packs`), `hbs_testkit`을 쓴다. 자기 `fixtures` 기능이 있다(49.16). 예제 `studio_measure`(`examples/studio_measure/main.rs`)가 있다. 외부 크레이트는 `gpui`와 `gpui_platform`, 그리고 Windows 대상 의존 둘(`windows`의 `Win32_Foundation`과 `Win32_Graphics_Dwm`, `raw-window-handle`. 창의 바깥 모서리, 「창의 바깥 모서리 (꾸러미 WIN-CORNER, ADR 0049)」)이다.
 - 하는 일: 만드는 차례, 등록(패널, 상태 표시줄 항목, 명령, 메뉴), 모델의 사건을 셸의 호출이나 뷰의 메서드로 옮기는 구독, 상태 표시줄 항목 셋. 탭과 문서를 잇고, 저장과 닫기와 창 닫기의 차례를 지키고, 알림을 보이고, 세션을 되살린다.
 - 하지 않는 일: 규칙을 두지 않는다(계획 G-9). 무엇이 저장 안 됨인지(작업공간), 찾기의 순위(셸), 누르면 무엇이 열리는지(탐색), 어느 파일이 찾기에 드는지(작업공간)는 그 주인의 것이고 거기서 시험한다. 예외는 하나다: 메시지 항목의 알림 기록(`NoticeLog`, 49.8). 파일의 내용을 직접 읽거나 쓰지 않는다(작업공간과 `hbs_runs`가 한다). 프로세스를 띄우지 않는다. 명령줄과 환경 변수를 읽지 않는다(ST-4). 예외로 AI 조작과 그 새 파일 제안은 경로에 무엇이 있는지를 파일 시스템에 직접 묻는다. 내용은 읽지 않는다(「AI 조작의 조립」, 계약 59의 4.4절).
   - `std::fs::symlink_metadata`: 덮어쓰지 않기 위해, 대상 자리에 무엇이 있으면 거절한다. 새 파일 제안의 분석(`assembly_assist_review.rs`의 `assess_new`), `new_test`의 인자(`assembly_operate.rs`의 `argument_state`), `export_test`와 `export_record`의 대상(`assembly_operate_act.rs`)이다.
@@ -40,6 +40,7 @@
 | 알림 기록 | `notices.rs` | `surface/notices.rs` |
 | 물음의 문구, 실패의 낱말 | `text.rs` | `surface/text.rs`, `fixture` |
 | 실행 파일 | `main.rs` | 없음(빌드만 한다, 49.15) |
+| 창을 여는 한 곳과 창의 바깥 모서리(ADR 0049) | `app_window.rs` | `win_corner`과 `app_window.rs`의 단위 시험(「창의 바깥 모서리 (꾸러미 WIN-CORNER, ADR 0049)」) |
 | fixture | `fixtures/part1.rs`, `fixtures/part2.rs`(행 c2), `fixtures/part3.rs`(49.31의 손 사본, 거절되는 빠른 수정의 이음), `fixtures/part4.rs`(49.33과 설계 14장 예제의 손 사본), `fixtures/english.rs`(1~4부 명령 제목, 메뉴, 물음의 답의 영어, S7-LANG2) | `fixture`. `part3`은 `stage3`, `scenario`도, `part4`는 `run`, `scenario`, `fx_brk`, `fx_live`, `fx_replay`, `fx_simmon`, `fx_ui3`도 읽는다 |
 | 시험 틀 | | `support`(그 시험은 `support/tests.rs`) |
 
@@ -450,6 +451,7 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
 **보장.**
 
 - 창은 UI 상태 읽기 하나만 기다리고 열린다. 시작의 문제는 창 안의 알림이고, 조용한 실패는 창이 열리지 않는 것 하나다(49.3).
+- 조립이 여는 창(주 창, 설정 창)은 모두 `app_window::open` 한 곳을 지나고, 거기서 Windows 11의 바깥 모서리를 둥글게 하지 않는 DWM 속성을 받는다. 그 결과는 창을 여는 데 상관이 없다(「창의 바깥 모서리 (꾸러미 WIN-CORNER, ADR 0049)」).
 - 문서 하나에 탭 하나다. 경로로 탭을 정하지 않는다.
 - 실패한 저장은 언제나 먼저 셸에 알린다. 그래서 디스크에서 바뀐 파일의 물음은 창을 닫지 않는다(49.5).
 - 저장 안 된 글은 재시작을 넘어 남지 않고, 묻지 않고 버려지지 않는다(셸의 `저장 안 함`이나 탭의 `discard_tab`만 버린다).
@@ -498,7 +500,7 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
 | `start`, `finder` | 행 c1: 빈 모듈. S2-G7: 아래 사례 목록과 단계 표지를 보는 시험 | S2-G7 |
 | `scenario` | 행 c1: 빈 모듈. S2-G10: 2부의 이은 시나리오(계획 1.2 물결 3) | S2-G10 |
 
-**뒤에 더한 시험 모듈.** `tests/hbstudio.rs`의 모듈은 마흔셋이다(폴더 하나가 `mod.rs`를 가진 모듈 하나다. `tests/measurements/`는 모듈이 아니고 예제 `studio_measure`가 `#[path]`로 읽는다). 위 표의 여섯 밖의 서른일곱은 아래다. 보는 것은 각 `mod.rs`의 머리 주석에서 줄였다.
+**뒤에 더한 시험 모듈.** `tests/hbstudio.rs`의 모듈은 마흔넷이다(폴더 하나가 `mod.rs`를 가진 모듈 하나다. `tests/measurements/`는 모듈이 아니고 예제 `studio_measure`가 `#[path]`로 읽는다). 위 표의 여섯 밖의 서른여덟은 아래다. 보는 것은 각 `mod.rs`의 머리 주석에서 줄였다.
 
 | 모듈 | 보는 것 | 이 문서의 절 |
 |---|---|---|
@@ -509,6 +511,7 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
 | `lang` | S7-LANG2의 표가 적은 화면 글을 두 언어로 | 「7단계 · 두 언어의 화면 글」 |
 | `test_formats` | 형식 보기 전환과 가져오기·내보내기의 같은 변환 | 없음 |
 | `ui_corner` | 주 창의 각진 상자(ADR 0046) | 없음 |
+| `win_corner` | 제품 코드가 여는 창이 모두 바깥 모서리를 각지게 하는 한 곳을 지남(ADR 0049) | 「창의 바깥 모서리 (꾸러미 WIN-CORNER, ADR 0049)」 |
 | `bb_fg` | 검토 BB-X의 G 몫. `ledger`: 통전 기록부 읽기의 차례(BB-X-4) | 「연결 없이 안전 상태로」 |
 | `aic_a` | AI 조작이 제안한 새 파일이 변경 검토를 지남 | 「AI 조작의 조립」 |
 | `aic_f` | 조작이 주는 사실이 화면의 값과 같음 | 「AI 조작의 조립」 |
@@ -1197,3 +1200,19 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **도구가 없는 것.** 무장 대화상자의 답, 벤치 실행 확인의 답, 검토의 수락, 실행 전 확인의 답, 마법사의 3·4단계와 [만들기], 팩 설치와 허용, 허가, 에이전트 경로와 설정 11의 바꿈, 무장 유지, 정지 유지, 기록 삭제, 수동 동사, 두 번째 정지, 사람의 줄의 답은 조립이 어떤 조작에도 잇지 않는다. 조작이 그 창을 띄울 수는 있어도(무장, 벤치 실행 확인, 실행 전 확인, 마법사) 답은 사람의 누름뿐이다.
 - 시험(꾸러미 P): 재생 상대의 ACP 에이전트와 시험이 띄우는 `hbs_control_mcp.exe`(또는 시험이 서버 몫을 하는 파이프 손님)로 손 기준 `fixtures/s10/control/*.operate`의 차례를 창 없이 돈다. 엔진은 재생 상대(`agent-start.transcript`)다. 실장비와 실제 에이전트는 없다.
 - 시험(꾸러미 AIC-STALE): `tests/aic_stale`의 `a_new_file_row_goes_stale_with_what_its_analysis_reads`(벤치 파일 고르기는 검토를 그대로 둠, DUT 프로필 고르기의 곧바른 낡음과 그려진 `낡음`, 낡은 행의 수락과 모두 수락이 쓰지 않음, 다음 분석, 잇단 두 고르기의 마지막 분석만, 앱이 모르는 프로필 바뀜 뒤의 수락이 쓰지 않고 새 분석을 보임). `tests/aic_a`는 그새 생긴 파일 위의 수락 뒤 행이 `파일이 이미 있음`을 보이고 훑기 뒤 다시 분석됨을 본다.
+
+## 창의 바깥 모서리 (꾸러미 WIN-CORNER, ADR 0049)
+
+앱이 그리는 상자는 각지다(ADR 0046). 창 자체의 바깥 모서리는 Windows 11의 창 관리자(DWM)가 둥글게 그리므로, 조립이 창을 만들 때 그 창에 DWM의 모서리 속성을 준다([ADR 0049](../adr/0049-square-window-corners.md), [`ux.md` 9절](../spec/ux.md#9-스타일-기준)의 「간격과 모양」).
+
+- **자리.** `src/app_window.rs`의 `open`(크레이트 안의 함수)이 제품 코드에서 창을 여는 한 곳이다. gpui의 `App::open_window`를 부르는 곳은 거기뿐이다. 주 창(`Assembly::open_main_window`, 49.3의 2)과 설정 창(`Assembly::open_settings_window`, 49.13)이 그것으로 연다. 창을 여는 자리가 더 생겨도 `open`을 지난다.
+- **호출.** `open`은 gpui가 root view를 짓게 하는 함수 안에서, view를 짓기 전에(그래서 첫 그림 전에) `app_window::corners::square`를 부른다. `square`는 창의 `raw-window-handle` 핸들(`HasWindowHandle`)이 Win32 핸들이면 그 창에 `DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND)`를 부른다. 창마다 Win32 호출 하나이고 `unsafe`는 그 호출 하나다(안전 근거는 그 자리의 주석).
+- **보장.**
+  - 조립이 여는 창은 모두 그 속성을 받는다. 값은 "둥글게 하지 않음"(`DWMWCP_DONOTROUND`, 1)이고 속성은 `DWMWA_WINDOW_CORNER_PREFERENCE`(33)다.
+  - 바꾸는 것은 그 속성 하나다. 창의 크기, 테두리, 그림자, 제목줄, 배경, 색은 그대로이고, 창을 앞으로 가져오거나 보이거나 숨기는 호출이 없다(`layers.json`의 `no-window-control`).
+  - 창은 그 결과와 상관없이 열린다(ADR 0049의 이름 붙은 예외). 결과(`Asked`, `NoWin32Window`, `Refused`)는 알림도, 창을 열지 않을 까닭도 아니다. 창을 열지 못하는 것은 전처럼 gpui의 `Err`뿐이다(49.3의 4, 49.13).
+  - Win32 핸들이 없는 창(gpui의 시험 플랫폼)에는 묻지 않는다. Windows가 아닌 대상에서는 그 코드가 컴파일되지 않는다.
+  - 그 속성을 모르는 OS(Microsoft 문서: Windows 11 build 22000부터 지원. 그래서 Windows 10은 모른다)에서 호출이 거절되든 무시되든 창은 열리고 DWM이 그리는 모서리를 갖는다. Windows 10의 창 모서리는 원래 각지다. 판을 보는 호출은 두지 않았다(ADR 0049의 결정 5).
+- **가정하면 안 되는 것.** 창 없는 시험이 바깥 모서리를 본다: 시험 플랫폼에는 Win32 창이 없다. 시험이 보는 것은 창을 여는 자리가 하나라는 것과 준 값이다. 실제 모양은 소유자 확인표에 오른다(Windows 11에서 주 창과 설정 창의 바깥 모서리가 각진지, 최대화했다가 복원한 뒤와 화면 가장자리에 붙였다가 뗀 뒤에도 그런지).
+- **시험.** `tests/win_corner`의 `every_window_the_product_opens_goes_through_the_one_place_that_squares_its_corners`(`src/` 아래의 `.rs`에서 `open_window(` 호출은 `app_window.rs`의 하나뿐). `src/app_window.rs`의 단위 시험 `the_request_asks_dwm_never_to_round_the_corners`(속성 33, 값 1, 값의 크기 4바이트: 손으로 적은 `dwmapi.h`의 값)와 `a_window_without_a_win32_handle_opens_and_is_left_alone`(시험 플랫폼의 창이 `open`으로 열리고 root view가 있으며, 묻지 않음 `NoWin32Window`).
+- **의존.** Windows 대상 의존 `windows`(=0.62.2, `Win32_Foundation`, `Win32_Graphics_Dwm`)와 `raw-window-handle`(=0.6.2. gpui는 그 크레이트를 다시 내보내지 않는다). [의존성 대장](../architecture/dependencies.md) 1장.

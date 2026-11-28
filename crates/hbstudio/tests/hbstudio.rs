@@ -83,3 +83,6 @@ mod test_formats;
 
 // Package UI-CORNER: the main window paints square boxes but the dirty mark (ADR 0046).
 mod ui_corner;
+// Package WIN-CORNER: every window opens through the one place that squares its outer corners
+// (ADR 0049).
+mod win_corner;
