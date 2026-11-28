@@ -1628,8 +1628,9 @@ mod stop {
 
     fn exported(folder: &Path, format: ExportFormat) -> String {
         let mut out = Vec::new();
-        let incomplete = crate::export::export_record(folder, format, &mut out).unwrap();
-        assert_eq!(incomplete, None);
+        let exported = crate::export::export_record(folder, format, &mut out).unwrap();
+        assert_eq!(exported.incomplete, None);
+        assert_eq!(exported.started_by, None);
         String::from_utf8(out).unwrap()
     }
 

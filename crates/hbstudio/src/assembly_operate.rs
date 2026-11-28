@@ -236,7 +236,9 @@ fn too_long(bytes: usize) -> Words {
 
 /// `사실을 쓰지 못함: {detail}`: a value the screen holds that the facts cannot carry (an empty
 /// name, a name that is not Unicode, a line 0), or the codec's refusal of the facts. Said, never
-/// filled with a guess or left out of a list (7).
+/// filled with a guess or left out of a list (7). A member whose name is a wire field of its own
+/// (`tools/policy/wire-fields.txt`) is named with what holds it (`record.started_utc`,
+/// `breakpoint.stops_at`), never by that bare name: the wire's names stay in `hbs_wire`.
 pub(super) fn unwritable(detail: &str) -> Words {
     render(|lang| {
         hbs_ui::ui_format!(

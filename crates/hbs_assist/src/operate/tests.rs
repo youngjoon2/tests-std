@@ -1418,3 +1418,91 @@ fn a_new_file_proposal_is_a_review_row_that_its_analysis_makes_acceptable(cx: &m
             .is_empty()
     );
 }
+
+/// Package AIC-STALE: once what a new file's analysis read changes, its row is `낡음`: the notes
+/// of the analysis it shows stay, but it cannot be accepted and leaves "모두 수락" (a row with no
+/// analysis yet has none to be stale). The next analysis makes it current with that analysis's
+/// notes. A row shows an analysis only when it is current and the analysis gives its very notes
+/// and acceptance. Catches a stale row left acceptable or in "모두 수락", a stale row that drops
+/// the notes of the analysis it shows, a next analysis that leaves the row stale, and an accept
+/// taken for the row's when its analysis has another risk, no risk or a refusal.
+#[gpui::test]
+fn a_new_file_row_is_stale_until_its_next_analysis_and_shows_only_its_own(cx: &mut TestAppContext) {
+    use crate::proposal::{Assessment, ReviewRefusal};
+    let mut play = Play::new(cx);
+    play.begin(cx);
+    let card = importing(&mut play, cx, 2, "tests/quiet.hbt");
+    play.model
+        .update(cx, |m, cx| {
+            m.propose_new_file(proposal(card, "tests/quiet.hbt"), cx)
+        })
+        .unwrap();
+    let row = |play: &Play, cx: &mut TestAppContext| {
+        play.model.read_with(cx, |m, _| {
+            let review = m.review();
+            (review.new_files[0].clone(), review.bulk_available)
+        })
+    };
+    // Nothing shown yet: nothing to be stale.
+    assert!(!play.model.update(cx, |m, cx| m.new_file_stale(card, cx)));
+    assert!(!row(&play, cx).0.stale);
+    assert!(!play.model.update(cx, |m, cx| m.new_file_stale(9, cx)));
+
+    let quiet = Ok(Assessment::default());
+    play.model
+        .update(cx, |m, cx| m.assess_new_file(card, quiet.clone(), cx));
+    let (file, bulk) = row(&play, cx);
+    assert!(file.selectable && !file.individual && !file.stale && bulk);
+    assert!(file.shows(&quiet));
+    let energize = Ok(Assessment {
+        risks: vec![hbs_plan::impact::Impact {
+            kind: hbs_plan::impact::ImpactKind::Energize,
+            subject: "main".into(),
+            before: None,
+            after: None,
+        }],
+        unresolved: vec![],
+    });
+    let there = Err(ReviewRefusal::Explained(
+        crate::Caption::new("File already exists", "파일이 이미 있음"),
+        "tests/quiet.hbt".into(),
+    ));
+    assert!(!file.shows(&energize), "a risk the row did not show");
+    assert!(!file.shows(&there), "a refusal the row did not show");
+
+    // What it read changed: stale, its notes kept, out of "모두 수락".
+    play.model
+        .update(cx, |m, cx| m.assess_new_file(card, energize.clone(), cx));
+    let (shown, _) = row(&play, cx);
+    assert!(shown.shows(&energize) && !shown.shows(&quiet));
+    assert!(play.model.update(cx, |m, cx| m.new_file_stale(card, cx)));
+    let (file, bulk) = row(&play, cx);
+    assert!(file.stale && !file.selectable && !file.individual && !bulk);
+    assert_eq!(file.notes, shown.notes, "the analysis it shows stays");
+    assert_eq!(file.notes[0].0.korean, "전원 넣는 동작 증가");
+    assert!(
+        !file.shows(&energize),
+        "a stale row shows no current analysis"
+    );
+    assert!(
+        !play.model.update(cx, |m, cx| m.new_file_stale(card, cx)),
+        "stale already"
+    );
+
+    // The next analysis: current, with its own notes.
+    play.model
+        .update(cx, |m, cx| m.assess_new_file(card, quiet.clone(), cx));
+    let (file, bulk) = row(&play, cx);
+    assert!(!file.stale && file.selectable && !file.individual && bulk);
+    assert!(file.notes.is_empty());
+    // A refused row goes stale too, and its next analysis is current.
+    play.model
+        .update(cx, |m, cx| m.assess_new_file(card, there.clone(), cx));
+    assert!(row(&play, cx).0.shows(&there));
+    assert!(play.model.update(cx, |m, cx| m.new_file_stale(card, cx)));
+    assert!(row(&play, cx).0.stale);
+    play.model
+        .update(cx, |m, cx| m.assess_new_file(card, there.clone(), cx));
+    let (file, _) = row(&play, cx);
+    assert!(!file.stale && !file.selectable && file.shows(&there));
+}

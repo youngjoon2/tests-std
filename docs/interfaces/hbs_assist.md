@@ -85,7 +85,8 @@ pub struct ReviewSnapshot { pub bulk_available: bool, pub files: Arc<[ReviewFile
     pub new_files: Arc<[NewFileRow]> }                                     // new_files: AIC-A 수정 회차 1
 pub struct NewFileRow { pub card: u64, pub target: SharedString, pub source: SharedString,
     pub text: Arc<TextDocument>, pub analysed: bool, pub notes: Arc<[(Caption, [SharedString; 2])]>,
-    pub selectable: bool, pub individual: bool }
+    pub selectable: bool, pub individual: bool, pub stale: bool }            // stale: AIC-STALE
+impl NewFileRow { pub fn shows(&self, assessment: &Result<Assessment, ReviewRefusal>) -> bool; }   // AIC-STALE
 impl ReviewSnapshot { pub fn entries(&self) -> usize; pub fn new_file_changes(&self, index: usize) -> Option<RowChanges>; }
 pub enum AssistEvent { ConversationChanged, ReviewChanged, NewFileProposed { card: u64 } }
 pub mod proposal { pub fn assess_new_file(text: &TextDocument,
@@ -104,6 +105,7 @@ impl Assist {
     pub fn propose_new_file(&mut self, proposal: NewFileProposal, cx) -> Result<(), OperateError>;
     pub fn assess_new_file(&mut self, card: u64, assessment: Result<Assessment, ReviewRefusal>, cx) -> bool;
     pub fn accepted_new_file(&mut self, card: u64, cx) -> bool;           // 두 메서드: AIC-A 수정 회차 1
+    pub fn new_file_stale(&mut self, card: u64, cx) -> bool;              // AIC-STALE
 }
 // 계약 꾸러미 AIC-C의 골격을 구현 꾸러미 AIC-A가 채웠다. NotInThisStage는 없다.
 ```
@@ -130,6 +132,8 @@ impl Assist {
   - **분석.** 조립은 그 사건에 지금 검토의 분석이 일어나는 곳(`hbstudio`의 검토 준비)에서 같은 함수로 분석한다: 대상 자리에 무엇이 있으면 `파일이 이미 있음`, 그 밖에는 그 파일을 테스트 뿌리 하나로 더해 빈 기준과 견준 계획의 앞뒤 비교(`proposal::assess_new_file`: 문법 오류와 풀리지 않은 줄은 거부, 그다음 검토의 분석)다. 결과는 `assess_new_file(card, 결과)`로 온다. 그 전에는, 그리고 분석하지 못하면, 행은 분석 없는 검토 행이 보이는 그대로다: 수락할 수 없고 `쓸 수 없음(검사할 수 없음)`의 표시(분석하지 못했으면 그 까닭). 위험 없음으로 보이지 않는다. 위험(전원 넣는 줄, 오른 설정값, 관측 약화 같은 검토의 위험)이 있으면 행은 개별 확인이고 "모두 수락"에서 빠진다(`individual`). 거부(`파일이 이미 있음`, 문법, 미확정)는 행의 표시이고 수락할 수 없다.
   - **수락과 거절.** 파일은 한 덩어리로 수락한다. 수락은 지금 검토의 수락이 가는 조립의 길(`ReviewAction::Accept`의 그 행, `AcceptAll`)이다. 조립은 분석을 다시 하고(전원 넣는 줄은 실행 전 확인의 입력이 된다), 위험이 있는데 사람의 개별 확인이 없으면 거부한다. 그다음 새로 쓴다(덮지 않음: 그새 그 자리에 파일이 생겼으면 수락이 `파일이 이미 있음 {경로}`로 거부되고 그 파일의 바이트는 그대로다). 쓰면 `accepted_new_file(card)`로 제안이 검토에서 빠지고 그 파일이 탭으로 열린다. 거절(`reject_review`의 그 행, 모두 거절)은 제안을 버리고 아무것도 쓰지 않는다. 수락 뒤 그 파일은 사람이 수락한 내용이다.
   - **수명.** 제안은 대화의 것이다: 턴이 바뀌어도(`begin_prompt`, 턴의 검토, `publish_review`) 남고, 어떤 검토가 발행되든 모델의 목록이 보인다. 대화가 지워지면(`close`, 새 대화) 없어진다. `ReviewSnapshot::summary`는 새 파일의 줄을 모두 더한 줄로 센다.
+  - **낡음**(꾸러미 AIC-STALE, 주도 세션이 허락한 계약 변경: `NewFileRow::stale`, `NewFileRow::shows`, `Assist::new_file_stale`). 행의 분석이 읽은 것이 바뀌면 조립이 `new_file_stale(card)`를 부르고 그 파일을 다시 분석한다(`hbstudio.md`의 「새 파일 제안의 낡음」). 그때 행은 `stale`이다: 표시(`notes`)는 그 행이 보이던 분석의 것 그대로이고, 수락할 수 없으며(`selectable` 거짓) "모두 수락"에서 빠진다(`individual` 거짓, `bulk_available`이 다시 셈). 낱말은 `ux.md` 3절의 신선도 `낡음` / `Stale`이고 그리는 것은 뷰다(`hbs_view_review.md`). 다음 분석(`assess_new_file`)이 오면 행은 그 분석을 보이고 낡음이 풀린다. 분석이 아직 없는 행(`analysed` 거짓)과 이미 낡은 행, 제안하지 않는 카드에는 아무것도 바꾸지 않고 `false`다. 거부를 보이는 행도 낡는다.
+  - **본 분석으로 수락.** `NewFileRow::shows(분석)`은 그 행이 지금(낡지 않고, 분석이 왔고) 그 분석을 보이는지다: 그 분석이 행에 줄 표시, 수락 가능, 개별 확인이 행의 것과 모두 같다. 조립은 수락 때 다시 한 분석이 행이 보인 것과 다르면(사람의 확인이 필요해지거나, 위험이 다르거나, 수락할 수 없게 되면) 쓰지 않고 그 분석을 `assess_new_file`로 행에 보인다.
 - **설정 11.** `set_operations_without_approval(on)`: 조립이 작업공간의 설정 값(`hbs_workspace`의 「AI 조작의 승인」)을 줄 때마다 부른다. 잘못된 값과 읽지 못한 파일은 조립이 `false`로 준다. 이미 `AwaitingApproval`인 카드는 바뀌지 않는다(다음 조작부터).
 - **스냅샷.** `operations()`는 불변 판이고 카드 수에 비례해 복제하지 않는다(`Arc`). 카드는 대화의 기록 행 한도(행 256개)와 같은 한도로 끝난 것 가운데 오래된 것부터 빠지고 빠진 수를 `dropped`에 센다(`ConversationSnapshot::dropped_rows`와 같은 꼴). 끝나지 않은 카드는 빠지지 않는다. 모델이 바꿀 때마다 새 판을 짓고 `AssistEvent::ConversationChanged`를 낸다. 공개 필드는 이 골격의 다섯이 전부다: 구현 꾸러미 A는 필드를 더하지 않았다(뷰의 시험이 스냅샷을 구조체 식으로 짓는다).
 - **카드의 글.** 동작의 제목은 두 언어의 짝이다. 팔레트에 같은 일의 명령이 있으면 그 제목이다. 아래 표는 계약이고, 글을 그리는 것은 뷰(`hbs_view_conversation`, 구현 꾸러미 V)다: 모델은 동작(`Operation`)만 지닌다.
@@ -174,6 +178,7 @@ impl Assist {
 
   인자의 줄은 `<인자 이름> <값>`을 ` · `로 잇는다(`file welcome.hbt · test Power on`). 인자 이름은 표의 철자 그대로이고 옮기지 않는다. 닫힌 값(`format`, `key`, `target`, `action`)은 표의 철자(`as_str()`)이고 설정의 `value`는 받은 글이나 정수다. 카드의 결과는 상태 줄이다: 결과의 낱말과 그 이유와 승인(`수행함 · 허용됨`, `쓸 수 없음(<reason의 그 언어>)`, `수행하지 못함(<reason>) · 허용됨`). 사실(`facts`)의 줄은 카드에 없다: 사실은 전송의 글이고 뷰는 전송 필드 이름을 읽지 않는다(설계 11장 규칙 5). 사람은 조작의 결과를 앱의 그 화면(실행 패널, 결과 보기, 탭)에서 본다(판정 AIC-V의 R5). 그 밖의 글은 구현 꾸러미 V가 정해 `hbs_view_conversation.md`에 적었다.
 - 시험(수정 회차 1): `src/operate/tests.rs`의 `a_turns_end_and_a_channels_end_end_the_cards_not_begun`, `a_channels_end_ends_a_checked_card_and_lets_a_performing_one_finish`(A3), `a_new_file_proposal_is_a_review_row_that_its_analysis_makes_acceptable`(A2: 행, 분석 전, 분석의 셋, 거부 셋, 턴을 넘어 남음, 거절·수락·지움), `src/operate/new_file.rs`의 `a_project_path_is_slash_separated_names_inside_the_project`. 조립의 분석과 수락은 `hbstudio`의 `tests/aic_a`가 본다.
+- 시험(꾸러미 AIC-STALE): `src/operate/tests.rs`의 `a_new_file_row_is_stale_until_its_next_analysis_and_shows_only_its_own`(분석 전에는 낡지 않음, 낡은 행의 표시·수락·모두 수락, 다음 분석이 풀음, 거부를 보이는 행의 낡음, `shows`의 같음과 다름). 조립이 언제 낡게 하고 다시 분석하는지와 수락은 `hbstudio`의 `tests/aic_stale`이 본다.
 - 시험(구현 꾸러미 A): `src/operate/tests.rs`가 손 기준 `fixtures/s10/control/*.operate` 열넷의 `p>` 줄을 통로의 사건으로 주고 `!` 줄의 카드 상태·승인 차례와 `p<` 줄의 답(모델이 채널의 일에 넘긴 답을 코덱으로 쓴 바이트)을 견준다(`the_references_give_their_card_states_and_answers`, 조립과 사람의 몫은 시험이 한다). 같은 파일의 `a_cancelled_turn_refuses_its_cards_that_have_not_performed`, `the_conversations_end_refuses_its_open_card_and_closes_the_channel`, `a_withdrawal_ends_only_a_card_that_has_not_performed`, `setting_11_and_the_allowed_list_decide_only_what_they_cover`, `a_call_out_of_the_cards_state_is_refused`, `the_card_bound_keeps_the_open_card`, `a_delivery_of_an_earlier_channel_is_dropped`. `tests/operate.rs`는 실제 `host::Channel`과 시험이 맡은 파이프 손님으로 인사와 그 거부 셋(`ticket-refused`, `protocol-unsupported`, `hello-required`), 조회 하나, `busy`, 파이프 버퍼보다 긴 답과 그 뒤의 닫기를 본다(계약 59의 9절의 「시험(구현 꾸러미 AIC-A)」).
 
 ## 강제 종료 뒤 남는 대화 사본

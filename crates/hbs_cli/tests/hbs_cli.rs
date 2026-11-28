@@ -16,6 +16,7 @@
     reason = "test setup and assertions fail loudly on purpose, also in helpers outside #[test] functions"
 )]
 
+mod aic_cli;
 mod args;
 mod bb_fn;
 mod fx_cli2;

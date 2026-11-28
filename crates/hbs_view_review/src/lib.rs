@@ -64,6 +64,47 @@ pub fn new_file_source_text(lang: hbs_ui::UiLanguage, file: &NewFileRow) -> Stri
         file.source
     )
 }
+/// The freshness word `낡음` / `Stale` (`ux.md` 3) in `lang`.
+fn stale_word(lang: hbs_ui::UiLanguage) -> &'static str {
+    let phrase = hbs_assist::StatusWord::Stale.phrase();
+    lang.label(phrase.english, phrase.korean)
+}
+/// `낡음` with its icon, in the kit's style of a stale derived view (`DERIVED_STYLES`: `Refresh`):
+/// a new file's row whose analysis read other inputs than the current ones (package AIC-STALE).
+/// `words` is the painted word; the line carries the kit's status selector,
+/// `status:<icon file>:<words>`, for windowless tests.
+fn stale_line(style: hbs_ui::UiStyle, words: impl IntoElement) -> gpui::Div {
+    let ((icon, _), word) = (hbs_ui::DERIVED_STYLES.2, stale_word(style.language));
+    div()
+        .debug_selector(move || format!("status:{}:{word}", icon.file_name()))
+        .flex()
+        .items_center()
+        .gap_1()
+        .child(icon.draw(style.theme, hbs_ui::theme::Token::Warning, style.metrics))
+        .child(words)
+}
+/// Why [수락] is off for the entry `selected` of `review`: a stale row's document changed, a
+/// stale new file's analysis is stale (package AIC-STALE), any other entry cannot be accepted,
+/// and without a chosen entry there is nothing to accept.
+fn accept_refusal(
+    lang: hbs_ui::UiLanguage,
+    review: &ReviewSnapshot,
+    selected: Option<usize>,
+) -> &'static str {
+    let row = selected.and_then(|i| review.rows.get(i));
+    let file = selected
+        .and_then(|i| i.checked_sub(review.rows.len()))
+        .and_then(|j| review.new_files.get(j));
+    if row.is_some_and(|r| r.stale) {
+        lang.label("the document changed", "원문이 바뀜")
+    } else if file.is_some_and(|f| f.stale) {
+        lang.label("Stale analysis", "분석이 낡음")
+    } else if row.is_some() || file.is_some() {
+        lang.label("this fragment cannot be accepted", "수락할 수 없는 조각")
+    } else {
+        lang.label("choose a review fragment", "검토 조각을 고르세요")
+    }
+}
 /// Whether the entry `index` of the review (its rows, then its new files) may be accepted, and
 /// whether it needs the person's own confirmation first.
 fn acceptance(review: &ReviewSnapshot, index: usize) -> Option<(bool, bool)> {
@@ -198,7 +239,13 @@ impl ReviewPanel {
                     {
                         let mut label =
                             div().child(hbs_ui::painted_text(new_file_text(style.language, file)));
-                        if let Some((note, _)) = file.notes.first() {
+                        // A stale analysis says so first (package AIC-STALE).
+                        if file.stale {
+                            label = label.child(stale_line(
+                                style,
+                                hbs_ui::painted_text(stale_word(style.language)),
+                            ));
+                        } else if let Some((note, _)) = file.notes.first() {
                             label = label.child(style.language.label(note.english, note.korean));
                         }
                         return label.into_any_element();
@@ -393,8 +440,8 @@ impl Render for ReviewPanel {
             .and_then(|j| frame.new_files.get(j));
         let accepted = selected.and_then(|i| acceptance(&frame, i));
         if let (Some(index), Some(file)) = (selected, new_file) {
-            // A new file (contract 59, 4.4 (b)): where it comes from, its lines (all added), the
-            // notes of its analysis.
+            // A new file (contract 59, 4.4 (b)): where it comes from, whether its analysis is
+            // stale (package AIC-STALE), its lines (all added), the notes of its analysis.
             let mut detail = div()
                 .id("review-detail")
                 .flex()
@@ -402,6 +449,9 @@ impl Render for ReviewPanel {
                 .max_h(gpui::px(DETAIL_MAX))
                 .overflow_y_scroll()
                 .child(self.painted.label(new_file_source_text(lang, file)));
+            if file.stale {
+                detail = detail.child(stale_line(style, self.painted.label(stale_word(lang))));
+            }
             // Its lines come with the comparison, made off the render.
             if let Some(changes) = self.row_changes(index, cx) {
                 detail = detail
@@ -502,12 +552,7 @@ impl Render for ReviewPanel {
             );
             if !enabled {
                 let why = match index {
-                    0 if active.is_some_and(|r| r.stale) => {
-                        lang.label("the document changed", "원문이 바뀜")
-                    }
-                    0 if accepted.is_some() => {
-                        lang.label("this fragment cannot be accepted", "수락할 수 없는 조각")
-                    }
+                    0 => accept_refusal(lang, &frame, selected),
                     2 => lang.label(
                         "no individually unconfirmed, eligible fragments",
                         "개별 확인 없이 수락할 조각이 없음",

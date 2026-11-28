@@ -248,3 +248,8 @@ bench_close
 stop_run
 pause_run
 make_safe
+# Package AIC-F (contract 59, 3): the result members of get_state and set_breakpoint that are no
+# common word. The assembly's facts text names such a member with what holds it
+# (`breakpoint.stops_at`), never by its bare name (package AIC-STALE).
+documents_outside
+stops_at

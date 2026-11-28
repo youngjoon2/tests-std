@@ -32,7 +32,7 @@ const RISKY: &[u8] = b"uses supply main\n\ntest Old supply\n  step Power\n    ma
 const QUIET: &[u8] = b"test Quiet\n  step Wait\n    wait 1 ms\n";
 
 /// The pipe's client in the operation server's place.
-struct Server {
+pub(crate) struct Server {
     reader: BufReader<fs::File>,
     writer: fs::File,
 }
@@ -61,7 +61,7 @@ fn text(bytes: &[u8]) -> Arc<TextDocument> {
 }
 
 /// The conversation's notices, as the person reads them.
-fn notices(h: &AppHarness, model: &Entity<Assist>) -> Vec<String> {
+pub(crate) fn notices(h: &AppHarness, model: &Entity<Assist>) -> Vec<String> {
     model.read_with(&h.cx, |m, _| {
         m.conversation()
             .rows
@@ -77,7 +77,7 @@ fn notices(h: &AppHarness, model: &Entity<Assist>) -> Vec<String> {
 /// proposal of `bytes` for it: the project holds no `legacy/old.csv`, so the assembly's own
 /// conversion does not perform and ends the card, and the test's proposal stands (the review's
 /// path of a new file is what this test sees; the import's own is `aic_p`'s).
-async fn importing(
+pub(crate) async fn importing(
     h: &mut AppHarness,
     model: &Entity<Assist>,
     server: &mut Server,
@@ -137,6 +137,55 @@ async fn importing(
     assert!(!answered.is_empty(), "the card's answer on the pipe");
 }
 
+/// The conversation of `model` with its operation channel open and a turn begun; the test is
+/// the operation server on the channel's real pipe (`import-proposal.operate`'s greeting).
+pub(crate) async fn operating(h: &mut AppHarness, model: &Entity<Assist>) -> Server {
+    let root = Path::new(r"C:\EXAMPLE");
+    let line = Agent::Claude
+        .resolve(AgentInputs::<()> {
+            claude: Ok(root.join("claude-adapter.exe")),
+            copilot: Ok(root.join("copilot.exe")),
+            codex: Ok(CodexPaths {
+                node: root.join("node.exe"),
+                entry: root.join("codex-acp.js"),
+                cli: root.join("codex.exe"),
+            }),
+            local_app_data: Ok(root.join("local")),
+        })
+        .unwrap();
+    let (channel, ticket) = Channel::open().unwrap();
+    model.update(&mut h.cx, |m, cx| {
+        let launched = m.ask_to_launch(line, cx).unwrap();
+        m.accept_launch(&launched, cx).unwrap();
+        assert!(m.opened(&launched, cx));
+        m.attach_operations(&launched, Link::ready(channel), cx);
+    });
+    let pipe = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&ticket.pipe)
+        .unwrap();
+    let mut server = Server {
+        writer: pipe.try_clone().unwrap(),
+        reader: BufReader::new(pipe),
+    };
+    server.send(&sent()[0].replace(REFERENCE_SECRET, &ticket.secret));
+    let greeted = REFERENCE
+        .lines()
+        .find_map(|line| line.strip_prefix("p< "))
+        .unwrap();
+    assert_eq!(server.read(), greeted);
+    model
+        .condition::<AssistEvent>(&h.cx, |m, _| {
+            matches!(m.operations().channel, ChannelState::Open { .. })
+        })
+        .await;
+    model.update(&mut h.cx, |m, cx| {
+        m.begin_prompt("import".into(), cx).unwrap()
+    });
+    server
+}
+
 /// Acceptance 3 of the fix round: in the order of `import-proposal.operate` the review gets a
 /// new file row and no file is written; before its analysis it is not acceptable (never shown
 /// risk-free); the real analysis makes an energizing file a row of its own confirmation, out of
@@ -144,11 +193,13 @@ async fn importing(
 /// cause. The rows are drawn in the review (`새 파일 {경로}` and the source line). "모두 수락"
 /// writes the quiet file and opens its tab; the risky one is refused without the person's
 /// confirmation, refused again when a file was made at its place meanwhile (that file keeps its
-/// bytes), and written with the confirmation, its energizing line then listed for the next run's
-/// confirmation. Rejecting a proposal writes nothing. Catches a proposal written before the
-/// person accepts it, an unanalysed or risky proposal in "모두 수락", a write over a file, a
-/// written file whose tab does not open, a raised line the next run does not confirm, and a
-/// rejected proposal written.
+/// bytes, and the row shows from then on that the file is there: package AIC-STALE), and, once a
+/// scan saw the file go, written with the confirmation, its energizing line then listed for the
+/// next run's confirmation. Rejecting a proposal writes nothing. Catches a proposal written
+/// before the person accepts it, an unanalysed or risky proposal in "모두 수락", a write over a
+/// file, a refused accept whose row still shows the analysis it no longer is, a written file
+/// whose tab does not open, a raised line the next run does not confirm, and a rejected proposal
+/// written.
 #[gpui::test]
 async fn a_new_file_goes_through_the_review_and_is_written_new_on_accept(cx: &mut TestAppContext) {
     if hbs_testkit::supervise(
@@ -200,49 +251,7 @@ async fn a_new_file_goes_through_the_review_and_is_written_new_on_accept(cx: &mu
     });
 
     // The conversation and its channel; the test is the operation server.
-    let root = Path::new(r"C:\EXAMPLE");
-    let line = Agent::Claude
-        .resolve(AgentInputs::<()> {
-            claude: Ok(root.join("claude-adapter.exe")),
-            copilot: Ok(root.join("copilot.exe")),
-            codex: Ok(CodexPaths {
-                node: root.join("node.exe"),
-                entry: root.join("codex-acp.js"),
-                cli: root.join("codex.exe"),
-            }),
-            local_app_data: Ok(root.join("local")),
-        })
-        .unwrap();
-    let (channel, ticket) = Channel::open().unwrap();
-    model.update(&mut h.cx, |m, cx| {
-        let launched = m.ask_to_launch(line, cx).unwrap();
-        m.accept_launch(&launched, cx).unwrap();
-        assert!(m.opened(&launched, cx));
-        m.attach_operations(&launched, Link::ready(channel), cx);
-    });
-    let pipe = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&ticket.pipe)
-        .unwrap();
-    let mut server = Server {
-        writer: pipe.try_clone().unwrap(),
-        reader: BufReader::new(pipe),
-    };
-    server.send(&sent()[0].replace(REFERENCE_SECRET, &ticket.secret));
-    let greeted = REFERENCE
-        .lines()
-        .find_map(|line| line.strip_prefix("p< "))
-        .unwrap();
-    assert_eq!(server.read(), greeted);
-    model
-        .condition::<AssistEvent>(&h.cx, |m, _| {
-            matches!(m.operations().channel, ChannelState::Open { .. })
-        })
-        .await;
-    model.update(&mut h.cx, |m, cx| {
-        m.begin_prompt("import".into(), cx).unwrap()
-    });
+    let mut server = operating(&mut h, &model).await;
 
     // Card 1 proposes the energizing file; before the analysis it is not acceptable.
     importing(&mut h, &model, &mut server, 1, "tests/old.hbt", RISKY).await;
@@ -366,7 +375,21 @@ async fn a_new_file_goes_through_the_review_and_is_written_new_on_accept(cx: &mu
         notices(&h, &model).last().map(String::as_str),
         Some("파일이 이미 있음 tests/old.hbt")
     );
+    // The accept's analysis found the file: the row shows it from then on (package AIC-STALE).
+    let row = model.read_with(&h.cx, |m, _| m.review().new_files[0].clone());
+    assert!(!row.selectable && !row.stale, "{:?}", row.notes);
+    assert_eq!(row.notes[0].0.english, "File already exists");
+    // Once the app learns the file went (a scan), the row is analysed again and accepted.
     fs::remove_file(&old).unwrap();
+    h.update(|a, cx| a.models().project().update(cx, |p, cx| p.rescan(cx)))
+        .unwrap();
+    h.settle();
+    let row = model.read_with(&h.cx, |m, _| m.review().new_files[0].clone());
+    assert!(
+        row.selectable && row.individual && !row.stale,
+        "{:?}",
+        row.notes
+    );
     accept(&mut h, true);
     model
         .condition::<AssistEvent>(&h.cx, |m, _| m.review().new_files.len() == 1)

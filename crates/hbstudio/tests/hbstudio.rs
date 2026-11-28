@@ -31,6 +31,8 @@ mod aic_a;
 mod aic_f;
 // Package AIC-P: the AI operations go the person's way (contract 59).
 mod aic_p;
+// Package AIC-STALE: a new file's row goes stale with what its analysis reads.
+mod aic_stale;
 mod bb_fg;
 mod fx_ai;
 mod fx_ai2;

@@ -73,8 +73,8 @@ impl Assist {
 
     /// The assembly's analysis of the new file of card `card` (the review's analysis against an
     /// empty base, `proposal::assess_new_file`): the row becomes acceptable, or needs the
-    /// person's own confirmation, or shows why it cannot be accepted. False when the review
-    /// does not propose it any more.
+    /// person's own confirmation, or shows why it cannot be accepted, and is current (not
+    /// `낡음`). False when the review does not propose it any more.
     pub fn assess_new_file(
         &mut self,
         card: u64,
@@ -90,6 +90,28 @@ impl Assist {
             return false;
         };
         file.assessed(assessment);
+        let review = (*self.review).clone();
+        self.set_review(review, cx);
+        true
+    }
+
+    /// Package AIC-STALE: what the analysis the row of card `card` shows read changed (the
+    /// assembly tells, and analyses it again). The row is `낡음`: its notes stay that analysis's,
+    /// it cannot be accepted and it is out of "모두 수락" until the next analysis comes
+    /// (`assess_new_file`). False when the review does not propose it, it shows no analysis yet
+    /// or it is stale already: nothing changes.
+    pub fn new_file_stale(&mut self, card: u64, cx: &mut Context<Self>) -> bool {
+        let Some(file) = self
+            .operating
+            .proposals
+            .iter_mut()
+            .find(|file| file.card == card)
+        else {
+            return false;
+        };
+        if !file.went_stale() {
+            return false;
+        }
         let review = (*self.review).clone();
         self.set_review(review, cx);
         true

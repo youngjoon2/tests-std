@@ -244,6 +244,11 @@ pub(super) struct Runtime {
     /// carried: what of that review stands again if the request fails before its own review
     /// (FX-AI2).
     before_turn: Option<(Arc<hbs_assist::ReviewSnapshot>, Vec<AttachmentId>)>,
+    /// The analysis of each new file the review proposes (contract 59, 4.4 (b); package
+    /// AIC-STALE): what it read, and whether one runs.
+    new_files: Vec<review::NewFileAnalysis>,
+    /// The number of the last analysis of a new file started.
+    analyses: u64,
 }
 impl Runtime {
     fn choices_for(&mut self, agent: hbs_assist::Agent) -> &mut hbs_workspace::AgentChoices {
@@ -319,28 +324,51 @@ impl Assembly {
     }
     pub(super) fn assist_events(&self, cx: &mut Context<Self>) -> Vec<Subscription> {
         let docs = self.models.documents.clone();
-        let mut subs =
-            vec![
-                cx.subscribe(&docs, |s, _, event: &hbs_workspace::DocumentEvent, cx| {
-                    match event {
-                        hbs_workspace::DocumentEvent::Changed { .. }
-                        | hbs_workspace::DocumentEvent::Closed { .. } => {
-                            s.refresh_review_revisions(cx);
-                            // A step range or an unopened file may have gone stale.
-                            s.refresh_chips(cx);
-                        }
-                        // A tab opened a file that was attached unopened (FR-GAP-18).
-                        hbs_workspace::DocumentEvent::Opened { id, .. } => s.bind_opened(*id, cx),
-                        _ => {}
+        let mut subs = vec![
+            cx.subscribe(&docs, |s, _, event: &hbs_workspace::DocumentEvent, cx| {
+                match event {
+                    hbs_workspace::DocumentEvent::Changed { .. }
+                    | hbs_workspace::DocumentEvent::Closed { .. } => {
+                        s.refresh_review_revisions(cx);
+                        // A step range or an unopened file may have gone stale.
+                        s.refresh_chips(cx);
                     }
+                    // A tab opened a file that was attached unopened (FR-GAP-18).
+                    hbs_workspace::DocumentEvent::Opened { id, .. } => s.bind_opened(*id, cx),
+                    _ => {}
+                }
+                // An open test, or a DUT profile's unsaved text, that a new file's analysis
+                // reads (package AIC-STALE).
+                s.refresh_new_files(cx);
+            }),
+            // The DUT profile, the project's folder and scan, its saved bytes and the
+            // registry that a new file's analysis reads (package AIC-STALE).
+            cx.subscribe(
+                &self.models.context,
+                |s, _, _: &hbs_workspace::ContextEvent, cx| s.refresh_new_files(cx),
+            ),
+            cx.subscribe(
+                &self.models.project,
+                |s, _, _: &hbs_workspace::ProjectEvent, cx| s.refresh_new_files(cx),
+            ),
+        ];
+        if let Some(registries) = self.models.registries() {
+            subs.push(
+                cx.subscribe(registries, |s, _, _: &hbs_workspace::RegistryEvent, cx| {
+                    s.refresh_new_files(cx)
                 }),
-            ];
+            );
+        }
         // Whether a chip carries an earlier turn's copy follows the review: a turn's review, an
         // accepted or a rejected fragment (FX-AI2).
         subs.push(cx.subscribe(
             &self.models.assist,
             |s, _, event: &hbs_assist::AssistEvent, cx| match event {
-                hbs_assist::AssistEvent::ReviewChanged => s.refresh_chips(cx),
+                hbs_assist::AssistEvent::ReviewChanged => {
+                    s.refresh_chips(cx);
+                    // A new file the review no longer proposes is not analysed again.
+                    s.forget_new_files(cx);
+                }
                 // Contract 59 (4.4 (b)): a new file is analysed as a review is.
                 hbs_assist::AssistEvent::NewFileProposed { card } => s.review_new_file(*card, cx),
                 hbs_assist::AssistEvent::ConversationChanged => {}

@@ -411,6 +411,7 @@ fn a_new_file_row_and_its_source_are_in_each_language() {
         notes: Arc::from([]),
         selectable: true,
         individual: true,
+        stale: false,
     };
     use hbs_ui::UiLanguage::{English, Korean};
     assert_eq!(new_file_text(English, &file), "New file tests/old.hbt");
@@ -429,4 +430,47 @@ fn a_new_file_row_and_its_source_are_in_each_language() {
     };
     assert_eq!(acceptance(&review, 0), Some((true, true)));
     assert_eq!(acceptance(&review, 1), None);
+}
+
+/// Package AIC-STALE (`hbs_view_review.md` 「AI 조작: 새 파일의 제안」): [수락] of a new file
+/// whose analysis is `낡음` says that its analysis is stale, in each language; a current one
+/// that cannot be accepted says that it cannot, and no entry chosen asks for one. The word is the
+/// freshness word. Catches a stale new file told as a changed document (it has none) or as one
+/// that merely cannot be accepted, and a stale word of another language or another axis.
+#[test]
+fn a_stale_new_file_says_its_analysis_is_stale() {
+    use hbs_ui::UiLanguage::{English, Korean};
+    let file = |stale: bool| NewFileRow {
+        card: 1,
+        target: "tests/old.hbt".into(),
+        source: "legacy/old.csv".into(),
+        text: Arc::new(TextDocument::parse(b"test Old\n").unwrap()),
+        analysed: true,
+        notes: Arc::from([]),
+        selectable: false,
+        individual: false,
+        stale,
+    };
+    let review = |stale: bool| ReviewSnapshot {
+        new_files: Arc::from([file(stale)]),
+        ..ReviewSnapshot::default()
+    };
+    assert_eq!(acceptance(&review(true), 0), Some((false, false)));
+    assert_eq!(
+        accept_refusal(Korean, &review(true), Some(0)),
+        "분석이 낡음"
+    );
+    assert_eq!(
+        accept_refusal(English, &review(true), Some(0)),
+        "Stale analysis"
+    );
+    assert_eq!(
+        accept_refusal(Korean, &review(false), Some(0)),
+        "수락할 수 없는 조각"
+    );
+    assert_eq!(
+        accept_refusal(Korean, &review(true), None),
+        "검토 조각을 고르세요"
+    );
+    assert_eq!((stale_word(Korean), stale_word(English)), ("낡음", "Stale"));
 }
