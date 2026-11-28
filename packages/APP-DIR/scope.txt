@@ -1,0 +1,12 @@
+# APP-DIR: one command per shell that builds the product executables in release and lays out a runnable app folder target\app\ as the code expects it (ops scripts, gate self-test, docs; N)
+base ea7c27f9fb0dd93f4888bbe377ad7e98a27cce17
+path README.md
+path README.ko.md
+path docs/architecture/runtime.md
+path docs/manual/README.md
+protected ops/build-app.ps1
+protected ops/build-app.cmd
+protected tools/test-gate.ps1
+protected tools/README.md
+protected docs/process/setup.md
+protected docs/process/handover.md
