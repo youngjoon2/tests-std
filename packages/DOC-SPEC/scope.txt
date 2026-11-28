@@ -1,0 +1,3 @@
+# DOC-SPEC: functional specification of the product as built (docs only, N)
+base 20eff4853b89b09e859867a6f6a6d360df6ab875
+path docs/spec/functional-spec.md

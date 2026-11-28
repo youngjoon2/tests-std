@@ -1,0 +1,3 @@
+# DOC-RUN: runtime architecture as built: processes, channels, threads, main flows, state on disk, install layout (docs only, N)
+base 20eff4853b89b09e859867a6f6a6d360df6ab875
+path docs/architecture/runtime.md
