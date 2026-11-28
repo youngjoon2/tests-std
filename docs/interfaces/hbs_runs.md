@@ -48,6 +48,7 @@ impl RunResults { pub fn started_by(&self) -> Option<&StartedByRecord>; }       
 impl RunEntry   { pub fn started_by(&self) -> Option<Option<&StartedByRecord>>; }       // 머리를 읽지 못했으면 None
 ```
 
+  - `StartedByRecord`를 다시 내보낸다(`pub use hbs_record::started_by::StartedByRecord`, 계약 59의 8, 꾸러미 AIC-P 회차 3): 기록 크레이트에 닿지 않는 쪽(조립의 `get_run`)이 `RunEntry::started_by`가 주는 값과 같은 타입으로 `RunView::started_by`를 감싼다.
   - `RunEntry::started_by`의 바깥 `None`은 머리를 읽지 못한 항목이다(모름. `Some(None)`과 다르다: 그것은 머리를 읽었고 멤버가 없다). 조작 결과 `list_records`의 `started_by`가 모름을 `{"unavailable"}`·`{"unknown"}`으로, 없음을 `null`로 가른다(`hbs_control_mcp.md` 3.1절).
   - `start_with`가 `RunChoices::started_by`를 시작에 싣는다(`requested_by`, 디버그 시작의 안쪽도). 「마지막 실행 다시」를 위한 `RunsSnapshot::last_choices`에는 싣지 않는다(`started_by: None`, 파일·이미지·속도는 그대로). 실행 패널의 시작과 다시(`hbs_view_run`의 `launch.rs`)는 `None`을 준다.
   - 기본 선택의 시작 바이트는 그대로라 앞의 손 대화록과 견주는 시험은 바뀌지 않는다.
