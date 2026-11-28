@@ -89,4 +89,6 @@ pub use stage_three::{
 };
 mod export;
 pub mod presentation;
-pub use export::{ExportKind, Incomplete, export_record, no_tail_note, torn_note};
+pub use export::{
+    ExportKind, Exported, Incomplete, export_record, no_tail_note, started_by_note, torn_note,
+};
