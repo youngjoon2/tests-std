@@ -58,9 +58,8 @@ pub const SETTINGS_CONTEXT: &str = "HbsSettings";
 pub const SETTINGS_SEARCH_KEYMAP: [(&str, SettingsAction); 3];                    // ctrl-f, escape, ctrl-w
 pub fn install_keymap(cx: &mut App);
 
-// 문구(text.rs). 상수 스물은 49.4의 표
+// 문구(text.rs). 상수 열여덟은 49.4의 표
 pub enum FieldRefusal { Invalid(SettingFault), FileNotUsable, Other(SharedString) }
-pub fn toggle_text_in(lang: hbs_ui::UiLanguage, item: &SettingsItem, on: bool) -> String;                     // AIC-S
 pub fn unavailable_in(lang: hbs_ui::UiLanguage, reason: &str) -> String;                                        // 쓸 수 없음(reason)
 pub fn field_failure_text(field: &str, kit: &str) -> String;                        // S2-RF-G(49.16)
 pub fn fault_text_in(lang: hbs_ui::UiLanguage, fault: &SettingFault) -> String;
@@ -89,7 +88,7 @@ pub enum BannerButton { OpenFile, Reload }                                      
 pub struct BannerFrame { pub kind: BannerKind, pub text: SharedString, pub detail: Option<SharedString>,
     pub excerpt: Option<SharedString>, pub button: Option<BannerButton> }
 pub enum FieldFrame { Hidden, Empty { placeholder: Option<SharedString> }, Text(SharedString),
-    Toggle { on: bool, text: SharedString } }                                      // Toggle: AIC-S
+    Toggle { on: bool, text: SharedString } }                                      // Toggle: AIC-S. text: 항목의 이름(AIC-TGL)
 pub enum ItemButton { StepDown, StepUp, Reset }                                    // + Copy, Hash
 pub struct ItemButtonFrame { pub button: ItemButton, pub disabled: Option<SharedString> }
 pub struct ItemFrame { pub key: SettingKey, pub control: SettingsControl, pub field: FieldFrame,
@@ -144,8 +143,7 @@ impl SettingsView {
 | `SETTINGS_STEP_DOWN`, `SETTINGS_STEP_UP` | `-`, `+` | 글꼴 크기의 단추 | [출발점]: 키트에 `minus` 아이콘은 있고 `plus`는 없어 둘 다 글 단추다 |
 | `SETTINGS_SIZE_SMALLEST`, `SETTINGS_SIZE_LARGEST` | `가장 작은 크기`, `가장 큰 크기` | 끝에 닿은 `-`, `+`의 `쓸 수 없음(이유)` | [출발점] |
 | `SETTINGS_TREATED_AS_OFF` | `꺼짐으로 다룸` | 설정 11의 잘못된 값의 줄(영어 `Treated as off`) | `ux.md` 11 |
-| `SETTINGS_WITHOUT_APPROVAL` | `승인 없이 진행` | 설정 11이 켜진 동안의 줄(영어는 그 축의 `Proceeded without approval`) | `ux.md` 3 「AI 조작의 낱말」, 11 |
-| `SETTINGS_TOGGLE_ON`, `SETTINGS_TOGGLE_OFF` | `☑`, `☐` | 설정 11의 토글에서 이름 앞의 표시 | [출발점]: 허가 대화상자의 토글(`hbs_view_bench`)을 따름 |
+| `SETTINGS_WITHOUT_APPROVAL` | `AI 조작 · 승인 없이 진행(설정 11)` | 설정 11이 켜진 동안의 줄(영어 `AI operations · Proceeding without approval (setting 11)`). 대화 패널의 머리 아래 줄과 같은 낱말이다(꾸러미 AIC-TGL) | `ux.md` 3 「그 밖에 고정해 쓰는 문구」, 11 |
 
 항목의 이름과 설명(`SETTINGS_ITEMS`):
 
@@ -169,7 +167,6 @@ impl SettingsView {
 | 함수 | 글 |
 |---|---|
 | `unavailable_in(lang, r)` | `쓸 수 없음({r})` (`ux.md` 3) |
-| `toggle_text_in(lang, item, on)` | 켜졌으면 `☑`, 꺼졌으면 `☐`, 빈칸, 항목의 이름: `☑ AI 조작을 승인 없이 진행`(AIC-S) |
 | `field_failure_text(field, kit)` | `{field}: {kit}`. `field`는 항목의 이름(`label`)이고 검색 칸은 `SETTINGS_SEARCH_PLACEHOLDER`다. `kit`은 키트의 글 그대로다(49.16, 꾸러미 S2-RF-G) |
 | `fault_text_in` | `WrongType` → `값의 종류가 맞지 않음`, `OutOfRange { min, max }` → `{min}~{max} 밖`, `UnknownWord` → `system, light, dark 가운데 하나가 아님`(`THEME_MODE_WORDS`의 낱말), `NotAbsolutePath` → `절대 경로가 아님` |
 | `invalid_text_in(lang, raw, f)` | `잘못된 값 {raw}: {fault_text_in(lang, f)}`. `raw`는 파일에 쓴 그대로다(따옴표 포함, `hbs_workspace.md` 27.7의 7) |
@@ -210,7 +207,7 @@ impl SettingsView {
 - `Mode`: 키트의 `ComboBox`. 후보는 `THEME_MODE_WORDS`의 낱말 셋(식별과 글이 그 낱말)이고 그 차례다. 낱말을 그대로 보인다(파일의 낱말이다. 우리말로 옮기지 않는다).
 - `FontSize`: 키트의 `TextInput`(내용 글자가 아니라 UI 글자)과 그 오른쪽의 `-`, `+` 단추.
 - `Path`: 키트의 `TextInput`.
-- `Toggle`(설정 11, AIC-S): 키트에 토글이 없어 키트의 `Button`이다. 켜진 동안 `selected`이고 글은 `toggle_text_in`(`☑`나 `☐`와 항목의 이름)이다. 누르기, `Enter`, `Space`로 바꾼다. 허가 대화상자의 토글(`hbs_view_bench`)과 같은 꼴이다 [출발점]. 글 칸이 없다.
+- `Toggle`(설정 11, AIC-S): 키트의 `Toggle`(`hbs_ui.md`의 「꾸러미 AIC-TGL: 토글」)이다. 이름은 항목의 이름이고, 켜짐과 꺼짐은 토글의 스위치가 보인다(꾸러미 AIC-TGL. 그 전에는 키트의 `Button`에 `☑`/`☐`를 붙였다). 누르기, `Enter`, `Space`로 바꾼다. 꺼진 컨트롤이면 토글도 꺼져 누를 수 없고 그 이유는 컨트롤 아래 줄이 보인다(49.15의 15). 값을 모르면(`Hidden`) 토글을 그리지 않고 같은 자리와 Tab 차례에 이름만 든 꺼진 `Button`을 그린다: 켜짐도 꺼짐도 짐작하지 않는다. 글 칸이 없다.
 
 **칸이 보이는 것**(`FieldFrame`).
 
@@ -221,7 +218,7 @@ impl SettingsView {
 | `Set(v)` | `Text`: 낱말, 수, 경로 그대로 |
 | `Invalid { raw, fault }` | `Empty`(모양 항목은 기본값의 자리 문구). 원문은 줄 `Invalid`가 보인다 |
 | 받지 않은 입력이 있다 | `Text(사용자가 친 글)`: 아래 "보내기"의 거부 |
-| 설정 11(`Toggle`) | `Toggle { on, text }`: 값 `true`만 켜짐이다. `Unset`, `false`, `Invalid`는 꺼짐이다(`SettingsSnapshot::agent_operations_without_approval`와 같은 뜻). `Unknown`은 `Hidden`이고 표시가 없는 이름만 그린다(켜짐도 꺼짐도 짐작하지 않는다) |
+| 설정 11(`Toggle`) | `Toggle { on, text }`: 값 `true`만 켜짐이다. `Unset`, `false`, `Invalid`는 꺼짐이다(`SettingsSnapshot::agent_operations_without_approval`와 같은 뜻). `text`는 창의 언어로 항목의 이름이다(두 상태에서 같다, AIC-TGL). `Unknown`은 `Hidden`이고 스위치 없이 이름만 그린다(켜짐도 꺼짐도 짐작하지 않는다) |
 
 **보내기** [출발점](계획 7.3의 3: 저장 단추가 없다. ST-6, `ux.md` 11).
 
@@ -242,7 +239,7 @@ impl SettingsView {
 
 1. `Invalid`: 값이 `Invalid`이면 `invalid_text_in(lang, raw, fault)`.
 2. `DrawnWithDefault`: 모양 항목의 값이 `Invalid`이면 `기본값으로 그리는 중`(고쳐질 때까지, 3장 FB의 예외). `TreatedAsOff`: 설정 11의 값이 `Invalid`이면 같은 자리에 `꺼짐으로 다룸`(`ux.md` 11).
-3. `WithoutApproval`: 설정 11이 켜진 동안 `승인 없이 진행`(`ux.md` 3의 AI 조작 승인 축, 11의 "켜진 동안 항목 옆에").
+3. `WithoutApproval`: 설정 11이 켜진 동안 `AI 조작 · 승인 없이 진행(설정 11)`(`ux.md` 3의 둘째 표, 대화 패널의 머리 아래 줄과 같은 낱말. 11의 "켜진 동안 항목 옆에". 꾸러미 AIC-TGL).
 4. `Refused`: 위 "거부".
 5. `Writing`: `stored[k]`가 `Writing`이면 `저장 중`.
 6. `NotStored`: `stored[k]`가 `No(r)`이면 `not_stored_text_in(lang, r)`. 그 키를 다시 쓰는 데 성공하거나 파일을 다시 읽을 때까지 남는다(작업공간의 `stored`가 그렇다, `ux.md` 11). `r`이 `Io(f)`이고 `Settings::write_failure(k)`가 그 `f`의 둘째 원인을 주면(결정 21절의 4, `hbs_workspace.md` 27.27의 3) 글은 `ux.md` 1의 실패한 저장의 꼴이다: `저장하지 못함: {걸음}: {시스템의 글}`(걸음은 `파일을 견주지 못함`, `임시 파일을 쓰지 못함`, `파일을 바꾸지 못함`), 남은 임시 파일이 있으면 ` · 남은 임시 파일 {경로}: {시스템의 글}`이 붙는다(S2-G6). 뷰는 그 스냅샷의 사건을 받을 때 접근자를 읽는다.
@@ -448,14 +445,14 @@ S3-G5a의 렌더는 같은 스타일 스냅샷에서 꺼낸 테마와 치수를 
 
 ## 설정 11: AI 조작을 승인 없이 진행 (계약 59, ADR 0045)
 
-`quality-rules.md` 2장의 11, 키 `agent_operations_without_approval`(`hbs_workspace.md`의 「AI 조작의 승인」). 꾸러미 AIC-S가 본문을 썼다. 표면의 바뀜은 49.2에 적었다(`SettingsControl::Toggle`, `SETTINGS_ITEMS`의 열, `AppearanceSetting`, `SettingChange`, `appearance_change`, `field_refusal`, `controls_unavailable_in`, `toggle_text_in`, `FieldFrame::Toggle`, 줄 `TreatedAsOff`와 `WithoutApproval`, 상수 넷).
+`quality-rules.md` 2장의 11, 키 `agent_operations_without_approval`(`hbs_workspace.md`의 「AI 조작의 승인」). 꾸러미 AIC-S가 본문을 썼다. 표면의 바뀜은 49.2에 적었다(`SettingsControl::Toggle`, `SETTINGS_ITEMS`의 열, `AppearanceSetting`, `SettingChange`, `appearance_change`, `field_refusal`, `controls_unavailable_in`, `FieldFrame::Toggle`, 줄 `TreatedAsOff`와 `WithoutApproval`, 상수 둘). 꾸러미 AIC-TGL이 컨트롤을 키트의 토글로 바꾸고 켜진 동안의 줄을 대화 패널의 머리 아래 줄의 낱말로 바꿨다: `toggle_text_in`, `SETTINGS_TOGGLE_ON`, `SETTINGS_TOGGLE_OFF`(표시 `☑`, `☐`)를 지웠다.
 
 - **자리.** 범주 "에이전트"의 마지막 항목(경로 다섯 뒤). 항목의 이름 `AI 조작을 승인 없이 진행` / `Proceed with AI operations without approval`, 설명은 `ux.md` 11절의 글(두 언어). 설명은 설정 11이 건너뛰지 않는 것을 모두 든다: 무장 확인, AI 벤치 실행마다의 확인(무장 대화상자나 벤치 실행 확인), 변경 검토의 수락과 실행 전 확인, 새 프로젝트 마법사의 사람 몫, 사람만의 동작(계약 59의 4.2절, ADR 0045 B의 11·12).
-- **컨트롤.** 토글(49.5의 `Toggle`). 키트에 토글이 없어 키트의 `Button`이고, 켜진 동안 `selected`, 글은 `☑ AI 조작을 승인 없이 진행` 또는 `☐ AI 조작을 승인 없이 진행`(허가 대화상자의 토글과 같은 꼴) [출발점]. Tab 차례는 그 항목의 컨트롤 자리다.
+- **컨트롤.** 키트의 토글(49.5의 `Toggle`, `hbs_ui.md`의 「꾸러미 AIC-TGL: 토글」). 이름은 `AI 조작을 승인 없이 진행`이고 두 상태에서 같다. 켜짐과 꺼짐은 토글의 스위치가 보인다(모양은 키트의 [출발점]). 허가 대화상자의 워치독 토글도 같은 부품이다(`hbs_view_bench.md`). Tab 차례는 그 항목의 컨트롤 자리다(AIC-S와 같다).
 - **값.** 켜짐은 값 `true`뿐이다. `false`, 비었음, 잘못된 값은 꺼짐이다. 토글을 누르면(누르기, `Enter`, `Space`) 그 키를 곧바로 쓴다: 켜짐이면 `false`, 꺼짐이면 `true`(ST-6, 건드린 바이트만, 지금 항목과 같다). `기본값으로`는 키를 지운다(꺼짐). 쓰는 동안 `저장 중`, 쓰지 못하면 `저장하지 못함: {원인}`(지금 항목과 같다).
-- **켜진 동안.** 줄 `WithoutApproval` `승인 없이 진행` / `Proceeded without approval`(ux 3절의 AI 조작 승인 축의 짝, `Icon::Warning`).
+- **켜진 동안.** 줄 `WithoutApproval` `AI 조작 · 승인 없이 진행(설정 11)` / `AI operations · Proceeding without approval (setting 11)`(`Icon::Warning`). 대화 패널의 머리 아래 줄과 같은 낱말이다: 뜻이 같아서다(`ux.md` 3의 둘째 표, 524행의 "같은 뜻에 다른 낱말을 쓰지 않는다". 꾸러미 AIC-TGL. 그 전에는 카드의 승인 축 낱말 `승인 없이 진행` / `Proceeded without approval`이었다). 이 크레이트는 `hbs_schema`에 의존하지 않아 낱말은 상수의 사본이고, 시험이 `ux.md` 3의 그 행(두 언어)과 견준다.
 - **잘못된 값.** 줄 `Invalid` `잘못된 값 {원문}: 값의 종류가 맞지 않음`과 줄 `TreatedAsOff` `꺼짐으로 다룸` / `Treated as off`(모양 설정의 `기본값으로 그리는 중`과 같은 자리, `Icon::Info`). 토글은 꺼짐을 보인다. 배너 `잘못된 설정: …`와 조립의 상태 항목에 그 이름이 든다(지금 항목과 같은 차례).
-- **쓸 수 없는 파일, 읽기 전.** 지금처럼 모든 컨트롤이 `쓸 수 없음(설정 파일 오류)`나 `쓸 수 없음(찾는 중)`이고, 토글은 `Hidden`(표시 없는 이름)이라 켜짐도 꺼짐도 보이지 않는다. 그동안 `SettingsSnapshot::agent_operations_without_approval`은 거짓이다.
+- **쓸 수 없는 파일, 읽기 전.** 지금처럼 모든 컨트롤이 `쓸 수 없음(설정 파일 오류)`나 `쓸 수 없음(찾는 중)`이고, 토글은 `Hidden`이라 스위치를 그리지 않고 이름만 든 꺼진 단추다(켜짐도 꺼짐도 보이지 않는다). 그동안 `SettingsSnapshot::agent_operations_without_approval`은 거짓이다.
 - **검색.** 항목은 열이다. 검색과 Tab 차례는 그 자리를 따른다.
 - **나눈 입력 검사**(계획 J7, `set_setting`의 판단). 모양 설정 넷의 칸이 보내는 글의 검사 `appearance_change(setting, text)`와 작업공간의 거부를 옮기는 `field_refusal`이 공개 함수다(49.5 "보내기"). 설정 창의 칸과 AI 조작이 같은 둘을 부르므로 같은 입력에 같은 `FieldRefusal`이다. 창의 컨트롤이 모두 꺼진 동안(첫 읽기 전, 쓸 수 없는 파일) 그 이유는 `controls_unavailable_in`이고, 조작은 그것을 가용성의 이유로 먼저 돌려준다(그동안 `Settings::set`은 `NotRead`나 `FileNotUsable`로 거절한다). 입력 타입 `AppearanceSetting`(`Language`, `ThemeMode`, `UiFontSize`, `ContentFontSize`)에는 설정 11과 경로 다섯이 없다: 그 바꿈은 사람만이다(계약 59의 3.6절, ADR 0045 B의 10, D의 21). 조립(AIC-P)이 `hbs_wire::operate::LookSetting`을 이 타입으로 옮기고, `SettingInput::Integer`는 십진 숫자의 글로 준다(칸이 쥐는 꼴).
-- 시험: `tests/settings/approval.rs`(자리와 줄, 영어 창, 토글의 쓰기와 `기본값으로`, 쓸 수 없는 파일에서 꺼진 토글과 `controls_unavailable_in`, 나눈 입력 검사와 칸의 같은 이유), `tests/settings/writes.rs`(쓰기 사례 다섯을 토글과 `기본값으로`로), `tests/settings/files.rs`, `tests/settings/search.rs`, `tests/surface/items.rs`(항목의 사본, `ux.md` 11의 설명, `AppearanceSetting`), `tests/surface/text.rs`, `tests/surface/view.rs`, `tests/settings/document.rs`(이 문서의 표).
+- 시험: `tests/settings/approval.rs`(자리와 줄, 그린 키트 토글의 상태와 줄의 아이콘(AIC-TGL), 영어 창, 토글의 키와 누르기로 쓰기와 `기본값으로`, 쓸 수 없는 파일에서 스위치 없는 꺼진 컨트롤과 `controls_unavailable_in`, 나눈 입력 검사와 칸의 같은 이유), `tests/settings/writes.rs`(쓰기 사례 다섯을 토글과 `기본값으로`로), `tests/settings/files.rs`, `tests/settings/search.rs`, `tests/surface/items.rs`(항목의 사본, `ux.md` 11의 설명, `AppearanceSetting`), `tests/surface/text.rs`, `tests/surface/view.rs`, `tests/settings/document.rs`(이 문서의 표).

@@ -1,5 +1,5 @@
 use super::*;
-use gpui::{Focusable, TestAppContext, VisualTestContext, px, size};
+use gpui::{Focusable, Modifiers, TestAppContext, VisualTestContext, px, size};
 use hbs_station::{
     BenchChannel, BenchDevice, DeviceIdentity, DevicePhase,
     fixtures::{BenchBarrier, BenchCall, attach_bench, publish},
@@ -145,8 +145,8 @@ fn toggle(
             .and_then(|rows| {
                 rows.items
                     .iter()
-                    .find(|(_, target)| target.as_ref() == Some(&(action, device.to_owned())))
-                    .map(|(r, _)| r.id.clone())
+                    .find(|(_, target, _)| target.as_ref() == Some(&(action, device.to_owned())))
+                    .map(|(r, _, _)| r.id.clone())
             })
             .unwrap_or_else(|| panic!("missing exception"));
         d.tree
@@ -274,6 +274,92 @@ fn permit_requires_an_expiry_keeps_the_watchdog_exception_explicit_and_rejects_s
 }
 
 mod live;
+
+/// Runs the pending row projection and draws a frame.
+fn redraw(v: &mut VisualTestContext) {
+    v.run_until_parked();
+    v.update(|w, cx| w.draw(cx).clear(cx));
+}
+
+/// The detail of the painted evidence row named `label`.
+fn detail(
+    v: &mut VisualTestContext,
+    dialog: &Entity<ApprovalDialog>,
+    label: &str,
+) -> Option<String> {
+    v.update(|_, cx| {
+        dialog
+            .read(cx)
+            .frame(cx)
+            .rows
+            .iter()
+            .find(|row| row.label.as_deref() == Some(label))
+            .and_then(|row| row.detail.as_deref().map(str::to_owned))
+    })
+}
+
+/// A press at the centre of what the last frame drew with `selector`.
+fn press(v: &mut VisualTestContext, selector: &'static str) {
+    let Some(place) = v.debug_bounds(selector) else {
+        panic!("{selector} was not painted")
+    };
+    v.simulate_click(place.center(), Modifiers::none());
+    redraw(v);
+}
+
+/// Package AIC-TGL: catches a device approval or the watchdog exception drawn as a mark in its
+/// words instead of the kit's toggle, a toggle in another state than the person's choice, and a
+/// press on a toggle that does not turn its own choice over (or turns another). The rows keep
+/// their words without the marks (`승인`, `승인 안 함`) and the exception its name.
+#[gpui::test]
+fn the_device_approvals_and_the_watchdog_exception_are_the_kits_toggles(cx: &mut TestAppContext) {
+    let (mut v, d, _, peer) = show(cx, ApprovalPurpose::Arm);
+    let supply = "supply · 설정값을 확인할 수 없음";
+    let switch = "switch · 안전·EOF 검증 없음";
+    assert_eq!(detail(&mut v, &d, supply).as_deref(), Some("승인 안 함"));
+    assert_eq!(detail(&mut v, &d, switch).as_deref(), Some("승인 안 함"));
+    assert!(
+        v.debug_bounds("toggle:off:switch · 안전·EOF 검증 없음")
+            .is_some()
+    );
+    // A press on a row's switch turns that exception over, and only it.
+    press(&mut v, "toggle:off:supply · 설정값을 확인할 수 없음");
+    v.update(|_, cx| {
+        let checks: Vec<_> = d.read(cx).checks.iter().cloned().collect();
+        assert_eq!(checks, [(Exception::Protection, "supply".to_owned())]);
+    });
+    assert_eq!(detail(&mut v, &d, supply).as_deref(), Some("승인"));
+    assert!(
+        v.debug_bounds("toggle:on:supply · 설정값을 확인할 수 없음")
+            .is_some()
+    );
+    assert!(
+        v.debug_bounds("toggle:off:switch · 안전·EOF 검증 없음")
+            .is_some()
+    );
+    press(&mut v, "toggle:on:supply · 설정값을 확인할 수 없음");
+    v.update(|_, cx| assert!(d.read(cx).checks.is_empty()));
+    assert!(
+        v.debug_bounds("toggle:off:supply · 설정값을 확인할 수 없음")
+            .is_some()
+    );
+    assert!(peer.next_call().is_none(), "a toggle sends nothing");
+
+    let (mut v, d, _, peer) = show(cx, ApprovalPurpose::Permit);
+    assert!(
+        v.debug_bounds("toggle:off:워치독 없는 무인 실행 허용")
+            .is_some()
+    );
+    press(&mut v, "text:워치독 없는 무인 실행 허용");
+    v.update(|_, cx| assert!(d.read(cx).without_watchdog));
+    assert!(
+        v.debug_bounds("toggle:on:워치독 없는 무인 실행 허용")
+            .is_some()
+    );
+    press(&mut v, "text:워치독 없는 무인 실행 허용");
+    v.update(|_, cx| assert!(!d.read(cx).without_watchdog));
+    assert!(peer.next_call().is_none(), "a toggle sends nothing");
+}
 
 #[gpui::test]
 fn keyboard_reaches_device_exception_then_expiry_and_both_form_actions(cx: &mut TestAppContext) {

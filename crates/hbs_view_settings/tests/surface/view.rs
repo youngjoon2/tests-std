@@ -47,7 +47,8 @@ fn every_banner_and_line_kind_has_its_icon() {
         (ItemLineKind::Invalid, Icon::Warning),
         (ItemLineKind::DrawnWithDefault, Icon::Info),
         // Setting 11 (package AIC-S): its invalid value's line in the place of the default's,
-        // and the word `승인 없이 진행` with the Warning icon (`hbs_view_settings.md`).
+        // and the line `AI 조작 · 승인 없이 진행(설정 11)` with the Warning icon
+        // (`hbs_view_settings.md`; the words since package AIC-TGL).
         (ItemLineKind::TreatedAsOff, Icon::Info),
         (ItemLineKind::WithoutApproval, Icon::Warning),
         (ItemLineKind::Refused, Icon::Error),

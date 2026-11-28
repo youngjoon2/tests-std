@@ -12,7 +12,7 @@ use hbs_workspace::{
 };
 
 use crate::frame::{ItemLine, ItemLineKind};
-use crate::items::{SettingsItem, settings_item};
+use crate::items::settings_item;
 
 /// The button of every item that resets its setting (`ux.md` 11).
 pub const SETTINGS_RESET: &str = "기본값으로";
@@ -39,15 +39,10 @@ pub const SETTINGS_DRAWN_WITH_DEFAULT: &str = "기본값으로 그리는 중";
 /// The line of an invalid value of setting 11, in the place of `기본값으로 그리는 중`: the
 /// setting is off (`ux.md` 11; contract 59 4.2).
 pub const SETTINGS_TREATED_AS_OFF: &str = "꺼짐으로 다룸";
-/// The line of setting 11 while it is on: the word of the approval axis of AI operations
-/// (`ux.md` 3 「AI 조작의 낱말」 and 11). Its English is that axis's `Proceeded without
-/// approval`.
-pub const SETTINGS_WITHOUT_APPROVAL: &str = "승인 없이 진행";
-/// The mark before the name on the toggle of setting 11 while it is on [ours: the marks of
-/// the permit dialog's toggle in `hbs_view_bench`].
-pub const SETTINGS_TOGGLE_ON: &str = "☑";
-/// The mark before the name on the toggle of setting 11 while it is off [ours].
-pub const SETTINGS_TOGGLE_OFF: &str = "☐";
+/// The line of setting 11 while it is on: the words of the conversation panel's line under its
+/// head while setting 11 is on, for the same meaning (`ux.md` 3, the second table; package
+/// AIC-TGL). Its English is `AI operations · Proceeding without approval (setting 11)`.
+pub const SETTINGS_WITHOUT_APPROVAL: &str = "AI 조작 · 승인 없이 진행(설정 11)";
 /// The search field's placeholder [ours].
 pub const SETTINGS_SEARCH_PLACEHOLDER: &str = "설정 찾기";
 /// The message when no item matches the query [ours, after the palette's
@@ -62,18 +57,6 @@ pub const SETTINGS_STEP_UP: &str = "+";
 pub const SETTINGS_SIZE_SMALLEST: &str = "가장 작은 크기";
 /// The reason of the plus button at the largest size, in `쓸 수 없음(이유)` [ours].
 pub const SETTINGS_SIZE_LARGEST: &str = "가장 큰 크기";
-
-/// The text of a toggle [ours]: the mark of its state (`☑` on, `☐` off) and the item's name,
-/// `☑ AI 조작을 승인 없이 진행`. A toggle whose value is not known shows no mark (the
-/// view draws the name alone).
-pub fn toggle_text_in(lang: hbs_ui::UiLanguage, item: &SettingsItem, on: bool) -> String {
-    let mark = if on {
-        SETTINGS_TOGGLE_ON
-    } else {
-        SETTINGS_TOGGLE_OFF
-    };
-    format!("{mark} {}", item.label_in(lang))
-}
 
 /// `쓸 수 없음(reason)`, the fixed phrase of `ux.md` 3 for whatever cannot be used now.
 pub fn unavailable_in(lang: hbs_ui::UiLanguage, reason: &str) -> String {

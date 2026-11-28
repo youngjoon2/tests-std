@@ -28,8 +28,8 @@ use crate::text::{
     SETTINGS_FILE_ERROR, SETTINGS_NEXT_AGENT, SETTINGS_PENDING, SETTINGS_SIZE_LARGEST,
     SETTINGS_SIZE_SMALLEST, SETTINGS_TREATED_AS_OFF, SETTINGS_WITHOUT_APPROVAL, SETTINGS_WRITING,
     broken_text_in, excerpt_text, folder_detail_text, invalid_banner_text_in, invalid_text_in,
-    no_folder_text_in, not_stored_text_in, path_use_line_in, refused_text_in, toggle_text_in,
-    too_large_text_in, unavailable_in, unreadable_text_in, write_failure_text_in,
+    no_folder_text_in, not_stored_text_in, path_use_line_in, refused_text_in, too_large_text_in,
+    unavailable_in, unreadable_text_in, write_failure_text_in,
 };
 
 /// What the view holds for one item besides the snapshot: the user's text and why it was not
@@ -399,7 +399,7 @@ pub(crate) fn item_frame(
         match toggle_on(snapshot) {
             Some(on) => FieldFrame::Toggle {
                 on,
-                text: SharedString::from(toggle_text_in(lang, item, on)),
+                text: SharedString::from(item.label_in(lang)),
             },
             None => FieldFrame::Hidden,
         }
@@ -464,7 +464,10 @@ pub(crate) fn item_frame(
     if item.control == SettingsControl::Toggle && toggle_on(snapshot) == Some(true) {
         lines.push(ItemLine::new(
             ItemLineKind::WithoutApproval,
-            lang.label("Proceeded without approval", SETTINGS_WITHOUT_APPROVAL),
+            lang.label(
+                "AI operations · Proceeding without approval (setting 11)",
+                SETTINGS_WITHOUT_APPROVAL,
+            ),
         ));
     }
     if let Some((refusal, _)) = &state.refused {

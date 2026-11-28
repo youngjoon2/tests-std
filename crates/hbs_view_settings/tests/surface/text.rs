@@ -14,9 +14,8 @@ use hbs_view_settings::{
     SETTINGS_FILE_ERROR, SETTINGS_NEXT_AGENT, SETTINGS_NO_MATCH, SETTINGS_OPEN_FILE,
     SETTINGS_PENDING, SETTINGS_RELOAD, SETTINGS_RESET, SETTINGS_SEARCH_PLACEHOLDER,
     SETTINGS_SIZE_LARGEST, SETTINGS_SIZE_SMALLEST, SETTINGS_STEP_DOWN, SETTINGS_STEP_UP,
-    SETTINGS_TOGGLE_OFF, SETTINGS_TOGGLE_ON, SETTINGS_TREATED_AS_OFF, SETTINGS_UNKNOWN_HEADING,
-    SETTINGS_WITHOUT_APPROVAL, SETTINGS_WRITING, field_failure_text, settings_item, toggle_text_in,
-    unknown_row_text,
+    SETTINGS_TREATED_AS_OFF, SETTINGS_UNKNOWN_HEADING, SETTINGS_WITHOUT_APPROVAL, SETTINGS_WRITING,
+    field_failure_text, unknown_row_text,
 };
 use hbs_workspace::{
     FolderError, IoFailure, KnownFolder, PathReason, PathUse, SettingFault, SettingKey,
@@ -54,8 +53,6 @@ fn the_fixed_strings_equal_their_hand_written_copies() {
         SETTINGS_SIZE_LARGEST,
         SETTINGS_TREATED_AS_OFF,
         SETTINGS_WITHOUT_APPROVAL,
-        SETTINGS_TOGGLE_ON,
-        SETTINGS_TOGGLE_OFF,
     ];
     assert_eq!(
         strings,
@@ -77,38 +74,32 @@ fn the_fixed_strings_equal_their_hand_written_copies() {
             "가장 작은 크기",
             "가장 큰 크기",
             "꺼짐으로 다룸",
-            "승인 없이 진행",
-            "☑",
-            "☐",
+            "AI 조작 · 승인 없이 진행(설정 11)",
         ]
     );
 }
 
 /// Catches a word of setting 11 that is not the one of `ux.md`: `꺼짐으로 다룸` is the line
-/// of an invalid value in `ux.md` 11, `승인 없이 진행` is the word of the approval axis of
-/// `ux.md` 3 「AI 조작의 낱말」 that `ux.md` 11 puts beside the item, and the toggle's text is
-/// its mark and the item's name.
+/// of an invalid value in `ux.md` 11, and the line while setting 11 is on is the phrase of
+/// `ux.md` 3's second table that the conversation panel shows under its head, in both languages
+/// (one meaning, one word; package AIC-TGL), and `ux.md` 11 puts it beside the item. The English
+/// is the copy the window's English test draws.
 #[test]
 fn the_words_of_setting_11_are_those_of_ux_3_and_11() {
     let screen = section(UX, UX_11);
     assert!(screen.contains(&format!("`{SETTINGS_TREATED_AS_OFF}` / `Treated as off`")));
-    assert!(screen.contains(&format!("`{SETTINGS_WITHOUT_APPROVAL}` 낱말")));
+    let english = "AI operations · Proceeding without approval (setting 11)";
+    assert!(screen.contains(&format!("`{SETTINGS_WITHOUT_APPROVAL}` / `{english}`")));
     let words = section(UX, UX_3);
-    assert!(words.contains(
-        "| AI 조작 승인(축) | 허용됨 / 늘 허용(이 대화) / 승인 없이 진행 | Allowed / Always allowed (this conversation) / Proceeded without approval |"
-    ));
-    let item = settings_item(SettingKey::AgentOperationsWithoutApproval);
-    assert_eq!(
-        toggle_text_in(hbs_ui::UiLanguage::Korean, item, true),
-        "☑ AI 조작을 승인 없이 진행"
-    );
-    assert_eq!(
-        toggle_text_in(hbs_ui::UiLanguage::Korean, item, false),
-        "☐ AI 조작을 승인 없이 진행"
-    );
-    assert_eq!(
-        toggle_text_in(hbs_ui::UiLanguage::English, item, true),
-        "☑ Proceed with AI operations without approval"
+    let row = words
+        .lines()
+        .find(|line| line.starts_with(&format!("| {SETTINGS_WITHOUT_APPROVAL} |")))
+        .unwrap_or_else(|| panic!("ux.md 3 has no row {SETTINGS_WITHOUT_APPROVAL}"));
+    let cells: Vec<&str> = row.split('|').map(str::trim).collect();
+    assert_eq!(cells[1..3], [SETTINGS_WITHOUT_APPROVAL, english], "{row}");
+    assert!(
+        cells[3].contains("설정 창"),
+        "the row names the settings window: {row}"
     );
 }
 

@@ -1,0 +1,186 @@
+//! The kit's toggle (package AIC-TGL, `hbs_ui.md` 「꾸러미 AIC-TGL: 토글」): its two states by
+//! the knob's place and fill besides the colours, focus and the keys, and the inert toggle that
+//! calls nobody. A tree row that carries the same switch is `../tree/switches.rs` (46.18).
+//
+// The windowless test pattern follows https://github.com/zed-industries/zed,
+// e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{app/test_context.rs,window.rs}
+// (Apache-2.0), as `../support/mod.rs` does. See ../../NOTICE.md.
+
+use crate::support::Harness;
+use gpui::{
+    Bounds, Context, FocusHandle, Modifiers, Pixels, TestAppContext, Window, div, prelude::*,
+    solid_background,
+};
+use hbs_ui::{Toggle, UiAppearance, focus_handle, theme::Token, toggle_selector};
+
+/// The toggle's name in these tests.
+const NAME: &str = "견본 토글";
+
+/// One toggle whose owner keeps the state and turns it over to the state a press asks for.
+struct Owner {
+    appearance: gpui::Entity<UiAppearance>,
+    focus: FocusHandle,
+    on: bool,
+    disabled: bool,
+    /// The states the toggle asked for, in order.
+    asked: Vec<bool>,
+}
+
+impl Render for Owner {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let owner = cx.weak_entity();
+        div().p_4().flex().child(
+            Toggle::new(
+                "toggle",
+                NAME,
+                self.on,
+                &self.focus,
+                self.appearance.clone(),
+            )
+            .disabled(self.disabled)
+            .on_toggle(move |asked, _, cx| {
+                let _ = owner.update(cx, |owner, cx| {
+                    owner.asked.push(asked);
+                    owner.on = asked;
+                    cx.notify();
+                });
+            }),
+        )
+    }
+}
+
+fn open(cx: &mut TestAppContext, on: bool, disabled: bool) -> Harness<Owner> {
+    Harness::new(cx, &[], move |appearance, _, cx| {
+        cx.new(|cx| Owner {
+            appearance,
+            focus: focus_handle(1, cx),
+            on,
+            disabled,
+            asked: Vec::new(),
+        })
+    })
+}
+
+fn bounds(h: &mut Harness<Owner>, selector: &'static str) -> Bounds<Pixels> {
+    h.bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} was not painted"))
+}
+
+fn asked(h: &mut Harness<Owner>) -> Vec<bool> {
+    h.read(|owner, _| owner.asked.clone())
+}
+
+/// Tab from the harness root, outside the toggle; returns whether the toggle then has focus.
+fn tab_to_toggle(h: &mut Harness<Owner>) -> bool {
+    let focus = h.read(|owner, _| owner.focus.clone());
+    let root = h.root_focus();
+    h.focus(&root);
+    h.key("tab");
+    h.is_focused(&focus)
+}
+
+/// What the last frame drew: the state the selector names, whether the knob stands in the
+/// end half of the track, and whether a quad with the knob's bounds is filled with `fill`.
+fn drawn(h: &mut Harness<Owner>, fill: Token) -> (bool, bool, bool) {
+    let on = h.bounds("toggle:on:견본 토글").is_some();
+    let off = h.bounds("toggle:off:견본 토글").is_some();
+    assert_ne!(on, off, "the switch shows one state");
+    let track = if on {
+        bounds(h, "toggle:on:견본 토글")
+    } else {
+        bounds(h, "toggle:off:견본 토글")
+    };
+    let knob = bounds(h, "toggle-knob");
+    assert!(track.contains(&knob.origin) && track.contains(&knob.bottom_right()));
+    let at_end = knob.center().x > track.center().x;
+    let color = h.style().theme.color(fill);
+    let filled = h.cx.update(|window, _| {
+        let scaled = knob.scale(window.scale_factor());
+        window
+            .painted_quads()
+            .iter()
+            .any(|quad| quad.bounds == scaled && quad.background == solid_background(color))
+    });
+    (on, at_end, filled)
+}
+
+/// Catches a state told by colour alone and a toggle that draws another state than its owner
+/// gives: off, the knob stands at the track's start and is not filled; on, it stands at the end
+/// and is filled with `text.accent`; the selector names the state and the name, and the name is
+/// painted as text in both states.
+#[gpui::test]
+fn the_state_is_the_knobs_place_and_fill_and_the_name_stays(cx: &mut TestAppContext) {
+    let mut h = open(cx, false, false);
+    assert_eq!(drawn(&mut h, Token::TextAccent), (false, false, false));
+    assert_eq!(drawn(&mut h, Token::TextMuted), (false, false, false));
+    assert!(h.bounds("text:견본 토글").is_some());
+    h.update(|owner, _, cx| {
+        owner.on = true;
+        cx.notify();
+    });
+    h.draw();
+    assert_eq!(drawn(&mut h, Token::TextAccent), (true, true, true));
+    assert!(h.bounds("text:견본 토글").is_some());
+    assert_eq!(toggle_selector(true, NAME), "toggle:on:견본 토글");
+    assert_eq!(toggle_selector(false, NAME), "toggle:off:견본 토글");
+}
+
+/// Catches a toggle that cannot be reached or turned with the keyboard, that turns on a
+/// modified key, or that asks for the state it shows: `Tab` reaches it, `Space`, `Enter` and a
+/// press ask for the other state each time, and Ctrl and Alt with those keys propagate without
+/// asking.
+#[gpui::test]
+fn focus_and_the_keys_and_a_press_ask_for_the_other_state(cx: &mut TestAppContext) {
+    let mut h = open(cx, false, false);
+    assert!(tab_to_toggle(&mut h), "Tab reaches the toggle");
+    assert!(!h.key("space"));
+    assert!(!h.key("enter"));
+    assert_eq!(asked(&mut h), [true, false]);
+    assert!(h.key("ctrl-space"), "a modified key propagates");
+    assert!(h.key("alt-enter"));
+    assert_eq!(asked(&mut h), [true, false]);
+    let place = bounds(&mut h, "text:견본 토글").center();
+    h.click(place, Modifiers::none());
+    assert_eq!(asked(&mut h), [true, false, true]);
+    assert_eq!(drawn(&mut h, Token::TextAccent), (true, true, true));
+}
+
+/// Catches an inert toggle that still calls its owner, that leaves the Tab order, or that loses
+/// its state's shape: a disabled toggle is reached by `Tab`, takes `Space`, `Enter` and a press
+/// without asking for anything, keeps the knob at the end and filled while on, and is drawn in
+/// the disabled tokens.
+#[gpui::test]
+fn a_disabled_toggle_keeps_its_place_and_state_and_asks_nothing(cx: &mut TestAppContext) {
+    let mut h = open(cx, true, true);
+    assert!(
+        tab_to_toggle(&mut h),
+        "a disabled toggle keeps its Tab stop"
+    );
+    h.key("space");
+    h.key("enter");
+    let place = bounds(&mut h, "text:견본 토글").center();
+    h.click(place, Modifiers::none());
+    assert_eq!(asked(&mut h), Vec::<bool>::new());
+    assert_eq!(drawn(&mut h, Token::TextDisabled), (true, true, true));
+    let track = bounds(&mut h, "toggle:on:견본 토글");
+    let style = h.style();
+    // gpui paints a background and a border as quads of their own.
+    let (background, border) = h.cx.update(|window, _| {
+        let scaled = track.scale(window.scale_factor());
+        let quads = window.painted_quads();
+        let at = |quad: &&gpui::Quad| quad.bounds == scaled;
+        (
+            quads.iter().filter(at).any(|quad| {
+                quad.background == solid_background(style.theme.color(Token::ElementDisabled))
+            }),
+            quads
+                .iter()
+                .filter(at)
+                .any(|quad| quad.border_color == style.theme.color(Token::BorderDisabled)),
+        )
+    });
+    assert!(
+        background && border,
+        "the track is drawn in the disabled tokens"
+    );
+}

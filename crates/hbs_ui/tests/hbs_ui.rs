@@ -12,7 +12,7 @@
 //!   (`fixture\editor.rs`, `fixture\kit.rs`, `fixture\contract28.rs`).
 //! - one module per part: `editor`, `picker`, `table`, `tree`, `modal`, `tabs`, and for
 //!   contract 28 `decorations` and `completion`. A wave package writes only its own part
-//!   modules.
+//!   modules. Package AIC-TGL adds `toggle` (and the tree's `switches`).
 
 // Assertions and harness setup may panic in test code (LN-3).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -40,5 +40,7 @@ mod surface;
 mod table;
 #[cfg(feature = "fixtures")]
 mod tabs;
+#[cfg(feature = "fixtures")]
+mod toggle;
 #[cfg(feature = "fixtures")]
 mod tree;

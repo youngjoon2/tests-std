@@ -57,6 +57,16 @@ pub trait TreeSource {
     /// The index of the parent of the row at `index`: the nearest earlier row that is one
     /// level less deep. `None` for a row of depth 0.
     fn parent(&self, index: usize) -> Option<usize>;
+    /// The state of the toggle the row at `index` carries (package AIC-TGL, `hbs_ui.md`
+    /// 46.18). `Some(on)` draws the kit's switch in the row after its label; a press on the
+    /// switch activates the row ([`TreeEvent::Activated`]), as a double press does, and `Enter`
+    /// and `Space` on a leaf activate it as before. The owner turns the state over on the
+    /// activation and gives a new source. A toggle belongs on a leaf: on a row that can expand,
+    /// `Enter` and `Space` keep requesting the expansion. `None`, the answer of every source that
+    /// does not give this, draws no switch; a faulty row draws none either.
+    fn toggle(&self, _index: usize) -> Option<bool> {
+        None
+    }
 }
 
 /// The source of a new tree: no rows.
@@ -817,6 +827,32 @@ impl Tree {
                 } else {
                     place.flex_1().child(label)
                 });
+                // The row's toggle (46.18, package AIC-TGL): a press on it activates the row.
+                if sound && let Some(on) = source.toggle(index) {
+                    let id = row.id.clone();
+                    element = element.child(
+                        div()
+                            .id(("tree-toggle", index))
+                            .debug_selector(move || format!("tree-toggle-{index}"))
+                            .flex()
+                            .flex_shrink_0()
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                window.focus(&this.focus, cx);
+                                if this.generation == generation {
+                                    cx.emit(TreeEvent::Activated { id: id.clone() });
+                                }
+                                cx.stop_propagation();
+                            }))
+                            .child(crate::toggle::switch(
+                                on,
+                                false,
+                                &row.label,
+                                format!("tree-toggle-knob-{index}"),
+                                style,
+                            )),
+                    );
+                }
             }
             if let Some(fault) = fault {
                 // The fault in words with its icon; colour is not the only signal.

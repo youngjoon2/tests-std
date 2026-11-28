@@ -8,7 +8,7 @@ use hbs_station::{
     Known, Station, status_text_in,
 };
 use hbs_ui::{
-    Button, InputTextStyle, TextInput, UiAppearance, focus_handle,
+    Button, InputTextStyle, TextInput, Toggle, UiAppearance, focus_handle,
     icons::Icon,
     modal::ModalSpec,
     tree::{Tree, TreeEvent, TreeFrame, TreeRow, TreeSource},
@@ -42,8 +42,13 @@ enum Exception {
     Protection,
     Safety,
 }
+/// A device exception the person approves: its kind and the device.
+type Choice = (Exception, String);
+/// The rows of the evidence tree, each with the device exception its activation turns over and
+/// whether that exception is approved: an approval row carries the kit's toggle in that state
+/// (package AIC-TGL).
 struct Rows {
-    items: Vec<(TreeRow, Option<(Exception, String)>)>,
+    items: Vec<(TreeRow, Option<Choice>, Option<bool>)>,
 }
 impl TreeSource for Rows {
     fn len(&self) -> usize {
@@ -54,15 +59,29 @@ impl TreeSource for Rows {
         (i < self.len()).then_some(i)
     }
     fn row(&self, i: usize) -> Option<TreeRow> {
-        self.items.get(i).map(|(r, _)| r.clone())
+        self.items.get(i).map(|(r, _, _)| r.clone())
     }
     fn parent(&self, _: usize) -> Option<usize> {
         None
+    }
+    fn toggle(&self, i: usize) -> Option<bool> {
+        self.items.get(i).and_then(|(_, _, approved)| *approved)
     }
 }
 type Decisions = BTreeSet<(Exception, String)>;
 impl Rows {
     fn push(&mut self, label: String, detail: String, action: Option<(Exception, String)>) {
+        self.push_with(label, detail, action, None);
+    }
+    /// A row; `approved` is the state of the toggle of a row whose activation turns its
+    /// exception over, `None` for every other row.
+    fn push_with(
+        &mut self,
+        label: String,
+        detail: String,
+        action: Option<(Exception, String)>,
+        approved: Option<bool>,
+    ) {
         let id = self.items.len().to_string().into();
         self.items.push((
             TreeRow {
@@ -78,6 +97,7 @@ impl Rows {
                 }),
             },
             action,
+            approved,
         ));
     }
     fn evidence(
@@ -139,19 +159,25 @@ impl Rows {
                     continue;
                 }
                 let choice = (kind, device.device.clone());
-                let state = if needed.is_none() {
-                    lang.label("Approval requirement unknown", "승인 요건 알 수 없음")
-                } else if checks.is_none() {
-                    lang.label("Device-specific approval required", "장비별 승인 필요")
-                } else if checks.is_some_and(|checks| checks.contains(&choice)) {
-                    lang.label("☑ Approved", "☑ 승인")
-                } else {
-                    lang.label("☐ Not approved", "☐ 승인 안 함")
+                // The arming dialog's approval of a needed exception is a toggle in its row
+                // (package AIC-TGL): on while the person approved it.
+                let approved = match (needed, checks) {
+                    (Some(true), Some(checks)) => Some(checks.contains(&choice)),
+                    _ => None,
                 };
-                rows.push(
+                let state = match (needed, approved) {
+                    (None, _) => lang.label("Approval requirement unknown", "승인 요건 알 수 없음"),
+                    (_, None) => {
+                        lang.label("Device-specific approval required", "장비별 승인 필요")
+                    }
+                    (_, Some(true)) => lang.label("Approved", "승인"),
+                    (_, Some(false)) => lang.label("Not approved", "승인 안 함"),
+                };
+                rows.push_with(
                     format!("{} · {label}", device.device),
                     state.into(),
-                    needed.and_then(|v| (v && checks.is_some()).then_some(choice)),
+                    approved.map(|_| choice),
+                    approved,
                 );
             }
         }
@@ -366,7 +392,7 @@ impl ApprovalDialog {
                 && let Some(action) = this.rows.as_ref().and_then(|r| {
                     r.items
                         .get(id.parse::<usize>().ok()?)
-                        .and_then(|(_, a)| a.clone())
+                        .and_then(|(_, a, _)| a.clone())
                 })
             {
                 if !this.checks.remove(&action) {
@@ -664,18 +690,11 @@ impl Render for ApprovalDialog {
             )
             .child(div().h(px(250.)).child(self.tree.clone()));
         if self.purpose == ApprovalPurpose::Permit {
-            let label: SharedString = if self.without_watchdog {
-                lang.label(
-                    "☑ Allow unattended operation without a watchdog",
-                    "☑ 워치독 없는 무인 실행 허용",
-                )
-            } else {
-                lang.label(
-                    "☐ Allow unattended operation without a watchdog",
-                    "☐ 워치독 없는 무인 실행 허용",
-                )
-            }
-            .into();
+            // The kit's toggle (package AIC-TGL): the name stays, the switch shows the state.
+            let label = lang.label(
+                "Allow unattended operation without a watchdog",
+                "워치독 없는 무인 실행 허용",
+            );
             let this = cx.weak_entity();
             let expiry: SharedString = match &self.expiry {
                 Some((_, Ok(at))) => hbs_ui::ui_format!(
@@ -732,13 +751,19 @@ impl Render for ApprovalDialog {
                 .child(self.bundle.clone())
                 .children(offer)
                 .child(
-                    Button::new("permit-no-watchdog", label, &self.toggle, self.look.clone())
-                        .on_activate(move |_, cx| {
-                            let _ = this.update(cx, |s, cx| {
-                                s.without_watchdog = !s.without_watchdog;
-                                cx.notify()
-                            });
-                        }),
+                    Toggle::new(
+                        "permit-no-watchdog",
+                        label,
+                        self.without_watchdog,
+                        &self.toggle,
+                        self.look.clone(),
+                    )
+                    .on_toggle(move |_, _, cx| {
+                        let _ = this.update(cx, |s, cx| {
+                            s.without_watchdog = !s.without_watchdog;
+                            cx.notify()
+                        });
+                    }),
                 );
         }
         if let Some(reason) = self.message.clone().or_else(|| self.permit_reason(lang)) {
