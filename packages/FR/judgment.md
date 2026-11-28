@@ -1173,3 +1173,16 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | 요청 1: 화면 글 | 문서 꾸러미가 옮긴다 | AIC-DOC2 |
 | 소유자 확인 | 낡은 새 파일 행의 모양. owner-checks J13 | owner-checks |
 
+### AIC-TGL (2026-11-28)
+
+| 항목 | 판정 | 꾸러미 |
+|---|---|---|
+| 보고(a44b3fd0) | 키트의 `Toggle`(상태는 주인의 것, 손잡이의 자리와 채움으로도 말함, 누르기·Enter·Space, 꺼진 토글은 Tab 자리만), `TreeSource::toggle`(기본 `None`), 설정 11과 무장 대화상자의 장비별 승인·워치독 예외가 그 토글. 값을 모르면 토글을 그리지 않고 이름만 든 꺼진 단추. 설정 창의 설정 11 줄은 `AI 조작 · 승인 없이 진행(설정 11)` / `AI operations · Proceeding without approval (setting 11)`. 주도 세션이 무장 대화상자의 차이를 읽음: 승인 행의 고를 수 있음(`needed == Some(true)`이고 결정이 있음)과 뒤집는 예외가 전과 같고, 보내는 요청이 없음. 받는다 | - |
+| 인수의 gate | 첫 실행은 scans FAIL: main에 먼저 병합된 AIC-STALE이 `wire-fields.txt`에 `stops_at`을 더해, 그 전 기준의 이 트리에 남은 옛 글자가 걸림(이 꾸러미의 결함 아님). 주도 세션이 main 6674db0을 `pkg/AIC-TGL`에 합침(ec523f94, 충돌 없음), 범위의 기준을 옮김, main 사본의 핵심 gate PASS | - |
+| 요청 1: 설명서의 글 | 문서 꾸러미가 옮긴다 | AIC-DOC2 |
+| 요청 2: `crates/hbs_ui/NOTICE.md`의 `src/toggle.rs` | 받는다. 문서 꾸러미의 범위에 넣는다 | AIC-DOC2 |
+| 요청 3: `TreeSource::toggle`(기본 구현 함수) | 받는다. 판단 3의 더하기다(다른 원천은 그대로) | - |
+| 요청 4: 소유자 확인 넷 | owner-checks J12, J14 | owner-checks |
+| 요청 5: 조립의 시험이 설정 창의 줄을 `StatusWord`와 직접 견줌 | 하지 않는다. `ux.md` 3의 행을 거쳐 `hbs_schema`와 이 뷰의 시험이 둘 다 견준다 | - |
+| 남은 것: 견본 창(`examples/gallery`)의 토글 쪽 | 후속 후보(경미) | 뒤 |
+
