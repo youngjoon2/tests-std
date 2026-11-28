@@ -2,7 +2,7 @@
 //!
 //! The view holds the last settings snapshot it received, the kit's controls (a search field,
 //! a combo box for the theme mode and the screen language, a text input for the font sizes and
-//! the paths, a button as the toggle of setting 11, the buttons) and what the next render
+//! the paths, the kit's toggle for setting 11, the buttons) and what the next render
 //! draws. Everything it draws is prepared when an event or an input arrives
 //! (`prepare`); `render` draws the prepared values and records them (PF-1). Every write goes
 //! through `Settings::set` and `Settings::reset`; the view never touches the settings file and
@@ -21,7 +21,7 @@ use hbs_ui::icons::Icon;
 use hbs_ui::list::VirtualList;
 use hbs_ui::theme::Token;
 use hbs_ui::{
-    Button, InputError, InputTextStyle, StatusLabel, StatusTone, TextInput, TextInputEvent,
+    Button, InputError, InputTextStyle, StatusLabel, StatusTone, TextInput, TextInputEvent, Toggle,
     Tooltip, TruncatedLabel, UiAppearance, UiStyle, focus_handle, focus_scope,
 };
 use hbs_workspace::{
@@ -114,7 +114,8 @@ enum Widget {
         combo: Option<Entity<ComboBox>>,
         input: Entity<TextInput>,
     },
-    /// The toggle of setting 11: the kit's button with this focus handle. It has no text.
+    /// The toggle of setting 11: the kit's toggle with this focus handle (package AIC-TGL). It
+    /// has no text field.
     Toggle(FocusHandle),
 }
 
@@ -1103,28 +1104,35 @@ impl SettingsView {
                 combo: Some(combo), ..
             } => combo.clone().into_any_element(),
             Widget::Field { combo: None, input } => input.clone().into_any_element(),
-            Widget::Toggle(focus) => {
-                // The prepared mark and name; a value not known shows the name alone, off.
-                let (text, on) = match &frame.field {
-                    FieldFrame::Toggle { on, text } => (text.clone(), *on),
-                    _ => (
-                        SharedString::from(control.item.label_in(style.language)),
-                        false,
-                    ),
-                };
-                Button::new(
+            Widget::Toggle(focus) => match &frame.field {
+                // The kit's toggle in the prepared state, with the item's name. A press writes
+                // the other state of the snapshot it was drawn from (`toggle`), the state the
+                // toggle asks for.
+                FieldFrame::Toggle { on, text } => {
+                    let press =
+                        Self::on_press(cx, move |this, window, cx| this.toggle(index, window, cx));
+                    Toggle::new(
+                        ("settings-toggle", index),
+                        text.clone(),
+                        *on,
+                        focus,
+                        self.appearance.clone(),
+                    )
+                    .disabled(frame.disabled.is_some())
+                    .on_toggle(move |_, window, cx| press(window, cx))
+                    .into_any_element()
+                }
+                // A value not known has no state to show, neither on nor off (49.5): the name
+                // alone on an inert button in the toggle's place and Tab stop.
+                _ => Button::new(
                     ("settings-toggle", index),
-                    text,
+                    SharedString::from(control.item.label_in(style.language)),
                     focus,
                     self.appearance.clone(),
                 )
-                .selected(on)
-                .disabled(frame.disabled.is_some())
-                .on_activate(Self::on_press(cx, move |this, window, cx| {
-                    this.toggle(index, window, cx)
-                }))
-                .into_any_element()
-            }
+                .disabled(true)
+                .into_any_element(),
+            },
         };
         let mut row = div()
             .flex()

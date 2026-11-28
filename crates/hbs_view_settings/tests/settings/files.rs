@@ -14,7 +14,7 @@ use crate::support::SettingsHarness;
 
 /// The items of `SETTINGS_ALL_KEYS` with the line each path has: `찾는 중` before the answer,
 /// then `쓸 수 없음(파일 없음)` (the paths are invented). Setting 11 is on: its toggle is on and
-/// the word `승인 없이 진행` is beside it.
+/// the line `AI 조작 · 승인 없이 진행(설정 11)` is beside it.
 fn all_keys(path_line: (ItemLineKind, &str)) -> Vec<ItemFrame> {
     let paths = [
         (SettingKey::ClaudePath, r"C:\hbs-fixture\agents\claude.exe"),
@@ -57,7 +57,7 @@ fn all_keys(path_line: (ItemLineKind, &str)) -> Vec<ItemFrame> {
         toggle(true),
         None,
         None,
-        vec![line(ItemLineKind::WithoutApproval, "승인 없이 진행")],
+        vec![line(ItemLineKind::WithoutApproval, WITHOUT_APPROVAL)],
     ));
     items
 }

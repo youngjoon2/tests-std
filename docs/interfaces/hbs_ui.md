@@ -17,6 +17,7 @@ T054에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작
 | `FontSize`, `UiMetrics`, `FONT_FAMILY` | 범위가 검증된 크기와 rem 치수·글꼴 |
 | `Icon` | 원본 SVG 20개. 색은 `Token`을 받아 칠함 |
 | `Button` | 문구 버튼, 아이콘 버튼, 선택·비활성, 포인터·키보드 콜백 |
+| `Toggle`, `toggle_selector` | 켜짐·꺼짐 두 상태의 토글과 그 이름, 비활성, 포인터·키보드 콜백. 꾸러미 AIC-TGL(문서 끝의 「꾸러미 AIC-TGL: 토글」). 트리의 행도 같은 스위치를 그린다(46.18) |
 | `StatusLabel`, `StatusTone` | 공백 아닌 문구와 아이콘을 필수로 받는 상태 표시 |
 | `TruncatedLabel`, `Tooltip` | 제한된 너비의 이름과 원문 전체 툴팁 |
 | `focus_handle`, `focus_scope`, `restore_hidden_focus` | 순번, Tab 이동, 숨기는 부분의 포커스 복귀 |
@@ -145,6 +146,7 @@ upstream Lucide **0.577.0**, ISC와 Feather 유래 MIT다. 원본 SVG 바이트�
 | 부품 | 포인터 | 키보드 |
 |---|---|---|
 | 버튼·아이콘 버튼 | 왼쪽 클릭 | Enter·Space. 반복 keydown은 한 번만 처리 |
+| 토글(AIC-TGL) | 왼쪽 클릭 | Enter·Space로 다른 상태를 청함. 반복 keydown은 한 번만 처리 |
 | 창 내용 | — | Tab·Shift+Tab으로 보이는 순번 이동. 예외: 문서 편집기의 글에 포커스가 있으면 들여쓰기와 내어쓰기다(46.6) |
 | 목록 | 행 클릭·휠 | Up·Down·Home·End, 선택한 행을 노출 |
 | 분할 | 표적 끌기 | 좌우형 Left·Right, 상하형 Up·Down; Home·End는 양 끝 최소 크기 |
@@ -1838,6 +1840,7 @@ pub trait TreeSource {                                                          
     fn row(&self, index: usize) -> Option<TreeRow>;                             // 끝 너머는 None
     fn position(&self, id: &str) -> Option<usize>;                              // 그 식별의 행
     fn parent(&self, index: usize) -> Option<usize>;                            // 한 단계 얕은 가장 가까운 앞 행. 깊이 0은 None
+    fn toggle(&self, _index: usize) -> Option<bool> { None }                    // 주어진 함수. 행의 토글(꾸러미 AIC-TGL, 아래)
 }
 pub enum TreeError { DuplicateId { index: usize }, DepthJump { index: usize }, EmptyLabel { index: usize },
     MissingRow { index: usize }, WrongParent { index: usize }, UnknownId }      // + Copy. 글은 message_in(언어)(S7-LANG4)
@@ -1954,6 +1957,21 @@ impl Tree {
   - 표시한 행은 고른 행과 같은 배경(`GhostSelected`)으로 그린다. 허용하지 않은 트리는 1단계 그대로다
     (Ctrl·Shift와 함께 온 키는 받지 않는다).
   - 시험: `tests/tree/fx_res.rs`.
+- **AIC-TGL · 행의 토글.** 원천이 행마다 토글의 상태를 줄 수 있다(`TreeSource::toggle`). 무장 대화상자의
+  장비별 승인처럼 행을 활성화하면 무엇이 켜지고 꺼지는 행이 그것을 모양으로 보이게 한다.
+  - `Some(on)`이면 트리가 그 행의 이름 뒤, 보조 글 앞에 키트 토글의 스위치(아래 「꾸러미 AIC-TGL: 토글」)를
+    그 상태로 그린다. `None`이면 그리지 않는다. 이 함수를 주지 않은 원천의 답은 `None`이다: 지금의 원천과
+    그 그림은 그대로다.
+  - 스위치를 누르면 그 행의 `Activated { id }`다(두 번 누르기와 같다). 트리에 포커스를 주고, 고르지 않는다
+    (갈매기 표시의 누르기와 같다). 고른 잎의 `enter`와 `space`는 지금처럼 `Activated`다. 상태를 바꾸는 것은
+    주인이다: 활성화에 그 상태를 뒤집고 새 원천을 준다.
+  - 토글은 잎의 것이다. 펼칠 수 있는 행에서는 `enter`와 `space`가 지금처럼 펼침을 요청한다.
+  - 걸린 행에는 스위치가 없다(식별을 알리지 않는다). 그리는 행마다 `toggle`을 한 번 묻는다: 다른 답과 같이
+    싸야 한다.
+  - 기록. `TreeRowFrame`은 그대로다. 스위치의 바탕에 선택자 `toggle_selector(on, 행의 이름)`
+    (`toggle:on:{이름}`, `toggle:off:{이름}`), 누르는 자리에 `tree-toggle-{index}`, 손잡이에
+    `tree-toggle-knob-{index}`가 있다.
+  - 시험: `tests/tree/switches.rs`.
 
 **보장.**
 
@@ -2990,3 +3008,58 @@ pub const MENU_EMPTY: UiPhrase;              // "No items" / "항목 없음"
 - **gutter 표시의 이동**(FR-UXA-31). 편집기가 글을 받으면(`take_source`) 중단점과 멈춘 자리의 표시를 편집만큼 옮긴다: 편집 위의 줄은 그대로, 편집 아래의 줄은 줄 수의 차이만큼 옮기고, 편집이 시작한 줄은 표시를 지키며, 편집이 지운 줄 안의 표시는 버린다. 옮김을 알 수 없는 받기(차이 없음)는 표시를 지운다. 다음 배경 계산이 정확한 표시를 다시 준다.
 - **메시지 띠**(FR-UXA-32). 캐럿 아래 진단이 둘 이상이면 띠는 첫 진단을 보이고 그 아래 행 `editor-mark-others`에 `외 진단 {n}건`(`{n} more diagnostics here`)을 보인다. 그 행의 툴팁에 나머지 진단의 글이 있다. 네 줄(`MARK_MESSAGE_LINES_MAX`)을 넘는 메시지의 `외 {n}줄`에는 툴팁으로 전문이 있다. `MarkMessageFrame.others`가 나머지 수다.
 - **편집기 거절의 글**(FR-UXA-34). `EditorError::Stale`은 `글이 그사이 바뀌어 아무것도 바꾸지 않았습니다`(`The text changed before this was done; nothing changed`), `Refused`는 `문서가 이 편집을 받지 않았습니다`(`The document did not take the edit`)다. 거절의 까닭은 받는 쪽이 붙인다(`hbs_view_source.md`의 FX-UI1b 절).
+
+## 꾸러미 AIC-TGL: 토글
+
+키트의 계약 변경이다(판정 「AIC-S」의 요청 3). 켜짐·꺼짐 두 상태의 토글 부품을 더한다. 설정 창의 설정 11과
+벤치 뷰의 두 표시(무장 대화상자의 장비별 승인, 허가 대화상자의 워치독 예외)가 이것을 쓴다. 그 전에는 키트의
+`Button`에 `☑`/`☐`를 붙였다(`hbs_view_settings.md`, `hbs_view_bench.md`). 앞 절들의 부품은 더하기만 했다:
+지금 부품의 서명과 동작은 그대로이고, 트리의 원천에 주어진 함수 하나(`TreeSource::toggle`, 46.18)를
+더했다.
+
+```rust
+pub struct Toggle { /* 비공개 */ }          // RenderOnce
+impl Toggle {
+    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool,
+               focus: &FocusHandle, appearance: Entity<UiAppearance>) -> Self;
+    pub fn disabled(self, disabled: bool) -> Self;
+    pub fn on_toggle(self, callback: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self;  // 청한 상태
+}
+pub fn toggle_selector(on: bool, label: &str) -> String;   // "toggle:on:{label}" / "toggle:off:{label}"
+```
+
+- **상태의 주인.** 상태는 주인의 것이다. 토글은 받은 `on`을 그리고, 누르기·`Enter`·`Space`에 다른 상태(`!on`)를
+  인자로 콜백을 부른다. 스스로 바꾸지 않는다. 주인은 그 상태를 쓰거나(설정 11) 뒤집고(워치독 예외) 다시
+  그린다.
+- **이름.** 이름(`label`)은 필수이고 두 상태에서 같다: 무엇의 상태인지다. 상태는 이름에 표시 문자로 붙이지
+  않는다. 이름은 끝을 줄여 그리고 툴팁에 전문이 있다(`Button`과 같다).
+- **모양** [출발점]. Zed의 설정 화면에도 토글이 있지만 모양은 공개 자료에 없다(`zed-reference.md` 2.9의 (다),
+  3.2의 컨트롤 종류). 그래서 이 모양은 우리가 정했고 소유자 화면 확인표에 오른다.
+  - 스위치, 그 오른쪽에 이름. 높이는 단추와 같은 2rem, 좌우 여백 `padding`, 사이 `space`, 모서리 `radius`.
+  - 스위치: 2rem × 1rem의 바탕(모서리 `radius`, 테두리 1 DIP, 안 여백 `space`) 안에 반 rem의 손잡이(모서리
+    `radius`라 동그라미다). 새 치수는 없다: `button_height`, `icon_size`, `space`, `radius`, `line`에서 짓는다.
+  - **색만이 신호가 아니다.** 꺼짐은 손잡이가 바탕의 앞끝에 있고 속이 빈 고리다. 켜짐은 손잡이가 뒤끝에 있고
+    속이 찼다. 자리와 채움의 두 모양이 상태를 말하고, 글은 이름이다(`ux.md` 3의 "색은 유일한 신호가 아니다").
+  - 토큰(`ux.md` 9의 대응: 선택된 체크는 `border.selected`와 `text.accent`, 컨트롤은 `element.*`). 꺼짐:
+    바탕 `element.background`, 테두리 `border`, 손잡이 `text.muted`. 켜짐: `element.selected`,
+    `border.selected`, `text.accent`. 꺼진 토글: `element.disabled`, `border.disabled`, `text.disabled`(모양은
+    그 상태 그대로). 이름은 `text`(꺼진 토글은 `text.disabled`). 바깥은 `ghost_element`의 바탕·hover·active이고,
+    포커스는 `border.focused`다(처음부터 투명 테두리). 새 테마 값은 없다.
+  - 움직임(애니메이션)은 없다.
+- **포커스와 키.** 호출자의 handle(`focus_handle(순번, cx)`)로 Tab 차례에 든다. 꺼진 토글도 차례에 남는다
+  (버튼과 같다). `Enter`와 `Space`(수식 키 없이, 반복 keydown은 한 번)가 다른 상태를 청하고 그 키를 소비한다.
+  Ctrl·Alt·플랫폼·Fn·Shift가 붙은 키는 소비하지 않는다. 누르면 그 handle로 포커스가 간다.
+- **꺼진 토글.** `disabled(true)`면 꺼진 모양이고 누르기와 키가 아무도 부르지 않는다. 왜 꺼졌는지는 곁의 줄이
+  말한다: 주인의 몫이다(`ux.md` 3: 이유와 함께 꺼 둔다). `Button::unavailable`처럼 누르기를 주인에게 넘기는
+  갈래는 없다.
+- **모르는 상태.** 토글에는 두 상태뿐이다. 값을 모르는 주인은 토글을 그리지 않는다(켜짐도 꺼짐도 짐작하지
+  않는다, 예: 설정 창의 `Hidden`).
+- **기록.** 토글은 `RenderOnce`라 `frame()`이 없다. 그린 것은 선택자로 읽는다: 바깥에 `text:{이름}`(46.21의
+  그린 글), 스위치의 바탕에 `toggle_selector(on, 이름)`, 손잡이에 `{id}-knob`, 이름에 `{id}-label`.
+- **트리의 행.** 같은 스위치를 트리의 행이 그린다(46.18의 「AIC-TGL · 행의 토글」). 그 행에서 포커스와 키는
+  트리의 것이고(행 하나가 Tab 자리 하나), 스위치의 누르기는 그 행의 `Activated`다.
+- 근거: `ux.md` 3(색만이 신호가 아니다), 9(토큰 대응), 11(설정 11은 토글), 12(소유자 확인), 참고서 2.9와 3.2.
+- 시험: `tests/toggle/mod.rs`(두 상태의 손잡이 자리와 채움과 선택자, Tab과 키와 누르기가 다른 상태를 청함,
+  수식 키는 흘려보냄, 꺼진 토글은 Tab 자리를 지키고 아무도 부르지 않으며 모양과 꺼진 토큰을 지킴),
+  `tests/tree/switches.rs`(행의 스위치, 누르기와 `Enter`의 `Activated`).
+- 소스: `src/toggle.rs`. gpui 원시 기능의 쓰임은 `src/button.rs`와 같다(출처 줄은 소스 머리).

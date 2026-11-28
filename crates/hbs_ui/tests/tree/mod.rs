@@ -23,6 +23,7 @@ use std::rc::Rc;
 
 mod fx_res;
 mod fx_ui1b;
+mod switches;
 
 struct Fixture {
     harness: Harness<Tree>,

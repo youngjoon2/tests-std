@@ -1,11 +1,12 @@
 //! Setting 11, "AI 조작을 승인 없이 진행" (`ux.md` 11; `hbs_view_settings.md` 「설정 11」;
-//! contract 59 4.2; package AIC-S): the last item of the category 에이전트 with its toggle,
-//! `승인 없이 진행` while it is on, the line of an invalid value, the toggle off while the file
-//! cannot be used, and the input check of the appearance fields that the AI operation
-//! `set_setting` calls: the same reason as the window's field for the same input.
+//! contract 59 4.2; package AIC-S): the last item of the category 에이전트 with its toggle (the
+//! kit's, package AIC-TGL), `AI 조작 · 승인 없이 진행(설정 11)` while it is on, the line of an
+//! invalid value, the toggle off while the file cannot be used, and the input check of the
+//! appearance fields that the AI operation `set_setting` calls: the same reason as the window's
+//! field for the same input.
 
 use super::*;
-use gpui::TestAppContext;
+use gpui::{Modifiers, TestAppContext};
 use hbs_ui::UiLanguage;
 use hbs_ui::icons::Icon;
 use hbs_view_settings::{
@@ -30,9 +31,23 @@ fn reread(h: &mut SettingsHarness, bytes: &[u8]) {
     h.draw();
 }
 
+/// The kit's toggle of setting 11 as the last frame drew it: `Some(on)` when the switch of that
+/// state is painted beside the item's name, `None` when no switch of the item is painted.
+fn drawn_toggle(h: &mut SettingsHarness) -> Option<bool> {
+    let on =
+        h.cx.debug_bounds("toggle:on:AI 조작을 승인 없이 진행")
+            .is_some();
+    let off =
+        h.cx.debug_bounds("toggle:off:AI 조작을 승인 없이 진행")
+            .is_some();
+    assert!(!(on && off), "one switch");
+    (on || off).then_some(on)
+}
+
 /// Catches setting 11 drawn in another place than last in 에이전트, a toggle on for anything but
-/// `true`, a missing or iconless `승인 없이 진행` while it is on, an invalid value without its
-/// raw text, reason and `꺼짐으로 다룸`, and the item left out of the banner of invalid values.
+/// `true`, a control that is not the kit's toggle in the state of the value, a missing or iconless
+/// `AI 조작 · 승인 없이 진행(설정 11)` while it is on, an invalid value without its raw text,
+/// reason and `꺼짐으로 다룸`, and the item left out of the banner of invalid values.
 #[gpui::test]
 fn setting_11_is_the_last_agent_item_with_its_state_and_lines(cx: &mut TestAppContext) {
     let mut h = SettingsHarness::new(cx, None);
@@ -42,6 +57,7 @@ fn setting_11_is_the_last_agent_item_with_its_state_and_lines(cx: &mut TestAppCo
     let drawn = agents(&mut h);
     assert_eq!(drawn.len(), 6);
     assert_eq!(drawn.last(), Some(&toggle_unset()), "unset: off");
+    assert_eq!(drawn_toggle(&mut h), Some(false));
 
     reread(&mut h, b"agent_operations_without_approval = true\n");
     let on = item(&mut h, KEY);
@@ -51,10 +67,16 @@ fn setting_11_is_the_last_agent_item_with_its_state_and_lines(cx: &mut TestAppCo
             toggle(true),
             None,
             None,
-            vec![line(ItemLineKind::WithoutApproval, "승인 없이 진행")]
+            vec![line(ItemLineKind::WithoutApproval, WITHOUT_APPROVAL)]
         )
     );
     assert_eq!(on.lines[0].kind.icon(), Icon::Warning);
+    // Drawn as the kit's status label with the Warning icon (`status:{icon}:{text}`).
+    assert!(
+        h.cx.debug_bounds("status:triangle-alert.svg:AI 조작 · 승인 없이 진행(설정 11)")
+            .is_some()
+    );
+    assert_eq!(drawn_toggle(&mut h), Some(true));
     assert_eq!(h.frame().banners, []);
 
     reread(&mut h, b"agent_operations_without_approval = false\n");
@@ -62,6 +84,7 @@ fn setting_11_is_the_last_agent_item_with_its_state_and_lines(cx: &mut TestAppCo
         item(&mut h, KEY),
         toggle_item(toggle(false), None, None, vec![])
     );
+    assert_eq!(drawn_toggle(&mut h), Some(false));
 
     reread(&mut h, b"agent_operations_without_approval = \"true\"\n");
     let invalid = item(&mut h, KEY);
@@ -81,6 +104,7 @@ fn setting_11_is_the_last_agent_item_with_its_state_and_lines(cx: &mut TestAppCo
         )
     );
     assert_eq!(invalid.lines[1].kind.icon(), Icon::Info);
+    assert_eq!(drawn_toggle(&mut h), Some(false), "an invalid value is off");
     assert_eq!(
         h.frame().banners,
         [banner(
@@ -93,8 +117,9 @@ fn setting_11_is_the_last_agent_item_with_its_state_and_lines(cx: &mut TestAppCo
     h.finish();
 }
 
-/// Catches words of setting 11 left in Korean in an English window: the toggle's name, the
-/// word of the approval axis and the line of an invalid value follow the window's language.
+/// Catches words of setting 11 left in Korean in an English window, and an English line that is
+/// not the conversation panel's (`ux.md` 3, package AIC-TGL): the toggle's name, the line while
+/// it is on with its Warning icon and the line of an invalid value follow the window's language.
 #[gpui::test]
 fn setting_11_speaks_the_language_of_the_window(cx: &mut TestAppContext) {
     let mut h = SettingsHarness::new(cx, Some(b"agent_operations_without_approval = true\n"));
@@ -112,15 +137,25 @@ fn setting_11_speaks_the_language_of_the_window(cx: &mut TestAppContext) {
         on.field,
         FieldFrame::Toggle {
             on: true,
-            text: "☑ Proceed with AI operations without approval".into()
+            text: "Proceed with AI operations without approval".into()
         }
     );
     assert_eq!(
         on.lines,
         [line(
             ItemLineKind::WithoutApproval,
-            "Proceeded without approval"
+            "AI operations · Proceeding without approval (setting 11)"
         )]
+    );
+    assert!(
+        h.cx.debug_bounds("toggle:on:Proceed with AI operations without approval")
+            .is_some()
+    );
+    assert!(
+        h.cx.debug_bounds(
+            "status:triangle-alert.svg:AI operations · Proceeding without approval (setting 11)"
+        )
+        .is_some()
     );
     reread(&mut h, b"agent_operations_without_approval = 1\n");
     assert_eq!(
@@ -134,9 +169,10 @@ fn setting_11_speaks_the_language_of_the_window(cx: &mut TestAppContext) {
 }
 
 /// Catches a toggle that writes another key or another value, that does not turn an unset or
-/// invalid value on, that writes while it runs without `저장 중`, and `기본값으로` that leaves
-/// the key: `Space` and `Enter` on the toggle write `true` and `false` in turn, only that
-/// key's token changes, and `기본값으로` removes the key's line.
+/// invalid value on, that writes while it runs without `저장 중`, a kit toggle whose press does not
+/// reach the view, and `기본값으로` that leaves the key: `Space` and `Enter` on the toggle write
+/// `true` and `false` in turn, a press on its switch writes the other state, only that key's
+/// token changes, and `기본값으로` removes the key's line.
 #[gpui::test]
 fn the_toggle_writes_only_its_key_and_reset_removes_it(cx: &mut TestAppContext) {
     let before = concat!(
@@ -155,7 +191,7 @@ fn the_toggle_writes_only_its_key_and_reset_removes_it(cx: &mut TestAppContext) 
             None,
             None,
             vec![
-                line(ItemLineKind::WithoutApproval, "승인 없이 진행"),
+                line(ItemLineKind::WithoutApproval, WITHOUT_APPROVAL),
                 line(ItemLineKind::Writing, "저장 중"),
             ]
         )
@@ -179,6 +215,24 @@ fn the_toggle_writes_only_its_key_and_reset_removes_it(cx: &mut TestAppContext) 
         Some(before.as_bytes())
     );
     assert_eq!(item(&mut h, KEY), toggle_unset());
+    // A press on the switch: the other state, then back. The window is made tall enough for
+    // the last item to stand inside it, where a press reaches it.
+    h.cx.simulate_resize(gpui::size(gpui::px(900.), gpui::px(2400.)));
+    h.draw();
+    for (switch, after) in [
+        ("toggle:off:AI 조작을 승인 없이 진행", &on),
+        ("toggle:on:AI 조작을 승인 없이 진행", &off),
+    ] {
+        let Some(place) = h.cx.debug_bounds(switch) else {
+            panic!("{switch} was not painted")
+        };
+        h.cx.simulate_click(place.center(), Modifiers::none());
+        h.draw();
+        assert_eq!(
+            h.scratch().settings_bytes().as_deref(),
+            Some(after.as_bytes())
+        );
+    }
     // From an invalid value the toggle turns the setting on.
     reread(&mut h, b"agent_operations_without_approval = \"true\"\n");
     focus_part(&mut h, KEY, Part::Control);
@@ -191,9 +245,9 @@ fn the_toggle_writes_only_its_key_and_reset_removes_it(cx: &mut TestAppContext) 
 }
 
 /// Catches a toggle that shows a state or can be pressed while the file was not read or
-/// cannot be used (a value guessed on or off), a press that writes such a file, and an
-/// availability for the AI's `set_setting` (`controls_unavailable_in`) that is not the reason
-/// the window's control shows.
+/// cannot be used (a value guessed on or off: no switch is drawn, only the item's name), a
+/// press that writes such a file, and an availability for the AI's `set_setting`
+/// (`controls_unavailable_in`) that is not the reason the window's control shows.
 #[gpui::test]
 fn the_toggle_is_off_while_the_file_cannot_be_used(cx: &mut TestAppContext) {
     let twice =
@@ -217,6 +271,8 @@ fn the_toggle_is_off_while_the_file_cannot_be_used(cx: &mut TestAppContext) {
     assert!(matches!(h.snapshot().file, SettingsFile::Broken(_)));
     let off = toggle_item(FieldFrame::Hidden, Some(OFF_FILE), Some(OFF_FILE), vec![]);
     assert_eq!(item(&mut h, KEY), off);
+    assert_eq!(drawn_toggle(&mut h), None, "no state is drawn");
+    assert!(h.cx.debug_bounds("text:AI 조작을 승인 없이 진행").is_some());
     assert_eq!(unavailable(&mut h).as_deref(), Some(OFF_FILE));
     assert_eq!(
         controls_unavailable_in(UiLanguage::English, &h.snapshot().file).as_deref(),

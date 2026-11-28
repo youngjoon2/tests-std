@@ -99,7 +99,8 @@ pub enum FieldFrame {
     Empty { placeholder: Option<SharedString> },
     /// The field holds this text: the setting's value, or a typed text that was not taken.
     Text(SharedString),
-    /// The toggle of setting 11 and its text (`toggle_text_in`): on only for the value
+    /// The toggle of setting 11 and its text, the item's name in the window's language (the
+    /// kit's toggle draws the state by its switch, package AIC-TGL): on only for the value
     /// `true`; unset, `false` and an invalid value are off. A value not known is `Hidden`.
     Toggle { on: bool, text: SharedString },
 }
@@ -147,7 +148,7 @@ pub enum ItemLineKind {
     DrawnWithDefault,
     /// An invalid value of setting 11: it is off (`꺼짐으로 다룸`).
     TreatedAsOff,
-    /// Setting 11 is on (`승인 없이 진행`).
+    /// Setting 11 is on (`AI 조작 · 승인 없이 진행(설정 11)`).
     WithoutApproval,
     /// A value the user typed or chose was not taken: the reason.
     Refused,

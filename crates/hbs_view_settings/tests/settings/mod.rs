@@ -410,18 +410,18 @@ pub fn path_item(
     }
 }
 
-/// The toggle of setting 11 with the text its state shows: its mark and the item's name.
+/// The toggle of setting 11 in a state, with its text: the item's name, the same in both
+/// states (the kit's toggle draws the state, package AIC-TGL).
 pub fn toggle(on: bool) -> FieldFrame {
-    let text = if on {
-        "☑ AI 조작을 승인 없이 진행"
-    } else {
-        "☐ AI 조작을 승인 없이 진행"
-    };
     FieldFrame::Toggle {
         on,
-        text: text.into(),
+        text: "AI 조작을 승인 없이 진행".into(),
     }
 }
+
+/// The line of setting 11 while it is on: the words of the conversation panel's line under its
+/// head (`ux.md` 3, package AIC-TGL).
+pub const WITHOUT_APPROVAL: &str = "AI 조작 · 승인 없이 진행(설정 11)";
 
 /// The item of setting 11: its toggle and `기본값으로`.
 pub fn toggle_item(

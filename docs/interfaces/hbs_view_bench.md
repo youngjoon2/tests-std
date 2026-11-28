@@ -95,6 +95,14 @@ DUT나 벤치를 고르지 않고 [사전 점검 시작]이나 [연결](모니�
 
 무장·허가 양식은 셸의 등록 대화상자로 열린다. 처음 초점은 취소에 있다. Tab과 Shift+Tab으로 근거 트리, 허가 입력과 워치독 예외, 확인 및 취소에 닿고 Escape로 닫는다. 확인을 거절한 까닭은 양식 안에 남는다.
 
+#### AIC-TGL · 장비별 승인과 워치독 예외는 키트의 토글이다
+
+판정 「AIC-S」의 요청 3. 두 표시가 글 앞의 `☑`/`☐` 대신 키트의 토글(`hbs_ui.md`의 「꾸러미 AIC-TGL: 토글」)로 켜짐과 꺼짐을 보인다. 누르면 하는 일, 쓸 수 없을 때와 그 이유, Tab 차례, 글(표시 문자를 뺀 이름)은 그대로다.
+
+- **장비별 승인**(무장 대화상자의 근거 트리). 승인이 필요한 예외 행(`{장비} · 설정값을 확인할 수 없음`, `{장비} · 안전·EOF 검증 없음`, 승인을 고를 수 있는 동안)은 트리의 행 토글이다(`TreeSource::toggle`, `hbs_ui.md` 46.18): 사람이 승인했으면 켜짐이다. 행의 세부는 `승인` / `Approved`, `승인 안 함` / `Not approved`이다(그 전에는 `☑ 승인`, `☐ 승인 안 함`). 행을 활성화하면(고른 행의 `Enter`, `Space`, 두 번 누르기, 그리고 스위치의 누르기) 그 예외 하나의 승인이 뒤집힌다. 승인 요건을 모르는 행(`승인 요건 알 수 없음`)과 고를 수 없는 행(`장비별 승인 필요`: 허가 대화상자와 연결 확인 창)에는 토글이 없다. 트리가 Tab 자리 하나인 것은 그대로다.
+- **워치독 예외**(허가 대화상자). `워치독 없는 무인 실행 허용` / `Allow unattended operation without a watchdog` 토글이다(id `permit-no-watchdog`, 같은 포커스 handle과 Tab 자리). 누르기, `Enter`, `Space`가 예외를 뒤집고, 보내는 요청의 `without_watchdog`는 그대로 켜짐일 때만 `true`다. 벤치 패널의 허가 줄(` · 워치독 없는 무인 실행 허용`)은 글이고 바뀌지 않았다.
+- 시험: `tests/approval`의 `the_device_approvals_and_the_watchdog_exception_are_the_kits_toggles`(세부의 글, 그린 스위치의 상태, 스위치의 누르기가 그 예외만 뒤집음, 워치독 토글의 누르기), 지금의 `keyboard_reaches_device_exception_then_expiry_and_both_form_actions`와 `independent_device_choices_and_cancel_never_send_arming_for_an_unreviewed_device`(키와 활성화, 보내는 승인)가 그대로 통과한다.
+
 ### 화면 언어 (S7-LANG3)
 
 벤치 설정 마법사의 두 파일 저장 상태는 `SetupWrite::states_in`의 화면 언어 글이고, 언어를 바꾸면 곧바로 그 언어로 다시 쓴다. 상태 줄은 키트의 그린 글로 그린다. 마법사가 쓰는 두 파일의 바이트는 화면 언어와 상관없다(`BenchSetup::compose`의 두 언어가 같은 바이트). 시험: `tests/setup`의 `wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery`. 엔진 세션의 끝(`SessionEnd::message_in`), 벤치 요청의 거절(`StationError::message_in`), 벤치 오류(`BenchFault::description_in`), 저장 실패(`save_cause_text_in`)는 화면 언어로 보인다.

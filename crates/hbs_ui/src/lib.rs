@@ -29,6 +29,7 @@ pub mod tabs;
 mod text_area;
 mod text_input;
 pub mod theme;
+mod toggle;
 mod tooltip;
 pub mod tree;
 
@@ -46,6 +47,7 @@ pub use text_area::{
     TextAreaFrame,
 };
 pub use text_input::{InputError, InputFrame, InputTextStyle, TextInput, TextInputEvent};
+pub use toggle::{Toggle, toggle_selector};
 pub use tooltip::{Tooltip, TruncatedLabel};
 
 #[cfg(test)]

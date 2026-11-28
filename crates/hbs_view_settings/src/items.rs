@@ -37,9 +37,8 @@ pub enum SettingsControl {
     FontSize,
     /// An agent path: a text input.
     Path,
-    /// Setting 11, a TOML boolean: a toggle (`ux.md` 11: Zed's true-or-false control). The
-    /// kit has no toggle; it is the kit's `Button`, selected while on, with the mark `☑` or `☐`
-    /// before the item's name (the toggle of the permit dialog, `hbs_view_bench`).
+    /// Setting 11, a TOML boolean: a toggle (`ux.md` 11: Zed's true-or-false control), the
+    /// kit's `Toggle` with the item's name (package AIC-TGL).
     Toggle,
 }
 
