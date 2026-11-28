@@ -1,0 +1,16 @@
+hbs-aic-cli-started-by 1
+# Package AIC-CLI: header members `started_by` of hand records (contract 59, 8), written by hand.
+# One case per line: the run folder's name, one space, then the member as the writer puts it in a
+# header (its key, a colon, its JSON text). The test puts it in the header of the hand record
+# fixtures/s9/operator/operator.run.jsonl after `packs`, before the line's `source`.
+# Members this version reads: each agent, each approval.
+claude "started_by":{"by":"agent","agent":"claude","approval":"asked"}
+codex "started_by":{"by":"agent","agent":"codex","approval":"kind_allowed"}
+copilot "started_by":{"by":"agent","agent":"copilot","approval":"without_approval"}
+# Members this version does not read: another agent, another `by`, another approval, a name
+# outside ASCII, a name with an escape (kept as the record holds it, not decoded).
+gemini "started_by":{"by":"agent","agent":"gemini","approval":"asked"}
+person "started_by":{"by":"person"}
+always "started_by":{"by":"agent","agent":"claude","approval":"always"}
+hangul "started_by":{"by":"agent","agent":"클로드","approval":"asked"}
+escape "started_by":{"by":"agent","agent":"g\u00e9mini","approval":"asked"}

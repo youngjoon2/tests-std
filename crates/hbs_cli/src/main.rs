@@ -242,13 +242,11 @@ fn main() -> ExitCode {
             let mut out = std::io::stdout().lock();
             let result = hbs_cli::export_record(&folder, format, &mut out);
             return match result {
-                Ok(None) => ExitCode::SUCCESS,
-                Ok(Some(hbs_cli::Incomplete::Torn(torn))) => {
-                    tell(&[&hbs_cli::torn_note(&folder, &torn)]);
-                    ExitCode::SUCCESS
-                }
-                Ok(Some(hbs_cli::Incomplete::NoTail { last })) => {
-                    tell(&[&hbs_cli::no_tail_note(&folder, last)]);
+                // Who started the run, then why it is incomplete (AIC-CLI); a complete record
+                // without `started_by` has no note.
+                Ok(exported) => {
+                    let notes = exported.notes(&folder);
+                    tell(&notes.iter().map(String::as_str).collect::<Vec<_>>());
                     ExitCode::SUCCESS
                 }
                 Err(error) => {
