@@ -80,6 +80,7 @@ fn look_state() -> StateFacts {
             saving: false,
             active: true,
         }],
+        documents_outside: 0,
         dut: Choice::Chosen(text("board")),
         bench: Choice::NotChosen,
         target: Choice::Chosen(RunTargetChoice::Simulated),
@@ -235,8 +236,8 @@ fn every_performed_reply_of_the_references_is_written_from_typed_facts() {
 /// The facts of every operation that has them, with every member filled, are the bytes of
 /// 3's "결과" column in its order, written by hand. Catches a member of any of the thirty-four
 /// in another order or under another name, a `null` written where the column has a value or
-/// the other way round, a state word without its spelling, and a page's `next_offset` or
-/// `truncated` not written.
+/// the other way round, a state word without its spelling, a page's `next_offset` or
+/// `truncated` not written, and tags that are not known written as a list (package AIC-F).
 #[test]
 fn the_facts_of_every_operation_are_the_columns_members_in_order() {
     let pair = || words("Connected", "연결됨");
@@ -264,14 +265,20 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
                             TestEntry {
                                 id: Some(text("T1")),
                                 title: "Boot".to_owned(),
-                                tags: vec![text("smoke"), text("power")],
+                                tags: Fact::Known(vec![text("smoke"), text("power")]),
                                 line: line(4),
                             },
                             TestEntry {
                                 id: None,
                                 title: "Idle".to_owned(),
-                                tags: vec![],
+                                tags: Fact::Known(vec![]),
                                 line: line(9),
+                            },
+                            TestEntry {
+                                id: None,
+                                title: "Broken".to_owned(),
+                                tags: Fact::Unknown(words("Could not read tags", "태그를 읽지 못함")),
+                                line: line(12),
                             },
                         ]),
                     },
@@ -282,7 +289,7 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
                     },
                 ],
             }),
-            r#"{"files":[{"path":"tests/a.hbt","basis":"document","tests":[{"id":"T1","title":"Boot","tags":["smoke","power"],"line":4},{"id":null,"title":"Idle","tags":[],"line":9}]},{"path":"tests/b.hbt","basis":"saved","tests":[],"unreadable":{"en":"Not UTF-8","ko":"UTF-8이 아님"}}],"truncated":false}"#.to_owned(),
+            r#"{"files":[{"path":"tests/a.hbt","basis":"document","tests":[{"id":"T1","title":"Boot","tags":["smoke","power"],"line":4},{"id":null,"title":"Idle","tags":[],"line":9},{"id":null,"title":"Broken","tags":{"unknown":{"en":"Could not read tags","ko":"태그를 읽지 못함"}},"line":12}]},{"path":"tests/b.hbt","basis":"saved","tests":[],"unreadable":{"en":"Not UTF-8","ko":"UTF-8이 아님"}}],"truncated":false}"#.to_owned(),
         ),
         (
             Facts::GetDiagnostics(DiagnosticsFacts {
@@ -686,14 +693,16 @@ fn operation_of(facts: &Facts) -> Operation {
 /// unknown choice is written as `{"unavailable":…}`, a value the model does not know as
 /// `{"unavailable":…}` or `{"unknown":…}`, never as `false`, 0 or an empty text; a pair with
 /// an empty text is not written; a spelling this version does not know keeps the spelling and
-/// says so. Catches an empty name passed through, an unavailable choice written as `null` or
-/// `false`, and an unknown spelling written as a known word.
+/// says so; the tabs outside the project are their count, never their paths. Catches an empty
+/// name passed through, an unavailable choice written as `null` or `false`, an unknown spelling
+/// written as a known word, and the count of the tabs outside the project left out or misplaced.
 #[test]
 fn an_unknown_value_is_never_written_as_a_value() {
     assert_eq!(Text::new(""), None);
     assert!(NonZeroU64::new(0).is_none(), "no turn 0");
     let mut state = look_state();
     state.project = None;
+    state.documents_outside = 2;
     state.bench = Choice::Unavailable(words("Registry not ready", "레지스트리 준비 중"));
     let outcome = performed(
         &Operation::GetState,
@@ -706,6 +715,12 @@ fn an_unknown_value_is_never_written_as_a_value() {
         panic!("not performed");
     };
     assert!(facts.get().starts_with(r#"{"project":null,"documents":"#));
+    // The tabs outside the project are a count after the project's tabs, never their paths.
+    assert!(
+        facts
+            .get()
+            .contains(r#""active":true}],"documents_outside":2,"choices":"#)
+    );
     assert!(facts.get().contains(
         r#""bench":{"unavailable":{"en":"Registry not ready","ko":"레지스트리 준비 중"}}"#
     ));
@@ -874,7 +889,8 @@ fn get_run(run: Option<RunFacts>) -> Result<String, OperateError> {
 /// record; `person.left` is whole seconds on the engine's clock or `{"unavailable": 글}`;
 /// `position` is the frames outermost first or `null`. Catches a member of `get_run` in another
 /// order, `verdicts` written as an object or `[]` for a run without a record, a count written as
-/// a word, the clock of `left` left out, and `started_by` written for a run without it.
+/// a word, the clock of `left` left out, `started_by` written for a run without it, and the
+/// `line` of a halt at no step left out instead of `null` (package AIC-F).
 #[test]
 fn get_runs_facts_are_the_columns_members_in_order() {
     let agent = StartedByRecord::Read(StartedBy::Agent {
@@ -939,7 +955,7 @@ fn get_runs_facts_are_the_columns_members_in_order() {
         }),
         halt: Some(Halt {
             state: words("Halted at a breakpoint", "중단점에서 멈춤"),
-            line: line(12),
+            line: Some(line(12)),
         }),
         verdicts: Some(vec![count(
             spelled(
@@ -985,6 +1001,17 @@ fn get_runs_facts_are_the_columns_members_in_order() {
         get_run(Some(no_tests))
             .unwrap()
             .contains(r#""verdicts":[],"#)
+    );
+    // A halt at no step is its state with a `null` line (the run panel's band shows no line).
+    let mut stepless = without_record.clone();
+    stepless.halt = Some(Halt {
+        state: words("Paused", "일시 정지"),
+        line: None,
+    });
+    assert!(
+        get_run(Some(stepless))
+            .unwrap()
+            .contains(r#""halt":{"state":{"en":"Paused","ko":"일시 정지"},"line":null},"#)
     );
     // No position is null; a position of no frame is not written.
     let mut empty = without_record;

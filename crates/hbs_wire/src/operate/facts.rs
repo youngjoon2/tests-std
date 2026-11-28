@@ -212,8 +212,11 @@ impl SafeVia {
 pub struct StateFacts {
     /// The open project's name; `None` when no folder is open (`null`).
     pub project: Option<Text>,
-    /// The open document tabs, in their order.
+    /// The open document tabs of the project's files, in their order.
     pub documents: Vec<DocumentState>,
+    /// How many open document tabs are of files outside the project: their paths are no fact
+    /// (3's paths), their count is (judgment AIC-P round 3, request 4).
+    pub documents_outside: u64,
     pub dut: Choice<Text>,
     pub bench: Choice<Text>,
     pub target: Choice<RunTargetChoice>,
@@ -323,12 +326,15 @@ pub enum TimeLeft {
     Unavailable(Words),
 }
 
-/// A debug halt (3.1 `halt`).
+/// A debug halt (3.1 `halt`), as the run panel's debug band shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Halt {
-    /// The halt's state word.
+    /// The halt's state word; a state this version does not know is its `이 버전이 모르는 값
+    /// {철자}` words (FB-2).
     pub state: Words,
-    pub line: NonZeroU32,
+    /// The line it is held at; `None` for a halt the engine reported at no step, whose band
+    /// shows its state only (`null`).
+    pub line: Option<NonZeroU32>,
 }
 
 /// How many tests of the folded record have one verdict (`{"verdict": 낱말, "count": n}`): the
@@ -368,7 +374,10 @@ pub struct TestEntry {
     pub id: Option<Text>,
     /// The title as the file writes it.
     pub title: String,
-    pub tags: Vec<Text>,
+    /// The names of its `tags` lines; `Fact::Unknown` when a line of the test could not be
+    /// typed, so a `tags` line may be among them (the explorer's `태그를 읽지 못함`), never an
+    /// empty list (7, package AIC-F).
+    pub tags: Fact<Vec<Text>>,
     pub line: NonZeroU32,
 }
 
@@ -1278,7 +1287,7 @@ fn write_run(run: &RunFacts, out: &mut Object<'_>) -> Result<(), WireError> {
     match &run.halt {
         Some(halt) => out.object("halt", |item| {
             words(item, "state", &halt.state)?;
-            item.number("line", halt.line);
+            opt_number(item, "line", halt.line);
             Ok(())
         })?,
         None => out.null("halt"),
@@ -1316,6 +1325,7 @@ fn write_state(state: &StateFacts, out: &mut Object<'_>) -> Result<(), WireError
         }
         Ok(())
     })?;
+    out.number("documents_outside", state.documents_outside);
     out.object("choices", |choices| {
         choice(choices, "dut", &state.dut, Text::as_str)?;
         choice(choices, "bench", &state.bench, Text::as_str)?;
@@ -1368,7 +1378,10 @@ fn write_tests(
                         entries.object(|entry| {
                             opt_text(entry, "id", &test.id);
                             entry.string("title", &test.title);
-                            texts(entry, "tags", &test.tags);
+                            fact(entry, "tags", &test.tags, |out, key, tags| {
+                                texts(out, key, tags);
+                                Ok(())
+                            })?;
                             entry.number("line", test.line);
                             Ok(())
                         })?;

@@ -2,7 +2,7 @@
 //! they open (4.3): the arming dialog of an unarmed bench, the bench run confirmation of an
 //! armed one (every bench run an operation starts passes one of the two, whatever the
 //! approval), the confirmation of accepted review lines and the new project wizard.
-use super::{Held, Wait, localized, look::not_given, phrase, text, word};
+use super::{Held, Wait, localized, look::not_given, phrase, text, unwritable, word};
 use crate::assembly::Assembly;
 use gpui::{App, AppContext, Context, Subscription};
 use hbs_assist::operate::{
@@ -45,6 +45,14 @@ pub(in crate::assembly) enum BenchWait {
     },
     Close,
     Discover(hbs_station::DiscoveryQuery),
+}
+
+/// Which of the person's bench presses ended before the engine's answer, with a notice.
+pub(in crate::assembly) enum BenchPress {
+    /// The inspection of [연결] or [사전 점검]: its files' read, its session, its staleness.
+    Inspection,
+    /// The discovery's engine session.
+    Discovery,
 }
 
 /// The palette id of a debug key of the debug toolbar (`hbs_shell::DEBUG_COMMANDS`).
@@ -338,8 +346,76 @@ impl Assembly {
             }
             Operation::BenchPreflight => self.could_not(card, not_given("problems"), cx),
             Operation::SetBreakpoint { .. } => self.could_not(card, not_given("state"), cx),
-            Operation::ReplayPlan { .. } => self.could_not(card, not_given("freshness"), cx),
+            Operation::ReplayPlan { file, .. } => {
+                self.replay_for(card, operation, approval, file, paths, cx)
+            }
             _ => self.could_not(card, super::misrouted(), cx),
+        }
+    }
+
+    /// `replay_plan` (3.3): the plan replay the debug key opens on the file's tab, opened on the
+    /// file's open document (the argument stands for the active tab); the card ends once the run
+    /// panel took it, with the freshness the panel's replay band shows.
+    fn replay_for(
+        &mut self,
+        card: u64,
+        operation: &Arc<Operation>,
+        approval: Approval,
+        given: &str,
+        paths: &[PathBuf],
+        cx: &mut Context<Self>,
+    ) {
+        let Some(doc) = paths.first().and_then(|path| self.document_at(path, cx)) else {
+            self.could_not(card, word(StatusWord::DocumentIsNotOpen), cx);
+            return;
+        };
+        let Some(path) = text(given) else {
+            self.could_not(card, unwritable("path"), cx);
+            return;
+        };
+        if let Some(held) = &mut self.operate.held {
+            held.wait = Wait::Looking;
+        }
+        let operation = operation.clone();
+        let opened = self.open_plan_replay_of(
+            doc.id,
+            move |this, opened, cx| {
+                if this
+                    .held(card)
+                    .is_none_or(|held| !matches!(held.wait, Wait::Looking))
+                {
+                    return;
+                }
+                if let Err(why) = opened {
+                    let reason =
+                        super::render(|lang| crate::notices::NoticeError::notice_text(&why, lang));
+                    this.could_not(card, reason, cx);
+                    return;
+                }
+                let frame = this.run_panel().and_then(|panel| panel.read(cx).replay());
+                match frame {
+                    Some(frame) => {
+                        let freshness = if frame.stale {
+                            hbs_assist::operate::Freshness::Stale
+                        } else {
+                            hbs_assist::operate::Freshness::Current
+                        };
+                        this.finish_facts(
+                            card,
+                            &operation,
+                            approval,
+                            Facts::ReplayPlan { path, freshness },
+                            cx,
+                        );
+                    }
+                    None => this.could_not(card, word(StatusWord::OutcomeUnknown), cx),
+                }
+            },
+            cx,
+        );
+        if let Err(why) = opened {
+            let reason = super::render(|lang| crate::notices::NoticeError::notice_text(&why, lang));
+            self.could_not(card, reason, cx);
         }
     }
 
@@ -537,7 +613,9 @@ impl Assembly {
             // The bench panel's [연결] (C3): while the person's connection review is open the
             // card performs; its end is the connection, the station's failure, or the review's
             // cancel.
-            Wait::Bench(BenchWait::Connect { reviewed }) if bench.pending.is_none() => {
+            Wait::Bench(BenchWait::Connect { reviewed })
+                if bench.pending.is_none() && !self.inspection_running() =>
+            {
                 let reviewed = *reviewed;
                 if self.connection_review_open() {
                     if let Some(held) = &mut self.operate.held {
@@ -568,7 +646,7 @@ impl Assembly {
                             Facts::BenchConnect { bench, state },
                             cx,
                         ),
-                        None => self.could_not(card, not_given("bench.name"), cx),
+                        None => self.could_not(card, unwritable("bench.name"), cx),
                     }
                 } else if let Some(fault) = bench.error.as_deref() {
                     let reason = super::spoken(|lang| fault.description_in(lang));
@@ -599,7 +677,9 @@ impl Assembly {
             }
             // The discovery finder's choice: found, or the station's failure (the session's
             // start too).
-            Wait::Bench(BenchWait::Discover(query)) if bench.pending.is_none() => {
+            Wait::Bench(BenchWait::Discover(query))
+                if bench.pending.is_none() && !self.discovery_waiting() =>
+            {
                 let (driver, transport) =
                     (text(query.driver.clone()), text(query.transport.clone()));
                 let found = (bench.discovery.as_ref() == Some(query))
@@ -617,7 +697,7 @@ impl Assembly {
                         },
                         cx,
                     ),
-                    (Some(_), None) => self.could_not(card, not_given("driver, transport"), cx),
+                    (Some(_), None) => self.could_not(card, unwritable("driver, transport"), cx),
                     (None, _) => {
                         let reason = match (bench.error.as_deref(), &snapshot.engine) {
                             (Some(fault), _) => super::spoken(|lang| fault.description_in(lang)),
@@ -629,6 +709,30 @@ impl Assembly {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// The person's path ended the bench press the held card waits on before the engine's
+    /// answer, and said why in a notice: the card does not perform, with the notice's words.
+    pub(in crate::assembly) fn operate_bench_failed(
+        &mut self,
+        press: BenchPress,
+        reason: Words,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(held) = &self.operate.held else {
+            return;
+        };
+        let waits = matches!(
+            (&held.wait, press),
+            (
+                Wait::Bench(BenchWait::Connect { .. }),
+                BenchPress::Inspection
+            ) | (Wait::Bench(BenchWait::Discover(_)), BenchPress::Discovery)
+        );
+        if waits {
+            let card = held.card;
+            self.could_not(card, reason, cx);
         }
     }
 

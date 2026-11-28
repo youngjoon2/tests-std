@@ -1,0 +1,51 @@
+aic-f 1 the hand lines of the AIC-F tests, one `<name> <line>` a line; `@NAME@` is a value the test puts in (its backslashes escaped)
+c-state {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_state","arguments":{}}}
+f-outside-one "active":false}],"documents_outside":1,"choices":
+c-tests {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_tests","arguments":{}}}
+f-tests-two {"path":"tests/two.hbt","basis":"saved","tests":[{"id":"one","title":"First","tags":["smoke","power"],"line":1},{"id":null,"title":"Second","tags":{"unknown":{"en":"Could not read tags","ko":"태그를 읽지 못함"}},"line":5}]}
+f-tests-welcome {"path":"welcome.hbt","basis":"saved","tests":[{"id":null,"title":"Power on","tags":[],"line":1}]}
+f-tests-one {"files":[{"path":"tests/two.hbt",
+c-tests-two {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_tests","arguments":{"file":"tests/two.hbt"}}}
+c-tests-profile {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_tests","arguments":{"file":"board.dut.toml"}}}
+c-diagnostics-bad {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_diagnostics","arguments":{"file":"bad.hbt"}}}
+c-diagnostics {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_diagnostics","arguments":{}}}
+f-diagnostic {"path":"bad.hbt","line":@LINE@,"column":@COLUMN@,"severity":"@SEVERITY@","kind":"@KIND@","excerpt":"@EXCERPT@"}
+f-scope-document {"scope":"document","freshness":"current","diagnostics":[
+f-scope-project {"scope":"project","freshness":"current","diagnostics":[
+c-plan {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_plan","arguments":{"file":"welcome.hbt"}}}
+c-plan-other {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_plan","arguments":{"file":"welcome.hbt","profile":"other"}}}
+c-plan-long {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_plan","arguments":{"file":"long.hbt"}}}
+f-plan-head {"path":"welcome.hbt","profile":"board","freshness":"current","basis":"document","plan":
+c-start-welcome {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"start_simulation","arguments":{"file":"welcome.hbt"}}}
+c-export {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"export_record","arguments":{"id":"@ID@","format":"csv","path":"out.csv"}}}
+f-exported {"path":"out.csv"}
+c-start-debug {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"start_simulation","arguments":{"file":"welcome.hbt","debug":true}}}
+c-start-ask {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"start_simulation","arguments":{"file":"ask.hbt","debug":true}}}
+c-get-run {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"get_run","arguments":{}}}
+f-halt "halt":{"state":{"en":"Paused · Breakpoint","ko":"일시 정지 · 중단점"},"line":3}
+f-no-halt "halt":null,
+c-continue {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"debug_control","arguments":{"action":"continue"}}}
+c-pause {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"pause_run","arguments":{}}}
+c-stop {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"stop_run","arguments":{}}}
+f-requested {"status":"requested"}
+f-verdict {"verdict":{"spelling":"@SPELLING@","en":"@EN@","ko":"@KO@"},"count":@COUNT@}
+c-replay {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"replay_plan","arguments":{"file":"welcome.hbt"}}}
+f-replayed {"path":"welcome.hbt","freshness":"@FRESHNESS@"}
+c-records {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_records","arguments":{}}}
+f-unreadable "id":"@ID@","started_utc":{"unknown":{"en":"Header not read","ko":"머리를 읽지 못함"}},"target":{"unknown":{"en":"Header not read","ko":"머리를 읽지 못함"}},"exit_code":null,"complete":null,"started_by":{"unknown":{"en":"Header not read","ko":"머리를 읽지 못함"}},"unreadable":{"en":"@EN@","ko":"@KO@"}
+c-save {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"save_document","arguments":{"path":"welcome.hbt"}}}
+c-connect {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"bench_connect","arguments":{}}}
+c-close {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"bench_close","arguments":{}}}
+c-discover {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"bench_discover","arguments":{"driver":"demo.fan_ascii","transport":"serial"}}}
+s-list-tests {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"list_tests","arguments":{}}}
+s-list-profiles {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"list_profiles","arguments":{}}}
+s-list-benches {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"list_benches","arguments":{}}}
+s-diagnostics {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"get_diagnostics","arguments":{}}}
+s-new-project {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"new_project","arguments":{"folder":"@FOLDER@","project":"bench_a","profile":"board_a"}}}
+s-open-example {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"open_example","arguments":{"folder":"@FOLDER@"}}}
+s-export-test {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"export_test","arguments":{"source":"board.dut.toml","target":"board.csv"}}}
+s-step-over {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"debug_control","arguments":{"action":"step_over"}}}
+s-list-packs {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"list_packs","arguments":{}}}
+s-get-plan {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"get_plan","arguments":{"file":"welcome.hbt"}}}
+s-discover {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"bench_discover","arguments":{"driver":"demo.fan_ascii","transport":"serial"}}}
+s-make-safe {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"make_safe","arguments":{}}}
