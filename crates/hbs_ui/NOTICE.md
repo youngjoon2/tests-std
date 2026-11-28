@@ -71,7 +71,7 @@ above, under Apache-2.0 (full license `assets/LICENSE-GPUI-APACHE`):
 | Local files | GPUI source paths |
 |---|---|
 | `src/appearance.rs` | `crates/gpui/src/app/context.rs` |
-| `src/button.rs`, `src/focus.rs`, `src/tooltip.rs` | `crates/gpui/examples/tab_stop.rs`, `crates/gpui/src/elements/div.rs` |
+| `src/button.rs`, `src/toggle.rs`, `src/focus.rs`, `src/tooltip.rs` | `crates/gpui/examples/tab_stop.rs`, `crates/gpui/src/elements/div.rs` |
 | `src/focus.rs` (`FocusRegion`, T055 addition) | `crates/gpui/src/window.rs`, `crates/gpui/src/elements/canvas.rs` |
 | `src/list.rs`, `src/split.rs` | `crates/gpui/src/elements/uniform_list.rs`, `crates/gpui/src/elements/canvas.rs`, `crates/gpui/src/window.rs`, `crates/gpui/src/app/test_context.rs` |
 | `src/tabs.rs`, `src/menu.rs` | `crates/gpui/examples/tab_stop.rs`, `crates/gpui/examples/popover.rs`, `crates/gpui/src/elements/canvas.rs`, `crates/gpui/src/elements/anchored.rs`, `crates/gpui/src/elements/uniform_list.rs`, `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
@@ -91,7 +91,7 @@ above, under Apache-2.0 (full license `assets/LICENSE-GPUI-APACHE`):
 | `src/editor/menu_view.rs` (contract 28: the editor's menu drawn above the window at a caret place, its virtual rows and the help beside it; follows `src/menu.rs` and the probe of `hbs_ui.md` 28.13) | `crates/gpui/src/elements/deferred.rs`, `crates/gpui/src/elements/anchored.rs`, `crates/gpui/src/elements/uniform_list.rs`, `crates/gpui/src/elements/canvas.rs`, `crates/gpui/src/elements/div.rs`, `crates/gpui/examples/popover.rs` |
 | `src/editor/strip.rs` (contract 28: the strip of the mark under the caret and its frame record) | `crates/gpui/src/elements/div.rs`, `crates/gpui/src/elements/canvas.rs` |
 | `tests/editor/*.rs` (contract 46: the editor's windowless tests) | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
-| `tests/{picker,table,tree,modal,tabs}/mod.rs`, `tests/surface/{editor,kit}.rs` (contract 46: the windowless tests of the other kit parts and of the working surface) | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
+| `tests/{picker,table,tree,modal,tabs,toggle}/mod.rs`, `tests/surface/{editor,kit}.rs` (contract 46: the windowless tests of the other kit parts and of the working surface) | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
 | `tests/{decorations,completion}/mod.rs`, `tests/surface/contract28.rs` (contract 28, kit share: the windowless tests, and the probe of a menu at a caret place drawn above the editor) | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs`, `crates/gpui/src/elements/deferred.rs`, `crates/gpui/src/elements/anchored.rs`, `crates/gpui/src/elements/uniform_list.rs` |
 
 The button, focus, tooltip and test adaptations reuse patterns from
