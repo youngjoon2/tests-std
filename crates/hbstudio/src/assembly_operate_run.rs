@@ -471,7 +471,7 @@ impl Assembly {
                         {
                             Some(moved) => Fact::Known(Some(moved)),
                             None => {
-                                this.could_not(card, unwritable("stops_at"), cx);
+                                this.could_not(card, unwritable("breakpoint.stops_at"), cx);
                                 return;
                             }
                         }

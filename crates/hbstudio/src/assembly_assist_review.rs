@@ -1,6 +1,6 @@
 use super::*;
 use hbs_assist::{
-    Proposal, ReviewFile, ReviewSnapshot,
+    NewFileRow, Proposal, ReviewFile, ReviewSnapshot,
     peer::CopyReport,
     proposal::{Assessment, ReviewRefusal, ReviewedDocument, SelectedEdit, Selection},
 };
@@ -151,6 +151,91 @@ struct NewFile {
     path: Arc<Path>,
     text: Arc<TextDocument>,
 }
+/// What the analysis of a new file reads (contract 59, 4.4 (b); package AIC-STALE): the inputs
+/// of the review context it is made over ([`assess_new`]), as the assembly can tell them apart
+/// without reading a file. While these are the same, the analysis is what it was; once one of
+/// them changes, the row is `낡음` and the file is analysed again. The bench file and the target
+/// are not here: the analysis does not read them (`ReviewContext::compare_inputs` binds the
+/// plan with the DUT profile only), nor the open documents of other kinds.
+#[derive(Clone, Debug)]
+pub(super) struct NewFileInputs {
+    /// The context's DUT profile (`ContextSnapshot::dut`), which the plan is bound with.
+    dut: Option<Arc<Path>>,
+    /// The registry the plan binds against (`Registries::state`), the same one or not.
+    registry: Option<Arc<hbs_workspace::RegistryState>>,
+    /// The open folder and its scan: where the target is, and the project's test files the
+    /// plan takes as its roots.
+    folder: Folder,
+    /// The workspace input generation (`Project::inputs`): it rises on every save, at the end of
+    /// every scan and when the folder changes. The saved bytes the plan reads (the profile's
+    /// chain, procedure and imported files, the tests no tab has open, whether a file is at the
+    /// target) are those of one generation, as the analysis service holds what it read for one
+    /// (`hbs_workspace`'s `Beside`); which files they are is known only by reading them.
+    generation: u64,
+    /// The open documents whose text the plan reads in place of their files: every test (a root
+    /// of the plan) and every DUT profile with unsaved edits; their path and revision.
+    documents: Vec<(DocumentId, Arc<Path>, hbs_text::Revision)>,
+}
+impl PartialEq for NewFileInputs {
+    fn eq(&self, other: &Self) -> bool {
+        let registry = match (&self.registry, &other.registry) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        registry
+            && self.dut == other.dut
+            && self.folder == other.folder
+            && self.generation == other.generation
+            && self.documents == other.documents
+    }
+}
+/// The open folder as the analysis of a new file reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Folder {
+    /// No folder: the analysis has no place for the file.
+    None,
+    /// A scan of the folder runs, or the folder could not be listed: the analysis cannot take
+    /// the project's tests.
+    Unlisted(Arc<Path>),
+    /// The scan `scan` of the folder `root` ended, whole or not.
+    Listed {
+        root: Arc<Path>,
+        scan: u64,
+        complete: bool,
+    },
+}
+/// Whether an analysis of a new file runs (package AIC-STALE): one at a time for a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Analysing {
+    No,
+    /// One starts once the events of this update are handled.
+    Soon,
+    /// The analysis of this number runs.
+    Running(u64),
+}
+/// A new file's analysis as the assembly holds it (package AIC-STALE).
+pub(super) struct NewFileAnalysis {
+    card: u64,
+    /// What the analysis that runs reads, or else what the one the row shows read.
+    inputs: NewFileInputs,
+    analysing: Analysing,
+}
+/// Why accepting a new file wrote nothing: what the person is told and, when the accept's own
+/// analysis was not the one the row showed, that analysis, which the row shows from then on
+/// (package AIC-STALE).
+struct Refused {
+    message: HostMessage,
+    analysis: Option<Result<Assessment, ReviewRefusal>>,
+}
+impl Refused {
+    fn told(message: HostMessage) -> Self {
+        Self {
+            message,
+            analysis: None,
+        }
+    }
+}
 /// The empty document a new file is compared with.
 fn empty_base() -> TextDocument {
     match TextDocument::parse(b"") {
@@ -224,21 +309,33 @@ fn already_there(failure: &hbs_workspace::scenario_file::FileError) -> bool {
     )
 }
 /// Accepting a new file (contract 59, 4.4 (b)): the review's analysis again, with its raised
-/// lines; a risk needs the person's own confirmation; then the file is written new, never over
-/// a file (one made meanwhile refuses the accept and keeps its bytes). The lines for the next
-/// run's confirmation come back.
+/// lines. The person accepts the analysis the row showed (`shown`, package AIC-STALE): when this
+/// one is another (a file made at the target meanwhile, a risk the row did not show, a refusal),
+/// nothing is written and the row shows this one. A risk needs the person's own confirmation;
+/// then the file is written new, never over a file (one made meanwhile refuses the accept and
+/// keeps its bytes). The lines for the next run's confirmation come back.
 fn write_new(
     context: ReviewContext,
     file: &NewFile,
+    shown: &NewFileRow,
     confirmed: bool,
-) -> Result<Option<ReviewedRunInput>, HostMessage> {
-    // A file made since the proposal: nothing is written over it.
-    if std::fs::symlink_metadata(&file.path).is_ok() {
-        return Err(exists_message(&file.target));
-    }
+) -> Result<Option<ReviewedRunInput>, Refused> {
     let mut sites = Sites::default();
-    let refused = |reason: ReviewRefusal| hbs_assist::refusal_message(&reason);
-    let assessment = assess_new(context, file, Some(&mut sites)).map_err(refused)?;
+    let refused = |reason: ReviewRefusal| Refused::told(hbs_assist::refusal_message(&reason));
+    let assessment = assess_new(context, file, Some(&mut sites));
+    if !shown.shows(&assessment) {
+        let message = match &assessment {
+            // A file made since the proposal: nothing is written over it.
+            Err(found) if *found == exists_refusal(&file.target) => exists_message(&file.target),
+            Err(found) => hbs_assist::refusal_message(found),
+            Ok(_) => Assembly::review_changed_message(),
+        };
+        return Err(Refused {
+            message,
+            analysis: Some(assessment),
+        });
+    }
+    let assessment = assessment.map_err(refused)?;
     if !assessment.risks.is_empty() && !confirmed {
         return Err(refused(ReviewRefusal::IndividualConfirmation));
     }
@@ -250,8 +347,14 @@ fn write_new(
         file.text.as_bytes(),
     ) {
         Ok(()) => Ok(change),
-        Err(failure) if already_there(&failure) => Err(exists_message(&file.target)),
-        Err(failure) => Err(HostMessage::render(|lang| failure.message(lang))),
+        // Made between the analysis and the write: what an analysis now finds.
+        Err(failure) if already_there(&failure) => Err(Refused {
+            message: exists_message(&file.target),
+            analysis: Some(Err(exists_refusal(&file.target))),
+        }),
+        Err(failure) => Err(Refused::told(HostMessage::render(|lang| {
+            failure.message(lang)
+        }))),
     }
 }
 /// The analysis could not be made: the row shows it as a review shows a row without analysis.
@@ -663,44 +766,192 @@ impl Assembly {
             text: row.text.clone(),
         }))
     }
+    /// What the analysis of a new file reads now (package AIC-STALE).
+    fn new_file_inputs(&self, cx: &App) -> NewFileInputs {
+        let project = self.models.project.read(cx);
+        let folder = match &*project.state() {
+            ProjectState::NoFolder => Folder::None,
+            ProjectState::Scanning { root, .. } | ProjectState::Failed { root, .. } => {
+                Folder::Unlisted(root.clone())
+            }
+            ProjectState::Ready(snapshot) => Folder::Listed {
+                root: snapshot.root().clone(),
+                scan: snapshot.generation(),
+                complete: snapshot.scan() == hbs_workspace::ScanState::Complete,
+            },
+        };
+        let docs = self.models.documents.read(cx);
+        let documents = docs
+            .ids()
+            .into_iter()
+            .filter_map(|id| docs.snapshot(id))
+            .filter(|doc| match kind_of(&doc.path) {
+                FileKind::Test => true,
+                FileKind::DutProfile => doc.dirty,
+                _ => false,
+            })
+            .map(|doc| (doc.id, doc.path.clone(), doc.revision))
+            .collect();
+        NewFileInputs {
+            dut: self.models.context.read(cx).snapshot().dut.clone(),
+            registry: self
+                .models
+                .registries()
+                .map(|registries| registries.read(cx).state()),
+            folder,
+            generation: project.inputs(),
+            documents,
+        }
+    }
     /// Contract 59 (4.4 (b)): analyses the new file of card `card` as a review is analysed,
-    /// off the foreground, and gives the analysis to the model (`AssistEvent::NewFileProposed`).
+    /// off the foreground, over what it reads now (`AssistEvent::NewFileProposed`, and again
+    /// once that changed: package AIC-STALE). The analysis that ends is the model's only when it
+    /// is the last one asked for the row and what it read is still what an analysis reads.
     pub(super) fn review_new_file(&mut self, card: u64, cx: &mut Context<Self>) {
-        let model = self.models.assist.clone();
-        let file = match self.new_file(card, cx) {
-            None => return,
-            Some(Ok(file)) => file,
-            Some(Err(reason)) => {
-                model.update(cx, |m, cx| m.assess_new_file(card, Err(reason), cx));
+        let Some(file) = self.new_file(card, cx) else {
+            self.assist.new_files.retain(|entry| entry.card != card);
+            return;
+        };
+        self.assist.analyses += 1;
+        let number = self.assist.analyses;
+        let inputs = self.new_file_inputs(cx);
+        let analysing = Analysing::Running(number);
+        match self.assist.new_files.iter_mut().find(|e| e.card == card) {
+            Some(entry) => {
+                entry.inputs = inputs.clone();
+                entry.analysing = analysing;
+            }
+            None => self.assist.new_files.push(NewFileAnalysis {
+                card,
+                inputs: inputs.clone(),
+                analysing,
+            }),
+        }
+        let file = match file {
+            Ok(file) => file,
+            Err(reason) => {
+                self.new_file_analysed(card, number, inputs, Err(reason), cx);
                 return;
             }
         };
         let context = match self.review_context(cx) {
             Ok(context) => context,
             Err(message) => {
-                model.update(cx, |m, cx| {
-                    m.assess_new_file(card, Err(no_analysis(message)), cx)
-                });
+                self.new_file_analysed(card, number, inputs, Err(no_analysis(message)), cx);
                 return;
             }
         };
         let work = cx.background_spawn(async move { assess_new(context, &file, None) });
         cx.spawn(async move |this, cx| {
             let assessment = work.await;
-            // The assembly or its model is gone: no one to show the analysis.
+            // The assembly is gone: no one to show the analysis.
             let _ = this.update(cx, |s, cx| {
-                s.models
-                    .assist
-                    .update(cx, |m, cx| m.assess_new_file(card, assessment, cx))
+                s.new_file_analysed(card, number, inputs, assessment, cx)
             });
         })
         .detach();
     }
-    /// Writes the accepted new files `cards` (with the person's confirmation of each, for a
-    /// risky one) one after another off the foreground: a written file leaves the review, its
-    /// raised lines go to the next run's confirmation and its tab opens; a refusal is told.
-    /// Then, when `rows` is given, the review's other rows are accepted as "모두 수락" does.
-    fn accept_new_files(&mut self, cards: Vec<(u64, bool)>, rows: bool, cx: &mut Context<Self>) {
+    /// The analysis `number` of the new file of card `card`, made over `inputs`, ended (package
+    /// AIC-STALE). A later one was asked for: this one is dropped, so an earlier analysis that
+    /// ends late never covers a later one. What it read changed while it ran: it is not shown,
+    /// and the analysis of what an analysis reads now starts. Else the row shows it.
+    fn new_file_analysed(
+        &mut self,
+        card: u64,
+        number: u64,
+        inputs: NewFileInputs,
+        assessment: Result<Assessment, ReviewRefusal>,
+        cx: &mut Context<Self>,
+    ) {
+        let now = self.new_file_inputs(cx);
+        let Some(entry) = self.assist.new_files.iter_mut().find(|e| e.card == card) else {
+            return;
+        };
+        if entry.analysing != Analysing::Running(number) {
+            return;
+        }
+        entry.analysing = Analysing::No;
+        if inputs != now {
+            self.review_new_file(card, cx);
+            return;
+        }
+        let shown = self
+            .models
+            .assist
+            .update(cx, |m, cx| m.assess_new_file(card, assessment, cx));
+        if !shown {
+            self.assist.new_files.retain(|e| e.card != card);
+        }
+    }
+    /// Package AIC-STALE: something a new file's analysis reads may have changed (an event of
+    /// the documents, the context, the project or the registry). A row whose analysis read other
+    /// inputs than the current ones is `낡음` (`Assist::new_file_stale`) until the analysis of
+    /// these comes; it starts once the events of this update are handled, so that the analysis
+    /// service has taken them first. One analysis of a row runs at a time: one that ends over
+    /// inputs that are no longer the current ones starts the next ([`Self::new_file_analysed`]).
+    pub(super) fn refresh_new_files(&mut self, cx: &mut Context<Self>) {
+        if self.assist.new_files.is_empty() {
+            return;
+        }
+        let now = self.new_file_inputs(cx);
+        let model = self.models.assist.clone();
+        let weak = cx.weak_entity();
+        for entry in self.assist.new_files.iter_mut() {
+            if entry.inputs == now {
+                continue;
+            }
+            let card = entry.card;
+            model.update(cx, |m, cx| m.new_file_stale(card, cx));
+            if entry.analysing == Analysing::No {
+                entry.analysing = Analysing::Soon;
+                let weak = weak.clone();
+                cx.defer(move |cx| {
+                    // The assembly is gone: nothing to analyse for.
+                    let _ = weak.update(cx, |s, cx| s.review_new_file(card, cx));
+                });
+            }
+        }
+    }
+    /// The new files the review no longer proposes (accepted, rejected, another conversation)
+    /// are not analysed again.
+    pub(super) fn forget_new_files(&mut self, cx: &mut Context<Self>) {
+        let review = self.models.assist.read(cx).review();
+        self.assist
+            .new_files
+            .retain(|entry| review.new_files.iter().any(|f| f.card == entry.card));
+    }
+    /// An accept's own analysis of the new file of card `card`, made over `inputs`, was not the
+    /// one its row showed (package AIC-STALE): the row shows it, when those are still what an
+    /// analysis reads; else the row is stale already and waits for the analysis of these.
+    fn new_file_seen(
+        &mut self,
+        card: u64,
+        inputs: &NewFileInputs,
+        analysis: Result<Assessment, ReviewRefusal>,
+        cx: &mut Context<Self>,
+    ) {
+        if *inputs != self.new_file_inputs(cx) {
+            return;
+        }
+        if let Some(entry) = self.assist.new_files.iter_mut().find(|e| e.card == card) {
+            entry.inputs = inputs.clone();
+        }
+        self.models
+            .assist
+            .update(cx, |m, cx| m.assess_new_file(card, analysis, cx));
+    }
+    /// Writes the accepted new files `cards` (each as its row showed it, with the person's
+    /// confirmation for a risky one) one after another off the foreground: a written file leaves
+    /// the review, its raised lines go to the next run's confirmation and its tab opens; a
+    /// refusal is told, and a file whose analysis now is not the one its row showed shows the
+    /// new one (package AIC-STALE). Then, when `rows` is given, the review's other rows are
+    /// accepted as "모두 수락" does.
+    fn accept_new_files(
+        &mut self,
+        cards: Vec<(NewFileRow, bool)>,
+        rows: bool,
+        cx: &mut Context<Self>,
+    ) {
         let context = match self.review_context(cx) {
             Ok(context) => context,
             Err(message) => {
@@ -708,10 +959,11 @@ impl Assembly {
                 return;
             }
         };
+        let inputs = self.new_file_inputs(cx);
         let mut files = Vec::new();
-        for (card, confirmed) in cards {
-            match self.new_file(card, cx) {
-                Some(Ok(file)) => files.push((file, confirmed)),
+        for (shown, confirmed) in cards {
+            match self.new_file(shown.card, cx) {
+                Some(Ok(file)) => files.push((file, shown, confirmed)),
                 Some(Err(reason)) => {
                     self.host_chat_notice(hbs_assist::refusal_message(&reason), cx)
                 }
@@ -722,8 +974,8 @@ impl Assembly {
         let work = cx.background_spawn(async move {
             files
                 .into_iter()
-                .map(|(file, confirmed)| {
-                    let written = write_new(context.clone(), &file, confirmed);
+                .map(|(file, shown, confirmed)| {
+                    let written = write_new(context.clone(), &file, &shown, confirmed);
                     (file, written)
                 })
                 .collect::<Vec<_>>()
@@ -749,7 +1001,12 @@ impl Assembly {
                                 s.error_notice(NoticeLevel::Warning, &failure, cx);
                             }
                         }
-                        Err(reason) => s.host_chat_notice(reason, cx),
+                        Err(refused) => {
+                            s.host_chat_notice(refused.message, cx);
+                            if let Some(analysis) = refused.analysis {
+                                s.new_file_seen(file.card, &inputs, analysis, cx);
+                            }
+                        }
                     }
                 }
                 if rows {
@@ -773,11 +1030,17 @@ impl Assembly {
             return;
         }
         // A new file's row (contract 59, 4.4 (b)) after the rows; "모두 수락" takes the new files
-        // that need no confirmation of their own first, then the rows.
+        // that need no confirmation of their own first, then the rows. A row whose analysis is
+        // stale is not accepted (package AIC-STALE).
         match action {
             ReviewAction::Accept { row, confirmed, .. } if *row >= basis.rows.len() => {
                 if let Some(file) = basis.new_files.get(row - basis.rows.len()) {
-                    self.accept_new_files(vec![(file.card, *confirmed)], false, cx);
+                    if file.stale {
+                        let stale = hbs_assist::refusal_message(&ReviewRefusal::Stale);
+                        self.host_chat_notice(stale, cx);
+                    } else {
+                        self.accept_new_files(vec![(file.clone(), *confirmed)], false, cx);
+                    }
                 }
                 return;
             }
@@ -786,7 +1049,7 @@ impl Assembly {
                     .new_files
                     .iter()
                     .filter(|f| f.selectable && !f.individual)
-                    .map(|f| (f.card, false))
+                    .map(|f| (f.clone(), false))
                     .collect();
                 if !eligible.is_empty() {
                     self.accept_new_files(eligible, true, cx);
