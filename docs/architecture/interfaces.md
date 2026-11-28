@@ -145,7 +145,7 @@
 
 | # | 계약 | 크레이트 | 문서 | 상태 |
 |---|---|---|---|---|
-| 59 | AI 조작 통로: 동작 표 서른다섯(등급, 같은 길, 인자, 결과, 쓸 수 없는 이유), 승인과 설정 11과 늘 허용 목록, AI 벤치 실행마다의 사람 확인, 사람이 수락했거나 쓴 내용으로만 실행(경로와 내용의 규칙), 통로(stdio MCP 서버, 이름 있는 파이프, 표, 인사, 메시지, 끝), 기록의 시작한 쪽, 돌려주는 사실의 꼴과 언어. 손 기준 `fixtures/s10/control/` | `hbs_control_mcp`(새), `hbs_wire`(`operate`, `run.start`의 `requested_by`, 머리의 `started_by`), `hbs_record`(`started_by`), `hbs_agent`(둘째 서버와 표), `hbs_assist`(카드와 승인, 새 파일의 제안), `hbstudio`(같은 길), `hbs_workspace`·`hbs_view_settings`(설정 11), `hbs_view_conversation`(카드), `hbs_view_results`·`hbs_runs`(시작한 쪽), `hbs_view_bench`(벤치 실행 확인), `hbs_view_dut`(마법사 열기), `hbs_view_review`(새 파일의 제안) | `hbs_control_mcp.md`(원문), 각 크레이트 문서의 「AI 조작」 절(`hbs_view_dut.md`와 `hbs_view_review.md`의 절은 그 일을 맡은 구현 꾸러미가 쓴다) | 골격 병합(AIC-C, main `e50fbff`). 구현 병합(AIC-W, AIC-S, AIC-M, AIC-M2, AIC-V, AIC-R, AIC-R2, AIC-A, AIC-P, AIC-F, 문서 AIC-DOC, main `5ef0d50`). 별도 검토: AIC-C, AIC-M, AIC-R, AIC-P |
+| 59 | AI 조작 통로: 동작 표 서른다섯(등급, 같은 길, 인자, 결과, 쓸 수 없는 이유), 승인과 설정 11과 늘 허용 목록, AI 벤치 실행마다의 사람 확인, 사람이 수락했거나 쓴 내용으로만 실행(경로와 내용의 규칙), 통로(stdio MCP 서버, 이름 있는 파이프, 표, 인사, 메시지, 끝), 기록의 시작한 쪽, 돌려주는 사실의 꼴과 언어. 손 기준 `fixtures/s10/control/` | `hbs_control_mcp`(새), `hbs_wire`(`operate`, `run.start`의 `requested_by`, 머리의 `started_by`), `hbs_record`(`started_by`), `hbs_agent`(둘째 서버와 표), `hbs_assist`(카드와 승인, 새 파일의 제안), `hbstudio`(같은 길), `hbs_workspace`·`hbs_view_settings`(설정 11), `hbs_view_conversation`(카드), `hbs_view_results`·`hbs_runs`(시작한 쪽), `hbs_view_bench`(벤치 실행 확인), `hbs_view_dut`(마법사 열기), `hbs_view_review`(새 파일의 제안) | `hbs_control_mcp.md`(원문), 각 크레이트 문서의 「AI 조작」 절(`hbs_view_dut.md`와 `hbs_view_review.md`의 절은 그 일을 맡은 구현 꾸러미가 쓴다) | 골격 병합(AIC-C, main `e50fbff`). 구현 병합(AIC-W, AIC-S, AIC-M, AIC-M2, AIC-V, AIC-R, AIC-R2, AIC-A, AIC-P, AIC-F, 문서 AIC-DOC, main `5ef0d50`). 후속 병합(AIC-CLI, AIC-STALE, AIC-TGL, 문서 AIC-DOC2, AIC-CLOSE, main `01eb4ec`). 별도 검토: AIC-C, AIC-M, AIC-R, AIC-P, AIC-CLOSE |
 
 - 계약 41의 규칙(지식 서버에는 프로세스, 네트워크, 쓰기가 없다)은 그대로다. 조작은 따로 둔 서버다.
 - 계약 42의 "앱에는 AI를 위한 연결·무장·실행 호출 표면이 없다"는 계약 59가 바꾼다: AI의 조작은 사람의 명령과 같은 길이고, 무장 확인, AI 벤치 실행마다의 확인, 수락은 사람만이다. 모델 계층(`hbs_assist`)은 지금처럼 엔진에 닿지 않는다.
@@ -280,7 +280,7 @@
 | C | 제어 메시지와 장비 쪽 멤버 가운데 3단계에 실제 소비자가 있는 것(취소, kick, 건강 점검, 적합성의 터널, 탐침의 제어선 보고, 선택 멤버). 디버그 메시지는 5단계, `driver.discover`와 벤치 세션의 제어는 4단계에 자라는 규칙으로 더한다 | 3단계 앞(계약 33) | 3단계의 안전 관문 뒤. 뒤에 더한 멤버는 그 단계 끝 |
 | D | `command.run` | 5단계 앞(계약 39) | 5단계 뒤 |
 
-- 프로토콜의 공개 안정 선언은 소유자의 실장비 검증 뒤다(7단계).
+- 프로토콜의 공개 안정 선언은 소유자의 실장비 검증 뒤다: 장비가 생긴 뒤, 실장비 확인표(ACC-7.3)와 탐침 보고 뒤에 한다(ACC-7.4. 처음에는 7단계였다. 7단계는 장비 없이 끝났고 선언은 아직 하지 않았다, [ADR 0035](../adr/0035-stages-4-to-7-in-one-codex-session.md)의 결정 8).
 - 묶음 A와 기록 핵심은 1단계 끝에 동결했다(2026-11-21, 계약 18과 19).
 - 묶음 B를 2단계 끝에 동결했다(2026-11-22, 계약 29). 이름 붙인 한계는 `hbs_wire.md` 14절이다.
 - 묶음 C를 3단계 끝에 동결했다(2026-11-23, 계약 33). 덮는 것, 이름 붙인 한계, 자라는 규칙은 `hbs_wire.md` 14.2절이다.
