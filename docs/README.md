@@ -12,8 +12,8 @@ Most documents are written in Korean. The names of files and sections below are 
 |---|---|---|
 | **A user** of the app | The [user manual](manual/README.md): [처음 띄우기와 화면 언어](manual/README.md#처음-띄우기와-화면-언어) (first start and screen language), then [빠른 시작](manual/README.md#빠른-시작) (quick start) | The manual's chapters by task, [상태 낱말](manual/README.md#상태-낱말) (state words), [문제 해결](manual/README.md#문제-해결) (troubleshooting) and [지금 판의 한계](manual/README.md#지금-판의-한계) (limits of this version) |
 | **A test author** | The manual's [명령을 치지 않고 쓰기](manual/README.md#명령을-치지-않고-쓰기) (writing without typing commands), [DUT 프로필과 상속](manual/README.md#dut-프로필과-상속) (DUT profiles), [멀티 프로필로 보드 계열 짜기](manual/README.md#멀티-프로필로-보드-계열-짜기) (board families), [판정 읽는 법](manual/README.md#판정-읽는-법) (reading verdicts) and [명령줄과 종료 코드](manual/README.md#명령줄과-종료-코드) (command line) | [Design chapter 6](design/06-script-format.md) (the `.hbt` format), [chapter 14](design/14-example.md) (a full example), the [glossary](spec/glossary.md) and the walkthrough [scenario-and-export.md](spec/scenario-and-export.md) |
-| **A contributor** | [design/README.md](design/README.md), then design chapters [0](design/00-conclusion-and-decisions.md), [1](design/01-product-and-principles.md) and [2](design/02-domain-model.md) | [architecture/overview.md](architecture/overview.md), [architecture/quality-rules.md](architecture/quality-rules.md), the contract registry [architecture/interfaces.md](architecture/interfaces.md), [process/workflow.md](process/workflow.md) and [tools/README.md](../tools/README.md) |
-| **An agent** (implementation or review) | [AGENTS.md](../AGENTS.md) and the package's `brief.md`: together they are the whole role document | The documents the brief names as required reading. [CLAUDE.md](../CLAUDE.md) is for the lead session only |
+| **A contributor** | [process/handover.md](process/handover.md) (what is done and open, first commands), [design/README.md](design/README.md), then design chapters [0](design/00-conclusion-and-decisions.md), [1](design/01-product-and-principles.md) and [2](design/02-domain-model.md) | [architecture/overview.md](architecture/overview.md), the code map [architecture/code-map/README.md](architecture/code-map/README.md), [architecture/runtime.md](architecture/runtime.md), [spec/functional-spec.md](spec/functional-spec.md), [architecture/quality-rules.md](architecture/quality-rules.md), the contract registry [architecture/interfaces.md](architecture/interfaces.md), [process/workflow.md](process/workflow.md) and [tools/README.md](../tools/README.md) |
+| **An agent** (implementation or review) | [AGENTS.md](../AGENTS.md) and the package's `brief.md`: together they are the whole role document | The documents the brief names as required reading, and the code map [architecture/code-map/README.md](architecture/code-map/README.md) for where the code is. [process/handover.md](process/handover.md) says who reads what first. [CLAUDE.md](../CLAUDE.md) is for the lead session only |
 
 ## The seven folders
 
@@ -22,10 +22,10 @@ Most documents are written in Korean. The names of files and sections below are 
 | [`manual/`](#manual-user-manual) | The user manual | Users, test authors | [manual/README.md](manual/README.md) |
 | [`design/`](#design-the-normative-design) | The design that implementation follows | Contributors, agents | [design/README.md](design/README.md) |
 | [`adr/`](#adr-decision-records) | Decision records and their reasons | Anyone asking why | [adr/README.md](adr/README.md) |
-| [`spec/`](#spec-requirements-and-screen-rules) | Requirements, acceptance checklist, screen rules, words | Contributors, reviewers; test authors for the words | [spec/requirements.md](spec/requirements.md) |
-| [`architecture/`](#architecture-layers-rules-and-contracts) | Layers, rules, allowed dependencies, contract registry | Contributors, agents | [architecture/overview.md](architecture/overview.md) |
+| [`spec/`](#spec-requirements-and-screen-rules) | Requirements, acceptance checklist, screen rules, words, functional specification | Contributors, reviewers; test authors for the words | [spec/requirements.md](spec/requirements.md) |
+| [`architecture/`](#architecture-layers-rules-and-contracts) | Layers, rules, allowed dependencies, contract registry, runtime structure, code map | Contributors, agents | [architecture/overview.md](architecture/overview.md) |
 | [`interfaces/`](#interfaces-contracts) | The contract documents between crates | Contributors and agents working on a crate | [architecture/interfaces.md](architecture/interfaces.md) |
-| [`process/`](#process-how-the-work-runs) | How packages run, the lead session, this PC | Contributors, the lead session | [process/workflow.md](process/workflow.md) |
+| [`process/`](#process-how-the-work-runs) | Taking over, how packages run, the lead session, this PC | Contributors, the lead session | [process/workflow.md](process/workflow.md) |
 
 [`assets/`](assets) holds the images of the README files (the logo).
 
@@ -58,7 +58,7 @@ Most documents are written in Korean. The names of files and sections below are 
 ### `adr/`: decision records
 
 - **Who:** anyone who wants to know why something is the way it is.
-- **What:** records 0016 to 0045, from the 2026-11-19 change to a generic bench studio ([ADR 0016](adr/0016-generic-bench-studio-pivot.md)) on. Records 0001–0015 come from before that change and are kept in the git tag `pre-pivot`.
+- **What:** records 0016 to 0046, from the 2026-11-19 change to a generic bench studio ([ADR 0016](adr/0016-generic-bench-studio-pivot.md)) on. Records 0001–0015 come from before that change and are kept in the git tag `pre-pivot`.
 - **Start with:** the index [adr/README.md](adr/README.md), with each record's summary, decider, date and state.
 
 ### `spec/`: requirements and screen rules
@@ -72,6 +72,7 @@ Most documents are written in Korean. The names of files and sections below are 
 | [glossary.md](spec/glossary.md) | The words: the Korean term, its English identifier, a one-line meaning and the design chapter |
 | [scenario-and-export.md](spec/scenario-and-export.md) | A short walkthrough from writing a scenario to reading the exported record in CI |
 | [zed-reference.md](spec/zed-reference.md) | What Zed does, with public sources: the basis of decision D5 |
+| [functional-spec.md](spec/functional-spec.md) | The functional specification: every implemented feature (`FS-<area>-<number>`) with its entry points, rules and limits, verification level and crates; reference tables for the command line, file formats, settings and screens; what is missing and the limits |
 
 - **Start with:** [requirements.md](spec/requirements.md); for any word on a screen, [ux.md](spec/ux.md) section 3.
 
@@ -85,8 +86,11 @@ Most documents are written in Korean. The names of files and sections below are 
 | [quality-rules.md](architecture/quality-rules.md) | The rules with IDs that every change follows and that reviews cite |
 | [dependencies.md](architecture/dependencies.md) | The external crates that may be used, licenses, git sources, and what was rejected |
 | [interfaces.md](architecture/interfaces.md) | The contract registry: number, crates, document and state of every contract, and when each protocol bundle froze |
+| [runtime.md](architecture/runtime.md) | How the tree runs: processes and who starts them, the channels, threads, the main flows, state on disk, build and install layout, clocks |
+| [code-map/README.md](architecture/code-map/README.md) | The code map's index: the root folders, the 51 crates, from features to code, and how to make common changes |
+| [code-map/pure.md](architecture/code-map/pure.md), [io.md](architecture/code-map/io.md), [app.md](architecture/code-map/app.md) | The code map per crate, file by file: pure crates; IO crates, windowless executables, test tools and data folders; models, UI and the assembly |
 
-- **Start with:** [overview.md](architecture/overview.md).
+- **Start with:** [overview.md](architecture/overview.md), then [code-map/README.md](architecture/code-map/README.md).
 
 ### `interfaces/`: contracts
 
@@ -104,8 +108,9 @@ Most documents are written in Korean. The names of files and sections below are 
 | [workflow.md](process/workflow.md) | A package's path from brief to merge, the file formats (`brief.md`, `scope.txt`, `report.md`, `review.md`, `fix.md`) and the gate |
 | [lead.md](process/lead.md) | The lead session's procedure |
 | [setup.md](process/setup.md) | The development PC: layout, state outside the repository, toolchain, commit hook, build slots, package worktrees, and a PC with only the Command Prompt |
+| [handover.md](process/handover.md) | Taking over the repository: who reads what first, the state at a base commit with its evidence, the open work, and the first commands |
 
-- **Start with:** [workflow.md](process/workflow.md).
+- **Start with:** [handover.md](process/handover.md) when you take over, otherwise [workflow.md](process/workflow.md).
 - **Changes:** the lead session. For agents, `docs/process/`, `docs/design/` and `docs/adr/` are protected paths ([AGENTS.md](../AGENTS.md) section 7).
 
 ## Outside `docs/`

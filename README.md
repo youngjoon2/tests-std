@@ -277,6 +277,9 @@ Most documents are written in Korean. [`tools/README.md`](tools/README.md) and t
 | Understand the design | [`docs/design/README.md`](docs/design/README.md), then chapters 0, 1 and 2 |
 | Know why something is so | The decision records, [`docs/adr/README.md`](docs/adr/README.md) |
 | Change the code | [`docs/architecture/overview.md`](docs/architecture/overview.md), [`docs/process/workflow.md`](docs/process/workflow.md), [`tools/README.md`](tools/README.md) and [`AGENTS.md`](AGENTS.md) |
+| Know what the app does now | The functional specification [`docs/spec/functional-spec.md`](docs/spec/functional-spec.md): every implemented feature with its entry points, limits and verification level |
+| Find where the code is | The code map [`docs/architecture/code-map/README.md`](docs/architecture/code-map/README.md) (crates, features to code, how to make common changes) and the runtime structure [`docs/architecture/runtime.md`](docs/architecture/runtime.md) (processes, channels, threads, flows) |
+| Take over the work | [`docs/process/handover.md`](docs/process/handover.md): who reads what first, what is done and open at a base commit, the first commands |
 
 ## Repository layout
 

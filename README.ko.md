@@ -277,6 +277,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
 | 설계 이해하기 | [`docs/design/README.md`](docs/design/README.md), 그다음 0, 1, 2장 |
 | 왜 그런지 알기 | 결정 기록 [`docs/adr/README.md`](docs/adr/README.md) |
 | 코드 고치기 | [`docs/architecture/overview.md`](docs/architecture/overview.md), [`docs/process/workflow.md`](docs/process/workflow.md), [`tools/README.md`](tools/README.md), [`AGENTS.md`](AGENTS.md) |
+| 앱이 지금 무엇을 하는지 알기 | 기능 사양서 [`docs/spec/functional-spec.md`](docs/spec/functional-spec.md): 구현된 기능마다 입구, 한계, 검증 수준 |
+| 코드가 어디 있는지 찾기 | 코드 지도 [`docs/architecture/code-map/README.md`](docs/architecture/code-map/README.md)(크레이트, 기능에서 코드로, 자주 하는 변경을 고치는 법)와 실행 구조 [`docs/architecture/runtime.md`](docs/architecture/runtime.md)(프로세스, 통로, 스레드, 흐름) |
+| 일을 이어받기 | [`docs/process/handover.md`](docs/process/handover.md): 누가 무엇을 먼저 읽는지, 기준 커밋에서 끝난 것과 열린 것, 처음 할 명령 |
 
 ## 저장소 구성
 

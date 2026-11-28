@@ -8,7 +8,7 @@ main `20eff48`(`20eff4853b89b09e859867a6f6a6d360df6ab875`) 기준이다. 이 문
 - **구현된 것만 적었다.** 기능마다 구현 크레이트를 코드에서 확인했다. 요구에 있으나 구현되지 않은 것은 1절에 없고 2절이나 4절에 있다.
 - **영역.** [요구 1장](requirements.md#1-요구사항)의 열다섯 영역을 그대로 쓴다. 명령줄의 공통 몫(도움말, 사용법 오류, `--lang`)은 ENG, 화면 언어는 UI, CSV 형식과 명령을 치지 않고 쓰기는 EDT, AI 조작은 AST에 넣었다. 새 영역은 없다.
 - **ID.** `FS-<영역>-<번호>`는 이 문서가 붙였다. 한 번 붙인 번호는 바꾸거나 다시 쓰지 않는다. 기능을 더하면 그 영역의 다음 번호를 쓴다. 기능이 없어지면 번호를 남기고 "없앰"과 그 커밋을 적는다.
-- **코드 지도.** 크레이트 이름은 크레이트 안의 파일 지도로 간다: 순수 계층은 [`pure.md`](../architecture/code-map/pure.md), IO 계층과 창 없는 실행 파일과 시험 도구는 [`io.md`](../architecture/code-map/io.md), 모델·UI·조립은 [`app.md`](../architecture/code-map/app.md), 색인은 [`README.md`](../architecture/code-map/README.md)다. 이 네 파일은 같은 때 다른 꾸러미가 쓴다. 기준 트리에는 아직 없다.
+- **코드 지도.** 크레이트 이름은 크레이트 안의 파일 지도로 간다: 순수 계층은 [`pure.md`](../architecture/code-map/pure.md), IO 계층과 창 없는 실행 파일과 시험 도구는 [`io.md`](../architecture/code-map/io.md), 모델·UI·조립은 [`app.md`](../architecture/code-map/app.md), 색인은 [`README.md`](../architecture/code-map/README.md)다. 색인의 「기능에서 코드로」가 이 문서의 영역과 `FS-…` ID로 주된 파일을 가리킨다.
 
 기능마다 아래 칸이 있다.
 
@@ -34,7 +34,7 @@ main `20eff48`(`20eff4853b89b09e859867a6f6a6d360df6ab875`) 기준이다. 이 문
 테스트를 제품이 직접 실행한다. 경로는 하나다.
 
 - **입구.** 앱의 실행(실행·디버그 패널, `f4`, `shell.run.start`), 명령줄 `hbs run`.
-- **규칙과 한계.** `.hbt` → 레지스트리 → 계획 → 창 없는 엔진 `hbs.exe` → 드라이버 프로세스(시뮬레이션에서는 시뮬레이터 호스트 `hbs-sim.exe`) → 장비. 앱은 실행마다 `hbs.exe engine`을 띄워 이 경로를 쓴다. 제품 밖의 도구가 테스트를 해석하지 않는다.
+- **규칙과 한계.** `.hbt` → 레지스트리 → 계획 → 창 없는 엔진 `hbs.exe` → 드라이버 프로세스(시뮬레이션에서는 시뮬레이터 호스트 `hbs-sim.exe`) → 장비. 앱은 열린 엔진 세션이 없으면 `hbs.exe engine`을 띄우고(`Station::start_session`), 있으면 그 세션으로 이 경로를 쓴다. 제품 밖의 도구가 테스트를 해석하지 않는다.
 - **검증.** ACC-1.6, ACC-3.10 자동 시험으로 확인. 벤치 경로의 실물은 ACC-4.4 소유자 확인 필요(장비 없음).
 - **근거.** PRD-1. 설계 [0장](../design/00-conclusion-and-decisions.md), [7장](../design/07-engine.md). [overview.md](../architecture/overview.md).
 - **크레이트.** [`hbs_cli`], [`hbs_plan`], [`hbs_engine`], [`hbs_link`], [`hbs_simhost`], [`hbs_station`], [`hbs_runs`].
@@ -212,7 +212,7 @@ TRACE32 디버거 드라이버 `hbs-driver-t32.exe`가 사용자의 원격 API D
 팩 관리자와 팩 확인 창으로 팩을 설치하고, 상태를 보고, 허용한다.
 
 - **입구.** 가운데 영역의 **팩 관리자** 탭(`hbstudio.panel.packs`). 입력 칸에 팩 폴더의 절대 경로를 적고 [폴더 검사], [이 판 설치], [허용], [허용 해제], [개발 중으로 지정], [새로 고침].
-- **규칙과 한계.** 마켓과 갱신이 없다. 폴더로만 설치하고 zip 같은 압축 파일은 받지 않는다. 폴더 입력의 절대 경로, `..`, 재분석 지점을 거부한다. 폴더 고르기 창이 없다. 확인 창은 실행 줄, 인터프리터, 통신 수단, 라이선스, 해시, 해시가 덮지 못하는 것, 「샌드박스 없음」을 보인다. 팩 설치와 허용은 사람만 한다(AI 도구 없음).
+- **규칙과 한계.** 마켓과 갱신이 없다. 폴더로만 설치하고 zip 같은 압축 파일은 받지 않는다. 입력 칸은 팩 폴더의 절대 경로만 받고 `..`, `.` 성분을 거부한다. 매니페스트가 나열한 파일은 폴더 안의 상대 경로여야 하고, 재분석 지점(링크)을 거부한다. 폴더 고르기 창이 없다. 확인 창은 실행 줄, 인터프리터, 통신 수단, 라이선스, 해시, 해시가 덮지 못하는 것, 「샌드박스 없음」을 보인다. 팩 설치와 허용은 사람만 한다(AI 도구 없음).
 - **검증.** 수용 항목 없음. 화면은 ACC-5.6 소유자 확인 필요. 시험: `crates/hbs_view_packs/src/manager/tests.rs`, `crates/hbstudio/tests/run/stage_five.rs`.
 - **근거.** UI-6, PCK-4, PCK-10. 설계 [10장](../design/10-ui.md). [`hbs_view_packs.md`](../interfaces/hbs_view_packs.md). 설명서 [팩 관리자](../manual/README.md#팩-관리자).
 - **크레이트.** [`hbs_view_packs`], [`hbs_station`], [`hbs_cli`], [`hbstudio`].
@@ -242,7 +242,7 @@ TRACE32 디버거 드라이버 `hbs-driver-t32.exe`가 사용자의 원격 API D
 팩 프로그램은 argv로만 띄운다.
 
 - **입구.** 없음(어댑터, 코드 명령 호스트, 에이전트를 띄울 때의 규칙).
-- **규칙과 한계.** PATH 검색, `.cmd`, `.bat`가 없다. 환경 변수는 호스트가 명시한 것만 넘기고 작업 폴더는 팩 폴더다. Python 인터프리터는 고정 인자(`-X utf8 -u -B`)로 띄우고 경로는 신뢰 기록에 적는다. 프로세스를 띄우는 코드는 `hbs_rpc`에만 있다(gate).
+- **규칙과 한계.** PATH 검색, `.cmd`, `.bat`가 없다(셋 모두). 어댑터와 코드 명령 호스트에는 호스트가 명시한 환경 변수만 넘기고(`ExplicitOnly`) 작업 폴더는 팩 폴더다. 에이전트는 물려받은 환경에 앱이 정한 값을 더하고(`InheritAndOverride`) 작업 폴더는 대화의 `edits\`다([runtime.md](../architecture/runtime.md#12-실행-파일과-띄우는-자리) 1.2절). Python 인터프리터는 고정 인자(`-X utf8 -u -B`)로 띄우고 경로는 신뢰 기록에 적는다. 프로세스를 띄우는 코드는 `hbs_rpc`에만 있다(gate).
 - **검증.** 수용 항목 없음. 시험: `crates/hbs_rpc/tests/contract.rs`, `crates/hbs_cli/tests/pack_commands/`.
 - **근거.** PCK-10, QLT-9. [`hbs_rpc.md`](../interfaces/hbs_rpc.md). [quality-rules.md](../architecture/quality-rules.md) ST-7.
 - **크레이트.** [`hbs_rpc`], [`hbs_link`], [`hbs_cli`].
@@ -409,7 +409,7 @@ DUT 프로필 쪽: DUT 프로필을 항목 목록으로 보고 고친다.
 
 벤치 패널: 벤치를 연결하고 장비 상태와 통전 기록부를 본다.
 
-- **입구.** 왼쪽 영역의 **벤치** 패널(`hbstudio.panel.bench`). 단추 줄: 벤치 설정, 탐색, 사전 점검(`hbstudio.bench.preflight`), 연결(`hbstudio.bench.connect`), 무장(`hbstudio.bench.arm`), 무장 유지(`hbstudio.bench.keep`), 안전 상태로(`hbstudio.bench.safe`), 무인 실행 허가(`hbstudio.bench.permit`), 연결 닫기(`hbstudio.bench.close`).
+- **입구.** 왼쪽 영역의 **벤치** 패널(`hbstudio.panel.bench`). 단추 줄(열하나): 벤치 설정, 벤치 파일 고르기, 벤치 쪽, 탐색, 사전 점검(`hbstudio.bench.preflight`), 연결(`hbstudio.bench.connect`), 무장(`hbstudio.bench.arm`), 무장 유지(`hbstudio.bench.keep`), 안전 상태로(`hbstudio.bench.safe`), 무인 실행 허가(`hbstudio.bench.permit`), 연결 닫기(`hbstudio.bench.close`).
 - **규칙과 한계.** 연결하면 `hbs.exe engine`이 뜨고 그 세션이 수동 조작, 모니터, 실행을 맡는다. 행은 접속점, 장비, 채널이고 원천, 출처, 나이가 붙는다. 이 판은 값의 나이가 늘 「나이 알 수 없음」이다. 장비 행에는 동작이 없다. 파일 조작이 없다.
 - **검증.** 수용 항목 없음. 화면은 ACC-4.5 소유자 확인 필요. 시험: `crates/hbs_view_bench/tests/panel/mod.rs`, `crates/hbs_station/tests/bench/mod.rs`.
 - **근거.** UI-5. 설계 [10장](../design/10-ui.md). [`hbs_view_bench.md`](../interfaces/hbs_view_bench.md), [`hbs_station.md`](../interfaces/hbs_station.md). 설명서 [벤치 패널](../manual/README.md#벤치-패널).
@@ -557,7 +557,7 @@ DUT 프로필 쪽: DUT 프로필을 항목 목록으로 보고 고친다.
 
 전원을 넣으려면 사람이 무장한다. 무장 대화상자가 무장에 묶이는 것을 모두 보인다.
 
-- **입구.** 벤치 패널의 [무장]과 `hbstudio.bench.arm`, 장비별 승인 `hbstudio.bench.approval`, [무장 유지]와 `hbstudio.bench.keep`. 명령줄은 허가로 무장한다(FS-ENG-11).
+- **입구.** 벤치 패널의 [무장]과 `hbstudio.bench.arm`, 무장 대화상자(셸 대화상자 `hbstudio.bench.approval`)의 장비별 승인, [무장 유지]와 `hbstudio.bench.keep`. 명령줄은 허가로 무장한다(FS-ENG-11).
 - **규칙과 한계.** 무장은 벤치 세션에 한 번이다. 토큰은 엔진 메모리에만 있고 안전 지문(한계, 역할, 안전 위치와 순서, 영역, 허용 목록, 한계 시간, 배선, 장비 신원)에 묶여 그것이 바뀌면 풀린다. 안전 상태로, 연결 끊김, 어댑터 재시작, 유휴 한계 만료(`IDLE_LIMIT_MS`), 절전에도 풀린다. 무장할 때 OVP, OCP, 계측기 워치독을 넣고 받아들인 값을 되읽는다. 일부만 들어가면 무장을 거부한다. 대화상자의 기본 단추는 취소이고, 소프트웨어가 비상 정지가 아니라고 말한다. 무장 안 됨에서는 전원 컨트롤이 꺼져 있다. 전원을 내리는 일은 언제나 된다. 무장 확인의 응답은 사람만 한다.
 - **검증.** ACC-3.6, ACC-4.1 자동 시험으로 확인. 첫 실장비 무장은 ACC-4.4 소유자 확인 필요(장비 없음).
 - **근거.** ENG-4, ENG-7, UI-4. 설계 [7장](../design/07-engine.md) 무장. [`hbs_view_bench.md`](../interfaces/hbs_view_bench.md). 설명서 [무장](../manual/README.md#무장).
@@ -598,7 +598,7 @@ DUT 프로필 쪽: DUT 프로필을 항목 목록으로 보고 고친다.
 시간을 정직하게 다룬다: 동작과 증거는 구간과 시계 이름으로 기록하고 판정은 엔진 시계로 한다.
 
 - **입구.** 없음. 결과의 증거 행이 시계 이름과 구간을 보인다.
-- **규칙과 한계.** 시뮬레이션은 가상 시계, 벤치는 벤치 시계다. 어댑터 시계로 하는 판정 산술은 없다(제외).
+- **규칙과 한계.** 시뮬레이션은 가상 시계(`virtual`), 벤치는 엔진 시계(`engine`)다. 어댑터 시계로 하는 판정 산술은 없다(제외).
 - **검증.** ACC-2.5, ACC-3.6, ACC-3.23 자동 시험으로 확인.
 - **근거.** ENG-8. 설계 [6장](../design/06-script-format.md) 6.5절, [7장](../design/07-engine.md) 시간. 설명서 [시뮬레이션과 벤치의 시각](../manual/README.md#시뮬레이션과-벤치의-시각).
 - **크레이트.** [`hbs_engine`], [`hbs_wire`], [`hbs_record`], [`hbs_sim`].
@@ -618,7 +618,7 @@ DUT 프로필 쪽: DUT 프로필을 항목 목록으로 보고 고친다.
 무인 명령줄 실행은 사람이 발급한 만료형 허가로만 실장비를 무장한다.
 
 - **입구.** 벤치 패널의 [무인 실행 허가]와 `hbstudio.bench.permit`, 명령줄 `hbs run … --bench <file> --arm <permit id>`, 목록 `hbs permit list [--format csv]`.
-- **규칙과 한계.** 허가는 사용자와 PC마다 프로젝트 밖에 저장하고 만료가 있다. 벤치, DUT 프로필, 장비 신원(선택으로 테스트 묶음)에 묶인다. 전원을 대는 모든 역할에 계측기 워치독이 있어야 하고 없으면 기록에 남는 명시 플래그가 필요하다. 허가가 없으면 장비를 열기 전에 `permit-missing`으로 거절한다. 화면에는 허가 목록이 없고 명령줄로 본다. 허가 발급은 사람만 한다.
+- **규칙과 한계.** 허가는 사용자와 PC마다 프로젝트 밖에 저장하고 만료가 있다. 벤치, DUT 프로필, 장비 신원(선택으로 테스트 묶음)에 묶인다. 전원을 대는 모든 역할에 계측기 워치독이 있어야 하고 없으면 기록에 남는 명시 플래그가 필요하다. 허가가 없으면 장비를 열기 전에 `permit-missing`으로 거절한다. 화면에는 이 PC에 저장된 허가의 목록이 없고 `hbs permit list`로 본다. 벤치 패널은 이 앱 실행에서 발급한 허가만 줄마다 보인다. 허가 발급은 사람만 한다.
 - **검증.** 수용 항목 없음. 실장비 무장은 소유자 확인 필요(ACC-4.4). 시험: `crates/hbs_cli/tests/fx_cli2/permits.rs`, `crates/hbs_machine_store/tests/storage/mod.rs`.
 - **근거.** ENG-10, O3. 설계 [7장](../design/07-engine.md) 무장, [15장](../design/15-owner-decisions.md). 설명서 [무인 실행 허가](../manual/README.md#무인-실행-허가), [hbs permit list](../manual/README.md#hbs-permit-list).
 - **크레이트.** [`hbs_machine_store`], [`hbs_cli`], [`hbs_view_bench`], [`hbs_station`].
@@ -637,7 +637,7 @@ DUT 프로필 쪽: DUT 프로필을 항목 목록으로 보고 고친다.
 
 앱은 `hbs.exe engine`과 부모의 stdio로만 이야기한다(제어 통로).
 
-- **입구.** `hbs engine`(사람이 칠 명령이 아니다). 앱은 실행마다, 그리고 벤치 연결 동안 띄운다.
+- **입구.** `hbs engine`(사람이 칠 명령이 아니다). 앱은 엔진 세션이 없을 때 띄운다. 시뮬레이션 실행이 연 세션은 그 실행이 끝나면 닫고, 벤치 연결은 연결 동안 쥔다.
 - **규칙과 한계.** 소켓이 없다. 제어 쪽은 심장박동을 보낸다. 엔진은 제어 쪽에 쓰다가 막히지 않고, 출력 큐가 넘치면 제어 쪽을 잃은 것으로 친다. 받을 수 없는 줄을 받으면 제어를 잃고(`protocol_fault`) 종료 2다. 제어 입력의 끝(`eof`)과 심장박동 만료(`heartbeat_expired`)는 지금 판에서 종료 0이고 실행 중이던 실행은 제어 상실로 중단된다. 모델 계층은 `hbs_engine_client`로만 엔진에 닿고 장비나 통신 코드를 링크하지 않는다.
 - **검증.** ACC-3.3, ACC-3.8, ACC-3.24 자동 시험으로 확인.
 - **근거.** ENG-12. 설계 [7장](../design/07-engine.md) 프로세스 모델. [`hbs_engine_client.md`](../interfaces/hbs_engine_client.md), [`hbs_wire.md`](../interfaces/hbs_wire.md), [`hbs_cli.md`](../interfaces/hbs_cli.md) 22.5절. 설명서 [hbs engine](../manual/README.md#hbs-engine).
@@ -1346,7 +1346,7 @@ AI가 시작하는 실행은 사람이 수락했거나 쓴 내용의 파일로�
 모든 컨트롤을 키보드로 조작하고 포커스가 보이며 한글 IME가 모든 입력에서 동작한다.
 
 - **입구.** 목록과 트리의 키, 확인 창의 `tab`·`escape`, 겹침 층.
-- **규칙과 한계.** 겹침 층이 떠 있는 동안 주 창의 키는 동작하지 않고 예외는 `ctrl-shift-f12`다. 확인 창의 첫 포커스는 취소다.
+- **규칙과 한계.** 겹침 층이 떠 있는 동안 셸의 키는 동작하지 않는다. 예외는 앱이 받는 `ctrl-shift-f12`, 그리고 떠 있는 자기 층을 닫는 팔레트 키(`ctrl-shift-p`, `f1`)와 `ctrl-p`다. 확인 창의 첫 포커스는 취소다.
 - **검증.** ACC-1.7 자동 시험으로 확인(IME 사례). 실제 IME는 소유자 확인 필요(ACC-7.2의 단서).
 - **근거.** UI-10. [ux.md 4.5절](ux.md#45-ime-출발점), [7.1절](ux.md#71-키-요구). 설명서 [단축키](../manual/README.md#단축키).
 - **크레이트.** [`hbs_ui`], [`hbs_shell`].
@@ -1491,7 +1491,7 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | 11 | `agent_operations_without_approval` | AI 조작을 승인 없이 진행 | `true` / `false`(TOML 참·거짓) | `false`. 잘못된 값과 읽지 못한 파일도 꺼짐 | 즉시(다음 조작부터). 바꿈은 사람만 |
 
 - 규범: [quality-rules.md 2장](../architecture/quality-rules.md#2-설정-st)(ST-1~ST-8), [ux.md 11절](ux.md#11-설정-화면), [`hbs_workspace.md`](../interfaces/hbs_workspace.md) 27.7절.
-- 글꼴 범위 12~24는 `FONT_PX_MIN`, `FONT_PX_MAX`(키트의 `FontSize`)다.
+- 글꼴 범위 12~24는 `crates/hbs_workspace/src/settings.rs`의 `FONT_PX_MIN`, `FONT_PX_MAX`다(키트의 `FontSize::MIN`, `FontSize::MAX`와 같은 값).
 - 표 밖의 설정, 환경 변수 읽기, 새 설정 키를 만드는 변경은 결함이다(ST-8). 창 위치, 패널, 최근 폴더, 마지막 에이전트는 설정이 아니라 UI 상태다(ST-1). 실행 입력(대상, 프로필, 벤치, 선택, 이미지, 무장)은 설정이 아니다(ST-2).
 
 ### 3.4 화면
@@ -1562,7 +1562,7 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | FS-EXE-6 | 디버그 실행은 파일 하나와 프로필 하나. 이미지 바꿔치기는 첫째 프로필의 이미지만, 시스템 파일 창으로만. [마지막 실행 다시]는 실행 패널에만. 시작 중인 실행은 정지할 수 없다. OS 알림이 없다 | 설명서 |
 | FS-SIM-4 | 코드 명령을 부르는 시뮬레이션은 실제 속도로 시작하지 않는다. 구독이 살아 있는 기다림 안의 값은 그 기다림의 벽시간 뒤에 화면에 닿는다 | 설명서. 실제 속도의 동작은 `crates/hbs_cli/src/pace.rs` |
 | FS-PCK-4 | 폴더로만 설치하고 zip 설치가 없다(zip 경로를 적었을 때의 글은 확인하지 않음). 폴더 고르기 창이 없어 절대 경로를 적는다 | 설명서 |
-| FS-DUT-10 | 값의 나이가 늘 「나이 알 수 없음」. 장비 행에 동작이 없다. 통전 기록부는 정해진 때에만 읽는다. 화면에 허가 목록이 없다 | `crates/hbs_view_bench/src/rows.rs` |
+| FS-DUT-10 | 값의 나이가 늘 「나이 알 수 없음」. 장비 행에 동작이 없다. 통전 기록부는 정해진 때에만 읽는다. 화면에 이 PC에 저장된 허가의 목록이 없다(벤치 패널은 이 앱 실행에서 발급한 허가만 보인다) | `crates/hbs_view_bench/src/rows.rs` |
 | FS-ENG-8 | 연결 없이 안전 상태로는 실장비 미검증이다 | 설명서 |
 | FS-DUT-6 | 장비 신원은 기대값까지. 끝점 이름을 고를 수 없고 끝점을 넣은 배선을 거부한다 | `crates/hbs_view_bench/src/setup.rs` |
 | FS-EXE-9 | 시뮬레이션 세션에는 수동 조작이 없다. std 팩이 `제품 자리(미검증)`인 동안 std 타입의 전력 밖 동사에도 「가드 energize」가 붙는다 | 설명서 |
