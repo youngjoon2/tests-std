@@ -762,7 +762,8 @@ fn record_facts(
         id: text(id).ok_or_else(|| unwritable("id"))?,
         target: header.target,
         dut: text(header.dut.name.as_str()).ok_or_else(|| unwritable("dut"))?,
-        started_utc: text(header.started_utc.as_str()).ok_or_else(|| unwritable("started_utc"))?,
+        started_utc: text(header.started_utc.as_str())
+            .ok_or_else(|| unwritable("record.started_utc"))?,
         started_by: results.started_by().cloned(),
         complete: folded.complete,
         exit_code,
