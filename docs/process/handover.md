@@ -101,11 +101,11 @@ main `7e4c32e`(`7e4c32eb23e15645b1417bbe52b6c0e0c14ff222`) 기준이다. 이 저
 
 ### 3.3 소유자의 결정
 
-- 라이선스: 닫힘(꾸러미 LIC, [ADR 0048](../adr/0048-license-mit-or-apache-2.0.md)). 소유자의 답(2026-11-29)은 `MIT OR Apache-2.0`이고, 뿌리에 `LICENSE-MIT`와 `LICENSE-APACHE`가 있다(뿌리 [README](../../README.ko.md#라이선스))
+- 라이선스: 닫힘(`1b556ee`, [ADR 0048](../adr/0048-license-mit-or-apache-2.0.md)). 소유자의 답(2026-11-29)은 `MIT OR Apache-2.0`이고, 뿌리에 `LICENSE-MIT`와 `LICENSE-APACHE`가 있다(뿌리 [README](../../README.ko.md#라이선스))
 - 앱 창의 바깥 모서리: 닫힘(`076b1d2`, [ADR 0049](../adr/0049-square-window-corners.md)). 소유자의 답(2026-11-29)은 각지게이고, 실물 창은 위 3.1의 소유자 확인(J16)이다
 - O1 장비 목록([설계 15장](../design/15-owner-decisions.md))
 - 옛 CSV 명령의 대응표. 장비 팩 쪽 몫이다([ADR 0038](../adr/0038-csv-format-view-convert-import-export.md)의 5)
-- std 팩의 라이선스: 닫힘(꾸러미 LIC, [ADR 0048](../adr/0048-license-mit-or-apache-2.0.md)). 제품 std 0.7.1의 `license`는 `MIT OR Apache-2.0`이다
+- std 팩의 라이선스: 닫힘(`1b556ee`, [ADR 0048](../adr/0048-license-mit-or-apache-2.0.md)). 제품 std 0.7.1의 `license`는 `MIT OR Apache-2.0`이다
 - OD-8 TRACE32 시점(권고 b)
 - gnu 툴체인 제거(이 PC의 기계 기본값, [setup.md](setup.md) 1절)
 - Codex 업데이트
