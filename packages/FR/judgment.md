@@ -1144,3 +1144,4 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | 수정 회차 1 요청 3: `bench_preflight`의 `kind`는 패널 행의 갈래 | 받는다(`connection`, `device`, `channel`) | AIC-F 수정 회차 2 |
 | 수정 회차 2(bc5a7594) | H1(`get_record`: 결과 보기의 증거 행 글을 같은 함수로 공개, CSV 내보내기의 테스트 id 읽기 공개), H2(`list_packs`: 팩 관리자의 상태 낱말과 문제 글을 같은 함수로 공개), H3·H4 받음. 트리에 `이 판에서 지을 수 없는 사실`이 없다. 열둘 모두 지음. 받는다 | - |
 | 남은 것: `wire-fields.txt`에 새 결과 멤버(`documents_outside`, `stops_at`) | 주도 세션이 병합 뒤 정책 파일을 조정한다(직접 커밋, 전체 gate) | 주도 세션 |
+| 정책 `wire-fields.txt`의 새 멤버(병합 뒤 주도 세션이 봄) | 지금 넣지 않는다. `stops_at`을 넣으면 `crates/hbstudio/src/assembly_operate_run.rs`의 `사실을 쓰지 못함` 멤버 글(`"stops_at"`)이 걸린다. 그 글이 전송 필드 이름을 화면 글에 싣는 것도 고칠 일이다(bc5a7594가 `started_utc`에 한 것과 같은 꼴). 후속 후보(경미): 그 글을 고친 뒤 `documents_outside`, `stops_at`을 목록에 넣는다 | 뒤 |
