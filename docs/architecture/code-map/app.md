@@ -1,6 +1,6 @@
 # 코드 지도: 모델, UI, 조립
 
-main `20eff48` 기준이다. 개수(파일, 줄, 시험)는 그 트리의 것이고 줄 수는 `wc -l`로 센다. 예외는 [`hbstudio`](#hbstudio) 절과 아래 표의 조립 행·합 행이다: main `b4e9237`의 코드로 맞췄다(꾸러미 WIN-CORNER가 main `076b1d2`에서 `app_window.rs`를 더했다. `20eff48`부터 `b4e9237`까지 코드가 바뀐 크레이트는 `hbstudio`뿐이다).
+main `20eff48` 기준이다. 개수(파일, 줄, 시험)는 그 트리의 것이고 줄 수는 `wc -l`로 센다. 예외는 [`hbstudio`](#hbstudio) 절, [`hbs_view_settings`](#hbs_view_settings) 절의 설정 창을 여는 자리, 아래 표의 조립 행·합 행이다: main `b4e9237`의 코드로 맞췄다(꾸러미 WIN-CORNER가 main `076b1d2`에서 `app_window.rs`를 더했다. `20eff48`부터 `b4e9237`까지 코드가 바뀐 크레이트는 `hbstudio`뿐이다).
 
 gpui를 쓰는 크레이트 스물셋이 어떤 파일로 나뉘고 어디서 무엇을 하는지 적는다. 규범(설계, 계약, `ux.md`)은 되풀이하지 않고 절로 링크한다. 프로세스 사이의 흐름과 사람의 동작이 처음부터 끝까지 가는 길은 [runtime.md](../runtime.md)가 쓰고, 이 파일은 그 길의 코드가 어느 파일에 있는지를 쓴다.
 
@@ -961,7 +961,7 @@ flowchart TD
 
 **자리와 자료.**
 
-- 자리: 둘째 창. dock에 등록하지 않는다. `crates/hbstudio/src/assembly_window.rs`의 `Assembly::open_settings_window`가 `cx.open_window`로 창과 그 창의 `UiAppearance`를 만들고 `SettingsView::new`을 뿌리로 둔다. 셸의 명령 `SETTINGS_OPEN`(`shell.settings.open`, 키 `ctrl-,`)과 상태 표시줄의 설정 항목이 연다. 열린 창이 있으면 그 창을 활성으로 한다. 화면 규칙은 [`ux.md` 11절](../../spec/ux.md#11-설정-화면), 배치는 [계약 49.3](../../interfaces/hbs_view_settings.md#493-창과-배치).
+- 자리: 둘째 창. dock에 등록하지 않는다. `crates/hbstudio/src/assembly_window.rs`의 `Assembly::open_settings_window`가 창을 여는 한 곳 `app_window::open`(바깥 모서리를 각지게 묻는다, [ADR 0049](../../adr/0049-square-window-corners.md), [#hbstudio](#hbstudio))으로 창과 그 창의 `UiAppearance`를 만들고 `SettingsView::new`을 뿌리로 둔다. 셸의 명령 `SETTINGS_OPEN`(`shell.settings.open`, 키 `ctrl-,`)과 상태 표시줄의 설정 항목이 연다. 열린 창이 있으면 그 창을 활성으로 한다. 화면 규칙은 [`ux.md` 11절](../../spec/ux.md#11-설정-화면), 배치는 [계약 49.3](../../interfaces/hbs_view_settings.md#493-창과-배치).
 - 스냅샷: 서비스 묶음 `SettingsServices`(`Settings` 하나). 마지막 `SettingsSnapshot`을 쥐고 `SettingsEvent::Changed`로 바꾼다. 실패한 쓰기의 둘째 원인은 `Settings::write_failure`에서 읽는다. 모델은 [#hbs_workspace](#hbs_workspace).
 - 사건·동작: `SettingsViewEvent`(`MakeSafe`, `CloseRequested`, `OpenFileRequested`, `FieldRejected`, `RenderFailed`)를 낸다. 조립은 `Assembly::open_settings_window`에서 구독해 `make_safe`, `close_settings_window`, `open_settings_file`, 알림으로 잇는다. gpui 동작은 `FocusSearch`, `Close`(키 문맥 `SETTINGS_CONTEXT`)다. 쓰기는 `Settings::set`, `Settings::reset`, 다시 읽기는 `Settings::reload`다. 조립이 밀어 넣는 것: `set_bench_status`(`publish_bench_status`, `crates/hbstudio/src/assembly_bench.rs`), `set_bench_status_style`과 `set_safety_unavailable`(`sync_bench_chrome`, `crates/hbstudio/src/assembly.rs`), `set_safety_drawn`(`sync_settings_safety`, `crates/hbstudio/src/assembly_bench.rs`).
 

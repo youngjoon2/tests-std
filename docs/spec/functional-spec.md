@@ -1356,10 +1356,10 @@ AI가 시작하는 실행은 사람이 수락했거나 쓴 내용의 파일로�
 모양, 배치, 키, 상호작용은 Zed를 따르고, 앱이 그리는 상자의 모서리는 각지다.
 
 - **입구.** 모든 화면. 개발 전용 견본 창 `crates/hbs_ui/examples/gallery/`.
-- **규칙과 한계.** 기계 검사(테마 토큰, 라벨의 아이콘과 글자, 키)와 gpui 단계마다의 소유자 화면 확인표로 확인한다. 모서리는 [ADR 0046](../adr/0046-square-corners.md)이 정한다.
-- **검증.** 소유자 확인표: ACC-2.9, ACC-3.14, ACC-4.5, ACC-5.6, ACC-6.6 소유자 확인 필요. 모서리는 수용 항목 없음. 시험: `crates/hbs_ui/tests/corners/mod.rs`, `crates/hbstudio/tests/ui_corner/`.
-- **근거.** UI-1, UI-11, UI-12, D5. [ux.md 2절](ux.md#2-화면과-zed-본보기), [12절](ux.md#12-기계-검사와-소유자-확인). [zed-reference.md](zed-reference.md).
-- **크레이트.** [`hbs_ui`], [`hbs_shell`].
+- **규칙과 한계.** 기계 검사(테마 토큰, 라벨의 아이콘과 글자, 키)와 gpui 단계마다의 소유자 화면 확인표로 확인한다. 모서리는 [ADR 0046](../adr/0046-square-corners.md)이 정한다. 창의 바깥 모서리도 각지다(main `076b1d2`, [ADR 0049](../adr/0049-square-window-corners.md)): 그 모서리는 Windows 11의 창 관리자(DWM)가 그리므로, 앱이 여는 모든 창(주 창, 설정 창)이 창을 여는 한 곳 `app_window::open`(`hbstudio`)에서 DWM 속성 "둥글게 하지 않음"을 받는다. 바꾸는 것은 모서리뿐이고, 그 호출이 거절되거나 속성을 모르는 OS(Windows 10)에서도 창은 그대로 열린다.
+- **검증.** 소유자 확인표: ACC-2.9, ACC-3.14, ACC-4.5, ACC-5.6, ACC-6.6 소유자 확인 필요. 모서리는 수용 항목 없음. 시험: `crates/hbs_ui/tests/corners/mod.rs`, `crates/hbstudio/tests/ui_corner/`. 창의 바깥 모서리도 수용 항목 없음. 시험: `crates/hbstudio/tests/win_corner/mod.rs`(창을 여는 자리가 하나), `crates/hbstudio/src/app_window.rs`의 단위 시험(준 속성과 값). 창 없는 시험에는 Win32 창이 없어 실물 창의 모서리는 소유자 확인 필요(J16, [이어받기 안내](../process/handover.md#31-소유자-확인화면-실제-프로그램) 3.1절).
+- **근거.** UI-1, UI-11, UI-12, D5. [ux.md 2절](ux.md#2-화면과-zed-본보기), [9절](ux.md#9-스타일-기준), [12절](ux.md#12-기계-검사와-소유자-확인). [zed-reference.md](zed-reference.md). [`hbstudio.md`](../interfaces/hbstudio.md#창의-바깥-모서리-꾸러미-win-corner-adr-0049)의 「창의 바깥 모서리」.
+- **크레이트.** [`hbs_ui`], [`hbs_shell`], [`hbstudio`].
 
 ### 1.15 비기능 (QLT)
 
