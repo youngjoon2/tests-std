@@ -1,0 +1,27 @@
+# LIC: repository license MIT OR Apache-2.0 (owner decision 2026-11-29, ADR 0048), the product pack std's license and its revision, README, code map and handover alignment (contract change, N)
+base b4e92373c43647e4f58410f998248d4e291c0830
+path LICENSE-MIT
+path LICENSE-APACHE
+path README.md
+path README.ko.md
+path packs/std/**
+path crates/hbs_files/src/**
+path crates/hbs_files/tests/**
+path crates/hbs_catalog/src/fixtures/**
+path crates/hbs_catalog/tests/**
+path crates/hbs_cli/tests/**
+path crates/hbs_sim/tests/**
+path crates/hbs_view_results/tests/**
+path crates/hbs_workspace/tests/**
+path fixtures/README.md
+path fixtures/s7/**
+path fixtures/s9/**
+path fixtures/s10/**
+path docs/interfaces/hbs_catalog.md
+path docs/interfaces/hbs_files.md
+path docs/architecture/code-map/app.md
+path docs/architecture/code-map/README.md
+protected deny.toml
+protected docs/design/16-stages-3-to-7.md
+protected docs/process/handover.md
+protected docs/adr/0048-license-mit-or-apache-2.0.md
