@@ -25,8 +25,11 @@
 `move_card(line, Up|Down)`, `set_folded(line, bool)`은 선택·이동·접기의 공개 동작이다.
 실패는 `StepsError::Unavailable(이유)`이며 `StepsEvent::Notice`로 한 번 알린다. 알림은 화면 언어의 `쓸 수 없음(이유)`(선언된 짝)이고, 한국어만 내던 `Display`는 없다(S7-LANG3).
 
-`StepsFrame`은 `state`, `key`, `cards`, `visible`, `rows_built`, `highlighted`,
+`StepsFrame`은 `state`, `key`, `cards`, `visible`, `rows_built`, `layer`, `highlighted`,
 `folded`, `reparented`, `reindented`, `message`를 가진다. 큰 목록은 `Arc`다.
+`layer: Option<SharedString>`는 분석의 텍스트 층과 레지스트리 층이 돌았고 셋째 층(`CheckLayer::Bench`)이
+쓸 수 없을 때 그 글 `DUT 프로필과 벤치: 쓸 수 없음({이유})`(`DUT profile and bench: Unavailable ({이유})`)을
+뷰의 언어로 지닌다. 그 밖에는 `None`이다. 뷰는 그것을 경고 색조의 상태 라벨로 띠에 보인다.
 꾸러미 FX-LANE이 `lanes`(고른 카드의 창 레인, `CardLanes`), `lane_rows_built`, `reparented_at`을
 더했다(3.1절, 5.1절). `CardLanes`, `WindowLane`, `LaneDrawn`은 공개 값이다.
 `CardRecord`는 `source`, `title`, `raw`, `unresolved`, 순서 있는 `parts`다.

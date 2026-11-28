@@ -42,9 +42,9 @@ pub const EXPLORER_TITLE, EXPLORER_NO_FOLDER, EXPLORER_SCANNING, EXPLORER_TRUNCA
     EXPLORER_TAGS_UNKNOWN, EXPLORER_SAVED_BYTES, EXPLORER_UNSAVED, EXPLORER_UNAVAILABLE, EXPLORER_UNREADABLE,
     EXPLORER_TOO_DEEP, EXPLORER_NOT_UTF8, EXPLORER_TOO_LARGE, EXPLORER_NOT_ABSOLUTE, EXPLORER_UNKNOWN_VALUE,
     EXPLORER_LINK, EXPLORER_NO_ROWS, EXPLORER_NOTE_SEPARATOR;
-pub fn failure_note(failure: &IoFailure) -> SharedString;
-pub fn issue_note(issue: &EntryIssue) -> SharedString;
-pub fn open_error_note(error: &OpenError) -> SharedString;
+pub fn failure_note(lang: hbs_ui::UiLanguage, failure: &IoFailure) -> SharedString;
+pub fn issue_note(lang: hbs_ui::UiLanguage, issue: &EntryIssue) -> SharedString;
+pub fn open_error_note(lang: hbs_ui::UiLanguage, error: &OpenError) -> SharedString;
 
 // 행(49.3~49.5)
 pub enum ExplorerRowKind { Folder { expanded: bool }, File { expanded: Option<bool> }, Link, Test, Issue }   // + Copy
@@ -55,7 +55,7 @@ impl ExpandedSet { pub fn new() -> Self; pub fn contains(&self, path: &Path) -> 
     pub fn remove(&mut self, path: &Path) -> bool; pub fn len(&self) -> usize; pub fn is_empty(&self) -> bool; }
 pub struct TagFilter { /* 비공개 */ }                          // + Default
 impl TagFilter { pub fn new(text: &str) -> Self; pub fn names(&self) -> &[Arc<str>]; pub fn is_empty(&self) -> bool; }
-pub fn visible_rows(snapshot: &ProjectSnapshot, expanded: &ExpandedSet, filter: &TagFilter) -> Vec<ExplorerRow>;
+pub fn visible_rows(lang: hbs_ui::UiLanguage, snapshot: &ProjectSnapshot, expanded: &ExpandedSet, filter: &TagFilter) -> Vec<ExplorerRow>;
 
 // 행 원천(49.6)
 pub struct ExplorerSource { /* 비공개: Arc 하나 */ }             // Clone, Debug, Send, Sync. impl TreeSource
@@ -83,6 +83,7 @@ pub fn create_explorer(services: ExplorerServices, appearance: Entity<UiAppearan
 - `ExplorerView::new`은 실패하지 않는다(계획 G-7). 거르기 칸은 `tab_index`를, 트리는 `tab_index + 1`을 받는다(넘치면 같은 번호다). 호출자는 `isize::MAX`보다 작은 번호를 준다. 칸의 자리 문구는 한 줄인 `EXPLORER_FILTER_PLACEHOLDER`이고, 칸이 그것을 거절하면 키트의 고르기 목록처럼 `FilterRejected`로 낸다(그때는 구독한 쪽이 아직 없다).
 - `create_explorer`는 그 뷰를 새 엔티티로 만든다. 조립의 패널 공장이 부르는 것이다(계획 G-8).
 - `Focusable`의 손잡이는 트리의 것이다: 탐색에 준 포커스는 행에 간다. `filter_focus_handle`은 거르기 칸의 것이다.
+- **글의 언어.** 메모 함수 셋(`failure_note`, `issue_note`, `open_error_note`)과 `visible_rows`는 첫 인자로 글의 언어(`hbs_ui::UiLanguage`)를 받는다. 뷰는 창의 언어(`UiStyle::language`)를 주고, 언어가 바뀌면 거르기 칸의 자리 문구와 트리의 빈 글을 바꾸고 행을 다시 짓는다. 아래 49.3~49.4절의 인자 없는 꼴과 49.4의 글은 한국어 판이다(main `fe3a27d`).
 
 ## 49.3 행
 

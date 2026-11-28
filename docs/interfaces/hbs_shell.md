@@ -1,7 +1,9 @@
 # 셸·패널 등록 — 접점 4
 
-T055에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작업 번호다. 이 표면을 만든 순서를 가리키는 이름으로만 남겼고, 그때의 기록은 git 이력(`pre-pivot` 태그까지의 커밋 제목)에 있다. 일반 의존은 `gpui`와 `hbs_ui`뿐이다. 파일 접근이나 환경 변수,
+T055에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작업 번호다. 이 표면을 만든 순서를 가리키는 이름으로만 남겼고, 그때의 기록은 git 이력(`pre-pivot` 태그까지의 커밋 제목)에 있다. 일반 의존은 `gpui`, `hbs_ui`와 `serde`(`derive`), `serde_json`이다. 뒤의 둘은 판 1 배치 상태의 글(48.11)을 짓고 읽는 `layout_text.rs`에만 쓴다. 파일 접근이나 환경 변수,
 설정 파싱을 하지 않는다. 패널 내용은 불투명한 `AnyView`이며 셸은 그 의미를 모른다.
+
+셸은 등록한 쪽(조립)의 명령 id 둘을 글자로 안다. `ctrl-shift-r`(`OpenReview`)이 돌리는 `hbstudio.panel.review`와 `TEST_FORMAT_KEY`(`SwitchTestFormat`)가 돌리는 `hbstudio.test.switch-format`이다(`shell.rs`의 비공개 상수 `REVIEW_COMMAND`, `SWITCH_FORMAT_COMMAND`). 팔레트 줄의 키 글을 찾는 `shell_palette.rs`의 `bound_hint`도 그 둘을 쓴다. 다른 셸 키가 돌리는 명령의 id는 셸의 공개 상수다(`SETTINGS_OPEN`, `FILE_FINDER`, `RUN_START`, `RUN_STOP`, `RUN_RERUN`, `PROBLEMS_SHOW`, `DEBUG_COMMANDS`). 이 둘은 공개 상수가 없어서 조립이 같은 글자를 자기 상수로 따로 쓴다(`hbstudio`의 `assembly_assist.rs`의 `REVIEW`, `assembly_test_file.rs`의 `SWITCH`).
 
 계약 46이 이 접점을 넓힌다: 가운데 띠의 문서 탭, 저장 안 된 탭을 닫을 때의 확인, 명령 팔레트와
 명령 등록, 고정 키 일곱. 그 표면과 규칙은 끝의 "계약 46 추가" 절에 있다. 문서 탭도 불투명한
@@ -28,15 +30,15 @@ T055에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작
 | `Shell::set_open`, `set_preferred` | 영역 열림과 선호 크기 변경. 잘못된 크기는 오류 |
 | `Shell::set_title` | 선택적 두 이름을 표시. 둘 다 없으면 빈 제목 자리 |
 | `Shell::layout`, `frame` | 계산한 배치와 실제 paint 경계·토큰·활성 패널 관측. 그린 테마(48.20의 4), 그린 치수와 하위 보기(55.7, 55.4) |
-| `install_keymap`, `KEYMAP`, `RESERVED_KEYS` | 고정 키 등록과 예약 목록. 키는 열여섯 개다(계약 46이 일곱, 계약 48이 둘, 계약 55가 넷을 더함). 예약은 수식 없는 키 전체다(55.3) |
+| `install_keymap`, `KEYMAP`, `RESERVED_KEYS` | 고정 키 등록과 예약 목록. 키는 열여덟 개다(계약 4의 셋에 계약 46이 일곱, 계약 48이 둘, 계약 55가 넷, 「4단계 안전 제어」가 `ctrl-shift-f12`(`MakeSafe`), 6단계가 `ctrl-shift-r`(`OpenReview`)을 더함). 손 사본과 견주는 시험은 `tests/fixture/mod.rs`의 `the_keymap_equals_its_hand_written_copy`다. 디버거와 형식 보기의 키 일곱은 이 표가 아니라 `install_debug_keymap`이 묶는다(`TEST_FORMAT_KEY`, `DEBUG_COMMANDS`, 「5단계 디버거 키」). 예약은 수식 없는 키 전체다(55.3) |
 | `Registry::add_command`, `Command`, `CommandContext`, `Availability`, `OneLine` | 계약 46. 명령 팔레트의 명령 등록. 빈 ID(`EmptyName`), 한 줄이 아니거나 빈 제목(`InvalidTitle`), 이미 있는 ID(셸의 명령 넷 포함, `DuplicateId`)는 오류. 쓸 수 없는 이유와 명령의 설명은 검사한 한 줄 글(`OneLine`)이다 |
 | `TabId`, `DocumentTab`, `TabInfo`, `TabEvent`, `TabError` | 계약 46. 문서 탭의 값과 사건 |
 | `Shell::open_tab`, `activate_tab`, `set_tab_title`, `set_tab_dirty`, `request_close_tab`, `discard_tab` | 계약 46. 문서 탭을 열고, 활성으로 하고, 제목과 저장 안 됨을 바꾸고, 닫기를 요청하고, 묻지 않고 닫기 |
 | `Shell::tabs`, `active_tab`, `overlay`, `palette`, `confirmation` | 계약 46. 열린 문서 탭, 활성 문서 탭, 겹침 층의 내용과 그 부품 |
 | `Shell::toggle_palette`, `run_command`, `ShellOverlay`, `ShellError` | 계약 46. 명령 팔레트를 열고 닫기, 명령을 id로 실행 |
-| `SHELL_COMMANDS`, `COMMAND_TAB_*`, `PALETTE_*`, `UNAVAILABLE_*`, `UNSAVED_CONFIRM_*`, `unsaved_confirm_message` | 계약 46. 셸의 명령 넷과 고정 문구 |
+| `SHELL_COMMANDS`, `COMMAND_TAB_*`, `PALETTE_*`, `UNAVAILABLE_*`, `UNSAVED_CONFIRM_*`, `unsaved_confirm_message_in` | 계약 46. 셸의 명령 넷과 고정 문구 |
 | `Shell::open_finder`, `set_finder_items`, `finder`, `FinderId`, `FinderItem`, `FinderSpec`, `FinderEvent`, `FILE_FINDER`, `FINDER_*` | 계약 48. 등록한 쪽이 준 항목을 셸이 거르고 순위를 매기고 자르는 찾기(48.4, 48.5) |
-| `Shell::request_close_window`, `report_saved`, `report_save_failed`, `WindowEvent`, `CloseCancel`, `CLOSE_WINDOW_*`, `close_window_message` | 계약 48. 창을 닫을 때의 확인과 걸린 닫기(48.6) |
+| `Shell::request_close_window`, `report_saved`, `report_save_failed`, `WindowEvent`, `CloseCancel`, `CLOSE_WINDOW_*`, `close_window_message_in` | 계약 48. 창을 닫을 때의 확인과 걸린 닫기(48.6) |
 | `Shell::open_prompt`, `PromptEvent`, `ShellNotice`, `SETTINGS_OPEN` | 계약 48. 등록한 쪽의 물음(48.7), 알림(48.8), 설정의 키(48.10) |
 | `layout_to_text`, `layout_from_text`, `LayoutTextError`, `LAYOUT_TEXT_EXCERPT_MAX` | 계약 48. 판 1 배치 상태의 글(48.11) |
 | `SubviewId`, `Subview`, `DocumentTab::with_subviews`, `Shell::set_subview`, `subview`, `SubviewFrame`, `TabEvent::SubviewChanged` | 계약 55. 문서 탭의 하위 보기와 그 전환(55.4) |
@@ -248,7 +250,7 @@ registry.add_panel(Panel::new("primary", "기본", Region::Center, hbs_view_prim
 | 고정 영역 다섯 | `Region`, 배치 계산, 이동 API 없음 |
 | 조립부 등록·패널 사이 공유 상태 | `Registry`, 불투명 생성 콜백, 다른 패널 조회 API 없음 |
 | 새 모듈과 등록 한 줄 | 위 예제, 창 없는 두 가짜 패널 fixture |
-| 고정 키맵·예약 키 | 한 `KEYMAP`(열여섯 줄, 계약 55), 예약 목록과 키 사건 시험. 손으로 쓴 사본과 `ux.md` 7.1절, 참고서 표와의 대조(계약 46, 48, 55) |
+| 고정 키맵·예약 키 | 한 `KEYMAP`(열여덟 줄. 계약 55의 열여섯에 「4단계 안전 제어」의 `ctrl-shift-f12`와 6단계의 `ctrl-shift-r`), 예약 목록과 키 사건 시험. 손으로 쓴 사본과 `ux.md` 7.1절, 참고서 표와의 대조(계약 46, 48, 55) |
 | 창 배치는 UI 상태 | 판이 있는 값과 알림. 파일 접근은 외부 책임 |
 | 특정 내용 타입을 모름 | 일반 부품과 불투명 view만 사용. 문서 탭도 등록한 쪽이 고른 ID, 제목, 저장 안 됨 여부, 불투명한 보기뿐이다(계약 46) |
 
@@ -1183,7 +1185,7 @@ impl Shell {
   `CloseConfirmed`가 오지 않는다. 걸린 닫기는 등록한 쪽이 알림의 의무를 지키는 한 언제나 끝난다.
 - `Confirmed`, `Dismissed`, `Answered`는 층이 닫히고 포커스가 돌아간 뒤에 온다.
 - 배치의 글은 유한한 판 1의 값을 잃지 않는다: `layout_from_text(&layout_to_text(&s)) == Ok(s)`.
-- 키맵은 상수 표 하나다(열두 줄. 계약 55 뒤 열여섯 줄, 55.3).
+- 키맵은 상수 표 하나다(열두 줄. 계약 55 뒤 열여섯 줄, 55.3). 뒤에 바뀜: 열여덟 줄이다. `ctrl-shift-f12`(`MakeSafe`, main `a216431`)와 `ctrl-shift-r`(`OpenReview`, main `4863b65`)이 더해졌다.
 
 **호출자(조립)의 의무.**
 
@@ -1688,7 +1690,7 @@ impl Shell {
 **보장.**
 
 - 셸은 하위 보기, 대화 상자, 패널의 뜻을 모르고 세션을 모른다.
-- 키맵은 상수 표 하나다(열여섯 줄). 예약 키는 수식 없는 다섯이고 키 전체로 견준다.
+- 키맵은 상수 표 하나다(열여섯 줄). 예약 키는 수식 없는 다섯이고 키 전체로 견준다. 뒤에 바뀜: 키맵은 열여덟 줄이다. `ctrl-shift-f12`(`MakeSafe`, main `a216431`)와 `ctrl-shift-r`(`OpenReview`, main `4863b65`)이 더해졌다.
 - 네 키는 그 명령이 없거나 쓸 수 없거나 층이 떠 있으면 아무것도 하지 않는다. 명령의 실행은 셸의 갱신 밖이다.
 - 겹침 층은 여섯째를 더해도 한 번에 하나이고 뿌리 수준의 키를 막지 않는다. 셸은 대화 상자를 스스로 닫지
   않는다.

@@ -43,7 +43,8 @@ pub enum SettingsControl { Mode, Language, FontSize, Path, Toggle }             
 pub struct SettingsItem { pub key: SettingKey, pub category: SettingsCategory, pub control: SettingsControl,
     pub label: &'static str, pub note: &'static str }                             // + Copy
 pub const SETTINGS_ITEMS: [SettingsItem; 10];                                      // 창의 차례
-impl SettingsItem { pub fn label_in(&self, language: hbs_ui::UiLanguage) -> &'static str; pub fn note_in(&self, language: hbs_ui::UiLanguage) -> &'static str; }
+impl SettingsItem { pub fn label_in(&self, language: hbs_ui::UiLanguage) -> &'static str; pub fn note_in(&self, language: hbs_ui::UiLanguage) -> &'static str;
+    pub const fn name(&self) -> hbs_ui::UiPhrase; }                               // name: 두 언어의 이름
 pub fn settings_item(key: SettingKey) -> &'static SettingsItem;
 // AI 조작 `set_setting`이 받는 모양 설정 넷(AIC-S, 「설정 11」)
 pub enum AppearanceSetting { Language, ThemeMode, UiFontSize, ContentFontSize }   // + Copy, Hash
@@ -81,7 +82,7 @@ pub fn controls_unavailable_in(lang: hbs_ui::UiLanguage, file: &SettingsFile) ->
 // 기록(frame.rs)
 pub struct SettingsFrame { pub categories: Vec<CategoryFrame>, pub query: SharedString, pub banners: Vec<BannerFrame>,
     pub items: Vec<ItemFrame>, pub empty: Option<SharedString>, pub unknown: Option<UnknownListFrame>,
-    pub theme: Option<Theme> }                                                     // + Default. theme: S2-RF-G(49.17)
+    pub theme: Option<Theme>, pub metrics: Option<hbs_ui::metrics::UiMetrics> }   // + Default. theme: S2-RF-G(49.17). metrics: 49.18
 pub struct CategoryFrame { pub category: SettingsCategory, pub label: SharedString, pub chosen: bool }
 pub enum BannerKind { NotRead, FileNotUsable, ChangedOnDisk, InvalidValues }       // + Copy, Hash; const fn icon(self) -> Icon
 pub enum BannerButton { OpenFile, Reload }                                         // + Copy, Hash
@@ -102,12 +103,17 @@ pub struct UnknownRowFrame { pub index: usize, pub key: SharedString, pub raw: S
 
 // 뷰(view.rs)
 pub struct SettingsServices { pub settings: Entity<Settings> }                     // Clone
-pub enum SettingsViewEvent { CloseRequested, OpenFileRequested,
-    FieldRejected([SharedString; 2]), RenderFailed([SharedString; 2]) }            // + Hash. 뒤의 둘: S2-RF-G(49.16). [영어, 한국어](S7-LANG2)
+pub enum SettingsViewEvent { MakeSafe, CloseRequested, OpenFileRequested,
+    FieldRejected([SharedString; 2]), RenderFailed([SharedString; 2]) }            // + Hash. MakeSafe: [안전 상태로]를 누름(FX-SAFE3, 49.10). 뒤의 둘: S2-RF-G(49.16). [영어, 한국어](S7-LANG2)
 pub struct SettingsView { /* 비공개 */ }                                            // Render + Focusable + EventEmitter<SettingsViewEvent>
 impl SettingsView {
     pub fn new(services: SettingsServices, appearance: Entity<UiAppearance>, window: &mut Window, cx: &mut Context<Self>) -> Self;
     pub fn frame(&self, cx: &App) -> SettingsFrame;
+    // 벤치 줄과 [안전 상태로](49.10, 「꾸러미 FX-UI1b (물결 2)」). 처음 부르기 전: 줄 없음, 아이콘 Info, 단추를 그리지 않음
+    pub fn set_bench_status(&mut self, status: Option<SharedString>, cx: &mut Context<Self>);
+    pub fn set_bench_status_style(&mut self, icon: Icon, tone: hbs_ui::StatusTone, cx: &mut Context<Self>);
+    pub fn set_safety_unavailable(&mut self, reason: Option<SharedString>, cx: &mut Context<Self>);
+    pub fn set_safety_drawn(&mut self, drawn: bool, window: &mut Window, cx: &mut Context<Self>);
 }
 ```
 
@@ -119,7 +125,7 @@ impl SettingsView {
 1. **둘째 창**(OD-17 (a), `ux.md` 11, 참고서 §3.2). 조립이 연다(계약 49의 `hbstudio.md`). 뷰는 창의 뿌리이고, 뿌리 요소가 키 문맥 `SETTINGS_CONTEXT`를 단다. 창의 모양 객체(`UiAppearance`)는 그 창의 것이고 뷰는 그것으로 그리기만 한다.
 2. **열 때 다시 읽기.** `new`는 `Settings::reload`를 한 번 부른다(`ux.md` 11: "설정 화면을 열 때 읽는다", `hbs_workspace.md` 27.7의 2. 도는 읽기가 있으면 서비스가 합친다). 그 밖에는 읽기를 청하지 않는다. 폴링하지 않는다(PF-4).
 3. **배치.** 위에 배너(49.6), 그 아래 왼쪽 열에 검색 칸과 범주 둘(`SETTINGS_CATEGORIES`의 차례, 키트 `Button`, 고른 범주는 `selected`), 오른쪽 열에 항목(49.5)과 그 아래 모르는 키의 목록(49.7). 범주를 누르면 그 범주를 고르고 검색 칸을 비운다 [출발점]. 처음 고른 범주는 `모양`이다 [출발점].
-4. **포커스.** `Focusable::focus_handle`은 검색 칸의 것이다. 조립이 창을 연 뒤 그 handle로 포커스를 준다 [출발점]. `Tab`과 `Shift+Tab`은 창의 `focus_scope` 안에서 보이는 차례로 돈다: 검색 칸, 범주 둘, 항목마다 컨트롤과 그 단추(`-`, `+`, `기본값으로`), 배너의 단추 [출발점].
+4. **포커스.** `Focusable::focus_handle`은 검색 칸의 것이다. 조립이 창을 연 뒤 그 handle로 포커스를 준다 [출발점]. `Tab`과 `Shift+Tab`은 창의 `focus_scope` 안에서 보이는 차례로 돈다: 검색 칸, 범주 둘, 항목마다 컨트롤과 그 단추(`-`, `+`, `기본값으로`), 배너의 단추, 그리고 마지막에 모르는 키의 목록(49.7. 키트의 가상 목록은 tab stop이다. 코드의 비공개 상수 `TAB_UNKNOWN`, 49.15의 11) [출발점].
 5. **스냅샷.** 뷰는 `SettingsEvent::Changed`를 구독하고(OD-15: `observe`가 아니다) 마지막 `Arc<SettingsSnapshot>`을 갖는다. 그리는 데 쓰는 값(항목의 칸, 줄, 단추, 배너)은 사건을 받을 때와 사용자의 입력을 받을 때 준비한다. render는 준비된 값을 그리기만 한다(PF-1). 항목은 열뿐이라 전경에서 준비해도 1 ms를 넘지 않는다. 모르는 키의 목록은 개수에 비례하므로 가상 목록이 보이는 행만 만든다(49.7).
 
 ## 49.4 문구, 아이콘

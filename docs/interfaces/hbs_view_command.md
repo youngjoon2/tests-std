@@ -29,9 +29,16 @@ window, cx)`가 원문 편집을 요청한다. `input(index)`는 보이는 칸�
 실패는 `CommandError::Unavailable(이유)`이고 편집 거절은 `CommandEvent::Notice` 한 번이다. 알림은 화면 언어의 `쓸 수 없음(이유)`(선언된 짝)이고, 한국어만 내던 `Display`는 없다(S7-LANG3). 도움말을 읽지 못한 행은 `Help: {쓸 수 없음(원인)}`/`도움말: …`이고 원인은 `FormAnswer::help_error`의 그 언어 글이다.
 
 `CommandFrame`의 필드는 `target`, `state`, `key`, `request`, `help`, `fields`,
-`vendor_specific`, `rows_built`, `message`다. 큰 목록과 도움말은 `Arc`라서 싼 복제다.
-`CommandTarget`은 `NoSelection`, `NotACommand`, `Command { document, line, resolved }`다.
+`vendor_specific`, `rows_built`, `rows`, `layer`, `message`다. 큰 목록과 도움말은 `Arc`라서 싼 복제다.
+`rows: Arc<[CommandRowFrame]>`는 직전에 그린 행의 글(`label`)과 상태 아이콘(`icon`)이다(「요청 대기와 화면 행」).
+`layer: Option<SharedString>`는 분석의 텍스트 층과 레지스트리 층이 돌았고 셋째 층(`CheckLayer::Bench`)이
+쓸 수 없을 때 그 글 `DUT 프로필과 벤치: 쓸 수 없음({이유})`(`DUT profile and bench: Unavailable ({이유})`)을
+패널의 언어로 지닌다. 그 밖에는 `None`이다. 패널은 그것을 경고 색조의 상태 라벨로 보인다.
+`CommandTarget`은 `NoSelection`, `NotACommand`, `Pending { document, line }`,
+`Command { document, line, resolved }`다.
 앞 둘은 `선택 없음`, `명령 줄 아님`으로 보인다. 비어 있는 명령의 성공을 뜻하지 않는다.
+`Pending`은 고른 문서와 줄로 폼을 요청하고 답을 기다리는 동안이다. 그동안 분석이 현재거나 낡았어도 상태는
+`찾는 중`이고(쓸 수 없음은 그대로다), 칸과 도움말은 비었다.
 
 `FieldRecord`는 이름(이름 없는 원문 인자는 `None`), `FieldKind`, `RangeNote`,
 `required`, `default`, `written`, `text`, `preview`, `FieldState`다.

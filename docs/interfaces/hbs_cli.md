@@ -262,7 +262,8 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 
 ### 6.4 시뮬레이터 띄우기 (OD-6, OD-18)
 
-- `hbs_rpc::connect_device`에 `LaunchSpec { executable: install.sim_host(), args, cwd: 실행 폴더, environment: Environment::ExplicitOnly(vec![]), termination: Termination::Cooperative }`와 `DevicePolicy`를 준다. 환경 변수를 넘기지 않는다. 띄운 것을 죽이지 않는다(I8, HB-1).
+- 시뮬레이터는 `hbs_link`의 `Link::launch`가 띄운다(`crates/hbs_link/src/session.rs`의 `launch_endpoint`). 그것이 `hbs_rpc::connect_device`에 `LaunchSpec { executable: install.sim_host(), args, cwd: 실행 폴더, environment: Environment::ExplicitOnly(vec![]), termination: Termination::SafeOnEof }`와 `DevicePolicy`를 준다. 환경 변수를 넘기지 않는다. 띄운 것을 죽이지 않는다(I8, HB-1). 시뮬레이터를 포함한 모든 접속점의 종료 정책은 [`hbs_link.md` 2절](hbs_link.md#2-띄우기와-허가)이 정한다.
+  - 1단계의 판은 `hbs_cli`가 `connect_device`를 직접 부르고 `termination: Termination::Cooperative`로 띄웠다. 뒤에 바뀜: 띄우는 자리가 `hbs_link`로 옮겨 가고 종료 정책이 `Termination::SafeOnEof`가 됐다(main `5e0d66c`).
 - `args`는 타입 파일마다(적재 순서) `--input type <다이제스트> <경로>`, 그다음 `--input dut <다이제스트> <경로>`, 모델이 있으면 `--input sim <다이제스트> <경로>`다. `<다이제스트>`는 `Digest::as_str()`(`sha256:`와 16진수 64자), `<경로>`는 `store_input`이 돌려준 입력 저장소의 경로다. 그래서 시뮬레이터는 호스트가 대조한 바이트를 읽는다. 인자의 문법은 계약 44의 호스트 부분(`hbs_sim.md`)이 정한다. 이 문서와 다르면 그쪽이 맞고 S1-15는 보고한다. S2-N16b부터 인자는 20.8절이다(단위 입력과 사슬의 파일마다의 `dut`).
 - 1단계와 S2-N16b 행 r1까지의 호스트의 `DevicePolicy::classify`는 받은 모든 메시지를 `Intake::Lossy`로 분류했다. 묶음 A에는 어댑터가 호스트에 보내는 메시지가 없다. 그런 메시지가 쏟아져도 응답과 안전 요청을 굶기지 못하게 한다(`hbs_rpc.md` "받는 쪽 분류"). 묶음 B를 받는 호스트(S2-N16b 행 r2부터, `src/intake.rs`의 `classify`)의 분류는 21.3절의 "받는 분류"다: `device.event`는 `Normal`, 그 밖은 모두 `Lossy`(`hbs_wire.md` 17.1절의 칸).
 - 띄우기 오류는 `fault` `launch_failed`다(자세한 것 `{kind: launch, text: <hbs_rpc 오류의 글>}`). `connect_device`의 future가 `limits.sim_reply` 안에 끝나지 않아도 `fault` `launch_failed`이고 자세한 것은 `{kind: deadline}`이다(5절). 그 연결을 더 기다리지 않고, 띄운 것을 죽이지 않는다. 두 경우 모두 그 뒤 꼬리를 쓰고 14번으로 간다.

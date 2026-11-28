@@ -11,8 +11,9 @@ T054에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작
 
 | 표면 | 역할 |
 |---|---|
-| `UiAppearance` | 창별 모드, OS 밝기, 두 글꼴 크기. `new` 또는 `defaults`로 만든 entity |
-| `UiStyle` | 한 번의 그리기에 쓰는 `Theme`와 `UiMetrics`의 값 묶음 |
+| `UiAppearance` | 창별 언어, 모드, OS 밝기, 두 글꼴 크기. `new` 또는 `defaults`로 만든 entity. 언어는 처음에 `UiLanguage::default()`(`English`)이고 `set_language`로 바꾼다 |
+| `UiStyle` | 한 번의 그리기에 쓰는 창의 언어(`language`), `Theme`, `UiMetrics`의 값 묶음 |
+| `UiLanguage`, `UiPhrase`, `ui_format!` | 창의 표시 언어(`English`, `Korean`)와 그 함수 `label`, `select`, `labels`, 두 언어의 고정 문구, 언어로 형식 문자열을 고르는 매크로(「7단계 · 두 언어의 고정 문구와 그린 글 (S7-LANG2)」) |
 | `ThemeMode`, `Theme`, `Token`, `OptionalToken` | system/light/dark, One 한 쌍, 빠짐없는 색 값과 없는 값의 구분 |
 | `FontSize`, `UiMetrics`, `FONT_FAMILY` | 범위가 검증된 크기와 rem 치수·글꼴 |
 | `Icon` | 원본 SVG 20개. 색은 `Token`을 받아 칠함 |
@@ -34,7 +35,8 @@ T054에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작
 | `fixtures`(기능 `fixtures`) | 계약 46. 손으로 만든 시험 값. 크레이트의 `tests\`에서만 부른다(46.21) |
 
 창마다 `cx.new(|cx| UiAppearance::defaults(window, cx))`로 모양 객체를 만든다.
-`set_mode`와 `set_fonts`는 즉시 알리고 앱 창의 그리기를 갱신한다. 열려 있는 툴팁과
+`set_mode`, `set_fonts`, `set_language`는 즉시 알리고 앱 창의 그리기를 갱신한다(`set_language`는 같은 언어면
+아무것도 하지 않는다). 열려 있는 툴팁과
 상태가 있는 부품도 객체를 관찰한다. OS 밝기는 `observe_window_appearance`를 통해
 알림을 받는다. 타이머로 확인하지 않는다. `System`은 현재 OS 밝기를 해석하고,
 `Light`와 `Dark`는 OS 밝기와 무관하다. 설정 파일의 파싱·저장은 호출자의 책임이다.
@@ -2964,6 +2966,8 @@ impl DocumentEditor {
 
 중단점·옮겨짐·위치 잃음·현재 위치는 각각 ●·◈·○·▶ 모양과 테마 토큰을 갖는다. 약한 대비에서도 모양을 구분한다. 띠는 최대 4096개 표본의 공유 스냅샷이다. 값 없음은 끊김으로 표시하고 양쪽을 잇지 않는다. 비유한 실수는 오류다.
 
+뒤에 바뀜: 여백 표시 `GutterMark`는 여섯이다. `Pending`(`…`)과 `Unavailable`(`×`)이 더 있고, 둘의 토큰은 `Unresolved`와 같은 `Token::Hint`다. 원문 뷰(`hbs_view_source`의 `src/gutter.rs`)와 실행 패널(`hbs_view_run`의 `src/breakpoints.rs`)이 작업 공간의 `BreakpointTarget::Pending`을 `Pending`에, `BreakpointTarget::Cleanup`과 `BreakpointTarget::Unavailable`을 `Unavailable`에 놓는다. 여섯 모양이 서로 다른 것은 `src/debug_display.rs`의 단위 시험이 본다(main `26af609`).
+
 ### 표시한 글의 프레임 기록
 
 TextFrame은 뷰가 그리는 상태 글을 받아 같은 문자열을 표시 요소와 paint 기록에 쓴다. 뷰가 새 프레임을 만들면 기록도 새로 시작하며, 칠할 면적이 있는 요소만 기록한다. 대화의 사용량과 검토의 선택한 조각 메모를 머리 없는 창에서 대조한다.
@@ -2975,6 +2979,18 @@ Picker::activate_index는 현재 목록 안의 활성 가능한 행을 강조한
 키트가 그리는 고정 문구는 모두 영어와 한국어의 짝이고, 창의 언어(`UiStyle::language`)로 고른다. 언어가 바뀌면 열린 부품(찾기 막대, 자리 문구, 열린 툴팁, 콤보 상자와 고르기 목록의 상태 줄)이 다시 열지 않아도 바뀐다(UI-14, ACC-7.5).
 
 ```rust
+pub enum UiLanguage { English, Korean }  // #[default] English. + Copy, Default, Eq
+impl UiLanguage {
+    pub const fn labels(self) -> fn(&'static str, &'static str) -> &'static str; // 그 언어의 반을 고르는 함수
+    pub fn select<T>(self, english: T, korean: T) -> T;                         // 두 값에서 그 언어의 것
+    pub const fn label(self, english: &'static str, korean: &'static str) -> &'static str; // 빈 낱말은 assert! 실패
+}
+pub struct UiStyle { pub language: UiLanguage, pub theme: Theme, pub metrics: UiMetrics }  // Clone, Copy, Debug뿐
+impl UiAppearance {
+    pub fn set_language(&mut self, language: UiLanguage, cx: &mut Context<Self>); // 같은 언어면 아무것도 하지 않는다
+}
+// #[macro_export]: 언어로 두 형식 문자열 가운데 하나를 고르고 format!에 인자를 그대로 준다
+macro_rules! ui_format { ($language:expr, $en:literal, $ko:literal $(, $arg:expr)* $(,)?) => { … } }
 pub struct UiPhrase { pub english: &'static str, pub korean: &'static str }  // + Copy, Eq, Hash
 impl UiPhrase {
     pub const fn new(english: &'static str, korean: &'static str) -> Self; // 빈 낱말은 컴파일 오류
@@ -2992,6 +3008,7 @@ pub const COMBOBOX_NO_CANDIDATES: UiPhrase;  // "No candidates" / "후보 없음
 pub const MENU_EMPTY: UiPhrase;              // "No items" / "항목 없음"
 ```
 
+- **창의 언어.** `UiLanguage`는 창의 표시 언어이고 `UiAppearance`가 쥔다. 그리기는 `UiStyle::language`로 읽는다. 문구는 사용자 값을 끼우기 전에 고른다: 파일 이름이나 장비의 응답이 라벨과 맞아떨어질 수 없다(`src/appearance.rs`의 문서 주석). `ui_format!`은 두 형식 문자열을 컴파일 때 검사하고, 끼우는 인자는 원래 바이트 그대로다.
 - **그린 글의 선택자.** 키트가 그리는 고정 문구, 툴팁의 글, 글 단추(아이콘만 있는 단추는 빼고), 비어 있는 입력 칸의 자리 문구, 고르기 목록의 행과 이유는 `text_selector(글)`을 디버그 선택자로 단다. 창 없는 시험은 `debug_bounds`로 그 글이 마지막 프레임에 그려졌는지 읽는다. 상태 표(`StatusLabel`)는 지금처럼 `status:{아이콘}:{글}`이다. 탭은 `tab:{라벨}`, 탭의 닫기 표시는 `tab-close:{라벨}`을 단다.
 - **오류 글.** 키트의 오류(`InputError`, `EditorError`, `ModalError`, `TabItemError`, `PickerError`, 표와 트리의 오류)는 `message_in(언어)`(또는 `text_in`)로 두 언어를 준다. 받는 쪽은 오류를 그대로 받아 창의 언어로 쓴다. 한국어를 고르던 이들의 `Display`(그래서 `std::error::Error`도)와 `debug_display::manual_outcome(word)`를 지웠다(S7-LANG4): 기본 언어는 없고 부르는 쪽이 `manual_outcome_in(언어, word)`처럼 창의 언어를 준다. 트리의 걸린 행이 그리는 결함의 글도 창의 언어다. 견본 창(`examples/gallery`)은 제품 화면이 아니고 자기 글이 한국어라 `PAGE_LANGUAGE`(한국어)를 이름 붙여 준다.
 - **고정 어휘.** 키트는 `hbs_schema`를 모른다. 키트의 낱말 가운데 `ux.md` 3절에 든 것(`낡음`, `저장 안 됨`, `쓸 수 없음(이유)`의 틀)이 선언된 짝과 같은지는 `hbstudio`의 시험이 본다.

@@ -40,7 +40,7 @@
 |---|---|---|---|---|---|
 | 3 | 위젯 키트와 테마 | `hbs_ui` | [hbs_ui.md](../interfaces/hbs_ui.md) | 동결(피벗 전에 병합한 표면). 보장은 4.3절 | 셸, 모든 뷰 |
 | 4 | 셸과 패널 등록 | `hbs_shell` | [hbs_shell.md](../interfaces/hbs_shell.md) | 동결(피벗 전에 병합한 표면). 보장은 4.4절 | 모든 뷰, 실행 파일 |
-| 10 | 프로세스, 줄 단위 JSON-RPC, stdio MCP 클라이언트 | `hbs_rpc` | [hbs_rpc.md](../interfaces/hbs_rpc.md) | 동결(피벗 전에 병합한 표면). 보장은 4.10절. 계약 20과 29a가 넓혔고 3단계의 31(단위 33a의 kick 칸 포함)이 넓힌다 | 엔진 호스트, 어댑터 런타임, 에이전트 백엔드, 지식 통로 |
+| 10 | 프로세스, 줄 단위 JSON-RPC, stdio MCP 클라이언트 | `hbs_rpc` | [hbs_rpc.md](../interfaces/hbs_rpc.md) | 동결(피벗 전에 병합한 표면). 보장은 4.10절. 계약 20과 29a가 넓혔고 3단계의 31(단위 33a의 kick 칸 포함)이 넓힌다 | 일반 의존으로 쓰는 여덟: 엔진 호스트(`hbs_cli`, `hbs_link`), 엔진 클라이언트(`hbs_engine_client`), 시뮬레이터 호스트(`hbs_simhost`), 어댑터 런타임(`hbs_adapter`), 에이전트 백엔드(`hbs_agent`), 지식 통로(`hbs_knowledge_mcp`), AI 조작 통로(`hbs_control_mcp`) |
 
 세 계약은 아래의 새 계약(20, 28, 29a, 31과 33a, 46, 48, 55)으로 넓어진다. 넓히는 꾸러미는 같은 문서를 고친다.
 

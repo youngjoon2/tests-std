@@ -32,7 +32,7 @@
 | 모델 | `hbs_station` | 엔진 세션, 장비, 무장, 모니터, 수동 조작 |
 | 모델 | `hbs_runs` | 실행 제어, 결과, 디버그 연결 |
 | 모델 | `hbs_assist` | 대화, 제안 검토 |
-| UI | `hbs_ui` | 위젯 키트와 테마. 추가: 문서 편집기 위젯, picker, 표, 트리, 토글, 단위 칸, 모달, 팝오버, 진행 표시, 띠 그래프, 폼 배치 |
+| UI | `hbs_ui` | 위젯 키트와 테마. 추가: 문서 편집기 위젯(`editor::DocumentEditor`), picker(`Picker`), 표(`Table`), 트리(`Tree`), 토글(`Toggle`), 모달(`Modal`), 메뉴(`Menu`), 콤보 상자(`ComboBox`), 띠 그래프(`debug_display::StripChart`) |
 | UI | `hbs_shell` | 창, dock, 패널 등록, 키맵. 추가: 문서 탭, 명령 팔레트, 배치 저장 |
 | UI | `hbs_view_source`, `_steps`, `_diagram`, `_explorer`, `_command`, `_problems`, `_settings`, `_bench`, `_dut`, `_packs`, `_monitor`, `_run`, `_results`, `_conversation`, `_review`, `_welcome` | 패널 하나에 하나 |
 | 실행 파일 | `hbstudio` | 조립만 |
