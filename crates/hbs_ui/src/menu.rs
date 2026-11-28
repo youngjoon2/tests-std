@@ -408,7 +408,6 @@ impl Render for Menu {
                 .border(px(metrics.line()))
                 .border_color(theme.color(Token::Border))
                 .bg(theme.color(Token::ElevatedSurfaceBackground))
-                .rounded(px(metrics.radius()))
                 .font_family(FONT_FAMILY)
                 .text_size(px(metrics.ui_font_size()))
                 .text_color(theme.color(Token::Text))

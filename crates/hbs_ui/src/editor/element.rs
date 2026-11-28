@@ -1110,7 +1110,6 @@ fn bar_button(
         .h(px(metrics.button_height()))
         .min_w(px(metrics.button_height()))
         .px(px(metrics.space()))
-        .rounded(px(metrics.radius()))
         .bg(theme.color(if !enabled {
             Token::GhostDisabled
         } else if selected {

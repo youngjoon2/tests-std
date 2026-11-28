@@ -2,7 +2,8 @@
 //! states, on and off, and the name of what it turns on. The state is the switch's shape, not
 //! only its colours: the knob stands at the track's start and is hollow while off, and stands at
 //! its end and is filled while on [출발점: Zed's public documents do not show its toggle's
-//! shape, `zed-reference.md` 2.9 (다)].
+//! shape, `zed-reference.md` 2.9 (다)]. The track and the knob are square boxes, as every box of
+//! the kit (ADR 0046).
 //
 // The focus, key and pointer handling uses the public GPUI element API from
 // https://github.com/zed-industries/zed, e8bc16acee5ae1937600d571d441c4b5d7b0d288,
@@ -77,11 +78,11 @@ impl Toggle {
     }
 }
 
-/// The switch of a toggle and of a tree row that carries one (`hbs_ui.md` 46.18): a track of
-/// two rem by one rem with a knob of half a rem inside it, the knob at the start and hollow
-/// while off, at the end and filled while on. `inert` draws it disabled; the shape keeps the
-/// state then too. The track carries [`toggle_selector`] for `label`; the caller gives the knob's
-/// selector.
+/// The switch of a toggle and of a tree row that carries one (`hbs_ui.md` 46.18): a square
+/// track of two rem by one rem with a square knob of half a rem inside it, the knob at the start
+/// and hollow (its border only) while off, at the end and filled while on. `inert` draws it
+/// disabled; the shape keeps the state then too. The track carries [`toggle_selector`] for
+/// `label`; the caller gives the knob's selector.
 pub(crate) fn switch(on: bool, inert: bool, label: &str, knob: String, style: UiStyle) -> Div {
     let metrics = style.metrics;
     let theme = style.theme;
@@ -102,16 +103,15 @@ pub(crate) fn switch(on: bool, inert: bool, label: &str, knob: String, style: Ui
     } else {
         (Token::ElementBackground, Token::Border, Token::TextMuted)
     };
-    // The knob is a circle: its radius, a quarter rem, is half its side.
-    let mut dot = div()
+    // The knob is a square of half a rem: its border alone while off, filled while on.
+    let mut knob_box = div()
         .debug_selector(move || knob)
         .flex_shrink_0()
         .size(px(metrics.icon_size() - 2.0 * metrics.space()))
-        .rounded(px(metrics.radius()))
         .border(px(metrics.line()))
         .border_color(theme.color(mark));
     if on {
-        dot = dot.bg(theme.color(mark));
+        knob_box = knob_box.bg(theme.color(mark));
     }
     let selector = toggle_selector(on, label);
     let track = div()
@@ -122,14 +122,13 @@ pub(crate) fn switch(on: bool, inert: bool, label: &str, knob: String, style: Ui
         .w(px(metrics.button_height()))
         .h(px(metrics.icon_size()))
         .px(px(metrics.space()))
-        .rounded(px(metrics.radius()))
         .border(px(metrics.line()))
         .border_color(theme.color(border))
         .bg(theme.color(track));
     if on {
-        track.justify_end().child(dot)
+        track.justify_end().child(knob_box)
     } else {
-        track.justify_start().child(dot)
+        track.justify_start().child(knob_box)
     }
 }
 
@@ -162,7 +161,6 @@ impl RenderOnce for Toggle {
             .h(px(metrics.button_height()))
             .px(px(metrics.padding()))
             .gap(px(metrics.space()))
-            .rounded(px(metrics.radius()))
             .border(px(metrics.line()))
             .border_color(theme.color(Token::BorderTransparent))
             .bg(theme.color(Token::GhostBackground))

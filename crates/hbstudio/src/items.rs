@@ -86,7 +86,6 @@ impl Render for StatusItemView {
             .items_center()
             .h_full()
             .gap(px(metrics.space()))
-            .rounded(px(metrics.radius()))
             .border(px(metrics.line()))
             .border_color(theme.color(Token::BorderTransparent));
         if self.lines.is_empty() {

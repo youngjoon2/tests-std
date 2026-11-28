@@ -13,6 +13,7 @@
 //! - one module per part: `editor`, `picker`, `table`, `tree`, `modal`, `tabs`, and for
 //!   contract 28 `decorations` and `completion`. A wave package writes only its own part
 //!   modules. Package AIC-TGL adds `toggle` (and the tree's `switches`).
+//! - `corners`: the square corners of every part's boxes (package UI-CORNER, ADR 0046).
 
 // Assertions and harness setup may panic in test code (LN-3).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -22,6 +23,8 @@ compile_error!("the hbs_ui tests use hbs_ui::fixtures: run cargo with --all-feat
 
 #[cfg(feature = "fixtures")]
 mod completion;
+#[cfg(feature = "fixtures")]
+mod corners;
 #[cfg(feature = "fixtures")]
 mod decorations;
 #[cfg(feature = "fixtures")]
