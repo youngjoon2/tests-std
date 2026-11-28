@@ -1298,3 +1298,15 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | DOC-ALIGN 남은 것 8(`StepsFrame::layer`를 보는 시험 없음), 9(코드 주석 다섯) | 후속 후보(경미) | 뒤 |
 | DOC-HAND 요청 3: DR-2와 설계 11장 규칙 2의 "gpui는 모델과 UI에만"이 `hbstudio`(exe, gpui)와 엇갈려 읽힘 | 후속 후보(경미, 설계 글). 표와 `AGENTS.md` 규칙 2의 괄호가 사실을 적었다 | 뒤 |
 | DOC-HAND 요청 5: `one_language.rs` 예외 표의 이유 글이 실제 값(`InputLimitExceeded`)과 다름, 그 영어 `Display`가 작업공간의 문제 글에 들어감 | 후속 후보(경미). 판정 9절의 `WireError` 보류와 함께 | 뒤 |
+
+### 소유자 답 2026-11-29: L1 라이선스, L2 창의 바깥 모서리, L3 앱 실행 폴더
+
+소유자의 말: "1. L1 라이선스: 너가 제안해줘. 2. L2 창의 바깥 모서리: 너가 제안해줘. 3. 제안해준대로 만들어줘". 주도 세션이 선택지와 권장을 내고 소유자가 골랐다: L1 "MIT OR Apache-2.0(권장)", L2 "각지게(권장)". L3은 주도 세션의 제안(두 셸의 스크립트 하나)대로.
+
+| 항목 | 판정 | 꾸러미 |
+|---|---|---|
+| L3 앱 실행 폴더 | `ops\build-app.ps1`과 `ops\build-app.cmd`, 출력 `target\app\`, 배치가 코드와 어긋나면 gate가 잡음 | APP-DIR |
+| L2 WIN-CORNER 보고(eeb5ace5) | 창을 여는 한 곳 `app_window::open`(제품 코드의 `open_window`는 그곳뿐, 소스 훑기 시험), DWM 속성 33=1의 값 시험, 시험 플랫폼의 창은 묻지 않음, `unsafe` 하나와 안전 주석, 실패는 ADR 0049의 이름 붙은 예외, 버전 확인 없음(이유 받음), `Cargo.lock`은 두 줄. main 사본 핵심 gate PASS. 받는다(main 076b1d2). ADR 색인 줄은 주도 세션(678e8cb). 소유자 확인 J16 | - |
+| WIN-CORNER 요청 2: 코드 지도 `app.md`의 `hbstudio` 절이 낡음 | 받는다 | LIC(목표 7) |
+| WIN-CORNER의 남은 것: 다른 크레이트에 제품 창이 생기면 훑기가 못 봄 | 후속 후보(경미). 지금 그런 창은 없다 | 뒤 |
+| L1 라이선스 | 저장소 전체 MIT OR Apache-2.0, 제품 팩 std도(판 올림), 템플릿은 MIT 그대로, 크레이트 매니페스트는 그대로 | LIC(APP-DIR 뒤: README와 이어받기 안내가 겹침) |
