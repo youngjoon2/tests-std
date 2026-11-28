@@ -11,7 +11,7 @@
       <stop offset="1" stop-color="#36cf86"/>
     </linearGradient>
   </defs>
-  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#hbs-logo-ground)"/>
-  <path d="M22 104 H106" stroke="#2c3a52" stroke-width="3" stroke-linecap="round"/>
-  <path d="M22 80 H38 V46 H58 V80 H70 L82 92 L106 60" fill="none" stroke="url(#hbs-logo-signal)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="4" y="4" width="120" height="120" fill="url(#hbs-logo-ground)"/>
+  <path d="M22 104 H106" stroke="#2c3a52" stroke-width="3" stroke-linecap="butt"/>
+  <path d="M22 80 H38 V46 H58 V80 H70 L82 92 L106 60" fill="none" stroke="url(#hbs-logo-signal)" stroke-width="9" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="4"/>
 </svg>
