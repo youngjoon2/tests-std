@@ -34,3 +34,7 @@
 ## 보고
 
 `D:\hbstudio-wt\coord\packages\DOC-TIDY2\report.md`
+
+## 추가 (띄운 뒤에 더함, 2026-11-28)
+
+8. **D5와 ADR 0046.** 소유자 지시로 상자의 모서리는 각지다(ADR 0046, 꾸러미 UI-CORNER가 main에 넣는 중). 설계 0장(`00-conclusion-and-decisions.md`)의 D5 행과 설계 목차(`docs/design/README.md`)의 「확정된 소유자 결정」 D5에, 모서리만은 ADR 0046이 정한다는 사실을 덧붙인다(D3·O7과 같은 꼴: 원래 글은 지우지 않음). ADR 0046 파일은 이 꾸러미의 기준에 아직 없을 수 있다. 링크를 걸면 경로는 `../adr/0046-square-corners.md`이고, 이 꾸러미의 링크 확인에서 그 하나는 없는 것으로 보고에 적는다.
