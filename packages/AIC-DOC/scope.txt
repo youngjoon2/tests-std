@@ -1,0 +1,9 @@
+# AIC-DOC: the manual's AI operations and the doc alignments the AIC packages handed over (docs only)
+base 45b9cc562e7c37c4165a8a054a6bd141cd11ac27
+path docs/manual/README.md
+path docs/spec/ux.md
+path docs/interfaces/hbs_view_results.md
+path docs/interfaces/hbs_runs.md
+path docs/interfaces/hbs_view_review.md
+path docs/interfaces/hbs_view_conversation.md
+path docs/interfaces/hbs_control_mcp.md
