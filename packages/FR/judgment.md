@@ -1310,3 +1310,7 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | WIN-CORNER 요청 2: 코드 지도 `app.md`의 `hbstudio` 절이 낡음 | 받는다 | LIC(목표 7) |
 | WIN-CORNER의 남은 것: 다른 크레이트에 제품 창이 생기면 훑기가 못 봄 | 후속 후보(경미). 지금 그런 창은 없다 | 뒤 |
 | L1 라이선스 | 저장소 전체 MIT OR Apache-2.0, 제품 팩 std도(판 올림), 템플릿은 MIT 그대로, 크레이트 매니페스트는 그대로 | LIC(APP-DIR 뒤: README와 이어받기 안내가 겹침) |
+| L3 APP-DIR 보고(f8dd53e2) | `ops\build-app.ps1`·`.cmd`(env 확인, `tools\cargo.ps1`·`.cmd build --release --locked`에 `-p`와 `--bin`, 실행 파일 여섯과 `packs\`·`templates\`를 `target\app\`에, 빌드가 먼저이고 지우기는 그 폴더 안뿐, junction을 따라가지 않음), 자체 시험 `build-app-*` 열다섯이 코드의 자리 줄에서 이름을 읽어 배치와 견줌(변이 셋 확인), 두 셸의 같은 결과, 실제 release 빌드와 그 폴더의 `hbs.exe` 시뮬레이션 실행 둘. 디버거 드라이버와 `conformance\`를 넣지 않은 이유 받음. main 사본 핵심 gate PASS. 받는다(main b4e9237). 소유자 확인 M9 | - |
+| APP-DIR 사고: 변이 시험의 상대 경로가 1분쯤 main 트리의 `inputs.rs` 한 줄을 바꿨다가 되돌림 | 주도 세션이 확인했다: main 트리 깨끗함, 그 파일의 줄이 맞음, 20eff48 뒤의 어느 커밋도 그 줄을 담지 않음. 다음 지시부터 "절대 경로로, 자기 worktree 밖을 고치지 않음"을 띄우는 글에 넣었다 | - |
+| APP-DIR 요청 1: 배치 검사가 gate 자체 시험에만 있음(크레이트만 고치는 꾸러미가 이름을 바꾸면 자체 시험을 돌릴 때에야 드러남) | 후속 후보(경미, 도구). 주도 세션은 도구를 고친 병합 뒤와 단계 끝에 자체 시험을 돌린다 | 뒤 |
+| APP-DIR 요청 2·3: 이어받기 안내의 닫힘 커밋, 실물 창의 소유자 확인 | 받는다. 안내는 LIC(목표 7), 확인은 M9 | LIC |
