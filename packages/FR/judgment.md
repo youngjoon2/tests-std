@@ -1130,3 +1130,12 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | 수정 회차(7d6f13ec, blocked, gate PASS) | F1~F13, C1·C3·C4 코드 모두 고침. 주도 세션이 차이를 읽음: F3은 `Launch::advance`가 실행 대상을 정하는 자리에서 그 조작의 대상(`OperationStart::bench`)과 다르면 시작하지 않고 `쓸 수 없음(대상 · …)`. 벤치 시작은 `start_bench_card`뿐이고 그것을 부르는 곳은 사람이 무장 대화상자에서 무장한 뒤(`armed_start`)와 벤치 실행 확인의 [시작] 뒤다. 디버그 시작의 늦은 길은 `authorized_target`이 바뀌면 실패. 시험 `bench::a_simulation_operation_never_starts_on_the_bench`(고침을 끄면 실패). 받는다. 재검토 없음(ADR 0026) | - |
 | 수정 회차 요청 1: 시험을 두지 못한 것(F5의 `bench_connect`·`bench_close`·`bench_discover` 실패 끝, C3의 연결 검토 취소, F2의 `halt`·`unreadable`, 닿는 입력이 없는 F5(a)·F13·F11(b)) | 코드는 받는다. 닿는 입력이 있는 넷(F5의 벤치 실패 끝, C3, `halt`, `unreadable`)의 시험은 AIC-F의 수용 기준에 더한다. 닿는 입력이 없는 셋은 근거로 받는다 | AIC-F |
 | 수정 회차 요청 2와 새 낱말 | 문서 꾸러미 | AIC-DOC |
+
+### AIC-F (2026-11-28)
+
+| 항목 | 판정 | 꾸러미 |
+|---|---|---|
+| 보고(164a8f6e, blocked, gate PASS) | 열둘 가운데 여섯을 화면의 같은 값으로 닫음(`get_state`의 `documents_outside`, `get_run`의 판정 철자와 `halt`, `list_tests`의 줄, `get_diagnostics`, `get_plan`, `export_record`, `replay_plan`). AIC-P가 시험하지 못한 길에서 결함 둘을 찾아 고침(`bench_connect`가 누르자마자 끝남, `bench_discover`가 세션 전에 끝남). 남은 시험(기준 4·5) 대부분. 막은 여섯은 화면에 그 값이 없음. 수정 회차 1(`fix.md`) | AIC-F 수정 회차 1 |
+| 요청 1: 막은 여섯 | `get_record`: 테스트 id는 CSV 내보내기의 읽기를 공개, 증거는 결과 보기의 행 글(두 언어). `list_profiles`: 사슬 읽기를 다시 내보내 `extends`. `list_benches`: 장비의 `name`, `driver`만(`type` 뺌). `list_packs`: `levels` 뺌. `bench_preflight`: 패널 행 가운데 Warning·Error 아이콘인 행. `set_breakpoint`: `state` 대신 `stops_at`(지우면 `null`). 계약 59 3절을 바꾼다 | AIC-F 수정 회차 1 |
+| 요청 2: `Halt::line`의 `null`, `TestEntry::tags`의 `{"unknown"}` | 받는다 | - |
+| 요청 3: `set_breakpoint`·`replay_plan`의 판단이 사람의 명령과 다름 | 사람의 명령의 판단을 그 문서에 적용한다(같은 이유) | AIC-F 수정 회차 1 |

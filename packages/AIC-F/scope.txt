@@ -1,4 +1,4 @@
-# AIC-F: the remaining facts of the AI operations (contract change: public surfaces only), and the same-path tests AIC-P left (G)
+# AIC-F: the remaining facts of the AI operations (contract change: public surfaces only), and the same-path tests AIC-P left (G). Fix round 1: hbs_record test ids, bench panel rows
 base 15fa57cefa07f8f553ca7e6a281b5473931fae32
 path crates/hbstudio/src/**
 path crates/hbstudio/tests/**
@@ -10,6 +10,9 @@ path crates/hbs_station/src/**
 path crates/hbs_station/tests/**
 path crates/hbs_plan/src/**
 path crates/hbs_plan/tests/**
+path crates/hbs_record/src/**
+path crates/hbs_view_bench/src/**
+path crates/hbs_view_bench/tests/**
 path crates/hbs_wire/src/operate.rs
 path crates/hbs_wire/src/operate/**
 path crates/hbs_wire/tests/operate/**
@@ -23,6 +26,8 @@ path docs/interfaces/hbs_station.md
 path docs/interfaces/hbs_plan.md
 path docs/interfaces/hbs_wire.md
 path docs/interfaces/hbs_assist.md
+path docs/interfaces/hbs_record.md
+path docs/interfaces/hbs_view_bench.md
 crate hbs_control_mcp
 crate hbs_assist
 crate hbstudio
