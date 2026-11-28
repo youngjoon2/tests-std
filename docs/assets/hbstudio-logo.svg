@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="hbs-logo-title">
+  <title id="hbs-logo-title">hbstudio</title>
+  <defs>
+    <linearGradient id="hbs-logo-ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1e2a3d"/>
+      <stop offset="1" stop-color="#121a27"/>
+    </linearGradient>
+    <linearGradient id="hbs-logo-signal" gradientUnits="userSpaceOnUse" x1="22" y1="0" x2="106" y2="0">
+      <stop offset="0" stop-color="#4c9dff"/>
+      <stop offset="0.55" stop-color="#4c9dff"/>
+      <stop offset="1" stop-color="#36cf86"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#hbs-logo-ground)"/>
+  <path d="M22 104 H106" stroke="#2c3a52" stroke-width="3" stroke-linecap="round"/>
+  <path d="M22 80 H38 V46 H58 V80 H70 L82 92 L106 60" fill="none" stroke="url(#hbs-logo-signal)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
