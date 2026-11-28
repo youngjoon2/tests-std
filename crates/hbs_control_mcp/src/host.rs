@@ -8,6 +8,11 @@
 //! fails gets its error reply and the pipe is closed; so is a later line that is not one of the
 //! contract's messages (6.4), without a reply (the contract writes none for the channel). The
 //! pipe has one instance and is not offered again: once its client has gone, the channel is over.
+//!
+//! A reply waits while the server does not read the pipe. The app ends such a wait by closing
+//! the channel from another thread with a [`Closer`] (contract 59, 10: the close that does not
+//! take the channel), and writes its last answer before the close with
+//! [`Channel::reply_without_waiting`], which does not wait at all.
 
 mod descriptor;
 mod random;
@@ -49,6 +54,14 @@ const PIPE_MODE: NAMED_PIPE_MODE = NAMED_PIPE_MODE(
 pub struct Channel {
     shared: Arc<Shared>,
     reader: Option<JoinHandle<()>>,
+}
+
+/// Closes a channel without taking it ([`Channel::closer`]): from any thread, while the owner
+/// may be in a [`Channel::reply`] that waits for the server, and without waiting itself. Every
+/// copy closes the same channel; a closer that outlives its channel closes nothing more.
+#[derive(Clone)]
+pub struct Closer {
+    shared: Arc<Shared>,
 }
 
 /// What the app reads from the channel, in the order it arrived.
@@ -115,6 +128,8 @@ impl Channel {
             secret: random::hex(SECRET_HEX_LEN).map_err(io)?,
         };
         let pipe = make_pipe(&ticket.pipe).map_err(io)?;
+        let at_once = Event::new().map_err(io)?;
+        at_once.set().map_err(io)?;
         let shared = Arc::new(Shared {
             state: Mutex::new(State::default()),
             room: Condvar::new(),
@@ -123,6 +138,7 @@ impl Channel {
                 done: Event::new().map_err(io)?,
             }),
             stop: Event::new().map_err(io)?,
+            at_once,
         });
         let reading = Arc::clone(&shared);
         let secret = ticket.secret.clone();
@@ -151,20 +167,57 @@ impl Channel {
     /// Answers the request `request` with `outcome` (6.4). Returns once the line is written to
     /// the pipe. When the server's end has gone (the server ended) the line is not written and
     /// the error is `Ended(Closed)`, also before the events have come to that end; a write that
-    /// fails otherwise is `Io`.
+    /// fails otherwise is `Io`. A [`Closer`] that closes the channel while the line waits for
+    /// the server ends the wait: the line is not written whole and the error is `Ended(Closed)`.
     pub fn reply(&self, request: &RequestId, outcome: &Outcome) -> Result<(), ChannelError> {
         if let Some(end) = lock(&self.shared.state).end.clone() {
             return Err(ChannelError::Ended(end));
         }
         let line = encode_outcome(request, outcome).map_err(ChannelError::Unwritable)?;
         self.shared
-            .write_line(&line)
+            .write_line(&line, &self.shared.stop)
             .map_err(|unwritten| match unwritten {
                 Unwritten::Ended(end) => ChannelError::Ended(end),
                 Unwritten::Failed(text) => ChannelError::Io(text),
-                // Only `close` stops a write, and it takes the channel.
+                // The app closed the channel (a closer, or `close`) while the line waited.
                 Unwritten::Stopped => ChannelError::Ended(ChannelEnd::Closed),
             })
+    }
+
+    /// Answers as [`Channel::reply`] does, without waiting for the server: the line is written
+    /// when the pipe takes it whole at once. When it does not (the server does not read and the
+    /// pipe has no room for the line), the line is not written whole and the channel closes as
+    /// a [`Closer`] closes it: the error is `Ended(Closed)`. The app's last answer before it
+    /// closes the channel (contract 59, 5: the conversation's close). Lines are written one at
+    /// a time: a [`Channel::reply`] of another thread that waits for the server is waited for
+    /// (a closer ends that wait).
+    pub fn reply_without_waiting(
+        &self,
+        request: &RequestId,
+        outcome: &Outcome,
+    ) -> Result<(), ChannelError> {
+        if let Some(end) = lock(&self.shared.state).end.clone() {
+            return Err(ChannelError::Ended(end));
+        }
+        let line = encode_outcome(request, outcome).map_err(ChannelError::Unwritable)?;
+        match self.shared.write_line(&line, &self.shared.at_once) {
+            Ok(()) => Ok(()),
+            Err(Unwritten::Ended(end)) => Err(ChannelError::Ended(end)),
+            Err(Unwritten::Failed(text)) => Err(ChannelError::Io(text)),
+            // A line not taken whole may be in the pipe in part: the channel cannot go on.
+            Err(Unwritten::Stopped) => {
+                self.shared.close_now()?;
+                Err(ChannelError::Ended(ChannelEnd::Closed))
+            }
+        }
+    }
+
+    /// A [`Closer`] of this channel: it closes the channel without taking it, so that a reply
+    /// that waits for the server can be ended while the owner is in it.
+    pub fn closer(&self) -> Closer {
+        Closer {
+            shared: Arc::clone(&self.shared),
+        }
     }
 
     /// Closes the pipe; the server's next read ends.
@@ -196,6 +249,20 @@ impl Drop for Channel {
         // A channel dropped without `close` is closed the same way; there is no one to tell
         // when that fails.
         let _ = self.shut();
+    }
+}
+
+impl Closer {
+    /// Closes the channel at once (contract 59, 10): a reply that waits for the server returns
+    /// `Ended(Closed)` with its line not written whole, and every reply after the close writes
+    /// no line and is `Ended(Closed)`; the events end with `Ended(Closed)` after those that had
+    /// come; the reader stops and closes the pipe. It does not wait for the reader (the
+    /// channel's `close` or drop joins it). A channel closed already, by a closer, `close`, drop
+    /// or its own end, stays as it is: the first end stays. `Io` when the reader and a waiting
+    /// write could not be told to stop (the system's text); the replies and the events are
+    /// closed all the same.
+    pub fn close(&self) -> Result<(), ChannelError> {
+        self.shared.close_now()
     }
 }
 
@@ -231,8 +298,10 @@ struct Shared {
     room: Condvar,
     /// The pipe for writing (one line at a time) and for closing.
     writer: Mutex<Writer>,
-    /// Set by `close`: ends the reader's waits.
+    /// Set by `close` and the closer: ends the reader's waits and a reply's wait.
     stop: Event,
+    /// Set from the start: the wait of an answer that does not wait for the server.
+    at_once: Event,
 }
 
 struct Writer {
@@ -252,7 +321,8 @@ enum Unwritten {
     Ended(ChannelEnd),
     /// The write failed for another cause: the system's text.
     Failed(String),
-    /// `close` stopped the write.
+    /// The write's wait ended before the line was written whole: the app closed the channel,
+    /// or the line was not to wait.
     Stopped,
 }
 
@@ -260,12 +330,25 @@ enum Unwritten {
 struct State {
     events: VecDeque<ChannelEvent>,
     waker: Option<Waker>,
-    /// Set when the channel ended; the `Ended` event may still wait in `events`.
+    /// Set when the channel ended; the `Ended` event may still wait in `events`. No line is
+    /// written after it.
     end: Option<ChannelEnd>,
     /// The end given to the model as `Ended`; later polls give it as the error.
     delivered: Option<ChannelEnd>,
-    /// Set by `close`: the reader stops waiting for room.
+    /// Set by `close` and the closer: the reader stops waiting for room.
     stopping: bool,
+}
+
+/// Ends the events with `end` once: the first end stays. The last event goes in even when the
+/// queue is full: it is the only one that follows. Gives the waker to wake when this was the
+/// first end.
+fn end_events(state: &mut State, end: ChannelEnd) -> Option<Waker> {
+    if state.end.is_some() {
+        return None;
+    }
+    state.end = Some(end.clone());
+    state.events.push_back(ChannelEvent::Ended(end));
+    state.waker.take()
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -309,30 +392,54 @@ impl Shared {
         true
     }
 
-    /// Ends the events with `end` and closes the pipe, once: the first end stays.
+    /// Ends the events with `end` (the first end stays) and closes the pipe. Called by the
+    /// reader when it ends and by `close` once the reader has ended: nothing else uses the
+    /// pipe's handle then.
     fn finish(&self, end: ChannelEnd) {
-        let first = {
+        let (first, waker) = {
             let mut state = lock(&self.state);
-            if state.end.is_some() {
-                return;
-            }
-            state.end = Some(end.clone());
-            // The last event goes in even when the queue is full: it is the only one that
-            // follows.
-            state.events.push_back(ChannelEvent::Ended(end.clone()));
-            state.waker.take()
+            let waker = end_events(&mut state, end);
+            (state.end.clone(), waker)
         };
-        // A reply that is writing finishes its line first; the pipe closes after it.
-        lock(&self.writer).pipe = PipeState::Closed(end);
-        if let Some(waker) = first {
+        // A reply that is writing finishes its line first (or its wait ends with the stop);
+        // the pipe closes after it.
+        if let Some(first) = first {
+            lock(&self.writer).pipe = PipeState::Closed(first);
+        }
+        if let Some(waker) = waker {
             waker.wake();
         }
     }
 
-    /// Writes one line and its LF. A write that meets the other end gone is the channel's end
-    /// (`Closed`), as a read that meets it is ([`is_pipe_end`]).
-    fn write_line(&self, line: &str) -> Result<(), Unwritten> {
+    /// The closer's close: ends the events with `Closed` (the first end stays), so that no
+    /// line is written after it; then tells the reader to stop, which also ends a write that
+    /// waits on `stop`. The reader closes the pipe when it has stopped. Takes no lock that a
+    /// write holds while it waits.
+    fn close_now(&self) -> Result<(), ChannelError> {
+        let waker = {
+            let mut state = lock(&self.state);
+            state.stopping = true;
+            end_events(&mut state, ChannelEnd::Closed)
+        };
+        self.room.notify_all();
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+        self.stop
+            .set()
+            .map_err(|error| ChannelError::Io(error.to_string()))
+    }
+
+    /// Writes one line and its LF. The write waits for the server until `wait` is set: the
+    /// channel's `stop` for a reply, `at_once` (set from the start) for an answer that does not
+    /// wait. A channel that has ended writes nothing. A write that meets the other end gone is
+    /// the channel's end (`Closed`), as a read that meets it is ([`is_pipe_end`]).
+    fn write_line(&self, line: &str, wait: &Event) -> Result<(), Unwritten> {
         let writer = lock(&self.writer);
+        // Checked under the writer's lock: a close that came before this write is seen.
+        if let Some(end) = lock(&self.state).end.clone() {
+            return Err(Unwritten::Ended(end));
+        }
         let pipe = match &writer.pipe {
             PipeState::Open(pipe) => raw(pipe),
             PipeState::Closed(end) => return Err(Unwritten::Ended(end.clone())),
@@ -340,7 +447,7 @@ impl Shared {
         let mut bytes = Vec::with_capacity(line.len() + 1);
         bytes.extend_from_slice(line.as_bytes());
         bytes.push(b'\n');
-        match pipe::write_all(pipe, &bytes, &writer.done, &self.stop) {
+        match pipe::write_all(pipe, &bytes, &writer.done, wait) {
             Ok(Done::Completed(())) => Ok(()),
             Ok(Done::Stopped) => Err(Unwritten::Stopped),
             Err(error) if is_pipe_end(&error) => Err(Unwritten::Ended(ChannelEnd::Closed)),
@@ -363,14 +470,13 @@ fn raw(pipe: &OwnedHandle) -> HANDLE {
 }
 
 /// The reader thread: waits for the client, checks the first message, then passes the
-/// messages on until the channel ends. The pipe is closed when it ends.
+/// messages on until the channel ends. The pipe is closed when it ends; a reader that `close`
+/// or a closer stopped ends the channel as closed by the app.
 fn read_channel(shared: &Shared, secret: &str) {
-    if let Some(end) = run(shared, secret) {
-        shared.finish(end);
-    }
+    shared.finish(run(shared, secret).unwrap_or(ChannelEnd::Closed));
 }
 
-/// How the channel ended, or `None` when `close` stopped it.
+/// How the channel ended, or `None` when `close` or a closer stopped it.
 fn run(shared: &Shared, secret: &str) -> Option<ChannelEnd> {
     let io = |error: io::Error| Some(ChannelEnd::Io(error.to_string()));
     let pipe = shared.reading_handle()?;
@@ -419,7 +525,7 @@ fn run(shared: &Shared, secret: &str) -> Option<ChannelEnd> {
 
 enum First {
     Greeted,
-    /// The channel is over (`None`: stopped by `close`).
+    /// The channel is over (`None`: stopped by `close` or a closer).
     Ended(Option<ChannelEnd>),
 }
 
@@ -455,7 +561,7 @@ fn first_message(shared: &Shared, lines: &mut Lines, pipe: HANDLE, secret: &str)
         Ok(reply) => reply,
         Err(error) => return First::Ended(Some(ChannelEnd::Io(error.to_string()))),
     };
-    match shared.write_line(&reply) {
+    match shared.write_line(&reply, &shared.stop) {
         Ok(()) => {}
         // The guest left before it read the answer: the channel ends as at the pipe's end.
         Err(Unwritten::Ended(end)) => return First::Ended(Some(end)),
@@ -477,7 +583,7 @@ fn first_message(shared: &Shared, lines: &mut Lines, pipe: HANDLE, secret: &str)
 /// answer of an id the codec read is always written (the codec writes what it read).
 fn refuse(shared: &Shared, id: Option<&RequestId>, fault: &ChannelFault) -> First {
     if let Ok(line) = encode_channel_fault(id, fault) {
-        let _ = shared.write_line(&line);
+        let _ = shared.write_line(&line, &shared.stop);
     }
     First::Ended(Some(match fault {
         ChannelFault::TicketRefused => ChannelEnd::TicketRefused,
@@ -647,6 +753,73 @@ mod tests {
             Ok(ChannelEvent::Ended(ChannelEnd::Closed))
         );
         channel.close().unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    /// No line after the close (contract 59, 10, AIC-CLOSE): a channel whose events have ended
+    /// writes nothing even while its pipe is still open. The test takes the closer's first step
+    /// only (the events end with `Closed`; the reader is not told to stop, so it keeps the pipe
+    /// open and nothing races the writes): a reply, an answer that does not wait, and the write
+    /// beneath them (the reader's own) are `Ended(Closed)`. The guest, which reads nothing until
+    /// the channel's `close`, then reads the pipe's end and no byte. Catches a write that asks
+    /// only whether the pipe is open, which the closer's close would let through until the
+    /// reader has closed the pipe.
+    #[test]
+    fn a_channel_whose_events_ended_writes_nothing_while_its_pipe_is_open() {
+        if supervise(
+            "host::tests::a_channel_whose_events_ended_writes_nothing_while_its_pipe_is_open",
+            LIMITS,
+        ) == Role::Supervisor
+        {
+            return;
+        }
+        let (mut channel, ticket) = Channel::open().unwrap_or_else(|error| panic!("{error}"));
+        let mut guest = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&ticket.pipe)
+            .unwrap_or_else(|error| panic!("{}: {error}", ticket.pipe));
+        let hand = Ticket::decode(TICKET).unwrap_or_else(|error| panic!("{error}"));
+        let greeting = look("p> ")[0].replace(&hand.secret, &ticket.secret);
+        guest
+            .write_all(format!("{greeting}\n").as_bytes())
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(
+            String::from_utf8_lossy(&read_line(&mut guest)),
+            look("p< ")[0]
+        );
+        assert!(matches!(
+            block_on(channel.next_event()),
+            Ok(ChannelEvent::Connected { .. })
+        ));
+        let waker = end_events(&mut lock(&channel.shared.state), ChannelEnd::Closed);
+        assert!(waker.is_none(), "no future waited");
+        let answer = Outcome::Refused {
+            card: 1,
+            by: Refusal::Person,
+        };
+        let op2 = RequestId("op:2".to_owned());
+        assert_eq!(
+            channel.reply(&op2, &answer),
+            Err(ChannelError::Ended(ChannelEnd::Closed))
+        );
+        assert_eq!(
+            channel.reply_without_waiting(&op2, &answer),
+            Err(ChannelError::Ended(ChannelEnd::Closed))
+        );
+        assert!(matches!(
+            channel.shared.write_line("{}", &channel.shared.at_once),
+            Err(Unwritten::Ended(ChannelEnd::Closed))
+        ));
+        assert!(
+            channel.shared.reading_handle().is_some(),
+            "the pipe is still open"
+        );
+        channel.close().unwrap_or_else(|error| panic!("{error}"));
+        let mut rest = Vec::new();
+        guest
+            .read_to_end(&mut rest)
+            .unwrap_or_else(|error| panic!("{error}"));
+        assert!(rest.is_empty(), "{} bytes after the end", rest.len());
     }
 
     /// A pipe another program made first under the name (with room for more instances and its

@@ -3,7 +3,8 @@
 //! greeting with the channel's own secret) and reads the `p<` lines the channel and the model
 //! write. The card logic against every reference is the unit test `operate::tests`; this test
 //! sees the way between the pipe and the model: the greeting and its three refusals, a look
-//! operation, one at a time on the pipe, and a long answer and the close behind it.
+//! operation, one at a time on the pipe, and the close that does not wait for a long answer the
+//! server does not read (AIC-CLOSE).
 
 // Assertions and harness setup may panic in test code (LN-3).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -237,16 +238,20 @@ async fn a_second_request_while_one_waits_is_busy_on_the_pipe(cx: &mut TestAppCo
     assert_eq!(guest.read(), answers[2]);
 }
 
-/// The model's answers are written by the channel's task, off the foreground: an answer longer
-/// than the pipe's buffer is taken by `finish_operation` while nothing reads the pipe, the
-/// conversation's close is taken right after it, and the line reaches the server whole once it
-/// reads, before the app closes the pipe. Catches an answer dropped, cut or written after the
-/// close, and a close that comes before the answers asked before it.
+/// AC 4 of AIC-CLOSE (contract 59, 5 and 10): the conversation's close does not wait for the
+/// server. The model's answer is written by the channel's task off the foreground; an answer
+/// longer than the pipe's buffer is being written (the guest takes its first byte, so the write
+/// has begun, and reads no more: the rest does not fit the buffer). The person closes the
+/// conversation: `closing` returns on the foreground while that answer waits, the channel is
+/// `Ended(Closed)`, and the pipe's end comes to the guest, which has neither closed its end nor
+/// read on, without the answer's whole line. Catches a close that waits for the server to read
+/// (the pipe stays open), one that blocks the foreground, and an answer written whole after the
+/// close.
 #[gpui::test]
-async fn a_long_answer_is_written_whole_before_the_close(cx: &mut TestAppContext) {
+async fn a_long_answer_the_server_does_not_read_ends_with_the_close(cx: &mut TestAppContext) {
     let (model, _launched, ticket) = opened(cx).await;
     let guest = greeted(cx, &model, &ticket).await;
-    let Guest { mut reader, writer } = guest;
+    let Guest { reader, writer } = guest;
     let mut writer = writer;
     model.update(cx, |m, cx| m.begin_prompt("long".into(), cx).unwrap());
     writer
@@ -264,25 +269,46 @@ async fn a_long_answer_is_written_whole_before_the_close(cx: &mut TestAppContext
     model.update(cx, |m, cx| {
         m.card_available(1, cx).unwrap();
         m.finish_operation(1, answer, cx).unwrap();
-        m.closing(cx);
     });
+    // The channel's task hands the answer to its thread, which writes it. The guest's reads
+    // that wait for the app run on a thread the test awaits: what does not come fails the test
+    // at the scheduler's limit for a parked test.
+    cx.run_until_parked();
+    assert!(reader.buffer().is_empty());
+    let mut file = reader.into_inner();
+    let (mut file, first) = off_thread(move || {
+        let mut first = [0_u8; 1];
+        file.read_exact(&mut first).unwrap();
+        (file, first[0])
+    })
+    .await;
+    assert_eq!(first, long.as_bytes()[0]);
+    model.update(cx, |m, cx| m.closing(cx));
     assert!(matches!(
         model.read_with(cx, |m, _| m.operations().channel.clone()),
         ChannelState::Ended(ChannelEnd::Closed)
     ));
-    let server = std::thread::spawn(move || {
-        let mut line = String::new();
-        reader.read_line(&mut line).unwrap();
+    let rest = off_thread(move || {
         let mut rest = Vec::new();
-        reader.read_to_end(&mut rest).ok();
-        (line, rest)
-    });
-    cx.run_until_parked();
-    let (line, rest) = server.join().unwrap();
-    assert_eq!(line.trim_end_matches('\n'), expected);
+        file.read_to_end(&mut rest).unwrap();
+        rest
+    })
+    .await;
     assert!(
-        rest.is_empty(),
-        "nothing after the answer: the app closed the pipe"
+        !rest.contains(&b'\n'),
+        "a whole line after the close ({} bytes)",
+        rest.len()
     );
     drop(writer);
+}
+
+/// Runs `read` (a read of the pipe that waits for the app) on a thread of its own and awaits
+/// what it gives.
+async fn off_thread<T: Send + 'static>(read: impl FnOnce() -> T + Send + 'static) -> T {
+    let (done, read_out) = futures::channel::oneshot::channel();
+    std::thread::spawn(move || {
+        // The test has gone when no one awaits the read.
+        let _ = done.send(read());
+    });
+    read_out.await.unwrap()
 }

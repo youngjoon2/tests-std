@@ -164,6 +164,15 @@ impl Peer {
 
     /// Bytes waiting to be read on the pipe (none in `pending` either).
     pub fn waiting(&self) -> usize {
+        let available = self
+            .available()
+            .unwrap_or_else(|error| panic!("PeekNamedPipe: {error}"));
+        self.pending.len() + available
+    }
+
+    /// The bytes the pipe holds for this end (`PeekNamedPipe`); the system's error once the
+    /// other end has closed it.
+    fn available(&self) -> windows::core::Result<usize> {
         let mut available = 0_u32;
         // SAFETY: a live pipe handle; only the count is written.
         unsafe {
@@ -175,9 +184,38 @@ impl Peer {
                 Some(&mut available),
                 None,
             )
+        }?;
+        Ok(available as usize)
+    }
+
+    /// Waits until the other end has written bytes, without taking any of them: a read of no
+    /// bytes returns once bytes wait (or the pipe has ended). Whether bytes wait.
+    pub fn await_bytes(&mut self) -> bool {
+        if !self.pending.is_empty() {
+            return true;
         }
-        .unwrap_or_else(|error| panic!("PeekNamedPipe: {error}"));
-        self.pending.len() + available as usize
+        if let Err(error) = self.file.read(&mut []) {
+            panic!("waiting on the pipe failed: {error}");
+        }
+        self.available().is_ok_and(|available| available > 0)
+    }
+
+    /// The bytes left up to the pipe's end (those of a line read in part first).
+    pub fn read_rest(&mut self) -> Vec<u8> {
+        let mut rest = std::mem::take(&mut self.pending);
+        loop {
+            let mut chunk = [0_u8; 64 * 1024];
+            match self.file.read(&mut chunk) {
+                Ok(0) => return rest,
+                Ok(count) => rest.extend_from_slice(&chunk[..count]),
+                Err(error)
+                    if error.raw_os_error() == i32::try_from(ERROR_PIPE_NOT_CONNECTED.0).ok() =>
+                {
+                    return rest;
+                }
+                Err(error) => panic!("reading the pipe failed: {error}"),
+            }
+        }
     }
 
     pub fn handle(&self) -> HANDLE {

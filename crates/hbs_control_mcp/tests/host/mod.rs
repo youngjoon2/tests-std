@@ -494,6 +494,179 @@ fn a_reply_before_any_guest_is_the_systems_failure() {
     channel.close().unwrap_or_else(|error| panic!("{error}"));
 }
 
+/// A channel whose guest has greeted (the reference's greeting with the channel's secret) and
+/// read the answer, and its `Connected` event taken.
+fn greeted() -> (Channel, Peer) {
+    let (mut channel, ticket) = open();
+    let mut peer = guest(&ticket);
+    peer.write_line(with_secret(lines(LOOK, "p> ")[0], &ticket).as_bytes());
+    assert_read(&mut peer, lines(LOOK, "p< ")[0]);
+    assert!(matches!(
+        next(&mut channel),
+        Ok(ChannelEvent::Connected { .. })
+    ));
+    (channel, peer)
+}
+
+/// The reference's answer to the look (`look.operate`, `op:2`).
+fn look_answer() -> (RequestId, Outcome) {
+    match decode_reply_line(lines(LOOK, "p< ")[1].as_bytes()) {
+        Ok(ChannelReply::Answered { id, outcome }) => (id, outcome),
+        other => panic!("look: the answer is not an answer: {other:?}"),
+    }
+}
+
+/// AC 1 and 2 (contract 59, 10: the close that does not take the channel). The guest has greeted
+/// and reads no more. A reply longer than the pipe's buffer begins: the guest sees bytes wait
+/// (a read of no bytes, which takes none), so the reply's write has begun, and it cannot end
+/// while the guest does not read. A closer closes the channel from this thread while the reply
+/// is in it: the reply returns `Ended(Closed)` and the events end with `Ended(Closed)`. The
+/// guest's end stays open until then, so the reply was ended by the app's close and not by the
+/// pipe's end; the guest then reads the pipe's end (the closer closed it, before the owner's
+/// `close`) without a whole line. Catches a close that waits for the reply (the case's limit
+/// ends the test), a reply that only the pipe's end ends, a reply that says `Io` for the close,
+/// events that go on after it, and a cut line that reads as a whole one.
+#[test]
+fn a_closer_ends_a_reply_the_guest_does_not_read() {
+    if supervise(
+        "host::a_closer_ends_a_reply_the_guest_does_not_read",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let (mut channel, mut peer) = greeted();
+    let closer = channel.closer();
+    let long = long_result();
+    let replied = std::thread::scope(|scope| {
+        let writing = scope.spawn(|| channel.reply(&RequestId("op:2".to_owned()), &long));
+        assert!(peer.await_bytes(), "the long answer is not written");
+        closer.close().unwrap_or_else(|error| panic!("{error}"));
+        writing.join()
+    });
+    assert_eq!(
+        replied.ok(),
+        Some(Err(ChannelError::Ended(ChannelEnd::Closed)))
+    );
+    assert_eq!(
+        next(&mut channel),
+        Ok(ChannelEvent::Ended(ChannelEnd::Closed))
+    );
+    assert_eq!(
+        next(&mut channel),
+        Err(ChannelError::Ended(ChannelEnd::Closed))
+    );
+    let rest = peer.read_rest();
+    assert!(
+        !rest.contains(&b'\n'),
+        "a whole line after the close ({} bytes)",
+        rest.len()
+    );
+    drop(peer);
+    channel.close().unwrap_or_else(|error| panic!("{error}"));
+}
+
+/// AC 3: after a closer's close a reply and an answer that does not wait write no line and are
+/// `Ended(Closed)`; the events end with one `Ended(Closed)`; a second close (another copy of the
+/// closer), the channel's `close` and a closer after that are the first close and give no error;
+/// the guest reads the pipe's end without a line before the owner's `close`. A channel no guest
+/// has joined is closed by a closer the same way, and dropping it after the close is closing it
+/// once. The closer goes to other threads (`Send`, `Sync`). Catches a second `Ended`, a close
+/// that fails the second time or after `close`, and a pipe the closer leaves open (the guest's
+/// read would not end before the owner's `close`). That nothing is written after the close even
+/// while the pipe is still open is the source test
+/// `host::tests::a_channel_whose_events_ended_writes_nothing_while_its_pipe_is_open`: here the
+/// reader may close the pipe before the reply comes.
+#[test]
+fn a_closed_channel_writes_no_reply_and_closes_once() {
+    if supervise(
+        "host::a_closed_channel_writes_no_reply_and_closes_once",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    fn goes_to_threads<T: Send + Sync + 'static>(_: &T) {}
+    let (mut channel, mut peer) = greeted();
+    let closer = channel.closer();
+    goes_to_threads(&closer);
+    closer.close().unwrap_or_else(|error| panic!("{error}"));
+    closer
+        .clone()
+        .close()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let (id, outcome) = look_answer();
+    assert_eq!(
+        channel.reply(&id, &outcome),
+        Err(ChannelError::Ended(ChannelEnd::Closed))
+    );
+    assert_eq!(
+        channel.reply_without_waiting(&id, &outcome),
+        Err(ChannelError::Ended(ChannelEnd::Closed))
+    );
+    assert_eq!(
+        next(&mut channel),
+        Ok(ChannelEvent::Ended(ChannelEnd::Closed))
+    );
+    assert_eq!(
+        next(&mut channel),
+        Err(ChannelError::Ended(ChannelEnd::Closed))
+    );
+    assert_eq!(peer.read_line(), None, "a line after the close");
+    channel.close().unwrap_or_else(|error| panic!("{error}"));
+    closer.close().unwrap_or_else(|error| panic!("{error}"));
+
+    let (mut channel, _ticket) = open();
+    let closer = channel.closer();
+    closer.close().unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        next(&mut channel),
+        Ok(ChannelEvent::Ended(ChannelEnd::Closed))
+    );
+    drop(channel);
+    closer.close().unwrap_or_else(|error| panic!("{error}"));
+}
+
+/// An answer that does not wait (contract 59, 10: the app's last answer before its close) is
+/// written whole when the pipe takes it at once: the guest, which reads nothing yet, finds it
+/// later, and the channel goes on. One longer than the pipe's buffer is not waited for: it
+/// returns `Ended(Closed)` while the guest still reads nothing, the channel's events end with
+/// `Ended(Closed)`, and the guest reads the first answer, no other whole line, and the pipe's
+/// end. Catches an answer that waits for the server (the case's limit ends the test), one that
+/// is not written though the pipe has room, and a channel that goes on after a cut line.
+#[test]
+fn an_answer_that_does_not_wait_is_written_only_when_the_pipe_takes_it() {
+    if supervise(
+        "host::an_answer_that_does_not_wait_is_written_only_when_the_pipe_takes_it",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let (mut channel, mut peer) = greeted();
+    let (id, outcome) = look_answer();
+    channel
+        .reply_without_waiting(&id, &outcome)
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        channel.reply_without_waiting(&RequestId("op:3".to_owned()), &long_result()),
+        Err(ChannelError::Ended(ChannelEnd::Closed))
+    );
+    assert_eq!(
+        next(&mut channel),
+        Ok(ChannelEvent::Ended(ChannelEnd::Closed))
+    );
+    assert_read(&mut peer, lines(LOOK, "p< ")[1]);
+    let rest = peer.read_rest();
+    assert!(
+        !rest.contains(&b'\n'),
+        "a whole line after the first answer ({} bytes)",
+        rest.len()
+    );
+    drop(peer);
+    channel.close().unwrap_or_else(|error| panic!("{error}"));
+}
+
 /// An outcome the codec does not write is refused and nothing goes on the pipe; the channel
 /// goes on. Catches a reply that writes a card 0 or ends the channel for the caller's mistake.
 #[test]

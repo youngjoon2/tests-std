@@ -26,6 +26,9 @@ enum Ending {
     Assembly,
     /// The model's refusal or withdrawal, answered on the channel.
     Model,
+    /// The model's refusal at the conversation's close: answered as the channel's last line,
+    /// which goes with the close (`Command::Close`).
+    Closing,
     /// The model's, when the channel has ended: there is no one to answer.
     Unanswered,
 }
@@ -204,7 +207,11 @@ impl Assist {
         let state = match refusal {
             Some(by) => {
                 let outcome = Outcome::Refused { card: number, by };
-                self.send(number, id, outcome.clone());
+                self.send(Command::Reply {
+                    card: number,
+                    id,
+                    outcome: outcome.clone(),
+                });
                 CardState::Ended(Arc::new(outcome))
             }
             None => {
@@ -504,8 +511,11 @@ impl Assist {
     }
 
     /// The conversation ends (5): its card that has not ended is refused
-    /// `conversation_closed` and answered, then the channel is closed and the allowed list is
-    /// forgotten. The cards stay until the conversation is cleared.
+    /// `conversation_closed` and answered with the channel's last line, then the channel is
+    /// closed and the allowed list is forgotten. The close does not wait for the server: the
+    /// channel's task writes that answer only when it writes no other and the pipe takes it at
+    /// once, and ends an answer that waits (`link`). The cards stay until the conversation is
+    /// cleared.
     pub(crate) fn close_operations(&mut self, cx: &mut Context<Self>) {
         if let Some(index) = self.open_index() {
             let number = self.operating.cards[index].number;
@@ -515,7 +525,7 @@ impl Assist {
                     card: number,
                     by: Refusal::ConversationClosed,
                 },
-                Ending::Model,
+                Ending::Closing,
                 cx,
             );
         }
@@ -540,8 +550,8 @@ impl Assist {
         self.set_review(review, cx);
     }
 
-    /// Drops the link: the task writes the answers it has and then closes the channel. True when
-    /// there was one.
+    /// Drops the link: the task closes the channel without waiting for the server (an answer
+    /// that waits ends, `link`). True when there was one.
     fn close_link(&mut self) -> bool {
         self.operating.link.take().is_some()
     }
@@ -568,9 +578,10 @@ impl Assist {
         cx.emit(event);
     }
 
-    /// Ends the card at `index` with `outcome` and answers its request (`Ending::Unanswered`:
-    /// the channel has ended, there is no one to answer). A card the assembly held is also an
-    /// `OperateEvent::Ended` when the model ends it (not when the assembly does).
+    /// Ends the card at `index` with `outcome` and answers its request (`Ending::Closing`: as
+    /// the channel's last line; `Ending::Unanswered`: the channel has ended, there is no one to
+    /// answer). A card the assembly held is also an `OperateEvent::Ended` when the model ends it
+    /// (not when the assembly does).
     fn end_card(&mut self, index: usize, outcome: Outcome, by: Ending, cx: &mut Context<Self>) {
         let number = self.operating.cards[index].number;
         let told = by != Ending::Assembly && held(&self.operating.cards[index].state);
@@ -578,8 +589,18 @@ impl Assist {
         if let Some((open, id)) = self.operating.open.take() {
             if open != number {
                 self.operating.open = Some((open, id));
+            } else if by == Ending::Closing {
+                self.send(Command::Close {
+                    card: number,
+                    id,
+                    outcome,
+                });
             } else if by != Ending::Unanswered {
-                self.send(number, id, outcome);
+                self.send(Command::Reply {
+                    card: number,
+                    id,
+                    outcome,
+                });
             }
         }
         self.bound_cards();
@@ -591,7 +612,7 @@ impl Assist {
 
     /// Hands an answer to the channel's task. Without a channel (closed already) there is no one
     /// to answer.
-    fn send(&mut self, card: u64, id: RequestId, outcome: Outcome) {
+    fn send(&mut self, command: Command) {
         // An ended channel takes no answer: it is dropped (5).
         if matches!(self.operating.channel, ChannelState::Ended(_)) {
             return;
@@ -599,7 +620,7 @@ impl Assist {
         if let Some(link) = &self.operating.link {
             // The task has ended only when the channel's close failed or the model went: the
             // answer has no channel then.
-            let _ = link.unbounded_send(Command::Reply { card, id, outcome });
+            let _ = link.unbounded_send(command);
         }
     }
 
