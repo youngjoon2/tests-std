@@ -101,7 +101,8 @@ pub fn digest_std_raw() -> Digest {
 }
 
 /// `packs/std/types/supply.type.toml`: the supply type file of the std pack this build ships
-/// (std 0.7.0). It is the frozen file [`TEXT_STD_SUPPLY`] with five lines more (0.6.0,
+/// (std 0.7.1, whose revision changed the manifest's version and license only, so the file is
+/// the one of 0.7.0). It is the frozen file [`TEXT_STD_SUPPLY`] with five lines more (0.6.0,
 /// judgment D-26): the tables `[group.protection]` (`protects = "hardware"`) and
 /// `[group.watchdog]` (`protects = "watchdog"` and its `armed`), each right before the first
 /// table of its group; and with the current limit of its twin (0.7.0, FX-STD7, GEN-V-12): the

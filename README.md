@@ -17,7 +17,7 @@
   <img alt="UI: gpui" src="https://img.shields.io/badge/UI-gpui-5B5BD6?style=flat-square">
   <img alt="UI languages: English and Korean" src="https://img.shields.io/badge/UI-English%20%7C%20%ED%95%9C%EA%B5%AD%EC%96%B4-555555?style=flat-square">
   <img alt="Real hardware: not verified" src="https://img.shields.io/badge/real%20hardware-not%20verified-E67E22?style=flat-square">
-  <img alt="License: not decided" src="https://img.shields.io/badge/license-not%20decided-9E9E9E?style=flat-square">
+  <a href="#license"><img alt="License: MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-0366D6?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -316,7 +316,16 @@ The design comes first and is written down: [`docs/design/`](docs/design) is the
 
 ## License
 
-Not decided. The repository has no `LICENSE` file. The third-party material below keeps its own license.
+`MIT OR Apache-2.0`. hbstudio is licensed under either of
+
+- the Apache License, Version 2.0 ([`LICENSE-APACHE`](LICENSE-APACHE)), or
+- the MIT license ([`LICENSE-MIT`](LICENSE-MIT)),
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in this repository by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
+
+The third-party material below keeps its own license.
 
 ## Acknowledgements
 

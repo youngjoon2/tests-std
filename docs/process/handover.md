@@ -78,16 +78,17 @@ main `7e4c32e`(`7e4c32eb23e15645b1417bbe52b6c0e0c14ff222`) 기준이다. 이 저
 
 ### 3.1 소유자 확인(화면, 실제 프로그램)
 
-목록의 원천은 조율 가지 `coord`의 `packages/FR/owner-checks.md`(화면 A~M과 J10~J15, M-README, 실장비 R1~R8, 그 밖의 소유자 몫)와 수용 체크리스트의 "소유자 확인 필요"다. 주도 세션과 에이전트는 화면을 띄우거나 읽지 않는다([lead.md](lead.md) 12절).
+목록의 원천은 조율 가지 `coord`의 `packages/FR/owner-checks.md`(화면 A~M과 J10~J16, M-README, 실장비 R1~R8, 그 밖의 소유자 몫)와 수용 체크리스트의 "소유자 확인 필요"다. 주도 세션과 에이전트는 화면을 띄우거나 읽지 않는다([lead.md](lead.md) 12절).
 
 - 화면 확인표 1차·2차(ACC-2.9, ACC-3.14), 단계 화면 ACC-4.5, ACC-5.6, ACC-6.6
 - 실제 Python 실행(ACC-5.4)
 - 실제 에이전트의 로그인과 MCP 상속(ACC-6.1)
 - AI 조작의 실물 창(ACC-7.11)과 실제 에이전트 왕복(ACC-7.14)
 - cmd만 있는 PC의 `ops\setup.cmd apply`([setup.md](setup.md) 11절)
-- 앱 실행 폴더(`ops\build-app.ps1`, `ops\build-app.cmd`)에서 띄운 `target\app\hbstudio.exe`의 실물 창. 창 없이는 그 폴더의 `hbs.exe`로 시뮬레이션 실행과 팩 목록까지만 확인했다(꾸러미 APP-DIR)
+- 앱 실행 폴더(`ops\build-app.ps1`, `ops\build-app.cmd`)에서 띄운 `target\app\hbstudio.exe`의 실물 창. 창 없이는 그 폴더의 `hbs.exe`로 시뮬레이션 실행과 팩 목록까지만 확인했다(꾸러미 APP-DIR, main `b4e9237`)
 - GitHub에서 README가 그려지는 모양(M-README)
 - 각진 모서리와 토글 손잡이의 구분(J15)
+- 창의 바깥 모서리(J16, [ADR 0049](../adr/0049-square-window-corners.md)): Windows 11에서 주 창과 설정 창의 바깥 모서리가 각진지, 최대화했다가 복원한 뒤와 화면 가장자리에 붙였다가 뗀 뒤에도 그런지, Windows 10에서 두 창이 전과 같이 열리는지
 - 설명서 사진 다시 찍기(지금 사진은 둥근 모서리 때의 화면)
 
 ### 3.2 실장비
@@ -100,11 +101,11 @@ main `7e4c32e`(`7e4c32eb23e15645b1417bbe52b6c0e0c14ff222`) 기준이다. 이 저
 
 ### 3.3 소유자의 결정
 
-- 라이선스. 저장소에 `LICENSE`가 없다(뿌리 [README](../../README.ko.md#라이선스))
-- 앱 창의 바깥 모서리. Windows 11이 그리는 것이고, 각지게 할지 묻는다(판정 파일 「UI-CORNER」 요청 6)
+- 라이선스: 닫힘(꾸러미 LIC, [ADR 0048](../adr/0048-license-mit-or-apache-2.0.md)). 소유자의 답(2026-11-29)은 `MIT OR Apache-2.0`이고, 뿌리에 `LICENSE-MIT`와 `LICENSE-APACHE`가 있다(뿌리 [README](../../README.ko.md#라이선스))
+- 앱 창의 바깥 모서리: 닫힘(`076b1d2`, [ADR 0049](../adr/0049-square-window-corners.md)). 소유자의 답(2026-11-29)은 각지게이고, 실물 창은 위 3.1의 소유자 확인(J16)이다
 - O1 장비 목록([설계 15장](../design/15-owner-decisions.md))
 - 옛 CSV 명령의 대응표. 장비 팩 쪽 몫이다([ADR 0038](../adr/0038-csv-format-view-convert-import-export.md)의 5)
-- std 팩의 라이선스
+- std 팩의 라이선스: 닫힘(꾸러미 LIC, [ADR 0048](../adr/0048-license-mit-or-apache-2.0.md)). 제품 std 0.7.1의 `license`는 `MIT OR Apache-2.0`이다
 - OD-8 TRACE32 시점(권고 b)
 - gnu 툴체인 제거(이 PC의 기계 기본값, [setup.md](setup.md) 1절)
 - Codex 업데이트
@@ -127,7 +128,7 @@ main `7e4c32e`(`7e4c32eb23e15645b1417bbe52b6c0e0c14ff222`) 기준이다. 이 저
 | 대화 닫기 검토 F4: 감독기 없는 시험 | 열림 | 같은 파일의 `answers_taken_are_written_without_the_tasks_next_turn`이 시험 스레드에서 막히는 읽기를 쓴다. 이 크레이트의 dev 의존에 감독기가 없다 |
 | invoke 길의 소스 훑기(gate에 없음) | 열림 | `tools/policy/layers.json`의 `api` 규칙에 그 훑기가 없다. [설계 16장](../design/16-stages-3-to-7.md)과 [hbs_cli.md](../interfaces/hbs_cli.md)가 할 일로 적고, [quality-rules.md](../architecture/quality-rules.md)의 HB-11 확인 칸이 "그 훑기는 gate에 없다"고 적는다 |
 | 계약 34c의 개발 중 허용 글 | 열림 | [conformance.md](../interfaces/conformance.md)의 34c 절은 다이제스트가 맞는 허용 기록만 말한다. 코드는 개발 중 허용을 받는다(`crates/hbs_cli/src/packs/command_test.rs`의 `development_folder` 갈래). 그 갈래를 적는 곳은 [hbs_machine_store.md](../interfaces/hbs_machine_store.md)뿐이다 |
-| 소스 빌드로 앱 실행 폴더(곁의 `hbs.exe`, `hbs-sim.exe`, 드라이버, `packs`)를 만드는 길 | 닫힘(꾸러미 APP-DIR) | `ops\build-app.ps1`과 `ops\build-app.cmd`가 제품 실행 파일 여섯을 release로 짓고 worktree의 `target\app\`에 코드가 찾는 배치대로 꾸린다([실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절). 배치가 코드와 어긋나면 `tools/test-gate.ps1`의 `build-app-*`가 실패한다. 실물 창(`target\app\hbstudio.exe`)은 소유자 확인이다 |
+| 소스 빌드로 앱 실행 폴더(곁의 `hbs.exe`, `hbs-sim.exe`, 드라이버, `packs`)를 만드는 길 | 닫힘(`b4e9237`) | `ops\build-app.ps1`과 `ops\build-app.cmd`가 제품 실행 파일 여섯을 release로 짓고 worktree의 `target\app\`에 코드가 찾는 배치대로 꾸린다([실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절). 배치가 코드와 어긋나면 `tools/test-gate.ps1`의 `build-app-*`가 실패한다. 실물 창(`target\app\hbstudio.exe`)은 소유자 확인이다 |
 | `Install::templates`를 부르는 제품 코드가 없음 | 열림 | `crates/hbs_cli/src/install.rs`의 `templates()`를 부르는 것은 시험(`crates/hbs_cli/tests/surface/stage_three.rs`)뿐이다. 앱 실행 폴더는 그 자리에 `templates\`를 꾸리지만(설명서 「적합성과 템플릿」의 설치 폴더) 제품 코드는 읽지 않는다 |
 
 **전체 검토 뒤**

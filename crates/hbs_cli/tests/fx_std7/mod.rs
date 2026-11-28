@@ -114,8 +114,9 @@ fn spelled(read: &ReadEvent) -> String {
 /// the test passes; under a limit of 100 mA the current's read line holds the limit (`0.1 A`),
 /// so the test that expects the load fails, as by hand. The voltage at the limit is not made
 /// up: the twin answers no value, the read's outcome is unknown with the answer as received, and
-/// its line is an error (exit 2). The record's header names the std pack this build ships, 0.7.0
-/// with its hand-computed pack digest, verified as the product's. Catches the old answer: the
+/// its line is an error (exit 2). The record's header names the std pack this build ships, 0.7.1
+/// (package LIC: the supply file of 0.7.0, the license `MIT OR Apache-2.0`) with its
+/// hand-computed pack digest, verified as the product's. Catches the old answer: the
 /// std supply twin of 0.6.0, which reads whatever the model draws (`0.15 A` above the limit and
 /// `12 V`: every test passes, exit 0), and a voltage made up at the limit.
 #[test]
@@ -156,10 +157,10 @@ fn a_std_supply_at_its_current_limit_reads_the_limit_and_the_test_fails() {
     let [std] = std.as_slice() else {
         panic!("one std pack: {:?}", header.packs);
     };
-    assert_eq!(std.version, "0.7.0");
+    assert_eq!(std.version, "0.7.1");
     assert_eq!(
         std.digest.as_str(),
-        "sha256:0fce93037d0403fa2f7841f364c8eced2e959ab29f053cff26233bd87af5f8e7"
+        "sha256:4d08d5426d064f5d497cb3749b68f7192f614f799fcc9224b451243c317939e9"
     );
     assert_eq!(std.state, "product");
 

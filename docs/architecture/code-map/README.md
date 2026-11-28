@@ -39,6 +39,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다. 저장�
 | `AGENTS.md` | 구현·검토 에이전트의 규칙(역할 문서) | 주도 세션(보호 경로) | |
 | `CLAUDE.md` | 주도 세션이 처음 읽는 것 | 주도 세션(보호 경로) | [lead.md](../../process/lead.md) |
 | `README.md`, `README.ko.md` | 저장소 첫 화면(영어, 한국어) | 문서 꾸러미 | |
+| `LICENSE-MIT`, `LICENSE-APACHE` | 저장소의 라이선스 `MIT OR Apache-2.0`의 두 본문. 제3자 출처의 파일은 그 `NOTICE.md`의 라이선스다 | 소유자의 결정([ADR 0048](../../adr/0048-license-mit-or-apache-2.0.md)) | 뿌리 [README](../../../README.md#license)의 「License」 |
 | `target/`(커밋하지 않음) | 빌드 산출물과 모든 생성물: `target\debug\`, `target\release\`, 시험 폴더 `target\testkit\`, gate 자체 시험 `target\gate-selftest\`, `cargo.cmd`의 도우미 `target\hbs-tools\`, `setup.cmd`의 검사 파일 `target\hbs-setup\` | 아무도 커밋하지 않는다(git이 무시). 지우는 것은 `.\tools\cargo.ps1 clean` | [AGENTS.md](../../../AGENTS.md) 6절 |
 
 조율 가지 `coord`(보드, 꾸러미 폴더)는 제품 저장소의 트리 밖이다. 이 PC에서는 `D:\hbstudio-wt\coord`에 있다([setup.md](../../process/setup.md) 2절, [workflow.md](../../process/workflow.md) 2절).
@@ -76,7 +77,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다. 저장�
 | `hbs_driver_std` | 실행 파일 | 기술 파일 실행기 | `hbs-driver-std.exe` | [io.md](io.md#hbs_driver_std) | [hbs_driver_std.md](../../interfaces/hbs_driver_std.md) |
 | `hbs_driver_gdb` | 실행 파일 | GDB RSP 드라이버 | `hbs-driver-gdb.exe` | [io.md](io.md#hbs_driver_gdb) | [hbs_driver_gdb.md](../../interfaces/hbs_driver_gdb.md) |
 | `hbs_driver_t32` | 실행 파일 | TRACE32 드라이버 | `hbs-driver-t32.exe` | [io.md](io.md#hbs_driver_t32) | [hbs_driver_t32.md](../../interfaces/hbs_driver_t32.md) |
-| `hbstudio` | 실행 파일(gpui를 씀) | 조립만: 모델과 뷰를 묶고, 명령과 키를 등록하고, 창을 띄운다 | `hbstudio.exe`(견본 `studio_measure`) | [app.md](app.md#hbstudio) | [hbstudio.md](../../interfaces/hbstudio.md) |
+| `hbstudio` | 실행 파일(gpui를 씀) | 조립만: 모델과 뷰를 묶고, 명령과 키를 등록하고, 창을 띄운다(창을 여는 한 곳 `app_window::open`이 바깥 모서리를 각지게 묻는다, [ADR 0049](../../adr/0049-square-window-corners.md)) | `hbstudio.exe`(견본 `studio_measure`) | [app.md](app.md#hbstudio) | [hbstudio.md](../../interfaces/hbstudio.md) |
 | `hbs_workspace` | 모델 | 문서, 판, 선택, 파일 IO, 파생 계획, 레지스트리 공급, 설정 | | [app.md](app.md#hbs_workspace) | [hbs_workspace.md](../../interfaces/hbs_workspace.md) |
 | `hbs_station` | 모델 | 엔진 세션, 장비, 무장, 모니터, 수동 조작 | | [app.md](app.md#hbs_station) | [hbs_station.md](../../interfaces/hbs_station.md) |
 | `hbs_runs` | 모델 | 실행 제어, 결과, 디버그 연결 | | [app.md](app.md#hbs_runs) | [hbs_runs.md](../../interfaces/hbs_runs.md) |
@@ -295,7 +296,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다. 저장�
 
 ### 4.6 장비 타입과 동작(팩)
 
-- **손댈 자리.** 매니페스트 `packs/std/pack.toml`(`version`, `files`, `[[type]]`), 타입 파일 `packs/std/types/<타입>.type.toml`(동작, 읽기, 그룹, 안전 상태, 쌍둥이). 바이트가 바뀌면 함께 바뀌는 것: `crates/hbs_files/src/product.rs`의 `PRODUCT_PACK_TABLE`, 손 다이제스트 `fixtures/s7/csv/std.digests`, `crates/hbs_catalog/src/fixtures/std_pack.rs`, 그 다이제스트를 인용하는 기록과 대화록. 기술 파일은 `templates/*/*.driver.toml`과 `fixtures/s4/transport/templates.digests`, 적합성 벡터는 `conformance/<타입>@1.vectors`. 계약 [hbs_catalog.md](../../interfaces/hbs_catalog.md) 17절(개정의 선례 17.4~17.6). 지도: [io.md](io.md#packsstd)의 데이터 폴더, [pure.md](pure.md#hbs_catalog).
+- **손댈 자리.** 매니페스트 `packs/std/pack.toml`(`version`, `files`, `[[type]]`), 타입 파일 `packs/std/types/<타입>.type.toml`(동작, 읽기, 그룹, 안전 상태, 쌍둥이). 바이트가 바뀌면 함께 바뀌는 것: `crates/hbs_files/src/product.rs`의 `PRODUCT_PACK_TABLE`, 손 다이제스트 `fixtures/s7/csv/std.digests`, `crates/hbs_catalog/src/fixtures/std_pack.rs`, 그 다이제스트를 인용하는 기록과 대화록. 기술 파일은 `templates/*/*.driver.toml`과 `fixtures/s4/transport/templates.digests`, 적합성 벡터는 `conformance/<타입>@1.vectors`. 계약 [hbs_catalog.md](../../interfaces/hbs_catalog.md) 17절(개정의 선례 17.4~17.7. 매니페스트만 바꾼 개정은 17.7절의 0.7.1). 지도: [io.md](io.md#packsstd)의 데이터 폴더, [pure.md](pure.md#hbs_catalog).
 - **지킬 규칙.** I4, I11, I14, I15, DR-6(`api` 규칙 `twins-no-descriptor-parsing`), [fixtures/README.md](../../../fixtures/README.md)의 규칙(손으로 만들고 다이제스트는 독립 도구로 센다), FX-2, TS-7, 안전 규칙 `safe_verb_faults`·`release_faults`(`crates/hbs_catalog/src/rules.rs`). 제품 팩에 타입을 더하면 O1(타입 집합, [lead.md](../../process/lead.md) 13절)에 닿는다.
 - **꾸러미.** 계약 변경(데이터 폴더는 구현 꾸러미에게 읽기 전용이다). 드라이버나 `hbs_simhost`를 고치면 별도 검토.
 - **시험.** `hbs_catalog`, `hbs_files`, `hbs_sim`, `hbs_plan`에 `--all-features`. 쌍둥이면 `hbs_simhost`, 기술 파일이면 `hbs_bench`, `hbs_driver_std`, `hbs_link`, 그리고 `hbs_cli`, `hbs_workspace`. 핵심 gate는 바뀐 데이터 파일을 컴파일 때 읽는 크레이트를 스스로 고른다.

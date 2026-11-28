@@ -1,7 +1,7 @@
 id = "std"
-version = "0.7.0"
+version = "0.7.1"
 host_api = "^1"
-license = "LicenseRef-hbstudio"
+license = "MIT OR Apache-2.0"
 files = [
     "pack.toml",
     "csv-map.toml",

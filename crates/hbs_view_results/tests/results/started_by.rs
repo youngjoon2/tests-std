@@ -115,8 +115,8 @@ fn the_record_of_a_run_an_ai_operation_started_says_so_and_its_source_says_nothi
             "{lang:?}: {rows:#?}"
         );
         let pack = match lang {
-            hbs_ui::UiLanguage::Korean => "팩 · std 0.7.0 · 제품 자리(확인됨)",
-            _ => "Pack · std 0.7.0 · Product location (verified)",
+            hbs_ui::UiLanguage::Korean => "팩 · std 0.7.1 · 제품 자리(확인됨)",
+            _ => "Pack · std 0.7.1 · Product location (verified)",
         };
         assert_eq!(rows[at - 1], pack, "{lang:?}: {rows:#?}");
         assert_eq!(icon_of(&mut v, &view, &started), Icon::Info);
