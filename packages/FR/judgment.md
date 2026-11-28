@@ -1142,3 +1142,5 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | 수정 회차 1(b9b9b768, blocked, gate PASS) | G2·G3·G5·G6·G8 고침, G7 받음. G1·G4는 계약과 사실 타입만(조립이 짓는 글이 범위 밖 뷰 `hbs_view_results`, `hbs_view_packs`의 비공개 함수). 범위에서 두 뷰를 뺀 것은 주도 세션의 빠짐이다. 수정 회차 2(`fix.md`, 범위 넓힘) | AIC-F 수정 회차 2 |
 | 수정 회차 1 요청 2: `stops_at`의 `{"unavailable"}`(걸 수 없는 줄)과 `{"unknown"}`(확인 대기) | 받는다(7절의 꼴) | AIC-F 수정 회차 2 |
 | 수정 회차 1 요청 3: `bench_preflight`의 `kind`는 패널 행의 갈래 | 받는다(`connection`, `device`, `channel`) | AIC-F 수정 회차 2 |
+| 수정 회차 2(bc5a7594) | H1(`get_record`: 결과 보기의 증거 행 글을 같은 함수로 공개, CSV 내보내기의 테스트 id 읽기 공개), H2(`list_packs`: 팩 관리자의 상태 낱말과 문제 글을 같은 함수로 공개), H3·H4 받음. 트리에 `이 판에서 지을 수 없는 사실`이 없다. 열둘 모두 지음. 받는다 | - |
+| 남은 것: `wire-fields.txt`에 새 결과 멤버(`documents_outside`, `stops_at`) | 주도 세션이 병합 뒤 정책 파일을 조정한다(직접 커밋, 전체 gate) | 주도 세션 |
