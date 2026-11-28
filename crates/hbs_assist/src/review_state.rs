@@ -206,6 +206,8 @@ pub struct Remaining {
 /// plan before and after, the energizing and raised lines, unresolved lines), made by the
 /// assembly where it makes the review's (`Assist::assess_new_file`). Until then, and when the
 /// analysis is unavailable, it shows what a row without analysis shows and cannot be accepted.
+/// Once what that analysis read changes, the row is `낡음` until the assembly's next analysis
+/// comes (`Assist::new_file_stale`, package AIC-STALE).
 #[derive(Clone, Debug)]
 pub struct NewFileRow {
     /// The operation card that proposed it.
@@ -224,6 +226,10 @@ pub struct NewFileRow {
     /// Whether it needs the person's own confirmation (an energizing or raised line, any risk
     /// of the review) and so stays out of "모두 수락".
     pub individual: bool,
+    /// Whether the analysis it shows read other inputs than the current ones (`ux.md` 3: the
+    /// freshness word `낡음`): its notes are still that analysis's, but it cannot be accepted
+    /// and stays out of "모두 수락" until the next analysis comes.
+    pub stale: bool,
 }
 impl NewFileRow {
     /// A new proposal, before the analysis.
@@ -246,15 +252,18 @@ impl NewFileRow {
             notes: vec![refusal(&pending)].into(),
             selectable: false,
             individual: false,
+            stale: false,
         }
     }
     /// The row once the analysis `assessment` came: a refusal is its note and the row cannot be
-    /// accepted; each risk is a note and the row needs the person's own confirmation.
+    /// accepted; each risk is a note and the row needs the person's own confirmation. It is
+    /// current again.
     pub(crate) fn assessed(
         &mut self,
         assessment: Result<crate::proposal::Assessment, ReviewRefusal>,
     ) {
         self.analysed = true;
+        self.stale = false;
         let assessment = assessment.and_then(|a| {
             if a.unresolved.is_empty() {
                 Ok(a)
@@ -283,6 +292,30 @@ impl NewFileRow {
                 self.selectable = false;
             }
         }
+    }
+    /// The analysis it shows read other inputs than the current ones: it cannot be accepted
+    /// until the next one comes. False when it shows no analysis yet, or is stale already.
+    pub(crate) fn went_stale(&mut self) -> bool {
+        if !self.analysed || self.stale {
+            return false;
+        }
+        self.stale = true;
+        self.selectable = false;
+        self.individual = false;
+        true
+    }
+    /// Whether the row shows the analysis `assessment`, as the person saw it (package
+    /// AIC-STALE): analysed, current, and the same notes and the same acceptance that this
+    /// analysis gives. An accept writes only the analysis the row showed.
+    pub fn shows(&self, assessment: &Result<crate::proposal::Assessment, ReviewRefusal>) -> bool {
+        if !self.analysed || self.stale {
+            return false;
+        }
+        let mut made = self.clone();
+        made.assessed(assessment.clone());
+        made.notes == self.notes
+            && made.selectable == self.selectable
+            && made.individual == self.individual
     }
 }
 
