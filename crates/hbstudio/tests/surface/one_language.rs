@@ -1086,7 +1086,7 @@ const SYSTEM_TEXT: [(&str, &str, &str); 25] = [
 ];
 
 /// More places of the third rule that are the system's text, in the files of the assembly.
-const SYSTEM_TEXT_ASSEMBLY: [(&str, &str, &str); 4] = [
+const SYSTEM_TEXT_ASSEMBLY: [(&str, &str, &str); 5] = [
     (
         "hbstudio/src/assembly_assist.rs",
         "e.to_string()",
@@ -1101,6 +1101,11 @@ const SYSTEM_TEXT_ASSEMBLY: [(&str, &str, &str); 4] = [
         "hbstudio/src/assembly_window.rs",
         "error.to_string()",
         "gpui's window error",
+    ),
+    (
+        "hbstudio/src/assembly_operate_paths.rs",
+        "error.to_string()",
+        "the operating system's text of a path it could not resolve (contract 59, 4.4 (a))",
     ),
     (
         "hbstudio/src/main.rs",

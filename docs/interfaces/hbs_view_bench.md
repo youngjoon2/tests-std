@@ -119,7 +119,26 @@ DUT나 벤치를 고르지 않고 [사전 점검 시작]이나 [연결](모니�
 
 ## AI 조작: 벤치 실행 확인 (계약 59, ADR 0045)
 
-사람이 무장한 세션에서 AI가 벤치 실행을 시작할 때마다 사람에게 뜨는 창이다(계약 59의 4.3절, ADR 0045 B의 12). 무장되지 않은 벤치에서는 지금의 무장 대화상자가 그 확인이고 이 창은 뜨지 않는다. 본문은 계획의 꾸러미 P가 이 크레이트에 더한다(지금 표면은 그대로다).
+사람이 무장한 세션에서 AI가 벤치 실행을 시작할 때마다 사람에게 뜨는 창이다(계약 59의 4.3절, ADR 0045 B의 12). 무장되지 않은 벤치에서는 지금의 무장 대화상자가 그 확인이고 이 창은 뜨지 않는다. 꾸러미 AIC-P가 더했다.
+
+```rust
+pub const BENCH_RUN_TITLE: UiPhrase;                 // AI가 시작하는 벤치 실행
+pub struct BenchRunRequest { pub bench: SharedString, pub profile: SharedString, pub file: SharedString,
+    pub selection: Option<SharedString>, pub debug: bool, pub agent: SharedString, pub card: u64 }
+pub enum BenchRunAnswer { Start, Cancel }            // 사건
+pub struct BenchRunConfirmation;                     // + Render, Focusable(처음 포커스 [취소]), EventEmitter<BenchRunAnswer>
+impl BenchRunConfirmation {
+    pub fn new(station: Entity<Station>, request: BenchRunRequest, look: Entity<UiAppearance>, cx) -> Self;
+    pub fn rows(&self) -> Arc<[SharedString]>;       // 창의 언어로, 열 때와 언어·벤치가 바뀔 때 지음
+    pub fn start_reason(&self) -> Option<&str>;      // [시작]이 꺼진 까닭(BenchAction::Keep::unavailable, 무장된 신선한 벤치만)
+    pub fn request(&self) -> &BenchRunRequest;
+    pub fn start_focus(&self) -> &FocusHandle;
+    pub fn answer(&mut self, answer: BenchRunAnswer, cx);   // 꺼진 [시작]은 받지 않음
+}
+```
+
+- 행(창의 언어): `벤치 · <이름> · <상태 낱말>`, `DUT 프로필 · <이름>`, `테스트 파일 · <파일> · <고른 테스트·태그 | 모든 테스트>`, `디버그 · 켬 | 끔`, `에이전트 · <이름> · 조작 <번호>` [출발점].
+- 시험(AIC-P): `run_confirm::tests::the_confirmation_shows_the_run_and_gives_only_the_persons_presses`(두 언어의 행, 무장되지 않은 벤치의 꺼진 [시작]이 사건을 내지 않음, 처음 포커스 [취소], Escape의 `Cancel`). 무장이 풀리는 차례와 조립의 차례(`bench-armed.operate`)는 이 판의 시험이 돌지 않았다: 무장된 벤치 세션의 재생 대화록이 없다(보고의 남은 것).
 
 - **자리와 모양.** 조립이 셸의 대화 상자 층(`hbs_shell.md` 55.5)에 띄우는 보기다. 제목 `AI가 시작하는 벤치 실행` / `Bench run an AI operation starts`. 행: 벤치 이름과 그 상태 낱말(`무장됨`), DUT 프로필, 테스트 파일과 고른 테스트·태그(없으면 `모든 테스트`), 디버그 여부, 대화의 에이전트와 카드 번호(`조작 <번호>`). 단추 [시작] / [Start]와 [취소] / [Cancel] [출발점].
 - **키.** 처음 포커스와 Escape는 [취소]다. [시작]에는 키가 없다: 포커스를 옮겨 Enter나 Space로 누른다. 대화 상자 층이라 "안전 상태로"의 키는 그대로 닿는다(55.5의 2).
@@ -127,4 +146,4 @@ DUT나 벤치를 고르지 않고 [사전 점검 시작]이나 [연결](모니�
 - **창이 떠 있는 동안 벤치가 바뀌면.** 무장이 풀리거나 연결이 끊기면 [시작]은 `쓸 수 없음(<이유>)`로 꺼진다(`BenchAction::unavailable`과 같은 이유). 그 카드가 끝나면(`OperateEvent::Ended`) 조립이 창을 닫는다.
 - **render.** 행은 창을 띄울 때 한 번 짓고 render에서 짓지 않는다.
 - **탐색의 결과.** AI의 `bench_discover`는 사람의 탐색과 같은 자리에 찾은 것을 보이고, 조작의 결과에는 찾은 수만 싣는다(주소, 신원은 싣지 않는다).
-- 시험(꾸러미 P): 창 없는 시험으로 행의 글(두 언어), 처음 포커스와 Escape, [시작]과 [취소]의 사건, 무장이 풀린 뒤 [시작]이 꺼짐을 본다. 조립의 차례는 `hbstudio`의 시험이 손 기준 `fixtures/s10/control/bench-armed.operate`로 본다.
+- 시험(꾸러미 P): `run_confirm::tests::the_confirmation_shows_the_run_and_gives_only_the_persons_presses`가 행의 글(두 언어, 고른 테스트·태그도 그 창의 언어: `테스트 …`/`태그 …`, `BenchRunSelection`), 처음 포커스와 Escape, 무장되지 않은 벤치의 꺼진 [시작]을 본다. 조립의 차례는 `hbstudio`의 `tests/aic_p/bench.rs`가 손 기준 `bench-arming.operate`, `bench-armed.operate`와 손 재생 대본으로 본다.

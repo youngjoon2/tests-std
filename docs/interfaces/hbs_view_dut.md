@@ -58,3 +58,8 @@ pub struct NewProjectOffer { pub name: String, pub detail: Option<String>, pub r
 - **단추의 이유**(FR-UXA-18). [되돌리기], [다시 하기], [저장]은 `쓸 수 없음({이유})`로 꺼진 모양이다(`form_reasons_in`). 누르면 그 이유가 메시지다.
 - **레지스트리**(FR-UXA-26). 레지스트리가 아직 준비되지 않았으면 `쓸 수 없음(레지스트리 준비 중)`이다(벤치 쪽과 같은 글).
 - `selected()`와 `message()`는 고른 항목과 지금의 메시지다.
+
+## AI 조작: 칸을 채워 여는 마법사 (계약 59의 3.2, 꾸러미 AIC-P)
+
+- `NewProjectWizard::fill_names(project, profile, window, cx)`: AI 조작 `new_project`가 연 마법사에 1단계의 프로젝트 이름과 2단계의 DUT 프로필 이름을 채운다(폴더는 `new`가 채운다). 마법사는 1단계에 남고 아무것도 검사하지 않는다: 사람의 [다음]이 사람이 적은 글처럼 칸을 본다. 칸이 받지 않는 글은 칸에 들지 않고 상태 줄이 그 까닭을 말한다(폴더와 같다). 3·4단계와 [만들기]는 사람이 한다.
+- 시험: `hbstudio`의 `tests/aic_p`(`wizard::the_wizard_opens_with_its_first_fields_and_its_close_does_not_perform`)가 단계와 칸 셋의 값을 본다.

@@ -74,17 +74,6 @@ impl Peer {
             .try_send(request)
             .map_err(|e| Self::input_error(e.is_full()))
     }
-    /// Opens the conversation with the knowledge server only: it has no operation channel.
-    pub fn start(
-        ticket: LaunchTicket,
-        line: Arc<Line>,
-        root: PathBuf,
-        knowledge_program: PathBuf,
-        knowledge: Knowledge,
-    ) -> (Self, PeerEvents, BoxFuture<'static, ()>) {
-        Self::begin(ticket, line, root, knowledge_program, knowledge, None)
-    }
-
     /// Contract 59 (6.1, 6.2): opens the conversation with the operation server
     /// `operate_program` (`hbs_control_mcp.exe` beside the installed engine, as the assembly's
     /// places name it) after the knowledge server. The peer makes the conversation's channel
@@ -108,28 +97,10 @@ impl Peer {
         crate::operate::Link,
     ) {
         let (link, operations) = crate::operate::Link::pair();
-        let (peer, events, work) = Self::begin(
-            ticket,
-            line,
-            root,
-            knowledge_program,
-            knowledge,
-            Some(Control {
-                program: operate_program,
-                link,
-            }),
-        );
-        (peer, events, work, operations)
-    }
-
-    fn begin(
-        ticket: LaunchTicket,
-        line: Arc<Line>,
-        root: PathBuf,
-        knowledge_program: PathBuf,
-        knowledge: Knowledge,
-        control: Option<Control>,
-    ) -> (Self, PeerEvents, BoxFuture<'static, ()>) {
+        let control = Control {
+            program: operate_program,
+            link,
+        };
         let (tx, rx) = mpsc::channel(8);
         let (output, events) = mpsc::channel(16);
         let work = serve(
@@ -149,6 +120,7 @@ impl Peer {
             },
             PeerEvents(events),
             work,
+            operations,
         )
     }
 }
@@ -473,7 +445,7 @@ async fn serve(
     root: PathBuf,
     knowledge_program: PathBuf,
     knowledge: Knowledge,
-    control: Option<Control>,
+    control: Control,
     mut commands: Rx,
     mut events: Tx,
 ) {
@@ -505,10 +477,7 @@ async fn serve(
         snapshot: knowledge.clone(),
         meta: line.meta.clone(),
     };
-    let opened = match control {
-        None => Conversation::open(options()).await,
-        Some(control) => open_operating(options, control, &places.ticket).await,
-    };
+    let opened = open_operating(options, control, &places.ticket).await;
     let result = match opened {
         Err(e) => failed(e, &line),
         Ok(opening) => {

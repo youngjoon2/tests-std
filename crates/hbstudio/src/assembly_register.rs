@@ -659,11 +659,7 @@ fn wave2_availability(
         }
         crate::COMMAND_PICK_BENCH => match super::selection::choice_reason(models, cx) {
             Some(phrase) => reason(phrase),
-            None => match &*models.project.read(cx).state() {
-                ProjectState::NoFolder => Availability::Unavailable(fixed.no_folder.clone()),
-                ProjectState::Failed { .. } => Availability::Unavailable(fixed.unreadable.clone()),
-                ProjectState::Scanning { .. } | ProjectState::Ready(_) => Availability::Available,
-            },
+            None => folder_availability(models, fixed, cx),
         },
         crate::COMMAND_PICK_TARGET => match super::selection::choice_reason(models, cx) {
             Some(phrase) => reason(phrase),
@@ -830,9 +826,22 @@ fn editor_key(id: &str) -> Option<&'static str> {
         .map(|(key, _)| *key)
 }
 
+/// Whether a command over the open folder's scan can run now (`프로젝트: 파일 찾기`,
+/// `작업공간: DUT 프로필 고르기`), and why not: one judgment for those commands and the AI
+/// operations that read the project's files (contract 59, 3.1; `plan.md` 「가용성 판단의 자리」).
+pub(super) fn folder_availability(models: &Models, fixed: &Fixed, cx: &App) -> Availability {
+    match &*models.project.read(cx).state() {
+        ProjectState::NoFolder => Availability::Unavailable(fixed.no_folder.clone()),
+        // The root could not be listed: there is no list to find in (the explorer shows
+        // the same reason with the system's text).
+        ProjectState::Failed { .. } => Availability::Unavailable(fixed.unreadable.clone()),
+        ProjectState::Scanning { .. } | ProjectState::Ready(_) => Availability::Available,
+    }
+}
+
 /// Whether the command `id` can run now, and why not (49.11, `ux.md` 2.1.2). The check runs in
 /// the shell's update: it reads the models and the installed subview kinds, without borrowing the shell or assembly.
-fn availability(
+pub(super) fn availability(
     id: &str,
     context: &CommandContext,
     models: &Models,
@@ -960,13 +969,7 @@ fn availability(
         {
             Availability::Unavailable(fixed.running.clone())
         }
-        FILE_FINDER | crate::COMMAND_PICK_DUT => match &*models.project.read(cx).state() {
-            ProjectState::NoFolder => Availability::Unavailable(fixed.no_folder.clone()),
-            // The root could not be listed: there is no list to find in (the explorer shows
-            // the same reason with the system's text).
-            ProjectState::Failed { .. } => Availability::Unavailable(fixed.unreadable.clone()),
-            ProjectState::Scanning { .. } | ProjectState::Ready(_) => Availability::Available,
-        },
+        FILE_FINDER | crate::COMMAND_PICK_DUT => folder_availability(models, fixed, cx),
         COMMAND_OPEN_SETTINGS_FILE => match &models.settings.read(cx).snapshot().file {
             SettingsFile::NoFolder(_) => {
                 Availability::Unavailable(fixed.no_settings_folder.clone())

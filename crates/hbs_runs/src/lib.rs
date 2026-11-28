@@ -31,6 +31,9 @@ use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc};
 pub use hbs_engine_client::{DebugChanged, DebugOperation, DebugState, Frame, FrameKind, Known};
 /// FX-ASK2: a person line the engine asks the run's person, and the answers a person gives.
 pub use hbs_engine_client::{PersonAsked, PersonLine, PersonReply};
+/// Contract 59, 8 (package AIC-P round 3): who started a run as a record value, the value
+/// [`RunEntry::started_by`] gives, so a model's reader can make one of [`RunView::started_by`].
+pub use hbs_record::started_by::StartedByRecord;
 
 /// A person line the engine of the current run asks its person (FX-ASK2, ADR 0043): the engine's
 /// asking, when it reached the model and when its wait ends in real time, both on the model's

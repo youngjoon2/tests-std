@@ -750,7 +750,7 @@ impl Assembly {
 
     /// `SaveRequested`: the document's save (49.5 item 1). A save refused at once is a failed
     /// save first and a notice (49.5 item 3).
-    fn save_requested(&mut self, tab: &TabId, then_close: bool, cx: &mut Context<Self>) {
+    pub(super) fn save_requested(&mut self, tab: &TabId, then_close: bool, cx: &mut Context<Self>) {
         if !then_close
             && self
                 .shell

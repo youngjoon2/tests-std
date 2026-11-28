@@ -27,6 +27,8 @@ compile_error!("the hbstudio tests use hbstudio::fixtures: run cargo with --all-
 
 // Package AIC-A (fix round 1): a new file an AI operation proposes, through the review.
 mod aic_a;
+// Package AIC-P: the AI operations go the person's way (contract 59).
+mod aic_p;
 mod bb_fg;
 mod fx_ai;
 mod fx_ai2;

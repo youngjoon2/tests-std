@@ -28,7 +28,7 @@ impl Assembly {
     fn project_folder(&self, cx: &App) -> Option<PathBuf> {
         folder_root(&self.models.project.read(cx).state()).map(|root| root.to_path_buf())
     }
-    fn format_registry(&self, cx: &App) -> Option<RegistrySnapshot> {
+    pub(super) fn format_registry(&self, cx: &App) -> Option<RegistrySnapshot> {
         match &*self.models.registries()?.read(cx).state() {
             RegistryState::Ready(r) => Some(r.snapshot().clone()),
             _ => None,

@@ -653,15 +653,7 @@ impl Assembly {
     /// opened and a notice says why: the system window would hold the make-safe key (`ux.md`
     /// 2.2), and `파일: 새 문서` asks before it opens.
     fn choose_new_test(&mut self, cx: &mut Context<Self>) {
-        let connected = self
-            .models
-            .station
-            .read(cx)
-            .snapshot()
-            .bench
-            .connection
-            .is_some();
-        if connected {
+        if self.new_test_reason(cx).is_some() {
             self.translated_notice(
                 NoticeLevel::Warning,
                 |lang| {
@@ -677,6 +669,25 @@ impl Assembly {
             return;
         }
         self.prompt_new_path(true, cx);
+    }
+
+    /// Why `파일: 새 테스트` does not run now (a bench is connected), in both languages: one
+    /// judgment for the command and the AI operation `new_test` (contract 59, 3.2).
+    pub(super) fn new_test_reason(&self, cx: &gpui::App) -> Option<hbs_assist::operate::Words> {
+        let connected = self
+            .models
+            .station
+            .read(cx)
+            .snapshot()
+            .bench
+            .connection
+            .is_some();
+        connected.then(|| {
+            super::operate::phrase(
+                "bench connected; File: New document asks first",
+                "벤치 연결 중. 파일: 새 문서는 먼저 묻습니다",
+            )
+        })
     }
 
     /// The system window for a new path, opened at the open folder (the system's own place when
@@ -714,7 +725,11 @@ impl Assembly {
             COMMAND_NEW_DOCUMENT
         };
         match chosen {
-            Chosen::Path(path) => self.create_document(&with_test_extension(path), skeleton, cx),
+            // A refusal is the notice the person reads (`create_document` shows it).
+            Chosen::Path(path) => {
+                let _shown_as_notice =
+                    self.create_document(&with_test_extension(path), skeleton, cx);
+            }
             Chosen::Nothing => {}
             Chosen::Failed(text) => {
                 self.translated_notice(
@@ -729,7 +744,15 @@ impl Assembly {
     /// `Documents::create` at `path`; `Created` opens its tab, `CreateFailed` is a notice. With
     /// `skeleton` a test file starts with the skeleton of one test in the window's language
     /// (`Documents::create_with`, FX-AUTH); any other document is empty.
-    fn create_document(&mut self, path: &Path, skeleton: bool, cx: &mut Context<Self>) {
+    /// Makes the new document `path` (its tab opens on `DocumentEvent::Created`). A creation the
+    /// documents refuse at once is the notice, and its words are given back: an AI operation's
+    /// card ends with them (it waits for no event that will not come).
+    pub(super) fn create_document(
+        &mut self,
+        path: &Path,
+        skeleton: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), hbs_assist::operate::Words> {
         let test = skeleton && hbs_workspace::kind_of(path) == hbs_workspace::FileKind::Test;
         let language = crate::text::model_language(self.parts.look().language);
         let created = self.models.documents.update(cx, |documents, cx| {
@@ -745,7 +768,11 @@ impl Assembly {
                 |lang| create_refused_text_in(lang, path, &error),
                 cx,
             );
+            return Err(super::operate::render(|lang| {
+                create_refused_text_in(lang, path, &error)
+            }));
         }
+        Ok(())
     }
 
     /// `설정: 설정 파일 열기` and the settings window's `설정 파일 열기` (49.5 item 6, 49.13):
@@ -773,7 +800,8 @@ impl Assembly {
                 return;
             }
         };
-        self.open(&file, NavTarget::Start, Purpose::SettingsFile, cx);
+        // A refusal was said in a notice.
+        let _ = self.open(&file, NavTarget::Start, Purpose::SettingsFile, cx);
     }
 
     /// The editor commands (`편집기: 찾기`, `편집기: 바꾸기` and the four of part 2): the active

@@ -1,0 +1,756 @@
+//! The change operations (contract 59, 3.2): the model work the person's command does, with
+//! the operation's arguments in place of its path window or picker.
+use super::{Wait, look::chosen_name, phrase, render, text};
+use crate::assembly::Assembly;
+use gpui::{AppContext, Context};
+use hbs_assist::operate::{Approval, Facts, NewFileProposal, Operation, Words};
+use hbs_workspace::{NavTarget, scenario_file::Format};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// `대상이 이미 있음 {target}`: an export never replaces a file (ADR 0045 D 24).
+fn target_exists(target: &str) -> Words {
+    render(|lang| {
+        hbs_ui::ui_format!(
+            lang,
+            "Target already exists {target}",
+            "대상이 이미 있음 {target}"
+        )
+    })
+}
+
+/// The file error of a test file's conversion, in both languages.
+fn file_error(error: &hbs_workspace::scenario_file::FileError) -> Words {
+    super::spoken(|lang| error.message(lang))
+}
+
+impl Assembly {
+    pub(super) fn perform_change(
+        &mut self,
+        card: u64,
+        operation: &Arc<Operation>,
+        approval: Approval,
+        paths: &[PathBuf],
+        cx: &mut Context<Self>,
+    ) {
+        let path = paths.first().cloned().unwrap_or_default();
+        match &**operation {
+            Operation::OpenFolder { .. } => match self.open_folder(&path, cx) {
+                Ok(()) => {
+                    let name = path.file_name().and_then(|n| n.to_str()).and_then(text);
+                    match name {
+                        Some(project) => self.finish_facts(
+                            card,
+                            operation,
+                            approval,
+                            Facts::OpenFolder { project },
+                            cx,
+                        ),
+                        None => self.could_not(card, super::look::not_given("project.name"), cx),
+                    }
+                }
+                Err(error) => self.could_not(
+                    card,
+                    render(|lang| crate::text::folder_refused_text_in(lang, &path, &error)),
+                    cx,
+                ),
+            },
+            Operation::NewProject {
+                project, profile, ..
+            } => self.open_wizard_for(card, &path, project, profile, cx),
+            Operation::OpenExample { .. } => self.open_example_for(card, path, cx),
+            Operation::OpenDocument { .. } => {
+                let already_open = self.document_at(&path, cx).is_some();
+                match self.open_document_request(&path, NavTarget::Start, cx) {
+                    Ok(request) => {
+                        if let Some(held) = &mut self.operate.held {
+                            held.wait = Wait::Opening(request);
+                        }
+                        self.operate.opened_before = already_open;
+                    }
+                    Err(error) => self.could_not(
+                        card,
+                        render(|lang| crate::text::open_failed_text_in(lang, &path, &error)),
+                        cx,
+                    ),
+                }
+            }
+            Operation::NewTest { .. } => {
+                if let Some(held) = &mut self.operate.held {
+                    held.wait = Wait::Creating(path.clone());
+                }
+                if let Err(reason) = self.create_document(&path, true, cx) {
+                    self.could_not(card, reason, cx);
+                }
+            }
+            Operation::SaveDocument { .. } => {
+                let Some(doc) = self.document_at(&path, cx) else {
+                    self.could_not(
+                        card,
+                        super::word(hbs_schema::language::StatusWord::DocumentIsNotOpen),
+                        cx,
+                    );
+                    return;
+                };
+                let Some(tab) = self.tab_of(doc.id) else {
+                    self.could_not(
+                        card,
+                        super::word(hbs_schema::language::StatusWord::DocumentIsNotOpen),
+                        cx,
+                    );
+                    return;
+                };
+                if let Some(held) = &mut self.operate.held {
+                    held.wait = Wait::Saving(doc.id);
+                }
+                self.save_requested(&tab, false, cx);
+                // A save refused at once said why in a notice and wrote nothing.
+                let saving = self
+                    .models
+                    .documents
+                    .read(cx)
+                    .snapshot(doc.id)
+                    .is_some_and(|d| d.saving.is_some());
+                if !saving
+                    && self
+                        .held(card)
+                        .is_some_and(|h| matches!(h.wait, Wait::Saving(_)))
+                {
+                    self.could_not(
+                        card,
+                        phrase("Could not save", crate::STATUS_SAVE_FAILED),
+                        cx,
+                    );
+                }
+            }
+            Operation::ImportTest { source, target } => {
+                self.import_for(card, paths, source.clone(), target.clone(), cx)
+            }
+            Operation::ExportTest { target, .. } => {
+                self.export_test_for(card, paths, target.clone(), cx)
+            }
+            Operation::ExportRecord { path: given, .. } => {
+                self.export_record_for(card, path, given.clone(), cx)
+            }
+            Operation::SetSetting { key, value } => {
+                self.set_setting_for(card, operation, approval, *key, value, cx)
+            }
+            Operation::ChooseDut { profile } => {
+                self.choose_file_for(card, operation, approval, profile, true, cx)
+            }
+            Operation::ChooseBench { bench } => {
+                self.choose_file_for(card, operation, approval, bench, false, cx)
+            }
+            Operation::ChooseTarget { target } => {
+                use hbs_assist::operate::RunTargetChoice;
+                let next = match target {
+                    RunTargetChoice::Simulated => hbs_workspace::Target::Simulation,
+                    RunTargetChoice::Bench => hbs_workspace::Target::Bench,
+                };
+                if next == hbs_workspace::Target::Simulation
+                    && self
+                        .models
+                        .station
+                        .read(cx)
+                        .snapshot()
+                        .bench
+                        .connection
+                        .is_some()
+                {
+                    // The person's choice refuses it so (the target prompt's answer).
+                    self.could_not(
+                        card,
+                        phrase(
+                            "Close the bench connection before simulation",
+                            "시뮬레이션 전에 벤치 연결을 닫아야 함",
+                        ),
+                        cx,
+                    );
+                    return;
+                }
+                self.choose_target(next, cx);
+                self.finish_facts(
+                    card,
+                    operation,
+                    approval,
+                    Facts::ChooseTarget { target: *target },
+                    cx,
+                );
+            }
+            _ => self.could_not(card, super::misrouted(), cx),
+        }
+    }
+
+    /// `new_project` (3.2): the wizard at its first step with the three fields filled in; the
+    /// card waits until the person creates the project or closes the wizard (4.3).
+    fn open_wizard_for(
+        &mut self,
+        card: u64,
+        folder: &Path,
+        project: &str,
+        profile: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(wizard) = self.new_project_at(folder, cx) else {
+            self.could_not(card, phrase("Wizard not opened", "마법사를 열지 못함"), cx);
+            return;
+        };
+        self.in_main_window(cx, |_, window, cx| {
+            wizard.update(cx, |w, cx| w.fill_names(project, profile, window, cx))
+        });
+        let subscription = cx.subscribe(
+            &wizard,
+            move |this, _, event: &hbs_view_dut::NewProjectEvent, cx| {
+                this.wizard_answered(card, event, cx)
+            },
+        );
+        self.card_waits(
+            card,
+            hbs_assist::operate::CardWait::Wizard,
+            super::run::Window::Wizard,
+            Some(subscription),
+            cx,
+        );
+    }
+
+    fn wizard_answered(
+        &mut self,
+        card: u64,
+        event: &hbs_view_dut::NewProjectEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(held) = self.held(card) else {
+            return;
+        };
+        let (operation, approval) = (
+            held.operation.clone(),
+            held.approval.unwrap_or(Approval::None),
+        );
+        match event {
+            hbs_view_dut::NewProjectEvent::Cancel => {
+                self.could_not(card, phrase("Wizard closed", "마법사를 닫음"), cx)
+            }
+            hbs_view_dut::NewProjectEvent::Created(made) => {
+                if !self.card_resumes(card, cx) {
+                    return;
+                }
+                let project = made
+                    .root
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .and_then(text);
+                let profile = chosen_name(&made.profile, ".dut.toml").and_then(text);
+                match project.zip(profile) {
+                    Some((project, profile)) => self.finish_facts(
+                        card,
+                        &operation,
+                        approval,
+                        Facts::NewProject { project, profile },
+                        cx,
+                    ),
+                    None => self.could_not(card, super::look::not_given("project, profile"), cx),
+                }
+            }
+        }
+    }
+
+    /// `open_example` (3.2): the welcome page's example, made in a new folder under `folder`.
+    fn open_example_for(&mut self, card: u64, folder: PathBuf, cx: &mut Context<Self>) {
+        if let Some(held) = &mut self.operate.held {
+            held.wait = Wait::Writing;
+        }
+        let made =
+            cx.background_spawn(async move { hbs_workspace::create_welcome_example(&folder) });
+        cx.spawn(async move |this, cx| {
+            let made = made.await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(held) = this.held(card) else {
+                    return;
+                };
+                let (operation, approval) = (
+                    held.operation.clone(),
+                    held.approval.unwrap_or(Approval::None),
+                );
+                match made {
+                    Ok(example) => match this.open_example_project(&example, cx) {
+                        Ok(()) => match example
+                            .root
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .and_then(text)
+                        {
+                            Some(project) => this.finish_facts(
+                                card,
+                                &operation,
+                                approval,
+                                Facts::OpenExample { project },
+                                cx,
+                            ),
+                            None => {
+                                this.could_not(card, super::look::not_given("project.name"), cx)
+                            }
+                        },
+                        Err((_, reason)) => this.could_not(card, reason, cx),
+                    },
+                    Err(why) => this.could_not(card, super::localized(&why), cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// `import_test` (3.2, 4.4 (b)): the person's import's conversion, proposed as a new file in
+    /// the review; nothing is written until the person accepts it.
+    fn import_for(
+        &mut self,
+        card: u64,
+        paths: &[PathBuf],
+        source: String,
+        target: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(from) = paths.first().cloned() else {
+            self.could_not(card, super::misrouted(), cx);
+            return;
+        };
+        if let Err(error) = hbs_workspace::scenario_file::format_of(&from) {
+            self.could_not(card, file_error(&error), cx);
+            return;
+        }
+        if let Some(held) = &mut self.operate.held {
+            held.wait = Wait::Writing;
+        }
+        let registry = self.format_registry(cx);
+        let read = cx.background_spawn(async move {
+            let (bytes, _) = hbs_workspace::scenario_file::read(
+                &from,
+                Format::Hbt,
+                registry.as_ref().map(|r| r.registry.as_ref()),
+            )
+            .map_err(|e| file_error(&e))?;
+            hbs_text::TextDocument::parse(&bytes).map(Arc::new).map_err(
+                |hbs_text::TextError::InvalidUtf8 { valid_up_to, .. }| {
+                    render(|lang| {
+                        hbs_ui::ui_format!(
+                            lang,
+                            "The converted text is not UTF-8 (valid up to {valid_up_to} bytes)",
+                            "변환한 글이 UTF-8이 아님 ({valid_up_to}바이트까지 유효)"
+                        )
+                    })
+                },
+            )
+        });
+        cx.spawn(async move |this, cx| {
+            let read = read.await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(held) = this.held(card) else {
+                    return;
+                };
+                let (operation, approval) = (
+                    held.operation.clone(),
+                    held.approval.unwrap_or(Approval::None),
+                );
+                let converted = match read {
+                    Ok(text) => text,
+                    Err(reason) => {
+                        this.could_not(card, reason, cx);
+                        return;
+                    }
+                };
+                let proposal = NewFileProposal {
+                    card,
+                    target: target.clone(),
+                    text: converted,
+                    source,
+                };
+                let proposed = this
+                    .models
+                    .assist
+                    .update(cx, |m, cx| m.propose_new_file(proposal, cx));
+                match proposed {
+                    Ok(()) => match text(target) {
+                        Some(target) => this.finish_facts(
+                            card,
+                            &operation,
+                            approval,
+                            Facts::ImportTest { target },
+                            cx,
+                        ),
+                        None => this.could_not(card, super::look::not_given("target"), cx),
+                    },
+                    Err(error) => {
+                        let message = super::refusal_text(error);
+                        this.could_not(
+                            card,
+                            render(|lang| {
+                                message.text(crate::text::model_language(lang)).to_owned()
+                            }),
+                            cx,
+                        )
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// `export_test` (3.2): the person's export's conversion and write; never over a file.
+    fn export_test_for(
+        &mut self,
+        card: u64,
+        paths: &[PathBuf],
+        target: String,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(source), Some(to)) = (paths.first().cloned(), paths.get(1).cloned()) else {
+            self.could_not(card, super::misrouted(), cx);
+            return;
+        };
+        if std::fs::symlink_metadata(&to).is_ok() {
+            self.could_not(card, target_exists(&target), cx);
+            return;
+        }
+        let open = self.document_at(&source, cx);
+        let registry = self.format_registry(cx);
+        if let Some(held) = &mut self.operate.held {
+            held.wait = Wait::Writing;
+        }
+        let wrote = cx.background_spawn(async move {
+            let selected = registry.as_ref().map(|r| r.registry.as_ref());
+            let (bytes, _) = match &open {
+                Some(doc) => hbs_workspace::scenario_file::prepare(
+                    hbs_workspace::scenario_file::format_of(&doc.path)?,
+                    &doc.text,
+                    Format::Csv,
+                    selected,
+                )?,
+                None => hbs_workspace::scenario_file::read(&source, Format::Csv, selected)?,
+            };
+            hbs_workspace::scenario_file::publish(&to, Format::Csv, &bytes)
+        });
+        cx.spawn(async move |this, cx| {
+            let wrote = wrote.await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(held) = this.held(card) else {
+                    return;
+                };
+                let (operation, approval) = (
+                    held.operation.clone(),
+                    held.approval.unwrap_or(Approval::None),
+                );
+                match (wrote, text(target)) {
+                    (Ok(()), Some(target)) => this.finish_facts(
+                        card,
+                        &operation,
+                        approval,
+                        Facts::ExportTest { target },
+                        cx,
+                    ),
+                    (Ok(()), None) => this.could_not(card, super::look::not_given("target"), cx),
+                    (Err(error), _) => this.could_not(card, file_error(&error), cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// `export_record` (3.2): the results' export of one record, never over a file. The
+    /// record's results are no surface the assembly reaches (the report names the gap): past the
+    /// target's check the card does not perform.
+    fn export_record_for(
+        &mut self,
+        card: u64,
+        path: PathBuf,
+        given: String,
+        cx: &mut Context<Self>,
+    ) {
+        if std::fs::symlink_metadata(&path).is_ok() {
+            self.could_not(card, target_exists(&given), cx);
+            return;
+        }
+        self.could_not(card, super::look::not_given("record results"), cx);
+    }
+
+    /// `set_setting` (3.2): the settings window's item, the same checks in the same order:
+    /// the file, the field's input check, the workspace's write and its refusal.
+    fn set_setting_for(
+        &mut self,
+        card: u64,
+        operation: &Arc<Operation>,
+        approval: Approval,
+        key: hbs_assist::operate::LookSetting,
+        value: &hbs_assist::operate::SettingInput,
+        cx: &mut Context<Self>,
+    ) {
+        use hbs_view_settings::SettingChange;
+        let refused = |refusal: &hbs_view_settings::FieldRefusal| {
+            render(|lang| hbs_view_settings::refused_text_in(lang, refusal))
+        };
+        let (setting, change) = match setting_change(key, value) {
+            Ok(made) => made,
+            Err(reason) => {
+                self.finish(
+                    card,
+                    hbs_assist::operate::Outcome::Unavailable { card, reason },
+                    cx,
+                );
+                return;
+            }
+        };
+        let written = self.models.settings.update(cx, |s, cx| match change {
+            SettingChange::Set(value) => s.set(setting.key(), value, cx),
+            SettingChange::Reset => s.reset(setting.key(), cx),
+        });
+        match written {
+            Ok(()) => self.finish_facts(
+                card,
+                operation,
+                approval,
+                Facts::SetSetting {
+                    key,
+                    value: value.clone(),
+                },
+                cx,
+            ),
+            Err(error) => {
+                let refusal = hbs_view_settings::field_refusal(&error);
+                self.finish(
+                    card,
+                    hbs_assist::operate::Outcome::Unavailable {
+                        card,
+                        reason: refused(&refusal),
+                    },
+                    cx,
+                );
+            }
+        }
+    }
+
+    /// `choose_dut`, `choose_bench` (3.2): the status bar's choice of a file of the project's
+    /// list by its name.
+    fn choose_file_for(
+        &mut self,
+        card: u64,
+        operation: &Arc<Operation>,
+        approval: Approval,
+        name: &str,
+        dut: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let path = match self.file_choice(name, dut, cx) {
+            Ok(path) => path,
+            Err(reason) => {
+                self.finish(
+                    card,
+                    hbs_assist::operate::Outcome::Unavailable { card, reason },
+                    cx,
+                );
+                return;
+            }
+        };
+        let kind = if dut {
+            hbs_shell::ContextChoice::Dut
+        } else {
+            hbs_shell::ContextChoice::Bench
+        };
+        self.change_wiring(kind, path.clone(), cx);
+        let context = self.models.context.read(cx).snapshot();
+        let chosen = if dut {
+            context.dut.clone()
+        } else {
+            context.bench.clone()
+        };
+        if chosen.as_deref() != Some(&*path) {
+            // The person's own prompt (the outgoing wiring is not confirmed safe) answers it.
+            self.could_not(card, phrase("Change wiring", "배선 변경"), cx);
+            return;
+        }
+        let Some(named) = text(name) else {
+            self.could_not(card, super::look::not_given("name"), cx);
+            return;
+        };
+        let facts = if dut {
+            Facts::ChooseDut { profile: named }
+        } else {
+            Facts::ChooseBench { bench: named }
+        };
+        self.finish_facts(card, operation, approval, facts, cx);
+    }
+
+    /// The files of the open project's scan, as absolute paths.
+    pub(super) fn project_files(&self, cx: &gpui::App) -> Vec<Arc<Path>> {
+        let state = self.models.project.read(cx).state();
+        let snapshot = match &*state {
+            hbs_workspace::ProjectState::Ready(snapshot)
+            | hbs_workspace::ProjectState::Scanning {
+                previous: Some(snapshot),
+                ..
+            } => snapshot.clone(),
+            _ => return Vec::new(),
+        };
+        snapshot
+            .files()
+            .iter()
+            .filter_map(|file| {
+                let entry = snapshot.entries().get(file.entry as usize)?;
+                Some(Arc::from(snapshot.root().join(&entry.path)))
+            })
+            .collect()
+    }
+
+    /// The document events an operation waits for: its tab opened, its file made, its save.
+    pub(super) fn operate_document(
+        &mut self,
+        event: &hbs_workspace::DocumentEvent,
+        cx: &mut Context<Self>,
+    ) {
+        use hbs_workspace::DocumentEvent as E;
+        let Some(held) = &self.operate.held else {
+            return;
+        };
+        let card = held.card;
+        let (operation, approval) = (
+            held.operation.clone(),
+            held.approval.unwrap_or(Approval::None),
+        );
+        let given = match &*operation {
+            Operation::OpenDocument { path }
+            | Operation::NewTest { path }
+            | Operation::SaveDocument { path } => path.clone(),
+            _ => return,
+        };
+        let named = || text(given.clone());
+        match (&held.wait, event) {
+            (Wait::Opening(waiting), E::Opened { request, .. }) if waiting == request => {
+                let already_open = self.operate.opened_before;
+                match named() {
+                    Some(path) => self.finish_facts(
+                        card,
+                        &operation,
+                        approval,
+                        Facts::OpenDocument { path, already_open },
+                        cx,
+                    ),
+                    None => self.could_not(card, super::look::not_given("path"), cx),
+                }
+            }
+            (
+                Wait::Opening(waiting),
+                E::OpenFailed {
+                    request,
+                    path,
+                    error,
+                },
+            ) if waiting == request => {
+                let (path, error) = (path.clone(), error.clone());
+                self.could_not(
+                    card,
+                    render(|lang| crate::text::open_failed_text_in(lang, &path, &error)),
+                    cx,
+                )
+            }
+            (Wait::Creating(at), E::Created { id, .. })
+                if self
+                    .models
+                    .documents
+                    .read(cx)
+                    .snapshot(*id)
+                    .is_some_and(|d| *d.path == **at) =>
+            {
+                match named() {
+                    Some(path) => {
+                        self.finish_facts(card, &operation, approval, Facts::NewTest { path }, cx)
+                    }
+                    None => self.could_not(card, super::look::not_given("path"), cx),
+                }
+            }
+            (Wait::Creating(at), E::CreateFailed { path, failure, .. }) if **path == **at => {
+                let (path, failure) = (path.clone(), failure.clone());
+                self.could_not(
+                    card,
+                    render(|lang| crate::text::create_failed_text_in(lang, &path, &failure)),
+                    cx,
+                )
+            }
+            (Wait::Saving(doc), E::Saved { id, .. }) if id == doc => match named() {
+                Some(path) => {
+                    self.finish_facts(card, &operation, approval, Facts::SaveDocument { path }, cx)
+                }
+                None => self.could_not(card, super::look::not_given("path"), cx),
+            },
+            (Wait::Saving(doc), E::SaveFailed { id, error, .. }) if id == doc => {
+                let error = error.clone();
+                self.could_not(
+                    card,
+                    render(|lang| crate::text::save_error_text_in(lang, &error)),
+                    cx,
+                )
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The settings window's own reading of a setting operation's value (AIC-S's order:
+/// `appearance_change`): the setting and its change, or the window's refusal.
+pub(super) fn setting_change(
+    key: hbs_assist::operate::LookSetting,
+    value: &hbs_assist::operate::SettingInput,
+) -> Result<
+    (
+        hbs_view_settings::AppearanceSetting,
+        hbs_view_settings::SettingChange,
+    ),
+    Words,
+> {
+    use hbs_assist::operate::{LookSetting, SettingInput};
+    use hbs_view_settings::AppearanceSetting;
+    let setting = match key {
+        LookSetting::ThemeMode => AppearanceSetting::ThemeMode,
+        LookSetting::UiFontSize => AppearanceSetting::UiFontSize,
+        LookSetting::ContentFontSize => AppearanceSetting::ContentFontSize,
+        LookSetting::Language => AppearanceSetting::Language,
+    };
+    let typed = match value {
+        SettingInput::Text(text) => text.clone(),
+        SettingInput::Integer(n) => n.to_string(),
+    };
+    hbs_view_settings::appearance_change(setting, &typed)
+        .map(|change| (setting, change))
+        .map_err(|refusal| render(|lang| hbs_view_settings::refused_text_in(lang, &refusal)))
+}
+
+impl Assembly {
+    /// The file of the project's list the status bar's picker chooses for `name` (3.2), or the
+    /// operation's reason: `프로젝트에 없는 DUT 프로필 {name}` / `프로젝트에 없는 벤치 파일 {name}`.
+    pub(super) fn file_choice(
+        &self,
+        name: &str,
+        dut: bool,
+        cx: &gpui::App,
+    ) -> Result<Arc<Path>, Words> {
+        let suffix = if dut { ".dut.toml" } else { ".bench.toml" };
+        self.project_files(cx)
+            .into_iter()
+            .find(|path| chosen_name(path, suffix).is_some_and(|n| n == name))
+            .ok_or_else(|| {
+                if dut {
+                    render(|lang| {
+                        hbs_ui::ui_format!(
+                            lang,
+                            "No such DUT profile in the project {name}",
+                            "프로젝트에 없는 DUT 프로필 {name}"
+                        )
+                    })
+                } else {
+                    render(|lang| {
+                        hbs_ui::ui_format!(
+                            lang,
+                            "No such bench file in the project {name}",
+                            "프로젝트에 없는 벤치 파일 {name}"
+                        )
+                    })
+                }
+            })
+    }
+}

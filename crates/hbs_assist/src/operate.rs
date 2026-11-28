@@ -28,7 +28,22 @@ use gpui::SharedString;
 /// ([`Link::ready`]: a test that plays the server's part on the pipe).
 pub use hbs_control_mcp::host::Channel;
 pub use hbs_control_mcp::host::ChannelEnd;
+/// Who started a run, for the start an operation asks for (`RunChoices::started_by`, AIC-P
+/// round 2, P2): the types `hbs_wire::control` re-exports.
+pub use hbs_wire::control::{AgentApproval, AgentName, StartedBy};
 pub use hbs_wire::operate::{Approval, Grade, Operation, Outcome, Refusal, Words};
+/// The facts of a performed operation and their typed inputs, for the assembly that builds the
+/// answer of an operation it performed (AIC-P round 2, P1; the assembly's layer does not reach
+/// `hbs_wire`). The codec's own error is `FactsError` here: `OperateError` is this module's.
+pub use hbs_wire::operate::{
+    Arming, Basis, BenchFact, BenchState, BenchesFacts, CapabilityLevel, Choice, DeviceFact,
+    DiagnosticFact, DiagnosticScope, DiagnosticsFacts, DocumentState, EndState, Evidence, Fact,
+    Facts, Frame, Freshness, Halt, OperateError as FactsError, PackFact, PackPlace, PacksFacts,
+    PersonLineKind, PersonQuestion, PlanFacts, PreflightProblem, ProfileFact, ProfilesFacts,
+    RecordEntry, RecordFacts, RecordTest, RecordsFacts, RunFacts, RunSelection, RunStarted,
+    SafeVia, Severity, StateFacts, TestEntry, TestFile, TestFileTests, TestsFacts, Text, TimeLeft,
+    Unreadable, VerdictCount, Word, performed,
+};
 /// The argument types of [`Operation`] and the operation table, for the conversation view that
 /// draws a card's title and arguments and for the tests that build operations (AIC-V fix round
 /// 1; the view's layer does not reach `hbs_wire`).

@@ -565,8 +565,12 @@ fn scopes(
             Some(FileIndex::NotATest) => {
                 return unavailable(lang.label("Not a test file", "테스트 파일이 아님"));
             }
+            // The words of the fixed vocabulary (ux 3), the AI operation's reason too.
             None => {
-                return unavailable(lang.label("File not in the project", "프로젝트에 없는 파일"));
+                return unavailable(
+                    hbs_schema::language::StatusWord::NoSuchFileInTheProject
+                        .label_with(lang.labels()),
+                );
             }
         }
     }
