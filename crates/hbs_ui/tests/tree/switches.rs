@@ -129,9 +129,7 @@ fn a_press_on_the_switch_and_enter_activate_the_row(cx: &mut TestAppContext) {
         Some("first"),
         "the press does not select"
     );
-    let focus = f
-        .harness
-        .read(|tree, cx| gpui::Focusable::focus_handle(tree, cx));
+    let focus = f.harness.read(gpui::Focusable::focus_handle);
     assert!(f.harness.is_focused(&focus));
     f.harness.key("enter");
     assert_eq!(f.events.take(), [activated("first")]);

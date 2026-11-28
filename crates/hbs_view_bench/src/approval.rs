@@ -42,11 +42,13 @@ enum Exception {
     Protection,
     Safety,
 }
+/// A device exception the person approves: its kind and the device.
+type Choice = (Exception, String);
 /// The rows of the evidence tree, each with the device exception its activation turns over and
 /// whether that exception is approved: an approval row carries the kit's toggle in that state
 /// (package AIC-TGL).
 struct Rows {
-    items: Vec<(TreeRow, Option<(Exception, String)>, Option<bool>)>,
+    items: Vec<(TreeRow, Option<Choice>, Option<bool>)>,
 }
 impl TreeSource for Rows {
     fn len(&self) -> usize {
