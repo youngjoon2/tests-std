@@ -1127,3 +1127,6 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | C2: 판정 철자 | AIC-F | AIC-F |
 | C3: 연결 검토를 기다리는 `bench_connect` | 카드는 `수행 중`, 취소는 `수행하지 못함(연결 검토 취소)`. 계약 4.3 | AIC-P 수정 회차 |
 | C4: AI 실행이 저장 안 된 다른 입력을 저장함 | 사람 대신 저장하지 않는다. 실행 입력에 저장 안 된 편집이 있으면 `쓸 수 없음(저장 안 된 편집 {path})`. 계약 4.4 | AIC-P 수정 회차 |
+| 수정 회차(7d6f13ec, blocked, gate PASS) | F1~F13, C1·C3·C4 코드 모두 고침. 주도 세션이 차이를 읽음: F3은 `Launch::advance`가 실행 대상을 정하는 자리에서 그 조작의 대상(`OperationStart::bench`)과 다르면 시작하지 않고 `쓸 수 없음(대상 · …)`. 벤치 시작은 `start_bench_card`뿐이고 그것을 부르는 곳은 사람이 무장 대화상자에서 무장한 뒤(`armed_start`)와 벤치 실행 확인의 [시작] 뒤다. 디버그 시작의 늦은 길은 `authorized_target`이 바뀌면 실패. 시험 `bench::a_simulation_operation_never_starts_on_the_bench`(고침을 끄면 실패). 받는다. 재검토 없음(ADR 0026) | - |
+| 수정 회차 요청 1: 시험을 두지 못한 것(F5의 `bench_connect`·`bench_close`·`bench_discover` 실패 끝, C3의 연결 검토 취소, F2의 `halt`·`unreadable`, 닿는 입력이 없는 F5(a)·F13·F11(b)) | 코드는 받는다. 닿는 입력이 있는 넷(F5의 벤치 실패 끝, C3, `halt`, `unreadable`)의 시험은 AIC-F의 수용 기준에 더한다. 닿는 입력이 없는 셋은 근거로 받는다 | AIC-F |
+| 수정 회차 요청 2와 새 낱말 | 문서 꾸러미 | AIC-DOC |
