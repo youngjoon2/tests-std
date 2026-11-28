@@ -2,12 +2,12 @@
 //! when the operation is performed (never while drawing).
 use super::{phrase, text, unwritable};
 use crate::assembly::Assembly;
-use gpui::{App, Context};
+use gpui::{App, AppContext, Context};
 use hbs_assist::operate::{
-    Approval, Basis, BenchState, Choice, DocumentState, Fact, Facts, Frame, Halt, Operation,
-    PersonLineKind, PersonQuestion, RecordEntry, RecordsFacts, RunFacts, RunSelection,
-    RunTargetChoice, StateFacts, TestEntry, TestFile, TestFileTests, TestsFacts, TimeLeft,
-    VerdictCount, Word, Words,
+    Approval, Basis, BenchFact, BenchState, BenchesFacts, Choice, DeviceFact, DocumentState, Fact,
+    Facts, Frame, Halt, Operation, PersonLineKind, PersonQuestion, ProfileFact, ProfilesFacts,
+    RecordEntry, RecordsFacts, RunFacts, RunSelection, RunTargetChoice, StateFacts, TestEntry,
+    TestFile, TestFileTests, TestsFacts, Text, TimeLeft, Unreadable, VerdictCount, Word, Words,
 };
 use hbs_schema::language::{Language, StatusWord};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -78,9 +78,11 @@ impl Assembly {
             Operation::ListTests { .. } => {
                 self.tests_facts(paths.first(), cx).map(Facts::ListTests)
             }
-            Operation::ListProfiles => Err(not_given("profiles[].extends")),
-            Operation::ListBenches => Err(not_given("benches[].devices")),
-            Operation::ListPacks => Err(not_given("packs[].levels")),
+            Operation::ListProfiles | Operation::ListBenches => {
+                self.picker_facts_for(card, operation, approval, cx);
+                return;
+            }
+            Operation::ListPacks => Err(not_given("packs[].state, problems")),
             _ => Err(super::misrouted()),
         };
         match facts {
@@ -162,6 +164,69 @@ impl Assembly {
             });
         }
         Ok(TestsFacts { files })
+    }
+
+    /// `list_profiles`, `list_benches` (3.1): the files of the status bar's pickers (the scan's
+    /// DUT profiles, or its bench files, in the scan's order), each read on the background
+    /// executor as the engine reads it: a profile's chain (`read_profile_chain`, its parents
+    /// nearest first), a bench file's devices by name and driver (`saved_bench_devices`). A file
+    /// that cannot be read is `unreadable` with why.
+    fn picker_facts_for(
+        &mut self,
+        card: u64,
+        operation: &Arc<Operation>,
+        approval: Approval,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(snapshot) = self.scanned(cx) else {
+            self.could_not(
+                card,
+                phrase("Searching", hbs_view_explorer::EXPLORER_SCANNING),
+                cx,
+            );
+            return;
+        };
+        let profiles = matches!(**operation, Operation::ListProfiles);
+        let kind = if profiles {
+            hbs_workspace::FileKind::DutProfile
+        } else {
+            hbs_workspace::FileKind::Bench
+        };
+        let root = snapshot.root().clone();
+        let files: Vec<PathBuf> = snapshot
+            .files()
+            .iter()
+            .filter(|file| snapshot.kind(file.entry) == Some(kind))
+            .filter_map(|file| snapshot.entries().get(file.entry as usize))
+            .map(|entry| root.join(&entry.path))
+            .collect();
+        if let Some(held) = &mut self.operate.held {
+            held.wait = super::Wait::Looking;
+        }
+        let made = cx.background_spawn(async move {
+            if profiles {
+                profiles_facts(&root, &files).map(Facts::ListProfiles)
+            } else {
+                benches_facts(&root, &files).map(Facts::ListBenches)
+            }
+        });
+        let operation = operation.clone();
+        cx.spawn(async move |this, cx| {
+            let made = made.await;
+            let _ = this.update(cx, |this, cx| {
+                if this
+                    .held(card)
+                    .is_none_or(|held| !matches!(held.wait, super::Wait::Looking))
+                {
+                    return;
+                }
+                match made {
+                    Ok(facts) => this.finish_facts(card, &operation, approval, facts, cx),
+                    Err(reason) => this.could_not(card, reason, cx),
+                }
+            });
+        })
+        .detach();
     }
 
     /// The open folder's scan the explorer shows: the ready one, or while a new scan runs the
@@ -507,6 +572,93 @@ impl Assembly {
             records,
         })
     }
+}
+
+/// The project path and the picker's name of a file of the pickers.
+fn picked(root: &Path, path: &Path, suffix: &str) -> Result<(Text, Text), Words> {
+    let shown = project_path_of(Some(root), path)
+        .and_then(text)
+        .ok_or_else(|| unwritable("path"))?;
+    let name = chosen_name(path, suffix)
+        .and_then(text)
+        .ok_or_else(|| unwritable("name"))?;
+    Ok((shown, name))
+}
+
+/// `list_profiles`' facts of the DUT profile files `files` under `root`: each with the chain the
+/// engine reads from it, its parents' names nearest first. Blocking.
+fn profiles_facts(root: &Path, files: &[PathBuf]) -> Result<ProfilesFacts, Words> {
+    let mut profiles = Vec::new();
+    let mut unreadable = Vec::new();
+    for path in files {
+        let (shown, name) = picked(root, path, ".dut.toml")?;
+        match hbs_workspace::read_profile_chain(path, &[]) {
+            Ok(chain) => {
+                let mut extends = Vec::new();
+                for parent in chain.files.iter().skip(1) {
+                    extends.push(
+                        chosen_name(&parent.path, ".dut.toml")
+                            .and_then(text)
+                            .ok_or_else(|| unwritable("extends"))?,
+                    );
+                }
+                profiles.push(ProfileFact {
+                    name,
+                    path: shown,
+                    extends,
+                });
+            }
+            // Each language's words of the read in that language (a limit's detail is in it).
+            Err(_) => unreadable.push(Unreadable {
+                path: shown,
+                reason: super::spoken(|lang| {
+                    match hbs_workspace::read_profile_chain_in(path, &[], lang) {
+                        Err(error) => error.message_in(lang),
+                        Ok(_) => StatusWord::OutcomeUnknown.text(lang).to_owned(),
+                    }
+                }),
+            }),
+        }
+    }
+    Ok(ProfilesFacts {
+        profiles,
+        unreadable,
+    })
+}
+
+/// `list_benches`' facts of the bench files `files` under `root`: each with its saved devices by
+/// name and driver. Blocking.
+fn benches_facts(root: &Path, files: &[PathBuf]) -> Result<BenchesFacts, Words> {
+    let mut benches = Vec::new();
+    let mut unreadable = Vec::new();
+    for path in files {
+        let (shown, name) = picked(root, path, ".bench.toml")?;
+        match hbs_workspace::saved_bench_devices(path) {
+            Ok(devices) => {
+                let mut listed = Vec::with_capacity(devices.len());
+                for (device, driver) in devices {
+                    listed.push(DeviceFact {
+                        name: text(device.as_str()).ok_or_else(|| unwritable("devices[].name"))?,
+                        driver: text(driver.as_str())
+                            .ok_or_else(|| unwritable("devices[].driver"))?,
+                    });
+                }
+                benches.push(BenchFact {
+                    name,
+                    path: shown,
+                    devices: listed,
+                });
+            }
+            Err(reason) => unreadable.push(Unreadable {
+                path: shown,
+                reason: super::localized(&reason),
+            }),
+        }
+    }
+    Ok(BenchesFacts {
+        benches,
+        unreadable,
+    })
 }
 
 #[cfg(test)]

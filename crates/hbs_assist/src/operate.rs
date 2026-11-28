@@ -36,13 +36,13 @@ pub use hbs_wire::operate::{Approval, Grade, Operation, Outcome, Refusal, Words}
 /// answer of an operation it performed (AIC-P round 2, P1; the assembly's layer does not reach
 /// `hbs_wire`). The codec's own error is `FactsError` here: `OperateError` is this module's.
 pub use hbs_wire::operate::{
-    Arming, Basis, BenchFact, BenchState, BenchesFacts, CapabilityLevel, Choice, DeviceFact,
-    DiagnosticFact, DiagnosticScope, DiagnosticsFacts, DocumentState, EndState, Evidence, Fact,
-    Facts, Frame, Freshness, Halt, OperateError as FactsError, PackFact, PackPlace, PacksFacts,
-    PersonLineKind, PersonQuestion, PlanFacts, PreflightProblem, ProfileFact, ProfilesFacts,
-    RecordEntry, RecordFacts, RecordTest, RecordsFacts, RunFacts, RunSelection, RunStarted,
-    SafeVia, Severity, StateFacts, TestEntry, TestFile, TestFileTests, TestsFacts, Text, TimeLeft,
-    Unreadable, VerdictCount, Word, performed,
+    Arming, Basis, BenchFact, BenchState, BenchesFacts, Choice, DeviceFact, DiagnosticFact,
+    DiagnosticScope, DiagnosticsFacts, DocumentState, EndState, Fact, Facts, Frame, Freshness,
+    Halt, OperateError as FactsError, PackFact, PackPlace, PacksFacts, PersonLineKind,
+    PersonQuestion, PlanFacts, PreflightProblem, ProfileFact, ProfilesFacts, RecordEntry,
+    RecordFacts, RecordTest, RecordsFacts, RunFacts, RunSelection, RunStarted, SafeVia, Severity,
+    StateFacts, TestEntry, TestFile, TestFileTests, TestsFacts, Text, TimeLeft, Unreadable,
+    VerdictCount, Word, performed,
 };
 /// The argument types of [`Operation`] and the operation table, for the conversation view that
 /// draws a card's title and arguments and for the tests that build operations (AIC-V fix round

@@ -37,10 +37,10 @@ pub use channel::{
     encode_request,
 };
 pub use facts::{
-    Arming, Basis, BenchFact, BenchState, BenchesFacts, CapabilityLevel, Choice, DeviceFact,
-    DiagnosticFact, DiagnosticScope, DiagnosticsFacts, DocumentState, EndState, Evidence, Fact,
-    Facts, Frame, Freshness, Halt, PackFact, PackPlace, PacksFacts, PersonLineKind, PersonQuestion,
-    PlanFacts, PreflightProblem, ProfileFact, ProfilesFacts, RecordEntry, RecordFacts, RecordTest,
+    Arming, Basis, BenchFact, BenchState, BenchesFacts, Choice, DeviceFact, DiagnosticFact,
+    DiagnosticScope, DiagnosticsFacts, DocumentState, EndState, Fact, Facts, Frame, Freshness,
+    Halt, PackFact, PackPlace, PacksFacts, PersonLineKind, PersonQuestion, PlanFacts,
+    PreflightProblem, ProfileFact, ProfilesFacts, RecordEntry, RecordFacts, RecordTest,
     RecordsFacts, RunFacts, RunSelection, RunStarted, SafeVia, Severity, StateFacts, TestEntry,
     TestFile, TestFileTests, TestsFacts, Text, TimeLeft, Unreadable, VerdictCount, Word, performed,
 };
@@ -202,7 +202,7 @@ pub const OPERATIONS: [OperationSpec; TOOL_COUNT] = [
     spec!(
         "list_packs",
         Look,
-        "Look: the packs with their places, states and verification levels.",
+        "Look: the packs with their places and states.",
         look
     ),
     spec!(

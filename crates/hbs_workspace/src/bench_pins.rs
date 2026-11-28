@@ -15,3 +15,39 @@ pub fn saved_bench_files(
         .map_err(|e| hbs_schema::language::LocalizedText::render(|l| e.message_in(l)))?;
     Ok((pin(b), chain.files.into_iter().map(pin).collect()))
 }
+
+/// The devices of the saved bench file `bench`, by name and driver id as written, in file order
+/// (package AIC-F fix round 1, G3: `list_benches`' `devices`). The file is read as the bench
+/// panel's inspection reads it ([`saved_bench_files`]: its exact bytes under the bench limits)
+/// and decoded as the analysis decodes a bench file (`hbs_bench::decode_bench`); an address, a
+/// unit, an identity clue or a setting is not given. Why it could not be read or decoded, in
+/// both languages. Blocking: the caller runs it on its background executor.
+pub fn saved_bench_devices(
+    bench: &Path,
+) -> Result<Vec<(hbs_schema::Name, hbs_schema::TypeName)>, hbs_schema::language::LocalizedText> {
+    let file = hbs_files::read_input_limited(bench, None, hbs_files::InputClass::Bench.limits())
+        .map_err(|e| hbs_schema::language::LocalizedText::render(|l| e.message_in(l)))?;
+    let tree = hbs_files::parse_toml(&file.bytes)
+        .map_err(|e| hbs_schema::language::LocalizedText::render(|l| e.message_in(l)))?;
+    let decoded = hbs_bench::decode_bench(&tree, None);
+    let Some(decoded_bench) = decoded.value else {
+        return Err(hbs_schema::language::LocalizedText::render(|lang| {
+            hbs_schema::human_format!(
+                lang,
+                "Bench file · {}",
+                "벤치 파일 · {}",
+                decoded
+                    .diagnostics
+                    .iter()
+                    .map(|d| format!("{} · {}", d.kind.0, d.message_in(lang)))
+                    .collect::<Vec<_>>()
+                    .join(" / ")
+            )
+        }));
+    };
+    Ok(decoded_bench
+        .devices
+        .into_iter()
+        .map(|device| (device.name, device.driver.value))
+        .collect())
+}

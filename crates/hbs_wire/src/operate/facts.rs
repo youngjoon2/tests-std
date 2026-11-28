@@ -14,7 +14,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use hbs_record::started_by::{StartedBy, StartedByRecord};
 use hbs_schema::language::StatusWord;
-use hbs_schema::{ClockName, Source, TimeInterval};
+use hbs_schema::{ClockName, Source};
 
 use super::channel::{check_words, encode_outcome, raw};
 use super::mcp::widest_mcp_reply;
@@ -464,19 +464,9 @@ pub struct RecordTest {
     pub title: String,
     pub id: Option<Text>,
     pub verdict: Word,
-    pub evidence: Vec<Evidence>,
-}
-
-/// One piece of a test's evidence.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Evidence {
-    pub line: NonZeroU32,
-    pub value: Option<Text>,
-    pub unit: Option<Text>,
-    pub origin: Word,
-    /// `interval_ns`: `[a | null, b]`.
-    pub interval: TimeInterval,
-    pub clock: ClockName,
+    /// The results view's evidence rows of the test's verdict lines, each its text in both
+    /// languages (package AIC-F fix round 1, G1: the view's words, never a shape of their own).
+    pub evidence: Vec<Words>,
 }
 
 /// The state a role's channel ended in.
@@ -495,20 +485,15 @@ pub struct PacksFacts {
     pub problems: Vec<Words>,
 }
 
+/// One pack at one place, as the pack manager lists it. The verification levels are no fact of
+/// a pack: they are only in the report of a folder the person inspected (package AIC-F fix round
+/// 1, G4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackFact {
     pub id: Text,
     pub version: Text,
     pub place: PackPlace,
     pub state: Word,
-    pub levels: Vec<CapabilityLevel>,
-}
-
-/// The verification level of one capability.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CapabilityLevel {
-    pub capability: Text,
-    pub level: Word,
 }
 
 /// A file of a list that could not be read.
@@ -546,11 +531,11 @@ pub struct BenchFact {
     pub devices: Vec<DeviceFact>,
 }
 
-/// A bench device by its name, its type and its driver: nothing of where it is.
+/// A bench device of the saved bench file by its name and its driver: nothing of where it is.
+/// The file names no device type (package AIC-F fix round 1, G3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceFact {
     pub name: Text,
-    pub device_type: Text,
     pub driver: Text,
 }
 
@@ -636,8 +621,11 @@ pub enum Facts {
     SetBreakpoint {
         path: Text,
         line: NonZeroU32,
-        /// The breakpoint axis word, or why it could not be set.
-        state: Words,
+        /// The line the run stops at for this breakpoint as the breakpoint list shows it (its
+        /// own line, or the line it moved to); `Known(None)` once it is cleared (`null`); why it
+        /// stops nowhere (`{"unavailable": 글}`, a line it cannot be set on) or that it is not
+        /// known yet (`{"unknown": 글}`, `중단점 확인 대기`) (package AIC-F fix round 1, G6).
+        stops_at: Fact<Option<NonZeroU32>>,
     },
     ReplayPlan {
         path: Text,
@@ -1081,16 +1069,7 @@ fn write_facts(facts: &Facts, cut: Option<usize>, out: &mut Object<'_>) -> Resul
                         item.string("id", pack.id.as_str());
                         item.string("version", pack.version.as_str());
                         item.string("place", pack.place.as_str());
-                        word(item, "state", &pack.state)?;
-                        item.array("levels", |levels| {
-                            for level in &pack.levels {
-                                levels.object(|entry| {
-                                    entry.string("capability", level.capability.as_str());
-                                    word(entry, "level", &level.level)
-                                })?;
-                            }
-                            Ok(())
-                        })
+                        word(item, "state", &pack.state)
                     })?;
                 }
                 Ok(())
@@ -1126,7 +1105,6 @@ fn write_facts(facts: &Facts, cut: Option<usize>, out: &mut Object<'_>) -> Resul
                             for device in &bench.devices {
                                 devices.object(|entry| {
                                     entry.string("name", device.name.as_str());
-                                    entry.string("type", device.device_type.as_str());
                                     entry.string("driver", device.driver.as_str());
                                     Ok(())
                                 })?;
@@ -1187,10 +1165,17 @@ fn write_facts(facts: &Facts, cut: Option<usize>, out: &mut Object<'_>) -> Resul
             requested(out);
             Ok(())
         }
-        Facts::SetBreakpoint { path, line, state } => {
+        Facts::SetBreakpoint {
+            path,
+            line,
+            stops_at,
+        } => {
             out.string("path", path.as_str());
             out.number("line", line);
-            words(out, "state", state)
+            fact(out, "stops_at", stops_at, |out, key, line| {
+                opt_number(out, key, *line);
+                Ok(())
+            })
         }
         Facts::ReplayPlan { path, freshness } => {
             out.string("path", path.as_str());
@@ -1468,22 +1453,7 @@ fn write_record(
                 word(item, "verdict", &test.verdict)?;
                 item.array("evidence", |entries| {
                     for evidence in &test.evidence {
-                        entries.object(|entry| {
-                            entry.number("line", evidence.line);
-                            opt_text(entry, "value", &evidence.value);
-                            opt_text(entry, "unit", &evidence.unit);
-                            word(entry, "origin", &evidence.origin)?;
-                            entry.array("interval_ns", |ends| {
-                                match evidence.interval.earliest {
-                                    Some(earliest) => ends.number(earliest.0),
-                                    None => ends.null(),
-                                }
-                                ends.number(evidence.interval.latest.0);
-                                Ok(())
-                            })?;
-                            entry.string("clock", evidence.clock.as_str());
-                            Ok(())
-                        })?;
+                        words_item(entries, evidence)?;
                     }
                     Ok(())
                 })

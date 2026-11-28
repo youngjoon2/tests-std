@@ -49,3 +49,15 @@ s-list-packs {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"l
 s-get-plan {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"get_plan","arguments":{"file":"welcome.hbt"}}}
 s-discover {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"bench_discover","arguments":{"driver":"demo.fan_ascii","transport":"serial"}}}
 s-make-safe {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"make_safe","arguments":{}}}
+c-profiles {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_profiles","arguments":{}}}
+f-profile-board {"name":"board","path":"board.dut.toml","extends":[]}
+f-profile-child {"name":"child","path":"child.dut.toml","extends":["board"]}
+f-profile-bad {"path":"bad.dut.toml","reason":{"en":"@EN@","ko":"@KO@"}}
+c-benches {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_benches","arguments":{}}}
+f-bench-desk {"name":"desk3","path":"desk3.bench.toml","devices":[{"name":"psu1","driver":"rigol.dp800"},{"name":"relay1","driver":"acme.relay8"}]}
+c-preflight {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"bench_preflight","arguments":{}}}
+f-problems {"problems":[{"kind":"channel","subject":"psu1 · out2 · out2","text":{"en":"@EN@","ko":"@KO@"}}]}
+c-breakpoint {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"set_breakpoint","arguments":{"file":"welcome.hbt","line":@LINE@,"on":@ON@}}}
+f-stops {"path":"welcome.hbt","line":@LINE@,"stops_at":@AT@}
+s-breakpoint {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"set_breakpoint","arguments":{"file":"welcome.hbt","line":3,"on":true}}}
+s-replay {"jsonrpc":"2.0","id":@N@,"method":"tools/call","params":{"name":"replay_plan","arguments":{"file":"welcome.hbt"}}}

@@ -4,17 +4,17 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use super::{all_lines, heads};
 use hbs_record::started_by::{AgentApproval, AgentName, StartedBy, StartedByRecord};
-use hbs_schema::{ClockName, Nanos, Source, TimeInterval};
+use hbs_schema::Source;
 use hbs_wire::WireError;
 use hbs_wire::operate::{
-    Approval, Arming, Basis, BenchFact, BenchStart, BenchState, CapabilityLevel, Choice,
-    DeviceFact, DiagnosticFact, DiagnosticScope, DiagnosticsFacts, DocumentState, EndState,
-    Evidence, Fact, Facts, Frame, Freshness, Halt, LookSetting, OPERATIONS, OperateError,
-    Operation, PackFact, PackPlace, PacksFacts, PersonLineKind, PersonQuestion, PlanFacts,
-    PreflightProblem, ProfileFact, RecordEntry, RecordFacts, RecordTest, RecordsFacts, RequestId,
-    RunFacts, RunSelection, RunStarted, RunTargetChoice, SafeVia, SettingInput, Severity,
-    SimulationStart, StateFacts, TestEntry, TestFile, TestFileTests, TestsFacts, Text, TimeLeft,
-    Unreadable, VerdictCount, Word, Words, encode_outcome, performed,
+    Approval, Arming, Basis, BenchFact, BenchStart, BenchState, Choice, DeviceFact, DiagnosticFact,
+    DiagnosticScope, DiagnosticsFacts, DocumentState, EndState, Fact, Facts, Frame, Freshness,
+    Halt, LookSetting, OPERATIONS, OperateError, Operation, PackFact, PackPlace, PacksFacts,
+    PersonLineKind, PersonQuestion, PlanFacts, PreflightProblem, ProfileFact, RecordEntry,
+    RecordFacts, RecordTest, RecordsFacts, RequestId, RunFacts, RunSelection, RunStarted,
+    RunTargetChoice, SafeVia, SettingInput, Severity, SimulationStart, StateFacts, TestEntry,
+    TestFile, TestFileTests, TestsFacts, Text, TimeLeft, Unreadable, VerdictCount, Word, Words,
+    encode_outcome, performed,
 };
 
 pub(super) fn text(value: &str) -> Text {
@@ -359,17 +359,10 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
                     title: "Boot".to_owned(),
                     id: None,
                     verdict: spelled("passed", "Passed", "통과"),
-                    evidence: vec![Evidence {
-                        line: line(7),
-                        value: Some(text("12.0")),
-                        unit: Some(text("V")),
-                        origin: spelled("measured", "Measurement", "측정"),
-                        interval: TimeInterval {
-                            earliest: None,
-                            latest: Nanos(5),
-                        },
-                        clock: ClockName::Engine,
-                    }],
+                    evidence: vec![words(
+                        "Event 3 · Simulation · Value 12.0 V · Origin Measurement",
+                        "사건 3 · 시뮬레이션 · 값 12.0 V · 출처 측정",
+                    )],
                 }],
                 end_states: vec![EndState {
                     role: text("psu"),
@@ -381,7 +374,7 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
                 }],
                 total_tests: 1,
             }),
-            r#"{"id":"20261127T000000Z-1","target":"bench","dut":"board","started_utc":"2026-11-27T00:00:00Z","started_by":{"unrecognized":{"by":"robot"}},"complete":false,"exit_code":null,"flags":["debug"],"tests":[{"title":"Boot","id":null,"verdict":{"spelling":"passed","en":"Passed","ko":"통과"},"evidence":[{"line":7,"value":"12.0","unit":"V","origin":{"spelling":"measured","en":"Measurement","ko":"측정"},"interval_ns":[null,5],"clock":"engine"}]}],"end_states":[{"role":"psu","channel":"out1","state":{"en":"Off","ko":"꺼짐"}}],"total_tests":1,"next_offset":null}"#.to_owned(),
+            r#"{"id":"20261127T000000Z-1","target":"bench","dut":"board","started_utc":"2026-11-27T00:00:00Z","started_by":{"unrecognized":{"by":"robot"}},"complete":false,"exit_code":null,"flags":["debug"],"tests":[{"title":"Boot","id":null,"verdict":{"spelling":"passed","en":"Passed","ko":"통과"},"evidence":[{"en":"Event 3 · Simulation · Value 12.0 V · Origin Measurement","ko":"사건 3 · 시뮬레이션 · 값 12.0 V · 출처 측정"}]}],"end_states":[{"role":"psu","channel":"out1","state":{"en":"Off","ko":"꺼짐"}}],"total_tests":1,"next_offset":null}"#.to_owned(),
         ),
         (
             Facts::ListPacks(PacksFacts {
@@ -390,14 +383,10 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
                     version: text("0.3.0"),
                     place: PackPlace::Product,
                     state: spelled("product", "Product", "제품"),
-                    levels: vec![CapabilityLevel {
-                        capability: text("supply@1"),
-                        level: spelled("simulated", "Simulated", "시뮬레이션"),
-                    }],
                 }],
                 problems: vec![words("Two packs of one id", "같은 id의 팩 둘")],
             }),
-            r#"{"packs":[{"id":"std","version":"0.3.0","place":"product","state":{"spelling":"product","en":"Product","ko":"제품"},"levels":[{"capability":"supply@1","level":{"spelling":"simulated","en":"Simulated","ko":"시뮬레이션"}}]}],"problems":[{"en":"Two packs of one id","ko":"같은 id의 팩 둘"}]}"#.to_owned(),
+            r#"{"packs":[{"id":"std","version":"0.3.0","place":"product","state":{"spelling":"product","en":"Product","ko":"제품"}}],"problems":[{"en":"Two packs of one id","ko":"같은 id의 팩 둘"}]}"#.to_owned(),
         ),
         (
             Facts::ListProfiles(hbs_wire::operate::ProfilesFacts {
@@ -420,13 +409,12 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
                     path: text("benches/desk1.toml"),
                     devices: vec![DeviceFact {
                         name: text("psu"),
-                        device_type: text("supply@1"),
                         driver: text("std"),
                     }],
                 }],
                 unreadable: vec![],
             }),
-            r#"{"benches":[{"name":"desk1","path":"benches/desk1.toml","devices":[{"name":"psu","type":"supply@1","driver":"std"}]}],"unreadable":[]}"#.to_owned(),
+            r#"{"benches":[{"name":"desk1","path":"benches/desk1.toml","devices":[{"name":"psu","driver":"std"}]}],"unreadable":[]}"#.to_owned(),
         ),
         (
             Facts::OpenFolder {
@@ -522,9 +510,28 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
             Facts::SetBreakpoint {
                 path: text("tests/a.hbt"),
                 line: line(12),
-                state: words("Set", "걸림"),
+                stops_at: Fact::Known(Some(line(14))),
             },
-            r#"{"path":"tests/a.hbt","line":12,"state":{"en":"Set","ko":"걸림"}}"#.to_owned(),
+            r#"{"path":"tests/a.hbt","line":12,"stops_at":14}"#.to_owned(),
+        ),
+        (
+            Facts::SetBreakpoint {
+                path: text("tests/a.hbt"),
+                line: line(12),
+                stops_at: Fact::Known(None),
+            },
+            r#"{"path":"tests/a.hbt","line":12,"stops_at":null}"#.to_owned(),
+        ),
+        (
+            Facts::SetBreakpoint {
+                path: text("tests/a.hbt"),
+                line: line(12),
+                stops_at: Fact::Unknown(words(
+                    "Breakpoint awaiting confirmation",
+                    "중단점 확인 대기",
+                )),
+            },
+            r#"{"path":"tests/a.hbt","line":12,"stops_at":{"unknown":{"en":"Breakpoint awaiting confirmation","ko":"중단점 확인 대기"}}}"#.to_owned(),
         ),
         (
             Facts::ReplayPlan {
@@ -588,6 +595,8 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
     rows.push(Facts::GetState(look_state()).index());
     rows.push(Facts::GetRun(None).index());
     rows.sort_unstable();
+    // `set_breakpoint` has a case for each kind of `stops_at`.
+    rows.dedup();
     // Every row: get_state and get_run have their own tests.
     assert_eq!(rows, (0..OPERATIONS.len()).collect::<Vec<_>>());
     for (facts, expected) in cases {
@@ -853,19 +862,11 @@ fn no_input_carries_where_a_device_is() {
             .cloned()
             .collect();
     assert_eq!(members, ["driver", "transport", "found"]);
-    let DeviceFact {
-        name,
-        device_type,
-        driver,
-    } = DeviceFact {
+    let DeviceFact { name, driver } = DeviceFact {
         name: text("psu"),
-        device_type: text("supply@1"),
         driver: text("std"),
     };
-    assert_eq!(
-        (name.as_str(), device_type.as_str(), driver.as_str()),
-        ("psu", "supply@1", "std")
-    );
+    assert_eq!((name.as_str(), driver.as_str()), ("psu", "std"));
 }
 
 fn count(verdict: Word, n: u64) -> VerdictCount {

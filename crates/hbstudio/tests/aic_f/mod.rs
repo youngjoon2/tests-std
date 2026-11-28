@@ -8,10 +8,16 @@
 //!   halt, each against the screen that shows the same value (acceptance 1, 2).
 //! - `same`: an operation and its command give the same reason in the same state (acceptance 4).
 //! - `bench`: a bench press of an operation ends with the person's path, its failures too
-//!   (acceptance 5).
+//!   (acceptance 5); `bench_preflight`'s problems are the panel's warned rows (fix round 1, G5).
+//! - `pickers`: `list_profiles` and `list_benches` as the engine reads their files (fix round 1,
+//!   G2, G3).
+//! - `breakpoints`: `set_breakpoint`'s `stops_at` and the key judgments of `set_breakpoint` and
+//!   `replay_plan` (fix round 1, G6, G8).
 
 mod bench;
+mod breakpoints;
 mod facts;
+mod pickers;
 mod same;
 
 use crate::aic_p::Operated;

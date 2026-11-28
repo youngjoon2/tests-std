@@ -233,3 +233,56 @@ async fn a_discovery_whose_session_does_not_start_ends_with_the_notices_words(
     assert_eq!(could_not_ko(&outcome), notice(&o));
     o.leave();
 }
+
+/// Fix round 1, G5: `bench_preflight` runs the bench panel's [사전 점검] (its files read, a session
+/// started, the preflight sent) and answers the rows the panel shows of that preflight whose icon
+/// is a warning or an error: here the channel the engine answered failed, by its kind, the name it
+/// points at and the panel's words of it; the confirmed channel, the device and the connection
+/// are no problem. Catches a card that ends before the engine's answer, a problem of a row the
+/// panel does not warn of, words that are not the panel's, and a preflight's problems of another
+/// answer.
+#[gpui::test]
+async fn a_preflights_problems_are_the_panels_warned_rows(cx: &mut TestAppContext) {
+    if supervised("aic_f::bench::a_preflights_problems_are_the_panels_warned_rows") {
+        return;
+    }
+    let engine = script("preflight.script");
+    let mut o = operated(cx, "aic-f-preflight", b"language = 'ko'\n", Some(&engine)).await;
+    choose_bench(&mut o);
+    o.send(&hand("c-preflight", &[]));
+    let outcome = settled(&mut o, 1, true).await.unwrap();
+    let rows = o.h.read(|a, cx| {
+        let s = a.models().station().unwrap().read(cx).snapshot();
+        let report = s.bench.preflight.clone().expect("the panel's preflight");
+        [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+            .map(|lang| hbs_view_bench::observed_rows(lang, &report))
+    });
+    let [en, ko] = rows;
+    let warned: Vec<usize> = en
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| {
+            matches!(
+                r.icon,
+                hbs_ui::icons::Icon::Warning | hbs_ui::icons::Icon::Error
+            )
+        })
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(warned.len(), 1, "one warned row: {en:?}");
+    let at = warned[0];
+    let expected = super::hand_raw(
+        "f-problems",
+        &[
+            ("EN", &super::json_text(&en[at].detail)),
+            ("KO", &super::json_text(&ko[at].detail)),
+        ],
+    );
+    assert_eq!(super::facts(&outcome), expected);
+    assert_eq!(
+        journal(&o.engine).len(),
+        lines(&engine, "> ").len(),
+        "the session's start and the preflight"
+    );
+    o.leave();
+}

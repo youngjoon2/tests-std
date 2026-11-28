@@ -526,6 +526,33 @@ impl Assembly {
         )
     }
 
+    /// The command's availability `id` in `context`.
+    pub(super) fn command_availability_in(
+        &self,
+        id: &str,
+        context: &CommandContext,
+        cx: &App,
+    ) -> Availability {
+        super::register::availability(id, context, &self.models, &self.fixed, &self.parts, cx)
+    }
+
+    /// The context a command of a tab has when the open document at `path` is the active tab:
+    /// its tab and the subview it shows (no tab when the document is not open).
+    fn document_context(&self, path: Option<&PathBuf>, cx: &App) -> CommandContext {
+        let tab = path
+            .and_then(|path| self.document_at(path, cx))
+            .and_then(|doc| self.tab_of(doc.id));
+        let active_subview = match (&tab, &self.shell) {
+            (Some(tab), Some(shell)) => shell.read(cx).subview(tab),
+            _ => None,
+        };
+        CommandContext {
+            active_tab: tab,
+            active_subview,
+            focused_panel: None,
+        }
+    }
+
     /// Whether the operation can run now: the same judgment as its command (3; `plan.md`
     /// 「가용성 판단의 자리」).
     fn operation_available(&self, operation: &Operation, cx: &App) -> Result<(), Words> {
@@ -583,10 +610,10 @@ impl Assembly {
                 reason_of(self.command_availability(run::debug_command(*action), cx))
             }
             O::PauseRun => reason_of(self.command_availability(hbs_shell::DEBUG_COMMANDS[1].1, cx)),
-            O::SetBreakpoint { .. } | O::ReplayPlan { .. } => match self.models.analysis() {
-                Some(_) => Ok(()),
-                None => Err(one_line(&self.fixed.no_packs)),
-            },
+            // F9's and the debug key's judgments are of a tab: they are asked with the file's
+            // document as the active tab once its path is checked (`argument_state`, package
+            // AIC-F fix round 1, G8).
+            O::SetBreakpoint { .. } | O::ReplayPlan { .. } => Ok(()),
             O::BenchDiscover { .. } => self.bench_reason(hbs_view_bench::BenchAction::Discover, cx),
             O::BenchConnect => self.bench_reason(hbs_view_bench::BenchAction::Connect, cx),
             O::BenchPreflight => self.bench_reason(hbs_view_bench::BenchAction::Preflight, cx),
@@ -656,7 +683,15 @@ impl Assembly {
             O::ExportTest { source, .. } if !source.to_ascii_lowercase().ends_with(".hbt") => {
                 Err(one_line(&self.fixed.no_such_view))
             }
+            // The debug key's judgment with the file's tab active (G8): a plan replay where the
+            // key opens one; then the run's inputs as a run's (4.4).
             O::ReplayPlan { file, profile } => {
+                let context = self.document_context(paths.first(), cx);
+                reason_of(self.command_availability_in(
+                    hbs_shell::DEBUG_COMMANDS[0].1,
+                    &context,
+                    cx,
+                ))?;
                 self.run_file_state(file, paths, cx)?;
                 self.chosen_profile(profile.as_deref(), cx)?;
                 match paths.first().and_then(|p| self.document_at(p, cx)) {
@@ -664,13 +699,22 @@ impl Assembly {
                     None => Err(word(StatusWord::DocumentIsNotOpen)),
                 }
             }
+            // F9's judgment with the file's tab active (G8): a test document's source.
+            O::SetBreakpoint { .. } => {
+                let context = self.document_context(paths.first(), cx);
+                reason_of(self.command_availability_in(
+                    hbs_shell::DEBUG_COMMANDS[2].1,
+                    &context,
+                    cx,
+                ))
+            }
             O::SaveDocument { .. } => match paths.first().and_then(|p| self.document_at(p, cx)) {
                 None => Err(word(StatusWord::DocumentIsNotOpen)),
                 // The save of the document that runs has not ended.
                 Some(doc) if doc.saving.is_some() => Err(word(StatusWord::Saving)),
                 Some(_) => Ok(()),
             },
-            O::SetBreakpoint { .. } | O::GetDiagnostics { file: Some(_) } => {
+            O::GetDiagnostics { file: Some(_) } => {
                 match paths.first().and_then(|p| self.document_at(p, cx)) {
                     Some(_) => Ok(()),
                     None => Err(word(StatusWord::DocumentIsNotOpen)),

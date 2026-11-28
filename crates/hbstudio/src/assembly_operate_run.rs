@@ -2,11 +2,12 @@
 //! they open (4.3): the arming dialog of an unarmed bench, the bench run confirmation of an
 //! armed one (every bench run an operation starts passes one of the two, whatever the
 //! approval), the confirmation of accepted review lines and the new project wizard.
-use super::{Held, Wait, localized, look::not_given, phrase, text, unwritable, word};
+use super::{Held, Wait, localized, phrase, text, unwritable, word};
 use crate::assembly::Assembly;
 use gpui::{App, AppContext, Context, Subscription};
 use hbs_assist::operate::{
-    Approval, Arming, CardWait, DebugAction, Facts, Operation, Outcome, RunStarted, SafeVia, Words,
+    Approval, Arming, CardWait, DebugAction, Fact, Facts, Operation, Outcome, RunStarted, SafeVia,
+    Words,
 };
 use hbs_schema::language::StatusWord;
 use hbs_view_bench::{BenchRunAnswer, BenchRunConfirmation, BenchRunRequest, BenchRunSelection};
@@ -42,6 +43,11 @@ pub(in crate::assembly) enum BenchWait {
     /// The bench panel's [연결]; `reviewed` once the person's connection review was open.
     Connect {
         reviewed: bool,
+    },
+    /// The bench panel's [사전 점검], with the preflight the station held before the press: its
+    /// answer is a new one.
+    Preflight {
+        before: Option<Arc<hbs_station::BenchObservation>>,
     },
     Close,
     Discover(hbs_station::DiscoveryQuery),
@@ -344,13 +350,152 @@ impl Assembly {
                     Err(reason) => self.finish(card, unavailable(reason), cx),
                 }
             }
-            Operation::BenchPreflight => self.could_not(card, not_given("problems"), cx),
-            Operation::SetBreakpoint { .. } => self.could_not(card, not_given("state"), cx),
+            Operation::BenchPreflight => {
+                let before = self
+                    .models
+                    .station
+                    .read(cx)
+                    .snapshot()
+                    .bench
+                    .preflight
+                    .clone();
+                if let Some(held) = &mut self.operate.held {
+                    held.wait = Wait::Bench(BenchWait::Preflight { before });
+                }
+                self.operate_bench_action(hbs_view_bench::BenchAction::Preflight, cx);
+                self.operate_station(cx);
+            }
+            Operation::SetBreakpoint { .. } => {
+                self.breakpoint_for(card, operation, approval, paths, cx)
+            }
             Operation::ReplayPlan { file, .. } => {
                 self.replay_for(card, operation, approval, file, paths, cx)
             }
             _ => self.could_not(card, super::misrouted(), cx),
         }
+    }
+
+    /// `set_breakpoint` (3.3): F9's model work on the file's document (`Documents::
+    /// toggle_breakpoint` at the line's row) when the line's breakpoint is not already as `on`
+    /// asks, then where the run stops for it as the breakpoint list shows it: the line of its
+    /// list row (its own line, or the line it moved to), why it stops nowhere (the list's word),
+    /// `중단점 확인 대기` while it is not known yet, `null` once it is cleared.
+    fn breakpoint_for(
+        &mut self,
+        card: u64,
+        operation: &Arc<Operation>,
+        approval: Approval,
+        paths: &[PathBuf],
+        cx: &mut Context<Self>,
+    ) {
+        let Operation::SetBreakpoint { file, line, on } = &**operation else {
+            self.could_not(card, super::misrouted(), cx);
+            return;
+        };
+        let (line, on) = (*line, *on);
+        let Some(doc) = paths.first().and_then(|path| self.document_at(path, cx)) else {
+            self.could_not(card, word(StatusWord::DocumentIsNotOpen), cx);
+            return;
+        };
+        let (Some(row), Some(path)) = ((line as usize).checked_sub(1), text(file.clone())) else {
+            self.could_not(card, unwritable("line"), cx);
+            return;
+        };
+        let Some(line_id) = doc.text.lines().get(row).map(|l| l.id) else {
+            let error = hbs_workspace::BreakpointError::NoLine;
+            self.could_not(card, super::spoken(|lang| error.message_in(lang)), cx);
+            return;
+        };
+        let Some(at) = std::num::NonZeroU32::new(line) else {
+            self.could_not(card, unwritable("line"), cx);
+            return;
+        };
+        let set = self
+            .models
+            .documents
+            .read(cx)
+            .breakpoints(doc.id)
+            .is_some_and(|set| set.contains(line_id));
+        if set != on {
+            let toggled = self.models.documents.update(cx, |d, cx| {
+                d.toggle_breakpoint(doc.id, doc.revision, row, cx)
+            });
+            if let Err(error) = toggled {
+                self.could_not(card, super::spoken(|lang| error.message_in(lang)), cx);
+                return;
+            }
+        }
+        let facts = move |stops_at| Facts::SetBreakpoint {
+            path: path.clone(),
+            line: at,
+            stops_at,
+        };
+        if !on {
+            self.finish_facts(card, operation, approval, facts(Fact::Known(None)), cx);
+            return;
+        }
+        let shown = {
+            let analysis = self.models.analysis().map(|a| a.read(cx));
+            self.models
+                .documents
+                .read(cx)
+                .shown_breakpoints(analysis, doc.id)
+        };
+        let Some(shown) = shown else {
+            self.could_not(card, word(StatusWord::DocumentIsNotOpen), cx);
+            return;
+        };
+        if let Some(held) = &mut self.operate.held {
+            held.wait = Wait::Looking;
+        }
+        let made = cx.background_spawn(async move { shown() });
+        let operation = operation.clone();
+        cx.spawn(async move |this, cx| {
+            let (rows, error) = made.await;
+            let _ = this.update(cx, |this, cx| {
+                if this
+                    .held(card)
+                    .is_none_or(|held| !matches!(held.wait, Wait::Looking))
+                {
+                    return;
+                }
+                let found = rows
+                    .iter()
+                    .find(|r| r.entry == hbs_workspace::Breakpoint::Set(line_id));
+                let stops_at = match found.map(|r| &r.target) {
+                    Some(hbs_workspace::BreakpointTarget::Here) => Fact::Known(Some(at)),
+                    Some(hbs_workspace::BreakpointTarget::Moved { row }) => {
+                        match u32::try_from(row + 1)
+                            .ok()
+                            .and_then(std::num::NonZeroU32::new)
+                        {
+                            Some(moved) => Fact::Known(Some(moved)),
+                            None => {
+                                this.could_not(card, unwritable("stops_at"), cx);
+                                return;
+                            }
+                        }
+                    }
+                    // Not confirmed yet: the list's `중단점 확인 대기`, with why the plan could not
+                    // place it when that is the reason (the list's words after ` · `).
+                    Some(target @ hbs_workspace::BreakpointTarget::Pending) => {
+                        Fact::Unknown(super::spoken(|lang| {
+                            let word = target.reason_in(lang).unwrap_or_default().to_owned();
+                            match &error {
+                                Some(error) => format!("{word} · {}", error.message_in(lang)),
+                                None => word,
+                            }
+                        }))
+                    }
+                    Some(target) => Fact::Unavailable(super::spoken(|lang| {
+                        target.reason_in(lang).unwrap_or_default().to_owned()
+                    })),
+                    None => Fact::Known(None),
+                };
+                this.finish_facts(card, &operation, approval, facts(stops_at), cx);
+            });
+        })
+        .detach();
     }
 
     /// `replay_plan` (3.3): the plan replay the debug key opens on the file's tab, opened on the
@@ -662,6 +807,37 @@ impl Assembly {
                     self.could_not(card, word(StatusWord::Disconnected), cx);
                 }
             }
+            // The bench panel's [사전 점검]: the station's new preflight, or its failure.
+            Wait::Bench(BenchWait::Preflight { before })
+                if bench.pending.is_none() && !self.inspection_running() =>
+            {
+                let answered = bench
+                    .preflight
+                    .as_ref()
+                    .filter(|_| !bench.preflight_stale)
+                    .filter(|now| {
+                        before
+                            .as_ref()
+                            .is_none_or(|before| !Arc::ptr_eq(before, now))
+                    });
+                if let Some(fault) = bench.error.as_deref() {
+                    let reason = super::spoken(|lang| fault.description_in(lang));
+                    self.could_not(card, reason, cx);
+                } else if let Some(report) = answered {
+                    match preflight_problems(report) {
+                        Ok(problems) => self.finish_facts(
+                            card,
+                            &operation,
+                            approval,
+                            Facts::BenchPreflight { problems },
+                            cx,
+                        ),
+                        Err(reason) => self.could_not(card, reason, cx),
+                    }
+                } else {
+                    self.could_not(card, word(StatusWord::OutcomeUnknown), cx);
+                }
+            }
             // The bench panel's [닫기]: closed, the station's failure, or a close that did not go
             // (the person's own prompt about the last channel states answers it).
             Wait::Bench(BenchWait::Close) if bench.pending.is_none() => {
@@ -726,7 +902,7 @@ impl Assembly {
         let waits = matches!(
             (&held.wait, press),
             (
-                Wait::Bench(BenchWait::Connect { .. }),
+                Wait::Bench(BenchWait::Connect { .. } | BenchWait::Preflight { .. }),
                 BenchPress::Inspection
             ) | (Wait::Bench(BenchWait::Discover(_)), BenchPress::Discovery)
         );
@@ -946,6 +1122,34 @@ impl Assembly {
             }
         }
     }
+}
+
+/// `bench_preflight`'s problems (3.4, package AIC-F fix round 1, G5): the rows the bench panel
+/// shows of the preflight's observation whose icon is a warning or an error, each by its kind,
+/// the name it points at and its detail in both languages.
+fn preflight_problems(
+    report: &hbs_station::BenchObservation,
+) -> Result<Vec<hbs_assist::operate::PreflightProblem>, Words> {
+    let [en, ko] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+        .map(|lang| hbs_view_bench::observed_rows(lang, report));
+    let mut problems = Vec::new();
+    for (en, ko) in en.into_iter().zip(ko) {
+        if !matches!(
+            en.icon,
+            hbs_ui::icons::Icon::Warning | hbs_ui::icons::Icon::Error
+        ) {
+            continue;
+        }
+        problems.push(hbs_assist::operate::PreflightProblem {
+            kind: text(en.kind.as_str()).ok_or_else(|| unwritable("problems[].kind"))?,
+            subject: text(en.subject).ok_or_else(|| unwritable("problems[].subject"))?,
+            text: Words {
+                en: en.detail.to_string(),
+                ko: ko.detail.to_string(),
+            },
+        });
+    }
+    Ok(problems)
 }
 
 /// What a start runs: the scope (or why the arguments name none), debug or not, and how the
