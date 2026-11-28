@@ -15,7 +15,7 @@ updated: 2026-11-29 | main@692a7ad(origin 같음, 전체 시험·전체 gate·ga
 |---|---|---|---|
 | L1 | 저장소 라이선스 | MIT OR Apache-2.0 | 답(2026-11-29) "MIT OR Apache-2.0(권장)". 닫힘: LIC main 1b556ee, ADR 0048. 제품 std 0.7.1도 같은 라이선스 |
 | L2 | 앱 창의 바깥 모서리(Windows 11이 둥글게 그림) | 각지게 | 답(2026-11-29) "각지게(권장)". 닫힘: WIN-CORNER main 076b1d2, ADR 0049. 실물은 소유자 확인 J16 |
-| L3 | 소스 빌드에서 앱 실행 폴더를 만드는 길 | 두 셸의 스크립트 하나 | 답(2026-11-29) "제안해준대로 만들어줘". 닫힘: APP-DIR main b4e9237(`opsuild-app.ps1`, `opsuild-app.cmd`, 출력 `targetpp\`). 실물 창은 소유자 확인 M9 |
+| L3 | 소스 빌드에서 앱 실행 폴더를 만드는 길 | 두 셸의 스크립트 하나 | 답(2026-11-29) "제안해준대로 만들어줘". 닫힘: APP-DIR main b4e9237(`ops\build-app.ps1`, `ops\build-app.cmd`, 출력 `target\app\`). 실물 창은 소유자 확인 M9 |
 | O1 | 장비 목록(모델과 연결 방식) | 다섯 타입 | 타입은 기본 다섯. 목록은 아직 없음(ADR 0030) |
 | 그 밖 | 옛 CSV 명령의 대응표(ADR 0038의 5), OD-8 TRACE32 시점(권고 b), 한글 글꼴(묶어 싣는 글꼴 없음), gnu 툴체인 제거, Codex 업데이트 | 설계 15장 | 소유자 몫 |
 
@@ -55,7 +55,7 @@ updated: 2026-11-29 | main@692a7ad(origin 같음, 전체 시험·전체 gate·ga
 
 | id | 내용 | main |
 |---|---|---|
-| APP-DIR | 앱 실행 폴더를 만드는 명령 `opsuild-app.ps1`·`.cmd`(release, `targetpp\`), 배치가 코드와 어긋나면 gate 자체 시험이 잡음 | b4e9237 |
+| APP-DIR | 앱 실행 폴더를 만드는 명령 `ops\build-app.ps1`·`.cmd`(release, `target\app\`), 배치가 코드와 어긋나면 gate 자체 시험이 잡음 | b4e9237 |
 | WIN-CORNER | 창의 바깥 모서리를 각지게(창을 여는 한 곳 `app_window::open`, DWM 속성), ADR 0049 | 076b1d2, 색인 678e8cb |
 | LIC | `LICENSE-MIT`, `LICENSE-APACHE`, README, 제품 std 0.7.1, ADR 0048 | 1b556ee, 색인 96592c3 |
 | STD-TEXT | 지금 std 0.7.1과 창의 바깥 모서리를 글에 맞춤 | 692a7ad |
