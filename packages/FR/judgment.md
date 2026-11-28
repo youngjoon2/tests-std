@@ -1286,3 +1286,15 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | 코드 주석의 어긋남 일곱(MAP3 C), `hbs_driver_t32::state_result`를 시험만 부름(MAP2 2), 정책의 `hbs_rpc` 시험 예외(MAP2 3), `debugger@1.vectors`의 손 다이제스트 없음(MAP2 4), 셸이 조립의 명령 id 둘을 앎(MAP3 11), `Link::launch` 주석의 "cooperative"(DOC-RUN 1) | 후속 후보(경미) | 뒤 |
 | 엔진 모드의 끝 코드(DOC-RUN 5) | 이미 `hbs_cli.md` 22.5절이 열어 둔 물음. 그대로 | - |
 | 저장소 밖에 남은 빈 파일(MAP3 D: 보조 에이전트가 Git Bash 설치 폴더에 만든 0바이트 `fix_e2.py`) | 주도 세션이 확인했다(0바이트). 프로그램 폴더라 지우지 않고 소유자에게 알린다 | 소유자 |
+
+### DOC-SET 물결 2: 색인과 이어받기 안내, 계약 문서의 맞춤 (2026-11-28)
+
+| 항목 | 판정 | 꾸러미 |
+|---|---|---|
+| DOC-HAND 보고(55db4ea7) | `code-map/README.md`(뿌리 항목 21과 `target/`, 크레이트 51, 기능에서 코드로 59행이 `FS-…` 132를 덮음, 고치는 법 열하나와 예 커밋), `docs/process/handover.md`, 목차·README·overview 6절·lead.md 2절의 연결, 시험 명령의 `--all-features`(열일곱 크레이트, `hbstudio` 포함), `hbstudio`의 계층 줄, "eight dependency rules", `AGENTS.md` Rev 19. 링크 2394개 깨짐 0. main 사본 핵심 gate PASS. 받는다(main 65182af) | - |
+| DOC-ALIGN 보고(446674cf) | 목록 S1, S2, Q1, Q2, C1~C11을 모두 고침(계약 문서 열아홉, 등록부, 대장, 요구), ADR 0047, 절 제목의 바뀜 0. 받는다(main 7e4c32e). 보고에 든 사용자 경로는 인수할 때 주도 세션이 가렸다 | - |
+| DOC-ALIGN 요청 2: 처음부터 틀렸던 이력 글에 "바로잡음:" 꼴 | 받는다. "뒤에 바뀜"을 쓰면 사실이 아니게 되는 곳이다 | - |
+| DOC-ALIGN 남은 것 1~7, DOC-HAND 요청 1·2·4, 지도의 낡은 메모 | 받는다. 한 꾸러미로 닫는다 | DOC-LAST |
+| DOC-ALIGN 남은 것 8(`StepsFrame::layer`를 보는 시험 없음), 9(코드 주석 다섯) | 후속 후보(경미) | 뒤 |
+| DOC-HAND 요청 3: DR-2와 설계 11장 규칙 2의 "gpui는 모델과 UI에만"이 `hbstudio`(exe, gpui)와 엇갈려 읽힘 | 후속 후보(경미, 설계 글). 표와 `AGENTS.md` 규칙 2의 괄호가 사실을 적었다 | 뒤 |
+| DOC-HAND 요청 5: `one_language.rs` 예외 표의 이유 글이 실제 값(`InputLimitExceeded`)과 다름, 그 영어 `Display`가 작업공간의 문제 글에 들어감 | 후속 후보(경미). 판정 9절의 `WireError` 보류와 함께 | 뒤 |
