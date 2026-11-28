@@ -324,7 +324,6 @@ impl Render for Modal {
                     .flex_shrink_0()
                     .h(px(metrics.button_height()))
                     .px(px(metrics.padding()))
-                    .rounded(px(metrics.radius()))
                     .border(px(metrics.line()))
                     .border_color(theme.color(if marked {
                         Token::BorderFocused
@@ -444,7 +443,6 @@ pub fn overlay_layer(
                 .bg(theme.color(Token::ElevatedSurfaceBackground))
                 .border(px(metrics.line()))
                 .border_color(theme.color(Token::Border))
-                .rounded(px(metrics.radius()))
                 .on_mouse_down_out(on_outside_press)
                 .child(content),
         )

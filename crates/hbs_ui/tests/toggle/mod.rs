@@ -1,6 +1,7 @@
 //! The kit's toggle (package AIC-TGL, `hbs_ui.md` 「꾸러미 AIC-TGL: 토글」): its two states by
-//! the knob's place and fill besides the colours, focus and the keys, and the inert toggle that
-//! calls nobody. A tree row that carries the same switch is `../tree/switches.rs` (46.18).
+//! the knob's place and fill besides the colours, its square track and knob (package UI-CORNER,
+//! ADR 0046), focus and the keys, and the inert toggle that calls nobody. A tree row that
+//! carries the same switch is `../tree/switches.rs` (46.18).
 //
 // The windowless test pattern follows https://github.com/zed-industries/zed,
 // e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{app/test_context.rs,window.rs}
@@ -8,8 +9,8 @@
 
 use crate::support::Harness;
 use gpui::{
-    Bounds, Context, FocusHandle, Modifiers, Pixels, TestAppContext, Window, div, prelude::*,
-    solid_background,
+    Bounds, Context, Corners, FocusHandle, Modifiers, Pixels, TestAppContext, Window, div,
+    prelude::*, solid_background,
 };
 use hbs_ui::{Toggle, UiAppearance, focus_handle, theme::Token, toggle_selector};
 
@@ -104,15 +105,39 @@ fn drawn(h: &mut Harness<Owner>, fill: Token) -> (bool, bool, bool) {
     (on, at_end, filled)
 }
 
-/// Catches a state told by colour alone and a toggle that draws another state than its owner
-/// gives: off, the knob stands at the track's start and is not filled; on, it stands at the end
-/// and is filled with `text.accent`; the selector names the state and the name, and the name is
-/// painted as text in both states.
+/// Whether the last frame painted the switch's track and knob as square boxes: a quad over each
+/// (the knob's border alone while off, its fill while on), and none over either with a rounded
+/// corner (ADR 0046).
+fn square_switch(h: &mut Harness<Owner>) -> bool {
+    let track = h
+        .bounds("toggle:on:견본 토글")
+        .or_else(|| h.bounds("toggle:off:견본 토글"))
+        .expect("the switch was painted");
+    let knob = bounds(h, "toggle-knob");
+    h.cx.update(|window, _| {
+        let quads = window.painted_quads();
+        [track, knob].iter().all(|part| {
+            let scaled = part.scale(window.scale_factor());
+            let over: Vec<_> = quads.iter().filter(|quad| quad.bounds == scaled).collect();
+            !over.is_empty()
+                && over
+                    .iter()
+                    .all(|quad| quad.corner_radii == Corners::default())
+        })
+    })
+}
+
+/// Catches a state told by colour alone, a toggle that draws another state than its owner
+/// gives, and a round knob or track: off, the knob stands at the track's start and is not
+/// filled; on, it stands at the end and is filled with `text.accent`; in both the track and the
+/// knob are square; the selector names the state and the name, and the name is painted as text
+/// in both states.
 #[gpui::test]
 fn the_state_is_the_knobs_place_and_fill_and_the_name_stays(cx: &mut TestAppContext) {
     let mut h = open(cx, false, false);
     assert_eq!(drawn(&mut h, Token::TextAccent), (false, false, false));
     assert_eq!(drawn(&mut h, Token::TextMuted), (false, false, false));
+    assert!(square_switch(&mut h), "the switch is square while off");
     assert!(h.bounds("text:견본 토글").is_some());
     h.update(|owner, _, cx| {
         owner.on = true;
@@ -120,6 +145,7 @@ fn the_state_is_the_knobs_place_and_fill_and_the_name_stays(cx: &mut TestAppCont
     });
     h.draw();
     assert_eq!(drawn(&mut h, Token::TextAccent), (true, true, true));
+    assert!(square_switch(&mut h), "the switch is square while on");
     assert!(h.bounds("text:견본 토글").is_some());
     assert_eq!(toggle_selector(true, NAME), "toggle:on:견본 토글");
     assert_eq!(toggle_selector(false, NAME), "toggle:off:견본 토글");

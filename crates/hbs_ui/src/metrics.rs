@@ -55,6 +55,11 @@ impl FontSize {
 }
 
 /// Immutable dimensions derived only from the two validated font sizes.
+///
+/// There is no corner radius among them: every box the kit draws has square corners (ADR 0046,
+/// `hbs_ui.md` 「꾸러미 UI-CORNER: 각진 모서리」): no part rounds one, and a view or the
+/// assembly that draws a box of its own does not either. The one round shape the kit paints
+/// is the dirty mark of a tab strip, a dot whose shape is its meaning (`tabs.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UiMetrics {
     ui: FontSize,
@@ -109,9 +114,6 @@ impl UiMetrics {
     }
     pub fn padding(self) -> f32 {
         self.rem_pixels(0.5)
-    }
-    pub fn radius(self) -> f32 {
-        self.rem_pixels(0.25)
     }
     pub fn splitter_hit(self) -> f32 {
         self.rem_pixels(0.5)

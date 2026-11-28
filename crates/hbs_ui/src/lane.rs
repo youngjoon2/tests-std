@@ -253,7 +253,6 @@ pub fn lane_track(key: SharedString, shape: LaneShape, style: UiStyle) -> Div {
                 .w(share(shape.end - bar_start))
                 .top(px(bar_top))
                 .h(px(bar))
-                .rounded(px(line))
                 .bg(theme.color(Token::TextAccent)),
         );
     }
@@ -277,7 +276,6 @@ pub fn length_chip(words: SharedString, style: UiStyle) -> Div {
         .flex_shrink_0()
         .items_center()
         .px(px(metrics.space()))
-        .rounded(px(metrics.radius()))
         .border(px(metrics.line()))
         .border_color(theme.color(Token::Border))
         .bg(theme.color(Token::ElementBackground))

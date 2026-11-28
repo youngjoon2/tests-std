@@ -68,7 +68,6 @@ impl Render for Tooltip {
             .debug_selector(|| "tooltip".into())
             .max_w(px(style.metrics.tooltip_max_width()))
             .p(px(style.metrics.padding()))
-            .rounded(px(style.metrics.radius()))
             .border(px(style.metrics.line()))
             .border_color(style.theme.color(Token::Border))
             .bg(style.theme.color(Token::ElevatedSurfaceBackground))

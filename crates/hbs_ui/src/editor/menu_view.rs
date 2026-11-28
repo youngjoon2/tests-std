@@ -93,7 +93,6 @@ pub(super) fn menu(
         .h(list_height + line * 2.)
         .border(line)
         .border_color(theme.color(Token::Border))
-        .rounded(px(metrics.radius()))
         .bg(theme.color(Token::ElevatedSurfaceBackground))
         .overflow_hidden()
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
@@ -121,7 +120,6 @@ pub(super) fn menu(
             .p(px(metrics.padding()))
             .border(line)
             .border_color(theme.color(Token::Border))
-            .rounded(px(metrics.radius()))
             .bg(theme.color(Token::ElevatedSurfaceBackground))
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();

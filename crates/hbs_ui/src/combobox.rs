@@ -683,7 +683,6 @@ impl Render for ComboBox {
             .border(px(m.line()))
             .border_color(theme.color(Token::Border))
             .bg(theme.color(Token::ElevatedSurfaceBackground))
-            .rounded(px(m.radius()))
             .font_family(FONT_FAMILY)
             .text_size(px(m.ui_font_size()))
             .line_height(px(m.ui_font_size()))

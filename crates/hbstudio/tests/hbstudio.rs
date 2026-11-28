@@ -80,3 +80,6 @@ mod stage6;
 
 mod fx_live;
 mod test_formats;
+
+// Package UI-CORNER: the main window paints square boxes but the dirty mark (ADR 0046).
+mod ui_corner;
