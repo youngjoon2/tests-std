@@ -264,7 +264,23 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
 
 ### 빌드한 것 띄우기
 
-이 저장소에는 설치 프로그램이 없습니다. 프로그램은 PATH가 아니라 자리로 서로를 찾습니다: `hbstudio.exe`는 자기 폴더의 `hbs.exe`를 띄우고, `hbs.exe`는 옆에 있는 `hbs-sim.exe`와 제품 팩 폴더 `packs\`(이 저장소 [`packs/`](packs)의 사본)를 씁니다. AI 도우미는 같은 자리의 `hbs_knowledge_mcp.exe`가, AI 조작은 `hbs_control_mcp.exe`가 더 있어야 합니다. 창 없는 종단 시험이 빌드 출력에서 같은 배치(`hbs.exe`, `hbs-sim.exe`, `packs\`)를 짓습니다. 그다음은 설명서의 [빠른 시작](docs/manual/README.md#빠른-시작)이 첫 실행을 안내합니다.
+이 저장소에는 설치 프로그램이 없습니다. 명령 하나가 제품 실행 파일을 release로 짓고 자기 worktree의 앱 실행 폴더 `target\app\`을 꾸립니다:
+
+```powershell
+.\ops\build-app.ps1
+```
+
+```bat
+ops\build-app.cmd
+```
+
+그다음 `target\app\hbstudio.exe`를 띄웁니다. 프로그램은 PATH가 아니라 자리로 서로를 찾고, 이 폴더에는 그 자리의 것이 있습니다: `hbstudio.exe`는 자기 폴더의 `hbs.exe`를 띄우고, `hbs.exe`는 옆에 있는 `hbs-sim.exe`, `hbs-driver-std.exe`, 제품 팩 폴더 `packs\`(이 저장소 [`packs/`](packs)의 사본)를 씁니다. AI 도우미는 같은 자리의 `hbs_knowledge_mcp.exe`가, AI 조작은 `hbs_control_mcp.exe`가 있어야 합니다. `templates\`는 [`templates/`](templates)의 사본으로, 복사해 쓰는 드라이버 템플릿 팩입니다. `.\tools\cargo.ps1 build --release -p hbstudio`만으로는 `hbstudio.exe` 하나만 생깁니다.
+
+- 스크립트는 먼저 `env`처럼 셸을 확인하고, `tools\cargo.ps1`이나 `tools\cargo.cmd`로 짓습니다(`build --release --locked`, 같은 빌드 자리).
+- 돌릴 때마다 `target\app\`을 새로 꾸리고, 그 밖은 지우지 않습니다. 빌드가 실패하면 폴더는 그대로 두고, 마지막 줄이 이유를 말하며 종료 코드는 0이 아닙니다.
+- 디버거 드라이버 `hbs-driver-gdb.exe`와 `hbs-driver-t32.exe`는 넣지 않습니다. 그 드라이버는 자기를 나열한 디버거 팩의 폴더에서만 돕니다.
+
+그다음은 설명서의 [빠른 시작](docs/manual/README.md#빠른-시작)이 첫 실행을 안내합니다. 명령줄에서는 `target\app\hbs.exe`로 [첫 테스트](#첫-테스트)의 예를 돌립니다.
 
 ## 문서
 

@@ -1,16 +1,18 @@
 # tools: gate, build tokens, policy
 
-Everything here runs on Windows PowerShell 5.1, except the cmd.exe entries `cargo.cmd`, `ops\env.cmd` and
-`ops\setup.cmd` (section "cmd.exe entries"). PowerShell scripts are ASCII only (5.1 reads a UTF-8 file
-without BOM as ANSI); `.cmd` files are ASCII with CRLF line ends; the gate checks both. Run `.\ops\env.ps1`
-(or `ops\env.cmd` in cmd.exe) once per shell, inside your own worktree, before any command below.
+Everything here runs on Windows PowerShell 5.1, except the cmd.exe entries `cargo.cmd`, `ops\env.cmd`,
+`ops\setup.cmd` and `ops\build-app.cmd` (section "cmd.exe entries"). PowerShell scripts are ASCII only (5.1
+reads a UTF-8 file without BOM as ANSI); `.cmd` files are ASCII with CRLF line ends; the gate checks both.
+Run `.\ops\env.ps1` (or `ops\env.cmd` in cmd.exe) once per shell, inside your own worktree, before any
+command below.
 
 | File | What it is |
 |---|---|
 | `gate.ps1` | The gate: `-Mode core` for a package, `-Mode full` for the workspace |
-| `test-gate.ps1` | Self-tests of the gate, the scanner, the token scripts, the cmd.exe entries, the hook and `ops\worktree.ps1` |
+| `test-gate.ps1` | Self-tests of the gate, the scanner, the token scripts, the cmd.exe entries, the app folder scripts, the hook and `ops\worktree.ps1` |
 | `cargo.ps1` | Run cargo under the build-token rules (use it for every ad-hoc cargo command) |
 | `cargo.cmd` | The same from cmd.exe, on the same slots (section "cmd.exe entries") |
+| `..\ops\build-app.ps1`, `..\ops\build-app.cmd` | Build the product executables in release through `cargo.ps1` or `cargo.cmd` and lay out the app folder `target\app\` (section "App folder") |
 | `lib\tokens.ps1` | Build slots, disk check, two jobs (used by `gate.ps1`, `cargo.ps1`, `ops\worktree.ps1`) |
 | `lib\TokenNative.cs` | The job object that ties a slot holder's children to it, loaded by `Add-Type` (C# 5); with `HBS_CARGO_EXE` defined also the token helper of `cargo.cmd` (class `CargoCmd`) |
 | `lib\RustScan.cs` | Rust tokenizer, path checker, module-source checker and test-code finder, loaded by `Add-Type` (C# 5) |
@@ -44,6 +46,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
 .\tools\cargo.ps1 test -p hbs_text --all-features
 .\tools\cargo.ps1 clippy -p hbs_text --all-targets --all-features '--' -D warnings
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\cargo.ps1 test -p hbs_text --all-features -- --nocapture
+
+# The app folder target\app\ (release build of the product executables; section "App folder")
+.\ops\build-app.ps1
 ```
 
 The same from cmd.exe (a bare `--` arrives unchanged there):
@@ -52,6 +57,7 @@ The same from cmd.exe (a bare `--` arrives unchanged there):
 ops\env.cmd
 tools\cargo.cmd test -p hbs_text --all-features
 tools\cargo.cmd clippy -p hbs_text --all-targets --all-features -- -D warnings
+ops\build-app.cmd
 ```
 
 Run tests and `clippy --all-targets` with `--all-features`, as the gate's `clippy` and `tests` stages
@@ -602,7 +608,7 @@ no fixture path); for code the executables compile, the build without features (
   same arguments. `CARGO_INCREMENTAL=0` and `CARGO_BUILD_JOBS=2` are set in `Invoke-HbsCargo` and in
   `cargo.cmd`; the self-tests see both values arrive at cargo.
 
-## cmd.exe entries (`cargo.cmd`, `ops\env.cmd`, `ops\setup.cmd`)
+## cmd.exe entries (`cargo.cmd`, `ops\env.cmd`, `ops\setup.cmd`, `ops\build-app.cmd`)
 
 For a PC where PowerShell cannot run (execution policy, AppLocker, constrained language mode): preparing,
 building, testing and running work from `cmd.exe` alone (ADR 0044). The gate, the self-tests,
@@ -613,6 +619,7 @@ building, testing and running work from `cmd.exe` alone (ADR 0044). The gate, th
 | `ops\setup.cmd` | Checks every prerequisite where the build looks for it and prints one line each (`ok`, `missing`, `unchecked`, `info`) with what to do; changes nothing. `ops\setup.cmd apply` first sets what the repository can set itself, then checks again. Exit 0 when everything is in place, 1 otherwise, 2 for a wrong argument |
 | `ops\env.cmd` | The checks of `ops\env.ps1` in the same order and with the same OK line; on success the calling session keeps the cargo bin folder first on PATH, `GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=never`. A failed check prints `[env.cmd] REFUSED: <reason>`, exits 1 and leaves the session as it was |
 | `tools\cargo.cmd` | The rules of `cargo.ps1` on the same slots; `[cargo.cmd] REFUSED: <reason>` and exit 2 when it refuses, otherwise cargo's exit code |
+| `ops\build-app.cmd` | What `ops\build-app.ps1` does (section "App folder"), through `ops\env.cmd` and `tools\cargo.cmd`, with the same layout and the same last lines and exit codes; the calling session keeps its folder and its environment |
 
 - **`cargo.cmd` and its helper.** cmd.exe has no job object and no file held open with delete-on-close, so
   the slot rules run in a helper: `lib\TokenNative.cs` compiled with `HBS_CARGO_EXE` by the C# compiler of
@@ -649,6 +656,57 @@ building, testing and running work from `cmd.exe` alone (ADR 0044). The gate, th
 - **Running them.** `AGENTS.md` section 4 and `quality-rules.md` WU-2 still forbid running `.cmd` and `.bat`
   files, for the product and for agents. The exception is these repository files: people run them, and the
   self-tests and their checks run them with `cmd.exe`.
+
+## App folder (`ops\build-app.ps1`, `ops\build-app.cmd`)
+
+There is no installer. These two scripts (one per shell, the same steps) build the product executables
+in release and lay out the app folder `target\app\` of the tree they lie in, the way the programs find
+one another (`docs\architecture\runtime.md` sections 6.2 and 6.3). Then a person starts
+`target\app\hbstudio.exe`. People run them; the self-tests run them only in a fixture, with stand-ins.
+
+1. In the tree's root folder (whatever the current folder is), the checks of `ops\env.ps1` or
+   `ops\env.cmd`. A failed check stops the script before anything is built.
+2. `tools\cargo.ps1` or `tools\cargo.cmd` `build --release --locked`, with `-p <package>` and
+   `--bin <bin>` for each executable: the build-token rules of section "Build tokens" (one slot, two
+   jobs, the 30 GB disk check). No `-j`, `+toolchain` or `CARGO_TARGET_DIR` of their own.
+3. Each executable must be in `target\release\`.
+4. Only then `target\app\` is removed (that folder only: a junction or symbolic link in it is removed as
+   a link and not followed, by `Remove-Tree` in the `.ps1` and `rd /s` in the `.cmd`;
+   `[IO.Directory]::Delete` with recursion fails on a junction inside the folder) and laid out anew:
+
+| In `target\app\` | From | Where the code finds it |
+|---|---|---|
+| `hbstudio.exe` | bin `hbstudio` of package `hbstudio` | the app |
+| `hbs.exe` | bin `hbs` of `hbs_cli` | beside the app: `hbs_files::engine_path` |
+| `hbs-sim.exe` | bin `hbs-sim` of `hbs_simhost` | beside `hbs.exe`: `Install::sim_host` (`hbs_cli` `src/install.rs`) |
+| `hbs-driver-std.exe` | bin `hbs-driver-std` of `hbs_driver_std` | beside `hbs.exe`: `Install::driver_std` |
+| `hbs_knowledge_mcp.exe` | bin of `hbs_knowledge_mcp` | beside `hbs.exe`: `AppInputs::conversation_places` (`hbstudio` `src/inputs.rs`) |
+| `hbs_control_mcp.exe` | bin of `hbs_control_mcp` | the same |
+| `packs\` | a copy of the tree's `packs\` | `hbs_files::PRODUCT_PACKS` beside the app and beside `hbs.exe`; `hbs-driver-std.exe` reads `packs\<id>` for the ids of `hbs_files::PRODUCT_PACK_TABLE` |
+| `templates\` | a copy of the tree's `templates\` | `Install::templates` forms that path; no product code reads it, the manual names it as the place of the driver template packs |
+
+- Not laid out: `hbs-sim-faults.exe`, `hbs-adapter-rig.exe` and `hbs-peer.exe` (tests only), and the
+  debugger drivers `hbs-driver-gdb.exe` and `hbs-driver-t32.exe`, which start only as a file listed by
+  the debugger pack in whose folder they run (`hbs_files::executable_pack::Files::native_driver`), so a
+  copy beside `hbs.exe` would never run.
+- Output: one `[build-app] target\app\<name>` line per item, then `[build-app] OK: target\app\ is laid out;
+  start target\app\hbstudio.exe` and exit 0. A failed shell check ends with `[build-app] REFUSED: ...;
+  nothing was built.`, a failed build, a missing executable or a missing source folder with `[build-app]
+  FAILED: ...; target\app\ was not changed.`, a failure while laying out with `[build-app] FAILED: ...;
+  target\app\ is incomplete.` (a program still running from `target\app\` keeps it from being removed);
+  all exit 1. An argument is refused with exit 2. No option, setting or environment variable of their
+  own, and no other output folder.
+- **Kept in step with the code** by the self-tests (`build-app-*`, section "Self-tests"): the layout is
+  read from the lines of product source that form each name (the anchors in `Get-CodeLayout` of
+  `test-gate.ps1`: `engine_path` and `PRODUCT_PACKS` in `hbs_files` `src/places.rs`, `Install::beside` in
+  `hbs_cli` `src/install.rs`, `conversation_places` in `hbstudio` `src/inputs.rs`, the product pack table
+  in `hbs_files` `src/product.rs`, the product place of the tests in `hbs_files` `src/fixtures/mod.rs`,
+  the places that use them in `hbs_workspace` and `hbs_driver_std`). An anchor that no longer matches
+  once fails too, so a change of that code fails the self-tests until the scripts and the check follow
+  it. Every executable name that product source (`crates\*\src\`) forms with `with_file_name` must be
+  in the layout, and each executable must have the bin target (`cargo metadata`) that the build command
+  names with its package. The core gate does not run the self-tests, so a change of those lines alone
+  shows when `test-gate.ps1` runs.
 
 ## Worktrees and hook
 
@@ -763,7 +821,9 @@ repository, so a fixture gate uses the fixture's policy and its own slot folder.
   fixture profile (`USERPROFILE`) wherever a case must not touch the real toolchain; the real ones run only
   for read-only rustup commands, `rustc -vV`, the linker probe and builds of the fixture workspace. rustup's
   overrides and toolchains are never set: `ops\setup.cmd apply` reaches only the stand-in there, and the
-  git settings and the hook it changes are the fixture's.
+  git settings and the hook it changes are the fixture's. `ops\build-app.ps1` runs in its own
+  `powershell.exe -File` with the same PATH and fixture profile; both app folder scripts find stand-in
+  files for every bin target in the fixture's `target\release\`, so nothing is compiled or started.
 
 Git commands that commit or add worktrees run only inside those fixture repositories:
 `GIT_CEILING_DIRECTORIES` keeps git from reaching the enclosing repository and every call first checks
@@ -901,7 +961,16 @@ and the toolchain install reach the fixture and the stand-in, the override is no
 toolchain; apply again with the toolchain in place: only the override is set, nothing that is right is
 touched, the linker probe uses the pinned toolchain; the hook bytes equal those `ops\worktree.ps1 -Action
 Hook` installs), the slot folder of a repository whose path is not ASCII named alike by both sides under
-the OEM code page, and the format stage on `.cmd` files (lone LF, lone CR, LF in one line, a Hangul byte,
+the OEM code page, the app folder scripts (the layout read from the code: every anchor once, no
+executable name formed with `with_file_name` outside it; then for each shell, started from a folder
+below the root over a left-over `target\app\` with a file, a folder and a junction to a folder outside:
+exactly the names the code finds, each executable the bytes of its `target\release\` file, `packs\` and
+`templates\` file for file the repository's, each product pack's `pack.toml`, one cargo start `build -j 2
+--release --locked` with the `-p` and `--bin` of each executable, the OK line and exit 0, the junction
+removed and the folder outside kept; cmd.exe keeps the caller's folder; both shells lay out the same
+files; a failing build, a missing executable and a refused shell check leave `target\app\` as it was
+with their last lines and exit 1, the refusal without a cargo start; an argument refused with exit 2),
+and the format stage on `.cmd` files (lone LF, lone CR, LF in one line, a Hangul byte,
 `.CMD`, a `.cmd` under `tools/policy/`, a `.ps1` with CRLF; well-formed files pass).
 
 ## Policy decisions to confirm

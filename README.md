@@ -264,7 +264,23 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
 
 ### Running a build
 
-There is no installer in this repository. The programs find one another by place, never through PATH: `hbstudio.exe` starts the `hbs.exe` in its own folder, and `hbs.exe` uses the `hbs-sim.exe` and the product pack folder `packs\` (a copy of this repository's [`packs/`](packs)) beside it. The AI assistant also needs `hbs_knowledge_mcp.exe` there, and AI operation `hbs_control_mcp.exe`. The windowless end-to-end tests build the same layout (`hbs.exe`, `hbs-sim.exe` and `packs\`) from the build output. From there, the manual's [빠른 시작](docs/manual/README.md#빠른-시작) (quick start) walks through the first run.
+There is no installer in this repository. One command builds the product executables in release and lays out the app folder `target\app\` of your worktree:
+
+```powershell
+.\ops\build-app.ps1
+```
+
+```bat
+ops\build-app.cmd
+```
+
+Then start `target\app\hbstudio.exe`. The programs find one another by place, never through PATH, and the folder holds what they look for: `hbstudio.exe` starts the `hbs.exe` in its own folder; `hbs.exe` uses the `hbs-sim.exe`, the `hbs-driver-std.exe` and the product pack folder `packs\` (a copy of this repository's [`packs/`](packs)) beside it; the AI assistant needs `hbs_knowledge_mcp.exe` there, and AI operation `hbs_control_mcp.exe`. `templates\` is a copy of [`templates/`](templates), the driver template packs to copy from. `.\tools\cargo.ps1 build --release -p hbstudio` alone builds only `hbstudio.exe`.
+
+- The script checks the shell first, as `env` does, and builds through `tools\cargo.ps1` or `tools\cargo.cmd` (`build --release --locked`, the same build slots).
+- Each run lays out `target\app\` anew and removes nothing outside it. When the build fails, the folder is left as it was; the last line says why, and the exit code is not 0.
+- The debugger drivers `hbs-driver-gdb.exe` and `hbs-driver-t32.exe` are not in it: they run only from the folder of a debugger pack that lists them.
+
+From there, the manual's [빠른 시작](docs/manual/README.md#빠른-시작) (quick start) walks through the first run; from the command line, `target\app\hbs.exe` runs the example of [A first test](#a-first-test).
 
 ## Documentation
 
