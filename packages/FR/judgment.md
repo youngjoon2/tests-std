@@ -1317,3 +1317,5 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | L1 LIC 보고(c5cf8930) | `LICENSE-MIT`(저작권 줄 `hbstudio contributors`), `LICENSE-APACHE`(저장소의 upstream 사본에서 gpui 머리 20행만 뺀 바이트, 두 도구로 견줌), README 두 파일의 배지와 절, 제품 std 0.7.1(`license = "MIT OR Apache-2.0"`)과 기대 표·손 다이제스트(두 길로 계산, 옛 값 재현 뒤)·기준 기록 셋의 머리, 얼린 옛 판은 바이트 그대로, ADR 0048, deny.toml 주석, 코드 지도와 이어받기 안내의 맞춤. main 사본 핵심 gate PASS. 받는다(main 1b556ee). 색인 줄과 닫힘 커밋은 주도 세션(96592c3) | - |
 | LIC 요청 3: 판을 패치 자리(0.7.1)로 | 받는다. 바뀐 것은 매니페스트의 메타데이터 두 줄이고 타입·대응표 바이트는 그대로다 | - |
 | LIC 요청 1: 지금 std를 0.7.0으로 적는 글 다섯과 기능 사양서의 창 모서리 | 받는다 | STD-TEXT |
+| STD-TEXT 보고(a57ce034) | 지금 std를 0.7.0으로 적던 글 일곱(주석 하나, 계약 셋, 지도 둘, 설명서 둘)을 0.7.1로, 기능 사양서 FS-UI-10에 창의 바깥 모서리, 이력은 그대로. 링크 1830 깨짐 0. main 사본 핵심 gate PASS. 받는다(main 692a7ad) | - |
+| STD-TEXT 요청 1: 코드 지도 색인의 FS-UI-10 행에 `hbstudio`의 `app_window.rs`가 없음 | 후속 후보(경미, 빠짐) | 뒤 |
