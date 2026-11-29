@@ -76,3 +76,27 @@
 
 - 같은 커밋에서 `.\crates\hbstudio\examples\uix\capture.ps1`로 19개 장면 × 두 언어 × 두 테마, 76장을 125.9초에 재생성했다. `target/uix/shots/index.html`의 76개 연결과 원본을 대조했다. 영어·한국어 소스의 실제 글꼴, 파일 탭의 온전한 제목, 설정 키와 커서 위치를 확인했다.
 - 주도 세션이 UIX-B의 끝 커밋을 g1에 합쳐 알리면, `407d1ae3`의 `ExplorerView::bind_context`를 호출해 DUT 선택 표시의 초기값과 변경을 통합 검증한다. 이 호출은 현재 g1 코드에 들어있지 않다. UIX-B의 새 프로젝트 트리·CSV 표·DUT 폼 장면을 다시 찍고, 「문서 몫」을 반영해 공통 문서와 끝 보고를 작성한다.
+
+## 추가 5 통합 확인 중
+
+- `f4dae03f`에서 .hbt → CSV 표가 그려진 직후 팔레트 키가 응답하지 않는 것을 기존 조립 시험 `fx_ui1b::views::view_source_leads_back_from_the_csv_view`가 잡았다. `TestFormatView`가 포커스를 받았던 Tree를 새 Table로 교체하고 셸에 등록된 초점 핸들이 화면에서 사라진다. UIX-B 몫인 `crates/hbs_view_source/src/test_format.rs`에서 변환 전후 실제 키 포커스를 유지할 필요가 있다. 해당 원본과 통합 시험은 유지한다. 추가 5의 문서와 나머지 통합 검증을 계속한다.
+
+- D 추가 5 조립 및 장면 끝 `ca5ca612e1e68e61b8d1f2b169739bef2e2b6110`. 창이 뜨기 전에 고른 DUT가 Tests의 해당 프로필에 표시되고 실제 선택기로 다른 프로필을 고르면 배지가 옮겨지는 시험 통과. `boot.hbt`의 24줄 `within 3 s`를 선택한 Steps/Diagram, 설치된 `std` 0.7.1을 선택한 팩 관리자를 찍었다. 추가 5의 문서 작업을 진행한다.
+
+### 설명서 사진 후보
+
+설명서의 순서와 사진 이름을 유지해 최종 리뷰에서 개별 교체할 수 있게 했다. 후보는 모두 `target/uix/manual/` 아래 한국어 One Dark PNG다. 대상은 격리한 예제이며 일부 화면에 `target/uix/workspace/` 아래의 절대 경로가 나온다.
+
+| 설명서의 자리 | 후보 파일 | 촬영한 장면과 범위 |
+|---|---|---|
+| 빠른 시작 | example-source.png | uc04-source 전체, 예제 boot.hbt와 명령·문제 패널 |
+| 화면 둘러보기 | welcome.png | uc01-welcome 전체, 시작 동작과 최근 폴더 |
+| 상태 표시줄 | statusbar.png | uc04-source 하단, 고른 DUT와 대상 |
+| 탐색 | explorer.png | uc03-project 왼쪽, Tests와 프로젝트 상대 경로 |
+| 문제 패널 | problems.png | uc04-source 아래, 파일과 진단 요약 |
+| 실행·디버그 | run-panel.png | uc07-debug 아래, 멈춘 시뮬레이션 |
+| 결과 | results.png | uc08-results 아래, 선택한 기록과 상세 |
+| 벤치 패널 | bench.png | uc09-bench 왼쪽, 연결 전 상태 |
+| 팩 관리자 | pack-manager.png | uc12-packs 가운데, 선택한 std와 상세 |
+
+문서의 기존 사진은 그대로 뒀다. 후보 채택 시 예전 welcome.hbt, 미선택 DUT, 실행 없음, 결과 미선택, 팩 검사 전 사진의 설명을 채택한 후보에 맞춘다.
