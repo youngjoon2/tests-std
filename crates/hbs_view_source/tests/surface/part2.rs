@@ -65,7 +65,7 @@ fn every_colour_kind_is_the_kind_of_some_class() {
 /// word is not the one of `SEVERITY_LABELS`.
 #[test]
 fn a_severity_has_its_style_and_its_word() {
-    assert_eq!(mark_style(Severity::Unresolved), MarkStyle::Error);
+    assert_eq!(mark_style(Severity::Unresolved), MarkStyle::Unresolved);
     assert_eq!(mark_style(Severity::Hint), MarkStyle::Hint);
     for (severity, word) in SEVERITY_LABELS {
         assert_eq!(severity_label(severity), word.phrase().korean);

@@ -559,7 +559,7 @@ impl Render for TestFormatView {
                     ))
                     .child(style.section_row_with_label_width(
                         row.cells[7].clone(),
-                        style.code_box(row.source.trim_start().to_owned()),
+                        style.code_box(row.source.clone()),
                         gpui::px(90.),
                     )),
             )

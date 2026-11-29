@@ -217,9 +217,11 @@ impl SourceView {
             .w_full()
             .min_w_0()
             .overflow_hidden()
+            .justify_end()
             .items_center()
             .gap(px(style.metrics.space()));
         let mut trail = div()
+            .debug_selector(|| "source-toolbar-breadcrumb".into())
             .flex()
             .min_w_0()
             .flex_1()
@@ -257,14 +259,6 @@ impl SourceView {
                 .clone()
                 .or_else(|| entry.kind.lifecycle_keyword().map(Into::into))
         });
-        if title.is_some()
-            && !language
-                .strip
-                .iter()
-                .any(|item| item.kind == crate::strip::StripKind::Pack)
-        {
-            trail = trail.min_w(gpui::relative(0.36));
-        }
         trail = trail.when_some(path, |trail, path| {
             trail.child(
                 div()
@@ -306,6 +300,55 @@ impl SourceView {
             };
             let full = item.text.clone();
             let look = self.appearance.clone();
+            if item.kind == StripKind::Pack {
+                let (name, state) = full.split_once(": ").unwrap_or(("", &full));
+                // Separate flex items keep the actual admission state visible as the path
+                // and pack name surrender space to the fixed toolbar controls.
+                strip = strip
+                    .child(
+                        div()
+                            .id(("strip-pack-icon", i))
+                            .flex_none()
+                            .ml(style.metrics.status_group_gap() - px(style.metrics.space()))
+                            .child(icon.draw_status(style.theme, color, style.metrics))
+                            .tooltip({
+                                let full = full.clone();
+                                let look = look.clone();
+                                move |_, cx| {
+                                    cx.new(|cx| {
+                                        hbs_ui::Tooltip::new(full.clone(), look.clone(), cx)
+                                    })
+                                    .into()
+                                }
+                            }),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .max_w(px(style.metrics.rem_pixels(8.)))
+                            .child(
+                                hbs_ui::TruncatedLabel::new(
+                                    ("strip-pack", i),
+                                    name.to_owned(),
+                                    look.clone(),
+                                )
+                                .secondary()
+                                .with_tooltip(full.clone()),
+                            ),
+                    )
+                    .child(
+                        hbs_ui::painted_text(state.to_owned())
+                            .id(("strip-pack-state", i))
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .text_size(px(style.metrics.secondary_size()))
+                            .tooltip(move |_, cx| {
+                                cx.new(|cx| hbs_ui::Tooltip::new(full.clone(), look.clone(), cx))
+                                    .into()
+                            }),
+                    );
+                continue;
+            }
             let short = match item.kind {
                 StripKind::Count(_) => full.rsplit_once(' ').map(|(_, n)| n.to_owned()),
                 StripKind::VerifiedPack => None,
@@ -314,10 +357,9 @@ impl SourceView {
             strip = strip.child(
                 div()
                     .id(("source-indicator", i))
-                    .when(
-                        matches!(item.kind, StripKind::Pack | StripKind::VerifiedPack),
-                        |d| d.ml(style.metrics.scaled_px(12.)),
-                    )
+                    .when(item.kind == StripKind::VerifiedPack, |d| {
+                        d.ml(style.metrics.status_group_gap() - px(style.metrics.space()))
+                    })
                     .flex()
                     .min_w_0()
                     .items_center()
@@ -332,27 +374,6 @@ impl SourceView {
                                     .text_color(style.theme.color(Token::TextMuted)),
                             )
                         } else {
-                            if item.kind == StripKind::Pack {
-                                let (name, state) = text.split_once(": ").unwrap_or(("", &text));
-                                return indicator
-                                    .flex_shrink_0()
-                                    .max_w(gpui::relative(0.72))
-                                    .child(
-                                        hbs_ui::TruncatedLabel::new(
-                                            ("strip-pack", i),
-                                            name.to_owned(),
-                                            self.appearance.clone(),
-                                        )
-                                        .secondary(),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex_shrink_0()
-                                            .whitespace_nowrap()
-                                            .text_size(px(style.metrics.secondary_size()))
-                                            .child(state.to_owned()),
-                                    );
-                            }
                             indicator.max_w(px(style.metrics.rem_pixels(11.))).child(
                                 hbs_ui::TruncatedLabel::new(
                                     ("source-strip-item", i),

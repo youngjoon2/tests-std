@@ -201,8 +201,8 @@ pub(crate) fn badge(item: &StripItem, analysis: Option<&DocumentAnalysis>) -> (I
         }
         StripKind::Unavailable(_) => (Icon::Info, StatusTone::Info),
         StripKind::Stale(_) => (Icon::Refresh, StatusTone::Hint),
-        StripKind::Pack => (Icon::Warning, StatusTone::Warning),
-        StripKind::VerifiedPack => (Icon::Info, StatusTone::Info),
+        StripKind::Pack => (Icon::Pack, StatusTone::Warning),
+        StripKind::VerifiedPack => (Icon::Pack, StatusTone::Info),
         StripKind::UnsavedInputs => (Icon::File, StatusTone::Info),
     }
 }
@@ -288,10 +288,10 @@ mod tests {
             &item(StripKind::VerifiedPack, "std: 제품 자리(확인됨)"),
             None,
         );
-        assert_eq!(icon, Icon::Info);
+        assert_eq!(icon, Icon::Pack);
         assert!(matches!(tone, StatusTone::Info), "{tone:?}");
         let (icon, tone) = badge(&item(StripKind::Pack, "std: 제품 자리(미검증)"), None);
-        assert_eq!(icon, Icon::Warning);
+        assert_eq!(icon, Icon::Pack);
         assert!(matches!(tone, StatusTone::Warning), "{tone:?}");
     }
 }

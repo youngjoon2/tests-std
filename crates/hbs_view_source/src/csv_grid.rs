@@ -21,6 +21,23 @@ pub(super) struct Grid {
     pub refused: bool,
     pub count: usize,
 }
+/// Remove only the common source margin, keeping relative indentation in a selected CSV mapping.
+fn source_excerpt(raw: &str) -> String {
+    let margin = raw
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.len() - line.trim_start_matches([' ', '\t']).len())
+        .min()
+        .unwrap_or(0);
+    raw.lines()
+        .map(|line| {
+            let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
+            &line[indent.min(margin)..]
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 impl Grid {
     pub fn columns(&self, lang: UiLanguage) -> Result<TableColumns, TableError> {
         use ColumnWidth::{Flex, Rem};
@@ -128,8 +145,8 @@ impl Grid {
                     .and_then(|(first, last)| {
                         doc.as_str().get(first.content.start..last.content.end)
                     })
-                    .unwrap_or(unknown)
-                    .to_owned()
+                    .map(source_excerpt)
+                    .unwrap_or_else(|| unknown.to_owned())
                     .into(),
                 line: source.map(|(_, l)| l.number),
                 alternate,
@@ -239,7 +256,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(false, Some(3)), (false, Some(4)), (true, Some(6))]
         );
-        assert_eq!(grid.rows[2].source.as_str(), "    wait 7 ms");
+        assert_eq!(grid.rows[2].source.as_str(), "wait 7 ms");
         assert_eq!(grid.rows[1].raw.as_str(), "1,1,Wait,waitTime=3,0,");
         assert_eq!(
             grid.columns(UiLanguage::English)
@@ -272,10 +289,7 @@ mod tests {
         let grid = Grid::converted(csv, &doc, UiLanguage::English);
         let row = &grid.rows[0];
         assert_eq!(row.cells[7].as_str(), "lines 3–4");
-        assert_eq!(
-            row.source.as_str(),
-            "    within 1 s\n      expect meter.value == 2"
-        );
+        assert_eq!(row.source.as_str(), "within 1 s\n  expect meter.value == 2");
         assert_eq!(row.mapping.as_str(), "TC 3 · Sequence 7");
     }
 

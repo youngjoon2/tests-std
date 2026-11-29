@@ -129,7 +129,8 @@ fn toml_kind(class: TomlTokenClass) -> TokenKind {
 /// (`풀리지 않음`) tells it from a 문제.
 pub fn mark_style(severity: Severity) -> MarkStyle {
     match severity {
-        Severity::Error | Severity::Unresolved => MarkStyle::Error,
+        Severity::Error => MarkStyle::Error,
+        Severity::Unresolved => MarkStyle::Unresolved,
         Severity::Warning => MarkStyle::Warning,
         Severity::Hint => MarkStyle::Hint,
     }
