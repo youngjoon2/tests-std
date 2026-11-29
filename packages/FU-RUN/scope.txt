@@ -1,0 +1,17 @@
+# FU-RUN: the value texts of the run panel and the monitor in one place, the bench values' verification level, the head of a closed bench connection, the two unused verification words (G, wave 2)
+base 2dbda471b9a747f98494a409b3b2eb8a015fbc72
+path crates/hbs_view_run/**
+path crates/hbs_view_monitor/**
+path crates/hbs_schema/**
+path crates/hbs_station/src/**
+path crates/hbs_station/tests/**
+path crates/hbs_catalog/src/**
+path crates/hbs_catalog/tests/**
+path crates/hbs_bench/src/**
+path crates/hbs_bench/tests/**
+path docs/interfaces/hbs_view_run.md
+path docs/interfaces/hbs_view_monitor.md
+path docs/interfaces/hbs_schema.md
+path docs/interfaces/hbs_station.md
+path docs/interfaces/hbs_catalog.md
+path docs/interfaces/hbs_bench.md
