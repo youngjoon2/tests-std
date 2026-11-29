@@ -19,6 +19,7 @@ pub(super) struct Row {
 pub(super) struct Grid {
     pub rows: Vec<Row>,
     pub refused: bool,
+    pub count: usize,
 }
 impl Grid {
     pub fn columns(&self, lang: UiLanguage) -> Result<TableColumns, TableError> {
@@ -32,13 +33,14 @@ impl Grid {
             ]
         } else {
             &[
+                ("#", Rem(3.)),
                 ("TC#", Rem(3.)),
                 ("Sequence", Rem(5.5)),
-                ("Command", Flex),
+                ("Command", Rem(7.)),
                 ("Params", Flex),
-                ("WindowTime", Rem(7.)),
+                ("WindowTime (ms)", Rem(10.)),
                 ("Description", Flex),
-                (".hbt", Rem(4.)),
+                (".hbt", Rem(6.)),
             ]
         };
         TableColumns::new(
@@ -80,6 +82,7 @@ impl Grid {
         }
         let mut previous = None;
         let mut alternate = false;
+        let mut slots = std::collections::HashSet::new();
         let mut rows = Vec::new();
         for (i, raw) in output.lines().skip(1).enumerate() {
             let mut cells = display_cells(raw);
@@ -87,6 +90,7 @@ impl Grid {
             if previous.as_ref().is_some_and(|p| p != &slot) {
                 alternate = !alternate;
             }
+            slots.insert(slot.clone());
             previous = Some(slot);
             let source = sources.get(i).and_then(|(tc, seq, first, last)| {
                 (cells.first()?.as_str() == tc.as_str() && cells.get(1)?.as_str() == seq.as_str())
@@ -109,13 +113,13 @@ impl Grid {
             };
             let mapping = hbs_ui::ui_format!(
                 lang,
-                "CSV row {} · {hbt} · Slot {} / {}",
-                "CSV {}행 · {hbt} · 슬롯 {} / {}",
-                i + 2,
+                "Slot · TC {} · Sequence {}",
+                "슬롯 · TC {} · Sequence {}",
                 cells[0],
                 cells[1]
             );
-            cells.push(range.to_owned().into());
+            cells.insert(0, (i + 2).to_string().into());
+            cells.push(hbt.into());
             rows.push(Row {
                 cells,
                 raw: raw.into(),
@@ -134,6 +138,7 @@ impl Grid {
         Self {
             rows,
             refused: false,
+            count: slots.len(),
         }
     }
     pub fn refusals(errors: &[Refusal], lang: UiLanguage) -> Self {
@@ -181,6 +186,11 @@ impl Grid {
         Self {
             rows,
             refused: true,
+            count: errors
+                .iter()
+                .map(|e| e.line)
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
         }
     }
 }
@@ -215,7 +225,7 @@ mod tests {
         .unwrap();
         let csv = "TC#,Sequence,Command,Params,WindowTime,Description\n1,1,Wait,waitTime=2,0,\"say \"\"ok\"\", now\"\n1,1,Wait,waitTime=3,0,\n1,5,Wait,waitTime=7,0,\n";
         let grid = Grid::converted(csv, &doc, UiLanguage::English);
-        assert_eq!(grid.rows[0].cells[5].as_str(), "say \"ok\", now");
+        assert_eq!(grid.rows[0].cells[6].as_str(), "say \"ok\", now");
         assert_eq!(
             grid.rows
                 .iter()
@@ -233,11 +243,12 @@ mod tests {
                 .map(|c| c.title.as_str())
                 .collect::<Vec<_>>(),
             [
+                "#",
                 "TC#",
                 "Sequence",
                 "Command",
                 "Params",
-                "WindowTime",
+                "WindowTime (ms)",
                 "Description",
                 ".hbt"
             ]
@@ -254,15 +265,12 @@ mod tests {
             "TC#,Sequence,Command,Params,WindowTime,Description\n3,7,Check,expected=2,1000,\n";
         let grid = Grid::converted(csv, &doc, UiLanguage::English);
         let row = &grid.rows[0];
-        assert_eq!(row.cells[6].as_str(), "3–4");
+        assert_eq!(row.cells[7].as_str(), ".hbt lines 3–4");
         assert_eq!(
             row.source.as_str(),
             "    within 1 s\n      expect meter.value == 2"
         );
-        assert_eq!(
-            row.mapping.as_str(),
-            "CSV row 2 · .hbt lines 3–4 · Slot 3 / 7"
-        );
+        assert_eq!(row.mapping.as_str(), "Slot · TC 3 · Sequence 7");
     }
 
     #[test]

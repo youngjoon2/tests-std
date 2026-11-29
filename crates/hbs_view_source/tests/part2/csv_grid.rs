@@ -24,13 +24,14 @@ fn csv_headers_fit_at_ui14_and_details_follow_the_painted_selection(cx: &mut gpu
         w.update(|window, cx| window.draw(cx).clear(cx));
         let (frame, rows) = w.update(|_, cx| view.read(cx).csv_frame(cx).unwrap());
         assert_eq!(rows.len(), 2);
-        assert_eq!(frame.columns.len(), 7);
+        assert_eq!(frame.columns.len(), 8);
         for (title, column) in [
+            "#",
             "TC#",
             "Sequence",
             "Command",
             "Params",
-            "WindowTime",
+            "WindowTime (ms)",
             "Description",
             ".hbt",
         ]
