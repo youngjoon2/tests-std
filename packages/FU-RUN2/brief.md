@@ -40,3 +40,12 @@ FU-RUN 보고의 길 (a)를 고른다: 조립이 모니터에 주는 레지스�
 ## 추가 (띄운 뒤에 더함, 주도 세션)
 
 꾸러미 FU-TOOL이 gate에 Markdown 링크 단계 `links`를 들였다(main에 병합). 그 단계가 이 꾸러미 범위의 `docs/interfaces/hbs_view_bench.md` 69행에서 GitHub이 링크로 그리는 깨진 링크 셋을 찾았다: 대괄호 낱말 바로 뒤의 괄호가 목적지로 읽혀 `` [..](`bench-page-discover`) `` 같은 꼴이 링크가 된다(`bench-page-discover`, `bench-page-identify`, `bench-page-connect`). 그 셋이 링크로 그려지지 않게 고친다(대괄호 이스케이프 `\[`나 괄호 앞의 다른 글 같은 것. 보이는 글은 그대로). 인수 점검의 핵심 gate는 main의 gate(그 단계 포함)로 돈다. 이 파일을 고치면 그 단계가 이 파일의 모든 링크를 본다.
+
+## 추가 2 (첫 보고 뒤, 주도 세션의 판정)
+
+첫 보고(`report-r1.md`, 커밋 `600625b`)의 막힘(목표 2)을 푼다.
+
+- **길 S를 승인한다.** `hbs_station`이 `hbs_catalog`에 의존한다(`[dependencies]`에 `hbs_catalog`, 시험에 필요하면 `[dev-dependencies]`에 그 `fixtures`). `tools/policy/layers.json`이 이 간선을 허용한다(model → `@pure_data`). `crates/hbs_station/Cargo.toml`과 `Cargo.lock`을 `protected` 줄로 허락한다. `Cargo.lock`의 바뀜은 그 의존의 줄뿐이어야 한다. 같은 파일의 `fixtures` 주석도 사실대로 맞춘다.
+- `role_type` → `Registry::lookup` → 그룹 → `reading_verification`을 station의 함수 하나로 두고, 모니터의 `reading_levels`와 실행 패널이 그것을 쓴다. 조립은 모니터에 주는 레지스트리를 실행 패널에도 준다(수용 기준 2·3). 길 V와 P는 쓰지 않는다.
+- worktree의 가지에 main `80c44b1`을 합쳤다(커밋 `c966901`. gate 정책이 바뀌었다: Markdown 링크 단계 `links`, `hbs_rpc` 시험 하나, 앱 실행 폴더의 배치 검사). `scope.txt`의 `base`를 그 main으로 옮겼다. 이 위에 커밋을 더한다.
+- 보고는 `report.md`에 새로 쓴다(첫 보고는 `report-r1.md`로 옮겼다). "변경 요약"의 맨 앞에 첫 보고 뒤에 한 일을 적는다.
