@@ -62,9 +62,8 @@ pub(super) fn invalid(
 pub(super) fn load_bench(
     path: &Path,
 ) -> Result<(hbs_files::InputFile, hbs_bench::Bench), CliError> {
-    let file =
-        crate::reading::read_input_limited(path, None, hbs_files::InputClass::Bench.limits())
-            .map_err(CliError::Input)?;
+    let file = hbs_files::read_input_limited(path, None, hbs_files::InputClass::Bench.limits())
+        .map_err(CliError::Input)?;
     let tree = hbs_files::parse_toml(&file.bytes).map_err(|error| CliError::Toml {
         path: file.path.clone(),
         error,
@@ -619,6 +618,36 @@ mod reason_tests {
             Some(LocalizedText {
                 english: "EXAMPLE".into(),
                 korean: "예시".into(),
+            })
+        );
+    }
+
+    /// Package FU-LIM: a bench file over its input limit is no original data (`io` with a
+    /// system's words, as before the limit was a value): the host's refusal, the limit in each
+    /// language as its reason. The slips: the limit's words in one language as an `io` detail,
+    /// no reason, the reason of one language in both.
+    #[test]
+    fn a_file_over_its_input_limit_is_the_hosts_refusal_with_its_reason_in_both_languages() {
+        let limit = CliError::Input(hbs_files::InputError::Limit {
+            path: std::path::PathBuf::from("desk.bench.toml"),
+            exceeded: hbs_files::InputLimitExceeded::Line {
+                line: 4,
+                size: 65_537,
+                limit: 65_536,
+            },
+        });
+        assert_eq!(
+            super::service::control_error(&limit),
+            (
+                hbs_wire::control::ErrorKind::InvalidRequest,
+                Some("bench_request_refused".into())
+            )
+        );
+        assert_eq!(
+            super::service::control_reason(&limit),
+            Some(LocalizedText {
+                english: "hbs: desk.bench.toml: could not read file: Unavailable (input limit): line 4 is 65537 bytes, limit 65536 bytes".into(),
+                korean: "hbs: desk.bench.toml: 파일을 읽지 못했다: 쓸 수 없음(입력 한도): 4행 길이 65537바이트, 한도 65536바이트".into(),
             })
         );
     }

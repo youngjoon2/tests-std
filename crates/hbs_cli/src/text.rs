@@ -101,6 +101,15 @@ pub(crate) fn input_in(lang: hbs_schema::language::Language, error: &InputError)
                 path.display()
             )
         }
+        // The row of `Read` with the limit's words in `lang` in the place of the system's
+        // (`hbs_files.md` 35; package FU-LIM: the read gives the limit as a value).
+        InputError::Limit { path, exceeded } => hbs_schema::human_format!(
+            lang,
+            "hbs: {}: could not read file: {}",
+            "hbs: {}: 파일을 읽지 못했다: {}",
+            path.display(),
+            exceeded.message_in(lang)
+        ),
         InputError::DigestMismatch {
             path,
             expected,
@@ -1271,6 +1280,38 @@ mod tests {
                 detail: "not found".to_owned()
             }),
             r"hbs: C:\프로젝트 폴더\tests\pass.hbt: 파일을 읽지 못했다: not found"
+        );
+        // Package FU-LIM: the limit is a value said in the language asked for, the console's
+        // or the other one; no system's words. Slips: the limit in one language whatever was
+        // asked (its `Display`), the path left out, the two limits' words swapped.
+        let limit = |exceeded| InputError::Limit {
+            path: path.to_path_buf(),
+            exceeded,
+        };
+        let bytes = limit(hbs_files::InputLimitExceeded::Bytes {
+            size: 2_097_153,
+            limit: 2_097_152,
+        });
+        let line = limit(hbs_files::InputLimitExceeded::Line {
+            line: 2,
+            size: 65_537,
+            limit: 65_536,
+        });
+        assert_eq!(
+            input(&bytes),
+            r"hbs: C:\프로젝트 폴더\tests\pass.hbt: 파일을 읽지 못했다: 쓸 수 없음(입력 한도): 크기 2097153바이트, 한도 2097152바이트"
+        );
+        assert_eq!(
+            input_in(hbs_schema::language::Language::English, &bytes),
+            r"hbs: C:\프로젝트 폴더\tests\pass.hbt: could not read file: Unavailable (input limit): size 2097153 bytes, limit 2097152 bytes"
+        );
+        assert_eq!(
+            input(&line),
+            r"hbs: C:\프로젝트 폴더\tests\pass.hbt: 파일을 읽지 못했다: 쓸 수 없음(입력 한도): 2행 길이 65537바이트, 한도 65536바이트"
+        );
+        assert_eq!(
+            input_in(hbs_schema::language::Language::English, &line),
+            r"hbs: C:\프로젝트 폴더\tests\pass.hbt: could not read file: Unavailable (input limit): line 2 is 65537 bytes, limit 65536 bytes"
         );
         assert_eq!(
             input(&InputError::PathForm {

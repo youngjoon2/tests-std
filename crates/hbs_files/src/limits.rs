@@ -106,21 +106,27 @@ pub enum InputLimitExceeded {
 }
 
 /// The message in the product's default language, English (ADR 0037). A caller that shows
-/// another language reads with a `_in` reader ([`read_input_limited_in`]) or takes the value
-/// from [`read_limited_exact`] and calls [`InputLimitExceeded::message_in`].
+/// another language holds the value ([`InputError::Limit`] of [`read_input_limited`], the error
+/// of [`read_limited_exact`]) and calls [`InputLimitExceeded::message_in`].
 impl fmt::Display for InputLimitExceeded {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.message_in(hbs_schema::language::Language::English))
     }
 }
 
-/// The detail of a failed limited read in `lang`: the words of an exceeded limit in that
-/// language, else the system's message as written.
-pub(crate) fn read_detail(error: &io::Error, lang: hbs_schema::language::Language) -> String {
-    match error
+/// The exceeded limit a failed limited read ([`read_limited_exact`]) carries, when that is why
+/// it failed.
+fn exceeded_of(error: &io::Error) -> Option<&InputLimitExceeded> {
+    error
         .get_ref()
         .and_then(|inner| inner.downcast_ref::<InputLimitExceeded>())
-    {
+}
+
+/// The detail of a failed limited read in `lang`, for the answers that carry words and not an
+/// [`InputError`] (an import's `ImportRead::Unreadable`, a listed pack file's problem): the
+/// words of an exceeded limit in that language, else the system's message as written.
+pub(crate) fn read_detail(error: &io::Error, lang: hbs_schema::language::Language) -> String {
+    match exceeded_of(error) {
         Some(exceeded) => exceeded.message_in(lang),
         None => error.to_string(),
     }
@@ -168,29 +174,23 @@ fn check_line(line: usize, size: usize, limit: usize) -> Result<(), InputLimitEx
 /// Reads at most `limits.bytes + 1`, preserving all accepted bytes. Oversized metadata is
 /// refused before allocating a body. A growing file is also refused, never truncated into
 /// a successful input. The observed length of that bounded read is reported on growth.
+///
+/// An exceeded limit is [`InputError::Limit`] with the value; any other failure to read is
+/// [`InputError::Read`] with the system's message (package FU-LIM).
 pub fn read_input_limited(
     path: &Path,
     expected: Option<&Digest>,
     limits: InputLimits,
 ) -> Result<InputFile, InputError> {
-    read_input_limited_in(
-        path,
-        expected,
-        limits,
-        hbs_schema::language::Language::English,
-    )
-}
-
-/// [`read_input_limited`] whose detail of an exceeded limit is in `lang` (FR-ALL-18).
-pub fn read_input_limited_in(
-    path: &Path,
-    expected: Option<&Digest>,
-    limits: InputLimits,
-    lang: hbs_schema::language::Language,
-) -> Result<InputFile, InputError> {
-    let file = read_limited_exact(path, limits).map_err(|error| InputError::Read {
-        path: path.to_path_buf(),
-        detail: read_detail(&error, lang),
+    let file = read_limited_exact(path, limits).map_err(|error| match exceeded_of(&error) {
+        Some(exceeded) => InputError::Limit {
+            path: path.to_path_buf(),
+            exceeded: exceeded.clone(),
+        },
+        None => InputError::Read {
+            path: path.to_path_buf(),
+            detail: error.to_string(),
+        },
     })?;
     check_digest(file, expected)
 }

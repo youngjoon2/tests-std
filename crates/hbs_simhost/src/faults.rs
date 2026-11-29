@@ -90,6 +90,12 @@ pub fn describe(error: &FaultStartError) -> String {
             "{}: the fault plan cannot be read: {detail}",
             path.display()
         ),
+        // `read_input` sets no limit; the arm says a limit's words should a limited read give
+        // one (package FU-LIM: `InputError::Limit`).
+        FaultStartError::Read(InputError::Limit { path, exceeded }) => format!(
+            "{}: the fault plan cannot be read: {exceeded}",
+            path.display()
+        ),
         FaultStartError::Read(InputError::DigestMismatch {
             path,
             expected,

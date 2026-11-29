@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use hbs_schema::{Digest, Name};
 
+use crate::InputLimitExceeded;
 use crate::digests::digest;
 
 /// The suffix of a DUT profile's file name (design 14).
@@ -22,14 +23,17 @@ pub struct InputFile {
 /// Why an input could not be read or a path could not be formed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InputError {
-    /// The file could not be read. `detail` is the system's message, kept as written. From a
-    /// limited read (`read_input_limited` and the other readers of `hbs_files.md` 35) it is the
-    /// words of an exceeded limit instead, which [`InputError::message_in`] still names as the
-    /// system's message: a caller that keeps the two apart reads with
-    /// [`read_limited_exact`](crate::read_limited_exact) or
-    /// [`check_input_limits`](crate::check_input_limits) and holds the
-    /// [`InputLimitExceeded`](crate::InputLimitExceeded) (package FU-LANG).
+    /// The file could not be read. `detail` is the system's message, kept as written.
     Read { path: PathBuf, detail: String },
+    /// A limited read ([`read_input_limited`](crate::read_input_limited), and the chain of
+    /// [`read_profile_chain`](crate::read_profile_chain)) refused the file at `path`: it is over
+    /// its input limit, `exceeded` (`hbs_files.md` 35). A value, not words: the host says it in
+    /// its language ([`InputLimitExceeded::message_in`]). It is not the system's message
+    /// (package FU-LIM; before, its English words were the `detail` of [`InputError::Read`]).
+    Limit {
+        path: PathBuf,
+        exceeded: InputLimitExceeded,
+    },
     /// The bytes read have another digest than the caller expected.
     DigestMismatch {
         path: PathBuf,
@@ -155,6 +159,10 @@ impl InputError {
                 "{} · 운영체제 원문: {detail}",
                 path.display()
             ),
+            // The limit's own words in `lang`, not named the system's message (package FU-LIM).
+            Self::Limit { path, exceeded } => {
+                format!("{} · {}", path.display(), exceeded.message_in(lang))
+            }
             Self::DigestMismatch {
                 path,
                 expected,

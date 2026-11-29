@@ -36,8 +36,8 @@ pub(crate) struct Read {
     imports: HashMap<(String, String), Arc<ImportSource>>,
     /// By the leaf of the chain (`hbs_files::read_profile_chain`, no expected digests).
     chains: HashMap<PathBuf, Arc<Result<ProfileChain, ChainError>>>,
-    /// By the path of a file read whole (`hbs_files::read_input`, no expected digest): a
-    /// procedure file.
+    /// By the path of a file read whole under its limits (`hbs_files::read_input_limited`, no
+    /// expected digest; a file over them is `InputError::Limit`): a procedure file.
     files: HashMap<FileReadKey, Arc<Result<InputFile, InputError>>>,
     /// The canonical path of a file read (`std::fs::canonicalize`), by which it is found among
     /// the open documents; `None` when it cannot be made.
@@ -204,7 +204,8 @@ impl<'b> Reader<'b> {
         chain
     }
 
-    /// The bytes of the file at `path` (`hbs_files::read_input`, no expected digest).
+    /// The bytes of the file at `path` under the limits of `class`
+    /// (`hbs_files::read_input_limited`, no expected digest).
     pub(crate) fn file(
         &mut self,
         path: &Path,

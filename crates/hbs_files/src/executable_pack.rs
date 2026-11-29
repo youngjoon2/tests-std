@@ -1,7 +1,8 @@
 //! The exact manifest, script and payload files used for a native or interpreter launch.
 //! On Windows guards deny replacement while an admitted process can use these paths.
 use crate::{
-    FoundPack, InputClass, InputFile, pack_digest, parse_toml, read_input_limited, read_pack_files,
+    FoundPack, InputClass, InputError, InputFile, pack_digest, parse_toml, read_input_limited,
+    read_pack_files,
 };
 use hbs_bench::{DriverBody, DriverDecl, PackManifest, RunSpec, decode_manifest};
 use hbs_schema::Digest;
@@ -44,7 +45,7 @@ impl Files {
         let manifest_path = folder.join("pack.toml");
         guards.insert(manifest_path.clone(), pin(&manifest_path, false)?);
         let source = read_input_limited(&manifest_path, None, InputClass::Manifest.limits())
-            .map_err(|e| format!("pack manifest: {e:?}"))?;
+            .map_err(|e| format!("pack manifest: {}", recorded(e)))?;
         let tree = parse_toml(&source.bytes).map_err(|e| format!("pack manifest syntax: {e:?}"))?;
         let decoded = decode_manifest(&tree, None);
         let manifest = decoded
@@ -161,7 +162,7 @@ impl VendorLibrary {
         pin_parents(path.parent().ok_or("library has no parent")?, &mut guards)?;
         guards.insert(path.to_owned(), pin(path, false)?);
         read_input_limited(path, Some(expected), crate::PACK_PAYLOAD_LIMITS)
-            .map_err(|e| format!("vendor DLL identity: {e:?}"))?;
+            .map_err(|e| format!("vendor DLL identity: {}", recorded(e)))?;
         Ok(Self {
             path: path.to_owned(),
             _guards: guards,
@@ -170,6 +171,21 @@ impl VendorLibrary {
     pub fn path(&self) -> &Path {
         &self.path
     }
+}
+/// The form a failed read has in these English words (`pack manifest: …`, `vendor DLL
+/// identity: …`): the error's `Debug` form as it was before package FU-LIM made an exceeded
+/// limit a value, so a limit is the `detail` of a `Read` with its English words. The words reach
+/// a run's record (a code command's `code-host-unavailable` subject, what a driver says of its
+/// failed start), whose bytes FU-LIM keeps (its judgment 1).
+fn recorded(error: InputError) -> String {
+    let error = match error {
+        InputError::Limit { path, exceeded } => InputError::Read {
+            path,
+            detail: exceeded.to_string(),
+        },
+        error => error,
+    };
+    format!("{error:?}")
 }
 fn relative(text: &str) -> Result<&Path, String> {
     if text.is_empty()

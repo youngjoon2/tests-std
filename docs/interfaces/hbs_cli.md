@@ -535,7 +535,8 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 |---|---|---|
 | `NotUnicode { path }` | `hbs: <path>: 경로가 유니코드가 아니다` | `hbs: {}: path is not Unicode` |
 | `OutPath { path, detail }` | `hbs: --out <path>: 절대 경로로 만들지 못했다: <detail>` | `hbs: --out {}: could not form an absolute path: {detail}` |
-| `Input(Read { path, detail })` | `hbs: <path>: 파일을 읽지 못했다: <detail>`. S3-CX a의 입력 한도 초과는 `<detail>`이 `쓸 수 없음(입력 한도): 크기 <size>바이트, 한도 <limit>바이트` 또는 `쓸 수 없음(입력 한도): <line>행 길이 <size>바이트, 한도 <limit>바이트`다 | `hbs: {}: could not read file: {detail}` |
+| `Input(Read { path, detail })` | `hbs: <path>: 파일을 읽지 못했다: <detail>`. S3-CX a의 입력 한도 초과는 `<detail>`이 `쓸 수 없음(입력 한도): 크기 <size>바이트, 한도 <limit>바이트` 또는 `쓸 수 없음(입력 한도): <line>행 길이 <size>바이트, 한도 <limit>바이트`다(뒤에 바뀜, 꾸러미 FU-LIM: 한도 초과는 아래 `Input(Limit)` 행이고 글의 바이트는 같다) | `hbs: {}: could not read file: {detail}` |
+| `Input(Limit { path, exceeded })`(꾸러미 FU-LIM) | `hbs: <path>: 파일을 읽지 못했다: <한도의 글>`. `<한도의 글>`은 `hbs_files.md` 35절의 짝을 `--lang`의 언어로 지은 것이다: `쓸 수 없음(입력 한도): 크기 <size>바이트, 한도 <limit>바이트` 또는 `쓸 수 없음(입력 한도): <line>행 길이 <size>바이트, 한도 <limit>바이트` | `hbs: {}: could not read file: {limit}`. `{limit}`은 `Unavailable (input limit): size <size> bytes, limit <limit> bytes` 또는 `Unavailable (input limit): line <line> is <size> bytes, limit <limit> bytes` |
 | `Input(PathForm { text })`, 프로필의 파일 이름(`profile_name_of`) | `hbs: <text>: DUT 프로필의 파일 이름은 <이름>.dut.toml이어야 한다`. `<이름>.dut.toml`은 글자 그대로다: 이름을 얻지 못한 오류이므로 채울 이름이 없다 | `hbs: {text}: DUT profile file name must be <name>.dut.toml` |
 | `Input(PathForm { text })`, 모델 경로(`resolve_sibling`) | `hbs: <프로필 경로>:<줄>:<칸>: 모델 경로 <text>를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다`. 위치는 프로필에서 `sim` 값의 범위 시작이다 | `hbs: {}:{}:{}: invalid model path {text}: expected a path relative to this file with / separators` |
 | `Input(DigestMismatch { path, expected, actual })` | `hbs: <path>: 다이제스트가 다르다: 기대 <expected>, 읽은 바이트 <actual>` | `hbs: {}: digest mismatch: expected {}, read {}` |
@@ -911,7 +912,7 @@ pub fn fmt(request: &FmtRequest, out: &mut dyn Write, err: &mut dyn Write) -> Fm
 3. `--check`가 있으면 아무것도 쓰지 않는다. 바뀔 파일마다 그 경로(받은 그대로의 `Path::display` 글) 한 줄을 stdout에 쓴다(19.7절의 5). 줄 끝은 LF다. stdout에 쓰지 못하면 8.5절의 `Output` 줄을 stderr에 한 번 쓰고 그 뒤의 경로 줄은 쓰지 않는다. 종료 코드는 바뀌지 않는다(19.7절의 14).
 4. 바뀌는 파일은 `format`이 패치를 준 파일이다. `format`은 바뀌는 곳에만 패치를 주므로(`hbs_script.md` 25절) 그 패치를 적용한 바이트는 읽은 바이트와 다르다. 패치가 없는 파일은 쓰지 않고 이름도 대지 않는다(19.7절의 15).
 5. `format`이 `FormatRefusal::HasErrors`로 거절한 파일은 건드리지 않는다. 그 파일의 진단 가운데 층 `syntax`와 `structure`의 것을 심각도와 상관없이 진단 목록의 순서로 7.3절의 진단 줄로 stderr에 쓰고(19.7절의 12), 그 뒤에 19.8절의 거절 줄을 쓴다(19.7절의 11).
-6. 입력 한도를 넘은 파일(S3-CX a), 읽지 못한 파일과 UTF-8이 아닌 파일은 건드리지 않고, 8.2절의 `Input(Read)` 행과 `Text { error: InvalidUtf8 }` 행의 글을 stderr에 쓴다.
+6. 입력 한도를 넘은 파일(S3-CX a), 읽지 못한 파일과 UTF-8이 아닌 파일은 건드리지 않고, 8.2절의 `Input(Read)` 행과 `Text { error: InvalidUtf8 }` 행의 글을 stderr에 쓴다(뒤에 바뀜, 꾸러미 FU-LIM: 입력 한도는 같은 글의 `Input(Limit)` 행이다).
 7. 거절되지 않은 파일의 진단(경고 포함)은 쓰지 않는다. 단계 라벨도 쓰지 않는다(19.7절의 7). 정리는 검사가 아니고 경고는 `hbs check`가 보인다.
 8. 표준 표기가 바꾸는 것과 바꾸지 않는 것(BOM, 줄바꿈, 마지막 줄바꿈의 유무, 따옴표 안의 글, 수의 철자, 주석의 글)은 `hbs_script.md` 25절이다. 이 명령은 그 패치 밖의 바이트를 바꾸지 않는다.
 
@@ -992,7 +993,7 @@ S2-N5가 이 절을 구현했다. 별도 검토 뒤 수정 회차가 하나 있�
 
 | 때 | 메시지 | English |
 |---|---|---|
-| 입력 한도 초과(S3-CX a) | 8.2절 Input(Read)의 고정 한도 글. 종료 2이고 바이트를 쓰지 않는다 | §8.2 Input(Read) |
+| 입력 한도 초과(S3-CX a) | 8.2절 Input(Read)의 고정 한도 글(뒤에 바뀜, 꾸러미 FU-LIM: `Input(Limit)` 행, 같은 글). 종료 2이고 바이트를 쓰지 않는다 | §8.2 Input(Read) |
 | 읽지 못한 파일 | 8.2절의 `Input(Read { path, detail })` 행: `hbs: <경로>: 파일을 읽지 못했다: <detail>` | hbs: <path>: could not read file: <detail> |
 | UTF-8이 아닌 파일 | 8.2절의 `Text { path, error: InvalidUtf8 { .. } }` 행: `hbs: <경로>:<줄>:<칸>: UTF-8이 아니다: <바이트>` | §8.2 invalid UTF-8 |
 | `format`이 거절한 파일(진단 줄 뒤) | `hbs: <경로>: 정리하지 않았다(문제 진단 <n>개, 위에 적었다)`. `<n>`은 위에 쓴 진단 가운데 심각도 `error`인 것의 수 | `hbs: {}: formatting refused ({errors} errors listed above)` |
@@ -1119,7 +1120,7 @@ pub enum Command { /* 그 밖의 갈래와 */ RunProfiles(EachProfile<RunRequest
 
 `check`, `plan`, `run`은 한 적재기로 입력을 읽는다. S2-N16a가 쓰고(`check`, `plan`), S2-N16b가 `run`을 그것으로 바꾸며 1단계의 적재 길(6.1절의 1~6, `Install::type_files`와 `STD_TYPE_FILES`, 머리의 타입 집합 다이제스트, `run_input_digest`를 부르는 것)을 없앴다(계획 2절의 12, 20.19절). 길은 하나다.
 
-S3-CX a: 바이트 읽기는 `hbs_files::read_input_limited`와 그 공통 표(35절)를 쓴다. A1 Test, A2 Project, A4/A8 사슬의 각 파일 DutLayer, A5 SimModel, A6 Procedure, A7 Import, A9 Image다. A3의 팩 발견/적재도 Manifest·TypeFile·CommandFile 및 불투명 페이로드 한도를 쓴다. 크기를 먼저 보고 UTF-8이 맞는 파일의 첫 초과 줄을 본다. 한도 초과는 입력·사슬의 읽기 실패, import의 진단, 목록 프로필의 NotLoaded, 레지스트리 문제, 이미지의 Unreadable로 보인다. 세 명령이 같은 적재기로 이 표를 적용한다.
+S3-CX a: 바이트 읽기는 `hbs_files::read_input_limited`와 그 공통 표(35절)를 쓴다. A1 Test, A2 Project, A4/A8 사슬의 각 파일 DutLayer, A5 SimModel, A6 Procedure, A7 Import, A9 Image다. A3의 팩 발견/적재도 Manifest·TypeFile·CommandFile 및 불투명 페이로드 한도를 쓴다. 크기를 먼저 보고 UTF-8이 맞는 파일의 첫 초과 줄을 본다. 한도 초과는 입력·사슬의 읽기 실패, import의 진단, 목록 프로필의 NotLoaded, 레지스트리 문제, 이미지의 Unreadable로 보인다. 세 명령이 같은 적재기로 이 표를 적용한다. 뒤에 바뀜(꾸러미 FU-LIM): 입력·사슬의 읽기 실패는 값 `InputError::Limit`이고 글은 8.2절의 `Input(Limit)` 행이다.
 
 차례는 아래와 같고 처음 실패한 곳에서 멈춘다. 실패는 그때까지 읽은 파일의 진단(7.3절)을 쓰고, 그다음 8.2절이나 20.9절의 글을 쓰고, `CliError`를 돌려준다(종료 2). 실행 폴더를 만들지 않는다(OD-26).
 
@@ -2360,7 +2361,7 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
 
 이 절은 판정 96의 FX-CLI 지적이 바꾼 동작을 모은다. 앞 절과 다르면 이 절이 맞다.
 
-**사람용 글의 언어(FR-ALL-18, FR-VER-5, FR-FNB-15, 판단 D-17).** 이 꾸러미가 고친 글은 영어와 한국어의 짝이고 `--lang`이 고른 하나만 보인다(기본 영어). 한도 초과의 글은 호스트가 고른 언어로 읽는 `hbs_files`의 `_in` 읽기(`read_input_limited_in`, `read_profile_chain_in`, `read_import_in`, `load_registry_with_drivers_in`, `read_pack_files_in`)로 받는다. 팩 명령(`pack test|enable|list`)과 실행 명령 연결, `--image`, 벤치 포트 거부, 고아 정리, 장비 프로세스 종료, 콘솔 알림, 링크 사유(`Why::reason`)의 글이 그렇다. 언어를 모르는 라이브러리의 글(`hbs_files`의 실행 팩 설치, `hbs_wire::WireError`의 `Display`, `hbs_run_store`의 갈래 글)은 제품 기본 언어인 영어다. 같은 포트에 둔 장비 둘의 거부는 지난 단계를 약속하지 않고 사실을 말한다: `devices <a> and <b> are on the same port <포트>; this version opens one device per port` / `장비 <a>와 <b>가 같은 포트 <포트>에 있다. 이 판은 포트 하나에 장비 하나만 연다`(FR-FNB-6). 기록의 값은 언어와 상관없다: 코드 명령 연결 실패의 거절 `subject`는 영어 까닭을 싣는다.
+**사람용 글의 언어(FR-ALL-18, FR-VER-5, FR-FNB-15, 판단 D-17).** 이 꾸러미가 고친 글은 영어와 한국어의 짝이고 `--lang`이 고른 하나만 보인다(기본 영어). 한도 초과의 글은 호스트가 고른 언어로 읽는 `hbs_files`의 `_in` 읽기(`read_input_limited_in`, `read_profile_chain_in`, `read_import_in`, `load_registry_with_drivers_in`, `read_pack_files_in`)로 받는다(뒤에 바뀜, 꾸러미 FU-LIM: 바이트 읽기와 사슬은 넘은 한도를 값 `InputError::Limit`으로 받고 글은 보일 때 짓는다. `read_input_limited_in`은 없어졌고 `hbs_cli`는 `read_profile_chain_in`을 부르지 않는다. 끝의 「꾸러미 FU-LIM」). 팩 명령(`pack test|enable|list`)과 실행 명령 연결, `--image`, 벤치 포트 거부, 고아 정리, 장비 프로세스 종료, 콘솔 알림, 링크 사유(`Why::reason`)의 글이 그렇다. 언어를 모르는 라이브러리의 글(`hbs_files`의 실행 팩 설치, `hbs_wire::WireError`의 `Display`, `hbs_run_store`의 갈래 글)은 제품 기본 언어인 영어다. 같은 포트에 둔 장비 둘의 거부는 지난 단계를 약속하지 않고 사실을 말한다: `devices <a> and <b> are on the same port <포트>; this version opens one device per port` / `장비 <a>와 <b>가 같은 포트 <포트>에 있다. 이 판은 포트 하나에 장비 하나만 연다`(FR-FNB-6). 기록의 값은 언어와 상관없다: 코드 명령 연결 실패의 거절 `subject`는 영어 까닭을 싣는다.
 
 **Debug 꼴 없음(FR-FNB-16, FR-VER-6).** 팩 명령의 오류는 사람의 글이다. TOML이 아닌 매니페스트는 `hbs: Pack <경로>: Unavailable (<줄>:<칸>: invalid TOML: <파서의 글>)` / `hbs: 팩 <경로>: 쓸 수 없음(<줄>:<칸>: TOML이 아니다: <파서의 글>)`, 진단은 `<줄>:<칸> <심각도>[<종류>] <메시지>`, 나열 파일의 문제는 파일마다 그 까닭이다. `pack enable`의 실행 선언은 `program <파일>` 또는 `interpreter <이름> with <인자>`다. `pack list`의 레지스트리 문제는 `hbs check`와 같은 줄이다. PC 저장소 오류는 `hbs: PC store: Unavailable (<파일>: <작업>: <까닭>)` / `hbs: PC 저장소: 쓸 수 없음(…)`이다.
 
@@ -2443,3 +2444,16 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
 - 시작 거부의 제어 글(`NotStarted.message`)은 엔진 제어의 다른 시작 거부처럼 한국어다. 두 언어의 글은 FX-CLI3부터 답의 `reason`에 있다(22.5절의 「시작 거부의 글」).
 - `Debug` 꼴을 사람의 글로 바꿨다. 장비 주소의 문제는 그 말(`Device address: Host names are unavailable` / `장비 주소: 호스트 이름을 사용할 수 없음`), 프로세스 생존 질문이 기한 안에 답을 받지 못한 것은 `the system did not answer within 5000 ms` / `시스템이 5000 ms 안에 답하지 않음`, 제어 값이 선언 타입에 맞지 않는 것은 그 까닭(`not a value of the declared type: <원문>` 등), 읽지 못한 DUT 사슬은 8.2절의 사슬 글, 해석에 실패한 DUT 프로필은 층마다 `<파일>: <심각도>[<종류>] <메시지>`다. 이 버전이 모르는 값은 ux 3절의 `Value unknown to this version <값>` / `이 버전이 모르는 값 <값>`이다. 장비 키로 읽지 못한 주소의 까닭은 벤치의 다른 자리(`bus_open.rs`, `connection.rs`, `mod.rs`, `recovery.rs`)에서도 두 언어다(앞에는 한국어 하나였다).
 - 시험: `tests/fx_cli2/bench_session`(실제 `hbs.exe engine`: 열린 벤치 없는 요청, 배선 없는 역할, 등록되지 않은 수동 세션 타입), `tests/fx_cli2/machine`, `tests/fx_cli2/sources`(이 파일들의 한국어 글은 모두 영어 짝의 둘째), `bench::language_tests`.
+
+## 꾸러미 FU-LIM: 넘은 입력 한도의 값
+
+`hbs_files`의 한도 있는 읽기(`read_input_limited`, 사슬의 `read_profile_chain`)가 넘은 한도를 값 `InputError::Limit { path, exceeded }`로 준다(`hbs_files.md`의 「꾸러미 FU-LIM」). 이 크레이트가 맞춘 것이다.
+
+- **읽기.** `src/reading.rs`는 import 하나(`read_import_in`, 콘솔 언어)만 감싼다. 바이트 읽기와 사슬은 `hbs_files`의 읽기를 바로 부른다.
+- **글.** 8.2절의 `Input(Limit)` 행이다. `text::input_in`이 그 언어로 짓는다. 콘솔의 바이트는 앞과 같다(앞에는 읽기가 콘솔 언어의 한도 글을 `Read`의 `detail`에 실었다). 바뀐 것은 두 언어의 짝이다: 목록 프로필의 이유(A8, `dut-profile-unreadable`의 두 언어 글)와 엔진 제어의 시작 거부의 `reason`은 언어마다 그 언어의 한도 글이다(앞에는 콘솔 언어의 글이 두 짝에 다 들었다).
+- **이미지(A9).** 한도를 넘은 이미지는 지금처럼 `Unreadable`이고 그 글(`읽지 못했다: <경로>: <한도의 글>`)은 콘솔 언어로 앞과 같은 바이트다.
+- **팩 명령.** `pack test|enable`의 매니페스트와 프로젝트 파일이 한도를 넘으면 `CliError::Pack`의 까닭이 한도의 글을 두 언어로 지닌다. 콘솔의 바이트는 앞과 같다.
+- **엔진 제어의 시작 거부.** `Input(Limit)`은 `load` 거부이고 `path`는 그 파일, `detail`은 `--lang`과 상관없이 한도의 영어 글이다(`ExpectedChain`과 같은 규칙). `reason`의 두 언어 글은 8.2절의 행이다. 앞에는 `Read`의 `detail`, 곧 콘솔 언어의 한도 글이었다. 앱은 엔진을 `--lang` 없이 띄우므로 앱이 받는 `detail`의 바이트는 같다.
+- **벤치 제어의 거부.** `Input(Limit)`은 `invalid_request / bench_request_refused`이고 호스트의 이유(`data.reason`)가 두 언어의 8.2절 글이다(`hbs_wire.md`의 「제어 오류의 이유(FR-FNB-3)」, 사슬의 거부와 같다). 앞에는 `io`에 한도의 글을 `detail`로 실었다. `io`의 `detail`은 파일 파서나 OS의 원문의 자리다.
+- **기록.** 이 글들은 실행 기록에 들지 않는다: 적재의 거절은 실행 폴더 앞이고, 목록 프로필의 경고와 이미지의 사실은 기록에 글이 없다. 코드 명령의 `code-host-unavailable` 거절 `subject`에 드는 팩 파일 읽기의 글은 `hbs_files.md`의 「꾸러미 FU-LIM」대로 바이트를 지킨다.
+- **시험.** `text::tests::the_load_errors_have_the_words_of_8_2`(두 한도의 두 언어), `engine_control::refusal_words_tests::a_file_over_its_input_limit_is_refused_with_its_path_and_the_limit_in_each_language`, `bench::reason_tests::a_file_over_its_input_limit_is_the_hosts_refusal_with_its_reason_in_both_languages`, `tests/fx_cli`의 `a_profile_layer_and_a_procedure_file_over_their_limits_are_said_in_the_chosen_language`(실제 `hbs.exe`의 `check`와 `run`, `--lang` 없음·`en`·`ko`, 먼 층의 크기 한도와 절차 파일의 줄 한도). `tests/check/limits`와 `fx_cli::an_input_over_its_limit_is_said_in_the_chosen_language`는 고치지 않았고 통과한다(콘솔의 바이트가 같다).

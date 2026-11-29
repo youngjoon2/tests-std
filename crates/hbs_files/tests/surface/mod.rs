@@ -39,6 +39,11 @@ fn every_field_is_public() {
             path: path.clone(),
             detail: "detail".to_owned(),
         },
+        // Package FU-LIM.
+        InputError::Limit {
+            path: path.clone(),
+            exceeded: hbs_files::InputLimitExceeded::Bytes { size: 2, limit: 1 },
+        },
         InputError::DigestMismatch {
             path,
             expected: fake('a'),

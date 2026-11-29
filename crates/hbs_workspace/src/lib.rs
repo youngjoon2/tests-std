@@ -126,7 +126,8 @@ pub use form::{DerivedState, FormAnswer, FormHelp, FormRequest};
 /// that a view can show the excerpt of a finding of `FileFindings` (`hbs_files.md` 16).
 /// Package S2-G11: why a procedure file could not be used (`ProcedureProblem::Input` with its
 /// `InputError`, the `Excerpt` of `ProcedureProblem::NotText`). Package FU-LANG: the exceeded
-/// input limit of the project file (`ProjectFileProblem::Limit`).
+/// input limit of the project file (`ProjectFileProblem::Limit`). Package FU-LIM: that of a file
+/// of a profile chain or of a procedure file (`InputError::Limit`).
 pub use hbs_files::{
     ChainError, Excerpt, FileKind, FindProjectError, InputError, InputLimitExceeded, KnownFolder,
     PatchError, TomlError, excerpt, kind_of,
@@ -134,6 +135,8 @@ pub use hbs_files::{
 /// The profile chain as the engine and the run settings read it (the leaf, then each file its
 /// root `extends` names), passed on so that the assembly lists a profile's parents as the chain
 /// read gives them (package AIC-F fix round 1, G2: `list_profiles`' `extends`).
+/// `read_profile_chain_in` is `read_profile_chain` since package FU-LIM (its language changes
+/// nothing) and stays while the assembly calls it.
 pub use hbs_files::{ProfileChain, read_profile_chain, read_profile_chain_in};
 pub use hbs_machine_store::read::{ChannelKey, StoreError, StoreRoot, energize_channels};
 /// Why a completion list has no candidates (`CompletionList::problem`), so that a view can say

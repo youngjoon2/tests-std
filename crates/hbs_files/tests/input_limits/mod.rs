@@ -81,37 +81,80 @@ fn every_byte_boundary_reads_exact_bytes_and_one_more_refuses_before_decoding() 
         bytes.push(0xff);
         write(&path, bytes);
         let error = read_input_limited(&path, None, limits).unwrap_err();
+        // Package FU-LIM: the exceeded limit is the value, not words in a system's message.
         assert_eq!(
             error,
-            InputError::Read {
+            InputError::Limit {
                 path: path.clone(),
-                detail: format!(
-                    "Unavailable (input limit): size {} bytes, limit {} bytes",
-                    limits.bytes + 1,
-                    limits.bytes
-                )
-            }
-        );
-        // FR-ALL-18: the reader of a chosen language says the same in that language.
-        assert_eq!(
-            hbs_files::read_input_limited_in(
-                &path,
-                None,
-                limits,
-                hbs_schema::language::Language::Korean
-            )
-            .unwrap_err(),
-            InputError::Read {
-                path: path.clone(),
-                detail: format!(
-                    "쓸 수 없음(입력 한도): 크기 {}바이트, 한도 {}바이트",
-                    limits.bytes + 1,
-                    limits.bytes
-                )
-            }
+                exceeded: InputLimitExceeded::Bytes {
+                    size: limits.bytes + 1,
+                    limit: limits.bytes,
+                },
+            },
+            "{class:?}"
         );
     }
     remove(&root);
+}
+
+/// Package FU-LIM (acceptance 1 and 3 in this crate): the error of an exceeded limit says the
+/// limit's words in the language asked for, after the file, and does not call them the system's
+/// message; the error of a read the system refused still names its words so. The words are
+/// written by hand. Catches the limit said in one language whatever the language asked for (the
+/// `Display`), its words named `운영체제 원문` / `OS message` (the error of before FU-LIM), the
+/// path left out, the two limits' words swapped, and the system's words no longer named.
+#[test]
+fn an_exceeded_limit_is_said_in_each_language_and_only_the_systems_words_are_named_so() {
+    use hbs_schema::language::Language::{English, Korean};
+    let path = std::path::PathBuf::from(r"C:\hbs-fixture\프로필\base.dut.toml");
+    let bytes = InputError::Limit {
+        path: path.clone(),
+        exceeded: InputLimitExceeded::Bytes {
+            size: 2_097_153,
+            limit: 2_097_152,
+        },
+    };
+    let line = InputError::Limit {
+        path: path.clone(),
+        exceeded: InputLimitExceeded::Line {
+            line: 3,
+            size: 65_537,
+            limit: 65_536,
+        },
+    };
+    let system = InputError::Read {
+        path,
+        detail: "EXAMPLE system words".to_owned(),
+    };
+    assert_eq!(
+        bytes.message_in(Korean),
+        r"C:\hbs-fixture\프로필\base.dut.toml · 쓸 수 없음(입력 한도): 크기 2097153바이트, 한도 2097152바이트"
+    );
+    assert_eq!(
+        bytes.message_in(English),
+        r"C:\hbs-fixture\프로필\base.dut.toml · Unavailable (input limit): size 2097153 bytes, limit 2097152 bytes"
+    );
+    assert_eq!(
+        line.message_in(Korean),
+        r"C:\hbs-fixture\프로필\base.dut.toml · 쓸 수 없음(입력 한도): 3행 길이 65537바이트, 한도 65536바이트"
+    );
+    assert_eq!(
+        line.message_in(English),
+        r"C:\hbs-fixture\프로필\base.dut.toml · Unavailable (input limit): line 3 is 65537 bytes, limit 65536 bytes"
+    );
+    assert_eq!(
+        system.message_in(Korean),
+        r"C:\hbs-fixture\프로필\base.dut.toml · 운영체제 원문: EXAMPLE system words"
+    );
+    assert_eq!(
+        system.message_in(English),
+        r"C:\hbs-fixture\프로필\base.dut.toml · OS message: EXAMPLE system words"
+    );
+    // The chain carries the same words of its file.
+    assert_eq!(
+        hbs_files::ChainError::Input(bytes.clone()).message_in(Korean),
+        bytes.message_in(Korean)
+    );
 }
 
 #[test]
@@ -217,6 +260,18 @@ fn import_and_each_chain_layer_use_the_same_budget_without_losing_error_paths() 
                 .to_owned(),
         }
     );
+    // The same file read whole: the line limit as the value (package FU-LIM).
+    assert_eq!(
+        read_input_limited(&imported, None, InputClass::Import.limits()),
+        Err(InputError::Limit {
+            path: imported.clone(),
+            exceeded: InputLimitExceeded::Line {
+                line: 1,
+                size: 65_537,
+                limit: 65_536,
+            },
+        })
+    );
     assert_eq!(
         hbs_files::read_import_in(
             &base,
@@ -232,20 +287,22 @@ fn import_and_each_chain_layer_use_the_same_budget_without_losing_error_paths() 
     let ancestor = folder.join("base.dut.toml");
     write(&leaf, "schema = 1\nname = \"leaf\"\nextends = \"base\"\n");
     write(&ancestor, vec![b'x'; 2_097_153]);
+    // Package FU-LIM: the ancestor's exceeded limit is the value, with its path.
+    let refused = read_profile_chain(&leaf, &[]);
     assert_eq!(
-        read_profile_chain(&leaf, &[]),
-        Err(hbs_files::ChainError::Input(InputError::Read {
-            path: ancestor.clone(),
-            detail: "Unavailable (input limit): size 2097153 bytes, limit 2097152 bytes".to_owned(),
-        }))
-    );
-    assert_eq!(
-        hbs_files::read_profile_chain_in(&leaf, &[], hbs_schema::language::Language::Korean),
-        Err(hbs_files::ChainError::Input(InputError::Read {
+        refused,
+        Err(hbs_files::ChainError::Input(InputError::Limit {
             path: ancestor,
-            detail: "쓸 수 없음(입력 한도): 크기 2097153바이트, 한도 2097152바이트".to_owned(),
+            exceeded: InputLimitExceeded::Bytes {
+                size: 2_097_153,
+                limit: 2_097_152,
+            },
         }))
     );
+    // The reader kept for the assembly gives the same answer whatever language it is given.
+    for lang in hbs_schema::language::Language::ALL {
+        assert_eq!(hbs_files::read_profile_chain_in(&leaf, &[], lang), refused);
+    }
     remove(&root);
 }
 

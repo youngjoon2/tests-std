@@ -102,6 +102,12 @@ pub(super) fn control_error(error: &CliError) -> (c::ErrorKind, Option<String>) 
             control: Some((kind, raw)),
             ..
         } => (*kind, raw.clone()),
+        // An exceeded input limit is no original data (package FU-LIM: a value, no longer words
+        // in a read's `detail`): the host's refusal, its reason in both languages
+        // ([`control_reason`]), as a profile chain's refusal.
+        CliError::Input(hbs_files::InputError::Limit { .. }) => {
+            (K::InvalidRequest, "bench_request_refused".into())
+        }
         CliError::Input(hbs_files::InputError::Read { detail, .. })
         | CliError::Store(
             Record::Create { detail, .. }
