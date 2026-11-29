@@ -486,8 +486,9 @@ fn paging_tooltip(
 }
 
 /// The dirty mark: a filled circle in the `icon` token, drawn by the kit (no icon file). It is
-/// the one round shape the kit paints: a dot whose shape is its meaning (`ux.md` 2.1.1, 3), not
-/// a box, so the square corners of every box (ADR 0046) leave it round.
+/// a dot whose shape is its meaning (`ux.md` 2.1.1, 3), not a box, so the square corners of
+/// every box (ADR 0046) leave it round. The only other round shapes the kit paints are the
+/// track and knob of a toggle's switch (ADR 0050, `toggle.rs`).
 fn dirty_dot(style: UiStyle) -> Div {
     let size = style.metrics.padding();
     div()

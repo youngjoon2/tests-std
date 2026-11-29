@@ -13,7 +13,9 @@
 //! - one module per part: `editor`, `picker`, `table`, `tree`, `modal`, `tabs`, and for
 //!   contract 28 `decorations` and `completion`. A wave package writes only its own part
 //!   modules. Package AIC-TGL adds `toggle` (and the tree's `switches`).
-//! - `corners`: the square corners of every part's boxes (package UI-CORNER, ADR 0046).
+//! - `corners`: the square corners of every part's boxes (package UI-CORNER, ADR 0046) but a
+//!   toggle's switch, slightly rounded (package TGL-SOFT, ADR 0050; its check is `toggle`'s
+//!   `Switch`).
 
 // Assertions and harness setup may panic in test code (LN-3).
 #![allow(clippy::unwrap_used, clippy::expect_used)]

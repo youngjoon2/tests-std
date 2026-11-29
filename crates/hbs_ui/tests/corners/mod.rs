@@ -1,11 +1,16 @@
 //! Square corners (package UI-CORNER, ADR 0046, `hbs_ui.md` 「꾸러미 UI-CORNER: 각진 모서리」):
 //! every box a kit part paints has square corners, in the states that paint it: a button
-//! (labelled, chosen, unavailable, focused), a status label, a toggle (off, on, inert, hovered,
-//! focused) with its knob, a text input, a lane's bar and length chip, a tooltip, an open menu
-//! and combo box, the modal box and its answers, a tab strip with a close mark under the pointer,
-//! and the editor's menu with its help and its find bar's buttons. The one round shape is the
-//! dirty mark of a tab strip (a dot whose shape is its meaning, ADR 0046 decision 2): it is told
-//! apart by its shape and colour, and only it may be round.
+//! (labelled, chosen, unavailable, focused), a status label, a toggle's outer box (off, on,
+//! inert, hovered, focused), a text input, a lane's bar and length chip, a tooltip, an open
+//! menu and combo box, the modal box and its answers, a tab strip with a close mark under the
+//! pointer, and the editor's menu with its help and its find bar's buttons. Two shapes may be
+//! round, each told apart by being what it is and not by a small radius:
+//!
+//! - the dirty mark of a tab strip (a dot whose shape is its meaning, ADR 0046 decision 2), by
+//!   its shape and colour;
+//! - the track and the knob of a toggle's switch (package TGL-SOFT, ADR 0050), by lying on the
+//!   bounds of a switch the frame drew (its selectors) with that part's radius
+//!   (`../toggle`'s `Switch`).
 //
 // The windowless test pattern follows https://github.com/zed-industries/zed,
 // e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{app/test_context.rs,window.rs}
@@ -14,6 +19,7 @@
 use crate::{
     editor::{Editor, lines},
     support::Harness,
+    toggle::Switch,
 };
 use gpui::{
     Bounds, Context, Corners, Entity, FocusHandle, Focusable, Modifiers, Pixels, Point, Quad,
@@ -54,10 +60,16 @@ fn is_dirty_mark(quad: &Quad, style: UiStyle, scale: f32) -> bool {
 }
 
 /// Checks the last frame of `cx`'s window. A quad was painted over each of `boxes` (a selector
-/// and its bounds: the part's box was drawn, so the check that follows sees it), and every
-/// painted quad has square corners but the dirty marks of a tab strip. Returns how many dirty
-/// marks were painted.
-fn square(cx: &mut VisualTestContext, style: UiStyle, boxes: &[(&str, Bounds<Pixels>)]) -> usize {
+/// and its bounds: the part's box was drawn, so the check that follows sees it), each of
+/// `switches` was painted slightly rounded, and every painted quad has square corners but the
+/// dirty marks of a tab strip and the parts of `switches`. Returns how many dirty marks were
+/// painted.
+fn square(
+    cx: &mut VisualTestContext,
+    style: UiStyle,
+    boxes: &[(&str, Bounds<Pixels>)],
+    switches: &[Switch],
+) -> usize {
     cx.update(|window, _| {
         let scale = window.scale_factor();
         let quads = window.painted_quads();
@@ -76,19 +88,36 @@ fn square(cx: &mut VisualTestContext, style: UiStyle, boxes: &[(&str, Bounds<Pix
                 "no quad was painted over {selector} {bounds:?}"
             );
         }
+        for switch in switches {
+            assert!(
+                switch.rounded(&quads, style, scale),
+                "the switch {switch:?} was not painted slightly rounded"
+            );
+        }
         let mut marks = 0;
         for quad in &quads {
-            if quad.corner_radii == Corners::default() {
+            if quad.corner_radii == Corners::default()
+                || switches.iter().any(|switch| switch.has(quad, style, scale))
+            {
                 continue;
             }
             assert!(
                 is_dirty_mark(quad, style, scale),
-                "a rounded quad that is not a dirty mark: {quad:?}"
+                "a rounded quad that is neither a dirty mark nor a switch's part: {quad:?}"
             );
             marks += 1;
         }
         marks
     })
+}
+
+/// The three toggles of [`Controls`] as the last frame drew their switches.
+fn control_switches(h: &mut Harness<Controls>) -> [Switch; 3] {
+    [
+        Switch::drawn(h, "toggle:off:꺼진 토글", "off-toggle-knob"),
+        Switch::drawn(h, "toggle:on:켜진 토글", "on-toggle-knob"),
+        Switch::drawn(h, "toggle:on:꺼 둔 토글", "inert-toggle-knob"),
+    ]
 }
 
 /// The bounds of each selector in the last frame; a selector that was not painted fails.
@@ -199,9 +228,11 @@ fn controls(cx: &mut TestAppContext) -> Harness<Controls> {
     })
 }
 
-/// Catches a rounded button (labelled, chosen or unavailable), status label, toggle track or
-/// knob, lane bar or length chip, and a rounded focus ring: each is painted, and every quad of
-/// the frame is square, before and after `Tab` takes the focus to each control in turn.
+/// Catches a rounded button (labelled, chosen or unavailable), status label, lane bar or length
+/// chip, a rounded focus ring (a toggle's outer box among them), and a rounded box let through
+/// for being small or near a switch: each is painted, the three switches (off, on, inert) are
+/// the only rounded quads, and every other quad of the frame is square, before and after `Tab`
+/// takes the focus to each control in turn.
 #[gpui::test]
 fn the_controls_labels_input_and_lane_parts_paint_square_boxes(cx: &mut TestAppContext) {
     let mut h = controls(cx);
@@ -213,17 +244,12 @@ fn the_controls_labels_input_and_lane_parts_paint_square_boxes(cx: &mut TestAppC
             "chosen",
             "unavailable",
             "status:info.svg:견본 상태",
-            "toggle:off:꺼진 토글",
-            "off-toggle-knob",
-            "toggle:on:켜진 토글",
-            "on-toggle-knob",
-            "toggle:on:꺼 둔 토글",
-            "inert-toggle-knob",
             "lane-bar:견본 레인",
             "chip",
         ],
     );
-    assert_eq!(square(&mut h.cx, style, &painted), 0);
+    let switches = control_switches(&mut h);
+    assert_eq!(square(&mut h.cx, style, &painted, &switches), 0);
     let root = h.root_focus();
     h.focus(&root);
     let mut rings = 0;
@@ -237,13 +263,14 @@ fn the_controls_labels_input_and_lane_parts_paint_square_boxes(cx: &mut TestAppC
                 .filter(|quad| quad.border_color == focused)
                 .count()
         });
-        assert_eq!(square(&mut h.cx, style, &painted), 0);
+        assert_eq!(square(&mut h.cx, style, &painted, &switches), 0);
     }
     assert!(rings > 0, "Tab painted no focus ring to look at");
 }
 
 /// Catches a rounded tooltip and a rounded hover box of a toggle: the pointer over a toggle
-/// paints its hover box and, after the tooltip delay, the tooltip; both are square.
+/// paints its hover box and, after the tooltip delay, the tooltip; both are square, and the
+/// switches are the only rounded quads.
 #[gpui::test]
 fn a_hovered_toggle_and_its_tooltip_paint_square_boxes(cx: &mut TestAppContext) {
     let mut h = controls(cx);
@@ -255,7 +282,8 @@ fn a_hovered_toggle_and_its_tooltip_paint_square_boxes(cx: &mut TestAppContext) 
     h.draw();
     let tooltip = h.bounds("tooltip").expect("the tooltip is shown");
     let painted = [("the hovered toggle", toggle), ("tooltip", tooltip)];
-    assert_eq!(square(&mut h.cx, style, &painted), 0);
+    let switches = control_switches(&mut h);
+    assert_eq!(square(&mut h.cx, style, &painted, &switches), 0);
 }
 
 // ---- the open menu and combo box ----
@@ -304,12 +332,12 @@ fn the_open_combo_box_and_menu_paint_square_popups(cx: &mut TestAppContext) {
     h.draw();
     h.draw();
     let painted = boxes(&mut h, &["combo-popup"]);
-    assert_eq!(square(&mut h.cx, style, &painted), 0);
+    assert_eq!(square(&mut h.cx, style, &painted, &[]), 0);
     h.update(|popups, window, cx| popups.menu.update(cx, |menu, cx| menu.toggle(window, cx)));
     h.draw();
     h.draw();
     let painted = boxes(&mut h, &["menu", "menu-popup"]);
-    assert_eq!(square(&mut h.cx, style, &painted), 0);
+    assert_eq!(square(&mut h.cx, style, &painted, &[]), 0);
 }
 
 // ---- the modal ----
@@ -352,7 +380,7 @@ fn the_modal_box_and_its_answers_are_square(cx: &mut TestAppContext) {
     let focus = h.read(|host, cx| host.modal.read(cx).focus_handle(cx));
     h.focus(&focus);
     let painted = boxes(&mut h, &["overlay-box", "modal-choice-0", "modal-choice-1"]);
-    assert_eq!(square(&mut h.cx, style, &painted), 0);
+    assert_eq!(square(&mut h.cx, style, &painted, &[]), 0);
     let focused = style.theme.color(Token::BorderFocused);
     let ring = h.cx.update(|window, _| {
         window
@@ -393,7 +421,7 @@ fn the_tab_strip_is_square_but_its_dirty_marks(cx: &mut TestAppContext) {
     let close = tab(&mut h).close_mark.unwrap();
     hover(&mut h, close.center());
     let painted = [("the close mark of tab 1", close)];
-    assert_eq!(square(&mut h.cx, style, &painted), 2);
+    assert_eq!(square(&mut h.cx, style, &painted, &[]), 2);
     let mark = tab(&mut h).dirty_mark.unwrap();
     let round = h.cx.update(|window, _| {
         let scale = window.scale_factor();
@@ -440,7 +468,7 @@ fn the_editor_menu_its_help_and_the_find_bar_buttons_are_square(cx: &mut TestApp
     assert_eq!(shown, Ok(true));
     editor.settle();
     let painted = boxes(&mut editor.harness, &["editor-menu", "editor-menu-help"]);
-    assert_eq!(square(&mut editor.harness.cx, style, &painted), 0);
+    assert_eq!(square(&mut editor.harness.cx, style, &painted, &[]), 0);
     editor
         .harness
         .update(|widget, window, cx| widget.perform(EditorAction::OpenFind, window, cx))
@@ -449,5 +477,5 @@ fn the_editor_menu_its_help_and_the_find_bar_buttons_are_square(cx: &mut TestApp
     let close = editor.harness.bounds("editor-find-close").unwrap();
     hover(&mut editor.harness, close.center());
     let painted = boxes(&mut editor.harness, &["editor-find-close"]);
-    assert_eq!(square(&mut editor.harness.cx, style, &painted), 0);
+    assert_eq!(square(&mut editor.harness.cx, style, &painted, &[]), 0);
 }

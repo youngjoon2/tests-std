@@ -510,7 +510,7 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
 | `stage6` | 패널의 사건에서 대본 ACP 프로세스까지 | 「6단계 조립」 |
 | `lang` | S7-LANG2의 표가 적은 화면 글을 두 언어로 | 「7단계 · 두 언어의 화면 글」 |
 | `test_formats` | 형식 보기 전환과 가져오기·내보내기의 같은 변환 | 없음 |
-| `ui_corner` | 주 창의 각진 상자(ADR 0046) | 없음 |
+| `ui_corner` | 주 창의 각진 상자(ADR 0046)와, 설정 창에서 둥근 것이 설정 11 토글의 스위치(바탕과 손잡이)뿐이고 그 반경이 ADR 0050의 값임 | 없음 |
 | `win_corner` | 제품 코드가 여는 창이 모두 바깥 모서리를 각지게 하는 한 곳을 지남(ADR 0049) | 「창의 바깥 모서리 (꾸러미 WIN-CORNER, ADR 0049)」 |
 | `bb_fg` | 검토 BB-X의 G 몫. `ledger`: 통전 기록부 읽기의 차례(BB-X-4) | 「연결 없이 안전 상태로」 |
 | `aic_a` | AI 조작이 제안한 새 파일이 변경 검토를 지남 | 「AI 조작의 조립」 |
@@ -1206,7 +1206,7 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 
 ## 창의 바깥 모서리 (꾸러미 WIN-CORNER, ADR 0049)
 
-앱이 그리는 상자는 각지다(ADR 0046). 창 자체의 바깥 모서리는 Windows 11의 창 관리자(DWM)가 둥글게 그리므로, 조립이 창을 만들 때 그 창에 DWM의 모서리 속성을 준다([ADR 0049](../adr/0049-square-window-corners.md), [`ux.md` 9절](../spec/ux.md#9-스타일-기준)의 「간격과 모양」).
+앱이 그리는 상자는 각지다(ADR 0046. 토글의 스위치만 모서리가 조금 둥글다, [ADR 0050](../adr/0050-rounded-toggle-switch.md)). 창 자체의 바깥 모서리는 Windows 11의 창 관리자(DWM)가 둥글게 그리므로, 조립이 창을 만들 때 그 창에 DWM의 모서리 속성을 준다([ADR 0049](../adr/0049-square-window-corners.md), [`ux.md` 9절](../spec/ux.md#9-스타일-기준)의 「간격과 모양」).
 
 - **자리.** `src/app_window.rs`의 `open`(크레이트 안의 함수)이 제품 코드에서 창을 여는 한 곳이다. gpui의 `App::open_window`를 부르는 곳은 거기뿐이다. 주 창(`Assembly::open_main_window`, 49.3의 2)과 설정 창(`Assembly::open_settings_window`, 49.13)이 그것으로 연다. 창을 여는 자리가 더 생겨도 `open`을 지난다.
 - **호출.** `open`은 gpui가 root view를 짓게 하는 함수 안에서, view를 짓기 전에(그래서 첫 그림 전에) `app_window::corners::square`를 부른다. `square`는 창의 `raw-window-handle` 핸들(`HasWindowHandle`)이 Win32 핸들이면 그 창에 `DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND)`를 부른다. 창마다 Win32 호출 하나이고 `unsafe`는 그 호출 하나다(안전 근거는 그 자리의 주석).

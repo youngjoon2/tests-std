@@ -2,8 +2,10 @@
 //! states, on and off, and the name of what it turns on. The state is the switch's shape, not
 //! only its colours: the knob stands at the track's start and is hollow while off, and stands at
 //! its end and is filled while on [출발점: Zed's public documents do not show its toggle's
-//! shape, `zed-reference.md` 2.9 (다)]. The track and the knob are square boxes, as every box of
-//! the kit (ADR 0046).
+//! shape, `zed-reference.md` 2.9 (다)]. The track and the knob have slightly rounded corners,
+//! the owner's choice (ADR 0050): they are the one pair of boxes the kit rounds, and their radii
+//! live here alone. Every other box of the kit is square (ADR 0046), the toggle's own outer box
+//! (its hover and focus box) too.
 //
 // The focus, key and pointer handling uses the public GPUI element API from
 // https://github.com/zed-industries/zed, e8bc16acee5ae1937600d571d441c4b5d7b0d288,
@@ -17,6 +19,12 @@ use gpui::{
 use std::rc::Rc;
 
 type Change = Rc<dyn Fn(bool, &mut Window, &mut App)>;
+
+/// The corner radius of a switch's track, in rem of the UI font (4 DIP at UI 16; ADR 0050). It
+/// is private to this file: no other part takes it to round a box of its own.
+const TRACK_RADIUS_REM: f32 = 0.25;
+/// The corner radius of a switch's knob, in rem of the UI font (2 DIP at UI 16; ADR 0050).
+const KNOB_RADIUS_REM: f32 = 0.125;
 
 /// The debug selector of a drawn switch: `toggle:on:{label}` or `toggle:off:{label}`, the state
 /// it shows and the name beside it. A windowless test reads `VisualTestContext::debug_bounds`
@@ -78,11 +86,12 @@ impl Toggle {
     }
 }
 
-/// The switch of a toggle and of a tree row that carries one (`hbs_ui.md` 46.18): a square
-/// track of two rem by one rem with a square knob of half a rem inside it, the knob at the start
-/// and hollow (its border only) while off, at the end and filled while on. `inert` draws it
-/// disabled; the shape keeps the state then too. The track carries [`toggle_selector`] for
-/// `label`; the caller gives the knob's selector.
+/// The switch of a toggle and of a tree row that carries one (`hbs_ui.md` 46.18): a track of
+/// two rem by one rem with a knob of half a rem square inside it, the knob at the start and
+/// hollow (its border only) while off, at the end and filled while on. The track's corners are
+/// rounded by `TRACK_RADIUS_REM` and the knob's by `KNOB_RADIUS_REM` (ADR 0050), in every
+/// state. `inert` draws it disabled; the shape keeps the state then too. The track carries
+/// [`toggle_selector`] for `label`; the caller gives the knob's selector.
 pub(crate) fn switch(on: bool, inert: bool, label: &str, knob: String, style: UiStyle) -> Div {
     let metrics = style.metrics;
     let theme = style.theme;
@@ -103,11 +112,13 @@ pub(crate) fn switch(on: bool, inert: bool, label: &str, knob: String, style: Ui
     } else {
         (Token::ElementBackground, Token::Border, Token::TextMuted)
     };
-    // The knob is a square of half a rem: its border alone while off, filled while on.
+    // The knob is a square of half a rem with slightly rounded corners: its border alone while
+    // off, filled while on.
     let mut knob_box = div()
         .debug_selector(move || knob)
         .flex_shrink_0()
         .size(px(metrics.icon_size() - 2.0 * metrics.space()))
+        .rounded(px(metrics.rem_pixels(KNOB_RADIUS_REM)))
         .border(px(metrics.line()))
         .border_color(theme.color(mark));
     if on {
@@ -122,6 +133,7 @@ pub(crate) fn switch(on: bool, inert: bool, label: &str, knob: String, style: Ui
         .w(px(metrics.button_height()))
         .h(px(metrics.icon_size()))
         .px(px(metrics.space()))
+        .rounded(px(metrics.rem_pixels(TRACK_RADIUS_REM)))
         .border(px(metrics.line()))
         .border_color(theme.color(border))
         .bg(theme.color(track));
