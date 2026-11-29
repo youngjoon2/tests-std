@@ -386,7 +386,7 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
     draw(&mut s.v);
     let frame = s.v.update(|_, cx| s.view.read(cx).frame());
     assert!(!frame.debug && !frame.pause_on_failure);
-    s.v.simulate_keystrokes("end up up up up up enter");
+    s.v.simulate_keystrokes("end up up up enter");
     draw(&mut s.v);
     let expected = s.root.join("example.dut.toml");
     assert_eq!(
