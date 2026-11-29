@@ -43,7 +43,7 @@
 **의존 규칙.** gate가 기계로 검사한다. 리뷰어의 눈에 맡기지 않는다.
 
 1. 순수 크레이트에는 외부 크레이트, IO, 시계가 없다. 순서는 text → schema → script, catalog, bench → plan → record, engine, sim, debug다. `hbs_script`는 catalog와 plan에 의존하지 않는다. 크레이트별 clippy 금지 목록(`std::fs`, `std::net`, `std::process`, 시간 원천, 스레드)이 이것을 강제한다.
-2. gpui는 모델과 UI 크레이트에만 나온다. 뷰는 `hbs_ui`, 모델 크레이트, 순수 크레이트에만 의존한다. 다른 뷰나 IO에는 의존하지 않는다.
+2. gpui는 모델과 UI 크레이트에만 나온다(조립 `hbstudio`도 쓴다: 위 표의 실행 파일이지만 앱 창을 띄우므로 `tools/policy/layers.json`의 `layer: exe`, `gpui: all`이다. [AGENTS.md](../../AGENTS.md) 5절 규칙 2와 같다). 뷰는 `hbs_ui`, 모델 크레이트, 순수 크레이트에만 의존한다. 다른 뷰나 IO에는 의존하지 않는다.
 3. 프로세스를 띄우는 일은 `hbs_rpc`에만 있다. 장비 통신은 `hbs_transport`에만 있고 드라이버 실행 파일만 링크한다. 이것은 옛 "프로세스와 네트워크는 `hbs_rpc`에만" 규칙을 고친 것이다.
 4. `hbs_link`는 `hbs_cli`만 링크한다. 모델 크레이트는 `hbs_engine_client`로 엔진에 닿는다.
 5. 전송 필드 이름은 `hbs_wire`에만 있다(gate가 훑는다). 기준 대화록은 명세에서 손으로 쓴다. 시험 대상 코덱이 뱉은 것을 쓰지 않는다. `hbs_testkit`의 상대 하나는 코덱 없이 원문 fixture 줄로 답한다.

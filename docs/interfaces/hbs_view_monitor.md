@@ -89,7 +89,7 @@ pub const SIMULATION_SESSION: UiPhrase;                                         
 
 ### FX-UI2d · 보낼 수 없는 값 (판정 96 9절, FX-UI1b 요청 3)
 
-통신이 실을 수 없는 값(`manual_argument`의 `hbs_wire::WireError`. 그 `Display`는 영어뿐이다)은 창의 언어로 `<인자> · 보낼 수 없는 값(<코덱의 철자>)` / `<argument> · Value cannot be sent (<spelling>)`이다. 직접 고른 끝점의 한계는 `한계 수량 <글> · 보낼 수 없는 값(…)`이다. 철자는 그 고장의 `Debug`다. 시험: `tests/form/controls.rs`의 `a_value_the_wire_cannot_carry_is_said_in_the_windows_language`. 뒤에 바뀜(FU-RUN2): 괄호 안은 철자가 아니라 그 고장의 글 `WireError::message_in`(꾸러미 FU-LANG)의 창의 언어다: `<인자> · 보낼 수 없는 값(<고장의 글>)` / `<argument> · Value cannot be sent (<fault words>)`, 예 `voltage · 보낼 수 없는 값(쓸 수 없는 값: <세부>)` / `voltage · Value cannot be sent (Unsupported value: <detail>)`. `Debug` 철자는 화면에 오지 않는다. 같은 시험이 고장의 글이 창의 언어로 오는지 본다(이 판의 값은 모두 통신이 실으므로 진짜 고장은 시험에서 만들 수 없고, 고장의 글은 손으로 쓴 그 함수의 꼴이다).
+통신이 실을 수 없는 값(`manual_argument`의 `hbs_wire::WireError`. 그 `Display`는 영어뿐이다)은 창의 언어로 `<인자> · 보낼 수 없는 값(<코덱의 철자>)` / `<argument> · Value cannot be sent (<spelling>)`이다. 직접 고른 끝점의 한계는 `한계 수량 <글> · 보낼 수 없는 값(…)`이다. 철자는 그 고장의 `Debug`다. 시험: `tests/form/controls.rs`의 `a_value_the_wire_cannot_carry_is_said_in_the_windows_language`. 뒤에 바뀜(FU-RUN2, main `9b3e1bb`): 괄호 안은 철자가 아니라 그 고장의 글 `WireError::message_in`(꾸러미 FU-LANG)의 창의 언어다: `<인자> · 보낼 수 없는 값(<고장의 글>)` / `<argument> · Value cannot be sent (<fault words>)`, 예 `voltage · 보낼 수 없는 값(쓸 수 없는 값: <세부>)` / `voltage · Value cannot be sent (Unsupported value: <detail>)`. `Debug` 철자는 화면에 오지 않는다. 같은 시험이 고장의 글이 창의 언어로 오는지 본다(이 판의 값은 모두 통신이 실으므로 진짜 고장은 시험에서 만들 수 없고, 고장의 글은 손으로 쓴 그 함수의 꼴이다).
 
 ### FU-RUN · 값의 글과 닫힌 연결의 머리 (이어받기 안내 3.4절)
 

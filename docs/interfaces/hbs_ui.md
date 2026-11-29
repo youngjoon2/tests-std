@@ -2192,7 +2192,9 @@ impl TabBar {
 **견본.** `crates/hbs_ui/examples/gallery/`의 폴더 예제다. `main.rs` 위의 쪽 막대(키트의 `TabBar`)가
 한 번에 한 쪽을 고른다. 쪽 `기본`은 계약 3의 견본 그대로이고, 나머지 여섯 쪽은 항목 파일 하나씩이다:
 `문서 편집기`(`editor.rs`), `고르기 목록`(`picker.rs`), `표`(`table.rs`), `트리`(`tree.rs`),
-`확인 창`(`modal.rs`), `탭`(`tabs.rs`).
+`확인 창`(`modal.rs`), `탭`(`tabs.rs`). 뒤에 바뀜: 그 뒤에 계약 28의 쪽 둘(28.14)과 꾸러미 FU-GA의
+`토글`(`toggle.rs`, main `2dbda47`, 「꾸러미 AIC-TGL: 토글」)이 있어 항목 파일은 아홉이다(`main.rs`의 `ENTRIES`).
+`main.rs`는 그 아홉 `build`를 모두 부른다.
 
 - 항목 파일의 접점은 고정이다: `pub(crate) const TITLE: &str`와
   `pub(crate) fn build(appearance: Entity<UiAppearance>, tab_base: isize, window: &mut Window, cx: &mut App) -> AnyView`.
@@ -2848,7 +2850,11 @@ S2-G1이 본문을 쓰며 같은 폴더에 `held.rs`(쥔 장식과 기억한 편
 **견본.** 계약 28의 쪽 둘이 46.21의 여섯 뒤에 있다: `장식`(`examples/gallery/decorations.rs`.
 네 모양의 표시를 단 색칠한 글과 낡음 켜고 끄기)과 `완성 메뉴`(`completion.rs`. 지어낸 항목의
 메뉴). 행 0이 자리를 만들었고 S2-G1이 본문을 썼다. `main.rs`의 시험이 모든 쪽을 글꼴 셋과 두
-테마에서 그린다.
+테마에서 그린다. 뒤에 바뀜(꾸러미 FU-GA, main `2dbda47`): 그 뒤에 아홉째 쪽 `토글`(`toggle.rs`)이 있다. 키트의
+`Toggle`(「꾸러미 AIC-TGL: 토글」) 넷을 그린다: 켤 수 있는 꺼짐과 켜짐, 꺼진(쓸 수 없는) 토글을 두 상태로 하나씩.
+곁에 꺼 둔 이유의 줄과 마지막으로 받은 청의 줄이 있고, 상태는 쪽이 지닌다. 두 테마는 다른 쪽처럼 툴바의
+`light`와 `dark`다. 쪽의 시험은 그 파일의 `the_toggles_draw_the_states_the_page_keeps_in_both_themes`와
+`an_enabled_toggle_asks_the_page_and_a_disabled_one_asks_nothing`이다.
 
 ### 28.15 Zed의 본보기와 차이
 

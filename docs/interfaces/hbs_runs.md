@@ -246,7 +246,7 @@ RunsEvent::ControlError의 detail은 현재와 나중의 표시 언어를 모두
   - `not_run_text_in(Language, NotRunReason) -> String`: `stopped`는 `정지` / `Stop`이다. 이 판이 모르는 이유 철자(기록의 이유 표가 넓어질 수 있다, FX-STOP 요청 2)는 `이 버전이 모르는 값 <철자>`다. FX-ENG4가 더한 이유의 낱말은 FX-UI2e가 더했다(아래 「FX-UI2e」 절).
   - `aborted_by_stop_in(Language, StopKind)`: `중단(정지)`, `중단(두 번째 정지)`. 영어는 ux 3절 판정 축의 빈칸이 있는 `Aborted (Stop)`다.
   - `not_run_verdict_in(Language, NotRunReason)`: `미평가(정지)` / `Not evaluated (Stop)`.
-- **기록 줄이 아닌 줄의 이유.** `StoreError::Line`의 이유는 `<n>행 · 기록 줄이 아님(<코덱의 철자>)` / `Line <n> · Not a record line (<spelling>)`이다. 철자는 `hbs_wire::WireError`의 `Debug`(`NotObject`, `Missing { field: "step" }`)다. 그 `Display`는 영어뿐이라 한국어 글에 넣지 않는다(한 언어 장치의 셋째 규칙, FX-UI1b 요청 3). 뒤에 바뀜: 괄호 안은 `Debug` 철자가 아니라 코덱의 고장을 그 언어로 지은 글(`WireError::message_in`)이다: `3행 · 기록 줄이 아님(JSON 객체가 아니다)` / `Line 3 · Not a record line (Expected a JSON object)`(끝의 「꾸러미 FU-LANG」, 꾸러미 FU-LANG).
+- **기록 줄이 아닌 줄의 이유.** `StoreError::Line`의 이유는 `<n>행 · 기록 줄이 아님(<코덱의 철자>)` / `Line <n> · Not a record line (<spelling>)`이다. 철자는 `hbs_wire::WireError`의 `Debug`(`NotObject`, `Missing { field: "step" }`)다. 그 `Display`는 영어뿐이라 한국어 글에 넣지 않는다(한 언어 장치의 셋째 규칙, FX-UI1b 요청 3). 뒤에 바뀜: 괄호 안은 `Debug` 철자가 아니라 코덱의 고장을 그 언어로 지은 글(`WireError::message_in`)이다: `3행 · 기록 줄이 아님(JSON 객체가 아니다)` / `Line 3 · Not a record line (Expected a JSON object)`(끝의 「꾸러미 FU-LANG」, 꾸러미 FU-LANG, main `80c44b1`).
 - **손 기록(`fixtures`).** 기록 판 2의 손 기록 둘이다. 둘 다 테스트 파일 `tests/two.hbt`를 쓰고, `Power on`(10행)을 끊고, `Output is off`(20행)를 돌리지 않았다.
   - `STOPPED_RECORD`: 실행 `00000001`, 폴더 `20260101T000000Z-00000001`. 첫 정지가 12행의 본문을 끊는다. 정리 15행에 노드 오류(`teardown_expired`)가 있다. 두 번째 정지는 위치가 없다.
   - `SECOND_STOP_RECORD`: 실행 `00000002`. 두 정지 모두 12행에 온다.

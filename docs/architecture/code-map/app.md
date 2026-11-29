@@ -1,6 +1,6 @@
 # 코드 지도: 모델, UI, 조립
 
-main `20eff48` 기준이다. 개수(파일, 줄, 시험)는 그 트리의 것이고 줄 수는 `wc -l`로 센다. 예외는 [`hbstudio`](#hbstudio) 절, [`hbs_view_settings`](#hbs_view_settings) 절의 설정 창을 여는 자리, 아래 표의 조립 행·합 행이다: main `b4e9237`의 코드로 맞췄다(꾸러미 WIN-CORNER가 main `076b1d2`에서 `app_window.rs`를 더했다. `20eff48`부터 `b4e9237`까지 코드가 바뀐 크레이트는 `hbstudio`뿐이다).
+main `20eff48` 기준이다. 개수(파일, 줄, 시험)는 그 트리의 것이고 줄 수는 `wc -l`로 센다. 예외는 [`hbstudio`](#hbstudio) 절, [`hbs_view_settings`](#hbs_view_settings) 절의 설정 창을 여는 자리, 아래 표의 조립 행·합 행이다: main `b4e9237`의 코드로 맞췄다(꾸러미 WIN-CORNER가 main `076b1d2`에서 `app_window.rs`를 더했다. `20eff48`부터 `b4e9237`까지 코드가 바뀐 크레이트는 `hbstudio`뿐이다). 후속 정리 꾸러미(FU-GA `2dbda47`부터 FU-LIM `2461e1b`까지)가 바꾼 자리는 꾸러미 FU-DOC이 main `2461e1b`의 코드로 맞췄고, 그 자리마다 꾸러미와 main 커밋을 적었다. 위 표와 크레이트 머리 표의 파일과 줄의 수는 다시 세지 않았다.
 
 gpui를 쓰는 크레이트 스물셋이 어떤 파일로 나뉘고 어디서 무엇을 하는지 적는다. 규범(설계, 계약, `ux.md`)은 되풀이하지 않고 절로 링크한다. 프로세스 사이의 흐름과 사람의 동작이 처음부터 끝까지 가는 길은 [runtime.md](../runtime.md)가 쓰고, 이 파일은 그 길의 코드가 어느 파일에 있는지를 쓴다.
 
@@ -234,7 +234,7 @@ flowchart TD
 |---|---|---|---|---|---|
 | `crates/hbs_station` | 모델 | 없음 | [hbs_station.md](../../interfaces/hbs_station.md) | 엔진 세션, 장비, 무장, 모니터, 수동 조작 | 파일 8개, 2515줄 |
 
-**의존.** 쓰는 것: `hbs_schema`([pure.md](pure.md#hbs_schema)), `hbs_engine_client`([io.md](io.md#hbs_engine_client)), 외부 `gpui`, `futures`. 시험만: `hbs_testkit`. 쓰는 쪽: `hbs_view_bench`, `hbs_view_dut`, `hbs_view_monitor`, `hbs_view_packs`, `hbs_view_run`, `hbstudio`.
+**의존.** 쓰는 것: `hbs_schema`([pure.md](pure.md#hbs_schema)), `hbs_catalog`([pure.md](pure.md#hbs_catalog), 읽기의 능력을 찾는 `Registry::lookup`. 꾸러미 FU-RUN2, main `9b3e1bb`), `hbs_engine_client`([io.md](io.md#hbs_engine_client)), 외부 `gpui`, `futures`. 시험만: `hbs_testkit`, `hbs_catalog`의 `fixtures`(std 레지스트리). 쓰는 쪽: `hbs_view_bench`, `hbs_view_dut`, `hbs_view_monitor`, `hbs_view_packs`, `hbs_view_run`, `hbstudio`.
 
 **모듈.**
 
@@ -245,6 +245,8 @@ flowchart TD
 | `bench.rs` | 벤치 세션(계약 37). 요청은 한 번에 하나이고 안전 요청만 앞 요청을 추월한다. 세대와 순번이 현재인 답만 게시하고, 잃은 답에는 낡음을 붙인다. 창 닫기 검토와 배선 바꿈 확인도 여기다 | `BenchSnapshot`, `BenchRequest`, `BenchOperation`, `BenchFault`, `IssuedPermit`, `Station::request_bench`, `Station::select_bench_files` |
 | `recovery.rs` | 연결 없이 안전 상태로(FX-SAFE). 통전 기록부 읽기의 번호와 차례, `bench.recover` 한 번과 그 답. `bench.rs`의 자식 모듈이다(`#[path]`) | `LedgerReading`, `LedgerTicket`, `LedgerRecovery`, `RecoveryRequest`, `RecoveryAnswer`, `Station::begin_ledger_read`, `Station::note_ledger_read` |
 | `monitor.rs` | 모니터 배치와 수동 조작. 벤치 연결의 모니터, 시뮬레이션 실행의 모니터와 보이는 세션, 수동 요청의 가용성, 멈춘 자리 | `monitor::MonitorSnapshot`, `monitor::RunMonitor`, `monitor::MonitorShown`, `monitor::MonitorOf`, `BenchSnapshot::manual_available` |
+| `monitor/words.rs` | 모니터 값의 글 하나: `<값> · <출처> · <원천>`, 원천이 벤치 드라이버면 그 능력의 검증 수준. 수준 철자의 낱말도 여기 하나다. 모니터의 행, 실행 패널의 역할 읽기와 읽은 타깃, 벤치 패널의 검증 행이 쓴다(꾸러미 FU-RUN, main `db033b9`. 낱말은 FU-RUN2, main `9b3e1bb`) | `monitor::reading_text_in`, `monitor::verification_level_in` |
+| `monitor/verification.rs` | 벤치 값의 검증 수준을 찾는 곳 하나: 관찰의 `role_type` 증거 → `Registry::lookup` → 타입의 읽기마다 그룹(없으면 `base`) → 그 역할에 배선된 장비의 그 능력의 `verification` 증거. 모니터와 실행 패널, 벤치 패널(장비의 `base`)이 쓴다(꾸러미 FU-RUN2, main `9b3e1bb`) | `monitor::bench_readings`, `monitor::BenchReading`, `monitor::capability_verification`, `monitor::BASE_CAPABILITY` |
 | `words.rs` | 계약 38의 상태 낱말(벤치, 장비, 신원, 채널의 네 축)과 아이콘의 심각도. 모르는 철자는 `이 버전이 모르는 값 <철자>`로 남긴다 | `StatusWord`, `status_text_in`, `Severity`, `phase_severity`, `channel_severity` |
 | `fixtures/` | `fixtures` 기능의 시험 값. `mod.rs`(손 스냅샷 발행, 손 장벽 붙이기, 심장박동 멈추기), `bench.rs`(시험이 손으로 답하는 벤치 장벽) | `fixtures::publish`, `fixtures::attach_bench`, `BenchBarrier`, `BenchCall` |
 
@@ -256,7 +258,8 @@ flowchart TD
 - 세션은 `Station::start_session`으로 연다. 벤치 패널의 설정 마법사, 팩 관리자, 실행 패널, 조립이 부른다. 열린 엔진에 요청하는 쪽(`hbs_view_run`, `hbs_view_packs`)은 `Station::ready_control`로 손잡이를 받는다. 창이 떠날 때 조립이 `Station::abandon_session`을 부른다.
 - 벤치는 `Station::request_bench`다. `hbs_view_bench`, `hbs_view_monitor`, 조립이 부른다. 통전 기록부의 읽기는 `Station::begin_ledger_read`, `Station::note_ledger_read`, `Station::note_ledger`로 준다(조립의 `crates/hbstudio/src/assembly_bench.rs`, 벤치 패널).
 - 실행 모델로 가는 길은 `hbs_view_run`의 `Launch`(`crates/hbs_view_run/src/launch.rs`)다. `SessionReady`에 `Runs::start_with`를 부르고 `Control`을 `Runs::receive`로 넘긴다([#hbs_runs](#hbs_runs)).
-- 화면 글은 `BenchSnapshot::status_in`, `BenchSnapshot::safety_request_unavailable_in`, `BenchSnapshot::make_safe_unavailable`, `StationError::message_in`, `status_text_in`에 화면 언어를 주어 얻는다.
+- 화면 글은 `BenchSnapshot::status_in`, `BenchSnapshot::safety_request_unavailable_in`, `BenchSnapshot::make_safe_unavailable`, `StationError::message_in`, `status_text_in`에 화면 언어를 주어 얻는다. 모니터 값의 글은 `monitor::reading_text_in`, 검증 수준의 낱말은 `monitor::verification_level_in`이다.
+- 벤치 값의 검증 수준은 `monitor::bench_readings(관찰, 레지스트리)`가 찾는다. 레지스트리는 조립이 모니터 패널(`MonitorPanel::set_inputs`)과 실행 패널(`RunPanel::set_registry`)에 같은 스냅숏으로 준다(`crates/hbstudio/src/assembly_stage5.rs`의 `registry_inputs`).
 
 **주의.**
 
@@ -276,8 +279,8 @@ flowchart TD
 - `crates/hbs_station/tests/session/`: 재생 상대 프로세스로 엔진 파일 없음, 띄우기 실패의 두 언어 글, 끝내기, 심장박동, 떠나기를 본다.
 - `crates/hbs_station/tests/probes/`: 절대 경로 자리, V-1(`hbs_testkit::supervise`의 한도 있는 감독기 안의 실제 재생), V-2(빌드 폴더의 `hbs.exe`, `hbs-sim.exe`, `hbs-peer.exe`와 저장소 `packs/`로 만든 스크래치 설치), 손 스냅샷의 발행.
 - `crates/hbs_station/tests/support/mod.rs`: `fixtures/s3/control/`의 대화록과 대본 여덟(`SCRIPTS`), 실행 파일 찾기 `built`, 재생 상대 만들기 `replay`, 감독기 `supervised`.
-- `crates/hbs_station/tests/bench/revisions.rs`와 `crates/hbs_station/tests/monitor/runs.rs`는 `tests/` 아래 있지만 `crates/hbs_station/src/bench.rs`, `crates/hbs_station/src/monitor.rs`가 `#[path]`로 넣는 단위 시험이다. 통합 시험에 들지 않는다. `crates/hbs_station/src/words.rs`의 단위 시험은 `fixtures/s4/bench/status-words.txt`와 견준다.
-- 시험 실행 파일: `tools/policy/layers.json`의 `testBins.map`이 이 크레이트에 `hbs_testkit`을 둔다. core gate는 시험 전에 그 꾸러미의 실행 파일 `hbs-peer`를 짓는다. 시험은 시험 실행 파일의 부모 폴더에서 `hbs-peer.exe`를 찾아 스크래치 폴더에 `hbs.exe`로 복사하고 곁에 대본을 쓴다. Station은 그 경로를 `EnginePlace`로 받아 실제 프로세스로 띄운다.
+- `crates/hbs_station/tests/bench/revisions.rs`와 `crates/hbs_station/tests/monitor/runs.rs`는 `tests/` 아래 있지만 `crates/hbs_station/src/bench.rs`, `crates/hbs_station/src/monitor.rs`가 `#[path]`로 넣는 단위 시험이다. 같은 꼴로 `crates/hbs_station/tests/monitor/words.rs`(값의 글과 수준의 낱말, 두 언어의 손 글)와 `crates/hbs_station/tests/monitor/verification.rs`(읽기마다 제 능력의 증거, 배선된 장비, 없는 타입과 두 주판)를 `src/monitor/words.rs`, `src/monitor/verification.rs`가 넣는다. 통합 시험에 들지 않는다. `crates/hbs_station/src/words.rs`의 단위 시험은 `fixtures/s4/bench/status-words.txt`와 견준다.
+- 시험 실행 파일: `tools/policy/layers.json`의 `testBins.map`이 이 크레이트에 `hbs_cli`, `hbs_simhost`, `hbs_testkit`을 둔다(앞의 둘은 꾸러미 FU-TOOL, main `e7fef78`). core gate는 시험 전에 그 꾸러미들의 실행 파일과 예제를 짓는다: `crates/hbs_station/tests/probes/`의 스크래치 설치가 `hbs.exe`, `hbs-sim.exe`, `hbs-peer.exe`를 복사한다. 시험은 시험 실행 파일의 부모 폴더에서 `hbs-peer.exe`를 찾아 스크래치 폴더에 `hbs.exe`로 복사하고 곁에 대본을 쓴다. Station은 그 경로를 `EnginePlace`로 받아 실제 프로세스로 띄운다.
 - 명령: `.\tools\cargo.ps1 test -p hbs_station --all-features`. gate처럼 `--all-features`로 돌린다. `crates/hbs_station/tests/bench/`가 `fixtures` 기능을 쓴다. 함께 돌릴 하류: `hbs_view_bench`, `hbs_view_dut`, `hbs_view_monitor`, `hbs_view_packs`, `hbs_view_run`, `hbstudio`.
 
 ## hbs_runs
@@ -341,7 +344,7 @@ flowchart TD
 |---|---|---|---|---|---|
 | `crates/hbs_assist` | 모델 | 없음 | [hbs_assist.md](../../interfaces/hbs_assist.md) | 대화, 제안 검토 | 파일 21개, 8434줄 |
 
-**의존.** 쓰는 것: `hbs_wire`([io.md](io.md#hbs_wire)), `hbs_text`([pure.md](pure.md#hbs_text)), `hbs_script`([pure.md](pure.md#hbs_script)), `hbs_schema`([pure.md](pure.md#hbs_schema)), `hbs_plan`([pure.md](pure.md#hbs_plan)), `hbs_files`([io.md](io.md#hbs_files)), `hbs_bench`([pure.md](pure.md#hbs_bench)), `hbs_agent`([io.md](io.md#hbs_agent)), `hbs_control_mcp`([io.md](io.md#hbs_control_mcp)), 외부 `futures`, `gpui`. 시험만: 없음. 쓰는 쪽: `hbs_view_conversation`, `hbs_view_review`, `hbstudio`.
+**의존.** 쓰는 것: `hbs_wire`([io.md](io.md#hbs_wire)), `hbs_text`([pure.md](pure.md#hbs_text)), `hbs_script`([pure.md](pure.md#hbs_script)), `hbs_schema`([pure.md](pure.md#hbs_schema)), `hbs_plan`([pure.md](pure.md#hbs_plan)), `hbs_files`([io.md](io.md#hbs_files)), `hbs_bench`([pure.md](pure.md#hbs_bench)), `hbs_agent`([io.md](io.md#hbs_agent)), `hbs_control_mcp`([io.md](io.md#hbs_control_mcp)), 외부 `futures`, `gpui`. 시험만: `hbs_testkit`(한도 있는 감독기, 꾸러미 FU-GA, main `2dbda47`). 쓰는 쪽: `hbs_view_conversation`, `hbs_view_review`, `hbstudio`.
 
 **모듈.**
 
@@ -395,8 +398,8 @@ flowchart TD
 **시험.**
 
 - `crates/hbs_assist/tests/operate.rs`(통합 시험 하나): 실제 `hbs_control_mcp::host::Channel`과 시험이 맡은 파이프 손님으로 본다. 인사와 그 거부 셋, 조회 하나, `busy`, 서버가 읽지 않는 긴 답과 그 뒤의 닫기. 손 기준은 `fixtures/s10/control/`의 `.operate` 파일이다.
-- `crates/hbs_assist/src/`의 단위 시험: `operate/tests.rs`(손 기준 열넷의 카드 상태·승인·답, 턴과 통로와 대화의 끝, 새 파일 행), `operate/link/tests.rs`(배경 일과 채널의 스레드, 닫기), `proposal/tests.rs`(`fixtures/s6/review/`), `step_attachment/tests.rs`. 그리고 `lib.rs`, `session.rs`(`fixtures/s6/acp/`의 손 요청), `display.rs`, `peer.rs`, `bench_attachment.rs`, `profile_attachment.rs`, `operate/new_file.rs` 안의 시험 모듈.
-- 시험은 프로세스를 띄우지 않는다(`hbs_testkit`이 없다). 파이프는 `host::Channel`이 만든 로컬 이름 있는 파이프뿐이다.
+- `crates/hbs_assist/src/`의 단위 시험: `operate/tests.rs`(손 기준 열넷의 카드 상태·승인·답, 턴과 통로와 대화의 끝, 새 파일 행), `operate/link/tests.rs`(배경 일과 채널의 스레드, 닫기, 실행기가 버린 일의 닫기, 채널 스레드의 패닉이 `Ended(Io(패닉의 글))`인 끝), `proposal/tests.rs`(`fixtures/s6/review/`), `step_attachment/tests.rs`. 그리고 `lib.rs`, `session.rs`(`fixtures/s6/acp/`의 손 요청), `display.rs`, `peer.rs`, `bench_attachment.rs`, `profile_attachment.rs`, `operate/new_file.rs` 안의 시험 모듈.
+- 시험은 다른 크레이트의 실행 파일을 띄우지 않는다. 띄우는 것은 하나다: `operate/link/tests.rs`의 `answers_taken_are_written_without_the_tasks_next_turn`은 시험 스레드를 막는 읽기를 쓰므로 `hbs_testkit::supervise`의 한도 있는 감독기(사례 60 s, 거두기 10 s) 안에서 돌고, 감독기가 같은 시험 실행 파일을 그 시험 하나의 작업자로 띄운다(꾸러미 FU-GA, main `2dbda47`). 파이프는 `host::Channel`이 만든 로컬 이름 있는 파이프뿐이다.
 - 명령: `.\tools\cargo.ps1 test -p hbs_assist --all-features`(이 크레이트에 `fixtures` 기능은 없다). 함께 돌릴 하류: `hbs_view_conversation`, `hbs_view_review`, `hbstudio`. 조립의 몫은 `crates/hbstudio/tests/aic_a/`, `crates/hbstudio/tests/aic_stale/`, `crates/hbstudio/tests/fx_ai/`, `crates/hbstudio/tests/fx_ai2/`가 본다.
 
 ## hbs_ui
@@ -407,7 +410,7 @@ flowchart TD
 
 **의존.** 쓰는 것: 외부 `gpui` 하나. 다른 `hbs_*`는 모른다. 시험만: 외부 `gpui_platform`(그리고 `gpui`의 `test-support` 기능). 쓰는 쪽: `hbs_shell`([#hbs_shell](#hbs_shell)), `hbs_view_bench`, `hbs_view_command`, `hbs_view_conversation`, `hbs_view_diagram`, `hbs_view_dut`, `hbs_view_explorer`, `hbs_view_monitor`, `hbs_view_packs`, `hbs_view_problems`, `hbs_view_results`, `hbs_view_review`, `hbs_view_run`, `hbs_view_settings`, `hbs_view_source`, `hbs_view_steps`, `hbs_view_welcome`, `hbstudio`([#hbstudio](#hbstudio)).
 
-그 밖의 자료: `assets/lucide/`(Lucide 0.577.0 SVG 20개와 `LICENSE`), `assets/LICENSE-ONE-MIT`(색 값의 출처), `assets/LICENSE-GPUI-APACHE`, 출처와 고지의 목록 `NOTICE.md`, 견본 창 `examples/gallery/`(쪽 `기본`과 부품마다 한 쪽).
+그 밖의 자료: `assets/lucide/`(Lucide 0.577.0 SVG 20개와 `LICENSE`), `assets/LICENSE-ONE-MIT`(색 값의 출처), `assets/LICENSE-GPUI-APACHE`, 출처와 고지의 목록 `NOTICE.md`, 견본 창 `examples/gallery/`(쪽 `기본`과 부품마다 한 쪽. 키트의 `Toggle` 쪽 `toggle.rs`는 꾸러미 FU-GA가 더했다, main `2dbda47`).
 
 **모듈.**
 
@@ -504,7 +507,7 @@ flowchart TD
 | `Button` | `button.rs` | 글·아이콘 단추. 고름, 꺼짐(`disabled`), 누르기는 받되 이유를 보이는 `Button::unavailable` | bench, command, conversation, dut, monitor, packs, problems, results, review, run, settings, steps, welcome, hbs_shell |
 | `StatusLabel`(`StatusTone`) | `button.rs` | 아이콘과 글을 함께 받는 상태 표. 비어 있는 글은 거부한다 | bench, command, diagram, monitor, problems, results, run, settings, source, steps, hbs_shell, hbstudio |
 | `DERIVED_STYLES` | `button.rs` | 파생 보기의 찾는 중·현재·낡음·쓸 수 없음의 아이콘과 톤 | command, diagram, problems, review, steps |
-| `Toggle` | `toggle.rs` | 켜짐·꺼짐 스위치와 이름. 상태는 주인의 것이고 콜백은 청한 상태를 받는다 | bench, settings |
+| `Toggle` | `toggle.rs` | 켜짐·꺼짐 스위치와 이름. 상태는 주인의 것이고 콜백은 청한 상태를 받는다 | bench, settings, 견본 `examples/gallery/toggle.rs` |
 | `Tooltip` | `tooltip.rs` | 툴팁 뷰. `Tooltip::localized`는 두 언어이고 열린 채 언어를 따른다 | settings, hbstudio(키트 안에서는 `Button`, `Toggle`, `TruncatedLabel`, `TabBar`가 만든다) |
 | `TruncatedLabel` | `tooltip.rs` | 폭에 맞춰 끝을 줄인 이름과 전문 툴팁 | settings, steps, hbs_shell |
 | `focus_scope` | `focus.rs` | 창 내용을 한 번 감싸 Tab 순환과 포커스 테두리를 준다 | command, conversation, diagram, problems, results, review, run, settings, steps, welcome, hbs_shell |
@@ -569,8 +572,8 @@ flowchart TD
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
 | `lib.rs` | 모듈을 선언하고 공개 표면을 다시 내보낸다. `fixtures`는 기능 `fixtures`에서만 컴파일된다 | |
-| `registry.rs` | 창을 만들기 전의 등록. 패널(영역, 두 언어 제목, 옛 영역), 상태 항목(16개까지), 메뉴 항목, 명령을 받는다. 빈 이름, 겹친 id, 셸 명령 넷과 같은 id는 거절한다 | `Registry`, `Panel`, `StatusItem`, `RegistrationError`, `Registry::add_panel`, `Registry::add_status`, `Registry::add_command`, `Registry::add_command_menu`, `Registry::add_translated_menu`, `Panel::localized`, `Panel::formerly_in` |
-| `command.rs` | 팔레트 명령의 값. 실행은 미루고 가용성 검사는 동기로 돈다. 셸 명령 넷의 id와 제목, 셸의 키가 돌리는 등록한 쪽 명령의 id, 팔레트의 고정 문구, 셸의 거절 | `Command`, `Command::available_when`, `Command::key`, `CommandContext`, `Availability`, `OneLine`, `ShellError`, `SHELL_COMMANDS`, `SETTINGS_OPEN`, `RUN_START`, `PROBLEMS_SHOW` |
+| `registry.rs` | 창을 만들기 전의 등록. 패널(영역, 두 언어 제목, 옛 영역), 상태 항목(16개까지), 메뉴 항목, 명령을 받는다. 빈 이름, 겹친 id, 셸 명령 넷과 같은 id, 이미 묶인 셸 키에 둘째로 묶은 명령(`DuplicateKey`)은 거절한다 | `Registry`, `Panel`, `StatusItem`, `RegistrationError`, `Registry::add_panel`, `Registry::add_status`, `Registry::add_command`, `Registry::add_command_menu`, `Registry::add_translated_menu`, `Panel::localized`, `Panel::formerly_in` |
+| `command.rs` | 팔레트 명령의 값. 실행은 미루고 가용성 검사는 동기로 돈다. 셸 명령 넷의 id와 제목, 셸이 id를 정해 키가 돌리는 명령의 id, 등록한 쪽 명령을 셸 키에 묶는 `CommandKey`, 팔레트의 고정 문구, 셸의 거절 | `Command`, `Command::available_when`, `Command::key`, `Command::bound_to`, `CommandKey`, `CommandContext`, `Availability`, `OneLine`, `ShellError`, `SHELL_COMMANDS`, `SETTINGS_OPEN`, `RUN_START`, `PROBLEMS_SHOW` |
 | `keymap.rs` | 고정 키. gpui `actions!`로 만든 동작들, `KEYMAP` 18줄(문맥 `Shell`, `MakeSafe`만 `Shell \|\| HbsSettings`), 디버거 키 여섯과 `TEST_FORMAT_KEY`를 따로 묶는 `install_debug_keymap`, 전용 키와 예약 키의 목록 | `KEYMAP`, `ShellAction`, `MakeSafe`, `install_keymap`, `install_debug_keymap`, `DEBUG_COMMANDS`, `DEDICATED_KEYS`, `RESERVED_KEYS`, `TEST_FORMAT_KEY` |
 | `state.rs` | 판 1 배치 상태의 값과 검증, 저장값을 보이는 화면 안에 맞추는 준비, 창 옵션(투명 제목줄, 최소 크기) | `Region`, `LayoutState`, `RegionState`, `PreferredSize`, `Rect`, `STATE_VERSION`, `PreparedLayout::prepare`, `PreparedLayout::for_app`, `PreparedLayout::window_options`, `StateError`, `RejectedState`, `NoUsableDisplay` |
 | `layout.rs` | 창 크기, rem, 상태로 제목줄, 상태 표시줄, 다섯 영역, 구분선 넷의 사각형을 계산한다. 좁으면 오른쪽 열을 먼저, 다음에 왼쪽을 숨긴다(`Visibility::SpaceLimited`) | `Layout`, `Visibility` |
@@ -584,7 +587,7 @@ flowchart TD
 | `notice.rs` | 셸이 거절하거나 그리지 못한 것의 알림. 셸은 그리지 않고 등록한 쪽이 보인다 | `ShellNotice` |
 | `shell.rs` | `Shell` entity. 등록물로 영역, 띠, 구분선, 메뉴, 상태 표시줄을 만들고 배치를 다시 계산하고 그린다. 루트의 `on_action`(아래 "주의"의 키 표), 상태 표시줄의 [안전 상태로] 단추와 벤치 상태와 DUT·벤치·대상 단추, 그린 자리 기록, 겹침 층 그리기. 아래의 `shell_tabs.rs`부터 `shell_subview.rs`까지 여덟 파일을 path 속성(`#[path = "shell_tabs.rs"]` 같은 것)의 자식 모듈로 두어 private 필드를 함께 쓴다 | `Shell`, `Shell::new`, `Shell::state`, `Shell::frame`, `Shell::set_open`, `Shell::set_preferred`, `Shell::set_title`, `ShellFrame`, `ShellOverlay`, `LayoutChanged`, `ContextChoice`, `BenchStatusStyle`, `APP_NAME` |
 | `shell_tabs.rs` | 가운데 띠의 문서 탭(열기, 활성, 제목, 저장 안 됨, 닫기 요청), 활성 기록, 활성 항목이 바뀐 뒤의 포커스, 겹침 층 열고 닫기, 저장 안 된 변경 확인 | `Shell::open_tab`, `Shell::activate_tab`, `Shell::set_tab_title`, `Shell::set_tab_dirty`, `Shell::request_close_tab`, `Shell::discard_tab`, `Shell::tabs`, `Shell::overlay` |
-| `shell_palette.rs` | 명령 팔레트. 줄을 만들고 거른다(`palette_items`). 가용성을 묻고 미뤄 돌린다. 키가 등록한 쪽 명령을 돌리고(`command_key`), 탭 키를 처리하고(`shell_command`), 메뉴 항목을 이유와 함께 끄고(`sync_menu`), 줄에 키 글을 단다(`bound_hint`). 파일 안에 시험 모듈이 있다 | `Shell::toggle_palette`, `Shell::run_command`, `Shell::command_key` |
+| `shell_palette.rs` | 명령 팔레트. 줄을 만들고 거른다(`palette_items`). 가용성을 묻고 미뤄 돌린다. 키가 등록한 쪽 명령을 돌리고(셸이 정한 id는 `command_key`, 묶은 명령은 `bound_key`), 탭 키를 처리하고(`shell_command`), 메뉴 항목을 이유와 함께 끄고(`sync_menu`), 줄에 키 글을 단다(`bound_hint`: 명령의 묶음을 먼저, 그다음 셸이 정한 id를 본다). 파일 안에 시험 모듈이 있다 | `Shell::toggle_palette`, `Shell::run_command`, `Shell::command_key` |
 | `shell_finder.rs` | 찾기 겹침 층. 항목을 거르고 순위를 매기고 자른다(`finder_rows`). 항목이 `FINDER_FOREGROUND_MAX`를 넘으면 백그라운드에서 돈다. `ctrl-p`를 처리한다(`file_finder_key`). 파일 안에 시험 모듈이 있다 | `Shell::open_finder`, `Shell::set_finder_items`, `Shell::finder` |
 | `shell_window.rs` | 창 닫기 흐름: should-close 콜백, 저장 확인, `모두 저장` 뒤의 걸린 닫기와 두 보고. 벤치 세션이 연결돼 있으면 안전·닫기를 먼저 묻는다. 상태 표시줄의 벤치·안전·선택 단추의 값을 받는다 | `Shell::request_close_window`, `Shell::report_saved`, `Shell::report_save_failed`, `Shell::set_connected_bench`, `Shell::finish_bench_close`, `Shell::review_bench_close`, `Shell::set_safety_offered`, `Shell::set_safety_unavailable`, `Shell::set_context_choices` |
 | `shell_prompt.rs` | 등록한 쪽 물음을 키트 `Modal`로 겹침 층에 띄우고 답을 id와 함께 알린다 | `Shell::open_prompt`, `Shell::open_prompt_modal` |
@@ -618,13 +621,13 @@ flowchart TD
 | `ctrl-,` | `OpenSettings` | `command_key`: `SETTINGS_OPEN`(`shell.settings.open`) |
 | `f4`, `shift-f5`, `ctrl-shift-f5` | `RunStart`, `RunStop`, `RunRerun` | `command_key`: `RUN_START`, `RUN_STOP`, `RUN_RERUN` |
 | `ctrl-shift-m` | `ShowProblems` | `command_key`: `PROBLEMS_SHOW` |
-| `ctrl-shift-r` | `OpenReview` | `command_key`: `REVIEW_COMMAND`(`hbstudio.panel.review`) |
-| `ctrl-alt-v`(`TEST_FORMAT_KEY`) | `SwitchTestFormat` | `command_key`: `SWITCH_FORMAT_COMMAND`(`hbstudio.test.switch-format`) |
+| `ctrl-shift-r` | `OpenReview` | `bound_key`: `CommandKey::OpenReview`에 묶인 등록 명령(조립은 `hbstudio.panel.review`를 묶는다) |
+| `ctrl-alt-v`(`TEST_FORMAT_KEY`) | `SwitchTestFormat` | `bound_key`: `CommandKey::SwitchTestFormat`에 묶인 등록 명령(조립은 `hbstudio.test.switch-format`을 묶는다) |
 | `f5`, `f6`, `f9`, `f10`, `f11`, `shift-f11` | `DebugContinue`, `DebugPause`, `ToggleBreakpoint`, `DebugOver`, `DebugIn`, `DebugOut` | `command_key`: `DEBUG_COMMANDS`의 id(`shell.debug.continue`부터). `install_debug_keymap`이 묶는다 |
 | `ctrl-shift-f12` | `MakeSafe` | 셸은 처리하지 않는다. 앱의 처리기가 받는다(`crates/hbstudio/src/assembly.rs`의 `cx.on_action`). 상태 표시줄의 [안전 상태로] 단추도 같은 동작을 보낸다 |
 
-- `command_key`는 `Shell::run_command`와 같다. 등록되지 않은 id나 쓸 수 없는 명령이면 키는 아무것도 하지 않고, 팔레트는 그 명령을 `쓸 수 없음(이유)`로 꺼서 보인다(I6). `Shell::run_command`가 그 밖의 거절을 내면 `panic!`이다(일어나지 않는 불변식). 명령의 실행과 메뉴 콜백은 `window.defer`로 셸의 update가 끝난 뒤 돈다.
-- 셸 소스에 조립의 명령 id가 글자로 있다: `crates/hbs_shell/src/shell.rs`의 `REVIEW_COMMAND`(`hbstudio.panel.review`, 조립에서는 검토 패널의 id이기도 하다)와 `SWITCH_FORMAT_COMMAND`(`hbstudio.test.switch-format`). `crates/hbs_shell/src/shell_palette.rs`의 `bound_hint`도 이 둘을 쓴다. 조립에도 같은 글이 따로 있다(`crates/hbstudio/src/assembly_assist.rs`의 `REVIEW`, `crates/hbstudio/src/assembly_test_file.rs`의 `SWITCH`). 한쪽만 바꾸면 키가 `UnknownCommand`로 조용히 아무것도 하지 않는다.
+- `command_key`와 `bound_key`는 `Shell::run_command`와 같다. 등록되지 않은 id, 묶인 명령이 없는 키, 쓸 수 없는 명령이면 키는 아무것도 하지 않고, 팔레트는 그 명령을 `쓸 수 없음(이유)`로 꺼서 보인다(I6). `Shell::run_command`가 그 밖의 거절을 내면 `panic!`이다(일어나지 않는 불변식). 명령의 실행과 메뉴 콜백은 `window.defer`로 셸의 update가 끝난 뒤 돈다.
+- 셸 소스에는 조립의 명령 id가 없다(꾸러미 FU-GB, main `af19d08`). `ctrl-shift-r`과 `TEST_FORMAT_KEY`가 돌리는 명령은 등록하는 쪽이 `Command::bound_to(CommandKey::OpenReview)`, `Command::bound_to(CommandKey::SwitchTestFormat)`로 묶는다. 조립은 `crates/hbstudio/src/assembly_register.rs`의 `shell_key`가 `REVIEW`(`crates/hbstudio/src/assembly_assist.rs`, `hbstudio.panel.review`)와 `SWITCH`(`crates/hbstudio/src/assembly_test_file.rs`, `hbstudio.test.switch-format`)를 묶는다. 묶음은 명령 자체에 붙으므로 id의 글자가 어긋나 키가 조용히 아무것도 하지 않는 길이 없다. 한 키에 둘째 묶음은 `RegistrationError::DuplicateKey`(두 언어 글)로 거절한다.
 - 셸이 id를 정하고 조립이 그 id로 등록하는 명령: `SETTINGS_OPEN`, `FILE_FINDER`, `RUN_START`, `RUN_STOP`, `RUN_RERUN`, `PROBLEMS_SHOW`, `DEBUG_COMMANDS`. 셸 자신의 명령은 `SHELL_COMMANDS` 넷(`shell.tab.save`, `shell.tab.close`, `shell.tab.next`, `shell.tab.previous`)이고 팔레트는 등록한 명령 뒤에 둔다. `Registry::add_command`는 이 넷의 id를 `DuplicateId`로 거절한다.
 - 셸이 아는 도메인 말: [안전 상태로] 단추, 벤치 상태 글, DUT·벤치·대상 단추(`ContextChoice`), 벤치 세션 세대(`Shell::set_connected_bench`의 `u64`), 창을 닫기 전의 벤치 물음(`ShellOverlay::BenchCloseConfirm`, `BenchCloseRequest`). 다른 크레이트의 도메인 타입은 쓰지 않는다. 규칙은 계약의 [4단계 안전 제어](../../interfaces/hbs_shell.md#4단계-안전-제어-4648-확장)다.
 - 셸은 저장하지 않고, 창을 닫지 않고, 파일을 읽거나 쓰지 않는다. 저장은 `TabEvent::SaveRequested`를 받은 쪽이, 닫기는 `WindowEvent::CloseConfirmed`를 받은 쪽이, 배치의 글을 파일에 두는 것은 조립이 한다([48.6](../../interfaces/hbs_shell.md#486-창-닫기), [48.11](../../interfaces/hbs_shell.md#4811-배치의-글)).
@@ -644,6 +647,7 @@ flowchart TD
 - `crates/hbs_shell/tests/finder/`, `crates/hbs_shell/tests/window/`, `crates/hbs_shell/tests/prompt/`: 찾기, 창 닫기, 등록한 쪽의 물음(계약 48, 사례는 [48.15](../../interfaces/hbs_shell.md#4815-fixture-시험-대상-사례-목록)).
 - `crates/hbs_shell/tests/subviews/`, `crates/hbs_shell/tests/dialog/`, `crates/hbs_shell/tests/keys3/`, `crates/hbs_shell/tests/panels/`: 하위 보기, 대화 상자, 3단계의 키, 패널 보이기(계약 55, 사례는 [55.10](../../interfaces/hbs_shell.md#5510-fixture-시험-대상-사례-목록)).
 - `crates/hbs_shell/tests/fx_ui1b/`: 팔레트 줄의 키, 쓸 수 없는 메뉴 항목, 안전 단추의 이유([꾸러미 FX-UI1b](../../interfaces/hbs_shell.md#꾸러미-fx-ui1b-물결-2)).
+- `crates/hbs_shell/tests/fu_gb/`: 셸 키가 묶인 명령을 한 번 돌림, 쓸 수 없거나 팔레트가 떠 있으면 돌리지 않음, 묶인 명령이 없으면 아무것도 돌리지 않음, 팔레트 줄의 키, 한 키의 둘째 묶음 거절(꾸러미 FU-GB, main `af19d08`).
 - `src` 안: `crates/hbs_shell/src/tests.rs`, `crates/hbs_shell/src/shell_tests.rs`, 그리고 `crates/hbs_shell/src/shell_palette.rs`와 `crates/hbs_shell/src/shell_finder.rs`의 `#[cfg(test)]` 모듈(줄의 차례, 일치 범위, 마지막 줄, 백그라운드 실행).
 - fixture: `crates/hbs_shell/src/fixtures/`(`hbs_shell::fixtures`), `crates/hbs_shell/src/fixtures/layout_text_v1.json`.
 - 고친 뒤: `.\tools\cargo.ps1 test -p hbs_shell --all-features`. 함께 돌릴 하류: `.\tools\cargo.ps1 test -p hbstudio --all-features`.
@@ -760,7 +764,7 @@ flowchart TD
 
 - `tests/support/`: 창 없는 시험 틀. `hbs_testkit::scratch_dir`에 문서를 쓰고 진짜 모델로 연다. `tests.rs`는 틀 자체의 시험이다.
 - `tests/surface/`: 생성자가 문서와 서비스 손잡이를 지키는지, 기록의 복제가 싼지.
-- `tests/steps/`: 계약 [6절](../../interfaces/hbs_view_steps.md#6-사례와-시험-자리)의 C1~C13. `tests/steps/mod.rs`(투영, 반복, 건너뜀)와 모듈 `moves`(손 기대 바이트, BOM과 CRLF 보존, 되돌리기 한 번), `selection`(신선도, 제 선택과 남의 선택), `fx_lane`(창 레인, 소속 바뀐 줄), `fx_ui2e`(`GoToLine`), `fx_ui1b`, `fx_ask2`, `bb_fg`.
+- `tests/steps/`: 계약 [6절](../../interfaces/hbs_view_steps.md#6-사례와-시험-자리)의 C1~C13. `tests/steps/mod.rs`(투영, 반복, 건너뜀)와 모듈 `moves`(손 기대 바이트, BOM과 CRLF 보존, 되돌리기 한 번), `selection`(신선도, 제 선택과 남의 선택), `fx_lane`(창 레인, 소속 바뀐 줄), `fx_ui2e`(`GoToLine`), `fx_ui1b`, `fx_ask2`, `bb_fg`, `layer`(셋째 층이 돌지 않은 분석의 `StepsFrame::layer`가 창의 언어로 다시 지어지고, 앞 층이 돌지 않았거나 분석이 없으면 없음. 꾸러미 FU-GA, main `2dbda47`).
 - `src/rows.rs`와 `src/lanes.rs`에 단위 시험이 있다(창의 끝 T와 앵커와 모르는 길이의 행 글, 두 언어의 레인 글).
 - fixture: `hbs_workspace::fixtures::projection`의 손 투영.
 - 고친 뒤: `.\tools\cargo.ps1 test -p hbs_view_steps --all-features`, 하류는 `.\tools\cargo.ps1 test -p hbstudio --all-features`(`crates/hbstudio/tests/`의 모듈 `stage3`, `fx_lane`, `fx_ui2e`, `fx_replay`).
@@ -1032,7 +1036,7 @@ flowchart TD
 | `lib.rs` | 벤치 패널: 상태 줄, 허가 줄, 유휴 카운트다운, 상세 줄, 통전 기록부 줄과 [통전 기록부 다시 읽기], 단추 열하나, 키트 트리. 동작의 가용성과 꺼진 이유를 한 곳에서 짓는다. 공개 표면을 다시 내보낸다 | `BenchPanel`, `BenchAction`, `BenchAction::unavailable`, `ActionReason`, `LedgerSafe` |
 | `rows.rs` | 패널 트리의 행(`TreeSource`): 접속점 → 장비 → 채널, 장비에 매이지 않은 채널, 탐색과 찾은 주소, 연결 없는 복구의 답, `통전 가능성 남음` 행. 행 id는 이름에서 짓는다. AI 조작에 같은 행을 준다 | `Rows::prepare`, `observed_rows`, `ObservedRow`, `ObservedRowKind` |
 | `found.rs` | 탐색과 신원의 글. 패널, 벤치 쪽, 마법사가 함께 쓴다. 보일 관찰을 고른다(열린 연결, 없으면 사전 점검, 없으면 마지막 관찰) | `Seen`, `shown`, `clue`, `issue` |
-| `evidence.rs` | 관찰 근거 한 개의 글: 종류, 출처, 원천, 시계, 요청값과 관찰값, 쓸 수 없는 까닭. 접속점·장비·채널 행의 원천 글 | `describe`, `provenance` |
+| `evidence.rs` | 관찰 근거 한 개의 글: 종류, 출처, 원천, 시계, 요청값과 관찰값, 쓸 수 없는 까닭. 접속점·장비·채널 행의 원천 글. 능력별 검증 행의 낱말과 벤치 드라이버 수준(장비의 `base` 증거)은 `hbs_station::monitor`의 `verification_level_in`과 `capability_verification`이다(꾸러미 FU-RUN2, main `9b3e1bb`) | `describe`, `provenance` |
 | `ledger.rs` | 통전 기록부 읽기를 Station의 값으로 바꾸고, 연결 없는 복구의 답을 행과 알림의 글로 짓는다. 조립의 알림도 이것을 쓴다 | `reading`, `channel_names`, `recovery_state`, `recovery_lines` |
 | `approval.rs` | 무장·허가 대화상자(근거 트리, 장비별 승인 토글, 만료 시간, 테스트 묶음, 워치독 예외)와 연결 확인. 허가 줄과 UTC 시각의 글 | `ApprovalDialog`, `ApprovalPurpose`, `ApprovalClosed`, `ConnectionReview`, `PERMIT_HOURS_MAX` |
 | `editor.rs` | 벤치 쪽: 드라이버 설정 스키마의 항목 행, 값 편집(입력 또는 메뉴), [파일 열기]·[되돌리기]·[다시 하기]·[저장], 패널과 같은 [탐색]·[신원 확인]·[연결], 신원과 탐색의 행 | `BenchEditor`, `BenchEditorServices`, `BenchEditorEvent`, `BenchPageAction` |
@@ -1061,7 +1065,7 @@ flowchart TD
 
 - `tests/`의 폴더는 통합 시험 실행 파일이 아니다. `src`의 모듈이 `#[path]`로 단위 시험 모듈로 묶는다.
   - `tests/panel/`(`mod.rs`, `bb_fg.rs`, `fx_safe.rs`) ← `lib.rs`: 기록부 행과 읽기 실패, 그린 행의 원천, 벤치 쪽 값 편집과 [저장]만 디스크를 바꾸는 것, 유휴 카운트다운, 허가 줄, 상태 줄의 아이콘, 탐색 행과 꺼진 단추의 이유, 벤치 쪽의 단추(이 하나는 `fixtures` 기능). `bb_fg.rs`는 기록부 읽기의 차례, `fx_safe.rs`는 기록부 행의 안전 상태로와 엔진의 답.
-  - `tests/approval/`(`mod.rs`, `live.rs`) ← `approval.rs`, `fixtures` 기능에서만: 장비별 승인, 허가의 만료·워치독 예외·낡은 검토의 거절, 토글, 키보드 차례, `utc_text`, 테스트 묶음 제안, Ctrl+C. `live.rs`는 `crates/hbs_cli/examples/approval_session.rs`의 실행 파일과 `hbs-driver-std.exe`를 scratch로 복사하고, 루프백 TCP 상대(`hbs_testkit::loopback_lines`)로 무장 근거를 그린다(`hbs_testkit::supervise` 감독).
+  - `tests/approval/`(`mod.rs`, `live.rs`) ← `approval.rs`, `fixtures` 기능에서만: 장비별 승인, 허가의 만료·워치독 예외·낡은 검토의 거절, 토글, 키보드 차례, `utc_text`, 테스트 묶음 제안, Ctrl+C. `live.rs`는 `crates/hbs_cli/examples/approval_session.rs`의 실행 파일과 `hbs-driver-std.exe`를 scratch로 복사하고, 루프백 TCP 상대(`hbs_testkit::loopback_lines`)로 무장 근거를 그린다(`hbs_testkit::supervise` 감독). 그 둘은 `testBins.map`이 이 크레이트에 둔 `hbs_cli`(실행 파일과 예제)와 `hbs_driver_std`의 것이다(꾸러미 FU-TOOL, main `e7fef78`. core gate가 시험 전에 `--bins --examples`로 짓는다).
   - `tests/setup/mod.rs` ← `setup.rs`, `fixtures` 기능에서만: 단계, 고르는 칸과 키보드, 그 단계의 거부, 쓴 바이트(손 기준 `fixtures/s9/bench_wizard/`), 있는 벤치를 덮지 않는 것.
   - `src` 안: `evidence.rs`(낱말의 축), `found.rs`(신원과 탐색의 줄), `rows.rs`(손 기준 `fixtures/s4/bench/channel-rows.txt`, 행 아이콘, `observed_rows`), `run_confirm.rs`.
 - fixture: `fixtures/s3/store/energize.json`, `fixtures/s9/safe/energize.json`, `fixtures/s9/safe/recover.transcript`, `fixtures/s4/bench/settings.bench.toml`, `fixtures/s3/demo/`, `fixtures/s2/example/.hbstudio/packs/acme.relay8/`, `fixtures/s4/frozen-product/packs/std/`, `fixtures/s4/protected_supply/`. Station은 `hbs_station::fixtures`의 `BenchBarrier`, `attach_bench`.
@@ -1167,7 +1171,7 @@ flowchart TD
 **자리와 자료.**
 
 - 자리: `MonitorPanel`은 dock 아래의 등록 패널 `hbstudio.panel.monitor`(`Region::Bottom`, `crates/hbstudio/src/assembly_register.rs`, 상수 `MONITOR`는 `crates/hbstudio/src/assembly_stage5.rs`)다. 팔레트의 같은 id 명령 `벤치: 모니터 열기`가 연다(`Assembly::stage5_command`). [ux.md 2.1](../../spec/ux.md#21-대응표-요구)의 「실시간 모니터와 수동 조작(아래)」 행.
-- 스냅샷: `MonitorPanel::bind`가 받은 `Station`의 `StationSnapshot::monitor`(`ShownMonitor`: 벤치 연결이나 시뮬레이션 실행)와 그 `MonitorSnapshot`의 배치, 그리고 `BenchSnapshot`(지금의 관찰, 고른 파일, 정지 위치, 마지막 수동 기록)이다([#hbs_station](#hbs_station)). 조립이 주는 것은 셋이다: `MonitorPanel::set_inputs`(`RegistrySnapshot`과 기록 폴더, `Assembly::monitor_inputs`), `MonitorPanel::set_run`(`RunFacts`, `Assembly::monitor_run`이 `hbs_runs`([#hbs_runs](#hbs_runs))의 `RunsEvent::Changed`에서 짓는다), `MonitorPanel::set_visible`(`Assembly::stage5_layout`).
+- 스냅샷: `MonitorPanel::bind`가 받은 `Station`의 `StationSnapshot::monitor`(`ShownMonitor`: 벤치 연결이나 시뮬레이션 실행)와 그 `MonitorSnapshot`의 배치, 그리고 `BenchSnapshot`(지금의 관찰, 고른 파일, 정지 위치, 마지막 수동 기록)이다([#hbs_station](#hbs_station)). 조립이 주는 것은 셋이다: `MonitorPanel::set_inputs`(`RegistrySnapshot`과 기록 폴더, `Assembly::registry_inputs`. 같은 레지스트리를 실행 패널의 `RunPanel::set_registry`에도 준다. 앞의 이름은 `monitor_inputs`였다, 꾸러미 FU-RUN2, main `9b3e1bb`), `MonitorPanel::set_run`(`RunFacts`, `Assembly::monitor_run`이 `hbs_runs`([#hbs_runs](#hbs_runs))의 `RunsEvent::Changed`에서 짓는다), `MonitorPanel::set_visible`(`Assembly::stage5_layout`).
 - 사건·동작: 직접 선택의 [직접 선택 사전 점검·연결]이 `ScopeRequest`(`ManualBinding`)를 낸다. `Assembly::stage5_events`가 받아 `Assembly::inspect_with_scope`(사전 점검과 연결 확인)로 보낸다. [수동 요청]은 `Station::request_bench`에 `BenchRequest::Manual`을 보낸다. 보이는 동안 연결마다 한 번 `BenchRequest::Observe`를 보낸다. 폼의 [읽기]와 [동사]는 `ManualKind`를 고른다.
 
 **의존.** 쓰는 것: `hbs_ui`([#hbs_ui](#hbs_ui)), `hbs_station`([#hbs_station](#hbs_station)), `hbs_schema`([pure.md](pure.md#hbs_schema)), `hbs_catalog`([pure.md](pure.md#hbs_catalog)), 외부 `gpui`. 시험만: `hbs_testkit`. 쓰는 쪽: `hbstudio`.
@@ -1176,9 +1180,9 @@ flowchart TD
 
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
-| `lib.rs` | 모니터 패널: 머리(누구의 값인지), 수동 폼, 관측 행의 가상 목록. 레벨 읽기를 정한다: 벤치는 관찰의 역할 타입 근거와 타입 선언·검증 수준, 실행은 계획이 묶은 타입 | `MonitorPanel`, `RunFacts`, `MonitorHead`, `reading_levels`, `run_levels`, `head` |
-| `series.rs` | 배치에서 고정 높이 행과 띠를 짓는다: 값, 출처, 원천, 시계, 구간, 나이. 유실·읽기 실패·출처 바뀜·단위 바뀜에서 띠를 끊는다. 콘솔과 구독 문제의 줄 | `rows`, `Row`, `Levels`, `ReadingInfo` |
-| `form.rs` | 수동 조작 폼: 칸(글 칸이나 키트 콤보박스), 역할 요약, 효과 등급 줄, 요청 짓기와 가용성, 보내기, 그리기 | `Controls`, `Field`, `MonitorPick`, `ManualFormFrame`, `SIMULATION_SESSION`, `ScopeRequest`, `draft` |
+| `lib.rs` | 모니터 패널: 머리(누구의 값인지. 엔진이 닫은 벤치 연결은 `벤치 연결 <n> · 연결 안 됨`, 꾸러미 FU-RUN, main `db033b9`), 수동 폼, 관측 행의 가상 목록. 레벨 읽기를 정한다: 벤치는 `hbs_station::monitor::bench_readings`(관찰의 역할 타입 근거, 타입 선언, 그 능력의 검증 증거. 실행 패널과 같은 찾기 하나, 꾸러미 FU-RUN2, main `9b3e1bb`)의 답을 옮기고, 실행은 계획이 묶은 타입 | `MonitorPanel`, `RunFacts`, `MonitorHead`, `reading_levels`, `run_levels`, `head` |
+| `series.rs` | 배치에서 고정 높이 행과 띠를 짓는다: 값·출처·원천의 글(`hbs_station::monitor::reading_text_in`이 짓는다, 꾸러미 FU-RUN, main `db033b9`), 시계, 구간, 나이. 유실·읽기 실패·출처 바뀜·단위 바뀜에서 띠를 끊는다. 콘솔과 구독 문제의 줄 | `rows`, `Row`, `Levels`, `ReadingInfo` |
+| `form.rs` | 수동 조작 폼: 칸(글 칸이나 키트 콤보박스), 역할 요약, 효과 등급 줄, 요청 짓기와 가용성, 보내기, 그리기. 통신이 실을 수 없는 값의 줄 `<인자> · 보낼 수 없는 값(<고장의 글>)`은 고장의 글을 창의 언어로 받는다(`unsendable`, `WireError::message_in`, 꾸러미 FU-RUN2, main `9b3e1bb`) | `Controls`, `Field`, `MonitorPick`, `ManualFormFrame`, `SIMULATION_SESSION`, `ScopeRequest`, `draft` |
 | `form/direct.rs` | 직접 선택: 벤치 파일의 장비, 끝점, 채널, 세션 역할, 타입@판, 안전 위치와 타입이 선언한 한계로 세션 바인딩을 짓는다 | `Direct` |
 | `form/names.rs` | 고르는 칸의 이름(관찰과 레지스트리에서만)과 찾기, 효과 등급과 가드의 등급 | `roles`, `members`, `devices`, `channels`, `candidates`, `Effect`, `guard_effect` |
 
@@ -1206,9 +1210,9 @@ flowchart TD
   - `tests/form/controls.rs` ← `form.rs`: 친 동사가 지금의 판을 쓰고 옛 단추는 보내지 못하는 것, 벤치 상태 줄의 아이콘, 통신이 실을 수 없는 값의 글.
   - `tests/form/pickers.rs` ← `form.rs`: 창 없는 패널에서 칸마다의 목록, 효과 등급 줄과 경고, 목록 밖 이름의 거부, 키보드로 고르기, 직접 선택, 가드의 등급.
   - `tests/form/names.rs` ← `form/names.rs`: 이름과 효과 등급의 함수, `guard_effect`의 표.
-  - `tests/levels/verification.rs` ← `lib.rs`: 읽기마다 묶인 장비와 능력의 검증 수준.
-  - `tests/session/mod.rs` ← `lib.rs`: 시뮬레이션 실행의 값과 머리, 꺼진 수동 컨트롤, 끝난 실행의 머리와 띠가 남는 것, 다른 실행의 사실, 벤치 연결의 머리.
-  - `series.rs` 안: 배치 유실의 끊김과 다른 시계의 나이.
+  - `tests/levels/verification.rs` ← `lib.rs`: 읽기마다 묶인 장비와 능력의 검증 수준. 행의 레벨 여부와 증거가 `bench_readings`의 답 그대로인지.
+  - `tests/session/mod.rs` ← `lib.rs`: 시뮬레이션 실행의 값과 머리, 꺼진 수동 컨트롤, 끝난 실행의 머리와 띠가 남는 것, 다른 실행의 사실, 벤치 연결의 머리, 닫힌 벤치 연결의 머리(`a_closed_bench_connections_head_says_it_is_disconnected`).
+  - `series.rs` 안: 배치 유실의 끊김과 다른 시계의 나이, 행의 글이 실행 패널과 같은 `reading_text_in`의 글이고 제 능력의 수준인 것.
 - fixture: `hbs_catalog::fixtures::demo_snapshot`, `hbs_catalog::fixtures::std_snapshot`, `hbs_station::fixtures::attach_bench`와 `BenchBarrier`, 시험 안에서 손으로 짓는 관찰과 배치.
 - 명령: `.\tools\cargo.ps1 test -p hbs_view_monitor --all-features`. 하류: `.\tools\cargo.ps1 test -p hbstudio --all-features`(`fx_mon`, `fx_simmon`, `fx_ui3`, `surface`).
 
@@ -1224,7 +1228,7 @@ flowchart TD
 - 스냅샷: 서비스 묶음 `RunServices`가 `hbs_station::Station`, `hbs_runs::Runs`, `hbs_workspace`의 `Documents`, `Analysis`, `Navigator`, `WorkspaceContext`, `Project` 엔티티를 지닌다. 패널은 `hbs_runs::RunsSnapshot`(`current`의 `RunView`, `last`, `last_choices`, `series`)을 `RunsEvent::Changed`로 받아 `RunPanel::show`에서 `RunFrame`을 짓는다. `hbs_station::StationSnapshot`(엔진, 세션, 모니터)과 `hbs_workspace::ContextSnapshot`(DUT 프로필, 대상)도 읽는다. 설정 창의 틀은 `RunSettingsFrame`이다.
 - 사건·동작: 패널은 `RunPanelEvent`(`Settings`, `Notice`), `RevealReview`, `ShowResults`, `ReplayChanged`, `OperationStep`을 낸다. 앞의 것은 `crates/hbstudio/src/assembly_window.rs`의 `Assembly::open_main_window`가 받는다(`Settings`는 `hbs_shell::RUN_START`를 돌린다). `RevealReview`, `ShowResults`, `ReplayChanged`와 목록의 `BreakpointListEvent::GoTo`, `BreakpointPrompt`는 `assembly_run.rs`의 `Assembly::register_run_events`가, `OperationStep`은 `assembly_operate.rs`의 `Assembly::operate_events`가 받아 `assembly_operate_run.rs`의 `Assembly::operate_launch`로 넘긴다. 설정 창은 `RunSettingsEvent::Close`와 `ImageFileWanted`를 내고 `Assembly::open_run_settings`가 받는다(답은 `RunSettingsView::set_image`). 동작 메서드: `RunPanel::stop`, `RunPanel::rerun`(`Assembly::run_command`), `BreakpointList::perform`(`Assembly::breakpoint_command`, 명령 id는 `crates/hbstudio/src/commands_brk.rs`의 `action_of`), `RunPanel::debug_command`, `RunPanel::replay_command`(`assembly_stage5.rs`의 `Assembly::stage5_command`), `RunPanel::start_replay`(`Assembly::open_plan_replay_of`), `RunPanel::start_reason`, `RunPanel::stop_reason`, `RunPanel::start_for_operation`(`assembly_operate_run.rs`).
 
-**의존.** 쓰는 것: `hbs_ui`([#hbs_ui](#hbs_ui)), `hbs_station`([#hbs_station](#hbs_station)), `hbs_runs`([#hbs_runs](#hbs_runs)), `hbs_workspace`([#hbs_workspace](#hbs_workspace)), `hbs_schema`([pure.md](pure.md#hbs_schema)), `hbs_text`([pure.md](pure.md#hbs_text)), 외부 `gpui`. 시험만: `hbs_testkit`. 쓰는 쪽: `hbstudio`([#hbstudio](#hbstudio)).
+**의존.** 쓰는 것: `hbs_ui`([#hbs_ui](#hbs_ui)), `hbs_station`([#hbs_station](#hbs_station)), `hbs_runs`([#hbs_runs](#hbs_runs)), `hbs_workspace`([#hbs_workspace](#hbs_workspace)), `hbs_schema`([pure.md](pure.md#hbs_schema)), `hbs_text`([pure.md](pure.md#hbs_text)), 외부 `gpui`. 시험만: `hbs_testkit`. 쓰는 쪽: `hbstudio`([#hbstudio](#hbstudio)). 레지스트리는 `hbs_workspace::scenario_file::RegistrySnapshot`으로 받아 `hbs_catalog`에 의존하지 않는다.
 
 **모듈.**
 
@@ -1239,11 +1243,11 @@ flowchart TD
 | `debug_controls.rs` | 디버그 띠. 그린 실행과 관찰 토큰으로만 조작을 보낸다(`Runs::debug_control`). 벤치 멈춤의 남은 시간 | `DebugFrame`, `RunPanel::debug_command`, `RunPanel::refresh_clock` |
 | `replay.rs` | 실행이 없을 때의 계획 재생. 재생을 배경에서 움직이고 바탕의 바뀜을 알린다 | `ReplayStart`, `ReplayFrame`, `ReplayChanged`, `PLAN_REPLAY`, `RunPanel::start_replay`, `RunPanel::replay_command` |
 | `person.rs` | 엔진이 묻는 사람의 줄과 그 답 단추, 답 없이 끝난 줄의 끝 | `PersonFrame`, `PersonEndFrame`, `RunPanel::answer_person` |
-| `inspection.rs` | 멈춘 디버그 실행의 들여다보기 행: 잡은 자원, 타깃 상태, 관측자, 모니터의 역할 읽기 | `INSPECTION_ROWS_MAX`, `lines` |
+| `inspection.rs` | 멈춘 디버그 실행의 들여다보기 행: 잡은 자원, 타깃 상태, 관측자, 모니터의 역할 읽기. 값의 글은 `hbs_station::monitor::reading_text_in`이다(꾸러미 FU-RUN, main `db033b9`). 벤치 값의 검증 수준은 그 실행의 연결의 관찰과 조립이 준 레지스트리로 `hbs_station::monitor::bench_readings`가 찾는다(`bench_levels`, 꾸러미 FU-RUN2, main `9b3e1bb`) | `INSPECTION_ROWS_MAX`, `lines` |
 | `end_facts.rs` | 끝난 실행의 기록 사실 줄과 판정 요약 줄 | `END_FACTS_MAX`, `lines`, `summary` |
 | `series.rs` | 여러 DUT 프로필 실행의 차례 줄 | `lines` |
 
-**입구.** `create_run_panel`과 `RunServices::new`가 처음 읽을 곳이다(조립의 `registry`가 부른다). 시작 흐름은 `launch.rs`의 `Launch`다: 패널과 설정 창이 같은 하나를 쓴다. AI 조작은 `RunPanel::start_for_operation`, `RunPanel::start_reason`, `RunPanel::stop_reason`, `RunPanel::set_started_by_words`로 들어온다(`assembly_operate_run.rs`, `assembly_operate.rs`). 반복 회차의 전체는 조립이 `RunPanel::set_loop_rounds`로 준다(`assembly_run.rs`의 `loop_rounds`).
+**입구.** `create_run_panel`과 `RunServices::new`가 처음 읽을 곳이다(조립의 `registry`가 부른다). 시작 흐름은 `launch.rs`의 `Launch`다: 패널과 설정 창이 같은 하나를 쓴다. AI 조작은 `RunPanel::start_for_operation`, `RunPanel::start_reason`, `RunPanel::stop_reason`, `RunPanel::set_started_by_words`로 들어온다(`assembly_operate_run.rs`, `assembly_operate.rs`). 반복 회차의 전체는 조립이 `RunPanel::set_loop_rounds`로 준다(`assembly_run.rs`의 `loop_rounds`). 레지스트리는 조립이 `RunPanel::set_registry`로 준다(`assembly_stage5.rs`의 `registry_inputs`, 모니터와 같은 스냅숏. 꾸러미 FU-RUN2, main `9b3e1bb`).
 
 **주의.**
 
@@ -1259,9 +1263,9 @@ flowchart TD
 **시험.** 통합 시험 하나 `tests/hbs_view_run.rs`가 세 폴더를 묶는다.
 
 - `tests/surface/`: 두 생성자가 받은 모델을 지니고, 실행이 없으면 단계 낱말이 없다.
-- `tests/run/`: 패널과 설정의 틀, 거부 이유, 정지, 끝 상태(`mod.rs`), 꾸러미별 무리(`fx_start.rs` 설정의 파일·프로필·이미지, `fx_brk.rs` 중단점 목록, `fx_live.rs` 들여다보기, `fx_ask2.rs`·`fx_ask3.rs` 사람의 줄, `fx_res.rs`·`fx_ui2d.rs`·`fx_ui2e.rs`·`fx_ui3.rs`·`fx_clean.rs` 끝난 실행의 줄, `fx_ui2.rs`·`fx_ui2b.rs` 실행 화면, `aic_p.rs` 판단 함수, `second_stop.rs` 두 번째 정지). `fx_live`는 `fixtures` 기능에서만 든다.
+- `tests/run/`: 패널과 설정의 틀, 거부 이유, 정지, 끝 상태(`mod.rs`), 꾸러미별 무리(`fx_start.rs` 설정의 파일·프로필·이미지, `fx_brk.rs` 중단점 목록, `fx_live.rs` 들여다보기, `fx_ask2.rs`·`fx_ask3.rs` 사람의 줄, `fx_res.rs`·`fx_ui2d.rs`·`fx_ui2e.rs`·`fx_ui3.rs`·`fx_clean.rs` 끝난 실행의 줄, `fx_ui2.rs`·`fx_ui2b.rs` 실행 화면, `aic_p.rs` 판단 함수, `second_stop.rs` 두 번째 정지, `fu_run2.rs` 벤치 값마다 제 능력의 검증 수준과 레지스트리·관찰이 없을 때). `fx_live`와 `fu_run2`는 `fixtures` 기능에서만 든다.
 - 자료: `hbs_runs::fixtures`의 손 스냅숏과 손 기록, `fixtures/s1/runs/`, `fixtures/s3/control/c_digest.transcript`, `fixtures/s7/ends/`, `fixtures/s9/operator/`의 손 기준, 손 대본 `tests/run/second-stop.peer`, `debug-second-stop.peer`, `bench-person.peer`.
-- `tests/run/mod.rs`, `second_stop.rs`, `fx_ask3.rs`는 빌드 폴더의 `hbs-peer.exe`(`hbs_testkit`의 실행 파일)를 복사해 엔진으로 쓴다. 이 크레이트는 `testBins.map`에 없다.
+- `tests/run/mod.rs`, `second_stop.rs`, `fx_ask3.rs`는 빌드 폴더의 `hbs-peer.exe`(`hbs_testkit`의 실행 파일)를 복사해 엔진으로 쓴다. `testBins.map`이 이 크레이트에 `hbs_testkit`을 둔다(꾸러미 FU-TOOL, main `e7fef78`).
 - `src` 안의 단위 시험: `debug_controls.rs`와 `person.rs`의 `mod tests`, `settings.rs`의 `mod confirm_words`.
 - 고친 뒤: `.\tools\cargo.ps1 test -p hbs_view_run --all-features`(gate는 `--all-features`로 돌린다). 하류: `.\tools\cargo.ps1 test -p hbstudio --all-features`(`crates/hbstudio/tests/`의 `fx_brk/`, `fx_replay/`, `fx_start/`, `fx_live/`, `fx_ask2/`, `fx_ui2b/`, `aic_p/`, `run/`).
 
@@ -1291,7 +1295,7 @@ flowchart TD
 | `view/playback.rs` | 기록 걷기. 보기마다 따로 걷고(배경), 위치 줄, 열린 문서의 중단점을 기록 줄에 맞추기, 원본 줄로 가기 | `ResultsView::record_command`, `ResultsView::follow_position`, `Walk` |
 | `view/remove.rs` | 기록 하나와 표시한 여러 기록의 삭제 확인과 그 답(`Runs::select_removals`) | `ResultsView::ask_removal`, `ResultsView::removal_answer` |
 | `record.rs` | 기록에서 트리 행을 짓고(`read`), 실행 당시 원문과 열린 문서를 줄 비교한다(`compare`). 증거 행의 글 | `Item`, `Items`, `read`, `compare`, `tests_evidence_in` |
-| `words.rs` | 판정, 원천, 출처, 끝 상태, 시각, 문맥, 거부, 찢긴 줄의 글. 판정 낱말은 `hbs_runs`의 표를 부르고 아이콘만 정한다 | `verdict`, `evidence`, `stage`, `end`, `TORN_SHOWN_BYTES` |
+| `words.rs` | 판정, 원천, 출처, 끝 상태, 시각, 문맥, 거부, 찢긴 줄의 글. 판정 낱말은 `hbs_runs`의 표를 부르고 아이콘만 정한다. 시작한 쪽의 행(`started_by`)도 글은 `hbs_record`의 `StartedByRecord::text_in`이 짓고 이 보기는 아이콘(`warns`면 Warning)만 정한다(꾸러미 FU-GB, main `af19d08`) | `verdict`, `evidence`, `stage`, `end`, `TORN_SHOWN_BYTES` |
 
 **입구.** `create_results`와 `ResultsServices::new`(조립의 `registry`). 기록을 보이는 길은 `ResultsView::show`, 단추와 팔레트의 길은 `ResultsView::perform`이다. AI 조작은 `ResultsView::export_reason`(`assembly_operate_act.rs`), `tests_evidence_in`, `end_state_text_in`(`assembly_operate_look.rs`)을 부른다.
 
@@ -1443,7 +1447,7 @@ flowchart TD
 | `assembly_finder.rs` | 모듈 `finder`. 훑기 세대마다 배경 실행기에서 짓는 찾기 목록(파일, DUT 프로필, 벤치 파일)과 그 흐름: `ctrl-p`의 파일 찾기, DUT·벤치 고르기, 최근 폴더 찾기, 셸 `FinderEvent`의 답. 훑는 중이면 `찾는 중`이다. 고른 파일은 탐색의 행처럼 navigator로 간다 | `FileList`, `FinderKind`, `FinderState`, `Assembly::project_event`, `Assembly::finder_event` |
 | `assembly_live_line.rs` | 모듈 `live_line`. 멈춘 실행의 위치를 입력 바이트가 같은 저장된 문서에서만 드러낸다. 실행 패널의 계획 재생 자리를 그 문서의 원문 여백, 단계 카드, 다이어그램에 `계획` 낱말로 표시한다(FX-REPLAY) | `LiveLine`, `Halt`, `plan_words`, `Assembly::track_live_line`, `Assembly::plan_replay_changed` |
 | `assembly_nav_line.rs` | 모듈 `nav_line`. 기록에서 원문 줄로의 번호 이동(`NavLineEvent::Requested`). 기록된 판의 줄을 지금 판과 견주어(`compare_lines`) 찾고, 닿지 못한 이유를 navigator의 답으로 준다 | `LineNavigation`, `RecordedLine`, `Assembly::open_recorded_line`, `Assembly::answer_line` |
-| `assembly_operate.rs` | 모듈 `operate`. AI 조작(계약 59)의 앱 쪽. `OperateEvent`의 `Check`, `Perform`, `Ended`를 받아 카드 하나를 쥔다. 사람의 명령과 같은 가용성(`operation_available`), 배경 실행기의 경로 검사, 인자가 요구하는 상태(`argument_state`, `run_file_state`)를 본 뒤 갈래로 보낸다(`perform`). 설정 11을 모델에 준다. 두 언어 `Words`를 짓는 도우미를 둔다. 자식으로 `act`, `check`, `look`, `paths`, `run`을 들인다 | `Held`, `Wait`, `Assembly::operate_events`, `Assembly::begin_check`, `Assembly::perform`, `Assembly::finish_facts` |
+| `assembly_operate.rs` | 모듈 `operate`. AI 조작(계약 59)의 앱 쪽. `OperateEvent`의 `Check`, `Perform`, `Ended`를 받아 카드 하나를 쥔다. 사람의 명령과 같은 가용성(`operation_available`), 배경 실행기의 경로 검사, 인자가 요구하는 상태(`argument_state`, `run_file_state`)를 본 뒤 갈래로 보낸다(`perform`). 설정 11을 모델에 준다. 두 언어 `Words`를 짓는 도우미를 둔다. 실행 패널의 시작한 쪽 행(`started_by_row`)의 글과 아이콘은 `hbs_record`의 `StartedBy::text_in`과 `StartedBy::warns`로 짓는다(`started_by_words`. 결과 보기와 `hbs export`의 글과 같은 한 곳, 꾸러미 FU-GB, main `af19d08`). 자식으로 `act`, `check`, `look`, `paths`, `run`을 들인다 | `Held`, `Wait`, `Assembly::operate_events`, `Assembly::begin_check`, `Assembly::perform`, `Assembly::finish_facts` |
 | `assembly_operate_act.rs` | 모듈 `act`(`operate`의 자식). 바꾸는 조작(3.2): 폴더 열기, 새 프로젝트(마법사를 칸을 채워 연다), 예제 열기, 문서 열기와 저장, 새 테스트, 테스트 가져오기(쓰지 않고 새 파일 제안으로), 테스트·기록 내보내기(덮지 않는 쓰기), 설정 바꾸기, DUT·벤치·대상 고르기. 사람의 경로 창이나 고르기 대신 인자로 같은 모델 일을 한다 | `Assembly::perform_change`, `Assembly::import_for`, `Assembly::export_record_for`, `setting_change` |
 | `assembly_operate_check.rs` | 모듈 `check`(`operate`의 자식). 검사의 조회(3.1): `get_diagnostics`(열린 문서의 지금 판 분석, 파일을 주지 않으면 프로젝트 검사의 보고)와 `get_plan`(분석의 파생 계획). 문서 크기에 비례하는 일은 배경 실행기에서 한다 | `Assembly::perform_check`, `Assembly::check_project_for`, `plan_facts` |
 | `assembly_operate_look.rs` | 모듈 `look`(`operate`의 자식). 조회 조작의 사실(3.1): `get_state`, `get_run`, `list_records`, `get_record`, `list_tests`, `list_profiles`, `list_benches`, `list_packs`. 화면이 그리는 스냅샷에서 수행 때 한 번 짓는다 | `Assembly::perform_look`, `Assembly::state_facts`, `Assembly::run_facts`, `record_facts` |
@@ -1451,10 +1455,10 @@ flowchart TD
 | `assembly_operate_run.rs` | 모듈 `run`(`operate`의 자식). 실행·벤치·안전 쪽 조작(3.3~3.5): 시뮬레이션·벤치 실행 시작, 정지, 일시 정지와 디버그 조작, 중단점, 계획 재생, 벤치 탐색·연결·사전 점검·닫기, 안전 상태로. 카드가 기다리는 사람의 창(4.3: 무장 대화 상자, 벤치 실행 확인 `hbstudio.bench.run-confirm`, 수락한 검토 줄의 실행 전 확인, 마법사)과 기다림·이어감, 조작이 시작한 실행의 추적(`operate_runs`) | `Assembly::perform_run`, `Assembly::start_available`, `Assembly::card_waits`, `Assembly::ask_bench_run`, `debug_command` |
 | `assembly_problems.rs` | 모듈 `problems`(조립 쪽 `commands`의 자식). `문제: 프로젝트 검사`: 문제 패널을 포커스 없이 앞으로 내고 `ProblemsView::check_project`를 부른다. 거절은 패널의 줄과 같은 글의 알림이다 | `Assembly::project_check_command` |
 | `assembly_quit.rs` | 모듈 `quit`. 셸이 확인한 창 닫기 뒤의 끝내는 차례: 쓰는 중인 저장을 기다리고, 그새 편집이 오면 멈추고, UI 상태를 쓰고 그 답을 기다린 뒤 문서와 창을 닫고 `AssemblyEvent::Quit`을 낸다. 기다림은 쓰기의 사건으로만 끝난다(타이머 없음) | `QuitStep`, `Assembly::window_event`, `Assembly::check_quit`, `Assembly::finish_quit` |
-| `assembly_register.rs` | 모듈 `register`. 창까지 쥐는 고정 등록(`Registry`). 패널 열둘: 환영·검토·팩 관리자는 가운데, 탐색·개요·벤치는 왼쪽, 명령은 오른쪽, 대화는 보조, 문제·실행·결과·모니터는 아래. 개요·명령·문제·실행·팩 관리자는 팩 자리가 있을 때만이다. 상태 항목 셋, 명령 전부(`command_titles`의 차례)와 메뉴. 명령마다 가용성(`availability`, `folder_availability`)과 팔레트의 편집기 키(`editor_key`). 공장이 만든 뷰를 `WindowParts`에 남긴다. 셸이 받는 한 줄 글은 시작에 한 번 검사한다(`Fixed`) | `registry`, `availability`, `WindowParts`, `Fixed`, `Look`, `INTERACTION_COMMANDS` |
+| `assembly_register.rs` | 모듈 `register`. 창까지 쥐는 고정 등록(`Registry`). 패널 열둘: 환영·검토·팩 관리자는 가운데, 탐색·개요·벤치는 왼쪽, 명령은 오른쪽, 대화는 보조, 문제·실행·결과·모니터는 아래. 개요·명령·문제·실행·팩 관리자는 팩 자리가 있을 때만이다. 상태 항목 셋, 명령 전부(`command_titles`의 차례)와 메뉴. 명령마다 가용성(`availability`, `folder_availability`)과 팔레트의 편집기 키(`editor_key`). 셸 키에 묶는 명령(`shell_key`: `REVIEW`를 `CommandKey::OpenReview`, `SWITCH`를 `CommandKey::SwitchTestFormat`에. `Command::bound_to`, 꾸러미 FU-GB, main `af19d08`). 공장이 만든 뷰를 `WindowParts`에 남긴다. 셸이 받는 한 줄 글은 시작에 한 번 검사한다(`Fixed`) | `registry`, `availability`, `shell_key`, `WindowParts`, `Fixed`, `Look`, `INTERACTION_COMMANDS` |
 | `assembly_run.rs` | 모듈 `run`. 실행 쪽 조립(49.33): 실행 설정 대화 상자(`hbstudio.dialog.run_settings`)와 그 이미지 파일의 경로 창, 실행 명령 셋(시작은 실행 설정을 열고 정지·다시는 실행 패널이 한다), 중단점 목록의 명령과 줄로 가기·모두 지우기 물음. `RunsEvent`에 실행·결과 패널을 앞으로 내고, 끝난 실행의 기록을 결과 보기에 주고, 이력을 읽는다(`sync_history`). 수락 기록 파일, 반복 회차(`plan_loop_rounds`), 기록 걷기가 계획 재생을 끝냄 | `Runtime`, `Assembly::register_run_events`, `Assembly::open_run_settings`, `Assembly::run_command`, `Assembly::breakpoint_command` |
 | `assembly_selection.rs` | 모듈 `selection`. DUT 프로필·벤치 파일·대상의 고름(사람의 결정): 상태 표시줄 세 단추의 글과 고를 수 없는 이유(`choice_reason`: 실행 중, 벤치 상태를 모름, 벤치 응답을 기다림), 고르기 찾기와 대상 물음, 안전 확인되지 않은 배선을 바꿀 때의 확인(`hbstudio.leave-wiring`), 물음의 답 | `WiringChange`, `choice_reason`, `Assembly::refresh_choices`, `Assembly::change_wiring`, `Assembly::selection_answer` |
-| `assembly_stage5.rs` | 모듈 `stage5`. 5단계의 명령과 패널: 팩 관리자·모니터의 패널 id와 그 열기 명령, 결과의 줄 단위 CSV 내보내기(`hbstudio.results.export_lines`), 디버그 키(`hbs_shell::DEBUG_COMMANDS`)가 무엇을 걷는지(실행, 결과의 기록 걷기, 실행 패널의 계획 재생, 새 계획 재생) 고르기와 중단점 토글. 계획 재생은 엔진 없이 배경 실행기에서 짓는다. 모니터에 현재 시뮬레이션 실행의 역할과 상태를 주고(FX-SIMMON), 아래 영역에서 보일 때만 그리게 한다. 팩 변경 확인 물음 | `PACKS`, `MONITOR`, `commands`, `availability`, `Assembly::stage5_command`, `Assembly::open_plan_replay_of`, `Assembly::monitor_run` |
+| `assembly_stage5.rs` | 모듈 `stage5`. 5단계의 명령과 패널: 팩 관리자·모니터의 패널 id와 그 열기 명령, 결과의 줄 단위 CSV 내보내기(`hbstudio.results.export_lines`), 디버그 키(`hbs_shell::DEBUG_COMMANDS`)가 무엇을 걷는지(실행, 결과의 기록 걷기, 실행 패널의 계획 재생, 새 계획 재생) 고르기와 중단점 토글. 계획 재생은 엔진 없이 배경 실행기에서 짓는다. 모니터에 현재 시뮬레이션 실행의 역할과 상태를 주고(FX-SIMMON), 아래 영역에서 보일 때만 그리게 한다. 준비된 레지스트리의 스냅숏을 모니터(`MonitorPanel::set_inputs`)와 실행 패널(`RunPanel::set_registry`)에 같이 준다(`registry_inputs`, 앞의 이름 `monitor_inputs`. 꾸러미 FU-RUN2, main `9b3e1bb`). 팩 변경 확인 물음 | `PACKS`, `MONITOR`, `commands`, `availability`, `Assembly::stage5_command`, `Assembly::open_plan_replay_of`, `Assembly::monitor_run`, `Assembly::registry_inputs` |
 | `assembly_tabs.rs` | 모듈 `tabs`. 문서와 탭: 문서 하나에 탭 하나와 원문 뷰. 하위 보기는 `.hbt`면 형식 보기·단계·다이어그램, `.csv`면 원본과 변환 보기, DUT 프로필·벤치 파일이면 설정 항목 폼(`DutView`, `BenchEditor`)이다. 저장 안 됨 표시, 저장과 그 뒤, 디스크에서 바뀐 파일의 물음, 셸 물음의 답을 주인에게 나눔(`prompt_event`), 탭 닫기 | `TabViews`, `OpenTab`, `Assembly::document_event`, `Assembly::try_show_document`, `Assembly::save_requested`, `Assembly::prompt_event` |
 | `assembly_test_file.rs` | 모듈 `test_file`. 테스트 파일의 명령 셋: `테스트 형식 전환`(원문과 형식 보기 사이의 하위 보기 바꿈), `테스트 파일 가져오기`, `테스트 파일 내보내기`(형식 물음 뒤). 변환과 디스크 쓰기는 창 갱신 밖(배경 실행기)에서 한다 | `SWITCH`, `IMPORT`, `EXPORT`, `Assembly::test_file_command`, `Assembly::file_path`, `Assembly::format_answer` |
 | `assembly_welcome.rs` | 모듈 `welcome`. 환영 쪽의 동작: 폴더 열기, 예제 만들기와 열기(`hbs_workspace::create_welcome_example`, 배경 실행기), 새 프로젝트 마법사(`NewProjectWizard`), 벤치 설정 마법사(`BenchSetupWizard`, 대화 상자 `hbstudio.setup`). 벤치가 연결됐거나 실행 중이면 작업공간을 바꾸지 않는다 | `Assembly::welcome_action`, `Assembly::open_example_project`, `Assembly::new_project_at`, `Assembly::setup_at`, `Assembly::welcome_view` |
@@ -1494,15 +1498,16 @@ flowchart TD
 - 불변식([overview.md](../overview.md)): I3(새 파일 행과 계획 재생의 `낡음`), I6(돌 수 없는 명령과 조작은 `쓸 수 없음(이유)`, 사람의 명령과 AI 조작이 한 판단을 부름), I9(실행은 저장된 파일만: `run_file_state`).
 - 한 앱에서 `Assembly::start`를 두 번 부르지 않는다(키 바인딩이 두 번 든다). 다시 시작은 둘째 앱이다([49.15](../../interfaces/hbstudio.md#4915-보장-호출자의-의무-가정하면-안-되는-것)).
 
-**시험.** 통합 시험 실행 파일은 `crates/hbstudio/tests/hbstudio.rs` 하나이고 폴더 마흔넷을 `mod`로 묶는다(`tools/policy/layers.json`의 `integrationTests`에서 `max`가 1이다. `crates/hbstudio/tests/` 바로 아래에 `.rs`를 더 두면 둘째 실행 파일이 된다). `crates/hbstudio/tests/`에는 `.rs` 139개와 손 자료 20개가 있다. 모듈 `inputs`, `register`, `stage5`, `assist`, `review`, `operate`, `look`, `paths`에는 `#[cfg(test)]` 단위 시험이 있고, `app_window`에는 Windows 대상의 단위 시험(`#[cfg(all(test, windows))]`: 묻는 속성과 값이 33과 1이고 값이 4바이트, Win32 핸들이 없는 창도 열리고 묻지 않음)이 있다. 통합 시험은 창 없이 gpui 시험 플랫폼에서 돈다. 기다림은 `settle`(`run_until_parked`)이나 모델 사건이고 sleep이 없다. 사례 목록은 [49.16](../../interfaces/hbstudio.md#4916-fixture-시험-대상-사례-목록)에 있다.
+**시험.** 통합 시험 실행 파일은 `crates/hbstudio/tests/hbstudio.rs` 하나이고 폴더 마흔넷을 `mod`로 묶는다(`tools/policy/layers.json`의 `integrationTests`에서 `max`가 1이다. `crates/hbstudio/tests/` 바로 아래에 `.rs`를 더 두면 둘째 실행 파일이 된다). `crates/hbstudio/tests/`에는 `.rs` 139개와 손 자료 20개가 있다. main `2461e1b`에서는 폴더 마흔여섯과 `.rs` 141개다: 꾸러미 FU-GB의 `fu_gb`(main `af19d08`)와 FU-RUN2의 `fu_run2`(main `9b3e1bb`)가 더해졌다. 모듈 `inputs`, `register`, `stage5`, `assist`, `review`, `operate`, `look`, `paths`에는 `#[cfg(test)]` 단위 시험이 있고, `app_window`에는 Windows 대상의 단위 시험(`#[cfg(all(test, windows))]`: 묻는 속성과 값이 33과 1이고 값이 4바이트, Win32 핸들이 없는 창도 열리고 묻지 않음)이 있다. 통합 시험은 창 없이 gpui 시험 플랫폼에서 돈다. 기다림은 `settle`(`run_until_parked`)이나 모델 사건이고 sleep이 없다. 사례 목록은 [49.16](../../interfaces/hbstudio.md#4916-fixture-시험-대상-사례-목록)에 있다.
 
-- 표면과 사본: `surface`(`AppInputs`, 시작의 값, 알림 기록, 상태 줄, 문구 함수, 한 언어 글의 탐지, 둘째 창 탐침), `fixture`(제품 상수와 손 사본, 손 사본과 문서의 근거), `support`(창 없는 틀: `ScratchApp`, `AppHarness`, `WindowDriver`, `Recorder`, 문서의 절과 표 읽기. 그 시험은 `crates/hbstudio/tests/support/tests.rs`).
+- 표면과 사본: `surface`(`AppInputs`, 시작의 값, 알림 기록, 상태 줄, 문구 함수, 한 언어 글의 탐지, 둘째 창 탐침), `fixture`(제품 상수와 손 사본, 손 사본과 문서의 근거), `support`(창 없는 틀: `ScratchApp`, `AppHarness`, `WindowDriver`, `Recorder`, 문서의 절과 표 읽기. 그 시험은 `crates/hbstudio/tests/support/tests.rs`). `ScratchApp::finish`는 지우지 못한 스크래치 폴더를 남기고, 그 폴더와 원인을 적은 줄 하나를 실제 stderr에 쓴다(`remove_or_leave`. 패닉하지 않고 다시 시도하지 않는다, 꾸러미 FU-GB, main `af19d08`).
 - 시작·창·문서: `start`(시작, 폴더와 문서, 저장, 디스크에서 바뀐 파일, 창 닫기, 다시 시작, 상태 항목, 명령과 메뉴, 경로 창, 설정 창. 자료 `crates/hbstudio/tests/start/data/`의 UI 상태 파일 둘), `finder`, `scenario`(2부의 이은 시나리오, 기록에서 원문 줄로), `test_formats`(형식 전환, 가져오기와 내보내기), `ui_corner`(주 창의 네모 모서리), `win_corner`(`crates/hbstudio/src/` 아래에서 gpui의 `open_window` 호출이 `app_window.rs`의 하나뿐. 실제 창의 바깥 모서리는 소유자 확인 J16이다).
 - 작성 화면: `stage3`(3부의 팔레트, 하위 보기, 폼 편집), `fx_ui1`, `fx_ui1b`(작성 화면의 고침 물결), `fx_auth`(문맥 메뉴, 값 폼, 새 테스트의 뼈대, 폴더마다의 기억), `fx_lane`, `fx_ui2e`(단계 카드의 창 띠와 다이어그램의 축, 단계 보기에서 원문 줄로), `fx_prj`(프로젝트 검사), `fx_newprj`(새 프로젝트 마법사).
 - 실행·디버그·결과: `run`(실제 엔진의 실행, 닫기, 정지, 상주 세션, 5단계 디버그. `crates/hbstudio/tests/run/events.rs`의 사건 기다림과 감독기), `fx_start`(실행 설정이 엔진까지), `fx_brk`, `fx_replay`, `fx_live`, `fx_simmon`, `fx_ask2`(사람의 물음), `fx_ui2b`(반복 회차), `fx_res`, `fx_meas`, `fx_ui2d`(결과 패널 단추의 팔레트와 내보내기).
 - 벤치와 안전: `stage4`(DUT 폼, 두 창의 안전 키와 연결된 닫기, 상태 표시줄의 고르기와 배선 바꿈, 환영 예제), `fx_safe`(연결 없이 안전 상태로), `bb_fg`(기록부 읽기의 차례), `fx_wiz`(탐색과 벤치 쪽, 꺼진 이유 하나), `fx_mon`(모니터), `fx_ui2c`(엔진이 거절한 이유의 언어).
 - 대화와 검토: `stage6`(대본 ACP 상대까지의 끝과 끝), `fx_ai`(자리, step 범위와 열지 않은 파일의 첨부), `fx_ai2`(앞 턴의 사본 위의 다음 요청).
 - 여러 화면의 이음: `fx_ui2`(수락 줄의 기록, 다시 실행의 확인, 남은 통전, 빈 이력, DUT 프로필 제안의 검토), `fx_ui3`(검토의 자리, 팔레트의 이유, 모니터, 모르는 값).
+- 후속 정리: `fu_gb`(검토 키 `ctrl-shift-r`이 조립이 묶은 `hbstudio.panel.review`를 돌림, 꾸러미 FU-GB), `fu_run2`(실행 패널이 모니터의 레지스트리를 받아 벤치 값마다 제 능력의 검증 수준을 보임, 꾸러미 FU-RUN2).
 - AI 조작: `aic_p`(조작이 사람의 길로 감), `aic_f`(사실이 화면의 값), `aic_a`(새 파일 제안의 검토), `aic_stale`(새 파일 행의 `낡음`). 대본은 `crates/hbstudio/tests/aic_f/`와 `crates/hbstudio/tests/aic_p/`의 `*.script`와 `lines.txt`, 손 기준은 `fixtures/s10/control/`이다.
 - 화면 언어: `lang`(명령, 찾기, 패널, 원문 탭, 창의 글을 영어와 한국어로 그려 읽는다).
 - 측정: `crates/hbstudio/tests/measurements/`는 통합 시험의 모듈이 아니다. 예제 `crates/hbstudio/examples/studio_measure/main.rs`가 `#[path]`로 들이고, `Cargo.toml`의 `[[example]]`이 `test = true`라서 `cargo test`가 그 시험 `sample_reports_all_views_and_each_latency_boundary`도 돌린다.
@@ -1526,7 +1531,7 @@ flowchart TD
 1. **등록.** 팔레트의 명령은 모두 셸의 `Registry`에 든다. 조립의 명령 일흔여덟은 `assembly_register.rs`의 `registry`가 `command_titles`(`assembly_commands.rs`)의 차례로 `Command::new`, `.titles`, `.available_when`으로 만들어 `registry.add_command`로 넣는다. 셸 자신의 명령 넷(`SHELL_COMMANDS`)은 셸이 넣는다. 메뉴 다섯(`MENU`, `commands.rs`)은 `registry.add_command_menu`로 들고, 누르면 `Assembly::run_menu`가 `Shell::run_command`로 그 명령을 돈다.
 2. **가용성.** 조립의 모든 명령은 `assembly_register.rs`의 `availability` 한 함수가 판단한다. 갈래 함수는 `wave2_availability`, `list_availability`, `new_project_availability`, `folder_availability`(같은 파일)와 `assembly_stage5.rs`의 `availability`다. AI 조작도 이 함수를 부른다(`Assembly::command_availability`, `assembly_operate.rs`).
 3. **실행.** 조립의 명령은 모두 `Assembly::run_command_id`(`assembly_commands.rs`)로 들어와 이 차례로 갈래를 찾는다: `test_file_command`(`assembly_test_file.rs`), `wave2_command`(`assembly_commands.rs`), `breakpoint_command`(`assembly_run.rs`), `project_check_command`(`assembly_problems.rs`), 구조 편집(`open_author`, `assembly_author.rs`), 대화와 검토(`show_assist`, `assembly_assist.rs`), `stage5_command`(`assembly_stage5.rs`), 그리고 남은 `match`.
-4. **키.** 셸의 `KEYMAP`과 `install_debug_keymap`의 키는 `shell.rs`의 `on_action`이 받는다. 셸 자신의 일을 하거나 `command_key`로 등록한 쪽의 명령 id를 돌린다(아래 「키맵」). 편집기 명령의 키는 편집기 위젯의 표(`EDITOR_KEYMAP`, `LANGUAGE_KEYMAP`, `crates/hbs_ui/src/editor/`)이고, 팔레트의 행은 그 키를 보이기만 한다(`assembly_register.rs`의 `editor_key`).
+4. **키.** 셸의 `KEYMAP`과 `install_debug_keymap`의 키는 `shell.rs`의 `on_action`이 받는다. 셸 자신의 일을 하거나, `command_key`로 셸이 정한 id의 명령을 돌리거나, `bound_key`로 등록한 쪽이 그 키에 묶은 명령(`Command::bound_to`, 조립은 `shell_key`)을 돌린다(아래 「키맵」). 편집기 명령의 키는 편집기 위젯의 표(`EDITOR_KEYMAP`, `LANGUAGE_KEYMAP`, `crates/hbs_ui/src/editor/`)이고, 팔레트의 행은 그 키를 보이기만 한다(`assembly_register.rs`의 `editor_key`).
 5. **단추와 같은 길.** 패널 단추를 팔레트에서 부르는 명령은 그 패널의 동작을 그대로 보낸다: 벤치 명령은 벤치 패널에 `BenchAction`을 내게 하고(`bench_action_of`, 받는 곳은 `assembly_bench.rs`의 `bench_action`), 결과 명령은 `ResultsView::perform`을, 중단점 명령은 `BreakpointList::perform`을, 대화 명령은 대화 패널에 `ConversationAction`을 내게 한다(받는 곳은 `assembly_assist.rs`).
 
 **셸 자신의 명령** (표 `crates/hbs_shell/src/command.rs`의 `SHELL_COMMANDS`, 셸이 등록하고 판단한다)
@@ -1679,9 +1684,9 @@ flowchart TD
 | `ctrl-,` | `OpenSettings` | `shell.settings.open` |
 | `f4`, `shift-f5`, `ctrl-shift-f5` | `RunStart`, `RunStop`, `RunRerun` | `shell.run.start`, `shell.run.stop`, `shell.run.rerun` |
 | `ctrl-shift-m` | `ShowProblems` | `shell.problems.show` |
-| `ctrl-shift-r` | `OpenReview` | `hbstudio.panel.review` |
+| `ctrl-shift-r` | `OpenReview` | `hbstudio.panel.review`(조립이 `CommandKey::OpenReview`에 묶음) |
 | `ctrl-shift-f12` | `MakeSafe` | 조립이 `Assembly::start`에서 `cx.on_action`으로 받아 `make_safe`(`assembly_bench.rs`). 상태 표시줄의 [안전 상태로] 단추도 같은 동작을 보낸다. 설정 창에서는 `SettingsViewEvent::MakeSafe`로 같은 `make_safe`(`assembly_window.rs`) |
-| `ctrl-alt-v` | `SwitchTestFormat` | `hbstudio.test.switch-format` |
+| `ctrl-alt-v` | `SwitchTestFormat` | `hbstudio.test.switch-format`(조립이 `CommandKey::SwitchTestFormat`에 묶음) |
 | `f5`, `f6`, `f9`, `f10`, `f11`, `shift-f11` | `DebugContinue`, `DebugPause`, `ToggleBreakpoint`, `DebugOver`, `DebugIn`, `DebugOut` | `shell.debug.continue` … `shell.debug.out` |
 
 - 글자 칸이 삼키지 않는 키는 `DEDICATED_KEYS`(`ctrl-s`, `ctrl-shift-f12`)다. `Assembly::start`가 `hbs_ui::install_text_input_keymap_passing`에 넘긴다.

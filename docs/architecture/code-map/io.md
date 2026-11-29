@@ -1,6 +1,6 @@
 # 코드 지도: IO 크레이트, 창 없는 실행 파일, 시험 도구, 데이터 폴더
 
-main `20eff48` 기준. 이 파일의 개수(파일 수, 줄 수)는 모두 그 커밋의 트리에서 센 것이다. 줄 수는 `.rs` 파일의 줄 수 합이다. 예외는 [packs/std](#packsstd) 절의 `pack.toml` 행과 개정의 선례다: main `1b556ee`(꾸러미 LIC가 std를 0.7.1로 올렸다)의 트리로 맞췄다.
+main `20eff48` 기준. 이 파일의 개수(파일 수, 줄 수)는 모두 그 커밋의 트리에서 센 것이다. 줄 수는 `.rs` 파일의 줄 수 합이다. 예외는 [packs/std](#packsstd) 절의 `pack.toml` 행과 개정의 선례다: main `1b556ee`(꾸러미 LIC가 std를 0.7.1로 올렸다)의 트리로 맞췄다. 후속 정리 꾸러미(FU-GA `2dbda47`부터 FU-LIM `2461e1b`까지)가 바꾼 자리도 꾸러미 FU-DOC이 main `2461e1b`의 코드로 맞췄고 그 자리마다 꾸러미와 main 커밋을 적었다. 개수는 다시 세지 않았다.
 
 이 파일은 IO 계층 열둘, 창 없는 실행 파일 다섯, 개발 전용 `hbs_testkit`, 그리고 시험과 실행이 읽는 데이터 폴더 넷(`packs/`, `templates/`, `conformance/`, `fixtures/`)이 코드의 어느 파일에 있는지를 적는다. 지켜야 할 것(경로, 계층, DR-1~DR-8, I1~I15)은 [overview.md](../overview.md), 크레이트의 책임은 [설계 11장](../../design/11-modules.md), 계약 목록은 [interfaces.md](../interfaces.md)에 있다. 여기서는 되풀이하지 않고 가리킨다.
 
@@ -43,7 +43,7 @@ main `20eff48` 기준. 이 파일의 개수(파일 수, 줄 수)는 모두 그 �
 | 외부 함수 선언(extern 블록, `#[link]`) | `hbs_rpc`, `hbs_testkit`, `hbs_transport` | `api` 규칙 `ffi` |
 | 장비 통신(`std::net`, 시리얼, HID, DLL 적재) | `hbs_transport`. `hbs_testkit`은 127.0.0.1 루프백 상대만 | `api` 규칙 `device` |
 | `hbs_transport`를 링크하기 | `hbs_driver_std`, `hbs_driver_gdb`, `hbs_driver_t32` | `reach` 규칙(`onlyFrom: @drivers`) |
-| 남이 띄운 프로세스 끝내기(`hbs_rpc::end_recorded`) | `hbs_cli`의 다음 시작만 | `api` 규칙 `end-recorded-cli-only` |
+| 남이 띄운 프로세스 끝내기(`hbs_rpc::end_recorded`) | `hbs_cli`의 다음 시작만. 그 "시작"은 엔진 프로세스가 뜰 때가 아니라 장비를 잠그기 전의 길(벤치 연결, 탐침, 연결 없는 안전화, 명령줄 벤치 실행)이 지나는 `src/bench/mod.rs`의 `before_lock`이다(`src/machine.rs`의 `OrphanRecovery::at_start`, [ADR 0047](../../adr/0047-containment-and-orphan-check-at-bench-binding.md)) | `api` 규칙 `end-recorded-cli-only` |
 | 창을 앞으로 가져오기, 입력 합성 | 없음 | `api` 규칙 `no-window-control`. `hbs_cli`의 `Win32_UI_WindowsAndMessaging`은 전원 알림용이다 |
 
 `hbs_knowledge_mcp`과 `hbs_control_mcp`은 띄우는 API를 쓰지 않는다(`api` 규칙 `knowledge`, `control-mcp`). 두 서버는 `hbs_rpc`의 서버 루프(`serve_stdio`)를 쓰지 않는다. 자기 줄 고리에서 `hbs_rpc`의 메시지 읽기(`Message`, 조작 서버는 `object_fields`도)와 줄 한도 `MAX_LINE_BYTES`만 쓴다.
@@ -155,7 +155,7 @@ flowchart LR
 - 한 크레이트: `.\tools\cargo.ps1 test -p <크레이트> --all-features`. fixture 모듈이 `fixtures` 기능 뒤에 있어서 `--all-features`가 필요하다([fixtures/README.md](../../../fixtures/README.md)의 "Rust fixture").
 - 다른 패키지의 실행 파일을 띄우는 시험은 그 실행 파일이 먼저 지어져 있어야 한다. 목록은 `layers.json`의 `testBins.map`이다. 핵심 gate가 그것을 먼저 짓는다: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode core -Scope <scope.txt>`. 손으로 돌릴 때는 `.\tools\cargo.ps1 build -p <패키지> --bins --all-features`를 먼저 한다.
 - 프로세스를 띄우는 시험은 모두 `hbs_testkit::supervise` 아래에서 돈다(TS-11). 시험이 쓰는 폴더는 `target\testkit\` 아래의 `scratch_dir`다.
-- 크레이트마다 통합 시험 대상은 `tests/` 바로 아래의 `.rs` 파일 하나다(`layers.json`의 `integrationTests`, 예외는 `hbs_rpc`). 시험 모듈은 그 파일이 선언하는 하위 폴더에 있다.
+- 크레이트마다 통합 시험 대상은 `tests/` 바로 아래의 `.rs` 파일 하나다(`layers.json`의 `integrationTests`. 예외는 없다: 마지막 예외였던 `hbs_rpc`의 셋을 꾸러미 FU-TOOL이 `tests/hbs_rpc.rs` 하나로 모았다, main `e7fef78`). 시험 모듈은 그 파일이 선언하는 하위 폴더에 있다.
 
 ## hbs_rpc
 
@@ -200,10 +200,10 @@ flowchart LR
 - `end_recorded`를 부를 수 있는 곳은 `hbs_cli`뿐이다(`end-recorded-cli-only`). `Cooperative`로 띄운 엔진은 어느 길로도 강제 종료하지 않는다(I8).
 - 한 번만 보낸다(I7). 재시도, 시간 초과 뒤의 다시 보내기가 없다. 받는 큐가 차면 분류(`Intake`)대로 버리고 그 수를 센다(`DropCount`).
 - 스레드는 `rpc.rs`(연결의 읽기와 쓰기)와 `task.rs`가 만든다. 실행기와 타이머는 없다.
-- 시험 대상이 셋이다(`tests/contract.rs`, `tests/mcp.rs`, `tests/transport.rs`). `integrationTests.exempt`의 피벗 전 예외다.
+- 시험 대상은 `tests/hbs_rpc.rs` 하나이고 모듈 `contract`, `mcp`, `support`, `transport`를 묶는다(꾸러미 FU-TOOL, main `e7fef78`. 그 전에는 `tests/contract.rs`, `tests/mcp.rs`, `tests/transport.rs` 셋이고 `integrationTests.exempt`의 피벗 전 예외였다). 시험의 몸은 그대로이고 바뀐 것은 모듈 경로와 시험의 전체 이름이다: 상대를 띄우는 이름은 `support::peer::entry`와 `mcp::peer::entry`다.
 - 계약 10의 보장은 [interfaces.md](../interfaces.md)의 4.10절이다. 고정 한도는 [hbs_rpc.md](../../interfaces/hbs_rpc.md)의 "고정 한도 (ST-3)" 절들이다.
 
-**시험.** `tests/contract.rs`(공개 표면), `tests/transport.rs`와 `tests/transport/`(`device`, `reserve`, `safe_eof`, `served`, `termination`: 실제 상대 프로세스로 계약 20, 29a, 31), `tests/mcp.rs`와 `tests/mcp_support/`(MCP 클라이언트), `tests/support/`(시험 전용 상대 `peer.rs`, 감독기 이음 `kit.rs`), `tests/eof_observation/`. fixture 폴더는 쓰지 않는다. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_rpc --all-features`, 그리고 쓰는 쪽(`hbs_link`, `hbs_adapter`, `hbs_engine_client`, `hbs_cli`, `hbs_simhost`, `hbs_agent`, `hbs_knowledge_mcp`, `hbs_control_mcp`).
+**시험.** 대상 `tests/hbs_rpc.rs`와 `contract`(`tests/contract/mod.rs`, 공개 표면), `transport`(`tests/transport/mod.rs`와 `device`, `reserve`, `safe_eof`, `served`, `termination`: 실제 상대 프로세스로 계약 20, 29a, 31), `mcp`(`tests/mcp/mod.rs`와 MCP 상대 `tests/mcp/peer.rs`: MCP 클라이언트), `support`(`mcp`와 `transport`가 함께 쓰는 시험 전용 상대 `peer.rs`, 감독기 이음 `kit.rs`). `tests/eof_observation/`은 `src/rpc.rs`가 `#[path]`로 넣는 단위 시험이다. 시험 수는 70(= 9 + 14 + 47)으로 모으기 전과 같다(꾸러미 FU-TOOL, main `e7fef78`). fixture 폴더는 쓰지 않는다. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_rpc --all-features`, 그리고 쓰는 쪽(`hbs_link`, `hbs_adapter`, `hbs_engine_client`, `hbs_cli`, `hbs_simhost`, `hbs_agent`, `hbs_knowledge_mcp`, `hbs_control_mcp`).
 
 ## hbs_wire
 
@@ -223,7 +223,7 @@ flowchart LR
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
 | `lib.rs` | 공개 모듈 일곱(`acp`, `command`, `control`, `device`, `knowledge`, `operate`, `record`)과 재수출 | `Known`, `PROTOCOL`, `RawJson`, `Received`, `WireError` |
-| `common.rs` | 모든 묶음과 기록 줄이 함께 쓰는 것: 프로토콜 판, 모르는 철자, 받은 모르는 멤버, 불투명 JSON, 코덱 오류 | 위와 같다 |
+| `common.rs` | 모든 묶음과 기록 줄이 함께 쓰는 것: 프로토콜 판, 모르는 철자, 받은 모르는 멤버, 불투명 JSON, 코덱 오류. 코덱 오류의 두 언어 글 `WireError::message_in`(`Display`는 영어 바이트 그대로, 꾸러미 FU-LANG, main `80c44b1`) | 위와 같다 |
 | `json.rs` | 이 크레이트만의 JSON 읽기와 쓰기: 받은 순서와 원문 보존, 어느 깊이든 겹친 키 거부, 부동소수로 바꾸지 않음 | 내부 |
 | `value.rs` | 값 하나의 철자(멤버 `as`). 기록 줄, 묶음 A의 `values`와 `args`, 묶음 B의 `data`가 함께 쓴다 | 내부 |
 | `time.rs` | 시각 멤버(양 끝이 아는 구간, 앞 끝이 `null`일 수 있는 간격) | 내부 |
@@ -284,8 +284,8 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `lib.rs` | 공개 표면의 재수출(뿌리에 모은다) | |
 | `codec.rs` | TOML 문서를 범위 있는 트리로. 무엇이 TOML인지는 `toml_edit`가 정하고, 범위는 계약 14의 규칙을 따른다 | `parse_toml`, `TomlError` |
 | `patch.rs` | 범위 패치: 편집 하나는 바꾼 바이트 범위 하나이고 그 밖은 그대로다 | `patch_set_value`, `patch_insert_key`, `patch_remove_key`, `patch_append_table`, `TomlScalar` |
-| `input.rs` | 실행 입력 파일의 정확한 바이트와 다이제스트, 경로 규칙 | `read_input`, `InputFile`, `resolve_sibling`, `profile_beside`, `profile_name_of` |
-| `limits.rs` | 입력 한도 표 하나(크기는 본문을 읽기 전에, 줄 길이는 UTF-8 확인 뒤에) | `INPUT_LIMITS`, `InputClass`, `read_input_limited`, `TEXT_INPUT_BYTES_MAX`, `TEXT_INPUT_LINE_MAX` |
+| `input.rs` | 실행 입력 파일의 정확한 바이트와 다이제스트, 경로 규칙, 읽기 오류와 그 두 언어 글. 넘은 한도는 값 `InputError::Limit { path, exceeded }`이고 `운영체제 원문`은 운영체제의 I/O 오류(`Read`)에만 붙는다(꾸러미 FU-LIM, main `2461e1b`) | `read_input`, `InputFile`, `InputError`, `resolve_sibling`, `profile_beside`, `profile_name_of` |
+| `limits.rs` | 입력 한도 표 하나(크기는 본문을 읽기 전에, 줄 길이는 UTF-8 확인 뒤에)와 넘은 한도의 값(`InputLimitExceeded`, 글은 `message_in`의 두 언어) | `INPUT_LIMITS`, `InputClass`, `read_input_limited`, `check_input_limits`, `InputLimitExceeded`, `TEXT_INPUT_BYTES_MAX`, `TEXT_INPUT_LINE_MAX` |
 | `digests.rs` | 다이제스트: 파일, 타입 집합, 팩, 레지스트리 내용, 실행 입력. 모두 `sha256:`과 소문자 16진수 64자 | `digest`, `registry_digest`, `pack_digest`, `registry_content_digest`, `run_inputs_digest` |
 | `run_inputs.rs` | 저장된 파일에서 실행 다이제스트의 입력을 계약 50의 차례로 짓기 | `collect_run_inputs`, `RunInputFiles`, `RunInputDigests` |
 | `excerpt.rs` | 한 바이트의 발췌: 줄, 열, 그 줄의 글 | `excerpt`, `excerpt_at`, `EXCERPT_WIDTH` |
@@ -435,6 +435,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 
 - `reach` 규칙이 이 크레이트를 `hbs_cli`만 링크하게 한다(DR-4).
 - `device.invoke`를 짓는 타입은 가드의 `CheckedCall`과 터널 전용 적합성 호출 둘뿐이다([설계 11장](../../design/11-modules.md), [quality-rules.md](../quality-rules.md)의 HB-11). `lib.rs`, `conformance.rs`, `fixtures.rs`의 `compile_fail` 문서 시험이 우회로를 막는다. 원시 호출 API를 더하지 않는다.
+- 적합성의 실패 글, 바이트 상대의 거부 글, 실행 준비·판정·벡터 자료의 거부 글은 프로세스의 콘솔 언어(`text::language()`, `hbs.exe`의 `--lang`) 하나로 짓는다. `conformance.rs`의 모듈 안 매크로 `human!`(영어 틀, 한국어 틀)이 `hbs_schema::human_format!`을 감싼다. 원인의 종류, 전송 낱말, 줄의 꼴, 드라이버와 시뮬레이터의 원문은 언어와 상관없이 그대로다(꾸러미 FU-ENG, main `6ca81d7`, [conformance.md](../../interfaces/conformance.md) 2절).
 - 적합성 상대는 드라이버의 코덱을 링크하지 않는다. 독립성과 이름 붙은 한계는 [conformance.md](../../interfaces/conformance.md) 3절이다. 적합성 통과는 자기 시뮬레이션과의 일치이고 실장비 검증이 아니다.
 - 스레드: `host.rs`, `worker.rs`. 한 끝점의 기다림이 다른 끝점을 막지 않는다.
 - `testBins.map`: `hbs_simhost`, `hbs_testkit`, `hbs_driver_std`.
@@ -966,13 +967,13 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
-| `lib.rs` | `T32_GetState`가 보고한 상태(bootstall은 멈춤의 확인이 아니다) | `DebuggerState`, `state_result` |
+| `lib.rs` | `T32_GetState`가 보고한 상태(bootstall은 멈춤의 확인이 아니다). 정수에서 상태로는 `From<i32>`이다. 시험만 부르던 `state_result`는 꾸러미 FU-ENG이 거뒀다(main `6ca81d7`) | `DebuggerState` |
 | `backend.rs` | 연결과 끊기, 제어 확인, 표본 | `Backend`, `Control`, `Opened`, `connect`, `disconnect` |
 | `operations.rs` | 호출 하나: 주소, 폭, 마스크, 바이트 차례를 확인한 읽기와 쓰기, 관찰 | `invoke` |
 | `target.rs` | 선언한 열기 인자에서 대상 | `Target`, `open` |
 | `main.rs` | 팩 파일 읽기, 신원, `hbs_adapter::serve` | |
 
-**입구.** 실행 파일이 첫째다. 라이브러리의 `DebuggerState`는 `operations.rs`가 쓰고, `state_result`를 부르는 곳은 시험(`tests/states.rs`)뿐이다.
+**입구.** 실행 파일이 첫째다. 라이브러리의 `DebuggerState`(`DebuggerState::from`)는 `operations.rs`가 쓰고, `tests/states.rs`의 첫 시험이 같은 `DebuggerState::from`을 본다. 상태 코드가 0이 아닌 질의는 `hbs_transport::t32::RemoteApi::state`가 out 인자를 읽기 전에 `ApiError::Status`로 끝낸다(꾸러미 FU-ENG, main `6ca81d7`).
 
 **주의.** 시험의 TRACE32는 `hbs_testkit`의 cdylib 대역(`hbs_testkit.dll`, `t32_standin.rs`)이다. 벤더 DLL을 열지 않는다. 구현한 호출과 범위는 [hbs_driver_t32.md](../../interfaces/hbs_driver_t32.md)의 "구현한 호출과 범위" 절이다.
 
@@ -1060,7 +1061,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 
 ### templates
 
-설치 폴더의 `templates\`에 실리는 제품 데이터다. 팩 발견 자리 밖이어서 레지스트리와 std 다이제스트에 들지 않는다. 기술 파일 템플릿 여덟과 Python 참조 어댑터 하나는 모두 `템플릿(미검증)`이다(각 파일의 머리 줄). 표준과 지은 값의 경계는 [conformance.md](../../interfaces/conformance.md) 6절이다. 기술 파일 템플릿 여덟의 파일과 팩 다이제스트의 손 기준은 `fixtures/s4/transport/templates.digests`(판 3)이고, `python_relay`와 `welcome`은 거기에 들지 않는다. 코드에서 설치 자리를 가리키는 것은 `Install::templates`다.
+설치 폴더의 `templates\`에 실리는 제품 데이터다. 팩 발견 자리 밖이어서 레지스트리와 std 다이제스트에 들지 않는다. 기술 파일 템플릿 여덟과 Python 참조 어댑터 하나는 모두 `템플릿(미검증)`이다(각 파일의 머리 줄). 표준과 지은 값의 경계는 [conformance.md](../../interfaces/conformance.md) 6절이다. 기술 파일 템플릿 여덟의 파일과 팩 다이제스트의 손 기준은 `fixtures/s4/transport/templates.digests`(판 4. `file|` 28줄과 `pack|` 8줄, 꾸러미 FU-ENG가 판 3에 `conformance/debugger@1.vectors`의 줄을 더했다, main `6ca81d7`)이고, `python_relay`와 `welcome`은 거기에 들지 않는다. 코드에서 설치 자리를 가리키는 것은 `Install::templates`다.
 
 | 폴더 | 내용 | 읽는 곳 |
 |---|---|---|
@@ -1091,7 +1092,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 | `can@1.vectors` | 둘 | `can@1` | |
 | `debugger@1.vectors` | 하나 | `debugger@1` | `hbs_simhost`의 `tests/twins`, `hbs_driver_gdb`와 `hbs_driver_t32`의 `tests/native` |
 
-`debugger@1.vectors`를 뺀 여섯의 다이제스트가 `fixtures/s4/transport/templates.digests`의 `file|` 줄에 든다(`hbs_cli`의 `tests/conformance_data`가 본다). 고칠 때의 규칙은 templates와 같다. 벡터의 값은 고른 시험 자극이지 장비 정격이 아니다(`supply@1.vectors`의 머리 줄).
+일곱 모두의 다이제스트가 `fixtures/s4/transport/templates.digests`의 `file|` 줄에 든다(판 4. 판 3에는 `debugger@1.vectors`가 빠져 여섯이었다, 꾸러미 FU-ENG, main `6ca81d7`). `hbs_cli`의 `tests/conformance_data`가 판과 줄 수, 그리고 저장소 `conformance/`의 파일마다 줄이 있는지(그 반대도)를 본다. 고칠 때의 규칙은 templates와 같다. 벡터의 값은 고른 시험 자극이지 장비 정격이 아니다(`supply@1.vectors`의 머리 줄).
 
 ### fixtures
 

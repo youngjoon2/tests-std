@@ -1,6 +1,6 @@
 # 코드 지도: 색인
 
-main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다. 저장소의 뿌리 폴더, 크레이트 51개, 기능에서 코드로 가는 길, 자주 하는 변경을 고치는 법을 한 자리에 적는다. 규범이 아니라 지도다. 규범(설계, 계약, [ux.md](../../spec/ux.md), [requirements.md](../../spec/requirements.md))과 다르면 규범이 맞다.
+main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 병합이 바꾼 자리는 그 자리에 꾸러미와 main 커밋을 적었다. 후속 정리 꾸러미 FU의 몫은 main `2461e1b`까지다). 저장소의 뿌리 폴더, 크레이트 51개, 기능에서 코드로 가는 길, 자주 하는 변경을 고치는 법을 한 자리에 적는다. 규범이 아니라 지도다. 규범(설계, 계약, [ux.md](../../spec/ux.md), [requirements.md](../../spec/requirements.md))과 다르면 규범이 맞다.
 
 | 지도 | 다루는 것 |
 |---|---|
@@ -234,7 +234,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다. 저장�
 | 창 배치, 제목 표시줄과 메뉴, 창 닫기, 상태 표시줄 (FS-UI-1~3) | `hbs_shell`, `hbstudio` | `crates/hbs_shell/src/layout.rs`, `crates/hbs_shell/src/shell_window.rs`, `crates/hbstudio/src/status.rs` | [app.md](app.md#hbs_shell), [app.md](app.md#hbstudio) |
 | 상태 낱말, 두 언어, 설정 창 (FS-UI-4, FS-UI-7, FS-UI-8) | `hbs_schema`, `hbs_view_settings` | `crates/hbs_schema/src/language.rs`, `crates/hbs_view_settings/src/view.rs`, `crates/hbs_workspace/src/settings.rs` | [pure.md](pure.md#hbs_schema), [app.md](app.md#hbs_view_settings), [app.md](app.md#hbs_workspace) |
 | 환영 탭과 새 프로젝트 마법사 (FS-UI-5, FS-UI-6) | `hbs_view_welcome`, `hbs_view_dut` | `crates/hbs_view_welcome/src/lib.rs`, `crates/hbs_view_dut/src/new_project.rs`, `crates/hbs_workspace/src/new_project.rs` | [app.md](app.md#hbs_view_welcome), [app.md](app.md#hbs_view_dut), [app.md](app.md#hbs_workspace) |
-| 키보드와 IME, Zed 모양과 각진 모서리 (FS-UI-9, FS-UI-10) | `hbs_ui` | `crates/hbs_ui/src/focus.rs`, `crates/hbs_ui/src/input_buffer.rs`, `crates/hbs_ui/src/metrics.rs` | [app.md](app.md#hbs_ui) |
+| 키보드와 IME, Zed 모양과 각진 모서리 (FS-UI-9, FS-UI-10) | `hbs_ui`, `hbstudio`(창의 바깥 모서리) | `crates/hbs_ui/src/focus.rs`, `crates/hbs_ui/src/input_buffer.rs`, `crates/hbs_ui/src/metrics.rs`, `crates/hbstudio/src/app_window.rs`(창을 여는 한 곳 `app_window::open`, [ADR 0049](../../adr/0049-square-window-corners.md)) | [app.md](app.md#hbs_ui), [app.md](app.md#hbstudio) |
 
 ### 3.15 비기능 (QLT)
 
@@ -264,7 +264,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다. 저장�
 
 ### 4.2 셸 명령과 키
 
-- **손댈 자리.** 키: `crates/hbs_shell/src/keymap.rs`의 `ShellAction`, `KEYMAP`(18줄), `install_keymap`. 조합 중에도 앱에 닿는 키는 `DEDICATED_KEYS`, 디버거 키는 `RESERVED_KEYS`와 `DEBUG_COMMANDS`다. 셸이 정하는 명령 id는 `crates/hbs_shell/src/command.rs`, 처리는 `crates/hbs_shell/src/shell.rs`다. 손 사본은 `crates/hbs_shell/src/fixtures/`의 `expected_keymap`, `expected_keymap_stage3`, `expected_keymap_stage4`다. 팔레트 명령: 조립의 명령 표(`crates/hbstudio/src/commands*.rs`, `COMMANDS_*`), 등록 차례 `crates/hbstudio/src/assembly_commands.rs`의 `command_titles`, 처리 `Assembly::run_command_id`, 가용성 `crates/hbstudio/src/assembly_register.rs`의 `availability`. AI 조작이 그 명령을 쓰면 `Assembly::operation_available`도 본다. 셸은 조립의 id 둘(`REVIEW_COMMAND`, `SWITCH_FORMAT_COMMAND`)을 글로 안다. 한쪽만 바꾸면 키가 아무 일도 하지 않는다. 지도: [app.md](app.md#hbs_shell), [동작 색인](app.md#동작-색인).
+- **손댈 자리.** 키: `crates/hbs_shell/src/keymap.rs`의 `ShellAction`, `KEYMAP`(18줄), `install_keymap`. 조합 중에도 앱에 닿는 키는 `DEDICATED_KEYS`, 디버거 키는 `RESERVED_KEYS`와 `DEBUG_COMMANDS`다. 셸이 정하는 명령 id는 `crates/hbs_shell/src/command.rs`, 처리는 `crates/hbs_shell/src/shell.rs`다. 손 사본은 `crates/hbs_shell/src/fixtures/`의 `expected_keymap`, `expected_keymap_stage3`, `expected_keymap_stage4`다. 팔레트 명령: 조립의 명령 표(`crates/hbstudio/src/commands*.rs`, `COMMANDS_*`), 등록 차례 `crates/hbstudio/src/assembly_commands.rs`의 `command_titles`, 처리 `Assembly::run_command_id`, 가용성 `crates/hbstudio/src/assembly_register.rs`의 `availability`. AI 조작이 그 명령을 쓰면 `Assembly::operation_available`도 본다. 셸은 조립의 명령 id를 모른다. 셸의 키 둘(`ctrl-shift-r`, `TEST_FORMAT_KEY`)이 돌리는 명령은 등록하는 쪽이 `Command::bound_to(CommandKey::OpenReview)`, `Command::bound_to(CommandKey::SwitchTestFormat)`로 묶고(`crates/hbstudio/src/assembly_register.rs`의 `shell_key`), 팔레트 줄의 키도 그 묶음으로 찾는다. 한 키에 둘째 묶음은 등록에서 `RegistrationError::DuplicateKey`로 거절된다(꾸러미 FU-GB, main `af19d08`). 지도: [app.md](app.md#hbs_shell), [동작 색인](app.md#동작-색인).
 - **지킬 규칙.** 돌 수 없는 명령은 지우지 않고 `쓸 수 없음(이유)`로 꺼서 보인다(I6, FB-3). 키는 [ux.md](../../spec/ux.md#71-키-요구) 7.1절, 팔레트는 2절.
 - **꾸러미.** 키는 셸 계약(계약 46, 48, 55)의 표면이고 손 사본이 `src/fixtures/`에 있어 계약 변경이다. 조립의 새 표에 팔레트 명령을 더하는 것은 기능 꾸러미다.
 - **시험.** `.\tools\cargo.ps1 test -p hbs_shell --all-features`, 실행 파일을 지은 뒤 `.\tools\cargo.ps1 test -p hbstudio --all-features`.
@@ -284,7 +284,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다. 저장�
 - **지킬 규칙.** DR-2(`hbs_ui`는 다른 `hbs_*`를 모른다. `layers.json`의 `deps`가 비었다), PF-1, PF-2, RS-4(가상화), RS-5(상한은 코드 상수), [ux.md](../../spec/ux.md#9-스타일-기준) 9절과 [ADR 0046](../../adr/0046-square-corners.md)(각진 모서리), 상태는 색만이 아니라 아이콘과 글로 보인다(ux 3절), LC-3, LC-4.
 - **꾸러미.** 계약 변경(`hbs_ui.md`의 토글 절이 "키트의 계약 변경이다"라고 적는다).
 - **시험.** `.\tools\cargo.ps1 test -p hbs_ui --all-features`. 하류는 `hbs_shell`, 그 부품을 쓰는 뷰([키트의 부품](app.md#키트의-부품)의 "쓰는 곳"), `hbstudio`(`tests/ui_corner/`, `tests/lang/`, `tests/surface/`)이고 범위 파일의 `crate` 줄로 넣는다.
-- **예.** `f2c5b15` AIC-TGL(키트의 `Toggle`: `toggle.rs`, `lib.rs`, `tests/toggle/`, `hbs_ui.md`, 쓰는 쪽 `hbs_view_settings`). 견본 창 `examples/gallery`는 그때 고치지 않았다(열린 후속 후보, [handover.md](../../process/handover.md#34-경미한-후속-후보)).
+- **예.** `f2c5b15` AIC-TGL(키트의 `Toggle`: `toggle.rs`, `lib.rs`, `tests/toggle/`, `hbs_ui.md`, 쓰는 쪽 `hbs_view_settings`). 견본 창 `examples/gallery`의 쪽 `토글`(`toggle.rs`)은 뒤에 `2dbda47` FU-GA가 더했다(`main.rs`의 `ENTRIES`, `crates/hbs_ui/NOTICE.md`의 출처 줄, `hbs_ui.md`의 견본 절).
 
 ### 4.5 `hbs` 하위 명령
 
