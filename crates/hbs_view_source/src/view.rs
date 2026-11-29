@@ -257,11 +257,14 @@ impl SourceView {
                 .clone()
                 .or_else(|| entry.kind.lifecycle_keyword().map(Into::into))
         });
+        if title.is_some() {
+            trail = trail.min_w(gpui::relative(0.36));
+        }
         trail = trail.when_some(path, |trail, path| {
             trail.child(
                 div()
                     .min_w_0()
-                    .when(title.is_some(), |part| part.max_w(gpui::relative(0.55)))
+                    .when(title.is_some(), |part| part.max_w(gpui::relative(0.44)))
                     .child(path),
             )
         });
