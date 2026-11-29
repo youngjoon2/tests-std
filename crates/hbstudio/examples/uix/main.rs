@@ -1,0 +1,376 @@
+//! Capture the assembled Studio window. capture.ps1 prepares all disk inputs beneath target/uix.
+#[cfg(windows)]
+mod placement;
+mod scenes;
+#[path = "../../tests/uix/simulation.rs"]
+mod simulation;
+
+use gpui::{AnyWindowHandle, App, AsyncApp, Entity};
+use hbs_workspace::{
+    AppFolders, NavTarget, PackPlaceInputs, ProjectState, RegistryState, SettingsFile, StoreRoot,
+    Target,
+};
+use hbstudio::{AppInputs, Assembly};
+use scenes::Scene;
+use std::{
+    cell::RefCell,
+    fs,
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+type Result<T> = std::result::Result<T, String>;
+
+struct Capture {
+    scene: Scene,
+    project: PathBuf,
+    output: PathBuf,
+    inputs: AppInputs,
+}
+
+impl Capture {
+    fn prepare(args: &[String]) -> Result<Self> {
+        let [batch, scene, lang, theme] = args else {
+            return Err("Use capture.ps1 or pass batch, scene, language and theme".into());
+        };
+        if batch.is_empty() || batch.len() > 12 || !batch.bytes().all(|c| c.is_ascii_digit()) {
+            return Err("Invalid capture batch".into());
+        }
+        if !matches!(lang.as_str(), "en" | "ko") || !matches!(theme.as_str(), "dark" | "light") {
+            return Err("Unknown language or theme".into());
+        }
+        let scene = Scene::parse(scene)?;
+        let target = std::env::current_dir()
+            .map_err(|e| e.to_string())?
+            .join("target");
+        let engine = target.join("debug/hbs.exe");
+        if !engine.is_file() {
+            return Err("Missing capture.ps1 engine build".into());
+        }
+        let root = target.join("uix");
+        let workspace = root.join("workspace");
+        let batch = root.join("sessions").join(batch);
+        let project = workspace.join("bench-demo");
+        if !project.join("tests/boot.hbt").is_file()
+            || !workspace.join("packs/std/pack.toml").is_file()
+        {
+            return Err("Missing capture.ps1 fixture copies".into());
+        }
+        let name = format!("{}-{lang}-{theme}", scene.name());
+        let state = batch.join(&name);
+        // Never reuse persisted settings, recent folders or a ledger from a previous scene.
+        fs::create_dir(&state).map_err(|e| format!("Create fresh scene: {e}"))?;
+        let local = state.join("local");
+        let roaming = state.join("roaming");
+        let user = local.join("packs");
+        fs::create_dir_all(&user).map_err(|e| e.to_string())?;
+        fs::create_dir(&roaming).map_err(|e| e.to_string())?;
+        fs::write(
+            roaming.join("settings.toml"),
+            format!("language = '{lang}'\ntheme_mode = '{theme}'\n"),
+        )
+        .map_err(|e| e.to_string())?;
+        let packs = PackPlaceInputs::new(workspace.join("packs").into())
+            .with_user(user.into())
+            .with_trust_root(StoreRoot::new(local.join("station")));
+        let inputs = AppInputs::new(Ok(AppFolders {
+            local: local.into(),
+            roaming: roaming.into(),
+        }))
+        .with_pack_places(packs)
+        .with_engine(hbstudio::EnginePlace::new(engine).ok_or("Relative engine path")?);
+        Ok(Self {
+            scene,
+            project,
+            output: root.join("shots").join(format!("{name}.png")),
+            inputs,
+        })
+    }
+
+    async fn capture(self, app: Entity<Assembly>, cx: &mut AsyncApp) -> Result<()> {
+        let project = self.project.as_path();
+        let main = wait_for("main window and settings", cx, |cx| {
+            let root = app.read(cx);
+            matches!(
+                root.models().settings().read(cx).snapshot().file,
+                SettingsFile::Read
+            )
+            .then(|| root.main_window())
+            .flatten()
+        })
+        .await?;
+        #[cfg(windows)]
+        placement::outside_pointer_area(main, cx)?;
+        if self.scene != Scene::Welcome {
+            app.update(cx, |a, cx| a.open_folder(project, cx))
+                .map_err(|e| format!("Opening fixture: {e:?}"))?;
+            wait_for("project tree", cx, |cx| {
+                let a = app.read(cx);
+                let project = a.models().project().read(cx).state();
+                let ready = matches!(&*project, ProjectState::Ready(_))
+                    && a.explorer()?.read(cx).frame(cx).generation.is_some();
+                ready.then_some(())
+            })
+            .await?;
+            if matches!(self.scene, Scene::Project | Scene::Author) {
+                let explorer = app
+                    .read_with(cx, |a, _| a.explorer())
+                    .ok_or("No explorer")?;
+                for (path, child) in [
+                    ("tests", "boot.hbt"),
+                    ("tests/boot.hbt", "Boot banner and current"),
+                ] {
+                    wait_for(path, cx, |cx| {
+                        explorer
+                            .update(cx, |view, cx| view.expand_entry(Path::new(path), cx))
+                            .then_some(())
+                    })
+                    .await?;
+                    wait_for(child, cx, |cx| {
+                        explorer
+                            .read(cx)
+                            .frame(cx)
+                            .rows
+                            .iter()
+                            .any(|row| row.label.as_ref() == child)
+                            .then_some(())
+                    })
+                    .await?;
+                }
+            }
+            let path = project.join("tests/boot.hbt");
+            app.update(cx, |a, cx| {
+                a.models().context().update(cx, |context, cx| {
+                    context.set(
+                        Some(project.join("duts/ecu_a.dut.toml").into()),
+                        None,
+                        Some(Target::Simulation),
+                        cx,
+                    )
+                });
+                a.open_document(&path, NavTarget::Start, cx);
+            });
+            wait_for("active document and current analysis", cx, |cx| {
+                let a = app.read(cx);
+                let tab = a.shell()?.read(cx).active_tab()?;
+                a.source_view(&tab)?;
+                let id = a
+                    .models()
+                    .documents()
+                    .read(cx)
+                    .ids()
+                    .into_iter()
+                    .find(|id| a.tab_of(*id).as_ref() == Some(&tab))?;
+                let analysis = a.models().analysis()?.read(cx);
+                let published = analysis.snapshot(id)?;
+                let now = analysis.now(id)?;
+                let registry = a.models().registries()?.read(cx).state();
+                (matches!(&*registry, RegistryState::Ready(_))
+                    && hbs_workspace::freshness(&published.key, &now)
+                        .iter()
+                        .all(|s| *s == hbs_workspace::Freshness::Current))
+                .then_some(())
+            })
+            .await?;
+        }
+        let shell = app
+            .read_with(cx, |a, _| a.shell())
+            .ok_or("Missing main shell")?;
+        main.update(cx, |_, w, cx| {
+            self.scene.arrange(&shell, w, cx)?;
+            // The editor reveals the halt using the viewport of the arranged scene.
+            w.draw(cx).clear(cx);
+            Ok::<(), String>(())
+        })
+        .map_err(|e| e.to_string())??;
+        if matches!(self.scene, Scene::Debug | Scene::Monitor) {
+            cx.update(|cx| simulation::halt(&app, project, cx))?;
+            wait_for("debugger halt on the saved source line", cx, |cx| {
+                let a = app.read(cx);
+                let step = a.models().documents().read(cx).live_step()?;
+                let tab = a.shell()?.read(cx).active_tab()?;
+                let source = a.source_view(&tab)?.read(cx).frame(cx);
+                let line = source
+                    .text()?
+                    .lines()
+                    .get(usize::try_from(step.line).ok()?.checked_sub(1)?)?;
+                if !((line.content.start..=line.content.end).contains(&source.selection().head)) {
+                    return None;
+                }
+                a.run_panel()?.read(cx).frame().debug
+            })
+            .await?;
+        }
+        main.update(cx, |_, w, cx| self.scene.show(&app, &shell, project, w, cx))
+            .map_err(|e| e.to_string())??;
+        let window = wait_for(self.scene.name(), cx, |cx| {
+            self.scene.ready(app.read(cx), cx)
+        })
+        .await?;
+        #[cfg(windows)]
+        if self.scene == Scene::Settings {
+            placement::outside_pointer_area(window, cx)?;
+        }
+        if self.scene == Scene::Steps {
+            let (steps, call) = wait_for("current step projection", cx, |cx| {
+                let a = app.read(cx);
+                let steps = a.steps_view(&shell.read(cx).active_tab()?)?;
+                let frame = steps.read(cx).frame(cx);
+                if frame.state != hbs_workspace::DerivedState::Current || frame.cards.is_empty() {
+                    return None;
+                }
+                let docs = a.models().documents().read(cx);
+                let doc = docs.snapshot(steps.read(cx).document())?;
+                let call = doc.text.lines().iter().find(|line| {
+                    doc.text.as_str()[line.content.start..line.content.end]
+                        .trim_start()
+                        .starts_with("call power_up ")
+                })?;
+                Some((steps, call.id))
+            })
+            .await?;
+            main.update(cx, |_, w, cx| {
+                steps.update(cx, |v, cx| v.set_folded(call, true, w, cx))
+            })
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("Folding imported steps: {e:?}"))?;
+            wait_for("folded power_up call", cx, |cx| {
+                steps
+                    .read(cx)
+                    .frame(cx)
+                    .folded
+                    .contains(&call)
+                    .then_some(())
+            })
+            .await?;
+        }
+        if self.scene == Scene::Conversation {
+            let review = app
+                .read_with(cx, |a, _| a.review_panel())
+                .ok_or("Review missing")?;
+            review
+                .read_with(cx, |v, _| v.list().clone())
+                .update(cx, |l, cx| l.select(0, cx))
+                .map_err(|e| format!("Selecting review fragment: {e:?}"))?;
+        }
+        capture_window(window, &self.output, cx).await?;
+        println!(
+            "{}",
+            self.output
+                .file_name()
+                .ok_or("Missing output name")?
+                .display()
+        );
+        Ok(())
+    }
+}
+
+async fn wait_for<T>(
+    state: &str,
+    cx: &mut AsyncApp,
+    check: impl Fn(&mut App) -> Option<T>,
+) -> Result<T> {
+    let started = Instant::now();
+    loop {
+        if let Some(value) = cx.update(|cx| check(cx)) {
+            return Ok(value);
+        }
+        if started.elapsed() > Duration::from_secs(20) {
+            return Err(format!("Timed out waiting for {state}"));
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(20))
+            .await;
+    }
+}
+
+async fn capture_window(handle: AnyWindowHandle, output: &Path, cx: &mut AsyncApp) -> Result<()> {
+    // Selection, panel projections and scrolling can finish in different event-loop turns.
+    // Sample only this owned window until the renderer returns an unchanged frame for 200 ms.
+    let started = Instant::now();
+    let mut changed = started;
+    let mut previous = Vec::new();
+    let image = loop {
+        let image = handle
+            .update(cx, |_, window, cx| {
+                window.draw(cx).clear(cx);
+                window.render_to_image()
+            })
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("Window capture failed: {e}"))?;
+        if previous.as_slice() == image.as_raw() {
+            if changed.elapsed() >= Duration::from_millis(200) {
+                break image;
+            }
+        } else {
+            previous = image.into_raw();
+            changed = Instant::now();
+        }
+        if started.elapsed() > Duration::from_secs(20) {
+            return Err("Window did not settle for capture".into());
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(40))
+            .await;
+    };
+    if image.width() == 0
+        || image.height() == 0
+        || image.pixels().all(|p| p == image.get_pixel(0, 0))
+    {
+        return Err("The window renderer returned an empty frame".into());
+    }
+    image.save(output).map_err(|e| format!("Writing PNG: {e}"))
+}
+
+fn main() -> std::process::ExitCode {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.as_slice() == ["--list"] {
+        for scene in Scene::ALL {
+            println!("{}", scene.name());
+        }
+        return std::process::ExitCode::SUCCESS;
+    }
+    let capture = match Capture::prepare(&args) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("{e}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    let outcome = Rc::new(RefCell::new(Err("Window closed before capture".into())));
+    let write = outcome.clone();
+    gpui_platform::application().run(move |cx| {
+        cx.set_global(hbstudio::BackgroundScene);
+        match Assembly::start(capture.inputs.clone(), cx) {
+            Ok(app) => {
+                cx.subscribe(&app, {
+                    let write = write.clone();
+                    move |_, event, cx| {
+                        if let hbstudio::AssemblyEvent::WindowFailed(e) = event {
+                            *write.borrow_mut() = Err(e.message_in(hbs_ui::UiLanguage::English));
+                            cx.quit();
+                        }
+                    }
+                })
+                .detach();
+                cx.spawn(async move |cx| {
+                    *write.borrow_mut() = capture.capture(app, cx).await;
+                    cx.update(|cx| cx.quit());
+                })
+                .detach();
+            }
+            Err(e) => {
+                *write.borrow_mut() = Err(e.message_in(hbs_ui::UiLanguage::English));
+                cx.quit();
+            }
+        }
+    });
+    match &*outcome.borrow() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("uix_scenes: {error}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}

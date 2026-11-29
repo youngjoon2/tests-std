@@ -425,7 +425,7 @@ impl Assembly {
     pub(super) fn open_settings_window(&mut self, cx: &mut Context<Self>) {
         if let Some(handle) = self.settings_window {
             if handle
-                .update(cx, |_, window, _| window.activate_window())
+                .update(cx, |_, window, cx| crate::app_window::activate(window, cx))
                 .is_ok()
             {
                 return;
@@ -455,7 +455,7 @@ impl Assembly {
                     let focus = view.focus_handle(cx);
                     window.focus(&focus, cx);
                     window.set_window_title(&settings_window_title(look.language));
-                    window.activate_window();
+                    crate::app_window::activate(window, cx);
                     cx.entity()
                 })
                 .map(|view| (handle, view))

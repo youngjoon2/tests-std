@@ -4,7 +4,7 @@ use hbs_workspace::{PackPlaceInputs, StoreRoot};
 use hbstudio::{AppInputs, EnginePlace};
 use std::{fs, io, path::Path};
 
-fn copy_folder(source: &Path, destination: &Path) -> io::Result<()> {
+pub(crate) fn copy_folder(source: &Path, destination: &Path) -> io::Result<()> {
     fs::create_dir_all(destination)?;
     for entry in fs::read_dir(source)? {
         let entry = entry?;

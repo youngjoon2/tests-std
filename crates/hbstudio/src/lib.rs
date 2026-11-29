@@ -24,6 +24,8 @@
 //! pack place the executable gives (49.29).
 
 mod app_window;
+#[cfg(feature = "fixtures")]
+pub use app_window::BackgroundScene;
 mod assembly;
 mod commands;
 mod commands_part2;

@@ -284,6 +284,30 @@ impl ExplorerView {
         }
     }
 
+    /// Expand the visible folder or indexed file with this project-relative path. Uses the
+    /// same expansion and asynchronous row build as the disclosure in the tree.
+    pub fn expand_entry(&mut self, path: &Path, cx: &mut Context<Self>) -> bool {
+        let row = self
+            .shown
+            .source
+            .rows()
+            .iter()
+            .find(|row| {
+                matches!(
+                    row.kind,
+                    ExplorerRowKind::Folder { .. } | ExplorerRowKind::File { expanded: Some(_) }
+                ) && self
+                    .entry(row)
+                    .is_some_and(|(_, entry)| entry.as_ref() == path)
+            })
+            .cloned();
+        let Some(row) = row.filter(|_| self.tags.is_empty()) else {
+            return false;
+        };
+        self.set_expanded(&row, true, cx);
+        true
+    }
+
     /// The focus handle of the filter field. The view's own handle (`Focusable`) is the
     /// tree's.
     pub fn filter_focus_handle(&self, cx: &App) -> FocusHandle {
