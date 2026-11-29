@@ -43,6 +43,8 @@ hbstudio의 결정 기록이다. "왜 지금의 방식인가"를 확인할 때 �
 | 0048 | [`0048-license-mit-or-apache-2.0.md`](0048-license-mit-or-apache-2.0.md) | 저장소 전체(코드, 문서, 제품 팩)의 라이선스는 `MIT OR Apache-2.0`이다(뿌리의 `LICENSE-MIT`, `LICENSE-APACHE`). 제3자 출처의 파일은 그 `NOTICE.md`의 라이선스를 따른다. 제품 팩 std는 0.7.1로 개정해 `license`를 그 값으로 한다. 템플릿 팩은 MIT 그대로다. 크레이트 매니페스트에는 `license` 필드를 두지 않는다 | 소유자(답), 주도 세션(판단 1~3) | 2026-11-29 | 승인. 구현은 LIC |
 | 0049 | [`0049-square-window-corners.md`](0049-square-window-corners.md) | 앱이 여는 창의 바깥 모서리도 각지다: 창을 여는 한 곳(`hbstudio`의 `app_window::open`)이 그 창의 DWM 모서리 속성을 "둥글게 하지 않음"으로 준다. 그 결과는 창을 막지 않는 이름 붙은 예외이고 버전 확인은 없다(Windows 10의 창 모서리는 원래 각지다) | 소유자(답), 주도 세션(판단 1~5) | 2026-11-29 | 승인. 구현은 WIN-CORNER |
 | 0050 | [`0050-rounded-toggle-switch.md`](0050-rounded-toggle-switch.md) | 토글 스위치(토글과 트리 행의 것)의 바탕과 손잡이만 모서리가 조금 둥글다: 바탕 0.25 rem, 손잡이 0.125 rem(UI 글자 16에서 4 px, 2 px). 토글 한 줄의 상자와 그 밖의 모든 상자는 각진 채이고, 크기, 색, 상태의 모양(손잡이의 자리와 채움)은 그대로다. 반경은 키트 한 곳(`toggle.rs`의 비공개 값)에 있다. 0046에서 스위치의 몫만 대신한다 | 소유자(답), 주도 세션(판단 1~3) | 2026-11-29 | 승인. 구현은 TGL-SOFT |
+| 0051 | [`0051-ui-overhaul-in-one-codex-session.md`](0051-ui-overhaul-in-one-codex-session.md) | 화면 다듬기(꾸러미 UIX)는 지금 떠 있는 Codex 세션 하나가 통째로 하고, 끝에 한 번 리뷰한다. GUI 실물 확인(찍기만): 그 꾸러미의 에이전트와 리뷰가 자기 worktree에서 지은 창을 띄우고 그 창 하나만 찍는다. 화면 상태는 앱 안의 명령으로 만들고 입력 합성은 하지 않는다. 영어가 기본 화면 언어다 | 소유자(지시와 답), 주도 세션(판단) | 2026-11-29 | 승인. 구현은 UIX |
+| 0052 | [`0052-screen-design-menu-bar-tree-and-depth.md`](0052-screen-design-menu-bar-tree-and-depth.md) | 화면 설계: 제목 표시줄의 메뉴 막대(File, Edit, View, Run, Debug, Bench, Help), 종류별 프로젝트 트리, 영역마다 패널 하나와 상태 표시줄 아이콘, 층과 그림자로 입체감 있는 단추, 실은 글꼴(IBM Plex Sans KR, D2Coding, OFL 1.1), Zed 밀도. 기능과 낱말은 그대로 | 소유자(지적과 승인), 주도 세션(설계안) | 2026-11-29 | 승인. 구현은 UIX |
 
 ## 옛 기록 0001~0015의 지금 상태
 

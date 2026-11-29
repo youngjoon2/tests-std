@@ -1,6 +1,6 @@
 # hbstudio 에이전트 지침
 
-Instruction-Rev: 19
+Instruction-Rev: 20
 
 구현 에이전트와 검토 에이전트에게는 이 파일과 꾸러미의 지시(`brief.md`)가 역할 문서 전부다. 고치는 것은 주도 세션뿐이다.
 
@@ -44,8 +44,9 @@ Instruction-Rev: 19
 - `docs/architecture/dependencies.md` 밖의 크레이트(필요하면 보고서에 요청한다)와 tokio.
 - GPL인 Zed 크레이트와 GPL 드라이버 소스에 의존하거나, 열거나, 옮기는 것(`quality-rules.md` LC-2, `dependencies.md` 7장). 가져온 코드는 출처와 라이선스를 보고한다.
 - fixture와 커밋하는 글(보고서 포함)의 private 값: 실제 포트, 주소, 시리얼, credential, DUT 값, 사용자 경로와 이름. 예시는 192.0.2.0/24 같은 문서용 주소, 루프백, `EXAMPLE0001` 같은 가짜만 쓴다.
-- 데스크톱 입력 합성(키, 마우스, 창 활성화와 닫기), GUI 프로그램 띄우기.
-- 화면을 읽는 도구(스크린샷, 창 목록, 창 상태). 눈으로 봐야 하는 것은 "소유자 확인 필요"로 보고한다.
+- 데스크톱 입력 합성(키, 마우스, 창 활성화와 닫기). GUI 프로그램 띄우기(예외: 아래 「GUI 실물 확인」).
+- 화면을 읽는 도구(스크린샷, 창 목록, 창 상태). 눈으로 봐야 하는 것은 "소유자 확인 필요"로 보고한다(예외: 아래 「GUI 실물 확인」).
+  - **GUI 실물 확인**([ADR 0051](docs/adr/0051-ui-overhaul-in-one-codex-session.md)): `brief.md`가 이 이름의 절로 허락한 꾸러미에서만, 그 절의 조건대로 한다. 자기 worktree에서 지은 창을 띄우고 그 창 하나만 찍는다. 화면 상태는 앱 안의 명령으로 만든다. 입력 합성과 창 활성화는 그때도 하지 않는다. 앱이 쓰는 자리는 `target\` 아래로 바꿔 쥐고, 그림은 `target\` 아래에 두고 커밋하지 않는다. 끝나면 띄운 창을 닫는다.
 - `brief.md`가 명시하지 않은 실제 AI 에이전트(Claude, Codex, Copilot) 실행.
 - `.cmd`·`.bat` 실행, 셸 문자열 조립, PATH 탐색. 네이티브 exe, `node.exe <entry.js>`, 팩이 선언한 인터프리터만 argv로 띄운다. 예외는 저장소의 `ops\*.cmd`, `tools\*.cmd`다. 사람이 실행하고, 그 자체 시험(`tools\test-gate.ps1`)과 그 확인이 `cmd.exe`로 실행한다([ADR 0044](docs/adr/0044-build-from-cmd.md)).
 - 옛 실행 도구의 이름과 옛 어휘(`tools/policy/names.json`). 트리의 어느 폴더에서도 금지다.
