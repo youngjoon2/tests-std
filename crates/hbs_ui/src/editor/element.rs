@@ -471,7 +471,7 @@ impl DocumentEditor {
                 let token = if stale {
                     Token::TextMuted
                 } else {
-                    decorations::style_token(mark.style)
+                    mark.style.icon_and_color().1
                 };
                 for piece in &segment.pieces {
                     let Some(bounds) = self.underline(piece.clone(), &metrics).and_then(clip)

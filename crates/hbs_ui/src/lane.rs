@@ -7,7 +7,10 @@
 //! words of a length (the chip, [`length_chip`]) and of the axis.
 
 use crate::{UiStyle, painted_text, theme::Token};
-use gpui::{Div, SharedString, div, prelude::*, px, relative};
+use gpui::{
+    Bounds, Div, Pixels, SharedString, Window, canvas, div, fill, pattern_slash, prelude::*, px,
+    relative,
+};
 
 /// The width of a track in the units a place is given in: a place is a share of the track, 0 at
 /// its left end and `TRACK` at its right end.
@@ -188,6 +191,34 @@ fn share(place: u16) -> gpui::DefiniteLength {
     relative(f32::from(place.min(TRACK)) / f32::from(TRACK))
 }
 
+/// A span before the known origin in a timeline ruler or a particular window.
+/// The caller supplies the rectangle at its existing axis positions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeadHatch {
+    /// Extends over the full height of the ruler.
+    Axis,
+    /// Centred on the window mark, before the response.
+    Window,
+}
+
+impl LeadHatch {
+    /// Paint a 45-degree repeating stripe only inside `bounds`. At the baseline UI
+    /// size the stroke is 2 DIP with 4 DIP between strokes on the ruler and 3 on a window.
+    pub fn paint(self, bounds: Bounds<Pixels>, style: UiStyle, window: &mut Window) {
+        let (gap, opacity) = match self {
+            Self::Axis => (4., 0.28),
+            Self::Window => (3., 0.75),
+        };
+        // GPUI expresses slash width and gap along the horizontal device-pixel axis.
+        // Convert the perpendicular CSS lengths to that axis at the window's scale.
+        let unit = f32::from(style.metrics.scaled_px(1.))
+            * window.scale_factor()
+            * std::f32::consts::SQRT_2;
+        let ink = style.theme.color(Token::TextMuted).opacity(opacity);
+        window.paint_quad(fill(bounds, pattern_slash(ink, 2. * unit, gap * unit)));
+    }
+}
+
 /// The parts of `shape` on a track that fills its parent: the axis line, the lead (hatched: a
 /// length nobody knows), the part before the start that is not counted (dashed), the start mark
 /// and the interval's bar. The parent gives the height (a row of the kit). Each part carries the
@@ -223,15 +254,20 @@ pub fn lane_track(key: SharedString, shape: LaneShape, style: UiStyle) -> Div {
         shape.start
     };
     if shape.lead && shape.origin > shape.start {
+        let height = metrics.scaled_px(11.);
         track = track.child(
             part("lead")
                 .left(share(shape.start))
                 .w(share(shape.origin - shape.start))
-                .top(px(bar_top))
-                .h(px(bar))
-                .border(px(line))
-                .border_dashed()
-                .border_color(theme.color(Token::TextAccent)),
+                .top((px(row) - height) / 2.)
+                .h(height)
+                .child(
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds, (), window, _| LeadHatch::Window.paint(bounds, style, window),
+                    )
+                    .size_full(),
+                ),
         );
     }
     if !shape.lead && shape.start > shape.origin {

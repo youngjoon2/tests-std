@@ -382,6 +382,10 @@ impl TabBar {
 /// The bounds of the dirty mark and of the close mark one tab painted in a frame.
 type MarkBounds = (Option<Bounds<Pixels>>, Option<Bounds<Pixels>>);
 
+// Insets inside the one-DIP tab border. The label and trailing marks share this space.
+const TAB_LEFT_INSET: f32 = 11.;
+const TAB_RIGHT_INSET: f32 = 9.;
+
 impl TabBar {
     fn caption_width(item: &TabItem, viewport: f32, style: UiStyle, window: &Window) -> f32 {
         let metrics = style.metrics;
@@ -402,7 +406,8 @@ impl TabBar {
         };
         let places = u8::from(item.dirty || item.closable) + u8::from(item.closable);
         (text
-            + 2. * (metrics.padding() + metrics.line())
+            + f32::from(metrics.scaled_px(TAB_LEFT_INSET + TAB_RIGHT_INSET))
+            + 2. * metrics.line()
             + metrics.icon_size() * f32::from(places)
             + 1.)
             .ceil()
@@ -439,7 +444,7 @@ impl TabBar {
         }
         let count = self.visible.len();
         let minimum = if self.compact {
-            2. * (metrics.padding() + metrics.line())
+            f32::from(metrics.scaled_px(TAB_LEFT_INSET + TAB_RIGHT_INSET)) + 2. * metrics.line()
         } else {
             metrics.tab_width()
         };
@@ -847,7 +852,8 @@ impl Render for TabBar {
                 .flex_shrink_0()
                 .flex()
                 .items_center()
-                .px(px(metrics.padding()))
+                .pl(metrics.scaled_px(TAB_LEFT_INSET))
+                .pr(metrics.scaled_px(TAB_RIGHT_INSET))
                 .bg(theme.color(if active {
                     Token::TabActiveBackground
                 } else {

@@ -1075,20 +1075,24 @@ impl Tree {
                             |part| part.max_w(relative(LABEL_SHARE)),
                         )
                     })
-                    .when(!trailing, |part| part.flex_1())
+                    .when(!trailing, |part| {
+                        // The shared row gap also separates chevrons and icons. Only a note
+                        // receives the extra space between its text and the name.
+                        part.flex_1()
+                            .ml(metrics.scaled_px(11.) - px(metrics.space()))
+                    })
                     .min_w_0()
                     .flex()
                     .overflow_hidden();
                 let color = match row_style.detail {
                     TreeDetailStyle::Status { icon, tone } => {
-                        let (foreground, background, border) = tone.colors();
+                        let (foreground, _, border) = tone.colors();
                         detail_part = detail_part
                             .items_center()
                             .gap(px(metrics.space()))
                             .px(px(metrics.space()))
                             .border(px(metrics.line()))
                             .border_color(theme.color(border))
-                            .bg(theme.color(background))
                             .child(
                                 div().flex_none().flex().child(
                                     icon.draw(theme, foreground, metrics)
@@ -1127,6 +1131,10 @@ impl Tree {
                                 theme.color(Token::BorderVariant),
                                 gpui::BorderStyle::Solid,
                             );
+                            // The panel header already separates the first band.
+                            if index == 0 {
+                                rules.border_widths.top = px(0.);
+                            }
                             rules.border_widths.left = px(0.);
                             rules.border_widths.right = px(0.);
                             window.paint_quad(rules);
@@ -1313,6 +1321,54 @@ mod presentation_tests {
     }
 
     #[gpui::test]
+    fn notes_have_the_sampled_gap_and_first_sections_use_the_panel_header_rule(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (tree, cx) = cx.add_window_view(|w, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+            let mut tree = Tree::new("Empty", appearance, 0, cx);
+            tree.set_source(Rc::new(Sections(TreeDetailStyle::Note)), cx);
+            tree
+        });
+        cx.simulate_resize(gpui::size(px(400.), px(180.)));
+        let appearance = tree.read_with(cx, |tree, _| tree.appearance.clone());
+        for base in [12, 14, 18] {
+            appearance.update(cx, |a, cx| {
+                use crate::metrics::FontSize;
+                a.set_fonts(FontSize::new(base).unwrap(), FontSize::CONTENT_DEFAULT, cx);
+            });
+            cx.run_until_parked();
+            take_painted_labels();
+            cx.update(|w, cx| w.draw(cx).clear(cx));
+            let labels = take_painted_labels();
+            let name = labels.iter().find(|r| r.source == "example.hbt").unwrap();
+            let note = labels.iter().find(|r| r.source == "active").unwrap();
+            let wanted = px(11. * base as f32 / 14.);
+            assert!((note.bounds.left() - name.text_right - wanted).abs() <= px(1.));
+            let frame = tree.read_with(cx, |tree, _| tree.frame());
+            let band = frame.rows.iter().find(|r| r.index == 0).unwrap().bounds;
+            cx.update(|w, _| {
+                let scale = w.scale_factor();
+                let quads = w.painted_quads();
+                let rules = quads
+                    .iter()
+                    .filter(|q| {
+                        q.bounds == band.scale(scale)
+                            && q.border_widths.bottom == px(1.).scale(scale)
+                    })
+                    .collect::<Vec<_>>();
+                assert!(!rules.is_empty(), "the bottom rule remains");
+                assert!(
+                    rules
+                        .iter()
+                        .all(|q| q.border_widths.top == px(0.).scale(scale)),
+                    "no double rule below the panel header"
+                );
+            });
+        }
+    }
+
+    #[gpui::test]
     fn leading_detail_keeps_its_scaled_column_and_muted_text_before_the_body(
         cx: &mut gpui::TestAppContext,
     ) {
@@ -1404,7 +1460,7 @@ mod presentation_tests {
             assert!(window.painted_quads().iter().any(|quad| quad.bounds
                 == header_bounds.scale(scale)
                 && quad.border_color == theme.color(Token::BorderVariant)
-                && quad.border_widths.top == px(1.).scale(scale)
+                && quad.border_widths.top == px(0.).scale(scale)
                 && quad.border_widths.bottom == px(1.).scale(scale)
                 && quad.border_widths.left == px(0.).scale(scale)
                 && quad.border_widths.right == px(0.).scale(scale)));
@@ -1574,9 +1630,13 @@ mod presentation_tests {
             assert!(status.bounds.left() >= chip.left() + status.font_size);
             cx.update(|window, _| {
                 let bounds = chip.scale(window.scale_factor());
-                assert!(window.painted_quads().iter().any(
+                let quads = window.painted_quads();
+                assert!(quads.iter().any(
                     |q| q.bounds == bounds && q.border_color == theme.color(Token::ErrorBorder)
                 ));
+                assert!(!quads.iter().any(|q| q.bounds == bounds
+                    && q.background
+                        == gpui::solid_background(theme.color(Token::ErrorBackground))));
             });
             assert!(label.bounds.left() > header.bounds.left());
             assert!(count.bounds.left() > header.bounds.right());

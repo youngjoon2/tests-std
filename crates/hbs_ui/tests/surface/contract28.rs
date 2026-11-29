@@ -49,11 +49,12 @@ use std::{
 // ---- the value types ----
 
 #[test]
-fn there_are_six_token_kinds_and_four_mark_styles() {
+fn there_are_six_token_kinds_and_five_mark_styles() {
     let kinds: HashSet<TokenKind> = TokenKind::ALL.into_iter().collect();
     assert_eq!(kinds.len(), 6);
     let styles: HashSet<MarkStyle> = MarkStyle::ALL.into_iter().collect();
-    assert_eq!(styles.len(), 4);
+    assert_eq!(styles.len(), 5);
+    assert!(styles.contains(&MarkStyle::Unresolved));
 }
 
 #[test]

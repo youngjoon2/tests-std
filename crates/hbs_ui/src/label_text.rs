@@ -261,12 +261,25 @@ impl Element for ElidedText {
         window: &mut Window,
         cx: &mut App,
     ) {
+        // The measured element fills its cell. Align the shaped glyphs, whose width can be
+        // much smaller than the layout box (notably the "#" above a column of numbers).
+        let mut origin = bounds.origin;
+        if matches!(
+            self.role,
+            LabelRole::TableHeading {
+                right_aligned: true,
+                ..
+            }
+        ) {
+            origin.x = bounds.right() - line.width();
+        }
         #[cfg(test)]
         PAINTED_LABELS.with(|records| {
             records.borrow_mut().push(LabelPaintRecord {
                 source: self.text.clone(),
                 painted: line.text.clone(),
                 bounds,
+                text_right: origin.x + line.width(),
                 font_size: layout.font_size,
                 line_height: layout.line_height,
                 color: layout.color,
@@ -274,7 +287,7 @@ impl Element for ElidedText {
         });
         let result = window.with_content_mask(Some(ContentMask { bounds }), |window| {
             line.paint(
-                bounds.origin,
+                origin,
                 layout.line_height,
                 TextAlign::Left,
                 None,
@@ -365,6 +378,7 @@ pub(crate) struct LabelPaintRecord {
     pub source: SharedString,
     pub painted: SharedString,
     pub bounds: Bounds<Pixels>,
+    pub text_right: Pixels,
     pub font_size: Pixels,
     pub line_height: Pixels,
     pub color: Hsla,

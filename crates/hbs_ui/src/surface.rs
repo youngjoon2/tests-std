@@ -290,6 +290,16 @@ impl UiStyle {
             .border_color(self.theme.color(Token::BorderVariant))
     }
 
+    /// Insets an empty-state message or filter control on all sides, leaving adjacent tree
+    /// rows and section rules free to span the dock.
+    pub fn panel_inset(self) -> Div {
+        div()
+            .w_full()
+            .min_w_0()
+            .flex_shrink_0()
+            .p(self.metrics.scaled_px(8.))
+    }
+
     /// Standard inset for free-standing information lines inside a panel.
     pub fn panel_line(self) -> Div {
         div()
@@ -404,6 +414,20 @@ mod tests {
             depth,
             language: UiLanguage::English,
             metrics: UiMetrics::default(),
+        }
+    }
+
+    #[test]
+    fn panel_insets_wrap_only_the_filter_or_message_and_scale_on_each_edge() {
+        use crate::metrics::FontSize;
+        for base in [12, 14, 18, 24] {
+            let mut style = appearance(Theme::Dark, ButtonDepth::Bevel);
+            style.metrics = UiMetrics::new(FontSize::new(base).unwrap(), FontSize::CONTENT_DEFAULT);
+            let mut inset = style.panel_inset();
+            assert_eq!(
+                inset.style().padding,
+                div().p(px(8. * base as f32 / 14.)).style().padding
+            );
         }
     }
 

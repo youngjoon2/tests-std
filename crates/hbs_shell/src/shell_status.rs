@@ -278,7 +278,10 @@ impl Shell {
                             div()
                                 .w(px(style.metrics.line()))
                                 .h(px(style.metrics.rem_pixels(1.0)))
-                                .mx(px(style.metrics.rem_pixels(4. / 14.)))
+                                .mx(
+                                    (style.metrics.status_group_gap() - px(style.metrics.line()))
+                                        / 2.,
+                                )
                                 .bg(style.theme.color(Token::BorderVariant)),
                         )
                     })

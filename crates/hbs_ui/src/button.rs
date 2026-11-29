@@ -531,7 +531,7 @@ impl StatusLabel {
 impl RenderOnce for StatusLabel {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
-        let (foreground, background, border) = self.tone.colors();
+        let (foreground, _, border) = self.tone.colors();
         let metrics = style.metrics;
         let plain_value = self.presentation == StatusPresentation::Value;
         let line_height = metrics.rem_pixels(1.2);
@@ -564,7 +564,6 @@ impl RenderOnce for StatusLabel {
                     .py(px(metrics.line()))
                     .border(px(metrics.line()))
                     .border_color(style.theme.color(border))
-                    .bg(style.theme.color(background))
             })
             .font_family(FONT_FAMILY)
             .text_size(px(size))
@@ -776,9 +775,7 @@ mod status_tests {
     }
 
     #[gpui::test]
-    fn only_the_explicit_chip_has_a_background_and_the_status_survives_a_long_name(
-        cx: &mut TestAppContext,
-    ) {
+    fn only_the_chip_has_a_border_and_the_status_survives_a_long_name(cx: &mut TestAppContext) {
         struct Roles(Entity<UiAppearance>);
         impl Render for Roles {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -848,12 +845,19 @@ mod status_tests {
             window.update(|w, _| {
                 let scale = w.scale_factor();
                 let quads = w.painted_quads();
-                for (bounds, backed) in [(value, false), (bar, false), (chip, true)] {
-                    let filled = quads.iter().any(|q| {
-                        q.background == style.theme.color(Token::WarningBackground).into()
-                            && (q.bounds.origin.y.0 - f32::from(bounds.top()) * scale).abs() <= 1.
-                    });
-                    assert_eq!(filled, backed, "{bounds:?}");
+                for (bounds, bordered) in [(value, false), (bar, false), (chip, true)] {
+                    let bounds = bounds.scale(scale);
+                    assert!(!quads.iter().any(|q| {
+                        q.bounds == bounds
+                            && q.background == style.theme.color(Token::WarningBackground).into()
+                    }));
+                    assert_eq!(
+                        quads.iter().any(|q| {
+                            q.bounds == bounds
+                                && q.border_color == style.theme.color(Token::WarningBorder)
+                        }),
+                        bordered
+                    );
                 }
             });
         }

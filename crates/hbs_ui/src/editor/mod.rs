@@ -827,6 +827,7 @@ pub struct MarkMessageFrame {
     pub bounds: Bounds<Pixels>,
     /// The mark's index in [`Decorations::marks`].
     pub mark: usize,
+    /// The owner's wording for the severity icon tooltip.
     pub label: SharedString,
     /// The message lines shown (at most [`MARK_MESSAGE_LINES_MAX`]) and the lines it has.
     pub lines_shown: usize,
@@ -834,7 +835,7 @@ pub struct MarkMessageFrame {
     /// The other marks under the caret, counted on their own line with their words in its
     /// tooltip (FR-UXA-32).
     pub others: usize,
-    /// The strip shows [`MARK_STALE_LABEL`] before the label.
+    /// The strip shows [`MARK_STALE_LABEL`] before the severity icon.
     pub stale: bool,
 }
 

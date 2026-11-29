@@ -3,15 +3,15 @@
 // crates/gpui/src/elements/{div.rs,canvas.rs} (Apache-2.0). See ../../NOTICE.md.
 //! The strip under the text that shows the mark under the caret (contract 28, `hbs_ui.md`
 //! 28.4). Colour is not the only signal (`ux.md` 3): the strip shows the icon of the mark's
-//! style with the owner's word for it (the kit's `StatusLabel`), `낡음` with its icon before
-//! it while the marks are stale, and the message line by line, up to
+//! style with the owner's severity in the icon tooltip, `낡음` with its icon before it
+//! while the marks are stale, and the original message line by line, up to
 //! `MARK_MESSAGE_LINES_MAX` lines, the last shown one followed by `외 {n}줄` when there are
 //! more. A line longer than the strip is elided with the whole line in a tooltip. The strip
 //! is the bottom line inside the widget; the text viewport gives up its height. Its layout and
 //! size are [출발점].
 use super::{
     DocumentEditor, MARK_MESSAGE_LINES_MAX, MARK_STALE_LABEL, MarkMessageFrame, MarkStyle,
-    decorations, mark_more_lines_text,
+    mark_more_lines_text,
 };
 use crate::{StatusLabel, StatusTone, TruncatedLabel, UiStyle, icons::Icon, theme::Token};
 use gpui::{AnyElement, Context, SharedString, canvas, div, prelude::*, px};
@@ -75,23 +75,20 @@ pub(super) fn strip(
     let theme = style.theme;
     let metrics = style.metrics;
     let appearance = editor.appearance.clone();
-    let tone_token = decorations::style_token(message.style);
-    let icon = decorations::style_icon(message.style);
-    // The kit's status label needs a word; a mark the owner gave without one shows its icon
-    // only, and the frame records the empty label as given.
-    let label = match StatusLabel::new(
-        message.label.clone(),
-        icon,
-        decorations::style_tone(message.style),
-        appearance.clone(),
-    ) {
-        Ok(label) => label.into_any_element(),
-        Err(_) => div()
-            .flex()
-            .flex_shrink_0()
-            .child(icon.draw(theme, tone_token, metrics))
-            .into_any_element(),
-    };
+    let (icon, token) = message.style.icon_and_color();
+    let severity = div()
+        .id("editor-mark-severity")
+        .debug_selector(move || format!("editor-mark-severity-{}", icon.file_name()))
+        .flex_none()
+        .child(icon.draw_status(theme, token, metrics))
+        .when(!message.label.is_empty(), |element| {
+            let label = message.label.clone();
+            let appearance = appearance.clone();
+            element.tooltip(move |_, cx| {
+                cx.new(|cx| crate::Tooltip::new(label.clone(), appearance.clone(), cx))
+                    .into()
+            })
+        });
     let stale = message
         .stale
         .then(|| {
@@ -149,7 +146,7 @@ pub(super) fn strip(
         .gap(px(metrics.space()))
         .min_w_0()
         .children(stale)
-        .child(label);
+        .child(severity);
     if let Some((index, line)) = lines.next() {
         first = first.child(line_row(index, line).flex_1());
     }
