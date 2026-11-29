@@ -588,3 +588,34 @@ fn measurement_headers_align_with_cells_and_details_show_full_evidence(cx: &mut 
         }
     }
 }
+
+#[gpui::test]
+fn inserting_an_earlier_series_clears_the_previous_measurement_selection(cx: &mut TestAppContext) {
+    let station = station(cx);
+    let (panel, w) = panel_in(cx, &station, Some(facts(1)), hbs_ui::UiLanguage::English);
+    w.update(|win, cx| panel.read(cx).focus_handle(cx).focus(win, cx));
+    w.simulate_keystrokes("home");
+    w.run_until_parked();
+    w.update(|_, cx| {
+        let p = panel.read(cx);
+        assert_eq!(p.list.read(cx).selected(), Some(0));
+        let mut snapshot = (*p.snapshot).clone();
+        let mut batch = (**snapshot.batches.back().unwrap()).clone();
+        batch.sequence += 1;
+        batch.readings = vec![reading(
+            "aaa",
+            "current",
+            "current",
+            EvidenceValue::Integer(7),
+            400,
+        )];
+        snapshot.batches.push_back(Arc::new(batch));
+        panel.update(cx, |p, cx| p.set_snapshot(Arc::new(snapshot), cx));
+    });
+    w.run_until_parked();
+    w.update(|_, cx| {
+        let p = panel.read(cx);
+        assert!(p.rows()[0].label.contains("aaa.current.current"));
+        assert!(p.list.read(cx).selected().is_none());
+    });
+}

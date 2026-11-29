@@ -95,7 +95,11 @@ pub(crate) fn axis_caption(lang: hbs_ui::UiLanguage, axis: &hbs_ui::lane::Axis) 
 
 pub(crate) fn axis_ruler(axis: &hbs_ui::lane::Axis, style: UiStyle) -> AnyElement {
     let origin = axis.origin();
-    canvas(
+    let length = hbs_workspace::plan_length_text_in(
+        hbs_plan::Length::Known(hbs_schema::Nanos(axis.span())),
+        crate::model_language(style.language),
+    );
+    let ruler = canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
             let color = style.theme.color(Token::TextMuted);
@@ -126,46 +130,78 @@ pub(crate) fn axis_ruler(axis: &hbs_ui::lane::Axis, style: UiStyle) -> AnyElemen
         },
     )
     .w_full()
-    .h(px(style.metrics.space() + 1.))
+    .h(px(style.metrics.space() + 1.));
+    div()
+        .flex()
+        .flex_col()
+        .child(ruler)
+        .child(
+            div()
+                .flex()
+                .pl(gpui::relative(f32::from(origin) / f32::from(TRACK)))
+                .justify_between()
+                .child(hbs_ui::painted_text("0 s"))
+                .child(hbs_ui::painted_text(length)),
+        )
+        .into_any_element()
+}
+
+pub(crate) fn mark_element(
+    mark: &MarkRecord,
+    nodes: usize,
+    origin: u16,
+    style: UiStyle,
+) -> AnyElement {
+    if let Some(end) = mark.timeout_end {
+        return timeout_limit(origin, end, style);
+    }
+    glyph(mark.kind, mark.shape, mark.lane_span, nodes, style)
+}
+
+fn timeout_limit(origin: u16, end: u16, style: UiStyle) -> AnyElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let start = bounds.left() + bounds.size.width * (f32::from(origin) / f32::from(TRACK));
+            let stop =
+                bounds.left() + bounds.size.width * (f32::from(end) / f32::from(TRACK)) - px(1.);
+            let middle = bounds.top() + bounds.size.height * 0.5;
+            let color = style.theme.color(Token::SyntaxNumber);
+            let mut x = start;
+            while x + px(2.) <= stop {
+                window.paint_quad(fill(
+                    Bounds::new(point(x, middle), size(px(2.), px(1.))),
+                    color,
+                ));
+                x += px(5.);
+            }
+            window.paint_quad(fill(
+                Bounds::new(point(stop, middle - px(4.)), size(px(1.), px(8.))),
+                color,
+            ));
+        },
+    )
+    .size_full()
     .into_any_element()
 }
 
-pub(crate) fn mark_element(mark: &MarkRecord, nodes: usize, style: UiStyle) -> AnyElement {
-    if let Some(end) = mark.timeout_end {
-        return canvas(
-            |_, _, _| {},
-            move |bounds, _, window, _| {
-                let start = bounds.left();
-                let stop = start + bounds.size.width * (f32::from(end) / f32::from(TRACK)) - px(1.);
-                let middle = bounds.top() + bounds.size.height * 0.5;
-                let color = style.theme.color(Token::SyntaxNumber);
-                let mut x = start;
-                while x + px(2.) <= stop {
-                    window.paint_quad(fill(
-                        Bounds::new(point(x, middle), size(px(2.), px(1.))),
-                        color,
-                    ));
-                    x += px(5.);
-                }
-                window.paint_quad(fill(
-                    Bounds::new(point(stop, middle - px(4.)), size(px(1.), px(8.))),
-                    color,
-                ));
-            },
+pub(crate) fn limit_sample(lead: bool, style: UiStyle) -> AnyElement {
+    if lead {
+        glyph(
+            MarkKind::WindowBar,
+            Some(hbs_ui::lane::LaneShape {
+                origin: TRACK / 2,
+                start: 0,
+                end: TRACK,
+                lead: true,
+            }),
+            None,
+            0,
+            style,
         )
-        .size_full()
-        .into_any_element();
+    } else {
+        timeout_limit(0, TRACK, style)
     }
-    if mark.shape.is_none()
-        && matches!(
-            mark.kind,
-            MarkKind::WaitGap | MarkKind::WindowBar | MarkKind::Delay | MarkKind::HoldMark
-        )
-    {
-        return hbs_ui::painted_text(style.language.label("Unknown", "알 수 없음"))
-            .into_any_element();
-    }
-    glyph(mark.kind, mark.shape, mark.lane_span, nodes, style)
 }
 
 /// An illustrative swatch in the legend never contributes to the plan's axis.

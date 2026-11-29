@@ -31,14 +31,19 @@ fn a_person_line_is_a_row_with_the_length_of_the_person_s_answer(cx: &mut TestAp
             )
         })
         .collect();
-    let expected = Some("계획 · 상대 · 기준 앞 줄 끝 · 길이 모름(사람의 답)".to_owned());
-    for written in ["ask \"LED on?\"", "operator \"Press reset\""] {
+    for (line, written) in [
+        (lines[1].id, "ask \"LED on?\""),
+        (lines[2].id, "operator \"Press reset\""),
+    ] {
+        assert!(details.iter().any(|(label, detail)| {
+            label.as_deref().is_some_and(|l| l.contains(written)) && detail.is_none()
+        }));
+        h.update(|v, w, cx| v.select_line(line, w, cx)).unwrap();
+        h.draw();
         assert!(
-            details.iter().any(|(label, detail)| label
-                .as_deref()
-                .is_some_and(|l| l.contains(written))
-                && *detail == expected),
-            "{written}: {details:?}"
+            h.cx.debug_bounds("text:계획 · 상대 · 기준 앞 줄 끝 · 길이 모름(사람의 답)")
+                .is_some(),
+            "{written}"
         );
     }
     assert!(

@@ -234,3 +234,53 @@ fn a_created_document_rescans_when_created_and_when_first_saved(cx: &mut TestApp
     assert!(!states.iter().any(|state| scanning(state)), "no rescan");
     scratch.finish();
 }
+
+#[gpui::test]
+fn saving_a_parent_profile_refreshes_the_inherited_roles(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("profile-parent-save");
+    let parent_text = "schema = 1\nname = \"base\"\n";
+    let path = scratch.write(&["base.dut.toml"], parent_text.as_bytes());
+    scratch.write(
+        &["sub.dut.toml"],
+        b"schema = 1\nname = \"sub\"\nextends = \"base\"\n",
+    );
+    let (documents, project, events) = project(ScanLimits::PRODUCT, cx);
+    let first = scan(&project, &events, scratch.root(), cx);
+    let roles = |s: &hbs_workspace::ProjectSnapshot| {
+        let index = s
+            .entries()
+            .iter()
+            .position(|e| e.path.as_ref() == Path::new("sub.dut.toml"))
+            .unwrap() as u32;
+        let Some(hbs_workspace::ProjectProfile::Ready { roles, .. }) = s.profile(index) else {
+            panic!("inherited profile unavailable: {:?}", s.profile(index))
+        };
+        roles
+            .iter()
+            .map(|(name, ty)| (name.to_string(), ty.to_string()))
+            .collect::<Vec<_>>()
+    };
+    assert!(roles(&first).is_empty());
+    let log = EventLog::new(&documents, cx);
+    let id = open(&documents, &log, &path, cx);
+    edit(
+        &documents,
+        id,
+        &[(
+            parent_text.len(),
+            parent_text.len(),
+            "[role.link]\ntype = \"console\"\n",
+        )],
+        EditMerge::NewStep,
+        cx,
+    );
+    log.take();
+    save(&documents, &log, id, cx);
+    cx.run_until_parked();
+    let state = project.read_with(cx, |p, _| p.state());
+    assert_eq!(
+        roles(&ready(&state)),
+        [("link".to_owned(), "console".to_owned())]
+    );
+    scratch.finish();
+}

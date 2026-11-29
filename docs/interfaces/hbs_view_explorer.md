@@ -109,7 +109,7 @@ pub fn create_explorer(services: ExplorerServices, appearance: Entity<UiAppearan
 
 | 상수 | 글 | 쓰는 곳 | 근거 |
 |---|---|---|---|
-| `EXPLORER_TITLE` | `탐색` | 패널 제목. 조립이 왼쪽 영역에 등록한다 | `ux.md` 2.1의 대응표, 2.1.3 |
+| `EXPLORER_TITLE` | `탐색` | 패널 제목. 조립이 왼쪽 영역에 등록한다 | `ux.md` 2.1.3 |
 | `EXPLORER_NO_FOLDER` | `열린 폴더 없음` | 상태 줄: 연 폴더가 없다 | `ux.md` 2.1.3 |
 | `EXPLORER_SCANNING` | `찾는 중` | 상태 줄: 훑는 중. 아직 목록을 만들지 않은 테스트 파일의 메모 | `ux.md` 2.1.3, 3 |
 | `EXPLORER_TRUNCATED` | `항목이 너무 많아 일부만 보입니다` | 잘린 스냅샷의 첫 행 | 계획 7.2의 2(`ux.md` 2.1.3은 뜻을 적는다) |
@@ -371,3 +371,5 @@ S2-CG 결정 8절(OD-46 (b))과 10절의 요청 1이 계획 7.2의 5를 바꾼 �
 ## 선택된 DUT 프로필
 
 조립은 탐색기를 만든 뒤 한 번 `ExplorerView::bind_context(&workspace_context, cx)`를 호출한다. 탐색기는 현재 선택을 즉시 읽고 같은 WorkspaceContext의 선택 변경을 구독한다. DUT profiles에서 프로젝트 상대 경로로 일치하는 프로필에 고름 표시를 붙이고, 프로필을 펼치면 역할과 시뮬레이션 모델 또는 해석 오류를 보여 준다.
+
+세 구역은 처음에 모두 펼쳐 있다. 머리 수는 현재 필터에 해당하는 파일·그룹·프로필 수다. 읽지 못한 폴더와 링크를 Tests에도 표시하고 프로필 해석 실패는 접힌 상태에서도 보인다. 그룹은 저장본의 선언 줄로 연다. 개발용 장면의 expand_entry는 현재 화면에서 보이는 폴더나 파일을 프로젝트 상대 경로로 펼친다.

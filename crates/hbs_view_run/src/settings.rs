@@ -20,9 +20,7 @@ use std::{collections::HashSet, path::Path, rc::Rc, sync::Arc};
 /// The images a DUT profile declares, or why they are not known (FX-START).
 type ImageNames = Result<Arc<[Name]>, Arc<str>>;
 
-/// One row of the settings' list (FX-START). The scopes stay first and the debug switches last,
-/// so that their keys are those of before; the test files, the images and real speed stand
-/// between the scopes and the DUT profiles.
+/// Tests and files, images and the target/profile choices, then runtime options.
 enum Row<'a> {
     Section(&'static str),
     Scope(&'a ScopeChoice),
@@ -32,7 +30,7 @@ enum Row<'a> {
     Image(Option<&'a Name>),
     RealTime,
     Profile(&'a Arc<Path>),
-    Target(Target),
+    Target,
     Debug,
     PauseOnFailure,
 }
@@ -95,10 +93,10 @@ impl Choices {
             ));
         }
         i -= self.image_rows();
-        if i < 2 {
-            return Some(Row::Target([Target::Simulation, Target::Bench][i]));
+        if i == 0 {
+            return Some(Row::Target);
         }
-        i -= 2;
+        i -= 1;
         if let Some(profile) = self.profiles.get(i) {
             return Some(Row::Profile(profile));
         }
@@ -146,7 +144,7 @@ fn switch(lang: hbs_ui::UiLanguage, on: bool) -> Option<gpui::SharedString> {
 }
 impl Choices {
     fn len(&self) -> usize {
-        self.scopes.len() + self.files.len() + self.image_rows() + 4 + self.profiles.len() + 4
+        self.scopes.len() + self.files.len() + self.image_rows() + 3 + self.profiles.len() + 4
     }
     fn labels(&self, row: Row<'_>) -> (String, Option<gpui::SharedString>) {
         let lang = self.lang;
@@ -172,7 +170,7 @@ impl Choices {
                     "테스트 파일 · {}",
                     self.file_name(path)
                 ),
-                switch(lang, self.chosen_files.contains(path)),
+                None,
             ),
             Row::Image(Some(name)) => {
                 let chosen = self.overrides.iter().find(|o| o.name == *name);
@@ -234,24 +232,7 @@ impl Choices {
                 .to_owned(),
                 switch(lang, self.pause_on_failure),
             ),
-            Row::Target(target) => {
-                let label = if target == Target::Bench {
-                    lang.label("Target · Bench run", "대상 · 벤치 실행")
-                } else {
-                    lang.label("Target · Simulation run", "대상 · 시뮬레이션 실행")
-                };
-                let detail = if target == Target::Bench && !self.connected {
-                    Some(
-                        lang.label("Unavailable (no connected bench)", BENCH_UNAVAILABLE)
-                            .into(),
-                    )
-                } else if self.selected_target == Some(target) {
-                    Some(lang.label("Selected", "선택됨").into())
-                } else {
-                    None
-                };
-                (label.to_owned(), detail)
-            }
+            Row::Target => (lang.label("Target", "대상").to_owned(), None),
         }
     }
 }
@@ -825,8 +806,8 @@ pub fn create_run_settings(
             launch,
             region: FocusRegion::new(tab_index, cx),
             focus: [
-                focus_handle(tab_index + 1, cx),
                 focus_handle(tab_index + 2, cx),
+                focus_handle(tab_index + 1, cx),
             ],
             frame: RunSettingsFrame {
                 language: lang,
@@ -1527,20 +1508,30 @@ impl RunSettingsView {
             Some(ConfirmState::Run | ConfirmState::SaveAndRun)
         );
         let next = if choices.is_focused(window) {
-            if modifiers.shift || !can_confirm {
-                close
-            } else {
+            if modifiers.shift && can_confirm {
                 confirm
+            } else {
+                close
             }
-        } else if confirm.is_focused(window) {
-            if modifiers.shift { &choices } else { close }
-        } else if modifiers.shift && can_confirm {
-            confirm
+        } else if close.is_focused(window) {
+            if !modifiers.shift && can_confirm {
+                confirm
+            } else {
+                &choices
+            }
+        } else if modifiers.shift {
+            close
         } else {
             &choices
         };
         window.focus(next, cx);
         cx.stop_propagation();
+    }
+    fn choose_target(&mut self, target: Target, cx: &mut Context<Self>) {
+        if let Err(error) = self.select_target(target, cx) {
+            self.frame.message = Some(error.text(self.choices.lang).into());
+            cx.notify();
+        }
     }
     fn choice_element(
         &self,
@@ -1555,7 +1546,7 @@ impl RunSettingsView {
         if let Row::Section(name) = row {
             return style.section(name).size_full().into_any_element();
         }
-        if matches!(row, Row::Target(Target::Simulation)) {
+        if matches!(row, Row::Target) {
             return div()
                 .flex()
                 .items_center()
@@ -1594,7 +1585,7 @@ impl RunSettingsView {
                                 .on_activate(move |_, cx| {
                                     let _ = view.update(cx, |v, cx| {
                                         if v.choices.generation == generation {
-                                            v.activate_choice(i + offset, cx);
+                                            v.choose_target(target, cx);
                                         }
                                     });
                                 })
@@ -1612,10 +1603,14 @@ impl RunSettingsView {
             Row::PauseOnFailure => Some(self.choices.pause_on_failure),
             _ => None,
         };
+        let debug = matches!(row, Row::Debug);
         let (label, detail) = self.choices.labels(row);
         let generation = self.choices.generation;
         div()
             .id(("run-setting", i))
+            .when(debug, |row| {
+                row.debug_selector(|| "run-debug-option".into())
+            })
             .size_full()
             .flex()
             .items_center()
@@ -1623,18 +1618,23 @@ impl RunSettingsView {
             .px(gpui::px(style.metrics.padding()))
             .border_b_1()
             .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
-            .on_click(move |_, window, cx| {
+            .on_click(move |event, window, cx| {
                 let _ = view.update(cx, |v, cx| {
                     if v.choices.generation == generation {
                         v.list.update(cx, |list, cx| {
                             let _ = list.select(i, cx);
                             list.focus_handle(cx).focus(window, cx);
                         });
-                        v.activate_choice(i, cx);
+                        if event.click_count() == 2 {
+                            v.activate_choice(i, cx);
+                        }
                     }
                 });
             })
-            .children(chosen.map(|on| div().flex_shrink_0().child(if on { "☑" } else { "☐" })))
+            .children(chosen.map(|on| {
+                let icon = if on { Icon::Success } else { Icon::Square };
+                icon.draw(style.theme, hbs_ui::theme::Token::Icon, style.metrics)
+            }))
             .child(div().min_w_0().flex_1().child(hbs_ui::TruncatedLabel::new(
                 ("run-choice-title", i),
                 label,
@@ -1722,7 +1722,14 @@ impl RunSettingsView {
                 self.set_confirm(cx);
                 Ok(())
             }
-            Some(Row::Target(target)) => self.select_target(target, cx),
+            Some(Row::Target) => {
+                let target = if choices.selected_target == Some(Target::Simulation) {
+                    Target::Bench
+                } else {
+                    Target::Simulation
+                };
+                self.select_target(target, cx)
+            }
         };
         if let Err(e) = result {
             let lang = self.appearance.read(cx).snapshot().language;
@@ -1853,7 +1860,7 @@ impl Render for RunSettingsView {
         let weak = cx.weak_entity();
         let close = Button::new(
             "run-close",
-            lang.label("Close", "닫기"),
+            lang.label("Cancel", "취소"),
             &self.focus[1],
             self.appearance.clone(),
         )
@@ -1945,6 +1952,7 @@ impl Render for RunSettingsView {
                     .flex_wrap()
                     .items_center()
                     .gap(gpui::px(style.metrics.space()))
+                    .justify_end()
                     .child(close)
                     .child(confirm)
                     .children(

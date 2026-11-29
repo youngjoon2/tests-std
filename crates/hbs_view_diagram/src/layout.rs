@@ -385,18 +385,18 @@ impl Layout {
                             end: end.0,
                         });
                     }
-                    self.nodes[i].chain.label = format!(
-                        "{} · timeout · {}",
-                        self.nodes[i].chain.label,
-                        crate::drawing::interval_text(
-                            lang,
-                            PlanInterval {
-                                anchor: PlanAnchor::PreviousLine,
-                                length: *timeout
-                            }
-                        )
-                    )
-                    .into();
+                    let timeout = crate::drawing::interval_text(
+                        lang,
+                        PlanInterval {
+                            anchor: PlanAnchor::PreviousLine,
+                            length: *timeout,
+                        },
+                    );
+                    let row = &mut self.nodes[i].chain;
+                    row.detail = Some(match &row.detail {
+                        Some(detail) => format!("{detail} · timeout · {timeout}").into(),
+                        None => format!("timeout · {timeout}").into(),
+                    });
                 }
                 ProjectedKind::Window(w) => self.window_marks(w, i, text),
                 ProjectedKind::Start(start) => {
@@ -544,6 +544,7 @@ pub(crate) struct Visible {
     pub chain: Arc<[ChainRecord]>,
     pub marks: Arc<[MarkRecord]>,
     pub ranges: Arc<[std::ops::Range<usize>]>,
+    pub captions: Arc<[gpui::SharedString]>,
     pub folded: Arc<[LineId]>,
     pub nodes: Arc<[usize]>,
     pub local: Arc<HashMap<LineId, usize>>,
@@ -551,12 +552,14 @@ pub(crate) struct Visible {
     indices: Arc<HashMap<usize, usize>>,
     closed: Arc<HashSet<usize>>,
     pub total_nodes: usize,
+    pub origin: u16,
 }
 impl Visible {
     pub fn build(layout: &Layout, closed: Arc<HashSet<usize>>) -> Self {
         let mut chain = Vec::new();
         let mut marks = Vec::new();
         let mut ranges = Vec::new();
+        let mut captions = Vec::new();
         let mut parents = Vec::new();
         let mut indices = HashMap::new();
         let mut local = HashMap::new();
@@ -609,12 +612,36 @@ impl Visible {
                 mark.label = crate::drawing::mark_label(layout.lang, &mark, stop_line).into();
                 marks.push(mark);
             }
+            let caption = marks[first..]
+                .iter()
+                .map(|mark| {
+                    let word = crate::TIMELINE
+                        .iter()
+                        .find(|(kind, _, _)| *kind == mark.kind)
+                        .map(|(_, en, ko)| layout.lang.label(en, ko))
+                        .unwrap_or("");
+                    mark.interval.map_or_else(
+                        || word.to_owned(),
+                        |span| {
+                            let length = hbs_workspace::plan_length_text_in(
+                                span.length,
+                                crate::model_language(layout.lang),
+                            );
+                            format!("{word} · {length}")
+                        },
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" · ");
+            captions.push(gpui::SharedString::from(caption));
             ranges.push(first..marks.len());
         }
         Self {
             total_nodes: layout.nodes.len(),
+            origin: layout.axis.as_ref().map_or(0, Axis::origin),
             chain: chain.into(),
             marks: marks.into(),
+            captions: captions.into(),
             ranges: ranges.into(),
             folded: folded.into(),
             nodes: nodes.into(),

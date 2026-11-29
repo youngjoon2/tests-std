@@ -72,3 +72,61 @@ fn csv_headers_fit_at_ui14_and_details_follow_the_painted_selection(cx: &mut gpu
         );
     }
 }
+
+#[gpui::test]
+fn refusal_activation_emits_the_original_line_for_keyboard_and_double_click(
+    cx: &mut gpui::TestAppContext,
+) {
+    use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent};
+    use hbs_workspace::scenario_file::{Reason, Refusal};
+    let doc = hbs_workspace::fixtures::snapshot_lf("test 1\n");
+    let (view, w) = cx.add_window_view(|window, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        let docs = cx.new(Documents::new);
+        TestFormatView::new(doc.id, Format::Hbt, false, docs, None, look, cx)
+    });
+    let target = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let copy = target.clone();
+    let _sub = w.update(|_, cx| {
+        cx.subscribe(&view, move |_, e: &TestFormatEvent, _| {
+            let TestFormatEvent::GoToLine(line) = e;
+            copy.borrow_mut().push(*line);
+        })
+    });
+    let errors = [3, 9].map(|line| Refusal {
+        line,
+        original: "  ask ready".into(),
+        reason: Reason::Structure,
+        detail: "operator input".into(),
+        translated: None,
+    });
+    view.update(w, |v, cx| {
+        v.show_grid(
+            crate::csv_grid::Grid::refusals(&errors, hbs_ui::UiLanguage::English),
+            cx,
+        )
+    });
+    w.run_until_parked();
+    w.update(|win, cx| win.draw(cx).clear(cx));
+    let rows = w.update(|_, cx| view.read(cx).csv_frame(cx).unwrap().0.rows);
+    w.simulate_click(rows[1].1.center(), Modifiers::none());
+    assert!(target.borrow().is_empty());
+    w.simulate_keystrokes("enter");
+    let position = rows[0].1.center();
+    w.simulate_click(position, Modifiers::none());
+    w.simulate_event(MouseDownEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: Modifiers::none(),
+        click_count: 2,
+        first_mouse: false,
+    });
+    w.simulate_event(MouseUpEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: Modifiers::none(),
+        click_count: 2,
+    });
+    w.run_until_parked();
+    assert_eq!(*target.borrow(), [9, 3]);
+}

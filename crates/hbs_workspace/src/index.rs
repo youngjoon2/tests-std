@@ -23,7 +23,7 @@ const INDEX_CHUNK: usize = 256;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Indexed {
     pub(crate) value: FileIndex,
-    groups: Arc<[Arc<str>]>,
+    groups: Arc<[(Arc<str>, hbs_text::LineId)]>,
     pub(crate) profile: Option<Arc<ProjectProfile>>,
     pub(crate) lines: Arc<[Option<NonZeroU32>]>,
 }
@@ -70,7 +70,7 @@ impl IndexTable {
         self.slot(entry).map(|slot| &slot.value)
     }
 
-    pub(crate) fn groups(&self, entry: usize) -> &[Arc<str>] {
+    pub(crate) fn groups(&self, entry: usize) -> &[(Arc<str>, hbs_text::LineId)] {
         self.slot(entry).map_or(&[], |slot| &slot.groups)
     }
 
@@ -139,7 +139,7 @@ pub(crate) fn index_file(path: &Path) -> Indexed {
                 .nodes
                 .iter()
                 .filter_map(|node| match &node.kind {
-                    NodeKind::Group(name) => Some(Arc::from(name.value.as_str())),
+                    NodeKind::Group(name) => Some((Arc::from(name.value.as_str()), node.line)),
                     _ => None,
                 })
                 .collect();

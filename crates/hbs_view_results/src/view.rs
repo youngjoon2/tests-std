@@ -102,8 +102,8 @@ pub fn create_results(
         });
         let export_menu = cx.new(|cx| {
             let entries = [
-                ("JUnit XML", "JUnit XML"),
-                ("CSV", "CSV"),
+                ("Export JUnit XML", "JUnit XML로 내보내기"),
+                ("Export CSV", "CSV로 내보내기"),
                 ("Export line CSV", "줄 단위 CSV로 내보내기"),
             ]
             .map(|(en, ko)| hbs_ui::menu::MenuEntry::new(ko).with_english(Some(en.into())));

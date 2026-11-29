@@ -437,7 +437,15 @@ set={}
     let list = w.update(|_, cx| panel.read(cx).list.clone());
     w.update(|_, cx| list.update(cx, |l, cx| l.select(0, cx).unwrap()));
     w.run_until_parked();
-    let detail: Vec<_> = w.update(|_, cx| panel.read(cx).detail.borrow().iter().cloned().collect());
+    let detail: Vec<_> = w.update(|_, cx| {
+        panel
+            .read(cx)
+            .detail
+            .borrow()
+            .iter()
+            .map(|r| (r.text.clone(), r.icon))
+            .collect()
+    });
     assert!(
         detail
             .iter()
@@ -508,7 +516,11 @@ fn narrow_pack_and_detail_rows_reveal_and_copy_the_full_digest(cx: &mut TestAppC
             pack: None,
         }]);
         panel.list.update(cx, |list, cx| list.set_count(1, cx));
-        *panel.detail.borrow_mut() = Arc::from([(detail.clone(), None)]);
+        *panel.detail.borrow_mut() = Arc::from([DetailLine {
+            text: detail.clone(),
+            icon: None,
+            heading: false,
+        }]);
         panel.details.update(cx, |list, cx| list.set_count(1, cx));
         panel
     });
@@ -575,11 +587,12 @@ fn narrow_pack_and_detail_rows_reveal_and_copy_the_full_digest(cx: &mut TestAppC
 
 #[gpui::test]
 fn pack_list_details_and_action_labels_fit_at_ui14(cx: &mut TestAppContext) {
+    let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+    let label_size = gpui::px(hbs_ui::metrics::UiMetrics::new(font, font).ui_font_size());
     for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
         let (_, w) = cx.add_window_view(|w, cx| {
             let look = cx.new(|cx| UiAppearance::defaults(w, cx));
             look.update(cx, |a, cx| {
-                let font = hbs_ui::metrics::FontSize::new(14).unwrap();
                 a.set_fonts(font, font, cx);
                 a.set_language(lang, cx);
             });
@@ -602,7 +615,7 @@ fn pack_list_details_and_action_labels_fit_at_ui14(cx: &mut TestAppContext) {
                 w.text_system()
                     .shape_line(
                         title.into(),
-                        gpui::px(14.),
+                        label_size,
                         &[gpui::TextRun {
                             len: title.len(),
                             font: gpui::font(hbs_ui::metrics::FONT_FAMILY),

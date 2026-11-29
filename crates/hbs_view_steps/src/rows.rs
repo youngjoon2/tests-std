@@ -20,6 +20,7 @@ pub(crate) struct Row {
     pub(crate) parent: Option<usize>,
     pub(crate) label: SharedString,
     pub(crate) detail: Option<SharedString>,
+    details_only: bool,
     pub(crate) icon: Option<hbs_ui::icons::Icon>,
     pub(crate) container: bool,
     pub(crate) initially_folded: bool,
@@ -39,6 +40,7 @@ impl FoldKey {
 pub(crate) struct Built {
     short: HashMap<LineId, SharedString>,
     pub(crate) originals: HashMap<LineId, (usize, SharedString)>,
+    pub(crate) skipped: Vec<usize>,
     pub(crate) slots: Vec<crate::slots::Slot>,
     pub(crate) cards: Arc<[CardRecord]>,
     pub(crate) rows: Arc<[Row]>,
@@ -97,7 +99,14 @@ impl Source {
                 id: id.into(),
                 depth,
                 label: row.label.clone(),
-                detail: row.detail.clone(),
+                detail: if row.details_only
+                    && row.line.is_some()
+                    && row.icon != Some(hbs_ui::icons::Icon::Error)
+                {
+                    None
+                } else {
+                    row.detail.clone()
+                },
                 icon: row.icon,
                 expanded: row
                     .container
@@ -233,6 +242,7 @@ impl Built {
             loops: Vec::new(),
             lanes: Vec::new(),
         };
+        let mut skipped = Vec::new();
         if let Some(projection) = &analysis.projection {
             builder.file = projection.file;
             builder.parts(&projection.setup, None, false);
@@ -243,6 +253,9 @@ impl Built {
                 let parent =
                     builder.row(&test.source, None, test.title.clone(), detail, true, false);
                 if test.skip.is_some() {
+                    if test.source.file == builder.file {
+                        skipped.push(test.source.line);
+                    }
                     builder.rows[parent].icon = Some(hbs_ui::icons::Icon::Info);
                 }
                 for mark in &test.watches {
@@ -384,6 +397,7 @@ impl Built {
                         .label_with(lang.labels())
                         .into(),
                 ),
+                details_only: false,
                 icon: Some(hbs_ui::icons::Icon::Error),
                 container: false,
                 initially_folded: false,
@@ -458,6 +472,10 @@ impl Built {
             .filter_map(|(i, c)| (card_lines.get(&c.source.line) == Some(&i)).then_some(i))
             .collect();
         Self {
+            skipped: skipped
+                .iter()
+                .filter_map(|id| builder.lines.get(id).copied())
+                .collect(),
             local_cards,
             short,
             originals,
@@ -567,6 +585,7 @@ impl Builder<'_> {
             parent,
             label: label.into(),
             icon: Some(hbs_ui::icons::Icon::Info),
+            details_only: false,
             detail: detail.map(SharedString::from),
             container,
             initially_folded: folded,
@@ -735,6 +754,21 @@ impl Builder<'_> {
             }
         };
         let index = self.row(&part.source, parent, label, Some(detail), container, folded);
+        self.rows[index].details_only = matches!(
+            &part.kind,
+            ProjectedKind::Action(_)
+                | ProjectedKind::Wait { .. }
+                | ProjectedKind::Ask { .. }
+                | ProjectedKind::Operator { .. }
+                | ProjectedKind::WaitUntil { .. }
+                | ProjectedKind::Window(_)
+                | ProjectedKind::Step { .. }
+                | ProjectedKind::Call(_)
+                | ProjectedKind::Start(_)
+                | ProjectedKind::Attach { .. }
+                | ProjectedKind::Let { .. }
+                | ProjectedKind::Stop { .. }
+        );
         let owner = Some(part.source);
         match &part.kind {
             ProjectedKind::Action(action) => {
@@ -792,6 +826,7 @@ impl Builder<'_> {
             true,
             false,
         );
+        self.rows[index].details_only = true;
         for mark in &window.marks {
             self.mark(mark, index);
         }
@@ -823,7 +858,7 @@ impl Builder<'_> {
                 hbs_ui::ui_format!(lang, "let · Slot {}", "let · 슬롯 {}", slot.0)
             }
         };
-        self.row(
+        let index = self.row(
             &mark.source,
             Some(parent),
             self.raw(&mark.source),
@@ -831,6 +866,7 @@ impl Builder<'_> {
             false,
             false,
         );
+        self.rows[index].details_only = true;
     }
 }
 

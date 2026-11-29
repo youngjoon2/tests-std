@@ -11,6 +11,7 @@ use hbs_workspace::scenario_file::{Reason, Refusal};
 pub(super) struct Row {
     pub cells: Vec<SharedString>,
     pub raw: SharedString,
+    pub mapping: SharedString,
     pub source: SharedString,
     pub line: Option<usize>,
     pub alternate: bool,
@@ -71,6 +72,7 @@ impl Grid {
                     sources.push((
                         &tc.value,
                         &seq.value,
+                        doc.line(node.line),
                         statement.and_then(|n| doc.line(n.line)),
                     ));
                 }
@@ -86,21 +88,46 @@ impl Grid {
                 alternate = !alternate;
             }
             previous = Some(slot);
-            let line = sources.get(i).and_then(|(tc, seq, line)| {
+            let source = sources.get(i).and_then(|(tc, seq, first, last)| {
                 (cells.first()?.as_str() == tc.as_str() && cells.get(1)?.as_str() == seq.as_str())
-                    .then_some(*line)
+                    .then(|| first.zip(*last))
                     .flatten()
             });
             let unknown = lang.label("Unknown", "알 수 없음");
-            cells.push(line.map_or_else(|| unknown.into(), |l| l.number.to_string().into()));
+            let span = source.map(|(first, last)| {
+                if first.number == last.number {
+                    first.number.to_string()
+                } else {
+                    format!("{}–{}", first.number, last.number)
+                }
+            });
+            let range = span.as_deref().unwrap_or(unknown);
+            let hbt = if source.is_some_and(|(first, last)| first.number != last.number) {
+                hbs_ui::ui_format!(lang, ".hbt lines {range}", ".hbt {range}줄")
+            } else {
+                hbs_ui::ui_format!(lang, ".hbt line {range}", ".hbt {range}줄")
+            };
+            let mapping = hbs_ui::ui_format!(
+                lang,
+                "CSV row {} · {hbt} · Slot {} / {}",
+                "CSV {}행 · {hbt} · 슬롯 {} / {}",
+                i + 2,
+                cells[0],
+                cells[1]
+            );
+            cells.push(range.to_owned().into());
             rows.push(Row {
                 cells,
                 raw: raw.into(),
-                source: line
-                    .and_then(|l| doc.text(l.content))
+                mapping: mapping.into(),
+                source: source
+                    .and_then(|(first, last)| {
+                        doc.as_str().get(first.content.start..last.content.end)
+                    })
                     .unwrap_or(unknown)
+                    .to_owned()
                     .into(),
-                line: line.map(|l| l.number),
+                line: source.map(|(_, l)| l.number),
                 alternate,
             });
         }
@@ -142,6 +169,8 @@ impl Grid {
                         detail.clone().into(),
                         error.original.clone().into(),
                     ],
+                    mapping: hbs_ui::ui_format!(lang, ".hbt line {}", ".hbt {}줄", error.line)
+                        .into(),
                     raw: error.label(language).into(),
                     source: error.original.clone().into(),
                     line: Some(error.line),
@@ -212,6 +241,27 @@ mod tests {
                 "Description",
                 ".hbt"
             ]
+        );
+    }
+
+    #[test]
+    fn a_windowed_record_keeps_the_slot_and_both_source_lines() {
+        let doc = TextDocument::parse(
+            b"test 3\n  step 7\n    within 1 s\n      expect meter.value == 2\n",
+        )
+        .unwrap();
+        let csv =
+            "TC#,Sequence,Command,Params,WindowTime,Description\n3,7,Check,expected=2,1000,\n";
+        let grid = Grid::converted(csv, &doc, UiLanguage::English);
+        let row = &grid.rows[0];
+        assert_eq!(row.cells[6].as_str(), "3–4");
+        assert_eq!(
+            row.source.as_str(),
+            "    within 1 s\n      expect meter.value == 2"
+        );
+        assert_eq!(
+            row.mapping.as_str(),
+            "CSV row 2 · .hbt lines 3–4 · Slot 3 / 7"
         );
     }
 

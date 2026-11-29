@@ -35,7 +35,12 @@ struct Item {
     pack: Option<(usize, PackPlace)>,
 }
 /// One drawn line of the selected pack's detail, with the icon of a state it says.
-pub(crate) type DetailLine = (SharedString, Option<Icon>);
+#[derive(Clone, Debug)]
+struct DetailLine {
+    text: SharedString,
+    icon: Option<Icon>,
+    heading: bool,
+}
 /// The icon of a pack state: a pack that runs as permitted is information, every other state
 /// is a warning (ux.md 3: the state words are not alone; a pack not permitted must not look
 /// like a permitted one).
@@ -172,10 +177,14 @@ impl PacksPanel {
                 look.clone(),
                 tab + 12,
                 move |i, style, _, _| match lines.borrow().get(i) {
-                    Some((text, icon)) => icon_row(
+                    Some(line) if line.heading => style
+                        .section(line.text.clone())
+                        .size_full()
+                        .into_any_element(),
+                    Some(line) => icon_row(
                         ("pack-detail-label", i),
-                        text.clone(),
-                        *icon,
+                        line.text.clone(),
+                        line.icon,
                         style,
                         &row_look,
                     ),
@@ -184,7 +193,7 @@ impl PacksPanel {
                 cx,
             );
             // Ctrl+C copies the chosen detail line as drawn (FR-UXB-13): a digest, a path.
-            list.set_copy_text(move |i, _| copied.borrow().get(i).map(|(text, _)| text.clone()));
+            list.set_copy_text(move |i, _| copied.borrow().get(i).map(|line| line.text.clone()));
             list
         });
         let mut last = lang;
@@ -472,7 +481,8 @@ impl PacksPanel {
 /// itself read (FR-UXB-23). [Inspect folder] adds what only the engine reads (the run lines,
 /// the interpreter, the files in the digest).
 fn entry_lines(lang: hbs_ui::UiLanguage, p: &PackEntry, place: PackPlace) -> Vec<DetailLine> {
-    let mut lines: Vec<DetailLine> = vec![
+    let mut lines: Vec<(SharedString, Option<Icon>)> = vec![
+        (lang.label("Pack", "팩").into(), None),
         (
             format!("{} {} · {}", p.id.as_str(), p.version, p.digest.as_str()).into(),
             None,
@@ -503,6 +513,8 @@ fn entry_lines(lang: hbs_ui::UiLanguage, p: &PackEntry, place: PackPlace) -> Vec
             Some(Icon::Warning),
         ));
     }
+    let driver_heading = lines.len();
+    lines.push((lang.label("Drivers", "드라이버").into(), None));
     for d in &p.drivers {
         lines.push((
             hbs_ui::ui_format!(
@@ -533,13 +545,21 @@ fn entry_lines(lang: hbs_ui::UiLanguage, p: &PackEntry, place: PackPlace) -> Vec
     }
     lines.push((
         lang.label(
-            "Inspect folder for the run lines, interpreter and files",
-            "실행 줄·인터프리터·파일은 폴더 검사로 봄",
+            "Inspect the folder for capability verification, run lines, interpreter and files",
+            "능력별 검증 수준·실행 줄·인터프리터·파일은 폴더 검사로 봄",
         )
         .into(),
         Some(Icon::Info),
     ));
     lines
+        .into_iter()
+        .enumerate()
+        .map(|(i, (text, icon))| DetailLine {
+            text,
+            icon,
+            heading: i == 0 || i == driver_heading,
+        })
+        .collect()
 }
 /// The message line of a trust record that cannot be read for `reason`, in `lang`.
 fn trust_text(lang: hbs_ui::UiLanguage, reason: &str) -> SharedString {

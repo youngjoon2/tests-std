@@ -176,7 +176,7 @@ fn the_string_table_of_the_contract_has_each_string_once_with_its_source() {
 
 #[test]
 fn the_strings_from_ux_2_1_3_are_written_there() {
-    let explorer = section(UX, "#### 2.1.3 탐색 (2단계)");
+    let explorer = section(UX, &format!("#### 2.1.3 {EXPLORER_TITLE} (2단계)"));
     for text in [
         EXPLORER_NO_FOLDER,
         EXPLORER_SCANNING,
@@ -189,13 +189,13 @@ fn the_strings_from_ux_2_1_3_are_written_there() {
     }
     assert!(explorer.contains(&format!("`{EXPLORER_UNAVAILABLE}(이유)`")));
     assert!(explorer.contains(&format!("{} 폴더", "읽지 못한")));
-    // The panel's name is the row of the table of 2.1 that points at this crate.
+    // Section 2.1 maps the project tree screen to the explorer crate.
     let (_, rows) = spec_table(UX, "### 2.1 대응표 [요구]");
     let row = rows
         .iter()
         .find(|row| row.iter().any(|cell| cell == "`hbs_view_explorer`"))
         .unwrap();
-    assert_eq!(row[0], EXPLORER_TITLE);
+    assert_eq!(row[0], "프로젝트 트리");
 }
 
 #[test]

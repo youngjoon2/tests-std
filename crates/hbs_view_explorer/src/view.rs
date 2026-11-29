@@ -131,6 +131,7 @@ pub struct ExplorerView {
     folders: bool,
     sections: [bool; 3],
     mode_focus: [FocusHandle; 2],
+    help: Option<crate::rows::Section>,
     lang: hbs_ui::UiLanguage,
     services: ExplorerServices,
     appearance: Entity<UiAppearance>,
@@ -229,7 +230,8 @@ impl ExplorerView {
             chosen: None,
             context_subscription: None,
             folders: false,
-            sections: [true, false, false],
+            sections: [true; 3],
+            help: None,
             mode_focus: [
                 cx.focus_handle().tab_stop(true),
                 cx.focus_handle().tab_stop(true),
@@ -513,8 +515,18 @@ impl ExplorerView {
                 self.set_expanded(row, !expanded, cx);
                 return;
             }
+            ExplorerRowKind::Group { ordinal } => {
+                let Some((_, line)) = self
+                    .shown
+                    .snapshot
+                    .as_ref()
+                    .and_then(|s| s.groups(row.entry?).get(ordinal))
+                else {
+                    return;
+                };
+                NavTarget::Line(*line)
+            }
             ExplorerRowKind::ProfileDetail { .. }
-            | ExplorerRowKind::Group { .. }
             | ExplorerRowKind::File { .. }
             | ExplorerRowKind::Link => NavTarget::Start,
             // A test row names a test of the index its source was built from.
@@ -701,7 +713,37 @@ impl Render for ExplorerView {
                 )
             })
             .when(self.tree_drawn, |panel| {
-                panel.child(div().flex_1().min_h_0().child(self.tree.clone()))
+                let look = self.appearance.clone();
+                panel.child(
+                    div()
+                        .id("explorer-section-help")
+                        .flex_1()
+                        .min_h_0()
+                        .on_mouse_move(cx.listener(|v, e: &gpui::MouseMoveEvent, _, cx| {
+                            let frame = v.tree.read(cx).frame();
+                            let help = frame
+                                .rows
+                                .iter()
+                                .find(|r| r.bounds.contains(&e.position))
+                                .and_then(|r| v.shown.source.rows().get(r.index))
+                                .and_then(|r| match r.kind {
+                                    ExplorerRowKind::Section { section, .. } => Some(section),
+                                    _ => None,
+                                });
+                            if v.help != help {
+                                v.help = help;
+                                cx.notify();
+                            }
+                        }))
+                        .when_some(self.help, |d, section| {
+                            let hint = section.hint(self.lang);
+                            d.tooltip(move |_, cx| {
+                                cx.new(|cx| hbs_ui::Tooltip::new(hint, look.clone(), cx))
+                                    .into()
+                            })
+                        })
+                        .child(self.tree.clone()),
+                )
             })
     }
 }

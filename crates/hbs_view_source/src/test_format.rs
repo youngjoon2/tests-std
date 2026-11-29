@@ -198,6 +198,8 @@ impl TestFormatView {
         };
         let grid = Rc::new(grid);
         let data = grid.clone();
+        let selected = Rc::new(std::cell::Cell::new(None));
+        let painted_selection = selected.clone();
         let look = self.appearance.clone();
         let focus = self.tree.focus_handle(cx);
         let table = cx.new(|cx| {
@@ -218,8 +220,11 @@ impl TestFormatView {
                         .flex()
                         .min_w_0()
                         .w_full()
-                        .when(row.alternate, |d| {
-                            d.bg(style.theme.color(hbs_ui::theme::Token::PanelBackground))
+                        .when(row.alternate && painted_selection.get() != Some(i), |d| {
+                            d.bg(style
+                                .theme
+                                .color(hbs_ui::theme::Token::PanelBackground)
+                                .opacity(0.55))
                         })
                         .child(hbs_ui::TruncatedLabel::new(
                             ("csv-cell", j),
@@ -231,7 +236,10 @@ impl TestFormatView {
                 cx,
             )
         });
-        let subscription = cx.subscribe(&table, |view, _, event, cx| {
+        let subscription = cx.subscribe(&table, move |view, _, event, cx| {
+            if let TableEvent::Selected { row } = event {
+                selected.set(Some(*row));
+            }
             if let TableEvent::Activated { row } = event
                 && let Some((grid, _, _)) = &view.grid
                 && grid.refused
@@ -385,6 +393,7 @@ impl Render for TestFormatView {
                             .flex_col()
                             .max_h(gpui::relative(0.35))
                             .overflow_y_scroll()
+                            .child(hbs_ui::painted_text(row.mapping.clone()))
                             .child(style.code_box(row.raw.clone()))
                             .when(!grid.refused, |d| {
                                 d.child(style.code_box(row.source.clone()))
