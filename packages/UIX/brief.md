@@ -84,3 +84,22 @@ ADR 0051 결정 3과 `AGENTS.md` 4절의 예외다. 이 꾸러미에서 허락�
 - 진행 기록: `D:\hbstudio-wt\coord\packages\UIX\status.md`. 단계가 끝날 때마다 고친다: 단계, 커밋, 한 것, 「막힘」, 다음 단계. 이 파일과 `report.md`가 이 꾸러미에서 네가 조율 폴더에 쓰는 파일이다.
 - 끝 보고: `D:\hbstudio-wt\coord\packages\UIX\report.md`(`AGENTS.md` 8절의 꼴. 수용 기준 1의 표, 6의 명령, 소유자가 실물로 볼 것의 목록을 더한다). 마지막 줄 `REPORT UIX <커밋> gate=PASS|FAIL`.
 - 커밋 메시지 끝의 귀속 줄은 세션이 받은 것을 쓴다.
+
+## 추가 1 (확정 견본, 주도 세션, 2026-11-29)
+
+소유자가 입체감 견본과 화면 전체 견본을 리뷰하고 확정했다: "이걸로 확정하고 구현/개선 진행시켜줘." 결정은 `D:\hbstudio\docs\adr\0053-confirmed-screen-mock-depth-setting-and-defaults.md`다(main `8f8ff0f`. 네 가지는 `f67aa0a`에서 시작했다. 그 기록과 아래 파일을 읽는다). V 단계를 커밋했으면 K 단계부터 끝까지 이어 간다.
+
+1. **확정 견본이 본보기다.** `D:\hbstudio-wt\coord\packages\UIX\ui-mock.html`(6판, 화면 전체)과 `D:\hbstudio-wt\coord\packages\UIX\button-depth.html`(입체감 넷)의 HTML·CSS 원본을 읽고 따른다. `design.md`의 그림과 다르면 견본이 이긴다. 견본은 웹 페이지라 다른 프로그램(브라우저)으로 띄우지 않는다. 원본의 배치, 층, 그림자 값, 구역, 크기 비율(글자 크기에 곱한 배수)을 키트로 옮긴다. 견본의 영어 낱말은 예시다. 앱의 낱말과 꺼진 이유는 `ux.md`의 어휘다.
+2. **설정과 기본값(ADR 0053 결정 2).** 새 설정 「단추 입체감」: 설정 파일의 키 `button_depth`, 값 `flat`, `bevel`, `soft_shadow`, `gradient`, 비었을 때 `soft_shadow`, 곧 적용. 설정 창의 모양(Appearance) 범주에 둔다. 테마 모드(`theme_mode`)는 비었을 때 `dark`(One Dark). UI 글꼴 크기는 비었을 때 14. 잘못된 값은 지금의 설정 규칙(`quality-rules.md` ST-6, 2장의 잘못된 모양 설정)대로 원문과 이유를 보이고 기본값으로 그린다. 기본값이 바뀌어 깨지는 시험은 기대를 새 기본값으로 고치고 보고에 적는다.
+3. **정보 구역, Details, 글자 세 단계(결정 3·4).** 모든 화면에 적용한다. 견본의 Run setup, Command 패널, Run and debug, Pack manager, 설정 창, 슬롯 보기, 다이어그램, CSV 보기가 그 꼴의 예다.
+4. **왼쪽 트리(결정 5), 다이어그램(결정 6), 슬롯 보기(결정 7), CSV 보기(결정 8).** 견본대로다. 트리의 구역 머리 (i)의 글, 벤치 파일은 벤치 패널, 그 밖의 파일은 폴더 보기만. CSV 표는 지금의 변환 결과를 표로 보이는 것이고 변환의 규칙과 거부 낱말은 그대로다.
+5. **문서(소유자 지시 "문서들도 같이 업데이트 필요함").** 목표 4의 목록에 더해, 바뀐 화면과 설정을 말하는 모든 문서를 맞춘다.
+   - `docs/architecture/quality-rules.md` 2장: 설정 표(6·7의 비었을 때, 새 설정 12와 키 `button_depth`), ST-3의 예외(ADR 0053), 키 표.
+   - `docs/spec/ux.md`: 2절(영역, 제목 표시줄과 메뉴 막대, 프로젝트 패널, 단계·다이어그램·CSV 보기), 9절(글꼴, 층과 입체감, 구역, 글자 세 단계, 밀도), 11절(설정).
+   - 설계 10장(`docs/design/10-ui.md`, protected): 화면별 표를 새 화면에 맞춘다.
+   - 계약 문서: `hbs_ui.md`(단추 네 가지와 입체감, 나뉜 고르기, 떠 있는 면, 구역, 글꼴), `hbs_shell.md`(메뉴 막대, 영역과 상태 표시줄), `hbs_workspace.md`(설정 키와 기본값), 바뀐 뷰의 `hbs_view_*.md`, `hbstudio.md`.
+   - 사용자 설명서 `docs/manual/README.md`: 처음 띄우기와 화면 언어, 화면 둘러보기(영역, 패널 바꾸기), 제목 표시줄과 메뉴, 상태 표시줄, 탐색(왼쪽 트리), 단계와 다이어그램(슬롯 보기), CSV 형식으로 보기, 실행 설정, 설정 창, 화면 글 대조표.
+   - 기능 사양서 `docs/spec/functional-spec.md`, 코드 지도 `docs/architecture/code-map/`, 저장소 첫 화면 `README.md`와 `README.ko.md`의 화면 설명, 문서 목차 `docs/README.md`·`docs/README.ko.md`.
+   - 설명서 사진 `docs/manual/images/`: 커밋하지 않는다. 대신 장면 창으로 같은 자리의 새 후보 그림을 `D:\hbstudio-wt\g1\target\uix\manual\`에 만든다(fixture 사본 프로젝트, 사용자 경로와 이름이 보이지 않게). 사진을 바꿀지는 끝 리뷰에서 소유자가 정한다. 그 목록(사진 파일 이름, 설명서의 자리, 후보 파일)을 보고에 적는다.
+   - 결정 기록(`docs/adr/`)과 이어받기 안내(`docs/process/`)는 고치지 않는다(주도 세션).
+6. **범위.** `scope.txt`에 `docs/architecture/quality-rules.md`, `README.md`, `README.ko.md`, `docs/README.md`, `docs/README.ko.md`를 더했다.

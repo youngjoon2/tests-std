@@ -80,3 +80,8 @@ protected crates/hbs_view_settings/Cargo.toml
 protected crates/hbs_view_source/Cargo.toml
 protected crates/hbs_view_steps/Cargo.toml
 protected crates/hbs_view_welcome/Cargo.toml
+path docs/architecture/quality-rules.md
+path README.md
+path README.ko.md
+path docs/README.md
+path docs/README.ko.md

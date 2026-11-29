@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-29 | main@f67aa0a(ADR 0051·0052, 전체 gate 확인 뒤 push) | 도는 꾸러미: UIX(Codex w1:p2, g1)
+updated: 2026-11-29 | main@8f8ff0f(ADR 0053, 전체 gate 확인 뒤 push) | 도는 꾸러미: UIX(Codex w1:p2, g1)
 
 **지금.** 단계 0~7, 전체 검토와 수정 물결, cmd 준비, 블랙박스 검증, AI 조작과 그 후속, 문서 정리가 모두 main에 들어갔다. 그 뒤 소유자 요청의 DOC-SET(문서 여덟), 소유자 답 L1~L3의 꾸러미 넷, 그리고 소유자 지시 "계정 전환했으니 계속 진행"(2026-11-29)으로 경미한 후속 후보를 정리한 FU 열(아래)이 들어갔다. 이어받는 사람은 main의 `docs/process/handover.md`(이어받기 안내, 기준 `2461e1b`)부터 읽는다. 남은 것은 소유자 확인, 실장비, 소유자의 결정, 하지 않기로 한 계약 변경 후보와 경미한 후속 후보다(이어받기 안내 3절). 새 꾸러미는 소유자의 방향을 받은 뒤에 띄운다.
 
@@ -79,11 +79,11 @@ updated: 2026-11-29 | main@f67aa0a(ADR 0051·0052, 전체 gate 확인 뒤 push) 
 | FU-DOC | 문서 몫 모두, 깨진 링크 여섯, 이어받기 안내 | fbc03dc, 상태 칸 ff9eff7 |
 
 ## 화면 다듬기 UIX (Codex 세션 하나, 끝에 한 번 리뷰)
-ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설계). 지시 `packages/UIX/brief.md`, 확정 설계안 `packages/UIX/design.md`(페이지 https://claude.ai/artifact/59xw44kvffbeKy7WfLbfq9), 진행 `packages/UIX/status.md`(Codex가 고침).
+ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설계), ADR 0053(확정 견본: 입체감 설정, 기본 One Dark·은은한 그림자·UI 14, 정보 구역, Details, 테스트 스크립트 중심 트리, 슬롯·다이어그램·CSV 보기). 지시 `packages/UIX/brief.md`(「추가 1」), 확정 견본 `packages/UIX/ui-mock.html`(6판, 페이지 https://claude.ai/artifact/9EbXhkGu1UP9P3X5uyV7VU)과 `button-depth.html`, 처음 설계안 `packages/UIX/design.md`(페이지 https://claude.ai/artifact/59xw44kvffbeKy7WfLbfq9), 진행 `packages/UIX/status.md`(Codex가 고침).
 
 | id | 내용 | 차선 | 상태 | 다음 |
 |---|---|---|---|---|
-| UIX | 메뉴 막대, 종류별 프로젝트 트리, 영역마다 패널 하나와 상태 표시줄 아이콘, 입체감 있는 단추와 층, 실은 글꼴(IBM Plex Sans KR, D2Coding), Zed 밀도, UC-1~14, 장면 창과 찍기, 문서 | g1, Codex w1:p2 | running | 다 끝나면 주도 세션이 한 번 리뷰(검토 에이전트, 창 찍기) → fix 한 번 → 소유자가 앱을 띄워 리뷰 → 병합 |
+| UIX | 메뉴 막대, 종류별 프로젝트 트리, 영역마다 패널 하나와 상태 표시줄 아이콘, 입체감 있는 단추와 층, 실은 글꼴(IBM Plex Sans KR, D2Coding), Zed 밀도, UC-1~14, 장면 창과 찍기, 문서 | g1, Codex w1:p2 | running(V 장면 창과 찍기 → 추가 1로 K부터) | 다 끝나면 주도 세션이 한 번 리뷰(검토 에이전트, 창 찍기) → fix 한 번 → 소유자가 앱을 띄워 리뷰 → 병합 |
 
 ## 소유자 결정 2026-11-29: 토글 스위치의 모서리
 판정 `packages/FR/judgment.md`의 「TGL-SOFT」.
