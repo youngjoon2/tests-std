@@ -27,7 +27,7 @@ main `2461e1b`(`2461e1bd94cccac89e16647198ac8e6fe1ab06b1`) 기준이다. 이 저
 
 ## 2. 지금 상태 (main `7e4c32e`)
 
-기준은 이 문서 머리의 main `2461e1b`다. 절 제목의 `7e4c32e`는 앞 기준이다(제목은 앵커라 그대로 둔다). 3.4절의 「닫힘(꾸러미 FU-DOC)」은 그 뒤의 병합 하나(이 문서를 고친 꾸러미 FU-DOC)가 닫은 것이다.
+기준은 이 문서 머리의 main `2461e1b`다. 절 제목의 `7e4c32e`는 앞 기준이다(제목은 앵커라 그대로 둔다). 3.4절의 「닫힘(`fbc03dc`)」은 그 뒤의 병합 하나(이 문서를 고친 꾸러미 FU-DOC)가 닫은 것이다.
 
 설계 12장의 단계 0~7, 그 뒤의 전체 검토와 수정 물결, AI 조작과 그 후속, 문서 정리, 소유자의 답 L1~L3, 경미한 후속 후보의 정리(FU)가 모두 main에 병합됐다. 아래 커밋은 모두 `git log --first-parent 2461e1bd`에 있다.
 
@@ -115,7 +115,7 @@ main `2461e1b`(`2461e1bd94cccac89e16647198ac8e6fe1ab06b1`) 기준이다. 이 저
 
 ### 3.4 경미한 후속 후보
 
-원천은 보드와 판정 파일이다. 항목마다 기준 트리(main `2461e1b`)의 코드와 문서에서 지금도 열려 있는지 확인했다. 상태는 열림(근거 위치), 닫힘(닫은 main 커밋), 판단할 수 없음(이유) 가운데 하나다. 「닫힘(꾸러미 FU-DOC)」은 이 문서를 고친 꾸러미 FU-DOC가 닫은 것이고, 그 병합의 main 커밋은 주도 세션이 적는다. 「하지 않기로 함」은 주도 세션이 고르지 않은 것이다(조율 가지 `coord`의 `packages/FU/common.md`의 「주도 세션이 고르지 않은 것」): 열려 있지만 까닭이 있어 지금은 하지 않는다.
+원천은 보드와 판정 파일이다. 항목마다 기준 트리(main `2461e1b`)의 코드와 문서에서 지금도 열려 있는지 확인했다. 상태는 열림(근거 위치), 닫힘(닫은 main 커밋), 판단할 수 없음(이유) 가운데 하나다. 「닫힘(`fbc03dc`)」은 이 문서를 고친 꾸러미 FU-DOC가 닫은 것이다(그 병합의 main 커밋). 「하지 않기로 함」은 주도 세션이 고르지 않은 것이다(조율 가지 `coord`의 `packages/FU/common.md`의 「주도 세션이 고르지 않은 것」): 열려 있지만 까닭이 있어 지금은 하지 않는다.
 
 **AI 조작과 문서 정리 뒤**
 
@@ -130,7 +130,7 @@ main `2461e1b`(`2461e1bd94cccac89e16647198ac8e6fe1ab06b1`) 기준이다. 이 저
 | 대화 닫기 검토 F3: `Closing`의 `Drop` 시험 없음 | 닫힘(`2dbda47`) | `crates/hbs_assist/src/operate/link/tests.rs`의 `a_task_the_executor_drops_closes_its_channel` |
 | 대화 닫기 검토 F4: 감독기 없는 시험 | 닫힘(`2dbda47`) | 같은 파일의 `answers_taken_are_written_without_the_tasks_next_turn`이 `hbs_testkit::supervise` 안에서 돈다(dev 의존 `hbs_testkit`). 같은 꼴의 다른 시험은 아래 「후속 정리(FU)가 남긴 것」 |
 | invoke 길의 소스 훑기(gate에 없음) | 닫힘(`e7fef78`) | `tools/policy/layers.json`의 `api` 규칙 `invoke-path`. [설계 16장](../design/16-stages-3-to-7.md)과 [hbs_cli.md](../interfaces/hbs_cli.md) 9절, [quality-rules.md](../architecture/quality-rules.md)의 HB-11 확인 칸에 「뒤에 바뀜」이 있다 |
-| 계약 34c의 개발 중 허용 글 | 닫힘(꾸러미 FU-DOC) | [conformance.md](../interfaces/conformance.md)의 34c 절에 바로잡음: 코드(`crates/hbs_cli/src/packs/command_test.rs`의 `pinned_for_test`)는 `development_folder`가 그 팩 폴더인 개발 중 허용도 받는다 |
+| 계약 34c의 개발 중 허용 글 | 닫힘(`fbc03dc`) | [conformance.md](../interfaces/conformance.md)의 34c 절에 바로잡음: 코드(`crates/hbs_cli/src/packs/command_test.rs`의 `pinned_for_test`)는 `development_folder`가 그 팩 폴더인 개발 중 허용도 받는다 |
 | 소스 빌드로 앱 실행 폴더(곁의 `hbs.exe`, `hbs-sim.exe`, 드라이버, `packs`)를 만드는 길 | 닫힘(`b4e9237`) | `ops\build-app.ps1`과 `ops\build-app.cmd`가 제품 실행 파일 여섯을 release로 짓고 worktree의 `target\app\`에 코드가 찾는 배치대로 꾸린다([실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절). 배치가 코드와 어긋나면 gate의 `layers` 단계(정책 `appFolder`, main `e7fef78`)와 `tools/test-gate.ps1`의 `build-app-*`가 실패한다. 실물 창(`target\app\hbstudio.exe`)은 소유자 확인이다 |
 | `Install::templates`를 부르는 제품 코드가 없음 | 열림(하지 않기로 함) | `crates/hbs_cli/src/install.rs`의 `templates()`를 부르는 것은 시험(`crates/hbs_cli/tests/surface/stage_three.rs`)뿐이다. 지우지 않는다: 앱 실행 폴더(`ops\build-app.*`)가 그 자리에 `templates\`를 꾸리고(설명서 「적합성과 템플릿」의 설치 폴더) gate 자체 시험이 그 줄을 읽는다 |
 
@@ -147,7 +147,7 @@ main `2461e1b`(`2461e1bd94cccac89e16647198ac8e6fe1ab06b1`) 기준이다. 이 저
 | 기록 판 2의 `evidence_file` 열 | 열림(하지 않기로 함) | 트리에 `evidence_file`이 없다. 내보내기 머리(`crates/hbs_record/src/export.rs`)에 파일 열이 없다. 하지 않는 까닭: 내보내기 판을 바꾸는 계약 변경이다 |
 | 값의 글이 두 뷰에 있음 | 닫힘(`db033b9`) | 값·출처·원천의 글은 `crates/hbs_station/src/monitor/words.rs`의 `reading_text_in` 하나이고 모니터의 행과 실행 패널의 들여다보기가 부른다 |
 | 실행 패널의 벤치 값 검증 수준 | 닫힘(`9b3e1bb`) | 조립이 모니터와 같은 레지스트리를 실행 패널에 준다(`crates/hbstudio/src/assembly_stage5.rs`의 `registry_inputs`, `RunPanel::set_registry`). 수준은 팩의 선언이 아니라 엔진의 벤치 관찰이 그 역할에 배선된 장비의 그 능력에 준 `verification` 증거이고, 찾기는 `crates/hbs_station/src/monitor/verification.rs`의 `bench_readings` 하나다 |
-| 설계 6장 186행의 벤치 몫 | 닫힘(꾸러미 FU-DOC) | [설계 6장](../design/06-script-format.md) 「사람의 줄」이 시뮬레이션과 벤치의 몫을 나눠 적고 [설계 7장](../design/07-engine.md)과 계약으로 링크한다 |
+| 설계 6장 186행의 벤치 몫 | 닫힘(`fbc03dc`) | [설계 6장](../design/06-script-format.md) 「사람의 줄」이 시뮬레이션과 벤치의 몫을 나눠 적고 [설계 7장](../design/07-engine.md)과 계약으로 링크한다 |
 
 **범용성 검토 뒤**
 
@@ -161,7 +161,7 @@ main `2461e1b`(`2461e1bd94cccac89e16647198ac8e6fe1ab06b1`) 기준이다. 이 저
 
 | 항목 | 상태 | 근거 |
 |---|---|---|
-| gate에 Markdown 링크 검사가 없음(ACC-0.2의 글) | 닫힘(`e7fef78`) | `tools/gate.ps1`의 단계 `links`(`tools/lib/links.ps1`). 그 단계가 찾은 main의 깨진 링크 아홉은 `9b3e1bb`(셋)과 꾸러미 FU-DOC(여섯)가 고쳤다. ACC-0.2의 상태 칸은 주도 세션의 몫이다([기능 사양서](../spec/functional-spec.md#2-요구와-다른-점) 2절 D5의 맞춤) |
+| gate에 Markdown 링크 검사가 없음(ACC-0.2의 글) | 닫힘(`e7fef78`) | `tools/gate.ps1`의 단계 `links`(`tools/lib/links.ps1`). 그 단계가 찾은 main의 깨진 링크 아홉은 `9b3e1bb`(셋)과 `fbc03dc`(여섯, 꾸러미 FU-DOC)가 고쳤다. ACC-0.2의 상태 칸은 주도 세션의 몫이다([기능 사양서](../spec/functional-spec.md#2-요구와-다른-점) 2절 D5의 맞춤) |
 | 드라이버 능력별 낱말 둘을 짓는 곳이 없음 | 열림 | `StatusWord`의 `ReadVerifiedOnThisDevice`, `OperationAndSafetyVerifiedOnThisDevice`를 `crates/hbs_schema/src/language.rs` 밖에서 부르지 않는다. 계약에 그 생산자가 없다: [hbs_record.md](../interfaces/hbs_record.md#202-새-줄과-철자) 20.2절의 「이름 붙은 한계 · 실장비 검증 수준(판정 83.1)」이 그 수준을 기록하는 생산자가 생기는 단계(실장비, UC-7.4와 F7.8)에 철자·기록·화면 대응을 같은 커밋으로 더한다고 정한다([기능 사양서](../spec/functional-spec.md#2-요구와-다른-점) 2절 D2) |
 | `testBins.map`에 빠진 실행 파일 셋 | 닫힘(`e7fef78`) | `hbs_station`에 `hbs_cli`, `hbs_simhost`, `hbs_view_run`에 `hbs_testkit`, `hbs_view_bench`에 `hbs_cli`, `hbs_driver_std`. 핵심 gate는 그 패키지의 bin과 예제를 짓는다(`--bins --examples`). 깨끗한 `target`에서 확인했다(꾸러미 FU-TOOL 보고) |
 | 그 밖의 경미 | 닫힘 | 코드 주석의 어긋남 일곱(`2dbda47`, `af19d08`), `hbs_driver_t32::state_result`를 시험만 부름(`6ca81d7`에서 거둠), 정책의 `hbs_rpc` 시험 예외(`e7fef78`: `tests/hbs_rpc.rs` 하나, `integrationTests.exempt`가 빔), `conformance/debugger@1.vectors`의 손 다이제스트 없음(`6ca81d7`: `templates.digests` 판 4), 셸이 조립의 명령 id 둘을 앎(`af19d08`: `Command::bound_to`, `CommandKey`), `Link::launch` 주석의 "cooperative"(`6ca81d7`: `Termination::SafeOnEof`) |
@@ -171,7 +171,7 @@ main `2461e1b`(`2461e1bd94cccac89e16647198ac8e6fe1ab06b1`) 기준이다. 이 저
 | 항목 | 상태 | 근거 |
 |---|---|---|
 | 같은 뜻의 "다음 시작"이 남은 곳([ADR 0047](../adr/0047-containment-and-orphan-check-at-bench-binding.md)의 결과): [설계 16장](../design/16-stages-3-to-7.md) 3.2절 표의 「엔진과 안전」 행과 UC-3.10, [hbs_rpc.md](../interfaces/hbs_rpc.md)의 「프로세스 신원과 기록된 프로세스 끝내기」 | 닫힘(`003e225`) | 16장은 이력의 글을 두고 「뒤에 바뀜」을 붙였다. `hbs_rpc.md`는 부르는 자리를 적었다: `crates/hbs_cli/src/bench/mod.rs`의 `before_lock`이 부르는 `crates/hbs_cli/src/machine.rs`의 `OrphanRecovery::at_start` |
-| 그 밖의 "다음 시작"과 "시작할 때"(DOC-LAST 보고의 「남은 것」 1): 설계 16장의 「엔진의 job 확인」 행, `hbs_rpc.md` 계약 31의 머리와 세 자리, [interfaces.md](../architecture/interfaces.md)의 `end_recorded`, 코드 지도 [io.md](../architecture/code-map/io.md)의 표, [hbs_engine.md](../interfaces/hbs_engine.md)의 종료 경로 표, [hbs_machine_store.md](../interfaces/hbs_machine_store.md), [hbs_testkit.md](../interfaces/hbs_testkit.md)의 둘, [requirements.md](../spec/requirements.md)의 DUT-8과 기능 대응표 | 닫힘(꾸러미 FU-DOC) | 설계, 계약, 요구는 이력의 글을 두고 「뒤에 바뀜(main `5e0d66c`)」을, 그 병합에서 처음 쓴 둘(`hbs_engine.md`, `hbs_machine_store.md`)에는 「바로잡음」을 붙였다. 코드 지도는 그 자리를 고쳐 적었다. 모두 그 "시작"이 장비를 잠그기 전의 길(`before_lock`)이고, Job 확인은 벤치 세션이 장비를 역할에 묶을 때(`crates/hbs_cli/src/bench/execute.rs`의 `bind`)다. 결정 기록(`docs/adr/0021` 등)은 이력이라 그대로다 |
+| 그 밖의 "다음 시작"과 "시작할 때"(DOC-LAST 보고의 「남은 것」 1): 설계 16장의 「엔진의 job 확인」 행, `hbs_rpc.md` 계약 31의 머리와 세 자리, [interfaces.md](../architecture/interfaces.md)의 `end_recorded`, 코드 지도 [io.md](../architecture/code-map/io.md)의 표, [hbs_engine.md](../interfaces/hbs_engine.md)의 종료 경로 표, [hbs_machine_store.md](../interfaces/hbs_machine_store.md), [hbs_testkit.md](../interfaces/hbs_testkit.md)의 둘, [requirements.md](../spec/requirements.md)의 DUT-8과 기능 대응표 | 닫힘(`fbc03dc`) | 설계, 계약, 요구는 이력의 글을 두고 「뒤에 바뀜(main `5e0d66c`)」을, 그 병합에서 처음 쓴 둘(`hbs_engine.md`, `hbs_machine_store.md`)에는 「바로잡음」을 붙였다. 코드 지도는 그 자리를 고쳐 적었다. 모두 그 "시작"이 장비를 잠그기 전의 길(`before_lock`)이고, Job 확인은 벤치 세션이 장비를 역할에 묶을 때(`crates/hbs_cli/src/bench/execute.rs`의 `bind`)다. 결정 기록(`docs/adr/0021` 등)은 이력이라 그대로다 |
 | [설계 7장](../design/07-engine.md) 「장비 소유와 통전 기록부」의 차례 | 닫힘(`003e225`) | `before_lock`은 남은 의도를 알리고, 통전 가능성이 남았으면 `hbs safe --bench <파일>`을 제안하고, 그다음에 고아 어댑터를 끝낸다 |
 | [dependencies.md](../architecture/dependencies.md) 1장 `futures` 행의 `hbs_driver_std` | 닫힘(`003e225`) | `crates/hbs_driver_std/Cargo.toml`에 `futures`가 없다. S3-C0이 넣은 의존을 main `df6221c`가 뺐다 |
 | [hbs_view_bench.md](../interfaces/hbs_view_bench.md)의 "조립에 따로 짓던 `bench_reason`은 없다" | 닫힘(`003e225`) | `crates/hbstudio/src/assembly_operate.rs`의 비공개 `bench_reason`(main `15fa57c`)은 `BenchAction::unavailable`의 답을 감쌀 뿐이다 |
@@ -183,10 +183,10 @@ main `2461e1b`(`2461e1bd94cccac89e16647198ac8e6fe1ab06b1`) 기준이다. 이 저
 | ACC-7.5 상태 칸의 "남은 경미" | 닫힘(`003e225`) | 그 몫은 main `a124294`가 닫았다(위 「범용성 검토 뒤」의 첫 줄) |
 | `StepsFrame::layer`를 직접 보는 시험 | 닫힘(`2dbda47`) | `crates/hbs_view_steps/tests/steps/layer.rs`의 시험 둘 |
 | 코드 주석의 어긋남 다섯(DOC-ALIGN 보고의 「남은 것」 9) | 닫힘(`af19d08`, `6ca81d7`) | `KEYMAP`, `context.rs`, `author_source`, `set_live_breakpoints`, `Registries::state`의 주석은 `af19d08`, `Link::launch`는 `6ca81d7` |
-| DR-2와 설계 11장 규칙 2의 "gpui는 모델과 UI 크레이트에만" | 닫힘(꾸러미 FU-DOC) | [overview.md](../architecture/overview.md)의 DR-2와 [설계 11장](../design/11-modules.md)의 규칙 2에 [AGENTS.md](../../AGENTS.md) 5절 규칙 2와 같은 괄호(조립 `hbstudio`도 쓴다. `layers.json`의 `layer: exe`, `gpui: all`)를 더했다 |
+| DR-2와 설계 11장 규칙 2의 "gpui는 모델과 UI 크레이트에만" | 닫힘(`fbc03dc`) | [overview.md](../architecture/overview.md)의 DR-2와 [설계 11장](../design/11-modules.md)의 규칙 2에 [AGENTS.md](../../AGENTS.md) 5절 규칙 2와 같은 괄호(조립 `hbstudio`도 쓴다. `layers.json`의 `layer: exe`, `gpui: all`)를 더했다 |
 | `one_language.rs` 예외 표의 이유 글, 작업공간의 문제 글에 든 영어 `Display` | 닫힘(`af19d08`, `80c44b1`) | 위 「범용성 검토 뒤」 둘째·셋째 줄 |
-| 기능 사양서 3.1 표의 입구 `crates/hbs_cli/src/stage_three.rs`(DOC-LAST 보고의 「남은 것」 2) | 닫힘(꾸러미 FU-DOC) | `engine`, `pack enable`, `probe`, `safe`에 더해 같은 입구를 지나는 `run`, `pack test`, `pack list`의 행에도 적었다 |
-| 코드 지도 색인 「기능에서 코드로」의 FS-UI-10 행에 `crates/hbstudio/src/app_window.rs` 없음(STD-TEXT 요청 1) | 닫힘(꾸러미 FU-DOC) | [코드 지도의 색인](../architecture/code-map/README.md) 3절의 그 행 |
+| 기능 사양서 3.1 표의 입구 `crates/hbs_cli/src/stage_three.rs`(DOC-LAST 보고의 「남은 것」 2) | 닫힘(`fbc03dc`) | `engine`, `pack enable`, `probe`, `safe`에 더해 같은 입구를 지나는 `run`, `pack test`, `pack list`의 행에도 적었다 |
+| 코드 지도 색인 「기능에서 코드로」의 FS-UI-10 행에 `crates/hbstudio/src/app_window.rs` 없음(STD-TEXT 요청 1) | 닫힘(`fbc03dc`) | [코드 지도의 색인](../architecture/code-map/README.md) 3절의 그 행 |
 
 **후속 정리(FU)가 남긴 것**(판정 파일 「FU: 경미한 후속 후보의 정리」에서 "뒤"로 둔 것)
 
