@@ -2,7 +2,7 @@
 
 ## 문제
 
-공통 `D:\hbstudio-wt\coord\packages\FU\common.md`를 본다. 후속 정리의 코드 꾸러미가 모두 병합됐다: FU-GA(main `2dbda47`), FU-GB(`af19d08`), FU-ENG(`6ca81d7`), FU-RUN(`db033b9`), FU-TOOL(`e7fef78`), FU-LANG(`80c44b1`), FU-RUN2(`9b3e1bb`), FU-LIM(이 지시의 `scope.txt` base 직전). 각 보고가 범위 밖이라 고치지 않은 문서 몫을 적었다. 보고는 `D:\hbstudio-wt\coord\packages\<id>\report.md`(FU-RUN2는 `report-r1.md`도)다. 그리고 FU-TOOL이 들인 gate 단계 `links`가 main의 깨진 링크를 찾았다: 이것이 남아 있는 동안 main의 전체 gate가 실패한다.
+공통 `D:\hbstudio-wt\coord\packages\FU\common.md`를 본다. 후속 정리의 코드 꾸러미가 모두 병합됐다: FU-GA(main `2dbda47`), FU-GB(`af19d08`), FU-ENG(`6ca81d7`), FU-RUN(`db033b9`), FU-TOOL(`e7fef78`), FU-LANG(`80c44b1`), FU-RUN2(`9b3e1bb`), FU-LIM(`2461e1b`). 각 보고가 범위 밖이라 고치지 않은 문서 몫을 적었다. 보고는 `D:\hbstudio-wt\coord\packages\<id>\report.md`(FU-RUN2는 `report-r1.md`도)다. 그리고 FU-TOOL이 들인 gate 단계 `links`가 main의 깨진 링크를 찾았다: 이것이 남아 있는 동안 main의 전체 gate가 실패한다.
 
 ## 목표
 

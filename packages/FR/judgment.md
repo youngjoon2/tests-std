@@ -1352,3 +1352,9 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | FU-LANG 남은 것 4: `hbs_engine_client`의 `ProtocolFault::detail_in`이 자기 두 언어 글을 따로 지음 | 후속 후보(경미, 글의 중복) | 뒤 |
 | FU-RUN2 첫 보고(600625b8, status blocked) | 찾기(`hbs_station::monitor::reading_verification`, `capability_verification`, `BASE_CAPABILITY`)와 낱말(`verification_level_in`)을 station 한 곳에, 모니터와 벤치 패널이 씀, 링크 셋. 실행 패널은 `TypeLookup`을 이름하지 못해 막힘(매니페스트가 보호 경로) | - |
 | FU-RUN2 요청 1: 길 S(`hbs_station` → `hbs_catalog`) | 받는다. `layers.json`이 허용하는 간선이다. 범위에 `crates/hbs_station/Cargo.toml`과 `Cargo.lock`을 더하고, main을 합친 같은 worktree에서 이어서 한다(추가 2) | FU-RUN2 |
+| FU-RUN2 보고(f910bbf2) | 길 S(`hbs_station` → `hbs_catalog`, lock 한 줄), `bench_readings` 한 곳, 실행 패널의 `set_registry`와 벤치 값의 능력 수준(같은 역할의 두 읽기가 다른 수준), 조립의 `registry_inputs`, 모니터의 보낼 수 없는 값 글(`message_in`), 링크 셋. main 사본 핵심 gate PASS. 받는다(main 9b3e1bb) | - |
+| FU-LIM 보고(c36425dc) | `InputError::Limit { path, exceeded }`, 사슬·절차 파일·명령줄(`--lang`)·엔진 제어·벤치 제어·검토 거부의 한도 글이 그 언어로, 운영체제의 I/O 오류만 "운영체제 원문", 기록에 닿는 `executable_pack`의 영어 글은 바이트를 지킴. main 사본 핵심 gate PASS. 받는다(main 2461e1b) | - |
+| FU-LIM 요청 1: `hbs_driver_std`의 매니페스트 읽기 글이 기록의 고장 `detail`에서 바뀔 수 있음(발견 뒤 매니페스트가 1 MiB를 넘게 커질 때만) | 받는다. 기록의 판 있는 필드가 아니라 잡힌 stderr의 고장 글이고, 경우가 좁다. 후속 후보로 적는다 | 뒤 |
+| FU-LIM 요청 2: `read_profile_chain_in`(언어를 보지 않게 된 함수)을 거두기 | 후속 후보(경미). 조립이 부르는 동안 같은 답이다 | 뒤 |
+| FU-LIM 요청 3: import의 한도 글 | 계약 변경 후보(`ImportRead`, `hbs_plan::ImportSource`). 운영체제 원문이라 부르지는 않는다 | 뒤 |
+| FU-LIM 요청 4: 넘은 한도의 벤치 파일이 `io`에서 `invalid_request / bench_request_refused`와 두 언어의 이유로 | 받는다. FR-FNB-3의 "그 밖의 오류" 규칙이고 사슬의 거부와 같다 | - |
