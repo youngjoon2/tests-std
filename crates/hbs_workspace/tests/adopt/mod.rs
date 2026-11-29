@@ -1,7 +1,10 @@
 #![cfg(test)]
 use crate::support::{Scratch, Services, demo_project, product_place};
 use gpui::TestAppContext;
-use hbs_workspace::{ProjectFileProblem, ProjectFileState, RegistryReady, RegistryState};
+use hbs_workspace::{
+    CheckLayer, InputLimitExceeded, Language, LayerReason, LayerState, ProjectFileFault,
+    ProjectFileProblem, ProjectFileState, RegistryReady, RegistryState, layer_reason_with_cause_in,
+};
 use std::{fs, path::Path, sync::Arc};
 
 fn ready(services: &Services, cx: &TestAppContext) -> RegistryReady {
@@ -107,11 +110,18 @@ fn the_plan_includes_only_reached_pack_files_and_shares_files_of_two_commands(
     );
     scratch.finish();
 }
+/// The project file's exceeded input limit is a value the registry holds, and a test's registry
+/// layer says it in the screen's language as the limit's words, not as the system's message.
+/// Catches the limit held as the English `Display` of the value in the read detail of an
+/// `InputError` (package FU-LANG: before, the Korean window read `{path} · 운영체제 원문:
+/// Unavailable (input limit): …`), the line limit checked after the size, and a cause without
+/// the file's path.
 #[gpui::test]
 fn project_inputs_report_the_shared_line_and_byte_limits_before_toml(cx: &mut TestAppContext) {
     let scratch = Scratch::new("workspace-project-limits");
     let product = product_place(&scratch);
     let project = scratch.write(&["project", "hbstudio.toml"], b"schema = 1\n");
+    let test = scratch.write(&["project", "tests", "limit.hbt"], b"test T\n  wait 1 ms\n");
     let services = Services::new(&product, cx);
     services
         .project
@@ -125,27 +135,82 @@ fn project_inputs_report_the_shared_line_and_byte_limits_before_toml(cx: &mut Te
         })
         .unwrap_or_else(|error| panic!("{error:?}"));
     cx.run_until_parked();
-    let limits = hbs_files::InputClass::Project.limits();
-    for bytes in [
-        vec![
-            b'x';
-            limits
-                .line
-                .unwrap_or_else(|| panic!("missing project line limit"))
-                + 1
-        ],
-        vec![0xff; (limits.bytes + 1) as usize],
-    ] {
-        let Err(expected) = hbs_files::check_input_limits(&bytes, limits) else {
-            panic!("over-limit fixture accepted")
-        };
+    services
+        .documents
+        .update(cx, |d, cx| d.open(&test, cx))
+        .unwrap_or_else(|error| panic!("opening test: {error:?}"));
+    cx.run_until_parked();
+    let id = services
+        .documents
+        .read_with(cx, |d, _| {
+            d.ids()
+                .into_iter()
+                .find(|id| d.snapshot(*id).is_some_and(|s| s.path.as_ref() == test))
+        })
+        .unwrap_or_else(|| panic!("opened test missing"));
+    // The project row of the input table (`hbs_files.md` 35): 2097152 bytes, 65536 bytes a line.
+    // A line one byte over, and a file one byte over that is no UTF-8 (the size comes first).
+    let cases = [
+        (
+            vec![b'x'; 65_537],
+            InputLimitExceeded::Line {
+                line: 1,
+                size: 65_537,
+                limit: 65_536,
+            },
+            "Unavailable (input limit): line 1 is 65537 bytes, limit 65536 bytes",
+            "쓸 수 없음(입력 한도): 1행 길이 65537바이트, 한도 65536바이트",
+        ),
+        (
+            vec![0xff; 2_097_153],
+            InputLimitExceeded::Bytes {
+                size: 2_097_153,
+                limit: 2_097_152,
+            },
+            "Unavailable (input limit): size 2097153 bytes, limit 2097152 bytes",
+            "쓸 수 없음(입력 한도): 크기 2097153바이트, 한도 2097152바이트",
+        ),
+    ];
+    for (bytes, expected, english, korean) in cases {
         fs::write(&project, bytes).unwrap_or_else(|error| panic!("{error:?}"));
         services.registries.update(cx, |r, cx| r.reload(cx));
         cx.run_until_parked();
         let ready = ready(&services, cx);
-        assert!(
-            matches!(ready.project_file(),ProjectFileState::Problem{path,problem:ProjectFileProblem::Input(hbs_files::InputError::Read{path:at,detail})} if path.as_ref()==project && *at==project && detail==&expected.to_string())
+        let problem = ProjectFileState::Problem {
+            path: Arc::from(project.as_path()),
+            problem: ProjectFileProblem::Limit(expected.clone()),
+        };
+        assert_eq!(ready.project_file(), &problem);
+        let analysis = services
+            .analysis
+            .read_with(cx, |a, _| a.snapshot(id))
+            .unwrap_or_else(|| panic!("analysis missing"));
+        let reason = LayerReason::ProjectFile(ProjectFileFault::File {
+            path: Arc::from(project.as_path()),
+            problem: ProjectFileProblem::Limit(expected),
+        });
+        assert_eq!(
+            analysis.layers[CheckLayer::Registry.index()],
+            LayerState::Unavailable(reason.clone())
         );
+        let file = project.display();
+        let shown = [
+            (
+                layer_reason_with_cause_in(&reason, Language::English),
+                format!("Problem with the project file · {file}: {english}"),
+            ),
+            (
+                layer_reason_with_cause_in(&reason, Language::Korean),
+                format!("프로젝트 파일에 문제가 있음 · {file}: {korean}"),
+            ),
+        ];
+        for (text, hand) in shown {
+            assert_eq!(text, hand);
+            assert!(
+                !text.contains("운영체제 원문") && !text.contains("OS message"),
+                "{text}"
+            );
+        }
     }
     scratch.finish();
 }

@@ -1534,7 +1534,8 @@ pub(crate) fn listed_reason(problem: &ProfileProblem) -> hbs_schema::language::L
 }
 
 /// What made the project file unusable, in `language`: the search's failure, or the file's
-/// read error, its TOML refusal or its first error finding as `{file}:{line}: {message}`.
+/// exceeded input limit, read error or TOML refusal after `{file}: `, or its first error finding
+/// as `{file}:{line}: {message}`.
 fn project_file_cause(
     fault: &ProjectFileFault,
     language: hbs_schema::language::Language,
@@ -1556,7 +1557,11 @@ fn project_file_cause(
             format!("{}: {detail}", path.display())
         }
         ProjectFileFault::File { path, problem } => match problem {
-            ProjectFileProblem::Input(error) => error.message_in(language),
+            // The limit's own words in the screen's language, not the system's message
+            // (package FU-LANG).
+            ProjectFileProblem::Limit(exceeded) => {
+                format!("{}: {}", path.display(), exceeded.message_in(language))
+            }
             ProjectFileProblem::Unreadable(failure) => format!(
                 "{}: {}",
                 path.display(),

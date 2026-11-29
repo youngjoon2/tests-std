@@ -26,7 +26,7 @@
 - 물결 안의 꾸러미는 범위가 겹치지 않는다. 크레이트는 계약 커밋으로만 작업공간에 들어온다. 뿌리 매니페스트, lock 파일, gate의 계층 정책은 계약 꾸러미의 에이전트가 그 커밋에서 고치고(범위 파일이 그 파일들을 `protected`로 정확히 적는다) 주도 세션이 수락해 병합한다. 그런 꾸러미는 한 번에 하나만 돈다([lead.md](lead.md) 4절).
 - 수용에는 사람, 장비, 스크린샷, 합성 입력, sleep이 필요 없다. 눈으로 봐야 하는 것은 소유자 확인 지점으로 간다([lead.md](lead.md) 12절).
 - 경미한 결함은 병합을 막지 않는다. 주도 세션이 후속 꾸러미로 넘긴다.
-- 문서 꾸러미도 같은 흐름이다. 자체 검사는 이름 훑기(gate의 `scans` 단계)와 링크 검사다. 링크 검사는 gate에 없다. 문서 꾸러미가 스스로 하고 방법과 결과를 보고서에 적는다.
+- 문서 꾸러미도 같은 흐름이다. 자체 검사는 이름 훑기(gate의 `scans` 단계)와 링크 검사(gate의 `links` 단계)다. 핵심 gate의 `links`는 바뀐 Markdown 파일의 모든 상대 링크와, 다른 Markdown 파일에서 바뀐 경로로 가는 링크를 본다. 전체 gate는 모든 Markdown 파일의 링크를 본다. 무엇을 링크로 읽고 앵커를 어떻게 짓는지는 [tools/README.md](../../tools/README.md#markdown-links-links-stage-liblinksps1)의 「Markdown links」다. 보고서에는 gate의 `[gate] Links:` 줄을 붙인다. 뒤에 바뀜(꾸러미 FU-TOOL): 그 전에는 링크 검사가 gate에 없어 문서 꾸러미가 스스로 검사하고 방법과 결과를 보고서에 적었다.
 
 보드에 쓰는 상태:
 
@@ -255,11 +255,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode full -S
 | 2 | `toolchain` | 한다 | 한다 | cargo가 PATH에 있는지, `rustc -vV`가 1.98.1과 `x86_64-pc-windows-msvc`인지, `CARGO_TARGET_DIR`·`RUSTUP_TOOLCHAIN`·`CLIPPY_CONF_DIR`이 비어 있는지 |
 | 3 | `paths` | 한다 | 안 한다 | `base`부터 바뀐 모든 경로(커밋, index, 작업 트리, untracked)가 범위 파일에 맞는지 |
 | 4 | `format` | 한다 | 한다 | `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`의 LF. PowerShell과 C# 소스의 ASCII. 링크 파일 금지. `cargo fmt --all -- --check` |
-| 5 | `layers` | 트리 전체 | 트리 전체 | `cargo metadata`를 `tools\policy\layers.json`에 견준다. clippy 설정 파일의 짝. 금지 API 훑기 |
-| 6 | `scans` | 트리 전체 | 트리 전체 | 이름 훑기, 전송 필드 훑기, private 경로, 단계 골격 표지(`NotInThisStage`) |
-| 7 | `dependencies` | 트리 전체 | 트리 전체 | cargo-deny의 라이선스와 출처(Windows 대상 그래프) |
-| 8 | `clippy` | 고른 크레이트 | 작업공간 | `--all-targets --all-features --locked`, 경고 0, 시험 밖의 `unwrap`·`expect`·`dbg!`·`todo!` 거부 |
-| 9 | `tests` | 고른 크레이트 | 작업공간 | 시험에 필요한 실행 파일을 먼저 빌드한 뒤 `cargo test --all-features --locked` |
+| 5 | `links` | 바뀐 Markdown 파일의 모든 링크와, 다른 Markdown 파일에서 바뀐 경로로 가는 링크 | Markdown 파일 전부 | 상대 링크가 트리의 파일이나 폴더를 그 대소문자로 가리키는지, 앵커가 그 Markdown 파일의 제목(GitHub의 앵커 꼴)인지. 바깥 URL은 따라가지 않는다(네트워크 없음) |
+| 6 | `layers` | 트리 전체 | 트리 전체 | `cargo metadata`를 `tools\policy\layers.json`에 견준다. clippy 설정 파일의 짝. 금지 API 훑기. 앱 실행 폴더(`ops\build-app.*`)의 배치가 코드의 자리와 같은지 |
+| 7 | `scans` | 트리 전체 | 트리 전체 | 이름 훑기, 전송 필드 훑기, private 경로, 단계 골격 표지(`NotInThisStage`) |
+| 8 | `dependencies` | 트리 전체 | 트리 전체 | cargo-deny의 라이선스와 출처(Windows 대상 그래프) |
+| 9 | `clippy` | 고른 크레이트 | 작업공간 | `--all-targets --all-features --locked`, 경고 0, 시험 밖의 `unwrap`·`expect`·`dbg!`·`todo!` 거부 |
+| 10 | `tests` | 고른 크레이트 | 작업공간 | 시험에 필요한 실행 파일을 먼저 빌드한 뒤(핵심: `testBins.map` 패키지의 bin과 example) `cargo test --all-features --locked` |
 
 - **고른 크레이트(핵심).** 바뀐 파일을 가진 작업공간 크레이트와 범위 파일의 `crate` 항목이다. 고른 것이 없으면 clippy와 tests는 "no crate selected"를 찍고 지나간다.
 - **작업공간 전체에 걸친 파일.** `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `deny.toml`, `.cargo/`가 바뀌면 핵심 gate가 알림을 찍는다. 핵심 gate는 그래도 고른 크레이트만 본다. 나머지는 전체 gate가 본다.

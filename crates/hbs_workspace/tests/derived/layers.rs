@@ -623,7 +623,8 @@ fn a_first_build_with_a_project_file_problem_is_analysed_again(cx: &mut TestAppC
 /// (package FX-GEN-W, FX-UI1b request 2; `hbs_workspace.md` 27.40.1 item 5): the search's own
 /// words or the system's, the file's read error, its first error finding with its line and how
 /// many more. Catches: a fault shown without its cause, a cause in one language only, the
-/// words of another fault.
+/// words of another fault, an exceeded input limit in English or called the system's message
+/// (package FU-LANG).
 #[test]
 fn each_project_file_fault_is_said_after_the_reason_in_both_languages() {
     use hbs_files::FindProjectError;
@@ -679,6 +680,31 @@ fn each_project_file_fault_is_said_after_the_reason_in_both_languages() {
             },
             r"C:\hbs-fixture\프로젝트\hbstudio.toml: access denied (os error 5)",
             r"C:\hbs-fixture\프로젝트\hbstudio.toml: access denied (os error 5)",
+        ),
+        // The exceeded input limit in the reason's language, as the limit's words and not as
+        // the system's message (package FU-LANG).
+        (
+            ProjectFileFault::File {
+                path: Arc::from(path),
+                problem: ProjectFileProblem::Limit(hbs_workspace::InputLimitExceeded::Bytes {
+                    size: 2_097_153,
+                    limit: 2_097_152,
+                }),
+            },
+            r"C:\hbs-fixture\프로젝트\hbstudio.toml: Unavailable (input limit): size 2097153 bytes, limit 2097152 bytes",
+            r"C:\hbs-fixture\프로젝트\hbstudio.toml: 쓸 수 없음(입력 한도): 크기 2097153바이트, 한도 2097152바이트",
+        ),
+        (
+            ProjectFileFault::File {
+                path: Arc::from(path),
+                problem: ProjectFileProblem::Limit(hbs_workspace::InputLimitExceeded::Line {
+                    line: 3,
+                    size: 65_537,
+                    limit: 65_536,
+                }),
+            },
+            r"C:\hbs-fixture\프로젝트\hbstudio.toml: Unavailable (input limit): line 3 is 65537 bytes, limit 65536 bytes",
+            r"C:\hbs-fixture\프로젝트\hbstudio.toml: 쓸 수 없음(입력 한도): 3행 길이 65537바이트, 한도 65536바이트",
         ),
         (
             ProjectFileFault::File {

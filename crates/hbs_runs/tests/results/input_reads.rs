@@ -138,9 +138,11 @@ fn constructed_results_keep_duplicate_values_and_return_the_first_one() {
 }
 
 /// FX-UI2d (FX-UI1b's request 3, the third rule of the one-language device): a record line that
-/// is no record line is said in the screen's language, with the codec's fault as its spelling.
-/// Catches the codec's English `Display` put into the Korean words (`3행 · Expected a JSON
-/// object`), as before FX-UI2d.
+/// is no record line is said in the screen's language. Package FU-LANG: the codec's fault is
+/// said by its own words in that language (`WireError::message_in`), not by its `Debug`
+/// spelling. Catches the codec's English `Display` put into the Korean words (`3행 · Expected a
+/// JSON object`), as before FX-UI2d, and the `Debug` spelling (`3행 · 기록 줄이
+/// 아님(NotObject)`), as before FU-LANG, and the words of one fault given to another.
 #[test]
 fn a_line_that_is_no_record_line_is_said_in_both_languages() {
     use hbs_schema::language::Language::{English, Korean};
@@ -148,13 +150,32 @@ fn a_line_that_is_no_record_line_is_said_in_both_languages() {
     for (fault, english, korean) in [
         (
             W::NotObject,
-            "Line 3 · Not a record line (NotObject)",
-            "3행 · 기록 줄이 아님(NotObject)",
+            "Line 3 · Not a record line (Expected a JSON object)",
+            "3행 · 기록 줄이 아님(JSON 객체가 아니다)",
+        ),
+        (
+            W::DuplicateKey {
+                key: "n".to_owned(),
+            },
+            "Line 3 · Not a record line (Duplicate key: n)",
+            "3행 · 기록 줄이 아님(같은 키가 둘이다: n)",
         ),
         (
             W::Missing { field: "step" },
-            "Line 3 · Not a record line (Missing { field: \"step\" })",
-            "3행 · 기록 줄이 아님(Missing { field: \"step\" })",
+            "Line 3 · Not a record line (Missing member: step)",
+            "3행 · 기록 줄이 아님(멤버가 없다: step)",
+        ),
+        (
+            W::WrongType { field: "clock" },
+            "Line 3 · Not a record line (Invalid member type: clock)",
+            "3행 · 기록 줄이 아님(멤버의 꼴이 다르다: clock)",
+        ),
+        (
+            W::Unencodable {
+                detail: "an Int value".to_owned(),
+            },
+            "Line 3 · Not a record line (Unsupported value: an Int value)",
+            "3행 · 기록 줄이 아님(쓸 수 없는 값: an Int value)",
         ),
     ] {
         let reason = store_reason(&hbs_run_store::StoreError::Line {

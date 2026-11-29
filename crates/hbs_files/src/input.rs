@@ -22,7 +22,13 @@ pub struct InputFile {
 /// Why an input could not be read or a path could not be formed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InputError {
-    /// The file could not be read. `detail` is the system's message, kept as written.
+    /// The file could not be read. `detail` is the system's message, kept as written. From a
+    /// limited read (`read_input_limited` and the other readers of `hbs_files.md` 35) it is the
+    /// words of an exceeded limit instead, which [`InputError::message_in`] still names as the
+    /// system's message: a caller that keeps the two apart reads with
+    /// [`read_limited_exact`](crate::read_limited_exact) or
+    /// [`check_input_limits`](crate::check_input_limits) and holds the
+    /// [`InputLimitExceeded`](crate::InputLimitExceeded) (package FU-LANG).
     Read { path: PathBuf, detail: String },
     /// The bytes read have another digest than the caller expected.
     DigestMismatch {
