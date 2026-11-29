@@ -1358,3 +1358,6 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | FU-LIM 요청 2: `read_profile_chain_in`(언어를 보지 않게 된 함수)을 거두기 | 후속 후보(경미). 조립이 부르는 동안 같은 답이다 | 뒤 |
 | FU-LIM 요청 3: import의 한도 글 | 계약 변경 후보(`ImportRead`, `hbs_plan::ImportSource`). 운영체제 원문이라 부르지는 않는다 | 뒤 |
 | FU-LIM 요청 4: 넘은 한도의 벤치 파일이 `io`에서 `invalid_request / bench_request_refused`와 두 언어의 이유로 | 받는다. FR-FNB-3의 "그 밖의 오류" 규칙이고 사슬의 거부와 같다 | - |
+| FU-DOC 보고(49072bdd) | 깨진 링크 여섯(`\[`), 보고들이 넘긴 문서 몫 28(표 A), ADR 0047대로의 "다음 시작" 열하나(표 B), 열린 문서 후보 다섯(표 C), 「뒤에 바뀜」의 커밋(표 D), 이어받기 안내의 기준 `2461e1b`와 3.4절의 상태. 전체 gate의 `links` 단계 깨짐 0(링크 4044). 절 제목 바뀜 0. main 사본 핵심 gate PASS. 받는다(main fbc03dc). 닫힘 커밋과 ACC-0.2는 주도 세션의 상태 칸 | - |
+| FU-DOC 요청 2: 범위 밖의 「꾸러미 id」 자리(`workflow.md` 29행, `fixtures/README.md` 276·622행) | 그대로 둔다. 꾸러미 id로 병합 커밋을 찾을 수 있다(판정 파일, 보드) | - |
+| FU-DOC 요청 3: 견본 창 토글의 소유자 확인 | 소유자 확인 J17로 더함. 실행 패널의 벤치 값 수준은 J18(실장비) | - |
