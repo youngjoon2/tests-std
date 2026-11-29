@@ -1342,3 +1342,13 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | FU-RUN 요청 1: 목표 2의 길 | 길 (a): 조립이 모니터에 주는 레지스트리를 실행 패널에도 준다. 찾기를 `hbs_station`으로 옮기고 벤치 패널의 셋째 사본도 같은 대응을 쓴다 | FU-RUN2 |
 | FU-RUN 요청 2: 기록 머리의 모르는 수준 철자가 화면의 「이 버전이 모르는 값」이 아니라 읽기 오류(`WrongType { field: "level" }`)가 됨 | 계약 변경 후보. 정직성 규칙 2에 비추면 결함이지만 이 판의 생산자는 두 철자만 쓴다. `hbs_record.md`의 그 한계 절대로, 실장비 검증 수준의 생산자가 생기는 커밋에서 읽기도 함께 넓힌다. 이어받기 안내에 적는다 | 뒤 |
 | FU-RUN 요청 3: 범위 밖 문서(ux 3절의 모니터 머리 행, 코드 지도, 설명서 2560행, 이어받기 안내, 기능 사양서 D2) | 받는다 | FU-DOC |
+| FU-TOOL 보고(c5e845fd) | 새 gate 단계 `links`(GitHub이 그리는 링크와 앵커, 핵심은 바뀐 문서와 바뀐 경로로 가는 링크), 앱 실행 폴더의 배치를 `layers`에서(정책 `appFolder`), `api` 규칙 `invoke-path`, `testBins` 셋과 핵심 빌드의 `--examples`, `hbs_rpc` 시험을 실행 파일 하나로(70 = 9 + 14 + 47). 변이 다섯을 실제로 넣어 봄, 자체 시험 393 PASS. main 사본 핵심 gate PASS. 받는다(main e7fef78) | - |
+| FU-TOOL 요청 1: `invoke-path`가 `tests\`를 읽지 않음(`testsFolder: skip`), 받는 쪽(어댑터, 드라이버, 시뮬레이터)의 예외 | 받는다. 계약(`hbs_cli.md` 9절)은 소스의 길을 정했고, 시험은 본 호출을 해석하려고 이름을 부른다. 받는 쪽은 `device.invoke`를 받아 해석하는 크레이트다 | - |
+| FU-TOOL 요청 2: main에 깨진 링크 9개(GitHub이 링크로 그리는 꼴: 대괄호 낱말 뒤의 괄호) | 받는다. 병합하면 main의 전체 gate가 `links`에서 실패하므로, 고칠 때까지 push하지 않는다. `hbs_view_bench.md`의 셋은 그 파일을 범위에 둔 FU-RUN2(추가 절), 나머지 여섯은 FU-DOC | FU-RUN2, FU-DOC |
+| FU-TOOL 요청 3: 낡아진 글(`hbs_rpc.md`의 시험 경로, 코드 지도, `runtime.md`, 기능 사양서, 이어받기 안내) | 받는다 | FU-DOC |
+| FU-LANG 보고(9beb10c4, main을 합친 2efcde2) | 프로젝트 파일의 한도를 값으로(`ProjectFileProblem::Limit`), 원인 글 `{경로}: {한도의 글}`(운영체제 원문이라 부르지 않음), `WireError::message_in`과 `hbs_cli`·`hbs_runs`(Debug 철자 없음). 트리가 바뀐 gate 정책보다 낡아(`hbs_rpc` 시험 셋) 주도 세션이 main을 합치고 범위의 base를 e7fef78로 옮김. main 사본 핵심 gate PASS. 받는다(main 80c44b1) | - |
+| FU-LANG 남은 것 1: 모니터의 `unsendable` Debug 철자 | 받는다 | FU-RUN2(추가 3) |
+| FU-LANG 남은 것 2: DUT 프로필 사슬과 절차 파일의 한도 글이 "운영체제 원문"으로 | 받는다(결함, 계약 변경) | FU-LIM |
+| FU-LANG 남은 것 4: `hbs_engine_client`의 `ProtocolFault::detail_in`이 자기 두 언어 글을 따로 지음 | 후속 후보(경미, 글의 중복) | 뒤 |
+| FU-RUN2 첫 보고(600625b8, status blocked) | 찾기(`hbs_station::monitor::reading_verification`, `capability_verification`, `BASE_CAPABILITY`)와 낱말(`verification_level_in`)을 station 한 곳에, 모니터와 벤치 패널이 씀, 링크 셋. 실행 패널은 `TypeLookup`을 이름하지 못해 막힘(매니페스트가 보호 경로) | - |
+| FU-RUN2 요청 1: 길 S(`hbs_station` → `hbs_catalog`) | 받는다. `layers.json`이 허용하는 간선이다. 범위에 `crates/hbs_station/Cargo.toml`과 `Cargo.lock`을 더하고, main을 합친 같은 worktree에서 이어서 한다(추가 2) | FU-RUN2 |
