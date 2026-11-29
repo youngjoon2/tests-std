@@ -100,6 +100,7 @@ impl Shell {
                     self.appearance.clone(),
                 )
                 .icon_only(panel.icon)
+                .status_item()
                 .selected(selected)
                 .on_activate({
                     let weak = cx.weak_entity();
@@ -144,14 +145,20 @@ impl Shell {
                         .as_ref()
                         .and(self.diagnostics[n].as_ref())
                         .map(|label| {
+                            // The source strip count has the fixed bilingual form "word count".
+                            let count = label
+                                .rsplit_once(' ')
+                                .map_or(label.as_ref(), |(_, digits)| digits);
                             Button::new(
                                 ("status-diagnostic", n),
-                                label.clone(),
+                                SharedString::from(count.to_owned()),
                                 &cell.focus,
                                 self.appearance.clone(),
                             )
                             .status_item()
+                            .tooltip_label(label.clone())
                             .icon(icon)
+                            .icon_color([Token::Error, Token::Warning][n])
                             .on_activate(|window, cx| {
                                 window.dispatch_action(Box::new(ShowProblems), cx)
                             })
@@ -211,7 +218,7 @@ impl Shell {
                     (ContextChoice::Bench, "status-pick-bench"),
                     (ContextChoice::Target, "status-pick-target"),
                 ][index];
-                wrap.children(self.choice_labels.as_ref().map(|(labels, enabled)| {
+                wrap.children(self.choice_labels.as_ref().map(|(labels, reason)| {
                     let weak = cx.weak_entity();
                     Button::new(
                         id,
@@ -220,7 +227,7 @@ impl Shell {
                         self.appearance.clone(),
                     )
                     .status_item()
-                    .disabled(!*enabled)
+                    .disabled_reason(reason.clone())
                     .on_activate(move |_, cx| {
                         let _ = weak.update(cx, |_, cx| cx.emit(choice));
                     })
@@ -251,7 +258,28 @@ impl Shell {
             .overflow_x_scroll()
             .track_scroll(&self.status_scroll);
         for (i, cell) in self.cells.iter().enumerate() {
-            row = row.child(self.status_cell(i, cell, style, cx));
+            let start_group = matches!(
+                cell.kind,
+                Slot::Diagnostic(0)
+                    | Slot::Choice(0)
+                    | Slot::Panel(Region::Bottom | Region::Right, 0)
+            );
+            row = row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_shrink_0()
+                    .when(start_group, |group| {
+                        group.child(
+                            div()
+                                .w(px(style.metrics.line()))
+                                .h(px(style.metrics.rem_pixels(1.05)))
+                                .mx(px(style.metrics.space()))
+                                .bg(style.theme.color(Token::BorderVariant)),
+                        )
+                    })
+                    .child(self.status_cell(i, cell, style, cx)),
+            );
         }
         let mut content = div()
             .flex()
@@ -330,11 +358,12 @@ impl Shell {
         region: Region,
         index: usize,
         style: UiStyle,
-        shell: &WeakEntity<Self>,
     ) -> impl IntoElement {
         let panel = &self.panels[region.index()][index];
         let key = panel.id.clone();
-        let header = div()
+        let menu_id = panel.id.clone();
+        let parts = panel.header.as_ref();
+        div()
             .debug_selector(move || format!("shell-dock-header-{key}"))
             .flex()
             .items_center()
@@ -345,89 +374,96 @@ impl Shell {
             .gap(px(style.metrics.space()))
             .border_b_1()
             .border_color(style.theme.color(Token::BorderVariant))
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .child(div().min_w_0().flex_1().child(TruncatedLabel::new(
-                ("dock-title", region.index()),
-                panel.title.clone(),
-                self.appearance.clone(),
-            )));
-        let close = shell.clone();
-        header
-            .children(panel.menu_group.and_then(|group| {
-                self.header_menus
-                    .iter()
-                    .find(|(g, _)| *g == group)
-                    .map(|(_, menu)| {
-                        let id = panel.id.clone();
-                        div()
-                            .flex_shrink_0()
-                            .debug_selector(move || format!("shell-panel-menu-{id}"))
-                            .child(menu.clone())
-                    })
-            }))
             .child(
-                Button::new(
-                    ("dock-close", region.index()),
-                    hbs_ui::ui_format!(
-                        style.language,
-                        "Close {} panel",
-                        "{} 패널 닫기",
-                        panel.title
-                    ),
-                    &self.header_focus[region.index()],
-                    self.appearance.clone(),
-                )
-                .icon_only(Icon::Close)
-                .on_activate(move |window, cx| {
-                    let _ = close.update(cx, |shell, cx| shell.set_open(region, false, window, cx));
-                }),
+                div()
+                    .flex_shrink_0()
+                    .text_color(style.theme.color(Token::TextMuted))
+                    .text_size(px(style.metrics.secondary_size()))
+                    .child(hbs_ui::painted_text(panel.title.to_uppercase())),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .overflow_hidden()
+                    .text_size(px(style.metrics.body_size()))
+                    .children(parts.and_then(|p| p.subtitle.clone())),
+            )
+            .children(parts.and_then(|p| p.tools.clone()))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .debug_selector(move || format!("shell-panel-menu-{menu_id}"))
+                    .child(panel.more.clone()),
             )
     }
 
     pub(super) fn watch_header_menus(&self, window: &mut Window, cx: &mut Context<Self>) {
-        for (group, menu) in &self.header_menus {
-            let group = *group;
-            let header = menu.clone();
-            cx.observe_in(&self.menu, window, move |_, bar, window, cx| {
-                if let Some(range) = group_range(bar.read(cx), group) {
-                    let entries = &bar.read(cx).entries()[range];
-                    if entries != header.read(cx).entries() {
-                        let entries = entries.to_vec();
-                        header.update(cx, |menu, cx| {
-                            if menu.is_open() {
-                                menu.refresh_open_entries(entries, cx);
-                            } else {
-                                menu.set_entries(entries, window, cx);
-                            }
-                        });
-                    }
-                }
-            })
-            .detach();
-            cx.subscribe_in(menu, window, |shell, _, _: &MenuOpened, window, cx| {
-                shell.sync_open_menu(window, cx);
-            })
-            .detach();
-            // The title bar's initial entries may already be current.
-            if let Some(range) = group_range(self.menu.read(cx), group) {
-                let entries = self.menu.read(cx).entries()[range].to_vec();
-                menu.update(cx, |menu, cx| menu.set_entries(entries, window, cx));
-            }
-            cx.subscribe_in(
-                menu,
-                window,
-                move |shell, _, event: &MenuSelected, window, cx| {
-                    if let Some(range) = group_range(shell.menu.read(cx), group) {
-                        let index = range.start + event.index;
-                        if range.contains(&index) {
-                            shell.choose_menu_entry(index, event.child, window, cx);
+        for region in Region::ALL {
+            for (index, panel) in self.panels[region.index()].iter().enumerate() {
+                cx.subscribe_in(
+                    &panel.more,
+                    window,
+                    move |shell, _, _: &MenuOpened, window, cx| {
+                        shell.sync_open_menu(window, cx);
+                        shell.populate_header_menu(region, index, cx);
+                    },
+                )
+                .detach();
+                cx.subscribe_in(
+                    &panel.more,
+                    window,
+                    move |shell, _, event: &MenuSelected, window, cx| {
+                        let panel = &shell.panels[region.index()][index];
+                        if let Some(item) = panel.menu_rows.get(event.index) {
+                            let choose = item.choose.clone();
+                            let child = event.child;
+                            window.defer(cx, move |w, cx| choose(child, w, cx));
+                        } else if event.index == panel.menu_rows.len() {
+                            shell.set_open(region, false, window, cx);
                         }
-                    }
-                },
-            )
-            .detach();
+                    },
+                )
+                .detach();
+            }
         }
     }
+
+    fn populate_header_menu(&mut self, region: Region, index: usize, cx: &mut Context<Self>) {
+        let panel = &self.panels[region.index()][index];
+        let mut rows = panel
+            .header
+            .as_ref()
+            .and_then(|parts| parts.more.as_ref())
+            .map_or_else(Vec::new, |items| items(cx));
+        if let Some(range) = panel
+            .menu_group
+            .and_then(|group| group_range(self.menu.read(cx), group))
+        {
+            let shell = cx.weak_entity();
+            for i in range {
+                let target = shell.clone();
+                rows.push(crate::PanelMenuItem::new(
+                    self.menu.read(cx).entries()[i].clone(),
+                    move |child, window, cx| {
+                        let _ =
+                            target.update(cx, |s, cx| s.choose_menu_entry(i, child, window, cx));
+                    },
+                ));
+            }
+        }
+        let mut entries: Vec<_> = rows.iter().map(|r| r.entry.clone()).collect();
+        entries.push(close_entry());
+        panel
+            .more
+            .update(cx, |m, cx| m.refresh_open_entries(entries, cx));
+        self.panels[region.index()][index].menu_rows = rows;
+    }
+}
+
+pub(super) fn close_entry() -> hbs_ui::menu::MenuEntry {
+    let hbs_ui::UiPhrase { english, korean } = hbs_ui::UiPhrase::new("Close panel", "패널 닫기");
+    hbs_ui::menu::MenuEntry::new(korean).with_english(Some(english.into()))
 }
 fn group_range(menu: &Menu, group: hbs_ui::UiPhrase) -> Option<std::ops::Range<usize>> {
     let groups = menu.groups();

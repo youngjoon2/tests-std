@@ -264,19 +264,20 @@ impl Render for VirtualList {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .bg(style.theme.color(Token::EditorBackground))
+            .bg(style.theme.color(Token::PanelBackground))
             .text_color(style.theme.color(Token::Text))
             .font_family(FONT_FAMILY)
-            .text_size(px(metrics.content_font_size()))
-            // The largest content font (24) still fits the smallest row (2 * 12).
+            .text_size(px(metrics.body_size()))
             // Callers may supply richer row elements, which remain clipped.
-            .line_height(px(metrics.content_font_size()))
+            .line_height(px(metrics.body_size()))
             .border(px(metrics.line()))
-            .border_color(style.theme.color(if self.focus.is_focused(window) {
-                Token::BorderFocused
-            } else {
-                Token::BorderTransparent
-            }))
+            .border_color(style.theme.color(
+                if self.focus.is_focused(window) && window.last_input_was_keyboard() {
+                    Token::BorderFocused
+                } else {
+                    Token::BorderTransparent
+                },
+            ))
             .on_key_down(cx.listener(Self::on_key))
             .child(
                 canvas(
@@ -318,6 +319,7 @@ impl Render for VirtualList {
                         .map(|index| {
                             let painted = frame.clone();
                             let content = renderer(index, style, window, cx);
+                            let selected = this.selected == Some(index);
                             div()
                                 .id(index)
                                 .relative()
@@ -326,13 +328,15 @@ impl Render for VirtualList {
                                 .overflow_hidden()
                                 .flex()
                                 .items_center()
-                                .px(px(metrics.padding()))
-                                .bg(style.theme.color(if this.selected == Some(index) {
-                                    Token::GhostSelected
+                                .px(px(10.))
+                                .bg(if selected {
+                                    style.selected_row_color()
                                 } else {
-                                    Token::GhostBackground
-                                }))
-                                .hover(|row| row.bg(style.theme.color(Token::GhostHover)))
+                                    style.theme.color(Token::GhostBackground)
+                                })
+                                .when(!selected, |row| {
+                                    row.hover(|row| row.bg(style.theme.color(Token::GhostHover)))
+                                })
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     window.focus(&this.focus, cx);
                                     // This callback belongs to a row from the current frame. The
@@ -343,7 +347,10 @@ impl Render for VirtualList {
                                 .child(
                                     canvas(
                                         |_, _, _| {},
-                                        move |bounds, _, _, _| {
+                                        move |bounds, _, window, _| {
+                                            if selected {
+                                                style.paint_selected_row_outline(bounds, window);
+                                            }
                                             painted.borrow_mut().painted.push((index, bounds));
                                         },
                                     )
@@ -556,9 +563,37 @@ mod tests {
     }
 
     #[gpui::test]
-    fn content_font_extremes_fit_independently_of_ui_row_scale(cx: &mut TestAppContext) {
+    fn selected_band_and_outline_survive_pointer_hover_in_both_themes(cx: &mut TestAppContext) {
+        use crate::theme::{Theme, ThemeMode};
+        let (view, cx) = add_list(4, cx);
+        let appearance = view.read_with(cx, |list, _| list.appearance.clone());
+        for (mode, theme) in [
+            (ThemeMode::Dark, Theme::Dark),
+            (ThemeMode::Light, Theme::Light),
+        ] {
+            appearance.update(cx, |appearance, cx| appearance.set_mode(mode, cx));
+            cx.run_until_parked();
+            let bounds = view.read_with(cx, |list, _| list.frame().painted[2].1);
+            cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+            cx.run_until_parked();
+            cx.update(|window, _| {
+                let band = bounds.scale(window.scale_factor());
+                let quads = window.painted_quads();
+                assert!(quads.iter().any(|q| q.bounds == band
+                    && q.background == gpui::solid_background(theme.selected_row_color())));
+                assert!(quads.iter().any(|q| q.bounds == band
+                    && q.border_color == theme.color(Token::BorderFocused)
+                    && q.border_widths.left == px(1.).scale(window.scale_factor())));
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn row_words_follow_the_body_scale_independently_of_content_font_extremes(
+        cx: &mut TestAppContext,
+    ) {
         use crate::{metrics::FontSize, theme::ThemeMode};
-        for (ui, content, row_height, text_height) in [(12, 24, 24., 24.), (24, 12, 48., 12.)] {
+        for (ui, content, row_height, text_height) in [(12, 24, 24., 10.5), (24, 12, 48., 21.)] {
             let text_bounds = Rc::new(RefCell::new(None));
             let record = text_bounds.clone();
             let (view, cx) = cx.add_window_view(|window, cx| {

@@ -109,9 +109,18 @@ impl Assembly {
         // the exact panel there. An explicit preference (including its width) wins at restore.
         let layout = layout.or_else(|| {
             let mut state = hbs_shell::LayoutState::default();
+            for (region, panel) in [
+                (hbs_shell::Region::Left, super::register::EXPLORER_PANEL),
+                (hbs_shell::Region::Right, crate::PANEL_COMMAND),
+                (hbs_shell::Region::Bottom, crate::PANEL_RUN),
+            ] {
+                state.regions[region.index()].active_panel = Some(panel.to_owned());
+            }
             state.regions[hbs_shell::Region::Auxiliary.index()].open = false;
             state.regions[hbs_shell::Region::Left.index()].preferred =
                 hbs_shell::PreferredSize::WidthRem(270. / 14.);
+            state.regions[hbs_shell::Region::Bottom.index()].preferred =
+                hbs_shell::PreferredSize::HeightRem(250. / 14.);
             state.regions[hbs_shell::Region::Right.index()].preferred =
                 hbs_shell::PreferredSize::WidthRem(290. / 14.);
             Some(state)

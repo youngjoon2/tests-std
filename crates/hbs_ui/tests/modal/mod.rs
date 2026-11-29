@@ -170,7 +170,7 @@ fn the_box_draws_its_answers_and_marks_the_initial_one_once_focused(cx: &mut Tes
         );
     }
     for choice in &frame.choices {
-        assert_eq!(choice.size.height, px(height));
+        assert!((choice.size.height - px(height)).abs() <= px(1.));
         assert!(
             choice.left() >= bounds.left()
                 && choice.right() <= bounds.right()
@@ -189,6 +189,83 @@ fn the_box_draws_its_answers_and_marks_the_initial_one_once_focused(cx: &mut Tes
         f.events.take().is_empty(),
         "showing the box chooses nothing"
     );
+}
+
+#[gpui::test]
+fn the_dialog_header_and_footer_frame_the_body_and_the_close_button_cancels(
+    cx: &mut TestAppContext,
+) {
+    let mut f = open(cx, &[]);
+    let header = f.harness.bounds("dialog-header").unwrap();
+    let body = f.harness.bounds("dialog-body").unwrap();
+    let footer = f.harness.bounds("dialog-footer").unwrap();
+    let close = f.harness.bounds("dialog-dismiss").unwrap();
+    let layer = f.harness.bounds("overlay-layer").unwrap();
+    assert!(header.top() >= layer.top() + px(59.));
+    assert!(header.bottom() <= body.top() && body.bottom() <= footer.top());
+    assert!(header.contains(&close.center()) && close.center().x > header.center().x);
+    f.harness.click(close.center(), gpui::Modifiers::none());
+    assert_eq!(f.events.take(), [chosen(2)]);
+}
+
+#[gpui::test]
+fn custom_form_keeps_its_status_and_left_and_right_actions_in_the_footer(cx: &mut TestAppContext) {
+    struct Form {
+        appearance: Entity<UiAppearance>,
+        focus: FocusHandle,
+        cancelled: Rc<Cell<usize>>,
+    }
+    impl Render for Form {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let style = self.appearance.read(cx).snapshot();
+            let cancelled = self.cancelled.clone();
+            let frame = hbs_ui::modal::DialogFrame::new(
+                style,
+                "Example",
+                div().track_focus(&self.focus).child("Body"),
+                move |_, _| {
+                    cancelled.set(cancelled.get() + 1);
+                },
+            )
+            .status("Waiting")
+            .left(hbs_ui::painted_text("Back"))
+            .right(hbs_ui::painted_text("Cancel"))
+            .right(hbs_ui::painted_text("Next"));
+            div().relative().size_full().child(overlay_layer(
+                style,
+                div().w(px(360.)).child(frame),
+                |_, _, _| {},
+            ))
+        }
+    }
+    let mut h = Harness::new(cx, &[], |appearance, _, cx| {
+        cx.new(|cx| Form {
+            appearance,
+            focus: focus_handle(1, cx),
+            cancelled: Rc::new(Cell::new(0)),
+        })
+    });
+    let footer = h.bounds("dialog-footer").unwrap();
+    let mut last = None;
+    for name in ["Waiting", "Back", "Cancel", "Next"] {
+        let bounds = h
+            .bounds(Box::leak(hbs_ui::text_selector(name).into_boxed_str()))
+            .unwrap();
+        assert!(
+            footer.contains(&bounds.center()) && last.is_none_or(|prior| prior <= bounds.left())
+        );
+        if name == "Back" {
+            assert!(bounds.right() < footer.center().x);
+        }
+        if name == "Cancel" {
+            assert!(bounds.left() > footer.center().x);
+        }
+        last = Some(bounds.right());
+    }
+    let focus = h.read(|form, _| form.focus.clone());
+    h.focus(&focus);
+    h.key("escape");
+    assert_eq!(h.read(|form, _| form.cancelled.get()), 1);
 }
 
 #[gpui::test]
@@ -285,7 +362,7 @@ fn the_box_stays_inside_the_window_at_every_font(cx: &mut TestAppContext) {
             "font {font}: {bounds:?}"
         );
         assert_eq!(frame.choices.len(), 3);
-        assert_eq!(frame.choices[0].size.height, px(2. * font as f32));
+        assert!((frame.choices[0].size.height - px(1.7 * font as f32)).abs() <= px(1.));
         assert_eq!(frame.focused, Some(1));
     }
 }

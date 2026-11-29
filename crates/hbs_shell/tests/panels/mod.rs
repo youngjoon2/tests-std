@@ -15,6 +15,80 @@ use gpui::{Entity, FocusHandle, Focusable, Modifiers, SharedString, TestAppConte
 use hbs_shell::{LayoutChanged, LayoutState, Panel, Region, ShellError, TabEvent, Visibility};
 use std::{cell::RefCell, rc::Rc};
 
+/// A view can change its header text independently from its body and More actions are
+/// rebuilt at open time. Close operates on the owner of that menu alone.
+#[gpui::test]
+fn panel_header_tracks_its_content_and_routes_more_and_close(cx: &mut TestAppContext) {
+    use gpui::{AppContext, Context, IntoElement, Render, Window};
+    use hbs_shell::{PanelHeader, PanelMenuItem};
+    use std::cell::Cell;
+    struct Words(&'static str);
+    impl Render for Words {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            hbs_ui::painted_text(self.0)
+        }
+    }
+    let subtitle = cx.new(|_| Words("project-one"));
+    let text = subtitle.clone();
+    let enabled = Rc::new(Cell::new(true));
+    let state = enabled.clone();
+    let visits = Rc::new(Cell::new(0));
+    let count = visits.clone();
+    let mut h = ShellHarness::new(cx, None, move |registry, _| {
+        registry
+            .add_panel(
+                Panel::new("project", "Project", Region::Left, |_, cx| {
+                    TestView::new("body", cx)
+                })
+                .header(move |_, cx| {
+                    PanelHeader::default()
+                        .subtitle(text)
+                        .tools(cx.new(|_| Words("tools")))
+                        .more(move |_| {
+                            let target = count.clone();
+                            let mut entry = hbs_ui::menu::MenuEntry::new("Tool");
+                            if !state.get() {
+                                entry = entry.disabled("busy").unwrap();
+                            }
+                            vec![PanelMenuItem::new(entry, move |_, _, _| {
+                                target.set(target.get() + 1)
+                            })]
+                        })
+                }),
+            )
+            .unwrap();
+    });
+    let click = |h: &mut ShellHarness, selector| {
+        let at = h.bounds(selector).unwrap().center();
+        h.cx.simulate_click(at, Modifiers::none());
+        h.draw();
+    };
+    let head = h.bounds("shell-dock-header-project").unwrap();
+    for label in ["text:PROJECT", "text:project-one", "text:tools"] {
+        assert!(head.contains(&h.bounds(label).unwrap().center()));
+    }
+    h.cx.update(|_, cx| {
+        subtitle.update(cx, |words, cx| {
+            words.0 = "project-two";
+            cx.notify();
+        })
+    });
+    h.draw();
+    assert!(h.bounds("text:project-two").is_some());
+    click(&mut h, "shell-panel-menu-project");
+    click(&mut h, "text:Tool");
+    assert_eq!(visits.get(), 1);
+    enabled.set(false);
+    click(&mut h, "shell-panel-menu-project");
+    click(&mut h, "text:Tool");
+    assert_eq!(visits.get(), 1);
+    h.key("end");
+    h.key("enter");
+    h.draw();
+    assert!(!h.read(|shell, _| shell.state().regions[Region::Left.index()].open));
+    assert!(h.bounds("shell-dock-header-project").is_none());
+}
+
 const CENTER: usize = 1;
 const BOTTOM: usize = 3;
 
@@ -255,8 +329,8 @@ fn a_center_panel_over_a_document_tab_becomes_the_entry_and_the_end_of_the_histo
 fn a_region_without_room_opens_hidden_and_focus_stays(cx: &mut TestAppContext) {
     let (mut h, _) = bench(cx, false);
     let doc = open(&mut h, "doc-1", "시험.hbt", false);
-    // The center fits and the bottom region does not (`Layout` needs 17.5 rem of body).
-    h.resize(size(px(1280.), px(300.)));
+    // The center fits and the bottom region does not (`Layout` needs 17 rem and the one-DIP separator).
+    h.resize(size(px(1280.), px(286.)));
     h.draw();
     assert!(!h.frame().too_small);
     assert!(h.is_focused(&doc.focus));

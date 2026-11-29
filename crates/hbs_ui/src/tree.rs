@@ -37,6 +37,21 @@ pub struct TreeRow {
     pub expanded: Option<bool>,
 }
 
+/// A source declares presentation independently of the label, depth and expansion state.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TreeRowStyle {
+    pub section: bool,
+    pub detail: TreeDetailStyle,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TreeDetailStyle {
+    #[default]
+    Note,
+    Count,
+    Accent,
+}
+
 /// The visible rows of a tree, in order, as their owner keeps them (`hbs_ui.md` 46.18).
 ///
 /// A source is a value: once given to the tree it answers the same for as long as it lives.
@@ -52,6 +67,17 @@ pub trait TreeSource {
     }
     /// The visible row at `index`; `None` past the end.
     fn row(&self, index: usize) -> Option<TreeRow>;
+    fn row_style(&self, _index: usize) -> TreeRowStyle {
+        TreeRowStyle::default()
+    }
+    /// Semantic color of the declared row icon. The chevron always retains its neutral color.
+    fn row_icon_color(&self, _index: usize) -> Option<Token> {
+        None
+    }
+    /// Full original text when the concise row label needs more context.
+    fn row_tooltip(&self, _index: usize) -> Option<SharedString> {
+        None
+    }
     /// The index of the visible row whose id is `id`.
     fn position(&self, id: &str) -> Option<usize>;
     /// The index of the parent of the row at `index`: the nearest earlier row that is one
@@ -66,6 +92,99 @@ pub trait TreeSource {
     /// does not give this, draws no switch; a faulty row draws none either.
     fn toggle(&self, _index: usize) -> Option<bool> {
         None
+    }
+}
+
+#[cfg(test)]
+mod presentation_tests {
+    use super::*;
+    use crate::{
+        label_text::take_painted_labels,
+        theme::{Theme, ThemeMode},
+    };
+
+    struct Sections;
+    impl TreeSource for Sections {
+        fn len(&self) -> usize {
+            2
+        }
+        fn row(&self, index: usize) -> Option<TreeRow> {
+            let (id, label, detail) = match index {
+                0 => ("group", "Project files", "3"),
+                1 => ("file", "example.hbt", "active"),
+                _ => return None,
+            };
+            Some(TreeRow {
+                id: id.into(),
+                depth: index as u16,
+                label: label.into(),
+                detail: Some(detail.into()),
+                icon: Some(if index == 0 { Icon::Info } else { Icon::File }),
+                expanded: (index == 0).then_some(true),
+            })
+        }
+        fn position(&self, id: &str) -> Option<usize> {
+            match id {
+                "group" => Some(0),
+                "file" => Some(1),
+                _ => None,
+            }
+        }
+        fn parent(&self, index: usize) -> Option<usize> {
+            (index == 1).then_some(0)
+        }
+        fn row_style(&self, index: usize) -> TreeRowStyle {
+            TreeRowStyle {
+                section: index == 0,
+                detail: if index == 0 {
+                    TreeDetailStyle::Count
+                } else {
+                    TreeDetailStyle::Accent
+                },
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn section_count_and_file_badge_paint_with_their_declared_text_roles(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (tree, cx) = cx.add_window_view(|window, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+            let mut tree = Tree::new("Empty", appearance, 0, cx);
+            tree.set_source(Rc::new(Sections), cx);
+            tree
+        });
+        cx.simulate_resize(gpui::size(px(360.), px(140.)));
+        let look = tree.read_with(cx, |tree, _| tree.appearance.clone());
+        for (mode, theme) in [
+            (ThemeMode::Dark, Theme::Dark),
+            (ThemeMode::Light, Theme::Light),
+        ] {
+            look.update(cx, |look, cx| look.set_mode(mode, cx));
+            let _previous = take_painted_labels();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let words = take_painted_labels();
+            let part = |s: &str| {
+                words
+                    .iter()
+                    .find(|r| r.painted.as_ref() == s)
+                    .expect("actual visible text")
+            };
+            let header = part("PROJECT FILES");
+            let count = part("3");
+            let label = part("example.hbt");
+            let badge = part("active");
+            assert_eq!(header.font_size, px(14. * 0.78));
+            assert_eq!(label.font_size, px(14. * 0.875));
+            assert_eq!(count.font_size, header.font_size);
+            assert_eq!(badge.font_size, header.font_size);
+            assert_eq!(count.color, theme.color(Token::TextMuted));
+            assert_eq!(badge.color, theme.color(Token::TextAccent));
+            assert!(label.bounds.left() > header.bounds.left());
+            assert!(count.bounds.left() > header.bounds.right());
+            assert!((badge.bounds.right() - count.bounds.right()).abs() <= px(1.));
+        }
     }
 }
 
@@ -734,6 +853,23 @@ impl Tree {
                 Some(row) => row_fault(&*source, index, row, &before),
             };
             let sound = fault.is_none();
+            let row_style = if sound {
+                source.row_style(index)
+            } else {
+                TreeRowStyle::default()
+            };
+            let section = row_style.section;
+            let full_label = if sound {
+                source.row_tooltip(index)
+            } else {
+                None
+            };
+            let icon_color = if sound {
+                source.row_icon_color(index)
+            } else {
+                None
+            };
+            let trailing = section || row_style.detail != TreeDetailStyle::Note;
             let is_selected = selected == Some(index);
             let is_marked = marks
                 .as_ref()
@@ -781,12 +917,21 @@ impl Tree {
                 .gap(px(metrics.space()))
                 .pl(px(metrics.padding() + metrics.rem_pixels(f32::from(depth))))
                 .pr(px(metrics.padding()))
-                .bg(theme.color(if is_selected || is_marked {
-                    Token::GhostSelected
+                .when(section, |row| {
+                    row.border_t_1()
+                        .border_b_1()
+                        .border_color(theme.color(Token::BorderVariant))
+                })
+                .bg(if is_selected || is_marked {
+                    style.selected_row_color()
+                } else if section {
+                    theme.color(Token::TabBarBackground)
                 } else {
-                    Token::GhostBackground
-                }))
-                .hover(move |element| element.bg(theme.color(Token::GhostHover)))
+                    theme.color(Token::GhostBackground)
+                })
+                .when(!is_selected && !is_marked, |row| {
+                    row.hover(move |row| row.bg(theme.color(Token::GhostHover)))
+                })
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     window.focus(&this.focus, cx);
                     this.press(
@@ -799,10 +944,10 @@ impl Tree {
                 }))
                 .child(chevron);
             if let Some(row) = &row {
-                if let Some(icon) = row.icon {
+                if !section && let Some(icon) = row.icon {
                     element = element.child(div().flex().flex_shrink_0().child(icon.draw(
                         theme,
-                        Token::Icon,
+                        icon_color.unwrap_or(Token::Icon),
                         metrics,
                     )));
                 }
@@ -810,16 +955,29 @@ impl Tree {
                 // the label is laid out first, up to its share of the row (FR-UXA-22).
                 let label = TruncatedLabel::new(
                     ("tree-label", index),
-                    row.label.clone(),
+                    if section {
+                        SharedString::from(row.label.to_uppercase())
+                    } else {
+                        row.label.clone()
+                    },
                     self.appearance.clone(),
-                )
-                .content_style(true);
+                );
+                let label = if section {
+                    label.heading().color(Token::TextMuted)
+                } else {
+                    label
+                };
+                let label = match full_label.clone() {
+                    Some(words) => label.with_tooltip(words),
+                    None if section => label.with_tooltip(row.label.clone()),
+                    None => label,
+                };
                 let place = div()
                     .debug_selector(move || format!("tree-label-{index}"))
                     .min_w_0()
                     .flex()
                     .overflow_hidden();
-                element = element.child(if row.detail.is_some() {
+                element = element.child(if section || (row.detail.is_some() && !trailing) {
                     place
                         .flex_shrink_0()
                         .max_w(relative(LABEL_SHARE))
@@ -827,6 +985,34 @@ impl Tree {
                 } else {
                     place.flex_1().child(label)
                 });
+                if section {
+                    if let Some(icon) = row.icon {
+                        let appearance = self.appearance.clone();
+                        element = element.child(
+                            div()
+                                .id(("tree-section-icon", index))
+                                .flex_shrink_0()
+                                .child(icon.draw(
+                                    theme,
+                                    icon_color.unwrap_or(Token::TextMuted),
+                                    metrics,
+                                ))
+                                .when_some(full_label, |icon, words| {
+                                    icon.tooltip(move |_, cx| {
+                                        cx.new(|cx| {
+                                            crate::Tooltip::new(
+                                                words.clone(),
+                                                appearance.clone(),
+                                                cx,
+                                            )
+                                        })
+                                        .into()
+                                    })
+                                }),
+                        );
+                    }
+                    element = element.child(div().flex_1());
+                }
                 // The row's toggle (46.18, package AIC-TGL): a press on it activates the row.
                 if sound && let Some(on) = source.toggle(index) {
                     let id = row.id.clone();
@@ -872,7 +1058,10 @@ impl Tree {
                 element = element.child(
                     div()
                         .debug_selector(move || format!("tree-detail-{index}"))
-                        .flex_1()
+                        .when(trailing, |part| {
+                            part.flex_shrink_0().max_w(relative(LABEL_SHARE))
+                        })
+                        .when(!trailing, |part| part.flex_1())
                         .min_w_0()
                         .flex()
                         .overflow_hidden()
@@ -882,8 +1071,14 @@ impl Tree {
                                 detail,
                                 self.appearance.clone(),
                             )
-                            .content_style(true)
-                            .color(Token::TextMuted),
+                            .secondary()
+                            .color(
+                                if row_style.detail == TreeDetailStyle::Accent {
+                                    Token::TextAccent
+                                } else {
+                                    Token::TextMuted
+                                },
+                            ),
                         ),
                 );
             }
@@ -895,7 +1090,10 @@ impl Tree {
                     .child(
                         canvas(
                             |_, _, _| {},
-                            move |bounds, _, _, _| {
+                            move |bounds, _, window, _| {
+                                if is_selected || is_marked {
+                                    style.paint_selected_row_outline(bounds, window);
+                                }
                                 painted.borrow_mut().rows.push(TreeRowFrame {
                                     index,
                                     label: label.clone(),
@@ -949,16 +1147,16 @@ impl Render for Tree {
             .bg(theme.color(Token::PanelBackground))
             .text_color(theme.color(Token::Text))
             .font_family(FONT_FAMILY)
-            .text_size(px(metrics.content_font_size()))
-            // The largest content font (24) still fits the smallest row (2 * 12), as in the
-            // kit's list.
-            .line_height(px(metrics.content_font_size()))
+            .text_size(px(metrics.body_size()))
+            .line_height(px(metrics.body_size()))
             .border(px(metrics.line()))
-            .border_color(theme.color(if self.focus.is_focused(window) {
-                Token::BorderFocused
-            } else {
-                Token::BorderTransparent
-            }))
+            .border_color(theme.color(
+                if self.focus.is_focused(window) && window.last_input_was_keyboard() {
+                    Token::BorderFocused
+                } else {
+                    Token::BorderTransparent
+                },
+            ))
             .on_key_down(cx.listener(Self::on_key))
             .child(
                 canvas(

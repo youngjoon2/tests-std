@@ -162,7 +162,9 @@ impl ComboBox {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let input = cx.new(|cx| TextInput::new(appearance.clone(), role, tab_index, window, cx));
+        let input = cx.new(|cx| {
+            TextInput::new(appearance.clone(), role, tab_index, window, cx).with_trailing_icon()
+        });
         cx.subscribe_in(&input, window, Self::input_event).detach();
         cx.observe_in(&input, window, |this, input, window, cx| {
             let input = input.read(cx);
@@ -625,6 +627,60 @@ impl Render for ComboBox {
             .flex_shrink_0()
             .on_key_down(cx.listener(Self::key_down))
             .child(self.input.clone())
+            .child(
+                div()
+                    .id("combo-chevron")
+                    .debug_selector(|| "combo-chevron".into())
+                    .absolute()
+                    .right_0()
+                    .top_0()
+                    .h_full()
+                    .w(px(m.rem_pixels(1.75)))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(crate::icons::Icon::Down.draw(
+                        theme,
+                        if self.input.read(cx).is_disabled() {
+                            Token::IconDisabled
+                        } else {
+                            Token::TextMuted
+                        },
+                        m,
+                    ))
+                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    })
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if !this.input.read(cx).is_disabled()
+                            && !this.input.read(cx).blocks_composite_keys()
+                        {
+                            let combo = cx.weak_entity();
+                            window.defer(cx, move |window, cx| {
+                                crate::text_input::after_composition(
+                                    window,
+                                    cx,
+                                    move |window, cx| {
+                                        if let Some(combo) = combo.upgrade() {
+                                            combo.update(cx, |this, cx| {
+                                                if !this.input.read(cx).is_disabled() {
+                                                    this.focus_handle(cx).focus(window, cx);
+                                                    if this.open {
+                                                        this.close(cx)
+                                                    } else {
+                                                        this.open(cx)
+                                                    }
+                                                }
+                                            });
+                                        }
+                                    },
+                                )
+                            });
+                        }
+                        cx.stop_propagation();
+                    })),
+            )
             .child(
                 canvas(
                     move |rect, window, _| {

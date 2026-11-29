@@ -54,9 +54,11 @@ pub struct InputFrame {
 }
 
 pub struct TextInput {
+    trailing_icon: bool,
     focus: FocusHandle,
     appearance: Entity<UiAppearance>,
     role: InputTextStyle,
+    picker_query: bool,
     buffer: InputBuffer,
     value: SharedString,
     value_version: Rc<()>,
@@ -147,6 +149,7 @@ impl TextInput {
             focus,
             appearance,
             role,
+            picker_query: false,
             buffer: InputBuffer::default(),
             value: "".into(),
             value_version: Rc::new(()),
@@ -155,6 +158,7 @@ impl TextInput {
             dragging: false,
             pending: None,
             handoff_scheduled: false,
+            trailing_icon: false,
             line: ShapedLine::default(),
             shaped_text: "".into(),
             shaped_mark: None,
@@ -172,6 +176,17 @@ impl TextInput {
         this.rebuild(window, cx);
         this
     }
+    pub(crate) fn with_trailing_icon(mut self) -> Self {
+        self.trailing_icon = true;
+        self
+    }
+
+    pub(crate) fn as_picker_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.picker_query = true;
+        self.rebuild(window, cx);
+        self.invalidate(window, cx);
+    }
+
     pub fn value(&self) -> &str {
         &self.value
     }
@@ -415,6 +430,7 @@ impl TextInput {
     fn rebuild(&mut self, window: &Window, cx: &App) {
         let style = self.appearance.read(cx).snapshot();
         let font_size = px(match self.role {
+            InputTextStyle::Ui if self.picker_query => style.metrics.title_size(),
             InputTextStyle::Ui => style.metrics.ui_font_size(),
             InputTextStyle::Content => style.metrics.content_font_size(),
         });
@@ -842,20 +858,26 @@ impl Render for TextInput {
                 "HbsTextInput"
             })
             .cursor(CursorStyle::IBeam)
-            .border_1()
-            .border_color(style.theme.color(if self.focus.is_focused(window) {
-                Token::BorderFocused
-            } else if self.disabled {
-                Token::BorderDisabled
-            } else {
-                Token::Border
-            }))
-            .bg(style.theme.color(if self.disabled {
-                Token::ElementDisabled
-            } else {
-                Token::ElementBackground
-            }))
+            .when(!self.picker_query, |field| {
+                field
+                    .border_1()
+                    .border_color(style.theme.color(if self.focus.is_focused(window) {
+                        Token::BorderFocused
+                    } else if self.disabled {
+                        Token::BorderDisabled
+                    } else {
+                        Token::Border
+                    }))
+                    .bg(style.theme.color(if self.disabled {
+                        Token::ElementDisabled
+                    } else {
+                        Token::ElementBackground
+                    }))
+            })
             .px(self.font_size * 0.5)
+            .when(self.trailing_icon, |input| {
+                input.pr(px(style.metrics.rem_pixels(1.75)))
+            })
             .py(self.font_size * 0.25)
             .overflow_hidden()
             .on_key_down(cx.listener(Self::key_down))

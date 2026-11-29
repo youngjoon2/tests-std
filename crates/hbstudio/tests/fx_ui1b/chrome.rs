@@ -95,26 +95,38 @@ fn the_menus_save_is_disabled_without_a_document_tab(cx: &mut TestAppContext) {
             menu.read(cx)
                 .entries()
                 .iter()
-                .map(|entry| (entry.label().to_owned(), entry.is_enabled()))
+                .map(|entry| {
+                    (
+                        entry.label().to_owned(),
+                        entry.is_enabled(),
+                        entry
+                            .reason_in(hbs_ui::UiLanguage::Korean)
+                            .map(ToString::to_string),
+                    )
+                })
                 .collect::<Vec<_>>()
         })
     };
-    let save = |entries: &[(String, bool)]| entries[6].clone();
+    let save = |entries: &[(String, bool, Option<String>)]| entries[6].clone();
     assert_eq!(
         save(&entries(&h)),
-        ("저장 — 쓸 수 없음(열린 문서 탭 없음)".to_owned(), false)
+        (
+            "저장".to_owned(),
+            false,
+            Some("쓸 수 없음(열린 문서 탭 없음)".to_owned())
+        )
     );
     let initial = entries(&h);
     for available in ["폴더 열기…", "새 문서…", "설정", "종료"] {
         assert!(
             initial
                 .iter()
-                .any(|(label, enabled)| label == available && *enabled),
+                .any(|(label, enabled, reason)| label == available && *enabled && reason.is_none()),
             "{available}"
         );
     }
     open(&mut h, &scratch, "tests/boot.hbt", NavTarget::Start);
-    assert_eq!(save(&entries(&h)), ("저장".to_owned(), true));
+    assert_eq!(save(&entries(&h)), ("저장".to_owned(), true, None));
 }
 
 /// The Bench header must refresh its commands without opening a title-bar menu or changing tabs.
@@ -159,17 +171,22 @@ fn the_bench_header_menu_rechecks_connection_and_pending_reasons_on_open(cx: &mu
             .cx
             .debug_bounds("menu-popup")
             .expect("header stays open after refresh");
-        let text = match reason {
-            Some(reason) => format!("연결 닫기 — {reason}"),
-            None => "연결 닫기".to_owned(),
-        };
-        let name = Box::leak(hbs_ui::text_selector(&text).into_boxed_str());
-        assert!(
-            main.cx
-                .debug_bounds(name)
-                .is_some_and(|label| popup.contains(&label.center())),
-            "{text}"
-        );
+        let name = main
+            .cx
+            .debug_bounds(Box::leak(
+                hbs_ui::text_selector("연결 닫기").into_boxed_str(),
+            ))
+            .unwrap();
+        assert!(popup.contains(&name.center()));
+        if let Some(reason) = reason {
+            let note = main
+                .cx
+                .debug_bounds(Box::leak(
+                    format!("menu-note:연결 닫기:{reason}").into_boxed_str(),
+                ))
+                .unwrap();
+            assert!(popup.contains(&note.center()) && name.right() <= note.left() + gpui::px(1.));
+        }
         main.key("escape");
     };
     verify(&mut h, false);
@@ -225,7 +242,7 @@ fn the_windows_are_named(cx: &mut TestAppContext) {
     let mut main = h.main_window();
     assert_eq!(
         main.cx.window_title(),
-        Some(format!("{folder} / boot.hbt — hbstudio"))
+        Some(format!("{folder} — boot.hbt — hbstudio"))
     );
     crate::scenario::run_title(&mut h, "설정: 설정 열기");
     h.settle();

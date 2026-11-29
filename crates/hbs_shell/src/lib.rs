@@ -45,7 +45,7 @@ pub use layout::{Layout, Visibility};
 pub use layout_text::{LAYOUT_TEXT_EXCERPT_MAX, LayoutTextError, layout_from_text, layout_to_text};
 pub use notice::ShellNotice;
 pub use prompt::PromptEvent;
-pub use registry::{Panel, RegistrationError, Registry, StatusItem};
+pub use registry::{Panel, PanelHeader, PanelMenuItem, RegistrationError, Registry, StatusItem};
 pub use shell::{
     APP_NAME, BenchStatusStyle, CONTEXT_RESTORED, ContextChoice, LayoutChanged, Shell, ShellFrame,
     ShellOverlay,

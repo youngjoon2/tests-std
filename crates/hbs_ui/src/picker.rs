@@ -241,6 +241,7 @@ impl Picker {
         });
         let placeholder = placeholder.into();
         if let Err(error) = input.update(cx, |input, cx| {
+            input.as_picker_query(window, cx);
             input.set_placeholder(placeholder, window, cx)
         }) {
             cx.emit(PickerEvent::Rejected(error));
@@ -403,7 +404,12 @@ impl Picker {
 
     /// The rows shown by the last paint, at least one; [`PICKER_MAX_ROWS`] before a paint.
     fn page(&self, cx: &App) -> usize {
-        let row = self.appearance.read(cx).snapshot().metrics.row_height();
+        let row = self
+            .appearance
+            .read(cx)
+            .snapshot()
+            .metrics
+            .picker_row_height();
         self.frame
             .borrow()
             .viewport
@@ -548,17 +554,23 @@ impl Picker {
                     .id(index)
                     .relative()
                     .w_full()
-                    .h(px(metrics.row_height()))
+                    .h(px(metrics.picker_row_height()))
                     .overflow_hidden()
                     .flex()
                     .items_center()
                     .gap(px(metrics.space()))
                     .px(px(metrics.padding()))
-                    .bg(theme.color(if active {
-                        Token::GhostSelected
+                    .border_1()
+                    .border_color(theme.color(if active {
+                        Token::BorderFocused
                     } else {
-                        Token::GhostBackground
+                        Token::BorderTransparent
                     }))
+                    .bg(if active {
+                        style.selected_row_color()
+                    } else {
+                        theme.color(Token::GhostBackground)
+                    })
                     .text_color(theme.color(if disabled {
                         Token::TextDisabled
                     } else {
@@ -598,21 +610,17 @@ impl Picker {
                             .child(detail.clone()),
                     );
                 }
-                if let Some(reason) = &item.disabled_reason {
-                    row = row.child(
-                        crate::painted_text(reason.clone())
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_color(theme.color(Token::TextDisabled)),
-                    );
-                }
                 row = row.child(div().flex_1().min_w_0());
-                if let Some(hint) = &item.hint {
+                if let Some(note) = item.disabled_reason.as_ref().or(item.hint.as_ref()) {
                     row = row.child(
                         div()
-                            .flex_shrink_0()
+                            .debug_selector(move || format!("picker-right-{index}"))
+                            .max_w_full()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_size(px(metrics.secondary_size()))
                             .text_color(theme.color(Token::TextMuted))
-                            .child(hint.clone()),
+                            .child(crate::painted_text(note.clone())),
                     );
                 }
                 Some(
@@ -622,7 +630,7 @@ impl Picker {
                             move |bounds, _, _, _| {
                                 frame.borrow_mut().rows.push(PickerRowFrame {
                                     index,
-                                    bounds,
+                                    bounds: bounds.dilate(px(metrics.line())),
                                     active,
                                     disabled,
                                 });
@@ -704,7 +712,7 @@ impl Render for Picker {
             .id("picker-list")
             .relative()
             .w_full()
-            .h(px(shown as f32 * metrics.row_height()))
+            .h(px(shown as f32 * metrics.picker_row_height()))
             .min_h_0()
             .flex_shrink(1.)
             .overflow_hidden()
@@ -747,13 +755,24 @@ impl Render for Picker {
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(metrics.space()))
             .font_family(FONT_FAMILY)
             .text_size(px(metrics.ui_font_size()))
             .line_height(px(metrics.ui_font_size()))
             .text_color(theme.color(Token::Text))
             .capture_key_down(cx.listener(Self::key_down))
-            .child(self.input.clone())
+            .child(
+                div()
+                    .debug_selector(|| "picker-search".into())
+                    .flex()
+                    .items_center()
+                    .px(px(metrics.padding()))
+                    .h(px(metrics.rem_pixels(2.4)))
+                    .flex_shrink_0()
+                    .border_b_1()
+                    .border_color(theme.color(Token::BorderVariant))
+                    .child(crate::icons::Icon::Search.draw(theme, Token::TextMuted, metrics))
+                    .child(div().flex_1().min_w_0().child(self.input.clone())),
+            )
             .child(list)
             .child(
                 canvas(

@@ -30,7 +30,7 @@ use hbs_ui::{
     icons::Icon,
     menu::{Menu, MenuOpened, MenuSelected},
     metrics::UiMetrics,
-    modal::{Modal, overlay_layer},
+    modal::{Modal, overlay_layer, picker_layer},
     picker::Picker,
     restore_hidden_focus,
     split::{SplitAxis, SplitChanged, SplitExtent, Splitter},
@@ -93,6 +93,9 @@ struct Content {
     icon: Icon,
     shortcut: Option<&'static str>,
     menu_group: Option<hbs_ui::UiPhrase>,
+    header: Option<crate::PanelHeader>,
+    more: Entity<Menu>,
+    menu_rows: Vec<crate::PanelMenuItem>,
     view: AnyView,
 }
 /// Workspace selections requested from the status bar. The assembly supplies the current labels.
@@ -201,6 +204,7 @@ struct OpenTab {
     info: TabInfo,
     tooltip: Option<SharedString>,
     body: OpenBody,
+    toolbar: Option<(AnyView, &'static str, FocusHandle)>,
 }
 
 /// What an open document tab shows.
@@ -225,6 +229,9 @@ impl OpenTab {
     /// 55.4 item 7; the kit's `restore_hidden_focus`).
     fn release_focus(&self, destination: &FocusHandle, window: &mut Window, cx: &mut App) {
         restore_hidden_focus(self.shown_focus(), destination, window, cx);
+        if let Some((_, _, run)) = &self.toolbar {
+            restore_hidden_focus(run, destination, window, cx);
+        }
         if let OpenBody::Subviews(subviews) = &self.body {
             for button in &subviews.buttons {
                 restore_hidden_focus(button, destination, window, cx);
@@ -287,8 +294,6 @@ pub struct Shell {
     /// The active registered panel of each region. At the center it is the registered panel
     /// that was active last, also while a document tab is active (`active_tab`).
     active: [Option<usize>; 5],
-    header_focus: [FocusHandle; 5],
-    header_menus: Vec<(hbs_ui::UiPhrase, Entity<Menu>)>,
     /// The one center strip: the registered center panels, then the document tabs
     /// (contract 46).
     center_strip: Entity<TabBar>,
@@ -334,7 +339,7 @@ pub struct Shell {
     /// Whether the safety button is drawn while no bench session is connected: the host has
     /// something a press makes safe without a connection (`set_safety_offered`, FX-SAFE2).
     safety_offered: bool,
-    choice_labels: Option<([SharedString; 3], bool)>,
+    choice_labels: Option<([SharedString; 3], Option<SharedString>)>,
     /// Which choices the status bar says were restored (FX-AUTH).
     choice_restored: [bool; 3],
     bench_close: Option<crate::BenchCloseRequest>,
@@ -374,6 +379,20 @@ impl Shell {
             // Its own region, or the one an earlier build gave it when the saved layout still
             // shows it there (`Panel::formerly_in`, package FX-AI).
             let region = p.placed(&prepared.state);
+            let view = (p.factory)(window, cx);
+            let header = p.header.map(|make| make(window, cx));
+            let more = cx.new(|cx| {
+                let hbs_ui::UiPhrase { english, korean } = hbs_ui::UiPhrase::new("More", "더 보기");
+                Menu::new(
+                    korean,
+                    vec![status::close_entry()],
+                    appearance.clone(),
+                    0,
+                    cx,
+                )
+                .with_english(english)
+                .with_trigger_icon(Icon::More)
+            });
             panels[region.index()].push(Content {
                 icon: p.icon,
                 shortcut: p.shortcut,
@@ -383,7 +402,10 @@ impl Shell {
                     .titles
                     .map_or(p.title, |(en, ko)| language.label(en, ko).into()),
                 titles: p.titles,
-                view: (p.factory)(window, cx),
+                header,
+                more,
+                menu_rows: Vec::new(),
+                view,
             });
         }
         let commands = registry.commands;
@@ -401,20 +423,6 @@ impl Shell {
             .map(|item| (item.factory)(window, cx))
             .collect();
         let cells = StatusCell::for_panels(&panels, status.len(), cx);
-        let mut header_menus = Vec::new();
-        for group in panels.iter().flatten().filter_map(|panel| panel.menu_group) {
-            if !header_menus.iter().any(|(existing, _)| group == *existing) {
-                header_menus.push((
-                    group,
-                    cx.new(|cx| {
-                        let [english, korean] = ["More", "더 보기"];
-                        Menu::new(korean, Vec::new(), appearance.clone(), 0, cx)
-                            .with_english(english)
-                            .with_trigger_icon(Icon::More)
-                    }),
-                ));
-            }
-        }
         let splitters = std::array::from_fn(|i| {
             cx.new(|cx| {
                 Splitter::new(
@@ -444,8 +452,6 @@ impl Shell {
             panels,
             focused_region: None,
             active: [None; 5],
-            header_focus: std::array::from_fn(|_| focus_handle(1, cx)),
-            header_menus,
             center_strip,
             regions,
             title_focus: FocusRegion::new(-1, cx),
@@ -482,10 +488,11 @@ impl Shell {
         };
         for region in Region::ALL {
             let i = region.index();
-            this.active[i] = match this.state.regions[i].active_panel.as_ref() {
-                Some(id) => this.panels[i].iter().position(|p| p.id.as_ref() == id),
-                None => (!this.panels[i].is_empty()).then_some(0),
-            };
+            this.active[i] = this.state.regions[i]
+                .active_panel
+                .as_ref()
+                .and_then(|id| this.panels[i].iter().position(|p| p.id.as_ref() == id))
+                .or_else(|| (!this.panels[i].is_empty()).then_some(0));
             if let Some(index) = this.active[i] {
                 this.state.regions[i].active_panel = Some(this.panels[i][index].id.to_string());
             }
@@ -629,7 +636,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let title: SharedString = match (folder, file) {
-            (Some(a), Some(b)) => format!("{a} / {b}").into(),
+            (Some(a), Some(b)) => format!("{a} — {b}").into(),
             (Some(a), None) | (None, Some(a)) => a,
             (None, None) => "".into(),
         };
@@ -847,7 +854,7 @@ impl Shell {
             row = row.child(
                 div()
                     .relative()
-                    .w(px(style.metrics.rem_pixels(3.)))
+                    .w(px(style.metrics.rem_pixels(2.9)))
                     .h_full()
                     .flex_shrink_0()
                     .flex()
@@ -855,7 +862,7 @@ impl Shell {
                     .justify_center()
                     .window_control_area(area)
                     .hover(move |s| s.bg(style.theme.color(Token::ElementHover)))
-                    .child(icon.draw(style.theme, Token::Icon, style.metrics))
+                    .child(icon.draw(style.theme, Token::TextMuted, style.metrics))
                     .child(probe(self.frame.clone(), Probe::Control(i))),
             );
         }
@@ -872,6 +879,7 @@ impl Shell {
         rect: Rect,
         style: UiStyle,
         shell: &WeakEntity<Self>,
+        cx: &App,
     ) -> impl IntoElement {
         let i = region.index();
         let mut content = div().relative().size_full().flex().flex_col();
@@ -886,8 +894,12 @@ impl Shell {
                         .child(self.center_strip.clone()),
                 );
             }
-        } else if let Some(index) = self.active[i] {
-            content = content.child(self.dock_header(region, index, style, shell));
+        }
+        if let Some(index) = self.active[i]
+            && (region != Region::Center
+                || (self.active_tab.is_none() && self.panels[i][index].header.is_some()))
+        {
+            content = content.child(self.dock_header(region, index, style));
         }
         let body = div().flex_1().min_h_0().min_w_0().overflow_hidden();
         // An active document tab shows its view, also after a rejected layout state. Without
@@ -909,10 +921,8 @@ impl Shell {
         };
         let body = if let Some(tab) = document {
             match &tab.body {
-                OpenBody::View { view, .. } => body.child(view.clone()),
-                OpenBody::Subviews(subviews) => {
-                    body.child(self.subview_body(&tab.info.id, subviews, style, shell))
-                }
+                OpenBody::View { view, .. } if tab.toolbar.is_none() => body.child(view.clone()),
+                _ => body.child(self.subview_body(tab, style, shell, cx)),
             }
         } else if let Some(message) = (region == Region::Center)
             .then(|| self.restore_message(style.language))
@@ -983,7 +993,6 @@ impl Shell {
             div()
                 .w(px(style.metrics.rem_pixels(PICKER_BOX_WIDTH_REM)))
                 .max_w_full()
-                .p(px(style.metrics.padding()))
                 .child(picker.clone())
                 .into_any_element()
         };
@@ -1004,7 +1013,12 @@ impl Shell {
             .top_0()
             .left_0()
             .size_full()
-            .child(overlay_layer(style, content, outside))
+            .child(match &layer.kind {
+                LayerKind::Palette { .. } | LayerKind::Finder(_) => {
+                    picker_layer(style, content, outside).into_any_element()
+                }
+                _ => overlay_layer(style, content, outside).into_any_element(),
+            })
             .child(probe(self.frame.clone(), Probe::Overlay))
     }
     /// A press outside the box of the overlay layer: a choosing layer closes (the palette;
@@ -1043,13 +1057,12 @@ impl Render for Shell {
                 OpenBody::View { .. } => None,
             });
         *self.frame.borrow_mut() = ShellFrame {
-            title_token: if window.is_window_active() {
-                Token::TitleBarBackground
-            } else {
-                Token::TitleBarInactiveBackground
-            },
+            title_token: Token::TitleBarBackground,
             too_small: self.layout.too_small,
-            context_choices: self.choice_labels.clone(),
+            context_choices: self
+                .choice_labels
+                .as_ref()
+                .map(|(labels, reason)| (labels.clone(), reason.is_none())),
             context_restored: self.choice_restored,
             context_shown: self.choice_labels.as_ref().map(|(labels, _)| {
                 std::array::from_fn(|index| {
@@ -1173,7 +1186,7 @@ impl Render for Shell {
         } else {
             for region in Region::ALL {
                 if let Some(rect) = self.layout.regions[region.index()] {
-                    root = root.child(self.region(region, rect, style, &shell));
+                    root = root.child(self.region(region, rect, style, &shell, cx));
                 }
             }
         }

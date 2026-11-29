@@ -13,7 +13,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gpui::{App, AppContext, Entity, WeakEntity, Window};
+use gpui::{
+    App, AppContext, Context, Entity, IntoElement, Render, SharedString, WeakEntity, Window,
+};
 use hbs_shell::{
     Availability, Command, CommandContext, FILE_FINDER, FinderId, OneLine, Panel, Region,
     RegistrationError, Registry, StatusItem, UNAVAILABLE_NO_DOCUMENT_TAB,
@@ -330,6 +332,44 @@ pub(super) const INTERACTION_COMMANDS: [(&str, &str, &str); 6] = [
         "테스트 파일 내보내기",
     ),
 ];
+/// A short piece of live header text, kept with the model that supplies it.
+pub(super) struct HeaderLabel {
+    value: Option<SharedString>,
+    appearance: Entity<UiAppearance>,
+}
+impl HeaderLabel {
+    pub(super) fn observing<T: 'static>(
+        model: Entity<T>,
+        appearance: Entity<UiAppearance>,
+        value: impl Fn(&T) -> Option<SharedString> + 'static,
+        cx: &mut App,
+    ) -> Entity<Self> {
+        cx.new(|cx| {
+            let initial = value(model.read(cx));
+            cx.observe(&model, move |label: &mut Self, model, cx| {
+                let next = value(model.read(cx));
+                if label.value != next {
+                    label.value = next;
+                    cx.notify();
+                }
+            })
+            .detach();
+            Self {
+                value: initial,
+                appearance,
+            }
+        })
+    }
+}
+impl Render for HeaderLabel {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use gpui::ParentElement;
+        gpui::div().children(self.value.clone().map(|label| {
+            hbs_ui::TruncatedLabel::new("header-label", label, self.appearance.clone())
+        }))
+    }
+}
+
 pub(super) fn registry(
     models: &Models,
     services: &SourceServices,
@@ -356,6 +396,8 @@ pub(super) fn registry(
         navigator: models.navigator.clone(),
     };
     let explorer_parts = Rc::clone(parts);
+    let project = models.project.clone();
+    let project_header = Rc::clone(parts);
     let explorer_context = models.context().clone();
     registry.add_panel(
         Panel::localized(
@@ -371,7 +413,15 @@ pub(super) fn registry(
                 view
             },
         )
-        .dock_icon(Icon::Folder, None),
+        .dock_icon(Icon::Folder, None)
+        .header(move |w, cx| {
+            hbs_shell::PanelHeader::default().subtitle(HeaderLabel::observing(
+                project,
+                project_header.appearance(w, cx),
+                |project| super::folder_root(&project.state()).map(|path| super::name_of(path)),
+                cx,
+            ))
+        }),
     )?;
     // The outline follows the analysis; without it there is no panel (49.20 item 3, 49.22).
     if models.analysis().is_some() {
@@ -449,6 +499,8 @@ pub(super) fn registry(
         )?;
     }
     let parts_bench = Rc::clone(parts);
+    let bench_header = parts.clone();
+    let bench_context = models.context().clone();
     let station = models.station.clone();
     let machine_root = models.machine_root.clone();
     registry.add_panel(
@@ -465,6 +517,20 @@ pub(super) fn registry(
                 view
             },
         )
+        .header(move |w, cx| {
+            hbs_shell::PanelHeader::default().subtitle(HeaderLabel::observing(
+                bench_context,
+                bench_header.appearance(w, cx),
+                |context| {
+                    context
+                        .snapshot()
+                        .bench
+                        .as_ref()
+                        .map(|path| super::name_of(path))
+                },
+                cx,
+            ))
+        })
         .dock_icon(Icon::Bench, None)
         .header_menu(hbs_ui::UiPhrase::new("Bench", "벤치")),
     )?;

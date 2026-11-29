@@ -8,9 +8,9 @@ use crate::{
     theme::Token,
 };
 use gpui::{
-    Anchor, AnyElement, Bounds, Context, Entity, EventEmitter, FocusHandle, Pixels, Render,
-    ScrollStrategy, SharedString, UniformListScrollHandle, Window, anchored, canvas, deferred, div,
-    prelude::*, px, uniform_list,
+    Anchor, AnyElement, Bounds, Context, Entity, EventEmitter, FocusHandle, ListAlignment,
+    ListOffset, ListState, Pixels, Render, ScrollStrategy, SharedString, UniformListScrollHandle,
+    Window, anchored, canvas, deferred, div, list, prelude::*, px, uniform_list,
 };
 use std::{cell::Cell, ops::Range, rc::Rc};
 
@@ -24,7 +24,7 @@ pub const MENU_EMPTY: crate::UiPhrase = crate::UiPhrase::new("No items", "항목
 pub struct MenuEntry {
     english: Option<SharedString>,
     label: SharedString,
-    enabled: bool,
+    reasons: Option<(SharedString, SharedString)>,
     shortcut: Option<SharedString>,
     separator_after: bool,
     children: Vec<MenuEntry>,
@@ -34,7 +34,7 @@ impl MenuEntry {
     pub fn new(label: impl Into<SharedString>) -> Self {
         Self {
             label: label.into(),
-            enabled: true,
+            reasons: None,
             english: None,
             shortcut: None,
             separator_after: false,
@@ -71,23 +71,12 @@ impl MenuEntry {
         lang.select(self.english.as_ref().unwrap_or(&self.label), &self.label)
     }
 
-    /// Keeps the item visible, with its explanation appended to the displayed label.
-    pub fn disabled(mut self, reason: impl Into<SharedString>) -> Result<Self, &'static str> {
+    /// A disabled item keeps its name. Its reason takes the shortcut column.
+    pub fn disabled(self, reason: impl Into<SharedString>) -> Result<Self, &'static str> {
         let reason = reason.into();
-        if reason.trim().is_empty() {
-            return Err("disabled menu entry requires an explanation");
-        }
-        if let Some(en) = &mut self.english {
-            *en = format!("{en} — {reason}").into();
-        }
-        self.label = format!("{} — {}", self.label, reason).into();
-        self.enabled = false;
-        Ok(self)
+        self.disabled_in(reason.clone(), reason)
     }
 
-    /// `disabled` with the explanation in each language: the English label gets `english`,
-    /// the Korean label `korean` (FR-UXA-18). An entry without an English label gets `english`
-    /// as its English label after the Korean one.
     pub fn disabled_in(
         mut self,
         english: impl Into<SharedString>,
@@ -97,11 +86,16 @@ impl MenuEntry {
         if english.trim().is_empty() || korean.trim().is_empty() {
             return Err("disabled menu entry requires an explanation");
         }
-        let base = self.english.clone().unwrap_or_else(|| self.label.clone());
-        self.english = Some(format!("{base} — {english}").into());
-        self.label = format!("{} — {korean}", self.label).into();
-        self.enabled = false;
+        self.reasons = Some((english, korean));
         Ok(self)
+    }
+
+    pub fn reason_in(&self, lang: crate::UiLanguage) -> Option<&SharedString> {
+        self.reasons.as_ref().map(|(en, ko)| lang.select(en, ko))
+    }
+
+    fn right_text(&self, lang: crate::UiLanguage) -> Option<&SharedString> {
+        self.reason_in(lang).or(self.shortcut.as_ref())
     }
 
     pub fn label(&self) -> &str {
@@ -110,7 +104,7 @@ impl MenuEntry {
 
     /// Whether the entry can be chosen.
     pub fn is_enabled(&self) -> bool {
-        self.enabled
+        self.reasons.is_none()
     }
 }
 
@@ -137,6 +131,9 @@ pub struct Menu {
     popup_focus: FocusHandle,
     trigger_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     scroll: UniformListScrollHandle,
+    section_scroll: ListState,
+    separators: usize,
+    keyboard_highlight: bool,
     open: bool,
     active: Option<usize>,
     built: usize,
@@ -169,7 +166,7 @@ impl Menu {
             if this.open
                 && let Some(index) = this.active
             {
-                this.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+                this.reveal(index);
             }
             cx.notify();
         })
@@ -177,7 +174,7 @@ impl Menu {
         let enabled_indices = entries
             .iter()
             .enumerate()
-            .filter_map(|(i, entry)| entry.enabled.then_some(i))
+            .filter_map(|(i, entry)| entry.is_enabled().then_some(i))
             .collect();
         Self {
             label: label.into(),
@@ -195,6 +192,9 @@ impl Menu {
             popup_focus: cx.focus_handle(),
             trigger_bounds: Rc::new(Cell::new(None)),
             scroll: UniformListScrollHandle::new(),
+            section_scroll: ListState::new(0, ListAlignment::Top, px(0.)),
+            separators: 0,
+            keyboard_highlight: false,
             open: false,
             active: None,
             built: 0,
@@ -256,7 +256,7 @@ impl Menu {
             .slice()
             .iter()
             .map(|e| {
-                let hint = e.shortcut.as_ref().map_or(0., |s| {
+                let hint = e.right_text(style.language).map_or(0., |s| {
                     line_width(s, metrics.secondary_size()) + metrics.padding()
                 });
                 let arrow = if e.children.is_empty() {
@@ -277,11 +277,17 @@ impl Menu {
     }
     fn rebuild_navigation(&mut self) {
         self.measured_width = None;
+        self.separators = self
+            .slice()
+            .iter()
+            .filter(|entry| entry.separator_after)
+            .count();
+        self.section_scroll.reset(self.slice().len());
         self.enabled_indices = self
             .slice()
             .iter()
             .enumerate()
-            .filter_map(|(i, entry)| entry.enabled.then_some(i))
+            .filter_map(|(i, entry)| entry.is_enabled().then_some(i))
             .collect();
         self.active = self.enabled_indices.first().copied();
         self.scroll
@@ -300,9 +306,22 @@ impl Menu {
             cx.emit(MenuOpened);
         }
         self.open = true;
+        self.keyboard_highlight = window.last_input_was_keyboard();
         self.rebuild_navigation();
         window.focus(&self.popup_focus, cx);
         cx.notify();
+    }
+    fn reveal(&self, index: usize) {
+        if self.separators == 0 {
+            self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+        } else if self.section_scroll.bounds_for_item(index).is_some() {
+            self.section_scroll.scroll_to_reveal_item(index);
+        } else {
+            self.section_scroll.scroll_to(ListOffset {
+                item_ix: index,
+                offset_in_item: px(0.),
+            });
+        }
     }
     fn across(&mut self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
         let count = self.groups.len();
@@ -316,8 +335,7 @@ impl Menu {
             let first = self.groups.get(self.group).map_or(0, |(_, i)| *i);
             self.rebuild_navigation();
             self.active = Some(index - first);
-            self.scroll
-                .scroll_to_item(index - first, ScrollStrategy::Nearest);
+            self.reveal(index - first);
             cx.notify();
         }
     }
@@ -401,13 +419,13 @@ impl Menu {
             }
         };
         self.active = Some(self.enabled_indices[target]);
-        self.scroll
-            .scroll_to_item(self.enabled_indices[target], ScrollStrategy::Nearest);
+        self.keyboard_highlight = true;
+        self.reveal(self.enabled_indices[target]);
         cx.notify();
     }
 
     fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(entry) = self.slice().get(index).filter(|entry| entry.enabled) else {
+        let Some(entry) = self.slice().get(index).filter(|entry| entry.is_enabled()) else {
             return;
         };
         let first = self.groups.get(self.group).map_or(0, |(_, i)| *i);
@@ -437,97 +455,111 @@ impl Menu {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        self.rendered = range.clone();
+        range.map(|index| self.row(index, cx)).collect()
+    }
+
+    fn row(&mut self, index: usize, cx: &mut Context<Self>) -> AnyElement {
         let style = self.appearance.read(cx).snapshot();
         let metrics = style.metrics;
         let theme = style.theme;
-        self.built += range.len();
-        self.rendered = range.clone();
-        range
-            .map(|index| {
-                let entry = &self.slice()[index];
-                let enabled = entry.enabled;
-                let active = self.active == Some(index);
-                div()
-                    .id(("menu-entry", index))
-                    .relative()
-                    .when(active, |row| {
-                        row.debug_selector(|| "menu-active-row".into())
-                    })
-                    .h(px(metrics.tree_row_height()))
-                    .w_full()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .px(px(metrics.padding()))
-                    .border(px(metrics.line()))
-                    .border_color(theme.color(if active {
-                        Token::BorderFocused
-                    } else {
-                        Token::BorderTransparent
-                    }))
-                    .bg(theme.color(if active {
-                        Token::GhostSelected
-                    } else {
-                        Token::GhostBackground
-                    }))
-                    .text_color(theme.color(if enabled {
-                        Token::Text
-                    } else {
-                        Token::TextDisabled
-                    }))
-                    .when(enabled, |row| {
-                        row.cursor_pointer()
-                            .hover(move |row| row.bg(theme.color(Token::GhostHover)))
-                    })
-                    .child(
-                        TruncatedLabel::new(
-                            ("menu-entry-label", index),
-                            entry.label_in(style.language).clone(),
-                            self.appearance.clone(),
-                        )
-                        .color(if enabled {
-                            Token::Text
-                        } else {
-                            Token::TextDisabled
-                        }),
-                    )
-                    .when_some(entry.shortcut.clone(), |row, key| {
-                        row.child(
+        self.built += 1;
+        let entry = &self.slice()[index];
+        let enabled = entry.is_enabled();
+        let active = self.keyboard_highlight && self.active == Some(index);
+        let item = div()
+            .id(("menu-entry", index))
+            .relative()
+            .when(active, |row| {
+                row.debug_selector(|| "menu-active-row".into())
+            })
+            .h(px(metrics.tree_row_height()))
+            .w_full()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .px(px(metrics.padding()))
+            .border(px(metrics.line()))
+            .border_color(theme.color(if active {
+                Token::BorderFocused
+            } else {
+                Token::BorderTransparent
+            }))
+            .bg(if active {
+                style.selected_row_color()
+            } else {
+                theme.color(Token::GhostBackground)
+            })
+            .text_color(theme.color(if enabled {
+                Token::Text
+            } else {
+                Token::TextDisabled
+            }))
+            .when(enabled, |row| {
+                row.cursor_pointer()
+                    .hover(move |row| row.bg(style.selected_row_color()))
+            })
+            .child(
+                TruncatedLabel::new(
+                    ("menu-entry-label", index),
+                    entry.label_in(style.language).clone(),
+                    self.appearance.clone(),
+                )
+                .color(if enabled {
+                    Token::Text
+                } else {
+                    Token::TextDisabled
+                }),
+            )
+            .when_some(entry.right_text(style.language).cloned(), |row, key| {
+                let title = entry.label_in(style.language).clone();
+                let note = key.clone();
+                row.child(
+                    div()
+                        .debug_selector(move || format!("menu-right-{index}"))
+                        .min_w_0()
+                        .overflow_hidden()
+                        .ml_auto()
+                        .pl(px(metrics.padding()))
+                        .text_size(px(metrics.secondary_size()))
+                        .text_color(theme.color(Token::TextMuted))
+                        .child(
                             div()
-                                .flex_shrink_0()
-                                .ml_auto()
-                                .pl(px(metrics.padding()))
-                                .text_size(px(metrics.secondary_size()))
-                                .text_color(theme.color(Token::TextMuted))
+                                .debug_selector(move || format!("menu-note:{title}:{note}"))
                                 .child(crate::painted_text(key)),
-                        )
-                    })
-                    .when(!entry.children.is_empty(), |row| {
-                        row.child(div().ml_auto().child(Icon::Next.draw(
-                            theme,
-                            Token::Icon,
-                            metrics,
-                        )))
-                    })
-                    .when(entry.separator_after, |row| {
-                        row.child(
+                        ),
+                )
+            })
+            .when(!entry.children.is_empty(), |row| {
+                row.child(
+                    div()
+                        .ml_auto()
+                        .child(Icon::Next.draw(theme, Token::Icon, metrics)),
+                )
+            })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.activate(index, window, cx);
+                cx.stop_propagation();
+            }));
+        if entry.separator_after {
+            div()
+                .w_full()
+                .child(item)
+                .child(
+                    div()
+                        .py(px(metrics.rem_pixels(4. / 14.)))
+                        .px(px(metrics.padding()))
+                        .child(
                             div()
                                 .debug_selector(move || format!("menu-divider-{index}"))
-                                .absolute()
-                                .bottom_0()
-                                .left(px(metrics.padding()))
-                                .right(px(metrics.padding()))
                                 .h(px(metrics.line()))
                                 .bg(theme.color(Token::BorderVariant)),
-                        )
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.activate(index, window, cx);
-                        cx.stop_propagation();
-                    }))
-                    .into_any_element()
-            })
-            .collect()
+                        ),
+                )
+                .into_any_element()
+        } else {
+            item.into_any_element()
+        }
     }
 }
 
@@ -550,20 +582,31 @@ impl Render for Menu {
             // The first paint measures the trigger and schedules one corrected frame.
             (f32::from(viewport.height) - metrics.button_height() - metrics.space() * 2.).max(0.)
         };
-        let list_height = (metrics.tree_row_height()
-            * self.slice().len().clamp(
-                1,
-                if self.groups.is_empty() {
-                    VISIBLE_MENU_ROWS
-                } else {
-                    usize::MAX
-                },
-            ) as f32)
-            .min((available_height - metrics.line() * 2.).max(0.));
+        let popup_padding = metrics.rem_pixels(4. / 14.);
+        let section_height = (2. * popup_padding + metrics.line()) * self.separators as f32;
+        let breadcrumb_height = if self.submenu.is_some() {
+            metrics.tree_row_height()
+        } else {
+            0.
+        };
+        let list_height = (section_height
+            + metrics.tree_row_height()
+                * self.slice().len().clamp(
+                    1,
+                    if self.groups.is_empty() {
+                        VISIBLE_MENU_ROWS
+                    } else {
+                        usize::MAX
+                    },
+                ) as f32)
+            .min(
+                (available_height - (metrics.line() + popup_padding) * 2. - breadcrumb_height)
+                    .max(0.),
+            );
         let popup_size = gpui::size(px(popup_width), px(list_height));
         if self.open && self.popup_size != Some(popup_size) {
             if let Some(index) = self.active {
-                self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+                self.reveal(index);
             }
             self.popup_size = Some(popup_size);
         }
@@ -722,6 +765,7 @@ impl Render for Menu {
                 .occlude()
                 .track_focus(&self.popup_focus)
                 .w(px(popup_width))
+                .py(px(popup_padding))
                 .border(px(metrics.line()))
                 .border_color(theme.color(Token::Border))
                 .bg(theme.color(Token::ElevatedSurfaceBackground))
@@ -809,6 +853,22 @@ impl Render for Menu {
                         .items_center()
                         .text_color(theme.color(Token::TextMuted))
                         .child(crate::painted_text(MENU_EMPTY.text(style.language))),
+                );
+            } else if self.separators > 0 {
+                popup = popup.child(
+                    list(
+                        self.section_scroll.clone(),
+                        cx.processor(|menu, index, _, cx| {
+                            menu.rendered = if menu.rendered.is_empty() {
+                                index..index + 1
+                            } else {
+                                menu.rendered.start.min(index)..menu.rendered.end.max(index + 1)
+                            };
+                            menu.row(index, cx)
+                        }),
+                    )
+                    .w_full()
+                    .h(px(list_height)),
                 );
             } else {
                 popup = popup.child(
@@ -902,6 +962,13 @@ mod tests {
         redraw(&mut cx);
         assert!(menu.read_with(&cx, |menu, _| menu.is_open()));
         let popup = cx.debug_bounds("menu-popup").unwrap();
+        assert!(
+            cx.debug_bounds("menu-active-row").is_none(),
+            "opening with the pointer leaves only the hovered row highlighted"
+        );
+        cx.simulate_keystrokes("down");
+        redraw(&mut cx);
+        assert!(cx.debug_bounds("menu-active-row").is_some());
         let sibling = cx.debug_bounds("later-sibling").unwrap();
         assert!(popup.intersects(&sibling));
         cx.update(|window, cx| {

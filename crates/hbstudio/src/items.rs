@@ -85,6 +85,7 @@ impl Render for StatusItemView {
             .flex()
             .items_center()
             .h_full()
+            .text_size(px(metrics.secondary_size()))
             .gap(px(metrics.space()))
             .border(px(metrics.line()))
             .border_color(theme.color(Token::BorderTransparent));

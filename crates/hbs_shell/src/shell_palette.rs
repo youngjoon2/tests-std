@@ -22,7 +22,7 @@ use hbs_ui::picker::{Picker, PickerEvent, PickerItem, match_label};
 /// The width of the box of a picker layer, the palette's and a finder's (ours; where the
 /// palette is shown is on the owner's screen checklist, `ux.md` 12, and the finder is shown
 /// as the palette is, `ux.md` 2.1.2). The layer narrows it in a narrower window.
-pub(super) const PICKER_BOX_WIDTH_REM: f32 = 32.;
+pub(super) const PICKER_BOX_WIDTH_REM: f32 = 620. / 14.;
 
 /// One command of the palette as it was asked when the list was built: the order of the rows
 /// is the order of an empty query (registered commands, then the shell's four).
@@ -73,33 +73,28 @@ enum Target {
     Shell(ShellCommand),
 }
 
-/// The list of the palette for `query` (`hbs_shell.md` 46.8). An empty query keeps the order
-/// of `rows`. A query keeps the rows whose title `match_label` matches, ordered by rank, then
-/// where the first match starts (Unicode scalars of the title, decision B3), then the title
-/// length in scalars, then the order of `rows`; each item carries its match ranges. A row
-/// that is unavailable is listed disabled with `쓸 수 없음(reason)` (`ux.md` 3).
+/// Contiguous command-title matches retain their registration order. When there is no
+/// contiguous match, the palette offers the ordered-character matches instead (ADR 0054).
 pub(super) fn palette_items(rows: &[PaletteRow], query: &str) -> Vec<PickerItem> {
     if query.is_empty() {
         return rows.iter().map(|row| item(row, Vec::new())).collect();
     }
-    let mut matched: Vec<_> = rows
-        .iter()
-        .enumerate()
-        .filter_map(|(order, row)| {
-            let found = match_label(query, &row.title)?;
-            let start = found
-                .ranges
-                .first()
-                .map_or(0, |range| row.title[..range.start].chars().count());
-            let key = (found.rank, start, row.title.chars().count(), order);
-            Some((key, found.ranges))
-        })
-        .collect();
-    matched.sort_unstable_by_key(|(key, _)| *key);
-    matched
-        .into_iter()
-        .map(|((_, _, _, order), ranges)| item(&rows[order], ranges))
-        .collect()
+    let mut contiguous = Vec::new();
+    let mut scattered = Vec::new();
+    for row in rows {
+        if let Some(found) = match_label(query, &row.title) {
+            if found.rank != hbs_ui::picker::MatchRank::Scattered {
+                contiguous.push(item(row, found.ranges));
+            } else if contiguous.is_empty() {
+                scattered.push(item(row, found.ranges));
+            }
+        }
+    }
+    if contiguous.is_empty() {
+        scattered
+    } else {
+        contiguous
+    }
 }
 
 fn item(row: &PaletteRow, matches: Vec<std::ops::Range<usize>>) -> PickerItem {
@@ -239,6 +234,26 @@ impl Shell {
         }
     }
 
+    pub(super) fn command_refusal(
+        &self,
+        id: &str,
+        lang: hbs_ui::UiLanguage,
+        cx: &App,
+    ) -> Option<SharedString> {
+        match self
+            .find_command(id)
+            .map(|target| self.availability(target, cx))
+        {
+            Some(Availability::Available) => None,
+            Some(Availability::Unavailable(reason)) => Some(reason.text_in(lang).to_owned().into()),
+            None => Some(
+                ShellError::UnknownCommand(id.to_owned().into())
+                    .text_in(lang)
+                    .into(),
+            ),
+        }
+    }
+
     fn find_command(&self, id: &str) -> Option<Target> {
         self.commands
             .iter()
@@ -262,8 +277,7 @@ impl Shell {
     /// Asks whether `target` can run now. A registered check runs here, inside the shell's
     /// update, with the shell's context (G-6, synchronous); a command without a check is
     /// available. The shell's save and close need an active document tab (46.8); next and
-    /// previous need two entries in the strip and an active one to move from, which a restored
-    /// state that names a missing panel leaves without (48.13).
+    /// previous need two entries in the strip and an active one to move from.
     fn availability(&self, target: Target, cx: &App) -> Availability {
         match target {
             Target::Registered(index) => self.commands[index]
@@ -736,42 +750,23 @@ mod tests {
     }
 
     #[test]
-    fn rank_comes_before_start_and_start_counts_scalars() {
-        // "가나다 라마" (word start at scalar 4, byte 10) against "ab 라마xyz" (word start at
-        // scalar 3, byte 3) and "라마 끝" (prefix): prefix first, then the smaller scalar start.
+    fn contiguous_matches_keep_registration_order_and_scattered_matches_fill_an_empty_search() {
         let rows = [
-            row("hangul", "가나다 라마"),
-            row("latin", "ab 라마xyz"),
-            row("prefix", "라마 끝"),
-            row("inner", "가라마"),
+            row("scattered", "R e s u l t n"),
+            row("long", "Run: Start simulation run"),
+            row("inner", "Rerun last"),
+            row("short", "Run: Stop"),
         ];
-        let items = palette_items(&rows, "라마");
-        assert_eq!(ids(&items), ["prefix", "latin", "hangul", "inner"]);
-        assert_eq!(only_range(&items[0]), 0..6);
-        assert_eq!(only_range(&items[1]), 3..9);
-        assert_eq!(only_range(&items[2]), 10..16);
-        assert_eq!(only_range(&items[3]), 3..9);
-    }
-
-    #[test]
-    fn the_start_counted_in_scalars_can_reverse_the_byte_order() {
-        // "한글 저장": 저 at scalar 3, byte 7. "abcd 저장": 저 at scalar 5, byte 5.
-        let rows = [row("latin", "abcd 저장"), row("hangul", "한글 저장")];
-        assert_eq!(ids(&palette_items(&rows, "저장")), ["hangul", "latin"]);
-    }
-
-    #[test]
-    fn a_title_length_decides_between_equal_starts_and_no_match_is_left_out() {
-        let rows = [
-            row("long", "보기: 아주 긴 제목"),
-            row("short", "보기: 짧음"),
-            row("none", "문서: 열기"),
-        ];
-        assert_eq!(ids(&palette_items(&rows, "보기")), ["short", "long"]);
+        let items = palette_items(&rows, "run");
+        assert_eq!(ids(&items), ["long", "inner", "short"]);
+        assert_eq!(only_range(&items[0]), 0..3);
+        assert_eq!(only_range(&items[1]), 2..5);
+        assert_eq!(only_range(&items[2]), 0..3);
+        let scattered = palette_items(&rows, "rsutn");
+        assert_eq!(ids(&scattered), ["scattered", "long"]);
+        assert!(scattered[0].matches.len() > 1);
         assert!(palette_items(&rows, "xyz").is_empty());
     }
-
-    // --- next and previous with nothing active (`hbs_shell.md` 48.13) ----------------------
 
     use super::super::CenterItem;
     use crate::{
@@ -947,40 +942,35 @@ mod tests {
     }
 
     #[gpui::test]
-    fn next_and_previous_cannot_run_while_a_restored_state_leaves_nothing_active(
+    fn restoring_a_missing_panel_selects_the_first_and_offers_both_tab_commands(
         cx: &mut TestAppContext,
     ) {
         let (shell, mut cx) = two_panels(cx, Some("missing"));
-        // Two entries in the strip and none active: there is nothing to move from.
-        assert_eq!(cx.update(|_, cx| shell.read(cx).active_item()), None);
+        assert_eq!(
+            cx.update(|_, cx| shell.read(cx).active_item()),
+            Some(super::super::CenterItem::Panel(0))
+        );
+        assert_eq!(
+            cx.update(
+                |_, cx| shell.read(cx).state().regions[Region::Center.index()]
+                    .active_panel
+                    .clone()
+            ),
+            Some("one".to_owned())
+        );
         assert_eq!(cx.update(|_, cx| shell.read(cx).strip_len()), 2);
-        let no_other = Availability::Unavailable(OneLine::no_other_tab());
         let Answers {
             availability,
             reasons,
             runs,
         } = next_and_previous(&shell, &mut cx);
-        assert_eq!(availability, [no_other.clone(), no_other]);
         assert_eq!(
-            reasons,
-            [
-                Some("옮겨 갈 탭 없음".to_owned()),
-                Some("옮겨 갈 탭 없음".to_owned())
-            ]
+            availability,
+            [Availability::Available, Availability::Available]
         );
-        for (run, id) in runs
-            .into_iter()
-            .zip([COMMAND_TAB_NEXT, COMMAND_TAB_PREVIOUS])
-        {
-            assert_eq!(
-                run,
-                Err(ShellError::Unavailable {
-                    id: id.into(),
-                    reason: OneLine::no_other_tab(),
-                })
-            );
-        }
-        // A document tab opened: it is active, so both can run again.
+        assert_eq!(reasons, [None, None]);
+        assert_eq!(runs, [Ok(()), Ok(())]);
+        // Opening a document still leaves both entries reachable.
         cx.update(|window, cx| {
             let view = cx.new(|cx| Blank {
                 focus: cx.focus_handle(),

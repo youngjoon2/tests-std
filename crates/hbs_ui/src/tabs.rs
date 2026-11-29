@@ -572,7 +572,16 @@ impl TabBar {
                 .flex_1()
                 .min_w_0()
                 .overflow_hidden()
-                .child(elided_text(item.label.clone(), style, false, Token::Text)),
+                .child(elided_text(
+                    item.label.clone(),
+                    style,
+                    crate::label_text::LabelRole::Body,
+                    if self.selected == Some(index) {
+                        Token::Text
+                    } else {
+                        Token::TextMuted
+                    },
+                )),
         )
         .when(reserve_mark, |tab| tab.children(after))
         .when(item.closable, |tab| tab.child(close))
@@ -805,7 +814,8 @@ impl Render for TabBar {
             .map_or(&[][..], |page| page.widths.as_slice());
         for (index, &tab_width) in self.visible.clone().zip(widths) {
             let active = self.selected == Some(index);
-            let focused = active && self.focus.is_focused(window);
+            let focused =
+                active && self.focus.is_focused(window) && window.last_input_was_keyboard();
             let painted = self.frame.clone();
             // The bounds of the two marks painted in this frame, written by the marks and read
             // by the tab's recorder, which paints after them.
@@ -838,22 +848,29 @@ impl Render for TabBar {
             let tab = if self.marked {
                 self.marked_tab(tab, index, &marks, style, cx)
             } else {
-                tab.child(TruncatedLabel::new(
-                    ("tab-label", index),
-                    self.items[index].label.clone(),
-                    self.appearance.clone(),
-                ))
+                tab.child(
+                    TruncatedLabel::new(
+                        ("tab-label", index),
+                        self.items[index].label.clone(),
+                        self.appearance.clone(),
+                    )
+                    .color(if active {
+                        Token::Text
+                    } else {
+                        Token::TextMuted
+                    }),
+                )
             };
             root = root.child(
-                tab.when(active, |tab| {
+                tab.map(|tab| {
                     tab.child(
                         div()
                             .absolute()
-                            .left_0()
+                            .top_0()
                             .right_0()
                             .bottom_0()
-                            .h(px(metrics.line() * 2.))
-                            .bg(theme.color(Token::TextAccent)),
+                            .w(px(metrics.line()))
+                            .bg(theme.color(Token::BorderVariant)),
                     )
                 })
                 .child(

@@ -17,26 +17,37 @@ fn layout_covers_sizes_fonts_and_all_open_combinations() {
                     let l = Layout::calculate(width, height, rem, &state);
                     cases += 1;
                     if l.too_small {
-                        assert!(width < 20. * rem || height < 14.25 * rem);
+                        assert!(width < 20. * rem || height < (10. + 2.15 + 1.75) * rem);
                         continue;
                     }
-                    let rects: Vec<_> = l
-                        .regions
-                        .iter()
-                        .chain(l.splitters.iter())
-                        .flatten()
-                        .copied()
-                        .collect();
+                    let rects: Vec<_> = l.regions.iter().flatten().copied().collect();
                     for (i, a) in rects.iter().enumerate() {
                         assert!(a.valid());
                         assert!(
                             a.x >= -0.01
                                 && a.y >= l.body.y - 0.01
                                 && a.x + a.width <= width + 0.01
-                                && a.y + a.height <= height - 2. * rem + 0.01
+                                && a.y + a.height <= l.status.y + 0.01
                         );
                         for b in &rects[i + 1..] {
                             assert!(!overlap(*a, *b), "{a:?} / {b:?}");
+                        }
+                    }
+                    for (index, split) in l.splitters.iter().enumerate() {
+                        if let Some(hit) = split {
+                            let owner = [0, 2, 3, 4][index];
+                            let panel = l.regions[owner].or(l.regions[4]).unwrap();
+                            let (width, center, edge) = match index {
+                                0 => (
+                                    hit.width,
+                                    hit.x + hit.width / 2.,
+                                    panel.x + panel.width + 0.5,
+                                ),
+                                1 => (hit.width, hit.x + hit.width / 2., panel.x - 0.5),
+                                _ => (hit.height, hit.y + hit.height / 2., panel.y - 0.5),
+                            };
+                            assert!((width - 0.5 * rem).abs() < 0.01);
+                            assert!((center - edge).abs() < 0.01);
                         }
                     }
                     for (i, min) in [(0, 10.), (1, 20.), (2, 12.), (4, 12.)] {

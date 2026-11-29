@@ -6,12 +6,56 @@ pub(crate) type Factory = Box<dyn FnOnce(&mut Window, &mut App) -> AnyView>;
 pub(crate) type MenuCallback = Rc<dyn Fn(&mut Window, &mut App)>;
 type ChooseMenuItem = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
+/// A row supplied by the panel each time its More menu opens. A submenu reports the
+/// chosen child index to the same callback as its parent.
+pub struct PanelMenuItem {
+    pub(crate) entry: hbs_ui::menu::MenuEntry,
+    pub(crate) choose: ChoosePanelItem,
+}
+impl PanelMenuItem {
+    pub fn new(
+        entry: hbs_ui::menu::MenuEntry,
+        choose: impl Fn(Option<usize>, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self {
+            entry,
+            choose: Rc::new(choose),
+        }
+    }
+}
+
+type ChoosePanelItem = Rc<dyn Fn(Option<usize>, &mut Window, &mut App)>;
+type MoreItems = Box<dyn Fn(&App) -> Vec<PanelMenuItem>>;
+/// The panel owns and updates the subtitle and tools. The shell lays them out and owns Close.
+#[derive(Default)]
+pub struct PanelHeader {
+    pub(crate) subtitle: Option<AnyView>,
+    pub(crate) tools: Option<AnyView>,
+    pub(crate) more: Option<MoreItems>,
+}
+impl PanelHeader {
+    pub fn subtitle(mut self, view: impl Into<AnyView>) -> Self {
+        self.subtitle = Some(view.into());
+        self
+    }
+    pub fn tools(mut self, view: impl Into<AnyView>) -> Self {
+        self.tools = Some(view.into());
+        self
+    }
+    pub fn more(mut self, items: impl Fn(&App) -> Vec<PanelMenuItem> + 'static) -> Self {
+        self.more = Some(Box::new(items));
+        self
+    }
+}
+pub(crate) type HeaderFactory = Box<dyn FnOnce(&mut Window, &mut App) -> PanelHeader>;
+
 /// Opaque content, placed permanently in the region specified here.
 pub struct Panel {
     pub(crate) id: SharedString,
     pub(crate) title: SharedString,
     pub(crate) titles: Option<(&'static str, &'static str)>,
     pub(crate) region: Region,
+    pub(crate) header: Option<HeaderFactory>,
     pub(crate) icon: hbs_ui::icons::Icon,
     pub(crate) shortcut: Option<&'static str>,
     pub(crate) menu_group: Option<hbs_ui::UiPhrase>,
@@ -26,6 +70,15 @@ impl Panel {
     pub fn dock_icon(mut self, icon: hbs_ui::icons::Icon, shortcut: Option<&'static str>) -> Self {
         self.icon = icon;
         self.shortcut = shortcut;
+        self
+    }
+    /// Creates the panel-owned header parts after the body exists. Center panels opt in
+    /// to a header below the document strip. Other regions always have a header.
+    pub fn header(
+        mut self,
+        make: impl FnOnce(&mut Window, &mut App) -> PanelHeader + 'static,
+    ) -> Self {
+        self.header = Some(Box::new(make));
         self
     }
     /// Reuses a title menu in this panel’s header, including its availability.
@@ -90,6 +143,7 @@ impl Panel {
             icon: hbs_ui::icons::Icon::Square,
             shortcut: None,
             menu_group: None,
+            header: None,
             factory: Box::new(move |w, cx| make(w, cx).into()),
         }
     }

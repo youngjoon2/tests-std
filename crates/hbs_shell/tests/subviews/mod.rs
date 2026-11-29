@@ -169,6 +169,59 @@ fn build(
     )
 }
 
+#[gpui::test]
+fn editor_toolbar_keeps_the_document_content_and_runs_one_registered_command(
+    cx: &mut TestAppContext,
+) {
+    let fired = Rc::new(Cell::new(0));
+    let ran = fired.clone();
+    let mut h = ShellHarness::new(cx, None, move |registry, _| {
+        registry
+            .add_command(hbs_shell::Command::new(
+                hbs_shell::RUN_START,
+                "Run",
+                move |_, _, _| {
+                    ran.set(ran.get() + 1);
+                },
+            ))
+            .unwrap();
+    });
+    struct Location;
+    impl Render for Location {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            hbs_ui::painted_text("folder › test.hbt")
+        }
+    }
+    let (document, tab) = build(
+        &mut h,
+        "doc",
+        "test.hbt",
+        &[("source", "Source"), ("steps", "Steps")],
+    );
+    let location = h.cx.update(|_, cx| cx.new(|_| Location));
+    h.update(|shell, w, cx| {
+        shell.open_tab(
+            document.editor_toolbar(location, hbs_shell::RUN_START),
+            w,
+            cx,
+        )
+    })
+    .unwrap();
+    for subview in tab.ids {
+        h.update(|shell, w, cx| shell.set_subview(&tab.id, &subview, w, cx))
+            .unwrap();
+        h.draw();
+        let strip = h.bounds("shell-editor-toolbar").unwrap();
+        let crumb = h.bounds("text:folder › test.hbt").unwrap();
+        let run = h.bounds("shell-editor-run").unwrap();
+        assert!(strip.contains(&crumb.center()) && strip.contains(&run.center()));
+        assert!(crumb.right() <= run.left());
+        h.cx.simulate_click(run.center(), Modifiers::none());
+        h.draw();
+    }
+    assert_eq!(fired.get(), 2);
+}
+
 /// Opens the tab of `build` and draws.
 pub(crate) fn open_subviews(
     h: &mut ShellHarness,
