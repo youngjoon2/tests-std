@@ -164,6 +164,20 @@ impl Table {
         cell: impl Fn(usize, usize, UiStyle, &mut Window, &mut App) -> AnyElement + 'static,
         cx: &mut Context<Self>,
     ) -> Self {
+        let focus = crate::focus_handle(tab_index, cx);
+        Self::with_focus(columns, row_count, empty_label, appearance, focus, cell, cx)
+    }
+
+    /// Builds a table for a view that keeps keyboard focus while switching presentations.
+    pub fn with_focus(
+        columns: TableColumns,
+        row_count: usize,
+        empty_label: impl Into<SharedString>,
+        appearance: Entity<UiAppearance>,
+        focus: FocusHandle,
+        cell: impl Fn(usize, usize, UiStyle, &mut Window, &mut App) -> AnyElement + 'static,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.observe(&appearance, |this: &mut Self, _, cx| {
             // A new row height invalidates the pixel offset; keep the selection in view.
             if let Some(row) = this.selected {
@@ -178,7 +192,7 @@ impl Table {
             selected: None,
             empty_label: empty_label.into(),
             appearance,
-            focus: crate::focus_handle(tab_index, cx),
+            focus,
             scroll: UniformListScrollHandle::new(),
             cell: Rc::new(cell),
             frame: Rc::new(RefCell::new(TableFrame::default())),

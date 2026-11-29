@@ -1029,12 +1029,7 @@ fn a_menu_title_needs_english_on_its_own_menu() {
 /// place that was neither (`hbs_workspace/src/registry.rs`, the English `Display` of the project
 /// file's exceeded input limit, held by package FU-GB) is gone: package FU-LANG keeps the limit
 /// as its value and words it in the window's language.
-const SYSTEM_TEXT: [(&str, &str, &str); 25] = [
-    (
-        "hbstudio/src/assembly.rs",
-        "e.to_string()",
-        "native text system error when loading the bundled fonts",
-    ),
+const SYSTEM_TEXT: [(&str, &str, &str); 24] = [
     (
         "hbs_ui/src/editor/element.rs",
         "error.to_string()",

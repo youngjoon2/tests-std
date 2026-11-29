@@ -950,7 +950,7 @@ fn main() -> ExitCode {
     let failure = failed.clone();
     gpui_platform::application().run(move |cx| {
         if let Err(error) = hbs_ui::install_fonts(cx) {
-            eprintln!("gallery: {error}");
+            eprintln!("gallery: {}", error.message_in(PAGE_LANGUAGE));
             failure.set(true);
             cx.quit();
             return;
