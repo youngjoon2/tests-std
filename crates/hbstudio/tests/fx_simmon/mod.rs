@@ -105,20 +105,6 @@ fn choose_dut(h: &mut AppHarness) {
     h.settle();
 }
 
-/// F4, the debug choice and the confirmation, as `fx_brk::debug` starts its run.
-fn start_debug(h: &mut AppHarness) {
-    editor::press(h, "f4");
-    h.main_window().draw();
-    h.settle();
-    editor::press(h, "home");
-    editor::press(h, "enter");
-    editor::press(h, "end");
-    editor::press(h, "up");
-    editor::press(h, "enter");
-    assert!(h.read(|a, cx| a.run_settings().unwrap().read(cx).frame().debug));
-    crate::run::choices::confirm_from_choices(h);
-}
-
 /// The first debug report of the run at a breakpoint. Fails on a run that ends first.
 async fn at_breakpoint(h: &mut AppHarness, events: &Events<RunsEvent>) -> Arc<DebugChanged> {
     loop {
@@ -222,7 +208,7 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
     });
     let run = Events::<RunsEvent>::watch(&mut h, &runs);
     let session = Events::<StationEvent>::watch(&mut h, &station);
-    start_debug(&mut h);
+    crate::run::choices::start_debug(&mut h, false);
     let at = at_breakpoint(&mut h, &run).await;
     assert_eq!(at.step.as_ref().map(|s| s.line), Some(11));
     // Before the breakpoint: the setpoint the supply's `on` read, and the console's banner.
@@ -323,7 +309,7 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
     editor::caret_at(&mut h, doc, editor::line_start(&text, FIRST_LINE));
     editor::press(&mut h, "f9");
     h.settle();
-    start_debug(&mut h);
+    crate::run::choices::start_debug(&mut h, false);
     let (generation, next, token) = loop {
         match run.next().await {
             RunsEvent::Changed(s) => {

@@ -60,33 +60,6 @@ fn the_outline_state_line_is_drawn_in_the_window_language(cx: &mut TestAppContex
     scratch.finish();
 }
 
-/// The problems panel's text layer row in one language, in its order: the layer's name and the
-/// first severity word, the other three severity words (the declared pairs of `ux.md` 3) after
-/// their counts, and the freshness word.
-const TEXT_LAYER: [[&str; 5]; 2] = [
-    [
-        "Text: Problem ",
-        ", Warning ",
-        ", Unresolved ",
-        ", Hint ",
-        " · Current",
-    ],
-    [
-        "텍스트: 문제 ",
-        ", 경고 ",
-        ", 풀리지 않음 ",
-        ", 힌트 ",
-        " · 현재",
-    ],
-];
-
-/// Whether `row` is the text layer row in the words of `words`.
-fn text_layer(row: &str, words: [&str; 5]) -> bool {
-    row.starts_with(words[0])
-        && row.ends_with(words[4])
-        && words[1..4].iter().all(|word| row.contains(word))
-}
-
 /// Catches the problems panel's labels (its title, the layer names and the severity words of
 /// `labels.rs`) drawn in Korean only, or a panel that keeps the old language after a change.
 #[gpui::test]
@@ -110,8 +83,16 @@ fn the_problems_panel_labels_are_drawn_in_the_window_language(cx: &mut TestAppCo
     let problems = h.read(|assembly, _| assembly.problems_view()).unwrap();
     let titles = [["Open documents"], ["열린 문서"]];
     let layers = [
-        ["Registry: ", "DUT profile and bench: "],
-        ["레지스트리: ", "DUT 프로필과 벤치: "],
+        [
+            "Text · 0",
+            "Registry · 0",
+            "DUT profile and bench: Unavailable (No DUT profile selected)",
+        ],
+        [
+            "텍스트 · 0",
+            "레지스트리 · 0",
+            "DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 고르지 않음)",
+        ],
     ];
     for (index, (language, _)) in super::LANGUAGES.into_iter().enumerate() {
         set_language(&mut h, language);
@@ -127,22 +108,16 @@ fn the_problems_panel_labels_are_drawn_in_the_window_language(cx: &mut TestAppCo
                 .filter_map(|row| row.label.as_ref().map(|label| label.to_string()))
                 .collect()
         });
-        assert!(
-            rows.iter().any(|row| text_layer(row, TEXT_LAYER[index])),
-            "{language:?}: {rows:?}"
+        assert_eq!(
+            rows,
+            [
+                "tests/clean.hbt",
+                layers[index][0],
+                layers[index][1],
+                layers[index][2]
+            ],
+            "{language:?}"
         );
-        assert!(
-            !rows
-                .iter()
-                .any(|row| text_layer(row, TEXT_LAYER[1 - index])),
-            "{language:?}: {rows:?}"
-        );
-        for prefix in layers[index] {
-            assert!(
-                rows.iter().any(|row| row.starts_with(prefix)),
-                "{language:?} {prefix}: {rows:?}"
-            );
-        }
     }
     drop(h);
     scratch.finish();

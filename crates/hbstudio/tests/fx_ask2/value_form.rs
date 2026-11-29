@@ -60,7 +60,18 @@ fn on_line(h: &mut AppHarness, id: hbs_workspace::DocumentId, number: usize) {
     let at = line_start(&text(h, id), number) + 1;
     caret_at(h, id, at);
     h.settle();
-    h.main_window().draw();
+    let mut main = h.main_window();
+    main.draw();
+    let language = h.read(|a, cx| a.models().settings().read(cx).snapshot().language());
+    let open = language.labels()("Open argument form", "인자 폼 열기");
+    let words = Box::leak(hbs_ui::text_selector(open).into_boxed_str());
+    let button = main
+        .cx
+        .debug_bounds(words)
+        .expect("the keyword summary offers its argument form");
+    main.cx
+        .simulate_click(button.center(), gpui::Modifiers::none());
+    main.draw();
 }
 
 /// Catches a person line the panel calls `명령 줄 아님` or shows without its text field, a

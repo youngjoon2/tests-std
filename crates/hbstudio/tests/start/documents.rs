@@ -29,10 +29,10 @@ fn enter_on_a_file_row_opens_its_tab_and_the_view_shows_its_first_lines(cx: &mut
     let rows = explorer(&h).rows;
     let tree = h.read(|assembly, cx| assembly.explorer().unwrap().focus_handle(cx));
     main.focus(&tree);
-    let path = std::path::Path::new("tests").join("notes.hbt");
+    let path = "tests/notes.hbt";
     let index = rows
         .iter()
-        .position(|row| row.label.as_ref() == path.to_str().unwrap())
+        .position(|row| row.label.as_ref() == path)
         .unwrap();
     let mut other = rows.to_vec();
     let leaf = other.remove(index);

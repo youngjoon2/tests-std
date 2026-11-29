@@ -10,7 +10,7 @@ use hbs_schema::language::{StatusWord, unavailable};
 use hbs_text::TextDocument;
 use hbs_workspace::{Language, NavLineEvent};
 
-use super::{assert_painted, painted, set_language};
+use super::{assert_painted, hover, painted, set_language};
 use crate::scenario::{palette_query, shell, start_scenario};
 use crate::support::{AppHarness, ScratchApp};
 
@@ -174,17 +174,29 @@ fn the_five_buttons_name_their_operation(cx: &mut TestAppContext) {
         let hbs_view_run::ActionState::Unavailable(reason) = pause else {
             panic!("the pause of a paused run is available");
         };
-        let pause = match language {
-            Language::English => format!("{} · Unavailable ({reason})", words[0][0]),
-            Language::Korean => format!("{} · 쓸 수 없음({reason})", words[1][0]),
-        };
+        let unavailable = unavailable(language, &reason);
+        let tooltip = format!("{}  F6 · {unavailable}", words[index][0]);
         let mut main = h.main_window();
-        assert!(painted(&mut main, &pause), "{pause}");
-        assert!(!pause.contains(StatusWord::Paused.text(Language::English)));
+        let disabled = Box::leak(format!("debug-pause-unavailable:{unavailable}").into_boxed_str());
+        assert!(main.cx.debug_bounds(disabled).is_some());
+        hover(&mut main, "debug-pause-icon");
+        assert!(painted(&mut main, &tooltip), "{tooltip}");
+        assert!(painted(
+            &mut main,
+            StatusWord::PausedBreakpoint.text(language)
+        ));
         drop(main);
         show(&mut h, "hbstudio.panel.bench");
         let mut main = h.main_window();
+        let more = main
+            .cx
+            .debug_bounds("shell-panel-menu-hbstudio.panel.bench")
+            .unwrap();
+        main.cx
+            .simulate_click(more.center(), gpui::Modifiers::none());
+        main.draw();
         assert_painted(&mut main, &[words[index][1]], &[words[1 - index][1]]);
+        main.key("escape");
         drop(main);
         show(&mut h, "hbstudio.panel.monitor");
         let mut main = h.main_window();

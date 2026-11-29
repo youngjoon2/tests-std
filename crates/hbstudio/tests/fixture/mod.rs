@@ -358,7 +358,14 @@ fn the_explorer_rows_group_the_scripts_of_the_contract_27_snapshot() {
         assert_eq!(rows.len(), sections.len() + scripts.len());
         for (row, (index, entry)) in rows[1..1 + scripts.len()].iter().zip(&scripts) {
             assert_eq!(row.entry, Some(u32::try_from(*index).unwrap()));
-            assert_eq!(row.label.as_ref(), entry.path.to_str().unwrap());
+            assert_eq!(
+                row.label.as_ref(),
+                entry
+                    .path
+                    .to_str()
+                    .unwrap()
+                    .replace(std::path::MAIN_SEPARATOR, "/")
+            );
             assert_eq!(
                 (row.test, row.depth, row.note.as_deref()),
                 (None, 1, Some("1"))

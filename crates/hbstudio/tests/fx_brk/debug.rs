@@ -108,19 +108,6 @@ fn group_row(rows: &[BreakpointListRow]) -> Option<(BreakpointTarget, Option<Str
         })
 }
 
-fn start_debug(h: &mut AppHarness) {
-    editor::press(h, "f4");
-    h.main_window().draw();
-    h.settle();
-    editor::press(h, "home");
-    editor::press(h, "enter");
-    editor::press(h, "end");
-    editor::press(h, "up");
-    editor::press(h, "enter");
-    assert!(h.read(|a, cx| a.run_settings().unwrap().read(cx).frame().debug));
-    crate::run::choices::confirm_from_choices(h);
-}
-
 /// The real engine's half: the set without power.hbt line 8 reaches the run, which then stops on
 /// line 7 and not on line 8; after the engine's answer the list and the gutter are the run's. The
 /// row awaiting the answer is the peer test's below: with a real engine its answer can come
@@ -166,7 +153,7 @@ async fn a_breakpoint_removed_in_the_list_is_gone_from_the_run(cx: &mut TestAppC
     });
     let run = Events::<RunsEvent>::watch(&mut h, &runs);
     let session = Events::<StationEvent>::watch(&mut h, &station);
-    start_debug(&mut h);
+    crate::run::choices::start_debug(&mut h, false);
     let at = paused(&mut h, &run, DebugState::AtBreakpoint, 0).await;
     assert_eq!(at.step.as_ref().map(|s| s.line), Some(6));
     h.settle();
@@ -309,7 +296,7 @@ async fn a_breakpoint_removed_in_the_list_awaits_the_engines_answer(cx: &mut Tes
     editor::focus_view(&mut h, doc);
     let runs = h.read(|a, _| a.models().runs().unwrap().clone());
     let run = Events::<RunsEvent>::watch(&mut h, &runs);
-    start_debug(&mut h);
+    crate::run::choices::start_debug(&mut h, false);
     let at = paused(&mut h, &run, DebugState::AtBreakpoint, 0).await;
     assert_eq!(at.step.as_ref().map(|s| s.line), Some(6));
     h.settle();

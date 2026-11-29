@@ -103,21 +103,6 @@ fn choose_dut(h: &mut AppHarness) {
     h.settle();
 }
 
-/// F4, the switch "pause before cleanup on failure or error" (the settings' last row, which
-/// makes the run a debug run) and the confirmation.
-fn start_held_on_failure(h: &mut AppHarness) {
-    editor::press(h, "f4");
-    h.main_window().draw();
-    h.settle();
-    editor::press(h, "home");
-    editor::press(h, "enter");
-    editor::press(h, "end");
-    editor::press(h, "enter");
-    let frame = h.read(|a, cx| a.run_settings().unwrap().read(cx).frame());
-    assert!(frame.debug && frame.pause_on_failure);
-    crate::run::choices::confirm_from_choices(h);
-}
-
 fn inspection(h: &mut AppHarness) -> Arc<[(SharedString, Icon)]> {
     h.main_window().draw();
     h.read(|a, cx| a.run_panel().unwrap().read(cx).inspection())
@@ -171,7 +156,7 @@ async fn the_halt_shows_what_the_test_holds_its_watch_and_the_runs_values(cx: &m
     });
     let run = Events::<RunsEvent>::watch(&mut h, &runs);
     let session = Events::<StationEvent>::watch(&mut h, &station);
-    start_held_on_failure(&mut h);
+    crate::run::choices::start_debug(&mut h, true);
     // Until the failure: while the run runs the panel shows no inspection.
     let held = loop {
         match run.next().await {

@@ -59,27 +59,7 @@ async fn paused_real(
 ) -> Arc<DebugChanged> {
     paused_on(events, state, after, || heartbeat(h)).await
 }
-fn start_debug(h: &mut crate::support::AppHarness) {
-    let (dialog, list) = super::choices::open(h);
-    let choices = h.cx.read(|cx| dialog.read(cx).frame().choices.unwrap());
-    let file = choices
-        .iter()
-        .find(|choice| choice.scope == Some(hbs_runs::RunScope::File))
-        .expect("file scope");
-    super::choices::enter(h, &list, &file.title);
-    let label = h.read(|a, cx| {
-        a.models()
-            .settings()
-            .read(cx)
-            .snapshot()
-            .language()
-            .labels()
-    });
-    let debug = label("Debug run", "디버그 실행");
-    super::choices::enter(h, &list, debug);
-    assert!(h.read(|a, cx| a.run_settings().unwrap().read(cx).frame().debug));
-    crate::run::choices::confirm_from_choices(h);
-}
+
 #[gpui::test]
 async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
     cx: &mut TestAppContext,
@@ -132,7 +112,7 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
         1
     );
     let (run, session) = events(&mut h);
-    start_debug(&mut h);
+    crate::run::choices::start_debug(&mut h, false);
     let at = paused_real(&mut h, &run, DebugState::AtBreakpoint, 0).await;
     let runs_model = h.read(|a, _| a.models().runs().unwrap().clone());
     let refused = h.cx.update(|cx| {
@@ -485,7 +465,7 @@ async fn focused_live_keys_send_the_declared_operation_and_observation_token(
     fs::write(hbs_testkit::peer::script_path(&program), &script).unwrap();
     let (run, session) = events(&mut h);
     editor::focus_view(&mut h, doc);
-    start_debug(&mut h);
+    crate::run::choices::start_debug(&mut h, false);
     let shell = editor::shell(&h);
     let mut token = 0;
     for (state, key) in [
@@ -663,7 +643,7 @@ async fn losing_control_at_a_breakpoint_preserves_the_recorded_cause(cx: &mut Te
     editor::press(&mut h, "f9");
     h.settle();
     let (run, session) = events(&mut h);
-    start_debug(&mut h);
+    crate::run::choices::start_debug(&mut h, false);
     // FX-START: the foreground's heartbeats are pulsed on every run update until the
     // breakpoint (as `paused_real` does for the other real-engine debug runs here), so the
     // engine's own heartbeat limit cannot run out before the test withholds them, however busy

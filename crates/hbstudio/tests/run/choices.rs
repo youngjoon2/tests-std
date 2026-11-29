@@ -59,6 +59,39 @@ pub(crate) fn enter(h: &mut AppHarness, list: &Entity<VirtualList>, title: &str)
     panic!("Run settings has no keyboard row titled {title:?}");
 }
 
+/// Selects the file scope and an option by its painted title, keeping keyboard focus
+/// in the choices list before confirming.
+pub(crate) fn start_debug(h: &mut AppHarness, hold_on_failure: bool) {
+    let (dialog, list) = open(h);
+    let choices = h.cx.read(|cx| dialog.read(cx).frame().choices.unwrap());
+    let file = choices
+        .iter()
+        .find(|choice| choice.scope == Some(hbs_runs::RunScope::File))
+        .expect("file scope");
+    enter(h, &list, &file.title);
+    let label = h.read(|a, cx| {
+        a.models()
+            .settings()
+            .read(cx)
+            .snapshot()
+            .language()
+            .labels()
+    });
+    let option = if hold_on_failure {
+        label(
+            "Pause before cleanup on failure or error",
+            "실패나 오류가 나면 정리 전에 멈춤",
+        )
+    } else {
+        label("Debug run", "디버그 실행")
+    };
+    enter(h, &list, option);
+    let frame = h.cx.read(|cx| dialog.read(cx).frame());
+    assert!(frame.debug);
+    assert_eq!(frame.pause_on_failure, hold_on_failure);
+    confirm_from_choices(h);
+}
+
 /// Confirms through the footer in its displayed keyboard order: choices, Cancel, Run.
 /// A disabled confirmation cannot start an engine and is skipped by Tab.
 pub(crate) fn confirm_from_choices(h: &mut AppHarness) {

@@ -11,30 +11,59 @@ use hbs_station::{BenchOperation, BenchSnapshot, DeviceIdentity};
 use hbs_ui::UiLanguage;
 use hbs_view_bench::BenchAction;
 
-use super::{bench_project, is_drawn, observation};
+use super::{BENCH_MORE, bench_project, click, is_drawn, observation};
 use crate::scenario::palette_query;
 use crate::support::AppHarness;
 
-/// The palette's bench rows, the action each runs (`assembly_commands::bench_action_of`), and
-/// the bench panel's button of that action; `안전 상태로` says its reason in its label.
-const ROWS: [(&str, BenchAction, Option<&str>); 9] = [
-    ("벤치: 벤치 설정", BenchAction::Setup, Some("bench-setup")),
-    ("벤치: 탐색", BenchAction::Discover, Some("bench-discover")),
+/// The palette command and the corresponding control in the Bench panel.
+enum Control {
+    Button(&'static str),
+    More(&'static str),
+    SafetyReason,
+}
+
+const ROWS: [(&str, BenchAction, Control); 9] = [
+    (
+        "벤치: 벤치 설정",
+        BenchAction::Setup,
+        Control::More("벤치 설정…"),
+    ),
+    (
+        "벤치: 탐색",
+        BenchAction::Discover,
+        Control::Button("bench-discover"),
+    ),
     (
         "벤치: 사전 점검 시작",
         BenchAction::Preflight,
-        Some("bench-inspect"),
+        Control::More("사전 점검 시작"),
     ),
-    ("벤치: 연결", BenchAction::Connect, Some("bench-connect")),
-    ("벤치: 무장", BenchAction::Arm, Some("bench-arm")),
-    ("벤치: 무장 유지", BenchAction::Keep, Some("bench-keep")),
-    ("벤치: 안전 상태로", BenchAction::MakeSafe, None),
+    (
+        "벤치: 연결",
+        BenchAction::Connect,
+        Control::Button("bench-connect"),
+    ),
+    ("벤치: 무장", BenchAction::Arm, Control::Button("bench-arm")),
+    (
+        "벤치: 무장 유지",
+        BenchAction::Keep,
+        Control::More("무장 유지"),
+    ),
+    (
+        "벤치: 안전 상태로",
+        BenchAction::MakeSafe,
+        Control::SafetyReason,
+    ),
     (
         "벤치: 무인 실행 허가",
         BenchAction::IssuePermit,
-        Some("bench-permit"),
+        Control::More("무인 허가"),
     ),
-    ("벤치: 연결 닫기", BenchAction::Close, Some("bench-close")),
+    (
+        "벤치: 연결 닫기",
+        BenchAction::Close,
+        Control::More("연결 닫기"),
+    ),
 ];
 
 /// The bench page's buttons and the panel's action each asks for.
@@ -141,8 +170,19 @@ fn the_palette_the_panel_and_the_page_give_the_bench_panels_one_reason(cx: &mut 
             };
             reasons.insert(words.clone());
             let selector = match button {
-                Some(id) => format!("{id}-unavailable:{words}"),
-                None => hbs_ui::text_selector(&format!("안전 상태로 · {words}")),
+                Control::Button(id) => format!("{id}-unavailable:{words}"),
+                Control::SafetyReason => hbs_ui::text_selector(&format!("안전 상태로 · {words}")),
+                Control::More(title) => {
+                    click(&mut h, BENCH_MORE);
+                    let selector = format!("menu-note:{title}:{words}");
+                    assert!(
+                        is_drawn(&mut h, &selector),
+                        "{state}: Bench menu {selector}"
+                    );
+                    h.main_window().key("escape");
+                    h.settle();
+                    continue;
+                }
             };
             assert!(is_drawn(&mut h, &selector), "{state}: panel {selector}");
         }

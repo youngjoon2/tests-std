@@ -82,20 +82,6 @@ async fn at_breakpoint(h: &mut AppHarness, events: &Events<RunsEvent>) -> Arc<De
     }
 }
 
-/// F4, the debug choice and the confirmation, as `fx_brk::debug` starts its run.
-fn start_debug(h: &mut AppHarness) {
-    editor::press(h, "f4");
-    h.main_window().draw();
-    h.settle();
-    editor::press(h, "home");
-    editor::press(h, "enter");
-    editor::press(h, "end");
-    editor::press(h, "up");
-    editor::press(h, "enter");
-    assert!(h.read(|a, cx| a.run_settings().unwrap().read(cx).frame().debug));
-    crate::run::choices::confirm_from_choices(h);
-}
-
 /// A debug run started while a plan replay stands at the call of line 6 ends the replay: the
 /// panel has no replay, the source's strip and the step cards no `계획`, and the position the
 /// panel and the gutter show is the run's (`실행 중 위치`, line 7 where the run halts). The debug
@@ -133,7 +119,7 @@ async fn a_run_started_during_a_replay_takes_the_position_and_the_keys(cx: &mut 
     });
     let run = Events::<RunsEvent>::watch(&mut h, &runs);
     let session = Events::<StationEvent>::watch(&mut h, &station);
-    start_debug(&mut h);
+    crate::run::choices::start_debug(&mut h, false);
     let at = at_breakpoint(&mut h, &run).await;
     assert_eq!(at.step.as_ref().map(|s| s.line), Some(7));
     h.settle();
