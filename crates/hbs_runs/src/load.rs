@@ -66,15 +66,16 @@ pub(super) fn store_reason(
                 path.display()
             )
         }
-        // The codec's own `Display` is English only (`hbs_wire`'s `WireError`, which this crate
-        // does not name): the screen says what the line is not in its language and keeps the
-        // codec's fault as its spelling.
+        // The codec's fault in each language by its own words (`hbs_wire`'s
+        // `WireError::message_in`, a value this crate holds without naming its crate; package
+        // FU-LANG: before, its `Debug` spelling).
         hbs_run_store::StoreError::Line {
             number,
             error: fault,
         } => hbs_schema::human_text!(
-            "Line {number} · Not a record line ({fault:?})",
-            "{number}행 · 기록 줄이 아님({fault:?})"
+            |lang| "Line {number} · Not a record line ({})",
+            "{number}행 · 기록 줄이 아님({})",
+            fault.message_in(lang)
         ),
         hbs_run_store::StoreError::Exists { path } => {
             hbs_schema::human_text!(

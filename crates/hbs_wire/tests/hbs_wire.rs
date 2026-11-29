@@ -26,7 +26,8 @@
 //! (contract 59, package AIC-W): the ticket, the pipe lines both ways, the MCP tool list, calls
 //! and results, the facts of the performed operations, and the line bound. And who started a run
 //! (contract 59, 8, package AIC-R): the start's `requested_by` and the header's `started_by`,
-//! with the hand references `agent-start.transcript` and `agent-started.run.jsonl`.
+//! with the hand references `agent-start.transcript` and `agent-started.run.jsonl`. And the
+//! words of the codec's fault in both languages beside its English `Display` (package FU-LANG).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -39,6 +40,7 @@ mod codec_c;
 mod control;
 mod cut_lines;
 mod end_lines;
+mod fault_words;
 mod generated;
 mod knowledge;
 mod line_values;

@@ -85,8 +85,12 @@ pub struct FileFindings {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProjectFileProblem {
-    /// The shared input reader refused the project file, including its size or line bound.
-    Input(hbs_files::InputError),
+    /// The project file is larger than its input limit, or a line of it is longer than the
+    /// line limit (`hbs_files::InputClass::Project`, `hbs_files.md` 35): the value, which the
+    /// screen words in its own language (`InputLimitExceeded::message_in`). Package FU-LANG:
+    /// before, the English `Display` of the value was held as the read detail of an
+    /// `InputError`, which a Korean window showed as English text called the system's message.
+    Limit(hbs_files::InputLimitExceeded),
     /// The file is there and could not be read.
     Unreadable(IoFailure),
     /// The bytes are no TOML document (`hbs_files::parse_toml`, with its excerpt).
@@ -781,28 +785,25 @@ fn build(
 
 /// Preserve the OS cause from the file handle. The shared Project table and UTF-8/line
 /// checker supply the same bounds as the engine, including for a file that grows during IO.
+/// An exceeded limit is kept as its value (`ProjectFileProblem::Limit`), not as words.
 fn project_bytes(path: &Path) -> Result<Vec<u8>, ProjectFileProblem> {
     let limits = hbs_files::InputClass::Project.limits();
     let io = |e: std::io::Error| ProjectFileProblem::Unreadable(crate::disk::io_failure(&e));
-    let limit = |e: hbs_files::InputLimitExceeded| {
-        ProjectFileProblem::Input(hbs_files::InputError::Read {
-            path: path.to_owned(),
-            detail: e.to_string(),
-        })
-    };
     let file = fs::File::open(path).map_err(io)?;
     let size = file.metadata().map_err(io)?.len();
     if size > limits.bytes {
-        return Err(limit(hbs_files::InputLimitExceeded::Bytes {
-            size,
-            limit: limits.bytes,
-        }));
+        return Err(ProjectFileProblem::Limit(
+            hbs_files::InputLimitExceeded::Bytes {
+                size,
+                limit: limits.bytes,
+            },
+        ));
     }
     let mut bytes = Vec::with_capacity(size as usize);
     file.take(limits.bytes.saturating_add(1))
         .read_to_end(&mut bytes)
         .map_err(io)?;
-    hbs_files::check_input_limits(&bytes, limits).map_err(limit)?;
+    hbs_files::check_input_limits(&bytes, limits).map_err(ProjectFileProblem::Limit)?;
     Ok(bytes)
 }
 

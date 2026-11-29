@@ -732,34 +732,14 @@ pub(crate) fn store_in(
 }
 
 /// `<까닭>` of a record line that is not one, or that cannot be written (also the cause of a
-/// units input that cannot be written, 20.9 `Units`).
+/// units input that cannot be written, 20.9 `Units`): the codec's own words of its fault in the
+/// console's language (`WireError::message_in`, package FU-LANG; before, this crate worded each
+/// variant itself, in the same words).
 pub(crate) fn line_fault(error: &WireError) -> String {
     line_fault_in(crate::presentation::language(), error)
 }
 pub(crate) fn line_fault_in(lang: hbs_schema::language::Language, error: &WireError) -> String {
-    match error {
-        WireError::NotObject => lang
-            .label("Expected a JSON object", "JSON 객체가 아니다")
-            .to_owned(),
-        WireError::DuplicateKey { key } => {
-            hbs_schema::human_format!(lang, "Duplicate key: {key}", "같은 키가 둘이다: {key}")
-        }
-        WireError::Missing { field } => {
-            hbs_schema::human_format!(lang, "Missing member: {field}", "멤버가 없다: {field}")
-        }
-        WireError::WrongType { field } => hbs_schema::human_format!(
-            lang,
-            "Invalid member type: {field}",
-            "멤버의 꼴이 다르다: {field}"
-        ),
-        WireError::Unencodable { detail } => {
-            hbs_schema::human_format!(
-                lang,
-                "Unsupported value: {detail}",
-                "쓸 수 없는 값: {detail}"
-            )
-        }
-    }
+    error.message_in(lang)
 }
 
 /// The record read back ends with bytes after its last line end.
