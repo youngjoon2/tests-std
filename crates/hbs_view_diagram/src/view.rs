@@ -108,6 +108,7 @@ pub enum DiagramError {
 }
 
 pub struct DiagramView {
+    fold_focus: FocusHandle,
     document: DocumentId,
     services: DiagramServices,
     appearance: Entity<UiAppearance>,
@@ -232,13 +233,14 @@ pub fn create_diagram(
                         .flex_1()
                         .min_w_0()
                         .overflow_hidden()
+                        .child(drawing::grid(data.ticks.clone(), style))
                         .children(marks.iter().map(|mark| {
                             div()
                                 .absolute()
                                 .bottom_0()
                                 .left_0()
                                 .w_full()
-                                .h(gpui::relative(0.35))
+                                .h_full()
                                 .child(drawing::mark_element(
                                     mark,
                                     data.total_nodes,
@@ -247,13 +249,24 @@ pub fn create_diagram(
                                 ))
                         }))
                         .when(!marks.is_empty(), |d| {
-                            d.child(div().absolute().left_0().top_0().w_full().child(
-                                hbs_ui::TruncatedLabel::new(
-                                    ("diagram-short", i),
-                                    data.captions[i].clone(),
-                                    row_look.clone(),
-                                ),
-                            ))
+                            d.child(
+                                div()
+                                    .absolute()
+                                    .left(gpui::px(style.metrics.padding() * 2.))
+                                    .top_0()
+                                    .bottom_0()
+                                    .right_0()
+                                    .flex()
+                                    .items_center()
+                                    .child(
+                                        hbs_ui::TruncatedLabel::new(
+                                            ("diagram-short", i),
+                                            data.captions[i].clone(),
+                                            row_look.clone(),
+                                        )
+                                        .secondary(),
+                                    ),
+                            )
                         });
                     div()
                         .size_full()
@@ -298,6 +311,7 @@ pub fn create_diagram(
         let analysis = services.analysis.read(cx).snapshot(document);
         let now = services.analysis.read(cx).now(document);
         let mut view = DiagramView {
+            fold_focus: hbs_ui::focus_handle(tab_index + 1, cx),
             document,
             services,
             appearance,
@@ -826,7 +840,9 @@ impl Render for DiagramView {
             .min_h_0()
             .flex()
             .flex_col()
-            .children(self.frame.message.clone().and_then(|text| {
+            .children(self.frame.message.clone().filter(|text| {
+                self.frame.state != DerivedState::Current || text.as_ref() != self.frame.state.label_in(crate::model_language(style.language))
+            }).and_then(|text| {
                 let (icon, tone) = self.frame.state.style(hbs_ui::DERIVED_STYLES);
                 hbs_ui::StatusLabel::new(text, icon, tone, self.appearance.clone()).ok()
             }))
@@ -860,7 +876,7 @@ impl Render for DiagramView {
                 let view=cx.weak_entity();
                 let fold=self.closed.is_empty();
                 el.child(div().flex().items_center().justify_between().child(hbs_ui::painted_text(lang.label("Plan","계획")))
-                    .child(div().id("diagram-fold-all").cursor_pointer().child(hbs_ui::painted_text(if fold {lang.label("Collapse all","모두 접기")}else{lang.label("Expand all","모두 펼치기")})).on_click(move |_,_,cx|{let _=view.update(cx,|v,cx|v.fold_all(fold,cx));})))
+                    .child(hbs_ui::Button::new("diagram-fold-all",if fold {lang.label("Collapse all","모두 접기")}else{lang.label("Expand all","모두 펼치기")},&self.fold_focus,self.appearance.clone()).on_activate(move |_,cx|{let _=view.update(cx,|v,cx|v.fold_all(fold,cx));})))
                 .child(
                     div()
                         .flex()

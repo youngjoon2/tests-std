@@ -19,9 +19,17 @@ pub(crate) struct Slot {
 }
 pub(crate) struct RoleRow {
     pub name: SharedString,
+    pub device: Option<SharedString>,
     pub events: SharedString,
     pub action: bool,
     pub windows: std::sync::Arc<[hbs_ui::lane::LaneShape]>,
+}
+
+#[derive(Clone)]
+pub(crate) struct SlotRowSummary {
+    pub label: SharedString,
+    pub location: SharedString,
+    pub icon: hbs_ui::icons::Icon,
 }
 
 struct Fact {
@@ -87,17 +95,24 @@ pub(crate) fn build(
     text: &TextDocument,
     lanes: &crate::lanes::LanesByCard,
     lang: UiLanguage,
-) -> (Vec<Slot>, HashMap<LineId, SharedString>) {
+) -> (Vec<Slot>, HashMap<LineId, SlotRowSummary>) {
     let script = analysis.script.as_deref();
     let file = analysis.projection.as_deref().map_or(0, |p| p.file);
     let mut facts = HashMap::new();
     let mut groups = HashMap::new();
+    let mut devices = HashMap::<String, Option<SharedString>>::new();
     let mut window_roles = HashMap::<LineId, Vec<String>>::new();
     let mut stack: Vec<_> = script
         .into_iter()
         .flat_map(|s| s.nodes.iter().map(|n| (n, None, None::<SharedString>)))
         .collect();
     while let Some((node, window, parent_group)) = stack.pop() {
+        if let NodeKind::Uses(binding) = &node.kind {
+            devices
+                .entry(binding.role.value.as_str().to_owned())
+                .and_modify(|declared| *declared = None)
+                .or_insert_with(|| Some(binding.type_name.value.as_str().to_owned().into()));
+        }
         let name = match &node.kind {
             NodeKind::Setup => Some("setup"),
             NodeKind::Teardown => Some("teardown"),
@@ -233,6 +248,7 @@ pub(crate) fn build(
             .map(|(name, words, action)| RoleRow {
                 action,
                 windows: windows.remove(name.as_str()).unwrap_or_default().into(),
+                device: devices.get(&name).cloned().flatten(),
                 name: name.into(),
                 events: words
                     .iter()
@@ -246,12 +262,34 @@ pub(crate) fn build(
     let short = facts
         .into_iter()
         .filter_map(|(line, f)| {
-            let number = text.line(line)?.number;
-            let summary = f.role.map_or_else(
-                || f.short.to_string(),
-                |role| format!("{role} · {}", f.short),
-            );
-            Some((line, format!("{number}  {summary}").into()))
+            let physical = text.line(line)?;
+            let raw = text.text(physical.content)?.trim();
+            let label = if f.kind == lang.label("Action", "동작") {
+                match f.role {
+                    Some(role) => format!("{role}.{}", f.short),
+                    None => raw.to_owned(),
+                }
+            } else {
+                raw.to_owned()
+            };
+            use hbs_ui::icons::Icon;
+            let icon = match f.kind {
+                "within" => Icon::Square,
+                "expect" | "always" | "never" => Icon::Search,
+                "wait" | "wait until" => Icon::Pause,
+                "let" => Icon::Command,
+                "call" => Icon::Link,
+                _ => Icon::Run,
+            };
+            let number = physical.number;
+            Some((
+                line,
+                SlotRowSummary {
+                    label: label.into(),
+                    location: hbs_ui::ui_format!(lang, "Line {number}", "{number}줄").into(),
+                    icon,
+                },
+            ))
         })
         .collect();
     (slots, short)

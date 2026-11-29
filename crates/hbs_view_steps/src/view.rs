@@ -1242,6 +1242,7 @@ impl Render for StepsView {
             &self.up,
             self.appearance.clone(),
         )
+        .icon_only(hbs_ui::icons::Icon::UpArrow)
         .unavailable(no_card.clone())
         .on_activate(move |window, cx| {
             let _ = weak.update(cx, |view, cx| {
@@ -1255,6 +1256,7 @@ impl Render for StepsView {
             &self.down,
             self.appearance.clone(),
         )
+        .icon_only(hbs_ui::icons::Icon::DownArrow)
         .unavailable(no_card)
         .on_activate(move |window, cx| {
             let _ = weak.update(cx, |view, cx| {
@@ -1304,25 +1306,7 @@ impl Render for StepsView {
             .flex_col()
             .min_h_0()
             .gap(px(style.metrics.space()))
-            .child(
-                div()
-                    .flex()
-                    .flex_shrink_0()
-                    .gap(px(style.metrics.space()))
-                    .children(badge)
-                    .child(author)
-                    .child(up)
-                    .child(down)
-                    .children(chosen.map(|words| {
-                        div()
-                            .debug_selector(|| "steps-chosen-card".into())
-                            .flex()
-                            .items_center()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .child(hbs_ui::painted_text(words))
-                    })),
-            )
+            .when(self.frame.state != DerivedState::Current, |d| d.children(badge))
             // The plan replay's place: the position word `계획` with its line, or `낡음`
             // (FX-REPLAY, `ux.md` 3).
             .children(self.frame.position.clone().and_then(|s| {
@@ -1402,6 +1386,7 @@ impl Render for StepsView {
                     .child(
                         style
                             .section(lang.label("Slots", "슬롯"))
+                            .debug_selector(|| "slots-region-slots".into())
                             .w(relative(0.27))
                             .min_w_0()
                             .flex()
@@ -1415,9 +1400,30 @@ impl Render for StepsView {
                             .flex_1()
                             .min_w_0()
                             .min_h_0()
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .gap(px(style.metrics.space()))
+                    .flex_wrap()
+                    .items_center()
+                    .child(author)
+                    .child(up)
+                    .child(down)
+                    .children(chosen.map(|words| {
+                        div()
+                            .debug_selector(|| "steps-chosen-card".into())
+                            .flex()
+                            .items_center()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .child(hbs_ui::painted_text(words))
+                    })),
+            )
                             .child(
                                 style
                                     .section(lang.label("Timeline", "타임라인"))
+                                    .debug_selector(|| "slots-region-timeline".into())
                                     .min_w_0()
                                     .when(self.slot().is_none(), |d| {
                                         d.child(lang.label("Choose a slot", "슬롯을 고르세요"))
@@ -1442,17 +1448,20 @@ impl Render for StepsView {
                                                         )),
                                                     ))
                                                     .child(
-                                                        div()
-                                                            .flex_1()
-                                                            .flex()
-                                                            .justify_between()
-                                                            .pl(relative(
-                                                                f32::from(lanes.axis.origin())
-                                                                    / f32::from(
-                                                                        hbs_ui::lane::TRACK,
-                                                                    ),
-                                                            ))
-                                                            .child(hbs_ui::painted_text("0 s"))
+                                                        div().flex_1().relative().flex().justify_end()
+                                                            .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                                                            .text_size(px(style.metrics.secondary_size()))
+                                                            .children({
+                                                                let span = lanes.axis.span();
+                                                                let seconds = (span - 1) / 1_000_000_000;
+                                                                let stride = seconds.div_ceil(5).max(1);
+                                                                (0..=seconds / stride).map(move |n| {
+                                                                    let sec = n * stride;
+                                                                    let x = lanes.axis.place(sec * 1_000_000_000);
+                                                                    div().absolute().left(relative(f32::from(x) / f32::from(hbs_ui::lane::TRACK)))
+                                                                        .child(hbs_ui::painted_text(format!("{sec} s")))
+                                                                })
+                                                            })
                                                             .child(hbs_ui::painted_text(end)),
                                                     )
                                                     .child(div().w(relative(0.27))),
@@ -1467,97 +1476,6 @@ impl Render for StepsView {
                                                 .child(self.roles.clone()),
                                         )
                                     })
-                                    .when(
-                                        self.slot().is_some() && self.frame.lanes.is_none(),
-                                        |d| {
-                                            d.child(hbs_ui::painted_text(lang.label(
-                                                "In order · no time window",
-                                                "순서 · 시간 창 없음",
-                                            )))
-                                        },
-                                    ),
-                            )
-                            .child(
-                                style
-                                    .section(lang.label("Rows", "행"))
-                                    .flex_1()
-                                    .min_h_0()
-                                    .child(self.tree.clone()),
-                            ),
-                    )
-                    .child(
-                        style
-                            .section(lang.label("Details", "상세"))
-                            .id("slot-details")
-                            .w(relative(0.28))
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .overflow_y_scroll()
-                            .when_some(self.slot(), |d, slot| {
-                                d.child(hbs_ui::ui_format!(
-                                    lang,
-                                    "Slot · {}",
-                                    "슬롯 · {}",
-                                    slot.title
-                                ))
-                                .child(hbs_ui::ui_format!(
-                                    lang,
-                                    "Rows · {}",
-                                    "행 · {}",
-                                    slot.row_count
-                                ))
-                            })
-                            .when_some(
-                                self.built.as_ref().and_then(|b| {
-                                    b.rows.get(*b.lines.get(&self.frame.highlighted?)?)
-                                }),
-                                |d, row| {
-                                    let original = row
-                                        .line
-                                        .and_then(|id| self.built.as_ref()?.originals.get(&id));
-                                    d.child(row.label.clone())
-                                        .when_some(
-                                            row.line
-                                                .and_then(|line| self.slot()?.readings.get(&line)),
-                                            |d, name| {
-                                                d.child(hbs_ui::ui_format!(
-                                                    lang,
-                                                    "Reading · {name}",
-                                                    "읽기 · {name}"
-                                                ))
-                                            },
-                                        )
-                                        .when_some(row.line, |d, line| {
-                                            let view = cx.weak_entity();
-                                            d.child(
-                                                Button::new(
-                                                    "slot-go-to-line",
-                                                    lang.label("Go to line", "줄로 가기"),
-                                                    &self.detail_go,
-                                                    self.appearance.clone(),
-                                                )
-                                                .on_activate(move |window, cx| {
-                                                    let _ = view.update(cx, |v, cx| {
-                                                        if v.select_line(line, window, cx).is_ok() {
-                                                            cx.emit(GoToLine(line));
-                                                        }
-                                                    });
-                                                }),
-                                            )
-                                        })
-                                        .children(row.detail.clone().map(hbs_ui::painted_text))
-                                        .when_some(original, |detail, (number, raw)| {
-                                            detail
-                                                .child(hbs_ui::painted_text(hbs_ui::ui_format!(
-                                                    lang,
-                                                    "Where · Line {number}",
-                                                    "위치 · {number}줄"
-                                                )))
-                                                .child(style.code_box(raw.clone()))
-                                        })
-                                },
-                            )
                             .children(self.frame.lanes.as_ref().map(|lanes| {
                                 // The chosen card's lanes: the axis in words, then the rows of the virtual list.
                                 let shown = lanes.lanes.len().min(LANE_ROWS) as f32;
@@ -1588,7 +1506,108 @@ impl Render for StepsView {
                                                     .child(self.lanes.clone()),
                                             ),
                                     )
-                            })),
+                            }))
+                                    .when(
+                                        self.slot().is_some() && self.frame.lanes.is_none(),
+                                        |d| {
+                                            d.child(hbs_ui::painted_text(lang.label(
+                                                "In order · no time window",
+                                                "순서 · 시간 창 없음",
+                                            )))
+                                        },
+                                    ),
+                            )
+                            .child(
+                                style
+                                    .section(lang.label("Rows", "행"))
+                                    .debug_selector(|| "slots-region-rows".into())
+                                    .flex_1()
+                                    .min_h_0()
+                                    .child(self.tree.clone()),
+                            ),
+                    )
+                    .child(
+                        style
+                            .section(lang.label("Details", "상세"))
+                            .debug_selector(|| "slots-region-details".into())
+                            .id("slot-details")
+                            .w(relative(0.28))
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .overflow_y_scroll()
+                            .when_some(
+                                self.built.as_ref().and_then(|b| {
+                                    b.rows.get(*b.lines.get(&self.frame.highlighted?)?)
+                                }),
+                                |d, row| {
+                                    let original = row
+                                        .line
+                                        .and_then(|id| self.built.as_ref()?.originals.get(&id));
+                                    let mut detail = d;
+                                    if let Some((number, raw)) = original {
+                                        detail = detail.child(style.code_box(raw.clone())).child(
+                                            style.section_row(
+                                                lang.label("Line", "줄"),
+                                                hbs_ui::painted_text(number.to_string()),
+                                            ),
+                                        );
+                                    } else {
+                                        detail = detail.child(style.code_box(row.label.clone()));
+                                    }
+                                    if let Some(timing) = row.detail.clone() {
+                                        detail = detail.child(style.section_row(
+                                            lang.label("Plan", "계획"),
+                                            hbs_ui::painted_text(timing),
+                                        ));
+                                    }
+                                    if let Some(reading) =
+                                        row.line.and_then(|line| self.slot()?.readings.get(&line))
+                                    {
+                                        detail = detail.child(style.section_row(
+                                            lang.label("Reading", "읽기"),
+                                            hbs_ui::painted_text(reading.clone()),
+                                        ));
+                                    }
+                                    detail.when_some(row.line, |d, line| {
+                                        let view = cx.weak_entity();
+                                        d.child(
+                                            Button::new(
+                                                "slot-go-to-line",
+                                                lang.label("Go to line", "줄로 가기"),
+                                                &self.detail_go,
+                                                self.appearance.clone(),
+                                            )
+                                            .on_activate(move |window, cx| {
+                                                let _ = view.update(cx, |v, cx| {
+                                                    if v.select_line(line, window, cx).is_ok() {
+                                                        cx.emit(GoToLine(line));
+                                                    }
+                                                });
+                                            }),
+                                        )
+                                    })
+                                },
+                            )
+                            .when_some(self.slot(), |d, slot| {
+                                d.child(
+                                    style
+                                        .section(lang.label("Slot", "슬롯"))
+                                        .child(
+                                            style.section_row(
+                                                lang.label("Where", "위치"),
+                                                slot.group
+                                                    .clone()
+                                                    .unwrap_or_else(|| slot.title.clone()),
+                                            ),
+                                        )
+                                        .child(style.section_row(
+                                            lang.label("Rows", "행"),
+                                            hbs_ui::painted_text(slot.row_count.to_string()),
+                                        )),
+                                )
+                            })
+,
                     ),
             )
     }
@@ -1626,11 +1645,17 @@ fn role_row(
             div()
                 .w(relative(0.26))
                 .min_w_0()
-                .child(hbs_ui::TruncatedLabel::new(
-                    ("slot-role", i),
-                    role.name.clone(),
-                    look.clone(),
-                )),
+                .flex()
+                .flex_col()
+                .child(
+                    hbs_ui::TruncatedLabel::new(("slot-role", i), role.name.clone(), look.clone())
+                        .code()
+                        .color(hbs_ui::theme::Token::SyntaxFunction),
+                )
+                .children(role.device.clone().map(|device| {
+                    hbs_ui::TruncatedLabel::new(("slot-device", i), device, look.clone())
+                        .secondary()
+                })),
         )
         .child(
             div()

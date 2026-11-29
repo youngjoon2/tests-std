@@ -93,24 +93,47 @@ pub(crate) fn axis_caption(lang: hbs_ui::UiLanguage, axis: &hbs_ui::lane::Axis) 
     caption
 }
 
+pub(crate) fn grid_ticks(axis: &hbs_ui::lane::Axis) -> std::sync::Arc<[u16]> {
+    // At wide time spans, retain a bounded set of whole-second ticks.
+    let seconds = axis.span() / 1_000_000_000;
+    let stride = seconds.div_ceil(64).max(1);
+    (1..=seconds / stride)
+        .map(|i| axis.place(i * stride * 1_000_000_000))
+        .collect()
+}
+
+pub(crate) fn grid(ticks: std::sync::Arc<[u16]>, style: UiStyle) -> impl gpui::IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            for &tick in ticks.iter() {
+                let x = bounds.left() + bounds.size.width * (f32::from(tick) / f32::from(TRACK));
+                window.paint_quad(fill(
+                    Bounds::new(
+                        point(x, bounds.top()),
+                        size(px(style.metrics.line()), bounds.size.height),
+                    ),
+                    style.theme.color(Token::BorderVariant),
+                ));
+            }
+        },
+    )
+    .absolute()
+    .size_full()
+}
 pub(crate) fn axis_ruler(axis: &hbs_ui::lane::Axis, style: UiStyle) -> AnyElement {
     let origin = axis.origin();
     let length = hbs_workspace::plan_length_text_in(
         hbs_plan::Length::Known(hbs_schema::Nanos(axis.span())),
         crate::model_language(style.language),
     );
-    // At wide time spans, retain a bounded set of whole-second ticks.
-    let seconds = axis.span() / 1_000_000_000;
-    let stride = seconds.div_ceil(64).max(1);
-    let ticks: Vec<_> = (1..=seconds / stride)
-        .map(|i| axis.place(i * stride * 1_000_000_000))
-        .collect();
+    let ticks = grid_ticks(axis);
     let ruler = canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
             let color = style.theme.color(Token::TextMuted);
             let end = bounds.left() + bounds.size.width * (f32::from(origin) / f32::from(TRACK));
-            for tick in &ticks {
+            for tick in ticks.iter() {
                 let x = bounds.left() + bounds.size.width * (f32::from(*tick) / f32::from(TRACK));
                 window.paint_quad(fill(
                     Bounds::new(point(x, bounds.top()), size(px(1.), bounds.size.height)),
@@ -244,8 +267,10 @@ fn glyph(
             let y = bounds.top();
             let color = style.theme.color(match kind {
                 MarkKind::ActionTick | MarkKind::ResourceLane => Token::SyntaxFunction,
-                MarkKind::WaitGap | MarkKind::HoldMark => Token::SyntaxNumber,
-                MarkKind::WindowBar | MarkKind::Delay => Token::SyntaxKeyword,
+                MarkKind::WaitGap => Token::Warning,
+                MarkKind::HoldMark => Token::SyntaxString,
+                MarkKind::WindowBar => Token::TextAccent,
+                MarkKind::Delay => Token::SyntaxKeyword,
                 MarkKind::AlwaysBand | MarkKind::NeverHatch => Token::SyntaxString,
             });
             let mut rect = |left: f32, top: f32, w: f32, h: f32| {
@@ -269,7 +294,12 @@ fn glyph(
                 }
             };
             match (kind, shape) {
-                (MarkKind::ActionTick, _) => rect(unit, middle - unit, 1., 2. * unit),
+                (MarkKind::ActionTick, _) => rect(
+                    unit,
+                    height * 0.19,
+                    style.metrics.line() * 3.,
+                    height * 0.62,
+                ),
                 (MarkKind::WaitGap, Some(s)) => {
                     rect(at(s.start), middle - unit / 2., 1., unit);
                     rect(at(s.end), middle - unit / 2., 1., unit);
@@ -283,7 +313,12 @@ fn glyph(
                         dashes(at(s.origin), at(s.start), middle);
                     }
                     let from = at(if s.lead { s.origin } else { s.start });
-                    rect(from, middle - unit / 2., (at(s.end) - from).max(1.), unit);
+                    rect(
+                        from,
+                        middle - unit * 1.5,
+                        (at(s.end) - from).max(1.),
+                        unit * 3.,
+                    );
                     rect(at(s.start), middle - unit, 1., 2. * unit);
                 }
                 (MarkKind::Delay, Some(s)) => {
@@ -313,7 +348,7 @@ fn glyph(
                 }
                 (MarkKind::HoldMark, Some(s)) => {
                     let (from, to) = (at(s.start), at(s.end));
-                    rect(from, middle - 1., (to - from).max(1.), 1.);
+                    rect(from, middle - unit / 2., (to - from).max(1.), unit);
                     rect(from, middle - unit, 1., unit);
                     rect(to, middle - unit, 1., unit);
                 }

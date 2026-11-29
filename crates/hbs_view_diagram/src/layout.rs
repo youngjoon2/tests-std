@@ -608,6 +608,7 @@ pub(crate) struct Visible {
     indices: Arc<HashMap<usize, usize>>,
     closed: Arc<HashSet<usize>>,
     pub total_nodes: usize,
+    pub ticks: Arc<[u16]>,
     pub origin: u16,
 }
 impl Visible {
@@ -694,6 +695,11 @@ impl Visible {
         }
         Self {
             total_nodes: layout.nodes.len(),
+            ticks: layout
+                .axis
+                .as_ref()
+                .map(crate::drawing::grid_ticks)
+                .unwrap_or_default(),
             origin: layout.axis.as_ref().map_or(0, Axis::origin),
             chain: chain.into(),
             marks: marks.into(),

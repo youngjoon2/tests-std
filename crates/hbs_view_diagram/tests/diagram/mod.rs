@@ -441,7 +441,7 @@ fn new_key_and_old_geometry_are_never_published_together(cx: &mut TestAppContext
     );
     assert!(pending.key.is_none() && pending.timeline.is_none());
     h.draw();
-    assert!(h.cx.debug_bounds("status:circle-check.svg:현재").is_some());
+    assert!(h.cx.debug_bounds("status:circle-check.svg:현재").is_none());
     let next = frame(&mut h);
     assert_eq!(
         (
