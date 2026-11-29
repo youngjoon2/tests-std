@@ -1,5 +1,37 @@
 # UIX 진행 기록
 
+## 다시 대조 3 · 통합 완료
+
+- 완료 커밋 `46e83e37e9c72f2f3189217c231cd361ceb7d9a6` (`pkg/UIX`). 작업 트리가 깨끗하다. 자체 수정 `7e2a3009` 뒤 UIX-B `4fecef7417dc5f66b321f13afeebf004ba2c18d3`을 `--no-ff` 병합 `a4b69137730deab6de4cef18a00ae17328e60393`으로 합쳤다.
+- [보통 병렬 핵심 gate](../../../g1/target/uix/fix3-integrated-core.log) PASS. 2,746개 통과, 실패·무시 0개. UIX-B 인계 시험 9개, 기본·확대 Run 배치, D37 진단 위치, 한·영 비활성 이유와 독립 조작 응답 시험을 포함한다.
+- 24장면의 두 언어·두 테마 96장과 원문·벤치 +4/−2 8장을 재촬영했다. [104장 갤러리](../../../g1/target/uix/shots/index.html) · [PNG 검증](../../../g1/target/uix/fix3-integrated-verified.log) · [설명서 후보 9장의 픽셀 대조](../../../g1/target/uix/fix3-integrated-manual.log)
+- 두 꾸러미의 문서를 정리하고 A 21·B 33·C 37·D 31행 각각의 담당과 근거, J31~J44의 처리 결과를 [최종 보고](report.md)에 적었다.
+
+## 병합 전 UIX 자체 수정 기록
+
+- UIX 자체 수정 끝. 가지 `pkg/UIX`, 마지막 커밋 `7e2a3009b006876c504e1a750112bad6beaa350e`, 작업 트리 깨끗함. 키트·셸 `71723242` → 설정·환영·탭·메뉴 `a4152724` → 대화 발화자 모델 `89ac280d` → 조립·장면·공통 문서 `7e2a3009`.
+- 이 커밋의 **보통 병렬 핵심 gate PASS**, 2,742개 통과, 실패 0, 무시 0. 작성 시험은 키보드로 항목 검색·선택, 저장 바이트와 실제 실행 기록 대조를 유지한다. 감독 한도 65초에서 한·영 두 시험 18.97초. [핵심 gate 원문](../../../g1/target/uix/fix3-own-final-core.log) · [작성 시험](../../../g1/target/uix/fix3-author-improved.log)
+- A9·A11·A15·A46·A2-N1/2/5/6/8/9/10/11·C1·C2-N1/3/10, J31~J35·J38~J44의 UIX 몫을 구현했다. …와 도구가 같은 패널 안에서 동작하는지 실제 한영 글꼴·두 배율로 확인했다. 설정 설명은 최종 한국어 기본 창 820×520에서 한 줄에 들어간다. [최종 설정 그림](../../../g1/target/uix/shots/uc13-settings-ko-dark.png) · [확대 원문](../../../g1/target/uix/shots/uc04-source-en-dark-zoom+4.png)
+- **UIX-B 기다림.** 완료 통지를 받으면 뷰 변경을 합쳐 아래 바인딩과 뷰별 단어 줄바꿈·진단 수·DUT 폼의 두 번째 줄까지 확인한다. 그때 두 꾸러미 문서와 화면별 대조표 122행(A 21, B 33, C 37, D 31), 기본 96장과 확대·축소 8장, 통합 핵심 gate 및 끝 보고를 마무리한다.
+
+### 키트와 셸 사용법 및 단계별 검증
+
+- 첫 커밋 `71723242f204dd95d28ed829bdaf828324b87887` (pkg/UIX). 다음 단계는 위 커밋 목록에 이어진다.
+- J31. 견본의 14 DIP 기준 치수는 `style.metrics.scaled_px(value)`로 환산한다. 1 DIP 경계선만 그대로 둔다. 구역 행과 표는 키트의 치수를 사용한다. 트리 구역 머리는 가시 범위에서 별도의 높이와 구역 간격을 갖는다.
+- J32/J34/J35. `hbs_ui::icons::DiagnosticKind::{Error, Warning, Unresolved, Hint}`의 icon/color/shows_zero를 양쪽에서 사용한다. 알려진 오류·경고는 0도 표시하고 풀리지 않음·정보는 양수만 표시한다. 꺾쇠는 `style.breadcrumb_separator()`로 그린다. 이름 다음에 상태가 오면 `StatusLabel::with_context(id, name, full_text)`를 쓴다. 기본 StatusLabel은 본문 맨 글, 상태 표시줄은 `.status_bar()`, 실행 머리는 `.chip()`이다.
+- J40/J41/J43/J44. 대화상자 기본 ×의 Esc는 툴팁에 있다. 선택 네모는 `style.checkbox_mark(...)`, 단축키가 오른쪽에 놓인 전폭 단추는 `Button::full_width_with_shortcut(...)`를 쓴다. 글이 있는 메뉴 트리거는 끝에 꺾쇠가 붙는다. 패널 탭은 `style.panel_tabs()` 및 `ButtonKind::PanelTab`. Inspect와 모니터 표는 `TableHeaderStyle::Readings`, 자료 표는 `Data`; 숫자 열 머리는 `.with_right_aligned_header(index)`. 실행·재생의 들어가기/나오기는 `Icon::StepInto`, `Icon::StepOut`.
+- DUT·벤치 문서에서 `DocumentTab::editor_toolbar(content, None)`은 실행 단추 없이 경로와 하위 보기 고르기를 한 줄에 둔다. 조립이 이 자리를 연결한다. UIX-B는 원문/CSV의 현재 범위와 뷰별 행을 연결한다.
+
+- 조립이 경로를 마디별로 그린다. `SourceToolbar`는 현재 테스트·step이 있을 때 경로 부모에 `Token::TextMuted`를 주면 된다(파일 이름이 상속한다). 마지막 현재 항목은 본문색, 구분자는 `style.breadcrumb_separator()`이다. 새 소스/폼 줄을 쓰는 DUT·벤치 폼은 자체 두 번째 제목·조작 줄과 겹치지 않도록 뷰가 배치한다.
+- J33 장치 이름·드라이버는 `BenchDeclaration.devices`, 역할은 `wiring/dut_wiring`, 실제 선언 타입은 `RegistryReady::bench_drivers()`의 드라이버별 `implements`다. UIX-B의 BenchPanel 레지스트리 바인딩을 최종 조립에서 연결한다. J34의 파일 종류 이유는 `hbs_workspace/src/analysis.rs`의 영문 원천도 반영한다.
+- J38은 모델이 ACP 발화의 말머리에 승인한 시점의 이름을 담는다. 뷰는 `row.caption`을 사용한다. D24의 정상 다중 프로필 시뮬레이션은 `RunsSnapshot.series`를 쓴다. UC07은 디버그 계약상 파일 하나와 프로필 하나다(`Launch::confirm`, `hbs_view_run.md` 실행 설정). 그 장면에 둘째 프로필이나 1 / 2를 넣을 수 없다. 두 프로필의 정상 실행은 별도 조립 시험에서 검증한다.
+
+- 설정·환영과 탭·메뉴 후속 커밋 `a4152724d3d1d975ad111cf8b5e1465110a20cd8`. 설정·환영 치수는 UI 12·14·18·24에서 검사한다. J39 표·검색·상태 설명을 같은 표시 이름으로 고쳤다. 메뉴를 포인터로 열면 첫 비활성 행의 이유부터 보이고, 키보드는 활성 행을 드러낸다. 저장된 문서 탭에서 ×까지 빈 폭을 줄였으며 오른끝 클릭과 저장 안 됨 점은 유지한다.
+- 원문·벤치 × 영어·한국어 × 확대·축소 8장을 각각 1400×860으로 중간 촬영했다. 18/19, 12/13은 저장된 설정과 그린 프레임에서 확인했다. 이 중간 촬영에서 확대 머리 영역 넘침을 찾아 아래에서 고쳤다.
+
+- J38 모델 커밋 `89ac280d59cc955bacb8da2d0cfaec3a37e238a2`. 실제 턴에서 넘어온 제공자 이름을 응답 발행 때 저장한다. 두 언어의 사람 말머리는 `You` / `나`이고, 제공자 모름·생각·권한·도구 사건을 각각 시험한다.
+- 확대 머리를 수정한 뒤 중간 그림 22장(원문·벤치의 확대/축소 8장 포함)을 다시 찍었다. [촬영 로그](../../../g1/target/uix/fix3-visual-check.log). 하단 머리와 …가 오른쪽 영역 경계에 맞고, 12·18의 실제 경계, 상태 전체 폭, 양끝 스크롤, 메뉴 클릭 [회귀 시험](../../../g1/target/uix/fix3-zoom-header2.log)이 통과했다. [DUT·한영 헤더·실제 복수 프로필 조립 시험](../../../g1/target/uix/fix3-app-cases.log)도 통과했다.
+
 ## 소유자 리뷰 마무리 완료
 
 - UIX-B 끝 `9e61006e`를 `891d6d09`에서 합쳤다. 최종 커밋 `f3ccf398e38606d93f81f42dda9feaa55ab43d5d`, 가지 `pkg/UIX`, 작업 트리 깨끗함.
