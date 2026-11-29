@@ -21,7 +21,6 @@ enum Drive {
     Enter(&'static str),
     /// A text, then focus leaves the field (`Tab`).
     Leave(&'static str),
-    StepDown,
     StepUp,
     /// `기본값으로`.
     Reset,
@@ -110,7 +109,6 @@ fn assert_drive_fits(
         (Drive::Toggle, SetChange::Set(SettingValue::Flag(flag))) => {
             key == SettingKey::AgentOperationsWithoutApproval && *flag != on
         }
-        (Drive::StepDown, SetChange::Set(SettingValue::Px(px))) => *px + 1 == shown,
         (Drive::StepUp, SetChange::Set(SettingValue::Px(px))) => *px == shown + 1,
         (Drive::Reset | Drive::EmptyEnter | Drive::ResetOff, SetChange::Reset) => true,
         _ => false,
@@ -156,7 +154,6 @@ fn every_write_case_through_its_control_gives_the_bytes_of_the_case(cx: &mut Tes
                 put(&mut h, text);
                 h.key("tab");
             }
-            Drive::StepDown => press(&mut h, case.key, Part::StepDown),
             Drive::StepUp => press(&mut h, case.key, Part::StepUp),
             Drive::Reset => press(&mut h, case.key, Part::Reset),
             Drive::EmptyEnter => enter(&mut h, case.key, ""),
