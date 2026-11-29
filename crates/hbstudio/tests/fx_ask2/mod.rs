@@ -207,7 +207,7 @@ async fn a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers(
         h.settle();
         walked.push(replay_place(&h).unwrap_or_else(|| panic!("no replay")));
     }
-    let line = |n: u32| format!("계획 재생 · 계획 · answered.hbt · 줄 {n}");
+    let line = |n: u32| format!("계획 재생 · 계획 · answered.hbt · {n}줄");
     assert_eq!(walked, [line(6), line(7), line(8), line(9), line(10)]);
     editor::press(&mut h, "shift-f5");
     h.settle();
@@ -232,12 +232,12 @@ async fn a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers(
         if token == 1 {
             assert_eq!(frame.heading.as_ref(), "사람의 답을 기다림 · 질문");
             assert_eq!(frame.text.as_ref(), "Is the LED green?");
-            assert_eq!(frame.place.as_ref(), "answered.hbt · 줄 8");
+            assert_eq!(frame.place.as_ref(), "answered.hbt · 8줄");
             assert_eq!(frame.remaining.as_ref(), "남은 시간 약 60초 · 엔진 시계");
         }
         if token == 2 {
             assert_eq!(frame.heading.as_ref(), "사람의 답을 기다림 · 지시");
-            assert_eq!(frame.place.as_ref(), "answered.hbt · 줄 9");
+            assert_eq!(frame.place.as_ref(), "answered.hbt · 9줄");
         }
         // The button the person presses says the answer in the window's language.
         assert!(

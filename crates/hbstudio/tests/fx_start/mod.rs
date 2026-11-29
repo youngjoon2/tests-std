@@ -432,15 +432,15 @@ async fn two_profiles_are_two_runs_and_the_worst_stands_first(cx: &mut TestAppCo
         .as_ref()
         .expect("Run panel while the first profile was running")
         .clone();
-    assert!(
+    assert_eq!(
         rows.iter()
-            .any(|(text, _)| text.as_ref() == "ecu_a.dut.toml · 실행 중"),
-        "{rows:?}"
-    );
-    assert!(
-        rows.iter()
-            .any(|(text, _)| text.as_ref() == "ecu_b.dut.toml · 아직 실행하지 않음"),
-        "{rows:?}"
+            .map(|(text, _)| text.as_ref())
+            .collect::<Vec<_>>(),
+        [
+            "DUT 프로필별 실행 · 0 / 2",
+            "ecu_a.dut.toml · 실행 중",
+            "ecu_b.dut.toml · 아직 실행하지 않음",
+        ]
     );
     assert_ne!(ended[0].folder, ended[1].folder);
     for (run, (profile, out)) in ended.iter().zip([(ECU_A, "cli-a"), (ECU_B, "cli-b")]) {
@@ -480,11 +480,13 @@ async fn two_profiles_are_two_runs_and_the_worst_stands_first(cx: &mut TestAppCo
             .collect()
     });
     assert_eq!(
-        lines.first().map(String::as_str),
-        Some("DUT 프로필별 실행 · 2 / 2")
+        lines,
+        [
+            "DUT 프로필별 실행 · 2 / 2",
+            "ecu_b.dut.toml · 끝남 · 시뮬레이션 실행 · 판정 · 실패 1",
+            "ecu_a.dut.toml · 끝남 · 시뮬레이션 실행 · 판정 · 통과 1",
+        ]
     );
-    assert!(lines[1].starts_with("ecu_b.dut.toml · "), "{lines:?}");
-    assert!(lines[2].starts_with("ecu_a.dut.toml · "), "{lines:?}");
     let shell = h.read(|a, _| a.shell().unwrap());
     let mut window = h.main_window();
     window
@@ -495,16 +497,37 @@ async fn two_profiles_are_two_runs_and_the_worst_stands_first(cx: &mut TestAppCo
         })
         .unwrap();
     window.draw();
-    for line in &lines {
-        let selector = Box::leak(hbs_ui::text_selector(line).into_boxed_str());
+    let mut bounds = |selector: &'static str| {
+        window
+            .cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("missing series cell: {selector}"))
+    };
+    let count = bounds("section-hint-2 / 2");
+    let mut previous_y = count.center().y;
+    for (name, verdict) in [
+        (
+            "text:ecu_b.dut.toml",
+            "text:끝남 · 시뮬레이션 실행 · 판정 · 실패 1",
+        ),
+        (
+            "text:ecu_a.dut.toml",
+            "text:끝남 · 시뮬레이션 실행 · 판정 · 통과 1",
+        ),
+    ] {
+        let key = bounds(name);
+        let value = bounds(verdict);
+        assert!(key.center().y > previous_y, "{key:?} after {previous_y:?}");
+        assert!(key.right() <= value.left(), "{key:?}, {value:?}");
         assert!(
-            window.cx.debug_bounds(selector).is_some(),
-            "missing series row: {line}"
+            value.top() <= key.center().y && key.center().y <= value.bottom(),
+            "{key:?}, {value:?}"
         );
+        previous_y = key.center().y;
     }
     drop(window);
     // `fix.md` F2: a run of one profile after the series is no run of it; the series' lines
-    // and the series go (no `DUT 프로필별 실행 · 2 / 2` under it, no line without a profile).
+    // and its two-profile count go with it.
     let doc = editor::document_at(&h, &scratch.project_path(PAIR_A));
     editor::focus_view(&mut h, doc);
     let view = settings(&mut h);

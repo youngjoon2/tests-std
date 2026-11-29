@@ -214,14 +214,12 @@ async fn the_halt_shows_what_the_test_holds_its_watch_and_the_runs_values(cx: &m
     let lines = texts(&rows);
     let file = "boot.hbt";
     for expected in [
-        format!("잡고 있는 자원 · main · 상태 쌍 output · 놓는 동작 off · 테스트 · {file} · 줄 9"),
-        format!("잡고 있는 자원 · 핸들 log · uart.capture · 테스트 · {file} · 줄 10"),
-        format!(
-            "잡고 있는 자원 · ign · 상태 쌍 contact · 놓는 동작 open · 테스트 · {file} · 줄 11"
-        ),
+        format!("잡고 있는 자원 · main · 상태 쌍 output · 놓는 동작 off · 테스트 · {file} · 9줄"),
+        format!("잡고 있는 자원 · 핸들 log · uart.capture · 테스트 · {file} · 10줄"),
+        format!("잡고 있는 자원 · ign · 상태 쌍 contact · 놓는 동작 open · 테스트 · {file} · 11줄"),
         "타깃 상태 · 쓸 수 없음(이 실행에 디버거 역할 없음)".to_owned(),
         format!(
-            "준비된 관측자 · watch never · uart.line · {file} · 줄 6 · 판정 구간 시작 0 ns · 가상 시계"
+            "준비된 관측자 · watch never · uart.line · {file} · 6줄 · 판정 구간 시작 0 ns · 가상 시계"
         ),
     ] {
         assert!(lines.contains(&expected), "{expected}\n{lines:#?}");

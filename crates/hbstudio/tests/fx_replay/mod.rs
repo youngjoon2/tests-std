@@ -244,10 +244,7 @@ fn the_debug_keys_walk_a_plan_replay_of_the_test_file_by_the_replay_table(cx: &m
     press(&mut h, "f10");
     assert_eq!(place(&h), Some(("boot.hbt".into(), 8)));
     let frame = replay(&h).unwrap_or_else(|| panic!("no replay"));
-    assert_eq!(
-        frame.position.as_ref(),
-        "계획 재생 · 계획 · boot.hbt · 줄 8"
-    );
+    assert_eq!(frame.position.as_ref(), "계획 재생 · 계획 · boot.hbt · 8줄");
     assert_eq!(frame.clock.as_ref(), "계획 시간 · 상대 시계");
     assert!(!frame.stale);
     assert_eq!(source_mark(&h, boot), (Some(8), Some("계획 · 8줄".into())));
@@ -412,7 +409,7 @@ fn an_edit_makes_the_replay_stale_and_its_steps_are_refused_with_the_reason(
     let frame = replay(&h).unwrap_or_else(|| panic!("no replay"));
     assert_eq!(
         frame.position.as_ref(),
-        "Plan replay · Plan · boot.hbt · Line 9"
+        "Plan replay · Plan · boot.hbt · line 9"
     );
     assert_eq!(frame.clock.as_ref(), "Plan time · Relative clock");
     assert_eq!(
@@ -433,7 +430,7 @@ fn an_edit_makes_the_replay_stale_and_its_steps_are_refused_with_the_reason(
     assert!(frame.stale);
     assert_eq!(
         frame.position.as_ref(),
-        "Plan replay · Plan · Stale · boot.hbt · Line 9"
+        "Plan replay · Plan · Stale · boot.hbt · line 9"
     );
     assert_eq!(source_mark(&h, boot), (None, Some("Plan · Stale".into())));
     assert_eq!(

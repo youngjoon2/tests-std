@@ -154,11 +154,11 @@ fn the_list_and_the_gutter_show_and_change_the_same_breakpoints(cx: &mut TestApp
     assert_eq!(
         places(&h),
         [
-            "tests/boot.hbt · 줄 9",
-            "tests/boot.hbt · 줄 14",
-            "tests/boot.hbt · 줄 21",
-            "tests/pair_a.hbt · 줄 5",
-            "commands/power.hbt · 줄 7",
+            "tests/boot.hbt · 9줄",
+            "tests/boot.hbt · 14줄",
+            "tests/boot.hbt · 21줄",
+            "tests/pair_a.hbt · 5줄",
+            "commands/power.hbt · 7줄",
         ]
     );
     let shown = rows(&h);
@@ -198,17 +198,17 @@ fn the_list_and_the_gutter_show_and_change_the_same_breakpoints(cx: &mut TestApp
     assert_eq!(
         places(&h),
         [
-            "tests/boot.hbt · 줄 9",
-            "tests/boot.hbt · 줄 21",
-            "tests/pair_a.hbt · 줄 5",
-            "commands/power.hbt · 줄 7",
+            "tests/boot.hbt · 9줄",
+            "tests/boot.hbt · 21줄",
+            "tests/pair_a.hbt · 5줄",
+            "commands/power.hbt · 7줄",
         ]
     );
     assert_eq!(gutter(&mut h, &scratch, hand::TEST_PATH, 13), None);
     // F9 in the gutter's editor adds a row.
     f9(&mut h, &scratch, PAIR, 13);
     h.main_window().draw();
-    assert_eq!(places(&h)[3], "tests/pair_a.hbt · 줄 13");
+    assert_eq!(places(&h)[3], "tests/pair_a.hbt · 13줄");
     assert_eq!(rows(&h)[3].mark, GutterMark::Breakpoint);
     // `enter` on that row: its file in the source, the caret on its line, the focus there.
     editor::run_title(&mut h, "중단점: 목록 보기");
@@ -242,7 +242,7 @@ fn the_list_and_the_gutter_show_and_change_the_same_breakpoints(cx: &mut TestApp
     // The palette's remove: the selected row (boot.hbt line 9).
     editor::run_title(&mut h, "중단점: 고른 중단점 지우기");
     h.settle();
-    assert_eq!(places(&h)[0], "tests/boot.hbt · 줄 21");
+    assert_eq!(places(&h)[0], "tests/boot.hbt · 21줄");
     assert_eq!(gutter(&mut h, &scratch, hand::TEST_PATH, 8), None);
     // Remove all asks in the shell; `escape` removes nothing.
     let shell = editor::shell(&h);

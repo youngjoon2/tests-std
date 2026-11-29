@@ -99,7 +99,7 @@ async fn paused(
 /// The list row of power.hbt line 7: where it stands and its state's words.
 fn group_row(rows: &[BreakpointListRow]) -> Option<(BreakpointTarget, Option<String>)> {
     rows.iter()
-        .find(|r| r.place.as_ref() == "commands/power.hbt · 줄 7")
+        .find(|r| r.place.as_ref() == "commands/power.hbt · 7줄")
         .map(|r| {
             (
                 r.target.clone(),
@@ -162,9 +162,9 @@ async fn a_breakpoint_removed_in_the_list_is_gone_from_the_run(cx: &mut TestAppC
     assert_eq!(
         places(&h),
         [
-            "tests/boot.hbt · 줄 6",
-            "commands/power.hbt · 줄 7",
-            "commands/power.hbt · 줄 8",
+            "tests/boot.hbt · 6줄",
+            "commands/power.hbt · 7줄",
+            "commands/power.hbt · 8줄",
         ]
     );
     assert!(rows(&h).iter().all(|r| r.target == BreakpointTarget::Here));
@@ -192,7 +192,7 @@ async fn a_breakpoint_removed_in_the_list_is_gone_from_the_run(cx: &mut TestAppC
     // After the engine's answer, the run's answer again, the same in the gutter.
     assert_eq!(
         places(&h),
-        ["tests/boot.hbt · 줄 6", "commands/power.hbt · 줄 7"]
+        ["tests/boot.hbt · 6줄", "commands/power.hbt · 7줄"]
     );
     assert_eq!(group_row(&rows(&h)), Some((BreakpointTarget::Here, None)));
     assert_eq!(
@@ -319,7 +319,7 @@ async fn a_breakpoint_removed_in_the_list_awaits_the_engines_answer(cx: &mut Tes
     );
     assert_eq!(
         places(&h),
-        ["tests/boot.hbt · 줄 6", "commands/power.hbt · 줄 7"]
+        ["tests/boot.hbt · 6줄", "commands/power.hbt · 7줄"]
     );
     assert_eq!(
         gutter(&mut h, &scratch, GROUP, 6),
