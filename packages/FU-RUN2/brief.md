@@ -36,3 +36,7 @@ FU-RUN 보고의 길 (a)를 고른다: 조립이 모니터에 주는 레지스�
 ## 보고
 
 `D:\hbstudio-wt\coord\packages\FU-RUN2\report.md`
+
+## 추가 (띄운 뒤에 더함, 주도 세션)
+
+꾸러미 FU-TOOL이 gate에 Markdown 링크 단계 `links`를 들였다(main에 병합). 그 단계가 이 꾸러미 범위의 `docs/interfaces/hbs_view_bench.md` 69행에서 GitHub이 링크로 그리는 깨진 링크 셋을 찾았다: 대괄호 낱말 바로 뒤의 괄호가 목적지로 읽혀 `` [..](`bench-page-discover`) `` 같은 꼴이 링크가 된다(`bench-page-discover`, `bench-page-identify`, `bench-page-connect`). 그 셋이 링크로 그려지지 않게 고친다(대괄호 이스케이프 `\[`나 괄호 앞의 다른 글 같은 것. 보이는 글은 그대로). 인수 점검의 핵심 gate는 main의 gate(그 단계 포함)로 돈다. 이 파일을 고치면 그 단계가 이 파일의 모든 링크를 본다.
