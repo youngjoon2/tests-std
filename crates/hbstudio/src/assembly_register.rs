@@ -356,6 +356,7 @@ pub(super) fn registry(
         navigator: models.navigator.clone(),
     };
     let explorer_parts = Rc::clone(parts);
+    let explorer_context = models.context().clone();
     registry.add_panel(
         Panel::localized(
             EXPLORER_PANEL,
@@ -365,6 +366,7 @@ pub(super) fn registry(
             move |window, cx| {
                 let appearance = explorer_parts.appearance(window, cx);
                 let view = create_explorer(explorer_services, appearance, 0, window, cx);
+                view.update(cx, |view, cx| view.bind_context(&explorer_context, cx));
                 *explorer_parts.explorer.borrow_mut() = Some(view.clone());
                 view
             },

@@ -11,7 +11,7 @@ use hbstudio::{
     fixtures::part1::expected_explorer_after_open,
 };
 
-use super::{explorer, launch, notices, open_project, shell, titles};
+use super::{explorer, launch, notices, open_project, shell, show_project_folders, titles};
 use crate::support::{AppHarness, ScratchApp, WindowDriver};
 
 /// Runs the command `id` as the palette does.
@@ -29,6 +29,7 @@ fn the_folder_window_opens_the_chosen_folder_and_no_choice_does_nothing(cx: &mut
     let scratch = ScratchApp::new("hbstudio-start-folder-window");
     scratch.write_project();
     let mut h = launch(cx, &scratch);
+    show_project_folders(&mut h);
     let mut main = h.main_window();
     main.draw();
     run(&h, &mut main, COMMAND_OPEN_FOLDER);

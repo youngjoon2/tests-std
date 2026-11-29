@@ -7,10 +7,10 @@ use hbs_workspace::{LINE_MAX_BYTES, NavTarget};
 use hbstudio::{NoticeLevel, fixtures::part1::expected_explorer_after_open};
 
 use super::{
-    active_title, document_at, explorer, launch, notices, open, open_project, tabs, titles,
-    view_focused, view_frame,
+    active_title, document_at, explorer, launch, notices, open, open_project, shell,
+    show_project_folders, tabs, titles, type_query, view_focused, view_frame,
 };
-use crate::support::ScratchApp;
+use crate::support::{AppHarness, ScratchApp};
 
 /// Catches an explorer that is not given the project, a file row whose `enter` opens no tab,
 /// a tab with another title or tooltip than the file's, a view that shows other text, does
@@ -20,6 +20,7 @@ fn enter_on_a_file_row_opens_its_tab_and_the_view_shows_its_first_lines(cx: &mut
     let scratch = ScratchApp::new("hbstudio-start-enter");
     let mut h = launch(cx, &scratch);
     open_project(&mut h, &scratch);
+    show_project_folders(&mut h);
     let mut main = h.main_window();
     main.draw();
     assert_eq!(*explorer(&h).rows, *expected_explorer_after_open());
@@ -43,6 +44,80 @@ fn enter_on_a_file_row_opens_its_tab_and_the_view_shows_its_first_lines(cx: &mut
     assert!(view_focused(&mut h, &mut main, id));
     let info = tabs(&h).remove(0);
     assert_eq!(info.title, "README.md");
+    drop(main);
+    drop(h);
+    scratch.finish();
+}
+
+/// The explorer reads the profile already chosen when its panel opens, then moves the
+/// badge when the workspace picker chooses another file.
+#[gpui::test]
+fn the_explorer_marks_the_initial_dut_and_follows_the_workspace_picker(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("studio-explorer-dut-context");
+    let first = scratch.project_path("alpha.dut.toml");
+    let second = scratch.project_path("beta.dut.toml");
+    scratch.write(&first, b"schema=1\nname='alpha'\n");
+    scratch.write(&second, b"schema=1\nname='beta'\n");
+
+    std::fs::create_dir_all(scratch.product_place()).unwrap();
+    let mut h = AppHarness::start(cx, scratch.inputs_with_packs()).unwrap();
+    assert!(h.read(|assembly, _| assembly.explorer()).is_none());
+    h.update(|assembly, cx| {
+        assembly.models().context().update(cx, |context, cx| {
+            context.set(Some(first.as_path().into()), None, None, cx);
+        });
+    });
+    h.settle();
+    h.update(|assembly, cx| assembly.open_folder(scratch.project_root(), cx))
+        .unwrap();
+    h.settle();
+
+    let mut main = h.main_window();
+    let tree = h.read(|assembly, cx| assembly.explorer().unwrap().focus_handle(cx));
+    main.focus(&tree);
+    main.key("end");
+    main.key("right");
+    let profile_badges = |h: &AppHarness| {
+        explorer(h)
+            .tree
+            .unwrap()
+            .rows
+            .into_iter()
+            .filter(|row| row.depth == 1)
+            .map(|row| {
+                (
+                    row.label.unwrap().to_string(),
+                    row.detail.as_deref() == Some("Selected"),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        profile_badges(&h),
+        [
+            ("alpha.dut.toml".to_owned(), true),
+            ("beta.dut.toml".to_owned(), false)
+        ]
+    );
+
+    let shell = shell(&h);
+    main.update(|window, cx| {
+        shell.update(cx, |shell, cx| {
+            shell.run_command(hbstudio::COMMAND_PICK_DUT, window, cx)
+        })
+    })
+    .unwrap();
+    main.draw();
+    let picker = main.update(|_, cx| shell.read(cx).finder().unwrap());
+    type_query(&mut main, &picker, "beta.dut.toml");
+    main.key("enter");
+    assert_eq!(
+        profile_badges(&h),
+        [
+            ("alpha.dut.toml".to_owned(), false),
+            ("beta.dut.toml".to_owned(), true)
+        ]
+    );
     drop(main);
     drop(h);
     scratch.finish();

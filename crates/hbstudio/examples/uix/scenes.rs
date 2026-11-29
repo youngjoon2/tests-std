@@ -99,7 +99,12 @@ impl Scene {
                         }
                         s.set_preferred(Region::Right, PreferredSize::WidthRem(29.), w, cx)
                     }
-                    Self::Packs | Self::CsvTable | Self::CsvRefused | Self::DutForm => {
+                    Self::Steps
+                    | Self::Diagram
+                    | Self::Packs
+                    | Self::CsvTable
+                    | Self::CsvRefused
+                    | Self::DutForm => {
                         for side in [
                             Region::Left,
                             Region::Bottom,

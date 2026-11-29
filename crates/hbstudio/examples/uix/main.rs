@@ -1,7 +1,9 @@
 //! Capture the assembled Studio window. capture.ps1 prepares all disk inputs beneath target/uix.
+mod pack_selection;
 #[cfg(windows)]
 mod placement;
 mod scenes;
+mod selection;
 #[path = "../../tests/uix/simulation.rs"]
 mod simulation;
 
@@ -112,7 +114,12 @@ impl Capture {
         })
     }
 
-    async fn capture(self, app: Entity<Assembly>, cx: &mut AsyncApp) -> Result<()> {
+    async fn capture(
+        self,
+        app: Entity<Assembly>,
+        pack_lists: Option<pack_selection::PackLists>,
+        cx: &mut AsyncApp,
+    ) -> Result<()> {
         let project = self.project.as_path();
         let main = wait_for("main window and settings", cx, |cx| {
             let root = app.read(cx);
@@ -244,37 +251,13 @@ impl Capture {
             placement::outside_pointer_area(window, cx)?;
         }
         if self.scene == Scene::Steps {
-            let (steps, call) = wait_for("current step projection", cx, |cx| {
-                let a = app.read(cx);
-                let steps = a.steps_view(&shell.read(cx).active_tab()?)?;
-                let frame = steps.read(cx).frame(cx);
-                if frame.state != hbs_workspace::DerivedState::Current || frame.cards.is_empty() {
-                    return None;
-                }
-                let docs = a.models().documents().read(cx);
-                let doc = docs.snapshot(steps.read(cx).document())?;
-                let call = doc.text.lines().iter().find(|line| {
-                    doc.text.as_str()[line.content.start..line.content.end]
-                        .trim_start()
-                        .starts_with("call power_up ")
-                })?;
-                Some((steps, call.id))
-            })
-            .await?;
-            main.update(cx, |_, w, cx| {
-                steps.update(cx, |v, cx| v.set_folded(call, true, w, cx))
-            })
-            .map_err(|e| e.to_string())?
-            .map_err(|e| format!("Folding imported steps: {e:?}"))?;
-            wait_for("folded power_up call", cx, |cx| {
-                steps
-                    .read(cx)
-                    .frame(cx)
-                    .folded
-                    .contains(&call)
-                    .then_some(())
-            })
-            .await?;
+            selection::steps(&app, window, cx).await?;
+        }
+        if self.scene == Scene::Diagram {
+            selection::diagram(&app, window, cx).await?;
+        }
+        if let Some(lists) = pack_lists {
+            lists.select(&app, window, project, cx).await?;
         }
         if self.scene == Scene::Conversation {
             let review = app
@@ -373,6 +356,8 @@ fn main() -> std::process::ExitCode {
     let write = outcome.clone();
     gpui_platform::application().run(move |cx| {
         cx.set_global(hbstudio::BackgroundScene);
+        let pack_lists =
+            (capture.scene == Scene::Packs).then(|| pack_selection::PackLists::observe(cx));
         match Assembly::start(capture.inputs.clone(), cx) {
             Ok(app) => {
                 cx.subscribe(&app, {
@@ -386,7 +371,7 @@ fn main() -> std::process::ExitCode {
                 })
                 .detach();
                 cx.spawn(async move |cx| {
-                    *write.borrow_mut() = capture.capture(app, cx).await;
+                    *write.borrow_mut() = capture.capture(app, pack_lists, cx).await;
                     cx.update(|cx| cx.quit());
                 })
                 .detach();
