@@ -186,7 +186,39 @@ pub enum OptionalToken {
     EditorDebuggerActiveLineBackground,
 }
 
+pub(crate) struct ControlColors {
+    pub face: Hsla,
+    pub hover: Hsla,
+    pub primary: Hsla,
+    pub primary_hover: Hsla,
+    pub on_primary: Hsla,
+    pub shade: Hsla,
+    pub shadow: Hsla,
+    pub light: Hsla,
+    pub highlight: Hsla,
+    pub gradient: Hsla,
+    pub float_far: Hsla,
+    pub float_near: Hsla,
+}
+
 impl Theme {
+    pub(crate) fn control_colors(self) -> ControlColors {
+        let pair = |dark, light| Hsla::from(rgba(if self == Theme::Dark { dark } else { light }));
+        ControlColors {
+            face: pair(0x2e343eff, 0xf6f6f7ff),
+            hover: pair(0x363c46ff, 0xffffffff),
+            primary: pair(0x3f5f94ff, 0x5c78e2ff),
+            primary_hover: pair(0x4a6ca5ff, 0x6b86eaff),
+            on_primary: pair(0xf2f5faff, 0xffffffff),
+            shade: pair(0x000000ff, 0x14161eff),
+            shadow: pair(0x00000052, 0x14161e24),
+            light: pair(0xffffff1a, 0xfffffff2),
+            highlight: pair(0xffffff0f, 0xffffffd9),
+            gradient: pair(0xffffff0b, 0xffffffb3),
+            float_far: pair(0x00000080, 0x14161e2e),
+            float_near: pair(0x00000059, 0x14161e1a),
+        }
+    }
     pub fn resolve(mode: ThemeMode, appearance: WindowAppearance) -> Self {
         match mode {
             ThemeMode::Light => Self::Light,

@@ -270,7 +270,7 @@ impl Menu {
                     .when(active, |row| {
                         row.debug_selector(|| "menu-active-row".into())
                     })
-                    .h(px(metrics.row_height()))
+                    .h(px(metrics.tree_row_height()))
                     .w_full()
                     .min_w_0()
                     .flex()
@@ -337,7 +337,7 @@ impl Render for Menu {
             // The first paint measures the trigger and schedules one corrected frame.
             (f32::from(viewport.height) - metrics.button_height() - metrics.space() * 2.).max(0.)
         };
-        let list_height = (metrics.row_height()
+        let list_height = (metrics.tree_row_height()
             * self.entries.len().clamp(1, VISIBLE_MENU_ROWS) as f32)
             .min((available_height - metrics.line() * 2.).max(0.));
         let popup_size = gpui::size(px(popup_width), px(list_height));
@@ -399,7 +399,8 @@ impl Render for Menu {
             )
             .child(trigger);
         if self.open {
-            let mut popup = div()
+            let mut popup = style
+                .floating(div())
                 .id("menu-popup")
                 .debug_selector(|| "menu-popup".into())
                 .occlude()
@@ -696,7 +697,7 @@ mod tests {
         assert_eq!(cx.update(|window, cx| window.simulate_next_frame(cx)), 0);
         let active = cx.debug_bounds("menu-active-row").unwrap();
         let popup = cx.debug_bounds("menu-popup").unwrap();
-        assert_eq!(active.size.height, px(48.));
+        assert_eq!(active.size.height, px(39.));
         assert!(
             active.top() >= popup.top() && active.bottom() <= popup.bottom(),
             "{active:?}; {popup:?}"
@@ -717,7 +718,7 @@ mod tests {
             popup.top() >= trigger.bottom() && popup.bottom() <= px(200.),
             "{popup:?}; {trigger:?}"
         );
-        assert_eq!(active.size.height, px(48.));
+        assert_eq!(active.size.height, px(39.));
         assert!(
             active.top() >= popup.top() && active.bottom() <= popup.bottom(),
             "{active:?}; {popup:?}"

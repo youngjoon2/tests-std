@@ -2,6 +2,10 @@
 
 mod appearance;
 mod button;
+mod fonts;
+mod surface;
+pub use fonts::install_fonts;
+pub use surface::{ButtonDepth, ButtonKind};
 pub mod combobox;
 pub mod debug_display;
 pub mod editor;

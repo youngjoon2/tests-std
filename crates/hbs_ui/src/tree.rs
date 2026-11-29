@@ -774,7 +774,7 @@ impl Tree {
                 .id(index)
                 .relative()
                 .w_full()
-                .h(px(metrics.row_height()))
+                .h(px(metrics.tree_row_height()))
                 .overflow_hidden()
                 .flex()
                 .items_center()

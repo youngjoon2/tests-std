@@ -313,8 +313,15 @@ impl Render for Modal {
         for (index, choice) in self.spec().choices.iter().enumerate() {
             let marked = focused && index == self.current;
             let painted = self.frame.clone();
+            let kind = if index == self.spec().initial && index != self.spec().cancel {
+                crate::ButtonKind::Primary
+            } else {
+                crate::ButtonKind::Text
+            };
+            use crate::surface::Press;
             answers = answers.child(
-                div()
+                style
+                    .control(div(), kind, false, false, Press::Rest)
                     .id(("modal-choice", index))
                     .debug_selector(move || format!("modal-choice-{index}"))
                     .relative()
@@ -324,16 +331,16 @@ impl Render for Modal {
                     .flex_shrink_0()
                     .h(px(metrics.button_height()))
                     .px(px(metrics.padding()))
-                    .border(px(metrics.line()))
-                    .border_color(theme.color(if marked {
-                        Token::BorderFocused
-                    } else {
-                        Token::BorderTransparent
-                    }))
-                    .bg(theme.color(Token::ElementBackground))
+                    .when(marked, |el| {
+                        el.border_1()
+                            .border_color(theme.color(Token::BorderFocused))
+                    })
+                    .when(kind == crate::ButtonKind::Primary, |el| {
+                        el.text_color(theme.control_colors().on_primary)
+                    })
                     .cursor_pointer()
-                    .hover(move |answer| answer.bg(theme.color(Token::ElementHover)))
-                    .active(move |answer| answer.bg(theme.color(Token::ElementActive)))
+                    .hover(move |answer| style.control(answer, kind, false, false, Press::Hover))
+                    .active(move |answer| style.control(answer, kind, false, false, Press::Down))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, window, cx| {
@@ -437,7 +444,8 @@ pub fn overlay_layer(
         .items_center()
         .pt(px(metrics.button_height()))
         .child(
-            div()
+            style
+                .floating(div())
                 .debug_selector(|| "overlay-box".into())
                 .max_w_full()
                 .bg(theme.color(Token::ElevatedSurfaceBackground))

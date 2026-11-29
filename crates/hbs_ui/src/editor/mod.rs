@@ -31,7 +31,7 @@ use crate::{
     focus_handle,
     input_buffer::InputBuffer,
     input_focus::{self, AfterComposition, CompositionInput},
-    metrics::FONT_FAMILY,
+    metrics::CODE_FONT_FAMILY,
     scrollbar::{ScrollAxis, Scrollbar},
     theme::Token,
 };
@@ -2178,7 +2178,7 @@ impl DocumentEditor {
                     font_size,
                     &[TextRun {
                         len: text.len(),
-                        font: font(FONT_FAMILY),
+                        font: font(CODE_FONT_FAMILY),
                         color: style.theme.color(Token::EditorForeground),
                         ..Default::default()
                     }],

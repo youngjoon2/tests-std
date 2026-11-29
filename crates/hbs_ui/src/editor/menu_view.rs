@@ -83,7 +83,8 @@ pub(super) fn menu(
     .top_0()
     .left_0()
     .size_0();
-    let list = div()
+    let list = style
+        .floating(div())
         .id("editor-menu")
         .debug_selector(|| "editor-menu".to_owned())
         .occlude()
@@ -110,7 +111,8 @@ pub(super) fn menu(
             .h(list_height),
         );
     let help = help.map(|text| {
-        div()
+        style
+            .floating(div())
             .id("editor-menu-help")
             .debug_selector(|| "editor-menu-help".to_owned())
             .occlude()

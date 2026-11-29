@@ -949,6 +949,12 @@ fn main() -> ExitCode {
     let failed = Rc::new(Cell::new(false));
     let failure = failed.clone();
     gpui_platform::application().run(move |cx| {
+        if let Err(error) = hbs_ui::install_fonts(cx) {
+            eprintln!("gallery: {error}");
+            failure.set(true);
+            cx.quit();
+            return;
+        }
         bind_gallery_keys(cx);
         if let Err(error) = install_text_input_keymap(cx) {
             eprintln!("gallery: {error}");
