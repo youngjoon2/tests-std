@@ -49,3 +49,7 @@ FU-RUN 보고의 길 (a)를 고른다: 조립이 모니터에 주는 레지스�
 - `role_type` → `Registry::lookup` → 그룹 → `reading_verification`을 station의 함수 하나로 두고, 모니터의 `reading_levels`와 실행 패널이 그것을 쓴다. 조립은 모니터에 주는 레지스트리를 실행 패널에도 준다(수용 기준 2·3). 길 V와 P는 쓰지 않는다.
 - worktree의 가지에 main `80c44b1`을 합쳤다(커밋 `c966901`. gate 정책이 바뀌었다: Markdown 링크 단계 `links`, `hbs_rpc` 시험 하나, 앱 실행 폴더의 배치 검사). `scope.txt`의 `base`를 그 main으로 옮겼다. 이 위에 커밋을 더한다.
 - 보고는 `report.md`에 새로 쓴다(첫 보고는 `report-r1.md`로 옮겼다). "변경 요약"의 맨 앞에 첫 보고 뒤에 한 일을 적는다.
+
+## 추가 3 (주도 세션)
+
+꾸러미 FU-LANG(main `80c44b1`, 이 가지에 합쳐짐)이 `hbs_wire::WireError::message_in(Language)`을 들였고, 그 보고(`D:\hbstudio-wt\coord\packages\FU-LANG\report.md`의 「계약과 다른 점, 남은 것」 1)가 모니터의 남은 자리를 적었다: `crates/hbs_view_monitor/src/form.rs`의 `unsendable`이 `{fault:?}` Debug 철자를 쓴다(부르는 곳 `form.rs`의 `manual_argument`와 `form/direct.rs`의 한계 수량). 그 글을 `message_in`의 글로 바꾸고, 시험 `tests/form/controls.rs`의 `a_value_the_wire_cannot_carry_is_said_in_the_windows_language`와 계약 `docs/interfaces/hbs_view_monitor.md`의 「FX-UI2d · 보낼 수 없는 값」을 맞춘다.
