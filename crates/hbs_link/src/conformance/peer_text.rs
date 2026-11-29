@@ -11,6 +11,13 @@ pub(super) type State = Vec<(Name, SettingAtom)>;
 const MATCH_WORK: usize = 131_072;
 const MATCH_STATES: usize = 512;
 
+fn captured_integer() -> String {
+    human!(
+        "peer: invalid captured integer",
+        "상대: 캡처한 정수가 올바르지 않다"
+    )
+}
+
 fn literal(text: &str, binary: bool) -> String {
     if binary {
         text.chars()
@@ -96,7 +103,10 @@ pub(super) fn capture(
                     for end in at..=text.len() {
                         work += 1;
                         if work > MATCH_WORK {
-                            return Err("peer: template matching work bound".into());
+                            return Err(human!(
+                                "peer: template matching work bound",
+                                "상대: 템플릿 맞추기의 작업 상한을 넘었다"
+                            ));
                         }
                         if !text.is_char_boundary(end) || !valid(&text[at..end], format) {
                             continue;
@@ -113,7 +123,10 @@ pub(super) fn capture(
                         }
                         next.push((end, values));
                         if next.len() > MATCH_STATES {
-                            return Err("peer: template ambiguity bound".into());
+                            return Err(human!(
+                                "peer: template ambiguity bound",
+                                "상대: 템플릿의 동시 후보 상한을 넘었다"
+                            ));
                         }
                     }
                 }
@@ -124,7 +137,10 @@ pub(super) fn capture(
     let mut full = frontier.into_iter().filter(|(at, _)| *at == text.len());
     let result = full.next().map(|(_, values)| values);
     if full.next().is_some() {
-        return Err("peer: ambiguous full request".into());
+        return Err(human!(
+            "peer: ambiguous full request",
+            "상대: 요청 전체를 둘 이상으로 읽을 수 있다"
+        ));
     }
     Ok(result)
 }
@@ -159,16 +175,17 @@ pub(super) fn integer(template: &Template, name: &Name, raw: &str) -> Result<i12
     });
     match format {
         Some(ValueFormat::Hex { .. }) => {
-            i128::from_str_radix(raw, 16).map_err(|_| "peer: invalid captured integer".into())
+            i128::from_str_radix(raw, 16).map_err(|_| captured_integer())
         }
         // The integer an integer register carries; a register with a step is a quantity.
         Some(ValueFormat::Integer { layout }) => register::integer(&frame::unhex(raw)?, layout),
         Some(ValueFormat::Decimal {
             register: Some(_), ..
-        }) => Err("peer: a register with a step is a quantity, not an integer".into()),
-        _ => raw
-            .parse()
-            .map_err(|_| "peer: invalid captured integer".into()),
+        }) => Err(human!(
+            "peer: a register with a step is a quantity, not an integer",
+            "상대: 배율이 있는 레지스터는 정수가 아니라 양이다"
+        )),
+        _ => raw.parse().map_err(|_| captured_integer()),
     }
 }
 
@@ -176,10 +193,16 @@ pub(super) fn integer(template: &Template, name: &Name, raw: &str) -> Result<i12
 /// digits. No unit, count or meaning is read from it.
 fn token(value: &SettingAtom, layout: &RegisterLayout) -> Result<String, String> {
     let SettingAtom::Text(text) = value else {
-        return Err("peer: a register state is the captured text token".into());
+        return Err(human!(
+            "peer: a register state is the captured text token",
+            "상대: 레지스터의 상태는 캡처한 글 토큰이어야 한다"
+        ));
     };
     if text.len() != 2 * layout.width.bytes() || !text.bytes().all(|c| c.is_ascii_hexdigit()) {
-        return Err("peer: register text state has another width".into());
+        return Err(human!(
+            "peer: register text state has another width",
+            "상대: 레지스터의 글 상태가 다른 폭이다"
+        ));
     }
     Ok(text.to_ascii_lowercase())
 }
@@ -191,14 +214,20 @@ fn decimal(raw: &str, precision: u8) -> Result<String, String> {
         || !whole.bytes().all(|c| c.is_ascii_digit())
         || !fraction.bytes().all(|c| c.is_ascii_digit())
     {
-        return Err("peer: state is not decimal text".into());
+        return Err(human!(
+            "peer: state is not decimal text",
+            "상대: 상태가 십진 글이 아니다"
+        ));
     }
     let n = usize::from(precision);
     if fraction
         .get(n..)
         .is_some_and(|tail| tail.bytes().any(|c| c != b'0'))
     {
-        return Err("peer: decimal would require rounding".into());
+        return Err(human!(
+            "peer: decimal would require rounding",
+            "상대: 십진 글이 반올림을 요구한다"
+        ));
     }
     let mut result = if raw.starts_with('-') {
         format!("-{whole}")
@@ -227,7 +256,13 @@ pub(super) fn render(
                 let value = &state
                     .iter()
                     .find(|(key, _)| key == name)
-                    .ok_or_else(|| format!("peer: absent state {}", name.as_str()))?
+                    .ok_or_else(|| {
+                        human!(
+                            "peer: absent state {}",
+                            "상대: 상태 {}가 없다",
+                            name.as_str()
+                        )
+                    })?
                     .1;
                 let raw = atom_text(value);
                 let mapped = if !map.is_empty()
@@ -238,7 +273,9 @@ pub(super) fn render(
                     Some(
                         map.iter()
                             .find(|entry| entry.written.value == raw)
-                            .ok_or("peer: absent map word")?
+                            .ok_or_else(|| {
+                                human!("peer: absent map word", "상대: map에 그 낱말이 없다")
+                            })?
                             .value
                             .value
                             .as_str(),
@@ -248,26 +285,32 @@ pub(super) fn render(
                 };
                 let text = match format {
                     ValueFormat::SlcanAutoId | ValueFormat::SlcanId { .. } => {
-                        let id = raw
-                            .parse::<u32>()
-                            .map_err(|_| "peer: invalid CAN identifier")?;
+                        let id = raw.parse::<u32>().map_err(|_| frame::can_identifier())?;
                         let extended = matches!(format, ValueFormat::SlcanId { extended: true })
                             || (*format == ValueFormat::SlcanAutoId && id > 2047);
                         match (extended, id) {
                             (false, 0..=2047) => format!("t{id:03X}"),
                             (true, 0..=536870911) => format!("T{id:08X}"),
-                            _ => return Err("peer: CAN identifier out of range".into()),
+                            _ => {
+                                return Err(human!(
+                                    "peer: CAN identifier out of range",
+                                    "상대: CAN 식별자가 범위 밖이다"
+                                ));
+                            }
                         }
                     }
                     ValueFormat::SlcanDlc => {
                         if !valid(&raw, format) {
-                            return Err("peer: invalid DLC".into());
+                            return Err(human!("peer: invalid DLC", "상대: DLC가 올바르지 않다"));
                         }
                         raw
                     }
                     ValueFormat::SlcanData | ValueFormat::SlcanOctets => {
                         if !valid(&raw, &ValueFormat::SlcanOctets) {
-                            return Err("peer: invalid CAN data".into());
+                            return Err(human!(
+                                "peer: invalid CAN data",
+                                "상대: CAN 데이터가 올바르지 않다"
+                            ));
                         }
                         let digits = raw.to_ascii_uppercase();
                         if *format == ValueFormat::SlcanData {
@@ -295,22 +338,36 @@ pub(super) fn render(
                                 format!("{value:0width$x}", width = usize::from(*width))
                             }
                             (None, SettingAtom::Text(text)) => text.clone(),
-                            _ => return Err("peer: state has no unsigned hex spelling".into()),
+                            _ => {
+                                return Err(human!(
+                                    "peer: state has no unsigned hex spelling",
+                                    "상대: 상태에 부호 없는 16진 철자가 없다"
+                                ));
+                            }
                         };
                         if !valid(&text, format) {
-                            return Err("peer: hex state has wrong width".into());
+                            return Err(human!(
+                                "peer: hex state has wrong width",
+                                "상대: 16진 상태의 폭이 틀렸다"
+                            ));
                         }
                         text
                     }
                 };
                 if text.contains(['\r', '\n']) {
-                    return Err("peer: line break in state".into());
+                    return Err(human!(
+                        "peer: line break in state",
+                        "상대: 상태에 줄바꿈이 있다"
+                    ));
                 }
                 output.push_str(&text);
             }
         }
         if output.len() > super::peer_frame::MAX_BYTES * 2 {
-            return Err("peer: reply text bound".into());
+            return Err(human!(
+                "peer: reply text bound",
+                "상대: 답 글이 상한을 넘었다"
+            ));
         }
     }
     Ok(output)

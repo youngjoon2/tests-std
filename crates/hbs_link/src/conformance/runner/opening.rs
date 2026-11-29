@@ -31,8 +31,9 @@ impl Run<'_> {
             if initialized.protocol != PROTOCOL
                 || initialized.manifest_sha256 != self.request.key.pack_digest.hex()
             {
-                return Err(format!(
+                return Err(human!(
                     "initialize protocol/digest differs: {}",
+                    "initialize의 protocol이나 다이제스트가 다르다: {}",
                     reply.raw()
                 ));
             }
@@ -61,7 +62,12 @@ impl Run<'_> {
             cwd: source
                 .executable
                 .parent()
-                .ok_or("simulator has no parent directory")?
+                .ok_or_else(|| {
+                    human!(
+                        "simulator has no parent directory",
+                        "시뮬레이터에 부모 폴더가 없다"
+                    )
+                })?
                 .to_path_buf(),
             args,
             environment: Environment::ExplicitOnly(Vec::new()),
@@ -83,14 +89,20 @@ impl Run<'_> {
         if initialized.protocol != PROTOCOL
             || initialized.manifest_sha256 != source.registry_digest.hex()
         {
-            return Err("independent twin protocol/digest differs".into());
+            return Err(human!(
+                "independent twin protocol/digest differs",
+                "독립 쌍둥이의 protocol이나 다이제스트가 다르다"
+            ));
         }
         Ok(())
     }
 
     pub(super) fn open(&mut self) -> Result<(), String> {
         if self.opened.is_some() {
-            return Err("vector opens an already open device".into());
+            return Err(human!(
+                "vector opens an already open device",
+                "벡터가 이미 연 장비를 다시 연다"
+            ));
         }
         let settings = select_parameters(
             &self.request.declarations.settings,
@@ -101,12 +113,11 @@ impl Run<'_> {
             &self.request.declarations.units,
         )?;
         for value in settings.iter().chain(&target) {
-            self.note(hbs_schema::human_format!(
-                crate::text::language(),
+            self.note(human!(
                 "open input {}: {} ({})",
                 "열기 입력 {}: {} ({})",
                 value.name.as_str(),
-                value.source,
+                super::super::declarations::source_words(value.source),
                 Self::shown(&value.value)
             ));
         }
@@ -136,7 +147,10 @@ impl Run<'_> {
         if opened.device.is_empty()
             || opened.endpoints.len() != self.request.declarations.types.len()
         {
-            return Err("opened device/type count differs".into());
+            return Err(human!(
+                "opened device/type count differs",
+                "연 장비나 타입의 수가 다르다"
+            ));
         }
         for (index, endpoint) in opened.endpoints.iter().enumerate() {
             if endpoint.id.is_empty()
@@ -144,7 +158,10 @@ impl Run<'_> {
                     .iter()
                     .any(|prior| prior.id == endpoint.id || prior.type_id == endpoint.type_id)
             {
-                return Err("duplicate or empty endpoint".into());
+                return Err(human!(
+                    "duplicate or empty endpoint",
+                    "끝점이 겹쳤거나 비었다"
+                ));
             }
             let kind = self
                 .request
@@ -152,7 +169,7 @@ impl Run<'_> {
                 .types
                 .iter()
                 .find(|kind| kind.id.to_string() == endpoint.type_id)
-                .ok_or("opened undeclared type")?;
+                .ok_or_else(|| human!("opened undeclared type", "선언하지 않은 타입을 열었다"))?;
             let expected_channels = if let Some(channels) = &self.request.descriptor.channels {
                 (0..channels.count.value)
                     .map(|offset| (channels.first.value + offset).to_string())
@@ -168,7 +185,11 @@ impl Run<'_> {
                         .map(|group| group.as_str().to_owned())
                         .collect::<Vec<_>>()
             {
-                return Err(format!("opened channels/groups differ for {}", kind.id));
+                return Err(human!(
+                    "opened channels/groups differ for {}",
+                    "{}의 연 채널이나 그룹이 다르다",
+                    kind.id
+                ));
             }
             if kind.id == self.kind.id {
                 self.channels = endpoint
@@ -183,7 +204,10 @@ impl Run<'_> {
             }
         }
         if self.channels.is_empty() {
-            return Err("selected type has no opened channel".into());
+            return Err(human!(
+                "selected type has no opened channel",
+                "고른 타입에 연 채널이 없다"
+            ));
         }
         self.opened = Some(opened);
         self.remember(reply, writes, reads);
@@ -213,13 +237,22 @@ impl Run<'_> {
             )?;
             let opened: device::DeviceOpened = observe::result(&reply)?;
             let [endpoint] = opened.endpoints.as_slice() else {
-                return Err("twin must report one endpoint".into());
+                return Err(human!(
+                    "twin must report one endpoint",
+                    "쌍둥이는 끝점 하나를 알려야 한다"
+                ));
             };
             let [channel] = endpoint.channels.as_slice() else {
-                return Err("twin must report one channel".into());
+                return Err(human!(
+                    "twin must report one channel",
+                    "쌍둥이는 채널 하나를 알려야 한다"
+                ));
             };
             if endpoint.type_id != self.kind.id.to_string() {
-                return Err("twin opened another type".into());
+                return Err(human!(
+                    "twin opened another type",
+                    "쌍둥이가 다른 타입을 열었다"
+                ));
             }
             self.twins.push(Channel {
                 device: opened.device,
@@ -234,8 +267,14 @@ impl Run<'_> {
     }
 
     pub(super) fn check_open(&mut self) -> Result<(), String> {
-        let opened = self.opened.as_ref().ok_or("check-open before open")?;
-        let last = self.last.as_ref().ok_or("open observation absent")?;
+        let opened = self
+            .opened
+            .as_ref()
+            .ok_or_else(|| human!("check-open before open", "열기 전에 check-open이다"))?;
+        let last = self
+            .last
+            .as_ref()
+            .ok_or_else(|| human!("open observation absent", "열기의 관찰이 없다"))?;
         let framing = &self.request.descriptor.framing;
         let target = select_parameters(
             &self.request.declarations.target,
@@ -253,7 +292,10 @@ impl Run<'_> {
             IdentifyDecl::Query(exchange) => Some(exchange),
         };
         if identify.is_none() && opened.identity.is_some() {
-            return Err("identify none produced an identity".into());
+            return Err(human!(
+                "identify none produced an identity",
+                "identify none인데 신원이 나왔다"
+            ));
         }
         // The open's requests are the first of the new connection: Modbus TCP numbers 1, 2.
         for (number, (exchange, identity)) in (1_u16..).zip(
@@ -271,32 +313,49 @@ impl Run<'_> {
                 frame::pack(&query, framing, frame::numbered(framing, number))?,
             )?;
             if writes.next() != Some(&frame::hex(&query)) {
-                return Err("open sent differs from declared exchange order".into());
+                return Err(human!(
+                    "open sent differs from declared exchange order",
+                    "열기의 sent가 선언한 교환 차례와 다르다"
+                ));
             }
             written.extend(query);
-            let response = frame::unhex(reads.next().ok_or("open reply omitted received bytes")?)?;
+            let response = frame::unhex(reads.next().ok_or_else(|| {
+                human!(
+                    "open reply omitted received bytes",
+                    "열기 답에 받은 바이트가 빠졌다"
+                )
+            })?)?;
             let payload = frame::unpack(
                 super::super::reports::payload(self.reports.input, &response)?,
                 framing,
             )?;
             let captures = peer_text::capture(&exchange.reply, &payload, frame::binary(framing))?
-                .ok_or("open response does not match declaration")?;
+                .ok_or_else(|| {
+                human!(
+                    "open response does not match declaration",
+                    "열기 응답이 선언에 맞지 않는다"
+                )
+            })?;
             read_bytes.extend(response);
             if identity {
-                let reported = device::identity_from_wire(
-                    opened
-                        .identity
-                        .as_ref()
-                        .ok_or("identify response has no reported identity")?,
-                )
-                .map_err(|e| format!("identity: {e:?}"))?;
+                let reported =
+                    device::identity_from_wire(opened.identity.as_ref().ok_or_else(|| {
+                        human!(
+                            "identify response has no reported identity",
+                            "신원 질의의 응답에 알린 신원이 없다"
+                        )
+                    })?)
+                    .map_err(|e| human!("identity: {e:?}", "신원: {e:?}"))?;
                 if reported
                     != captures
                         .into_iter()
                         .map(|(n, v)| (n.as_str().to_owned(), v))
                         .collect::<Vec<_>>()
                 {
-                    return Err("reported identity differs from actual response captures".into());
+                    return Err(human!(
+                        "reported identity differs from actual response captures",
+                        "알린 신원이 실제 응답의 캡처와 다르다"
+                    ));
                 }
             }
         }
@@ -305,7 +364,10 @@ impl Run<'_> {
             || written != last.sent
             || read_bytes != last.received
         {
-            return Err("open evidence differs from observed transport bytes".into());
+            return Err(human!(
+                "open evidence differs from observed transport bytes",
+                "열기의 증거가 관찰한 전송 바이트와 다르다"
+            ));
         }
         Ok(())
     }
@@ -330,7 +392,7 @@ impl Run<'_> {
 
     pub(super) fn close_driver(&mut self) -> Result<(), String> {
         if self.eof {
-            return Err("close after EOF".into());
+            return Err(human!("close after EOF", "EOF 뒤에 닫는다"));
         }
         if let Some(opened) = &self.opened {
             let body = device::Close {
@@ -348,7 +410,10 @@ impl Run<'_> {
                     .collect::<Vec<_>>()
                     != subscription.stop
                 {
-                    return Err("stream close omitted or changed declared stop bytes".into());
+                    return Err(human!(
+                        "stream close omitted or changed declared stop bytes",
+                        "스트림을 닫을 때 선언한 멈춤 바이트를 빼거나 바꿨다"
+                    ));
                 }
                 self.observe_stream()?;
             }

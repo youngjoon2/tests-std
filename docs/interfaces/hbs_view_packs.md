@@ -21,6 +21,10 @@
 
 엔진이 팩 요청을 거부하며 제어 오류 답에 호스트의 이유(`data.reason`, 두 언어)를 실으면 `팩 작업 실패 · {상세}`의 상세 끝에 그 창의 언어로 ` · 이유 · <이유>` / ` · Reason · <reason>`이 온다(계약 33d의 `ClientError::detail_in`). 이 패널은 상세를 바꾸지 않고 그대로 보인다. 다른 언어의 이유는 보이지 않는다. 시험 진입점 `fixtures::message(panel)`은 패널의 알림 줄이다. 시험: `hbstudio`의 `fx_ui2c::a_refused_pack_or_bench_request_shows_the_hosts_reason_in_the_window_language`(재생 상대의 거부 답).
 
+## FU-ENG · 적합성 결과의 언어
+
+팩 관리자가 보이는 적합성의 결과는 [폴더 검사]의 답(`PackInspection`의 `verification`)에 실린 능력별 수준이다. 엔진이 PC 저장소에서 그 팩·판·다이제스트·드라이버의 기록을 읽어 싣는다. 줄은 `<드라이버>.<능력> · <수준>`이고 수준은 창의 언어의 고정 낱말 `Declared` / `선언됨`, `Matches own simulation` / `자기 시뮬레이션과 일치`(ux 3절)이다. `hbs pack test`의 `hbs_link::conformance::level_text_in`과 같은 `StatusWord`다. 적합성 실행의 실패 글은 창에 오지 않는다: 팩 관리자의 어느 작업도 적합성을 돌리지 않고, 실패 글을 보이는 것은 `hbs pack test`의 출력뿐이다(`conformance.md` 2절). 시험: `src/manager/tests.rs`의 `the_conformance_levels_of_an_inspected_pack_read_in_the_window_language`(두 언어의 창, 두 수준).
+
 ## AI 조작: 팩 관리자의 글 (계약 59, 꾸러미 AIC-F 수정 회차 2)
 
 팩 관리자가 보이는 글을 AI 조작 `list_packs`가 같은 함수로 싣도록 공개했다. 그리기는 바뀌지 않는다.

@@ -6,10 +6,18 @@ use hbs_bench::{
     fixtures::{descriptor_demo_fan, descriptor_relay8},
     template::{TemplateContext, parse_template},
 };
-use hbs_schema::UnitTable;
+use hbs_schema::{UnitTable, language::Language};
+
+/// The console language of a test of this binary that reads the peer's words: Korean, the one
+/// other tests of the crate select (`why`, `session`). A worker of a supervised test has a
+/// process of its own and reads them in English (`modbus`).
+fn korean() {
+    assert_eq!(crate::text::select(Language::Korean), Ok(()));
+}
 
 #[test]
 fn channel_state_and_maps_follow_only_the_declared_whole_rules() {
+    korean();
     let descriptor = descriptor_relay8();
     let mut peer = Peer::new(&descriptor, Default::default()).unwrap();
     assert_eq!(
@@ -42,7 +50,7 @@ fn channel_state_and_maps_follow_only_the_declared_whole_rules() {
             .unwrap()
             .receive(b"relay on 1\r\n")
             .unwrap_err()
-            .contains("several rules")
+            .contains("상대: 요청이 여러 규칙에 맞는다")
     );
     let mut unmapped = descriptor;
     unmapped.sim.as_mut().unwrap().rules[2].map.remove(1);
@@ -51,12 +59,13 @@ fn channel_state_and_maps_follow_only_the_declared_whole_rules() {
             .unwrap()
             .receive(b"relay read 1\r\n")
             .unwrap_err()
-            .contains("map word")
+            .contains("상대: map에 그 낱말이 없다")
     );
 }
 
 #[test]
 fn captures_and_reply_cases_are_explicit_atomic_and_preserve_the_token() {
+    korean();
     let descriptor = descriptor_demo_fan();
     let mut peer = Peer::new(&descriptor, Default::default()).unwrap();
     assert_eq!(peer.receive(b"SPEED 1200\n").unwrap(), None);
@@ -97,7 +106,7 @@ fn captures_and_reply_cases_are_explicit_atomic_and_preserve_the_token() {
             .unwrap()
             .receive(b"SPEED?\n")
             .unwrap_err()
-            .contains("exact reply branch")
+            .contains("상대: 정확히 맞는 답 갈래가 없다")
     );
 }
 
@@ -138,6 +147,7 @@ fn independent_peer_framing_matches_hand_checksums_and_refuses_corruption() {
 
 #[test]
 fn request_captures_refuse_partial_ambiguous_and_inexact_decimal_forms() {
+    korean();
     let range = descriptor_relay8().range;
     let template = |text| {
         parse_template(
@@ -163,7 +173,7 @@ fn request_captures_refuse_partial_ambiguous_and_inexact_decimal_forms() {
     assert!(
         peer_text::capture(&template("{left}:{right}"), "a:b:c", false)
             .unwrap_err()
-            .contains("ambiguous")
+            .contains("상대: 요청 전체를 둘 이상으로 읽을 수 있다")
     );
     assert!(
         peer_text::capture(&template("{same}:{same}"), "x:y", false)

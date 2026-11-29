@@ -10,7 +10,7 @@ use super::support;
 use hbs_bench::{PackManifest, descriptor::decode_descriptor};
 use hbs_cli::{Install, PackTestCode, PackTestRequest, pack_test};
 use hbs_machine_store::read::StoreRoot;
-use hbs_schema::UnitTable;
+use hbs_schema::{UnitTable, language::Language};
 use std::{fs, path::Path};
 
 const TEMPLATE_PACK: &str = include_str!("../../../../templates/modbus_tcp_supply/pack.toml");
@@ -98,35 +98,66 @@ fn the_register_test_pack_and_the_modbus_tcp_template_pass_against_the_product_d
 #[test]
 fn modbus_tcp_copies_with_wrong_answers_fail_and_name_the_cause() {
     // Mutation: an exception reply, a wrong register value or a reply of another length is
-    // taken as a pass, or the failure loses the refusal, the values or the received bytes.
+    // taken as a pass, or the failure loses the refusal, the values or the received bytes; or
+    // the failure's words are not Korean when the console language is Korean (FU-ENG).
     if support::supervised("fx_conf::modbus_tcp_copies_with_wrong_answers_fail_and_name_the_cause")
     {
         return;
     }
+    wrong_answers_fail_with_their_cause_in(Language::Korean);
+}
+
+#[test]
+fn the_failures_of_the_modbus_tcp_copies_read_in_english_when_english_is_selected() {
+    // Mutation (FU-ENG): a conformance failure of `hbs pack test` is worded in Korean, or in
+    // another language than the selected console language, when English is selected.
+    if hbs_testkit::supervise(
+        "fx_conf::the_failures_of_the_modbus_tcp_copies_read_in_english_when_english_is_selected",
+        support::LIMITS,
+    ) == hbs_testkit::Role::Supervisor
+    {
+        return;
+    }
+    // This worker runs alone in a process of its own: `--lang en` of `hbs.exe`.
+    assert_eq!(hbs_cli::presentation::select(Language::English), Ok(()));
+    wrong_answers_fail_with_their_cause_in(Language::English);
+}
+
+/// The three wrong copies of `hbs_cli.md` 22.6.1 fail with their cause in `language`, the
+/// console language of this process. The driver's own words in a received answer (the short
+/// reply's) are its raw text and stay as the driver wrote them.
+fn wrong_answers_fail_with_their_cause_in(language: Language) {
     let root = support::case_folder();
     let install = installed(&root);
     let voltage = "\"04 00 10 00 01\" = { reply_cases = { state = \"output_state\", values = { on = \"04 02 {v:reg(u16,msb_first,0.01 V)}\", off = \"04 02 00 00\" } } }";
     let setpoint = "\"03 00 00 00 02\" = { reply = \"03 04 {v:reg(u16,msb_first,0.01 V)} {limit:reg(u16,msb_first,0.001 A)}\" }";
     assert!(TEMPLATE.contains(voltage) && TEMPLATE.contains(setpoint));
-    for (label, from, to, cause) in [
+    let words = |english: &'static str, korean: &'static str| match language {
+        Language::English => (english, korean),
+        Language::Korean => (korean, english),
+    };
+    for (label, from, to, (cause, other)) in [
         (
             // MODBUS Application Protocol V1.1b3 7: the exception of 04, code 02.
             "exception",
             voltage,
             "\"04 00 10 00 01\" = { reply = \"84 02\" }",
-            "the device refused the call (outcome rejected)",
+            words(
+                "the device refused the call (outcome rejected)",
+                "장비가 호출을 거부했다(outcome rejected)",
+            ),
         ),
         (
             "wrong_value",
             setpoint,
             "\"03 00 00 00 02\" = { reply = \"03 04 00 00 00 00\" }",
-            "independent twin differs",
+            words("independent twin differs", "독립 쌍둥이와 다르다"),
         ),
         (
             "short_reply",
             voltage,
             "\"04 00 10 00 01\" = { reply = \"04 02 00\" }",
-            "reply does not match the whole declared template",
+            words("expected successful response", "성공 응답이어야 한다"),
         ),
     ] {
         let folder = root.join(label);
@@ -141,14 +172,23 @@ fn modbus_tcp_copies_with_wrong_answers_fail_and_name_the_cause() {
         .unwrap();
         let (code, output) = test_pack(&install, &root, &folder, label);
         assert_eq!(code, PackTestCode::Failed, "{label}: {output}");
+        let failure = output
+            .lines()
+            .find(|line| line.contains("declared_base") && line.contains("conformance_failed"))
+            .unwrap_or_else(|| panic!("{label}: {output}"));
         assert!(
-            output.lines().any(|line| line.contains("declared_base")
-                && line.contains("conformance_failed")
-                && line.contains(cause)
-                && line.contains("received=0")),
-            "{label}: {output}"
+            failure.contains(cause) && !failure.contains(other) && failure.contains("received=0"),
+            "{label}: {failure}"
         );
-        assert!(output.contains("base: 선언됨"), "{label}: {output}");
+        if label == "short_reply" {
+            // The driver's answer is carried as it came: its own English words.
+            assert!(
+                failure.contains("reply does not match the whole declared template"),
+                "{failure}"
+            );
+        }
+        let declared = language.label("base: Declared", "base: 선언됨");
+        assert!(output.contains(declared), "{label}: {output}");
     }
 }
 

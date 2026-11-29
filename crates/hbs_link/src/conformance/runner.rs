@@ -80,7 +80,10 @@ pub(super) fn run(request: ConformanceRequest) -> Result<ConformanceReport, crat
             return Err(crate::LinkError {
                 kind: crate::LinkErrorKind::InvalidVector,
                 loss: None,
-                detail: "vector type is not declared".into(),
+                detail: human!(
+                    "vector type is not declared",
+                    "벡터의 타입이 선언되지 않았다"
+                ),
             });
         };
         let count = if vector.capability == Capability::SafetyEof {
@@ -120,10 +123,10 @@ pub(super) fn run(request: ConformanceRequest) -> Result<ConformanceReport, crat
             let cleanup = driver_cleanup.and(twin_cleanup);
             if let Err(detail) = cleanup {
                 if let Some(failure) = &mut result.failure {
-                    failure.detail.text = Some(format!(
-                        "{}; cleanup: {detail}",
-                        failure.detail.text.as_deref().unwrap_or("failure")
-                    ));
+                    failure.detail.text = Some(match failure.detail.text.take() {
+                        Some(text) => human!("{text}; cleanup: {detail}", "{text}; 정리: {detail}"),
+                        None => human!("cleanup: {detail}", "정리: {detail}"),
+                    });
                 } else {
                     result.completed_steps = vector.steps.len() - 1;
                     result.failure = Some(failure(
@@ -247,10 +250,12 @@ impl<'a> Run<'a> {
         method: device::Method,
         body: &B,
     ) -> Result<Message, String> {
-        let twin = self
-            .twin
-            .as_mut()
-            .ok_or("independent twin has not been opened")?;
+        let twin = self.twin.as_mut().ok_or_else(|| {
+            human!(
+                "independent twin has not been opened",
+                "독립 쌍둥이를 아직 열지 않았다"
+            )
+        })?;
         let mut pending = twin.request(method, body)?;
         twin.wait(&mut pending, true)
     }
@@ -280,6 +285,23 @@ impl<'a> Run<'a> {
                 .collect(),
             self.driver.reads[reads..].concat(),
         )
+    }
+
+    /// The observation of the exchange an expectation step looks at.
+    fn preceding(&self) -> Result<&Last, String> {
+        self.last
+            .as_ref()
+            .ok_or_else(|| human!("no preceding exchange", "앞선 교환이 없다"))
+    }
+
+    /// The response of that exchange.
+    fn response(last: &Last) -> Result<&Message, String> {
+        last.reply.as_ref().ok_or_else(|| {
+            human!(
+                "preceding action has no response",
+                "앞선 동작에 응답이 없다"
+            )
+        })
     }
 
     fn remember(&mut self, reply: impl Into<Option<Message>>, writes: usize, reads: usize) {
@@ -333,7 +355,10 @@ impl<'a> Run<'a> {
                         .and_then(|last| last.actual.as_ref())
                         .is_none()
                 {
-                    return Err("format-only step has no typed value or reason".into());
+                    return Err(human!(
+                        "format-only step has no typed value or reason",
+                        "형식만 보는 단계에 타입 있는 값이나 이유가 없다"
+                    ));
                 }
                 self.note(hbs_schema::human_format!(
                     crate::text::language(),
@@ -343,10 +368,11 @@ impl<'a> Run<'a> {
                 Ok(())
             }
             VectorStep::ExpectBytes { bytes, source } => {
-                let last = self.last.as_ref().ok_or("no preceding exchange")?;
+                let last = self.preceding()?;
                 if &last.sent != bytes {
-                    return Err(format!(
+                    return Err(human!(
                         "whole sent bytes differ ({source}): expected {}, actual {}",
+                        "보낸 바이트 전체가 다르다({source}): 기대 {}, 실제 {}",
                         super::peer_frame::hex(bytes),
                         super::peer_frame::hex(&last.sent)
                     ));
@@ -354,29 +380,28 @@ impl<'a> Run<'a> {
                 Ok(())
             }
             VectorStep::ExpectReply(expected) => {
-                let last = self.last.as_ref().ok_or("no preceding exchange")?;
-                let reply = last
-                    .reply
-                    .as_ref()
-                    .ok_or("preceding action has no response")?;
+                let reply = Self::response(self.preceding()?)?;
                 if crate::reply::received(reply) != *expected {
-                    return Err(format!("reply differs: {}", reply.raw()));
+                    return Err(human!("reply differs: {}", "답이 다르다: {}", reply.raw()));
                 }
                 Ok(())
             }
             VectorStep::ExpectError(expected) => {
-                let last = self.last.as_ref().ok_or("no preceding exchange")?;
-                let reply = last
-                    .reply
-                    .as_ref()
-                    .ok_or("preceding action has no response")?;
+                let reply = Self::response(self.preceding()?)?;
                 if observe::error(reply)?.as_str() != expected {
-                    return Err(format!("error differs: {}", reply.raw()));
+                    return Err(human!(
+                        "error differs: {}",
+                        "오류가 다르다: {}",
+                        reply.raw()
+                    ));
                 }
                 Ok(())
             }
             VectorStep::Cancel => {
-                let call = self.last_call.clone().ok_or("no call to cancel")?;
+                let call = self
+                    .last_call
+                    .clone()
+                    .ok_or_else(|| human!("no call to cancel", "취소할 호출이 없다"))?;
                 self.driver
                     .notify(device::Method::DeviceCancel, &device::Cancel { call })
             }

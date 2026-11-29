@@ -21,22 +21,32 @@ impl Peer {
         descriptor: &Descriptor,
         reports: super::reports::Layouts,
     ) -> Result<Self, String> {
-        let table = descriptor
-            .sim
-            .clone()
-            .ok_or("peer: descriptor has no [sim]")?;
+        let table = descriptor.sim.clone().ok_or_else(|| {
+            human!(
+                "peer: descriptor has no [sim]",
+                "상대: 기술 파일에 [sim]이 없다"
+            )
+        })?;
         let count = if table.per_channel {
             descriptor
                 .channels
                 .as_ref()
-                .ok_or("peer: per_channel without channels")?
+                .ok_or_else(|| {
+                    human!(
+                        "peer: per_channel without channels",
+                        "상대: channels 없이 per_channel이다"
+                    )
+                })?
                 .count
                 .value as usize
         } else {
             1
         };
         if count == 0 || count > 1024 {
-            return Err("peer: channel state bound".into());
+            return Err(human!(
+                "peer: channel state bound",
+                "상대: 채널 상태의 수가 상한 밖이다"
+            ));
         }
         let initial = table
             .state
@@ -67,18 +77,22 @@ impl Peer {
         if !self.table.per_channel {
             return Ok(Some(0));
         }
-        let channels = self
-            .descriptor
-            .channels
-            .as_ref()
-            .ok_or("peer: channel declaration absent")?;
+        let channels =
+            self.descriptor.channels.as_ref().ok_or_else(|| {
+                human!("peer: channel declaration absent", "상대: 채널 선언이 없다")
+            })?;
         if let Some((name, raw)) = captured.iter().find(|(name, _)| name.as_str() == "channel") {
             let number = text::integer(&rule.request, name, raw)?;
             let index = number
                 .checked_sub(i128::from(channels.first.value))
-                .ok_or("peer: channel underflow")?;
+                .ok_or_else(|| {
+                    human!("peer: channel underflow", "상대: 채널 번호의 계산이 넘쳤다")
+                })?;
             if index < 0 || index >= i128::from(channels.count.value) {
-                return Err("peer: channel outside declaration".into());
+                return Err(human!(
+                    "peer: channel outside declaration",
+                    "상대: 선언 밖의 채널이다"
+                ));
             }
             Ok(Some(index as usize))
         } else if channels.count.value == 1 {
@@ -95,9 +109,11 @@ impl Peer {
         if let Some(number) = number {
             let expected = self.transaction.wrapping_add(1);
             if number != expected {
-                return Err(format!(
+                return Err(human!(
                     "peer: Modbus TCP request transaction {number} is not {expected}, the next \
-                     number since the open (contract 35, 32.5.1)"
+                     number since the open (contract 35, 32.5.1)",
+                    "상대: Modbus TCP 요청의 트랜잭션 {number}은 열기 뒤의 다음 번호 \
+                     {expected}가 아니다(계약 35, 32.5.1)"
                 ));
             }
             self.transaction = number;
@@ -107,12 +123,20 @@ impl Peer {
         for rule in &self.table.rules {
             if let Some(captured) = text::capture(&rule.request, &body, binary)? {
                 if matched.is_some() {
-                    return Err("peer: request matches several rules".into());
+                    return Err(human!(
+                        "peer: request matches several rules",
+                        "상대: 요청이 여러 규칙에 맞는다"
+                    ));
                 }
                 matched = Some((rule, captured));
             }
         }
-        let (rule, captured) = matched.ok_or("peer: request matches no whole rule")?;
+        let (rule, captured) = matched.ok_or_else(|| {
+            human!(
+                "peer: request matches no whole rule",
+                "상대: 요청이 전체로 맞는 규칙이 없다"
+            )
+        })?;
         let index = self.channel(rule, &captured)?;
         let mut next = index.map_or_else(Vec::new, |index| self.states[index].clone());
         for (name, value) in &rule.set {
@@ -122,12 +146,17 @@ impl Peer {
             let raw = &captured
                 .iter()
                 .find(|(name, _)| name == &capture_name.value)
-                .ok_or("peer: absent request capture")?
+                .ok_or_else(|| {
+                    human!(
+                        "peer: absent request capture",
+                        "상대: 요청에 그 캡처가 없다"
+                    )
+                })?
                 .1;
             let old = &next
                 .iter()
                 .find(|(name, _)| name == &state_name.value)
-                .ok_or("peer: absent assignment state")?
+                .ok_or_else(|| human!("peer: absent assignment state", "상대: 대입할 상태가 없다"))?
                 .1;
             let value = match old {
                 SettingAtom::Text(_) => SettingAtom::Text(raw.clone()),
@@ -137,7 +166,12 @@ impl Peer {
                 SettingAtom::Bool(_) => SettingAtom::Bool(match raw.as_str() {
                     "true" => true,
                     "false" => false,
-                    _ => return Err("peer: captured bool differs in type".into()),
+                    _ => {
+                        return Err(human!(
+                            "peer: captured bool differs in type",
+                            "상대: 캡처한 bool의 타입이 다르다"
+                        ));
+                    }
                 }),
             };
             assign(&mut next, &state_name.value, value)?;
@@ -146,17 +180,25 @@ impl Peer {
             let value = &next
                 .iter()
                 .find(|(name, _)| name == &branches.state.value)
-                .ok_or("peer: absent branch state")?
+                .ok_or_else(|| human!("peer: absent branch state", "상대: 갈래의 상태가 없다"))?
                 .1;
             let SettingAtom::Text(value) = value else {
-                return Err("peer: branch state is not text".into());
+                return Err(human!(
+                    "peer: branch state is not text",
+                    "상대: 갈래의 상태가 글이 아니다"
+                ));
             };
             Some(
                 &branches
                     .cases
                     .iter()
                     .find(|(name, _)| &name.value == value)
-                    .ok_or("peer: no exact reply branch")?
+                    .ok_or_else(|| {
+                        human!(
+                            "peer: no exact reply branch",
+                            "상대: 정확히 맞는 답 갈래가 없다"
+                        )
+                    })?
                     .1,
             )
         } else {
@@ -180,10 +222,18 @@ fn assign(state: &mut State, name: &Name, value: SettingAtom) -> Result<(), Stri
     let old = &mut state
         .iter_mut()
         .find(|(key, _)| key == name)
-        .ok_or("peer: assignment to absent state")?
+        .ok_or_else(|| {
+            human!(
+                "peer: assignment to absent state",
+                "상대: 없는 상태에 대입한다"
+            )
+        })?
         .1;
     if std::mem::discriminant(old) != std::mem::discriminant(&value) {
-        return Err("peer: assignment changes state type".into());
+        return Err(human!(
+            "peer: assignment changes state type",
+            "상대: 대입이 상태의 타입을 바꾼다"
+        ));
     }
     *old = value;
     Ok(())

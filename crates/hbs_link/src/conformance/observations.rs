@@ -20,13 +20,20 @@ pub(super) fn result<T: Body>(message: &Message) -> Result<T, String> {
             ..
         }
     ) {
-        return Err(format!("expected successful response: {}", message.raw()));
+        return Err(human!(
+            "expected successful response: {}",
+            "성공 응답이어야 한다: {}",
+            message.raw()
+        ));
     }
-    let raw = message.field("result").ok_or("response lacks result")?;
+    let raw = message
+        .field("result")
+        .ok_or_else(|| human!("response lacks result", "응답에 result가 없다"))?;
     let value = T::decode(raw).map_err(|error| format!("{error:?}: {}", raw.get()))?;
     if !value.unknown_fields.is_empty() {
-        return Err(format!(
+        return Err(human!(
             "unrecognized response fields {:?}: {}",
+            "응답에 모르는 필드 {:?}가 있다: {}",
             value.unknown_fields,
             raw.get()
         ));
@@ -36,16 +43,28 @@ pub(super) fn result<T: Body>(message: &Message) -> Result<T, String> {
 
 pub(super) fn error(message: &Message) -> Result<ErrorKind, String> {
     if !matches!(message.kind, MessageKind::Response { is_error: true, .. }) {
-        return Err(format!("expected error response: {}", message.raw()));
+        return Err(human!(
+            "expected error response: {}",
+            "오류 응답이어야 한다: {}",
+            message.raw()
+        ));
     }
-    let raw = message.field("error").ok_or("response lacks error")?;
+    let raw = message
+        .field("error")
+        .ok_or_else(|| human!("response lacks error", "응답에 error가 없다"))?;
     let value = ErrorObject::decode(raw).map_err(|error| format!("{error:?}: {}", raw.get()))?;
     if !value.unknown_fields.is_empty() {
-        return Err("unrecognized error fields".into());
+        return Err(human!(
+            "unrecognized error fields",
+            "오류에 모르는 필드가 있다"
+        ));
     }
     match value.value.data.kind {
         Known::Known(kind) => Ok(kind),
-        Known::Unrecognized(kind) => Err(format!("unknown error kind: {kind}")),
+        Known::Unrecognized(kind) => Err(human!(
+            "unknown error kind: {kind}",
+            "모르는 오류 종류: {kind}"
+        )),
     }
 }
 
@@ -58,15 +77,17 @@ pub(super) fn values(
     let body: Invoked = result(message)?;
     // A device's explicit refusal (a Modbus exception reply, an SLCAN BEL) is named apart.
     if body.outcome == Known::Known(Outcome::Rejected) {
-        return Err(format!(
+        return Err(human!(
             "the device refused the call (outcome rejected): {}",
+            "장비가 호출을 거부했다(outcome rejected): {}",
             message.raw()
         ));
     }
     if body.outcome != Known::Known(Outcome::Done) || body.values.len() != declaration.fields.len()
     {
-        return Err(format!(
+        return Err(human!(
             "invoke outcome or fields differ: {}",
+            "invoke의 outcome이나 필드가 다르다: {}",
             message.raw()
         ));
     }
@@ -76,12 +97,14 @@ pub(super) fn values(
             .values
             .iter()
             .filter(|(name, _)| name == field.name.as_str());
-        let (_, raw) = matches.next().ok_or("declared output field absent")?;
+        let (_, raw) = matches
+            .next()
+            .ok_or_else(|| human!("declared output field absent", "선언한 출력 필드가 없다"))?;
         if matches.next().is_some() {
-            return Err("duplicate output field".into());
+            return Err(human!("duplicate output field", "출력 필드가 겹쳤다"));
         }
         let Known::Known(origin) = raw.origin else {
-            return Err("unknown output origin".into());
+            return Err(human!("unknown output origin", "출력의 출처를 모른다"));
         };
         if origin.rank() > declaration.origin.rank()
             || raw.clock != Known::Known(clock)
@@ -90,8 +113,9 @@ pub(super) fn values(
                 .earliest
                 .is_some_and(|earliest| earliest > raw.t.latest)
         {
-            return Err(format!(
+            return Err(human!(
                 "output origin, clock or interval differs: {}",
+                "출력의 출처, 시계나 구간이 다르다: {}",
                 message.raw()
             ));
         }
@@ -128,12 +152,18 @@ pub(super) fn settings(values: &[Selection]) -> Result<RawJson, String> {
                 Value::Word(value) => TreeKind::Text(value.as_str().into()),
                 Value::Quantity(value) => TreeKind::Text(value.to_string()),
                 Value::Address(value) => TreeKind::Integer(i128::from(*value)),
-                _ => return Err("declared setting is not a scalar".to_owned()),
+                _ => {
+                    return Err(human!(
+                        "declared setting is not a scalar",
+                        "선언한 설정이 하나의 값이 아니다"
+                    ));
+                }
             };
             Ok((selection.name.as_str().to_owned(), value))
         })
         .collect::<Result<Vec<_>, String>>()?;
-    device::settings_to_wire(&values).map_err(|error| format!("settings: {error:?}"))
+    device::settings_to_wire(&values)
+        .map_err(|error| human!("settings: {error:?}", "설정: {error:?}"))
 }
 
 /// An independent expected query/body spelling used after EOF, when no driver reply is
@@ -151,7 +181,13 @@ pub(super) fn template(
             let value = &values
                 .iter()
                 .find(|(key, _)| key == name)
-                .ok_or_else(|| format!("expected template input {} absent", name.as_str()))?
+                .ok_or_else(|| {
+                    human!(
+                        "expected template input {} absent",
+                        "기대 템플릿의 입력 {}가 없다",
+                        name.as_str()
+                    )
+                })?
                 .1;
             let atom = match (value, format) {
                 // The peer's own register spelling of the count (32.3.1), as a token.
@@ -169,7 +205,9 @@ pub(super) fn template(
                 (Value::Quantity(value), ValueFormat::Decimal { unit, .. }) => SettingAtom::Text(
                     value
                         .convert(unit)
-                        .map_err(|error| format!("expected quantity: {error:?}"))?
+                        .map_err(|error| {
+                            human!("expected quantity: {error:?}", "기대한 양: {error:?}")
+                        })?
                         .value
                         .to_string(),
                 ),
@@ -182,7 +220,12 @@ pub(super) fn template(
                     Value::Bytes(value),
                     ValueFormat::Hex { .. } | ValueFormat::SlcanOctets | ValueFormat::SlcanData,
                 ) => SettingAtom::Text(super::peer_frame::hex(value)),
-                _ => return Err("expected template input has no declared spelling".into()),
+                _ => {
+                    return Err(human!(
+                        "expected template input has no declared spelling",
+                        "기대 템플릿의 입력에 선언한 철자가 없다"
+                    ));
+                }
             };
             vec![(name.clone(), atom)]
         } else {

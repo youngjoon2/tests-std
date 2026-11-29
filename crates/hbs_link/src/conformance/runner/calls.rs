@@ -11,6 +11,10 @@ use hbs_wire::{
     device::{self, Method},
 };
 
+fn vector_argument(error: hbs_wire::WireError) -> String {
+    human!("vector argument: {error:?}", "벡터 인자: {error:?}")
+}
+
 impl Run<'_> {
     pub(super) fn parameters(
         &mut self,
@@ -21,14 +25,17 @@ impl Run<'_> {
             if explicit[..index].iter().any(|(prior, _)| prior == name)
                 || !params.iter().any(|param| &param.name == name)
             {
-                return Err("duplicate or undeclared vector argument".into());
+                return Err(human!(
+                    "duplicate or undeclared vector argument",
+                    "벡터 인자가 겹쳤거나 선언되지 않았다"
+                ));
             }
         }
         let mut selected = Vec::new();
         for param in params {
             let (value, source) =
                 if let Some((_, value)) = explicit.iter().find(|(name, _)| name == &param.name) {
-                    (value.clone(), "vector literal")
+                    (value.clone(), super::super::declarations::LITERAL.english)
                 } else {
                     let choices = select_parameters(
                         std::slice::from_ref(param),
@@ -39,12 +46,16 @@ impl Run<'_> {
                     };
                     (choice.value, choice.source)
                 };
-            let raw = device::value_to_wire(&value)
-                .map_err(|error| format!("vector argument: {error:?}"))?;
+            let raw = device::value_to_wire(&value).map_err(vector_argument)?;
             device::arg_from_wire(&raw, &param.value_type, &self.request.declarations.units)
-                .map_err(|error| format!("vector argument type: {error:?}"))?;
-            self.note(hbs_schema::human_format!(
-                crate::text::language(),
+                .map_err(|error| {
+                    human!(
+                        "vector argument type: {error:?}",
+                        "벡터 인자의 타입: {error:?}"
+                    )
+                })?;
+            let source = super::super::declarations::source_words(source);
+            self.note(human!(
                 "argument {}: {source} ({})",
                 "인자 {}: {source} ({})",
                 param.name.as_str(),
@@ -61,10 +72,12 @@ impl Run<'_> {
         member: &Name,
         args: &[(Name, Value)],
     ) -> Result<TunnelCall, String> {
-        self.serial = self
-            .serial
-            .checked_add(1)
-            .ok_or("conformance call serial exhausted")?;
+        self.serial = self.serial.checked_add(1).ok_or_else(|| {
+            human!(
+                "conformance call serial exhausted",
+                "적합성 호출의 일련번호가 다 떨어졌다"
+            )
+        })?;
         let call = format!("c{}", self.serial);
         self.last_call = Some(call.clone());
         Ok(TunnelCall {
@@ -79,7 +92,7 @@ impl Run<'_> {
                     .map(|(name, value)| {
                         device::value_to_wire(value)
                             .map(|value| (name.as_str().into(), value))
-                            .map_err(|error| format!("vector argument: {error:?}"))
+                            .map_err(vector_argument)
                     })
                     .collect::<Result<_, _>>()?,
                 // Leave one second for the adapter's typed deadline answer within the host cap.
@@ -97,7 +110,7 @@ impl Run<'_> {
         let channel = self
             .channels
             .get(channel)
-            .ok_or("driver channel absent")?
+            .ok_or_else(|| human!("driver channel absent", "드라이버 채널이 없다"))?
             .clone();
         let call = self.authority(&channel, member, args)?;
         self.driver.invoke(call)
@@ -112,12 +125,20 @@ impl Run<'_> {
         let channel = self
             .twins
             .get(channel)
-            .ok_or("independent twin channel absent")?
+            .ok_or_else(|| {
+                human!(
+                    "independent twin channel absent",
+                    "독립 쌍둥이의 채널이 없다"
+                )
+            })?
             .clone();
         let driver_call = self.last_call.clone();
         let call = self.authority(&channel, member, args)?;
         self.last_call = driver_call;
-        let twin = self.twin.as_mut().ok_or("independent twin absent")?;
+        let twin = self
+            .twin
+            .as_mut()
+            .ok_or_else(|| human!("independent twin absent", "독립 쌍둥이가 없다"))?;
         let mut pending = twin.invoke(call)?;
         twin.wait(&mut pending, true)
     }
@@ -136,7 +157,12 @@ impl Run<'_> {
                     .verbs
                     .iter()
                     .find(|verb| &verb.name == member)
-                    .ok_or("vector verb is not declared")?;
+                    .ok_or_else(|| {
+                        human!(
+                            "vector verb is not declared",
+                            "벡터의 동작이 선언되지 않았다"
+                        )
+                    })?;
                 (
                     declaration.group.clone(),
                     declaration.params.clone(),
@@ -149,7 +175,12 @@ impl Run<'_> {
                     .readings
                     .iter()
                     .find(|reading| &reading.name == member && !reading.event)
-                    .ok_or("vector reading is not a declared level")?;
+                    .ok_or_else(|| {
+                        human!(
+                            "vector reading is not a declared level",
+                            "벡터의 읽기가 선언한 level 읽기가 아니다"
+                        )
+                    })?;
                 (
                     declaration.group.clone(),
                     declaration.params.clone(),
@@ -161,7 +192,10 @@ impl Run<'_> {
             .as_ref()
             .is_some_and(|group| !self.kind.groups.contains(group))
         {
-            return Err("vector member is not in a provided group".into());
+            return Err(human!(
+                "vector member is not in a provided group",
+                "벡터의 멤버가 제공하는 그룹에 없다"
+            ));
         }
         let args = self.parameters(&params, explicit)?;
         let writes = self.driver.writes.len();
@@ -186,8 +220,7 @@ impl Run<'_> {
         let twin = if kind == CallKind::Reading
             && observe::error(&twin_reply) == Ok(device::ErrorKind::Unsupported)
         {
-            self.note(hbs_schema::human_format!(
-                crate::text::language(),
+            self.note(human!(
                 "Form only: {} has no independent twin value; {}",
                 "형식만 본다: {}에는 독립 쌍둥이 값이 없다. {}",
                 member.as_str(),
@@ -202,7 +235,10 @@ impl Run<'_> {
                 &self.request.declarations.units,
             )?)
         };
-        let last = self.last.as_mut().ok_or("call observation absent")?;
+        let last = self
+            .last
+            .as_mut()
+            .ok_or_else(|| human!("call observation absent", "호출의 관찰이 없다"))?;
         last.kind = Some(kind);
         last.actual = Some(actual);
         last.twin = twin;
@@ -213,18 +249,27 @@ impl Run<'_> {
         if self.safety_checked {
             return Ok(());
         }
-        let last = self
-            .last
-            .as_ref()
-            .ok_or("no reading before twin comparison")?;
+        let last = self.last.as_ref().ok_or_else(|| {
+            human!(
+                "no reading before twin comparison",
+                "쌍둥이와 견주기 전에 읽기가 없다"
+            )
+        })?;
         if last.kind != Some(CallKind::Reading) {
-            return Err("twin comparison must follow a level reading or safety check".into());
+            return Err(human!(
+                "twin comparison must follow a level reading or safety check",
+                "쌍둥이와 견주기는 level 읽기나 안전 확인 뒤에 와야 한다"
+            ));
         }
-        let actual = last.actual.as_ref().ok_or("no typed driver reading")?;
+        let actual = last
+            .actual
+            .as_ref()
+            .ok_or_else(|| human!("no typed driver reading", "타입 있는 드라이버 읽기가 없다"))?;
         if let Some(expected) = &last.twin {
             if !observe::equal(actual, expected) {
-                return Err(format!(
+                return Err(human!(
                     "independent twin differs: expected {expected:?}, actual {actual:?}; received {}",
+                    "독립 쌍둥이와 다르다: 기대 {expected:?}, 실제 {actual:?}. 받은 바이트 {}",
                     frame::hex(&last.received)
                 ));
             }
@@ -288,8 +333,7 @@ impl Run<'_> {
                         self.invoke(CallKind::Reading, confirm, &[], channel)?;
                         self.compare_twin()?;
                     } else {
-                        self.note(hbs_schema::human_format!(
-                            crate::text::language(),
+                        self.note(human!(
                             "confirmation {} is not in the provided groups",
                             "확인 읽기 {}는 제공하는 그룹에 없다",
                             confirm.as_str()
@@ -343,7 +387,7 @@ impl Run<'_> {
         let device = self
             .opened
             .as_ref()
-            .ok_or("kick before open")?
+            .ok_or_else(|| human!("kick before open", "열기 전에 kick을 보낸다"))?
             .device
             .clone();
         self.driver
@@ -355,7 +399,10 @@ impl Run<'_> {
             .collect::<Vec<_>>();
         let expected = super::super::reports::envelope(self.reports.output, expected)?;
         if actual != expected {
-            return Err("declared kick bytes differ".into());
+            return Err(human!(
+                "declared kick bytes differ",
+                "선언한 kick의 바이트가 다르다"
+            ));
         }
         self.remember(None, before, reads);
         Ok(())
@@ -365,7 +412,7 @@ impl Run<'_> {
         let device = self
             .opened
             .as_ref()
-            .ok_or("health before open")?
+            .ok_or_else(|| human!("health before open", "열기 전에 health를 묻는다"))?
             .device
             .clone();
         let reads = self.driver.reads.len();
@@ -379,9 +426,10 @@ impl Run<'_> {
                 || self.driver.writes.len() != writes
                 || self.driver.reads.len() != reads
             {
-                return Err(
-                    "absent health must report unknown with a reason and no device IO".into(),
-                );
+                return Err(human!(
+                    "absent health must report unknown with a reason and no device IO",
+                    "선언 없는 health는 장비 IO 없이 이유와 함께 unknown이어야 한다"
+                ));
             }
             self.note(crate::text::language().label(
                 "Not provided: the descriptor declares no health",
@@ -400,9 +448,17 @@ impl Run<'_> {
             &raw,
             frame::binary(&self.request.descriptor.framing),
         )?
-        .ok_or("health reply does not match its template")?;
+        .ok_or_else(|| {
+            human!(
+                "health reply does not match its template",
+                "health 답이 그 템플릿에 맞지 않는다"
+            )
+        })?;
         let [(_, status)] = captures.as_slice() else {
-            return Err("health does not have one status capture".into());
+            return Err(human!(
+                "health does not have one status capture",
+                "health의 상태 캡처가 하나가 아니다"
+            ));
         };
         let expected = match health
             .exchange
@@ -414,7 +470,12 @@ impl Run<'_> {
             Some(entry) => match entry.value.value.as_str() {
                 "healthy" => device::HealthStatus::Healthy,
                 "unhealthy" => device::HealthStatus::Unhealthy,
-                _ => return Err("health map destination is not declared healthy/unhealthy".into()),
+                _ => {
+                    return Err(human!(
+                        "health map destination is not declared healthy/unhealthy",
+                        "health map의 값이 선언한 healthy·unhealthy가 아니다"
+                    ));
+                }
             },
         };
         if body.status != Known::Known(expected)
@@ -423,7 +484,10 @@ impl Run<'_> {
                 .as_ref()
                 .is_some_and(|detail| detail.contains(&frame::hex(&bytes)))
         {
-            return Err("health differs from its declared map or loses raw bytes".into());
+            return Err(human!(
+                "health differs from its declared map or loses raw bytes",
+                "health가 선언한 map과 다르거나 원문 바이트를 잃었다"
+            ));
         }
         Ok(())
     }
@@ -441,7 +505,10 @@ impl Run<'_> {
             })
             .cloned()
             .ok_or_else(|| {
-                "no declared provided reading can establish a blocked byte exchange".into()
+                human!(
+                    "no declared provided reading can establish a blocked byte exchange",
+                    "막힌 바이트 교환을 세울 선언된 제공 읽기가 없다"
+                )
             })
     }
 
@@ -476,31 +543,41 @@ impl Run<'_> {
         let wrong = if matches!(fault, "cancel" | "no_reply") {
             None
         } else {
-            let held = self
-                .driver
-                .held
-                .pop()
-                .ok_or("byte peer has no reading reply to corrupt")?;
+            let held = self.driver.held.pop().ok_or_else(|| {
+                human!(
+                    "byte peer has no reading reply to corrupt",
+                    "바이트 상대에 망가뜨릴 읽기 답이 없다"
+                )
+            })?;
             let bytes = wrong_answer(fault, held, &self.request.descriptor.framing)?;
             self.driver.input(bytes.clone())?;
             Some(bytes)
         };
         if fault == "cancel" {
-            let call = self.last_call.clone().ok_or("pending call serial absent")?;
+            let call = self.last_call.clone().ok_or_else(|| {
+                human!(
+                    "pending call serial absent",
+                    "기다리는 호출의 일련번호가 없다"
+                )
+            })?;
             self.driver
                 .notify(Method::DeviceCancel, &device::Cancel { call })?;
         }
         let reply = self.driver.wait(&mut pending, false)?;
         if self.driver.writes.len() != start + 1 {
-            return Err(format!("{fault} resent the byte request"));
+            return Err(human!(
+                "{fault} resent the byte request",
+                "{fault}에서 바이트 요청을 다시 보냈다"
+            ));
         }
         if fault == "exception" {
             let refused = observe::result::<device::Invoked>(&reply)
                 .is_ok_and(|answer| answer.outcome == Known::Known(device::Outcome::Rejected));
             if !refused {
-                return Err(format!(
+                return Err(human!(
                     "a Modbus TCP exception reply is not the device's refusal (outcome \
                      rejected): {}",
+                    "Modbus TCP 예외 답이 장비의 거부(outcome rejected)가 아니다: {}",
                     reply.raw()
                 ));
             }
@@ -508,9 +585,10 @@ impl Run<'_> {
             self.invoke(CallKind::Reading, &reading.name, &[], 0)
                 .and_then(|()| self.compare_twin())
                 .map_err(|error| {
-                    format!(
+                    human!(
                         "the exchange after a Modbus TCP exception reply did not read its own \
-                         answer: {error}"
+                         answer: {error}",
+                        "Modbus TCP 예외 답 뒤의 교환이 자기 답을 읽지 못했다: {error}"
                     )
                 })?;
             self.note(crate::text::language().label(
@@ -520,15 +598,19 @@ impl Run<'_> {
             return Ok(());
         }
         if observe::error(&reply)? != device::ErrorKind::OutcomeUnknown {
-            return Err(format!(
+            return Err(human!(
                 "{fault} did not preserve unknown outcome: {}",
+                "{fault}에서 outcome_unknown을 지키지 않았다: {}",
                 reply.raw()
             ));
         }
         if let Some(bytes) = wrong
             && !reply.raw().contains(&frame::hex(&bytes))
         {
-            return Err(format!("{fault} response lost its raw bytes"));
+            return Err(human!(
+                "{fault} response lost its raw bytes",
+                "{fault}의 응답이 원문 바이트를 잃었다"
+            ));
         }
         if fault == "another_transaction" {
             // The lost association refuses the next normal exchange without a write.
@@ -536,9 +618,10 @@ impl Run<'_> {
             let mut next = self.begin_invoke(&reading.name, &args, 0)?;
             let refused = self.driver.wait(&mut next, true)?;
             if observe::error(&refused).is_err() || self.driver.writes.len() != writes {
-                return Err(format!(
+                return Err(human!(
                     "an exchange after the answer to another transaction was not refused \
                      before its write: {}",
+                    "다른 트랜잭션의 답 뒤의 교환이 쓰기 전에 거부되지 않았다: {}",
                     refused.raw()
                 ));
             }
@@ -571,19 +654,32 @@ pub(super) fn wrong_answer(
         }
         "another_transaction" => {
             let other = frame::transaction(&bytes, framing)?
-                .ok_or("another transaction needs a Modbus TCP reply")?
+                .ok_or_else(|| {
+                    human!(
+                        "another transaction needs a Modbus TCP reply",
+                        "다른 트랜잭션의 답에는 Modbus TCP 답이 필요하다"
+                    )
+                })?
                 .wrapping_add(1);
             bytes[..2].copy_from_slice(&other.to_be_bytes());
         }
         "exception" => {
-            let function = *bytes
-                .get(frame::MBAP_BYTES)
-                .ok_or("an exception needs the reply's function code")?;
+            let function = *bytes.get(frame::MBAP_BYTES).ok_or_else(|| {
+                human!(
+                    "an exception needs the reply's function code",
+                    "예외 답에는 답의 기능 코드가 필요하다"
+                )
+            })?;
             bytes.truncate(frame::MBAP_BYTES);
             bytes[4..6].copy_from_slice(&3_u16.to_be_bytes());
             bytes.extend([function | 0x80, 4]);
         }
-        _ => return Err(format!("unknown conformance fault {fault}")),
+        _ => {
+            return Err(human!(
+                "unknown conformance fault {fault}",
+                "모르는 적합성 고장 {fault}"
+            ));
+        }
     }
     Ok(bytes)
 }

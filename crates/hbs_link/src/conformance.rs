@@ -17,6 +17,17 @@ use hbs_schema::{Detail, Digest, Name, TypeId, TypeName, Value};
 
 use crate::LinkError;
 
+/// A text of conformance for a person (a step failure, a note, the byte peer's refusal, a
+/// refused request) in the console language the host selected ([`crate::text::language`]),
+/// as the notes have been: the product's two templates through [`hbs_schema::human_format!`],
+/// with pack, device and wire values put in unchanged. Machine words (`conformance_failed`,
+/// outcome and error kinds) stay as they are.
+macro_rules! human {
+    ($english:literal, $korean:literal $(, $arg:expr)* $(,)?) => {
+        hbs_schema::human_format!(crate::text::language(), $english, $korean $(, $arg)*)
+    };
+}
+
 mod connection;
 mod declarations;
 mod observations;

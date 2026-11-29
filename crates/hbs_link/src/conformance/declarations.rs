@@ -1,7 +1,7 @@
 //! Host projections of already checked declarations. These are schemas, not actual device
 //! settings or addresses. The runner chooses and records its own in-memory test inputs.
 use crate::ReadingDeclaration;
-use hbs_schema::{Digest, Name, TypeId, UnitTable, Value, ValueType};
+use hbs_schema::{Digest, Name, TypeId, UnitTable, Value, ValueType, language::Phrase};
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,6 +112,35 @@ pub struct Selection {
     pub source: &'static str,
 }
 
+// The sources of a selected input (contract 34c 7): [`Selection::source`] is the product's
+// English spelling, and a note shows it in the console language ([`source_words`]).
+const DEFAULT: Phrase = Phrase::new("declared default", "선언한 기본값");
+const RANGE: Phrase = Phrase::new(
+    "declared inclusive range lower end",
+    "선언한 포함 범위의 아래 끝",
+);
+const ENUM: Phrase = Phrase::new("first declared enum word", "선언한 열거의 첫 낱말");
+const BOOL: Phrase = Phrase::new(
+    "first value of the declared boolean domain",
+    "선언한 bool 도메인의 첫 값",
+);
+const STIMULUS: Phrase = Phrase::new(
+    "explicit host conformance stimulus",
+    "호스트가 명시한 적합성 자극",
+);
+/// The source of an argument a vector writes itself.
+pub(super) const LITERAL: Phrase = Phrase::new("vector literal", "벡터에 쓴 값");
+const SOURCES: [Phrase; 6] = [DEFAULT, RANGE, ENUM, BOOL, STIMULUS, LITERAL];
+
+/// The words of a selection source in the console language the host selected. A spelling
+/// that is not one of the sources above is shown as it is.
+pub(super) fn source_words(source: &'static str) -> &'static str {
+    SOURCES
+        .iter()
+        .find(|phrase| phrase.english == source)
+        .map_or(source, |phrase| crate::text::language().text(*phrase))
+}
+
 /// A test input is selected from declarations; missing device readings never use this path.
 pub fn select_parameters(
     params: &[Parameter],
@@ -123,37 +152,52 @@ pub fn select_parameters(
             .iter()
             .any(|earlier| earlier.name == param.name)
         {
-            return Err(format!("duplicate parameter {}", param.name.as_str()));
+            return Err(human!(
+                "duplicate parameter {}",
+                "매개변수 {}가 겹쳤다",
+                param.name.as_str()
+            ));
         }
         let (value, source) = if let Some(value) = &param.default {
-            (value.clone(), "declared default")
+            (value.clone(), DEFAULT.english)
         } else if let Some((lower, _)) = &param.range {
-            (lower.clone(), "declared inclusive range lower end")
+            (lower.clone(), RANGE.english)
         } else if let ValueType::Enum(words) = &param.value_type {
             (
-                Value::Word(words.first().ok_or("empty declared enumeration")?.clone()),
-                "first declared enum word",
+                Value::Word(
+                    words
+                        .first()
+                        .ok_or_else(|| {
+                            human!("empty declared enumeration", "선언한 열거가 비었다")
+                        })?
+                        .clone(),
+                ),
+                ENUM.english,
             )
         } else if param.value_type == ValueType::Bool {
-            (
-                Value::Bool(false),
-                "first value of the declared boolean domain",
-            )
+            (Value::Bool(false), BOOL.english)
         } else if !param.required {
             continue;
         } else if let Some(value) = &param.test_value {
-            (value.clone(), "explicit host conformance stimulus")
+            (value.clone(), STIMULUS.english)
         } else {
-            return Err(format!(
+            return Err(human!(
                 "no declared test value for {}",
+                "{}에 선언한 시험 값이 없다",
                 param.name.as_str()
             ));
         };
         // This also rejects a host projection whose selected value contradicts its type.
-        let wire = hbs_wire::device::value_to_wire(&value)
-            .map_err(|error| format!("selected {}: {error:?}", param.name.as_str()))?;
+        let selected = |error: &dyn std::fmt::Debug| {
+            human!(
+                "selected {}: {error:?}",
+                "{}에 고른 값: {error:?}",
+                param.name.as_str()
+            )
+        };
+        let wire = hbs_wire::device::value_to_wire(&value).map_err(|error| selected(&error))?;
         hbs_wire::device::arg_from_wire(&wire, &param.value_type, units)
-            .map_err(|error| format!("selected {}: {error:?}", param.name.as_str()))?;
+            .map_err(|error| selected(&error))?;
         chosen.push(Selection {
             name: param.name.clone(),
             value,

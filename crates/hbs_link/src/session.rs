@@ -321,10 +321,11 @@ pub(crate) fn lane(method: Method) -> Lane {
 
 impl Link {
     /// Launches the simulator `executable` with `args` in `cwd` (`hbs_cli.md` 6.4): an empty
-    /// environment, cooperative termination, the receive classification of 21.3, and the
-    /// launch awaited up to `sim_reply`. `Err` is the detail of `launch_failed`: the text of the
-    /// launch error, or the deadline. After the deadline the launch is not awaited any longer
-    /// and nothing is killed.
+    /// environment, `Termination::SafeOnEof` (a job of the connection's own that does not kill
+    /// on close: dropping the link only gives the simulator EOF on its stdin, `hbs_link.md` 2),
+    /// the receive classification of 21.3, and the launch awaited up to `sim_reply`. `Err` is
+    /// the detail of `launch_failed`: the text of the launch error, or the deadline. After the
+    /// deadline the launch is not awaited any longer and nothing is killed.
     pub fn launch(
         executable: &Path,
         args: Vec<OsString>,
