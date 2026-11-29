@@ -1502,9 +1502,16 @@ impl Render for StepsView {
                             ),
                     )
                     .child(
-                        style
+                        div()
+                            .id("slot-details")
+                            .debug_selector(|| "slots-region-details".into())
+                            .w(relative(0.28))
+                            .min_w_0()
+                            .overflow_y_scroll()
+                            .child(style
                             .section(lang.label("Details", "상세"))
                             .relative()
+                            .w_full()
                             .when_some(self.built.as_ref().and_then(|b| b.short.get(&self.frame.highlighted?)), |section, row| {
                                 section.child(
                                     div().absolute().right(style.metrics.scaled_px(8.)).top(style.metrics.scaled_px(2.))
@@ -1515,13 +1522,6 @@ impl Render for StepsView {
                                         .child(hbs_ui::TruncatedLabel::new("slot-detail-kind", row.kind.clone(), self.appearance.clone()).secondary()),
                                 )
                             })
-                            .debug_selector(|| "slots-region-details".into())
-                            .id("slot-details")
-                            .w(relative(0.28))
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .overflow_y_scroll()
                             .when_some(
                                 self.built.as_ref().and_then(|b| {
                                     b.rows.get(*b.lines.get(&self.frame.highlighted?)?)
@@ -1550,9 +1550,16 @@ impl Render for StepsView {
                                     let mut detail = d;
                                     if let Some((number, raw)) = original {
                                         detail = detail.child(style.code_box(raw.trim().to_owned())).child(
-                                            style.section_row_with_label_width(
-                                                lang.label("Line", "줄"),
-                                                div().flex().items_center().gap(style.metrics.scaled_px(5.)).child(hbs_ui::painted_text(number.to_string())).children(go), gpui::px(64.)),
+                                            div().flex().flex_wrap().items_center()
+                                                .px(style.metrics.scaled_px(10.)).py(style.metrics.scaled_px(4.))
+                                                .gap(px(style.metrics.space()))
+                                                .min_h(px(style.metrics.rem_pixels(2.3)))
+                                                .border_t_1().border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+                                                .child(div().flex().items_center().gap(px(style.metrics.space()))
+                                                    .child(hbs_ui::painted_text(lang.label("Line", "줄"))
+                                                        .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted)))
+                                                    .child(hbs_ui::painted_text(number.to_string())))
+                                                .children(go),
                                         );
                                     } else {
                                         detail = detail.child(style.code_box(row.label.clone())).children(go);
@@ -1590,8 +1597,7 @@ impl Render for StepsView {
                                             lang.label("Rows", "행"),
                                             hbs_ui::painted_text(slot.row_count.to_string()), gpui::px(64.))),
                                 )
-                            })
-,
+                            })),
                     ),
             )
     }

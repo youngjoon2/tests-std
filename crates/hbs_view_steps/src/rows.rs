@@ -199,6 +199,19 @@ impl TreeSource for SlotRows {
         }
         Some(row)
     }
+    fn has_variable_row_heights(&self) -> bool {
+        self.scoped
+    }
+
+    fn row_label_style(&self, i: usize) -> hbs_ui::tree::TreeLabelStyle {
+        if self.scoped
+            && let Some(Some(summary)) = self.source.summaries.get(self.start + i)
+        {
+            hbs_ui::tree::TreeLabelStyle::Code(summary.spans.clone())
+        } else {
+            hbs_ui::tree::TreeLabelStyle::Default
+        }
+    }
     fn row_style(&self, i: usize) -> hbs_ui::tree::TreeRowStyle {
         if self.scoped
             && self
@@ -208,7 +221,7 @@ impl TreeSource for SlotRows {
                 .is_some_and(Option::is_some)
         {
             hbs_ui::tree::TreeRowStyle {
-                detail: hbs_ui::tree::TreeDetailStyle::Count,
+                detail: hbs_ui::tree::TreeDetailStyle::Trailing,
                 ..Default::default()
             }
         } else {

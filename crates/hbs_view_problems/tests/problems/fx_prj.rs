@@ -109,6 +109,7 @@ fn the_project_section_shows_the_report_apart_from_the_open_documents(cx: &mut T
         "the open documents' rows are not shown"
     );
     assert!(!project.painted.is_empty());
+    super::assert_layer_alignment(&mut h, &project.painted);
     assert!(
         project
             .generations

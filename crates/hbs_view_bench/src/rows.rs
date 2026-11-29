@@ -505,13 +505,18 @@ impl TreeSource for Rows {
             .filter(|(r, _)| r.icon == Some(Icon::Device))
             .map(|_| hbs_ui::theme::Token::TextAccent)
     }
-    fn row_style(&self, index: usize) -> hbs_ui::tree::TreeRowStyle {
-        hbs_ui::tree::TreeRowStyle {
-            section: self
-                .items
-                .get(index)
-                .is_some_and(|(r, _)| r.id.as_ref() == "declaration-origin"),
-            ..Default::default()
+    fn has_variable_row_heights(&self) -> bool {
+        self.positions.contains_key("declaration-origin")
+    }
+    fn row_label_style(&self, index: usize) -> hbs_ui::tree::TreeLabelStyle {
+        if self
+            .items
+            .get(index)
+            .is_some_and(|(row, _)| row.id.as_ref() == "declaration-origin")
+        {
+            hbs_ui::tree::TreeLabelStyle::Description
+        } else {
+            hbs_ui::tree::TreeLabelStyle::Default
         }
     }
     fn row_tooltip(&self, index: usize) -> Option<SharedString> {

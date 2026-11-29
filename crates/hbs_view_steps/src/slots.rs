@@ -33,10 +33,46 @@ pub(crate) struct RoleRow {
 
 #[derive(Clone)]
 pub(crate) struct SlotRowSummary {
+    pub spans: std::sync::Arc<[hbs_ui::editor::TokenSpan]>,
     pub label: SharedString,
     pub kind: SharedString,
     pub location: SharedString,
     pub icon: hbs_ui::icons::Icon,
+}
+
+fn source_spans(
+    analysis: &hbs_workspace::DocumentAnalysis,
+    start: usize,
+    length: usize,
+) -> std::sync::Arc<[hbs_ui::editor::TokenSpan]> {
+    use hbs_script::TokenClass as Class;
+    use hbs_ui::editor::{TokenKind, TokenSpan};
+    let end = start + length;
+    let first = analysis
+        .tokens
+        .partition_point(|token| token.range.end <= start);
+    analysis.tokens[first..]
+        .iter()
+        .take_while(|t| t.range.start < end)
+        .filter_map(|t| {
+            let hbs_workspace::TokenClass::Script(class) = t.class else {
+                return None;
+            };
+            let kind = match class {
+                Class::Keyword => TokenKind::Keyword,
+                Class::Role | Class::Argument | Class::Name => TokenKind::Name,
+                Class::Member => TokenKind::Command,
+                Class::Number | Class::Unit | Class::Word => TokenKind::Literal,
+                Class::Text | Class::Title => TokenKind::Text,
+                Class::Comment => TokenKind::Comment,
+                _ => return None,
+            };
+            Some(TokenSpan {
+                range: t.range.start.max(start) - start..t.range.end.min(end) - start,
+                kind,
+            })
+        })
+        .collect()
 }
 
 struct Fact {
@@ -380,22 +416,44 @@ pub(crate) fn build(
         .into_iter()
         .filter_map(|(line, f)| {
             let physical = text.line(line)?;
-            let raw = text.text(physical.content)?.trim();
-            let label = if f.kind == lang.label("Action", "동작") {
-                match f.role {
-                    Some(role) => format!("{role}.{}", f.short),
-                    None => raw.to_owned(),
+            let line_text = text.text(physical.content)?;
+            let raw = line_text.trim();
+            let (label, spans) = if let Some(role) = &f.role {
+                use hbs_ui::editor::{TokenKind, TokenSpan};
+                let mut label = String::new();
+                let mut spans = Vec::new();
+                if f.kind != lang.label("Action", "동작") {
+                    label.push_str(f.kind);
+                    spans.push(TokenSpan {
+                        range: 0..label.len(),
+                        kind: TokenKind::Keyword,
+                    });
+                    label.push(' ');
                 }
-            } else if let Some(role) = &f.role {
-                format!("{} {role}.{}", f.kind, f.short)
+                let start = label.len();
+                label.push_str(role);
+                spans.push(TokenSpan {
+                    range: start..label.len(),
+                    kind: TokenKind::Name,
+                });
+                label.push('.');
+                let start = label.len();
+                label.push_str(&f.short);
+                spans.push(TokenSpan {
+                    range: start..label.len(),
+                    kind: TokenKind::Command,
+                });
+                (label, spans.into())
             } else {
-                raw.to_owned()
+                let start = physical.content.start + line_text.len() - line_text.trim_start().len();
+                (raw.to_owned(), source_spans(analysis, start, raw.len()))
             };
             let icon = kind_icon(f.kind);
             let number = physical.number;
             Some((
                 line,
                 SlotRowSummary {
+                    spans,
                     kind: if f.kind == "within" {
                         lang.label("window", "창")
                     } else {
