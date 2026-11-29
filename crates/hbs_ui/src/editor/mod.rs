@@ -2166,7 +2166,7 @@ impl DocumentEditor {
         if let Some(metrics) = self.view.metrics
             && metrics.font_size == font_size
             && metrics.theme == style.theme
-            && metrics.ui_font == style.metrics.ui_font_size()
+            && metrics.ui == style.metrics
         {
             return metrics;
         }
@@ -2189,7 +2189,7 @@ impl DocumentEditor {
         let space = measure(" ");
         let metrics = Metrics {
             font_size,
-            ui_font: style.metrics.ui_font_size(),
+            ui: style.metrics,
             theme: style.theme,
             row_height: font_size * 1.5,
             space,

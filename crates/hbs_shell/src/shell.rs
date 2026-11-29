@@ -204,7 +204,7 @@ struct OpenTab {
     info: TabInfo,
     tooltip: Option<SharedString>,
     body: OpenBody,
-    toolbar: Option<(AnyView, &'static str, FocusHandle)>,
+    toolbar: Option<(AnyView, Option<(&'static str, FocusHandle)>)>,
 }
 
 /// What an open document tab shows.
@@ -229,7 +229,7 @@ impl OpenTab {
     /// 55.4 item 7; the kit's `restore_hidden_focus`).
     fn release_focus(&self, destination: &FocusHandle, window: &mut Window, cx: &mut App) {
         restore_hidden_focus(self.shown_focus(), destination, window, cx);
-        if let Some((_, _, run)) = &self.toolbar {
+        if let Some((_, Some((_, run)))) = &self.toolbar {
             restore_hidden_focus(run, destination, window, cx);
         }
         if let OpenBody::Subviews(subviews) = &self.body {
@@ -302,7 +302,7 @@ pub struct Shell {
     status_focus: FocusRegion,
     root: FocusHandle,
     cells: Vec<StatusCell>,
-    diagnostics: [Option<SharedString>; 2],
+    diagnostics: [Option<DiagnosticCount>; 4],
     caret: Option<(usize, usize)>,
     splitters: [Entity<Splitter>; 4],
     menu: Entity<Menu>,
@@ -344,6 +344,13 @@ pub struct Shell {
     choice_restored: [bool; 3],
     bench_close: Option<crate::BenchCloseRequest>,
     safety_focus: FocusHandle,
+}
+
+/// A published diagnostic count and its full localized description, including freshness.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiagnosticCount {
+    pub number: SharedString,
+    pub tooltip: SharedString,
 }
 
 /// The icon and tone of the bench's state label in the status bar.
@@ -458,7 +465,7 @@ impl Shell {
             status_focus: FocusRegion::new(5, cx),
             root: cx.focus_handle(),
             cells,
-            diagnostics: [None, None],
+            diagnostics: Default::default(),
             caret: None,
             splitters,
             menu,

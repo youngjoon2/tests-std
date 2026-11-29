@@ -65,7 +65,7 @@ pub struct DocumentTab {
     pub(crate) tooltip: Option<SharedString>,
     pub(crate) dirty: bool,
     pub(crate) body: TabBody,
-    pub(crate) toolbar: Option<(AnyView, &'static str)>,
+    pub(crate) toolbar: Option<(AnyView, Option<&'static str>)>,
 }
 
 /// What a document tab holds: one view (contracts 46 and 48), or from contract 55 its
@@ -118,13 +118,14 @@ impl DocumentTab {
     }
 
     /// Puts live, document-owned content before the view selector and the registered Run
-    /// command after it. The content follows this document across subview changes.
+    /// command after it when supplied. Other document kinds only show their content
+    /// and view selector. The content follows this document across subview changes.
     pub fn editor_toolbar(
         mut self,
         content: impl Into<AnyView>,
-        run_command: &'static str,
+        run_command: impl Into<Option<&'static str>>,
     ) -> Self {
-        self.toolbar = Some((content.into(), run_command));
+        self.toolbar = Some((content.into(), run_command.into()));
         self
     }
 

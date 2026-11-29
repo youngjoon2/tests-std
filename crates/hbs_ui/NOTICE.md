@@ -165,6 +165,9 @@ filtering are authored here. No external package or asset was added.
 
 ## T071 scrollbar
 
+Sectioned trees use the GPUI measured-list and scrollbar adapter APIs from
+`crates/gpui/src/elements/list.rs` at the same Apache-2.0 revision cited below.
+
 `src/scrollbar.rs`, `src/scrollbar_tests.rs` and the additions to `src/list.rs`
 and `examples/gallery.rs` (now `examples/gallery/main.rs`) adapt the GPUI handle, canvas, hitbox, paint and
 headless event API patterns from <https://github.com/zed-industries/zed>, commit
@@ -197,6 +200,9 @@ above (ISC + Feather MIT). Existing 13 icons remain byte-for-byte unchanged.
 | activity.svg | 050FBCDA05E13C2051CF857683645E19C6B180861EF4D0CC28A6F09BA1EA1666 |
 | message-square.svg | 5812A3BE783FDCD73EFD2B6026E03131E4B8C6649E7D52AA2DC7BF2E2023A59D |
 | ellipsis.svg | 4F495CC72013FFDFEC677F03B33A150F7B4DD741979283FD6853A09024BCA112 |
+| circle-question-mark.svg | 975DB087DA041530DBF59BA1E61A7B99C3519FAD43DAE6375E42CCC74BA63924 |
+| arrow-down-to-line.svg | D44032BA6C8D27FA6B1589831A4CF5E22ACF3B1E7BB7852913C1BF323B1FD7DE |
+| arrow-up-from-line.svg | 4B8F99C4836217108BEDC4122C4375ABCD8DDB45D0453FBF44775DF26656C5C8 |
 
 ## T110 multiline input
 

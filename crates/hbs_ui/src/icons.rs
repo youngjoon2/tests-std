@@ -57,10 +57,47 @@ pub enum Icon {
     Rerun,
     Pack,
     More,
+    Unresolved,
+    StepInto,
+    StepOut,
+}
+
+/// Diagnostic count appearance shared by the editor, status bar, and Problems.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiagnosticKind {
+    Error,
+    Warning,
+    Unresolved,
+    Hint,
+}
+
+impl DiagnosticKind {
+    pub const ALL: [Self; 4] = [Self::Error, Self::Warning, Self::Unresolved, Self::Hint];
+
+    pub const fn shows_zero(self) -> bool {
+        matches!(self, Self::Error | Self::Warning)
+    }
+
+    pub const fn icon(self) -> Icon {
+        match self {
+            Self::Error => Icon::Error,
+            Self::Warning => Icon::Warning,
+            Self::Unresolved => Icon::Unresolved,
+            Self::Hint => Icon::Info,
+        }
+    }
+
+    pub const fn color(self) -> Token {
+        match self {
+            Self::Error | Self::Unresolved => Token::Error,
+            Self::Warning => Token::Warning,
+            Self::Hint => Token::Hint,
+        }
+    }
 }
 
 impl Icon {
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 48] = [
         Self::Menu,
         Self::Minus,
         Self::Square,
@@ -106,6 +143,9 @@ impl Icon {
         Self::Rerun,
         Self::Pack,
         Self::More,
+        Self::Unresolved,
+        Self::StepInto,
+        Self::StepOut,
     ];
 
     pub const fn file_name(self) -> &'static str {
@@ -154,6 +194,9 @@ impl Icon {
             Self::Checked => "square-check.svg",
             Self::Rerun => "rotate-ccw.svg",
             Self::Pack => "package.svg",
+            Self::Unresolved => "circle-question-mark.svg",
+            Self::StepInto => "arrow-down-to-line.svg",
+            Self::StepOut => "arrow-up-from-line.svg",
             Self::More => "ellipsis.svg",
         }
     }
@@ -204,6 +247,9 @@ impl Icon {
             Self::Checked => include_bytes!("../assets/lucide/square-check.svg"),
             Self::Rerun => include_bytes!("../assets/lucide/rotate-ccw.svg"),
             Self::Pack => include_bytes!("../assets/lucide/package.svg"),
+            Self::Unresolved => include_bytes!("../assets/lucide/circle-question-mark.svg"),
+            Self::StepInto => include_bytes!("../assets/lucide/arrow-down-to-line.svg"),
+            Self::StepOut => include_bytes!("../assets/lucide/arrow-up-from-line.svg"),
             Self::More => include_bytes!("../assets/lucide/ellipsis.svg"),
         }
     }
@@ -226,6 +272,19 @@ impl Icon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn count_indicators_use_four_distinct_icons_and_only_keep_zero_errors_and_warnings() {
+        let kinds = DiagnosticKind::ALL;
+        assert_eq!(
+            kinds.map(DiagnosticKind::shows_zero),
+            [true, true, false, false]
+        );
+        let names = kinds.map(|kind| kind.icon().file_name());
+        for (i, name) in names.iter().enumerate() {
+            assert!(!names[..i].contains(name));
+        }
+    }
 
     // Fixed FNV-1a byte fingerprints of the independently audited upstream
     // release. SHA-256 reference hashes and source URLs are in NOTICE.md.
@@ -278,6 +337,9 @@ mod tests {
             (Icon::Rerun, 297, 7783432665466076376),
             (Icon::Pack, 446, 2610211113281972879),
             (Icon::More, 312, 6204029344839129540),
+            (Icon::Unresolved, 322, 9189000719556849752),
+            (Icon::StepInto, 285, 2896966001135610146),
+            (Icon::StepOut, 285, 17544565428350820482),
         ];
         assert_eq!(expected.map(|(icon, _, _)| icon), Icon::ALL);
         for (icon, size, fingerprint) in expected {

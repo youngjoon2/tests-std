@@ -63,20 +63,32 @@ impl Render for Tooltip {
         };
         #[cfg(test)]
         RENDERED_TOOLTIPS.with(|texts| texts.borrow_mut().push(text.clone()));
-        style
-            .floating(div())
-            .id("tooltip")
-            .debug_selector(|| "tooltip".into())
-            .max_w(px(style.metrics.tooltip_max_width()))
-            .p(px(style.metrics.padding()))
-            .border(px(style.metrics.line()))
-            .border_color(style.theme.color(Token::Border))
-            .bg(style.theme.color(Token::ElevatedSurfaceBackground))
-            .font_family(FONT_FAMILY)
-            .text_size(px(style.metrics.ui_font_size()))
-            .text_color(style.theme.color(Token::Text))
-            .child(crate::painted_text(text))
+        tooltip_surface(style, text)
     }
+}
+
+/// A tooltip for lightweight controls that are given a window style snapshot.
+pub(crate) struct StyledTooltip(pub(crate) crate::UiStyle, pub(crate) SharedString);
+impl Render for StyledTooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        tooltip_surface(self.0, self.1.clone())
+    }
+}
+
+fn tooltip_surface(style: crate::UiStyle, text: SharedString) -> impl IntoElement {
+    style
+        .floating(div())
+        .id("tooltip")
+        .debug_selector(|| "tooltip".into())
+        .max_w(px(style.metrics.tooltip_max_width()))
+        .p(px(style.metrics.padding()))
+        .border(px(style.metrics.line()))
+        .border_color(style.theme.color(Token::Border))
+        .bg(style.theme.color(Token::ElevatedSurfaceBackground))
+        .font_family(FONT_FAMILY)
+        .text_size(px(style.metrics.ui_font_size()))
+        .text_color(style.theme.color(Token::Text))
+        .child(crate::painted_text(text))
 }
 
 /// The original string reaches GPUI unchanged; only its shaped display is elided.
@@ -120,6 +132,18 @@ impl TruncatedLabel {
         self
     }
 
+    pub(crate) fn table_heading(
+        mut self,
+        style: crate::table::TableHeaderStyle,
+        right_aligned: bool,
+    ) -> Self {
+        self.role = crate::label_text::LabelRole::TableHeading {
+            style,
+            right_aligned,
+        };
+        self
+    }
+
     pub fn code(self) -> Self {
         self.content_style(true)
     }
@@ -154,6 +178,16 @@ impl RenderOnce for TruncatedLabel {
             .min_w_0()
             .flex_1()
             .flex()
+            .when(
+                matches!(
+                    self.role,
+                    crate::label_text::LabelRole::TableHeading {
+                        right_aligned: true,
+                        ..
+                    }
+                ),
+                |label| label.justify_end(),
+            )
             .overflow_hidden()
             .font_family(self.role.family())
             .text_size(self.role.size(style))

@@ -140,6 +140,7 @@ impl Shell {
             .flex_shrink_0()
             .items_center()
             .px(px(metrics.padding()))
+            .gap(px(metrics.space()))
             .h(px(metrics.tab_height()))
             .overflow_hidden()
             .bg(style.theme.color(Token::ToolbarBackground));
@@ -179,12 +180,12 @@ impl Shell {
                 .min_w_0()
                 .flex_1()
                 .overflow_hidden()
-                .children(tab.toolbar.as_ref().map(|(view, _, _)| view.clone())),
+                .children(tab.toolbar.as_ref().map(|(view, _)| view.clone())),
         );
         if subviews.is_some() {
             strip = strip.child(choices);
         }
-        if let Some((_, id, focus)) = &tab.toolbar {
+        if let Some((_, Some((id, focus)))) = &tab.toolbar {
             let id = *id;
             let shell = shell.clone();
             let reason = self.command_refusal(id, style.language, cx);

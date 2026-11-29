@@ -328,7 +328,7 @@ impl Render for VirtualList {
                                 .overflow_hidden()
                                 .flex()
                                 .items_center()
-                                .px(px(10.))
+                                .px(metrics.scaled_px(10.))
                                 .bg(if selected {
                                     style.selected_row_color()
                                 } else {

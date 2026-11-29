@@ -101,6 +101,11 @@ impl UiMetrics {
         units * self.ui.pixels()
     }
 
+    /// Convert a layout dimension at the default 14-DIP UI to this window's size.
+    pub fn scaled_px(self, at_default: f32) -> Pixels {
+        px(at_default * (self.ui.pixels() / FontSize::UI_DEFAULT.pixels()))
+    }
+
     pub fn title_size(self) -> f32 {
         self.rem_pixels(1.0)
     }
@@ -121,11 +126,11 @@ impl UiMetrics {
         self.rem_pixels(2.0)
     }
     pub fn tree_row_height(self) -> f32 {
-        self.rem_pixels(1.6).ceil()
+        self.rem_pixels(1.6)
     }
     /// Command palette and finder row height, scaled from the approved 14 DIP UI.
     pub fn picker_row_height(self) -> f32 {
-        self.rem_pixels(25. / 14.).round()
+        self.rem_pixels(25. / 14.)
     }
     pub fn row_height(self) -> f32 {
         self.rem_pixels(2.0)
@@ -184,6 +189,7 @@ mod tests {
         for (font, height, padding, space, icon, hit) in [
             (12, 24.0, 6.0, 3.0, 12.0, 6.0),
             (14, 28.0, 7.0, 3.5, 14.0, 7.0),
+            (18, 36.0, 9.0, 4.5, 18.0, 9.0),
             (24, 48.0, 12.0, 6.0, 24.0, 12.0),
         ] {
             let metrics = UiMetrics::new(FontSize::new(font).unwrap(), FontSize::CONTENT_DEFAULT);
@@ -191,7 +197,12 @@ mod tests {
             assert_eq!(metrics.segment_height(), 1.55 * font as f32);
             assert_eq!(metrics.tab_height(), height);
             assert_eq!(metrics.row_height(), height);
-            assert_eq!(metrics.tree_row_height(), (font as f32 * 1.6).ceil());
+            assert_eq!(metrics.tree_row_height(), font as f32 * 1.6);
+            assert_eq!(metrics.picker_row_height(), (25. / 14.) * font as f32);
+            for reference in [4., 8., 10., 64., 90., 130., 250., 330.] {
+                let actual = f32::from(metrics.scaled_px(reference));
+                assert!((actual / reference - font as f32 / 14.).abs() < 0.0001);
+            }
             assert_eq!(metrics.padding(), padding);
             assert_eq!(metrics.space(), space);
             assert_eq!(metrics.icon_size(), icon);

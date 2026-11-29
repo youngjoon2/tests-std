@@ -36,7 +36,7 @@ use std::ops::Range;
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Metrics {
     pub font_size: Pixels,
-    pub ui_font: f32,
+    pub ui: crate::metrics::UiMetrics,
     pub theme: Theme,
     pub row_height: Pixels,
     pub space: Pixels,
@@ -122,6 +122,7 @@ pub(super) struct Painting {
     composition: Vec<Bounds<Pixels>>,
     caret: Option<Bounds<Pixels>>,
     row_height: Pixels,
+    number_gap: Pixels,
     hovered: Option<usize>,
     total_rows: usize,
     origin: Point<Pixels>,
@@ -135,16 +136,12 @@ struct PaintRow {
     segments: Vec<(Pixels, ShapedLine)>,
 }
 
-/// The thickness of a mark's underline ([출발점], `hbs_ui.md` 28.4).
-const MARK_UNDERLINE: Pixels = px(2.);
-
-// The confirmed gutter leaves one numeral-to-code gap even when breakpoint lanes grow.
-const MIN_GUTTER_WIDTH: Pixels = px(56.);
-const NUMBER_TO_CODE_GAP: Pixels = px(14.);
-
 impl DocumentEditor {
+    // Keep a full UI rem between the last digit and the source, including at other zoom levels.
     fn gutter_width(&self, measures: &Metrics, rows: usize) -> Pixels {
-        let numbers = measures.digit * gutter_digits(rows) as f32 + NUMBER_TO_CODE_GAP;
+        let number_gap = measures.ui.scaled_px(14.);
+        let minimum = measures.ui.scaled_px(56.);
+        let numbers = measures.digit * gutter_digits(rows) as f32 + number_gap;
         let marks = if self.debug_position.is_some() {
             2
         } else if self.breakpoints.is_empty() {
@@ -153,13 +150,13 @@ impl DocumentEditor {
             1
         };
         let numbered_marks = measures.padding
-            + px(9.) * marks as f32
+            + measures.ui.scaled_px(9.) * marks as f32
             + measures.digit * (rows.max(1).ilog10() + 1) as f32
-            + NUMBER_TO_CODE_GAP;
+            + number_gap;
         if marks == 0 {
-            MIN_GUTTER_WIDTH.max(numbers)
+            minimum.max(numbers)
         } else {
-            MIN_GUTTER_WIDTH.max(numbers).max(numbered_marks)
+            minimum.max(numbers).max(numbered_marks)
         }
     }
 }
@@ -327,7 +324,7 @@ impl DocumentEditor {
                         let label = mark.glyph();
                         window.text_system().shape_line(
                             label.into(),
-                            px(9.),
+                            metrics.ui.scaled_px(9.),
                             &[TextRun {
                                 len: label.len(),
                                 font: font(CODE_FONT_FAMILY),
@@ -338,7 +335,7 @@ impl DocumentEditor {
                         )
                     });
                     (
-                        gutter.left() + metrics.padding + px(9.) * column as f32,
+                        gutter.left() + metrics.padding + metrics.ui.scaled_px(9.) * column as f32,
                         glyph.clone(),
                     )
                 })
@@ -534,6 +531,7 @@ impl DocumentEditor {
             self.redraw_later(cx);
         }
         Painting {
+            number_gap: metrics.ui.scaled_px(14.),
             viewport,
             gutter,
             text: text_bounds,
@@ -665,7 +663,10 @@ impl DocumentEditor {
         }
         let bottom = self.view.origin.y + metrics.row_height * (row + 1) as f32;
         (right > left).then(|| {
-            Bounds::from_corners(point(left, bottom - MARK_UNDERLINE), point(right, bottom))
+            Bounds::from_corners(
+                point(left, bottom - metrics.ui.scaled_px(2.)),
+                point(right, bottom),
+            )
         })
     }
 
@@ -953,7 +954,7 @@ impl Element for EditorElement {
                             failure.get_or_insert(error.to_string());
                         }
                     }
-                    let x = painting.gutter.right() - NUMBER_TO_CODE_GAP - row.number.width();
+                    let x = painting.gutter.right() - painting.number_gap - row.number.width();
                     if let Err(error) =
                         row.number
                             .paint(point(x, row.top), rh, TextAlign::Left, None, window, cx)

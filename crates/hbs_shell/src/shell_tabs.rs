@@ -139,7 +139,8 @@ impl Shell {
             },
             tooltip,
             body,
-            toolbar: toolbar.map(|(view, run)| (view, run, hbs_ui::focus_handle(0, cx))),
+            toolbar: toolbar
+                .map(|(view, run)| (view, run.map(|id| (id, hbs_ui::focus_handle(0, cx))))),
         });
         self.prepare_tabs();
         self.sync_strip(window, cx);

@@ -92,7 +92,7 @@ TGL-SOFT: 조금 둥근 토글 스위치」). 목록·트리·표의 이름은 U
 
 `metrics::FONT_FAMILY`는 IBM Plex Sans KR이고, `metrics::CODE_FONT_FAMILY`는 D2Coding이다. `install_fonts`가 앱에 등록하는 세 파일과 배포판·라이선스는 [키트 고지](../../crates/hbs_ui/NOTICE.md)에 있다.
 
-`TruncatedLabel::heading()`은 짧은 구역 이름을 보조 단계, semibold, 흐린 색으로 그리고 조형된 글자 묶음 사이에 0.06em을 둔다. 표시 폭과 말줄임 계산에도 이 간격이 들어간다. 완성형·분해형 한글과 결합 기호는 묶음 안의 원래 글리프 위치를 지킨다. `TreeSource::visual_depth(index, depth)`는 행의 들여쓰기만 바꾼다. 기본값은 원래 깊이이며, 구역 머리 아래 첫 파일을 왼쪽에 맞추는 소스는 `depth.saturating_sub(1)`을 돌려준다. 행 검증, 부모 키 탐색, 복사, 프레임의 깊이와 가상화 높이는 원래 트리 자료를 따른다.
+`TruncatedLabel::heading()`은 짧은 구역 이름을 보조 단계, semibold, 흐린 색으로 그리고 조형된 글자 묶음 사이에 0.06em을 둔다. 표시 폭과 말줄임 계산에도 이 간격이 들어간다. 완성형·분해형 한글과 결합 기호는 묶음 안의 원래 글리프 위치를 지킨다. `TreeSource::visual_depth(index, depth)`는 행의 들여쓰기만 바꾼다. 기본값은 원래 깊이이며, 구역 머리 아래 첫 파일을 왼쪽에 맞추는 소스는 `depth.saturating_sub(1)`을 돌려준다. 행 검증, 부모 키 탐색, 복사와 프레임의 깊이는 원래 트리 자료를 따른다. 구역 머리는 1.85rem, 일반 행은 1.6rem이며, 둘째 구역부터 머리 앞에 UI 14 기준 6 DIP를 둔다. 첫 행의 `row_style(0).section`을 선언한 트리는 구역 높이를 가상화하는 `gpui::list`를 쓴다. 처음에 일반 행이 있는 구역 트리는 `TreeSource::has_sections()`를 선언한다. 일반 트리는 `uniform_list`를 쓴다.
 
 ## 토큰 목록과 요소 대응
 
@@ -132,8 +132,8 @@ TGL-SOFT: 조금 둥근 토글 스위치」). 목록·트리·표의 이름은 U
 투명 테두리는 처음부터 존재해 포커스 전환에 크기가 흔들리지 않는다.
 `StatusLabel::new`는 `Icon`과 공백 아닌 문구를 함께 받아야 성공한다. 같은 색을 쓰는
 상태라도 두 신호를 유지해야 한다. `StatusTone`은 Error/Warning/Success/Info/Hint다.
-짧은 상태는 단추 높이 한 줄이다. 긴 문구는 아이콘 다음의 남은 폭에 맞춰 다음 줄로 이어지고,
-공백 없는 긴 값도 폭 안에서 감긴다. 아이콘은 첫 줄의 크기와 자리를 지키며 문구 전체가 라벨 높이를 정한다.
+기본 상태 값은 아이콘과 본문 크기의 맨 글이다. 긴 문구는 아이콘 다음의 남은 폭에 맞춰 다음 줄로 이어지고,
+공백 없는 긴 값도 폭 안에서 감긴다. `.status_bar()`는 한 줄 보조 단계의 맨 글이고, `.chip()`은 머리에 배지가 필요한 곳의 테두리 칩이다. `.with_context(id, name, full_text)`로 이름·경로·자리를 앞에 달면 앞 글이 먼저 줄어들고 상태 아이콘과 낱말은 온전히 남는다. 툴팁은 전체 글을 보인다.
 
 ## 아이콘 출처
 
@@ -647,6 +647,7 @@ A→B→A로 바뀌어도 예전 A 후보가 되살아나지 않는다. 새 A �
 | `ScrollAxis::{Vertical, Horizontal}` | 이동 축 |
 | `ScrollSource::from(ScrollHandle)` | 일반 영역의 기존 handle을 공유 |
 | `ScrollSource::from(UniformListScrollHandle)` | 고정 높이 목록의 공개 `base_handle`을 공유 |
+| `ScrollSource::from(gpui::ListState)` | 높이가 다른 행 목록의 뷰포트·범위·오프셋을 쓰고 끌기 동안의 범위는 GPUI가 고정한다 |
 | `Scrollbar::new(axis, source)` | 한 축의 지속 상태. 생성·교체 시점에 한 번 만들고 보관 |
 | `Scrollbar::element(style)` | 그 프레임의 모양으로 그릴 절대 위치 요소. 스크롤하는 내용 밖의 같은 `relative` 부모에, 스크롤 영역 **뒤**의 자식으로 추가 |
 | `Scrollbar::frame()` | 마지막 paint에 제출한 `Option<ScrollbarFrame>`. 트랙·손잡이·누르는 경계, 내용/보이는 크기·양의 오프셋, 실제 색·토큰·선 폭·끌기 여부 |
@@ -684,11 +685,11 @@ div().relative().size_full()
 갱신해야 한다. 소유 영역과 같은 부모의 clipping 안에 두며, 막대 자체를 스크롤
 내용의 자식으로 넣지 않는다. 두 축의 모서리가 겹치면 나중에 그린 축이 입력을 받는다.
 
-출처를 묶는 경계는 `ScrollSource`다. 현재 두 출처는 같은 `ScrollHandle`을 쓰므로
-이 handle만 보관한다. 가변 높이 목록을 추가할 때 이 내부에 해당 어댑터를 더하고
-크기 읽기·오프셋 쓰기를 분기할 수 있다. 지금은 `ListState` 구현이나 전체 높이
-추정·순회가 없다. 그 목록의 첫 배치·너비 변경 O(N) 문제도 여기서 해결했다고
-주장하지 않는다(T007 r1/r2).
+출처를 묶는 경계는 `ScrollSource`다. 일반 영역과 고정 높이 목록은 같은 `ScrollHandle`을 쓰고,
+구역이 있는 트리의 가변 높이 목록은 `ListState`를 쓴다. 막대는 GPUI가 측정한 뷰포트·최대 오프셋과
+현재 위치를 읽고 같은 원천의 위치를 바꾼다. 일반 행 높이로 초기 추정한 다음 실제로 보이는 행을
+재어 바로잡는다. 구역 트리에서 행 수나 줌이 바뀔 때 GPUI의 높이 인덱스를 초기화하는 비용은
+행 수에 비례한다. 원천의 행 내용은 보이는 범위에 대해서만 물어본다.
 
 ### 조작·치수·그리기
 
@@ -1883,10 +1884,10 @@ impl Tree {
     행의 수는 원천의 행 수와 상관없다(28.13의 측정: 5만 행에서 22행).
   - 키와 누르기: 그 행과 앞 행, 그 행의 부모. `left`는 원천의 `parent`로 부모에 가고 행을 거슬러 읽지
     않는다.
-  - `set_source`: 선택이 있으면 그 식별의 `position`과, 그 행과 앞 행과 그 부모. 선택이 없으면 아무
+  - `set_source`: 선택이 있으면 그 식별의 `position`과, 그 행과 앞 행과 그 부모. 구역 유무는 `has_sections`로 묻고 기본 구현은 빈 목록을 제외하고 첫 행의 스타일만 묻는다. 선택이 없으면 행 내용은 아무
     것도 묻지 않는다. 행을 검사하지도 옮겨 담지도 않는다.
-- **행.** 고정 높이의 가상 행이고 보이는 행만 만든다(`VirtualList`처럼). 행의 높이는 키트 목록의 행
-  높이(`UiMetrics::row_height`)이고 여백은 `padding`과 `space`다(46.16과 같다). 깊이마다 1rem 들여
+- **행.** 가상 행이고 보이는 행만 만든다. 일반 행의 높이는 1.6rem, 구역 머리는 1.85rem이며 일반 행의
+  좌우 여백은 `padding`과 `space`다. 첫 구역을 제외한 머리 앞에는 UI 14 기준 6 DIP 빈 곳을 둔다. 깊이마다 1rem 들여
   쓴다. 펼칠 수 있는 행에는 모양으로 상태를 보이는 갈매기 표시가 있다.
 - **검사: 언제, 어디서.** 트리는 묻는 행을 **물을 때마다** 검사한다: 그릴 때 그 프레임에 만드는 행,
   키나 누르기가 닿는 행, `select`와 `set_source`가 찾는 행. 원천 전체를 미리 검사하지 않는다(그러면
@@ -3189,11 +3190,13 @@ pub fn toggle_selector(on: bool, label: &str) -> String;   // "toggle:on:{label}
 
 ## 소유자 리뷰의 상태 표시와 동작 아이콘
 
+진단의 `icons::DiagnosticKind::{Error, Warning, Unresolved, Hint}`는 편집기·상태 표시줄·문제 층이 함께 쓰는 `icon()`과 `color()`를 정한다. 오류와 경고는 수가 알려지면 0도 보인다. 풀리지 않음과 힌트는 1개 이상일 때 보인다(`shows_zero()`). `Icon::StepInto`와 `StepOut`은 막대가 있는 화살표이고 이전·다음 실패는 단순 화살표다.
+
 좁은 패널 머리의 고르기는 `Menu::with_fitted_trigger()`로 닫힌 단추의 폭을 표시 이름에 맞춘다. 열린 목록은 항목에 필요한 너비를 쓴다. Project의 Tests·Folders처럼 여러 단추가 부제 옆에 놓이면 `Button::compact_padding()`으로 양쪽 안 여백을 줄이고 조작 높이를 유지한다.
 
 패널 머리의 단추는 `Button::new(id, "Pause  F6", focus, appearance).icon_only(Icon::Pause)`로 만든다. 꺼진 이유는 `.disabled_reason(Some(reason))`으로 넘기면 실행을 막고 툴팁에 이름·키와 이유가 뜬다. 패널에는 그 이유가 생긴 상태를 남긴다. 진단 수처럼 화면 글을 줄일 때는 `.status_item().icon(icon).icon_color(token).tooltip_label(full_label)`를 쓴다. 상태 표시줄의 패널 전환은 `.icon_only(icon).status_item().selected(selected)`다.
 
-Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`이며 안전 동작은 `Shield`다. 기록·디버그 동작에는 `UpArrow`, `DownArrow`, `GoToStart`, `StepBack`, `Run`, `StepOver`, `StepForward`, `GoToEnd`, `Pause`, `Square`, `Rerun`을 쓸 수 있다. `StatusLabel`은 의미에 맞는 아이콘·낱말을 보조 크기로 그리며 긴 값은 주어진 너비 안에서 줄을 바꾼다.
+Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`이며 안전 동작은 `Shield`다. 기록·디버그 동작에는 `UpArrow`, `DownArrow`, `GoToStart`, `StepBack`, `Run`, `StepOver`, `StepForward`, `GoToEnd`, `Pause`, `Square`, `Rerun`을 쓸 수 있다. `StatusLabel`은 키·값 줄에서 본문 크기의 맨 글, 상태 표시줄에서 보조 크기의 맨 글을 그린다. 테두리 칩은 `.chip()`으로 지정한다.
 
 
 ### 설정 창에 쓰는 입력과 틀

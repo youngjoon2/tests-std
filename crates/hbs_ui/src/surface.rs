@@ -25,6 +25,8 @@ pub enum ButtonKind {
     Icon,
     Primary,
     Segment,
+    /// A content-width text tab in a panel body.
+    PanelTab,
     Status,
 }
 
@@ -58,6 +60,20 @@ impl UiStyle {
         } else {
             Token::GhostBackground
         });
+        if kind == ButtonKind::PanelTab {
+            return element
+                .border_b_1()
+                .border_color(if selected {
+                    theme.color(Token::TextAccent)
+                } else {
+                    clear
+                })
+                .bg(if !inert && !idle {
+                    theme.color(Token::GhostHover)
+                } else {
+                    ghost
+                });
+        }
         if kind == ButtonKind::Status {
             return element
                 .border_1()
@@ -116,7 +132,10 @@ impl UiStyle {
         if self.depth != ButtonDepth::Bevel && bare && idle && !selected {
             return el;
         }
-        let shadow = |x, y, blur, c| BoxShadow::new(px(x), px(y), c).blur_radius(px(blur));
+        let shadow = |x, y, blur, c| {
+            BoxShadow::new(self.metrics.scaled_px(x), self.metrics.scaled_px(y), c)
+                .blur_radius(self.metrics.scaled_px(blur))
+        };
         match self.depth {
             ButtonDepth::Flat => {}
             ButtonDepth::Bevel => {
@@ -142,7 +161,7 @@ impl UiStyle {
                     };
                     el = el
                         .relative()
-                        .top(px(1.))
+                        .top(self.metrics.scaled_px(1.))
                         .shadow(vec![shadow(0., 1., 2., color).inset()]);
                 } else if icon {
                     el = el.shadow(vec![shadow(0., 1., 2., c.shadow)]);
@@ -205,6 +224,7 @@ impl UiStyle {
     /// Applies the selected depth to a menu, popup, modal, picker or tooltip.
     pub fn floating<S: Styled>(self, element: S) -> S {
         let c = self.theme.control_colors();
+        let scaled = |value| self.metrics.scaled_px(value);
         let el = element
             .bg(self.theme.color(Token::ElevatedSurfaceBackground))
             .border_1()
@@ -212,12 +232,12 @@ impl UiStyle {
         match self.depth {
             ButtonDepth::Flat => el,
             ButtonDepth::Bevel => el.shadow(vec![
-                BoxShadow::new(px(2.), px(2.), c.light).inset(),
-                BoxShadow::new(px(-2.), px(-2.), c.shade.opacity(0.6)).inset(),
+                BoxShadow::new(scaled(2.), scaled(2.), c.light).inset(),
+                BoxShadow::new(scaled(-2.), scaled(-2.), c.shade.opacity(0.6)).inset(),
             ]),
             ButtonDepth::SoftShadow | ButtonDepth::Gradient => el.shadow(vec![
-                BoxShadow::new(px(0.), px(12.), c.float_far).blur_radius(px(32.)),
-                BoxShadow::new(px(0.), px(2.), c.float_near).blur_radius(px(8.)),
+                BoxShadow::new(px(0.), scaled(12.), c.float_far).blur_radius(scaled(32.)),
+                BoxShadow::new(px(0.), scaled(2.), c.float_near).blur_radius(scaled(8.)),
             ]),
         }
     }
@@ -238,10 +258,10 @@ impl UiStyle {
             group.shadow(vec![
                 BoxShadow::new(
                     px(0.),
-                    px(1.),
+                    self.metrics.scaled_px(1.),
                     self.theme.control_colors().shadow.opacity(0.8),
                 )
-                .blur_radius(px(2.))
+                .blur_radius(self.metrics.scaled_px(2.))
                 .inset(),
             ])
         } else {
@@ -249,11 +269,32 @@ impl UiStyle {
         }
     }
 
+    /// Fixed-size, center-aligned separator between editor breadcrumb segments.
+    pub fn breadcrumb_separator(self) -> gpui::Svg {
+        crate::icons::Icon::Next
+            .draw(self.theme, Token::TextMuted, self.metrics)
+            .size(self.metrics.scaled_px(10.))
+            .flex_shrink_0()
+    }
+
+    /// Hosts panel-local text tabs. Use ButtonKind::PanelTab on each focusable choice.
+    pub fn panel_tabs(self) -> Div {
+        div()
+            .flex()
+            .items_center()
+            .min_w_0()
+            .h(px(self.metrics.rem_pixels(1.9)))
+            .gap(self.metrics.scaled_px(2.))
+            .px(self.metrics.scaled_px(8.))
+            .border_b_1()
+            .border_color(self.theme.color(Token::BorderVariant))
+    }
+
     /// Standard inset for free-standing information lines inside a panel.
     pub fn panel_line(self) -> Div {
         div()
             .min_w_0()
-            .px(px(10.))
+            .px(self.metrics.scaled_px(10.))
             .font_family(FONT_FAMILY)
             .text_size(px(self.metrics.body_size()))
     }
@@ -274,7 +315,7 @@ impl UiStyle {
                     .flex()
                     .items_center()
                     .min_h(px(self.metrics.rem_pixels(1.9)))
-                    .px(px(10.))
+                    .px(self.metrics.scaled_px(10.))
                     .bg(self.theme.color(Token::TabBarBackground))
                     .border_b_1()
                     .mb(px(-1.))
@@ -284,12 +325,12 @@ impl UiStyle {
             )
     }
 
-    /// A key/value row with the standard 130 DIP label column.
+    /// A key/value row with a label column scaled from 130 DIP.
     pub fn section_row(self, label: impl Into<SharedString>, value: impl IntoElement) -> Div {
         self.section_row_with_label_width(label, value, px(130.))
     }
 
-    /// Specify the label column in DIP. It shrinks to at most 45% of the available
+    /// Specify the label width at the 14-DIP UI size. It scales with the window and caps at 45% of the available
     /// content width so the value keeps a place on a narrow panel.
     pub fn section_row_with_label_width(
         self,
@@ -301,15 +342,18 @@ impl UiStyle {
             .flex()
             .items_center()
             .min_w_0()
-            .gap(px(10.))
+            .w_full()
+            .gap(self.metrics.scaled_px(10.))
             .min_h(px(self.metrics.rem_pixels(2.3)))
-            .px(px(10.))
-            .py(px(4.))
+            .font_family(FONT_FAMILY)
+            .text_size(px(self.metrics.body_size()))
+            .px(self.metrics.scaled_px(10.))
+            .py(self.metrics.scaled_px(4.))
             .border_t_1()
             .border_color(self.theme.color(Token::BorderVariant))
             .child(
                 crate::painted_text(label)
-                    .w(label_width.max(px(0.)))
+                    .w(self.metrics.scaled_px(f32::from(label_width).max(0.)))
                     .max_w(gpui::relative(0.45))
                     .flex_shrink_0()
                     .text_color(self.theme.color(Token::TextMuted)),
@@ -320,8 +364,8 @@ impl UiStyle {
     pub fn code_box(self, text: impl Into<SharedString>) -> Div {
         div()
             .min_w_0()
-            .px(px(10.))
-            .py(px(8.))
+            .px(self.metrics.scaled_px(10.))
+            .py(self.metrics.scaled_px(8.))
             .font_family(CODE_FONT_FAMILY)
             .line_height(px(self.metrics.content_font_size() * 1.4))
             .text_size(px(self.metrics.content_font_size()))
@@ -558,18 +602,64 @@ mod tests {
         );
     }
 
+    #[test]
+    fn only_the_active_panel_tab_has_an_accent_underline_at_every_depth() {
+        for theme in [Theme::Dark, Theme::Light] {
+            for depth in [
+                ButtonDepth::Flat,
+                ButtonDepth::Bevel,
+                ButtonDepth::SoftShadow,
+                ButtonDepth::Gradient,
+            ] {
+                let style = appearance(theme, depth);
+                for selected in [false, true] {
+                    let mut tab =
+                        style.control(div(), ButtonKind::PanelTab, selected, false, Press::Rest);
+                    assert_eq!(
+                        tab.style().border_widths,
+                        div().border_b_1().style().border_widths
+                    );
+                    assert_eq!(
+                        tab.style().border_color,
+                        Some(theme.color(if selected {
+                            Token::TextAccent
+                        } else {
+                            Token::BorderTransparent
+                        }))
+                    );
+                    assert_eq!(
+                        tab.style().background,
+                        div()
+                            .bg(theme.color(Token::GhostBackground))
+                            .style()
+                            .background
+                    );
+                    assert!(
+                        tab.style()
+                            .box_shadow
+                            .as_deref()
+                            .unwrap_or_default()
+                            .is_empty()
+                    );
+                }
+            }
+        }
+    }
+
     #[gpui::test]
     fn section_rows_keep_the_requested_label_width_and_room_for_narrow_values(
         cx: &mut gpui::TestAppContext,
     ) {
-        struct Rows;
+        use crate::metrics::FontSize;
+        struct Rows(FontSize);
         impl gpui::Render for Rows {
             fn render(
                 &mut self,
                 _: &mut gpui::Window,
                 _: &mut gpui::Context<Self>,
             ) -> impl IntoElement {
-                let style = appearance(Theme::Dark, ButtonDepth::SoftShadow);
+                let mut style = appearance(Theme::Dark, ButtonDepth::SoftShadow);
+                style.metrics = UiMetrics::new(self.0, FontSize::CONTENT_DEFAULT);
                 div()
                     .flex()
                     .flex_col()
@@ -587,21 +677,33 @@ mod tests {
                     ))
             }
         }
-        let (_, cx) = cx.add_window_view(|_, _| Rows);
-        for width in [360., 140.] {
-            cx.simulate_resize(gpui::size(px(width), px(200.)));
-            cx.run_until_parked();
-            for (label, value, desired) in [
-                ("text:General", "text:General value", 130.0_f32),
-                ("text:CSV", "text:CSV value", 90.),
-                ("text:Slot", "text:Slot value", 64.),
-            ] {
-                let label = cx.debug_bounds(label).expect("painted key");
-                let value = cx.debug_bounds(value).expect("painted value");
-                let available = width - 20.; // ten DIP of padding at each edge
-                assert!((label.size.width - px(desired.min(available * 0.45))).abs() <= px(1.));
-                assert_eq!(value.left() - label.right(), px(10.));
-                assert!(value.size.width > px(0.) && value.right() <= px(width - 10.));
+        let (rows, cx) = cx.add_window_view(|_, _| Rows(FontSize::UI_DEFAULT));
+        for ui in [12, 14, 18, 24] {
+            let size = FontSize::new(ui).expect("supported UI size");
+            rows.update(cx, |rows, cx| {
+                rows.0 = size;
+                cx.notify();
+            });
+            let scale = ui as f32 / 14.;
+            for width in [360., 140.] {
+                cx.simulate_resize(gpui::size(px(width), px(200.)));
+                cx.run_until_parked();
+                for (label, value, desired) in [
+                    ("text:General", "text:General value", 130.0_f32),
+                    ("text:CSV", "text:CSV value", 90.),
+                    ("text:Slot", "text:Slot value", 64.),
+                ] {
+                    let label = cx.debug_bounds(label).expect("painted key");
+                    let value = cx.debug_bounds(value).expect("painted value");
+                    let inset = 10. * scale;
+                    let available = width - 2. * inset;
+                    assert!(
+                        (label.size.width - px((desired * scale).min(available * 0.45))).abs()
+                            <= px(1.)
+                    );
+                    assert!((value.left() - label.right() - px(inset)).abs() <= px(1.));
+                    assert!(value.size.width > px(0.) && value.right() <= px(width - inset + 1.));
+                }
             }
         }
     }

@@ -311,11 +311,15 @@ fn the_editor_toolbar_reserves_space_for_scope_and_diagnostic_counts(cx: &mut Te
 #[gpui::test]
 fn project_and_conversation_headers_fit_the_default_docks(cx: &mut TestAppContext) {
     use gpui::{TextRun, font, px, size};
+    // Measure the bundled Studio face on the headless window, as in the kit's font test.
+    let platform_text = gpui_platform::current_platform(false).text_system();
+    let mut native_fonts =
+        TestAppContext::build_with_text_system(cx.dispatcher.clone(), None, platform_text);
     let scratch = ScratchApp::new("uix-dock-headings");
     scratch.write(&scratch.settings_file(), b"language = 'en'\n");
     let project = scratch.root().join("bench-demo");
     std::fs::create_dir_all(&project).unwrap();
-    let mut h = AppHarness::start(cx, scratch.inputs_with_packs()).unwrap();
+    let mut h = AppHarness::start(&mut native_fonts, scratch.inputs_with_packs()).unwrap();
     h.settle();
     h.update(|a, cx| a.open_folder(&project, cx)).unwrap();
     h.settle();
@@ -328,44 +332,49 @@ fn project_and_conversation_headers_fit_the_default_docks(cx: &mut TestAppContex
         })
     })
     .unwrap();
-    main.draw();
-    let subtitle = main
-        .cx
-        .debug_bounds("studio-header-label-bench-demo")
-        .unwrap();
-    let metrics = h.read(|_, cx| shell.read(cx).frame().metrics.unwrap());
-    let measured = main.update(|w, _| {
-        let name: gpui::SharedString = "bench-demo".into();
-        w.text_system()
-            .shape_line(
-                name.clone(),
-                px(metrics.body_size()),
-                &[TextRun {
-                    len: name.len(),
-                    font: font(hbs_ui::metrics::FONT_FAMILY),
-                    ..Default::default()
-                }],
-                None,
-            )
-            .width
-    });
-    assert!(
-        subtitle.size.width >= measured,
-        "project subtitle {subtitle:?} needs {measured:?}"
-    );
-    let head = main
-        .cx
-        .debug_bounds("shell-dock-header-hbstudio.panel.conversation")
-        .unwrap();
-    let add = main.cx.debug_bounds("new-conversation-icon").unwrap();
-    let more = main
-        .cx
-        .debug_bounds("shell-panel-menu-hbstudio.panel.conversation")
-        .unwrap();
-    assert!(
-        head.contains(&add.center()) && add.right() <= more.left() && more.right() <= head.right(),
-        "{head:?}: {add:?}, {more:?}"
-    );
+    for (setting, lang) in crate::lang::LANGUAGES {
+        crate::lang::set_language(&mut h, setting);
+        main.draw();
+        let subtitle = main
+            .cx
+            .debug_bounds("studio-header-label-bench-demo")
+            .unwrap();
+        let metrics = h.read(|_, cx| shell.read(cx).frame().metrics.unwrap());
+        let measured = main.update(|w, _| {
+            let name: gpui::SharedString = "bench-demo".into();
+            w.text_system()
+                .shape_line(
+                    name.clone(),
+                    px(metrics.body_size()),
+                    &[TextRun {
+                        len: name.len(),
+                        font: font(hbs_ui::metrics::FONT_FAMILY),
+                        ..Default::default()
+                    }],
+                    None,
+                )
+                .width
+        });
+        assert!(
+            subtitle.size.width >= measured,
+            "{lang:?} project subtitle {subtitle:?} needs {measured:?}"
+        );
+        let head = main
+            .cx
+            .debug_bounds("shell-dock-header-hbstudio.panel.conversation")
+            .unwrap();
+        let add = main.cx.debug_bounds("new-conversation-icon").unwrap();
+        let more = main
+            .cx
+            .debug_bounds("shell-panel-menu-hbstudio.panel.conversation")
+            .unwrap();
+        assert!(
+            head.contains(&add.center())
+                && add.right() <= more.left()
+                && more.right() <= head.right(),
+            "{head:?}: {add:?}, {more:?}"
+        );
+    }
     drop(h);
     scratch.finish();
 }

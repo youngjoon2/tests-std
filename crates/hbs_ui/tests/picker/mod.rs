@@ -725,15 +725,18 @@ fn the_rows_scale_with_the_font_and_survive_a_theme_change(cx: &mut TestAppConte
     for font in [12, 24, 16] {
         f.harness.fonts(font, font);
         let frame = f.frame();
-        assert_eq!(
-            frame.rows[0].bounds.size.height,
-            px((25. * font as f32 / 14.).round()),
+        let row = (25. / 14.) * font as f32;
+        assert_eq!(f.harness.style().metrics.picker_row_height(), row);
+        let row = px(row);
+        let pixel = f.harness.cx.update(|w, _| px(1. / w.scale_factor()));
+        assert!(
+            (frame.rows[0].bounds.size.height - row).abs() <= pixel,
             "font {font}"
         );
-        assert_eq!(
-            frame.viewport.unwrap().size.height,
-            px(PICKER_MAX_ROWS as f32 * (25. * font as f32 / 14.).round()),
-            "font {font}"
+        let height = frame.viewport.unwrap().size.height;
+        assert!(
+            (height - row * PICKER_MAX_ROWS as f32).abs() <= pixel,
+            "font {font}: {height:?}"
         );
     }
     f.harness.mode(ThemeMode::Dark);

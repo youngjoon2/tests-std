@@ -144,6 +144,42 @@ impl Fixture {
 }
 
 #[gpui::test]
+fn panel_headers_and_status_switches_keep_their_mock_spacing_at_each_zoom(cx: &mut TestAppContext) {
+    let mut f = Fixture::new(cx, true, None);
+    // The left and bottom panels must both be visible even at UI 24.
+    f.cx.simulate_resize(size(px(1800.), px(1100.)));
+    for font in [12, 14, 18, 24] {
+        f.cx.update(|_, cx| {
+            let appearance = f.view.read(cx).appearance.clone();
+            appearance.update(cx, |a, cx| {
+                a.set_fonts(FontSize::new(font).unwrap(), FontSize::CONTENT_DEFAULT, cx)
+            });
+        });
+        f.draw();
+        let rem = font as f32;
+        let near = |actual: Pixels, expected: f32| {
+            assert!(
+                (actual - px(expected * rem / 14.)).abs() <= px(1.),
+                "{font}: {actual:?}, expected {expected} at UI 14"
+            );
+        };
+        let header = f.cx.debug_bounds("shell-dock-header-p0-0").unwrap();
+        let title = f.cx.debug_bounds("shell-panel-title-p0-0").unwrap();
+        let subtitle = f.cx.debug_bounds("shell-panel-subtitle-p0-0").unwrap();
+        near(title.left() - header.left(), 10.);
+        near(subtitle.left() - title.right(), 6.);
+        let bottom = f.cx.debug_bounds("shell-dock-button-p3-0").unwrap();
+        let next = f.cx.debug_bounds("shell-dock-button-p3-1").unwrap();
+        let right = f.cx.debug_bounds("shell-dock-button-p2-0").unwrap();
+        // The bottom/right boundary has the same gap as two adjacent bottom switches.
+        near(next.left() - bottom.right(), 2.);
+        near(right.left() - next.right(), 2.);
+        let icon_width = px(0.85 * rem);
+        near(bottom.size.width - icon_width - px(2.), 14.);
+    }
+}
+
+#[gpui::test]
 fn painted_geometry_title_activation_and_native_hit_areas(cx: &mut TestAppContext) {
     let mut f = Fixture::new(cx, true, None);
     for font in [12, 16, 24] {
