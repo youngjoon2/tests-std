@@ -66,7 +66,7 @@ DUT나 벤치를 고르지 않고 [사전 점검 시작]이나 [연결](모니�
 
 #### FX-WIZ · 벤치 쪽의 탐색, 신원 확인, 연결 (판정 96, FR-UXA-46)
 
-- **단추 셋.** [파일 열기]·[되돌리기]·[다시 하기]·[저장] 뒤에 [탐색](`bench-page-discover`), [신원 확인](`bench-page-identify`), [연결](`bench-page-connect`)이 있다. 누르면 `BenchPageAction { action, document }`를 낸다: 벤치 패널의 `BenchAction::Discover`, `Preflight`, `Connect`와 그 문서다. 조립은 모든 `BenchEditor`가 생길 때(`observe_new`) 이 사건을 구독해 패널의 단추와 같은 처리로 보낸다. 새 길은 없다: [탐색]은 패널의 찾기 창과 탐색 요청, [신원 확인]은 패널의 [사전 점검 시작](저장된 두 파일의 사전 점검), [연결]은 패널의 [연결](사전 점검과 연결 확인 창)이다.
+- **단추 셋.** [파일 열기]·[되돌리기]·[다시 하기]·[저장] 뒤에 \[탐색](`bench-page-discover`), \[신원 확인](`bench-page-identify`), \[연결](`bench-page-connect`)이 있다. 누르면 `BenchPageAction { action, document }`를 낸다: 벤치 패널의 `BenchAction::Discover`, `Preflight`, `Connect`와 그 문서다. 조립은 모든 `BenchEditor`가 생길 때(`observe_new`) 이 사건을 구독해 패널의 단추와 같은 처리로 보낸다. 새 길은 없다: [탐색]은 패널의 찾기 창과 탐색 요청, [신원 확인]은 패널의 [사전 점검 시작](저장된 두 파일의 사전 점검), [연결]은 패널의 [연결](사전 점검과 연결 확인 창)이다.
 - **이 문서가 벤치다.** [신원 확인]과 [연결]에서 이 문서가 고른 벤치가 아니면, 조립이 상태 표시줄의 벤치 찾기 창과 같은 길(`change_wiring`, 그 확인과 거절)로 이 문서를 벤치로 고른 뒤 누른 일을 잇는다. DUT가 없으면 패널처럼 DUT 찾기 창을 띄우고 고른 뒤 잇는다.
 - **꺼진 단추.** 패널의 같은 동작이 꺼지는 상태에서 꺼지고 같은 이유를 `쓸 수 없음(이유)`로 보인다(`BenchAction::unavailable`). 누르면 그 이유를 메시지로 보이고 아무것도 내지 않는다.
 - **신원과 탐색의 행.** 필드 행과 드라이버 행 뒤에, 보이는 관찰(열린 연결의 것, 없으면 마지막 사전 점검, 없으면 마지막 관찰)의 장비마다 `{장비} · 신원` 행이 있다. 세부는 `{장비 상태} · {장비 신원}`이고, 사전 점검의 것이면 ` · 사전 점검`(낡았으면 ` · 낡음`)이 붙는다: 연결 전의 신원은 선언의 것(`선언 없음`, `확인할 수 없음`)이고 장비에서 읽은 것이 아니다(ux 2.1의 신원 두 걸음). 그 뒤에 패널과 같은 탐색 행이 있다. 행은 백그라운드에서 짓고 마지막에 요청한 것만 보인다.
@@ -124,6 +124,14 @@ DUT나 벤치를 고르지 않고 [사전 점검 시작]이나 [연결](모니�
 ### FX-UI2c · 거부의 이유 (판정 96, FR-FNB-3의 화면 몫)
 
 벤치 요청의 거부(`BenchSnapshot::error`의 `BenchFault::Client`)는 상세 줄에 엔진의 상세와 함께 호스트의 이유를 그 창의 언어로 보인다(` · 이유 · <이유>`, 계약 33d). `BenchPanel::detail()`은 그 상세 줄의 글이다(`status()`와 같은 읽기). 시험: `hbstudio`의 `fx_ui2c::a_refused_pack_or_bench_request_shows_the_hosts_reason_in_the_window_language`.
+
+### FU-RUN2 · 능력별 검증의 낱말과 증거
+
+화면 글은 바뀌지 않는다.
+
+- **낱말.** 능력별 검증 행(`<장비> · 능력별 검증 · <능력>`, 세부 `… · 관찰 <수준>`)의 수준 철자의 낱말은 `hbs_station::monitor::verification_level_in`이다(`hbs_station.md`의 「FU-RUN2 · 능력의 증거를 찾는 곳과 수준의 낱말」): `선언됨`, `자기 시뮬레이션과 일치`, `이 버전이 모르는 값 <철자>`. 모니터의 행과 실행 패널의 역할 읽기가 쓰는 대응과 같다. 관찰이 없으면 앞과 같이 `알 수 없음`, 글이 아닌 값은 그 값 그대로다.
+- **벤치 드라이버의 수준.** 원천이 벤치 드라이버인 근거와 채널·장비 행의 `벤치 드라이버 · <수준> · <출처>`는 그 장비의 `base` 능력의 증거이고, 그 증거는 `hbs_station::monitor::capability_verification`이 찾는다(모니터와 같은 찾기). 증거가 없으면 `알 수 없음`이다.
+- 시험: `src/evidence.rs`의 `levels::a_capability_verification_row_keeps_its_words`(두 언어, 손 글: 두 철자, 모르는 철자, 관찰 없음, 글이 아닌 값), `levels::a_bench_drivers_fact_names_its_devices_base_level`(두 언어: 다른 능력의 증거가 앞에 있어도 `base`의 것, `base` 증거 없는 장비는 `알 수 없음`).
 
 ## AI 조작: 벤치 실행 확인 (계약 59, ADR 0045)
 

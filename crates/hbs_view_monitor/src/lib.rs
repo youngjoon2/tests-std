@@ -412,8 +412,10 @@ impl Render for MonitorPanel {
 }
 
 /// The level readings of a bench connection's roles and the verification the engine's
-/// observation gives for each reading's capability (its group, or `base`) on the device its role
-/// is wired to. The words of the level are `hbs_station::monitor::reading_text_in`'s.
+/// observation gives for each reading's capability on the device its role is wired to. The
+/// registry says which capability a reading belongs to (its type's group); the evidence is
+/// `hbs_station::monitor::reading_verification`'s, the one finder of it (FU-RUN2). The words of
+/// the level are `hbs_station::monitor::reading_text_in`'s.
 fn reading_levels(
     report: &hbs_station::BenchObservation,
     registry: &hbs_catalog::Registry,
@@ -425,21 +427,13 @@ fn reading_levels(
             && let Some(name) = hbs_schema::TypeName::new(name)
             && let TypeLookup::Found(t) = registry.lookup(&name)
         {
-            let device = report
-                .channels
-                .iter()
-                .find(|c| c.role.as_ref() == Some(role))
-                .and_then(|c| report.devices.iter().find(|d| d.device == c.device));
             for r in &t.readings {
-                let cap = r.group.as_ref().map_or("base", hbs_schema::Name::as_str);
-                let verification = device
-                    .and_then(|d| {
-                        d.evidence.iter().find(|e| {
-                            e.kind == Known::Known(EvidenceKind::Verification)
-                                && e.subject.name.as_deref() == Some(cap)
-                        })
-                    })
-                    .and_then(|e| e.observed.clone());
+                let verification = hbs_station::monitor::reading_verification(
+                    report,
+                    role,
+                    r.group.as_ref().map(hbs_schema::Name::as_str),
+                )
+                .cloned();
                 levels.insert(
                     (role.clone(), r.name.as_str().into()),
                     series::ReadingInfo {

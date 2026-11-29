@@ -65,7 +65,8 @@ fn each_reading_uses_its_bound_device_and_its_own_capability() {
         });
     }
     report.devices.reverse();
-    let levels = reading_levels(&report, &hbs_catalog::fixtures::std_registry());
+    let registry = hbs_catalog::fixtures::std_registry();
+    let levels = reading_levels(&report, &registry);
     // The engine's evidence each reading takes; its words are the station's (FU-RUN), and a row
     // shows them (`series`'s tests).
     for (role, reading, expected) in [
@@ -78,5 +79,29 @@ fn each_reading_uses_its_bound_device_and_its_own_capability() {
             levels[&(role.into(), reading.into())].verification,
             Some(EvidenceValue::Text(expected.into()))
         );
+    }
+    // FU-RUN2: every reading of the role's type takes what the station's one finder gives for its
+    // role and its type's group, the finder the bench panel's rows use too. The slip: the monitor
+    // finding the evidence its own way again (a reading of the type the cases above do not name
+    // given another device's or another capability's evidence).
+    let TypeLookup::Found(supply) = registry.lookup(&hbs_schema::TypeName::new("supply").unwrap())
+    else {
+        panic!("the std registry has `supply`")
+    };
+    assert_eq!(levels.len(), 2 * supply.readings.len());
+    for role in ["first", "second"] {
+        for r in &supply.readings {
+            assert_eq!(
+                levels[&(role.into(), r.name.as_str().into())].verification,
+                hbs_station::monitor::reading_verification(
+                    &report,
+                    role,
+                    r.group.as_ref().map(hbs_schema::Name::as_str)
+                )
+                .cloned(),
+                "{role}.{}",
+                r.name.as_str()
+            );
+        }
     }
 }

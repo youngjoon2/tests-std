@@ -132,3 +132,28 @@ fn a_values_words_are_its_value_origin_and_source_with_the_level_of_its_capabili
         );
     }
 }
+
+/// FU-RUN2: the word of a level's spelling alone, which the bench panel's capability verification
+/// rows also show, in both languages. The slips: the two spellings swapped or worded in one
+/// language, a spelling this version does not know shown without its raw spelling.
+#[test]
+fn a_levels_spelling_has_one_word_in_each_language() {
+    for (raw, english, korean) in [
+        ("declared", "Declared", "선언됨"),
+        (
+            "self_simulated",
+            "Matches own simulation",
+            "자기 시뮬레이션과 일치",
+        ),
+        (
+            "read_verified",
+            "Value unknown to this version read_verified",
+            "이 버전이 모르는 값 read_verified",
+        ),
+    ] {
+        assert_eq!(
+            [Language::English, Language::Korean].map(|lang| verification_level_in(lang, raw)),
+            [english, korean]
+        );
+    }
+}

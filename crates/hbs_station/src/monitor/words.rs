@@ -80,17 +80,24 @@ fn source_text(
     }
 }
 
-/// The driver axis (by capability) of ux.md 3 for the spellings the engine writes
-/// (`hbs_record::VerificationLevel`: `declared`, `self_simulated`); another spelling is a value
-/// this version does not know. No evidence, or evidence that is no text, is `검증 수준 알 수 없음`:
-/// never a level made up.
+/// The word of the verification level the engine spells `raw` (FU-RUN2): the driver axis (by
+/// capability) of ux.md 3 for the spellings the engine writes (`hbs_record::VerificationLevel`:
+/// `declared` is `선언됨`, `self_simulated` is `자기 시뮬레이션과 일치`); another spelling is
+/// `이 버전이 모르는 값 <spelling>`. The monitor's rows, the run panel's role readings and the bench
+/// panel's capability verification rows say a level with these words.
+pub fn verification_level_in(lang: Language, raw: &str) -> String {
+    match raw {
+        "declared" => W::Declared.text(lang).into(),
+        "self_simulated" => W::MatchesOwnSimulation.text(lang).into(),
+        other => unknown(lang, other),
+    }
+}
+
+/// A bench driver's level: the word of the evidence's spelling. No evidence, or evidence that is
+/// no text, is `검증 수준 알 수 없음`: never a level made up.
 fn verification_text(lang: Language, verification: Option<&EvidenceValue>) -> String {
     match verification {
-        Some(EvidenceValue::Text(raw)) => match raw.as_str() {
-            "declared" => W::Declared.text(lang).into(),
-            "self_simulated" => W::MatchesOwnSimulation.text(lang).into(),
-            other => unknown(lang, other),
-        },
+        Some(EvidenceValue::Text(raw)) => verification_level_in(lang, raw),
         _ => lang
             .label("Verification level unknown", "검증 수준 알 수 없음")
             .into(),

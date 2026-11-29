@@ -112,6 +112,25 @@ pub fn monitor::reading_text_in(lang: Language, reading: &MonitorReading,
 - 검증 수준의 낱말은 엔진이 쓰는 두 철자(`hbs_record::VerificationLevel`)의 것이다: `declared`는 `선언됨`, `self_simulated`는 `자기 시뮬레이션과 일치`. 다른 철자는 `이 버전이 모르는 값 <철자>`, 증거가 없거나 글이 아니면 `검증 수준 알 수 없음`(Verification level unknown)이다. 수준을 지어내지 않는다. `이 장비에서 읽기 검증`과 `이 장비에서 동작·안전 검증`에는 생산자도 계약 철자도 없다(`hbs_record.md`의 「이름 붙은 한계 · 실장비 검증 수준」).
 - 시험: `tests/monitor/words.rs`(`src/monitor/words.rs`의 시험 모듈)의 `a_values_words_are_its_value_origin_and_source_with_the_level_of_its_capability`(손 글, 두 언어). 모르는 종류의 값은 원문 JSON을 통신의 읽기만 지으므로 손 값으로 만들지 않았다.
 
+#### FU-RUN2 · 능력의 증거를 찾는 곳과 수준의 낱말
+
+벤치 값의 검증 수준이 될 증거를 찾는 일과 수준 철자의 낱말을 이 크레이트가 한 번씩 쥔다. 모니터의 행(`hbs_view_monitor`)과 벤치 패널의 능력별 검증 행·벤치 드라이버의 수준(`hbs_view_bench`)이 이것을 쓴다. 화면 글은 앞과 같다.
+
+```rust
+pub const monitor::BASE_CAPABILITY: &str = "base";                                         // 새것
+pub fn monitor::capability_verification<'a>(device: &'a BenchDevice, capability: &str)
+    -> Option<&'a EvidenceValue>;                                                          // 새것
+pub fn monitor::reading_verification<'a>(report: &'a BenchObservation, role: &str,
+    group: Option<&str>) -> Option<&'a EvidenceValue>;                                     // 새것
+pub fn monitor::verification_level_in(lang: Language, raw: &str) -> String;                // 새것
+```
+
+- `capability_verification`은 장비가 지닌 `verification` 증거 가운데 그 능력(`subject.name`)의 첫 증거가 관찰한 값이다. 그런 증거가 없거나 관찰한 것이 없으면 `None`이다.
+- `reading_verification`은 역할 → 배선된 장비 → 그 읽기 능력의 증거다: 관찰에서 그 역할을 가진 첫 채널의 장비, 그 장비의 `group`(없으면 `base`) 능력의 증거. 채널이나 장비나 증거가 없으면 `None`이다. 읽기가 어느 능력에 드는지(타입이 선언한 그룹)는 레지스트리의 몫이라 부르는 쪽이 준다. 이 크레이트는 레지스트리를 읽지 않는다.
+- `verification_level_in`은 엔진이 쓰는 두 철자의 낱말이다: `declared`는 `선언됨`, `self_simulated`는 `자기 시뮬레이션과 일치`, 다른 철자는 `이 버전이 모르는 값 <철자>`. `reading_text_in`의 수준 자리도 이 함수다(증거가 없거나 글이 아니면 앞과 같이 `검증 수준 알 수 없음`).
+- 실행 패널(`hbs_view_run`)은 아직 이것을 쓰지 않는다: 읽기의 능력을 정할 레지스트리 조회를 그 크레이트가 할 수 없다(꾸러미 FU-RUN2의 보고).
+- 시험: `tests/monitor/verification.rs`(`src/monitor/verification.rs`의 시험 모듈)의 `a_readings_evidence_is_its_capabilitys_on_the_device_its_role_is_wired_to`(채널과 다른 차례의 장비, 두 채널의 역할, 다른 종류의 같은 이름 증거, 한 능력의 두 증거, 관찰 없는 증거, 장비가 없는 채널), `tests/monitor/words.rs`의 `a_levels_spelling_has_one_word_in_each_language`.
+
 SessionEnd::message_in(Language)은 종료 코드, 코드가 없는 끝, 닫힘, 엔진을 사용할 수 없는 이유를 해당 언어로 표시한다.
 
 ## 화면 언어 (S7-LANG3, ACC-7.5)

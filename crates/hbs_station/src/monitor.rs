@@ -7,8 +7,10 @@ pub use hbs_engine_client::{
     MonitorIssue, MonitorIssueKind, MonitorReading, MonitorSession, MonitorUpdate,
 };
 use std::{collections::VecDeque, sync::Arc};
+mod verification;
 mod words;
-pub use words::reading_text_in;
+pub use verification::{BASE_CAPABILITY, capability_verification, reading_verification};
+pub use words::{reading_text_in, verification_level_in};
 const HISTORY_BATCHES: usize = 128;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
