@@ -41,6 +41,7 @@ struct Choices {
     scopes: Arc<[ScopeChoice]>,
     /// The project's test files and its folder, for the rows' names.
     files: Arc<[Arc<Path>]>,
+    titles: Arc<std::collections::HashMap<Arc<Path>, gpui::SharedString>>,
     root: Option<Arc<Path>>,
     chosen_files: Arc<[Arc<Path>]>,
     /// `None` before the answer.
@@ -146,15 +147,7 @@ impl Choices {
                 };
                 (c.title.to_string(), detail)
             }
-            Row::File(path) => (
-                hbs_ui::ui_format!(
-                    lang,
-                    "Test file · {}",
-                    "테스트 파일 · {}",
-                    self.file_name(path)
-                ),
-                None,
-            ),
+            Row::File(path) => (self.file_name(path), self.titles.get(path).cloned()),
             Row::Image(Some(name)) => {
                 let chosen = self.overrides.iter().find(|o| o.name == *name);
                 (
@@ -198,7 +191,7 @@ impl Choices {
                 },
             ),
             Row::Profile(p) => (
-                hbs_ui::ui_format!(lang, "DUT profile · {}", "DUT 프로필 · {}", p.display()),
+                self.file_name(p),
                 self.chosen_profiles
                     .contains(p)
                     .then(|| lang.label("Selected", "선택됨").into()),
@@ -264,6 +257,7 @@ fn one_test(
 struct Computed {
     scopes: Arc<[ScopeChoice]>,
     files: Arc<[Arc<Path>]>,
+    titles: Arc<std::collections::HashMap<Arc<Path>, gpui::SharedString>>,
     root: Option<Arc<Path>>,
     profiles: Arc<[Arc<Path>]>,
     images: ImageNames,
@@ -355,6 +349,7 @@ fn choices(
 ) -> Computed {
     let mut profiles = Vec::new();
     let mut files: Vec<Arc<Path>> = Vec::new();
+    let mut titles = std::collections::HashMap::new();
     let mut root = None;
     if let ProjectState::Ready(p) = project {
         root = Some(p.root().clone());
@@ -365,7 +360,23 @@ fn choices(
             let path = p.root().join(&entry.path);
             match p.kind(f.entry) {
                 Some(FileKind::DutProfile) => profiles.push(Arc::from(path.as_path())),
-                Some(FileKind::Test) => files.push(Arc::from(path.as_path())),
+                Some(FileKind::Test) => {
+                    let path: Arc<Path> = path.into();
+                    if let Some(FileIndex::Tests(tests)) = p.index(f.entry) {
+                        if tests.is_empty() && !chosen.contains(&path) {
+                            continue;
+                        }
+                        let summary = tests
+                            .iter()
+                            .map(|t| t.title.as_ref())
+                            .collect::<Vec<_>>()
+                            .join(" · ");
+                        if !summary.is_empty() {
+                            titles.insert(path.clone(), summary.into());
+                        }
+                    }
+                    files.push(path);
+                }
                 _ => {}
             }
         }
@@ -380,6 +391,7 @@ fn choices(
     Computed {
         scopes: scopes(lang, project, doc, analysis, others, selection, chosen),
         files: files.into(),
+        titles: Arc::new(titles),
         root,
         profiles: profiles.into(),
         images: images.unwrap_or_else(|| image_names(lang, profile)),
@@ -655,6 +667,7 @@ pub struct RunSettingsView {
     list: Entity<VirtualList>,
     target_focus: [FocusHandle; 2],
     option_focus: [FocusHandle; 3],
+    image_focus: Vec<FocusHandle>,
     focus: [FocusHandle; 2],
     region: FocusRegion,
     launch: Entity<Launch>,
@@ -680,7 +693,7 @@ pub fn create_run_settings(
     cx.new(|cx| {
         let weak = cx.weak_entity();
         let list = cx.new(|cx| {
-            VirtualList::new(
+            let mut list = VirtualList::new(
                 0,
                 lang.label("Searching", "찾는 중"),
                 a.clone(),
@@ -693,7 +706,9 @@ pub fn create_run_settings(
                     panel.choice_element(i, style, view.downgrade())
                 },
                 cx,
-            )
+            );
+            list.set_scrollbar(true, cx);
+            list
         });
         let subs = vec![
             cx.observe(&a, |v: &mut RunSettingsView, look, cx| {
@@ -785,6 +800,7 @@ pub fn create_run_settings(
             document,
             services: s,
             list,
+            image_focus: Vec::new(),
             option_focus: std::array::from_fn(|i| focus_handle(tab_index + 5 + i as isize, cx)),
             target_focus: std::array::from_fn(|i| focus_handle(tab_index + 3 + i as isize, cx)),
             appearance: a,
@@ -927,6 +943,7 @@ impl RunSettingsView {
                 let Computed {
                     scopes,
                     files,
+                    titles,
                     root,
                     profiles,
                     images,
@@ -959,6 +976,7 @@ impl RunSettingsView {
                         lang,
                         scopes,
                         files,
+                        titles,
                         root,
                         chosen_files: this.frame.chosen_files.clone(),
                         images: Some(images),
@@ -1006,6 +1024,8 @@ impl RunSettingsView {
             .collect()
     }
     fn publish(&mut self, choices: Choices, cx: &mut Context<Self>) {
+        self.image_focus
+            .resize_with(choices.image_rows(), || cx.focus_handle());
         self.choices = Rc::new(choices);
         self.list
             .update(cx, |list, cx| list.set_count(self.choices.len(), cx));
@@ -1680,23 +1700,54 @@ impl RunSettingsView {
                 )
                 .into_any_element();
         }
+        if let Row::Image(image) = row {
+            let (label, value) = self.choices.labels(Row::Image(image));
+            let index = i - (self.choices.len() - self.choices.image_rows());
+            let generation = self.choices.generation;
+            let mut element = div()
+                .size_full()
+                .flex()
+                .items_center()
+                .gap(gpui::px(style.metrics.space()))
+                .child(hbs_ui::TruncatedLabel::new(
+                    ("image-name", index),
+                    label,
+                    self.appearance.clone(),
+                ))
+                .child(div().flex_1().min_w_0().children(value.clone().map(|v| {
+                    hbs_ui::TruncatedLabel::new(("image-choice", index), v, self.appearance.clone())
+                        .secondary()
+                })));
+            if let Some(focus) = self.image_focus.get(index) {
+                element = element.child(
+                    Button::new(
+                        ("image-browse", index),
+                        lang.label("Browse…", "찾아보기…"),
+                        focus,
+                        self.appearance.clone(),
+                    )
+                    .disabled_reason(if image.is_none() { value } else { None })
+                    .on_activate(move |_, cx| {
+                        let _ = view.update(cx, |v, cx| {
+                            if v.choices.generation == generation {
+                                v.activate_choice(i, cx);
+                            }
+                        });
+                    }),
+                );
+            }
+            return element.into_any_element();
+        }
         let chosen = match row {
             Row::File(path) => Some(self.choices.chosen_files.contains(path)),
             Row::Profile(path) => Some(self.choices.chosen_profiles.contains(path)),
             Row::Scope(c) if c.scope.is_some() => Some(c.scope == self.choices.selected),
-            Row::RealTime => Some(self.choices.real_time),
-            Row::Debug => Some(self.choices.debug),
-            Row::PauseOnFailure => Some(self.choices.pause_on_failure),
             _ => None,
         };
-        let debug = matches!(row, Row::Debug);
         let (label, detail) = self.choices.labels(row);
         let generation = self.choices.generation;
         div()
             .id(("run-setting", i))
-            .when(debug, |row| {
-                row.debug_selector(|| "run-debug-option".into())
-            })
             .size_full()
             .flex()
             .items_center()
@@ -2040,7 +2091,11 @@ impl Render for RunSettingsView {
         };
         self.region
             .element("run-settings", style, dialog)
-            .w_full()
+            .w(window
+                .viewport_size()
+                .width
+                .min(gpui::px(style.metrics.rem_pixels(48.))))
+            .max_w_full()
             .h(window
                 .viewport_size()
                 .height

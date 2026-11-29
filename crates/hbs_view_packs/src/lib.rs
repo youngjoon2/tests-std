@@ -29,6 +29,7 @@ use std::{
 
 #[derive(Clone)]
 struct Item {
+    columns: Option<(SharedString, SharedString, SharedString)>,
     label: SharedString,
     /// The icon of the state the row says (FR-UXB-10): its pack state, or a registry problem.
     icon: Option<Icon>,
@@ -37,6 +38,7 @@ struct Item {
 /// One drawn line of the selected pack's detail, with the icon of a state it says.
 #[derive(Clone, Debug)]
 struct DetailLine {
+    field: Option<(SharedString, SharedString)>,
     text: SharedString,
     icon: Option<Icon>,
     heading: bool,
@@ -79,7 +81,7 @@ fn icon_row(
             row.debug_selector(move || format!("status:{}:{words}", icon.file_name()))
                 .child(icon.draw(style.theme, token, style.metrics).flex_shrink_0())
         })
-        .child(TruncatedLabel::new(id, text, look.clone()).content_style(true))
+        .child(TruncatedLabel::new(id, text, look.clone()).content_style(false))
         .into_any_element()
 }
 /// The words the pack manager shows of a pack's state (package AIC-F fix round 2, H2: the
@@ -156,6 +158,59 @@ impl PacksPanel {
                 look.clone(),
                 tab,
                 move |i, style, _, _| match visible.borrow().get(i) {
+                    Some(Item {
+                        columns: Some((name, place, state)),
+                        icon,
+                        label,
+                        ..
+                    }) => div()
+                        .when_some(*icon, |row, icon| {
+                            let words = label.clone();
+                            row.debug_selector(move || {
+                                format!("status:{}:{words}", icon.file_name())
+                            })
+                        })
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .gap(gpui::px(style.metrics.space()))
+                        .child(
+                            div().flex_1().min_w_0().child(
+                                TruncatedLabel::new(
+                                    ("pack-name", i),
+                                    name.clone(),
+                                    row_look.clone(),
+                                )
+                                .with_tooltip(label.clone()),
+                            ),
+                        )
+                        .child(
+                            TruncatedLabel::new(("pack-place", i), place.clone(), row_look.clone())
+                                .secondary(),
+                        )
+                        .children(icon.map(|icon| {
+                            icon.draw(
+                                style.theme,
+                                if icon == Icon::Warning {
+                                    hbs_ui::theme::Token::Warning
+                                } else {
+                                    hbs_ui::theme::Token::Info
+                                },
+                                style.metrics,
+                            )
+                        }))
+                        .child(
+                            div().max_w(gpui::relative(0.45)).min_w_0().child(
+                                TruncatedLabel::new(
+                                    ("pack-state", i),
+                                    state.clone(),
+                                    row_look.clone(),
+                                )
+                                .secondary()
+                                .with_tooltip(label.clone()),
+                            ),
+                        )
+                        .into_any_element(),
                     Some(r) => {
                         icon_row(("pack-label", i), r.label.clone(), r.icon, style, &row_look)
                     }
@@ -181,6 +236,17 @@ impl PacksPanel {
                     Some(line) if line.heading => style
                         .section(line.text.clone())
                         .size_full()
+                        .into_any_element(),
+                    Some(DetailLine {
+                        field: Some((key, value)),
+                        text,
+                        ..
+                    }) => style
+                        .section_row(
+                            key.clone(),
+                            TruncatedLabel::new(("pack-value", i), value.clone(), row_look.clone())
+                                .with_tooltip(text.clone()),
+                        )
                         .into_any_element(),
                     Some(line) => icon_row(
                         ("pack-detail-label", i),
@@ -397,6 +463,11 @@ impl PacksPanel {
                 .enumerate()
                 .flat_map(|(i, p)| {
                     p.places.iter().map(move |place| Item {
+                        columns: Some((
+                            format!("{} {}", p.id.as_str(), p.version).into(),
+                            place_name(lang, *place).into(),
+                            state(lang, p.state).into(),
+                        )),
                         icon: Some(state_icon(p.state)),
                         label: format!(
                             "{} {} · {} · {}",
@@ -412,6 +483,7 @@ impl PacksPanel {
                 .collect();
             rows.extend(source.registry.problems().iter().map(|p| {
                 Item {
+                    columns: None,
                     label: hbs_ui::ui_format!(
                         lang,
                         "Registry · {}",
@@ -575,6 +647,32 @@ fn entry_lines(lang: hbs_ui::UiLanguage, p: &PackEntry, place: PackPlace) -> Vec
         .into_iter()
         .enumerate()
         .map(|(i, (text, icon))| DetailLine {
+            field: match i {
+                1 => Some((
+                    format!("{} {}", p.id.as_str(), p.version).into(),
+                    p.digest.as_str().to_owned().into(),
+                )),
+                2 => Some((
+                    lang.label("Pack location", "팩 자리").into(),
+                    place_name(lang, place).into(),
+                )),
+                4 => Some((
+                    lang.label("License", "라이선스").into(),
+                    p.license.to_string().into(),
+                )),
+                n if n + 1 == driver_heading => Some((
+                    lang.label("Contents", "내용").into(),
+                    hbs_ui::ui_format!(
+                        lang,
+                        "{} types · {} drivers",
+                        "타입 {}개 · 드라이버 {}개",
+                        p.types.len(),
+                        p.drivers.len()
+                    )
+                    .into(),
+                )),
+                _ => None,
+            },
             text,
             icon,
             heading: i == 0 || i == driver_heading || i == types_heading,

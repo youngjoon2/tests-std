@@ -1635,7 +1635,7 @@ fn trial(device: SetupDevice, role: Name, kind: TypeId) -> BenchSetup {
     }
 }
 impl Render for BenchSetupWizard {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.look.read(cx).snapshot();
         let lang = style.language;
         let mut root = div()
@@ -1648,11 +1648,11 @@ impl Render for BenchSetupWizard {
                     cx.stop_propagation();
                 }
             }))
-            .size_full()
+            .w_full()
+            .h((window.viewport_size().height * 0.55).min(gpui::px(style.metrics.rem_pixels(32.))))
             .overflow_y_scroll()
             .flex()
-            .flex_col()
-            .child(lang.label("Bench setup", "벤치 설정"));
+            .flex_col();
         let gap = gpui::px(style.metrics.padding());
         let mut strip = div()
             .flex()
@@ -1710,19 +1710,7 @@ impl Render for BenchSetupWizard {
             .flex_wrap()
             .gap(gap)
             .items_center()
-            .justify_end()
-            .p(gap)
-            .border_t_1()
-            .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(gpui::px(style.metrics.secondary_size()))
-                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
-                    .child(self.added.clone())
-                    .child(hbs_ui::painted_text(self.status.clone())),
-            );
+            .justify_end();
         for (i, act) in ACTS.into_iter().enumerate() {
             if !self.act_shown(act) {
                 continue;
@@ -1778,7 +1766,25 @@ impl Render for BenchSetupWizard {
                 }),
             );
         }
-        root.child(buttons)
+        let view = cx.weak_entity();
+        hbs_ui::modal::DialogFrame::new(
+            style,
+            lang.label("Bench setup", "벤치 설정"),
+            root,
+            move |_, cx| {
+                let _ = view.update(cx, |_, cx| cx.emit(SetupWizardEvent::Cancel));
+            },
+        )
+        .left(
+            div()
+                .flex()
+                .flex_col()
+                .text_size(gpui::px(style.metrics.secondary_size()))
+                .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                .child(self.added.clone())
+                .child(hbs_ui::painted_text(self.status.clone())),
+        )
+        .right(buttons)
     }
 }
 

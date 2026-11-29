@@ -815,8 +815,12 @@ fn mouse_target_buttons_and_option_activation_follow_the_drawn_choices(cx: &mut 
     }
     let before = s.v.update(|_, cx| s.view.read(cx).frame().debug);
     let switch =
-        s.v.debug_bounds(if before {"toggle:on:디버그 실행"}else{"toggle:off:디버그 실행"})
-            .unwrap();
+        s.v.debug_bounds(if before {
+            "toggle:on:디버그 실행"
+        } else {
+            "toggle:off:디버그 실행"
+        })
+        .unwrap();
     s.v.simulate_click(switch.center(), Modifiers::none());
     draw(&mut s.v);
     assert_ne!(s.v.update(|_, cx| s.view.read(cx).frame().debug), before);

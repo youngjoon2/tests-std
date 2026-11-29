@@ -511,12 +511,14 @@ fn narrow_pack_and_detail_rows_reveal_and_copy_the_full_digest(cx: &mut TestAppC
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
         let panel = PacksPanel::new(look, 0, cx);
         *panel.rows.borrow_mut() = Arc::from([Item {
+            columns: None,
             label: pack.clone(),
             icon: Some(Icon::Warning),
             pack: None,
         }]);
         panel.list.update(cx, |list, cx| list.set_count(1, cx));
         *panel.detail.borrow_mut() = Arc::from([DetailLine {
+            field: None,
             text: detail.clone(),
             icon: None,
             heading: false,

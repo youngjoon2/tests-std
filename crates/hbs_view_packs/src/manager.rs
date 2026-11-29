@@ -746,6 +746,7 @@ impl PacksPanel {
                 .into_iter()
                 .enumerate()
                 .map(|(i, (text, icon))| DetailLine {
+                    field: None,
                     text: text.into(),
                     icon,
                     heading: headings.contains(&i),
@@ -831,7 +832,10 @@ impl PacksPanel {
             .children(
                 self.reasons[i]
                     .as_ref()
-                    .filter(|_| self.disabled[i])
+                    .filter(|r| {
+                        self.disabled[i]
+                            && (i.is_multiple_of(2) || self.reasons[i - 1].as_ref() != Some(*r))
+                    })
                     .map(|r| {
                         hbs_ui::TruncatedLabel::new(
                             ("pack-refusal", i),
