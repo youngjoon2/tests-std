@@ -69,12 +69,12 @@ pub const SIMULATION_SESSION: UiPhrase;                                         
 // ManualFormFrame::simulation: bool (새 필드)
 ```
 
-- **머리.** 목록 위의 상태 라벨이 지금 보이는 값이 누구의 것인지 말한다. 벤치 연결은 `벤치 연결 <세대>` / `Bench connection <n>`, 시뮬레이션 실행은 `시뮬레이션 실행 <실행 id>` / `Simulation run <id>`(단계 낱말 `시뮬레이션 실행`)이고, 조립이 그 실행의 사실을 주었으면 ` · <실행 상태 낱말>`을 붙인다: 도는 동안 `실행 중`, 끝나면 `hbs_runs`의 끝 낱말(`끝남`, `정지 완료`, `끝남 · 제어 상실 · <철자>`, …). 낱말과 아이콘은 실행 패널과 한 대응이다: `hbs_runs`의 `RunView::state_words`와 `RunView::state_tone`(FX-SIMMON 수정 F3. 표는 ux 3절 「라벨의 아이콘」의 모니터 머리 행). 아무 세션도 값을 보내지 않았으면 머리가 없다. 뒤에 바뀜(FU-RUN): 닫힌 벤치 연결의 값은 머리가 `벤치 연결 <세대> · 연결 안 됨` / `Bench connection <n> · Disconnected`다(아래 「FU-RUN」 절).
+- **머리.** 목록 위의 상태 라벨이 지금 보이는 값이 누구의 것인지 말한다. 벤치 연결은 `벤치 연결 <세대>` / `Bench connection <n>`, 시뮬레이션 실행은 `시뮬레이션 실행 <실행 id>` / `Simulation run <id>`(단계 낱말 `시뮬레이션 실행`)이고, 조립이 그 실행의 사실을 주었으면 ` · <실행 상태 낱말>`을 붙인다: 도는 동안 `실행 중`, 끝나면 `hbs_runs`의 끝 낱말(`끝남`, `정지 완료`, `끝남 · 제어 상실 · <철자>`, …). 낱말과 아이콘은 실행 패널과 한 대응이다: `hbs_runs`의 `RunView::state_words`와 `RunView::state_tone`(FX-SIMMON 수정 F3. 표는 ux 3절 「라벨의 아이콘」의 모니터 머리 행). 아무 세션도 값을 보내지 않았으면 머리가 없다. 뒤에 바뀜(FU-RUN, main `db033b9`): 닫힌 벤치 연결의 값은 머리가 `벤치 연결 <세대> · 연결 안 됨` / `Bench connection <n> · Disconnected`다(아래 「FU-RUN」 절).
 - **실행의 사실.** 조립이 현재 시뮬레이션 실행의 사실을 준다(`set_run`): 엔진 세션과 실행 id, 그 실행 계획의 역할과 타입, 실행 상태 낱말. 보이는 실행 모니터와 세대·id가 같을 때만 쓴다. 다른 실행의 사실은 쓰지 않는다(머리는 실행 id뿐, 띠 없음). 보이는 실행의 사실은 다음 실행의 사실이 와도 그 값과 함께 남는다(패널이 그 실행의 마지막 사실을 둔다): 다음 실행이 시작해 아직 배치를 보내지 않은 동안(첫 읽기 전의 중단점 같은 때) 끝난 실행의 머리는 끝 낱말을, 그 값은 띠를 그대로 가진다(수정 F2). 모니터가 다른 세션을 보이면 그 사실은 버린다.
 - **띠.** 실행의 레벨 읽기는 그 실행 계획이 역할에 묶은 타입(정확한 판, `Registry::type_by_id`)이 레벨로 선언한 읽기다. 계획을 모르면 값은 보이고 띠는 없다. 세션이 바뀌면 행을 비우고 새로 지으므로 두 세션의 값이 한 띠에 이어지지 않는다.
 - **끝난 뒤.** 실행이 끝나도, 그 엔진 세션이 끝나도, 다음 실행이 시작해도 그 값과 머리(끝 낱말 포함)와 띠가 남는다. 다른 세션의 첫 배치가 오면 그 세션으로 바뀐다.
 - **수동 조작.** 보이는 값이 실행의 것이고 벤치가 연결되어 있지 않으면 수동 조작의 컨트롤([읽기], [동사], [수동 요청], [수동 세션 한계 입력])이 이유와 함께 꺼진다: `쓸 수 없음(시뮬레이션 세션에는 수동 조작이 없음)` / `Unavailable (No manual operation in a simulation session)`. 꺼진 단추의 툴팁과 폼의 `쓸 수 없음` 줄이 그 글이고 누름은 아무것도 하지 않는다. 시뮬레이션의 수동 조작은 열린 결정이다(S5-OD-10). 벤치가 연결되면 벤치의 규칙이 그대로다.
-- **화면 라벨(두 언어).** `벤치 연결 <n>` / `Bench connection <n>`, `시뮬레이션 세션에는 수동 조작이 없음` / `No manual operation in a simulation session`. 상태 낱말은 고정 어휘(`시뮬레이션 실행`, 실행 상태 축)뿐이다. 뒤에 바뀜(FU-RUN): 닫힌 벤치 연결의 머리에 장비 축의 `연결 안 됨`이 더해졌다.
+- **화면 라벨(두 언어).** `벤치 연결 <n>` / `Bench connection <n>`, `시뮬레이션 세션에는 수동 조작이 없음` / `No manual operation in a simulation session`. 상태 낱말은 고정 어휘(`시뮬레이션 실행`, 실행 상태 축)뿐이다. 뒤에 바뀜(FU-RUN, main `db033b9`): 닫힌 벤치 연결의 머리에 장비 축의 `연결 안 됨`이 더해졌다.
 - **시험.** `tests/session/mod.rs`(창 없는 패널): 실행의 값의 원천·시계·나이, 계획 타입의 띠, 콘솔 줄, 머리의 실행과 상태와 아이콘, 꺼진 컨트롤의 이유(두 언어, 누름이 여는 것 없음), 다음 실행의 사실이 와도 끝난 실행의 머리와 띠가 그 실행의 첫 배치까지 남음(`an_ended_runs_head_and_strips_stay_until_the_next_runs_first_batch`), 보인 적 없는 실행의 사실은 쓰지 않음, 벤치 연결의 머리. 조립의 시험은 `crates/hbstudio/tests/fx_simmon`.
 
 ### 화면 언어 (S7-LANG3)
@@ -89,7 +89,7 @@ pub const SIMULATION_SESSION: UiPhrase;                                         
 
 ### FX-UI2d · 보낼 수 없는 값 (판정 96 9절, FX-UI1b 요청 3)
 
-통신이 실을 수 없는 값(`manual_argument`의 `hbs_wire::WireError`. 그 `Display`는 영어뿐이다)은 창의 언어로 `<인자> · 보낼 수 없는 값(<코덱의 철자>)` / `<argument> · Value cannot be sent (<spelling>)`이다. 직접 고른 끝점의 한계는 `한계 수량 <글> · 보낼 수 없는 값(…)`이다. 철자는 그 고장의 `Debug`다. 시험: `tests/form/controls.rs`의 `a_value_the_wire_cannot_carry_is_said_in_the_windows_language`.
+통신이 실을 수 없는 값(`manual_argument`의 `hbs_wire::WireError`. 그 `Display`는 영어뿐이다)은 창의 언어로 `<인자> · 보낼 수 없는 값(<코덱의 철자>)` / `<argument> · Value cannot be sent (<spelling>)`이다. 직접 고른 끝점의 한계는 `한계 수량 <글> · 보낼 수 없는 값(…)`이다. 철자는 그 고장의 `Debug`다. 시험: `tests/form/controls.rs`의 `a_value_the_wire_cannot_carry_is_said_in_the_windows_language`. 뒤에 바뀜(FU-RUN2): 괄호 안은 철자가 아니라 그 고장의 글 `WireError::message_in`(꾸러미 FU-LANG)의 창의 언어다: `<인자> · 보낼 수 없는 값(<고장의 글>)` / `<argument> · Value cannot be sent (<fault words>)`, 예 `voltage · 보낼 수 없는 값(쓸 수 없는 값: <세부>)` / `voltage · Value cannot be sent (Unsupported value: <detail>)`. `Debug` 철자는 화면에 오지 않는다. 같은 시험이 고장의 글이 창의 언어로 오는지 본다(이 판의 값은 모두 통신이 실으므로 진짜 고장은 시험에서 만들 수 없고, 고장의 글은 손으로 쓴 그 함수의 꼴이다).
 
 ### FU-RUN · 값의 글과 닫힌 연결의 머리 (이어받기 안내 3.4절)
 
@@ -98,3 +98,10 @@ pub const SIMULATION_SESSION: UiPhrase;                                         
 - **값의 글.** 행의 `<값> · <출처> · <원천>`은 `hbs_station::monitor::reading_text_in`이 짓는다(`hbs_station.md`의 「FU-RUN · 값의 글」). 실행 패널의 역할 읽기(`hbs_view_run.md`의 FX-LIVE 절)와 같은 함수이고, 글은 앞과 같다. 벤치 드라이버의 값에 주는 것은 그 읽기의 능력(타입이 선언한 그룹, 없으면 `base`)에 대해 그 역할에 배선된 장비의 `verification` 증거가 관찰한 값이다(앞과 같은 증거). 낱말(`선언됨`, `자기 시뮬레이션과 일치`, `이 버전이 모르는 값 <철자>`, `검증 수준 알 수 없음`)은 그 함수가 고른다. 시뮬레이션 실행의 값에는 증거를 주지 않는다. 그래서 실행의 모니터에 벤치 드라이버를 원천으로 적은 값이 오더라도 `벤치 드라이버 · 검증 수준 알 수 없음`이다(앞에는 수준 자리가 빈 글이었다).
 - **닫힌 연결의 머리.** 보이는 값이 벤치 연결 `<n>`의 것이고 station의 열린 연결(`BenchSnapshot::connection`)이 `<n>`이 아니면 머리는 `벤치 연결 <n> · 연결 안 됨` / `Bench connection <n> · Disconnected`다. 엔진의 닫힌 관찰이 연결을 지운 때이고(`closed`), 그 값은 다른 세션의 첫 배치까지 남는다. 낱말은 장비 축의 고정 어휘이고, 벤치 패널의 상태 줄(`BenchSnapshot::status_in`)이 닫힌 연결에 쓰는 낱말과 같다. 아이콘은 그대로 `Info`다(`status_severity`가 닫힌 관찰에 주는 것과 같다). 제어를 잃어 연결이 아직 station에 남은 동안(`낡음`)은 이 낱말을 붙이지 않는다: 닫힘을 관찰하지 않았다.
 - 시험: `src/series.rs`의 `a_rows_words_are_the_run_panels_words_with_its_own_capabilitys_level`(행의 글이 `reading_text_in`의 글이고 각 읽기가 제 능력의 수준을 받음, 두 언어, 손 글), `tests/levels/verification.rs`의 `each_reading_uses_its_bound_device_and_its_own_capability`(읽기마다 받는 증거의 값), `tests/session/mod.rs`의 `a_closed_bench_connections_head_says_it_is_disconnected`(열린 연결의 머리, 닫힌 뒤의 머리와 남은 값, 두 언어).
+
+### FU-RUN2 · 증거를 찾는 곳
+
+공개 표면과 화면 글은 바뀌지 않는다.
+
+- 벤치 연결의 읽기마다 그 수준의 증거를 찾는 일(역할 → 배선된 장비 → 그 읽기 능력의 `verification` 증거)은 레지스트리의 몫(관찰의 `role_type` 증거 → `Registry::lookup` → 타입의 읽기와 그 그룹)까지 `hbs_station::monitor::bench_readings` 하나가 한다(`hbs_station.md`의 「FU-RUN2 · 능력의 증거를 찾는 곳과 수준의 낱말」). 실행 패널의 역할 읽기와 같은 찾기이고, 벤치 패널의 벤치 드라이버 수준도 같은 장비의 찾기(`capability_verification`)를 쓴다. 모니터가 그 답에서 더 읽는 것은 읽기가 레벨인지(띠)뿐이다. 한 역할을 두 번 타입한 관찰에서는 앞과 같이 뒤의 타입이다.
+- 시험: `tests/levels/verification.rs`의 `each_reading_uses_its_bound_device_and_its_own_capability`가 행의 레벨 여부와 증거가 station의 찾기(`bench_readings`)가 주는 그대로인지도 본다.

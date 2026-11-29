@@ -460,22 +460,25 @@ fn draft(
         req.args.push((
             param.name.as_str().into(),
             manual_argument(&typed)
-                .map_err(|fault| unsendable(lang, param.name.as_str(), &fault))?,
+                .map_err(|fault| unsendable(lang, param.name.as_str(), |l| fault.message_in(l)))?,
         ));
     }
     Ok(req)
 }
-/// A value the wire cannot carry (`hbs_wire`'s `WireError`, whose own `Display` is English
-/// only): what it is, in the window's language, and the codec's fault as its spelling.
+/// A value the wire cannot carry: what it is and the codec's fault, both in the window's
+/// language. `fault` words the fault in the language it is given: the callers give
+/// `hbs_wire::WireError::message_in` (package FU-LANG; its `Display` is English only, and its
+/// `Debug` spelling is no words of the screen).
 pub(super) fn unsendable(
     lang: hbs_ui::UiLanguage,
     what: &str,
-    fault: &impl std::fmt::Debug,
+    fault: impl FnOnce(hbs_schema::language::Language) -> String,
 ) -> String {
+    let fault = fault(crate::schema_language(lang));
     hbs_ui::ui_format!(
         lang,
-        "{what} · Value cannot be sent ({fault:?})",
-        "{what} · 보낼 수 없는 값({fault:?})"
+        "{what} · Value cannot be sent ({fault})",
+        "{what} · 보낼 수 없는 값({fault})"
     )
 }
 impl MonitorPanel {

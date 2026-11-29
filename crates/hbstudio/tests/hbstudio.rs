@@ -36,6 +36,8 @@ mod aic_stale;
 mod bb_fg;
 // Package FU-GB: the assembly's commands bound to the shell's keys.
 mod fu_gb;
+// Package FU-RUN2: the run panel is given the monitor's registry.
+mod fu_run2;
 mod fx_ai;
 mod fx_ai2;
 mod fx_ask2;

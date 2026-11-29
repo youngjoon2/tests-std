@@ -1,7 +1,8 @@
 use super::*;
+use hbs_catalog::TypeLookup;
 use hbs_station::{
     BenchChannel, BenchDevice, BenchEvidence, BenchObservation, BenchPhase, DeviceIdentity,
-    DevicePhase, EvidenceSource, EvidenceSubject,
+    DevicePhase, EvidenceKind, EvidenceSource, EvidenceSubject, EvidenceValue, Known,
 };
 #[test]
 fn each_reading_uses_its_bound_device_and_its_own_capability() {
@@ -65,7 +66,8 @@ fn each_reading_uses_its_bound_device_and_its_own_capability() {
         });
     }
     report.devices.reverse();
-    let levels = reading_levels(&report, &hbs_catalog::fixtures::std_registry());
+    let registry = hbs_catalog::fixtures::std_registry();
+    let levels = reading_levels(&report, &registry);
     // The engine's evidence each reading takes; its words are the station's (FU-RUN), and a row
     // shows them (`series`'s tests).
     for (role, reading, expected) in [
@@ -79,4 +81,26 @@ fn each_reading_uses_its_bound_device_and_its_own_capability() {
             Some(EvidenceValue::Text(expected.into()))
         );
     }
+    // FU-RUN2: every reading of the role's type, with its level class and evidence, is what the
+    // station's one finder gives (`bench_readings`, which the run panel uses too). The slip: the
+    // monitor finding a role's type or a reading's evidence its own way again (a reading the
+    // cases above do not name given another device's or another capability's evidence, or a
+    // level class taken from elsewhere).
+    let TypeLookup::Found(supply) = registry.lookup(&hbs_schema::TypeName::new("supply").unwrap())
+    else {
+        panic!("the std registry has `supply`")
+    };
+    assert_eq!(levels.len(), 2 * supply.readings.len());
+    let found: series::Levels = hbs_station::monitor::bench_readings(&report, &registry)
+        .map(|r| {
+            (
+                (r.role.to_owned(), r.reading.name.as_str().to_owned()),
+                series::ReadingInfo {
+                    level: r.reading.class == ReadingClass::Level,
+                    verification: r.verification.cloned(),
+                },
+            )
+        })
+        .collect();
+    assert_eq!(levels, found);
 }

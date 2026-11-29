@@ -9,6 +9,7 @@ use gpui::{
 use hbs_runs::{AcceptedStops, FrameKind, Known, Phase, RunsEvent, RunsSnapshot};
 use hbs_station::{SessionState, StationEvent};
 use hbs_ui::{Button, UiAppearance, focus_handle, focus_scope, icons::Icon};
+use hbs_workspace::scenario_file::RegistrySnapshot;
 use std::sync::Arc;
 
 /// What the lines of a series of DUT profiles were made from: the series, the run under way
@@ -62,6 +63,9 @@ pub struct RunPanel {
     /// current run, made in `show`.
     started_by_words: Option<crate::StartedByWords>,
     started_by: Option<(SharedString, Icon)>,
+    /// The registry the host gives (FU-RUN2): which capability each bench reading belongs to,
+    /// for the verification level of a bench value at a halt. `None` while the host gives none.
+    registry: Option<Arc<RegistrySnapshot>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -185,6 +189,7 @@ pub fn create_run_panel(
             person_end: None,
             started_by_words: None,
             started_by: None,
+            registry: None,
             tick: None,
             clock: None,
             frame: RunFrame {
@@ -263,6 +268,25 @@ impl RunPanel {
     /// (`시작 · AI 에이전트 · …`) under the run's DUT profile, as the results do.
     pub fn set_started_by_words(&mut self, words: crate::StartedByWords, cx: &mut Context<Self>) {
         self.started_by_words = Some(words);
+        let _ = self.show(self.snapshot.clone(), cx);
+    }
+    /// The registry the host's monitor has (FU-RUN2): the inspection of a bench halt says each
+    /// bench value's verification level, the level of the capability its role's type puts the
+    /// reading in (`hbs_station::monitor::bench_readings`). Without one a bench driver's value
+    /// says `검증 수준 알 수 없음`. The same registry again (its content and generation) changes
+    /// nothing.
+    pub fn set_registry(
+        &mut self,
+        registry: Option<Arc<RegistrySnapshot>>,
+        cx: &mut Context<Self>,
+    ) {
+        let key = |r: &Option<Arc<RegistrySnapshot>>| {
+            r.as_ref().map(|r| (r.content.clone(), r.generation))
+        };
+        if key(&self.registry) == key(&registry) {
+            return;
+        }
+        self.registry = registry;
         let _ = self.show(self.snapshot.clone(), cx);
     }
     /// The row of who started the current run, with its icon; `None` without a run or for a run
@@ -447,8 +471,10 @@ impl RunPanel {
             .zip(self.started_by_words.as_ref())
             .and_then(|(run, words)| words(run, lang));
         // The inspection of a halt (FX-LIVE): the run's observation and its monitor's values.
-        self.inspection =
-            current.map_or_else(|| Arc::from([]), |r| crate::inspection::lines(lang, r, &st));
+        self.inspection = current.map_or_else(
+            || Arc::from([]),
+            |r| crate::inspection::lines(lang, r, &st, self.registry.as_deref()),
+        );
         // The person line asked now (FX-ASK2), its time left on the model's clock; or, while
         // none is asked, how the last line ended without the person's answer (FX-ASK3).
         let person =

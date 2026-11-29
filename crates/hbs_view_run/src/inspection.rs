@@ -11,11 +11,12 @@ use hbs_runs::{
 };
 use hbs_schema::{ClockName, Nanos};
 use hbs_station::{
-    StationSnapshot,
+    EvidenceValue, StationSnapshot,
     monitor::{MonitorOf, MonitorReading, MonitorSnapshot},
 };
 use hbs_ui::{UiLanguage, icons::Icon};
-use std::sync::Arc;
+use hbs_workspace::scenario_file::RegistrySnapshot;
+use std::{collections::BTreeMap, sync::Arc};
 
 /// How many rows of each kind (held resources, targets, observers, role readings) the panel
 /// shows at a halt [출발점]; the rest, with what the engine counted past its own bound, are
@@ -23,12 +24,51 @@ use std::sync::Arc;
 /// constant (RS-5), not a setting.
 pub const INSPECTION_ROWS_MAX: usize = 8;
 
+/// The verification evidence of each bench reading `(role, reading)` of a bench run: the
+/// station's one finder (`hbs_station::monitor::bench_readings`, as the monitor's rows) over the
+/// observation of the run's own connection and the registry the host gave (FU-RUN2). A role
+/// typed twice keeps its last type's readings, as in the monitor. Empty for a simulation run
+/// (its values have no verification level), without the registry, and without an observation
+/// of that connection: no level is guessed.
+type Levels<'a> = BTreeMap<(&'a str, &'a str), Option<&'a EvidenceValue>>;
+
+fn bench_levels<'a>(
+    run: &RunView,
+    station: &'a StationSnapshot,
+    registry: Option<&'a RegistrySnapshot>,
+) -> Levels<'a> {
+    let RunTarget::Bench { session } = &run.request.target else {
+        return Levels::new();
+    };
+    let report = station
+        .bench
+        .observation
+        .as_deref()
+        .filter(|report| report.session == *session);
+    let (Some(report), Some(registry)) = (report, registry) else {
+        return Levels::new();
+    };
+    hbs_station::monitor::bench_readings(report, &registry.registry)
+        .map(|r| ((r.role, r.reading.name.as_str()), r.verification))
+        .collect()
+}
+
+/// The evidence `levels` holds for `r`'s role and reading; `None` when it holds none.
+fn level_of<'a>(levels: &Levels<'a>, r: &MonitorReading) -> Option<&'a EvidenceValue> {
+    levels
+        .get(&(r.role.as_str(), r.reading.as_str()))
+        .copied()
+        .flatten()
+}
+
 /// The lines of the inspection of `run`'s halt, with their icons; empty while the run is not
-/// halted, has ended, or its start did not ask for the inspection.
+/// halted, has ended, or its start did not ask for the inspection. `registry` is the host's
+/// (`RunPanel::set_registry`).
 pub(crate) fn lines(
     lang: UiLanguage,
     run: &RunView,
     station: &StationSnapshot,
+    registry: Option<&RegistrySnapshot>,
 ) -> Arc<[(SharedString, Icon)]> {
     let Some(debug) = run.debug.as_deref().filter(|_| run.phase != Phase::Ended) else {
         return Arc::from([]);
@@ -37,11 +77,12 @@ pub(crate) fn lines(
     let (true, Some(inspection)) = (halted, &debug.inspection) else {
         return Arc::from([]);
     };
+    let levels = bench_levels(run, station, registry);
     let mut out = Vec::new();
     held_lines(lang, run, inspection, &mut out);
-    target_lines(lang, debug, inspection, &mut out);
+    target_lines(lang, debug, inspection, &levels, &mut out);
     observer_lines(lang, run, debug, inspection, &mut out);
-    reading_lines(lang, run, debug, station, &mut out);
+    reading_lines(lang, run, debug, station, &levels, &mut out);
     out.into()
 }
 
@@ -154,6 +195,7 @@ fn target_lines(
     lang: UiLanguage,
     debug: &DebugChanged,
     inspection: &Inspection,
+    levels: &Levels<'_>,
     out: &mut Vec<(SharedString, Icon)>,
 ) {
     let head = lang.label("Target state", "타깃 상태");
@@ -175,7 +217,7 @@ fn target_lines(
         &inspection.targets,
         inspection.targets_omitted,
         |target| {
-            let (text, icon) = target_text(lang, debug, target);
+            let (text, icon) = target_text(lang, debug, levels, target);
             (format!("{head} · {} · {text}", target.role), icon)
         },
         out,
@@ -183,7 +225,12 @@ fn target_lines(
 }
 
 /// What the run knows of a target: the last `state` it read, or why it knows none.
-fn target_text(lang: UiLanguage, debug: &DebugChanged, target: &TargetEntry) -> (String, Icon) {
+fn target_text(
+    lang: UiLanguage,
+    debug: &DebugChanged,
+    levels: &Levels<'_>,
+    target: &TargetEntry,
+) -> (String, Icon) {
     let unknown = hbs_schema::language::StatusWord::Unknown.label_with(lang.labels());
     match (&target.outcome, &target.state) {
         (None, _) => (
@@ -194,7 +241,10 @@ fn target_text(lang: UiLanguage, debug: &DebugChanged, target: &TargetEntry) -> 
             ),
             Icon::Warning,
         ),
-        (Some(_), Some(state)) => (reading_text(lang, debug, None, state), Icon::Info),
+        (Some(_), Some(state)) => (
+            reading_text(lang, debug, None, state, level_of(levels, state)),
+            Icon::Info,
+        ),
         (Some(outcome), None) => (
             hbs_ui::ui_format!(
                 lang,
@@ -319,6 +369,7 @@ fn reading_lines(
     run: &RunView,
     debug: &DebugChanged,
     station: &StationSnapshot,
+    levels: &Levels<'_>,
     out: &mut Vec<(SharedString, Icon)>,
 ) {
     let head = lang.label("Role reading", "역할 읽기");
@@ -353,7 +404,7 @@ fn reading_lines(
                     reading.role,
                     reading.reading,
                     reading.field,
-                    reading_text(lang, debug, latest, reading)
+                    reading_text(lang, debug, latest, reading, level_of(levels, reading))
                 ),
                 Icon::Info,
             )
@@ -364,12 +415,14 @@ fn reading_lines(
 
 /// A reading's value, origin, source and age. The age runs to the later of the halt's
 /// observation time and the latest monitor batch's time on the reading's own clock; without one
-/// on that clock it is unknown.
+/// on that clock it is unknown. `verification` is the evidence of the reading's capability
+/// ([`bench_levels`]).
 fn reading_text(
     lang: UiLanguage,
     debug: &DebugChanged,
     latest: Option<(&Known<ClockName>, Nanos)>,
     r: &MonitorReading,
+    verification: Option<&EvidenceValue>,
 ) -> String {
     let now = [debug.at.as_ref().map(|(clock, at)| (clock, *at)), latest]
         .into_iter()
@@ -396,12 +449,10 @@ fn reading_text(
             hbs_schema::language::StatusWord::Unknown.label_with(lang.labels())
         ),
     };
-    // The value, origin and source as the monitor's rows say them (FU-RUN). A bench driver's
-    // level is that of the reading's capability on its role's device, and which capability a
-    // reading belongs to is its type's declaration in the registry, which this panel is not
-    // given: no level is passed, and a bench driver's value says `검증 수준 알 수 없음`.
+    // The value, origin and source as the monitor's rows say them (FU-RUN), a bench driver's
+    // value with the level of its capability on its role's device (FU-RUN2).
     format!(
         "{} · {age}",
-        hbs_station::monitor::reading_text_in(crate::model_language(lang), r, None)
+        hbs_station::monitor::reading_text_in(crate::model_language(lang), r, verification)
     )
 }

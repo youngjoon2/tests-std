@@ -282,7 +282,7 @@ impl Assembly {
         subscriptions.extend(self.remembered_choice_events(&shell, cx));
         self._subscriptions.extend(subscriptions);
         self.shell = Some(shell);
-        self.monitor_inputs(cx);
+        self.registry_inputs(cx);
         self.stage5_layout(cx);
         self.refresh_choices(cx);
         self.applied = Some(self.parts.look());

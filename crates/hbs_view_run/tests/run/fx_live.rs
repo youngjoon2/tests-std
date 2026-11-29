@@ -271,7 +271,8 @@ fn the_panel_shows_the_halts_inspection_with_the_runs_monitor_values(cx: &mut Te
 
 /// A halt without anything held, no target and no monitor value says each, the target and the
 /// values with `쓸 수 없음(이유)`; a bench run's value names its bench driver and that the panel
-/// does not know its verification level. The slips: an empty list drawn as nothing (absent
+/// does not know its verification level (no registry is given here; with one, `fu_run2`). The
+/// slips: an empty list drawn as nothing (absent
 /// shown as clean), a run without a debugger shown with a made-up target, a bench value without
 /// its source's level.
 #[gpui::test]
@@ -405,7 +406,8 @@ fn the_panel_shows_the_halts_inspection_now(cx: &mut TestAppContext) {
 /// for the same value (`hbs_station::monitor::reading_text_in`, which the monitor's rows also
 /// show), in both languages: values of several kinds, origins and sources, one of each unknown to
 /// this version. A bench driver's value names no level: which capability a reading belongs to is
-/// its type's declaration, which this panel is not given. The slips: the panel making words of
+/// its type's declaration, and no registry is given here (with one, `fu_run2`). The slips: the
+/// panel making words of
 /// its own (a word the monitor would not show for the same value), a bench value given a level
 /// the panel does not know, an unknown origin or source left out.
 #[gpui::test]

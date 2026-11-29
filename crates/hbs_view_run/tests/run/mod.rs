@@ -1,5 +1,7 @@
 #![cfg(test)]
 mod aic_p;
+#[cfg(feature = "fixtures")]
+mod fu_run2;
 mod fx_ask2;
 mod fx_ask3;
 mod fx_brk;

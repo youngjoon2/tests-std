@@ -127,17 +127,6 @@ fn clock(lang: hbs_ui::UiLanguage, c: &ClockName) -> &'static str {
     }
 }
 
-fn verification(lang: hbs_ui::UiLanguage, raw: &str) -> String {
-    match raw {
-        "declared" => hbs_schema::language::StatusWord::Declared
-            .label_with(lang.labels())
-            .into(),
-        "self_simulated" => lang
-            .label("Matches own simulation", "자기 시뮬레이션과 일치")
-            .into(),
-        _ => unknown(lang, raw),
-    }
-}
 fn pack(lang: hbs_ui::UiLanguage, raw: &str) -> String {
     match raw {
         "product" => lang
@@ -178,7 +167,10 @@ fn display(lang: hbs_ui::UiLanguage, k: &Known<K>, v: Option<&V>) -> String {
         (Is(K::FirstExchangeFailure), Some(V::Text(raw))) => {
             hbs_station::bench_reason_in(crate::bench_labels(lang), raw)
         }
-        (Is(K::Verification), Some(V::Text(v))) => verification(lang, v),
+        // A capability's level in the words the monitor and the run panel use (FU-RUN2).
+        (Is(K::Verification), Some(V::Text(v))) => {
+            hbs_station::monitor::verification_level_in(crate::model_language(lang), v)
+        }
         (Is(K::PackTrust), Some(V::Text(v))) => pack(lang, v),
         (k, Some(V::Bool(b))) => match (k, b) {
             (Is(K::InJob), true) => {
@@ -279,7 +271,7 @@ pub(super) fn describe(
         detail.push(path.clone());
     }
     if e.source == Known::Known(S::BenchDriver) {
-        detail.push(level(lang, device, "base"));
+        detail.push(level(lang, device));
     }
     if let Some(origin_value) = &e.origin {
         detail.push(word(lang, origin_value, |v| origin(lang, v)).into_owned());
@@ -336,21 +328,16 @@ pub(super) fn describe(
     }
     (title.join(" · "), detail.join(" · "))
 }
-fn level(lang: hbs_ui::UiLanguage, device: Option<&BenchDevice>, cap: &str) -> String {
-    device
-        .and_then(|d| {
-            d.evidence.iter().find(|e| {
-                e.kind == Known::Known(K::Verification) && e.subject.name.as_deref() == Some(cap)
-            })
-        })
-        .map_or_else(
-            || {
-                hbs_schema::language::StatusWord::Unknown
-                    .label_with(lang.labels())
-                    .into()
-            },
-            |e| display(lang, &e.kind, e.observed.as_ref()),
-        )
+/// The level of `device`'s base capability (`base`) as its verification row says it: the
+/// evidence is the station's one finder's (FU-RUN2), `알 수 없음` without one.
+fn level(lang: hbs_ui::UiLanguage, device: Option<&BenchDevice>) -> String {
+    display(
+        lang,
+        &Known::Known(K::Verification),
+        device.and_then(|d| {
+            hbs_station::monitor::capability_verification(d, hbs_station::monitor::BASE_CAPABILITY)
+        }),
+    )
 }
 pub(super) fn provenance(
     lang: hbs_ui::UiLanguage,
@@ -387,7 +374,7 @@ pub(super) fn provenance(
             lang,
             "Bench driver · {} · {origin}",
             "벤치 드라이버 · {} · {origin}",
-            level(lang, device, "base")
+            level(lang, device)
         )
     } else {
         hbs_ui::ui_format!(
@@ -553,6 +540,150 @@ mod vocabulary {
                 describe(hbs_ui::UiLanguage::Korean, None, &e).1,
                 format!("파일 · 시계 {expected} · 관찰 소프트웨어 한계뿐")
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod levels {
+    //! FU-RUN2: the bench panel's capability verification rows and a bench driver's level keep
+    //! their words, now that the spelling's word and the finder of the evidence are the station's.
+    use super::*;
+    use hbs_station::{DeviceIdentity, DevicePhase, EvidenceSubject};
+    use hbs_ui::UiLanguage::{English, Korean};
+
+    fn level(capability: &str, observed: Option<V>) -> BenchEvidence {
+        BenchEvidence {
+            kind: Known::Known(K::Verification),
+            source: Known::Known(S::Engine),
+            subject: EvidenceSubject {
+                name: Some(capability.into()),
+                ..Default::default()
+            },
+            unavailable: None,
+            requested: None,
+            observed,
+            origin: None,
+            clock: None,
+            detail: None,
+        }
+    }
+
+    fn device(evidence: Vec<BenchEvidence>) -> BenchDevice {
+        BenchDevice {
+            device: "relay".into(),
+            connection: "bus".into(),
+            state: Known::Known(DevicePhase::Connected),
+            identity: Known::Known(DeviceIdentity::Matched),
+            unreadable_protection: None,
+            unverified_safety: None,
+            evidence,
+        }
+    }
+
+    /// A capability verification row says the engine's spelling in the words it had before, in
+    /// both languages, by hand: the two spellings the engine writes, one this version does not
+    /// know with its raw spelling, nothing observed, and a value that is no spelling. The slips:
+    /// a level word changed or swapped, a row in one language only, an unknown spelling shown as
+    /// a level or without its spelling, an absent value shown as a level.
+    #[test]
+    fn a_capability_verification_row_keeps_its_words() {
+        let text = |raw: &str| Some(V::Text(raw.into()));
+        for (capability, observed, korean, english) in [
+            ("base", text("declared"), "선언됨", "Declared"),
+            (
+                "watchdog",
+                text("self_simulated"),
+                "자기 시뮬레이션과 일치",
+                "Matches own simulation",
+            ),
+            (
+                "base",
+                text("EXAMPLE_LEVEL"),
+                "이 버전이 모르는 값 EXAMPLE_LEVEL",
+                "Value unknown to this version EXAMPLE_LEVEL",
+            ),
+            ("base", None, "알 수 없음", "Unknown"),
+            ("base", Some(V::Integer(2)), "2", "2"),
+        ] {
+            let e = level(capability, observed);
+            let one = device(vec![e.clone()]);
+            assert_eq!(
+                describe(Korean, Some(&one), &e),
+                (
+                    format!("relay · 능력별 검증 · {capability}"),
+                    format!("엔진 · 관찰 {korean}")
+                )
+            );
+            assert_eq!(
+                describe(English, Some(&one), &e),
+                (
+                    format!("relay · Capability verification · {capability}"),
+                    format!("Engine · Observed {english}")
+                )
+            );
+        }
+    }
+
+    /// A bench driver's fact names the level of its device's base capability, in both languages,
+    /// as before: the device's `base` evidence, not the first verification evidence it carries,
+    /// and `알 수 없음` without one; the word is the station's for the evidence the station's
+    /// finder gives. The slips: another capability's level taken for `base`, a level made up for a
+    /// device without base evidence, the bench panel wording a level its own way.
+    #[test]
+    fn a_bench_drivers_fact_names_its_devices_base_level() {
+        let fact = BenchEvidence {
+            kind: Known::Known(K::ChannelFact),
+            source: Known::Known(S::BenchDriver),
+            subject: EvidenceSubject {
+                endpoint: Some("bank".into()),
+                channel: Some("1".into()),
+                ..Default::default()
+            },
+            unavailable: None,
+            requested: None,
+            observed: None,
+            origin: Some(Known::Known(Origin::Acknowledged)),
+            clock: None,
+            detail: None,
+        };
+        let watchdog = level("watchdog", Some(V::Text("declared".into())));
+        let base = level("base", Some(V::Text("self_simulated".into())));
+        let both = device(vec![watchdog.clone(), fact.clone(), base]);
+        let no_base = device(vec![watchdog, fact.clone()]);
+        for (lang, known, unknown, observed) in [
+            (
+                Korean,
+                "벤치 드라이버 · 자기 시뮬레이션과 일치 · 응답 확인",
+                "벤치 드라이버 · 알 수 없음 · 응답 확인",
+                "관찰 알 수 없음",
+            ),
+            (
+                English,
+                "Bench driver · Matches own simulation · Acknowledged",
+                "Bench driver · Unknown · Acknowledged",
+                "Observed Unknown",
+            ),
+        ] {
+            let at = |d: &BenchDevice| {
+                provenance(lang, Some(d), K::ChannelFact, Some("bank"), Some("1"))
+            };
+            assert_eq!(at(&both), known);
+            assert_eq!(at(&no_base), unknown);
+            assert_eq!(
+                describe(lang, Some(&both), &fact).1,
+                format!("{known} · {observed}")
+            );
+            let Some(V::Text(raw)) = hbs_station::monitor::capability_verification(
+                &both,
+                hbs_station::monitor::BASE_CAPABILITY,
+            ) else {
+                panic!("the device's base evidence")
+            };
+            assert!(known.contains(&hbs_station::monitor::verification_level_in(
+                crate::model_language(lang),
+                raw
+            )));
         }
     }
 }

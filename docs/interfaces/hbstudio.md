@@ -500,7 +500,7 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
 | `start`, `finder` | 행 c1: 빈 모듈. S2-G7: 아래 사례 목록과 단계 표지를 보는 시험 | S2-G7 |
 | `scenario` | 행 c1: 빈 모듈. S2-G10: 2부의 이은 시나리오(계획 1.2 물결 3) | S2-G10 |
 
-**뒤에 더한 시험 모듈.** `tests/hbstudio.rs`의 모듈은 마흔넷이다(폴더 하나가 `mod.rs`를 가진 모듈 하나다. `tests/measurements/`는 모듈이 아니고 예제 `studio_measure`가 `#[path]`로 읽는다). 위 표의 여섯 밖의 서른여덟은 아래다. 보는 것은 각 `mod.rs`의 머리 주석에서 줄였다.
+**뒤에 더한 시험 모듈.** `tests/hbstudio.rs`의 모듈은 마흔넷이다(폴더 하나가 `mod.rs`를 가진 모듈 하나다. `tests/measurements/`는 모듈이 아니고 예제 `studio_measure`가 `#[path]`로 읽는다). 위 표의 여섯 밖의 서른여덟은 아래다. 보는 것은 각 `mod.rs`의 머리 주석에서 줄였다. 뒤에 바뀜(FU-RUN2): 모듈은 마흔여섯이고 위 표 밖은 마흔이다. 꾸러미 FU-GB의 `fu_gb`(main `af19d08`, 이 표에 빠져 있었다)와 FU-RUN2의 `fu_run2`를 더했다.
 
 | 모듈 | 보는 것 | 이 문서의 절 |
 |---|---|---|
@@ -542,6 +542,8 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
 | `fx_ui2e` | 단계 보기의 [n줄로 가기]와 기록 판정 낱말의 한 표 | 49.31.1 |
 | `fx_ui3` | 화면의 나머지(가운데 탭의 검토, 팔레트의 가용성, 사전 점검의 거절 낱말, 모니터의 가드 등급) | 49.11.3, 49.31.2, 「FX-UI3 · 검토의 자리」 |
 | `fx_wiz` | 벤치 패널의 [탐색], 벤치 쪽의 탐색·신원 확인·연결, 고른 뒤 이어지는 누름 | 「꾸러미 FX-UI1b (물결 2)」의 4 |
+| `fu_gb` | 조립의 명령을 셸의 키에 묶음 | 「꾸러미 FU-GB: 시작한 쪽의 글, 셸 키에 묶은 명령, 시험 도움의 폴더」 |
+| `fu_run2` | 실행 패널이 모니터의 레지스트리를 받아 벤치 값의 검증 수준을 보임 | 「멈춘 자리의 들여다보기」 |
 
 **사례 목록**(S2-G7이 `tests/start/`와 `tests/finder/`에 시험으로 쓴다, 계획 G-15, 1.2 물결 2). 프로젝트는 `ScratchApp::write_project`로 쓰고 앱 폴더는 스크래치다. 기다림은 `settle`(`run_until_parked`)이고 sleep이 없다.
 
@@ -1031,6 +1033,7 @@ impl Models {
 실행 패널이 있는 창에서 디버그 실행이 멈출 때마다 엔진의 들여다보기를 받아 패널이 보인다(`hbs_view_run.md`의 FX-LIVE 절). 조립은 요청만 켠다.
 
 - **요청.** 실행 패널의 사건을 등록할 때(`assembly_run.rs`의 `register_run_events`) `Runs::inspect_debug_halts()`를 부른다. 그 뒤의 디버그 시작(시뮬레이션과 벤치)이 들여다보기를 청한다(`hbs_runs.md`). 역할 읽기는 station이 받은 그 실행의 모니터이므로(위 절의 구독) 조립이 따로 잇는 것은 없다.
+- **레지스트리(꾸러미 FU-RUN2).** 뒤에 바뀜(FU-RUN2): 조립은 모니터에 주는 레지스트리를 실행 패널에도 준다(`assembly_stage5.rs`의 `registry_inputs`, 앞의 이름 `monitor_inputs`). 창을 지은 뒤와 프로젝트·레지스트리 사건마다 준비된 레지스트리의 스냅숏을 `RunPanel::set_registry`로, 같은 것을 `MonitorPanel::set_inputs`로 준다. 준비되지 않았으면 둘 다 없음이다. 그래서 벤치 멈춤의 역할 읽기가 모니터와 같은 찾기로 그 읽기 능력의 검증 수준을 보인다(`hbs_view_run.md`의 FX-LIVE 절). 시험: `tests/fu_run2/mod.rs`의 `the_run_panel_knows_the_monitors_registry_and_names_each_bench_values_level`(시나리오 프로젝트와 스크래치 제품 자리의 std 팩 레지스트리, station 시험 상대가 쥔 벤치 연결, 실행 모델의 손 멈춤: `psu.output`은 `선언됨`, `psu.watchdog_state`는 `자기 시뮬레이션과 일치`).
 - 시험: `tests/fx_live/mod.rs`(한도 있는 감독기 아래의 실제 엔진과 `hbs-sim.exe`). 예제 `tests/boot.hbt`에 손으로 쓴 스크립트(공급기를 켜고, 캡처 핸들을 잡고, 릴레이를 닫고, `watch never`를 두고, 14줄의 전류 판정이 실패)를 두고 실행 설정에서 「실패나 오류가 나면 정리 전에 멈춤」을 켜 시작한다. 실패에서 멈춘 동안 패널이 `잡고 있는 자원 · main · 상태 쌍 output · 놓는 동작 off · 테스트 · boot.hbt · 줄 9`, 핸들 `log`(줄 10), `ign`의 `contact`(줄 11), `타깃 상태 · 쓸 수 없음(이 실행에 디버거 역할 없음)`, `준비된 관측자 · watch never · uart.line · boot.hbt · 줄 6 · 판정 구간 시작 0 ns · 가상 시계`, `역할 읽기 · main.current.current · 0.25 A · 측정 · 시뮬레이션 · 나이 …`를 보이고 `벤치 드라이버`가 없다. 멈추기 전과 Shift+F5 뒤(정지 요청됨, 끝남)에는 없다.
 
 ### 사람의 물음과 답 (꾸러미 FX-ASK2, ADR 0043)
