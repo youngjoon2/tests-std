@@ -103,8 +103,7 @@ fn start_run(h: &mut AppHarness) {
     h.settle();
     editor::press(h, "home");
     editor::press(h, "enter");
-    editor::press(h, "tab");
-    editor::press(h, "enter");
+    crate::run::choices::confirm_from_choices(h);
 }
 
 /// A click on the button `id` in the main window (its label carries `<id>-label`), and what it

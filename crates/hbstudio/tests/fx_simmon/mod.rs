@@ -116,8 +116,7 @@ fn start_debug(h: &mut AppHarness) {
     editor::press(h, "up");
     editor::press(h, "enter");
     assert!(h.read(|a, cx| a.run_settings().unwrap().read(cx).frame().debug));
-    editor::press(h, "tab");
-    editor::press(h, "enter");
+    crate::run::choices::confirm_from_choices(h);
 }
 
 /// The first debug report of the run at a breakpoint. Fails on a run that ends first.

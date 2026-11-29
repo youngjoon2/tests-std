@@ -58,3 +58,29 @@ pub(crate) fn enter(h: &mut AppHarness, list: &Entity<VirtualList>, title: &str)
     }
     panic!("Run settings has no keyboard row titled {title:?}");
 }
+
+/// Confirms through the footer in its displayed keyboard order: choices, Cancel, Run.
+/// A disabled confirmation cannot start an engine and is skipped by Tab.
+pub(crate) fn confirm_from_choices(h: &mut AppHarness) {
+    let dialog = h.read(|a, _| a.run_settings().expect("Run settings is open"));
+    let mut main = h.main_window();
+    main.draw();
+    main.update(|window, cx| {
+        let dialog = dialog.read(cx);
+        assert!(
+            dialog.focus_handle(cx).is_focused(window),
+            "the choices have keyboard focus"
+        );
+        assert!(
+            matches!(
+                dialog.frame().confirm,
+                Some(hbs_view_run::ConfirmState::Run | hbs_view_run::ConfirmState::SaveAndRun)
+            ),
+            "the selected run can be confirmed: {:?}",
+            dialog.frame().confirm
+        );
+    });
+    scenario::press(h, "tab");
+    scenario::press(h, "tab");
+    scenario::press(h, "enter");
+}

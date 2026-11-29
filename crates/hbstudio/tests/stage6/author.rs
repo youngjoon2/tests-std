@@ -273,8 +273,7 @@ async fn keyboard_authoring_from_empty_project_matches_the_handwritten_scenario(
         dialog.read_with(&h.cx, |d, _| d.frame().confirm),
         Some(hbs_view_run::ConfirmState::Run)
     );
-    key(&mut h, "tab");
-    key(&mut h, "enter");
+    crate::run::choices::confirm_from_choices(&mut h);
     runs.condition::<hbs_runs::RunsEvent>(&h.cx, |r, _| {
         r.snapshot()
             .current

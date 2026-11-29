@@ -41,10 +41,11 @@ fn enter_on_a_file_row_opens_its_tab_and_the_view_shows_its_first_lines(cx: &mut
         leaf.kind,
         hbs_view_explorer::ExplorerRowKind::File { expanded: None }
     );
-    assert_eq!(
-        other,
-        expected_explorer_after_open(hbs_ui::UiLanguage::English)
-    );
+    assert_eq!(leaf.note.as_deref(), Some("0"));
+    let mut expected = expected_explorer_after_open(hbs_ui::UiLanguage::English);
+    // This project also contains the zero-test notes file.
+    expected[0].note = Some("3".into());
+    assert_eq!(other, expected);
     main.key("home");
     for _ in 0..index {
         main.key("down");

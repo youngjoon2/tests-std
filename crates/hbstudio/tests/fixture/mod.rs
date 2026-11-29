@@ -340,9 +340,8 @@ fn the_explorer_rows_group_the_scripts_of_the_contract_27_snapshot() {
             .filter_map(|r| match r.kind {
                 ExplorerRowKind::Section { section, expanded } => {
                     assert_eq!((r.entry, r.test, r.depth), (None, None, 0));
-                    assert!(r.note.is_some());
                     assert_eq!(r.icon, Some(hbs_ui::icons::Icon::Info));
-                    Some((section, expanded))
+                    Some((section, expanded, r.note.as_deref()))
                 }
                 _ => None,
             })
@@ -350,16 +349,19 @@ fn the_explorer_rows_group_the_scripts_of_the_contract_27_snapshot() {
         assert_eq!(
             sections,
             [
-                (Section::Tests, true),
-                (Section::Commands, false),
-                (Section::Profiles, false)
+                (Section::Tests, true, Some("2")),
+                (Section::Commands, true, Some("0")),
+                (Section::Profiles, true, Some("0"))
             ]
         );
         assert_eq!(rows.len(), sections.len() + scripts.len());
         for (row, (index, entry)) in rows[1..1 + scripts.len()].iter().zip(&scripts) {
             assert_eq!(row.entry, Some(u32::try_from(*index).unwrap()));
             assert_eq!(row.label.as_ref(), entry.path.to_str().unwrap());
-            assert_eq!((row.test, row.depth, &row.note), (None, 1, &None));
+            assert_eq!(
+                (row.test, row.depth, row.note.as_deref()),
+                (None, 1, Some("1"))
+            );
             assert_eq!(
                 row.kind,
                 ExplorerRowKind::File {

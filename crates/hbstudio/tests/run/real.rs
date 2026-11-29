@@ -116,9 +116,7 @@ pub(super) fn confirm_file(h: &mut AppHarness, expected: ConfirmState) {
             .generation),
         before
     );
-    h.main_window().draw();
-    editor::press(h, "tab");
-    editor::press(h, "enter");
+    crate::run::choices::confirm_from_choices(h);
     let (state, generation) = h.read(|a, cx| {
         (
             dialog.read(cx).frame(),

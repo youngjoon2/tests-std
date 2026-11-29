@@ -78,8 +78,7 @@ fn start_debug(h: &mut crate::support::AppHarness) {
     let debug = label("Debug run", "디버그 실행");
     super::choices::enter(h, &list, debug);
     assert!(h.read(|a, cx| a.run_settings().unwrap().read(cx).frame().debug));
-    editor::press(h, "tab");
-    editor::press(h, "enter");
+    crate::run::choices::confirm_from_choices(h);
 }
 #[gpui::test]
 async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(

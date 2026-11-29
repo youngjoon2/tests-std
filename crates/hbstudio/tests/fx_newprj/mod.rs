@@ -445,9 +445,7 @@ async fn a_new_project_is_written_opened_checked_and_run_in_simulation(cx: &mut 
         h.cx.read(|cx| dialog.read(cx).frame().scope),
         Some(hbs_runs::RunScope::File)
     );
-    h.main_window().draw();
-    editor::press(&mut h, "tab");
-    editor::press(&mut h, "enter");
+    crate::run::choices::confirm_from_choices(&mut h);
     let ended = loop {
         match run_events.next().await {
             RunsEvent::Changed(s) => {

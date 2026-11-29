@@ -5,7 +5,7 @@
 use gpui::TestAppContext;
 use hbs_workspace::{Language, NavTarget};
 
-use super::{assert_painted, painted, set_language};
+use super::{assert_painted, set_language};
 use hbs_view_source::OutlineState;
 
 use crate::scenario::{OUTLINE_PANEL, caret_at, open, outline_frame, shell, start_scenario};
@@ -174,6 +174,7 @@ fn the_diagram_timeline_is_drawn_in_the_window_language(cx: &mut TestAppContext)
             crate::scenario::line_id(&snapshot.text, 2),
         )
     });
+    let short = ["Wait · 1 s", "대기 · 1 s"];
     for language in [Language::Korean, Language::English, Language::Korean] {
         let index = usize::from(language == Language::Korean);
         set_language(&mut h, language);
@@ -182,8 +183,11 @@ fn the_diagram_timeline_is_drawn_in_the_window_language(cx: &mut TestAppContext)
         main.update(|window, cx| view.update(cx, |v, cx| v.select_line(wait_line, window, cx)))
             .unwrap();
         main.draw();
-        assert!(painted(&mut main, WAIT_MARK[index]), "{language:?}");
-        assert!(!painted(&mut main, WAIT_MARK[1 - index]), "{language:?}");
+        assert_painted(
+            &mut main,
+            &[short[index], WAIT_MARK[index]],
+            &[short[1 - index], WAIT_MARK[1 - index]],
+        );
     }
     drop(h);
     scratch.finish();

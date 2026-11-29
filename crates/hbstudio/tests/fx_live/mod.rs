@@ -115,8 +115,7 @@ fn start_held_on_failure(h: &mut AppHarness) {
     editor::press(h, "enter");
     let frame = h.read(|a, cx| a.run_settings().unwrap().read(cx).frame());
     assert!(frame.debug && frame.pause_on_failure);
-    editor::press(h, "tab");
-    editor::press(h, "enter");
+    crate::run::choices::confirm_from_choices(h);
 }
 
 fn inspection(h: &mut AppHarness) -> Arc<[(SharedString, Icon)]> {

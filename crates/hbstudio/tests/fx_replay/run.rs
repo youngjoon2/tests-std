@@ -93,8 +93,7 @@ fn start_debug(h: &mut AppHarness) {
     editor::press(h, "up");
     editor::press(h, "enter");
     assert!(h.read(|a, cx| a.run_settings().unwrap().read(cx).frame().debug));
-    editor::press(h, "tab");
-    editor::press(h, "enter");
+    crate::run::choices::confirm_from_choices(h);
 }
 
 /// A debug run started while a plan replay stands at the call of line 6 ends the replay: the

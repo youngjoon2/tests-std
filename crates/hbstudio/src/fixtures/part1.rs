@@ -254,13 +254,16 @@ pub fn expected_status_words() -> StatusWords {
 /// The initial Tests tree of the project of contract 27, after its two scripts are indexed.
 pub fn expected_explorer_after_open(lang: hbs_ui::UiLanguage) -> Vec<ExplorerRow> {
     use hbs_view_explorer::Section;
-    let section = |section, expanded, title, hint| ExplorerRow {
+    let section = |section, title, count| ExplorerRow {
         entry: None,
         test: None,
         depth: 0,
         label: SharedString::new_static(title),
-        kind: ExplorerRowKind::Section { section, expanded },
-        note: Some(SharedString::new_static(hint)),
+        kind: ExplorerRowKind::Section {
+            section,
+            expanded: true,
+        },
+        note: Some(SharedString::new_static(count)),
         icon: Some(Icon::Info),
     };
     let file = |entry, parts: &[&str]| ExplorerRow {
@@ -275,38 +278,22 @@ pub fn expected_explorer_after_open(lang: hbs_ui::UiLanguage) -> Vec<ExplorerRow
         kind: ExplorerRowKind::File {
             expanded: Some(false),
         },
-        note: None,
+        note: Some("1".into()),
         icon: Some(Icon::File),
     };
     vec![
         section(
             Section::Tests,
-            true,
             lang.label("Test scripts", "테스트 스크립트"),
-            lang.label(
-                "Expand a script to see its tests",
-                "파일을 펼치면 테스트가 보입니다",
-            ),
+            "2",
         ),
         file(3, &["tests", "전원 시험", "power cycle.hbt"]),
         file(4, &["tests", "boot.hbt"]),
-        section(
-            Section::Commands,
-            false,
-            lang.label("Commands", "명령"),
-            lang.label(
-                "Groups declared in project scripts",
-                "프로젝트 스크립트에 선언된 그룹 명령",
-            ),
-        ),
+        section(Section::Commands, lang.label("Commands", "명령"), "0"),
         section(
             Section::Profiles,
-            false,
             lang.label("DUT profiles", "DUT 프로필"),
-            lang.label(
-                "Board roles, device types and simulation model",
-                "보드의 역할, 장비 타입과 시뮬레이션 모델",
-            ),
+            "0",
         ),
     ]
 }
