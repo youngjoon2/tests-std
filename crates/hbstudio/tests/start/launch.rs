@@ -37,6 +37,48 @@ fn without_panels(mut state: LayoutState) -> LayoutState {
     state
 }
 
+/// A programmatic reveal and a second move on the same line both reach the status bar.
+#[gpui::test]
+fn the_status_bar_tracks_line_and_unicode_column_of_the_source_caret(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("studio-status-caret");
+    let path = scratch.project_path("cursor.hbt");
+    scratch.write(&scratch.settings_file(), b"language = 'en'\n");
+    scratch.write(&path, "first\n가나다\n".as_bytes());
+    let mut h = launch(cx, &scratch);
+    h.update(|a, cx| a.open_document(&path, hbs_workspace::NavTarget::Start, cx));
+    h.settle();
+    let source = h.read(|a, cx| {
+        let tab = a.shell().unwrap().read(cx).active_tab().unwrap();
+        a.source_view(&tab).unwrap()
+    });
+    let mut main = h.main_window();
+    for (offset, expected) in [(6, "Ln 2, Col 1"), (9, "Ln 2, Col 2")] {
+        main.update(|window, cx| {
+            source
+                .update(cx, |source, cx| {
+                    source.reveal(
+                        &hbs_workspace::NavTarget::Range {
+                            range: hbs_text::ByteRange {
+                                start: offset,
+                                end: offset,
+                            },
+                            revision: None,
+                        },
+                        window,
+                        cx,
+                    )
+                })
+                .unwrap();
+        });
+        h.settle();
+        main.draw();
+        assert!(crate::lang::painted(&mut main, expected), "{expected}");
+    }
+    drop(main);
+    drop(h);
+    scratch.finish();
+}
+
 /// Catches a window that opens before the UI-state read answered, a shell that waits for the
 /// scan, an explorer that says "no folder" or "no rows" while it scans, or a start that does
 /// not register the explorer panel and the three status items.

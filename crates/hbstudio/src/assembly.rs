@@ -476,6 +476,23 @@ impl Assembly {
                 });
             }),
         ];
+        // The navigator reports line changes. The editor also reports moves within the
+        // same line; use its selection event so every visible caret position is current.
+        let host = cx.weak_entity();
+        subscriptions.push(
+            cx.observe_new(move |_: &mut hbs_ui::editor::DocumentEditor, _, cx| {
+                let host = host.clone();
+                cx.subscribe_self(move |_, event: &hbs_ui::editor::EditorEvent, cx| {
+                    if matches!(event, hbs_ui::editor::EditorEvent::SelectionChanged(_)) {
+                        let host = host.clone();
+                        cx.defer(move |cx| {
+                            let _ = host.update(cx, |app, cx| app.refresh_document_indicators(cx));
+                        });
+                    }
+                })
+                .detach();
+            }),
+        );
         // A structure editor waiting for its document's analysis opens with it (FR-ALL-25).
         if let Some(analysis) = models.analysis() {
             subscriptions.push(cx.subscribe(analysis, |this, _, event, cx| {
