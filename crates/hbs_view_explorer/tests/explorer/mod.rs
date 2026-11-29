@@ -201,7 +201,7 @@ pub fn chevron(h: &mut ExplorerHarness, index: usize) -> Point<Pixels> {
     point(
         row.bounds.left()
             + px(metrics.padding()
-                + metrics.rem_pixels(f32::from(row.depth))
+                + metrics.rem_pixels(f32::from(row.depth + 1))
                 + metrics.icon_size() / 2.),
         row.bounds.center().y,
     )

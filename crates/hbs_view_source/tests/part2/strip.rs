@@ -16,7 +16,7 @@ use super::given::{
 use crate::support::ScenarioHarness;
 
 /// The four counts of an analysis whose three layers ran, with the example's two findings.
-const COUNTS: [&str; 4] = ["문제 1", "경고 1", "풀리지 않음 0", "힌트 0"];
+const COUNTS: [&str; 2] = ["문제 1", "경고 1"];
 
 /// Catches a strip that is empty or says "no problems" before the first analysis: it is one
 /// `찾는 중`.

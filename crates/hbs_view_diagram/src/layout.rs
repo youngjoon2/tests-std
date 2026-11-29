@@ -190,6 +190,7 @@ impl Layout {
             let shape = axis.shape(t.start, t.end);
             if t.limit {
                 mark.timeout_end = Some(shape.end);
+                mark.timeout_length = Some(hbs_schema::Nanos(t.end));
             } else {
                 mark.shape = Some(shape);
             }
@@ -575,6 +576,7 @@ impl Layout {
             lane,
             shape: None,
             timeout_end: None,
+            timeout_length: None,
         });
         marks.len() - 1
     }

@@ -245,7 +245,7 @@ impl TreeSource for OutlineSource {
         {
             Some(Token::SyntaxString)
         } else {
-            None
+            Some(Token::SyntaxKeyword)
         }
     }
 

@@ -98,9 +98,9 @@ fn run_panel_keeps_the_simulation_source_frames_and_separate_stop_states(cx: &mu
         assert!(frame.status.as_ref().unwrap().starts_with(word));
         if phase == Phase::Running {
             for selector in [
-                "status:info.svg:실행 중 · 테스트 · Power · example.hbt · 줄 3",
-                "status:info.svg:실행 중 · 그룹 · group · example.hbt · 줄 6",
-                "status:info.svg:실행 중 · step · step · example.hbt · 줄 8",
+                "run-position:실행 중 · 테스트 · Power · example.hbt · 줄 3",
+                "run-position:실행 중 · 그룹 · group · example.hbt · 줄 6",
+                "run-position:실행 중 · step · step · example.hbt · 줄 8",
             ] {
                 assert!(v.debug_bounds(selector).is_some(), "{selector}");
             }
@@ -375,15 +375,15 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
     let tree_focus =
         s.v.update(|_, cx| gpui::Focusable::focus_handle(s.view.read(cx), cx));
     s.v.update(|w, cx| tree_focus.focus(w, cx));
-    s.v.simulate_keystrokes("end up up enter");
+    s.v.simulate_keystrokes("end enter");
     draw(&mut s.v);
     let frame = s.v.update(|_, cx| s.view.read(cx).frame());
     assert!(frame.debug && frame.pause_on_failure);
-    s.v.simulate_keystrokes("end up up up enter");
+    s.v.simulate_keystrokes("end up enter");
     draw(&mut s.v);
     let frame = s.v.update(|_, cx| s.view.read(cx).frame());
     assert!(!frame.debug && !frame.pause_on_failure);
-    s.v.simulate_keystrokes("end up enter");
+    s.v.simulate_keystrokes("end up up up up enter");
     draw(&mut s.v);
     let expected = s.root.join("example.dut.toml");
     assert_eq!(

@@ -254,19 +254,18 @@ impl SourceView {
             )
         });
         strip = strip.child(trail.when_some(title, |bar, title| {
-            bar.child(hbs_ui::icons::Icon::Right.draw(style.theme, Token::TextMuted, style.metrics))
-                .child(
-                    div()
-                        .flex()
-                        .min_w_0()
-                        .flex_1()
-                        .debug_selector(|| "source-toolbar-scope".into())
-                        .child(hbs_ui::TruncatedLabel::new(
-                            "source-scope",
-                            title.to_string(),
-                            self.appearance.clone(),
-                        )),
-                )
+            bar.child(style.breadcrumb_separator()).child(
+                div()
+                    .flex()
+                    .min_w_0()
+                    .flex_1()
+                    .debug_selector(|| "source-toolbar-scope".into())
+                    .child(hbs_ui::TruncatedLabel::new(
+                        "source-scope",
+                        title.to_string(),
+                        self.appearance.clone(),
+                    )),
+            )
         }));
         for (i, (item, &(icon, tone))) in language
             .strip

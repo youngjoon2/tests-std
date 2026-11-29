@@ -394,7 +394,7 @@ fn profiles_images_and_real_speed_are_the_runs_choices(cx: &mut TestAppContext) 
     let focus =
         c.v.update(|_, cx| gpui::Focusable::focus_handle(c.view.read(cx), cx));
     c.v.update(|w, cx| focus.focus(w, cx));
-    c.v.simulate_keystrokes("end");
+    c.v.simulate_keystrokes("end up up up");
     for _ in 1..images {
         c.v.simulate_keystrokes("up");
     }
@@ -420,7 +420,7 @@ fn profiles_images_and_real_speed_are_the_runs_choices(cx: &mut TestAppContext) 
     assert_eq!(frame.image_overrides[0].path, chosen);
     // Activating the row of a chosen file takes it back.
     c.v.update(|w, cx| focus.focus(w, cx));
-    c.v.simulate_keystrokes("end");
+    c.v.simulate_keystrokes("end up up up");
     for _ in 1..images {
         c.v.simulate_keystrokes("up");
     }

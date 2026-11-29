@@ -1799,25 +1799,7 @@ impl RunSettingsView {
                         .child(if on { "●" } else { "○" })
                         .into_any_element();
                 }
-                div()
-                    .w(size)
-                    .h(size)
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .border_1()
-                    .border_color(style.theme.color(if on {
-                        token
-                    } else {
-                        hbs_ui::theme::Token::Border
-                    }))
-                    .when(on, |d| {
-                        d.bg(style.theme.color(token))
-                            .text_color(gpui::white())
-                            .child("✓")
-                    })
-                    .into_any_element()
+                style.checkbox_mark(on).into_any_element()
             }))
             .child(
                 div()

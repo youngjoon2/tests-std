@@ -164,7 +164,8 @@ impl TreeSource for ExplorerSource {
         let Some(row) = self.inner.rows.get(index) else {
             return TreeRowStyle::default();
         };
-        let section = matches!(row.kind, ExplorerRowKind::Section { .. });
+        let section = matches!(row.kind, ExplorerRowKind::Section { .. })
+            || (matches!(row.kind, ExplorerRowKind::ProfileDetail { .. }) && row.icon.is_none());
         let selected = row.icon == Some(hbs_ui::icons::Icon::Device)
             && row.note.as_deref() == Some(self.language.label("Selected", "고름"));
         TreeRowStyle {

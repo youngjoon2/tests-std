@@ -471,7 +471,7 @@ impl MonitorPanel {
             };
             hbs_ui::StatusLabel::new(head.text.clone(), icon, tone, self.look.clone())
                 .ok()
-                .map(IntoElement::into_any_element)
+                .map(|label| label.chip().into_any_element())
         })
     }
 }
@@ -508,21 +508,9 @@ impl Render for MonitorPanel {
                             .min_w(gpui::px(style.metrics.rem_pixels(44.)))
                             .w_full()
                             .child(
-                                div()
-                                    .flex()
-                                    .w_full()
-                                    .pl(gpui::px(
-                                        style.metrics.line()
-                                            + style.metrics.padding()
-                                            + style.metrics.space(),
-                                    ))
-                                    .pr(gpui::px(style.metrics.line() + style.metrics.padding()))
-                                    .border_b_1()
-                                    .border_color(
-                                        style.theme.color(hbs_ui::theme::Token::BorderVariant),
-                                    )
-                                    .text_size(gpui::px(style.metrics.secondary_size()))
-                                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                                style
+                                    .table_header(hbs_ui::table::TableHeaderStyle::Readings)
+                                    .px(style.metrics.scaled_px(10.))
                                     .children(
                                         [
                                             lang.label("Role.read.field", "역할.읽기.필드"),

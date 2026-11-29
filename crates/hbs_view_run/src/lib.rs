@@ -209,6 +209,15 @@ fn label(
     icon: hbs_ui::icons::Icon,
     appearance: &Entity<hbs_ui::UiAppearance>,
 ) -> gpui::AnyElement {
+    status_label(lang, text, icon, appearance, false)
+}
+fn status_label(
+    lang: hbs_ui::UiLanguage,
+    text: impl Into<SharedString>,
+    icon: hbs_ui::icons::Icon,
+    appearance: &Entity<hbs_ui::UiAppearance>,
+    chip: bool,
+) -> gpui::AnyElement {
     use gpui::{IntoElement, ParentElement};
     use hbs_ui::{StatusLabel, StatusTone, icons::Icon};
     let tone = match icon {
@@ -218,7 +227,7 @@ fn label(
         _ => StatusTone::Info,
     };
     match StatusLabel::new(text, icon, tone, appearance.clone()) {
-        Ok(label) => label.into_any_element(),
+        Ok(label) => if chip { label.chip() } else { label }.into_any_element(),
         Err(reason) => gpui::div()
             .child(hbs_ui::ui_format!(
                 lang,

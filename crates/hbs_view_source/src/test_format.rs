@@ -263,6 +263,8 @@ impl TestFormatView {
                 },
                 cx,
             )
+            .with_header_style(hbs_ui::table::TableHeaderStyle::Data)
+            .with_right_aligned_header(0)
             .with_row_background(move |i| {
                 if slots.rows[i].alternate {
                     hbs_ui::theme::Token::PanelBackground

@@ -16,8 +16,8 @@ pub(crate) const BUTTONS: [(Icon, &str); 5] = [
     (Icon::Run, "F5"),
     (Icon::Pause, "F6"),
     (Icon::StepOver, "F10"),
-    (Icon::DownArrow, "F11"),
-    (Icon::UpArrow, "Shift+F11"),
+    (Icon::StepInto, "F11"),
+    (Icon::StepOut, "Shift+F11"),
 ];
 /// The debug toolbar's five operations with their button ids and labels: a run's toolbar and
 /// the plan replay's (`replay.rs`) are the same buttons.

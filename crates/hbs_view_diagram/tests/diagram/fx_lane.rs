@@ -134,7 +134,7 @@ fn a_millisecond_window_and_a_ten_second_window_differ_by_the_axis_rule(cx: &mut
     assert!(short.label.contains("길이 1 ms"), "{}", short.label);
     assert!(long.label.contains("길이 10 s"), "{}", long.label);
     assert!(
-        h.cx.debug_bounds("text:계획 · 상대 · 로그 축 · 기준 ━ 10 s")
+        h.cx.debug_bounds("text:상대 · 로그 축 · 기준 ━ 10 s")
             .is_some()
     );
 }

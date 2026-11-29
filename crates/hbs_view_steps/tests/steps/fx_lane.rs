@@ -175,7 +175,7 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
     assert!((action.left() - track.left()).abs() <= gpui::px(1.));
     assert!((first.right() - track.right()).abs() <= gpui::px(1.));
     assert!((second.right() - track.left() - track.size.width * 0.4333).abs() <= gpui::px(1.));
-    assert!(h.cx.debug_bounds("text:    main.on").is_some());
+    assert!(h.cx.debug_bounds("text:main.on").is_some());
     assert!(h.cx.debug_bounds("text:3").is_some());
     assert!(
         h.cx.debug_bounds("text:계획 · 상대 · 기준 동작 지령 · 길이 모름(장비 동작)")

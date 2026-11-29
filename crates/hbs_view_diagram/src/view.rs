@@ -77,6 +77,7 @@ pub struct MarkRecord {
     pub shape: Option<hbs_ui::lane::LaneShape>,
     /// Wait-until timeout bound on the same axis, independent of its unknown completion time.
     pub timeout_end: Option<u16>,
+    pub timeout_length: Option<hbs_schema::Nanos>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -347,42 +347,25 @@ pub fn script_rows(
                                 label,
                                 kind: ExplorerRowKind::ProfileDetail { ordinal },
                                 note,
-                                icon: Some(icon),
+                                icon,
                             })
                         };
                         match data {
                             Some(hbs_workspace::ProjectProfile::Ready { roles, simulation }) => {
-                                detail(
-                                    0,
-                                    lang.label("Roles", "역할").into(),
-                                    Some(
-                                        lang.label(
-                                            "Names the tests use for devices",
-                                            "테스트에서 장비를 부르는 이름",
-                                        )
-                                        .into(),
-                                    ),
-                                    Icon::Role,
-                                );
+                                detail(0, lang.label("Roles", "역할").into(), None, None);
                                 for (i, (name, kind)) in roles.iter().enumerate() {
                                     detail(
                                         i + 1,
                                         name.clone().into(),
                                         Some(kind.clone().into()),
-                                        Icon::Role,
+                                        Some(Icon::Role),
                                     );
                                 }
                                 detail(
                                     roles.len() + 1,
                                     lang.label("Simulation model", "시뮬레이션 모델").into(),
-                                    Some(
-                                        lang.label(
-                                            "How the simulated board responds",
-                                            "시뮬레이션에서 보드가 응답하는 방식",
-                                        )
-                                        .into(),
-                                    ),
-                                    Icon::Monitor,
+                                    None,
+                                    None,
                                 );
                                 detail(
                                     roles.len() + 2,
@@ -394,20 +377,20 @@ pub fn script_rows(
                                                 .into()
                                         }),
                                     None,
-                                    Icon::Monitor,
+                                    Some(Icon::Monitor),
                                 );
                             }
                             Some(hbs_workspace::ProjectProfile::Unavailable(words)) => detail(
                                 0,
                                 lang.select(&words.english, &words.korean).clone().into(),
                                 None,
-                                Icon::Warning,
+                                Some(Icon::Warning),
                             ),
                             None => detail(
                                 0,
                                 lang.label("Unknown", "알 수 없음").into(),
                                 None,
-                                Icon::Warning,
+                                Some(Icon::Warning),
                             ),
                         }
                     }

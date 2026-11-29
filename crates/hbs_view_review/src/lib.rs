@@ -532,6 +532,7 @@ impl Render for ReviewPanel {
             let mut detail = div()
                 .px(gpui::px(style.metrics.padding()))
                 .id("review-detail")
+                .debug_selector(|| "review-detail".into())
                 .children(note_badge(
                     file.notes.clone(),
                     self.appearance.clone(),
@@ -562,6 +563,7 @@ impl Render for ReviewPanel {
             let mut detail = div()
                 .px(gpui::px(style.metrics.padding()))
                 .id("review-detail")
+                .debug_selector(|| "review-detail".into())
                 .children(note_badge(
                     row.notes.clone(),
                     self.appearance.clone(),
@@ -686,7 +688,7 @@ impl Render for ReviewPanel {
                 .justify_between()
                 .items_center()
                 .px(gpui::px(style.metrics.padding()))
-                .children(fragment)
+                .children(fragment.map(|place| self.painted.label(place)))
                 .child(buttons),
         );
         area.child(content)

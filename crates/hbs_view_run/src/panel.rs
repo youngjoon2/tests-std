@@ -878,6 +878,15 @@ impl RunPanel {
         } else {
             bar = bar.children(self.debug_toolbar(cx));
         }
+        let style = self.appearance.read(cx).snapshot();
+        let separator = || {
+            div()
+                .w(gpui::px(1.))
+                .h(style.metrics.scaled_px(16.))
+                .mx(style.metrics.scaled_px(4.))
+                .bg(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+        };
+        bar = bar.child(separator());
         let drawn = d
             .filter(|_| self.run_in_progress())
             .map(|d| (d.id, d.observation.token));
@@ -925,8 +934,9 @@ impl RunPanel {
                 }),
             );
         }
+        bar = bar.child(separator());
         if let Some(replay) = &self.replay_frame {
-            bar = bar.child(crate::label(
+            bar = bar.child(crate::status_label(
                 lang,
                 replay.position.clone(),
                 if replay.stale {
@@ -935,9 +945,10 @@ impl RunPanel {
                     Icon::Info
                 },
                 &self.appearance,
+                true,
             ));
         } else if let Some(debug) = d {
-            bar = bar.child(crate::label(
+            bar = bar.child(crate::status_label(
                 lang,
                 debug.position.clone(),
                 if self.clock.is_some()
@@ -948,6 +959,7 @@ impl RunPanel {
                     Icon::Info
                 },
                 &self.appearance,
+                true,
             ));
             bar = bar.children(
                 debug
@@ -962,11 +974,12 @@ impl RunPanel {
                 self.frame.status.as_deref().unwrap_or(
                     hbs_schema::language::StatusWord::NoActiveRun.label_with(lang.labels()),
                 );
-            bar = bar.child(crate::label(
+            bar = bar.child(crate::status_label(
                 lang,
                 state.to_owned(),
                 Icon::Info,
                 &self.appearance,
+                true,
             ));
         }
         bar.into_any_element()
@@ -1028,27 +1041,34 @@ impl Render for RunPanel {
             .and_then(|p| p.path.file_name())
             .and_then(|n| n.to_str())
             .map(|n| n.strip_suffix(".dut.toml").unwrap_or(n));
-        let kind = active_profile.map_or_else(
-            || self.frame.stage.to_string(),
-            |p| format!("{} · {p}", self.frame.stage),
-        );
         let run = style
             .section(lang.label("Run", "실행"))
-            .child(style.section_row(
-                lang.label("Kind", "종류"),
-                hbs_ui::TruncatedLabel::new("run-kind", kind, self.appearance.clone()),
-            ))
             .child(
                 style.section_row(
-                    lang.label("State", "상태"),
+                    lang.label("Kind", "종류"),
                     div()
                         .flex()
-                        .gap(gpui::px(style.metrics.space()))
                         .items_center()
-                        .child(icon.draw(style.theme, hbs_ui::theme::Token::Icon, style.metrics))
-                        .child(status.to_owned()),
+                        .min_w_0()
+                        .child(crate::label(
+                            lang,
+                            self.frame.stage.clone(),
+                            Icon::Info,
+                            &self.appearance,
+                        ))
+                        .children(active_profile.map(|p| {
+                            hbs_ui::TruncatedLabel::new(
+                                "run-profile-name",
+                                format!(" · {p}"),
+                                self.appearance.clone(),
+                            )
+                        })),
                 ),
             )
+            .child(style.section_row(
+                lang.label("State", "상태"),
+                crate::label(lang, status.to_owned(), icon, &self.appearance),
+            ))
             .when_some(self.frame.debug.as_ref(), |section, debug| {
                 section.child(style.section_row(
                     lang.label("Observation time", "관찰 시각"),
@@ -1060,15 +1080,18 @@ impl Render for RunPanel {
             });
         let run = run.children(self.positions.iter().enumerate().map(|(i, t)| {
             let (axis, place) = t.split_once(" · ").unwrap_or((t, ""));
-            style.section_row(
-                axis.to_owned(),
-                hbs_ui::TruncatedLabel::new(
-                    ("run-position", i),
-                    place.to_owned(),
-                    self.appearance.clone(),
+            let position = t.clone();
+            style
+                .section_row(
+                    axis.to_owned(),
+                    hbs_ui::TruncatedLabel::new(
+                        ("run-position", i),
+                        place.to_owned(),
+                        self.appearance.clone(),
+                    )
+                    .with_tooltip(t.clone()),
                 )
-                .with_tooltip(t.clone()),
-            )
+                .debug_selector(move || format!("run-position:{position}"))
         }));
         let profiles = style
             .section(lang.label("DUT profiles", "DUT 프로필"))
@@ -1128,7 +1151,7 @@ impl Render for RunPanel {
             .border_l_1()
             .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
             .child(
-                style.segment_group().children(
+                style.panel_tabs().children(
                     [
                         (
                             PanelTab::Inspect,
@@ -1154,7 +1177,7 @@ impl Render for RunPanel {
                             &self.tab_focus[i],
                             self.appearance.clone(),
                         )
-                        .kind(hbs_ui::ButtonKind::Segment)
+                        .kind(hbs_ui::ButtonKind::PanelTab)
                         .selected(tab == self.tab)
                         .on_activate(move |_, cx| {
                             let _ = view.update(cx, |v, cx| {
@@ -1213,16 +1236,8 @@ impl Render for RunPanel {
                                 lang.label("Clock", "시계"),
                             ];
                             d.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .h(gpui::px(style.metrics.row_height()))
-                                    .text_size(gpui::px(style.metrics.secondary_size()))
-                                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
-                                    .border_b_1()
-                                    .border_color(
-                                        style.theme.color(hbs_ui::theme::Token::BorderVariant),
-                                    )
+                                style
+                                    .table_header(hbs_ui::table::TableHeaderStyle::Readings)
                                     .children(
                                         headers
                                             .into_iter()

@@ -207,6 +207,10 @@ pub(crate) fn layer_records(
 pub(crate) fn layer_icon(record: &LayerRecord) -> Option<Icon> {
     match record {
         LayerRecord::Searching => Some(Icon::Search),
+        LayerRecord::Unavailable {
+            freshness: Freshness::Stale,
+            ..
+        } => Some(Icon::Refresh),
         LayerRecord::Unavailable { .. } => Some(Icon::Warning),
         LayerRecord::Counts {
             by_severity,

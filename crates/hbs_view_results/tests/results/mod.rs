@@ -248,14 +248,14 @@ fn open_compare_follow_edit_delete_and_limit_keep_korean_crlf_identity(cx: &mut 
             .frame()
             .visible_rows
             .iter()
-            .any(|r| r.detail.as_deref() == Some("한글.hbt · 줄 3 · 문서가 열려 있지 않음"))
+            .any(|r| r.detail.as_deref() == Some("3줄"))
     }));
     let first = v.update(|_, cx| {
         view.read(cx)
             .frame()
             .visible_rows
             .iter()
-            .find(|r| r.detail.as_deref() == Some("한글.hbt · 줄 3 · 문서가 열려 있지 않음"))
+            .find(|r| r.detail.as_deref() == Some("3줄"))
             .unwrap()
             .index
     });

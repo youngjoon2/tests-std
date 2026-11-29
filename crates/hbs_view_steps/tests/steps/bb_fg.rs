@@ -11,7 +11,7 @@ const SECOND: u64 = 1_000_000_000;
 /// line (BB-X-7): a cost that grows with the document's cards when a card at its end is chosen,
 /// and the first card with that line id whatever its file. Here a card a call brought in from
 /// another file (file 1, whose line ids count from 1 as this file's do) stands before `Mine`
-/// with `Mine`'s line id. Choosing `Mine` names `카드: Mine`; the walk named `카드: Other`.
+/// with `Mine`'s line id. Choosing `Mine` names `Mine`; the walk named `카드: Other`.
 #[gpui::test]
 fn the_chosen_card_is_named_by_the_index_of_this_files_cards(cx: &mut gpui::TestAppContext) {
     let mut h = open(
@@ -45,7 +45,7 @@ fn the_chosen_card_is_named_by_the_index_of_this_files_cards(cx: &mut gpui::Test
     );
     h.draw();
     assert_eq!(h.frame(|view, cx| view.frame(cx).card), Some(mine));
-    assert!(h.cx.debug_bounds("text:카드: Mine").is_some(), "카드: Mine");
+    assert!(h.cx.debug_bounds("text:Mine").is_some(), "Mine");
     assert!(
         h.cx.debug_bounds("text:카드: Other").is_none(),
         "카드: Other"

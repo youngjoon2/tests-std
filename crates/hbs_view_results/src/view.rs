@@ -115,17 +115,34 @@ pub fn create_results(
                     style
                         .section_row(
                             key.to_owned(),
-                            hbs_ui::TruncatedLabel::new(
-                                ("record-detail", i),
-                                value.to_owned(),
-                                look.clone(),
-                            )
-                            .with_tooltip(item.label.clone()),
+                            div()
+                                .flex()
+                                .items_center()
+                                .min_w_0()
+                                .gap(gpui::px(style.metrics.space()))
+                                .child(item.icon.draw_status(
+                                    style.theme,
+                                    match item.icon {
+                                        Icon::Error => hbs_ui::theme::Token::Error,
+                                        Icon::Warning => hbs_ui::theme::Token::Warning,
+                                        _ => hbs_ui::theme::Token::Icon,
+                                    },
+                                    style.metrics,
+                                ))
+                                .child(
+                                    hbs_ui::TruncatedLabel::new(
+                                        ("record-detail", i),
+                                        value.to_owned(),
+                                        look.clone(),
+                                    )
+                                    .with_tooltip(item.label.clone()),
+                                ),
                         )
                         .into_any_element()
                 },
                 cx,
             );
+            list.set_scrollbar(true, cx);
             list.set_copy_text(move |i, _| copy.borrow().get(i).map(|item| item.label.clone()));
             list
         });

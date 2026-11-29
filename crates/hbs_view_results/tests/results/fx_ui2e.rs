@@ -74,7 +74,12 @@ pub(super) fn panel_rows(
             if !rows.iter().any(|(index, _)| *index == row.index) {
                 rows.push((
                     row.index,
-                    if details {
+                    if details
+                        || row
+                            .detail
+                            .as_deref()
+                            .is_some_and(|d| d.starts_with("line ") || d.ends_with('줄'))
+                    {
                         row.label.as_deref().unwrap_or_default().to_owned()
                     } else {
                         v.update(|_, cx| view.read(cx).record_tooltip(row.index))

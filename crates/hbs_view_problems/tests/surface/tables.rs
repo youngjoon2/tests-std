@@ -15,7 +15,11 @@ fn severity_layer_and_scope_words_match_the_hand_table() {
         [
             (Severity::Error, StatusWord::Problem, Icon::Error),
             (Severity::Warning, StatusWord::Warning, Icon::Warning),
-            (Severity::Unresolved, StatusWord::Unresolved, Icon::Error),
+            (
+                Severity::Unresolved,
+                StatusWord::Unresolved,
+                Icon::Unresolved
+            ),
             (Severity::Hint, StatusWord::Hint, Icon::Info)
         ]
     );
@@ -61,7 +65,7 @@ fn each_label_and_reason_has_its_contract_source() {
     for (_, word, icon) in SEVERITIES {
         let word = word.phrase().korean;
         assert!(
-            section.contains(word) && section.contains(&format!("`{icon:?}`")),
+            section.contains(word) && PANEL.contains(&format!("| {word} | {icon:?} |")),
             "{word}: {icon:?}"
         );
         assert_ne!(word, "오류");

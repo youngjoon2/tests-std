@@ -265,12 +265,12 @@ mod tests {
             "TC#,Sequence,Command,Params,WindowTime,Description\n3,7,Check,expected=2,1000,\n";
         let grid = Grid::converted(csv, &doc, UiLanguage::English);
         let row = &grid.rows[0];
-        assert_eq!(row.cells[7].as_str(), ".hbt lines 3–4");
+        assert_eq!(row.cells[7].as_str(), "lines 3–4");
         assert_eq!(
             row.source.as_str(),
             "    within 1 s\n      expect meter.value == 2"
         );
-        assert_eq!(row.mapping.as_str(), "Slot · TC 3 · Sequence 7");
+        assert_eq!(row.mapping.as_str(), "TC 3 · Sequence 7");
     }
 
     #[test]

@@ -462,7 +462,7 @@ set={}
     assert!(
         detail
             .iter()
-            .any(|(line, _)| line.as_ref() == "타입 · example.marker@1"),
+            .any(|(line, _)| line.as_ref() == "example.marker@1"),
         "{detail:?}"
     );
     w.update(|w, cx| w.draw(cx).clear(cx));

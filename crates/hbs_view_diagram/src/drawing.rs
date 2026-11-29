@@ -34,6 +34,17 @@ pub(crate) fn mark_label(
     if let Some(i) = mark.interval {
         label.push_str(&format!(" · {}", interval_text(lang, i)));
     }
+    if let Some(timeout) = mark.timeout_length {
+        let limit = hbs_workspace::plan_length_text_in(
+            hbs_plan::Length::Known(timeout),
+            crate::model_language(lang),
+        );
+        label.push_str(&hbs_ui::ui_format!(
+            lang,
+            " · Wait up to {limit}",
+            " · 최대 {limit} 대기"
+        ));
+    }
     if let Some((slot, end)) = &mark.lane {
         label.push_str(&hbs_ui::ui_format!(
             lang,

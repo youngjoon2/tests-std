@@ -247,13 +247,23 @@ impl PacksPanel {
                         .into_any_element(),
                     Some(DetailLine {
                         field: Some((key, value)),
+                        icon,
                         text,
                         ..
                     }) => style
                         .section_row(
                             key.clone(),
-                            TruncatedLabel::new(("pack-value", i), value.clone(), row_look.clone())
-                                .with_tooltip(text.clone()),
+                            if icon.is_some() {
+                                icon_row(("pack-value", i), value.clone(), *icon, style, &row_look)
+                            } else {
+                                TruncatedLabel::new(
+                                    ("pack-value", i),
+                                    value.clone(),
+                                    row_look.clone(),
+                                )
+                                .with_tooltip(text.clone())
+                                .into_any_element()
+                            },
                         )
                         .into_any_element(),
                     Some(line) => icon_row(

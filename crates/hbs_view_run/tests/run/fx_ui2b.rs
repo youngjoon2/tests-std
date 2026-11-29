@@ -10,7 +10,7 @@ fn painted(v: &mut VisualTestContext, selector: &str) -> bool {
     v.debug_bounds(selector).is_some()
 }
 fn info(text: &str) -> String {
-    format!("status:info.svg:{text}")
+    format!("run-position:{text}")
 }
 fn warning(text: &str) -> String {
     format!("status:triangle-alert.svg:{text}")
@@ -158,11 +158,8 @@ fn the_debug_toolbar_names_the_file_reads_its_time_and_marks_its_states(cx: &mut
     });
     draw(&mut v);
     let frame = v.update(|_, cx| p.read(cx).frame()).debug.unwrap();
-    assert_eq!(
-        frame.position.as_ref(),
-        "일시 정지 · 중단점 · 실행 중 위치 · example.hbt · 줄 11"
-    );
-    assert_eq!(frame.timestamp.as_ref(), "관찰 시각 · 1.5 s · 엔진 시계");
+    assert_eq!(frame.position.as_ref(), "일시 정지 · 중단점 · 11줄");
+    assert_eq!(frame.timestamp.as_ref(), "1.5 s · 엔진 시계");
     assert!(painted(
         &mut v,
         &warning("벤치 일시 정지 중 · 장비 전원 공급 중")

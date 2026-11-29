@@ -455,9 +455,10 @@ impl CommandView {
         self.now = now;
         self.frame.layer = self.analysis.as_ref().and_then(|a| match &a.layers[2] {
             hbs_workspace::LayerState::Unavailable(reason)
-                if a.layers[..2]
-                    .iter()
-                    .all(|l| matches!(l, hbs_workspace::LayerState::Done)) =>
+                if !matches!(reason, hbs_workspace::LayerReason::NotThisKind)
+                    && a.layers[..2]
+                        .iter()
+                        .all(|l| matches!(l, hbs_workspace::LayerState::Done)) =>
             {
                 Some(
                     hbs_ui::ui_format!(
