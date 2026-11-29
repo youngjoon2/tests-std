@@ -15,6 +15,11 @@ use hbs_workspace::{
 };
 use std::{rc::Rc, sync::Arc};
 
+enum Preview {
+    Text(Lines),
+    Grid(crate::csv_grid::Grid),
+}
+
 struct Lines {
     rows: Vec<SharedString>,
     numbered: bool,
@@ -55,6 +60,11 @@ impl TreeSource for Lines {
 }
 pub struct TestFormatView {
     tree: Entity<Tree>,
+    grid: Option<(
+        Rc<crate::csv_grid::Grid>,
+        Entity<hbs_ui::table::Table>,
+        Subscription,
+    )>,
     /// The source lines of the rows shown (`Lines::targets`).
     targets: Rc<Vec<Option<usize>>>,
     documents: Entity<Documents>,
@@ -108,6 +118,7 @@ impl TestFormatView {
             watch.push(cx.subscribe(r, |s, _, _: &RegistryEvent, cx| s.invalidate(cx)))
         }
         let mut s = Self {
+            grid: None,
             tree,
             targets: Rc::new(Vec::new()),
             documents,
@@ -133,6 +144,7 @@ impl TestFormatView {
         self.tree.clone()
     }
     fn invalidate(&mut self, cx: &mut Context<Self>) {
+        self.grid = None;
         self.task.take();
         self.pending = true;
         let lang = self.appearance.read(cx).snapshot().language;
@@ -150,6 +162,75 @@ impl TestFormatView {
         });
         cx.notify();
     }
+    fn show_grid(&mut self, grid: crate::csv_grid::Grid, cx: &mut Context<Self>) {
+        use hbs_ui::table::{Table, TableEvent};
+        let lang = self.appearance.read(cx).snapshot().language;
+        let cols = match grid.columns(lang) {
+            Ok(cols) => cols,
+            Err(e) => {
+                self.tree.update(cx, |t, cx| {
+                    t.set_source(
+                        Rc::new(Lines {
+                            rows: vec![e.message_in(lang).into()],
+                            targets: vec![],
+                            numbered: false,
+                        }),
+                        cx,
+                    )
+                });
+                return;
+            }
+        };
+        let grid = Rc::new(grid);
+        let data = grid.clone();
+        let look = self.appearance.clone();
+        let table = cx.new(|cx| {
+            Table::new(
+                cols,
+                data.rows.len(),
+                lang.label("Empty document", "빈 문서"),
+                look.clone(),
+                0,
+                move |i, j, style, _, _| {
+                    let Some(row) = data.rows.get(i) else {
+                        return div().into_any_element();
+                    };
+                    let Some(text) = row.cells.get(j) else {
+                        return div().into_any_element();
+                    };
+                    div()
+                        .flex()
+                        .min_w_0()
+                        .w_full()
+                        .when(row.alternate, |d| {
+                            d.bg(style.theme.color(hbs_ui::theme::Token::PanelBackground))
+                        })
+                        .child(hbs_ui::TruncatedLabel::new(
+                            ("csv-cell", j),
+                            text.clone(),
+                            look.clone(),
+                        ))
+                        .into_any_element()
+                },
+                cx,
+            )
+        });
+        let subscription = cx.subscribe(&table, |view, _, event, cx| {
+            if let TableEvent::Activated { row } = event
+                && let Some((grid, _, _)) = &view.grid
+                && grid.refused
+                && let Some(line) = grid.rows.get(*row).and_then(|r| r.line)
+            {
+                cx.emit(TestFormatEvent::GoToLine(line));
+            }
+            cx.notify();
+        });
+        if !grid.rows.is_empty() {
+            let _ = table.update(cx, |t, cx| t.select(0, cx));
+        }
+        self.grid = Some((grid, table, subscription));
+    }
+
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let lang = self.appearance.read(cx).snapshot().language;
         let Some(doc) = self.documents.read(cx).snapshot(self.id) else {
@@ -169,20 +250,26 @@ impl TestFormatView {
                 std::borrow::Cow::Borrowed(doc.text.as_str())
             } else if let Some(r) = ready {
                 match convert(&doc.text, source, &r.registry) {
+                    Ok(s) if source == Format::Hbt => {
+                        return Preview::Grid(crate::csv_grid::Grid::converted(&s, &doc.text, lang));
+                    }
+                    Err(err) if source == Format::Hbt => {
+                        return Preview::Grid(crate::csv_grid::Grid::refusals(&err, lang));
+                    }
                     Ok(s) => std::borrow::Cow::Owned(s),
                     Err(err) => {
-                        return Lines {
+                        return Preview::Text(Lines {
                             numbered: false,
                             rows: err
                                 .iter()
                                 .map(|e| e.label(super::model_language(lang)).into())
                                 .collect::<Vec<SharedString>>(),
                             targets: err.iter().map(|e| Some(e.line)).collect(),
-                        };
+                        });
                     }
                 }
             } else {
-                return Lines {
+                return Preview::Text(Lines {
                     numbered: false,
                     rows: vec![
                         lang.label(
@@ -192,7 +279,7 @@ impl TestFormatView {
                         .into(),
                     ],
                     targets: Vec::new(),
-                };
+                });
             };
             let rows = text
                 .split_inclusive('\n')
@@ -211,17 +298,22 @@ impl TestFormatView {
                     }
                 })
                 .collect();
-            Lines {
+            Preview::Text(Lines {
                 rows,
                 numbered: true,
                 targets: Vec::new(),
-            }
+            })
         });
         self.task = Some(cx.spawn(async move |this, cx| {
             let lines = work.await;
             let _ = this.update(cx, |s, cx| {
-                s.targets = Rc::new(lines.targets.clone());
-                s.tree.update(cx, |t, cx| t.set_source(Rc::new(lines), cx));
+                match lines {
+                    Preview::Text(lines) => {
+                        s.targets = Rc::new(lines.targets.clone());
+                        s.tree.update(cx, |t, cx| t.set_source(Rc::new(lines), cx));
+                    }
+                    Preview::Grid(grid) => s.show_grid(grid, cx),
+                }
                 cx.notify();
             });
         }));
@@ -230,7 +322,10 @@ impl TestFormatView {
 impl EventEmitter<TestFormatEvent> for TestFormatView {}
 impl Focusable for TestFormatView {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.tree.focus_handle(cx)
+        self.grid.as_ref().map_or_else(
+            || self.tree.focus_handle(cx),
+            |(_, t, _)| t.focus_handle(cx),
+        )
     }
 }
 impl Render for TestFormatView {
@@ -254,6 +349,30 @@ impl Render for TestFormatView {
                     .debug_selector(move || format!("format-badge-{badge}"))
                     .child(badge),
             )
-            .child(div().flex_1().min_h_0().child(self.tree.clone()))
+            .map(|root| {
+                let Some((grid, table, _)) = &self.grid else {
+                    return root.child(div().flex_1().min_h_0().child(self.tree.clone()));
+                };
+                let row = table.read(cx).selected().and_then(|i| grid.rows.get(i));
+                root.when(grid.refused, |d| {
+                    d.child(
+                        hbs_schema::language::StatusWord::CannotConvert.label_with(lang.labels()),
+                    )
+                })
+                .child(div().flex_1().min_h_0().child(table.clone()))
+                .when_some(row, |d, row| {
+                    d.child(
+                        div()
+                            .id("csv-details")
+                            .flex()
+                            .flex_col()
+                            .max_h(gpui::relative(0.35))
+                            .overflow_y_scroll()
+                            .child(lang.label("Details", "상세"))
+                            .child(row.raw.clone())
+                            .when(!grid.refused, |d| d.child(row.source.clone())),
+                    )
+                })
+            })
     }
 }
