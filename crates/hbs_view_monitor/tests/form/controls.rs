@@ -208,19 +208,28 @@ fn the_form_bench_state_has_the_icon_of_its_state(cx: &mut TestAppContext) {
 }
 
 /// FX-UI2d (the third rule of the one-language device): a value the wire cannot carry is said
-/// in the window's language, with the codec's fault as its spelling, for a typed argument and
-/// for a limit of the direct form. Catches the codec's English `Display` in the Korean words
-/// (`voltage · a kind of value this version does not know`), as before FX-UI2d.
+/// in the window's language, for a typed argument and for a limit of the direct form. Since
+/// FU-RUN2 the codec's fault is its words (`WireError::message_in`, package FU-LANG) in the
+/// window's language, not its `Debug` spelling: the fault here words itself as that function
+/// words an `Unencodable` fault. A real fault cannot be made here (every value of this version
+/// is spelled, and this crate does not name `hbs_wire`). Catches the fault worded in another
+/// language than the window's (the Korean line with the English words, as before FX-UI2d) and
+/// a fault shown by its spelling instead of its words.
 #[test]
 fn a_value_the_wire_cannot_carry_is_said_in_the_windows_language() {
-    #[derive(Debug)]
-    struct Fault;
+    let fault = |lang: hbs_schema::language::Language| {
+        lang.label(
+            "Unsupported value: EXAMPLE_DETAIL",
+            "쓸 수 없는 값: EXAMPLE_DETAIL",
+        )
+        .to_owned()
+    };
     assert_eq!(
-        unsendable(hbs_ui::UiLanguage::Korean, "voltage", &Fault),
-        "voltage · 보낼 수 없는 값(Fault)"
+        unsendable(hbs_ui::UiLanguage::Korean, "voltage", fault),
+        "voltage · 보낼 수 없는 값(쓸 수 없는 값: EXAMPLE_DETAIL)"
     );
     assert_eq!(
-        unsendable(hbs_ui::UiLanguage::English, "voltage", &Fault),
-        "voltage · Value cannot be sent (Fault)"
+        unsendable(hbs_ui::UiLanguage::English, "voltage", fault),
+        "voltage · Value cannot be sent (Unsupported value: EXAMPLE_DETAIL)"
     );
 }

@@ -89,7 +89,7 @@ pub const SIMULATION_SESSION: UiPhrase;                                         
 
 ### FX-UI2d · 보낼 수 없는 값 (판정 96 9절, FX-UI1b 요청 3)
 
-통신이 실을 수 없는 값(`manual_argument`의 `hbs_wire::WireError`. 그 `Display`는 영어뿐이다)은 창의 언어로 `<인자> · 보낼 수 없는 값(<코덱의 철자>)` / `<argument> · Value cannot be sent (<spelling>)`이다. 직접 고른 끝점의 한계는 `한계 수량 <글> · 보낼 수 없는 값(…)`이다. 철자는 그 고장의 `Debug`다. 시험: `tests/form/controls.rs`의 `a_value_the_wire_cannot_carry_is_said_in_the_windows_language`.
+통신이 실을 수 없는 값(`manual_argument`의 `hbs_wire::WireError`. 그 `Display`는 영어뿐이다)은 창의 언어로 `<인자> · 보낼 수 없는 값(<코덱의 철자>)` / `<argument> · Value cannot be sent (<spelling>)`이다. 직접 고른 끝점의 한계는 `한계 수량 <글> · 보낼 수 없는 값(…)`이다. 철자는 그 고장의 `Debug`다. 시험: `tests/form/controls.rs`의 `a_value_the_wire_cannot_carry_is_said_in_the_windows_language`. 뒤에 바뀜(FU-RUN2): 괄호 안은 철자가 아니라 그 고장의 글 `WireError::message_in`(꾸러미 FU-LANG)의 창의 언어다: `<인자> · 보낼 수 없는 값(<고장의 글>)` / `<argument> · Value cannot be sent (<fault words>)`, 예 `voltage · 보낼 수 없는 값(쓸 수 없는 값: <세부>)` / `voltage · Value cannot be sent (Unsupported value: <detail>)`. `Debug` 철자는 화면에 오지 않는다. 같은 시험이 고장의 글이 창의 언어로 오는지 본다(이 판의 값은 모두 통신이 실으므로 진짜 고장은 시험에서 만들 수 없고, 고장의 글은 손으로 쓴 그 함수의 꼴이다).
 
 ### FU-RUN · 값의 글과 닫힌 연결의 머리 (이어받기 안내 3.4절)
 
@@ -103,5 +103,5 @@ pub const SIMULATION_SESSION: UiPhrase;                                         
 
 공개 표면과 화면 글은 바뀌지 않는다.
 
-- 벤치 연결의 읽기마다 그 수준의 증거를 찾는 일(역할 → 배선된 장비 → 그 읽기 능력의 `verification` 증거)은 `hbs_station::monitor::reading_verification` 하나가 한다(`hbs_station.md`의 「FU-RUN2 · 능력의 증거를 찾는 곳과 수준의 낱말」). 벤치 패널의 벤치 드라이버 수준과 같은 찾기다. 모니터가 쥐는 것은 레지스트리의 몫뿐이다: 관찰의 `role_type` 증거 → `Registry::lookup` → 타입의 읽기와 그 그룹(그리고 레벨인지).
-- 시험: `tests/levels/verification.rs`의 `each_reading_uses_its_bound_device_and_its_own_capability`가 타입의 모든 읽기가 station의 찾기가 그 역할과 그룹에 주는 증거를 받는지도 본다.
+- 벤치 연결의 읽기마다 그 수준의 증거를 찾는 일(역할 → 배선된 장비 → 그 읽기 능력의 `verification` 증거)은 레지스트리의 몫(관찰의 `role_type` 증거 → `Registry::lookup` → 타입의 읽기와 그 그룹)까지 `hbs_station::monitor::bench_readings` 하나가 한다(`hbs_station.md`의 「FU-RUN2 · 능력의 증거를 찾는 곳과 수준의 낱말」). 실행 패널의 역할 읽기와 같은 찾기이고, 벤치 패널의 벤치 드라이버 수준도 같은 장비의 찾기(`capability_verification`)를 쓴다. 모니터가 그 답에서 더 읽는 것은 읽기가 레벨인지(띠)뿐이다. 한 역할을 두 번 타입한 관찰에서는 앞과 같이 뒤의 타입이다.
+- 시험: `tests/levels/verification.rs`의 `each_reading_uses_its_bound_device_and_its_own_capability`가 행의 레벨 여부와 증거가 station의 찾기(`bench_readings`)가 주는 그대로인지도 본다.

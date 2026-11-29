@@ -1,8 +1,9 @@
-//! FU-RUN2: the one finder of a bench value's verification evidence, which the monitor's rows
-//! and the bench panel's rows use. Hand observations: roles wired to devices listed in another
-//! order than their channels, a role with two channels, a channel of no role, a channel whose
-//! device the observation does not list, evidence of another kind with a capability's name, a
-//! capability with two verification evidences and one that observed nothing.
+//! FU-RUN2: the one finder of a bench value's verification evidence, which the monitor's rows,
+//! the run panel's role readings and the bench panel's rows use. Hand observations: roles wired
+//! to devices listed in another order than their channels, a role with two channels, a channel
+//! of no role, a channel whose device the observation does not list, evidence of another kind
+//! with a capability's name, a capability with two verification evidences and one that observed
+//! nothing; role types the std registry answers with one type, with none, with two majors.
 use super::*;
 use crate::{
     BenchChannel, BenchEvidence, BenchPhase, DeviceIdentity, DevicePhase, EvidenceSource,
@@ -127,4 +128,96 @@ fn a_readings_evidence_is_its_capabilitys_on_the_device_its_role_is_wired_to() {
         capability_verification(&report.devices[0], "groups_only"),
         None
     );
+}
+
+fn role_type(role: &str, requested: EvidenceValue) -> BenchEvidence {
+    BenchEvidence {
+        kind: Known::Known(EvidenceKind::RoleType),
+        source: Known::Known(EvidenceSource::Profile),
+        subject: EvidenceSubject {
+            role: Some(role.into()),
+            ..Default::default()
+        },
+        unavailable: None,
+        requested: Some(requested),
+        observed: None,
+        origin: None,
+        clock: None,
+        detail: None,
+    }
+}
+
+/// The registry's share and the observation's, in one finder (FU-RUN2): each role the
+/// observation types gets every reading of its type, in the observation's order, each with the
+/// evidence of the reading's own capability on the role's device. A role whose type is not one
+/// type of the registry (missing, ambiguous, no type name, no text) has no readings. The slips
+/// this catches: every reading given the `base` level (the type's group not read), a reading of
+/// a group the device has no evidence for given another capability's level, a type guessed for
+/// a name the registry does not answer with one type, readings of a role typed by no evidence.
+#[test]
+fn every_reading_of_a_typed_role_takes_its_own_capabilitys_evidence() {
+    let mut report = report();
+    report.evidence = vec![
+        role_type("first", EvidenceValue::Text("supply".into())),
+        role_type("second", EvidenceValue::Text("supply".into())),
+        role_type("third", EvidenceValue::Text("supply".into())),
+        role_type(
+            "unknown_type",
+            EvidenceValue::Text("EXAMPLE_NO_TYPE".into()),
+        ),
+        role_type("no_name", EvidenceValue::Text("not a type name".into())),
+        role_type("no_text", EvidenceValue::Integer(1)),
+    ];
+    let registry = hbs_catalog::fixtures::std_registry();
+    let TypeLookup::Found(supply) = registry.lookup(&hbs_schema::TypeName::new("supply").unwrap())
+    else {
+        panic!("the std registry has one `supply`")
+    };
+    let group = |r: &Reading| r.group.as_ref().map(|g| g.as_str().to_owned());
+    // The case has a reading of each kind: base, `watchdog`, and a group the devices have no
+    // evidence for.
+    for wanted in [None, Some("watchdog".to_owned())] {
+        assert!(
+            supply.readings.iter().any(|r| group(r) == wanted),
+            "{wanted:?}"
+        );
+    }
+    assert!(
+        supply
+            .readings
+            .iter()
+            .any(|r| group(r).is_some_and(|g| g != "watchdog"))
+    );
+    let text = |word: &str| Some(EvidenceValue::Text(word.into()));
+    let expected: Vec<(String, String, Option<EvidenceValue>)> = [
+        ("first", "declared", "self_simulated"),
+        ("second", "self_simulated", "declared"),
+    ]
+    .into_iter()
+    .map(|(role, base, watchdog)| (role, text(base), text(watchdog)))
+    .chain([("third", None, None)])
+    .flat_map(|(role, base, watchdog)| {
+        supply.readings.iter().map(move |r| {
+            let level = match group(r).as_deref() {
+                None => base.clone(),
+                Some("watchdog") => watchdog.clone(),
+                Some(_) => None,
+            };
+            (role.to_owned(), r.name.as_str().to_owned(), level)
+        })
+    })
+    .collect();
+    let found: Vec<(String, String, Option<EvidenceValue>)> = bench_readings(&report, &registry)
+        .map(|r| {
+            (
+                r.role.to_owned(),
+                r.reading.name.as_str().to_owned(),
+                r.verification.cloned(),
+            )
+        })
+        .collect();
+    assert_eq!(found, expected);
+    // A bare name two majors have is no type: no reading.
+    let two = hbs_catalog::fixtures::registry_two_majors();
+    assert_eq!(bench_readings(&report, &two).count(), 0);
 }

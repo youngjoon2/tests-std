@@ -9,15 +9,19 @@ publish.workspace = true
 # Hand-made test values (src/fixtures/) for the crate's integration tests and those of the
 # views and the assembly; never a default and never asked for by a normal dependency
 # (tools/README.md, "The `fixtures` feature in the manifests"). It switches on no dependency's
-# fixtures: of the normal workspace dependencies only hbs_schema has a `fixtures` feature, and
-# the fixture code names none of its fixtures (it uses items of hbs_engine_client, which has
-# no `fixtures` feature).
+# fixtures: of the normal workspace dependencies hbs_schema and hbs_catalog have a `fixtures`
+# feature, and the fixture code names none of their fixtures (it uses items of
+# hbs_engine_client, which has no `fixtures` feature).
 fixtures = []
 
 # The engine session model (contract 36, S3-CGc c1; body S3-G3). It reaches the engine only
-# through hbs_engine_client (G plan G-17). Edges: G plan 6.1.
+# through hbs_engine_client (G plan G-17). Edges: G plan 6.1. hbs_catalog (package FU-RUN2;
+# model -> pure data, tools/policy/layers.json): the registry says which capability a bench
+# reading belongs to, for the one finder of its verification evidence
+# (src/monitor/verification.rs).
 [dependencies]
 hbs_schema.workspace = true
+hbs_catalog.workspace = true
 gpui.workspace = true
 hbs_engine_client.workspace = true
 futures.workspace = true
@@ -25,6 +29,8 @@ futures.workspace = true
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 hbs_testkit.workspace = true
+# The std registry of the finder's tests (hbs_catalog::fixtures::std_registry).
+hbs_catalog = { workspace = true, features = ["fixtures"] }
 
 [lints]
 workspace = true

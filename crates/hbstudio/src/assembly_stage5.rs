@@ -565,13 +565,13 @@ impl Assembly {
             }),
             cx.subscribe(
                 &self.models.project,
-                |v, _, _: &hbs_workspace::ProjectEvent, cx| v.monitor_inputs(cx),
+                |v, _, _: &hbs_workspace::ProjectEvent, cx| v.registry_inputs(cx),
             ),
         ];
         if let Some(reg) = self.models.registries() {
             subs.push(
                 cx.subscribe(reg, |v, _, _: &hbs_workspace::RegistryEvent, cx| {
-                    v.monitor_inputs(cx)
+                    v.registry_inputs(cx)
                 }),
             );
         }
@@ -702,10 +702,11 @@ impl Assembly {
                 .collect(),
         )
     }
-    pub(super) fn monitor_inputs(&self, cx: &mut Context<Self>) {
-        let Some(panel) = self.monitor_panel() else {
-            return;
-        };
+    /// The registry and the run folder the monitor works with, and the same registry for the run
+    /// panel (FU-RUN2): the run panel names a bench value's verification level by the capability
+    /// the registry puts its reading in, as the monitor does. Called when the window is built and
+    /// on every project and registry event; a registry that is not ready gives both none.
+    pub(super) fn registry_inputs(&self, cx: &mut Context<Self>) {
         let project = self.models.project.read(cx).state();
         let (reg, out) = self
             .models
@@ -718,6 +719,12 @@ impl Assembly {
                 _ => None,
             })
             .unwrap_or_default();
+        if let Some(panel) = self.run_panel() {
+            panel.update(cx, |p, cx| p.set_registry(reg.clone(), cx));
+        }
+        let Some(panel) = self.monitor_panel() else {
+            return;
+        };
         self.in_main_window(cx, |_, w, cx| {
             panel.update(cx, |p, cx| p.set_inputs(reg, out, w, cx))
         });

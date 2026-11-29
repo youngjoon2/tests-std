@@ -9,7 +9,7 @@ pub use hbs_engine_client::{
 use std::{collections::VecDeque, sync::Arc};
 mod verification;
 mod words;
-pub use verification::{BASE_CAPABILITY, capability_verification, reading_verification};
+pub use verification::{BASE_CAPABILITY, BenchReading, bench_readings, capability_verification};
 pub use words::{reading_text_in, verification_level_in};
 const HISTORY_BATCHES: usize = 128;
 

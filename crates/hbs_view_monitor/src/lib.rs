@@ -412,39 +412,26 @@ impl Render for MonitorPanel {
 }
 
 /// The level readings of a bench connection's roles and the verification the engine's
-/// observation gives for each reading's capability on the device its role is wired to. The
-/// registry says which capability a reading belongs to (its type's group); the evidence is
-/// `hbs_station::monitor::reading_verification`'s, the one finder of it (FU-RUN2). The words of
-/// the level are `hbs_station::monitor::reading_text_in`'s.
+/// observation gives for each reading's capability on the device its role is wired to: both
+/// from `hbs_station::monitor::bench_readings`, the one finder the run panel uses too (FU-RUN2;
+/// the role's type by its `role_type` evidence and the registry, the reading's group, the
+/// device's evidence). A role typed twice keeps its last type's readings. The words of the level
+/// are `hbs_station::monitor::reading_text_in`'s.
 fn reading_levels(
     report: &hbs_station::BenchObservation,
     registry: &hbs_catalog::Registry,
 ) -> series::Levels {
-    let mut levels = series::Levels::new();
-    for e in &report.evidence {
-        if e.kind == Known::Known(EvidenceKind::RoleType)
-            && let (Some(role), Some(EvidenceValue::Text(name))) = (&e.subject.role, &e.requested)
-            && let Some(name) = hbs_schema::TypeName::new(name)
-            && let TypeLookup::Found(t) = registry.lookup(&name)
-        {
-            for r in &t.readings {
-                let verification = hbs_station::monitor::reading_verification(
-                    report,
-                    role,
-                    r.group.as_ref().map(hbs_schema::Name::as_str),
-                )
-                .cloned();
-                levels.insert(
-                    (role.clone(), r.name.as_str().into()),
-                    series::ReadingInfo {
-                        level: r.class == ReadingClass::Level,
-                        verification,
-                    },
-                );
-            }
-        }
-    }
-    levels
+    hbs_station::monitor::bench_readings(report, registry)
+        .map(|r| {
+            (
+                (r.role.to_owned(), r.reading.name.as_str().to_owned()),
+                series::ReadingInfo {
+                    level: r.reading.class == ReadingClass::Level,
+                    verification: r.verification.cloned(),
+                },
+            )
+        })
+        .collect()
 }
 
 /// The level readings of a simulation run's roles (FX-SIMMON): each role's type, by the exact
