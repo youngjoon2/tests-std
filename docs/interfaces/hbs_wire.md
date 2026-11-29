@@ -38,6 +38,7 @@ pub struct RawJson(Box<RawValue>);                                   // Clone, D
 impl RawJson { pub fn new(raw: Box<RawValue>) -> RawJson; pub fn get(&self) -> &str; }
 pub enum WireError { NotObject, DuplicateKey { key: String }, Missing { field: &'static str },
     WrongType { field: &'static str }, Unencodable { detail: String } }                          // S2-N12: 골격 갈래 NotInThisStage를 없앴다(22.1절)
+impl WireError { pub fn message_in(&self, lang: hbs_schema::language::Language) -> String; }    // FU-LANG: 고장의 두 언어 글(끝의 「꾸러미 FU-LANG」)
 
 pub mod device {
     pub enum Method { Initialize, DeviceOpen, DeviceSafePlan, DeviceInvoke, DeviceSafe, DeviceClose, Shutdown, SimAdvance,
@@ -1585,7 +1586,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 **제어 오류의 이유(FR-FNB-3).** `control::ErrorData`에 선택 멤버 `reason`을 더한다: `data:{kind, detail?, reason?:{en, ko}}`(`ErrorReason { english, korean }`). 호스트는 종류와 `detail`의 철자가 까닭을 말하지 못하는 거부(팩 요청의 거부, 철자가 없는 PC 저장소 호스트 거부, 그 밖의 `bench_request_refused`)에 자기 설명을 영어와 한국어로 싣는다. 파일·장비·시스템에서 받은 값은 두 글에 받은 그대로다. 수신자는 창의 언어의 글을 보인다. 이유가 없는 답의 바이트는 그대로다. 손 기준: `tests/control`의 오류 몸 대조. 정책 `tools/policy/wire-keys.txt`에 `en`, `ko`를 더했다.
 
-**`WireError`의 `Display`(FR-ALL-18).** 제품 기본 언어인 영어다(`Expected a JSON object`, `Duplicate key: <key>`, `Missing member: <field>`, `Invalid member type: <field>`). 언어를 고른 호스트는 갈래를 스스로 옮긴다.
+**`WireError`의 `Display`(FR-ALL-18).** 제품 기본 언어인 영어다(`Expected a JSON object`, `Duplicate key: <key>`, `Missing member: <field>`, `Invalid member type: <field>`). 언어를 고른 호스트는 갈래를 스스로 옮긴다. 뒤에 바뀜: 언어를 고른 호스트는 `WireError::message_in(lang)`으로 그 언어의 글을 받는다. `Display`의 바이트는 그대로다(끝의 「꾸러미 FU-LANG: `WireError`의 두 언어 글」, 꾸러미 FU-LANG).
 
 ## FR 수정 FX-CLI3 (묶음 C의 더하기)
 
@@ -1662,3 +1663,21 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
   - **쓰기.** 이 판이 읽는 값은 `by`, `agent`, `approval`의 차례다. 시작에서는 `real_time` 뒤 맨 끝, 머리에서는 `bench` 뒤(줄의 `source` 앞) 맨 끝이다. 받은 글로 지닌 값은 그 글을 다시 읽어 같은 `Unrecognized`가 될 때만 그대로 쓴다: 이 판이 읽는 값의 글, 객체가 아닌 글, 꼴이 틀린 글, 앞뒤 흰 칸이 붙은 글은 쓰지 않는다(`Unencodable` 또는 그 읽기의 오류).
   - 시험: `tests/control/requested_by.rs`(손 대화록 `agent-start.transcript`의 시작이 읽혀 같은 바이트로 쓰임, 멤버를 뺀 시작은 앞 판의 바이트, 에이전트 셋과 승인 셋의 철자와 자리, 디버그 시작의 안쪽, 모르는 철자의 원문, 꼴이 틀린 멤버의 거부, 아는 값을 원문으로 쓰지 않음), `tests/started_by/`(손 기록 `agent-started.run.jsonl`의 읽기와 바이트 왕복과 가림, 원천 기록 `answered.run.jsonl`과 같은 머리·줄·접기·종료 코드, 판 1~3의 머리의 `Misplaced { n: 0 }`, 아홉 값의 철자, 모르는 철자의 원문과 접기, 꼴이 틀린 멤버의 거부, 멤버 없는 머리는 그 바이트 그대로).
 - 정책: `tools/policy/wire-fields.txt`에 `started_by`, `requested_by`, 통로의 메서드 셋(`operate.hello`, `operate.request`, `operate.withdraw`), 동작 이름 서른다섯, 통로와 결과의 철자(`ticket_version`, `engine_run`, `could_not_perform`, `turn_cancelled`, `no_turn`, `conversation_closed`, `armed_by_person`, `confirmed_by_person`, `channel_closed`, `ticket_refused`, `ticket_unavailable`, `channel_unavailable`, `hello_required`)를 더했다(꾸러미 AIC-C, 수정 회차 1에서 `install_pack`과 `already_armed`를 빼고 `new_project`, `bench_discover`, `bench_close`, `confirmed_by_person`을 더했다). `by`, `agent`, `approval`, `outcome`, `card`, `facts`, `reason`, `secret`, `pipe` 같은 흔한 이름과 `hbs_record`가 쓰는 철자(`asked`, `kind_allowed`, `without_approval`, `claude`, `codex`, `copilot`)는 더하지 않았다(주도 세션이 병합 뒤 `wire-keys.txt`에 정한다).
+
+## 꾸러미 FU-LANG: `WireError`의 두 언어 글
+
+판정 96 9절이 보류한 일(꾸러미 FX-UI2d 요청 3)이다. 전에는 `WireError`의 글이 영어 `Display`뿐이라 쓰는 쪽이 따로 말했다: `hbs_cli`는 갈래마다 두 언어로 지었고, `hbs_runs`와 `hbs_view_monitor`는 자기 언어의 머리 뒤에 고장의 `Debug` 철자(`NotObject`, `Missing { field: "step" }`)를 붙였다.
+
+- **표면.** `impl WireError { pub fn message_in(&self, lang: hbs_schema::language::Language) -> String; }`. 넓힘이다: 전송 필드 이름, 몸과 기록 줄의 바이트, 갈래, `Display`는 그대로다. 기록과 로그가 `Display`의 바이트를 쓸 수 있다.
+- **글.** `hbs_cli`가 기록 줄의 `<까닭>`에 쓰던 글이 기준이다(`hbs_cli.md` 8.3절). 키, 멤버 이름, `detail`은 코덱의 것을 두 언어에 쓴 그대로 넣는다.
+
+| 갈래 | English | 한국어 | `Display` |
+|---|---|---|---|
+| `NotObject` | `Expected a JSON object` | `JSON 객체가 아니다` | 영어 글과 같다 |
+| `DuplicateKey { key }` | `Duplicate key: <key>` | `같은 키가 둘이다: <key>` | 영어 글과 같다 |
+| `Missing { field }` | `Missing member: <field>` | `멤버가 없다: <field>` | 영어 글과 같다 |
+| `WrongType { field }` | `Invalid member type: <field>` | `멤버의 꼴이 다르다: <field>` | 영어 글과 같다 |
+| `Unencodable { detail }` | `Unsupported value: <detail>` | `쓸 수 없는 값: <detail>` | `<detail>`뿐이다 |
+
+- **쓰는 쪽.** `hbs_cli`의 `text::line_fault_in`은 `message_in`을 부른다(글은 전과 같다). `hbs_runs`의 기록 줄이 아닌 줄의 이유는 `<n>행 · 기록 줄이 아님(<글>)` / `Line <n> · Not a record line (<words>)`이다(`hbs_runs.md`). `hbs_view_monitor`의 보낼 수 없는 값(`form.rs`의 `unsendable`)은 아직 `Debug` 철자다: 같은 때 꾸러미 FU-RUN이 그 파일을 고치고 있어 이 꾸러미의 범위 밖이다.
+- **시험.** `tests/fault_words/`: 다섯 갈래의 두 언어 글을 손으로 쓴 글과 견준다(`each_fault_has_its_words_in_both_languages`). 다섯 갈래의 `Display`가 전의 바이트임을 본다(`the_english_display_keeps_its_bytes`).

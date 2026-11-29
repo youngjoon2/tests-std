@@ -125,10 +125,11 @@ pub use form::{DerivedState, FormAnswer, FormHelp, FormRequest};
 /// one excerpt rule, so
 /// that a view can show the excerpt of a finding of `FileFindings` (`hbs_files.md` 16).
 /// Package S2-G11: why a procedure file could not be used (`ProcedureProblem::Input` with its
-/// `InputError`, the `Excerpt` of `ProcedureProblem::NotText`).
+/// `InputError`, the `Excerpt` of `ProcedureProblem::NotText`). Package FU-LANG: the exceeded
+/// input limit of the project file (`ProjectFileProblem::Limit`).
 pub use hbs_files::{
-    ChainError, Excerpt, FileKind, FindProjectError, InputError, KnownFolder, PatchError,
-    TomlError, excerpt, kind_of,
+    ChainError, Excerpt, FileKind, FindProjectError, InputError, InputLimitExceeded, KnownFolder,
+    PatchError, TomlError, excerpt, kind_of,
 };
 /// The profile chain as the engine and the run settings read it (the leaf, then each file its
 /// root `extends` names), passed on so that the assembly lists a profile's parents as the chain

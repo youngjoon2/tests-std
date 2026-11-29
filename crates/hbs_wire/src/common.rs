@@ -73,8 +73,9 @@ pub enum WireError {
     Unencodable { detail: String },
 }
 
-/// The words in the product's default language, English (ADR 0037, FR-ALL-18). A host that
-/// shows another language words the variant itself (`hbs_cli`'s line faults).
+/// The words in the product's default language, English (ADR 0037, FR-ALL-18), as records and
+/// logs may hold them: their bytes do not change. A host that shows a language it chose words
+/// the fault with [`WireError::message_in`].
 impl std::fmt::Display for WireError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -83,6 +84,38 @@ impl std::fmt::Display for WireError {
             Self::Missing { field } => write!(f, "Missing member: {field}"),
             Self::WrongType { field } => write!(f, "Invalid member type: {field}"),
             Self::Unencodable { detail } => f.write_str(detail),
+        }
+    }
+}
+
+impl WireError {
+    /// The words of the fault in `lang`, for a screen or a console of that language (package
+    /// FU-LANG): the words `hbs_cli` gave the cause of a line that is no record line
+    /// (`hbs_cli.md` 8.3). The key, the member's name and the detail are the codec's, as
+    /// written, in both languages. In English they are the `Display`'s words, except that an
+    /// `Unencodable` fault says what it is before its detail (`Unsupported value: <detail>`),
+    /// where the `Display` is the detail alone.
+    pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        match self {
+            Self::NotObject => lang
+                .label("Expected a JSON object", "JSON 객체가 아니다")
+                .to_owned(),
+            Self::DuplicateKey { key } => {
+                hbs_schema::human_format!(lang, "Duplicate key: {key}", "같은 키가 둘이다: {key}")
+            }
+            Self::Missing { field } => {
+                hbs_schema::human_format!(lang, "Missing member: {field}", "멤버가 없다: {field}")
+            }
+            Self::WrongType { field } => hbs_schema::human_format!(
+                lang,
+                "Invalid member type: {field}",
+                "멤버의 꼴이 다르다: {field}"
+            ),
+            Self::Unencodable { detail } => hbs_schema::human_format!(
+                lang,
+                "Unsupported value: {detail}",
+                "쓸 수 없는 값: {detail}"
+            ),
         }
     }
 }

@@ -30,8 +30,8 @@ use hbs_view_source::{
     mark_style, token_kind,
 };
 use hbs_workspace::{
-    AnalysisError, ChainError, InputError, LayerReason, ProcedureProblem, ProfileProblem,
-    ProjectFileFault, ProjectFileProblem, TestKey, TokenClass,
+    AnalysisError, ChainError, InputError, InputLimitExceeded, LayerReason, ProcedureProblem,
+    ProfileProblem, ProjectFileFault, ProjectFileProblem, TestKey, TokenClass,
 };
 
 use super::{cells, section};
@@ -232,7 +232,10 @@ fn texts() -> Vec<(&'static str, String)> {
             "LayerReason::ProjectFile(_)",
             cause_marked(reason(LayerReason::ProjectFile(ProjectFileFault::File {
                 path: Arc::from(std::path::Path::new(r"C:\hbs-fixture\hbstudio.toml")),
-                problem: ProjectFileProblem::Input(unreadable()),
+                problem: ProjectFileProblem::Limit(InputLimitExceeded::Bytes {
+                    size: 2_097_153,
+                    limit: 2_097_152,
+                }),
             }))),
         ),
         (
