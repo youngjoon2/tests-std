@@ -125,6 +125,7 @@ impl ResultsView {
                 .unwrap_or_else(|| lang.label("Unknown time", "시각 알 수 없음").into());
             let position = match &p.position {
                 RecordedPosition::End => lang.label("End of record", "기록 끝").into(),
+                RecordedPosition::Frames(frames) if frames.is_empty() => lang.label("No recorded frame", "기록된 프레임 없음").into(),
                 RecordedPosition::Frames(frames) => frames
                     .iter()
                     .map(|f| {

@@ -12,7 +12,7 @@ fn source_preview_requires_the_answers_document_revision() {
         given::form_suite_set(),
     );
     let rows = |doc| build(hbs_ui::UiLanguage::English, &answer, &[], None, Some(doc));
-    assert!(matches!(rows(&doc).first(),Some(Row::Source(text)) if text.as_str()=="  main.on"));
+    assert!(matches!(rows(&doc).editor.first(),Some(Row::Source(text)) if text.as_str()=="  main.on"));
     let mut buffer = hbs_text::TextBuffer::new((*doc.text).clone());
     buffer
         .apply(&[hbs_text::Patch {
@@ -24,5 +24,5 @@ fn source_preview_requires_the_answers_document_revision() {
         revision: buffer.revision(),
         ..doc.clone()
     };
-    assert!(!rows(&doc).iter().any(|row| matches!(row, Row::Source(_))));
+    assert!(!rows(&doc).editor.iter().any(|row| matches!(row, Row::Source(_))));
 }

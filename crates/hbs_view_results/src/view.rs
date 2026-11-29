@@ -34,6 +34,7 @@ pub struct ResultsView {
     appearance: Entity<UiAppearance>,
     history: Entity<Tree>,
     rows: Entity<Tree>,
+    details: Entity<Tree>,
     export_menu: Entity<hbs_ui::menu::Menu>,
     history_rows: Rc<Items>,
     displayed_history: Option<Arc<[RunEntry]>>,
@@ -92,6 +93,7 @@ pub fn create_results(
             tree.allow_marks(cx);
             tree
         });
+        let details = cx.new(|cx| Tree::new(lang.label("No details","상세 없음"),appearance.clone(),tab_index+2+RecordAction::ALL.len() as isize,cx));
         let rows = cx.new(|cx| {
             Tree::new(
                 lang.label("No record selected", "고른 기록 없음"),
@@ -172,6 +174,7 @@ pub fn create_results(
             history,
             rows,
             export_menu,
+            details,
             history_rows: Rc::default(),
             displayed_history: None,
             rows_data: Rc::default(),
@@ -310,8 +313,11 @@ impl ResultsView {
     }
     fn set_rows(&mut self, mut items: Items, cx: &mut Context<Self>) {
         // Only the failures, when they are asked for (FX-RES): the same items, fewer rows.
-        items.only = self.failures_only.then(|| items.kept.clone());
         let same = items.generation == self.rows_data.generation;
+        if same {items.folded.clone_from(&self.rows_data.folded);}
+        items.filter(self.failures_only);
+        let info=Items{items:items.header.clone(),generation:items.generation,language:self.language,..Default::default()};
+        self.details.update(cx,|tree,cx|tree.set_source(Rc::new(info),cx));
         self.row_selected = self
             .row_selected
             .filter(|at| same && items.only.as_ref().is_none_or(|only| only.contains(at)));
@@ -591,8 +597,7 @@ impl ResultsView {
                                 ))
                             ),
                         };
-                        let mut row = Item::new(
-                            hbs_ui::ui_format!(
+                        let full = hbs_ui::ui_format!(
                                 lang,
                                 "Record · {} UTC · {} · {} · {} · {word} · {size}",
                                 "기록 · {} UTC · {} · {} · {} · {word} · {size}",
@@ -611,13 +616,17 @@ impl ResultsView {
                                         .label_with(lang.labels())
                                 ),
                                 entry.folder.display()
-                            ),
-                            icon,
-                        );
-                        row.detail = entry
-                            .header
-                            .as_ref()
-                            .map(|h| words::run_summary(lang, h).into());
+                            );
+                        let utc=entry.started_utc.as_deref().unwrap_or(lang.label("Unknown time","시각 알 수 없음"));
+                        let short=utc.get(9..13).filter(|s|utc.as_bytes().get(8)==Some(&b'T') && s.bytes().all(|b|b.is_ascii_digit())).map(|s|format!("{}:{}",&s[..2],&s[2..])).unwrap_or_else(||utc.to_owned());
+                        let source=entry.source.map(|s|words::source(lang,s)).unwrap_or(lang.label("Unknown source","원천 알 수 없음"));
+                        let dut=entry.header.as_ref().map(|h|h.dut.name.as_str()).unwrap_or(lang.label("Unknown DUT","DUT 알 수 없음"));
+                        let mut row=Item::new(format!("{short} UTC · {source} · {dut}"),icon);
+                        row.facts=Some(match &entry.header {
+                            Some(h)=>format!("{full} · {}",words::run_summary(lang,h)).into(),
+                            None=>full.into()
+                        });
+                        row.detail=Some(word.into());
                         row
                     })
                     .collect(),
@@ -709,7 +718,18 @@ impl ResultsView {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let TreeEvent::ToggleRequested {id,expand} = e {
+            let Some((i,_))=self.rows_data.item_of(id) else {return};
+            let mut items=(*self.rows_data).clone();
+            if *expand {items.folded.remove(&i);} else {items.folded.insert(i);}
+            items.filter(self.failures_only);
+            self.rows_data=Rc::new(items);
+            self.rows.update(cx,|t,cx|t.set_source(self.rows_data.clone(),cx));
+            cx.notify();
+            return;
+        }
         if let TreeEvent::Selected { id } = e {
+            cx.notify();
             self.row_selected = self.rows_data.item_of(id).map(|(index, _)| index);
             return;
         }
@@ -842,8 +862,7 @@ impl Render for ResultsView {
                 .flex_1()
                 .flex()
                 .child(
-                    style
-                        .section(lang.label("Run history", "실행 기록"))
+                    div()
                         .w(gpui::relative(0.32))
                         .min_w_0()
                         .flex()
@@ -851,13 +870,20 @@ impl Render for ResultsView {
                         .child(div().flex_1().min_h_0().child(self.history.clone())),
                 )
                 .child(
-                    style
-                        .section(lang.label("Results", "결과"))
+                    div().border_l_1().border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .child(div().flex_1().min_h_0().child(self.rows.clone())),
+                        .child(div().flex_1().min_h_0().child(self.rows.clone()))
+                        .when(has, |column| {
+                            let fact=self.row_selected.and_then(|i|self.rows_data.items.get(i)).and_then(|item|item.facts.clone());
+                            let full=self.history.read(cx).selected().and_then(|id|self.history_rows.item_of(id.as_ref())).and_then(|(_,item)|item.facts.clone());
+                            column.child(style.section(lang.label("Details","상세")).h(gpui::relative(0.38)).min_h_0().flex().flex_col()
+                                .when_some(full,|d,v|d.child(style.section_row(lang.label("Record","기록"),hbs_ui::TruncatedLabel::new("record-details-full",v,self.appearance.clone()))))
+                                .when_some(fact,|d,v|d.child(style.section_row(lang.label("Evidence","근거"),hbs_ui::TruncatedLabel::new("evidence-details-full",v,self.appearance.clone()))))
+                                .child(div().flex_1().min_h_0().child(self.details.clone())))
+                        }),
                 ),
         )
         .child(
