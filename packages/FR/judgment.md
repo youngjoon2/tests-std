@@ -1331,3 +1331,10 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
 | FU-GA 요청 2: ux.md 3절 「통로가 닫힘」의 글, 코드 지도·NOTICE·`hbs_ui.md`의 견본 목록, 이어받기 안내의 닫힘 | 받는다 | FU-DOC |
 | FU-GA 요청 3: 견본에 두 테마를 나란히 | 하지 않는다. 다른 쪽들의 꼴(툴바의 테마)과 같게 둔다 | - |
 | FU-GA 남은 것 3·4: `hbs_assist`의 다른 막히는 읽기 시험, `fault_text_in` 주석의 이유 하나 | 후속 후보(경미) | 뒤 |
+| FU-GB 보고(86346718) | 시작한 쪽의 글을 `hbs_record::started_by`의 `text_in`과 `warns`로 한 곳에서(세 길이 바이트 그대로, 손 기대 글의 시험), 셸이 조립의 명령 id를 모르게(`Command::bound_to`, `CommandKey`, 겹친 묶음은 `DuplicateKey`), 시험 도움이 못 지운 폴더는 남기고 stderr에 적음(재시도 없음), 주석 열. main 사본 핵심 gate PASS. 받는다(main af19d08) | - |
+| FU-GB 남은 것 2: `InputLimitExceeded`의 영어 글이 한국어 화면에 "운영체제 원문"으로 닿음 | 받는다(결함). 판정 9절의 `WireError` 보류와 같은 갈래라 함께 | FU-LANG |
+| FU-GB 남은 것 3: 코드 지도와 이어받기 안내의 낡은 줄 | 받는다 | FU-DOC |
+| FU-ENG 보고(c72a8cc8) | 적합성 실패·거부 글의 두 언어(콘솔 언어, 영어 바이트 그대로), `state_result` 거둠(계약 40은 이름을 요구하지 않음), `Link::launch` 주석, `templates.digests` 판 4(두 도구로 계산). main 사본 핵심 gate PASS. 받는다(main 6ca81d7) | - |
+| FU-ENG 요청 3: 앱의 실패 글 시험 대신 능력별 수준의 두 언어 시험 | 받는다. 앱에는 적합성 실패 글이 가는 길이 없다(팩 관리자의 작업이 적합성을 돌리지 않음). 그 길을 만드는 것은 설계에 없는 기능이다 | - |
+| FU-ENG 남은 것 2·3: 코드 명령의 메모리 적합성 이유는 영어(기록의 바이트), 다른 크레이트의 글 | 후속 후보(경미). 뒤의 것은 FU-LANG이 `WireError` 몫을 다룬다 | 뒤, FU-LANG |
+| FU-ENG 요청 1·2: 범위 밖 문서와 「뒤에 바뀜(FU-ENG)」의 커밋 | 받는다 | FU-DOC |
