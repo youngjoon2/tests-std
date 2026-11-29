@@ -569,12 +569,13 @@ impl ResultsView {
                 HistoryState::Ready(entries) => entries
                     .iter()
                     .map(|entry| {
+                        let chip = words::history_chip(lang, entry);
                         // A folder that is not listed as a run (judgment D-12) is one row: its
                         // reason, which names the folder. It has no start, stage or size.
                         if entry.started_utc.is_none()
                             && let EntryState::Unreadable(e) = &entry.state
                         {
-                            return Item::new(
+                            let mut row = Item::new(
                                 hbs_ui::ui_format!(
                                     lang,
                                     "Record · {}",
@@ -586,6 +587,9 @@ impl ResultsView {
                                 ),
                                 Icon::Warning,
                             );
+                            row.detail = Some(chip.label.into());
+                            row.detail_style = chip.style;
+                            return row;
                         }
                         let (word, icon) = match &entry.state {
                             EntryState::Unreadable(e) => (
@@ -667,11 +671,18 @@ impl ResultsView {
                             .map(|h| h.dut.name.as_str())
                             .unwrap_or(lang.label("Unknown DUT", "DUT 알 수 없음"));
                         let mut row = Item::new(format!("{short} UTC · {source} · {dut}"), icon);
+                        let full =
+                            if matches!(entry.state, EntryState::Recorded { complete: true, .. }) {
+                                format!("{full} · {}", chip.facts)
+                            } else {
+                                full
+                            };
                         row.facts = Some(match &entry.header {
                             Some(h) => format!("{full} · {}", words::run_summary(lang, h)).into(),
                             None => full.into(),
                         });
-                        row.detail = Some(word.into());
+                        row.detail = Some(chip.label.into());
+                        row.detail_style = chip.style;
                         row
                     })
                     .collect(),

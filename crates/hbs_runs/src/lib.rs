@@ -9,14 +9,14 @@ mod summary;
 pub mod time_text;
 pub use export::{ExportFailure, ExportFormat, ExportKind, ExportStep, ExportVersion};
 pub use removal::{SelectedRemoval, SelectedRemovals};
-pub use summary::{VerdictCount, verdict_counts_in};
+pub use summary::{HistoryVerdicts, VerdictCount, verdict_counts_in};
 mod result;
 pub use result::*;
 mod words;
 pub use words::{
     PREFLIGHT_SPELLINGS_WITHOUT_A_WORD, aborted_by_end_in, aborted_by_stop_in, let_source_text_in,
     not_run_text_in, not_run_verdict_in, person_answer_text_in, preflight_refusal_text_in,
-    stop_text_in, verdict_text_in,
+    stop_text_in, verdict_text_in, verdict_word_in,
 };
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
@@ -496,6 +496,8 @@ pub struct RunEntry {
     /// The record's header as read: DUT, inputs, selection, flags and pack states (FR-UXB-9).
     /// `None` when the header could not be read, like `target` and `source`.
     pub header: Option<Arc<hbs_record::Header>>,
+    /// Verdict counts and accepted stops from a complete record. Missing for unreadable or incomplete records.
+    pub verdicts: Option<HistoryVerdicts>,
     pub state: EntryState,
 }
 impl RunEntry {

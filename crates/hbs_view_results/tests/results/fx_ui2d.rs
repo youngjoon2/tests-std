@@ -53,6 +53,65 @@ fn open_record(
     draw(v);
 }
 
+#[gpui::test]
+fn history_paints_counted_failed_passed_stopped_and_unknown_records_in_both_languages(
+    cx: &mut TestAppContext,
+) {
+    use hbs_ui::UiLanguage::{English, Korean};
+    let root = hbs_testkit::scratch_dir("results-history-chips");
+    for (run, text) in [
+        (
+            "00000001",
+            include_str!("../../../../fixtures/s1/runs/fail_teardown.run.jsonl"),
+        ),
+        (
+            "00000002",
+            include_str!("../../../../fixtures/s2/demo/runs/demo_fan.run.jsonl"),
+        ),
+        ("00000003", fixtures::FIRST_STOP_RECORD),
+        ("00000004", fixtures::INCOMPLETE_RECORD),
+        ("00000005", "torn"),
+    ] {
+        record_folder(&root, run, text);
+    }
+    for (lang, expected, failure_counts, unreadable) in [
+        (
+            English,
+            ["1 failed", "2 passed", "stopped", "Incomplete record"],
+            "1 passed · 1 failed",
+            "missing final LF · 4 bytes",
+        ),
+        (
+            Korean,
+            ["실패 1", "통과 2", "정지 완료", "기록 미완"],
+            "통과 1 · 실패 1",
+            "끝 LF 없음 · 4바이트",
+        ),
+    ] {
+        let (mut v, view, services) = crate::support::open_in(cx, lang);
+        v.update(|_, cx| {
+            services
+                .runs()
+                .update(cx, |r, cx| r.read_history(&root, cx))
+        })
+        .unwrap();
+        draw(&mut v);
+        let rows = v.update(|_, cx| view.read(cx).frame().history_rows);
+        assert_eq!(rows.len(), 5);
+        for (row, expected) in rows.iter().zip(expected) {
+            assert_eq!(row.detail.as_deref(), Some(expected));
+            let selector = Box::leak(hbs_ui::text_selector(expected).into_boxed_str());
+            let chip = v.debug_bounds(selector).expect("painted chip text");
+            assert!(chip.left() > row.bounds.center().x && chip.right() <= row.bounds.right());
+        }
+        let facts = v.update(|_, cx| view.read(cx).history_tooltip(0)).unwrap();
+        assert!(facts.contains(failure_counts), "{facts}");
+        let raw = rows[4].detail.as_deref().unwrap();
+        assert!(raw.contains(unreadable), "{raw}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// Acceptance (D-1): the first stop's record, in both languages. Catches the cut test shown as
 /// a bare `중단` (before FX-UI2d it had no reason), the unrun test missing from the results
 /// (the run read as one test), a stop line that is not shown or has no place or clock, and a

@@ -20,6 +20,86 @@ pub(crate) fn verdict(lang: hbs_ui::UiLanguage, v: Verdict) -> (String, Icon) {
         icon,
     )
 }
+/// A short outcome and all verdict counts for the tooltip. Prepared with the row, off render.
+pub(crate) struct HistoryChip {
+    pub label: String,
+    pub style: hbs_ui::tree::TreeDetailStyle,
+    pub facts: String,
+}
+
+pub(crate) fn history_chip(lang: hbs_ui::UiLanguage, entry: &hbs_runs::RunEntry) -> HistoryChip {
+    use hbs_schema::{VerdictKind as K, language::StatusWord as W};
+    use hbs_ui::{StatusTone as T, tree::TreeDetailStyle};
+    let model_lang = crate::model_language(lang);
+    let status = |label: String, icon, tone| HistoryChip {
+        facts: label.clone(),
+        label,
+        style: TreeDetailStyle::Status { icon, tone },
+    };
+    let word = |w: W| w.text(model_lang).to_owned();
+    if let hbs_runs::EntryState::Unreadable(reason) = &entry.state {
+        return status(reason.message_in(model_lang), Icon::Warning, T::Warning);
+    }
+    if matches!(
+        entry.state,
+        hbs_runs::EntryState::Recorded {
+            complete: false,
+            ..
+        }
+    ) {
+        return status(word(W::IncompleteRecord), Icon::Warning, T::Warning);
+    }
+    let Some(verdicts) = &entry.verdicts else {
+        return status(word(W::Unknown), Icon::Warning, T::Warning);
+    };
+    let counted = |kind, count| {
+        let name = hbs_runs::verdict_word_in(model_lang, kind);
+        match lang {
+            hbs_ui::UiLanguage::English => format!("{count} {}", name.to_ascii_lowercase()),
+            hbs_ui::UiLanguage::Korean => format!("{name} {count}"),
+        }
+    };
+    let mut chip = if verdicts.stopped {
+        status(
+            word(W::Stopped).to_ascii_lowercase(),
+            Icon::Warning,
+            T::Warning,
+        )
+    } else {
+        // Keep the chip short. A failure or an indeterminate result remains visible alongside
+        // passing tests. All of the counts stay in the tooltip in verdict-axis order.
+        let kinds = [
+            (K::Error, Icon::Error, T::Error),
+            (K::Fail, Icon::Error, T::Error),
+            (K::Aborted, Icon::Warning, T::Warning),
+            (K::Inconclusive, Icon::Warning, T::Warning),
+            (K::NotEvaluated, Icon::Info, T::Info),
+            (K::Skipped, Icon::Info, T::Info),
+            (K::NoVerdict, Icon::Info, T::Info),
+            (K::Pass, Icon::Success, T::Success),
+        ];
+        let Some((kind, icon, tone)) = kinds
+            .into_iter()
+            .find(|(kind, _, _)| verdicts.count(*kind) > 0)
+        else {
+            return status(word(W::NoVerdict), Icon::Info, T::Info);
+        };
+        status(counted(kind, verdicts.count(kind)), icon, tone)
+    };
+    let counts = verdicts
+        .counts()
+        .map(|(kind, n)| counted(kind, n))
+        .collect::<Vec<_>>();
+    if !counts.is_empty() {
+        let counts = counts.join(" · ");
+        chip.facts = if verdicts.stopped {
+            format!("{} · {counts}", chip.label)
+        } else {
+            counts
+        };
+    }
+    chip
+}
 pub(crate) fn source(lang: hbs_ui::UiLanguage, s: Source) -> &'static str {
     match s {
         Source::Simulated => hbs_schema::language::StatusWord::Simulation.label_with(lang.labels()),

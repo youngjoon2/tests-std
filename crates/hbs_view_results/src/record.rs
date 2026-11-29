@@ -8,7 +8,7 @@ use hbs_schema::{Digest, ScopeSeg, StepRef, Verdict};
 use hbs_text::{LineLink, compare_lines};
 use hbs_ui::{
     icons::Icon,
-    tree::{TreeRow, TreeSource},
+    tree::{TreeDetailStyle, TreeRow, TreeRowStyle, TreeSource},
 };
 use hbs_workspace::{DocumentId, DocumentSnapshot};
 use std::{
@@ -21,6 +21,7 @@ use std::{
 pub(crate) struct Item {
     pub label: gpui::SharedString,
     pub detail: Option<gpui::SharedString>,
+    pub detail_style: TreeDetailStyle,
     pub icon: Icon,
     pub result: Option<usize>,
     /// The cause row ([`crate::ShownRecord::causes`]) this item draws.
@@ -44,6 +45,7 @@ impl Item {
         Self {
             label: text.into(),
             detail: None,
+            detail_style: TreeDetailStyle::default(),
             icon,
             result: None,
             cause: None,
@@ -185,6 +187,14 @@ impl TreeSource for Items {
             icon: Some(item.icon),
             expanded: (item.end > i + 1).then(|| !self.folded.contains(&i)),
         })
+    }
+    fn row_style(&self, row: usize) -> TreeRowStyle {
+        TreeRowStyle {
+            detail: self
+                .visible(row)
+                .map_or(TreeDetailStyle::Note, |i| self.items[i].detail_style),
+            ..TreeRowStyle::default()
+        }
     }
     fn row_tooltip(&self, row: usize) -> Option<gpui::SharedString> {
         self.items.get(self.visible(row)?)?.facts.clone()

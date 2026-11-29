@@ -442,12 +442,21 @@ fn history(out: Arc<Path>) -> HistoryState {
                             refusal = Some(r.stage);
                         }
                     });
-                    let state = match folded {
-                        Ok(folded) => EntryState::Recorded {
-                            complete: folded.result.complete,
-                            exit: hbs_record::exit_code(&folded.result),
-                        },
-                        Err(error) => EntryState::Unreadable(failure(&entry.folder, error)),
+                    let (state, verdicts) = match folded {
+                        Ok(mut folded) => {
+                            folded.result.complete &= folded.torn.is_none();
+                            let complete = folded.result.complete;
+                            let verdicts =
+                                complete.then(|| HistoryVerdicts::from_result(&folded.result));
+                            (
+                                EntryState::Recorded {
+                                    complete,
+                                    exit: hbs_record::exit_code(&folded.result),
+                                },
+                                verdicts,
+                            )
+                        }
+                        Err(error) => (EntryState::Unreadable(failure(&entry.folder, error)), None),
                     };
                     let owned_bytes = hbs_run_store::select_run(&out, &entry)
                         .and_then(|s| s.owned_bytes())
@@ -465,6 +474,7 @@ fn history(out: Arc<Path>) -> HistoryState {
                         refusal,
                         source,
                         header: head,
+                        verdicts,
                         state,
                     }
                 })
@@ -487,6 +497,7 @@ fn unlisted(folder: std::path::PathBuf, error: &hbs_run_store::StoreError) -> Ru
         refusal: None,
         source: None,
         header: None,
+        verdicts: None,
         state: EntryState::Unreadable(ResultsError::Read {
             path: folder.into(),
             detail,

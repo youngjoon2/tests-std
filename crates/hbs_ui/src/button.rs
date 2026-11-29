@@ -326,6 +326,26 @@ pub enum StatusTone {
     Hint,
 }
 
+impl StatusTone {
+    pub(crate) fn colors(self) -> (Token, Token, Token) {
+        match self {
+            StatusTone::Error => (Token::Error, Token::ErrorBackground, Token::ErrorBorder),
+            StatusTone::Warning => (
+                Token::Warning,
+                Token::WarningBackground,
+                Token::WarningBorder,
+            ),
+            StatusTone::Success => (
+                Token::Success,
+                Token::SuccessBackground,
+                Token::SuccessBorder,
+            ),
+            StatusTone::Info => (Token::Info, Token::InfoBackground, Token::InfoBorder),
+            StatusTone::Hint => (Token::Hint, Token::HintBackground, Token::HintBorder),
+        }
+    }
+}
+
 type StatusStyle = (Icon, StatusTone);
 /// Status icons and tones for searching, current, stale and unavailable derived views.
 pub const DERIVED_STYLES: (StatusStyle, StatusStyle, StatusStyle, StatusStyle) = (
@@ -367,21 +387,7 @@ impl StatusLabel {
 impl RenderOnce for StatusLabel {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
-        let (foreground, background, border) = match self.tone {
-            StatusTone::Error => (Token::Error, Token::ErrorBackground, Token::ErrorBorder),
-            StatusTone::Warning => (
-                Token::Warning,
-                Token::WarningBackground,
-                Token::WarningBorder,
-            ),
-            StatusTone::Success => (
-                Token::Success,
-                Token::SuccessBackground,
-                Token::SuccessBorder,
-            ),
-            StatusTone::Info => (Token::Info, Token::InfoBackground, Token::InfoBorder),
-            StatusTone::Hint => (Token::Hint, Token::HintBackground, Token::HintBorder),
-        };
+        let (foreground, background, border) = self.tone.colors();
         let metrics = style.metrics;
         let line_height = metrics.rem_pixels(1.2);
         let icon_size = metrics.secondary_size();

@@ -50,6 +50,11 @@ pub enum TreeDetailStyle {
     Note,
     Count,
     Accent,
+    /// A trailing, single-line status chip using the provided icon and semantic colors.
+    Status {
+        icon: Icon,
+        tone: crate::StatusTone,
+    },
 }
 
 /// The visible rows of a tree, in order, as their owner keeps them (`hbs_ui.md` 46.18).
@@ -967,31 +972,47 @@ impl Tree {
             }
             if let Some(detail) = row.as_ref().and_then(|row| row.detail.clone()) {
                 // The rest of the row, cut at its end with the whole text in a tooltip.
+                let mut detail_part = div()
+                    .debug_selector(move || format!("tree-detail-{index}"))
+                    .when(trailing, |part| {
+                        part.flex_shrink_0().max_w(relative(LABEL_SHARE))
+                    })
+                    .when(!trailing, |part| part.flex_1())
+                    .min_w_0()
+                    .flex()
+                    .overflow_hidden();
+                let color = match row_style.detail {
+                    TreeDetailStyle::Status { icon, tone } => {
+                        let (foreground, background, border) = tone.colors();
+                        detail_part = detail_part
+                            .items_center()
+                            .gap(px(metrics.space()))
+                            .px(px(metrics.space()))
+                            .rounded(px(metrics.space()))
+                            .border(px(metrics.line()))
+                            .border_color(theme.color(border))
+                            .bg(theme.color(background))
+                            .child(
+                                div().flex_none().flex().child(
+                                    icon.draw(theme, foreground, metrics)
+                                        .size(px(metrics.secondary_size())),
+                                ),
+                            );
+                        foreground
+                    }
+                    TreeDetailStyle::Accent => Token::TextAccent,
+                    _ => Token::TextMuted,
+                };
                 element = element.child(
-                    div()
-                        .debug_selector(move || format!("tree-detail-{index}"))
-                        .when(trailing, |part| {
-                            part.flex_shrink_0().max_w(relative(LABEL_SHARE))
-                        })
-                        .when(!trailing, |part| part.flex_1())
-                        .min_w_0()
-                        .flex()
-                        .overflow_hidden()
-                        .child(
-                            TruncatedLabel::new(
-                                ("tree-detail", index),
-                                detail,
-                                self.appearance.clone(),
-                            )
-                            .secondary()
-                            .color(
-                                if row_style.detail == TreeDetailStyle::Accent {
-                                    Token::TextAccent
-                                } else {
-                                    Token::TextMuted
-                                },
-                            ),
-                        ),
+                    detail_part.child(
+                        TruncatedLabel::new(
+                            ("tree-detail", index),
+                            detail,
+                            self.appearance.clone(),
+                        )
+                        .secondary()
+                        .color(color),
+                    ),
                 );
             }
             let label = row.as_ref().map(|r| r.label.clone());
@@ -1163,10 +1184,13 @@ mod presentation_tests {
         fn row_style(&self, index: usize) -> TreeRowStyle {
             TreeRowStyle {
                 section: index == 0,
-                detail: if index == 0 {
-                    TreeDetailStyle::Count
-                } else {
-                    TreeDetailStyle::Accent
+                detail: match index {
+                    0 => TreeDetailStyle::Count,
+                    1 => TreeDetailStyle::Accent,
+                    _ => TreeDetailStyle::Status {
+                        icon: Icon::Error,
+                        tone: crate::StatusTone::Error,
+                    },
                 },
             }
         }
@@ -1264,6 +1288,19 @@ mod presentation_tests {
             assert_eq!(badge.font_size, header.font_size);
             assert_eq!(count.color, theme.color(Token::TextMuted));
             assert_eq!(badge.color, theme.color(Token::TextAccent));
+            let chip = cx
+                .debug_bounds("tree-detail-2")
+                .expect("trailing verdict chip");
+            let status = part("line 7");
+            assert_eq!(status.color, theme.color(Token::Error));
+            assert!((chip.right() - count.bounds.right()).abs() <= px(1.));
+            assert!(status.bounds.left() >= chip.left() + status.font_size);
+            cx.update(|window, _| {
+                let bounds = chip.scale(window.scale_factor());
+                assert!(window.painted_quads().iter().any(
+                    |q| q.bounds == bounds && q.border_color == theme.color(Token::ErrorBorder)
+                ));
+            });
             assert!(label.bounds.left() > header.bounds.left());
             assert!(count.bounds.left() > header.bounds.right());
             assert!((badge.bounds.right() - count.bounds.right()).abs() <= px(1.));

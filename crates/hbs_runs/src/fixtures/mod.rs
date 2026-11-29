@@ -431,6 +431,7 @@ pub fn history() -> RunsSnapshot {
             refusal: None,
             source: Some(hbs_schema::Source::Simulated),
             header: Some(Arc::new(pass_results().header().clone())),
+            verdicts: Some(HistoryVerdicts::from_result(pass_results().result())),
             state: EntryState::Recorded {
                 complete: true,
                 exit: ExitCode::Clean,
@@ -447,6 +448,7 @@ pub fn history() -> RunsSnapshot {
             refusal: None,
             source: None,
             header: None,
+            verdicts: None,
             state: EntryState::Unreadable(ResultsError::Read {
                 path: missing,
                 detail: hbs_schema::human_text!("Could not read record", "기록을 읽지 못함"),

@@ -27,6 +27,42 @@ const ORDER: [VerdictKind; 8] = [
     VerdictKind::NoVerdict,
 ];
 
+/// Language-independent facts retained on a finished history entry. The history reader derives
+/// them from the same bounded fold that establishes the exit code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HistoryVerdicts {
+    counts: [usize; 8],
+    /// The engine recorded an accepted stop. An aborted test alone does not establish this.
+    pub stopped: bool,
+}
+
+impl HistoryVerdicts {
+    pub(crate) fn from_result(result: &RunResult) -> Self {
+        let mut counts = [0; 8];
+        for test in &result.tests {
+            counts[test.verdict.kind() as usize] += 1;
+        }
+        counts[VerdictKind::NotEvaluated as usize] += result.not_run.len();
+        Self {
+            counts,
+            stopped: !result.stops.is_empty(),
+        }
+    }
+
+    /// Number of tests with the given verdict, including selected tests explicitly left unrun.
+    pub fn count(&self, kind: VerdictKind) -> usize {
+        self.counts[kind as usize]
+    }
+
+    /// Only verdicts present, in the order of the verdict axis.
+    pub fn counts(&self) -> impl Iterator<Item = (VerdictKind, usize)> + '_ {
+        ORDER.into_iter().filter_map(|kind| {
+            let count = self.count(kind);
+            (count > 0).then_some((kind, count))
+        })
+    }
+}
+
 /// The verdicts of `result`'s tests in `lang`: each entered test by its verdict and reason (a
 /// test an end cut by that end, `중단(정지)`, `중단(안전 상태로)`; [`crate::aborted_by_end_in`]),
 /// each selected test an end left unrun as
