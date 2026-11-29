@@ -96,6 +96,39 @@ impl Scene {
             .ok_or_else(|| format!("Unknown scene: {name}"))
     }
 
+    /// Zoom variants available at one language and theme in the capture matrix.
+    pub fn zooms(self, language: &str, theme: &str) -> &'static [i32] {
+        match (self, language, theme) {
+            (Self::Author | Self::Bench, _, "dark") => &[0, 4, -2],
+            (
+                Self::Menu
+                | Self::CsvTable
+                | Self::Steps
+                | Self::Diagram
+                | Self::RunSettings
+                | Self::Debug
+                | Self::Results
+                | Self::Monitor
+                | Self::Conversation
+                | Self::Packs
+                | Self::Settings
+                | Self::Palette,
+                "en",
+                "dark",
+            ) => &[0, 4],
+            _ => &[0],
+        }
+    }
+
+    pub fn capture_name(self, language: &str, theme: &str, zoom: i32) -> String {
+        let base = format!("{}-{language}-{theme}", self.name());
+        if zoom == 0 {
+            base
+        } else {
+            format!("{base}-zoom{zoom:+}")
+        }
+    }
+
     pub fn show(
         self,
         app: &Entity<Assembly>,

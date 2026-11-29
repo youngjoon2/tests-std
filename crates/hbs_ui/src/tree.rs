@@ -14,7 +14,7 @@
 use crate::{
     TruncatedLabel, UiAppearance,
     icons::Icon,
-    metrics::FONT_FAMILY,
+    metrics::{FONT_FAMILY, UiMetrics},
     scrollbar::{ScrollAxis, Scrollbar, ScrollbarFrame},
     table::{list_key_target, page_rows},
     theme::Token,
@@ -24,7 +24,7 @@ use gpui::{
     Focusable, KeyDownEvent, Pixels, Render, ScrollStrategy, SharedString, UniformListScrollHandle,
     Window, canvas, div, prelude::*, px, relative, uniform_list,
 };
-use std::{cell::RefCell, collections::BTreeMap, ops::Range, rc::Rc};
+use std::{cell::RefCell, collections::BTreeMap, ops::Range, rc::Rc, sync::Arc};
 
 /// One visible row. `expanded` is `None` for a leaf, `Some(state)` for a row that can expand.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,11 +44,28 @@ pub struct TreeRowStyle {
     pub detail: TreeDetailStyle,
 }
 
+/// Typography of the original row label. Sources prepare syntax spans along with their rows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum TreeLabelStyle {
+    #[default]
+    Default,
+    /// Content face and size. Supply ordered, nonoverlapping UTF-8 byte ranges in `TreeRow::label`.
+    Code(Arc<[crate::editor::TokenSpan]>),
+    /// A small, muted explanatory header on the ordinary row surface.
+    Description,
+    /// Body-size text in the muted foreground.
+    Muted,
+    /// Only the first `bytes` of the original label use the muted foreground.
+    MutedPrefix { bytes: usize },
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TreeDetailStyle {
     #[default]
     Note,
     Count,
+    /// A muted, secondary column at the far end, for example a source line location.
+    Trailing,
     Accent,
     /// A muted column before the main label. Its width is in DIP at the default UI size 14.
     Leading {
@@ -88,8 +105,21 @@ pub trait TreeSource {
         !self.is_empty() && self.row_style(0).section
     }
 
+    /// Use the measured list for a mix of body and code rows: a large content font
+    /// can change just the code rows' height. A tree with sections already uses this list.
+    fn has_variable_row_heights(&self) -> bool {
+        self.has_sections()
+    }
+
     fn row_style(&self, _index: usize) -> TreeRowStyle {
         TreeRowStyle::default()
+    }
+    fn row_label_style(&self, _index: usize) -> TreeLabelStyle {
+        TreeLabelStyle::default()
+    }
+    /// Give every row in a group the same leading icon slot, including rows with no icon.
+    fn reserve_icon_space(&self, _index: usize) -> bool {
+        false
     }
     /// Semantic color of the declared row icon. The chevron always retains its neutral color.
     fn row_icon_color(&self, _index: usize) -> Option<Token> {
@@ -253,7 +283,7 @@ pub struct Tree {
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
     sections: Option<gpui::ListState>,
-    row_height: Pixels,
+    metrics: UiMetrics,
     /// The vertical bar over the rows: where the rows stand and how many are left (Zed's
     /// project panel shows one, reference 15; FR-UXA-23).
     scrollbar: Scrollbar,
@@ -380,14 +410,17 @@ impl Tree {
         tab_index: isize,
         cx: &mut Context<Self>,
     ) -> Self {
-        let row_height = px(appearance.read(cx).snapshot().metrics.tree_row_height());
+        let metrics = appearance.read(cx).snapshot().metrics;
         cx.observe(&appearance, |this: &mut Self, appearance, cx| {
-            let height = px(appearance.read(cx).snapshot().metrics.tree_row_height());
-            if height != this.row_height {
-                this.row_height = height;
+            let metrics = appearance.read(cx).snapshot().metrics;
+            if metrics != this.metrics {
+                this.metrics = metrics;
                 if let Some(state) = &this.sections {
                     let anchor = state.logical_scroll_top();
-                    state.reset_with_uniform_height(this.source.len(), height);
+                    state.reset_with_uniform_height(
+                        this.source.len(),
+                        px(metrics.tree_row_height()),
+                    );
                     state.scroll_to(anchor);
                 }
                 if let Some(selection) = &this.selected {
@@ -408,7 +441,7 @@ impl Tree {
             scrollbar: Scrollbar::new(ScrollAxis::Vertical, scroll.clone()),
             scroll,
             sections: None,
-            row_height,
+            metrics,
             frame: Rc::new(RefCell::new(TreeFrame::default())),
             marks: None,
         }
@@ -548,7 +581,7 @@ impl Tree {
     /// Replaces the snapshot without enumerating its rows. Only the section declaration
     /// and any preserved selection or marks are checked. Selection survives by valid id.
     pub fn set_source(&mut self, source: Rc<dyn TreeSource>, cx: &mut Context<Self>) {
-        if source.has_sections() {
+        if source.has_variable_row_heights() {
             let state = self.sections.get_or_insert_with(|| {
                 let state = gpui::ListState::new(0, gpui::ListAlignment::Top, px(0.));
                 self.scrollbar = Scrollbar::new(ScrollAxis::Vertical, state.clone());
@@ -556,7 +589,7 @@ impl Tree {
             });
             if state.item_count() != source.len() {
                 let anchor = state.logical_scroll_top();
-                state.reset_with_uniform_height(source.len(), self.row_height);
+                state.reset_with_uniform_height(source.len(), px(self.metrics.tree_row_height()));
                 state.scroll_to(anchor);
             }
         } else if self.sections.take().is_some() {
@@ -829,7 +862,16 @@ impl Tree {
             } else {
                 TreeRowStyle::default()
             };
-            let section = row_style.section;
+            let label_style = if sound {
+                source.row_label_style(index)
+            } else {
+                TreeLabelStyle::Default
+            };
+            let description = matches!(label_style, TreeLabelStyle::Description);
+            let section = row_style.section && !description;
+            let heading = section && matches!(label_style, TreeLabelStyle::Default);
+            let reserve_icon = sound && source.reserve_icon_space(index);
+            let icon_after_name = (section || description) && !reserve_icon;
             let full_label = if sound {
                 source.row_tooltip(index)
             } else {
@@ -845,12 +887,22 @@ impl Tree {
                 _ => None,
             };
             let trailing = section
+                || description
                 || matches!(
                     row_style.detail,
                     TreeDetailStyle::Count
+                        | TreeDetailStyle::Trailing
                         | TreeDetailStyle::Accent
                         | TreeDetailStyle::Status { .. }
                 );
+            let mut row_height = if section {
+                metrics.rem_pixels(1.85)
+            } else {
+                metrics.tree_row_height()
+            };
+            if matches!(label_style, TreeLabelStyle::Code(_)) {
+                row_height = row_height.max(metrics.content_font_size());
+            }
             let is_selected = selected == Some(index);
             let is_marked = marks
                 .as_ref()
@@ -897,11 +949,7 @@ impl Tree {
                 .id(index)
                 .relative()
                 .w_full()
-                .h(px(if section {
-                    metrics.rem_pixels(1.85)
-                } else {
-                    metrics.tree_row_height()
-                }))
+                .h(px(row_height))
                 .overflow_hidden()
                 .flex()
                 .items_center()
@@ -932,12 +980,16 @@ impl Tree {
                 }))
                 .child(chevron);
             if let Some(row) = &row {
-                if !section && let Some(icon) = row.icon {
-                    element = element.child(div().flex().flex_shrink_0().child(icon.draw(
-                        theme,
-                        icon_color.unwrap_or(Token::Icon),
-                        metrics,
-                    )));
+                if reserve_icon || (!icon_after_name && row.icon.is_some()) {
+                    element = element.child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .size(px(metrics.icon_size()))
+                            .children(row.icon.map(|icon| {
+                                icon.draw(theme, icon_color.unwrap_or(Token::Icon), metrics)
+                            })),
+                    );
                 }
                 if let (Some(width), Some(detail)) = (leading, &row.detail) {
                     let mut label = TruncatedLabel::new(
@@ -964,17 +1016,24 @@ impl Tree {
                 // the label is laid out first, up to its share of the row (FR-UXA-22).
                 let label = TruncatedLabel::new(
                     ("tree-label", index),
-                    if section {
+                    if heading {
                         SharedString::from(row.label.to_uppercase())
                     } else {
                         row.label.clone()
                     },
                     self.appearance.clone(),
                 );
-                let label = if section { label.heading() } else { label };
+                let label = match label_style {
+                    TreeLabelStyle::Code(spans) => label.syntax(spans),
+                    TreeLabelStyle::Description => label.secondary().color(Token::TextMuted),
+                    TreeLabelStyle::Muted => label.color(Token::TextMuted),
+                    TreeLabelStyle::MutedPrefix { bytes } => label.muted_prefix(bytes),
+                    TreeLabelStyle::Default if heading => label.heading(),
+                    TreeLabelStyle::Default => label,
+                };
                 let label = match full_label.clone() {
                     Some(words) => label.with_tooltip(words),
-                    None if section => label.with_tooltip(row.label.clone()),
+                    None if heading => label.with_tooltip(row.label.clone()),
                     None => label,
                 };
                 let place = div()
@@ -982,22 +1041,23 @@ impl Tree {
                     .min_w_0()
                     .flex()
                     .overflow_hidden();
-                element = element.child(
-                    if section || (row.detail.is_some() && !trailing && leading.is_none()) {
-                        place
-                            .flex_shrink_0()
-                            .max_w(relative(LABEL_SHARE))
-                            .child(label)
-                    } else {
-                        place.flex_1().child(label)
-                    },
-                );
-                if section {
-                    if let Some(icon) = row.icon {
+                element = element.child(if description {
+                    place.flex_shrink(1.).child(label)
+                } else if section || (row.detail.is_some() && !trailing && leading.is_none()) {
+                    place
+                        .flex_shrink_0()
+                        .max_w(relative(LABEL_SHARE))
+                        .child(label)
+                } else {
+                    place.flex_1().child(label)
+                });
+                if section || description {
+                    if icon_after_name && let Some(icon) = row.icon {
                         let appearance = self.appearance.clone();
                         element = element.child(
                             div()
                                 .id(("tree-section-icon", index))
+                                .debug_selector(move || format!("tree-section-icon-{index}"))
                                 .flex_shrink_0()
                                 .child(
                                     icon.draw(
@@ -1261,6 +1321,9 @@ impl Render for Tree {
         root
     }
 }
+
+#[cfg(test)]
+mod handoff_tests;
 
 #[cfg(test)]
 mod presentation_tests {

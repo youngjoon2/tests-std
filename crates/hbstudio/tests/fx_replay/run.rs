@@ -110,7 +110,7 @@ async fn a_run_started_during_a_replay_takes_the_position_and_the_keys(cx: &mut 
     editor::focus_view(&mut h, doc);
     press(&mut h, "f10");
     assert_eq!(place(&h), Some(("boot.hbt".into(), 6)));
-    assert_eq!(source_mark(&h, doc), (Some(6), Some("계획 · 줄 6".into())));
+    assert_eq!(source_mark(&h, doc), (Some(6), Some("계획 · 6줄".into())));
     let (runs, station) = h.read(|a, _| {
         (
             a.models().runs().unwrap().clone(),

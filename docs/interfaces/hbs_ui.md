@@ -90,7 +90,7 @@ TGL-SOFT: 조금 둥근 토글 스위치」). 목록·트리·표의 이름은 U
 
 `UiStyle::panel_inset()`은 빈 안내나 필터만 기본 8 DIP씩 감싼다. 트리의 첫 구역은 패널 머리의 아래 선을 함께 쓰고, 보통 행의 이름과 메모 사이는 기본 11 DIP다. `TableHeaderStyle::Data` 표의 머리와 몸에는 같은 열 구분선이 이어지며 `with_right_aligned_header(0)`은 머리 글의 오른쪽 끝을 첫 수치 열과 맞춘다.
 
-`UiStyle::panel_line()`은 패널 본문 줄의 좌우 10 DIP 여백을 제공한다. `section_row`의 이름 열은 기본 130 DIP이며 `section_row_with_label_width(label, value, px(width))`에서 CSV 상세 90 DIP, 슬롯 상세 64 DIP 같은 폭을 고를 수 있다. 두 방식 모두 좁은 창에서는 가용 폭의 45% 이내로 줄인다. 한편, `code_box`는 내용 글꼴과 1.4배 줄 높이를 쓴다. `TreeSource::row_style`의 `section`은 위아래 구분선, 대문자 보조 머리와 그 뒤 아이콘, 오른쪽 개수를 그린다. `TreeDetailStyle::Count`와 `Accent`는 부가 값을 오른쪽에 놓고 `Accent`에는 강조색을 쓴다. `TreeDetailStyle::Status { icon, tone }`은 오른쪽에 상태 아이콘과 한 줄 판정 칩을 놓고, 좁아지면 글을 줄여도 툴팁에 원문을 보존한다. `row_tooltip`은 줄 원문을, `row_icon_color`는 아이콘의 의미에 맞는 토큰을 받는다. 기본 구현은 일반 행이다. `ComboBox`의 오른쪽 펼침 꺾쇠를 누르면 목록이 열리거나 닫히며 입력 칸은 꺾쇠 전에서 끝난다.
+`UiStyle::panel_line()`은 패널 본문 줄의 좌우 10 DIP 여백을 제공한다. `section_row`의 이름 열은 기본 130 DIP이며 `section_row_with_label_width(label, value, px(width))`에서 CSV 상세 90 DIP, 슬롯 상세 64 DIP 같은 폭을 고를 수 있다. 두 방식 모두 좁은 창에서는 가용 폭의 45% 이내로 줄인다. 한편, `code_box`는 내용 글꼴과 1.4배 줄 높이를 쓴다. `TreeSource::row_style`의 `section`은 기본 이름 스타일에서 구역 띠, 대문자 보조 머리와 그 뒤 아이콘, 오른쪽 개수를 그린다. 설명 행과 아이콘 열의 표시 방식은 46.18에 있다. `TreeDetailStyle::Count`와 `Accent`는 부가 값을 오른쪽에 놓고 `Accent`에는 강조색을 쓴다. `TreeDetailStyle::Status { icon, tone }`은 오른쪽에 상태 아이콘과 한 줄 판정 칩을 놓고, 좁아지면 글을 줄여도 툴팁에 원문을 보존한다. `row_tooltip`은 줄 원문을, `row_icon_color`는 아이콘의 의미에 맞는 토큰을 받는다. 기본 구현은 일반 행이다. `ComboBox`의 오른쪽 펼침 꺾쇠를 누르면 목록이 열리거나 닫히며 입력 칸은 꺾쇠 전에서 끝난다.
 
 `metrics::FONT_FAMILY`는 IBM Plex Sans KR이고, `metrics::CODE_FONT_FAMILY`는 D2Coding이다. `install_fonts`가 앱에 등록하는 세 파일과 배포판·라이선스는 [키트 고지](../../crates/hbs_ui/NOTICE.md)에 있다.
 
@@ -98,7 +98,7 @@ TGL-SOFT: 조금 둥근 토글 스위치」). 목록·트리·표의 이름은 U
 
 `TreeDetailStyle::Leading { width_at_14 }`는 행의 보조 글을 아이콘 뒤, 본문 앞에 고정 폭 열로 놓는다. 폭은 UI 14의 DIP로 주며 확대 비율을 따른다. 보조 글은 흐린 보조 단계, 이름은 남은 폭의 본문 단계다. 양쪽 모두 긴 글의 끝을 줄이고 원천이 준 `row_tooltip`이 있으면 그 전문을 보인다. 행 수와 가상화 방식은 그대로다.
 
-`TreeSource::visual_depth(index, depth)`는 행의 들여쓰기만 바꾼다. 기본값은 원래 깊이이며, 구역 머리 아래 첫 파일을 왼쪽에 맞추는 소스는 `depth.saturating_sub(1)`을 돌려준다. 행 검증, 부모 키 탐색, 복사와 프레임의 깊이는 원래 트리 자료를 따른다. 구역 머리는 1.85rem, 일반 행은 1.6rem이며, 둘째 구역부터 머리 앞에 UI 14 기준 6 DIP를 둔다. 첫 행의 `row_style(0).section`을 선언한 트리는 구역 높이를 가상화하는 `gpui::list`를 쓴다. 처음에 일반 행이 있는 구역 트리는 `TreeSource::has_sections()`를 선언한다. 일반 트리는 `uniform_list`를 쓴다.
+`TreeSource::visual_depth(index, depth)`는 행의 들여쓰기만 바꾼다. 기본값은 원래 깊이이며, 구역 머리 아래 첫 파일을 왼쪽에 맞추는 소스는 `depth.saturating_sub(1)`을 돌려준다. 행 검증, 부모 키 탐색, 복사와 프레임의 깊이는 원래 트리 자료를 따른다. 구역 띠는 1.85rem, 일반 행과 `Description` 행은 1.6rem이며, 첫 행 뒤의 구역 띠 앞에는 UI 14 기준 6 DIP를 둔다. 첫 행의 `row_style(0).section`을 선언한 트리는 구역 높이를 가상화하는 `gpui::list`를 쓴다. 처음에 일반 행이 있는 구역 트리는 `TreeSource::has_sections()`를 선언한다. 일반 트리는 `uniform_list`를 쓴다.
 
 ## 토큰 목록과 요소 대응
 
@@ -1860,10 +1860,14 @@ impl Table {
 ```rust
 pub struct TreeRow { pub id: SharedString, pub depth: u16, pub label: SharedString, pub detail: Option<SharedString>,
     pub icon: Option<Icon>, pub expanded: Option<bool> }                        // expanded: None = 잎
+pub enum TreeLabelStyle { Default, Code(Arc<[editor::TokenSpan]>), Description, Muted, MutedPrefix { bytes: usize } }
 pub trait TreeSource {                                                          // 주인이 구현한다
     fn len(&self) -> usize;                                                     // 보이는 행의 수
     fn is_empty(&self) -> bool { self.len() == 0 }                              // 주어진 함수
     fn row(&self, index: usize) -> Option<TreeRow>;                             // 끝 너머는 None
+    fn row_label_style(&self, _index: usize) -> TreeLabelStyle { TreeLabelStyle::Default }
+    fn reserve_icon_space(&self, _index: usize) -> bool { false }
+    fn row_tooltip(&self, _index: usize) -> Option<SharedString> { None }
     fn position(&self, id: &str) -> Option<usize>;                              // 그 식별의 행
     fn parent(&self, index: usize) -> Option<usize>;                            // 한 단계 얕은 가장 가까운 앞 행. 깊이 0은 None
     fn toggle(&self, _index: usize) -> Option<bool> { None }                    // 주어진 함수. 행의 토글(꾸러미 AIC-TGL, 아래)
@@ -1889,6 +1893,18 @@ impl Tree {
   상태도 갖지 않는다. 원천은 바뀌지 않는 값이다: 트리에 준 뒤로 살아 있는 동안 같은 답을 준다.
   행을 바꾸려면 새 원천을 `set_source`로 준다. 트리는 그리는 동안과 키와 누르기를 다루는 동안 전경에서
   원천에 묻는다.
+
+**이름, 보조 열과 아이콘 자리**
+
+| 뷰에서 그릴 행 | 원천이 주는 값 |
+|---|---|
+| 보통 이름과 결과의 근거 행 | `row_label_style(index)`의 기본값은 `Default`다. `Muted`는 이름 전체를 본문 크기의 흐린 글로 그린다. 결과 근거의 앞말과 실제 값을 한 행에 그릴 때는 `MutedPrefix { bytes }`를 쓴다. `bytes`는 현 언어의 이름에서 흐린 앞말이 끝나는 UTF-8 바이트 경계다. 뒤따르는 실제 값은 본문색으로 이어진다. |
+| 단계 Rows의 명령 요약과 줄 위치 | 이름에 `Code(spans)`를 주면 내용 글꼴과 내용 글자 크기로 그린다. 뷰가 준비한 `Arc<[editor::TokenSpan]>`의 각 범위는 해당 `TreeRow.label` 안에 차례대로 놓인 겹치지 않는 UTF-8 바이트 범위이며, 토큰 종류가 구문 색을 정한다. `row.detail`에 현 언어의 줄 위치를 주고 `row_style(index).detail`에 `TreeDetailStyle::Trailing`을 주면 줄 위치가 오른쪽의 흐린 보조 열에 놓인다. |
+| 역할·시뮬레이션 모델의 설명, 벤치 장치 목록의 출처 | `Description`은 뷰가 준 대소문자를 유지하고 작은 흐린 글로 그린다. `section: true`인 설명도 일반 행 높이를 쓰고 구역 띠와 6 DIP 위 여백을 생략한다. 탐색기는 제목과 설명을 현 언어의 한 문자열로 준다. 벤치 출처는 구역 행에 `icon: Some(Icon::Info)`와 `row_tooltip(index)`을 주어 이름 뒤 정보 아이콘에서 출처 전문을 읽게 한다. |
+| Problems의 진단 층 | 구역 행과 일반 행 모두 `reserve_icon_space(index)`에 `true`를 주면 이름 앞에 아이콘 자리를 둔다. `row.icon`이 있으면 그 자리에 표시하고 없으면 빈칸으로 두어 같은 깊이에서 이름의 시작점이 맞는다. |
+
+내용 글꼴이 일반 행 높이를 넘으면 코드 행은 그 크기에 맞춰 높아진다. 모두 코드인 목록은 일정 높이 목록을 쓴다. 구역 없이 코드 행과 일반 행을 섞는 원천은 `has_variable_row_heights()`에서 `true`를 돌려주어 서로 다른 행 높이로 가상화한다. 기본값은 `has_sections()`와 같다.
+
 - **원천에 묻는 것.** 트리는 그리는 행과, 키나 누르기가 닿는 행만 묻는다.
   - 그리기: 한 프레임에 만드는 행마다 `row`, `position`, `parent`를 한 번씩 묻고, 만드는 범위마다 그
     범위 첫 행의 앞 행을 `row`와 `parent`로 한 번 더 묻는다(첫 행의 깊이와 부모를 보려고). 앞 행보다
@@ -1899,8 +1915,8 @@ impl Tree {
     않는다.
   - `set_source`: 선택이 있으면 그 식별의 `position`과, 그 행과 앞 행과 그 부모. 구역 유무는 `has_sections`로 묻고 기본 구현은 빈 목록을 제외하고 첫 행의 스타일만 묻는다. 선택이 없으면 행 내용은 아무
     것도 묻지 않는다. 행을 검사하지도 옮겨 담지도 않는다.
-- **행.** 가상 행이고 보이는 행만 만든다. 일반 행의 높이는 1.6rem, 구역 머리는 1.85rem이며 일반 행의
-  좌우 여백은 `padding`과 `space`다. 첫 구역을 제외한 머리 앞에는 UI 14 기준 6 DIP 빈 곳을 둔다. 깊이마다 1rem 들여
+- **행.** 가상 행이고 보이는 행만 만든다. 일반 행과 설명 행의 높이는 1.6rem, 구역 띠는 1.85rem이며 일반 행의
+  좌우 여백은 `padding`과 `space`다. 첫 행 뒤의 구역 띠 앞에는 UI 14 기준 6 DIP 빈 곳을 둔다. 깊이마다 1rem 들여
   쓴다. 펼칠 수 있는 행에는 모양으로 상태를 보이는 갈매기 표시가 있다.
 - **검사: 언제, 어디서.** 트리는 묻는 행을 **물을 때마다** 검사한다: 그릴 때 그 프레임에 만드는 행,
   키나 누르기가 닿는 행, `select`와 `set_source`가 찾는 행. 원천 전체를 미리 검사하지 않는다(그러면

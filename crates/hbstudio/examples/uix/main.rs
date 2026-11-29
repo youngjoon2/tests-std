@@ -53,8 +53,11 @@ impl Capture {
             return Err("Unknown language or theme".into());
         }
         let scene = Scene::parse(scene)?;
-        if zoom != 0 && (theme != "dark" || !matches!(scene, Scene::Author | Scene::Bench)) {
-            return Err("Zoom captures use One Dark in source or Bench".into());
+        if !scene.zooms(lang, theme).contains(&zoom) {
+            return Err(format!(
+                "No {} capture at {lang}, {theme}, zoom {zoom:+}",
+                scene.name()
+            ));
         }
         let target = std::env::current_dir()
             .map_err(|e| e.to_string())?
@@ -77,12 +80,7 @@ impl Capture {
         {
             return Err("Missing capture.ps1 fixture copies".into());
         }
-        let suffix = if zoom == 0 {
-            String::new()
-        } else {
-            format!("-zoom{zoom:+}")
-        };
-        let name = format!("{}-{lang}-{theme}{suffix}", scene.name());
+        let name = scene.capture_name(lang, theme, zoom);
         let state = batch.join(&name);
         // Never reuse persisted settings, recent folders or a ledger from a previous scene.
         fs::create_dir(&state).map_err(|e| format!("Create fresh scene: {e}"))?;
@@ -308,6 +306,23 @@ impl Capture {
             let size = gpui::size(gpui::px(820.), gpui::px(520.));
             #[cfg(windows)]
             placement::size_and_place(window, size, cx)?;
+            wait_for("settings window at its capture size and zoom", cx, |cx| {
+                let viewport = window
+                    .update(cx, |_, window, cx| {
+                        window.draw(cx).clear(cx);
+                        window.viewport_size()
+                    })
+                    .ok()?;
+                let view = app.read(cx).settings_view()?;
+                let frame = view.read(cx).frame(cx);
+                let metrics = frame.metrics?;
+                (viewport == size
+                    && !frame.items.is_empty()
+                    && metrics.rem_pixels(1.) == (14 + self.zoom) as f32
+                    && metrics.content_font_size() == (15 + self.zoom) as f32)
+                    .then_some(())
+            })
+            .await?;
             size
         } else {
             gpui::size(gpui::px(1400.), gpui::px(860.))
@@ -492,6 +507,20 @@ fn main() -> std::process::ExitCode {
     if args.as_slice() == ["--list"] {
         for scene in Scene::ALL {
             println!("{}", scene.name());
+        }
+        return std::process::ExitCode::SUCCESS;
+    }
+    if args.as_slice() == ["--list-variants"] {
+        println!("Scene,Language,Theme,Zoom,File");
+        for scene in Scene::ALL {
+            for lang in ["en", "ko"] {
+                for theme in ["dark", "light"] {
+                    for &zoom in scene.zooms(lang, theme) {
+                        let name = scene.capture_name(lang, theme, zoom);
+                        println!("{},{lang},{theme},{zoom},{name}.png", scene.name());
+                    }
+                }
+            }
         }
         return std::process::ExitCode::SUCCESS;
     }

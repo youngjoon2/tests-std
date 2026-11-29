@@ -1281,12 +1281,23 @@ mod tooltip_tests {
             assert!(tabs[3].close_mark.is_some());
             assert!(tabs[1].bounds.size.width < tabs[3].bounds.size.width);
             assert!(tabs[3].bounds.right() <= px(720.));
-            for label in labels {
-                assert!(
-                    text.iter()
-                        .any(|record| record.source == label && record.painted == label),
-                    "{label}: {text:?}"
-                );
+            for (index, label) in labels.iter().enumerate() {
+                let painted = text
+                    .iter()
+                    .find(|r| r.source == *label && r.painted == *label)
+                    .expect("studio tab title in full");
+                if index < 3 {
+                    let selector = Box::leak(format!("tab:{label}").into_boxed_str());
+                    let tab = cx.debug_bounds(selector).expect("whole tab");
+                    assert!(
+                        (painted.bounds.left() - tab.left() - px(12.)).abs() < px(1.),
+                        "{label} left inset"
+                    );
+                    assert!(
+                        (tab.right() - painted.bounds.right() - px(10.)).abs() < px(1.),
+                        "{label} right inset"
+                    );
+                }
             }
         }
     }

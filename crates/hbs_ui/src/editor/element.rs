@@ -16,7 +16,7 @@ use super::{
     EditorRowFrame, FIND_CASE_TOOLTIP, FIND_CLOSE_TOOLTIP, FIND_NEXT_TOOLTIP, FIND_NO_MATCH,
     FIND_PREVIOUS_TOOLTIP, FIND_SEARCHING, FIND_UNAVAILABLE_NO_MATCH, FIND_UNAVAILABLE_NO_QUERY,
     FIND_UNAVAILABLE_SEARCHING, FindStatus, REPLACE_ALL_BUTTON, REPLACE_BUTTON, Reveal,
-    decorations, find_count_text, layout::RowLayout, menu_view, strip, text,
+    find_count_text, layout::RowLayout, menu_view, strip, text,
 };
 use crate::debug_display::GutterMark;
 use crate::{
@@ -258,7 +258,7 @@ impl DocumentEditor {
             .tokens
             .iter()
             .flat_map(|span| {
-                let token = decorations::kind_token(span.value);
+                let token = span.value.theme_token();
                 span.pieces.iter().map(move |piece| (piece.clone(), token))
             })
             .filter(|(piece, _)| piece.start < painted.end && piece.end > painted.start)

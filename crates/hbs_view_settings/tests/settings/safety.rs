@@ -57,3 +57,44 @@ fn the_safety_button_is_drawn_by_the_status_bars_condition_and_asks(cx: &mut Tes
     assert!(drawn(&mut h, WORDS) && drawn(&mut h, SAFE));
     h.finish();
 }
+
+/// The footer's actual value has the same secondary type role as its caption on both sides
+/// of a language change. A body-size StatusLabel would make the shaped value wider.
+#[gpui::test]
+fn the_footer_paints_the_bench_state_at_secondary_size(cx: &mut TestAppContext) {
+    let mut h = SettingsHarness::new(cx, None);
+    for (language, text, base) in [
+        (hbs_ui::UiLanguage::English, "Disconnected", 14),
+        (hbs_ui::UiLanguage::Korean, "연결 안 됨", 18),
+    ] {
+        let appearance = h.appearance.clone();
+        h.update(|view, _, cx| {
+            appearance.update(cx, |look, cx| look.set_language(language, cx));
+            view.set_bench_status(Some(text.into()), cx);
+        });
+        h.fonts(base, 14);
+        h.draw();
+        let selector = Box::leak(hbs_ui::text_selector(text).into_boxed_str());
+        let drawn = h.cx.debug_bounds(selector).expect("visible bench state");
+        let size = gpui::px(h.style().metrics.secondary_size());
+        let expected = h.cx.update(|w, _| {
+            w.text_system()
+                .shape_line(
+                    text.into(),
+                    size,
+                    &[gpui::TextRun {
+                        len: text.len(),
+                        font: gpui::font(hbs_ui::metrics::FONT_FAMILY),
+                        ..Default::default()
+                    }],
+                    None,
+                )
+                .width()
+        });
+        assert!(
+            (drawn.size.width - expected).abs() <= gpui::px(1.),
+            "{language:?}: drawn {drawn:?}, expected {expected:?}"
+        );
+    }
+    h.finish();
+}

@@ -17,35 +17,16 @@ try {
     .\tools\cargo.ps1 build --locked --offline --all-features -p hbstudio -p hbs_cli -p hbs_simhost --example uix_scenes --bin hbs --bin hbs-sim
     if ($LASTEXITCODE -ne 0) { throw "Scene build failed ($LASTEXITCODE)" }
     $exe = Join-Path $root 'target\debug\examples\uix_scenes.exe'
-    $all = @(& $exe --list)
-    if ($LASTEXITCODE -ne 0 -or $all.Count -eq 0) { throw 'Cannot list scenes' }
+    $matrix = @(& $exe --list-variants)
+    if ($LASTEXITCODE -ne 0 -or $matrix.Count -lt 2) { throw 'Cannot list scene variants' }
+    $variants = @($matrix | ConvertFrom-Csv)
+    $all = @($variants.Scene | Select-Object -Unique)
     if (-not $Scene) { $Scene = $all }
     foreach ($name in $Scene) {
         if ($all -cnotcontains $name) { throw "Unknown scene: $name" }
     }
-    $variants = @(foreach ($name in $all) {
-        foreach ($lang in @('en','ko')) {
-            foreach ($mode in @('dark','light')) {
-                $levels = @(0)
-                if ($mode -eq 'dark' -and $name -in @('uc04-source','uc09-bench')) { $levels = @(0,4,-2) }
-                foreach ($level in $levels) {
-                    $suffix = ''
-                    $caption = ''
-                    if ($level -ne 0) {
-                        $signed = if ($level -gt 0) { "+$level" } else { "$level" }
-                        $suffix = "-zoom$signed"
-                        $caption = " &middot; Zoom $signed (UI $(14 + $level), content $(15 + $level))"
-                    }
-                    [pscustomobject]@{
-                        Scene=$name; Language=$lang; Theme=$mode; Zoom=$level
-                        File="$name-$lang-$mode$suffix.png"; Caption=$caption
-                    }
-                }
-            }
-        }
-    })
     $selected = @($variants | Where-Object {
-        $_.Scene -in $Scene -and $_.Language -in $Language -and $_.Theme -in $Theme -and $_.Zoom -in $Zoom
+        $_.Scene -in $Scene -and $_.Language -in $Language -and $_.Theme -in $Theme -and [int]$_.Zoom -in $Zoom
     })
     if ($selected.Count -eq 0) { throw 'No shots match the requested scene, language, theme and zoom.' }
     # New state on every invocation. Never clear a project or a prior capture session.
@@ -151,7 +132,12 @@ try {
             "<section><h2>$name</h2><main>"
             foreach ($shot in $available) {
                 $file = $shot.File
-                $label = "$($shot.Language) &middot; One $($shot.Theme)$($shot.Caption)"
+                $label = "$($shot.Language) &middot; One $($shot.Theme)"
+                $level = [int]$shot.Zoom
+                if ($level -ne 0) {
+                    $signed = if ($level -gt 0) { "+$level" } else { "$level" }
+                    $label += " &middot; Zoom $signed (UI $(14 + $level), content $(15 + $level))"
+                }
                 "<figure><a href='$file'><img loading='lazy' src='$file' alt='$name $label'></a><figcaption>$label</figcaption></figure>"
             }
             '</main></section>'

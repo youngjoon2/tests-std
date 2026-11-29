@@ -1546,7 +1546,9 @@ impl Render for SettingsView {
                 div()
                     .debug_selector(move || format!("bench-status-{label}"))
                     .children(
-                        StatusLabel::new(status.clone(), icon, tone, self.appearance.clone()).ok(),
+                        StatusLabel::new(status.clone(), icon, tone, self.appearance.clone())
+                            .ok()
+                            .map(StatusLabel::status_bar),
                     ),
             );
         } else {

@@ -308,6 +308,147 @@ fn the_editor_toolbar_reserves_space_for_scope_and_diagnostic_counts(cx: &mut Te
     );
 }
 
+/// At +4 the converter's real product-pack notice must fit before the subview buttons.
+#[gpui::test]
+fn the_zoomed_csv_toolbar_keeps_the_unverified_pack_status_in_view(cx: &mut TestAppContext) {
+    use gpui::{TextRun, font, px, size};
+
+    let platform_text = gpui_platform::current_platform(false).text_system();
+    let fonts = TestAppContext::build_with_text_system(cx.dispatcher.clone(), None, platform_text);
+    let scratch = ScratchApp::new("zoomed-csv-pack");
+    scratch.write(&scratch.settings_file(), b"language = 'en'\n");
+    let pack = scratch.product_place().join("example");
+    for (file, bytes) in [
+        (
+            "pack.toml",
+            include_bytes!("../../examples/uix/csv-pack.toml").as_slice(),
+        ),
+        (
+            "csv-map.toml",
+            include_bytes!("../../examples/uix/csv-map.toml").as_slice(),
+        ),
+        (
+            "pulse.type.toml",
+            include_bytes!("../../../../fixtures/s7/csv/pulse.type.toml").as_slice(),
+        ),
+    ] {
+        scratch.write(&pack.join(file), bytes);
+    }
+    let script = include_str!("../../../../fixtures/s7/csv/action-event.hbt");
+    scratch.write(
+        &scratch.project_path("tests/action-event.hbt"),
+        script.as_bytes(),
+    );
+    let profile = scratch.project_path("duts/ecu_a.dut.toml");
+    scratch.write(
+        &profile,
+        include_bytes!("../../../../fixtures/s2/example/duts/ecu_a.dut.toml"),
+    );
+    scratch.write(
+        &scratch.project_path("hbstudio.toml"),
+        include_bytes!("../../../../fixtures/s2/example/hbstudio.toml"),
+    );
+    let mut h = start_scenario(&fonts, &scratch, None);
+    h.update(|a, cx| {
+        a.models().context().update(cx, |v, cx| {
+            v.set(
+                Some(profile.into()),
+                None,
+                Some(hbs_workspace::Target::Simulation),
+                cx,
+            )
+        })
+    });
+    let at = script.find("test 1").unwrap();
+    let doc = open(
+        &mut h,
+        &scratch,
+        "tests/action-event.hbt",
+        NavTarget::Range {
+            range: hbs_text::ByteRange { start: at, end: at },
+            revision: None,
+        },
+    );
+    let shell = crate::scenario::shell(&h);
+    let tab = h.read(|a, _| a.tab_of(doc).unwrap());
+    let mut main = h.main_window();
+    main.cx.simulate_resize(size(px(1600.), px(860.)));
+    main.update(|w, cx| {
+        shell.update(cx, |s, cx| {
+            s.set_subview(
+                &tab,
+                &hbs_shell::SubviewId::new("hbstudio.view.test-format").unwrap(),
+                w,
+                cx,
+            )
+        })
+    })
+    .unwrap();
+    for _ in 0..4 {
+        main.key("ctrl-=");
+        h.settle();
+    }
+    let mut narrow_path = None;
+    for width in [1400., 1600.] {
+        main.cx.simulate_resize(size(px(width), px(860.)));
+        main.draw();
+        let metrics = h.read(|_, cx| shell.read(cx).frame().metrics.unwrap());
+        assert_eq!(
+            (metrics.rem_pixels(1.), metrics.content_font_size()),
+            (18., 19.)
+        );
+        let words = "Product location (unverified)";
+        assert!(
+            crate::scenario::frame(&h, doc)
+                .strip()
+                .iter()
+                .any(|item| { item.text.as_ref() == "example: Product location (unverified)" })
+        );
+        let name = main
+            .cx
+            .debug_bounds("text:example")
+            .expect("pack name in toolbar");
+        let viewport = main
+            .cx
+            .debug_bounds("shell-editor-toolbar-content")
+            .unwrap();
+        let scope = main
+            .cx
+            .debug_bounds("source-toolbar-scope")
+            .expect("current block breadcrumb");
+        assert!(
+            viewport.contains(&name.center()),
+            "pack name outside the toolbar"
+        );
+        let word_width = main.update(|w, _| {
+            w.text_system()
+                .shape_line(
+                    words.into(),
+                    px(metrics.secondary_size()),
+                    &[TextRun {
+                        len: words.len(),
+                        font: font(hbs_ui::metrics::FONT_FAMILY),
+                        ..Default::default()
+                    }],
+                    None,
+                )
+                .width
+        });
+        let end = name.right() + px(metrics.space()) + word_width;
+        assert!(
+            end <= viewport.right() + px(1.),
+            "{width}: pack text ends at {end:?}, viewport {viewport:?}"
+        );
+        if let Some(narrower) = narrow_path {
+            assert!(
+                narrower < scope.size.width,
+                "the breadcrumb should have more room at {width}"
+            );
+        }
+        narrow_path = Some(scope.size.width);
+    }
+}
+
 #[gpui::test]
 fn the_dut_form_shares_its_path_row_with_the_subview_choices(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("dut-form-breadcrumb");
