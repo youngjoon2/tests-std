@@ -54,3 +54,7 @@ UIX 지시의 같은 절과 같다. 이 꾸러미의 worktree는 `D:\hbstudio-wt
 - 진행 기록: `D:\hbstudio-wt\coord\packages\UIX-B\status.md`(단계, 커밋, 한 것, 「막힘」, 다음).
 - 끝 보고: `D:\hbstudio-wt\coord\packages\UIX-B\report.md`(`AGENTS.md` 8절의 꼴, 「문서 몫」 절을 더한다). 마지막 줄 `REPORT UIX-B <커밋> gate=PASS|FAIL`.
 - 커밋 메시지는 영어로, 핵심 내용만 쓰고 귀속 줄(Co-Authored-By 같은 것)을 넣지 않는다(소유자 지침 2026-11-29).
+
+## 추가 1 (설정의 파일, 주도 세션)
+
+UIX가 설정 12를 넣으며 `crates/hbs_workspace/src/fixtures/settings.rs`, `crates/hbs_workspace/tests/surface/contract27/settings.rs`를 고친다. 이 둘은 고치지 않는다. `crates/hbs_workspace/src/lib.rs`와 `crates/hbs_workspace/tests/fixture/contract27.rs`는 두 꾸러미가 함께 쓰는 파일이다. 고칠 때는 필요한 줄만 고치고(모듈 선언이나 다시 내보내기 한 줄 같은 것), 파일 전체의 정리나 차례 바꾸기는 하지 않는다. `docs/interfaces/hbs_workspace.md`의 설정 절도 UIX가 고친다.

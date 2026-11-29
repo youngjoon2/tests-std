@@ -45,3 +45,7 @@ path README.md
 path README.ko.md
 path docs/README.md
 path docs/README.ko.md
+path crates/hbs_workspace/src/fixtures/settings.rs
+path crates/hbs_workspace/tests/surface/contract27/settings.rs
+path crates/hbs_workspace/tests/fixture/contract27.rs
+path crates/hbs_workspace/src/lib.rs

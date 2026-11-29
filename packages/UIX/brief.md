@@ -115,3 +115,8 @@ ADR 0051 결정 3과 `AGENTS.md` 4절의 예외다. 이 꾸러미에서 허락�
 5. **문서 단계(Doc)는 마지막에.** 코드 단계를 다 끝내면 커밋하고 `status.md`에 「Doc 기다림」을 적고 턴을 끝낸다. 주도 세션이 UIX-B의 끝 커밋을 이 가지에 합친 뒤 알린다. 그때 UIX-B 보고의 「문서 몫」과 함께 공통 문서를 고친다.
 
 - 범위의 base를 V 커밋 `3ebc42f`로 옮겼다(주도 세션). 경계(추가 2)에 맞춰 범위에서 UIX-B의 뷰 크레이트를 뺐고, `hbs_workspace`는 설정 파일과 설정 시험만 남겼다. V 단계가 고친 `hbs_view_explorer/src/view.rs`는 그 base 아래에 있다.
+
+## 추가 3 (설정 12의 범위, 주도 세션)
+
+- 물음(설정 12를 넣으면 범위 밖의 fixture와 계약 시험이 컴파일되지 않음)의 답: `scope.txt`에 `crates/hbs_workspace/src/fixtures/settings.rs`, `crates/hbs_workspace/tests/surface/contract27/settings.rs`, `crates/hbs_workspace/tests/fixture/contract27.rs`, `crates/hbs_workspace/src/lib.rs`를 더했다. 설정의 몫이라 이 꾸러미가 고친다. `lib.rs`와 `tests/fixture/contract27.rs`는 UIX-B도 고칠 수 있는 파일이라 설정에 필요한 줄만 고친다.
+- 설정 표와 대조하는 시험의 문서는 Doc 단계로 미루지 않는다. `docs/architecture/quality-rules.md` 2장의 설정 표와 키 표, `docs/interfaces/hbs_workspace.md`의 설정 절을 코드와 같은 커밋에서 고쳐 시험이 그 자리에서 통과하게 한다(둘 다 범위 안이다).

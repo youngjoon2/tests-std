@@ -28,3 +28,7 @@
 ## 다음 단계
 
 **V 끝. 추가 1 기다림 → 도착 확인.** V 검증 중 `brief.md`에 「추가 1 (확정 견본)」과 견본 두 파일이 도착했다. 소유자의 V 종료 지시에 따라 이번 턴은 여기서 마친다. 다음 단계는 추가 1에 따른 K다.
+
+## 진행 중 발견한 범위 의존성
+
+- 막힘(설정 단계). 설정 12를 추가하려면 현재 범위 밖의 `crates/hbs_workspace/src/fixtures/settings.rs`에 있는 길이 10의 스냅샷, `tests/surface/contract27/settings.rs`의 키·기본값과 문서 대조, `tests/fixture/contract27.rs`의 전체 키 목록 및 `tests/fixture/contract27a2.rs`의 값별 직렬화, `src/lib.rs`의 설정 타입 공개 목록을 함께 갱신해야 한다(모두 hbs_workspace 기준). 주도 세션에 해당 경로의 범위 반영을 요청한다. K·T·D·환영은 독립적으로 진행한다. 설정 표와 문서 대조의 끝 검증은 Doc 단계와 맞물린다.
