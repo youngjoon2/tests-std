@@ -386,6 +386,34 @@ fn banner(
     }
 }
 
+/// Identical stored values already have the effective default. Invalid raw values
+/// remain resettable so their owner can remove them.
+pub(crate) fn equals_default(key: SettingKey, state: &SettingState) -> bool {
+    match (key, state) {
+        (_, SettingState::Unset) => true,
+        (SettingKey::Language, SettingState::Set(SettingValue::Language(value))) => {
+            *value == hbs_workspace::Language::default()
+        }
+        (SettingKey::ThemeMode, SettingState::Set(SettingValue::Mode(value))) => {
+            *value == THEME_MODE_DEFAULT
+        }
+        (SettingKey::ButtonDepth, SettingState::Set(SettingValue::Depth(value))) => {
+            *value == ButtonDepthSetting::default()
+        }
+        (SettingKey::UiFontSize, SettingState::Set(SettingValue::Px(value))) => {
+            *value == UI_FONT_DEFAULT
+        }
+        (SettingKey::ContentFontSize, SettingState::Set(SettingValue::Px(value))) => {
+            *value == CONTENT_FONT_DEFAULT
+        }
+        (
+            SettingKey::AgentOperationsWithoutApproval,
+            SettingState::Set(SettingValue::Flag(false)),
+        ) => true,
+        _ => false,
+    }
+}
+
 /// The record of one item (49.5): what its field holds (`text` is the field's text now), why
 /// its control and its buttons are off, and its lines in the order of `ItemLineKind`.
 pub(crate) fn item_frame(
@@ -447,7 +475,13 @@ pub(crate) fn item_frame(
     }
     buttons.push(button(
         ItemButton::Reset,
-        matches!(value, SettingState::Unset).then_some(lang.label("Empty", EMPTY_REASON)),
+        if matches!(value, SettingState::Unset) {
+            Some(lang.label("Empty", EMPTY_REASON))
+        } else if equals_default(item.key, value) {
+            Some(lang.label("Already at default", "이미 기본값임"))
+        } else {
+            None
+        },
     ));
     let mut lines = Vec::new();
     if let SettingState::Invalid { raw, fault } = value {

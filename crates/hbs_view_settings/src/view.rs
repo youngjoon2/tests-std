@@ -104,8 +104,8 @@ const TAB_UNKNOWN: isize = TAB_RELOAD + 1;
 /// The rows the list of unknown keys shows at once: the list has this fixed height and builds
 /// only the rows it shows (49.7, PF-2) [ours].
 const UNKNOWN_ROWS_SHOWN: usize = 8;
-/// The width of the left column, in rem of the UI font [ours].
-const LEFT_COLUMN_REM: f32 = 14.;
+/// The navigation column in the confirmed settings layout, bounded on narrow screens.
+const LEFT_COLUMN_WIDTH: f32 = 220.;
 
 /// The kit's widget of an item's control.
 enum Widget {
@@ -352,6 +352,7 @@ impl SettingsView {
                 window,
                 cx,
             )
+            .with_leading_icon(Icon::Search)
         });
         let language = appearance.read(cx).snapshot().language;
         fixed(
@@ -423,13 +424,18 @@ impl SettingsView {
                         tab
                     };
                     let input = cx.new(|cx| {
-                        TextInput::new(
+                        let field = TextInput::new(
                             appearance.clone(),
                             InputTextStyle::Ui,
                             field_tab,
                             window,
                             cx,
-                        )
+                        );
+                        if item.control == SettingsControl::FontSize {
+                            field.inline_number()
+                        } else {
+                            field
+                        }
                     });
                     subscriptions.push(cx.subscribe_in(
                         &input,
@@ -1017,7 +1023,7 @@ impl SettingsView {
     fn reset(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let key = self.controls[index].item.key;
         if file_off(&self.snapshot.file).is_some()
-            || matches!(self.snapshot.values[key.index()], SettingState::Unset)
+            || crate::prepare::equals_default(key, &self.snapshot.values[key.index()])
         {
             return;
         }
@@ -1154,7 +1160,39 @@ impl SettingsView {
         let field: AnyElement = match &control.widget {
             Widget::Field {
                 combo: Some(combo), ..
-            } => combo.clone().into_any_element(),
+            } => {
+                let code = match &frame.field {
+                    FieldFrame::Text(value) => Some(value),
+                    FieldFrame::Empty { placeholder } => placeholder.as_ref(),
+                    _ => None,
+                };
+                let language = code.and_then(|word| {
+                    hbs_workspace::Language::ALL
+                        .into_iter()
+                        .find(|lang| lang.code() == word.as_ref())
+                });
+                div()
+                    .relative()
+                    .child(combo.clone())
+                    .when_some(language, |field, language| {
+                        field.child(
+                            div()
+                                .absolute()
+                                .left(px(metrics.rem_pixels(2.5)))
+                                .top_0()
+                                .h_full()
+                                .flex()
+                                .items_center()
+                                .text_size(px(metrics.body_size()))
+                                .text_color(theme.color(Token::TextMuted))
+                                .child(hbs_ui::painted_text(language_name(
+                                    language,
+                                    style.language,
+                                ))),
+                        )
+                    })
+                    .into_any_element()
+            }
             Widget::Field { combo: None, input } => input.clone().into_any_element(),
             Widget::Segments { choices, selected } => {
                 let mut group = style.segment_group().flex_wrap();
@@ -1229,15 +1267,16 @@ impl SettingsView {
         let field = div()
             .min_w_0()
             .when(control.item.control == SettingsControl::FontSize, |s| {
-                s.w(px(metrics.rem_pixels(3.)))
+                s.w(px(metrics.rem_pixels(2.)))
             })
-            .when(
-                matches!(
-                    control.item.control,
-                    SettingsControl::Language | SettingsControl::Path
-                ),
-                |s| s.flex_1().min_w(px(metrics.rem_pixels(8.))),
-            )
+            .when(control.item.control == SettingsControl::Language, |s| {
+                s.w(px(170.))
+                    .max_w_full()
+                    .debug_selector(|| "settings-language-field".into())
+            })
+            .when(control.item.control == SettingsControl::Path, |s| {
+                s.flex_1().min_w(px(metrics.rem_pixels(8.)))
+            })
             .child(field);
         let mut field = Some(field);
         let mut row = div()
@@ -1259,7 +1298,7 @@ impl SettingsView {
                     "settings-step-up",
                 ),
                 ItemButton::Reset => (
-                    style.language.label("Reset to default", SETTINGS_RESET),
+                    style.language.label("Reset", SETTINGS_RESET),
                     Some(&control.reset),
                     "settings-reset",
                 ),
@@ -1363,25 +1402,37 @@ impl Render for SettingsView {
             .flex()
             .flex_col()
             .flex_shrink_0()
-            .w(px(metrics.rem_pixels(LEFT_COLUMN_REM)))
-            .gap(px(metrics.space()))
-            .p(px(metrics.padding()))
+            .w(px(LEFT_COLUMN_WIDTH))
+            .max_w(gpui::relative(0.38))
+            .bg(theme.color(Token::PanelBackground))
+            .gap(px(4.))
+            .p(px(10.))
             .border_r(px(metrics.line()))
             .border_color(theme.color(Token::Border))
             .child(div().w_full().child(self.search.clone()));
         for (index, category) in self.prepared.categories.iter().enumerate() {
             let chosen = category.category;
             left = left.child(
-                Button::new(
+                hbs_ui::action_row(
                     ("settings-category", index),
-                    category.label.clone(),
                     &self.categories[index],
                     self.appearance.clone(),
+                    category.label.clone(),
+                    !category.chosen,
+                    cx,
+                    Self::on_press(cx, move |this, window, cx| this.choose(chosen, window, cx)),
                 )
-                .selected(category.chosen)
-                .on_activate(Self::on_press(cx, move |this, window, cx| {
-                    this.choose(chosen, window, cx)
-                })),
+                .debug_selector(move || format!("settings-category-{index}"))
+                .when(category.chosen, |row| {
+                    row.bg(style.selected_row_color())
+                        .border_color(theme.color(Token::BorderFocused))
+                        .cursor_pointer()
+                })
+                .child(
+                    div()
+                        .debug_selector(move || format!("settings-category-label-{index}"))
+                        .child(hbs_ui::painted_text(category.label.clone())),
+                ),
             );
         }
         let mut right = div()
@@ -1391,8 +1442,9 @@ impl Render for SettingsView {
             .flex_1()
             .min_w_0()
             .overflow_y_scroll()
-            .gap(px(metrics.padding()))
-            .p(px(metrics.padding()));
+            .gap(px(14.))
+            .px(px(18.))
+            .py(px(14.));
         for (category, heading) in SETTINGS_CATEGORIES {
             let mut rows = self
                 .prepared
@@ -1438,7 +1490,7 @@ impl Render for SettingsView {
                             .child(self.unknown.clone()),
                     );
         }
-        let mut root = focus_scope("settings", &self.scope, style)
+        let root = focus_scope("settings", &self.scope, style)
             .key_context(SETTINGS_CONTEXT)
             .on_action(
                 cx.listener(|this, _: &FocusSearch, window, cx| this.focus_search(window, cx)),
@@ -1447,58 +1499,74 @@ impl Render for SettingsView {
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme.color(Token::Background))
+            .bg(theme.color(Token::ElevatedSurfaceBackground))
             .text_color(theme.color(Token::Text));
+        let mut body = div().flex().flex_col().size_full().min_h_0();
         for (index, banner) in self.prepared.banners.iter().enumerate() {
-            root = root.child(self.banner_element(index, banner, style, cx));
+            body = body.child(self.banner_element(index, banner, style, cx));
         }
-        root = root.child(div().flex().flex_1().min_h_0().child(left).child(right));
-        // The safety button when the status bar draws its own (FX-SAFE3), and the bench's state
-        // words when there are any; either can be there without the other.
-        let mut bench_row = None;
+        body = body.child(div().flex().flex_1().min_h_0().child(left).child(right));
+        let heading = style
+            .language
+            .label("Settings — hbstudio", "설정 — hbstudio");
+        let bench_title = style.language.label("Bench state:", "벤치 상태:");
+        let defaults = style.language.label(
+            "Defaults: One Dark · Soft shadow · UI 14",
+            "기본값: One Dark · 은은한 그림자 · UI 14",
+        );
+        let muted = theme.color(Token::TextMuted);
+        let mut frame = hbs_ui::modal::DialogFrame::new(
+            style,
+            heading,
+            body,
+            Self::on_press(cx, |this, _, cx| this.close(cx)),
+        )
+        .standalone()
+        .status(bench_title)
+        .right(
+            hbs_ui::painted_text(defaults)
+                .text_size(px(metrics.secondary_size()))
+                .text_color(muted),
+        );
+        if let Some(status) = &self.bench_status {
+            let (icon, tone) = self.bench_style;
+            let label = status.clone();
+            frame = frame.left(
+                div()
+                    .debug_selector(move || format!("bench-status-{label}"))
+                    .children(
+                        StatusLabel::new(status.clone(), icon, tone, self.appearance.clone()).ok(),
+                    ),
+            );
+        } else {
+            frame = frame.left(
+                hbs_ui::painted_text(style.language.label("Unknown", "알 수 없음"))
+                    .text_size(px(metrics.secondary_size()))
+                    .text_color(muted),
+            );
+        }
         if self.safety_drawn {
             let weak = cx.weak_entity();
-            bench_row = Some(
-                div().flex().child(
-                    Button::new(
-                        "settings-bench-safe",
-                        style.language.label("Make safe", "안전 상태로"),
-                        &self.bench_focus,
-                        self.appearance.clone(),
-                    )
-                    .unavailable(self.safety_reason.as_ref().map(|reason| {
-                        SharedString::from(hbs_ui::ui_format!(
-                            style.language,
-                            "Unavailable ({reason})",
-                            "쓸 수 없음({reason})"
-                        ))
-                    }))
-                    .on_activate(move |_, cx| {
-                        let _ = weak.update(cx, |_, cx| cx.emit(SettingsViewEvent::MakeSafe));
-                    }),
-                ),
+            frame = frame.left(
+                Button::new(
+                    "settings-bench-safe",
+                    style.language.label("Make safe", "안전 상태로"),
+                    &self.bench_focus,
+                    self.appearance.clone(),
+                )
+                .unavailable(self.safety_reason.as_ref().map(|reason| {
+                    SharedString::from(hbs_ui::ui_format!(
+                        style.language,
+                        "Unavailable ({reason})",
+                        "쓸 수 없음({reason})"
+                    ))
+                }))
+                .on_activate(move |_, cx| {
+                    let _ = weak.update(cx, |_, cx| cx.emit(SettingsViewEvent::MakeSafe));
+                }),
             );
         }
-        if let Some(status) = &self.bench_status {
-            let (icon, tone) = &self.bench_style;
-            let label = status.clone();
-            bench_row = Some(
-                bench_row.unwrap_or_else(|| div().flex()).child(
-                    div()
-                        .debug_selector(move || format!("bench-status-{label}"))
-                        .children(
-                            hbs_ui::StatusLabel::new(
-                                status.clone(),
-                                *icon,
-                                *tone,
-                                self.appearance.clone(),
-                            )
-                            .ok(),
-                        ),
-                ),
-            );
-        }
-        root.children(bench_row)
+        root.child(frame)
     }
 }
 

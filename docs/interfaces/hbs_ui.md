@@ -3192,6 +3192,10 @@ pub fn toggle_selector(on: bool, label: &str) -> String;   // "toggle:on:{label}
 Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`이며 안전 동작은 `Shield`다. 기록·디버그 동작에는 `UpArrow`, `DownArrow`, `GoToStart`, `StepBack`, `Run`, `StepOver`, `StepForward`, `GoToEnd`, `Pause`, `Square`, `Rerun`을 쓸 수 있다. `StatusLabel`은 의미에 맞는 아이콘·낱말을 보조 크기로 그리며 긴 값은 주어진 너비 안에서 줄을 바꾼다.
 
 
+### 설정 창에 쓰는 입력과 틀
+
+`TextInput::with_leading_icon`은 입력 영역의 왼쪽에 아이콘 자리를 남긴다. `inline_number()`는 두 단추 사이의 수치를 가운데 정렬하고 포커스가 오면 테를 그린다. 숫자 직접 입력, 선택, 한글 조합과 잘못된 원문 표시는 일반 입력 칸과 같은 경로를 쓴다. `DialogFrame::standalone()`은 독립 창의 가용 공간을 채운다. 머리의 닫기와 바닥의 상태·동작은 공통 틀이 그리고, 독립 창이 Esc·Ctrl+W와 본문 스크롤을 맡는다.
+
 ## 메뉴·대화
 
 - `MenuEntry::disabled_in(english, korean)`은 두 언어의 이유를 보관한다. `label_in(language)`는 이름, `reason_in(language)`는 이유다. 메뉴와 고르기 목록은 오른쪽 보조 글 칸에 꺼진 이유를 보이고, 쓸 수 있는 행에는 그 자리에 키를 보인다. 구분선은 행 사이에 위아래 여백을 두며 키로 고르지 않는다. 포인터로 펼치면 올려둔 행, 화살표로 옮기면 활성 행을 표시한다.

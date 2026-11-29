@@ -31,7 +31,12 @@ fn all_keys(path_line: (ItemLineKind, &str)) -> Vec<ItemFrame> {
     ];
     let mut items = vec![
         language_item(text("ko"), None, None, vec![]),
-        mode_item(text("dark"), None, None, vec![]),
+        mode_item(
+            text("dark"),
+            None,
+            Some("쓸 수 없음(이미 기본값임)"),
+            vec![],
+        ),
         depth_item(text("bevel"), None, None, vec![]),
         size_item(SettingKey::UiFontSize, text("18"), None, [None; 3], vec![]),
         size_item(

@@ -69,7 +69,7 @@ fn the_fixed_strings_equal_their_hand_written_copies() {
             "기본값으로 그리는 중",
             "설정 찾기",
             "일치하는 설정 없음",
-            "-",
+            "−",
             "+",
             "가장 작은 크기",
             "가장 큰 크기",

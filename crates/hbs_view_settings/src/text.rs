@@ -50,7 +50,7 @@ pub const SETTINGS_SEARCH_PLACEHOLDER: &str = "설정 찾기";
 pub const SETTINGS_NO_MATCH: &str = "일치하는 설정 없음";
 /// The minus button of a font size [ours: the kit has a `minus` icon and no `plus` icon, so
 /// both are text buttons].
-pub const SETTINGS_STEP_DOWN: &str = "-";
+pub const SETTINGS_STEP_DOWN: &str = "−";
 /// The plus button of a font size [ours].
 pub const SETTINGS_STEP_UP: &str = "+";
 /// The reason of the minus button at the smallest size, in `쓸 수 없음(이유)` [ours].

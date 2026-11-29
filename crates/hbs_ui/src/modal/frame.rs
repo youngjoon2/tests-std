@@ -18,6 +18,7 @@ pub struct DialogFrame {
     left: Vec<AnyElement>,
     right: Vec<AnyElement>,
     cancel: Cancel,
+    standalone: bool,
 }
 
 impl DialogFrame {
@@ -35,7 +36,14 @@ impl DialogFrame {
             left: Vec::new(),
             right: Vec::new(),
             cancel: Rc::new(on_cancel),
+            standalone: false,
         }
+    }
+
+    /// A separately sized window owns its shortcuts, scrolling and body padding.
+    pub fn standalone(mut self) -> Self {
+        self.standalone = true;
+        self
     }
 
     pub fn status(mut self, text: impl Into<SharedString>) -> Self {
@@ -66,13 +74,15 @@ impl RenderOnce for DialogFrame {
             .id("dialog-frame")
             .flex()
             .flex_col()
+            .when(self.standalone, |frame| frame.size_full())
             .max_h_full()
             .min_h_0()
             .font_family(FONT_FAMILY)
             .text_size(px(metrics.body_size()))
             .text_color(theme.color(Token::Text))
             .on_key_down(move |event, window, cx| {
-                if event.keystroke.key == "escape"
+                if !self.standalone
+                    && event.keystroke.key == "escape"
                     && event.keystroke.modifiers == Modifiers::default()
                 {
                     if !event.is_held {
@@ -111,7 +121,7 @@ impl RenderOnce for DialogFrame {
                                 cx.stop_propagation();
                             })
                             .child(Icon::Close.draw(theme, Token::TextMuted, metrics))
-                            .child("Esc"),
+                            .when(!self.standalone, |dismiss| dismiss.child("Esc")),
                     ),
             )
             .child(
@@ -119,8 +129,10 @@ impl RenderOnce for DialogFrame {
                     .debug_selector(|| "dialog-body".into())
                     .min_h_0()
                     .flex_shrink(1.)
-                    .px(side)
-                    .py(px(metrics.rem_pixels(1.)))
+                    .when(self.standalone, |body| body.flex_1().flex().flex_col())
+                    .when(!self.standalone, |body| {
+                        body.px(side).py(px(metrics.rem_pixels(1.)))
+                    })
                     .child(self.body),
             )
             .child(

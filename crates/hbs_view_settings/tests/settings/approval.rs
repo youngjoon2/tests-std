@@ -82,7 +82,12 @@ fn setting_11_is_the_last_agent_item_with_its_state_and_lines(cx: &mut TestAppCo
     reread(&mut h, b"agent_operations_without_approval = false\n");
     assert_eq!(
         item(&mut h, KEY),
-        toggle_item(toggle(false), None, None, vec![])
+        toggle_item(
+            toggle(false),
+            None,
+            Some("쓸 수 없음(이미 기본값임)"),
+            vec![]
+        )
     );
     assert_eq!(drawn_toggle(&mut h), Some(false));
 

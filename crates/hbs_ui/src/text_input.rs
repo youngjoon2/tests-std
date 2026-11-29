@@ -55,6 +55,8 @@ pub struct InputFrame {
 
 pub struct TextInput {
     trailing_icon: bool,
+    leading_icon: Option<crate::icons::Icon>,
+    inline_number: bool,
     focus: FocusHandle,
     appearance: Entity<UiAppearance>,
     role: InputTextStyle,
@@ -159,6 +161,8 @@ impl TextInput {
             pending: None,
             handoff_scheduled: false,
             trailing_icon: false,
+            leading_icon: None,
+            inline_number: false,
             line: ShapedLine::default(),
             shaped_text: "".into(),
             shaped_mark: None,
@@ -176,6 +180,18 @@ impl TextInput {
         this.rebuild(window, cx);
         this
     }
+    /// An icon inside the left edge of the editable field.
+    pub fn with_leading_icon(mut self, icon: crate::icons::Icon) -> Self {
+        self.leading_icon = Some(icon);
+        self
+    }
+
+    /// An editable value between step buttons, centered and borderless at rest.
+    pub fn inline_number(mut self) -> Self {
+        self.inline_number = true;
+        self
+    }
+
     pub(crate) fn with_trailing_icon(mut self) -> Self {
         self.trailing_icon = true;
         self
@@ -451,7 +467,7 @@ impl TextInput {
         }
         let color = style.theme.color(if self.disabled {
             Token::TextDisabled
-        } else if placeholder {
+        } else if placeholder && !self.inline_number {
             Token::TextPlaceholder
         } else {
             Token::Text
@@ -717,7 +733,12 @@ impl Element for InputElement {
                     scroll = scroll.max(end - width).min(start).max(px(0.));
                 }
             }
-            let origin = point(bounds.left() - scroll, bounds.top());
+            let offset = if input.inline_number {
+                ((width - line.width()) * 0.5).max(px(0.))
+            } else {
+                px(0.)
+            };
+            let origin = point(bounds.left() + offset - scroll, bounds.top());
             let range_bounds = |range: Range<usize>| {
                 Bounds::from_corners(
                     point(origin.x + line.x_for_index(range.start), bounds.top()),
@@ -858,7 +879,8 @@ impl Render for TextInput {
                 "HbsTextInput"
             })
             .cursor(CursorStyle::IBeam)
-            .when(!self.picker_query, |field| {
+            .relative()
+            .when(!self.picker_query && !self.inline_number, |field| {
                 field
                     .border_1()
                     .border_color(style.theme.color(if self.focus.is_focused(window) {
@@ -874,7 +896,32 @@ impl Render for TextInput {
                         Token::ElementBackground
                     }))
             })
-            .px(self.font_size * 0.5)
+            .when(self.inline_number, |field| {
+                field
+                    .border_1()
+                    .border_color(style.theme.color(if self.focus.is_focused(window) {
+                        Token::BorderFocused
+                    } else {
+                        Token::BorderTransparent
+                    }))
+            })
+            .px(if self.inline_number {
+                px(1.)
+            } else {
+                self.font_size * 0.5
+            })
+            .when_some(self.leading_icon, |field, icon| {
+                field.pl(px(style.metrics.rem_pixels(1.75))).child(
+                    div()
+                        .absolute()
+                        .left(px(style.metrics.padding()))
+                        .top_0()
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .child(icon.draw(style.theme, Token::TextMuted, style.metrics)),
+                )
+            })
             .when(self.trailing_icon, |input| {
                 input.pr(px(style.metrics.rem_pixels(1.75)))
             })

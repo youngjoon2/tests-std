@@ -33,6 +33,26 @@ fn observation(session: u64, state: BenchPhase) -> BenchObservation {
     }
 }
 
+/// The standalone window reads the station even before a bench is attached.
+#[gpui::test]
+fn settings_footer_paints_the_disconnected_station_in_each_language(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("lang-settings-before-attach");
+    let mut h = AppHarness::start(cx, scratch.inputs_with_packs()).unwrap();
+    h.settle();
+    h.main_window().key("ctrl-,");
+    for ((language, _), status) in super::LANGUAGES
+        .into_iter()
+        .zip(["bench-status-Disconnected", "bench-status-연결 안 됨"])
+    {
+        set_language(&mut h, language);
+        let mut settings = h.settings_window();
+        settings.draw();
+        assert!(settings.cx.debug_bounds(status).is_some(), "{status}");
+    }
+    drop(h);
+    scratch.finish();
+}
+
 /// Catches the settings window's make-safe button drawn in Korean only, or a button that keeps
 /// the old language after a change while the window is open.
 #[gpui::test]

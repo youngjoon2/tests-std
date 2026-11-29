@@ -88,7 +88,7 @@ pub const SETTINGS_ITEMS: [SettingsItem; 11] = [
     SettingsItem {
         key: SettingKey::Language,
         english_label: "Language",
-        english_note: "Defaults to en (English).",
+        english_note: "Language of the screen text. The command line follows --lang.",
         category: SettingsCategory::Appearance,
         control: SettingsControl::Language,
         label: "화면 언어",
@@ -96,8 +96,8 @@ pub const SETTINGS_ITEMS: [SettingsItem; 11] = [
     },
     SettingsItem {
         key: SettingKey::ThemeMode,
-        english_label: "Theme mode",
-        english_note: "Choose One Dark, One Light or the system appearance. Defaults to One Dark.",
+        english_label: "Theme",
+        english_note: "One Dark, One Light, or follow the system.",
         category: SettingsCategory::Appearance,
         control: SettingsControl::Mode,
         label: "테마 모드",
@@ -106,7 +106,7 @@ pub const SETTINGS_ITEMS: [SettingsItem; 11] = [
     SettingsItem {
         key: SettingKey::ButtonDepth,
         english_label: "Button depth",
-        english_note: "How buttons and floating surfaces stand out. Defaults to Soft shadow.",
+        english_note: "How buttons and floating surfaces stand out.",
         category: SettingsCategory::Appearance,
         control: SettingsControl::Depth,
         label: "단추 입체감",
@@ -115,7 +115,7 @@ pub const SETTINGS_ITEMS: [SettingsItem; 11] = [
     SettingsItem {
         key: SettingKey::UiFontSize,
         english_label: "UI font size",
-        english_note: "Defaults to 14. Spacing scales with this size.",
+        english_note: "Integer px, 12 to 24. Spacing scales with this size.",
         category: SettingsCategory::Appearance,
         control: SettingsControl::FontSize,
         label: "UI 글꼴 크기",
@@ -124,7 +124,7 @@ pub const SETTINGS_ITEMS: [SettingsItem; 11] = [
     SettingsItem {
         key: SettingKey::ContentFontSize,
         english_label: "Content font size",
-        english_note: "Defaults to 15.",
+        english_note: "Integer px, 12 to 24.",
         category: SettingsCategory::Appearance,
         control: SettingsControl::FontSize,
         label: "내용 글꼴 크기",

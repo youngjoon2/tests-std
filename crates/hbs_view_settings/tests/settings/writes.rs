@@ -190,6 +190,76 @@ fn every_write_case_through_its_control_gives_the_bytes_of_the_case(cx: &mut Tes
     h.finish();
 }
 
+#[gpui::test]
+fn a_stored_default_disables_reset_while_a_corrupt_value_stays_repairable(cx: &mut TestAppContext) {
+    let original = b"language = 'en' # keep\ntheme_mode = 'dark'\nbutton_depth = 'soft_shadow'\nui_font_size = 14\ncontent_font_size = 0\n";
+    let mut h = SettingsHarness::new(cx, Some(original));
+    h.draw();
+    for key in [
+        SettingKey::Language,
+        SettingKey::ThemeMode,
+        SettingKey::ButtonDepth,
+        SettingKey::UiFontSize,
+    ] {
+        let row = item(&mut h, key);
+        let reset = row
+            .buttons
+            .iter()
+            .find(|b| b.button == hbs_view_settings::ItemButton::Reset)
+            .unwrap();
+        assert_eq!(reset.disabled.as_deref(), Some("쓸 수 없음(이미 기본값임)"));
+        focus_part(&mut h, key, Part::Reset);
+        h.key("enter");
+        h.draw();
+    }
+    assert_eq!(h.scratch().settings_bytes().as_deref(), Some(&original[..]));
+    let corrupt = item(&mut h, SettingKey::ContentFontSize);
+    assert!(
+        corrupt
+            .lines
+            .iter()
+            .any(|line| line.kind == ItemLineKind::Invalid)
+    );
+    assert!(corrupt.buttons.last().unwrap().disabled.is_none());
+    focus_part(&mut h, SettingKey::ContentFontSize, Part::Reset);
+    h.key("enter");
+    h.draw();
+    assert_eq!(
+        h.scratch().settings_bytes().as_deref(),
+        Some(&original[..original.len() - b"content_font_size = 0\n".len()])
+    );
+    h.finish();
+}
+
+#[gpui::test]
+fn settings_header_navigation_language_and_footer_fit_the_confirmed_window(
+    cx: &mut TestAppContext,
+) {
+    let mut h = SettingsHarness::new(cx, None);
+    h.cx.simulate_resize(gpui::size(gpui::px(820.), gpui::px(520.)));
+    h.update(|view, _, cx| view.set_bench_status(Some("연결 안 됨".into()), cx));
+    h.draw();
+    let header = h.cx.debug_bounds("dialog-header").unwrap();
+    let footer = h.cx.debug_bounds("dialog-footer").unwrap();
+    let row = h.cx.debug_bounds("settings-category-0").unwrap();
+    let name = h.cx.debug_bounds("settings-category-label-0").unwrap();
+    let language = h.cx.debug_bounds("settings-language-field").unwrap();
+    let chevron = h.cx.debug_bounds("combo-chevron").unwrap();
+    assert_eq!(language.size.width, gpui::px(170.));
+    assert!(chevron.left() > language.center().x && chevron.right() <= language.right());
+    assert!(h.cx.debug_bounds("text:영어").is_some());
+    assert!(h.cx.debug_bounds("text:설정 — hbstudio").is_some());
+    assert!(
+        h.cx.debug_bounds("text:기본값: One Dark · 은은한 그림자 · UI 14")
+            .is_some()
+    );
+    assert!(h.cx.debug_bounds("bench-status-연결 안 됨").is_some());
+    assert!(header.bottom() <= row.top() && row.bottom() < footer.top());
+    assert!(name.left() - row.left() < gpui::px(15.));
+    assert!(footer.bottom() <= gpui::px(520.) && language.left() > row.right());
+    h.finish();
+}
+
 /// Catches a write that is not shown while it runs, and `저장 중` that stays after it.
 #[gpui::test]
 fn a_write_shows_writing_until_it_ends(cx: &mut TestAppContext) {

@@ -1013,12 +1013,12 @@ impl Assembly {
         let b = &self.models.station.read(cx).snapshot().bench;
         // A recovery without a connection is said while it waits for the engine (FX-SAFE).
         let recovering = b.pending == Some(hbs_station::BenchOperation::Recover);
-        let status: Option<SharedString> =
+        let bench_state: SharedString = b
+            .status_in(crate::text::model_language(self.parts.look().language).labels())
+            .into();
+        let status =
             (b.window_close_target().is_some() || b.stale || b.selection_changed || recovering)
-                .then(|| {
-                    b.status_in(crate::text::model_language(self.parts.look().language).labels())
-                        .into()
-                });
+                .then(|| bench_state.clone());
         if self.bench.close.is_none() {
             let target = b.window_close_target();
             let reused = matches!((self.bench.close_target, target), (Some((old_generation, old_session)), Some((generation, session))) if generation != old_generation && session == old_session);
@@ -1036,7 +1036,7 @@ impl Assembly {
             shell.update(cx, |s, cx| s.set_bench_status(status.clone(), cx))
         });
         if let Some(v) = &self.settings_view {
-            v.update(cx, |v, cx| v.set_bench_status(status, cx));
+            v.update(cx, |v, cx| v.set_bench_status(Some(bench_state), cx));
         }
         // The connected bench is one input of the status bar's [안전 상태로] (FX-SAFE3).
         self.sync_settings_safety(cx);
