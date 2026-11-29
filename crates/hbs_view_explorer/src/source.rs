@@ -26,6 +26,7 @@ pub struct ExplorerSource {
 
 #[derive(Debug)]
 struct Inner {
+    has_sections: bool,
     generation: Option<u64>,
     rows: Arc<[ExplorerRow]>,
     ids: Vec<SharedString>,
@@ -88,6 +89,9 @@ impl ExplorerSource {
         ExplorerSource {
             language: Default::default(),
             inner: Arc::new(Inner {
+                has_sections: rows
+                    .iter()
+                    .any(|row| matches!(row.kind, ExplorerRowKind::Section { .. })),
                 generation,
                 rows,
                 ids,
@@ -145,6 +149,14 @@ impl TreeSource for ExplorerSource {
             icon: row.icon,
             expanded,
         })
+    }
+
+    fn visual_depth(&self, _: usize, depth: u16) -> u16 {
+        if self.inner.has_sections {
+            depth.saturating_sub(1)
+        } else {
+            depth
+        }
     }
 
     fn row_style(&self, index: usize) -> hbs_ui::tree::TreeRowStyle {

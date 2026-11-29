@@ -1547,27 +1547,24 @@ impl Render for StepsView {
                                     let mut detail = d;
                                     if let Some((number, raw)) = original {
                                         detail = detail.child(style.code_box(raw.clone())).child(
-                                            style.section_row(
+                                            style.section_row_with_label_width(
                                                 lang.label("Line", "줄"),
-                                                hbs_ui::painted_text(number.to_string()),
-                                            ),
+                                                hbs_ui::painted_text(number.to_string()), gpui::px(64.)),
                                         );
                                     } else {
                                         detail = detail.child(style.code_box(row.label.clone()));
                                     }
                                     if let Some(timing) = row.detail.clone() {
-                                        detail = detail.child(style.section_row(
+                                        detail = detail.child(style.section_row_with_label_width(
                                             lang.label("Plan", "계획"),
-                                            hbs_ui::painted_text(timing),
-                                        ));
+                                            hbs_ui::painted_text(timing), gpui::px(64.)));
                                     }
                                     if let Some(reading) =
                                         row.line.and_then(|line| self.slot()?.readings.get(&line))
                                     {
-                                        detail = detail.child(style.section_row(
+                                        detail = detail.child(style.section_row_with_label_width(
                                             lang.label("Reading", "읽기"),
-                                            hbs_ui::painted_text(reading.clone()),
-                                        ));
+                                            hbs_ui::painted_text(reading.clone()), gpui::px(64.)));
                                     }
                                     detail.when_some(row.line, |d, line| {
                                         let view = cx.weak_entity();
@@ -1594,17 +1591,15 @@ impl Render for StepsView {
                                     style
                                         .section(lang.label("Slot", "슬롯"))
                                         .child(
-                                            style.section_row(
+                                            style.section_row_with_label_width(
                                                 lang.label("Where", "위치"),
                                                 slot.group
                                                     .clone()
-                                                    .unwrap_or_else(|| slot.title.clone()),
-                                            ),
+                                                    .unwrap_or_else(|| slot.title.clone()), gpui::px(64.)),
                                         )
-                                        .child(style.section_row(
+                                        .child(style.section_row_with_label_width(
                                             lang.label("Rows", "행"),
-                                            hbs_ui::painted_text(slot.row_count.to_string()),
-                                        )),
+                                            hbs_ui::painted_text(slot.row_count.to_string()), gpui::px(64.))),
                                 )
                             })
 ,

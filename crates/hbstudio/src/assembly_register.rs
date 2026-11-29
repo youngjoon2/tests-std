@@ -47,6 +47,9 @@ use crate::commands_part2::{
 use crate::items::{Item, StatusItemView};
 use crate::status::STATUS_ITEMS;
 
+#[path = "assembly_headers.rs"]
+mod headers;
+
 /// The id of the panel `탐색` (49.3 item 1). The shell keeps it in the layout state as the
 /// left region's active panel; it is not a word anyone reads [출발점].
 pub(super) const EXPLORER_PANEL: &str = "hbstudio.panel.explorer";
@@ -338,6 +341,29 @@ pub(super) struct HeaderLabel {
     appearance: Entity<UiAppearance>,
 }
 impl HeaderLabel {
+    fn following<T: 'static>(
+        source: &Entity<T>,
+        appearance: Entity<UiAppearance>,
+        value: impl Fn(&T, &App) -> Option<SharedString> + 'static,
+        cx: &mut App,
+    ) -> Entity<Self> {
+        cx.new(|cx| {
+            let initial = value(source.read(cx), cx);
+            cx.observe(source, move |label: &mut Self, source, cx| {
+                let next = value(source.read(cx), cx);
+                if label.value != next {
+                    label.value = next;
+                    cx.notify();
+                }
+            })
+            .detach();
+            Self {
+                value: initial,
+                appearance,
+            }
+        })
+    }
+
     pub(super) fn observing<T: gpui::EventEmitter<E> + 'static, E: 'static>(
         model: Entity<T>,
         appearance: Entity<UiAppearance>,
@@ -380,6 +406,18 @@ impl Render for HeaderLabel {
     }
 }
 
+fn panel_tools<T: 'static>(
+    panel: &RefCell<Option<Entity<T>>>,
+    tools: impl FnOnce(&mut T, &mut Context<T>) -> gpui::AnyView,
+    cx: &mut App,
+) -> hbs_shell::PanelHeader {
+    let header = hbs_shell::PanelHeader::default();
+    match panel.borrow().as_ref() {
+        Some(view) => header.tools(view.update(cx, tools)),
+        None => header,
+    }
+}
+
 pub(super) fn registry(
     models: &Models,
     services: &SourceServices,
@@ -409,6 +447,8 @@ pub(super) fn registry(
     let project = models.project.clone();
     let project_header = Rc::clone(parts);
     let explorer_context = models.context().clone();
+    let explorer_documents = models.documents.clone();
+    let explorer_analysis = models.analysis().cloned();
     registry.add_panel(
         Panel::localized(
             EXPLORER_PANEL,
@@ -418,17 +458,20 @@ pub(super) fn registry(
             move |window, cx| {
                 let appearance = explorer_parts.appearance(window, cx);
                 let view = create_explorer(explorer_services, appearance, 0, window, cx);
-                view.update(cx, |view, cx| view.bind_context(&explorer_context, cx));
+                view.update(cx, |view, cx| {
+                    view.bind_context(&explorer_context, cx);
+                    if let Some(analysis) = explorer_analysis {
+                        view.bind_documents(explorer_documents, analysis, cx);
+                    }
+                });
                 *explorer_parts.explorer.borrow_mut() = Some(view.clone());
                 view
             },
         )
         .dock_icon(Icon::Folder, None)
         .header(move |w, cx| {
-            hbs_shell::PanelHeader::default().subtitle(HeaderLabel::observing::<
-                _,
-                hbs_workspace::ProjectEvent,
-            >(
+            let header = panel_tools(&project_header.explorer, ExplorerView::header_tools, cx);
+            header.subtitle(HeaderLabel::observing::<_, hbs_workspace::ProjectEvent>(
                 project,
                 project_header.appearance(w, cx),
                 |project| super::folder_root(&project.state()).map(|path| super::name_of(path)),
@@ -440,6 +483,8 @@ pub(super) fn registry(
     if models.analysis().is_some() {
         let outline_parts = Rc::clone(parts);
         let outline_services = services.clone();
+        let outline_header = parts.clone();
+        let documents = models.documents.clone();
         registry.add_panel(
             Panel::localized(
                 OUTLINE_PANEL,
@@ -454,10 +499,27 @@ pub(super) fn registry(
                     view
                 },
             )
-            .dock_icon(Icon::Outline, None),
+            .dock_icon(Icon::Outline, None)
+            .header(move |window, cx| {
+                let mut header = hbs_shell::PanelHeader::default();
+                if let Some(view) = outline_header.outline.borrow().as_ref() {
+                    let appearance = outline_header.appearance(window, cx);
+                    header = header.subtitle(HeaderLabel::following(
+                        view,
+                        appearance,
+                        move |v, cx| {
+                            let snapshot = documents.read(cx).snapshot(v.document()?)?;
+                            Some(super::name_of(&snapshot.path))
+                        },
+                        cx,
+                    ));
+                }
+                header
+            }),
         )?;
     }
     if let Some(analysis) = models.analysis() {
+        let command_header = parts.clone();
         let command_services = hbs_view_command::CommandServices::new(
             models.documents.clone(),
             models.navigator.clone(),
@@ -482,8 +544,22 @@ pub(super) fn registry(
                     view
                 },
             )
-            .dock_icon(Icon::Command, None),
+            .dock_icon(Icon::Command, None)
+            .header(move |window, cx| {
+                let mut header = hbs_shell::PanelHeader::default();
+                if let Some(view) = command_header.command.borrow().as_ref() {
+                    let appearance = command_header.appearance(window, cx);
+                    header = header.subtitle(HeaderLabel::following(
+                        view,
+                        appearance,
+                        |v, _| v.header_subtitle(),
+                        cx,
+                    ));
+                }
+                header
+            }),
         )?;
+        let problems_header = parts.clone();
         let problem_services = hbs_view_problems::ProblemsServices::new(
             models.documents.clone(),
             models.navigator.clone(),
@@ -508,12 +584,20 @@ pub(super) fn registry(
                     view
                 },
             )
-            .dock_icon(Icon::Warning, Some("Ctrl+Shift+M")),
+            .dock_icon(Icon::Warning, Some("Ctrl+Shift+M"))
+            .header(move |_, cx| {
+                panel_tools(
+                    &problems_header.problems,
+                    hbs_view_problems::ProblemsView::header_tools,
+                    cx,
+                )
+            }),
         )?;
     }
     let parts_bench = Rc::clone(parts);
     let bench_header = parts.clone();
     let bench_context = models.context().clone();
+    let bench_documents = models.documents.clone();
     let station = models.station.clone();
     let machine_root = models.machine_root.clone();
     registry.add_panel(
@@ -526,26 +610,25 @@ pub(super) fn registry(
                 let look = parts_bench.appearance(w, cx);
                 let view = cx
                     .new(|cx| hbs_view_bench::BenchPanel::new(station, machine_root, look, 0, cx));
+                view.update(cx, |panel, cx| {
+                    panel.bind_context(&bench_context, &bench_documents, cx)
+                });
                 *parts_bench.bench.borrow_mut() = Some(view.clone());
                 view
             },
         )
         .header(move |w, cx| {
-            hbs_shell::PanelHeader::default().subtitle(HeaderLabel::observing::<
-                _,
-                hbs_workspace::ContextEvent,
-            >(
-                bench_context,
-                bench_header.appearance(w, cx),
-                |context| {
-                    context
-                        .snapshot()
-                        .bench
-                        .as_ref()
-                        .map(|path| super::name_of(path))
-                },
-                cx,
-            ))
+            let mut header = hbs_shell::PanelHeader::default();
+            if let Some(view) = bench_header.bench.borrow().as_ref() {
+                let look = bench_header.appearance(w, cx);
+                header = header.subtitle(HeaderLabel::following(
+                    view,
+                    look,
+                    |v, _| v.header_subtitle(),
+                    cx,
+                ));
+            }
+            header
         })
         .dock_icon(Icon::Bench, None)
         .header_menu_commands(
@@ -566,6 +649,7 @@ pub(super) fn registry(
     // when restoring the review, and the former auxiliary conversation placement.
     let panel = parts.clone();
     let assist = models.assist.clone();
+    let chat_header = parts.clone();
     registry.add_panel(
         Panel::localized(
             super::assist::CONVERSATION,
@@ -580,6 +664,7 @@ pub(super) fn registry(
                 view
             },
         )
+        .header(move |_, cx| headers::conversation(&chat_header, cx))
         .dock_icon(Icon::Conversation, None)
         .formerly_in(Region::Auxiliary),
     )?;
@@ -601,6 +686,8 @@ pub(super) fn registry(
         .formerly_in(Region::Right)
         .formerly_in(Region::Auxiliary),
     )?;
+    let results_header = parts.clone();
+    let results_host = assembly.clone();
     let results_services = hbs_view_results::ResultsServices::new(
         models.runs.clone(),
         models.documents.clone(),
@@ -608,6 +695,7 @@ pub(super) fn registry(
     );
     let panel = Rc::clone(parts);
     if let Some(analysis) = models.analysis() {
+        let run_header = parts.clone();
         let services = hbs_view_run::RunServices::new(
             models.station.clone(),
             models.runs.clone(),
@@ -636,6 +724,7 @@ pub(super) fn registry(
                     view
                 },
             )
+            .header(move |_, cx| headers::run(&run_header, cx))
             .dock_icon(Icon::Run, None),
         )?;
     }
@@ -657,6 +746,7 @@ pub(super) fn registry(
                 view
             },
         )
+        .header(move |_, cx| headers::results(&results_header, results_host, cx))
         .dock_icon(Icon::Results, None),
     )?;
     if let Some(registries) = models.registries().cloned() {
@@ -680,6 +770,7 @@ pub(super) fn registry(
         ))?;
     }
     let station = models.station.clone();
+    let monitor_header = parts.clone();
     let panel = parts.clone();
     registry.add_panel(
         Panel::localized(
@@ -698,6 +789,13 @@ pub(super) fn registry(
                 view
             },
         )
+        .header(move |_, cx| {
+            panel_tools(
+                &monitor_header.monitor,
+                hbs_view_monitor::MonitorPanel::header_tools,
+                cx,
+            )
+        })
         .dock_icon(Icon::Monitor, None),
     )?;
     for (item, id) in Item::ALL.into_iter().zip(STATUS_ITEMS) {

@@ -138,9 +138,13 @@ struct PaintRow {
 /// The thickness of a mark's underline ([출발점], `hbs_ui.md` 28.4).
 const MARK_UNDERLINE: Pixels = px(2.);
 
+// The confirmed gutter leaves one numeral-to-code gap even when breakpoint lanes grow.
+const MIN_GUTTER_WIDTH: Pixels = px(56.);
+const NUMBER_TO_CODE_GAP: Pixels = px(14.);
+
 impl DocumentEditor {
     fn gutter_width(&self, measures: &Metrics, rows: usize) -> Pixels {
-        let numbers = measures.digit * gutter_digits(rows) as f32 + px(14.);
+        let numbers = measures.digit * gutter_digits(rows) as f32 + NUMBER_TO_CODE_GAP;
         let marks = if self.debug_position.is_some() {
             2
         } else if self.breakpoints.is_empty() {
@@ -151,11 +155,11 @@ impl DocumentEditor {
         let numbered_marks = measures.padding
             + px(9.) * marks as f32
             + measures.digit * (rows.max(1).ilog10() + 1) as f32
-            + px(14.);
+            + NUMBER_TO_CODE_GAP;
         if marks == 0 {
-            px(56.).max(numbers)
+            MIN_GUTTER_WIDTH.max(numbers)
         } else {
-            px(56.).max(numbers).max(numbered_marks)
+            MIN_GUTTER_WIDTH.max(numbers).max(numbered_marks)
         }
     }
 }
@@ -949,7 +953,7 @@ impl Element for EditorElement {
                             failure.get_or_insert(error.to_string());
                         }
                     }
-                    let x = painting.gutter.right() - px(14.) - row.number.width();
+                    let x = painting.gutter.right() - NUMBER_TO_CODE_GAP - row.number.width();
                     if let Err(error) =
                         row.number
                             .paint(point(x, row.top), rh, TextAlign::Left, None, window, cx)

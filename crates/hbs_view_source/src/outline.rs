@@ -500,7 +500,7 @@ impl OutlineView {
     }
 
     /// The document the shared selection names.
-    fn document(&self) -> Option<DocumentId> {
+    pub fn document(&self) -> Option<DocumentId> {
         self.selection.as_ref().map(|selection| selection.document)
     }
 

@@ -276,11 +276,7 @@ pub fn expected_explorer_after_open(lang: hbs_ui::UiLanguage) -> Vec<ExplorerRow
         entry: Some(entry),
         test: None,
         depth: 1,
-        label: parts
-            .iter()
-            .collect::<std::path::PathBuf>()
-            .to_string_lossy()
-            .into(),
+        label: parts.join("/").into(),
         kind: ExplorerRowKind::File {
             expanded: Some(false),
         },

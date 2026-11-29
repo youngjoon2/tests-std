@@ -388,6 +388,19 @@ impl Assembly {
                             cx,
                         )
                     });
+                    if format == Format::Hbt {
+                        let shell = shell.downgrade();
+                        derived.update(cx, |view, cx| {
+                            view.bind_csv_export(
+                                move |window, cx| {
+                                    let _ = shell.update(cx, |s, cx| {
+                                        s.run_command(super::test_file::EXPORT, window, cx)
+                                    });
+                                },
+                                cx,
+                            )
+                        });
+                    }
                     // A refusal row of the converted view leads to its line of the source
                     // (FR-UXA-57).
                     let weak = self_weak.clone();
@@ -550,7 +563,8 @@ impl Assembly {
                         },
                         cx,
                     );
-                document_tab.editor_toolbar(location, hbs_shell::RUN_START)
+                let tools = view.update(cx, |source, cx| source.editor_toolbar(location, cx));
+                document_tab.editor_toolbar(tools, hbs_shell::RUN_START)
             } else {
                 document_tab
             };

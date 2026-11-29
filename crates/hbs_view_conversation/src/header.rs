@@ -29,6 +29,20 @@ fn entry(title: &str, reason: Option<SharedString>) -> MenuEntry {
 }
 
 impl ConversationPanel {
+    /// Current session actions for the host's More menu.
+    pub fn more_entries(&self, cx: &gpui::App) -> Vec<MenuEntry> {
+        self.header
+            .as_ref()
+            .map_or_else(Vec::new, |header| header.more.read(cx).entries().to_vec())
+    }
+    pub fn choose_more(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        match index {
+            0 => self.open_options(window, cx),
+            1 => cx.emit(ConversationAction::ChooseAttachments),
+            2 => cx.emit(ConversationAction::Close),
+            _ => {}
+        }
+    }
     pub fn header_tools(&mut self, cx: &mut Context<Self>) -> gpui::AnyView {
         self.docked_header = true;
         let panel = cx.entity();
@@ -135,12 +149,7 @@ impl ConversationPanel {
                 }
             }),
             cx.subscribe_in(&more, window, |v, _, e: &MenuSelected, w, cx| {
-                match e.index {
-                    0 => v.open_options(w, cx),
-                    1 => cx.emit(ConversationAction::ChooseAttachments),
-                    2 => cx.emit(ConversationAction::Close),
-                    _ => {}
-                }
+                v.choose_more(e.index, w, cx)
             }),
         ];
         self.header = Some(Controls {
@@ -178,7 +187,7 @@ impl ConversationPanel {
                 }))
                 .on_activate(move |w, cx| provider.update(cx, |m, cx| m.toggle(w, cx))),
             )
-            .child(h.more.clone())
+            .when(!self.docked_header, |row| row.child(h.more.clone()))
             .into_any_element()
     }
 }

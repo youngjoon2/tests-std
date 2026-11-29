@@ -466,14 +466,14 @@ impl Render for TestFormatView {
                     })
                     .child(badge),
             )
-            .child(title)
+            .child(hbs_ui::painted_text(title))
             .child(
                 div()
                     .min_w_0()
                     .flex_1()
                     .text_size(gpui::px(style.metrics.secondary_size()))
                     .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
-                    .child(note),
+                    .child(hbs_ui::painted_text(note)),
             )
             .when(!grid.refused, |d| {
                 d.child(
@@ -521,14 +521,21 @@ impl Render for TestFormatView {
                     .id("csv-details")
                     .max_h(gpui::relative(0.35))
                     .overflow_y_scroll()
-                    .child(style.section_row(lang.label("Slot", "슬롯"), row.mapping.clone()))
-                    .child(style.section_row(
+                    .child(style.section_row_with_label_width(
+                        lang.label("Slot", "슬롯"),
+                        row.mapping.clone(),
+                        gpui::px(90.),
+                    ))
+                    .child(style.section_row_with_label_width(
                         lang.label("CSV row", "CSV 행"),
                         style.code_box(row.raw.clone()),
+                        gpui::px(90.),
                     ))
-                    .child(
-                        style.section_row(row.cells[7].clone(), style.code_box(row.source.clone())),
-                    ),
+                    .child(style.section_row_with_label_width(
+                        row.cells[7].clone(),
+                        style.code_box(row.source.clone()),
+                        gpui::px(90.),
+                    )),
             )
         })
     }

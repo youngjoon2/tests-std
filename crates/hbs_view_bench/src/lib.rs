@@ -383,6 +383,20 @@ impl BenchPanel {
         self.bench_file = context.read(cx).snapshot().bench.clone();
         self.read_declaration(cx);
     }
+    /// Name declared by the selected bench, or its selected filename while no declaration is readable.
+    pub fn header_subtitle(&self) -> Option<SharedString> {
+        if let Some(Ok(bench)) = self.declaration.as_deref() {
+            return Some(bench.name.as_str().to_owned().into());
+        }
+        Some(
+            self.bench_file
+                .as_ref()?
+                .file_name()?
+                .to_string_lossy()
+                .into_owned()
+                .into(),
+        )
+    }
     fn read_declaration(&mut self, cx: &mut Context<Self>) {
         self.declaration_read = None;
         self.declaration = None;

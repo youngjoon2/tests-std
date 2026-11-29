@@ -571,6 +571,11 @@ fn scripts_commands_and_profiles_come_from_the_index(cx: &mut TestAppContext) {
     assert_eq!(rows[4].note.as_deref(), Some("mixed.hbt"));
     assert_eq!(rows[5].note.as_deref(), Some("only.hbt"));
     assert_eq!(rows[2].depth, 2);
+    let source = hbs_view_explorer::ExplorerSource::new(None, rows.clone().into());
+    use hbs_ui::tree::TreeSource;
+    assert_eq!(source.visual_depth(1, rows[1].depth), 0);
+    assert_eq!(source.visual_depth(2, rows[2].depth), 1);
+    assert_eq!(source.parent(2), Some(1));
     let file = scratch.root().join("board.dut.toml");
     let detail = hbs_view_explorer::script_rows(
         hbs_ui::UiLanguage::English,

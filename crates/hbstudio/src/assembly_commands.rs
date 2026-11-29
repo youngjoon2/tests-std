@@ -432,7 +432,14 @@ impl Assembly {
             return;
         };
         if let Err(error) = shell.update(cx, |shell, cx| {
-            shell.activate_panel(panel, true, window, cx)
+            shell.activate_panel(panel, true, window, cx)?;
+            if panel == crate::PANEL_RESULTS
+                && shell.layout().regions[hbs_shell::Region::Bottom.index()].is_some()
+                && let Some(view) = self.results_view()
+            {
+                window.focus(&view.read(cx).focus_handle(cx), cx);
+            }
+            Ok::<_, ShellError>(())
         }) {
             self.translated_notice(
                 NoticeLevel::Warning,
