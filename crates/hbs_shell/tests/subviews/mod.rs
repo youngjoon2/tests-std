@@ -236,7 +236,7 @@ fn changed(tab: &Tab, index: usize) -> TabEvent {
 /// The buttons of the strip, by index, that the last frame painted with the kit's selected
 /// background. The pointer must not rest on a button: a hovered button has the hover one.
 fn selected_buttons(h: &mut ShellHarness) -> Vec<usize> {
-    let selected = solid_background(h.style().theme.color(Token::ElementSelected));
+    let selected = solid_background(h.style().theme.color(Token::ElementHover));
     let centers: Vec<_> = BUTTONS
         .iter()
         .map(|selector| h.bounds(selector).map(|bounds| bounds.center()))

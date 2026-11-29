@@ -7,7 +7,7 @@
 //! `tools/policy/wire-keys.txt`, which no Rust string literal outside `hbs_wire` may hold.
 
 use gpui::TestAppContext;
-use hbs_shell::{LayoutState, Region, layout_from_text};
+use hbs_shell::{LayoutState, PreferredSize, Region, layout_from_text};
 use hbs_view_explorer::{EXPLORER_NO_FOLDER, EXPLORER_SCANNING, ExplorerState};
 use hbs_workspace::{FolderError, KnownFolder, ui_state_from_text};
 use hbstudio::{
@@ -16,6 +16,15 @@ use hbstudio::{
 
 use super::{Log, explorer, launch, notices, shell};
 use crate::support::{AppHarness, ScratchApp};
+
+/// Studio opens one right dock and sizes its sidebars relative to the 14-DIP design font.
+fn studio_default_layout() -> LayoutState {
+    let mut layout = LayoutState::default();
+    layout.regions[Region::Auxiliary.index()].open = false;
+    layout.regions[Region::Left.index()].preferred = PreferredSize::WidthRem(270. / 14.);
+    layout.regions[Region::Right.index()].preferred = PreferredSize::WidthRem(290. / 14.);
+    layout
+}
 
 /// `state` with no active panel ids: the shell picks the first registered panel of a region
 /// for a layout that names none (`hbs_shell.md`, "창 배치 상태 값"), so the default layout a
@@ -106,7 +115,7 @@ fn unknown_app_folders_open_the_window_with_one_notice_and_the_settings_item_una
     assert_eq!(status.message.unwrap().kind, StatusKind::NoticeError);
     assert_eq!(
         without_panels(h.cx.read(|cx| shell(&h).read(cx).state())),
-        LayoutState::default()
+        studio_default_layout()
     );
 }
 
@@ -144,7 +153,7 @@ fn a_rejected_ui_state_file_opens_the_default_layout_and_is_one_notice(cx: &mut 
     );
     assert_eq!(
         without_panels(h.cx.read(|cx| shell(&h).read(cx).state())),
-        LayoutState::default()
+        studio_default_layout()
     );
     drop(h);
     scratch.finish();
@@ -176,7 +185,7 @@ fn a_refused_layout_text_is_one_notice_and_is_still_in_the_file_after_the_next_q
     );
     assert_eq!(
         without_panels(h.cx.read(|cx| shell(&h).read(cx).state())),
-        LayoutState::default()
+        studio_default_layout()
     );
 
     let log = Log::quit_order(&mut h);
@@ -187,7 +196,7 @@ fn a_refused_layout_text_is_one_notice_and_is_still_in_the_file_after_the_next_q
     let saved = ui_state_from_text(&scratch.read(&scratch.ui_state_file()).unwrap()).unwrap();
     assert_eq!(saved.layout_rejected.as_deref(), Some("not a layout"));
     let layout = layout_from_text(saved.layout.as_deref().unwrap()).unwrap();
-    assert_eq!(without_panels(layout), LayoutState::default());
+    assert_eq!(without_panels(layout), studio_default_layout());
     assert_eq!(h.read(|assembly, _| assembly.main_window()), None);
     drop(main);
     drop(h);

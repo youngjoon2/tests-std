@@ -133,21 +133,21 @@ impl Shell {
         shell: &WeakEntity<Self>,
     ) -> Div {
         let metrics = style.metrics;
-        let mut strip = div()
+        let strip = div()
             .relative()
             .flex()
             .flex_shrink_0()
             .items_center()
-            .gap(px(metrics.space()))
             .px(px(metrics.padding()))
             .h(px(metrics.tab_height()))
             .overflow_hidden()
             .bg(style.theme.color(Token::ToolbarBackground));
+        let mut choices = style.segment_group();
         for (index, (subview, button)) in
             subviews.subviews.iter().zip(&subviews.buttons).enumerate()
         {
             let (shell, tab, id) = (shell.clone(), tab.clone(), subview.id.clone());
-            strip = strip.child(
+            choices = choices.child(
                 // The label in the language the shell draws with (a registrant's bilingual
                 // `OneLine`); a one-language label is the same in both.
                 Button::new(
@@ -156,6 +156,7 @@ impl Shell {
                     button,
                     self.appearance.clone(),
                 )
+                .kind(hbs_ui::ButtonKind::Segment)
                 .selected(index == subviews.active)
                 .on_activate(move |window, cx| {
                     // The press or the key comes from the last frame, which drew this strip for
@@ -165,7 +166,9 @@ impl Shell {
                 }),
             );
         }
-        let strip = strip.child(probe(self.frame.clone(), Probe::SubviewStrip));
+        let strip = strip
+            .child(choices)
+            .child(probe(self.frame.clone(), Probe::SubviewStrip));
         div().flex().flex_col().size_full().child(strip).child(
             div()
                 .relative()

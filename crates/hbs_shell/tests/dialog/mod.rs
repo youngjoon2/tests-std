@@ -308,6 +308,11 @@ fn the_methods_that_open_a_layer_are_overlay_open_under_a_dialog(cx: &mut TestAp
 fn a_press_outside_the_dialog_does_nothing_and_reaches_nothing_beneath(cx: &mut TestAppContext) {
     let mut h = ShellHarness::new(cx, None, |registry, _| {
         registry
+            .add_panel(Panel::new("files", "파일", Region::Left, |_, cx| {
+                TestView::new("파일", cx)
+            }))
+            .unwrap();
+        registry
             .add_panel(Panel::new("primary", "기본", Region::Center, |_, cx| {
                 TestView::new("기본", cx)
             }))
@@ -319,7 +324,7 @@ fn a_press_outside_the_dialog_does_nothing_and_reaches_nothing_beneath(cx: &mut 
         strip.origin.x + px(h.style().metrics.tab_width() / 2.),
         strip.origin.y + strip.size.height / 2.,
     );
-    let toggle = h.bounds("shell-toggle-0").unwrap().center();
+    let toggle = h.bounds("shell-dock-button-files").unwrap().center();
     let shell = h.shell.clone();
     let events = h.record::<_, TabEvent>(&shell);
     let layout = h.record::<_, LayoutChanged>(&shell);

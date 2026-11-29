@@ -12,6 +12,9 @@ pub struct Panel {
     pub(crate) title: SharedString,
     pub(crate) titles: Option<(&'static str, &'static str)>,
     pub(crate) region: Region,
+    pub(crate) icon: hbs_ui::icons::Icon,
+    pub(crate) shortcut: Option<&'static str>,
+    pub(crate) menu_group: Option<hbs_ui::UiPhrase>,
     /// The regions earlier builds registered the panel in, in the order given (packages FX-AI,
     /// FX-UI3): a saved layout that names the panel as the active panel of one of them opens it
     /// there.
@@ -19,6 +22,17 @@ pub struct Panel {
     pub(crate) factory: Factory,
 }
 impl Panel {
+    /// The status switch for this panel. The supplied key is a label for an existing binding.
+    pub fn dock_icon(mut self, icon: hbs_ui::icons::Icon, shortcut: Option<&'static str>) -> Self {
+        self.icon = icon;
+        self.shortcut = shortcut;
+        self
+    }
+    /// Reuses a title menu in this panel’s header, including its availability.
+    pub fn header_menu(mut self, group: hbs_ui::UiPhrase) -> Self {
+        self.menu_group = Some(group);
+        self
+    }
     /// The panel used to be registered in `region` (package FX-AI, `hbs_shell.md` "옛 자리에
     /// 등록된 패널"). When the saved layout that starts the shell names this panel as the active
     /// panel of `region`, and not of its own region, the panel is placed in `region` for that
@@ -73,6 +87,9 @@ impl Panel {
             titles: None,
             region,
             formerly: Vec::new(),
+            icon: hbs_ui::icons::Icon::Square,
+            shortcut: None,
+            menu_group: None,
             factory: Box::new(move |w, cx| make(w, cx).into()),
         }
     }

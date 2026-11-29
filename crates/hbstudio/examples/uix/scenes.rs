@@ -10,6 +10,9 @@ pub enum Scene {
     Menu,
     Project,
     Author,
+    CsvTable,
+    CsvRefused,
+    DutForm,
     Steps,
     Diagram,
     RunSettings,
@@ -24,11 +27,14 @@ pub enum Scene {
     Palette,
 }
 impl Scene {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 19] = [
         Self::Welcome,
         Self::Menu,
         Self::Project,
         Self::Author,
+        Self::CsvTable,
+        Self::CsvRefused,
+        Self::DutForm,
         Self::Steps,
         Self::Diagram,
         Self::RunSettings,
@@ -49,6 +55,9 @@ impl Scene {
             Self::Menu => "uc02-menu",
             Self::Project => "uc03-project",
             Self::Author => "uc04-source",
+            Self::CsvTable => "uc04-csv-table",
+            Self::CsvRefused => "uc04-csv-refused",
+            Self::DutForm => "uc09-dut-form",
             Self::Steps => "uc05-steps",
             Self::Diagram => "uc05-diagram",
             Self::RunSettings => "uc06-run-settings",
@@ -85,12 +94,12 @@ impl Scene {
                         s.set_preferred(Region::Bottom, PreferredSize::HeightRem(height), w, cx)
                     }
                     Self::Conversation => {
-                        for side in [Region::Left, Region::Bottom, Region::Right] {
+                        for side in [Region::Left, Region::Bottom, Region::Auxiliary] {
                             s.set_open(side, false, w, cx);
                         }
                         s.set_preferred(Region::Right, PreferredSize::WidthRem(29.), w, cx)
                     }
-                    Self::Packs => {
+                    Self::Packs | Self::CsvTable | Self::CsvRefused | Self::DutForm => {
                         for side in [
                             Region::Left,
                             Region::Bottom,
@@ -157,6 +166,14 @@ impl Scene {
                 panel(hbstudio::PANEL_COMMAND, w, cx)?;
                 panel(hbstudio::PANEL_PROBLEMS, w, cx)
             }
+            Self::CsvTable | Self::CsvRefused | Self::DutForm => {
+                let id = self.document_subview().ok_or("Missing scene subview")?;
+                let id = hbs_shell::SubviewId::new(id).ok_or("Empty scene subview")?;
+                let tab = shell.read(cx).active_tab().ok_or("Missing document")?;
+                shell
+                    .update(cx, |shell, cx| shell.set_subview(&tab, &id, w, cx))
+                    .map_err(|e| format!("Selecting scene subview: {e:?}"))
+            }
             Self::Steps => command(hbstudio::COMMAND_VIEW_STEPS, w, cx),
             Self::Diagram => command(hbstudio::COMMAND_VIEW_DIAGRAM, w, cx),
             Self::RunSettings => command(hbs_shell::RUN_START, w, cx),
@@ -212,6 +229,14 @@ impl Scene {
         }
     }
 
+    fn document_subview(self) -> Option<&'static str> {
+        match self {
+            Self::CsvTable | Self::CsvRefused => Some("hbstudio.view.test-format"),
+            Self::DutForm => Some("hbstudio.view.form"),
+            _ => None,
+        }
+    }
+
     pub fn ready(self, app: &Assembly, cx: &App) -> Option<AnyWindowHandle> {
         if self == Self::Settings {
             return app.settings_window();
@@ -240,6 +265,7 @@ impl Scene {
                     && panel(hbstudio::PANEL_COMMAND)
                     && panel(hbstudio::PANEL_PROBLEMS)
             }
+            Self::CsvTable | Self::CsvRefused | Self::DutForm => subview(self.document_subview()?),
             Self::Steps => subview(hbstudio::SUBVIEW_STEPS),
             Self::Diagram => subview(hbstudio::SUBVIEW_DIAGRAM),
             Self::RunSettings => app.run_settings()?.read(cx).frame().files.is_some(),

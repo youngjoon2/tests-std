@@ -221,6 +221,7 @@ async fn a_step_range_and_an_unopened_file_go_to_the_agent_as_copies(cx: &mut Te
     }
 
     // The step range's chip.
+    crate::scenario::run_title(&mut h, "대화: 열기");
     send(&mut h, &panel, Chat::ToggleAttachment(step.id));
     let chips = attached(&h, &panel);
     assert_eq!(chips.len(), 1);

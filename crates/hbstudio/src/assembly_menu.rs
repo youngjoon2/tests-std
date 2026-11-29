@@ -425,9 +425,17 @@ pub(super) fn shortcut(id: &str) -> Option<&'static str> {
         crate::COMMAND_BENCH_SAFE => A::MakeSafe,
         assist::REVIEW => A::OpenReview,
         test_file::SWITCH => return Some(hbs_shell::TEST_FORMAT_KEY),
-        _ => return hbs_shell::DEBUG_COMMANDS.iter().find(|(_,command,_)| *command == id).map(|(key,_,_)| *key),
+        _ => {
+            return hbs_shell::DEBUG_COMMANDS
+                .iter()
+                .find(|(_, command, _)| *command == id)
+                .map(|(key, _, _)| *key);
+        }
     };
-    hbs_shell::KEYMAP.iter().find(|(_,bound)| *bound == action).map(|(key,_)| *key)
+    hbs_shell::KEYMAP
+        .iter()
+        .find(|(_, bound)| *bound == action)
+        .map(|(key, _)| *key)
 }
 
 pub(super) fn edit(id: &str) -> Option<(&'static str, EditorAction)> {

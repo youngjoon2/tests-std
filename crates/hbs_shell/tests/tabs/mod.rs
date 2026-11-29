@@ -409,9 +409,9 @@ fn a_press_on_a_tab_focuses_its_view_and_the_arrow_keys_keep_the_strip(cx: &mut 
 
 #[gpui::test]
 fn the_paging_control_keeps_focus_when_it_activates_a_document_tab(cx: &mut TestAppContext) {
-    // One panel and nine documents: ten entries, more than one page of the center strip.
+    // One panel and eleven documents provide two forward pages at the default font.
     let (mut h, _, _) = shell(cx, &[("primary", "기본")], false);
-    let docs: Vec<Doc> = (1..=9)
+    let docs: Vec<Doc> = (1..=11)
         .map(|i| open(&mut h, &format!("doc-{i}"), &format!("문서 {i}.hbt"), false))
         .collect();
     h.update(|shell, window, cx| shell.activate_tab(&docs[0].id, window, cx))
@@ -424,7 +424,7 @@ fn the_paging_control_keeps_focus_when_it_activates_a_document_tab(cx: &mut Test
     let width = f32::from(strip.size.width);
     let paging = metrics.button_height().min(width / 3.);
     let page = ((width - 2. * paging) / metrics.tab_width()).floor() as usize;
-    assert!((2..=4).contains(&page), "{page}");
+    assert!(page >= 2 && 2 * page <= docs.len(), "{page}");
     let shell = h.shell.clone();
     let events = h.record::<Shell, TabEvent>(&shell);
     let next = h.bounds("tabs-next").unwrap();

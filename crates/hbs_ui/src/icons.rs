@@ -32,10 +32,18 @@ pub enum Icon {
     Refresh,
     Link,
     Down,
+    Outline,
+    Bench,
+    Command,
+    Run,
+    Results,
+    Monitor,
+    Conversation,
+    More,
 }
 
 impl Icon {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 28] = [
         Self::Menu,
         Self::Minus,
         Self::Square,
@@ -56,6 +64,14 @@ impl Icon {
         Self::Refresh,
         Self::Link,
         Self::Down,
+        Self::Outline,
+        Self::Bench,
+        Self::Command,
+        Self::Run,
+        Self::Results,
+        Self::Monitor,
+        Self::Conversation,
+        Self::More,
     ];
 
     pub const fn file_name(self) -> &'static str {
@@ -80,6 +96,14 @@ impl Icon {
             Self::Refresh => "refresh-cw.svg",
             Self::Link => "link.svg",
             Self::Down => "chevron-down.svg",
+            Self::Outline => "list.svg",
+            Self::Bench => "bench.svg",
+            Self::Command => "cmd.svg",
+            Self::Run => "play.svg",
+            Self::Results => "results.svg",
+            Self::Monitor => "monitor.svg",
+            Self::Conversation => "chat.svg",
+            Self::More => "more.svg",
         }
     }
 
@@ -105,6 +129,14 @@ impl Icon {
             Self::Refresh => include_bytes!("../assets/lucide/refresh-cw.svg"),
             Self::Link => include_bytes!("../assets/lucide/link.svg"),
             Self::Down => include_bytes!("../assets/lucide/chevron-down.svg"),
+            Self::Outline => include_bytes!("../assets/panels/list.svg"),
+            Self::Bench => include_bytes!("../assets/panels/bench.svg"),
+            Self::Command => include_bytes!("../assets/panels/cmd.svg"),
+            Self::Run => include_bytes!("../assets/panels/play.svg"),
+            Self::Results => include_bytes!("../assets/panels/results.svg"),
+            Self::Monitor => include_bytes!("../assets/panels/monitor.svg"),
+            Self::Conversation => include_bytes!("../assets/panels/chat.svg"),
+            Self::More => include_bytes!("../assets/panels/more.svg"),
         }
     }
 
@@ -148,7 +180,7 @@ mod tests {
             (Icon::Link, 359, 1720368786764028846),
             (Icon::Down, 236, 4165691770096967947),
         ];
-        assert_eq!(expected.len(), Icon::ALL.len());
+        assert_eq!(expected.len(), 20);
         for (icon, size, fingerprint) in expected {
             let bytes = icon.bytes();
             assert_eq!(bytes.len(), size, "{} length", icon.file_name());

@@ -11,7 +11,7 @@
 
 use crate::support::{ShellHarness, TestView};
 use crate::tabs::open;
-use gpui::{Entity, FocusHandle, Focusable, SharedString, TestAppContext, px, size};
+use gpui::{Entity, FocusHandle, Focusable, Modifiers, SharedString, TestAppContext, px, size};
 use hbs_shell::{LayoutChanged, LayoutState, Panel, Region, ShellError, TabEvent, Visibility};
 use std::{cell::RefCell, rc::Rc};
 
@@ -115,10 +115,10 @@ fn a_panel_of_a_closed_region_opens_it_becomes_active_and_takes_focus(cx: &mut T
     assert_eq!(h.read(|shell, _| shell.active_tab()), Some(doc.id.clone()));
 }
 
-/// Catches a strip of the region that does not follow the panel made active, so the next
-/// key in the strip moves from the panel shown before.
+/// The header names the one visible panel. Each status icon opens its panel, and pressing
+/// the active icon closes its region while preserving the last selection.
 #[gpui::test]
-fn another_panel_of_an_open_region_becomes_active_and_its_strip_follows(cx: &mut TestAppContext) {
+fn each_status_icon_selects_its_panel_and_repeating_it_closes_the_region(cx: &mut TestAppContext) {
     let (mut h, views) = bench(cx, true);
     let files = views.focus(&mut h, "files");
     let problems = views.focus(&mut h, "problems");
@@ -134,10 +134,38 @@ fn another_panel_of_an_open_region_becomes_active_and_its_strip_follows(cx: &mut
     assert_eq!(changes.take(), [LayoutChanged { state }]);
     assert_eq!(shown(&mut h, BOTTOM).as_deref(), Some("problems"));
     assert!(focus_on_region_of(&mut h, &problems, &[&files]));
-    // Into the region's strip, and one entry to the left: the panel before `problems`.
-    assert!(!h.key("tab"));
-    assert!(!h.key("left"));
+    assert!(h.bounds("shell-dock-header-problems").is_some());
+    assert!(h.bounds("shell-dock-header-output").is_none());
+    let click = |h: &mut ShellHarness, selector: &'static str| {
+        let button = h.bounds(selector).unwrap();
+        h.cx.simulate_click(button.center(), Modifiers::none());
+        h.draw();
+    };
+    click(&mut h, "shell-dock-button-output");
     assert_eq!(shown(&mut h, BOTTOM).as_deref(), Some("output"));
+    assert!(h.bounds("shell-dock-header-problems").is_none());
+    assert!(h.bounds("shell-dock-header-output").is_some());
+    click(&mut h, "shell-dock-button-output");
+    assert!(h.frame().regions[BOTTOM].is_none());
+    assert_eq!(
+        h.read(|s, _| s.state()).regions[BOTTOM]
+            .active_panel
+            .as_deref(),
+        Some("output")
+    );
+    click(&mut h, "shell-dock-button-problems");
+    assert_eq!(shown(&mut h, BOTTOM).as_deref(), Some("problems"));
+    assert!(h.bounds("shell-dock-header-problems").is_some());
+}
+
+#[gpui::test]
+fn replacing_the_focused_panel_releases_its_hidden_focus(cx: &mut TestAppContext) {
+    let (mut h, views) = bench(cx, true);
+    let output = views.focus(&mut h, "output");
+    let problems = views.focus(&mut h, "problems");
+    h.focus(&output);
+    assert_eq!(activate(&mut h, "problems", false), Ok(()));
+    assert!(focus_on_region_of(&mut h, &problems, &[&output]));
 }
 
 /// Catches a change or a report for the panel that is active already, and a focus that does

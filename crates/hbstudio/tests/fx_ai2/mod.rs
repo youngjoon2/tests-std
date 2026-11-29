@@ -320,6 +320,9 @@ async fn the_next_request_works_on_the_copy_the_earlier_turn_left(cx: &mut TestA
         agents: [first, _],
         conversations,
     } = studio(cx, "fx-ai2-turns");
+    // Command is initially visible in the right dock. Show the conversation whose chips
+    // the rest of this test drives and inspects.
+    crate::scenario::run_title(&mut h, "대화: 열기");
     let opened =
         h.cx.read(|cx| docs.read(cx).snapshot(id).unwrap().revision.to_string());
 

@@ -1,9 +1,5 @@
-//! FR-UXB-24 (design 16 6.2 "자리는 보조 영역이다", UC-6.1, `ux.md` 1): the conversation is a
-//! panel of the auxiliary region and the command panel keeps the right region; a layout an
-//! earlier build saved with the conversation on the right opens it there (judgment 96 wave 3,
-//! decision 1: no hidden move). The review was a panel of the auxiliary region too, until
-//! FX-UI3 made it a tab of the center (FR judgment 96 on the FX-AI request 1;
-//! `fx_ui3::review`).
+//! The right dock alternates between Command and Conversation. The review remains a
+//! central tab. Restore the auxiliary conversation placement written by earlier builds.
 
 use gpui::TestAppContext;
 use hbs_shell::Region;
@@ -41,23 +37,19 @@ fn show(h: &mut AppHarness, id: &str) -> (Option<Region>, Option<String>) {
     )
 }
 
-/// Catches the conversation or the review registered in the right region again (then the
-/// command panel is hidden while one of them is shown), and either of them not drawn. Since
-/// FX-UI3 the review is a tab of the center.
+/// A fresh layout switches its right dock to conversation without hiding the center review.
 #[gpui::test]
-fn the_conversation_and_the_review_open_in_the_auxiliary_region_beside_the_command_panel(
-    cx: &mut TestAppContext,
-) {
+fn the_right_dock_switches_to_conversation_beside_the_center_review(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("fx-ai-place-first");
     let mut h = launch(cx, &scratch);
     assert_eq!(
         show(&mut h, hbstudio::PANEL_COMMAND),
         (Some(Region::Right), Some(hbstudio::PANEL_COMMAND.into()))
     );
-    for (id, region) in [(CONVERSATION, Region::Auxiliary), (REVIEW, Region::Center)] {
+    for (id, region) in [(CONVERSATION, Region::Right), (REVIEW, Region::Center)] {
         assert_eq!(
             show(&mut h, id),
-            (Some(region), Some(hbstudio::PANEL_COMMAND.into())),
+            (Some(region), Some(CONVERSATION.into())),
             "{id}"
         );
     }
@@ -65,13 +57,14 @@ fn the_conversation_and_the_review_open_in_the_auxiliary_region_beside_the_comma
     scratch.finish();
 }
 
-/// Catches a saved layout whose right region shows the conversation opened with the
-/// conversation moved to the auxiliary region (a hidden move) or with an empty right region.
+/// Restore a saved conversation in the auxiliary dock beside the right command panel.
 #[gpui::test]
-fn a_layout_saved_with_the_conversation_on_the_right_opens_it_there(cx: &mut TestAppContext) {
+fn a_layout_saved_with_the_conversation_in_the_auxiliary_dock_opens_it_there(
+    cx: &mut TestAppContext,
+) {
     let scratch = ScratchApp::new("fx-ai-place-saved");
     let mut layout = hbs_shell::LayoutState::default();
-    layout.regions[Region::Right.index()].active_panel = Some(CONVERSATION.into());
+    layout.regions[Region::Auxiliary.index()].active_panel = Some(CONVERSATION.into());
     let state = hbs_workspace::UiState {
         conversation_choices: Default::default(),
         layout: Some(hbs_shell::layout_to_text(&layout)),
@@ -86,17 +79,20 @@ fn a_layout_saved_with_the_conversation_on_the_right_opens_it_there(cx: &mut Tes
     let mut h = launch(cx, &scratch);
     let first = h.cx.read(|cx| shell(&h).read(cx).frame());
     assert_eq!(
-        first.active_panels[Region::Right.index()].as_deref(),
+        first.active_panels[Region::Auxiliary.index()].as_deref(),
         Some(CONVERSATION)
     );
     // The review is a tab of the center (FX-UI3), so the two are seen together.
     assert_eq!(
         show(&mut h, REVIEW),
-        (Some(Region::Center), Some(CONVERSATION.into()))
+        (Some(Region::Center), Some(hbstudio::PANEL_COMMAND.into()))
     );
     assert_eq!(
         show(&mut h, CONVERSATION),
-        (Some(Region::Right), Some(CONVERSATION.into()))
+        (
+            Some(Region::Auxiliary),
+            Some(hbstudio::PANEL_COMMAND.into())
+        )
     );
     assert_eq!(
         show(&mut h, hbstudio::PANEL_COMMAND),

@@ -1,5 +1,10 @@
 # Sources and notices
 
+## Studio panel icons
+
+The eight panel pictograms in `assets/panels/` use the paths of the project's
+approved UIX screen mock (revision 6, ADR 0053).
+
 ## One Dark and One Light
 
 Only color values are transcribed from `docs/spec/ux.md` section 9. Its source

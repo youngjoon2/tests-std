@@ -89,22 +89,29 @@ fn the_seven_menus_fit_and_help_opens_in_the_current_window(cx: &mut TestAppCont
     );
     main.key("escape");
     main.key("ctrl-shift-p");
-    let palette = h.read(|a,cx| a.shell().unwrap().read(cx).palette().unwrap());
-    h.read(|_,cx| {
+    let palette = h.read(|a, cx| a.shell().unwrap().read(cx).palette().unwrap());
+    h.read(|_, cx| {
         let rows = palette.read(cx).items();
         let entries = menu.read(cx).entries();
-        let targets = hbstudio::MENU.into_iter().flat_map(|(_,items)| items);
-        for (entry, (_,target)) in entries.iter().zip(targets) {
+        let targets = hbstudio::MENU.into_iter().flat_map(|(_, items)| items);
+        for (entry, (_, target)) in entries.iter().zip(targets) {
             let command = match target {
                 hbstudio::MenuTarget::Command(id) => *id,
                 hbstudio::MenuTarget::Recent => hbstudio::COMMAND_OPEN_RECENT,
                 hbstudio::MenuTarget::Exports => continue,
             };
             let item = rows.iter().find(|i| i.id.as_ref() == command).unwrap();
-            assert_eq!(entry.shortcut(),item.hint.as_deref(),"{command}");
-            assert_eq!(entry.is_enabled(),item.disabled_reason.is_none(),"{command}");
+            assert_eq!(entry.shortcut(), item.hint.as_deref(), "{command}");
+            assert_eq!(
+                entry.is_enabled(),
+                item.disabled_reason.is_none(),
+                "{command}"
+            );
             if let Some(reason) = &item.disabled_reason {
-                assert!(entry.label().ends_with(reason.as_ref()),"{command}: {reason}");
+                assert!(
+                    entry.label().ends_with(reason.as_ref()),
+                    "{command}: {reason}"
+                );
             }
         }
     });

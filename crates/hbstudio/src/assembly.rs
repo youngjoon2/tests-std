@@ -871,6 +871,7 @@ impl Assembly {
 
     /// The document item's lines from the active document tab's snapshot (49.7 item 1).
     fn refresh_document_status(&mut self, cx: &mut App) {
+        self.refresh_document_indicators(cx);
         let snapshot = self
             .active_document(cx)
             .and_then(|id| self.models.documents.read(cx).snapshot(id));
@@ -879,6 +880,53 @@ impl Assembly {
             self.status.document = lines;
             self.show_item(Item::Document, cx);
         }
+    }
+
+    /// Use the source view’s current, prepared diagnostics strip. Its count rules distinguish
+    /// unchecked layers from a checked layer with zero problems. Position is the source
+    /// selection head, in the text snapshot it belongs to, measured in Unicode scalars.
+    fn refresh_document_indicators(&self, cx: &mut App) {
+        use hbs_schema::Severity;
+        use hbs_view_source::StripKind;
+        let Some(shell) = &self.shell else { return };
+        let mut diagnostics = [None, None];
+        let mut caret = None;
+        if let Some(tab) = shell.read(cx).active_tab()
+            && let Some(source) = self.source_view(&tab)
+        {
+            let frame = source.read(cx).frame(cx);
+            if !frame
+                .strip()
+                .iter()
+                .any(|item| matches!(item.kind, StripKind::Stale(_)))
+            {
+                for item in frame.strip() {
+                    match item.kind {
+                        StripKind::Count(Severity::Error) => {
+                            diagnostics[0] = Some(item.text.clone())
+                        }
+                        StripKind::Count(Severity::Warning) => {
+                            diagnostics[1] = Some(item.text.clone())
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if shell
+                .read(cx)
+                .subview(&tab)
+                .as_ref()
+                .is_none_or(|id| *id == self.fixed.view_ids[0])
+            {
+                caret = frame
+                    .text()
+                    .and_then(|text| text.position(frame.selection().head))
+                    .map(|position| (position.line, position.column));
+            }
+        }
+        shell.update(cx, |shell, cx| {
+            shell.set_document_indicators(diagnostics, caret, cx)
+        });
     }
 
     /// Gives an item view the lines the frame holds for it.

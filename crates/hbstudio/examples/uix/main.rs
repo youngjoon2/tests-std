@@ -51,7 +51,11 @@ impl Capture {
         let root = target.join("uix");
         let workspace = root.join("workspace");
         let batch = root.join("sessions").join(batch);
-        let project = workspace.join("bench-demo");
+        let project = workspace.join(if scene == Scene::CsvTable {
+            "csv-demo"
+        } else {
+            "bench-demo"
+        });
         if !project.join("tests/boot.hbt").is_file()
             || !workspace.join("packs/std/pack.toml").is_file()
         {
@@ -71,9 +75,29 @@ impl Capture {
             format!("language = '{lang}'\ntheme_mode = '{theme}'\n"),
         )
         .map_err(|e| e.to_string())?;
-        let packs = PackPlaceInputs::new(workspace.join("packs").into())
-            .with_user(user.into())
-            .with_trust_root(StoreRoot::new(local.join("station")));
+        if scene == Scene::Welcome {
+            let state = hbs_workspace::UiState {
+                conversation_choices: Default::default(),
+                layout: None,
+                layout_rejected: None,
+                recent_folders: vec![project.clone().into()],
+                session: None,
+            };
+            let text = hbs_workspace::ui_state_to_text(&state)
+                .map_err(|e| format!("Welcome scene state: {e:?}"))?;
+            fs::write(local.join("ui-state.json"), text).map_err(|e| e.to_string())?;
+        }
+        let packs = PackPlaceInputs::new(
+            workspace
+                .join(if scene == Scene::CsvTable {
+                    "csv-packs"
+                } else {
+                    "packs"
+                })
+                .into(),
+        )
+        .with_user(user.into())
+        .with_trust_root(StoreRoot::new(local.join("station")));
         let inputs = AppInputs::new(Ok(AppFolders {
             local: local.into(),
             roaming: roaming.into(),
@@ -117,29 +141,33 @@ impl Capture {
                 let explorer = app
                     .read_with(cx, |a, _| a.explorer())
                     .ok_or("No explorer")?;
-                for (path, child) in [
-                    ("tests", "boot.hbt"),
-                    ("tests/boot.hbt", "Boot banner and current"),
-                ] {
-                    wait_for(path, cx, |cx| {
-                        explorer
-                            .update(cx, |view, cx| view.expand_entry(Path::new(path), cx))
-                            .then_some(())
-                    })
-                    .await?;
-                    wait_for(child, cx, |cx| {
-                        explorer
-                            .read(cx)
-                            .frame(cx)
-                            .rows
-                            .iter()
-                            .any(|row| row.label.as_ref() == child)
-                            .then_some(())
-                    })
-                    .await?;
-                }
+                // A grouped tree exposes indexed files directly. A visible folder ancestor
+                // may also need expanding when the explorer is showing project folders.
+                explorer.update(cx, |view, cx| view.expand_entry(Path::new("tests"), cx));
+                wait_for("indexed boot.hbt", cx, |cx| {
+                    explorer
+                        .update(cx, |view, cx| {
+                            view.expand_entry(Path::new("tests/boot.hbt"), cx)
+                        })
+                        .then_some(())
+                })
+                .await?;
+                wait_for("indexed boot test", cx, |cx| {
+                    explorer
+                        .read(cx)
+                        .frame(cx)
+                        .rows
+                        .iter()
+                        .any(|row| row.label.as_ref() == "Boot banner and current")
+                        .then_some(())
+                })
+                .await?;
             }
-            let path = project.join("tests/boot.hbt");
+            let path = project.join(match self.scene {
+                Scene::CsvTable => "tests/action-event.hbt",
+                Scene::DutForm => "duts/ecu_a.dut.toml",
+                _ => "tests/boot.hbt",
+            });
             app.update(cx, |a, cx| {
                 a.models().context().update(cx, |context, cx| {
                     context.set(
@@ -162,6 +190,9 @@ impl Capture {
                     .ids()
                     .into_iter()
                     .find(|id| a.tab_of(*id).as_ref() == Some(&tab))?;
+                if self.scene == Scene::DutForm {
+                    return Some(());
+                }
                 let analysis = a.models().analysis()?.read(cx);
                 let published = analysis.snapshot(id)?;
                 let now = analysis.now(id)?;

@@ -46,6 +46,18 @@ try {
     $project = Join-Path $workspace 'bench-demo'
     Copy-Item -LiteralPath 'fixtures\s2\example' -Destination $project -Recurse -Force
     Copy-Item -LiteralPath 'packs' -Destination $workspace -Recurse
+    if ($Scene -contains 'uc04-csv-table') {
+        $csvProject = Join-Path $workspace 'csv-demo'
+        Copy-Item -LiteralPath $project -Destination $csvProject -Recurse
+        Copy-Item -LiteralPath 'fixtures\s7\csv\action-event.hbt' -Destination (Join-Path $csvProject 'tests\action-event.hbt')
+        $csvPacks = Join-Path $workspace 'csv-packs'
+        Copy-Item -LiteralPath 'packs' -Destination $csvPacks -Recurse
+        $examplePack = Join-Path $csvPacks 'example'
+        [IO.Directory]::CreateDirectory($examplePack) | Out-Null
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'csv-pack.toml') -Destination (Join-Path $examplePack 'pack.toml')
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'csv-map.toml') -Destination $examplePack
+        Copy-Item -LiteralPath 'fixtures\s7\csv\pulse.type.toml' -Destination $examplePack
+    }
     $record = Join-Path $project '.hbstudio\runs\20260101T000000Z-example'
     [IO.Directory]::CreateDirectory($record) | Out-Null
     Copy-Item -LiteralPath 'fixtures\s9\measurements\rails.run.jsonl' -Destination (Join-Path $record 'run.jsonl')

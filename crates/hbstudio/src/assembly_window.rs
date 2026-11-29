@@ -105,6 +105,17 @@ impl Assembly {
                 }
             }
         }
+        // The confirmed layout uses one right dock. A saved auxiliary placement still opens
+        // the exact panel there. An explicit preference (including its width) wins at restore.
+        let layout = layout.or_else(|| {
+            let mut state = hbs_shell::LayoutState::default();
+            state.regions[hbs_shell::Region::Auxiliary.index()].open = false;
+            state.regions[hbs_shell::Region::Left.index()].preferred =
+                hbs_shell::PreferredSize::WidthRem(270. / 14.);
+            state.regions[hbs_shell::Region::Right.index()].preferred =
+                hbs_shell::PreferredSize::WidthRem(290. / 14.);
+            Some(state)
+        });
         let prepared = match PreparedLayout::for_app(layout, cx) {
             Ok(prepared) => prepared,
             Err(error) => {
