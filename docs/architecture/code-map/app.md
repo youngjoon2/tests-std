@@ -136,9 +136,9 @@ flowchart TD
 | `errors.rs` | 호출이 실패한 까닭. `Display`가 없다 | `OpenError`, `EditFailure`, `SaveError`, `IoFailure`, `Leftover`, `CreateFailure` |
 | `version.rs` | 저장이 본 디스크 판과 덮어쓰기 방식 | `DiskVersion`, `SaveMode` |
 | `disk.rs` | 문서 서비스의 막는 파일 일: 경로 풀기, 여는 규칙의 읽기, 줄 길이 검사, 만들기 검사, 임시 파일과 바꾸기 걸음의 저장. 설정과 UI 상태의 쓰기도 쓴다 | `read_document`, `save_app_file`, `io_failure` |
-| `project.rs` | entity `Project`. 연 폴더를 배경에서 한 번에 하나씩 훑고, 입력 세대를 올리고, 저장된 테스트 파일을 다시 색인한다. 스냅샷은 항목, 파일 목록, 파일 종류, 테스트 색인, 저장 안 된 항목 | `Project`, `ProjectState`, `ProjectSnapshot`, `ProjectEvent`, `ScanLimits`, `TestKey` |
+| `project.rs` | entity `Project`. 연 폴더를 배경에서 한 번에 하나씩 훑고, 입력 세대를 올리고, 저장된 테스트 파일을 다시 색인한다. 프로젝트 DUT 프로필을 저장하면 부모의 변경이 자식의 상속 역할에 반영되도록 폴더를 다시 훑는다. 스냅샷은 파일 종류와 저장된 테스트·그룹·프로필 색인, 저장 안 된 항목 | `Project`, `ProjectState`, `ProjectSnapshot`, `ProjectEvent`, `ScanLimits`, `TestKey` |
 | `scan.rs` | 폴더 걷기(막는다). 단위 시험이 있다 | `walk`, `entry_kind`, `listed` |
-| `index.rs` | 테스트 파일 하나의 색인, 스냅샷의 색인 표, 문서 파일과 항목의 대응. 단위 시험이 있다 | `index_file`, `IndexTable`, `ScanFiles` |
+| `index.rs` | 저장된 테스트와 최상위 `group`의 이름·선언 `LineId`, 상속을 해석한 DUT 역할·시뮬레이션 모델 또는 해석 거부 사유를 색인한다. 정규화한 문서 파일을 스캔 항목에 대응시킨다. 단위 시험이 있다 | `index_file`, `index_profile`, `IndexTable`, `ScanFiles`, `ProjectSnapshot::groups`, `ProjectSnapshot::profile` |
 | `context.rs` | entity `WorkspaceContext`. 고른 DUT 프로필, 벤치, 대상과 그 세대. 프로젝트 폴더마다 마지막 선택을 기억하고 되살린다 | `WorkspaceContext`, `ContextSnapshot`, `ContextEvent`, `Target`, `ProjectChoices`, `RestoreRequest` |
 | `navigator.rs` | entity `Navigator`. 작업공간의 선택 하나, 위치로 가기 요청, 기록된 줄을 여는 요청과 그 답 | `Navigator`, `SelectionSnapshot`, `NavigatorEvent`, `NavLineEvent`, `NavTarget`, `ViewTag` |
 | `settings.rs` | entity `Settings`. 로밍 폴더의 `settings.toml`을 배경에서 읽고 키 하나씩 범위 패치로 쓴다. 키는 `quality-rules.md` 2장의 2~11번 열 | `Settings`, `SettingsSnapshot`, `SettingsEvent`, `SettingKey`, `SETTING_KEYS`, `Language` |
@@ -445,7 +445,7 @@ flowchart TD
 | `scrollbar.rs` | `ScrollHandle` 위에 겹쳐 그리는 스크롤 막대. 배치 공간과 포커스가 없다 | `Scrollbar`, `ScrollAxis`, `ScrollSource` |
 | `scrollbar_tests.rs` | `scrollbar.rs`의 창 없는 시험. 기대 치수는 결정에서 따로 계산한다 | |
 | `split.rs` | 두 영역 사이의 포커스 가능한 분할 막대와 검사한 rem 크기. 크기를 적용하는 것은 부모다 | `Splitter`, `SplitExtent`, `SplitChanged`, `SplitAxis` |
-| `table.rs` | 머리 행이 고정된 가상 표. 칸 콜백은 보이는 행에만 부른다 | `Table`, `TableColumns`, `ColumnWidth`, `TableEvent` |
+| `table.rs` | 머리 행이 고정된 가상 표. 보이는 행마다 칸 콜백과 기본 바탕 토큰을 조회한다. 행 전체의 선택·hover는 키트가 그린다 | `Table`, `Table::with_row_background`, `TableColumns`, `ColumnWidth`, `TableEvent` |
 | `tabs.rs` | 넘기는 탭 막대. 보이는 쪽만 만들고, 저장 안 됨 점과 닫기 표시, 선택의 원인을 낸다. 탭을 지우는 것은 호스트다 | `TabBar`, `TabItem`, `TabSelected`, `TabCloseRequested`, `TAB_DIRTY_TOOLTIP` |
 | `tree.rs` | 주인의 `TreeSource`에 그리는 행만 묻는 가상 트리. 행 검사, 펼침 요청, 여러 행 표시, 행의 토글, 스크롤 막대, Ctrl+C | `Tree`, `TreeSource`, `TreeRow`, `TreeEvent`, `row_text` |
 | `lane.rs` | 구간 여럿을 한 가로축에 놓는 축(비례 또는 로그)과 트랙·길이 칩 그리기. 자리는 주인이 미리 계산한다 | `Axis`, `LaneShape`, `LaneStart`, `lane_track`, `length_chip`, `TRACK` |
@@ -687,6 +687,7 @@ flowchart TD
 | `tables.rs` | 토큰 부류의 색, 심각도의 표시와 낱말, 빠른 수정의 제목, 완성과 수정의 메뉴 행, 문맥 메뉴의 구조 편집 항목 | `token_kind`, `finding_mark_in`, `SEVERITY_LABELS`, `QUICK_FIX_TITLES` |
 | `outline.rs` | 패널 `개요`. 공유 선택이 가리키는 문서의 분석 개요를 키트 트리로 보이고, 캐럿의 행을 표시하고, 활성을 이동 요청으로 바꾼다 | `OutlineView`, `OutlineFrame`, `OutlineState`, `outline_rows_in` |
 | `test_format.rs` | 읽기 전용 변환 보기. 원문 그대로 보기와 배경 변환을 맡는다. `.hbt`의 CSV 보기는 키트 표에 여섯 원래 열과 소스 줄을 표시한다. 거부 표의 행을 활성화하면 원문의 해당 줄로 간다 | `TestFormatView`, `TestFormatEvent` |
+| `csv_grid.rs` | 배경 변환 답에서 가상 표에 쓸 여섯 셀, TC#/Sequence에 따른 띠, 원래 레코드와 대응 `.hbt` 줄 범위를 준비한다. 거부 답은 위치와 이유·원문을 가진 행으로 바꾼다 | `Grid::converted`, `Grid::refusals` |
 | `fixtures/` | 기능 `fixtures`의 손 값(`mod.rs`, `part1.rs`, `refused.rs`, `scenario.rs`, `widget.rs`): 1부 값의 사본과 근거 문장, 2단계 편집기 시나리오의 파일과 사례와 표 사본, 거절된 수정, 위젯을 시험에 내주는 자리 | `expected_part1_values`, `scenario_cases`, `wrong_document_fix`, `editor_of` |
 
 **입구.**
@@ -742,6 +743,8 @@ flowchart TD
 | `lib.rs` | 모듈 `view`의 공개 항목 전부와 레인 값 셋을 다시 내보낸다 | `create_steps`, `CardLanes`, `WindowLane`, `LaneDrawn` |
 | `view.rs` | 뷰의 엔티티, 서비스, 기록, 사건. 분석을 받아 배경에서 카드를 짓고, 접기, 선택, 옮기기, 레인 칸, 계획 재생 자리를 다룬다 | `StepsView`, `create_steps`, `StepsServices`, `StepsFrame`, `CardRecord` |
 | `rows.rs` | 고정 높이 행을 배경에서 준비한다. 투영의 부분과 풀리지 않은 발견을 카드 행으로, 접기 색인과 트리 원천을 짓는다 | `Built`, `Source`, `FoldKey`, `Row` |
+| `slots.rs` | 분석 시점의 문서와 계획으로 슬롯의 원문 줄과 수, 미리보기, 역할별 동작·창·읽기 근거를 미리 모은다 | `build`, `Slot`, `RoleRow` |
+| `cards.rs` | 고정 높이 슬롯 카드를 `uniform_list`의 가시 범위에 그리고, 레일의 접기·쪽 이동·선택을 처리한다 | `StepsView::cards_view`, `StepsView::card_key` |
 | `lanes.rs` | 카드마다 창 레인. 계획 값(앵커, 지연, 길이, 둘레의 반복)만으로 짓고, 모르는 길이는 레인 없이 `모름(이유)` 글로 둔다 | `CardLanes`, `WindowLane`, `LaneDrawn`, `card_lanes` |
 | `move_card.rs` | 카드 옮기기의 계획. 구조 편집기의 `EditOp::MoveBlock`으로 패치를 받고, 옮긴 줄의 새 식별을 찾는다 | `plan`, `moved_line` |
 | `state.rs` | 분석과 `Now`에서 `DerivedState`를 정한다(층의 이유, 투영 오류, 투영 없음) | `state` |
@@ -781,7 +784,7 @@ flowchart TD
 
 **자리와 자료.**
 
-- 자리: 문서 탭의 하위 보기 `다이어그램`(`diagram`, `SUBVIEW_DIAGRAM`)이다. `crates/hbstudio/src/assembly_tabs.rs`의 `try_show_document`가 모델에 분석이 있는 `.hbt`에만 `create_diagram`으로 만든다. 고르기는 명령 `hbstudio.editor.view_diagram`이다. 왼쪽은 곧은 사슬의 트리, 오른쪽은 타임라인의 가상 목록이다. 화면 기준은 [`ux.md` 2.1](../../spec/ux.md#21-대응표-요구)의 "다이어그램" 줄과 [6절](../../spec/ux.md#6-다이어그램과-타임라인)이다.
+- 자리: 문서 탭의 하위 보기 `다이어그램`(`diagram`, `SUBVIEW_DIAGRAM`)이다. `crates/hbstudio/src/assembly_tabs.rs`의 `try_show_document`가 모델에 분석이 있는 `.hbt`에만 `create_diagram`으로 만든다. 고르기는 명령 `hbstudio.editor.view_diagram`이다. 사슬과 타임라인이 같은 가상 목록의 한 행을 공유한다. 접힘과 선택은 같은 행을 따르고, 상세는 Selected에서 본다. 화면 기준은 [`ux.md` 2.1](../../spec/ux.md#21-대응표-요구)의 "다이어그램" 줄과 [6절](../../spec/ux.md#6-다이어그램과-타임라인)이다.
 - 스냅샷: 서비스 묶음은 `DiagramServices`(`Documents`, `Navigator`, `Analysis`)다. 사슬과 표지는 `DocumentAnalysis`의 `projection`과 그 판의 `DocumentSnapshot`에서 배경으로 짓고, 신선도는 `Analysis::now`의 `Now`로 정한다. 모델은 [#hbs_workspace](#hbs_workspace).
 - 사건·동작: 사건을 내지 않는다(`EventEmitter`가 없다). 다른 뷰와는 `Navigator::select`로 공유 선택을 내고 받기만 한다. 공개 동작은 `DiagramView::select_line`, `DiagramView::set_folded`, `DiagramView::set_analysis`이고 실패는 `DiagramError::Unavailable`이다. 조립은 `crates/hbstudio/src/assembly_live_line.rs`에서 `DiagramView::set_plan_position`을 부르고, `Assembly::diagram_view`로 뷰를 내준다.
 
@@ -792,9 +795,9 @@ flowchart TD
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
 | `lib.rs` | 모듈 `timeline`과 `view`의 공개 항목을 모두 다시 내보낸다 | `create_diagram`, `TIMELINE` |
-| `view.rs` | 뷰의 엔티티, 서비스, 기록. 분석을 받아 배경에서 배치를 짓고, 트리와 타임라인에 주고, 선택과 접기와 계획 재생 자리를 다룬다 | `DiagramView`, `create_diagram`, `DiagramServices`, `DiagramFrame`, `ChainRecord`, `MarkRecord` |
+| `view.rs` | 뷰의 엔티티, 서비스, 기록. 분석을 받아 배경에서 배치를 짓고, 가상 목록에 사슬·표지·시간 축을 함께 그리며, 선택과 접기와 계획 재생 자리를 다룬다 | `DiagramView`, `create_diagram`, `DiagramServices`, `DiagramFrame`, `ChainRecord`, `MarkRecord` |
 | `layout.rs` | 투영에서 사슬의 노드와 표지, 자원 레인의 끝, 타임라인의 축 하나를 짓고(`Layout`), 접힘에 맞춰 보이는 행을 고른다(`Visible`, 키트 트리의 원천) | `Layout::build`, `Visible::build` |
-| `drawing.rs` | 표지의 글과 축의 글, 표지 하나를 키트 테마로 그리는 캔버스 | `mark_element`, `axis_caption`, `interval_text`, `TRACK_REM` |
+| `drawing.rs` | 짧은 표지와 상세 근거, 상대 축의 양 끝과 원점, 지령·응답 빗금과 조건 대기의 상한 점선 및 범례를 그린다 | `mark_element`, `axis_ruler`, `axis_caption`, `interval_text`, `limit_sample` |
 | `timeline.rs` | 표지 종류와 그 대상 낱말의 표, 계획 구간과 기준점 | `MarkKind`, `TIMELINE`, `PlanInterval`, `PlanAnchor` |
 | `state.rs` | 분석과 `Now`에서 `DerivedState`를 정한다 | `state` |
 
@@ -842,13 +845,14 @@ flowchart TD
 |---|---|---|
 | `lib.rs` | 공개 표면을 다시 내보낸다 | `create_explorer`, `visible_rows` |
 | `view.rs` | 뷰의 엔티티, 서비스, 상태, 기록, 사건. 스냅샷, 펼침, 거르기가 바뀔 때 배경에서 행과 원천을 짓고, 끝난 것을 트리에 준다. 활성을 이동 요청으로 바꾼다 | `ExplorerView`, `ExplorerServices`, `ExplorerFrame`, `ExplorerEvent`, `ExplorerState` |
-| `rows.rs` | Tests의 스크립트·명령 그룹·DUT 프로필 행과 Folders의 디렉터리 행. 스냅샷, 프로필 선택, 펼침 셋과 태그 필터에서 만든다 | `script_rows`, `visible_rows`, `ExplorerRow`, `ExplorerRowKind`, `ExpandedSet`, `TagFilter` |
+| `rows.rs` | Tests의 세 구역과 개수, 저장된 그룹·선언 줄, 프로필 오류와 Folders의 디렉터리 행. 스냅샷, 프로필 선택, 펼침 셋과 태그 필터에서 만든다 | `script_rows`, `visible_rows`, `ExplorerRow`, `ExplorerRowKind`, `ExpandedSet`, `TagFilter` |
 | `source.rs` | 끝난 행 묶음 하나 위의 키트 트리 원천. 식별, 식별 표, 부모 표를 한 번에 짓고 답은 찾기만 한다 | `ExplorerSource` |
 | `strings.rs` | 사용자가 보는 고정 문구와, 내용을 모르는 행의 메모를 짓는 함수 셋 | `EXPLORER_TITLE`, `EXPLORER_SCANNING`, `failure_note`, `issue_note`, `open_error_note` |
 
 **입구.**
 
 - `create_explorer`와 `ExplorerServices`: 조립의 패널 공장.
+- `ExplorerView::expand_entry`는 장면 준비에서 태그 필터가 비었을 때, 현재 보이는 폴더나 펼칠 수 있는 파일을 프로젝트 상대 경로로 찾아 트리와 같은 비동기 펼침을 요청한다. 해당 행을 찾지 못하면 `false`를 돌려준다.
 - `ExplorerEvent`: 조립이 알림으로 받는다.
 - `EXPLORER_TITLE`, `EXPLORER_TRUNCATED`, `EXPLORER_UNREADABLE`: 조립의 등록과 고정 글(`crates/hbstudio/src/assembly_register.rs`). `open_error_note`, `EXPLORER_SCANNING`, `EXPLORER_TAGS_UNKNOWN`: 조작 통로의 보기 답(`crates/hbstudio/src/assembly_operate_look.rs`).
 
@@ -1138,8 +1142,8 @@ flowchart TD
 
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
-| `lib.rs` | 팩 관리자: 팩 목록과 상세 목록(키트의 가상 목록 둘), 레지스트리 사건, 고른 팩의 레지스트리 상세, 상태 낱말과 아이콘, 허용 기록을 읽지 못한 줄 | `PacksPanel`, `PacksPanel::bind`, `entry_lines`, `state`(공개 이름 `pack_state_text_in`), `state_icon` |
-| `manager.rs` | 입력 셋(폴더, 인터프리터, 허용할 팩 id)과 단추, 검사 답의 상세 줄, 확인 글과 그 한도, 요청 짓기와 보내기, 세션 사건 | `Controls`, `report_rows`, `confirmation_text`, `PackConfirmation`, `CONFIRM_FILES_MAX`, `CONFIRM_LINES_MAX` |
+| `lib.rs` | 팩 관리자: 팩 목록과 상세 목록(키트의 가상 목록 둘), 레지스트리 사건, 고른 팩의 Pack·Drivers 구역, 능력별 검증이 있는 폴더 검사로 가는 안내, 상태 낱말과 아이콘, 허용 기록을 읽지 못한 줄 | `PacksPanel`, `PacksPanel::bind`, `entry_lines`, `state`(공개 이름 `pack_state_text_in`), `state_icon` |
+| `manager.rs` | 입력 셋(폴더, 인터프리터, 허용할 팩 id)과 단추, 폴더 검사 답의 Pack·Drivers·Files 구역과 능력별 검증 수준, 확인 글과 그 한도, 요청 짓기와 보내기, 세션 사건 | `Controls`, `report_rows`, `confirmation_text`, `PackConfirmation`, `CONFIRM_FILES_MAX`, `CONFIRM_LINES_MAX` |
 | `manager/tests.rs` | `manager.rs`의 단위 시험 | |
 | `problems.rs` | 레지스트리 문제의 글(`레지스트리 · ` 뒤) | `label`(공개 이름 `registry_problem_text_in`) |
 | `fixtures/mod.rs` | `fixtures` 기능의 시험 진입점: 그린 단추와 같은 입력과 동작, 알림 줄, 목록 행의 글. `hbstudio`의 시험이 쓴다 | `report`, `choose`, `activate`, `message`, `rows` |
@@ -1205,7 +1209,7 @@ flowchart TD
 - [수동 요청]의 단추는 그린 때의 `ManualRequest`를 쥐고, 누를 때 지금 폼의 것과 같은지 본다(`submit`). 가용성은 `BenchSnapshot::manual_available`이다. 가드, 한계, 확인은 엔진의 것이다(I12). 이 크레이트는 효과 등급을 보일 뿐이다.
 - `guard_effect`는 엔진 가드의 규칙(`guard::bench_effect`)을 옮긴 것이다. 모니터는 엔진에 의존할 수 없어서 `hbstudio`의 `fx_ui3::monitor::the_guard_class_is_the_engines_bench_effect`가 둘을 맞춘다. 엔진 쪽을 고치면 이 함수도 고친다.
 - 시뮬레이션 실행의 값(원천 `시뮬레이션`, I13)을 보이고 벤치가 연결되어 있지 않으면, 수동 컨트롤은 모두 `SIMULATION_SESSION`의 이유로 꺼진다.
-- 배경 일: 행 짓기(`series::rows`)와 옛 행의 해제. 고르는 칸의 목록은 폼을 다시 지을 때 짓고 render에서 짓지 않는다.
+- 배경 일: 행 짓기(`series::rows`)와 옛 행의 해제. 새 행이 준비되면 선택 인덱스의 계열 식별을 앞 행과 대조하고 달라졌으면 가상 목록의 선택을 비운다. 고르는 칸의 목록은 폼을 다시 지을 때 짓고 render에서 짓지 않는다.
 - `hbs_testkit`은 dev 의존에 있지만 시험 코드가 부르지 않는다. gate: `deps`는 `hbs_ui`, `@model`, `@pure_data`이고 따로 걸린 규칙은 없다.
 
 **시험.**
@@ -1241,7 +1245,7 @@ flowchart TD
 | `lib.rs` | 공개 타입과 다시 내보내기. 서비스 묶음, 틀, 사건, AI 조작의 시작 꼴, 호스트가 주는 함수 타입 | `RunServices`, `RunFrame`, `RunSettingsFrame`, `RunPanelEvent`, `OperationStep`, `OperationStart`, `StartedByWords`, `LoopRounds`, `run_inputs_reason` |
 | `panel.rs` | 실행 패널 엔티티. 모델 사건을 받아 `show`에서 틀, 위치 줄, 끝 사실, 차례 줄, 들여다보기, 사람의 줄을 짓고 그린다. [시작]·[정지]의 판단 함수 | `RunPanel`, `create_run_panel`, `RunPanel::start_reason`, `RunPanel::stop_reason`, `RevealReview`, `ShowResults` |
 | `launch.rs` | 시작의 조정자. 입력 확인, 저장, 분석 대기, 수락한 줄의 확인, 엔진 세션 열기(`Station::start_session`), `Runs::start_with`, 세션 사건 전달(`Runs::receive`), 여러 프로필의 차례(`Runs::begin_series`), 디버그 실행 중의 중단점 교체 | `Launch`, `LaunchEvent`, `LaunchChoice` |
-| `settings.rs` | 실행 설정 대화상자. 범위, 테스트 파일, 이미지, 실제 속도, DUT 프로필, 대상, 디버그의 행을 키트 트리에 싣는다. 행과 이미지 이름(`hbs_workspace::DutDocumentReader`)은 배경에서 구한다 | `RunSettingsView`, `create_run_settings`, `RunSettingsView::confirm`, `RunSettingsFrame::confirm_label` |
+| `settings.rs` | 실행 설정 대화상자. 범위, 테스트 파일, 이미지, 실제 속도, DUT 프로필, 대상, 디버그의 행을 키트 트리에 싣는다. 행과 이미지 이름(`hbs_workspace::DutDocumentReader`)은 배경에서 구한다. 일반 행의 선택과 적용을 나누고 하단 초점은 취소→실행 순이다 | `RunSettingsView`, `create_run_settings`, `RunSettingsView::confirm`, `RunSettingsFrame::confirm_label` |
 | `review.rs` | 수락한 줄의 실행 전 확인 화면. 줄 커서와 키로 끝까지 읽는다 | `Prompt`, `surface` |
 | `breakpoints.rs` | 중단점 목록. 열린 문서의 중단점 모음에서 행을 배경에서 짓고, 지우기·줄로 가기·모두 지우기 물음 | `BreakpointList`, `BreakpointAction`, `BreakpointListRow`, `BreakpointPrompt`, `LINE_TEXT_CHARS_MAX` |
 | `debug_controls.rs` | 디버그 띠. 그린 실행과 관찰 토큰으로만 조작을 보낸다(`Runs::debug_control`). 벤치 멈춤의 남은 시간 | `DebugFrame`, `RunPanel::debug_command`, `RunPanel::refresh_clock` |

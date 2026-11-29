@@ -26,7 +26,7 @@ hbs.exe export "records/example-run" --format csv-lines
 
 성공하면 UTF-8 문서가 표준 출력에 실리고 종료 코드는 0이다. CI에서는 표준 출력 바이트를 결과 파일로 받는다. Windows PowerShell 5.1의 `>`는 표준 출력을 UTF-16으로 다시 써서 바이트가 바뀌므로, 명령 프롬프트의 `>`나 표준 출력을 그대로 받는 CI 단계를 쓴다. 실패 시 표준 오류의 원인과 종료 코드를 확인한다. `--lang en`과 `--lang ko`는 사용법과 사람이 읽는 진단에 적용된다.
 
-앱에서는 결과 패널에서 고른 기록을 **내보내기(Export)** 메뉴의 **JUnit XML**, **CSV**, **줄 단위 CSV로 내보내기(Export line CSV)** 중 하나로 고른 파일에 쓴다. 줄 단위 CSV는 `--format csv-lines`의 형식이다. 바이트는 `hbs export`와 같다. 있는 파일은 바꿀지 물은 뒤에만 바꾸고, 실행 기록 폴더 안에는 쓰지 않는다(판정 97, [ADR 0039](../adr/0039-full-review-owner-bundles.md)).
+앱에서는 결과 패널에서 고른 기록을 **내보내기(Export)** 메뉴의 **JUnit XML로 내보내기(Export JUnit XML)**, **CSV로 내보내기(Export CSV)**, **줄 단위 CSV로 내보내기(Export line CSV)** 중 하나로 고른 파일에 쓴다. 줄 단위 CSV는 `--format csv-lines`의 형식이다. 바이트는 `hbs export`와 같다. 있는 파일은 바꿀지 물은 뒤에만 바꾸고, 실행 기록 폴더 안에는 쓰지 않는다(판정 97, [ADR 0039](../adr/0039-full-review-owner-bundles.md)).
 
 | 확인할 값 | 해석 |
 |---|---|

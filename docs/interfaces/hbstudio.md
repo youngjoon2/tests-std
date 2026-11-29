@@ -322,8 +322,8 @@ FX-RES의 명령 일곱은 조립 자신의 표 `COMMANDS_WAVE3`(`src/commands_w
 | `hbstudio.results.failures_only` | `결과: 실패만 보기 켜고 끄기` / `Results: Show failures only or all rows` | [실패만 보기]를 켜고 끈다 |
 | `hbstudio.results.previous_failure` | `결과: 이전 실패` / `Results: Previous failure row` | [이전 실패] |
 | `hbstudio.results.next_failure` | `결과: 다음 실패` / `Results: Next failure row` | [다음 실패] |
-| `hbstudio.results.export_junit` | `결과: 선택한 기록을 JUnit XML로 내보내기` / `Results: Export selected record as JUnit XML` | [내보내기] → [JUnit XML] |
-| `hbstudio.results.export_csv` | `결과: 선택한 기록을 CSV로 내보내기` / `Results: Export selected record as CSV` | [내보내기] → [CSV] |
+| `hbstudio.results.export_junit` | `결과: 선택한 기록을 JUnit XML로 내보내기` / `Results: Export selected record as JUnit XML` | [내보내기] → [JUnit XML로 내보내기] |
+| `hbstudio.results.export_csv` | `결과: 선택한 기록을 CSV로 내보내기` / `Results: Export selected record as CSV` | [내보내기] → [CSV로 내보내기] |
 
 - `결과: 선택한 기록 삭제`(49.11.1)는 이력에 표시한 기록이 있으면 그 기록들을 지운다(계약 58의 FX-RES 절).
 - 거절 알림의 제목은 등록한 모든 표에서 찾는다(`command_titles`).
@@ -482,7 +482,7 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
 | `expected_status_items()` | 상태 항목 셋의 id, 등록 차례 | S2-G7 |
 | `expected_changed_on_disk()` | 물음의 제목, 덧붙임, 답 셋, 답의 번호(다시 읽기, 덮어쓰기, 처음, 취소), 지어낸 제목 둘과 그 글(`ChangedOnDisk`) | S2-G7 |
 | `expected_status_words()` | 49.14의 낱말, 이유, `NOTICES_MAX`(`StatusWords`) | S2-G7 |
-| `expected_explorer_after_open(lang)` | `PROJECT_FILES`의 스캔이 끝나면 Tests에서 세 구역을 지정한 언어로 보여 준다. 첫 구역의 펼친 목록에 테스트 파일 두 개가 프로젝트 상대 경로로 나타나며, 나머지 두 구역은 접혀 있다 | UIX |
+| `expected_explorer_after_open(lang)` | `PROJECT_FILES`의 스캔이 끝나면 Tests에서 세 구역이 모두 펼쳐진다. 지정한 언어의 구역 머리와 개수, 프로젝트 상대 경로로 표시된 두 스크립트 파일과 각 파일의 테스트 수를 검사한다 | UIX |
 
 **시험 대상**(`tests/hbstudio.rs`의 모듈).
 

@@ -381,7 +381,7 @@ test Welcome banner
 - 파일 메뉴와 팔레트의 「폴더 열기」와 「새 문서」, 환영 탭의 **[폴더 열기]**
 - 팔레트의 「테스트 파일 가져오기」. 원본 파일과 새 파일의 경로 창을 차례로 열기 때문에 이 확인 창도 두 번 뜹니다.
 - 팔레트의 「테스트 파일 내보내기」
-- **결과** 패널의 **내보내기** 메뉴의 JUnit XML, CSV, 줄 단위 CSV와 같은 팔레트 명령. 이 확인 창은 결과 패널이 띄우며 글과 단추는 같습니다([결과 보기](#결과-보기)).
+- **결과** 패널의 **내보내기** 메뉴의 **JUnit XML로 내보내기**, **CSV로 내보내기**, **줄 단위 CSV로 내보내기**와 각 형식에 대응하는 팔레트 명령. 이 확인 창은 결과 패널이 띄우며 글과 단추는 같습니다([결과 보기](#결과-보기)).
 - 실행 설정 화면의 「이미지 · {이름}」 행(이미지 파일 고르기). 확인 창이 뜨는 동안 실행 설정 화면은 잠시 비켜 있다가, 답하면 같은 설정으로 돌아옵니다([실행 설정 화면](#실행-설정-화면)).
 
 확인 창은 이렇게 생겼습니다.
@@ -1793,7 +1793,7 @@ AI 도우미의 변경을 [변경 검토](#변경-검토)에서 수락한 뒤, �
 | **[선택한 기록 삭제]** | Delete selected record | 고른 기록을 지웁니다. 이력에 표시한 기록이 있으면 **[고른 기록 {n}개 삭제]**(Delete {n} marked records)가 되어 표시한 기록을 지웁니다 | [기록 삭제](#기록-삭제) |
 | **[실패만 보기]** | Failures only | 실패만 보이기를 켜고 끕니다. 켜져 있으면 눌린 모양입니다 | [실패만 보기](#실패만-보기) |
 | **[이전 실패]**, **[다음 실패]** | Previous failure row, Next failure row | 앞이나 뒤의 실패 행을 고릅니다 | [실패만 보기](#실패만-보기) |
-| **[내보내기]** 메뉴의 JUnit XML, CSV, 줄 단위 CSV | Export JUnit XML, Export CSV, Export line CSV | 고른 기록을 파일로 내보냅니다 | [실행 기록 내보내기](#실행-기록-내보내기) |
+| **[내보내기]** 메뉴의 **JUnit XML로 내보내기**, **CSV로 내보내기**, **줄 단위 CSV로 내보내기** | Export JUnit XML, Export CSV, Export line CSV | 고른 기록을 파일로 내보냅니다 | [실행 기록 내보내기](#실행-기록-내보내기) |
 | 기록 걷기 단추 여덟 | — | 기록을 디버거처럼 다시 따라갑니다. 걸을 위치가 있을 때만 보입니다 | [기록 걷기](#기록-걷기) |
 
 - 지금 쓸 수 없는 단추는 꺼지고, 마우스를 올리면 「{단추} · 쓸 수 없음({이유})」가 보입니다. 이유는 「고른 기록 없음」, 「찾는 중」, 「기록에 실패 없음」, 「기록을 내보내는 중」, 「삭제 확인 중」 같은 것입니다.
@@ -5049,8 +5049,8 @@ export_version,source,rehearsal,dut,file,test_line,id,title,n,kind,part,line_fil
 | 「결과: 기록 걷기 한 걸음 뒤로」 | Results: Record walk Step Back | **[한 걸음 뒤로]** |
 | 「결과: 실패만 보기 켜고 끄기」 | Results: Show failures only or all rows | **[실패만 보기]** |
 | 「결과: 이전 실패」, 「결과: 다음 실패」 | Results: Previous failure row, Results: Next failure row | **[이전 실패]**, **[다음 실패]** |
-| 「결과: 선택한 기록을 JUnit XML로 내보내기」 | Results: Export selected record as JUnit XML | **내보내기 → JUnit XML** |
-| 「결과: 선택한 기록을 CSV로 내보내기」 | Results: Export selected record as CSV | **내보내기 → CSV** |
+| 「결과: 선택한 기록을 JUnit XML로 내보내기」 | Results: Export selected record as JUnit XML | **내보내기 → JUnit XML로 내보내기** |
+| 「결과: 선택한 기록을 CSV로 내보내기」 | Results: Export selected record as CSV | **내보내기 → CSV로 내보내기** |
 | 「결과: 선택한 기록을 줄 단위 CSV로 내보내기」 | Results: Export selected record as line CSV | **내보내기 → 줄 단위 CSV로 내보내기** |
 
 기록을 고르지 않았으면 모두 「쓸 수 없음(고른 기록 없음)」입니다. 그 밖의 이유는 「쓸 수 없음(기록 처음)」, 「쓸 수 없음(기록 끝)」, 「쓸 수 없음(고른 기록 위치에 원본 줄 없음)」, 「쓸 수 없음(다음 실패 없음)」, 「쓸 수 없음(기록을 내보내는 중)」 같은 것입니다.

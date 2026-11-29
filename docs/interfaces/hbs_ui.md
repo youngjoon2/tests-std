@@ -1799,6 +1799,7 @@ impl Table {
         tab_index: isize, cell: impl Fn(usize, usize, UiStyle, &mut Window, &mut App) -> AnyElement + 'static,
         cx: &mut Context<Self>) -> Self;
     pub fn row_count(&self) -> usize; pub fn selected(&self) -> Option<usize>; pub fn frame(&self) -> TableFrame;
+    pub fn with_row_background(self, background: impl Fn(usize) -> Token + 'static) -> Self;
     pub fn set_row_count(&mut self, count: usize, cx: &mut Context<Self>) -> Result<(), TableError>;
     pub fn select(&mut self, row: usize, cx: &mut Context<Self>) -> Result<(), TableError>;
 }
@@ -1812,6 +1813,7 @@ impl Table {
   칸 콜백 `cell(row, column, style, ..)`은 보이는 행에만 부른다. 콜백은 표의 그리기 안에서 도는
   동기 닫힘이고(46.1) 싸야 한다. 머리 행은 고정이다. 칸의 내용은 콜백이 만든 요소이고 긴 글은
   호출자가 키트의 `TruncatedLabel`로 넣는다. 머리 행의 제목은 키트가 말줄임한다.
+- **행 바탕.** `with_row_background`는 가상 목록이 그리는 행 번호로 바탕 토큰을 고른다. 키트가 칸 사이와 여백까지 행 전체를 칠한다. 기본 토큰은 `GhostBackground`다. 포인터 아래 행은 `GhostHover`, 선택 행은 포인터 위치와 관계없이 `GhostSelected`가 우선한다. CSV 보기는 슬롯에 따라 `EditorBackground`와 `PanelBackground`를 번갈아 준다.
 - **행의 치수.** 행의 높이는 키트 목록의 행 높이(`UiMetrics::row_height`)이고 칸의 여백은
   `padding`과 `space`다(46.16과 같다, 주도 세션의 답).
 - **선택.** 선택 하나. 키는 목록과 같다(`up`, `down`, `home`, `end`, `pageup`, `pagedown`).
