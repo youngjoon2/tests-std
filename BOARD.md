@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-29 | main@ff9eff7(origin 같음, 전체 시험·전체 gate(links 단계 포함)·gate 자체 시험 PASS) | 도는 꾸러미: TGL-SOFT(g1)
+updated: 2026-11-29 | main@f67aa0a(ADR 0051·0052, 전체 gate 확인 뒤 push) | 도는 꾸러미: UIX(Codex w1:p2, g1)
 
 **지금.** 단계 0~7, 전체 검토와 수정 물결, cmd 준비, 블랙박스 검증, AI 조작과 그 후속, 문서 정리가 모두 main에 들어갔다. 그 뒤 소유자 요청의 DOC-SET(문서 여덟), 소유자 답 L1~L3의 꾸러미 넷, 그리고 소유자 지시 "계정 전환했으니 계속 진행"(2026-11-29)으로 경미한 후속 후보를 정리한 FU 열(아래)이 들어갔다. 이어받는 사람은 main의 `docs/process/handover.md`(이어받기 안내, 기준 `2461e1b`)부터 읽는다. 남은 것은 소유자 확인, 실장비, 소유자의 결정, 하지 않기로 한 계약 변경 후보와 경미한 후속 후보다(이어받기 안내 3절). 새 꾸러미는 소유자의 방향을 받은 뒤에 띄운다.
 
@@ -11,7 +11,7 @@ updated: 2026-11-29 | main@ff9eff7(origin 같음, 전체 시험·전체 gate(lin
 - 2026-11-28: AI 조작의 남은 후속까지 진행(끝남).
 - 2026-11-29: "계정 전환했으니 계속 진행". 경미한 후속 후보의 정리 FU로 했다(끝남).
 - 2026-11-29: "토글모양은 모서리가 둥글어도 될거같아". 미리보기 페이지(https://claude.ai/artifact/9cCHVUn3HunGBEJTVS5jn6, 코드의 값으로 그린 그림)의 세 안(각짐, 알약(권장), 조금 둥글게) 가운데 「"조금 둥글게"가 제일 나은듯」: 스위치의 바탕 0.25 rem, 손잡이 0.125 rem. 꾸러미 TGL-SOFT, ADR 0050.
-- 2026-11-29: 소유자가 GUI를 직접 써 보며 리뷰한다. 주도 세션이 main `target\app\`을 빌드해 둔다. 지적은 채팅으로 받아 판정하고 수정 꾸러미로 돌린다.
+- 2026-11-29: 소유자가 앱을 띄워 보고 "GUI가 너무 허접한데? 이게 완성된거야?". 지적 넷(메뉴 막대, 왼쪽 프로젝트 트리, Zed다운 모양, 단추의 입체감)과 "codex에 맡겨서 개선". 설계안 승인 "좋아 개선안을 codex로 넘겨서 통째로 넘겨서 진행해줘. 모두 완료되면 한번에 리뷰진행. 직접 GUI를 실행해보면서 의도대로 구현되었는지 테스트할 수 있어야해", "사용 언어는 영어를 기본으로 진행해줘.", "codex 는 현재 herdr에 띄워져있는 astra 6.2 ultra 세션으로 진행", GUI 권한의 답 "찍기만 (권장)". ADR 0051, 0052. 꾸러미 UIX. 리뷰용 앱은 main `target\app\`(ff9eff7 판, 토글 변경 전).
 
 ## 소유자의 답을 기다리는 것
 | # | 무엇 | 권장 | 상태 |
@@ -39,7 +39,7 @@ updated: 2026-11-29 | main@ff9eff7(origin 같음, 전체 시험·전체 gate(lin
 | 5 | 디버그, 모니터, 팩, 디버거, 묶음 D 동결 | 26af609 |
 | 6 | AI | 4863b65 |
 | 7 | 증명, 화면 언어, 타이핑 없는 작성, CSV 형식 | fe3a27d(후속 3956401) |
-| 7 뒤 | 전체 검토 FR과 수정 물결(71), cmd 준비, BB-X, AI 조작(계약 59)과 후속, 문서 정리, 각진 모서리, DOC-SET, L1~L3, FU | c90f879, a603a55, b485853, 5ef0d50, 01eb4ec, 68a54fc, ea7c27f, 692a7ad, ff9eff7 |
+| 7 뒤 | 전체 검토 FR과 수정 물결(71), cmd 준비, BB-X, AI 조작(계약 59)과 후속, 문서 정리, 각진 모서리, DOC-SET, L1~L3, FU, TGL-SOFT | c90f879, a603a55, b485853, 5ef0d50, 01eb4ec, 68a54fc, ea7c27f, 692a7ad, ff9eff7, 142a3a0 |
 
 ## 꾸러미 묶음: DOC-SET (끝)
 공통 판단 `packages/DOC-SET/common.md`, 판정 `packages/FR/judgment.md`의 「DOC-SET 물결 1」·「물결 2」.
@@ -78,12 +78,19 @@ updated: 2026-11-29 | main@ff9eff7(origin 같음, 전체 시험·전체 gate(lin
 | FU-LIM | 한도 있는 읽기가 넘은 한도를 값으로(`InputError::Limit`) | 2461e1b |
 | FU-DOC | 문서 몫 모두, 깨진 링크 여섯, 이어받기 안내 | fbc03dc, 상태 칸 ff9eff7 |
 
+## 화면 다듬기 UIX (Codex 세션 하나, 끝에 한 번 리뷰)
+ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설계). 지시 `packages/UIX/brief.md`, 확정 설계안 `packages/UIX/design.md`(페이지 https://claude.ai/artifact/59xw44kvffbeKy7WfLbfq9), 진행 `packages/UIX/status.md`(Codex가 고침).
+
+| id | 내용 | 차선 | 상태 | 다음 |
+|---|---|---|---|---|
+| UIX | 메뉴 막대, 종류별 프로젝트 트리, 영역마다 패널 하나와 상태 표시줄 아이콘, 입체감 있는 단추와 층, 실은 글꼴(IBM Plex Sans KR, D2Coding), Zed 밀도, UC-1~14, 장면 창과 찍기, 문서 | g1, Codex w1:p2 | running | 다 끝나면 주도 세션이 한 번 리뷰(검토 에이전트, 창 찍기) → fix 한 번 → 소유자가 앱을 띄워 리뷰 → 병합 |
+
 ## 소유자 결정 2026-11-29: 토글 스위치의 모서리
 판정 `packages/FR/judgment.md`의 「TGL-SOFT」.
 
 | id | 내용 | 차선 | 상태 | main |
 |---|---|---|---|---|
-| TGL-SOFT | 토글 스위치(토글과 트리 행)의 바탕과 손잡이만 조금 둥글게(0.25 rem, 0.125 rem), 그 밖은 각진 채, ADR 0050, 문서 | g1 | running | |
+| TGL-SOFT | 토글 스위치(토글과 트리 행)의 바탕과 손잡이만 조금 둥글게(0.25 rem, 0.125 rem), 그 밖은 각진 채, ADR 0050, 문서 | g1 | merged | 142a3a0, 색인 3836489 |
 
 ## 경미한 후속 후보
 원천: main `docs/process/handover.md` 3.4절(항목마다 열림·닫힘·하지 않기로 함과 근거, main `2461e1b`의 사진)과 판정 파일의 「FU」 절. 하지 않기로 한 계약 변경 후보 넷(판정 줄의 경계, 기록 판 2의 `evidence_file` 열, 구독 기다림의 장치 프로토콜 멤버, 값 없는 읽기의 원인 꼴)과 안전 쪽 둘(새 파일 제안의 낡음 범위, step 범위 수락 뒤 이어 쓰기)은 그 절에 까닭과 함께 있다.
@@ -94,7 +101,7 @@ updated: 2026-11-29 | main@ff9eff7(origin 같음, 전체 시험·전체 gate(lin
 
 ## 운영 메모
 - D: 여유 약 570 GB(2026-11-29). cargo는 `tools\cargo.ps1`과 gate로만(빌드 자리 둘, 작업 수 2). gate에 Markdown 링크 단계 `links`가 있다(FU-TOOL): 문서 꾸러미는 따로 링크를 검사하지 않아도 된다. 손으로 돌리는 시험과 clippy에는 `--all-features`(`AGENTS.md` 6절).
-- worktree: g1(pkg/TGL-SOFT, 도는 중), g2(pkg/FU-RUN2) 깨끗함, 다음 G 꾸러미에 돌려쓴다. n1(pkg/BB-X), n4(pkg/GEN-V), n5(pkg/GEN-X)는 Codex 때의 검토 worktree이고 깨끗함(target 각 0.5~0.6 GB). 지우는 것은 소유자에게 묻고 한다.
+- worktree: g1(pkg/UIX, Codex가 씀), g2(pkg/FU-RUN2) 깨끗함. n1(pkg/BB-X), n4(pkg/GEN-V), n5(pkg/GEN-X)는 Codex 때의 검토 worktree이고 깨끗함(target 각 0.5~0.6 GB). 지우는 것은 소유자에게 묻고 한다.
 - 하위 에이전트는 조율 폴더에 보고를 쓰지 못한다. 마지막 메시지의 보고 본문을 주도 세션이 `report.md`로 옮긴다. 옮기기 전에 사용자 경로를 가린다.
 - gate 정책이 바뀐 뒤 그 전 base의 꾸러미 트리는 인수 gate에서 낡은 정책으로 걸린다(FU-LANG, FU-RUN2): main을 그 가지에 합치고 범위의 base를 옮긴다.
 - 띄우는 글에 넣는다: 파일은 절대 경로로, 자기 worktree 밖(특히 `D:\hbstudio`)을 고치지 않음(APP-DIR의 변이 시험이 상대 경로로 main 트리의 한 줄을 1분쯤 바꿨다가 되돌린 일, 판정 파일), `.cmd`는 Git Bash로 고치지 않음.
