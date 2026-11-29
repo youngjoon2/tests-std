@@ -529,16 +529,18 @@ fn font_roles_scale_actual_bounds_placeholder_and_caret_and_reuse_shaping() {
             });
         });
         f.draw();
-        for (i, font) in [(0, ui), (1, content)] {
+        let device_pixel = f.cx.update(|w, _| px(1. / w.scale_factor()));
+        for (i, font) in [(0, ui as f32 * 0.875), (1, content as f32)] {
             let frame = f.frame(i);
             let viewport = frame.viewport.unwrap();
             let selector = if i == 0 { "input0" } else { "input1" };
             let actual = f.cx.debug_bounds(selector).unwrap();
-            assert_eq!(frame.font_size, px(font as f32));
-            assert_eq!(viewport.size.height, px(font as f32 * 1.5));
+            assert_eq!(frame.font_size, px(font));
+            assert!((viewport.size.height - px(font * 1.5)).abs() <= device_pixel);
             assert_eq!(frame.caret.unwrap().size.height, viewport.size.height);
-            assert_eq!(actual.size.height, px(font as f32 * 2. + 2.));
-            assert_eq!(viewport.left() - actual.left(), px(font as f32 * 0.5 + 1.));
+            assert_eq!(frame.bounds, Some(actual));
+            assert!((actual.size.height - px(font * 2. + 2.)).abs() <= device_pixel);
+            assert!((viewport.left() - actual.left() - px(font * 0.5 + 1.)).abs() <= device_pixel);
         }
         assert!(f.frame(0).focused);
         assert!(f.frame(2).placeholder && f.frame(2).disabled);

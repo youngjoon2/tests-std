@@ -148,9 +148,13 @@ fn measure_in(root: &Path, samples: usize) -> Result<String, String> {
                     let editor = frame.editor();
                     Some((f32::from(editor.scroll.y) as i64, editor.text?.center()))
                 }),
-                COMMAND_VIEW_STEPS => a
-                    .steps_view(&tab)
-                    .and_then(|v| from_rows(&v.read(cx).frame(cx).rows)),
+                COMMAND_VIEW_STEPS => a.steps_view(&tab).and_then(|v| {
+                    let rows = v.read(cx).painted_slots();
+                    Some((
+                        rows.first()?.index as i64,
+                        rows.get(rows.len() / 2)?.bounds.center(),
+                    ))
+                }),
                 _ => a
                     .diagram_view(&tab)
                     .and_then(|v| from_rows(&v.read(cx).frame(cx).painted)),
@@ -179,8 +183,7 @@ fn measure_in(root: &Path, samples: usize) -> Result<String, String> {
                 }),
                 COMMAND_VIEW_STEPS => a.steps_view(&tab).and_then(|v| {
                     v.read(cx)
-                        .frame(cx)
-                        .rows
+                        .painted_slots()
                         .iter()
                         .find(|r| r.selected)
                         .map(|r| r.index)

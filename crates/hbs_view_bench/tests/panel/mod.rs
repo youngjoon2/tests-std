@@ -503,6 +503,27 @@ fn the_panel_state_lines_have_the_icon_of_their_state(cx: &mut TestAppContext) {
             .debug_bounds("status:triangle-alert.svg:통전 기록부 · 쓸 수 없음(저장소 위치 없음)")
             .is_some()
     );
+
+    visual.simulate_resize(size(px(160.), px(350.)));
+    visual.update(|w, cx| w.draw(cx).clear(cx));
+    let ledger = visual
+        .debug_bounds("status:triangle-alert.svg:통전 기록부 · 쓸 수 없음(저장소 위치 없음)")
+        .unwrap();
+    let words = visual
+        .debug_bounds("text:통전 기록부 · 쓸 수 없음(저장소 위치 없음)")
+        .unwrap();
+    let row_height = visual.update(|_, cx| {
+        panel
+            .read(cx)
+            .look
+            .read(cx)
+            .snapshot()
+            .metrics
+            .tree_row_height()
+    });
+    assert!(words.size.height >= px(2. * row_height));
+    assert!(words.right() <= ledger.right() && ledger.right() <= px(160.));
+    assert!(words.bottom() <= ledger.bottom());
 }
 
 fn discovered() -> (hbs_station::DiscoveryQuery, hbs_station::DiscoveryCandidate) {
@@ -786,7 +807,7 @@ mod fx_safe;
 fn make_safe_and_its_reason_remain_separate_at_ui14(cx: &mut TestAppContext) {
     for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
         let station = cx.new(|cx| Station::new(None, cx));
-        let window = cx.open_window(gpui::size(px(200.), px(640.)), |w, cx| {
+        let window = cx.open_window(gpui::size(px(720.), px(640.)), |w, cx| {
             let look = cx.new(|cx| UiAppearance::defaults(w, cx));
             look.update(cx, |a, cx| {
                 let font = hbs_ui::metrics::FontSize::new(14).unwrap();
@@ -799,17 +820,21 @@ fn make_safe_and_its_reason_remain_separate_at_ui14(cx: &mut TestAppContext) {
         let mut v = gpui::VisualTestContext::from_window(window.into(), cx);
         v.run_until_parked();
         v.update(|w, cx| w.draw(cx).clear(cx));
+        let reason = v.update(|_, cx| panel.read(cx).safe_label.clone());
+        let selector: &'static str = Box::leak(hbs_ui::text_selector(&reason).into_boxed_str());
+        let single_line = v.debug_bounds(selector).unwrap().size.height;
+        let narrow_width = px(140.);
+        v.simulate_resize(gpui::size(narrow_width, px(640.)));
+        v.run_until_parked();
+        v.update(|w, cx| w.draw(cx).clear(cx));
         let safe = v
             .debug_bounds(lang.label("text:Make safe", "text:안전 상태로"))
             .unwrap();
-        let reason = v.update(|_, cx| panel.read(cx).safe_label.clone());
-        let tip = v
-            .debug_bounds(Box::leak(hbs_ui::text_selector(&reason).into_boxed_str()))
-            .unwrap();
+        let tip = v.debug_bounds(selector).unwrap();
         assert!(safe.size.width > px(0.) && safe.bottom() <= tip.top());
         assert!(
-            tip.right() <= px(201.) && tip.size.height > px(20.),
-            "{tip:?}"
+            tip.right() <= narrow_width && tip.size.height > single_line,
+            "{reason}: {tip:?} vs {single_line:?}"
         );
     }
 }

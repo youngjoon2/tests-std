@@ -39,6 +39,7 @@ fn token(value: &SettingValue) -> String {
             Some((_, word)) => text(word),
             None => panic!("no word for {mode:?}"),
         },
+        SettingValue::Depth(depth) => text(depth.word()),
         SettingValue::Px(px) => px.to_string(),
         SettingValue::Path(path) => text(path),
         SettingValue::Flag(flag) => flag.to_string(),

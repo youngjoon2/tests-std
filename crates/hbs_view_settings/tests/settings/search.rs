@@ -33,6 +33,7 @@ fn the_search_shows_the_items_whose_name_or_description_match(cx: &mut TestAppCo
         [
             SettingKey::Language,
             SettingKey::ThemeMode,
+            SettingKey::ButtonDepth,
             SettingKey::UiFontSize,
             SettingKey::ContentFontSize
         ]
@@ -74,6 +75,7 @@ fn the_search_shows_the_items_whose_name_or_description_match(cx: &mut TestAppCo
         [
             SettingKey::Language,
             SettingKey::ThemeMode,
+            SettingKey::ButtonDepth,
             SettingKey::UiFontSize,
             SettingKey::ContentFontSize,
             SettingKey::ClaudePath,
@@ -137,7 +139,7 @@ fn a_hangul_composition_does_not_filter_until_it_is_committed(cx: &mut TestAppCo
     );
     let frame = h.frame();
     assert_eq!(frame.query.as_ref(), "");
-    assert_eq!(frame.items.len(), 4);
+    assert_eq!(frame.items.len(), 5);
     h.cx.update(|window, cx| {
         input.update(cx, |input, cx| {
             input.replace_text_in_range(None, "글", window, cx)

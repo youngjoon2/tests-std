@@ -292,6 +292,12 @@ impl Shell {
         self.document_tabs = self.documents.iter().map(|tab| tab.info.clone()).collect();
     }
 
+    /// Geometry of the center tabs as the kit painted them, for the windowless fixture.
+    #[cfg(feature = "fixtures")]
+    pub fn center_strip_frame(&self, cx: &gpui::App) -> hbs_ui::tabs::TabStripFrame {
+        self.center_strip.read(cx).frame()
+    }
+
     /// The items of the center strip: the registered panels (neither dirty nor closable), then
     /// the document tabs (closable, with their tooltip line and dirty flag).
     fn strip_items(&self) -> Vec<TabItem> {

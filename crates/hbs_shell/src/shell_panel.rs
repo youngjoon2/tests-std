@@ -50,13 +50,6 @@ impl Shell {
             let chosen = self.state.regions[r].active_panel.as_ref() != Some(&panel);
             self.active[r] = Some(index);
             self.state.regions[r].active_panel = Some(panel);
-            if let Some(strip) = &self.tabs[r] {
-                strip.update(cx, |strip, cx| {
-                    if let Err(error) = strip.set_selected(index, cx) {
-                        panic!("a registered panel of the region's strip: {error}");
-                    }
-                });
-            }
             chosen
         };
         if opened {
@@ -66,8 +59,11 @@ impl Shell {
             self.changed(cx);
         }
         let shown = self.layout.regions[r].is_some();
-        if focus && shown {
-            window.focus(&self.regions[r].focus_handle(), cx);
+        let region_focus = self.regions[r].focus_handle();
+        let replacing_focused_panel =
+            chosen && r != CENTER && region_focus.contains_focused(window, cx);
+        if shown && (focus || replacing_focused_panel) {
+            window.focus(&region_focus, cx);
         } else if let Some(position) = hidden.and_then(|tab| self.position(&tab)) {
             // Focus stays, unless it was in the document tab no longer drawn (46.4).
             let target = self.focus_target();

@@ -5,8 +5,8 @@
 //! a read of that text carries: path keys whose value is set are `NotChecked` (the question
 //! about the path comes after the read), `stored` is `Yes` everywhere, `changed_on_disk` is
 //! false. The arrays are in the order of `SETTING_KEYS`: Claude, Codex `node.exe`, Codex entry
-//! file, Copilot, theme mode, UI font size, content font size, Codex CLI, language, and the
-//! approval of AI operations (setting 11, contract 59; package AIC-S added it).
+//! file, Copilot, theme mode, UI font size, content font size, Codex CLI, language, the approval of AI
+//! operations (setting 11), and button depth (setting 12).
 //!
 //! The paths are invented (`C:\hbs-fixture\...`). A read makes the service ask the disk about
 //! each set path (`hbs_workspace.md` 27.7 item 9); these snapshots are the ones before that
@@ -24,7 +24,7 @@ use crate::{
     SettingsSnapshot, Stored, ThemeModeSetting, UnknownSetting,
 };
 
-/// All ten keys with valid values, in the order of `SETTING_KEYS`.
+/// All eleven keys with valid values, in the order of `SETTING_KEYS`.
 pub const SETTINGS_ALL_KEYS: &[u8] = concat!(
     r"claude_path = 'C:\hbs-fixture\agents\claude.exe'",
     "\n",
@@ -41,11 +41,12 @@ pub const SETTINGS_ALL_KEYS: &[u8] = concat!(
     "\n",
     "language = \"ko\"\n",
     "agent_operations_without_approval = true\n",
+    "button_depth = \"bevel\"\n",
 )
 .as_bytes();
 
 /// Two keys among comments (a comment line with Hangul, a comment after a value, an empty
-/// line) and a key that is not one of the ten (`buffer_font_size`, a Zed setting).
+/// line) and a key that is not one of the eleven (`buffer_font_size`, a Zed setting).
 pub const SETTINGS_COMMENTS_UNKNOWN: &[u8] = concat!(
     "# hbstudio 설정. 주석과 모르는 키는 그대로 남는다.\n",
     "theme_mode = \"light\" # 밝은 테마\n",
@@ -110,6 +111,7 @@ pub fn settings_cases() -> Vec<SettingsCase> {
                     path(r"C:\hbs-fixture\agents\codex.exe"),
                     SettingState::Set(SettingValue::Language(crate::Language::Korean)),
                     SettingState::Set(SettingValue::Flag(true)),
+                    SettingState::Set(SettingValue::Depth(crate::ButtonDepthSetting::Bevel)),
                 ],
                 [
                     PathUse::NotChecked,
@@ -120,6 +122,7 @@ pub fn settings_cases() -> Vec<SettingsCase> {
                     PathUse::NotAPathKey,
                     PathUse::NotAPathKey,
                     PathUse::NotChecked,
+                    PathUse::NotAPathKey,
                     PathUse::NotAPathKey,
                     PathUse::NotAPathKey,
                 ],
@@ -137,6 +140,7 @@ pub fn settings_cases() -> Vec<SettingsCase> {
                     SettingState::Unset,
                     SettingState::Set(SettingValue::Mode(ThemeModeSetting::Light)),
                     SettingState::Set(SettingValue::Px(16)),
+                    SettingState::Unset,
                     SettingState::Unset,
                     SettingState::Unset,
                     SettingState::Unset,
@@ -161,6 +165,7 @@ pub fn settings_cases() -> Vec<SettingsCase> {
                     SettingState::Unset,
                     SettingState::Unset,
                     SettingState::Unset,
+                    SettingState::Unset,
                 ],
                 EMPTY_PATHS,
                 &[],
@@ -178,6 +183,7 @@ pub fn settings_cases() -> Vec<SettingsCase> {
                     SettingState::Unset,
                     invalid("40", FONT_RANGE),
                     invalid("11", FONT_RANGE),
+                    SettingState::Unset,
                     SettingState::Unset,
                     SettingState::Unset,
                     SettingState::Unset,
@@ -201,6 +207,7 @@ pub fn settings_cases() -> Vec<SettingsCase> {
                     SettingState::Unset,
                     SettingState::Unset,
                     SettingState::Unset,
+                    SettingState::Unset,
                 ],
                 [
                     PathUse::Unavailable(PathReason::SettingError),
@@ -211,6 +218,7 @@ pub fn settings_cases() -> Vec<SettingsCase> {
                     PathUse::NotAPathKey,
                     PathUse::NotAPathKey,
                     PathUse::Unavailable(PathReason::Empty),
+                    PathUse::NotAPathKey,
                     PathUse::NotAPathKey,
                     PathUse::NotAPathKey,
                 ],
@@ -247,6 +255,7 @@ pub fn snapshot_not_read() -> SettingsSnapshot {
             SettingState::Unknown,
             SettingState::Unknown,
             SettingState::Unknown,
+            SettingState::Unknown,
         ],
         stored: ALL_STORED,
         paths: [
@@ -260,6 +269,7 @@ pub fn snapshot_not_read() -> SettingsSnapshot {
             PathUse::NotChecked,
             PathUse::NotAPathKey,
             PathUse::NotAPathKey,
+            PathUse::NotAPathKey,
         ],
         unknown: Arc::from([]),
     }
@@ -268,7 +278,8 @@ pub fn snapshot_not_read() -> SettingsSnapshot {
 /// The range of both font sizes.
 const FONT_RANGE: SettingFault = SettingFault::OutOfRange { min: 12, max: 24 };
 
-const ALL_STORED: [Stored; 10] = [
+const ALL_STORED: [Stored; 11] = [
+    Stored::Yes,
     Stored::Yes,
     Stored::Yes,
     Stored::Yes,
@@ -282,7 +293,7 @@ const ALL_STORED: [Stored; 10] = [
 ];
 
 /// The path uses of a text that sets no path key.
-const EMPTY_PATHS: [PathUse; 10] = [
+const EMPTY_PATHS: [PathUse; 11] = [
     PathUse::Unavailable(PathReason::Empty),
     PathUse::Unavailable(PathReason::Empty),
     PathUse::Unavailable(PathReason::Empty),
@@ -291,6 +302,7 @@ const EMPTY_PATHS: [PathUse; 10] = [
     PathUse::NotAPathKey,
     PathUse::NotAPathKey,
     PathUse::Unavailable(PathReason::Empty),
+    PathUse::NotAPathKey,
     PathUse::NotAPathKey,
     PathUse::NotAPathKey,
 ];
@@ -308,8 +320,8 @@ fn invalid(raw: &str, fault: SettingFault) -> SettingState {
 
 /// A file that was read and decoded.
 fn read(
-    values: [SettingState; 10],
-    paths: [PathUse; 10],
+    values: [SettingState; 11],
+    paths: [PathUse; 11],
     unknown: &[(&str, &str)],
 ) -> SettingsSnapshot {
     SettingsSnapshot {
@@ -345,6 +357,7 @@ fn broken() -> SettingsSnapshot {
             SettingState::Unknown,
             SettingState::Unknown,
             SettingState::Unknown,
+            SettingState::Unknown,
         ],
         stored: ALL_STORED,
         paths: [
@@ -356,6 +369,7 @@ fn broken() -> SettingsSnapshot {
             PathUse::NotAPathKey,
             PathUse::NotAPathKey,
             PathUse::Unavailable(PathReason::SettingError),
+            PathUse::NotAPathKey,
             PathUse::NotAPathKey,
             PathUse::NotAPathKey,
         ],

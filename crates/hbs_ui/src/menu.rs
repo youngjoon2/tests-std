@@ -20,11 +20,14 @@ const VISIBLE_MENU_ROWS: usize = 8;
 /// What an open menu without entries shows.
 pub const MENU_EMPTY: crate::UiPhrase = crate::UiPhrase::new("No items", "항목 없음");
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MenuEntry {
     english: Option<SharedString>,
     label: SharedString,
     enabled: bool,
+    shortcut: Option<SharedString>,
+    separator_after: bool,
+    children: Vec<MenuEntry>,
 }
 
 impl MenuEntry {
@@ -33,7 +36,31 @@ impl MenuEntry {
             label: label.into(),
             enabled: true,
             english: None,
+            shortcut: None,
+            separator_after: false,
+            children: Vec::new(),
         }
+    }
+
+    /// Divides visual sections without adding a selectable entry or changing command indices.
+    pub fn with_separator_after(mut self, separator: bool) -> Self {
+        self.separator_after = separator;
+        self
+    }
+
+    pub fn with_shortcut(mut self, shortcut: Option<SharedString>) -> Self {
+        self.shortcut = shortcut;
+        self
+    }
+    pub fn shortcut(&self) -> Option<&str> {
+        self.shortcut.as_deref()
+    }
+    pub fn with_children(mut self, children: Vec<MenuEntry>) -> Self {
+        self.children = children;
+        self
+    }
+    pub fn children(&self) -> &[MenuEntry] {
+        &self.children
     }
 
     pub fn with_english(mut self, english: Option<SharedString>) -> Self {
@@ -90,13 +117,20 @@ impl MenuEntry {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MenuSelected {
     pub index: usize,
+    pub child: Option<usize>,
 }
 
 /// A trigger button and a floating, fixed-height list with a single roving focus.
 pub struct Menu {
     english: Option<SharedString>,
     label: SharedString,
+    trigger_icon: Option<Icon>,
     entries: Vec<MenuEntry>,
+    groups: Vec<(crate::UiPhrase, usize)>,
+    group: usize,
+    measured_width: Option<(crate::UiLanguage, f32, f32)>,
+    submenu: Option<usize>,
+    group_bounds: Vec<Rc<Cell<Option<Bounds<Pixels>>>>>,
     enabled_indices: Vec<usize>,
     appearance: Entity<UiAppearance>,
     trigger_focus: FocusHandle,
@@ -110,9 +144,16 @@ pub struct Menu {
     popup_size: Option<gpui::Size<Pixels>>,
 }
 
+/// Requests fresh command state when a heading is opened with either pointer or keyboard.
+pub struct MenuOpened;
+impl EventEmitter<MenuOpened> for Menu {}
 impl EventEmitter<MenuSelected> for Menu {}
 
 impl Menu {
+    pub fn with_trigger_icon(mut self, icon: Icon) -> Self {
+        self.trigger_icon = Some(icon);
+        self
+    }
     pub fn with_english(mut self, english: &'static str) -> Self {
         self.english = Some(english.into());
         self
@@ -141,7 +182,13 @@ impl Menu {
         Self {
             label: label.into(),
             english: None,
+            trigger_icon: None,
             entries,
+            groups: Vec::new(),
+            group: 0,
+            measured_width: None,
+            submenu: None,
+            group_bounds: Vec::new(),
             enabled_indices,
             appearance,
             trigger_focus: focus_handle(tab_index, cx),
@@ -156,6 +203,124 @@ impl Menu {
         }
     }
 
+    /// Starts each title-bar group at the given top-level entry index.
+    pub fn with_groups(mut self, groups: Vec<(crate::UiPhrase, usize)>) -> Self {
+        self.group_bounds = groups.iter().map(|_| Rc::new(Cell::new(None))).collect();
+        self.groups = groups;
+        self.rebuild_navigation();
+        self
+    }
+    pub fn groups(&self) -> &[(crate::UiPhrase, usize)] {
+        &self.groups
+    }
+    fn slice(&self) -> &[MenuEntry] {
+        if let Some(parent) = self.submenu {
+            return &self.entries[parent].children;
+        }
+        let first = self.groups.get(self.group).map_or(0, |(_, start)| *start);
+        let end = self
+            .groups
+            .get(self.group + 1)
+            .map_or(self.entries.len(), |(_, start)| *start);
+        self.entries.get(first..end).unwrap_or_default()
+    }
+    fn popup_width(&mut self, window: &Window, style: crate::UiStyle) -> f32 {
+        let metrics = style.metrics;
+        if self.groups.is_empty() && self.trigger_icon.is_none() {
+            return metrics.menu_width();
+        }
+        let minimum = metrics.rem_pixels(19.3);
+        if !self.open {
+            return minimum;
+        }
+        if let Some((lang, size, width)) = self.measured_width
+            && lang == style.language
+            && size == metrics.ui_font_size()
+        {
+            return width;
+        }
+        let line_width = |s: &SharedString, size| {
+            let run = gpui::TextRun {
+                len: s.len(),
+                font: gpui::font(FONT_FAMILY),
+                ..Default::default()
+            };
+            f32::from(
+                window
+                    .text_system()
+                    .shape_line(s.clone(), px(size), &[run], None)
+                    .width,
+            )
+        };
+        let width = self
+            .slice()
+            .iter()
+            .map(|e| {
+                let hint = e.shortcut.as_ref().map_or(0., |s| {
+                    line_width(s, metrics.secondary_size()) + metrics.padding()
+                });
+                let arrow = if e.children.is_empty() {
+                    0.
+                } else {
+                    metrics.icon_size()
+                };
+                line_width(e.label_in(style.language), metrics.ui_font_size())
+                    + hint
+                    + arrow
+                    + metrics.padding() * 2.
+                    + metrics.line() * 4.
+            })
+            .fold(minimum, f32::max)
+            .ceil();
+        self.measured_width = Some((style.language, metrics.ui_font_size(), width));
+        width
+    }
+    fn rebuild_navigation(&mut self) {
+        self.measured_width = None;
+        self.enabled_indices = self
+            .slice()
+            .iter()
+            .enumerate()
+            .filter_map(|(i, entry)| entry.enabled.then_some(i))
+            .collect();
+        self.active = self.enabled_indices.first().copied();
+        self.scroll
+            .scroll_to_item(self.active.unwrap_or(0), ScrollStrategy::Top);
+    }
+    pub fn select_group(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.groups.is_empty() && index >= self.groups.len() {
+            return;
+        }
+        self.group = index;
+        self.submenu = None;
+        if let Some(bounds) = self.group_bounds.get(index) {
+            self.trigger_bounds = bounds.clone();
+        }
+        if !self.open {
+            cx.emit(MenuOpened);
+        }
+        self.open = true;
+        self.rebuild_navigation();
+        window.focus(&self.popup_focus, cx);
+        cx.notify();
+    }
+    fn across(&mut self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let count = self.groups.len();
+        if count != 0 {
+            let delta = if next { 1 } else { count - 1 };
+            self.select_group((self.group + delta) % count, window, cx);
+        }
+    }
+    fn back(&mut self, cx: &mut Context<Self>) {
+        if let Some(index) = self.submenu.take() {
+            let first = self.groups.get(self.group).map_or(0, |(_, i)| *i);
+            self.rebuild_navigation();
+            self.active = Some(index - first);
+            self.scroll
+                .scroll_to_item(index - first, ScrollStrategy::Nearest);
+            cx.notify();
+        }
+    }
     pub fn is_open(&self) -> bool {
         self.open
     }
@@ -179,6 +344,7 @@ impl Menu {
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.open {
             self.open = false;
+            self.submenu = None;
             window.focus(&self.trigger_focus, cx);
             cx.notify();
         }
@@ -188,13 +354,7 @@ impl Menu {
         if self.open {
             self.close(window, cx);
         } else {
-            self.open = true;
-            self.active = self.enabled_indices.first().copied();
-            if let Some(index) = self.active {
-                self.scroll.scroll_to_item(index, ScrollStrategy::Top);
-            }
-            window.focus(&self.popup_focus, cx);
-            cx.notify();
+            self.select_group(self.group, window, cx);
         }
     }
 
@@ -206,13 +366,17 @@ impl Menu {
         cx: &mut Context<Self>,
     ) {
         self.close(window, cx);
-        self.enabled_indices = entries
-            .iter()
-            .enumerate()
-            .filter_map(|(i, entry)| entry.enabled.then_some(i))
-            .collect();
         self.entries = entries;
+        self.rebuild_navigation();
         self.active = None;
+        cx.notify();
+    }
+
+    /// Installs newly checked entries while the heading that requested them keeps focus.
+    pub fn refresh_open_entries(&mut self, entries: Vec<MenuEntry>, cx: &mut Context<Self>) {
+        self.submenu = None;
+        self.entries = entries;
+        self.rebuild_navigation();
         cx.notify();
     }
 
@@ -243,10 +407,28 @@ impl Menu {
     }
 
     fn activate(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.entries.get(index).is_some_and(|entry| entry.enabled) {
-            self.close(window, cx);
-            cx.emit(MenuSelected { index });
+        let Some(entry) = self.slice().get(index).filter(|entry| entry.enabled) else {
+            return;
+        };
+        let first = self.groups.get(self.group).map_or(0, |(_, i)| *i);
+        if !entry.children.is_empty() && self.submenu.is_none() {
+            self.submenu = Some(first + index);
+            self.rebuild_navigation();
+            cx.notify();
+            return;
         }
+        let event = match self.submenu {
+            Some(parent) => MenuSelected {
+                index: parent,
+                child: Some(index),
+            },
+            None => MenuSelected {
+                index: first + index,
+                child: None,
+            },
+        };
+        self.close(window, cx);
+        cx.emit(event);
     }
 
     fn rows(
@@ -262,11 +444,12 @@ impl Menu {
         self.rendered = range.clone();
         range
             .map(|index| {
-                let entry = &self.entries[index];
+                let entry = &self.slice()[index];
                 let enabled = entry.enabled;
                 let active = self.active == Some(index);
                 div()
                     .id(("menu-entry", index))
+                    .relative()
                     .when(active, |row| {
                         row.debug_selector(|| "menu-active-row".into())
                     })
@@ -308,6 +491,36 @@ impl Menu {
                             Token::TextDisabled
                         }),
                     )
+                    .when_some(entry.shortcut.clone(), |row, key| {
+                        row.child(
+                            div()
+                                .flex_shrink_0()
+                                .ml_auto()
+                                .pl(px(metrics.padding()))
+                                .text_size(px(metrics.secondary_size()))
+                                .text_color(theme.color(Token::TextMuted))
+                                .child(crate::painted_text(key)),
+                        )
+                    })
+                    .when(!entry.children.is_empty(), |row| {
+                        row.child(div().ml_auto().child(Icon::Next.draw(
+                            theme,
+                            Token::Icon,
+                            metrics,
+                        )))
+                    })
+                    .when(entry.separator_after, |row| {
+                        row.child(
+                            div()
+                                .debug_selector(move || format!("menu-divider-{index}"))
+                                .absolute()
+                                .bottom_0()
+                                .left(px(metrics.padding()))
+                                .right(px(metrics.padding()))
+                                .h(px(metrics.line()))
+                                .bg(theme.color(Token::BorderVariant)),
+                        )
+                    })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.activate(index, window, cx);
                         cx.stop_propagation();
@@ -326,9 +539,9 @@ impl Render for Menu {
         // Anchoring moves a popup but does not shrink it. Bound the actual list
         // viewport here, retaining every entry in its virtualized scroll range.
         let viewport = window.viewport_size();
-        let popup_width = metrics
-            .menu_width()
-            .min((f32::from(viewport.width) - metrics.space() * 2.).max(0.));
+        let preferred_width = self.popup_width(window, style);
+        let popup_width =
+            preferred_width.min((f32::from(viewport.width) - metrics.space() * 2.).max(0.));
         let available_height = if let Some(trigger) = self.trigger_bounds.get() {
             let below = f32::from(viewport.height - trigger.bottom()) - metrics.space();
             let above = f32::from(trigger.top()) - metrics.space();
@@ -338,7 +551,14 @@ impl Render for Menu {
             (f32::from(viewport.height) - metrics.button_height() - metrics.space() * 2.).max(0.)
         };
         let list_height = (metrics.tree_row_height()
-            * self.entries.len().clamp(1, VISIBLE_MENU_ROWS) as f32)
+            * self.slice().len().clamp(
+                1,
+                if self.groups.is_empty() {
+                    VISIBLE_MENU_ROWS
+                } else {
+                    usize::MAX
+                },
+            ) as f32)
             .min((available_height - metrics.line() * 2.).max(0.));
         let popup_size = gpui::size(px(popup_width), px(list_height));
         if self.open && self.popup_size != Some(popup_size) {
@@ -363,8 +583,13 @@ impl Render for Menu {
             self.appearance.clone(),
         )
         .icon(Icon::Menu)
-        .selected(self.open)
-        .on_activate(move |window, cx| {
+        .selected(self.open);
+        let trigger = if let Some(icon) = self.trigger_icon {
+            trigger.icon_only(icon)
+        } else {
+            trigger
+        };
+        let trigger = trigger.on_activate(move |window, cx| {
             if let Some(menu) = weak.upgrade() {
                 menu.update(cx, |menu, cx| menu.toggle(window, cx));
             }
@@ -375,7 +600,11 @@ impl Render for Menu {
             .relative()
             .flex()
             .flex_col()
-            .w(px(popup_width))
+            .w(px(if self.trigger_icon.is_some() {
+                metrics.button_height()
+            } else {
+                popup_width
+            }))
             .h(px(metrics.button_height()))
             .flex_shrink_0()
             .child(
@@ -398,6 +627,93 @@ impl Render for Menu {
                 .size_full(),
             )
             .child(trigger);
+        if !self.groups.is_empty() {
+            root = div()
+                .id("menu-bar")
+                .debug_selector(|| "menu".into())
+                .relative()
+                .flex()
+                .items_center()
+                .flex_shrink_0()
+                .h(px(metrics.tree_row_height()));
+            for (index, (label, _)) in self.groups.iter().enumerate() {
+                let bounds = self.group_bounds[index].clone();
+                let changed = cx.weak_entity();
+                let active = self.group == index;
+                let open = self.open && active;
+                root = root.child(
+                    div()
+                        .id(("menu-head", index))
+                        .debug_selector(move || format!("menu-head-{index}"))
+                        .relative()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .h_full()
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .px(px(metrics.rem_pixels(0.6)))
+                        .border_1()
+                        .border_color(theme.color(Token::BorderTransparent))
+                        .when(active, |d| {
+                            d.track_focus(&self.trigger_focus).focus_visible(|d| {
+                                d.border_color(theme.color(Token::BorderFocused))
+                            })
+                        })
+                        .when(open, |d| d.bg(theme.color(Token::GhostSelected)))
+                        .hover(|d| d.bg(theme.color(Token::GhostHover)))
+                        .child(
+                            canvas(
+                                move |rect, window, _| {
+                                    if bounds.replace(Some(rect)) != Some(rect) && open {
+                                        let changed = changed.clone();
+                                        window.on_next_frame(move |_, cx| {
+                                            if let Some(menu) = changed.upgrade() {
+                                                menu.update(cx, |_, cx| cx.notify())
+                                            }
+                                        });
+                                    }
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .size_full(),
+                        )
+                        .child(
+                            div()
+                                .debug_selector(move || format!("menu-head-text-{index}"))
+                                .child(crate::painted_text(label.text(style.language))),
+                        )
+                        .on_hover(cx.listener(move |this, hovered, w, cx| {
+                            if *hovered && this.open && this.group != index {
+                                this.select_group(index, w, cx);
+                            }
+                        }))
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            if this.open && this.group == index {
+                                this.close(w, cx)
+                            } else {
+                                this.select_group(index, w, cx)
+                            }
+                            cx.stop_propagation();
+                        }))
+                        .on_key_down(cx.listener(
+                            move |this, event: &gpui::KeyDownEvent, w, cx| {
+                                if event.keystroke.modifiers != gpui::Modifiers::none() {
+                                    return;
+                                }
+                                match event.keystroke.key.as_str() {
+                                    "enter" | "space" | "down" => this.select_group(index, w, cx),
+                                    "left" => this.across(false, w, cx),
+                                    "right" => this.across(true, w, cx),
+                                    _ => return,
+                                }
+                                cx.stop_propagation();
+                            },
+                        )),
+                );
+            }
+        }
         if self.open {
             let mut popup = style
                 .floating(div())
@@ -420,6 +736,10 @@ impl Render for Menu {
                             .trigger_bounds
                             .get()
                             .is_some_and(|bounds| bounds.contains(&event.position))
+                            && !this
+                                .group_bounds
+                                .iter()
+                                .any(|b| b.get().is_some_and(|b| b.contains(&event.position)))
                         {
                             this.close(window, cx);
                             cx.stop_propagation();
@@ -436,7 +756,19 @@ impl Render for Menu {
                         return;
                     }
                     match event.keystroke.key.as_str() {
+                        "escape" | "left" if this.submenu.is_some() => this.back(cx),
                         "escape" => this.close(window, cx),
+                        "left" if !this.groups.is_empty() => this.across(false, window, cx),
+                        "right" if !this.groups.is_empty() => {
+                            if let Some(i) = this
+                                .active
+                                .filter(|&i| !this.slice()[i].children.is_empty())
+                            {
+                                this.activate(i, window, cx);
+                            } else if this.submenu.is_none() {
+                                this.across(true, window, cx);
+                            }
+                        }
                         "down" if !modifiers.shift => this.move_active(true, false, cx),
                         "up" if !modifiers.shift => this.move_active(false, false, cx),
                         "home" if !modifiers.shift => this.move_active(false, true, cx),
@@ -453,7 +785,22 @@ impl Render for Menu {
                     }
                     cx.stop_propagation();
                 }));
-            if self.entries.is_empty() {
+            if let Some(parent) = self.submenu {
+                let name = self.entries[parent].label_in(style.language).clone();
+                popup = popup.child(
+                    div()
+                        .id("menu-parent")
+                        .flex()
+                        .items_center()
+                        .cursor_pointer()
+                        .h(px(metrics.tree_row_height()))
+                        .px(px(metrics.padding()))
+                        .child(Icon::Prev.draw(theme, Token::Icon, metrics))
+                        .child(crate::painted_text(name))
+                        .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
+                );
+            }
+            if self.slice().is_empty() {
                 popup = popup.child(
                     div()
                         .h(px(list_height))
@@ -465,7 +812,7 @@ impl Render for Menu {
                 );
             } else {
                 popup = popup.child(
-                    uniform_list("menu-rows", self.entries.len(), cx.processor(Self::rows))
+                    uniform_list("menu-rows", self.slice().len(), cx.processor(Self::rows))
                         .track_scroll(&self.scroll)
                         .w_full()
                         .h(px(list_height)),
@@ -608,7 +955,14 @@ mod tests {
         );
         cx.simulate_keystrokes("enter");
         redraw(&mut cx);
-        cx.simulate_click(point(px(80.), px(82.)), Modifiers::none());
+        let popup = cx.debug_bounds("menu-popup").unwrap();
+        let row_height = menu.read_with(&cx, |m, cx| {
+            m.appearance.read(cx).snapshot().metrics.tree_row_height()
+        });
+        cx.simulate_click(
+            point(popup.left() + px(8.), popup.top() + px(1.5 * row_height)),
+            Modifiers::none(),
+        );
         redraw(&mut cx);
         assert_eq!(
             fixture.read_with(&cx, |fixture, _| fixture.selected),

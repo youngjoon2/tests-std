@@ -748,9 +748,12 @@ impl Render for BenchPanel {
         let look = &self.look;
         let ledger_severity = self.ledger_severity;
         div()
+            .id("bench-panel")
             .size_full()
+            .min_w_0()
             .flex()
             .flex_col()
+            .overflow_y_scroll()
             .children(state_label(
                 self.status.clone(),
                 severity_style(self.status_severity),
@@ -786,7 +789,9 @@ impl Render for BenchPanel {
                 style
                     .section(lang.label("Devices", "장비"))
                     .flex_1()
-                    .min_h_0()
+                    .min_h(gpui::px(
+                        style.metrics.row_height() + style.metrics.tree_row_height(),
+                    ))
                     .child(self.tree.clone()),
             )
     }
@@ -813,7 +818,7 @@ pub(crate) fn state_label(
 ) -> Option<gpui::AnyElement> {
     hbs_ui::StatusLabel::new(text, icon, tone, look.clone())
         .ok()
-        .map(IntoElement::into_any_element)
+        .map(|label| div().min_w_0().flex_none().child(label).into_any_element())
 }
 /// The language of the model's and the station's texts for the window's language.
 pub(crate) fn model_language(lang: hbs_ui::UiLanguage) -> hbs_workspace::Language {

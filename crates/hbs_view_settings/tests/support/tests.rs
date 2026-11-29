@@ -88,7 +88,7 @@ fn the_view_is_the_focused_root_of_its_window(cx: &mut TestAppContext) {
     let style = h.style();
     assert_eq!(
         (
-            style.metrics.ui_font_size(),
+            style.metrics.rem_pixels(1.),
             style.metrics.content_font_size()
         ),
         (24., 15.)

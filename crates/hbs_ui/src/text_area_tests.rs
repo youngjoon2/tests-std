@@ -777,17 +777,18 @@ fn key_protection_is_narrow_and_shell_bindings_survive_noncomposing_area() {
 #[test]
 fn height_grows_from_four_to_twelve_rows_then_scrolls_and_reveals_caret() {
     let mut f = Fixture::new();
+    let device_pixel = f.cx.update(|w, _| px(1. / w.scale_factor()));
     let empty = f.frame(0);
     assert_eq!(empty.visual_lines, 1);
-    assert_eq!(empty.viewport.unwrap().size.height, empty.font_size * 6.);
+    assert!((empty.viewport.unwrap().size.height - empty.font_size * 6.).abs() <= device_pixel);
     f.set(0, "a\na\na\na\na\na");
     let six = f.frame(0);
     assert_eq!(six.visual_lines, 6);
-    assert_eq!(six.viewport.unwrap().size.height, six.font_size * 9.);
+    assert!((six.viewport.unwrap().size.height - six.font_size * 9.).abs() <= device_pixel);
     f.set(0, &"abc\n".repeat(39));
     let large = f.frame(0);
     assert_eq!(large.visual_lines, 40);
-    assert_eq!(large.viewport.unwrap().size.height, large.font_size * 18.);
+    assert!((large.viewport.unwrap().size.height - large.font_size * 18.).abs() <= device_pixel);
     assert!(large.scroll > px(0.));
     assert!(large.visible_lines.start > 0 && large.visible_lines.end == 40);
     within(large.caret.unwrap(), large.viewport.unwrap());
@@ -953,10 +954,10 @@ fn appearance_and_width_reflow_while_idle_selection_and_scroll_reuse_layout() {
             });
         });
         f.draw();
-        for (i, font) in [(0, ui), (1, content)] {
+        for (i, font) in [(0, ui as f32 * 0.875), (1, content as f32)] {
             let frame = f.frame(i);
-            assert_eq!(frame.font_size, px(font as f32));
-            assert_eq!(frame.caret.unwrap().size.height, px(font as f32 * 1.5));
+            assert_eq!(frame.font_size, px(font));
+            assert_eq!(frame.caret.unwrap().size.height, px(font * 1.5));
             within(frame.caret.unwrap(), frame.viewport.unwrap());
         }
     }

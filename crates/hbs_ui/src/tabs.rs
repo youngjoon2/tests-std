@@ -143,6 +143,15 @@ impl fmt::Display for TabIndexError {
 
 impl std::error::Error for TabIndexError {}
 
+/// Widths for the painted page at one font and viewport size. Replacing items
+/// discards the page, and moving the pointer does not remeasure file names.
+struct TabPageWidths {
+    visible: Range<usize>,
+    usable: f32,
+    font_size: f32,
+    widths: Vec<f32>,
+}
+
 /// A paged strip. One roving focus stays on the strip as its visible page changes.
 /// Items are supplied before rendering; only the visible page creates elements.
 ///
@@ -155,6 +164,8 @@ pub struct TabBar {
     items: Vec<TabItem>,
     /// The last replacement came from `set_items`: the tabs carry the two places.
     marked: bool,
+    compact: bool,
+    compact_fit: Option<(f32, f32, bool)>,
     /// The tab the pointer is over, from the tab's hover listener; only a painted tab
     /// counts.
     hovered: Option<usize>,
@@ -168,6 +179,7 @@ pub struct TabBar {
     next_focus: FocusHandle,
     bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     visible: Range<usize>,
+    page_widths: Option<TabPageWidths>,
     frame: Rc<RefCell<TabStripFrame>>,
 }
 
@@ -188,6 +200,8 @@ impl TabBar {
             dirty: dirty_indices(&items),
             items,
             marked: false,
+            compact: false,
+            compact_fit: None,
             hovered: None,
             appearance,
             focus: focus_handle(tab_index, cx),
@@ -195,7 +209,20 @@ impl TabBar {
             next_focus: focus_handle(tab_index, cx),
             bounds: Rc::new(Cell::new(None)),
             visible: 0..0,
+            page_widths: None,
             frame: Rc::new(RefCell::new(TabStripFrame::default())),
+        }
+    }
+
+    /// Center work tabs fit their captions and keep the active document's close control visible.
+    pub fn document_strip(
+        appearance: Entity<UiAppearance>,
+        tab_index: isize,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self {
+            compact: true,
+            ..Self::new(Vec::new(), appearance, tab_index, cx)
         }
     }
 
@@ -282,6 +309,8 @@ impl TabBar {
             || self.previous_focus.is_focused(window)
             || self.next_focus.is_focused(window);
         self.items = items;
+        self.page_widths = None;
+        self.compact_fit = None;
         self.marked = marked;
         self.dirty = dirty_indices(&self.items);
         self.selected = if self.items.is_empty() {
@@ -354,6 +383,88 @@ impl TabBar {
 type MarkBounds = (Option<Bounds<Pixels>>, Option<Bounds<Pixels>>);
 
 impl TabBar {
+    fn caption_width(item: &TabItem, viewport: f32, style: UiStyle, window: &Window) -> f32 {
+        let metrics = style.metrics;
+        let text = if item.label.chars().nth(255).is_some() {
+            viewport
+        } else {
+            let run = gpui::TextRun {
+                len: item.label.len(),
+                font: gpui::font(FONT_FAMILY),
+                ..Default::default()
+            };
+            f32::from(
+                window
+                    .text_system()
+                    .shape_line(item.label.clone(), px(metrics.ui_font_size()), &[run], None)
+                    .width,
+            )
+        };
+        let places = u8::from(item.dirty || item.closable) + u8::from(item.closable);
+        (text
+            + 2. * (metrics.padding() + metrics.line())
+            + metrics.icon_size() * f32::from(places)
+            + 1.)
+            .ceil()
+    }
+
+    /// Stop as soon as a whole page cannot fit, even if the project has thousands of tabs.
+    fn captions_fit(&mut self, width: f32, style: UiStyle, window: &Window) -> bool {
+        let font_size = style.metrics.ui_font_size();
+        if let Some((old_width, old_size, fit)) = self.compact_fit
+            && old_width == width
+            && old_size == font_size
+        {
+            return fit;
+        }
+        let mut left = width;
+        let fit = self.items.iter().all(|item| {
+            left -= Self::caption_width(item, width, style, window);
+            left >= 0.
+        });
+        self.compact_fit = Some((width, font_size, fit));
+        fit
+    }
+
+    /// Reserve every visible tab's navigation slot first. Long labels share the
+    /// remaining strip space in proportion to their measured shortfall.
+    fn fit_visible_labels(&mut self, usable: f32, style: UiStyle, window: &Window) {
+        let metrics = style.metrics;
+        if self.page_widths.as_ref().is_some_and(|page| {
+            page.visible == self.visible
+                && page.usable == usable
+                && page.font_size == metrics.ui_font_size()
+        }) {
+            return;
+        }
+        let count = self.visible.len();
+        let minimum = if self.compact {
+            2. * (metrics.padding() + metrics.line())
+        } else {
+            metrics.tab_width()
+        };
+        let base = minimum.min(usable / count.max(1) as f32);
+        let spare = (usable - base * count as f32).max(0.);
+        let mut widths = vec![base; count];
+        if spare > 0. && self.marked {
+            for (width, item) in widths.iter_mut().zip(&self.items[self.visible.clone()]) {
+                *width = base.max(Self::caption_width(item, usable, style, window));
+            }
+            let requested: f32 = widths.iter().map(|w| w - base).sum();
+            if requested > spare {
+                for width in &mut widths {
+                    *width = base + (*width - base) * spare / requested;
+                }
+            }
+        }
+        self.page_widths = Some(TabPageWidths {
+            visible: self.visible.clone(),
+            usable,
+            font_size: metrics.ui_font_size(),
+            widths,
+        });
+    }
+
     /// The content of a tab of `set_items`: the dirty place, the label, the close place, the
     /// hover listener and the one tooltip of the tab.
     fn marked_tab(
@@ -397,7 +508,9 @@ impl TabBar {
             .id(("tab-close", index))
             .debug_selector(move || format!("tab-close:{close_label}"))
             .relative();
-        if item.closable && self.hovered == Some(index) {
+        if item.closable
+            && (self.hovered == Some(index) || (self.compact && self.selected == Some(index)))
+        {
             let marks = marks.clone();
             let appearance = self.appearance.clone();
             close = close
@@ -433,6 +546,12 @@ impl TabBar {
         let first = item.tooltip.clone().unwrap_or_else(|| item.label.clone());
         let item_dirty = item.dirty;
         let appearance = self.appearance.clone();
+        let (before, after) = if self.compact {
+            (None, Some(dirty))
+        } else {
+            (Some(dirty), None)
+        };
+        let reserve_mark = item.dirty || item.closable;
         tab.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
             if *hovered {
                 this.hovered = Some(index);
@@ -446,7 +565,7 @@ impl TabBar {
             cx.new(|cx| Tooltip::localized(english, korean, appearance.clone(), cx))
                 .into()
         })
-        .child(dirty)
+        .when(reserve_mark, |tab| tab.children(before))
         .child(
             div()
                 .flex()
@@ -455,7 +574,8 @@ impl TabBar {
                 .overflow_hidden()
                 .child(elided_text(item.label.clone(), style, false, Token::Text)),
         )
-        .child(close)
+        .when(reserve_mark, |tab| tab.children(after))
+        .when(item.closable, |tab| tab.child(close))
     }
 }
 
@@ -516,14 +636,22 @@ impl Render for TabBar {
             .get()
             .map(|b| f32::from(b.size.width))
             .unwrap_or(metrics.tab_width());
-        let overflow = self.items.len() as f64 * f64::from(metrics.tab_width()) > f64::from(width);
+        let overflow = if self.compact {
+            !self.captions_fit(width, style, window)
+        } else {
+            self.items.len() as f64 * f64::from(metrics.tab_width()) > f64::from(width)
+        };
         let navigation_width = if overflow {
             metrics.button_height().min(width / 3.)
         } else {
             0.
         };
         let usable = (width - 2. * navigation_width).max(0.);
-        let capacity = ((usable / metrics.tab_width()).floor() as usize).max(1);
+        let capacity = if overflow {
+            ((usable / metrics.tab_width()).floor() as usize).max(1)
+        } else {
+            self.items.len().max(1)
+        };
         let start = self
             .selected
             .map(|index| index / capacity * capacity)
@@ -545,9 +673,7 @@ impl Render for TabBar {
             dirty_before,
             dirty_after,
         };
-        let tab_width = metrics
-            .tab_width()
-            .min(usable / self.visible.len().max(1) as f32);
+        self.fit_visible_labels(usable, style, window);
         if !overflow
             && (self.previous_focus.is_focused(window) || self.next_focus.is_focused(window))
         {
@@ -673,7 +799,11 @@ impl Render for TabBar {
                     )),
             );
         }
-        for index in self.visible.clone() {
+        let widths = self
+            .page_widths
+            .as_ref()
+            .map_or(&[][..], |page| page.widths.as_slice());
+        for (index, &tab_width) in self.visible.clone().zip(widths) {
             let active = self.selected == Some(index);
             let focused = active && self.focus.is_focused(window);
             let painted = self.frame.clone();
@@ -715,7 +845,18 @@ impl Render for TabBar {
                 ))
             };
             root = root.child(
-                tab.child(
+                tab.when(active, |tab| {
+                    tab.child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .right_0()
+                            .bottom_0()
+                            .h(px(metrics.line() * 2.))
+                            .bg(theme.color(Token::TextAccent)),
+                    )
+                })
+                .child(
                     canvas(
                         |_, _, _| {},
                         move |bounds, _, _, _| {
@@ -982,6 +1123,47 @@ mod tooltip_tests {
         redraw(cx);
         redraw(cx);
         (bar, cx)
+    }
+
+    /// The ordinary studio tabs have room for their full bilingual labels alongside a
+    /// closable file. A mutation that gives the panel labels permanent close/dirty slots
+    /// takes that space away. Inspect the text actually shaped for the tab, including any
+    /// ellipsis introduced by the measured layout.
+    #[gpui::test]
+    fn studio_tab_titles_are_painted_in_full_at_the_default_ui_size(cx: &mut TestAppContext) {
+        use crate::label_text::take_painted_labels;
+        cx.update(|cx| crate::install_fonts(cx).unwrap());
+        for labels in [
+            ["Welcome", "Review", "Pack manager", "action-event.hbt"],
+            ["환영", "검토", "팩 관리자", "전원_시동_측정_기록.csv"],
+        ] {
+            let mut items: Vec<_> = labels.iter().map(|word| TabItem::new(*word)).collect();
+            items[3].closable = true;
+            items[3].dirty = true;
+            let (bar, cx) = strip(items, 720., cx);
+            cx.update(|window, cx| {
+                bar.update(cx, |bar, cx| {
+                    bar.compact = true;
+                    bar.page_widths = None;
+                    bar.select(3, window, cx).unwrap();
+                })
+            });
+            take_painted_labels();
+            redraw(cx);
+            let text = take_painted_labels();
+            let tabs = bar.read_with(cx, |bar, _| bar.frame().tabs);
+            assert!(tabs[3].dirty_mark.is_some());
+            assert!(tabs[3].close_mark.is_some());
+            assert!(tabs[1].bounds.size.width < tabs[3].bounds.size.width);
+            assert!(tabs[3].bounds.right() <= px(720.));
+            for label in labels {
+                assert!(
+                    text.iter()
+                        .any(|record| record.source == label && record.painted == label),
+                    "{label}: {text:?}"
+                );
+            }
+        }
     }
 
     /// Catches the empty strip's line drawn in Korean only or not following a change of

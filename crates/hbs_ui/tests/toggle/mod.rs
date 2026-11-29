@@ -53,7 +53,7 @@ impl Switch {
     /// The two parts with the radius each is drawn with, in scaled pixels for `style`'s UI font
     /// and the window's `scale`.
     fn parts(&self, style: UiStyle, scale: f32) -> [(Bounds<Pixels>, f32); 2] {
-        let rem = style.metrics.ui_font_size() * scale;
+        let rem = style.metrics.rem_pixels(1.) * scale;
         [
             (self.track, TRACK_RADIUS_REM * rem),
             (self.knob, KNOB_RADIUS_REM * rem),
@@ -250,7 +250,7 @@ fn the_switch_is_slightly_rounded_in_every_state_at_each_ui_font(cx: &mut TestAp
             });
             h.draw();
             let case = format!("UI {ui}, on {on}, disabled {disabled}");
-            assert_eq!(h.style().metrics.ui_font_size(), f32::from(ui), "{case}");
+            assert_eq!(h.style().metrics.rem_pixels(1.), f32::from(ui), "{case}");
             assert!(rounded_switch(&mut h), "{case}");
             let mark = match (on, disabled) {
                 (_, true) => Token::TextDisabled,

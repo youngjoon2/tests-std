@@ -77,28 +77,28 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | `hbs_driver_std` | 실행 파일 | 기술 파일 실행기 | `hbs-driver-std.exe` | [io.md](io.md#hbs_driver_std) | [hbs_driver_std.md](../../interfaces/hbs_driver_std.md) |
 | `hbs_driver_gdb` | 실행 파일 | GDB RSP 드라이버 | `hbs-driver-gdb.exe` | [io.md](io.md#hbs_driver_gdb) | [hbs_driver_gdb.md](../../interfaces/hbs_driver_gdb.md) |
 | `hbs_driver_t32` | 실행 파일 | TRACE32 드라이버 | `hbs-driver-t32.exe` | [io.md](io.md#hbs_driver_t32) | [hbs_driver_t32.md](../../interfaces/hbs_driver_t32.md) |
-| `hbstudio` | 실행 파일(gpui를 씀) | 조립만: 모델과 뷰를 묶고, 명령과 키를 등록하고, 창을 띄운다(창을 여는 한 곳 `app_window::open`이 바깥 모서리를 각지게 묻는다, [ADR 0049](../../adr/0049-square-window-corners.md)) | `hbstudio.exe`(견본 `studio_measure`) | [app.md](app.md#hbstudio) | [hbstudio.md](../../interfaces/hbstudio.md) |
+| `hbstudio` | 실행 파일(gpui를 씀) | 조립만: 모델과 뷰를 묶고, 명령과 키를 등록하고, 창을 띄운다(창을 여는 한 곳 `app_window::open`이 바깥 모서리를 각지게 묻는다, [ADR 0049](../../adr/0049-square-window-corners.md)) | `hbstudio.exe`(견본 `studio_measure`, 장면 창 `uix_scenes`) | [app.md](app.md#hbstudio) | [hbstudio.md](../../interfaces/hbstudio.md) |
 | `hbs_workspace` | 모델 | 문서, 판, 선택, 파일 IO, 파생 계획, 레지스트리 공급, 설정 | | [app.md](app.md#hbs_workspace) | [hbs_workspace.md](../../interfaces/hbs_workspace.md) |
 | `hbs_station` | 모델 | 엔진 세션, 장비, 무장, 모니터, 수동 조작 | | [app.md](app.md#hbs_station) | [hbs_station.md](../../interfaces/hbs_station.md) |
 | `hbs_runs` | 모델 | 실행 제어, 결과, 디버그 연결 | | [app.md](app.md#hbs_runs) | [hbs_runs.md](../../interfaces/hbs_runs.md) |
 | `hbs_assist` | 모델 | 대화, 제안 검토, AI 조작의 카드와 통로 | | [app.md](app.md#hbs_assist) | [hbs_assist.md](../../interfaces/hbs_assist.md) |
-| `hbs_ui` | UI | 위젯 키트와 테마: 편집기 위젯, 목록·표·트리, picker, 토글, 모달, 메뉴, 띠 그래프 같은 [부품](app.md#키트의-부품) | (견본 `gallery`) | [app.md](app.md#hbs_ui) | [hbs_ui.md](../../interfaces/hbs_ui.md) |
+| `hbs_ui` | UI | 위젯 키트와 테마: 실은 글꼴·입체감·구역, 편집기 위젯, 목록·표·트리, 나뉜 고르기, 토글, 모달, 메뉴, 띠 그래프 같은 [부품](app.md#키트의-부품) | (견본 `gallery`) | [app.md](app.md#hbs_ui) | [hbs_ui.md](../../interfaces/hbs_ui.md) |
 | `hbs_shell` | UI | 창, dock, 패널 등록, 키맵, 문서 탭, 명령 팔레트, 배치 저장 | | [app.md](app.md#hbs_shell) | [hbs_shell.md](../../interfaces/hbs_shell.md) |
 | `hbs_view_source` | UI | 원문 보기, 패널 `개요`, 읽기 전용 변환 보기 | (견본 `measure`) | [app.md](app.md#hbs_view_source) | [hbs_view_source.md](../../interfaces/hbs_view_source.md) |
 | `hbs_view_steps` | UI | 단계 카드 보기 | | [app.md](app.md#hbs_view_steps) | [hbs_view_steps.md](../../interfaces/hbs_view_steps.md) |
 | `hbs_view_diagram` | UI | 한 테스트 문서의 정적 계획 다이어그램 | | [app.md](app.md#hbs_view_diagram) | [hbs_view_diagram.md](../../interfaces/hbs_view_diagram.md) |
-| `hbs_view_explorer` | UI | 패널 `탐색` | | [app.md](app.md#hbs_view_explorer) | [hbs_view_explorer.md](../../interfaces/hbs_view_explorer.md) |
+| `hbs_view_explorer` | UI | 프로젝트 패널의 테스트·명령·DUT 프로필 트리와 폴더 보기 | | [app.md](app.md#hbs_view_explorer) | [hbs_view_explorer.md](../../interfaces/hbs_view_explorer.md) |
 | `hbs_view_command` | UI | 오른쪽 `명령` 패널과 구조 편집 대화 상자 | | [app.md](app.md#hbs_view_command) | [hbs_view_command.md](../../interfaces/hbs_view_command.md) |
 | `hbs_view_problems` | UI | 아래 `문제` 패널 | | [app.md](app.md#hbs_view_problems) | [hbs_view_problems.md](../../interfaces/hbs_view_problems.md) |
 | `hbs_view_settings` | UI | 설정 창(둘째 창)의 내용 | | [app.md](app.md#hbs_view_settings) | [hbs_view_settings.md](../../interfaces/hbs_view_settings.md) |
 | `hbs_view_bench` | UI | 벤치 패널과 벤치 쪽, 벤치 설정 마법사, 무장·허가 대화상자, AI 벤치 실행 확인 | | [app.md](app.md#hbs_view_bench) | [hbs_view_bench.md](../../interfaces/hbs_view_bench.md) |
 | `hbs_view_dut` | UI | DUT 프로필 쪽과 새 프로젝트 마법사 | | [app.md](app.md#hbs_view_dut) | [hbs_view_dut.md](../../interfaces/hbs_view_dut.md) |
 | `hbs_view_packs` | UI | 팩 관리자와 팩 확인 창의 글 | | [app.md](app.md#hbs_view_packs) | [hbs_view_packs.md](../../interfaces/hbs_view_packs.md) |
-| `hbs_view_monitor` | UI | 실시간 모니터와 수동 조작 | | [app.md](app.md#hbs_view_monitor) | [hbs_view_monitor.md](../../interfaces/hbs_view_monitor.md) |
+| `hbs_view_monitor` | UI | 관측 표의 값·출처·원천·시계와 구간·나이 열, 레벨 띠, 선택 상세와 수동 조작 | | [app.md](app.md#hbs_view_monitor) | [hbs_view_monitor.md](../../interfaces/hbs_view_monitor.md) |
 | `hbs_view_run` | UI | 실행·디버그 패널과 실행 설정 대화상자 | | [app.md](app.md#hbs_view_run) | [hbs_view_run.md](../../interfaces/hbs_view_run.md) |
-| `hbs_view_results` | UI | 결과와 실행 이력 | | [app.md](app.md#hbs_view_results) | [hbs_view_results.md](../../interfaces/hbs_view_results.md) |
-| `hbs_view_conversation` | UI | AI 대화와 AI 조작 카드 | | [app.md](app.md#hbs_view_conversation) | [hbs_view_conversation.md](../../interfaces/hbs_view_conversation.md) |
-| `hbs_view_review` | UI | 변경 검토 | | [app.md](app.md#hbs_view_review) | [hbs_view_review.md](../../interfaces/hbs_view_review.md) |
+| `hbs_view_results` | UI | 실행 이력, 선택한 기록·증거, JUnit XML·CSV·줄 CSV 내보내기 메뉴 | | [app.md](app.md#hbs_view_results) | [hbs_view_results.md](../../interfaces/hbs_view_results.md) |
+| `hbs_view_conversation` | UI | 대화 이력·입력과 AI 조작 카드 | | [app.md](app.md#hbs_view_conversation) | [hbs_view_conversation.md](../../interfaces/hbs_view_conversation.md) |
+| `hbs_view_review` | UI | 변경 조각별 원본·제안 줄 비교와 확인 | | [app.md](app.md#hbs_view_review) | [hbs_view_review.md](../../interfaces/hbs_view_review.md) |
 | `hbs_view_welcome` | UI | 가운데의 `환영` 쪽 | | [app.md](app.md#hbs_view_welcome) | [hbs_view_welcome.md](../../interfaces/hbs_view_welcome.md) |
 | `hbs_testkit` | 개발 전용(dev 의존으로만) | 한도 있는 감독기, 원문 fixture로 답하는 결함 상대, 가짜 GDB 상대, 대역 디버거 DLL | `hbs-peer.exe`(시험), `hbs_testkit.dll`(시험) | [io.md](io.md#hbs_testkit) | [hbs_testkit.md](../../interfaces/hbs_testkit.md) |
 

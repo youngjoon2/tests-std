@@ -1,4 +1,5 @@
 //! Windowless tests of the engine input and the joined stage-3 run (contract 49.33).
+pub(crate) mod choices;
 mod close;
 mod events;
 mod real;

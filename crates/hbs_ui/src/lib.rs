@@ -1,10 +1,12 @@
 //! Reusable, domain-independent controls and appearance values.
 
+mod action_row;
+pub use action_row::action_row;
 mod appearance;
 mod button;
 mod fonts;
 mod surface;
-pub use fonts::install_fonts;
+pub use fonts::{FontInstallError, install_fonts};
 pub use surface::{ButtonDepth, ButtonKind};
 pub mod combobox;
 pub mod debug_display;

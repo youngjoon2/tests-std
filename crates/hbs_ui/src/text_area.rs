@@ -818,7 +818,7 @@ impl Element for AreaElement {
         _: &mut App,
     ) -> (LayoutId, ()) {
         let input = self.input.clone();
-        let gutter = px(self.style.metrics.ui_font_size() * 0.5);
+        let gutter = px(self.style.metrics.rem_pixels(0.5));
         let style = Style {
             size: size(relative(1.).into(), gpui::Length::Auto),
             flex_shrink: 0.,

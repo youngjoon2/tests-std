@@ -21,7 +21,6 @@ enum Drive {
     Enter(&'static str),
     /// A text, then focus leaves the field (`Tab`).
     Leave(&'static str),
-    StepDown,
     StepUp,
     /// `기본값으로`.
     Reset,
@@ -37,7 +36,7 @@ enum Drive {
 fn drive_of(name: &str) -> Drive {
     match name {
         "set_an_integer" => Drive::Enter("18"),
-        "set_keeps_comments_and_unknown_keys" => Drive::Choose(2),
+        "set_keeps_comments_and_unknown_keys" => Drive::Choose(0),
         "set_a_path_as_a_basic_string" => Drive::Enter(r"C:\hbs-fixture\에이전트 폴더\claude.exe"),
         "set_only_the_value_token" => Drive::Leave("22"),
         // The file's `0x10` is shown as `16`: the text `016` differs from it and is sixteen.
@@ -47,7 +46,7 @@ fn drive_of(name: &str) -> Drive {
         "set_with_bom_and_crlf" => Drive::Leave("20"),
         "set_without_a_final_line_break" => Drive::Enter("12"),
         "insert_after_the_last_line" => Drive::Enter("14"),
-        "insert_after_a_comment_on_the_last_line" => Drive::StepDown,
+        "insert_after_a_comment_on_the_last_line" => Drive::StepUp,
         "insert_with_crlf" => Drive::Enter("15"),
         "insert_takes_the_line_break_of_the_last_line" => Drive::Leave("13"),
         "insert_a_path_with_hangul_and_a_space" => {
@@ -85,9 +84,9 @@ fn assert_drive_fits(
     let fits = match (drive, change) {
         (Drive::Choose(index), SetChange::Set(SettingValue::Mode(mode))) => {
             [
-                ThemeModeSetting::System,
-                ThemeModeSetting::Light,
                 ThemeModeSetting::Dark,
+                ThemeModeSetting::Light,
+                ThemeModeSetting::System,
             ][index]
                 == *mode
         }
@@ -105,12 +104,11 @@ fn assert_drive_fits(
             SettingValue::Px(px) => text.parse::<u32>().ok() == Some(*px),
             SettingValue::Path(path) => text == &**path,
             // Setting 11 has no text field.
-            SettingValue::Flag(_) => false,
+            SettingValue::Flag(_) | SettingValue::Depth(_) => false,
         },
         (Drive::Toggle, SetChange::Set(SettingValue::Flag(flag))) => {
             key == SettingKey::AgentOperationsWithoutApproval && *flag != on
         }
-        (Drive::StepDown, SetChange::Set(SettingValue::Px(px))) => *px + 1 == shown,
         (Drive::StepUp, SetChange::Set(SettingValue::Px(px))) => *px == shown + 1,
         (Drive::Reset | Drive::EmptyEnter | Drive::ResetOff, SetChange::Reset) => true,
         _ => false,
@@ -122,7 +120,7 @@ fn assert_drive_fits(
 fn size_in_use(h: &mut SettingsHarness, key: SettingKey) -> u32 {
     match h.snapshot().values[key.index()].clone() {
         hbs_workspace::SettingState::Set(SettingValue::Px(px)) => px,
-        _ if key == SettingKey::UiFontSize => 16,
+        _ if key == SettingKey::UiFontSize => 14,
         _ => 15,
     }
 }
@@ -148,12 +146,7 @@ fn every_write_case_through_its_control_gives_the_bytes_of_the_case(cx: &mut Tes
         assert_drive_fits(case.name, case.key, drive, &case.change, shown, on);
         match drive {
             Drive::Choose(index) => {
-                focus_part(&mut h, case.key, Part::Control);
-                h.key("down");
-                for _ in 0..=index {
-                    h.key("down");
-                }
-                h.key("enter");
+                choose_segment(&mut h, case.key, index);
             }
             Drive::Enter(text) => enter(&mut h, case.key, text),
             Drive::Leave(text) => {
@@ -161,7 +154,6 @@ fn every_write_case_through_its_control_gives_the_bytes_of_the_case(cx: &mut Tes
                 put(&mut h, text);
                 h.key("tab");
             }
-            Drive::StepDown => press(&mut h, case.key, Part::StepDown),
             Drive::StepUp => press(&mut h, case.key, Part::StepUp),
             Drive::Reset => press(&mut h, case.key, Part::Reset),
             Drive::EmptyEnter => enter(&mut h, case.key, ""),
@@ -370,12 +362,6 @@ fn a_refused_value_stays_in_the_field_with_its_reason_and_nothing_is_written(
         (SettingKey::UiFontSize, "열여덟", "값의 종류가 맞지 않음"),
         (SettingKey::UiFontSize, " 18", "값의 종류가 맞지 않음"),
         (SettingKey::ContentFontSize, "99999999999", "12~24 밖"),
-        // The view refuses a mode that is not one of the words, letter for letter.
-        (
-            SettingKey::ThemeMode,
-            "Dark",
-            "system, light, dark 가운데 하나가 아님",
-        ),
         // The workspace refuses a relative path; a path is not trimmed.
         (
             SettingKey::ClaudePath,
@@ -432,7 +418,7 @@ fn a_refused_value_stays_in_the_field_with_its_reason_and_nothing_is_written(
     h.draw();
     let reset = item(&mut h, SettingKey::UiFontSize);
     assert!(!has_refusal(&reset));
-    assert_eq!(reset.field, empty(Some("16")));
+    assert_eq!(reset.field, empty(Some("14")));
     // A new value of the key in the file ends it: the field follows the file.
     enter(&mut h, SettingKey::ContentFontSize, "99");
     h.draw();
@@ -449,6 +435,35 @@ fn a_refused_value_stays_in_the_field_with_its_reason_and_nothing_is_written(
     let followed = item(&mut h, SettingKey::ContentFontSize);
     assert!(!has_refusal(&followed));
     assert_eq!(followed.field, text("20"));
+    h.finish();
+}
+
+/// Tab visits the four controls in their painted left-to-right order.
+#[gpui::test]
+fn font_size_tab_order_decrements_edits_increments_and_resets(cx: &mut TestAppContext) {
+    let mut h = SettingsHarness::new(cx, Some(b"ui_font_size = 16\n"));
+    h.draw();
+    let key = SettingKey::UiFontSize;
+    focus_part(&mut h, key, Part::StepDown);
+    h.key("enter");
+    h.draw();
+    assert_eq!(item(&mut h, key).field, text("15"));
+    h.key("tab");
+    put(&mut h, "19");
+    h.key("enter");
+    h.draw();
+    assert_eq!(
+        h.scratch().settings_bytes().as_deref(),
+        Some(&b"ui_font_size = 19\n"[..])
+    );
+    h.key("tab");
+    h.key("enter");
+    h.draw();
+    assert_eq!(item(&mut h, key).field, text("20"));
+    h.key("tab");
+    h.key("enter");
+    h.draw();
+    assert!(h.scratch().settings_bytes().unwrap_or_default().is_empty());
     h.finish();
 }
 
@@ -505,10 +520,7 @@ fn the_window_appearance_is_not_changed_by_the_view(cx: &mut TestAppContext) {
     h.draw();
     let before = h.style();
     focus_part(&mut h, SettingKey::ThemeMode, Part::Control);
-    // Down opens the list, down twice more: `dark`.
-    for _ in 0..4 {
-        h.key("down");
-    }
+    // The first segment is One Dark.
     h.key("enter");
     enter(&mut h, SettingKey::UiFontSize, "24");
     enter(&mut h, SettingKey::ContentFontSize, "12");
@@ -521,11 +533,11 @@ fn the_window_appearance_is_not_changed_by_the_view(cx: &mut TestAppContext) {
     assert!(after.theme == before.theme);
     assert_eq!(
         (
-            after.metrics.ui_font_size(),
+            after.metrics.rem_pixels(1.),
             after.metrics.content_font_size()
         ),
         (
-            before.metrics.ui_font_size(),
+            before.metrics.rem_pixels(1.),
             before.metrics.content_font_size()
         )
     );
@@ -564,9 +576,9 @@ fn a_key_written_as_a_table_is_not_stored_and_says_why(cx: &mut TestAppContext) 
     let mut h = SettingsHarness::new(cx, Some(before));
     h.draw();
     focus_part(&mut h, SettingKey::ThemeMode, Part::Control);
-    // Down opens the list, down: `system`.
-    h.key("down");
-    h.key("down");
+    // The third segment follows the system.
+    h.key("tab");
+    h.key("tab");
     h.key("enter");
     h.draw();
     assert_eq!(
@@ -582,6 +594,79 @@ fn a_key_written_as_a_table_is_not_stored_and_says_why(cx: &mut TestAppContext) 
         )]
     );
     assert_eq!(h.scratch().settings_bytes().as_deref(), Some(&before[..]));
+    h.finish();
+}
+
+#[gpui::test]
+fn depth_segments_round_trip_each_word_and_reset_preserves_the_other_lines(
+    cx: &mut TestAppContext,
+) {
+    let before = b"# fixture\r\nbutton_depth = 'bad' # keep\r\nextra = 3\r\n";
+    let mut h = SettingsHarness::new(cx, Some(before));
+    h.draw();
+    let key = SettingKey::ButtonDepth;
+    let invalid = item(&mut h, key);
+    assert_eq!(invalid.field, empty(Some("soft_shadow")));
+    assert!(
+        invalid
+            .lines
+            .iter()
+            .any(|line| line.kind == ItemLineKind::Invalid
+                && line.text.contains("'bad'")
+                && line.text.contains("gradient"))
+    );
+    assert!(
+        invalid
+            .lines
+            .iter()
+            .any(|line| line.kind == ItemLineKind::DrawnWithDefault)
+    );
+    for (index, word) in ["flat", "bevel", "soft_shadow", "gradient"]
+        .into_iter()
+        .enumerate()
+    {
+        choose_segment(&mut h, key, index);
+        h.draw();
+        assert_eq!(item(&mut h, key).field, text(word));
+        assert_eq!(h.snapshot().button_depth().word(), word);
+        for (n, label) in [
+            "text:평평",
+            "text:베벨",
+            "text:은은한 그림자",
+            "text:그라데이션",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let bounds = h.cx.debug_bounds(label).unwrap();
+            let highlighted = h.cx.update(|window, _| {
+                let scale = window.scale_factor();
+                let selected_color = gpui::Hsla::from(gpui::rgba(0x363c46ff));
+                window.painted_quads().iter().any(|quad| {
+                    let close = |actual: f32, expected: gpui::Pixels| {
+                        (actual - f32::from(expected) * scale).abs() <= 1.
+                    };
+                    quad.background == selected_color.into()
+                        && close(quad.bounds.left().as_f32(), bounds.left())
+                        && close(quad.bounds.top().as_f32(), bounds.top())
+                        && close(quad.bounds.right().as_f32(), bounds.right())
+                        && close(quad.bounds.bottom().as_f32(), bounds.bottom())
+                })
+            });
+            assert_eq!(highlighted, n == index, "{word}: {label}");
+        }
+        assert_eq!(
+            h.scratch().settings_bytes().unwrap(),
+            format!("# fixture\r\nbutton_depth = \"{word}\" # keep\r\nextra = 3\r\n").as_bytes()
+        );
+    }
+    press(&mut h, key, Part::Reset);
+    h.draw();
+    assert_eq!(item(&mut h, key).field, empty(Some("soft_shadow")));
+    assert_eq!(
+        h.scratch().settings_bytes().unwrap(),
+        b"# fixture\r\nextra = 3\r\n"
+    );
     h.finish();
 }
 

@@ -730,10 +730,11 @@ fn paused_toolbar_uses_the_halt_frame_token_and_clock_instead_of_older_progress(
 
 #[gpui::test]
 fn run_settings_keeps_choices_and_footer_legible_at_ui14(cx: &mut TestAppContext) {
+    let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+    let label_size = gpui::px(hbs_ui::metrics::UiMetrics::new(font, font).ui_font_size());
     for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
         let (mut v, view, _) = crate::support::open(cx, |id, s, appearance, w, cx| {
             appearance.update(cx, |a, cx| {
-                let font = hbs_ui::metrics::FontSize::new(14).unwrap();
                 a.set_fonts(font, font, cx);
                 a.set_language(lang, cx);
             });
@@ -751,7 +752,7 @@ fn run_settings_keeps_choices_and_footer_legible_at_ui14(cx: &mut TestAppContext
                 w.text_system()
                     .shape_line(
                         words.to_owned().into(),
-                        gpui::px(14.),
+                        label_size,
                         &[gpui::TextRun {
                             len: words.len(),
                             font: gpui::font(hbs_ui::metrics::FONT_FAMILY),

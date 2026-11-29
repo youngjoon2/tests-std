@@ -204,7 +204,7 @@ impl Splitter {
 
     fn drag_to(&mut self, point: Point<Pixels>, cx: &mut Context<Self>) {
         if let Some(drag) = self.drag {
-            let rem = self.appearance.read(cx).snapshot().metrics.ui_font_size();
+            let rem = self.appearance.read(cx).snapshot().metrics.rem_pixels(1.);
             let proposed =
                 drag.first_origin_rem + (self.axis.coordinate(point) - drag.pointer_origin) / rem;
             if proposed.is_finite() {
@@ -224,7 +224,7 @@ impl Splitter {
             return;
         }
         let metrics = self.appearance.read(cx).snapshot().metrics;
-        let step = metrics.splitter_step() / metrics.ui_font_size();
+        let step = metrics.splitter_step() / metrics.rem_pixels(1.);
         let proposed = match (self.axis, event.keystroke.key.as_str()) {
             (SplitAxis::Horizontal, "left") | (SplitAxis::Vertical, "up") => {
                 self.extent.first_rem - step
@@ -402,8 +402,8 @@ mod tests {
     impl Render for SplitHost {
         fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let metrics = self.appearance.read(cx).snapshot().metrics;
-            let first = self.extent.first_rem * metrics.ui_font_size();
-            let second = self.extent.second_rem() * metrics.ui_font_size();
+            let first = self.extent.first_rem * metrics.rem_pixels(1.);
+            let second = self.extent.second_rem() * metrics.rem_pixels(1.);
             let region = |index: usize, length: f32| {
                 let record = self.regions.clone();
                 canvas(
@@ -571,7 +571,7 @@ mod tests {
                     FontSize::CONTENT_DEFAULT,
                 );
                 assert_eq!(
-                    host.extent.total_rem() * metrics.ui_font_size(),
+                    host.extent.total_rem() * metrics.rem_pixels(1.),
                     font as f32 * 30.
                 );
             });

@@ -275,8 +275,9 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
         assert!(h.cx.debug_bounds(words).is_some(), "{words}");
     }
     assert!(h.cx.debug_bounds("lane-label:steps-1").is_some());
+    let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+    let label_size = gpui::px(hbs_ui::metrics::UiMetrics::new(font, font).ui_font_size());
     for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
-        let font = hbs_ui::metrics::FontSize::new(14).unwrap();
         h.appearance.update(&mut h.cx, |a, cx| {
             a.set_fonts(font, font, cx);
             a.set_language(lang, cx);
@@ -303,7 +304,7 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
                     .text_system()
                     .shape_line(
                         words.into(),
-                        gpui::px(14.),
+                        label_size,
                         &[gpui::TextRun {
                             len: words.len(),
                             font: gpui::font(hbs_ui::metrics::FONT_FAMILY),

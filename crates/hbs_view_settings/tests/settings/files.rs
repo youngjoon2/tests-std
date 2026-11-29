@@ -32,6 +32,7 @@ fn all_keys(path_line: (ItemLineKind, &str)) -> Vec<ItemFrame> {
     let mut items = vec![
         language_item(text("ko"), None, None, vec![]),
         mode_item(text("dark"), None, None, vec![]),
+        depth_item(text("bevel"), None, None, vec![]),
         size_item(SettingKey::UiFontSize, text("18"), None, [None; 3], vec![]),
         size_item(
             SettingKey::ContentFontSize,
@@ -88,6 +89,7 @@ fn comments_unknown() -> Vec<ItemFrame> {
     let mut items = vec![
         language_item(empty(Some("en")), None, Some(OFF_EMPTY), vec![]),
         mode_item(text("light"), None, None, vec![]),
+        depth_item(empty(Some("soft_shadow")), None, Some(OFF_EMPTY), vec![]),
         size_item(SettingKey::UiFontSize, text("16"), None, [None; 3], vec![]),
         size_item(
             SettingKey::ContentFontSize,
@@ -106,7 +108,7 @@ fn invalid_mode() -> Vec<ItemFrame> {
     let mut items = vec![
         language_item(empty(Some("en")), None, Some(OFF_EMPTY), vec![]),
         mode_item(
-            empty(Some("system")),
+            empty(Some("dark")),
             None,
             None,
             vec![
@@ -117,6 +119,7 @@ fn invalid_mode() -> Vec<ItemFrame> {
                 line(ItemLineKind::DrawnWithDefault, "기본값으로 그리는 중"),
             ],
         ),
+        depth_item(empty(Some("soft_shadow")), None, Some(OFF_EMPTY), vec![]),
         size_item(SettingKey::UiFontSize, text("16"), None, [None; 3], vec![]),
         size_item(
             SettingKey::ContentFontSize,
@@ -134,10 +137,11 @@ fn invalid_mode() -> Vec<ItemFrame> {
 fn font_out_of_range() -> Vec<ItemFrame> {
     let mut items = vec![
         language_item(empty(Some("en")), None, Some(OFF_EMPTY), vec![]),
-        mode_item(empty(Some("system")), None, Some(OFF_EMPTY), vec![]),
+        mode_item(empty(Some("dark")), None, Some(OFF_EMPTY), vec![]),
+        depth_item(empty(Some("soft_shadow")), None, Some(OFF_EMPTY), vec![]),
         size_item(
             SettingKey::UiFontSize,
-            empty(Some("16")),
+            empty(Some("14")),
             None,
             [None; 3],
             vec![
@@ -181,14 +185,15 @@ fn wrong_types() -> Vec<ItemFrame> {
     vec![
         language_item(empty(Some("en")), None, Some(OFF_EMPTY), vec![]),
         mode_item(
-            empty(Some("system")),
+            empty(Some("dark")),
             None,
             None,
             vec![line(ItemLineKind::Invalid, &wrong("1")), drawn()],
         ),
+        depth_item(empty(Some("soft_shadow")), None, Some(OFF_EMPTY), vec![]),
         size_item(
             SettingKey::UiFontSize,
-            empty(Some("16")),
+            empty(Some("14")),
             None,
             [None; 3],
             vec![line(ItemLineKind::Invalid, &wrong("\"16\"")), drawn()],
@@ -266,13 +271,13 @@ fn each_fixture_text_is_drawn_after_its_read(cx: &mut TestAppContext) {
     read_ended(&mut h);
     let expected = all_keys((ItemLineKind::PathChecking, "찾는 중"));
     let frame = h.frame();
-    assert_eq!(frame.items, expected[..4], "all_keys before the answers");
+    assert_eq!(frame.items, expected[..5], "all_keys before the answers");
     assert_eq!(frame.banners, []);
     assert_eq!(frame.unknown, None);
     choose_with(&mut h, SettingsCategory::Agents, key_now);
     assert_eq!(
         h.frame().items,
-        expected[4..],
+        expected[5..],
         "all_keys before the answers"
     );
     h.draw();
@@ -396,10 +401,11 @@ fn a_missing_file_shows_every_setting_empty(cx: &mut TestAppContext) {
     assert_eq!(h.snapshot().file, SettingsFile::Missing);
     let mut expected = vec![
         language_item(empty(Some("en")), None, Some(OFF_EMPTY), vec![]),
-        mode_item(empty(Some("system")), None, Some(OFF_EMPTY), vec![]),
+        mode_item(empty(Some("dark")), None, Some(OFF_EMPTY), vec![]),
+        depth_item(empty(Some("soft_shadow")), None, Some(OFF_EMPTY), vec![]),
         size_item(
             SettingKey::UiFontSize,
-            empty(Some("16")),
+            empty(Some("14")),
             None,
             [None, None, Some(OFF_EMPTY)],
             vec![],
@@ -439,6 +445,7 @@ fn before_the_first_read_nothing_is_shown_and_every_control_is_off(cx: &mut Test
         [
             language_item(FieldFrame::Hidden, off, off, vec![]),
             mode_item(FieldFrame::Hidden, off, off, vec![]),
+            depth_item(FieldFrame::Hidden, off, off, vec![]),
             size_item(
                 SettingKey::UiFontSize,
                 FieldFrame::Hidden,

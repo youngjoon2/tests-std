@@ -109,7 +109,7 @@ pub fn create_explorer(services: ExplorerServices, appearance: Entity<UiAppearan
 
 | 상수 | 글 | 쓰는 곳 | 근거 |
 |---|---|---|---|
-| `EXPLORER_TITLE` | `탐색` | 패널 제목. 조립이 왼쪽 영역에 등록한다 | `ux.md` 2.1의 대응표, 2.1.3 |
+| `EXPLORER_TITLE` | `탐색` | 패널 제목. 조립이 왼쪽 영역에 등록한다 | `ux.md` 2.1.3 |
 | `EXPLORER_NO_FOLDER` | `열린 폴더 없음` | 상태 줄: 연 폴더가 없다 | `ux.md` 2.1.3 |
 | `EXPLORER_SCANNING` | `찾는 중` | 상태 줄: 훑는 중. 아직 목록을 만들지 않은 테스트 파일의 메모 | `ux.md` 2.1.3, 3 |
 | `EXPLORER_TRUNCATED` | `항목이 너무 많아 일부만 보입니다` | 잘린 스냅샷의 첫 행 | 계획 7.2의 2(`ux.md` 2.1.3은 뜻을 적는다) |

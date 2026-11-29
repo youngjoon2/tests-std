@@ -487,7 +487,7 @@ async fn an_image_file_chosen_in_the_settings_is_the_runs_and_a_pin_refuses_it(
     let mut records = Vec::new();
     for (profile, out) in [(ECU_A, "cli-a"), ("duts/ecu_pin.dut.toml", "cli-pin")] {
         editor::focus_view(&mut h, doc);
-        let view = settings(&mut h);
+        let (view, list) = crate::run::choices::open(&mut h);
         update(&mut h, &view, |v, cx| {
             v.select_duts(vec![listed(&scratch, profile)], cx)
         })
@@ -501,13 +501,7 @@ async fn an_image_file_chosen_in_the_settings_is_the_runs_and_a_pin_refuses_it(
             names.iter().map(|n| n.as_str()).collect::<Vec<_>>(),
             ["app"]
         );
-        // The image row comes after the scopes and the files; Enter asks for its file.
-        let downs = frame.choices.as_ref().unwrap().len() + frame.files.as_ref().unwrap().len();
-        editor::press(&mut h, "home");
-        for _ in 0..downs {
-            editor::press(&mut h, "down");
-        }
-        editor::press(&mut h, "enter");
+        crate::run::choices::enter(&mut h, &list, "이미지 · app");
         h.settle();
         assert!(h.cx.did_prompt_for_paths());
         let chosen = image.clone();
@@ -644,15 +638,10 @@ fn while_a_bench_is_connected_the_image_window_opens_after_the_warning(cx: &mut 
         hbs_station::fixtures::publish(s, snapshot, cx);
     });
     h.settle();
-    let view = settings(&mut h);
+    let (view, list) = crate::run::choices::open(&mut h);
     let frame = h.cx.read(|cx| view.read(cx).frame());
     assert!(matches!(&frame.images, Some(Ok(names)) if names.iter().any(|n| n.as_str() == "app")));
-    let downs = frame.choices.as_ref().unwrap().len() + frame.files.as_ref().unwrap().len();
-    editor::press(&mut h, "home");
-    for _ in 0..downs {
-        editor::press(&mut h, "down");
-    }
-    editor::press(&mut h, "enter");
+    crate::run::choices::enter(&mut h, &list, "이미지 · app");
     h.settle();
     assert!(
         !h.cx.did_prompt_for_paths(),

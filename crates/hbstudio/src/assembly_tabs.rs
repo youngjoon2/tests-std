@@ -564,6 +564,11 @@ impl Assembly {
                 }
                 let mut subscriptions = vec![
                     notices,
+                    cx.observe(&view, move |assembly, _, cx| {
+                        if assembly.active_document(cx) == Some(id) {
+                            assembly.refresh_document_indicators(cx);
+                        }
+                    }),
                     cx.subscribe(
                         &view,
                         move |this, _, e: &hbs_view_source::AuthorLine, cx| {
@@ -714,7 +719,7 @@ impl Assembly {
             TabEvent::SaveRequested { id, then_close } => self.save_requested(id, *then_close, cx),
             TabEvent::Closed { id } => self.tab_closed(id, cx),
             // Subviews share the document and dirty flag. The shell owns their focus and redraw.
-            TabEvent::SubviewChanged { .. } => {}
+            TabEvent::SubviewChanged { .. } => self.refresh_document_indicators(cx),
         }
     }
 

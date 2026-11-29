@@ -142,7 +142,7 @@ fn the_palette_the_panel_and_the_page_give_the_bench_panels_one_reason(cx: &mut 
             reasons.insert(words.clone());
             let selector = match button {
                 Some(id) => format!("{id}-unavailable:{words}"),
-                None => format!("text:안전 상태로 · {words}"),
+                None => hbs_ui::text_selector(&format!("안전 상태로 · {words}")),
             };
             assert!(is_drawn(&mut h, &selector), "{state}: panel {selector}");
         }

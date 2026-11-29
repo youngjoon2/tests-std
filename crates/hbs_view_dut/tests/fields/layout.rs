@@ -23,11 +23,12 @@ fn dut_form_headers_and_commands_fit_in_both_languages(cx: &mut gpui::TestAppCon
         registries,
         station,
     };
+    let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+    let label_size = gpui::px(hbs_ui::metrics::UiMetrics::new(font, font).ui_font_size());
     for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
         let (_, w) = cx.add_window_view(|window, cx| {
             let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
             appearance.update(cx, |a, cx| {
-                let font = hbs_ui::metrics::FontSize::new(14).unwrap();
                 a.set_fonts(font, font, cx);
                 a.set_language(lang, cx);
             });
@@ -50,7 +51,7 @@ fn dut_form_headers_and_commands_fit_in_both_languages(cx: &mut gpui::TestAppCon
                 w.text_system()
                     .shape_line(
                         text.into(),
-                        gpui::px(14.),
+                        label_size,
                         &[gpui::TextRun {
                             len: text.len(),
                             font: gpui::font(hbs_ui::metrics::FONT_FAMILY),

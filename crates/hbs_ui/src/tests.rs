@@ -320,8 +320,8 @@ fn actual_elision_preserves_complete_korean_syllables_and_token_text_style() {
         let painted = label_text::take_painted_labels();
         assert_eq!(painted.len(), 3);
         for label in painted {
-            assert_eq!(label.font_size, px(16.));
-            assert_eq!(label.line_height, px(16.));
+            assert_eq!(label.font_size, FontSize::UI_DEFAULT.px() * 0.875);
+            assert_eq!(label.line_height, FontSize::UI_DEFAULT.px() * 0.875);
             assert_eq!(label.color, Theme::Dark.color(Token::Text));
             assert!(label.bounds.size.width <= px(width));
             if label.painted.is_empty() {

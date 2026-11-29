@@ -17,6 +17,7 @@ const DISCOVERY_FINDER: &str = "hbstudio.bench.discover-pick";
 type Wording = Box<dyn Fn(hbs_ui::UiLanguage) -> String>;
 #[derive(Clone)]
 pub(super) enum PathPurpose {
+    OpenFile,
     Folder,
     Document,
     Import,
@@ -1332,6 +1333,7 @@ impl Assembly {
                     PathPurpose::Import
                     | PathPurpose::ImportDestination(..)
                     | PathPurpose::Export(..) => self.file_path(kind, cx),
+                    PathPurpose::OpenFile => self.system_open_file(cx),
                     PathPurpose::Folder => self.system_folder(cx),
                     PathPurpose::Document => self.system_new_document(cx),
                     // Taken by the arm above.

@@ -104,7 +104,7 @@ impl UiAppearance {
 
     pub fn defaults(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::new(
-            ThemeMode::System,
+            ThemeMode::default(),
             FontSize::UI_DEFAULT,
             FontSize::CONTENT_DEFAULT,
             window,

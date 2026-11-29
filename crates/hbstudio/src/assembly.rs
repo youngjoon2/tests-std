@@ -27,6 +27,10 @@ mod commands;
 mod finder;
 #[path = "assembly_live_line.rs"]
 mod live_line;
+#[path = "assembly_menu.rs"]
+pub(crate) mod menu;
+#[path = "assembly_menu_help.rs"]
+mod menu_help;
 #[path = "assembly_nav_line.rs"]
 mod nav_line;
 #[path = "assembly_operate.rs"]
@@ -86,7 +90,7 @@ use self::window::Restore;
 /// returned, as `AssemblyEvent::WindowFailed`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StartError {
-    Fonts(SharedString),
+    Fonts(hbs_ui::FontInstallError),
     /// The kit refused the key protection (`hbs_ui::install_text_input_keymap`): its text.
     Keymap(SharedString),
     /// The shell refused a registration of the assembly's fixed tables.
@@ -101,11 +105,7 @@ impl StartError {
     /// in both languages.
     pub fn message_in(&self, lang: hbs_ui::UiLanguage) -> String {
         match self {
-            StartError::Fonts(text) => hbs_ui::ui_format!(
-                lang,
-                "Could not load studio fonts: {text}",
-                "스튜디오 글꼴을 불러오지 못함: {text}"
-            ),
+            StartError::Fonts(fault) => fault.message_in(lang),
             StartError::Keymap(text) => {
                 hbs_ui::ui_format!(
                     lang,
@@ -305,7 +305,7 @@ impl Assembly {
     /// when this returns; `Err` is only what fails before: the key protection or a
     /// registration.
     pub fn start(inputs: AppInputs, cx: &mut App) -> Result<Entity<Assembly>, StartError> {
-        hbs_ui::install_fonts(cx).map_err(|e| StartError::Fonts(e.to_string().into()))?;
+        hbs_ui::install_fonts(cx).map_err(StartError::Fonts)?;
         hbs_shell::install_keymap(cx);
         hbs_shell::install_debug_keymap(cx);
         hbs_view_review::install_keymap(cx);
@@ -472,6 +472,23 @@ impl Assembly {
                 });
             }),
         ];
+        // The navigator reports line changes. The editor also reports moves within the
+        // same line; use its selection event so every visible caret position is current.
+        let host = cx.weak_entity();
+        subscriptions.push(
+            cx.observe_new(move |_: &mut hbs_ui::editor::DocumentEditor, _, cx| {
+                let host = host.clone();
+                cx.subscribe_self(move |_, event: &hbs_ui::editor::EditorEvent, cx| {
+                    if matches!(event, hbs_ui::editor::EditorEvent::SelectionChanged(_)) {
+                        let host = host.clone();
+                        cx.defer(move |cx| {
+                            let _ = host.update(cx, |app, cx| app.refresh_document_indicators(cx));
+                        });
+                    }
+                })
+                .detach();
+            }),
+        );
         // A structure editor waiting for its document's analysis opens with it (FR-ALL-25).
         if let Some(analysis) = models.analysis() {
             subscriptions.push(cx.subscribe(analysis, |this, _, event, cx| {
@@ -668,6 +685,17 @@ impl Assembly {
     /// count.
     pub(super) fn refresh_welcome(&mut self, cx: &mut App) {
         self.parts.recent.set(self.recent_folders.len());
+        let paths: Vec<SharedString> = self
+            .recent_folders
+            .iter()
+            .map(|p| SharedString::from(p.display().to_string()))
+            .collect();
+        if *self.parts.recent_paths.borrow() != paths {
+            *self.parts.recent_paths.borrow_mut() = paths;
+            if let Some(shell) = &self.shell {
+                shell.update(cx, |s, cx| s.sync_menu_later(cx));
+            }
+        }
         let Some(welcome) = self.parts.welcome.borrow().clone() else {
             return;
         };
@@ -856,6 +884,7 @@ impl Assembly {
 
     /// The document item's lines from the active document tab's snapshot (49.7 item 1).
     fn refresh_document_status(&mut self, cx: &mut App) {
+        self.refresh_document_indicators(cx);
         let snapshot = self
             .active_document(cx)
             .and_then(|id| self.models.documents.read(cx).snapshot(id));
@@ -864,6 +893,53 @@ impl Assembly {
             self.status.document = lines;
             self.show_item(Item::Document, cx);
         }
+    }
+
+    /// Use the source view’s current, prepared diagnostics strip. Its count rules distinguish
+    /// unchecked layers from a checked layer with zero problems. Position is the source
+    /// selection head, in the text snapshot it belongs to, measured in Unicode scalars.
+    fn refresh_document_indicators(&self, cx: &mut App) {
+        use hbs_schema::Severity;
+        use hbs_view_source::StripKind;
+        let Some(shell) = &self.shell else { return };
+        let mut diagnostics = [None, None];
+        let mut caret = None;
+        if let Some(tab) = shell.read(cx).active_tab()
+            && let Some(source) = self.source_view(&tab)
+        {
+            let frame = source.read(cx).frame(cx);
+            if !frame
+                .strip()
+                .iter()
+                .any(|item| matches!(item.kind, StripKind::Stale(_)))
+            {
+                for item in frame.strip() {
+                    match item.kind {
+                        StripKind::Count(Severity::Error) => {
+                            diagnostics[0] = Some(item.text.clone())
+                        }
+                        StripKind::Count(Severity::Warning) => {
+                            diagnostics[1] = Some(item.text.clone())
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if shell
+                .read(cx)
+                .subview(&tab)
+                .as_ref()
+                .is_none_or(|id| *id == self.fixed.view_ids[0])
+            {
+                caret = frame
+                    .text()
+                    .and_then(|text| text.position(frame.selection().head))
+                    .map(|position| (position.line, position.column));
+            }
+        }
+        shell.update(cx, |shell, cx| {
+            shell.set_document_indicators(diagnostics, caret, cx)
+        });
     }
 
     /// Gives an item view the lines the frame holds for it.

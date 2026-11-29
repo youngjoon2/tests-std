@@ -10,7 +10,7 @@ use std::{collections::VecDeque, sync::Arc};
 mod verification;
 mod words;
 pub use verification::{BASE_CAPABILITY, BenchReading, bench_readings, capability_verification};
-pub use words::{reading_text_in, verification_level_in};
+pub use words::{ReadingText, reading_text_in, reading_text_parts_in, verification_level_in};
 const HISTORY_BATCHES: usize = 128;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

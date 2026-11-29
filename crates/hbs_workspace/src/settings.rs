@@ -1,4 +1,4 @@
-//! The app settings: the ten of `quality-rules.md` 2, read from one TOML file (contract 27
+//! The app settings: the eleven of `quality-rules.md` 2, read from one TOML file (contract 27
 //! row a; S2-CG plan 4.2 "settings", 4.3 items 29 to 33, OD-16) and written one key at a time
 //! (row a2; 4.3 item 34, `hbs_workspace.md` 27.20; package S2-G3b). Setting 11, the approval
 //! of AI operations, is contract 59's (ADR 0045; package AIC-S).
@@ -37,7 +37,7 @@ pub const SETTINGS_FILE: &str = "settings.toml";
 /// `SettingsFile::TooLarge` and is not parsed ([ours]).
 pub const SETTINGS_MAX_BYTES: usize = 1 << 20;
 
-/// One of the ten settings, in the order of the rows of `quality-rules.md` 2 (rows 2 to 11).
+/// One of the eleven settings, in the order of the rows of `quality-rules.md` 2 (rows 2 to 12).
 /// `index` is the position in `SETTING_KEYS` and in the arrays of `SettingsSnapshot`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SettingKey {
@@ -62,6 +62,8 @@ pub enum SettingKey {
     /// Row 11. AI operations proceed without approval (contract 59 4.2, ADR 0045): a TOML
     /// boolean; anything but `true` is off (`SettingsSnapshot::agent_operations_without_approval`).
     AgentOperationsWithoutApproval = 9,
+    /// Row 12. Relief of buttons, segments and floating surfaces (ADR 0053).
+    ButtonDepth = 10,
 }
 
 impl SettingKey {
@@ -85,7 +87,7 @@ impl SettingKey {
 
 /// Each setting with its key in the file and its row in `quality-rules.md` 2. The file keys
 /// are this contract's names ([ours]); everything else is the table's.
-pub const SETTING_KEYS: [(SettingKey, &str, u8); 10] = [
+pub const SETTING_KEYS: [(SettingKey, &str, u8); 11] = [
     (SettingKey::ClaudePath, "claude_path", 2),
     (SettingKey::CodexNodePath, "codex_node_path", 3),
     (SettingKey::CodexEntryPath, "codex_entry_path", 4),
@@ -100,10 +102,11 @@ pub const SETTING_KEYS: [(SettingKey, &str, u8); 10] = [
         "agent_operations_without_approval",
         11,
     ),
+    (SettingKey::ButtonDepth, "button_depth", 12),
 ];
 
 /// The UI font size when the setting is unset or invalid (row 7).
-pub const UI_FONT_DEFAULT: u32 = 16;
+pub const UI_FONT_DEFAULT: u32 = 14;
 /// The content font size when the setting is unset or invalid (row 8).
 pub const CONTENT_FONT_DEFAULT: u32 = 15;
 /// The smallest font size accepted: the kit's `FontSize::MIN` (`hbs_ui.md`, 12 to 24).
@@ -129,12 +132,40 @@ pub const THEME_MODE_WORDS: [(ThemeModeSetting, &str); 3] = [
 ];
 
 /// The theme mode when the setting is unset or invalid (row 6).
-pub const THEME_MODE_DEFAULT: ThemeModeSetting = ThemeModeSetting::System;
+pub const THEME_MODE_DEFAULT: ThemeModeSetting = ThemeModeSetting::Dark;
+
+/// The four button appearances in the settings file (ADR 0053).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ButtonDepthSetting {
+    Flat,
+    Bevel,
+    #[default]
+    SoftShadow,
+    Gradient,
+}
+
+impl ButtonDepthSetting {
+    pub const ALL: [Self; 4] = [Self::Flat, Self::Bevel, Self::SoftShadow, Self::Gradient];
+
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Flat => "flat",
+            Self::Bevel => "bevel",
+            Self::SoftShadow => "soft_shadow",
+            Self::Gradient => "gradient",
+        }
+    }
+
+    pub fn parse(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|depth| depth.word() == word)
+    }
+}
 
 /// A value of a setting as the file gives it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SettingValue {
     Mode(ThemeModeSetting),
+    Depth(ButtonDepthSetting),
     Language(Language),
     /// A font size in pixels, within `FONT_PX_MIN..=FONT_PX_MAX`.
     Px(u32),
@@ -158,6 +189,8 @@ pub enum SettingFault {
     /// A mode word that is not one of `THEME_MODE_WORDS`.
     UnknownWord,
     UnknownLanguage,
+    /// A depth string outside the four declared choices.
+    UnknownDepth,
     /// A path that is not absolute (an empty string too).
     NotAbsolutePath,
 }
@@ -357,7 +390,7 @@ pub enum SettingsFile {
     },
 }
 
-/// A key of the file that is not one of the ten, kept and shown as
+/// A key of the file that is not one of the eleven, kept and shown as
 /// `이 버전이 모르는 설정`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnknownSetting {
@@ -373,14 +406,30 @@ pub struct SettingsSnapshot {
     /// The file on disk differs from the bytes this service last read or wrote (row a2's
     /// writes find it).
     pub changed_on_disk: bool,
-    pub values: [SettingState; 10],
-    pub stored: [Stored; 10],
-    pub paths: [PathUse; 10],
-    /// The keys that are not one of the ten, in file order.
+    pub values: [SettingState; SETTING_KEYS.len()],
+    pub stored: [Stored; SETTING_KEYS.len()],
+    pub paths: [PathUse; SETTING_KEYS.len()],
+    /// The keys that are not one of the eleven, in file order.
     pub unknown: Arc<[UnknownSetting]>,
 }
 
 impl SettingsSnapshot {
+    /// The effective theme; the stored state is available separately in `values`.
+    pub fn theme_mode(&self) -> ThemeModeSetting {
+        match self.values[SettingKey::ThemeMode.index()] {
+            SettingState::Set(SettingValue::Mode(mode)) => mode,
+            _ => THEME_MODE_DEFAULT,
+        }
+    }
+
+    /// The effective appearance; invalid and unread values remain visible in `values`.
+    pub fn button_depth(&self) -> ButtonDepthSetting {
+        match self.values[SettingKey::ButtonDepth.index()] {
+            SettingState::Set(SettingValue::Depth(depth)) => depth,
+            _ => ButtonDepthSetting::default(),
+        }
+    }
+
     /// The appearance default from ST-6 is separate from the raw setting and its fault.
     pub fn language(&self) -> Language {
         match &self.values[SettingKey::Language.index()] {
@@ -423,11 +472,11 @@ pub struct Settings {
     running: bool,
     /// The token of the newest question about each key's path: an answer with another token
     /// is not placed (G-10).
-    asked: [u64; 10],
+    asked: [u64; SETTING_KEYS.len()],
     /// The token of the next question.
     next_token: u64,
     /// The failed write of each key whose `stored` is `No(WriteRefusal::Io(..))` (ER-4).
-    write_failures: [Option<SettingsWriteFailure>; 10],
+    write_failures: [Option<SettingsWriteFailure>; SETTING_KEYS.len()],
 }
 
 /// What the service knows of the file's bytes.
@@ -501,7 +550,7 @@ impl Settings {
             known: Known::Unusable,
             queue: VecDeque::new(),
             running: false,
-            asked: [0; 10],
+            asked: [0; SETTING_KEYS.len()],
             next_token: 1,
             write_failures: SETTING_KEYS.map(|_| None),
         };
@@ -642,7 +691,7 @@ impl Settings {
         // The answers of the questions asked before this read are not placed (G-10): the read
         // asks about what it finds.
         let token = self.new_token();
-        self.asked = [token; 10];
+        self.asked = [token; SETTING_KEYS.len()];
         let reading = cx.background_spawn(async move { read_settings(&path) });
         // `update` answers `None` when the service was released before the read ended.
         cx.spawn(async move |this, cx| -> Option<()> {
@@ -669,7 +718,7 @@ impl Settings {
             }
         }
         let token = self.new_token();
-        self.asked = [token; 10];
+        self.asked = [token; SETTING_KEYS.len()];
         let mut questions = Vec::new();
         let paths = SETTING_KEYS.map(|(key, _, _)| {
             if !key.is_path() {
@@ -829,6 +878,7 @@ fn refuse_kind(key: SettingKey, value: &SettingValue) -> Result<(), SettingsErro
     let fits = match value {
         SettingValue::Language(_) => key == SettingKey::Language,
         SettingValue::Mode(_) => key == SettingKey::ThemeMode,
+        SettingValue::Depth(_) => key == SettingKey::ButtonDepth,
         SettingValue::Px(_) => matches!(key, SettingKey::UiFontSize | SettingKey::ContentFontSize),
         SettingValue::Path(_) => key.is_path(),
         SettingValue::Flag(_) => key == SettingKey::AgentOperationsWithoutApproval,
@@ -855,6 +905,7 @@ fn refuse_value(value: &SettingValue) -> Result<(), SettingsError> {
         }
         SettingValue::Language(_)
         | SettingValue::Mode(_)
+        | SettingValue::Depth(_)
         | SettingValue::Px(_)
         | SettingValue::Path(_)
         | SettingValue::Flag(_) => Ok(()),
@@ -994,6 +1045,7 @@ fn scalar(value: &SettingValue) -> TomlScalar {
                 None => unreachable!("THEME_MODE_WORDS names every mode"),
             }
         }
+        SettingValue::Depth(depth) => TomlScalar::Text(depth.word().into()),
         SettingValue::Px(px) => TomlScalar::Integer(i128::from(*px)),
         SettingValue::Path(path) => TomlScalar::Text(path.to_string()),
         SettingValue::Flag(flag) => TomlScalar::Bool(*flag),
@@ -1004,7 +1056,7 @@ fn scalar(value: &SettingValue) -> TomlScalar {
 struct FileRead {
     file: SettingsFile,
     known: Known,
-    values: [SettingState; 10],
+    values: [SettingState; SETTING_KEYS.len()],
     unknown: Arc<[UnknownSetting]>,
 }
 
@@ -1115,6 +1167,10 @@ fn decode_value(key: SettingKey, value: &TreeValue, text: &str) -> SettingState 
         (SettingKey::Language, TreeKind::Text(word)) => match Language::parse(word) {
             Some(language) => SettingState::Set(SettingValue::Language(language)),
             None => invalid(SettingFault::UnknownLanguage),
+        },
+        (SettingKey::ButtonDepth, TreeKind::Text(word)) => match ButtonDepthSetting::parse(word) {
+            Some(depth) => SettingState::Set(SettingValue::Depth(depth)),
+            None => invalid(SettingFault::UnknownDepth),
         },
         (SettingKey::ThemeMode, TreeKind::Text(word)) => match THEME_MODE_WORDS
             .iter()

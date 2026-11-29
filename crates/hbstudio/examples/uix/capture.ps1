@@ -46,14 +46,48 @@ try {
     $project = Join-Path $workspace 'bench-demo'
     Copy-Item -LiteralPath 'fixtures\s2\example' -Destination $project -Recurse -Force
     Copy-Item -LiteralPath 'packs' -Destination $workspace -Recurse
-    $record = Join-Path $project '.hbstudio\runs\20260101T000000Z-example'
+    if ($Scene -contains 'uc04-csv-table') {
+        $csvProject = Join-Path $workspace 'csv-demo'
+        Copy-Item -LiteralPath $project -Destination $csvProject -Recurse
+        Copy-Item -LiteralPath 'fixtures\s7\csv\action-event.hbt' -Destination (Join-Path $csvProject 'tests\action-event.hbt')
+        $csvPacks = Join-Path $workspace 'csv-packs'
+        Copy-Item -LiteralPath 'packs' -Destination $csvPacks -Recurse
+        $examplePack = Join-Path $csvPacks 'example'
+        [IO.Directory]::CreateDirectory($examplePack) | Out-Null
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'csv-pack.toml') -Destination (Join-Path $examplePack 'pack.toml')
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'csv-map.toml') -Destination $examplePack
+        Copy-Item -LiteralPath 'fixtures\s7\csv\pulse.type.toml' -Destination $examplePack
+    }
+    $runs = Join-Path $project '.hbstudio\runs'
+    $started = '20260101T000000Z'
+    $runId = '00000001'
+    $record = Join-Path $runs "$started-$runId"
     [IO.Directory]::CreateDirectory($record) | Out-Null
-    Copy-Item -LiteralPath 'fixtures\s9\measurements\rails.run.jsonl' -Destination (Join-Path $record 'run.jsonl')
-    $inputs = Join-Path $record 'inputs'
+    # Fill only the two masked header fields. Keep the remaining JSONL bytes, including its final LF.
+    $jsonl = [IO.File]::ReadAllText((Join-Path $root 'fixtures\s9\measurements\rails.run.jsonl'))
+    $lineEnd = $jsonl.IndexOf("`n")
+    $header = $jsonl.Substring(0, $lineEnd)
+    if (-not $header.Contains('"run":"*"') -or -not $header.Contains('"started_utc":"*"')) {
+        throw 'Expected the hand record to mask its run id and start time'
+    }
+    $header = $header.Replace('"run":"*"', ('"run":"{0}"' -f $runId))
+    $header = $header.Replace('"started_utc":"*"', ('"started_utc":"{0}"' -f $started))
+    [IO.File]::WriteAllText((Join-Path $record 'run.jsonl'), $header + $jsonl.Substring($lineEnd))
+    $inputs = Join-Path $runs 'inputs'
     [IO.Directory]::CreateDirectory($inputs) | Out-Null
-    $rails = 'fixtures\s9\measurements\rails.hbt'
-    $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $rails).Hash.ToLowerInvariant()
-    Copy-Item -LiteralPath $rails -Destination (Join-Path $inputs $digest)
+    $digests = foreach ($source in @(
+        'fixtures\s9\measurements\rails.hbt'
+        'fixtures\s1\project\duts\board_a.dut.toml'
+        'fixtures\s1\project\duts\board_a.sim.toml'
+        'fixtures\s1\types\supply.type.toml'
+    )) {
+        $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $source).Hash.ToLowerInvariant()
+        Copy-Item -LiteralPath $source -Destination (Join-Path $inputs $digest)
+        "sha256:$digest"
+    }
+    if (Compare-Object ($header | ConvertFrom-Json).inputs.in $digests -CaseSensitive) {
+        throw 'The stored input hashes differ from the inputs declared by the hand record'
+    }
     $count = 0
     foreach ($lang in $Language) {
         foreach ($mode in $Theme) {

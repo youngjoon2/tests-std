@@ -472,39 +472,120 @@ fn a_closed_bench_connections_head_says_it_is_disconnected(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn measurement_headers_and_selected_evidence_are_visible_in_both_languages(
-    cx: &mut TestAppContext,
-) {
+fn measurement_headers_align_with_cells_and_details_show_full_evidence(cx: &mut TestAppContext) {
+    use hbs_ui::theme::ThemeMode;
     let station = station(cx);
     for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
         let (panel, w) = panel_in(cx, &station, Some(facts(1)), lang);
-        w.update(|w, cx| w.draw(cx).clear(cx));
-        let titles = [
-            ("text:Reading", "text:읽기"),
-            ("text:Value · Origin · Source", "text:값 · 출처 · 원천"),
-            ("text:Clock · Interval", "text:시계 · 구간"),
-            ("text:Age", "text:나이"),
-            ("text:Strip", "text:띠"),
-        ];
-        let mut right = gpui::px(0.);
-        for (en, ko) in titles {
-            let bounds = w.debug_bounds(lang.label(en, ko)).unwrap();
-            assert!(bounds.left() >= right && bounds.size.width > gpui::px(0.));
-            right = bounds.right();
+        w.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(800.)));
+        w.update(|_, cx| {
+            panel.update(cx, |panel, cx| {
+                let mut snapshot = panel.snapshot().clone();
+                let last = Arc::make_mut(Arc::make_mut(&mut snapshot).batches.back_mut().unwrap());
+                last.at = Nanos(840_000_000);
+                last.readings[0].interval = Some(TimeInterval {
+                    earliest: Some(Nanos(800_000_000)),
+                    latest: last.at,
+                });
+                panel.set_snapshot(snapshot, cx);
+            })
+        });
+        for theme in [ThemeMode::Dark, ThemeMode::Light] {
+            w.update(|_, cx| {
+                panel
+                    .read(cx)
+                    .look
+                    .clone()
+                    .update(cx, |look, cx| look.set_mode(theme, cx));
+            });
+            w.run_until_parked();
+            w.update(|w, cx| w.draw(cx).clear(cx));
+            let columns = [
+                (
+                    lang.label("text:Role.read.field", "text:역할.읽기.필드"),
+                    "text:main.current.current",
+                ),
+                (lang.label("text:Value", "text:값"), "text:3"),
+                (
+                    lang.label("text:Origin", "text:출처"),
+                    lang.label("text:Measurement", "text:측정"),
+                ),
+                (
+                    lang.label("text:Source", "text:원천"),
+                    lang.label("text:Simulation", "text:시뮬레이션"),
+                ),
+                (
+                    lang.label("text:Clock · Interval", "text:시계 · 구간"),
+                    lang.label(
+                        "text:Virtual · 800000000..840000000 ns",
+                        "text:가상 · 800000000..840000000 ns",
+                    ),
+                ),
+                (
+                    lang.label("text:Age", "text:나이"),
+                    lang.label(
+                        "text:0 ns (Virtual · 840000000 ns)",
+                        "text:0 ns (가상 · 840000000 ns)",
+                    ),
+                ),
+                (lang.label("text:Strip", "text:띠"), "monitor-strip-0"),
+            ];
+            let mut right = gpui::px(0.);
+            for (title, value) in columns {
+                let header = w
+                    .debug_bounds(title)
+                    .unwrap_or_else(|| panic!("missing {title}"));
+                let cell = w
+                    .debug_bounds(value)
+                    .unwrap_or_else(|| panic!("missing {value}"));
+                assert!(
+                    header.left() >= right && cell.size.width > gpui::px(0.),
+                    "{title}: {cell:?}"
+                );
+                assert!(
+                    (header.left() - cell.left()).abs() <= gpui::px(2.),
+                    "{title}: {header:?}, {cell:?}"
+                );
+                if let Some(text) = value.strip_prefix("text:") {
+                    let width = w.update(|window, cx| {
+                        let style = panel.read(cx).look.read(cx).snapshot();
+                        let run = gpui::TextRun {
+                            len: text.len(),
+                            font: gpui::font(hbs_ui::metrics::FONT_FAMILY),
+                            ..Default::default()
+                        };
+                        window
+                            .text_system()
+                            .shape_line(
+                                text.into(),
+                                gpui::px(style.metrics.ui_font_size()),
+                                &[run],
+                                None,
+                            )
+                            .width()
+                    });
+                    assert!(
+                        width <= cell.size.width,
+                        "{title} truncates {text}: {width:?} > {:?}",
+                        cell.size.width
+                    );
+                }
+                right = header.right();
+            }
+            w.update(|window, cx| panel.read(cx).focus_handle(cx).focus(window, cx));
+            w.simulate_keystrokes("home");
+            w.run_until_parked();
+            w.update(|w, cx| w.draw(cx).clear(cx));
+            assert!(
+                w.debug_bounds(lang.label("text:Details", "text:상세"))
+                    .is_some()
+            );
+            let label = w.update(|_, cx| panel.read(cx).rows()[0].label.clone());
+            assert!(
+                w.debug_bounds(Box::leak(hbs_ui::text_selector(&label).into_boxed_str()))
+                    .is_some()
+            );
         }
-        w.update(|window, cx| panel.read(cx).focus_handle(cx).focus(window, cx));
-        w.simulate_keystrokes("home");
-        w.run_until_parked();
-        w.update(|w, cx| w.draw(cx).clear(cx));
-        assert!(
-            w.debug_bounds(lang.label("text:Details", "text:상세"))
-                .is_some()
-        );
-        let label = w.update(|_, cx| panel.read(cx).rows()[0].label.clone());
-        assert!(
-            w.debug_bounds(Box::leak(hbs_ui::text_selector(&label).into_boxed_str()))
-                .is_some()
-        );
     }
 }
 

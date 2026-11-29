@@ -6,24 +6,46 @@ use crate::{EvidenceValue, Known};
 use hbs_schema::language::{Language, StatusWord as W};
 use hbs_schema::{Origin, Source};
 
-/// `<value> · <origin> · <source>` of `reading` in `lang`.
+/// Localized cells for one reading, kept separate even when raw evidence contains a separator.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadingText {
+    pub value: String,
+    pub origin: String,
+    pub source: String,
+}
+
+impl std::fmt::Display for ReadingText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} · {} · {}", self.value, self.origin, self.source)
+    }
+}
+
+/// The value, origin and source of `reading` in `lang`.
 ///
 /// `verification` is what the engine's bench observation says of the capability the reading
 /// belongs to on the device its role is wired to: the observed value of that device's
 /// `verification` evidence for the capability. `None` when the screen knows no such evidence.
 /// Only a bench driver's value says it (`벤치 드라이버 · <level>`); a simulation's value has no
 /// verification level and ignores it.
+pub fn reading_text_parts_in(
+    lang: Language,
+    reading: &MonitorReading,
+    verification: Option<&EvidenceValue>,
+) -> ReadingText {
+    ReadingText {
+        value: value_text(lang, reading.value.as_ref()),
+        origin: origin_text(lang, &reading.origin),
+        source: source_text(lang, &reading.source, verification),
+    }
+}
+
+/// The three parts in their historical order for the run panel and other single-line displays.
 pub fn reading_text_in(
     lang: Language,
     reading: &MonitorReading,
     verification: Option<&EvidenceValue>,
 ) -> String {
-    format!(
-        "{} · {} · {}",
-        value_text(lang, reading.value.as_ref()),
-        origin_text(lang, &reading.origin),
-        source_text(lang, &reading.source, verification)
-    )
+    reading_text_parts_in(lang, reading, verification).to_string()
 }
 
 /// `이 버전이 모르는 값 <spelling>` (ux.md 3: the word, one space, the spelling as received).

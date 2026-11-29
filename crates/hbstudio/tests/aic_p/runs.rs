@@ -49,8 +49,7 @@ async fn an_allowed_run_starts_on_the_panels_path_and_says_who_started_it(cx: &m
     );
     let mut o = operated(cx, "aic-p-allowed", b"language = 'ko'\n", Some(&engine)).await;
     let allowed = reference("allowed-simulation.operate");
-    o.server
-        .write(format!("{}\n", tool_calls(&allowed)[0]).as_bytes());
+    o.send(tool_calls(&allowed)[0]);
     o.until(1, |s| matches!(s, CardState::AwaitingApproval))
         .await;
     assert!(
@@ -125,7 +124,7 @@ async fn without_approval_the_run_proceeds_and_the_stop_is_the_first(cx: &mut Te
     let reference = reference("without-approval.operate");
     let agent = tool_calls(&reference);
     let answers = tool_results(&reference);
-    o.server.write(format!("{}\n", agent[0]).as_bytes());
+    o.send(agent[0]);
     let (outcome, answered) = o.ended(1).await;
     assert!(
         matches!(
@@ -138,7 +137,7 @@ async fn without_approval_the_run_proceeds_and_the_stop_is_the_first(cx: &mut Te
         "{outcome:?}"
     );
     assert!(masked_eq(answers[0], &answered), "{answered}");
-    o.server.write(format!("{}\n", agent[1]).as_bytes());
+    o.send(agent[1]);
     let (outcome, answered) = o.ended(2).await;
     assert!(
         matches!(

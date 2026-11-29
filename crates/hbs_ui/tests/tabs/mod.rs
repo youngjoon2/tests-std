@@ -2,7 +2,7 @@
 //! plan 1.3; package S1-G1b). Contract 28 (package S2-G1, `hbs_ui.md` 28.11): a press on the
 //! tab that is selected already says so with `changed: false`.
 //!
-//! The harness window is 800 DIP wide, so at the default UI font the strip shows four tabs
+//! The harness window is 50 UI rem wide, so the strip shows four tabs
 //! of 10 rem between its two paging controls, and the twelve tab items of the fixture make
 //! three pages: 0..4, 4..8, 8..12. Dirty items are 1, 6 and 11.
 //
@@ -11,7 +11,7 @@
 // (Apache-2.0), as `../support/mod.rs` does. See ../../NOTICE.md.
 
 use crate::support::{Harness, Recorder};
-use gpui::{Modifiers, Pixels, Point, SharedString, TestAppContext, point, prelude::*, px};
+use gpui::{Modifiers, Pixels, Point, SharedString, TestAppContext, point, prelude::*, px, size};
 use hbs_ui::{
     fixtures::rows::tab_items,
     tabs::{
@@ -31,6 +31,8 @@ fn open(cx: &mut TestAppContext) -> Fixture {
     let mut harness = Harness::new(cx, &[], |appearance, _, cx| {
         cx.new(|cx| TabBar::new(Vec::new(), appearance, 1, cx))
     });
+    let width = harness.style().metrics.rem_pixels(50.);
+    harness.resize(size(px(width), px(240.)));
     let bar = harness.part.clone();
     let selections = harness.record::<TabBar, TabSelected>(&bar);
     let closes = harness.record::<TabBar, TabCloseRequested>(&bar);

@@ -1,11 +1,13 @@
 // Headless GPUI fixture APIs: Apache-2.0 sources listed in ../NOTICE.md.
 #![allow(clippy::unwrap_used, clippy::expect_used)] // Assertions deliberately fail the test.
+use super::status::Slot;
 use super::*;
 use crate::{Panel, StatusItem, install_keymap};
 use gpui::{
     App, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, size, solid_background,
 };
 use hbs_ui::metrics::FontSize;
+use hbs_ui::tabs::TabSelected;
 use hbs_ui::theme::ThemeMode;
 use std::cell::Cell;
 
@@ -194,7 +196,7 @@ fn the_frame_records_the_theme_the_render_drew_with(cx: &mut TestAppContext) {
     let system =
         f.cx.update(|w, _| Theme::resolve(ThemeMode::System, w.appearance()));
     assert_eq!(system, Theme::Light, "the test platform's window is light");
-    assert_eq!(f.frame().theme, Some(Theme::Light));
+    assert_eq!(f.frame().theme, Some(Theme::Dark));
     for (mode, theme) in [
         (ThemeMode::Dark, Theme::Dark),
         (ThemeMode::Light, Theme::Light),
@@ -289,12 +291,11 @@ fn tabs_registration_notifications_and_state_roundtrip(cx: &mut TestAppContext) 
     assert_eq!(f.state().regions[1].active_panel.as_deref(), Some("p1-1"));
     f.key("end");
     assert_eq!(f.frame().active_panels[1].as_deref(), Some("p1-11"));
-    let bottom = f.frame().regions[3].unwrap();
-    f.cx.simulate_click(
-        point(px(bottom.x + 180.), px(bottom.y + 16.)),
-        Modifiers::none(),
-    );
+    let button = f.cx.debug_bounds("shell-dock-button-p3-1").unwrap();
+    f.cx.simulate_click(button.center(), Modifiers::none());
     f.draw();
+    assert!(f.cx.debug_bounds("shell-dock-header-p3-0").is_none());
+    assert!(f.cx.debug_bounds("shell-dock-header-p3-1").is_some());
     assert_eq!(f.frame().active_panels[3].as_deref(), Some("p3-1"));
     assert_eq!(notifications.borrow().last(), Some(&f.state()));
     let restored = Fixture::new(cx, true, Some(f.state()));
@@ -306,23 +307,24 @@ fn tabs_registration_notifications_and_state_roundtrip(cx: &mut TestAppContext) 
 #[gpui::test]
 fn separators_drag_preferences_and_reopen_without_losing_them(cx: &mut TestAppContext) {
     let mut f = Fixture::new(cx, false, None);
+    let step = px(f.frame().metrics.unwrap().rem_pixels(1.));
     for i in 0..4 {
         let before = f.state();
         let rect = f.frame().splitters[i].unwrap();
         let origin = point(px(rect.x + rect.width / 2.), px(rect.y + rect.height / 2.));
         let moved = if i < 2 {
-            origin + point(px(16.), px(0.))
+            origin + point(step, px(0.))
         } else {
-            origin + point(px(0.), px(16.))
+            origin + point(px(0.), step)
         };
         f.cx.simulate_mouse_down(origin, MouseButton::Left, Modifiers::none());
         f.cx.simulate_mouse_move(moved, MouseButton::Left, Modifiers::none());
         f.draw();
         // A second movement verifies that recomputing layout did not cancel dragging.
         let end = if i < 2 {
-            moved + point(px(16.), px(0.))
+            moved + point(step, px(0.))
         } else {
-            moved + point(px(0.), px(16.))
+            moved + point(px(0.), step)
         };
         f.cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
         f.draw();
@@ -365,9 +367,10 @@ fn region_keys_recover_hidden_focus_and_reveal_status_items(cx: &mut TestAppCont
     f.key("ctrl-alt-right");
     f.cx.update(|w, cx| assert!(f.view.read(cx).regions[2].focus_handle().is_focused(w)));
     let prefs = f.state().regions.clone();
-    f.cx.simulate_resize(size(px(640.), px(800.)));
+    let narrow = f.frame().metrics.unwrap().rem_pixels(40.);
+    f.cx.simulate_resize(size(px(narrow), px(800.)));
     f.draw();
-    assert_eq!(f.state().normal_bounds.width, 640.);
+    assert_eq!(f.state().normal_bounds.width, narrow);
     f.cx.update(|w, cx| assert!(f.view.read(cx).regions[1].focus_handle().is_focused(w)));
     assert_eq!(f.state().regions, prefs);
     f.cx.simulate_resize(size(px(400.), px(320.)));
@@ -377,52 +380,68 @@ fn region_keys_recover_hidden_focus_and_reveal_status_items(cx: &mut TestAppCont
         w.focus(&h, cx);
     });
     f.draw();
-    for _ in 0..5 {
+    f.cx.update(|_, cx| {
+        f.view.update(cx, |s, cx| {
+            s.set_context_choices(
+                [
+                    "DUT · a_long_example_profile.dut.toml".into(),
+                    "Bench · example.bench.toml".into(),
+                    "Target · Simulation".into(),
+                ],
+                true,
+                cx,
+            );
+        })
+    });
+    f.draw();
+    f.key("tab");
+    f.key("tab");
+    f.cx.update(|w, cx| {
+        let s = f.view.read(cx);
+        assert!(
+            s.cells
+                .iter()
+                .any(|c| c.kind == Slot::Item(0) && c.focus.contains_focused(w, cx))
+        );
+    });
+    for _ in 0..7 {
         f.key("tab");
     }
     f.draw();
     f.cx.update(|w, cx| {
         let s = f.view.read(cx);
-        assert!(s.toggles[4].is_focused(w));
         assert!(
-            s.status_scroll.offset().x < px(0.),
-            "offset {:?}; max {:?}; viewport {:?}; item {:?}",
-            s.status_scroll.offset(),
-            s.status_scroll.max_offset(),
-            s.status_scroll.bounds(),
-            s.status_scroll.bounds_for_item(4),
+            s.cells
+                .iter()
+                .any(|c| c.kind == Slot::Panel(Region::Auxiliary, 0) && c.focus.is_focused(w))
         );
+        assert!(s.status_scroll.offset().x < px(0.));
     });
-    let button = f.cx.debug_bounds("shell-toggle-4").unwrap();
+    let button = f.cx.debug_bounds("shell-dock-button-p4-0").unwrap();
     let viewport = f.cx.debug_bounds("shell-status-scroll").unwrap();
     assert!(button.left() >= viewport.left() && button.right() <= viewport.right());
     f.key("enter");
     assert!(!f.state().regions[4].open);
-    f.key("tab");
-    f.draw();
-    f.cx.update(|w, cx| {
-        let s = f.view.read(cx);
-        assert!(s.status[0].focus.contains_focused(w, cx));
-        let item = s.status_scroll.bounds_for_item(6).unwrap();
-        let viewport = s.status_scroll.bounds();
-        let offset = s.status_scroll.offset().x;
-        assert!(item.left() + offset >= viewport.left());
-        assert!(item.right() + offset <= viewport.right());
-    });
     f.cx.simulate_resize(size(px(1280.), px(800.)));
     f.draw();
     assert_eq!(
         f.view.read_with(&f.cx, |s, _| s.layout.visibility[4]),
         Visibility::Closed
     );
-    // Resizing without changing focus must also reveal the registered item.
+    // Resizing without changing focus must also reveal the focused panel switch.
     f.cx.simulate_resize(size(px(400.), px(320.)));
     f.draw();
     f.draw();
     f.cx.update(|w, cx| {
         let s = f.view.read(cx);
-        assert!(s.status[0].focus.contains_focused(w, cx));
-        let item = s.status_scroll.bounds_for_item(6).unwrap();
+        let index = s
+            .cells
+            .iter()
+            .position(|c| {
+                c.kind == Slot::Panel(Region::Auxiliary, 0) && c.focus.contains_focused(w, cx)
+            })
+            .unwrap();
+        let item = s.status_scroll.bounds_for_item(index).unwrap();
         let viewport = s.status_scroll.bounds();
         assert!(item.right() + s.status_scroll.offset().x <= viewport.right());
     });
@@ -481,13 +500,20 @@ fn reserved_keys_menu_and_empty_state_are_real_events(cx: &mut TestAppContext) {
 fn restored_closed_center_starts_with_visible_focus(cx: &mut TestAppContext) {
     let mut saved = LayoutState::default();
     saved.regions[Region::Center.index()].open = false;
-    let mut f = Fixture::new(cx, false, Some(saved.clone()));
+    for region in Region::ALL {
+        let i = region.index();
+        // Use registered ids so restoring the full state needs no default-panel selection.
+        let panel = usize::from(region == Region::Bottom);
+        saved.regions[i].active_panel = Some(format!("p{i}-{panel}"));
+    }
+    saved.regions[Region::Left.index()].preferred = PreferredSize::WidthRem(21.);
+    let mut f = Fixture::new(cx, true, Some(saved.clone()));
     f.cx.update(|w, cx| {
         assert!(f.view.read(cx).status_focus.focus_handle().is_focused(w));
     });
     assert_eq!(f.state(), saved);
     f.key("tab");
-    f.cx.update(|w, cx| assert!(f.view.read(cx).toggles[0].is_focused(w)));
+    f.cx.update(|w, cx| assert!(f.view.read(cx).cells[0].focus.is_focused(w)));
 }
 
 #[gpui::test]
@@ -636,7 +662,27 @@ fn the_connected_safety_button_stays_before_the_scrolling_status_items(cx: &mut 
     assert!(
         fixed.left() >= px(0.) && fixed.right() <= viewport.left() && fixed.size.width > px(0.)
     );
-    f.cx.update(|w, cx| f.view.read(cx).toggles[4].clone().focus(w, cx));
+    f.cx.update(|w, cx| {
+        f.view.update(cx, |s, cx| {
+            s.set_context_choices(
+                [
+                    "DUT · a_long_example_profile.dut.toml".into(),
+                    "Bench · example.bench.toml".into(),
+                    "Target · Simulation".into(),
+                ],
+                true,
+                cx,
+            )
+        });
+        f.view
+            .read(cx)
+            .cells
+            .last()
+            .unwrap()
+            .focus
+            .clone()
+            .focus(w, cx);
+    });
     f.draw();
     f.draw();
     assert!(f.cx.update(|_, cx| f.view.read(cx).status_scroll.offset().x < px(0.)));
@@ -718,8 +764,8 @@ fn the_safety_button_offered_without_a_connection_is_drawn_and_asks(cx: &mut Tes
 }
 
 /// FR-UXA-35: catches a Tab order of the status bar that is not its drawn order. From the
-/// status region Tab goes through the safety button, the five region buttons, the registered
-/// item and the three context choices, left to right. Before FX-UI1b the choices took the
+/// status region Tab goes through the safety button, the left dock switches, the registered
+/// items and context choices, and the lower and right dock switches, left to right. Before FX-UI1b the choices took the
 /// region buttons' indexes 1 to 3, so Tab went between the bar's two ends.
 #[gpui::test]
 fn tab_goes_through_the_status_bar_in_its_drawn_order(cx: &mut TestAppContext) {
@@ -747,12 +793,8 @@ fn tab_goes_through_the_status_bar_in_its_drawn_order(cx: &mut TestAppContext) {
             let s = f.view.read(cx);
             if s.safety_focus.is_focused(w) {
                 "safe".to_owned()
-            } else if let Some(i) = s.toggles.iter().position(|t| t.is_focused(w)) {
-                format!("region {i}")
-            } else if s.status[0].focus.contains_focused(w, cx) {
-                "item".to_owned()
-            } else if let Some(i) = s.choice_focus.iter().position(|c| c.is_focused(w)) {
-                format!("choice {i}")
+            } else if let Some(cell) = s.cells.iter().find(|c| c.focus.contains_focused(w, cx)) {
+                format!("{:?}", cell.kind)
             } else {
                 "elsewhere".to_owned()
             }
@@ -762,8 +804,16 @@ fn tab_goes_through_the_status_bar_in_its_drawn_order(cx: &mut TestAppContext) {
     assert_eq!(
         order,
         [
-            "safe", "region 0", "region 1", "region 2", "region 3", "region 4", "item", "choice 0",
-            "choice 1", "choice 2"
+            "safe",
+            "Panel(Left, 0)",
+            "Item(0)",
+            "Choice(0)",
+            "Choice(1)",
+            "Choice(2)",
+            "Panel(Bottom, 0)",
+            "Panel(Bottom, 1)",
+            "Panel(Right, 0)",
+            "Panel(Auxiliary, 0)"
         ]
     );
 }

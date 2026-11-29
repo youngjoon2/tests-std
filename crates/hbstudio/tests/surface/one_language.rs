@@ -10,6 +10,7 @@
 //!   `lang.label("Searching", "찾는 중")`, `ui_format!(lang, "{n} more", "외 {n}개")`. An
 //!   English operand is a non-empty literal without Hangul that is not an id such as
 //!   `hbstudio.panel.run`;
+//! - it is the title of `Menu::new` and that menu's `.with_english("…")` supplies its English;
 //! - it initializes a constant (`const NAME: T = "…";`) whose every use is such a second
 //!   operand;
 //! - it is the value of a field `name:` in braces that also set `english_name:`, or of a field
@@ -447,6 +448,33 @@ fn paired_before(toks: &[Token<'_>], i: usize) -> bool {
     toks[k].kind == Kind::Str && english(toks[k].text)
 }
 
+/// The first argument of the same `Menu::new(…)` on which `.with_english("…")` is called.
+fn menu_title_has_english(toks: &[Token<'_>], i: usize) -> bool {
+    let first = path_start(toks, i);
+    let [menu, colon1, colon2, new, open] = &toks[first.saturating_sub(5)..first] else {
+        return false;
+    };
+    if !(menu.ident("Menu")
+        && colon1.is(":")
+        && colon2.is(":")
+        && new.ident("new")
+        && open.is("(")
+        && toks.get(i + 1).is_some_and(|t| t.is(",")))
+    {
+        return false;
+    }
+    let end = group_end(toks, first - 1, ("(", ")"));
+    let Some([dot, method, open, title, close]) = toks.get(end + 1..end + 6) else {
+        return false;
+    };
+    dot.is(".")
+        && method.ident("with_english")
+        && open.is("(")
+        && title.kind == Kind::Str
+        && english(title.text.trim())
+        && close.is(")")
+}
+
 /// The token is the value of `field:` in braces that also set `english_field:` (for the field
 /// `korean:`, `english:`) to an English literal or a call or name.
 fn sibling_english(toks: &[Token<'_>], i: usize) -> bool {
@@ -597,12 +625,16 @@ fn scan(file: &str, text: &str, korean: &HashSet<String>) -> Vec<Finding> {
         }
         let listed = match t.kind {
             Kind::Str | Kind::Char if hangul(t.text) => {
-                !(paired_before(&toks, i) || sibling_english(&toks, i) || defs.contains(&t.start))
+                !(paired_before(&toks, i)
+                    || menu_title_has_english(&toks, i)
+                    || sibling_english(&toks, i)
+                    || defs.contains(&t.start))
             }
             Kind::Ident if korean.contains(t.text) => {
                 !(inside(t.start, &used)
                     || (i >= 1 && (toks[i - 1].ident("const") || toks[i - 1].ident("static")))
                     || paired_before(&toks, i)
+                    || menu_title_has_english(&toks, i)
                     || sibling_english(&toks, i))
             }
             _ => false,
@@ -952,6 +984,43 @@ fn the_screen_crates_show_no_text_in_korean_only() {
             .collect::<Vec<_>>()
             .join("\n")
     );
+}
+
+#[test]
+fn a_menu_title_needs_english_on_its_own_menu() {
+    for (source, missing) in [
+        (
+            r#"hbs_ui::menu::Menu::new("내보내기", items(), cx).with_english("Export")"#,
+            vec![],
+        ),
+        (
+            r#"Menu::new("내보내기", items, cx); other.with_english("Export")"#,
+            vec!["내보내기"],
+        ),
+        (
+            r#"Menu::new("내보내기", items.with_english("Entries"), cx)"#,
+            vec!["내보내기"],
+        ),
+        (
+            r#"Menu::new("내보내기", items, cx).with_english("")"#,
+            vec!["내보내기"],
+        ),
+        (
+            r#"Menu::new("내보내기", items, cx).with_english("  ")"#,
+            vec!["내보내기"],
+        ),
+        (
+            r#"Menu::new("내보내기", item("기록"), cx).with_english("Export")"#,
+            vec!["기록"],
+        ),
+    ] {
+        let found = scan("view.rs", source, &HashSet::new());
+        assert_eq!(
+            found.iter().map(|f| f.text.as_str()).collect::<Vec<_>>(),
+            missing,
+            "{source}"
+        );
+    }
 }
 
 /// The places of the third rule whose value is the operating system's, the standard library's
@@ -1531,8 +1600,8 @@ impl RunPanelError {
     ),
     (
         "hbs_view_welcome/src/lib.rs",
-        "action.label(style.language),",
-        "action.label(hbs_ui::UiLanguage::Korean),",
+        "SharedString::new_static(action.label(style.language))",
+        "SharedString::new_static(action.label(hbs_ui::UiLanguage::Korean))",
     ),
     (
         "hbstudio/src/text.rs",

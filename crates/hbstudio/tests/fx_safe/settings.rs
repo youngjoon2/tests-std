@@ -256,7 +256,7 @@ fn an_unread_ledger_keeps_make_safe_off_in_both_windows_until_a_read_finds_chann
     show_bench_panel(&mut h);
     let mut main = h.main_window();
     main.draw();
-    let in_panel = leak(format!("text:안전 상태로 · {reason}"));
+    let in_panel = leak(hbs_ui::text_selector(&format!("안전 상태로 · {reason}")));
     assert!(main.cx.debug_bounds(in_panel).is_some(), "{in_panel}");
     assert_eq!(
         palette_reason(&mut h, "벤치: 안전 상태로"),

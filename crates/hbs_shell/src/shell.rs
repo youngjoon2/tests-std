@@ -7,9 +7,9 @@
 // same way. Contract 55 (stage 3) adds `shell_subview.rs`, `shell_dialog.rs` and
 // `shell_panel.rs`.
 use crate::{
-    Command, DialogId, FinderId, Layout, LayoutState, OneLine, PROBLEMS_SHOW, PreferredSize,
-    PreparedLayout, RUN_RERUN, RUN_START, RUN_STOP, Rect, Region, Registry, RejectedState,
-    ShellNotice, StateError, SubviewFrame, TabId, TabInfo, Visibility,
+    Command, DialogId, FinderId, Layout, LayoutState, PROBLEMS_SHOW, PreferredSize, PreparedLayout,
+    RUN_RERUN, RUN_START, RUN_STOP, Rect, Region, Registry, RejectedState, ShellNotice, StateError,
+    SubviewFrame, TabId, TabInfo, Visibility,
 };
 use crate::{
     keymap::{
@@ -18,7 +18,7 @@ use crate::{
         TogglePalette,
     },
     layout::{CENTER_H, CENTER_W, LOWER_MIN, SIDE_MIN},
-    registry::MenuCallback,
+    registry::{MenuAction, MenuItem},
 };
 use gpui::{
     AnyElement, AnyView, AnyWindowHandle, App, Bounds, Context, Div, Entity, EventEmitter,
@@ -28,16 +28,20 @@ use gpui::{
 use hbs_ui::{
     Button, FocusRegion, TruncatedLabel, UiAppearance, UiStyle, focus_handle, focus_scope,
     icons::Icon,
-    menu::{Menu, MenuEntry, MenuSelected},
+    menu::{Menu, MenuOpened, MenuSelected},
     metrics::UiMetrics,
     modal::{Modal, overlay_layer},
     picker::Picker,
     restore_hidden_focus,
     split::{SplitAxis, SplitChanged, SplitExtent, Splitter},
-    tabs::{TabBar, TabSelected},
+    tabs::TabBar,
     theme::{Theme, Token},
 };
 use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+#[path = "shell_status.rs"]
+mod status;
+use status::StatusCell;
 
 #[path = "shell_dialog.rs"]
 mod dialog;
@@ -86,11 +90,10 @@ struct Content {
     titles: Option<(&'static str, &'static str)>,
     id: SharedString,
     title: SharedString,
+    icon: Icon,
+    shortcut: Option<&'static str>,
+    menu_group: Option<hbs_ui::UiPhrase>,
     view: AnyView,
-}
-struct Status {
-    view: AnyView,
-    focus: FocusHandle,
 }
 /// Workspace selections requested from the status bar. The assembly supplies the current labels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -284,8 +287,8 @@ pub struct Shell {
     /// The active registered panel of each region. At the center it is the registered panel
     /// that was active last, also while a document tab is active (`active_tab`).
     active: [Option<usize>; 5],
-    /// The strips of the regions other than the center; `None` at the center index.
-    tabs: [Option<Entity<TabBar>>; 5],
+    header_focus: [FocusHandle; 5],
+    header_menus: Vec<(hbs_ui::UiPhrase, Entity<Menu>)>,
     /// The one center strip: the registered center panels, then the document tabs
     /// (contract 46).
     center_strip: Entity<TabBar>,
@@ -293,12 +296,13 @@ pub struct Shell {
     title_focus: FocusRegion,
     status_focus: FocusRegion,
     root: FocusHandle,
-    toggles: [FocusHandle; 5],
-    toggle_labels: [SharedString; 5],
+    cells: Vec<StatusCell>,
+    diagnostics: [Option<SharedString>; 2],
+    caret: Option<(usize, usize)>,
     splitters: [Entity<Splitter>; 4],
     menu: Entity<Menu>,
-    menu_callbacks: Vec<MenuCallback>,
-    status: Vec<Status>,
+    menu_items: Vec<MenuItem>,
+    status: Vec<AnyView>,
     status_scroll: ScrollHandle,
     title: SharedString,
     rejected: Option<RejectedState>,
@@ -333,16 +337,8 @@ pub struct Shell {
     choice_labels: Option<([SharedString; 3], bool)>,
     /// Which choices the status bar says were restored (FX-AUTH).
     choice_restored: [bool; 3],
-    choice_focus: [FocusHandle; 3],
     bench_close: Option<crate::BenchCloseRequest>,
     safety_focus: FocusHandle,
-    /// The command each menu entry runs, when its registrant named one: the entry is disabled
-    /// with that command's reason while it cannot run (FR-UXA-18).
-    menu_commands: Vec<Option<SharedString>>,
-    /// The menu entries' labels in both languages, as registered.
-    menu_labels: Vec<(Option<SharedString>, SharedString)>,
-    /// The reasons the menu shows now, one per entry; `None` for an enabled entry.
-    menu_reasons: Vec<Option<OneLine>>,
 }
 
 /// The icon and tone of the bench's state label in the status bar.
@@ -361,9 +357,6 @@ impl Default for BenchStatusStyle {
     }
 }
 
-/// The first tab index of the status bar's context choices: after the region buttons
-/// (1 to 5) and the registered items (6 on), in the order they are drawn (FR-UXA-35).
-const CHOICE_TAB_INDEX: isize = 1000;
 impl EventEmitter<LayoutChanged> for Shell {}
 impl EventEmitter<ShellNotice> for Shell {}
 
@@ -382,6 +375,9 @@ impl Shell {
             // shows it there (`Panel::formerly_in`, package FX-AI).
             let region = p.placed(&prepared.state);
             panels[region.index()].push(Content {
+                icon: p.icon,
+                shortcut: p.shortcut,
+                menu_group: p.menu_group,
                 id: p.id,
                 title: p
                     .titles
@@ -391,47 +387,34 @@ impl Shell {
             });
         }
         let commands = registry.commands;
-        let menu_callbacks = registry.menu.iter().map(|m| m.callback.clone()).collect();
-        let menu_commands: Vec<Option<SharedString>> =
-            registry.menu.iter().map(|m| m.command.clone()).collect();
-        let menu_labels: Vec<(Option<SharedString>, SharedString)> = registry
-            .menu
-            .iter()
-            .map(|m| (m.english.clone(), m.label.clone()))
-            .collect();
-        let entries = registry
-            .menu
-            .into_iter()
-            .map(|m| MenuEntry::new(m.label).with_english(m.english))
-            .collect();
-        let [menu_english, menu_korean] = ["Menu", "메뉴"];
+        let [en, ko] = ["Menu", "메뉴"];
         let menu = cx.new(|cx| {
-            Menu::new(menu_korean, entries, appearance.clone(), 0, cx).with_english(menu_english)
+            Menu::new(ko, Vec::new(), appearance.clone(), 0, cx)
+                .with_english(en)
+                .with_groups(registry.menu_groups)
         });
-        let tabs = std::array::from_fn(|i| {
-            if i == CENTER || panels[i].is_empty() {
-                None
-            } else {
-                Some(cx.new(|cx| {
-                    TabBar::new(
-                        panels[i].iter().map(|p| p.title.clone()).collect(),
-                        appearance.clone(),
-                        0,
-                        cx,
-                    )
-                }))
-            }
-        });
-        let center_strip = cx.new(|cx| TabBar::new(Vec::new(), appearance.clone(), 0, cx));
+        let center_strip = cx.new(|cx| TabBar::document_strip(appearance.clone(), 0, cx));
         let regions = std::array::from_fn(|i| FocusRegion::new(i as isize, cx));
-        let status = registry
+        let status: Vec<_> = registry
             .status
             .into_iter()
-            .map(|item| Status {
-                view: (item.factory)(window, cx),
-                focus: cx.focus_handle(),
-            })
+            .map(|item| (item.factory)(window, cx))
             .collect();
+        let cells = StatusCell::for_panels(&panels, status.len(), cx);
+        let mut header_menus = Vec::new();
+        for group in panels.iter().flatten().filter_map(|panel| panel.menu_group) {
+            if !header_menus.iter().any(|(existing, _)| group == *existing) {
+                header_menus.push((
+                    group,
+                    cx.new(|cx| {
+                        let [english, korean] = ["More", "더 보기"];
+                        Menu::new(korean, Vec::new(), appearance.clone(), 0, cx)
+                            .with_english(english)
+                            .with_trigger_icon(Icon::More)
+                    }),
+                ));
+            }
+        }
         let splitters = std::array::from_fn(|i| {
             cx.new(|cx| {
                 Splitter::new(
@@ -451,7 +434,7 @@ impl Shell {
         let layout = Layout::calculate(
             viewport.width.into(),
             viewport.height.into(),
-            appearance.read(cx).snapshot().metrics.ui_font_size(),
+            appearance.read(cx).snapshot().metrics.rem_pixels(1.),
             &prepared.state,
         );
         let mut this = Self {
@@ -461,18 +444,19 @@ impl Shell {
             panels,
             focused_region: None,
             active: [None; 5],
-            tabs,
+            header_focus: std::array::from_fn(|_| focus_handle(1, cx)),
+            header_menus,
             center_strip,
             regions,
             title_focus: FocusRegion::new(-1, cx),
             status_focus: FocusRegion::new(5, cx),
             root: cx.focus_handle(),
-            // The safety button is 0; the region buttons follow it (FR-UXA-35).
-            toggles: std::array::from_fn(|i| focus_handle(i as isize + 1, cx)),
-            toggle_labels: std::array::from_fn(|_| "".into()),
+            cells,
+            diagnostics: [None, None],
+            caret: None,
             splitters,
             menu,
-            menu_callbacks,
+            menu_items: registry.menu,
             status,
             status_scroll: ScrollHandle::new(),
             title: "".into(),
@@ -493,12 +477,8 @@ impl Shell {
             safety_offered: false,
             choice_labels: None,
             choice_restored: [false; 3],
-            choice_focus: std::array::from_fn(|i| focus_handle(CHOICE_TAB_INDEX + i as isize, cx)),
             bench_close: None,
             safety_focus: focus_handle(0, cx),
-            menu_reasons: vec![None; menu_commands.len()],
-            menu_commands,
-            menu_labels,
         };
         for region in Region::ALL {
             let i = region.index();
@@ -511,42 +491,6 @@ impl Shell {
             }
             if i == CENTER {
                 this.start_center_strip(window, cx);
-                continue;
-            }
-            if let (Some(tab), Some(index)) = (&this.tabs[i], this.active[i]) {
-                tab.update(cx, |tab, cx| {
-                    if let Err(error) = tab.select(index, window, cx) {
-                        panic!("validated initial tab: {error}");
-                    }
-                });
-            }
-            if let Some(tab) = &this.tabs[i] {
-                cx.subscribe_in(
-                    tab,
-                    window,
-                    move |this, _, event: &TabSelected, window, cx| {
-                        // A registered panel gives the shell no focus handle, so for every
-                        // cause focus stays where the strip put it: on the strip, or on its
-                        // paging control for `Paging` (`hbs_shell.md` 46.4). The center strip
-                        // reads the cause in `center_selected`.
-                        let TabSelected {
-                            index,
-                            cause: _,
-                            changed: _,
-                        } = *event;
-                        if let Some(panel) = this.panels[i].get(index) {
-                            let id = panel.id.to_string();
-                            // A hidden old panel must not retain a focused descendant.
-                            this.active[i] = Some(index);
-                            if this.state.regions[i].active_panel.as_ref() != Some(&id) {
-                                this.state.regions[i].active_panel = Some(id);
-                                this.changed(cx);
-                            }
-                            this.refresh(window, cx, None);
-                        }
-                    },
-                )
-                .detach();
             }
         }
         for i in 0..4 {
@@ -571,21 +515,22 @@ impl Shell {
             )
             .detach();
         }
+        cx.subscribe_in(&this.menu, window, |this, _, _: &MenuOpened, window, cx| {
+            this.sync_open_menu(window, cx);
+        })
+        .detach();
         cx.subscribe_in(
             &this.menu,
             window,
             |this, _, event: &MenuSelected, window, cx| {
-                if let Some(callback) = this.menu_callbacks.get(event.index).cloned() {
-                    // Deferred, as command runs are (S1-CG plan G-6, GD-30): the callback
-                    // runs after the shell's update has ended, so it may call the shell.
-                    window.defer(cx, move |window, cx| callback(window, cx));
-                }
+                this.choose_menu_entry(event.index, event.child, window, cx);
             },
         )
         .detach();
-        for i in 0..5 {
-            cx.on_focus(&this.toggles[i], window, move |this, _, cx| {
-                this.status_scroll.scroll_to_item(i);
+        this.watch_header_menus(window, cx);
+        for (i, cell) in this.cells.iter().enumerate() {
+            cx.on_focus_in(&cell.focus, window, move |shell, _, cx| {
+                shell.status_scroll.scroll_to_item(i);
                 cx.notify();
             })
             .detach();
@@ -600,19 +545,12 @@ impl Shell {
             )
             .detach();
         }
-        for (i, item) in this.status.iter().enumerate() {
-            cx.on_focus_in(&item.focus, window, move |this, _, cx| {
-                this.status_scroll.scroll_to_item(6 + i);
-                cx.notify();
-            })
-            .detach();
-        }
         let mut last_language = appearance.read(cx).snapshot().language;
         cx.observe_in(&appearance, window, move |this, appearance, window, cx| {
             let language = appearance.read(cx).snapshot().language;
             if last_language != language {
                 last_language = language;
-                for (i, panels) in this.panels.iter_mut().enumerate() {
+                for panels in &mut this.panels {
                     if !panels.iter().any(|p| p.titles.is_some()) {
                         continue;
                     }
@@ -620,14 +558,6 @@ impl Shell {
                         if let Some((en, ko)) = p.titles {
                             p.title = language.label(en, ko).into();
                         }
-                    }
-                    if let Some(tabs) = &this.tabs[i] {
-                        let items = panels
-                            .iter()
-                            .map(|p| hbs_ui::tabs::TabItem::new(p.title.clone()))
-                            .collect();
-                        tabs.update(cx, |tab, cx| tab.set_items(items, window, cx))
-                            .unwrap_or_else(|e| panic!("registered panel title: {e:?}"));
                     }
                 }
                 this.sync_strip(window, cx);
@@ -768,8 +698,7 @@ impl Shell {
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>, keep_split: Option<usize>) {
         let style = self.appearance.read(cx).snapshot();
         let metrics = style.metrics;
-        let lang = style.language;
-        let rem = metrics.ui_font_size();
+        let rem = metrics.rem_pixels(1.);
         window.set_rem_size(px(rem));
         let size = window.viewport_size();
         let next = Layout::calculate(size.width.into(), size.height.into(), rem, &self.state);
@@ -782,16 +711,6 @@ impl Shell {
             if next.regions[i].is_none() {
                 restore_hidden_focus(&self.regions[i].focus_handle(), &destination, window, cx);
             }
-            self.toggle_labels[i] = format!(
-                "{} · {}",
-                Region::ALL[i].label_in(lang),
-                match next.visibility[i] {
-                    Visibility::Open => lang.label("Open", "열림"),
-                    Visibility::Closed => lang.label("Closed", "닫힘"),
-                    Visibility::SpaceLimited => lang.label("Limited space", "공간 부족"),
-                }
-            )
-            .into();
         }
         let splitter_owner = |i: usize, l: &Layout| match i {
             0 => Region::Left,
@@ -873,12 +792,22 @@ impl Shell {
             }
         }
     }
-    fn title_bar(&self, style: UiStyle) -> impl IntoElement {
+    fn title_bar(&self, style: UiStyle, cx: &App) -> impl IntoElement {
         let token = self.frame.borrow().title_token;
         let mut row = div()
             .flex()
             .size_full()
             .items_center()
+            .when(!self.menu.read(cx).groups().is_empty(), |row| {
+                row.child(
+                    div()
+                        .px(px(style.metrics.padding()))
+                        .flex_shrink_0()
+                        .text_color(style.theme.color(Token::TextAccent))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(hbs_ui::painted_text("hb")),
+                )
+            })
             .child(div().flex_shrink_0().child(self.menu.clone()))
             .child(
                 div()
@@ -888,16 +817,23 @@ impl Shell {
                     .h_full()
                     .flex()
                     .items_center()
+                    .justify_center()
+                    .text_color(style.theme.color(Token::TextMuted))
                     .window_control_area(WindowControlArea::Drag)
-                    .child(TruncatedLabel::new(
-                        "title-label",
-                        if self.title.is_empty() {
-                            SharedString::new_static(APP_NAME)
-                        } else {
-                            self.title.clone()
-                        },
-                        self.appearance.clone(),
-                    ))
+                    .child(
+                        div().flex().max_w_full().min_w_0().child(
+                            TruncatedLabel::new(
+                                "title-label",
+                                if self.title.is_empty() {
+                                    SharedString::new_static(APP_NAME)
+                                } else {
+                                    self.title.clone()
+                                },
+                                self.appearance.clone(),
+                            )
+                            .color(Token::TextMuted),
+                        ),
+                    )
                     .child(probe(self.frame.clone(), Probe::Drag)),
             );
         for (i, (area, icon)) in [
@@ -950,17 +886,8 @@ impl Shell {
                         .child(self.center_strip.clone()),
                 );
             }
-        } else if let Some(tab) = &self.tabs[i] {
-            // Lower tabs are visible, including a single panel.
-            // Other regions show a strip only when more than one is registered.
-            if self.active[i].is_some() && (region == Region::Bottom || self.panels[i].len() > 1) {
-                content = content.child(
-                    div()
-                        .flex_shrink_0()
-                        .h(px(style.metrics.tab_height()))
-                        .child(tab.clone()),
-                );
-            }
+        } else if let Some(index) = self.active[i] {
+            content = content.child(self.dock_header(region, index, style, shell));
         }
         let body = div().flex_1().min_h_0().min_w_0().overflow_hidden();
         // An active document tab shows its view, also after a rejected layout state. Without
@@ -1047,186 +974,6 @@ impl Shell {
                 }))
                 .child(probe(self.frame.clone(), Probe::Region(i))),
             rect,
-        )
-    }
-    fn status_bar(
-        &self,
-        style: UiStyle,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let focused_item = self
-            .toggles
-            .iter()
-            .position(|f| f.is_focused(window))
-            .or_else(|| {
-                self.status
-                    .iter()
-                    .position(|s| s.focus.contains_focused(window, cx))
-                    .map(|i| 6 + i)
-            });
-        let scroll = self.status_scroll.clone();
-        let weak = cx.weak_entity();
-        let mut row = div()
-            .id("status-scroll")
-            .debug_selector(|| "shell-status-scroll".into())
-            .flex()
-            .size_full()
-            .overflow_x_scroll()
-            .track_scroll(&self.status_scroll);
-        for region in Region::ALL {
-            let i = region.index();
-            let weak = cx.weak_entity();
-            let open = self.state.regions[i].open;
-            let icon = match region {
-                Region::Left => Icon::Left,
-                Region::Right | Region::Auxiliary => Icon::Right,
-                Region::Bottom => Icon::Bottom,
-                Region::Center => Icon::Square,
-            };
-            row = row.child(
-                div()
-                    .id(("toggle", i))
-                    .debug_selector(move || format!("shell-toggle-{i}"))
-                    .flex_shrink_0()
-                    .child(
-                        Button::new(
-                            ("toggle-button", i),
-                            self.toggle_labels[i].clone(),
-                            &self.toggles[i],
-                            self.appearance.clone(),
-                        )
-                        .icon(icon)
-                        .selected(open)
-                        .on_activate(move |window, cx| {
-                            let _ = weak.update(cx, |this, cx| {
-                                this.set_open(region, !this.state.regions[i].open, window, cx)
-                            });
-                        }),
-                    ),
-            );
-        }
-        row = row.child(div().flex_1().min_w(px(style.metrics.padding())));
-        for (i, item) in self.status.iter().enumerate() {
-            row = row.child(
-                div()
-                    .id(("status-item", i))
-                    .track_focus(&item.focus)
-                    .tab_index((6 + i) as isize)
-                    .tab_stop(false)
-                    .tab_group()
-                    .flex_shrink_0()
-                    .child(item.view.clone()),
-            );
-        }
-        let mut content = div().flex().size_full();
-        if self.safety_drawn() {
-            content = content.child(
-                div()
-                    .debug_selector(|| "shell-safe-first".into())
-                    .flex_shrink_0()
-                    .child(
-                        Button::new(
-                            "bench-safe",
-                            style.language.label("Make safe", "안전 상태로"),
-                            &self.safety_focus,
-                            self.appearance.clone(),
-                        )
-                        // Drawn disabled with its reason while no request can go; a press
-                        // still asks, and the notice says why nothing was sent.
-                        .unavailable(self.safety_reason.as_ref().map(|reason| {
-                            SharedString::from(hbs_ui::ui_format!(
-                                style.language,
-                                "Unavailable ({reason})",
-                                "쓸 수 없음({reason})"
-                            ))
-                        }))
-                        .on_activate(|window, cx| {
-                            window.dispatch_action(Box::new(crate::MakeSafe), cx)
-                        }),
-                    ),
-            );
-        }
-        content = content.child(row.min_w_0().flex_1());
-        if let Some(status) = &self.bench_status {
-            let label = status.clone();
-            content = content.child(
-                div()
-                    .debug_selector(move || format!("bench-status-{label}"))
-                    .flex_shrink_0()
-                    .children(
-                        hbs_ui::StatusLabel::new(
-                            status.clone(),
-                            self.bench_style.icon,
-                            self.bench_style.tone,
-                            self.appearance.clone(),
-                        )
-                        .ok(),
-                    ),
-            );
-        }
-        if let Some((labels, enabled)) = &self.choice_labels {
-            for (index, (choice, id)) in [
-                (ContextChoice::Dut, "status-pick-dut"),
-                (ContextChoice::Bench, "status-pick-bench"),
-                (ContextChoice::Target, "status-pick-target"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let weak = cx.weak_entity();
-                content = content.child(
-                    Button::new(
-                        id,
-                        context_label(&labels[index], self.choice_restored[index], style.language),
-                        &self.choice_focus[index],
-                        self.appearance.clone(),
-                    )
-                    .disabled(!*enabled)
-                    .on_activate(move |_, cx| {
-                        let _ = weak.update(cx, |_, cx| cx.emit(choice));
-                    }),
-                );
-            }
-        }
-        place(
-            self.status_focus
-                .element("status", style, content)
-                .bg(style.theme.color(Token::StatusBarBackground))
-                .child(probe(self.frame.clone(), Probe::Status))
-                .child(
-                    canvas(
-                        |_, _, _| {},
-                        move |_, _, _, cx| {
-                            // Reflow may hide an already-focused item without another
-                            // focus event. Check the newly painted geometry once and
-                            // request another frame only if horizontal reveal is needed.
-                            let Some(item) = focused_item.and_then(|i| scroll.bounds_for_item(i))
-                            else {
-                                return;
-                            };
-                            let viewport = scroll.bounds();
-                            let left = item.left() + scroll.offset().x;
-                            let right = item.right() + scroll.offset().x;
-                            // Tolerate subpixel arithmetic; an oversized item aligns left.
-                            let clipped = if item.size.width > viewport.size.width {
-                                (left - viewport.left()).abs() > px(0.01)
-                            } else {
-                                left < viewport.left() - px(0.01)
-                                    || right > viewport.right() + px(0.01)
-                            };
-                            if clipped && let Some(index) = focused_item {
-                                scroll.scroll_to_item(index);
-                                let _ = weak.update(cx, |_, cx| cx.notify());
-                            }
-                        },
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                ),
-            self.layout.status,
         )
     }
     /// The overlay layer over the window content, as the last child of the root, with the
@@ -1339,7 +1086,6 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &OpenMenu, window, cx| {
                 // The menu key does nothing while the overlay is shown (46.6).
                 if this.layer.is_none() {
-                    this.sync_menu(window, cx);
                     this.menu.update(cx, |m, cx| m.toggle(window, cx))
                 }
             }))
@@ -1391,7 +1137,7 @@ impl Render for Shell {
             .on_action(cx.listener(|s, _: &crate::keymap::DebugOut, w, cx| {
                 s.command_key(crate::DEBUG_COMMANDS[5].1, w, cx)
             }))
-            .child(self.title_bar(style));
+            .child(self.title_bar(style, cx));
         // Contract 55: four keys that run a registrant's command, as `ctrl-,` does (55.3).
         root =
             root.on_action(cx.listener(|this, _: &RunStart, window, cx| {

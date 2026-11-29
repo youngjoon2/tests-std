@@ -1,7 +1,9 @@
 //! Capture the assembled Studio window. capture.ps1 prepares all disk inputs beneath target/uix.
+mod pack_selection;
 #[cfg(windows)]
 mod placement;
 mod scenes;
+mod selection;
 #[path = "../../tests/uix/simulation.rs"]
 mod simulation;
 
@@ -51,7 +53,11 @@ impl Capture {
         let root = target.join("uix");
         let workspace = root.join("workspace");
         let batch = root.join("sessions").join(batch);
-        let project = workspace.join("bench-demo");
+        let project = workspace.join(if scene == Scene::CsvTable {
+            "csv-demo"
+        } else {
+            "bench-demo"
+        });
         if !project.join("tests/boot.hbt").is_file()
             || !workspace.join("packs/std/pack.toml").is_file()
         {
@@ -71,9 +77,29 @@ impl Capture {
             format!("language = '{lang}'\ntheme_mode = '{theme}'\n"),
         )
         .map_err(|e| e.to_string())?;
-        let packs = PackPlaceInputs::new(workspace.join("packs").into())
-            .with_user(user.into())
-            .with_trust_root(StoreRoot::new(local.join("station")));
+        if scene == Scene::Welcome {
+            let state = hbs_workspace::UiState {
+                conversation_choices: Default::default(),
+                layout: None,
+                layout_rejected: None,
+                recent_folders: vec![project.clone().into()],
+                session: None,
+            };
+            let text = hbs_workspace::ui_state_to_text(&state)
+                .map_err(|e| format!("Welcome scene state: {e:?}"))?;
+            fs::write(local.join("ui-state.json"), text).map_err(|e| e.to_string())?;
+        }
+        let packs = PackPlaceInputs::new(
+            workspace
+                .join(if scene == Scene::CsvTable {
+                    "csv-packs"
+                } else {
+                    "packs"
+                })
+                .into(),
+        )
+        .with_user(user.into())
+        .with_trust_root(StoreRoot::new(local.join("station")));
         let inputs = AppInputs::new(Ok(AppFolders {
             local: local.into(),
             roaming: roaming.into(),
@@ -88,7 +114,12 @@ impl Capture {
         })
     }
 
-    async fn capture(self, app: Entity<Assembly>, cx: &mut AsyncApp) -> Result<()> {
+    async fn capture(
+        self,
+        app: Entity<Assembly>,
+        pack_lists: Option<pack_selection::PackLists>,
+        cx: &mut AsyncApp,
+    ) -> Result<()> {
         let project = self.project.as_path();
         let main = wait_for("main window and settings", cx, |cx| {
             let root = app.read(cx);
@@ -117,29 +148,33 @@ impl Capture {
                 let explorer = app
                     .read_with(cx, |a, _| a.explorer())
                     .ok_or("No explorer")?;
-                for (path, child) in [
-                    ("tests", "boot.hbt"),
-                    ("tests/boot.hbt", "Boot banner and current"),
-                ] {
-                    wait_for(path, cx, |cx| {
-                        explorer
-                            .update(cx, |view, cx| view.expand_entry(Path::new(path), cx))
-                            .then_some(())
-                    })
-                    .await?;
-                    wait_for(child, cx, |cx| {
-                        explorer
-                            .read(cx)
-                            .frame(cx)
-                            .rows
-                            .iter()
-                            .any(|row| row.label.as_ref() == child)
-                            .then_some(())
-                    })
-                    .await?;
-                }
+                // A grouped tree exposes indexed files directly. A visible folder ancestor
+                // may also need expanding when the explorer is showing project folders.
+                explorer.update(cx, |view, cx| view.expand_entry(Path::new("tests"), cx));
+                wait_for("indexed boot.hbt", cx, |cx| {
+                    explorer
+                        .update(cx, |view, cx| {
+                            view.expand_entry(Path::new("tests/boot.hbt"), cx)
+                        })
+                        .then_some(())
+                })
+                .await?;
+                wait_for("indexed boot test", cx, |cx| {
+                    explorer
+                        .read(cx)
+                        .frame(cx)
+                        .rows
+                        .iter()
+                        .any(|row| row.label.as_ref() == "Boot banner and current")
+                        .then_some(())
+                })
+                .await?;
             }
-            let path = project.join("tests/boot.hbt");
+            let path = project.join(match self.scene {
+                Scene::CsvTable => "tests/action-event.hbt",
+                Scene::DutForm => "duts/ecu_a.dut.toml",
+                _ => "tests/boot.hbt",
+            });
             app.update(cx, |a, cx| {
                 a.models().context().update(cx, |context, cx| {
                     context.set(
@@ -162,6 +197,9 @@ impl Capture {
                     .ids()
                     .into_iter()
                     .find(|id| a.tab_of(*id).as_ref() == Some(&tab))?;
+                if self.scene == Scene::DutForm {
+                    return Some(());
+                }
                 let analysis = a.models().analysis()?.read(cx);
                 let published = analysis.snapshot(id)?;
                 let now = analysis.now(id)?;
@@ -213,37 +251,13 @@ impl Capture {
             placement::outside_pointer_area(window, cx)?;
         }
         if self.scene == Scene::Steps {
-            let (steps, call) = wait_for("current step projection", cx, |cx| {
-                let a = app.read(cx);
-                let steps = a.steps_view(&shell.read(cx).active_tab()?)?;
-                let frame = steps.read(cx).frame(cx);
-                if frame.state != hbs_workspace::DerivedState::Current || frame.cards.is_empty() {
-                    return None;
-                }
-                let docs = a.models().documents().read(cx);
-                let doc = docs.snapshot(steps.read(cx).document())?;
-                let call = doc.text.lines().iter().find(|line| {
-                    doc.text.as_str()[line.content.start..line.content.end]
-                        .trim_start()
-                        .starts_with("call power_up ")
-                })?;
-                Some((steps, call.id))
-            })
-            .await?;
-            main.update(cx, |_, w, cx| {
-                steps.update(cx, |v, cx| v.set_folded(call, true, w, cx))
-            })
-            .map_err(|e| e.to_string())?
-            .map_err(|e| format!("Folding imported steps: {e:?}"))?;
-            wait_for("folded power_up call", cx, |cx| {
-                steps
-                    .read(cx)
-                    .frame(cx)
-                    .folded
-                    .contains(&call)
-                    .then_some(())
-            })
-            .await?;
+            selection::steps(&app, window, cx).await?;
+        }
+        if self.scene == Scene::Diagram {
+            selection::diagram(&app, window, cx).await?;
+        }
+        if let Some(lists) = pack_lists {
+            lists.select(&app, window, project, cx).await?;
         }
         if self.scene == Scene::Conversation {
             let review = app
@@ -342,6 +356,8 @@ fn main() -> std::process::ExitCode {
     let write = outcome.clone();
     gpui_platform::application().run(move |cx| {
         cx.set_global(hbstudio::BackgroundScene);
+        let pack_lists =
+            (capture.scene == Scene::Packs).then(|| pack_selection::PackLists::observe(cx));
         match Assembly::start(capture.inputs.clone(), cx) {
             Ok(app) => {
                 cx.subscribe(&app, {
@@ -355,7 +371,7 @@ fn main() -> std::process::ExitCode {
                 })
                 .detach();
                 cx.spawn(async move |cx| {
-                    *write.borrow_mut() = capture.capture(app, cx).await;
+                    *write.borrow_mut() = capture.capture(app, pack_lists, cx).await;
                     cx.update(|cx| cx.quit());
                 })
                 .detach();

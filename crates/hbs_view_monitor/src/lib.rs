@@ -41,7 +41,7 @@ pub struct MonitorHead {
     pub severity: Severity,
 }
 
-const MONITOR_WIDTHS: [f32; 4] = [0.19, 0.32, 0.18, 0.19];
+const MONITOR_WIDTHS: [f32; 6] = [0.145, 0.10, 0.11, 0.13, 0.235, 0.21];
 
 pub struct MonitorPanel {
     list: Entity<VirtualList>,
@@ -107,6 +107,7 @@ impl MonitorPanel {
                         if let Some(series) = &r.strip {
                             row = row.child(
                                 div()
+                                    .debug_selector(move || format!("monitor-strip-{i}"))
                                     .flex_1()
                                     .min_w_0()
                                     .h(gpui::px(18.))
@@ -466,19 +467,19 @@ impl Render for MonitorPanel {
                             .flex()
                             .flex_col()
                             .h_full()
-                            .min_w(gpui::px(style.metrics.rem_pixels(48.)))
+                            .min_w(gpui::px(style.metrics.rem_pixels(64.)))
                             .w_full()
                             .child(
                                 div()
                                     .flex()
                                     .w_full()
+                                    .px(gpui::px(style.metrics.line() + style.metrics.padding()))
                                     .children(
                                         [
-                                            lang.label("Reading", "읽기"),
-                                            lang.label(
-                                                "Value · Origin · Source",
-                                                "값 · 출처 · 원천",
-                                            ),
+                                            lang.label("Role.read.field", "역할.읽기.필드"),
+                                            lang.label("Value", "값"),
+                                            lang.label("Origin", "출처"),
+                                            lang.label("Source", "원천"),
                                             lang.label("Clock · Interval", "시계 · 구간"),
                                             lang.label("Age", "나이"),
                                         ]
@@ -487,6 +488,7 @@ impl Render for MonitorPanel {
                                         .map(
                                             |(title, width)| {
                                                 div()
+                                                    .min_w_0()
                                                     .w(gpui::relative(width))
                                                     .child(hbs_ui::painted_text(title))
                                             },

@@ -2,7 +2,7 @@
 //! the content of the settings window over the workspace's `Settings`. A view crate (plan
 //! G-8): it registers nothing and names no shell item and no other view.
 //!
-//! - `items`: the two categories and the ten items, with the control of each, and the four
+//! - `items`: the two categories and the eleven items, with the control of each, and the four
 //!   appearance settings an AI operation may set.
 //! - `keymap`: the three keys of the settings window and the function that binds them.
 //! - `text`: the fixed strings and the pure functions that word a state.

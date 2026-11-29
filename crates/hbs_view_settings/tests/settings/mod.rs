@@ -135,14 +135,14 @@ impl Widgets {
         .unwrap_or_else(|| panic!("no text input has the view's handle"))
     }
 
-    /// The theme control follows the language control in Appearance.
+    /// Language uses the editable combo box.
     pub fn combo(&self) -> Entity<ComboBox> {
         let combos = self.combos.borrow();
-        assert_eq!(combos.len(), 2, "language and theme use combo boxes");
-        combos[1].clone()
+        assert_eq!(combos.len(), 1, "language has one combo box");
+        combos[0].clone()
     }
 
-    /// Whether the theme mode's list is open.
+    /// Whether the language list is open.
     pub fn list_open(&self, h: &mut SettingsHarness) -> bool {
         let combo = self.combo();
         h.read(|_, cx| combo.read(cx).is_open())
@@ -234,10 +234,9 @@ pub enum Part {
 fn stops_of(control: SettingsControl) -> usize {
     match control {
         SettingsControl::FontSize => 4,
-        SettingsControl::Mode
-        | SettingsControl::Language
-        | SettingsControl::Path
-        | SettingsControl::Toggle => 2,
+        SettingsControl::Depth => 5,
+        SettingsControl::Mode => 4,
+        SettingsControl::Language | SettingsControl::Path | SettingsControl::Toggle => 2,
     }
 }
 
@@ -259,8 +258,8 @@ pub fn focus_part(h: &mut SettingsHarness, key: SettingKey, part: Part) {
         stops += stops_of(other.control);
     }
     stops += match part {
-        Part::Control => 1,
-        Part::StepDown => 2,
+        Part::Control if item.control == SettingsControl::FontSize => 2,
+        Part::Control | Part::StepDown => 1,
         Part::StepUp => 3,
         Part::Reset => stops_of(item.control),
     };
@@ -283,8 +282,29 @@ pub fn put(h: &mut SettingsHarness, text: &str) {
 
 /// Puts `text` into the control of `key` and presses `Enter`.
 pub fn enter(h: &mut SettingsHarness, key: SettingKey, text: &str) {
+    if key == SettingKey::ThemeMode {
+        if text.is_empty() {
+            press(h, key, Part::Reset);
+        } else {
+            let index = ["dark", "light", "system"]
+                .iter()
+                .position(|&word| word == text)
+                .unwrap();
+            choose_segment(h, key, index);
+        }
+        return;
+    }
     focus_part(h, key, Part::Control);
     put(h, text);
+    h.key("enter");
+}
+
+/// Tabs to one of the visible choices and activates it.
+pub fn choose_segment(h: &mut SettingsHarness, key: SettingKey, index: usize) {
+    focus_part(h, key, Part::Control);
+    for _ in 0..index {
+        h.key("tab");
+    }
     h.key("enter");
 }
 
@@ -362,6 +382,22 @@ pub fn mode_item(
     ItemFrame {
         key: SettingKey::ThemeMode,
         control: SettingsControl::Mode,
+        field,
+        disabled: disabled.map(|text| text.to_owned().into()),
+        buttons: vec![button(ItemButton::Reset, reset)],
+        lines,
+    }
+}
+
+pub fn depth_item(
+    field: FieldFrame,
+    disabled: Option<&str>,
+    reset: Option<&str>,
+    lines: Vec<ItemLine>,
+) -> ItemFrame {
+    ItemFrame {
+        key: SettingKey::ButtonDepth,
+        control: SettingsControl::Depth,
         field,
         disabled: disabled.map(|text| text.to_owned().into()),
         buttons: vec![button(ItemButton::Reset, reset)],
@@ -478,6 +514,7 @@ pub fn unusable_items() -> Vec<ItemFrame> {
     let mut items = vec![
         language_item(FieldFrame::Hidden, Some(OFF_FILE), Some(OFF_FILE), vec![]),
         mode_item(FieldFrame::Hidden, Some(OFF_FILE), Some(OFF_FILE), vec![]),
+        depth_item(FieldFrame::Hidden, Some(OFF_FILE), Some(OFF_FILE), vec![]),
         size_item(
             SettingKey::UiFontSize,
             FieldFrame::Hidden,

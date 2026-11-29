@@ -208,11 +208,11 @@ pub use registry::{
 };
 pub use run_inputs::{RunInputs, RunInputsReason, RunInputsState, run_folder};
 pub use settings::{
-    BrokenFile, CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, Language, PathReason, PathUse,
-    SETTING_KEYS, SETTINGS_FILE, SETTINGS_MAX_BYTES, SettingFault, SettingKey, SettingState,
-    SettingValue, Settings, SettingsError, SettingsEvent, SettingsFile, SettingsSnapshot,
-    SettingsWriteFailure, Stored, THEME_MODE_DEFAULT, THEME_MODE_WORDS, ThemeModeSetting,
-    UI_FONT_DEFAULT, UnknownSetting, WriteRefusal,
+    BrokenFile, ButtonDepthSetting, CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, Language,
+    PathReason, PathUse, SETTING_KEYS, SETTINGS_FILE, SETTINGS_MAX_BYTES, SettingFault, SettingKey,
+    SettingState, SettingValue, Settings, SettingsError, SettingsEvent, SettingsFile,
+    SettingsSnapshot, SettingsWriteFailure, Stored, THEME_MODE_DEFAULT, THEME_MODE_WORDS,
+    ThemeModeSetting, UI_FONT_DEFAULT, UnknownSetting, WriteRefusal,
 };
 pub use snapshot::{DocumentEvent, DocumentSnapshot};
 pub use ui_state::{

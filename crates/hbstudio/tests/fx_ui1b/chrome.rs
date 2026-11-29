@@ -99,19 +99,84 @@ fn the_menus_save_is_disabled_without_a_document_tab(cx: &mut TestAppContext) {
                 .collect::<Vec<_>>()
         })
     };
-    let save = |entries: &[(String, bool)]| entries[2].clone();
+    let save = |entries: &[(String, bool)]| entries[6].clone();
     assert_eq!(
         save(&entries(&h)),
         ("저장 — 쓸 수 없음(열린 문서 탭 없음)".to_owned(), false)
     );
-    assert!(
-        entries(&h)
-            .iter()
-            .enumerate()
-            .all(|(i, (_, on))| i == 2 || *on)
-    );
+    let initial = entries(&h);
+    for available in ["폴더 열기…", "새 문서…", "설정", "종료"] {
+        assert!(
+            initial
+                .iter()
+                .any(|(label, enabled)| label == available && *enabled),
+            "{available}"
+        );
+    }
     open(&mut h, &scratch, "tests/boot.hbt", NavTarget::Start);
     assert_eq!(save(&entries(&h)), ("저장".to_owned(), true));
+}
+
+/// The Bench header must refresh its commands without opening a title-bar menu or changing tabs.
+#[gpui::test]
+fn the_bench_header_menu_rechecks_connection_and_pending_reasons_on_open(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("bench-header-menu");
+    scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
+    let mut h = start_scenario(cx, &scratch, None);
+    let mut main = h.main_window();
+    let shell = h.read(|a, _| a.shell().unwrap().clone());
+    main.update(|w, cx| {
+        shell.update(cx, |s, cx| {
+            s.activate_panel("hbstudio.panel.bench", false, w, cx)
+                .unwrap();
+        })
+    });
+    let mut verify = |h: &mut AppHarness, enabled: bool| {
+        main.key("ctrl-shift-p");
+        h.settle();
+        let reason = h.read(|_, cx| {
+            let picker = shell.read(cx).palette().unwrap();
+            picker
+                .read(cx)
+                .items()
+                .iter()
+                .find(|i| i.id.as_ref() == hbstudio::COMMAND_BENCH_CLOSE)
+                .unwrap()
+                .disabled_reason
+                .clone()
+        });
+        assert_eq!(reason.is_none(), enabled);
+        main.key("escape");
+        main.draw();
+        let trigger = main
+            .cx
+            .debug_bounds("shell-panel-menu-hbstudio.panel.bench")
+            .unwrap();
+        main.cx
+            .simulate_click(trigger.center(), gpui::Modifiers::none());
+        main.draw();
+        let popup = main
+            .cx
+            .debug_bounds("menu-popup")
+            .expect("header stays open after refresh");
+        let text = match reason {
+            Some(reason) => format!("연결 닫기 — {reason}"),
+            None => "연결 닫기".to_owned(),
+        };
+        let name = Box::leak(hbs_ui::text_selector(&text).into_boxed_str());
+        assert!(
+            main.cx
+                .debug_bounds(name)
+                .is_some_and(|label| popup.contains(&label.center())),
+            "{text}"
+        );
+        main.key("escape");
+    };
+    verify(&mut h, false);
+    let _peer = bench(&mut h, BenchPhase::Disarmed, None);
+    verify(&mut h, true);
+    observe(&mut h, BenchPhase::Disarmed, Some(BenchOperation::MakeSafe));
+    verify(&mut h, false);
 }
 
 /// FX-UI2 request 4 (FR-UXB-5) and FR-UXA-24 (the status bar's part): catches a safety button

@@ -52,10 +52,10 @@ hbstudio runs your tests itself. There is one path from text to hardware: a plai
 - **The engine protects the board.** A call beyond a limit is refused, never clipped. Turning power on needs a person to arm the bench. Every way a run can end goes through the safety plan. Software is not an emergency stop, and the screens say so. While a bench is connected, <kbd>Ctrl+Shift+F12</kbd> asks it to go to its safe state, even with a dialog open or the focus in a text field.
 - **Results say what they know.** Verdicts are words: `Passed`, `Failed`, `Indeterminate (…)`, `Not evaluated (…)`, `Error`, `Skipped (…)`, `Aborted`, `No verdict`. An unknown value stays unknown, and nothing missing turns into 0 or a pass. Every run leaves a record (`run.jsonl`) that exports to JUnit XML, CSV and per-line CSV.
 - **A debugger for tests.** Breakpoints, Step Over, Step In and Step Out, pause with a time limit, plan replay, and a look at the values where a run stopped.
-- **An editor shaped after Zed.** A source editor with completion, diagnostics and quick fixes; step and diagram views; a dialog that writes tests without typing commands; a problems panel with a project check; a command palette; and a view and converter for the old CSV test format.
+- **Editing a test.** Open a test or a declared group in the Project panel. Switch between `.hbt`, CSV, Steps and Diagram in the same tab. The source editor offers completion and quick fixes. Steps shows the selected slot’s timeline, and Diagram shows its declared timing alongside the chain. The Problems panel links diagnostics back to source.
 - **Bench tools.** A bench setup wizard, a bench panel with the connection check and arming, a monitor with manual operation, a pack manager, and unattended-run permits that a person issues for command-line bench runs.
 - **An AI assistant you review.** Talk to Claude, Codex or Copilot over ACP. The agent works on copies and proposes changes that you accept piece by piece. It can also operate the app through the same commands, availability checks and guards a person uses, with your approval. Confirming arming and each AI-started bench run, accepting changes, installing packs and issuing permits stay with people.
-- **English and Korean.** The UI starts in English and switches to Korean in Settings; `hbs.exe --lang ko` does the same on the command line.
+- **Finding your way around.** File, Edit, View, Run, Debug, Bench and Help share commands and shortcuts with the palette. Use the status bar icons to switch panels. The studio opens in English with One Dark. File → Settings changes the language, light or dark appearance, font sizes and button depth. On the command line, use `hbs.exe --lang ko` for Korean.
 
 ## How it works
 
@@ -332,6 +332,7 @@ The third-party material below keeps its own license.
 From the repository's `NOTICE.md` files ([`crates/hbs_ui/NOTICE.md`](crates/hbs_ui/NOTICE.md), [`crates/hbs_shell/NOTICE.md`](crates/hbs_shell/NOTICE.md)):
 
 - **[gpui](https://github.com/zed-industries/zed)** from the Zed repository, pinned to commit `e8bc16acee5ae1937600d571d441c4b5d7b0d288` (v1.28.1), Apache-2.0. The UI framework; the GPUI API adaptations are listed file by file in the notices.
+- **Bundled typefaces.** The interface uses IBM Plex Sans KR and the source editor uses D2Coding. Both ship under the SIL Open Font License 1.1. [Font sources and licenses](crates/hbs_ui/NOTICE.md)
 - **One Dark and One Light** color values, transcribed from Zed's `assets/themes/one/one.json` at the same commit. MIT, Copyright (c) 2014 GitHub Inc.
 - **[Lucide](https://github.com/lucide-icons/lucide/releases/tag/0.577.0) 0.577.0** icons, unchanged SVG files. ISC, with the MIT notice for the portions derived from Feather, Copyright (c) 2013-present Cole Bemis.
 - The look, layout, keys and interaction follow **Zed** as their reference (decision D5, [`docs/spec/zed-reference.md`](docs/spec/zed-reference.md)).

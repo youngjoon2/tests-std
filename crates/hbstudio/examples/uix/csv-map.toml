@@ -1,0 +1,20 @@
+# Pack form of the action/event mapping paired with fixtures/s7/csv/action-event.hbt.
+version = 1
+
+[[command]]
+names = ["Send"]
+kind = "action"
+type = "example.pulse@1"
+member = "write"
+role = "fixed:input"
+params = { text = "text", count = "count", flag = "flag" }
+omit = ["text", "count", "flag"]
+
+[[command]]
+names = ["Receive"]
+kind = "expect"
+observe = "event"
+type = "example.pulse@1"
+member = "edge"
+role = "fixed:input"
+params = { text = "expected" }

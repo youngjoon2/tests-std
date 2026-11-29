@@ -10,9 +10,9 @@ use gpui::{Hsla, WindowAppearance, rgba};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ThemeMode {
-    #[default]
     System,
     Light,
+    #[default]
     Dark,
 }
 
@@ -497,6 +497,6 @@ mod tests {
             assert_eq!(Theme::resolve(ThemeMode::Light, appearance), Theme::Light);
             assert_eq!(Theme::resolve(ThemeMode::Dark, appearance), Theme::Dark);
         }
-        assert_eq!(ThemeMode::default(), ThemeMode::System);
+        assert_eq!(ThemeMode::default(), ThemeMode::Dark);
     }
 }

@@ -62,6 +62,10 @@ impl Button {
         self.kind = kind;
         self
     }
+    /// Quiet text control in the status bar, styled independently of raised actions.
+    pub fn status_item(self) -> Self {
+        self.kind(crate::ButtonKind::Status)
+    }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -94,12 +98,20 @@ impl RenderOnce for Button {
         use crate::surface::Press;
         let kind = self.kind;
         let selected = self.selected;
+        let status = kind == crate::ButtonKind::Status;
         let ink = if inert {
             theme.color(Token::TextDisabled)
-        } else if kind == crate::ButtonKind::Primary {
+        } else if kind == crate::ButtonKind::Primary
+            && matches!(
+                style.depth,
+                crate::ButtonDepth::SoftShadow | crate::ButtonDepth::Gradient
+            )
+        {
             theme.control_colors().on_primary
         } else if selected {
             theme.color(Token::TextAccent)
+        } else if status {
+            theme.color(Token::TextMuted)
         } else {
             theme.color(Token::Text)
         };
@@ -117,6 +129,14 @@ impl RenderOnce for Button {
             .reason
             .as_ref()
             .map(|reason| format!("{}-unavailable:{reason}", self.id));
+        let ring_focus = self.focus.clone();
+        // A flat primary action already has the focus colour on its resting border.
+        let ring_outset =
+            if style.depth == crate::ButtonDepth::Flat && kind == crate::ButtonKind::Primary {
+                3.
+            } else {
+                1.
+            };
         let mut button = style
             .control(div(), kind, selected, inert, Press::Rest)
             .id(self.id)
@@ -126,13 +146,39 @@ impl RenderOnce for Button {
             .justify_center()
             .flex_shrink_0()
             .min_w_0()
-            .h(px(metrics.button_height()))
-            .px(px(metrics.padding()))
-            .gap(px(metrics.space()))
+            .h(px(if status {
+                metrics.rem_pixels(1.35)
+            } else {
+                metrics.button_height()
+            }))
+            .px(px(if status { 7. } else { metrics.padding() }))
+            .gap(px(if status { 5. } else { metrics.space() }))
             .font_family(FONT_FAMILY)
-            .text_size(px(metrics.ui_font_size()))
+            .text_size(px(if status {
+                metrics.secondary_size()
+            } else {
+                metrics.ui_font_size()
+            }))
             .text_color(ink)
-            .focus_visible(move |s| s.border_color(theme.color(Token::BorderFocused)))
+            .relative()
+            .child(
+                gpui::canvas(
+                    |_, _, _| {},
+                    move |bounds, _, window, _| {
+                        if ring_focus.is_focused(window) && window.last_input_was_keyboard() {
+                            window.paint_quad(gpui::outline(
+                                bounds.dilate(px(ring_outset)),
+                                theme.color(Token::BorderFocused),
+                                gpui::BorderStyle::Solid,
+                            ));
+                        }
+                    },
+                )
+                .absolute()
+                .left_0()
+                .top_0()
+                .size_full(),
+            )
             .tooltip(move |_, cx| {
                 cx.new(|cx| Tooltip::new(tip.clone(), appearance.clone(), cx))
                     .into()
@@ -177,27 +223,39 @@ impl RenderOnce for Button {
         if !inert {
             button = button
                 .cursor_pointer()
-                .hover(move |s| style.control(s, kind, selected, false, Press::Hover))
+                .hover(move |s| {
+                    let hover = style.control(s, kind, selected, false, Press::Hover);
+                    if status {
+                        hover.text_color(theme.color(Token::Text))
+                    } else {
+                        hover
+                    }
+                })
                 .active(move |s| style.control(s, kind, selected, false, Press::Down));
         }
         if let Some(icon) = self.icon {
+            let glyph = if status {
+                // Status icons follow their label's resting, hovered and disabled colour.
+                gpui::svg()
+                    .data(icon.bytes())
+                    .size(px(metrics.rem_pixels(0.85)))
+            } else {
+                let token = if inert {
+                    Token::IconDisabled
+                } else if selected {
+                    Token::IconAccent
+                } else {
+                    Token::Icon
+                };
+                icon.draw(theme, token, metrics)
+            };
             button = button.child(
                 div()
                     .id("button-icon")
                     .debug_selector(move || icon_selector.clone())
                     .flex()
                     .flex_shrink_0()
-                    .child(icon.draw(
-                        theme,
-                        if inert {
-                            Token::IconDisabled
-                        } else if self.selected {
-                            Token::IconAccent
-                        } else {
-                            Token::Icon
-                        },
-                        metrics,
-                    )),
+                    .child(glyph),
             );
         }
         if kind == crate::ButtonKind::Icon {
@@ -284,20 +342,114 @@ impl RenderOnce for StatusLabel {
             StatusTone::Info => (Token::Info, Token::InfoBackground, Token::InfoBorder),
             StatusTone::Hint => (Token::Hint, Token::HintBackground, Token::HintBorder),
         };
+        let metrics = style.metrics;
+        let line_height = metrics.tree_row_height();
+        let icon_size = metrics.icon_size();
+        let vertical_padding = (metrics.button_height() - line_height) / 2. - metrics.line();
         div()
             .debug_selector(|| format!("status:{}:{}", self.icon.file_name(), self.text))
             .flex()
-            .items_center()
-            .gap(px(style.metrics.space()))
-            .px(px(style.metrics.padding()))
-            .h(px(style.metrics.button_height()))
-            .border(px(style.metrics.line()))
+            .items_start()
+            .max_w_full()
+            .min_w_0()
+            .gap(px(metrics.space()))
+            .px(px(metrics.padding()))
+            .py(px(vertical_padding))
+            .border(px(metrics.line()))
             .border_color(style.theme.color(border))
             .bg(style.theme.color(background))
             .font_family(FONT_FAMILY)
-            .text_size(px(style.metrics.ui_font_size()))
+            .text_size(px(metrics.ui_font_size()))
+            .line_height(px(line_height))
             .text_color(style.theme.color(foreground))
-            .child(self.icon.draw(style.theme, foreground, style.metrics))
-            .child(self.text)
+            .child(
+                div()
+                    .debug_selector(|| "status-label-icon".into())
+                    .flex_none()
+                    .size(px(icon_size))
+                    .mt(px((line_height - icon_size) / 2.))
+                    .child(self.icon.draw(style.theme, foreground, metrics)),
+            )
+            .child(crate::painted_text(self.text).min_w_0().whitespace_normal())
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+    use gpui::{AppContext, Context, Render, TestAppContext, size};
+
+    struct StatusPanel {
+        words: &'static str,
+        appearance: Entity<UiAppearance>,
+    }
+
+    impl Render for StatusPanel {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .whitespace_nowrap()
+                .child(
+                    StatusLabel::new(
+                        self.words,
+                        Icon::Warning,
+                        StatusTone::Warning,
+                        self.appearance.clone(),
+                    )
+                    .unwrap(),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn status_label_wraps_full_words_and_unbroken_values_in_a_narrow_panel(
+        cx: &mut TestAppContext,
+    ) {
+        for words in [
+            "Ready",
+            "Energization ledger · Unavailable (the last reading could not be recovered)",
+            "통전 기록부 · 쓸 수 없음(저장소에서 마지막 기록을 읽지 못함)",
+            "EXAMPLE0001000200030004000500060007000800090010001100120013001400150016",
+        ] {
+            let (panel, cx) = cx.add_window_view(|window, cx| StatusPanel {
+                words,
+                appearance: cx.new(|cx| UiAppearance::defaults(window, cx)),
+            });
+            let metrics = cx.update(|_, cx| panel.read(cx).appearance.read(cx).snapshot().metrics);
+            let selector: &'static str =
+                Box::leak(format!("status:{}:{words}", Icon::Warning.file_name()).into_boxed_str());
+            let text: &'static str = Box::leak(crate::text_selector(words).into_boxed_str());
+            for width in [900., 138.] {
+                cx.simulate_resize(size(px(width), px(500.)));
+                cx.update(|w, cx| w.draw(cx).clear(cx));
+                let chip = cx.debug_bounds(selector).unwrap();
+                let body = cx.debug_bounds(text).unwrap();
+                let icon = cx.debug_bounds("status-label-icon").unwrap();
+                assert!(chip.right() <= px(width));
+                assert!(body.left() >= icon.right() && body.right() <= chip.right());
+                assert!(body.bottom() <= chip.bottom());
+                assert_eq!(
+                    icon.size,
+                    size(px(metrics.icon_size()), px(metrics.icon_size()))
+                );
+                assert!(
+                    icon.top() >= body.top()
+                        && icon.bottom() <= body.top() + px(metrics.tree_row_height())
+                );
+                if width == 138. && words != "Ready" {
+                    assert!(
+                        body.size.height >= px(2. * metrics.tree_row_height()),
+                        "{words}"
+                    );
+                } else {
+                    assert!(
+                        (chip.size.height - px(metrics.button_height())).abs() <= px(1.),
+                        "{words}"
+                    );
+                }
+            }
+        }
     }
 }

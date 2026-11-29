@@ -922,11 +922,12 @@ fn an_existing_bench_prevents_both_setup_writes_and_preserves_its_bytes(cx: &mut
 fn setup_step_labels_fit_at_ui14(cx: &mut TestAppContext) {
     let rig = rig(cx, "bench-wizard-labels");
     let (wizard, mut v) = open(cx, &rig);
+    let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+    let label_size = px(hbs_ui::metrics::UiMetrics::new(font, font).ui_font_size());
     for language in [UiLanguage::English, UiLanguage::Korean] {
         v.update(|_, cx| {
             let look = wizard.read(cx).look.clone();
             look.update(cx, |a, cx| {
-                let font = hbs_ui::metrics::FontSize::new(14).unwrap();
                 a.set_fonts(font, font, cx);
                 a.set_language(language, cx);
             });
@@ -946,7 +947,7 @@ fn setup_step_labels_fit_at_ui14(cx: &mut TestAppContext) {
                     ..Default::default()
                 };
                 w.text_system()
-                    .shape_line(title.clone().into(), px(14.), &[run], None)
+                    .shape_line(title.clone().into(), label_size, &[run], None)
                     .width
             });
             assert!(label.size.width + px(1.) >= width, "{title}");

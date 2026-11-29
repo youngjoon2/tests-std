@@ -60,14 +60,23 @@ async fn paused_real(
     paused_on(events, state, after, || heartbeat(h)).await
 }
 fn start_debug(h: &mut crate::support::AppHarness) {
-    editor::press(h, "f4");
-    h.main_window().draw();
-    h.settle();
-    editor::press(h, "home");
-    editor::press(h, "enter");
-    editor::press(h, "end");
-    editor::press(h, "up");
-    editor::press(h, "enter");
+    let (dialog, list) = super::choices::open(h);
+    let choices = h.cx.read(|cx| dialog.read(cx).frame().choices.unwrap());
+    let file = choices
+        .iter()
+        .find(|choice| choice.scope == Some(hbs_runs::RunScope::File))
+        .expect("file scope");
+    super::choices::enter(h, &list, &file.title);
+    let label = h.read(|a, cx| {
+        a.models()
+            .settings()
+            .read(cx)
+            .snapshot()
+            .language()
+            .labels()
+    });
+    let debug = label("Debug run", "디버그 실행");
+    super::choices::enter(h, &list, debug);
     assert!(h.read(|a, cx| a.run_settings().unwrap().read(cx).frame().debug));
     editor::press(h, "tab");
     editor::press(h, "enter");

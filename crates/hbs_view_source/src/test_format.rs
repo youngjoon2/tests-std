@@ -60,7 +60,6 @@ impl TreeSource for Lines {
 }
 pub struct TestFormatView {
     tree: Entity<Tree>,
-    replaced_focus: Option<FocusHandle>,
     grid: Option<(
         Rc<crate::csv_grid::Grid>,
         Entity<hbs_ui::table::Table>,
@@ -120,7 +119,6 @@ impl TestFormatView {
         }
         let mut s = Self {
             grid: None,
-            replaced_focus: None,
             tree,
             targets: Rc::new(Vec::new()),
             documents,
@@ -161,9 +159,7 @@ impl TestFormatView {
         self.tree.clone()
     }
     fn invalidate(&mut self, cx: &mut Context<Self>) {
-        if let Some((_, table, _)) = self.grid.take() {
-            self.replaced_focus = Some(table.read(cx).focus_handle(cx));
-        }
+        self.grid = None;
         self.task.take();
         self.pending = true;
         let lang = self.appearance.read(cx).snapshot().language;
@@ -205,13 +201,14 @@ impl TestFormatView {
         let selected = Rc::new(std::cell::Cell::new(None));
         let painted_selection = selected.clone();
         let look = self.appearance.clone();
+        let focus = self.tree.focus_handle(cx);
         let table = cx.new(|cx| {
-            Table::new(
+            Table::with_focus(
                 cols,
                 data.rows.len(),
                 lang.label("Empty document", "빈 문서"),
                 look.clone(),
-                0,
+                focus,
                 move |i, j, style, _, _| {
                     let Some(row) = data.rows.get(i) else {
                         return div().into_any_element();
@@ -255,8 +252,6 @@ impl TestFormatView {
         if !grid.rows.is_empty() {
             let _ = table.update(cx, |t, cx| t.select(0, cx));
         }
-        self.replaced_focus
-            .get_or_insert_with(|| self.tree.read(cx).focus_handle(cx));
         self.grid = Some((grid, table, subscription));
     }
 
@@ -353,21 +348,11 @@ impl TestFormatView {
 impl EventEmitter<TestFormatEvent> for TestFormatView {}
 impl Focusable for TestFormatView {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.grid.as_ref().map_or_else(
-            || self.tree.focus_handle(cx),
-            |(_, t, _)| t.focus_handle(cx),
-        )
+        self.tree.focus_handle(cx)
     }
 }
 impl Render for TestFormatView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self
-            .replaced_focus
-            .take()
-            .is_some_and(|old| old.is_focused(window))
-        {
-            self.focus_handle(cx).focus(window, cx);
-        }
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Hidden formats do not parse on every keystroke. A visible frame requests
         // the current snapshot after layout; the conversion runs on the background executor.
         if std::mem::take(&mut self.pending) {

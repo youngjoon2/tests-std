@@ -538,7 +538,7 @@ impl ComboBox {
                     .child(
                         div()
                             .debug_selector(move || format!("combo-label-{index}"))
-                            .h(px(metrics.ui_font_size()))
+                            .h(px(metrics.rem_pixels(1.)))
                             .flex_shrink_0()
                             .overflow_hidden()
                             .child(
@@ -549,7 +549,7 @@ impl ComboBox {
                     row = row.child(
                         div()
                             .debug_selector(move || format!("combo-detail-{index}"))
-                            .h(px(metrics.ui_font_size()))
+                            .h(px(metrics.rem_pixels(1.)))
                             .flex_shrink_0()
                             .overflow_hidden()
                             .text_color(theme.color(Token::TextMuted))
@@ -560,7 +560,7 @@ impl ComboBox {
                     row = row.child(
                         div()
                             .debug_selector(move || format!("combo-reason-{index}"))
-                            .h(px(metrics.ui_font_size()))
+                            .h(px(metrics.rem_pixels(1.)))
                             .flex_shrink_0()
                             .overflow_hidden()
                             .text_color(theme.color(Token::TextDisabled))
@@ -686,7 +686,7 @@ impl Render for ComboBox {
             .bg(theme.color(Token::ElevatedSurfaceBackground))
             .font_family(FONT_FAMILY)
             .text_size(px(m.ui_font_size()))
-            .line_height(px(m.ui_font_size()))
+            .line_height(px(m.rem_pixels(1.)))
             .text_color(theme.color(Token::Text))
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();

@@ -33,7 +33,16 @@ struct Host {
 
 impl Host {
     fn new(count: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+        // The hand-calculated scroll offsets below use 32-DIP rows in a 240-DIP viewport.
+        let appearance = cx.new(|cx| {
+            UiAppearance::new(
+                ThemeMode::Dark,
+                FontSize::new(16).expect("fixture UI font"),
+                FontSize::CONTENT_DEFAULT,
+                window,
+                cx,
+            )
+        });
         cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
         let list = count.map(|count| {
             cx.new(|cx| {

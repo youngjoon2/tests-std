@@ -245,7 +245,7 @@ flowchart TD
 | `bench.rs` | 벤치 세션(계약 37). 요청은 한 번에 하나이고 안전 요청만 앞 요청을 추월한다. 세대와 순번이 현재인 답만 게시하고, 잃은 답에는 낡음을 붙인다. 창 닫기 검토와 배선 바꿈 확인도 여기다 | `BenchSnapshot`, `BenchRequest`, `BenchOperation`, `BenchFault`, `IssuedPermit`, `Station::request_bench`, `Station::select_bench_files` |
 | `recovery.rs` | 연결 없이 안전 상태로(FX-SAFE). 통전 기록부 읽기의 번호와 차례, `bench.recover` 한 번과 그 답. `bench.rs`의 자식 모듈이다(`#[path]`) | `LedgerReading`, `LedgerTicket`, `LedgerRecovery`, `RecoveryRequest`, `RecoveryAnswer`, `Station::begin_ledger_read`, `Station::note_ledger_read` |
 | `monitor.rs` | 모니터 배치와 수동 조작. 벤치 연결의 모니터, 시뮬레이션 실행의 모니터와 보이는 세션, 수동 요청의 가용성, 멈춘 자리 | `monitor::MonitorSnapshot`, `monitor::RunMonitor`, `monitor::MonitorShown`, `monitor::MonitorOf`, `BenchSnapshot::manual_available` |
-| `monitor/words.rs` | 모니터 값의 글 하나: `<값> · <출처> · <원천>`, 원천이 벤치 드라이버면 그 능력의 검증 수준. 수준 철자의 낱말도 여기 하나다. 모니터의 행, 실행 패널의 역할 읽기와 읽은 타깃, 벤치 패널의 검증 행이 쓴다(꾸러미 FU-RUN, main `db033b9`. 낱말은 FU-RUN2, main `9b3e1bb`) | `monitor::reading_text_in`, `monitor::verification_level_in` |
+| `monitor/words.rs` | 관측에서 값·출처·원천의 표시 글을 각각 짓고 벤치 원천에 해당 능력의 검증 수준을 붙인다. 모니터 표는 세 조각을 쓰고 실행 패널은 같은 조각을 한 줄로 이어 쓴다. 벤치 패널도 이곳의 수준 낱말을 쓴다 | `monitor::ReadingText`, `monitor::reading_text_parts_in`, `monitor::reading_text_in`, `monitor::verification_level_in` |
 | `monitor/verification.rs` | 벤치 값의 검증 수준을 찾는 곳 하나: 관찰의 `role_type` 증거 → `Registry::lookup` → 타입의 읽기마다 그룹(없으면 `base`) → 그 역할에 배선된 장비의 그 능력의 `verification` 증거. 모니터와 실행 패널, 벤치 패널(장비의 `base`)이 쓴다(꾸러미 FU-RUN2, main `9b3e1bb`) | `monitor::bench_readings`, `monitor::BenchReading`, `monitor::capability_verification`, `monitor::BASE_CAPABILITY` |
 | `words.rs` | 계약 38의 상태 낱말(벤치, 장비, 신원, 채널의 네 축)과 아이콘의 심각도. 모르는 철자는 `이 버전이 모르는 값 <철자>`로 남긴다 | `StatusWord`, `status_text_in`, `Severity`, `phase_severity`, `channel_severity` |
 | `fixtures/` | `fixtures` 기능의 시험 값. `mod.rs`(손 스냅샷 발행, 손 장벽 붙이기, 심장박동 멈추기), `bench.rs`(시험이 손으로 답하는 벤치 장벽) | `fixtures::publish`, `fixtures::attach_bench`, `BenchBarrier`, `BenchCall` |
@@ -410,7 +410,7 @@ flowchart TD
 
 **의존.** 쓰는 것: 외부 `gpui` 하나. 다른 `hbs_*`는 모른다. 시험만: 외부 `gpui_platform`(그리고 `gpui`의 `test-support` 기능). 쓰는 쪽: `hbs_shell`([#hbs_shell](#hbs_shell)), `hbs_view_bench`, `hbs_view_command`, `hbs_view_conversation`, `hbs_view_diagram`, `hbs_view_dut`, `hbs_view_explorer`, `hbs_view_monitor`, `hbs_view_packs`, `hbs_view_problems`, `hbs_view_results`, `hbs_view_review`, `hbs_view_run`, `hbs_view_settings`, `hbs_view_source`, `hbs_view_steps`, `hbs_view_welcome`, `hbstudio`([#hbstudio](#hbstudio)).
 
-그 밖의 자료: `assets/lucide/`(Lucide 0.577.0 SVG 20개와 `LICENSE`), `assets/LICENSE-ONE-MIT`(색 값의 출처), `assets/LICENSE-GPUI-APACHE`, 출처와 고지의 목록 `NOTICE.md`, 견본 창 `examples/gallery/`(쪽 `기본`과 부품마다 한 쪽. 키트의 `Toggle` 쪽 `toggle.rs`는 꾸러미 FU-GA가 더했다, main `2dbda47`).
+그 밖의 자료: `assets/lucide/`(Lucide 0.577.0 SVG 28개와 `LICENSE`), `assets/LICENSE-ONE-MIT`(색 값의 출처), `assets/LICENSE-GPUI-APACHE`, 출처와 고지의 목록 `NOTICE.md`, 견본 창 `examples/gallery/`(쪽 `기본`과 부품마다 한 쪽. 키트의 `Toggle` 쪽 `toggle.rs`는 꾸러미 FU-GA가 더했다, main `2dbda47`).
 
 **모듈.**
 
@@ -420,7 +420,7 @@ flowchart TD
 | `appearance.rs` | 창마다의 모양 entity, render 한 번에 쓰는 값 묶음, 창의 언어, 두 언어 문구와 `ui_format!` 매크로 | `UiAppearance`, `UiStyle`, `UiLanguage`, `UiPhrase` |
 | `theme.rs` | One Dark·One Light의 색 토큰 표(색 리터럴은 여기에만 있다), 모드를 테마로 풀기, 값이 없는 토큰. 시험이 `ux.md` 9절과 참고서 2.2의 표를 읽어 대조한다 | `ThemeMode`, `Theme`, `Token`, `OptionalToken` |
 | `metrics.rs` | 검증한 두 글꼴 크기와 거기서만 짓는 rem 치수, 글꼴 이름 상수. 모서리 반경은 없다(토글 스위치의 두 반경은 `toggle.rs`의 비공개 상수다) | `FontSize`, `UiMetrics`, `FONT_FAMILY` |
-| `icons.rs` | Lucide SVG 20개를 `include_bytes!`로 싣고 토큰 색과 아이콘 크기로 그린다. 시험이 바이트 길이와 FNV-1a 지문을 고정한다 | `Icon`, `Icon::draw` |
+| `icons.rs` | Lucide SVG 28개를 `include_bytes!`로 싣고 토큰 색과 아이콘 크기로 그린다. 시험이 바이트 길이와 FNV-1a 지문을 고정한다 | `Icon`, `Icon::draw` |
 | `button.rs` | 글 단추와 아이콘 단추(고름, 꺼짐, 이유 있는 쓸 수 없음), 아이콘과 공백 아닌 글이 필수인 상태 표 | `Button`, `StatusLabel`, `StatusTone`, `DERIVED_STYLES` |
 | `toggle.rs` | 켜짐·꺼짐 두 상태의 토글. 상태는 손잡이의 자리와 채움으로도 보인다. 트리의 행이 같은 스위치(`switch`)를 그린다. 스위치의 바탕과 손잡이는 모서리가 조금 둥글고, 그 반경(0.25 rem, 0.125 rem)은 이 파일의 비공개 상수 `TRACK_RADIUS_REM`, `KNOB_RADIUS_REM`이다([ADR 0050](../../adr/0050-rounded-toggle-switch.md)) | `Toggle`, `toggle_selector` |
 | `tooltip.rs` | 툴팁 뷰(한 글 또는 두 언어)와, 끝을 줄여 그리고 전문을 툴팁에 두는 이름 | `Tooltip`, `TruncatedLabel` |
@@ -500,6 +500,8 @@ flowchart TD
 
 ### 키트의 부품
 
+`surface.rs`가 네 종류의 단추와 네 가지 입체감, 떠 있는 면, 구역과 이름·값 행을 그린다. `appearance.rs`의 창별 모양이 바뀌면 같은 부품을 쓰는 메뉴·단추·설정 창이 다시 그려진다. `metrics.rs`는 제목·본문·보조 글과 트리 행의 높이를 정한다.
+
 쓰는 곳의 뷰 크레이트는 `hbs_view_` 접두어를 뺀 이름(source, steps)으로 쓴다. 쓰는 곳은 `crates/hbs_shell/src`, `crates/hbs_view_*/src`, `crates/hbstudio/src`의 제품 코드다(크레이트 안 시험만 쓰는 것은 따로 적는다).
 
 | 부품 | 파일 | 하는 일(한 줄) | 쓰는 곳 |
@@ -537,17 +539,17 @@ flowchart TD
 | `editor::EditorMenu` | `editor/completion.rs` | 캐럿 자리의 완성·빠른 수정·문맥 메뉴의 항목 | source |
 | `debug_display::StripChart` | `debug_display.rs` | 값 없음에서 끊기는 띠 그래프 | monitor |
 | `debug_display::GutterMark` | `debug_display.rs` | 여백 표시 여섯의 모양(`●`, `◈`, `○`, `…`, `×`, `▶`)과 토큰 | run, source |
-| `Icon` | `icons.rs` | Lucide SVG 20개를 토큰 색으로 그린다 | bench, command, conversation, diagram, explorer, monitor, packs, problems, results, run, settings, source, steps, hbs_shell, hbstudio |
+| `Icon` | `icons.rs` | Lucide SVG 28개를 토큰 색으로 그린다 | bench, command, conversation, diagram, explorer, monitor, packs, problems, results, run, settings, source, steps, hbs_shell, hbstudio |
 | `key_label` | `key_label.rs` | 키 글을 사람의 글로 | hbs_shell |
 | `install_text_input_keymap_passing` | `input_keymap.rs` | 입력 보호 키를 등록한다. 넘기는 키는 조합 중에도 앱 바인딩이 돈다 | hbstudio(`install_text_input_keymap`은 시험만: conversation, review, hbs_shell) |
 
 ### 테마, 치수, 아이콘, 글꼴, 화면 문구
 
 - **테마**(`theme.rs`). `ThemeMode`(`System`, `Light`, `Dark`)를 `Theme::resolve`가 창의 `WindowAppearance`와 함께 `Theme`로 푼다(`Theme::name`은 `One Light`, `One Dark`). 색은 `tokens!` 매크로의 한 표(토큰, 이름, Dark 값, Light 값)에만 있고 `Theme::color`가 `Token`의 색을 준다. `Token::ALL`은 111개다. 원본에 값이 없거나 null인 토큰은 `OptionalToken`이고 `Theme::optional_color`가 `None`을 준다. 다른 색으로 대신하지 않는다. 값은 [`ux.md` 9절](../../spec/ux.md#9-스타일-기준)의 표와 같아야 하고 `theme.rs`의 시험이 그 표와 참고서 2.2의 표를 읽어 대조한다. 어느 요소에 어느 토큰을 쓰는지는 [계약](../../interfaces/hbs_ui.md#토큰-목록과-요소-대응)에 있다.
-- **치수**(`metrics.rs`). `FontSize`는 12~24의 정수만 받는다(`FontSize::new`는 그 밖을 `FontSizeError`로 거부하고 깎지 않는다). 상수 `FontSize::MIN` = 12, `FontSize::MAX` = 24, `FontSize::UI_DEFAULT` = 16, `FontSize::CONTENT_DEFAULT` = 15. `UiMetrics`는 두 `FontSize`에서만 치수를 짓는다: 1rem = UI 글꼴 px(`UiMetrics::rem_pixels`), 단추·탭·행 높이 2rem, 아이콘 1rem, 간격 0.25rem, 여백 0.5rem, 분할 표적과 한 걸음 0.5rem, 탭 폭 10rem, 메뉴 폭 16rem, 툴팁 최대 24rem, 선은 1 DIP 고정(`UiMetrics::line`). 반경은 없다. 부품 하나만의 치수는 그 파일 머리의 사적 상수다(`combobox.rs`의 `ROW_REM`, `scrollbar.rs`의 `THICKNESS_REM`, `modal.rs`의 `MODAL_WIDTH_REM` 같은 것). 표는 [계약 「치수와 글자」](../../interfaces/hbs_ui.md#치수와-글자).
+- **치수**(`metrics.rs`). `FontSize`는 12~24의 정수만 받는다(`FontSize::new`는 그 밖을 `FontSizeError`로 거부하고 깎지 않는다). 상수 `FontSize::MIN` = 12, `FontSize::MAX` = 24, `FontSize::UI_DEFAULT` = 14, `FontSize::CONTENT_DEFAULT` = 15. `UiMetrics`는 두 `FontSize`에서만 치수를 짓는다: 1rem = UI 글꼴 px(`UiMetrics::rem_pixels`), 제목 1rem·본문 0.875rem·보조 0.78rem, 단추·탭·목록 행 높이 2rem, 트리 행 높이 1.6rem(올림), 아이콘 1rem, 간격 0.25rem, 여백 0.5rem, 분할 표적과 한 걸음 0.5rem, 탭 최대 폭 10rem, 메뉴 폭 16rem, 툴팁 최대 24rem, 선은 1 DIP 고정(`UiMetrics::line`). 반경은 없다. 부품 하나만의 치수는 그 파일 머리의 사적 상수다(`combobox.rs`의 `ROW_REM`, `scrollbar.rs`의 `THICKNESS_REM`, `modal.rs`의 `MODAL_WIDTH_REM` 같은 것). 표는 [계약 「치수와 글자」](../../interfaces/hbs_ui.md#치수와-글자).
 - **창마다의 모양**(`appearance.rs`). `UiAppearance`는 창마다 하나인 entity다. 언어, 모드, `UiMetrics`, OS 밝기를 갖고 OS 밝기의 바뀜은 `observe_window_appearance`로 받는다(타이머 없음). `UiAppearance::set_mode`, `UiAppearance::set_language`, `UiAppearance::set_fonts`가 알리고 창을 다시 그린다. 열린 툴팁과 상태 있는 부품도 이 entity를 관찰한다. 그리는 쪽은 render에서 `UiAppearance::snapshot`으로 `UiStyle`(`language`, `theme`, `metrics`의 Copy 값) 하나를 읽는다. 앱에서는 `hbstudio`가 주 창(`WindowParts::appearance`, `crates/hbstudio/src/assembly_register.rs`)과 설정 창(`Assembly::open_settings_window`, `crates/hbstudio/src/assembly_window.rs`)에 `UiAppearance::new`로 하나씩 만들고, 설정이 바뀌면 `Assembly::settings_event`가 둘 다에 세 setter를 부른다.
-- **아이콘**(`icons.rs`, `assets/lucide/`). `Icon`의 변형 하나가 `assets/lucide/`의 SVG 파일 하나다. `Icon::file_name`이 파일 이름을, `Icon::bytes`가 `include_bytes!`로 실은 원본 바이트를 주고, `Icon::draw`가 바이트를 고치지 않고 `Theme::color`와 `UiMetrics::icon_size`로 그린다. 아이콘을 더할 때 코드가 요구하는 것: SVG를 Lucide 0.577.0에서 바이트 그대로 `assets/lucide/`에 두고, `Icon`에 변형을, `Icon::ALL`(길이가 `[Self; 20]`로 타입에 박혔다)과 `Icon::file_name`, `Icon::bytes`의 match에 줄을 더한다(match가 빠짐없어야 컴파일된다). 시험 `all_lucide_bytes_match_the_pinned_upstream_release`에 바이트 길이와 FNV-1a 지문을 손으로 적는다(그 표의 길이가 `Icon::ALL`과 같아야 한다). SHA-256과 출처 URL은 `NOTICE.md`의 표에 적는다. 계약의 [「아이콘 출처」](../../interfaces/hbs_ui.md#아이콘-출처)가 파일 20개를 이름으로 적으므로 그 목록도 바뀐다.
-- **글꼴**(`metrics.rs`). 이름은 `FONT_FAMILY` = `Malgun Gothic` 한 곳이다. 키트에서 글을 그리는 파일 20개가 이 상수를 쓰고(`font_family` 또는 모양 잡기의 `font`), 키트 밖에서는 `hbs_view_explorer`와 `hbs_view_source`가 `metrics::FONT_FAMILY`를 쓴다. 저장소의 다른 크레이트에 글꼴 이름 리터럴은 없다. 글꼴 파일은 싣지 않는다(`NOTICE.md`: 임시 값). 크기는 `UiMetrics::ui_font_size`(단추, 탭, 메뉴 같은 UI 글)와 `UiMetrics::content_font_size`(편집기, `InputTextStyle::Content`의 입력, 목록·표·트리의 내용)다. 설정의 크기는 `hbs_workspace`의 `FONT_PX_MIN`, `FONT_PX_MAX`, `UI_FONT_DEFAULT`, `CONTENT_FONT_DEFAULT`(`crates/hbs_workspace/src/settings.rs`)이고, `Look::of`가 `SettingKey::UiFontSize`와 `SettingKey::ContentFontSize`를 `FontSize::new`로 옮긴다(설정되지 않았거나 받지 못한 값은 `FontSize::UI_DEFAULT`, `FontSize::CONTENT_DEFAULT`). 두 쪽의 범위와 기본값이 같은지는 `crates/hbstudio/tests/surface/facts.rs`가 본다.
+- **아이콘**(`icons.rs`, `assets/lucide/`). `Icon`의 변형 하나가 `assets/lucide/`의 SVG 파일 하나다. `Icon::file_name`이 파일 이름을, `Icon::bytes`가 `include_bytes!`로 실은 원본 바이트를 주고, `Icon::draw`가 바이트를 고치지 않고 `Theme::color`와 `UiMetrics::icon_size`로 그린다. 아이콘을 더할 때 코드가 요구하는 것: SVG를 Lucide 0.577.0에서 바이트 그대로 `assets/lucide/`에 두고, `Icon`에 변형을, `Icon::ALL`(길이가 `[Self; 28]`로 타입에 박혔다)과 `Icon::file_name`, `Icon::bytes`의 match에 줄을 더한다(match가 빠짐없어야 컴파일된다). 시험 `all_lucide_bytes_match_the_pinned_upstream_release`에 바이트 길이와 FNV-1a 지문을 손으로 적는다(그 표의 길이가 `Icon::ALL`과 같아야 한다). SHA-256과 출처 URL은 `NOTICE.md`의 표에 적는다. 계약의 [「아이콘 출처」](../../interfaces/hbs_ui.md#아이콘-출처)가 패널과 더 보기를 포함한 파일 28개를 이름으로 적으므로 그 목록도 바뀐다.
+- **글꼴**(`metrics.rs`, `fonts.rs`). 화면에는 `FONT_FAMILY`(IBM Plex Sans KR), 편집기에는 `CODE_FONT_FAMILY`(D2Coding)를 쓴다. `install_fonts`가 키트의 `assets/fonts/`에 있는 세 TTF를 gpui에 등록한다. 배포처와 해시는 [키트 고지](../../../crates/hbs_ui/NOTICE.md)에 있다.
 - **화면 문구**(`appearance.rs`). 창의 언어는 `UiLanguage`(`English`가 기본, `Korean`)이고 그리는 쪽은 `UiStyle`의 `language`로 고른다. 새 문구를 더할 때 코드가 실제로 하는 방식:
   - 한 번 쓰는 글: `UiLanguage::label`에 영어와 한국어 리터럴을 준다(예: `lang.label("Preflight is stale", "사전 점검이 낡음")`. 두 글 모두 비어 있지 않아야 한다). 뷰와 조립에서 가장 흔한 꼴이다.
   - 값이 끼는 글: `ui_format!`에 언어, 영어 리터럴, 한국어 리터럴, 인자를 준다(예: `ui_format!(language, "{more} more lines", "외 {more}줄")`). 두 리터럴은 `format!`으로 컴파일 때 검사되고, 사용자와 팩의 값은 언어를 고른 뒤 그대로 끼운다(번역하지 않는다).
@@ -560,6 +562,8 @@ flowchart TD
   - 규범: [계약 「7단계 · 두 언어의 고정 문구와 그린 글」](../../interfaces/hbs_ui.md#7단계--두-언어의-고정-문구와-그린-글-s7-lang2), [ADR 0037](../../adr/0037-ui-language-and-typing-free-authoring.md), 고정 어휘는 [`ux.md` 3절](../../spec/ux.md#3-상태-낱말).
 
 ## hbs_shell
+
+`shell.rs`는 제목·패널 머리·가운데 탭을 배치하고 `shell_status.rs`는 패널 아이콘, 진단 수, 커서 위치와 대상 선택을 그린다. `shell_palette.rs`는 선택한 메뉴 그룹을 열고, `shell_panel.rs`는 등록된 패널의 영역을 열고 현재 패널을 바꾼다.
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
@@ -682,7 +686,7 @@ flowchart TD
 | `strip.rs` | 진단 띠의 항목과 그 차례와 글. gpui 호출 없음 | `strip_items_in`, `StripItem`, `StripKind`, `LAYER_NAMES` |
 | `tables.rs` | 토큰 부류의 색, 심각도의 표시와 낱말, 빠른 수정의 제목, 완성과 수정의 메뉴 행, 문맥 메뉴의 구조 편집 항목 | `token_kind`, `finding_mark_in`, `SEVERITY_LABELS`, `QUICK_FIX_TITLES` |
 | `outline.rs` | 패널 `개요`. 공유 선택이 가리키는 문서의 분석 개요를 키트 트리로 보이고, 캐럿의 행을 표시하고, 활성을 이동 요청으로 바꾼다 | `OutlineView`, `OutlineFrame`, `OutlineState`, `outline_rows_in` |
-| `test_format.rs` | 읽기 전용 변환 보기. 원문 그대로(줄 끝 표시) 또는 `.hbt`와 CSV 사이 변환을 배경에서 지어 키트 트리로 보인다. 거절 행은 원문 줄로 간다 | `TestFormatView`, `TestFormatEvent` |
+| `test_format.rs` | 읽기 전용 변환 보기. 원문 그대로 보기와 배경 변환을 맡는다. `.hbt`의 CSV 보기는 키트 표에 여섯 원래 열과 소스 줄을 표시한다. 거부 표의 행을 활성화하면 원문의 해당 줄로 간다 | `TestFormatView`, `TestFormatEvent` |
 | `fixtures/` | 기능 `fixtures`의 손 값(`mod.rs`, `part1.rs`, `refused.rs`, `scenario.rs`, `widget.rs`): 1부 값의 사본과 근거 문장, 2단계 편집기 시나리오의 파일과 사례와 표 사본, 거절된 수정, 위젯을 시험에 내주는 자리 | `expected_part1_values`, `scenario_cases`, `wrong_document_fix`, `editor_of` |
 
 **입구.**
@@ -838,7 +842,7 @@ flowchart TD
 |---|---|---|
 | `lib.rs` | 공개 표면을 다시 내보낸다 | `create_explorer`, `visible_rows` |
 | `view.rs` | 뷰의 엔티티, 서비스, 상태, 기록, 사건. 스냅샷, 펼침, 거르기가 바뀔 때 배경에서 행과 원천을 짓고, 끝난 것을 트리에 준다. 활성을 이동 요청으로 바꾼다 | `ExplorerView`, `ExplorerServices`, `ExplorerFrame`, `ExplorerEvent`, `ExplorerState` |
-| `rows.rs` | 트리가 보일 행. 스냅샷, 펼침 셋, 태그 거르기의 순수 함수다 | `visible_rows`, `ExplorerRow`, `ExplorerRowKind`, `ExpandedSet`, `TagFilter` |
+| `rows.rs` | Tests의 스크립트·명령 그룹·DUT 프로필 행과 Folders의 디렉터리 행. 스냅샷, 프로필 선택, 펼침 셋과 태그 필터에서 만든다 | `script_rows`, `visible_rows`, `ExplorerRow`, `ExplorerRowKind`, `ExpandedSet`, `TagFilter` |
 | `source.rs` | 끝난 행 묶음 하나 위의 키트 트리 원천. 식별, 식별 표, 부모 표를 한 번에 짓고 답은 찾기만 한다 | `ExplorerSource` |
 | `strings.rs` | 사용자가 보는 고정 문구와, 내용을 모르는 행의 메모를 짓는 함수 셋 | `EXPLORER_TITLE`, `EXPLORER_SCANNING`, `failure_note`, `issue_note`, `open_error_note` |
 
@@ -1181,7 +1185,7 @@ flowchart TD
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
 | `lib.rs` | 모니터 패널: 머리(누구의 값인지. 엔진이 닫은 벤치 연결은 `벤치 연결 <n> · 연결 안 됨`, 꾸러미 FU-RUN, main `db033b9`), 수동 폼, 관측 행의 가상 목록. 레벨 읽기를 정한다: 벤치는 `hbs_station::monitor::bench_readings`(관찰의 역할 타입 근거, 타입 선언, 그 능력의 검증 증거. 실행 패널과 같은 찾기 하나, 꾸러미 FU-RUN2, main `9b3e1bb`)의 답을 옮기고, 실행은 계획이 묶은 타입 | `MonitorPanel`, `RunFacts`, `MonitorHead`, `reading_levels`, `run_levels`, `head` |
-| `series.rs` | 배치에서 고정 높이 행과 띠를 짓는다: 값·출처·원천의 글(`hbs_station::monitor::reading_text_in`이 짓는다, 꾸러미 FU-RUN, main `db033b9`), 시계, 구간, 나이. 유실·읽기 실패·출처 바뀜·단위 바뀜에서 띠를 끊는다. 콘솔과 구독 문제의 줄 | `rows`, `Row`, `Levels`, `ReadingInfo` |
+| `series.rs` | 배치에서 고정 높이 행과 선택 상세를 짓는다. 역할.읽기.필드, 값·출처·원천 각각의 칸(`hbs_station::monitor::reading_text_parts_in`), 시계와 구간, 나이, 레벨 띠 순이다. 유실·읽기 실패·출처 바뀜·단위 바뀜에서 띠를 끊는다. 콘솔과 구독 문제는 독립된 행이다 | `rows`, `Row`, `Levels`, `ReadingInfo` |
 | `form.rs` | 수동 조작 폼: 칸(글 칸이나 키트 콤보박스), 역할 요약, 효과 등급 줄, 요청 짓기와 가용성, 보내기, 그리기. 통신이 실을 수 없는 값의 줄 `<인자> · 보낼 수 없는 값(<고장의 글>)`은 고장의 글을 창의 언어로 받는다(`unsendable`, `WireError::message_in`, 꾸러미 FU-RUN2, main `9b3e1bb`) | `Controls`, `Field`, `MonitorPick`, `ManualFormFrame`, `SIMULATION_SESSION`, `ScopeRequest`, `draft` |
 | `form/direct.rs` | 직접 선택: 벤치 파일의 장비, 끝점, 채널, 세션 역할, 타입@판, 안전 위치와 타입이 선언한 한계로 세션 바인딩을 짓는다 | `Direct` |
 | `form/names.rs` | 고르는 칸의 이름(관찰과 레지스트리에서만)과 찾기, 효과 등급과 가드의 등급 | `roles`, `members`, `devices`, `channels`, `candidates`, `Effect`, `guard_effect` |
@@ -1325,7 +1329,7 @@ flowchart TD
 
 **자리와 자료.**
 
-- 자리: dock 보조 영역의 패널 `hbstudio.panel.conversation`(`CONVERSATION`, 제목 `대화`)이다. `crates/hbstudio/src/assembly_register.rs`의 `registry`가 `Region::Auxiliary`에 등록하고 `Panel::formerly_in`으로 옛 자리 `Region::Right`를 둔다: 그 자리를 저장한 배치는 거기서 연다. 화면 규칙은 [ux 1](../../spec/ux.md#1-화면-배치), [ux 2.1](../../spec/ux.md#21-대응표-요구)의 「AI 대화와 검토」 행, [ux 8](../../spec/ux.md#8-ai-대화와-검토), [ux 8.1](../../spec/ux.md#81-화면-요소)이다.
+- 자리: dock 오른쪽 영역의 패널 `hbstudio.panel.conversation`(`CONVERSATION`, 제목 `대화`)이다. `crates/hbstudio/src/assembly_register.rs`의 `registry`가 `Region::Right`에 등록하고 `Panel::formerly_in`으로 옛 자리 `Region::Auxiliary`를 둔다: 그 자리를 저장한 배치는 거기서 연다. 화면 규칙은 [ux 1](../../spec/ux.md#1-화면-배치), [ux 2.1](../../spec/ux.md#21-대응표-요구)의 「AI 대화와 검토」 행, [ux 8](../../spec/ux.md#8-ai-대화와-검토), [ux 8.1](../../spec/ux.md#81-화면-요소)이다.
 - 스냅샷: 서비스 묶음이 없고 `hbs_assist::Assist` 엔티티 하나를 받는다. 대화는 `hbs_assist::ConversationSnapshot`(`Assist::conversation`), 조작 카드는 `hbs_assist::operate::OperateSnapshot`(`Assist::operations`), 변경 요약 막대는 `hbs_assist::ReviewSnapshot`(`Assist::review`, 수는 `ReviewSnapshot::summary`)이다. 패널은 모델을 `cx.observe_in`으로 보고 바뀔 때마다 `ConversationPanel::show_operations`를 스스로 부른다.
 - 사건·동작: `ConversationAction`(고르기, 첨부, 보내기, 취소, 권한 카드의 답, `AnswerOperation`, `RevokeAllowed` 같은 갈래)을 낸다. `crates/hbstudio/src/assembly_assist.rs`의 `Assembly::assist_events`가 받아 `Assembly::chat`으로 넘긴다(`AnswerOperation`은 `Assist::answer_card`, `RevokeAllowed`는 `Assist::revoke_allowed`). 팔레트의 첨부·닫기는 `assembly_commands.rs`의 `Assembly::conversation_command`가 패널 대신 같은 갈래를 낸다. 키 동작 `AllowOnce`, `RejectOnce`(`install_keymap`, 문맥 `HbsConversation`)는 포커스가 있는 카드에 간다. 조립이 부르는 메서드: `ConversationPanel::attachment_choices`, `ConversationPanel::attachment_labels`, `ConversationPanel::sent`.
 
@@ -1365,7 +1369,7 @@ flowchart TD
 
 **자리와 자료.**
 
-- 자리: 가운데 띠의 등록 패널 `hbstudio.panel.review`(`REVIEW`, 제목 `검토`)다. `crates/hbstudio/src/assembly_register.rs`의 `registry`가 `Region::Center`에 등록하고 `Panel::formerly_in`으로 옛 자리 `Region::Right`, `Region::Auxiliary`를 둔다. 대화 패널(보조 영역)과 함께 본다. 화면 규칙은 [ux 2.1](../../spec/ux.md#21-대응표-요구)의 「AI 대화와 검토」 행, [ux 8](../../spec/ux.md#8-ai-대화와-검토), [ux 8.1](../../spec/ux.md#81-화면-요소)의 수락·거절 키와 「새 파일의 제안」 행이다.
+- 자리: 가운데 띠의 등록 패널 `hbstudio.panel.review`(`REVIEW`, 제목 `검토`)다. `crates/hbstudio/src/assembly_register.rs`의 `registry`가 `Region::Center`에 등록하고 `Panel::formerly_in`으로 옛 자리 `Region::Right`, `Region::Auxiliary`를 둔다. 대화 패널(기본 오른쪽 영역)과 함께 본다. 화면 규칙은 [ux 2.1](../../spec/ux.md#21-대응표-요구)의 「AI 대화와 검토」 행, [ux 8](../../spec/ux.md#8-ai-대화와-검토), [ux 8.1](../../spec/ux.md#81-화면-요소)의 수락·거절 키와 「새 파일의 제안」 행이다.
 - 스냅샷: 서비스 묶음이 없고 `hbs_assist::Assist` 엔티티 하나를 받는다. 목록과 상세는 `hbs_assist::ReviewSnapshot`(`Assist::review`)의 행과 새 파일이고, `AssistEvent::ReviewChanged`에 다시 센다. 줄 비교는 `ReviewSnapshot::changes`, `ReviewSnapshot::new_file_changes`를 배경에서 부른다.
 - 사건·동작: `ReviewAction`(`Accept`, `AcceptAll`)을 낸다. `crates/hbstudio/src/assembly_assist.rs`의 `Assembly::assist_events`가 받아 `assembly_assist_review.rs`의 `Assembly::review_action`으로 반영한다. 거절은 패널이 모델에 곧바로 한다(`Assist::reject_review`). 키 동작은 `AcceptCurrent`, `RejectCurrent`, `AcceptAll`, `RejectAll`, `CancelConfirmation`(`install_keymap`, 문맥 `HbsReview`: `alt-y`, `ctrl-alt-z`, `shift-alt-y`, `shift-alt-z`, `escape`)이다.
 
@@ -1424,6 +1428,8 @@ flowchart TD
 
 ## hbstudio
 
+`assembly_register.rs`는 탐색기를 만들 때 작업공간의 선택에 연결한다. `examples/uix/`의 `uix_scenes`는 fixture 사본과 격리한 설정으로 앱의 명령을 실행한다. `capture.ps1`은 선택한 장면·언어·테마의 창을 찍어 `target/uix/shots/`에 PNG와 색인을 남긴다.
+
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
 | `crates/hbstudio` | 실행 파일 | `hbstudio.exe`(`crates/hbstudio/src/main.rs`). 시험은 라이브러리 `crates/hbstudio/src/lib.rs`를 돌린다 | [hbstudio.md](../../interfaces/hbstudio.md) | 조립만 | 파일 46개, 20763줄(main `b4e9237`) |
@@ -1455,7 +1461,7 @@ flowchart TD
 | `assembly_operate_run.rs` | 모듈 `run`(`operate`의 자식). 실행·벤치·안전 쪽 조작(3.3~3.5): 시뮬레이션·벤치 실행 시작, 정지, 일시 정지와 디버그 조작, 중단점, 계획 재생, 벤치 탐색·연결·사전 점검·닫기, 안전 상태로. 카드가 기다리는 사람의 창(4.3: 무장 대화 상자, 벤치 실행 확인 `hbstudio.bench.run-confirm`, 수락한 검토 줄의 실행 전 확인, 마법사)과 기다림·이어감, 조작이 시작한 실행의 추적(`operate_runs`) | `Assembly::perform_run`, `Assembly::start_available`, `Assembly::card_waits`, `Assembly::ask_bench_run`, `debug_command` |
 | `assembly_problems.rs` | 모듈 `problems`(조립 쪽 `commands`의 자식). `문제: 프로젝트 검사`: 문제 패널을 포커스 없이 앞으로 내고 `ProblemsView::check_project`를 부른다. 거절은 패널의 줄과 같은 글의 알림이다 | `Assembly::project_check_command` |
 | `assembly_quit.rs` | 모듈 `quit`. 셸이 확인한 창 닫기 뒤의 끝내는 차례: 쓰는 중인 저장을 기다리고, 그새 편집이 오면 멈추고, UI 상태를 쓰고 그 답을 기다린 뒤 문서와 창을 닫고 `AssemblyEvent::Quit`을 낸다. 기다림은 쓰기의 사건으로만 끝난다(타이머 없음) | `QuitStep`, `Assembly::window_event`, `Assembly::check_quit`, `Assembly::finish_quit` |
-| `assembly_register.rs` | 모듈 `register`. 창까지 쥐는 고정 등록(`Registry`). 패널 열둘: 환영·검토·팩 관리자는 가운데, 탐색·개요·벤치는 왼쪽, 명령은 오른쪽, 대화는 보조, 문제·실행·결과·모니터는 아래. 개요·명령·문제·실행·팩 관리자는 팩 자리가 있을 때만이다. 상태 항목 셋, 명령 전부(`command_titles`의 차례)와 메뉴. 명령마다 가용성(`availability`, `folder_availability`)과 팔레트의 편집기 키(`editor_key`). 셸 키에 묶는 명령(`shell_key`: `REVIEW`를 `CommandKey::OpenReview`, `SWITCH`를 `CommandKey::SwitchTestFormat`에. `Command::bound_to`, 꾸러미 FU-GB, main `af19d08`). 공장이 만든 뷰를 `WindowParts`에 남긴다. 셸이 받는 한 줄 글은 시작에 한 번 검사한다(`Fixed`) | `registry`, `availability`, `shell_key`, `WindowParts`, `Fixed`, `Look`, `INTERACTION_COMMANDS` |
+| `assembly_register.rs` | 모듈 `register`. 창까지 쥐는 고정 등록(`Registry`). 패널 열둘: 환영·검토·팩 관리자는 가운데, 프로젝트·개요·벤치는 왼쪽, 명령·대화는 오른쪽, 문제·실행·결과·모니터는 아래. 개요·명령·문제·실행·팩 관리자는 팩 자리가 있을 때만이다. 상태 항목 셋, 명령 전부(`command_titles`의 차례)와 메뉴. 명령마다 가용성(`availability`, `folder_availability`)과 팔레트의 편집기 키(`editor_key`). 셸 키에 묶는 명령(`shell_key`: `REVIEW`를 `CommandKey::OpenReview`, `SWITCH`를 `CommandKey::SwitchTestFormat`에. `Command::bound_to`, 꾸러미 FU-GB, main `af19d08`). 공장이 만든 뷰를 `WindowParts`에 남긴다. 셸이 받는 한 줄 글은 시작에 한 번 검사한다(`Fixed`) | `registry`, `availability`, `shell_key`, `WindowParts`, `Fixed`, `Look`, `INTERACTION_COMMANDS` |
 | `assembly_run.rs` | 모듈 `run`. 실행 쪽 조립(49.33): 실행 설정 대화 상자(`hbstudio.dialog.run_settings`)와 그 이미지 파일의 경로 창, 실행 명령 셋(시작은 실행 설정을 열고 정지·다시는 실행 패널이 한다), 중단점 목록의 명령과 줄로 가기·모두 지우기 물음. `RunsEvent`에 실행·결과 패널을 앞으로 내고, 끝난 실행의 기록을 결과 보기에 주고, 이력을 읽는다(`sync_history`). 수락 기록 파일, 반복 회차(`plan_loop_rounds`), 기록 걷기가 계획 재생을 끝냄 | `Runtime`, `Assembly::register_run_events`, `Assembly::open_run_settings`, `Assembly::run_command`, `Assembly::breakpoint_command` |
 | `assembly_selection.rs` | 모듈 `selection`. DUT 프로필·벤치 파일·대상의 고름(사람의 결정): 상태 표시줄 세 단추의 글과 고를 수 없는 이유(`choice_reason`: 실행 중, 벤치 상태를 모름, 벤치 응답을 기다림), 고르기 찾기와 대상 물음, 안전 확인되지 않은 배선을 바꿀 때의 확인(`hbstudio.leave-wiring`), 물음의 답 | `WiringChange`, `choice_reason`, `Assembly::refresh_choices`, `Assembly::change_wiring`, `Assembly::selection_answer` |
 | `assembly_stage5.rs` | 모듈 `stage5`. 5단계의 명령과 패널: 팩 관리자·모니터의 패널 id와 그 열기 명령, 결과의 줄 단위 CSV 내보내기(`hbstudio.results.export_lines`), 디버그 키(`hbs_shell::DEBUG_COMMANDS`)가 무엇을 걷는지(실행, 결과의 기록 걷기, 실행 패널의 계획 재생, 새 계획 재생) 고르기와 중단점 토글. 계획 재생은 엔진 없이 배경 실행기에서 짓는다. 모니터에 현재 시뮬레이션 실행의 역할과 상태를 주고(FX-SIMMON), 아래 영역에서 보일 때만 그리게 한다. 준비된 레지스트리의 스냅숏을 모니터(`MonitorPanel::set_inputs`)와 실행 패널(`RunPanel::set_registry`)에 같이 준다(`registry_inputs`, 앞의 이름 `monitor_inputs`. 꾸러미 FU-RUN2, main `9b3e1bb`). 팩 변경 확인 물음 | `PACKS`, `MONITOR`, `commands`, `availability`, `Assembly::stage5_command`, `Assembly::open_plan_replay_of`, `Assembly::monitor_run`, `Assembly::registry_inputs` |
@@ -1463,7 +1469,8 @@ flowchart TD
 | `assembly_test_file.rs` | 모듈 `test_file`. 테스트 파일의 명령 셋: `테스트 형식 전환`(원문과 형식 보기 사이의 하위 보기 바꿈), `테스트 파일 가져오기`, `테스트 파일 내보내기`(형식 물음 뒤). 변환과 디스크 쓰기는 창 갱신 밖(배경 실행기)에서 한다 | `SWITCH`, `IMPORT`, `EXPORT`, `Assembly::test_file_command`, `Assembly::file_path`, `Assembly::format_answer` |
 | `assembly_welcome.rs` | 모듈 `welcome`. 환영 쪽의 동작: 폴더 열기, 예제 만들기와 열기(`hbs_workspace::create_welcome_example`, 배경 실행기), 새 프로젝트 마법사(`NewProjectWizard`), 벤치 설정 마법사(`BenchSetupWizard`, 대화 상자 `hbstudio.setup`). 벤치가 연결됐거나 실행 중이면 작업공간을 바꾸지 않는다 | `Assembly::welcome_action`, `Assembly::open_example_project`, `Assembly::new_project_at`, `Assembly::setup_at`, `Assembly::welcome_view` |
 | `assembly_window.rs` | 모듈 `window`. UI 상태 읽기의 답에 주 창을 연다(`Shell::new`. 창은 `app_window::open`을 거쳐 연다). 그때 셸·환영·탐색·개요·명령·상태 항목·실행·결과의 사건을 구독하고 벤치·실행·5단계·대화·조작·선택 기억의 구독을 모은다. 세션 복원, 설정 창(둘째 창, 역시 `app_window::open`)의 열기와 닫기, 설정 바뀜의 모양(테마, 글꼴, 언어)과 설정 항목, 상태 항목의 누름, 프로젝트 폴더마다 마지막 DUT·벤치·대상의 기억(49.10.1) | `Restore`, `Assembly::ui_state_event`, `Assembly::open_main_window`, `Assembly::open_settings_window`, `Assembly::remembered_choice_events` |
-| `commands.rs` | 모듈 `commands`(크레이트 뿌리). 1부의 팔레트 명령 아홉, 앱 메뉴 다섯, 지금 돌 수 없는 이유의 낱말 | `COMMANDS`, `MENU`, `COMMAND_OPEN_FOLDER`, `UNAVAILABLE_NO_FOLDER` |
+| `commands.rs` | 처음 등록하는 팔레트 명령과 사용할 수 없는 이유 | `COMMANDS`, `COMMAND_OPEN_FOLDER`, `UNAVAILABLE_NO_FOLDER` |
+| `assembly_menu.rs`, `assembly_menu_help.rs` | 제목 표시줄의 일곱 메뉴와 명령 연결, 하위 목록, 앱 안의 도움말 | `MENU`, `MenuTarget` |
 | `commands_brk.rs` | 모듈 `brk`(조립 쪽 `commands`의 자식). 중단점 목록의 명령 넷의 id와 제목, 각 명령이 보내는 목록 동작. 처리는 `Assembly::breakpoint_command`다 | `COMMANDS_BRK`, `action_of` |
 | `commands_part2.rs` | 2부의 편집기 명령 넷(완성 보이기, 빠른 수정, 다음·이전 진단) | `COMMANDS_PART2`, `COMMAND_EDITOR_QUICK_FIX` |
 | `commands_part3.rs` | 3부: 보기 셋, 문제 보기, DUT 고르기의 명령과 하위 보기 id, 명령·문제 패널 id | `COMMANDS_STAGE3`, `SUBVIEW_SOURCE`, `PANEL_COMMAND` |
@@ -1528,7 +1535,7 @@ flowchart TD
 
 **한 길.**
 
-1. **등록.** 팔레트의 명령은 모두 셸의 `Registry`에 든다. 조립의 명령 일흔여덟은 `assembly_register.rs`의 `registry`가 `command_titles`(`assembly_commands.rs`)의 차례로 `Command::new`, `.titles`, `.available_when`으로 만들어 `registry.add_command`로 넣는다. 셸 자신의 명령 넷(`SHELL_COMMANDS`)은 셸이 넣는다. 메뉴 다섯(`MENU`, `commands.rs`)은 `registry.add_command_menu`로 들고, 누르면 `Assembly::run_menu`가 `Shell::run_command`로 그 명령을 돈다.
+1. **등록.** `assembly_register.rs`가 조립의 명령 ID, 두 언어의 제목과 가용성을 셸의 `Registry`에 등록한다. `assembly_menu.rs`의 `MENU`는 그 ID로 일곱 메뉴에 행을 배치한다. 항목을 고르면 팔레트와 같은 `Shell::run_command`를 거친다. 최근 폴더와 결과 내보내기의 하위 목록은 해당 메뉴에서 만든다.
 2. **가용성.** 조립의 모든 명령은 `assembly_register.rs`의 `availability` 한 함수가 판단한다. 갈래 함수는 `wave2_availability`, `list_availability`, `new_project_availability`, `folder_availability`(같은 파일)와 `assembly_stage5.rs`의 `availability`다. AI 조작도 이 함수를 부른다(`Assembly::command_availability`, `assembly_operate.rs`).
 3. **실행.** 조립의 명령은 모두 `Assembly::run_command_id`(`assembly_commands.rs`)로 들어와 이 차례로 갈래를 찾는다: `test_file_command`(`assembly_test_file.rs`), `wave2_command`(`assembly_commands.rs`), `breakpoint_command`(`assembly_run.rs`), `project_check_command`(`assembly_problems.rs`), 구조 편집(`open_author`, `assembly_author.rs`), 대화와 검토(`show_assist`, `assembly_assist.rs`), `stage5_command`(`assembly_stage5.rs`), 그리고 남은 `match`.
 4. **키.** 셸의 `KEYMAP`과 `install_debug_keymap`의 키는 `shell.rs`의 `on_action`이 받는다. 셸 자신의 일을 하거나, `command_key`로 셸이 정한 id의 명령을 돌리거나, `bound_key`로 등록한 쪽이 그 키에 묶은 명령(`Command::bound_to`, 조립은 `shell_key`)을 돌린다(아래 「키맵」). 편집기 명령의 키는 편집기 위젯의 표(`EDITOR_KEYMAP`, `LANGUAGE_KEYMAP`, `crates/hbs_ui/src/editor/`)이고, 팔레트의 행은 그 키를 보이기만 한다(`assembly_register.rs`의 `editor_key`).

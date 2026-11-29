@@ -16,7 +16,7 @@ T054에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작
 | `UiLanguage`, `UiPhrase`, `ui_format!` | 창의 표시 언어(`English`, `Korean`)와 그 함수 `label`, `select`, `labels`, 두 언어의 고정 문구, 언어로 형식 문자열을 고르는 매크로(「7단계 · 두 언어의 고정 문구와 그린 글 (S7-LANG2)」) |
 | `ThemeMode`, `Theme`, `Token`, `OptionalToken` | system/light/dark, One 한 쌍, 빠짐없는 색 값과 없는 값의 구분 |
 | `FontSize`, `UiMetrics`, `FONT_FAMILY` | 범위가 검증된 크기와 rem 치수·글꼴 |
-| `Icon` | 원본 SVG 20개. 색은 `Token`을 받아 칠함 |
+| `Icon` | 원본 SVG 28개. 색은 `Token`을 받아 칠함 |
 | `Button` | 문구 버튼, 아이콘 버튼, 선택·비활성, 포인터·키보드 콜백 |
 | `Toggle`, `toggle_selector` | 켜짐·꺼짐 두 상태의 토글과 그 이름, 비활성, 포인터·키보드 콜백. 꾸러미 AIC-TGL(문서 끝의 「꾸러미 AIC-TGL: 토글」). 트리의 행도 같은 스위치를 그린다(46.18) |
 | `StatusLabel`, `StatusTone` | 공백 아닌 문구와 아이콘을 필수로 받는 상태 표시 |
@@ -65,19 +65,20 @@ focus_scope("root", &root_focus, style)
 ## 치수와 글자
 
 `FontSize::new(i32)`는 12~24 정수만 받고 그 밖은 요청값을 담은 `FontSizeError`다.
-필드는 비공개이며 보정하지 않는다. 기본은 `UI_DEFAULT=16`, `CONTENT_DEFAULT=15`다.
-`UiMetrics`도 비공개 필드만 가지며 두 `FontSize`로 만든다. 1rem은 UI 글꼴 px다.
+필드는 비공개이며 보정하지 않는다. 기본은 `UI_DEFAULT=14`, `CONTENT_DEFAULT=15`다.
+`UiMetrics`도 비공개 필드만 가지며 두 `FontSize`로 만든다. 1rem은 UI 글꼴 px다. `title_size`는 1rem, `ui_font_size`(본문)는 0.875rem, `secondary_size`는 0.78rem이다. 내용 글꼴 크기는 별도로 고른다.
 
-| 치수 | rem 또는 DIP | 기본 16px |
+| 치수 | rem 또는 DIP | 기본 14px |
 |---|---:|---:|
-| 버튼·탭·목록 행 높이 | 2rem | 32 DIP |
-| 아이콘 | 1rem | 16 DIP |
-| 좌우 여백 | 0.5rem | 8 DIP |
-| 간격 | 0.25rem | 4 DIP |
-| 분할 표적 폭·키보드 한 걸음 | 0.5rem | 8 DIP |
-| 탭의 최대 폭 | 10rem | 160 DIP |
-| 메뉴 폭 | 16rem | 256 DIP |
-| 툴팁 최대 폭 | 24rem | 384 DIP |
+| 버튼·탭·목록 행 높이 | 2rem | 28 DIP |
+| 트리 행 높이 | 1.6rem(올림) | 23 DIP |
+| 아이콘 | 1rem | 14 DIP |
+| 좌우 여백 | 0.5rem | 7 DIP |
+| 간격 | 0.25rem | 3.5 DIP |
+| 분할 표적 폭·키보드 한 걸음 | 0.5rem | 7 DIP |
+| 탭의 최대 폭 | 10rem | 140 DIP |
+| 메뉴 폭 | 16rem | 224 DIP |
+| 툴팁 최대 폭 | 24rem | 336 DIP |
 | 테두리·분할선 | **1 DIP 고정** | 1 DIP |
 
 이 치수는 T009의 결과와 이번 설계에서 정한 값이다. 다른 앱의 실제 치수라고
@@ -88,8 +89,7 @@ TGL-SOFT: 조금 둥근 토글 스위치」). 내용 글꼴은 목록의 내용�
 내용 줄의 줄 높이는 내용 글꼴 px로 명시한다. UI12/내용24에서도 고정 행 24 DIP에
 줄 상자가 들어간다. 실제 글리프의 모양과 가독성은 사용자 확인이 필요하다.
 
-글꼴 상수는 `metrics::FONT_FAMILY = "Malgun Gothic"` 한 곳이다.
-**글꼴을 정하기 전의 임시 값**이며 글꼴을 번들하지 않는다. OS의 글꼴 대체 선택을 보장하지 않는다.
+`metrics::FONT_FAMILY`는 IBM Plex Sans KR이고, `metrics::CODE_FONT_FAMILY`는 D2Coding이다. `install_fonts`가 앱에 등록하는 세 파일과 배포판·라이선스는 [키트 고지](../../crates/hbs_ui/NOTICE.md)에 있다.
 
 ## 토큰 목록과 요소 대응
 
@@ -129,6 +129,8 @@ TGL-SOFT: 조금 둥근 토글 스위치」). 내용 글꼴은 목록의 내용�
 투명 테두리는 처음부터 존재해 포커스 전환에 크기가 흔들리지 않는다.
 `StatusLabel::new`는 `Icon`과 공백 아닌 문구를 함께 받아야 성공한다. 같은 색을 쓰는
 상태라도 두 신호를 유지해야 한다. `StatusTone`은 Error/Warning/Success/Info/Hint다.
+짧은 상태는 단추 높이 한 줄이다. 긴 문구는 아이콘 다음의 남은 폭에 맞춰 다음 줄로 이어지고,
+공백 없는 긴 값도 폭 안에서 감긴다. 아이콘은 첫 줄의 크기와 자리를 지키며 문구 전체가 라벨 높이를 정한다.
 
 ## 아이콘 출처
 
@@ -136,7 +138,7 @@ upstream Lucide **0.577.0**, ISC와 Feather 유래 MIT다. 원본 SVG 바이트�
 `crates/hbs_ui/assets/lucide/`에 있다. 파일 목록은 `menu`, `minus`, `square`, `x`,
 `panel-left`, `panel-right`, `panel-bottom`, `circle-alert`, `triangle-alert`,
 `circle-check`, `info`, `chevron-left`, `chevron-right`, `folder`, `folder-open`,
-`file`, `search`, `refresh-cw`, `link`, `chevron-down`의 `.svg` 20개다.
+`file`, `search`, `refresh-cw`, `link`, `chevron-down`에 패널과 더 보기의 `list-tree`, `circuit-board`, `terminal`, `play`, `list-checks`, `activity`, `message-square`, `ellipsis`를 더한 `.svg` 28개다.
 `Icon::draw(theme, token, metrics)`는 SVG를 수정하지 않고 토큰으로 칠한다.
 원출처 URL·SHA-256·고지 전문 위치는 `crates/hbs_ui/NOTICE.md`에 있다.
 
@@ -2125,11 +2127,10 @@ impl TabBar {
   공백뿐인 이름이 있으면 묶음 전체를 거절한다(`EmptyLabel`). 선택과 포커스는 `set_tabs`의 규칙을
   따른다. 탭에는 자리가 둘 있고 언제나 잡혀 있다. 그래서 표시가 나타나고 사라져도 탭의 폭이 바뀌지
   않는다.
-  - 제목의 왼쪽: 저장 안 된 표시. 키트가 `icon` 토큰으로 그리는 채운 동그라미이고 아이콘 파일이
-    아니다(`Icon::ALL`은 20개 그대로다). 항목이 저장 안 됨인 동안 언제나 보인다. 선택되어 있어도,
-    포인터가 탭 위에 있어도 보인다.
+  - 저장 안 된 점은 일반 고정폭 탭에서 제목 앞에, 셸의 가운데 `TabBar::document_strip`에서 제목 뒤와 닫기 표시 사이에 놓는다.
+    키트가 `icon` 토큰으로 그리는 채운 동그라미다. 저장 안 된 항목은 선택이나 포인터 위치에 관계없이 점을 보인다.
   - 제목의 오른쪽: 닫기 표시(참고서 §9.2 `tabs.close_position` `right`). 닫을 수 있는 탭 위에 포인터가
-    있을 때 보인다(참고서 §9.2 `tabs.show_close_button` `hover`). 누르면 `TabCloseRequested { index }`를
+    있을 때 보인다(참고서 §9.2). 셸의 가운데 띠에서는 활성 문서 탭에도 보인다. 누르면 `TabCloseRequested { index }`를
     보내고 선택하지 않는다. 막대는 스스로 아무것도 지우지 않는다.
 - **툴팁은 탭마다 하나다.** 첫 줄은 `TabItem::tooltip`이고, 없으면 이름 전체다. 저장 안 된 항목에는
   `저장 안 됨` 줄이 더 붙는다. 포인터가 닫기 표시 위에 있으면 툴팁은 `닫기`다. 그런 탭의 이름은 자기
@@ -3171,8 +3172,12 @@ pub fn toggle_selector(on: bool, label: &str) -> String;   // "toggle:on:{label}
 | 주 동작 | 마지막 확정 동작 하나에 `.kind(ButtonKind::Primary)`를 쓴다. |
 | 나뉜 고르기 | `style.segment_group().children(buttons)`. 각 단추에 `.kind(ButtonKind::Segment).selected(is_current)`와 원래의 포커스·동작을 준다. |
 | 떠 있는 면 | `style.floating(div())`. 메뉴, 펼친 목록, 툴팁, 모달은 현재 입체감과 테마의 테두리·그림자를 쓴다. |
-| 정보 구역 | `style.section(heading).child(style.section_row(label, value))`. 값에는 텍스트나 조작 부품을 넣는다. 원문은 `style.code_box(text)`에 넣는다. |
-| 글자 세 단계 | `style.metrics.title_size()`, `.body_size()`, `.secondary_size()`는 px 값이다. 구역 머리와 본문은 같은 크기이고 머리는 SemiBold다. |
+| 정보 구역 | `style.section(heading).child(style.section_row(label, value))`. 머리와 행 사이는 한 줄로 나눈다. 각 값 행의 위쪽에 선이 있고 마지막 행 아래는 구역 바깥선 하나다. 값에는 텍스트나 조작 부품을 넣는다. 원문은 `style.code_box(text)`에 넣는다. |
+| 글자 세 단계 | `style.metrics.title_size()`, `.body_size()`, `.secondary_size()`는 각각 UI 기준 크기의 1배, 0.875배, 0.78배에 해당하는 px 값이다. 구역 머리와 본문은 같은 크기이고 머리는 SemiBold다. |
 | 줄임 | 줄 폭이 제한된 이름은 `TruncatedLabel::new(id, full_text, appearance)`를 쓴다. 줄인 이름에도 전체 글이 툴팁으로 남는다. |
+| 동작 행 | `hbs_ui::action_row`는 행의 키보드 실행, 포인터 강조, 포커스 테두리와 툴팁을 처리한다. 환영 쪽의 시작·최근 폴더 행이 사용한다. |
+| 가운데 탭 띠 | `TabBar::document_strip`은 제목과 문서 표시에 맞춰 폭을 정한다. 활성 문서와 포인터 아래의 문서는 닫기 표시를 보이고 저장 안 된 점은 유지한다. 기본 `TabBar`는 고정폭 규칙을 쓴다. |
 
-앱과 키트 견본 창은 시작할 때 `install_fonts(cx)`로 IBM Plex Sans KR Regular·SemiBold와 D2Coding Regular를 등록한다. 편집기의 글리프 측정과 그리기는 같은 D2Coding을 쓴다.
+앱과 키트 견본 창은 시작할 때 `install_fonts(cx)`로 IBM Plex Sans KR Regular·SemiBold와 D2Coding Regular를 등록한다. 편집기의 글리프 측정과 그리기는 같은 D2Coding을 쓴다. 등록에 실패하면 `FontInstallError::message_in(language)`가 고른 언어로 실패를 설명하고 네이티브 글꼴 시스템이 준 진단을 덧붙인다.
+
+`Table::with_focus`는 뷰가 소유한 포커스 핸들로 표를 만든다. 비동기 변환 뒤 줄 목록을 표로 바꾸는 경우에도 같은 핸들로 셸의 메뉴·팔레트와 표의 행 키를 이어 받을 수 있다.
