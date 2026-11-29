@@ -72,7 +72,7 @@ fn a_finding_of_a_listed_profile_names_it_on_its_row(cx: &mut TestAppContext) {
         .painted
         .iter()
         .filter_map(|row| row.label.as_deref().map(str::to_owned))
-        .filter(|label| label.contains(" · unresolved · 20:"))
+        .filter(|label| label.starts_with("20:"))
         .collect();
     assert_eq!(rows.len(), 2, "{rows:?}");
     assert_eq!(

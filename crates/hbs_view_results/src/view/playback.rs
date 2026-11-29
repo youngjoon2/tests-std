@@ -319,7 +319,18 @@ impl ResultsView {
                 Icon::GoToEnd,
             ])
             .map(|((action, id, label), icon)| {
-                self.action_button(action, id, label, cx).icon_only(icon)
+                let shortcut = match action {
+                    RecordAction::Continue => Some("F5"),
+                    RecordAction::StepOver => Some("F10"),
+                    RecordAction::StepIn => Some("F11"),
+                    RecordAction::StepOut => Some("Shift+F11"),
+                    _ => None,
+                };
+                let title =
+                    shortcut.map_or_else(|| label.to_owned(), |key| format!("{label} ({key})"));
+                self.action_button(action, id, label, cx)
+                    .icon_only(icon)
+                    .tooltip_label(title)
             })
             .collect()
     }

@@ -67,6 +67,7 @@ pub struct MonitorPanel {
     /// session (FX-SIMMON fix F2).
     kept: Option<RunFacts>,
     head: Option<MonitorHead>,
+    docked_header: bool,
 }
 impl MonitorPanel {
     pub fn new(look: Entity<UiAppearance>, tab: isize, cx: &mut Context<Self>) -> Self {
@@ -169,6 +170,7 @@ impl MonitorPanel {
             run: None,
             kept: None,
             head: None,
+            docked_header: false,
         }
     }
     /// What the composition knows of the simulation run it last started (FX-SIMMON): the
@@ -438,10 +440,28 @@ impl Focusable for MonitorPanel {
         self.list.focus_handle(cx)
     }
 }
-impl Render for MonitorPanel {
+struct MonitorHeader {
+    panel: Entity<MonitorPanel>,
+    _changed: gpui::Subscription,
+}
+impl Render for MonitorHeader {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The head is a status: icon and words (ux.md 3).
-        let head = self.head.as_ref().and_then(|head| {
+        div().children(self.panel.read(cx).head_element())
+    }
+}
+impl MonitorPanel {
+    pub fn header_tools(&mut self, cx: &mut Context<Self>) -> gpui::AnyView {
+        self.docked_header = true;
+        let panel = cx.entity();
+        cx.notify();
+        cx.new(|cx| MonitorHeader {
+            _changed: cx.observe(&panel, |_, _, cx| cx.notify()),
+            panel,
+        })
+        .into()
+    }
+    fn head_element(&self) -> Option<gpui::AnyElement> {
+        self.head.as_ref().and_then(|head| {
             let (icon, tone) = match head.severity {
                 Severity::Info => (hbs_ui::icons::Icon::Info, hbs_ui::StatusTone::Info),
                 Severity::Success => (hbs_ui::icons::Icon::Success, hbs_ui::StatusTone::Success),
@@ -451,7 +471,13 @@ impl Render for MonitorPanel {
             hbs_ui::StatusLabel::new(head.text.clone(), icon, tone, self.look.clone())
                 .ok()
                 .map(IntoElement::into_any_element)
-        });
+        })
+    }
+}
+impl Render for MonitorPanel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The head is a status: icon and words (ux.md 3).
+        let head = (!self.docked_header).then(|| self.head_element()).flatten();
         let style = self.look.read(cx).snapshot();
         let lang = style.language;
         let selected = self

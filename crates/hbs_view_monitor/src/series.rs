@@ -330,6 +330,16 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
     out
 }
 
+/// Largest exact displayed unit, keeping the full nanoseconds in the row's details.
+fn duration(n: u64) -> String {
+    for (scale, unit) in [(1_000_000_000, "s"), (1_000_000, "ms"), (1_000, "µs")] {
+        if n >= scale && n.is_multiple_of(scale) {
+            return format!("{} {unit}", n / scale);
+        }
+    }
+    format!("{n} ns")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -560,14 +570,4 @@ mod tests {
             );
         }
     }
-}
-
-/// Largest exact displayed unit, keeping the full nanoseconds in the row's details.
-fn duration(n: u64) -> String {
-    for (scale, unit) in [(1_000_000_000, "s"), (1_000_000, "ms"), (1_000, "µs")] {
-        if n >= scale && n.is_multiple_of(scale) {
-            return format!("{} {unit}", n / scale);
-        }
-    }
-    format!("{n} ns")
 }

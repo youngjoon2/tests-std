@@ -751,7 +751,12 @@ impl MonitorPanel {
             .simulation
             .then(|| f.request.as_ref().err().cloned())
             .flatten();
-        let mut toolbar = div().flex().flex_wrap();
+        let style = self.look.read(cx).snapshot();
+        let mut toolbar = div()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap(gpui::px(style.metrics.space()));
         for (i, (key, title, kind)) in [
             ("monitor-read", lang.label("Read", "읽기"), ManualKind::Read),
             (
@@ -840,6 +845,8 @@ impl MonitorPanel {
             }),
         );
         let mut fields = div()
+            .items_center()
+            .gap(gpui::px(style.metrics.space()))
             .flex()
             .flex_wrap()
             .child(f.role.element(lang))
@@ -851,28 +858,41 @@ impl MonitorPanel {
             .flex()
             .flex_col()
             // The bench state is a status: icon and words (ux.md 3, FR-UXB-10).
-            .children(f.bench_status.clone().and_then(|text| {
-                let (icon, tone) = match f.bench_severity {
-                    hbs_station::Severity::Info => {
-                        (hbs_ui::icons::Icon::Info, hbs_ui::StatusTone::Info)
-                    }
-                    hbs_station::Severity::Success => {
-                        (hbs_ui::icons::Icon::Success, hbs_ui::StatusTone::Success)
-                    }
-                    hbs_station::Severity::Warning => {
-                        (hbs_ui::icons::Icon::Warning, hbs_ui::StatusTone::Warning)
-                    }
-                    hbs_station::Severity::Error => {
-                        (hbs_ui::icons::Icon::Error, hbs_ui::StatusTone::Error)
-                    }
-                };
-                hbs_ui::StatusLabel::new(text, icon, tone, self.look.clone())
-                    .ok()
-                    .map(IntoElement::into_any_element)
-            }))
+            .children(
+                f.bench_status
+                    .clone()
+                    .filter(|_| !f.simulation)
+                    .and_then(|text| {
+                        let (icon, tone) = match f.bench_severity {
+                            hbs_station::Severity::Info => {
+                                (hbs_ui::icons::Icon::Info, hbs_ui::StatusTone::Info)
+                            }
+                            hbs_station::Severity::Success => {
+                                (hbs_ui::icons::Icon::Success, hbs_ui::StatusTone::Success)
+                            }
+                            hbs_station::Severity::Warning => {
+                                (hbs_ui::icons::Icon::Warning, hbs_ui::StatusTone::Warning)
+                            }
+                            hbs_station::Severity::Error => {
+                                (hbs_ui::icons::Icon::Error, hbs_ui::StatusTone::Error)
+                            }
+                        };
+                        hbs_ui::StatusLabel::new(text, icon, tone, self.look.clone())
+                            .ok()
+                            .map(IntoElement::into_any_element)
+                    }),
+            )
             .children(f.scope_status.clone())
-            .child(toolbar)
-            .child(fields)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_wrap()
+                    .gap(gpui::px(style.metrics.space()))
+                    .child(hbs_ui::painted_text(lang.label("Manual", "수동 조작")))
+                    .child(fields)
+                    .child(toolbar),
+            )
             .children(f.summary.clone().map(hbs_ui::painted_text))
             .children(f.request.as_ref().err().cloned().map(hbs_ui::painted_text))
             .children(f.last.clone());

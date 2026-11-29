@@ -172,8 +172,9 @@ struct OutlineSource {
 impl OutlineSource {
     fn new(revision: Revision, rows: Arc<[OutlineRow]>, lang: hbs_ui::UiLanguage) -> OutlineSource {
         let prefix = format!("{revision:?}/");
-        let ids = (0..rows.len())
-            .map(|index| SharedString::from(format!("{prefix}{index}")))
+        let ids = rows
+            .iter()
+            .map(|row| SharedString::from(format!("{prefix}{}", row.entry)))
             .collect();
         // The nearest earlier row one level less deep: the rows that may still hold the next
         // one, deepest last.
@@ -249,7 +250,8 @@ impl TreeSource for OutlineSource {
     }
 
     fn position(&self, id: &str) -> Option<usize> {
-        let index: usize = id.strip_prefix(&*self.prefix)?.parse().ok()?;
+        let entry: usize = id.strip_prefix(&*self.prefix)?.parse().ok()?;
+        let index = self.rows.binary_search_by_key(&entry, |r| r.entry).ok()?;
         (self.ids.get(index)?.as_ref() == id).then_some(index)
     }
 
@@ -701,21 +703,15 @@ impl OutlineView {
         let caret_row = match (&self.selection, &self.shown) {
             _ if self.state != OutlineState::Rows => None,
             _ if caret == CaretRow::Keep => self.caret_row,
-            (Some(selection), Some(shown)) => caret_entry(selection, &shown.analysis, &shown.lines),
+            (Some(selection), Some(shown)) => caret_entry(selection, &shown.analysis, &shown.lines)
+                .and_then(|entry| {
+                    shown
+                        .source
+                        .rows
+                        .partition_point(|row| row.entry <= entry)
+                        .checked_sub(1)
+                }),
             _ => None,
-        };
-        let caret_row = caret_row.and_then(|entry| {
-            self.shown
-                .as_ref()?
-                .source
-                .rows
-                .partition_point(|r| r.entry <= entry)
-                .checked_sub(1)
-        });
-        let caret_row = if caret == CaretRow::Keep {
-            self.caret_row
-        } else {
-            caret_row
         };
         let changed = caret_row != self.caret_row;
         self.caret_row = caret_row;

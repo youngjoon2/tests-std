@@ -47,7 +47,7 @@ fn labels(h: &mut Harness<ProblemsView>) -> Vec<(Option<String>, Option<String>)
 #[gpui::test]
 fn the_bench_layer_names_its_profile_and_saved_bytes_are_said(cx: &mut TestAppContext) {
     let mut h = open_with_profile(cx);
-    let (boot, profile_id) = (h.ids[0], h.ids[1]);
+    let profile_id = h.ids[1];
     let profile: Arc<Path> = h.update(|v, _, cx| {
         let snapshot = v.services().documents().read(cx).snapshot(profile_id);
         match snapshot {
@@ -66,7 +66,7 @@ fn the_bench_layer_names_its_profile_and_saved_bytes_are_said(cx: &mut TestAppCo
     assert!(
         shown.iter().any(|(label, _)| label
             .as_deref()
-            .is_some_and(|l| l.starts_with("DUT 프로필과 벤치 · ecu_a.dut.toml: "))),
+            .is_some_and(|l| l == "DUT 프로필과 벤치 · ecu_a.dut.toml · 0")),
         "{shown:?}"
     );
     // An unsaved edit of the profile: the test's findings are of its saved bytes.

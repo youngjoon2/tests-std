@@ -229,10 +229,15 @@ fn the_project_section_shows_the_report_apart_from_the_open_documents(cx: &mut T
     let back = frame(&mut h);
     assert_eq!(back.scope, ProblemsScope::OpenDocuments);
     assert!(
-        back.painted.iter().any(|r| r
-            .label
-            .as_deref()
-            .is_some_and(|l| l.contains("window-not-attached"))),
+        back.files
+            .as_ref()
+            .is_some_and(|files| files
+                .iter()
+                .flat_map(|f| f.rows.iter())
+                .any(|finding| finding.kind.as_ref() == "window-not-attached"
+                    && back.painted.iter().any(|r| r.label.as_deref()
+                        == Some(format!("{}:{}", finding.line, finding.column).as_str())
+                        && r.detail.as_deref() == Some(finding.message.as_ref())))),
         "{:?}",
         back.painted
     );

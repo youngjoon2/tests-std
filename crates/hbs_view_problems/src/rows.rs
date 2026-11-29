@@ -467,32 +467,65 @@ impl TreeSource for Rows {
                 ),
                 Icon::File,
             ),
-            1..=3 => (
-                layer_text(
-                    self.lang,
-                    LAYERS[offset - 1].0,
-                    &file.layers[offset - 1],
-                    file.profile.as_deref(),
-                ),
-                None,
-                layer_icon(&file.layers[offset - 1]),
-            ),
+            1..=3 => {
+                let record = &file.layers[offset - 1];
+                let label = match record {
+                    LayerRecord::Counts {
+                        by_severity,
+                        freshness,
+                    } => {
+                        let name = layer_name(offset - 1, self.lang);
+                        let profile = file
+                            .profile
+                            .as_deref()
+                            .filter(|_| offset == 3)
+                            .and_then(|p| p.file_name())
+                            .map(|n| format!(" · {}", n.to_string_lossy()))
+                            .unwrap_or_default();
+                        let total: usize = by_severity.iter().map(|(_, n)| n).sum();
+                        let stale = if *freshness == Freshness::Stale {
+                            self.lang.label(" · Stale", " · 낡음")
+                        } else {
+                            ""
+                        };
+                        format!("{name}{profile} · {total}{stale}")
+                    }
+                    _ => layer_text(
+                        self.lang,
+                        LAYERS[offset - 1].0,
+                        record,
+                        file.profile.as_deref(),
+                    ),
+                };
+                (label, None, layer_icon(record))
+            }
             _ => {
                 let r = &file.rows[offset - 4];
-                let (label, detail, icon) = finding_row(
-                    self.lang,
-                    &FindingRow {
-                        severity: r.severity,
-                        layer: r.layer,
-                        kind: &r.kind,
-                        line: r.line,
-                        column: r.column,
-                        profile: r.profile.as_deref(),
-                        message: &r.message,
-                        freshness: r.freshness,
-                    },
-                )?;
-                (label, Some(detail), icon)
+                let icon = SEVERITIES
+                    .iter()
+                    .find(|(severity, _, _)| *severity == r.severity)?
+                    .2;
+                let stale = if r.freshness == Freshness::Stale {
+                    self.lang.label(" · Stale", " · 낡음")
+                } else {
+                    ""
+                };
+                (
+                    r.profile.as_ref().map_or_else(
+                        || format!("{}:{}", r.line, r.column),
+                        |p| {
+                            hbs_ui::ui_format!(
+                                self.lang,
+                                "{}:{} · DUT profile {p}",
+                                "{}:{} · DUT 프로필 {p}",
+                                r.line,
+                                r.column
+                            )
+                        },
+                    ),
+                    Some(format!("{}{stale}", r.message).into()),
+                    icon,
+                )
             }
         };
         Some(TreeRow {
