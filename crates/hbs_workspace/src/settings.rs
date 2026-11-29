@@ -1,12 +1,12 @@
 //! The app settings: the eleven of `quality-rules.md` 2, read from one TOML file (contract 27
-//! row a; S2-CG plan 4.2 "settings", 4.3 items 29 to 33, OD-16) and written one key at a time
+//! row a; S2-CG plan 4.2 "settings", 4.3 items 29 to 33, OD-16) and written with range patches
 //! (row a2; 4.3 item 34, `hbs_workspace.md` 27.20; package S2-G3b). Setting 11, the approval
 //! of AI operations, is contract 59's (ADR 0045; package AIC-S).
 //!
 //! The service reads the file on the background executor when it is made and on `reload`
 //! (`hbs_workspace.md` 27.7), with the stage-1 TOML tree of `hbs_files`, and asks the disk once
 //! per read about each path a path setting holds. A file it cannot parse is broken, with the
-//! excerpt of contract 23 (27.21). A write changes the bytes of one key with a range patch of
+//! excerpt of contract 23 (27.21). A write patches the selected key (both font keys for zoom) using
 //! contract 23 after comparing the file with the bytes it knows, makes the roaming `hbstudio`
 //! folder when it is not there, and writes with the temporary-file and replace steps of a
 //! document save. Reads and writes run one at a time in call order.
@@ -212,6 +212,14 @@ pub enum SettingState {
     Unknown,
 }
 
+/// One View menu zoom command. Both configured font sizes form one disk transaction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FontZoom {
+    In,
+    Out,
+    Reset,
+}
+
 /// Why a write of a setting did not store it (the writes are row a2, `hbs_workspace.md` 27.20).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -242,6 +250,12 @@ pub enum SettingsError {
     Invalid(SettingFault),
     /// The value is of another setting's kind (a mode for a font size, a size for a path).
     WrongKind,
+    /// A reload queued ahead of zoom may change both font sizes.
+    ZoomReadPending,
+    ReadOnly,
+    InvalidAppearance,
+    WriteFailed,
+    ChangedOnDisk,
 }
 
 /// A settings write whose file operations failed, in full (ER-4; contract change of package
@@ -470,6 +484,8 @@ pub struct Settings {
     queue: VecDeque<Job>,
     /// A read or a write runs.
     running: bool,
+    reading: bool,
+    read_only: bool,
     /// The token of the newest question about each key's path: an answer with another token
     /// is not placed (G-10).
     asked: [u64; SETTING_KEYS.len()],
@@ -494,7 +510,7 @@ enum Known {
 /// One read or one write of the file, waiting for its turn.
 enum Job {
     Read,
-    Write { key: SettingKey, change: Change },
+    Write(Vec<(SettingKey, Change)>),
 }
 
 /// What a write does to its key.
@@ -550,6 +566,8 @@ impl Settings {
             known: Known::Unusable,
             queue: VecDeque::new(),
             running: false,
+            reading: false,
+            read_only: false,
             asked: [0; SETTING_KEYS.len()],
             next_token: 1,
             write_failures: SETTING_KEYS.map(|_| None),
@@ -595,7 +613,7 @@ impl Settings {
         refuse_kind(key, &value)?;
         refuse_value(&value)?;
         self.refuse_file()?;
-        self.accept(key, Change::Set(value), cx);
+        self.accept(vec![(key, Change::Set(value))], cx);
         Ok(())
     }
 
@@ -604,8 +622,79 @@ impl Settings {
     /// is not written. Refused at once as `set` is for the file.
     pub fn reset(&mut self, key: SettingKey, cx: &mut Context<Self>) -> Result<(), SettingsError> {
         self.refuse_file()?;
-        self.accept(key, Change::Reset, cx);
+        self.accept(vec![(key, Change::Reset)], cx);
         Ok(())
+    }
+
+    /// Availability uses the same snapshot as the command. The write still compares the
+    /// actual file on the worker before replacing it.
+    pub fn zoom_available(&self, change: FontZoom) -> Result<(), SettingsError> {
+        self.zoom_changes(change).map(|_| ())
+    }
+
+    pub fn zoom(&mut self, change: FontZoom, cx: &mut Context<Self>) -> Result<(), SettingsError> {
+        let changes = self.zoom_changes(change)?;
+        self.accept(Vec::from(changes), cx);
+        Ok(())
+    }
+
+    fn zoom_changes(&self, change: FontZoom) -> Result<[(SettingKey, Change); 2], SettingsError> {
+        use SettingKey::{ButtonDepth, ContentFontSize, Language, ThemeMode, UiFontSize};
+        self.refuse_file()?;
+        if self.reading || self.queue.iter().any(|job| matches!(job, Job::Read)) {
+            return Err(SettingsError::ZoomReadPending);
+        }
+        if self.snapshot.changed_on_disk {
+            return Err(SettingsError::ChangedOnDisk);
+        }
+        if self.read_only {
+            return Err(SettingsError::ReadOnly);
+        }
+        if self
+            .snapshot
+            .stored
+            .iter()
+            .any(|s| matches!(s, Stored::No(_)))
+        {
+            return Err(SettingsError::WriteFailed);
+        }
+        if [
+            UiFontSize,
+            ContentFontSize,
+            ThemeMode,
+            Language,
+            ButtonDepth,
+        ]
+        .iter()
+        .any(|key| {
+            matches!(
+                self.snapshot.values[key.index()],
+                SettingState::Invalid { .. }
+            )
+        }) {
+            return Err(SettingsError::InvalidAppearance);
+        }
+        let adjust = |key: SettingKey, default| {
+            if change == FontZoom::Reset {
+                return Ok((key, Change::Reset));
+            }
+            let size = match self.snapshot.values[key.index()] {
+                SettingState::Set(SettingValue::Px(size)) => size,
+                SettingState::Unset => default,
+                _ => return Err(SettingsError::InvalidAppearance),
+            };
+            let value = SettingValue::Px(if change == FontZoom::In {
+                size + 1
+            } else {
+                size - 1
+            });
+            refuse_value(&value)?;
+            Ok((key, Change::Set(value)))
+        };
+        Ok([
+            adjust(UiFontSize, UI_FONT_DEFAULT)?,
+            adjust(ContentFontSize, CONTENT_FONT_DEFAULT)?,
+        ])
     }
 
     /// The failed write of `key` in full (ER-4; `hbs_workspace.md` 27.27): the step that
@@ -632,31 +721,32 @@ impl Settings {
 
     /// Takes a write: the snapshot shows its value with `Writing` at once (one `Changed`), a
     /// path key's path is asked about, and the write waits for its turn (27.20 items 2, 3).
-    fn accept(&mut self, key: SettingKey, change: Change, cx: &mut Context<Self>) {
-        let index = key.index();
+    fn accept(&mut self, changes: Vec<(SettingKey, Change)>, cx: &mut Context<Self>) {
         let mut next = (*self.snapshot).clone();
-        next.values[index] = change.state();
-        next.stored[index] = Stored::Writing;
-        self.write_failures[index] = None;
-        let mut question = None;
-        if key.is_path() {
-            let token = self.new_token();
-            self.asked[index] = token;
-            next.paths[index] = match &change {
-                Change::Set(SettingValue::Path(path)) => {
-                    question = Some((token, Arc::clone(path)));
-                    PathUse::NotChecked
-                }
-                // A path key takes a path only (`refuse_kind`); a reset leaves it empty.
-                Change::Set(_) | Change::Reset => PathUse::Unavailable(PathReason::Empty),
-            };
+        let mut questions = Vec::new();
+        for (key, change) in &changes {
+            let index = key.index();
+            next.values[index] = change.state();
+            next.stored[index] = Stored::Writing;
+            self.write_failures[index] = None;
+            if key.is_path() {
+                let token = self.new_token();
+                self.asked[index] = token;
+                next.paths[index] = match change {
+                    Change::Set(SettingValue::Path(path)) => {
+                        questions.push((token, *key, Arc::clone(path)));
+                        PathUse::NotChecked
+                    }
+                    _ => PathUse::Unavailable(PathReason::Empty),
+                };
+            }
         }
         self.snapshot = Arc::new(next);
         cx.emit(SettingsEvent::Changed(Arc::clone(&self.snapshot)));
-        if let Some((token, path)) = question {
+        for (token, key, path) in questions {
             self.ask(token, vec![(key, path)], cx);
         }
-        self.queue.push_back(Job::Write { key, change });
+        self.queue.push_back(Job::Write(changes));
         self.next(cx);
     }
 
@@ -671,7 +761,7 @@ impl Settings {
         self.running = true;
         match job {
             Job::Read => self.start_read(cx),
-            Job::Write { key, change } => self.start_write(key, change, cx),
+            Job::Write(changes) => self.start_write(changes, cx),
         }
     }
 
@@ -688,6 +778,7 @@ impl Settings {
             return;
         };
         let path = path.clone();
+        self.reading = true;
         // The answers of the questions asked before this read are not placed (G-10): the read
         // asks about what it finds.
         let token = self.new_token();
@@ -707,14 +798,18 @@ impl Settings {
     /// The read asks about the paths it shows, unless another read follows at once.
     fn finish_read(&mut self, read: FileRead, cx: &mut Context<Self>) {
         self.running = false;
+        self.reading = false;
+        self.read_only = read.read_only;
         self.known = read.known;
         self.write_failures = SETTING_KEYS.map(|_| None);
         let mut values = read.values;
         let mut stored = SETTING_KEYS.map(|_| Stored::Yes);
         for job in &self.queue {
-            if let Job::Write { key, change } = job {
-                values[key.index()] = change.state();
-                stored[key.index()] = Stored::Writing;
+            if let Job::Write(changes) = job {
+                for (key, change) in changes {
+                    values[key.index()] = change.state();
+                    stored[key.index()] = Stored::Writing;
+                }
             }
         }
         let token = self.new_token();
@@ -793,8 +888,8 @@ impl Settings {
         cx.emit(SettingsEvent::Changed(Arc::clone(&self.snapshot)));
     }
 
-    /// Starts the write of `key` on the background executor, against the bytes known now.
-    fn start_write(&mut self, key: SettingKey, change: Change, cx: &mut Context<Self>) {
+    /// Starts a transaction on the background executor against the bytes known now.
+    fn start_write(&mut self, changes: Vec<(SettingKey, Change)>, cx: &mut Context<Self>) {
         // `set` and `reset` refuse without folders (`FileNotUsable`).
         let Ok(target) = &self.file else {
             self.running = false;
@@ -803,19 +898,19 @@ impl Settings {
         let target = target.clone();
         // Reserve the name before dispatch, from the shared per-process sequence.
         let prepared = hbs_files::prepare_save(&target);
+        let keys = changes.iter().map(|(key, _)| *key).collect::<Vec<_>>();
         let job = WriteJob {
             target,
             prepared,
             known: self.known.clone(),
             changed_on_disk: self.snapshot.changed_on_disk,
-            key: SETTING_KEYS[key.index()].1,
-            change,
+            changes,
         };
         let writing = cx.background_spawn(async move { write_setting(job) });
         // `update` answers `None` when the service was released before the write ended.
         cx.spawn(async move |this, cx| -> Option<()> {
             let end = writing.await;
-            this.update(cx, |settings, cx| settings.finish_write(key, end, cx))
+            this.update(cx, |settings, cx| settings.finish_write(&keys, end, cx))
                 .ok()
         })
         .detach();
@@ -826,15 +921,10 @@ impl Settings {
     /// `Writing`. A file the compare found changed on disk refuses this write and every write
     /// that waits before the next read, and sets `changed_on_disk`; nothing is written until a
     /// read.
-    fn finish_write(&mut self, key: SettingKey, end: WriteEnd, cx: &mut Context<Self>) {
+    fn finish_write(&mut self, keys: &[SettingKey], end: WriteEnd, cx: &mut Context<Self>) {
         self.running = false;
-        let index = key.index();
         let mut next = (*self.snapshot).clone();
-        self.write_failures[index] = None;
-        let waits = self
-            .queue
-            .iter()
-            .any(|job| matches!(job, Job::Write { key: other, .. } if *other == key));
+        let mut detail = None;
         let stored = match end {
             WriteEnd::Written(bytes) => {
                 self.known = Known::Bytes(bytes);
@@ -845,28 +935,35 @@ impl Settings {
             WriteEnd::Patch(error) => Stored::No(WriteRefusal::Patch(error)),
             WriteEnd::Io(failed) => {
                 let stored = Stored::No(WriteRefusal::Io(failed.failure.clone()));
-                if !waits {
-                    self.write_failures[index] = Some(failed);
-                }
+                detail = Some(failed);
                 stored
             }
             WriteEnd::ChangedOnDisk => {
                 next.changed_on_disk = true;
-                while let Some(Job::Write { key: other, .. }) = self.queue.front() {
-                    let other = other.index();
-                    next.stored[other] = Stored::No(WriteRefusal::ChangedOnDisk);
-                    self.write_failures[other] = None;
-                    self.queue.pop_front();
+                while matches!(self.queue.front(), Some(Job::Write(_))) {
+                    if let Some(Job::Write(changes)) = self.queue.pop_front() {
+                        for (key, _) in changes {
+                            next.stored[key.index()] = Stored::No(WriteRefusal::ChangedOnDisk);
+                            self.write_failures[key.index()] = None;
+                        }
+                    }
                 }
-                // The writes of this key that waited before the next read are refused with it.
-                next.stored[index] = Stored::No(WriteRefusal::ChangedOnDisk);
-                self.snapshot = Arc::new(next);
-                cx.emit(SettingsEvent::Changed(Arc::clone(&self.snapshot)));
-                self.next(cx);
-                return;
+                Stored::No(WriteRefusal::ChangedOnDisk)
             }
         };
-        next.stored[index] = if waits { Stored::Writing } else { stored };
+        for key in keys {
+            let index = key.index();
+            let waits = self.queue.iter().any(|job| {
+                matches!(job, Job::Write(changes)
+                if changes.iter().any(|(other, _)| other == key))
+            });
+            next.stored[index] = if waits {
+                Stored::Writing
+            } else {
+                stored.clone()
+            };
+            self.write_failures[index] = if waits { None } else { detail.clone() };
+        }
         self.snapshot = Arc::new(next);
         cx.emit(SettingsEvent::Changed(Arc::clone(&self.snapshot)));
         self.next(cx);
@@ -918,9 +1015,7 @@ struct WriteJob {
     prepared: Result<hbs_files::SaveTarget, hbs_files::SaveFailure>,
     known: Known,
     changed_on_disk: bool,
-    /// The key in the file.
-    key: &'static str,
-    change: Change,
+    changes: Vec<(SettingKey, Change)>,
 }
 
 /// How a write ended.
@@ -940,7 +1035,7 @@ enum WriteEnd {
     Io(SettingsWriteFailure),
 }
 
-/// The write of one key (27.20 item 4): read the file and compare it with the known bytes,
+/// One settings transaction (27.20 item 4, ADR 0054): read the file and compare it with the known bytes,
 /// make the range patch of contract 23 from those bytes, make the app folder when it is not
 /// there, and write the patched bytes with the temporary-file and replace steps of a document
 /// save.
@@ -968,27 +1063,35 @@ fn write_setting(job: WriteJob) -> WriteEnd {
             });
         }
     };
-    let tree = match parse_toml(&bytes) {
-        Ok(tree) => tree,
-        // The known bytes are those of a read that parsed them, no bytes, or a range patch of
-        // such bytes, whose result parses (`hbs_files.md` 21, ACC-2.3).
-        Err(error) => unreachable!("the settings bytes the service knows are no TOML: {error:?}"),
-    };
-    let patch = match (&job.change, tree.root.get(job.key)) {
-        (Change::Set(value), Some(_)) => patch_set_value(&bytes, &tree, &[job.key], &scalar(value)),
-        (Change::Set(value), None) => patch_insert_key(&bytes, &tree, &[], job.key, &scalar(value)),
-        (Change::Reset, Some(_)) => patch_remove_key(&bytes, &tree, &[job.key]),
-        (Change::Reset, None) => return WriteEnd::Nothing,
-    };
-    let patch = match patch {
-        Ok(patch) => patch,
-        Err(error) => return WriteEnd::Patch(error),
-    };
-    let mut after =
-        Vec::with_capacity(bytes.len() - (patch.range.end - patch.range.start) + patch.text.len());
-    after.extend_from_slice(&bytes[..patch.range.start]);
-    after.extend_from_slice(patch.text.as_bytes());
-    after.extend_from_slice(&bytes[patch.range.end..]);
+    let mut after = bytes;
+    let mut patched = false;
+    for (key, change) in &job.changes {
+        let name = SETTING_KEYS[key.index()].1;
+        let tree = match parse_toml(&after) {
+            Ok(tree) => tree,
+            Err(error) => unreachable!("known or patched settings must parse: {error:?}"),
+        };
+        let patch = match (change, tree.root.get(name)) {
+            (Change::Set(value), Some(_)) => {
+                patch_set_value(&after, &tree, &[name], &scalar(value))
+            }
+            (Change::Set(value), None) => {
+                patch_insert_key(&after, &tree, &[], name, &scalar(value))
+            }
+            (Change::Reset, Some(_)) => patch_remove_key(&after, &tree, &[name]),
+            (Change::Reset, None) => continue,
+        };
+        match patch {
+            Ok(patch) => {
+                after.splice(patch.range.start..patch.range.end, patch.text.bytes());
+                patched = true;
+            }
+            Err(error) => return WriteEnd::Patch(error),
+        }
+    }
+    if !patched {
+        return WriteEnd::Nothing;
+    }
     let baseline = match known {
         Some(bytes) => hbs_files::SaveBaseline::Unchanged {
             bytes,
@@ -1054,6 +1157,7 @@ fn scalar(value: &SettingValue) -> TomlScalar {
 
 /// What one read of the settings file found, with what a later write compares the file with.
 struct FileRead {
+    read_only: bool,
     file: SettingsFile,
     known: Known,
     values: [SettingState; SETTING_KEYS.len()],
@@ -1065,6 +1169,7 @@ impl FileRead {
     /// is written over it.
     fn unusable(file: SettingsFile) -> FileRead {
         FileRead {
+            read_only: false,
             file,
             known: Known::Unusable,
             values: SETTING_KEYS.map(|_| SettingState::Unknown),
@@ -1082,6 +1187,7 @@ fn read_settings(path: &Path) -> FileRead {
         Ok(file) => file,
         Err(error) if error.kind() == ErrorKind::NotFound => {
             return FileRead {
+                read_only: false,
                 file: SettingsFile::Missing,
                 known: Known::NoFile,
                 values: SETTING_KEYS.map(|_| SettingState::Unset),
@@ -1092,10 +1198,11 @@ fn read_settings(path: &Path) -> FileRead {
     };
     let limit = SETTINGS_MAX_BYTES as u64;
     let too_large = |size| FileRead::unusable(SettingsFile::TooLarge { size, limit });
-    let size = match file.metadata() {
-        Ok(metadata) => metadata.len(),
+    let metadata = match file.metadata() {
+        Ok(metadata) => metadata,
         Err(error) => return unreadable(&error),
     };
+    let size = metadata.len();
     if size > limit {
         return too_large(size);
     }
@@ -1111,7 +1218,9 @@ fn read_settings(path: &Path) -> FileRead {
             Err(error) => unreadable(&error),
         };
     }
-    decode(&bytes)
+    let mut read = decode(&bytes);
+    read.read_only = metadata.permissions().readonly();
+    read
 }
 
 /// The values of a settings text (27.7 items 4, 7, 8): broken when it is not UTF-8 or the
@@ -1150,6 +1259,7 @@ fn decode(bytes: &[u8]) -> FileRead {
         }
     }
     FileRead {
+        read_only: false,
         file: SettingsFile::Read,
         known: Known::Bytes(Arc::from(bytes)),
         values,

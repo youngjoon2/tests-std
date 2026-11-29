@@ -8,6 +8,7 @@
 mod cases;
 mod order;
 mod refusals;
+mod zoom;
 
 use std::fs;
 use std::path::{Path, PathBuf};
