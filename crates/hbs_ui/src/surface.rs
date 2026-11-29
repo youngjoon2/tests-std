@@ -284,7 +284,19 @@ impl UiStyle {
             )
     }
 
+    /// A key/value row with the standard 130 DIP label column.
     pub fn section_row(self, label: impl Into<SharedString>, value: impl IntoElement) -> Div {
+        self.section_row_with_label_width(label, value, px(130.))
+    }
+
+    /// Specify the label column in DIP. It shrinks to at most 45% of the available
+    /// content width so the value keeps a place on a narrow panel.
+    pub fn section_row_with_label_width(
+        self,
+        label: impl Into<SharedString>,
+        value: impl IntoElement,
+        label_width: gpui::Pixels,
+    ) -> Div {
         div()
             .flex()
             .items_center()
@@ -297,7 +309,7 @@ impl UiStyle {
             .border_color(self.theme.color(Token::BorderVariant))
             .child(
                 crate::painted_text(label)
-                    .w(px(130.))
+                    .w(label_width.max(px(0.)))
                     .max_w(gpui::relative(0.45))
                     .flex_shrink_0()
                     .text_color(self.theme.color(Token::TextMuted)),
@@ -544,6 +556,54 @@ mod tests {
             row.style().border_widths,
             div().border_t_1().style().border_widths
         );
+    }
+
+    #[gpui::test]
+    fn section_rows_keep_the_requested_label_width_and_room_for_narrow_values(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        struct Rows;
+        impl gpui::Render for Rows {
+            fn render(
+                &mut self,
+                _: &mut gpui::Window,
+                _: &mut gpui::Context<Self>,
+            ) -> impl IntoElement {
+                let style = appearance(Theme::Dark, ButtonDepth::SoftShadow);
+                div()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .child(style.section_row("General", crate::painted_text("General value")))
+                    .child(style.section_row_with_label_width(
+                        "CSV",
+                        crate::painted_text("CSV value"),
+                        px(90.),
+                    ))
+                    .child(style.section_row_with_label_width(
+                        "Slot",
+                        crate::painted_text("Slot value"),
+                        px(64.),
+                    ))
+            }
+        }
+        let (_, cx) = cx.add_window_view(|_, _| Rows);
+        for width in [360., 140.] {
+            cx.simulate_resize(gpui::size(px(width), px(200.)));
+            cx.run_until_parked();
+            for (label, value, desired) in [
+                ("text:General", "text:General value", 130.0_f32),
+                ("text:CSV", "text:CSV value", 90.),
+                ("text:Slot", "text:Slot value", 64.),
+            ] {
+                let label = cx.debug_bounds(label).expect("painted key");
+                let value = cx.debug_bounds(value).expect("painted value");
+                let available = width - 20.; // ten DIP of padding at each edge
+                assert!((label.size.width - px(desired.min(available * 0.45))).abs() <= px(1.));
+                assert_eq!(value.left() - label.right(), px(10.));
+                assert!(value.size.width > px(0.) && value.right() <= px(width - 10.));
+            }
+        }
     }
 
     #[test]

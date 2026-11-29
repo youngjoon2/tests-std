@@ -269,6 +269,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .flex_shrink_0()
+                    .when(cell.kind == Slot::Spacer, |spacer| spacer.flex_1())
                     .when(start_group, |group| {
                         group.child(
                             div()
@@ -375,11 +376,14 @@ impl Shell {
             .border_b_1()
             .border_color(style.theme.color(Token::BorderVariant))
             .child(
-                div()
-                    .flex_shrink_0()
-                    .text_color(style.theme.color(Token::TextMuted))
-                    .text_size(px(style.metrics.secondary_size()))
-                    .child(hbs_ui::painted_text(panel.title.to_uppercase())),
+                div().flex_shrink_0().child(
+                    hbs_ui::TruncatedLabel::new(
+                        "panel-header-title",
+                        panel.title.to_uppercase(),
+                        self.appearance.clone(),
+                    )
+                    .heading(),
+                ),
             )
             .child(
                 div()

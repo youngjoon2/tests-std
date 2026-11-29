@@ -249,6 +249,14 @@ fn the_windows_are_named(cx: &mut TestAppContext) {
     open(&mut h, &scratch, "tests/boot.hbt", NavTarget::Start);
     let folder = root.file_name().unwrap().to_string_lossy().into_owned();
     let mut main = h.main_window();
+    main.draw();
+    let header = Box::leak(format!("studio-header-label-{folder}").into_boxed_str());
+    assert!(
+        main.cx
+            .debug_bounds(header)
+            .is_some_and(|bounds| bounds.size.width > gpui::px(0.)),
+        "project header did not follow the open folder"
+    );
     assert_eq!(
         main.cx.window_title(),
         Some(format!("{folder} — boot.hbt — hbstudio"))

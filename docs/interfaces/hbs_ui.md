@@ -88,9 +88,11 @@ focus_scope("root", &root_focus, style)
 그 두 반경(0.25rem, 0.125rem)은 치수가 아니라 `toggle.rs`의 비공개 상수다(ADR 0050, 아래 「꾸러미
 TGL-SOFT: 조금 둥근 토글 스위치」). 목록·트리·표의 이름은 UI 본문(0.875rem), 메모·개수·키·줄 위치와 열 머리는 보조(0.78rem), 본문의 독립 제목은 1rem을 쓴다. 패널 머리의 대문자 종류 이름은 보조, 뒤의 대상 이름은 본문이다(ADR 0054, J11·J20). 설정 8의 내용 글꼴은 편집기·코드 칸·비교 줄·다이어그램 사슬·CSV 원문과 값·값 칸에 쓴다. `TruncatedLabel`은 본문이 기본이며 `secondary()`와 `code()`로 역할을 고른다. `with_tooltip(raw)`는 표시문이 짧을 때에도 소유자가 준 원문 전부를 툴팁으로 제공한다.
 
-`UiStyle::panel_line()`은 패널 본문 줄의 좌우 10 DIP 여백을 제공한다. `section_row`의 이름 열은 130 DIP(좁은 창에서는 줄의 45% 이내)이고, `code_box`는 내용 글꼴과 1.4배 줄 높이를 쓴다. `TreeSource::row_style`의 `section`은 위아래 구분선, 대문자 보조 머리와 그 뒤 아이콘, 오른쪽 개수를 그린다. `TreeDetailStyle::Count`와 `Accent`는 부가 값을 오른쪽에 놓고 `Accent`에는 강조색을 쓴다. `row_tooltip`은 줄 원문을, `row_icon_color`는 아이콘의 의미에 맞는 토큰을 받는다. 기본 구현은 일반 행이다. `ComboBox`의 오른쪽 펼침 꺾쇠를 누르면 목록이 열리거나 닫히며 입력 칸은 꺾쇠 전에서 끝난다.
+`UiStyle::panel_line()`은 패널 본문 줄의 좌우 10 DIP 여백을 제공한다. `section_row`의 이름 열은 기본 130 DIP이며 `section_row_with_label_width(label, value, px(width))`에서 CSV 상세 90 DIP, 슬롯 상세 64 DIP 같은 폭을 고를 수 있다. 두 방식 모두 좁은 창에서는 가용 폭의 45% 이내로 줄인다. 한편, `code_box`는 내용 글꼴과 1.4배 줄 높이를 쓴다. `TreeSource::row_style`의 `section`은 위아래 구분선, 대문자 보조 머리와 그 뒤 아이콘, 오른쪽 개수를 그린다. `TreeDetailStyle::Count`와 `Accent`는 부가 값을 오른쪽에 놓고 `Accent`에는 강조색을 쓴다. `row_tooltip`은 줄 원문을, `row_icon_color`는 아이콘의 의미에 맞는 토큰을 받는다. 기본 구현은 일반 행이다. `ComboBox`의 오른쪽 펼침 꺾쇠를 누르면 목록이 열리거나 닫히며 입력 칸은 꺾쇠 전에서 끝난다.
 
 `metrics::FONT_FAMILY`는 IBM Plex Sans KR이고, `metrics::CODE_FONT_FAMILY`는 D2Coding이다. `install_fonts`가 앱에 등록하는 세 파일과 배포판·라이선스는 [키트 고지](../../crates/hbs_ui/NOTICE.md)에 있다.
+
+`TruncatedLabel::heading()`은 짧은 구역 이름을 보조 단계, semibold, 흐린 색으로 그리고 조형된 글자 묶음 사이에 0.06em을 둔다. 표시 폭과 말줄임 계산에도 이 간격이 들어간다. 완성형·분해형 한글과 결합 기호는 묶음 안의 원래 글리프 위치를 지킨다. `TreeSource::visual_depth(index, depth)`는 행의 들여쓰기만 바꾼다. 기본값은 원래 깊이이며, 구역 머리 아래 첫 파일을 왼쪽에 맞추는 소스는 `depth.saturating_sub(1)`을 돌려준다. 행 검증, 부모 키 탐색, 복사, 프레임의 깊이와 가상화 높이는 원래 트리 자료를 따른다.
 
 ## 토큰 목록과 요소 대응
 

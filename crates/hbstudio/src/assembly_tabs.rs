@@ -530,25 +530,26 @@ impl Assembly {
                 )
             };
             let document_tab = if kind == Some(TabViews::Script) {
-                let location = super::register::HeaderLabel::observing(
-                    project,
-                    appearance.clone(),
-                    move |project| {
-                        let state = project.state();
-                        let path = super::folder_root(&state)
-                            .and_then(|root| document_path.strip_prefix(root).ok());
-                        Some(match path {
-                            Some(path) => path
-                                .components()
-                                .map(|part| part.as_os_str().to_string_lossy())
-                                .collect::<Vec<_>>()
-                                .join(" › ")
-                                .into(),
-                            None => super::name_of(&document_path),
-                        })
-                    },
-                    cx,
-                );
+                let location =
+                    super::register::HeaderLabel::observing::<_, hbs_workspace::ProjectEvent>(
+                        project,
+                        appearance.clone(),
+                        move |project| {
+                            let state = project.state();
+                            let path = super::folder_root(&state)
+                                .and_then(|root| document_path.strip_prefix(root).ok());
+                            Some(match path {
+                                Some(path) => path
+                                    .components()
+                                    .map(|part| part.as_os_str().to_string_lossy())
+                                    .collect::<Vec<_>>()
+                                    .join(" › ")
+                                    .into(),
+                                None => super::name_of(&document_path),
+                            })
+                        },
+                        cx,
+                    );
                 document_tab.editor_toolbar(location, hbs_shell::RUN_START)
             } else {
                 document_tab

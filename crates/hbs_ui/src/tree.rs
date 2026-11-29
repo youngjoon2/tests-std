@@ -67,6 +67,12 @@ pub trait TreeSource {
     }
     /// The visible row at `index`; `None` past the end.
     fn row(&self, index: usize) -> Option<TreeRow>;
+    /// Indentation in the painted row. The hierarchy, validation and navigation
+    /// always use the original depth in TreeRow.
+    fn visual_depth(&self, _index: usize, depth: u16) -> u16 {
+        depth
+    }
+
     fn row_style(&self, _index: usize) -> TreeRowStyle {
         TreeRowStyle::default()
     }
@@ -92,99 +98,6 @@ pub trait TreeSource {
     /// does not give this, draws no switch; a faulty row draws none either.
     fn toggle(&self, _index: usize) -> Option<bool> {
         None
-    }
-}
-
-#[cfg(test)]
-mod presentation_tests {
-    use super::*;
-    use crate::{
-        label_text::take_painted_labels,
-        theme::{Theme, ThemeMode},
-    };
-
-    struct Sections;
-    impl TreeSource for Sections {
-        fn len(&self) -> usize {
-            2
-        }
-        fn row(&self, index: usize) -> Option<TreeRow> {
-            let (id, label, detail) = match index {
-                0 => ("group", "Project files", "3"),
-                1 => ("file", "example.hbt", "active"),
-                _ => return None,
-            };
-            Some(TreeRow {
-                id: id.into(),
-                depth: index as u16,
-                label: label.into(),
-                detail: Some(detail.into()),
-                icon: Some(if index == 0 { Icon::Info } else { Icon::File }),
-                expanded: (index == 0).then_some(true),
-            })
-        }
-        fn position(&self, id: &str) -> Option<usize> {
-            match id {
-                "group" => Some(0),
-                "file" => Some(1),
-                _ => None,
-            }
-        }
-        fn parent(&self, index: usize) -> Option<usize> {
-            (index == 1).then_some(0)
-        }
-        fn row_style(&self, index: usize) -> TreeRowStyle {
-            TreeRowStyle {
-                section: index == 0,
-                detail: if index == 0 {
-                    TreeDetailStyle::Count
-                } else {
-                    TreeDetailStyle::Accent
-                },
-            }
-        }
-    }
-
-    #[gpui::test]
-    fn section_count_and_file_badge_paint_with_their_declared_text_roles(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let (tree, cx) = cx.add_window_view(|window, cx| {
-            let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
-            let mut tree = Tree::new("Empty", appearance, 0, cx);
-            tree.set_source(Rc::new(Sections), cx);
-            tree
-        });
-        cx.simulate_resize(gpui::size(px(360.), px(140.)));
-        let look = tree.read_with(cx, |tree, _| tree.appearance.clone());
-        for (mode, theme) in [
-            (ThemeMode::Dark, Theme::Dark),
-            (ThemeMode::Light, Theme::Light),
-        ] {
-            look.update(cx, |look, cx| look.set_mode(mode, cx));
-            let _previous = take_painted_labels();
-            cx.update(|window, cx| window.draw(cx).clear(cx));
-            let words = take_painted_labels();
-            let part = |s: &str| {
-                words
-                    .iter()
-                    .find(|r| r.painted.as_ref() == s)
-                    .expect("actual visible text")
-            };
-            let header = part("PROJECT FILES");
-            let count = part("3");
-            let label = part("example.hbt");
-            let badge = part("active");
-            assert_eq!(header.font_size, px(14. * 0.78));
-            assert_eq!(label.font_size, px(14. * 0.875));
-            assert_eq!(count.font_size, header.font_size);
-            assert_eq!(badge.font_size, header.font_size);
-            assert_eq!(count.color, theme.color(Token::TextMuted));
-            assert_eq!(badge.color, theme.color(Token::TextAccent));
-            assert!(label.bounds.left() > header.bounds.left());
-            assert!(count.bounds.left() > header.bounds.right());
-            assert!((badge.bounds.right() - count.bounds.right()).abs() <= px(1.));
-        }
     }
 }
 
@@ -875,9 +788,15 @@ impl Tree {
                 .as_ref()
                 .is_some_and(|marks| marks.contains_key(&index));
             let depth = row.as_ref().map_or(0, |row| row.depth);
+            let visual_depth = if sound {
+                source.visual_depth(index, depth)
+            } else {
+                depth
+            };
             let expanded = row.as_ref().and_then(|row| row.expanded);
             let mut chevron = div()
                 .id(("tree-chevron", index))
+                .debug_selector(move || format!("tree-chevron-{index}"))
                 .flex()
                 .flex_shrink_0()
                 .items_center()
@@ -915,13 +834,10 @@ impl Tree {
                 .flex()
                 .items_center()
                 .gap(px(metrics.space()))
-                .pl(px(metrics.padding() + metrics.rem_pixels(f32::from(depth))))
+                .pl(px(
+                    metrics.padding() + metrics.rem_pixels(f32::from(visual_depth))
+                ))
                 .pr(px(metrics.padding()))
-                .when(section, |row| {
-                    row.border_t_1()
-                        .border_b_1()
-                        .border_color(theme.color(Token::BorderVariant))
-                })
                 .bg(if is_selected || is_marked {
                     style.selected_row_color()
                 } else if section {
@@ -962,11 +878,7 @@ impl Tree {
                     },
                     self.appearance.clone(),
                 );
-                let label = if section {
-                    label.heading().color(Token::TextMuted)
-                } else {
-                    label
-                };
+                let label = if section { label.heading() } else { label };
                 let label = match full_label.clone() {
                     Some(words) => label.with_tooltip(words),
                     None if section => label.with_tooltip(row.label.clone()),
@@ -1091,6 +1003,18 @@ impl Tree {
                         canvas(
                             |_, _, _| {},
                             move |bounds, _, window, _| {
+                                if section {
+                                    // The section rules are inside the same recorded box as
+                                    // every other virtual row; they do not consume its height.
+                                    let mut rules = gpui::outline(
+                                        bounds,
+                                        theme.color(Token::BorderVariant),
+                                        gpui::BorderStyle::Solid,
+                                    );
+                                    rules.border_widths.left = px(0.);
+                                    rules.border_widths.right = px(0.);
+                                    window.paint_quad(rules);
+                                }
                                 if is_selected || is_marked {
                                     style.paint_selected_row_outline(bounds, window);
                                 }
@@ -1190,5 +1114,159 @@ impl Render for Tree {
             .child(self.scrollbar.element(style))
         };
         root
+    }
+}
+
+#[cfg(test)]
+mod presentation_tests {
+    use super::*;
+    use crate::{
+        label_text::take_painted_labels,
+        theme::{Theme, ThemeMode},
+    };
+
+    struct Sections;
+    impl TreeSource for Sections {
+        fn len(&self) -> usize {
+            3
+        }
+        fn row(&self, index: usize) -> Option<TreeRow> {
+            let (id, label, detail) = match index {
+                0 => ("group", "Project files", "3"),
+                1 => ("file", "example.hbt", "active"),
+                2 => ("test", "Start up", "line 7"),
+                _ => return None,
+            };
+            Some(TreeRow {
+                id: id.into(),
+                depth: index as u16,
+                label: label.into(),
+                detail: Some(detail.into()),
+                icon: Some(if index == 0 { Icon::Info } else { Icon::File }),
+                expanded: (index < 2).then_some(true),
+            })
+        }
+        fn position(&self, id: &str) -> Option<usize> {
+            match id {
+                "group" => Some(0),
+                "file" => Some(1),
+                "test" => Some(2),
+                _ => None,
+            }
+        }
+        fn parent(&self, index: usize) -> Option<usize> {
+            index.checked_sub(1)
+        }
+        fn visual_depth(&self, _: usize, depth: u16) -> u16 {
+            depth.saturating_sub(1)
+        }
+        fn row_style(&self, index: usize) -> TreeRowStyle {
+            TreeRowStyle {
+                section: index == 0,
+                detail: if index == 0 {
+                    TreeDetailStyle::Count
+                } else {
+                    TreeDetailStyle::Accent
+                },
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn flattened_section_indent_preserves_parent_keys_and_uniform_row_height(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (tree, cx) = cx.add_window_view(|window, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+            let mut tree = Tree::new("Empty", look, 0, cx);
+            tree.set_source(Rc::new(Sections), cx);
+            window.focus(&tree.focus, cx);
+            tree
+        });
+        cx.simulate_resize(gpui::size(px(360.), px(140.)));
+        cx.run_until_parked();
+        let header = cx.debug_bounds("tree-chevron-0").expect("section");
+        let file = cx.debug_bounds("tree-chevron-1").expect("file");
+        let test = cx.debug_bounds("tree-chevron-2").expect("test");
+        assert_eq!(header.left(), file.left());
+        assert_eq!(test.left() - file.left(), px(14.));
+        let frame = tree.read_with(cx, |tree, _| tree.frame());
+        let rows = &frame.rows;
+        assert_eq!(rows.iter().map(|r| r.depth).collect::<Vec<_>>(), [0, 1, 2]);
+        let expected_height = tree.read_with(cx, |tree, cx| {
+            px(tree
+                .appearance
+                .read(cx)
+                .snapshot()
+                .metrics
+                .tree_row_height())
+        });
+        for row in rows {
+            assert_eq!(row.fault, None, "row {}", row.index);
+            assert_eq!(row.bounds.size.height, expected_height, "row {}", row.index);
+        }
+        for pair in rows.windows(2) {
+            assert_eq!(pair[0].bounds.bottom(), pair[1].bounds.top());
+        }
+        let header_bounds = rows[0].bounds;
+        cx.update(|window, cx| {
+            let theme = tree.read(cx).appearance.read(cx).snapshot().theme;
+            let scale = window.scale_factor();
+            assert!(window.painted_quads().iter().any(|quad| quad.bounds
+                == header_bounds.scale(scale)
+                && quad.border_color == theme.color(Token::BorderVariant)
+                && quad.border_widths.top == px(1.).scale(scale)
+                && quad.border_widths.bottom == px(1.).scale(scale)
+                && quad.border_widths.left == px(0.).scale(scale)
+                && quad.border_widths.right == px(0.).scale(scale)));
+        });
+        tree.update(cx, |tree, cx| tree.select("test", cx).expect("known id"));
+        cx.simulate_keystrokes("left");
+        assert_eq!(
+            tree.read_with(cx, |tree, _| tree.selected()).as_deref(),
+            Some("file")
+        );
+    }
+
+    #[gpui::test]
+    fn section_count_and_file_badge_paint_with_their_declared_text_roles(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (tree, cx) = cx.add_window_view(|window, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+            let mut tree = Tree::new("Empty", appearance, 0, cx);
+            tree.set_source(Rc::new(Sections), cx);
+            tree
+        });
+        cx.simulate_resize(gpui::size(px(360.), px(140.)));
+        let look = tree.read_with(cx, |tree, _| tree.appearance.clone());
+        for (mode, theme) in [
+            (ThemeMode::Dark, Theme::Dark),
+            (ThemeMode::Light, Theme::Light),
+        ] {
+            look.update(cx, |look, cx| look.set_mode(mode, cx));
+            let _previous = take_painted_labels();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let words = take_painted_labels();
+            let part = |s: &str| {
+                words
+                    .iter()
+                    .find(|r| r.painted.as_ref() == s)
+                    .expect("actual visible text")
+            };
+            let header = part("PROJECT FILES");
+            let count = part("3");
+            let label = part("example.hbt");
+            let badge = part("active");
+            assert_eq!(header.font_size, px(14. * 0.78));
+            assert_eq!(label.font_size, px(14. * 0.875));
+            assert_eq!(count.font_size, header.font_size);
+            assert_eq!(badge.font_size, header.font_size);
+            assert_eq!(count.color, theme.color(Token::TextMuted));
+            assert_eq!(badge.color, theme.color(Token::TextAccent));
+            assert!(label.bounds.left() > header.bounds.left());
+            assert!(count.bounds.left() > header.bounds.right());
+            assert!((badge.bounds.right() - count.bounds.right()).abs() <= px(1.));
+        }
     }
 }

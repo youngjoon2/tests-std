@@ -30,9 +30,9 @@ impl WelcomeAction {
                 "Open example on the simulated bench",
                 "시뮬레이션 벤치에서 예제 열기",
             ),
-            Self::SetUpBench => language.label("Set up my bench", "내 벤치 설정"),
-            Self::OpenFolder => language.label("Open folder", "폴더 열기"),
-            Self::NewProject => language.label("New project", "새 프로젝트"),
+            Self::SetUpBench => language.label("Set up my bench…", "내 벤치 설정…"),
+            Self::OpenFolder => language.label("Open folder…", "폴더 열기…"),
+            Self::NewProject => language.label("New project…", "새 프로젝트…"),
         }
     }
 }
@@ -43,7 +43,7 @@ impl WelcomeAction {
 pub struct WelcomeRecent(pub usize);
 
 /// The heading of the recent folders (FR-UXA-36).
-pub const RECENT_HEADING: UiPhrase = UiPhrase::new("Recent folders", "최근 폴더");
+pub const RECENT_HEADING: UiPhrase = UiPhrase::new("RECENT FOLDERS", "최근 폴더");
 
 /// Each action emits once. The view never enumerates hardware, starts a run, or creates a project.
 pub struct WelcomeView {
@@ -144,10 +144,10 @@ impl WelcomeView {
                         )
                     });
                 let icon = match action {
-                    WelcomeAction::OpenExample => Icon::Next,
+                    WelcomeAction::OpenExample => Icon::Run,
                     WelcomeAction::NewProject => Icon::Folder,
-                    WelcomeAction::SetUpBench => Icon::Link,
-                    WelcomeAction::OpenFolder => Icon::FolderOpen,
+                    WelcomeAction::SetUpBench => Icon::Bench,
+                    WelcomeAction::OpenFolder => Icon::Folder,
                 };
                 (
                     ("welcome-action", action as usize),
@@ -202,15 +202,20 @@ impl WelcomeView {
         .debug_selector(move || selector.clone())
         .text_color(t.color(ink))
         .children(icon.map(|ic| {
-            ic.draw(
-                t,
-                if reason.is_some() {
-                    Token::IconDisabled
-                } else {
-                    Token::Icon
-                },
-                style.metrics,
-            )
+            let name = format!("welcome-glyph-{}-{}", order, ic.file_name());
+            div()
+                .debug_selector(move || name.clone())
+                .flex_shrink_0()
+                .flex()
+                .child(ic.draw(
+                    t,
+                    if reason.is_some() {
+                        Token::IconDisabled
+                    } else {
+                        Token::Icon
+                    },
+                    style.metrics,
+                ))
         }))
         .child(painted_text(label).min_w_0().truncate())
         .children(path.map(|path| {
@@ -243,11 +248,8 @@ impl Render for WelcomeView {
         let style = self.look.read(cx).snapshot();
         let lang = style.language;
         let muted = style.theme.color(Token::TextMuted);
-        let heading = |label: &'static str| {
-            painted_text(label)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(style.metrics.secondary_size()))
-                .text_color(muted)
+        let heading = |id: &'static str, label: &'static str| {
+            div().child(hbs_ui::TruncatedLabel::new(id, label, self.look.clone()).heading())
         };
         let mut start = div().flex().flex_col().min_w_0();
         for (i, action) in WelcomeAction::ALL.into_iter().enumerate() {
@@ -264,8 +266,8 @@ impl Render for WelcomeView {
                 .child(painted_text(lang.label("Write, check, run and debug bench tests for embedded boards",
                     "임베디드 보드의 벤치 테스트를 작성하고 검사하고 실행하고 디버깅합니다."))
                     .text_color(muted)))
-            .child(heading(lang.label("Start", "시작"))).child(start)
-            .when(!self.recent.is_empty(), |inner| inner.child(heading(RECENT_HEADING.text(lang))).child(list));
+            .child(heading("welcome-start-heading", lang.label("START", "시작"))).child(start)
+            .when(!self.recent.is_empty(), |inner| inner.child(heading("welcome-recent-heading", RECENT_HEADING.text(lang))).child(list));
         focus_scope("welcome", &self.root, style)
             .size_full()
             .overflow_y_scroll()
@@ -310,13 +312,44 @@ mod tests {
                     .update(cx, |look, cx| look.set_language(lang, cx));
                 win.draw(cx).clear(cx);
             });
+            assert!(
+                window
+                    .debug_bounds(selector(text_selector(lang.label("START", "시작"))))
+                    .is_some()
+            );
+            assert!(
+                window
+                    .debug_bounds(selector(text_selector(
+                        lang.label("RECENT FOLDERS", "최근 폴더")
+                    )))
+                    .is_some()
+            );
+            for (index, icon) in ["play.svg", "folder.svg", "monitor.svg", "folder.svg"]
+                .into_iter()
+                .enumerate()
+            {
+                assert!(
+                    window
+                        .debug_bounds(selector(format!("welcome-glyph-{index}-{icon}")))
+                        .is_some()
+                );
+            }
             let mut previous = px(0.);
             for action in WelcomeAction::ALL {
                 let bounds = window
                     .debug_bounds(selector(format!("welcome-action-{}", action as usize)))
                     .unwrap();
+                let expected = match action {
+                    WelcomeAction::OpenExample => lang.label(
+                        "Open example on the simulated bench",
+                        "시뮬레이션 벤치에서 예제 열기",
+                    ),
+                    WelcomeAction::NewProject => lang.label("New project…", "새 프로젝트…"),
+                    WelcomeAction::SetUpBench => lang.label("Set up my bench…", "내 벤치 설정…"),
+                    WelcomeAction::OpenFolder => lang.label("Open folder…", "폴더 열기…"),
+                };
                 let label = window
-                    .debug_bounds(selector(text_selector(action.label(lang))))
+                    .debug_bounds(selector(text_selector(expected)))
                     .unwrap();
                 assert!(
                     previous <= bounds.top()

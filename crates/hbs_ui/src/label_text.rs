@@ -97,10 +97,42 @@ impl ElidedText {
             color,
             ..TextRun::default()
         };
-        window
+        let mut line = window
             .text_system()
-            .shape_line(text, font_size, &[run], None)
+            .shape_line(text, font_size, &[run], None);
+        if self.role == LabelRole::Heading {
+            track_heading(&mut line, font_size * 0.06);
+        }
+        line
     }
+}
+
+/// Move shaped clusters in visual order. Kerning, fallback fonts, ligatures and
+/// marks inside a cluster keep the glyph positions supplied by the platform.
+fn track_heading(line: &mut ShapedLine, spacing: Pixels) {
+    let starts: Vec<_> = cluster_starts(&line.text).collect();
+    if starts.len() < 2 {
+        return;
+    }
+    let mut runs = line.runs.clone();
+    let mut prior = None;
+    let mut extra = px(0.);
+    for glyph in runs.iter_mut().flat_map(|run| &mut run.glyphs) {
+        let cluster = starts.partition_point(|index| *index <= glyph.index);
+        if prior.is_some_and(|last| last != cluster) {
+            extra += spacing;
+        }
+        glyph.position.x += extra;
+        prior = Some(cluster);
+    }
+    **line = std::sync::Arc::new(gpui::LineLayout {
+        font_size: line.font_size,
+        width: line.width() + extra,
+        ascent: line.ascent,
+        descent: line.descent,
+        len: line.len(),
+        runs,
+    });
 }
 
 impl Element for ElidedText {
@@ -289,23 +321,24 @@ fn joins(previous: char, current: char) -> bool {
             | '\u{e0100}'..='\u{e01ef}' | '\u{1f3fb}'..='\u{1f3ff}')
 }
 
+fn cluster_starts(text: &str) -> impl Iterator<Item = usize> + '_ {
+    let mut previous = None;
+    text.char_indices().filter_map(move |(index, character)| {
+        let boundary = previous.is_none_or(|last| !joins(last, character));
+        previous = Some(character);
+        boundary.then_some(index)
+    })
+}
+
 /// Greatest supported cluster boundary not after a requested UTF-8 byte index.
 fn safe_prefix_index(text: &str, maximum: usize) -> usize {
     if maximum >= text.len() {
         return text.len();
     }
-    let mut previous = None;
-    let mut boundary = 0;
-    for (index, character) in text.char_indices() {
-        if index > maximum {
-            break;
-        }
-        if previous.is_none_or(|previous| !joins(previous, character)) {
-            boundary = index;
-        }
-        previous = Some(character);
-    }
-    boundary
+    cluster_starts(text)
+        .take_while(|index| *index <= maximum)
+        .last()
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -332,6 +365,66 @@ pub(crate) fn take_painted_labels() -> Vec<LabelPaintRecord> {
 #[cfg(test)]
 mod tests {
     use super::safe_prefix_index;
+
+    #[gpui::test]
+    fn heading_tracking_preserves_the_shaped_glyphs_inside_korean_and_combining_clusters(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use super::*;
+        use gpui::AppContext as _;
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            let style = cx
+                .new(|cx| crate::UiAppearance::defaults(window, cx))
+                .read(cx)
+                .snapshot();
+            let text: SharedString = "각e\u{301}가A".into();
+            let size = px(18.);
+            let color = style.theme.color(Token::TextMuted);
+            let mut face = font(FONT_FAMILY);
+            face.weight = gpui::FontWeight::SEMIBOLD;
+            let native = window.text_system().shape_line(
+                text.clone(),
+                size,
+                &[TextRun {
+                    len: text.len(),
+                    font: face,
+                    color,
+                    ..TextRun::default()
+                }],
+                None,
+            );
+            let header = ElidedText {
+                text: text.clone(),
+                style,
+                role: LabelRole::Heading,
+                color: Token::TextMuted,
+            };
+            let tracked = header.shape(text, size, color, window);
+            assert_eq!(tracked.text, native.text);
+            assert_eq!(tracked.runs.len(), native.runs.len());
+            assert!((tracked.width() - native.width() - size * 0.18).abs() < px(0.001));
+            for (run, reference) in tracked.runs.iter().zip(&native.runs) {
+                assert_eq!(run.font_id, reference.font_id);
+                assert_eq!(run.glyphs.len(), reference.glyphs.len());
+                for (glyph, old) in run.glyphs.iter().zip(&reference.glyphs) {
+                    // Independently counted UTF-8 boundaries: 3 jamo, e + accent, 가, A.
+                    let inserted = [9, 12, 15]
+                        .into_iter()
+                        .filter(|start| old.index >= *start)
+                        .count();
+                    assert_eq!(
+                        (glyph.id, glyph.index, glyph.position.y),
+                        (old.id, old.index, old.position.y)
+                    );
+                    assert!(
+                        (glyph.position.x - old.position.x - size * (0.06 * inserted as f32)).abs()
+                            < px(0.001)
+                    );
+                }
+            }
+        });
+    }
 
     #[test]
     fn every_byte_cut_preserves_nfc_nfd_and_common_combining_sequences() {

@@ -699,6 +699,21 @@ fn the_connected_safety_button_stays_before_the_scrolling_status_items(cx: &mut 
     f.draw();
     assert!(f.cx.update(|_, cx| f.view.read(cx).status_scroll.offset().x < px(0.)));
     assert_eq!(f.cx.debug_bounds("shell-safe-first").unwrap(), fixed);
+    f.cx.simulate_resize(size(px(1600.), px(860.)));
+    f.draw();
+    f.cx.update(|_, cx| {
+        let shell = f.view.read(cx);
+        let first_choice = shell
+            .cells
+            .iter()
+            .position(|cell| cell.kind == Slot::Choice(0))
+            .unwrap();
+        let item = shell.status_scroll.bounds_for_item(first_choice).unwrap();
+        assert!(
+            item.left() > px(800.),
+            "the context pickers belong on the right of a wide status bar"
+        );
+    });
     f.cx.update(|w, cx| {
         f.view
             .update(cx, |s, cx| s.set_connected_bench(None, w, cx))

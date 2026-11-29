@@ -338,7 +338,7 @@ pub(super) struct HeaderLabel {
     appearance: Entity<UiAppearance>,
 }
 impl HeaderLabel {
-    pub(super) fn observing<T: 'static>(
+    pub(super) fn observing<T: gpui::EventEmitter<E> + 'static, E: 'static>(
         model: Entity<T>,
         appearance: Entity<UiAppearance>,
         value: impl Fn(&T) -> Option<SharedString> + 'static,
@@ -346,7 +346,7 @@ impl HeaderLabel {
     ) -> Entity<Self> {
         cx.new(|cx| {
             let initial = value(model.read(cx));
-            cx.observe(&model, move |label: &mut Self, model, cx| {
+            cx.subscribe(&model, move |label: &mut Self, model, _: &E, cx| {
                 let next = value(model.read(cx));
                 if label.value != next {
                     label.value = next;
@@ -363,10 +363,20 @@ impl HeaderLabel {
 }
 impl Render for HeaderLabel {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        use gpui::ParentElement;
-        gpui::div().children(self.value.clone().map(|label| {
-            hbs_ui::TruncatedLabel::new("header-label", label, self.appearance.clone())
-        }))
+        use gpui::prelude::*;
+        gpui::div()
+            .flex()
+            .min_w_0()
+            .w_full()
+            .when_some(self.value.clone(), |row, label| {
+                let shown = label.clone();
+                row.debug_selector(move || format!("studio-header-label-{shown}"))
+                    .child(hbs_ui::TruncatedLabel::new(
+                        "header-label",
+                        label,
+                        self.appearance.clone(),
+                    ))
+            })
     }
 }
 
@@ -415,7 +425,10 @@ pub(super) fn registry(
         )
         .dock_icon(Icon::Folder, None)
         .header(move |w, cx| {
-            hbs_shell::PanelHeader::default().subtitle(HeaderLabel::observing(
+            hbs_shell::PanelHeader::default().subtitle(HeaderLabel::observing::<
+                _,
+                hbs_workspace::ProjectEvent,
+            >(
                 project,
                 project_header.appearance(w, cx),
                 |project| super::folder_root(&project.state()).map(|path| super::name_of(path)),
@@ -518,7 +531,10 @@ pub(super) fn registry(
             },
         )
         .header(move |w, cx| {
-            hbs_shell::PanelHeader::default().subtitle(HeaderLabel::observing(
+            hbs_shell::PanelHeader::default().subtitle(HeaderLabel::observing::<
+                _,
+                hbs_workspace::ContextEvent,
+            >(
                 bench_context,
                 bench_header.appearance(w, cx),
                 |context| {

@@ -124,8 +124,10 @@ impl TruncatedLabel {
         self.content_style(true)
     }
 
-    pub(crate) fn heading(mut self) -> Self {
+    /// A muted semibold section heading with 0.06em between shaped clusters.
+    pub fn heading(mut self) -> Self {
         self.role = crate::label_text::LabelRole::Heading;
+        self.color = Token::TextMuted;
         self
     }
 
