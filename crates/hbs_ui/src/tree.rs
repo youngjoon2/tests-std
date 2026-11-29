@@ -8,7 +8,7 @@
 //
 // The uniform-list and paint-probe API patterns are adapted from
 // https://github.com/zed-industries/zed, e8bc16acee5ae1937600d571d441c4b5d7b0d288,
-// crates/gpui/src/elements/{uniform_list,canvas,div}.rs (Apache-2.0), as this kit's list.
+// crates/gpui/src/elements/{list,uniform_list,canvas,div}.rs (Apache-2.0), as this kit's list.
 // See ../NOTICE.md. The row source, row checks, keys and the frame record are original.
 
 use crate::{
@@ -76,6 +76,12 @@ pub trait TreeSource {
     /// always use the original depth in TreeRow.
     fn visual_depth(&self, _index: usize, depth: u16) -> u16 {
         depth
+    }
+
+    /// A grouped tree begins with a section. Sources with an introductory ordinary row
+    /// can declare their groups here without scanning their rows.
+    fn has_sections(&self) -> bool {
+        !self.is_empty() && self.row_style(0).section
     }
 
     fn row_style(&self, _index: usize) -> TreeRowStyle {
@@ -242,6 +248,8 @@ pub struct Tree {
     appearance: Entity<UiAppearance>,
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
+    sections: Option<gpui::ListState>,
+    row_height: Pixels,
     /// The vertical bar over the rows: where the rows stand and how many are left (Zed's
     /// project panel shows one, reference 15; FR-UXA-23).
     scrollbar: Scrollbar,
@@ -368,11 +376,19 @@ impl Tree {
         tab_index: isize,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&appearance, |this: &mut Self, _, cx| {
-            // A new row height invalidates the pixel offset; keep the selection in view.
-            if let Some(selection) = &this.selected {
-                this.scroll
-                    .scroll_to_item(selection.index, ScrollStrategy::Nearest);
+        let row_height = px(appearance.read(cx).snapshot().metrics.tree_row_height());
+        cx.observe(&appearance, |this: &mut Self, appearance, cx| {
+            let height = px(appearance.read(cx).snapshot().metrics.tree_row_height());
+            if height != this.row_height {
+                this.row_height = height;
+                if let Some(state) = &this.sections {
+                    let anchor = state.logical_scroll_top();
+                    state.reset_with_uniform_height(this.source.len(), height);
+                    state.scroll_to(anchor);
+                }
+                if let Some(selection) = &this.selected {
+                    this.reveal(selection.index);
+                }
             }
             cx.notify();
         })
@@ -387,6 +403,8 @@ impl Tree {
             focus: crate::focus_handle(tab_index, cx),
             scrollbar: Scrollbar::new(ScrollAxis::Vertical, scroll.clone()),
             scroll,
+            sections: None,
+            row_height,
             frame: Rc::new(RefCell::new(TreeFrame::default())),
             marks: None,
         }
@@ -461,12 +479,31 @@ impl Tree {
         });
     }
 
-    /// Moves the selection to `index` and brings it into view without `Selected`: a move that
-    /// marks, or that leaves the marks, is not a choice.
+    /// Reveal the requested logical row in the current scroll owner.
+    fn reveal(&self, index: usize) {
+        if let Some(state) = &self.sections {
+            if index + 1 == self.source.len() {
+                state.scroll_to_end();
+            } else if state.bounds_for_item(index).is_some() {
+                state.scroll_to_reveal_item(index);
+            } else {
+                // An unmeasured group may be taller than the ordinary-row hint. Anchor a
+                // jump on the selected item itself so the first real measurement keeps it visible.
+                state.scroll_to(gpui::ListOffset {
+                    item_ix: index,
+                    offset_in_item: px(0.),
+                });
+            }
+        } else {
+            self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+        }
+    }
+
+    /// Move without publishing a selection during mark navigation.
     fn move_cursor(&mut self, index: usize, cx: &mut Context<Self>) {
         let id = self.checked(index).ok().map(|row| row.id);
         self.selected = Some(Selection { index, id });
-        self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+        self.reveal(index);
         cx.notify();
     }
 
@@ -499,15 +536,28 @@ impl Tree {
         self.frame.borrow().clone()
     }
 
-    /// Shows the rows of `source` from the next paint. Nothing is checked or copied here:
-    /// the tree asks the source for the selected id's row and nothing else. The selection
-    /// survives by id when that id leads to a row that passes its checks; otherwise it
-    /// becomes `None` without an event.
+    /// Changes the label drawn when there are no rows.
     pub fn set_empty_label(&mut self, label: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.empty_label = label.into();
         cx.notify();
     }
+    /// Replaces the snapshot without enumerating its rows. Only the section declaration
+    /// and any preserved selection or marks are checked. Selection survives by valid id.
     pub fn set_source(&mut self, source: Rc<dyn TreeSource>, cx: &mut Context<Self>) {
+        if source.has_sections() {
+            let state = self.sections.get_or_insert_with(|| {
+                let state = gpui::ListState::new(0, gpui::ListAlignment::Top, px(0.));
+                self.scrollbar = Scrollbar::new(ScrollAxis::Vertical, state.clone());
+                state
+            });
+            if state.item_count() != source.len() {
+                let anchor = state.logical_scroll_top();
+                state.reset_with_uniform_height(source.len(), self.row_height);
+                state.scroll_to(anchor);
+            }
+        } else if self.sections.take().is_some() {
+            self.scrollbar = Scrollbar::new(ScrollAxis::Vertical, self.scroll.clone());
+        }
         self.source = source;
         self.generation += 1;
         let kept = self
@@ -523,8 +573,7 @@ impl Tree {
                 })
             });
         if let Some(selection) = &kept {
-            self.scroll
-                .scroll_to_item(selection.index, ScrollStrategy::Nearest);
+            self.reveal(selection.index);
         }
         self.selected = kept;
         // The marks follow their ids, as the selection does: a marked row the new source does
@@ -602,7 +651,7 @@ impl Tree {
             index,
             id: id.clone(),
         });
-        self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+        self.reveal(index);
         if changed && let Some(id) = id {
             cx.emit(TreeEvent::Selected { id });
         }
@@ -834,7 +883,11 @@ impl Tree {
                 .id(index)
                 .relative()
                 .w_full()
-                .h(px(metrics.tree_row_height()))
+                .h(px(if section {
+                    metrics.rem_pixels(1.85)
+                } else {
+                    metrics.tree_row_height()
+                }))
                 .overflow_hidden()
                 .flex()
                 .items_center()
@@ -909,11 +962,14 @@ impl Tree {
                             div()
                                 .id(("tree-section-icon", index))
                                 .flex_shrink_0()
-                                .child(icon.draw(
-                                    theme,
-                                    icon_color.unwrap_or(Token::TextMuted),
-                                    metrics,
-                                ))
+                                .child(
+                                    icon.draw(
+                                        theme,
+                                        icon_color.unwrap_or(Token::IconPlaceholder),
+                                        metrics,
+                                    )
+                                    .size(metrics.scaled_px(10.)),
+                                )
                                 .when_some(full_label, |icon, words| {
                                     icon.tooltip(move |_, cx| {
                                         cx.new(|cx| {
@@ -975,7 +1031,10 @@ impl Tree {
                 let mut detail_part = div()
                     .debug_selector(move || format!("tree-detail-{index}"))
                     .when(trailing, |part| {
-                        part.flex_shrink_0().max_w(relative(LABEL_SHARE))
+                        part.flex_shrink_0().when(
+                            !matches!(row_style.detail, TreeDetailStyle::Status { .. }),
+                            |part| part.max_w(relative(LABEL_SHARE)),
+                        )
                     })
                     .when(!trailing, |part| part.flex_1())
                     .min_w_0()
@@ -988,7 +1047,6 @@ impl Tree {
                             .items_center()
                             .gap(px(metrics.space()))
                             .px(px(metrics.space()))
-                            .rounded(px(metrics.space()))
                             .border(px(metrics.line()))
                             .border_color(theme.color(border))
                             .bg(theme.color(background))
@@ -1018,48 +1076,53 @@ impl Tree {
             let label = row.as_ref().map(|r| r.label.clone());
             let detail = row.as_ref().and_then(|r| r.detail.clone());
             let icon = row.as_ref().and_then(|r| r.icon);
-            elements.push(
-                element
-                    .child(
-                        canvas(
-                            |_, _, _| {},
-                            move |bounds, _, window, _| {
-                                if section {
-                                    // The section rules are inside the same recorded box as
-                                    // every other virtual row; they do not consume its height.
-                                    let mut rules = gpui::outline(
-                                        bounds,
-                                        theme.color(Token::BorderVariant),
-                                        gpui::BorderStyle::Solid,
-                                    );
-                                    rules.border_widths.left = px(0.);
-                                    rules.border_widths.right = px(0.);
-                                    window.paint_quad(rules);
-                                }
-                                if is_selected || is_marked {
-                                    style.paint_selected_row_outline(bounds, window);
-                                }
-                                painted.borrow_mut().rows.push(TreeRowFrame {
-                                    index,
-                                    label: label.clone(),
-                                    detail: detail.clone(),
-                                    icon,
-                                    bounds,
-                                    depth,
-                                    expanded,
-                                    selected: is_selected,
-                                    marked: is_marked,
-                                    fault,
-                                })
-                            },
-                        )
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full(),
-                    )
-                    .into_any_element(),
+            let element = element.child(
+                canvas(
+                    |_, _, _| {},
+                    move |bounds, _, window, _| {
+                        if section {
+                            // The section rules are inside the same recorded box as
+                            // every other virtual row; they do not consume its height.
+                            let mut rules = gpui::outline(
+                                bounds,
+                                theme.color(Token::BorderVariant),
+                                gpui::BorderStyle::Solid,
+                            );
+                            rules.border_widths.left = px(0.);
+                            rules.border_widths.right = px(0.);
+                            window.paint_quad(rules);
+                        }
+                        if is_selected || is_marked {
+                            style.paint_selected_row_outline(bounds, window);
+                        }
+                        painted.borrow_mut().rows.push(TreeRowFrame {
+                            index,
+                            label: label.clone(),
+                            detail: detail.clone(),
+                            icon,
+                            bounds,
+                            depth,
+                            expanded,
+                            selected: is_selected,
+                            marked: is_marked,
+                            fault,
+                        })
+                    },
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
             );
+            elements.push(if section && index > 0 {
+                div()
+                    .w_full()
+                    .pt(px(metrics.rem_pixels(6. / 14.)))
+                    .child(element)
+                    .into_any_element()
+            } else {
+                element.into_any_element()
+            });
             before = match row {
                 None => Before::Missing,
                 Some(row) => Before::Row(row, parent),
@@ -1125,14 +1188,28 @@ impl Render for Tree {
                     .child(self.empty_label.clone()),
             )
         } else {
-            root.child(
+            let list = if let Some(state) = &self.sections {
+                gpui::list(
+                    state.clone(),
+                    cx.processor(|tree, index, window, cx| {
+                        tree.render_rows(index..index + 1, window, cx)
+                            .pop()
+                            .unwrap_or_else(|| div().into_any_element())
+                    }),
+                )
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .into_any_element()
+            } else {
                 uniform_list("tree-rows", count, cx.processor(Self::render_rows))
                     .track_scroll(&self.scroll)
                     .flex_1()
                     .min_h_0()
-                    .w_full(),
-            )
-            .child(self.scrollbar.element(style))
+                    .w_full()
+                    .into_any_element()
+            };
+            root.child(list).child(self.scrollbar.element(style))
         };
         root
     }
@@ -1197,7 +1274,7 @@ mod presentation_tests {
     }
 
     #[gpui::test]
-    fn flattened_section_indent_preserves_parent_keys_and_uniform_row_height(
+    fn section_and_ordinary_row_heights_preserve_flattened_indent_and_parent_keys(
         cx: &mut gpui::TestAppContext,
     ) {
         let (tree, cx) = cx.add_window_view(|window, cx| {
@@ -1217,17 +1294,20 @@ mod presentation_tests {
         let frame = tree.read_with(cx, |tree, _| tree.frame());
         let rows = &frame.rows;
         assert_eq!(rows.iter().map(|r| r.depth).collect::<Vec<_>>(), [0, 1, 2]);
-        let expected_height = tree.read_with(cx, |tree, cx| {
-            px(tree
-                .appearance
-                .read(cx)
-                .snapshot()
-                .metrics
-                .tree_row_height())
-        });
+        let metrics = tree.read_with(cx, |tree, cx| tree.appearance.read(cx).snapshot().metrics);
         for row in rows {
             assert_eq!(row.fault, None, "row {}", row.index);
-            assert_eq!(row.bounds.size.height, expected_height, "row {}", row.index);
+            let expected = if row.index == 0 {
+                metrics.rem_pixels(1.85)
+            } else {
+                metrics.tree_row_height()
+            };
+            assert!(
+                (row.bounds.size.height - px(expected)).abs() <= px(1.),
+                "row {} at {:?}",
+                row.index,
+                row.bounds
+            );
         }
         for pair in rows.windows(2) {
             assert_eq!(pair[0].bounds.bottom(), pair[1].bounds.top());
@@ -1250,6 +1330,118 @@ mod presentation_tests {
             tree.read_with(cx, |tree, _| tree.selected()).as_deref(),
             Some("file")
         );
+    }
+
+    #[gpui::test]
+    fn section_spacing_scales_and_a_far_selection_reveals_only_its_viewport(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        struct Groups(std::rc::Rc<std::cell::Cell<usize>>);
+        impl TreeSource for Groups {
+            fn len(&self) -> usize {
+                20_000
+            }
+            fn row(&self, index: usize) -> Option<TreeRow> {
+                self.0.set(self.0.get() + 1);
+                (index < self.len()).then(|| TreeRow {
+                    id: index.to_string().into(),
+                    depth: 0,
+                    label: "Visible row".into(),
+                    detail: None,
+                    icon: None,
+                    expanded: None,
+                })
+            }
+            fn row_style(&self, index: usize) -> TreeRowStyle {
+                TreeRowStyle {
+                    section: index.is_multiple_of(3),
+                    ..Default::default()
+                }
+            }
+            fn position(&self, id: &str) -> Option<usize> {
+                id.parse().ok().filter(|index| *index < self.len())
+            }
+            fn parent(&self, _: usize) -> Option<usize> {
+                None
+            }
+        }
+        let reads = std::rc::Rc::new(std::cell::Cell::new(0));
+        let observed = reads.clone();
+        let (tree, window) = cx.add_window_view(|w, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+            let mut tree = Tree::new("Empty", look, 0, cx);
+            tree.set_source(Rc::new(Groups(observed)), cx);
+            w.focus(&tree.focus, cx);
+            tree
+        });
+        window.simulate_resize(gpui::size(px(360.), px(320.)));
+        for font in [12, 14, 18, 24] {
+            tree.update(window, |tree, cx| {
+                tree.appearance.update(cx, |a, cx| {
+                    a.set_fonts(
+                        crate::metrics::FontSize::new(font).unwrap(),
+                        crate::metrics::FontSize::CONTENT_DEFAULT,
+                        cx,
+                    )
+                });
+                tree.select("0", cx).unwrap();
+            });
+            window.update(|w, cx| {
+                w.refresh();
+                w.draw(cx).clear(cx);
+            });
+            let frame = tree.read_with(window, |tree, _| tree.frame());
+            let rows = &frame.rows;
+            let near = |actual: Pixels, expected: f32| {
+                assert!(
+                    (actual - px(expected)).abs() <= px(1.),
+                    "{font}: {actual:?} expected {expected}"
+                )
+            };
+            let em = font as f32;
+            near(rows[0].bounds.size.height, em * 1.85);
+            near(rows[1].bounds.size.height, em * 1.6);
+            near(rows[1].bounds.top() - rows[0].bounds.bottom(), 0.);
+            near(
+                rows[3].bounds.top() - rows[2].bounds.bottom(),
+                em * 6. / 14.,
+            );
+            near(rows[3].bounds.size.height, em * 1.85);
+        }
+        reads.set(0);
+        window.simulate_keystrokes("end");
+        window.update(|w, cx| {
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+        let (frame, scroll) = tree.read_with(window, |tree, _| {
+            (tree.frame(), tree.scrollbar_frame().unwrap())
+        });
+        assert_eq!(
+            tree.read_with(window, |t, _| t.selected()).as_deref(),
+            Some("19999")
+        );
+        assert!(
+            frame.rows.iter().any(|r| r.index == 19_999 && r.selected),
+            "{:?}",
+            frame
+                .rows
+                .iter()
+                .map(|r| (r.index, r.selected))
+                .collect::<Vec<_>>()
+        );
+        assert!(reads.get() < 500, "{} rows read", reads.get());
+        assert!(scroll.offset > 0. && scroll.thumb_hit.bottom() <= scroll.track.bottom() + px(1.));
+        window.simulate_click(
+            gpui::point(scroll.track.center().x, scroll.track.top() + px(2.)),
+            gpui::Modifiers::none(),
+        );
+        window.update(|w, cx| {
+            w.refresh();
+            w.draw(cx).clear(cx);
+        });
+        let moved = tree.read_with(window, |tree, _| tree.scrollbar_frame().unwrap());
+        assert!(moved.offset < scroll.offset);
     }
 
     #[gpui::test]

@@ -20,6 +20,48 @@ use std::{cell::RefCell, ops::Range, rc::Rc};
 
 type CellRenderer = dyn Fn(usize, usize, UiStyle, &mut Window, &mut App) -> AnyElement;
 
+/// Data grids use bold body text and column separators. Reading tables use muted
+/// secondary text. Both keep a fixed header and virtualize the body.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TableHeaderStyle {
+    #[default]
+    Readings,
+    Data,
+}
+
+impl UiStyle {
+    /// Header row for the virtual table and views with their own reading rows.
+    pub fn table_header(self, kind: TableHeaderStyle) -> Div {
+        let data = kind == TableHeaderStyle::Data;
+        div()
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .w_full()
+            .overflow_hidden()
+            .h(px(self.metrics.row_height()))
+            .bg(self.theme.color(if data {
+                Token::TabBarBackground
+            } else {
+                Token::PanelBackground
+            }))
+            .font_family(FONT_FAMILY)
+            .font_weight(if data {
+                gpui::FontWeight::SEMIBOLD
+            } else {
+                gpui::FontWeight::MEDIUM
+            })
+            .text_size(px(if data {
+                self.metrics.body_size()
+            } else {
+                self.metrics.secondary_size()
+            }))
+            .text_color(self.theme.color(Token::TextMuted))
+            .border_b_1()
+            .border_color(self.theme.color(Token::BorderVariant))
+    }
+}
+
 /// The width of a column: a fixed number of rem, or a share of what the fixed columns leave.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ColumnWidth {
@@ -132,6 +174,8 @@ pub struct TableFrame {
 /// `end`, `pageup`, `pagedown`) move the selection and bring it into view; `enter` activates
 /// the selected row. A press selects a row, a double press activates it, the wheel scrolls.
 pub struct Table {
+    header_style: TableHeaderStyle,
+    right_aligned_headers: std::collections::BTreeSet<usize>,
     columns: TableColumns,
     row_count: usize,
     selected: Option<usize>,
@@ -192,6 +236,8 @@ impl Table {
             row_count,
             selected: None,
             empty_label: empty_label.into(),
+            header_style: TableHeaderStyle::Readings,
+            right_aligned_headers: Default::default(),
             appearance,
             focus,
             scroll: UniformListScrollHandle::new(),
@@ -205,6 +251,17 @@ impl Table {
     /// Called only for rows the virtual list builds. Hover and selection take precedence.
     pub fn with_row_background(mut self, background: impl Fn(usize) -> Token + 'static) -> Self {
         self.row_background = Box::new(background);
+        self
+    }
+
+    pub fn with_header_style(mut self, style: TableHeaderStyle) -> Self {
+        self.header_style = style;
+        self
+    }
+
+    /// Align a column name to the right edge, for instance above right-aligned row numbers.
+    pub fn with_right_aligned_header(mut self, column: usize) -> Self {
+        self.right_aligned_headers.insert(column);
         self
     }
 
@@ -400,19 +457,11 @@ impl Render for Table {
             empty: self.row_count == 0,
             ..TableFrame::default()
         };
-        let mut header = div()
+        let mut header = style
+            .table_header(self.header_style)
+            .border_0()
             .id("table-header")
-            .relative()
-            .flex()
-            .flex_shrink_0()
-            .w_full()
-            .h(px(metrics.row_height()))
-            .overflow_hidden()
-            .bg(theme.color(Token::PanelBackground))
-            .font_family(FONT_FAMILY)
-            .text_size(px(metrics.secondary_size()))
-            .line_height(px(metrics.rem_pixels(1.)))
-            .text_color(theme.color(Token::TextMuted));
+            .relative();
         for (column, spec) in self.columns.as_slice().iter().enumerate() {
             let painted = self.frame.clone();
             header = header.child(
@@ -423,13 +472,20 @@ impl Render for Table {
                     .flex()
                     .items_center()
                     .px(px(metrics.padding()))
+                    .when(self.header_style == TableHeaderStyle::Data, |cell| {
+                        cell.border_r_1()
+                            .border_color(theme.color(Token::BorderVariant))
+                    })
                     .child(
                         TruncatedLabel::new(
                             ("table-column", column),
                             spec.title.clone(),
                             self.appearance.clone(),
                         )
-                        .secondary()
+                        .table_heading(
+                            self.header_style,
+                            self.right_aligned_headers.contains(&column),
+                        )
                         .color(Token::TextMuted),
                     )
                     .child(
@@ -513,5 +569,76 @@ impl Render for Table {
             .on_key_down(cx.listener(Self::on_key))
             .child(header)
             .child(body)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::label_text::take_painted_labels;
+
+    #[gpui::test]
+    fn data_headers_use_body_type_and_align_the_number_over_its_column(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (table, window) = cx.add_window_view(|w, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+            let columns = TableColumns::new(
+                ["#", "Command"]
+                    .map(|title| TableColumn {
+                        id: title.into(),
+                        title: title.into(),
+                        width: ColumnWidth::Rem(6.),
+                    })
+                    .to_vec(),
+            )
+            .expect("two valid columns");
+            Table::new(
+                columns,
+                0,
+                "Empty",
+                appearance,
+                0,
+                |_, _, _, _, _| div().into_any_element(),
+                cx,
+            )
+            .with_header_style(TableHeaderStyle::Data)
+            .with_right_aligned_header(0)
+        });
+        for kind in [TableHeaderStyle::Data, TableHeaderStyle::Readings] {
+            window.update(|w, cx| {
+                table.update(cx, |table, cx| {
+                    table.header_style = kind;
+                    cx.notify();
+                });
+                take_painted_labels();
+                w.draw(cx).clear(cx);
+            });
+            let labels = take_painted_labels();
+            let number = labels
+                .iter()
+                .find(|r| r.source.as_ref() == "#")
+                .expect("painted number header");
+            let command = labels
+                .iter()
+                .find(|r| r.source.as_ref() == "Command")
+                .expect("painted command header");
+            let columns = table.read_with(window, |table, _| table.frame().columns);
+            let metrics = crate::metrics::UiMetrics::default();
+            let size = if kind == TableHeaderStyle::Data {
+                metrics.body_size()
+            } else {
+                metrics.secondary_size()
+            };
+            assert_eq!(number.font_size, px(size));
+            assert_eq!(command.font_size, px(size));
+            assert!(
+                (columns[0].right() - number.bounds.right() - px(metrics.padding())).abs()
+                    <= px(1.)
+            );
+            assert!(
+                (command.bounds.left() - columns[1].left() - px(metrics.padding())).abs() <= px(1.)
+            );
+        }
     }
 }

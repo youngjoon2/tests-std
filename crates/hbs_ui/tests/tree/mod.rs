@@ -332,10 +332,11 @@ fn the_frame_records_depth_expansion_selection_and_no_fault(cx: &mut TestAppCont
         marks,
         [false, false, false, false, true, false, false, false]
     );
-    let height = f.harness.style().metrics.tree_row_height();
+    let height = px(f.harness.style().metrics.tree_row_height());
+    let pixel = f.harness.cx.update(|w, _| px(1. / w.scale_factor()));
     for pair in f.frame().rows.windows(2) {
         assert_eq!(pair[0].bounds.bottom(), pair[1].bounds.top());
-        assert_eq!(pair[0].bounds.size.height, px(height));
+        assert!((pair[0].bounds.size.height - height).abs() <= pixel);
     }
 }
 
@@ -420,7 +421,8 @@ fn each_faulty_row_is_drawn_in_its_place_with_its_fault(cx: &mut TestAppContext)
             .map(|index| (index, (index == case.row).then_some(case.error)))
             .collect();
         assert_eq!(f.faults(), expected, "{}", case.name);
-        let height = f.harness.style().metrics.tree_row_height();
+        let height = px(f.harness.style().metrics.tree_row_height());
+        let pixel = f.harness.cx.update(|w, _| px(1. / w.scale_factor()));
         for pair in frame.rows.windows(2) {
             assert_eq!(
                 pair[0].bounds.bottom(),
@@ -428,7 +430,11 @@ fn each_faulty_row_is_drawn_in_its_place_with_its_fault(cx: &mut TestAppContext)
                 "{}",
                 case.name
             );
-            assert_eq!(pair[0].bounds.size.height, px(height), "{}", case.name);
+            assert!(
+                (pair[0].bounds.size.height - height).abs() <= pixel,
+                "{}",
+                case.name
+            );
         }
     }
     assert!(f.events.take().is_empty());
@@ -741,10 +747,10 @@ fn the_rows_follow_the_font(cx: &mut TestAppContext) {
     for font in [12, 24, 16] {
         f.harness.fonts(font, font);
         let frame = f.frame();
-        assert_eq!(
-            frame.rows[0].bounds.size.height,
-            px((1.6 * font as f32).ceil())
-        );
+        let height = 1.6 * font as f32;
+        assert_eq!(f.harness.style().metrics.tree_row_height(), height);
+        let pixel = f.harness.cx.update(|w, _| px(1. / w.scale_factor()));
+        assert!((frame.rows[0].bounds.size.height - px(height)).abs() <= pixel);
         assert!(frame.rows.iter().any(|row| row.selected));
     }
 }

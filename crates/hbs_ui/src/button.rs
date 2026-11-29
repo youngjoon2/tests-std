@@ -21,6 +21,8 @@ pub struct Button {
     icon: Option<Icon>,
     kind: crate::ButtonKind,
     hide_label: bool,
+    icon_at_end: bool,
+    shortcut: Option<SharedString>,
     compact_padding: bool,
     tooltip_label: Option<SharedString>,
     icon_color: Option<Token>,
@@ -47,6 +49,8 @@ impl Button {
             icon: None,
             kind: crate::ButtonKind::Text,
             hide_label: false,
+            icon_at_end: false,
+            shortcut: None,
             compact_padding: false,
             tooltip_label: None,
             icon_color: None,
@@ -58,8 +62,23 @@ impl Button {
     }
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self.icon_at_end = false;
         self
     }
+    /// Places the icon after the label, as on a menu trigger.
+    pub fn trailing_icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self.icon_at_end = true;
+        self
+    }
+
+    /// Uses the available panel width and places the secondary key at the far edge.
+    /// The icon, name, key and space between them share the button's activation target.
+    pub fn full_width_with_shortcut(mut self, shortcut: impl Into<SharedString>) -> Self {
+        self.shortcut = Some(shortcut.into());
+        self
+    }
+
     /// The required label is retained in the tooltip.
     pub fn icon_only(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
@@ -135,7 +154,10 @@ impl RenderOnce for Button {
             )
         {
             theme.control_colors().on_primary
-        } else if kind == crate::ButtonKind::Segment {
+        } else if matches!(
+            kind,
+            crate::ButtonKind::Segment | crate::ButtonKind::PanelTab
+        ) {
             theme.color(if selected {
                 Token::Text
             } else {
@@ -164,37 +186,50 @@ impl RenderOnce for Button {
             .as_ref()
             .map(|reason| format!("{}-unavailable:{reason}", self.id));
         let ring_focus = self.focus.clone();
-        // A flat primary action already has the focus colour on its resting border.
-        let ring_outset =
-            if style.depth == crate::ButtonDepth::Flat && kind == crate::ButtonKind::Primary {
-                3.
+        // The canvas is inside a one-DIP border. A flat primary action needs a separate
+        // ring outside that border, which already has the focus colour at rest.
+        let ring_outset = px(metrics.line())
+            + if style.depth == crate::ButtonDepth::Flat && kind == crate::ButtonKind::Primary {
+                metrics.scaled_px(2.)
             } else {
-                1.
+                px(0.)
             };
         let mut button = style
             .control(div(), kind, selected, inert, Press::Rest)
             .id(self.id)
             .track_focus(&self.focus)
             .flex()
+            .when(self.icon_at_end, |button| button.flex_row_reverse())
             .items_center()
             .justify_center()
+            .when(self.shortcut.is_some(), |row| row.w_full().justify_start())
             .flex_shrink_0()
             .min_w_0()
             .h(px(if status {
                 metrics.rem_pixels(1.35)
+            } else if kind == crate::ButtonKind::PanelTab {
+                metrics.rem_pixels(1.9) - metrics.line()
             } else if kind == crate::ButtonKind::Segment {
                 metrics.segment_height()
             } else {
                 metrics.button_height()
             }))
-            .px(px(if self.hide_label {
+            .px(px(if status {
+                metrics.rem_pixels(0.5)
+            } else if self.hide_label {
                 0.
-            } else if status || self.compact_padding {
+            } else if kind == crate::ButtonKind::PanelTab {
+                f32::from(metrics.scaled_px(10.))
+            } else if self.compact_padding {
                 metrics.space()
             } else {
                 metrics.padding()
             }))
-            .gap(px(if status { 5. } else { metrics.space() }))
+            .gap(px(if status {
+                metrics.rem_pixels(5. / 14.)
+            } else {
+                metrics.space()
+            }))
             .font_family(FONT_FAMILY)
             .text_size(px(if status {
                 metrics.secondary_size()
@@ -209,7 +244,7 @@ impl RenderOnce for Button {
                     move |bounds, _, window, _| {
                         if ring_focus.is_focused(window) && window.last_input_was_keyboard() {
                             window.paint_quad(gpui::outline(
-                                bounds.dilate(px(ring_outset)),
+                                bounds.dilate(ring_outset),
                                 theme.color(Token::BorderFocused),
                                 gpui::BorderStyle::Solid,
                             ));
@@ -303,7 +338,7 @@ impl RenderOnce for Button {
         }
         if self.hide_label || kind == crate::ButtonKind::Icon {
             button.w(px(if status {
-                metrics.rem_pixels(1.35)
+                metrics.rem_pixels(1.85) + 2. * metrics.line()
             } else {
                 metrics.button_height()
             }))
@@ -320,7 +355,75 @@ impl RenderOnce for Button {
                         .whitespace_nowrap()
                         .child(self.label),
                 )
+                .when_some(self.shortcut, |button, keys| {
+                    button.child(
+                        crate::painted_text(keys)
+                            .ml_auto()
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
+                            .text_size(px(metrics.secondary_size()))
+                            .text_color(theme.color(if inert {
+                                Token::TextDisabled
+                            } else {
+                                Token::TextMuted
+                            })),
+                    )
+                })
         }
+    }
+}
+
+impl crate::UiStyle {
+    /// A square checkbox mark. The surrounding labelled control owns focus and toggling.
+    pub fn checkbox_mark(self, checked: bool) -> gpui::Div {
+        let colors = self.theme.control_colors();
+        let face = if checked {
+            colors.primary
+        } else {
+            self.theme.color(Token::EditorBackground)
+        };
+        let edge = if checked {
+            colors.primary
+        } else {
+            self.theme.color(Token::Border)
+        };
+        div()
+            .debug_selector(move || format!("checkbox-mark:{checked}"))
+            .size(px(self.metrics.icon_size()))
+            .flex_shrink_0()
+            .border_1()
+            .border_color(edge)
+            .bg(face)
+            .when(checked, |mark| {
+                mark.child(
+                    div()
+                        .size_full()
+                        .debug_selector(|| "checkbox-tick".into())
+                        .child(
+                            gpui::canvas(
+                                |_, _, _| {},
+                                move |bounds, _, window, _| {
+                                    // The two-DIP tick follows the box at every UI size.
+                                    let at = |x: f32, y: f32| {
+                                        bounds.origin
+                                            + gpui::point(
+                                                bounds.size.width * (x / 12.),
+                                                bounds.size.height * (y / 12.),
+                                            )
+                                    };
+                                    let mut path = gpui::Path::new(at(5., 7.2));
+                                    for (x, y) in
+                                        [(9.5, 2.7), (10.9, 4.1), (5., 10.), (1.2, 6.2), (2.6, 4.8)]
+                                    {
+                                        path.line_to(at(x, y));
+                                    }
+                                    window.paint_path(path, colors.on_primary);
+                                },
+                            )
+                            .size_full(),
+                        ),
+                )
+            })
     }
 }
 
@@ -362,6 +465,13 @@ pub const DERIVED_STYLES: (StatusStyle, StatusStyle, StatusStyle, StatusStyle) =
     (Icon::Warning, StatusTone::Warning),
 );
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StatusPresentation {
+    Value,
+    Bar,
+    Chip,
+}
+
 /// Both a nonblank label and an icon are mandatory.
 #[derive(IntoElement)]
 pub struct StatusLabel {
@@ -369,6 +479,8 @@ pub struct StatusLabel {
     icon: Icon,
     tone: StatusTone,
     appearance: Entity<UiAppearance>,
+    presentation: StatusPresentation,
+    context: Option<(ElementId, SharedString, SharedString)>,
 }
 
 impl StatusLabel {
@@ -387,7 +499,32 @@ impl StatusLabel {
             icon,
             tone,
             appearance,
+            presentation: StatusPresentation::Value,
+            context: None,
         })
+    }
+
+    /// Quiet single-line status text for chrome, at the secondary type size.
+    pub fn status_bar(mut self) -> Self {
+        self.presentation = StatusPresentation::Bar;
+        self
+    }
+
+    /// A bordered chip for a header that calls for a badge.
+    pub fn chip(mut self) -> Self {
+        self.presentation = StatusPresentation::Chip;
+        self
+    }
+
+    /// A leading name or location gives up space first. The whole wording stays in the tooltip.
+    pub fn with_context(
+        mut self,
+        id: impl Into<ElementId>,
+        name: impl Into<SharedString>,
+        tooltip: impl Into<SharedString>,
+    ) -> Self {
+        self.context = Some((id.into(), name.into(), tooltip.into()));
+        self
     }
 }
 
@@ -396,39 +533,85 @@ impl RenderOnce for StatusLabel {
         let style = self.appearance.read(cx).snapshot();
         let (foreground, background, border) = self.tone.colors();
         let metrics = style.metrics;
+        let plain_value = self.presentation == StatusPresentation::Value;
         let line_height = metrics.rem_pixels(1.2);
-        let icon_size = metrics.secondary_size();
-        div()
-            .debug_selector(|| format!("status:{}:{}", self.icon.file_name(), self.text))
+        let size = if plain_value {
+            metrics.body_size()
+        } else {
+            metrics.secondary_size()
+        };
+        let words = self.text.clone();
+        let icon = self.icon;
+        let words_element = crate::painted_text(self.text).min_w_0();
+        let words_element = if plain_value && self.context.is_none() {
+            words_element.whitespace_normal()
+        } else {
+            words_element.whitespace_nowrap()
+        };
+        let body = div()
+            .debug_selector(move || format!("status:{}:{}", icon.file_name(), words))
             .flex()
             .items_start()
             .self_start()
-            .flex_initial()
             .max_w_full()
             .min_w_0()
             .gap(px(metrics.space()))
-            .px(px(metrics.padding()))
-            .py(px(metrics.line()))
-            .border(px(metrics.line()))
-            .border_color(style.theme.color(border))
-            .bg(style.theme.color(background))
+            .when(self.context.is_some() || !plain_value, |d| {
+                d.flex_shrink_0()
+            })
+            .when(self.presentation == StatusPresentation::Chip, |d| {
+                d.px(px(metrics.padding()))
+                    .py(px(metrics.line()))
+                    .border(px(metrics.line()))
+                    .border_color(style.theme.color(border))
+                    .bg(style.theme.color(background))
+            })
             .font_family(FONT_FAMILY)
-            .text_size(px(metrics.secondary_size()))
+            .text_size(px(size))
             .line_height(px(line_height))
-            .text_color(style.theme.color(foreground))
+            .text_color(style.theme.color(match self.presentation {
+                StatusPresentation::Value => Token::Text,
+                StatusPresentation::Bar => Token::TextMuted,
+                StatusPresentation::Chip => foreground,
+            }))
             .child(
                 div()
                     .debug_selector(|| "status-label-icon".into())
                     .flex_none()
-                    .size(px(icon_size))
-                    .mt(px((line_height - icon_size) / 2.))
-                    .child(
-                        self.icon
-                            .draw(style.theme, foreground, metrics)
-                            .size(px(icon_size)),
-                    ),
+                    .size(px(size))
+                    .mt(px((line_height - size) / 2.))
+                    .child(icon.draw(style.theme, foreground, metrics).size(px(size))),
             )
-            .child(crate::painted_text(self.text).min_w_0().whitespace_normal())
+            .child(words_element);
+        if let Some((id, name, full)) = self.context {
+            let appearance = self.appearance;
+            let label = crate::TruncatedLabel::new("status-context-name", name, appearance.clone())
+                .secondary()
+                .with_tooltip(full.clone());
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .gap(px(metrics.space()))
+                .min_w_0()
+                .max_w_full()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .overflow_hidden()
+                        .child(label),
+                )
+                .child(body)
+                .tooltip(move |_, cx| {
+                    cx.new(|cx| Tooltip::new(full.clone(), appearance.clone(), cx))
+                        .into()
+                })
+                .into_any_element()
+        } else {
+            body.into_any_element()
+        }
     }
 }
 
@@ -461,6 +644,113 @@ mod status_tests {
         }
     }
 
+    #[gpui::test]
+    fn the_safety_action_fills_the_row_and_the_secondary_key_is_inside_its_hit_target(
+        cx: &mut TestAppContext,
+    ) {
+        struct Panel {
+            appearance: Entity<UiAppearance>,
+            focus: FocusHandle,
+            calls: Rc<std::cell::Cell<u32>>,
+        }
+        impl Render for Panel {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let calls = self.calls.clone();
+                div().w_full().flex().child(
+                    Button::new("safe", "Make safe", &self.focus, self.appearance.clone())
+                        .icon(Icon::Shield)
+                        .full_width_with_shortcut("Ctrl+Shift+F12")
+                        .on_activate(move |_, _| calls.set(calls.get() + 1)),
+                )
+            }
+        }
+        let (view, window) = cx.add_window_view(|w, cx| Panel {
+            appearance: cx.new(|cx| UiAppearance::defaults(w, cx)),
+            focus: crate::focus_handle(1, cx),
+            calls: Rc::default(),
+        });
+        for width in [220., 300.] {
+            window.simulate_resize(size(px(width), px(120.)));
+            window.update(|w, cx| w.draw(cx).clear(cx));
+            let row = window.debug_bounds("text:Make safe").unwrap();
+            let icon = window.debug_bounds("safe-icon").unwrap();
+            let name = window.debug_bounds("safe-label").unwrap();
+            let key = window.debug_bounds("text:Ctrl+Shift+F12").unwrap();
+            assert_eq!(row.size.width, px(width));
+            assert!(row.left() <= icon.left() && icon.right() <= name.left());
+            assert!(name.right() < key.left() && key.right() <= row.right());
+            assert!(key.right() >= row.right() - px(9.));
+            window.simulate_click(key.center(), gpui::Modifiers::none());
+        }
+        window.simulate_keystrokes("enter");
+        assert_eq!(window.update(|_, cx| view.read(cx).calls.get()), 3);
+    }
+
+    #[gpui::test]
+    fn a_selected_checkbox_paints_a_filled_square_and_an_inner_tick(cx: &mut TestAppContext) {
+        struct BoxMark(Entity<UiAppearance>, bool);
+        impl Render for BoxMark {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .flex()
+                    .child(self.0.read(cx).snapshot().checkbox_mark(self.1))
+            }
+        }
+        let (view, window) =
+            cx.add_window_view(|w, cx| BoxMark(cx.new(|cx| UiAppearance::defaults(w, cx)), false));
+        for mode in [
+            crate::theme::ThemeMode::Dark,
+            crate::theme::ThemeMode::Light,
+        ] {
+            for checked in [true, false] {
+                let style = window.update(|win, cx| {
+                    let appearance = view.read(cx).0.clone();
+                    appearance.update(cx, |a, cx| a.set_mode(mode, cx));
+                    view.update(cx, |v, cx| {
+                        v.1 = checked;
+                        cx.notify();
+                    });
+                    win.draw(cx).clear(cx);
+                    appearance.read(cx).snapshot()
+                });
+                let bounds = window
+                    .debug_bounds(if checked {
+                        "checkbox-mark:true"
+                    } else {
+                        "checkbox-mark:false"
+                    })
+                    .unwrap();
+                assert_eq!(bounds.size, size(px(14.), px(14.)));
+                let tick = window.debug_bounds("checkbox-tick");
+                assert_eq!(tick.is_some(), checked);
+                if let Some(tick) = tick {
+                    assert!(
+                        bounds.contains(&tick.top_left()) && bounds.contains(&tick.bottom_right())
+                    );
+                }
+                let colors = style.theme.control_colors();
+                assert_ne!(colors.primary, colors.on_primary);
+                let expected_fill = if checked {
+                    colors.primary
+                } else {
+                    style.theme.color(Token::EditorBackground)
+                };
+                let expected_edge = if checked {
+                    colors.primary
+                } else {
+                    style.theme.color(Token::Border)
+                };
+                assert!(
+                    window.update(|win, _| win.painted_quads().iter().any(|quad| quad.bounds
+                        == bounds.scale(win.scale_factor())
+                        && quad.background == gpui::solid_background(expected_fill)
+                        && quad.border_color == expected_edge
+                        && quad.corner_radii == Default::default()))
+                );
+            }
+        }
+    }
+
     #[test]
     fn status_diagnostic_svgs_supply_an_explicit_severity_color_at_the_compact_size() {
         let metrics = crate::metrics::UiMetrics::default();
@@ -471,6 +761,90 @@ mod status_tests {
                 let mut expected = gpui::svg().size(px(metrics.rem_pixels(0.85)));
                 assert_eq!(svg.style().size, expected.style().size);
             }
+        }
+    }
+
+    #[gpui::test]
+    fn only_the_explicit_chip_has_a_background_and_the_status_survives_a_long_name(
+        cx: &mut TestAppContext,
+    ) {
+        struct Roles(Entity<UiAppearance>);
+        impl Render for Roles {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let status = |text| {
+                    StatusLabel::new(text, Icon::Warning, StatusTone::Warning, self.0.clone())
+                        .unwrap()
+                };
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(status("State"))
+                    .child(status("Not selected").status_bar().with_context(
+                        "location-status",
+                        "an unusually long declared project and document location",
+                        "an unusually long declared project and document location · Not selected",
+                    ))
+                    .child(status("Paused").chip())
+            }
+        }
+        let (view, window) =
+            cx.add_window_view(|w, cx| Roles(cx.new(|cx| UiAppearance::defaults(w, cx))));
+        window.simulate_resize(size(px(176.), px(200.)));
+        for font in [12, 14, 18, 24] {
+            window.update(|w, cx| {
+                let appearance = view.read(cx).0.clone();
+                appearance.update(cx, |a, cx| {
+                    a.set_fonts(
+                        crate::metrics::FontSize::new(font).unwrap(),
+                        crate::metrics::FontSize::CONTENT_DEFAULT,
+                        cx,
+                    )
+                });
+                w.draw(cx).clear(cx);
+            });
+            let value = window
+                .debug_bounds("status:triangle-alert.svg:State")
+                .unwrap();
+            let bar = window
+                .debug_bounds("status:triangle-alert.svg:Not selected")
+                .unwrap();
+            let chip = window
+                .debug_bounds("status:triangle-alert.svg:Paused")
+                .unwrap();
+            let name = window
+                .debug_bounds("text:an unusually long declared project and document location")
+                .unwrap();
+            let word = window.debug_bounds("text:Not selected").unwrap();
+            let style = window.update(|_, cx| view.read(cx).0.read(cx).snapshot());
+            assert!(name.right() <= bar.left() && word.right() <= px(176.));
+            let width = window.update(|w, _| {
+                w.text_system()
+                    .shape_line(
+                        "Not selected".into(),
+                        px(style.metrics.secondary_size()),
+                        &[gpui::TextRun {
+                            len: "Not selected".len(),
+                            font: gpui::font(FONT_FAMILY),
+                            ..Default::default()
+                        }],
+                        None,
+                    )
+                    .width
+            });
+            assert!((word.size.width - width).abs() <= px(1.));
+            assert!(word.size.height <= px(style.metrics.rem_pixels(1.2) + 1.));
+            window.update(|w, _| {
+                let scale = w.scale_factor();
+                let quads = w.painted_quads();
+                for (bounds, backed) in [(value, false), (bar, false), (chip, true)] {
+                    let filled = quads.iter().any(|q| {
+                        q.background == style.theme.color(Token::WarningBackground).into()
+                            && (q.bounds.origin.y.0 - f32::from(bounds.top()) * scale).abs() <= 1.
+                    });
+                    assert_eq!(filled, backed, "{bounds:?}");
+                }
+            });
         }
     }
 
@@ -501,8 +875,8 @@ mod status_tests {
                 assert!(chip.right() <= px(width));
                 assert!(body.left() >= icon.right() && body.right() <= chip.right());
                 assert!(body.bottom() <= chip.bottom());
-                assert!((icon.size.width - px(metrics.secondary_size())).abs() <= px(1.));
-                assert!((icon.size.height - px(metrics.secondary_size())).abs() <= px(1.));
+                assert!((icon.size.width - px(metrics.body_size())).abs() <= px(1.));
+                assert!((icon.size.height - px(metrics.body_size())).abs() <= px(1.));
                 assert!(
                     icon.top() >= body.top()
                         && icon.bottom() <= body.top() + px(metrics.rem_pixels(1.2))
@@ -514,9 +888,7 @@ mod status_tests {
                     );
                 } else {
                     assert!(
-                        (chip.size.height - px(metrics.rem_pixels(1.2) + 4. * metrics.line()))
-                            .abs()
-                            <= px(1.),
+                        (chip.size.height - px(metrics.rem_pixels(1.2))).abs() <= px(1.),
                         "{words}"
                     );
                 }

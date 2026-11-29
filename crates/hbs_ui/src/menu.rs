@@ -3,10 +3,7 @@
 // crates/gpui/examples/popover.rs, crates/gpui/src/elements/{anchored,uniform_list}.rs,
 // and crates/gpui/src/{window.rs,app/test_context.rs} (Apache-2.0). See ../NOTICE.md.
 // Dismissal, focus restoration and item navigation are original.
-use crate::{
-    Button, TruncatedLabel, UiAppearance, focus_handle, icons::Icon, metrics::FONT_FAMILY,
-    theme::Token,
-};
+use crate::{Button, UiAppearance, focus_handle, icons::Icon, metrics::FONT_FAMILY, theme::Token};
 use gpui::{
     Anchor, AnyElement, Bounds, Context, Entity, EventEmitter, FocusHandle, ListAlignment,
     ListOffset, ListState, Pixels, Render, ScrollStrategy, SharedString, UniformListScrollHandle,
@@ -17,6 +14,8 @@ use std::{cell::Cell, ops::Range, rc::Rc};
 // A compact floating list shows eight rows before scrolling. This is a kit choice,
 // not an upstream measurement or a limit on the number of supplied entries.
 const VISIBLE_MENU_ROWS: usize = 8;
+/// Height shared by the grouped menu bar and its host title strip.
+pub const GROUP_MENU_HEIGHT_REM: f32 = 2.15;
 /// What an open menu without entries shows.
 pub const MENU_EMPTY: crate::UiPhrase = crate::UiPhrase::new("No items", "항목 없음");
 
@@ -119,7 +118,6 @@ pub struct Menu {
     english: Option<SharedString>,
     label: SharedString,
     trigger_icon: Option<Icon>,
-    fitted_trigger: bool,
     entries: Vec<MenuEntry>,
     groups: Vec<(crate::UiPhrase, usize)>,
     group: usize,
@@ -152,9 +150,9 @@ impl Menu {
         self.trigger_icon = Some(icon);
         self
     }
-    /// Fits the closed trigger to its icon and label while keeping the popup's full width.
+    /// Shows the default label and trailing chevron, including after an icon-only override.
     pub fn with_fitted_trigger(mut self) -> Self {
-        self.fitted_trigger = true;
+        self.trigger_icon = None;
         self
     }
     pub fn with_english(mut self, english: &'static str) -> Self {
@@ -186,7 +184,6 @@ impl Menu {
             label: label.into(),
             english: None,
             trigger_icon: None,
-            fitted_trigger: false,
             entries,
             groups: Vec::new(),
             group: 0,
@@ -233,10 +230,11 @@ impl Menu {
     }
     fn popup_width(&mut self, window: &Window, style: crate::UiStyle) -> f32 {
         let metrics = style.metrics;
-        if self.groups.is_empty() && self.trigger_icon.is_none() {
-            return metrics.menu_width();
-        }
-        let minimum = metrics.rem_pixels(19.3);
+        let minimum = if self.groups.is_empty() && self.trigger_icon.is_none() {
+            metrics.menu_width()
+        } else {
+            metrics.rem_pixels(19.3)
+        };
         if !self.open {
             return minimum;
         }
@@ -264,14 +262,14 @@ impl Menu {
             .iter()
             .map(|e| {
                 let hint = e.right_text(style.language).map_or(0., |s| {
-                    line_width(s, metrics.secondary_size()) + metrics.padding()
+                    line_width(s, metrics.secondary_size()).ceil() + metrics.padding()
                 });
                 let arrow = if e.children.is_empty() {
                     0.
                 } else {
                     metrics.icon_size()
                 };
-                line_width(e.label_in(style.language), metrics.ui_font_size())
+                line_width(e.label_in(style.language), metrics.ui_font_size()).ceil()
                     + hint
                     + arrow
                     + metrics.padding() * 2.
@@ -507,16 +505,9 @@ impl Menu {
                     .hover(move |row| row.bg(style.selected_row_color()))
             })
             .child(
-                TruncatedLabel::new(
-                    ("menu-entry-label", index),
-                    entry.label_in(style.language).clone(),
-                    self.appearance.clone(),
-                )
-                .color(if enabled {
-                    Token::Text
-                } else {
-                    Token::TextDisabled
-                }),
+                crate::painted_text(entry.label_in(style.language).clone())
+                    .flex_shrink_0()
+                    .whitespace_nowrap(),
             )
             .when_some(entry.right_text(style.language).cloned(), |row, key| {
                 let title = entry.label_in(style.language).clone();
@@ -632,12 +623,11 @@ impl Render for Menu {
             &self.trigger_focus,
             self.appearance.clone(),
         )
-        .icon(Icon::Menu)
         .selected(self.open);
         let trigger = if let Some(icon) = self.trigger_icon {
             trigger.icon_only(icon)
         } else {
-            trigger
+            trigger.trailing_icon(Icon::Down)
         };
         let trigger = trigger.on_activate(move |window, cx| {
             if let Some(menu) = weak.upgrade() {
@@ -647,16 +637,13 @@ impl Render for Menu {
         let mut root = div()
             .id("menu")
             .debug_selector(|| "menu".into())
+            .self_start()
             .relative()
             .flex()
             .flex_col()
             .when(self.trigger_icon.is_some(), |trigger| {
                 trigger.w(px(metrics.button_height()))
             })
-            .when(
-                self.trigger_icon.is_none() && !self.fitted_trigger,
-                |trigger| trigger.w(px(popup_width)),
-            )
             .h(px(metrics.button_height()))
             .flex_shrink_0()
             .child(
@@ -687,7 +674,7 @@ impl Render for Menu {
                 .flex()
                 .items_center()
                 .flex_shrink_0()
-                .h(px(metrics.tree_row_height()));
+                .h(px(metrics.rem_pixels(GROUP_MENU_HEIGHT_REM)));
             for (index, (label, _)) in self.groups.iter().enumerate() {
                 let bounds = self.group_bounds[index].clone();
                 let changed = cx.weak_entity();
@@ -940,6 +927,103 @@ mod tests {
     }
 
     #[gpui::test]
+    fn menu_names_and_reasons_fit_and_the_export_trigger_has_a_trailing_chevron(
+        cx: &mut TestAppContext,
+    ) {
+        let reason = "Unavailable (bench connected or run in progress)";
+        let name = "New project…";
+        let entries = || {
+            vec![
+                MenuEntry::new(name).disabled(reason).unwrap(),
+                MenuEntry::new("Save").with_shortcut(Some("Ctrl+S".into())),
+            ]
+        };
+        let handle = cx.open_window(size(px(820.), px(340.)), |window, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+            let menu = cx.new(|cx| Menu::new("Export", entries(), appearance.clone(), 0, cx));
+            Fixture {
+                menu,
+                appearance,
+                behind_clicks: 0,
+                selected: None,
+            }
+        });
+        let fixture = handle.root(cx).unwrap();
+        let mut cx = VisualTestContext::from_window(handle.into(), cx);
+        redraw(&mut cx);
+        let label = cx.debug_bounds("menu-button-label").unwrap();
+        let arrow = cx.debug_bounds("menu-button-icon").unwrap();
+        let trigger = cx.debug_bounds("menu").unwrap();
+        assert!(
+            label.right() <= arrow.left() && trigger.size.width < px(120.),
+            "{trigger:?}: {label:?}, {arrow:?}"
+        );
+        cx.simulate_click(label.center(), Modifiers::none());
+        redraw(&mut cx);
+        let verify = |cx: &mut VisualTestContext| {
+            let popup = cx.debug_bounds("menu-popup").unwrap();
+            for (label, note, index) in [(name, reason, 0), ("Save", "Ctrl+S", 1)] {
+                let left = cx
+                    .debug_bounds(Box::leak(crate::text_selector(label).into_boxed_str()))
+                    .unwrap();
+                let right = cx
+                    .debug_bounds(Box::leak(
+                        format!("menu-note:{label}:{note}").into_boxed_str(),
+                    ))
+                    .unwrap();
+                let (a, b) = cx.update(|w, cx| {
+                    let metrics = fixture.read(cx).appearance.read(cx).snapshot().metrics;
+                    let width = |text: &str, size| {
+                        w.text_system()
+                            .shape_line(
+                                text.to_owned().into(),
+                                px(size),
+                                &[gpui::TextRun {
+                                    len: text.len(),
+                                    font: gpui::font(FONT_FAMILY),
+                                    ..Default::default()
+                                }],
+                                None,
+                            )
+                            .width
+                    };
+                    (
+                        width(label, metrics.body_size()),
+                        width(note, metrics.secondary_size()),
+                    )
+                });
+                assert!(
+                    left.size.width + px(0.5) >= a
+                        && right.size.width + px(0.5) >= b
+                        && popup.left() <= left.left()
+                        && left.right() <= right.left()
+                        && right.right() <= popup.right(),
+                    "row {index}: {popup:?} {left:?} {right:?}; measured {a:?} {b:?}"
+                );
+            }
+        };
+        verify(&mut cx);
+        fixture.update(&mut cx, |f, cx| {
+            f.menu = cx.new(|cx| {
+                Menu::new("File", entries(), f.appearance.clone(), 0, cx)
+                    .with_groups(vec![(crate::UiPhrase::new("File", "파일"), 0)])
+            });
+            cx.notify();
+        });
+        redraw(&mut cx);
+        let head = cx.debug_bounds("menu-head-0").unwrap();
+        cx.simulate_click(head.center(), Modifiers::none());
+        redraw(&mut cx);
+        let popup = cx.debug_bounds("menu-popup").unwrap();
+        assert!(
+            (head.size.height - px(30.)).abs() <= px(1.)
+                && (head.bottom() - popup.top()).abs() <= px(1.),
+            "{head:?}, {popup:?}"
+        );
+        verify(&mut cx);
+    }
+
+    #[gpui::test]
     fn menu_dismissal_restores_focus_and_paints_above_a_later_sibling(cx: &mut TestAppContext) {
         let handle = cx.open_window(size(px(500.), px(440.)), |window, cx| {
             let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
@@ -1127,7 +1211,8 @@ mod tests {
         assert_eq!(cx.update(|window, cx| window.simulate_next_frame(cx)), 0);
         let active = cx.debug_bounds("menu-active-row").unwrap();
         let popup = cx.debug_bounds("menu-popup").unwrap();
-        assert_eq!(active.size.height, px(39.));
+        let pixel = cx.update(|w, _| px(1. / w.scale_factor()));
+        assert!((active.size.height - px(1.6 * FontSize::MAX.pixels())).abs() <= pixel);
         assert!(
             active.top() >= popup.top() && active.bottom() <= popup.bottom(),
             "{active:?}; {popup:?}"
@@ -1148,7 +1233,7 @@ mod tests {
             popup.top() >= trigger.bottom() && popup.bottom() <= px(200.),
             "{popup:?}; {trigger:?}"
         );
-        assert_eq!(active.size.height, px(39.));
+        assert!((active.size.height - px(1.6 * FontSize::MAX.pixels())).abs() <= pixel);
         assert!(
             active.top() >= popup.top() && active.bottom() <= popup.bottom(),
             "{active:?}; {popup:?}"

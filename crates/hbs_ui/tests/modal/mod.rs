@@ -204,6 +204,46 @@ fn the_dialog_header_and_footer_frame_the_body_and_the_close_button_cancels(
     assert!(header.top() >= layer.top() + px(59.));
     assert!(header.bottom() <= body.top() && body.bottom() <= footer.top());
     assert!(header.contains(&close.center()) && close.center().x > header.center().x);
+    assert_eq!(
+        close.size.width, close.size.height,
+        "icon-only dismiss target"
+    );
+    let language = f
+        .harness
+        .read(|host, cx| host.appearance.read(cx).snapshot().language);
+    f.harness
+        .cx
+        .simulate_mouse_move(close.center(), None, gpui::Modifiers::none());
+    f.harness.draw();
+    f.harness
+        .cx
+        .executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    f.harness.draw();
+    let tooltip = language.label("text:Close  Esc", "text:닫기  Esc");
+    assert!(
+        f.harness.bounds(tooltip).is_some(),
+        "the dismiss tooltip names its shortcut"
+    );
+    for (mode, ink) in [
+        (hbs_ui::theme::ThemeMode::Dark, gpui::black().opacity(0.28)),
+        (
+            hbs_ui::theme::ThemeMode::Light,
+            gpui::Hsla::from(gpui::rgb(0x14161e)).opacity(0.18),
+        ),
+    ] {
+        f.harness.mode(mode);
+        f.harness.draw();
+        f.harness.cx.update(|w, _| {
+            assert!(
+                w.painted_quads()
+                    .iter()
+                    .any(|quad| quad.bounds == layer.scale(w.scale_factor())
+                        && quad.background == ink.into()),
+                "{mode:?} overlay"
+            );
+        });
+    }
     f.harness.click(close.center(), gpui::Modifiers::none());
     assert_eq!(f.events.take(), [chosen(2)]);
 }

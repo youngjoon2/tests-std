@@ -465,7 +465,10 @@ fn overlay_at(
         .flex()
         .flex_col()
         .items_center()
-        .bg(gpui::black().opacity(0.28))
+        .bg(match theme {
+            crate::theme::Theme::Dark => gpui::black().opacity(0.28),
+            crate::theme::Theme::Light => gpui::Hsla::from(gpui::rgb(0x14161e)).opacity(0.18),
+        })
         .pt(px(metrics.rem_pixels(inset_rem)))
         .child(
             style

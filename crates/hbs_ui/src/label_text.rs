@@ -21,13 +21,25 @@ pub(crate) enum LabelRole {
     Body,
     Secondary,
     Heading,
+    TableHeading {
+        style: crate::table::TableHeaderStyle,
+        right_aligned: bool,
+    },
     Code,
 }
 
 impl LabelRole {
     pub(crate) fn size(self, style: UiStyle) -> Pixels {
         px(match self {
-            Self::Body => style.metrics.body_size(),
+            Self::Body
+            | Self::TableHeading {
+                style: crate::table::TableHeaderStyle::Data,
+                ..
+            } => style.metrics.body_size(),
+            Self::TableHeading {
+                style: crate::table::TableHeaderStyle::Readings,
+                ..
+            } => style.metrics.secondary_size(),
             Self::Secondary | Self::Heading => style.metrics.secondary_size(),
             Self::Code => style.metrics.content_font_size(),
         })
@@ -88,9 +100,15 @@ impl ElidedText {
         window: &Window,
     ) -> ShapedLine {
         let mut face = font(self.role.family());
-        if self.role == LabelRole::Heading {
-            face.weight = gpui::FontWeight::SEMIBOLD;
-        }
+        face.weight = match self.role {
+            LabelRole::Heading
+            | LabelRole::TableHeading {
+                style: crate::table::TableHeaderStyle::Data,
+                ..
+            } => gpui::FontWeight::SEMIBOLD,
+            LabelRole::TableHeading { .. } => gpui::FontWeight::MEDIUM,
+            _ => face.weight,
+        };
         let run = TextRun {
             len: text.len(),
             font: face,

@@ -1,7 +1,7 @@
 use crate::state::{LayoutState, Rect, Region};
 
 // T055/T009 local design dimensions, in UI rem. No external settings are read.
-pub(crate) const TITLE: f32 = 2.15;
+pub(crate) const TITLE: f32 = hbs_ui::menu::GROUP_MENU_HEIGHT_REM;
 pub(crate) const STATUS: f32 = 1.75;
 pub(crate) const CENTER_W: f32 = 20.;
 pub(crate) const CENTER_H: f32 = 10.;

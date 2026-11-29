@@ -68,6 +68,12 @@ impl RenderOnce for DialogFrame {
         let theme = self.style.theme;
         let cancel = self.cancel;
         let click = cancel.clone();
+        let style = self.style;
+        let close_tip = if self.standalone {
+            style.language.label("Close", "닫기")
+        } else {
+            style.language.label("Close  Esc", "닫기  Esc")
+        };
         let side = px(metrics.rem_pixels(1.15));
         let gutter = px(metrics.rem_pixels(0.5));
         div()
@@ -110,9 +116,12 @@ impl RenderOnce for DialogFrame {
                             .debug_selector(|| "dialog-dismiss".into())
                             .flex()
                             .items_center()
-                            .gap(px(metrics.space()))
-                            .px(gutter)
-                            .text_size(px(metrics.secondary_size()))
+                            .justify_center()
+                            .size(px(metrics.button_height()))
+                            .tooltip(move |_, cx| {
+                                cx.new(|_| crate::tooltip::StyledTooltip(style, close_tip.into()))
+                                    .into()
+                            })
                             .text_color(theme.color(Token::TextMuted))
                             .cursor_pointer()
                             .hover(|d| d.bg(theme.color(Token::GhostHover)))
@@ -120,8 +129,7 @@ impl RenderOnce for DialogFrame {
                                 click(window, cx);
                                 cx.stop_propagation();
                             })
-                            .child(Icon::Close.draw(theme, Token::TextMuted, metrics))
-                            .when(!self.standalone, |dismiss| dismiss.child("Esc")),
+                            .child(Icon::Close.draw(theme, Token::TextMuted, metrics)),
                     ),
             )
             .child(

@@ -195,7 +195,9 @@ fn actual_bounds_scale_at_12_16_24_while_border_stays_one_dip() {
     f.key("tab");
     for (font, height, padding, gap, icon) in [
         (12, 20.4, 6., 3., 12.),
+        (14, 23.8, 7., 3.5, 14.),
         (16, 27.2, 8., 4., 16.),
+        (18, 30.6, 9., 4.5, 18.),
         (24, 40.8, 12., 6., 24.),
     ] {
         let appearance = f.appearance();

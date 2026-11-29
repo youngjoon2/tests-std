@@ -916,26 +916,33 @@ impl Assembly {
         use hbs_schema::Severity;
         use hbs_view_source::StripKind;
         let Some(shell) = &self.shell else { return };
-        let mut diagnostics = [None, None];
+        let mut diagnostics: [Option<hbs_shell::DiagnosticCount>; 4] = Default::default();
         let mut caret = None;
         if let Some(tab) = shell.read(cx).active_tab()
             && let Some(source) = self.source_view(&tab)
         {
             let frame = source.read(cx).frame(cx);
-            if !frame
+            let stale = frame
                 .strip()
                 .iter()
-                .any(|item| matches!(item.kind, StripKind::Stale(_)))
-            {
-                for item in frame.strip() {
-                    match item.kind {
-                        StripKind::Count(Severity::Error) => {
-                            diagnostics[0] = Some(item.text.clone())
-                        }
-                        StripKind::Count(Severity::Warning) => {
-                            diagnostics[1] = Some(item.text.clone())
-                        }
-                        _ => {}
+                .find(|item| matches!(item.kind, StripKind::Stale(_)));
+            for item in frame.strip() {
+                if let StripKind::Count(severity) = item.kind {
+                    let kind = match severity {
+                        Severity::Error => hbs_ui::icons::DiagnosticKind::Error,
+                        Severity::Warning => hbs_ui::icons::DiagnosticKind::Warning,
+                        Severity::Unresolved => hbs_ui::icons::DiagnosticKind::Unresolved,
+                        Severity::Hint => hbs_ui::icons::DiagnosticKind::Hint,
+                    };
+                    // The source's count item consists of its localized severity and a decimal count.
+                    if let Some((_, number)) = item.text.rsplit_once(' ') {
+                        diagnostics[kind as usize] = Some(hbs_shell::DiagnosticCount {
+                            number: number.to_owned().into(),
+                            tooltip: match stale {
+                                Some(reason) => format!("{} · {}", item.text, reason.text).into(),
+                                None => item.text.clone(),
+                            },
+                        });
                     }
                 }
             }

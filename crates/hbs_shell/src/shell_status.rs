@@ -23,7 +23,8 @@ impl StatusCell {
         let mut kinds = Vec::new();
         let buttons = |r: Region| (0..panels[r.index()].len()).map(move |i| Slot::Panel(r, i));
         kinds.extend(buttons(Region::Left));
-        kinds.extend([Slot::Diagnostic(0), Slot::Diagnostic(1), Slot::Spacer]);
+        kinds.extend((0..hbs_ui::icons::DiagnosticKind::ALL.len()).map(Slot::Diagnostic));
+        kinds.push(Slot::Spacer);
         kinds.extend((0..items).map(Slot::Item));
         kinds.extend([Slot::Caret, Slot::Bench]);
         kinds.extend((0..3).map(Slot::Choice));
@@ -52,7 +53,7 @@ impl Shell {
     /// missing caret occupy no space. A zero can only come from a completed check.
     pub fn set_document_indicators(
         &mut self,
-        diagnostics: [Option<SharedString>; 2],
+        diagnostics: [Option<DiagnosticCount>; 4],
         caret: Option<(usize, usize)>,
         cx: &mut Context<Self>,
     ) {
@@ -139,29 +140,31 @@ impl Shell {
                     .into_any_element()
             }
             Slot::Diagnostic(n) => {
-                let icon = [Icon::Error, Icon::Warning][n];
+                let kind = hbs_ui::icons::DiagnosticKind::ALL[n];
                 wrap.children(
                     self.active_tab
                         .as_ref()
                         .and(self.diagnostics[n].as_ref())
-                        .map(|label| {
-                            // The source strip count has the fixed bilingual form "word count".
-                            let count = label
-                                .rsplit_once(' ')
-                                .map_or(label.as_ref(), |(_, digits)| digits);
-                            Button::new(
-                                ("status-diagnostic", n),
-                                SharedString::from(count.to_owned()),
-                                &cell.focus,
-                                self.appearance.clone(),
+                        .and_then(|indicator| {
+                            let zero = indicator.number.as_ref() == "0";
+                            if zero && !kind.shows_zero() {
+                                return None;
+                            }
+                            Some(
+                                Button::new(
+                                    ("status-diagnostic", n),
+                                    indicator.number.clone(),
+                                    &cell.focus,
+                                    self.appearance.clone(),
+                                )
+                                .status_item()
+                                .tooltip_label(indicator.tooltip.clone())
+                                .icon(kind.icon())
+                                .icon_color(if zero { Token::TextMuted } else { kind.color() })
+                                .on_activate(|window, cx| {
+                                    window.dispatch_action(Box::new(ShowProblems), cx)
+                                }),
                             )
-                            .status_item()
-                            .tooltip_label(label.clone())
-                            .icon(icon)
-                            .icon_color([Token::Error, Token::Warning][n])
-                            .on_activate(|window, cx| {
-                                window.dispatch_action(Box::new(ShowProblems), cx)
-                            })
                         }),
                 )
                 .into_any_element()
@@ -205,7 +208,8 @@ impl Shell {
                                 self.bench_style.tone,
                                 self.appearance.clone(),
                             )
-                            .ok(),
+                            .ok()
+                            .map(hbs_ui::StatusLabel::status_bar),
                         )
                         .into_any_element()
                 } else {
@@ -260,22 +264,23 @@ impl Shell {
         for (i, cell) in self.cells.iter().enumerate() {
             let start_group = matches!(
                 cell.kind,
-                Slot::Diagnostic(0)
-                    | Slot::Choice(0)
-                    | Slot::Panel(Region::Bottom | Region::Right, 0)
+                Slot::Diagnostic(0) | Slot::Choice(0) | Slot::Panel(Region::Bottom, 0)
             );
             row = row.child(
                 div()
                     .flex()
                     .items_center()
                     .flex_shrink_0()
+                    .when(matches!(cell.kind, Slot::Panel(_, _)), |button| {
+                        button.mr(px(style.metrics.rem_pixels(2. / 14.)))
+                    })
                     .when(cell.kind == Slot::Spacer, |spacer| spacer.flex_1())
                     .when(start_group, |group| {
                         group.child(
                             div()
                                 .w(px(style.metrics.line()))
-                                .h(px(style.metrics.rem_pixels(1.05)))
-                                .mx(px(style.metrics.space()))
+                                .h(px(style.metrics.rem_pixels(1.0)))
+                                .mx(px(style.metrics.rem_pixels(4. / 14.)))
                                 .bg(style.theme.color(Token::BorderVariant)),
                         )
                     })
@@ -283,6 +288,7 @@ impl Shell {
             );
         }
         let mut content = div()
+            .px(px(style.metrics.rem_pixels(6. / 14.)))
             .flex()
             .items_center()
             .size_full()
@@ -362,6 +368,8 @@ impl Shell {
     ) -> impl IntoElement {
         let panel = &self.panels[region.index()][index];
         let key = panel.id.clone();
+        let title_id = panel.id.clone();
+        let subtitle_id = panel.id.clone();
         let menu_id = panel.id.clone();
         let parts = panel.header.as_ref();
         div()
@@ -371,22 +379,27 @@ impl Shell {
             .flex_shrink_0()
             .min_w_0()
             .h(px(style.metrics.tab_height()))
-            .px(px(style.metrics.space()))
-            .gap(px(style.metrics.space() * 0.5))
+            .pl(px(style.metrics.rem_pixels(10. / 14.)))
+            .pr(px(style.metrics.rem_pixels(6. / 14.)))
+            .gap(px(style.metrics.rem_pixels(6. / 14.)))
             .border_b_1()
             .border_color(style.theme.color(Token::BorderVariant))
             .child(
-                div().flex_shrink_0().child(
-                    hbs_ui::TruncatedLabel::new(
-                        "panel-header-title",
-                        panel.title.to_uppercase(),
-                        self.appearance.clone(),
-                    )
-                    .heading(),
-                ),
+                div()
+                    .debug_selector(move || format!("shell-panel-title-{title_id}"))
+                    .flex_shrink_0()
+                    .child(
+                        hbs_ui::TruncatedLabel::new(
+                            "panel-header-title",
+                            panel.title.to_uppercase(),
+                            self.appearance.clone(),
+                        )
+                        .heading(),
+                    ),
             )
             .child(
                 div()
+                    .debug_selector(move || format!("shell-panel-subtitle-{subtitle_id}"))
                     .min_w_0()
                     .flex_1()
                     .overflow_hidden()

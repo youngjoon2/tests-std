@@ -47,36 +47,68 @@ impl ScrollAxis {
     }
 }
 
-/// The scroll owner, never a second offset. Both supported sources share GPUI's
-/// ScrollHandle. A future variable-height adapter belongs behind this boundary.
+/// The only offset is the one maintained by GPUI's scrolling element.
 #[derive(Clone)]
-pub struct ScrollSource(ScrollHandle);
+pub enum ScrollSource {
+    Element(ScrollHandle),
+    List(gpui::ListState),
+}
 
 impl From<ScrollHandle> for ScrollSource {
     fn from(handle: ScrollHandle) -> Self {
-        Self(handle)
+        Self::Element(handle)
     }
 }
 
 impl From<UniformListScrollHandle> for ScrollSource {
     fn from(handle: UniformListScrollHandle) -> Self {
-        Self(handle.0.borrow().base_handle.clone())
+        Self::Element(handle.0.borrow().base_handle.clone())
+    }
+}
+
+impl From<gpui::ListState> for ScrollSource {
+    fn from(state: gpui::ListState) -> Self {
+        Self::List(state)
     }
 }
 
 impl ScrollSource {
+    fn bounds_and_offsets(&self) -> (Bounds<Pixels>, Point<Pixels>, Point<Pixels>) {
+        match self {
+            Self::Element(handle) => (handle.bounds(), handle.max_offset(), handle.offset()),
+            Self::List(state) => (
+                state.viewport_bounds(),
+                state.max_offset_for_scrollbar(),
+                state.scroll_px_offset_for_scrollbar(),
+            ),
+        }
+    }
+
+    fn set_dragging(&self, dragging: bool) {
+        if let Self::List(state) = self {
+            if dragging {
+                state.scrollbar_drag_started();
+            } else {
+                state.scrollbar_drag_ended();
+            }
+        }
+    }
+
     fn set_offset(&self, axis: ScrollAxis, offset: f32) {
-        let max = axis.coordinate(self.0.max_offset());
+        let (_, maximum, mut position) = self.bounds_and_offsets();
+        let max = axis.coordinate(maximum);
         if !offset.is_finite() || !max.is_finite() || max < 0. {
             return;
         }
-        let mut position = self.0.offset();
         let value = px(-offset.clamp(0., max));
         match axis {
             ScrollAxis::Vertical => position.y = value,
             ScrollAxis::Horizontal => position.x = value,
         }
-        self.0.set_offset(position);
+        match self {
+            Self::Element(handle) => handle.set_offset(position),
+            Self::List(state) => state.set_offset_from_scrollbar(position),
+        }
     }
 }
 
@@ -112,10 +144,10 @@ struct Geometry {
 
 impl Geometry {
     fn read(source: &ScrollSource, axis: ScrollAxis, rem: f32) -> Option<Self> {
-        let bounds = source.0.bounds();
+        let (bounds, max_offset, position) = source.bounds_and_offsets();
         let viewport = axis.length(bounds);
-        let maximum = axis.coordinate(source.0.max_offset());
-        let offset = -axis.coordinate(source.0.offset());
+        let maximum = axis.coordinate(max_offset);
+        let offset = -axis.coordinate(position);
         if ![viewport, maximum, offset, rem]
             .iter()
             .all(|v| v.is_finite())
@@ -191,6 +223,9 @@ impl Scrollbar {
 
     /// Use when the owner is not rendered (for example, an empty-state label).
     pub fn clear(&self) {
+        if self.state.borrow().drag.is_some() {
+            self.source.set_dragging(false);
+        }
         *self.state.borrow_mut() = State::default();
     }
 
@@ -200,6 +235,7 @@ impl Scrollbar {
             return;
         };
         let Some(geometry) = Geometry::read(&self.source, self.axis, rem) else {
+            self.source.set_dragging(false);
             state.drag = None;
             return;
         };
@@ -289,6 +325,7 @@ impl Scrollbar {
                     cx.stop_propagation();
                     if let Some(current) = Geometry::read(&down_bar.source, down_bar.axis, rem) {
                         if current.thumb_hit.contains(&event.position) {
+                            down_bar.source.set_dragging(true);
                             down_bar.state.borrow_mut().drag = Some(Drag {
                                 pointer: down_bar.axis.coordinate(event.position),
                             });
@@ -318,6 +355,7 @@ impl Scrollbar {
                             move_bar.drag_to(event.position, rem);
                             cx.stop_propagation();
                         } else {
+                            move_bar.source.set_dragging(false);
                             move_bar.state.borrow_mut().drag = None;
                         }
                         window.refresh();
@@ -336,6 +374,7 @@ impl Scrollbar {
                         && bar.state.borrow().drag.is_some()
                     {
                         bar.drag_to(event.position, rem);
+                        bar.source.set_dragging(false);
                         bar.state.borrow_mut().drag = None;
                         cx.stop_propagation();
                         window.refresh();

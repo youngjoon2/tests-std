@@ -184,7 +184,11 @@ impl Render for Controls {
                 Button::new("unavailable-button", "못 쓰는 단추", &self.focus[2], a())
                     .unavailable(Some("견본 이유".into())),
             ))
-            .child(StatusLabel::new("견본 상태", Icon::Info, StatusTone::Info, a()).unwrap())
+            .child(
+                StatusLabel::new("견본 상태", Icon::Info, StatusTone::Info, a())
+                    .unwrap()
+                    .chip(),
+            )
             .child(Toggle::new(
                 "off-toggle",
                 "꺼진 토글",
