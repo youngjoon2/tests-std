@@ -19,7 +19,7 @@ pub struct Button {
     focus: FocusHandle,
     appearance: Entity<UiAppearance>,
     icon: Option<Icon>,
-    icon_only: bool,
+    kind: crate::ButtonKind,
     disabled: bool,
     /// Drawn as disabled with this reason in the tooltip, and still activated: the owner says
     /// why it cannot run (`ux.md` 3).
@@ -41,7 +41,7 @@ impl Button {
             focus: focus.clone(),
             appearance,
             icon: None,
-            icon_only: false,
+            kind: crate::ButtonKind::Text,
             disabled: false,
             reason: None,
             selected: false,
@@ -55,7 +55,11 @@ impl Button {
     /// The required label is retained in the tooltip.
     pub fn icon_only(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
-        self.icon_only = true;
+        self.kind = crate::ButtonKind::Icon;
+        self
+    }
+    pub fn kind(mut self, kind: crate::ButtonKind) -> Self {
+        self.kind = kind;
         self
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -87,23 +91,17 @@ impl RenderOnce for Button {
         // `disabled` stops the owner's call; `inert` is the look of either.
         let disabled = self.disabled;
         let inert = disabled || self.reason.is_some();
-        let ghost = self.icon_only;
-        let background = if inert {
-            if ghost {
-                Token::GhostDisabled
-            } else {
-                Token::ElementDisabled
-            }
-        } else if self.selected {
-            if ghost {
-                Token::GhostSelected
-            } else {
-                Token::ElementSelected
-            }
-        } else if ghost {
-            Token::GhostBackground
+        use crate::surface::Press;
+        let kind = self.kind;
+        let selected = self.selected;
+        let ink = if inert {
+            theme.color(Token::TextDisabled)
+        } else if kind == crate::ButtonKind::Primary {
+            theme.control_colors().on_primary
+        } else if selected {
+            theme.color(Token::TextAccent)
         } else {
-            Token::ElementBackground
+            theme.color(Token::Text)
         };
         let click = self.activate.clone();
         let key = self.activate;
@@ -119,7 +117,8 @@ impl RenderOnce for Button {
             .reason
             .as_ref()
             .map(|reason| format!("{}-unavailable:{reason}", self.id));
-        let mut button = div()
+        let mut button = style
+            .control(div(), kind, selected, inert, Press::Rest)
             .id(self.id)
             .track_focus(&self.focus)
             .flex()
@@ -130,18 +129,9 @@ impl RenderOnce for Button {
             .h(px(metrics.button_height()))
             .px(px(metrics.padding()))
             .gap(px(metrics.space()))
-            .border(px(metrics.line()))
-            .border_color(theme.color(Token::BorderTransparent))
-            .bg(theme.color(background))
             .font_family(FONT_FAMILY)
             .text_size(px(metrics.ui_font_size()))
-            .text_color(theme.color(if inert {
-                Token::TextDisabled
-            } else if self.selected {
-                Token::TextAccent
-            } else {
-                Token::Text
-            }))
+            .text_color(ink)
             .focus_visible(move |s| s.border_color(theme.color(Token::BorderFocused)))
             .tooltip(move |_, cx| {
                 cx.new(|cx| Tooltip::new(tip.clone(), appearance.clone(), cx))
@@ -187,20 +177,8 @@ impl RenderOnce for Button {
         if !inert {
             button = button
                 .cursor_pointer()
-                .hover(move |s| {
-                    s.bg(theme.color(if ghost {
-                        Token::GhostHover
-                    } else {
-                        Token::ElementHover
-                    }))
-                })
-                .active(move |s| {
-                    s.bg(theme.color(if ghost {
-                        Token::GhostActive
-                    } else {
-                        Token::ElementActive
-                    }))
-                });
+                .hover(move |s| style.control(s, kind, selected, false, Press::Hover))
+                .active(move |s| style.control(s, kind, selected, false, Press::Down));
         }
         if let Some(icon) = self.icon {
             button = button.child(
@@ -222,7 +200,7 @@ impl RenderOnce for Button {
                     )),
             );
         }
-        if self.icon_only {
+        if kind == crate::ButtonKind::Icon {
             button.w(px(metrics.button_height()))
         } else {
             let words = self.label.clone();
@@ -234,19 +212,8 @@ impl RenderOnce for Button {
                         .debug_selector(move || label_selector.clone())
                         .min_w_0()
                         .flex()
-                        .overflow_hidden()
-                        .child(crate::label_text::elided_text(
-                            self.label,
-                            style,
-                            false,
-                            if inert {
-                                Token::TextDisabled
-                            } else if self.selected {
-                                Token::TextAccent
-                            } else {
-                                Token::Text
-                            },
-                        )),
+                        .whitespace_nowrap()
+                        .child(self.label),
                 )
         }
     }

@@ -674,7 +674,8 @@ impl Render for ComboBox {
             self.popup_size = Some(popup_size);
         }
         let frame = self.frame.clone();
-        let mut popup = div()
+        let mut popup = style
+            .floating(div())
             .id("combo-popup")
             .debug_selector(|| "combo-popup".into())
             .relative()

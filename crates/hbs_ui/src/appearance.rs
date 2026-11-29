@@ -64,6 +64,7 @@ impl UiPhrase {
 /// One immutable set of colors and dimensions for a render pass.
 #[derive(Clone, Copy, Debug)]
 pub struct UiStyle {
+    pub depth: crate::ButtonDepth,
     pub language: UiLanguage,
     pub theme: Theme,
     pub metrics: UiMetrics,
@@ -71,6 +72,7 @@ pub struct UiStyle {
 
 /// One per window. Widgets observe this entity, including already-open tooltips.
 pub struct UiAppearance {
+    depth: crate::ButtonDepth,
     language: UiLanguage,
     mode: ThemeMode,
     metrics: UiMetrics,
@@ -92,6 +94,7 @@ impl UiAppearance {
         })
         .detach();
         Self {
+            depth: crate::ButtonDepth::default(),
             language: UiLanguage::default(),
             mode,
             metrics: UiMetrics::new(ui, content),
@@ -111,9 +114,18 @@ impl UiAppearance {
 
     pub fn snapshot(&self) -> UiStyle {
         UiStyle {
+            depth: self.depth,
             language: self.language,
             theme: Theme::resolve(self.mode, self.appearance),
             metrics: self.metrics,
+        }
+    }
+
+    pub fn set_depth(&mut self, depth: crate::ButtonDepth, cx: &mut Context<Self>) {
+        if self.depth != depth {
+            self.depth = depth;
+            cx.notify();
+            cx.refresh_windows();
         }
     }
 

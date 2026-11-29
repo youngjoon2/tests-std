@@ -86,6 +86,7 @@ use self::window::Restore;
 /// returned, as `AssemblyEvent::WindowFailed`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StartError {
+    Fonts(SharedString),
     /// The kit refused the key protection (`hbs_ui::install_text_input_keymap`): its text.
     Keymap(SharedString),
     /// The shell refused a registration of the assembly's fixed tables.
@@ -100,6 +101,11 @@ impl StartError {
     /// in both languages.
     pub fn message_in(&self, lang: hbs_ui::UiLanguage) -> String {
         match self {
+            StartError::Fonts(text) => hbs_ui::ui_format!(
+                lang,
+                "Could not load studio fonts: {text}",
+                "스튜디오 글꼴을 불러오지 못함: {text}"
+            ),
             StartError::Keymap(text) => {
                 hbs_ui::ui_format!(
                     lang,
@@ -299,6 +305,7 @@ impl Assembly {
     /// when this returns; `Err` is only what fails before: the key protection or a
     /// registration.
     pub fn start(inputs: AppInputs, cx: &mut App) -> Result<Entity<Assembly>, StartError> {
+        hbs_ui::install_fonts(cx).map_err(|e| StartError::Fonts(e.to_string().into()))?;
         hbs_shell::install_keymap(cx);
         hbs_shell::install_debug_keymap(cx);
         hbs_view_review::install_keymap(cx);

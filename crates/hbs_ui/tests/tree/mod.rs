@@ -204,7 +204,7 @@ fn a_frame_of_fifty_thousand_rows_asks_and_builds_only_the_rows_of_the_viewport(
 ) {
     let mut f = open(cx);
     let source = f.show(RowSource::new(one_folder(50_000)));
-    let row_height = f.harness.style().metrics.row_height();
+    let row_height = f.harness.style().metrics.tree_row_height();
     for id in ["견본 0", "견본 25000", "견본 49999"] {
         f.select(id).unwrap();
         source.forget_asked();
@@ -332,7 +332,7 @@ fn the_frame_records_depth_expansion_selection_and_no_fault(cx: &mut TestAppCont
         marks,
         [false, false, false, false, true, false, false, false]
     );
-    let height = f.harness.style().metrics.row_height();
+    let height = f.harness.style().metrics.tree_row_height();
     for pair in f.frame().rows.windows(2) {
         assert_eq!(pair[0].bounds.bottom(), pair[1].bounds.top());
         assert_eq!(pair[0].bounds.size.height, px(height));
@@ -420,7 +420,7 @@ fn each_faulty_row_is_drawn_in_its_place_with_its_fault(cx: &mut TestAppContext)
             .map(|index| (index, (index == case.row).then_some(case.error)))
             .collect();
         assert_eq!(f.faults(), expected, "{}", case.name);
-        let height = f.harness.style().metrics.row_height();
+        let height = f.harness.style().metrics.tree_row_height();
         for pair in frame.rows.windows(2) {
             assert_eq!(
                 pair[0].bounds.bottom(),
@@ -741,7 +741,10 @@ fn the_rows_follow_the_font(cx: &mut TestAppContext) {
     for font in [12, 24, 16] {
         f.harness.fonts(font, font);
         let frame = f.frame();
-        assert_eq!(frame.rows[0].bounds.size.height, px(2. * font as f32));
+        assert_eq!(
+            frame.rows[0].bounds.size.height,
+            px((1.6 * font as f32).ceil())
+        );
         assert!(frame.rows.iter().any(|row| row.selected));
     }
 }

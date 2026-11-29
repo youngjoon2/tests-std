@@ -20,7 +20,7 @@ use super::{
 };
 use crate::debug_display::GutterMark;
 use crate::{
-    Tooltip, UiPhrase, UiStyle, icons::Icon, input_focus, metrics::FONT_FAMILY, painted_text,
+    Tooltip, UiPhrase, UiStyle, icons::Icon, input_focus, metrics::CODE_FONT_FAMILY, painted_text,
     theme::Theme, theme::Token,
 };
 use gpui::{
@@ -315,7 +315,7 @@ impl DocumentEditor {
                             metrics.font_size,
                             &[TextRun {
                                 len: label.len(),
-                                font: font(FONT_FAMILY),
+                                font: font(CODE_FONT_FAMILY),
                                 color: theme.color(mark.token()),
                                 ..Default::default()
                             }],
@@ -345,7 +345,7 @@ impl DocumentEditor {
                         metrics.font_size,
                         &[TextRun {
                             len: label.len(),
-                            font: font(FONT_FAMILY),
+                            font: font(CODE_FONT_FAMILY),
                             color: theme.color(token),
                             ..Default::default()
                         }],
@@ -1188,7 +1188,7 @@ pub(super) fn render(
         .overflow_hidden()
         .bg(theme.color(Token::EditorBackground))
         .text_color(theme.color(Token::EditorForeground))
-        .font_family(FONT_FAMILY)
+        .font_family(CODE_FONT_FAMILY)
         .text_size(px(metrics.ui_font_size()))
         .child(
             canvas(

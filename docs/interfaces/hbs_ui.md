@@ -3159,3 +3159,20 @@ pub fn toggle_selector(on: bool, label: &str) -> String;   // "toggle:on:{label}
     바탕과 손잡이뿐이고, 각각 그 반경이다.
 - 실물의 모양(두 테마에서 꺼짐과 켜짐이 구분되는지, 각진 화면 안에서 어색하지 않은지)은 소유자 확인이다.
 - 소스: `src/toggle.rs`.
+
+## UIX 공통 부품 (ADR 0053)
+
+뷰는 창의 `Entity<UiAppearance>`를 읽어 같은 `UiStyle`로 그린다. `UiAppearance::set_depth`는 열린 창을 다시 그린다. `ButtonDepth`의 네 값은 `Flat`, `Bevel`, `SoftShadow`(기본), `Gradient`다.
+
+| 그릴 것 | API와 사용법 |
+|---|---|
+| 글 단추 | `Button::new(id, label, focus, appearance)`. 이름 전체의 너비를 쓰고 눌렀을 때 소유자의 동작을 호출한다. |
+| 아이콘 단추 | `.icon_only(Icon)`. 레이블은 툴팁에 남긴다. `.unavailable(Some(reason))`은 이유를 툴팁에 보이고 기존 거부 동작을 보존한다. |
+| 주 동작 | 마지막 확정 동작 하나에 `.kind(ButtonKind::Primary)`를 쓴다. |
+| 나뉜 고르기 | `style.segment_group().children(buttons)`. 각 단추에 `.kind(ButtonKind::Segment).selected(is_current)`와 원래의 포커스·동작을 준다. |
+| 떠 있는 면 | `style.floating(div())`. 메뉴, 펼친 목록, 툴팁, 모달은 현재 입체감과 테마의 테두리·그림자를 쓴다. |
+| 정보 구역 | `style.section(heading).child(style.section_row(label, value))`. 값에는 텍스트나 조작 부품을 넣는다. 원문은 `style.code_box(text)`에 넣는다. |
+| 글자 세 단계 | `style.metrics.title_size()`, `.body_size()`, `.secondary_size()`는 px 값이다. 구역 머리와 본문은 같은 크기이고 머리는 SemiBold다. |
+| 줄임 | 줄 폭이 제한된 이름은 `TruncatedLabel::new(id, full_text, appearance)`를 쓴다. 줄인 이름에도 전체 글이 툴팁으로 남는다. |
+
+앱과 키트 견본 창은 시작할 때 `install_fonts(cx)`로 IBM Plex Sans KR Regular·SemiBold와 D2Coding Regular를 등록한다. 편집기의 글리프 측정과 그리기는 같은 D2Coding을 쓴다.

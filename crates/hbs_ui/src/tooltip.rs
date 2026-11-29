@@ -63,7 +63,8 @@ impl Render for Tooltip {
         };
         #[cfg(test)]
         RENDERED_TOOLTIPS.with(|texts| texts.borrow_mut().push(text.clone()));
-        div()
+        style
+            .floating(div())
             .id("tooltip")
             .debug_selector(|| "tooltip".into())
             .max_w(px(style.metrics.tooltip_max_width()))

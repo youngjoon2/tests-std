@@ -3,8 +3,9 @@
 
 use gpui::{Pixels, px};
 
-/// The UI uses the system font without bundling it.
-pub const FONT_FAMILY: &str = "Malgun Gothic";
+/// Families embedded by the application before its first window.
+pub const FONT_FAMILY: &str = "IBM Plex Sans KR";
+pub const CODE_FONT_FAMILY: &str = "D2Coding";
 
 /// Integer font size accepted by the kit (T054 manager decision 4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,11 +100,24 @@ impl UiMetrics {
         units * self.ui.pixels()
     }
 
+    pub fn title_size(self) -> f32 {
+        self.rem_pixels(1.14)
+    }
+    pub fn body_size(self) -> f32 {
+        self.ui_font_size()
+    }
+    pub fn secondary_size(self) -> f32 {
+        self.rem_pixels(0.88)
+    }
+
     pub fn button_height(self) -> f32 {
         self.rem_pixels(2.0)
     }
     pub fn tab_height(self) -> f32 {
         self.rem_pixels(2.0)
+    }
+    pub fn tree_row_height(self) -> f32 {
+        self.rem_pixels(1.6).ceil()
     }
     pub fn row_height(self) -> f32 {
         self.rem_pixels(2.0)
@@ -168,6 +182,7 @@ mod tests {
             assert_eq!(metrics.button_height(), height);
             assert_eq!(metrics.tab_height(), height);
             assert_eq!(metrics.row_height(), height);
+            assert_eq!(metrics.tree_row_height(), (font as f32 * 1.6).ceil());
             assert_eq!(metrics.padding(), padding);
             assert_eq!(metrics.space(), space);
             assert_eq!(metrics.icon_size(), icon);

@@ -184,3 +184,17 @@ and `crates/gpui/src/text_system/{line.rs,line_layout.rs}`. The multiline cache,
 wrapping, viewport geometry and shared `src/input_focus.rs` registry are local
 code. Full license: `assets/LICENSE-GPUI-APACHE`. No GPL sources, dependencies
 or assets were added. Tests use only TestPlatform events and submitted geometry.
+
+## UIX studio fonts
+
+The studio embeds the following unmodified faces under the SIL Open Font License 1.1. The UI uses IBM Plex Sans KR Regular and SemiBold. The editor uses D2Coding Regular without ligatures.
+
+| Font file under `assets/fonts/` | Bytes | SHA-256 |
+|---|---:|---|
+| IBMPlexSansKR-Regular.ttf | 2533776 | 193af4c0c4f979251edd13708ea4c3eb4d0d07f9352b3d2a58b43b042767183b |
+| IBMPlexSansKR-SemiBold.ttf | 2481868 | c1640995dae522401987918ac5caf90c2d7ecc90552216b653c97754fa941eb3 |
+| D2Coding.ttf | 4119796 | d5f2b6bf5b1826cfbf3734c70582f0cd42ea2e1d6c2636ae681b612bc9c5682f |
+
+IBM distributes the complete hinted TrueType faces in its Plex Sans KR package 1.1.0. [IBM source at ba3013d](https://github.com/IBM/plex/tree/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-sans-kr/fonts/complete/ttf/hinted) · [Included license](assets/fonts/OFL-IBM.txt)
+
+NAVER distributes the regular face in the D2Coding folder of the VER1.4.0 archive. [NAVER release](https://github.com/naver/d2-coding-font/releases/tag/VER1.4.0) · [Included license](assets/fonts/OFL-D2Coding.txt)
