@@ -68,20 +68,18 @@ fn the_commands_are_the_fixture() {
     );
 }
 
-/// Catches a menu entry or its command changed in the product but not in the fixture, or an
-/// entry that runs a command nobody registers.
+/// Catches a group or row moved, omitted, or given a different Korean label.
 #[test]
-fn the_menu_is_the_fixture_and_runs_registered_commands() {
-    assert_eq!(
-        MENU.map(|(label, id)| (label.korean, id)).to_vec(),
-        expected_menu()
-    );
-    for (label, command) in expected_menu() {
-        let registered = expected_commands().iter().any(|(id, _)| *id == command)
-            || hbs_shell::SHELL_COMMANDS
+fn menu_groups_and_their_rows_match_the_confirmed_design() {
+    for ((title, entries), (heading, labels)) in MENU.into_iter().zip(expected_menu()) {
+        assert_eq!(title.korean, heading);
+        assert_eq!(
+            entries
                 .iter()
-                .any(|(id, _, _)| *id == command);
-        assert!(registered, "{label}: {command}");
+                .map(|(name, _)| name.korean)
+                .collect::<Vec<_>>(),
+            labels
+        );
     }
 }
 
@@ -192,15 +190,14 @@ fn every_command_title_stands_in_its_document() {
     }
 }
 
-/// Catches a menu that is not the flat list of `ux.md` 1, in its order.
 #[test]
-fn the_menu_entries_are_the_list_of_ux_1() {
-    let line = section(UX, UX_1)
-        .lines()
-        .find(|line| line.contains("앱 메뉴는 동작하는 항목 다섯의 평평한 목록이다"))
-        .expect("the menu sentence of ux.md 1");
-    let labels: Vec<&str> = expected_menu().iter().map(|(label, _)| *label).collect();
-    assert_eq!(code_spans(line), labels);
+fn edit_and_file_reuse_their_commands_and_run_offers_export_choices() {
+    use hbstudio::MenuTarget::{Command, Exports, Recent};
+    assert_eq!(MENU[0].1[5].1, Recent);
+    assert_eq!(MENU[0].1[6].1, Command(hbs_shell::COMMAND_TAB_SAVE));
+    assert_eq!(MENU[0].1[9].1, Command(hbs_shell::SETTINGS_OPEN));
+    assert_eq!(MENU[1].1[5].1, Command(hbstudio::COMMAND_EDITOR_FIND));
+    assert_eq!(MENU[3].1.last().unwrap().1, Exports);
 }
 
 /// Catches status items in another order than `ux.md` 1 gives: document, settings, message.

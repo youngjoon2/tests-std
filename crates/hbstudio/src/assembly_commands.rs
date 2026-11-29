@@ -29,7 +29,7 @@ use crate::text::{
 /// The palette commands of package FX-RES (`src/commands_wave3.rs`): `lib.rs`, which declares
 /// the other command tables, is outside that package, so the assembly declares this one.
 #[path = "commands_wave3.rs"]
-mod wave3;
+pub(super) mod wave3;
 
 /// The palette commands of package FX-BRK (`src/commands_brk.rs`), the breakpoint list's; read
 /// here for the same reason as FX-RES's table. `assembly_run.rs` runs them.
@@ -150,6 +150,7 @@ pub(super) fn command_titles() -> impl Iterator<Item = (&'static str, hbs_ui::Ui
         .chain(wave3::COMMANDS_WAVE3)
         .chain(super::stage5::commands())
         .chain(brk::COMMANDS_BRK)
+        .chain(super::menu::added_commands())
         .chain(
             super::register::INTERACTION_COMMANDS
                 .map(|(id, english, korean)| (id, hbs_ui::UiPhrase::new(english, korean))),
@@ -185,7 +186,9 @@ impl Assembly {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.test_file_command(id, context, window, cx) {
+        if self.menu_command(id, context, window, cx)
+            || self.test_file_command(id, context, window, cx)
+        {
             return;
         }
         if self.wave2_command(id, context, window, cx) {
@@ -568,9 +571,15 @@ impl Assembly {
         }
     }
     pub(super) fn system_folder(&mut self, cx: &mut Context<Self>) {
+        self.system_open_path(false, cx);
+    }
+    pub(super) fn system_open_file(&mut self, cx: &mut Context<Self>) {
+        self.system_open_path(true, cx);
+    }
+    fn system_open_path(&mut self, file: bool, cx: &mut Context<Self>) {
         let answer = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
+            files: file,
+            directories: !file,
             multiple: false,
             prompt: None,
         });
@@ -585,7 +594,28 @@ impl Assembly {
                 Err(canceled) => Chosen::Failed(canceled.to_string()),
             };
             // `Err` only when the assembly is gone: nothing is left to open the folder in.
-            let _ = this.update(cx, |this, cx| this.folder_chosen(chosen, cx));
+            let _ = this.update(cx, |this, cx| {
+                if file {
+                    match chosen {
+                        Chosen::Path(path) => {
+                            this.open_document(&path, hbs_workspace::NavTarget::Start, cx)
+                        }
+                        Chosen::Failed(text) => this.translated_notice(
+                            NoticeLevel::Error,
+                            |lang| {
+                                command_failed_text(
+                                    command_title_in(super::menu::OPEN_FILE, lang),
+                                    &text,
+                                )
+                            },
+                            cx,
+                        ),
+                        Chosen::Nothing => {}
+                    }
+                } else {
+                    this.folder_chosen(chosen, cx)
+                }
+            });
         })
         .detach();
     }
@@ -806,7 +836,7 @@ impl Assembly {
 
     /// The editor commands (`편집기: 찾기`, `편집기: 바꾸기` and the four of part 2): the active
     /// tab's view does what the key does; its refusal is a notice (49.11, 49.21).
-    fn editor_action(
+    pub(super) fn editor_action(
         &mut self,
         context: &CommandContext,
         id: &'static str,

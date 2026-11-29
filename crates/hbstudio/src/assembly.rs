@@ -27,6 +27,10 @@ mod commands;
 mod finder;
 #[path = "assembly_live_line.rs"]
 mod live_line;
+#[path = "assembly_menu.rs"]
+pub(crate) mod menu;
+#[path = "assembly_menu_help.rs"]
+mod menu_help;
 #[path = "assembly_nav_line.rs"]
 mod nav_line;
 #[path = "assembly_operate.rs"]
@@ -668,6 +672,17 @@ impl Assembly {
     /// count.
     pub(super) fn refresh_welcome(&mut self, cx: &mut App) {
         self.parts.recent.set(self.recent_folders.len());
+        let paths: Vec<SharedString> = self
+            .recent_folders
+            .iter()
+            .map(|p| SharedString::from(p.display().to_string()))
+            .collect();
+        if *self.parts.recent_paths.borrow() != paths {
+            *self.parts.recent_paths.borrow_mut() = paths;
+            if let Some(shell) = &self.shell {
+                shell.update(cx, |s, cx| s.sync_menu_later(cx));
+            }
+        }
         let Some(welcome) = self.parts.welcome.borrow().clone() else {
             return;
         };

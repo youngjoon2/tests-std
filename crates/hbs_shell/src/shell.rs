@@ -7,9 +7,9 @@
 // same way. Contract 55 (stage 3) adds `shell_subview.rs`, `shell_dialog.rs` and
 // `shell_panel.rs`.
 use crate::{
-    Command, DialogId, FinderId, Layout, LayoutState, OneLine, PROBLEMS_SHOW, PreferredSize,
-    PreparedLayout, RUN_RERUN, RUN_START, RUN_STOP, Rect, Region, Registry, RejectedState,
-    ShellNotice, StateError, SubviewFrame, TabId, TabInfo, Visibility,
+    Command, DialogId, FinderId, Layout, LayoutState, PROBLEMS_SHOW, PreferredSize, PreparedLayout,
+    RUN_RERUN, RUN_START, RUN_STOP, Rect, Region, Registry, RejectedState, ShellNotice, StateError,
+    SubviewFrame, TabId, TabInfo, Visibility,
 };
 use crate::{
     keymap::{
@@ -18,7 +18,7 @@ use crate::{
         TogglePalette,
     },
     layout::{CENTER_H, CENTER_W, LOWER_MIN, SIDE_MIN},
-    registry::MenuCallback,
+    registry::{MenuAction, MenuItem},
 };
 use gpui::{
     AnyElement, AnyView, AnyWindowHandle, App, Bounds, Context, Div, Entity, EventEmitter,
@@ -28,7 +28,7 @@ use gpui::{
 use hbs_ui::{
     Button, FocusRegion, TruncatedLabel, UiAppearance, UiStyle, focus_handle, focus_scope,
     icons::Icon,
-    menu::{Menu, MenuEntry, MenuSelected},
+    menu::{Menu, MenuOpened, MenuSelected},
     metrics::UiMetrics,
     modal::{Modal, overlay_layer},
     picker::Picker,
@@ -297,7 +297,7 @@ pub struct Shell {
     toggle_labels: [SharedString; 5],
     splitters: [Entity<Splitter>; 4],
     menu: Entity<Menu>,
-    menu_callbacks: Vec<MenuCallback>,
+    menu_items: Vec<MenuItem>,
     status: Vec<Status>,
     status_scroll: ScrollHandle,
     title: SharedString,
@@ -336,13 +336,6 @@ pub struct Shell {
     choice_focus: [FocusHandle; 3],
     bench_close: Option<crate::BenchCloseRequest>,
     safety_focus: FocusHandle,
-    /// The command each menu entry runs, when its registrant named one: the entry is disabled
-    /// with that command's reason while it cannot run (FR-UXA-18).
-    menu_commands: Vec<Option<SharedString>>,
-    /// The menu entries' labels in both languages, as registered.
-    menu_labels: Vec<(Option<SharedString>, SharedString)>,
-    /// The reasons the menu shows now, one per entry; `None` for an enabled entry.
-    menu_reasons: Vec<Option<OneLine>>,
 }
 
 /// The icon and tone of the bench's state label in the status bar.
@@ -391,22 +384,11 @@ impl Shell {
             });
         }
         let commands = registry.commands;
-        let menu_callbacks = registry.menu.iter().map(|m| m.callback.clone()).collect();
-        let menu_commands: Vec<Option<SharedString>> =
-            registry.menu.iter().map(|m| m.command.clone()).collect();
-        let menu_labels: Vec<(Option<SharedString>, SharedString)> = registry
-            .menu
-            .iter()
-            .map(|m| (m.english.clone(), m.label.clone()))
-            .collect();
-        let entries = registry
-            .menu
-            .into_iter()
-            .map(|m| MenuEntry::new(m.label).with_english(m.english))
-            .collect();
-        let [menu_english, menu_korean] = ["Menu", "메뉴"];
+        let [en, ko] = ["Menu", "메뉴"];
         let menu = cx.new(|cx| {
-            Menu::new(menu_korean, entries, appearance.clone(), 0, cx).with_english(menu_english)
+            Menu::new(ko, Vec::new(), appearance.clone(), 0, cx)
+                .with_english(en)
+                .with_groups(registry.menu_groups)
         });
         let tabs = std::array::from_fn(|i| {
             if i == CENTER || panels[i].is_empty() {
@@ -472,7 +454,7 @@ impl Shell {
             toggle_labels: std::array::from_fn(|_| "".into()),
             splitters,
             menu,
-            menu_callbacks,
+            menu_items: registry.menu,
             status,
             status_scroll: ScrollHandle::new(),
             title: "".into(),
@@ -496,9 +478,6 @@ impl Shell {
             choice_focus: std::array::from_fn(|i| focus_handle(CHOICE_TAB_INDEX + i as isize, cx)),
             bench_close: None,
             safety_focus: focus_handle(0, cx),
-            menu_reasons: vec![None; menu_commands.len()],
-            menu_commands,
-            menu_labels,
         };
         for region in Region::ALL {
             let i = region.index();
@@ -571,15 +550,15 @@ impl Shell {
             )
             .detach();
         }
+        cx.subscribe_in(&this.menu, window, |this, _, _: &MenuOpened, window, cx| {
+            this.sync_open_menu(window, cx);
+        })
+        .detach();
         cx.subscribe_in(
             &this.menu,
             window,
             |this, _, event: &MenuSelected, window, cx| {
-                if let Some(callback) = this.menu_callbacks.get(event.index).cloned() {
-                    // Deferred, as command runs are (S1-CG plan G-6, GD-30): the callback
-                    // runs after the shell's update has ended, so it may call the shell.
-                    window.defer(cx, move |window, cx| callback(window, cx));
-                }
+                this.choose_menu_entry(event.index, event.child, window, cx);
             },
         )
         .detach();
@@ -873,12 +852,22 @@ impl Shell {
             }
         }
     }
-    fn title_bar(&self, style: UiStyle) -> impl IntoElement {
+    fn title_bar(&self, style: UiStyle, cx: &App) -> impl IntoElement {
         let token = self.frame.borrow().title_token;
         let mut row = div()
             .flex()
             .size_full()
             .items_center()
+            .when(!self.menu.read(cx).groups().is_empty(), |row| {
+                row.child(
+                    div()
+                        .px(px(style.metrics.padding()))
+                        .flex_shrink_0()
+                        .text_color(style.theme.color(Token::TextAccent))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(hbs_ui::painted_text("hb")),
+                )
+            })
             .child(div().flex_shrink_0().child(self.menu.clone()))
             .child(
                 div()
@@ -888,16 +877,23 @@ impl Shell {
                     .h_full()
                     .flex()
                     .items_center()
+                    .justify_center()
+                    .text_color(style.theme.color(Token::TextMuted))
                     .window_control_area(WindowControlArea::Drag)
-                    .child(TruncatedLabel::new(
-                        "title-label",
-                        if self.title.is_empty() {
-                            SharedString::new_static(APP_NAME)
-                        } else {
-                            self.title.clone()
-                        },
-                        self.appearance.clone(),
-                    ))
+                    .child(
+                        div().flex().max_w_full().min_w_0().child(
+                            TruncatedLabel::new(
+                                "title-label",
+                                if self.title.is_empty() {
+                                    SharedString::new_static(APP_NAME)
+                                } else {
+                                    self.title.clone()
+                                },
+                                self.appearance.clone(),
+                            )
+                            .color(Token::TextMuted),
+                        ),
+                    )
                     .child(probe(self.frame.clone(), Probe::Drag)),
             );
         for (i, (area, icon)) in [
@@ -1339,7 +1335,6 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &OpenMenu, window, cx| {
                 // The menu key does nothing while the overlay is shown (46.6).
                 if this.layer.is_none() {
-                    this.sync_menu(window, cx);
                     this.menu.update(cx, |m, cx| m.toggle(window, cx))
                 }
             }))
@@ -1391,7 +1386,7 @@ impl Render for Shell {
             .on_action(cx.listener(|s, _: &crate::keymap::DebugOut, w, cx| {
                 s.command_key(crate::DEBUG_COMMANDS[5].1, w, cx)
             }))
-            .child(self.title_bar(style));
+            .child(self.title_bar(style, cx));
         // Contract 55: four keys that run a registrant's command, as `ctrl-,` does (55.3).
         root =
             root.on_action(cx.listener(|this, _: &RunStart, window, cx| {

@@ -34,7 +34,7 @@ use hbs_workspace::{
 use super::tabs::TabViews;
 use super::{Assembly, Models};
 use crate::commands::{
-    COMMAND_EDITOR_FIND, COMMAND_EDITOR_REPLACE, COMMAND_OPEN_SETTINGS_FILE, COMMAND_RESCAN, MENU,
+    COMMAND_EDITOR_FIND, COMMAND_EDITOR_REPLACE, COMMAND_OPEN_SETTINGS_FILE, COMMAND_RESCAN,
     UNAVAILABLE_NO_FOLDER, UNAVAILABLE_NO_SETTINGS_FILE, UNAVAILABLE_NO_SETTINGS_FOLDER,
     UNAVAILABLE_PENDING,
 };
@@ -129,6 +129,7 @@ pub(super) struct WindowParts {
     pub(super) items: RefCell<Vec<(Item, Entity<StatusItemView>)>>,
     /// How many recent folders the assembly holds, for `프로젝트: 최근 폴더 열기`'s check.
     pub(super) recent: Cell<usize>,
+    pub(super) recent_paths: RefCell<Vec<gpui::SharedString>>,
 }
 
 impl WindowParts {
@@ -151,6 +152,7 @@ impl WindowParts {
             subviews: RefCell::default(),
             items: RefCell::new(Vec::new()),
             recent: Cell::new(0),
+            recent_paths: RefCell::default(),
         }
     }
 
@@ -603,7 +605,7 @@ pub(super) fn registry(
             availability(id, context, &check_models, &check_fixed, &check_parts, cx)
         });
         // The palette's row shows the key the editor gives the command (FR-UXA-27).
-        let command = match editor_key(id) {
+        let command = match editor_key(id).or_else(|| super::menu::shortcut(id)) {
             Some(key) => command.key(key),
             None => command,
         };
@@ -614,17 +616,7 @@ pub(super) fn registry(
         };
         registry.add_command(command)?;
     }
-    for (label, id) in MENU {
-        let menu_assembly = assembly.clone();
-        let (english, korean) = (label.english, label.korean);
-        // The entry is disabled with its command's reason while it cannot run (FR-UXA-18).
-        registry.add_command_menu(english, korean, id, move |window, cx| {
-            // `Err` only when the assembly is gone: the app is ending.
-            let _ = menu_assembly.update(cx, |assembly, cx| {
-                assembly.run_menu(english, korean, id, window, cx)
-            });
-        })?;
-    }
+    super::menu::register(&mut registry, &assembly, parts)?;
     Ok(registry)
 }
 
@@ -822,7 +814,7 @@ fn editor_key(id: &str) -> Option<&'static str> {
         COMMAND_EDITOR_QUICK_FIX => EditorAction::ShowQuickFixes,
         COMMAND_EDITOR_NEXT_DIAGNOSTIC => EditorAction::NextDiagnostic,
         COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC => EditorAction::PreviousDiagnostic,
-        _ => return None,
+        other => super::menu::edit(other)?.1,
     };
     EDITOR_KEYMAP
         .iter()
@@ -875,6 +867,29 @@ pub(super) fn availability(
         } else {
             Availability::Unavailable(fixed.no_such_view.clone())
         };
+    }
+    if matches!(id, super::menu::SIM | super::menu::BENCH) {
+        let connected = models
+            .station
+            .read(cx)
+            .snapshot()
+            .bench
+            .connection
+            .is_some();
+        if (id == super::menu::BENCH) != connected {
+            let [en, ko] = if connected {
+                [
+                    "Close bench connection before simulation",
+                    "시뮬레이션 전에 벤치 연결을 닫아야 함",
+                ]
+            } else {
+                ["No connected bench", "연결된 벤치 없음"]
+            };
+            return Availability::Unavailable(
+                OneLine::bilingual(en, ko).unwrap_or_else(|| fixed.pending.clone()),
+            );
+        }
+        return availability(hbs_shell::RUN_START, context, models, fixed, parts, cx);
     }
     let readonly = context.active_subview.as_ref() == Some(&fixed.format_id)
         || tab_kind == Some(TabViews::Csv);
@@ -997,7 +1012,12 @@ pub(super) fn availability(
             | SettingsFile::Unreadable(_)
             | SettingsFile::TooLarge { .. } => Availability::Available,
         },
-        COMMAND_EDITOR_FIND
+        super::menu::UNDO
+        | super::menu::REDO
+        | super::menu::CUT
+        | super::menu::COPY
+        | super::menu::PASTE
+        | COMMAND_EDITOR_FIND
         | COMMAND_EDITOR_REPLACE
         | COMMAND_EDITOR_COMPLETIONS
         | COMMAND_EDITOR_QUICK_FIX

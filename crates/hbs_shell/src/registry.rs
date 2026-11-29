@@ -4,6 +4,7 @@ use std::{fmt, rc::Rc};
 
 pub(crate) type Factory = Box<dyn FnOnce(&mut Window, &mut App) -> AnyView>;
 pub(crate) type MenuCallback = Rc<dyn Fn(&mut Window, &mut App)>;
+type ChooseMenuItem = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 /// Opaque content, placed permanently in the region specified here.
 pub struct Panel {
@@ -91,12 +92,20 @@ impl StatusItem {
         }
     }
 }
+pub(crate) enum MenuAction {
+    Run(MenuCallback),
+    Group(Vec<MenuItem>),
+    Choices {
+        labels: Rc<dyn Fn() -> Vec<SharedString>>,
+        choose: ChooseMenuItem,
+    },
+}
 pub(crate) struct MenuItem {
     pub english: Option<SharedString>,
     pub label: SharedString,
     /// The command the entry runs, whose reason disables it while it cannot run.
     pub command: Option<SharedString>,
-    pub callback: MenuCallback,
+    pub action: MenuAction,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RegistrationError {
@@ -168,6 +177,7 @@ pub struct Registry {
     pub(crate) panels: Vec<Panel>,
     pub(crate) status: Vec<StatusItem>,
     pub(crate) menu: Vec<MenuItem>,
+    pub(crate) menu_groups: Vec<(hbs_ui::UiPhrase, usize)>,
     pub(crate) commands: Vec<Command>,
 }
 impl Registry {
@@ -195,6 +205,43 @@ impl Registry {
         }
         self.status.push(item);
         Ok(())
+    }
+    pub fn begin_menu_group(&mut self, title: hbs_ui::UiPhrase) {
+        self.menu_groups.push((title, self.menu.len()));
+    }
+    /// Registers a submenu of command entries. Its choices keep their own availability.
+    pub fn add_submenu(
+        &mut self,
+        title: hbs_ui::UiPhrase,
+        populate: impl FnOnce(&mut Self) -> Result<(), RegistrationError>,
+    ) -> Result<(), RegistrationError> {
+        let start = self.menu.len();
+        populate(self)?;
+        let items = self.menu.split_off(start);
+        self.menu.push(MenuItem {
+            english: Some(title.english.into()),
+            label: title.korean.into(),
+            command: None,
+            action: MenuAction::Group(items),
+        });
+        Ok(())
+    }
+    pub fn add_choice_menu(
+        &mut self,
+        title: hbs_ui::UiPhrase,
+        command: &'static str,
+        labels: impl Fn() -> Vec<SharedString> + 'static,
+        choose: impl Fn(usize, &mut Window, &mut App) + 'static,
+    ) {
+        self.menu.push(MenuItem {
+            english: Some(title.english.into()),
+            label: title.korean.into(),
+            command: Some(command.into()),
+            action: MenuAction::Choices {
+                labels: Rc::new(labels),
+                choose: Rc::new(choose),
+            },
+        });
     }
     pub fn add_menu(
         &mut self,
@@ -243,7 +290,7 @@ impl Registry {
             english,
             label,
             command,
-            callback: Rc::new(callback),
+            action: MenuAction::Run(Rc::new(callback)),
         });
         Ok(())
     }

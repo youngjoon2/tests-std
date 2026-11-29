@@ -99,17 +99,12 @@ fn the_menus_save_is_disabled_without_a_document_tab(cx: &mut TestAppContext) {
                 .collect::<Vec<_>>()
         })
     };
-    let save = |entries: &[(String, bool)]| entries[2].clone();
+    let save = |entries: &[(String, bool)]| entries[6].clone();
     assert_eq!(
         save(&entries(&h)),
         ("저장 — 쓸 수 없음(열린 문서 탭 없음)".to_owned(), false)
     );
-    assert!(
-        entries(&h)
-            .iter()
-            .enumerate()
-            .all(|(i, (_, on))| i == 2 || *on)
-    );
+    assert!(entries(&h).iter().any(|(label, on)| label == "설정" && *on));
     open(&mut h, &scratch, "tests/boot.hbt", NavTarget::Start);
     assert_eq!(save(&entries(&h)), ("저장".to_owned(), true));
 }

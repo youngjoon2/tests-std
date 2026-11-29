@@ -23,6 +23,130 @@ fn run(h: &AppHarness, main: &mut WindowDriver, id: &str) -> Result<(), ShellErr
     main.update(|window, cx| shell.update(cx, |shell, cx| shell.run_command(id, window, cx)))
 }
 
+/// Exercises the real title-bar headings, arrow-key traversal, nested choices and in-app Help.
+#[gpui::test]
+fn the_seven_menus_fit_and_help_opens_in_the_current_window(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("menu-bar-help");
+    let mut h = launch(cx, &scratch);
+    let mut main = h.main_window();
+    let menu = h.read(|a, cx| a.shell().unwrap().read(cx).menu());
+    main.draw();
+    let settings = h.read(|a, _| a.models().settings().clone());
+    for (model, kit) in [
+        (
+            hbs_workspace::Language::English,
+            hbs_ui::UiLanguage::English,
+        ),
+        (hbs_workspace::Language::Korean, hbs_ui::UiLanguage::Korean),
+    ] {
+        h.cx.update(|cx| {
+            settings.update(cx, |s, cx| {
+                s.set(
+                    hbs_workspace::SettingKey::Language,
+                    hbs_workspace::SettingValue::Language(model),
+                    cx,
+                )
+            })
+        })
+        .unwrap();
+        h.settle();
+        main.draw();
+        for (i, (title, _)) in hbstudio::MENU.iter().enumerate() {
+            let selector: &'static str = Box::leak(format!("menu-head-{i}").into_boxed_str());
+            let label_selector: &'static str =
+                Box::leak(format!("menu-head-text-{i}").into_boxed_str());
+            let text: &'static str =
+                Box::leak(hbs_ui::text_selector(title.text(kit)).into_boxed_str());
+            let head = main.cx.debug_bounds(selector).unwrap();
+            let label = main.cx.debug_bounds(label_selector).unwrap();
+            assert!(main.cx.debug_bounds(text).is_some(), "{title:?} {kit:?}");
+            assert!(
+                head.left() <= label.left() && label.right() <= head.right(),
+                "{title:?}"
+            );
+        }
+    }
+    main.key("ctrl-alt-m");
+    assert_eq!(
+        h.read(|_, cx| menu.read(cx).entries()[6].shortcut().map(str::to_owned)),
+        Some("Ctrl+S".into())
+    );
+    assert_eq!(
+        h.read(|_, cx| menu.read(cx).entries()[9].shortcut().map(str::to_owned)),
+        Some("Ctrl+,".into())
+    );
+    main.key("left"); // File wraps left to Help.
+    main.key("enter");
+    assert!(
+        matches!(overlay(&h), Some(ShellOverlay::Prompt { id }) if id.as_ref() == "hbstudio.help.shortcuts")
+    );
+    main.key("escape");
+    main.key("ctrl-alt-m"); // Restores Help, with shortcuts selected.
+    main.key("down");
+    main.key("enter");
+    assert!(
+        matches!(overlay(&h), Some(ShellOverlay::Prompt { id }) if id.as_ref() == "hbstudio.help.about")
+    );
+    main.key("escape");
+    main.key("ctrl-shift-p");
+    let palette = h.read(|a,cx| a.shell().unwrap().read(cx).palette().unwrap());
+    h.read(|_,cx| {
+        let rows = palette.read(cx).items();
+        let entries = menu.read(cx).entries();
+        let targets = hbstudio::MENU.into_iter().flat_map(|(_,items)| items);
+        for (entry, (_,target)) in entries.iter().zip(targets) {
+            let command = match target {
+                hbstudio::MenuTarget::Command(id) => *id,
+                hbstudio::MenuTarget::Recent => hbstudio::COMMAND_OPEN_RECENT,
+                hbstudio::MenuTarget::Exports => continue,
+            };
+            let item = rows.iter().find(|i| i.id.as_ref() == command).unwrap();
+            assert_eq!(entry.shortcut(),item.hint.as_deref(),"{command}");
+            assert_eq!(entry.is_enabled(),item.disabled_reason.is_none(),"{command}");
+            if let Some(reason) = &item.disabled_reason {
+                assert!(entry.label().ends_with(reason.as_ref()),"{command}: {reason}");
+            }
+        }
+    });
+    main.key("escape");
+    open_project(&mut h, &scratch);
+    main.draw();
+    let recent = h.read(|_, cx| {
+        menu.read(cx).entries()[5]
+            .children()
+            .iter()
+            .map(|c| c.label().to_owned())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(recent, [scratch.project_root().display().to_string()]);
+    let exports = h.read(|_, cx| {
+        menu.read(cx)
+            .entries()
+            .iter()
+            .find(|item| item.label() == "기록 내보내기")
+            .unwrap()
+            .children()
+            .iter()
+            .map(|e| {
+                (
+                    e.label_in(hbs_ui::UiLanguage::English).to_string(),
+                    e.is_enabled(),
+                )
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(exports.iter().all(|(_, enabled)| !enabled));
+    for ((label, _), format) in exports.iter().zip(["CSV", "JUnit XML", "Line CSV"]) {
+        assert!(
+            label.starts_with(format) && label.contains("Unavailable"),
+            "{label}"
+        );
+    }
+    drop(main);
+    drop(h);
+    scratch.finish();
+}
+
 fn unavailable(id: &str, reason: &str) -> Result<(), ShellError> {
     Err(ShellError::Unavailable {
         id: SharedString::from(id.to_owned()),
@@ -168,9 +292,8 @@ fn menu_entry(h: &AppHarness, index: usize, lang: hbs_ui::UiLanguage) -> (String
 }
 
 /// Catches a menu entry that does not run its command, or one that cannot run drawn as if it
-/// could. With no document tab `저장` (the third entry) is disabled with the shell's reason and
-/// the keys pass over it (FR-UXA-18: before FX-UI1b it was chosen and gave a notice); `설정`
-/// (the fourth entry) opens the settings window.
+/// could. With no document tab Save is disabled with the shell's own reason. Keyboard
+/// navigation in File skips it and Settings opens its registered window.
 #[gpui::test]
 fn a_menu_entry_runs_its_command_and_a_refusal_is_a_notice(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-start-menu");
@@ -179,7 +302,7 @@ fn a_menu_entry_runs_its_command_and_a_refusal_is_a_notice(cx: &mut TestAppConte
     let mut main = h.main_window();
     main.draw();
     assert_eq!(
-        menu_entry(&h, 2, hbs_ui::UiLanguage::Korean),
+        menu_entry(&h, 6, hbs_ui::UiLanguage::Korean),
         (
             format!(
                 "저장 — 쓸 수 없음({})",
@@ -188,10 +311,17 @@ fn a_menu_entry_runs_its_command_and_a_refusal_is_a_notice(cx: &mut TestAppConte
             false
         )
     );
-    // `폴더 열기`, `새 문서`, then `설정`: the disabled entry is passed over.
+    let menu = h.read(|a, cx| a.shell().unwrap().read(cx).menu());
     main.key("ctrl-alt-m");
-    main.key("down");
-    main.key("down");
+    for _ in 0..13 {
+        let active = h.read(|_, cx| menu.read(cx).active_index());
+        assert_ne!(active, Some(6), "disabled Save entered the keyboard order");
+        if active == Some(9) {
+            break;
+        }
+        main.key("down");
+    }
+    assert_eq!(h.read(|_, cx| menu.read(cx).active_index()), Some(9));
     main.key("enter");
     assert!(h.read(|assembly, _| assembly.settings_window()).is_some());
     assert_eq!(notices(&h), []);
@@ -210,7 +340,7 @@ fn the_save_menu_refusal_uses_one_language_and_changes_with_the_open_window(
     let mut main = h.main_window();
     main.draw();
     assert_eq!(
-        menu_entry(&h, 2, hbs_ui::UiLanguage::English).0,
+        menu_entry(&h, 6, hbs_ui::UiLanguage::English).0,
         "Save — Unavailable (No open document tab)"
     );
     let settings = h.read(|a, _| a.models().settings().clone());
@@ -228,7 +358,7 @@ fn the_save_menu_refusal_uses_one_language_and_changes_with_the_open_window(
     h.settle();
     main.draw();
     assert_eq!(
-        menu_entry(&h, 2, hbs_ui::UiLanguage::Korean).0,
+        menu_entry(&h, 6, hbs_ui::UiLanguage::Korean).0,
         "저장 — 쓸 수 없음(열린 문서 탭 없음)"
     );
     drop(main);

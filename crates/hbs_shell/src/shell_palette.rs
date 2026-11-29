@@ -408,32 +408,77 @@ impl Shell {
         self.schedule(target, window, cx);
     }
 
-    /// Gives the menu its entries: an entry whose command cannot run now is shown disabled
-    /// with that command's reason in both languages, as the palette shows it (FR-UXA-18). The
-    /// entries are made anew only when a reason changed, which closes an open menu.
-    pub(super) fn sync_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let reasons: Vec<Option<OneLine>> = self
-            .menu_commands
+    /// Opens the same registered menu as its title-bar heading.
+    pub fn open_menu_group(
+        &mut self,
+        group: hbs_ui::UiPhrase,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let index = self
+            .menu
+            .read(cx)
+            .groups()
             .iter()
-            .map(|command| {
-                let target = self.find_command(command.as_ref()?)?;
-                unavailable(self.availability(target, cx))
-            })
-            .collect();
-        if reasons == self.menu_reasons {
+            .position(|(name, _)| *name == group);
+        if let Some(index) = index {
+            self.sync_menu(window, cx);
+            self.menu
+                .update(cx, |m, cx| m.select_group(index, window, cx));
+        }
+    }
+    /// Both a title-bar menu and a panel header use its registrant's callback.
+    pub fn choose_menu_entry(
+        &self,
+        index: usize,
+        child: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(item) = self.menu_items.get(index) else {
+            return;
+        };
+        let action = match (&item.action, child) {
+            (super::MenuAction::Group(items), Some(i)) => items.get(i).map(|i| &i.action),
+            (super::MenuAction::Choices { choose, .. }, Some(i)) => {
+                let choose = choose.clone();
+                window.defer(cx, move |w, cx| choose(i, w, cx));
+                return;
+            }
+            (action, None) => Some(action),
+            _ => None,
+        };
+        if let Some(super::MenuAction::Run(callback)) = action {
+            let callback = callback.clone();
+            window.defer(cx, move |w, cx| callback(w, cx));
+        }
+    }
+    /// Shares the palette's live command checks and shortcut resolution, including
+    /// the child's own refusal when a record export cannot run.
+    pub(super) fn sync_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_menu(false, window, cx)
+    }
+    pub(super) fn sync_open_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_menu(true, window, cx)
+    }
+    fn refresh_menu(&mut self, newly_opened: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu_items.is_empty() {
             return;
         }
-        let entries = self
-            .menu_labels
-            .iter()
-            .zip(&reasons)
-            .map(|((english, label), reason)| {
-                let entry =
-                    hbs_ui::menu::MenuEntry::new(label.clone()).with_english(english.clone());
-                let Some(reason) = reason else {
-                    return entry;
-                };
-                let [english, korean] = [UiLanguage::English, UiLanguage::Korean].map(|lang| {
+        let rows = self.palette_rows(window, cx);
+        let rows: std::collections::HashMap<_, _> =
+            rows.iter().map(|r| (r.id.as_ref(), r)).collect();
+        fn make_entry(
+            item: &super::MenuItem,
+            rows: &std::collections::HashMap<&str, &PaletteRow>,
+        ) -> hbs_ui::menu::MenuEntry {
+            let row = item.command.as_ref().and_then(|id| rows.get(id.as_ref()));
+            let en = item.english.clone();
+            let mut entry = hbs_ui::menu::MenuEntry::new(item.label.clone())
+                .with_english(en)
+                .with_shortcut(row.and_then(|r| r.hint.clone()));
+            if let Some(reason) = row.and_then(|r| r.reason.as_ref()) {
+                let [en, ko] = [UiLanguage::English, UiLanguage::Korean].map(|lang| {
                     hbs_ui::ui_format!(
                         lang,
                         "Unavailable ({})",
@@ -441,18 +486,39 @@ impl Shell {
                         reason.text_in(lang)
                     )
                 });
-                let disabled = entry.clone().disabled_in(english, korean);
-                // Both texts are checked one-line words, so the entry cannot be refused.
-                disabled.unwrap_or(entry)
-            })
+                entry = entry.clone().disabled_in(en, ko).unwrap_or(entry);
+            }
+            match &item.action {
+                super::MenuAction::Group(items) => {
+                    entry.with_children(items.iter().map(|i| make_entry(i, rows)).collect())
+                }
+                super::MenuAction::Choices { labels, .. } => entry.with_children(
+                    labels()
+                        .into_iter()
+                        .map(hbs_ui::menu::MenuEntry::new)
+                        .collect(),
+                ),
+                super::MenuAction::Run(_) => entry,
+            }
+        }
+        let entries: Vec<_> = self
+            .menu_items
+            .iter()
+            .map(|i| make_entry(i, &rows))
             .collect();
-        self.menu_reasons = reasons;
-        self.menu
-            .update(cx, |menu, cx| menu.set_entries(entries, window, cx));
+        if entries != self.menu.read(cx).entries() {
+            self.menu.update(cx, |m, cx| {
+                if newly_opened && m.is_open() {
+                    m.refresh_open_entries(entries, cx)
+                } else {
+                    m.set_entries(entries, window, cx)
+                }
+            });
+        }
     }
 
     /// `sync_menu` after the current update, for the calls that get no window.
-    pub(super) fn sync_menu_later(&self, cx: &mut Context<Self>) {
+    pub fn sync_menu_later(&self, cx: &mut Context<Self>) {
         let window = self.window;
         let shell = cx.weak_entity();
         cx.defer(move |cx| {
