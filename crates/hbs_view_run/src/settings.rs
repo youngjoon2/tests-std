@@ -105,18 +105,17 @@ impl Choices {
     }
     /// A project file's name in its row: its path from the project folder with `/`.
     fn file_name(&self, path: &Path) -> String {
-        match self
-            .root
-            .as_deref()
-            .and_then(|root| path.strip_prefix(root).ok())
-        {
-            Some(rest) => rest
-                .components()
-                .map(|c| c.as_os_str().to_string_lossy())
-                .collect::<Vec<_>>()
-                .join("/"),
-            None => path.display().to_string(),
-        }
+        display_path(self.root.as_deref(), path)
+    }
+}
+fn display_path(root: Option<&Path>, path: &Path) -> String {
+    match root.and_then(|root| path.strip_prefix(root).ok()) {
+        Some(rest) => rest
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/"),
+        None => path.display().to_string(),
     }
 }
 fn switch(lang: hbs_ui::UiLanguage, on: bool) -> Option<gpui::SharedString> {
@@ -554,7 +553,14 @@ fn scopes(
             .collect::<Vec<_>>()
             .join(", ")
     } else {
-        chosen[0].display().to_string()
+        let root = match project {
+            ProjectState::Ready(project) => Some(project.root().as_ref()),
+            ProjectState::Scanning { root, .. } | ProjectState::Failed { root, .. } => {
+                Some(root.as_ref())
+            }
+            _ => None,
+        };
+        display_path(root, &chosen[0])
     };
     let mut items = vec![option(
         hbs_ui::ui_format!(lang, "File · {}", "파일 · {}", file_label),

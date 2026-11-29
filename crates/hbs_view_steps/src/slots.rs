@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 pub(crate) struct Slot {
     pub title: SharedString,
     pub counts: SharedString,
+    pub counters: Vec<(hbs_ui::icons::Icon, SharedString)>,
     pub roles: Vec<RoleRow>,
     pub number: Option<usize>,
     pub row_count: usize,
@@ -36,6 +37,18 @@ struct Fact {
     kind: &'static str,
     role: Option<String>,
     short: SharedString,
+}
+
+fn kind_icon(kind: &str) -> hbs_ui::icons::Icon {
+    use hbs_ui::icons::Icon;
+    match kind {
+        "within" => Icon::Square,
+        "expect" | "always" | "never" => Icon::Search,
+        "wait" | "wait until" => Icon::Pause,
+        "let" => Icon::Command,
+        "call" => Icon::Link,
+        _ => Icon::Run,
+    }
 }
 
 fn fact(kind: &NodeKind, lang: UiLanguage) -> Option<Fact> {
@@ -159,11 +172,10 @@ pub(crate) fn build(
                     let f = facts
                         .get(&card.source.line)
                         .filter(|_| card.source.file == file)?;
-                    Some(
-                        f.role
-                            .as_ref()
-                            .map_or_else(|| f.short.to_string(), |r| format!("{r}.{}", f.short)),
-                    )
+                    Some(f.role.as_ref().map_or_else(
+                        || card.raw.trim().to_owned(),
+                        |r| format!("{r}.{}", f.short),
+                    ))
                 })
                 .unwrap_or_else(|| card.raw.to_string())
                 .into(),
@@ -237,6 +249,20 @@ pub(crate) fn build(
                 }
             }
         }
+        for (&kind, count) in &counts {
+            let icon = kind_icon(kind);
+            let text: SharedString = match (kind, lanes.get(&cards[i].source.line)) {
+                ("within", Some(card)) if cards[i].source.file == file && card.axis.span() != 0 => {
+                    hbs_workspace::plan_length_text_in(
+                        hbs_plan::Length::Known(hbs_schema::Nanos(card.axis.span())),
+                        crate::model_language(lang),
+                    )
+                    .into()
+                }
+                _ => count.to_string().into(),
+            };
+            slot.counters.push((icon, text));
+        }
         slot.counts = counts
             .iter()
             .map(|(name, n)| format!("{name} {n}"))
@@ -272,15 +298,7 @@ pub(crate) fn build(
             } else {
                 raw.to_owned()
             };
-            use hbs_ui::icons::Icon;
-            let icon = match f.kind {
-                "within" => Icon::Square,
-                "expect" | "always" | "never" => Icon::Search,
-                "wait" | "wait until" => Icon::Pause,
-                "let" => Icon::Command,
-                "call" => Icon::Link,
-                _ => Icon::Run,
-            };
+            let icon = kind_icon(f.kind);
             let number = physical.number;
             Some((
                 line,

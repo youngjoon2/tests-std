@@ -176,7 +176,10 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
             .unwrap_or_else(|| lang.label("Unknown", "알 수 없음").into());
             entry.cells = Some([
                 format!("{}.{}.{}", r.role, r.reading, r.field).into(),
-                words.value.into(),
+                match r.value.as_ref() {
+                    Some(V::Text(raw)) => format!("{raw:?}").into(),
+                    _ => words.value.into(),
+                },
                 words.origin.into(),
                 words.source.into(),
                 format!(
@@ -546,6 +549,11 @@ mod tests {
             cells[3].as_ref(),
             "Value unknown to this version replayed · raw"
         );
+        let uart = english
+            .iter()
+            .find(|r| r.label.starts_with("uart.line.line"))
+            .unwrap();
+        assert_eq!(uart.cells.as_ref().unwrap()[1].as_str(), "\"READY\"");
         let fan = english
             .iter()
             .find(|row| row.label.starts_with("fan.speed.speed"))

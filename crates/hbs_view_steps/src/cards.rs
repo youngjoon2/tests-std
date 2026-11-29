@@ -139,16 +139,37 @@ impl StepsView {
                                 )
                                 .child(
                                     div()
+                                        .id(("slot-counts", i))
                                         .min_w_0()
-                                        .debug_selector(move || format!("slot-counts:{counts}"))
-                                        .child(
-                                            hbs_ui::TruncatedLabel::new(
-                                                ("slot-counts", i),
-                                                slot.counts.clone(),
-                                                look.clone(),
-                                            )
-                                            .secondary(),
-                                        ),
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(size.space()))
+                                        .text_size(px(size.secondary_size()))
+                                        .text_color(style.theme.color(Token::TextMuted))
+                                        .debug_selector({
+                                            let counts = counts.clone();
+                                            move || format!("slot-counts:{counts}")
+                                        })
+                                        .tooltip({
+                                            let appearance = look.clone();
+                                            move |_, cx| {
+                                                cx.new(|cx| {
+                                                    hbs_ui::Tooltip::new(
+                                                        counts.clone(),
+                                                        appearance.clone(),
+                                                        cx,
+                                                    )
+                                                })
+                                                .into()
+                                            }
+                                        })
+                                        .children(slot.counters.iter().map(|(icon, count)| {
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .child(icon.draw(style.theme, Token::Icon, size))
+                                                .child(hbs_ui::painted_text(count.clone()))
+                                        })),
                                 )
                                 .when_some(slot.preview, |card, shape| {
                                     card.child(hbs_ui::lane::lane_track(
