@@ -80,3 +80,6 @@ path docs/interfaces/hbs_view_conversation.md
 path docs/interfaces/hbs_view_problems.md
 path docs/interfaces/hbs_view_dut.md
 path docs/spec/scenario-and-export.md
+path docs/spec/requirements.md
+protected docs/design/13-risks-and-exclusions.md
+protected docs/design/16-stages-3-to-7.md

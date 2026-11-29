@@ -52,3 +52,5 @@
 
 1. 이 파일의 결함을 고치고 커밋한다(메시지 영어, 핵심만, 귀속 줄 없이). 끝나면 `status.md`에 「UIX-B 수정 기다림」을 적고 턴을 끝낸다.
 2. 주도 세션이 UIX-B의 수정 끝 커밋을 이 가지에 합친 뒤 알린다. 그때 UIX-B 보고의 문서 몫을 공통 문서에 넣고, 모든 장면을 다시 찍고, main 사본과 같은 보통의 병렬 핵심 gate를 통과시키고, `report.md`를 그 자리에 새로 쓴다.
+
+- 범위에 `docs/spec/requirements.md`(요구의 글만. 4장 수용 체크리스트의 상태 칸은 주도 세션의 몫이라 고치지 않는다), `docs/design/13-risks-and-exclusions.md`, `docs/design/16-stages-3-to-7.md`(protected)를 더했다(J2, J3의 문서 반영).
