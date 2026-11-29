@@ -174,6 +174,104 @@ impl Rows {
             );
         }
     }
+    pub(super) fn add_declaration(
+        &mut self,
+        declaration: &Result<hbs_workspace::BenchDeclaration, hbs_schema::language::LocalizedText>,
+        collapsed: &HashSet<SharedString>,
+    ) {
+        let lang = self.lang;
+        let bench = match declaration {
+            Ok(bench) => bench,
+            Err(reason) => {
+                self.push(
+                    None,
+                    "declaration-error".into(),
+                    lang.label("Bench file", "벤치 파일"),
+                    lang.select(&reason.english, &reason.korean).clone(),
+                    None,
+                    Icon::Warning,
+                );
+                return;
+            }
+        };
+        let declared = lang.label("Declared", "선언됨");
+        let mut wires = HashMap::<_, Vec<_>>::new();
+        for (profile, wire) in bench.wiring.iter().map(|wire| (None, wire)).chain(
+            bench
+                .dut_wiring
+                .iter()
+                .flat_map(|dut| dut.wires.iter().map(move |wire| (Some(&dut.dut), wire))),
+        ) {
+            wires
+                .entry(&wire.target.value.device)
+                .or_default()
+                .push((profile, wire));
+        }
+        for device in &bench.devices {
+            let key = id(&["declared-device", device.name.as_str()]);
+            let open = !collapsed.contains(&key);
+            let children = wires.remove(&device.name).unwrap_or_default();
+            let parent = self.push(
+                None,
+                key,
+                device.name.as_str(),
+                format!("{declared} · {}", device.driver.value.as_str()),
+                (!children.is_empty()).then_some(open),
+                Icon::Bench,
+            );
+            if open {
+                for (n, (profile, wire)) in children.into_iter().enumerate() {
+                    let target = std::iter::once(device.name.as_str())
+                        .chain(wire.target.value.rest.iter().map(String::as_str))
+                        .collect::<Vec<_>>()
+                        .join(".");
+                    let detail = match profile {
+                        Some(p) => format!("{declared} · {} · {target}", p.as_str()),
+                        None => format!("{declared} · {target}"),
+                    };
+                    self.push(
+                        Some(parent),
+                        id(&["declared-wire", device.name.as_str(), &n.to_string()]),
+                        wire.role.as_str(),
+                        detail,
+                        None,
+                        Icon::Link,
+                    );
+                }
+            }
+        }
+        // A syntactically valid wire may refer to a device the file never declared.
+        for (profile, wire) in bench
+            .wiring
+            .iter()
+            .map(|w| (None, w))
+            .chain(
+                bench
+                    .dut_wiring
+                    .iter()
+                    .flat_map(|d| d.wires.iter().map(move |w| (Some(&d.dut), w))),
+            )
+            .filter(|(_, w)| wires.contains_key(&w.target.value.device))
+        {
+            let target = &wire.target.value;
+            let path = std::iter::once(target.device.as_str())
+                .chain(target.rest.iter().map(String::as_str))
+                .collect::<Vec<_>>()
+                .join(".");
+            let scope = profile.map_or("", |p| p.as_str());
+            self.push(
+                None,
+                id(&["unmatched-wire", scope, wire.role.as_str()]),
+                wire.role.as_str(),
+                format!(
+                    "{} · {scope} {path}",
+                    lang.label("Undeclared device", "선언되지 않은 장비")
+                ),
+                None,
+                Icon::Warning,
+            );
+        }
+    }
     fn push(
         &mut self,
         parent: Option<usize>,

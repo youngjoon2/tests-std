@@ -1653,7 +1653,12 @@ impl Render for BenchSetupWizard {
             .flex()
             .flex_col()
             .child(lang.label("Bench setup", "벤치 설정"));
-        let mut strip = style.segment_group().flex_wrap();
+        let gap = gpui::px(style.metrics.padding());
+        let mut strip = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(gpui::px(style.metrics.space()));
         for (i, step) in SetupStep::ALL.into_iter().enumerate() {
             let this = cx.weak_entity();
             let reason = (step > self.step).then(|| {
@@ -1677,22 +1682,47 @@ impl Render for BenchSetupWizard {
                 }),
             );
         }
-        root = root.child(strip);
-        let mut fields = style.section(self.step.title(lang));
+        let mut fields = div().min_w_0().flex_1().flex().flex_col();
         for field in SetupField::ALL
             .into_iter()
             .filter(|f| f.step() == self.step)
         {
             fields = fields.child(style.section_row(field.label(lang), self.field_element(field)));
         }
-        root = root.child(fields);
+        root = root.child(
+            div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .gap(gap)
+                .p(gap)
+                .child(strip)
+                .child(fields),
+        );
         if self.step == SetupStep::Address {
             root = root.child(lang.label(
                 "A TCP address is typed: tcp:<host>:<port>",
                 "TCP 주소는 직접 적음: tcp:<호스트>:<포트>",
             ));
         }
-        let mut buttons = div().flex().flex_wrap();
+        let mut buttons = div()
+            .flex()
+            .flex_wrap()
+            .gap(gap)
+            .items_center()
+            .justify_end()
+            .p(gap)
+            .border_t_1()
+            .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(gpui::px(style.metrics.secondary_size()))
+                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                    .child(self.added.clone())
+                    .child(hbs_ui::painted_text(self.status.clone())),
+            );
         for (i, act) in ACTS.into_iter().enumerate() {
             if !self.act_shown(act) {
                 continue;
@@ -1719,6 +1749,15 @@ impl Render for BenchSetupWizard {
                     &self.focus[i],
                     self.look.clone(),
                 )
+                .kind(
+                    if matches!(act, Act::Save)
+                        || (matches!(act, Act::Next) && self.step != SetupStep::Role)
+                    {
+                        hbs_ui::ButtonKind::Primary
+                    } else {
+                        hbs_ui::ButtonKind::Text
+                    },
+                )
                 .unavailable(reason)
                 .on_activate(move |window, cx| {
                     let _ = this.update(cx, |w, cx| {
@@ -1740,8 +1779,6 @@ impl Render for BenchSetupWizard {
             );
         }
         root.child(buttons)
-            .child(self.added.clone())
-            .child(hbs_ui::painted_text(self.status.clone()))
     }
 }
 

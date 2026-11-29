@@ -394,6 +394,25 @@ fn idle_countdown_uses_the_reported_clock_sample_and_never_declares_a_safe_state
     });
 }
 
+fn observed(state: BenchPhase) -> BenchSnapshot {
+    let mut snap = BenchSnapshot::default();
+    snap.connection = Some(7);
+    snap.observation = Some(Arc::new(BenchObservation {
+        idle_time: None,
+        session: 7,
+        revision: Some(1),
+        closed: false,
+        state: Known::Known(state),
+        fingerprint: Some("c".repeat(64)),
+        permit: None,
+        evidence: vec![],
+        detail: None,
+        devices: vec![],
+        channels: vec![],
+    }));
+    snap
+}
+
 #[gpui::test]
 fn an_issued_permit_shows_its_id_expiry_and_the_command_line_that_takes_it(
     cx: &mut TestAppContext,
@@ -406,10 +425,10 @@ fn an_issued_permit_shows_its_id_expiry_and_the_command_line_that_takes_it(
     });
     let panel = window.root(cx).unwrap();
     let mut visual = VisualTestContext::from_window(window.into(), cx);
-    let mut snap = BenchSnapshot::default();
+    let mut snap = observed(BenchPhase::Armed);
     snap.permits = Arc::from([hbs_station::IssuedPermit {
         id: "permit_EXAMPLE0001".into(),
-        session: 4,
+        session: 7,
         expires_utc: 1_764_086_400,
         test_bundle: None,
         without_watchdog: true,
@@ -440,24 +459,6 @@ fn the_panel_state_lines_have_the_icon_of_their_state(cx: &mut TestAppContext) {
     });
     let panel = window.root(cx).unwrap();
     let mut visual = VisualTestContext::from_window(window.into(), cx);
-    let observed = |state| {
-        let mut snap = BenchSnapshot::default();
-        snap.connection = Some(7);
-        snap.observation = Some(Arc::new(BenchObservation {
-            idle_time: None,
-            session: 7,
-            revision: Some(1),
-            closed: false,
-            state: Known::Known(state),
-            fingerprint: Some("c".repeat(64)),
-            permit: None,
-            evidence: vec![],
-            detail: None,
-            devices: vec![],
-            channels: vec![],
-        }));
-        snap
-    };
     let mut faulted = observed(BenchPhase::Disarmed);
     faulted.error = Some(Arc::new(hbs_station::BenchFault::ReplySession {
         expected: Some(7),
@@ -504,26 +505,19 @@ fn the_panel_state_lines_have_the_icon_of_their_state(cx: &mut TestAppContext) {
             .is_some()
     );
 
-    visual.simulate_resize(size(px(160.), px(350.)));
+    visual.simulate_resize(size(px(220.), px(350.)));
     visual.update(|w, cx| w.draw(cx).clear(cx));
-    let ledger = visual
-        .debug_bounds("status:triangle-alert.svg:통전 기록부 · 쓸 수 없음(저장소 위치 없음)")
-        .unwrap();
     let words = visual
-        .debug_bounds("text:통전 기록부 · 쓸 수 없음(저장소 위치 없음)")
+        .debug_bounds("text:쓸 수 없음(저장소 위치 없음)")
         .unwrap();
-    let row_height = visual.update(|_, cx| {
-        panel
-            .read(cx)
-            .look
-            .read(cx)
-            .snapshot()
-            .metrics
-            .tree_row_height()
-    });
-    assert!(words.size.height >= px(2. * row_height));
-    assert!(words.right() <= ledger.right() && ledger.right() <= px(160.));
-    assert!(words.bottom() <= ledger.bottom());
+    assert!(words.size.width > px(0.) && words.right() <= px(220.));
+    visual.simulate_mouse_move(words.center(), None, gpui::Modifiers::none());
+    visual
+        .executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    visual.run_until_parked();
+    visual.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(visual.debug_bounds("tooltip").is_some());
 }
 
 fn discovered() -> (hbs_station::DiscoveryQuery, hbs_station::DiscoveryCandidate) {
@@ -609,7 +603,8 @@ fn the_panel_shows_a_discovery_under_its_query_and_says_why_a_button_is_off(
     visual.update(|_, cx| panel.update(cx, |p, cx| p.refresh(&snap, cx)));
     visual.run_until_parked();
     visual.update(|w, cx| w.draw(cx).clear(cx));
-    for id in ["bench-discover", "bench-inspect", "bench-connect"] {
+    assert!(visual.debug_bounds("text:사전 점검 시작").is_none());
+    for id in ["bench-discover", "bench-connect"] {
         let selector: &'static str = Box::leak(
             format!("{id}-unavailable:쓸 수 없음(벤치가 연결되어 있음)").into_boxed_str(),
         );
@@ -804,7 +799,9 @@ mod bb_fg;
 mod fx_safe;
 
 #[gpui::test]
-fn make_safe_and_its_reason_remain_separate_at_ui14(cx: &mut TestAppContext) {
+fn make_safe_keeps_its_reason_in_one_line_and_its_shortcut_visible_at_ui14(
+    cx: &mut TestAppContext,
+) {
     for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
         let station = cx.new(|cx| Station::new(None, cx));
         let window = cx.open_window(gpui::size(px(720.), px(640.)), |w, cx| {
@@ -823,7 +820,7 @@ fn make_safe_and_its_reason_remain_separate_at_ui14(cx: &mut TestAppContext) {
         let reason = v.update(|_, cx| panel.read(cx).safe_label.clone());
         let selector: &'static str = Box::leak(hbs_ui::text_selector(&reason).into_boxed_str());
         let single_line = v.debug_bounds(selector).unwrap().size.height;
-        let narrow_width = px(140.);
+        let narrow_width = px(220.);
         v.simulate_resize(gpui::size(narrow_width, px(640.)));
         v.run_until_parked();
         v.update(|w, cx| w.draw(cx).clear(cx));
@@ -833,8 +830,61 @@ fn make_safe_and_its_reason_remain_separate_at_ui14(cx: &mut TestAppContext) {
         let tip = v.debug_bounds(selector).unwrap();
         assert!(safe.size.width > px(0.) && safe.bottom() <= tip.top());
         assert!(
-            tip.right() <= narrow_width && tip.size.height > single_line,
+            tip.right() <= narrow_width && tip.size.height == single_line,
             "{reason}: {tip:?} vs {single_line:?}"
         );
     }
+}
+
+#[gpui::test]
+fn selected_file_shows_the_saved_wires_before_discovery_and_clears_them_when_it_changes(
+    cx: &mut TestAppContext,
+) {
+    let folder = hbs_testkit::scratch_dir("bench-panel-declarations");
+    let path = folder.join("desk3.bench.toml");
+    std::fs::write(
+        &path,
+        include_bytes!("../../../../fixtures/s2/example/benches/desk3.bench.toml"),
+    )
+    .unwrap();
+    let context = cx.new(hbs_workspace::WorkspaceContext::new);
+    let docs = cx.new(Documents::new);
+    let station = cx.new(|cx| Station::new(None, cx));
+    let (panel, w) = cx.add_window_view(|w, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        let mut panel = BenchPanel::new(station, None, look, 0, cx);
+        panel.bind_context(&context, &docs, cx);
+        panel
+    });
+    context.update(w, |c, cx| {
+        c.set(None, Some(path.as_path().into()), None, cx)
+    });
+    w.run_until_parked();
+    w.update(|w, cx| w.draw(cx).clear(cx));
+    let rows = w.update(|_, cx| panel.read(cx).frame(cx).rows);
+    assert!(rows.iter().any(|r| {
+        r.label.as_deref() == Some("psu1")
+            && r.detail
+                .as_deref()
+                .is_some_and(|d| d.contains("rigol.dp800"))
+    }));
+    assert!(rows.iter().any(|r| {
+        r.label.as_deref() == Some("main")
+            && r.detail
+                .as_deref()
+                .is_some_and(|d| d.contains("ecu_a · psu1.ch1"))
+    }));
+    context.update(w, |c, cx| {
+        c.set(
+            None,
+            Some(folder.join("missing.bench.toml").into()),
+            None,
+            cx,
+        )
+    });
+    w.run_until_parked();
+    w.update(|w, cx| w.draw(cx).clear(cx));
+    let rows = w.update(|_, cx| panel.read(cx).frame(cx).rows);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].icon, Some(Icon::Warning));
 }

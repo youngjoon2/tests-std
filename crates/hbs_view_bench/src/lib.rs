@@ -77,7 +77,7 @@ impl BenchAction {
                 "bench-connect",
                 lang.label("Connect", "연결"),
             ),
-            (Self::Arm, "bench-arm", lang.label("Arm", "무장")),
+            (Self::Arm, "bench-arm", lang.label("Arm…", "무장…")),
             (
                 Self::Keep,
                 "bench-keep",
@@ -214,7 +214,11 @@ pub struct BenchPanel {
     /// The icon of the ledger line; `None` while it is searched for.
     ledger_severity: Option<hbs_station::Severity>,
     ledger_read: Option<gpui::Task<()>>,
-    ledger_focus: FocusHandle,
+    bench_file: Option<Arc<std::path::Path>>,
+    declaration:
+        Option<Arc<Result<hbs_workspace::BenchDeclaration, hbs_schema::language::LocalizedText>>>,
+    declaration_read: Option<gpui::Task<()>>,
+    bindings: Vec<gpui::Subscription>,
     tree: Entity<Tree>,
     look: Entity<UiAppearance>,
     focus: [FocusHandle; 11],
@@ -313,20 +317,13 @@ impl BenchPanel {
             ledger_status: lang.label("Searching", "찾는 중").into(),
             ledger_severity: None,
             ledger_read: None,
-            ledger_focus: hbs_ui::focus_handle(tab_index + 5, cx),
+            bench_file: None,
+            declaration: None,
+            declaration_read: None,
+            bindings: Vec::new(),
             tree,
             look,
-            focus: std::array::from_fn(|i| {
-                let position = match BenchAction::items(lang)[i].0 {
-                    BenchAction::MakeSafe => 1,
-                    BenchAction::Setup | BenchAction::PickDocument | BenchAction::OpenDocument => {
-                        2 + i as isize
-                    }
-                    _ if i < 8 => 3 + i as isize,
-                    _ => 2 + i as isize,
-                };
-                hbs_ui::focus_handle(tab_index + position, cx)
-            }),
+            focus: std::array::from_fn(|i| hbs_ui::focus_handle(tab_index + 1 + i as isize, cx)),
             enabled: [false; 11],
             reasons: Default::default(),
             seen: found::Seen::default(),
@@ -353,6 +350,58 @@ impl BenchPanel {
         .detach();
         panel
     }
+    /// Binds the panel to the saved declarations of the selected bench. A save of that
+    /// document refreshes the declarations even when the selection stays the same.
+    pub fn bind_context(
+        &mut self,
+        context: &Entity<hbs_workspace::WorkspaceContext>,
+        documents: &Entity<hbs_workspace::Documents>,
+        cx: &mut Context<Self>,
+    ) {
+        self.bindings = vec![
+            cx.subscribe(context, |p, _, event: &hbs_workspace::ContextEvent, cx| {
+                let hbs_workspace::ContextEvent::Changed(s) = event;
+                if p.bench_file != s.bench {
+                    p.bench_file = s.bench.clone();
+                    p.read_declaration(cx);
+                }
+            }),
+            cx.subscribe(
+                documents,
+                |p, docs, event: &hbs_workspace::DocumentEvent, cx| {
+                    if let hbs_workspace::DocumentEvent::Saved { id, .. } = event
+                        && docs
+                            .read(cx)
+                            .snapshot(*id)
+                            .is_some_and(|s| Some(s.path.as_ref()) == p.bench_file.as_deref())
+                    {
+                        p.read_declaration(cx);
+                    }
+                },
+            ),
+        ];
+        self.bench_file = context.read(cx).snapshot().bench.clone();
+        self.read_declaration(cx);
+    }
+    fn read_declaration(&mut self, cx: &mut Context<Self>) {
+        self.declaration_read = None;
+        self.declaration = None;
+        self.project(cx);
+        cx.notify();
+        let Some(path) = self.bench_file.clone() else {
+            return;
+        };
+        let read =
+            cx.background_spawn(async move { hbs_workspace::saved_bench_declaration(&path) });
+        self.declaration_read = Some(cx.spawn(async move |panel, cx| {
+            let declaration = Arc::new(read.await);
+            let _ = panel.update(cx, |p, cx| {
+                p.declaration = Some(declaration);
+                p.project(cx);
+                cx.notify();
+            });
+        }));
+    }
     fn refresh(&mut self, snapshot: &BenchSnapshot, cx: &mut Context<Self>) {
         let lang = self.look.read(cx).snapshot().language;
         self.status = snapshot.status_in(crate::bench_labels(lang)).into();
@@ -360,6 +409,11 @@ impl BenchPanel {
         self.permits = snapshot
             .permits
             .iter()
+            .filter(|_| {
+                snapshot
+                    .current_observation()
+                    .is_some_and(|o| o.state == Known::Known(BenchPhase::Armed))
+            })
             .map(|p| approval::permit_line(lang, p).into())
             .collect();
         if snapshot.preflight_stale {
@@ -393,8 +447,7 @@ impl BenchPanel {
         }
         if self.clock.is_none() {
             self.countdown = snapshot
-                .observation
-                .as_ref()
+                .current_observation()
                 .filter(|r| !r.closed && r.state == Known::Known(BenchPhase::Armed))
                 .map(|_| {
                     lang.label(
@@ -525,8 +578,12 @@ impl BenchPanel {
         };
         let seen = self.seen.clone();
         let recovery = self.recovery.clone();
+        let declaration = self.declaration.clone();
         let work = cx.background_spawn(async move {
             let mut rows = Rows::prepare(lang, report.as_deref(), &collapsed);
+            if let Some(declaration) = declaration.as_deref() {
+                rows.add_declaration(declaration, &collapsed);
+            }
             rows.add_discovery(&seen, &collapsed);
             if let Some(recovery) = &recovery {
                 rows.add_recovery(recovery, &collapsed);
@@ -680,73 +737,101 @@ impl Render for BenchPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.look.read(cx).snapshot();
         let lang = style.language;
-        let mut files = div().flex().flex_wrap();
-        let mut controls = div().flex().flex_wrap();
+        let gap = gpui::px(style.metrics.padding());
+        let mut controls = div()
+            .flex()
+            .flex_wrap()
+            .gap(gpui::px(style.metrics.space()));
         let mut safe = None;
-        let view = cx.weak_entity();
-        let ledger_button = hbs_ui::Button::new(
-            "bench-read-ledger",
-            lang.label("Reread energization ledger", "통전 기록부 다시 읽기"),
-            &self.ledger_focus,
-            self.look.clone(),
-        )
-        .disabled(!matches!(self.machine_root, Some(Ok(_))))
-        .on_activate(move |_, cx| {
-            let _ = view.update(cx, |panel, cx| panel.read_ledger(cx));
-        });
-        for (i, (action, id, text)) in BenchAction::items(lang).iter().copied().enumerate() {
+        let mut safety_disabled = false;
+        for (i, (action, id, text)) in BenchAction::items(lang).into_iter().enumerate() {
+            if !matches!(
+                action,
+                BenchAction::Discover
+                    | BenchAction::Connect
+                    | BenchAction::Arm
+                    | BenchAction::MakeSafe
+            ) && !(action == BenchAction::Keep && self.countdown.is_some())
+            {
+                continue;
+            }
             let this = cx.weak_entity();
             let button = hbs_ui::Button::new(id, text, &self.focus[i], self.look.clone())
                 .disabled(!self.enabled[i])
                 .unavailable(self.reasons[i].clone())
                 .on_activate(move |_, cx| {
-                    let _ = this.update(cx, |panel, cx| {
-                        if panel.enabled[i] {
+                    let _ = this.update(cx, |p, cx| {
+                        if p.enabled[i] {
                             cx.emit(action)
                         }
                     });
                 });
             if action == BenchAction::MakeSafe {
-                let reason = hbs_ui::painted_text(self.safe_label.clone())
-                    .flex_1()
-                    .min_w_0();
+                safety_disabled = !self.enabled[i];
                 safe = Some(
                     div()
                         .w_full()
-                        .flex_none()
                         .flex()
-                        .flex_col()
-                        .items_start()
-                        .child(button)
-                        .when(!self.enabled[i], |d| {
-                            d.child(
-                                div()
-                                    .w_full()
-                                    .flex()
-                                    .items_start()
-                                    .gap(gpui::px(style.metrics.space()))
-                                    .text_size(gpui::px(style.metrics.ui_font_size()))
-                                    .child(Icon::Info.draw(
-                                        style.theme,
-                                        hbs_ui::theme::Token::IconMuted,
-                                        style.metrics,
-                                    ))
-                                    .child(reason),
-                            )
-                        }),
+                        .items_center()
+                        .gap(gap)
+                        .child(div().flex_1().min_w_0().child(button))
+                        .child(
+                            div()
+                                .text_size(gpui::px(style.metrics.secondary_size()))
+                                .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                                .child("Ctrl+Shift+F12"),
+                        ),
                 );
-            } else if matches!(
-                action,
-                BenchAction::Setup | BenchAction::PickDocument | BenchAction::OpenDocument
-            ) {
-                files = files.child(button);
             } else {
                 controls = controls.child(button);
             }
         }
-        // Every state line has its icon beside its words (ux.md 3, FR-UXB-10).
         let look = &self.look;
-        let ledger_severity = self.ledger_severity;
+        let file: SharedString = self.bench_file.as_deref().map_or_else(
+            || lang.label("Not selected", "선택 안 됨").into(),
+            |p| {
+                p.file_name()
+                    .unwrap_or(p.as_os_str())
+                    .to_string_lossy()
+                    .into_owned()
+                    .into()
+            },
+        );
+        let (icon, _) = self
+            .ledger_severity
+            .map_or((Icon::Search, StatusTone::Info), severity_style);
+        let ledger_value = self
+            .ledger_status
+            .split_once(" · ")
+            .map_or(self.ledger_status.as_str(), |(_, v)| v);
+        let ledger_text = self.ledger_status.clone();
+        let ledger = div()
+            .debug_selector(move || format!("status:{}:{ledger_text}", icon.file_name()))
+            .flex()
+            .min_w_0()
+            .items_center()
+            .gap(gpui::px(style.metrics.space()))
+            .child(icon.draw(style.theme, hbs_ui::theme::Token::IconMuted, style.metrics))
+            .child(hbs_ui::TruncatedLabel::new(
+                "bench-ledger-value",
+                ledger_value.to_owned(),
+                look.clone(),
+            ));
+        let summary = style
+            .section(lang.label("Bench", "벤치"))
+            .child(style.section_row(
+                lang.label("Bench file", "벤치 파일"),
+                hbs_ui::TruncatedLabel::new("bench-file-value", file, look.clone()),
+            ))
+            .child(style.section_row(
+                lang.label("State", "상태"),
+                div().children(state_label(
+                    self.status.clone(),
+                    severity_style(self.status_severity),
+                    look,
+                )),
+            ))
+            .child(style.section_row(lang.label("Energization ledger", "통전 기록부"), ledger));
         div()
             .id("bench-panel")
             .size_full()
@@ -754,12 +839,33 @@ impl Render for BenchPanel {
             .flex()
             .flex_col()
             .overflow_y_scroll()
-            .children(state_label(
-                self.status.clone(),
-                severity_style(self.status_severity),
-                look,
-            ))
+            .p(gap)
+            .gap(gap)
+            .child(summary)
+            .child(controls)
             .children(safe)
+            .when(safety_disabled, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .min_w_0()
+                        .items_center()
+                        .gap(gpui::px(style.metrics.space()))
+                        .child(Icon::Info.draw(
+                            style.theme,
+                            hbs_ui::theme::Token::IconMuted,
+                            style.metrics,
+                        ))
+                        .child(
+                            hbs_ui::TruncatedLabel::new(
+                                "bench-safe-reason",
+                                self.safe_label.clone(),
+                                look.clone(),
+                            )
+                            .color(hbs_ui::theme::Token::TextMuted),
+                        ),
+                )
+            })
             .children(self.permits.iter().cloned().map(hbs_ui::painted_text))
             .children(
                 self.countdown
@@ -767,31 +873,24 @@ impl Render for BenchPanel {
                     .and_then(|c| state_label(c, (Icon::Warning, StatusTone::Warning), look)),
             )
             .children(self.detail.clone().and_then(|d| {
-                let style = if self.detail_fault {
-                    (Icon::Error, StatusTone::Error)
-                } else {
-                    (Icon::Warning, StatusTone::Warning)
-                };
-                state_label(d, style, look)
+                state_label(
+                    d,
+                    if self.detail_fault {
+                        (Icon::Error, StatusTone::Error)
+                    } else {
+                        (Icon::Warning, StatusTone::Warning)
+                    },
+                    look,
+                )
             }))
-            .children(state_label(
-                self.ledger_status.clone(),
-                ledger_severity.map_or((Icon::Search, StatusTone::Info), severity_style),
-                look,
-            ))
             .child(
-                style
-                    .section(lang.label("Bench configuration", "벤치 구성"))
-                    .child(files.child(ledger_button)),
-            )
-            .child(controls)
-            .child(
-                style
-                    .section(lang.label("Devices", "장비"))
+                div()
                     .flex_1()
                     .min_h(gpui::px(
                         style.metrics.row_height() + style.metrics.tree_row_height(),
                     ))
+                    .border_t_1()
+                    .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
                     .child(self.tree.clone()),
             )
     }
