@@ -201,13 +201,6 @@ pub fn create_diagram(
                         row.label,
                         row_look.clone(),
                     ));
-                    if let Some(detail) = row.detail {
-                        chain = chain.child(hbs_ui::TruncatedLabel::new(
-                            ("chain-note", i),
-                            detail,
-                            row_look.clone(),
-                        ));
-                    }
                     let marks = &data.marks[data.ranges[i].clone()];
                     let track = div()
                         .debug_selector(move || format!("diagram-track-cell-{i}"))
@@ -217,12 +210,28 @@ pub fn create_diagram(
                         .min_w_0()
                         .overflow_hidden()
                         .children(marks.iter().map(|mark| {
-                            div().absolute().inset_0().child(drawing::mark_element(
-                                mark,
-                                data.total_nodes,
-                                style,
+                            div()
+                                .absolute()
+                                .bottom_0()
+                                .left_0()
+                                .w_full()
+                                .h(gpui::relative(0.35))
+                                .child(drawing::mark_element(
+                                    mark,
+                                    data.total_nodes,
+                                    data.origin,
+                                    style,
+                                ))
+                        }))
+                        .when(!marks.is_empty(), |d| {
+                            d.child(div().absolute().left_0().top_0().w_full().child(
+                                hbs_ui::TruncatedLabel::new(
+                                    ("diagram-short", i),
+                                    data.captions[i].clone(),
+                                    row_look.clone(),
+                                ),
                             ))
-                        }));
+                        });
                     div()
                         .size_full()
                         .flex()
@@ -545,7 +554,13 @@ impl DiagramView {
             && self.timeline.read(cx).selected() != Some(index)
         {
             self.echo = Some(index);
-            let _ = self.timeline.update(cx, |list, cx| list.select(index, cx));
+            if self
+                .timeline
+                .update(cx, |list, cx| list.select(index, cx))
+                .is_err()
+            {
+                self.echo = None;
+            }
         }
     }
     fn reveal(&mut self, line: LineId, cx: &mut Context<Self>) {
@@ -792,6 +807,7 @@ impl Render for DiagramView {
                     div()
                         .flex()
                         .flex_shrink_0()
+                        .px(gpui::px(style.metrics.padding()))
                         .child(
                             div()
                                 .w(gpui::relative(0.42))
@@ -826,18 +842,23 @@ impl Render for DiagramView {
                             let Some(row) = data.row(i) else {
                                 return;
                             };
-                            let Some(open) = row.expanded else {
-                                return;
-                            };
-                            let folded = match e.keystroke.key.as_str() {
-                                "left" => true,
-                                "right" => false,
-                                "enter" | "space" => open,
+                            let action = e.keystroke.key.as_str();
+                            let node = data.nodes[i];
+                            let jump = match (action, row.expanded) {
+                                ("left", Some(true)) | ("right", Some(false)) => None,
+                                ("left", _) => data.parent(i),
+                                ("right", Some(true)) if data.parent(i+1) == Some(i) => Some(i+1),
+                                ("enter" | "space", Some(_)) if !e.is_held => None,
                                 _ => return,
                             };
-                            let node = data.nodes[i];
                             drop(data);
-                            v.fold_node(node, folded, cx);
+                            if let Some(next) = jump {
+                                let _ = v.timeline.update(cx, |l,cx| l.select(next,cx));
+                            } else if let Some(open) = row.expanded {
+                                if action == "left" || action == "right" {
+                                    if (action == "left") == open { v.fold_node(node, open, cx); }
+                                } else { v.fold_node(node,open,cx); }
+                            }
                             cx.stop_propagation();
                         }))
                         .child(self.timeline.clone()),
@@ -855,6 +876,7 @@ impl Render for DiagramView {
                                 .debug_selector(|| "diagram-selected".into())
                                 .flex_1()
                                 .overflow_y_scroll()
+                                .when(selected.is_none(), |d| d.child(lang.label("Select a row", "줄을 고르세요")))
                                 .when_some(selected, |d, i| {
                                     d.child(style.code_box(data.chain[i].label.clone()))
                                         .children(data.chain[i].detail.clone())
@@ -901,7 +923,17 @@ impl Render for DiagramView {
                                                             lang.label(en, ko),
                                                         ))
                                                 }),
-                                        ),
+                                        )
+                                        .children([
+                                            (Some(true),lang.label("Hatched · command to response", "빗금 · 지령부터 응답까지")),
+                                            (Some(false),lang.label("Dotted · timeout limit", "점선 · 대기 상한")),
+                                            (None,lang.label("Unknown length", "모르는 길이")),
+                                        ].map(|(sample, words)| div().flex().items_center().gap(gpui::px(style.metrics.space()))
+                                            .child(div().w(gpui::px(style.metrics.rem_pixels(2.))).h(gpui::px(style.metrics.row_height())).map(|d| match sample {
+                                                Some(lead) => d.child(drawing::limit_sample(lead, style)),
+                                                None => d.child(hbs_ui::icons::Icon::Info.draw(style.theme,hbs_ui::theme::Token::Icon,style.metrics)),
+                                            }))
+                                            .child(hbs_ui::painted_text(words)))),
                                 ),
                         ),
                 )
