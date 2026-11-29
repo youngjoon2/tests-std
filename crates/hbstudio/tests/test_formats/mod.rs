@@ -26,6 +26,19 @@ fn subview(h: &AppHarness, doc: DocumentId) -> String {
             .to_owned()
     })
 }
+fn format_view(h: &AppHarness, doc: DocumentId) -> gpui::Entity<hbs_view_source::TestFormatView> {
+    h.read(|a, cx| {
+        let tab = a.tab_of(doc).unwrap();
+        a.shell()
+            .unwrap()
+            .read(cx)
+            .subview_body_for_test(&tab)
+            .unwrap()
+            .downcast::<hbs_view_source::TestFormatView>()
+            .ok()
+            .unwrap()
+    })
+}
 fn painted(h: &mut AppHarness, doc: DocumentId, badge: &str) -> Vec<(String, Option<String>)> {
     let mut w = h.main_window();
     w.draw();
@@ -39,17 +52,8 @@ fn painted(h: &mut AppHarness, doc: DocumentId, badge: &str) -> Vec<(String, Opt
         .is_some(),
         "{badge}"
     );
-    h.read(|a, cx| {
-        let tab = a.tab_of(doc).unwrap();
-        let body = a
-            .shell()
-            .unwrap()
-            .read(cx)
-            .subview_body_for_test(&tab)
-            .unwrap()
-            .downcast::<hbs_view_source::TestFormatView>()
-            .ok()
-            .unwrap();
+    let body = format_view(h, doc);
+    h.cx.read(|cx| {
         body.read(cx)
             .painted_lines(cx)
             .into_iter()
@@ -171,11 +175,22 @@ fn formats_switch_without_editing_and_both_file_dialogs_use_the_same_conversion(
     .unwrap();
     h.settle();
     command(&mut h, "hbstudio.test.switch-format");
+    let mut window = h.main_window();
+    window.draw();
+    assert!(window.cx.debug_bounds("format-badge-Read-only").is_some());
+    let view = format_view(&h, imported);
+    let (frame, rows) = h.cx.read(|cx| view.read(cx).csv_frame(cx)).unwrap();
+    assert_eq!(frame.columns.len(), 7);
+    let cells: Vec<Vec<&str>> = rows
+        .iter()
+        .map(|row| row.iter().map(|cell| cell.as_str()).collect())
+        .collect();
     assert_eq!(
-        text_rows(painted(&mut h, imported, "Read-only")),
-        CSV.replace("waitTime=12", "waitTime=18")
-            .lines()
-            .collect::<Vec<_>>()
+        cells,
+        [
+            ["1", "1", "Wait", "waitTime=18", "0", "대기", "4"],
+            ["1", "2", "Wait", "waitTime=7", "0", "", "6"],
+        ]
     );
     scenario::press(&mut h, "ctrl-s");
     h.settle();

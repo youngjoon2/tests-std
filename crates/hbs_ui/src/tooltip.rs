@@ -119,9 +119,11 @@ impl RenderOnce for TruncatedLabel {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
         let full = self.text.clone();
+        let words = self.text.clone();
         let appearance = self.appearance;
         div()
             .id(self.id)
+            .debug_selector(move || crate::text_selector(&words))
             .min_w_0()
             .flex_1()
             .flex()

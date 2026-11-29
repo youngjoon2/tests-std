@@ -69,9 +69,19 @@ impl PackLists {
             .map_err(|e| e.to_string())??;
         drop(self);
         let index = wait_for("standard pack row", cx, |cx| {
-            hbs_view_packs::fixtures::rows(panel.read(cx))
+            let registry = app.read(cx).models().registries()?.read(cx).state();
+            let hbs_workspace::RegistryState::Ready(ready) = registry.as_ref() else {
+                return None;
+            };
+            // The manager lists each pack location in registry order, followed by diagnostics.
+            let index = ready
+                .snapshot()
+                .registry
+                .packs()
                 .iter()
-                .position(|label| label.starts_with("std "))
+                .flat_map(|pack| pack.places.iter().map(move |_| pack.id.as_str()))
+                .position(|id| id == "std")?;
+            (index < packs.read(cx).count()).then_some(index)
         })
         .await?;
         packs

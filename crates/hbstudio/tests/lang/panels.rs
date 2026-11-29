@@ -165,12 +165,22 @@ fn the_diagram_timeline_is_drawn_in_the_window_language(cx: &mut TestAppContext)
         &scratch.project_path("tests/wait.hbt"),
         b"test Wait\n  wait 1 s\n",
     );
-    open(&mut h, &scratch, "tests/wait.hbt", NavTarget::Start);
+    let doc = open(&mut h, &scratch, "tests/wait.hbt", NavTarget::Start);
     run(&mut h, hbstudio::COMMAND_VIEW_DIAGRAM);
+    let (view, wait_line) = h.read(|a, cx| {
+        let snapshot = a.models().documents().read(cx).snapshot(doc).unwrap();
+        (
+            a.diagram_view(&a.tab_of(doc).unwrap()).unwrap(),
+            crate::scenario::line_id(&snapshot.text, 2),
+        )
+    });
     for language in [Language::Korean, Language::English, Language::Korean] {
         let index = usize::from(language == Language::Korean);
         set_language(&mut h, language);
         let mut main = h.main_window();
+        main.draw();
+        main.update(|window, cx| view.update(cx, |v, cx| v.select_line(wait_line, window, cx)))
+            .unwrap();
         main.draw();
         assert!(painted(&mut main, WAIT_MARK[index]), "{language:?}");
         assert!(!painted(&mut main, WAIT_MARK[1 - index]), "{language:?}");
