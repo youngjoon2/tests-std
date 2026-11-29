@@ -234,15 +234,13 @@ fn the_manual_controls_are_off_with_the_simulation_reason(cx: &mut TestAppContex
     let reason = "쓸 수 없음(시뮬레이션 세션에는 수동 조작이 없음)";
     assert_eq!(form.unavailable.as_deref(), Some(reason));
     window.update(|w, cx| w.draw(cx).clear(cx));
-    for button in [
-        "monitor-read",
-        "monitor-verb",
-        "manual-send",
-        "manual-direct",
-    ] {
+    for button in ["manual-send", "manual-direct"] {
         let selector: &'static str =
             Box::leak(format!("{button}-unavailable:{reason}").into_boxed_str());
         assert!(window.debug_bounds(selector).is_some(), "{selector}");
+    }
+    for mode in ["monitor-read-icon", "monitor-verb-icon"] {
+        assert!(window.debug_bounds(mode).is_none(), "{mode}");
     }
     // A press of the manual session limit opens nothing.
     let bounds = window

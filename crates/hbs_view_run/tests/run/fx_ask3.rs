@@ -288,15 +288,11 @@ async fn a_bench_line_the_engine_ended_shows_its_end_without_a_notice(cx: &mut T
     draw(&mut v);
     assert_eq!(v.update(|_, cx| panel.read(cx).person()), None);
     for (lang, heading, place) in [
-        (
-            Korean,
-            "지시 · 운영자 응답 시간 넘김",
-            "answered.hbt · 줄 9",
-        ),
+        (Korean, "지시 · 운영자 응답 시간 넘김", "answered.hbt · 9줄"),
         (
             English,
             "Instruction · Operator did not answer in time",
-            "answered.hbt · Line 9",
+            "answered.hbt · line 9",
         ),
     ] {
         v.update(|_, cx| appearance.update(cx, |a, cx| a.set_language(lang, cx)));

@@ -35,6 +35,7 @@ pub(crate) struct Item {
     pub depth: u16,
     pub end: usize,
     pub facts: Option<gpui::SharedString>,
+    is_evidence: bool,
     /// The row stays when only failures are shown (FX-RES): the record's head, a failure, the
     /// evidence of a failing result, and the rows of what went wrong with the run (refusal,
     /// stop, arming refusal, incomplete record, torn line).
@@ -55,6 +56,7 @@ impl Item {
             depth: 0,
             end: 0,
             facts: None,
+            is_evidence: false,
             kept: false,
         }
     }
@@ -174,7 +176,7 @@ impl TreeSource for Items {
             depth: item.depth,
             label: item.label.clone(),
             detail,
-            icon: Some(item.icon),
+            icon: (!item.is_evidence).then_some(item.icon),
             expanded: (item.end > i + 1).then(|| !self.folded.contains(&i)),
         })
     }
@@ -324,6 +326,7 @@ impl Builder<'_> {
                 hbs_ui::ui_format!(lang, "Evidence · {value}", "근거 · {value}"),
                 Icon::Info,
             );
+            evidence.is_evidence = true;
             evidence.parent = Some(parent);
             evidence.detail_style = TreeDetailStyle::Count;
             evidence.facts = Some(words::evidence(lang, e).into());

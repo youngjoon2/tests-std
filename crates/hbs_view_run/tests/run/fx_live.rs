@@ -269,7 +269,7 @@ fn the_default_and_zoomed_halt_keep_status_words_and_readings_legible(cx: &mut T
         let profile = bounds(&mut v, " · example");
         assert!(profile.right() <= summary.right() && profile.size.width >= metrics.scaled_px(40.));
         let reading = bounds(&mut v, "uart.line.text");
-        let value = bounds(&mut v, "READY");
+        let value = bounds(&mut v, "\"READY\"");
         assert!(
             value.left() - reading.right() >= metrics.scaled_px(8.) - px(1.),
             "font {base}: {reading:?} {value:?}"
@@ -324,17 +324,17 @@ fn the_panel_shows_the_halts_inspection_with_the_runs_monitor_values(cx: &mut Te
         korean,
         [
             info(
-                "잡고 있는 자원 · main · 상태 쌍 output · 놓는 동작 off · 테스트 · example.hbt · 줄 8"
+                "잡고 있는 자원 · main · 상태 쌍 output · 놓는 동작 off · 테스트 · example.hbt · 8줄"
             ),
-            info("잡고 있는 자원 · 핸들 log · uart.capture · 파일 범위 · example.hbt · 줄 3"),
+            info("잡고 있는 자원 · 핸들 log · uart.capture · 파일 범위 · example.hbt · 3줄"),
             info("잡고 있는 자원 · ign · 상태 쌍 contact · 놓는 동작 open · 수동 조작"),
             warning("타깃 상태 · probe · 알 수 없음 · 이 실행에서 읽지 않음"),
             warning("타깃 상태 · jtag · 알 수 없음 · 마지막 읽기 실패"),
             info("타깃 상태 · swd · halted · 측정 · 시뮬레이션 · 나이 30 ns · 가상 시계"),
             info(
-                "준비된 관측자 · watch never · uart.line · example.hbt · 줄 5 · 판정 구간 시작 0 ns · 가상 시계"
+                "준비된 관측자 · watch never · uart.line · example.hbt · 5줄 · 판정 구간 시작 0 ns · 가상 시계"
             ),
-            info("준비된 관측자 · expect · uart.line · example.hbt · 줄 9 · 판정 구간 시작 전"),
+            info("준비된 관측자 · expect · uart.line · example.hbt · 9줄 · 판정 구간 시작 전"),
             info("준비된 관측자 · 그 밖에 2개"),
             info("역할 읽기 · uart.line.text · READY · 측정 · 시뮬레이션 · 나이 30 ns · 가상 시계"),
         ]
@@ -355,14 +355,14 @@ fn the_panel_shows_the_halts_inspection_with_the_runs_monitor_values(cx: &mut Te
             .map(|(text, _)| text.as_str())
             .collect::<Vec<_>>(),
         [
-            "Held resource · main · state pair output · released by off · test · example.hbt · Line 8",
-            "Held resource · handle log · uart.capture · file scope · example.hbt · Line 3",
+            "Held resource · main · state pair output · released by off · test · example.hbt · line 8",
+            "Held resource · handle log · uart.capture · file scope · example.hbt · line 3",
             "Held resource · ign · state pair contact · released by open · manual operation",
             "Target state · probe · Unknown · not read in this run",
             "Target state · jtag · Unknown · last read Failed",
             "Target state · swd · halted · Measurement · Simulation · Age 30 ns · Virtual clock",
-            "Armed observer · watch never · uart.line · example.hbt · Line 5 · judged from 0 ns · Virtual clock",
-            "Armed observer · expect · uart.line · example.hbt · Line 9 · window not yet open",
+            "Armed observer · watch never · uart.line · example.hbt · line 5 · judged from 0 ns · Virtual clock",
+            "Armed observer · expect · uart.line · example.hbt · line 9 · window not yet open",
             "Armed observer · 2 more",
             "Role reading · uart.line.text · READY · Measurement · Simulation · Age 30 ns · Virtual clock",
         ]
@@ -486,7 +486,7 @@ fn the_panel_shows_the_halts_inspection_now(cx: &mut TestAppContext) {
     assert_eq!(
         rows(&mut v),
         [
-            "잡고 있는 자원 · cooler · 상태 쌍 running · 놓는 동작 stop · 테스트 · example.hbt · 줄 4",
+            "잡고 있는 자원 · cooler · 상태 쌍 running · 놓는 동작 stop · 테스트 · example.hbt · 4줄",
             "타깃 상태 · probe · 알 수 없음 · 이 실행에서 읽지 않음",
             "준비된 관측자 없음",
         ]

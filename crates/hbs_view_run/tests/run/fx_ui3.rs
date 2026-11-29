@@ -60,13 +60,13 @@ fn the_make_safe_that_cut_the_test_is_its_reason_and_its_row(cx: &mut TestAppCon
         (
             Korean,
             "중단(안전 상태로) · Output switches without a check",
-            "안전 상태로 · no_verdict.hbt · 줄 7",
+            "안전 상태로 · no_verdict.hbt · 7줄",
             "판정 · 중단(안전 상태로) 1",
         ),
         (
             English,
             "Aborted (Make safe) · Output switches without a check",
-            "Make safe · no_verdict.hbt · Line 7",
+            "Make safe · no_verdict.hbt · line 7",
             "Verdicts · Aborted (Make safe) 1",
         ),
     ] {
@@ -97,8 +97,8 @@ fn an_end_after_the_first_has_its_row_after_the_stops(cx: &mut TestAppContext) {
             [
                 "중단(정지) · Power on",
                 "미평가(정지) · Output is off",
-                "정지 · two.hbt · 줄 12",
-                "안전 상태로 · two.hbt · 줄 15",
+                "정지 · two.hbt · 12줄",
+                "안전 상태로 · two.hbt · 15줄",
             ],
         ),
         (
@@ -106,8 +106,8 @@ fn an_end_after_the_first_has_its_row_after_the_stops(cx: &mut TestAppContext) {
             [
                 "Aborted (Stop) · Power on",
                 "Not evaluated (Stop) · Output is off",
-                "Stop · two.hbt · Line 12",
-                "Make safe · two.hbt · Line 15",
+                "Stop · two.hbt · line 12",
+                "Make safe · two.hbt · line 15",
             ],
         ),
     ] {

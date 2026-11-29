@@ -112,7 +112,12 @@ fn history_lines(
     let mut lines = Vec::new();
     let card_rows = |lines: &mut Vec<HistoryLine>, card: &hbs_assist::PermissionCard| {
         let title = card.title.clone().unwrap_or_else(|| card.tool.clone());
-        for line in std::iter::once(title.to_string()).chain(card_lines(language, card)) {
+        let heading = hbs_ui::ui_format!(
+            language,
+            "Permission request · {title}",
+            "권한 요청 · {title}"
+        );
+        for line in std::iter::once(heading).chain(card_lines(language, card)) {
             {
                 let text = line.trim_end_matches('\r').to_owned().into();
                 lines.push(HistoryLine::Card {
@@ -129,18 +134,22 @@ fn history_lines(
         }
     };
     for (index, row) in rows.iter().enumerate() {
-        lines.push(HistoryLine::Text {
-            text: language
-                .label(row.caption.english, row.caption.korean)
-                .into(),
-            caption: true,
-            row: index,
-        });
         let body = row.body_in(domain_language(language));
         let repeated = cards
             .iter()
             .zip(&places)
             .any(|(c, place)| *place == Some(index) && c.title.as_ref() == Some(body));
+        let card_heading = row.caption == hbs_assist::Caption::new("Permission", "권한")
+            && places.contains(&Some(index));
+        if !repeated && !card_heading {
+            lines.push(HistoryLine::Text {
+                text: language
+                    .label(row.caption.english, row.caption.korean)
+                    .into(),
+                caption: true,
+                row: index,
+            });
+        }
         for line in body.split('\n').filter(|_| !repeated) {
             {
                 let text = line.strip_suffix('\r').unwrap_or(line).to_owned().into();

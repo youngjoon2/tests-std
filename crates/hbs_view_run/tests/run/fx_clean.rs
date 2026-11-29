@@ -31,13 +31,13 @@ fn the_make_safe_that_cut_a_line_is_said_by_its_word(cx: &mut TestAppContext) {
         (
             Korean,
             "중단(안전 상태로) · Power on draws nominal current",
-            "안전 상태로 · pass.hbt · 줄 11",
+            "안전 상태로 · pass.hbt · 11줄",
             "판정 · 중단(안전 상태로) 1",
         ),
         (
             English,
             "Aborted (Make safe) · Power on draws nominal current",
-            "Make safe · pass.hbt · Line 11",
+            "Make safe · pass.hbt · line 11",
             "Verdicts · Aborted (Make safe) 1",
         ),
     ] {
@@ -70,8 +70,8 @@ fn the_stop_stays_the_reason_and_the_later_make_safe_has_its_row(cx: &mut TestAp
             Korean,
             [
                 "중단(정지) · Power on draws nominal current",
-                "정지 · pass.hbt · 줄 11",
-                "안전 상태로 · pass.hbt · 줄 14",
+                "정지 · pass.hbt · 11줄",
+                "안전 상태로 · pass.hbt · 14줄",
             ],
             "판정 · 중단(정지) 1",
         ),
@@ -79,8 +79,8 @@ fn the_stop_stays_the_reason_and_the_later_make_safe_has_its_row(cx: &mut TestAp
             English,
             [
                 "Aborted (Stop) · Power on draws nominal current",
-                "Stop · pass.hbt · Line 11",
-                "Make safe · pass.hbt · Line 14",
+                "Stop · pass.hbt · line 11",
+                "Make safe · pass.hbt · line 14",
             ],
             "Verdicts · Aborted (Stop) 1",
         ),

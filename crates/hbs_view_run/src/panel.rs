@@ -1084,7 +1084,7 @@ impl Render for RunPanel {
             .and_then(|p| p.path.file_name())
             .and_then(|n| n.to_str())
             .map(|n| n.strip_suffix(".dut.toml").unwrap_or(n));
-        let key_width = gpui::px(45.);
+        let key_width = gpui::px(58.);
         let run = style
             .section(lang.label("Run", "실행"))
             .child(
@@ -1167,14 +1167,29 @@ impl Render for RunPanel {
                 .debug_selector(move || format!("run-position:{position}"))
         }));
         let profiles = style
-            .section(lang.label("DUT profiles", "DUT 프로필"))
+            .section_with_hint(
+                lang.label("DUT profiles", "DUT 프로필"),
+                self.series_lines.first().map(|(_, count, _)| count.clone()),
+            )
             .when(self.series_lines.is_empty(), |d| {
-                let name = active_profile.unwrap_or(&profile).to_owned();
-                let value = active_profile
-                    .map(|_| crate::label(lang, status.to_owned(), icon, &self.appearance));
-                d.child(style.section_row(name, div().children(value)))
+                if let Some(name) = active_profile {
+                    d.child(style.section_row_with_label_width(
+                        name.to_owned(),
+                        crate::label(lang, status.to_owned(), icon, &self.appearance),
+                        key_width,
+                    ))
+                } else {
+                    d.child(
+                        div()
+                            .min_h(gpui::px(style.metrics.rem_pixels(2.3)))
+                            .px(style.metrics.scaled_px(10.))
+                            .flex()
+                            .items_center()
+                            .child(hbs_ui::painted_text(profile.clone())),
+                    )
+                }
             })
-            .children(self.series_lines.iter().map(|(name, state, icon)| {
+            .children(self.series_lines.iter().skip(1).map(|(name, state, icon)| {
                 style.section_row(
                     name.clone(),
                     crate::label(lang, state.clone(), *icon, &self.appearance),
@@ -1184,7 +1199,7 @@ impl Render for RunPanel {
             .id("run-summary")
             .debug_selector(|| "run-summary-column".into())
             .w(gpui::relative(0.33))
-            .min_w(style.metrics.scaled_px(237.))
+            .min_w(style.metrics.scaled_px(257.))
             .max_w(gpui::px(style.metrics.rem_pixels(32.)))
             .min_h_0()
             .overflow_y_scroll()

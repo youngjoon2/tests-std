@@ -176,15 +176,15 @@ fn the_list_shows_every_open_documents_breakpoints_with_place_text_and_state(
         b.rows(),
         [
             (
-                "selected.hbt · 줄 2".into(),
+                "selected.hbt · 2줄".into(),
                 "wait 2 ms".into(),
                 state(),
                 None
             ),
-            ("other.hbt · 줄 2".into(), "wait 1 ms".into(), state(), None),
-            ("other.hbt · 줄 3".into(), "wait 2 ms".into(), state(), None),
+            ("other.hbt · 2줄".into(), "wait 1 ms".into(), state(), None),
+            ("other.hbt · 3줄".into(), "wait 2 ms".into(), state(), None),
             (
-                "commands/power.hbt · 줄 2".into(),
+                "commands/power.hbt · 2줄".into(),
                 "wait 3 ms".into(),
                 state(),
                 None
@@ -206,7 +206,7 @@ fn the_list_shows_every_open_documents_breakpoints_with_place_text_and_state(
     assert_eq!(
         b.rows()[0],
         (
-            "selected.hbt · Line 2".into(),
+            "selected.hbt · line 2".into(),
             "wait 2 ms".into(),
             Some("Breakpoint awaiting confirmation".into()),
             None
@@ -239,7 +239,7 @@ fn backspace_and_delete_remove_and_enter_goes_to_the_line(cx: &mut TestAppContex
         (1, 1, 1)
     );
     assert_eq!(b.selected(), Some(1));
-    assert_eq!(b.rows()[1].0, "other.hbt · 줄 3");
+    assert_eq!(b.rows()[1].0, "other.hbt · 3줄");
     b.v.simulate_keystrokes("delete");
     draw(&mut b.v);
     assert_eq!(
@@ -247,7 +247,7 @@ fn backspace_and_delete_remove_and_enter_goes_to_the_line(cx: &mut TestAppContex
         (1, 0, 1)
     );
     assert_eq!(b.selected(), Some(1));
-    assert_eq!(b.rows()[1].0, "commands/power.hbt · 줄 2");
+    assert_eq!(b.rows()[1].0, "commands/power.hbt · 2줄");
     b.v.simulate_keystrokes("enter");
     let line = b.v.update(|_, cx| {
         b.s.documents()
@@ -381,7 +381,7 @@ fn deleted_outside_and_lost_breakpoints_stay_with_their_fact(cx: &mut TestAppCon
     assert_eq!(
         b.rows(),
         [(
-            "other.hbt · 줄 2".into(),
+            "other.hbt · 2줄".into(),
             "wait 1 ms".into(),
             Some(PENDING.into()),
             Some("디스크에 파일 없음".into())
@@ -397,7 +397,7 @@ fn deleted_outside_and_lost_breakpoints_stay_with_their_fact(cx: &mut TestAppCon
     let outside = open_doc(&mut b.v, &b.s.clone(), &elsewhere);
     b.toggle(outside, 1);
     let rows = b.rows();
-    assert_eq!(rows[1].0, format!("{} · 줄 2", elsewhere.display()));
+    assert_eq!(rows[1].0, format!("{} · 2줄", elsewhere.display()));
     assert_eq!(rows[1].3.as_deref(), Some("프로젝트 폴더 밖의 파일"));
     // A breakpoint whose line a reload could not find again.
     b.toggle(selected, 1);

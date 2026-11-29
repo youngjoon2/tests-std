@@ -896,10 +896,9 @@ impl Render for ExplorerView {
             .when(!self.docked_tools, |d| d.child(self.mode_tools(cx)))
             .when(self.folders, |d| {
                 d.child(
-                    div()
+                    style
+                        .panel_inset()
                         .flex_shrink_0()
-                        .px(metrics.scaled_px(10.))
-                        .pt(metrics.scaled_px(8.))
                         .child(self.filter_input.clone()),
                 )
             })
@@ -944,10 +943,9 @@ impl Render for ExplorerView {
             })
             .when_some(state_message(self.lang, &self.state), |panel, message| {
                 panel.child(
-                    div()
+                    style
+                        .panel_inset()
                         .flex_shrink_0()
-                        .px(metrics.scaled_px(10.))
-                        .py(metrics.scaled_px(6.))
                         .text_color(theme.color(Token::TextMuted))
                         .child(message),
                 )

@@ -430,7 +430,7 @@ fn a_permission_card_shows_the_tool_title_kind_and_targets() {
     key(&mut cx, "home");
     let drawn = painted(&mut cx, &panel);
     for line in [
-        "Edit example.hbt",
+        "권한 요청 · Edit example.hbt",
         "종류 · edit",
         r"대상 · C:\EXAMPLE\copies\example.hbt",
         r"대상 · C:\EXAMPLE\copies\example.dut.toml",
@@ -461,10 +461,10 @@ fn a_permission_card_is_drawn_in_the_history_at_its_tools_place() {
     // In the history's rows: after the tool's last row (its request), before the later note.
     let lines = panel.read_with(&cx, |p, _| p.history.clone());
     let is_text = |line: &HistoryLine, words: &str| matches!(line, HistoryLine::Text { text, .. } if text.as_ref() == words);
-    let request = lines
+    let tool = lines
         .iter()
-        .position(|l| is_text(l, "권한"))
-        .unwrap_or_else(|| panic!("no request row: {lines:?}"));
+        .position(|line| is_text(line, "toolu_EXAMPLE · Edit example.hbt"))
+        .expect("the tool report precedes its card");
     let card = lines
         .iter()
         .position(|l| matches!(l, HistoryLine::Card { .. }))
@@ -473,7 +473,7 @@ fn a_permission_card_is_drawn_in_the_history_at_its_tools_place() {
         .iter()
         .position(|l| is_text(l, "a later note"))
         .unwrap_or_else(|| panic!("no later row: {lines:?}"));
-    assert!(card == request + 1 && card < later, "{lines:?}");
+    assert!(tool < card && card < later, "{lines:?}");
     assert!(
         lines[card..later]
             .iter()

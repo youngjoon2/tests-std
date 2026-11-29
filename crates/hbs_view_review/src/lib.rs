@@ -85,13 +85,13 @@ pub fn place_text(lang: hbs_ui::UiLanguage, changes: &RowChanges) -> String {
             }
         }
         (Some(b), Some(a)) => {
-            hbs_ui::ui_format!(lang, "lines {} → {}", "줄 {} → {}", span(b), span(a))
+            hbs_ui::ui_format!(lang, "lines {} → {}", "{}줄 → {}줄", span(b), span(a))
         }
         (None, Some(a)) => {
-            hbs_ui::ui_format!(lang, "lines {} added", "줄 {} 추가", span(a))
+            hbs_ui::ui_format!(lang, "lines {} added", "{}줄 추가", span(a))
         }
         (Some(b), None) => {
-            hbs_ui::ui_format!(lang, "lines {} removed", "줄 {} 삭제", span(b))
+            hbs_ui::ui_format!(lang, "lines {} removed", "{}줄 삭제", span(b))
         }
         (None, None) => lang.label("No changed line", "바뀐 줄 없음").into(),
     }

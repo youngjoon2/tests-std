@@ -888,7 +888,8 @@ impl Render for CommandView {
             })
             .child(
                 div()
-                    .w_full()
+                    .self_stretch()
+                    .mx(-self.appearance.read(cx).snapshot().metrics.scaled_px(10.))
                     .h(gpui::px(
                         2. + self.appearance.read(cx).snapshot().metrics.row_height()
                             * (self.rows.len() - self.summary_prefix()) as f32,
