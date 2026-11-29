@@ -49,3 +49,4 @@ path crates/hbs_workspace/src/fixtures/settings.rs
 path crates/hbs_workspace/tests/surface/contract27/settings.rs
 path crates/hbs_workspace/tests/fixture/contract27.rs
 path crates/hbs_workspace/src/lib.rs
+path crates/hbs_workspace/tests/fixture/contract27a2.rs

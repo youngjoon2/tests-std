@@ -32,3 +32,10 @@
 ## 진행 중 발견한 범위 의존성
 
 - 막힘(설정 단계). 설정 12를 추가하려면 현재 범위 밖의 `crates/hbs_workspace/src/fixtures/settings.rs`에 있는 길이 10의 스냅샷, `tests/surface/contract27/settings.rs`의 키·기본값과 문서 대조, `tests/fixture/contract27.rs`의 전체 키 목록 및 `tests/fixture/contract27a2.rs`의 값별 직렬화, `src/lib.rs`의 설정 타입 공개 목록을 함께 갱신해야 한다(모두 hbs_workspace 기준). 주도 세션에 해당 경로의 범위 반영을 요청한다. K·T·D·환영은 독립적으로 진행한다. 설정 표와 문서 대조의 끝 검증은 Doc 단계와 맞물린다.
+
+## K 끝: ba45f7535aa3cb90cabfab565c0a041be97daf6b
+
+- 단추 네 종류와 입체감 네 가지, 나뉜 고르기, 떠 있는 면, 정보 구역·행·코드 상자, 글자 세 단계와 메뉴·트리 밀도를 키트에 구현했다. 공개 부품과 쓰는 법은 `docs/interfaces/hbs_ui.md`에 있다.
+- IBM Plex Sans KR Regular/SemiBold와 D2Coding Regular를 앱에 실었다. 파일별 공식 출처·버전·크기·SHA-256과 OFL 본문 위치는 `crates/hbs_ui/NOTICE.md`에 있다. 같은 dev 빌드의 hbstudio.exe 크기는 66,715,136 → 75,885,568바이트(+9,170,432)였다.
+- 키트 시험 421개와 hbs_ui·hbstudio 전체 대상 clippy 통과. 글꼴 시험은 Windows의 실제 DirectWrite로 한글·영문 행을 그렸을 때 선택된 각 글꼴을 대조한다. 나뉜 고르기는 선택 색과 마우스 상태, 떠 있는 면은 테마와 입체감별 그림자를 대조한다. 트리의 고정 행 높이 시험은 견본의 1.6배 밀도로 맞췄다.
+- 환영·소스의 영어·한국어와 다크·라이트 8장을 57.0초에 생성했다(`target/uix/shots/K/`). 막힘 없음(K). 다음은 T, D, 설정, 환영이다.

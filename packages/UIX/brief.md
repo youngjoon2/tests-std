@@ -120,3 +120,13 @@ ADR 0051 결정 3과 `AGENTS.md` 4절의 예외다. 이 꾸러미에서 허락�
 
 - 물음(설정 12를 넣으면 범위 밖의 fixture와 계약 시험이 컴파일되지 않음)의 답: `scope.txt`에 `crates/hbs_workspace/src/fixtures/settings.rs`, `crates/hbs_workspace/tests/surface/contract27/settings.rs`, `crates/hbs_workspace/tests/fixture/contract27.rs`, `crates/hbs_workspace/src/lib.rs`를 더했다. 설정의 몫이라 이 꾸러미가 고친다. `lib.rs`와 `tests/fixture/contract27.rs`는 UIX-B도 고칠 수 있는 파일이라 설정에 필요한 줄만 고친다.
 - 설정 표와 대조하는 시험의 문서는 Doc 단계로 미루지 않는다. `docs/architecture/quality-rules.md` 2장의 설정 표와 키 표, `docs/interfaces/hbs_workspace.md`의 설정 절을 코드와 같은 커밋에서 고쳐 시험이 그 자리에서 통과하게 한다(둘 다 범위 안이다).
+
+## 추가 4 (UIX-B가 넘긴 조립의 몫, 주도 세션)
+
+UIX-B의 「막힘」(`D:\hbstudio-wt\coord\packages\UIX-B\status.md`)은 이 꾸러미의 파일이라 여기서 한다. T·D 단계와 함께 한다.
+
+1. **장면.** 장면 창에 더한다: 변환할 수 있는 CSV 표(`fixtures/s7/csv/action-event.hbt`의 사본을 연 `.hbt` 탭의 [CSV]), 변환이 거부된 CSV 목록(예제 `boot.hbt`의 [CSV]), DUT 프로필 폼. 프로젝트 장면은 새 기본 트리(Test scripts, Commands, DUT profiles)에 맞춘다(UIX-B가 고친 탐색기는 프로젝트 상대 경로로 파일을 바로 보인다).
+2. **보기 고르기 띠.** 테스트 파일 탭의 형식 띠(.hbt, CSV, Steps, Diagram)는 조립의 것이다. K의 나뉜 고르기로 바꾼다.
+3. **고른 프로필.** 고른 DUT 프로필이 바뀌면 조립이 그것을 탐색기에 넘긴다(트리의 DUT profiles 구역의 「고름」 표시). 탐색기 쪽의 받는 자리는 UIX-B가 정한다. 둘의 접점은 `hbs_view_explorer.md`에 UIX-B가 적고, 조립은 그것을 부른다.
+
+`scope.txt`에 `crates/hbs_workspace/tests/fixture/contract27a2.rs`도 더했다(설정 12의 값별 직렬화).

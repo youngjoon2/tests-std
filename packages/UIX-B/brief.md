@@ -58,3 +58,8 @@ UIX 지시의 같은 절과 같다. 이 꾸러미의 worktree는 `D:\hbstudio-wt
 ## 추가 1 (설정의 파일, 주도 세션)
 
 UIX가 설정 12를 넣으며 `crates/hbs_workspace/src/fixtures/settings.rs`, `crates/hbs_workspace/tests/surface/contract27/settings.rs`를 고친다. 이 둘은 고치지 않는다. `crates/hbs_workspace/src/lib.rs`와 `crates/hbs_workspace/tests/fixture/contract27.rs`는 두 꾸러미가 함께 쓰는 파일이다. 고칠 때는 필요한 줄만 고치고(모듈 선언이나 다시 내보내기 한 줄 같은 것), 파일 전체의 정리나 차례 바꾸기는 하지 않는다. `docs/interfaces/hbs_workspace.md`의 설정 절도 UIX가 고친다.
+
+## 추가 2 (키트 합치기와 막힘의 답, 주도 세션)
+
+1. **키트가 들어왔다.** UIX가 K 단계를 끝냈다(커밋 `ba45f7535aa3cb90cabfab565c0a041be97daf6b`, 쓰는 법은 그 커밋의 `docs/interfaces/hbs_ui.md`). 하던 것을 커밋한 뒤 네 가지에 `git merge --no-ff ba45f7535aa3cb90cabfab565c0a041be97daf6b`로 합친다(메시지 영어, 귀속 줄 없이). 충돌이 나면 `git merge --abort` 하고 `status.md`의 「막힘」에 적는다. 손으로 풀지 않는다. 합친 뒤 키트의 새 부품으로 모양을 맞춘다.
+2. **막힘 셋은 UIX로 넘겼다**(UIX 지시의 「추가 4」): 장면(CSV 표, 거부 목록, DUT 폼, 새 트리의 프로젝트 장면), 형식 띠의 나뉜 고르기, 고른 프로필의 연결. 고른 프로필을 받는 탐색기의 자리는 네가 정하고 `hbs_view_explorer.md`에 적는다. 조립이 그것을 부른다. 그동안 나머지 화면을 이어 간다.
