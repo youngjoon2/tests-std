@@ -71,7 +71,21 @@ pub fn halt(app: &Entity<Assembly>, project: &Path, cx: &mut App) -> Result<()> 
         line_number("step Start the target")?,
         vec![File, Test(1), Step(1)],
     );
-    let at_assert = make_step(line_number("expect uart.line")?, at_step.path.clone());
+    let assert_line = line_number("expect uart.line")?;
+    for line in [line_number("probe.go")?, assert_line] {
+        // The scene starts with a fresh document. These are the two source breakpoints
+        // visible around the halt; changing them does not edit the document.
+        let row = usize::try_from(line - 1).map_err(|e| e.to_string())?;
+        app.read(cx)
+            .models()
+            .documents()
+            .clone()
+            .update(cx, |docs, cx| {
+                docs.toggle_breakpoint(doc.id, doc.revision, row, cx)
+            })
+            .map_err(|e| format!("Placing the debug scene breakpoint: {e:?}"))?;
+    }
+    let at_assert = make_step(assert_line, at_step.path.clone());
     debug.step = Some(at_assert.clone());
     debug.frames = vec![
         hbs_runs::Frame {
@@ -110,46 +124,79 @@ pub fn halt(app: &Entity<Assembly>, project: &Path, cx: &mut App) -> Result<()> 
     let name = run.engine_run.clone().ok_or("No fixture run identifier")?;
     let session = MonitorSession::Run(name.to_string());
     let now = Nanos(840_000_000);
-    let reading = |role: &str, name: &str, field: &str, value| MonitorReading {
-        role: role.into(),
-        reading: name.into(),
-        field: field.into(),
-        value: Some(value),
-        origin: Known::Known(Origin::Measured),
-        source: Known::Known(Source::Simulated),
-        clock: Known::Known(ClockName::Virtual),
-        interval: Some(TimeInterval {
-            earliest: Some(Nanos(800_000_000)),
-            latest: now,
-        }),
-    };
-    let batch = MonitorUpdate {
-        session: session.clone(),
-        sequence: 1,
-        at: now,
-        clock: Known::Known(ClockName::Virtual),
-        readings: vec![
-            reading(
+    let reading =
+        |role: &str, name: &str, field: &str, value, origin, earliest, latest| MonitorReading {
+            role: role.into(),
+            reading: name.into(),
+            field: field.into(),
+            value: Some(value),
+            origin: Known::Known(origin),
+            source: Known::Known(Source::Simulated),
+            clock: Known::Known(ClockName::Virtual),
+            interval: Some(TimeInterval {
+                earliest: Some(earliest),
+                latest,
+            }),
+        };
+    // Three consecutive observations on the supply declaration's 100 ms polling period.
+    // The UART event belongs only to the final batch at the saved halt.
+    let mut batches = std::collections::VecDeque::new();
+    for (sequence, at, value) in [
+        (1, Nanos(640_000_000), "0.18"),
+        (2, Nanos(740_000_000), "0.20"),
+        (3, now, "0.21"),
+    ] {
+        let earliest = Nanos(at.0 - 40_000_000);
+        let mut readings = Vec::new();
+        for (name, decimal, unit) in [("current", value, "A"), ("voltage", "12.0", "V")] {
+            readings.push(reading(
+                "main",
+                name,
+                "value",
+                hbs_station::EvidenceValue::Quantity {
+                    value: hbs_schema::Decimal::parse(decimal).map_err(|e| format!("{e:?}"))?,
+                    unit: unit.into(),
+                },
+                Origin::Measured,
+                earliest,
+                at,
+            ));
+        }
+        if sequence == 1 {
+            let closed = Nanos(20_000_000);
+            readings.push(reading(
+                "ign",
+                "state",
+                "value",
+                hbs_station::EvidenceValue::Text("closed".into()),
+                Origin::SetpointReadback,
+                closed,
+                closed,
+            ));
+        }
+        if at == now {
+            readings.push(reading(
                 "uart",
                 "line",
                 "text",
                 hbs_station::EvidenceValue::Text("BOOT ecu_a".into()),
-            ),
-            reading(
-                "main",
-                "current",
-                "value",
-                hbs_station::EvidenceValue::Quantity {
-                    value: hbs_schema::Decimal::parse("0.21").map_err(|e| format!("{e:?}"))?,
-                    unit: "A".into(),
-                },
-            ),
-        ],
-        device: None,
-        console: vec![],
-        issues: vec![],
-        lost: 0,
-    };
+                Origin::Measured,
+                at,
+                at,
+            ));
+        }
+        batches.push_back(Arc::new(MonitorUpdate {
+            session: session.clone(),
+            sequence,
+            at,
+            clock: Known::Known(ClockName::Virtual),
+            readings,
+            device: None,
+            console: vec![],
+            issues: vec![],
+            lost: 0,
+        }));
+    }
     debug.at = Some((Known::Known(ClockName::Virtual), now));
     station.update(cx, |s, cx| {
         let mut state = (*s.snapshot()).clone();
@@ -160,7 +207,7 @@ pub fn halt(app: &Entity<Assembly>, project: &Path, cx: &mut App) -> Result<()> 
             run: name,
             monitor: Arc::new(MonitorSnapshot {
                 session: Some(session),
-                batches: [Arc::new(batch)].into(),
+                batches,
                 ..Default::default()
             }),
         }));
@@ -219,12 +266,6 @@ pub fn conversation(app: &Entity<Assembly>, project: &Path, cx: &mut App) -> Res
             local_app_data: Err(()),
         })
         .map_err(|e| format!("{e:?}"))?;
-    let mut replay = acp::ReplayDecoder::new("example".into());
-    let permission = replay
-        .event(include_str!(
-            "../../../../fixtures/s6/acp/titled-permission.json"
-        ))
-        .map_err(|e| format!("{e:?}"))?;
     assist.update(cx, |model, cx| {
         let ticket = model.ask_to_launch(line, cx).ok_or("Missing preview")?;
         model
@@ -236,8 +277,12 @@ pub fn conversation(app: &Entity<Assembly>, project: &Path, cx: &mut App) -> Res
         let turn = model
             .begin_prompt("Change the boot timeout to 5 s.".into(), cx)
             .ok_or("Missing turn")?;
-        if !model.observe_turn(&turn, &acp::DisplayEvent::decode(Arc::new(permission)), cx) {
-            return Err("Turn model refused the fixture".into());
+        let mut replay = acp::ReplayDecoder::new("example".into());
+        for line in include_str!("../../examples/uix/conversation.jsonl").lines() {
+            let event = replay.event(line).map_err(|e| format!("{e:?}"))?;
+            if !model.observe_turn(&turn, &acp::DisplayEvent::decode(Arc::new(event)), cx) {
+                return Err("Turn model refused the fixture".into());
+            }
         }
         if !model.publish_review(&model.review(), review, cx) {
             return Err("Review changed before publication".into());

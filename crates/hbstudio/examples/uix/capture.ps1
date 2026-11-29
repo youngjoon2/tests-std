@@ -58,6 +58,11 @@ try {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'csv-map.toml') -Destination $examplePack
         Copy-Item -LiteralPath 'fixtures\s7\csv\pulse.type.toml' -Destination $examplePack
     }
+    if ($Scene -contains 'uc04-problems') {
+        $problemsProject = Join-Path $workspace 'problems-demo'
+        Copy-Item -LiteralPath $project -Destination $problemsProject -Recurse
+        Copy-Item -LiteralPath 'fixtures\s2\checks\unresolved_fail.hbt' -Destination (Join-Path $problemsProject 'tests\diagnostic.hbt')
+    }
     $runs = Join-Path $project '.hbstudio\runs'
     $started = '20260101T000000Z'
     $runId = '00000001'

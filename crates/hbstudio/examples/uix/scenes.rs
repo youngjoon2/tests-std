@@ -10,7 +10,11 @@ const RESULTS_FOLDER: &str = "20260101T000000Z-00000001";
 pub enum Scene {
     Welcome,
     Menu,
+    ViewMenu,
     Project,
+    Folders,
+    Outline,
+    Problems,
     Author,
     CsvTable,
     CsvRefused,
@@ -24,15 +28,20 @@ pub enum Scene {
     Wizard,
     Monitor,
     Conversation,
+    Review,
     Packs,
     Settings,
     Palette,
 }
 impl Scene {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 24] = [
         Self::Welcome,
         Self::Menu,
+        Self::ViewMenu,
         Self::Project,
+        Self::Folders,
+        Self::Outline,
+        Self::Problems,
         Self::Author,
         Self::CsvTable,
         Self::CsvRefused,
@@ -46,6 +55,7 @@ impl Scene {
         Self::Wizard,
         Self::Monitor,
         Self::Conversation,
+        Self::Review,
         Self::Packs,
         Self::Settings,
         Self::Palette,
@@ -55,7 +65,11 @@ impl Scene {
         match self {
             Self::Welcome => "uc01-welcome",
             Self::Menu => "uc02-menu",
+            Self::ViewMenu => "uc02-menu-view",
             Self::Project => "uc03-project",
+            Self::Folders => "uc03-folders",
+            Self::Outline => "uc03-outline",
+            Self::Problems => "uc04-problems",
             Self::Author => "uc04-source",
             Self::CsvTable => "uc04-csv-table",
             Self::CsvRefused => "uc04-csv-refused",
@@ -68,7 +82,8 @@ impl Scene {
             Self::Bench => "uc09-bench",
             Self::Wizard => "uc09-setup",
             Self::Monitor => "uc10-monitor",
-            Self::Conversation => "uc11-review",
+            Self::Conversation => "uc11-conversation",
+            Self::Review => "uc11-review",
             Self::Packs => "uc12-packs",
             Self::Settings => "uc13-settings",
             Self::Palette => "uc14-palette",
@@ -79,52 +94,6 @@ impl Scene {
             .into_iter()
             .find(|scene| scene.name() == name)
             .ok_or_else(|| format!("Unknown scene: {name}"))
-    }
-
-    pub fn arrange(self, shell: &Entity<Shell>, w: &mut Window, cx: &mut App) -> Result<()> {
-        // Arrange the existing docks through the same sizing API as their splitters so the
-        // subject of each detailed scene fits in the captured frame.
-        shell
-            .update(cx, |s, cx| {
-                use hbs_shell::{PreferredSize, Region};
-                match self {
-                    Self::Debug | Self::Results | Self::Monitor => {
-                        for side in [Region::Left, Region::Right, Region::Auxiliary] {
-                            s.set_open(side, false, w, cx);
-                        }
-                        let height = if self == Self::Debug { 28. } else { 34. };
-                        s.set_preferred(Region::Bottom, PreferredSize::HeightRem(height), w, cx)
-                    }
-                    // Leave room for both the selected source line and its command preview.
-                    Self::Author => {
-                        s.set_preferred(Region::Right, PreferredSize::WidthRem(29.), w, cx)
-                    }
-                    Self::Conversation => {
-                        for side in [Region::Left, Region::Bottom, Region::Auxiliary] {
-                            s.set_open(side, false, w, cx);
-                        }
-                        s.set_preferred(Region::Right, PreferredSize::WidthRem(29.), w, cx)
-                    }
-                    Self::Steps
-                    | Self::Diagram
-                    | Self::Packs
-                    | Self::CsvTable
-                    | Self::CsvRefused
-                    | Self::DutForm => {
-                        for side in [
-                            Region::Left,
-                            Region::Bottom,
-                            Region::Right,
-                            Region::Auxiliary,
-                        ] {
-                            s.set_open(side, false, w, cx);
-                        }
-                        Ok(())
-                    }
-                    _ => Ok(()),
-                }
-            })
-            .map_err(|e| format!("Sizing the scene: {e}"))
     }
 
     pub fn show(
@@ -145,38 +114,63 @@ impl Scene {
                 .update(cx, |s, cx| s.run_command(id, w, cx))
                 .map_err(|e| format!("Command {id}: {e:?}"))
         };
+        let source_text = match self {
+            Self::Outline => Some("test Boot banner and current"),
+            Self::Menu
+            | Self::ViewMenu
+            | Self::Project
+            | Self::Folders
+            | Self::Author
+            | Self::Bench
+            | Self::Conversation
+            | Self::Review => Some("expect uart.line"),
+            _ => None,
+        };
+        if let Some(needle) = source_text {
+            let a = app.read(cx);
+            let tab = shell.read(cx).active_tab().ok_or("Missing document tab")?;
+            let source = a.source_view(&tab).ok_or("Missing source view")?;
+            let doc = a
+                .models()
+                .documents()
+                .read(cx)
+                .snapshot(source.read(cx).document())
+                .ok_or("Missing boot document")?;
+            let at = doc
+                .text
+                .as_str()
+                .find(needle)
+                .ok_or_else(|| format!("No source line for {needle}"))?;
+            let target = hbs_workspace::NavTarget::Range {
+                range: hbs_text::ByteRange { start: at, end: at },
+                revision: Some(doc.revision),
+            };
+            source
+                .update(cx, |v, cx| v.reveal(&target, w, cx))
+                .map_err(|e| format!("Reveal {needle}: {e:?}"))?;
+        }
         match self {
             Self::Welcome => Ok(()),
-            Self::Menu => {
-                shell.read(cx).menu().update(cx, |m, cx| m.toggle(w, cx));
+            Self::Menu | Self::ViewMenu => {
+                let menu = shell.read(cx).menu();
+                let group = if self == Self::ViewMenu {
+                    "View"
+                } else {
+                    "File"
+                };
+                let index = menu
+                    .read(cx)
+                    .groups()
+                    .iter()
+                    .position(|(title, _)| title.english == group)
+                    .ok_or_else(|| format!("Missing {group} menu group"))?;
+                menu.update(cx, |m, cx| m.select_group(index, w, cx));
                 Ok(())
             }
-            Self::Project => panel("hbstudio.panel.explorer", w, cx),
-            Self::Author => {
-                let a = app.read(cx);
-                let tab = shell.read(cx).active_tab().ok_or("Missing document tab")?;
-                let source = a.source_view(&tab).ok_or("Missing source view")?;
-                let docs = a.models().documents().read(cx);
-                let doc = docs
-                    .ids()
-                    .first()
-                    .and_then(|id| docs.snapshot(*id))
-                    .ok_or("Missing boot document")?;
-                let at = doc
-                    .text
-                    .as_str()
-                    .find("expect uart.line")
-                    .ok_or("Missing boot assertion")?;
-                let target = hbs_workspace::NavTarget::Range {
-                    range: hbs_text::ByteRange { start: at, end: at },
-                    revision: Some(doc.revision),
-                };
-                source
-                    .update(cx, |v, cx| v.reveal(&target, w, cx))
-                    .map_err(|e| format!("Reveal assertion: {e:?}"))?;
-                panel(hbstudio::PANEL_COMMAND, w, cx)?;
-                panel(hbstudio::PANEL_PROBLEMS, w, cx)
-            }
+            Self::Project | Self::Folders => panel("hbstudio.panel.explorer", w, cx),
+            Self::Problems => panel(hbstudio::PANEL_PROBLEMS, w, cx),
+            Self::Outline => panel("hbstudio.panel.outline", w, cx),
+            Self::Author => panel(hbstudio::PANEL_COMMAND, w, cx),
             Self::CsvTable | Self::CsvRefused | Self::DutForm => {
                 let id = self.document_subview().ok_or("Missing scene subview")?;
                 let id = hbs_shell::SubviewId::new(id).ok_or("Empty scene subview")?;
@@ -212,9 +206,11 @@ impl Scene {
             }
             Self::Bench => panel("hbstudio.panel.bench", w, cx),
             Self::Wizard => command(hbstudio::COMMAND_BENCH_SETUP, w, cx),
-            Self::Conversation => {
+            Self::Conversation | Self::Review => {
                 super::simulation::conversation(app, project, cx)?;
-                panel("hbstudio.panel.review", w, cx)?;
+                if self == Self::Review {
+                    panel("hbstudio.panel.review", w, cx)?;
+                }
                 panel("hbstudio.panel.conversation", w, cx)
             }
             Self::Packs => command("hbstudio.panel.packs", w, cx),
@@ -269,12 +265,48 @@ impl Scene {
         };
         let ready = match self {
             Self::Welcome => app.welcome_view().is_some(),
-            Self::Menu => shell.menu().read(cx).is_open(),
+            Self::Menu | Self::ViewMenu => {
+                let menu = shell.menu().read(cx);
+                menu.is_open() && menu.built_item_count() > 0
+            }
             Self::Project => panel("hbstudio.panel.explorer"),
+            Self::Folders => {
+                let explorer = app.explorer()?.read(cx).frame(cx);
+                panel("hbstudio.panel.explorer")
+                    && explorer.rows.iter().any(|row| {
+                        matches!(
+                            row.kind,
+                            hbs_view_explorer::ExplorerRowKind::Folder { expanded: true }
+                        ) && row.label.as_ref() == "tests"
+                    })
+                    && explorer
+                        .rows
+                        .iter()
+                        .any(|row| row.label.as_ref() == "Boot banner and current")
+            }
+            Self::Outline => {
+                let outline = app.outline()?.read(cx).frame(cx);
+                panel("hbstudio.panel.outline")
+                    && outline.state == hbs_view_source::OutlineState::Rows
+                    && !outline.stale
+                    && outline.rows.get(outline.caret_row?)?.label.as_ref()
+                        == "Boot banner and current"
+            }
             Self::Author => {
                 subview(hbstudio::SUBVIEW_SOURCE)
                     && panel(hbstudio::PANEL_COMMAND)
-                    && panel(hbstudio::PANEL_PROBLEMS)
+                    && panel(hbstudio::PANEL_RUN)
+            }
+            Self::Problems => {
+                let issues = app.problems_view()?.read(cx).frame(cx);
+                panel(hbstudio::PANEL_PROBLEMS)
+                    && issues.files?.iter().any(|file| {
+                        file.path.ends_with("tests/diagnostic.hbt")
+                            && file
+                                .rows
+                                .iter()
+                                .any(|row| row.kind.as_ref() == "unresolved" && row.line == 5)
+                    })
             }
             Self::CsvTable | Self::CsvRefused => {
                 let tab = shell.active_tab()?;
@@ -330,14 +362,49 @@ impl Scene {
                             && !row.evidence.is_empty()
                     })
             }
-            Self::Bench => panel("hbstudio.panel.bench"),
+            Self::Bench => {
+                panel("hbstudio.panel.bench")
+                    && app
+                        .models()
+                        .context()
+                        .read(cx)
+                        .snapshot()
+                        .bench
+                        .as_ref()?
+                        .ends_with("benches/desk3.bench.toml")
+            }
             Self::Wizard => {
                 matches!(shell.overlay(), Some(ShellOverlay::Dialog { id }) if id.as_str() == "hbstudio.setup")
             }
             Self::Monitor => {
-                panel("hbstudio.panel.monitor") && !app.monitor_panel()?.read(cx).rows().is_empty()
+                let rows = app.monitor_panel()?.read(cx).rows();
+                let has_band = |name: &str| {
+                    rows.iter().any(|row| {
+                        row.cells
+                            .as_ref()
+                            .is_some_and(|cells| cells[0].as_ref() == name)
+                            && row.strip.as_ref().is_some_and(|series| {
+                                use hbs_ui::debug_display::StripSample::Level;
+                                matches!(series.samples(), [Level(_), Level(_), Level(_)])
+                            })
+                    })
+                };
+                panel("hbstudio.panel.monitor")
+                    && has_band("main.current.value")
+                    && has_band("main.voltage.value")
             }
             Self::Conversation => {
+                panel("hbstudio.panel.conversation")
+                    && subview(hbstudio::SUBVIEW_SOURCE)
+                    && !app
+                        .models()
+                        .assist()
+                        .read(cx)
+                        .conversation()
+                        .permissions
+                        .is_empty()
+            }
+            Self::Review => {
                 panel("hbstudio.panel.conversation")
                     && panel("hbstudio.panel.review")
                     && app.review_panel()?.read(cx).row_changes(0, cx).is_some()

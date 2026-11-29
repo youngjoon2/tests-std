@@ -53,10 +53,10 @@ impl Capture {
         let root = target.join("uix");
         let workspace = root.join("workspace");
         let batch = root.join("sessions").join(batch);
-        let project = workspace.join(if scene == Scene::CsvTable {
-            "csv-demo"
-        } else {
-            "bench-demo"
+        let project = workspace.join(match scene {
+            Scene::CsvTable => "csv-demo",
+            Scene::Problems => "problems-demo",
+            _ => "bench-demo",
         });
         if !project.join("tests/boot.hbt").is_file()
             || !workspace.join("packs/std/pack.toml").is_file()
@@ -132,7 +132,7 @@ impl Capture {
         })
         .await?;
         #[cfg(windows)]
-        placement::outside_pointer_area(main, cx)?;
+        placement::size_and_place(main, gpui::size(gpui::px(1400.), gpui::px(860.)), cx)?;
         if self.scene != Scene::Welcome {
             app.update(cx, |a, cx| a.open_folder(project, cx))
                 .map_err(|e| format!("Opening fixture: {e:?}"))?;
@@ -144,10 +144,21 @@ impl Capture {
                 ready.then_some(())
             })
             .await?;
-            if matches!(self.scene, Scene::Project | Scene::Author) {
+            if matches!(self.scene, Scene::Project | Scene::Author | Scene::Folders) {
                 let explorer = app
                     .read_with(cx, |a, _| a.explorer())
                     .ok_or("No explorer")?;
+                if self.scene == Scene::Folders {
+                    explorer.update(cx, |view, cx| view.show_folders(true, cx));
+                    for folder in ["duts", "tests"] {
+                        wait_for(folder, cx, |cx| {
+                            explorer
+                                .update(cx, |view, cx| view.expand_entry(Path::new(folder), cx))
+                                .then_some(())
+                        })
+                        .await?;
+                    }
+                }
                 wait_for("indexed boot.hbt", cx, |cx| {
                     explorer
                         .update(cx, |view, cx| {
@@ -170,13 +181,15 @@ impl Capture {
             let path = project.join(match self.scene {
                 Scene::CsvTable => "tests/action-event.hbt",
                 Scene::DutForm => "duts/ecu_a.dut.toml",
+                Scene::Problems => "tests/diagnostic.hbt",
                 _ => "tests/boot.hbt",
             });
             app.update(cx, |a, cx| {
                 a.models().context().update(cx, |context, cx| {
                     context.set(
                         Some(project.join("duts/ecu_a.dut.toml").into()),
-                        None,
+                        (self.scene == Scene::Bench)
+                            .then(|| project.join("benches/desk3.bench.toml").into()),
                         Some(Target::Simulation),
                         cx,
                     )
@@ -212,14 +225,25 @@ impl Capture {
         let shell = app
             .read_with(cx, |a, _| a.shell())
             .ok_or("Missing main shell")?;
-        main.update(cx, |_, w, cx| {
-            self.scene.arrange(&shell, w, cx)?;
-            // The editor reveals the halt using the viewport of the arranged scene.
-            w.draw(cx).clear(cx);
-            Ok::<(), String>(())
-        })
-        .map_err(|e| e.to_string())??;
-        if matches!(self.scene, Scene::Debug | Scene::Monitor) {
+        // The fresh shell supplies Project, Command and Run and debug at their normal sizes.
+        // Paint it before the debugger asks the source view to reveal a line.
+        main.update(cx, |_, w, cx| w.draw(cx).clear(cx))
+            .map_err(|e| e.to_string())?;
+        // Keep the saved boot assertion paused in the surrounding Run and debug panel.
+        // The start dialog and palette need an idle run, and Bench shows its disconnected controls.
+        if matches!(
+            self.scene,
+            Scene::Debug
+                | Scene::Monitor
+                | Scene::Project
+                | Scene::Folders
+                | Scene::Author
+                | Scene::Outline
+                | Scene::Menu
+                | Scene::ViewMenu
+                | Scene::Conversation
+                | Scene::Review
+        ) {
             cx.update(|cx| simulation::halt(&app, project, cx))?;
             wait_for("debugger halt on the saved source line", cx, |cx| {
                 let a = app.read(cx);
@@ -240,12 +264,43 @@ impl Capture {
         main.update(cx, |_, w, cx| self.scene.show(&app, &shell, project, w, cx))
             .map_err(|e| e.to_string())??;
         let window = wait_for(self.scene.name(), cx, |cx| {
+            main.update(cx, |_, w, cx| w.draw(cx).clear(cx)).ok()?;
             self.scene.ready(app.read(cx), cx)
         })
         .await?;
-        #[cfg(windows)]
-        if self.scene == Scene::Settings {
-            placement::outside_pointer_area(window, cx)?;
+        let target_size = if self.scene == Scene::Settings {
+            let size = gpui::size(gpui::px(820.), gpui::px(520.));
+            #[cfg(windows)]
+            placement::size_and_place(window, size, cx)?;
+            size
+        } else {
+            gpui::size(gpui::px(1400.), gpui::px(860.))
+        };
+        if self.scene == Scene::Problems {
+            let (problems, file, index, range) = cx
+                .update(|cx| {
+                    let problems = app.read(cx).problems_view()?;
+                    let files = problems.read(cx).frame(cx).files?;
+                    let file = files
+                        .iter()
+                        .find(|file| file.path.ends_with("tests/diagnostic.hbt"))?;
+                    let index = file
+                        .rows
+                        .iter()
+                        .position(|row| row.kind.as_ref() == "unresolved" && row.line == 5)?;
+                    Some((problems, file.document, index, file.rows[index].range))
+                })
+                .ok_or("Missing diagnostic row")?;
+            problems
+                .update(cx, |view, cx| view.go_to(file, index, cx))
+                .map_err(|e| format!("Opening the diagnostic: {e:?}"))?;
+            wait_for("diagnostic selected in its source", cx, |cx| {
+                let a = app.read(cx);
+                let tab = a.shell()?.read(cx).active_tab()?;
+                let selection = a.source_view(&tab)?.read(cx).frame(cx).selection();
+                (selection.anchor == range.start && selection.head == range.end).then_some(())
+            })
+            .await?;
         }
         if self.scene == Scene::Steps {
             selection::steps(&app, window, cx).await?;
@@ -256,7 +311,7 @@ impl Capture {
         if let Some(lists) = pack_lists {
             lists.select(&app, window, project, cx).await?;
         }
-        if self.scene == Scene::Conversation {
+        if self.scene == Scene::Review {
             let review = app
                 .read_with(cx, |a, _| a.review_panel())
                 .ok_or("Review missing")?;
@@ -265,7 +320,7 @@ impl Capture {
                 .update(cx, |l, cx| l.select(0, cx))
                 .map_err(|e| format!("Selecting review fragment: {e:?}"))?;
         }
-        capture_window(window, &self.output, cx).await?;
+        capture_window(window, target_size, &self.output, cx).await?;
         println!(
             "{}",
             self.output
@@ -296,9 +351,22 @@ async fn wait_for<T>(
     }
 }
 
-async fn capture_window(handle: AnyWindowHandle, output: &Path, cx: &mut AsyncApp) -> Result<()> {
+async fn capture_window(
+    handle: AnyWindowHandle,
+    target_size: gpui::Size<gpui::Pixels>,
+    output: &Path,
+    cx: &mut AsyncApp,
+) -> Result<()> {
     // Selection, panel projections and scrolling can finish in different event-loop turns.
     // Sample only this owned window until the renderer returns an unchanged frame for 200 ms.
+    let viewport = handle
+        .update(cx, |_, window, _| window.viewport_size())
+        .map_err(|e| e.to_string())?;
+    if viewport != target_size {
+        return Err(format!(
+            "Capture requires a {target_size:?} viewport, got {viewport:?}"
+        ));
+    }
     let started = Instant::now();
     let mut changed = started;
     let mut previous = Vec::new();

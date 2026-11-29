@@ -17,12 +17,13 @@ use hbstudio::{
 use super::{Log, explorer, launch, notices, shell};
 use crate::support::{AppHarness, ScratchApp};
 
-/// Studio opens one right dock and sizes its sidebars relative to the 14-DIP design font.
+/// Studio sizes its two sidebars and the open Run and debug panel at the 14-DIP design font.
 fn studio_default_layout() -> LayoutState {
     let mut layout = LayoutState::default();
     layout.regions[Region::Auxiliary.index()].open = false;
     layout.regions[Region::Left.index()].preferred = PreferredSize::WidthRem(270. / 14.);
     layout.regions[Region::Right.index()].preferred = PreferredSize::WidthRem(290. / 14.);
+    layout.regions[Region::Bottom.index()].preferred = PreferredSize::HeightRem(250. / 14.);
     layout
 }
 
