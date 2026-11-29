@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-29 | main@8f8ff0f(ADR 0053, 전체 gate 확인 뒤 push) | 도는 꾸러미: UIX(Codex w1:p2, g1)
+updated: 2026-11-29 | main@8f8ff0f(ADR 0053, 전체 gate 확인 뒤 push) | 도는 꾸러미: UIX(Codex w1:p2, g1), UIX-B(Codex w1:p8, g2)
 
 **지금.** 단계 0~7, 전체 검토와 수정 물결, cmd 준비, 블랙박스 검증, AI 조작과 그 후속, 문서 정리가 모두 main에 들어갔다. 그 뒤 소유자 요청의 DOC-SET(문서 여덟), 소유자 답 L1~L3의 꾸러미 넷, 그리고 소유자 지시 "계정 전환했으니 계속 진행"(2026-11-29)으로 경미한 후속 후보를 정리한 FU 열(아래)이 들어갔다. 이어받는 사람은 main의 `docs/process/handover.md`(이어받기 안내, 기준 `2461e1b`)부터 읽는다. 남은 것은 소유자 확인, 실장비, 소유자의 결정, 하지 않기로 한 계약 변경 후보와 경미한 후속 후보다(이어받기 안내 3절). 새 꾸러미는 소유자의 방향을 받은 뒤에 띄운다.
 
@@ -11,6 +11,7 @@ updated: 2026-11-29 | main@8f8ff0f(ADR 0053, 전체 gate 확인 뒤 push) | 도�
 - 2026-11-28: AI 조작의 남은 후속까지 진행(끝남).
 - 2026-11-29: "계정 전환했으니 계속 진행". 경미한 후속 후보의 정리 FU로 했다(끝남).
 - 2026-11-29: "토글모양은 모서리가 둥글어도 될거같아". 미리보기 페이지(https://claude.ai/artifact/9cCHVUn3HunGBEJTVS5jn6, 코드의 값으로 그린 그림)의 세 안(각짐, 알약(권장), 조금 둥글게) 가운데 「"조금 둥글게"가 제일 나은듯」: 스위치의 바탕 0.25 rem, 손잡이 0.125 rem. 꾸러미 TGL-SOFT, ADR 0050.
+- 2026-11-29: "codex 세션 하나 더열었어. astra 6.2 ultra 세션이고, 두개의 codex 세션 사용해서 병렬로 진행할 수 있으면 진행해줘." → UIX를 뼈대(UIX, w1:p2)와 내용 화면(UIX-B, w1:p8)으로 나눔.
 - 2026-11-29: 소유자가 앱을 띄워 보고 "GUI가 너무 허접한데? 이게 완성된거야?". 지적 넷(메뉴 막대, 왼쪽 프로젝트 트리, Zed다운 모양, 단추의 입체감)과 "codex에 맡겨서 개선". 설계안 승인 "좋아 개선안을 codex로 넘겨서 통째로 넘겨서 진행해줘. 모두 완료되면 한번에 리뷰진행. 직접 GUI를 실행해보면서 의도대로 구현되었는지 테스트할 수 있어야해", "사용 언어는 영어를 기본으로 진행해줘.", "codex 는 현재 herdr에 띄워져있는 astra 6.2 ultra 세션으로 진행", GUI 권한의 답 "찍기만 (권장)". ADR 0051, 0052. 꾸러미 UIX. 리뷰용 앱은 main `target\app\`(ff9eff7 판, 토글 변경 전).
 
 ## 소유자의 답을 기다리는 것
@@ -83,7 +84,8 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 
 | id | 내용 | 차선 | 상태 | 다음 |
 |---|---|---|---|---|
-| UIX | 메뉴 막대, 종류별 프로젝트 트리, 영역마다 패널 하나와 상태 표시줄 아이콘, 입체감 있는 단추와 층, 실은 글꼴(IBM Plex Sans KR, D2Coding), Zed 밀도, UC-1~14, 장면 창과 찍기, 문서 | g1, Codex w1:p2 | running(V 장면 창과 찍기 → 추가 1로 K부터) | 다 끝나면 주도 세션이 한 번 리뷰(검토 에이전트, 창 찍기) → fix 한 번 → 소유자가 앱을 띄워 리뷰 → 병합 |
+| UIX | 뼈대: 장면 창과 찍기(V, 3ebc42f), 키트 모양(K: 단추 네 가지와 입체감, 나뉜 고르기, 떠 있는 면, 구역, 글꼴, 밀도), 제목 표시줄과 메뉴 막대, 영역과 상태 표시줄, 설정(입체감, 기본값), 환영, 공통 문서(마지막) | g1, Codex w1:p2 | running(K부터) | K 끝이 status.md에 적히면 주도 세션이 그 커밋을 UIX-B에 합친다. 코드 끝에 「Doc 기다림」 → UIX-B 끝을 합친 뒤 Doc → 한 번 리뷰 → fix → 소유자 리뷰 → 병합 |
+| UIX-B | 내용 화면: 왼쪽 트리, 편집기 쪽 보기 띠와 CSV 표, 슬롯 보기, 다이어그램, Command, 실행 설정과 실행·디버그, 결과, 모니터, 벤치, 팩, 대화와 검토, 문제, DUT 보기, 트리의 프로젝트 자료(hbs_workspace, 설정 빼고) | g2, Codex w1:p8 | running | 끝 보고의 「문서 몫」을 UIX의 Doc이 쓴다. 끝 커밋을 UIX 가지에 합친다 |
 
 ## 소유자 결정 2026-11-29: 토글 스위치의 모서리
 판정 `packages/FR/judgment.md`의 「TGL-SOFT」.
@@ -101,7 +103,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 
 ## 운영 메모
 - D: 여유 약 570 GB(2026-11-29). cargo는 `tools\cargo.ps1`과 gate로만(빌드 자리 둘, 작업 수 2). gate에 Markdown 링크 단계 `links`가 있다(FU-TOOL): 문서 꾸러미는 따로 링크를 검사하지 않아도 된다. 손으로 돌리는 시험과 clippy에는 `--all-features`(`AGENTS.md` 6절).
-- worktree: g1(pkg/UIX, Codex가 씀), g2(pkg/FU-RUN2) 깨끗함. n1(pkg/BB-X), n4(pkg/GEN-V), n5(pkg/GEN-X)는 Codex 때의 검토 worktree이고 깨끗함(target 각 0.5~0.6 GB). 지우는 것은 소유자에게 묻고 한다.
+- worktree: g1(pkg/UIX, Codex w1:p2), g2(pkg/UIX-B, Codex w1:p8, base 3ebc42f). 두 세션의 경계는 `packages/UIX-B/brief.md`의 「맡는 것」 표. `hbs_workspace`와 `hbs_workspace.md`만 파일과 절로 나눴다(설정은 UIX). n1(pkg/BB-X), n4(pkg/GEN-V), n5(pkg/GEN-X)는 Codex 때의 검토 worktree이고 깨끗함(target 각 0.5~0.6 GB). 지우는 것은 소유자에게 묻고 한다.
 - 하위 에이전트는 조율 폴더에 보고를 쓰지 못한다. 마지막 메시지의 보고 본문을 주도 세션이 `report.md`로 옮긴다. 옮기기 전에 사용자 경로를 가린다.
 - gate 정책이 바뀐 뒤 그 전 base의 꾸러미 트리는 인수 gate에서 낡은 정책으로 걸린다(FU-LANG, FU-RUN2): main을 그 가지에 합치고 범위의 base를 옮긴다.
 - 띄우는 글에 넣는다: 파일은 절대 경로로, 자기 worktree 밖(특히 `D:\hbstudio`)을 고치지 않음(APP-DIR의 변이 시험이 상대 경로로 main 트리의 한 줄을 1분쯤 바꿨다가 되돌린 일, 판정 파일), `.cmd`는 Git Bash로 고치지 않음.
