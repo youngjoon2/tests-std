@@ -243,7 +243,16 @@ fn result_scene_selects_rails_evidence_among_three_saved_outcomes(cx: &mut TestA
             assert_eq!(row.label.as_deref(), Some(label.as_str()));
             assert_eq!(row.detail.as_deref(), Some(chip));
             assert_eq!(row.selected, index == 0);
-            assert!(app.read(|_, cx| view.read(cx).history_tooltip(index).unwrap().contains(utc)));
+            let tooltip = app.read(|_, cx| view.read(cx).history_tooltip(index).unwrap());
+            let folder = root.join(format!("{utc}-{:08}", index + 1));
+            for part in [
+                format!("{} · {utc} UTC", lang.label("Record", "기록")),
+                folder.display().to_string(),
+                lang.label("Exit code", "종료 코드").to_owned(),
+                format!("DUT {dut}"),
+            ] {
+                assert!(tooltip.contains(&part), "missing {part:?} in {tooltip:?}");
+            }
             let name_bounds = crate::lang::painted_at(&mut main, &label).unwrap();
             let chip_bounds = crate::lang::painted_at(&mut main, chip).unwrap();
             assert!(

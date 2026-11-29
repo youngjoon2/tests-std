@@ -736,7 +736,7 @@ fn both_mode_buttons_fit_at_ui14(cx: &mut TestAppContext) {
                 w.text_system()
                     .shape_line(
                         title.into(),
-                        gpui::px(14.),
+                        gpui::px(12.25),
                         &[gpui::TextRun {
                             len: title.len(),
                             font: gpui::font(hbs_ui::metrics::FONT_FAMILY),
@@ -746,7 +746,12 @@ fn both_mode_buttons_fit_at_ui14(cx: &mut TestAppContext) {
                     )
                     .width
             });
-            assert!(bounds.size.width >= width + gpui::px(7.));
+            // At UI 14 a mode segment uses the 12.25 DIP body
+            // face and 3.5 DIP of padding on each side.
+            assert!(
+                bounds.size.width >= width + gpui::px(7.),
+                "{title}: {bounds:?}, glyph width {width:?}"
+            );
         }
     }
 }

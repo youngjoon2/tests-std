@@ -1222,3 +1222,9 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **셸 키에 묶은 명령.** 조립은 `검토: 변경 열기`(`hbstudio.panel.review`)를 `hbs_shell::CommandKey::OpenReview`에, `테스트 형식 전환`(`hbstudio.test.switch-format`)을 `CommandKey::SwitchTestFormat`에 묶어 등록한다(`assembly_register.rs`의 `shell_key`, `Command::bound_to`). 셸은 그 id를 갖지 않는다(`hbs_shell.md`의 「꾸러미 FU-GB」). 시험: `tests/fu_gb`의 `the_review_key_runs_the_assemblys_review_command`(`ctrl-shift-r`이 가운데에 검토를 보임), 전부터 있던 `tests/test_formats`(`ctrl-alt-v`)와 `tests/fx_ui1b/chrome.rs`의 팔레트 키(`Ctrl+Alt+V`, `Ctrl+Shift+R`).
 - **시험 도움의 폴더 지우기.** `tests/support`의 `ScratchApp::finish`는 폴더를 지우지 못하면(그 안의 파일을 무엇이 아직 쥠, `os error 5`나 `32`) 시험을 깨지 않는다. 폴더는 `target\testkit\` 아래에 그대로 두고, 그 폴더와 원인을 적은 줄 하나를 시험의 stderr에 쓴다(`eprintln!`이 아니라 stderr에 바로 쓴다: 시험 틀은 통과한 시험의 `eprintln!`을 버린다). 다시 시도하지 않고 기다리지 않는다(sleep, 재시도 없음). `hbs_testkit::scratch_dir`는 남은 폴더를 건너 다음 이름을 쓴다. 시험: `tests/support/tests.rs`의 `finish_leaves_a_folder_it_cannot_remove_and_says_which`(나눔 없이 연 파일 하나로 지우기가 곧바로 거절됨).
 - **한 언어 장치의 예외 표.** `tests/surface/one_language.rs`의 `SYSTEM_TEXT`에서 `hbs_workspace/src/registry.rs`의 `e.to_string()`은 시스템의 글이 아니다. 그 값은 `hbs_files::InputLimitExceeded`의 영어 `Display`(프로젝트 파일의 입력 한도)다. 이유 글을 그 값대로 고쳤고, 그 자리는 고치지 않고 표에 남는다(판정 파일 9절의 `WireError` 보류와 함께 본다). 뒤에 바뀜(꾸러미 FU-LANG, main `80c44b1`): 그 자리는 없어졌고 표의 줄도 지웠다(`SYSTEM_TEXT`는 스물넷). 작업공간은 넘은 한도를 값(`ProjectFileProblem::Limit(InputLimitExceeded)`)으로 지니고 보일 때 그 언어로 짓는다(`hbs_workspace.md`의 「꾸러미 FU-LANG: 프로젝트 파일의 입력 한도」).
+
+## 패널과 문서 도구의 조립 (ADR 0054)
+
+탐색기에는 문서·분석과 선택한 DUT 문맥을, 벤치 패널에는 선택 문맥과 문서를 연결한다. 프로젝트와 개요, Command, 벤치, Problems, 대화, 실행, 결과, 모니터의 머리는 같은 패널 뷰가 제공하는 부제와 동작을 사용한다. 더 보기를 열 때 결과 기록의 선택·표시 수와 동작 사유를 확인한다. 실행의 결과 열기는 종료한 실행의 기록을 결과 패널에서 선택한다.
+
+편집기 도구 줄은 활성 문서의 경로·캐럿 블록과 진단을 얻는다. CSV 보기의 내보내기와 파일 메뉴는 같은 명령으로 진입한다. 중단점 목록 명령은 실행·디버그를 열고 Breakpoints 탭의 목록에 포커스를 준다. Output은 같은 뷰의 탭이다.
