@@ -109,9 +109,9 @@
     { "rule": "design 11 rule 5: the hbs_testkit peer answers with raw fixture lines, without the codec", "from": ["hbs_testkit"], "to": ["hbs_wire"] }
   ],
   "integrationTests": {
-    "about": "Design 12 artifact policy: one integration test executable per crate. Listed crates are pre-pivot exceptions to remove.",
+    "about": "Design 12 artifact policy: one integration test executable per crate. A listed crate would be an exception; none is listed since hbs_rpc, the last pre-pivot exception, gathered its three targets into tests/hbs_rpc.rs (FU-TOOL).",
     "max": 1,
-    "exempt": ["hbs_rpc"]
+    "exempt": []
   },
   "api": [
     {
@@ -381,10 +381,27 @@
       "paths": ["hbs_rpc::end_recorded"],
       "macros": [],
       "idents": []
+    },
+    {
+      "name": "invoke-path",
+      "about": "Design 16 (the lead's tool job 3), hbs_cli.md 9, quality-rules.md HB-11 and ADR 0032 N: the host's way to a device call lives only in hbs_link. Opening a checked call (CheckedCall::into_parts, an identifier no other crate uses) and building or sending the hbs_wire body and method of device.invoke happen there; the conformance session's tunnel calls of contract 34c are built there too, by a private type. Excepted: the crates that define these items (hbs_wire, hbs_engine) and the receiving side of the device protocol, which decodes device.invoke (hbs_adapter, the drivers, the simulator host hbs_simhost). Each crate's tests folder is not read (testsFolder skip): hbs_cli.md 9 fixes the check for the sources, and the documents do not decide test code that observes or drives the device protocol (hbs_cli's tests decode the calls they see and one sends a raw call to the adapter rig). hbs_cli's own test link also checks its sources for the connection and launch names.",
+      "appliesTo": ["*"],
+      "except": ["hbs_link", "hbs_wire", "hbs_engine", "hbs_adapter", "@drivers", "hbs_simhost"],
+      "moduleImports": "resolve",
+      "ffi": "allow",
+      "testsFolder": "skip",
+      "paths": ["hbs_wire::device::Invoke", "hbs_wire::device::Method::DeviceInvoke"],
+      "macros": [],
+      "idents": ["into_parts"]
     }
   ],
+  "appFolder": {
+    "about": "tools/README.md, 'App folder': the layers stage checks in every mode that ops/build-app.ps1 and ops/build-app.cmd lay out the app folder target/app/ as the product source forms it. The source lines it reads are named in Get-AppLayout of tools/gate.ps1; each script's lists of executables (with the package of each bin target) and folders must hold exactly those names, and every executable name formed with with_file_name under crates/*/src/ must be in the layout.",
+    "ps1": "ops/build-app.ps1",
+    "cmd": "ops/build-app.cmd"
+  },
   "testBins": {
-    "about": "Crates whose integration tests need executables, mostly of other workspace crates: { \"crate\": [\"package with the bin\"] }. A crate may name its own package for a test-only executable that its tests run (hbs_adapter: hbs-adapter-rig, N plan OD-44 (a)); cargo builds a package's own bins for its integration tests anyway, so such an entry only builds them earlier. The gate builds those bins before the tests.",
+    "about": "Crates whose integration tests need executables, mostly of other workspace crates: { \"crate\": [\"package with the bin or example\"] }. A crate may name its own package for a test-only executable that its tests run (hbs_adapter: hbs-adapter-rig, N plan OD-44 (a)); cargo builds a package's own bins for its integration tests anyway, so such an entry only builds them earlier. Core mode builds the bins and examples of the listed packages before the tests (hbs_view_bench runs the example approval_session of hbs_cli).",
     "map": {
       "hbs_cli": ["hbs_simhost", "hbs_testkit", "hbs_driver_std", "hbs_driver_t32", "hbs_adapter"],
       "hbs_simhost": ["hbs_testkit"],
@@ -393,8 +410,10 @@
       "hbs_machine_store": ["hbs_testkit"],
       "hbs_driver_std": ["hbs_testkit"],
       "hbs_adapter": ["hbs_adapter"],
-      "hbs_station": ["hbs_testkit"],
+      "hbs_station": ["hbs_cli", "hbs_simhost", "hbs_testkit"],
       "hbs_runs": ["hbs_testkit"],
+      "hbs_view_run": ["hbs_testkit"],
+      "hbs_view_bench": ["hbs_cli", "hbs_driver_std"],
       "hbs_agent": ["hbs_testkit"],
       "hbstudio": ["hbs_cli", "hbs_simhost", "hbs_testkit", "hbs_knowledge_mcp", "hbs_control_mcp"]
     }

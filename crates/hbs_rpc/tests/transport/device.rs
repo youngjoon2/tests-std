@@ -23,8 +23,9 @@ fn method(message: &Message) -> &str {
 
 #[test]
 fn an_urgent_request_is_the_next_frame_and_its_reply_comes_through_a_flood() {
-    if supervised("device::an_urgent_request_is_the_next_frame_and_its_reply_comes_through_a_flood")
-    {
+    if supervised(
+        "transport::device::an_urgent_request_is_the_next_frame_and_its_reply_comes_through_a_flood",
+    ) {
         return;
     }
     test(async {
@@ -141,7 +142,7 @@ fn flood_urgent(_: &Message) -> Intake {
 
 #[test]
 fn each_receive_class_meets_its_own_limit_in_an_unread_queue() {
-    if supervised("device::each_receive_class_meets_its_own_limit_in_an_unread_queue") {
+    if supervised("transport::device::each_receive_class_meets_its_own_limit_in_an_unread_queue") {
         return;
     }
     test(async {
@@ -236,7 +237,7 @@ fn each_receive_class_meets_its_own_limit_in_an_unread_queue() {
 #[test]
 fn an_elapsed_wait_keeps_the_request_and_the_same_future_gets_the_late_reply() {
     if supervised(
-        "device::an_elapsed_wait_keeps_the_request_and_the_same_future_gets_the_late_reply",
+        "transport::device::an_elapsed_wait_keeps_the_request_and_the_same_future_gets_the_late_reply",
     ) {
         return;
     }
@@ -276,7 +277,9 @@ fn an_elapsed_wait_keeps_the_request_and_the_same_future_gets_the_late_reply() {
 
 #[test]
 fn reap_within_reports_a_held_child_as_running_and_then_its_exit() {
-    if supervised("device::reap_within_reports_a_held_child_as_running_and_then_its_exit") {
+    if supervised(
+        "transport::device::reap_within_reports_a_held_child_as_running_and_then_its_exit",
+    ) {
         return;
     }
     test(async {
@@ -301,7 +304,7 @@ fn reap_within_reports_a_held_child_as_running_and_then_its_exit() {
 #[test]
 fn a_child_that_exits_ends_the_urgent_request_and_both_lanes_refuse_later_ones() {
     if supervised(
-        "device::a_child_that_exits_ends_the_urgent_request_and_both_lanes_refuse_later_ones",
+        "transport::device::a_child_that_exits_ends_the_urgent_request_and_both_lanes_refuse_later_ones",
     ) {
         return;
     }
@@ -339,7 +342,9 @@ fn params(message: &Message) -> Option<&str> {
 
 #[test]
 fn kick_and_flow_have_independent_slots_and_urgent_overtakes_both() {
-    if supervised("device::kick_and_flow_have_independent_slots_and_urgent_overtakes_both") {
+    if supervised(
+        "transport::device::kick_and_flow_have_independent_slots_and_urgent_overtakes_both",
+    ) {
         return;
     }
     test(async {
@@ -468,7 +473,7 @@ fn kick_and_flow_have_independent_slots_and_urgent_overtakes_both() {
 #[test]
 fn a_process_stamp_names_the_same_child_and_rejects_a_different_creation_time() {
     if supervised(
-        "device::a_process_stamp_names_the_same_child_and_rejects_a_different_creation_time",
+        "transport::device::a_process_stamp_names_the_same_child_and_rejects_a_different_creation_time",
     ) {
         return;
     }
