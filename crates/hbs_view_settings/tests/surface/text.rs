@@ -284,7 +284,7 @@ fn a_file_that_cannot_be_used_is_worded_by_its_state() {
 fn the_invalid_values_banner_names_the_items_and_an_unknown_row_its_key_and_value() {
     assert_eq!(
         invalid_banner_text(&[SettingKey::ThemeMode]),
-        "잘못된 설정: 테마 모드"
+        "잘못된 설정: 테마"
     );
     assert_eq!(
         invalid_banner_text(&[SettingKey::UiFontSize, SettingKey::ContentFontSize]),

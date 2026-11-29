@@ -1257,12 +1257,12 @@ impl SettingsView {
             .flex_1()
             .min_w(px(metrics.rem_pixels(7.)))
             .text_size(px(metrics.body_size()))
-            .child(control.item.label_in(style.language))
+            .child(hbs_ui::painted_text(control.item.label_in(style.language)))
             .child(
                 div()
                     .text_size(px(metrics.secondary_size()))
                     .text_color(theme.color(Token::TextMuted))
-                    .child(control.item.note_in(style.language)),
+                    .child(hbs_ui::painted_text(control.item.note_in(style.language))),
             );
         let field = div()
             .min_w_0()
@@ -1270,7 +1270,7 @@ impl SettingsView {
                 s.w(px(metrics.rem_pixels(2.)))
             })
             .when(control.item.control == SettingsControl::Language, |s| {
-                s.w(px(170.))
+                s.w(metrics.scaled_px(170.))
                     .max_w_full()
                     .debug_selector(|| "settings-language-field".into())
             })
@@ -1402,14 +1402,20 @@ impl Render for SettingsView {
             .flex()
             .flex_col()
             .flex_shrink_0()
-            .w(px(LEFT_COLUMN_WIDTH))
+            .debug_selector(|| "settings-navigation".into())
+            .w(metrics.scaled_px(LEFT_COLUMN_WIDTH))
             .max_w(gpui::relative(0.38))
             .bg(theme.color(Token::PanelBackground))
-            .gap(px(4.))
-            .p(px(10.))
+            .gap(metrics.scaled_px(4.))
+            .p(metrics.scaled_px(10.))
             .border_r(px(metrics.line()))
             .border_color(theme.color(Token::Border))
-            .child(div().w_full().child(self.search.clone()));
+            .child(
+                div()
+                    .debug_selector(|| "settings-search-field".into())
+                    .w_full()
+                    .child(self.search.clone()),
+            );
         for (index, category) in self.prepared.categories.iter().enumerate() {
             let chosen = category.category;
             left = left.child(
@@ -1437,14 +1443,15 @@ impl Render for SettingsView {
         }
         let mut right = div()
             .id("settings-items")
+            .debug_selector(|| "settings-items".into())
             .flex()
             .flex_col()
             .flex_1()
             .min_w_0()
             .overflow_y_scroll()
-            .gap(px(14.))
-            .px(px(18.))
-            .py(px(14.));
+            .gap(metrics.scaled_px(14.))
+            .px(metrics.scaled_px(18.))
+            .py(metrics.scaled_px(14.));
         for (category, heading) in SETTINGS_CATEGORIES {
             let mut rows = self
                 .prepared
@@ -1454,7 +1461,10 @@ impl Render for SettingsView {
                 .filter(|(_, i)| SETTINGS_ITEMS[**i].category == category)
                 .peekable();
             if rows.peek().is_some() {
-                let mut section = style.section(heading.text(style.language)).flex_shrink_0();
+                let mut section = style
+                    .section(heading.text(style.language))
+                    .debug_selector(move || format!("settings-section-{category:?}"))
+                    .flex_shrink_0();
                 for (frame, &index) in rows {
                     section = section.child(self.item_element(index, frame, style, cx));
                 }

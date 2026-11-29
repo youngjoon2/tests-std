@@ -259,8 +259,8 @@ impl Render for WelcomeView {
         for i in 0..self.recent.len() {
             list = list.child(self.row(Entry::Recent(i), i, style, cx));
         }
-        let inner = div().w_full().max_w(px(style.metrics.rem_pixels(37.15)))
-            .min_w_0().flex().flex_col().gap(px(style.metrics.rem_pixels(1.4)))
+        let inner = div().debug_selector(|| "welcome-content".into()).w_full().max_w(style.metrics.scaled_px(520.))
+            .min_w_0().flex().flex_col().gap(style.metrics.scaled_px(20.))
             .child(div().flex().flex_col().child(painted_text("hbstudio")
                 .font_weight(FontWeight::SEMIBOLD).text_size(px(style.metrics.rem_pixels(1.6))))
                 .child(painted_text(lang.label("Write, check, run and debug bench tests for embedded boards",
@@ -277,8 +277,8 @@ impl Render for WelcomeView {
                     .justify_center()
                     .w_full()
                     .min_w_0()
-                    .py(px(style.metrics.rem_pixels(4.)))
-                    .px(px(style.metrics.rem_pixels(1.7)))
+                    .py(style.metrics.scaled_px(56.))
+                    .px(style.metrics.scaled_px(24.))
                     .child(inner),
             )
     }
@@ -289,6 +289,50 @@ mod tests {
     use super::*;
     use gpui::{TestAppContext, VisualTestContext, size};
     use hbs_ui::{UiLanguage, text_selector};
+
+    #[gpui::test]
+    fn the_welcome_column_and_its_actions_follow_the_ui_size_and_fit_a_narrow_window(
+        cx: &mut TestAppContext,
+    ) {
+        let handle = cx.open_window(size(px(1100.), px(820.)), |win, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(win, cx));
+            WelcomeView::new(look, 1, cx)
+        });
+        let view = handle.root(cx).unwrap();
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        for font in [12, 14, 18, 24] {
+            let ratio = font as f32 / 14.;
+            for width in [1100., 360.] {
+                window.simulate_resize(size(px(width), px(820.)));
+                window.update(|win, cx| {
+                    let look = view.read(cx).look.clone();
+                    look.update(cx, |look, cx| {
+                        look.set_fonts(
+                            hbs_ui::metrics::FontSize::new(font).unwrap(),
+                            hbs_ui::metrics::FontSize::CONTENT_DEFAULT,
+                            cx,
+                        )
+                    });
+                    win.draw(cx).clear(cx);
+                });
+                let column = window.debug_bounds("welcome-content").unwrap();
+                let row = window.debug_bounds("welcome-action-0").unwrap();
+                let field_width = (520. * ratio).min(width - 48. * ratio);
+                for (actual, expected) in [
+                    (column.size.width, field_width),
+                    (column.top(), 56. * ratio),
+                    (column.left(), (width - field_width) / 2.),
+                    (row.size.width, field_width),
+                    (row.size.height, 28. * ratio),
+                ] {
+                    assert!(
+                        (actual - px(expected)).abs() <= px(1.),
+                        "UI {font}, window {width}: {actual:?} vs {expected}"
+                    );
+                }
+            }
+        }
+    }
 
     #[gpui::test]
     fn start_rows_fit_both_languages_and_recent_paths_have_their_own_column(

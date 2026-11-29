@@ -327,11 +327,7 @@ fn each_fixture_text_is_drawn_after_its_read(cx: &mut TestAppContext) {
                 assert_banners(
                     case.name,
                     &frame.banners,
-                    &[banner(
-                        BannerKind::InvalidValues,
-                        "잘못된 설정: 테마 모드",
-                        None,
-                    )],
+                    &[banner(BannerKind::InvalidValues, "잘못된 설정: 테마", None)],
                 );
             }
             "font_out_of_range" => {
@@ -353,7 +349,7 @@ fn each_fixture_text_is_drawn_after_its_read(cx: &mut TestAppContext) {
                     &frame.banners,
                     &[banner(
                         BannerKind::InvalidValues,
-                        "잘못된 설정: 테마 모드, UI 글꼴 크기, 내용 글꼴 크기, Claude의 실행 파일 경로, Copilot의 실행 파일 경로",
+                        "잘못된 설정: 테마, UI 글꼴 크기, 내용 글꼴 크기, Claude의 실행 파일 경로, Copilot의 실행 파일 경로",
                         None,
                     )],
                 );

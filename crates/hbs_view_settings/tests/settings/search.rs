@@ -67,17 +67,25 @@ fn the_search_shows_the_items_whose_name_or_description_match(cx: &mut TestAppCo
     // Setting 11 by a word of its name (package AIC-S).
     search_for(&mut h, "승인");
     assert_eq!(drawn(&mut h), [SettingKey::AgentOperationsWithoutApproval]);
-    // A query across both categories, in the order of the items: every description has its
-    // letters (the Codex note scattered: "비었거나 ... 없으면").
-    search_for(&mut h, "비었으면");
+    // A word shared by appearance and agent descriptions keeps both categories in table order.
+    search_for(&mut h, "입");
     assert_eq!(
         drawn(&mut h),
         [
             SettingKey::Language,
-            SettingKey::ThemeMode,
             SettingKey::ButtonDepth,
             SettingKey::UiFontSize,
             SettingKey::ContentFontSize,
+            SettingKey::CodexNodePath,
+            SettingKey::CodexEntryPath,
+            SettingKey::CodexCliPath,
+        ]
+    );
+    // Only agent path descriptions mention that a path is empty.
+    search_for(&mut h, "비었으면");
+    assert_eq!(
+        drawn(&mut h),
+        [
             SettingKey::ClaudePath,
             SettingKey::CodexNodePath,
             SettingKey::CodexEntryPath,

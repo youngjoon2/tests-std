@@ -168,6 +168,7 @@ impl Menu {
     ) -> Self {
         cx.observe(&appearance, |this, _, cx| {
             if this.open
+                && this.keyboard_highlight
                 && let Some(index) = this.active
             {
                 this.reveal(index);
@@ -295,8 +296,21 @@ impl Menu {
             .filter_map(|(i, entry)| entry.is_enabled().then_some(i))
             .collect();
         self.active = self.enabled_indices.first().copied();
-        self.scroll
-            .scroll_to_item(self.active.unwrap_or(0), ScrollStrategy::Top);
+        // Pointer-opened menus start at their first entry, including unavailable actions.
+        // The keyboard cursor starts at the first action it can run.
+        let start = if self.keyboard_highlight {
+            self.active.unwrap_or(0)
+        } else {
+            0
+        };
+        if self.separators == 0 {
+            self.scroll.scroll_to_item(start, ScrollStrategy::Top);
+        } else {
+            self.section_scroll.scroll_to(ListOffset {
+                item_ix: start,
+                offset_in_item: px(0.),
+            });
+        }
     }
     pub fn select_group(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if !self.groups.is_empty() && index >= self.groups.len() {
@@ -603,7 +617,9 @@ impl Render for Menu {
             );
         let popup_size = gpui::size(px(popup_width), px(list_height));
         if self.open && self.popup_size != Some(popup_size) {
-            if let Some(index) = self.active {
+            if self.keyboard_highlight
+                && let Some(index) = self.active
+            {
                 self.reveal(index);
             }
             self.popup_size = Some(popup_size);
@@ -1132,6 +1148,37 @@ mod tests {
             fixture.read_with(&cx, |fixture, _| fixture.behind_clicks),
             0
         );
+    }
+
+    #[gpui::test]
+    fn opening_by_pointer_keeps_leading_unavailable_reasons_in_view(cx: &mut TestAppContext) {
+        for separator in [false, true] {
+            let (menu, cx) = cx.add_window_view(|window, cx| {
+                let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+                let mut entries: Vec<_> = (0..9)
+                    .map(|i| {
+                        MenuEntry::new(format!("Action {i}"))
+                            .disabled("Waiting")
+                            .unwrap()
+                            .with_separator_after(separator && i == 3)
+                    })
+                    .collect();
+                entries.push(MenuEntry::new("Close panel"));
+                Menu::new("More", entries, appearance, 0, cx)
+            });
+            redraw(cx);
+            let trigger = cx.debug_bounds("menu").unwrap();
+            cx.simulate_click(trigger.center(), Modifiers::none());
+            redraw(cx);
+            let popup = cx.debug_bounds("menu-popup").unwrap();
+            let first = cx.debug_bounds("menu-note:Action 0:Waiting").unwrap();
+            assert!(first.top() >= popup.top() && first.bottom() <= popup.bottom());
+            assert_eq!(menu.read_with(cx, |menu, _| menu.active_index()), Some(9));
+            cx.simulate_keystrokes("end");
+            redraw(cx);
+            let active = cx.debug_bounds("menu-active-row").unwrap();
+            assert!(active.top() >= popup.top() && active.bottom() <= popup.bottom());
+        }
     }
 
     #[gpui::test]

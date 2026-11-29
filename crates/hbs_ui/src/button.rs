@@ -724,9 +724,7 @@ mod status_tests {
                 let tick = window.debug_bounds("checkbox-tick");
                 assert_eq!(tick.is_some(), checked);
                 if let Some(tick) = tick {
-                    assert!(
-                        bounds.contains(&tick.top_left()) && bounds.contains(&tick.bottom_right())
-                    );
+                    assert!(bounds.contains(&tick.origin) && bounds.contains(&tick.bottom_right()));
                 }
                 let colors = style.theme.control_colors();
                 assert_ne!(colors.primary, colors.on_primary);
@@ -740,13 +738,26 @@ mod status_tests {
                 } else {
                     style.theme.color(Token::Border)
                 };
-                assert!(
-                    window.update(|win, _| win.painted_quads().iter().any(|quad| quad.bounds
-                        == bounds.scale(win.scale_factor())
-                        && quad.background == gpui::solid_background(expected_fill)
-                        && quad.border_color == expected_edge
-                        && quad.corner_radii == Default::default()))
-                );
+                window.update(|win, _| {
+                    // GPUI draws the fill before the child and the border after it.
+                    let quads = win.painted_quads();
+                    let square = bounds.scale(win.scale_factor());
+                    let is_box =
+                        |q: &gpui::Quad| q.bounds == square && q.corner_radii == Default::default();
+                    assert!(
+                        quads
+                            .iter()
+                            .any(|q| is_box(q)
+                                && q.background == gpui::solid_background(expected_fill)),
+                        "missing {mode:?} fill for {checked}"
+                    );
+                    assert!(
+                        quads.iter().any(|q| is_box(q)
+                            && q.border_color == expected_edge
+                            && q.border_widths.top == px(1.).scale(win.scale_factor())),
+                        "missing {mode:?} edge for {checked}"
+                    );
+                });
             }
         }
     }

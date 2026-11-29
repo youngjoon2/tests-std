@@ -33,36 +33,36 @@ fn expected_items() -> [(
             SettingKey::Language,
             Appearance,
             SettingsControl::Language,
-            "화면 언어",
-            "비었으면 en. 영어로 표시한다.",
+            "언어",
+            "화면에 표시할 언어입니다. 명령줄 언어는 --lang으로 정합니다.",
         ),
         (
             SettingKey::ThemeMode,
             Appearance,
             Mode,
-            "테마 모드",
-            "비었으면 dark. One Dark로 표시한다.",
+            "테마",
+            "One Dark와 One Light 중에서 고르거나 시스템 설정을 따릅니다.",
         ),
         (
             SettingKey::ButtonDepth,
             Appearance,
             SettingsControl::Depth,
             "단추 입체감",
-            "비었으면 soft_shadow. 단추와 떠 있는 면에 은은한 그림자를 쓴다.",
+            "단추와 떠 있는 면의 입체감을 정합니다.",
         ),
         (
             SettingKey::UiFontSize,
             Appearance,
             FontSize,
             "UI 글꼴 크기",
-            "비었으면 14. 간격도 이 크기에 비례한다.",
+            "12~24 사이의 정수(px)입니다. 간격도 이 크기에 비례합니다.",
         ),
         (
             SettingKey::ContentFontSize,
             Appearance,
             FontSize,
             "내용 글꼴 크기",
-            "비었으면 15.",
+            "12~24 사이의 정수(px)입니다.",
         ),
         (
             SettingKey::ClaudePath,
@@ -274,16 +274,21 @@ fn the_items_are_in_the_order_ux_11_lists_them() {
 }
 
 #[test]
-fn every_label_is_the_setting_name_of_quality_rules_2() {
+fn the_display_names_identify_the_settings_in_quality_rules_2() {
     let table = settings_table();
     for item in SETTINGS_ITEMS {
         let name = st_cell(&table, row_of(item.key), "설정");
-        assert_eq!(item.label, name.replace('`', ""), "{:?}", item.key);
+        let name = name.replace('`', "");
+        match item.key {
+            SettingKey::Language => assert_eq!((name.as_str(), item.label), ("화면 언어", "언어")),
+            SettingKey::ThemeMode => assert_eq!((name.as_str(), item.label), ("테마 모드", "테마")),
+            _ => assert_eq!(item.label, name, "{:?}", item.key),
+        }
     }
 }
 
 #[test]
-fn every_note_says_what_quality_rules_2_says_when_the_setting_is_empty() {
+fn path_and_approval_descriptions_and_appearance_defaults_follow_quality_rules_2() {
     let table = settings_table();
     for item in SETTINGS_ITEMS {
         let row = row_of(item.key);
@@ -347,15 +352,6 @@ fn every_note_says_what_quality_rules_2_says_when_the_setting_is_empty() {
             _ => unreachable!("{key:?} is a path or the toggle"),
         };
         assert!(empty.replace('`', "").starts_with(&default), "{key:?}");
-        assert!(
-            item.note.starts_with(&format!("비었으면 {default}")),
-            "{key:?}"
-        );
-        // What the table says beyond the value, the note says too.
-        for phrase in ["OS의 밝기 모드를 따른다", "간격도 이 크기에 비례한다"] {
-            let said = empty.contains(phrase) || applies.contains(phrase);
-            assert_eq!(item.note.contains(phrase), said, "{key:?}: {phrase}");
-        }
     }
 }
 

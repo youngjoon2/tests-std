@@ -73,7 +73,7 @@ fn a_refused_paste_in_each_kind_of_field_is_a_notice_with_the_fields_name(cx: &m
         events.take(),
         [rejected(
             "Language: Input requires a single line",
-            "화면 언어: 줄바꿈은 넣을 수 없음"
+            "언어: 줄바꿈은 넣을 수 없음"
         )]
     );
     assert_eq!(h.scratch().settings_bytes().as_deref(), Some(FILE));
@@ -123,7 +123,7 @@ fn a_failed_paint_of_each_kind_of_field_is_a_notice_with_the_fields_name(cx: &mu
         events.take(),
         [render_failed(
             "Language: EXAMPLE 글꼴 오류",
-            "화면 언어: EXAMPLE 글꼴 오류"
+            "언어: EXAMPLE 글꼴 오류"
         )]
     );
     h.finish();

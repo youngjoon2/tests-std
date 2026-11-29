@@ -20,7 +20,7 @@ use hbs_workspace::{FolderError, PatchError, PathReason, SettingFault, WriteRefu
 const DOCUMENT: &str = include_str!("../../../../docs/interfaces/hbs_view_settings.md");
 
 /// The line under which the table of the items stands.
-const ITEMS_TABLE: &str = "항목의 이름과 설명(`SETTINGS_ITEMS`):";
+const ITEMS_TABLE: &str = "다음은 `SETTINGS_ITEMS`가 쓰는 한국어 문구다.";
 /// The line under which the table of the icons stands.
 const ICONS_TABLE: &str =
     "아이콘 [출발점](`ux.md` 3: 상태 라벨은 아이콘과 낱말. 키트의 아이콘 스물에서 골랐다, OD-24):";

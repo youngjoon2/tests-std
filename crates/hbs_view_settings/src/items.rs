@@ -50,14 +50,11 @@ pub struct SettingsItem {
     pub key: SettingKey,
     pub category: SettingsCategory,
     pub control: SettingsControl,
-    /// The item's name: the setting's name in the table of `quality-rules.md` 2, without its
-    /// code marks.
+    /// Korean display name from the settings screen.
     pub label: &'static str,
     english_label: &'static str,
     english_note: &'static str,
-    /// The item's description: what holds when the setting is empty, after the column
-    /// "비었을 때" of that table ([ours] wording). The search compares it with the query as it
-    /// compares the label.
+    /// Korean description. Search considers the label and description in both languages.
     pub note: &'static str,
 }
 
@@ -91,8 +88,8 @@ pub const SETTINGS_ITEMS: [SettingsItem; 11] = [
         english_note: "Language of the screen text. The command line follows --lang.",
         category: SettingsCategory::Appearance,
         control: SettingsControl::Language,
-        label: "화면 언어",
-        note: "비었으면 en. 영어로 표시한다.",
+        label: "언어",
+        note: "화면에 표시할 언어입니다. 명령줄 언어는 --lang으로 정합니다.",
     },
     SettingsItem {
         key: SettingKey::ThemeMode,
@@ -100,8 +97,8 @@ pub const SETTINGS_ITEMS: [SettingsItem; 11] = [
         english_note: "One Dark, One Light, or follow the system.",
         category: SettingsCategory::Appearance,
         control: SettingsControl::Mode,
-        label: "테마 모드",
-        note: "비었으면 dark. One Dark로 표시한다.",
+        label: "테마",
+        note: "One Dark와 One Light 중에서 고르거나 시스템 설정을 따릅니다.",
     },
     SettingsItem {
         key: SettingKey::ButtonDepth,
@@ -110,7 +107,7 @@ pub const SETTINGS_ITEMS: [SettingsItem; 11] = [
         category: SettingsCategory::Appearance,
         control: SettingsControl::Depth,
         label: "단추 입체감",
-        note: "비었으면 soft_shadow. 단추와 떠 있는 면에 은은한 그림자를 쓴다.",
+        note: "단추와 떠 있는 면의 입체감을 정합니다.",
     },
     SettingsItem {
         key: SettingKey::UiFontSize,
@@ -119,7 +116,7 @@ pub const SETTINGS_ITEMS: [SettingsItem; 11] = [
         category: SettingsCategory::Appearance,
         control: SettingsControl::FontSize,
         label: "UI 글꼴 크기",
-        note: "비었으면 14. 간격도 이 크기에 비례한다.",
+        note: "12~24 사이의 정수(px)입니다. 간격도 이 크기에 비례합니다.",
     },
     SettingsItem {
         key: SettingKey::ContentFontSize,
@@ -128,7 +125,7 @@ pub const SETTINGS_ITEMS: [SettingsItem; 11] = [
         category: SettingsCategory::Appearance,
         control: SettingsControl::FontSize,
         label: "내용 글꼴 크기",
-        note: "비었으면 15.",
+        note: "12~24 사이의 정수(px)입니다.",
     },
     SettingsItem {
         key: SettingKey::ClaudePath,

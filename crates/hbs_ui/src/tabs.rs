@@ -504,7 +504,16 @@ impl TabBar {
             );
         }
         let close_label = item.label.clone();
+        // A clean work tab lends its reserved dirty slot to the close hit target. The cross
+        // sits near the title, while the full right edge and the dirty tab's width stay put.
+        let use_dirty_slot_for_close = self.compact && item.closable && !item.dirty;
         let mut close = slot()
+            .when(use_dirty_slot_for_close, |target| {
+                target
+                    .w(px(2. * metrics.icon_size()))
+                    .justify_start()
+                    .pl(metrics.scaled_px(4.))
+            })
             .id(("tab-close", index))
             .debug_selector(move || format!("tab-close:{close_label}"))
             .relative();
@@ -531,7 +540,13 @@ impl TabBar {
                     cx.emit(TabCloseRequested { index });
                     cx.stop_propagation();
                 }))
-                .child(Icon::Close.draw(theme, Token::Icon, metrics))
+                .child(
+                    div()
+                        .debug_selector(move || format!("tab-close-glyph-{index}"))
+                        .flex()
+                        .flex_shrink_0()
+                        .child(Icon::Close.draw(theme, Token::Icon, metrics)),
+                )
                 .child(
                     canvas(
                         |_, _, _| {},
@@ -551,7 +566,7 @@ impl TabBar {
         } else {
             (Some(dirty), None)
         };
-        let reserve_mark = item.dirty || item.closable;
+        let reserve_mark = (item.dirty || item.closable) && !use_dirty_slot_for_close;
         tab.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
             if *hovered {
                 this.hovered = Some(index);
@@ -1140,6 +1155,93 @@ mod tooltip_tests {
         redraw(cx);
         redraw(cx);
         (bar, cx)
+    }
+
+    #[gpui::test]
+    fn work_tab_close_ink_follows_the_name_and_preserves_the_dirty_and_click_slots(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::metrics::FontSize;
+        cx.update(|cx| crate::install_fonts(cx).unwrap());
+        let (bar, win) = cx.add_window_view(|w, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+            TabBar::document_strip(look, 1, cx)
+        });
+        win.simulate_resize(size(px(720.), px(100.)));
+        let file = "boot.hbt";
+        let mut item = TabItem::new(file);
+        item.closable = true;
+        let closed = Rc::new(Cell::new(None));
+        let seen = closed.clone();
+        win.update(|_, cx| {
+            cx.subscribe(&bar, move |_, ev: &TabCloseRequested, _| {
+                seen.set(Some(ev.index))
+            })
+            .detach();
+        });
+        for font in [12, 14, 18, 24] {
+            win.update(|w, cx| {
+                let look = bar.read(cx).appearance.clone();
+                look.update(cx, |look, cx| {
+                    look.set_fonts(FontSize::new(font).unwrap(), FontSize::CONTENT_DEFAULT, cx)
+                });
+                bar.update(cx, |bar, cx| bar.set_items(vec![item.clone()], w, cx))
+                    .unwrap();
+            });
+            redraw(win);
+            redraw(win);
+            let tab = bar.read_with(win, |b, _| b.frame().tabs[0].clone());
+            let hit = tab.close_mark.unwrap();
+            let cross = win.debug_bounds("tab-close-glyph-0").unwrap();
+            let name = crate::label_text::take_painted_labels()
+                .into_iter()
+                .rev()
+                .find(|r| r.source == file)
+                .unwrap();
+            assert_eq!(name.painted, file);
+            let name_right = win.update(|w, _| {
+                let text = w.text_system();
+                let line = text.shape_line(
+                    file.into(),
+                    name.font_size,
+                    &[gpui::TextRun {
+                        len: file.len(),
+                        font: gpui::font(FONT_FAMILY),
+                        ..Default::default()
+                    }],
+                    None,
+                );
+                let run = line.runs.last().unwrap();
+                let glyph = run.glyphs.last().unwrap();
+                let ink = text
+                    .typographic_bounds(run.font_id, name.font_size, 't')
+                    .unwrap();
+                name.bounds.left() + glyph.position.x + ink.right()
+            });
+            // x.svg's 24-unit box has its first stroke at x=5 including the round cap.
+            let gap = cross.left() + cross.size.width * (5. / 24.) - name_right;
+            let ratio = font as f32 / 14.;
+            assert!((gap - px(9. * ratio)).abs() <= px(2.), "UI {font}: {gap:?}");
+            assert!(tab.dirty_mark.is_none());
+            assert!((hit.size.width - px(2. * font as f32)).abs() <= px(1.));
+            closed.set(None);
+            win.simulate_click(
+                gpui::point(hit.right() - px(1.), hit.center().y),
+                Modifiers::none(),
+            );
+            assert_eq!(closed.get(), Some(0));
+            let mut dirty = item.clone();
+            dirty.dirty = true;
+            win.update(|w, cx| bar.update(cx, |bar, cx| bar.set_items(vec![dirty], w, cx)))
+                .unwrap();
+            redraw(win);
+            let marked = bar.read_with(win, |b, _| b.frame().tabs[0].clone());
+            assert_eq!(marked.bounds, tab.bounds);
+            let dot = marked.dirty_mark.unwrap();
+            let target = marked.close_mark.unwrap();
+            assert!(dot.left() > name_right && dot.right() <= target.left());
+            assert_eq!(target.right(), hit.right());
+        }
     }
 
     /// The ordinary studio tabs have room for their full bilingual labels alongside a
