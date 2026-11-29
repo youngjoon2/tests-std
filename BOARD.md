@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-30 | main@68a02bd(origin 같음) | 도는 꾸러미: UIX 소유자 리뷰 회차의 마무리(Codex w1:p2, g1). UIX-B 소유자 리뷰 몫 끝(9e61006e)
+updated: 2026-11-30 | main@68a02bd(origin 같음) | 도는 꾸러미: UIX·UIX-B 소유자 리뷰 회차의 세 번째 고침 fix-4(Codex w1:p2 g1, w1:p8 g2)
 
 **지금.** 단계 0~7, 전체 검토와 수정 물결, cmd 준비, 블랙박스 검증, AI 조작과 그 후속, 문서 정리가 모두 main에 들어갔다. 그 뒤 소유자 요청의 DOC-SET(문서 여덟), 소유자 답 L1~L3의 꾸러미 넷, 그리고 소유자 지시 "계정 전환했으니 계속 진행"(2026-11-29)으로 경미한 후속 후보를 정리한 FU 열(아래)이 들어갔다. 이어받는 사람은 main의 `docs/process/handover.md`(이어받기 안내, 기준 `2461e1b`)부터 읽는다. 남은 것은 소유자 확인, 실장비, 소유자의 결정, 하지 않기로 한 계약 변경 후보와 경미한 후속 후보다(이어받기 안내 3절). 새 꾸러미는 소유자의 방향을 받은 뒤에 띄운다.
 
@@ -86,8 +86,8 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 
 | id | 내용 | 차선 | 상태 | 다음 |
 |---|---|---|---|---|
-| UIX | 뼈대, 수정 회차(52a9d8d, main 사본 핵심 gate PASS), 소유자 리뷰 회차(ADR 0054, `packages/UIX/owner-review.md`, `fix-2.md`): 키트·셸·설정 창·환영·메뉴·확대 키·장면·문서 67c0e5c~048ba4a | g1, Codex w1:p2 | running(fix-3: 다시 대조의 남은 고침. f3ccf398은 main 사본 핵심 gate PASS, 견본과 다시 대조에서 189줄 가운데 고쳐짐 109·일부 76·그대로 3·나빠짐 1, 새 차이 42(주요 7), 판정 J31~J44 `owner-review-2.md`) | 끝 보고 → 주도 세션이 견본과 화면별 다시 대조 → main 사본 핵심 gate → 앱 다시 짓기 → 소유자 확인 → 병합 |
-| UIX-B | 내용 화면. 소유자 리뷰 몫(`packages/UIX-B/fix-2.md`) 9e61006e | g2, Codex w1:p8 | running(fix-3, f3ccf398로 빨리 감기, 뷰 몫) | 끝나면 UIX가 합치고 마무리 |
+| UIX | 뼈대, 수정 회차(52a9d8d, main 사본 핵심 gate PASS), 소유자 리뷰 회차(ADR 0054, `packages/UIX/owner-review.md`, `fix-2.md`): 키트·셸·설정 창·환영·메뉴·확대 키·장면·문서 67c0e5c~048ba4a | g1, Codex w1:p2 | running(fix-4: 세 번째 대조의 남은 고침. fix-3 끝 46e83e37은 main 사본 핵심 gate PASS(첫 실행은 `hbs_runs` fx_ask3 (b)의 보낸 순서 경합으로 실패, 다시 PASS). 세 번째 대조에서 앞의 고칠 줄 129 가운데 고쳐짐 94·일부 34·그대로 1·나빠짐 0, 새 차이 39(주요 5), 판정 J45~J55 `owner-review-3.md`) | 끝 보고 → 주도 세션이 견본과 화면별 다시 대조 → main 사본 핵심 gate → 앱 다시 짓기 → 소유자 확인 → 병합 |
+| UIX-B | 내용 화면. 소유자 리뷰 몫(`packages/UIX-B/fix-2.md`) 9e61006e | g2, Codex w1:p8 | running(fix-4, 46e83e37로 빨리 감기, 뷰 몫. fix-3 끝 4fecef74) | 끝나면 UIX가 합치고 마무리 |
 
 ## 소유자 결정 2026-11-29: 토글 스위치의 모서리
 판정 `packages/FR/judgment.md`의 「TGL-SOFT」.
@@ -98,6 +98,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 
 ## 경미한 후속 후보
 원천: main `docs/process/handover.md` 3.4절(항목마다 열림·닫힘·하지 않기로 함과 근거, main `2461e1b`의 사진)과 판정 파일의 「FU」 절. 하지 않기로 한 계약 변경 후보 넷(판정 줄의 경계, 기록 판 2의 `evidence_file` 열, 구독 기다림의 장치 프로토콜 멤버, 값 없는 읽기의 원인 꼴)과 안전 쪽 둘(새 파일 제안의 낡음 범위, step 범위 수락 뒤 이어 쓰기)은 그 절에 까닭과 함께 있다.
+- UIX 회차에서 생긴 것(2026-11-30, 아직 꾸러미 없음): ① CSV 변환의 거부 사유 `Unresolved`가 "이 동작에 맞는 CSV 명령이 선언되지 않음"까지 덮는다(`hbs_plan` `scenario_csv/values.rs`의 `reverse_map`, 판정 J47). 진단 축의 고정 낱말과 뜻이 갈린다. ② `hbs_runs` 시험 `runs::fx_ask3::a_limit_reached_while_a_refused_answer_was_on_its_way_sends_timeout`이 바쁠 때 심장박동(따로 나가는 알림)이 앞서 보낸 사람의 답(보통 줄)을 앞질러 대본과 순서가 어긋난다. main 사본 gate에서 한 번 실패하고 다시 돌려 통과했다.
 
 ## 세션
 - 주도 세션: w1:p1 (D:\hbstudio). 구현과 검토는 이 세션이 띄우는 Opus 5.5 에이전트.

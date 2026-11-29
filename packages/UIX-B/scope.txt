@@ -1,5 +1,5 @@
 # UIX-B: the content views of the screen overhaul (owner instruction 2026-11-29, second Codex session beside UIX): project tree, source view strip and CSV table, slots, diagram, command, run, results, monitor, bench, packs, review, conversation, problems, dut; project data in hbs_workspace except settings (ADR 0051, 0052, 0053) (G)
-base f3ccf398e38606d93f81f42dda9feaa55ab43d5d
+base 46e83e37e9c72f2f3189217c231cd361ceb7d9a6
 path crates/hbs_view_explorer/**
 path crates/hbs_view_source/**
 path crates/hbs_view_steps/**
