@@ -5,7 +5,9 @@ use hbs_ui::theme::Token;
 impl StepsView {
     pub(super) fn cards_view(&self, style: UiStyle, cx: &Context<Self>) -> AnyElement {
         let built = self.built.clone();
-        let count = built.as_ref().map_or(0, |b| b.local_cards.len());
+        let count = built
+            .as_ref()
+            .map_or(0, |b| b.local_cards.len() + b.skipped.len());
         let chosen = self.selected_card();
         let look = self.appearance.clone();
         let weak = cx.weak_entity();
@@ -23,10 +25,43 @@ impl StepsView {
                     };
                     range
                         .map(|i| {
+                            if i >= built.local_cards.len() {
+                                let row = &built.rows[built.skipped[i - built.local_cards.len()]];
+                                let title = row.label.clone();
+                                let detail = row.detail.clone();
+                                return div()
+                                    .id(("skipped-test", i))
+                                    .debug_selector(move || {
+                                        format!(
+                                            "slot-skipped:{title}:{}",
+                                            detail.as_deref().unwrap_or("")
+                                        )
+                                    })
+                                    .h(px(size.rem_pixels(5.)))
+                                    .p(px(size.padding()))
+                                    .border_1()
+                                    .rounded_md()
+                                    .border_color(style.theme.color(Token::BorderVariant))
+                                    .bg(style.theme.color(Token::SurfaceBackground))
+                                    .child(hbs_ui::TruncatedLabel::new(
+                                        ("skipped-title", i),
+                                        row.label.clone(),
+                                        look.clone(),
+                                    ))
+                                    .children(row.detail.clone().map(|reason| {
+                                        hbs_ui::TruncatedLabel::new(
+                                            ("skipped-reason", i),
+                                            reason,
+                                            look.clone(),
+                                        )
+                                    }));
+                            }
                             let i = built.local_cards[i];
                             let slot = &built.slots[i];
                             let line = slot.number.map(|_| built.cards[i].source.line);
                             let weak = weak.clone();
+                            let title = slot.title.clone();
+                            let counts = slot.counts.clone();
                             let hint = slot
                                 .number
                                 .map(|n| hbs_ui::ui_format!(style.language, "Line {n}", "{n}줄"));
@@ -39,7 +74,9 @@ impl StepsView {
                                 .flex()
                                 .flex_col()
                                 .justify_between()
-                                .border_b_1()
+                                .rounded_md()
+                                .border_1()
+                                .bg(style.theme.color(Token::SurfaceBackground))
                                 .border_color(style.theme.color(Token::BorderVariant))
                                 .when(line.is_some() && line == chosen, |row| {
                                     row.bg(style.theme.color(Token::ElementSelected))
@@ -58,25 +95,42 @@ impl StepsView {
                                         .items_center()
                                         .justify_between()
                                         .gap(px(size.space()))
-                                        .child(div().flex_1().min_w_0().child(
-                                            hbs_ui::TruncatedLabel::new(
-                                                ("slot-title", i),
-                                                slot.title.clone(),
-                                                look.clone(),
-                                            ),
-                                        ))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .debug_selector(move || {
+                                                    format!("slot-title:{title}")
+                                                })
+                                                .child(hbs_ui::TruncatedLabel::new(
+                                                    ("slot-title", i),
+                                                    slot.title.clone(),
+                                                    look.clone(),
+                                                )),
+                                        )
+                                        .when(built.cards[i].unresolved, |row| {
+                                            row.child(hbs_ui::painted_text(
+                                                hbs_schema::language::StatusWord::Unresolved
+                                                    .text(crate::model_language(style.language)),
+                                            ))
+                                        })
                                         .children(hint.map(|words| {
                                             div()
                                                 .flex_shrink_0()
                                                 .text_size(px(size.secondary_size()))
-                                                .child(words)
+                                                .child(hbs_ui::painted_text(words))
                                         })),
                                 )
-                                .child(hbs_ui::TruncatedLabel::new(
-                                    ("slot-counts", i),
-                                    slot.counts.clone(),
-                                    look.clone(),
-                                ))
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .debug_selector(move || format!("slot-counts:{counts}"))
+                                        .child(hbs_ui::TruncatedLabel::new(
+                                            ("slot-counts", i),
+                                            slot.counts.clone(),
+                                            look.clone(),
+                                        )),
+                                )
                                 .child(
                                     div()
                                         .text_color(style.theme.color(Token::TextAccent))
@@ -108,14 +162,38 @@ impl StepsView {
         });
         let key = e.keystroke.key.as_str();
         let index = match key {
-            "left" | "right" => {
+            "pageup" | "pagedown" => {
+                let metrics = self.appearance.read(cx).snapshot().metrics;
+                let visible =
+                    (f32::from(self.slot_scroll.0.borrow().base_handle.bounds().size.height)
+                        / metrics.rem_pixels(5.))
+                    .floor() as usize;
+                let current = current.unwrap_or(0);
+                if key == "pageup" {
+                    current.saturating_sub(visible.max(1))
+                } else {
+                    current.saturating_add(visible.max(1)).min(last)
+                }
+            }
+            "left" | "right" | "enter" | "space" => {
+                if e.is_held && matches!(key, "enter" | "space") {
+                    cx.stop_propagation();
+                    return;
+                }
                 if let Some(l) = line
                     && built
                         .lines
                         .get(&l)
                         .is_some_and(|i| built.rows[*i].container)
                 {
-                    let _ = self.set_folded(l, key == "left", w, cx);
+                    let _ = self.set_folded(
+                        l,
+                        key == "left"
+                            || (matches!(key, "enter" | "space")
+                                && !self.folded.contains(&FoldKey::Line(l))),
+                        w,
+                        cx,
+                    );
                     cx.stop_propagation();
                 }
                 return;

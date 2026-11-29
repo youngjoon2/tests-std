@@ -303,6 +303,14 @@ fn outside_selection_reveals_the_fold_and_self_selection_emits_once(cx: &mut Tes
     assert_eq!(frame(&mut h).highlighted, Some(outer_line));
     assert_eq!(event.borrow().len(), 2);
     assert_ne!(event.borrow()[1].1, other);
+    let view = h.view.clone();
+    h.cx.update(|w, cx| gpui::Focusable::focus_handle(view.read(cx), cx).focus(w, cx));
+    h.cx.simulate_keystrokes("right");
+    h.draw();
+    assert_eq!(frame(&mut h).highlighted, Some(inner));
+    h.cx.simulate_keystrokes("left");
+    h.draw();
+    assert_eq!(frame(&mut h).highlighted, Some(outer_line));
     let shown = frame(&mut h).chain.unwrap_or_default();
     let missing = s
         .text

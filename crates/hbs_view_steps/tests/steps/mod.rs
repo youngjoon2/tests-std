@@ -185,6 +185,16 @@ fn loop_values_and_skip_reason_come_from_the_plan_rows(cx: &mut TestAppContext) 
                 && row.detail.as_deref() == Some("계획 · 건너뜀(필요한 기능 없음)")
                 && row.icon == Some(hbs_ui::icons::Icon::Info))
     );
+    harness
+        .update(|v, w, cx| v.select_line(snapshot.text.lines()[0].id, w, cx))
+        .unwrap();
+    harness.draw();
+    assert!(
+        harness
+            .cx
+            .debug_bounds("slot-skipped:Skipped:계획 · 건너뜀(필요한 기능 없음)")
+            .is_some()
+    );
     harness.finish();
 }
 
@@ -305,6 +315,7 @@ fn unresolved_without_projection_keeps_the_raw_command_and_no_duration(cx: &mut 
             .any(|r| r.detail.as_deref() == Some("풀리지 않음")
                 && r.icon == Some(hbs_ui::icons::Icon::Error))
     );
+    assert!(harness.cx.debug_bounds("text:풀리지 않음").is_some());
     assert!(frame.cards[0].unresolved);
     assert!(frame.cards[0].parts.is_empty());
     assert_eq!(

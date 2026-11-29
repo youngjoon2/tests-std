@@ -157,6 +157,41 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
     h.draw();
     let frame = h.frame(|view, cx| view.frame(cx));
     assert_eq!(frame.card, Some(lines[1].id));
+    assert!(h.cx.debug_bounds("slot-title:Power").is_some());
+    assert!(h.cx.debug_bounds("text:2줄").is_some());
+    assert!(
+        h.cx.debug_bounds("slot-counts:wait 1 · within 2 · 동작 1")
+            .is_some()
+    );
+    assert!(h.cx.debug_bounds("text:│━━┄").is_some());
+    let track = h.cx.debug_bounds("slot-role-track:0").unwrap();
+    let action = h.cx.debug_bounds("role-action:0").unwrap();
+    let first = h.cx.debug_bounds("role-window-end:0-0").unwrap();
+    let second = h.cx.debug_bounds("role-window-end:0-1").unwrap();
+    assert!((action.left() - track.left()).abs() <= gpui::px(1.));
+    assert!((first.right() - track.right()).abs() <= gpui::px(1.));
+    assert!((second.right() - track.left() - track.size.width * 0.4333).abs() <= gpui::px(1.));
+    assert!(h.cx.debug_bounds("text:    main.on").is_some());
+    assert!(h.cx.debug_bounds("text:위치 · 3줄").is_some());
+    assert!(!frame.visible.contains(&lines[10].id));
+    let line_row = frame
+        .rows
+        .iter()
+        .find(|r| r.label.as_deref() == Some("3  main · on"))
+        .unwrap();
+    assert_eq!(line_row.detail, None);
+    let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let received = events.clone();
+    let view = h.view.clone();
+    let _sub = h.cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, e: &hbs_view_steps::GoToLine, _| {
+            received.borrow_mut().push(e.0)
+        })
+    });
+    let go = h.cx.debug_bounds("text:줄로 가기").unwrap();
+    h.cx.simulate_click(go.center(), Modifiers::none());
+    h.draw();
+    assert_eq!(*events.borrow(), [on]);
     let Some(lanes) = frame.lanes else {
         panic!("the chosen card shows no lanes")
     };

@@ -39,6 +39,7 @@ impl FoldKey {
 pub(crate) struct Built {
     short: HashMap<LineId, SharedString>,
     pub(crate) originals: HashMap<LineId, (usize, SharedString)>,
+    pub(crate) skipped: Vec<usize>,
     pub(crate) slots: Vec<crate::slots::Slot>,
     pub(crate) cards: Arc<[CardRecord]>,
     pub(crate) rows: Arc<[Row]>,
@@ -171,10 +172,15 @@ impl TreeSource for SlotRows {
         }
         let mut row = self.source.row(self.start + i)?;
         row.depth -= self.source.rows[self.start].depth;
-        if self.scoped
-            && let Some(label) = &self.source.summaries[self.start + i]
-        {
-            row.label = label.clone();
+        if self.scoped {
+            if let Some(label) = &self.source.summaries[self.start + i] {
+                row.label = label.clone();
+            }
+            if row.icon == Some(hbs_ui::icons::Icon::Info)
+                && self.source.lines[self.start + i].is_some()
+            {
+                row.detail = None;
+            }
         }
         Some(row)
     }
@@ -233,6 +239,7 @@ impl Built {
             loops: Vec::new(),
             lanes: Vec::new(),
         };
+        let mut skipped = Vec::new();
         if let Some(projection) = &analysis.projection {
             builder.file = projection.file;
             builder.parts(&projection.setup, None, false);
@@ -243,6 +250,9 @@ impl Built {
                 let parent =
                     builder.row(&test.source, None, test.title.clone(), detail, true, false);
                 if test.skip.is_some() {
+                    if test.source.file == builder.file {
+                        skipped.push(test.source.line);
+                    }
                     builder.rows[parent].icon = Some(hbs_ui::icons::Icon::Info);
                 }
                 for mark in &test.watches {
@@ -458,6 +468,10 @@ impl Built {
             .filter_map(|(i, c)| (card_lines.get(&c.source.line) == Some(&i)).then_some(i))
             .collect();
         Self {
+            skipped: skipped
+                .iter()
+                .filter_map(|id| builder.lines.get(id).copied())
+                .collect(),
             local_cards,
             short,
             originals,

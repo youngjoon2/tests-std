@@ -385,18 +385,18 @@ impl Layout {
                             end: end.0,
                         });
                     }
-                    self.nodes[i].chain.label = format!(
-                        "{} · timeout · {}",
-                        self.nodes[i].chain.label,
-                        crate::drawing::interval_text(
-                            lang,
-                            PlanInterval {
-                                anchor: PlanAnchor::PreviousLine,
-                                length: *timeout
-                            }
-                        )
-                    )
-                    .into();
+                    let timeout = crate::drawing::interval_text(
+                        lang,
+                        PlanInterval {
+                            anchor: PlanAnchor::PreviousLine,
+                            length: *timeout,
+                        },
+                    );
+                    let row = &mut self.nodes[i].chain;
+                    row.detail = Some(match &row.detail {
+                        Some(detail) => format!("{detail} · timeout · {timeout}").into(),
+                        None => format!("timeout · {timeout}").into(),
+                    });
                 }
                 ProjectedKind::Window(w) => self.window_marks(w, i, text),
                 ProjectedKind::Start(start) => {
