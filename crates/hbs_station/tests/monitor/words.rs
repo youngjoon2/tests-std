@@ -133,6 +133,23 @@ fn a_values_words_are_its_value_origin_and_source_with_the_level_of_its_capabili
     }
 }
 
+#[test]
+fn separators_in_evidence_stay_in_their_own_localized_part() {
+    let reading = reading(
+        Some(EvidenceValue::List(vec!["A · B".into(), "C".into()])),
+        Known::Unrecognized("raw · observed".into()),
+        Known::Known(Source::Bench),
+    );
+    let proof = text("raw · level");
+    let words = crate::monitor::reading_text_parts_in(Language::English, &reading, Some(&proof));
+    assert_eq!(words.value, "A · B · C");
+    assert_eq!(words.origin, "Value unknown to this version raw · observed");
+    assert_eq!(
+        words.source,
+        "Bench driver · Value unknown to this version raw · level"
+    );
+}
+
 /// FU-RUN2: the word of a level's spelling alone, which the bench panel's capability verification
 /// rows also show, in both languages. The slips: the two spellings swapped or worded in one
 /// language, a spelling this version does not know shown without its raw spelling.
