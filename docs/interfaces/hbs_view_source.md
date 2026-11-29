@@ -380,7 +380,7 @@ impl OutlineView {
 | `Unresolved` | `Unresolved` | `풀리지 않음` |
 | `Hint` | `Hint` | `힌트` |
 
-- `Unresolved`의 모양은 설계, `ux.md`, 계획이 정하지 않았다. 풀리지 않은 줄은 그 줄이 든 계획을 거부하므로 오류의 모양으로 그리고, 낱말이 `문제`와 가른다 [출발점]. 모양 `Info`는 쓰지 않는다.
+- 풀리지 않은 줄은 계획을 거부한다. 원문과 Command, Problems는 같은 물음표 아이콘과 심각도 색을 쓴다. 편집기 진단 띠에는 계획이 낸 원문을 표시하며 심각도 낱말은 아이콘의 툴팁에서 읽는다.
 - `SEVERITY_LABELS`의 차례가 띠의 수의 차례다(9.4).
 
 **빠른 수정의 제목**(`QUICK_FIX_TITLES`, `quick_fix_title`). 수정이 있는 종류는 `hbs_script.md` 24절의 여섯이다. 제목은 [출발점]이다(OD-32 (a)). 행이 없는 종류는 그 종류의 철자로 보인다(FB-2).

@@ -225,6 +225,9 @@ impl SourceView {
             .flex()
             .min_w_0()
             .flex_1()
+            // Give a current path a preferred width when non-status hints also need
+            // space. Its minimum is zero so a fixed admission state always wins.
+            .flex_basis(px(style.metrics.rem_pixels(14.)))
             .overflow_hidden()
             .items_center()
             .gap(px(style.metrics.space()));

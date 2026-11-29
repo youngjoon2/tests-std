@@ -61,7 +61,7 @@ fn every_colour_kind_is_the_kind_of_some_class() {
     assert_eq!(image.len(), 6, "{image:?}");
 }
 
-/// Catches an unresolved line drawn as something weaker than an error, or a severity whose
+/// Catches an unresolved line drawn with another severity icon, or a severity whose
 /// word is not the one of `SEVERITY_LABELS`.
 #[test]
 fn a_severity_has_its_style_and_its_word() {
