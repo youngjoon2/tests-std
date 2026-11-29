@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::lanes::{CardLanes, LaneDrawn, WindowLane};
-use crate::rows::{Built, FoldKey, Source};
+use crate::rows::{Built, FoldKey, SlotRows, Source};
 use gpui::{
     AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render,
     SharedString, Subscription, Window, div, prelude::*, px, relative,
@@ -99,7 +99,7 @@ pub struct StepsFrame {
 /// The most lane rows the lane pane shows at once; more scroll in its virtual list.
 const LANE_ROWS: usize = 5;
 /// The width of the length chips' column of the lane pane, in rem.
-const CHIP_REM: f32 = 9.;
+const CHIP_REM: f32 = 5.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MoveDirection {
@@ -151,6 +151,10 @@ pub struct StepsView {
     appearance: Entity<UiAppearance>,
     tree: Entity<Tree>,
     source: Rc<Source>,
+    visible_slot: Option<LineId>,
+    row_offset: usize,
+    slots: Entity<VirtualList>,
+    roles: Entity<VirtualList>,
     built: Option<Arc<Built>>,
     analysis: Option<Arc<DocumentAnalysis>>,
     now: Option<Now>,
@@ -188,7 +192,7 @@ pub fn create_steps(
     cx: &mut App,
 ) -> Entity<StepsView> {
     cx.new(|cx| {
-        let tree = cx.new(|cx| Tree::new("", appearance.clone(), tab_index, cx));
+        let tree = cx.new(|cx| Tree::new("", appearance.clone(), tab_index + 5, cx));
         let tag = services
             .navigator
             .update(cx, |navigator, _| navigator.new_tag());
@@ -212,7 +216,99 @@ pub fn create_steps(
                 cx,
             )
         });
+        let slot_view = cx.weak_entity();
+        let slots = cx.new(|cx| {
+            VirtualList::new(
+                0,
+                "",
+                appearance.clone(),
+                tab_index,
+                move |i, style, _, cx| {
+                    let Some(view) = slot_view.upgrade() else {
+                        return div().into_any_element();
+                    };
+                    let view: &StepsView = view.read(cx);
+                    let Some(slot) = view.built.as_ref().and_then(|b| b.slots.get(i)) else {
+                        return div().into_any_element();
+                    };
+                    let hint = slot
+                        .number
+                        .map(|n| hbs_ui::ui_format!(style.language, "Line {n}", "{n}줄"));
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .gap(px(style.metrics.space()))
+                        .child(div().flex_1().min_w_0().child(hbs_ui::TruncatedLabel::new(
+                            ("slot-title", i),
+                            slot.title.clone(),
+                            view.appearance.clone(),
+                        )))
+                        .children(hint)
+                        .child(hbs_ui::TruncatedLabel::new(
+                            ("slot-counts", i),
+                            slot.counts.clone(),
+                            view.appearance.clone(),
+                        ))
+                        .child(
+                            div()
+                                .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                                .child(slot.preview.clone()),
+                        )
+                        .into_any_element()
+                },
+                cx,
+            )
+        });
+        let role_view = cx.weak_entity();
+        let roles = cx.new(|cx| {
+            VirtualList::new(
+                0,
+                "",
+                appearance.clone(),
+                tab_index + 7,
+                move |i, style, _, cx| {
+                    let Some(view) = role_view.upgrade() else {
+                        return div().into_any_element();
+                    };
+                    let view: &StepsView = view.read(cx);
+                    let Some((role, labels)) = view.slot().and_then(|s| s.roles.get(i)) else {
+                        return div().into_any_element();
+                    };
+                    div()
+                        .flex()
+                        .gap(px(style.metrics.space()))
+                        .items_center()
+                        .child(role.clone())
+                        .child(hbs_ui::TruncatedLabel::new(
+                            ("role-commands", i),
+                            labels.clone(),
+                            view.appearance.clone(),
+                        ))
+                        .into_any_element()
+                },
+                cx,
+            )
+        });
         let subscriptions = vec![
+            cx.subscribe_in(
+                &slots,
+                window,
+                |v: &mut StepsView, _, e: &ListSelection, w, cx| {
+                    let line = v.built.as_ref().and_then(|b| {
+                        b.slots
+                            .get(e.index)
+                            .filter(|s| s.number.is_some())
+                            .map(|_| b.cards[e.index].source.line)
+                    });
+                    if let Some(line) = line
+                        && v.slots.read(cx).selected() == Some(e.index)
+                        && v.selected_card() != Some(line)
+                    {
+                        let _ = v.select_line(line, w, cx);
+                    }
+                },
+            ),
             cx.observe_in(
                 &appearance,
                 window,
@@ -240,6 +336,10 @@ pub fn create_steps(
             services,
             appearance,
             tree,
+            slots,
+            roles,
+            visible_slot: None,
+            row_offset: 0,
             source: Rc::new(Source::empty()),
             built: None,
             analysis: None,
@@ -298,13 +398,22 @@ impl StepsView {
             frame.visible = painted
                 .rows
                 .iter()
-                .filter_map(|row| self.source.lines.get(row.index).copied().flatten())
+                .filter_map(|row| {
+                    self.source
+                        .lines
+                        .get(self.row_offset + row.index)
+                        .copied()
+                        .flatten()
+                })
                 .collect();
         }
         frame.rows = painted.rows.into();
         frame.card = self.selected_card();
         frame.lane_rows_built = self.lanes.read(cx).frame().constructed;
         frame
+    }
+    pub fn rows_focus_handle(&self, cx: &App) -> FocusHandle {
+        self.tree.focus_handle(cx)
     }
     pub fn document(&self) -> DocumentId {
         self.document
@@ -332,6 +441,13 @@ impl StepsView {
         self.plan_words = words;
         cx.notify();
     }
+    fn slot(&self) -> Option<&crate::slots::Slot> {
+        let built = self.built.as_ref()?;
+        built
+            .slots
+            .get(*built.card_lines.get(&self.selected_card()?)?)
+    }
+
     fn selected_card(&self) -> Option<LineId> {
         let built = self.built.as_ref()?;
         let mut row = built.lines.get(&self.frame.highlighted?).copied();
@@ -348,6 +464,23 @@ impl StepsView {
     /// Shows the lanes of the chosen card in the lane pane: a lookup of the lanes built with the
     /// cards, made when the highlight changes, never in a render (FX-LANE).
     fn sync_lanes(&mut self, cx: &mut Context<Self>) {
+        if self.visible_slot != self.selected_card() {
+            self.show_slot_rows(cx);
+        }
+        let slot = self
+            .selected_card()
+            .and_then(|line| self.built.as_ref()?.card_lines.get(&line).copied());
+        let count = self.slot().map_or(0, |s| s.roles.len());
+        self.roles.update(cx, |list, cx| list.set_count(count, cx));
+        self.slots.update(cx, |list, cx| {
+            if let Some(i) = slot {
+                if list.selected() != Some(i) {
+                    let _ = list.select(i, cx);
+                }
+            } else {
+                list.clear_selection(cx);
+            }
+        });
         let lanes = self.selected_card().and_then(|card| {
             self.built
                 .as_ref()
@@ -520,6 +653,8 @@ impl StepsView {
             self.end_move_report();
         }
         self.frame.cards = prepared.built.cards.clone();
+        self.slots
+            .update(cx, |l, cx| l.set_count(self.frame.cards.len(), cx));
         self.frame.key = self.analysis.as_ref().map(|analysis| analysis.key);
         self.frame.state = crate::state::state(lang, self.analysis.as_deref(), self.now.as_ref());
         self.frame.message = Some(
@@ -625,9 +760,15 @@ impl StepsView {
         self.frame.visible = self.frame(cx).visible;
         let old = (*self.source).clone();
         self.source = Rc::new(source);
-        let source: Rc<dyn TreeSource> = self.source.clone();
-        self.tree.update(cx, |tree, cx| tree.set_source(source, cx));
+        self.show_slot_rows(cx);
         cx.background_spawn(async move { drop(old) }).detach();
+    }
+    fn show_slot_rows(&mut self, cx: &mut Context<Self>) {
+        self.visible_slot = self.selected_card();
+        let subset = SlotRows::new(self.source.clone(), self.visible_slot);
+        self.row_offset = subset.start;
+        self.tree
+            .update(cx, |t, cx| t.set_source(Rc::new(subset), cx));
     }
     /// Ends the report of the last move: its lines and their [Go to line] buttons.
     fn end_move_report(&mut self) {
@@ -644,6 +785,7 @@ impl StepsView {
             cx.background_spawn(async move { drop(old) }).detach();
         }
         self.frame.cards = Arc::from([]);
+        self.slots.update(cx, |l, cx| l.set_count(0, cx));
         self.frame.layer = None;
         self.end_move_report();
         self.frame.highlighted = None;
@@ -1110,7 +1252,7 @@ impl StepsView {
 impl EventEmitter<StepsEvent> for StepsView {}
 impl Focusable for StepsView {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.tree.focus_handle(cx)
+        self.slots.focus_handle(cx)
     }
 }
 impl Render for StepsView {
@@ -1309,29 +1451,101 @@ impl Render for StepsView {
                 self.source.rows.is_empty() && self.frame.state == DerivedState::Current,
                 |root| root.child(lang.label("No steps to display", "표시할 단계 없음")),
             )
-            .child(div().flex_1().min_h_0().child(self.tree.clone()))
-            .children(self.frame.lanes.as_ref().map(|lanes| {
-                // The chosen card's lanes: the axis in words, then the rows of the virtual list.
-                let shown = lanes.lanes.len().min(LANE_ROWS) as f32;
-                let metrics = style.metrics;
+            .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .flex_shrink_0()
-                    .gap(px(metrics.space()))
+                    .flex_1()
+                    .min_h_0()
+                    .gap(px(style.metrics.space()))
                     .child(
                         div()
-                            .debug_selector(|| "steps-lanes".into())
+                            .w(relative(0.27))
                             .min_w_0()
-                            .overflow_hidden()
-                            .child(hbs_ui::painted_text(lanes.caption.clone())),
+                            .flex()
+                            .flex_col()
+                            .child(lang.label("Slots", "슬롯"))
+                            .child(div().flex_1().min_h_0().child(self.slots.clone())),
                     )
                     .child(
                         div()
-                            .h(px(metrics.row_height() * shown + 2. * metrics.line()))
-                            .child(self.lanes.clone()),
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(lang.label("Timeline", "타임라인"))
+                            .when(self.slot().is_some_and(|s| !s.roles.is_empty()), |d| {
+                                d.child(
+                                    div()
+                                        .h(px(style.metrics.row_height()
+                                            * self.roles.read(cx).count().min(4) as f32))
+                                        .child(self.roles.clone()),
+                                )
+                            })
+                            .when(self.slot().is_some() && self.frame.lanes.is_none(), |d| {
+                                d.child(
+                                    lang.label("In order · no time window", "순서 · 시간 창 없음"),
+                                )
+                            })
+                            .children(self.frame.lanes.as_ref().map(|lanes| {
+                                // The chosen card's lanes: the axis in words, then the rows of the virtual list.
+                                let shown = lanes.lanes.len().min(LANE_ROWS) as f32;
+                                let metrics = style.metrics;
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_shrink_0()
+                                    .gap(px(metrics.space()))
+                                    .child(
+                                        div()
+                                            .debug_selector(|| "steps-lanes".into())
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .child(hbs_ui::painted_text(lanes.caption.clone())),
+                                    )
+                                    .child(
+                                        div()
+                                            .h(px(
+                                                metrics.row_height() * shown + 2. * metrics.line()
+                                            ))
+                                            .child(self.lanes.clone()),
+                                    )
+                            }))
+                            .child(lang.label("Rows", "행"))
+                            .child(div().flex_1().min_h_0().child(self.tree.clone())),
                     )
-            }))
+                    .child(
+                        div()
+                            .id("slot-details")
+                            .w(relative(0.28))
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .overflow_y_scroll()
+                            .child(lang.label("Details", "상세"))
+                            .when_some(
+                                self.built.as_ref().and_then(|b| {
+                                    b.rows.get(*b.lines.get(&self.frame.highlighted?)?)
+                                }),
+                                |d, row| {
+                                    d.child(row.label.clone())
+                                        .children(row.detail.clone())
+                                        .children(row.line.and_then(|id| {
+                                            self.services
+                                                .documents
+                                                .read(cx)
+                                                .snapshot(self.document)?
+                                                .text
+                                                .line(id)
+                                                .map(|l| {
+                                                    hbs_ui::ui_format!(
+                                                        lang, "Line {}", "{}줄", l.number
+                                                    )
+                                                })
+                                        }))
+                                },
+                            ),
+                    ),
+            )
     }
 }
 
@@ -1361,7 +1575,7 @@ fn lane_row(
     let theme = style.theme;
     let mut label = div()
         .debug_selector(move || format!("lane-label:steps-{index}"))
-        .w(relative(0.45))
+        .w(relative(0.26))
         .flex_shrink_0()
         .min_w_0()
         .overflow_hidden()

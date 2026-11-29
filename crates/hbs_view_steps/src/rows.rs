@@ -37,6 +37,7 @@ impl FoldKey {
 }
 
 pub(crate) struct Built {
+    pub(crate) slots: Vec<crate::slots::Slot>,
     pub(crate) cards: Arc<[CardRecord]>,
     pub(crate) rows: Arc<[Row]>,
     pub(crate) lines: HashMap<LineId, usize>,
@@ -53,6 +54,7 @@ pub(crate) struct Source {
     pub(crate) rows: Arc<[TreeRow]>,
     pub(crate) lines: Arc<[Option<LineId>]>,
     parents: Arc<[Option<usize>]>,
+    ends: Arc<[usize]>,
     positions: Arc<HashMap<String, usize>>,
     pub(crate) line_positions: Arc<HashMap<LineId, usize>>,
     pub(crate) indices: Arc<[usize]>,
@@ -101,7 +103,14 @@ impl Source {
             indices.push(index);
             parents.push(parent);
         }
+        let mut ends: Vec<_> = (1..=rows.len()).collect();
+        for i in (0..rows.len()).rev() {
+            if let Some(p) = parents[i] {
+                ends[p] = ends[p].max(ends[i]);
+            }
+        }
         Self {
+            ends: ends.into(),
             rows: rows.into(),
             lines: lines.into(),
             parents: parents.into(),
@@ -114,6 +123,7 @@ impl Source {
         Self {
             rows: Arc::from([]),
             lines: Arc::from([]),
+            ends: Arc::from([]),
             parents: Arc::from([]),
             positions: Arc::new(HashMap::new()),
             line_positions: Arc::new(HashMap::new()),
@@ -121,6 +131,42 @@ impl Source {
         }
     }
 }
+/// A window over a card's subtree. IDs still address the original source.
+pub(crate) struct SlotRows {
+    pub source: std::rc::Rc<Source>,
+    pub start: usize,
+    pub end: usize,
+}
+impl SlotRows {
+    pub(crate) fn new(source: std::rc::Rc<Source>, line: Option<LineId>) -> Self {
+        let span = line
+            .and_then(|l| source.line_positions.get(&l).copied())
+            .map(|i| (i, source.ends[i]));
+        let (start, end) = span.unwrap_or((0, source.rows.len()));
+        Self { source, start, end }
+    }
+}
+impl TreeSource for SlotRows {
+    fn len(&self) -> usize {
+        self.end - self.start
+    }
+    fn row(&self, i: usize) -> Option<TreeRow> {
+        if i >= self.len() {
+            return None;
+        }
+        let mut row = self.source.row(self.start + i)?;
+        row.depth -= self.source.rows[self.start].depth;
+        Some(row)
+    }
+    fn parent(&self, i: usize) -> Option<usize> {
+        self.source.parent(self.start + i)?.checked_sub(self.start)
+    }
+    fn position(&self, id: &str) -> Option<usize> {
+        let i = self.source.position(id)?;
+        (self.start..self.end).contains(&i).then(|| i - self.start)
+    }
+}
+
 impl TreeSource for Source {
     fn len(&self) -> usize {
         self.rows.len()
@@ -365,7 +411,17 @@ impl Built {
                 card_lines.entry(card.source.line).or_insert(index);
             }
         }
+        let slots = crate::slots::build(
+            &builder.cards,
+            &builder.rows,
+            &card_lines,
+            analysis.script.as_deref(),
+            text,
+            builder.file,
+            lang,
+        );
         Self {
+            slots,
             card_lines,
             cards: builder.cards.into(),
             rows: builder.rows.into(),
