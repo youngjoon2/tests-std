@@ -1,6 +1,6 @@
 # hbstudio 기능 사양서
 
-main `20eff48`(`20eff4853b89b09e859867a6f6a6d360df6ab875`) 기준이다. 이 문서는 지금 트리에 구현된 기능을 기능마다 한 자리에 모은 지도다. 규범이 아니다. 규범은 [요구](requirements.md), [설계](../design/README.md), [화면 기준](ux.md), 계약 문서(`docs/interfaces/`)이고, 이 문서와 그것들이 다르면 규범이 맞다.
+기능 조사의 기준은 main `20eff48`이며, 화면과 설정은 ADR 0053 적용 뒤의 구현을 반영했다. 이 문서는 지금 트리에 구현된 기능을 기능마다 한 자리에 모은 지도다. 규범이 아니다. 규범은 [요구](requirements.md), [설계](../design/README.md), [화면 기준](ux.md), 계약 문서(`docs/interfaces/`)이고, 이 문서와 그것들이 다르면 규범이 맞다.
 
 ## 0. 읽는 법
 
@@ -786,7 +786,7 @@ DUT의 시뮬레이션 모델이 쌍둥이들을 잇는다.
 단계 카드: `step` 블록 하나 또는 step 밖의 줄 하나가 카드 하나다.
 
 - **입구.** 문서 탭의 「단계」 하위 보기.
-- **규칙과 한계.** 순서 있는 동작과 동작마다 창의 레인(시작 표식, 실제 구간, 길이 칩)을 그린다. 창 레인은 고른 카드의 레인 칸에만 있다. 풀리지 않은 명령의 카드는 원문 토큰으로 보인다. 소속이 바뀐 줄은 `reparented`이고 들여쓰기 변경은 「들여쓰기만 바뀜」으로 보인다. 카드 옮기기는 구조 편집기의 패치로 한다. 표 보기는 없다.
+- **규칙과 한계.** 순서 있는 동작과 동작마다 창의 레인(시작 표식, 실제 구간, 길이 칩)을 그린다. 왼쪽 슬롯 카드의 줄 번호와 종류별 수, 가운데 역할별 타임라인, 선택한 카드의 하위 행, 선택한 줄의 상세를 표시한다. 시간 창이 없는 카드는 순서로 표시한다. 상세에서 근거가 된 원문 줄을 연다. 풀리지 않은 명령의 카드는 원문 토큰으로 보인다. 소속이 바뀐 줄은 `reparented`이고 들여쓰기 변경은 「들여쓰기만 바뀜」으로 보인다. 카드 옮기기는 구조 편집기의 패치로 한다.
 - **검증.** ACC-3.11 자동 시험으로 확인.
 - **근거.** EDT-3, EDT-9. 설계 [6장](../design/06-script-format.md) 6.10절. [ux.md 5절](ux.md#5-단계-카드와-인자-폼). [`hbs_view_steps.md`](../interfaces/hbs_view_steps.md).
 - **크레이트.** [`hbs_view_steps`], [`hbs_workspace`], [`hbs_plan`], [`hbs_script`].
@@ -806,7 +806,7 @@ DUT의 시뮬레이션 모델이 쌍둥이들을 잇는다.
 다이어그램과 타임라인이 계획의 구조와 시간을 그린다.
 
 - **입구.** 문서 탭의 「다이어그램」 하위 보기.
-- **규칙과 한계.** 곧은 사슬과 접는 상자(`call`, `repeat`, `for each`). 타임라인에 동작 눈금, 대기 간격, 창 막대, always 띠, never 빗금, 자원 레인이 있다. 계획만 그리고 기록을 겹치지 않는다. 반복은 메모리에 펼치지 않는다. 계획 값은 측정이 아니다. 실행 중 회차는 그리지 않는다.
+- **규칙과 한계.** 곧은 사슬과 접는 상자(`call`, `repeat`, `for each`). 타임라인에 동작 눈금, 대기 간격, 창 막대, always 띠, never 빗금, 자원 레인이 있다. 계획만 그리고 기록을 겹치지 않는다. 반복은 메모리에 펼치지 않는다. 계획 값은 측정이 아니다. 실행 중 회차는 그리지 않는다. 사슬과 표지는 같은 가상 행에서 접기와 스크롤을 공유한다. 선택한 줄에서 기준과 길이를 확인한다. 조건 대기의 시간 한계는 점선이고, 지령부터 응답까지 길이를 모르는 구간은 빗금이다.
 - **검증.** 수용 항목 없음. 시험: `crates/hbs_view_diagram/tests/diagram/mod.rs`, `crates/hbs_view_diagram/tests/diagram/fx_lane.rs`.
 - **근거.** EDT-5. 설계 [6장](../design/06-script-format.md) 6.10절. [ux.md 6절](ux.md#6-다이어그램과-타임라인). [`hbs_view_diagram.md`](../interfaces/hbs_view_diagram.md).
 - **크레이트.** [`hbs_view_diagram`], [`hbs_plan`], [`hbs_workspace`].
@@ -823,10 +823,10 @@ DUT의 시뮬레이션 모델이 쌍둥이들을 잇는다.
 
 #### FS-EDT-10
 
-탐색 패널이 연 폴더의 파일과 테스트를 트리로 보이고 `tags`로 거른다.
+프로젝트 패널에서 선언된 테스트·명령·DUT 프로필 또는 폴더의 파일을 찾는다.
 
-- **입구.** 왼쪽 영역의 **탐색**(`hbstudio.panel.explorer`, 팔레트 `hbstudio.show.explorer`).
-- **규칙과 한계.** 한 번 누르면 고르고 두 번 누르면 연다. 테스트 파일 아래에 그 파일의 테스트가 보인다.
+- **입구.** **보기 → 프로젝트**, 상태 표시줄의 프로젝트 아이콘, 팔레트 `hbstudio.show.explorer`.
+- **규칙과 한계.** 기본 **테스트** 보기는 테스트 스크립트, 최상위 `group`과 그 파일, DUT 프로필을 나눈다. 프로필에는 현재 DUT 선택이 표시되고, 펼치면 역할과 시뮬레이션 모델 또는 해석 오류가 보인다. **폴더** 보기에서는 경로 트리와 기존 태그 필터로 벤치 파일과 기타 파일까지 찾는다.
 - **검증.** ACC-2.7 자동 시험으로 확인.
 - **근거.** EDT-7. [ux.md 2.1.3절](ux.md#213-탐색-2단계). [`hbs_view_explorer.md`](../interfaces/hbs_view_explorer.md). 설명서 [탐색 패널](../manual/README.md#탐색-패널).
 - **크레이트.** [`hbs_view_explorer`], [`hbs_workspace`].
@@ -865,8 +865,8 @@ DUT의 시뮬레이션 모델이 쌍둥이들을 잇는다.
 
 테스트 파일을 `.hbt`와 옛 CSV 형식의 두 보기로 토글하고, 가져오고, 변환하고, 내보낸다.
 
-- **입구.** `ctrl-alt-v`(「테스트 형식 전환」), 팔레트 `hbstudio.test.import`(「테스트 파일 가져오기」), `hbstudio.test.export`(「테스트 파일 내보내기」).
-- **규칙과 한계.** 편집, 저장, 검사, 실행은 `.hbt`다. 변환한 보기와 `.csv` 탭은 읽기 전용이다. 변환은 같은 뜻일 때만 하고, 옮길 수 없는 것은 줄마다 「변환할 수 없음(이유)」이며 그때는 그 방향의 결과를 보이지도 쓰지도 않는다. 옛 명령은 팩이 선언한 대응표(`csv-map.toml`)로만 풀리고 없으면 원문과 「풀리지 않음」이다. std 팩은 대기만 대응한다. 가져오기와 내보내기는 덮어쓰지 않는다.
+- **입구.** `ctrl-alt-v`(「테스트 형식 전환」), 팔레트 `hbstudio.test.import`(「테스트 파일 가져오기」), `hbstudio.test.export`(「테스트 파일 내보내기」). 문서의 나뉜 보기 단추, **보기 → CSV**, **파일 → 테스트 파일 가져오기…/내보내기…**에서도 연다.
+- **규칙과 한계.** 편집, 저장, 검사, 실행은 `.hbt`다. 변환한 보기와 `.csv` 탭은 읽기 전용이다. 변환은 같은 뜻일 때만 하고, 옮길 수 없는 것은 줄마다 「변환할 수 없음(이유)」이며 그때는 그 방향의 결과를 보이지도 쓰지도 않는다. 옛 명령은 팩이 선언한 대응표(`csv-map.toml`)로만 풀리고 없으면 원문과 「풀리지 않음」이다. std 팩은 대기만 대응한다. 가져오기와 내보내기는 덮어쓰지 않는다. 변환한 CSV 표의 고정 머리는 TC#, Sequence, Command, Params, WindowTime, Description이다. TC#/Sequence 변경에 따라 띠를 바꾸고 근거가 있을 때 `.hbt` 줄을 표시한다. 고른 행의 상세에 원래 레코드와 소스 줄이 나온다. 거부 표에는 사유와 원문이 남고 해당 줄로 이동할 수 있다.
 - **검증.** ACC-7.7 자동 시험으로 확인. 실물 화면(형식 띠, 경로 창, 긴 줄)은 소유자 확인 필요.
 - **근거.** UI-16, HBT-1. [ADR 0038](../adr/0038-csv-format-view-convert-import-export.md). [`scenario-csv.md`](../interfaces/scenario-csv.md), [scenario-and-export.md](scenario-and-export.md). 설명서 [CSV 형식으로 보기와 변환](../manual/README.md#csv-형식으로-보기와-변환).
 - **크레이트.** [`hbs_plan`], [`hbs_workspace`], [`hbs_view_source`], [`hbs_catalog`], [`hbstudio`].
@@ -993,8 +993,8 @@ DUT의 시뮬레이션 모델이 쌍둥이들을 잇는다.
 
 실행·디버그 패널과 실행 설정 화면이 무엇을, 어떤 프로필과 이미지로, 어디서, 어떤 속도와 디버그로 돌릴지 고른다.
 
-- **입구.** 아래 영역의 **실행·디버그**(`hbstudio.panel.run`). `f4`(시작), `shift-f5`(정지), `ctrl-shift-f5`(마지막 실행 다시). 실행 설정 화면(`hbstudio.dialog.run_settings`).
-- **규칙과 한계.** 범위는 파일 / 테스트 하나 / 태그 / 커서 위치의 테스트이고, 테스트 파일 여럿, DUT 프로필 여럿(시뮬레이션), 이미지 바꿔치기, 실제 속도, 디버그 실행, 실패 시 멈춤을 고른다. 저장하지 않은 편집이 있으면 [저장하고 실행]이다. 디버그 실행은 테스트 파일 하나와 프로필 하나다. 실행 설정 화면에는 [마지막 실행 다시]가 없다. 시작을 요청하고 답을 기다리는 실행은 멈출 수 없다(「정지 · 쓸 수 없음(시작 중)」). OS 알림은 없다.
+- **입구.** 아래 영역의 **실행·디버그**(`hbstudio.panel.run`). `f4`(시작), `shift-f5`(정지), `ctrl-shift-f5`(마지막 실행 다시). 실행 설정 화면(`hbstudio.dialog.run_settings`). **실행** 메뉴에서 일반·시뮬레이션·벤치 시작을 고르면 같은 실행 설정을 연다. 대상을 지정한 메뉴는 해당 대상을 미리 선택한다.
+- **규칙과 한계.** 범위는 파일 / 테스트 하나 / 태그 / 커서 위치의 테스트이고, 테스트 파일 여럿, DUT 프로필 여럿(시뮬레이션), 이미지 바꿔치기, 실제 속도, 디버그 실행, 실패 시 멈춤을 고른다. 저장하지 않은 편집이 있으면 [저장하고 실행]이다. 디버그 실행은 테스트 파일 하나와 프로필 하나다. 실행 설정 화면에는 [마지막 실행 다시]가 없다. 시작을 요청하고 답을 기다리는 실행은 멈출 수 없다(「정지 · 쓸 수 없음(시작 중)」). OS 알림은 없다. 파일·프로필·옵션의 선택은 체크로 표시하고 대상은 나뉜 고르기로 표시한다. 실행·디버그 패널은 받은 위치와 검사 값을 구역으로 나누고 중단점 목록을 함께 보인다.
 - **검증.** ACC-3.10 자동 시험으로 확인.
 - **근거.** EXE-8. 설계 [7장](../design/07-engine.md), [10장](../design/10-ui.md). [ux.md 7절](ux.md#7-실행디버그와-키). [`hbs_view_run.md`](../interfaces/hbs_view_run.md), [`hbs_runs.md`](../interfaces/hbs_runs.md). 설명서 [실행하기](../manual/README.md#실행하기).
 - **크레이트.** [`hbs_view_run`], [`hbs_runs`], [`hbs_station`], [`hbs_engine_client`], [`hbstudio`].
@@ -1141,7 +1141,7 @@ DUT의 시뮬레이션 모델이 쌍둥이들을 잇는다.
 
 대화 패널에서 에이전트와 대화하고 턴을 멈춘다.
 
-- **입구.** 보조 영역의 **대화**(`hbstudio.panel.conversation`). 팔레트 `hbstudio.conversation.attach`, `hbstudio.conversation.close`.
+- **입구.** **보기 → 대화**, 기본 오른쪽 영역의 **대화**(`hbstudio.panel.conversation`). 팔레트 `hbstudio.conversation.attach`, `hbstudio.conversation.close`.
 - **규칙과 한계.** 새 대화에서 에이전트를 고르고 대화 중에는 고정이다. 입력란은 `enter` 보내기, `shift-enter` 줄바꿈이고 한글 조합 중 `enter`는 확정만 한다. 정지는 취소를 한 번 보내고 「취소 요청됨」과 「취소됨」을 구분한다. 권한 카드의 「항상」은 이유와 함께 꺼 둔다. 대화의 목록, 보관, 이어 하기는 없다. 다음 요청은 앞 턴의 사본 위에서 일한다.
 - **검증.** ACC-6.1 자동 시험으로 확인. 실제 에이전트 왕복은 소유자 확인 필요.
 - **근거.** AST-3. 설계 [9장](../design/09-ai.md). [ux.md 8절](ux.md#8-ai-대화와-검토). [`hbs_view_conversation.md`](../interfaces/hbs_view_conversation.md). 설명서 [AI와 대화하기](../manual/README.md#ai와-대화하기).
@@ -1265,8 +1265,8 @@ AI가 시작하는 실행은 사람이 수락했거나 쓴 내용의 파일로�
 
 주 창은 제목 표시줄, 영역 다섯(왼쪽, 가운데, 오른쪽, 아래, 보조), 상태 표시줄이다. 배치를 저장하고 되살린다.
 
-- **입구.** 상태 표시줄의 영역 단추, `ctrl-alt-right`, `ctrl-alt-left`(영역 사이 포커스).
-- **규칙과 한계.** 패널은 영역 안의 탭이다(3.4절). 되살리지 못하면 기본 배치로 그리고 「배치 복원 오류: {원인} · 기본 배치」를 보인다. 창이 배치에 비해 너무 작으면 「창이 너무 작음」이다. 앞 판이 저장한 배치에서 대화나 검토를 옛 자리에 두었으면 그 자리에서 열고 말없이 옮기지 않는다. 표 보기, pane 분할, 키맵 편집기는 없다. 폴더를 열지 않은 채 닫으면 선택을 기억하지 않는다.
+- **입구.** **보기** 메뉴의 영역 열고 닫기와 패널 이름, 상태 표시줄의 패널 아이콘, `ctrl-alt-right`·`ctrl-alt-left`(영역 사이 포커스).
+- **규칙과 한계.** 가운데에는 문서·고정 화면의 탭을 두고, 다른 영역은 선택한 패널의 머리와 닫기를 표시한다(3.4절). 아이콘을 다시 누르면 해당 영역이 접힌다. 대화의 기본 자리는 오른쪽이고 보조는 기본으로 닫혀 있다. 되살리지 못하면 기본 배치로 그리고 「배치 복원 오류: {원인} · 기본 배치」를 보인다. 창이 배치에 비해 너무 작으면 「창이 너무 작음」이다. 앞 판이 저장한 배치에서 대화나 검토를 옛 자리에 두었으면 그 자리에서 열고 말없이 옮기지 않는다. 사용자 지정 pane 분할과 키맵 편집기는 없다. 폴더를 열지 않은 채 닫으면 선택을 기억하지 않는다.
 - **검증.** ACC-2.7 자동 시험으로 확인.
 - **근거.** UI-1, UI-7. [ux.md 1절](ux.md#1-화면-배치). [`hbs_shell.md`](../interfaces/hbs_shell.md), [`hbstudio.md`](../interfaces/hbstudio.md). 설명서 [화면 둘러보기](../manual/README.md#화면-둘러보기).
 - **크레이트.** [`hbs_shell`], [`hbstudio`], [`hbs_workspace`].
@@ -1275,18 +1275,18 @@ AI가 시작하는 실행은 사람이 수락했거나 쓴 내용의 파일로�
 
 제목 표시줄과 앱 메뉴, 창 닫기의 확인.
 
-- **입구.** 제목 표시줄의 메뉴와 `ctrl-alt-m`, 「창: 닫기」(`hbstudio.window.close`).
-- **규칙과 한계.** 창의 닫기 단추, 메뉴의 「종료」, 「창: 닫기」가 같은 차례를 밟는다: 벤치가 연결되어 있으면 [안전 상태로 만들고 닫기]를 묻고, 저장 안 된 탭이 있으면 [모두 저장] / [저장 안 함] / [취소]를 묻는다. 확인 창의 첫 포커스는 취소다. 닫을 때 열린 AI 대화를 닫고 화면 상태를 저장한다.
-- **검증.** ACC-4.1 자동 시험으로 확인(닫기 확인).
+- **입구.** hb 표식 옆의 **파일 · 편집 · 보기 · 실행 · 디버그 · 벤치 · 도움말**, `ctrl-alt-m`(메뉴 열고 닫기), 「창: 닫기」(`hbstudio.window.close`).
+- **규칙과 한계.** 창의 닫기 단추, 메뉴의 「종료」, 「창: 닫기」가 같은 차례를 밟는다: 벤치가 연결되어 있으면 [안전 상태로 만들고 닫기]를 묻고, 저장 안 된 탭이 있으면 [모두 저장] / [저장 안 함] / [취소]를 묻는다. 확인 창의 첫 포커스는 취소다. 닫을 때 열린 AI 대화를 닫고 화면 상태를 저장한다. 각 항목은 실제 명령의 단축키와 쓸 수 없는 이유를 표시한다. 최근 폴더와 기록 내보내기에는 하위 메뉴가 있다. 도움말의 키 목록은 등록된 단축키를, 정보 창은 앱 정보를 표시한다.
+- **검증.** ACC-4.1 자동 시험으로 확인(닫기 확인). 메뉴 그룹·명령 연결과 단축키는 `crates/hbstudio/tests/fixture/mod.rs`와 `crates/hbs_ui/src/menu.rs`의 시험에서 확인한다.
 - **근거.** UI-3. [`hbs_shell.md`](../interfaces/hbs_shell.md). 설명서 [제목 표시줄과 메뉴](../manual/README.md#제목-표시줄과-메뉴).
 - **크레이트.** [`hbs_shell`], [`hbstudio`].
 
 #### FS-UI-3
 
-상태 표시줄: 안전 상태로, 영역 단추, 활성 문서의 저장 상태, 설정, 메시지, 벤치 상태, DUT·벤치·대상.
+상태 표시줄에 안전 상태로, 패널 아이콘, 오류·경고 수, 활성 문서의 저장 상태·줄과 열, 설정·메시지, 벤치 상태, DUT·벤치·대상을 표시한다.
 
 - **입구.** 상태 표시줄의 항목(`hbstudio.status.document`, `hbstudio.status.settings`, `hbstudio.status.message`)과 단추.
-- **규칙과 한계.** 활성 문서 항목은 글자를 치면 「저장 안 됨」, 저장하는 동안 「저장 중」, 저장이 끝나면 비고, 실패한 저장은 「저장 안 됨」과 원인으로 남는다. 문서 탭이 활성이 아니면 비어 있다. 「안전 상태로」는 보일 때 첫 자리다(FS-ENG-7).
+- **규칙과 한계.** 활성 문서 항목은 글자를 치면 「저장 안 됨」, 저장하는 동안 「저장 중」, 저장이 끝나면 비고, 실패한 저장은 「저장 안 됨」과 원인으로 남는다. 문서 탭이 활성이 아니면 비어 있다. 「안전 상태로」는 보일 때 첫 자리다(FS-ENG-7). 진단과 문서 위치는 값이 있을 때만 표시한다. 좁은 창에서 줄을 가로로 움직여도 안전 단추는 제자리에 남는다.
 - **검증.** ACC-2.12 자동 시험으로 확인(아이콘이 실제로 그려지는 것은 ACC-2.9 소유자 확인 필요).
 - **근거.** UI-13, UI-2, DUT-6. [ADR 0025](../adr/0025-stage-1-screen-decisions.md). [`hbstudio.md`](../interfaces/hbstudio.md). 설명서 [상태 표시줄](../manual/README.md#상태-표시줄).
 - **크레이트.** [`hbstudio`], [`hbs_shell`], [`hbs_workspace`].
@@ -1303,7 +1303,7 @@ AI가 시작하는 실행은 사람이 수락했거나 쓴 내용의 파일로�
 
 #### FS-UI-5
 
-환영 탭: 「시뮬레이션 벤치에서 예제 열기」, 「내 벤치 설정」, 「폴더 열기」, 「새 프로젝트」, 최근 폴더.
+환영 탭은 제품 이름과 설명, 「시작」의 예제 열기·새 프로젝트·내 벤치 설정·폴더 열기, 최근 폴더의 이름과 경로를 표시한다.
 
 - **입구.** 가운데 영역의 **환영**(`hbstudio.panel.welcome`). 닫을 수 없다.
 - **규칙과 한계.** 예제는 고른 폴더 아래 새 폴더에 제품의 예제 바이트(`templates/welcome/`)를 쓰고 연다. 있는 폴더에는 쓰지 않는다. 예제는 장비도 벤치 파일도 없이 돌고 끝까지 시뮬레이션으로 표시된다. 지금 쓸 수 없으면 예제, 벤치 설정, 새 프로젝트 단추가 이유와 함께 꺼진다.
@@ -1326,7 +1326,7 @@ AI가 시작하는 실행은 사람이 수락했거나 쓴 내용의 파일로�
 설정 창은 앱과 에이전트 경로와 AI 조작의 승인만 다룬다.
 
 - **입구.** `ctrl-,`, 팔레트 `shell.settings.open`, 설정 파일을 문서로 열기(`hbstudio.settings.open_file`).
-- **규칙과 한계.** 설정은 3.3절의 열 개뿐이다. 장비, 팩, DUT는 설정이 아니라 프로젝트 문서다. 바꾸면 바로 반영되고 바로 저장된다. 깨진 파일, 잘못된 값, 모르는 키는 원문과 이유를 보이고 고치기 전에는 파일을 덮어쓰지 않는다. 모르는 뿌리 키는 지우지 않고 「이 버전이 모르는 설정」으로 보인다. 설정 창은 둘째 창이다.
+- **규칙과 한계.** 설정은 3.3절의 열한 개다. 모양 범주의 테마와 단추 입체감은 나뉜 고르기다. 장비, 팩, DUT는 설정이 아니라 프로젝트 문서다. 바꾸면 바로 반영되고 바로 저장된다. 깨진 파일, 잘못된 값, 모르는 키는 원문과 이유를 보이고 고치기 전에는 파일을 덮어쓰지 않는다. 모르는 뿌리 키는 지우지 않고 「이 버전이 모르는 설정」으로 보인다. 설정 창은 둘째 창이다.
 - **검증.** 수용 항목 없음. 시험: `crates/hbs_view_settings/tests/settings/mod.rs`, `crates/hbs_workspace/tests/settings/`.
 - **근거.** UI-8. [quality-rules.md](../architecture/quality-rules.md) 2장. [ux.md 11절](ux.md#11-설정-화면). [`hbs_view_settings.md`](../interfaces/hbs_view_settings.md). 설명서 [설정 창](../manual/README.md#설정-창).
 - **크레이트.** [`hbs_view_settings`], [`hbs_workspace`], [`hbstudio`].
@@ -1353,9 +1353,9 @@ AI가 시작하는 실행은 사람이 수락했거나 쓴 내용의 파일로�
 
 #### FS-UI-10
 
-모양, 배치, 키, 상호작용은 Zed를 따르고, 앱이 그리는 상자의 모서리는 토글의 스위치 말고 각지다.
+앱은 제목 표시줄, 패널, 편집기, 떠 있는 면에 공용 테마와 키트를 쓴다. UI 글꼴은 IBM Plex Sans KR, 코드와 고정폭 내용은 D2Coding이다. 창과 컨트롤은 각진 모서리를 쓰며 토글 스위치의 바탕과 손잡이는 둥글다.
 
-- **입구.** 모든 화면. 개발 전용 견본 창 `crates/hbs_ui/examples/gallery/`.
+- **입구.** 모든 화면. 개발 전용 견본 창 `crates/hbs_ui/examples/gallery/`. 개발용 조립 장면 창은 `crates/hbstudio/examples/uix/`에 있다.
 - **규칙과 한계.** 기계 검사(테마 토큰, 라벨의 아이콘과 글자, 키)와 gpui 단계마다의 소유자 화면 확인표로 확인한다. 모서리는 [ADR 0046](../adr/0046-square-corners.md)이 정한다. 예외는 토글의 스위치(바탕과 손잡이)이고 모서리가 조금 둥글다: 바탕 0.25 rem, 손잡이 0.125 rem이고 UI 글꼴 크기를 따른다([ADR 0050](../adr/0050-rounded-toggle-switch.md)). 두 반경은 키트에서 스위치를 그리는 한 자리(`hbs_ui`의 `toggle.rs`)의 비공개 상수이고, 토글과 트리 행의 스위치가 그것을 쓴다. 창의 바깥 모서리도 각지다(main `076b1d2`, [ADR 0049](../adr/0049-square-window-corners.md)): 그 모서리는 Windows 11의 창 관리자(DWM)가 그리므로, 앱이 여는 모든 창(주 창, 설정 창)이 창을 여는 한 곳 `app_window::open`(`hbstudio`)에서 DWM 속성 "둥글게 하지 않음"을 받는다. 바꾸는 것은 모서리뿐이고, 그 호출이 거절되거나 속성을 모르는 OS(Windows 10)에서도 창은 그대로 열린다.
 - **검증.** 소유자 확인표: ACC-2.9, ACC-3.14, ACC-4.5, ACC-5.6, ACC-6.6 소유자 확인 필요. 모서리는 수용 항목 없음. 시험: `crates/hbs_ui/tests/corners/mod.rs`, `crates/hbstudio/tests/ui_corner/`. 토글 스위치의 반경은 `crates/hbs_ui/tests/toggle/mod.rs`(네 상태, UI 글꼴 셋)와 `crates/hbs_ui/tests/tree/switches.rs`가 보고, 실물의 모양은 소유자 확인 필요. 창의 바깥 모서리도 수용 항목 없음. 시험: `crates/hbstudio/tests/win_corner/mod.rs`(창을 여는 자리가 하나), `crates/hbstudio/src/app_window.rs`의 단위 시험(준 속성과 값). 창 없는 시험에는 Win32 창이 없어 실물 창의 모서리는 소유자 확인 필요(J16, [이어받기 안내](../process/handover.md#31-소유자-확인화면-실제-프로그램) 3.1절).
 - **근거.** UI-1, UI-11, UI-12, D5. [ux.md 2절](ux.md#2-화면과-zed-본보기), [9절](ux.md#9-스타일-기준), [12절](ux.md#12-기계-검사와-소유자-확인). [zed-reference.md](zed-reference.md). [`hbstudio.md`](../interfaces/hbstudio.md#창의-바깥-모서리-꾸러미-win-corner-adr-0049)의 「창의 바깥 모서리」.
@@ -1474,7 +1474,7 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 
 ### 3.3 설정
 
-[quality-rules.md 2장](../architecture/quality-rules.md#2-설정-st)의 표 전부다. 설정 파일의 키는 `crates/hbs_workspace/src/settings.rs`의 `SETTING_KEYS`(열 개)와 견줬다. 기본값은 같은 파일의 `UI_FONT_DEFAULT`(16), `CONTENT_FONT_DEFAULT`(15), `THEME_MODE_DEFAULT`(`system`)와 표의 "비었을 때" 칸에서 왔다.
+[quality-rules.md 2장](../architecture/quality-rules.md#2-설정-st)의 설정 중 현재 파일에 쓸 수 있는 키는 열한 개다. 번호 1은 폐기된 자리다. 기본값은 `hbs_workspace`의 설정 모델과 ADR 0053에 따른다.
 
 | # | 파일의 키 | 뜻 | 값 | 비었을 때(기본) | 적용 |
 |---|---|---|---|---|---|
@@ -1483,12 +1483,13 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | 3 | `codex_node_path` | Codex의 `node.exe` 경로 | 파일 경로 | 3·4·9 가운데 하나라도 비었거나 없으면 Codex는 「쓸 수 없음(이유)」 | 2와 같다 |
 | 4 | `codex_entry_path` | Codex의 진입 파일(`.js`) 경로 | 파일 경로 | 3과 같다 | 2와 같다 |
 | 5 | `copilot_path` | Copilot의 실행 파일 경로 | 파일 경로 | 2와 같다 | 2와 같다 |
-| 6 | `theme_mode` | 테마 모드 | `system` / `light` / `dark` | `system` | 즉시 |
-| 7 | `ui_font_size` | UI 글꼴 크기 | 정수 px(12~24) | 16 | 즉시 |
+| 6 | `theme_mode` | 테마 모드 | `system` / `light` / `dark` | `dark`(One Dark) | 즉시 |
+| 7 | `ui_font_size` | UI 글꼴 크기 | 정수 px(12~24) | 14 | 즉시 |
 | 8 | `content_font_size` | 내용 글꼴 크기 | 정수 px(12~24) | 15 | 즉시 |
 | 9 | `codex_cli_path` | Codex의 CLI 실행 파일 경로 | 파일 경로(네이티브 exe) | 3과 같다 | 2와 같다 |
 | 10 | `language` | 화면 언어 | `en` / `ko` | `en` | 즉시 |
 | 11 | `agent_operations_without_approval` | AI 조작을 승인 없이 진행 | `true` / `false`(TOML 참·거짓) | `false`. 잘못된 값과 읽지 못한 파일도 꺼짐 | 즉시(다음 조작부터). 바꿈은 사람만 |
+| 12 | `button_depth` | 단추 입체감 | `flat` / `bevel` / `soft_shadow` / `gradient` | `soft_shadow` | 즉시 |
 
 - 규범: [quality-rules.md 2장](../architecture/quality-rules.md#2-설정-st)(ST-1~ST-8), [ux.md 11절](ux.md#11-설정-화면), [`hbs_workspace.md`](../interfaces/hbs_workspace.md) 27.7절.
 - 글꼴 범위 12~24는 `crates/hbs_workspace/src/settings.rs`의 `FONT_PX_MIN`, `FONT_PX_MAX`다(키트의 `FontSize::MIN`, `FontSize::MAX`와 같은 값).
@@ -1501,25 +1502,25 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | 자리 | 화면 | 한 줄 | 크레이트 | 기능 |
 |---|---|---|---|---|
 | 위 | 제목 표시줄과 앱 메뉴 | 창 제목, 메뉴, 창 닫기 | [`hbs_shell`], [`hbstudio`] | FS-UI-2 |
-| 아래 끝 | 상태 표시줄 | 안전 상태로, 영역 단추, 문서·설정·메시지 항목, 벤치 상태, DUT·벤치·대상 | [`hbstudio`], [`hbs_shell`] | FS-UI-3, FS-DUT-4, FS-ENG-7 |
-| 왼쪽 | **탐색** | 폴더의 파일과 테스트, 태그 거르기 | [`hbs_view_explorer`] | FS-EDT-10 |
+| 아래 끝 | 상태 표시줄 | 안전 상태로, 패널 아이콘, 진단·줄·열, 문서·설정·메시지 항목, 벤치 상태, DUT·벤치·대상 | [`hbstudio`], [`hbs_shell`] | FS-UI-3, FS-DUT-4, FS-ENG-7 |
+| 왼쪽 | **프로젝트** | 테스트·명령·DUT 프로필, 폴더 트리와 태그 거르기 | [`hbs_view_explorer`] | FS-EDT-10 |
 | 왼쪽 | **개요** | 활성 문서의 짜임 | [`hbs_view_source`] | FS-EDT-4 |
 | 왼쪽 | **벤치** | 벤치 연결, 장비 트리, 통전 기록부, 벤치 단추 | [`hbs_view_bench`] | FS-DUT-10, FS-DUT-9, FS-ENG-5, FS-ENG-8, FS-ENG-11, FS-TYP-7 |
-| 가운데 | **환영** | 시작 단추 넷과 최근 폴더 | [`hbs_view_welcome`] | FS-UI-5 |
-| 가운데 | **검토** | AI 제안의 step 단위 검토 | [`hbs_view_review`] | FS-AST-5, FS-AST-6 |
-| 가운데 | **팩 관리자** | 팩 목록, 설치, 허용 | [`hbs_view_packs`] | FS-PCK-4, FS-PCK-3, FS-TYP-9 |
+| 가운데 | **환영** | 시작 작업 네 행과 최근 폴더의 이름·경로 | [`hbs_view_welcome`] | FS-UI-5 |
+| 가운데 | **검토** | AI 제안의 step 단위 검토, 원본과 제안 줄·분석 상태 | [`hbs_view_review`] | FS-AST-5, FS-AST-6 |
+| 가운데 | **팩 관리자** | 왼쪽 팩 목록, 오른쪽 상세, 설치와 허용 | [`hbs_view_packs`] | FS-PCK-4, FS-PCK-3, FS-TYP-9 |
 | 가운데 | 문서 탭: 원문 | `.hbt`와 TOML 원문 편집기 | [`hbs_view_source`], [`hbs_ui`] | FS-EDT-1, FS-EDT-2, FS-EDT-3, FS-DEB-1 |
-| 가운데 | 문서 탭: 단계 | 단계 카드와 창 레인 | [`hbs_view_steps`] | FS-EDT-6, FS-EDT-9 |
-| 가운데 | 문서 탭: 다이어그램 | 곧은 사슬과 타임라인 | [`hbs_view_diagram`] | FS-EDT-8, FS-EDT-9 |
-| 가운데 | 문서 탭: CSV 형식 보기 | 읽기 전용 변환 보기 | [`hbs_view_source`] | FS-EDT-14 |
+| 가운데 | 문서 탭: 단계 | 슬롯 카드·역할별 계획 축·하위 행·원문 상세 | [`hbs_view_steps`] | FS-EDT-6, FS-EDT-9 |
+| 가운데 | 문서 탭: 다이어그램 | 사슬과 시간 표지의 같은 행, 선택한 줄의 기준과 길이 | [`hbs_view_diagram`] | FS-EDT-8, FS-EDT-9 |
+| 가운데 | 문서 탭: CSV 형식 보기 | 읽기 전용 여섯 열·소스 줄 또는 거부 표, 선택한 행 상세 | [`hbs_view_source`] | FS-EDT-14 |
 | 가운데 | 문서 탭: 벤치 파일 설정 항목 | 벤치 쪽 | [`hbs_view_bench`] | FS-DUT-8 |
 | 가운데 | 문서 탭: DUT 프로필 설정 항목 | DUT 프로필 쪽 | [`hbs_view_dut`] | FS-DUT-7 |
-| 오른쪽 | **명령** | 인자 폼과 명령 도움말 | [`hbs_view_command`] | FS-EDT-7 |
-| 아래 | **문제** | 열린 문서와 프로젝트의 진단 | [`hbs_view_problems`] | FS-CHK-5 |
+| 오른쪽 | **명령** | 분석 때의 원문, 도움말, 선언한 매개변수와 인자 폼 | [`hbs_view_command`] | FS-EDT-7 |
+| 아래 | **문제** | 열린 문서·프로젝트 선택, 검사와 최신 여부 | [`hbs_view_problems`] | FS-CHK-5 |
 | 아래 | **실행·디버그** | 실행 툴바, 디버그 툴바, 중단점 목록, 사람의 물음, 멈춤 들여다보기, 재생 | [`hbs_view_run`] | FS-EXE-6, FS-EXE-7, FS-DEB-1~FS-DEB-6, FS-HBT-9 |
 | 아래 | **결과** | 실행 이력, 판정과 증거, 기록 걷기, 삭제, 내보내기 | [`hbs_view_results`] | FS-EXE-8, FS-EXE-4, FS-EXE-5, FS-DEB-7, FS-AST-13 |
-| 아래 | **모니터** | 관측 목록과 수동 조작 | [`hbs_view_monitor`] | FS-EXE-9 |
-| 보조 | **대화** | AI 대화, 첨부, 권한 카드, 조작 카드 | [`hbs_view_conversation`] | FS-AST-3, FS-AST-4, FS-AST-10, FS-AST-12 |
+| 아래 | **모니터** | 관측 목록, 선택값의 검증 수준과 보관 제한, 수동 조작 | [`hbs_view_monitor`] | FS-EXE-9 |
+| 오른쪽(저장된 보조 배치 복원 가능) | **대화** | AI 대화, 첨부, 권한 카드, 조작 카드 | [`hbs_view_conversation`] | FS-AST-3, FS-AST-4, FS-AST-10, FS-AST-12 |
 | 겹침 층 | 명령 팔레트 | 명령 검색과 실행 | [`hbs_shell`] | FS-EDT-12 |
 | 겹침 층 | 파일 찾기 | 파일 열기 | [`hbs_shell`] | FS-EDT-11 |
 | 겹침 층 | 실행 설정 화면 | 무엇을 어디서 돌릴지와 실행 전 확인 | [`hbs_view_run`] | FS-EXE-6, FS-AST-7, FS-SIM-4, FS-DUT-5 |
@@ -1529,7 +1530,7 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | 겹침 층 | 새 프로젝트 마법사 | 장비 없는 프로젝트 짓기 | [`hbs_view_dut`] | FS-UI-6 |
 | 겹침 층 | 구조 편집 대화 상자 | 명령을 치지 않고 쓰기 | [`hbs_view_command`] | FS-EDT-13 |
 | 겹침 층 | 확인 창 | 닫기, 삭제, 저장 안 됨 같은 물음 | [`hbs_shell`] | FS-UI-2, FS-EXE-5 |
-| 둘째 창 | 설정 창 | 설정 열 개 | [`hbs_view_settings`] | FS-UI-7, FS-UI-8 |
+| 둘째 창 | 설정 창 | 설정 열한 개 | [`hbs_view_settings`] | FS-UI-7, FS-UI-8 |
 
 ### 3.5 상태 낱말
 
@@ -1547,7 +1548,7 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 - **언어.** 조건문, 산술, 글자 합성, 자료 표, 순서 있는 사건 기대 `then`, `for each`의 값 묶음(HBT-14).
 - **안전 부가 기능.** 자동 한계 감시, 어댑터 시계로 하는 판정 산술, 레일 사이 위험의 모델(ENG-14).
 - **생태계.** 마켓, 서명, 내려받기, 자동 갱신, SDK와 뼈대 생성 명령, 플러그인이 내는 패널(PCK-12).
-- **화면.** 표 보기, pane 분할, 키맵 편집기(EDT-11).
+- **화면.** 단계의 범용 표 편집기, 사용자 지정 pane 분할, 키맵 편집기(EDT-11).
 - **그 밖.** 옛 CSV 형식을 편집·저장·실행의 형식으로 쓰는 것. JUnit과 CSV를 넘는 보고서(EXE-11). Windows 밖의 플랫폼(QLT-11).
 - **제품이 하지 않는 것.** 범용 코드 에디터, 팩의 샌드박스, 한계 밖 값을 깎아 보내기, 낮은 능력으로 낮춰 돌기, 풀리지 않은 줄 건너뛰기, 장비 링크나 무장 토큰에 닿는 도구, tokio와 Zed의 GPL 크레이트.
 

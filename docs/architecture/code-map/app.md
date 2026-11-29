@@ -500,6 +500,8 @@ flowchart TD
 
 ### 키트의 부품
 
+`surface.rs`가 네 종류의 단추와 네 가지 입체감, 떠 있는 면, 구역과 이름·값 행을 그린다. `appearance.rs`의 창별 모양이 바뀌면 같은 부품을 쓰는 메뉴·단추·설정 창이 다시 그려진다. `metrics.rs`는 제목·본문·보조 글과 트리 행의 높이를 정한다.
+
 쓰는 곳의 뷰 크레이트는 `hbs_view_` 접두어를 뺀 이름(source, steps)으로 쓴다. 쓰는 곳은 `crates/hbs_shell/src`, `crates/hbs_view_*/src`, `crates/hbstudio/src`의 제품 코드다(크레이트 안 시험만 쓰는 것은 따로 적는다).
 
 | 부품 | 파일 | 하는 일(한 줄) | 쓰는 곳 |
@@ -544,10 +546,10 @@ flowchart TD
 ### 테마, 치수, 아이콘, 글꼴, 화면 문구
 
 - **테마**(`theme.rs`). `ThemeMode`(`System`, `Light`, `Dark`)를 `Theme::resolve`가 창의 `WindowAppearance`와 함께 `Theme`로 푼다(`Theme::name`은 `One Light`, `One Dark`). 색은 `tokens!` 매크로의 한 표(토큰, 이름, Dark 값, Light 값)에만 있고 `Theme::color`가 `Token`의 색을 준다. `Token::ALL`은 111개다. 원본에 값이 없거나 null인 토큰은 `OptionalToken`이고 `Theme::optional_color`가 `None`을 준다. 다른 색으로 대신하지 않는다. 값은 [`ux.md` 9절](../../spec/ux.md#9-스타일-기준)의 표와 같아야 하고 `theme.rs`의 시험이 그 표와 참고서 2.2의 표를 읽어 대조한다. 어느 요소에 어느 토큰을 쓰는지는 [계약](../../interfaces/hbs_ui.md#토큰-목록과-요소-대응)에 있다.
-- **치수**(`metrics.rs`). `FontSize`는 12~24의 정수만 받는다(`FontSize::new`는 그 밖을 `FontSizeError`로 거부하고 깎지 않는다). 상수 `FontSize::MIN` = 12, `FontSize::MAX` = 24, `FontSize::UI_DEFAULT` = 16, `FontSize::CONTENT_DEFAULT` = 15. `UiMetrics`는 두 `FontSize`에서만 치수를 짓는다: 1rem = UI 글꼴 px(`UiMetrics::rem_pixels`), 단추·탭·행 높이 2rem, 아이콘 1rem, 간격 0.25rem, 여백 0.5rem, 분할 표적과 한 걸음 0.5rem, 탭 폭 10rem, 메뉴 폭 16rem, 툴팁 최대 24rem, 선은 1 DIP 고정(`UiMetrics::line`). 반경은 없다. 부품 하나만의 치수는 그 파일 머리의 사적 상수다(`combobox.rs`의 `ROW_REM`, `scrollbar.rs`의 `THICKNESS_REM`, `modal.rs`의 `MODAL_WIDTH_REM` 같은 것). 표는 [계약 「치수와 글자」](../../interfaces/hbs_ui.md#치수와-글자).
+- **치수**(`metrics.rs`). `FontSize`는 12~24의 정수만 받는다(`FontSize::new`는 그 밖을 `FontSizeError`로 거부하고 깎지 않는다). 상수 `FontSize::MIN` = 12, `FontSize::MAX` = 24, `FontSize::UI_DEFAULT` = 14, `FontSize::CONTENT_DEFAULT` = 15. `UiMetrics`는 두 `FontSize`에서만 치수를 짓는다: 1rem = UI 글꼴 px(`UiMetrics::rem_pixels`), 단추·탭·행 높이 2rem, 아이콘 1rem, 간격 0.25rem, 여백 0.5rem, 분할 표적과 한 걸음 0.5rem, 탭 폭 10rem, 메뉴 폭 16rem, 툴팁 최대 24rem, 선은 1 DIP 고정(`UiMetrics::line`). 반경은 없다. 부품 하나만의 치수는 그 파일 머리의 사적 상수다(`combobox.rs`의 `ROW_REM`, `scrollbar.rs`의 `THICKNESS_REM`, `modal.rs`의 `MODAL_WIDTH_REM` 같은 것). 표는 [계약 「치수와 글자」](../../interfaces/hbs_ui.md#치수와-글자).
 - **창마다의 모양**(`appearance.rs`). `UiAppearance`는 창마다 하나인 entity다. 언어, 모드, `UiMetrics`, OS 밝기를 갖고 OS 밝기의 바뀜은 `observe_window_appearance`로 받는다(타이머 없음). `UiAppearance::set_mode`, `UiAppearance::set_language`, `UiAppearance::set_fonts`가 알리고 창을 다시 그린다. 열린 툴팁과 상태 있는 부품도 이 entity를 관찰한다. 그리는 쪽은 render에서 `UiAppearance::snapshot`으로 `UiStyle`(`language`, `theme`, `metrics`의 Copy 값) 하나를 읽는다. 앱에서는 `hbstudio`가 주 창(`WindowParts::appearance`, `crates/hbstudio/src/assembly_register.rs`)과 설정 창(`Assembly::open_settings_window`, `crates/hbstudio/src/assembly_window.rs`)에 `UiAppearance::new`로 하나씩 만들고, 설정이 바뀌면 `Assembly::settings_event`가 둘 다에 세 setter를 부른다.
 - **아이콘**(`icons.rs`, `assets/lucide/`). `Icon`의 변형 하나가 `assets/lucide/`의 SVG 파일 하나다. `Icon::file_name`이 파일 이름을, `Icon::bytes`가 `include_bytes!`로 실은 원본 바이트를 주고, `Icon::draw`가 바이트를 고치지 않고 `Theme::color`와 `UiMetrics::icon_size`로 그린다. 아이콘을 더할 때 코드가 요구하는 것: SVG를 Lucide 0.577.0에서 바이트 그대로 `assets/lucide/`에 두고, `Icon`에 변형을, `Icon::ALL`(길이가 `[Self; 20]`로 타입에 박혔다)과 `Icon::file_name`, `Icon::bytes`의 match에 줄을 더한다(match가 빠짐없어야 컴파일된다). 시험 `all_lucide_bytes_match_the_pinned_upstream_release`에 바이트 길이와 FNV-1a 지문을 손으로 적는다(그 표의 길이가 `Icon::ALL`과 같아야 한다). SHA-256과 출처 URL은 `NOTICE.md`의 표에 적는다. 계약의 [「아이콘 출처」](../../interfaces/hbs_ui.md#아이콘-출처)가 파일 20개를 이름으로 적으므로 그 목록도 바뀐다.
-- **글꼴**(`metrics.rs`). 이름은 `FONT_FAMILY` = `Malgun Gothic` 한 곳이다. 키트에서 글을 그리는 파일 20개가 이 상수를 쓰고(`font_family` 또는 모양 잡기의 `font`), 키트 밖에서는 `hbs_view_explorer`와 `hbs_view_source`가 `metrics::FONT_FAMILY`를 쓴다. 저장소의 다른 크레이트에 글꼴 이름 리터럴은 없다. 글꼴 파일은 싣지 않는다(`NOTICE.md`: 임시 값). 크기는 `UiMetrics::ui_font_size`(단추, 탭, 메뉴 같은 UI 글)와 `UiMetrics::content_font_size`(편집기, `InputTextStyle::Content`의 입력, 목록·표·트리의 내용)다. 설정의 크기는 `hbs_workspace`의 `FONT_PX_MIN`, `FONT_PX_MAX`, `UI_FONT_DEFAULT`, `CONTENT_FONT_DEFAULT`(`crates/hbs_workspace/src/settings.rs`)이고, `Look::of`가 `SettingKey::UiFontSize`와 `SettingKey::ContentFontSize`를 `FontSize::new`로 옮긴다(설정되지 않았거나 받지 못한 값은 `FontSize::UI_DEFAULT`, `FontSize::CONTENT_DEFAULT`). 두 쪽의 범위와 기본값이 같은지는 `crates/hbstudio/tests/surface/facts.rs`가 본다.
+- **글꼴**(`metrics.rs`, `fonts.rs`). 화면에는 `FONT_FAMILY`(IBM Plex Sans KR), 편집기에는 `CODE_FONT_FAMILY`(D2Coding)를 쓴다. `install_fonts`가 키트의 `assets/fonts/`에 있는 세 TTF를 gpui에 등록한다. 배포처와 해시는 [키트 고지](../../../crates/hbs_ui/NOTICE.md)에 있다.
 - **화면 문구**(`appearance.rs`). 창의 언어는 `UiLanguage`(`English`가 기본, `Korean`)이고 그리는 쪽은 `UiStyle`의 `language`로 고른다. 새 문구를 더할 때 코드가 실제로 하는 방식:
   - 한 번 쓰는 글: `UiLanguage::label`에 영어와 한국어 리터럴을 준다(예: `lang.label("Preflight is stale", "사전 점검이 낡음")`. 두 글 모두 비어 있지 않아야 한다). 뷰와 조립에서 가장 흔한 꼴이다.
   - 값이 끼는 글: `ui_format!`에 언어, 영어 리터럴, 한국어 리터럴, 인자를 준다(예: `ui_format!(language, "{more} more lines", "외 {more}줄")`). 두 리터럴은 `format!`으로 컴파일 때 검사되고, 사용자와 팩의 값은 언어를 고른 뒤 그대로 끼운다(번역하지 않는다).
@@ -560,6 +562,8 @@ flowchart TD
   - 규범: [계약 「7단계 · 두 언어의 고정 문구와 그린 글」](../../interfaces/hbs_ui.md#7단계--두-언어의-고정-문구와-그린-글-s7-lang2), [ADR 0037](../../adr/0037-ui-language-and-typing-free-authoring.md), 고정 어휘는 [`ux.md` 3절](../../spec/ux.md#3-상태-낱말).
 
 ## hbs_shell
+
+`shell.rs`는 제목·패널 머리·가운데 탭을 배치하고 `shell_status.rs`는 패널 아이콘, 진단 수, 커서 위치와 대상 선택을 그린다. `shell_palette.rs`는 선택한 메뉴 그룹을 열고, `shell_panel.rs`는 등록된 패널의 영역을 열고 현재 패널을 바꾼다.
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
@@ -1424,6 +1428,8 @@ flowchart TD
 
 ## hbstudio
 
+`assembly_register.rs`는 탐색기를 만들 때 작업공간의 선택에 연결한다. `examples/uix/`의 `uix_scenes`는 fixture 사본과 격리한 설정으로 앱의 명령을 실행한다. `capture.ps1`은 선택한 장면·언어·테마의 창을 찍어 `target/uix/shots/`에 PNG와 색인을 남긴다.
+
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
 | `crates/hbstudio` | 실행 파일 | `hbstudio.exe`(`crates/hbstudio/src/main.rs`). 시험은 라이브러리 `crates/hbstudio/src/lib.rs`를 돌린다 | [hbstudio.md](../../interfaces/hbstudio.md) | 조립만 | 파일 46개, 20763줄(main `b4e9237`) |
@@ -1463,7 +1469,8 @@ flowchart TD
 | `assembly_test_file.rs` | 모듈 `test_file`. 테스트 파일의 명령 셋: `테스트 형식 전환`(원문과 형식 보기 사이의 하위 보기 바꿈), `테스트 파일 가져오기`, `테스트 파일 내보내기`(형식 물음 뒤). 변환과 디스크 쓰기는 창 갱신 밖(배경 실행기)에서 한다 | `SWITCH`, `IMPORT`, `EXPORT`, `Assembly::test_file_command`, `Assembly::file_path`, `Assembly::format_answer` |
 | `assembly_welcome.rs` | 모듈 `welcome`. 환영 쪽의 동작: 폴더 열기, 예제 만들기와 열기(`hbs_workspace::create_welcome_example`, 배경 실행기), 새 프로젝트 마법사(`NewProjectWizard`), 벤치 설정 마법사(`BenchSetupWizard`, 대화 상자 `hbstudio.setup`). 벤치가 연결됐거나 실행 중이면 작업공간을 바꾸지 않는다 | `Assembly::welcome_action`, `Assembly::open_example_project`, `Assembly::new_project_at`, `Assembly::setup_at`, `Assembly::welcome_view` |
 | `assembly_window.rs` | 모듈 `window`. UI 상태 읽기의 답에 주 창을 연다(`Shell::new`. 창은 `app_window::open`을 거쳐 연다). 그때 셸·환영·탐색·개요·명령·상태 항목·실행·결과의 사건을 구독하고 벤치·실행·5단계·대화·조작·선택 기억의 구독을 모은다. 세션 복원, 설정 창(둘째 창, 역시 `app_window::open`)의 열기와 닫기, 설정 바뀜의 모양(테마, 글꼴, 언어)과 설정 항목, 상태 항목의 누름, 프로젝트 폴더마다 마지막 DUT·벤치·대상의 기억(49.10.1) | `Restore`, `Assembly::ui_state_event`, `Assembly::open_main_window`, `Assembly::open_settings_window`, `Assembly::remembered_choice_events` |
-| `commands.rs` | 모듈 `commands`(크레이트 뿌리). 1부의 팔레트 명령 아홉, 앱 메뉴 다섯, 지금 돌 수 없는 이유의 낱말 | `COMMANDS`, `MENU`, `COMMAND_OPEN_FOLDER`, `UNAVAILABLE_NO_FOLDER` |
+| `commands.rs` | 처음 등록하는 팔레트 명령과 사용할 수 없는 이유 | `COMMANDS`, `COMMAND_OPEN_FOLDER`, `UNAVAILABLE_NO_FOLDER` |
+| `assembly_menu.rs`, `assembly_menu_help.rs` | 제목 표시줄의 일곱 메뉴와 명령 연결, 하위 목록, 앱 안의 도움말 | `MENU`, `MenuTarget` |
 | `commands_brk.rs` | 모듈 `brk`(조립 쪽 `commands`의 자식). 중단점 목록의 명령 넷의 id와 제목, 각 명령이 보내는 목록 동작. 처리는 `Assembly::breakpoint_command`다 | `COMMANDS_BRK`, `action_of` |
 | `commands_part2.rs` | 2부의 편집기 명령 넷(완성 보이기, 빠른 수정, 다음·이전 진단) | `COMMANDS_PART2`, `COMMAND_EDITOR_QUICK_FIX` |
 | `commands_part3.rs` | 3부: 보기 셋, 문제 보기, DUT 고르기의 명령과 하위 보기 id, 명령·문제 패널 id | `COMMANDS_STAGE3`, `SUBVIEW_SOURCE`, `PANEL_COMMAND` |
@@ -1528,7 +1535,7 @@ flowchart TD
 
 **한 길.**
 
-1. **등록.** 팔레트의 명령은 모두 셸의 `Registry`에 든다. 조립의 명령 일흔여덟은 `assembly_register.rs`의 `registry`가 `command_titles`(`assembly_commands.rs`)의 차례로 `Command::new`, `.titles`, `.available_when`으로 만들어 `registry.add_command`로 넣는다. 셸 자신의 명령 넷(`SHELL_COMMANDS`)은 셸이 넣는다. 메뉴 다섯(`MENU`, `commands.rs`)은 `registry.add_command_menu`로 들고, 누르면 `Assembly::run_menu`가 `Shell::run_command`로 그 명령을 돈다.
+1. **등록.** `assembly_register.rs`가 조립의 명령 ID, 두 언어의 제목과 가용성을 셸의 `Registry`에 등록한다. `assembly_menu.rs`의 `MENU`는 그 ID로 일곱 메뉴에 행을 배치한다. 항목을 고르면 팔레트와 같은 `Shell::run_command`를 거친다. 최근 폴더와 결과 내보내기의 하위 목록은 해당 메뉴에서 만든다.
 2. **가용성.** 조립의 모든 명령은 `assembly_register.rs`의 `availability` 한 함수가 판단한다. 갈래 함수는 `wave2_availability`, `list_availability`, `new_project_availability`, `folder_availability`(같은 파일)와 `assembly_stage5.rs`의 `availability`다. AI 조작도 이 함수를 부른다(`Assembly::command_availability`, `assembly_operate.rs`).
 3. **실행.** 조립의 명령은 모두 `Assembly::run_command_id`(`assembly_commands.rs`)로 들어와 이 차례로 갈래를 찾는다: `test_file_command`(`assembly_test_file.rs`), `wave2_command`(`assembly_commands.rs`), `breakpoint_command`(`assembly_run.rs`), `project_check_command`(`assembly_problems.rs`), 구조 편집(`open_author`, `assembly_author.rs`), 대화와 검토(`show_assist`, `assembly_assist.rs`), `stage5_command`(`assembly_stage5.rs`), 그리고 남은 `match`.
 4. **키.** 셸의 `KEYMAP`과 `install_debug_keymap`의 키는 `shell.rs`의 `on_action`이 받는다. 셸 자신의 일을 하거나, `command_key`로 셸이 정한 id의 명령을 돌리거나, `bound_key`로 등록한 쪽이 그 키에 묶은 명령(`Command::bound_to`, 조립은 `shell_key`)을 돌린다(아래 「키맵」). 편집기 명령의 키는 편집기 위젯의 표(`EDITOR_KEYMAP`, `LANGUAGE_KEYMAP`, `crates/hbs_ui/src/editor/`)이고, 팔레트의 행은 그 키를 보이기만 한다(`assembly_register.rs`의 `editor_key`).

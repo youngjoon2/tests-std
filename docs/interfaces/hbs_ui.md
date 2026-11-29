@@ -68,16 +68,17 @@ focus_scope("root", &root_focus, style)
 필드는 비공개이며 보정하지 않는다. 기본은 `UI_DEFAULT=14`, `CONTENT_DEFAULT=15`다.
 `UiMetrics`도 비공개 필드만 가지며 두 `FontSize`로 만든다. 1rem은 UI 글꼴 px다.
 
-| 치수 | rem 또는 DIP | 기본 16px |
+| 치수 | rem 또는 DIP | 기본 14px |
 |---|---:|---:|
-| 버튼·탭·목록 행 높이 | 2rem | 32 DIP |
-| 아이콘 | 1rem | 16 DIP |
-| 좌우 여백 | 0.5rem | 8 DIP |
-| 간격 | 0.25rem | 4 DIP |
-| 분할 표적 폭·키보드 한 걸음 | 0.5rem | 8 DIP |
-| 탭의 최대 폭 | 10rem | 160 DIP |
-| 메뉴 폭 | 16rem | 256 DIP |
-| 툴팁 최대 폭 | 24rem | 384 DIP |
+| 버튼·탭·목록 행 높이 | 2rem | 28 DIP |
+| 트리 행 높이 | 1.6rem(올림) | 23 DIP |
+| 아이콘 | 1rem | 14 DIP |
+| 좌우 여백 | 0.5rem | 7 DIP |
+| 간격 | 0.25rem | 3.5 DIP |
+| 분할 표적 폭·키보드 한 걸음 | 0.5rem | 7 DIP |
+| 탭의 최대 폭 | 10rem | 140 DIP |
+| 메뉴 폭 | 16rem | 224 DIP |
+| 툴팁 최대 폭 | 24rem | 336 DIP |
 | 테두리·분할선 | **1 DIP 고정** | 1 DIP |
 
 이 치수는 T009의 결과와 이번 설계에서 정한 값이다. 다른 앱의 실제 치수라고
@@ -88,8 +89,7 @@ TGL-SOFT: 조금 둥근 토글 스위치」). 내용 글꼴은 목록의 내용�
 내용 줄의 줄 높이는 내용 글꼴 px로 명시한다. UI12/내용24에서도 고정 행 24 DIP에
 줄 상자가 들어간다. 실제 글리프의 모양과 가독성은 사용자 확인이 필요하다.
 
-글꼴 상수는 `metrics::FONT_FAMILY = "Malgun Gothic"` 한 곳이다.
-**글꼴을 정하기 전의 임시 값**이며 글꼴을 번들하지 않는다. OS의 글꼴 대체 선택을 보장하지 않는다.
+`metrics::FONT_FAMILY`는 IBM Plex Sans KR이고, `metrics::CODE_FONT_FAMILY`는 D2Coding이다. `install_fonts`가 앱에 등록하는 세 파일과 배포판·라이선스는 [키트 고지](../../crates/hbs_ui/NOTICE.md)에 있다.
 
 ## 토큰 목록과 요소 대응
 

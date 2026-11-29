@@ -171,6 +171,8 @@ pub fn layout_rejected_text_in(lang: UiLanguage, cause: &str) -> String;  pub fn
 - 계획 7.4의 스케치와 다른 곳은 49.19의 1~9다.
 - 문구 함수는 보이는 글만 만든다. 아무도 그 글로 갈래를 나누지 않는다(ER-1): 상태 줄은 글 옆에 `StatusKind`를, 알림은 `NoticeLevel`을 둔다.
 
+탐색기 패널을 만들 때 `assembly_register.rs`가 작업공간의 `WorkspaceContext`를 `ExplorerView::bind_context`에 넘긴다. 기본 Tests 보기의 DUT 표시가 현재 선택을 읽고 이후 선택 변경을 따른다. 문서 형식 띠는 같은 탭의 `.hbt`, `CSV`, `Steps`, `Diagram`을 키트의 나뉜 고르기로 표시한다.
+
 ## 49.3 시작의 차례 (계획 7.4의 1)
 
 1. **`start`.** 차례대로: 키 묶음 여섯. 셸의 `install_keymap`과 `install_debug_keymap`, 변경 검토의 `hbs_view_review::install_keymap`, 대화의 `hbs_view_conversation::install_keymap`, 설정 창의 `hbs_view_settings::install_keymap`, 키트의 `install_text_input_keymap_passing(cx, &hbs_shell::DEDICATED_KEYS)`(앞의 다섯 뒤, 마지막. 키트 T058, `hbs_view_settings.md` 49.10, 전용 키는 「작성 화면의 고침」의 1). 모델 엔티티: 작업공간의 여섯(`Documents`, `Project`(`ScanLimits::PRODUCT`), `WorkspaceContext`, `Navigator`, `Settings`(`AppInputs`의 폴더), `UiStateStore`(같은 폴더)). 행 c2부터 입력에 팩 자리가 있으면 그 뒤에 `Registries`와 `Analysis`(49.20). 그 뒤에 `Assist`, `Station`(입력의 엔진 자리, `AppInputs::engine`, 49.33), `Runs`. 등록(패널 `탐색`(`hbs_view_explorer::EXPLORER_TITLE`)을 왼쪽에, 행 c2부터 `개요`를 왼쪽에. 상태 항목 셋을 `STATUS_ITEMS`의 차례로. `COMMANDS`의 명령. `MENU`)은 창까지 `Registry`로 쥔다. 패널의 공장이 모델을 쥐므로 모델이 등록보다 먼저다(계획 7.4의 1은 등록을 먼저 적었다, 49.19의 읽기 7). 그리고 `UiStateStore::load`(배경 실행기). 끝으로 앱 전체의 `hbs_shell::MakeSafe` 동작 처리기를 단다(두 창의 안전 키, `hbs_shell.md`의 「4단계 안전 제어」). `start`가 `Err`를 돌려주는 것은 이 동기 부분의 실패뿐이다: 키트가 보호를 거절함(`Keymap`), 셸이 고정 표의 등록을 거절함(`Registration`). 둘 다 이 크레이트의 결함이고 시험이 잡는다.
@@ -286,15 +288,7 @@ pub fn layout_rejected_text_in(lang: UiLanguage, cause: &str) -> String;  pub fn
 - 2부의 명령 넷(`COMMANDS_PART2`)은 49.21이다(행 c2가 자기 파일에 두었다).
 - `파일: 새 문서`의 `CreateFailed`와 곧바로 돌려준 `Err`는 알림이다(`create_failed_text`, `create_refused_text`). 새 문서는 경로를 먼저 고른다. 이름 없는 문서와 다른 이름으로 저장이 없다(OD-12).
 
-**메뉴**(`MENU`, 이 차례로 등록. `ux.md` 1 [출발점]: 동작하는 항목 다섯의 평평한 목록). 항목은 그 명령을 팔레트처럼 `Shell::run_command`로 돌린다. 그래서 명령이 쓸 수 있을 때만 무엇을 한다. 돌지 못하면(`Err`) 알림 `menu_refused_text`다.
-
-| 이름 | 돌리는 명령 |
-|---|---|
-| `폴더 열기` | `COMMAND_OPEN_FOLDER` |
-| `새 문서` | `COMMAND_NEW_DOCUMENT` |
-| `저장` | 셸의 `COMMAND_TAB_SAVE`(`shell.tab.save`) |
-| `설정` | `SETTINGS_OPEN` |
-| `종료` | `COMMAND_CLOSE_WINDOW`. 주 창이 닫히면 앱이 끝난다(49.6) |
+**제목 표시줄의 메뉴.** `assembly_menu.rs`의 `MENU`는 File, Edit, View, Run, Debug, Bench, Help 순서다. 각 행은 명령 ID로 등록의 키와 가용성을 읽고 팔레트와 같은 명령을 실행한다. 최근 폴더 항목은 작업공간의 실제 목록, 결과 내보내기 항목은 내보내기 명령으로 펼친다. Help는 `assembly_menu_help.rs`에서 앱 안의 키 목록과 제품 정보를 연다. File의 Settings와 `Ctrl+,`는 같은 설정 창을 연다.
 
 **경로 창**(OD-20). 폴더와 새 문서의 경로는 gpui의 시스템 경로 창으로 고른다. 시험은 그 창을 거치지 않고 그 뒤의 함수(`open_folder`, `Documents::create`)를 부른다. 경로 창은 소유자 화면 확인표에 오른다. 고르지 않고 닫으면 아무 일도 없다. 경로 창의 실패는 알림이다.
 

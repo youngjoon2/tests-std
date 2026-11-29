@@ -58,6 +58,7 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 | 자산 | 라이선스 | 규칙 |
 |---|---|---|
 | One Dark / One Light 색 값 | MIT | 값만 가져오고 MIT 고지를 단다 |
+| IBM Plex Sans KR Regular·SemiBold, D2Coding Regular | SIL Open Font License 1.1 | 키트가 IBM Plex Sans KR 1.1.0과 NAVER D2Coding 1.4.0의 원본 TTF를 포함한다. 원본 배포처·파일 크기·SHA-256과 두 라이선스 본문은 [키트 고지](../../crates/hbs_ui/NOTICE.md)에 있다 |
 | Lucide 아이콘 | ISC | Lucide 원본에서 가져온다. Zed의 아이콘 폴더에는 Zed 전용 그림과 벤더 로고가 섞여 있다 |
 
 ## 4. 기각한 것
@@ -99,7 +100,7 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
   - 그 그래프 안에서는 이 장의 허용 목록, 6장의 허용 출처, GPL 계열 0건이 그대로다.
   - 그래프 밖의 패키지(lock에만 있는 다른 OS 전용 패키지)는 검사하지 않는다. 그렇다고 허용 목록에 드는 것은 아니다.
   - 다른 OS를 지원하게 되면 다시 본다.
-- 고지문(의존성 라이선스, One 테마의 MIT 고지, Lucide의 ISC 고지, 고쳐 쓴 Apache-2.0 코드의 출처)은 설치본에 포함한다.
+- 고지문(의존성 라이선스, One 테마의 MIT 고지, Lucide의 ISC 고지, 두 글꼴의 OFL 1.1 본문, 고쳐 쓴 Apache-2.0 코드의 출처)은 설치본에 포함한다.
 - 팩의 `license` 칸(SPDX)은 팩 작성자가 적는 표시이고 이 목록의 검사 대상이 아니다. 화면은 그 값을 그대로 보인다.
 
 ## 6. 허용 출처
