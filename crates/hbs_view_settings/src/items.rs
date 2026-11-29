@@ -98,7 +98,7 @@ pub const SETTINGS_ITEMS: [SettingsItem; 11] = [
         category: SettingsCategory::Appearance,
         control: SettingsControl::Mode,
         label: "테마",
-        note: "One Dark와 One Light 중에서 고르거나 시스템 설정을 따릅니다.",
+        note: "One Dark, One Light 또는 시스템 테마를 고릅니다.",
     },
     SettingsItem {
         key: SettingKey::ButtonDepth,

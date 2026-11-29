@@ -9,7 +9,9 @@
 // ../NOTICE.md. The tab rules are original.
 
 use super::subview::TabSubviews;
-use super::{CENTER, CenterItem, Layer, LayerKind, OpenBody, OpenTab, Shell, ShellOverlay};
+use super::{
+    CENTER, CenterItem, Layer, LayerKind, OpenBody, OpenTab, OpenToolbar, Shell, ShellOverlay,
+};
 use crate::{
     DocumentTab, OneLine, TabError, TabEvent, TabId, TabInfo, UNSAVED_CONFIRM_CANCEL,
     UNSAVED_CONFIRM_CHOICES, UNSAVED_CONFIRM_DETAIL, UNSAVED_CONFIRM_TITLE, document_tab::TabBody,
@@ -139,8 +141,10 @@ impl Shell {
             },
             tooltip,
             body,
-            toolbar: toolbar
-                .map(|(view, run)| (view, run.map(|id| (id, hbs_ui::focus_handle(0, cx))))),
+            toolbar: toolbar.map(|(content, command)| OpenToolbar {
+                content,
+                run: command.map(|id| (id, hbs_ui::focus_handle(0, cx))),
+            }),
         });
         self.prepare_tabs();
         self.sync_strip(window, cx);

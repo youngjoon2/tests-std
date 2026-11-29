@@ -115,7 +115,10 @@ impl Scene {
                 .map_err(|e| format!("Command {id}: {e:?}"))
         };
         let source_text = match self {
-            Self::Outline | Self::Project => Some("test Boot banner and current"),
+            Self::Outline | Self::Project | Self::CsvRefused => {
+                Some("test Boot banner and current")
+            }
+            Self::CsvTable => Some("test 1"),
             Self::Menu
             | Self::ViewMenu
             | Self::Folders

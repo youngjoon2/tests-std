@@ -143,7 +143,7 @@ impl Render for StatusItemView {
             if let Ok(label) =
                 StatusLabel::new(head, line.icon(), line.kind.tone(), self.appearance.clone())
             {
-                cell = cell.child(label);
+                cell = cell.child(label.status_bar());
             }
             row = row.child(cell);
             if let Some(tail) = &line.tail {

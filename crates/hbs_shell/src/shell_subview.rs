@@ -180,12 +180,12 @@ impl Shell {
                 .min_w_0()
                 .flex_1()
                 .overflow_hidden()
-                .children(tab.toolbar.as_ref().map(|(view, _)| view.clone())),
+                .children(tab.toolbar.as_ref().map(|tools| tools.content.clone())),
         );
         if subviews.is_some() {
             strip = strip.child(choices);
         }
-        if let Some((_, Some((id, focus)))) = &tab.toolbar {
+        if let Some((id, focus)) = tab.toolbar.as_ref().and_then(|tools| tools.run.as_ref()) {
             let id = *id;
             let shell = shell.clone();
             let reason = self.command_refusal(id, style.language, cx);

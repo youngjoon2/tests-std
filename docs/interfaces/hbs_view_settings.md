@@ -160,7 +160,7 @@ impl SettingsView {
 | 항목(창의 차례) | 범주 | 컨트롤 | 이름(`label`) | 설명(`note`) [출발점: 글] |
 |---|---|---|---|---|
 | `Language` | 모양 | `Language` | 언어 | 화면에 표시할 언어입니다. 명령줄 언어는 --lang으로 정합니다. |
-| `ThemeMode` | 모양 | `Mode` | 테마 | One Dark와 One Light 중에서 고르거나 시스템 설정을 따릅니다. |
+| `ThemeMode` | 모양 | `Mode` | 테마 | One Dark, One Light 또는 시스템 테마를 고릅니다. |
 | `ButtonDepth` | 모양 | `Depth` | 단추 입체감 | 단추와 떠 있는 면의 입체감을 정합니다. |
 | `UiFontSize` | 모양 | `FontSize` | UI 글꼴 크기 | 12~24 사이의 정수(px)입니다. 간격도 이 크기에 비례합니다. |
 | `ContentFontSize` | 모양 | `FontSize` | 내용 글꼴 크기 | 12~24 사이의 정수(px)입니다. |

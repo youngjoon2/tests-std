@@ -1290,7 +1290,7 @@ const REVERTED: [(&str, &str, &str); 23] = [
     ),
     (
         "hbstudio/src/assembly_stage5.rs",
-        r#"unavailable("No source test tab", "원문 테스트 탭 없음")"#,
+        r#"unavailable("no source test tab", "원문 테스트 탭 없음")"#,
         r#"unavailable("원문 테스트 탭 없음")"#,
     ),
     (

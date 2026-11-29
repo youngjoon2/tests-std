@@ -199,12 +199,17 @@ pub enum ShellOverlay {
     },
 }
 
+struct OpenToolbar {
+    content: AnyView,
+    run: Option<(&'static str, FocusHandle)>,
+}
+
 /// An open document tab (contract 46): its one view, or its subviews (contract 55).
 struct OpenTab {
     info: TabInfo,
     tooltip: Option<SharedString>,
     body: OpenBody,
-    toolbar: Option<(AnyView, Option<(&'static str, FocusHandle)>)>,
+    toolbar: Option<OpenToolbar>,
 }
 
 /// What an open document tab shows.
@@ -229,7 +234,7 @@ impl OpenTab {
     /// 55.4 item 7; the kit's `restore_hidden_focus`).
     fn release_focus(&self, destination: &FocusHandle, window: &mut Window, cx: &mut App) {
         restore_hidden_focus(self.shown_focus(), destination, window, cx);
-        if let Some((_, Some((_, run)))) = &self.toolbar {
+        if let Some((_, run)) = self.toolbar.as_ref().and_then(|tools| tools.run.as_ref()) {
             restore_hidden_focus(run, destination, window, cx);
         }
         if let OpenBody::Subviews(subviews) = &self.body {

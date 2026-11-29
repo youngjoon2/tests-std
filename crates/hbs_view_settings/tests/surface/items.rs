@@ -41,7 +41,7 @@ fn expected_items() -> [(
             Appearance,
             Mode,
             "테마",
-            "One Dark와 One Light 중에서 고르거나 시스템 설정을 따릅니다.",
+            "One Dark, One Light 또는 시스템 테마를 고릅니다.",
         ),
         (
             SettingKey::ButtonDepth,

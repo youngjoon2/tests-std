@@ -251,20 +251,20 @@ impl Fixed {
                 .ok_or(RegistrationError::EmptyName)?,
             run_dialog: hbs_shell::DialogId::new(crate::RUN_SETTINGS_DIALOG)
                 .ok_or(RegistrationError::EmptyName)?,
-            no_engine: bilingual("Engine location unknown", "엔진 자리를 모름")?,
-            running: bilingual("Running", "실행 중")?,
-            no_folder: bilingual("No open folder", UNAVAILABLE_NO_FOLDER)?,
-            unreadable: bilingual("Cannot read folder", EXPLORER_UNREADABLE)?,
+            no_engine: bilingual("engine location unknown", "엔진 자리를 모름")?,
+            running: bilingual("running", "실행 중")?,
+            no_folder: bilingual("no open folder", UNAVAILABLE_NO_FOLDER)?,
+            unreadable: bilingual("cannot read folder", EXPLORER_UNREADABLE)?,
             no_settings_folder: bilingual(
-                "Settings folder unknown",
+                "settings folder unknown",
                 UNAVAILABLE_NO_SETTINGS_FOLDER,
             )?,
-            no_settings_file: bilingual("No settings file", UNAVAILABLE_NO_SETTINGS_FILE)?,
-            pending: bilingual("Searching", UNAVAILABLE_PENDING)?,
-            no_document_tab: bilingual("No open document tab", UNAVAILABLE_NO_DOCUMENT_TAB)?,
-            no_packs: bilingual("Pack location unavailable", "팩 자리를 받지 않음")?,
-            no_subviews: bilingual("No subviews for this tab", "탭에 하위 보기가 없음")?,
-            no_such_view: bilingual("View unavailable for this tab", "이 탭에 해당 보기가 없음")?,
+            no_settings_file: bilingual("no settings file", UNAVAILABLE_NO_SETTINGS_FILE)?,
+            pending: bilingual("searching", UNAVAILABLE_PENDING)?,
+            no_document_tab: bilingual("no open document tab", UNAVAILABLE_NO_DOCUMENT_TAB)?,
+            no_packs: bilingual("pack location not provided", "팩 자리를 받지 않음")?,
+            no_subviews: bilingual("no subviews for this tab", "탭에 하위 보기가 없음")?,
+            no_such_view: bilingual("no such view for this tab", "이 탭에 해당 보기가 없음")?,
             format_id: view_id("hbstudio.view.test-format")?,
             csv_label: line("CSV")?,
             hbt_label: line(".hbt")?,
@@ -294,9 +294,9 @@ impl Fixed {
                 .ok_or(RegistrationError::EmptyName)?,
             recent_placeholder: bilingual("Choose a recent folder", "최근 폴더 고르기")?,
             recent_empty: bilingual("No matching folders", "일치하는 폴더 없음")?,
-            no_recent: bilingual("No recent folder", "최근 폴더 없음")?,
-            no_session: bilingual("No open agent session", "열린 에이전트 세션 없음")?,
-            closing_session: bilingual("Closing agent session", "에이전트 세션 닫는 중")?,
+            no_recent: bilingual("no recent folder", "최근 폴더 없음")?,
+            no_session: bilingual("no open agent session", "열린 에이전트 세션 없음")?,
+            closing_session: bilingual("closing agent session", "에이전트 세션 닫는 중")?,
         })
     }
 }
@@ -903,7 +903,7 @@ fn wave2_availability(
                 let why = match view {
                     Some(view) => view.read(cx).action_reason(action),
                     None => Some(hbs_ui::UiPhrase::new(
-                        "No record selected",
+                        "no record selected",
                         "고른 기록 없음",
                     )),
                 };
@@ -1100,7 +1100,7 @@ pub(super) fn availability(
     }
     if id == super::menu::BENCH_PAGE && models.context.read(cx).snapshot().bench.is_none() {
         return Availability::Unavailable(
-            OneLine::bilingual("No bench file chosen", "고른 벤치 파일 없음")
+            OneLine::bilingual("no bench file chosen", "고른 벤치 파일 없음")
                 .unwrap_or_else(|| fixed.pending.clone()),
         );
     }
@@ -1110,8 +1110,8 @@ pub(super) fn availability(
         } else {
             Availability::Unavailable(
                 OneLine::bilingual(
-                    "Machine store folder unavailable",
-                    "장비 저장 폴더를 쓸 수 없음",
+                    "no usable machine store folder",
+                    "사용 가능한 장비 저장 폴더가 없음",
                 )
                 .unwrap_or_else(|| fixed.pending.clone()),
             )
@@ -1128,11 +1128,11 @@ pub(super) fn availability(
         if (id == super::menu::BENCH) != connected {
             let [en, ko] = if connected {
                 [
-                    "Close bench connection before simulation",
+                    "close bench connection before simulation",
                     "시뮬레이션 전에 벤치 연결을 닫아야 함",
                 ]
             } else {
-                ["No connected bench", "연결된 벤치 없음"]
+                ["no connected bench", "연결된 벤치 없음"]
             };
             return Availability::Unavailable(
                 OneLine::bilingual(en, ko).unwrap_or_else(|| fixed.pending.clone()),

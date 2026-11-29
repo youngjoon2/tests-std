@@ -309,17 +309,37 @@ fn the_editor_toolbar_reserves_space_for_scope_and_diagnostic_counts(cx: &mut Te
 }
 
 #[gpui::test]
+fn the_dut_form_shares_its_path_row_with_the_subview_choices(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("dut-form-breadcrumb");
+    scratch.write(
+        &scratch.project_path("duts/ecu_a.dut.toml"),
+        include_bytes!("../../../../fixtures/s2/example/duts/ecu_a.dut.toml"),
+    );
+    let mut h = start_scenario(cx, &scratch, None);
+    open(&mut h, &scratch, "duts/ecu_a.dut.toml", NavTarget::Start);
+    let mut main = h.main_window();
+    main.draw();
+    let toolbar = main.cx.debug_bounds("shell-editor-toolbar").unwrap();
+    let path = main.cx.debug_bounds("document-breadcrumb").unwrap();
+    assert!(toolbar.contains(&path.center()));
+    for selector in ["document-crumb-0:duts", "document-crumb-1:ecu_a.dut.toml"] {
+        assert!(path.contains(&main.cx.debug_bounds(selector).unwrap().center()));
+    }
+    assert!(main.cx.debug_bounds("shell-editor-run").is_none());
+}
+
+#[gpui::test]
 fn project_and_conversation_headers_fit_the_default_docks(cx: &mut TestAppContext) {
     use gpui::{TextRun, font, px, size};
     // Measure the bundled Studio face on the headless window, as in the kit's font test.
     let platform_text = gpui_platform::current_platform(false).text_system();
-    let mut native_fonts =
+    let native_fonts =
         TestAppContext::build_with_text_system(cx.dispatcher.clone(), None, platform_text);
     let scratch = ScratchApp::new("uix-dock-headings");
     scratch.write(&scratch.settings_file(), b"language = 'en'\n");
     let project = scratch.root().join("bench-demo");
     std::fs::create_dir_all(&project).unwrap();
-    let mut h = AppHarness::start(&mut native_fonts, scratch.inputs_with_packs()).unwrap();
+    let mut h = AppHarness::start(&native_fonts, scratch.inputs_with_packs()).unwrap();
     h.settle();
     h.update(|a, cx| a.open_folder(&project, cx)).unwrap();
     h.settle();

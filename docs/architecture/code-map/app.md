@@ -442,12 +442,12 @@ flowchart TD
 | `menu.rs` | 단추와 떠 있는 가상 목록(8행이 보인다). 꺼진 항목은 이유와 함께 보이고, 닫으면 포커스가 단추로 돌아온다 | `Menu`, `MenuEntry`, `MenuSelected`, `MENU_EMPTY` |
 | `modal.rs` | 답이 셋까지인 상자와 그 밑을 가리는 겹침 층. 내용은 미리 검사한 값이다 | `Modal`, `ModalSpec`, `ModalChosen`, `overlay_layer` |
 | `picker.rs` | 검색 칸 아래의 가상 목록(12행). 거르기와 줄 세우기는 주인이 하고, 키트는 제목 맞추기를 준다 | `Picker`, `PickerItem`, `PickerEvent`, `PICKER_KEYMAP`, `match_label` |
-| `scrollbar.rs` | `ScrollHandle` 위에 겹쳐 그리는 스크롤 막대. 배치 공간과 포커스가 없다 | `Scrollbar`, `ScrollAxis`, `ScrollSource` |
+| `scrollbar.rs` | 일반 영역·고정 높이 목록의 `ScrollHandle` 또는 구역 트리의 `ListState`를 공유하는 스크롤 막대. 배치 공간과 포커스가 없다 | `Scrollbar`, `ScrollAxis`, `ScrollSource` |
 | `scrollbar_tests.rs` | `scrollbar.rs`의 창 없는 시험. 기대 치수는 결정에서 따로 계산한다 | |
 | `split.rs` | 두 영역 사이의 포커스 가능한 분할 막대와 검사한 rem 크기. 크기를 적용하는 것은 부모다 | `Splitter`, `SplitExtent`, `SplitChanged`, `SplitAxis` |
 | `table.rs` | 머리 행이 고정된 가상 표. 보이는 행마다 칸 콜백과 기본 바탕 토큰을 조회한다. 행 전체의 선택·hover는 키트가 그린다 | `Table`, `Table::with_row_background`, `TableColumns`, `ColumnWidth`, `TableEvent` |
 | `tabs.rs` | 넘기는 탭 막대. 보이는 쪽만 만들고, 저장 안 됨 점과 닫기 표시, 선택의 원인을 낸다. 탭을 지우는 것은 호스트다 | `TabBar`, `TabItem`, `TabSelected`, `TabCloseRequested`, `TAB_DIRTY_TOOLTIP` |
-| `tree.rs` | 주인의 `TreeSource`에 그리는 행만 묻는 가상 트리. 행 검사, 펼침 요청, 여러 행 표시, 행의 토글, 스크롤 막대, Ctrl+C | `Tree`, `TreeSource`, `TreeRow`, `TreeEvent`, `row_text` |
+| `tree.rs` | 주인의 `TreeSource`에 그리는 행만 묻는 가상 트리. 구역이 있으면 첫 머리는 1.85rem이며 뒤따르는 머리 위에는 기본 6 DIP의 간격이 있다. 일반 행은 1.6rem이다. 행 검사, 펼침 요청, 여러 행 표시, 행의 토글, 스크롤 막대, Ctrl+C | `Tree`, `TreeSource`, `TreeRow`, `TreeEvent`, `row_text` |
 | `lane.rs` | 구간 여럿을 한 가로축에 놓는 축(비례 또는 로그)과 트랙·길이 칩 그리기. 자리는 주인이 미리 계산한다 | `Axis`, `LaneShape`, `LaneStart`, `lane_track`, `length_chip`, `TRACK` |
 | `lane/tests.rs` | 축 규칙의 손 값, 그린 부분의 자리, 축척 이름의 시험 | |
 | `debug_display.rs` | 편집기 여백 표시의 모양과 토큰, 끊김 있는 띠 그래프, 수동 조작 결과의 낱말 | `GutterMark`, `StripSeries`, `StripChart`, `STRIP_SAMPLES_MAX`, `manual_outcome_in` |
@@ -563,7 +563,7 @@ flowchart TD
 
 ## hbs_shell
 
-`shell.rs`는 제목과 가운데 탭을 배치한다. `shell_status.rs`는 패널의 부제와 도구·더 보기 메뉴, 상태줄의 패널 아이콘·진단 수·커서와 대상 선택을 그린다. `shell_subview.rs`가 문서 위치·보기 고르기·실행 단추를 한 줄에 놓는다. `shell_palette.rs`는 선택한 메뉴 그룹을 열고, `shell_panel.rs`는 등록된 패널의 영역을 열고 현재 패널을 바꾼다.
+`shell.rs`는 제목과 가운데 탭을 배치한다. `shell_status.rs`는 패널의 부제와 도구·더 보기 메뉴, 상태줄의 패널 아이콘, 편집기와 같은 심각도별 진단 수, 커서와 대상 선택을 그린다. `shell_subview.rs`가 문서 위치·보기 고르기·실행 단추를 한 줄에 놓는다. `shell_palette.rs`는 선택한 메뉴 그룹을 열고, `shell_panel.rs`는 등록된 패널의 영역을 열고 현재 패널을 바꾼다.
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
@@ -1432,7 +1432,7 @@ flowchart TD
 
 ## hbstudio
 
-`assembly_register.rs`는 탐색기를 만들 때 작업공간의 선택에 연결한다. `examples/uix/`의 `uix_scenes`는 fixture 사본과 격리한 설정으로 앱의 명령을 실행한다. `uix_scenes --list`가 24개 장면을 열거한다. File·View 메뉴, Tests·Folders 탐색, Outline, Problems, Conversation·Review를 각각 실제 메뉴와 패널로 연다. `capture.ps1`은 주 창 1400×860, 설정 창 820×520에서 선택한 장면을 찍는다. 두 언어와 두 테마로 전체를 찍으면 `target/uix/shots/`에 PNG 96장과 색인이 생긴다.
+`assembly_register.rs`는 탐색기를 만들 때 작업공간의 선택에 연결한다. `examples/uix/`의 `uix_scenes`는 fixture 사본과 격리한 설정으로 앱의 명령을 실행한다. `uix_scenes --list`가 24개 장면을 열거한다. File·View 메뉴, Tests·Folders 탐색, Outline, Problems, Conversation·Review를 각각 실제 메뉴와 패널로 연다. `capture.ps1`은 주 창 1400×860, 설정 창 820×520에서 선택한 장면을 찍는다. 기본 실행은 `target/uix/shots/`에 보통 크기 96장과 확대·축소 8장, 색인을 쓴다. `-Zoom 4,-2`는 One Dark의 영어·한국어 원문과 벤치에서 실제 확대 명령으로 UI/내용 크기 18/19와 12/13을 확인한 뒤 8장만 찍는다. `-Zoom 0`은 보통 크기 장면을 찍는다. 부분 재촬영도 기존 그림을 색인에 남긴다.
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|

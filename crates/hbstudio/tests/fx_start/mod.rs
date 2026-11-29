@@ -387,6 +387,34 @@ async fn two_profiles_are_two_runs_and_the_worst_stands_first(cx: &mut TestAppCo
     assert_eq!(frame.confirm, Some(ConfirmState::Run));
     let (runs, session) = watch(&mut h);
     confirm(&mut h, &view);
+    // These are the engine's actual Changed events, including the first run while the second
+    // profile is queued. The simulator may finish before a later read of the current snapshot.
+    loop {
+        let RunsEvent::Changed(snapshot) = runs.next().await else {
+            continue;
+        };
+        heartbeat(&mut h);
+        let Some(run) = &snapshot.current else {
+            continue;
+        };
+        assert_ne!(
+            run.phase,
+            Phase::Ended,
+            "first run ended without reporting Running"
+        );
+        if run.phase == Phase::Running {
+            let series = snapshot.series.as_ref().expect("the two-profile queue");
+            assert_eq!(
+                &*series.profiles,
+                [listed(&scratch, ECU_A), listed(&scratch, ECU_B)]
+            );
+            assert!(series.ended.is_empty());
+            assert!(series.stopped.is_none());
+            assert!(run.in_series);
+            assert_eq!(run.request.profile_chain[0].path, series.profiles[0]);
+            break;
+        }
+    }
     let ended = ended(&mut h, &runs, &session, 2).await;
     assert_ne!(ended[0].folder, ended[1].folder);
     for (run, (profile, out)) in ended.iter().zip([(ECU_A, "cli-a"), (ECU_B, "cli-b")]) {
@@ -431,6 +459,24 @@ async fn two_profiles_are_two_runs_and_the_worst_stands_first(cx: &mut TestAppCo
     );
     assert!(lines[1].starts_with("ecu_b.dut.toml · "), "{lines:?}");
     assert!(lines[2].starts_with("ecu_a.dut.toml · "), "{lines:?}");
+    let shell = h.read(|a, _| a.shell().unwrap());
+    let mut window = h.main_window();
+    window
+        .update(|w, cx| {
+            shell.update(cx, |s, cx| {
+                s.activate_panel(hbstudio::PANEL_RUN, true, w, cx)
+            })
+        })
+        .unwrap();
+    window.draw();
+    for line in &lines {
+        let selector = Box::leak(hbs_ui::text_selector(line).into_boxed_str());
+        assert!(
+            window.cx.debug_bounds(selector).is_some(),
+            "missing series row: {line}"
+        );
+    }
+    drop(window);
     // `fix.md` F2: a run of one profile after the series is no run of it; the series' lines
     // and the series go (no `DUT 프로필별 실행 · 2 / 2` under it, no line without a profile).
     let doc = editor::document_at(&h, &scratch.project_path(PAIR_A));

@@ -5,6 +5,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use gpui::prelude::*;
+
 use gpui::{AppContext, Context, Entity, SharedString, Subscription};
 use hbs_shell::{DocumentTab, PromptEvent, TabError, TabEvent, TabId};
 use hbs_view_source::{SourceNotice, SourceView, SourceViewEvent};
@@ -36,6 +38,92 @@ impl TabViews {
             Some("toml") => Some(Self::Toml),
             _ => None,
         }
+    }
+}
+
+/// The project-relative path is rebuilt on project changes. Its leaf inherits the source
+/// toolbar's foreground so that a following test or step can be the current breadcrumb.
+struct DocumentBreadcrumb {
+    parts: Vec<SharedString>,
+    tooltip: SharedString,
+    appearance: Entity<hbs_ui::UiAppearance>,
+}
+
+impl DocumentBreadcrumb {
+    fn new(
+        project: Entity<hbs_workspace::Project>,
+        path: Arc<Path>,
+        appearance: Entity<hbs_ui::UiAppearance>,
+        cx: &mut gpui::App,
+    ) -> Entity<Self> {
+        let parts = move |project: &hbs_workspace::Project| -> Vec<SharedString> {
+            let state = project.state();
+            let relative = super::folder_root(&state).and_then(|root| path.strip_prefix(root).ok());
+            match relative {
+                Some(relative) => relative
+                    .components()
+                    .map(|part| SharedString::from(part.as_os_str().to_string_lossy().into_owned()))
+                    .collect(),
+                None => vec![super::name_of(&path)],
+            }
+        };
+        cx.new(|cx| {
+            let initial = parts(project.read(cx));
+            cx.subscribe(
+                &project,
+                move |trail: &mut Self, project, _: &hbs_workspace::ProjectEvent, cx| {
+                    let next = parts(project.read(cx));
+                    if trail.parts != next {
+                        trail.tooltip = next.join(" › ").into();
+                        trail.parts = next;
+                        cx.notify();
+                    }
+                },
+            )
+            .detach();
+            Self {
+                tooltip: initial.join(" › ").into(),
+                parts: initial,
+                appearance,
+            }
+        })
+    }
+}
+
+impl gpui::Render for DocumentBreadcrumb {
+    fn render(&mut self, _: &mut gpui::Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+        let style = self.appearance.read(cx).snapshot();
+        let mut row = gpui::div()
+            .id("document-breadcrumb")
+            .debug_selector(|| "document-breadcrumb".into())
+            .flex()
+            .items_center()
+            .gap(gpui::px(style.metrics.space()))
+            .min_w_0()
+            .overflow_hidden();
+        for (index, part) in self.parts.iter().enumerate() {
+            if index != 0 {
+                row = row.child(style.breadcrumb_separator());
+            }
+            let label = part.clone();
+            row = row.child(
+                hbs_ui::painted_text(part.clone())
+                    .debug_selector(move || format!("document-crumb-{index}:{label}"))
+                    .min_w_0()
+                    .text_ellipsis()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .when(index + 1 < self.parts.len(), |label| {
+                        label.text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                    }),
+            );
+        }
+        let text = self.tooltip.clone();
+        let appearance = self.appearance.clone();
+        row.tooltip(move |_, cx| {
+            cx.new(|cx| hbs_ui::Tooltip::new(text.clone(), appearance.clone(), cx))
+                .into()
+        })
     }
 }
 
@@ -542,29 +630,16 @@ impl Assembly {
                     None,
                 )
             };
-            let document_tab = if kind == Some(TabViews::Script) {
-                let location =
-                    super::register::HeaderLabel::observing::<_, hbs_workspace::ProjectEvent>(
-                        project,
-                        appearance.clone(),
-                        move |project| {
-                            let state = project.state();
-                            let path = super::folder_root(&state)
-                                .and_then(|root| document_path.strip_prefix(root).ok());
-                            Some(match path {
-                                Some(path) => path
-                                    .components()
-                                    .map(|part| part.as_os_str().to_string_lossy())
-                                    .collect::<Vec<_>>()
-                                    .join(" › ")
-                                    .into(),
-                                None => super::name_of(&document_path),
-                            })
-                        },
-                        cx,
-                    );
-                let tools = view.update(cx, |source, cx| source.editor_toolbar(location, cx));
-                document_tab.editor_toolbar(tools, hbs_shell::RUN_START)
+            let document_tab = if matches!(kind, Some(TabViews::Script | TabViews::Csv))
+                || (kind == Some(TabViews::Toml) && form_kind.is_some())
+            {
+                let path = DocumentBreadcrumb::new(project, document_path, appearance.clone(), cx);
+                if kind == Some(TabViews::Script) {
+                    let tools = view.update(cx, |source, cx| source.editor_toolbar(path, cx));
+                    document_tab.editor_toolbar(tools, hbs_shell::RUN_START)
+                } else {
+                    document_tab.editor_toolbar(path, None)
+                }
             } else {
                 document_tab
             };

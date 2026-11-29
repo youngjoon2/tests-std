@@ -85,7 +85,7 @@ fn both_languages_paint_the_appearance_controls_and_describe_their_choices(
                 "언어",
                 "화면에 표시할 언어입니다. 명령줄 언어는 --lang으로 정합니다.",
                 "테마",
-                "One Dark와 One Light 중에서 고르거나 시스템 설정을 따릅니다.",
+                "One Dark, One Light 또는 시스템 테마를 고릅니다.",
                 "단추 입체감",
                 "단추와 떠 있는 면의 입체감을 정합니다.",
                 "UI 글꼴 크기",

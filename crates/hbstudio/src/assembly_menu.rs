@@ -603,26 +603,26 @@ pub(super) fn zoom_reason(error: &hbs_workspace::SettingsError) -> UiPhrase {
     use hbs_workspace::SettingsError as E;
     match error {
         E::ZoomReadPending | E::NotRead => {
-            UiPhrase::new("Settings are being read", "설정을 읽는 중")
+            UiPhrase::new("settings are being read", "설정을 읽는 중")
         }
-        E::ReadOnly => UiPhrase::new("The settings file is read-only", "설정 파일이 읽기 전용임"),
+        E::ReadOnly => UiPhrase::new("the settings file is read-only", "설정 파일이 읽기 전용임"),
         E::ChangedOnDisk => UiPhrase::new(
-            "Settings changed on disk. Reload settings",
+            "settings changed on disk. Reload settings",
             "디스크의 설정이 바뀜. 설정 다시 읽기 필요",
         ),
         E::InvalidAppearance => UiPhrase::new(
-            "Correct the invalid appearance setting",
+            "correct the invalid appearance setting",
             "잘못된 모양 설정 수정 필요",
         ),
         E::WriteFailed => UiPhrase::new(
-            "The settings file could not be written",
+            "the settings file could not be written",
             "설정 파일 쓰기 실패",
         ),
         E::Invalid(hbs_workspace::SettingFault::OutOfRange { .. }) => UiPhrase::new(
-            "Both font sizes must be between 12 and 24 px",
+            "both font sizes must be between 12 and 24 px",
             "두 글꼴 크기는 12~24px 범위여야 함",
         ),
-        _ => UiPhrase::new("The settings file is unavailable", "설정 파일을 쓸 수 없음"),
+        _ => UiPhrase::new("cannot use the settings file", "설정 파일을 사용할 수 없음"),
     }
 }
 

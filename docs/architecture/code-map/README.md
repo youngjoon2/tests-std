@@ -231,7 +231,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 
 | 기능 | 주된 크레이트 | 주된 파일 | 지도 |
 |---|---|---|---|
-| 창 배치, 제목 표시줄과 메뉴, 창 닫기, 상태 표시줄 (FS-UI-1~3) | `hbs_shell`, `hbstudio` | `crates/hbs_shell/src/layout.rs`, `crates/hbs_shell/src/shell_window.rs`, `crates/hbstudio/src/status.rs` | [app.md](app.md#hbs_shell), [app.md](app.md#hbstudio) |
+| 창 배치, 제목 표시줄과 메뉴, 창 닫기, 상태 표시줄 (FS-UI-1~3) | `hbs_shell`, `hbstudio` | `crates/hbs_shell/src/layout.rs`, `crates/hbs_shell/src/shell_status.rs`, `crates/hbs_shell/src/shell_window.rs`, `crates/hbstudio/src/status.rs` | [app.md](app.md#hbs_shell), [app.md](app.md#hbstudio) |
 | 상태 낱말, 두 언어, 설정 창 (FS-UI-4, FS-UI-7, FS-UI-8) | `hbs_schema`, `hbs_view_settings` | `crates/hbs_schema/src/language.rs`, `crates/hbs_view_settings/src/view.rs`, `crates/hbs_workspace/src/settings.rs` | [pure.md](pure.md#hbs_schema), [app.md](app.md#hbs_view_settings), [app.md](app.md#hbs_workspace) |
 | 환영 탭과 새 프로젝트 마법사 (FS-UI-5, FS-UI-6) | `hbs_view_welcome`, `hbs_view_dut` | `crates/hbs_view_welcome/src/lib.rs`, `crates/hbs_view_dut/src/new_project.rs`, `crates/hbs_workspace/src/new_project.rs` | [app.md](app.md#hbs_view_welcome), [app.md](app.md#hbs_view_dut), [app.md](app.md#hbs_workspace) |
 | 키보드와 IME, Zed 모양과 각진 모서리 (FS-UI-9, FS-UI-10) | `hbs_ui`, `hbstudio`(창의 바깥 모서리) | `crates/hbs_ui/src/focus.rs`, `crates/hbs_ui/src/input_buffer.rs`, `crates/hbs_ui/src/metrics.rs`, `crates/hbs_ui/src/toggle.rs`(토글 스위치의 조금 둥근 모서리, [ADR 0050](../../adr/0050-rounded-toggle-switch.md)), `crates/hbstudio/src/app_window.rs`(창을 여는 한 곳 `app_window::open`, [ADR 0049](../../adr/0049-square-window-corners.md)) | [app.md](app.md#hbs_ui), [app.md](app.md#hbstudio) |

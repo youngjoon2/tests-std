@@ -9,8 +9,8 @@ mod simulation;
 
 use gpui::{AnyWindowHandle, App, AsyncApp, Entity};
 use hbs_workspace::{
-    AppFolders, NavTarget, PackPlaceInputs, ProjectState, RegistryState, SettingsFile, StoreRoot,
-    Target,
+    AppFolders, NavTarget, PackPlaceInputs, ProjectState, RegistryState, SettingKey, SettingState,
+    SettingValue, SettingsFile, StoreRoot, Stored, Target,
 };
 use hbstudio::{AppInputs, Assembly};
 use scenes::Scene;
@@ -26,6 +26,7 @@ type Result<T> = std::result::Result<T, String>;
 
 struct Capture {
     scene: Scene,
+    zoom: i32,
     project: PathBuf,
     output: PathBuf,
     inputs: AppInputs,
@@ -33,8 +34,17 @@ struct Capture {
 
 impl Capture {
     fn prepare(args: &[String]) -> Result<Self> {
-        let [batch, scene, lang, theme] = args else {
-            return Err("Use capture.ps1 or pass batch, scene, language and theme".into());
+        let [batch, scene, lang, theme, zoom @ ..] = args else {
+            return Err(
+                "Use capture.ps1 or pass batch, scene, language, theme and optional zoom".into(),
+            );
+        };
+        let zoom = match zoom {
+            [] => 0,
+            [value] if value == "0" => 0,
+            [value] if value == "4" || value == "+4" => 4,
+            [value] if value == "-2" => -2,
+            _ => return Err("Capture zoom must be 0, +4 or -2".into()),
         };
         if batch.is_empty() || batch.len() > 12 || !batch.bytes().all(|c| c.is_ascii_digit()) {
             return Err("Invalid capture batch".into());
@@ -43,6 +53,9 @@ impl Capture {
             return Err("Unknown language or theme".into());
         }
         let scene = Scene::parse(scene)?;
+        if zoom != 0 && (theme != "dark" || !matches!(scene, Scene::Author | Scene::Bench)) {
+            return Err("Zoom captures use One Dark in source or Bench".into());
+        }
         let target = std::env::current_dir()
             .map_err(|e| e.to_string())?
             .join("target");
@@ -64,7 +77,12 @@ impl Capture {
         {
             return Err("Missing capture.ps1 fixture copies".into());
         }
-        let name = format!("{}-{lang}-{theme}", scene.name());
+        let suffix = if zoom == 0 {
+            String::new()
+        } else {
+            format!("-zoom{zoom:+}")
+        };
+        let name = format!("{}-{lang}-{theme}{suffix}", scene.name());
         let state = batch.join(&name);
         // Never reuse persisted settings, recent folders or a ledger from a previous scene.
         fs::create_dir(&state).map_err(|e| format!("Create fresh scene: {e}"))?;
@@ -109,6 +127,7 @@ impl Capture {
         .with_engine(hbstudio::EnginePlace::new(engine).ok_or("Relative engine path")?);
         Ok(Self {
             scene,
+            zoom,
             project,
             output: root.join("shots").join(format!("{name}.png")),
             inputs,
@@ -226,6 +245,7 @@ impl Capture {
         let shell = app
             .read_with(cx, |a, _| a.shell())
             .ok_or("Missing main shell")?;
+        apply_scene_zoom(self.zoom, main, &app, &shell, cx).await?;
         // The fresh shell supplies Project, Command and Run and debug at their normal sizes.
         // Paint it before the debugger asks the source view to reveal a line.
         main.update(cx, |_, w, cx| w.draw(cx).clear(cx))
@@ -346,6 +366,55 @@ impl Capture {
         );
         Ok(())
     }
+}
+
+async fn apply_scene_zoom(
+    zoom: i32,
+    main: AnyWindowHandle,
+    app: &Entity<Assembly>,
+    shell: &Entity<hbs_shell::Shell>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    let command = if zoom > 0 {
+        "shell.zoom.in"
+    } else {
+        "shell.zoom.out"
+    };
+    for step in 1..=zoom.unsigned_abs() {
+        main.update(cx, |_, w, cx| {
+            shell.update(cx, |s, cx| s.run_command(command, w, cx))
+        })
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("Zoom command {command}: {e:?}"))?;
+        let offset = zoom.signum() * step as i32;
+        let ui = (14 + offset) as u32;
+        let content = (15 + offset) as u32;
+        wait_for(
+            &format!("stored and painted zoom UI {ui}, content {content}"),
+            cx,
+            |cx| {
+                main.update(cx, |_, w, cx| w.draw(cx).clear(cx)).ok()?;
+                let snapshot = app.read(cx).models().settings().read(cx).snapshot();
+                let saved = [
+                    (SettingKey::UiFontSize, ui),
+                    (SettingKey::ContentFontSize, content),
+                ]
+                .iter()
+                .all(|(key, size)| {
+                    let index = key.index();
+                    snapshot.values[index] == SettingState::Set(SettingValue::Px(*size))
+                        && snapshot.stored[index] == Stored::Yes
+                });
+                let metrics = shell.read(cx).frame().metrics?;
+                (saved
+                    && metrics.rem_pixels(1.) == ui as f32
+                    && metrics.content_font_size() == content as f32)
+                    .then_some(())
+            },
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 async fn wait_for<T>(

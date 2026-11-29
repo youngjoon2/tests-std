@@ -29,13 +29,13 @@ fn the_palette_gives_the_debug_reasons_in_the_window_language(cx: &mut TestAppCo
     let continue_ = hbs_shell::DEBUG_COMMANDS[0].2;
     let reasons = [
         [
-            "No source test tab",
-            "Not possible at the current debug position",
-            "No record position to step to",
+            "no source test tab",
+            "not possible at the current debug position",
+            "no record position to step to",
         ],
         [
             "원문 테스트 탭 없음",
-            "현재 디버그 위치에서 쓸 수 없음",
+            "현재 디버그 위치에서 할 수 없는 동작",
             "진행할 기록 위치 없음",
         ],
     ];

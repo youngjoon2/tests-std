@@ -141,32 +141,30 @@ impl Shell {
             }
             Slot::Diagnostic(n) => {
                 let kind = hbs_ui::icons::DiagnosticKind::ALL[n];
-                wrap.children(
-                    self.active_tab
-                        .as_ref()
-                        .and(self.diagnostics[n].as_ref())
-                        .and_then(|indicator| {
-                            let zero = indicator.number.as_ref() == "0";
-                            if zero && !kind.shows_zero() {
-                                return None;
-                            }
-                            Some(
-                                Button::new(
-                                    ("status-diagnostic", n),
-                                    indicator.number.clone(),
-                                    &cell.focus,
-                                    self.appearance.clone(),
-                                )
-                                .status_item()
-                                .tooltip_label(indicator.tooltip.clone())
-                                .icon(kind.icon())
-                                .icon_color(if zero { Token::TextMuted } else { kind.color() })
-                                .on_activate(|window, cx| {
-                                    window.dispatch_action(Box::new(ShowProblems), cx)
-                                }),
+                let count = self
+                    .active_tab
+                    .as_ref()
+                    .and(self.diagnostics[n].as_ref())
+                    .filter(|count| count.number.as_ref() != "0" || kind.shows_zero());
+                wrap.when_some(count, |wrap, indicator| {
+                    let zero = indicator.number.as_ref() == "0";
+                    wrap.debug_selector(move || format!("shell-status-diagnostic-{kind:?}"))
+                        .child(
+                            Button::new(
+                                ("status-diagnostic", n),
+                                indicator.number.clone(),
+                                &cell.focus,
+                                self.appearance.clone(),
                             )
-                        }),
-                )
+                            .status_item()
+                            .tooltip_label(indicator.tooltip.clone())
+                            .icon(kind.icon())
+                            .icon_color(if zero { Token::TextMuted } else { kind.color() })
+                            .on_activate(|window, cx| {
+                                window.dispatch_action(Box::new(ShowProblems), cx)
+                            }),
+                        )
+                })
                 .into_any_element()
             }
             Slot::Spacer => div()
@@ -372,22 +370,21 @@ impl Shell {
         let subtitle_id = panel.id.clone();
         let menu_id = panel.id.clone();
         let parts = panel.header.as_ref();
-        div()
-            .debug_selector(move || format!("shell-dock-header-{key}"))
+        let tools = parts.and_then(|header| header.tools.as_ref());
+        let gap = px(style
+            .metrics
+            .rem_pixels(if tools.is_some() { 2. } else { 6. } / 14.));
+        let names = div()
+            .min_w_0()
+            .flex_1()
             .flex()
             .items_center()
-            .flex_shrink_0()
-            .min_w_0()
-            .h(px(style.metrics.tab_height()))
-            .pl(px(style.metrics.rem_pixels(10. / 14.)))
-            .pr(px(style.metrics.rem_pixels(6. / 14.)))
             .gap(px(style.metrics.rem_pixels(6. / 14.)))
-            .border_b_1()
-            .border_color(style.theme.color(Token::BorderVariant))
+            .overflow_hidden()
             .child(
                 div()
                     .debug_selector(move || format!("shell-panel-title-{title_id}"))
-                    .flex_shrink_0()
+                    .min_w_0()
                     .child(
                         hbs_ui::TruncatedLabel::new(
                             "panel-header-title",
@@ -405,8 +402,50 @@ impl Shell {
                     .overflow_hidden()
                     .text_size(px(style.metrics.body_size()))
                     .children(parts.and_then(|p| p.subtitle.clone())),
+            );
+        div()
+            .debug_selector(move || format!("shell-dock-header-{key}"))
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .min_w_0()
+            .h(px(style.metrics.tab_height()))
+            .pl(px(style.metrics.rem_pixels(10. / 14.)))
+            .pr(px(style.metrics.rem_pixels(6. / 14.)))
+            .gap(gap)
+            .border_b_1()
+            .border_color(style.theme.color(Token::BorderVariant))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(gap)
+                    .child(names)
+                    .children(tools.map(|tools| {
+                        let scroll = tools.scroll.clone();
+                        let last_overflow = tools.last_overflow.clone();
+                        let id = panel.id.clone();
+                        div()
+                            .on_children_prepainted(move |_, window, _| {
+                                let max = scroll.max_offset().x;
+                                if max != last_overflow.replace(max) && max > px(0.) {
+                                    // When zoom or the tools change, first show their trailing status.
+                                    // At a stable width the user can scroll back to every action.
+                                    scroll.set_offset(gpui::point(-max, px(0.)));
+                                    window.refresh();
+                                }
+                            })
+                            .id(("panel-header-tools", region.index()))
+                            .debug_selector(move || format!("shell-panel-tools-{id}"))
+                            .min_w_0()
+                            .flex()
+                            .overflow_x_scroll()
+                            .track_scroll(&tools.scroll)
+                            .child(div().flex_none().child(tools.view.clone()))
+                    })),
             )
-            .children(parts.and_then(|p| p.tools.clone()))
             .child(
                 div()
                     .flex_shrink_0()

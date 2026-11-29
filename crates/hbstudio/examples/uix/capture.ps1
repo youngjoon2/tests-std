@@ -3,7 +3,8 @@
 param(
     [string[]]$Scene,
     [ValidateSet('en','ko')][string[]]$Language = @('en','ko'),
-    [ValidateSet('dark','light')][string[]]$Theme = @('dark','light')
+    [ValidateSet('dark','light')][string[]]$Theme = @('dark','light'),
+    [ValidateSet(0,4,-2)][int[]]$Zoom = @(0,4,-2)
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -22,6 +23,31 @@ try {
     foreach ($name in $Scene) {
         if ($all -cnotcontains $name) { throw "Unknown scene: $name" }
     }
+    $variants = @(foreach ($name in $all) {
+        foreach ($lang in @('en','ko')) {
+            foreach ($mode in @('dark','light')) {
+                $levels = @(0)
+                if ($mode -eq 'dark' -and $name -in @('uc04-source','uc09-bench')) { $levels = @(0,4,-2) }
+                foreach ($level in $levels) {
+                    $suffix = ''
+                    $caption = ''
+                    if ($level -ne 0) {
+                        $signed = if ($level -gt 0) { "+$level" } else { "$level" }
+                        $suffix = "-zoom$signed"
+                        $caption = " &middot; Zoom $signed (UI $(14 + $level), content $(15 + $level))"
+                    }
+                    [pscustomobject]@{
+                        Scene=$name; Language=$lang; Theme=$mode; Zoom=$level
+                        File="$name-$lang-$mode$suffix.png"; Caption=$caption
+                    }
+                }
+            }
+        }
+    })
+    $selected = @($variants | Where-Object {
+        $_.Scene -in $Scene -and $_.Language -in $Language -and $_.Theme -in $Theme -and $_.Zoom -in $Zoom
+    })
+    if ($selected.Count -eq 0) { throw 'No shots match the requested scene, language, theme and zoom.' }
     # New state on every invocation. Never clear a project or a prior capture session.
     $id = [string]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
     $batch = Join-Path $root "target\uix\sessions\$id"
@@ -108,34 +134,31 @@ try {
         Write-SceneRecord $resultRuns '20260102T160500Z-00000003' 'stop.jsonl' 'crates\hbs_runs\src\fixtures\first-stop.run.jsonl' (@('fixtures\s7\stop\two.hbt') + $boardInputs)
     }
     $count = 0
-    foreach ($lang in $Language) {
-        foreach ($mode in $Theme) {
-            foreach ($name in $Scene) {
-                & $exe $id $name $lang $mode
-                if ($LASTEXITCODE -ne 0) { throw "Capture failed: $name $lang $mode ($LASTEXITCODE)" }
-                $count++
+    foreach ($shot in $selected) {
+        & $exe $id $shot.Scene $shot.Language $shot.Theme $shot.Zoom
+        if ($LASTEXITCODE -ne 0) { throw "Capture failed: $($shot.File) ($LASTEXITCODE)" }
+        $count++
+    }
+    $html = @(
+        '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>hbstudio scene captures</title>'
+        '<style>body{font:16px system-ui;margin:24px;color:#232831}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:16px}figure{margin:0}img{width:100%;height:auto}figcaption{padding:4px 0 10px}section{margin-bottom:40px}</style>'
+        '<h1>hbstudio scene captures</h1>'
+        foreach ($name in $all) {
+            $available = @($variants | Where-Object {
+                $_.Scene -eq $name -and (Test-Path -LiteralPath (Join-Path $shots $_.File) -PathType Leaf)
+            })
+            if ($available.Count -eq 0) { continue }
+            "<section><h2>$name</h2><main>"
+            foreach ($shot in $available) {
+                $file = $shot.File
+                $label = "$($shot.Language) &middot; One $($shot.Theme)$($shot.Caption)"
+                "<figure><a href='$file'><img loading='lazy' src='$file' alt='$name $label'></a><figcaption>$label</figcaption></figure>"
             }
+            '</main></section>'
         }
-    }
-    if ($count -eq $all.Count * 4) {
-        $html = @(
-            '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>hbstudio scene captures</title>'
-            '<style>body{font:16px system-ui;margin:24px;color:#232831}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:16px}figure{margin:0}img{width:100%;height:auto}figcaption{padding:4px 0 10px}section{margin-bottom:40px}</style>'
-            '<h1>hbstudio scene captures</h1>'
-            foreach ($name in $all) {
-                "<section><h2>$name</h2><main>"
-                foreach ($lang in @('en','ko')) {
-                    foreach ($mode in @('dark','light')) {
-                        $file = "$name-$lang-$mode.png"
-                        "<figure><a href='$file'><img loading='lazy' src='$file' alt='$name $lang $mode'></a><figcaption>$lang &middot; One $mode</figcaption></figure>"
-                    }
-                }
-                '</main></section>'
-            }
-            '</html>'
-        )
-        [IO.File]::WriteAllLines((Join-Path $shots 'index.html'), [string[]]$html)
-    }
+        '</html>'
+    )
+    [IO.File]::WriteAllLines((Join-Path $shots 'index.html'), [string[]]$html)
     Write-Host ("Captured {0} PNGs in {1:N1} s: {2}" -f $count,$timer.Elapsed.TotalSeconds,$shots)
 } finally {
     if ($null -ne $lock) { $lock.Dispose() }

@@ -180,6 +180,124 @@ fn panel_headers_and_status_switches_keep_their_mock_spacing_at_each_zoom(cx: &m
 }
 
 #[gpui::test]
+fn zoomed_toolbar_keeps_the_status_and_more_inside_its_own_dock(cx: &mut TestAppContext) {
+    struct Tools(Entity<UiAppearance>);
+    impl Render for Tools {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let metrics = self.0.read(cx).snapshot().metrics;
+            div()
+                .flex()
+                .items_center()
+                .child(
+                    div()
+                        .debug_selector(|| "test-run-actions".into())
+                        .flex_none()
+                        .w(px(metrics.rem_pixels(23.)))
+                        .child("Continue / Stop"),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "test-run-status".into())
+                        .flex_none()
+                        .w(px(metrics.rem_pixels(17.)))
+                        .child("Paused · Breakpoint · Line 25"),
+                )
+        }
+    }
+    struct Subtitle;
+    impl Render for Subtitle {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().child("tests/boot.hbt")
+        }
+    }
+    // The assembly's Studio layout at UI 14 is 270 DIP left and 290 DIP right.
+    let mut studio = LayoutState::default();
+    studio.regions[Region::Left.index()].preferred = PreferredSize::WidthRem(270. / 14.);
+    studio.regions[Region::Right.index()].preferred = PreferredSize::WidthRem(290. / 14.);
+    let mut f = Fixture::new(cx, true, Some(studio));
+    f.cx.simulate_resize(size(px(1400.), px(860.)));
+    f.cx.update(|window, cx| {
+        f.view.update(cx, |s, cx| {
+            let appearance = s.appearance.clone();
+            let tools = cx.new(|_| Tools(appearance));
+            s.panels[Region::Bottom.index()][0].header = Some(
+                crate::PanelHeader::default()
+                    .subtitle(cx.new(|_| Subtitle))
+                    .tools(tools),
+            );
+            s.activate_panel("p3-0", false, window, cx).unwrap();
+            s.set_open(Region::Right, true, window, cx);
+        })
+    });
+    for font in [12, 18] {
+        f.cx.update(|_, cx| {
+            let appearance = f.view.read(cx).appearance.clone();
+            appearance.update(cx, |a, cx| {
+                a.set_fonts(FontSize::new(font).unwrap(), FontSize::CONTENT_DEFAULT, cx)
+            });
+        });
+        f.draw();
+        f.draw();
+        let head = f.cx.debug_bounds("shell-dock-header-p3-0").unwrap();
+        let tools = f.cx.debug_bounds("shell-panel-tools-p3-0").unwrap();
+        let status = f.cx.debug_bounds("test-run-status").unwrap();
+        let menu = f.cx.debug_bounds("shell-panel-menu-p3-0").unwrap();
+        let next_dock = f.cx.debug_bounds("shell-dock-header-p2-0").unwrap();
+        assert!(tools.left() >= head.left() && tools.right() <= menu.left());
+        assert!(menu.right() <= head.right() && head.right() <= next_dock.left());
+        assert!(
+            status.left() >= tools.left() && status.right() <= tools.right() + px(1.),
+            "UI {font}: status {status:?} in tools {tools:?}"
+        );
+        let [title_width, subtitle_width] = ["shell-panel-title-p3-0", "shell-panel-subtitle-p3-0"]
+            .map(|selector| f.cx.debug_bounds(selector).map_or(px(0.), |b| b.size.width));
+        let near = |actual: Pixels, expected: Pixels| {
+            assert!(
+                (actual - expected).abs() <= px(1.),
+                "UI {font}: {actual:?}, expected {expected:?}"
+            )
+        };
+        near(status.size.width, px(17. * font as f32));
+        if font == 12 {
+            assert!(title_width > px(0.));
+            assert!(subtitle_width > px(0.));
+        } else {
+            let scroll = f.view.read_with(&f.cx, |s, _| {
+                s.panels[Region::Bottom.index()][0]
+                    .header
+                    .as_ref()
+                    .unwrap()
+                    .tools
+                    .as_ref()
+                    .unwrap()
+                    .scroll
+                    .clone()
+            });
+            near(title_width, px(0.));
+            near(subtitle_width, px(0.));
+            let actions = f.cx.debug_bounds("test-run-actions").unwrap();
+            let overflow = actions.size.width + status.size.width - tools.size.width;
+            assert!(
+                overflow > px(0.),
+                "UI {font}: {actions:?}, {status:?}, {tools:?}"
+            );
+            near(scroll.max_offset().x, overflow);
+            near(scroll.offset().x, -overflow);
+            near(status.right(), tools.right());
+            scroll.set_offset(gpui::point(px(0.), px(0.)));
+            f.draw();
+            let actions = f.cx.debug_bounds("test-run-actions").unwrap();
+            near(actions.left(), tools.left());
+            assert!(actions.right() <= tools.right());
+        }
+        f.cx.simulate_click(menu.center(), Modifiers::none());
+        f.draw();
+        assert!(f.cx.debug_bounds("menu-popup").is_some());
+        f.key("escape");
+    }
+}
+
+#[gpui::test]
 fn painted_geometry_title_activation_and_native_hit_areas(cx: &mut TestAppContext) {
     let mut f = Fixture::new(cx, true, None);
     for font in [12, 16, 24] {
@@ -1081,4 +1199,45 @@ fn a_panel_moved_twice_opens_in_the_former_region_the_saved_layout_shows(cx: &mu
         assert_eq!(region_of(&view, &mut vcx), Some(placed), "{named:?}");
         drop(vcx);
     }
+}
+
+#[gpui::test]
+fn the_status_bar_shows_checked_zeroes_and_each_nonzero_severity(cx: &mut TestAppContext) {
+    let mut f = Fixture::new(cx, true, None);
+    f.open_document("test.hbt");
+    let view = f.view.clone();
+    let counts = |values: [Option<&str>; 4]| {
+        values.map(|value| {
+            value.map(|number| DiagnosticCount {
+                number: number.to_owned().into(),
+                tooltip: "Result of check".into(),
+            })
+        })
+    };
+    view.update(&mut f.cx, |shell, cx| {
+        shell.set_document_indicators(
+            counts([Some("0"), Some("0"), Some("2"), Some("0")]),
+            None,
+            cx,
+        )
+    });
+    f.draw();
+    for name in [
+        "shell-status-diagnostic-Error",
+        "shell-status-diagnostic-Warning",
+        "shell-status-diagnostic-Unresolved",
+    ] {
+        assert!(f.cx.debug_bounds(name).is_some(), "{name}");
+    }
+    assert!(f.cx.debug_bounds("shell-status-diagnostic-Hint").is_none());
+    view.update(&mut f.cx, |shell, cx| {
+        shell.set_document_indicators(counts([None, None, Some("0"), Some("1")]), None, cx)
+    });
+    f.draw();
+    assert!(f.cx.debug_bounds("shell-status-diagnostic-Error").is_none());
+    assert!(
+        f.cx.debug_bounds("shell-status-diagnostic-Unresolved")
+            .is_none()
+    );
+    assert!(f.cx.debug_bounds("shell-status-diagnostic-Hint").is_some());
 }

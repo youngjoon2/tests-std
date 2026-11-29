@@ -1,6 +1,6 @@
 use crate::{Command, Region, SHELL_COMMANDS};
-use gpui::{AnyView, App, Entity, Render, SharedString, Window};
-use std::{fmt, rc::Rc};
+use gpui::{AnyView, App, Entity, Pixels, Render, ScrollHandle, SharedString, Window};
+use std::{cell::Cell, fmt, rc::Rc};
 
 pub(crate) type Factory = Box<dyn FnOnce(&mut Window, &mut App) -> AnyView>;
 pub(crate) type MenuCallback = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -26,11 +26,17 @@ impl PanelMenuItem {
 
 type ChoosePanelItem = Rc<dyn Fn(Option<usize>, &mut Window, &mut App)>;
 type MoreItems = Box<dyn Fn(&App) -> Vec<PanelMenuItem>>;
+pub(crate) struct HeaderTools {
+    pub view: AnyView,
+    pub scroll: ScrollHandle,
+    pub last_overflow: Rc<Cell<Pixels>>,
+}
+
 /// The panel owns and updates the subtitle and tools. The shell lays them out and owns Close.
 #[derive(Default)]
 pub struct PanelHeader {
     pub(crate) subtitle: Option<AnyView>,
-    pub(crate) tools: Option<AnyView>,
+    pub(crate) tools: Option<HeaderTools>,
     pub(crate) more: Option<MoreItems>,
 }
 impl PanelHeader {
@@ -39,7 +45,11 @@ impl PanelHeader {
         self
     }
     pub fn tools(mut self, view: impl Into<AnyView>) -> Self {
-        self.tools = Some(view.into());
+        self.tools = Some(HeaderTools {
+            view: view.into(),
+            scroll: ScrollHandle::new(),
+            last_overflow: Default::default(),
+        });
         self
     }
     pub fn more(mut self, items: impl Fn(&App) -> Vec<PanelMenuItem> + 'static) -> Self {
