@@ -390,3 +390,70 @@ fn a_bench_connections_values_are_headed_by_the_connection(cx: &mut TestAppConte
     );
     assert!(!form.simulation);
 }
+
+/// FU-RUN: once the engine closed the connection whose values the monitor shows (the station's
+/// connection is no longer it: its closed observation took it), the values stay and the head
+/// says the connection is closed with the fixed word `연결 안 됨` / `Disconnected`, in both
+/// languages; while the connection is open the head has no such word. The slips: a closed
+/// connection's values headed as a live connection's, the word in one language only, an open
+/// connection called disconnected, the closed connection's values dropped.
+#[gpui::test]
+fn a_closed_bench_connections_head_says_it_is_disconnected(cx: &mut TestAppContext) {
+    let station = cx.new(|cx| Station::new(None, cx));
+    let publish = |station: &Entity<Station>, connection: Option<u64>, cx: &mut App| {
+        station.update(cx, |s, cx| {
+            let mut state = (*s.snapshot()).clone();
+            state.bench.connection = connection;
+            state.bench.monitor = Arc::new(MonitorSnapshot {
+                session: Some(MonitorSession::Bench(8)),
+                batches: [Arc::new(MonitorUpdate {
+                    session: MonitorSession::Bench(8),
+                    sequence: 1,
+                    at: Nanos(10),
+                    clock: Known::Known(ClockName::Engine),
+                    readings: vec![MonitorReading {
+                        source: Known::Known(Source::Bench),
+                        clock: Known::Known(ClockName::Engine),
+                        ..reading("main", "current", "current", EvidenceValue::Integer(2), 10)
+                    }],
+                    device: None,
+                    console: vec![],
+                    issues: vec![],
+                    lost: 0,
+                })]
+                .into(),
+                ..Default::default()
+            });
+            hbs_station::fixtures::publish(s, state, cx);
+        })
+    };
+    cx.update(|cx| publish(&station, Some(8), cx));
+    let (panel, window) = panel(cx, &station, None);
+    let head =
+        |window: &mut VisualTestContext| window.update(|_, cx| panel.read(cx).head().cloned());
+    assert_eq!(
+        head(window),
+        Some(MonitorHead {
+            text: "벤치 연결 8".into(),
+            severity: Severity::Info,
+        })
+    );
+    window.update(|_, cx| publish(&station, None, cx));
+    window.run_until_parked();
+    assert_eq!(
+        head(window),
+        Some(MonitorHead {
+            text: "벤치 연결 8 · 연결 안 됨".into(),
+            severity: Severity::Info,
+        })
+    );
+    let rows = window.update(|_, cx| panel.read(cx).rows());
+    row(&rows, "main.current.current · 2 · 측정 · 벤치 드라이버");
+    let look = window.update(|_, cx| panel.read(cx).look.clone());
+    window.update(|_, cx| look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::English, cx)));
+    window.run_until_parked();
+    assert_eq!(
+        head(window).map(|h| h.text),
+        Some("Bench connection 8 · Disconnected".into())
+    );
+}

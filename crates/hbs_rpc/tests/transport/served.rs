@@ -6,7 +6,7 @@ use futures::FutureExt;
 #[test]
 fn the_served_side_sees_the_input_end_while_its_caller_is_blocked_and_still_answers() {
     if supervised(
-        "served::the_served_side_sees_the_input_end_while_its_caller_is_blocked_and_still_answers",
+        "transport::served::the_served_side_sees_the_input_end_while_its_caller_is_blocked_and_still_answers",
     ) {
         return;
     }
@@ -43,8 +43,9 @@ fn the_served_side_sees_the_input_end_while_its_caller_is_blocked_and_still_answ
 
 #[test]
 fn the_served_side_drops_lossy_messages_and_keeps_a_slot_for_an_urgent_one() {
-    if supervised("served::the_served_side_drops_lossy_messages_and_keeps_a_slot_for_an_urgent_one")
-    {
+    if supervised(
+        "transport::served::the_served_side_drops_lossy_messages_and_keeps_a_slot_for_an_urgent_one",
+    ) {
         return;
     }
     test(async {
@@ -132,7 +133,7 @@ async fn answer(peer: &mut Fixture, pending: PendingResponse, what: &str) -> Mes
 #[test]
 fn a_served_child_s_notifications_between_its_answers_arrive_in_write_order() {
     if supervised(
-        "served::a_served_child_s_notifications_between_its_answers_arrive_in_write_order",
+        "transport::served::a_served_child_s_notifications_between_its_answers_arrive_in_write_order",
     ) {
         return;
     }
@@ -188,8 +189,9 @@ fn a_served_child_s_notifications_between_its_answers_arrive_in_write_order() {
 
 #[test]
 fn callback_ids_match_their_own_direction_on_reverse_order_replies_and_eof() {
-    if supervised("served::callback_ids_match_their_own_direction_on_reverse_order_replies_and_eof")
-    {
+    if supervised(
+        "transport::served::callback_ids_match_their_own_direction_on_reverse_order_replies_and_eof",
+    ) {
         return;
     }
     test(async {

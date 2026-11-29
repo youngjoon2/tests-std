@@ -5,12 +5,10 @@
     reason = "test setup and assertions fail loudly on purpose, also in helpers outside #[test] functions"
 )]
 
-#[path = "mcp_support/peer.rs"]
 mod peer;
 
+use crate::support::kit;
 use futures::{Future, FutureExt, StreamExt, executor::block_on, future::poll_fn};
-#[path = "support/kit.rs"]
-mod kit;
 use hbs_rpc::{mcp::*, *};
 use kit::supervised;
 use serde_json::{Value, json};
@@ -39,7 +37,7 @@ impl Fixture {
         let cwd = kit::directory("peer").canonicalize().unwrap();
         let (connection, events) = connect(LaunchSpec {
             executable: std::env::current_exe().unwrap(),
-            args: ["--exact", "peer::entry", "--nocapture", "--quiet"]
+            args: ["--exact", "mcp::peer::entry", "--nocapture", "--quiet"]
                 .map(Into::into)
                 .into(),
             cwd: cwd.clone(),
@@ -164,7 +162,7 @@ fn duplicate_result(error: McpError, operation: Operation, path: &str, key: &str
 
 #[test]
 fn duplicate_survey_initialize_rows_fail_the_session() {
-    if supervised("duplicate_survey_initialize_rows_fail_the_session") {
+    if supervised("mcp::duplicate_survey_initialize_rows_fail_the_session") {
         return;
     }
     block_on(async {
@@ -261,7 +259,7 @@ fn duplicate_survey_initialize_rows_fail_the_session() {
 
 #[test]
 fn duplicate_survey_list_and_call_rows_fail_whole_operations() {
-    if supervised("duplicate_survey_list_and_call_rows_fail_whole_operations") {
+    if supervised("mcp::duplicate_survey_list_and_call_rows_fail_whole_operations") {
         return;
     }
     block_on(async {
@@ -386,7 +384,7 @@ fn duplicate_survey_list_and_call_rows_fail_whole_operations() {
 
 #[test]
 fn opaque_interiors_and_old_revision_extensions_are_preserved() {
-    if supervised("opaque_interiors_and_old_revision_extensions_are_preserved") {
+    if supervised("mcp::opaque_interiors_and_old_revision_extensions_are_preserved") {
         return;
     }
     block_on(async {
@@ -443,7 +441,7 @@ fn opaque_interiors_and_old_revision_extensions_are_preserved() {
 
 #[test]
 fn duplicate_server_methods_are_faults_without_replies() {
-    if supervised("duplicate_server_methods_are_faults_without_replies") {
+    if supervised("mcp::duplicate_server_methods_are_faults_without_replies") {
         return;
     }
     block_on(async {
@@ -479,7 +477,7 @@ fn duplicate_server_methods_are_faults_without_replies() {
 
 #[test]
 fn accepted_revisions_order_raw_fields_and_tools() {
-    if supervised("accepted_revisions_order_raw_fields_and_tools") {
+    if supervised("mcp::accepted_revisions_order_raw_fields_and_tools") {
         return;
     }
     block_on(async {
@@ -559,7 +557,7 @@ fn accepted_revisions_order_raw_fields_and_tools() {
 
 #[test]
 fn failed_initialization_is_terminal_with_original_response() {
-    if supervised("failed_initialization_is_terminal_with_original_response") {
+    if supervised("mcp::failed_initialization_is_terminal_with_original_response") {
         return;
     }
     block_on(async {
@@ -653,7 +651,7 @@ fn failed_initialization_is_terminal_with_original_response() {
 
 #[test]
 fn silence_is_pending_until_close_and_abnormal_exit_ends_all_requests() {
-    if supervised("silence_is_pending_until_close_and_abnormal_exit_ends_all_requests") {
+    if supervised("mcp::silence_is_pending_until_close_and_abnormal_exit_ends_all_requests") {
         return;
     }
     block_on(async {
@@ -706,7 +704,9 @@ fn silence_is_pending_until_close_and_abnormal_exit_ends_all_requests() {
 
 #[test]
 fn dropping_pending_sends_no_cancel_and_dropping_initialization_cannot_restart() {
-    if supervised("dropping_pending_sends_no_cancel_and_dropping_initialization_cannot_restart") {
+    if supervised(
+        "mcp::dropping_pending_sends_no_cancel_and_dropping_initialization_cannot_restart",
+    ) {
         return;
     }
     block_on(async {
@@ -737,7 +737,7 @@ fn dropping_pending_sends_no_cancel_and_dropping_initialization_cannot_restart()
 
 #[test]
 fn tools_capability_empty_list_and_bad_arguments_are_explicit() {
-    if supervised("tools_capability_empty_list_and_bad_arguments_are_explicit") {
+    if supervised("mcp::tools_capability_empty_list_and_bad_arguments_are_explicit") {
         return;
     }
     block_on(async {
@@ -780,7 +780,7 @@ fn tools_capability_empty_list_and_bad_arguments_are_explicit() {
 
 #[test]
 fn malformed_tool_envelopes_are_distinct_and_preserve_source() {
-    if supervised("malformed_tool_envelopes_are_distinct_and_preserve_source") {
+    if supervised("mcp::malformed_tool_envelopes_are_distinct_and_preserve_source") {
         return;
     }
     block_on(async {
@@ -886,7 +886,7 @@ fn malformed_tool_envelopes_are_distinct_and_preserve_source() {
 
 #[test]
 fn rpc_errors_and_no_response_never_become_tool_results() {
-    if supervised("rpc_errors_and_no_response_never_become_tool_results") {
+    if supervised("mcp::rpc_errors_and_no_response_never_become_tool_results") {
         return;
     }
     block_on(async {
@@ -916,7 +916,7 @@ fn rpc_errors_and_no_response_never_become_tool_results() {
 
 #[test]
 fn pagination_has_cursor_page_tool_and_byte_bounds() {
-    if supervised("pagination_has_cursor_page_tool_and_byte_bounds") {
+    if supervised("mcp::pagination_has_cursor_page_tool_and_byte_bounds") {
         return;
     }
     block_on(async {
@@ -952,8 +952,9 @@ fn pagination_has_cursor_page_tool_and_byte_bounds() {
 
 #[test]
 fn server_requests_and_unrecognized_messages_are_visible_and_connection_continues() {
-    if supervised("server_requests_and_unrecognized_messages_are_visible_and_connection_continues")
-    {
+    if supervised(
+        "mcp::server_requests_and_unrecognized_messages_are_visible_and_connection_continues",
+    ) {
         return;
     }
     block_on(async {

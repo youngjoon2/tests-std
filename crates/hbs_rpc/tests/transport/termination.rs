@@ -4,7 +4,7 @@ use futures::FutureExt;
 #[test]
 fn idle_stdout_termination_is_independent_of_events_and_reaping_for_both_policies() {
     if supervised(
-        "termination::idle_stdout_termination_is_independent_of_events_and_reaping_for_both_policies",
+        "transport::termination::idle_stdout_termination_is_independent_of_events_and_reaping_for_both_policies",
     ) {
         return;
     }
@@ -59,7 +59,7 @@ fn idle_stdout_termination_is_independent_of_events_and_reaping_for_both_policie
 #[test]
 fn queue_full_notifies_without_consuming_events_and_preserves_the_terminal_fault() {
     if supervised(
-        "termination::queue_full_notifies_without_consuming_events_and_preserves_the_terminal_fault",
+        "transport::termination::queue_full_notifies_without_consuming_events_and_preserves_the_terminal_fault",
     ) {
         return;
     }
@@ -90,7 +90,9 @@ fn queue_full_notifies_without_consuming_events_and_preserves_the_terminal_fault
 
 #[test]
 fn retained_signal_does_not_retain_owned_tree_or_cooperative_stdin() {
-    if supervised("termination::retained_signal_does_not_retain_owned_tree_or_cooperative_stdin") {
+    if supervised(
+        "transport::termination::retained_signal_does_not_retain_owned_tree_or_cooperative_stdin",
+    ) {
         return;
     }
     test(async {

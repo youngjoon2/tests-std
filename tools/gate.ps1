@@ -5,7 +5,11 @@
 #
 # The last line printed is "[gate] PASS (...)" or "[gate] FAIL [<stage>]: <reason>"; the exit code
 # is 0 or 1 accordingly. Stages run cheapest first:
-#   inputs, toolchain, paths (core only), format, layers, scans, dependencies, clippy, tests.
+#   inputs, toolchain, paths (core only), format, links, layers, scans, dependencies, clippy, tests.
+# links checks the relative links of the Markdown files (tools\lib\links.ps1): every one in full
+# mode; in core mode every link of a changed Markdown file and the links of other Markdown files
+# to a changed path. layers also checks that the app folder of ops\build-app.ps1 and
+# ops\build-app.cmd is the one the product source forms (policy entry appFolder).
 # Core mode lints and tests only the workspace crates that own changed files, the crates whose
 # source reads a changed file at compile time (include_str!/include_bytes!; a crate whose reads
 # the scan cannot resolve whenever a file other than a .rs file changed) and the scope's "crate"
@@ -41,6 +45,7 @@ $script:ToolsRoot = $PSScriptRoot
 $script:PolicyRepo = Split-Path -Parent $PSScriptRoot
 $script:Utf8 = New-Object Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot 'lib\tokens.ps1')
+. (Join-Path $PSScriptRoot 'lib\links.ps1')
 
 # Protected set (fixed by the lead). Matched case-insensitively.
 $script:ProtectedPatterns = @('**/Cargo.toml', 'Cargo.lock', 'deny.toml', 'rust-toolchain.toml',
@@ -968,6 +973,12 @@ function Show-CompileReads($Model) {
 
 function Test-Api($Policy, $Model, [string[]]$Files) {
     $errors = @()
+    foreach ($spec in $Policy.api) {
+        if (-not $spec.PSObject.Properties['testsFolder']) { continue }
+        $mode = [string]$spec.testsFolder
+        if (-not (Test-In $mode @('skip', 'scan'))) { $errors += "policy: api rule $($spec.name) has testsFolder '$mode'; it is 'skip' or 'scan'" }
+    }
+    if ($errors.Count -gt 0) { return [pscustomobject]@{ Errors = $errors; Crates = 0; FixtureFiles = 0 } }
     $rsFiles = @($Files | Where-Object { Test-RustFile $_ })
     $dirs = @($Model.Members | Where-Object { $_.Rel } | ForEach-Object { $_.Rel + '/' })
     $checked = 0
@@ -1017,12 +1028,239 @@ function Test-Api($Policy, $Model, [string[]]$Files) {
             $applies = @(Expand-Names $Policy $spec.appliesTo)
             $except = @(Expand-Names $Policy $spec.except)
             if (-not (Test-NameIn $member.Name $applies) -or (Test-NameIn $member.Name $except)) { continue }
-            $findings = [HbsGate.RustApi]::Check([string[]]$own, $texts, (New-ApiRule $spec))
+            # A rule with testsFolder "skip" does not read the crate's tests\ folder (rule
+            # invoke-path); every other rule reads every .rs file of the crate.
+            $ruleFiles = [string[]]$own
+            $ruleTexts = $texts
+            if ($spec.PSObject.Properties['testsFolder'] -and [string]::Equals([string]$spec.testsFolder, 'skip', $script:Ordinal)) {
+                $keep = @(for ($k = 0; $k -lt $own.Count; $k++) { if (-not $own[$k].Substring($prefix.Length).StartsWith('tests/', $script:Ordinal)) { $k } })
+                $ruleFiles = [string[]]@($keep | ForEach-Object { $own[$_] })
+                $ruleTexts = [string[]]@($keep | ForEach-Object { $texts[$_] })
+            }
+            if ($ruleFiles.Count -eq 0) { continue }
+            $findings = [HbsGate.RustApi]::Check($ruleFiles, [string[]]$ruleTexts, (New-ApiRule $spec))
             foreach ($finding in $findings) { $errors += "$($member.Name): $($finding.ToString())" }
         }
         $checked++
     }
     return [pscustomobject]@{ Errors = $errors; Crates = $checked; FixtureFiles = $fixtureChecked }
+}
+
+# ---- app folder -----------------------------------------------------------------------------
+# The app folder target\app\ that ops\build-app.ps1 and ops\build-app.cmd lay out (tools\README.md,
+# "App folder") must be the one the programs look for. Each name is read from the line of product
+# source that forms it (Get-AppLayout); each script's lists of executables and folders must hold
+# exactly those names, each executable with the package whose bin target builds it; every
+# executable name that product source (crates\*\src\) forms with with_file_name must be in the
+# layout. The layers stage runs it in every mode when the policy has an appFolder entry.
+# tools\test-gate.ps1 defines these four functions from their text here (they take every input
+# as an argument and use nothing else of this script), checks them on fixtures and uses the
+# layout for its runs of the two scripts with stand-ins.
+
+function Find-SourceName([string]$Root, [string]$Relative, [string]$Pattern, [string]$What, $Problems) {
+    # The group 'name' of the one match of $Pattern in the repository file $Relative ('' when the
+    # pattern has no such group); $null, with a problem, when it matches no time or more than once.
+    $path = Join-Path $Root $Relative
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        $Problems.Add("$Relative is not there, so $What is not read from it")
+        return $null
+    }
+    $found = [regex]::Matches([IO.File]::ReadAllText($path), $Pattern)
+    if ($found.Count -ne 1) {
+        $Problems.Add("$Relative forms $What $($found.Count) time(s) in the form the gate reads, not once: change the layout of ops\build-app.ps1 and ops\build-app.cmd and Get-AppLayout in tools\gate.ps1 with it")
+        return $null
+    }
+    if ($found[0].Groups['name'].Success) { return $found[0].Groups['name'].Value }
+    return ''
+}
+
+function Get-AppLayout([string]$Root, $Packages, [string[]]$Files) {
+    # What the code finds in the app folder: Entries (Name; Kind file or folder; From, the
+    # repository folder a folder is a copy of; What, the code that finds it), Bins (bin target ->
+    # package, for every bin target of the workspace packages $Packages), Packs (the product pack
+    # place's name), PackIds (the product packs hbs-driver-std.exe reads below it), Swept (the
+    # executable names product source forms with with_file_name, from the .rs files of $Files
+    # under crates\*\src\) and Problems.
+    $ordinal = [StringComparison]::Ordinal
+    $problems = New-Object 'Collections.Generic.List[string]'
+    $entries = New-Object 'Collections.Generic.List[object]'
+    $places = 'crates/hbs_files/src/places.rs'
+    $install = 'crates/hbs_cli/src/install.rs'
+    $inputs = 'crates/hbstudio/src/inputs.rs'
+
+    $bins = New-Object 'Collections.Generic.Dictionary[string,string]' -ArgumentList ([StringComparer]::Ordinal)
+    $appBins = @()
+    foreach ($package in @($Packages)) {
+        foreach ($target in @($package.targets)) {
+            if (@($target.kind | Where-Object { [string]::Equals([string]$_, 'bin', $ordinal) }).Count -eq 0) { continue }
+            if ($bins.ContainsKey([string]$target.name)) { $problems.Add("two packages build $($target.name).exe") } else { $bins[[string]$target.name] = [string]$package.name }
+            if ([string]::Equals([string]$package.name, 'hbstudio', $ordinal)) { $appBins += [string]$target.name }
+        }
+    }
+    # The app: the one bin target of package hbstudio, whose path app_places and engine_path take.
+    if ($appBins.Count -eq 1) {
+        $entries.Add([pscustomobject]@{ Name = $appBins[0] + '.exe'; Kind = 'file'; From = ''; What = 'the app (the bin target of package hbstudio)' })
+    } else {
+        $problems.Add("package hbstudio has $($appBins.Count) bin targets, not the one app")
+    }
+    $source = Find-SourceName $Root 'crates/hbs_files/src/fixtures/mod.rs' 'pub fn product_place\(\) -> PathBuf \{\s*repository\(\)\.join\("(?<name>[^"]+)"\)\s*\}' 'the repository folder that is the product pack place (hbs_files::fixtures::product_place)' $problems
+    $named = @(
+        ,@($places, 'pub fn engine_path\(executable: &Path\) -> PathBuf \{\s*executable\.with_file_name\("(?<name>[^"]+)"\)\s*\}', 'file', '', 'the engine beside the app (hbs_files::engine_path)')
+        ,@($install, 'const SIM_HOST: &str = "(?<name>[^"]+)";', 'file', '', 'the simulator host beside hbs.exe (Install::sim_host)')
+        ,@($install, 'driver_std: executable\.with_file_name\("(?<name>[^"]+)"\)', 'file', '', 'the descriptor driver beside hbs.exe (Install::driver_std)')
+        ,@($inputs, 'knowledge_executable: engine\.path\(\)\.with_file_name\("(?<name>[^"]+)"\)', 'file', '', 'the knowledge server beside hbs.exe (AppInputs::conversation_places)')
+        ,@($inputs, 'operate_executable: engine\.path\(\)\.with_file_name\("(?<name>[^"]+)"\)', 'file', '', 'the operation server beside hbs.exe (AppInputs::conversation_places)')
+        ,@($places, 'pub const PRODUCT_PACKS: &str = "(?<name>[^"]+)";', 'folder', $source, 'the product pack place (hbs_files::PRODUCT_PACKS)')
+        ,@($install, 'templates: executable\.with_file_name\("(?<name>[^"]+)"\)', 'folder', 'templates', 'the templates beside hbs.exe (Install::templates)')
+    )
+    $packs = $null
+    foreach ($anchor in $named) {
+        $name = Find-SourceName $Root $anchor[0] $anchor[1] $anchor[4] $problems
+        if ($null -eq $name) { continue }
+        $entries.Add([pscustomobject]@{ Name = $name; Kind = $anchor[2]; From = $anchor[3]; What = $anchor[4] })
+        if ($anchor[1].StartsWith('pub const PRODUCT_PACKS', $ordinal)) { $packs = $name }
+    }
+    # The places that use those names: hbs.exe, the app and hbs-driver-std.exe all look in the
+    # folder of their own executable.
+    $formed = @(
+        ,@($places, 'product_packs: executable\.with_file_name\(PRODUCT_PACKS\)', 'the product pack place beside the app (hbs_files::app_places)')
+        ,@('crates/hbs_workspace/src/folders.rs', 'engine: Arc::from\(hbs_files::engine_path\(executable\)\)', 'the engine of the app (hbs_workspace::app_places)')
+        ,@($install, 'use hbs_files::PRODUCT_PACKS;', 'the product pack place of hbs.exe, named by hbs_files')
+        ,@($install, 'packs: executable\.with_file_name\(PRODUCT_PACKS\)', 'the product pack place beside hbs.exe (Install::packs)')
+        ,@($install, 'sim_host: executable\.with_file_name\(SIM_HOST\)', 'the simulator host beside hbs.exe (Install::sim_host)')
+        ,@('crates/hbs_driver_std/src/load.rs', 'install\s*\.join\(hbs_files::PRODUCT_PACKS\)\s*\.join\(expected\.id\)', 'the product packs hbs-driver-std.exe reads beside itself')
+    )
+    foreach ($anchor in $formed) { [void](Find-SourceName $Root $anchor[0] $anchor[1] $anchor[2] $problems) }
+    $table = Find-SourceName $Root 'crates/hbs_files/src/product.rs' '(?s)pub const PRODUCT_PACK_TABLE: &\[ExpectedPack\] = &\[(?<name>.*?)\];' 'the product pack table (hbs_files::PRODUCT_PACK_TABLE)' $problems
+    $ids = @()
+    if ($null -ne $table) { $ids = @([regex]::Matches($table, 'id: "(?<id>[^"]+)"') | ForEach-Object { $_.Groups['id'].Value }) }
+    if ($ids.Count -eq 0) { $problems.Add('no product pack id read from hbs_files::PRODUCT_PACK_TABLE') }
+
+    # Every executable name product source forms with with_file_name (a literal, or a constant of
+    # the same file) is one the layout holds.
+    $exes = [string[]]@($entries | Where-Object { $_.Kind -eq 'file' } | ForEach-Object { $_.Name })
+    $swept = New-Object 'Collections.Generic.List[string]'
+    foreach ($relative in @($Files)) {
+        if ($relative -cnotmatch '^crates/[^/]+/src/' -or -not $relative.EndsWith('.rs', [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $text = [IO.File]::ReadAllText((Join-Path $Root $relative))
+        foreach ($call in [regex]::Matches($text, 'with_file_name\(\s*(?:"(?<literal>[^"]*)"|(?<constant>[A-Z][A-Z0-9_]*))\s*\)')) {
+            $name = $call.Groups['literal'].Value
+            if ($call.Groups['constant'].Success) {
+                $name = ''
+                $value = [regex]::Match($text, '\bconst ' + $call.Groups['constant'].Value + ': &str = "(?<value>[^"]*)";')
+                if ($value.Success) { $name = $value.Groups['value'].Value }
+            }
+            if (-not $name.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $swept.Add("${relative}: $name")
+            if ([Array]::IndexOf($exes, $name) -lt 0) { $problems.Add("$relative forms $name beside an executable, and the layout does not hold it") }
+        }
+    }
+    if ($swept.Count -eq 0) { $problems.Add('the sweep found no executable name formed with with_file_name') }
+    return [pscustomobject]@{ Entries = $entries.ToArray(); Bins = $bins; Packs = $packs; PackIds = $ids; Swept = $swept.ToArray(); Problems = $problems }
+}
+
+function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
+    # The layout each script declares: Ps1 and Cmd, each with Executables (Package, Bin: the
+    # package and the bin target that builds <Bin>.exe) and Folders (copied from the tree's
+    # folders of the same name); $null for a script that is not there or not read.
+    $ordinal = [StringComparison]::Ordinal
+    $result = [pscustomobject]@{ Ps1 = $null; Cmd = $null }
+    $path = Join-Path $Root $Ps1
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { $Problems.Add("$Ps1 is not there") }
+    else {
+        $text = [IO.File]::ReadAllText($path)
+        $blocks = [regex]::Matches($text, '(?ms)^\$executables = @\(\r?\n(?<body>.*?)^\)')
+        $lists = [regex]::Matches($text, '(?m)^\$folders = @\((?<body>[^)\r\n]*)\)')
+        if ($blocks.Count -ne 1) { $Problems.Add("$Ps1 lists its executables (`$executables = @( ... )) $($blocks.Count) time(s) in the form the gate reads, not once") }
+        if ($lists.Count -ne 1) { $Problems.Add("$Ps1 lists its folders (`$folders = @( ... )) $($lists.Count) time(s) in the form the gate reads, not once") }
+        if ($blocks.Count -eq 1 -and $lists.Count -eq 1) {
+            $entry = New-Object Text.RegularExpressions.Regex("^\s*\[pscustomobject\]@\{\s*Package\s*=\s*'(?<p>[^']+)'\s*;\s*Bin\s*=\s*'(?<b>[^']+)'\s*\}\s*$")
+            $executables = @()
+            foreach ($line in ($blocks[0].Groups['body'].Value -split '\r?\n')) {
+                if ($line.Trim().Length -eq 0 -or $line.Trim().StartsWith('#', $ordinal)) { continue }
+                $m = $entry.Match($line)
+                if ($m.Success) { $executables += [pscustomobject]@{ Package = $m.Groups['p'].Value; Bin = $m.Groups['b'].Value } }
+                else { $Problems.Add("$Ps1 has a line in its list of executables that the gate does not read: $($line.Trim())") }
+            }
+            $folders = @([regex]::Matches($lists[0].Groups['body'].Value, "'(?<f>[^']+)'") | ForEach-Object { $_.Groups['f'].Value })
+            $result.Ps1 = [pscustomobject]@{ Executables = $executables; Folders = $folders }
+        }
+    }
+    $path = Join-Path $Root $Cmd
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { $Problems.Add("$Cmd is not there") }
+    else {
+        $text = [IO.File]::ReadAllText($path)
+        $values = @{}
+        foreach ($key in @('_hbs_bins', '_hbs_packages', '_hbs_folders')) {
+            $found = [regex]::Matches($text, '(?m)^set "' + $key + '=(?<v>[^"\r\n]*)"\r?$')
+            if ($found.Count -ne 1) { $Problems.Add("$Cmd sets $key $($found.Count) time(s) in the form the gate reads (set `"$key=...`"), not once"); continue }
+            $values[$key] = @($found[0].Groups['v'].Value.Split([char[]]@(' ', "`t"), [StringSplitOptions]::RemoveEmptyEntries))
+        }
+        if ($values.Count -eq 3) {
+            $binList = @($values['_hbs_bins']); $packageList = @($values['_hbs_packages'])
+            if ($binList.Count -ne $packageList.Count) { $Problems.Add("$Cmd names $($binList.Count) bin(s) in _hbs_bins and $($packageList.Count) package(s) in _hbs_packages, which pair by position") }
+            else {
+                $executables = @(for ($k = 0; $k -lt $binList.Count; $k++) { [pscustomobject]@{ Package = [string]$packageList[$k]; Bin = [string]$binList[$k] } })
+                $result.Cmd = [pscustomobject]@{ Executables = $executables; Folders = @($values['_hbs_folders']) }
+            }
+        }
+    }
+    return $result
+}
+
+function Test-AppFolder([string]$Root, $Packages, [string[]]$Files, [string]$Ps1, [string]$Cmd) {
+    # Problems (each a sentence), Layout (Get-AppLayout) and Scripts (Read-AppScripts).
+    $ordinal = [StringComparison]::Ordinal
+    $layout = Get-AppLayout $Root $Packages $Files
+    $problems = New-Object 'Collections.Generic.List[string]'
+    foreach ($problem in $layout.Problems) { $problems.Add($problem) }
+    $scripts = Read-AppScripts $Root $Ps1 $Cmd $problems
+    $fileSet = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($file in @($Files)) { [void]$fileSet.Add($file) }
+    $exeEntries = @($layout.Entries | Where-Object { $_.Kind -eq 'file' })
+    $folderEntries = @($layout.Entries | Where-Object { $_.Kind -eq 'folder' })
+    foreach ($entry in $exeEntries) {
+        if (-not $layout.Bins.ContainsKey($entry.Name.Substring(0, [Math]::Max(0, $entry.Name.Length - 4))) -or -not $entry.Name.EndsWith('.exe', $ordinal)) {
+            $problems.Add("no bin target of the workspace builds $($entry.Name), which the code finds as $($entry.What)")
+        }
+    }
+    # The scripts copy each folder from the tree's folder of the same name.
+    foreach ($entry in $folderEntries) {
+        if ($entry.From -and -not [string]::Equals($entry.From, $entry.Name, $ordinal)) {
+            $problems.Add("the code finds $($entry.Name)\ beside the executables as $($entry.What) and reads it from the repository's $($entry.From)\ in tests; the scripts copy the tree's folder of the same name")
+        }
+    }
+    $packFolder = @($folderEntries | Where-Object { [string]::Equals($_.Name, [string]$layout.Packs, $ordinal) })
+    if ($packFolder.Count -eq 1) {
+        foreach ($id in $layout.PackIds) {
+            $want = "$($packFolder[0].From)/$id/pack.toml"
+            if (-not $fileSet.Contains($want)) { $problems.Add("the product pack $id (hbs_files::PRODUCT_PACK_TABLE) has no $want in the tree, so the app folder would lack it") }
+        }
+    }
+    foreach ($script in @([pscustomobject]@{ Name = $Ps1; Declared = $scripts.Ps1 }, [pscustomobject]@{ Name = $Cmd; Declared = $scripts.Cmd })) {
+        if ($null -eq $script.Declared) { continue }
+        $names = [string[]]@($script.Declared.Executables | ForEach-Object { $_.Bin + '.exe' })
+        $distinct = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+        foreach ($name in $names) { if (-not $distinct.Add($name)) { $problems.Add("$($script.Name) lists $name twice") } }
+        foreach ($entry in $exeEntries) {
+            if ([Array]::IndexOf($names, [string]$entry.Name) -lt 0) { $problems.Add("$($script.Name) does not lay out $($entry.Name), which the code finds as $($entry.What)") }
+        }
+        foreach ($executable in @($script.Declared.Executables)) {
+            $name = $executable.Bin + '.exe'
+            if (@($exeEntries | Where-Object { [string]::Equals($_.Name, $name, $ordinal) }).Count -eq 0) { $problems.Add("$($script.Name) lays out $name, which the code does not find in the app folder") }
+            $owner = $null
+            if (-not $layout.Bins.TryGetValue([string]$executable.Bin, [ref]$owner)) { $problems.Add("$($script.Name) builds bin $($executable.Bin) of package $($executable.Package), and no package of the workspace has that bin target") }
+            elseif (-not [string]::Equals($owner, [string]$executable.Package, $ordinal)) { $problems.Add("$($script.Name) builds bin $($executable.Bin) with package $($executable.Package); that bin target belongs to $owner") }
+        }
+        $folders = [string[]]@($script.Declared.Folders)
+        foreach ($entry in $folderEntries) {
+            if ([Array]::IndexOf($folders, [string]$entry.Name) -lt 0) { $problems.Add("$($script.Name) does not copy $($entry.Name)\, which the code finds as $($entry.What)") }
+        }
+        foreach ($folder in $folders) {
+            if (@($folderEntries | Where-Object { [string]::Equals($_.Name, $folder, $ordinal) }).Count -eq 0) { $problems.Add("$($script.Name) copies $folder\, which the code does not find in the app folder") }
+        }
+    }
+    return [pscustomobject]@{ Problems = $problems.ToArray(); Layout = $layout; Scripts = $scripts }
 }
 
 # ---- scans ----------------------------------------------------------------------------------
@@ -1634,6 +1872,18 @@ try {
     Test-SourceFormat $files
     [void](Invoke-GateCargo @('fmt', '--all', '--', '--check'))
 
+    Start-Stage 'links'
+    if ($Mode -eq 'full') { $links = Test-MarkdownLinks -Root $script:TreeRoot -Files $files -All }
+    else { $links = Test-MarkdownLinks -Root $script:TreeRoot -Files $files -Changed $changed }
+    $which = "every one of $($links.Documents) Markdown file(s)"
+    if ($Mode -eq 'core') { $which = "$($links.Checked) of $($links.Documents) Markdown file(s): every link of the $($links.Changed) changed, and the links to a changed path in $($links.Linking) other(s)" }
+    $linkLine = "[gate] Links: $which; $($links.Links) relative link(s) checked, $($links.Anchors) with an anchor; $($links.External) external link(s) not followed (no network)"
+    if ($links.Errors.Count -gt 0) {
+        Write-Host $linkLine
+        Stop-Gate @($links.Errors | ForEach-Object { "links: $_" }) "$($links.Errors.Count) broken link(s) in $($links.Broken) Markdown file(s) (listed above)"
+    }
+    Write-Host $linkLine
+
     Start-Stage 'layers'
     $metadataText = (Invoke-GateCargo @('metadata', '--format-version', '1', '--all-features', '--locked') -Capture) -join "`n"
     $metadata = $metadataText | ConvertFrom-Json
@@ -1651,8 +1901,23 @@ try {
     $errors += @(Test-ClippyConfig $policy $model $files)
     $apiResult = Test-Api $policy $model $files
     $errors += $apiResult.Errors
+    # The app folder (policy entry appFolder): the layout of the two scripts is the one the code forms.
+    $appLine = '[gate] App folder: not checked (no appFolder entry in the policy)'
+    $appEntry = $policy.PSObject.Properties['appFolder']
+    if ($null -ne $appEntry) {
+        $appSpec = $appEntry.Value
+        if (-not $appSpec.PSObject.Properties['ps1'] -or -not $appSpec.PSObject.Properties['cmd'] -or -not [string]$appSpec.ps1 -or -not [string]$appSpec.cmd) {
+            $errors += 'app folder: the policy entry appFolder must name the two scripts (ps1, cmd)'
+        } else {
+            $app = Test-AppFolder $script:TreeRoot @($model.Members | ForEach-Object { $_.Package }) $files ([string]$appSpec.ps1) ([string]$appSpec.cmd)
+            $errors += @($app.Problems | ForEach-Object { "app folder: $_" })
+            $shown = @($app.Layout.Entries | ForEach-Object { if ($_.Kind -eq 'folder') { $_.Name + '\' } else { $_.Name } })
+            $appLine = "[gate] App folder: $($appSpec.ps1) and $($appSpec.cmd) lay out [$($shown -join ', ')] as the code forms them; product packs [$(@($app.Layout.PackIds) -join ', ')]; $($app.Layout.Swept.Count) executable name(s) formed with with_file_name under crates/*/src/, each in the layout"
+        }
+    }
     if ($errors.Count -gt 0) { Stop-Gate $errors "$($errors.Count) layer violation(s) (listed above)" }
     Write-Host "[gate] Layers: $($layerResult.Checked) workspace crate(s) checked against the policy; API rules applied to $($apiResult.Crates) crate(s); fixture paths checked in $($apiResult.FixtureFiles) file(s) outside tests/ and src/fixtures/"
+    Write-Host $appLine
     Show-CompileReads $model
 
     Start-Stage 'scans'
@@ -1757,11 +2022,13 @@ try {
                 $entry = $policy.testBins.map.PSObject.Properties[$crate]
                 if ($null -ne $entry) { $bins += @($entry.Value) }
             }
-            $bins = @($bins | Select-Object -Unique)
+            $bins = @(Select-Distinct ([string[]]$bins))
             if ($bins.Count -gt 0) {
+                # Bins and examples: a test may run another package's example (hbs_view_bench runs
+                # the example approval_session of hbs_cli as its engine).
                 $binArgs = @('build')
                 foreach ($bin in $bins) { $binArgs += @('-p', $bin) }
-                [void](Invoke-GateCargo ($binArgs + @('--bins', '--all-features', '--locked')))
+                [void](Invoke-GateCargo ($binArgs + @('--bins', '--examples', '--all-features', '--locked')))
             }
         }
         [void](Invoke-GateCargo (@('test') + $selection + @('--all-features', '--locked')))

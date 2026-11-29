@@ -4,7 +4,9 @@ use windows::Win32::{Foundation::HANDLE, System::Threading::GetExitCodeProcess};
 
 #[test]
 fn releasing_safe_owners_delivers_eof_without_forcing_the_child() {
-    if supervised("safe_eof::releasing_safe_owners_delivers_eof_without_forcing_the_child") {
+    if supervised(
+        "transport::safe_eof::releasing_safe_owners_delivers_eof_without_forcing_the_child",
+    ) {
         return;
     }
     test(async {
@@ -41,7 +43,7 @@ fn releasing_safe_owners_delivers_eof_without_forcing_the_child() {
 #[test]
 fn dropping_safe_events_never_forces_the_child_and_wait_keeps_the_self_exit() {
     if supervised(
-        "safe_eof::dropping_safe_events_never_forces_the_child_and_wait_keeps_the_self_exit",
+        "transport::safe_eof::dropping_safe_events_never_forces_the_child_and_wait_keeps_the_self_exit",
     ) {
         return;
     }
@@ -67,7 +69,7 @@ fn dropping_safe_events_never_forces_the_child_and_wait_keeps_the_self_exit() {
 
 #[test]
 fn explicit_safe_termination_waits_for_every_descendant() {
-    if supervised("safe_eof::explicit_safe_termination_waits_for_every_descendant") {
+    if supervised("transport::safe_eof::explicit_safe_termination_waits_for_every_descendant") {
         return;
     }
     test(async {
@@ -84,7 +86,9 @@ fn explicit_safe_termination_waits_for_every_descendant() {
 
 #[test]
 fn abrupt_owner_exit_preserves_safe_children_and_kills_owned_children() {
-    if supervised("safe_eof::abrupt_owner_exit_preserves_safe_children_and_kills_owned_children") {
+    if supervised(
+        "transport::safe_eof::abrupt_owner_exit_preserves_safe_children_and_kills_owned_children",
+    ) {
         return;
     }
     test(async {

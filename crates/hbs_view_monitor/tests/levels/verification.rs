@@ -65,20 +65,18 @@ fn each_reading_uses_its_bound_device_and_its_own_capability() {
         });
     }
     report.devices.reverse();
-    let levels = reading_levels(
-        hbs_ui::UiLanguage::Korean,
-        &report,
-        &hbs_catalog::fixtures::std_registry(),
-    );
+    let levels = reading_levels(&report, &hbs_catalog::fixtures::std_registry());
+    // The engine's evidence each reading takes; its words are the station's (FU-RUN), and a row
+    // shows them (`series`'s tests).
     for (role, reading, expected) in [
-        ("first", "output", "선언됨"),
-        ("first", "watchdog_state", "자기 시뮬레이션과 일치"),
-        ("second", "output", "자기 시뮬레이션과 일치"),
-        ("second", "watchdog_state", "선언됨"),
+        ("first", "output", "declared"),
+        ("first", "watchdog_state", "self_simulated"),
+        ("second", "output", "self_simulated"),
+        ("second", "watchdog_state", "declared"),
     ] {
         assert_eq!(
             levels[&(role.into(), reading.into())].verification,
-            expected
+            Some(EvidenceValue::Text(expected.into()))
         );
     }
 }
