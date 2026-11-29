@@ -83,7 +83,7 @@ ADR 0051 결정 3과 `AGENTS.md` 4절의 예외다. 이 꾸러미에서 허락�
 
 - 진행 기록: `D:\hbstudio-wt\coord\packages\UIX\status.md`. 단계가 끝날 때마다 고친다: 단계, 커밋, 한 것, 「막힘」, 다음 단계. 이 파일과 `report.md`가 이 꾸러미에서 네가 조율 폴더에 쓰는 파일이다.
 - 끝 보고: `D:\hbstudio-wt\coord\packages\UIX\report.md`(`AGENTS.md` 8절의 꼴. 수용 기준 1의 표, 6의 명령, 소유자가 실물로 볼 것의 목록을 더한다). 마지막 줄 `REPORT UIX <커밋> gate=PASS|FAIL`.
-- 커밋 메시지 끝의 귀속 줄은 세션이 받은 것을 쓴다.
+- 커밋 메시지는 영어로, 핵심 내용만 쓰고 귀속 줄(Co-Authored-By 같은 것)을 넣지 않는다(소유자 지침 2026-11-29).
 
 ## 추가 1 (확정 견본, 주도 세션, 2026-11-29)
 
