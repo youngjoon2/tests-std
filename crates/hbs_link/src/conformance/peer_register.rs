@@ -8,7 +8,10 @@ use hbs_schema::{Quantity, Unit};
 
 fn width(layout: &RegisterLayout) -> Result<usize, String> {
     if !layout.consistent() {
-        return Err("peer: register orders do not fit its width".into());
+        return Err(human!(
+            "peer: register orders do not fit its width",
+            "상대: 레지스터의 차례가 그 폭에 맞지 않는다"
+        ));
     }
     Ok(match layout.width {
         RegisterWidth::Bits8 => 1,
@@ -44,15 +47,17 @@ fn positions(layout: &RegisterLayout, count: usize) -> Vec<usize> {
 /// The register bytes of the integer `value`, refused outside the declared width and sign.
 pub(super) fn bytes(value: i128, layout: &RegisterLayout) -> Result<Vec<u8>, String> {
     let count = width(layout)?;
-    let bits = u32::try_from(count * 8).map_err(|_| "peer: register width")?;
+    let bits = u32::try_from(count * 8)
+        .map_err(|_| human!("peer: register width", "상대: 레지스터의 폭을 셀 수 없다"))?;
     let (low, high) = if layout.signed {
         (-(1_i128 << (bits - 1)), (1_i128 << (bits - 1)) - 1)
     } else {
         (0, (1_i128 << bits) - 1)
     };
     if value < low || value > high {
-        return Err(format!(
-            "peer: {value} is outside the register range {low}..={high}"
+        return Err(human!(
+            "peer: {value} is outside the register range {low}..={high}",
+            "상대: {value}는 레지스터의 범위 {low}..={high} 밖이다"
         ));
     }
     let unsigned = if value < 0 {
@@ -63,7 +68,12 @@ pub(super) fn bytes(value: i128, layout: &RegisterLayout) -> Result<Vec<u8>, Str
     let mut wire = vec![0; count];
     for (significance, at) in positions(layout, count).into_iter().enumerate() {
         let shift = 8 * (count - 1 - significance);
-        wire[at] = u8::try_from((unsigned >> shift) & 0xff).map_err(|_| "peer: register byte")?;
+        wire[at] = u8::try_from((unsigned >> shift) & 0xff).map_err(|_| {
+            human!(
+                "peer: register byte",
+                "상대: 레지스터의 바이트를 짓지 못했다"
+            )
+        })?;
     }
     Ok(wire)
 }
@@ -72,13 +82,17 @@ pub(super) fn bytes(value: i128, layout: &RegisterLayout) -> Result<Vec<u8>, Str
 pub(super) fn integer(wire: &[u8], layout: &RegisterLayout) -> Result<i128, String> {
     let count = width(layout)?;
     if wire.len() != count {
-        return Err("peer: register bytes have another width".into());
+        return Err(human!(
+            "peer: register bytes have another width",
+            "상대: 레지스터의 바이트가 다른 폭이다"
+        ));
     }
     let mut unsigned = 0_i128;
     for at in positions(layout, count) {
         unsigned = (unsigned << 8) | i128::from(wire[at]);
     }
-    let bits = u32::try_from(count * 8).map_err(|_| "peer: register width")?;
+    let bits = u32::try_from(count * 8)
+        .map_err(|_| human!("peer: register width", "상대: 레지스터의 폭을 셀 수 없다"))?;
     Ok(if layout.signed && unsigned >= 1_i128 << (bits - 1) {
         unsigned - (1_i128 << bits)
     } else {
@@ -90,11 +104,19 @@ pub(super) fn integer(wire: &[u8], layout: &RegisterLayout) -> Result<i128, Stri
 pub(super) fn count(value: &Quantity, unit: &Unit, register: &Register) -> Result<i128, String> {
     let converted = value
         .convert(unit)
-        .map_err(|error| format!("peer: register quantity: {error:?}"))?
+        .map_err(|error| {
+            human!(
+                "peer: register quantity: {error:?}",
+                "상대: 레지스터의 양: {error:?}"
+            )
+        })?
         .value;
     let step = &register.step;
     if step.mantissa() <= 0 {
-        return Err("peer: register step is not above zero".into());
+        return Err(human!(
+            "peer: register step is not above zero",
+            "상대: 레지스터의 배율이 0보다 크지 않다"
+        ));
     }
     // Both as integers of the finer of the two scales: a count is their exact quotient.
     let scale = converted.scale().max(step.scale());
@@ -102,12 +124,20 @@ pub(super) fn count(value: &Quantity, unit: &Unit, register: &Register) -> Resul
         10_i128
             .checked_pow(u32::from(scale - from))
             .and_then(|factor| mantissa.checked_mul(factor))
-            .ok_or_else(|| "peer: register quantity overflow".to_owned())
+            .ok_or_else(|| {
+                human!(
+                    "peer: register quantity overflow",
+                    "상대: 레지스터의 양을 세다가 넘쳤다"
+                )
+            })
     };
     let numerator = scaled(converted.mantissa(), converted.scale())?;
     let denominator = scaled(step.mantissa(), step.scale())?;
     if numerator % denominator != 0 {
-        return Err("peer: quantity is no whole number of register steps".into());
+        return Err(human!(
+            "peer: quantity is no whole number of register steps",
+            "상대: 양이 레지스터 배율의 정수배가 아니다"
+        ));
     }
     Ok(numerator / denominator)
 }

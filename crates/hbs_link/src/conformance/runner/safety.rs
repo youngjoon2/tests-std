@@ -22,8 +22,9 @@ fn eof_trace(raw: &[u8], device: &str, plan: &[device::SafePlanEntry]) -> Result
             .and_then(|line| line.strip_prefix(PREFIX))
     };
     let invalid = || {
-        format!(
+        human!(
             "incomplete or unexpected EOF safety trace: {}",
+            "EOF 안전화의 진단이 모자라거나 예상과 다르다: {}",
             String::from_utf8_lossy(raw)
         )
     };
@@ -55,7 +56,7 @@ impl Run<'_> {
         let device = self
             .opened
             .as_ref()
-            .ok_or("safe plan before open")?
+            .ok_or_else(|| human!("safe plan before open", "열기 전에 안전 계획을 보낸다"))?
             .device
             .clone();
         let writes = self.driver.writes.len();
@@ -71,7 +72,10 @@ impl Run<'_> {
         let stored: device::SafePlanStored = observe::result(&reply)?;
         self.remember(reply, writes, reads);
         if stored.stored != revision {
-            return Err("stored safety revision differs".into());
+            return Err(human!(
+                "stored safety revision differs",
+                "저장한 안전 계획의 판이 다르다"
+            ));
         }
         self.revision = revision;
         self.plan = plan;
@@ -79,10 +83,12 @@ impl Run<'_> {
     }
 
     pub(super) fn declared_plan(&mut self, revision: u64, grace_ms: u64) -> Result<(), String> {
-        let opened = self
-            .opened
-            .as_ref()
-            .ok_or("declared safe plan before open")?;
+        let opened = self.opened.as_ref().ok_or_else(|| {
+            human!(
+                "declared safe plan before open",
+                "열기 전에 선언한 안전 계획을 보낸다"
+            )
+        })?;
         let mut plan = Vec::new();
         for endpoint in &opened.endpoints {
             let kind = self
@@ -91,7 +97,7 @@ impl Run<'_> {
                 .types
                 .iter()
                 .find(|kind| kind.id.to_string() == endpoint.type_id)
-                .ok_or("safe plan type absent")?;
+                .ok_or_else(|| human!("safe plan type absent", "안전 계획의 타입이 없다"))?;
             let position = if kind.id == self.kind.id {
                 self.position
             } else {
@@ -161,7 +167,7 @@ impl Run<'_> {
             .verbs
             .iter()
             .find(|verb| verb.name == safe_verb)
-            .ok_or("safe verb declaration absent")?
+            .ok_or_else(|| human!("safe verb declaration absent", "안전 동작의 선언이 없다"))?
             .clone();
         let args = self.parameters(&verb.params, &[])?;
         for channel in 0..self.twins.len() {
@@ -180,7 +186,7 @@ impl Run<'_> {
         let device = self
             .opened
             .as_ref()
-            .ok_or("safe before open")?
+            .ok_or_else(|| human!("safe before open", "열기 전에 안전화한다"))?
             .device
             .clone();
         let writes = self.driver.writes.len();
@@ -206,8 +212,9 @@ impl Run<'_> {
                         || item.reason.is_some()
                 })
         {
-            return Err(format!(
+            return Err(human!(
                 "explicit safety did not command the exact stored plan: {}",
+                "명시한 안전화가 저장한 계획을 그대로 지령하지 않았다: {}",
                 reply.raw()
             ));
         }
@@ -231,12 +238,18 @@ impl Run<'_> {
         .collect::<Vec<_>>();
         if self.request.descriptor.channels.is_some() {
             values.push((
-                Name::new("channel").ok_or("invalid product channel name")?,
-                Value::Int(
-                    channel
-                        .parse()
-                        .map_err(|_| "opened channel is not an integer")?,
-                ),
+                Name::new("channel").ok_or_else(|| {
+                    human!(
+                        "invalid product channel name",
+                        "제품의 채널 이름이 올바르지 않다"
+                    )
+                })?,
+                Value::Int(channel.parse().map_err(|_| {
+                    human!(
+                        "opened channel is not an integer",
+                        "연 채널이 정수가 아니다"
+                    )
+                })?),
             ));
         }
         Ok(values)
@@ -256,7 +269,12 @@ impl Run<'_> {
                 .verbs
                 .iter()
                 .find(|verb| verb.name.value.as_str() == item.target)
-                .ok_or("safe verb has no byte template")?;
+                .ok_or_else(|| {
+                    human!(
+                        "safe verb has no byte template",
+                        "안전 동작에 바이트 템플릿이 없다"
+                    )
+                })?;
             let endpoint = self
                 .opened
                 .as_ref()
@@ -266,19 +284,19 @@ impl Run<'_> {
                         .iter()
                         .find(|endpoint| endpoint.id == item.endpoint)
                 })
-                .ok_or("safe endpoint absent")?;
+                .ok_or_else(|| human!("safe endpoint absent", "안전화할 끝점이 없다"))?;
             let kind = self
                 .request
                 .declarations
                 .types
                 .iter()
                 .find(|kind| kind.id.to_string() == endpoint.type_id)
-                .ok_or("safe type absent")?;
+                .ok_or_else(|| human!("safe type absent", "안전화할 타입이 없다"))?;
             let member = kind
                 .verbs
                 .iter()
                 .find(|verb| verb.name.as_str() == item.target)
-                .ok_or("safe member absent")?;
+                .ok_or_else(|| human!("safe member absent", "안전 동작의 멤버가 없다"))?;
             let mut inputs = self.inputs(&item.channel)?;
             inputs.extend(
                 select_parameters(&member.params, &self.request.declarations.units)?
@@ -304,8 +322,9 @@ impl Run<'_> {
             )?;
             let expected = super::super::reports::envelope(self.reports.output, expected)?;
             if frames.get(at).is_none_or(|frame| frame.bytes != expected) {
-                return Err(format!(
+                return Err(human!(
                     "saved safe bytes/order differ at {}/{}: expected {}",
+                    "{}/{}에서 저장한 안전 바이트나 차례가 다르다: 기대 {}",
                     item.endpoint,
                     item.channel,
                     frame::hex(&expected)
@@ -325,7 +344,10 @@ impl Run<'_> {
             }
         }
         if at != frames.len() {
-            return Err("extra bytes outside the saved safety plan".into());
+            return Err(human!(
+                "extra bytes outside the saved safety plan",
+                "저장한 안전 계획 밖의 바이트가 더 있다"
+            ));
         }
         Ok(())
     }
@@ -360,8 +382,7 @@ impl Run<'_> {
                 let args = self.parameters(&reading.params, &[])?;
                 let twin = self.twin_invoke(&reading.name, &args, channel)?;
                 if observe::error(&twin) == Ok(device::ErrorKind::Unsupported) {
-                    self.note(hbs_schema::human_format!(
-                        crate::text::language(),
+                    self.note(human!(
                         "Form only: EOF state reading {} has no independent twin value",
                         "형식만 본다: EOF 상태 읽기 {}에는 독립 쌍둥이 값이 없다",
                         reading.name.as_str()
@@ -380,7 +401,12 @@ impl Run<'_> {
                     .readings
                     .iter()
                     .find(|template| template.name.value == reading.name)
-                    .ok_or("safe confirmation template absent")?;
+                    .ok_or_else(|| {
+                        human!(
+                            "safe confirmation template absent",
+                            "안전 확인의 템플릿이 없다"
+                        )
+                    })?;
                 let mut inputs = self.inputs(&self.channels[channel].channel)?;
                 inputs.extend(args);
                 // The model query is the byte peer's next request; its answer echoes it.
@@ -398,7 +424,12 @@ impl Run<'_> {
                         self.reports.output,
                         query,
                     )?)?
-                    .ok_or("EOF byte peer has no confirmation response")?;
+                    .ok_or_else(|| {
+                        human!(
+                            "EOF byte peer has no confirmation response",
+                            "EOF 뒤 바이트 상대에 확인 응답이 없다"
+                        )
+                    })?;
                 let mut expected_values = values;
                 for (_, value) in &mut expected_values {
                     if let Value::Word(word) = value
@@ -409,7 +440,12 @@ impl Run<'_> {
                             .map
                             .iter()
                             .find(|entry| entry.value.value == word.as_str())
-                            .ok_or("twin word has no declared response spelling")?;
+                            .ok_or_else(|| {
+                                human!(
+                                    "twin word has no declared response spelling",
+                                    "쌍둥이의 낱말에 선언한 응답 철자가 없다"
+                                )
+                            })?;
                         *value = Value::Text(entry.written.value.clone());
                     }
                 }
@@ -424,15 +460,15 @@ impl Run<'_> {
                 )?;
                 let expected = super::super::reports::envelope(self.reports.input, expected)?;
                 if actual != expected {
-                    return Err(format!(
+                    return Err(human!(
                         "EOF state differs from independent twin at {}: expected {}, byte peer {}",
+                        "{}에서 EOF 뒤 상태가 독립 쌍둥이와 다르다: 기대 {}, 바이트 상대 {}",
                         reading.name.as_str(),
                         frame::hex(&expected),
                         frame::hex(&actual)
                     ));
                 }
-                self.note(hbs_schema::human_format!(
-                    crate::text::language(),
+                self.note(human!(
                     "EOF {}: the independent twin value agrees with the state of the byte peer; no device reply after EOF is claimed",
                     "EOF {}: 독립 쌍둥이 값이 바이트 상대의 상태와 같다. EOF 뒤의 장비 답은 주장하지 않는다",
                     reading.name.as_str()
@@ -443,9 +479,14 @@ impl Run<'_> {
     }
 
     pub(super) fn eof_case(&mut self, blocked: bool, grace: bool) -> Result<(), String> {
-        let limit = self.eof_limit.ok_or("EOF deadline is not declared")?;
+        let limit = self
+            .eof_limit
+            .ok_or_else(|| human!("EOF deadline is not declared", "EOF 기한이 선언되지 않았다"))?;
         if limit.is_zero() || limit > LIMIT {
-            return Err("declared EOF deadline exceeds the conformance host bound".into());
+            return Err(human!(
+                "declared EOF deadline exceeds the conformance host bound",
+                "선언한 EOF 기한이 적합성 호스트의 상한을 넘는다"
+            ));
         }
         let grace_ms = if grace {
             ((self.request.descriptor.framing.reply_timeout.value.0 / 1_000_000) / 2).clamp(1, 100)
@@ -461,7 +502,7 @@ impl Run<'_> {
         self.store_plan(
             self.revision
                 .checked_add(1)
-                .ok_or("safe revision overflow")?,
+                .ok_or_else(|| human!("safe revision overflow", "안전 계획의 판이 넘쳤다"))?,
             plan,
         )?;
         let pending = if blocked {
@@ -488,20 +529,24 @@ impl Run<'_> {
                         })
                     }));
         if exit != 0 {
-            return Err(format!(
+            return Err(human!(
                 "EOF exit code: {exit}; {}",
+                "EOF 뒤 종료 코드: {exit}. {}",
                 String::from_utf8_lossy(&self.driver.diagnostics)
             ));
         }
         let device = &self
             .opened
             .as_ref()
-            .ok_or("EOF without an opened device")?
+            .ok_or_else(|| human!("EOF without an opened device", "연 장비 없이 EOF다"))?
             .device;
         eof_trace(&self.driver.diagnostics, device, &self.plan)?;
         if needs_reply {
-            self.note(format!("L-CONF-EOF-REPLY: exit 0; saved-plan bytes checked, reply confirmation unavailable after stdin EOF; diagnostics={}",
-                String::from_utf8_lossy(&self.driver.diagnostics)));
+            self.note(human!(
+                "L-CONF-EOF-REPLY: exit 0; saved-plan bytes checked, reply confirmation unavailable after stdin EOF; diagnostics={}",
+                "L-CONF-EOF-REPLY: 종료 0. 저장한 계획의 바이트는 확인했고 stdin EOF 뒤에는 답을 확인할 수 없다. 진단={}",
+                String::from_utf8_lossy(&self.driver.diagnostics)
+            ));
         }
         if grace
             && !self.plan.is_empty()
@@ -510,7 +555,10 @@ impl Run<'_> {
                     < Duration::from_millis(grace_ms)
             })
         {
-            return Err("safety started before the pending call's explicit grace".into());
+            return Err(human!(
+                "safety started before the pending call's explicit grace",
+                "기다리는 호출의 명시한 유예 전에 안전화가 시작됐다"
+            ));
         }
         // EOF itself ends the request; dropping it cannot resend or cancel anything.
         drop(pending);

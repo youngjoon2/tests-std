@@ -273,7 +273,7 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 
 3단계에는 위 conformance 표의 네 제품 팩이었다. 설치 templates/<이름>/은 발견 자리 밖이다. 규칙 1의 제품 데이터 덧붙임은 packs/std/뿐 아니라 templates/와 conformance/에도 적용한다. std와 기존 레지스트리 다이제스트에 섞지 않으며 파일 머리와 표의 근거·지은 값·템플릿(미검증) 표시를 보존한다.
 
-지금 실리는 기술 파일 템플릿은 여덟 팩이다: `ascii_relay`, `hex_relay`, `hid_relay`, `modbus_relay`, `modbus_tcp_supply`, `scpi_serial_supply`, `scpi_supply`, `slcan_can`. 그 파일과 팩 다이제스트의 손 기준은 `fixtures/s4/transport/templates.digests`(`hbs-conformance-digests 3`)다: `file|<경로>|sha256:<값>` 27줄(`conformance/`의 벡터 여섯, `s3/conformance/`의 다섯, 템플릿 열여섯)과 `pack|<id>|sha256:<값>` 8줄. 판 3은 FX-CONF가 여덟째 `templates/modbus_tcp_supply`(`템플릿(미검증)`, std `supply@1`, Modbus TCP)의 두 파일과 팩을 더한 판이다. `hbs_cli`의 `tests/conformance_data/`가 판, 줄 수, 파일마다의 다이제스트를 보고, `hbs_driver_std`의 `tests/runtime/`이 팩 다이제스트를 찾아 쓴다. 표준과 지은 값의 경계는 `docs/interfaces/conformance.md` 6절이다.
+지금 실리는 기술 파일 템플릿은 여덟 팩이다: `ascii_relay`, `hex_relay`, `hid_relay`, `modbus_relay`, `modbus_tcp_supply`, `scpi_serial_supply`, `scpi_supply`, `slcan_can`. 그 파일과 팩 다이제스트의 손 기준은 `fixtures/s4/transport/templates.digests`(`hbs-conformance-digests 4`)다: `file|<경로>|sha256:<값>` 28줄(`conformance/`의 벡터 일곱, `s3/conformance/`의 다섯, 템플릿 열여섯)과 `pack|<id>|sha256:<값>` 8줄. 판 3은 FX-CONF가 여덟째 `templates/modbus_tcp_supply`(`템플릿(미검증)`, std `supply@1`, Modbus TCP)의 두 파일과 팩을 더한 판이다. 판 4는 FU-ENG가 `conformance/debugger@1.vectors`의 줄을 더한 판이다: 그 파일은 판 3 앞(S5-C2)부터 실렸고 `hbs_link`의 `builtin_vectors`가 싣지만 판 3까지 줄이 없었다. 그 줄의 값은 `Get-FileHash -Algorithm SHA256`과 `certutil -hashfile <파일> SHA256` 두 도구로 따로 계산해 같았다. `hbs_cli`의 `tests/conformance_data/`가 판, 줄 수, 파일마다의 다이제스트와 `conformance/`의 파일마다 줄이 있는지를 보고, `hbs_driver_std`의 `tests/runtime/`이 팩 다이제스트를 찾아 쓴다. 표준과 지은 값의 경계는 `docs/interfaces/conformance.md` 6절이다.
 
 ### demo
 
@@ -370,7 +370,7 @@ PC 저장소(`hbs_machine_store`)의 파일마다 판 1 견본이다(`store_revi
 | `hid.cases` | `hbs-hid-cases 2` | HID 보고서의 번호, 길이, 바이트와 받는 결과(`ok`, 짧음, 김, 다른 번호) | `hbs_transport`의 `tests/hid_reports` |
 | `slcan.cases`, `slcan-session.cases` | `hbs-slcan-cases 2`, `hbs-slcan-session 2` | SLCAN 프레임 글과 세션의 보내기·받기 바이트 | `hbs_driver_std`의 `tests/codecs` |
 | `relay-eof.cases` | `hbs-relay-eof 1` | 릴레이 템플릿마다 EOF에서 보내는 안전 바이트 | `hbs_driver_std`의 `tests/runtime/relay_eof.rs` |
-| `templates.digests` | `hbs-conformance-digests 3` | 3단계 절의 「templates」 | `hbs_cli`의 `tests/conformance_data`, `hbs_driver_std`의 `tests/runtime` |
+| `templates.digests` | `hbs-conformance-digests 4` | 3단계 절의 「templates」 | `hbs_cli`의 `tests/conformance_data`, `hbs_driver_std`의 `tests/runtime` |
 | `asymmetric_hid/pack.toml`, `asymmetric_hid/relay.driver.toml` | `# hbs-template 2`, `# hbs-descriptor 2` | 보내는 보고서와 받는 보고서의 길이가 다른 시험 HID 릴레이 팩 `example.hid_relay` | `hbs_cli`의 `tests/pack_commands` |
 
 ## 5단계 (`fixtures/s5/`)
@@ -619,7 +619,7 @@ ACP(에이전트 통신) 메시지 한 개짜리 JSON과 재생 상대 각본(`h
 | `tcp-another.transcript`, `tcp-exception.transcript` | 같다 | 규칙을 지키는 재생 드라이버: 다른 트랜잭션의 답을 원문과 함께 `outcome_unknown`으로 내고 다음 교환을 쓰기 전에 거부함, 예외 답을 장비의 거부(`rejected`)로 내고 다음 교환이 자기 답을 읽음 |
 | `tcp-another-kept.transcript`, `tcp-exception-unknown.transcript`, `tcp-exception-lost.transcript` | 같다 | 규칙을 어기는 재생 드라이버: 다른 트랜잭션의 답 뒤에도 대응을 지킴, 예외 답을 `outcome_unknown`으로 냄, 예외 답 뒤 대응을 잃음 |
 
-대화록 여섯은 `hbs_link`의 `tests/conformance_process/mod.rs`(`the_answer_to_another_transaction_must_lose_the_association`, `an_exception_reply_must_be_the_devices_refusal_and_keep_the_association`)가 읽는다. 대화록의 요청 줄은 문서이고 일지와 견주지 않는다: 시험은 상대가 드라이버에 넣은 바이트를 손 값과 견준다. 첫 회차에 둔 `template.digests`는 수정 회차 1에서 지웠다. 새 템플릿 `templates/modbus_tcp_supply`의 다이제스트는 `fixtures/s4/transport/templates.digests` 판 3에 있다(3단계 절의 「templates」).
+대화록 여섯은 `hbs_link`의 `tests/conformance_process/mod.rs`(`the_answer_to_another_transaction_must_lose_the_association`, `an_exception_reply_must_be_the_devices_refusal_and_keep_the_association`)가 읽는다. 대화록의 요청 줄은 문서이고 일지와 견주지 않는다: 시험은 상대가 드라이버에 넣은 바이트를 손 값과 견준다. 첫 회차에 둔 `template.digests`는 수정 회차 1에서 지웠다. 새 템플릿 `templates/modbus_tcp_supply`의 다이제스트는 `fixtures/s4/transport/templates.digests` 판 3에 있다(3단계 절의 「templates」). 뒤에 바뀜: 판 4(FU-ENG)가 그 줄들을 그대로 두고 `conformance/debugger@1.vectors`의 줄을 더했다.
 
 ### s9/credit (FX-CREDIT, FX-START의 요청 1)
 

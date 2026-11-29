@@ -68,8 +68,10 @@ fn exact_files_and_pack_digests_cover_the_whole_shipped_collection() {
         .unwrap()
         .parent()
         .unwrap();
+    // Mutation (FU-ENG): a vector file the product ships under `conformance/` has no line here
+    // (version 3 left out `debugger@1.vectors`), or a line names a file that is not shipped.
     let mut lines = include_str!("../../../../fixtures/s4/transport/templates.digests").lines();
-    assert_eq!(lines.next(), Some("hbs-conformance-digests 3"));
+    assert_eq!(lines.next(), Some("hbs-conformance-digests 4"));
     let mut files = std::collections::BTreeMap::new();
     let mut packs = std::collections::BTreeMap::new();
     for line in lines {
@@ -84,8 +86,24 @@ fn exact_files_and_pack_digests_cover_the_whole_shipped_collection() {
         };
         assert!(destination.insert(*path, *hash).is_none());
     }
-    assert_eq!(files.len(), 27);
+    assert_eq!(files.len(), 28);
     assert_eq!(packs.len(), 8);
+    let mut shipped = std::fs::read_dir(root.join("conformance"))
+        .unwrap()
+        .map(|entry| {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            format!("conformance/{name}")
+        })
+        .collect::<Vec<_>>();
+    shipped.sort();
+    assert_eq!(
+        files
+            .keys()
+            .filter(|path| path.starts_with("conformance/"))
+            .copied()
+            .collect::<Vec<_>>(),
+        shipped
+    );
     for (path, expected) in &files {
         assert!(
             !path.contains("..")

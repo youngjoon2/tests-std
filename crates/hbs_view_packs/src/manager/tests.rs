@@ -60,6 +60,51 @@ fn known_grant_and_unknown_pack_state_have_separate_labels() {
         "이 버전이 모르는 값 EXAMPLE_STATE"
     );
 }
+/// FU-ENG: the conformance result the pack manager shows is the level of each capability the
+/// PC store holds for the inspected pack's driver, in the window language: the fixed words
+/// `hbs pack test` prints (`Declared` / `선언됨`, `Matches own simulation` / `자기 시뮬레이션과
+/// 일치`, ux 3). The failure text of a conformance run reaches no window: only the console of
+/// `hbs pack test` prints it (`hbs_cli`'s `tests/fx_conf`).
+#[test]
+fn the_conformance_levels_of_an_inspected_pack_read_in_the_window_language() {
+    // Mutation: a level keeps one language whatever the window's, the two levels trade
+    // words, or a level loses its driver and capability.
+    let mut inspected = report();
+    let checked = inspected.inspection.as_mut().unwrap();
+    checked.verification.push(hbs_station::PackVerification {
+        driver: "example".into(),
+        capability: "safety_eof".into(),
+        level: Known::Known(VerificationLevel::SelfSimulation),
+    });
+    for (lang, declared, simulated, other) in [
+        (
+            hbs_ui::UiLanguage::English,
+            "example.base · Declared",
+            "example.safety_eof · Matches own simulation",
+            ["선언됨", "자기 시뮬레이션과 일치"],
+        ),
+        (
+            hbs_ui::UiLanguage::Korean,
+            "example.base · 선언됨",
+            "example.safety_eof · 자기 시뮬레이션과 일치",
+            ["Declared", "Matches own simulation"],
+        ),
+    ] {
+        let lines = report_lines(lang, &inspected);
+        for level in [declared, simulated] {
+            assert!(
+                lines.iter().any(|line| line == level),
+                "{lang:?}: {lines:?}"
+            );
+        }
+        assert!(
+            !lines
+                .iter()
+                .any(|line| other.iter().any(|word| line.contains(word))),
+            "{lang:?}: {lines:?}"
+        );
+    }
+}
 #[gpui::test]
 fn authorization_requires_the_reviewed_folder_exact_id_and_a_current_confirmation(
     cx: &mut TestAppContext,

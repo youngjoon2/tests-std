@@ -10,7 +10,7 @@ use hbs_bench::{
     fixtures::descriptor_relay8,
     template::{Template, TemplateContext, TemplatePart, ValueFormat, parse_template},
 };
-use hbs_schema::{Name, Quantity, Spanned, UnitTable, Value};
+use hbs_schema::{Name, Quantity, Spanned, UnitTable, Value, language::Language};
 
 const PEER: &str = include_str!("../../../../fixtures/s9/conformance/peer.cases");
 const VALUES: &str = include_str!("../../../../fixtures/s9/register/values.cases");
@@ -151,29 +151,73 @@ fn the_peer_answers_each_numbered_request_in_its_mbap_header_and_keeps_register_
     assert_eq!(reopened, 1);
 }
 
-#[test]
-fn every_wrong_request_header_or_number_is_refused_with_its_cause() {
-    // Mutation: the peer accepts a skipped, repeated or zero transaction number, another
-    // protocol identifier, a length that is not the frame's, another unit, a short header, an
-    // empty PDU or a register of another width, or refuses one without naming the cause.
+/// The words of each hand cause of `peer.cases`' refused rows in `language`.
+fn cause(row: &str, language: Language) -> &'static str {
+    let (english, korean) = match row {
+        "transaction" => (
+            "is not 5, the next number since the open",
+            "열기 뒤의 다음 번호 5가 아니다",
+        ),
+        "protocol" => ("protocol identifier", "MBAP 프로토콜 번호"),
+        "length" => ("MBAP length", "MBAP 길이"),
+        "unit" => ("explicit vector unit 1", "벡터가 명시한 유닛 1과 다르다"),
+        "short" => ("short MBAP header", "MBAP 머리가 짧다"),
+        "PDU" => ("PDU outside 1..253", "PDU가 1..253바이트 밖이다"),
+        "rule" => ("matches no whole rule", "전체로 맞는 규칙이 없다"),
+        other => panic!("hand cause {other}"),
+    };
+    language.label(english, korean)
+}
+
+/// Every refused row of `peer.cases` is refused, and its refusal names the row's cause in
+/// `language`, the console language of this process.
+fn every_refusal_names_its_cause_in(language: Language) {
+    assert_eq!(crate::text::language(), language);
     let mut seen = 0;
     for row in rows(PEER, "hbs-conformance-modbus-peer 1").filter(|row| row[0] == "refused") {
         let mut peer = session();
         let refused = peer.receive(&bytes(row[1])).unwrap_err();
-        let cause = match row[2] {
-            "transaction" => "is not 5, the next number",
-            "protocol" => "protocol identifier",
-            "length" => "MBAP length",
-            "unit" => "explicit vector unit 1",
-            "short" => "short MBAP header",
-            "PDU" => "PDU outside 1..253",
-            "rule" => "matches no whole rule",
-            other => panic!("hand cause {other}"),
-        };
-        assert!(refused.contains(cause), "{row:?}: {refused}");
+        assert!(
+            refused.contains(cause(row[2], language)),
+            "{row:?}: {refused}"
+        );
+        // The refusal is in one language: the other language's words of the cause are absent.
+        let other = Language::ALL.into_iter().find(|l| *l != language).unwrap();
+        assert!(
+            !refused.contains(cause(row[2], other)),
+            "{row:?}: {refused}"
+        );
         seen += 1;
     }
     assert_eq!(seen, 12);
+}
+
+#[test]
+fn every_wrong_request_header_or_number_is_refused_with_its_cause() {
+    // Mutation: the peer accepts a skipped, repeated or zero transaction number, another
+    // protocol identifier, a length that is not the frame's, another unit, a short header, an
+    // empty PDU or a register of another width, or refuses one without naming the cause; or
+    // its Korean words are the English ones (FU-ENG).
+    assert_eq!(crate::text::select(Language::Korean), Ok(()));
+    every_refusal_names_its_cause_in(Language::Korean);
+}
+
+#[test]
+fn the_causes_of_refused_requests_read_in_english_when_no_language_is_selected() {
+    // Mutation (FU-ENG): a refusal of the peer is worded in Korean, or in a language other
+    // than the console language, when the host selected none (English, `hbs_link.md`).
+    if hbs_testkit::supervise(
+        "conformance::peer_tests::modbus::the_causes_of_refused_requests_read_in_english_when_no_language_is_selected",
+        hbs_testkit::Limits {
+            case: std::time::Duration::from_secs(60),
+            reap: std::time::Duration::from_secs(10),
+        },
+    ) == hbs_testkit::Role::Supervisor
+    {
+        return;
+    }
+    // A worker runs this test alone in a process of its own, where no test selected Korean.
+    every_refusal_names_its_cause_in(Language::English);
 }
 
 #[test]
@@ -181,6 +225,7 @@ fn mbap_frames_agree_with_the_hand_frames_of_fx_fmt_for_the_vector_unit() {
     // Mutation: the peer's header is not FX-FMT's hand header (order, length, protocol), or it
     // answers a unit other than the vector's; a line framing takes a transaction number, or a
     // Modbus TCP frame is written without one.
+    assert_eq!(crate::text::select(Language::Korean), Ok(()));
     let tcp = descriptor().framing;
     let mut checked = 0;
     for row in rows(MBAP, "hbs-modbus-tcp-frames 1").filter(|row| row[0] == "request") {
@@ -205,7 +250,7 @@ fn mbap_frames_agree_with_the_hand_frames_of_fx_fmt_for_the_vector_unit() {
             assert!(
                 frame::unpack(&bytes(wire), &tcp)
                     .unwrap_err()
-                    .contains("explicit vector unit 1"),
+                    .contains("벡터가 명시한 유닛 1과 다르다"),
                 "{row:?}"
             );
         }
@@ -232,6 +277,7 @@ fn the_peers_register_spelling_and_expected_bytes_are_fx_fmts_hand_bytes() {
     // Mutation: the peer or the runner's expected bytes swap a byte or word order, drop two's
     // complement, round a quantity into a count, wrap a count outside its width, read a reply
     // of another width, or differ from the hand bytes the driver is held to.
+    assert_eq!(crate::text::select(Language::Korean), Ok(()));
     let units = UnitTable::product();
     let mut counts = [0; 4];
     for row in rows(VALUES, "hbs-register-values 1") {
@@ -264,9 +310,9 @@ fn the_peers_register_spelling_and_expected_bytes_are_fx_fmts_hand_bytes() {
                     .and_then(|count| register::bytes(count, &reg.layout))
                     .unwrap_err();
                 let expected = match cause {
-                    "range" => "outside the register range",
-                    "step" => "no whole number of register steps",
-                    "unit" => "register quantity",
+                    "range" => "레지스터의 범위",
+                    "step" => "레지스터 배율의 정수배가 아니다",
+                    "unit" => "레지스터의 양",
                     _ => panic!("{row:?}"),
                 };
                 assert!(refused.contains(expected), "{row:?}: {refused}");
@@ -280,7 +326,7 @@ fn the_peers_register_spelling_and_expected_bytes_are_fx_fmts_hand_bytes() {
                 assert!(
                     register::integer(&bytes(wire), &reg.layout)
                         .unwrap_err()
-                        .contains("another width")
+                        .contains("다른 폭이다")
                 );
                 assert!(
                     peer_text::capture(&placeholder, &frame::hex(&bytes(wire)), true)
@@ -300,6 +346,7 @@ fn the_peers_integer_registers_are_the_hand_integers() {
     // Mutation (integer register): a sign, order or width rule of the peer differs from the
     // hand integers, an integer state is written as its token, or a captured integer register
     // is read as decimal or unsigned hexadecimal digits.
+    assert_eq!(crate::text::select(Language::Korean), Ok(()));
     let mut counts = [0; 3];
     for row in rows(INTEGERS, "hbs-register-integers 1") {
         let ValueFormat::Integer { layout } = format(row[1]) else {
@@ -341,7 +388,7 @@ fn the_peers_integer_registers_are_the_hand_integers() {
                 assert!(
                     register::bytes(value.parse().unwrap(), &layout)
                         .unwrap_err()
-                        .contains("outside the register range")
+                        .contains("레지스터의 범위")
                 );
                 counts[1] += 1;
             }

@@ -1,5 +1,6 @@
 //! TRACE32 Remote API status as reported by T32_GetState. Bootstall is a
-//! distinct vendor observation, not a confirmed halted target.
+//! distinct vendor observation, not a confirmed halted target. The status of the call is
+//! checked before this integer is read (`hbs_transport::t32::RemoteApi::state`, contract 40).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DebuggerState {
     Down,
@@ -7,12 +8,6 @@ pub enum DebuggerState {
     Halted,
     Running,
     Other(i32),
-}
-pub fn state_result(status: i32, reported: i32) -> Result<DebuggerState, i32> {
-    if status != 0 {
-        return Err(status);
-    }
-    Ok(DebuggerState::from(reported))
 }
 impl From<i32> for DebuggerState {
     fn from(reported: i32) -> Self {

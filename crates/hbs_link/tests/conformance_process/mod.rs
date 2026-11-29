@@ -239,6 +239,37 @@ fn a_well_formed_wrong_byte_peer_state_fails_the_independent_twin_comparison() {
     ) {
         return;
     }
+    // A worker of its own where no language is selected: the failure reads in English.
+    let failure = wrong_state_failure();
+    assert!(
+        failure.contains("independent twin differs: expected") && !failure.contains("독립 쌍둥이"),
+        "{failure}"
+    );
+}
+
+#[test]
+fn the_failure_of_a_wrong_byte_peer_state_reads_in_korean_when_korean_is_selected() {
+    // Mutation (FU-ENG): a step failure keeps its English words, or mixes both, when the host
+    // selected Korean for the console.
+    if supervised(
+        "conformance::runner::tests::the_failure_of_a_wrong_byte_peer_state_reads_in_korean_when_korean_is_selected",
+    ) {
+        return;
+    }
+    assert_eq!(
+        crate::text::select(hbs_schema::language::Language::Korean),
+        Ok(())
+    );
+    let failure = wrong_state_failure();
+    assert!(
+        failure.contains("독립 쌍둥이와 다르다: 기대") && !failure.contains("independent twin"),
+        "{failure}"
+    );
+}
+
+/// The failure of the twin comparison after the byte peer and the replayed driver both hold
+/// the wrong state, with the bytes of the reading it compared.
+fn wrong_state_failure() -> String {
     let folder = std::env::current_dir().unwrap();
     let mut request = request(&folder, DRIVER, TWIN);
     request.descriptor.sim.as_mut().unwrap().rules[0].set[0]
@@ -265,11 +296,7 @@ fn a_well_formed_wrong_byte_peer_state_fails_the_independent_twin_comparison() {
         .unwrap();
     run.invoke(hbs_engine::CallKind::Reading, &name("state"), &[], 0)
         .unwrap();
-    assert!(
-        run.compare_twin()
-            .unwrap_err()
-            .contains("independent twin differs")
-    );
+    let failure = run.compare_twin().unwrap_err();
     assert_eq!(
         run.failure_bytes(
             &VectorStep::ExpectTwin,
@@ -280,6 +307,7 @@ fn a_well_formed_wrong_byte_peer_state_fails_the_independent_twin_comparison() {
     );
     run.driver.cleanup().unwrap();
     run.twin.as_mut().unwrap().cleanup().unwrap();
+    failure
 }
 
 #[test]
