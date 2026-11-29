@@ -337,6 +337,8 @@ impl Assembly {
             .map(|regs| (regs.clone(), self.models.station.clone()));
         let source_preferred = source || !matches!(target, NavTarget::Start);
         let default_form = form_kind.is_some() && form_services.is_some() && !source_preferred;
+        let project = self.models.project.clone();
+        let document_path = snapshot.path.clone();
         let mut form_events = Vec::new();
         let self_weak = cx.weak_entity();
         let opened = self.in_main_window(cx, |shell, window, cx| {
@@ -474,42 +476,47 @@ impl Assembly {
                         ));
                     }
                 }
-                let (steps, diagram) = if let Some(analysis) =
-                    analysis.filter(|_| kind == TabViews::Script)
-                {
-                    let service = hbs_view_steps::StepsServices::new(
-                        documents.clone(),
-                        navigator.clone(),
-                        analysis.clone(),
-                    );
-                    let steps = hbs_view_steps::create_steps(
-                        id,
-                        service,
-                        appearance.clone(),
-                        0,
-                        window,
-                        cx,
-                    );
-                    let service =
-                        hbs_view_diagram::DiagramServices::new(documents, navigator, analysis);
-                    let diagram =
-                        hbs_view_diagram::create_diagram(id, service, appearance, 0, window, cx);
-                    rest.push(hbs_shell::Subview::new(
-                        fixed.view_ids[1].clone(),
-                        fixed.view_labels[1].clone(),
-                        steps.clone(),
-                        cx,
-                    ));
-                    rest.push(hbs_shell::Subview::new(
-                        fixed.view_ids[2].clone(),
-                        fixed.view_labels[2].clone(),
-                        diagram.clone(),
-                        cx,
-                    ));
-                    (Some(steps), Some(diagram))
-                } else {
-                    (None, None)
-                };
+                let (steps, diagram) =
+                    if let Some(analysis) = analysis.filter(|_| kind == TabViews::Script) {
+                        let service = hbs_view_steps::StepsServices::new(
+                            documents.clone(),
+                            navigator.clone(),
+                            analysis.clone(),
+                        );
+                        let steps = hbs_view_steps::create_steps(
+                            id,
+                            service,
+                            appearance.clone(),
+                            0,
+                            window,
+                            cx,
+                        );
+                        let service =
+                            hbs_view_diagram::DiagramServices::new(documents, navigator, analysis);
+                        let diagram = hbs_view_diagram::create_diagram(
+                            id,
+                            service,
+                            appearance.clone(),
+                            0,
+                            window,
+                            cx,
+                        );
+                        rest.push(hbs_shell::Subview::new(
+                            fixed.view_ids[1].clone(),
+                            fixed.view_labels[1].clone(),
+                            steps.clone(),
+                            cx,
+                        ));
+                        rest.push(hbs_shell::Subview::new(
+                            fixed.view_ids[2].clone(),
+                            fixed.view_labels[2].clone(),
+                            diagram.clone(),
+                            cx,
+                        ));
+                        (Some(steps), Some(diagram))
+                    } else {
+                        (None, None)
+                    };
                 (
                     DocumentTab::with_subviews(tab.clone(), title, source, rest),
                     steps,
@@ -521,6 +528,30 @@ impl Assembly {
                     None,
                     None,
                 )
+            };
+            let document_tab = if kind == Some(TabViews::Script) {
+                let location = super::register::HeaderLabel::observing(
+                    project,
+                    appearance.clone(),
+                    move |project| {
+                        let state = project.state();
+                        let path = super::folder_root(&state)
+                            .and_then(|root| document_path.strip_prefix(root).ok());
+                        Some(match path {
+                            Some(path) => path
+                                .components()
+                                .map(|part| part.as_os_str().to_string_lossy())
+                                .collect::<Vec<_>>()
+                                .join(" › ")
+                                .into(),
+                            None => super::name_of(&document_path),
+                        })
+                    },
+                    cx,
+                );
+                document_tab.editor_toolbar(location, hbs_shell::RUN_START)
+            } else {
+                document_tab
             };
             shell.update(cx, |shell, cx| {
                 shell.open_tab(document_tab.tooltip(tooltip).dirty(dirty), window, cx)

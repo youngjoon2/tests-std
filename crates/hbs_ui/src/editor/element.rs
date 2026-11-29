@@ -106,7 +106,7 @@ impl View {
 
 /// The digits the gutter reserves (46.12).
 fn gutter_digits(rows: usize) -> usize {
-    rows.to_string().len().max(EDITOR_GUTTER_MIN_DIGITS)
+    (rows.max(1).ilog10() as usize + 1).max(EDITOR_GUTTER_MIN_DIGITS)
 }
 
 /// What the paint step draws, prepared in prepaint.
@@ -140,12 +140,23 @@ const MARK_UNDERLINE: Pixels = px(2.);
 
 impl DocumentEditor {
     fn gutter_width(&self, measures: &Metrics, rows: usize) -> Pixels {
-        let extra = if self.breakpoints.is_empty() && self.debug_position.is_none() {
-            px(0.)
+        let numbers = measures.digit * gutter_digits(rows) as f32 + px(14.);
+        let marks = if self.debug_position.is_some() {
+            2
+        } else if self.breakpoints.is_empty() {
+            0
         } else {
-            measures.font_size * 2.
+            1
         };
-        measures.digit * gutter_digits(rows) as f32 + measures.padding * 2. + extra
+        let numbered_marks = measures.padding
+            + px(9.) * marks as f32
+            + measures.digit * (rows.max(1).ilog10() + 1) as f32
+            + px(14.);
+        if marks == 0 {
+            px(56.).max(numbers)
+        } else {
+            px(56.).max(numbers).max(numbered_marks)
+        }
     }
 }
 
@@ -312,7 +323,7 @@ impl DocumentEditor {
                         let label = mark.glyph();
                         window.text_system().shape_line(
                             label.into(),
-                            metrics.font_size,
+                            px(9.),
                             &[TextRun {
                                 len: label.len(),
                                 font: font(CODE_FONT_FAMILY),
@@ -323,7 +334,7 @@ impl DocumentEditor {
                         )
                     });
                     (
-                        gutter.left() + metrics.padding + metrics.font_size * column as f32,
+                        gutter.left() + metrics.padding + px(9.) * column as f32,
                         glyph.clone(),
                     )
                 })
@@ -938,9 +949,7 @@ impl Element for EditorElement {
                             failure.get_or_insert(error.to_string());
                         }
                     }
-                    let x = painting.gutter.right()
-                        - px(self.style.metrics.padding())
-                        - row.number.width();
+                    let x = painting.gutter.right() - px(14.) - row.number.width();
                     if let Err(error) =
                         row.number
                             .paint(point(x, row.top), rh, TextAlign::Left, None, window, cx)

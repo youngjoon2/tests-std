@@ -3,9 +3,8 @@
 //!
 //! Written by hand from the rules of the palette: with an empty query the registered
 //! commands in registration order, then the four shell commands; with a query only the
-//! commands whose title matches, ordered by rank (prefix, word start, substring,
-//! scattered), then where the first match starts, counted in Unicode scalars of the title
-//! (decision B3), then the title length in scalars, then the order of the empty query. Save
+//! contiguous matches, or ordered-character matches if there is no contiguous title.
+//! Both groups retain the order of the empty query. Save
 //! and close are unavailable while no document tab is active; next and previous while the
 //! strip has fewer than two entries. A registered command with a description shows it in its
 //! row; the shell's four have none. Byte offsets are counted by hand: a Hangul syllable is
@@ -116,34 +115,29 @@ pub fn palette_cases() -> Vec<PaletteCase> {
         // "문서: 사본 저장": 문서 0..6, ':' 6, ' ' 7, 사본 8..14, ' ' 14, 저장 15..21, a word
         // start at byte 15. The other titles have neither 저 nor 장.
         PaletteCase {
-            name: "word starts ordered by where the match starts",
+            name: "word starts retain registration order",
             registered: vec![RELOAD, ZOOM_IN, SAVE_COPY],
             unavailable: vec![],
             described: vec![],
             center_panels: 0,
             document_tabs: 1,
             query: "저장",
-            expected: vec![(SAVE, None), (SAVE_COPY.0, None)],
+            expected: vec![(SAVE_COPY.0, None), (SAVE, None)],
         },
-        // Where a match starts counts scalars, not bytes (decision B3). "보관함 기록: 저장":
-        // 보 관 함 space 기 록 : space, so 저 is scalar 8 (byte 18). "문서: TOML 저장": 문 서 :
-        // space T O M L space, so 저 is scalar 9 (byte 13). Both are word starts. Counted in
-        // bytes the order would be the reverse. "탭: 저장" is scalar 3 (byte 5).
+        // These word starts have different byte and scalar offsets.
         PaletteCase {
-            name: "where a match starts is counted in scalars",
+            name: "Latin and Hangul matches retain registration order",
             registered: vec![TOML_SAVE, ARCHIVE_SAVE],
             unavailable: vec![],
             described: vec![],
             center_panels: 0,
             document_tabs: 1,
             query: "저장",
-            expected: vec![(SAVE, None), (ARCHIVE_SAVE.0, None), (TOML_SAVE.0, None)],
+            expected: vec![(TOML_SAVE.0, None), (ARCHIVE_SAVE.0, None), (SAVE, None)],
         },
-        // Every title that starts with 탭 is a prefix match at byte 0. Lengths in scalars:
-        // "탭: 저장" 5, "탭: 닫기" 5, "탭 목록 보기" 7, "탭: 다음 탭" 7, "탭: 이전 탭" 7. Equal
-        // lengths keep the order of the empty query (registered before the shell's).
+        // A registered title precedes built-in actions even when its title is longer.
         PaletteCase {
-            name: "prefixes ordered by title length, then by the order of the empty query",
+            name: "prefixes retain registration order",
             registered: vec![RELOAD, TAB_LIST],
             unavailable: vec![],
             described: vec![],
@@ -151,9 +145,9 @@ pub fn palette_cases() -> Vec<PaletteCase> {
             document_tabs: 0,
             query: "탭",
             expected: vec![
+                (TAB_LIST.0, None),
                 (SAVE, NO_DOCUMENT),
                 (CLOSE, NO_DOCUMENT),
-                (TAB_LIST.0, None),
                 (NEXT, None),
                 (PREVIOUS, None),
             ],
@@ -162,7 +156,7 @@ pub fn palette_cases() -> Vec<PaletteCase> {
         // "보기: 글꼴 키우기" at byte 3, "탭: 닫기" at 8, "탭 목록 보기" at 14,
         // "문서: 다시 읽기" at 18.
         PaletteCase {
-            name: "substrings ordered by where the match starts",
+            name: "substrings retain registration order",
             registered: vec![RELOAD, ZOOM_IN, TAB_LIST],
             unavailable: vec![],
             described: vec![],
@@ -170,31 +164,35 @@ pub fn palette_cases() -> Vec<PaletteCase> {
             document_tabs: 1,
             query: "기",
             expected: vec![
-                (ZOOM_IN.0, None),
-                (CLOSE, None),
-                (TAB_LIST.0, None),
                 (RELOAD.0, None),
+                (ZOOM_IN.0, None),
+                (TAB_LIST.0, None),
+                (CLOSE, None),
             ],
         },
         // "보기: 글꼴 키우기" starts with 보기 (prefix). "탭 목록 보기": 보기 after a space at
         // byte 11 (word start). "문서: TOML로 보기": 문서 0..6, ':' 6, ' ' 7, TOML 8..12,
         // 로 12..15, ' ' 15, 보기 16..22 (word start at 16). "기록: 보관함 열기": no 보기 in a
-        // row; 보 at byte 8 and the last 기 at 21 (scattered). The rank decides before the
-        // start of the match.
+        // row; 보 at byte 8 and the last 기 at 21 (scattered). The scattered entry is omitted when contiguous titles match.
         PaletteCase {
-            name: "the rank comes first: prefix, word starts, scattered",
+            name: "contiguous matches exclude scattered alternatives",
             registered: vec![HISTORY, TOML, TAB_LIST, ZOOM_IN],
             unavailable: vec![],
             described: vec![],
             center_panels: 0,
             document_tabs: 0,
             query: "보기",
-            expected: vec![
-                (ZOOM_IN.0, None),
-                (TAB_LIST.0, None),
-                (TOML.0, None),
-                (HISTORY.0, None),
-            ],
+            expected: vec![(TOML.0, None), (TAB_LIST.0, None), (ZOOM_IN.0, None)],
+        },
+        PaletteCase {
+            name: "only scattered matches exist",
+            registered: vec![HISTORY, TOML, TAB_LIST, ZOOM_IN],
+            unavailable: vec![],
+            described: vec![],
+            center_panels: 0,
+            document_tabs: 0,
+            query: "보열",
+            expected: vec![(HISTORY.0, None)],
         },
         // "문서: TOML로 보기": TOML after a space at byte 8; letter case is ignored.
         PaletteCase {

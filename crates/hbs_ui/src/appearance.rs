@@ -70,6 +70,24 @@ pub struct UiStyle {
     pub metrics: UiMetrics,
 }
 
+impl UiStyle {
+    pub(crate) fn paint_selected_row_outline(
+        self,
+        bounds: gpui::Bounds<gpui::Pixels>,
+        window: &mut gpui::Window,
+    ) {
+        window.paint_quad(gpui::outline(
+            bounds,
+            self.theme.color(crate::theme::Token::BorderFocused),
+            gpui::BorderStyle::Solid,
+        ));
+    }
+
+    pub fn selected_row_color(self) -> gpui::Hsla {
+        self.theme.selected_row_color()
+    }
+}
+
 /// One per window. Widgets observe this entity, including already-open tooltips.
 pub struct UiAppearance {
     depth: crate::ButtonDepth,

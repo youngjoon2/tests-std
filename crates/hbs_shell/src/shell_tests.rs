@@ -158,14 +158,24 @@ fn painted_geometry_title_activation_and_native_hit_areas(cx: &mut TestAppContex
         f.draw();
         let frame = f.frame();
         let layout = f.view.read_with(&f.cx, |s, _| s.layout());
-        for i in 0..5 {
-            assert_eq!(
-                frame.regions[i], layout.regions[i],
-                "region {i}, font {font}"
-            );
-        }
-        for i in 0..4 {
-            assert_eq!(frame.splitters[i], layout.splitters[i], "splitter {i}");
+        // GPUI snaps each edge to a physical pixel; title and status heights can be fractional.
+        for (actual, expected) in frame
+            .regions
+            .iter()
+            .chain(&frame.splitters)
+            .zip(layout.regions.iter().chain(&layout.splitters))
+        {
+            assert_eq!(actual.is_some(), expected.is_some());
+            if let (Some(actual), Some(expected)) = (actual, expected) {
+                for delta in [
+                    actual.x - expected.x,
+                    actual.y - expected.y,
+                    actual.width - expected.width,
+                    actual.height - expected.height,
+                ] {
+                    assert!(delta.abs() <= 1., "{actual:?} / {expected:?}, font {font}");
+                }
+            }
         }
         let drag = frame.title_drag.unwrap();
         let controls = frame.controls.map(Option::unwrap);
@@ -177,11 +187,13 @@ fn painted_geometry_title_activation_and_native_hit_areas(cx: &mut TestAppContex
         assert_eq!(frame.title_token, Token::TitleBarBackground);
         f.cx.deactivate_window();
         f.draw();
-        assert_eq!(f.frame().title_token, Token::TitleBarInactiveBackground);
+        assert_eq!(f.frame().title_token, Token::TitleBarBackground);
         f.cx.update(|w, cx| {
             let style = f.view.read(cx).appearance.read(cx).snapshot();
-            assert!(w.painted_quads().iter().any(|q| q.background
-                == solid_background(style.theme.color(Token::TitleBarInactiveBackground))));
+            assert!(
+                w.painted_quads().iter().any(|q| q.background
+                    == solid_background(style.theme.color(Token::TitleBarBackground)))
+            );
         });
     }
 }
@@ -388,7 +400,7 @@ fn region_keys_recover_hidden_focus_and_reveal_status_items(cx: &mut TestAppCont
                     "Bench · example.bench.toml".into(),
                     "Target · Simulation".into(),
                 ],
-                true,
+                None,
                 cx,
             );
         })
@@ -670,7 +682,7 @@ fn the_connected_safety_button_stays_before_the_scrolling_status_items(cx: &mut 
                     "Bench · example.bench.toml".into(),
                     "Target · Simulation".into(),
                 ],
-                true,
+                None,
                 cx,
             )
         });
@@ -775,7 +787,7 @@ fn tab_goes_through_the_status_bar_in_its_drawn_order(cx: &mut TestAppContext) {
             s.set_connected_bench(Some(1), w, cx);
             s.set_context_choices(
                 ["DUT · 가".into(), "벤치 · 나".into(), "대상 · 다".into()],
-                true,
+                None,
                 cx,
             );
         })

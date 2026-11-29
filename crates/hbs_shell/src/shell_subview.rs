@@ -8,7 +8,7 @@
 // The strip's buttons are the kit's `Button` (`hbs_ui`); the gpui calls are the focus and
 // element API of the Apache-2.0 sources listed in ../NOTICE.md. The subview rules are original.
 
-use super::{CenterItem, OpenBody, Probe, Shell, probe};
+use super::{CenterItem, OpenBody, OpenTab, Probe, Shell, probe};
 use crate::{Subview, SubviewId, TabError, TabEvent, TabId};
 use gpui::{App, Context, Div, FocusHandle, SharedString, WeakEntity, Window, div, prelude::*, px};
 use hbs_ui::{Button, UiStyle, focus_handle, theme::Token};
@@ -127,13 +127,14 @@ impl Shell {
     /// `ShellFrame::subview`.
     pub(super) fn subview_body(
         &self,
-        tab: &TabId,
-        subviews: &TabSubviews,
+        tab: &OpenTab,
         style: UiStyle,
         shell: &WeakEntity<Self>,
+        cx: &App,
     ) -> Div {
         let metrics = style.metrics;
         let strip = div()
+            .debug_selector(|| "shell-editor-toolbar".into())
             .relative()
             .flex()
             .flex_shrink_0()
@@ -143,32 +144,63 @@ impl Shell {
             .overflow_hidden()
             .bg(style.theme.color(Token::ToolbarBackground));
         let mut choices = style.segment_group();
-        for (index, (subview, button)) in
-            subviews.subviews.iter().zip(&subviews.buttons).enumerate()
-        {
-            let (shell, tab, id) = (shell.clone(), tab.clone(), subview.id.clone());
-            choices = choices.child(
-                // The label in the language the shell draws with (a registrant's bilingual
-                // `OneLine`); a one-language label is the same in both.
-                Button::new(
-                    ("subview-button", index),
-                    SharedString::from(subview.label.text_in(style.language).to_owned()),
-                    button,
-                    self.appearance.clone(),
-                )
-                .kind(hbs_ui::ButtonKind::Segment)
-                .selected(index == subviews.active)
-                .on_activate(move |window, cx| {
-                    // The press or the key comes from the last frame, which drew this strip for
-                    // the active tab with no layer over it. A tab closed or a layer opened since
-                    // then refuses the choice, and nothing changes; there is nothing to tell.
-                    let _ = shell.update(cx, |shell, cx| shell.set_subview(&tab, &id, window, cx));
-                }),
+        let (body, subviews) = match &tab.body {
+            OpenBody::Subviews(s) => (s.active().view.clone(), Some(s)),
+            OpenBody::View { view, .. } => (view.clone(), None),
+        };
+        if let Some(subviews) = subviews {
+            for (index, (subview, button)) in
+                subviews.subviews.iter().zip(&subviews.buttons).enumerate()
+            {
+                let (shell, tab, id) = (shell.clone(), tab.info.id.clone(), subview.id.clone());
+                choices = choices.child(
+                    // The label in the language the shell draws with (a registrant's bilingual
+                    // `OneLine`); a one-language label is the same in both.
+                    Button::new(
+                        ("subview-button", index),
+                        SharedString::from(subview.label.text_in(style.language).to_owned()),
+                        button,
+                        self.appearance.clone(),
+                    )
+                    .kind(hbs_ui::ButtonKind::Segment)
+                    .selected(index == subviews.active)
+                    .on_activate(move |window, cx| {
+                        // The press or the key comes from the last frame, which drew this strip for
+                        // the active tab with no layer over it. A tab closed or a layer opened since
+                        // then refuses the choice, and nothing changes; there is nothing to tell.
+                        let _ =
+                            shell.update(cx, |shell, cx| shell.set_subview(&tab, &id, window, cx));
+                    }),
+                );
+            }
+        }
+        let mut strip = strip.child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .overflow_hidden()
+                .children(tab.toolbar.as_ref().map(|(view, _, _)| view.clone())),
+        );
+        if subviews.is_some() {
+            strip = strip.child(choices);
+        }
+        if let Some((_, id, focus)) = &tab.toolbar {
+            let id = *id;
+            let shell = shell.clone();
+            let reason = self.command_refusal(id, style.language, cx);
+            let label = style.language.label("Start run · F4", "실행 시작 · F4");
+            strip = strip.child(
+                div().debug_selector(|| "shell-editor-run".into()).child(
+                    Button::new("editor-start-run", label, focus, self.appearance.clone())
+                        .icon_only(hbs_ui::icons::Icon::Run)
+                        .unavailable(reason)
+                        .on_activate(move |window, cx| {
+                            let _ = shell.update(cx, |s, cx| s.run_command(id, window, cx));
+                        }),
+                ),
             );
         }
-        let strip = strip
-            .child(choices)
-            .child(probe(self.frame.clone(), Probe::SubviewStrip));
+        let strip = strip.child(probe(self.frame.clone(), Probe::SubviewStrip));
         div().flex().flex_col().size_full().child(strip).child(
             div()
                 .relative()
@@ -176,7 +208,7 @@ impl Shell {
                 .min_h_0()
                 .min_w_0()
                 .overflow_hidden()
-                .child(subviews.active().view.clone())
+                .child(body)
                 .child(probe(self.frame.clone(), Probe::SubviewBody)),
         )
     }

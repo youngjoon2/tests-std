@@ -540,11 +540,20 @@ fn status_pickers_inspect_saved_inputs_and_changing_live_wiring_requires_a_human
         assert!(shell.read_with(&h.cx, |s, _| s.finder().is_none()
             && s.confirmation().is_none()));
     }
+    let mut main = h.main_window();
+    main.draw();
+    for tooltip in [
+        "status-pick-dut-unavailable:쓸 수 없음(실행 중)",
+        "status-pick-bench-unavailable:쓸 수 없음(실행 중)",
+        "status-pick-target-unavailable:쓸 수 없음(실행 중)",
+    ] {
+        assert!(main.cx.debug_bounds(tooltip).is_some(), "{tooltip}");
+    }
     let (labels, enabled) = shell.read_with(&h.cx, |s, _| s.frame().context_choices.unwrap());
     assert!(!enabled);
     for (label, field) in labels.iter().zip(["DUT", "벤치", "대상"]) {
         assert!(
-            label.starts_with(field) && label.ends_with(" · 쓸 수 없음(실행 중)"),
+            label.starts_with(field) && !label.contains("쓸 수 없음"),
             "{label}"
         );
     }

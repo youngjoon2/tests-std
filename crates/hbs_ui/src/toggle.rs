@@ -130,7 +130,7 @@ pub(crate) fn switch(on: bool, inert: bool, label: &str, knob: String, style: Ui
         .flex()
         .flex_shrink_0()
         .items_center()
-        .w(px(metrics.button_height()))
+        .w(px(metrics.row_height()))
         .h(px(metrics.icon_size()))
         .px(px(metrics.space()))
         .rounded(px(metrics.rem_pixels(TRACK_RADIUS_REM)))
@@ -170,7 +170,7 @@ impl RenderOnce for Toggle {
             .items_center()
             .flex_shrink_0()
             .min_w_0()
-            .h(px(metrics.button_height()))
+            .h(px(metrics.row_height()))
             .px(px(metrics.padding()))
             .gap(px(metrics.space()))
             .border(px(metrics.line()))
@@ -237,7 +237,10 @@ impl RenderOnce for Toggle {
                     .flex()
                     .overflow_hidden()
                     .child(crate::label_text::elided_text(
-                        self.label, style, false, text,
+                        self.label,
+                        style,
+                        crate::label_text::LabelRole::Body,
+                        text,
                     )),
             )
     }

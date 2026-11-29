@@ -74,21 +74,11 @@ impl Assembly {
             target.into(),
         ];
         let unavailable = self.choice_unavailable(cx);
-        let labels = match unavailable {
-            Some(reason) => labels.map(|label| {
-                hbs_ui::ui_format!(
-                    lang,
-                    "{label} · Unavailable ({reason})",
-                    "{label} · 쓸 수 없음({reason})"
-                )
-                .into()
-            }),
-            None => labels,
-        };
+        let reason = unavailable.map(|reason| {
+            hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})").into()
+        });
         self.in_main_window(cx, |shell, _, cx| {
-            shell.update(cx, |s, cx| {
-                s.set_context_choices(labels, unavailable.is_none(), cx)
-            })
+            shell.update(cx, |s, cx| s.set_context_choices(labels, reason, cx))
         });
     }
     pub(super) fn pick_context(&mut self, pick: ContextChoice, cx: &mut Context<Self>) {

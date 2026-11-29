@@ -202,6 +202,14 @@ pub(crate) struct ControlColors {
 }
 
 impl Theme {
+    /// The studio selection band shared by trees, lists and tables (ADR 0054).
+    pub fn selected_row_color(self) -> Hsla {
+        rgba(match self {
+            Self::Dark => 0x2c3a52ff,
+            Self::Light => 0xdfe3faff,
+        })
+        .into()
+    }
     pub(crate) fn control_colors(self) -> ControlColors {
         let pair = |dark, light| Hsla::from(rgba(if self == Theme::Dark { dark } else { light }));
         ControlColors {
@@ -272,6 +280,18 @@ impl Theme {
 // Independent specification parsing and comparisons are test assertions.
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
+    #[test]
+    fn selection_uses_the_mock_color_for_each_theme() {
+        assert_eq!(
+            Theme::Dark.selected_row_color(),
+            Hsla::from(rgba(0x2c3a52ff))
+        );
+        assert_eq!(
+            Theme::Light.selected_row_color(),
+            Hsla::from(rgba(0xdfe3faff))
+        );
+    }
+
     use super::*;
     use std::collections::BTreeMap;
 

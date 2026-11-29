@@ -275,7 +275,7 @@ fn the_settings_font_sizes_reach_the_window_and_invalid_ones_draw_the_default(
     let id = open(&mut h, &scratch.project_path("README.md"));
     let mut main = h.main_window();
     main.draw();
-    assert_eq!(title_height(&h), 2.25 * 20.);
+    assert_eq!(title_height(&h), 2.15 * 20.);
     assert_eq!(view_frame(&h, id).editor().font_size, gpui::px(18.));
 
     let settings = h.read(|assembly, _| assembly.models().settings().clone());
@@ -288,7 +288,7 @@ fn the_settings_font_sizes_reach_the_window_and_invalid_ones_draw_the_default(
     });
     h.settle();
     main.draw();
-    assert_eq!(title_height(&h), 2.25 * 17.);
+    assert_eq!(title_height(&h), 2.15 * 17.);
 
     // Not valid, then not set: the defaults of `quality-rules.md` 2.
     scratch.write(&scratch.settings_file(), b"ui_font_size = 99\n");
@@ -299,7 +299,7 @@ fn the_settings_font_sizes_reach_the_window_and_invalid_ones_draw_the_default(
         setting(&h, SettingKey::UiFontSize),
         SettingState::Invalid { .. }
     ));
-    assert_eq!(title_height(&h), 2.25 * FontSize::UI_DEFAULT.pixels());
+    assert_eq!(title_height(&h), 2.15 * FontSize::UI_DEFAULT.pixels());
     assert_eq!(
         view_frame(&h, id).editor().font_size,
         FontSize::CONTENT_DEFAULT.px()

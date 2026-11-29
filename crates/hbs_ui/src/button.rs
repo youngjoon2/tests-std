@@ -20,6 +20,9 @@ pub struct Button {
     appearance: Entity<UiAppearance>,
     icon: Option<Icon>,
     kind: crate::ButtonKind,
+    hide_label: bool,
+    tooltip_label: Option<SharedString>,
+    icon_color: Option<Token>,
     disabled: bool,
     /// Drawn as disabled with this reason in the tooltip, and still activated: the owner says
     /// why it cannot run (`ux.md` 3).
@@ -42,6 +45,9 @@ impl Button {
             appearance,
             icon: None,
             kind: crate::ButtonKind::Text,
+            hide_label: false,
+            tooltip_label: None,
+            icon_color: None,
             disabled: false,
             reason: None,
             selected: false,
@@ -56,6 +62,7 @@ impl Button {
     pub fn icon_only(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
         self.kind = crate::ButtonKind::Icon;
+        self.hide_label = true;
         self
     }
     pub fn kind(mut self, kind: crate::ButtonKind) -> Self {
@@ -65,6 +72,15 @@ impl Button {
     /// Quiet text control in the status bar, styled independently of raised actions.
     pub fn status_item(self) -> Self {
         self.kind(crate::ButtonKind::Status)
+    }
+    /// Full accessible wording when the face shows a count or another compact value.
+    pub fn tooltip_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.tooltip_label = Some(label.into());
+        self
+    }
+    pub fn icon_color(mut self, color: Token) -> Self {
+        self.icon_color = Some(color);
+        self
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
@@ -76,6 +92,10 @@ impl Button {
     pub fn unavailable(mut self, reason: Option<SharedString>) -> Self {
         self.reason = reason;
         self
+    }
+    /// An unavailable action with a visible focus target and an explanatory tooltip.
+    pub fn disabled_reason(self, reason: Option<SharedString>) -> Self {
+        self.disabled(reason.is_some()).unavailable(reason)
     }
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
@@ -108,6 +128,12 @@ impl RenderOnce for Button {
             )
         {
             theme.control_colors().on_primary
+        } else if kind == crate::ButtonKind::Segment {
+            theme.color(if selected {
+                Token::Text
+            } else {
+                Token::TextMuted
+            })
         } else if selected {
             theme.color(Token::TextAccent)
         } else if status {
@@ -118,9 +144,10 @@ impl RenderOnce for Button {
         let click = self.activate.clone();
         let key = self.activate;
         let focus = self.focus.clone();
+        let title = self.tooltip_label.unwrap_or_else(|| self.label.clone());
         let tip = match &self.reason {
-            Some(reason) => SharedString::from(format!("{} · {reason}", self.label)),
-            None => self.label.clone(),
+            Some(reason) => SharedString::from(format!("{title} · {reason}")),
+            None => title,
         };
         let appearance = self.appearance;
         let icon_selector = format!("{}-icon", self.id);
@@ -148,10 +175,18 @@ impl RenderOnce for Button {
             .min_w_0()
             .h(px(if status {
                 metrics.rem_pixels(1.35)
+            } else if kind == crate::ButtonKind::Segment {
+                metrics.segment_height()
             } else {
                 metrics.button_height()
             }))
-            .px(px(if status { 7. } else { metrics.padding() }))
+            .px(px(if self.hide_label {
+                0.
+            } else if status {
+                metrics.space()
+            } else {
+                metrics.padding()
+            }))
             .gap(px(if status { 5. } else { metrics.space() }))
             .font_family(FONT_FAMILY)
             .text_size(px(if status {
@@ -234,19 +269,20 @@ impl RenderOnce for Button {
                 .active(move |s| style.control(s, kind, selected, false, Press::Down));
         }
         if let Some(icon) = self.icon {
-            let glyph = if status {
-                // Status icons follow their label's resting, hovered and disabled colour.
-                gpui::svg()
-                    .data(icon.bytes())
-                    .size(px(metrics.rem_pixels(0.85)))
+            let token = if inert {
+                Token::IconDisabled
+            } else if let Some(token) = self.icon_color {
+                token
+            } else if selected {
+                Token::IconAccent
+            } else if status {
+                Token::TextMuted
             } else {
-                let token = if inert {
-                    Token::IconDisabled
-                } else if selected {
-                    Token::IconAccent
-                } else {
-                    Token::Icon
-                };
+                Token::Icon
+            };
+            let glyph = if status {
+                icon.draw_status(theme, token, metrics)
+            } else {
                 icon.draw(theme, token, metrics)
             };
             button = button.child(
@@ -258,8 +294,12 @@ impl RenderOnce for Button {
                     .child(glyph),
             );
         }
-        if kind == crate::ButtonKind::Icon {
-            button.w(px(metrics.button_height()))
+        if self.hide_label || kind == crate::ButtonKind::Icon {
+            button.w(px(if status {
+                metrics.rem_pixels(1.35)
+            } else {
+                metrics.button_height()
+            }))
         } else {
             let words = self.label.clone();
             button
@@ -343,23 +383,24 @@ impl RenderOnce for StatusLabel {
             StatusTone::Hint => (Token::Hint, Token::HintBackground, Token::HintBorder),
         };
         let metrics = style.metrics;
-        let line_height = metrics.tree_row_height();
-        let icon_size = metrics.icon_size();
-        let vertical_padding = (metrics.button_height() - line_height) / 2. - metrics.line();
+        let line_height = metrics.rem_pixels(1.2);
+        let icon_size = metrics.secondary_size();
         div()
             .debug_selector(|| format!("status:{}:{}", self.icon.file_name(), self.text))
             .flex()
             .items_start()
+            .self_start()
+            .flex_initial()
             .max_w_full()
             .min_w_0()
             .gap(px(metrics.space()))
             .px(px(metrics.padding()))
-            .py(px(vertical_padding))
+            .py(px(metrics.line()))
             .border(px(metrics.line()))
             .border_color(style.theme.color(border))
             .bg(style.theme.color(background))
             .font_family(FONT_FAMILY)
-            .text_size(px(metrics.ui_font_size()))
+            .text_size(px(metrics.secondary_size()))
             .line_height(px(line_height))
             .text_color(style.theme.color(foreground))
             .child(
@@ -368,7 +409,11 @@ impl RenderOnce for StatusLabel {
                     .flex_none()
                     .size(px(icon_size))
                     .mt(px((line_height - icon_size) / 2.))
-                    .child(self.icon.draw(style.theme, foreground, metrics)),
+                    .child(
+                        self.icon
+                            .draw(style.theme, foreground, metrics)
+                            .size(px(icon_size)),
+                    ),
             )
             .child(crate::painted_text(self.text).min_w_0().whitespace_normal())
     }
@@ -403,6 +448,19 @@ mod status_tests {
         }
     }
 
+    #[test]
+    fn status_diagnostic_svgs_supply_an_explicit_severity_color_at_the_compact_size() {
+        let metrics = crate::metrics::UiMetrics::default();
+        for theme in [crate::theme::Theme::Dark, crate::theme::Theme::Light] {
+            for (icon, color) in [(Icon::Error, Token::Error), (Icon::Warning, Token::Warning)] {
+                let mut svg = icon.draw_status(theme, color, metrics);
+                assert_eq!(svg.style().text.color, Some(theme.color(color)));
+                let mut expected = gpui::svg().size(px(metrics.rem_pixels(0.85)));
+                assert_eq!(svg.style().size, expected.style().size);
+            }
+        }
+    }
+
     #[gpui::test]
     fn status_label_wraps_full_words_and_unbroken_values_in_a_narrow_panel(
         cx: &mut TestAppContext,
@@ -430,22 +488,22 @@ mod status_tests {
                 assert!(chip.right() <= px(width));
                 assert!(body.left() >= icon.right() && body.right() <= chip.right());
                 assert!(body.bottom() <= chip.bottom());
-                assert_eq!(
-                    icon.size,
-                    size(px(metrics.icon_size()), px(metrics.icon_size()))
-                );
+                assert!((icon.size.width - px(metrics.secondary_size())).abs() <= px(1.));
+                assert!((icon.size.height - px(metrics.secondary_size())).abs() <= px(1.));
                 assert!(
                     icon.top() >= body.top()
-                        && icon.bottom() <= body.top() + px(metrics.tree_row_height())
+                        && icon.bottom() <= body.top() + px(metrics.rem_pixels(1.2))
                 );
                 if width == 138. && words != "Ready" {
                     assert!(
-                        body.size.height >= px(2. * metrics.tree_row_height()),
+                        body.size.height >= px(2. * metrics.rem_pixels(1.2) - 1.),
                         "{words}"
                     );
                 } else {
                     assert!(
-                        (chip.size.height - px(metrics.button_height())).abs() <= px(1.),
+                        (chip.size.height - px(metrics.rem_pixels(1.2) + 4. * metrics.line()))
+                            .abs()
+                            <= px(1.),
                         "{words}"
                     );
                 }

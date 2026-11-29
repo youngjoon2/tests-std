@@ -70,7 +70,8 @@ focus_scope("root", &root_focus, style)
 
 | 치수 | rem 또는 DIP | 기본 14px |
 |---|---:|---:|
-| 버튼·탭·목록 행 높이 | 2rem | 28 DIP |
+| 일반 버튼 / 나뉜 고르기 높이 | 1.7rem / 1.55rem | 23.8 / 21.7 DIP |
+| 탭·목록 행 높이 | 2rem | 28 DIP |
 | 트리 행 높이 | 1.6rem(올림) | 23 DIP |
 | 아이콘 | 1rem | 14 DIP |
 | 좌우 여백 | 0.5rem | 7 DIP |
@@ -85,9 +86,9 @@ focus_scope("root", &root_focus, style)
 주장하지 않는다. 모서리 반경은 치수에 없다: 키트가 그리는 상자의 모서리는 토글의 스위치 말고 모두
 각지다(ADR 0046, 아래 「꾸러미 UI-CORNER: 각진 모서리」). 스위치의 바탕과 손잡이는 모서리가 조금 둥글고,
 그 두 반경(0.25rem, 0.125rem)은 치수가 아니라 `toggle.rs`의 비공개 상수다(ADR 0050, 아래 「꾸러미
-TGL-SOFT: 조금 둥근 토글 스위치」). 내용 글꼴은 목록의 내용에, UI 글꼴은 버튼과 탭 등에서 쓴다.
-내용 줄의 줄 높이는 내용 글꼴 px로 명시한다. UI12/내용24에서도 고정 행 24 DIP에
-줄 상자가 들어간다. 실제 글리프의 모양과 가독성은 사용자 확인이 필요하다.
+TGL-SOFT: 조금 둥근 토글 스위치」). 목록·트리·표의 이름은 UI 본문(0.875rem), 메모·개수·키·줄 위치와 열 머리는 보조(0.78rem), 본문의 독립 제목은 1rem을 쓴다. 패널 머리의 대문자 종류 이름은 보조, 뒤의 대상 이름은 본문이다(ADR 0054, J11·J20). 설정 8의 내용 글꼴은 편집기·코드 칸·비교 줄·다이어그램 사슬·CSV 원문과 값·값 칸에 쓴다. `TruncatedLabel`은 본문이 기본이며 `secondary()`와 `code()`로 역할을 고른다. `with_tooltip(raw)`는 표시문이 짧을 때에도 소유자가 준 원문 전부를 툴팁으로 제공한다.
+
+`UiStyle::panel_line()`은 패널 본문 줄의 좌우 10 DIP 여백을 제공한다. `section_row`의 이름 열은 130 DIP(좁은 창에서는 줄의 45% 이내)이고, `code_box`는 내용 글꼴과 1.4배 줄 높이를 쓴다. `TreeSource::row_style`의 `section`은 위아래 구분선, 대문자 보조 머리와 그 뒤 아이콘, 오른쪽 개수를 그린다. `TreeDetailStyle::Count`와 `Accent`는 부가 값을 오른쪽에 놓고 `Accent`에는 강조색을 쓴다. `row_tooltip`은 줄 원문을, `row_icon_color`는 아이콘의 의미에 맞는 토큰을 받는다. 기본 구현은 일반 행이다. `ComboBox`의 오른쪽 펼침 꺾쇠를 누르면 목록이 열리거나 닫히며 입력 칸은 꺾쇠 전에서 끝난다.
 
 `metrics::FONT_FAMILY`는 IBM Plex Sans KR이고, `metrics::CODE_FONT_FAMILY`는 D2Coding이다. `install_fonts`가 앱에 등록하는 세 파일과 배포판·라이선스는 [키트 고지](../../crates/hbs_ui/NOTICE.md)에 있다.
 
@@ -1544,7 +1545,7 @@ A1.1~A1.13과 6절의 a, d, e)으로 채웠다. 그 답도 [출발점]이다. �
 - **아주 많은 줄.** 위치는 gpui와 키트의 `Scrollbar`처럼 `f32` 픽셀이다. 내용의 높이가 2^24
   픽셀(내용 글꼴 24에서 약 46만 줄)보다 작은 동안 줄의 위치는 정확하고, 그 위에서는 `f32`의
   눈금으로 반올림된다. 아주 긴 줄은 1단계에서 통째로 배치한다. 한도는 2단계의 측정이 정한다.
-- **gutter와 토큰.** 줄 번호의 자리는 적어도 `EDITOR_GUTTER_MIN_DIGITS`글자다(참고서 §8.9).
+- **gutter와 토큰.** 줄 번호 자리는 최소 56 DIP이고 `EDITOR_GUTTER_MIN_DIGITS`글자와 오른쪽 14 DIP를 확보한다. 줄 수나 글꼴이 커지면 숫자 폭을 따라 넓어지며, 중단점과 멈춘 위치 표식도 숫자를 가리지 않는다(참고서 §8.9).
   지금 줄은 gutter와 글에서 모두 강조한다(참고서 §8.9 `current_line_highlight` `all`). 토큰
   (`ux.md` 9절): 바탕 `editor.background`, 글 `editor.foreground`, gutter
   `editor.gutter.background`, 지금 줄 `editor.active_line.background`와
@@ -1813,7 +1814,7 @@ impl Table {
   칸 콜백 `cell(row, column, style, ..)`은 보이는 행에만 부른다. 콜백은 표의 그리기 안에서 도는
   동기 닫힘이고(46.1) 싸야 한다. 머리 행은 고정이다. 칸의 내용은 콜백이 만든 요소이고 긴 글은
   호출자가 키트의 `TruncatedLabel`로 넣는다. 머리 행의 제목은 키트가 말줄임한다.
-- **행 바탕.** `with_row_background`는 가상 목록이 그리는 행 번호로 바탕 토큰을 고른다. 키트가 칸 사이와 여백까지 행 전체를 칠한다. 기본 토큰은 `GhostBackground`다. 포인터 아래 행은 `GhostHover`, 선택 행은 포인터 위치와 관계없이 `GhostSelected`가 우선한다. CSV 보기는 슬롯에 따라 `EditorBackground`와 `PanelBackground`를 번갈아 준다.
+- **행 바탕.** `with_row_background`는 가상 목록이 그리는 행 번호로 바탕 토큰을 고른다. 키트가 칸 사이와 여백까지 행 전체를 칠한다. 기본 토큰은 `GhostBackground`다. 포인터 아래 행은 `GhostHover`, 선택 행은 포인터 위치와 관계없이 `UiStyle::selected_row_color()` 바탕(어두움 `#2c3a52`, 밝음 `#dfe3fa`)과 1 DIP `BorderFocused` 안쪽 테를 그린다. 목록·트리·표 전체의 포커스 테는 키보드로 포커스를 옮겼을 때만 보인다. CSV 보기는 슬롯에 따라 `EditorBackground`와 `PanelBackground`를 번갈아 준다.
 - **행의 치수.** 행의 높이는 키트 목록의 행 높이(`UiMetrics::row_height`)이고 칸의 여백은
   `padding`과 `space`다(46.16과 같다, 주도 세션의 답).
 - **선택.** 선택 하나. 키는 목록과 같다(`up`, `down`, `home`, `end`, `pageup`, `pagedown`).
@@ -1963,7 +1964,7 @@ impl Tree {
   - 걸린 행은 표시하지 않는다(식별이 없다). 새 원천에서 표시는 식별을 따라간다: 그 식별의 행이 없거나 걸리면
     풀린다(`TreeMarked`). 범위를 표시하는 키와 누르기는 그 범위의 행을, 새 원천은 표시한 행을 묻는다:
     원천의 행 수가 아니라 표시의 수에 비례한다.
-  - 표시한 행은 고른 행과 같은 배경(`GhostSelected`)으로 그린다. 허용하지 않은 트리는 1단계 그대로다
+  - 표시한 행은 고른 행과 같은 배경(`UiStyle::selected_row_color()`)과 1 DIP 선택 테로 그린다. 허용하지 않은 트리는 1단계 그대로다
     (Ctrl·Shift와 함께 온 키는 받지 않는다).
   - 시험: `tests/tree/fx_res.rs`.
 - **AIC-TGL · 행의 토글.** 원천이 행마다 토글의 상태를 줄 수 있다(`TreeSource::toggle`). 무장 대화상자의
@@ -2069,7 +2070,7 @@ pub fn overlay_layer(style: UiStyle, content: impl IntoElement,
   누르기는 부르지 않는다. 그 누르기가 무엇을 뜻하는지는 호스트가 정한다(닫기 확인은 아무것도 하지
   않는 닫힘을 주고 팔레트는 닫는다, `hbs_shell.md` 46.6). 이 닫힘은 층의 사건 처리 안에서 도는
   동기 닫힘이다: 부품의 갱신 안이 아니므로 호스트 엔티티를 갱신해도 된다(`cx.listener`). 내용은 위
-  가운데의 상자 하나에 들어간다: 층의 위에서 2rem 아래, 바탕
+  가운데의 상자 하나에 들어간다. 기본 UI 14에서 대화상자는 층의 위에서 60px 아래, 팔레트·찾기는 70px 아래이며 뒤를 검정 28%로 덮는다. 상자의 바탕은
   `elevated_surface.background`, 1 DIP `border` 선(자리는 우리가 정함). 층은 호스트의 평범한
   자식이므로, 포커스가 그 안에 있어도 호스트의 뿌리 수준 키 묶음에 닿는다. 어떤 모달도 "안전
   상태로"의 키를 삼키지 못한다는 `ux.md` 2.2절의 요구가 이것으로 선다.
@@ -3183,3 +3184,16 @@ pub fn toggle_selector(on: bool, label: &str) -> String;   // "toggle:on:{label}
 앱과 키트 견본 창은 시작할 때 `install_fonts(cx)`로 IBM Plex Sans KR Regular·SemiBold와 D2Coding Regular를 등록한다. 편집기의 글리프 측정과 그리기는 같은 D2Coding을 쓴다. 등록에 실패하면 `FontInstallError::message_in(language)`가 고른 언어로 실패를 설명하고 네이티브 글꼴 시스템이 준 진단을 덧붙인다.
 
 `Table::with_focus`는 뷰가 소유한 포커스 핸들로 표를 만든다. 비동기 변환 뒤 줄 목록을 표로 바꾸는 경우에도 같은 핸들로 셸의 메뉴·팔레트와 표의 행 키를 이어 받을 수 있다.
+
+## 소유자 리뷰의 상태 표시와 동작 아이콘
+
+패널 머리의 단추는 `Button::new(id, "Pause  F6", focus, appearance).icon_only(Icon::Pause)`로 만든다. 꺼진 이유는 `.disabled_reason(Some(reason))`으로 넘기면 실행을 막고 툴팁에 이름·키와 이유가 뜬다. 패널에는 그 이유가 생긴 상태를 남긴다. 진단 수처럼 화면 글을 줄일 때는 `.status_item().icon(icon).icon_color(token).tooltip_label(full_label)`를 쓴다. 상태 표시줄의 패널 전환은 `.icon_only(icon).status_item().selected(selected)`다.
+
+Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`이며 안전 동작은 `Shield`다. 기록·디버그 동작에는 `UpArrow`, `DownArrow`, `GoToStart`, `StepBack`, `Run`, `StepOver`, `StepForward`, `GoToEnd`, `Pause`, `Square`, `Rerun`을 쓸 수 있다. `StatusLabel`은 의미에 맞는 아이콘·낱말을 보조 크기로 그리며 긴 값은 주어진 너비 안에서 줄을 바꾼다.
+
+
+## 메뉴·대화
+
+- `MenuEntry::disabled_in(english, korean)`은 두 언어의 이유를 보관한다. `label_in(language)`는 이름, `reason_in(language)`는 이유다. 메뉴와 고르기 목록은 오른쪽 보조 글 칸에 꺼진 이유를 보이고, 쓸 수 있는 행에는 그 자리에 키를 보인다. 구분선은 행 사이에 위아래 여백을 두며 키로 고르지 않는다. 포인터로 펼치면 올려둔 행, 화살표로 옮기면 활성 행을 표시한다.
+- 팔레트와 파일 찾기는 `modal::picker_layer`를 쓴다. 기본 UI 14에서 찾기 줄은 33.6px, 행은 25px, 상자 폭은 최대 620px이며 창이 좁아지면 줄어든다. 찾기 줄의 돋보기 옆에서 원래의 IME 텍스트 입력을 사용한다.
+- 폼을 제공하는 뷰는 `hbs_ui::modal::DialogFrame::new(style, title, body, on_cancel)`을 그린다. `title`은 현재 언어의 제목, `body`는 폼과 그 스크롤 영역이다. `on_cancel: Fn(&mut Window, &mut App) + 'static`에 취소 동작을 준다. 머리 오른쪽의 × Esc와 자식이 처리하지 않은 Escape가 이 동작을 한 번 부른다. `.status(text)`는 바닥 왼쪽의 흐린 보조 글, 반복 가능한 `.left(element)`와 `.right(element)`는 왼쪽·오른쪽 순서대로 놓이는 동작이다. 이전은 왼쪽, 취소와 주 동작은 오른쪽에 둔다. 뷰가 단추의 가용성과 저장·취소를 결정하고, 셸의 `overlay_layer`가 뒤를 가리는 막과 위치를 정한다.

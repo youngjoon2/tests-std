@@ -85,7 +85,8 @@ pub struct TruncatedLabel {
     id: ElementId,
     text: SharedString,
     appearance: Entity<UiAppearance>,
-    content: bool,
+    role: crate::label_text::LabelRole,
+    full_text: Option<SharedString>,
     color: Token,
 }
 
@@ -99,13 +100,37 @@ impl TruncatedLabel {
             id: id.into(),
             text: text.into(),
             appearance,
-            content: false,
+            role: crate::label_text::LabelRole::Body,
+            full_text: None,
             color: Token::Text,
         }
     }
 
     pub fn content_style(mut self, content: bool) -> Self {
-        self.content = content;
+        self.role = if content {
+            crate::label_text::LabelRole::Code
+        } else {
+            crate::label_text::LabelRole::Body
+        };
+        self
+    }
+
+    pub fn secondary(mut self) -> Self {
+        self.role = crate::label_text::LabelRole::Secondary;
+        self
+    }
+
+    pub fn code(self) -> Self {
+        self.content_style(true)
+    }
+
+    pub(crate) fn heading(mut self) -> Self {
+        self.role = crate::label_text::LabelRole::Heading;
+        self
+    }
+
+    pub fn with_tooltip(mut self, full_text: impl Into<SharedString>) -> Self {
+        self.full_text = Some(full_text.into());
         self
     }
 
@@ -118,7 +143,7 @@ impl TruncatedLabel {
 impl RenderOnce for TruncatedLabel {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
-        let full = self.text.clone();
+        let full = self.full_text.unwrap_or_else(|| self.text.clone());
         let words = self.text.clone();
         let appearance = self.appearance;
         div()
@@ -128,21 +153,14 @@ impl RenderOnce for TruncatedLabel {
             .flex_1()
             .flex()
             .overflow_hidden()
-            .font_family(FONT_FAMILY)
-            .text_size(px(if self.content {
-                style.metrics.content_font_size()
-            } else {
-                style.metrics.ui_font_size()
-            }))
+            .font_family(self.role.family())
+            .text_size(self.role.size(style))
             .tooltip(move |_, cx| {
                 cx.new(|cx| Tooltip::new(full.clone(), appearance.clone(), cx))
                     .into()
             })
             .child(crate::label_text::elided_text(
-                self.text,
-                style,
-                self.content,
-                self.color,
+                self.text, style, self.role, self.color,
             ))
     }
 }

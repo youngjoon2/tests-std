@@ -78,7 +78,7 @@ mod tests {
                         .relative()
                         .debug_selector(|| "command-viewport".into())
                         .w(px(200.))
-                        .h(px(28.))
+                        .h(px(42.))
                         .overflow_hidden()
                         .child(
                             // The extra absolute text shares the real code box's typography and
@@ -129,7 +129,10 @@ mod tests {
             for (layout, expected) in [(ui, "IBM Plex Sans KR"), (code, "D2Coding")] {
                 for line in layout.line_layouts() {
                     let line = &line.unwrapped_layout;
-                    assert_eq!(line.font_size, px(12.25));
+                    assert_eq!(
+                        line.font_size,
+                        px(if expected == "D2Coding" { 15. } else { 12.25 })
+                    );
                     assert!(!line.runs.is_empty());
                     for run in &line.runs {
                         assert_eq!(

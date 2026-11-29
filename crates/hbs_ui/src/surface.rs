@@ -53,7 +53,11 @@ impl UiStyle {
         let segment = kind == ButtonKind::Segment;
         let primary = kind == ButtonKind::Primary;
         let clear = theme.color(Token::BorderTransparent);
-        let ghost = theme.color(Token::GhostBackground);
+        let ghost = theme.color(if segment {
+            Token::PanelBackground
+        } else {
+            Token::GhostBackground
+        });
         if kind == ButtonKind::Status {
             return element
                 .border_1()
@@ -226,9 +230,10 @@ impl UiStyle {
             .flex_shrink_0()
             .border_1()
             .border_color(self.theme.color(Token::Border))
-            .bg(self.theme.color(Token::PanelBackground));
+            .gap(px(1.))
+            .bg(self.theme.color(Token::Border));
         if self.depth == ButtonDepth::Bevel {
-            group.border_0().gap(px(2.))
+            group.border_0()
         } else if self.depth == ButtonDepth::SoftShadow {
             group.shadow(vec![
                 BoxShadow::new(
@@ -242,6 +247,15 @@ impl UiStyle {
         } else {
             group
         }
+    }
+
+    /// Standard inset for free-standing information lines inside a panel.
+    pub fn panel_line(self) -> Div {
+        div()
+            .min_w_0()
+            .px(px(10.))
+            .font_family(FONT_FAMILY)
+            .text_size(px(self.metrics.body_size()))
     }
 
     /// Bordered information group. Append section rows and code boxes in display order.
@@ -260,7 +274,8 @@ impl UiStyle {
                     .flex()
                     .items_center()
                     .min_h(px(self.metrics.rem_pixels(1.9)))
-                    .px(px(self.metrics.padding()))
+                    .px(px(10.))
+                    .bg(self.theme.color(Token::TabBarBackground))
                     .border_b_1()
                     .mb(px(-1.))
                     .border_color(self.theme.color(Token::BorderVariant))
@@ -274,15 +289,16 @@ impl UiStyle {
             .flex()
             .items_center()
             .min_w_0()
-            .gap(px(self.metrics.padding()))
+            .gap(px(10.))
             .min_h(px(self.metrics.rem_pixels(2.3)))
-            .px(px(self.metrics.padding()))
-            .py(px(self.metrics.space()))
+            .px(px(10.))
+            .py(px(4.))
             .border_t_1()
             .border_color(self.theme.color(Token::BorderVariant))
             .child(
                 crate::painted_text(label)
-                    .w(px(self.metrics.rem_pixels(7.)))
+                    .w(px(130.))
+                    .max_w(gpui::relative(0.45))
                     .flex_shrink_0()
                     .text_color(self.theme.color(Token::TextMuted)),
             )
@@ -292,10 +308,11 @@ impl UiStyle {
     pub fn code_box(self, text: impl Into<SharedString>) -> Div {
         div()
             .min_w_0()
-            .p(px(self.metrics.padding()))
+            .px(px(10.))
+            .py(px(8.))
             .font_family(CODE_FONT_FAMILY)
-            .line_height(px(self.metrics.rem_pixels(1.)))
-            .text_size(px(self.metrics.body_size()))
+            .line_height(px(self.metrics.content_font_size() * 1.4))
+            .text_size(px(self.metrics.content_font_size()))
             .bg(self.theme.color(Token::EditorBackground))
             .child(crate::painted_text(text))
     }

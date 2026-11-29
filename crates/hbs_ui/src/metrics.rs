@@ -112,13 +112,20 @@ impl UiMetrics {
     }
 
     pub fn button_height(self) -> f32 {
-        self.rem_pixels(2.0)
+        self.rem_pixels(1.7)
+    }
+    pub fn segment_height(self) -> f32 {
+        self.rem_pixels(1.55)
     }
     pub fn tab_height(self) -> f32 {
         self.rem_pixels(2.0)
     }
     pub fn tree_row_height(self) -> f32 {
         self.rem_pixels(1.6).ceil()
+    }
+    /// Command palette and finder row height, scaled from the approved 14 DIP UI.
+    pub fn picker_row_height(self) -> f32 {
+        self.rem_pixels(25. / 14.).round()
     }
     pub fn row_height(self) -> f32 {
         self.rem_pixels(2.0)
@@ -180,7 +187,8 @@ mod tests {
             (24, 48.0, 12.0, 6.0, 24.0, 12.0),
         ] {
             let metrics = UiMetrics::new(FontSize::new(font).unwrap(), FontSize::CONTENT_DEFAULT);
-            assert_eq!(metrics.button_height(), height);
+            assert_eq!(metrics.button_height(), 1.7 * font as f32);
+            assert_eq!(metrics.segment_height(), 1.55 * font as f32);
             assert_eq!(metrics.tab_height(), height);
             assert_eq!(metrics.row_height(), height);
             assert_eq!(metrics.tree_row_height(), (font as f32 * 1.6).ceil());

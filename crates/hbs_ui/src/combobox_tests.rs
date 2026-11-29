@@ -223,6 +223,30 @@ impl Fixture {
         );
     }
 }
+#[test]
+fn trailing_chevron_opens_and_closes_without_changing_text_or_preedit() {
+    let mut fixture = Fixture::new();
+    fixture.batch("", candidates(3)).unwrap();
+    let arrow = fixture.cx.debug_bounds("combo-chevron").unwrap();
+    let viewport = fixture
+        .input
+        .read_with(&fixture.cx, |input, _| input.frame().viewport.unwrap());
+    assert!(viewport.right() <= arrow.left());
+    assert!(arrow.size.width >= px(14.));
+    for expected in [true, false] {
+        fixture.cx.simulate_click(arrow.center(), Modifiers::none());
+        fixture.settle();
+        assert_eq!(fixture.open(), expected);
+        fixture.assert_input_focus();
+        assert_eq!(fixture.state().0, "");
+    }
+    fixture.mark("한");
+    fixture.cx.simulate_click(arrow.center(), Modifiers::none());
+    fixture.settle();
+    assert!(!fixture.open());
+    assert_eq!(fixture.state().1.as_deref(), Some("한"));
+}
+
 fn candidates(count: usize) -> Vec<ComboBoxCandidate> {
     (0..count)
         .map(|index| ComboBoxCandidate::new(format!("id-{index}"), format!("이름 Item {index}")))

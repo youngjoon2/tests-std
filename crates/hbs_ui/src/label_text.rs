@@ -5,25 +5,54 @@
 // crates/gpui/src/window.rs (Apache-2.0). See ../NOTICE.md.
 // The prefix boundary policy and elision algorithm below are original.
 
-use crate::{UiStyle, metrics::FONT_FAMILY, theme::Token};
+use crate::{
+    UiStyle,
+    metrics::{CODE_FONT_FAMILY, FONT_FAMILY},
+    theme::Token,
+};
 use gpui::{
     App, AvailableSpace, Bounds, ContentMask, Element, ElementId, GlobalElementId, Hsla,
     InspectorElementId, IntoElement, LayoutId, Pixels, ShapedLine, SharedString, Style, TextAlign,
     TextRun, Window, font, px, size,
 };
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum LabelRole {
+    Body,
+    Secondary,
+    Heading,
+    Code,
+}
+
+impl LabelRole {
+    pub(crate) fn size(self, style: UiStyle) -> Pixels {
+        px(match self {
+            Self::Body => style.metrics.body_size(),
+            Self::Secondary | Self::Heading => style.metrics.secondary_size(),
+            Self::Code => style.metrics.content_font_size(),
+        })
+    }
+    pub(crate) fn family(self) -> &'static str {
+        if self == Self::Code {
+            CODE_FONT_FAMILY
+        } else {
+            FONT_FAMILY
+        }
+    }
+}
+
 /// A single measured text line. The parent supplies the tooltip with the original
 /// text. A hard line break elides the rest, rather than passing it to shape_line.
 pub(crate) fn elided_text(
     text: SharedString,
     style: UiStyle,
-    content: bool,
+    role: LabelRole,
     color: Token,
 ) -> impl IntoElement {
     ElidedText {
         text,
         style,
-        content,
+        role,
         color,
     }
 }
@@ -31,7 +60,7 @@ pub(crate) fn elided_text(
 struct ElidedText {
     text: SharedString,
     style: UiStyle,
-    content: bool,
+    role: LabelRole,
     color: Token,
 }
 
@@ -50,16 +79,28 @@ impl IntoElement for ElidedText {
     }
 }
 
-fn shape(text: SharedString, font_size: Pixels, color: Hsla, window: &Window) -> ShapedLine {
-    let run = TextRun {
-        len: text.len(),
-        font: font(FONT_FAMILY),
-        color,
-        ..TextRun::default()
-    };
-    window
-        .text_system()
-        .shape_line(text, font_size, &[run], None)
+impl ElidedText {
+    fn shape(
+        &self,
+        text: SharedString,
+        font_size: Pixels,
+        color: Hsla,
+        window: &Window,
+    ) -> ShapedLine {
+        let mut face = font(self.role.family());
+        if self.role == LabelRole::Heading {
+            face.weight = gpui::FontWeight::SEMIBOLD;
+        }
+        let run = TextRun {
+            len: text.len(),
+            font: face,
+            color,
+            ..TextRun::default()
+        };
+        window
+            .text_system()
+            .shape_line(text, font_size, &[run], None)
+    }
 }
 
 impl Element for ElidedText {
@@ -81,11 +122,7 @@ impl Element for ElidedText {
         window: &mut Window,
         _: &mut App,
     ) -> (LayoutId, TextLayout) {
-        let font_size = px(if self.content {
-            self.style.metrics.content_font_size()
-        } else {
-            self.style.metrics.ui_font_size()
-        });
+        let font_size = self.role.size(self.style);
         // A fixed one-em line box avoids inheriting GPUI's phi line-height.
         let line_height = font_size;
         let color = self.style.theme.color(self.color);
@@ -94,9 +131,9 @@ impl Element for ElidedText {
             Some(end) => SharedString::from(self.text[..end].to_owned()),
             None => self.text.clone(),
         };
-        let full_line = shape(first_line, font_size, color, window);
+        let full_line = self.shape(first_line, font_size, color, window);
         let natural_width = if line_break.is_some() {
-            full_line.width() + shape("…".into(), font_size, color, window).width()
+            full_line.width() + self.shape("…".into(), font_size, color, window).width()
         } else {
             full_line.width()
         };
@@ -141,11 +178,11 @@ impl Element for ElidedText {
         if !layout.multiline && layout.full_line.width() <= width {
             return layout.full_line.clone();
         }
-        let ellipsis = shape("…".into(), layout.font_size, layout.color, window);
+        let ellipsis = self.shape("…".into(), layout.font_size, layout.color, window);
         if ellipsis.width() > width {
             // There is no room even for an intact ellipsis. The full tooltip
             // remains available on the surrounding label.
-            return shape("".into(), layout.font_size, layout.color, window);
+            return self.shape("".into(), layout.font_size, layout.color, window);
         }
         let raw_index = layout
             .full_line
@@ -154,7 +191,7 @@ impl Element for ElidedText {
         let mut end = safe_prefix_index(&layout.full_line.text, raw_index);
         loop {
             let text = format!("{}…", &layout.full_line.text[..end]);
-            let candidate = shape(text.into(), layout.font_size, layout.color, window);
+            let candidate = self.shape(text.into(), layout.font_size, layout.color, window);
             // Re-shaping the prefix may change kerning. Fit the final shaped
             // line, not a sum of individually measured character advances.
             if candidate.width() <= width || end == 0 {

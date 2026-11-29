@@ -159,13 +159,15 @@ impl FocusRegion {
                             px(0.),
                             style.theme.color(Token::GhostBackground),
                             px(style.metrics.line()),
-                            style
-                                .theme
-                                .color(if painted_focus.contains_focused(window, cx) {
+                            style.theme.color(
+                                if window.last_input_was_keyboard()
+                                    && painted_focus.contains_focused(window, cx)
+                                {
                                     Token::BorderFocused
                                 } else {
                                     Token::BorderTransparent
-                                }),
+                                },
+                            ),
                             BorderStyle::Solid,
                         ));
                     },

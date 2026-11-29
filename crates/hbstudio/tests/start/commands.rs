@@ -240,9 +240,13 @@ fn the_open_menu_rows_fit_both_languages_and_hover_switches_sections(cx: &mut Te
                         && label.right() <= popup.right(),
                     "{words}: {label:?} / {measured:?}"
                 );
-                if let Some(key) = entry.shortcut() {
+                if let Some(key) = entry
+                    .reason_in(language)
+                    .map(|reason| reason.as_ref())
+                    .or(entry.shortcut())
+                {
                     let key_width = text_width(key.to_owned().into(), metrics.secondary_size());
-                    let selector = Box::leak(hbs_ui::text_selector(key).into_boxed_str());
+                    let selector = Box::leak(format!("menu-note:{words}:{key}").into_boxed_str());
                     let hint = main.cx.debug_bounds(selector).unwrap();
                     assert!(
                         hint.size.width + px(1.) >= key_width
@@ -403,11 +407,19 @@ fn the_settings_file_cannot_be_opened_without_its_folder(cx: &mut TestAppContext
 }
 
 /// The label of the menu's entry `index` in `lang`, and whether it can be chosen.
-fn menu_entry(h: &AppHarness, index: usize, lang: hbs_ui::UiLanguage) -> (String, bool) {
+fn menu_entry(
+    h: &AppHarness,
+    index: usize,
+    lang: hbs_ui::UiLanguage,
+) -> (String, bool, Option<String>) {
     let menu = h.read(|a, cx| a.shell().unwrap().read(cx).menu());
     h.read(|_, cx| {
         let entry = &menu.read(cx).entries()[index];
-        (entry.label_in(lang).to_string(), entry.is_enabled())
+        (
+            entry.label_in(lang).to_string(),
+            entry.is_enabled(),
+            entry.reason_in(lang).map(ToString::to_string),
+        )
     })
 }
 
@@ -424,11 +436,12 @@ fn a_menu_entry_runs_its_command_and_a_refusal_is_a_notice(cx: &mut TestAppConte
     assert_eq!(
         menu_entry(&h, 6, hbs_ui::UiLanguage::Korean),
         (
-            format!(
-                "저장 — 쓸 수 없음({})",
+            "저장".to_owned(),
+            false,
+            Some(format!(
+                "쓸 수 없음({})",
                 hbs_shell::UNAVAILABLE_NO_DOCUMENT_TAB
-            ),
-            false
+            ))
         )
     );
     let menu = h.read(|a, cx| a.shell().unwrap().read(cx).menu());
@@ -460,8 +473,12 @@ fn the_save_menu_refusal_uses_one_language_and_changes_with_the_open_window(
     let mut main = h.main_window();
     main.draw();
     assert_eq!(
-        menu_entry(&h, 6, hbs_ui::UiLanguage::English).0,
-        "Save — Unavailable (No open document tab)"
+        menu_entry(&h, 6, hbs_ui::UiLanguage::English),
+        (
+            "Save".to_owned(),
+            false,
+            Some("Unavailable (No open document tab)".to_owned())
+        )
     );
     let settings = h.read(|a, _| a.models().settings().clone());
     h.cx.update(|cx| {
@@ -478,8 +495,12 @@ fn the_save_menu_refusal_uses_one_language_and_changes_with_the_open_window(
     h.settle();
     main.draw();
     assert_eq!(
-        menu_entry(&h, 6, hbs_ui::UiLanguage::Korean).0,
-        "저장 — 쓸 수 없음(열린 문서 탭 없음)"
+        menu_entry(&h, 6, hbs_ui::UiLanguage::Korean),
+        (
+            "저장".to_owned(),
+            false,
+            Some("쓸 수 없음(열린 문서 탭 없음)".to_owned())
+        )
     );
     drop(main);
     drop(h);

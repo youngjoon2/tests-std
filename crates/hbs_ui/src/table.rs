@@ -298,11 +298,11 @@ impl Table {
                     .h(px(metrics.row_height()))
                     .overflow_hidden()
                     .flex()
-                    .bg(theme.color(if selected {
-                        Token::GhostSelected
+                    .bg(if selected {
+                        style.selected_row_color()
                     } else {
-                        (self.row_background)(row)
-                    }))
+                        theme.color((self.row_background)(row))
+                    })
                     .when(!selected, |row| {
                         row.hover(move |row| row.bg(theme.color(Token::GhostHover)))
                     })
@@ -329,7 +329,12 @@ impl Table {
                     .child(
                         canvas(
                             |_, _, _| {},
-                            move |bounds, _, _, _| painted.borrow_mut().rows.push((row, bounds)),
+                            move |bounds, _, window, _| {
+                                if selected {
+                                    style.paint_selected_row_outline(bounds, window);
+                                }
+                                painted.borrow_mut().rows.push((row, bounds));
+                            },
                         )
                         .absolute()
                         .top_0()
@@ -405,8 +410,9 @@ impl Render for Table {
             .overflow_hidden()
             .bg(theme.color(Token::PanelBackground))
             .font_family(FONT_FAMILY)
-            .text_size(px(metrics.ui_font_size()))
-            .line_height(px(metrics.ui_font_size()));
+            .text_size(px(metrics.secondary_size()))
+            .line_height(px(metrics.rem_pixels(1.)))
+            .text_color(theme.color(Token::TextMuted));
         for (column, spec) in self.columns.as_slice().iter().enumerate() {
             let painted = self.frame.clone();
             header = header.child(
@@ -417,11 +423,15 @@ impl Render for Table {
                     .flex()
                     .items_center()
                     .px(px(metrics.padding()))
-                    .child(TruncatedLabel::new(
-                        ("table-column", column),
-                        spec.title.clone(),
-                        self.appearance.clone(),
-                    ))
+                    .child(
+                        TruncatedLabel::new(
+                            ("table-column", column),
+                            spec.title.clone(),
+                            self.appearance.clone(),
+                        )
+                        .secondary()
+                        .color(Token::TextMuted),
+                    )
                     .child(
                         canvas(
                             |_, _, _| {},
@@ -490,16 +500,16 @@ impl Render for Table {
             .bg(theme.color(Token::EditorBackground))
             .text_color(theme.color(Token::Text))
             .font_family(FONT_FAMILY)
-            .text_size(px(metrics.content_font_size()))
-            // The largest content font (24) still fits the smallest row (2 * 12), as in the
-            // kit's list.
-            .line_height(px(metrics.content_font_size()))
+            .text_size(px(metrics.body_size()))
+            .line_height(px(metrics.body_size()))
             .border(px(metrics.line()))
-            .border_color(theme.color(if self.focus.is_focused(window) {
-                Token::BorderFocused
-            } else {
-                Token::BorderTransparent
-            }))
+            .border_color(theme.color(
+                if self.focus.is_focused(window) && window.last_input_was_keyboard() {
+                    Token::BorderFocused
+                } else {
+                    Token::BorderTransparent
+                },
+            ))
             .on_key_down(cx.listener(Self::on_key))
             .child(header)
             .child(body)

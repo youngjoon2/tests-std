@@ -11,11 +11,13 @@
 // commit, crates/gpui/src/elements/{div,canvas}.rs. See ../NOTICE.md. The answer rules are
 // original.
 
-use crate::{UiAppearance, UiStyle, metrics::FONT_FAMILY, theme::Token};
+mod frame;
+pub use frame::DialogFrame;
+
+use crate::{UiAppearance, UiStyle, theme::Token};
 use gpui::{
-    AnyView, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
-    KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Render, SharedString, Window, canvas, div,
-    prelude::*, px,
+    AnyView, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
+    MouseButton, MouseDownEvent, Pixels, Render, SharedString, Window, canvas, div, prelude::*, px,
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -308,8 +310,7 @@ impl Render for Modal {
             .flex()
             .flex_wrap()
             .justify_end()
-            .gap(px(metrics.space()))
-            .pt(px(metrics.space()));
+            .gap(px(metrics.space()));
         for (index, choice) in self.spec().choices.iter().enumerate() {
             let marked = focused && index == self.current;
             let painted = self.frame.clone();
@@ -380,27 +381,31 @@ impl Render for Modal {
             .relative()
             .flex()
             .flex_col()
-            .gap(px(metrics.space()))
             .w(px(metrics.rem_pixels(MODAL_WIDTH_REM)))
             .max_w_full()
-            .p(px(metrics.padding()))
-            .font_family(FONT_FAMILY)
-            .text_size(px(metrics.ui_font_size()))
-            .text_color(theme.color(Token::Text))
             .on_key_down(cx.listener(Self::on_key))
-            .child(
-                div()
-                    .font_weight(FontWeight::BOLD)
-                    .child(self.spec().title.clone()),
-            )
-            .child(div().child(self.spec().message.clone()))
-            .children(self.spec().detail.clone().map(|detail| {
-                div()
-                    .text_color(theme.color(Token::TextMuted))
-                    .child(detail)
-            }))
-            .children(self.content.clone())
-            .child(answers)
+            .child({
+                let body = div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(metrics.space()))
+                    .child(crate::painted_text(self.spec().message.clone()))
+                    .children(self.spec().detail.clone().map(|detail| {
+                        crate::painted_text(detail).text_color(theme.color(Token::TextMuted))
+                    }))
+                    .children(self.content.clone());
+                let weak = cx.weak_entity();
+                DialogFrame::new(style, self.spec().title.clone(), body, move |_, cx| {
+                    if let Some(modal) = weak.upgrade() {
+                        modal.update(cx, |modal, cx| {
+                            cx.emit(ModalChosen {
+                                index: modal.spec.cancel,
+                            })
+                        });
+                    }
+                })
+                .right(answers)
+            })
             .child(
                 canvas(
                     |_, _, _| {},
@@ -420,12 +425,30 @@ impl Render for Modal {
 /// calls `on_outside_press` once (decision B4; gpui's `on_mouse_down_out`, as the kit menu
 /// closes); the host decides what it means (the shell's palette closes, the unsaved-changes confirmation
 /// does nothing). A press inside the box does not call it. It places `content` in a box at
-/// the top centre: one `elevated_surface.background` box with a 1 DIP `border` line, 2 rem
-/// below the top of the layer (ours). The layer is an ordinary child of the host, so the
+/// the top centre: one `elevated_surface.background` box with a 1 DIP `border` line, below the tab
+/// strip (ADR 0054). The layer is an ordinary child of the host, so the
 /// host's key bindings stay reachable while focus is inside it (`ux.md` 2.2). The host
 /// shows and hides the layer and restores focus.
 pub fn overlay_layer(
     style: UiStyle,
+    content: impl IntoElement,
+    on_outside_press: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    overlay_at(style, 60. / 14., content, on_outside_press)
+}
+
+/// A command palette or finder floats below the title and tab strips.
+pub fn picker_layer(
+    style: UiStyle,
+    content: impl IntoElement,
+    on_outside_press: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    overlay_at(style, 5., content, on_outside_press)
+}
+
+fn overlay_at(
+    style: UiStyle,
+    inset_rem: f32,
     content: impl IntoElement,
     on_outside_press: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
@@ -442,12 +465,14 @@ pub fn overlay_layer(
         .flex()
         .flex_col()
         .items_center()
-        .pt(px(metrics.button_height()))
+        .bg(gpui::black().opacity(0.28))
+        .pt(px(metrics.rem_pixels(inset_rem)))
         .child(
             style
                 .floating(div())
                 .debug_selector(|| "overlay-box".into())
                 .max_w_full()
+                .max_h_full()
                 .bg(theme.color(Token::ElevatedSurfaceBackground))
                 .border(px(metrics.line()))
                 .border_color(theme.color(Token::Border))

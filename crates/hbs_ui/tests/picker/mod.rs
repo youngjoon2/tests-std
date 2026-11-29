@@ -204,7 +204,7 @@ fn fifty_thousand_items_build_only_the_rows_of_the_viewport(cx: &mut TestAppCont
     let viewport = frame.viewport.unwrap();
     assert_eq!(
         viewport.size.height,
-        px(PICKER_MAX_ROWS as f32 * style.metrics.row_height()),
+        px(PICKER_MAX_ROWS as f32 * style.metrics.picker_row_height()),
         "the list shows twelve rows before it scrolls"
     );
     assert!(!frame.rows.is_empty());
@@ -220,7 +220,10 @@ fn fifty_thousand_items_build_only_the_rows_of_the_viewport(cx: &mut TestAppCont
         frame.rows.len()
     );
     for row in &frame.rows {
-        assert_eq!(row.bounds.size.height, px(style.metrics.row_height()));
+        assert_eq!(
+            row.bounds.size.height,
+            px(style.metrics.picker_row_height())
+        );
         assert!(
             row.bounds.bottom() > viewport.top() && row.bounds.top() < viewport.bottom(),
             "{row:?} does not meet {viewport:?}"
@@ -250,9 +253,29 @@ fn the_frame_records_the_active_and_the_disabled_rows(cx: &mut TestAppContext) {
     let mut f = open(cx);
     let mut set = items(&["탭: 저장", "탭: 닫기", "탭: 다음 탭", "탭: 이전 탭"]);
     set[0] = disabled(set[0].clone(), "쓸 수 없음(열린 문서 탭 없음)");
+    set[0].hint = Some("Ctrl+S".into());
     set[3].hint = Some("Ctrl+PageUp".into());
     set[2].detail = Some("다음 탭을 활성으로 한다".into());
     assert_eq!(f.set("", set), Ok(true));
+    let reason = f.harness.bounds("picker-right-0").unwrap();
+    let key = f.harness.bounds("picker-right-3").unwrap();
+    let name = f
+        .harness
+        .bounds(Box::leak(
+            hbs_ui::text_selector("탭: 저장").into_boxed_str(),
+        ))
+        .unwrap();
+    assert!(name.right() < reason.left());
+    assert!((key.right() - reason.right()).abs() <= px(1.));
+    assert!(
+        f.harness
+            .bounds(Box::leak(hbs_ui::text_selector("Ctrl+S").into_boxed_str()))
+            .is_none()
+    );
+    let query = f.harness.bounds("picker-search").unwrap();
+    assert!(
+        (query.size.height - px(2.4 * f.harness.style().metrics.rem_pixels(1.))).abs() <= px(1.)
+    );
     // The first enabled item is active, not the first item.
     assert_eq!(f.active(), Some(1));
     let marks: Vec<_> = f
@@ -274,7 +297,7 @@ fn the_frame_records_the_active_and_the_disabled_rows(cx: &mut TestAppContext) {
     let viewport = frame.viewport.unwrap();
     assert_eq!(
         viewport.size.height,
-        px(4. * f.harness.style().metrics.row_height())
+        px(4. * f.harness.style().metrics.picker_row_height())
     );
     for pair in frame.rows.windows(2) {
         assert_eq!(pair[0].bounds.bottom(), pair[1].bounds.top(), "{pair:?}");
@@ -296,7 +319,7 @@ fn the_list_follows_the_query_and_never_shows_a_late_set(cx: &mut TestAppContext
     let viewport = f.frame().viewport.unwrap();
     assert_eq!(
         viewport.size.height,
-        px(f.harness.style().metrics.row_height()),
+        px(f.harness.style().metrics.picker_row_height()),
         "the empty label takes one row"
     );
 
@@ -704,12 +727,12 @@ fn the_rows_scale_with_the_font_and_survive_a_theme_change(cx: &mut TestAppConte
         let frame = f.frame();
         assert_eq!(
             frame.rows[0].bounds.size.height,
-            px(2. * font as f32),
+            px((25. * font as f32 / 14.).round()),
             "font {font}"
         );
         assert_eq!(
             frame.viewport.unwrap().size.height,
-            px(PICKER_MAX_ROWS as f32 * 2. * font as f32),
+            px(PICKER_MAX_ROWS as f32 * (25. * font as f32 / 14.).round()),
             "font {font}"
         );
     }

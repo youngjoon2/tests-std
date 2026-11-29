@@ -194,9 +194,9 @@ fn actual_bounds_scale_at_12_16_24_while_border_stays_one_dip() {
     let mut f = Fixture::new();
     f.key("tab");
     for (font, height, padding, gap, icon) in [
-        (12, 24., 6., 3., 12.),
-        (16, 32., 8., 4., 16.),
-        (24, 48., 12., 6., 24.),
+        (12, 20.4, 6., 3., 12.),
+        (16, 27.2, 8., 4., 16.),
+        (24, 40.8, 12., 6., 24.),
     ] {
         let appearance = f.appearance();
         f.cx.update(|_, cx| {
@@ -208,7 +208,7 @@ fn actual_bounds_scale_at_12_16_24_while_border_stays_one_dip() {
         let button = f.bounds("first");
         let icon_bounds = f.bounds("button-0-icon");
         let label = f.bounds("button-0-label");
-        assert_eq!(button.size.height, px(height));
+        assert!((button.size.height - px(height)).abs() <= px(1.));
         assert_eq!(icon_bounds.size, size(px(icon), px(icon)));
         assert_eq!(icon_bounds.origin.x - button.origin.x, px(padding + 1.));
         assert_eq!(label.origin.x - icon_bounds.right(), px(gap));
