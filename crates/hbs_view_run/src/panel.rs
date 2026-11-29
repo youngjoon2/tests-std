@@ -1053,20 +1053,16 @@ impl Render for RunPanel {
                     .iter()
                     .map(|(text, icon)| crate::label(lang, text.clone(), *icon, &self.appearance)),
             );
-        focus_scope("run-panel", &self.focus[0], style)
-            .size_full()
+        let summary = div()
+            .id("run-summary")
+            .debug_selector(|| "run-summary-column".into())
+            .w(gpui::relative(0.33))
+            .max_w(gpui::px(style.metrics.rem_pixels(32.)))
+            .min_w_0()
             .min_h_0()
-            .flex()
-            .flex_col()
-            .when(!self.docked_tools, |body| body.child(self.toolbar(cx)))
-            .children(self.person_area(cx))
-            .child(
-                div()
-                    .flex()
-                    .min_h_0()
-                    .child(div().flex_1().min_w_0().child(run))
-                    .child(div().flex_1().min_w_0().child(profiles)),
-            )
+            .overflow_y_scroll()
+            .child(run)
+            .child(profiles)
             .children(
                 self.started_by
                     .iter()
@@ -1082,7 +1078,16 @@ impl Render for RunPanel {
                     .message
                     .clone()
                     .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
-            )
+            );
+        let details = div()
+            .debug_selector(|| "run-tabs-column".into())
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .border_l_1()
+            .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
             .child(
                 style.segment_group().children(
                     [
@@ -1222,7 +1227,23 @@ impl Render for RunPanel {
                         |d| d.child(lang.label("No halt inspection", "멈춤 들여다보기 없음")),
                     )
                     .into_any_element(),
-            })
+            });
+        focus_scope("run-panel", &self.focus[0], style)
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .when(!self.docked_tools, |body| body.child(self.toolbar(cx)))
+            .children(self.person_area(cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .child(summary)
+                    .child(details),
+            )
             .into_any_element()
     }
 }

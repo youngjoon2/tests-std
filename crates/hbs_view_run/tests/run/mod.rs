@@ -671,6 +671,9 @@ fn paused_toolbar_uses_the_halt_frame_token_and_clock_instead_of_older_progress(
         });
         draw(&mut v);
         let shown = v.update(|_, cx| p.read(cx).frame());
+        let summary = v.debug_bounds("run-summary-column").unwrap();
+        let tabs = v.debug_bounds("run-tabs-column").unwrap();
+        assert!(summary.right() <= tabs.left() && tabs.top() == summary.top());
         let debug = shown.debug.as_ref().unwrap();
         assert!(
             v.debug_bounds("status:triangle-alert.svg:일시 정지 · 중단점")
