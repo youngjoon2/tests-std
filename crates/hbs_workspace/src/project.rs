@@ -705,12 +705,17 @@ impl Project {
         };
         // A saved ancestor can change every profile that extends it. Reuse the
         // cancellable scan rather than publishing old inherited roles as current.
-        if self
-            .root
+        let in_project = self
+            .placed
             .as_ref()
-            .is_some_and(|root| file.starts_with(root))
-            && kind_of(&file) == FileKind::DutProfile
-        {
+            .is_some_and(|p| p.files.entry_of(&file).is_some())
+            || self.root.as_ref().is_some_and(|root| {
+                self.documents
+                    .read(cx)
+                    .snapshot(id)
+                    .is_some_and(|doc| doc.path.starts_with(root))
+            });
+        if in_project && kind_of(&file) == FileKind::DutProfile {
             self.scan(cx);
             return;
         }

@@ -400,6 +400,7 @@ impl Render for TestFormatView {
                             .flex_col()
                             .max_h(gpui::relative(0.35))
                             .overflow_y_scroll()
+                            .child(hbs_ui::painted_text(row.mapping.clone()))
                             .child(style.code_box(row.raw.clone()))
                             .when(!grid.refused, |d| {
                                 d.child(style.code_box(row.source.clone()))
