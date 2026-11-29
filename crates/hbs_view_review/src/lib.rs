@@ -239,7 +239,38 @@ pub enum ReviewAction {
         basis: Arc<ReviewSnapshot>,
     },
 }
+fn review_headings(review: &ReviewSnapshot) -> [gpui::SharedString; 2] {
+    let sources: std::collections::BTreeSet<_> = (!review.rows.is_empty())
+        .then_some(review.origin)
+        .into_iter()
+        .chain(review.new_files.iter().map(|file| file.origin))
+        .collect();
+    [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean].map(|lang| {
+        let count = review.entries();
+        let mut title = hbs_ui::ui_format!(lang, "Changes {count}", "변경 {count}");
+        for source in &sources {
+            title.push_str(" · ");
+            if let Some(source) = source {
+                let agent = source.agent_name;
+                let turn = source.turn;
+                title.push_str(&hbs_ui::ui_format!(
+                    lang,
+                    "{agent} · turn {turn}",
+                    "{agent} · 턴 {turn}"
+                ));
+            } else {
+                title.push_str(lang.label(
+                    "Unknown (proposal origin unavailable)",
+                    "모름(제안 출처 없음)",
+                ));
+            }
+        }
+        title.into()
+    })
+}
+
 pub struct ReviewPanel {
+    headings: [gpui::SharedString; 2],
     painted: hbs_ui::TextFrame,
     model: Entity<Assist>,
     appearance: Entity<UiAppearance>,
@@ -333,6 +364,7 @@ impl ReviewPanel {
         .detach();
         cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
         let mut panel = Self {
+            headings: Default::default(),
             painted: Default::default(),
             model,
             appearance,
@@ -350,6 +382,7 @@ impl ReviewPanel {
     /// list and the detail draw it once it is there (FR-UXB-17).
     fn compare(&mut self, cx: &mut Context<Self>) {
         let basis = self.model.read(cx).review();
+        self.headings = review_headings(&basis);
         if self
             .changes
             .borrow()
@@ -577,12 +610,9 @@ impl Render for ReviewPanel {
             .items_center()
             .gap(gpui::px(style.metrics.space()))
             .px(gpui::px(style.metrics.padding()))
-            .child(hbs_ui::painted_text(hbs_ui::ui_format!(
-                lang,
-                "Changes {}",
-                "변경 {}",
-                frame.entries()
-            )))
+            .child(hbs_ui::painted_text(
+                lang.select(self.headings[0].clone(), self.headings[1].clone()),
+            ))
             .child(div().flex_1());
         let choices = if confirming {
             vec![

@@ -3,7 +3,7 @@ use super::*;
 use crate::display::{CANCEL_REQUESTED, UNKNOWN, USER, stop};
 
 #[derive(Clone, Debug)]
-pub struct Turn(Arc<()>);
+pub struct Turn(pub(crate) Arc<ReviewOrigin>);
 
 #[derive(Clone, Debug)]
 pub struct Choice {
@@ -103,12 +103,16 @@ impl Assist {
         if text.trim().is_empty() {
             return None;
         }
-        let turn = Turn(Arc::new(()));
+        let number = self.conversation.message_turn.checked_add(1)?;
+        let turn = Turn(Arc::new(ReviewOrigin {
+            agent_name: self.session.as_ref()?.1,
+            turn: number,
+        }));
         self.turn = Some(turn.clone());
         // The new files AI operations proposed stay: no copy carries them (contract 59, 4.4).
         self.set_review(ReviewSnapshot::default(), cx);
         let snapshot = Arc::make_mut(&mut self.conversation);
-        snapshot.message_turn = snapshot.message_turn.saturating_add(1);
+        snapshot.message_turn = number;
         snapshot.row(USER, text);
         snapshot.usage = None;
         self.phase(Phase::Prompt(agent), cx);
@@ -344,6 +348,20 @@ impl Assist {
         Arc::make_mut(&mut self.conversation).permissions = Arc::default();
         self.host_note(Caption::new("Turn failed", "턴 실패"), why, cx);
         self.phase(Phase::Ready(agent), cx);
+    }
+    /// Publishes an in-progress proposal only while its originating request still owns the turn.
+    pub fn publish_turn_review(
+        &mut self,
+        turn: &Turn,
+        mut review: ReviewSnapshot,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.has_turn(turn) {
+            return false;
+        }
+        review.origin = Some(*turn.0);
+        self.set_review(review, cx);
+        true
     }
     pub fn publish_review(
         &mut self,

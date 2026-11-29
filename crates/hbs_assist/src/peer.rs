@@ -611,7 +611,7 @@ mod display_tests {
     fn a_full_or_closed_conversation_keeps_its_own_reason_in_both_languages() {
         let (commands, receiver) = futures::channel::mpsc::channel(0);
         let mut peer = Peer {
-            ticket: crate::LaunchTicket(Arc::new(())),
+            ticket: crate::LaunchTicket(Arc::new(()), "example"),
             commands,
         };
         peer.ready().unwrap();

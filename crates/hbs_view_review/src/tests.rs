@@ -103,6 +103,12 @@ fn risk_needs_an_individual_confirmation_and_rejecting_a_row_removes_it_from_bul
             .update(cx, |l, cx| l.select(1, cx).unwrap());
     });
     cx.run_until_parked();
+    let count = model.read_with(&app, |model, _| model.review().entries());
+    let heading = hbs_ui::text_selector(&format!("Changes {count} · Claude · turn 1"));
+    assert!(
+        cx.debug_bounds(Box::leak(heading.into_boxed_str()))
+            .is_some()
+    );
     for (lang, expected) in [
         (hbs_ui::UiLanguage::English, "Weaker observation"),
         (hbs_ui::UiLanguage::Korean, "관측 약화"),
@@ -415,6 +421,7 @@ fn a_fragment_of_many_lines_draws_only_the_lines_in_view() {
 #[test]
 fn a_new_file_row_and_its_source_are_in_each_language() {
     let file = NewFileRow {
+        origin: None,
         card: 3,
         target: "tests/old.hbt".into(),
         source: "legacy/old.csv".into(),
@@ -440,6 +447,10 @@ fn a_new_file_row_and_its_source_are_in_each_language() {
         new_files: Arc::from([file]),
         ..ReviewSnapshot::default()
     };
+    assert_eq!(
+        review_headings(&review)[0].as_ref(),
+        "Changes 1 · Unknown (proposal origin unavailable)"
+    );
     assert_eq!(acceptance(&review, 0), Some((true, true)));
     assert_eq!(acceptance(&review, 1), None);
 }
@@ -453,6 +464,7 @@ fn a_new_file_row_and_its_source_are_in_each_language() {
 fn a_stale_new_file_says_its_analysis_is_stale() {
     use hbs_ui::UiLanguage::{English, Korean};
     let file = |stale: bool| NewFileRow {
+        origin: None,
         card: 1,
         target: "tests/old.hbt".into(),
         source: "legacy/old.csv".into(),

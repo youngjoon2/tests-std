@@ -210,6 +210,7 @@ pub struct Remaining {
 /// comes (`Assist::new_file_stale`, package AIC-STALE).
 #[derive(Clone, Debug)]
 pub struct NewFileRow {
+    pub origin: Option<crate::ReviewOrigin>,
     /// The operation card that proposed it.
     pub card: u64,
     /// The project path of the new file, as the operation gave it.
@@ -235,6 +236,7 @@ impl NewFileRow {
     /// A new proposal, before the analysis.
     pub(crate) fn proposed(
         card: u64,
+        origin: Option<crate::ReviewOrigin>,
         target: SharedString,
         source: SharedString,
         text: Arc<hbs_text::TextDocument>,
@@ -244,6 +246,7 @@ impl NewFileRow {
             korean: String::new(),
         });
         Self {
+            origin,
             card,
             target,
             source,
@@ -396,6 +399,7 @@ impl ReviewSnapshot {
             .cloned()
             .collect();
         let mut kept = Self {
+            origin: self.origin,
             bulk_available: false,
             files: self.files.clone(),
             rows,
@@ -609,6 +613,7 @@ impl ReviewSnapshot {
             }
         }
         Self {
+            origin: None,
             bulk_available: rows.iter().any(|r| r.selectable && !r.individual),
             files: files.into(),
             rows: rows.into(),
@@ -671,12 +676,13 @@ impl Assist {
         &mut self,
         turn: &Turn,
         reason: &acp::StopReason,
-        review: ReviewSnapshot,
+        mut review: ReviewSnapshot,
         cx: &mut Context<Self>,
     ) -> bool {
         if !self.finish_turn(turn, reason, cx) {
             return false;
         }
+        review.origin = Some(*turn.0);
         self.set_review(review, cx);
         true
     }

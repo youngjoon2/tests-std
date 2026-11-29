@@ -68,7 +68,7 @@ impl From<Line> for LaunchPreview {
 }
 /// An approval belongs to one showing of the pre-launch dialog.
 #[derive(Clone, Debug)]
-pub struct LaunchTicket(Arc<()>);
+pub struct LaunchTicket(Arc<()>, &'static str);
 #[derive(Clone, Debug)]
 pub enum Phase {
     Closed,
@@ -102,8 +102,16 @@ impl ConversationSnapshot {
         self.message_turn
     }
 }
+/// Attribution from the confirmed launch and the request that supplied the proposal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ReviewOrigin {
+    pub agent_name: &'static str,
+    pub turn: u64,
+}
 #[derive(Clone, Debug, Default)]
 pub struct ReviewSnapshot {
+    /// Origin of the compared attachments; imported new files retain their own origins.
+    pub origin: Option<ReviewOrigin>,
     pub bulk_available: bool,
     pub files: Arc<[ReviewFile]>,
     pub rows: Arc<[ReviewRow]>,
@@ -183,7 +191,7 @@ impl Assist {
         ) {
             return None;
         }
-        let ticket = LaunchTicket(Arc::new(()));
+        let ticket = LaunchTicket(Arc::new(()), line.details.agent_name);
         self.phase(
             Phase::Confirm {
                 ticket: ticket.clone(),

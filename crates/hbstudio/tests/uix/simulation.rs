@@ -284,7 +284,7 @@ pub fn conversation(app: &Entity<Assembly>, project: &Path, cx: &mut App) -> Res
                 return Err("Turn model refused the fixture".into());
             }
         }
-        if !model.publish_review(&model.review(), review, cx) {
+        if !model.publish_turn_review(&turn, review, cx) {
             return Err("Review changed before publication".into());
         }
         Ok(())

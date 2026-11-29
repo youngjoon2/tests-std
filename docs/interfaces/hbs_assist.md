@@ -210,3 +210,7 @@ impl Assist {
   - 기록 행 「통신 오류」(Transport error)의 본문은 `통신 원문 · …` / `Transport message · …`다.
   - 제어 메시지를 보내지 못한 알림은 `제어 메시지를 보내지 못함 · …`이다.
 - 시험: `src/lib.rs`의 `a_host_row_and_a_transport_fault_read_in_each_language`.
+
+## 제안의 출처
+
+검토한 턴의 `ReviewSnapshot::origin`에는 확인한 실행의 에이전트 이름과 1부터 시작하는 요청 번호가 있다. 취소된 턴의 이전 제안 복구와 적용 뒤의 재비교는 그 출처를 보존한다. 조작 카드의 새 파일은 카드를 만든 턴을 보존하며 다음 요청에서도 바뀌지 않는다. 확인할 수 없는 출처는 `None`이다.
