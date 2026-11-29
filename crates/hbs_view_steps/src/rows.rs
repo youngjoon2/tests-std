@@ -38,7 +38,7 @@ impl FoldKey {
 }
 
 pub(crate) struct Built {
-    short: HashMap<LineId, crate::slots::SlotRowSummary>,
+    pub(crate) short: HashMap<LineId, crate::slots::SlotRowSummary>,
     pub(crate) originals: HashMap<LineId, (usize, SharedString)>,
     pub(crate) skipped: Vec<usize>,
     pub(crate) slots: Vec<crate::slots::Slot>,

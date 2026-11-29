@@ -1491,6 +1491,17 @@ impl Render for StepsView {
                     .child(
                         style
                             .section(lang.label("Details", "상세"))
+                            .relative()
+                            .when_some(self.built.as_ref().and_then(|b| b.short.get(&self.frame.highlighted?)), |section, row| {
+                                section.child(
+                                    div().absolute().right(style.metrics.scaled_px(8.)).top(style.metrics.scaled_px(2.))
+                                        .max_w(relative(0.5)).min_w_0().overflow_hidden()
+                                        .h(px(style.metrics.rem_pixels(1.6))).flex().items_center()
+                                        .gap(style.metrics.scaled_px(4.))
+                                        .child(row.icon.draw(style.theme, hbs_ui::theme::Token::TextMuted, style.metrics))
+                                        .child(hbs_ui::TruncatedLabel::new("slot-detail-kind", row.kind.clone(), self.appearance.clone()).secondary()),
+                                )
+                            })
                             .debug_selector(|| "slots-region-details".into())
                             .id("slot-details")
                             .w(relative(0.28))
@@ -1543,7 +1554,7 @@ impl Render for StepsView {
                                     {
                                         detail = detail.child(style.section_row_with_label_width(
                                             lang.label("Reading", "읽기"),
-                                            hbs_ui::painted_text(reading.clone()), gpui::px(64.)));
+                                            hbs_ui::painted_text(reading.clone()).text_size(px(style.metrics.secondary_size())).text_color(style.theme.color(hbs_ui::theme::Token::TextMuted)), gpui::px(64.)));
                                     }
                                     detail
                                 },
@@ -1555,9 +1566,8 @@ impl Render for StepsView {
                                         .child(
                                             style.section_row_with_label_width(
                                                 lang.label("Where", "위치"),
-                                                slot.group
-                                                    .clone()
-                                                    .unwrap_or_else(|| slot.title.clone()), gpui::px(64.)),
+                                                hbs_ui::painted_text(slot.location.clone().or_else(|| slot.group.clone())
+                                                    .unwrap_or_else(|| slot.title.clone())), gpui::px(64.)),
                                         )
                                         .child(style.section_row_with_label_width(
                                             lang.label("Rows", "행"),

@@ -15,6 +15,7 @@ pub(crate) struct Slot {
     pub number: Option<usize>,
     pub row_count: usize,
     pub group: Option<SharedString>,
+    pub location: Option<SharedString>,
     pub preview: Option<hbs_ui::lane::LaneShape>,
     pub readings: HashMap<LineId, SharedString>,
 }
@@ -30,6 +31,7 @@ pub(crate) struct RoleRow {
 #[derive(Clone)]
 pub(crate) struct SlotRowSummary {
     pub label: SharedString,
+    pub kind: SharedString,
     pub location: SharedString,
     pub icon: hbs_ui::icons::Icon,
 }
@@ -120,6 +122,7 @@ pub(crate) fn build(
     let file = analysis.projection.as_deref().map_or(0, |p| p.file);
     let mut facts = HashMap::new();
     let mut groups = HashMap::new();
+    let mut step_places = HashMap::new();
     let mut devices = HashMap::<String, Option<SharedString>>::new();
     let mut window_roles = HashMap::<LineId, Vec<String>>::new();
     let mut stack: Vec<_> = script
@@ -163,11 +166,29 @@ pub(crate) fn build(
         } else {
             window
         };
+        if let NodeKind::Test(title) = &node.kind {
+            let steps = node
+                .children
+                .iter()
+                .filter(|child| matches!(child.kind, NodeKind::Step(_)));
+            for (index, step) in steps.enumerate() {
+                let number = index + 1;
+                let name = title.value.as_str();
+                step_places.insert(
+                    step.line,
+                    hbs_ui::ui_format!(lang, "{name} · step {number}", "{name} · 단계 {number}")
+                        .into(),
+                );
+            }
+        }
         stack.extend(node.children.iter().map(|n| (n, window, group.clone())));
     }
     let mut slots: Vec<_> = cards
         .iter()
         .map(|card| Slot {
+            location: (card.source.file == file)
+                .then(|| step_places.get(&card.source.line).cloned())
+                .flatten(),
             group: (card.source.file == file)
                 .then(|| groups.get(&card.source.line).cloned())
                 .flatten(),
@@ -248,6 +269,21 @@ pub(crate) fn build(
                     continue;
                 }
                 slot.preview.get_or_insert(shape);
+                if shape.lead {
+                    let unknown = hbs_workspace::plan_length_text_in(
+                        hbs_plan::Length::Unknown(hbs_plan::LengthUnknown::Action),
+                        crate::model_language(lang),
+                    );
+                    slot.readings.insert(
+                        lane.source.line,
+                        hbs_ui::ui_format!(
+                            lang,
+                            "Hatched: command to response, {unknown}",
+                            "빗금: 지령부터 응답까지, {unknown}"
+                        )
+                        .into(),
+                    );
+                }
                 for (source, length) in lane.holds.iter() {
                     if source.file == file
                         && let Some(role) = facts.get(&source.line).and_then(|f| f.role.as_deref())
@@ -344,6 +380,12 @@ pub(crate) fn build(
             Some((
                 line,
                 SlotRowSummary {
+                    kind: if f.kind == "within" {
+                        lang.label("window", "창")
+                    } else {
+                        f.kind
+                    }
+                    .into(),
                     label: label.into(),
                     location: hbs_ui::ui_format!(lang, "Line {number}", "{number}줄").into(),
                     icon,

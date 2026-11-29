@@ -326,6 +326,14 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
             );
         }
     }
+    h.update(|view, window, cx| view.select_line(lines[3].id, window, cx))
+        .unwrap();
+    h.draw();
+    assert!(h.cx.debug_bounds("text:Lanes · 단계 1").is_some());
+    assert!(
+        h.cx.debug_bounds("text:빗금: 지령부터 응답까지, 모름(장비 동작)")
+            .is_some()
+    );
     h.finish();
 }
 
