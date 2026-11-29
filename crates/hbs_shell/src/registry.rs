@@ -118,6 +118,7 @@ pub(crate) enum MenuAction {
     },
 }
 pub(crate) struct MenuItem {
+    pub separator_after: bool,
     pub english: Option<SharedString>,
     pub label: SharedString,
     /// The command the entry runs, whose reason disables it while it cannot run.
@@ -226,6 +227,12 @@ impl Registry {
     pub fn begin_menu_group(&mut self, title: hbs_ui::UiPhrase) {
         self.menu_groups.push((title, self.menu.len()));
     }
+    /// Draws a section divider beneath the last item without inserting a keyboard stop.
+    pub fn end_menu_section(&mut self) {
+        if let Some(item) = self.menu.last_mut() {
+            item.separator_after = true;
+        }
+    }
     /// Registers a submenu of command entries. Its choices keep their own availability.
     pub fn add_submenu(
         &mut self,
@@ -236,6 +243,7 @@ impl Registry {
         populate(self)?;
         let items = self.menu.split_off(start);
         self.menu.push(MenuItem {
+            separator_after: false,
             english: Some(title.english.into()),
             label: title.korean.into(),
             command: None,
@@ -251,6 +259,7 @@ impl Registry {
         choose: impl Fn(usize, &mut Window, &mut App) + 'static,
     ) {
         self.menu.push(MenuItem {
+            separator_after: false,
             english: Some(title.english.into()),
             label: title.korean.into(),
             command: Some(command.into()),
@@ -304,6 +313,7 @@ impl Registry {
             return Err(RegistrationError::EmptyName);
         }
         self.menu.push(MenuItem {
+            separator_after: false,
             english,
             label,
             command,

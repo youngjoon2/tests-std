@@ -60,7 +60,7 @@ fn over(quad: &Quad, part: Bounds<Pixels>, scale: f32) -> bool {
 
 /// Whether all four corners of `quad` are `rem` rem of the default UI font, in scaled pixels.
 fn radii_are(quad: &Quad, rem: f32, scale: f32) -> bool {
-    let radius = rem * UiMetrics::default().ui_font_size() * scale;
+    let radius = rem * UiMetrics::default().rem_pixels(1.) * scale;
     let radii = &quad.corner_radii;
     [
         radii.top_left,

@@ -438,6 +438,35 @@ fn a_refused_value_stays_in_the_field_with_its_reason_and_nothing_is_written(
     h.finish();
 }
 
+/// Tab visits the four controls in their painted left-to-right order.
+#[gpui::test]
+fn font_size_tab_order_decrements_edits_increments_and_resets(cx: &mut TestAppContext) {
+    let mut h = SettingsHarness::new(cx, Some(b"ui_font_size = 16\n"));
+    h.draw();
+    let key = SettingKey::UiFontSize;
+    focus_part(&mut h, key, Part::StepDown);
+    h.key("enter");
+    h.draw();
+    assert_eq!(item(&mut h, key).field, text("15"));
+    h.key("tab");
+    put(&mut h, "19");
+    h.key("enter");
+    h.draw();
+    assert_eq!(
+        h.scratch().settings_bytes().as_deref(),
+        Some(&b"ui_font_size = 19\n"[..])
+    );
+    h.key("tab");
+    h.key("enter");
+    h.draw();
+    assert_eq!(item(&mut h, key).field, text("20"));
+    h.key("tab");
+    h.key("enter");
+    h.draw();
+    assert!(h.scratch().settings_bytes().unwrap_or_default().is_empty());
+    h.finish();
+}
+
 /// Catches `-` and `+` that are on at the ends of the range, or that write past them.
 #[gpui::test]
 fn minus_and_plus_are_off_at_the_ends_of_the_range(cx: &mut TestAppContext) {
@@ -504,11 +533,11 @@ fn the_window_appearance_is_not_changed_by_the_view(cx: &mut TestAppContext) {
     assert!(after.theme == before.theme);
     assert_eq!(
         (
-            after.metrics.ui_font_size(),
+            after.metrics.rem_pixels(1.),
             after.metrics.content_font_size()
         ),
         (
-            before.metrics.ui_font_size(),
+            before.metrics.rem_pixels(1.),
             before.metrics.content_font_size()
         )
     );

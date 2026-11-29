@@ -175,7 +175,7 @@ pub fn layout_rejected_text_in(lang: UiLanguage, cause: &str) -> String;  pub fn
 
 ## 49.3 시작의 차례 (계획 7.4의 1)
 
-1. **`start`.** 차례대로: 키 묶음 여섯. 셸의 `install_keymap`과 `install_debug_keymap`, 변경 검토의 `hbs_view_review::install_keymap`, 대화의 `hbs_view_conversation::install_keymap`, 설정 창의 `hbs_view_settings::install_keymap`, 키트의 `install_text_input_keymap_passing(cx, &hbs_shell::DEDICATED_KEYS)`(앞의 다섯 뒤, 마지막. 키트 T058, `hbs_view_settings.md` 49.10, 전용 키는 「작성 화면의 고침」의 1). 모델 엔티티: 작업공간의 여섯(`Documents`, `Project`(`ScanLimits::PRODUCT`), `WorkspaceContext`, `Navigator`, `Settings`(`AppInputs`의 폴더), `UiStateStore`(같은 폴더)). 행 c2부터 입력에 팩 자리가 있으면 그 뒤에 `Registries`와 `Analysis`(49.20). 그 뒤에 `Assist`, `Station`(입력의 엔진 자리, `AppInputs::engine`, 49.33), `Runs`. 등록(패널 `탐색`(`hbs_view_explorer::EXPLORER_TITLE`)을 왼쪽에, 행 c2부터 `개요`를 왼쪽에. 상태 항목 셋을 `STATUS_ITEMS`의 차례로. `COMMANDS`의 명령. `MENU`)은 창까지 `Registry`로 쥔다. 패널의 공장이 모델을 쥐므로 모델이 등록보다 먼저다(계획 7.4의 1은 등록을 먼저 적었다, 49.19의 읽기 7). 그리고 `UiStateStore::load`(배경 실행기). 끝으로 앱 전체의 `hbs_shell::MakeSafe` 동작 처리기를 단다(두 창의 안전 키, `hbs_shell.md`의 「4단계 안전 제어」). `start`가 `Err`를 돌려주는 것은 이 동기 부분의 실패뿐이다: 키트가 보호를 거절함(`Keymap`), 셸이 고정 표의 등록을 거절함(`Registration`). 둘 다 이 크레이트의 결함이고 시험이 잡는다.
+1. **`start`.** 차례대로: 키 묶음 여섯. 셸의 `install_keymap`과 `install_debug_keymap`, 변경 검토의 `hbs_view_review::install_keymap`, 대화의 `hbs_view_conversation::install_keymap`, 설정 창의 `hbs_view_settings::install_keymap`, 키트의 `install_text_input_keymap_passing(cx, &hbs_shell::DEDICATED_KEYS)`(앞의 다섯 뒤, 마지막. 키트 T058, `hbs_view_settings.md` 49.10, 전용 키는 「작성 화면의 고침」의 1). 모델 엔티티: 작업공간의 여섯(`Documents`, `Project`(`ScanLimits::PRODUCT`), `WorkspaceContext`, `Navigator`, `Settings`(`AppInputs`의 폴더), `UiStateStore`(같은 폴더)). 행 c2부터 입력에 팩 자리가 있으면 그 뒤에 `Registries`와 `Analysis`(49.20). 그 뒤에 `Assist`, `Station`(입력의 엔진 자리, `AppInputs::engine`, 49.33), `Runs`. 등록(패널 `프로젝트`(`Project`, `hbstudio.panel.explorer`)을 왼쪽에, 행 c2부터 `개요`를 왼쪽에. 상태 항목 셋을 `STATUS_ITEMS`의 차례로. `COMMANDS`의 명령. `MENU`)은 창까지 `Registry`로 쥔다. 패널의 공장이 모델을 쥐므로 모델이 등록보다 먼저다(계획 7.4의 1은 등록을 먼저 적었다, 49.19의 읽기 7). 그리고 `UiStateStore::load`(배경 실행기). 끝으로 앱 전체의 `hbs_shell::MakeSafe` 동작 처리기를 단다(두 창의 안전 키, `hbs_shell.md`의 「4단계 안전 제어」). `start`가 `Err`를 돌려주는 것은 이 동기 부분의 실패뿐이다: 키트가 보호를 거절함(`Keymap`), 셸이 고정 표의 등록을 거절함(`Registration`). 둘 다 이 크레이트의 결함이고 시험이 잡는다.
 2. **창.** `UiStateEvent::Loaded`가 오면: 배치 글의 `layout_from_text`, `PreparedLayout::for_app`, 주 창(`window_options`), 쥔 등록으로 `Shell::new`, 그다음 세션 복원(49.10). 창은 작고 한도가 있는 읽기 하나(`UI_STATE_MAX_BYTES`)만 기다린다: 훑기, 레지스트리, 설정 파일, 문서를 기다리지 않고 프로세스를 띄우지 않는다(PF-5, R4).
 3. **시작의 문제는 창에 보인다.** 콘솔이 없기 때문이다(실행 파일은 `windows_subsystem = "windows"`). 앱 폴더를 모름(`AppInputs`가 `Err`), 읽지 못했거나 거절한 UI 상태 파일, 셸이 거절한 배치 글은 각각 기본 배치의 창을 열고 알림 하나가 된다(49.14의 `app_folders_text`, `ui_state_load_text`, `layout_rejected_text`). 앱 폴더를 모르면 설정 항목도 `쓸 수 없음(설정 폴더를 알 수 없음: …)`을 보인다(49.7). 어느 것도 프로세스를 끝내지 않는다.
 4. **조용한 실패는 하나다.** 주 창이 열리지 않으면(`App::open_window`의 `Err`) 보일 곳이 없다. 조립은 `AssemblyEvent::WindowFailed(StartError::Window(gpui의 글))`을 내고 앱을 끝낸다. 실행 파일은 그 사건을 받아 0이 아닌 코드로 끝난다. 이것이 이 앱의 유일한 조용한 실패다.
@@ -322,8 +322,8 @@ FX-RES의 명령 일곱은 조립 자신의 표 `COMMANDS_WAVE3`(`src/commands_w
 | `hbstudio.results.failures_only` | `결과: 실패만 보기 켜고 끄기` / `Results: Show failures only or all rows` | [실패만 보기]를 켜고 끈다 |
 | `hbstudio.results.previous_failure` | `결과: 이전 실패` / `Results: Previous failure row` | [이전 실패] |
 | `hbstudio.results.next_failure` | `결과: 다음 실패` / `Results: Next failure row` | [다음 실패] |
-| `hbstudio.results.export_junit` | `결과: 선택한 기록을 JUnit XML로 내보내기` / `Results: Export selected record as JUnit XML` | [JUnit XML로 내보내기] |
-| `hbstudio.results.export_csv` | `결과: 선택한 기록을 CSV로 내보내기` / `Results: Export selected record as CSV` | [CSV로 내보내기] |
+| `hbstudio.results.export_junit` | `결과: 선택한 기록을 JUnit XML로 내보내기` / `Results: Export selected record as JUnit XML` | [내보내기] → [JUnit XML] |
+| `hbstudio.results.export_csv` | `결과: 선택한 기록을 CSV로 내보내기` / `Results: Export selected record as CSV` | [내보내기] → [CSV] |
 
 - `결과: 선택한 기록 삭제`(49.11.1)는 이력에 표시한 기록이 있으면 그 기록들을 지운다(계약 58의 FX-RES 절).
 - 거절 알림의 제목은 등록한 모든 표에서 찾는다(`command_titles`).
@@ -335,7 +335,7 @@ FX-RES의 명령 일곱은 조립 자신의 표 `COMMANDS_WAVE3`(`src/commands_w
 
 | id | 제목 | 하는 일 |
 |---|---|---|
-| `hbstudio.results.export_lines` | `결과: 선택한 기록을 줄 단위 CSV로 내보내기` / `Results: Export selected record as line CSV` | 결과 보기의 [줄 단위 CSV로 내보내기](`RecordAction::ExportLines`, 계약 58의 FX-MEAS2 절) |
+| `hbstudio.results.export_lines` | `결과: 선택한 기록을 줄 단위 CSV로 내보내기` / `Results: Export selected record as line CSV` | 결과 보기의 [내보내기] → [줄 단위 CSV로 내보내기](`RecordAction::ExportLines`, 계약 58의 FX-MEAS2 절) |
 
 - **자리.** FX-RES의 표 `COMMANDS_WAVE3`는 `assembly_commands.rs`의 비공개 모듈이라 다른 조립 파일에서 닿지 않는다. 그래서 이 명령은 5단계 명령의 목록(`assembly_stage5.rs`의 `commands()`)의 맨 앞에 있고, 그 파일이 가용성(`availability`)과 수행(`stage5_command`)을 맡는다. 등록 차례는 `command_titles`에서 FX-RES의 일곱 바로 다음이다.
 - 가용성과 하는 일은 FX-RES의 내보내기와 같다: 결과 보기의 `action_reason`(결과 보기가 없으면 `고른 기록 없음`)과 `perform`이다. 거절은 `결과: 선택한 기록을 줄 단위 CSV로 내보내기: 쓸 수 없음(<이유>)` 경고 알림이다.
@@ -511,7 +511,7 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
 | `aic_f` | 조작이 주는 사실이 화면의 값과 같음 | 「AI 조작의 조립」 |
 | `aic_p` | AI 조작이 사람의 길로 감(실제 조작 서버 `hbs_control_mcp.exe`) | 「AI 조작의 조립」 |
 | `aic_stale` | 새 파일 제안의 행이 분석이 읽는 입력의 바뀜으로 `낡음` | 「AI 조작의 조립」 |
-| `fx_ai` | 보조 영역의 대화와 검토, step 범위와 열지 않은 파일의 첨부 | 「대화와 검토의 자리, step 범위와 열지 않은 파일의 첨부」 |
+| `fx_ai` | 오른쪽 대화와 가운데 검토, step 범위와 열지 않은 파일의 첨부 | 「대화와 검토의 자리, step 범위와 열지 않은 파일의 첨부」 |
 | `fx_ai2` | 앞 턴의 사본 위에서 일하는 다음 요청 | 「앞 턴의 사본 위에서 일하는 다음 요청」 |
 | `fx_ask2` | 사람의 줄의 물음과 답(실제 `hbs.exe`, `hbs-sim.exe`) | 「사람의 물음과 답」 |
 | `fx_auth` | 문맥 메뉴, 키워드 줄의 값 폼, `파일: 새 테스트`의 골격, 폴더마다의 마지막 선택 | 49.10.1, 49.11.2 |
@@ -1051,9 +1051,9 @@ AppInputs::conversation_places는 엔진 설치 폴더의 hbs_knowledge_mcp.exe�
 
 ### 대화와 검토의 자리, step 범위와 열지 않은 파일의 첨부 (꾸러미 FX-AI, 판정 96 물결 3; FR-UXB-24, FR-GAP-18)
 
-- **자리(FR-UXB-24).** 대화(`hbstudio.panel.conversation`)와 검토(`hbstudio.panel.review`)는 보조 영역의 패널이다(설계 16장 6.2, `ux.md` 1절). 오른쪽 영역에는 명령 패널(`hbstudio.panel.command`)이 남는다. 그래서 대화나 검토를 보는 동안 명령 도움말과 인자 폼이 보인다. (검토의 자리는 꾸러미 FX-UI3가 가운데 영역의 탭으로 바꿨다: 아래 「FX-UI3 · 검토의 자리」.)
-  - 앞 판은 둘을 오른쪽에 등록했다. 둘 다 `Panel::formerly_in(Region::Right)`로 등록한다(`hbs_shell.md`의 "옛 자리에 등록된 패널"). 저장된 배치가 그 패널을 오른쪽 영역의 활성 패널로 가리키면 오른쪽에 연다. 숨은 이주는 없다. 그 밖에는 보조 영역이다.
-  - 둘이 같은 영역에 있으면 탭이라 한 번에 하나만 보인다. [변경 검토 열기]는 보조 영역에서 대화를 검토로 바꾼다.
+- **자리(FR-UXB-24, ADR 0052 결정 3).** 기본 배치에서 대화(`hbstudio.panel.conversation`)와 명령(`hbstudio.panel.command`)은 오른쪽 영역에 등록한다. 각 영역은 활성 패널 하나를 보이므로 대화를 고르면 명령 도움말과 인자 폼 대신 대화가 보인다. 검토(`hbstudio.panel.review`)는 가운데 탭이다.
+  - 보조 영역은 기본으로 닫힌다. 대화는 옛 보조 영역, 검토는 옛 오른쪽·보조 영역의 배치에 활성 패널로 저장돼 있으면 그 자리를 복원한다(셸 계약의 「옛 자리에 등록된 패널」).
+  - 기본 배치에서 [변경 검토 열기]는 가운데에 검토를 펼친다. 오른쪽 대화를 계속 볼 수 있다.
 - **첨부 후보(FR-GAP-18, UC-6.2 흐름 1).** [첨부]의 목록은 이 차례다.
   1. 공유 선택(원문 보기와 단계 보기가 두는 `Navigator`의 선택)의 줄이 열린 테스트 파일의 step 안에 있으면 그 step 범위(`hbs_assist::step_attachment::step_at`, 배경 작업). 선택이 step 밖이면 없다.
   2. 열린 문서(지금처럼).
@@ -1072,10 +1072,10 @@ AppInputs::conversation_places는 엔진 설치 폴더의 hbs_knowledge_mcp.exe�
 
 #### FX-UI3 · 검토의 자리 (판정 96의 FX-AI 요청 1·2)
 
-- **검토는 가운데 영역의 탭이다.** 검토 패널은 `Region::Center`에 등록한다(Zed가 에이전트의 변경을 편집 영역에서 보이는 것과 같다). 가운데 띠의 등록 패널(환영, 검토, 팩 관리자) 가운데 하나이고 닫는 표시가 없다. 대화는 보조 영역에 남는다. 그래서 `검토: 변경 열기`나 대화의 [변경 검토 열기]가 검토를 가운데에 열어도 대화가 보인다. 처음 띄울 때 가운데의 활성 패널은 지금처럼 환영이다.
-- **옛 자리 규칙은 그대로다.** 검토는 `formerly_in(Region::Right)`과 `formerly_in(Region::Auxiliary)`로 등록한다(`hbs_shell.md`의 "옛 자리에 등록된 패널"의 FX-UI3). FX-AI 앞의 판이나 FX-AI 판이 저장한 배치가 검토를 그 영역의 활성 패널로 가리키면 그 영역에 연다. 대화의 옛 자리(오른쪽)도 그대로다.
-- **대화 기록의 높이(요청 2).** 대화 패널의 기록은 보조 영역의 남은 높이를 채운다(`hbs_view_conversation.md`의 FX-UI3). 보조 영역의 기본 높이(12rem)는 그대로다.
-- 시험: `tests/fx_ui3/review.rs`의 `the_conversation_and_the_review_are_seen_together_on_a_first_start`(`대화: 열기`, `검토: 변경 열기` 뒤 가운데에 검토, 보조 영역에 대화, 오른쪽에 명령 패널이 함께 그려짐), `a_layout_saved_with_the_review_in_a_former_place_opens_it_there`(보조 영역과 오른쪽 영역). 바꾼 `tests/fx_ai/place.rs`의 두 시험(검토는 가운데).
+- **검토는 가운데 영역의 탭이다.** 검토 패널은 `Region::Center`에 등록한다(Zed가 에이전트의 변경을 편집 영역에서 보이는 것과 같다). 가운데 띠의 등록 패널(환영, 검토, 팩 관리자) 가운데 하나이고 닫는 표시가 없다. 대화는 오른쪽 영역에 있다. 그래서 `검토: 변경 열기`나 대화의 [변경 검토 열기]가 검토를 가운데에 열어도 대화가 보인다. 처음 띄울 때 가운데의 활성 패널은 지금처럼 환영이다.
+- **옛 자리 규칙은 그대로다.** 검토는 `formerly_in(Region::Right)`과 `formerly_in(Region::Auxiliary)`로 등록한다(`hbs_shell.md`의 "옛 자리에 등록된 패널"의 FX-UI3). FX-AI 앞의 판이나 FX-AI 판이 저장한 배치가 검토를 그 영역의 활성 패널로 가리키면 그 영역에 연다. 대화는 보조 영역에 저장된 배치를 `formerly_in(Region::Auxiliary)`로 복원한다.
+- **대화 기록의 높이.** 대화 패널의 가상 기록 목록은 활성 영역의 남은 높이를 채운다(`hbs_view_conversation.md`의 FX-UI3).
+- 시험: `tests/fx_ui3/review.rs`의 `the_conversation_and_the_review_are_seen_together_on_a_first_start`(`대화: 열기`, `검토: 변경 열기` 뒤 가운데에 검토, 오른쪽에 대화가 함께 그려짐), `a_layout_saved_with_the_review_in_a_former_place_opens_it_there`(보조 영역과 오른쪽 영역). 바꾼 `tests/fx_ai/place.rs`의 두 시험(검토는 가운데).
 
 ### 앞 턴의 사본 위에서 일하는 다음 요청 (꾸러미 FX-AI2, 소유자의 답 2026-11-26; FR-UXB-6의 남은 몫)
 

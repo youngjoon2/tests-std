@@ -105,7 +105,7 @@
 
 ### 사진에 대해
 
-이 설명서의 사진 아홉 장은 5단계 판의 한국어 화면입니다. 사진 아래의 설명은 찍었을 때의 상태를 가리킵니다. 현재 화면에서 같은 기능을 찾으려면 각 절의 메뉴 경로와 패널 이름을 따르세요.
+이 설명서의 사진 아홉 장은 5단계 판의 한국어 화면입니다. 사진 아래의 설명은 찍었을 때의 상태를 가리킵니다. 현재 화면에서 같은 기능을 찾으려면 각 절의 메뉴 경로와 패널 이름을 따르세요. 이 사진에서는 꺼진 단추도 켜진 것처럼 보일 수 있습니다. 지금은 사진의 [메뉴] 단추 자리에 메뉴 일곱이 있고, 바깥 영역의 탭 줄은 패널 머리와 상태 표시줄 아이콘으로 바뀌었습니다. 현재 실행 가능 여부는 화면에 표시된 이유를 확인하세요.
 
 > **주의: 시뮬레이션 통과는 벤치 검증이 아닙니다**
 >
@@ -153,7 +153,7 @@ hbstudio의 화면 글은 영어나 한국어로 보입니다. 이 장에서는 
 
 어떤 언어를 고르든 아래 글은 글자 그대로 보입니다.
 
-- 테스트 원문, 파일 이름, 경로, 설정 값의 낱말(`en`, `ko`, `system`, `light`, `dark`)
+- 테스트 원문, 파일 이름, 경로, 설정 파일에 저장되는 낱말(`en`, `ko`, `system`, `light`, `dark`)
 - 형식 이름 `.hbt`와 `CSV`
 - 명령과 선언의 이름, 인자 이름(예: `main.set`, `expect …`, `uses`), 팩이 쓴 도움말, 단위 기호, 비교 연산자
 - 장비와 OS가 낸 원문, 에이전트 이름(`Claude`, `Codex`, `Copilot`)과 에이전트가 보낸 글
@@ -285,7 +285,7 @@ test Welcome banner
 
 ## 제목 표시줄과 메뉴
 
-창 맨 위 줄과 앱 메뉴, 그리고 창을 닫을 때 앱이 밟는 차례를 설명합니다.
+창 맨 위 줄과 메뉴 막대, 그리고 창을 닫을 때 앱이 밟는 차례를 설명합니다.
 
 ### 제목 표시줄
 
@@ -296,7 +296,7 @@ test Welcome banner
 - 작업 표시줄과 <kbd>Alt+Tab</kbd>에 보이는 창 제목은 「{제목} — hbstudio」(제목이 없으면 `hbstudio`)입니다. 설정 창의 창 제목은 「설정 — hbstudio」(Settings — hbstudio)입니다.
 - 오른쪽 끝의 창 단추 셋은 최소화, 최대화, 닫기입니다. Windows의 창 단추처럼 동작합니다.
 
-### 앱 메뉴
+### 메뉴 막대
 
 자주 쓰는 작업은 다음 메뉴에서 찾을 수 있습니다. 키가 정해진 항목은 오른쪽에 단축키가 함께 보입니다.
 
@@ -350,9 +350,9 @@ test Welcome banner
 
 *5단계 판의 상태 표시줄입니다. 지금 판에서는 패널을 아이콘으로 엽니다.*
 
-### 영역 단추
+### 패널 아이콘
 
-상태 표시줄에서 **프로젝트**, **개요**, **벤치**, **문제**, **실행·디버그**, **결과**, **모니터**, **명령**, **대화** 아이콘을 찾을 수 있습니다. 아이콘을 누르면 해당 패널이 열리고, 같은 아이콘을 다시 누르면 접힙니다. 영역 전체는 **보기** 메뉴 맨 아래의 「왼쪽 영역 열고 닫기」 같은 명령으로 조작합니다.
+상태 표시줄에서 **프로젝트**, **개요**, **벤치**, **문제**, **실행·디버그**, **결과**, **모니터**, **명령**, **대화** 아이콘을 찾을 수 있습니다. 아이콘을 누르면 해당 패널이 열리고, 같은 아이콘을 다시 누르면 접힙니다. 영역 전체는 **보기** 메뉴 맨 아래의 「왼쪽 영역 열고 닫기」 같은 명령으로 조작합니다. 영역을 열도록 골라도 창이 좁아 표시할 수 없으면 선택 강조가 풀리고 아이콘 곁에 「공간 부족」(Limited space)이 보입니다.
 
 ### 문서 설정 메시지 항목
 
@@ -378,7 +378,7 @@ test Welcome banner
 
 **시스템 경로 창의 예외.** 그래서 벤치가 연결된 동안 경로 창을 여는 일을 하면 확인 창 「시스템 경로 창」(System path dialog)이 먼저 뜹니다. 경로 창을 여는 일은 아래와 같습니다.
 
-- 앱 메뉴와 팔레트의 「폴더 열기」와 「새 문서」, 환영 탭의 **[폴더 열기]**
+- 파일 메뉴와 팔레트의 「폴더 열기」와 「새 문서」, 환영 탭의 **[폴더 열기]**
 - 팔레트의 「테스트 파일 가져오기」. 원본 파일과 새 파일의 경로 창을 차례로 열기 때문에 이 확인 창도 두 번 뜹니다.
 - 팔레트의 「테스트 파일 내보내기」
 - **결과** 패널의 **내보내기** 메뉴의 JUnit XML, CSV, 줄 단위 CSV와 같은 팔레트 명령. 이 확인 창은 결과 패널이 띄우며 글과 단추는 같습니다([결과 보기](#결과-보기)).
@@ -577,7 +577,7 @@ test Safe state
 |---|---|
 | 테스트 스크립트 | 프로젝트 상대 경로와 파일 안에 선언된 테스트. 파일을 펼쳐 테스트를 고릅니다. |
 | 명령 | 최상위 `group` 선언과 선언한 파일. 그룹만 있는 파일도 여기서 찾습니다. |
-| DUT 프로필 | 프로필 파일과 현재 선택 표시. 펼치면 역할과 시뮬레이션 모델 또는 해석하지 못한 이유가 보입니다. |
+| DUT 프로필 | 프로필 파일과 현재 선택 표시. 펼치면 역할과 역할의 타입, 시뮬레이션 모델 또는 해석하지 못한 이유가 보입니다. |
 
 **폴더**를 고르면 태그 거르기 칸과 파일 트리가 보입니다. 벤치 파일과 그 밖의 파일은 여기서 엽니다. 아래 사진과 트리 사용법은 폴더 보기에 해당합니다.
 
@@ -665,7 +665,7 @@ test Safe state
 
 - 탭 제목은 파일 이름입니다. 제목 폭은 글자의 실제 너비에 맞춰지고, 긴 이름은 끝이 줄어듭니다. 툴팁 첫 줄에 전체 경로가 보입니다(예: `D:\example\welcome.hbt`).
 - 저장하지 않은 탭은 제목 왼쪽에 채운 동그라미가 있고 툴팁에 `저장 안 됨` 줄이 붙습니다. 상태 표시줄의 문서 항목에도 `저장 안 됨`이 보입니다.
-- 포인터를 올리면 제목 오른쪽에 닫기 표시가 나옵니다. 저장 안 된 변경이 있으면 닫기 전에 확인 창이 뜹니다([제목 표시줄과 메뉴](#제목-표시줄과-메뉴)).
+- 활성 문서 탭과 포인터를 올린 문서 탭은 제목 오른쪽에 닫기 표시가 있습니다. 가운데 탭의 폭은 제목과 표시 자리에 맞춰집니다. 저장 안 된 변경이 있으면 닫기 전에 확인 창이 뜹니다([제목 표시줄과 메뉴](#제목-표시줄과-메뉴)).
 - 탭이 많아 띠가 넘치면 「이전 탭」, 「다음 탭」 컨트롤이 생깁니다. 넘겨진 쪽에 저장 안 된 탭이 있으면 컨트롤에도 동그라미가 붙습니다.
 - 툴팁과 넘김 컨트롤의 글도 화면 언어를 따릅니다. 툴팁이 열린 채 언어를 바꾸면 그 툴팁도 바뀝니다.
 - **환영** 탭과 **팩 관리자** 탭은 닫을 수 없습니다.
@@ -878,7 +878,7 @@ CSV 형식의 보기에서는 저장하지 않습니다. 형식 보기(`.hbt` �
 - **빗금**: 동작이나 `start` 아래의 지연 없는 창은 보낸 때부터 셉니다. 그 레인은 빗금 앞자리에서 시작하고, 축의 글에 「 · 빗금: 지령부터 응답까지, 모름(장비 동작)」이 붙습니다. 빗금은 길이를 모르는 동작 시간이라 비례하지 않습니다.
 - **반복**: 반복 안의 창은 「반복 3 · 각 회차」, 「반복 값 2개 · 각 회차」, 「반복 모름(슬롯 {n}) · 각 회차」를 보입니다. 레인은 회차마다 같습니다.
 - **모르는 길이**: 지연이나 길이가 실행 때 정해지는 값이면 레인을 그리지 않고, 창의 원문과 「기준 ━ 모름(슬롯 0)」 같은 글만 보입니다. 0이나 기본 길이로 그리지 않습니다. 계획 레인에는 `창 이전`을 쓰지 않습니다. 그 낱말은 실행 기록의 시각이 있는 자리의 것입니다.
-- 칸의 행을 고르면 그 창의 줄이 세 보기가 함께 쓰는 고른 줄이 됩니다.
+- 칸의 행을 고르면 그 창의 줄이 세 보기가 함께 쓰는 고른 줄이 됩니다. 창 레인 칸에는 한 번에 다섯 행까지 보입니다.
 
 **계획 재생의 자리.** [계획 재생](#계획-재생)이 이 문서를 걷는 동안 머리 줄 아래에 「계획 · 줄 {n}」이 보이고 그 줄의 카드가 강조됩니다. 낡은 재생은 「계획 · 낡음」입니다.
 
@@ -1271,7 +1271,7 @@ CSV 원문과 두 변환 보기는 편집기가 아니라 읽기 전용의 줄 �
 
 | 막히는 일 | 보이는 것 |
 |---|---|
-| 변환 보기에서 저장(<kbd>Ctrl+S</kbd>, 앱 메뉴 「저장」, 「탭: 저장」) | 경고 알림 「읽기 전용」. 파일에 쓰지 않습니다 |
+| 변환 보기에서 저장(<kbd>Ctrl+S</kbd>, 파일 메뉴 「저장」, 「탭: 저장」) | 경고 알림 「읽기 전용」. 파일에 쓰지 않습니다 |
 | `.csv` 탭의 CSV 원문에서 저장 | 오류 알림 「저장하지 못함: CSV 원문은 읽기 전용」 |
 | 「시나리오: 구조 편집」, 「편집기:」 명령 일곱(「편집기: 문서 정리」 포함), 「보기: 단계」, 「보기: 다이어그램」 | 「쓸 수 없음(이 탭에 해당 보기가 없음)」. `.hbt` 탭은 **[.hbt]**로 돌아오면 다시 켜집니다. 「보기: 원문」은 꺼지지 않고 원문으로 돌아가는 길입니다 |
 | `.csv` 탭에서 「디버그: 중단점 켜고 끄기」 | 「원문 테스트 탭 없음」 |
@@ -4950,13 +4950,16 @@ export_version,source,rehearsal,dut,file,test_line,id,title,n,kind,part,line_fil
 
 ### 명령 목록
 
-검색어가 비어 있으면 명령 82개가 모두 보입니다. 목록 차례는 [화면 글 대조표](#명령-팔레트의-글)에 있고, 아래는 하는 일에 따라 묶은 것입니다.
+검색어가 비어 있으면 명령 98개가 모두 보입니다. 목록 차례는 [화면 글 대조표](#명령-팔레트의-글)에 있고, 아래는 하는 일에 따라 묶은 것입니다.
 
 #### 파일과 설정
 
 | 명령 | English | 하는 일 |
 |---|---|---|
 | 「프로젝트: 폴더 열기」 | Project: Open folder | 폴더 고르기 창을 띄우고 고른 폴더를 엽니다 |
+| 「파일: 파일 열기」 | File: Open file | 파일을 고르는 창에서 문서를 엽니다. |
+| 「도움말: 키 목록」 | Help: Keyboard shortcuts | 스튜디오와 편집기의 고정 단축키를 봅니다. |
+| 「도움말: hbstudio 정보」 | Help: About hbstudio | 제품 설명과 버전을 봅니다. |
 | 「프로젝트: 최근 폴더 열기」 | Project: Open recent folder | 최근에 연 폴더를 찾기 창(「최근 폴더 고르기」)으로 골라 엽니다. 연 폴더가 없으면 「쓸 수 없음(최근 폴더 없음)」입니다([환영 탭](#환영-탭)) |
 | 「프로젝트: 새로 고침」 | Project: Refresh | 연 폴더를 다시 훑습니다 |
 | 「파일: 파일 찾기」 | File: Find file | [파일 찾기](#파일-찾기)를 엽니다 |
@@ -4974,6 +4977,17 @@ export_version,source,rehearsal,dut,file,test_line,id,title,n,kind,part,line_fil
 
 | 명령 | English | 하는 일 |
 |---|---|---|
+| 「편집: 실행 취소」 | Edit: Undo | 마지막 편집을 되돌립니다. |
+| 「편집: 다시 실행」 | Edit: Redo | 되돌린 편집을 다시 적용합니다. |
+| 「편집: 잘라내기」 | Edit: Cut | 선택한 글을 잘라냅니다. |
+| 「편집: 복사」 | Edit: Copy | 선택한 글을 복사합니다. |
+| 「편집: 붙여넣기」 | Edit: Paste | 클립보드의 글을 붙여넣습니다. |
+| 「보기: 명령 팔레트」 | View: Command palette | 명령을 검색해 실행할 팔레트를 엽니다. |
+| 「보기: 왼쪽 영역 열고 닫기」 | View: Toggle left area | 왼쪽 영역을 열거나 닫습니다. |
+| 「보기: 오른쪽 영역 열고 닫기」 | View: Toggle right area | 오른쪽 영역을 열거나 닫습니다. |
+| 「보기: 아래 영역 열고 닫기」 | View: Toggle bottom area | 아래 영역을 열거나 닫습니다. |
+| 「보기: 보조 영역 열고 닫기」 | View: Toggle auxiliary area | 보조 영역을 열거나 닫습니다. |
+| 「보기: 가운데 영역 열고 닫기」 | View: Toggle center area | 가운데 영역을 열거나 닫습니다. |
 | 「편집기: 찾기」, 「편집기: 바꾸기」 | Editor: Find, Editor: Replace | 찾기 막대, 바꾸기 줄을 엽니다([원문 편집기](#찾기와-바꾸기)) |
 | 「편집기: 완성 보이기」, 「편집기: 빠른 수정」 | Editor: Show completions, Editor: Quick fix | 완성 메뉴, 빠른 수정 메뉴를 엽니다 |
 | 「편집기: 다음 진단」, 「편집기: 이전 진단」 | Editor: Next diagnostic, Editor: Previous diagnostic | 다음, 이전 진단으로 갑니다 |
@@ -5008,6 +5022,8 @@ export_version,source,rehearsal,dut,file,test_line,id,title,n,kind,part,line_fil
 | 명령 | English | 하는 일 |
 |---|---|---|
 | 「실행: 실행 시작」, 「실행: 정지」, 「실행: 마지막 실행 다시」 | Run: Start, Run: Stop, Run: Rerun last run | [실행하기](#실행하기)의 세 단추와 같습니다 |
+| 「실행: 시뮬레이션 실행 시작」 | Run: Start simulation run | 시뮬레이션을 대상으로 실행 설정을 엽니다. |
+| 「실행: 벤치 실행 시작」 | Run: Start bench run | 벤치를 대상으로 실행 설정을 엽니다. |
 | 「디버그: 계속」, 「디버그: 일시 정지」 | Debug: Continue, Debug: Pause | 멈춘 실행을 다시 달리게 하거나, 달리는 실행을 멈춥니다 |
 | 「디버그: 중단점 켜고 끄기」 | Debug: Toggle breakpoint | 원문 보기의 캐럿 줄에 중단점을 켜고 끕니다 |
 | 「디버그: Step Over」, 「디버그: Step In」, 「디버그: Step Out」 | Debug: Step Over, Debug: Step In, Debug: Step Out | 한 걸음씩 갑니다([디버그](#디버그)) |
@@ -5110,10 +5126,10 @@ export_version,source,rehearsal,dut,file,test_line,id,title,n,kind,part,line_fil
 | 범주 | 항목 | English | 값 | 뜻 |
 |---|---|---|---|---|
 | 모양 | 「화면 언어」 | Language | `en`(기본, 「영어」), `ko`(「한국어」) | 화면 글의 언어. 바꾸는 법은 [처음 띄우기와 화면 언어](#처음-띄우기와-화면-언어)에 있습니다 |
-| 모양 | 「테마 모드」 | Theme mode | `dark`(기본), `light`, `system` | 어두운 One Dark, 밝은 테마 또는 Windows의 밝기 모드 |
+| 모양 | 「테마 모드」 | Theme mode | `dark`(기본), `light`, `system` | 화면에서 One Dark, One Light, 시스템(System) 중 하나를 고릅니다. |
 | 모양 | 「단추 입체감」 | Button depth | 평평(`flat`), 베벨(`bevel`), 은은한 그림자(`soft_shadow`, 기본), 그라데이션(`gradient`) | 단추와 떠 있는 면의 입체감을 고릅니다. 파일 키는 `button_depth`입니다 |
-| 모양 | 「UI 글꼴 크기」 | UI font size | 12~24 px(기본 14) | IBM Plex Sans KR로 그리는 화면 글과 간격 |
-| 모양 | 「내용 글꼴 크기」 | Content font size | 12~24 px(기본 15) | 원문·코드 등 고정폭 내용의 D2Coding 글꼴 |
+| 모양 | 「UI 글꼴 크기」 | UI font size | 12~24 px(기본 14) | 화면 글과 간격의 기준입니다. 본문은 이 값의 0.875배, 보조 글은 0.78배입니다. |
+| 모양 | 「내용 글꼴 크기」 | Content font size | 12~24 px(기본 15) | 원문·코드(D2Coding), 목록·표·트리 행, 툴팁과 값 입력 칸(IBM Plex Sans KR)의 글자 크기 |
 | 에이전트 | 「Claude의 실행 파일 경로」 | Claude executable path | 절대 경로 | Claude ACP 어댑터 |
 | 에이전트 | 「Codex의 node.exe 경로」 | Codex node.exe path | 절대 경로 | Codex를 띄울 `node.exe` |
 | 에이전트 | 「Codex의 진입 파일(.js) 경로」 | Codex entry file (.js) path | 절대 경로 | `node.exe`가 실행할 `.js` 파일 |
@@ -5148,7 +5164,7 @@ hbstudio의 키를 화면별로 모았습니다. 명령을 지금 쓸 수 없으
 | 키 | 하는 일 |
 |---|---|
 | <kbd>Ctrl+Alt+Right</kbd> / <kbd>Ctrl+Alt+Left</kbd> | 다음 / 이전 영역으로 포커스를 옮깁니다 |
-| <kbd>Ctrl+Alt+M</kbd> | 앱 메뉴를 열고 닫습니다 |
+| <kbd>Ctrl+Alt+M</kbd> | 메뉴 막대를 열고 닫습니다 |
 | <kbd>Ctrl+Shift+P</kbd> <kbd>F1</kbd> | 명령 팔레트를 열고 닫습니다 |
 | <kbd>Ctrl+S</kbd> | 활성 문서 탭을 저장합니다. 원문 보기에서 한글을 조합하는 중이면 조합을 확정한 뒤 저장합니다 |
 | <kbd>Ctrl+W</kbd> <kbd>Ctrl+F4</kbd> | 활성 문서 탭을 닫습니다 |
@@ -5243,7 +5259,7 @@ hbstudio의 키를 화면별로 모았습니다. 명령을 지금 쓸 수 없으
 
 | 화면 | 키 | 하는 일 |
 |---|---|---|
-| 앱 메뉴 | <kbd>Up</kbd> <kbd>Down</kbd> <kbd>Home</kbd> <kbd>End</kbd> <kbd>Tab</kbd>, <kbd>Enter</kbd> <kbd>Space</kbd>, <kbd>Escape</kbd> | 옮기기, 고르기, 닫기 |
+| 메뉴 막대 | <kbd>Up</kbd> <kbd>Down</kbd> <kbd>Home</kbd> <kbd>End</kbd> <kbd>Tab</kbd>, <kbd>Enter</kbd> <kbd>Space</kbd>, <kbd>Escape</kbd> | 옮기기, 고르기, 닫기 |
 | 확인 창 | <kbd>Tab</kbd> <kbd>Left</kbd> <kbd>Right</kbd>, <kbd>Enter</kbd> <kbd>Space</kbd>, <kbd>Escape</kbd> | 단추 사이 옮기기, 누르기, 취소. 처음 포커스는 **[취소]**입니다 |
 | 팔레트, 파일 찾기 | <kbd>Up</kbd> <kbd>Down</kbd> <kbd>PageUp</kbd> <kbd>PageDown</kbd>, <kbd>Enter</kbd>, <kbd>Escape</kbd> | 고르기, 실행, 닫기 |
 | 실행 설정 화면, 실행 전 확인, 무장 대화 상자 | <kbd>Tab</kbd>, <kbd>Escape</kbd> | 포커스 옮기기, 닫기(실행 전 확인에서는 확인만 취소) |
@@ -5809,19 +5825,14 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 이 설명서는 한국어 화면의 글로 썼습니다. 화면을 영어로 두고 쓰는 분은 설명서에서 본 글을 이 표의 한국어 열에서 찾고, 옆 칸의 영어를 화면에서 찾으세요. 묶음은 설명서의 장 차례를 따르고, 여러 화면에 되풀이되는 글은 처음 나오는 묶음에만 적었습니다.
 
 - **섞여 보이는 글:** 언어를 바꾸기 전에 쌓인 몇몇 알림처럼 몇 곳만 남았습니다. 목록은 [처음 띄우기와 화면 언어](#다른-언어가-섞여-보이는-곳)에 있습니다.
-- **번역하지 않는 글:** `Step Over` `Step In` `Step Out`, 형식 이름 `.hbt` `CSV`, 에이전트 이름, 설정 값(`en`, `ko`, `system` 같은 것), 파일과 명령의 이름은 어느 언어에서나 같습니다.
+- `Step Over`, `Step In`, `Step Out`, `.hbt`, `CSV`, 에이전트 이름, 파일·명령 이름과 설정 파일의 값(`en`, `ko`, `system`, `soft_shadow` 등)은 두 언어에서 같습니다. 설정 창에 표시되는 이름은 언어를 따릅니다. 예를 들어 `system`은 「시스템」 / System, `flat`은 「평평」 / Flat입니다.
 
 ### 영역과 패널
 
-아래는 **보기** 메뉴, 가운데 탭과 각 패널 머리에서 쓰는 영역과 패널 이름입니다([화면 둘러보기](#화면-둘러보기)).
+아래는 가운데 탭과 각 패널 머리에 표시되는 패널 이름입니다([화면 둘러보기](#화면-둘러보기)). 보기 메뉴의 영역 전환 명령은 이어지는 메뉴 표에 있습니다.
 
 | 한국어 | English |
 |---|---|
-| 「좌측」 | Left |
-| 「중앙」 | Center |
-| 「우측」 | Right |
-| 「하단」 | Bottom |
-| 「보조」 | Auxiliary |
 | **프로젝트** | Project |
 | **개요** | Outline |
 | **벤치** | Bench |
@@ -5843,19 +5854,97 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 
 ### 메뉴와 상태 표시줄
 
-앱 메뉴의 항목과 상태 표시줄의 단추, 항목입니다([제목 표시줄과 메뉴](#제목-표시줄과-메뉴), [상태 표시줄](#상태-표시줄)).
+아래 표는 [메뉴 막대](#메뉴-막대)의 일곱 메뉴와 각 메뉴를 열었을 때 보이는 항목 순서입니다. 파일 메뉴의 「최근 폴더」 아래에는 저장된 경로가 나타납니다. 도움말 화면과 [상태 표시줄](#상태-표시줄)의 문구도 이어집니다.
 
 | 한국어 | English |
 |---|---|
-| **파일**, **편집**, **보기** | File, Edit, View |
-| **실행**, **디버그**, **벤치**, **도움말** | Run, Debug, Bench, Help |
-| 「폴더 열기…」, 「파일 열기…」 | Open folder…, Open file… |
-| 「새 문서…」 | New document… |
-| 「저장」, 「설정」, 「종료」 | Save, Settings, Quit |
-| 「키 목록」, 「hbstudio 정보」 | Keyboard shortcuts, About hbstudio |
-| 쓸 수 없는 항목의 이유 | Unavailable ({reason}) |
-| 「열림」 | Open |
-| 「닫힘」 | Closed |
+| **파일** | **File** |
+| 새 프로젝트… | New project… |
+| 새 테스트 | New test |
+| 새 문서… | New document… |
+| 폴더 열기… | Open folder… |
+| 파일 열기… | Open file… |
+| 최근 폴더 | Recent folders |
+| 저장 | Save |
+| 테스트 파일 가져오기… | Import test file… |
+| 테스트 파일 내보내기… | Export test file… |
+| 설정 | Settings |
+| 설정 파일 열기 | Open settings file |
+| 탭 닫기 | Close tab |
+| 종료 | Quit |
+| **편집** | **Edit** |
+| 실행 취소 | Undo |
+| 다시 실행 | Redo |
+| 잘라내기 | Cut |
+| 복사 | Copy |
+| 붙여넣기 | Paste |
+| 찾기 | Find |
+| 바꾸기 | Replace |
+| 완성 보이기 | Show completions |
+| 빠른 수정 | Quick fix |
+| 문서 정리 | Format document |
+| 구조 편집… | Edit structure… |
+| **보기** | **View** |
+| 명령 팔레트 | Command palette |
+| 파일 찾기 | File finder |
+| 원문 (.hbt) | Source (.hbt) |
+| CSV | CSV |
+| 단계 | Steps |
+| 다이어그램 | Diagram |
+| 프로젝트 | Project |
+| 개요 | Outline |
+| 벤치 | Bench |
+| 명령 | Command |
+| 문제 | Problems |
+| 실행·디버그 | Run and debug |
+| 결과 | Results |
+| 모니터 | Monitor |
+| 대화 | Conversation |
+| 다음 진단 | Next diagnostic |
+| 이전 진단 | Previous diagnostic |
+| 왼쪽 영역 열고 닫기 | Toggle left area |
+| 오른쪽 영역 열고 닫기 | Toggle right area |
+| 아래 영역 열고 닫기 | Toggle bottom area |
+| 보조 영역 열고 닫기 | Toggle auxiliary area |
+| 가운데 영역 열고 닫기 | Toggle center area |
+| **실행** | **Run** |
+| 실행 시작… | Start run… |
+| 시뮬레이션 실행 시작… | Start simulation run… |
+| 벤치 실행 시작… | Start bench run… |
+| 마지막 실행 다시 | Rerun last |
+| 정지 | Stop |
+| 결과 보기 | Show results |
+| 다음 실패 | Next failure |
+| 이전 실패 | Previous failure |
+| 기록 내보내기 | Export record |
+| ↳ CSV, JUnit XML, 줄 단위 CSV | ↳ CSV, JUnit XML, Line CSV |
+| **디버그** | **Debug** |
+| 계속 | Continue |
+| 일시 정지 | Pause |
+| Step Over | Step Over |
+| Step In | Step In |
+| Step Out | Step Out |
+| 중단점 켜고 끄기 | Toggle breakpoint |
+| 중단점 목록 | Breakpoint list |
+| **벤치** | **Bench** |
+| 벤치 설정… | Bench setup… |
+| 벤치 파일 고르기… | Choose bench file… |
+| DUT 프로필 고르기… | Choose DUT profile… |
+| 탐색 | Discover |
+| 연결 | Connect |
+| 연결 닫기 | Close connection |
+| 무장… | Arm… |
+| 안전 상태로 | Make safe |
+| 모니터 열기 | Open monitor |
+| 팩 관리자 | Pack manager |
+| **도움말** | **Help** |
+| 키 목록 | Keyboard shortcuts |
+| hbstudio 정보 | About hbstudio |
+| 스튜디오와 편집기 명령 | Studio and editor commands |
+| 임베디드 보드 벤치 테스트 스튜디오 | Embedded board bench testing studio |
+| 버전 {version} | Version {version} |
+| 임베디드 보드의 벤치 테스트를 작성하고 검사하고 실행하고 디버깅합니다. | Write, check, run and debug bench tests for embedded boards |
+| {이름} — 쓸 수 없음({이유}) | {name} — Unavailable ({reason}) |
 | 「공간 부족」 | Limited space |
 | **[안전 상태로]** | Make safe |
 | **[DUT · {파일 이름}]** | DUT · {파일 이름} |
@@ -5983,6 +6072,9 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 |---|---|
 | **테스트**, **폴더** | Tests, Folders |
 | 「테스트 스크립트」, 「명령」, 「DUT 프로필」 | Test scripts, Commands, DUT profiles |
+| 파일을 펼치면 테스트가 보입니다 | Expand a script to see its tests |
+| 프로젝트 스크립트에 선언된 그룹 명령 | Groups declared in project scripts |
+| 보드의 역할, 장비 타입과 시뮬레이션 모델 | Board roles, device types and simulation model |
 | 「고름」(현재 DUT), 「시뮬레이션 모델」 | Selected, Simulation model |
 | 「태그로 거르기」(거르기 칸의 자리 문구) | Filter by tag |
 | 「파일 찾기」(파일 찾기 창의 자리 문구) | Find file |
@@ -6766,7 +6858,7 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 
 ### 명령 팔레트의 글
 
-검색 칸의 글과, 검색어가 비었을 때 보이는 명령 82개를 목록 차례대로 적었습니다([명령 팔레트](#명령-팔레트)).
+검색 칸의 글과, 검색어가 비었을 때 보이는 명령 98개를 목록 차례대로 적었습니다([명령 팔레트](#명령-팔레트)).
 
 | 한국어 | English |
 |---|---|
@@ -6844,6 +6936,22 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 | 「중단점: 고른 중단점의 줄로 가기」 | Breakpoints: Go to line of selected breakpoint |
 | 「중단점: 고른 중단점 지우기」 | Breakpoints: Remove selected breakpoint |
 | 「중단점: 모두 지우기」 | Breakpoints: Remove all breakpoints |
+| 「파일: 파일 열기」 | File: Open file |
+| 「편집: 실행 취소」 | Edit: Undo |
+| 「편집: 다시 실행」 | Edit: Redo |
+| 「편집: 잘라내기」 | Edit: Cut |
+| 「편집: 복사」 | Edit: Copy |
+| 「편집: 붙여넣기」 | Edit: Paste |
+| 「보기: 명령 팔레트」 | View: Command palette |
+| 「실행: 시뮬레이션 실행 시작」 | Run: Start simulation run |
+| 「실행: 벤치 실행 시작」 | Run: Start bench run |
+| 「도움말: 키 목록」 | Help: Keyboard shortcuts |
+| 「도움말: hbstudio 정보」 | Help: About hbstudio |
+| 「보기: 왼쪽 영역 열고 닫기」 | View: Toggle left area |
+| 「보기: 오른쪽 영역 열고 닫기」 | View: Toggle right area |
+| 「보기: 아래 영역 열고 닫기」 | View: Toggle bottom area |
+| 「보기: 보조 영역 열고 닫기」 | View: Toggle auxiliary area |
+| 「보기: 가운데 영역 열고 닫기」 | View: Toggle center area |
 | 「대화: 열기」 | Conversation: Open |
 | 「검토: 변경 열기」 | Review: Open changes |
 | 「시나리오: 구조 편집」 | Scenario: Edit structure |
@@ -6898,7 +7006,9 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 | **[모양]** | Appearance |
 | 「화면 언어」(후보 `en` 「영어」, `ko` 「한국어」) | Language (`en` English, `ko` Korean) |
 | 「테마 모드」 | Theme mode |
+| One Dark, One Light, 시스템 | One Dark, One Light, System |
 | 「단추 입체감」 | Button depth |
+| flat, bevel, soft_shadow, gradient 가운데 하나가 아님 | Expected one of flat, bevel, soft_shadow, gradient |
 | 「UI 글꼴 크기」 | UI font size |
 | 「내용 글꼴 크기」 | Content font size |
 | **[에이전트]** | Agents |

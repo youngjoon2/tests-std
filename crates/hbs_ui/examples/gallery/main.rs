@@ -145,7 +145,7 @@ impl ScrollExample {
 impl Render for ScrollExample {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
-        let rem = style.metrics.ui_font_size();
+        let rem = style.metrics.rem_pixels(1.);
         div().relative().size_full()
             .border_1().border_color(style.theme.color(if self.focus.is_focused(window) { Token::BorderFocused } else { Token::Border }))
             .child(div().id("scroll-area").track_focus(&self.focus).size_full()
@@ -574,7 +574,7 @@ impl Render for Gallery {
                     &self.controls[i + 3],
                     appearance.clone(),
                 )
-                .selected(metrics.ui_font_size() == size as f32)
+                .selected(metrics.rem_pixels(1.) == size as f32)
                 .on_activate(move |_, cx| {
                     if let Ok(size) = FontSize::new(size) {
                         appearance.update(cx, |appearance, cx| {
@@ -629,7 +629,7 @@ impl Render for Gallery {
                 "{} → {} / UI {}px / 내용 {}px · 쪽 띠로: Ctrl+Alt+P",
                 self.appearance.read(cx).mode().label(),
                 style.theme.name(),
-                metrics.ui_font_size(),
+                metrics.rem_pixels(1.),
                 metrics.content_font_size()
             ))
             .child(self.pages.clone())
@@ -660,7 +660,7 @@ impl Gallery {
         let total = (f32::from(window.viewport_size().width)
             - metrics.padding() * 2.
             - metrics.splitter_hit())
-            / metrics.ui_font_size();
+            / metrics.rem_pixels(1.);
         let extent = SplitExtent::new(total, self.first_rem.min(total - 8.).max(8.), 8., 8.);
         if let Ok(extent) = extent {
             self.splitter
@@ -1218,7 +1218,7 @@ mod page_tests {
                     assert_eq!(selected, Some(page), "{at}");
                     assert!(visible.contains(&page), "{at}: strip shows {visible:?}");
                     assert_eq!(style.theme.name(), theme, "{at}");
-                    assert_eq!(style.metrics.ui_font_size(), font as f32, "{at}");
+                    assert_eq!(style.metrics.rem_pixels(1.), font as f32, "{at}");
                     assert_eq!(style.metrics.content_font_size(), font as f32, "{at}");
                     let area = cx.debug_bounds("gallery-page").unwrap();
                     assert!(

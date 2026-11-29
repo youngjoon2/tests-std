@@ -68,7 +68,7 @@ fn the_commands_are_the_fixture() {
     );
 }
 
-/// Catches a group or row moved, omitted, or given a different Korean label.
+/// Catches a moved or omitted row and a label wired to another command or submenu.
 #[test]
 fn menu_groups_and_their_rows_match_the_confirmed_design() {
     for ((title, entries), (heading, labels)) in MENU.into_iter().zip(expected_menu()) {
@@ -76,7 +76,7 @@ fn menu_groups_and_their_rows_match_the_confirmed_design() {
         assert_eq!(
             entries
                 .iter()
-                .map(|(name, _)| name.korean)
+                .map(|(name, target)| (name.korean, *target))
                 .collect::<Vec<_>>(),
             labels
         );

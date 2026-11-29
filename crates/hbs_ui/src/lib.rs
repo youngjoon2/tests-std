@@ -1,5 +1,7 @@
 //! Reusable, domain-independent controls and appearance values.
 
+mod action_row;
+pub use action_row::action_row;
 mod appearance;
 mod button;
 mod fonts;

@@ -830,15 +830,8 @@ fn escape_a_press_outside_and_ctrl_p_close_the_file_finder_with_dismissed(cx: &m
     // A press outside the box closes it and reaches nothing beneath: here the first tab of
     // the center strip.
     show(&mut h, spec(FILE_FINDER, many(3)));
-    let strip = h.bounds("tab-bar").unwrap();
-    let width = h.style().metrics.tab_width();
-    h.cx.simulate_click(
-        point(
-            strip.origin.x + px(width / 2.),
-            strip.origin.y + strip.size.height / 2.,
-        ),
-        Modifiers::none(),
-    );
+    let first_tab = h.center_tab(0).bounds.center();
+    h.cx.simulate_click(first_tab, Modifiers::none());
     h.draw();
     assert_eq!(seen.take(), std::slice::from_ref(&dismissed));
     assert_eq!(h.read(|shell, _| shell.active_tab()), Some(b.id.clone()));

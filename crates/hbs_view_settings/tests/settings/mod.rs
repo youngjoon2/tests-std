@@ -258,8 +258,8 @@ pub fn focus_part(h: &mut SettingsHarness, key: SettingKey, part: Part) {
         stops += stops_of(other.control);
     }
     stops += match part {
-        Part::Control => 1,
-        Part::StepDown => 2,
+        Part::Control if item.control == SettingsControl::FontSize => 2,
+        Part::Control | Part::StepDown => 1,
         Part::StepUp => 3,
         Part::Reset => stops_of(item.control),
     };

@@ -319,11 +319,7 @@ fn a_press_outside_the_dialog_does_nothing_and_reaches_nothing_beneath(cx: &mut 
             .unwrap();
     });
     let doc = open(&mut h, "doc-1", "시험.hbt", false);
-    let strip = h.bounds("tab-bar").unwrap();
-    let panel_entry = point(
-        strip.origin.x + px(h.style().metrics.tab_width() / 2.),
-        strip.origin.y + strip.size.height / 2.,
-    );
+    let panel_entry = h.center_tab(0).bounds.center();
     let toggle = h.bounds("shell-dock-button-files").unwrap().center();
     let shell = h.shell.clone();
     let events = h.record::<_, TabEvent>(&shell);

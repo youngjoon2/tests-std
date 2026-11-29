@@ -1,7 +1,7 @@
 //! Document tabs: open, activate, titles and dirty marks, closing with the unsaved-changes confirmation, the tab keys, focus, and the layout state (S1-CG plan 1.3; package S1-G2).
 //!
 //! The wave-2 tab cell of plan 1.3, through the public surface and the windowless harness.
-//! A strip position is computed from the kit's tab width; the center region's focus is the
+//! A strip position comes from the kit's painted frame; the center region's focus is the
 //! handle the shell focuses when it starts.
 
 use crate::support::{DISPLAY, ShellHarness, TestView};
@@ -89,15 +89,9 @@ fn info(id: &str, title: &str, dirty: bool) -> TabInfo {
     }
 }
 
-/// The middle of the strip entry `index`, for a strip that does not page: entries are one
-/// kit tab width each from the strip's left edge.
+/// The center of the tab actually painted at this index.
 fn entry(h: &mut ShellHarness, index: usize) -> Point<Pixels> {
-    let strip = h.bounds("tab-bar").unwrap();
-    let width = h.style().metrics.tab_width();
-    point(
-        strip.origin.x + px(width * (index as f32 + 0.5)),
-        strip.origin.y + strip.size.height / 2.,
-    )
+    h.center_tab(index).bounds.center()
 }
 
 fn click(h: &mut ShellHarness, at: Point<Pixels>) {
@@ -576,16 +570,14 @@ fn the_close_mark_of_a_tab_requests_its_close(cx: &mut TestAppContext) {
     let b = open(&mut h, "doc-b", "나.hbt", true);
     let shell = h.shell.clone();
     let events = h.record::<Shell, TabEvent>(&shell);
-    // The close mark shows while the pointer is over a document tab, at its right end.
-    let strip = h.bounds("tab-bar").unwrap();
-    let metrics = h.style().metrics;
-    let close = point(
-        strip.origin.x
-            + px(2. * metrics.tab_width() - metrics.padding() - metrics.icon_size() / 2.),
-        strip.origin.y + strip.size.height / 2.,
+    assert!(
+        h.center_tab(2).close_mark.is_some(),
+        "the active file is closable without hovering"
     );
-    h.cx.simulate_mouse_move(close, None, Modifiers::none());
+    let first = entry(&mut h, 1);
+    h.cx.simulate_mouse_move(first, None, Modifiers::none());
     h.draw();
+    let close = h.center_tab(1).close_mark.unwrap().center();
     click(&mut h, close);
     // The clean tab closed without being activated first.
     assert_eq!(events.take(), [TabEvent::Closed { id: a.id.clone() }]);
@@ -593,7 +585,8 @@ fn the_close_mark_of_a_tab_requests_its_close(cx: &mut TestAppContext) {
     // The dirty tab now holds the place; its close mark asks.
     h.cx.simulate_mouse_move(close + point(px(1.), px(0.)), None, Modifiers::none());
     h.draw();
-    click(&mut h, close);
+    let next_close = h.center_tab(1).close_mark.unwrap().center();
+    click(&mut h, next_close);
     assert!(events.take().is_empty());
     assert_eq!(
         overlay(&mut h),

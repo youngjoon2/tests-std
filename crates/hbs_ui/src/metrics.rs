@@ -88,8 +88,9 @@ impl UiMetrics {
         self.content
     }
 
+    /// Body text in the studio. The configured UI font size is the reference rem.
     pub fn ui_font_size(self) -> f32 {
-        self.ui.pixels()
+        self.rem_pixels(0.875)
     }
 
     pub fn content_font_size(self) -> f32 {
@@ -101,13 +102,13 @@ impl UiMetrics {
     }
 
     pub fn title_size(self) -> f32 {
-        self.rem_pixels(1.14)
+        self.rem_pixels(1.0)
     }
     pub fn body_size(self) -> f32 {
         self.ui_font_size()
     }
     pub fn secondary_size(self) -> f32 {
-        self.rem_pixels(0.88)
+        self.rem_pixels(0.78)
     }
 
     pub fn button_height(self) -> f32 {
@@ -188,10 +189,13 @@ mod tests {
             assert_eq!(metrics.icon_size(), icon);
             assert_eq!(metrics.splitter_hit(), hit);
             assert_eq!(metrics.line(), 1.0);
+            assert_eq!(metrics.body_size(), 0.875 * font as f32);
+            assert_eq!(metrics.secondary_size(), 0.78 * font as f32);
+            assert_eq!(metrics.title_size(), font as f32);
             assert_eq!(metrics.content_font_size(), 15.0);
         }
         let metrics = UiMetrics::default();
-        assert_eq!(metrics.ui_font_size(), 14.0);
-        assert_eq!(metrics.content_font_size(), 15.0);
+        assert_eq!(metrics.rem_pixels(1.), 14.0);
+        assert_eq!(metrics.ui_font_size(), 12.25);
     }
 }

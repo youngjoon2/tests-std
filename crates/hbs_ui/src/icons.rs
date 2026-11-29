@@ -96,14 +96,14 @@ impl Icon {
             Self::Refresh => "refresh-cw.svg",
             Self::Link => "link.svg",
             Self::Down => "chevron-down.svg",
-            Self::Outline => "list.svg",
-            Self::Bench => "bench.svg",
-            Self::Command => "cmd.svg",
+            Self::Outline => "list-tree.svg",
+            Self::Bench => "circuit-board.svg",
+            Self::Command => "terminal.svg",
             Self::Run => "play.svg",
-            Self::Results => "results.svg",
-            Self::Monitor => "monitor.svg",
-            Self::Conversation => "chat.svg",
-            Self::More => "more.svg",
+            Self::Results => "list-checks.svg",
+            Self::Monitor => "activity.svg",
+            Self::Conversation => "message-square.svg",
+            Self::More => "ellipsis.svg",
         }
     }
 
@@ -129,14 +129,14 @@ impl Icon {
             Self::Refresh => include_bytes!("../assets/lucide/refresh-cw.svg"),
             Self::Link => include_bytes!("../assets/lucide/link.svg"),
             Self::Down => include_bytes!("../assets/lucide/chevron-down.svg"),
-            Self::Outline => include_bytes!("../assets/panels/list.svg"),
-            Self::Bench => include_bytes!("../assets/panels/bench.svg"),
-            Self::Command => include_bytes!("../assets/panels/cmd.svg"),
-            Self::Run => include_bytes!("../assets/panels/play.svg"),
-            Self::Results => include_bytes!("../assets/panels/results.svg"),
-            Self::Monitor => include_bytes!("../assets/panels/monitor.svg"),
-            Self::Conversation => include_bytes!("../assets/panels/chat.svg"),
-            Self::More => include_bytes!("../assets/panels/more.svg"),
+            Self::Outline => include_bytes!("../assets/lucide/list-tree.svg"),
+            Self::Bench => include_bytes!("../assets/lucide/circuit-board.svg"),
+            Self::Command => include_bytes!("../assets/lucide/terminal.svg"),
+            Self::Run => include_bytes!("../assets/lucide/play.svg"),
+            Self::Results => include_bytes!("../assets/lucide/list-checks.svg"),
+            Self::Monitor => include_bytes!("../assets/lucide/activity.svg"),
+            Self::Conversation => include_bytes!("../assets/lucide/message-square.svg"),
+            Self::More => include_bytes!("../assets/lucide/ellipsis.svg"),
         }
     }
 
@@ -179,8 +179,16 @@ mod tests {
             (Icon::Refresh, 392, 2981207847092864130),
             (Icon::Link, 359, 1720368786764028846),
             (Icon::Down, 236, 4165691770096967947),
+            (Icon::Outline, 355, 7734960549228133724),
+            (Icon::Bench, 408, 8254801228068730083),
+            (Icon::Command, 261, 16005387692805968525),
+            (Icon::Run, 306, 17018754814822697509),
+            (Icon::Results, 336, 6298193775176657070),
+            (Icon::Monitor, 346, 12571551931569983582),
+            (Icon::Conversation, 339, 11103853249935583864),
+            (Icon::More, 312, 6204029344839129540),
         ];
-        assert_eq!(expected.len(), 20);
+        assert_eq!(expected.map(|(icon, _, _)| icon), Icon::ALL);
         for (icon, size, fingerprint) in expected {
             let bytes = icon.bytes();
             assert_eq!(bytes.len(), size, "{} length", icon.file_name());

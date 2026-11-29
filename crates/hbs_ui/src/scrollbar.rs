@@ -218,7 +218,7 @@ impl Scrollbar {
     pub fn element(&self, style: UiStyle) -> impl IntoElement {
         let prepaint = self.clone();
         let bar = self.clone();
-        let rem = style.metrics.ui_font_size();
+        let rem = style.metrics.rem_pixels(1.);
         canvas(
             move |_, window, _| {
                 // The preceding owner's prepaint has resolved scroll_to_item,

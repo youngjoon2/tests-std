@@ -1,10 +1,5 @@
 # Sources and notices
 
-## Studio panel icons
-
-The eight panel pictograms in `assets/panels/` use the paths of the project's
-approved UIX screen mock (revision 6, ADR 0053).
-
 ## One Dark and One Light
 
 Only color values are transcribed from `docs/spec/ux.md` section 9. Its source
@@ -24,7 +19,7 @@ tests also compare every value with `docs/spec/zed-reference.md` section 2.2.
 
 ## Lucide 0.577.0
 
-All 20 SVG files and `assets/lucide/LICENSE` are unchanged bytes from upstream
+All 28 SVG files and `assets/lucide/LICENSE` are unchanged bytes from upstream
 <https://github.com/lucide-icons/lucide/releases/tag/0.577.0>.
 Raw sources are `https://raw.githubusercontent.com/lucide-icons/lucide/0.577.0/icons/<file>`
 and `https://raw.githubusercontent.com/lucide-icons/lucide/0.577.0/LICENSE`.
@@ -32,11 +27,11 @@ The license contains the ISC notice and the complete MIT notice for portions
 derived from Feather. Feather's attribution is **Copyright (c) 2013-present
 Cole Bemis**; the pinned upstream license spells its years as 2013-2026.
 
-The byte copies were reused from the audited T009 spike:
+The first twenty files were reused from the audited T009 spike:
 `task/T009-shell-theme-spike`, commit
 `e4b07faf59612d0bbc4221ffe1bfe4b7fa5387d8`, `spikes/shell/assets/lucide/`.
 The T009 review independently fetched and compared every file to upstream.
-No Zed icon asset is used. `src/icons.rs` pins byte lengths and FNV-1a hashes
+The eight panel icons were copied from the same pinned upstream release. `src/icons.rs` pins byte lengths and FNV-1a hashes
 in its offline regression test; the SHA-256 source checksums are below.
 
 | File | SHA-256 |
@@ -177,6 +172,14 @@ above (ISC + Feather MIT). Existing 13 icons remain byte-for-byte unchanged.
 | refresh-cw.svg | 2E10DD403C85A24F163D59FC6151AA21147FE9402E1305DFC8979208CAEE8944 |
 | link.svg | 4F3237183DCAABFAC92F4E94C776A9A9E45C3C5E77A921061A6B34B61EB5413F |
 | chevron-down.svg | 66EA878E72ED3488BB3B464C39DFDCCEE8D1F78E560DCCEA40E5E12DA0E87E87 |
+| list-tree.svg | E4C994B829B8B4D0DDC66C1CE14F9F56D0347E37B1B1FB124111831A61EC3890 |
+| circuit-board.svg | 30ABEF5CC7EAA8FE6121AE4A281C0144CB47E5B73D4EF6B265634C85757F4A66 |
+| terminal.svg | 4F9B6488B237757D5CB615CCD07502FA99774826839E2A99017784BDB2596F1A |
+| play.svg | D7C34786135922A92B6896F6C2384CEEB0346AFBF6041DC79982011411409833 |
+| list-checks.svg | 08D26AB05AAF724222C4C0CD5A19D5EAE753B2A5FFF0EB2D81759DDE11BAC6B6 |
+| activity.svg | 050FBCDA05E13C2051CF857683645E19C6B180861EF4D0CC28A6F09BA1EA1666 |
+| message-square.svg | 5812A3BE783FDCD73EFD2B6026E03131E4B8C6649E7D52AA2DC7BF2E2023A59D |
+| ellipsis.svg | 4F495CC72013FFDFEC677F03B33A150F7B4DD741979283FD6853A09024BCA112 |
 
 ## T110 multiline input
 

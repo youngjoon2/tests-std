@@ -1,10 +1,10 @@
 //! Entry actions for an empty workspace (contract 38). The assembly resolves projects and paths.
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, MouseButton, Render,
-    SharedString, Window, div, prelude::*, px,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, Render, SharedString,
+    Window, div, prelude::*, px,
 };
 use hbs_ui::{
-    Tooltip, UiAppearance, UiPhrase, UiStyle, focus_handle, focus_scope, icons::Icon, painted_text,
+    UiAppearance, UiPhrase, UiStyle, focus_handle, focus_scope, icons::Icon, painted_text,
     theme::Token,
 };
 
@@ -181,81 +181,52 @@ impl WelcomeView {
         let selector_for_reason = reason
             .as_ref()
             .map(|reason| format!("{selector}-unavailable:{reason}"));
-        let look = self.look.clone();
-        let focus = focus.clone();
         let t = style.theme;
         let ink = if reason.is_some() {
             Token::TextDisabled
         } else {
             Token::Text
         };
-        div()
-            .id(id)
-            .debug_selector(move || selector.clone())
-            .track_focus(&focus)
-            .flex()
-            .items_center()
-            .w_full()
-            .min_w_0()
-            .min_h(px(style.metrics.row_height()))
-            .px(px(style.metrics.padding()))
-            .gap(px(style.metrics.rem_pixels(0.7)))
-            .relative()
-            .border_1()
-            .border_color(t.color(Token::BorderTransparent))
-            .text_color(t.color(ink))
-            .when(reason.is_none(), |row| {
-                row.cursor_pointer()
-                    .hover(move |s| s.bg(t.color(Token::GhostHover)))
-            })
-            .focus_visible(move |s| s.border_color(t.color(Token::BorderFocused)))
-            .tooltip(move |_, cx| {
-                cx.new(|cx| Tooltip::new(tip.clone(), look.clone(), cx))
-                    .into()
-            })
-            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                window.focus(&focus, cx)
-            })
-            .on_click(cx.listener(move |_, _, _, cx| {
-                entry.activate(cx);
-                cx.stop_propagation();
-            }))
-            .on_key_down(cx.listener(move |_, e: &gpui::KeyDownEvent, _, cx| {
-                if e.keystroke.modifiers == gpui::Modifiers::none()
-                    && matches!(e.keystroke.key.as_str(), "enter" | "space")
-                {
-                    if !e.is_held {
-                        entry.activate(cx);
-                    }
-                    cx.stop_propagation();
-                }
-            }))
-            .children(icon.map(|ic| {
-                ic.draw(
-                    t,
-                    if reason.is_some() {
-                        Token::IconDisabled
-                    } else {
-                        Token::Icon
-                    },
-                    style.metrics,
-                )
-            }))
-            .child(painted_text(label).min_w_0().truncate())
-            .children(path.map(|path| {
-                painted_text(path)
-                    .ml_auto()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(style.metrics.secondary_size()))
-                    .text_color(t.color(Token::TextMuted))
-            }))
-            .children(selector_for_reason.map(|name| {
-                div()
-                    .absolute()
-                    .size_0()
-                    .debug_selector(move || name.clone())
-            }))
+        let owner = cx.entity().downgrade();
+        hbs_ui::action_row(
+            id,
+            focus,
+            self.look.clone(),
+            tip,
+            reason.is_none(),
+            cx,
+            move |_, cx| {
+                owner.update(cx, |_, cx| entry.activate(cx)).ok();
+            },
+        )
+        .debug_selector(move || selector.clone())
+        .text_color(t.color(ink))
+        .children(icon.map(|ic| {
+            ic.draw(
+                t,
+                if reason.is_some() {
+                    Token::IconDisabled
+                } else {
+                    Token::Icon
+                },
+                style.metrics,
+            )
+        }))
+        .child(painted_text(label).min_w_0().truncate())
+        .children(path.map(|path| {
+            painted_text(path)
+                .ml_auto()
+                .min_w_0()
+                .truncate()
+                .text_size(px(style.metrics.secondary_size()))
+                .text_color(t.color(Token::TextMuted))
+        }))
+        .children(selector_for_reason.map(|name| {
+            div()
+                .absolute()
+                .size_0()
+                .debug_selector(move || name.clone())
+        }))
     }
 }
 impl Entry {

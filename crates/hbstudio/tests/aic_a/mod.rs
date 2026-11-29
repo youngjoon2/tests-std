@@ -33,7 +33,7 @@ const QUIET: &[u8] = b"test Quiet\n  step Wait\n    wait 1 ms\n";
 
 /// The pipe's client in the operation server's place.
 pub(crate) struct Server {
-    reader: BufReader<fs::File>,
+    reader: Option<BufReader<fs::File>>,
     writer: fs::File,
 }
 impl Server {
@@ -41,10 +41,13 @@ impl Server {
         self.writer.write_all(line.as_bytes()).unwrap();
         self.writer.write_all(b"\n").unwrap();
     }
-    fn read(&mut self) -> String {
-        let mut line = String::new();
-        self.reader.read_line(&mut line).unwrap();
-        line.trim_end_matches('\n').to_owned()
+    async fn read(&mut self) -> String {
+        crate::support::pipe::read(&mut self.reader, |reader| {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            line.trim_end_matches('\n').to_owned()
+        })
+        .await
     }
 }
 
@@ -133,7 +136,7 @@ pub(crate) async fn importing(
         ),
         "{ended:?}"
     );
-    let answered = server.read();
+    let answered = server.read().await;
     assert!(!answered.is_empty(), "the card's answer on the pipe");
 }
 
@@ -167,14 +170,14 @@ pub(crate) async fn operating(h: &mut AppHarness, model: &Entity<Assist>) -> Ser
         .unwrap();
     let mut server = Server {
         writer: pipe.try_clone().unwrap(),
-        reader: BufReader::new(pipe),
+        reader: Some(BufReader::new(pipe)),
     };
     server.send(&sent()[0].replace(REFERENCE_SECRET, &ticket.secret));
     let greeted = REFERENCE
         .lines()
         .find_map(|line| line.strip_prefix("p< "))
         .unwrap();
-    assert_eq!(server.read(), greeted);
+    assert_eq!(server.read().await, greeted);
     model
         .condition::<AssistEvent>(&h.cx, |m, _| {
             matches!(m.operations().channel, ChannelState::Open { .. })
@@ -214,16 +217,14 @@ async fn a_new_file_goes_through_the_review_and_is_written_new_on_accept(cx: &mu
     }
     let scratch = ScratchApp::new("aic-a-new-file");
     scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
-    let inputs = crate::support::engine::install(&scratch);
+    let inputs = crate::support::engine::operation_install(&scratch, None);
     let project = scratch.root().join("import-project");
     scratch.write(&project.join("example.hbt"), QUIET);
     fs::create_dir_all(project.join("tests")).unwrap();
     let dut = project.join("ecu_a.dut.toml");
+    let profiles = hbs_workspace::fixtures::example_project().join("duts");
     for name in ["ecu_a.dut.toml", "ecu_a.sim.toml"] {
-        scratch.write(
-            &project.join(name),
-            &fs::read(scratch.project_path(&format!("duts/{name}"))).unwrap(),
-        );
+        scratch.write(&project.join(name), &fs::read(profiles.join(name)).unwrap());
     }
     cx.executor().allow_parking();
     let mut h = AppHarness::start(cx, inputs).unwrap();

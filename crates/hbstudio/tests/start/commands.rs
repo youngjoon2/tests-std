@@ -93,7 +93,9 @@ fn the_seven_menus_fit_and_help_opens_in_the_current_window(cx: &mut TestAppCont
     h.read(|_, cx| {
         let rows = palette.read(cx).items();
         let entries = menu.read(cx).entries();
-        let targets = hbstudio::MENU.into_iter().flat_map(|(_, items)| items);
+        let targets = hbstudio::fixtures::part1::expected_menu()
+            .into_iter()
+            .flat_map(|(_, items)| items);
         for (entry, (_, target)) in entries.iter().zip(targets) {
             let command = match target {
                 hbstudio::MenuTarget::Command(id) => *id,
@@ -148,6 +150,117 @@ fn the_seven_menus_fit_and_help_opens_in_the_current_window(cx: &mut TestAppCont
             label.starts_with(format) && label.contains("Unavailable"),
             "{label}"
         );
+    }
+    drop(main);
+    drop(h);
+    scratch.finish();
+}
+
+/// The open row must fit its actual glyphs and its shortcut. Hover moves between
+/// groups without another click; divider lines occupy no selectable row.
+#[gpui::test]
+fn the_open_menu_rows_fit_both_languages_and_hover_switches_sections(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, TextRun, font, px, size};
+    use hbs_ui::UiLanguage;
+    use hbs_workspace::{Language, SettingKey, SettingValue};
+
+    // The headless Windows test platform's default text shaper has no glyphs.
+    let platform = gpui_platform::current_platform(false);
+    let cx =
+        TestAppContext::build_with_text_system(cx.dispatcher.clone(), None, platform.text_system());
+    let scratch = ScratchApp::new("menu-popup-labels");
+    let mut h = launch(&cx, &scratch);
+    let mut main = h.main_window();
+    main.cx.simulate_resize(size(px(1280.), px(800.)));
+    let shell = shell(&h);
+    let settings = h.read(|a, _| a.models().settings().clone());
+    let menu = h.read(|_, cx| shell.read(cx).menu());
+    let dividers: [&[usize]; 7] = [
+        &[2, 5, 8, 10],
+        &[1, 4, 6],
+        &[1, 5, 9, 14, 16],
+        &[4],
+        &[4],
+        &[2, 6],
+        &[],
+    ];
+    for (model, language) in [
+        (Language::English, UiLanguage::English),
+        (Language::Korean, UiLanguage::Korean),
+    ] {
+        h.cx.update(|cx| {
+            settings.update(cx, |s, cx| {
+                s.set(SettingKey::Language, SettingValue::Language(model), cx)
+            })
+        })
+        .unwrap();
+        h.settle();
+        main.draw();
+        let metrics = h.read(|_, cx| shell.read(cx).frame().metrics.unwrap());
+        let mut start = 0;
+        for (i, (_, items)) in hbstudio::MENU.iter().enumerate() {
+            let head = Box::leak(format!("menu-head-{i}").into_boxed_str());
+            let center = main.cx.debug_bounds(head).unwrap().center();
+            if i == 0 {
+                main.cx.simulate_click(center, Modifiers::none());
+            } else {
+                main.cx.simulate_mouse_move(center, None, Modifiers::none());
+            }
+            main.draw();
+            let popup = main.cx.debug_bounds("menu-popup").expect("open menu group");
+            let entries =
+                h.read(|_, cx| menu.read(cx).entries()[start..start + items.len()].to_vec());
+            for (row, entry) in entries.iter().enumerate() {
+                let words = entry.label_in(language);
+                let selector = Box::leak(hbs_ui::text_selector(words).into_boxed_str());
+                let label = main
+                    .cx
+                    .debug_bounds(selector)
+                    .unwrap_or_else(|| panic!("{words}"));
+                let mut text_width = |text: gpui::SharedString, size| {
+                    main.update(|w, _| {
+                        w.text_system()
+                            .shape_line(
+                                text.clone(),
+                                px(size),
+                                &[TextRun {
+                                    len: text.len(),
+                                    font: font(hbs_ui::metrics::FONT_FAMILY),
+                                    ..Default::default()
+                                }],
+                                None,
+                            )
+                            .width
+                    })
+                };
+                let measured = text_width(words.clone(), metrics.ui_font_size());
+                assert!(
+                    label.size.width + px(1.) >= measured
+                        && label.left() >= popup.left()
+                        && label.right() <= popup.right(),
+                    "{words}: {label:?} / {measured:?}"
+                );
+                if let Some(key) = entry.shortcut() {
+                    let key_width = text_width(key.to_owned().into(), metrics.secondary_size());
+                    let selector = Box::leak(hbs_ui::text_selector(key).into_boxed_str());
+                    let hint = main.cx.debug_bounds(selector).unwrap();
+                    assert!(
+                        hint.size.width + px(1.) >= key_width
+                            && label.right() <= hint.left() + px(1.)
+                            && hint.right() <= popup.right(),
+                        "{words} / {key}"
+                    );
+                }
+                let divider = Box::leak(format!("menu-divider-{row}").into_boxed_str());
+                assert_eq!(
+                    main.cx.debug_bounds(divider).is_some(),
+                    dividers[i].contains(&row),
+                    "{i}/{row}"
+                );
+            }
+            start += items.len();
+        }
+        main.key("escape");
     }
     drop(main);
     drop(h);

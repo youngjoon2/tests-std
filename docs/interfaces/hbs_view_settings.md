@@ -177,7 +177,7 @@ impl SettingsView {
 |---|---|
 | `unavailable_in(lang, r)` | `쓸 수 없음({r})` (`ux.md` 3) |
 | `field_failure_text(field, kit)` | `{field}: {kit}`. `field`는 항목의 이름(`label`)이고 검색 칸은 `SETTINGS_SEARCH_PLACEHOLDER`다. `kit`은 키트의 글 그대로다(49.16, 꾸러미 S2-RF-G) |
-| `fault_text_in` | `WrongType` → `값의 종류가 맞지 않음`, `OutOfRange { min, max }` → `{min}~{max} 밖`, `UnknownWord` → `system, light, dark 가운데 하나가 아님`(`THEME_MODE_WORDS`의 낱말), `NotAbsolutePath` → `절대 경로가 아님` |
+| `fault_text_in` | `WrongType` → `값의 종류가 맞지 않음`, `OutOfRange { min, max }` → `{min}~{max} 밖`, `UnknownWord` → `system, light, dark 가운데 하나가 아님`(`THEME_MODE_WORDS`의 낱말), `UnknownLanguage` → `en, ko 가운데 하나가 아님`, `UnknownDepth` → `flat, bevel, soft_shadow, gradient 가운데 하나가 아님`, `NotAbsolutePath` → `절대 경로가 아님` |
 | `invalid_text_in(lang, raw, f)` | `잘못된 값 {raw}: {fault_text_in(lang, f)}`. `raw`는 파일에 쓴 그대로다(따옴표 포함, `hbs_workspace.md` 27.7의 7) |
 | `refused_text_in` | `받지 않는 값: {이유}`. 이유는 `fault_text_in`, `설정 파일 오류`, 또는 `이 버전이 모르는 값 {철자}`(FB-2) |
 | `path_reason_text_in` | `Empty` → `비었음`(`ux.md` 11), `Missing` → `파일 없음`, `NotAFile` → `파일이 아님`, `Io(f)` → `확인하지 못함: {시스템의 글}`, `SettingError` → `설정 오류`(`ux.md` 11) |
@@ -214,7 +214,7 @@ impl SettingsView {
 **컨트롤**(`ux.md` 11: Zed의 종류, 참고서 §3.2).
 
 - `Mode`, `Depth`는 키트의 나뉜 고르기다. 테마 모드 세 칸과 단추 입체감 네 칸에서 현재 값을 표시한다. `Language`는 `en`, `ko` 두 후보를 가진 `ComboBox`다.
-- `FontSize`: 키트의 `TextInput`(내용 글자가 아니라 UI 글자)과 그 오른쪽의 `-`, `+` 단추.
+- `FontSize` 행은 왼쪽부터 `-` 단추, 숫자 입력란(키트의 `TextInput`, UI 글자), `+` 단추, `기본값으로` 단추를 그린다. Tab도 같은 차례로 이동한다.
 - `Path`: 키트의 `TextInput`.
 - `Toggle`(설정 11, AIC-S): 키트의 `Toggle`(`hbs_ui.md`의 「꾸러미 AIC-TGL: 토글」)이다. 이름은 항목의 이름이고, 켜짐과 꺼짐은 토글의 스위치가 보인다(꾸러미 AIC-TGL. 그 전에는 키트의 `Button`에 `☑`/`☐`를 붙였다). 누르기, `Enter`, `Space`로 바꾼다. 꺼진 컨트롤이면 토글도 꺼져 누를 수 없고 그 이유는 컨트롤 아래 줄이 보인다(49.15의 15). 값을 모르면(`Hidden`) 토글을 그리지 않고 같은 자리와 Tab 차례에 이름만 든 꺼진 `Button`을 그린다: 켜짐도 꺼짐도 짐작하지 않는다. 글 칸이 없다.
 

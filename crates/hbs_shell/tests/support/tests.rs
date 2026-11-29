@@ -65,7 +65,7 @@ fn layout_events_appearance_and_window_size_change_as_asked(cx: &mut TestAppCont
     let style = h.style();
     assert_eq!(
         (
-            style.metrics.ui_font_size(),
+            style.metrics.rem_pixels(1.),
             style.metrics.content_font_size()
         ),
         (24., 15.)

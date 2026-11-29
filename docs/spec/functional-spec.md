@@ -776,7 +776,7 @@ DUT의 시뮬레이션 모델이 쌍둥이들을 잇는다.
 문서 탭: 하위 보기, 저장 안 된 표시, 닫기 확인, 디스크의 변경.
 
 - **입구.** 가운데 영역의 문서 탭. `ctrl-s`, `ctrl-w`, `ctrl-f4`, `ctrl-pagedown`, `ctrl-pageup`. 팔레트 `hbstudio.editor.view_source`, `hbstudio.editor.view_steps`, `hbstudio.editor.view_diagram`, `hbstudio.file.new_document`, `hbstudio.file.new_test`.
-- **규칙과 한계.** `.hbt` 탭에는 원문 / 단계 / 다이어그램 하위 보기가 있고 원문은 언제나 한 걸음 거리다. `.bench.toml`과 `.dut.toml` 탭에는 설정 항목 보기가 있다. 저장 안 된 탭을 닫으면 확인을 묻는다. 탭 띠의 「저장 안 됨」은 표시만 늘 보이고 낱말은 툴팁과 상태 표시줄 항목에 있다(UI-2의 예외). 단계와 다이어그램으로 가는 단축키는 없다.
+- **규칙과 한계.** `.hbt` 탭에는 원문 / 읽기 전용 CSV / 단계 / 다이어그램 하위 보기가 있고 원문은 언제나 한 걸음 거리다. `.bench.toml`과 `.dut.toml` 탭에는 설정 항목 보기가 있다. 저장 안 된 탭을 닫으면 확인을 묻는다. 탭 띠의 「저장 안 됨」은 표시만 늘 보이고 낱말은 툴팁과 상태 표시줄 항목에 있다(UI-2의 예외). 단계와 다이어그램으로 가는 단축키는 없다.
 - **검증.** ACC-1.7, ACC-2.12 자동 시험으로 확인.
 - **근거.** EDT-8, UI-7, UI-13. [ux.md 2.1절](ux.md#21-대응표-요구). [`hbs_shell.md`](../interfaces/hbs_shell.md), [`hbs_workspace.md`](../interfaces/hbs_workspace.md). 설명서 [문서 탭과 보기](../manual/README.md#문서-탭과-보기).
 - **크레이트.** [`hbs_shell`], [`hbs_workspace`], [`hbstudio`].
@@ -826,7 +826,7 @@ DUT의 시뮬레이션 모델이 쌍둥이들을 잇는다.
 프로젝트 패널에서 선언된 테스트·명령·DUT 프로필 또는 폴더의 파일을 찾는다.
 
 - **입구.** **보기 → 프로젝트**, 상태 표시줄의 프로젝트 아이콘, 팔레트 `hbstudio.show.explorer`.
-- **규칙과 한계.** 기본 **테스트** 보기는 테스트 스크립트, 최상위 `group`과 그 파일, DUT 프로필을 나눈다. 프로필에는 현재 DUT 선택이 표시되고, 펼치면 역할과 시뮬레이션 모델 또는 해석 오류가 보인다. **폴더** 보기에서는 경로 트리와 기존 태그 필터로 벤치 파일과 기타 파일까지 찾는다.
+- **규칙과 한계.** 기본 **테스트** 보기는 테스트 스크립트, 최상위 `group`과 그 파일, DUT 프로필을 나눈다. 프로필에는 현재 DUT 선택이 표시되고, 펼치면 역할과 역할의 타입, 시뮬레이션 모델 또는 해석 오류가 보인다. **폴더** 보기에서는 경로 트리와 기존 태그 필터로 벤치 파일과 기타 파일까지 찾는다.
 - **검증.** ACC-2.7 자동 시험으로 확인.
 - **근거.** EDT-7. [ux.md 2.1.3절](ux.md#213-탐색-2단계). [`hbs_view_explorer.md`](../interfaces/hbs_view_explorer.md). 설명서 [탐색 패널](../manual/README.md#탐색-패널).
 - **크레이트.** [`hbs_view_explorer`], [`hbs_workspace`].
@@ -973,7 +973,7 @@ DUT의 시뮬레이션 모델이 쌍둥이들을 잇는다.
 
 기록을 JUnit XML, CSV, 줄 단위 CSV로 내보낸다. 명령줄과 결과 화면이 같은 바이트를 쓴다.
 
-- **입구.** `hbs export <run-folder> --format junit|csv|csv-lines`. 결과 패널의 [JUnit XML로 내보내기], [CSV로 내보내기], [줄 단위 CSV로 내보내기]와 팔레트 `hbstudio.results.export_junit`, `hbstudio.results.export_csv`, `hbstudio.results.export_lines`.
+- **입구.** `hbs export <run-folder> --format junit|csv|csv-lines`. 결과 패널의 [내보내기] 메뉴에서 [JUnit XML], [CSV], [줄 단위 CSV로 내보내기]와 팔레트 `hbstudio.results.export_junit`, `hbstudio.results.export_csv`, `hbstudio.results.export_lines`.
 - **규칙과 한계.** 묶음 이름에 대상이 들고, 판정 불가는 이유가 붙은 error, 미평가와 건너뜀은 skipped, 「판정 없음」은 `no_verdict_line`과 `checks=0`이 붙은 skipped다. 판정과 이유는 기록 철자이고 바이트는 화면 언어와 상관없다. JUnit과 CSV는 판 2, 줄 단위 CSV는 판 1이다. 줄 단위 CSV는 판정 줄과 `let` 줄마다 한 행이고 다시 계산하지 않는다(허용 오차의 끝은 비운다). 필요한 것은 `run.jsonl`과 위 폴더의 `inputs`뿐이다. 찢긴 기록과 꼬리 없는 기록도 미완으로 내보내고 표준 오류에 알린다. 명령줄은 표준 출력에만 쓴다. 결과 화면의 내보내기는 OS 저장 창으로 파일에 쓴다.
 - **검증.** ACC-7.2 자동 시험으로 확인.
 - **근거.** EXE-6. [`hbs_record.md`](../interfaces/hbs_record.md) 「내보내기 판 2」, 「줄 단위 내보내기 판 1」. [`hbs_cli.md`](../interfaces/hbs_cli.md) 「기록 내보내기 (계약 50)」. 설명서 [hbs export](../manual/README.md#hbs-export), [실행 기록 내보내기](../manual/README.md#실행-기록-내보내기).
@@ -1548,7 +1548,7 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 - **언어.** 조건문, 산술, 글자 합성, 자료 표, 순서 있는 사건 기대 `then`, `for each`의 값 묶음(HBT-14).
 - **안전 부가 기능.** 자동 한계 감시, 어댑터 시계로 하는 판정 산술, 레일 사이 위험의 모델(ENG-14).
 - **생태계.** 마켓, 서명, 내려받기, 자동 갱신, SDK와 뼈대 생성 명령, 플러그인이 내는 패널(PCK-12).
-- **화면.** 단계의 범용 표 편집기, 사용자 지정 pane 분할, 키맵 편집기(EDT-11).
+- **화면.** 표에서 단계 편집, 사용자 지정 pane 분할, 키맵 편집기를 제외한다(EDT-11). CSV 변환 결과의 읽기 전용 표는 [FS-EDT-14](#fs-edt-14)에 있다.
 - **그 밖.** 옛 CSV 형식을 편집·저장·실행의 형식으로 쓰는 것. JUnit과 CSV를 넘는 보고서(EXE-11). Windows 밖의 플랫폼(QLT-11).
 - **제품이 하지 않는 것.** 범용 코드 에디터, 팩의 샌드박스, 한계 밖 값을 깎아 보내기, 낮은 능력으로 낮춰 돌기, 풀리지 않은 줄 건너뛰기, 장비 링크나 무장 토큰에 닿는 도구, tokio와 Zed의 GPL 크레이트.
 

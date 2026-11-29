@@ -26,6 +26,7 @@ pub struct MenuEntry {
     label: SharedString,
     enabled: bool,
     shortcut: Option<SharedString>,
+    separator_after: bool,
     children: Vec<MenuEntry>,
 }
 
@@ -36,8 +37,15 @@ impl MenuEntry {
             enabled: true,
             english: None,
             shortcut: None,
+            separator_after: false,
             children: Vec::new(),
         }
+    }
+
+    /// Divides visual sections without adding a selectable entry or changing command indices.
+    pub fn with_separator_after(mut self, separator: bool) -> Self {
+        self.separator_after = separator;
+        self
     }
 
     pub fn with_shortcut(mut self, shortcut: Option<SharedString>) -> Self {
@@ -218,7 +226,7 @@ impl Menu {
     }
     fn popup_width(&mut self, window: &Window, style: crate::UiStyle) -> f32 {
         let metrics = style.metrics;
-        if self.groups.is_empty() {
+        if self.groups.is_empty() && self.trigger_icon.is_none() {
             return metrics.menu_width();
         }
         let minimum = metrics.rem_pixels(19.3);
@@ -441,6 +449,7 @@ impl Menu {
                 let active = self.active == Some(index);
                 div()
                     .id(("menu-entry", index))
+                    .relative()
                     .when(active, |row| {
                         row.debug_selector(|| "menu-active-row".into())
                     })
@@ -499,6 +508,18 @@ impl Menu {
                             Token::Icon,
                             metrics,
                         )))
+                    })
+                    .when(entry.separator_after, |row| {
+                        row.child(
+                            div()
+                                .debug_selector(move || format!("menu-divider-{index}"))
+                                .absolute()
+                                .bottom_0()
+                                .left(px(metrics.padding()))
+                                .right(px(metrics.padding()))
+                                .h(px(metrics.line()))
+                                .bg(theme.color(Token::BorderVariant)),
+                        )
                     })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.activate(index, window, cx);
@@ -663,6 +684,11 @@ impl Render for Menu {
                                 .debug_selector(move || format!("menu-head-text-{index}"))
                                 .child(crate::painted_text(label.text(style.language))),
                         )
+                        .on_hover(cx.listener(move |this, hovered, w, cx| {
+                            if *hovered && this.open && this.group != index {
+                                this.select_group(index, w, cx);
+                            }
+                        }))
                         .on_click(cx.listener(move |this, _, w, cx| {
                             if this.open && this.group == index {
                                 this.close(w, cx)

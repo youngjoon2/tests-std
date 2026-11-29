@@ -2026,7 +2026,7 @@ BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 
 - **조립.** 스냅샷이 바뀔 때마다 그 값을 `hbs_assist::Assist::set_operations_without_approval`에 준다(`hbstudio.md`의 「AI 조작의 조립」, 꾸러미 AIC-P).
 - **바꿈은 사람만.** 설정 11과 에이전트 경로(설정 2~5, 9)를 바꾸는 AI 조작은 없다. AI의 `set_setting`은 모양 설정 넷(6, 7, 8, 10)만 받는다(계약 59의 3.2절, ADR 0045 B의 10). 그 입력 타입과 검사는 `hbs_view_settings`의 `AppearanceSetting`, `appearance_change`다(`hbs_view_settings.md`의 「설정 11」).
 - **fixture.** `SETTINGS_ALL_KEYS`가 `agent_operations_without_approval = true`와 `button_depth = "bevel"`을 담는다(키 열한 개 모두). `set_cases()`에 설정 11의 쓰기 다섯이 더해졌다(스물일곱): 주석과 모르는 키 옆에서 `false`를 `true`로, CRLF 파일에서 `false`로 끔, 글 `"true"` 위에 `true`, 마지막 줄 뒤에 넣기, 지우기.
-- 시험: `tests/settings/approval.rs`(참만 켜짐, `false`·키 없음·글·정수·표·배열의 꺼짐과 원문, 깨진·잠긴·너무 큰 파일과 읽기 전과 폴더 없음의 꺼짐, 쓰기를 따르는 뜻), `tests/surface/contract27/settings.rs`(`SETTING_KEYS`의 사본, `quality-rules.md` 2의 번호 행 1~11과 11의 칸, 파일의 키의 표와 `ux.md` 11의 키), `tests/settings_write/refusals.rs`(`Flag`의 `WrongKind`), `tests/settings_write/cases.rs`·`tests/fixture/contract27a2.rs`(쓰기 사례와 그 모형), `tests/fixture/contract27.rs`(읽기의 모형).
+- 시험: `tests/settings/approval.rs`(참만 켜짐, `false`·키 없음·글·정수·표·배열의 꺼짐과 원문, 깨진·잠긴·너무 큰 파일과 읽기 전과 폴더 없음의 꺼짐, 쓰기를 따르는 뜻), `tests/surface/contract27/settings.rs`(`SETTING_KEYS`의 사본, `quality-rules.md` 2의 번호 행 1~12와 AI 조작 승인·단추 입체감의 칸, 파일의 키의 표와 `ux.md` 11의 키), `tests/settings_write/refusals.rs`(`Flag`의 `WrongKind`), `tests/settings_write/cases.rs`·`tests/fixture/contract27a2.rs`(쓰기 사례와 그 모형), `tests/fixture/contract27.rs`(읽기의 모형).
 
 ### AI 조작이 읽는 것 (계약 59의 4.4절)
 

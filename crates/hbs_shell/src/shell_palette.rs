@@ -408,25 +408,6 @@ impl Shell {
         self.schedule(target, window, cx);
     }
 
-    /// Opens the same registered menu as its title-bar heading.
-    pub fn open_menu_group(
-        &mut self,
-        group: hbs_ui::UiPhrase,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let index = self
-            .menu
-            .read(cx)
-            .groups()
-            .iter()
-            .position(|(name, _)| *name == group);
-        if let Some(index) = index {
-            self.sync_menu(window, cx);
-            self.menu
-                .update(cx, |m, cx| m.select_group(index, window, cx));
-        }
-    }
     /// Both a title-bar menu and a panel header use its registrant's callback.
     pub fn choose_menu_entry(
         &self,
@@ -475,6 +456,7 @@ impl Shell {
             let row = item.command.as_ref().and_then(|id| rows.get(id.as_ref()));
             let en = item.english.clone();
             let mut entry = hbs_ui::menu::MenuEntry::new(item.label.clone())
+                .with_separator_after(item.separator_after)
                 .with_english(en)
                 .with_shortcut(row.and_then(|r| r.hint.clone()));
             if let Some(reason) = row.and_then(|r| r.reason.as_ref()) {

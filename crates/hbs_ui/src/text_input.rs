@@ -715,16 +715,7 @@ impl Element for InputElement {
             let selection = input.buffer.selection();
             let selection = (!selection.is_empty()).then(|| range_bounds(selection));
             input.frame = InputFrame {
-                bounds: Some(Bounds::new(
-                    point(
-                        bounds.left() - input.font_size * 0.5 - px(1.),
-                        bounds.top() - input.font_size * 0.25 - px(1.),
-                    ),
-                    size(
-                        bounds.size.width + input.font_size + px(2.),
-                        bounds.size.height + input.font_size * 0.5 + px(2.),
-                    ),
-                )),
+                bounds: None,
                 viewport: Some(bounds),
                 caret: Some(caret),
                 composition: input.buffer.mark_range().map(range_bounds),
@@ -837,7 +828,7 @@ impl Render for TextInput {
         // selector, as every fixed text the kit paints.
         let placeholder = (self.buffer.text().is_empty() && !self.placeholder.is_empty())
             .then(|| self.placeholder.clone());
-        div()
+        let widget = div()
             .id("text-input")
             .when_some(placeholder, |input, words| {
                 input.debug_selector(move || crate::text_selector(&words))
@@ -877,6 +868,17 @@ impl Render for TextInput {
             .child(InputElement {
                 input: cx.entity(),
                 style,
+            });
+        let input = cx.entity();
+        div()
+            .w_full()
+            .flex_shrink_0()
+            .child(widget)
+            .on_children_prepainted(move |children, _, cx| {
+                // Borders and fractional font padding snap independently to device pixels.
+                input.update(cx, |input, _| {
+                    input.frame.bounds = children.first().copied()
+                });
             })
     }
 }

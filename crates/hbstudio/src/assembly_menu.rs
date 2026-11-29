@@ -465,6 +465,34 @@ const EXPORTS: [(UiPhrase, &str); 3] = [
     ),
 ];
 
+/// The final item of each section in the confirmed menus. The extra View toggles
+/// form their own section after the two diagnostic navigation commands.
+fn ends_section(target: MenuTarget) -> bool {
+    match target {
+        MenuTarget::Recent => true,
+        MenuTarget::Exports => false,
+        MenuTarget::Command(id) => {
+            matches!(
+                id,
+                crate::COMMAND_NEW_DOCUMENT
+                    | test_file::EXPORT
+                    | crate::COMMAND_OPEN_SETTINGS_FILE
+                    | REDO
+                    | PASTE
+                    | crate::COMMAND_EDITOR_REPLACE
+                    | hbs_shell::FILE_FINDER
+                    | crate::COMMAND_VIEW_DIAGRAM
+                    | crate::COMMAND_SHOW_COMMAND
+                    | assist::CONVERSATION
+                    | crate::COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC
+                    | hbs_shell::RUN_STOP
+                    | crate::COMMAND_PICK_DUT
+                    | crate::COMMAND_BENCH_ARM
+            ) || id == hbs_shell::DEBUG_COMMANDS[5].1
+        }
+    }
+}
+
 pub(super) fn register(
     registry: &mut Registry,
     assembly: &WeakEntity<Assembly>,
@@ -501,6 +529,9 @@ pub(super) fn register(
                         },
                     );
                 }
+            }
+            if ends_section(target) {
+                registry.end_menu_section();
             }
         }
     }

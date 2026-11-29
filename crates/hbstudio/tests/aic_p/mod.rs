@@ -161,8 +161,9 @@ pub fn masked_eq(expected: &str, actual: &str) -> bool {
 }
 
 /// The server's next line to the agent, without its line end.
-pub fn next_line(server: &mut Started) -> String {
-    let line = String::from_utf8(server.read_line()).unwrap();
+async fn next_line(server: &mut Option<Started>) -> String {
+    let line = crate::support::pipe::read(server, Started::read_line).await;
+    let line = String::from_utf8(line).unwrap();
     line.trim_end_matches(['\n', '\r']).to_owned()
 }
 
@@ -171,7 +172,7 @@ pub struct Operated {
     pub h: AppHarness,
     pub scratch: ScratchApp,
     pub model: Entity<Assist>,
-    pub server: Started,
+    server: Option<Started>,
     pub project: PathBuf,
     /// The installed engine program (the replay peer when a script was given).
     pub engine: PathBuf,
@@ -242,24 +243,17 @@ pub async fn operated_as(cx: &mut TestAppContext, setup: Setup<'_>) -> Operated 
     } = setup;
     let scratch = ScratchApp::new(name);
     scratch.write(&scratch.settings_file(), settings);
-    let mut inputs = crate::support::engine::install(&scratch);
+    let mut inputs = crate::support::engine::operation_install(&scratch, script);
     let engine = inputs.engine().unwrap().path().to_owned();
     if !packs {
         inputs = scratch
             .inputs()
             .with_engine(inputs.engine().unwrap().clone());
     }
-    if let Some(script) = script {
-        fs::copy(
-            Path::new(env!("CARGO_BIN_EXE_hbstudio")).with_file_name("hbs-peer.exe"),
-            &engine,
-        )
-        .unwrap();
-        fs::write(hbs_testkit::peer::script_path(&engine), script).unwrap();
-    }
     let project = scratch.root().join("example");
     scratch.write(&project.join("welcome.hbt"), WELCOME);
-    let dut = fs::read_to_string(scratch.project_path("duts/ecu_a.dut.toml")).unwrap();
+    let profile = hbs_workspace::fixtures::example_project().join("duts");
+    let dut = fs::read_to_string(profile.join("ecu_a.dut.toml")).unwrap();
     let dut = dut
         .replace("name = \"ecu_a\"", "name = \"board\"")
         .replace("sim = \"ecu_a.sim.toml\"", "sim = \"board.sim.toml\"")
@@ -267,7 +261,7 @@ pub async fn operated_as(cx: &mut TestAppContext, setup: Setup<'_>) -> Operated 
     scratch.write(&project.join("board.dut.toml"), dut.as_bytes());
     scratch.write(
         &project.join("board.sim.toml"),
-        &fs::read(scratch.project_path("duts/ecu_a.sim.toml")).unwrap(),
+        &fs::read(profile.join("ecu_a.sim.toml")).unwrap(),
     );
     if let Some(trust) = trust {
         scratch.write(&scratch.root().join("station").join("trust.json"), trust);
@@ -324,8 +318,13 @@ pub async fn operated_as(cx: &mut TestAppContext, setup: Setup<'_>) -> Operated 
     let server_program =
         Path::new(env!("CARGO_BIN_EXE_hbstudio")).with_file_name("hbs_control_mcp.exe");
     let args = [OsString::from("--ticket"), ticket_path.into_os_string()];
-    let mut server =
-        hbs_testkit::start_bounded(&server_program, &args, scratch.root(), b"", LIMITS);
+    let mut server = Some(hbs_testkit::start_bounded(
+        &server_program,
+        &args,
+        scratch.root(),
+        b"",
+        LIMITS,
+    ));
     model
         .condition::<AssistEvent>(&h.cx, |m, _| {
             matches!(m.operations().channel, ChannelState::Open { .. })
@@ -336,13 +335,19 @@ pub async fn operated_as(cx: &mut TestAppContext, setup: Setup<'_>) -> Operated 
     // The agent's order of MCP: `initialize`, its answer, then `notifications/initialized`. The
     // server answers `initialize` only once the app answered its greeting, and a notification
     // sent before that answer is not the handshake's.
-    server.write(format!("{}\n", agent[0]).as_bytes());
-    let answered = next_line(&mut server);
+    server
+        .as_mut()
+        .unwrap()
+        .write(format!("{}\n", agent[0]).as_bytes());
+    let answered = next_line(&mut server).await;
     assert!(
         masked_eq(lines(&look, "a< ")[0], &answered),
         "the handshake: {answered}"
     );
-    server.write(format!("{}\n", agent[1]).as_bytes());
+    server
+        .as_mut()
+        .unwrap()
+        .write(format!("{}\n", agent[1]).as_bytes());
     model.update(&mut h.cx, |m, cx| {
         m.begin_prompt("operate".into(), cx).unwrap()
     });
@@ -360,7 +365,10 @@ pub async fn operated_as(cx: &mut TestAppContext, setup: Setup<'_>) -> Operated 
 impl Operated {
     /// The agent sends `line` (one MCP request).
     pub fn send(&mut self, line: &str) {
-        self.server.write(format!("{line}\n").as_bytes());
+        self.server
+            .as_mut()
+            .unwrap()
+            .write(format!("{line}\n").as_bytes());
     }
 
     /// The state of the card `card`, once the model has one.
@@ -394,7 +402,7 @@ impl Operated {
         let Some(CardState::Ended(outcome)) = self.card(card) else {
             panic!("card {card} did not end");
         };
-        let answered = next_line(&mut self.server);
+        let answered = next_line(&mut self.server).await;
         ((*outcome).clone(), answered)
     }
 
@@ -413,7 +421,7 @@ impl Operated {
     /// scratch folder is left as the supervisor reaps the case's processes.
     pub fn leave(self) {
         let Operated { h, server, .. } = self;
-        server.finish();
+        server.unwrap().finish();
         drop(h);
     }
 
@@ -423,7 +431,7 @@ impl Operated {
         let Operated {
             h, scratch, server, ..
         } = self;
-        server.finish();
+        server.unwrap().finish();
         drop(h);
         scratch.finish();
     }

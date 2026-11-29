@@ -83,13 +83,14 @@ impl Shell {
                 let id = panel.id.clone();
                 let active = self.active[r.index()] == Some(index);
                 let visibility = self.layout.visibility[r.index()];
-                let selected = active && self.state.regions[r.index()].open;
+                let selected = active && visibility == Visibility::Open;
+                let limited = active && visibility == Visibility::SpaceLimited;
                 let mut label = panel.title.to_string();
                 if let Some(key) = panel.shortcut {
                     label.push_str("  ");
                     label.push_str(key);
                 }
-                if active && visibility == Visibility::SpaceLimited {
+                if limited {
                     label.push_str(lang.label(" · Limited space", " · 공간 부족"));
                 }
                 let button = Button::new(
@@ -119,8 +120,21 @@ impl Shell {
                         });
                     }
                 });
+                let button = div()
+                    .when(selected, |d| {
+                        let id = id.clone();
+                        d.debug_selector(move || format!("shell-dock-selected-{id}"))
+                    })
+                    .child(button);
                 wrap.debug_selector(move || format!("shell-dock-button-{id}"))
                     .child(button)
+                    .when(limited, |row| {
+                        row.text_size(px(style.metrics.secondary_size()))
+                            .text_color(style.theme.color(Token::TextMuted))
+                            .child(hbs_ui::painted_text(
+                                lang.label("Limited space", "공간 부족"),
+                            ))
+                    })
                     .into_any_element()
             }
             Slot::Diagnostic(n) => {
@@ -136,6 +150,7 @@ impl Shell {
                                 &cell.focus,
                                 self.appearance.clone(),
                             )
+                            .status_item()
                             .icon(icon)
                             .on_activate(|window, cx| {
                                 window.dispatch_action(Box::new(ShowProblems), cx)
@@ -204,6 +219,7 @@ impl Shell {
                         &cell.focus,
                         self.appearance.clone(),
                     )
+                    .status_item()
                     .disabled(!*enabled)
                     .on_activate(move |_, cx| {
                         let _ = weak.update(cx, |_, cx| cx.emit(choice));
@@ -341,7 +357,13 @@ impl Shell {
                 self.header_menus
                     .iter()
                     .find(|(g, _)| *g == group)
-                    .map(|(_, menu)| menu.clone())
+                    .map(|(_, menu)| {
+                        let id = panel.id.clone();
+                        div()
+                            .flex_shrink_0()
+                            .debug_selector(move || format!("shell-panel-menu-{id}"))
+                            .child(menu.clone())
+                    })
             }))
             .child(
                 Button::new(
@@ -371,9 +393,19 @@ impl Shell {
                     let entries = &bar.read(cx).entries()[range];
                     if entries != header.read(cx).entries() {
                         let entries = entries.to_vec();
-                        header.update(cx, |menu, cx| menu.set_entries(entries, window, cx));
+                        header.update(cx, |menu, cx| {
+                            if menu.is_open() {
+                                menu.refresh_open_entries(entries, cx);
+                            } else {
+                                menu.set_entries(entries, window, cx);
+                            }
+                        });
                     }
                 }
+            })
+            .detach();
+            cx.subscribe_in(menu, window, |shell, _, _: &MenuOpened, window, cx| {
+                shell.sync_open_menu(window, cx);
             })
             .detach();
             // The title bar's initial entries may already be current.

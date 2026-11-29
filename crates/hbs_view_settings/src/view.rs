@@ -417,8 +417,19 @@ impl SettingsView {
                     }
                 }
                 SettingsControl::FontSize | SettingsControl::Path => {
+                    let field_tab = if item.control == SettingsControl::FontSize {
+                        tab + 1
+                    } else {
+                        tab
+                    };
                     let input = cx.new(|cx| {
-                        TextInput::new(appearance.clone(), InputTextStyle::Ui, tab, window, cx)
+                        TextInput::new(
+                            appearance.clone(),
+                            InputTextStyle::Ui,
+                            field_tab,
+                            window,
+                            cx,
+                        )
                     });
                     subscriptions.push(cx.subscribe_in(
                         &input,
@@ -439,7 +450,7 @@ impl SettingsView {
             controls.push(Control {
                 item,
                 widget,
-                step_down: steps.then(|| focus_handle(tab + 1, cx)),
+                step_down: steps.then(|| focus_handle(tab, cx)),
                 step_up: steps.then(|| focus_handle(tab + 2, cx)),
                 reset: focus_handle(tab + TAB_PER_ITEM - 1, cx),
                 placed: SharedString::default(),
@@ -594,13 +605,13 @@ impl SettingsView {
         };
         let off = file_off(&snapshot.file).is_some();
         if let Widget::Segments { choices, selected } = &mut control.widget {
-            let effective = match key {
-                SettingKey::ThemeMode => SettingValue::Mode(snapshot.theme_mode()),
-                SettingKey::ButtonDepth => SettingValue::Depth(snapshot.button_depth()),
-                _ => unreachable!("only theme and button depth have segments"),
-            };
             *selected = choices.iter().position(|(choice, _, _)| {
-                !matches!(value, SettingState::Unknown) && *choice == effective
+                !matches!(value, SettingState::Unknown)
+                    && match choice {
+                        SettingValue::Mode(mode) => *mode == snapshot.theme_mode(),
+                        SettingValue::Depth(depth) => *depth == snapshot.button_depth(),
+                        _ => false,
+                    }
             });
         }
         let Some(input) = control.input().cloned() else {

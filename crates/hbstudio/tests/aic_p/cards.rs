@@ -26,8 +26,7 @@ async fn the_persons_answers_and_revoke_reach_the_model(cx: &mut TestAppContext)
     let welcome = o.project.join("welcome.hbt");
     let written = fs::metadata(&welcome).unwrap().modified().unwrap();
     let refused = reference("refused.operate");
-    o.server
-        .write(format!("{}\n", tool_calls(&refused)[0]).as_bytes());
+    o.send(tool_calls(&refused)[0]);
     o.until(1, |s| matches!(s, CardState::AwaitingApproval))
         .await;
     o.answer(1, CardAnswer::Refuse);
@@ -120,7 +119,7 @@ async fn a_cancelled_turn_refuses_its_operations(cx: &mut TestAppContext) {
     let reference = reference("turn-cancel.operate");
     let agent = tool_calls(&reference);
     let answers = tool_results(&reference);
-    o.server.write(format!("{}\n", agent[0]).as_bytes());
+    o.send(agent[0]);
     o.until(1, |s| matches!(s, CardState::AwaitingApproval))
         .await;
     let turn = o.model.read_with(&o.h.cx, |m, _| m.active_turn().unwrap());
@@ -138,14 +137,14 @@ async fn a_cancelled_turn_refuses_its_operations(cx: &mut TestAppContext) {
         "{outcome:?}"
     );
     assert!(masked_eq(answers[0], &answered), "{answered}");
-    o.server.write(format!("{}\n", agent[1]).as_bytes());
+    o.send(agent[1]);
     let (_, answered) = o.ended(2).await;
     assert!(masked_eq(answers[1], &answered), "{answered}");
     o.model.update(&mut o.h.cx, |m, cx| {
         assert!(m.finish_turn(&turn, &hbs_assist::acp::StopReason::Cancelled, cx))
     });
     o.h.settle();
-    o.server.write(format!("{}\n", agent[2]).as_bytes());
+    o.send(agent[2]);
     let (_, answered) = o.ended(3).await;
     assert!(masked_eq(answers[2], &answered), "{answered}");
     let runs =
@@ -230,10 +229,10 @@ async fn closing_the_conversation_refuses_its_card_and_closes_the_channel(cx: &m
     o.h.settle();
     // The conversation without an agent program closes at once: its cards go with it, and the
     // card's answer is the server's line.
-    let answered = super::next_line(&mut o.server);
+    let answered = super::next_line(&mut o.server).await;
     assert!(masked_eq(answers[0], &answered), "{answered}");
     o.send(agent[1]);
-    let answered = super::next_line(&mut o.server);
+    let answered = super::next_line(&mut o.server).await;
     assert!(masked_eq(answers[1], &answered), "{answered}");
     let runs =
         o.h.read(|a, cx| a.models().runs().unwrap().read(cx).snapshot());

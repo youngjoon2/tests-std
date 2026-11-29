@@ -393,7 +393,7 @@ impl Shell {
                 .with_english(en)
                 .with_groups(registry.menu_groups)
         });
-        let center_strip = cx.new(|cx| TabBar::new(Vec::new(), appearance.clone(), 0, cx));
+        let center_strip = cx.new(|cx| TabBar::document_strip(appearance.clone(), 0, cx));
         let regions = std::array::from_fn(|i| FocusRegion::new(i as isize, cx));
         let status: Vec<_> = registry
             .status
@@ -434,7 +434,7 @@ impl Shell {
         let layout = Layout::calculate(
             viewport.width.into(),
             viewport.height.into(),
-            appearance.read(cx).snapshot().metrics.ui_font_size(),
+            appearance.read(cx).snapshot().metrics.rem_pixels(1.),
             &prepared.state,
         );
         let mut this = Self {
@@ -698,7 +698,7 @@ impl Shell {
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>, keep_split: Option<usize>) {
         let style = self.appearance.read(cx).snapshot();
         let metrics = style.metrics;
-        let rem = metrics.ui_font_size();
+        let rem = metrics.rem_pixels(1.);
         window.set_rem_size(px(rem));
         let size = window.viewport_size();
         let next = Layout::calculate(size.width.into(), size.height.into(), rem, &self.state);

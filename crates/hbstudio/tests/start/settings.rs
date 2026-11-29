@@ -48,8 +48,8 @@ fn button_depth_reaches_both_windows_and_invalid_raw_is_preserved(cx: &mut TestA
     let settings = h.read(|assembly, _| assembly.models().settings().clone());
     for (choice, drawn) in [
         (ButtonDepthSetting::Flat, ButtonDepth::Flat),
-        (ButtonDepthSetting::Bevel, ButtonDepth::Bevel),
         (ButtonDepthSetting::SoftShadow, ButtonDepth::SoftShadow),
+        (ButtonDepthSetting::Bevel, ButtonDepth::Bevel),
     ] {
         h.cx.update(|cx| {
             settings.update(cx, |service, cx| {
@@ -282,13 +282,13 @@ fn the_settings_font_sizes_reach_the_window_and_invalid_ones_draw_the_default(
     h.cx.update(|cx| {
         settings.update(cx, |settings, cx| {
             settings
-                .set(SettingKey::UiFontSize, SettingValue::Px(14), cx)
+                .set(SettingKey::UiFontSize, SettingValue::Px(17), cx)
                 .unwrap()
         })
     });
     h.settle();
     main.draw();
-    assert_eq!(title_height(&h), 2.25 * 14.);
+    assert_eq!(title_height(&h), 2.25 * 17.);
 
     // Not valid, then not set: the defaults of `quality-rules.md` 2.
     scratch.write(&scratch.settings_file(), b"ui_font_size = 99\n");
@@ -319,24 +319,24 @@ fn the_settings_theme_mode_reaches_both_windows_and_an_invalid_one_draws_the_def
     cx: &mut TestAppContext,
 ) {
     let scratch = ScratchApp::new("hbstudio-start-theme");
-    scratch.write(&scratch.settings_file(), b"theme_mode = \"dark\"\n");
+    scratch.write(&scratch.settings_file(), b"theme_mode = \"light\"\n");
     let mut h = launch(cx, &scratch);
     let mut main = h.main_window();
     main.draw();
     // Explicit system mode still follows the test platform's light window.
     let system = main.update(|window, _| Theme::resolve(ThemeMode::System, window.appearance()));
     assert_eq!(system, Theme::Light, "the test platform's window is light");
-    assert_eq!(themes(&h), (Some(Theme::Dark), None));
-    // The settings window opened while the mode is dark.
+    assert_eq!(themes(&h), (Some(Theme::Light), None));
+    // The settings window opened while the mode is light.
     main.key("ctrl-,");
     draw_both(&mut h);
-    assert_eq!(themes(&h), (Some(Theme::Dark), Some(Theme::Dark)));
-
-    // A change reaches both windows, each way.
-    set_mode(&mut h, ThemeModeSetting::Light);
     assert_eq!(themes(&h), (Some(Theme::Light), Some(Theme::Light)));
+
+    // Change to dark and back to a nondefault value before invalidating the setting.
     set_mode(&mut h, ThemeModeSetting::Dark);
     assert_eq!(themes(&h), (Some(Theme::Dark), Some(Theme::Dark)));
+    set_mode(&mut h, ThemeModeSetting::Light);
+    assert_eq!(themes(&h), (Some(Theme::Light), Some(Theme::Light)));
 
     // Not valid: the default of `quality-rules.md` 2.
     scratch.write(&scratch.settings_file(), b"theme_mode = \"EXAMPLE\"\n");

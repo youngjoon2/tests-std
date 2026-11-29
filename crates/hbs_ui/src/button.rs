@@ -62,6 +62,10 @@ impl Button {
         self.kind = kind;
         self
     }
+    /// Quiet text control in the status bar, styled independently of raised actions.
+    pub fn status_item(self) -> Self {
+        self.kind(crate::ButtonKind::Status)
+    }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -94,12 +98,20 @@ impl RenderOnce for Button {
         use crate::surface::Press;
         let kind = self.kind;
         let selected = self.selected;
+        let status = kind == crate::ButtonKind::Status;
         let ink = if inert {
             theme.color(Token::TextDisabled)
-        } else if kind == crate::ButtonKind::Primary {
+        } else if kind == crate::ButtonKind::Primary
+            && matches!(
+                style.depth,
+                crate::ButtonDepth::SoftShadow | crate::ButtonDepth::Gradient
+            )
+        {
             theme.control_colors().on_primary
         } else if selected {
             theme.color(Token::TextAccent)
+        } else if status {
+            theme.color(Token::TextMuted)
         } else {
             theme.color(Token::Text)
         };
@@ -117,6 +129,14 @@ impl RenderOnce for Button {
             .reason
             .as_ref()
             .map(|reason| format!("{}-unavailable:{reason}", self.id));
+        let ring_focus = self.focus.clone();
+        // A flat primary action already has the focus colour on its resting border.
+        let ring_outset =
+            if style.depth == crate::ButtonDepth::Flat && kind == crate::ButtonKind::Primary {
+                3.
+            } else {
+                1.
+            };
         let mut button = style
             .control(div(), kind, selected, inert, Press::Rest)
             .id(self.id)
@@ -126,13 +146,39 @@ impl RenderOnce for Button {
             .justify_center()
             .flex_shrink_0()
             .min_w_0()
-            .h(px(metrics.button_height()))
-            .px(px(metrics.padding()))
-            .gap(px(metrics.space()))
+            .h(px(if status {
+                metrics.rem_pixels(1.35)
+            } else {
+                metrics.button_height()
+            }))
+            .px(px(if status { 7. } else { metrics.padding() }))
+            .gap(px(if status { 5. } else { metrics.space() }))
             .font_family(FONT_FAMILY)
-            .text_size(px(metrics.ui_font_size()))
+            .text_size(px(if status {
+                metrics.secondary_size()
+            } else {
+                metrics.ui_font_size()
+            }))
             .text_color(ink)
-            .focus_visible(move |s| s.border_color(theme.color(Token::BorderFocused)))
+            .relative()
+            .child(
+                gpui::canvas(
+                    |_, _, _| {},
+                    move |bounds, _, window, _| {
+                        if ring_focus.is_focused(window) && window.last_input_was_keyboard() {
+                            window.paint_quad(gpui::outline(
+                                bounds.dilate(px(ring_outset)),
+                                theme.color(Token::BorderFocused),
+                                gpui::BorderStyle::Solid,
+                            ));
+                        }
+                    },
+                )
+                .absolute()
+                .left_0()
+                .top_0()
+                .size_full(),
+            )
             .tooltip(move |_, cx| {
                 cx.new(|cx| Tooltip::new(tip.clone(), appearance.clone(), cx))
                     .into()
@@ -177,27 +223,39 @@ impl RenderOnce for Button {
         if !inert {
             button = button
                 .cursor_pointer()
-                .hover(move |s| style.control(s, kind, selected, false, Press::Hover))
+                .hover(move |s| {
+                    let hover = style.control(s, kind, selected, false, Press::Hover);
+                    if status {
+                        hover.text_color(theme.color(Token::Text))
+                    } else {
+                        hover
+                    }
+                })
                 .active(move |s| style.control(s, kind, selected, false, Press::Down));
         }
         if let Some(icon) = self.icon {
+            let glyph = if status {
+                // Status icons follow their label's resting, hovered and disabled colour.
+                gpui::svg()
+                    .data(icon.bytes())
+                    .size(px(metrics.rem_pixels(0.85)))
+            } else {
+                let token = if inert {
+                    Token::IconDisabled
+                } else if selected {
+                    Token::IconAccent
+                } else {
+                    Token::Icon
+                };
+                icon.draw(theme, token, metrics)
+            };
             button = button.child(
                 div()
                     .id("button-icon")
                     .debug_selector(move || icon_selector.clone())
                     .flex()
                     .flex_shrink_0()
-                    .child(icon.draw(
-                        theme,
-                        if inert {
-                            Token::IconDisabled
-                        } else if self.selected {
-                            Token::IconAccent
-                        } else {
-                            Token::Icon
-                        },
-                        metrics,
-                    )),
+                    .child(glyph),
             );
         }
         if kind == crate::ButtonKind::Icon {

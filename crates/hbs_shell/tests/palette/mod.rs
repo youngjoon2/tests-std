@@ -9,7 +9,6 @@ use crate::support::{ShellHarness, ShellSlot, TestView, shell_command};
 use crate::tabs::{Doc, open, tab_id};
 use gpui::{
     Entity, EntityInputHandler, FocusHandle, Focusable, Modifiers, SharedString, TestAppContext,
-    point, px,
 };
 use hbs_shell::{
     Availability, COMMAND_TAB_CLOSE, COMMAND_TAB_NEXT, COMMAND_TAB_PREVIOUS, COMMAND_TAB_SAVE,
@@ -198,15 +197,8 @@ fn ctrl_shift_p_and_f1_open_and_close_the_palette_and_focus_goes_back(cx: &mut T
     // A press outside the palette's box closes it and reaches nothing beneath the layer:
     // here the panel's tab in the strip.
     show(&mut h);
-    let strip = h.bounds("tab-bar").unwrap();
-    let width = h.style().metrics.tab_width();
-    h.cx.simulate_click(
-        point(
-            strip.origin.x + px(width / 2.),
-            strip.origin.y + strip.size.height / 2.,
-        ),
-        Modifiers::none(),
-    );
+    let first_tab = h.center_tab(0).bounds.center();
+    h.cx.simulate_click(first_tab, Modifiers::none());
     h.draw();
     assert_eq!(overlay(&mut h), None);
     assert_eq!(active_tab(&mut h), Some(a.id.clone()));

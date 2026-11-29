@@ -307,7 +307,7 @@ fn tabs_registration_notifications_and_state_roundtrip(cx: &mut TestAppContext) 
 #[gpui::test]
 fn separators_drag_preferences_and_reopen_without_losing_them(cx: &mut TestAppContext) {
     let mut f = Fixture::new(cx, false, None);
-    let step = px(f.frame().metrics.unwrap().ui_font_size());
+    let step = px(f.frame().metrics.unwrap().rem_pixels(1.));
     for i in 0..4 {
         let before = f.state();
         let rect = f.frame().splitters[i].unwrap();
@@ -500,11 +500,18 @@ fn reserved_keys_menu_and_empty_state_are_real_events(cx: &mut TestAppContext) {
 fn restored_closed_center_starts_with_visible_focus(cx: &mut TestAppContext) {
     let mut saved = LayoutState::default();
     saved.regions[Region::Center.index()].open = false;
+    for region in Region::ALL {
+        let i = region.index();
+        // Use registered ids so restoring the full state needs no default-panel selection.
+        let panel = usize::from(region == Region::Bottom);
+        saved.regions[i].active_panel = Some(format!("p{i}-{panel}"));
+    }
+    saved.regions[Region::Left.index()].preferred = PreferredSize::WidthRem(21.);
     let mut f = Fixture::new(cx, true, Some(saved.clone()));
     f.cx.update(|w, cx| {
         assert!(f.view.read(cx).status_focus.focus_handle().is_focused(w));
     });
-    assert!(!f.state().regions[Region::Center.index()].open);
+    assert_eq!(f.state(), saved);
     f.key("tab");
     f.cx.update(|w, cx| assert!(f.view.read(cx).cells[0].focus.is_focused(w)));
 }

@@ -275,7 +275,13 @@ fn a_region_without_room_opens_hidden_and_focus_stays(cx: &mut TestAppContext) {
         Visibility::SpaceLimited
     );
     assert_eq!(h.frame().regions[BOTTOM], None);
+    assert!(h.bounds("text:공간 부족").is_some());
+    assert!(h.bounds("shell-dock-selected-problems").is_none());
     assert!(h.is_focused(&doc.focus));
+    h.resize(size(px(1280.), px(800.)));
+    h.draw();
+    assert!(h.bounds("shell-dock-selected-problems").is_some());
+    assert!(h.bounds("text:공간 부족").is_none());
 }
 
 /// Catches a refusal in another order, an id of a document tab taken for a panel, and a
