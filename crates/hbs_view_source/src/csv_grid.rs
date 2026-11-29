@@ -102,12 +102,16 @@ impl Grid {
                 }
             });
             let range = span.as_deref().unwrap_or(unknown);
+            let hbt = if source.is_some_and(|(first, last)| first.number != last.number) {
+                hbs_ui::ui_format!(lang, ".hbt lines {range}", ".hbt {range}줄")
+            } else {
+                hbs_ui::ui_format!(lang, ".hbt line {range}", ".hbt {range}줄")
+            };
             let mapping = hbs_ui::ui_format!(
                 lang,
-                "CSV row {} · .hbt {} · Slot {} / {}",
-                "CSV {}행 · .hbt {}줄 · 슬롯 {} / {}",
+                "CSV row {} · {hbt} · Slot {} / {}",
+                "CSV {}행 · {hbt} · 슬롯 {} / {}",
                 i + 2,
-                range,
                 cells[0],
                 cells[1]
             );
@@ -255,7 +259,10 @@ mod tests {
             row.source.as_str(),
             "    within 1 s\n      expect meter.value == 2"
         );
-        assert_eq!(row.mapping.as_str(), "CSV row 2 · .hbt 3–4 · Slot 3 / 7");
+        assert_eq!(
+            row.mapping.as_str(),
+            "CSV row 2 · .hbt lines 3–4 · Slot 3 / 7"
+        );
     }
 
     #[test]

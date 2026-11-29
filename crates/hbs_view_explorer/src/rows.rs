@@ -296,10 +296,7 @@ pub fn script_rows(
                     for (ordinal, (group, _)) in snapshot.groups(number).iter().enumerate() {
                         let mut notes = vec![entry.path.to_string_lossy().into()];
                         if snapshot.unsaved().binary_search(&number).is_ok() {
-                            notes.push(
-                                lang.label("Based on saved contents", EXPLORER_SAVED_BYTES)
-                                    .into(),
-                            );
+                            notes.push(saved_contents(lang).into());
                         }
                         rows.push(ExplorerRow {
                             entry: Some(number),
@@ -665,9 +662,7 @@ impl<'a> FileFacts<'a> {
             )),
         }
         if self.unsaved {
-            notes.push(SharedString::new_static(
-                lang.label("Based on saved contents", EXPLORER_SAVED_BYTES),
-            ));
+            notes.push(SharedString::new_static(saved_contents(lang)));
         }
         ExplorerRow {
             entry: Some(number),
@@ -680,6 +675,10 @@ impl<'a> FileFacts<'a> {
             icon: None,
         }
     }
+}
+
+fn saved_contents(lang: hbs_ui::UiLanguage) -> &'static str {
+    lang.label("Based on saved contents", EXPLORER_SAVED_BYTES)
 }
 
 /// The notes of a row joined by `EXPLORER_NOTE_SEPARATOR`; `None` without a note.
