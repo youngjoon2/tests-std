@@ -774,11 +774,21 @@ impl Render for BenchPanel {
                         .flex()
                         .items_center()
                         .gap(gap)
-                        .child(div().flex_1().min_w_0().child(button))
+                        .child(div().flex_1().min_w_0().child(button.icon(Icon::Shield)))
                         .child(
                             div()
                                 .text_size(gpui::px(style.metrics.secondary_size()))
                                 .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                                .id("bench-safe-shortcut")
+                                .when(self.enabled[i], |key| {
+                                    key.cursor_pointer().on_click(cx.listener(
+                                        move |panel, _, _, cx| {
+                                            if panel.enabled[i] {
+                                                cx.emit(BenchAction::MakeSafe)
+                                            }
+                                        },
+                                    ))
+                                })
                                 .child("Ctrl+Shift+F12"),
                         ),
                 );

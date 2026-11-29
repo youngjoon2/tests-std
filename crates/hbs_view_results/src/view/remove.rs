@@ -8,7 +8,7 @@
 //! view closes it, as the deletion of the one selected record does (FX-UI2e, FX-RES request 3):
 //! the marks' line and the confirmation say so.
 use super::*;
-use crate::{RecordAction, RemovalPrompt};
+use crate::RemovalPrompt;
 use gpui::SharedString;
 use hbs_ui::UiPhrase;
 
@@ -56,19 +56,16 @@ fn both(error: &hbs_runs::RunError) -> [String; 2] {
 
 impl EventEmitter<RemovalPrompt> for ResultsView {}
 impl ResultsView {
-    pub(super) fn remove_button(&self, cx: &mut Context<Self>) -> Option<hbs_ui::Button> {
+    /// Current More-menu label; the menu uses action_reason and perform for Remove.
+    pub fn removal_label(&self) -> SharedString {
         let lang = self.language;
-        if self.wanted.is_none() && self.marked.is_empty() {
-            return None;
-        }
-        let label: SharedString = if self.marked.is_empty() {
+        if self.marked.is_empty() {
             lang.label("Delete selected record", "선택한 기록 삭제")
                 .into()
         } else {
             let n = self.marked.len();
             hbs_ui::ui_format!(lang, "Delete {n} marked records", "고른 기록 {n}개 삭제").into()
-        };
-        Some(self.action_button(RecordAction::Remove, "remove-record", label, cx))
+        }
     }
     /// The line that counts the marked history records and their size (FX-RES), when rows are
     /// marked.

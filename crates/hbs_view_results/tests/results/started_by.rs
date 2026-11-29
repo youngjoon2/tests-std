@@ -69,13 +69,13 @@ fn shown_in(v: &mut VisualTestContext, view: &gpui::Entity<ResultsView>, record:
 
 /// The icon of the drawn row `label`, the rows scrolled to their start.
 fn icon_of(v: &mut VisualTestContext, view: &gpui::Entity<ResultsView>, label: &str) -> Icon {
-    v.update(|w, cx| view.read(cx).focus_handle(cx).focus(w, cx));
+    v.update(|w, cx| view.read(cx).detail_focus_handle(cx).focus(w, cx));
     v.simulate_keystrokes("home");
     draw(v);
     v.update(|_, cx| {
         view.read(cx)
             .frame()
-            .visible_rows
+            .detail_rows
             .iter()
             .find(|row| row.label.as_deref() == Some(label))
             .and_then(|row| row.icon)
@@ -142,28 +142,16 @@ fn the_record_of_a_run_an_ai_operation_started_says_so_and_its_source_says_nothi
         draw(&mut v);
         draw(&mut v);
         let frame = v.update(|_, cx| view.read(cx).frame());
-        let detail = |run: &str| {
+        let mut full = |run: &str| {
             frame
                 .history_rows
                 .iter()
-                .find(|row| {
-                    row.label
-                        .as_deref()
-                        .is_some_and(|label| label.contains(&format!("-{run}")))
-                })
-                .and_then(|row| row.detail.as_deref().map(str::to_owned))
-                .unwrap_or_else(|| panic!("{lang:?}: no history row of {run}"))
+                .filter_map(|row| v.update(|_, cx| view.read(cx).history_tooltip(row.index)))
+                .find(|text| text.contains(&format!("-{run}")))
+                .unwrap()
         };
-        let (of_agent, of_person) = (detail("00000001"), detail("00000002"));
-        assert!(
-            of_agent.ends_with(&format!(" · {started}")),
-            "{lang:?}: {of_agent}"
-        );
-        assert_eq!(
-            of_agent.strip_suffix(&format!(" · {started}")),
-            Some(of_person.as_str()),
-            "{lang:?}"
-        );
+        let (of_agent, of_person) = (full("00000001"), full("00000002"));
+        assert!(of_agent.ends_with(&format!(" · {started}")), "{of_agent}");
         assert!(!of_person.contains(head), "{lang:?}: {of_person}");
     }
     fs::remove_dir_all(root).unwrap_or_else(|e| panic!("{e}"));

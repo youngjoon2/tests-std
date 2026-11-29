@@ -478,13 +478,13 @@ fn the_panel_state_lines_have_the_icon_of_their_state(cx: &mut TestAppContext) {
         ),
         (
             observed(BenchPhase::SafeUnconfirmed),
-            vec!["status:circle-alert.svg:안전 미확인"],
+            vec!["status:circle-x.svg:안전 미확인"],
         ),
         (
             observed(BenchPhase::Disarmed),
             vec!["status:info.svg:무장 안 됨"],
         ),
-        (faulted, vec!["status:circle-alert.svg:무장 안 됨"]),
+        (faulted, vec!["status:circle-x.svg:무장 안 됨"]),
     ] {
         visual.update(|_, cx| panel.update(cx, |p, cx| p.refresh(&snap, cx)));
         visual.run_until_parked();
@@ -497,7 +497,7 @@ fn the_panel_state_lines_have_the_icon_of_their_state(cx: &mut TestAppContext) {
     // The fault line itself is an error, and the ledger without a store is a warning.
     let detail = visual.update(|_, cx| panel.read(cx).detail.clone().unwrap());
     let selector: &'static str =
-        Box::leak(format!("status:circle-alert.svg:{detail}").into_boxed_str());
+        Box::leak(format!("status:circle-x.svg:{detail}").into_boxed_str());
     assert!(visual.debug_bounds(selector).is_some(), "{detail}");
     assert!(
         visual

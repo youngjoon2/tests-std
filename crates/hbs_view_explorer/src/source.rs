@@ -21,6 +21,7 @@ use crate::rows::{ExplorerRow, ExplorerRowKind};
 #[derive(Clone, Debug)]
 pub struct ExplorerSource {
     inner: Arc<Inner>,
+    language: hbs_ui::UiLanguage,
 }
 
 #[derive(Debug)]
@@ -85,6 +86,7 @@ impl ExplorerSource {
             open.push(index);
         }
         ExplorerSource {
+            language: Default::default(),
             inner: Arc::new(Inner {
                 generation,
                 rows,
@@ -93,6 +95,11 @@ impl ExplorerSource {
                 parents,
             }),
         }
+    }
+
+    pub(crate) fn with_language(mut self, language: hbs_ui::UiLanguage) -> Self {
+        self.language = language;
+        self
     }
 
     /// The generation the rows were built from.
@@ -140,6 +147,41 @@ impl TreeSource for ExplorerSource {
         })
     }
 
+    fn row_style(&self, index: usize) -> hbs_ui::tree::TreeRowStyle {
+        use hbs_ui::tree::{TreeDetailStyle, TreeRowStyle};
+        let Some(row) = self.inner.rows.get(index) else {
+            return TreeRowStyle::default();
+        };
+        let section = matches!(row.kind, ExplorerRowKind::Section { .. });
+        let selected = row.icon == Some(hbs_ui::icons::Icon::Device)
+            && row.note.as_deref() == Some(self.language.label("Selected", "고름"));
+        TreeRowStyle {
+            section,
+            detail: if section {
+                TreeDetailStyle::Count
+            } else if selected {
+                TreeDetailStyle::Accent
+            } else {
+                TreeDetailStyle::Note
+            },
+        }
+    }
+    fn row_tooltip(&self, index: usize) -> Option<SharedString> {
+        match self.inner.rows.get(index)?.kind {
+            ExplorerRowKind::Section { section, .. } => Some(section.hint(self.language).into()),
+            _ => None,
+        }
+    }
+    fn row_icon_color(&self, index: usize) -> Option<hbs_ui::theme::Token> {
+        use hbs_ui::{icons::Icon, theme::Token};
+        match self.inner.rows.get(index)?.icon? {
+            Icon::Test => Some(Token::SyntaxString),
+            Icon::Group => Some(Token::SyntaxKeyword),
+            Icon::Device | Icon::Role => Some(Token::TextAccent),
+            Icon::Warning => Some(Token::Warning),
+            _ => None,
+        }
+    }
     fn position(&self, id: &str) -> Option<usize> {
         self.inner.positions.get(id).copied()
     }

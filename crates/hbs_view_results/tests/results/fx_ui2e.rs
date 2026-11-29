@@ -38,19 +38,50 @@ pub(super) fn all_rows(v: &mut VisualTestContext, view: &gpui::Entity<ResultsVie
         let message = v.update(|_, cx| view.read(cx).frame().message);
         panic!("no record shown: {message:?}");
     }
-    v.update(|w, cx| view.read(cx).focus_handle(cx).focus(w, cx));
+    let mut labels = panel_rows(v, view, true);
+    labels.extend(panel_rows(v, view, false));
+    labels
+}
+pub(super) fn panel_rows(
+    v: &mut VisualTestContext,
+    view: &gpui::Entity<ResultsView>,
+    details: bool,
+) -> Vec<String> {
+    v.update(|w, cx| {
+        let r = view.read(cx);
+        if details {
+            r.detail_focus_handle(cx)
+        } else {
+            r.focus_handle(cx)
+        }
+        .focus(w, cx)
+    });
     v.simulate_keystrokes("home");
     draw(v);
     let mut rows: Vec<(usize, String)> = Vec::new();
     let mut stalled = 0;
     for _ in 0..100 {
         let before = rows.len();
-        let drawn = v.update(|_, cx| view.read(cx).frame().visible_rows);
+        let drawn = v.update(|_, cx| {
+            let f = view.read(cx).frame();
+            if details {
+                f.detail_rows
+            } else {
+                f.visible_rows
+            }
+        });
         for row in drawn.iter() {
             if !rows.iter().any(|(index, _)| *index == row.index) {
                 rows.push((
                     row.index,
-                    row.label.as_deref().unwrap_or_default().to_owned(),
+                    if details {
+                        row.label.as_deref().unwrap_or_default().to_owned()
+                    } else {
+                        v.update(|_, cx| view.read(cx).record_tooltip(row.index))
+                            .or_else(|| row.label.clone())
+                            .unwrap_or_default()
+                            .to_string()
+                    },
                 ));
             }
         }

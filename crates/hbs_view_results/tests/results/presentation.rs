@@ -4,6 +4,18 @@ use hbs_runs::{RecordedDetails, RecordedVerdict, RunResults};
 use hbs_ui::tree::TreeSource;
 use std::{path::Path, sync::Arc};
 
+fn presented(tree: &super::Items) -> Vec<String> {
+    tree.header
+        .iter()
+        .map(|i| i.label.to_string())
+        .chain((0..tree.len()).map(|i| {
+            tree.row_tooltip(i)
+                .unwrap_or_else(|| tree.row(i).unwrap().label)
+                .to_string()
+        }))
+        .collect()
+}
+
 #[test]
 fn tree_rows_name_stimulus_verification_and_the_clock_of_each_recorded_interval() {
     let mut events = fixtures::events_suite().into_iter();
@@ -57,18 +69,14 @@ fn tree_rows_name_stimulus_verification_and_the_clock_of_each_recorded_interval(
         &record,
         1,
     );
-    let labels: Vec<_> = (0..tree.len())
-        .map(|i| tree.row(i).unwrap().label.to_string())
-        .collect();
+    let labels = presented(&tree);
     let english = read(
         hbs_ui::UiLanguage::English,
         Path::new("C:/example/run").into(),
         &record,
         1,
     );
-    let english: Vec<_> = (0..english.len())
-        .map(|i| english.row(i).unwrap().label.to_string())
-        .collect();
+    let english = presented(&english);
     assert!(
         english.iter().any(|l| l == "main · base · Declared"),
         "{english:?}"
@@ -153,9 +161,7 @@ fn bench_stage_keeps_each_recorded_role_and_channel_source_and_verification() {
             (event.number, event.source, event.channel.state)
         );
     }
-    let labels: Vec<_> = (0..tree.len())
-        .map(|n| tree.row(n).unwrap().label.to_string())
-        .collect();
+    let labels = presented(&tree);
     for exact in [
         "main · 벤치 드라이버 · example.driver",
         "main · base · 선언됨",
@@ -176,9 +182,7 @@ fn the_evidence_position_is_the_fixed_word_measurement() {
         (hbs_ui::UiLanguage::Korean, "측정 · ", " · 값 "),
     ] {
         let tree = read(lang, Path::new("C:/example/run").into(), &record, 1);
-        let labels: Vec<String> = (0..tree.len())
-            .map(|n| tree.row(n).unwrap().label.to_string())
-            .collect();
+        let labels = presented(&tree);
         let evidence: Vec<&String> = labels.iter().filter(|l| l.contains(value)).collect();
         assert!(!evidence.is_empty(), "{lang:?}: {labels:#?}");
         assert!(

@@ -275,7 +275,7 @@ pub fn script_rows(
                             None => total.into(),
                         });
                     }
-                    file.label = entry.path.to_string_lossy().into();
+                    file.label = entry.path.to_string_lossy().replace('\\', "/").into();
                     rows.push(file);
                     if show {
                         for (n, test) in (0u32..)
@@ -294,7 +294,8 @@ pub fn script_rows(
                         continue;
                     }
                     for (ordinal, (group, _)) in snapshot.groups(number).iter().enumerate() {
-                        let mut notes = vec![entry.path.to_string_lossy().into()];
+                        let mut notes =
+                            vec![entry.path.to_string_lossy().replace('\\', "/").into()];
                         if snapshot.unsaved().binary_search(&number).is_ok() {
                             notes.push(saved_contents(lang).into());
                         }
@@ -305,7 +306,7 @@ pub fn script_rows(
                             label: group.clone().into(),
                             note: joined(notes),
                             kind: ExplorerRowKind::Group { ordinal },
-                            icon: Some(Icon::File),
+                            icon: Some(Icon::Group),
                         });
                     }
                 }
@@ -319,7 +320,7 @@ pub fn script_rows(
                     let mut file =
                         FileFacts::of(lang, snapshot, number).row(number, entry, Some(open));
                     file.depth = 1;
-                    file.label = entry.path.to_string_lossy().into();
+                    file.icon = Some(Icon::Device);
                     if chosen.is_some_and(|path| {
                         path.strip_prefix(snapshot.root()).ok() == Some(entry.path.as_ref())
                     }) {
@@ -338,7 +339,7 @@ pub fn script_rows(
                     }
                     rows.push(file);
                     if open {
-                        let mut detail = |ordinal, label: SharedString, note| {
+                        let mut detail = |ordinal, label: SharedString, note, icon| {
                             rows.push(ExplorerRow {
                                 entry: Some(number),
                                 test: None,
@@ -346,13 +347,18 @@ pub fn script_rows(
                                 label,
                                 kind: ExplorerRowKind::ProfileDetail { ordinal },
                                 note,
-                                icon: Some(Icon::Info),
+                                icon: Some(icon),
                             })
                         };
                         match data {
                             Some(hbs_workspace::ProjectProfile::Ready { roles, simulation }) => {
                                 for (i, (name, kind)) in roles.iter().enumerate() {
-                                    detail(i, name.clone().into(), Some(kind.clone().into()));
+                                    detail(
+                                        i,
+                                        name.clone().into(),
+                                        Some(kind.clone().into()),
+                                        Icon::Role,
+                                    );
                                 }
                                 if let Some(model) = simulation {
                                     detail(
@@ -362,6 +368,7 @@ pub fn script_rows(
                                             lang.label("Simulation model", "시뮬레이션 모델")
                                                 .into(),
                                         ),
+                                        Icon::Device,
                                     );
                                 }
                             }
@@ -369,8 +376,14 @@ pub fn script_rows(
                                 0,
                                 lang.select(&words.english, &words.korean).clone().into(),
                                 None,
+                                Icon::Warning,
                             ),
-                            None => detail(0, lang.label("Unknown", "알 수 없음").into(), None),
+                            None => detail(
+                                0,
+                                lang.label("Unknown", "알 수 없음").into(),
+                                None,
+                                Icon::Warning,
+                            ),
                         }
                     }
                 }
@@ -384,7 +397,7 @@ pub fn script_rows(
                     } else {
                         folder_row(lang, number, entry, false)
                     };
-                    row.label = entry.path.to_string_lossy().into();
+                    row.label = entry.path.to_string_lossy().replace('\\', "/").into();
                     row.depth = 1;
                     rows.push(row);
                 }
@@ -672,7 +685,7 @@ impl<'a> FileFacts<'a> {
             label: SharedString::from(&test.title),
             kind: ExplorerRowKind::Test,
             note: joined(notes),
-            icon: None,
+            icon: Some(Icon::Test),
         }
     }
 }

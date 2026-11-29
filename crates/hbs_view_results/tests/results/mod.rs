@@ -100,17 +100,20 @@ fn recorded_evidence_channels_history_and_actual_stage_survive_presentation(
     ] {
         let row = &frame.history_rows[index];
         assert!(
-            row.label
-                .as_ref()
-                .is_some_and(|text| text.starts_with(prefix))
+            visual
+                .update(|_, cx| view.read(cx).history_tooltip(index))
+                .is_some_and(|s| s.starts_with(prefix))
         );
         assert_eq!(row.icon, Some(icon));
     }
     let history = frame.history_rows.first().expect("history row was painted");
+    assert_eq!(
+        history.label.as_deref(),
+        Some("00:00 UTC · 시뮬레이션 · board_a")
+    );
     assert!(
-        history
-            .label
-            .as_ref()
+        visual
+            .update(|_, cx| view.read(cx).history_tooltip(0))
             .unwrap()
             .starts_with("기록 · 20260101T000000Z UTC · 시뮬레이션 실행 · 시뮬레이션 · ")
     );
@@ -247,25 +250,15 @@ fn open_compare_follow_edit_delete_and_limit_keep_korean_crlf_identity(cx: &mut 
             .iter()
             .any(|r| r.detail.as_deref() == Some("한글.hbt · 줄 3 · 문서가 열려 있지 않음"))
     }));
-    let pass = fixtures::pass_results();
-    assert!(pass.result().files.iter().all(|file| file.setup.is_none()));
-    // The record line, the run's context (DUT, each test file, selection, flags, each pack;
-    // FR-UXB-9), then each role with its verification lines.
-    let header = pass.header();
-    let context = 3
-        + header
-            .inputs
+    let first = v.update(|_, cx| {
+        view.read(cx)
+            .frame()
+            .visible_rows
             .iter()
-            .filter(|i| i.kind == hbs_record::InputKind::Test)
-            .count()
-        + header.packs.len();
-    let first = 1
-        + context
-        + header
-            .roles
-            .iter()
-            .map(|r| 1 + r.verification.len())
-            .sum::<usize>();
+            .find(|r| r.detail.as_deref() == Some("한글.hbt · 줄 3 · 문서가 열려 있지 않음"))
+            .unwrap()
+            .index
+    });
     let enter = |v: &mut VisualTestContext| {
         v.update(|w, cx| view.read(cx).focus_handle(cx).focus(w, cx));
         v.simulate_keystrokes("home");

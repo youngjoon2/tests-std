@@ -94,7 +94,7 @@ pub(crate) struct Items {
     pub header: Arc<[Item]>,
     pub folded: std::collections::BTreeSet<usize>,
     // (first hidden position, end, visible offset, cumulative number hidden).
-    pub(super) hidden: Vec<(usize,usize,usize,usize)>,
+    pub(super) hidden: Vec<(usize, usize, usize, usize)>,
 }
 impl Items {
     /// The item with the tree row id `id`, and its number among [`Self::items`].
@@ -116,34 +116,40 @@ impl Items {
     }
     /// The item the tree's visible row `row` draws.
     fn visible(&self, row: usize) -> Option<usize> {
-        if row >= self.len() {return None;}
+        if row >= self.len() {
+            return None;
+        }
         let n = self.hidden.partition_point(|r| r.2 <= row);
-        let pos = row + n.checked_sub(1).map_or(0,|i|self.hidden[i].3);
-        Some(self.only.as_ref().map_or(pos,|list|list[pos]))
+        let pos = row + n.checked_sub(1).map_or(0, |i| self.hidden[i].3);
+        Some(self.only.as_ref().map_or(pos, |list| list[pos]))
     }
-    fn logical(&self, index:usize) -> usize {
-        self.only.as_ref().map_or(index,|list|list.partition_point(|i| *i < index))
+    fn logical(&self, index: usize) -> usize {
+        self.only
+            .as_ref()
+            .map_or(index, |list| list.partition_point(|i| *i < index))
     }
-    pub fn filter(&mut self, failures_only:bool) {
+    pub fn filter(&mut self, failures_only: bool) {
         self.only = failures_only.then(|| self.kept.clone());
         self.hidden.clear();
         let mut removed = 0;
         for &index in &self.folded {
-            let start=self.logical(index+1);
-            let end=self.logical(self.items[index].end);
-            if start >= end || self.hidden.last().is_some_and(|r| start < r.1) {continue}
-            let offset=start-removed;
-            removed+=end-start;
-            self.hidden.push((start,end,offset,removed));
+            let start = self.logical(index + 1);
+            let end = self.logical(self.items[index].end);
+            if start >= end || self.hidden.last().is_some_and(|r| start < r.1) {
+                continue;
+            }
+            let offset = start - removed;
+            removed += end - start;
+            self.hidden.push((start, end, offset, removed));
         }
-
     }
 }
 impl TreeSource for Items {
     fn len(&self) -> usize {
         self.only
             .as_ref()
-            .map_or(self.items.len(), |only| only.len()) - self.hidden.last().map_or(0,|r| r.3)
+            .map_or(self.items.len(), |only| only.len())
+            - self.hidden.last().map_or(0, |r| r.3)
     }
     fn row(&self, row: usize) -> Option<TreeRow> {
         let lang = self.language;
@@ -177,8 +183,20 @@ impl TreeSource for Items {
             label: item.label.clone(),
             detail,
             icon: Some(item.icon),
-            expanded: (item.end > i+1).then(|| !self.folded.contains(&i)),
+            expanded: (item.end > i + 1).then(|| !self.folded.contains(&i)),
         })
+    }
+    fn row_tooltip(&self, row: usize) -> Option<gpui::SharedString> {
+        self.items.get(self.visible(row)?)?.facts.clone()
+    }
+    fn row_icon_color(&self, row: usize) -> Option<hbs_ui::theme::Token> {
+        use hbs_ui::theme::Token;
+        match self.items.get(self.visible(row)?)?.icon {
+            Icon::Success => Some(Token::Success),
+            Icon::Error => Some(Token::Error),
+            Icon::Warning => Some(Token::Warning),
+            _ => None,
+        }
     }
     fn parent(&self, row: usize) -> Option<usize> {
         let parent = self.items.get(self.visible(row)?)?.parent?;
@@ -187,10 +205,17 @@ impl TreeSource for Items {
     /// The row of an id is a search of the shown items (they are in order): never a scan.
     fn position(&self, id: &str) -> Option<usize> {
         let index = self.item_index(id)?;
-        let pos = match &self.only { Some(only) => only.binary_search(&index).ok()?, None=>index };
-        let cut=self.hidden.partition_point(|r| r.0 <= pos);
-        let prev=cut.checked_sub(1).map(|i|self.hidden[i]);
-        if prev.is_some_and(|r|pos<r.1) {None} else {Some(pos-prev.map_or(0,|r|r.3))}
+        let pos = match &self.only {
+            Some(only) => only.binary_search(&index).ok()?,
+            None => index,
+        };
+        let cut = self.hidden.partition_point(|r| r.0 <= pos);
+        let prev = cut.checked_sub(1).map(|i| self.hidden[i]);
+        if prev.is_some_and(|r| pos < r.1) {
+            None
+        } else {
+            Some(pos - prev.map_or(0, |r| r.3))
+        }
     }
 }
 /// The test a recorded step stands in, by its 1-based number in its file; `None` in a file's
@@ -256,14 +281,32 @@ impl Builder<'_> {
         item.kept = failure;
         self.items.push(item);
         if let Some(e) = &evidence {
-            let parent=self.items.len()-1;
-            let value=e.judgement.value.as_ref().map(|v|words::value(lang,v)).or_else(||e.answer.map(|v|hbs_runs::person_answer_text_in(crate::model_language(lang),v).to_owned())).unwrap_or_else(||lang.label("Unknown","알 수 없음").to_owned());
-            let mut evidence = Item::new(hbs_ui::ui_format!(lang, "Evidence · {value}", "근거 · {value}"), Icon::Info);
-            evidence.parent=Some(parent);
-            evidence.facts=Some(words::evidence(lang,e).into());
-            evidence.detail=Some(match (e.judgement.clock,e.judgement.evidence) {
-                (Some(c),Some(t))=>format!("{} · {}",words::clock(lang,c),words::span_text(lang,t.earliest.map(|v|v.0),t.latest.0)).into(),
-                _=>lang.label("Unknown time","시각 알 수 없음").into()
+            let parent = self.items.len() - 1;
+            let value = e
+                .judgement
+                .value
+                .as_ref()
+                .map(|v| words::value(lang, v))
+                .or_else(|| {
+                    e.answer.map(|v| {
+                        hbs_runs::person_answer_text_in(crate::model_language(lang), v).to_owned()
+                    })
+                })
+                .unwrap_or_else(|| lang.label("Unknown", "알 수 없음").to_owned());
+            let mut evidence = Item::new(
+                hbs_ui::ui_format!(lang, "Evidence · {value}", "근거 · {value}"),
+                Icon::Info,
+            );
+            evidence.parent = Some(parent);
+            evidence.facts = Some(words::evidence(lang, e).into());
+            evidence.detail = Some(match (e.judgement.clock, e.judgement.evidence) {
+                (Some(c), Some(t)) => format!(
+                    "{} · {}",
+                    words::clock(lang, c),
+                    words::span_text(lang, t.earliest.map(|v| v.0), t.latest.0)
+                )
+                .into(),
+                _ => lang.label("Unknown time", "시각 알 수 없음").into(),
             });
             evidence.kept = failure;
             self.items.push(evidence);
@@ -674,7 +717,7 @@ pub(crate) fn read(
                         .push(Item::new(format!("{} · {word}", test.title), Icon::Warning));
                 }
             }
-            for item in &mut builder.items[parent+1..] {
+            for item in &mut builder.items[parent + 1..] {
                 item.parent.get_or_insert(parent);
             }
         }
@@ -851,12 +894,14 @@ pub(crate) fn read(
         notices: notices.into(),
     };
     for index in 0..builder.items.len() {
-        if let Some(parent)=builder.items[index].parent { builder.items[index].depth=builder.items[parent].depth+1; }
+        if let Some(parent) = builder.items[index].parent {
+            builder.items[index].depth = builder.items[parent].depth + 1;
+        }
     }
     for index in (0..builder.items.len()).rev() {
-        if let Some(parent)=builder.items[index].parent {
-            let end=builder.items[index].end.max(index+1);
-            builder.items[parent].end=builder.items[parent].end.max(end);
+        if let Some(parent) = builder.items[index].parent {
+            let end = builder.items[index].end.max(index + 1);
+            builder.items[parent].end = builder.items[parent].end.max(end);
             builder.items[parent].kept |= builder.items[index].kept;
         }
     }
@@ -878,7 +923,7 @@ pub(crate) fn read(
         generation,
         failures,
         kept,
-        header:header.into(),
+        header: header.into(),
         ..Items::default()
     }
 }

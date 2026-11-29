@@ -131,7 +131,7 @@ pub struct ExplorerView {
     folders: bool,
     sections: [bool; 3],
     mode_focus: [FocusHandle; 2],
-    help: Option<crate::rows::Section>,
+    docked_tools: bool,
     lang: hbs_ui::UiLanguage,
     services: ExplorerServices,
     appearance: Entity<UiAppearance>,
@@ -231,7 +231,7 @@ impl ExplorerView {
             context_subscription: None,
             folders: false,
             sections: [true; 3],
-            help: None,
+            docked_tools: false,
             mode_focus: [
                 cx.focus_handle().tab_stop(true),
                 cx.focus_handle().tab_stop(true),
@@ -346,7 +346,7 @@ impl ExplorerView {
                     .is_some_and(|(_, entry)| entry.as_ref() == path)
             })
             .cloned();
-        let Some(row) = row.filter(|_| self.tags.is_empty()) else {
+        let Some(row) = row.filter(|_| !self.folders || self.tags.is_empty()) else {
             return false;
         };
         self.set_expanded(&row, true, cx);
@@ -410,12 +410,13 @@ impl ExplorerView {
                     inputs.lang,
                     &inputs.snapshot,
                     &inputs.expanded,
-                    &inputs.tags,
+                    &TagFilter::default(),
                     inputs.sections,
                     inputs.chosen.as_deref(),
                 )
             };
-            let source = ExplorerSource::new(Some(inputs.snapshot.generation()), rows.into());
+            let source = ExplorerSource::new(Some(inputs.snapshot.generation()), rows.into())
+                .with_language(inputs.lang);
             Built { inputs, source }
         });
         cx.spawn(async move |view, cx| {
@@ -484,7 +485,7 @@ impl ExplorerView {
             }
             return;
         }
-        if !self.tags.is_empty() {
+        if self.folders && !self.tags.is_empty() {
             return;
         }
         if !matches!(
@@ -660,6 +661,56 @@ impl Focusable for ExplorerView {
     }
 }
 
+struct ExplorerTools {
+    view: Entity<ExplorerView>,
+    _changed: gpui::Subscription,
+}
+impl Render for ExplorerTools {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.view.update(cx, |v, cx| v.mode_tools(cx))
+    }
+}
+impl ExplorerView {
+    /// Mount the Tests/Folders selector in the shell's panel header.
+    pub fn header_tools(&mut self, cx: &mut Context<Self>) -> gpui::AnyView {
+        self.docked_tools = true;
+        let view = cx.entity();
+        cx.notify();
+        cx.new(|cx| ExplorerTools {
+            _changed: cx.observe(&view, |_, _, cx| cx.notify()),
+            view,
+        })
+        .into()
+    }
+    fn mode_tools(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let style = self.appearance.read(cx).snapshot();
+        style
+            .segment_group()
+            .children(
+                [
+                    (false, self.lang.label("Tests", "테스트")),
+                    (true, self.lang.label("Folders", "폴더")),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(i, (folders, label))| {
+                    let view = cx.weak_entity();
+                    hbs_ui::Button::new(
+                        ("project-mode", i),
+                        label,
+                        &self.mode_focus[i],
+                        self.appearance.clone(),
+                    )
+                    .kind(hbs_ui::ButtonKind::Segment)
+                    .selected(self.folders == folders)
+                    .on_activate(move |_, cx| {
+                        let _ = view.update(cx, |v, cx| v.show_folders(folders, cx));
+                    })
+                }),
+            )
+            .into_any_element()
+    }
+}
 impl Render for ExplorerView {
     /// The filter field on top, the state line under it when there is one, and the tree in
     /// the rest of the height (49.7 item 3). Reads what the view holds; builds nothing.
@@ -678,32 +729,11 @@ impl Render for ExplorerView {
             .bg(theme.color(Token::PanelBackground))
             .text_color(theme.color(Token::Text))
             .font_family(FONT_FAMILY)
-            .text_size(px(metrics.ui_font_size()))
-            .child(
-                style.segment_group().children(
-                    [
-                        (false, self.lang.label("Tests", "테스트")),
-                        (true, self.lang.label("Folders", "폴더")),
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, (folders, label))| {
-                        let view = cx.weak_entity();
-                        hbs_ui::Button::new(
-                            ("project-mode", i),
-                            label,
-                            &self.mode_focus[i],
-                            self.appearance.clone(),
-                        )
-                        .kind(hbs_ui::ButtonKind::Segment)
-                        .selected(self.folders == folders)
-                        .on_activate(move |_, cx| {
-                            let _ = view.update(cx, |v, cx| v.show_folders(folders, cx));
-                        })
-                    }),
-                ),
-            )
-            .child(div().flex_shrink_0().child(self.filter_input.clone()))
+            .text_size(px(metrics.body_size()))
+            .when(!self.docked_tools, |d| d.child(self.mode_tools(cx)))
+            .when(self.folders, |d| {
+                d.child(div().flex_shrink_0().child(self.filter_input.clone()))
+            })
             .when_some(state_message(self.lang, &self.state), |panel, message| {
                 panel.child(
                     div()
@@ -713,37 +743,7 @@ impl Render for ExplorerView {
                 )
             })
             .when(self.tree_drawn, |panel| {
-                let look = self.appearance.clone();
-                panel.child(
-                    div()
-                        .id("explorer-section-help")
-                        .flex_1()
-                        .min_h_0()
-                        .on_mouse_move(cx.listener(|v, e: &gpui::MouseMoveEvent, _, cx| {
-                            let frame = v.tree.read(cx).frame();
-                            let help = frame
-                                .rows
-                                .iter()
-                                .find(|r| r.bounds.contains(&e.position))
-                                .and_then(|r| v.shown.source.rows().get(r.index))
-                                .and_then(|r| match r.kind {
-                                    ExplorerRowKind::Section { section, .. } => Some(section),
-                                    _ => None,
-                                });
-                            if v.help != help {
-                                v.help = help;
-                                cx.notify();
-                            }
-                        }))
-                        .when_some(self.help, |d, section| {
-                            let hint = section.hint(self.lang);
-                            d.tooltip(move |_, cx| {
-                                cx.new(|cx| hbs_ui::Tooltip::new(hint, look.clone(), cx))
-                                    .into()
-                            })
-                        })
-                        .child(self.tree.clone()),
-                )
+                panel.child(div().flex_1().min_h_0().child(self.tree.clone()))
             })
     }
 }

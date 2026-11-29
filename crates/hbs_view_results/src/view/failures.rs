@@ -49,6 +49,18 @@ impl ResultsView {
             .failure_target(forward)
             .map_err(|reason| ResultsViewError::Unavailable(reason.text(lang).into()))?;
         let id = self.rows_data.id_of(target);
+        if self.rows_data.position(&id).is_none() {
+            let mut items = (*self.rows_data).clone();
+            let mut at = items.items[target].parent;
+            while let Some(i) = at {
+                items.folded.remove(&i);
+                at = items.items[i].parent;
+            }
+            items.filter(self.failures_only);
+            self.rows_data = Rc::new(items);
+            self.rows
+                .update(cx, |tree, cx| tree.set_source(self.rows_data.clone(), cx));
+        }
         self.rows
             .update(cx, |tree, cx| tree.select(&id, cx))
             .map_err(|e| ResultsViewError::Unavailable(e.message_in(lang).into()))?;
@@ -63,12 +75,8 @@ impl ResultsView {
     /// that wraps, so that the rows keep their place.
     pub(super) fn action_row(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let lang = self.language;
-        let remove = self.remove_button(cx);
-        if remove.is_none() && self.record.is_none() {
-            return None;
-        }
-        let mut row = div().flex().flex_wrap().children(remove);
-        if self.record.is_some() {
+        let mut row = div().flex().items_center();
+        {
             row = row
                 .child(
                     self.action_button(
@@ -79,19 +87,25 @@ impl ResultsView {
                     )
                     .selected(self.failures_only),
                 )
-                .child(self.action_button(
-                    crate::RecordAction::PreviousFailure,
-                    "record-previous-failure",
-                    // Not the words of the reason `앞의 실패` / `Previous failure` (FX-UI3).
-                    lang.label("Previous failure row", "이전 실패"),
-                    cx,
-                ))
-                .child(self.action_button(
-                    crate::RecordAction::NextFailure,
-                    "record-next-failure",
-                    lang.label("Next failure row", "다음 실패"),
-                    cx,
-                ))
+                .child(
+                    self.action_button(
+                        crate::RecordAction::PreviousFailure,
+                        "record-previous-failure",
+                        // Not the words of the reason `앞의 실패` / `Previous failure` (FX-UI3).
+                        lang.label("Previous failure row", "이전 실패"),
+                        cx,
+                    )
+                    .icon_only(Icon::UpArrow),
+                )
+                .child(
+                    self.action_button(
+                        crate::RecordAction::NextFailure,
+                        "record-next-failure",
+                        lang.label("Next failure row", "다음 실패"),
+                        cx,
+                    )
+                    .icon_only(Icon::DownArrow),
+                )
                 .map(|row| {
                     if self
                         .action_reason(crate::RecordAction::ExportJunit)
@@ -107,7 +121,19 @@ impl ResultsView {
                         row.child(self.export_menu.clone())
                     }
                 })
-                .children(self.walk_buttons(cx));
+                .child(
+                    div()
+                        .border_l_1()
+                        .border_color(
+                            self.appearance
+                                .read(cx)
+                                .snapshot()
+                                .theme
+                                .color(hbs_ui::theme::Token::BorderVariant),
+                        )
+                        .flex()
+                        .children(self.walk_buttons(cx)),
+                );
         }
         Some(row.into_any_element())
     }

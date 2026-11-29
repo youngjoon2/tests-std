@@ -601,7 +601,7 @@ fn scripts_commands_and_profiles_come_from_the_index(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn tests_filter_keeps_unknown_files_and_reveals_matching_tests(cx: &mut TestAppContext) {
+fn tests_ignore_the_folder_filter_and_preserve_unknown_files(cx: &mut TestAppContext) {
     let scratch = Scratch::new("scripts-tag-filter");
     scratch.write(
         &["suite.hbt"],
@@ -612,6 +612,7 @@ fn tests_filter_keeps_unknown_files_and_reveals_matching_tests(cx: &mut TestAppC
     h.open_folder(scratch.root()).unwrap();
     ready(&mut h);
     h.update(|v, _, cx| v.show_folders(false, cx));
+    h.update(|v, _, cx| v.expand_entry(std::path::Path::new("suite.hbt"), cx));
     h.set_filter("smoke");
     h.draw();
     let frame = h.frame();
@@ -621,7 +622,7 @@ fn tests_filter_keeps_unknown_files_and_reveals_matching_tests(cx: &mut TestAppC
         .map(|r| r.label.as_str())
         .collect::<Vec<_>>();
     assert!(
-        labels.contains(&"Yes") && !labels.contains(&"No"),
+        labels.contains(&"Yes") && labels.contains(&"No"),
         "{labels:?}"
     );
     assert!(

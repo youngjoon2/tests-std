@@ -125,7 +125,9 @@ impl ResultsView {
                 .unwrap_or_else(|| lang.label("Unknown time", "시각 알 수 없음").into());
             let position = match &p.position {
                 RecordedPosition::End => lang.label("End of record", "기록 끝").into(),
-                RecordedPosition::Frames(frames) if frames.is_empty() => lang.label("No recorded frame", "기록된 프레임 없음").into(),
+                RecordedPosition::Frames(frames) if frames.is_empty() => {
+                    lang.label("No recorded frame", "기록된 프레임 없음").into()
+                }
                 RecordedPosition::Frames(frames) => frames
                     .iter()
                     .map(|f| {
@@ -305,19 +307,20 @@ impl ResultsView {
     /// buttons (FX-RES), so that the rows keep their place.
     pub(super) fn walk_buttons(&self, cx: &mut Context<Self>) -> Vec<hbs_ui::Button> {
         let lang = self.language;
-        if self.frame.position.is_none() {
-            return Vec::new();
-        }
-        let source = (
-            RecordAction::SourceLine,
-            "record-source",
-            lang.label("Source line", "원본 줄"),
-        );
-        // A button that cannot act now is drawn off with why; a press says it (FR-GAP-17).
         actions(lang)
             .into_iter()
-            .chain([source])
-            .map(|(action, id, label)| self.action_button(action, id, label, cx))
+            .zip([
+                Icon::GoToStart,
+                Icon::StepBack,
+                Icon::Run,
+                Icon::StepOver,
+                Icon::StepForward,
+                Icon::GoToEnd,
+                Icon::GoToEnd,
+            ])
+            .map(|((action, id, label), icon)| {
+                self.action_button(action, id, label, cx).icon_only(icon)
+            })
             .collect()
     }
     /// Where the record walk stands, under the buttons.

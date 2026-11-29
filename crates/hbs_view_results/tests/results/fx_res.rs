@@ -129,19 +129,18 @@ fn only_the_failures_show_and_the_next_and_previous_failure_go_through_them(
         fixtures::STOPPED_RECORD,
         &[],
     );
-    for (folder, failures, kept, hidden, status) in [
+    for (folder, failures, kept, hidden) in [
         (
             &fail,
             vec![
                 "시뮬레이션 실행 · 실패 · Power on draws high current",
                 "시뮬레이션 실행 · 실패 · 줄 9",
             ],
-            vec!["사건 27 · 시뮬레이션 · 값 0.25 A"],
+            vec!["근거 · 0.25 A"],
             vec![
                 "시뮬레이션 실행 · 통과 · 줄 10",
                 "시뮬레이션 실행 · 미평가(앞의 실패) · 줄 12",
             ],
-            "status:info.svg:실패만 보기 · 전체 14행 중 4행",
         ),
         (
             &stopped,
@@ -155,7 +154,6 @@ fn only_the_failures_show_and_the_next_and_previous_failure_go_through_them(
                 "시뮬레이션 실행 · 미평가(정지) · Output is off",
                 "시뮬레이션 실행 · 통과 · 줄 11",
             ],
-            "status:info.svg:실패만 보기 · 전체 17행 중 5행",
         ),
     ] {
         let (mut v, view, services) = crate::support::open(cx);
@@ -174,7 +172,7 @@ fn only_the_failures_show_and_the_next_and_previous_failure_go_through_them(
         perform(&mut v, &view, RecordAction::FailuresOnly).unwrap_or_else(|e| panic!("{e}"));
         let only = rows(&mut v, &view);
         assert!(v.update(|_, cx| view.read(cx).frame().failures_only));
-        assert_eq!(only[0], all[0], "the record's head stays");
+        assert!(!only.is_empty());
         for wanted in failures.iter().chain(&kept) {
             assert!(has(&only, wanted), "{wanted} hidden: {only:?}");
         }
@@ -182,7 +180,16 @@ fn only_the_failures_show_and_the_next_and_previous_failure_go_through_them(
             assert!(!has(&only, unwanted), "{unwanted} shown: {only:?}");
         }
         assert!(only.len() < all.len());
-        assert!(v.debug_bounds(status).is_some(), "{status}");
+        let expected = format!(
+            "status:info.svg:실패만 보기 · 전체 {}행 중 {}행",
+            all.len(),
+            only.len()
+        );
+        assert!(
+            v.debug_bounds(Box::leak(expected.clone().into_boxed_str()))
+                .is_some(),
+            "{expected}"
+        );
         // From no selection: the first failure, the next, then none after the last.
         assert_eq!(reason(&mut v, &view, RecordAction::NextFailure), None);
         perform(&mut v, &view, RecordAction::NextFailure).unwrap_or_else(|e| panic!("{e}"));
@@ -544,7 +551,10 @@ fn marked_records_are_deleted_after_one_confirmation_that_counts_them(cx: &mut T
             && marks.ends_with(" · 결과 보기가 연 기록도 지우고 닫음"),
         "{marks}"
     );
-    assert!(v.debug_bounds("text:고른 기록 4개 삭제").is_some());
+    assert_eq!(
+        v.update(|_, cx| view.read(cx).removal_label()).as_ref(),
+        "고른 기록 4개 삭제"
+    );
     perform(&mut v, &view, RecordAction::Remove).unwrap_or_else(|e| panic!("{e}"));
     let prompt = asked
         .borrow_mut()

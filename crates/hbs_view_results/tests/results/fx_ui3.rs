@@ -199,18 +199,9 @@ fn a_version_3_path_links_by_its_kind_and_a_version_2_path_by_the_rule_before(
 fn the_failure_buttons_are_not_the_words_of_a_reason(cx: &mut TestAppContext) {
     let root = hbs_testkit::scratch_dir("results-failure-buttons");
     let folder = record_folder(&root, "00000001", fixtures::MAKE_SAFE_RECORD);
-    for (lang, shown, hidden) in [
-        (
-            hbs_ui::UiLanguage::English,
-            ["text:Previous failure row", "text:Next failure row"],
-            ["text:Previous failure", "text:Next failure"],
-        ),
-        (
-            hbs_ui::UiLanguage::Korean,
-            ["text:이전 실패", "text:다음 실패"],
-            ["text:Previous failure row", "text:Next failure row"],
-        ),
-    ] {
+    for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        let shown = ["record-previous-failure-icon", "record-next-failure-icon"];
+        let hidden = ["record-previous-failure-label", "record-next-failure-label"];
         let (mut v, _view, services) = crate::support::open_in(cx, lang);
         open_record(&mut v, &services, &folder);
         for selector in shown {
