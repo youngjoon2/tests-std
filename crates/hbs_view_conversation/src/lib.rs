@@ -1388,10 +1388,19 @@ impl Render for ConversationPanel {
                     let weak = cx.weak_entity();
                     rest = rest.child(
                         div()
+                            .debug_selector(|| "conversation-change-summary".into())
+                            .w_full()
+                            .min_w_0()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .gap_1()
-                            .child(card_text(&self.painted, summary_text(language, summary)))
+                            .child(
+                                card_text(&self.painted, summary_text(language, summary))
+                                    .min_w_0()
+                                    .max_w_full()
+                                    .whitespace_normal(),
+                            )
                             .child(
                                 Button::new(
                                     "open-change-review",

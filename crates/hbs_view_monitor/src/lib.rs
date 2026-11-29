@@ -41,7 +41,8 @@ pub struct MonitorHead {
     pub severity: Severity,
 }
 
-const MONITOR_WIDTHS: [f32; 6] = [0.145, 0.10, 0.11, 0.13, 0.235, 0.21];
+// Relative shares of the six text columns; the numeric strip fills the remaining width.
+const MONITOR_WIDTHS: [f32; 6] = [0.17, 0.10, 0.12, 0.12, 0.22, 0.11];
 
 pub struct MonitorPanel {
     list: Entity<VirtualList>,
@@ -494,6 +495,7 @@ impl Render for MonitorPanel {
             .child(
                 div()
                     .id("monitor-table")
+                    .debug_selector(|| "monitor-viewport".into())
                     .flex_1()
                     .min_h_0()
                     .w_full()
@@ -503,7 +505,7 @@ impl Render for MonitorPanel {
                             .flex()
                             .flex_col()
                             .h_full()
-                            .min_w(gpui::px(style.metrics.rem_pixels(64.)))
+                            .min_w(gpui::px(style.metrics.rem_pixels(44.)))
                             .w_full()
                             .child(
                                 div()

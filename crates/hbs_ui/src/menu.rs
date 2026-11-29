@@ -119,6 +119,7 @@ pub struct Menu {
     english: Option<SharedString>,
     label: SharedString,
     trigger_icon: Option<Icon>,
+    fitted_trigger: bool,
     entries: Vec<MenuEntry>,
     groups: Vec<(crate::UiPhrase, usize)>,
     group: usize,
@@ -151,6 +152,11 @@ impl Menu {
         self.trigger_icon = Some(icon);
         self
     }
+    /// Fits the closed trigger to its icon and label while keeping the popup's full width.
+    pub fn with_fitted_trigger(mut self) -> Self {
+        self.fitted_trigger = true;
+        self
+    }
     pub fn with_english(mut self, english: &'static str) -> Self {
         self.english = Some(english.into());
         self
@@ -180,6 +186,7 @@ impl Menu {
             label: label.into(),
             english: None,
             trigger_icon: None,
+            fitted_trigger: false,
             entries,
             groups: Vec::new(),
             group: 0,
@@ -643,11 +650,13 @@ impl Render for Menu {
             .relative()
             .flex()
             .flex_col()
-            .w(px(if self.trigger_icon.is_some() {
-                metrics.button_height()
-            } else {
-                popup_width
-            }))
+            .when(self.trigger_icon.is_some(), |trigger| {
+                trigger.w(px(metrics.button_height()))
+            })
+            .when(
+                self.trigger_icon.is_none() && !self.fitted_trigger,
+                |trigger| trigger.w(px(popup_width)),
+            )
             .h(px(metrics.button_height()))
             .flex_shrink_0()
             .child(

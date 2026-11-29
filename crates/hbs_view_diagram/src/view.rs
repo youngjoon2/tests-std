@@ -215,15 +215,29 @@ pub fn create_diagram(
                         )
                         .when_some(row.detail, |d, text| {
                             d.child(
-                                hbs_ui::TruncatedLabel::new(
-                                    ("diagram-location", i),
-                                    text,
-                                    row_look.clone(),
-                                )
-                                .secondary(),
+                                div()
+                                    .w(gpui::px(style.metrics.rem_pixels(6.5)))
+                                    .max_w(gpui::relative(0.33))
+                                    .flex_shrink_0()
+                                    .child(
+                                        hbs_ui::TruncatedLabel::new(
+                                            ("diagram-location", i),
+                                            text,
+                                            row_look.clone(),
+                                        )
+                                        .secondary(),
+                                    ),
                             )
                         });
                     let marks = &data.marks[data.ranges[i].clone()];
+                    // Keep the name beside the measured mark. A full-width limit gets
+                    // a small text background so its dotted line cannot strike through the label.
+                    let mark_end = marks
+                        .iter()
+                        .filter_map(|m| m.shape.map(|shape| shape.end).or(m.timeout_end))
+                        .max()
+                        .unwrap_or(0);
+                    let label_start = f32::from(mark_end) / f32::from(hbs_ui::lane::TRACK);
                     let track = div()
                         .debug_selector(move || format!("diagram-track-cell-{i}"))
                         .border_l_1()
@@ -252,19 +266,29 @@ pub fn create_diagram(
                             d.child(
                                 div()
                                     .absolute()
-                                    .left(gpui::px(style.metrics.padding() * 2.))
+                                    .left(gpui::relative(label_start.min(0.63)))
+                                    .pl(gpui::px(style.metrics.padding() * 2.))
                                     .top_0()
                                     .bottom_0()
                                     .right_0()
                                     .flex()
                                     .items_center()
                                     .child(
-                                        hbs_ui::TruncatedLabel::new(
-                                            ("diagram-short", i),
-                                            data.captions[i].clone(),
-                                            row_look.clone(),
-                                        )
-                                        .secondary(),
+                                        div()
+                                            .min_w_0()
+                                            .when(label_start > 0.63, |label| {
+                                                label.bg(style
+                                                    .theme
+                                                    .color(hbs_ui::theme::Token::PanelBackground))
+                                            })
+                                            .child(
+                                                hbs_ui::TruncatedLabel::new(
+                                                    ("diagram-short", i),
+                                                    data.captions[i].clone(),
+                                                    row_look.clone(),
+                                                )
+                                                .secondary(),
+                                            ),
                                     ),
                             )
                         });
@@ -873,10 +897,23 @@ impl Render for DiagramView {
                     .read(cx)
                     .selected()
                     .filter(|i| *i < data.chain.len());
-                let view=cx.weak_entity();
-                let fold=self.closed.is_empty();
-                el.child(div().flex().items_center().justify_between().child(hbs_ui::painted_text(lang.label("Plan","계획")))
-                    .child(hbs_ui::Button::new("diagram-fold-all",if fold {lang.label("Collapse all","모두 접기")}else{lang.label("Expand all","모두 펼치기")},&self.fold_focus,self.appearance.clone()).on_activate(move |_,cx|{let _=view.update(cx,|v,cx|v.fold_all(fold,cx));})))
+                let view = cx.weak_entity();
+                let fold = self.closed.is_empty();
+                let fold_label = if fold {
+                    lang.label("Collapse all", "모두 접기")
+                } else {
+                    lang.label("Expand all", "모두 펼치기")
+                };
+                el.child(
+                    div().flex().items_center().min_w_0()
+                        .gap(gpui::px(style.metrics.padding()))
+                        .child(hbs_ui::painted_text(lang.label("Plan", "계획")))
+                        .child(div().flex_1().min_w_0().children(self.frame.axis_caption.clone().map(|caption| {
+                            hbs_ui::TruncatedLabel::new("diagram-axis-caption", caption, self.appearance.clone()).secondary()
+                        })))
+                        .child(hbs_ui::Button::new("diagram-fold-all", fold_label, &self.fold_focus, self.appearance.clone())
+                            .on_activate(move |_, cx| { let _ = view.update(cx, |v, cx| v.fold_all(fold, cx)); }))
+                )
                 .child(
                     div()
                         .flex()
@@ -885,14 +922,15 @@ impl Render for DiagramView {
                         .child(
                             div()
                                 .w(gpui::relative(0.42))
-                                .child(lang.label("Chain", "사슬")),
+                                .child(hbs_ui::TruncatedLabel::new(
+                                    "diagram-chain-heading", lang.label("Chain", "사슬"), self.appearance.clone()
+                                ).heading()),
                         )
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
                                 .debug_selector(|| "diagram-axis".into())
-                                .children(self.frame.axis_caption.clone().map(hbs_ui::painted_text))
                                 .children(
                                     self.frame
                                         .axis

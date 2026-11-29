@@ -21,6 +21,7 @@ pub struct Button {
     icon: Option<Icon>,
     kind: crate::ButtonKind,
     hide_label: bool,
+    compact_padding: bool,
     tooltip_label: Option<SharedString>,
     icon_color: Option<Token>,
     disabled: bool,
@@ -46,6 +47,7 @@ impl Button {
             icon: None,
             kind: crate::ButtonKind::Text,
             hide_label: false,
+            compact_padding: false,
             tooltip_label: None,
             icon_color: None,
             disabled: false,
@@ -96,6 +98,11 @@ impl Button {
     /// An unavailable action with a visible focus target and an explanatory tooltip.
     pub fn disabled_reason(self, reason: Option<SharedString>) -> Self {
         self.disabled(reason.is_some()).unavailable(reason)
+    }
+    /// Uses the small horizontal inset in a crowded group without reducing the control height.
+    pub fn compact_padding(mut self) -> Self {
+        self.compact_padding = true;
+        self
     }
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
@@ -182,7 +189,7 @@ impl RenderOnce for Button {
             }))
             .px(px(if self.hide_label {
                 0.
-            } else if status {
+            } else if status || self.compact_padding {
                 metrics.space()
             } else {
                 metrics.padding()

@@ -93,13 +93,29 @@ pub(crate) fn axis_caption(lang: hbs_ui::UiLanguage, axis: &hbs_ui::lane::Axis) 
     caption
 }
 
-pub(crate) fn grid_ticks(axis: &hbs_ui::lane::Axis) -> std::sync::Arc<[u16]> {
-    // At wide time spans, retain a bounded set of whole-second ticks.
-    let seconds = axis.span() / 1_000_000_000;
+fn whole_second_ticks(axis: &hbs_ui::lane::Axis) -> impl Iterator<Item = (u64, u16)> + '_ {
+    const SECOND: u64 = 1_000_000_000;
+    let seconds = axis.span() / SECOND;
     let stride = seconds.div_ceil(64).max(1);
-    (1..=seconds / stride)
-        .map(|i| axis.place(i * stride * 1_000_000_000))
-        .collect()
+    (1..=seconds / stride).map(move |i| {
+        let seconds = i * stride;
+        (seconds, axis.place(seconds * SECOND))
+    })
+}
+
+pub(crate) fn grid_ticks(axis: &hbs_ui::lane::Axis) -> std::sync::Arc<[u16]> {
+    whole_second_ticks(axis).map(|(_, place)| place).collect()
+}
+
+fn interior_labels(axis: &hbs_ui::lane::Axis) -> impl Iterator<Item = (u64, u16)> + '_ {
+    let mut previous = axis.origin();
+    whole_second_ticks(axis).filter(move |&(_, place)| {
+        if place.saturating_sub(previous) < TRACK / 8 || TRACK - place < TRACK / 8 {
+            return false;
+        }
+        previous = place;
+        true
+    })
 }
 
 pub(crate) fn grid(ticks: std::sync::Arc<[u16]>, style: UiStyle) -> impl gpui::IntoElement {
@@ -128,6 +144,22 @@ pub(crate) fn axis_ruler(axis: &hbs_ui::lane::Axis, style: UiStyle) -> AnyElemen
         crate::model_language(style.language),
     );
     let ticks = grid_ticks(axis);
+    // Label well-spaced whole seconds at the positions of the shared plan axis. Retain
+    // the exact final length (including subsecond lengths) at the right edge.
+    let mut labels = div()
+        .relative()
+        .w_full()
+        .h(px(style.metrics.row_height() * 0.7))
+        .text_size(px(style.metrics.secondary_size()))
+        .text_color(style.theme.color(Token::TextMuted));
+    for (seconds, place) in interior_labels(axis) {
+        labels = labels.child(
+            div()
+                .absolute()
+                .left(gpui::relative(f32::from(place) / f32::from(TRACK)))
+                .child(hbs_ui::painted_text(format!("{seconds} s"))),
+        );
+    }
     let ruler = canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
@@ -172,12 +204,19 @@ pub(crate) fn axis_ruler(axis: &hbs_ui::lane::Axis, style: UiStyle) -> AnyElemen
         .flex_col()
         .child(ruler)
         .child(
-            div()
-                .flex()
-                .pl(gpui::relative(f32::from(origin) / f32::from(TRACK)))
-                .justify_between()
-                .child(hbs_ui::painted_text("0 s"))
-                .child(hbs_ui::painted_text(length)),
+            labels
+                .child(
+                    div()
+                        .absolute()
+                        .left(gpui::relative(f32::from(origin) / f32::from(TRACK)))
+                        .child(hbs_ui::painted_text("0 s")),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .right_0()
+                        .child(hbs_ui::painted_text(length)),
+                ),
         )
         .into_any_element()
 }
@@ -381,8 +420,16 @@ fn glyph(
 
 #[cfg(test)]
 mod tests {
-    use super::axis_caption;
+    use super::{axis_caption, interior_labels};
     use hbs_ui::{UiLanguage, lane::Axis};
+
+    #[test]
+    fn five_second_plan_labels_every_interior_second_on_its_actual_axis() {
+        let axis = Axis::new([200_000_000, 5_000_000_000], true);
+        let expected: Vec<_> = (1..5).map(|s| (s, axis.place(s * 1_000_000_000))).collect();
+        assert_eq!(interior_labels(&axis).collect::<Vec<_>>(), expected);
+        assert_eq!(interior_labels(&Axis::new([200_000_000], false)).count(), 0);
+    }
 
     /// The axis words in both languages: a proportional axis without a lead, and a logarithmic
     /// one with the hatched lead of an action's own time. Catches a caption in one language,

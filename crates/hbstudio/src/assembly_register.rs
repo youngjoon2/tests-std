@@ -393,7 +393,6 @@ impl Render for HeaderLabel {
         gpui::div()
             .flex()
             .min_w_0()
-            .w_full()
             .when_some(self.value.clone(), |row, label| {
                 let shown = label.clone();
                 row.debug_selector(move || format!("studio-header-label-{shown}"))

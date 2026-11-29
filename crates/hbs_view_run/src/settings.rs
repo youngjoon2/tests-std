@@ -1557,24 +1557,30 @@ impl RunSettingsView {
         if let Row::Section(name) = row {
             let mut heading = style
                 .section(name)
-                .w_full()
-                .flex()
+                .size_full()
+                .flex_row()
                 .items_center()
+                .bg(style.theme.color(hbs_ui::theme::Token::TabBarBackground))
+                .pr(gpui::px(style.metrics.padding()))
                 .justify_between();
             if i == 2 {
                 let n = self.choices.chosen_files.len();
                 let total = self.choices.files.len();
+                let count = hbs_ui::ui_format!(
+                    lang,
+                    "{n} of {total} files chosen",
+                    "{total}개 파일 중 {n}개 선택"
+                );
                 heading = heading.child(
-                    hbs_ui::TruncatedLabel::new(
-                        "run-file-count",
-                        hbs_ui::ui_format!(
-                            lang,
-                            "{n} of {total} files chosen",
-                            "{total}개 파일 중 {n}개 선택"
-                        ),
-                        self.appearance.clone(),
-                    )
-                    .secondary(),
+                    div().max_w(gpui::relative(0.65)).child(
+                        hbs_ui::TruncatedLabel::new(
+                            "run-file-count",
+                            count,
+                            self.appearance.clone(),
+                        )
+                        .secondary()
+                        .color(hbs_ui::theme::Token::TextMuted),
+                    ),
                 );
             }
             return heading.into_any_element();

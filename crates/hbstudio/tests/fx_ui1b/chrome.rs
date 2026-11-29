@@ -269,3 +269,103 @@ fn the_windows_are_named(cx: &mut TestAppContext) {
         Some("설정 — hbstudio")
     );
 }
+
+#[gpui::test]
+fn the_editor_toolbar_reserves_space_for_scope_and_diagnostic_counts(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("toolbar-breadcrumb-and-counts");
+    let script = "uses supply main\n\ntest Firmware startup\n  step Inspect LEDs\n    main.boost voltage=12V limit=2A\n";
+    scratch.write(
+        &scratch.project_path("tests/toolbar.hbt"),
+        script.as_bytes(),
+    );
+    let mut h = start_scenario(cx, &scratch, None);
+    let at = script.find("main.boost").unwrap();
+    open(
+        &mut h,
+        &scratch,
+        "tests/toolbar.hbt",
+        NavTarget::Range {
+            range: hbs_text::ByteRange { start: at, end: at },
+            revision: None,
+        },
+    );
+    let mut window = h.main_window();
+    window
+        .cx
+        .simulate_resize(gpui::size(gpui::px(1400.), gpui::px(860.)));
+    window.draw();
+    let scope = window.cx.debug_bounds("source-toolbar-scope").unwrap();
+    assert!(
+        scope.size.width > gpui::px(65.),
+        "no space for the current step: {scope:?}"
+    );
+    let number = window.cx.debug_bounds("source-indicator-count-0").unwrap();
+    let strip = window.cx.debug_bounds("shell-editor-toolbar").unwrap();
+    assert!(
+        number.left() >= scope.right()
+            && number.size.width >= gpui::px(5.)
+            && strip.contains(&number.center())
+    );
+}
+
+#[gpui::test]
+fn project_and_conversation_headers_fit_the_default_docks(cx: &mut TestAppContext) {
+    use gpui::{TextRun, font, px, size};
+    let scratch = ScratchApp::new("uix-dock-headings");
+    scratch.write(&scratch.settings_file(), b"language = 'en'\n");
+    let project = scratch.root().join("bench-demo");
+    std::fs::create_dir_all(&project).unwrap();
+    let mut h = AppHarness::start(cx, scratch.inputs_with_packs()).unwrap();
+    h.settle();
+    h.update(|a, cx| a.open_folder(&project, cx)).unwrap();
+    h.settle();
+    let shell = crate::scenario::shell(&h);
+    let mut main = h.main_window();
+    main.cx.simulate_resize(size(px(1400.), px(860.)));
+    main.update(|w, cx| {
+        shell.update(cx, |s, cx| {
+            s.activate_panel("hbstudio.panel.conversation", false, w, cx)
+        })
+    })
+    .unwrap();
+    main.draw();
+    let subtitle = main
+        .cx
+        .debug_bounds("studio-header-label-bench-demo")
+        .unwrap();
+    let metrics = h.read(|_, cx| shell.read(cx).frame().metrics.unwrap());
+    let measured = main.update(|w, _| {
+        let name: gpui::SharedString = "bench-demo".into();
+        w.text_system()
+            .shape_line(
+                name.clone(),
+                px(metrics.body_size()),
+                &[TextRun {
+                    len: name.len(),
+                    font: font(hbs_ui::metrics::FONT_FAMILY),
+                    ..Default::default()
+                }],
+                None,
+            )
+            .width
+    });
+    assert!(
+        subtitle.size.width >= measured,
+        "project subtitle {subtitle:?} needs {measured:?}"
+    );
+    let head = main
+        .cx
+        .debug_bounds("shell-dock-header-hbstudio.panel.conversation")
+        .unwrap();
+    let add = main.cx.debug_bounds("new-conversation-icon").unwrap();
+    let more = main
+        .cx
+        .debug_bounds("shell-panel-menu-hbstudio.panel.conversation")
+        .unwrap();
+    assert!(
+        head.contains(&add.center()) && add.right() <= more.left() && more.right() <= head.right(),
+        "{head:?}: {add:?}, {more:?}"
+    );
+    drop(h);
+    scratch.finish();
+}

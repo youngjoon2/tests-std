@@ -213,12 +213,20 @@ impl SourceView {
         let style = self.appearance.read(cx).snapshot();
         let mut strip = div()
             .flex()
-            .items_center()
+            .w_full()
             .min_w_0()
-            .gap(px(style.metrics.space()))
-            .children(path);
+            .overflow_hidden()
+            .items_center()
+            .gap(px(style.metrics.space()));
+        let mut trail = div()
+            .flex()
+            .min_w_0()
+            .flex_1()
+            .overflow_hidden()
+            .items_center()
+            .gap(px(style.metrics.space()));
         let Some(language) = &self.language else {
-            return strip;
+            return strip.child(trail.children(path));
         };
         let title = language.analysis.as_ref().and_then(|a| {
             let doc = self.services.documents().read(cx).snapshot(self.document)?;
@@ -230,16 +238,34 @@ impl SourceView {
                 .outline
                 .partition_point(|e| e.range.start <= at)
                 .checked_sub(1)?;
-            let e = &a.outline[i];
-            e.title.clone()
+            let entry = &a.outline[i];
+            entry
+                .title
+                .clone()
+                .or_else(|| entry.kind.lifecycle_keyword().map(Into::into))
         });
-        strip = strip.when_some(title, |bar, title| {
-            bar.child("›").child(hbs_ui::TruncatedLabel::new(
-                "source-scope",
-                title.to_string(),
-                self.appearance.clone(),
-            ))
+        trail = trail.when_some(path, |trail, path| {
+            trail.child(
+                div()
+                    .min_w_0()
+                    .when(title.is_some(), |part| part.max_w(gpui::relative(0.55)))
+                    .child(path),
+            )
         });
+        strip = strip.child(trail.when_some(title, |bar, title| {
+            bar.child("›").child(
+                div()
+                    .flex()
+                    .min_w_0()
+                    .flex_1()
+                    .debug_selector(|| "source-toolbar-scope".into())
+                    .child(hbs_ui::TruncatedLabel::new(
+                        "source-scope",
+                        title.to_string(),
+                        self.appearance.clone(),
+                    )),
+            )
+        }));
         for (i, (item, &(icon, tone))) in language
             .strip
             .iter()
@@ -269,16 +295,25 @@ impl SourceView {
                     .items_center()
                     .gap(px(style.metrics.space()))
                     .child(icon.draw_status(style.theme, color, style.metrics))
-                    .when_some(short, |r, face| {
-                        r.child(
-                            hbs_ui::TruncatedLabel::new(
-                                ("source-indicator-text", i),
-                                face,
-                                self.appearance.clone(),
+                    .when_some(short, |indicator, text| {
+                        if matches!(item.kind, StripKind::Count(_)) {
+                            indicator.flex_shrink_0().child(
+                                hbs_ui::painted_text(text)
+                                    .debug_selector(move || format!("source-indicator-count-{i}"))
+                                    .text_size(px(style.metrics.secondary_size()))
+                                    .text_color(style.theme.color(Token::TextMuted)),
                             )
-                            .secondary()
-                            .with_tooltip(item.text.clone()),
-                        )
+                        } else {
+                            indicator.max_w(px(style.metrics.rem_pixels(11.))).child(
+                                hbs_ui::TruncatedLabel::new(
+                                    ("source-strip-item", i),
+                                    text,
+                                    self.appearance.clone(),
+                                )
+                                .secondary()
+                                .with_tooltip(item.text.clone()),
+                            )
+                        }
                     })
                     .tooltip(move |_, cx| {
                         cx.new(|cx| hbs_ui::Tooltip::new(full.clone(), look.clone(), cx))

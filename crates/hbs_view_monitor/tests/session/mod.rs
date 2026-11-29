@@ -569,6 +569,23 @@ fn measurement_headers_align_with_cells_and_details_show_full_evidence(cx: &mut 
                 }
                 right = header.right();
             }
+            // The gallery docks Project and Command on either side of the monitor.
+            // The complete trend must be visible at that center width before scrolling.
+            w.simulate_resize(gpui::size(gpui::px(800.), gpui::px(640.)));
+            w.update(|w, cx| w.draw(cx).clear(cx));
+            let visible = w.debug_bounds("monitor-viewport").unwrap();
+            let strip = w.debug_bounds("monitor-strip-0").unwrap();
+            let heading = w.debug_bounds(lang.label("text:Strip", "text:띠")).unwrap();
+            assert!(
+                strip.size.width >= gpui::px(65.) && strip.right() <= visible.right(),
+                "{visible:?}: {strip:?}"
+            );
+            assert!(
+                heading.right() <= visible.right()
+                    && (strip.left() - heading.left()).abs() <= gpui::px(2.),
+                "{heading:?}: {strip:?}"
+            );
+            w.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(800.)));
             w.update(|window, cx| panel.read(cx).focus_handle(cx).focus(window, cx));
             w.simulate_keystrokes("home");
             w.run_until_parked();

@@ -3189,6 +3189,8 @@ pub fn toggle_selector(on: bool, label: &str) -> String;   // "toggle:on:{label}
 
 ## 소유자 리뷰의 상태 표시와 동작 아이콘
 
+좁은 패널 머리의 고르기는 `Menu::with_fitted_trigger()`로 닫힌 단추의 폭을 표시 이름에 맞춘다. 열린 목록은 항목에 필요한 너비를 쓴다. Project의 Tests·Folders처럼 여러 단추가 부제 옆에 놓이면 `Button::compact_padding()`으로 양쪽 안 여백을 줄이고 조작 높이를 유지한다.
+
 패널 머리의 단추는 `Button::new(id, "Pause  F6", focus, appearance).icon_only(Icon::Pause)`로 만든다. 꺼진 이유는 `.disabled_reason(Some(reason))`으로 넘기면 실행을 막고 툴팁에 이름·키와 이유가 뜬다. 패널에는 그 이유가 생긴 상태를 남긴다. 진단 수처럼 화면 글을 줄일 때는 `.status_item().icon(icon).icon_color(token).tooltip_label(full_label)`를 쓴다. 상태 표시줄의 패널 전환은 `.icon_only(icon).status_item().selected(selected)`다.
 
 Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`이며 안전 동작은 `Shield`다. 기록·디버그 동작에는 `UpArrow`, `DownArrow`, `GoToStart`, `StepBack`, `Run`, `StepOver`, `StepForward`, `GoToEnd`, `Pause`, `Square`, `Rerun`을 쓸 수 있다. `StatusLabel`은 의미에 맞는 아이콘·낱말을 보조 크기로 그리며 긴 값은 주어진 너비 안에서 줄을 바꾼다.

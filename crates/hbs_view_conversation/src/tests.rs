@@ -549,7 +549,23 @@ fn the_change_summary_bar_counts_the_proposal_and_opens_its_review() {
         let turn = m.begin_prompt("review".into(), cx).unwrap();
         assert!(m.finish_reviewed_turn(&turn, &hbs_assist::acp::StopReason::EndTurn, review, cx));
     });
+    cx.simulate_resize(size(px(260.), px(720.)));
     assert!(drawn(&mut cx, bar));
+    let summary = cx.debug_bounds("conversation-change-summary").unwrap();
+    let text = cx
+        .debug_bounds(Box::leak(hbs_ui::text_selector(bar).into_boxed_str()))
+        .unwrap();
+    let action = cx.debug_bounds("open-change-review-label").unwrap();
+    assert!(
+        summary.size.width <= px(260.) && text.right() <= summary.right(),
+        "{summary:?}: {text:?}"
+    );
+    assert!(
+        action.left() >= summary.left()
+            && action.right() <= summary.right()
+            && action.top() >= text.bottom(),
+        "{summary:?}: {action:?} after {text:?}"
+    );
     let opened = Rc::new(RefCell::new(0));
     let seen = opened.clone();
     cx.update(|w, cx| {

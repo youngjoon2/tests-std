@@ -133,8 +133,10 @@ impl ConversationPanel {
             }
             return;
         }
-        let provider =
-            cx.new(|cx| Menu::new(title.clone(), providers, self.appearance.clone(), 0, cx));
+        let provider = cx.new(|cx| {
+            Menu::new(title.clone(), providers, self.appearance.clone(), 0, cx)
+                .with_fitted_trigger()
+        });
         let more = cx.new(|cx| {
             Menu::new("더 보기", options, self.appearance.clone(), 2, cx)
                 .with_english("More")

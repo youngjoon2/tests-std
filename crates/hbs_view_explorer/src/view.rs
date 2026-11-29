@@ -853,6 +853,7 @@ impl ExplorerView {
                         self.appearance.clone(),
                     )
                     .kind(hbs_ui::ButtonKind::Segment)
+                    .compact_padding()
                     .selected(self.folders == folders)
                     .on_activate(move |_, cx| {
                         let _ = view.update(cx, |v, cx| v.show_folders(folders, cx));

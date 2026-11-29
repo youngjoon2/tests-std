@@ -371,8 +371,8 @@ impl Shell {
             .flex_shrink_0()
             .min_w_0()
             .h(px(style.metrics.tab_height()))
-            .px(px(style.metrics.padding()))
-            .gap(px(style.metrics.space()))
+            .px(px(style.metrics.space()))
+            .gap(px(style.metrics.space() * 0.5))
             .border_b_1()
             .border_color(style.theme.color(Token::BorderVariant))
             .child(
