@@ -23,6 +23,8 @@ const INDEX_CHUNK: usize = 256;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Indexed {
     pub(crate) value: FileIndex,
+    groups: Arc<[Arc<str>]>,
+    pub(crate) profile: Option<Arc<ProjectProfile>>,
     pub(crate) lines: Arc<[Option<NonZeroU32>]>,
 }
 
@@ -31,6 +33,8 @@ impl Indexed {
     pub(crate) fn of(value: FileIndex) -> Indexed {
         Indexed {
             value,
+            groups: Arc::from([]),
+            profile: None,
             lines: Arc::from([]),
         }
     }
@@ -56,7 +60,7 @@ impl IndexTable {
         }
     }
 
-    fn slot(&self, entry: usize) -> Option<&Indexed> {
+    pub(crate) fn slot(&self, entry: usize) -> Option<&Indexed> {
         self.chunks
             .get(entry / INDEX_CHUNK)?
             .get(entry % INDEX_CHUNK)
@@ -64,6 +68,10 @@ impl IndexTable {
 
     pub(crate) fn get(&self, entry: usize) -> Option<&FileIndex> {
         self.slot(entry).map(|slot| &slot.value)
+    }
+
+    pub(crate) fn groups(&self, entry: usize) -> &[Arc<str>] {
+        self.slot(entry).map_or(&[], |slot| &slot.groups)
     }
 
     /// The lines of the tests of entry `entry`, in the order of its `FileIndex::Tests` value;
@@ -88,15 +96,58 @@ impl IndexTable {
     }
 }
 
+/// Saved declarations of a resolved project profile, or the analysis that refused it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProjectProfile {
+    Ready {
+        roles: Vec<(String, String)>,
+        simulation: Option<String>,
+    },
+    Unavailable(hbs_schema::language::LocalizedText),
+}
+pub(crate) fn index_profile(
+    path: &Path,
+    units: &hbs_schema::UnitTable,
+    reader: &mut crate::beside::Reader<'_>,
+) -> Indexed {
+    let profile = match crate::derived::load_profile(path, units, reader) {
+        Ok(loaded) => ProjectProfile::Ready {
+            roles: loaded
+                .profile
+                .roles
+                .iter()
+                .map(|r| (r.name.as_str().to_owned(), r.type_name.as_str().to_owned()))
+                .collect(),
+            simulation: loaded.profile.sim.map(|s| s.value),
+        },
+        Err(reason) => ProjectProfile::Unavailable(crate::analysis::listed_reason(&reason)),
+    };
+    Indexed {
+        profile: Some(Arc::new(profile)),
+        ..Indexed::of(FileIndex::NotATest)
+    }
+}
+
 /// What the test index knows of the test file at `path`: its saved bytes read under the rules
 /// of opening a document (size, UTF-8, line length; 27.16 item 4), or why they could not be.
 pub(crate) fn index_file(path: &Path) -> Indexed {
     match disk::read_document(path) {
         Ok(document) => {
-            let (tests, lines) = tests_of(&document);
+            let script = hbs_script::parse(&document);
+            let (tests, lines) = tests_of(&document, &script.nodes);
+            let groups = script
+                .nodes
+                .iter()
+                .filter_map(|node| match &node.kind {
+                    NodeKind::Group(name) => Some(Arc::from(name.value.as_str())),
+                    _ => None,
+                })
+                .collect();
             Indexed {
                 value: FileIndex::Tests(tests.into()),
                 lines: lines.into(),
+                groups,
+                profile: None,
             }
         }
         Err(error) => Indexed::of(FileIndex::Unreadable(error)),
@@ -107,10 +158,11 @@ pub(crate) fn index_file(path: &Path) -> Indexed {
 /// level, in line order. A `test` line the parser could not type is not one. With each, the
 /// 1-based number of its `test` line in `document` (`None` only for a line the document does not
 /// number, which the parse of that document never gives).
-pub(crate) fn tests_of(document: &TextDocument) -> (Vec<TestEntry>, Vec<Option<NonZeroU32>>) {
-    let script = hbs_script::parse(document);
-    script
-        .nodes
+pub(crate) fn tests_of(
+    document: &TextDocument,
+    nodes: &[Node],
+) -> (Vec<TestEntry>, Vec<Option<NonZeroU32>>) {
+    nodes
         .iter()
         .filter_map(|node| match &node.kind {
             NodeKind::Test(title) => Some((

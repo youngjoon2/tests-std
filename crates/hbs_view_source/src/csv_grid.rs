@@ -1,0 +1,239 @@
+//! Table data projected only from the converter's successful output or complete refusal list.
+use gpui::SharedString;
+use hbs_script::NodeKind;
+use hbs_text::TextDocument;
+use hbs_ui::{
+    UiLanguage,
+    table::{ColumnWidth, TableColumn, TableColumns, TableError},
+};
+use hbs_workspace::scenario_file::{Reason, Refusal};
+
+pub(super) struct Row {
+    pub cells: Vec<SharedString>,
+    pub raw: SharedString,
+    pub source: SharedString,
+    pub line: Option<usize>,
+    pub alternate: bool,
+}
+pub(super) struct Grid {
+    pub rows: Vec<Row>,
+    pub refused: bool,
+}
+impl Grid {
+    pub fn columns(&self, lang: UiLanguage) -> Result<TableColumns, TableError> {
+        use ColumnWidth::{Flex, Rem};
+        let fields: &[(&str, ColumnWidth)] = if self.refused {
+            &[
+                (lang.label("Line", "줄"), Rem(4.)),
+                (lang.label("Reason", "이유"), Flex),
+                (lang.label("Detail", "세부"), Flex),
+                (lang.label("Original", "원문"), Flex),
+            ]
+        } else {
+            &[
+                ("TC#", Rem(3.)),
+                ("Sequence", Rem(5.5)),
+                ("Command", Flex),
+                ("Params", Flex),
+                ("WindowTime", Rem(7.)),
+                ("Description", Flex),
+                (".hbt", Rem(4.)),
+            ]
+        };
+        TableColumns::new(
+            fields
+                .iter()
+                .map(|(name, width)| TableColumn {
+                    id: (*name).into(),
+                    title: (*name).into(),
+                    width: width.clone(),
+                })
+                .collect(),
+        )
+    }
+    pub fn converted(output: &str, doc: &TextDocument, lang: UiLanguage) -> Self {
+        let script = hbs_script::parse(doc);
+        let mut sources = Vec::new();
+        for test in &script.nodes {
+            let NodeKind::Test(tc) = &test.kind else {
+                continue;
+            };
+            for step in &test.children {
+                let NodeKind::Step(Some(seq)) = &step.kind else {
+                    continue;
+                };
+                for node in &step.children {
+                    let statement = if matches!(node.kind, NodeKind::Within(_)) {
+                        node.children.first()
+                    } else {
+                        Some(node)
+                    };
+                    sources.push((
+                        &tc.value,
+                        &seq.value,
+                        statement.and_then(|n| doc.line(n.line)),
+                    ));
+                }
+            }
+        }
+        let mut previous = None;
+        let mut alternate = false;
+        let mut rows = Vec::new();
+        for (i, raw) in output.lines().skip(1).enumerate() {
+            let mut cells = display_cells(raw);
+            let slot = (cells.first().cloned(), cells.get(1).cloned());
+            if previous.as_ref().is_some_and(|p| p != &slot) {
+                alternate = !alternate;
+            }
+            previous = Some(slot);
+            let line = sources.get(i).and_then(|(tc, seq, line)| {
+                (cells.first()?.as_str() == tc.as_str() && cells.get(1)?.as_str() == seq.as_str())
+                    .then_some(*line)
+                    .flatten()
+            });
+            let unknown = lang.label("Unknown", "알 수 없음");
+            cells.push(line.map_or_else(|| unknown.into(), |l| l.number.to_string().into()));
+            rows.push(Row {
+                cells,
+                raw: raw.into(),
+                source: line
+                    .and_then(|l| doc.text(l.content))
+                    .unwrap_or(unknown)
+                    .into(),
+                line: line.map(|l| l.number),
+                alternate,
+            });
+        }
+        Self {
+            rows,
+            refused: false,
+        }
+    }
+    pub fn refusals(errors: &[Refusal], lang: UiLanguage) -> Self {
+        let language = crate::model_language(lang);
+        let rows = errors
+            .iter()
+            .map(|error| {
+                let reason = match error.reason {
+                    Reason::Syntax => lang.label("Invalid syntax", "형식 오류"),
+                    Reason::Params => lang.label("Invalid parameters", "매개변수 오류"),
+                    Reason::Unresolved => {
+                        hbs_schema::language::StatusWord::Unresolved.text(language)
+                    }
+                    Reason::Conflict => lang.label("Conflicting mappings", "대응 충돌"),
+                    Reason::Structure => {
+                        lang.label("Unrepresentable structure", "표현할 수 없는 구조")
+                    }
+                    Reason::Timing => {
+                        lang.label("Different observation interval", "관측 시각 불일치")
+                    }
+                    Reason::Limit => lang.label("Document limit", "문서 한도"),
+                    Reason::Declaration => lang.label("Invalid pack declaration", "팩 선언 오류"),
+                };
+                let detail = error
+                    .translated
+                    .as_ref()
+                    .filter(|(l, _)| *l == language)
+                    .map_or(&error.detail, |(_, s)| s);
+                Row {
+                    cells: vec![
+                        error.line.to_string().into(),
+                        reason.into(),
+                        detail.clone().into(),
+                        error.original.clone().into(),
+                    ],
+                    raw: error.label(language).into(),
+                    source: error.original.clone().into(),
+                    line: Some(error.line),
+                    alternate: false,
+                }
+            })
+            .collect();
+        Self {
+            rows,
+            refused: true,
+        }
+    }
+}
+
+// Only canonical, single-record strings already emitted by the converter reach this function.
+fn display_cells(raw: &str) -> Vec<SharedString> {
+    let mut cells = Vec::with_capacity(7);
+    let mut field = String::new();
+    let mut quoted = false;
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' if quoted && chars.next_if_eq(&'"').is_some() => field.push('"'),
+            '"' => quoted = !quoted,
+            ',' if !quoted => cells.push(std::mem::take(&mut field).into()),
+            _ => field.push(ch),
+        }
+    }
+    cells.push(field.into());
+    cells
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decoded_fields_slot_bands_and_details_follow_the_source() {
+        let doc = TextDocument::parse(
+            b"test 1\n  step 1\n    wait 2 ms\n    wait 3 ms\n  step 5\n    wait 7 ms\n",
+        )
+        .unwrap();
+        let csv = "TC#,Sequence,Command,Params,WindowTime,Description\n1,1,Wait,waitTime=2,0,\"say \"\"ok\"\", now\"\n1,1,Wait,waitTime=3,0,\n1,5,Wait,waitTime=7,0,\n";
+        let grid = Grid::converted(csv, &doc, UiLanguage::English);
+        assert_eq!(grid.rows[0].cells[5].as_str(), "say \"ok\", now");
+        assert_eq!(
+            grid.rows
+                .iter()
+                .map(|r| (r.alternate, r.line))
+                .collect::<Vec<_>>(),
+            [(false, Some(3)), (false, Some(4)), (true, Some(6))]
+        );
+        assert_eq!(grid.rows[2].source.as_str(), "    wait 7 ms");
+        assert_eq!(grid.rows[1].raw.as_str(), "1,1,Wait,waitTime=3,0,");
+        assert_eq!(
+            grid.columns(UiLanguage::English)
+                .unwrap()
+                .as_slice()
+                .iter()
+                .map(|c| c.title.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "TC#",
+                "Sequence",
+                "Command",
+                "Params",
+                "WindowTime",
+                "Description",
+                ".hbt"
+            ]
+        );
+    }
+
+    #[test]
+    fn refusal_keeps_the_source_and_uses_the_translated_detail() {
+        let error = Refusal {
+            line: 7,
+            original: "  ask ready".into(),
+            reason: Reason::Structure,
+            detail: "operator input".into(),
+            translated: Some((hbs_schema::language::Language::Korean, "작업자 입력".into())),
+        };
+        let grid = Grid::refusals(&[error], UiLanguage::Korean);
+        assert!(grid.refused);
+        assert_eq!(
+            grid.rows[0]
+                .cells
+                .iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>(),
+            ["7", "표현할 수 없는 구조", "작업자 입력", "  ask ready"]
+        );
+        assert_eq!(grid.rows[0].line, Some(7));
+    }
+}

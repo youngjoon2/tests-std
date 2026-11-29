@@ -489,3 +489,50 @@ set={}
     );
     std::fs::remove_dir_all(product).unwrap_or_else(|error| panic!("{error:?}"));
 }
+
+#[gpui::test]
+fn pack_list_details_and_action_labels_fit_at_ui14(cx: &mut TestAppContext) {
+    for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        let (_, w) = cx.add_window_view(|w, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+            look.update(cx, |a, cx| {
+                let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+                a.set_fonts(font, font, cx);
+                a.set_language(lang, cx);
+            });
+            let mut panel = PacksPanel::new(look.clone(), 0, cx);
+            panel.controls = Some(Controls::new(&look, 2, w, cx));
+            panel
+        });
+        w.run_until_parked();
+        w.update(|w, cx| w.draw(cx).clear(cx));
+        let left = w.debug_bounds(lang.label("text:Packs", "text:팩")).unwrap();
+        let right = w
+            .debug_bounds(lang.label("text:Details", "text:상세"))
+            .unwrap();
+        assert!(left.right() <= right.left());
+        for (_, id, title) in operations(lang) {
+            let label = w
+                .debug_bounds(Box::leak(format!("{id}-label").into_boxed_str()))
+                .unwrap();
+            let width = w.update(|w, _| {
+                w.text_system()
+                    .shape_line(
+                        title.into(),
+                        gpui::px(14.),
+                        &[gpui::TextRun {
+                            len: title.len(),
+                            font: gpui::font(hbs_ui::metrics::FONT_FAMILY),
+                            ..Default::default()
+                        }],
+                        None,
+                    )
+                    .width
+            });
+            assert!(
+                label.size.width + gpui::px(1.) >= width && label.bottom() <= left.top(),
+                "{title}"
+            );
+        }
+    }
+}

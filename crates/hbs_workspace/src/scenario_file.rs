@@ -2,8 +2,7 @@
 //! operations on its background executor.
 use hbs_catalog::Registry;
 pub use hbs_catalog::RegistrySnapshot;
-use hbs_plan::scenario_csv::Refusal;
-pub use hbs_plan::scenario_csv::{Format, convert};
+pub use hbs_plan::scenario_csv::{Format, Reason, Refusal, convert};
 use hbs_text::TextDocument;
 use std::path::Path;
 

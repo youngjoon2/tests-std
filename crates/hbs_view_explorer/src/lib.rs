@@ -17,7 +17,9 @@ mod source;
 mod strings;
 mod view;
 
-pub use rows::{ExpandedSet, ExplorerRow, ExplorerRowKind, TagFilter, visible_rows};
+pub use rows::{
+    ExpandedSet, ExplorerRow, ExplorerRowKind, Section, TagFilter, script_rows, visible_rows,
+};
 pub use source::ExplorerSource;
 pub use strings::{
     EXPLORER_FILTER_PLACEHOLDER, EXPLORER_LINK, EXPLORER_NO_FOLDER, EXPLORER_NO_ROWS,

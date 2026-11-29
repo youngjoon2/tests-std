@@ -109,7 +109,11 @@ fn risk_needs_an_individual_confirmation_and_rejecting_a_row_removes_it_from_bul
     ] {
         cx.update(|w, cx| {
             let appearance = panel.read(cx).appearance.clone();
-            appearance.update(cx, |a, cx| a.set_language(lang, cx));
+            appearance.update(cx, |a, cx| {
+                let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+                a.set_fonts(font, font, cx);
+                a.set_language(lang, cx);
+            });
             panel.update(cx, |_, cx| cx.notify());
             w.refresh();
         });
@@ -124,6 +128,10 @@ fn risk_needs_an_individual_confirmation_and_rejecting_a_row_removes_it_from_bul
                     .any(|s| s.as_ref() == expected)
             );
         });
+        assert!(
+            cx.debug_bounds(lang.label("text:Details", "text:상세"))
+                .is_some()
+        );
     }
     cx.update(|w, cx| panel.read(cx).focus_handle(cx).focus(w, cx));
     press(&mut cx, "alt-y");

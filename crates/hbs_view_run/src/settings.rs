@@ -9,11 +9,7 @@ use gpui::{
 };
 use hbs_runs::{RunImage, RunScope};
 use hbs_schema::Name;
-use hbs_ui::{
-    Button, FocusRegion, UiAppearance, focus_handle,
-    icons::Icon,
-    tree::{Tree, TreeEvent, TreeRow, TreeSource},
-};
+use hbs_ui::{Button, FocusRegion, UiAppearance, focus_handle, icons::Icon, list::VirtualList};
 use hbs_workspace::{
     AnalysisEvent, ContextEvent, DocumentAnalysis, DocumentEvent, DocumentId, DocumentSnapshot,
     FileIndex, FileKind, NavigatorEvent, ProjectEvent, ProjectState, SelectionSnapshot, Tags,
@@ -28,6 +24,7 @@ type ImageNames = Result<Arc<[Name]>, Arc<str>>;
 /// so that their keys are those of before; the test files, the images and real speed stand
 /// between the scopes and the DUT profiles.
 enum Row<'a> {
+    Section(&'static str),
     Scope(&'a ScopeChoice),
     File(&'a Arc<Path>),
     /// An image the first chosen profile declares; `None` is the row that says why there is
@@ -70,32 +67,44 @@ impl Choices {
     }
     fn row_of(&self, i: usize) -> Option<Row<'_>> {
         let mut i = i;
-        if let Some(c) = self.scopes.get(i) {
-            return Some(Row::Scope(c));
-        }
-        i -= self.scopes.len();
-        if let Some(f) = self.files.get(i) {
-            return Some(Row::File(f));
-        }
-        i -= self.files.len();
-        let images = self.image_rows();
-        if i < images {
-            return Some(Row::Image(match &self.images {
-                Some(Ok(names)) => names.get(i),
-                _ => None,
-            }));
-        }
-        i -= images;
+        let tests = self.scopes.len() + self.files.len();
         if i == 0 {
-            return Some(Row::RealTime);
+            return Some(Row::Section(self.lang.label("Tests", "테스트")));
         }
         i -= 1;
-        if let Some(p) = self.profiles.get(i) {
-            return Some(Row::Profile(p));
+        if i < tests {
+            return if i < self.scopes.len() {
+                self.scopes.get(i).map(Row::Scope)
+            } else {
+                self.files.get(i - self.scopes.len()).map(Row::File)
+            };
         }
-        match i - self.profiles.len() {
-            0 => Some(Row::Target(Target::Simulation)),
-            1 => Some(Row::Target(Target::Bench)),
+        i -= tests;
+        if i == 0 {
+            return Some(Row::Section(
+                self.lang.label("Target and profiles", "실행 대상과 프로필"),
+            ));
+        }
+        i -= 1;
+        if i < 2 {
+            return Some(Row::Target([Target::Simulation, Target::Bench][i]));
+        }
+        i -= 2;
+        if let Some(profile) = self.profiles.get(i) {
+            return Some(Row::Profile(profile));
+        }
+        i -= self.profiles.len();
+        if i < self.image_rows() {
+            return Some(Row::Image(
+                self.images
+                    .as_ref()
+                    .and_then(|r| r.as_ref().ok())
+                    .and_then(|names| names.get(i)),
+            ));
+        }
+        match i - self.image_rows() {
+            0 => Some(Row::Section(self.lang.label("Options", "옵션"))),
+            1 => Some(Row::RealTime),
             2 => Some(Row::Debug),
             3 => Some(Row::PauseOnFailure),
             _ => None,
@@ -124,13 +133,14 @@ fn switch(lang: hbs_ui::UiLanguage, on: bool) -> Option<gpui::SharedString> {
         lang.label("Not selected", "선택 안 됨").into()
     })
 }
-impl TreeSource for Choices {
+impl Choices {
     fn len(&self) -> usize {
-        self.scopes.len() + self.files.len() + self.image_rows() + 1 + self.profiles.len() + 4
+        self.scopes.len() + self.files.len() + self.image_rows() + 4 + self.profiles.len() + 4
     }
-    fn row(&self, i: usize) -> Option<TreeRow> {
+    fn labels(&self, row: Row<'_>) -> (String, Option<gpui::SharedString>) {
         let lang = self.lang;
-        let (label, detail, icon) = match self.row_of(i)? {
+        match row {
+            Row::Section(name) => (name.to_owned(), None),
             Row::Scope(c) => {
                 let detail = match &c.availability {
                     ActionState::Unavailable(reason) => Some(
@@ -142,7 +152,7 @@ impl TreeSource for Choices {
                     }
                     _ => None,
                 };
-                (c.title.to_string(), detail, Icon::File)
+                (c.title.to_string(), detail)
             }
             Row::File(path) => (
                 hbs_ui::ui_format!(
@@ -152,7 +162,6 @@ impl TreeSource for Choices {
                     self.file_name(path)
                 ),
                 switch(lang, self.chosen_files.contains(path)),
-                Icon::File,
             ),
             Row::Image(Some(name)) => {
                 let chosen = self.overrides.iter().find(|o| o.name == *name);
@@ -164,7 +173,6 @@ impl TreeSource for Choices {
                             .label("The DUT profile's file", "DUT 프로필의 파일")
                             .into(),
                     }),
-                    Icon::File,
                 )
             }
             Row::Image(None) => (
@@ -182,7 +190,6 @@ impl TreeSource for Choices {
                         )
                         .into(),
                 }),
-                Icon::Info,
             ),
             Row::RealTime => (
                 lang.label("Real speed", "실제 속도").to_owned(),
@@ -197,19 +204,16 @@ impl TreeSource for Choices {
                 } else {
                     switch(lang, self.real_time)
                 },
-                Icon::Info,
             ),
             Row::Profile(p) => (
                 hbs_ui::ui_format!(lang, "DUT profile · {}", "DUT 프로필 · {}", p.display()),
                 self.chosen_profiles
                     .contains(p)
                     .then(|| lang.label("Selected", "선택됨").into()),
-                Icon::File,
             ),
             Row::Debug => (
                 lang.label("Debug run", "디버그 실행").to_owned(),
                 switch(lang, self.debug),
-                Icon::Info,
             ),
             Row::PauseOnFailure => (
                 lang.label(
@@ -218,7 +222,6 @@ impl TreeSource for Choices {
                 )
                 .to_owned(),
                 switch(lang, self.pause_on_failure),
-                Icon::Info,
             ),
             Row::Target(target) => {
                 let label = if target == Target::Bench {
@@ -236,27 +239,9 @@ impl TreeSource for Choices {
                 } else {
                     None
                 };
-                (label.to_owned(), detail, Icon::Info)
+                (label.to_owned(), detail)
             }
-        };
-        Some(TreeRow {
-            id: format!("{}:{i}", self.generation).into(),
-            label: label.into(),
-            icon: Some(icon),
-            detail,
-            depth: 0,
-            expanded: None,
-        })
-    }
-    fn parent(&self, _: usize) -> Option<usize> {
-        None
-    }
-    fn position(&self, id: &str) -> Option<usize> {
-        let (g, i) = id.split_once(':')?;
-        if g.parse().ok() != Some(self.generation) {
-            return None;
         }
-        i.parse::<usize>().ok().filter(|n| *n < self.len())
     }
 }
 fn option(title: impl Into<Arc<str>>, scope: RunScope) -> ScopeChoice {
@@ -692,7 +677,8 @@ fn scopes(
 pub struct RunSettingsView {
     services: RunServices,
     appearance: Entity<UiAppearance>,
-    tree: Entity<Tree>,
+    list: Entity<VirtualList>,
+    target_focus: [FocusHandle; 2],
     focus: [FocusHandle; 2],
     region: FocusRegion,
     launch: Entity<Launch>,
@@ -716,19 +702,33 @@ pub fn create_run_settings(
     let lang = a.read(cx).snapshot().language;
     let launch = s.launch(cx);
     cx.new(|cx| {
-        let tree =
-            cx.new(|cx| Tree::new(lang.label("Searching", "찾는 중"), a.clone(), tab_index, cx));
+        let weak = cx.weak_entity();
+        let list = cx.new(|cx| {
+            VirtualList::new(
+                0,
+                lang.label("Searching", "찾는 중"),
+                a.clone(),
+                tab_index,
+                move |i, style, _, cx| {
+                    let Some(view) = weak.upgrade() else {
+                        return div().into_any_element();
+                    };
+                    let panel: &RunSettingsView = view.read(cx);
+                    panel.choice_element(i, style, view.downgrade())
+                },
+                cx,
+            )
+        });
         let subs = vec![
             cx.observe(&a, |v: &mut RunSettingsView, look, cx| {
                 let lang = look.read(cx).snapshot().language;
                 if lang != v.frame.language {
-                    v.tree.update(cx, |tree, cx| {
+                    v.list.update(cx, |tree, cx| {
                         tree.set_empty_label(lang.label("Searching", "찾는 중"), cx)
                     });
                     v.refresh(cx);
                 }
             }),
-            cx.subscribe_in(&tree, window, RunSettingsView::tree_event),
             cx.subscribe(
                 &s.station,
                 |this: &mut RunSettingsView, _, event: &hbs_station::StationEvent, cx| {
@@ -808,7 +808,8 @@ pub fn create_run_settings(
         let mut view = RunSettingsView {
             document,
             services: s,
-            tree,
+            list,
+            target_focus: std::array::from_fn(|i| focus_handle(tab_index + 3 + i as isize, cx)),
             appearance: a,
             launch,
             region: FocusRegion::new(tab_index, cx),
@@ -1029,8 +1030,8 @@ impl RunSettingsView {
     }
     fn publish(&mut self, choices: Choices, cx: &mut Context<Self>) {
         self.choices = Rc::new(choices);
-        self.tree
-            .update(cx, |t, cx| t.set_source(self.choices.clone(), cx));
+        self.list
+            .update(cx, |list, cx| list.set_count(self.choices.len(), cx));
         cx.notify();
     }
     fn set_confirm(&mut self, cx: &Context<Self>) {
@@ -1507,7 +1508,7 @@ impl RunSettingsView {
         {
             return;
         }
-        let choices = self.tree.focus_handle(cx);
+        let choices = self.list.focus_handle(cx);
         let confirm = &self.focus[0];
         let close = &self.focus[1];
         let can_confirm = matches!(
@@ -1530,23 +1531,121 @@ impl RunSettingsView {
         window.focus(next, cx);
         cx.stop_propagation();
     }
-    fn tree_event(
-        &mut self,
-        _: &Entity<Tree>,
-        e: &TreeEvent,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn choice_element(
+        &self,
+        i: usize,
+        style: hbs_ui::UiStyle,
+        view: gpui::WeakEntity<Self>,
+    ) -> gpui::AnyElement {
+        let Some(row) = self.choices.row_of(i) else {
+            return div().into_any_element();
+        };
+        let lang = style.language;
+        if let Row::Section(name) = row {
+            return style.section(name).size_full().into_any_element();
+        }
+        if matches!(row, Row::Target(Target::Simulation)) {
+            return div()
+                .flex()
+                .items_center()
+                .gap(gpui::px(style.metrics.padding()))
+                .child(hbs_ui::painted_text(lang.label("Target", "대상")))
+                .child(
+                    style.segment_group().children(
+                        [Target::Simulation, Target::Bench]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(offset, target)| {
+                                let view = view.clone();
+                                let generation = self.choices.generation;
+                                let label = if target == Target::Bench {
+                                    lang.label("Bench", "벤치")
+                                } else {
+                                    lang.label("Simulation", "시뮬레이션")
+                                };
+                                let reason = (target == Target::Bench && !self.choices.connected)
+                                    .then(|| {
+                                        lang.label(
+                                            "Unavailable (no connected bench)",
+                                            BENCH_UNAVAILABLE,
+                                        )
+                                        .into()
+                                    });
+                                Button::new(
+                                    ("run-target", offset),
+                                    label,
+                                    &self.target_focus[offset],
+                                    self.appearance.clone(),
+                                )
+                                .kind(hbs_ui::ButtonKind::Segment)
+                                .selected(self.choices.selected_target == Some(target))
+                                .unavailable(reason)
+                                .on_activate(move |_, cx| {
+                                    let _ = view.update(cx, |v, cx| {
+                                        if v.choices.generation == generation {
+                                            v.activate_choice(i + offset, cx);
+                                        }
+                                    });
+                                })
+                            }),
+                    ),
+                )
+                .into_any_element();
+        }
+        let chosen = match row {
+            Row::File(path) => Some(self.choices.chosen_files.contains(path)),
+            Row::Profile(path) => Some(self.choices.chosen_profiles.contains(path)),
+            Row::Scope(c) if c.scope.is_some() => Some(c.scope == self.choices.selected),
+            Row::RealTime => Some(self.choices.real_time),
+            Row::Debug => Some(self.choices.debug),
+            Row::PauseOnFailure => Some(self.choices.pause_on_failure),
+            _ => None,
+        };
+        let (label, detail) = self.choices.labels(row);
+        let generation = self.choices.generation;
+        div()
+            .id(("run-setting", i))
+            .size_full()
+            .flex()
+            .items_center()
+            .gap(gpui::px(style.metrics.padding()))
+            .px(gpui::px(style.metrics.padding()))
+            .border_b_1()
+            .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+            .on_click(move |_, window, cx| {
+                let _ = view.update(cx, |v, cx| {
+                    if v.choices.generation == generation {
+                        v.list.update(cx, |list, cx| {
+                            let _ = list.select(i, cx);
+                            list.focus_handle(cx).focus(window, cx);
+                        });
+                        v.activate_choice(i, cx);
+                    }
+                });
+            })
+            .children(chosen.map(|on| div().flex_shrink_0().child(if on { "☑" } else { "☐" })))
+            .child(div().min_w_0().flex_1().child(hbs_ui::TruncatedLabel::new(
+                ("run-choice-title", i),
+                label,
+                self.appearance.clone(),
+            )))
+            .children(detail.map(|reason| {
+                div()
+                    .min_w_0()
+                    .max_w(gpui::relative(0.55))
+                    .child(hbs_ui::TruncatedLabel::new(
+                        ("run-choice-detail", i),
+                        reason,
+                        self.appearance.clone(),
+                    ))
+            }))
+            .into_any_element()
+    }
+    fn activate_choice(&mut self, i: usize, cx: &mut Context<Self>) {
         let lang = self.appearance.read(cx).snapshot().language;
-        let TreeEvent::Activated { id } = e else {
-            return;
-        };
-        let Some(i) = self.choices.position(id) else {
-            return;
-        };
         let choices = self.choices.clone();
         let result = match choices.row_of(i) {
-            None => return,
+            None | Some(Row::Section(_)) => return,
             Some(Row::Scope(c)) => match &c.scope {
                 Some(scope) => self.select_scope(scope.clone(), cx),
                 None => Err(error(crate::words(|lang| match &c.availability {
@@ -1625,7 +1724,7 @@ impl EventEmitter<RunSettingsEvent> for RunSettingsView {}
 impl EventEmitter<ImageFileWanted> for RunSettingsView {}
 impl Focusable for RunSettingsView {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.tree.focus_handle(cx)
+        self.list.focus_handle(cx)
     }
 }
 impl RunSettingsFrame {
@@ -1706,7 +1805,7 @@ impl RunSettingsFrame {
     }
 }
 impl Render for RunSettingsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let lang = self.appearance.read(cx).snapshot().language;
         let style = self.appearance.read(cx).snapshot();
         if let Some(surface) = crate::review::surface(
@@ -1726,6 +1825,7 @@ impl Render for RunSettingsView {
             &self.focus[0],
             self.appearance.clone(),
         )
+        .kind(hbs_ui::ButtonKind::Primary)
         .disabled(!matches!(
             self.frame.confirm,
             Some(ConfirmState::Run | ConfirmState::SaveAndRun)
@@ -1749,55 +1849,93 @@ impl Render for RunSettingsView {
         .on_activate(move |_, cx| {
             let _ = weak.update(cx, |_, cx| cx.emit(RunSettingsEvent::Close));
         });
-        let body =
-            div()
-                .on_key_down(cx.listener(Self::traverse_controls))
-                .size_full()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .child(crate::label(
-                    lang,
-                    self.frame.target,
-                    Icon::Info,
-                    &self.appearance,
-                ))
-                .child(crate::label(
-                    lang,
-                    self.frame.bench,
-                    Icon::Warning,
-                    &self.appearance,
-                ))
-                .child(
-                    self.frame
-                        .dut
-                        .as_ref()
-                        .map(|p| p.display().to_string())
-                        .unwrap_or_else(|| {
-                            lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
-                                .into()
-                        }),
-                )
-                .child(div().min_h_0().flex_1().child(self.tree.clone()))
-                .children(
-                    self.frame
-                        .message
-                        .clone()
-                        .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .child(confirm)
-                        .child(close)
-                        .children(self.frame.confirm_status().map(|status| {
+        let body = div()
+            .on_key_down(cx.listener(Self::traverse_controls))
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_size(gpui::px(style.metrics.title_size()))
+                    .child(lang.label("Run setup", "실행 설정")),
+            )
+            .child(crate::label(
+                lang,
+                self.frame.target,
+                Icon::Info,
+                &self.appearance,
+            ))
+            .child(crate::label(
+                lang,
+                self.frame.bench,
+                Icon::Warning,
+                &self.appearance,
+            ))
+            .child(
+                style.section_row(
+                    lang.label("DUT profile", "DUT 프로필"),
+                    hbs_ui::TruncatedLabel::new(
+                        "run-profile",
+                        self.frame
+                            .dut
+                            .as_ref()
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_else(|| {
+                                lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
+                                    .into()
+                            }),
+                        self.appearance.clone(),
+                    ),
+                ),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "run-settings-choices".into())
+                    .min_h_0()
+                    .flex_1()
+                    .on_key_down(cx.listener(|v, e: &gpui::KeyDownEvent, _, cx| {
+                        if e.keystroke.modifiers == gpui::Modifiers::default()
+                            && matches!(e.keystroke.key.as_str(), "enter" | "space")
+                            && let Some(i) = v.list.read(cx).selected()
+                        {
+                            v.activate_choice(i, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .child(self.list.clone()),
+            )
+            .children(
+                self.frame
+                    .message
+                    .clone()
+                    .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(gpui::px(style.metrics.space()))
+                    .child(close)
+                    .child(confirm)
+                    .children(
+                        self.frame.confirm_status().map(|status| {
                             crate::label(lang, status, Icon::Refresh, &self.appearance)
-                        }))
-                        .children(self.frame.save_list().map(hbs_ui::painted_text)),
-                );
+                        }),
+                    )
+                    .children(self.frame.save_list().map(hbs_ui::painted_text)),
+            );
         self.region
             .element("run-settings", style, body)
-            .size_full()
+            .w_full()
+            .h(window
+                .viewport_size()
+                .height
+                .min(gpui::px(style.metrics.rem_pixels(44.)))
+                * 0.85)
             .into_any_element()
     }
 }

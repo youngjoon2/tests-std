@@ -31,3 +31,7 @@
 
 - `pub fn pack_state_text_in(lang, PackState) -> &'static str`(행의 상태 낱말, 내부 이름 `state`)와 `pub fn registry_problem_text_in(lang, &RegistryProblem) -> String`(`레지스트리 · ` 뒤의 문제 글, 내부 이름 `problems::label`).
 - fixture: `fixtures::rows(&PacksPanel) -> Vec<SharedString>`(목록 행의 글, 차례대로). 시험은 조립의 `aic_f::views::the_packs_are_the_pack_managers`.
+
+## 내용 화면 배치 (UIX-B)
+
+왼쪽 팩 목록에서 항목을 고르면 오른쪽 Details가 그 팩을 표시한다. 두 구역은 각각 스크롤한다.

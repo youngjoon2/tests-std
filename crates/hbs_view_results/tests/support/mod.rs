@@ -22,7 +22,11 @@ pub fn open_in(
     // the window is tall enough for the rows the tests read under them.
     let window = cx.open_window(size(px(1000.), px(720.)), |window, cx| {
         let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
-        appearance.update(cx, |a, cx| a.set_language(language, cx));
+        appearance.update(cx, |a, cx| {
+            let font = hbs_ui::metrics::FontSize::new(14).unwrap_or_else(|e| panic!("{e:?}"));
+            a.set_fonts(font, font, cx);
+            a.set_language(language, cx);
+        });
         Host(create_results(services.clone(), appearance, 0, window, cx))
     });
     let root = window.root(cx).unwrap_or_else(|e| panic!("{e}"));

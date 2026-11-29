@@ -105,3 +105,7 @@ pub const SIMULATION_SESSION: UiPhrase;                                         
 
 - 벤치 연결의 읽기마다 그 수준의 증거를 찾는 일(역할 → 배선된 장비 → 그 읽기 능력의 `verification` 증거)은 레지스트리의 몫(관찰의 `role_type` 증거 → `Registry::lookup` → 타입의 읽기와 그 그룹)까지 `hbs_station::monitor::bench_readings` 하나가 한다(`hbs_station.md`의 「FU-RUN2 · 능력의 증거를 찾는 곳과 수준의 낱말」). 실행 패널의 역할 읽기와 같은 찾기이고, 벤치 패널의 벤치 드라이버 수준도 같은 장비의 찾기(`capability_verification`)를 쓴다. 모니터가 그 답에서 더 읽는 것은 읽기가 레벨인지(띠)뿐이다. 한 역할을 두 번 타입한 관찰에서는 앞과 같이 뒤의 타입이다.
 - 시험: `tests/levels/verification.rs`의 `each_reading_uses_its_bound_device_and_its_own_capability`가 행의 레벨 여부와 증거가 station의 찾기(`bench_readings`)가 주는 그대로인지도 본다.
+
+## 내용 화면 배치 (UIX-B)
+
+관측 목록은 읽기, 값·출처·원천, 시계·구간, 나이, 띠로 정렬한다. 값을 고르면 Details에 검증 수준과 보관 제한을 포함한 전체 관측 설명을 표시한다. 수동 요청은 목록 아래에 있다.

@@ -781,3 +781,7 @@ ux 5.1의 "원문의 줄 메뉴"는 문맥 메뉴다. 위젯이 오른쪽 단추
   - **gutter와 중단점 목록의 한 답**(꾸러미 FX-BRK). gutter의 표식과 메모는 `Documents::shown_breakpoints`가 잡은 일의 답(`hbs_workspace::BreakpointRow::shown`)에서 짓는다. 실행·디버그 패널의 중단점 목록이 같은 답을 그리므로 두 곳은 같은 상태다(`hbs_view_run.md`의 FX-BRK 절). 표식과 메모는 전과 같다. 시험은 `hbstudio`의 `fx_brk`다.
   - **계획 재생의 자리**(꾸러미 FX-REPLAY, 판정 96 물결 3; FR-GAP-4, FR-UXB-2, FR-ALL-09). `set_plan_position(line: Option<LineId>, words: Option<LocalizedText>, cx)`는 조립이 주는 계획 재생의 이 문서 안 자리다. `line`이 있으면 gutter는 실행 중 위치와 같은 표식(`GutterMark::Position`)을 그 줄에 그린다: 실행 중 위치(`Documents::live_step`)가 없을 때의 표식이다(실행이 시작되면 재생은 끝난다). 띠의 중단점 메모 뒤에 `words`를 상태 라벨로 보인다: `계획 · 줄 n`(Info). 낡은 재생은 `line` 없이 `계획 · 낡음`(Refresh, Hint 색조)만 받는다: 낡은 자리를 지금 자리처럼 그리지 않는다. 둘 다 없으면 이 문서에 재생의 자리가 없다. 글은 `refresh_debug_gutter`에서 창의 언어로 짓고 그리기에서 짓지 않는다. 줄의 행 번호는 그 일의 배경 작업이 찾는다. `plan_position()`은 받은 줄과 보이는 글이다. 시험은 `hbstudio`의 `fx_replay`다.
 - **변환 보기의 거절 줄**(FR-UXA-57). `TestFormatView`는 거절 행을 누르면(트리의 `Activated`) `TestFormatEvent::GoToLine(줄)`을 낸다. 조립은 원문 보기로 바꾸고 캐럿을 그 줄로 옮긴다. `tree()`(기능 `fixtures`)는 시험이 행을 누르는 자리다.
+
+## 변환한 CSV 표 (UIX-B)
+
+변환된 CSV의 고정 머리와 가상 행은 TC#, Sequence, Command, Params, WindowTime, Description 및 근거가 있는 .hbt 줄 번호를 보여 준다. TC#/Sequence가 바뀔 때 배경 띠가 바뀐다. 선택한 행의 Details는 원래 CSV 레코드와 해당 소스 줄을 보인다. 거부 표에서는 줄·사유·설명·원문을 보이며 Enter나 두 번 누르기로 원본 줄을 요청한다. 창 없는 조립 시험은 TestFormatView::csv_frame에서 그린 행과 셀을 읽는다.

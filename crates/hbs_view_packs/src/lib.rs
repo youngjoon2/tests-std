@@ -548,14 +548,40 @@ impl Focusable for PacksPanel {
 }
 impl Render for PacksPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = self.look.read(cx).snapshot();
+        let lang = style.language;
         div()
             .size_full()
             .min_h_0()
             .flex()
             .flex_col()
-            .child(div().min_h_0().flex_1().child(self.list.clone()))
             .children(self.controls_view(cx))
             .children(self.message.clone())
-            .child(div().min_h_0().flex_1().child(self.details.clone()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(
+                        style
+                            .section(lang.label("Packs", "팩"))
+                            .w(gpui::relative(0.34))
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(div().flex_1().min_h_0().child(self.list.clone())),
+                    )
+                    .child(
+                        style
+                            .section(lang.label("Details", "상세"))
+                            .flex_1()
+                            .min_w_0()
+                            .border_l_1()
+                            .border_color(style.theme.color(hbs_ui::theme::Token::Border))
+                            .flex()
+                            .flex_col()
+                            .child(div().min_h_0().flex_1().child(self.details.clone())),
+                    ),
+            )
     }
 }

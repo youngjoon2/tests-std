@@ -916,3 +916,40 @@ fn an_existing_bench_prevents_both_setup_writes_and_preserves_its_bytes(cx: &mut
     assert_eq!(fs::read(root.join("original")).unwrap(), b"foreign");
     assert!(!writer.read_with(cx, |w, _| w.can_retry()));
 }
+
+/// The numbered segment must have room for its whole label in each window language.
+#[gpui::test]
+fn setup_step_labels_fit_at_ui14(cx: &mut TestAppContext) {
+    let rig = rig(cx, "bench-wizard-labels");
+    let (wizard, mut v) = open(cx, &rig);
+    for language in [UiLanguage::English, UiLanguage::Korean] {
+        v.update(|_, cx| {
+            let look = wizard.read(cx).look.clone();
+            look.update(cx, |a, cx| {
+                let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+                a.set_fonts(font, font, cx);
+                a.set_language(language, cx);
+            });
+        });
+        v.run_until_parked();
+        v.update(|w, cx| w.draw(cx).clear(cx));
+        for (i, step) in SetupStep::ALL.into_iter().enumerate() {
+            let title = format!("{} {}", i + 1, step.title(language));
+            let selector = format!("setup-step-{}-label", i + 1);
+            let label = v
+                .debug_bounds(Box::leak(selector.into_boxed_str()))
+                .unwrap();
+            let width = v.update(|w, _| {
+                let run = gpui::TextRun {
+                    len: title.len(),
+                    font: gpui::font(hbs_ui::metrics::FONT_FAMILY),
+                    ..Default::default()
+                };
+                w.text_system()
+                    .shape_line(title.clone().into(), px(14.), &[run], None)
+                    .width
+            });
+            assert!(label.size.width + px(1.) >= width, "{title}");
+        }
+    }
+}

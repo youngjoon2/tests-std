@@ -390,7 +390,10 @@ fn profiles_images_and_real_speed_are_the_runs_choices(cx: &mut TestAppContext) 
         })
     });
     let frame = c.v.update(|_, cx| c.view.read(cx).frame());
-    let downs = frame.choices.as_ref().unwrap().len() + frame.files.as_ref().unwrap().len();
+    let downs = 4
+        + frame.choices.as_ref().unwrap().len()
+        + frame.files.as_ref().unwrap().len()
+        + frame.profiles.as_ref().unwrap().len();
     let focus =
         c.v.update(|_, cx| gpui::Focusable::focus_handle(c.view.read(cx), cx));
     c.v.update(|w, cx| focus.focus(w, cx));

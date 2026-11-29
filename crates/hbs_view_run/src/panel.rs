@@ -934,23 +934,52 @@ impl Render for RunPanel {
                 self.debug_toolbar(cx)
             })
             .children(
-                self.positions
-                    .iter()
-                    .cloned()
-                    .map(|text| crate::label(lang, text, Icon::Info, &self.appearance)),
-            )
-            .children(
-                self.inspection
-                    .iter()
-                    .map(|(text, icon)| crate::label(lang, text.clone(), *icon, &self.appearance)),
-            )
-            .children(
                 self.frame
                     .message
                     .clone()
                     .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
             )
-            .child(self.breakpoints.clone())
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .when(!self.positions.is_empty(), |area| {
+                        area.child(
+                            style
+                                .section(lang.label("Position", "위치"))
+                                .id("debug-position")
+                                .min_w_0()
+                                .flex_1()
+                                .overflow_y_scroll()
+                                .children(self.positions.iter().cloned().map(|text| {
+                                    crate::label(lang, text, Icon::Info, &self.appearance)
+                                })),
+                        )
+                    })
+                    .when(!self.inspection.is_empty(), |area| {
+                        area.child(
+                            style
+                                .section(lang.label("Inspect", "검사"))
+                                .id("debug-inspect")
+                                .min_w_0()
+                                .flex_1()
+                                .overflow_y_scroll()
+                                .children(self.inspection.iter().map(|(text, icon)| {
+                                    crate::label(lang, text.clone(), *icon, &self.appearance)
+                                })),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(self.breakpoints.clone()),
+                    ),
+            )
             .into_any_element()
     }
 }

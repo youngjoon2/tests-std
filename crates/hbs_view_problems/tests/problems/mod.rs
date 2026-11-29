@@ -311,3 +311,34 @@ fn ten_thousand_findings_preserve_every_result_and_construct_only_visible_rows(
             .all(|layer| *layer == LayerRecord::Searching)
     );
 }
+
+#[gpui::test]
+fn scope_choices_and_check_project_stay_separate_at_ui14(cx: &mut TestAppContext) {
+    for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        let mut h = Harness::open(cx, &["tests/boot.hbt"], |_, s, a, w, c| {
+            a.update(c, |look, cx| {
+                let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+                look.set_fonts(font, font, cx);
+                look.set_language(lang, cx);
+            });
+            create_problems(
+                ProblemsServices::new(s.documents, s.navigator, s.analysis),
+                a,
+                0,
+                w,
+                c,
+            )
+        });
+        h.draw();
+        let mut end = gpui::px(0.);
+        for id in [
+            "problems-open-documents-label",
+            "problems-project-label",
+            "problems-check-project-label",
+        ] {
+            let b = h.cx.debug_bounds(id).unwrap();
+            assert!(b.left() >= end && b.size.width > gpui::px(0.));
+            end = b.right();
+        }
+    }
+}

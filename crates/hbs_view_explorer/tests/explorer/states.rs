@@ -331,11 +331,12 @@ fn a_new_explorer_shows_a_project_that_is_already_ready(cx: &mut TestAppContext)
         appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
         hbs_view_explorer::create_explorer(services, appearance, 20, window, cx)
     });
+    late.update(&mut h.cx, |v, cx| v.show_folders(true, cx));
     h.draw();
     let frame = h.cx.update(|_, cx| late.read(cx).frame(cx));
     assert_eq!(frame.state, ExplorerState::Ready);
     assert_eq!(frame.rows.to_vec(), closed());
     assert_eq!(frame.generation, Some(snapshot.generation()));
-    assert_eq!(frame.builds, 1);
+    assert_eq!(frame.builds, 2);
     scratch.finish();
 }

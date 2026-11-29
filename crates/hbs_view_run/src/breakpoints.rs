@@ -853,6 +853,7 @@ impl Render for BreakpointList {
         }
         div()
             .id("breakpoint-list")
+            .size_full()
             .flex()
             .flex_col()
             .flex_1()

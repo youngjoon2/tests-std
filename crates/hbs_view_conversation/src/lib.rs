@@ -1138,7 +1138,7 @@ impl Render for ConversationPanel {
                 let chosen_background = style.theme.color(hbs_ui::theme::Token::ElementSelected);
                 ui = ui.child(
                     div()
-                        .id("conversation-history-region")
+                        .id("conversation-history-region").border_t_1().border_color(style.theme.color(hbs_ui::theme::Token::Border))
                         .debug_selector(|| HISTORY_SELECTOR.into())
                         .track_focus(&self.history_focus)
                         .on_key_down(cx.listener(|this, event, _, cx| this.history_key(event, cx)))
@@ -1421,7 +1421,14 @@ impl Render for ConversationPanel {
                             ),
                     );
                 }
-                rest = rest.child(self.input.clone());
+                rest = rest.child(
+                    div()
+                        .flex_shrink_0()
+                        .border_t_1()
+                        .border_color(style.theme.color(hbs_ui::theme::Token::Border))
+                        .py(gpui::px(style.metrics.space()))
+                        .child(self.input.clone()),
+                );
                 rest =
                     rest.child(self.painted.label(frame.usage.clone().unwrap_or_else(|| {
                         word(language, hbs_assist::StatusWord::Unknown).into()

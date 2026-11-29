@@ -138,10 +138,23 @@ fn panel<'c>(
     station: &Entity<Station>,
     facts: Option<RunFacts>,
 ) -> (Entity<MonitorPanel>, &'c mut VisualTestContext) {
+    panel_in(cx, station, facts, hbs_ui::UiLanguage::Korean)
+}
+
+fn panel_in<'c>(
+    cx: &'c mut TestAppContext,
+    station: &Entity<Station>,
+    facts: Option<RunFacts>,
+    lang: hbs_ui::UiLanguage,
+) -> (Entity<MonitorPanel>, &'c mut VisualTestContext) {
     let station = station.clone();
     let (panel, window) = cx.add_window_view(|w, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
-        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        look.update(cx, |a, cx| {
+            let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+            a.set_fonts(font, font, cx);
+            a.set_language(lang, cx);
+        });
         let mut p = MonitorPanel::new(look, 0, cx);
         p.bind(station, w, cx);
         p.set_inputs(
@@ -456,4 +469,41 @@ fn a_closed_bench_connections_head_says_it_is_disconnected(cx: &mut TestAppConte
         head(window).map(|h| h.text),
         Some("Bench connection 8 · Disconnected".into())
     );
+}
+
+#[gpui::test]
+fn measurement_headers_and_selected_evidence_are_visible_in_both_languages(
+    cx: &mut TestAppContext,
+) {
+    let station = station(cx);
+    for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        let (panel, w) = panel_in(cx, &station, Some(facts(1)), lang);
+        w.update(|w, cx| w.draw(cx).clear(cx));
+        let titles = [
+            ("text:Reading", "text:읽기"),
+            ("text:Value · Origin · Source", "text:값 · 출처 · 원천"),
+            ("text:Clock · Interval", "text:시계 · 구간"),
+            ("text:Age", "text:나이"),
+            ("text:Strip", "text:띠"),
+        ];
+        let mut right = gpui::px(0.);
+        for (en, ko) in titles {
+            let bounds = w.debug_bounds(lang.label(en, ko)).unwrap();
+            assert!(bounds.left() >= right && bounds.size.width > gpui::px(0.));
+            right = bounds.right();
+        }
+        w.update(|window, cx| panel.read(cx).focus_handle(cx).focus(window, cx));
+        w.simulate_keystrokes("home");
+        w.run_until_parked();
+        w.update(|w, cx| w.draw(cx).clear(cx));
+        assert!(
+            w.debug_bounds(lang.label("text:Details", "text:상세"))
+                .is_some()
+        );
+        let label = w.update(|_, cx| panel.read(cx).rows()[0].label.clone());
+        assert!(
+            w.debug_bounds(Box::leak(hbs_ui::text_selector(&label).into_boxed_str()))
+                .is_some()
+        );
+    }
 }

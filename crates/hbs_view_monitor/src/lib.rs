@@ -41,6 +41,8 @@ pub struct MonitorHead {
     pub severity: Severity,
 }
 
+const MONITOR_WIDTHS: [f32; 4] = [0.19, 0.32, 0.18, 0.19];
+
 pub struct MonitorPanel {
     list: Entity<VirtualList>,
     rows: Rc<RefCell<Arc<[Row]>>>,
@@ -71,6 +73,7 @@ impl MonitorPanel {
         let lang = look.read(cx).snapshot().language;
         let rows = Rc::new(RefCell::new(Arc::<[Row]>::default()));
         let visible = rows.clone();
+        let row_look = look.clone();
         let list = cx.new(|cx| {
             VirtualList::new(
                 0,
@@ -79,13 +82,33 @@ impl MonitorPanel {
                 tab,
                 move |i, style, _, _| {
                     let guard = visible.borrow();
-                    let mut row = div().flex().items_center().gap_2();
+                    let mut row = div().w_full().flex().items_center();
                     if let Some(r) = guard.get(i) {
-                        row = row.child(r.label.clone());
+                        if let Some(cells) = &r.cells {
+                            for (j, cell) in cells.iter().enumerate() {
+                                row = row.child(
+                                    div().min_w_0().w(gpui::relative(MONITOR_WIDTHS[j])).child(
+                                        hbs_ui::TruncatedLabel::new(
+                                            ("monitor-cell", j),
+                                            cell.clone(),
+                                            row_look.clone(),
+                                        ),
+                                    ),
+                                );
+                            }
+                        } else {
+                            row = row.child(hbs_ui::TruncatedLabel::new(
+                                ("monitor-note", i),
+                                r.label.clone(),
+                                row_look.clone(),
+                            ));
+                        }
+
                         if let Some(series) = &r.strip {
                             row = row.child(
                                 div()
-                                    .w(gpui::px(110.))
+                                    .flex_1()
+                                    .min_w_0()
                                     .h(gpui::px(18.))
                                     .child(StripChart::new(series.clone()).element(style)),
                             );
@@ -96,6 +119,10 @@ impl MonitorPanel {
                 cx,
             )
         });
+        cx.subscribe(&list, |_, _, _: &hbs_ui::list::ListSelection, cx| {
+            cx.notify()
+        })
+        .detach();
         let mut prior = lang;
         cx.observe(&look, move |panel, look, cx| {
             let language = look.read(cx).snapshot().language;
@@ -399,15 +426,72 @@ impl Render for MonitorPanel {
                 .ok()
                 .map(IntoElement::into_any_element)
         });
+        let style = self.look.read(cx).snapshot();
+        let lang = style.language;
+        let selected = self
+            .list
+            .read(cx)
+            .selected()
+            .and_then(|i| self.rows.borrow().get(i).map(|r| r.label.clone()));
         div()
             .size_full()
             .min_h_0()
             .flex()
             .flex_col()
             .children(head)
-            .children(self.controls(cx))
+            .child(
+                div()
+                    .id("monitor-table")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_x_scroll()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .h_full()
+                            .min_w(gpui::px(style.metrics.rem_pixels(48.)))
+                            .w_full()
+                            .child(
+                                div()
+                                    .flex()
+                                    .w_full()
+                                    .children(
+                                        [
+                                            lang.label("Reading", "읽기"),
+                                            lang.label(
+                                                "Value · Origin · Source",
+                                                "값 · 출처 · 원천",
+                                            ),
+                                            lang.label("Clock · Interval", "시계 · 구간"),
+                                            lang.label("Age", "나이"),
+                                        ]
+                                        .into_iter()
+                                        .zip(MONITOR_WIDTHS)
+                                        .map(
+                                            |(title, width)| {
+                                                div()
+                                                    .w(gpui::relative(width))
+                                                    .child(hbs_ui::painted_text(title))
+                                            },
+                                        ),
+                                    )
+                                    .child(hbs_ui::painted_text(lang.label("Strip", "띠"))),
+                            )
+                            .child(div().min_h_0().flex_1().child(self.list.clone())),
+                    ),
+            )
+            .children(selected.map(|text| {
+                style
+                    .section(lang.label("Details", "상세"))
+                    .max_h(gpui::relative(0.3))
+                    .id("monitor-details")
+                    .overflow_y_scroll()
+                    .child(hbs_ui::painted_text(text))
+            }))
             .children(self.message.clone())
-            .child(div().min_h_0().flex_1().child(self.list.clone()))
+            .children(self.controls(cx))
     }
 }
 

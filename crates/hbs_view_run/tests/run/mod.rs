@@ -327,6 +327,9 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
     );
     assert_eq!(frame.target, "시뮬레이션 실행");
     assert_eq!(frame.bench, "쓸 수 없음(연결된 벤치 없음)");
+    let list = s.v.debug_bounds("run-settings-choices").unwrap();
+    let close = s.v.debug_bounds("text:닫기").unwrap();
+    assert!(list.size.height >= gpui::px(100.) && list.bottom() <= close.top());
     let choices = frame.choices.unwrap();
     assert!(choices.iter().any(|c| c.scope == Some(RunScope::File)));
     assert!(
@@ -383,7 +386,7 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
     draw(&mut s.v);
     let frame = s.v.update(|_, cx| s.view.read(cx).frame());
     assert!(!frame.debug && !frame.pause_on_failure);
-    s.v.simulate_keystrokes("end up up up up enter");
+    s.v.simulate_keystrokes("end up up up up up enter");
     draw(&mut s.v);
     let expected = s.root.join("example.dut.toml");
     assert_eq!(
@@ -625,7 +628,7 @@ fn a_missing_document_explains_the_unavailable_scope_and_its_confirm_action(
     draw(&mut visual);
     let focus = visual.update(|_, cx| gpui::Focusable::focus_handle(view.read(cx), cx));
     visual.update(|w, cx| focus.focus(w, cx));
-    visual.simulate_keystrokes("home enter");
+    visual.simulate_keystrokes("home down enter");
     draw(&mut visual);
     // FX-START (FR-UXB-25): the scopes are those of the chosen test files, not of an open
     // document; without a chosen file each says so, and so does the confirm button.
@@ -722,5 +725,47 @@ fn paused_toolbar_uses_the_halt_frame_token_and_clock_instead_of_older_progress(
         } else {
             assert!(debug.remaining.is_none());
         }
+    }
+}
+
+#[gpui::test]
+fn run_settings_keeps_choices_and_footer_legible_at_ui14(cx: &mut TestAppContext) {
+    for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        let (mut v, view, _) = crate::support::open(cx, |id, s, appearance, w, cx| {
+            appearance.update(cx, |a, cx| {
+                let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+                a.set_fonts(font, font, cx);
+                a.set_language(lang, cx);
+            });
+            create_run_settings(Some(id), s, appearance, 0, w, cx)
+        });
+        draw(&mut v);
+        let choices = v.debug_bounds("run-settings-choices").unwrap();
+        let title = v.update(|_, cx| view.read(cx).frame().confirm_label());
+        for (id, words) in [
+            ("run-confirm-label", title.as_str()),
+            ("run-close-label", lang.label("Close", "닫기")),
+        ] {
+            let bounds = v.debug_bounds(id).unwrap();
+            let width = v.update(|w, _| {
+                w.text_system()
+                    .shape_line(
+                        words.to_owned().into(),
+                        gpui::px(14.),
+                        &[gpui::TextRun {
+                            len: words.len(),
+                            font: gpui::font(hbs_ui::metrics::FONT_FAMILY),
+                            ..Default::default()
+                        }],
+                        None,
+                    )
+                    .width
+            });
+            assert!(
+                bounds.size.width + gpui::px(1.) >= width && bounds.top() >= choices.bottom(),
+                "{words}"
+            );
+        }
+        assert!(choices.size.height >= gpui::px(100.));
     }
 }

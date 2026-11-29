@@ -232,3 +232,7 @@ pub type StartedByWords = Rc<dyn Fn(&RunView, UiLanguage) -> Option<(SharedStrin
 - **시작한 쪽의 행.** 이 크레이트는 기록의 타입을 읽지 않으므로 그 글은 호스트가 준다(`set_started_by_words`). 행은 실행의 DUT 프로필 줄 다음이다(ux 3의 `시작 · AI 에이전트 · <이름> · <승인>`).
 - **낱말.** 실행 설정이 파일을 찾지 못한 이유는 고정 어휘 `프로젝트에 없는 파일` / `No such file in the project`(`StatusWord::NoSuchFileInTheProject`)다(판정 AIC-V의 R7).
 - 시험: `tests/run/aic_p.rs`의 `the_start_and_stop_judgments_are_the_buttons`. 조작의 시작과 행은 `hbstudio`의 `tests/aic_p`가 본다.
+
+## 내용 화면 배치 (UIX-B)
+
+실행 설정은 테스트, 실행 대상과 프로필, 옵션을 고정 높이 가상 목록에 놓는다. 대상은 나뉜 고르기이며 파일·프로필·옵션의 선택은 체크로 보인다. 아래 확인 동작은 공용 주 단추다. 실행·디버그는 받은 위치와 검사 값을 별도 구역에 놓고 중단점 목록을 함께 보인다.
