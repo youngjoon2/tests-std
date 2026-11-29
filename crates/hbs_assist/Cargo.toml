@@ -21,6 +21,8 @@ hbs_control_mcp.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+# The bounded supervisor for the channel test whose reads hold the test's thread (package FU-GA).
+hbs_testkit.workspace = true
 
 [lints]
 workspace = true

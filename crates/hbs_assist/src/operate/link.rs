@@ -18,6 +18,10 @@
 //! the last answer is written only when the pipe takes it at once
 //! (`Channel::reply_without_waiting`). Then the thread closes the channel (its `close` joins the
 //! channel's reader, which the close has stopped) and ends, and the task with it.
+//!
+//! A panic of the channel's thread is the channel's end, told with the panic's text
+//! (`ChannelEnd::Io`), not the end of the app's own close (`Closed`): the person sees that the
+//! channel failed.
 
 use crate::HostMessage;
 use futures::{
@@ -27,6 +31,8 @@ use futures::{
 };
 use hbs_control_mcp::host::{Channel, ChannelEnd, ChannelError, ChannelEvent, Closer};
 use hbs_wire::operate::{Outcome, RequestId};
+use std::any::Any;
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
@@ -126,7 +132,15 @@ enum Report {
     NotAnswered { card: u64, error: ChannelError },
     /// The channel's close failed.
     CloseFailed(ChannelError),
+    /// The thread stopped by a panic while it served the orders, with the panic's text
+    /// ([`panic_text`]). It tells this before it closes the channel.
+    Stopped(String),
 }
+
+/// What the channel's thread does with the orders until they end: [`serve`]. A test gives one
+/// that stops by a panic.
+type Serve =
+    fn(&mut Channel, &std::sync::mpsc::Receiver<Order>, &mpsc::UnboundedSender<Report>, &AtomicU64);
 
 /// The task's way to the channel's thread.
 struct Holder {
@@ -139,16 +153,21 @@ struct Holder {
 
 impl Holder {
     /// Starts the thread that holds `channel`: it writes the answers it is given one after
-    /// another, gives the futures of the events between its writes, and when the orders end it
-    /// closes the channel and ends (dropping `reports`). When the thread cannot be made, the
-    /// channel goes with it (it is closed as it is dropped) and the error is the system's.
-    fn start(channel: Channel, reports: mpsc::UnboundedSender<Report>) -> std::io::Result<Holder> {
+    /// another, gives the futures of the events between its writes (`serve`), and when the
+    /// orders end it closes the channel and ends (dropping `reports`). When the thread cannot be
+    /// made, the channel goes with it (it is closed as it is dropped) and the error is the
+    /// system's.
+    fn start(
+        channel: Channel,
+        reports: mpsc::UnboundedSender<Report>,
+        serve: Serve,
+    ) -> std::io::Result<Holder> {
         let (orders, taken) = std::sync::mpsc::channel();
         let written = Arc::new(AtomicU64::new(0));
         let counted = Arc::clone(&written);
         thread::Builder::new()
             .name("hbs_assist operation channel".to_owned())
-            .spawn(move || hold(channel, &taken, &reports, &counted))?;
+            .spawn(move || hold(channel, serve, &taken, &reports, &counted))?;
         Ok(Holder {
             orders,
             ordered: 0,
@@ -172,9 +191,50 @@ impl Holder {
     }
 }
 
-/// The channel's thread: the orders in their order, then the channel's close.
+/// The channel's thread: the orders (`serve`), then the channel's close. When `serve` stops by a
+/// panic, the thread tells the panic's text before the channel closes, so the task tells that
+/// end and not the `Ended(Closed)` the close gives the events; the channel is then dropped,
+/// which closes it as the unwinding would have (a failed close has no one to tell: the end told
+/// is the panic).
 fn hold(
     mut channel: Channel,
+    serve: Serve,
+    orders: &std::sync::mpsc::Receiver<Order>,
+    reports: &mpsc::UnboundedSender<Report>,
+    written: &AtomicU64,
+) {
+    // The channel is not used after a panic but dropped, and the reports and the count are
+    // only sent to and added to: no state a panic left half made is read.
+    let served = panic::catch_unwind(AssertUnwindSafe(|| {
+        serve(&mut channel, orders, reports, written)
+    }));
+    if let Err(stop) = served {
+        // A task that went has no one to tell.
+        let _ = reports.unbounded_send(Report::Stopped(panic_text(stop.as_ref())));
+        drop(channel);
+        return;
+    }
+    if let Err(error) = channel.close() {
+        let _ = reports.unbounded_send(Report::CloseFailed(error));
+    }
+}
+
+/// The text of a panic: its message as the panic gave it (a `&str` or `String`), else the
+/// spelling of what it gave (its `Debug` form). No words of this app's languages are put around
+/// it, as [`system_text`] puts none around the channel's.
+fn panic_text(stop: &(dyn Any + Send)) -> String {
+    if let Some(text) = stop.downcast_ref::<&str>() {
+        (*text).to_owned()
+    } else if let Some(text) = stop.downcast_ref::<String>() {
+        text.clone()
+    } else {
+        format!("{stop:?}")
+    }
+}
+
+/// The orders in their order, until they end ([`Serve`] of the product).
+fn serve(
+    channel: &mut Channel,
     orders: &std::sync::mpsc::Receiver<Order>,
     reports: &mpsc::UnboundedSender<Report>,
     written: &AtomicU64,
@@ -205,9 +265,6 @@ fn hold(
             }
         }
     }
-    if let Err(error) = channel.close() {
-        let _ = reports.unbounded_send(Report::CloseFailed(error));
-    }
 }
 
 /// Closes the channel when the task goes, also when the task is dropped while an answer waits
@@ -225,15 +282,25 @@ impl Drop for Closing {
 
 /// Drives `channel` until the model's close: hands its events to `deliveries` and the answers
 /// to the channel's thread. Then the thread closes the channel and the task ends with it; a
-/// failed close is the channel's end.
+/// failed close is the channel's end, and so is a panic of the thread.
 pub(crate) async fn drive(
+    channel: Channel,
+    commands: mpsc::UnboundedReceiver<Command>,
+    deliveries: mpsc::Sender<Delivery>,
+) {
+    drive_with(channel, commands, deliveries, serve).await;
+}
+
+/// [`drive`], with the channel's thread serving the orders by `serve`.
+async fn drive_with(
     channel: Channel,
     mut commands: mpsc::UnboundedReceiver<Command>,
     mut deliveries: mpsc::Sender<Delivery>,
+    serve: Serve,
 ) {
     let closing = Closing(channel.closer());
     let (told, mut reports) = mpsc::unbounded();
-    let mut holder = match Holder::start(channel, told) {
+    let mut holder = match Holder::start(channel, told, serve) {
         Ok(holder) => Some(holder),
         // The thread was not made; the channel went with it and is closed. The system's
         // failure is told by its spelling, as `system_text` tells what the channel says.
@@ -282,16 +349,22 @@ pub(crate) async fn drive(
                     // A model that went has no one to tell.
                     let _ = deliveries.send(Delivery::Event(ChannelEvent::Ended(end))).await;
                 }
-                // The thread has ended: after the close, or stopped by a panic before it. Then
-                // the channel went with it, and its drop closed it: the app closed the channel
-                // (the panic's message is the panic hook's to write).
-                None => {
-                    if holder.is_some() {
-                        let end = ChannelEvent::Ended(ChannelEnd::Closed);
-                        let _ = deliveries.send(Delivery::Event(end)).await;
-                    }
-                    break;
+                // The thread stopped by a panic (before the model's close or in it): that is
+                // the channel's end, with the panic's text, as a failed close is. The thread
+                // told it before it closed the channel, so the close's `Ended(Closed)` is not
+                // handed over first; no event or answer goes after it.
+                Some(Report::Stopped(text)) => {
+                    holder = None;
+                    event = None;
+                    asked = Fuse::terminated();
+                    let end = ChannelEvent::Ended(ChannelEnd::Io(text));
+                    // A model that went has no one to tell.
+                    let _ = deliveries.send(Delivery::Event(end)).await;
                 }
+                // The thread has ended. Its orders end only with the holder (the model's close
+                // or a task that went), and a panic while it serves them is told first
+                // (`Report::Stopped`): the end is the one already handed over or the model's.
+                None => break,
             },
             command = command.fuse() => match command {
                 // An ended channel writes no answer.

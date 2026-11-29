@@ -9,13 +9,24 @@
 //!
 //! A read that waits for the app runs on a thread of its own and the test awaits it, as it
 //! awaits the task: what does not come fails the test at the scheduler's limit for a parked
-//! test instead of holding the test's thread.
+//! test instead of holding the test's thread. The one test whose reads hold the test's thread
+//! (so that the task gets no turn meanwhile) runs in the bounded supervisor of `hbs_testkit`.
 
 use super::*;
 use gpui::TestAppContext;
+use hbs_testkit::{Limits, Role, supervise};
 use hbs_wire::operate::{ChannelReply, Refusal, Ticket, decode_reply_line};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
+use std::time::Duration;
+
+/// The limits of a supervised case: test constants, not product timeouts.
+const LIMITS: Limits = Limits {
+    case: Duration::from_secs(60),
+    reap: Duration::from_secs(10),
+};
+/// The message of the panic a test's channel thread stops by.
+const STOP: &str = "EXAMPLE stop of the channel's thread";
 
 const LOOK: &str = include_str!("../../../../../fixtures/s10/control/look.operate");
 const CHANNEL_CLOSED: &str =
@@ -154,12 +165,19 @@ struct Started {
 impl Started {
     /// The task over a new channel, once it has handed over the greeting's event.
     async fn new(cx: &mut TestAppContext) -> Started {
+        Started::serving(cx, serve).await
+    }
+
+    /// [`Started::new`], with the channel's thread serving the orders by `serve`.
+    async fn serving(cx: &mut TestAppContext, serve: Serve) -> Started {
         cx.executor().allow_parking();
         let (channel, ticket) = Channel::open().unwrap_or_else(|error| panic!("{error}"));
         let guest = Guest::greeted(&ticket);
         let (commands, orders) = mpsc::unbounded();
         let (deliveries, mut delivered) = mpsc::channel(DELIVERIES);
-        let task = cx.executor().spawn(drive(channel, orders, deliveries));
+        let task = cx
+            .executor()
+            .spawn(drive_with(channel, orders, deliveries, serve));
         let greeting = delivered.next().await;
         assert!(
             matches!(
@@ -201,11 +219,35 @@ impl Started {
     /// answer was told as not written, no event after the model's close, and the channel's end
     /// is the model's own close).
     fn delivered_the_greeting_only(&mut self) {
+        let delivered = self.delivered();
+        assert!(delivered.is_empty(), "{delivered:?}");
+    }
+
+    /// What the task delivered after the greeting's event and the test has not taken yet.
+    fn delivered(&mut self) -> Vec<Delivery> {
         let mut delivered = Vec::new();
         while let Ok(delivery) = self.deliveries.try_recv() {
             delivered.push(delivery);
         }
-        assert!(delivered.is_empty(), "{delivered:?}");
+        delivered
+    }
+}
+
+/// A channel's thread that gives the events' futures as [`serve`] does and stops by a panic
+/// (with [`STOP`]) at the first answer, before it writes anything of it.
+fn stops_at_the_first_answer(
+    channel: &mut Channel,
+    orders: &std::sync::mpsc::Receiver<Order>,
+    _: &mpsc::UnboundedSender<Report>,
+    _: &AtomicU64,
+) {
+    for order in orders {
+        match order {
+            Order::NextEvent(give) => {
+                let _ = give.send(channel.next_event());
+            }
+            Order::Reply(_) | Order::Last(_) => panic!("{STOP}"),
+        }
     }
 }
 
@@ -231,14 +273,87 @@ async fn a_dropped_link_does_not_wait_for_an_answer_the_server_does_not_read(
     started.delivered_the_greeting_only();
 }
 
+/// The task the executor drops (as it drops a task it lets go of) while an answer the server
+/// does not read is being written, and while the model still holds the link, closes its channel
+/// (`hbs_assist.md`, 「닫기는 서버를 기다리지 않는다」): the waiting answer ends, and the guest,
+/// which has neither read on nor closed its end, then reads the pipe's end without the answer's
+/// whole line; nothing is handed over. Catches a `Closing` whose drop does not close the
+/// channel: the answer would wait for the guest, whose read to the end would then take the line
+/// whole before the thread closes the channel.
+#[gpui::test]
+async fn a_task_the_executor_drops_closes_its_channel(cx: &mut TestAppContext) {
+    let mut started = Started::new(cx).await;
+    started.long_answer_waits(cx).await;
+    drop(std::mem::replace(&mut started.task, gpui::Task::ready(())));
+    // The executor drops the task's future when it runs the cancelled task.
+    cx.run_until_parked();
+    let rest = started.guest.rest().await;
+    assert!(
+        !rest.contains(&b'\n'),
+        "a whole line after the task was dropped ({} bytes)",
+        rest.len()
+    );
+    started.delivered_the_greeting_only();
+}
+
+/// A panic of the channel's thread (it serves the greeting's event, then stops at the first
+/// answer before writing it) is the channel's end with the panic's text, `Ended(Io(..))`, while
+/// the model still holds the link: nothing else is handed over (no `Ended(Closed)` of the close
+/// that follows the panic, before or after it), the task ends, and the guest reads the pipe's
+/// end and no byte. Catches the panic told as the app's own close `Ended(Closed)` (the
+/// conversation-close review's F2), a panic's text lost, and a task or a pipe that the panic
+/// leaves open.
+#[gpui::test]
+async fn a_panic_of_the_channels_thread_is_the_channels_end_with_its_text(cx: &mut TestAppContext) {
+    let mut started = Started::serving(cx, stops_at_the_first_answer).await;
+    let (id, outcome) = answer_of(lines(BUSY, "p< ")[1]);
+    started.send(Command::Reply {
+        card: 2,
+        id,
+        outcome,
+    });
+    (&mut started.task).await;
+    let delivered = started.delivered();
+    assert!(
+        matches!(
+            delivered.as_slice(),
+            [Delivery::Event(ChannelEvent::Ended(ChannelEnd::Io(text)))] if text == STOP
+        ),
+        "{delivered:?}"
+    );
+    assert_eq!(started.guest.rest().await, b"");
+    assert!(started.commands.is_some(), "the model still holds the link");
+}
+
+/// The text of a panic is its message, a `&str` or a `String` as the panic gave it, else the
+/// spelling of what it gave. Catches a `String` message told by its `Debug` spelling (the
+/// panic of `panic!` with arguments) and a message told with quotes.
+#[test]
+fn a_panic_is_told_by_its_message_or_by_the_spelling_of_what_it_gave() {
+    assert_eq!(panic_text(&"EXAMPLE stop"), "EXAMPLE stop");
+    assert_eq!(
+        panic_text(&String::from("EXAMPLE stop 2")),
+        "EXAMPLE stop 2"
+    );
+    assert_eq!(panic_text(&7_u8), "Any { .. }");
+}
+
 /// Answers the task has taken are written by the channel's thread without another turn of the
 /// task: the two answers of `busy.operate` handed over in one turn reach the guest in their
 /// order while the test's thread runs no task (its reads wait on this thread). Catches answers
 /// that wait for the task to take the channel back between them: the second would wait for a
-/// turn the test does not give, and the test would not end (this crate's tests have no case
-/// limit; the gate's run would not end either).
+/// turn the test does not give, so the worker would not end, and the supervisor fails the test
+/// at its case limit with the worker's output (the reads hold the test's thread, so the
+/// scheduler's limit for a parked test does not come).
 #[gpui::test]
 async fn answers_taken_are_written_without_the_tasks_next_turn(cx: &mut TestAppContext) {
+    if supervise(
+        "operate::link::tests::answers_taken_are_written_without_the_tasks_next_turn",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
     let mut started = Started::new(cx).await;
     let answered = lines(BUSY, "p< ");
     for (line, card) in [(answered[1], 2), (answered[2], 1)] {
