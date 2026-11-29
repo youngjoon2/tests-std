@@ -5,6 +5,8 @@ use hbs_shell::{CommandContext, RegistrationError, Registry};
 use hbs_ui::{UiPhrase, editor::EditorAction};
 use std::rc::Rc;
 
+pub(super) const BENCH_PAGE: &str = "hbstudio.bench.page";
+pub(super) const LEDGER_READ: &str = "hbstudio.bench.read_ledger";
 pub(super) const OPEN_FILE: &str = "hbstudio.file.open";
 pub(super) const UNDO: &str = "hbstudio.editor.undo";
 pub(super) const REDO: &str = "hbstudio.editor.redo";
@@ -201,24 +203,16 @@ pub const MENU: [MenuSection; 7] = [
                 MenuTarget::Command(crate::COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC),
             ),
             (
-                UiPhrase::new("Toggle left area", "왼쪽 영역 열고 닫기"),
-                MenuTarget::Command(LEFT),
+                UiPhrase::new("Zoom In", "확대"),
+                MenuTarget::Command(hbs_shell::ZOOM_IN),
             ),
             (
-                UiPhrase::new("Toggle right area", "오른쪽 영역 열고 닫기"),
-                MenuTarget::Command(RIGHT),
+                UiPhrase::new("Zoom Out", "축소"),
+                MenuTarget::Command(hbs_shell::ZOOM_OUT),
             ),
             (
-                UiPhrase::new("Toggle bottom area", "아래 영역 열고 닫기"),
-                MenuTarget::Command(BOTTOM),
-            ),
-            (
-                UiPhrase::new("Toggle auxiliary area", "보조 영역 열고 닫기"),
-                MenuTarget::Command(AUX),
-            ),
-            (
-                UiPhrase::new("Toggle center area", "가운데 영역 열고 닫기"),
-                MenuTarget::Command(CENTER),
+                UiPhrase::new("Reset Zoom", "원래 크기"),
+                MenuTarget::Command(hbs_shell::RESET_ZOOM),
             ),
         ],
     ),
@@ -308,12 +302,20 @@ pub const MENU: [MenuSection; 7] = [
                 MenuTarget::Command(crate::COMMAND_PICK_BENCH),
             ),
             (
+                UiPhrase::new("Bench page", "벤치 쪽"),
+                MenuTarget::Command(BENCH_PAGE),
+            ),
+            (
                 UiPhrase::new("Choose DUT profile…", "DUT 프로필 고르기…"),
                 MenuTarget::Command(crate::COMMAND_PICK_DUT),
             ),
             (
                 UiPhrase::new("Discover", "탐색"),
                 MenuTarget::Command(crate::COMMAND_BENCH_DISCOVER),
+            ),
+            (
+                UiPhrase::new("Run preflight", "사전 점검 시작"),
+                MenuTarget::Command(crate::COMMAND_BENCH_PREFLIGHT),
             ),
             (
                 UiPhrase::new("Connect", "연결"),
@@ -339,6 +341,18 @@ pub const MENU: [MenuSection; 7] = [
                 UiPhrase::new("Pack manager", "팩 관리자"),
                 MenuTarget::Command(stage5::PACKS),
             ),
+            (
+                UiPhrase::new("Keep armed", "무장 유지"),
+                MenuTarget::Command(crate::COMMAND_BENCH_KEEP),
+            ),
+            (
+                UiPhrase::new("Unattended permit", "무인 허가"),
+                MenuTarget::Command(crate::COMMAND_BENCH_PERMIT),
+            ),
+            (
+                UiPhrase::new("Reread energization ledger", "통전 기록부 다시 읽기"),
+                MenuTarget::Command(LEDGER_READ),
+            ),
         ],
     ),
     (
@@ -355,8 +369,36 @@ pub const MENU: [MenuSection; 7] = [
         ],
     ),
 ];
+pub(super) const RUN_SETUPS: [(&str, UiPhrase); 2] = [
+    (
+        SIM,
+        UiPhrase::new("Run: Start simulation run", "실행: 시뮬레이션 실행 시작"),
+    ),
+    (
+        BENCH,
+        UiPhrase::new("Run: Start bench run", "실행: 벤치 실행 시작"),
+    ),
+];
+
 pub fn added_commands() -> impl Iterator<Item = (&'static str, UiPhrase)> {
     [
+        (hbs_shell::ZOOM_IN, UiPhrase::new("Zoom In", "확대")),
+        (hbs_shell::ZOOM_OUT, UiPhrase::new("Zoom Out", "축소")),
+        (
+            hbs_shell::RESET_ZOOM,
+            UiPhrase::new("Reset Zoom", "원래 크기"),
+        ),
+        (
+            BENCH_PAGE,
+            UiPhrase::new("Bench: Bench page", "벤치: 벤치 쪽"),
+        ),
+        (
+            LEDGER_READ,
+            UiPhrase::new(
+                "Bench: Reread energization ledger",
+                "벤치: 통전 기록부 다시 읽기",
+            ),
+        ),
         (
             OPEN_FILE,
             UiPhrase::new("File: Open file", "파일: 파일 열기"),
@@ -369,14 +411,6 @@ pub fn added_commands() -> impl Iterator<Item = (&'static str, UiPhrase)> {
         (
             PALETTE,
             UiPhrase::new("View: Command palette", "보기: 명령 팔레트"),
-        ),
-        (
-            SIM,
-            UiPhrase::new("Run: Start simulation run", "실행: 시뮬레이션 실행 시작"),
-        ),
-        (
-            BENCH,
-            UiPhrase::new("Run: Start bench run", "실행: 벤치 실행 시작"),
         ),
         (
             KEYS,
@@ -414,6 +448,12 @@ pub fn added_commands() -> impl Iterator<Item = (&'static str, UiPhrase)> {
 /// the popup owns focus. All strings come from the installed key tables.
 pub(super) fn shortcut(id: &str) -> Option<&'static str> {
     use hbs_shell::ShellAction as A;
+    if let Some((key, _)) = hbs_shell::ZOOM_KEYS
+        .iter()
+        .find(|(_, command)| *command == id)
+    {
+        return Some(key);
+    }
     let action = match id {
         PALETTE => A::TogglePalette,
         hbs_shell::SETTINGS_OPEN => A::OpenSettings,
@@ -465,8 +505,7 @@ const EXPORTS: [(UiPhrase, &str); 3] = [
     ),
 ];
 
-/// The final item of each section in the confirmed menus. The extra View toggles
-/// form their own section after the two diagnostic navigation commands.
+/// The final item of each section in the confirmed menus.
 fn ends_section(target: MenuTarget) -> bool {
     match target {
         MenuTarget::Recent => true,
@@ -550,7 +589,55 @@ pub(super) fn region_of(id: &str) -> Option<hbs_shell::Region> {
     })
 }
 
+pub(super) fn zoom_change(id: &str) -> Option<hbs_workspace::FontZoom> {
+    use hbs_workspace::FontZoom;
+    Some(match id {
+        hbs_shell::ZOOM_IN => FontZoom::In,
+        hbs_shell::ZOOM_OUT => FontZoom::Out,
+        hbs_shell::RESET_ZOOM => FontZoom::Reset,
+        _ => return None,
+    })
+}
+
+pub(super) fn zoom_reason(error: &hbs_workspace::SettingsError) -> UiPhrase {
+    use hbs_workspace::SettingsError as E;
+    match error {
+        E::ZoomReadPending | E::NotRead => {
+            UiPhrase::new("Settings are being read", "설정을 읽는 중")
+        }
+        E::ReadOnly => UiPhrase::new("The settings file is read-only", "설정 파일이 읽기 전용임"),
+        E::ChangedOnDisk => UiPhrase::new(
+            "Settings changed on disk. Reload settings",
+            "디스크의 설정이 바뀜. 설정 다시 읽기 필요",
+        ),
+        E::InvalidAppearance => UiPhrase::new(
+            "Correct the invalid appearance setting",
+            "잘못된 모양 설정 수정 필요",
+        ),
+        E::WriteFailed => UiPhrase::new(
+            "The settings file could not be written",
+            "설정 파일 쓰기 실패",
+        ),
+        E::Invalid(hbs_workspace::SettingFault::OutOfRange { .. }) => UiPhrase::new(
+            "Both font sizes must be between 12 and 24 px",
+            "두 글꼴 크기는 12~24px 범위여야 함",
+        ),
+        _ => UiPhrase::new("The settings file is unavailable", "설정 파일을 쓸 수 없음"),
+    }
+}
+
 impl Assembly {
+    pub(super) fn apply_zoom(&mut self, change: hbs_workspace::FontZoom, cx: &mut Context<Self>) {
+        if let Err(error) = self.models.settings.update(cx, |s, cx| s.zoom(change, cx)) {
+            let reason = zoom_reason(&error);
+            self.translated_notice(
+                crate::NoticeLevel::Warning,
+                move |lang| reason.text(lang).to_owned(),
+                cx,
+            );
+        }
+    }
+
     pub(super) fn menu_command(
         &mut self,
         id: &str,
@@ -558,6 +645,10 @@ impl Assembly {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if let Some(change) = zoom_change(id) {
+            self.apply_zoom(change, cx);
+            return true;
+        }
         if let Some((id, edit)) = edit(id) {
             self.editor_action(ctx, id, edit, window, cx);
             return true;
@@ -597,6 +688,7 @@ impl Assembly {
                     }
                 }
             }
+            LEDGER_READ => self.refresh_bench_ledger(cx),
             ABOUT | KEYS => self.show_help(id, window, cx),
             _ => return false,
         }

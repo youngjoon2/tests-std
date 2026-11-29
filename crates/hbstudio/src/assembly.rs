@@ -397,6 +397,20 @@ impl Assembly {
         cx.on_action(move |_: &hbs_shell::MakeSafe, cx| {
             let _ = weak.update(cx, |a, cx| a.make_safe(cx));
         });
+        // In the settings window these actions have no shell ancestor. A main-window
+        // action is handled by the shell using the registered command and its checks.
+        let weak = assembly.downgrade();
+        cx.on_action(move |_: &hbs_shell::ZoomIn, cx| {
+            let _ = weak.update(cx, |a, cx| a.apply_zoom(hbs_workspace::FontZoom::In, cx));
+        });
+        let weak = assembly.downgrade();
+        cx.on_action(move |_: &hbs_shell::ZoomOut, cx| {
+            let _ = weak.update(cx, |a, cx| a.apply_zoom(hbs_workspace::FontZoom::Out, cx));
+        });
+        let weak = assembly.downgrade();
+        cx.on_action(move |_: &hbs_shell::ResetZoom, cx| {
+            let _ = weak.update(cx, |a, cx| a.apply_zoom(hbs_workspace::FontZoom::Reset, cx));
+        });
         Ok(assembly)
     }
 

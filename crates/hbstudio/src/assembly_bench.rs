@@ -84,6 +84,8 @@ enum LedgerRead {
     Project,
     /// The engine answered a recovery: what is left.
     Answer,
+    /// The user requested a fresh station snapshot from the Bench menu.
+    Manual,
 }
 /// FX-SAFE (FR judgment 96, FR-GAP-12): the prompt that named this PC's energization ledger,
 /// and the bench files waiting to be made safe without a connection. What the ledger holds is
@@ -242,6 +244,10 @@ impl Assembly {
         self.read_left_energized(LedgerRead::Start, cx);
         events
     }
+    pub(super) fn refresh_bench_ledger(&mut self, cx: &mut Context<Self>) {
+        self.read_left_energized(LedgerRead::Manual, cx);
+    }
+
     /// The energization ledger's channels left by an earlier session: at start they are named
     /// in a notice, with what to do: the bench panel lists them too, but only once it is opened
     /// (FR-GAP-12). A ledger that cannot be read says so. Every read is given to the station
@@ -296,7 +302,7 @@ impl Assembly {
         {
             self.say_left_energized(reading, why == LedgerRead::Start, cx);
         }
-        if why != LedgerRead::Answer {
+        if matches!(why, LedgerRead::Start | LedgerRead::Project) {
             self.offer_left_energized(cx);
         }
     }

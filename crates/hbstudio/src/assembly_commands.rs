@@ -86,6 +86,7 @@ fn with_test_extension(path: PathBuf) -> PathBuf {
 pub(super) fn bench_action_of(id: &str) -> Option<hbs_view_bench::BenchAction> {
     use hbs_view_bench::BenchAction as A;
     Some(match id {
+        super::menu::BENCH_PAGE => A::OpenDocument,
         crate::COMMAND_BENCH_SETUP => A::Setup,
         crate::COMMAND_BENCH_DISCOVER => A::Discover,
         crate::COMMAND_BENCH_PREFLIGHT => A::Preflight,
@@ -141,7 +142,10 @@ pub(super) fn command_titles() -> impl Iterator<Item = (&'static str, hbs_ui::Ui
         .into_iter()
         .chain(COMMANDS_PART2)
         .chain(crate::COMMANDS_STAGE3)
-        .chain(crate::COMMANDS_STAGE4)
+        // Register the six Run actions in the menu's operator order (ADR 0054).
+        .chain([crate::COMMANDS_STAGE4[0]])
+        .chain(super::menu::RUN_SETUPS)
+        .chain([crate::COMMANDS_STAGE4[2], crate::COMMANDS_STAGE4[1]])
         .chain(crate::COMMANDS_WAVE2)
         // FX-PRJ: the project check of the problems panel.
         .chain(prj::COMMANDS_PRJ)

@@ -532,7 +532,19 @@ pub(super) fn registry(
             ))
         })
         .dock_icon(Icon::Bench, None)
-        .header_menu(hbs_ui::UiPhrase::new("Bench", "벤치")),
+        .header_menu_commands(
+            hbs_ui::UiPhrase::new("Bench", "벤치"),
+            &[
+                crate::COMMAND_BENCH_SETUP,
+                crate::COMMAND_PICK_BENCH,
+                super::menu::BENCH_PAGE,
+                crate::COMMAND_BENCH_PREFLIGHT,
+                crate::COMMAND_BENCH_CLOSE,
+                crate::COMMAND_BENCH_KEEP,
+                crate::COMMAND_BENCH_PERMIT,
+                super::menu::LEDGER_READ,
+            ],
+        ),
     )?;
     // Command and conversation share the right dock. Preserve either former region
     // when restoring the review, and the former auxiliary conversation placement.
@@ -959,6 +971,37 @@ pub(super) fn availability(
             Availability::Available
         } else {
             Availability::Unavailable(fixed.no_such_view.clone())
+        };
+    }
+    if let Some(change) = super::menu::zoom_change(id) {
+        return match models.settings.read(cx).zoom_available(change) {
+            Ok(()) => Availability::Available,
+            Err(error) => {
+                let reason = super::menu::zoom_reason(&error);
+                Availability::Unavailable(
+                    OneLine::bilingual(reason.english, reason.korean)
+                        .unwrap_or_else(|| fixed.pending.clone()),
+                )
+            }
+        };
+    }
+    if id == super::menu::BENCH_PAGE && models.context.read(cx).snapshot().bench.is_none() {
+        return Availability::Unavailable(
+            OneLine::bilingual("No bench file chosen", "고른 벤치 파일 없음")
+                .unwrap_or_else(|| fixed.pending.clone()),
+        );
+    }
+    if id == super::menu::LEDGER_READ {
+        return if matches!(models.machine_root, Some(Ok(_))) {
+            Availability::Available
+        } else {
+            Availability::Unavailable(
+                OneLine::bilingual(
+                    "Machine store folder unavailable",
+                    "장비 저장 폴더를 쓸 수 없음",
+                )
+                .unwrap_or_else(|| fixed.pending.clone()),
+            )
         };
     }
     if matches!(id, super::menu::SIM | super::menu::BENCH) {

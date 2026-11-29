@@ -30,8 +30,23 @@ fn install_keymap_binds_each_key_once_in_its_window_contexts(cx: &mut TestAppCon
         install_keymap(cx);
         let keymap = cx.key_bindings();
         let keymap = keymap.borrow();
-        assert_eq!(keymap.bindings().len(), KEYMAP.len());
-        for (key, action) in KEYMAP {
+        let keys = KEYMAP.map(|(key, action)| {
+            let context = if action == hbs_shell::ShellAction::MakeSafe {
+                "Shell || HbsSettings"
+            } else {
+                "Shell"
+            };
+            (key, format!("hbs_shell::{action:?}"), context)
+        });
+        let zoom = [
+            ("ctrl-=", "ZoomIn"),
+            ("ctrl-shift-=", "ZoomIn"),
+            ("ctrl--", "ZoomOut"),
+            ("ctrl-0", "ResetZoom"),
+        ]
+        .map(|(key, action)| (key, format!("hbs_shell::{action}"), "Shell || HbsSettings"));
+        assert_eq!(keymap.bindings().len(), keys.len() + zoom.len());
+        for (key, action, context) in keys.into_iter().chain(zoom) {
             let expected = Keystroke::parse(key).unwrap();
             let bound: Vec<_> = keymap
                 .bindings()
@@ -44,18 +59,10 @@ fn install_keymap_binds_each_key_once_in_its_window_contexts(cx: &mut TestAppCon
                 })
                 .collect();
             assert_eq!(bound.len(), 1, "{key}");
-            assert_eq!(
-                bound[0].action().name(),
-                format!("hbs_shell::{action:?}"),
-                "{key}"
-            );
+            assert_eq!(bound[0].action().name(), action, "{key}");
             assert_eq!(
                 bound[0].predicate().map(|p| p.to_string()).as_deref(),
-                if action == hbs_shell::ShellAction::MakeSafe {
-                    Some("Shell || HbsSettings")
-                } else {
-                    Some("Shell")
-                },
+                Some(context),
                 "{key}"
             );
         }

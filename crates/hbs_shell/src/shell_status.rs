@@ -436,12 +436,23 @@ impl Shell {
             .as_ref()
             .and_then(|parts| parts.more.as_ref())
             .map_or_else(Vec::new, |items| items(cx));
-        if let Some(range) = panel
-            .menu_group
-            .and_then(|group| group_range(self.menu.read(cx), group))
+        if let Some((group, commands)) = panel.menu_group
+            && let Some(range) = group_range(self.menu.read(cx), group)
         {
             let shell = cx.weak_entity();
-            for i in range {
+            let indices: Vec<_> = if commands.is_empty() {
+                range.collect()
+            } else {
+                commands
+                    .iter()
+                    .filter_map(|id| {
+                        range
+                            .clone()
+                            .find(|&i| self.menu_items[i].command.as_deref() == Some(*id))
+                    })
+                    .collect()
+            };
+            for i in indices {
                 let target = shell.clone();
                 rows.push(crate::PanelMenuItem::new(
                     self.menu.read(cx).entries()[i].clone(),

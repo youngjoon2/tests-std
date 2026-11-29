@@ -111,7 +111,7 @@ fn the_seven_menus_fit_and_help_opens_in_the_current_window(cx: &mut TestAppCont
             );
             if let Some(reason) = &item.disabled_reason {
                 assert!(
-                    entry.label().ends_with(reason.as_ref()),
+                    entry.reason_in(hbs_ui::UiLanguage::Korean) == Some(reason),
                     "{command}: {reason}"
                 );
             }
@@ -140,17 +140,64 @@ fn the_seven_menus_fit_and_help_opens_in_the_current_window(cx: &mut TestAppCont
                 (
                     e.label_in(hbs_ui::UiLanguage::English).to_string(),
                     e.is_enabled(),
+                    e.reason_in(hbs_ui::UiLanguage::English).cloned(),
                 )
             })
             .collect::<Vec<_>>()
     });
-    assert!(exports.iter().all(|(_, enabled)| !enabled));
-    for ((label, _), format) in exports.iter().zip(["CSV", "JUnit XML", "Line CSV"]) {
+    assert!(exports.iter().all(|(_, enabled, _)| !enabled));
+    for ((label, _, reason), format) in exports.iter().zip(["CSV", "JUnit XML", "Line CSV"]) {
         assert!(
-            label.starts_with(format) && label.contains("Unavailable"),
+            label == format
+                && reason
+                    .as_ref()
+                    .is_some_and(|r| r.starts_with("Unavailable")),
             "{label}"
         );
     }
+    drop(main);
+    drop(h);
+    scratch.finish();
+}
+
+#[gpui::test]
+fn bench_page_opens_the_chosen_file_and_is_unavailable_before_a_choice(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("menu-bench-page");
+    let mut h = launch(cx, &scratch);
+    open_project(&mut h, &scratch);
+    let mut main = h.main_window();
+    main.draw();
+    let id = "hbstudio.bench.page";
+    assert!(matches!(
+        run(&h, &mut main, id),
+        Err(ShellError::Unavailable { .. })
+    ));
+    let path = scratch.project_path("desk1.bench.toml");
+    scratch.write(&path, b"schema = 1\nname = 'desk1'\n");
+    let model = h.read(|a, _| a.models().context().clone());
+    h.cx.update(|cx| {
+        model.update(cx, |context, cx| {
+            context.set(None, Some(path.as_path().into()), None, cx)
+        })
+    });
+    h.settle();
+    let head = main.cx.debug_bounds("menu-head-5").unwrap().center();
+    main.cx.simulate_click(head, gpui::Modifiers::none());
+    main.draw();
+    let page = main
+        .cx
+        .debug_bounds(Box::leak(
+            hbs_ui::text_selector("Bench page").into_boxed_str(),
+        ))
+        .unwrap();
+    main.cx
+        .simulate_click(page.center(), gpui::Modifiers::none());
+    h.settle();
+    assert!(
+        super::titles(&h)
+            .iter()
+            .any(|(name, _)| name == "desk1.bench.toml")
+    );
     drop(main);
     drop(h);
     scratch.finish();
@@ -181,7 +228,7 @@ fn the_open_menu_rows_fit_both_languages_and_hover_switches_sections(cx: &mut Te
         &[1, 5, 9, 14, 16],
         &[4],
         &[4],
-        &[2, 6],
+        &[3, 8],
         &[],
     ];
     for (model, language) in [

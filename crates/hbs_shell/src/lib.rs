@@ -38,7 +38,8 @@ pub use finder::{
     FinderItem, FinderSpec, finder_more_reason,
 };
 pub use keymap::{
-    DEBUG_COMMANDS, DEDICATED_KEYS, KEYMAP, MakeSafe, RESERVED_KEYS, ShellAction, TEST_FORMAT_KEY,
+    DEBUG_COMMANDS, DEDICATED_KEYS, KEYMAP, MakeSafe, RESERVED_KEYS, RESET_ZOOM, ResetZoom,
+    ShellAction, TEST_FORMAT_KEY, ZOOM_IN, ZOOM_KEYS, ZOOM_OUT, ZoomIn, ZoomOut,
     install_debug_keymap, install_keymap,
 };
 pub use layout::{Layout, Visibility};

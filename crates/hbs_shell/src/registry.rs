@@ -58,7 +58,7 @@ pub struct Panel {
     pub(crate) header: Option<HeaderFactory>,
     pub(crate) icon: hbs_ui::icons::Icon,
     pub(crate) shortcut: Option<&'static str>,
-    pub(crate) menu_group: Option<hbs_ui::UiPhrase>,
+    pub(crate) menu_group: Option<(hbs_ui::UiPhrase, &'static [&'static str])>,
     /// The regions earlier builds registered the panel in, in the order given (packages FX-AI,
     /// FX-UI3): a saved layout that names the panel as the active panel of one of them opens it
     /// there.
@@ -83,9 +83,19 @@ impl Panel {
     }
     /// Reuses a title menu in this panel’s header, including its availability.
     pub fn header_menu(mut self, group: hbs_ui::UiPhrase) -> Self {
-        self.menu_group = Some(group);
+        self.menu_group = Some((group, &[]));
         self
     }
+    /// Shares a title-bar menu's live commands in the panel's own order.
+    pub fn header_menu_commands(
+        mut self,
+        group: hbs_ui::UiPhrase,
+        commands: &'static [&'static str],
+    ) -> Self {
+        self.menu_group = Some((group, commands));
+        self
+    }
+
     /// The panel used to be registered in `region` (package FX-AI, `hbs_shell.md` "옛 자리에
     /// 등록된 패널"). When the saved layout that starts the shell names this panel as the active
     /// panel of `region`, and not of its own region, the panel is placed in `region` for that

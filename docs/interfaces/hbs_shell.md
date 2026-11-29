@@ -1993,7 +1993,7 @@ TEST_FORMAT_KEY는 ux 7.1절의 형식 보기 키다. LayoutTextError::text_in�
 시험은 `tests/fx_ui1b/mod.rs`와 `src/shell_tests.rs`의 `tab_goes_through_the_status_bar_in_its_drawn_order`다.
 
 - **팔레트 줄의 키**(FR-UXA-27, FR-ALL-22, FR-UXB-29). 줄은 명령의 키를 `key_label`의 글로 보인다. 등록자가 `Command::key(keystroke)`로 준 키가 먼저이고, 없으면 셸이 묶은 키(설정 열기, 파일 찾기, 실행 시작·정지·마지막 실행 다시, 문제 보기, 검토의 변경 열기, 테스트 형식 전환, 디버그 여섯, 탭 넷)다. 디버그 명령은 지금 포커스의 문맥으로 묶인 키다(전과 같다). 꺼진 줄에도 키가 보인다. 뒤에 바뀜: 검토의 변경 열기와 테스트 형식 전환의 키는 그 명령이 묶인 `CommandKey`로 찾는다(꾸러미 FU-GB, main `af19d08`).
-- **앱 메뉴의 쓸 수 없는 항목**(FR-UXA-18). `Registry::add_command_menu(english, korean, command, callback)`은 명령을 단 메뉴 항목이다. 메뉴를 열 때와 탭이 바뀌거나 닫힐 때 셸은 그 명령의 가용성을 다시 묻고, 쓸 수 없으면 항목을 `{라벨} — 쓸 수 없음({이유})`(`{label} — Unavailable ({reason})`)로 끈다. 키는 꺼진 항목을 건너뛴다. `Shell::menu()`는 메뉴 부품이다. 셸 자신의 `저장` 항목도 같다.
+- **앱 메뉴의 쓸 수 없는 항목**(FR-UXA-18). `Registry::add_command_menu(english, korean, command, callback)`은 명령을 단 메뉴 항목이다. 메뉴를 열 때와 탭이 바뀌거나 닫힐 때 셸은 그 명령의 가용성을 다시 묻고, 쓸 수 없으면 항목을 끄고 이름 오른쪽 키 자리에 보조 글로 `쓸 수 없음({이유})`(`Unavailable ({reason})`)를 보인다. 키는 꺼진 항목을 건너뛴다. `Shell::menu()`는 메뉴 부품이다. 셸 자신의 `저장` 항목도 같다.
 - **상태 표시줄의 Tab 차례**(FR-UXA-35). 그린 차례대로 안전 동작, 왼쪽 패널 아이콘, 오류·경고 수, 등록 항목, 줄·열, 벤치 상태, DUT·벤치·대상 고르기, 아래·오른쪽·보조 패널 아이콘이 선다. Tab은 이 가운데 포커스를 받는 항목을 왼쪽에서 오른쪽으로 지난다.
 - **벤치 상태의 라벨**(FR-UXA-24, FR-UXB-10의 셸 몫). 벤치 상태 글은 `StatusLabel`이다. 아이콘과 색조는 `set_bench_status_style(BenchStatusStyle { icon, tone })`로 조립이 준다(기본은 `Info`). 글은 전처럼 `set_bench_status`다.
 - **안전 단추의 이유**(FX-UI2 요청 4, FR-UXB-5의 남은 몫). `set_safety_unavailable(Option<SharedString>)`: 안전 요청을 보낼 수 없으면 [안전 상태로]를 꺼진 모양과 이유(`Button::unavailable`)로 그린다. 누르면 전처럼 명령이 돌아 FX-UI2의 알림이 뜬다.
@@ -2029,6 +2029,12 @@ pub enum RegistrationError { /* 전과 같음 */ DuplicateKey(SharedString) }
 ## 소유자 리뷰의 패널 머리와 편집기 도구 줄
 
 - **패널 머리(J11).** 셸은 한 줄에 흐린 보조 단계 제목(영어는 대문자), 본문 단계 부제, 오른쪽 도구와 더 보기(…)를 그린다. 조립은 `Panel::header(make)`로 본문을 만든 직후 같은 창에서 머리 내용을 만든다. `PanelHeader::default().subtitle(view).tools(view)`의 두 인자는 각각 `Into<gpui::AnyView>`다. 소유 뷰가 자기 모델의 변경을 따라 다시 그리므로 셸이 다른 패널의 상태를 조회할 필요가 없다. 가운데 등록 패널은 머리를 등록하면 탭 띠 아래에 이를 표시한다.
-- **더 보기(J10·J11).** `PanelHeader::more(move |cx: &gpui::App| -> Vec<PanelMenuItem> { … })`는 메뉴를 열 때마다 현재 상태에 맞는 행을 준비한다. `PanelMenuItem::new(entry, move |child, window, cx| { … })`는 키트의 `MenuEntry`와 실행 동작을 묶는다. 하위 항목을 고르면 `child`에 해당 번호가 온다. `Panel::header_menu(group)`를 등록한 패널에는 같은 창 메뉴의 해당 묶음이 이어진다. 셸이 끝에 ‘패널 닫기’(Close panel)를 붙인다. 이를 누르면 메뉴가 속한 영역이 닫힌다. 키보드로도 같은 메뉴를 열고 항목을 실행할 수 있다.
+- **더 보기(J10·J11).** `PanelHeader::more(move |cx: &gpui::App| -> Vec<PanelMenuItem> { … })`는 메뉴를 열 때마다 현재 상태에 맞는 행을 준비한다. `PanelMenuItem::new(entry, move |child, window, cx| { … })`는 키트의 `MenuEntry`와 실행 동작을 묶는다. 하위 항목을 고르면 `child`에 해당 번호가 온다. `Panel::header_menu(group)`를 등록한 패널에는 같은 창 메뉴의 해당 묶음이 이어진다. `Panel::header_menu_commands(group, ids)`는 같은 창 메뉴의 명령 중 지정한 ID만 지정 순서로 보여 주고 원래 가용성과 실행 경로를 사용한다. 벤치는 설정·파일 선택·벤치 쪽·사전 점검·연결 닫기·무장 유지·무인 허가·통전 기록부 다시 읽기의 여덟 명령을 이 방법으로 제공한다. 셸이 끝에 ‘패널 닫기’(Close panel)를 붙인다. 이를 누르면 메뉴가 속한 영역이 닫힌다. 키보드로도 같은 메뉴를 열고 항목을 실행할 수 있다.
 - **문서 도구 줄(J14).** 조립은 `DocumentTab::editor_toolbar(content, run_command)`에 문서의 `AnyView`로 바꿀 수 있는 콘텐츠와 등록 명령 ID를 넘긴다. 왼쪽 빵부스러기·진단 수·팩 상태와 신선도는 문서 쪽 소유다. 셸은 같은 줄 오른쪽에 하위 보기 고르기와 ▷를 배치한다. 문서 안에서 하위 보기를 바꿔도 콘텐츠가 유지된다. `.hbt` 탭의 ▷는 F4와 같은 `RUN_START`이며 팔레트와 같은 가용성 검사를 거친다. 꺼진 이유는 단추의 툴팁으로 읽는다.
 - **처음 켤 때와 복원(J26).** 저장 배치가 없을 때 조립의 처음 선택은 왼쪽 Project, 오른쪽 Command, 아래 Run and debug다. UI 설정이 14일 때 좌우 선호 폭은 각각 270·290px, 아래 선호 높이는 250px다. 저장 배치에서는 기존 열림·닫힘과 선호 크기, 유효한 활성 패널을 사용한다. 없어졌거나 그 영역에 올 수 없는 패널 ID는 그 영역의 첫 등록으로 바꾼다.
+
+### 화면 확대와 View 메뉴 (ADR 0054)
+
+`ZOOM_IN`, `ZOOM_OUT`, `RESET_ZOOM`은 View 메뉴와 명령 팔레트에 등록되는 셸 명령 ID다. 주 단축키는 각각 `Ctrl+=`, `Ctrl+-`, `Ctrl+0`이고 `Ctrl+Shift+=`도 확대한다. 셸의 기존 명령 검사와 미룬 실행을 거친다. 설정 창에서도 같은 키로 두 창의 크기를 함께 바꾼다. 설정 모델이 두 글꼴을 함께 1px씩 바꾸거나 두 설정을 함께 초기화한다. 수정할 수 없는 파일과 잘못된 모양 설정, 어느 한 글꼴의 범위를 넘는 변경은 꺼진 행의 오른쪽 이유 칸에 나타난다.
+
+View 메뉴에는 문서·패널 보기와 진단 이동 다음에 확대·축소·원래 크기가 온다. 다섯 영역 열기·닫기는 계속 명령 팔레트에서 실행할 수 있다. Help 메뉴는 키보드 단축키와 프로그램 정보를 제공한다.

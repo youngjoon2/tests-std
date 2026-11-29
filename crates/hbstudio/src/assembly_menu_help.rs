@@ -40,6 +40,14 @@ fn shortcut_rows() -> Vec<(UiPhrase, String)> {
         })
         .collect();
     rows.extend(hbs_shell::DEBUG_COMMANDS.map(|(key, _, title)| (title, hbs_ui::key_label(key))));
+    rows.extend(hbs_shell::ZOOM_KEYS.map(|(key, id)| {
+        let label = match id {
+            hbs_shell::ZOOM_IN => UiPhrase::new("Zoom In", "확대"),
+            hbs_shell::ZOOM_OUT => UiPhrase::new("Zoom Out", "축소"),
+            _ => UiPhrase::new("Reset Zoom", "원래 크기"),
+        };
+        (label, hbs_ui::key_label(key))
+    }));
     rows.push((
         UiPhrase::new("Switch test format", "테스트 형식 전환"),
         hbs_ui::key_label(hbs_shell::TEST_FORMAT_KEY),

@@ -171,6 +171,15 @@ fn the_bench_header_menu_rechecks_connection_and_pending_reasons_on_open(cx: &mu
             .cx
             .debug_bounds("menu-popup")
             .expect("header stays open after refresh");
+        // The direct actions already in the panel body do not occupy the More menu.
+        for title in ["탐색", "연결", "무장…", "안전 상태로"] {
+            let words = Box::leak(hbs_ui::text_selector(title).into_boxed_str());
+            assert!(
+                main.cx
+                    .debug_bounds(words)
+                    .is_none_or(|r| !popup.contains(&r.center()))
+            );
+        }
         let name = main
             .cx
             .debug_bounds(Box::leak(

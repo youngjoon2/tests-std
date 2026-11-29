@@ -80,8 +80,9 @@ fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppCon
         + 1
         // The new project of FX-NEWPRJ (`assembly_commands.rs`'s `newprj`, not exported either).
         + 1
-        + 16 // UIX menu commands: open file, five editor actions, palette, two run setups, five areas and two Help pages.
+        + 21 // UIX menu commands, including three zoom actions and two Bench commands.
         + SHELL_COMMANDS.len();
+    assert_eq!(main.update(|_, cx| picker.read(cx).items().len()), total);
     for _ in 0..total + 3 {
         main.key("down");
     }

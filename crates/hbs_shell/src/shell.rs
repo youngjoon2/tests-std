@@ -92,7 +92,7 @@ struct Content {
     title: SharedString,
     icon: Icon,
     shortcut: Option<&'static str>,
-    menu_group: Option<hbs_ui::UiPhrase>,
+    menu_group: Option<(hbs_ui::UiPhrase, &'static [&'static str])>,
     header: Option<crate::PanelHeader>,
     more: Entity<Menu>,
     menu_rows: Vec<crate::PanelMenuItem>,
@@ -1162,6 +1162,17 @@ impl Render for Shell {
             .on_action(
                 cx.listener(|this, _: &RunRerun, window, cx| {
                     this.command_key(RUN_RERUN, window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|s, _: &crate::ZoomIn, w, cx| s.command_key(crate::ZOOM_IN, w, cx)),
+            )
+            .on_action(
+                cx.listener(|s, _: &crate::ZoomOut, w, cx| s.command_key(crate::ZOOM_OUT, w, cx)),
+            )
+            .on_action(
+                cx.listener(|s, _: &crate::ResetZoom, w, cx| {
+                    s.command_key(crate::RESET_ZOOM, w, cx)
                 }),
             )
             .on_action(cx.listener(|this, _: &OpenReview, window, cx| {

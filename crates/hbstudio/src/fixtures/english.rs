@@ -36,9 +36,9 @@ pub fn expected_english_titles() -> Vec<(&'static str, &'static str)> {
             "hbstudio.workspace.pick_dut",
             "Workspace: Choose DUT profile",
         ),
-        ("shell.run.start", "Run: Start"),
+        ("shell.run.start", "Run: Start run"),
         ("shell.run.stop", "Run: Stop"),
-        ("shell.run.rerun", "Run: Rerun last run"),
+        ("shell.run.rerun", "Run: Rerun last"),
     ]
 }
 

@@ -5,7 +5,7 @@ pub const RUN_SETTINGS_DIALOG: &str = "hbstudio.dialog.run_settings";
 pub const COMMANDS_STAGE4: [(&str, hbs_ui::UiPhrase); 3] = [
     (
         hbs_shell::RUN_START,
-        hbs_ui::UiPhrase::new("Run: Start", "실행: 실행 시작"),
+        hbs_ui::UiPhrase::new("Run: Start run", "실행: 실행 시작"),
     ),
     (
         hbs_shell::RUN_STOP,
@@ -13,7 +13,7 @@ pub const COMMANDS_STAGE4: [(&str, hbs_ui::UiPhrase); 3] = [
     ),
     (
         hbs_shell::RUN_RERUN,
-        hbs_ui::UiPhrase::new("Run: Rerun last run", "실행: 마지막 실행 다시"),
+        hbs_ui::UiPhrase::new("Run: Rerun last", "실행: 마지막 실행 다시"),
     ),
 ];
 
@@ -84,7 +84,7 @@ pub const COMMANDS_WAVE2: [(&str, hbs_ui::UiPhrase); 29] = [
     ),
     (
         COMMAND_SHOW_RUN,
-        hbs_ui::UiPhrase::new("Run: Show run and debug", "실행: 실행·디버그 보기"),
+        hbs_ui::UiPhrase::new("Run: Show Run and debug", "실행: 실행·디버그 보기"),
     ),
     (
         COMMAND_SHOW_RESULTS,
