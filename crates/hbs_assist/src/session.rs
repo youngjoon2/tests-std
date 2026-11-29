@@ -173,7 +173,7 @@ impl Assist {
         }
         let pending = matches!(self.conversation.phase, Phase::Prompt(_));
         let snapshot = Arc::make_mut(&mut self.conversation);
-        snapshot.update_display(decoded);
+        snapshot.update_display(decoded, turn.0.agent_name);
         if let acp::Event::Permission {
             permission,
             resolution: acp::Resolution::AwaitingDecision,
@@ -316,7 +316,7 @@ impl Assist {
         cx: &mut Context<Self>,
     ) {
         if self.is_session(ticket) {
-            Arc::make_mut(&mut self.conversation).update_display(event);
+            Arc::make_mut(&mut self.conversation).update_display(event, ticket.1);
             cx.emit(AssistEvent::ConversationChanged);
             cx.notify();
         }
@@ -466,7 +466,7 @@ mod tests {
                 .iter()
                 .map(|r| (r.caption.english, r.tool_call()))
                 .collect::<Vec<_>>();
-            assert_eq!(named[0], ("User", None));
+            assert_eq!(named[0], ("You", None));
             // The tool call's report rows, then its request, then the other call's request.
             assert!(
                 named[1..named.len() - 2]
