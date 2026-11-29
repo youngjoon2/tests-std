@@ -12,6 +12,7 @@ use super::ledger::names;
 pub(super) struct Rows {
     lang: hbs_ui::UiLanguage,
     items: Vec<(TreeRow, Option<usize>)>,
+    tips: HashMap<usize, SharedString>,
     positions: HashMap<SharedString, usize>,
     /// For the rows of an observation, what each one is and the name it points at.
     observed: Vec<(usize, ObservedRowKind, String)>,
@@ -177,7 +178,9 @@ impl Rows {
     pub(super) fn add_declaration(
         &mut self,
         declaration: &Result<hbs_workspace::BenchDeclaration, hbs_schema::language::LocalizedText>,
-        collapsed: &HashSet<SharedString>,
+        roles: Option<
+            &Result<hbs_workspace::BenchRolesProfile, hbs_schema::language::LocalizedText>,
+        >,
     ) {
         let lang = self.lang;
         let bench = match declaration {
@@ -194,7 +197,33 @@ impl Rows {
                 return;
             }
         };
-        let declared = lang.label("Declared", "선언됨");
+        let info = self.push(
+            None,
+            "declaration-origin".into(),
+            lang.label("Devices in bench file", "벤치 파일의 장치"),
+            String::new(),
+            None,
+            Icon::Info,
+        );
+        self.tips.insert(
+            info,
+            lang.label(
+                "Device declarations and wiring from the saved bench file.",
+                "저장된 벤치 파일의 장치와 배선입니다.",
+            )
+            .into(),
+        );
+        if let Some(Err(reason)) = roles {
+            self.push(
+                None,
+                "declaration-profile-error".into(),
+                lang.label("DUT profile", "DUT 프로필"),
+                lang.select(&reason.english, &reason.korean).clone(),
+                None,
+                Icon::Warning,
+            );
+        }
+        let profile = roles.and_then(|r| r.as_ref().ok());
         let mut wires = HashMap::<_, Vec<_>>::new();
         for (profile, wire) in bench.wiring.iter().map(|wire| (None, wire)).chain(
             bench
@@ -209,36 +238,51 @@ impl Rows {
         }
         for device in &bench.devices {
             let key = id(&["declared-device", device.name.as_str()]);
-            let open = !collapsed.contains(&key);
             let children = wires.remove(&device.name).unwrap_or_default();
+            let mut links = Vec::new();
+            let mut tip = vec![format!(
+                "{} · {}",
+                lang.label("Driver", "드라이버"),
+                device.driver.value.as_str()
+            )];
+            for (dut, wire) in &children {
+                let target = std::iter::once(device.name.as_str())
+                    .chain(wire.target.value.rest.iter().map(String::as_str))
+                    .collect::<Vec<_>>()
+                    .join(".");
+                let scope = dut.map_or(String::new(), |d| format!("{} · ", d.as_str()));
+                tip.push(format!("{scope}{} → {target}", wire.role.as_str()));
+                let kind = profile
+                    .filter(|p| dut.is_none_or(|d| &p.name == d))
+                    .and_then(|p| p.roles.iter().find(|r| r.name == wire.role))
+                    .map(|r| r.type_name.as_str());
+                let link = (wire.role.as_str(), kind);
+                if !links.contains(&link) {
+                    links.push(link);
+                }
+            }
+            let unknown = lang.label("Unknown type", "타입 알 수 없음");
+            let detail = links
+                .iter()
+                .filter(|(role, ty)| {
+                    ty.is_some() || !links.iter().any(|(r, k)| r == role && k.is_some())
+                })
+                .map(|(role, ty)| format!("{} → {role}", ty.unwrap_or(unknown)))
+                .collect::<Vec<_>>()
+                .join(", ");
             let parent = self.push(
                 None,
                 key,
                 device.name.as_str(),
-                format!("{declared} · {}", device.driver.value.as_str()),
-                (!children.is_empty()).then_some(open),
-                Icon::Bench,
+                if detail.is_empty() {
+                    unknown.to_owned()
+                } else {
+                    detail
+                },
+                None,
+                Icon::Device,
             );
-            if open {
-                for (n, (profile, wire)) in children.into_iter().enumerate() {
-                    let target = std::iter::once(device.name.as_str())
-                        .chain(wire.target.value.rest.iter().map(String::as_str))
-                        .collect::<Vec<_>>()
-                        .join(".");
-                    let detail = match profile {
-                        Some(p) => format!("{declared} · {} · {target}", p.as_str()),
-                        None => format!("{declared} · {target}"),
-                    };
-                    self.push(
-                        Some(parent),
-                        id(&["declared-wire", device.name.as_str(), &n.to_string()]),
-                        wire.role.as_str(),
-                        detail,
-                        None,
-                        Icon::Link,
-                    );
-                }
-            }
+            self.tips.insert(parent, tip.join("\n").into());
         }
         // A syntactically valid wire may refer to a device the file never declared.
         for (profile, wire) in bench
@@ -456,6 +500,9 @@ impl TreeSource for Rows {
     }
     fn row(&self, index: usize) -> Option<TreeRow> {
         self.items.get(index).map(|r| r.0.clone())
+    }
+    fn row_tooltip(&self, index: usize) -> Option<SharedString> {
+        self.tips.get(&index).cloned()
     }
     fn position(&self, id: &str) -> Option<usize> {
         self.positions.get(id).copied()

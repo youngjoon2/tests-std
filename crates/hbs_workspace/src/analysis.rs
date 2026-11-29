@@ -1485,9 +1485,7 @@ pub fn layer_reason_text_in(
 ) -> String {
     let label = |en, ko| language.text(hbs_schema::language::Phrase::new(en, ko));
     match reason {
-        LayerReason::NotThisKind => {
-            label("Unavailable for this file type", "이 파일 종류에는 없음").into()
-        }
+        LayerReason::NotThisKind => label("unsupported file type", "이 파일 종류에는 없음").into(),
         LayerReason::NotToml => label("Could not read as TOML", "TOML로 읽지 못함").into(),
         LayerReason::RegistryLoading => label("Loading registry", "레지스트리를 읽는 중").into(),
         LayerReason::ProjectFile(_) => label(

@@ -864,15 +864,8 @@ fn selected_file_shows_the_saved_wires_before_discovery_and_clears_them_when_it_
     let rows = w.update(|_, cx| panel.read(cx).frame(cx).rows);
     assert!(rows.iter().any(|r| {
         r.label.as_deref() == Some("psu1")
-            && r.detail
-                .as_deref()
-                .is_some_and(|d| d.contains("rigol.dp800"))
-    }));
-    assert!(rows.iter().any(|r| {
-        r.label.as_deref() == Some("main")
-            && r.detail
-                .as_deref()
-                .is_some_and(|d| d.contains("ecu_a · psu1.ch1"))
+            && r.detail.as_deref().is_some_and(|d| d.contains("→ main"))
+            && r.icon == Some(Icon::Device)
     }));
     context.update(w, |c, cx| {
         c.set(

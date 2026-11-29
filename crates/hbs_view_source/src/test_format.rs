@@ -464,6 +464,7 @@ impl Render for TestFormatView {
                             style.metrics,
                         ))
                     })
+                    .px(gap)
                     .child(badge),
             )
             .child(hbs_ui::painted_text(title))
@@ -524,17 +525,17 @@ impl Render for TestFormatView {
                     .child(style.section_row_with_label_width(
                         lang.label("Slot", "슬롯"),
                         row.mapping.clone(),
-                        gpui::px(90.),
+                        gpui::px(style.metrics.rem_pixels(90. / 14.)),
                     ))
                     .child(style.section_row_with_label_width(
                         lang.label("CSV row", "CSV 행"),
                         style.code_box(row.raw.clone()),
-                        gpui::px(90.),
+                        gpui::px(style.metrics.rem_pixels(90. / 14.)),
                     ))
                     .child(style.section_row_with_label_width(
                         row.cells[7].clone(),
                         style.code_box(row.source.clone()),
-                        gpui::px(90.),
+                        gpui::px(style.metrics.rem_pixels(90. / 14.)),
                     )),
             )
         })

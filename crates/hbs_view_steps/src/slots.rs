@@ -87,7 +87,13 @@ fn fact(kind: &NodeKind, lang: UiLanguage) -> Option<Fact> {
         NodeKind::Let { source, .. } => return Some(reading("let", source)),
         NodeKind::Within(_) => ("within", None, "within"),
         NodeKind::Wait(_) => ("wait", None, "wait"),
-        NodeKind::Call(_) => ("call", None, "call"),
+        NodeKind::Call(call) => {
+            return Some(Fact {
+                kind: "call",
+                role: None,
+                short: format!("call {}", call.name.value.as_str()).into(),
+            });
+        }
         NodeKind::Ask(_) => ("ask", None, "ask"),
         NodeKind::Operator(_) => ("operator", None, "operator"),
         NodeKind::Step(_) => return None,
@@ -173,7 +179,13 @@ pub(crate) fn build(
                         .get(&card.source.line)
                         .filter(|_| card.source.file == file)?;
                     Some(f.role.as_ref().map_or_else(
-                        || card.raw.trim().to_owned(),
+                        || {
+                            if f.kind == "call" {
+                                f.short.to_string()
+                            } else {
+                                card.raw.trim().to_owned()
+                            }
+                        },
                         |r| format!("{r}.{}", f.short),
                     ))
                 })
@@ -196,7 +208,9 @@ pub(crate) fn build(
             .and_then(|l| card_lines.get(&l).copied())
             .or_else(|| row.parent.and_then(|p| owners[p]));
         owners.push(slot);
-        if let Some(i) = slot {
+        if let Some(i) = slot
+            && !(row.line == Some(cards[i].source.line) && cards[i].title.is_some())
+        {
             slots[i].row_count += 1;
         }
         if let (Some(i), Some(f)) = (slot, row.line.and_then(|l| facts.get(&l))) {
@@ -263,6 +277,12 @@ pub(crate) fn build(
             };
             slot.counters.push((icon, text));
         }
+        slot.counters.sort_by_key(|(icon, _)| match icon {
+            hbs_ui::icons::Icon::Run => 0,
+            hbs_ui::icons::Icon::Search => 1,
+            hbs_ui::icons::Icon::Square => 2,
+            _ => 3,
+        });
         slot.counts = counts
             .iter()
             .map(|(name, n)| format!("{name} {n}"))
@@ -295,6 +315,8 @@ pub(crate) fn build(
                     Some(role) => format!("{role}.{}", f.short),
                     None => raw.to_owned(),
                 }
+            } else if let Some(role) = &f.role {
+                format!("{} {role}.{}", f.kind, f.short)
             } else {
                 raw.to_owned()
             };

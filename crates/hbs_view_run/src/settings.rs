@@ -66,30 +66,30 @@ impl Choices {
     }
     fn row_of(&self, index: usize) -> Option<Row<'_>> {
         let lang = self.lang;
-        let file_start = 3;
-        let scope_start = file_start + self.files.len();
-        let options = scope_start + self.scopes.len();
-        let profiles = options + 4;
-        let image = profiles + 1 + self.profiles.len();
+        let scope_start = 1 + self.files.len();
+        let target = scope_start + self.scopes.len();
+        let profiles = target + 2;
+        let image = profiles + self.profiles.len();
+        let options = image + self.image_rows();
         match index {
-            0 => Some(Row::Section(lang.label("Target", "대상"))),
-            1 => Some(Row::Target),
-            2 => Some(Row::Section(lang.label("Tests", "테스트"))),
-            i if i < scope_start => self.files.get(i - file_start).map(Row::File),
-            i if i < options => self.scopes.get(i - scope_start).map(Row::Scope),
+            0 => Some(Row::Section(lang.label("Tests", "테스트"))),
+            i if i < scope_start => self.files.get(i - 1).map(Row::File),
+            i if i < target => self.scopes.get(i - scope_start).map(Row::Scope),
+            i if i == target => Some(Row::Section(
+                lang.label("Target and profiles", "대상과 프로필"),
+            )),
+            i if i == target + 1 => Some(Row::Target),
+            i if i < image => self.profiles.get(i - profiles).map(Row::Profile),
+            i if i < options => Some(Row::Image(
+                self.images
+                    .as_ref()
+                    .and_then(|r| r.as_ref().ok())
+                    .and_then(|names| names.get(i - image)),
+            )),
             i if i == options => Some(Row::Section(lang.label("Options", "옵션"))),
             i if i == options + 1 => Some(Row::RealTime),
             i if i == options + 2 => Some(Row::Debug),
             i if i == options + 3 => Some(Row::PauseOnFailure),
-            i if i == profiles => Some(Row::Section(lang.label("DUT profiles", "DUT 프로필"))),
-            i if i < image => self.profiles.get(i - profiles - 1).map(Row::Profile),
-            i if i == image => Some(Row::Section(lang.label("Image", "이미지"))),
-            i if i < image + 1 + self.image_rows() => Some(Row::Image(
-                self.images
-                    .as_ref()
-                    .and_then(|r| r.as_ref().ok())
-                    .and_then(|names| names.get(i - image - 1)),
-            )),
             _ => None,
         }
     }
@@ -127,7 +127,7 @@ fn switch(lang: hbs_ui::UiLanguage, on: bool) -> Option<gpui::SharedString> {
 }
 impl Choices {
     fn len(&self) -> usize {
-        self.scopes.len() + self.files.len() + self.image_rows() + self.profiles.len() + 9
+        self.scopes.len() + self.files.len() + self.image_rows() + self.profiles.len() + 7
     }
     fn labels(&self, row: Row<'_>) -> (String, Option<gpui::SharedString>) {
         let lang = self.lang;
@@ -1563,7 +1563,7 @@ impl RunSettingsView {
                 .bg(style.theme.color(hbs_ui::theme::Token::TabBarBackground))
                 .pr(gpui::px(style.metrics.padding()))
                 .justify_between();
-            if i == 2 {
+            if i == 0 {
                 let n = self.choices.chosen_files.len();
                 let total = self.choices.files.len();
                 let count = hbs_ui::ui_format!(
@@ -1587,6 +1587,7 @@ impl RunSettingsView {
         }
         if matches!(row, Row::Target) {
             return div()
+                .px(gpui::px(style.metrics.padding()))
                 .flex()
                 .items_center()
                 .gap(gpui::px(style.metrics.padding()))
@@ -1714,7 +1715,7 @@ impl RunSettingsView {
         }
         if let Row::Image(image) = row {
             let (label, value) = self.choices.labels(Row::Image(image));
-            let index = i - (self.choices.len() - self.choices.image_rows());
+            let index = i - (self.choices.len() - 4 - self.choices.image_rows());
             let generation = self.choices.generation;
             let mut element = div()
                 .size_full()
@@ -1750,13 +1751,16 @@ impl RunSettingsView {
             }
             return element.into_any_element();
         }
+        let radio = matches!(row, Row::Scope(_));
+        let file = matches!(row, Row::File(_));
         let chosen = match row {
             Row::File(path) => Some(self.choices.chosen_files.contains(path)),
             Row::Profile(path) => Some(self.choices.chosen_profiles.contains(path)),
-            Row::Scope(c) if c.scope.is_some() => Some(c.scope == self.choices.selected),
+            Row::Scope(c) => Some(c.scope.is_some() && c.scope == self.choices.selected),
             _ => None,
         };
         let (label, detail) = self.choices.labels(row);
+        let detail = detail.filter(|v| !radio || v != lang.label("Selected", "선택됨"));
         let generation = self.choices.generation;
         div()
             .id(("run-setting", i))
@@ -1781,23 +1785,60 @@ impl RunSettingsView {
                 });
             })
             .children(chosen.map(|on| {
-                let icon = if on { Icon::Checked } else { Icon::Square };
-                icon.draw(style.theme, hbs_ui::theme::Token::Icon, style.metrics)
+                let size = gpui::px(style.metrics.body_size());
+                let token = hbs_ui::theme::Token::TextAccent;
+                if radio {
+                    return div()
+                        .w(size)
+                        .flex_shrink_0()
+                        .text_color(style.theme.color(if on {
+                            token
+                        } else {
+                            hbs_ui::theme::Token::TextMuted
+                        }))
+                        .child(if on { "●" } else { "○" })
+                        .into_any_element();
+                }
+                div()
+                    .w(size)
+                    .h(size)
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .border_1()
+                    .border_color(style.theme.color(if on {
+                        token
+                    } else {
+                        hbs_ui::theme::Token::Border
+                    }))
+                    .when(on, |d| {
+                        d.bg(style.theme.color(token))
+                            .text_color(gpui::white())
+                            .child("✓")
+                    })
+                    .into_any_element()
             }))
-            .child(div().min_w_0().flex_1().child(hbs_ui::TruncatedLabel::new(
-                ("run-choice-title", i),
-                label,
-                self.appearance.clone(),
-            )))
-            .children(detail.map(|reason| {
+            .child(
                 div()
                     .min_w_0()
-                    .max_w(gpui::relative(0.55))
+                    .when(!file, |d| d.flex_1())
                     .child(hbs_ui::TruncatedLabel::new(
+                        ("run-choice-title", i),
+                        label,
+                        self.appearance.clone(),
+                    )),
+            )
+            .children(detail.map(|reason| {
+                div().min_w_0().max_w(gpui::relative(0.55)).child(
+                    hbs_ui::TruncatedLabel::new(
                         ("run-choice-detail", i),
                         reason,
                         self.appearance.clone(),
-                    ))
+                    )
+                    .secondary()
+                    .color(hbs_ui::theme::Token::TextMuted),
+                )
             }))
             .into_any_element()
     }

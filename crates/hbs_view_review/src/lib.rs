@@ -164,7 +164,7 @@ pub fn diff_text(line: &hbs_assist::DiffLine) -> String {
         DiffSide::Removed => '-',
         DiffSide::Added => '+',
     };
-    format!("{mark} {}: {}", line.line, line.text)
+    format!("{mark} {}  {}", line.line, line.text)
 }
 
 /// The changed lines of the selected fragment (`row`): a list of one-line rows of a bounded
@@ -529,8 +529,8 @@ impl Render for ReviewPanel {
         if let (Some(index), Some(file)) = (preview, new_file) {
             // A new file (contract 59, 4.4 (b)): where it comes from, whether its analysis is
             // stale (package AIC-STALE), its lines (all added), the notes of its analysis.
-            let mut detail = style
-                .section(lang.label("Details", "상세"))
+            let mut detail = div()
+                .px(gpui::px(style.metrics.padding()))
                 .id("review-detail")
                 .children(note_badge(
                     file.notes.clone(),
@@ -549,20 +549,18 @@ impl Render for ReviewPanel {
             }
             // Its lines come with the comparison, made off the render.
             if let Some(changes) = self.row_changes(index, cx) {
-                detail = detail
-                    .child(self.painted.label(place_text(lang, &changes)))
-                    .child(diff_lines(
-                        index,
-                        changes.lines,
-                        self.painted.clone(),
-                        style,
-                    ));
+                detail = detail.child(diff_lines(
+                    index,
+                    changes.lines,
+                    self.painted.clone(),
+                    style,
+                ));
             }
             content = content.child(detail);
         }
         if let (Some(index), Some(row)) = (preview, active) {
-            let mut detail = style
-                .section(lang.label("Details", "상세"))
+            let mut detail = div()
+                .px(gpui::px(style.metrics.padding()))
                 .id("review-detail")
                 .children(note_badge(
                     row.notes.clone(),
@@ -580,14 +578,12 @@ impl Render for ReviewPanel {
             // for a row without one, the two excerpts as before.
             match self.row_changes(index, cx) {
                 Some(changes) => {
-                    detail = detail
-                        .child(self.painted.label(place_text(lang, &changes)))
-                        .child(diff_lines(
-                            index,
-                            changes.lines,
-                            self.painted.clone(),
-                            style,
-                        ));
+                    detail = detail.child(diff_lines(
+                        index,
+                        changes.lines,
+                        self.painted.clone(),
+                        style,
+                    ));
                 }
                 None => {
                     detail = detail
@@ -621,12 +617,12 @@ impl Render for ReviewPanel {
             ]
         } else {
             vec![
+                (1, lang.label("Reject", "거절"), accepted.is_some()),
                 (
                     0,
                     lang.label("Accept", "수락"),
                     accepted.is_some_and(|(selectable, _)| selectable),
                 ),
-                (1, lang.label("Reject", "거절"), accepted.is_some()),
                 (3, lang.label("Reject all", "모두 거절"), true),
                 (
                     2,
@@ -681,7 +677,18 @@ impl Render for ReviewPanel {
                 buttons = buttons.child(button);
             }
         }
-        area = area.child(header).child(list).child(buttons);
+        let fragment = preview
+            .and_then(|i| self.row_changes(i, cx))
+            .map(|c| place_text(lang, &c));
+        area = area.child(header).child(list).child(
+            div()
+                .flex()
+                .justify_between()
+                .items_center()
+                .px(gpui::px(style.metrics.padding()))
+                .children(fragment)
+                .child(buttons),
+        );
         area.child(content)
     }
 }

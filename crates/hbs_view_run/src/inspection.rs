@@ -69,6 +69,7 @@ pub(crate) struct InspectionView {
     pub lines: Arc<[(SharedString, Icon)]>,
     pub readings: Vec<[SharedString; 5]>,
     pub first_reading: usize,
+    pub unknown_targets: Vec<(usize, SharedString)>,
 }
 
 pub(crate) fn lines(
@@ -87,7 +88,16 @@ pub(crate) fn lines(
     let levels = bench_levels(run, station, registry);
     let mut out = Vec::new();
     held_lines(lang, run, inspection, &mut out);
+    let first_target = out.len();
     target_lines(lang, debug, inspection, &levels, &mut out);
+    let unknown_targets = inspection
+        .targets
+        .iter()
+        .take(INSPECTION_ROWS_MAX)
+        .enumerate()
+        .filter(|(_, t)| t.outcome.is_none() || t.state.is_none())
+        .map(|(i, t)| (first_target + i, format!("{}.state", t.role).into()))
+        .collect();
     observer_lines(lang, run, debug, inspection, &mut out);
     let first_reading = out.len();
     let readings = reading_lines(lang, run, debug, station, &levels, &mut out);
@@ -95,6 +105,7 @@ pub(crate) fn lines(
         lines: out.into(),
         readings,
         first_reading,
+        unknown_targets,
     }
 }
 

@@ -855,7 +855,8 @@ impl PacksPanel {
         Some(
             div()
                 .flex()
-                .items_center()
+                .items_start()
+                .px(gpui::px(style.metrics.padding()))
                 .gap(gpui::px(style.metrics.padding()))
                 .child(
                     div()

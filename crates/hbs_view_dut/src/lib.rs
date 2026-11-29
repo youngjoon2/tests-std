@@ -38,6 +38,7 @@ pub enum DutEvent {
     OpenFile(DocumentId),
 }
 pub struct DutView {
+    docked_toolbar: bool,
     services: DutServices,
     id: DocumentId,
     look: Entity<UiAppearance>,
@@ -104,14 +105,11 @@ impl DutView {
                                 .w(gpui::px(style.metrics.rem_pixels(12.)))
                                 .max_w(gpui::relative(0.45))
                                 .min_w_0()
-                                .child(
-                                    hbs_ui::TruncatedLabel::new(
-                                        ("profile-key", index),
-                                        field.label,
-                                        appearance.clone(),
-                                    )
-                                    .secondary(),
-                                ),
+                                .child(hbs_ui::TruncatedLabel::new(
+                                    ("profile-key", index),
+                                    field.label,
+                                    appearance.clone(),
+                                )),
                         )
                         .children(field.detail.map(|value| {
                             hbs_ui::TruncatedLabel::new(
@@ -203,6 +201,7 @@ impl DutView {
             fields: None,
             registry: None,
             selected: None,
+            docked_toolbar: false,
             epoch: Rc::new(()),
             message: None,
         };
@@ -524,8 +523,31 @@ impl DutView {
             })
     }
 }
-impl Render for DutView {
+struct DutTools {
+    view: Entity<DutView>,
+    path: gpui::AnyView,
+    _sub: gpui::Subscription,
+}
+impl Render for DutTools {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.view
+            .update(cx, |v, cx| v.tools(Some(self.path.clone()), cx))
+    }
+}
+impl DutView {
+    /// Mount the path and document actions in the shell's subview toolbar.
+    pub fn editor_toolbar(&mut self, path: gpui::AnyView, cx: &mut Context<Self>) -> gpui::AnyView {
+        self.docked_toolbar = true;
+        let view = cx.entity();
+        cx.notify();
+        cx.new(|cx| DutTools {
+            _sub: cx.observe(&view, |_, _, cx| cx.notify()),
+            view,
+            path,
+        })
+        .into()
+    }
+    fn tools(&self, path: Option<gpui::AnyView>, cx: &mut Context<Self>) -> gpui::Div {
         let style = self.look.read(cx).snapshot();
         let lang = style.language;
         let writable = self.writable(cx);
@@ -537,7 +559,11 @@ impl Render for DutView {
             .gap(gpui::px(style.metrics.space()))
             .border_b_1()
             .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
-            .when_some(doc.as_ref(), |d, doc| {
+            .px(gpui::px(style.metrics.padding()))
+            .when_some(path.clone(), |d, v| {
+                d.child(div().flex_1().min_w_0().child(v))
+            })
+            .when_some(doc.as_ref().filter(|_| path.is_none()), |d, doc| {
                 d.child(
                     div().flex_1().min_w_0().child(
                         hbs_ui::TruncatedLabel::new(
@@ -631,11 +657,15 @@ impl Render for DutView {
                     }),
             );
         }
-        div()
-            .flex()
-            .flex_col()
-            .size_full()
-            .child(bar)
+        bar
+    }
+}
+impl Render for DutView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = self.look.read(cx).snapshot();
+        let lang = style.language;
+        let writable = self.writable(cx);
+        div().flex().flex_col().size_full().when(!self.docked_toolbar,|d| d.child(self.tools(None,cx)))
             .when(!writable, |v| {
                 v.child(lang.label("Safety fields are read-only", "안전 항목 읽기 전용"))
             })

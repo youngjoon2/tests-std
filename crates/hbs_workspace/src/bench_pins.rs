@@ -58,3 +58,17 @@ pub fn saved_bench_declaration(
     };
     Ok(decoded_bench)
 }
+
+/// The resolved roles of the selected saved profile. Call on the background executor.
+pub fn saved_bench_roles(
+    path: &Path,
+) -> Result<hbs_bench::DutProfile, hbs_schema::language::LocalizedText> {
+    let beside = crate::beside::Beside::new(0);
+    crate::derived::load_profile(
+        path,
+        &hbs_schema::UnitTable::product(),
+        &mut beside.reader(),
+    )
+    .map(|loaded| loaded.profile)
+    .map_err(|problem| crate::analysis::listed_reason(&problem))
+}

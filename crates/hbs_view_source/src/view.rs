@@ -212,6 +212,7 @@ impl SourceView {
     fn toolbar(&self, path: Option<gpui::AnyView>, cx: &App) -> gpui::Div {
         let style = self.appearance.read(cx).snapshot();
         let mut strip = div()
+            .pr(px(style.metrics.space()))
             .flex()
             .w_full()
             .min_w_0()
@@ -253,18 +254,19 @@ impl SourceView {
             )
         });
         strip = strip.child(trail.when_some(title, |bar, title| {
-            bar.child("›").child(
-                div()
-                    .flex()
-                    .min_w_0()
-                    .flex_1()
-                    .debug_selector(|| "source-toolbar-scope".into())
-                    .child(hbs_ui::TruncatedLabel::new(
-                        "source-scope",
-                        title.to_string(),
-                        self.appearance.clone(),
-                    )),
-            )
+            bar.child(hbs_ui::icons::Icon::Right.draw(style.theme, Token::TextMuted, style.metrics))
+                .child(
+                    div()
+                        .flex()
+                        .min_w_0()
+                        .flex_1()
+                        .debug_selector(|| "source-toolbar-scope".into())
+                        .child(hbs_ui::TruncatedLabel::new(
+                            "source-scope",
+                            title.to_string(),
+                            self.appearance.clone(),
+                        )),
+                )
         }));
         for (i, (item, &(icon, tone))) in language
             .strip
@@ -304,6 +306,25 @@ impl SourceView {
                                     .text_color(style.theme.color(Token::TextMuted)),
                             )
                         } else {
+                            if item.kind == StripKind::Pack {
+                                let (name, state) = text.split_once(": ").unwrap_or(("", &text));
+                                return indicator
+                                    .child(
+                                        hbs_ui::TruncatedLabel::new(
+                                            ("strip-pack", i),
+                                            name.to_owned(),
+                                            self.appearance.clone(),
+                                        )
+                                        .secondary(),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .whitespace_nowrap()
+                                            .text_size(px(style.metrics.secondary_size()))
+                                            .child(state.to_owned()),
+                                    );
+                            }
                             indicator.max_w(px(style.metrics.rem_pixels(11.))).child(
                                 hbs_ui::TruncatedLabel::new(
                                     ("source-strip-item", i),

@@ -66,12 +66,12 @@ impl Section {
                 "파일마다 테스트가 있습니다. 파일을 펼쳐 테스트를 고르면 원문으로 이동합니다.",
             ),
             Self::Commands => lang.label(
-                "These commands are groups declared in project scripts. Select one to open its declaration.",
-                "프로젝트 스크립트에서 선언한 그룹 명령입니다. 명령을 고르면 선언으로 이동합니다.",
+                "Tests use call to run these groups. Select a group to open its declaration.",
+                "테스트는 call로 이 그룹을 부릅니다. 그룹을 고르면 선언으로 이동합니다.",
             ),
             Self::Profiles => lang.label(
-                "A profile names the roles a board uses, their device types and its simulation model.",
-                "프로필마다 보드에서 쓰는 역할과 장비 타입, 시뮬레이션 모델을 정합니다.",
+                "A profile declares the role names tests use, their device types and limits, and the simulation model.",
+                "프로필은 테스트가 쓰는 역할 이름, 장비 타입과 한계, 시뮬레이션 모델을 정합니다.",
             ),
         }
     }

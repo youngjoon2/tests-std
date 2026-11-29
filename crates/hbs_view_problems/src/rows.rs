@@ -204,19 +204,18 @@ pub(crate) fn layer_records(
 }
 
 /// The icon of a layer summary row.
-pub(crate) fn layer_icon(record: &LayerRecord) -> Icon {
+pub(crate) fn layer_icon(record: &LayerRecord) -> Option<Icon> {
     match record {
-        LayerRecord::Searching => Icon::Search,
+        LayerRecord::Searching => Some(Icon::Search),
+        LayerRecord::Unavailable { .. } => Some(Icon::Warning),
         LayerRecord::Counts {
-            freshness: Freshness::Stale,
-            ..
-        }
-        | LayerRecord::Unavailable {
-            freshness: Freshness::Stale,
-            ..
-        } => Icon::Refresh,
-        LayerRecord::Unavailable { .. } => Icon::Warning,
-        LayerRecord::Counts { .. } => Icon::Success,
+            by_severity,
+            freshness,
+        } => [0, 2, 1, 3]
+            .into_iter()
+            .find(|&i| by_severity[i].1 > 0)
+            .map(|i| SEVERITIES[i].2)
+            .or_else(|| (*freshness == Freshness::Stale).then_some(Icon::Refresh)),
     }
 }
 
@@ -465,7 +464,7 @@ impl TreeSource for Rows {
                         )
                         .into(),
                 ),
-                Icon::File,
+                Some(Icon::File),
             ),
             1..=3 => {
                 let record = &file.layers[offset - 1];
@@ -524,7 +523,7 @@ impl TreeSource for Rows {
                         },
                     ),
                     Some(format!("{}{stale}", r.message).into()),
-                    icon,
+                    Some(icon),
                 )
             }
         };
@@ -533,7 +532,7 @@ impl TreeSource for Rows {
             depth: u16::from(offset != 0),
             label: label.into(),
             detail,
-            icon: Some(icon),
+            icon,
             expanded: (offset == 0).then(|| !self.collapsed.contains(&file.document)),
         })
     }

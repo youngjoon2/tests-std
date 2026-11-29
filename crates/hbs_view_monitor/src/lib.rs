@@ -42,7 +42,7 @@ pub struct MonitorHead {
 }
 
 // Relative shares of the six text columns; the numeric strip fills the remaining width.
-const MONITOR_WIDTHS: [f32; 6] = [0.17, 0.10, 0.12, 0.12, 0.22, 0.11];
+const MONITOR_WIDTHS: [f32; 6] = [0.16, 0.14, 0.16, 0.12, 0.22, 0.09];
 
 pub struct MonitorPanel {
     list: Entity<VirtualList>,

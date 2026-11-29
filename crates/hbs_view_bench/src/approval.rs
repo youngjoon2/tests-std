@@ -678,7 +678,8 @@ impl Focusable for ApprovalDialog {
 }
 impl Render for ApprovalDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let lang = self.look.read(cx).snapshot().language;
+        let style = self.look.read(cx).snapshot();
+        let lang = style.language;
         let mut view = div()
             .on_key_down(cx.listener(Self::form_key))
             .flex()
@@ -688,7 +689,7 @@ impl Render for ApprovalDialog {
                 [lang.label("Software cannot provide an emergency stop.",SAFETY_NOTICE),lang.label("If the host stops or the process tree is terminated, only the instrument watchdog and OVP/OCP remain active.",HARDWARE_NOTICE)]
                     .map(|notice| div().debug_selector(move || notice.into()).child(notice)),
             )
-            .child(div().h(px(250.)).child(self.tree.clone()));
+            .child(div().h(px(style.metrics.rem_pixels(250. / 14.))).child(self.tree.clone()));
         if self.purpose == ApprovalPurpose::Permit {
             // The kit's toggle (package AIC-TGL): the name stays, the switch shows the state.
             let label = lang.label(
@@ -924,8 +925,10 @@ impl ConnectionReview {
     }
 }
 impl Render for ConnectionReview {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().h(px(280.)).child(self.tree.clone())
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .h(px(self.look.read(cx).snapshot().metrics.rem_pixels(20.)))
+            .child(self.tree.clone())
     }
 }
 

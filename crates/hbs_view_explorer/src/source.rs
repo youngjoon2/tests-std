@@ -155,7 +155,7 @@ impl TreeSource for ExplorerSource {
         if self.inner.has_sections {
             depth.saturating_sub(1)
         } else {
-            depth
+            depth.saturating_add(1)
         }
     }
 
@@ -169,7 +169,13 @@ impl TreeSource for ExplorerSource {
             && row.note.as_deref() == Some(self.language.label("Selected", "고름"));
         TreeRowStyle {
             section,
-            detail: if section {
+            detail: if section
+                || matches!(row.kind, ExplorerRowKind::File { .. })
+                    && row
+                        .note
+                        .as_ref()
+                        .is_some_and(|n| n.parse::<usize>().is_ok())
+            {
                 TreeDetailStyle::Count
             } else if selected {
                 TreeDetailStyle::Accent

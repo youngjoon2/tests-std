@@ -138,12 +138,12 @@ impl Field {
             hbs_ui::UiLanguage::Korean => &self.title[1],
         }
     }
-    fn element(&self, lang: hbs_ui::UiLanguage) -> AnyElement {
+    fn element(&self, lang: hbs_ui::UiLanguage, metrics: hbs_ui::metrics::UiMetrics) -> AnyElement {
         div()
             .flex()
             .flex_col()
-            .min_w(gpui::px(100.))
-            .max_w(gpui::px(240.))
+            .min_w(gpui::px(metrics.rem_pixels(100. / 14.)))
+            .max_w(gpui::px(metrics.rem_pixels(240. / 14.)))
             .child(self.title(lang).clone())
             .child(match &self.pick {
                 Some(pick) => pick.combo.clone().into_any_element(),
@@ -806,7 +806,7 @@ impl MonitorPanel {
         toolbar = toolbar.child(
             Button::new(
                 "manual-send",
-                lang.label("Manual request", "수동 요청"),
+                lang.label("Send", "보내기"),
                 &f.focus[2],
                 self.look.clone(),
             )
@@ -849,12 +849,13 @@ impl MonitorPanel {
             .gap(gpui::px(style.metrics.space()))
             .flex()
             .flex_wrap()
-            .child(f.role.element(lang))
-            .child(f.member.element(lang));
+            .child(f.role.element(lang, style.metrics))
+            .child(f.member.element(lang, style.metrics));
         for (_, field) in &f.params {
-            fields = fields.child(field.element(lang));
+            fields = fields.child(field.element(lang, style.metrics));
         }
         let mut body = div()
+            .px(gpui::px(style.metrics.padding()))
             .flex()
             .flex_col()
             // The bench state is a status: icon and words (ux.md 3, FR-UXB-10).
@@ -894,7 +895,12 @@ impl MonitorPanel {
                     .child(toolbar),
             )
             .children(f.summary.clone().map(hbs_ui::painted_text))
-            .children(f.request.as_ref().err().cloned().map(hbs_ui::painted_text))
+            .children(f.request.as_ref().err().cloned().map(|t| {
+                div()
+                    .text_size(gpui::px(style.metrics.secondary_size()))
+                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                    .child(hbs_ui::painted_text(t))
+            }))
             .children(f.last.clone());
         if let Some(d) = &f.direct {
             body = body.child(d.element(&self.look, &f.focus[4], cx));

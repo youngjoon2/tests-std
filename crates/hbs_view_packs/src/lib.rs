@@ -65,6 +65,7 @@ fn icon_row(
     look: &Entity<UiAppearance>,
 ) -> gpui::AnyElement {
     div()
+        .px(gpui::px(style.metrics.padding()))
         .flex()
         .flex_1()
         .min_w_0()
@@ -185,8 +186,15 @@ impl PacksPanel {
                             ),
                         )
                         .child(
-                            TruncatedLabel::new(("pack-place", i), place.clone(), row_look.clone())
-                                .secondary(),
+                            div().max_w(gpui::relative(0.15)).min_w_0().child(
+                                TruncatedLabel::new(
+                                    ("pack-place", i),
+                                    place.clone(),
+                                    row_look.clone(),
+                                )
+                                .secondary()
+                                .color(hbs_ui::theme::Token::TextMuted),
+                            ),
                         )
                         .children(icon.map(|icon| {
                             icon.draw(
@@ -200,7 +208,7 @@ impl PacksPanel {
                             )
                         }))
                         .child(
-                            div().max_w(gpui::relative(0.45)).min_w_0().child(
+                            div().flex_shrink_0().whitespace_nowrap().child(
                                 TruncatedLabel::new(
                                     ("pack-state", i),
                                     state.clone(),
@@ -534,7 +542,7 @@ impl PacksPanel {
             return;
         };
         let lang = self.look.read(cx).snapshot().language;
-        let lines: Arc<[DetailLine]> = entry_lines(lang, pack, place).into();
+        let lines: Arc<[DetailLine]> = entry_lines(lang, pack, place, &reg.registry).into();
         let n = lines.len();
         *self.detail.borrow_mut() = lines;
         self.details.update(cx, |l, cx| l.set_count(n, cx));
@@ -552,9 +560,53 @@ impl PacksPanel {
 /// The detail of a pack the registry lists, before any folder inspection: what the registry
 /// itself read (FR-UXB-23). [Inspect folder] adds what only the engine reads (the run lines,
 /// the interpreter, the files in the digest).
-fn entry_lines(lang: hbs_ui::UiLanguage, p: &PackEntry, place: PackPlace) -> Vec<DetailLine> {
+fn entry_lines(
+    lang: hbs_ui::UiLanguage,
+    p: &PackEntry,
+    place: PackPlace,
+    registry: &hbs_catalog::Registry,
+) -> Vec<DetailLine> {
+    let contents = if p.selected {
+        let commands = registry
+            .commands()
+            .iter()
+            .filter(|c| match &c.origin {
+                hbs_catalog::CommandOrigin::Type(t) => p.types.binary_search(t).is_ok(),
+                hbs_catalog::CommandOrigin::Pack(id) => id == &p.id,
+                _ => false,
+            })
+            .count();
+        let twins = p
+            .types
+            .iter()
+            .filter_map(|t| registry.type_by_id(t))
+            .filter(|t| t.twin.is_some())
+            .count();
+        hbs_ui::ui_format!(
+            lang,
+            "{} types · {} drivers · {commands} commands · {twins} twins",
+            "타입 {}개 · 드라이버 {}개 · 명령 {commands}개 · 쌍둥이 {twins}개",
+            p.types.len(),
+            p.drivers.len()
+        )
+    } else {
+        lang.label(
+            "Unavailable (pack declarations not contributed)",
+            "쓸 수 없음(팩 선언이 등록되지 않음)",
+        )
+        .into()
+    };
     let mut lines: Vec<(SharedString, Option<Icon>)> = vec![
-        (lang.label("Pack", "팩").into(), None),
+        (
+            format!(
+                "{} {} · {}",
+                p.id.as_str(),
+                p.version,
+                place_name(lang, place)
+            )
+            .into(),
+            None,
+        ),
         (
             format!("{} {} · {}", p.id.as_str(), p.version, p.digest.as_str()).into(),
             None,
@@ -586,14 +638,7 @@ fn entry_lines(lang: hbs_ui::UiLanguage, p: &PackEntry, place: PackPlace) -> Vec
         ));
     }
     lines.push((
-        hbs_ui::ui_format!(
-            lang,
-            "Contents · {} types · {} drivers",
-            "내용 · 타입 {}개 · 드라이버 {}개",
-            p.types.len(),
-            p.drivers.len()
-        )
-        .into(),
+        format!("{} · {contents}", lang.label("Contents", "내용")).into(),
         None,
     ));
     let driver_heading = lines.len();
@@ -630,10 +675,7 @@ fn entry_lines(lang: hbs_ui::UiLanguage, p: &PackEntry, place: PackPlace) -> Vec
     let types_heading = lines.len();
     lines.push((lang.label("Types", "타입").into(), None));
     for t in &p.types {
-        lines.push((
-            hbs_ui::ui_format!(lang, "Type · {t}", "타입 · {t}").into(),
-            None,
-        ));
+        lines.push((t.to_string().into(), None));
     }
     lines.push((
         lang.label(
@@ -649,12 +691,16 @@ fn entry_lines(lang: hbs_ui::UiLanguage, p: &PackEntry, place: PackPlace) -> Vec
         .map(|(i, (text, icon))| DetailLine {
             field: match i {
                 1 => Some((
-                    format!("{} {}", p.id.as_str(), p.version).into(),
+                    lang.label("Digest", "다이제스트").into(),
                     p.digest.as_str().to_owned().into(),
                 )),
                 2 => Some((
                     lang.label("Pack location", "팩 자리").into(),
                     place_name(lang, place).into(),
+                )),
+                3 => Some((
+                    lang.label("Permission", "허용").into(),
+                    state(lang, p.state).into(),
                 )),
                 4 => Some((
                     lang.label("License", "라이선스").into(),
@@ -662,14 +708,7 @@ fn entry_lines(lang: hbs_ui::UiLanguage, p: &PackEntry, place: PackPlace) -> Vec
                 )),
                 n if n + 1 == driver_heading => Some((
                     lang.label("Contents", "내용").into(),
-                    hbs_ui::ui_format!(
-                        lang,
-                        "{} types · {} drivers",
-                        "타입 {}개 · 드라이버 {}개",
-                        p.types.len(),
-                        p.drivers.len()
-                    )
-                    .into(),
+                    contents.clone().into(),
                 )),
                 _ => None,
             },
@@ -724,9 +763,9 @@ impl Render for PacksPanel {
                     .min_h_0()
                     .flex()
                     .child(
-                        style
-                            .section(lang.label("Packs", "팩"))
-                            .w(gpui::relative(0.34))
+                        div()
+                            .px(gpui::px(style.metrics.space()))
+                            .w(gpui::relative(0.40))
                             .min_w_0()
                             .flex()
                             .flex_col()

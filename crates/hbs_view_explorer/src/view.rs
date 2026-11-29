@@ -467,6 +467,7 @@ impl ExplorerView {
         });
         if current {
             self.show(source, Some(Arc::clone(&inputs.snapshot)), cx);
+            self.select_caret(cx);
         } else {
             self.dropped += 1;
             release(source, cx);
@@ -881,8 +882,7 @@ impl Render for ExplorerView {
             .flex_col()
             .size_full()
             .min_h_0()
-            .gap(px(metrics.space()))
-            .p(px(metrics.padding()))
+            .gap(px(if self.folders { metrics.space() } else { 0. }))
             .bg(theme.color(Token::PanelBackground))
             .text_color(theme.color(Token::Text))
             .font_family(FONT_FAMILY)
@@ -893,11 +893,31 @@ impl Render for ExplorerView {
             })
             .when_some(project, |panel, name| {
                 let open = self.root_open || !self.tags.is_empty();
-                let label = name.clone();
+                let toggle = move |_: &mut Window, cx: &mut App| {
+                    let _ = view.update(cx, |v, cx| {
+                        if v.tags.is_empty() {
+                            v.root_open = !v.root_open;
+                            cx.notify();
+                        }
+                    });
+                };
+                let key = toggle.clone();
                 panel.child(
                     div()
+                        .id("project-root")
+                        .track_focus(&self.root_focus)
                         .flex()
                         .items_center()
+                        .h(px(metrics.tree_row_height()))
+                        .gap(px(metrics.space()))
+                        .px(px(metrics.space()))
+                        .on_click(move |_, w, cx| toggle(w, cx))
+                        .on_key_down(move |e, w, cx| {
+                            if matches!(e.keystroke.key.as_str(), "enter" | "space") {
+                                key(w, cx);
+                                cx.stop_propagation();
+                            }
+                        })
                         .child(
                             (if open {
                                 hbs_ui::icons::Icon::Down
@@ -906,21 +926,8 @@ impl Render for ExplorerView {
                             })
                             .draw(theme, Token::Icon, metrics),
                         )
-                        .child(
-                            hbs_ui::Button::new(
-                                "project-root",
-                                label,
-                                &self.root_focus,
-                                self.appearance.clone(),
-                            )
-                            .disabled(!self.tags.is_empty())
-                            .on_activate(move |_, cx| {
-                                let _ = view.update(cx, |v, cx| {
-                                    v.root_open = !v.root_open;
-                                    cx.notify();
-                                });
-                            }),
-                        ),
+                        .child(hbs_ui::icons::Icon::Folder.draw(theme, Token::Icon, metrics))
+                        .child(name),
                 )
             })
             .when_some(state_message(self.lang, &self.state), |panel, message| {

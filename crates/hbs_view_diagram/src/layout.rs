@@ -84,7 +84,13 @@ impl Layout {
                 None => test.title.clone(),
             };
             let first = layout.nodes.len();
-            let root = layout.push(test.source, &test.step, title, false, None);
+            let root = layout.push(
+                test.source,
+                &test.step,
+                format!("test {title}"),
+                false,
+                None,
+            );
             if test.skip.is_some() {
                 layout.nodes[root].chain.icon = Some(hbs_ui::icons::Icon::Info);
             }
@@ -441,18 +447,6 @@ impl Layout {
                             end: end.0,
                         });
                     }
-                    let timeout = crate::drawing::interval_text(
-                        lang,
-                        PlanInterval {
-                            anchor: PlanAnchor::PreviousLine,
-                            length: *timeout,
-                        },
-                    );
-                    let row = &mut self.nodes[i].chain;
-                    row.detail = Some(match &row.detail {
-                        Some(detail) => format!("{detail} · timeout · {timeout}").into(),
-                        None => format!("timeout · {timeout}").into(),
-                    });
                 }
                 ProjectedKind::Window(w) => self.window_marks(w, i, text),
                 ProjectedKind::Start(start) => {
@@ -677,16 +671,18 @@ impl Visible {
                         .find(|(kind, _, _)| *kind == mark.kind)
                         .map(|(_, en, ko)| layout.lang.label(en, ko))
                         .unwrap_or("");
-                    mark.interval.map_or_else(
-                        || word.to_owned(),
-                        |span| {
-                            let length = hbs_workspace::plan_length_text_in(
-                                span.length,
-                                crate::model_language(layout.lang),
-                            );
-                            format!("{word} · {length}")
-                        },
-                    )
+                    mark.interval
+                        .filter(|p| matches!(p.length, Length::Known(_)))
+                        .map_or_else(
+                            || word.to_owned(),
+                            |span| {
+                                let length = hbs_workspace::plan_length_text_in(
+                                    span.length,
+                                    crate::model_language(layout.lang),
+                                );
+                                format!("{word} · {length}")
+                            },
+                        )
                 })
                 .collect::<Vec<_>>()
                 .join(" · ");
