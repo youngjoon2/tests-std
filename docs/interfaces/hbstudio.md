@@ -225,7 +225,7 @@ pub fn layout_rejected_text_in(lang: UiLanguage, cause: &str) -> String;  pub fn
 
 ## 49.7 상태 표시줄 항목 (계획 7.4의 7, OD-24)
 
-항목 셋은 `hbstudio`의 `Render` 엔티티이고 키트의 `StatusLabel`과 `TruncatedLabel`만으로 그린다(계획 G-9). 셸의 버튼 다음에 `STATUS_ITEMS`의 차례로 등록한다(`ux.md` 1 [출발점]). 줄의 글은 한 줄이고(CR과 LF가 빈칸 하나가 된다) 전체 글은 툴팁에 있다. 줄은 바뀔 때(모델의 사건, 활성 탭의 바뀜, 알림) 준비하고 render 안에서 짓지 않는다(PF-1). `Assembly::status`가 세 항목이 지금 쥔 것이다.
+항목 셋은 `hbstudio`의 `Render` 엔티티이고 키트의 `StatusLabel`과 `TruncatedLabel`만으로 그린다(계획 G-9). 셸은 왼쪽 패널 아이콘·진단 수와 문서의 줄·열 사이에 세 항목을 `STATUS_ITEMS` 순서로 둔다(`ux.md` 1 [출발점]). 줄의 글은 한 줄이고(CR과 LF가 빈칸 하나가 된다) 전체 글은 툴팁에 있다. 줄은 바뀔 때(모델의 사건, 활성 탭의 바뀜, 알림) 준비하고 render 안에서 짓지 않는다(PF-1). `Assembly::status`가 세 항목이 지금 쥔 것이다.
 
 1. **`STATUS_DOCUMENT`**(`document_status`). 활성 문서 탭의 스냅샷으로: `dirty`이면 `저장 안 됨`, `saving`이 `Some`이면 `저장 중`, 둘이면 둘 다 그 차례로, `save_error`가 `Some`이면 그 뒤에 `저장하지 못함: {원인}`(남은 임시 파일이 있으면 그것도, `save_error_text`). 활성 문서 탭이 없거나 어느 것도 아니면 비었다. 이 항목이 탭 띠의 이름 붙은 예외의 받침이다(`ux.md` 3, ADR 0025 B7).
 2. **`STATUS_SETTINGS`**(`settings_status`). 문제가 있는 동안 보인다. 문제의 차례: 쓸 수 없는 파일(폴더를 모름 → `쓸 수 없음(설정 폴더를 알 수 없음: 시스템 오류 {code})`, 깨짐·읽지 못함·너무 큼 → `설정 파일 오류`), `Invalid`인 값마다(`SETTINGS_ITEMS`의 차례) `잘못된 설정: {이름}`, `changed_on_disk`이면 `디스크의 설정 파일이 바뀜`, `Stored::No`인 값마다(같은 차례) `설정이 저장되지 않음: {이름}`. 줄은 첫 문제와 ` 외 {n}건`이고 툴팁은 모든 문제를 ` · `로 잇는다. `이름`은 설정 창의 항목 이름(`hbs_view_settings::SETTINGS_ITEMS`)이다. 아직 읽지 않은 파일(`NotRead`), `Missing`, 쓰는 중(`Writing`)은 문제가 아니다. 스냅샷 말고는 아무것도 이 항목을 지우지 않는다(`ux.md` 11). 활성으로 하면 설정 창을 연다.
@@ -288,7 +288,7 @@ pub fn layout_rejected_text_in(lang: UiLanguage, cause: &str) -> String;  pub fn
 - 2부의 명령 넷(`COMMANDS_PART2`)은 49.21이다(행 c2가 자기 파일에 두었다).
 - `파일: 새 문서`의 `CreateFailed`와 곧바로 돌려준 `Err`는 알림이다(`create_failed_text`, `create_refused_text`). 새 문서는 경로를 먼저 고른다. 이름 없는 문서와 다른 이름으로 저장이 없다(OD-12).
 
-**제목 표시줄의 메뉴.** `assembly_menu.rs`의 `MENU`는 File, Edit, View, Run, Debug, Bench, Help 순서다. 각 행은 명령 ID로 등록의 키와 가용성을 읽고 팔레트와 같은 명령을 실행한다. 최근 폴더 항목은 작업공간의 실제 목록, 결과 내보내기 항목은 내보내기 명령으로 펼친다. Help는 `assembly_menu_help.rs`에서 앱 안의 키 목록과 제품 정보를 연다. File의 Settings와 `Ctrl+,`는 같은 설정 창을 연다.
+**제목 표시줄의 메뉴.** `assembly_menu.rs`의 `MENU`는 File, Edit, View, Run, Debug, Bench, Help 순서다. 각 행은 명령 ID로 등록의 키와 가용성을 읽고 팔레트와 같은 명령을 실행한다. 오른쪽 칸에는 실행 가능한 명령의 키나 꺼진 명령의 이유가 보인다. 최근 폴더 항목은 작업공간의 실제 목록, 결과 내보내기 항목은 내보내기 명령으로 펼친다. Help는 `assembly_menu_help.rs`에서 앱 안의 키 목록과 제품 정보를 연다. File의 Settings와 `Ctrl+,`는 같은 설정 창을 연다.
 
 **경로 창**(OD-20). 폴더와 새 문서의 경로는 gpui의 시스템 경로 창으로 고른다. 시험은 그 창을 거치지 않고 그 뒤의 함수(`open_folder`, `Documents::create`)를 부른다. 경로 창은 소유자 화면 확인표에 오른다. 고르지 않고 닫으면 아무 일도 없다. 경로 창의 실패는 알림이다.
 

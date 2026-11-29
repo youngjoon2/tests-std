@@ -204,7 +204,8 @@ fn edit_and_file_reuse_their_commands_and_run_offers_export_choices() {
 #[test]
 fn the_status_items_are_in_the_order_of_ux_1() {
     let ux = section(UX, UX_1);
-    assert!(ux.contains("셸의 버튼 다음에 문서, 설정, 메시지의 차례로 놓인다"));
+    assert!(ux.contains("왼쪽 패널 아이콘과 진단 수 뒤에 가변 빈칸을 둔다"));
+    assert!(ux.contains("그 오른쪽에 문서·설정·메시지 항목, 줄과 열"));
     let names = ["document", "settings", "message"];
     for (id, name) in expected_status_items().iter().zip(names) {
         assert_eq!(*id, format!("hbstudio.status.{name}"));

@@ -141,7 +141,7 @@ flowchart TD
 | `index.rs` | 저장된 테스트와 최상위 `group`의 이름·선언 `LineId`, 상속을 해석한 DUT 역할·시뮬레이션 모델 또는 해석 거부 사유를 색인한다. 정규화한 문서 파일을 스캔 항목에 대응시킨다. 단위 시험이 있다 | `index_file`, `index_profile`, `IndexTable`, `ScanFiles`, `ProjectSnapshot::groups`, `ProjectSnapshot::profile` |
 | `context.rs` | entity `WorkspaceContext`. 고른 DUT 프로필, 벤치, 대상과 그 세대. 프로젝트 폴더마다 마지막 선택을 기억하고 되살린다 | `WorkspaceContext`, `ContextSnapshot`, `ContextEvent`, `Target`, `ProjectChoices`, `RestoreRequest` |
 | `navigator.rs` | entity `Navigator`. 작업공간의 선택 하나, 위치로 가기 요청, 기록된 줄을 여는 요청과 그 답 | `Navigator`, `SelectionSnapshot`, `NavigatorEvent`, `NavLineEvent`, `NavTarget`, `ViewTag` |
-| `settings.rs` | entity `Settings`. 로밍 폴더의 `settings.toml`을 배경에서 읽고 키 하나씩 범위 패치로 쓴다. 키는 `quality-rules.md` 2장의 2~11번 열 | `Settings`, `SettingsSnapshot`, `SettingsEvent`, `SettingKey`, `SETTING_KEYS`, `Language` |
+| `settings.rs` | entity `Settings`. 로밍 폴더의 `settings.toml`을 배경에서 읽고 범위 패치로 쓴다. 화면 확대는 UI·내용 크기 두 키를 한 번에 교체한다. 키는 `quality-rules.md` 2장의 2~12번 열 | `Settings`, `SettingsSnapshot`, `SettingsEvent`, `SettingKey`, `SETTING_KEYS`, `Language` |
 | `ui_state.rs` | entity `UiStateStore`. 로컬 폴더의 `ui-state.json`을 한 번 읽고 하나씩 쓴다. 글의 꼴(JSON 판 1)도 여기다 | `UiStateStore`, `UiState`, `UiStateLoad`, `UiStateEvent`, `ui_state_to_text`, `ui_state_from_text` |
 | `folders.rs` | 앱 폴더 둘과 실행 파일 곁의 앱 자리(`hbs_files::app_places`를 넘겨준다). 단위 시험이 있다 | `AppFolders`, `AppPlaces`, `FolderError`, `app_places` |
 | `registry.rs` | entity `Registries`. 팩 자리를 찾아 `hbs_files::load_registry_with_drivers`로 적재하고 `hbs_catalog::Registry::build`로 지어 세대와 함께 발행한다(배경, 한 번에 하나). 프로젝트 파일 상태, 그룹 명령 파일, 벤치 드라이버 스키마, 신뢰 기록 뿌리를 싣는다 | `Registries`, `RegistryState`, `RegistryReady`, `RegistryEvent`, `PackPlaceInputs`, `ProjectFileState` |
@@ -563,7 +563,7 @@ flowchart TD
 
 ## hbs_shell
 
-`shell.rs`는 제목·패널 머리·가운데 탭을 배치하고 `shell_status.rs`는 패널 아이콘, 진단 수, 커서 위치와 대상 선택을 그린다. `shell_palette.rs`는 선택한 메뉴 그룹을 열고, `shell_panel.rs`는 등록된 패널의 영역을 열고 현재 패널을 바꾼다.
+`shell.rs`는 제목과 가운데 탭을 배치한다. `shell_status.rs`는 패널의 부제와 도구·더 보기 메뉴, 상태줄의 패널 아이콘·진단 수·커서와 대상 선택을 그린다. `shell_subview.rs`가 문서 위치·보기 고르기·실행 단추를 한 줄에 놓는다. `shell_palette.rs`는 선택한 메뉴 그룹을 열고, `shell_panel.rs`는 등록된 패널의 영역을 열고 현재 패널을 바꾼다.
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
@@ -833,7 +833,7 @@ flowchart TD
 
 **자리와 자료.**
 
-- 자리: dock 왼쪽의 등록 패널 `탐색`(`EXPLORER_TITLE`)이다. `crates/hbstudio/src/assembly_register.rs`의 `registry`가 `EXPLORER_PANEL`(`hbstudio.panel.explorer`)로 `Region::Left`에 등록하고 공장에서 `create_explorer`를 부른다. 보이기는 명령 `hbstudio.show.explorer`다. 위에 태그 거르기 칸, 그 아래 상태 줄, 나머지에 키트 트리가 있다. 화면 기준은 [`ux.md` 2.1](../../spec/ux.md#21-대응표-요구)의 "탐색" 줄과 [2.1.3](../../spec/ux.md#213-탐색-2단계)이다.
+- 자리: dock 왼쪽의 등록 패널 `탐색`(`EXPLORER_TITLE`)이다. `crates/hbstudio/src/assembly_register.rs`의 `registry`가 `EXPLORER_PANEL`(`hbstudio.panel.explorer`)로 `Region::Left`에 등록하고 공장에서 `create_explorer`를 부른다. 보이기는 명령 `hbstudio.show.explorer`다. Tests는 선언별 구역과 파일을 키트 트리로 그린다. Folders에서 태그 거르기 칸과 폴더 트리를 보인다. 화면 기준은 [`ux.md` 2.1](../../spec/ux.md#21-대응표-요구)의 "탐색" 줄과 [2.1.3](../../spec/ux.md#213-탐색-2단계)이다.
 - 스냅샷: 서비스 묶음은 `ExplorerServices`(공개 필드 `project`, `navigator`)다. 그리는 자료는 `hbs_workspace::Project`의 `ProjectState`와 그 안의 `ProjectSnapshot`(항목, 파일 종류, 테스트 색인, 저장 안 된 항목)이다. 만들 때 `Project::state`를 읽고 그 뒤로는 `ProjectEvent::Changed`를 따른다. 모델은 [#hbs_workspace](#hbs_workspace).
 - 사건·동작: `ExplorerEvent::FilterRejected`와 `ExplorerEvent::RenderFailed`만 낸다. 조립은 `crates/hbstudio/src/assembly_window.rs`의 `open_main_window`에서 알림으로 받는다. 행의 활성은 사건이 아니라 `Navigator::go_to`에 주는 `NavRequest`다(파일과 링크는 `NavTarget::Start`, 테스트는 `NavTarget::Test`). 조립이 `crates/hbstudio/src/assembly.rs`의 `NavigatorEvent::Requested`에서 연다. 공개 설정자는 `ExplorerView::set_tag_filter`와 `ExplorerView::set_project_state`다.
 
@@ -1432,7 +1432,7 @@ flowchart TD
 
 ## hbstudio
 
-`assembly_register.rs`는 탐색기를 만들 때 작업공간의 선택에 연결한다. `examples/uix/`의 `uix_scenes`는 fixture 사본과 격리한 설정으로 앱의 명령을 실행한다. `capture.ps1`은 선택한 장면·언어·테마의 창을 찍어 `target/uix/shots/`에 PNG와 색인을 남긴다.
+`assembly_register.rs`는 탐색기를 만들 때 작업공간의 선택에 연결한다. `examples/uix/`의 `uix_scenes`는 fixture 사본과 격리한 설정으로 앱의 명령을 실행한다. `uix_scenes --list`가 24개 장면을 열거한다. File·View 메뉴, Tests·Folders 탐색, Outline, Problems, Conversation·Review를 각각 실제 메뉴와 패널로 연다. `capture.ps1`은 주 창 1400×860, 설정 창 820×520에서 선택한 장면을 찍는다. 두 언어와 두 테마로 전체를 찍으면 `target/uix/shots/`에 PNG 96장과 색인이 생긴다.
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
