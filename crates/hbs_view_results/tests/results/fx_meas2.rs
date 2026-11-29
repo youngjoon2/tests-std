@@ -83,10 +83,15 @@ fn the_selected_record_is_exported_as_the_line_csv_of_hbs_export(cx: &mut TestAp
             Some("고른 기록 없음")
         );
         open_record(&mut v, &services, &folder);
-        assert!(v.debug_bounds(button).is_some(), "{button}");
+        let trigger = v
+            .debug_bounds(lang.label("text:Export", "text:내보내기"))
+            .unwrap();
+        v.simulate_click(trigger.center(), gpui::Modifiers::none());
+        draw(&mut v);
+        let popup = v.debug_bounds("menu-popup").unwrap();
+        assert!(popup.size.height > gpui::px(0.), "{button}");
         assert_eq!(reason(&mut v, &view, RecordAction::ExportLines, lang), None);
-        v.update(|_, cx| view.update(cx, |r, cx| r.perform(RecordAction::ExportLines, cx)))
-            .unwrap_or_else(|e| panic!("{}", e.text_in(lang)));
+        v.simulate_keystrokes("end enter");
         draw(&mut v);
         assert!(v.did_prompt_for_new_path());
         assert_eq!(

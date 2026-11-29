@@ -138,6 +138,21 @@ impl TestFormatView {
     pub fn painted_lines(&self, cx: &App) -> Vec<hbs_ui::tree::TreeRowFrame> {
         self.tree.read(cx).frame().rows
     }
+    /// Last painted CSV grid, including the display cells of each visible row.
+    #[cfg(feature = "fixtures")]
+    pub fn csv_frame(
+        &self,
+        cx: &App,
+    ) -> Option<(hbs_ui::table::TableFrame, Vec<Vec<SharedString>>)> {
+        let (grid, table, _) = self.grid.as_ref()?;
+        let frame = table.read(cx).frame();
+        let cells = frame
+            .rows
+            .iter()
+            .map(|(index, _)| grid.rows[*index].cells.clone())
+            .collect();
+        Some((frame, cells))
+    }
     /// The tree of the lines, for tests that activate a row as the kit does.
     #[cfg(feature = "fixtures")]
     pub fn tree(&self) -> Entity<Tree> {
@@ -251,7 +266,9 @@ impl TestFormatView {
             } else if let Some(r) = ready {
                 match convert(&doc.text, source, &r.registry) {
                     Ok(s) if source == Format::Hbt => {
-                        return Preview::Grid(crate::csv_grid::Grid::converted(&s, &doc.text, lang));
+                        return Preview::Grid(crate::csv_grid::Grid::converted(
+                            &s, &doc.text, lang,
+                        ));
                     }
                     Err(err) if source == Format::Hbt => {
                         return Preview::Grid(crate::csv_grid::Grid::refusals(&err, lang));
@@ -338,7 +355,8 @@ impl Render for TestFormatView {
                 let _ = weak.update(cx, |view, cx| view.refresh(cx));
             });
         }
-        let lang = self.appearance.read(cx).snapshot().language;
+        let style = self.appearance.read(cx).snapshot();
+        let lang = style.language;
         let badge = lang.label("Read-only", "읽기 전용");
         div()
             .size_full()
@@ -362,15 +380,17 @@ impl Render for TestFormatView {
                 .child(div().flex_1().min_h_0().child(table.clone()))
                 .when_some(row, |d, row| {
                     d.child(
-                        div()
+                        style
+                            .section(lang.label("Details", "상세"))
                             .id("csv-details")
                             .flex()
                             .flex_col()
                             .max_h(gpui::relative(0.35))
                             .overflow_y_scroll()
-                            .child(lang.label("Details", "상세"))
-                            .child(row.raw.clone())
-                            .when(!grid.refused, |d| d.child(row.source.clone())),
+                            .child(style.code_box(row.raw.clone()))
+                            .when(!grid.refused, |d| {
+                                d.child(style.code_box(row.source.clone()))
+                            }),
                     )
                 })
             })

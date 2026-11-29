@@ -189,3 +189,7 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 - `pub fn tests_evidence_in(lang: UiLanguage, record: &RunResults) -> Vec<Vec<String>>`: 접은 기록의 테스트(`RunResult::tests`)마다, 그 판정 줄 아래에 이 보기가 그리는 증거 행의 글(`words::evidence`, 사람의 답인 `ask` 줄 포함)을 줄의 차례로 준다. 행이 판정 사건을 고르는 법은 그리기와 같은 함수다(`verdict_events`: 줄의 step마다 기록 차례로 하나씩).
 - `pub use words::end as end_state_text_in`: 통로의 끝 상태의 낱말.
 - 시험: 조립의 `aic_f::views::a_record_is_the_results_views`(보기가 그리는 행의 낱말과 같은 기록의 사실).
+
+## 내용 화면 배치 (UIX-B)
+
+실행 기록과 선택한 기록의 결과가 나란히 놓인다. 내보내기 메뉴의 JUnit XML, CSV, 줄 단위 CSV는 각 형식의 기존 경로 선택과 파일 쓰기를 호출한다. 내보내기 중에는 같은 자리에 쓸 수 없는 이유를 표시한다.

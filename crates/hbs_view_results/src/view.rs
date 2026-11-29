@@ -34,6 +34,7 @@ pub struct ResultsView {
     appearance: Entity<UiAppearance>,
     history: Entity<Tree>,
     rows: Entity<Tree>,
+    export_menu: Entity<hbs_ui::menu::Menu>,
     history_rows: Rc<Items>,
     displayed_history: Option<Arc<[RunEntry]>>,
     rows_data: Rc<Items>,
@@ -99,7 +100,38 @@ pub fn create_results(
                 cx,
             )
         });
+        let export_menu = cx.new(|cx| {
+            let entries = [
+                ("JUnit XML", "JUnit XML"),
+                ("CSV", "CSV"),
+                ("Export line CSV", "줄 단위 CSV로 내보내기"),
+            ]
+            .map(|(en, ko)| hbs_ui::menu::MenuEntry::new(ko).with_english(Some(en.into())));
+            hbs_ui::menu::Menu::new(
+                "내보내기",
+                entries.into(),
+                appearance.clone(),
+                tab_index + 2 + RecordAction::ExportJunit.slot() as isize,
+                cx,
+            )
+            .with_english("Export")
+        });
         let subs = vec![
+            cx.subscribe(
+                &export_menu,
+                |view: &mut ResultsView, _, selected: &hbs_ui::menu::MenuSelected, cx| {
+                    let actions = [
+                        RecordAction::ExportJunit,
+                        RecordAction::ExportCsv,
+                        RecordAction::ExportLines,
+                    ];
+                    if let Some(&action) = actions.get(selected.index)
+                        && let Err(e) = view.perform(action, cx)
+                    {
+                        view.notice(e.text_in(view.language), cx);
+                    }
+                },
+            ),
             cx.observe(&appearance, |v: &mut ResultsView, appearance, cx| {
                 let lang = appearance.read(cx).snapshot().language;
                 if lang == v.language {
@@ -138,6 +170,7 @@ pub fn create_results(
             appearance,
             history,
             rows,
+            export_menu,
             history_rows: Rc::default(),
             displayed_history: None,
             rows_data: Rc::default(),
@@ -774,7 +807,8 @@ impl Focusable for ResultsView {
 }
 impl Render for ResultsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let lang = self.appearance.read(cx).snapshot().language;
+        let style = self.appearance.read(cx).snapshot();
+        let lang = style.language;
         let counted = self.painted.clone();
         let rows = self.rows.clone();
         let history = self.history.clone();
@@ -807,21 +841,21 @@ impl Render for ResultsView {
                 .flex_1()
                 .flex()
                 .child(
-                    div()
+                    style
+                        .section(lang.label("Run history", "실행 기록"))
                         .w(gpui::relative(0.32))
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .child(lang.label("Run history", "실행 기록"))
                         .child(div().flex_1().min_h_0().child(self.history.clone())),
                 )
                 .child(
-                    div()
+                    style
+                        .section(lang.label("Results", "결과"))
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .child(lang.label("Results", "결과"))
                         .child(div().flex_1().min_h_0().child(self.rows.clone())),
                 ),
         )

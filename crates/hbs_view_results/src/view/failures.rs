@@ -92,25 +92,21 @@ impl ResultsView {
                     lang.label("Next failure row", "다음 실패"),
                     cx,
                 ))
-                .child(self.action_button(
-                    crate::RecordAction::ExportJunit,
-                    "record-export-junit",
-                    lang.label("Export JUnit XML", "JUnit XML로 내보내기"),
-                    cx,
-                ))
-                .child(self.action_button(
-                    crate::RecordAction::ExportCsv,
-                    "record-export-csv",
-                    lang.label("Export CSV", "CSV로 내보내기"),
-                    cx,
-                ))
-                // FX-MEAS2: the line report of `hbs export --format csv-lines`.
-                .child(self.action_button(
-                    crate::RecordAction::ExportLines,
-                    "record-export-lines",
-                    lang.label("Export line CSV", "줄 단위 CSV로 내보내기"),
-                    cx,
-                ))
+                .map(|row| {
+                    if self
+                        .action_reason(crate::RecordAction::ExportJunit)
+                        .is_some()
+                    {
+                        row.child(self.action_button(
+                            crate::RecordAction::ExportJunit,
+                            "record-export",
+                            lang.label("Export", "내보내기"),
+                            cx,
+                        ))
+                    } else {
+                        row.child(self.export_menu.clone())
+                    }
+                })
                 .children(self.walk_buttons(cx));
         }
         Some(row.into_any_element())
