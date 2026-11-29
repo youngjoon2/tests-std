@@ -58,7 +58,7 @@ Most documents are written in Korean. The names of files and sections below are 
 ### `adr/`: decision records
 
 - **Who:** anyone who wants to know why something is the way it is.
-- **What:** records 0016 to 0052, from the 2026-11-19 change to a generic bench studio ([ADR 0016](adr/0016-generic-bench-studio-pivot.md)) on. Records 0001–0015 come from before that change and are kept in the git tag `pre-pivot`.
+- **What:** records 0016 to 0053, from the 2026-11-19 change to a generic bench studio ([ADR 0016](adr/0016-generic-bench-studio-pivot.md)) on. Records 0001–0015 come from before that change and are kept in the git tag `pre-pivot`.
 - **Start with:** the index [adr/README.md](adr/README.md), with each record's summary, decider, date and state.
 
 ### `spec/`: requirements and screen rules
