@@ -581,7 +581,7 @@ impl Render for DutView {
             });
             bar = bar.child(
                 Button::new(name, label, &self.focus[i], self.look.clone())
-                    .disabled_reason(unavailable.clone())
+                    .unavailable(unavailable.clone())
                     .on_activate(move |_, cx| {
                         let unavailable = unavailable.clone();
                         let _ = entity.update(cx, |v, cx| {

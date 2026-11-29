@@ -101,6 +101,19 @@ fn marks(
 }
 
 impl ResultsView {
+    /// Commands shown in the panel's More menu. The selected records and the window language
+    /// can both change between openings.
+    pub fn more_actions(&self) -> [(RecordAction, gpui::SharedString); 2] {
+        let lang = self.language;
+        [
+            (
+                RecordAction::SourceLine,
+                lang.label("Source line", "원본 줄").into(),
+            ),
+            (RecordAction::Remove, self.removal_label()),
+        ]
+    }
+
     pub(super) fn update_position(&mut self) {
         let lang = self.language;
         let record = self.record.as_deref();

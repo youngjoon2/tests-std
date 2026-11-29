@@ -50,11 +50,13 @@ impl Controls {
         let more = cx.new(|cx| {
             Menu::new(
                 "더 보기",
-                vec![
-                    MenuEntry::new("개발 중으로 지정")
-                        .with_english(Some("Mark as in development".into())),
-                    MenuEntry::new("새로 고침").with_english(Some("Refresh".into())),
-                ],
+                [
+                    ("Mark as in development", "개발 중으로 지정"),
+                    ("Refresh", "새로 고침"),
+                ]
+                .into_iter()
+                .map(|(en, ko)| MenuEntry::new(ko).with_english(Some(en.into())))
+                .collect(),
                 look.clone(),
                 tab + 10,
                 cx,
