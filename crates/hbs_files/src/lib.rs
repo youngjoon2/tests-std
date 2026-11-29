@@ -77,7 +77,7 @@ pub use kind::{FileKind, kind_of};
 pub use limits::{
     INPUT_LIMITS, InputClass, InputLimitExceeded, InputLimits, PACK_PAYLOAD_LIMITS,
     TEXT_INPUT_BYTES_MAX, TEXT_INPUT_LINE_MAX, check_input_limits, read_input_limited,
-    read_input_limited_in, read_limited_exact,
+    read_limited_exact,
 };
 pub use load::{
     load_pack_test, load_registry, load_registry_with_drivers, load_registry_with_drivers_in,

@@ -26,15 +26,15 @@ pub(super) fn project(start: &Path) -> Result<Option<(PathBuf, hbs_bench::Projec
     })?;
     root.map(|root| {
         let path = root.join(hbs_files::PROJECT_FILE);
-        let input = crate::reading::read_input_limited(
-            &path,
-            None,
-            hbs_files::InputClass::Project.limits(),
-        )
-        .map_err(|error| match error {
-            hbs_files::InputError::Read { detail, .. } => bad(&path, detail),
-            other => CliError::Input(other),
-        })?;
+        let input =
+            hbs_files::read_input_limited(&path, None, hbs_files::InputClass::Project.limits())
+                .map_err(|error| match error {
+                    hbs_files::InputError::Read { detail, .. } => bad(&path, detail),
+                    hbs_files::InputError::Limit { exceeded, .. } => {
+                        bad(&path, super::limit_words(&exceeded))
+                    }
+                    other => CliError::Input(other),
+                })?;
         let tree = hbs_files::parse_toml(&input.bytes)
             .map_err(|error| bad(&path, super::not_toml(&input.bytes, &error)))?;
         let decoded = hbs_bench::decode_project(&tree);

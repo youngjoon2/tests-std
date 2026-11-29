@@ -105,6 +105,41 @@ fn pack_publication_preserves_each_aligned_unicode_destination_and_refuses_colli
     fs::remove_dir_all(root).unwrap();
 }
 
+/// Package FU-LIM, judgment 1: an exceeded limit became a value (`InputError::Limit`), and these
+/// English words keep their bytes, the limit's English words as the `detail` of a `Read`, since
+/// they reach a run's record (a code command's `code-host-unavailable` subject, a driver's words
+/// of its failed start). Written by hand. Catches the words following the new value's `Debug`
+/// form (`Limit { .., exceeded: Bytes { .. } }`), which would change a record's bytes.
+#[test]
+fn a_pack_manifest_and_a_vendor_library_over_their_limits_keep_the_words_of_before() {
+    use hbs_files::executable_pack::VendorLibrary;
+    let root = hbs_testkit::scratch_dir("install-limit-words");
+    fs::write(root.join("pack.toml"), vec![b'#'; 1_048_577]).unwrap();
+    assert_eq!(
+        Files::read(&root).unwrap_err(),
+        format!(
+            "pack manifest: Read {{ path: {:?}, detail: \"Unavailable (input limit): size 1048577 bytes, limit 1048576 bytes\" }}",
+            root.join("pack.toml")
+        )
+    );
+    let library = root.join("vendor.dll");
+    fs::File::create(&library)
+        .unwrap()
+        .set_len(hbs_files::PACK_PAYLOAD_LIMITS.bytes + 1)
+        .unwrap();
+    let expected = hbs_files::digest(b"EXAMPLE");
+    let Err(words) = VendorLibrary::pin(&library, &expected) else {
+        panic!("a library over its limit is pinned");
+    };
+    assert_eq!(
+        words,
+        format!(
+            "vendor DLL identity: Read {{ path: {library:?}, detail: \"Unavailable (input limit): size 67108865 bytes, limit 67108864 bytes\" }}"
+        )
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[cfg(windows)]
 #[test]
 fn inspection_pins_directory_names_and_refuses_links_at_the_pack_and_member_parents() {

@@ -355,6 +355,12 @@ fn refusal(error: &CliError) -> c::RefusalData {
             path: Some(path.to_string_lossy().into_owned()),
             detail: detail.clone(),
         },
+        // An exceeded input limit (package FU-LIM): its detail is the limit's English words, the
+        // same whatever `--lang` chose; the words of the refusal say it in each language.
+        CliError::Input(hbs_files::InputError::Limit { path, exceeded }) => c::RefusalData::Load {
+            path: Some(path.to_string_lossy().into_owned()),
+            detail: exceeded.message_in(hbs_schema::language::Language::English),
+        },
         // The detail is the cause in English, the same whatever `--lang` chose; the words of
         // the refusal say it in each language (FX-CLI5).
         CliError::ExpectedChain { detail } => c::RefusalData::Load {
@@ -1711,6 +1717,43 @@ mod refusal_words_tests {
             refused.words,
             Some(Box::new(c::ErrorReason {
                 english: english.into(),
+                korean: korean.into(),
+            }))
+        );
+    }
+
+    /// Package FU-LIM: a start refused for a file over its input limit is a load refusal with
+    /// the file's path, its detail the limit's English words whatever the console language,
+    /// and its words say the limit in each language. The slips: the error's `Debug` form as
+    /// the detail and no path (the last arm of `refusal`), a detail that follows `--lang`, the
+    /// limit in one language inside the words of the other (the words of before FU-LIM).
+    #[test]
+    fn a_file_over_its_input_limit_is_refused_with_its_path_and_the_limit_in_each_language() {
+        let limit = CliError::Input(hbs_files::InputError::Limit {
+            path: PathBuf::from("duts/base.dut.toml"),
+            exceeded: hbs_files::InputLimitExceeded::Bytes {
+                size: 2_097_153,
+                limit: 2_097_152,
+            },
+        });
+        let refused = not_started(
+            Known::Known(c::Target::Simulated),
+            &limit,
+            refusal_words(&limit).korean,
+        );
+        assert_eq!(
+            refused.reason,
+            c::RefusalData::Load {
+                path: Some("duts/base.dut.toml".into()),
+                detail: "Unavailable (input limit): size 2097153 bytes, limit 2097152 bytes".into(),
+            }
+        );
+        let korean = "hbs: duts/base.dut.toml: 파일을 읽지 못했다: 쓸 수 없음(입력 한도): 크기 2097153바이트, 한도 2097152바이트";
+        assert_eq!(refused.message, korean);
+        assert_eq!(
+            refused.words,
+            Some(Box::new(c::ErrorReason {
+                english: "hbs: duts/base.dut.toml: could not read file: Unavailable (input limit): size 2097153 bytes, limit 2097152 bytes".into(),
                 korean: korean.into(),
             }))
         );

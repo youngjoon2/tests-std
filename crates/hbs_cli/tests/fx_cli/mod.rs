@@ -401,6 +401,104 @@ fn an_input_over_its_limit_is_said_in_the_chosen_language() {
     }
 }
 
+/// Package FU-LIM (acceptance 2): a DUT profile's farther layer over its byte limit and its
+/// procedure file over its line limit are said in the chosen language by `check` and by `run`,
+/// with the file, in the words of 8.2's `Input(Read)` row; exit 2 and no run folder. Written by
+/// hand. Catches the limit said in one language whatever `--lang` chose, the path left out,
+/// the system's words named, and a command whose load says it otherwise.
+#[test]
+fn a_profile_layer_and_a_procedure_file_over_their_limits_are_said_in_the_chosen_language() {
+    if supervised(
+        "fx_cli::a_profile_layer_and_a_procedure_file_over_their_limits_are_said_in_the_chosen_language",
+    ) {
+        return;
+    }
+    let case = case_folder();
+    let (exe, project) = layout(&case);
+    let duts = project.join("duts");
+    let test = project.join("tests").join("budget.hbt");
+    fs::write(&test, "test Budget\n  wait 1 ms\n").unwrap();
+    fs::write(
+        duts.join("leaf.dut.toml"),
+        "schema = 1\nname = \"leaf\"\nextends = \"big\"\n",
+    )
+    .unwrap();
+    let big = duts.join("big.dut.toml");
+    let mut bytes = b"schema = 1\nname = \"big\"\n".to_vec();
+    while bytes.len() < 2_097_153 {
+        bytes.push(if bytes.len() % 1024 == 1023 {
+            b'\n'
+        } else {
+            b'#'
+        });
+    }
+    fs::write(&big, bytes).unwrap();
+    fs::write(
+        duts.join("proc.dut.toml"),
+        "schema = 1\nname = \"proc\"\nprocedures = \"long.hbt\"\n",
+    )
+    .unwrap();
+    let long = duts.join("long.hbt");
+    fs::write(&long, format!("group go\n#{}\n", "a".repeat(65_536))).unwrap();
+    let cases = [
+        (
+            "leaf.dut.toml",
+            format!(
+                "hbs: {}: could not read file: Unavailable (input limit): size 2097153 bytes, limit 2097152 bytes",
+                big.display()
+            ),
+            format!(
+                "hbs: {}: 파일을 읽지 못했다: 쓸 수 없음(입력 한도): 크기 2097153바이트, 한도 2097152바이트",
+                big.display()
+            ),
+        ),
+        (
+            "proc.dut.toml",
+            format!(
+                "hbs: {}: could not read file: Unavailable (input limit): line 2 is 65537 bytes, limit 65536 bytes",
+                long.display()
+            ),
+            format!(
+                "hbs: {}: 파일을 읽지 못했다: 쓸 수 없음(입력 한도): 2행 길이 65537바이트, 한도 65536바이트",
+                long.display()
+            ),
+        ),
+    ];
+    for (index, (profile, english, korean)) in cases.iter().enumerate() {
+        let dut = duts.join(profile).into_os_string();
+        for lang in LANGS {
+            let out = case.join(format!("기록 {index} {}", lang.unwrap_or("none")));
+            let check = [
+                os("check"),
+                test.clone().into_os_string(),
+                os("--dut"),
+                dut.clone(),
+            ];
+            let run = [
+                os("run"),
+                test.clone().into_os_string(),
+                os("--dut"),
+                dut.clone(),
+                os("--simulated"),
+                os("--out"),
+                out.clone().into_os_string(),
+            ];
+            for args in [&check[..], &run[..]] {
+                let ran = hbs(&exe, lang, &args.iter().collect::<Vec<_>>(), &project);
+                assert_eq!(ran.exit_code, Some(2), "{profile} {lang:?} {:?}", args[0]);
+                assert_eq!(
+                    support::lines_of(&ran.stderr).last().map(String::as_str),
+                    Some(pick(lang, english, korean)),
+                    "{profile} {lang:?} {:?}: {}",
+                    args[0],
+                    text(&ran.stderr)
+                );
+            }
+            assert!(!out.exists(), "no run folder");
+        }
+    }
+}
+
 /// FR-VER-3: a run folder longer than a process can start in is refused before it is made,
 /// with the length and the limit. Before the fix the folder was made and the simulator's
 /// launch failed with the system's "directory name is invalid".

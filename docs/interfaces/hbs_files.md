@@ -43,7 +43,8 @@ pub fn parse_toml(bytes: &[u8]) -> Result<Tree, TomlError>;
 
 pub struct InputFile { pub path: PathBuf, pub bytes: Vec<u8>, pub digest: Digest }
 pub enum InputError { Read { path: PathBuf, detail: String }, DigestMismatch { path: PathBuf, expected: Digest, actual: Digest },
-    PathForm { text: String } }
+    PathForm { text: String },
+    Limit { path: PathBuf, exceeded: InputLimitExceeded } }   // 꾸러미 FU-LIM: 한도 있는 읽기의 넘은 한도(35절, 끝의 「꾸러미 FU-LIM」)
 pub fn read_input(path: &Path, expected: Option<&Digest>) -> Result<InputFile, InputError>;
 pub fn resolve_sibling(base_file: &Path, relative: &str) -> Result<PathBuf, InputError>;
 pub fn profile_name_of(path: &Path) -> Result<String, InputError>;
@@ -53,6 +54,7 @@ pub fn registry_digest(types: &[(TypeId, Digest)]) -> Digest;
 ```
 
 - 이 절은 계약 16의 표면이다. 계약 16의 `run_input_digest(tests, dut, sim, registry)`(1단계의 실행 입력 다이제스트)는 꾸러미 S2-RF-N 행 r2가 없앴다: `hbs_cli`가 모든 실행을 2단계 적재로 읽은 뒤(S2-N16b) 제품의 소비자가 없었고, 그 글은 1단계의 입력에서 `run_inputs_digest`(29.3절)의 글과 바이트로 같다(단계 전체 검토의 e2e-9, AGENTS 10). 계약 23이 더한 표면은 14절에 있다. `TomlError::Syntax`의 `excerpt`는 계약 23이 더한 멤버다(14.2절).
+- `InputError::Limit`은 꾸러미 FU-LIM이 더한 갈래다. 한도 있는 읽기(`read_input_limited`, 사슬의 `read_profile_chain`)가 넘은 한도를 값으로 준다. `read_input`은 한도를 두지 않으므로 이 갈래를 주지 않는다.
 - 오류 열거에는 `Display`가 없고, 그래서 `std::error::Error` 구현도 없다. 사용자가 보는 글은 계약 21의 `hbs_cli.md`가 표로 가지고 CLI가 오류 값을 그 표에 대응시킨다(꾸러미 S1-C 결정 6절 5번과 같은 규칙).
 - `parse_toml`은 `toml_edit`의 `ImDocument`로 읽는다. 기능은 `parse` 하나이고 넓히지 않는다(OD-39).
 
@@ -940,12 +942,12 @@ pub fn read_input_limited(path: &Path, expected: Option<&Digest>, limits: InputL
 
 줄 끝은 LF 또는 CRLF다. 홀로 있는 CR은 내용의 한 바이트다. 줄바꿈과 첫 줄의 UTF-8 BOM만 빼고 내용의 바이트를 센다. 두 번째 줄의 BOM은 내용이다. 같은 길이는 허용하고 처음 넘은 줄의 번호(1부터)·길이·한도를 낸다. 성공하면 경로·원본 바이트·BOM·줄바꿈·다이제스트가 그대로이고 `expected`를 기존과 같이 견준다.
 
-한도 초과는 `InputError::Read { path, detail }`의 글에 싣는다. 기존 빠짐없는 match를 깨지 않고 같은 읽기 실패 길로 전달하기 위해서다. 글은 아래 두 꼴의 짝이고 시스템 오류와 달리 고정이다. 언어를 받지 않는 읽기와 `Display`는 제품 기본 언어인 영어를 쓰고, `_in` 읽기(`read_input_limited_in`, `read_profile_chain_in`, `read_import_in`, `load_registry_with_drivers_in`, `read_pack_files_in`)는 받은 언어를 쓴다(FR-ALL-18, 판정 96). 언어를 고른 호스트는 `_in` 읽기를 쓰거나 `read_limited_exact`의 값을 `message_in(lang)`으로 보인다. 바로잡음: 그 글을 실은 `InputError::Read`의 `message_in`은 `detail`을 `운영체제 원문` / `OS message`라 이름 짓는다(4절의 `detail`, 시스템의 글로 본다). 그래서 `_in` 읽기의 한도 글도 그 이름 아래 보인다. 한도를 운영체제의 글과 갈라 보이는 쪽은 `InputError`가 아니라 값(`InputLimitExceeded`)을 지닌다: 작업공간의 프로젝트 파일(`hbs_workspace`의 `ProjectFileProblem::Limit`, 꾸러미 FU-LANG)과 테스트 파일 바꾸기(`scenario_file::FileError::Limit`)다. 작업공간이 언어를 받지 않는 읽기로 읽는 DUT 프로필의 사슬과 절차 파일은 그대로다(`hbs_workspace.md`의 「꾸러미 FU-LANG: 프로젝트 파일의 입력 한도」).
+한도 초과는 `InputError::Read { path, detail }`의 글에 싣는다. 기존 빠짐없는 match를 깨지 않고 같은 읽기 실패 길로 전달하기 위해서다. 글은 아래 두 꼴의 짝이고 시스템 오류와 달리 고정이다. 언어를 받지 않는 읽기와 `Display`는 제품 기본 언어인 영어를 쓰고, `_in` 읽기(`read_input_limited_in`, `read_profile_chain_in`, `read_import_in`, `load_registry_with_drivers_in`, `read_pack_files_in`)는 받은 언어를 쓴다(FR-ALL-18, 판정 96). 언어를 고른 호스트는 `_in` 읽기를 쓰거나 `read_limited_exact`의 값을 `message_in(lang)`으로 보인다. 바로잡음: 그 글을 실은 `InputError::Read`의 `message_in`은 `detail`을 `운영체제 원문` / `OS message`라 이름 짓는다(4절의 `detail`, 시스템의 글로 본다). 그래서 `_in` 읽기의 한도 글도 그 이름 아래 보인다. 한도를 운영체제의 글과 갈라 보이는 쪽은 `InputError`가 아니라 값(`InputLimitExceeded`)을 지닌다: 작업공간의 프로젝트 파일(`hbs_workspace`의 `ProjectFileProblem::Limit`, 꾸러미 FU-LANG)과 테스트 파일 바꾸기(`scenario_file::FileError::Limit`)다. 작업공간이 언어를 받지 않는 읽기로 읽는 DUT 프로필의 사슬과 절차 파일은 그대로다(`hbs_workspace.md`의 「꾸러미 FU-LANG: 프로젝트 파일의 입력 한도」). 뒤에 바뀜(꾸러미 FU-LIM): `read_input_limited`와 사슬의 `read_profile_chain`은 넘은 한도를 `InputError::Read`의 글에 싣지 않고 값 `InputError::Limit { path, exceeded }`로 준다. 글은 보일 때 그 언어로 짓고(`InputError::message_in`의 `{경로} · {한도의 글}`), `운영체제 원문`이라는 이름은 운영체제의 I/O 오류(`Read`)에만 남는다. `read_input_limited_in`은 없어졌다. `read_profile_chain_in`은 언어가 답을 바꾸지 않는 `read_profile_chain`으로 남았다(조립이 부른다). 아래 두 꼴의 짝은 그대로이고 `InputLimitExceeded::message_in`의 글이다. import(`read_import_in`)와 나열 파일(`read_pack_files_in`, `load_registry_with_drivers_in`)은 글을 싣는 답이라 지금처럼 받은 언어로 싣는다. 끝의 「꾸러미 FU-LIM: 한도 있는 읽기가 넘은 한도를 값으로」.
 
 - `Unavailable (input limit): size <size> bytes, limit <limit> bytes` / `쓸 수 없음(입력 한도): 크기 <size>바이트, 한도 <limit>바이트`
 - `Unavailable (input limit): line <line> is <size> bytes, limit <limit> bytes` / `쓸 수 없음(입력 한도): <line>행 길이 <size>바이트, 한도 <limit>바이트`
 
-채택: CLI A1 Test, A2 Project, A4/A8의 `read_profile_chain`은 층마다 DutLayer, A5 SimModel, A6 Procedure, A7 `read_import`는 Import, A9 Image, fmt Test다. 팩 발견은 Manifest, 적재기는 선언된 타입/그룹에 TypeFile/CommandFile을 쓴다. `read_import`의 초과는 Unreadable, 사슬은 ChainError::Input, 나열 파일은 PartProblem::Unreadable이다. 발견의 기존 TooLarge는 유지한다: 그 값이 가진 크기 정보는 `limit`보다 크다는 하한이고 정확한 크기를 지어내지 않는다. CLI도 그 기존 관계를 보인다.
+채택: CLI A1 Test, A2 Project, A4/A8의 `read_profile_chain`은 층마다 DutLayer, A5 SimModel, A6 Procedure, A7 `read_import`는 Import, A9 Image, fmt Test다. 팩 발견은 Manifest, 적재기는 선언된 타입/그룹에 TypeFile/CommandFile을 쓴다. `read_import`의 초과는 Unreadable, 사슬은 ChainError::Input, 나열 파일은 PartProblem::Unreadable이다(뒤에 바뀜, 꾸러미 FU-LIM: 사슬과 `read_input_limited`의 초과는 `InputError::Limit`이다. 사슬은 `ChainError::Input(InputError::Limit { .. })`). 발견의 기존 TooLarge는 유지한다: 그 값이 가진 크기 정보는 `limit`보다 크다는 하한이고 정확한 크기를 지어내지 않는다. CLI도 그 기존 관계를 보인다.
 
 기존 `read_input`의 표면과 동작은 그대로다. 아직 표를 채택하지 않은 소비자(시뮬레이터의 입력 저장소 읽기 등)까지 이 행에서 바꾸지 않는다. 작업공간의 문서 읽기는 GW2에서 공통 표를 채택한다. 다만 작업공간도 쓰는 `read_import`, `read_profile_chain`, `load_registry`의 디스크 읽기에는 이 한도가 이미 적용된다. 메모리에서 받은 바이트를 확인할 때는 `check_input_limits`를 쓸 수 있다.
 
@@ -1166,3 +1168,14 @@ Windows 팩 게시와 실행 기록 격리는 열린 파일 또는 폴더의 핸
 - 시험: `save::tests::a_process_ended_at_any_moment_of_a_replacement_keeps_the_last_saved_bytes`. 이 시험 실행 파일을 자식으로 다시 띄워 저장의 각 걸음 사이(위 표의 다섯 자리, 쓰기 가능한 대상의 넷과 읽기 전용 대상의 넷)에서 밖에서 끝내고(`hbs_testkit`의 `end_root_after`), 폴더에 남은 파일을 모두 그 바이트와 함께 본다.
 
 **라이브러리 글의 언어(FR-FNB-15).** 실행 팩 설치(`executable_pack`)와 저장의 고정 글은 영어다(`compressed input is not supported · a pack folder is required`, `conflicts with an installed version of the pack` 따위). 언어를 고른 호스트가 그 갈래를 옮길 수 없는 글은 받은 그대로 보인다.
+
+## 꾸러미 FU-LIM: 한도 있는 읽기가 넘은 한도를 값으로
+
+- **결함.** 한도 있는 읽기(`read_input_limited`, 사슬의 `read_profile_chain`)는 넘은 한도의 영어 글(`InputLimitExceeded`의 `Display`)을 `InputError::Read`의 `detail`에 실었다(35절). 그 글은 `InputError::message_in`에서 `운영체제 원문` / `OS message`라는 이름 아래 보였다. 그래서 작업공간이 읽은 `.dut.toml`이나 절차 파일이 2 MiB를 넘거나 64 KiB가 넘는 줄을 가지면, 한국어 창에 `DUT 프로필을 읽지 못함 · {경로} · 운영체제 원문: Unavailable (input limit): …`이 나왔다. 운영체제의 글이 아닌 것을 운영체제의 글이라 불렀다(AGENTS 2절의 5).
+- **표면.** `InputError`에 갈래 `Limit { path: PathBuf, exceeded: InputLimitExceeded }`를 더했다(2절). 열거는 `#[non_exhaustive]`가 아니고, 빠짐없이 `match`하던 쪽(`hbs_cli`, `hbs_simhost`, `hbs_workspace`)을 같은 꾸러미에서 맞췄다. `read_input_limited`는 넘은 한도를 이 갈래로, 그 밖의 읽기 실패를 지금처럼 `Read`로 준다. 사슬은 층마다 그 읽기를 쓰므로 `ChainError::Input(InputError::Limit { .. })`다.
+  - `read_input_limited_in`은 없앴다. 그 언어가 바꾸던 것은 한도의 글뿐이었다.
+  - `read_profile_chain_in(leaf, expected, lang)`은 `read_profile_chain`과 같은 답이고 `lang`을 보지 않는다. 범위 밖의 조립(`crates/hbstudio`의 `list_profiles`와 그 시험)이 부르므로 남겼다. 그 호출이 `read_profile_chain`으로 바뀌면 없앤다.
+- **글.** `InputError::message_in`의 `Limit`은 `{경로} · {InputLimitExceeded::message_in(lang)}`이다. 예: `C:\…\base.dut.toml · 쓸 수 없음(입력 한도): 크기 2097153바이트, 한도 2097152바이트` / `C:\…\base.dut.toml · Unavailable (input limit): size 2097153 bytes, limit 2097152 bytes`. `ChainError::message_in`의 `Input`은 그 글이다. `Read`는 그대로 `{경로} · 운영체제 원문: {detail}` / `{경로} · OS message: {detail}`이다.
+- **그대로인 것.** import(`ImportRead::Unreadable`)와 팩의 나열 파일(`PartProblem::Unreadable`)은 글을 싣는 답이다. 그 `_in` 읽기(`read_import_in`, `read_pack_files_in`, `load_registry_with_drivers_in`)는 지금처럼 받은 언어의 한도 글을 싣는다. `read_limited_exact`, `check_input_limits`, `InputLimitExceeded`의 모양과 글, 35절의 한도 표와 검사의 차례도 그대로다.
+- **기록의 바이트(꾸러미 판단 1).** `executable_pack`의 영어 글 둘(`pack manifest: …`, `vendor DLL identity: …`)은 읽기 오류의 `Debug` 꼴을 싣는다. 그 글은 실행 기록에 닿는다: 코드 명령의 `code-host-unavailable` 거절 `subject`는 `hbs_cli`가 그 영어 까닭을 싣는 자리이고, 드라이버(`hbs_driver_gdb`, `hbs_driver_t32`)가 시작에 실패하며 말한 글은 세션이 일찍 끝나면 고장의 `detail`이 된다(`hbs_cli`의 `session.rs`, `end_early`). 그래서 그 둘은 넘은 한도를 지금까지의 꼴, 곧 `Read { path, detail: "<한도의 영어 글>" }`의 `Debug`로 써서 바이트를 지킨다. 범위 밖의 `hbs_driver_std`(`load.rs`의 `manifest read: {e:?}`)는 같은 `Debug` 꼴을 stderr에 쓰고, 그 매니페스트가 1 MiB를 넘을 때만 그 글이 `Limit { .. }`의 꼴로 바뀐다. 호스트가 그 팩을 발견할 때 같은 한도로 읽으므로, 발견과 드라이버의 시작 사이에 파일이 커질 때뿐이다.
+- **시험.** `tests/input_limits`: `every_byte_boundary_reads_exact_bytes_and_one_more_refuses_before_decoding`(열다섯 행의 한 바이트 초과가 `Limit`의 값), `import_and_each_chain_layer_use_the_same_budget_without_losing_error_paths`(줄 한도의 값, 조상 층의 값, `read_profile_chain_in`이 언어마다 같은 답), `an_exceeded_limit_is_said_in_each_language_and_only_the_systems_words_are_named_so`(두 언어의 손 글, `Read`만 `운영체제 원문` / `OS message`). `tests/surface`의 갈래 표. `tests/install`의 `a_pack_manifest_and_a_vendor_library_over_their_limits_keep_the_words_of_before`(지킨 바이트의 손 글).

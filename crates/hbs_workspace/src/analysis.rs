@@ -116,7 +116,8 @@ pub enum ProfileProblem {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProcedureProblem {
     /// The path rule refused the text written (`InputError::PathForm`), or the file at the
-    /// path it gave could not be read (`InputError::Read`).
+    /// path it gave could not be read (`InputError::Read`) or is over its input limit
+    /// (`InputError::Limit`, the value; package FU-LIM).
     Input(InputError),
     /// The bytes of the file at `path` are not UTF-8 from byte `valid_up_to` on; `excerpt` is
     /// the excerpt at that byte (`hbs_files::excerpt`).
@@ -1988,6 +1989,20 @@ impl ReviewIssue {
                 "테스트 입력을 읽지 못함",
                 format!("{} · {detail}", path.display()),
             ),
+            // The limit in the caption's two languages; the raw part is the file (and its line)
+            // with the size over the limit, in no language (package FU-LIM).
+            hbs_files::InputError::Limit { path, exceeded } => match exceeded {
+                hbs_files::InputLimitExceeded::Bytes { size, limit } => Self::new(
+                    "Unavailable (input limit): file size",
+                    "쓸 수 없음(입력 한도): 파일 크기",
+                    format!("{} · {size} > {limit}", path.display()),
+                ),
+                hbs_files::InputLimitExceeded::Line { line, size, limit } => Self::new(
+                    "Unavailable (input limit): line length",
+                    "쓸 수 없음(입력 한도): 줄 길이",
+                    format!("{}:{line} · {size} > {limit}", path.display()),
+                ),
+            },
             hbs_files::InputError::PathForm { text } => {
                 Self::new("Invalid path", "잘못된 경로", text)
             }

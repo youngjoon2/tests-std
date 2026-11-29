@@ -67,3 +67,57 @@ fn a_project_file_over_its_input_limit_is_said_in_the_windows_language() {
         r"Registry: Unavailable (Problem with the project file · C:\hbs-fixture\프로젝트\hbstudio.toml: Unavailable (input limit): line 2 is 65537 bytes, limit 65536 bytes)"
     );
 }
+
+/// The panel's line of a bench layer that did not run because a file of the DUT profile chain,
+/// or the profile's procedure file, is over its input limit (package FU-LIM): the limit's words
+/// in the window's language after the file. Catches the limit in English in a Korean window,
+/// the limit called the system's message (`운영체제 원문` / `OS message`, as before FU-LIM), and
+/// the chain's and the procedure file's words swapped.
+#[test]
+fn a_profile_chain_or_procedure_file_over_its_input_limit_is_said_in_the_windows_language() {
+    use hbs_ui::UiLanguage::{English, Korean};
+    use hbs_workspace::{
+        ChainError, CheckLayer, Freshness, InputError, InputLimitExceeded, LayerReason,
+        ProcedureProblem, ProfileProblem,
+    };
+    let record = |problem| LayerRecord::Unavailable {
+        reason: LayerReason::DutProfileNotLoaded(problem),
+        freshness: Freshness::Current,
+    };
+    let chain = record(ProfileProblem::Chain(ChainError::Input(
+        InputError::Limit {
+            path: std::path::PathBuf::from(r"C:\hbs-fixture\프로젝트\duts\base.dut.toml"),
+            exceeded: InputLimitExceeded::Bytes {
+                size: 2_097_153,
+                limit: 2_097_152,
+            },
+        },
+    )));
+    let procedure = record(ProfileProblem::Procedures(ProcedureProblem::Input(
+        InputError::Limit {
+            path: std::path::PathBuf::from(r"C:\hbs-fixture\프로젝트\duts\절차.hbt"),
+            exceeded: InputLimitExceeded::Line {
+                line: 2,
+                size: 65_537,
+                limit: 65_536,
+            },
+        },
+    )));
+    let line = |lang, record| crate::rows::layer_text(lang, CheckLayer::Bench, record, None);
+    assert_eq!(
+        line(Korean, &chain),
+        r"DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 읽지 못함 · C:\hbs-fixture\프로젝트\duts\base.dut.toml · 쓸 수 없음(입력 한도): 크기 2097153바이트, 한도 2097152바이트)"
+    );
+    assert_eq!(
+        line(English, &chain),
+        r"DUT profile and bench: Unavailable (Could not read the DUT profile · C:\hbs-fixture\프로젝트\duts\base.dut.toml · Unavailable (input limit): size 2097153 bytes, limit 2097152 bytes)"
+    );
+    assert_eq!(
+        line(Korean, &procedure),
+        r"DUT 프로필과 벤치: 쓸 수 없음(DUT 절차 파일을 읽지 못함 · C:\hbs-fixture\프로젝트\duts\절차.hbt · 쓸 수 없음(입력 한도): 2행 길이 65537바이트, 한도 65536바이트)"
+    );
+    assert_eq!(
+        line(English, &procedure),
+        r"DUT profile and bench: Unavailable (Could not read the DUT procedure file · C:\hbs-fixture\프로젝트\duts\절차.hbt · Unavailable (input limit): line 2 is 65537 bytes, limit 65536 bytes)"
+    );
+}

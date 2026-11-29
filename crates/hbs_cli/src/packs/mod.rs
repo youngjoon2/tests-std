@@ -34,6 +34,12 @@ fn bad(path: &Path, detail: impl Into<LocalizedText>) -> CliError {
     }
 }
 
+/// The words of an exceeded input limit in both languages: what a pack's refusal says of a file
+/// over it (package FU-LIM: the read gives the limit as a value).
+fn limit_words(exceeded: &hbs_files::InputLimitExceeded) -> LocalizedText {
+    LocalizedText::render(|lang| exceeded.message_in(lang))
+}
+
 fn absolute(path: &Path) -> Result<PathBuf, CliError> {
     std::path::absolute(path).map_err(|error| bad(path, error.to_string()))
 }
@@ -181,11 +187,13 @@ fn read_manifest(folder: &Path) -> Result<(FoundPack, PackManifest), CliError> {
     unlinked(&folder)?;
     let path = folder.join("pack.toml");
     unlinked(&path)?;
-    let input = crate::reading::read_input_limited(&path, None, InputClass::Manifest.limits())
-        .map_err(|error| match error {
+    let input = hbs_files::read_input_limited(&path, None, InputClass::Manifest.limits()).map_err(
+        |error| match error {
             hbs_files::InputError::Read { detail, .. } => bad(&path, detail),
+            hbs_files::InputError::Limit { exceeded, .. } => bad(&path, limit_words(&exceeded)),
             other => CliError::Input(other),
-        })?;
+        },
+    )?;
     let tree = hbs_files::parse_toml(&input.bytes)
         .map_err(|error| bad(&path, not_toml(&input.bytes, &error)))?;
     let decoded = hbs_bench::decode_manifest(&tree, None);

@@ -17,7 +17,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::reading::{read_import, read_input_limited, read_profile_chain};
+use crate::reading::read_import;
 use hbs_bench::{DutProfile, Image, Project, SimModel, decode_project, decode_sim_model};
 use hbs_catalog::{
     CommandId, CommandKind, CommandOrigin, Generation, PackPlace, Registry, RegistrySnapshot,
@@ -25,7 +25,8 @@ use hbs_catalog::{
 use hbs_files::{
     ImportRead, InputClass, InputError, InputFile, PROJECT_FILE, PackPlaces, ProfileDecodeError,
     TomlError, decode_profile_chain, find_project, image_segments, import_source, parse_toml,
-    profile_beside, profile_name_of, project_pack_place, registry_content_digest, resolve_sibling,
+    profile_beside, profile_name_of, project_pack_place, read_input_limited, read_profile_chain,
+    registry_content_digest, resolve_sibling,
 };
 use hbs_plan::{
     Assembly, FileOrigin, ImageFact, ImageState, ImportTarget, ListedSource, Plan,
@@ -726,7 +727,9 @@ impl Loader<'_, '_> {
                     &place(&layer.document, sim.range.start),
                     text,
                 ),
-                InputError::Read { .. } | InputError::DigestMismatch { .. } => text::input(&error),
+                InputError::Read { .. }
+                | InputError::Limit { .. }
+                | InputError::DigestMismatch { .. } => text::input(&error),
             };
             self.stop(Stop::new(message, CliError::Input(error)))
         })?;
@@ -1378,9 +1381,9 @@ fn read_procedures(chain: &Chain) -> Result<Vec<Procedures>, Stop> {
                 InputError::PathForm { text } => {
                     load_text::procedure_path_in(lang, &layer.file.path, &at, text)
                 }
-                InputError::Read { .. } | InputError::DigestMismatch { .. } => {
-                    text::input_in(lang, &error)
-                }
+                InputError::Read { .. }
+                | InputError::Limit { .. }
+                | InputError::DigestMismatch { .. } => text::input_in(lang, &error),
             });
             Stop::words(words, CliError::Input(error))
         })?;
@@ -1498,6 +1501,15 @@ pub(crate) fn image_at(path: &Path, image: &Image) -> ImageState {
             Ok(true) | Err(_) => ImageState::Unreadable {
                 detail: load_text::image_unread(&format!("{}: {detail}", path.display())),
             },
+        },
+        // The file is there (its size was read): the limit's words in the console language, as
+        // the read's detail said them before the limit was a value (package FU-LIM).
+        Err(InputError::Limit { exceeded, .. }) => ImageState::Unreadable {
+            detail: load_text::image_unread(&format!(
+                "{}: {}",
+                path.display(),
+                exceeded.message_in(crate::presentation::language())
+            )),
         },
         Err(InputError::DigestMismatch { .. } | InputError::PathForm { .. }) => unreachable!(
             "read_input without an expected digest only fails to read (hbs_files.md 4)"

@@ -212,6 +212,11 @@ pub fn describe(error: &StartError) -> String {
         StartError::Read(InputError::Read { path, detail }) => {
             format!("{}: the file cannot be read: {detail}", shown(path))
         }
+        // `read_input` sets no limit; the arm says a limit's words should a limited read give
+        // one (package FU-LIM: `InputError::Limit`).
+        StartError::Read(InputError::Limit { path, exceeded }) => {
+            format!("{}: the file cannot be read: {exceeded}", shown(path))
+        }
         StartError::Read(InputError::DigestMismatch {
             path,
             expected,

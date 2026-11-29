@@ -25,9 +25,12 @@
 //!   (package FX-GEN-W2).
 //! - `fx_ui3`: the finding of a profile document whose chain cannot be resolved, with its cause
 //!   (package FX-UI3).
+//! - `fu_lim`: a profile chain's file or a procedure file over its input limit, the limit said
+//!   in the window's language (package FU-LIM).
 
 mod beside;
 mod complete;
+mod fu_lim;
 mod fx_ask2;
 mod fx_gen_w2;
 mod fx_ui3;

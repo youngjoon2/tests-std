@@ -9,7 +9,7 @@ use hbs_text::ByteRange;
 use crate::codec::{TomlError, parse_toml};
 use crate::excerpt::{Excerpt, excerpt};
 use crate::input::{InputError, InputFile, profile_beside, profile_name_of};
-use crate::{InputClass, read_input_limited_in};
+use crate::{InputClass, read_input_limited};
 
 /// The most files a chain holds: the leaf and seven ancestors (S2-C plan OD-15 (a)).
 pub const PROFILE_CHAIN_MAX: usize = 8;
@@ -26,7 +26,8 @@ pub struct ProfileChain {
 /// caller does not hold the bytes of the ancestors.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChainError {
-    /// A file of the chain could not be read, or its digest is not the expected one.
+    /// A file of the chain could not be read, is over its input limit ([`InputError::Limit`],
+    /// package FU-LIM), or its digest is not the expected one.
     Input(InputError),
     /// A file of the chain is UTF-8 and not TOML, so its `extends` cannot be read. `error` is
     /// [`TomlError::Syntax`] with its own excerpt; a file that is not UTF-8 is
@@ -77,26 +78,17 @@ pub enum ChainError {
 /// of digests other than the number of files read is [`ChainError::LengthMismatch`].
 ///
 /// A leaf whose file name gives no profile name is [`InputError::PathForm`], before anything is
-/// read.
+/// read. Each file is read under the `DutLayer` limits ([`read_input_limited`]): a file over them
+/// is [`InputError::Limit`] with the value (package FU-LIM).
 pub fn read_profile_chain(leaf: &Path, expected: &[Digest]) -> Result<ProfileChain, ChainError> {
-    read_profile_chain_in(leaf, expected, hbs_schema::language::Language::English)
-}
-
-/// [`read_profile_chain`] whose detail of an exceeded limit is in `lang` (FR-ALL-18).
-pub fn read_profile_chain_in(
-    leaf: &Path,
-    expected: &[Digest],
-    lang: hbs_schema::language::Language,
-) -> Result<ProfileChain, ChainError> {
     let mut names = vec![profile_name_of(leaf).map_err(ChainError::Input)?];
     let mut files: Vec<InputFile> = Vec::new();
     let mut path = leaf.to_path_buf();
     loop {
-        let file = read_input_limited_in(
+        let file = read_input_limited(
             &path,
             expected.get(files.len()),
             InputClass::DutLayer.limits(),
-            lang,
         )
         .map_err(ChainError::Input)?;
         let next = extends_of(&file)?;
@@ -133,6 +125,18 @@ pub fn read_profile_chain_in(
         });
     }
     Ok(ProfileChain { files })
+}
+
+/// [`read_profile_chain`]: `lang` changes nothing since package FU-LIM, which made an exceeded
+/// limit a value ([`InputError::Limit`]) that the host says in its language. Kept only for its
+/// caller in the assembly (`crates/hbstudio`, the files of another package at the time); it goes
+/// when that caller reads with [`read_profile_chain`].
+pub fn read_profile_chain_in(
+    leaf: &Path,
+    expected: &[Digest],
+    _lang: hbs_schema::language::Language,
+) -> Result<ProfileChain, ChainError> {
+    read_profile_chain(leaf, expected)
 }
 
 /// The name the root `extends` of `file` gives, with the range of its value; `None` when the
