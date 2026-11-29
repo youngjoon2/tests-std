@@ -1,9 +1,10 @@
 # UIX-B 진행
 
 - 가지 pkg/UIX-B
-- 최종 커밋 371cb5a9c521e2460a27233d8b3623718940c778
+- 최종 커밋 615c9cb3cab811253b46071bf054bf4ab8ce78ab
 - 기준 ba45f7535aa3cb90cabfab565c0a041be97daf6b
-- 핵심 gate FAIL
+- 수정 회차 핵심 gate FAIL (371cb5a9)
+- 병합 검증 PASS (담당 15개 크레이트)
 
 ## 단계와 커밋
 
@@ -54,3 +55,10 @@
 담당 15개 크레이트 시험·Clippy 통과. 장면 10개 40장. 최종 핵심 gate는 조립 시험 22개에서 실패했다. 실패 이름과 사유, R2-F6·F10의 범위 요청, 공통 문서 몫은 [보고서](report.md)에 있다.
 
 REPORT UIX-B 371cb5a9c521e2460a27233d8b3623718940c778 gate=FAIL
+
+## UIX 병합 결과
+
+- 병합 커밋 `615c9cb3cab811253b46071bf054bf4ab8ce78ab`의 첫 부모는 UIX-B `371cb5a9c521e2460a27233d8b3623718940c778`, 둘째 부모는 UIX `76e03ae021900b9de525d47d86c72eb4df6f892e`이다.
+- 팩 상세의 팩·드라이버·파일 구역 제목을 유지했다. 팩 목록과 상세의 데이터 행은 폭을 넘으면 말줄임표를 보이고, 포인터를 올리거나 Ctrl+C를 누르면 전체 문구를 읽을 수 있다. 벤치 계약에는 안전 상태로 단추의 사유, 통전 기록부 상태의 줄바꿈, Tab 이동 순서를 함께 기록했다.
+- 배치 시험은 키트의 UI 본문 크기로 글자 폭을 비교한다. 벤치 시험은 같은 사유를 넓은 창과 좁은 창에서 비교한다. 소유자 승인으로 `docs/spec/ux.md` 2.1절의 구분선 한 줄을 표 머리글 아래로 옮겼다. 탐색기 계약과 시험은 2.1절 표의 화면 이름과 2.1.3절의 패널 제목을 각각 확인한다.
+- 담당 15개 크레이트의 전체 기능 시험 911개 통과(실패 0, 무시 0). Clippy는 `--all-targets --all-features -- -D warnings`로 통과했고 `cargo fmt --check`도 통과했다. 검증 기록은 worktree의 `target/uix-b-merge-tests-final.log`, `target/uix-b-merge-clippy.log`, `target/uix-b-merge-fmt.log`에 있다. 조립 시험은 UIX 담당이다.
