@@ -47,6 +47,7 @@ pub(crate) fn commands(
 pub struct DebugFrame {
     pub id: RunId,
     pub observation: Arc<DebugChanged>,
+    pub state: SharedString,
     pub position: SharedString,
     pub timestamp: SharedString,
     pub bench_power: Option<SharedString>,
@@ -151,6 +152,7 @@ pub(super) fn frame(lang: hbs_ui::UiLanguage, run: &RunView) -> Option<DebugFram
             hbs_schema::language::StatusWord::ValueUnknownToThisVersion.label_with(lang.labels())
         ),
     };
+    let state_word = SharedString::from(state.clone());
     let position = if run.phase == Phase::Ended {
         state
     } else if let Some(step) = &d.step {
@@ -195,6 +197,7 @@ pub(super) fn frame(lang: hbs_ui::UiLanguage, run: &RunView) -> Option<DebugFram
     Some(DebugFrame {
         id: run.id,
         observation: d.clone(),
+        state: state_word,
         position: position.into(),
         timestamp: timestamp.into(),
         bench_power: (run.phase != Phase::Ended

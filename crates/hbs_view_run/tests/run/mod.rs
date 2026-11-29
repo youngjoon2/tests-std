@@ -672,6 +672,11 @@ fn paused_toolbar_uses_the_halt_frame_token_and_clock_instead_of_older_progress(
         draw(&mut v);
         let shown = v.update(|_, cx| p.read(cx).frame());
         let debug = shown.debug.as_ref().unwrap();
+        assert!(
+            v.debug_bounds("status:triangle-alert.svg:일시 정지 · 중단점")
+                .is_some(),
+            "the Run state must identify the observed halt as well as the toolbar"
+        );
         assert_eq!(shown.frames.as_ref().unwrap().last().unwrap().step.line, 11);
         assert_eq!(
             (

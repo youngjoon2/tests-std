@@ -998,6 +998,15 @@ impl Render for RunPanel {
             Some(hbs_runs::RunTone::Error) => Icon::Error,
             Some(hbs_runs::RunTone::Info) | None => Icon::Info,
         };
+        let (status, icon) = match &self.frame.debug {
+            Some(debug)
+                if self.frame.phase == Some(Phase::Running)
+                    && matches!(debug.observation.state, Known::Known(state) if state.is_halt()) =>
+            {
+                (debug.state.as_str(), Icon::Warning)
+            }
+            _ => (status, icon),
+        };
         let path = self
             .frame
             .dut
