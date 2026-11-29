@@ -196,14 +196,37 @@ pub fn create_diagram(
                             style.metrics,
                         ));
                     }
-                    chain = chain.child(hbs_ui::TruncatedLabel::new(
-                        ("diagram-chain", i),
-                        row.label,
-                        row_look.clone(),
-                    ));
+                    chain = chain
+                        .child(
+                            div().flex_1().min_w_0().child(
+                                hbs_ui::TruncatedLabel::new(
+                                    ("diagram-chain", i),
+                                    row.label,
+                                    row_look.clone(),
+                                )
+                                .code()
+                                .color(if row.expanded.is_some() {
+                                    hbs_ui::theme::Token::SyntaxKeyword
+                                } else {
+                                    hbs_ui::theme::Token::EditorForeground
+                                }),
+                            ),
+                        )
+                        .when_some(row.detail, |d, text| {
+                            d.child(
+                                hbs_ui::TruncatedLabel::new(
+                                    ("diagram-location", i),
+                                    text,
+                                    row_look.clone(),
+                                )
+                                .secondary(),
+                            )
+                        });
                     let marks = &data.marks[data.ranges[i].clone()];
                     let track = div()
                         .debug_selector(move || format!("diagram-track-cell-{i}"))
+                        .border_l_1()
+                        .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
                         .relative()
                         .h_full()
                         .flex_1()
@@ -649,6 +672,37 @@ impl DiagramView {
         self.fold_node(i, folded, cx);
         Ok(())
     }
+    fn fold_all(&mut self, fold: bool, cx: &mut Context<Self>) {
+        let Some(layout) = self.layout.clone() else {
+            return;
+        };
+        if !fold {
+            self.closed = Arc::default();
+            self.change_visibility(cx);
+            return;
+        }
+        let task = cx.background_spawn({
+            let l = layout.clone();
+            async move {
+                l.nodes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, n)| n.chain.foldable)
+                    .map(|(i, _)| i)
+                    .collect()
+            }
+        });
+        cx.spawn(async move |v, cx| {
+            let all = task.await;
+            let _ = v.update(cx, |v, cx| {
+                if v.layout.as_ref().is_some_and(|l| Arc::ptr_eq(l, &layout)) {
+                    v.closed = Arc::new(all);
+                    v.change_visibility(cx);
+                }
+            });
+        })
+        .detach();
+    }
     fn fold_node(&mut self, i: usize, folded: bool, cx: &mut Context<Self>) {
         let changed = if folded {
             Arc::make_mut(&mut self.closed).insert(i)
@@ -803,7 +857,11 @@ impl Render for DiagramView {
                     .read(cx)
                     .selected()
                     .filter(|i| *i < data.chain.len());
-                el.child(
+                let view=cx.weak_entity();
+                let fold=self.closed.is_empty();
+                el.child(div().flex().items_center().justify_between().child(hbs_ui::painted_text(lang.label("Plan","계획")))
+                    .child(div().id("diagram-fold-all").cursor_pointer().child(hbs_ui::painted_text(if fold {lang.label("Collapse all","모두 접기")}else{lang.label("Expand all","모두 펼치기")})).on_click(move |_,_,cx|{let _=view.update(cx,|v,cx|v.fold_all(fold,cx));})))
+                .child(
                     div()
                         .flex()
                         .flex_shrink_0()

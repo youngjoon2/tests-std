@@ -99,11 +99,24 @@ pub(crate) fn axis_ruler(axis: &hbs_ui::lane::Axis, style: UiStyle) -> AnyElemen
         hbs_plan::Length::Known(hbs_schema::Nanos(axis.span())),
         crate::model_language(style.language),
     );
+    // At wide time spans, retain a bounded set of whole-second ticks.
+    let seconds = axis.span() / 1_000_000_000;
+    let stride = seconds.div_ceil(64).max(1);
+    let ticks: Vec<_> = (1..=seconds / stride)
+        .map(|i| axis.place(i * stride * 1_000_000_000))
+        .collect();
     let ruler = canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
             let color = style.theme.color(Token::TextMuted);
             let end = bounds.left() + bounds.size.width * (f32::from(origin) / f32::from(TRACK));
+            for tick in &ticks {
+                let x = bounds.left() + bounds.size.width * (f32::from(*tick) / f32::from(TRACK));
+                window.paint_quad(fill(
+                    Bounds::new(point(x, bounds.top()), size(px(1.), bounds.size.height)),
+                    color,
+                ));
+            }
             let mut left = bounds.left();
             while left + px(4.) <= end {
                 for offset in 0..4 {

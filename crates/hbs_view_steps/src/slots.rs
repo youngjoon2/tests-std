@@ -13,7 +13,8 @@ pub(crate) struct Slot {
     pub roles: Vec<RoleRow>,
     pub number: Option<usize>,
     pub row_count: usize,
-    pub preview: SharedString,
+    pub group: Option<SharedString>,
+    pub preview: Option<hbs_ui::lane::LaneShape>,
     pub readings: HashMap<LineId, SharedString>,
 }
 pub(crate) struct RoleRow {
@@ -90,12 +91,29 @@ pub(crate) fn build(
     let script = analysis.script.as_deref();
     let file = analysis.projection.as_deref().map_or(0, |p| p.file);
     let mut facts = HashMap::new();
+    let mut groups = HashMap::new();
     let mut window_roles = HashMap::<LineId, Vec<String>>::new();
     let mut stack: Vec<_> = script
         .into_iter()
-        .flat_map(|s| s.nodes.iter().map(|n| (n, None)))
+        .flat_map(|s| s.nodes.iter().map(|n| (n, None, None::<SharedString>)))
         .collect();
-    while let Some((node, window)) = stack.pop() {
+    while let Some((node, window, parent_group)) = stack.pop() {
+        let name = match &node.kind {
+            NodeKind::Setup => Some("setup"),
+            NodeKind::Teardown => Some("teardown"),
+            NodeKind::Test(title) => Some(title.value.as_str()),
+            _ => None,
+        };
+        let group = match (name, text.line(node.line)) {
+            (Some(name), Some(line)) => Some(
+                hbs_ui::ui_format!(lang, "{name} · line {}", "{name} · {}줄", line.number).into(),
+            ),
+            _ => parent_group,
+        };
+        if let Some(group) = &group {
+            groups.insert(node.line, group.clone());
+        }
+
         if let Some(f) = fact(&node.kind, lang) {
             if let (Some(window), Some(role)) = (window, &f.role) {
                 let names = window_roles.entry(window).or_default();
@@ -110,22 +128,29 @@ pub(crate) fn build(
         } else {
             window
         };
-        stack.extend(node.children.iter().map(|n| (n, window)));
+        stack.extend(node.children.iter().map(|n| (n, window, group.clone())));
     }
     let mut slots: Vec<_> = cards
         .iter()
         .map(|card| Slot {
+            group: (card.source.file == file)
+                .then(|| groups.get(&card.source.line).cloned())
+                .flatten(),
             title: card
                 .title
                 .as_deref()
+                .map(ToOwned::to_owned)
                 .or_else(|| {
-                    facts
+                    let f = facts
                         .get(&card.source.line)
-                        .filter(|_| card.source.file == file)
-                        .map(|f| f.short.as_str())
+                        .filter(|_| card.source.file == file)?;
+                    Some(
+                        f.role
+                            .as_ref()
+                            .map_or_else(|| f.short.to_string(), |r| format!("{r}.{}", f.short)),
+                    )
                 })
-                .unwrap_or(&card.raw)
-                .to_owned()
+                .unwrap_or_else(|| card.raw.to_string())
                 .into(),
             number: (card.source.file == file)
                 .then(|| text.line(card.source.line))
@@ -137,7 +162,6 @@ pub(crate) fn build(
     let mut counts = vec![BTreeMap::<&str, usize>::new(); cards.len()];
     let mut roles = vec![Vec::<(String, Vec<SharedString>, bool)>::new(); cards.len()];
     let mut indices = HashMap::<(usize, &str), usize>::new();
-    let mut marks = vec![String::new(); cards.len()];
     let mut owners = Vec::<Option<usize>>::with_capacity(rows.len());
     for row in rows {
         let slot = row
@@ -150,16 +174,6 @@ pub(crate) fn build(
         }
         if let (Some(i), Some(f)) = (slot, row.line.and_then(|l| facts.get(&l))) {
             *counts[i].entry(f.kind).or_default() += 1;
-            if marks[i].chars().count() < 12 {
-                marks[i].push(match f.kind {
-                    "within" => '━',
-                    "wait" | "wait until" => '┄',
-                    "always" => '▬',
-                    "never" => '▧',
-                    "expect" => '◆',
-                    _ => '│',
-                });
-            }
             if let Some(role) = &f.role {
                 if matches!(f.kind, "expect" | "always" | "never" | "wait until" | "let")
                     && let Some(line) = row.line
@@ -178,13 +192,7 @@ pub(crate) fn build(
             }
         }
     }
-    for (i, (((slot, counts), roles), marks)) in slots
-        .iter_mut()
-        .zip(counts)
-        .zip(roles)
-        .zip(marks)
-        .enumerate()
-    {
+    for (i, ((slot, counts), roles)) in slots.iter_mut().zip(counts).zip(roles).enumerate() {
         let mut windows = HashMap::<&str, Vec<hbs_ui::lane::LaneShape>>::new();
         if cards[i].source.file == file
             && let Some(card) = lanes.get(&cards[i].source.line)
@@ -196,6 +204,7 @@ pub(crate) fn build(
                 if lane.source.file != file {
                     continue;
                 }
+                slot.preview.get_or_insert(shape);
                 let owner = lane
                     .owner
                     .filter(|o| o.file == file)
@@ -219,7 +228,6 @@ pub(crate) fn build(
             .collect::<Vec<_>>()
             .join(" · ")
             .into();
-        slot.preview = marks.into();
         slot.roles = roles
             .into_iter()
             .map(|(name, words, action)| RoleRow {

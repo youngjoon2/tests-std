@@ -167,7 +167,7 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
         h.cx.debug_bounds("slot-counts:wait 1 · within 2 · 동작 1")
             .is_some()
     );
-    assert!(h.cx.debug_bounds("text:│━━┄").is_some());
+    assert!(h.cx.debug_bounds("lane-start:slot-preview-0").is_some());
     let track = h.cx.debug_bounds("slot-role-track:0").unwrap();
     let action = h.cx.debug_bounds("role-action:0").unwrap();
     let first = h.cx.debug_bounds("role-window-end:0-0").unwrap();

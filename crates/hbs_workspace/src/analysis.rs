@@ -268,6 +268,17 @@ pub enum OutlineKind {
     Table,
 }
 
+impl OutlineKind {
+    /// Source keyword of a setup or teardown section.
+    pub fn lifecycle_keyword(&self) -> Option<&'static str> {
+        match self {
+            Self::Script(hbs_script::OutlineKind::Setup) => Some("setup"),
+            Self::Script(hbs_script::OutlineKind::Teardown) => Some("teardown"),
+            _ => None,
+        }
+    }
+}
+
 /// One entry of the outline.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutlineEntry {
