@@ -1,0 +1,38 @@
+# FU-RUN2 실행 패널의 벤치 값에 그 능력의 검증 수준 (G)
+
+## 문제
+
+공통 `D:\hbstudio-wt\coord\packages\FU\common.md`를 본다. 꾸러미 FU-RUN(main `db033b9`)이 값·출처·원천의 글을 `hbs_station::monitor::reading_text_in` 한 곳에서 짓게 했다. 그러나 그 목표 2(실행 패널의 벤치 값에 검증 수준)는 막혔다(그 보고 `D:\hbstudio-wt\coord\packages\FU-RUN\report.md`의 「리드에게 요청」 1). 모니터는 레지스트리(관찰의 `role_type` → `Registry::lookup` → 읽기의 그룹, 없으면 `base`)와 관찰(그 역할에 배선된 장비의 `verification` 증거)로 수준을 정한다. 실행 패널에는 레지스트리가 없어서 늘 `검증 수준 알 수 없음`을 보인다.
+
+## 주도 세션의 판정
+
+FU-RUN 보고의 길 (a)를 고른다: 조립이 모니터에 주는 레지스트리(`crates/hbstudio/src/assembly_stage5.rs`의 `set_inputs` 근처)를 실행 패널에도 준다. 작업공간 `Analysis`의 공개 표면을 넓히는 길 (b)는 쓰지 않는다.
+
+## 목표
+
+1. 역할 → 배선된 장비 → 그 읽기 능력의 증거를 찾는 일을 한 곳(`hbs_station`)에 두고, 모니터와 실행 패널이 그것을 쓴다. 지금 `hbs_view_monitor::reading_levels`에 있는 찾기를 옮긴다.
+2. 조립이 실행 패널에 레지스트리를 준다. 실행 패널은 벤치 값마다 그 능력의 증거를 `reading_text_in`에 넘긴다. 레지스트리나 증거가 없으면 지금처럼 `검증 수준 알 수 없음`이다.
+3. 벤치 패널의 능력별 검증 행(`crates/hbs_view_bench/src/evidence.rs`의 `verification`)이 같은 철자 → 낱말 대응을 따로 쥔다(FU-RUN 보고의 「남은 것」 2). 그것도 `hbs_station`의 같은 대응을 쓰게 한다. 화면 글은 그대로다.
+4. 계약 문서를 맞춘다: `hbs_station.md`, `hbs_view_run.md`, `hbs_view_monitor.md`, `hbs_view_bench.md`, `hbstudio.md`. FU-RUN이 남긴 「뒤에 바뀜(FU-RUN)」에 main `db033b9`를 붙인다.
+
+## 판단 (주도 세션)
+
+1. 검증 수준은 정직성 규칙 8이다. 수준은 원천(이 PC의 적합성 기록에서 온 장비의 증거)이 말한 것만이다. 레지스트리 없이 짐작하지 않는다(FU-RUN 보고의 설계 결정).
+2. 실행 패널에 생기는 입력은 조립이 부르는 것이어야 한다(쓰지 않는 코드를 남기지 않음).
+3. `crates/hbstudio/tests/surface/`는 같은 때 꾸러미 FU-LANG이 고친다. 새 시험은 다른 시험 모듈에 둔다.
+
+## 범위
+
+`scope.txt`의 경로다.
+
+## 수용 기준
+
+1. 찾기가 한 곳이고 두 뷰가 그것을 쓴다(시험).
+2. 실행 패널의 벤치 값이 그 능력의 수준을 보인다: 같은 역할의 두 읽기가 다른 능력(수준)에 들 때 각자의 수준이 나오는 시험(두 언어). 레지스트리가 없을 때 `검증 수준 알 수 없음`인 시험.
+3. 조립이 실행 패널에 레지스트리를 주는 것을 보는 시험(조립의 창 없는 시험).
+4. 벤치 패널의 검증 행의 글이 그대로임을 보는 시험.
+5. 핵심 gate PASS.
+
+## 보고
+
+`D:\hbstudio-wt\coord\packages\FU-RUN2\report.md`
