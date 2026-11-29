@@ -448,7 +448,7 @@ flowchart TD
 | `table.rs` | 머리 행이 고정된 가상 표. 보이는 행마다 칸 콜백과 기본 바탕 토큰을 조회한다. 행 전체의 선택·hover는 키트가 그린다 | `Table`, `Table::with_row_background`, `TableColumns`, `ColumnWidth`, `TableEvent` |
 | `tabs.rs` | 넘기는 탭 막대. 보이는 쪽만 만들고, 저장 안 됨 점과 닫기 표시, 선택의 원인을 낸다. 탭을 지우는 것은 호스트다 | `TabBar`, `TabItem`, `TabSelected`, `TabCloseRequested`, `TAB_DIRTY_TOOLTIP` |
 | `tree.rs` | 주인의 `TreeSource`에 그리는 행만 묻는 가상 트리. 구역이 있으면 첫 머리는 1.85rem이며 뒤따르는 머리 위에는 기본 6 DIP의 간격이 있다. 일반 행은 1.6rem이다. 행 검사, 펼침 요청, 여러 행 표시, 행의 토글, 스크롤 막대, Ctrl+C | `Tree`, `TreeSource`, `TreeRow`, `TreeEvent`, `row_text` |
-| `lane.rs` | 구간 여럿을 한 가로축에 놓는 축(비례 또는 로그)과 트랙·길이 칩 그리기. 자리는 주인이 미리 계산한다 | `Axis`, `LaneShape`, `LaneStart`, `lane_track`, `length_chip`, `TRACK` |
+| `lane.rs` | 구간 여럿을 한 가로축에 놓는 축(비례 또는 로그)과 트랙·길이 칩 그리기. `LeadHatch`는 실제 축 원점 앞과 시간 창 앞에 각각 대각선 빗금을 그린다. 자리는 주인이 미리 계산한다 | `Axis`, `LaneShape`, `LaneStart`, `LeadHatch`, `lane_track`, `length_chip`, `TRACK` |
 | `lane/tests.rs` | 축 규칙의 손 값, 그린 부분의 자리, 축척 이름의 시험 | |
 | `debug_display.rs` | 편집기 여백 표시의 모양과 토큰, 끊김 있는 띠 그래프, 수동 조작 결과의 낱말 | `GutterMark`, `StripSeries`, `StripChart`, `STRIP_SAMPLES_MAX`, `manual_outcome_in` |
 | `tests.rs` | 단추, 포커스 순환, 툴팁, 말줄임, 상태 표의 크레이트 안 시험 | |
@@ -532,7 +532,7 @@ flowchart TD
 | `Scrollbar` | `scrollbar.rs` | 스크롤 handle 위에 겹쳐 그리는 막대 | 없음(키트 안의 `VirtualList`, `Tree`, `TextArea`, `DocumentEditor`가 쓴다) |
 | `Modal`, `overlay_layer` | `modal.rs` | 답이 셋까지인 상자와 그 밑을 가리는 겹침 층 | Modal: hbstudio, hbs_shell. overlay_layer: hbs_shell |
 | `ModalSpec` | `modal.rs` | 상자의 검사한 내용(제목, 메시지, 자세한 글, 답, 처음 답, 취소 답) | bench, results, run, hbs_shell, hbstudio |
-| `lane_track`, `length_chip` | `lane.rs` | 주인이 계산한 자리에 구간 막대와 길이 칩을 그린다 | steps |
+| `LeadHatch`, `lane_track`, `length_chip` | `lane.rs` | 주인이 계산한 자리에 실제 창을 기준으로 빗금과 구간 막대, 길이 칩을 그린다 | steps |
 | `lane::Axis` | `lane.rs` | 길이를 트랙의 자리로 바꾸는 축(비례 또는 로그) | diagram, steps |
 | `editor::DocumentEditor` | `editor/mod.rs` | 글을 갖지 않는 문서 편집기와 찾기·바꾸기 막대 | source(hbstudio는 키 표 `EDITOR_KEYMAP`, `LANGUAGE_KEYMAP`만) |
 | `editor::Decorations` | `editor/decorations.rs` | 주인의 토큰 색 구간과 진단 표시 | source |
@@ -1248,7 +1248,7 @@ flowchart TD
 | `settings.rs` | 실행 설정 대화상자. 범위, 테스트 파일, 이미지, 실제 속도, DUT 프로필, 대상, 디버그의 행을 키트 트리에 싣는다. 행과 이미지 이름(`hbs_workspace::DutDocumentReader`)은 배경에서 구한다. 일반 행의 선택과 적용을 나누고 하단 초점은 취소→실행 순이다 | `RunSettingsView`, `create_run_settings`, `RunSettingsView::confirm`, `RunSettingsFrame::confirm_label` |
 | `review.rs` | 수락한 줄의 실행 전 확인 화면. 줄 커서와 키로 끝까지 읽는다 | `Prompt`, `surface` |
 | `breakpoints.rs` | 중단점 목록. 열린 문서의 중단점 모음에서 행을 배경에서 짓고, 지우기·줄로 가기·모두 지우기 물음 | `BreakpointList`, `BreakpointAction`, `BreakpointListRow`, `BreakpointPrompt`, `LINE_TEXT_CHARS_MAX` |
-| `panel/inspect_table.rs` | 멈춘 시점의 읽기·값·출처·원천·시계 열의 폭을 재고 가로 스크롤로 전부 표시한다 | `RunPanel`의 Inspect 표 |
+| `panel/inspect_table.rs` | 멈춘 시점의 읽기·값·출처·원천·시계 열의 폭을 재고 같은 관찰·언어·글꼴의 치수를 재사용한다. 읽지 못한 값·출처·시계와 호스트가 아는 원천을 구분한다 | `RunPanel`의 Inspect 표 |
 | `debug_controls.rs` | 디버그 띠. 그린 실행과 관찰 토큰으로만 조작을 보낸다(`Runs::debug_control`). 벤치 멈춤의 남은 시간 | `DebugFrame`, `RunPanel::debug_command`, `RunPanel::refresh_clock` |
 | `replay.rs` | 실행이 없을 때의 계획 재생. 재생을 배경에서 움직이고 바탕의 바뀜을 알린다 | `ReplayStart`, `ReplayFrame`, `ReplayChanged`, `PLAN_REPLAY`, `RunPanel::start_replay`, `RunPanel::replay_command` |
 | `person.rs` | 엔진이 묻는 사람의 줄과 그 답 단추, 답 없이 끝난 줄의 끝 | `PersonFrame`, `PersonEndFrame`, `RunPanel::answer_person` |
@@ -1433,7 +1433,7 @@ flowchart TD
 
 ## hbstudio
 
-`assembly_register.rs`는 탐색기를 만들 때 작업공간의 선택에 연결한다. `examples/uix/`의 `uix_scenes`는 fixture 사본과 격리한 설정으로 앱의 명령을 실행한다. `uix_scenes --list`가 24개 장면을 열거한다. File·View 메뉴, Tests·Folders 탐색, Outline, Problems, Conversation·Review를 각각 실제 메뉴와 패널로 연다. `capture.ps1`은 주 창 1400×860, 설정 창 820×520에서 선택한 장면을 찍는다. 기본 실행은 `target/uix/shots/`에 보통 크기 96장과 확대·축소 8장, 색인을 쓴다. `-Zoom 4,-2`는 One Dark의 영어·한국어 원문과 벤치에서 실제 확대 명령으로 UI/내용 크기 18/19와 12/13을 확인한 뒤 8장만 찍는다. `-Zoom 0`은 보통 크기 장면을 찍는다. 부분 재촬영도 기존 그림을 색인에 남긴다.
+`assembly_register.rs`는 탐색기를 만들 때 작업공간의 선택에 연결한다. `examples/uix/`의 `uix_scenes`는 fixture 사본과 격리한 설정으로 앱의 명령을 실행한다. `uix_scenes --list`가 24개 장면을 열거한다. File·View 메뉴, Tests·Folders 탐색, Outline, Problems, Conversation·Review를 각각 실제 메뉴와 패널로 연다. `capture.ps1`은 주 창 1400×860, 설정 창 820×520에서 선택한 장면을 찍는다. 촬영 행렬은 `uix_scenes --list-variants`에서 읽는다. 116장은 보통 크기 96장, 영어·한국어 One Dark 원문·벤치의 +4·−2 8장, 영어 One Dark의 나머지 지정 장면 +4 12장이다. `-Zoom 4,-2`는 이 확대·축소 20장을 고른다. 장면은 실제 셸 명령이 바꾼 UI/내용 크기 18/19와 12/13이 설정과 창에 반영되어야 준비된다. 파일과 색인은 `target/uix/shots/`에 쓴다. [조립 계약](../../interfaces/hbstudio.md)의 「문서 도구 줄과 상태 표시줄」에 확대 조합이 있다. `-Zoom 0`은 보통 크기 장면을 찍는다. 부분 재촬영도 기존 그림을 색인에 남긴다.
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|
