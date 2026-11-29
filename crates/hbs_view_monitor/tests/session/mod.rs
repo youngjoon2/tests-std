@@ -517,16 +517,13 @@ fn measurement_headers_align_with_cells_and_details_show_full_evidence(cx: &mut 
                 (
                     lang.label("text:Clock · Interval", "text:시계 · 구간"),
                     lang.label(
-                        "text:Virtual · 800000000..840000000 ns",
-                        "text:가상 · 800000000..840000000 ns",
+                        "text:Virtual · 800 ms..840 ms",
+                        "text:가상 · 800 ms..840 ms",
                     ),
                 ),
                 (
                     lang.label("text:Age", "text:나이"),
-                    lang.label(
-                        "text:0 ns (Virtual · 840000000 ns)",
-                        "text:0 ns (가상 · 840000000 ns)",
-                    ),
+                    lang.label("text:0 ns", "text:0 ns"),
                 ),
                 (lang.label("text:Strip", "text:띠"), "monitor-strip-0"),
             ];

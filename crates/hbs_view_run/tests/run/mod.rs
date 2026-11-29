@@ -157,17 +157,17 @@ fn refusal_engine_end_and_control_error_render_their_own_cause_and_icon(cx: &mut
         (
             hbs_ui::UiLanguage::English,
             [
-                "status:circle-alert.svg:Engine detail · 선택이 없음",
-                "status:circle-alert.svg:Engine ended · Unknown",
-                "status:circle-alert.svg:Control error · Control channel not ready",
+                "status:circle-x.svg:Engine detail · 선택이 없음",
+                "status:circle-x.svg:Engine ended · Unknown",
+                "status:circle-x.svg:Control error · Control channel not ready",
             ],
         ),
         (
             hbs_ui::UiLanguage::Korean,
             [
-                "status:circle-alert.svg:엔진 세부 원문 · 선택이 없음 · 엔진 원문 · 엔진이 시작 요청을 거부함 · 선택이 없음",
-                "status:circle-alert.svg:엔진 종료 · 알 수 없음",
-                "status:circle-alert.svg:제어 오류 · 제어 통로가 준비되지 않음",
+                "status:circle-x.svg:엔진 세부 원문 · 선택이 없음 · 엔진 원문 · 엔진이 시작 요청을 거부함 · 선택이 없음",
+                "status:circle-x.svg:엔진 종료 · 알 수 없음",
+                "status:circle-x.svg:제어 오류 · 제어 통로가 준비되지 않음",
             ],
         ),
     ] {
@@ -317,10 +317,7 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
     let temp = hbs_testkit::scratch_dir("run-choices");
     let mut s = Settings::open(cx, &temp.join("missing.exe"));
     let frame = s.v.update(|_, cx| s.view.read(cx).frame());
-    assert!(
-        s.v.debug_bounds("status:info.svg:시뮬레이션 실행")
-            .is_some()
-    );
+    assert!(s.v.debug_bounds("text:시뮬레이션").is_some());
     assert!(
         s.v.debug_bounds("status:triangle-alert.svg:쓸 수 없음(연결된 벤치 없음)")
             .is_some()
@@ -378,15 +375,15 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
     let tree_focus =
         s.v.update(|_, cx| gpui::Focusable::focus_handle(s.view.read(cx), cx));
     s.v.update(|w, cx| tree_focus.focus(w, cx));
-    s.v.simulate_keystrokes("end enter");
+    s.v.simulate_keystrokes("end up up enter");
     draw(&mut s.v);
     let frame = s.v.update(|_, cx| s.view.read(cx).frame());
     assert!(frame.debug && frame.pause_on_failure);
-    s.v.simulate_keystrokes("end up enter");
+    s.v.simulate_keystrokes("end up up up enter");
     draw(&mut s.v);
     let frame = s.v.update(|_, cx| s.view.read(cx).frame());
     assert!(!frame.debug && !frame.pause_on_failure);
-    s.v.simulate_keystrokes("end up up up enter");
+    s.v.simulate_keystrokes("end up enter");
     draw(&mut s.v);
     let expected = s.root.join("example.dut.toml");
     assert_eq!(
@@ -628,14 +625,16 @@ fn a_missing_document_explains_the_unavailable_scope_and_its_confirm_action(
     draw(&mut visual);
     let focus = visual.update(|_, cx| gpui::Focusable::focus_handle(view.read(cx), cx));
     visual.update(|w, cx| focus.focus(w, cx));
-    visual.simulate_keystrokes("home down enter");
+    visual.simulate_keystrokes("home down");
     draw(&mut visual);
     // FX-START (FR-UXB-25): the scopes are those of the chosen test files, not of an open
     // document; without a chosen file each says so, and so does the confirm button.
     assert!(
         visual
-            .debug_bounds("status:triangle-alert.svg:쓸 수 없음(고른 테스트 파일 없음)")
-            .is_some()
+            .debug_bounds("text:쓸 수 없음(고른 테스트 파일 없음)")
+            .is_some(),
+        "{:?}",
+        visual.update(|_, cx| view.read(cx).frame().confirm)
     );
     let frame = visual.update(|_, cx| view.read(cx).frame());
     assert!(frame.choices.unwrap().iter().all(|choice| matches!(&choice.availability, ActionState::Unavailable(why) if why.as_ref()=="고른 테스트 파일 없음")));
@@ -773,7 +772,7 @@ fn run_settings_keeps_choices_and_footer_legible_at_ui14(cx: &mut TestAppContext
 
 #[gpui::test]
 fn mouse_target_buttons_and_option_activation_follow_the_drawn_choices(cx: &mut TestAppContext) {
-    use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent};
+    use gpui::Modifiers;
     let temp = hbs_testkit::scratch_dir("run-settings-mouse");
     let mut s = Settings::open(cx, &temp.join("missing.exe"));
     s.v.update(|_, cx| {
@@ -806,26 +805,19 @@ fn mouse_target_buttons_and_option_activation_follow_the_drawn_choices(cx: &mut 
     let focus =
         s.v.update(|_, cx| gpui::Focusable::focus_handle(s.view.read(cx), cx));
     s.v.update(|w, cx| focus.focus(w, cx));
-    s.v.simulate_keystrokes("end up");
-    draw(&mut s.v);
-    let pos = s.v.debug_bounds("run-debug-option").unwrap().center();
+    s.v.simulate_keystrokes("home");
+    for _ in 0..32 {
+        draw(&mut s.v);
+        if s.v.debug_bounds("run-debug-option").is_some() {
+            break;
+        }
+        s.v.simulate_keystrokes("down");
+    }
     let before = s.v.update(|_, cx| s.view.read(cx).frame().debug);
-    s.v.simulate_click(pos, Modifiers::none());
-    draw(&mut s.v);
-    assert_eq!(s.v.update(|_, cx| s.view.read(cx).frame().debug), before);
-    s.v.simulate_event(MouseDownEvent {
-        position: pos,
-        button: MouseButton::Left,
-        modifiers: Modifiers::none(),
-        first_mouse: false,
-        click_count: 2,
-    });
-    s.v.simulate_event(MouseUpEvent {
-        position: pos,
-        button: MouseButton::Left,
-        modifiers: Modifiers::none(),
-        click_count: 2,
-    });
+    let switch =
+        s.v.debug_bounds(if before {"toggle:on:디버그 실행"}else{"toggle:off:디버그 실행"})
+            .unwrap();
+    s.v.simulate_click(switch.center(), Modifiers::none());
     draw(&mut s.v);
     assert_ne!(s.v.update(|_, cx| s.view.read(cx).frame().debug), before);
     fs::remove_dir_all(temp).unwrap();

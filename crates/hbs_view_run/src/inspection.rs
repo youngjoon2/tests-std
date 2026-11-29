@@ -64,26 +64,38 @@ fn level_of<'a>(levels: &Levels<'a>, r: &MonitorReading) -> Option<&'a EvidenceV
 /// The lines of the inspection of `run`'s halt, with their icons; empty while the run is not
 /// halted, has ended, or its start did not ask for the inspection. `registry` is the host's
 /// (`RunPanel::set_registry`).
+#[derive(Default)]
+pub(crate) struct InspectionView {
+    pub lines: Arc<[(SharedString, Icon)]>,
+    pub readings: Vec<[SharedString; 5]>,
+    pub first_reading: usize,
+}
+
 pub(crate) fn lines(
     lang: UiLanguage,
     run: &RunView,
     station: &StationSnapshot,
     registry: Option<&RegistrySnapshot>,
-) -> Arc<[(SharedString, Icon)]> {
+) -> InspectionView {
     let Some(debug) = run.debug.as_deref().filter(|_| run.phase != Phase::Ended) else {
-        return Arc::from([]);
+        return InspectionView::default();
     };
     let halted = matches!(&debug.state, Known::Known(state) if state.is_halt());
     let (true, Some(inspection)) = (halted, &debug.inspection) else {
-        return Arc::from([]);
+        return InspectionView::default();
     };
     let levels = bench_levels(run, station, registry);
     let mut out = Vec::new();
     held_lines(lang, run, inspection, &mut out);
     target_lines(lang, debug, inspection, &levels, &mut out);
     observer_lines(lang, run, debug, inspection, &mut out);
-    reading_lines(lang, run, debug, station, &levels, &mut out);
-    out.into()
+    let first_reading = out.len();
+    let readings = reading_lines(lang, run, debug, station, &levels, &mut out);
+    InspectionView {
+        lines: out.into(),
+        readings,
+        first_reading,
+    }
 }
 
 fn push(out: &mut Vec<(SharedString, Icon)>, text: String, icon: Icon) {
@@ -353,7 +365,10 @@ fn observer_text(
 
 /// The monitor of the run: a simulation run's by its engine session and id, a bench run's by its
 /// connection.
-fn monitor_of<'s>(run: &RunView, station: &'s StationSnapshot) -> Option<&'s MonitorSnapshot> {
+pub(super) fn monitor_of<'s>(
+    run: &RunView,
+    station: &'s StationSnapshot,
+) -> Option<&'s MonitorSnapshot> {
     let of = match &run.request.target {
         RunTarget::Simulated => MonitorOf::Run {
             generation: run.generation,
@@ -371,7 +386,7 @@ fn reading_lines(
     station: &StationSnapshot,
     levels: &Levels<'_>,
     out: &mut Vec<(SharedString, Icon)>,
-) {
+) -> Vec<[SharedString; 5]> {
     let head = lang.label("Role reading", "역할 읽기");
     let monitor = monitor_of(run, station);
     let readings = monitor
@@ -387,30 +402,56 @@ fn reading_lines(
             ),
             Icon::Warning,
         );
-        return;
+        return Vec::new();
     }
     let latest = monitor
         .and_then(|m| m.batches.back())
         .map(|b| (&b.clock, b.at));
-    rows(
-        lang,
-        head,
-        &readings,
-        0,
-        |reading| {
-            (
-                format!(
-                    "{head} · {}.{}.{} · {}",
-                    reading.role,
-                    reading.reading,
-                    reading.field,
-                    reading_text(lang, debug, latest, reading, level_of(levels, reading))
-                ),
-                Icon::Info,
-            )
-        },
-        out,
-    );
+    let mut cells = Vec::new();
+    for r in readings.iter().take(INSPECTION_ROWS_MAX) {
+        let key = format!("{}.{}.{}", r.role, r.reading, r.field);
+        let verification = level_of(levels, r);
+        let parts = hbs_station::monitor::reading_text_parts_in(
+            crate::model_language(lang),
+            r,
+            verification,
+        );
+        push(
+            out,
+            format!(
+                "{head} · {key} · {}",
+                reading_text(lang, debug, latest, r, verification)
+            ),
+            Icon::Info,
+        );
+        let clock = crate::debug_controls::clock_text(lang, &r.clock);
+        let time = r.interval.map_or_else(
+            || lang.label("Interval unknown", "구간 알 수 없음").to_owned(),
+            |i| {
+                let start = i
+                    .earliest
+                    .map(|n| hbs_runs::time_text::nanos_text(n.0))
+                    .unwrap_or_else(|| lang.label("Unknown", "알 수 없음").into());
+                format!("{start}..{}", hbs_runs::time_text::nanos_text(i.latest.0))
+            },
+        );
+        cells.push([
+            key.into(),
+            parts.value.into(),
+            parts.origin.into(),
+            parts.source.into(),
+            format!("{clock} · {time}").into(),
+        ]);
+    }
+    if readings.len() > cells.len() {
+        let more = readings.len() - cells.len();
+        push(
+            out,
+            hbs_ui::ui_format!(lang, "{head} · {more} more", "{head} · 그 밖에 {more}개"),
+            Icon::Info,
+        );
+    }
+    cells
 }
 
 /// A reading's value, origin, source and age. The age runs to the later of the halt's

@@ -314,8 +314,8 @@ impl ResultsView {
                 Icon::StepBack,
                 Icon::Run,
                 Icon::StepOver,
-                Icon::StepForward,
-                Icon::GoToEnd,
+                Icon::DownArrow,
+                Icon::UpArrow,
                 Icon::GoToEnd,
             ])
             .map(|((action, id, label), icon)| {

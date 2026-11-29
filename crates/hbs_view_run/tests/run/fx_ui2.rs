@@ -200,7 +200,12 @@ fn stop_is_off_with_its_reason_while_a_stop_awaits_its_reply_and_while_starting(
             v.update(|_, cx| p.read(cx).frame().stop),
             Some(ActionState::Unavailable(reason.into()))
         );
-        assert!(painted(&mut v, &format!("정지 · 쓸 수 없음({reason})")));
+        assert!(
+            v.debug_bounds(Box::leak(
+                format!("run-stop-unavailable:쓸 수 없음({reason})").into_boxed_str()
+            ))
+            .is_some()
+        );
         let refused = v
             .update(|w, cx| p.update(cx, |p, cx| p.stop(w, cx)))
             .err()

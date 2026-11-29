@@ -16,7 +16,7 @@ use hbs_runs::debug::{
 };
 use hbs_schema::{Digest, StepRef};
 use hbs_text::Revision;
-use hbs_ui::{Button, icons::Icon};
+use hbs_ui::Button;
 use hbs_workspace::{AnalysisEvent, AnalysisKey, DocumentEvent, DocumentId};
 use std::{path::Path, sync::Arc};
 
@@ -503,11 +503,12 @@ impl RunPanel {
             controls = controls.child(
                 Button::new(
                     id,
-                    crate::panel::button_text(lang, label, Some(state)),
+                    format!("{label}  {}", crate::debug_controls::BUTTONS[i].1),
                     &self.focus[3 + i],
                     self.appearance.clone(),
                 )
-                .disabled(state != &ActionState::Enabled)
+                .icon_only(crate::debug_controls::BUTTONS[i].0)
+                .disabled_reason(crate::panel::reason(lang, Some(state)))
                 .on_activate(move |_, cx| {
                     let _ = this.update(cx, |v, cx| {
                         if let Err(e) = v.replay_command(command, cx) {
@@ -517,24 +518,6 @@ impl RunPanel {
                 }),
             );
         }
-        let icon = if frame.stale {
-            Icon::Refresh
-        } else {
-            Icon::Info
-        };
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .child(crate::label(
-                    lang,
-                    frame.position.clone(),
-                    icon,
-                    &self.appearance,
-                ))
-                .child(frame.clock.clone())
-                .child(controls)
-                .into_any_element(),
-        )
+        Some(controls.into_any_element())
     }
 }

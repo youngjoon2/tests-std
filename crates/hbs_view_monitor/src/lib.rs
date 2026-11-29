@@ -82,18 +82,27 @@ impl MonitorPanel {
                 tab,
                 move |i, style, _, _| {
                     let guard = visible.borrow();
-                    let mut row = div().w_full().flex().items_center();
+                    let mut row = div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .border_b_1()
+                        .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant));
                     if let Some(r) = guard.get(i) {
                         if let Some(cells) = &r.cells {
                             for (j, cell) in cells.iter().enumerate() {
+                                let text = hbs_ui::TruncatedLabel::new(
+                                    ("monitor-cell", i * 6 + j),
+                                    cell.clone(),
+                                    row_look.clone(),
+                                )
+                                .with_tooltip(r.label.clone());
                                 row = row.child(
-                                    div().min_w_0().w(gpui::relative(MONITOR_WIDTHS[j])).child(
-                                        hbs_ui::TruncatedLabel::new(
-                                            ("monitor-cell", j),
-                                            cell.clone(),
-                                            row_look.clone(),
-                                        ),
-                                    ),
+                                    div()
+                                        .min_w_0()
+                                        .px(gpui::px(style.metrics.space()))
+                                        .w(gpui::relative(MONITOR_WIDTHS[j]))
+                                        .child(if j == 1 { text.code() } else { text }),
                                 );
                             }
                         } else {
@@ -107,10 +116,11 @@ impl MonitorPanel {
                         if let Some(series) = &r.strip {
                             row = row.child(
                                 div()
+                                    .ml(gpui::px(style.metrics.space()))
                                     .debug_selector(move || format!("monitor-strip-{i}"))
                                     .flex_1()
                                     .min_w_0()
-                                    .h(gpui::px(18.))
+                                    .h(gpui::px(style.metrics.row_height()))
                                     .child(StripChart::new(series.clone()).element(style)),
                             );
                         }
@@ -473,7 +483,18 @@ impl Render for MonitorPanel {
                                 div()
                                     .flex()
                                     .w_full()
-                                    .px(gpui::px(style.metrics.line() + style.metrics.padding()))
+                                    .pl(gpui::px(
+                                        style.metrics.line()
+                                            + style.metrics.padding()
+                                            + style.metrics.space(),
+                                    ))
+                                    .pr(gpui::px(style.metrics.line() + style.metrics.padding()))
+                                    .border_b_1()
+                                    .border_color(
+                                        style.theme.color(hbs_ui::theme::Token::BorderVariant),
+                                    )
+                                    .text_size(gpui::px(style.metrics.secondary_size()))
+                                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
                                     .children(
                                         [
                                             lang.label("Role.read.field", "역할.읽기.필드"),
@@ -490,6 +511,7 @@ impl Render for MonitorPanel {
                                                 div()
                                                     .min_w_0()
                                                     .w(gpui::relative(width))
+                                                    .px(gpui::px(style.metrics.space()))
                                                     .child(hbs_ui::painted_text(title))
                                             },
                                         ),

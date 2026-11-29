@@ -175,7 +175,7 @@ fn csv_slot_bands_hover_and_selection_fill_the_entire_row(cx: &mut gpui::TestApp
                         rendered
                             .iter()
                             .any(|q| q.bounds == rect.scale(scale) && q.background == color),
-                        "{mode:?} row {i} lacks its full-width {token:?} background"
+                        "{mode:?} row {i} lacks its full-width {fill:?} background"
                     );
                     // Check the topmost fill, including both padding and text areas.
                     // An opaque cell div can hide the full-width row fill underneath.
