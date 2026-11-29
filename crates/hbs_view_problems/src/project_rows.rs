@@ -228,12 +228,12 @@ impl TreeSource for ProjectRows {
                             "{source} · {}",
                             not_read_text_in(self.lang, error)
                         ))),
-                        Icon::Warning,
+                        Some(Icon::Warning),
                     ),
                     None => (
                         file.path.display().to_string(),
                         Some(SharedString::from(source)),
-                        Icon::File,
+                        Some(Icon::File),
                     ),
                 }
             }
@@ -265,7 +265,7 @@ impl TreeSource for ProjectRows {
                         freshness: file.freshness,
                     },
                 )?;
-                (label, Some(detail), icon)
+                (label, Some(detail), Some(icon))
             }
         };
         Some(TreeRow {
@@ -273,7 +273,7 @@ impl TreeSource for ProjectRows {
             depth: u16::from(offset != 0),
             label: label.into(),
             detail,
-            icon: Some(icon),
+            icon,
             expanded: None,
         })
     }

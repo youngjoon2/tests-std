@@ -864,15 +864,29 @@ fn selected_file_shows_the_saved_wires_before_discovery_and_clears_them_when_it_
     let rows = w.update(|_, cx| panel.read(cx).frame(cx).rows);
     assert!(rows.iter().any(|r| {
         r.label.as_deref() == Some("psu1")
-            && r.detail
-                .as_deref()
-                .is_some_and(|d| d.contains("rigol.dp800"))
+            && r.detail.as_deref().is_some_and(|d| d.contains("→ main"))
+            && r.icon == Some(Icon::Device)
     }));
-    assert!(rows.iter().any(|r| {
-        r.label.as_deref() == Some("main")
-            && r.detail
-                .as_deref()
-                .is_some_and(|d| d.contains("ecu_a · psu1.ch1"))
+    let dut = folder.join("ecu_a.dut.toml");
+    std::fs::write(
+        &dut,
+        include_bytes!("../../../../fixtures/s2/example/duts/ecu_a.dut.toml"),
+    )
+    .unwrap();
+    context.update(w, |c, cx| {
+        c.set(
+            Some(dut.as_path().into()),
+            Some(path.as_path().into()),
+            None,
+            cx,
+        )
+    });
+    w.run_until_parked();
+    w.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(w.update(|_, cx| {
+        panel.read(cx).frame(cx).rows.iter().any(|r| {
+            r.label.as_deref() == Some("psu1") && r.detail.as_deref() == Some("supply → main")
+        })
     }));
     context.update(w, |c, cx| {
         c.set(

@@ -138,12 +138,12 @@ impl Field {
             hbs_ui::UiLanguage::Korean => &self.title[1],
         }
     }
-    fn element(&self, lang: hbs_ui::UiLanguage) -> AnyElement {
+    fn element(&self, lang: hbs_ui::UiLanguage, metrics: hbs_ui::metrics::UiMetrics) -> AnyElement {
         div()
             .flex()
             .flex_col()
-            .min_w(gpui::px(100.))
-            .max_w(gpui::px(240.))
+            .min_w(metrics.scaled_px(100.))
+            .max_w(metrics.scaled_px(240.))
             .child(self.title(lang).clone())
             .child(match &self.pick {
                 Some(pick) => pick.combo.clone().into_any_element(),
@@ -201,6 +201,9 @@ pub(super) struct Controls {
     simulation: bool,
 }
 impl Controls {
+    pub(super) fn effect_label(&self) -> Option<&SharedString> {
+        self.effect.as_ref().map(|(_, label)| label)
+    }
     pub fn new(
         look: Entity<UiAppearance>,
         tab: isize,
@@ -757,6 +760,7 @@ impl MonitorPanel {
             .items_center()
             .flex_wrap()
             .gap(gpui::px(style.metrics.space()));
+        let mut modes = style.segment_group();
         for (i, (key, title, kind)) in [
             ("monitor-read", lang.label("Read", "읽기"), ManualKind::Read),
             (
@@ -769,8 +773,9 @@ impl MonitorPanel {
         .enumerate()
         {
             let view = cx.weak_entity();
-            toolbar = toolbar.child(
+            modes = modes.child(
                 Button::new(key, title, &f.focus[i], self.look.clone())
+                    .kind(hbs_ui::ButtonKind::Segment)
                     .selected(f.kind == kind)
                     .disabled(f.simulation)
                     .unavailable(off.clone())
@@ -786,6 +791,7 @@ impl MonitorPanel {
                     }),
             );
         }
+        toolbar = toolbar.child(modes);
         // Before [Manual request]: the effect class of what it would send, a warning when it
         // puts power on, cannot be undone or checked, or is not known (FR-UXB-18). The guard and
         // the confirmations of the request are unchanged.
@@ -806,7 +812,7 @@ impl MonitorPanel {
         toolbar = toolbar.child(
             Button::new(
                 "manual-send",
-                lang.label("Manual request", "수동 요청"),
+                lang.label("Send", "보내기"),
                 &f.focus[2],
                 self.look.clone(),
             )
@@ -830,6 +836,7 @@ impl MonitorPanel {
                 &f.focus[3],
                 self.look.clone(),
             )
+            .icon_only(hbs_ui::icons::Icon::More)
             .selected(f.direct.is_some())
             .disabled(f.simulation)
             .unavailable(off)
@@ -849,12 +856,13 @@ impl MonitorPanel {
             .gap(gpui::px(style.metrics.space()))
             .flex()
             .flex_wrap()
-            .child(f.role.element(lang))
-            .child(f.member.element(lang));
+            .child(f.role.element(lang, style.metrics))
+            .child(f.member.element(lang, style.metrics));
         for (_, field) in &f.params {
-            fields = fields.child(field.element(lang));
+            fields = fields.child(field.element(lang, style.metrics));
         }
         let mut body = div()
+            .px(gpui::px(style.metrics.padding()))
             .flex()
             .flex_col()
             // The bench state is a status: icon and words (ux.md 3, FR-UXB-10).
@@ -894,7 +902,12 @@ impl MonitorPanel {
                     .child(toolbar),
             )
             .children(f.summary.clone().map(hbs_ui::painted_text))
-            .children(f.request.as_ref().err().cloned().map(hbs_ui::painted_text))
+            .children(f.request.as_ref().err().cloned().map(|t| {
+                div()
+                    .text_size(gpui::px(style.metrics.secondary_size()))
+                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                    .child(hbs_ui::painted_text(t))
+            }))
             .children(f.last.clone());
         if let Some(d) = &f.direct {
             body = body.child(d.element(&self.look, &f.focus[4], cx));

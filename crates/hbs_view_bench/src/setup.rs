@@ -1674,7 +1674,8 @@ impl Render for BenchSetupWizard {
                     &self.step_focus[i],
                     self.look.clone(),
                 )
-                .kind(hbs_ui::ButtonKind::Segment)
+                .kind(hbs_ui::ButtonKind::Text)
+                .full_width_with_shortcut("")
                 .selected(step == self.step)
                 .unavailable(reason)
                 .on_activate(move |window, cx| {
@@ -1687,7 +1688,12 @@ impl Render for BenchSetupWizard {
             .into_iter()
             .filter(|f| f.step() == self.step)
         {
-            fields = fields.child(style.section_row(field.label(lang), self.field_element(field)));
+            let first = SetupField::ALL.into_iter().find(|f| f.step() == self.step) == Some(field);
+            fields = fields.child(
+                style
+                    .section_row(field.label(lang), self.field_element(field))
+                    .when(first, |r| r.border_t_0()),
+            );
         }
         root = root.child(
             div()

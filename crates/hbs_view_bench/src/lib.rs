@@ -138,9 +138,14 @@ impl BenchAction {
             return None;
         }
         if self == Self::MakeSafe {
-            return s.make_safe_unavailable().map(|reason| ActionReason {
-                english: reason.english.into(),
-                korean: reason.korean.into(),
+            return s.make_safe_unavailable().map(|mut reason| {
+                if let Some(initial) = reason.english.get_mut(..1) {
+                    initial.make_ascii_lowercase();
+                }
+                ActionReason {
+                    english: reason.english.into(),
+                    korean: reason.korean.into(),
+                }
             });
         }
         let needs_none = matches!(
@@ -149,21 +154,21 @@ impl BenchAction {
         );
         let phrase = if s.pending.is_some() {
             hbs_ui::UiPhrase::new(
-                "Waiting for a bench reply",
+                "waiting for a bench reply",
                 "벤치 요청의 응답을 기다리는 중",
             )
         } else if s.stale || s.selection_changed {
             hbs_ui::UiPhrase::new(
-                "The current bench state is unknown",
+                "the current bench state is unknown",
                 "현재 벤치 상태를 확인할 수 없음",
             )
         } else if needs_none && s.connection.is_some() {
-            hbs_ui::UiPhrase::new("A bench is connected", "벤치가 연결되어 있음")
+            hbs_ui::UiPhrase::new("a bench is connected", "벤치가 연결되어 있음")
         } else if !needs_none && s.connection.is_none() {
-            hbs_ui::UiPhrase::new("Disconnected", "연결 안 됨")
+            hbs_ui::UiPhrase::new("disconnected", "연결 안 됨")
         } else {
             hbs_ui::UiPhrase::new(
-                "Not possible in the current bench state",
+                "not possible in the current bench state",
                 "현재 벤치 상태에서는 할 수 없음",
             )
         };
@@ -215,6 +220,9 @@ pub struct BenchPanel {
     ledger_severity: Option<hbs_station::Severity>,
     ledger_read: Option<gpui::Task<()>>,
     bench_file: Option<Arc<std::path::Path>>,
+    profile_file: Option<Arc<std::path::Path>>,
+    role_types:
+        Option<Arc<Result<hbs_workspace::BenchRolesProfile, hbs_schema::language::LocalizedText>>>,
     declaration:
         Option<Arc<Result<hbs_workspace::BenchDeclaration, hbs_schema::language::LocalizedText>>>,
     declaration_read: Option<gpui::Task<()>>,
@@ -319,6 +327,8 @@ impl BenchPanel {
             ledger_read: None,
             bench_file: None,
             declaration: None,
+            role_types: None,
+            profile_file: None,
             declaration_read: None,
             bindings: Vec::new(),
             tree,
@@ -361,7 +371,8 @@ impl BenchPanel {
         self.bindings = vec![
             cx.subscribe(context, |p, _, event: &hbs_workspace::ContextEvent, cx| {
                 let hbs_workspace::ContextEvent::Changed(s) = event;
-                if p.bench_file != s.bench {
+                if p.bench_file != s.bench || p.profile_file != s.dut {
+                    p.profile_file = s.dut.clone();
                     p.bench_file = s.bench.clone();
                     p.read_declaration(cx);
                 }
@@ -370,16 +381,19 @@ impl BenchPanel {
                 documents,
                 |p, docs, event: &hbs_workspace::DocumentEvent, cx| {
                     if let hbs_workspace::DocumentEvent::Saved { id, .. } = event
-                        && docs
-                            .read(cx)
-                            .snapshot(*id)
-                            .is_some_and(|s| Some(s.path.as_ref()) == p.bench_file.as_deref())
+                        && docs.read(cx).snapshot(*id).is_some_and(|s| {
+                            Some(s.path.as_ref()) == p.bench_file.as_deref()
+                                || p.profile_file.is_some()
+                                    && hbs_workspace::kind_of(&s.path)
+                                        == hbs_workspace::FileKind::DutProfile
+                        })
                     {
                         p.read_declaration(cx);
                     }
                 },
             ),
         ];
+        self.profile_file = context.read(cx).snapshot().dut.clone();
         self.bench_file = context.read(cx).snapshot().bench.clone();
         self.read_declaration(cx);
     }
@@ -400,16 +414,24 @@ impl BenchPanel {
     fn read_declaration(&mut self, cx: &mut Context<Self>) {
         self.declaration_read = None;
         self.declaration = None;
+        self.role_types = None;
         self.project(cx);
         cx.notify();
         let Some(path) = self.bench_file.clone() else {
             return;
         };
-        let read =
-            cx.background_spawn(async move { hbs_workspace::saved_bench_declaration(&path) });
+        let profile = self.profile_file.clone();
+        let read = cx.background_spawn(async move {
+            (
+                hbs_workspace::saved_bench_declaration(&path),
+                profile.map(|p| Arc::new(hbs_workspace::saved_bench_roles(&p))),
+            )
+        });
         self.declaration_read = Some(cx.spawn(async move |panel, cx| {
-            let declaration = Arc::new(read.await);
+            let (declaration, roles) = read.await;
+            let declaration = Arc::new(declaration);
             let _ = panel.update(cx, |p, cx| {
+                p.role_types = roles;
                 p.declaration = Some(declaration);
                 p.project(cx);
                 cx.notify();
@@ -593,10 +615,11 @@ impl BenchPanel {
         let seen = self.seen.clone();
         let recovery = self.recovery.clone();
         let declaration = self.declaration.clone();
+        let roles = self.role_types.clone();
         let work = cx.background_spawn(async move {
             let mut rows = Rows::prepare(lang, report.as_deref(), &collapsed);
             if let Some(declaration) = declaration.as_deref() {
-                rows.add_declaration(declaration, &collapsed);
+                rows.add_declaration(declaration, roles.as_deref());
             }
             rows.add_discovery(&seen, &collapsed);
             if let Some(recovery) = &recovery {
@@ -671,7 +694,7 @@ impl BenchPanel {
             (_, Some(LedgerReading::Read(channels))) => (
                 hbs_ui::ui_format!(
                     lang,
-                    "Energization ledger · {} channels at last read",
+                    "Energization ledger · Last read: {} channels",
                     "통전 기록부 · 마지막 조회 {}채널",
                     channels.len()
                 )
@@ -783,28 +806,11 @@ impl Render for BenchPanel {
             if action == BenchAction::MakeSafe {
                 safety_disabled = !self.enabled[i];
                 safe = Some(
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap(gap)
-                        .child(div().flex_1().min_w_0().child(button.icon(Icon::Shield)))
-                        .child(
-                            div()
-                                .text_size(gpui::px(style.metrics.secondary_size()))
-                                .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
-                                .id("bench-safe-shortcut")
-                                .when(self.enabled[i], |key| {
-                                    key.cursor_pointer().on_click(cx.listener(
-                                        move |panel, _, _, cx| {
-                                            if panel.enabled[i] {
-                                                cx.emit(BenchAction::MakeSafe)
-                                            }
-                                        },
-                                    ))
-                                })
-                                .child("Ctrl+Shift+F12"),
-                        ),
+                    div().w_full().child(
+                        button
+                            .icon(Icon::Shield)
+                            .full_width_with_shortcut("Ctrl+Shift+F12"),
+                    ),
                 );
             } else {
                 controls = controls.child(button);
@@ -843,19 +849,54 @@ impl Render for BenchPanel {
             ));
         let summary = style
             .section(lang.label("Bench", "벤치"))
-            .child(style.section_row(
+            .relative()
+            .child(
+                div()
+                    .absolute()
+                    .right(style.metrics.scaled_px(10.))
+                    .top(style.metrics.scaled_px(5.))
+                    .id("bench-summary-info")
+                    .child(Icon::Info.draw(
+                        style.theme,
+                        hbs_ui::theme::Token::IconMuted,
+                        style.metrics,
+                    ))
+                    .tooltip({
+                        let look = look.clone();
+                        move |_, cx| {
+                            cx.new(|cx| {
+                                hbs_ui::Tooltip::new(
+                                    lang.label(
+                                        "The bench file maps DUT roles to devices and channels.",
+                                        "벤치 파일은 DUT 역할을 장치와 채널에 연결합니다.",
+                                    ),
+                                    look.clone(),
+                                    cx,
+                                )
+                            })
+                            .into()
+                        }
+                    }),
+            )
+            .child(style.section_row_with_label_width(
                 lang.label("Bench file", "벤치 파일"),
                 hbs_ui::TruncatedLabel::new("bench-file-value", file, look.clone()),
+                gpui::px(78.),
             ))
-            .child(style.section_row(
+            .child(style.section_row_with_label_width(
                 lang.label("State", "상태"),
                 div().children(state_label(
                     self.status.clone(),
                     severity_style(self.status_severity),
                     look,
                 )),
+                gpui::px(78.),
             ))
-            .child(style.section_row(lang.label("Energization ledger", "통전 기록부"), ledger));
+            .child(style.section_row_with_label_width(
+                lang.label("Ledger", "통전 기록부"),
+                ledger,
+                gpui::px(78.),
+            ));
         div()
             .id("bench-panel")
             .size_full()
@@ -886,6 +927,7 @@ impl Render for BenchPanel {
                                 self.safe_label.clone(),
                                 look.clone(),
                             )
+                            .secondary()
                             .color(hbs_ui::theme::Token::TextMuted),
                         ),
                 )

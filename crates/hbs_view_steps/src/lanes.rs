@@ -37,6 +37,8 @@ pub struct WindowLane {
     /// same in each of their rounds. A running round (`37/1000`) is the run's, not the plan's.
     pub rounds: Option<SharedString>,
     pub drawn: LaneDrawn,
+    /// Required condition durations and their own source lines.
+    pub holds: Arc<[(SourceMap, Length)]>,
 }
 
 /// What a lane shows.
@@ -60,6 +62,7 @@ pub(crate) struct Pending {
     label: String,
     rounds: Option<String>,
     ends: Option<(LaneStart, u64)>,
+    holds: Arc<[(SourceMap, Length)]>,
     span: String,
 }
 
@@ -105,6 +108,14 @@ pub(crate) fn pending(
             hbs_ui::ui_format!(lang, "{} · each round", "{} · 각 회차", rounds.join(" › "))
         }),
         ends: start.zip(end),
+        holds: window
+            .marks
+            .iter()
+            .filter_map(|m| match m.mode {
+                hbs_plan::MarkMode::Expect { hold: Some(length) } => Some((m.source, length)),
+                _ => None,
+            })
+            .collect(),
         span: window_span(lang, window),
     }
 }
@@ -156,6 +167,7 @@ pub(crate) fn card_lanes(
             owner: lane.owner,
             label: lane.label.into(),
             rounds: lane.rounds.map(SharedString::from),
+            holds: lane.holds,
             drawn: match lane.ends {
                 Some((start, end)) => LaneDrawn::Known {
                     shape: axis.shape(start, end),

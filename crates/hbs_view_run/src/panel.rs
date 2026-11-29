@@ -878,6 +878,15 @@ impl RunPanel {
         } else {
             bar = bar.children(self.debug_toolbar(cx));
         }
+        let style = self.appearance.read(cx).snapshot();
+        let separator = || {
+            div()
+                .w(gpui::px(1.))
+                .h(style.metrics.scaled_px(16.))
+                .mx(style.metrics.scaled_px(4.))
+                .bg(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+        };
+        bar = bar.child(separator());
         let drawn = d
             .filter(|_| self.run_in_progress())
             .map(|d| (d.id, d.observation.token));
@@ -925,8 +934,9 @@ impl RunPanel {
                 }),
             );
         }
+        bar = bar.child(separator());
         if let Some(replay) = &self.replay_frame {
-            bar = bar.child(crate::label(
+            bar = bar.child(crate::status_label(
                 lang,
                 replay.position.clone(),
                 if replay.stale {
@@ -935,9 +945,10 @@ impl RunPanel {
                     Icon::Info
                 },
                 &self.appearance,
+                true,
             ));
         } else if let Some(debug) = d {
-            bar = bar.child(crate::label(
+            bar = bar.child(crate::status_label(
                 lang,
                 debug.position.clone(),
                 if self.clock.is_some()
@@ -948,6 +959,7 @@ impl RunPanel {
                     Icon::Info
                 },
                 &self.appearance,
+                true,
             ));
             bar = bar.children(
                 debug
@@ -962,11 +974,12 @@ impl RunPanel {
                 self.frame.status.as_deref().unwrap_or(
                     hbs_schema::language::StatusWord::NoActiveRun.label_with(lang.labels()),
                 );
-            bar = bar.child(crate::label(
+            bar = bar.child(crate::status_label(
                 lang,
                 state.to_owned(),
                 Icon::Info,
                 &self.appearance,
+                true,
             ));
         }
         bar.into_any_element()
@@ -1020,34 +1033,86 @@ impl Render for RunPanel {
                 lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
                     .to_owned()
             });
+        let active_profile = self
+            .snapshot
+            .current
+            .as_ref()
+            .and_then(|r| r.request.profile_chain.first())
+            .and_then(|p| p.path.file_name())
+            .and_then(|n| n.to_str())
+            .map(|n| n.strip_suffix(".dut.toml").unwrap_or(n));
         let run = style
             .section(lang.label("Run", "실행"))
-            .child(style.section_row(
-                lang.label("Kind", "종류"),
-                crate::label(lang, self.frame.stage.clone(), Icon::Info, &self.appearance),
-            ))
-            .child(style.section_row(
+            .child(
+                style.section_row_with_label_width(
+                    lang.label("Kind", "종류"),
+                    div()
+                        .flex()
+                        .items_center()
+                        .min_w_0()
+                        .child(crate::label(
+                            lang,
+                            self.frame.stage.clone(),
+                            Icon::Info,
+                            &self.appearance,
+                        ))
+                        .children(active_profile.map(|p| {
+                            hbs_ui::TruncatedLabel::new(
+                                "run-profile-name",
+                                format!(" · {p}"),
+                                self.appearance.clone(),
+                            )
+                        })),
+                    gpui::px(74.),
+                ),
+            )
+            .child(style.section_row_with_label_width(
                 lang.label("State", "상태"),
                 crate::label(lang, status.to_owned(), icon, &self.appearance),
+                gpui::px(74.),
             ))
             .when_some(self.frame.debug.as_ref(), |section, debug| {
-                section.child(style.section_row(
-                    lang.label("Observation time", "관찰 시각"),
-                    debug.timestamp.clone(),
+                section.child(style.section_row_with_label_width(
+                    lang.label("Clock", "시계"),
+                    div().whitespace_nowrap().child(debug.timestamp.clone()),
+                    gpui::px(74.),
                 ))
             })
             .when_some(self.replay_frame.as_ref(), |section, replay| {
                 section.child(style.section_row(lang.label("Plan", "계획"), replay.clock.clone()))
             });
+        let run = run.children(self.positions.iter().enumerate().map(|(i, t)| {
+            let (axis, place) = t.split_once(" · ").unwrap_or((t, ""));
+            let position = t.clone();
+            style
+                .section_row(
+                    axis.to_owned(),
+                    hbs_ui::TruncatedLabel::new(
+                        ("run-position", i),
+                        place.to_owned(),
+                        self.appearance.clone(),
+                    )
+                    .with_tooltip(t.clone()),
+                )
+                .debug_selector(move || format!("run-position:{position}"))
+        }));
         let profiles = style
             .section(lang.label("DUT profiles", "DUT 프로필"))
-            .child(
-                hbs_ui::TruncatedLabel::new("run-profile", profile, self.appearance.clone())
-                    .with_tooltip(path.unwrap_or_else(|| {
-                        lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
-                            .into()
-                    })),
-            )
+            .when(self.series_lines.is_empty(), |d| {
+                d.child(
+                    div().px(gpui::px(style.metrics.padding())).child(
+                        hbs_ui::TruncatedLabel::new(
+                            "run-profile",
+                            active_profile.map_or(profile, |p| format!("{p} · {status}")),
+                            self.appearance.clone(),
+                        )
+                        .with_tooltip(path.unwrap_or_else(|| {
+                            lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
+                                .into()
+                        })),
+                    ),
+                )
+            })
             .children(
                 self.series_lines
                     .iter()
@@ -1089,7 +1154,7 @@ impl Render for RunPanel {
             .border_l_1()
             .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
             .child(
-                style.segment_group().children(
+                style.panel_tabs().children(
                     [
                         (
                             PanelTab::Inspect,
@@ -1115,7 +1180,7 @@ impl Render for RunPanel {
                             &self.tab_focus[i],
                             self.appearance.clone(),
                         )
-                        .kind(hbs_ui::ButtonKind::Segment)
+                        .kind(hbs_ui::ButtonKind::PanelTab)
                         .selected(tab == self.tab)
                         .on_activate(move |_, cx| {
                             let _ = view.update(cx, |v, cx| {
@@ -1156,40 +1221,44 @@ impl Render for RunPanel {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .children(
-                        self.positions
-                            .iter()
-                            .cloned()
-                            .map(|t| crate::label(lang, t, Icon::Info, &self.appearance)),
-                    )
-                    .when(!self.inspection.readings.is_empty(), |d| {
-                        let headers = [
-                            lang.label("Reading", "읽기"),
-                            lang.label("Value", "값"),
-                            lang.label("Origin", "출처"),
-                            lang.label("Source", "원천"),
-                            lang.label("Clock", "시계"),
-                        ];
-                        d.child(
-                            div().flex().children(
-                                headers.map(|h| {
-                                    div().min_w_0().flex_1().child(hbs_ui::painted_text(h))
-                                }),
-                            ),
-                        )
-                        .children(
-                            self.inspection
-                                .readings
-                                .iter()
-                                .enumerate()
-                                .map(|(i, cells)| {
+                    .px(gpui::px(style.metrics.padding()))
+                    .when(
+                        !self.inspection.readings.is_empty()
+                            || !self.inspection.unknown_targets.is_empty(),
+                        |d| {
+                            let cell = |j: usize| {
+                                div()
+                                    .min_w_0()
+                                    .w(gpui::relative([0.24, 0.17, 0.19, 0.14, 0.26][j]))
+                            };
+                            let headers = [
+                                lang.label("Reading", "읽기"),
+                                lang.label("Value", "값"),
+                                lang.label("Origin", "출처"),
+                                lang.label("Source", "원천"),
+                                lang.label("Clock", "시계"),
+                            ];
+                            d.child(
+                                style
+                                    .table_header(hbs_ui::table::TableHeaderStyle::Readings)
+                                    .children(
+                                        headers
+                                            .into_iter()
+                                            .enumerate()
+                                            .map(|(j, h)| cell(j).child(hbs_ui::painted_text(h))),
+                                    ),
+                            )
+                            .children(self.inspection.readings.iter().enumerate().map(
+                                |(i, cells)| {
                                     let full = self.inspection.lines
                                         [self.inspection.first_reading + i]
                                         .0
                                         .clone();
                                     div()
+                                        .h(gpui::px(style.metrics.row_height()))
+                                        .items_center()
                                         .flex()
-                                        .border_t_1()
+                                        .border_b_1()
                                         .border_color(
                                             style.theme.color(hbs_ui::theme::Token::BorderVariant),
                                         )
@@ -1200,27 +1269,53 @@ impl Render for RunPanel {
                                                 self.appearance.clone(),
                                             )
                                             .with_tooltip(full.clone());
-                                            div().min_w_0().flex_1().child(if j == 1 {
-                                                label.code()
-                                            } else {
-                                                label
-                                            })
+                                            cell(j).child(if j == 1 { label.code() } else { label })
                                         }))
+                                },
+                            ))
+                            .children(
+                                self.inspection.unknown_targets.iter().map(|(i, k)| {
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .h(gpui::px(style.metrics.row_height()))
+                                        .child(cell(0).child(k.clone()))
+                                        .child(
+                                            cell(1).child(
+                                                hbs_ui::TruncatedLabel::new(
+                                                    ("inspect-unknown", *i),
+                                                    lang.label("Unknown", "알 수 없음"),
+                                                    self.appearance.clone(),
+                                                )
+                                                .color(hbs_ui::theme::Token::TextMuted)
+                                                .with_tooltip(self.inspection.lines[*i].0.clone()),
+                                            ),
+                                        )
                                 }),
-                        )
-                    })
+                            )
+                        },
+                    )
                     .children(
                         self.inspection
                             .lines
                             .iter()
                             .enumerate()
                             .filter(|(i, _)| {
-                                !(self.inspection.first_reading
-                                    ..self.inspection.first_reading
-                                        + self.inspection.readings.len())
-                                    .contains(i)
+                                !self.inspection.unknown_targets.iter().any(|(t, _)| t == i)
+                                    && !(self.inspection.first_reading
+                                        ..self.inspection.first_reading
+                                            + self.inspection.readings.len())
+                                        .contains(i)
                             })
-                            .map(|(_, (t, i))| crate::label(lang, t.clone(), *i, &self.appearance)),
+                            .map(|(i, (t, _))| {
+                                hbs_ui::TruncatedLabel::new(
+                                    ("inspect-note", i),
+                                    t.clone(),
+                                    self.appearance.clone(),
+                                )
+                                .secondary()
+                                .color(hbs_ui::theme::Token::TextMuted)
+                            }),
                     )
                     .when(
                         self.inspection.lines.is_empty() && self.positions.is_empty(),

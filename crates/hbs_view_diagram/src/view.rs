@@ -77,6 +77,7 @@ pub struct MarkRecord {
     pub shape: Option<hbs_ui::lane::LaneShape>,
     /// Wait-until timeout bound on the same axis, independent of its unknown completion time.
     pub timeout_end: Option<u16>,
+    pub timeout_length: Option<hbs_schema::Nanos>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,7 +109,7 @@ pub enum DiagramError {
 }
 
 pub struct DiagramView {
-    fold_focus: FocusHandle,
+    fold_focus: [FocusHandle; 2],
     document: DocumentId,
     services: DiagramServices,
     appearance: Entity<UiAppearance>,
@@ -225,7 +226,8 @@ pub fn create_diagram(
                                             text,
                                             row_look.clone(),
                                         )
-                                        .secondary(),
+                                        .secondary()
+                                        .color(hbs_ui::theme::Token::TextMuted),
                                     ),
                             )
                         });
@@ -287,7 +289,9 @@ pub fn create_diagram(
                                                     data.captions[i].clone(),
                                                     row_look.clone(),
                                                 )
-                                                .secondary(),
+                                                .secondary()
+                                                .color(hbs_ui::theme::Token::TextMuted)
+                                                .with_tooltip(data.tooltips[i].clone()),
                                             ),
                                     ),
                             )
@@ -296,6 +300,13 @@ pub fn create_diagram(
                         .size_full()
                         .flex()
                         .items_center()
+                        .when(row.expanded.is_some(), |d| {
+                            d.bg(style
+                                .theme
+                                .color(hbs_ui::theme::Token::EditorSubheaderBackground))
+                        })
+                        .border_b_1()
+                        .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
                         .child(chain)
                         .child(track)
                         .into_any_element()
@@ -335,7 +346,9 @@ pub fn create_diagram(
         let analysis = services.analysis.read(cx).snapshot(document);
         let now = services.analysis.read(cx).now(document);
         let mut view = DiagramView {
-            fold_focus: hbs_ui::focus_handle(tab_index + 1, cx),
+            fold_focus: std::array::from_fn(|i| {
+                hbs_ui::focus_handle(tab_index + 1 + i as isize, cx)
+            }),
             document,
             services,
             appearance,
@@ -897,22 +910,18 @@ impl Render for DiagramView {
                     .read(cx)
                     .selected()
                     .filter(|i| *i < data.chain.len());
-                let view = cx.weak_entity();
-                let fold = self.closed.is_empty();
-                let fold_label = if fold {
-                    lang.label("Collapse all", "모두 접기")
-                } else {
-                    lang.label("Expand all", "모두 펼치기")
-                };
                 el.child(
-                    div().flex().items_center().min_w_0()
+                    div().flex().items_center().min_w_0().p(gpui::px(style.metrics.space()))
                         .gap(gpui::px(style.metrics.padding()))
-                        .child(hbs_ui::painted_text(lang.label("Plan", "계획")))
+                        .child(div().border_1().border_color(style.theme.color(hbs_ui::theme::Token::Border)).px(gpui::px(style.metrics.space())).child(lang.label("Plan","계획")))
                         .child(div().flex_1().min_w_0().children(self.frame.axis_caption.clone().map(|caption| {
-                            hbs_ui::TruncatedLabel::new("diagram-axis-caption", caption, self.appearance.clone()).secondary()
+                            hbs_ui::TruncatedLabel::new("diagram-axis-caption", caption.split_once(" · ").map_or(caption.as_str(), |(_,v)|v).to_owned(), self.appearance.clone()).secondary()
                         })))
-                        .child(hbs_ui::Button::new("diagram-fold-all", fold_label, &self.fold_focus, self.appearance.clone())
-                            .on_activate(move |_, cx| { let _ = view.update(cx, |v, cx| v.fold_all(fold, cx)); }))
+                        .children([(false,lang.label("Expand all","모두 펼치기"),hbs_ui::icons::Icon::Down),(true,lang.label("Collapse all","모두 접기"),hbs_ui::icons::Icon::Right)].into_iter().enumerate().map(|(i,(fold,title,icon))|{
+                            let view = cx.weak_entity();
+                            hbs_ui::Button::new(("diagram-fold-all",i),title,&self.fold_focus[i],self.appearance.clone()).icon_only(icon)
+                                .on_activate(move |_,cx| {let _=view.update(cx,|v,cx|v.fold_all(fold,cx));})
+                        }))
                 )
                 .child(
                     div()
@@ -923,8 +932,8 @@ impl Render for DiagramView {
                             div()
                                 .w(gpui::relative(0.42))
                                 .child(hbs_ui::TruncatedLabel::new(
-                                    "diagram-chain-heading", lang.label("Chain", "사슬"), self.appearance.clone()
-                                ).heading()),
+                                    "diagram-chain-heading", lang.label("CHAIN", "사슬"), self.appearance.clone()
+                                ).secondary().color(hbs_ui::theme::Token::TextMuted)),
                         )
                         .child(
                             div()
@@ -984,7 +993,7 @@ impl Render for DiagramView {
                         .child(
                             style
                                 .section(lang.label("Selected", "선택한 줄"))
-                                .id("diagram-selected")
+                                .id("diagram-selected").px(gpui::px(style.metrics.padding()))
                                 .debug_selector(|| "diagram-selected".into())
                                 .flex_1()
                                 .overflow_y_scroll()
@@ -1000,8 +1009,7 @@ impl Render for DiagramView {
                                 }),
                         )
                         .child(
-                            style
-                                .section(lang.label("Legend", "범례"))
+                            div().text_size(gpui::px(style.metrics.secondary_size())).text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
                                 .flex_1()
                                 .id("diagram-legend")
                                 .overflow_y_scroll()

@@ -134,7 +134,7 @@ pub struct CommandView {
     pub(crate) frame: CommandFrame,
     pub(crate) rows: Arc<[crate::rows::Row]>,
     pages: crate::rows::Pages,
-    editing: bool,
+    pub(crate) editing: bool,
     form_focus: FocusHandle,
     pub(crate) painted: std::rc::Rc<std::cell::RefCell<HashMap<usize, CommandRowFrame>>>,
     pub(crate) mounted: HashMap<usize, crate::interaction::Mounted>,
@@ -168,8 +168,10 @@ pub fn create_command(
                 appearance.clone(),
                 tab_index,
                 move |index, style, window, cx| {
-                    weak.update(cx, |view, cx| view.row(index, style, window, cx))
-                        .unwrap_or_else(|_| div().into_any_element())
+                    weak.update(cx, |view, cx| {
+                        view.row(index + view.summary_prefix(), style, window, cx)
+                    })
+                    .unwrap_or_else(|_| div().into_any_element())
                 },
                 cx,
             );
@@ -252,15 +254,26 @@ pub fn create_command(
     })
 }
 impl CommandView {
+    pub(crate) fn summary_prefix(&self) -> usize {
+        if !self.editing
+            && matches!(
+                self.rows.as_ref(),
+                [crate::rows::Row::Heading(..), crate::rows::Row::Text(_), ..]
+            )
+        {
+            2
+        } else {
+            0
+        }
+    }
     pub fn frame(&self, cx: &App) -> CommandFrame {
         let mut frame = self.frame.clone();
         let list = self.list.read(cx).frame();
         frame.rows_built = list.constructed;
         let painted = self.painted.borrow();
-        frame.rows = list
-            .painted
-            .iter()
-            .filter_map(|(i, _)| painted.get(i).cloned())
+        frame.rows = (0..self.summary_prefix())
+            .chain(list.painted.iter().map(|(i, _)| i + self.summary_prefix()))
+            .filter_map(|i| painted.get(&i).cloned())
             .collect();
         frame
     }
@@ -442,9 +455,10 @@ impl CommandView {
         self.now = now;
         self.frame.layer = self.analysis.as_ref().and_then(|a| match &a.layers[2] {
             hbs_workspace::LayerState::Unavailable(reason)
-                if a.layers[..2]
-                    .iter()
-                    .all(|l| matches!(l, hbs_workspace::LayerState::Done)) =>
+                if !matches!(reason, hbs_workspace::LayerReason::NotThisKind)
+                    && a.layers[..2]
+                        .iter()
+                        .all(|l| matches!(l, hbs_workspace::LayerState::Done)) =>
             {
                 Some(
                     hbs_ui::ui_format!(
@@ -574,8 +588,9 @@ impl CommandView {
             std::mem::replace(&mut self.frame.fields, fields),
             std::mem::replace(&mut self.rows, rows),
         );
-        self.list
-            .update(cx, |list, cx| list.set_count(self.rows.len(), cx));
+        self.list.update(cx, |list, cx| {
+            list.set_count(self.rows.len() - self.summary_prefix(), cx)
+        });
         cx.background_spawn(async move {
             drop(old);
         })
@@ -777,7 +792,7 @@ impl Focusable for CommandView {
     }
 }
 impl Render for CommandView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let lang = self.language;
         let (label, icon, tone) = match &self.frame.target {
             CommandTarget::NoSelection if self.frame.state == DerivedState::Searching => (
@@ -844,7 +859,44 @@ impl Render for CommandView {
             .children(badge)
             .children(notice)
             .children(layer)
-            .child(div().flex_1().min_h_0().child(self.list.clone()))
+            .when(self.summary_prefix() == 2, |d| {
+                let style = self.appearance.read(cx).snapshot();
+                let heading = self.row(0, style, window, cx);
+                let Some(crate::rows::Row::Text(help)) = self.rows.get(1) else {
+                    return d;
+                };
+                self.painted.borrow_mut().insert(
+                    1,
+                    crate::CommandRowFrame {
+                        label: help.clone(),
+                        icon: None,
+                    },
+                );
+                d.child(
+                    div()
+                        .w_full()
+                        .h(gpui::px(style.metrics.row_height()))
+                        .child(heading),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .py(gpui::px(style.metrics.space()))
+                        .whitespace_normal()
+                        .child(help.clone()),
+                )
+            })
+            .child(
+                div()
+                    .w_full()
+                    .h(gpui::px(
+                        self.appearance.read(cx).snapshot().metrics.row_height()
+                            * (self.rows.len() - self.summary_prefix()) as f32,
+                    ))
+                    .min_h_0()
+                    .child(self.list.clone()),
+            )
+            .items_start()
             .when(!self.frame.fields.is_empty(), |d| {
                 let view = cx.weak_entity();
                 d.child(
@@ -868,7 +920,7 @@ impl Render for CommandView {
                             };
                             v.list.update(cx, |l, cx| {
                                 l.clear_selection(cx);
-                                l.set_count(v.rows.len(), cx);
+                                l.set_count(v.rows.len() - v.summary_prefix(), cx);
                             });
                             v.mounted.clear();
                             window.focus(&v.list.focus_handle(cx), cx);

@@ -234,13 +234,13 @@ fn the_panel_names_each_profiles_run_and_the_worst_stands_first(cx: &mut TestApp
             UiLanguage::Korean,
             Language::Korean,
             "DUT 프로필별 실행 · 3 / 4",
-            "돌지 않은 DUT 프로필 · d.dut.toml · 정지 완료",
+            "d.dut.toml · 실행하지 않음 · 정지 완료",
         ),
         (
             UiLanguage::English,
             Language::English,
             "Runs by DUT profile · 3 / 4",
-            "DUT profiles not run · d.dut.toml · Stopped",
+            "d.dut.toml · Not run · Stopped",
         ),
     ] {
         let (mut v, panel, s) = crate::support::open(cx, |_, s, a, w, c| {
@@ -394,7 +394,7 @@ fn profiles_images_and_real_speed_are_the_runs_choices(cx: &mut TestAppContext) 
     let focus =
         c.v.update(|_, cx| gpui::Focusable::focus_handle(c.view.read(cx), cx));
     c.v.update(|w, cx| focus.focus(w, cx));
-    c.v.simulate_keystrokes("end");
+    c.v.simulate_keystrokes("end up up up");
     for _ in 1..images {
         c.v.simulate_keystrokes("up");
     }
@@ -420,7 +420,7 @@ fn profiles_images_and_real_speed_are_the_runs_choices(cx: &mut TestAppContext) 
     assert_eq!(frame.image_overrides[0].path, chosen);
     // Activating the row of a chosen file takes it back.
     c.v.update(|w, cx| focus.focus(w, cx));
-    c.v.simulate_keystrokes("end");
+    c.v.simulate_keystrokes("end up up up");
     for _ in 1..images {
         c.v.simulate_keystrokes("up");
     }

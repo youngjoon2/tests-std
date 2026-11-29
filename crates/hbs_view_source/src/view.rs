@@ -212,6 +212,7 @@ impl SourceView {
     fn toolbar(&self, path: Option<gpui::AnyView>, cx: &App) -> gpui::Div {
         let style = self.appearance.read(cx).snapshot();
         let mut strip = div()
+            .pr(px(style.metrics.space()))
             .flex()
             .w_full()
             .min_w_0()
@@ -233,27 +234,42 @@ impl SourceView {
             if doc.revision != a.key.revision {
                 return None;
             }
-            let at = doc.text.line(self.reported?)?.content.start;
-            let i = a
-                .outline
-                .partition_point(|e| e.range.start <= at)
+            let line = self
+                .services
+                .navigator()
+                .read(cx)
+                .selection()
+                .filter(|s| s.document == self.document)
+                .map(|s| s.line)
+                .or(self.reported)?;
+            let at = doc.text.line(line)?.content.start;
+            let prepared = language
+                .decorated
+                .as_ref()
+                .filter(|d| Arc::ptr_eq(&d.analysis, a))?;
+            let i = prepared
+                .roots
+                .partition_point(|&i| a.outline[i].range.start <= at)
                 .checked_sub(1)?;
-            let entry = &a.outline[i];
+            let entry = &a.outline[prepared.roots[i]];
             entry
                 .title
                 .clone()
                 .or_else(|| entry.kind.lifecycle_keyword().map(Into::into))
         });
+        if title.is_some() {
+            trail = trail.min_w(gpui::relative(0.36));
+        }
         trail = trail.when_some(path, |trail, path| {
             trail.child(
                 div()
                     .min_w_0()
-                    .when(title.is_some(), |part| part.max_w(gpui::relative(0.55)))
+                    .when(title.is_some(), |part| part.max_w(gpui::relative(0.44)))
                     .child(path),
             )
         });
         strip = strip.child(trail.when_some(title, |bar, title| {
-            bar.child("›").child(
+            bar.child(style.breadcrumb_separator()).child(
                 div()
                     .flex()
                     .min_w_0()
@@ -304,6 +320,25 @@ impl SourceView {
                                     .text_color(style.theme.color(Token::TextMuted)),
                             )
                         } else {
+                            if item.kind == StripKind::Pack {
+                                let (name, state) = text.split_once(": ").unwrap_or(("", &text));
+                                return indicator
+                                    .child(
+                                        hbs_ui::TruncatedLabel::new(
+                                            ("strip-pack", i),
+                                            name.to_owned(),
+                                            self.appearance.clone(),
+                                        )
+                                        .secondary(),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .whitespace_nowrap()
+                                            .text_size(px(style.metrics.secondary_size()))
+                                            .child(state.to_owned()),
+                                    );
+                            }
                             indicator.max_w(px(style.metrics.rem_pixels(11.))).child(
                                 hbs_ui::TruncatedLabel::new(
                                     ("source-strip-item", i),
@@ -1086,15 +1121,29 @@ impl SourceView {
         let build = language.builds;
         let made = {
             let analysis = Arc::clone(&analysis);
-            cx.background_spawn(async move { decorations_of(lang, &analysis, &held.text, stale) })
+            cx.background_spawn(async move {
+                let (decorations, findings) = decorations_of(lang, &analysis, &held.text, stale)?;
+                let roots = analysis
+                    .outline
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, e)| (e.depth == 0).then_some(i))
+                    .collect();
+                Ok((
+                    decorations,
+                    Decorated {
+                        analysis,
+                        findings,
+                        roots,
+                    },
+                ))
+            })
         };
         // `None` when the view was released before the build ended: nobody is left to draw.
         cx.spawn(async move |this, cx| -> Option<()> {
             let made = made.await;
-            this.update(cx, |view, cx| {
-                view.decorated(build, generation, analysis, made, cx)
-            })
-            .ok()
+            this.update(cx, |view, cx| view.decorated(build, generation, made, cx))
+                .ok()
         })
         .detach();
     }
@@ -1105,8 +1154,7 @@ impl SourceView {
         &mut self,
         build: u64,
         generation: u64,
-        analysis: Arc<DocumentAnalysis>,
-        made: Result<(Decorations, Arc<[usize]>), EditorError>,
+        made: Result<(Decorations, Decorated), EditorError>,
         cx: &mut Context<Self>,
     ) {
         if self
@@ -1116,7 +1164,7 @@ impl SourceView {
         {
             return;
         }
-        let (decorations, findings) = match made {
+        let (decorations, prepared) = match made {
             Ok(made) => made,
             Err(error) => {
                 self.notice(SourceNotice::Rejected(error), cx);
@@ -1129,7 +1177,7 @@ impl SourceView {
         match given {
             Ok(true) => {
                 if let Some(language) = &mut self.language {
-                    language.decorated = Some(Decorated { analysis, findings });
+                    language.decorated = Some(prepared);
                 }
                 cx.notify();
             }

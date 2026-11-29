@@ -157,26 +157,16 @@ impl TreeSource for Items {
         let lang = self.language;
         let i = self.visible(row)?;
         let item = self.items.get(i)?;
-        // The file and the line of the row, then its link to the open document (FR-UXB-26).
-        let place = |file: &Option<Arc<str>>, line: u32, link: &LinkState| {
-            Some(
-                format!(
-                    "{} · {}",
-                    words::line_place(lang, file.as_deref(), line),
-                    words::link(lang, link)
-                )
-                .into(),
-            )
-        };
+        let place = |line: u32| Some(hbs_ui::ui_format!(lang, "line {line}", "{line}줄").into());
         let shown = self.shown.as_ref();
         let detail = match (
             item.result.and_then(|n| shown?.rows.get(n)),
             item.cause.and_then(|n| shown?.causes.get(n)),
             item.unrun.and_then(|n| shown?.unrun.get(n)),
         ) {
-            (Some(row), _, _) => place(&row.file, row.step.line, &row.link),
-            (None, Some(cause), _) => place(&cause.file, cause.step.line, &cause.link),
-            (None, None, Some(unrun)) => place(&unrun.file, unrun.step.line, &unrun.link),
+            (Some(row), _, _) => place(row.step.line),
+            (None, Some(cause), _) => place(cause.step.line),
+            (None, None, Some(unrun)) => place(unrun.step.line),
             (None, None, None) => item.detail.clone(),
         };
         Some(TreeRow {
@@ -197,7 +187,34 @@ impl TreeSource for Items {
         }
     }
     fn row_tooltip(&self, row: usize) -> Option<gpui::SharedString> {
-        self.items.get(self.visible(row)?)?.facts.clone()
+        let item = self.items.get(self.visible(row)?)?;
+        let shown = self.shown.as_deref();
+        let place = item
+            .result
+            .and_then(|i| shown?.rows.get(i).map(|r| (&r.file, r.step.line, &r.link)))
+            .or_else(|| {
+                item.cause.and_then(|i| {
+                    shown?
+                        .causes
+                        .get(i)
+                        .map(|r| (&r.file, r.step.line, &r.link))
+                })
+            })
+            .or_else(|| {
+                item.unrun
+                    .and_then(|i| shown?.unrun.get(i).map(|r| (&r.file, r.step.line, &r.link)))
+            });
+        place
+            .map(|(file, line, link)| {
+                format!(
+                    "{} · {} · {}",
+                    item.facts.as_ref().unwrap_or(&item.label),
+                    words::line_place(self.language, file.as_deref(), line),
+                    words::link(self.language, link)
+                )
+                .into()
+            })
+            .or_else(|| item.facts.clone())
     }
     fn row_icon_color(&self, row: usize) -> Option<hbs_ui::theme::Token> {
         use hbs_ui::theme::Token;
@@ -308,6 +325,7 @@ impl Builder<'_> {
                 Icon::Info,
             );
             evidence.parent = Some(parent);
+            evidence.detail_style = TreeDetailStyle::Count;
             evidence.facts = Some(words::evidence(lang, e).into());
             evidence.detail = Some(match (e.judgement.clock, e.judgement.evidence) {
                 (Some(c), Some(t)) => format!(
@@ -454,20 +472,19 @@ pub(crate) fn read(
     };
     let h = r.header();
     let source = words::source(lang, r.result().source);
-    builder.items.push(
-        Item::new(
-            hbs_ui::ui_format!(
-                lang,
-                "{stage} · {} · Record · {} UTC · {source} · {}",
-                "{stage} · {} · 기록 · {} UTC · {source} · {}",
-                h.run,
-                h.started_utc,
-                folder.display()
-            ),
-            Icon::Info,
-        )
-        .kept(),
-    );
+    for (key, value) in [
+        (
+            lang.label("Record", "기록"),
+            format!("{} · {} UTC", h.run, h.started_utc),
+        ),
+        (lang.label("Kind", "종류"), stage.to_string()),
+        (lang.label("Source", "원천"), source.to_owned()),
+        (lang.label("Folder", "폴더"), folder.display().to_string()),
+    ] {
+        builder
+            .items
+            .push(Item::new(format!("{key} · {value}"), Icon::Info));
+    }
     for (text, icon) in words::run_context(lang, h) {
         builder.items.push(Item::new(text, icon));
     }

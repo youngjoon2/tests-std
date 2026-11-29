@@ -134,10 +134,7 @@ fn risk_needs_an_individual_confirmation_and_rejecting_a_row_removes_it_from_bul
                     .any(|s| s.as_ref() == expected)
             );
         });
-        assert!(
-            cx.debug_bounds(lang.label("text:Details", "text:상세"))
-                .is_some()
-        );
+        assert!(cx.debug_bounds("review-detail").is_some());
     }
     cx.update(|w, cx| panel.read(cx).focus_handle(cx).focus(w, cx));
     press(&mut cx, "alt-y");
@@ -261,9 +258,9 @@ fn fragments_of_one_file_are_told_apart_and_compared_line_by_line() {
     let drawn = cx.update(|_, cx| panel.read(cx).painted_text());
     for line in [
         "줄 5 → 5–6",
-        "- 5:     wait 2 s",
-        "+ 5:     wait 6 s",
-        "+ 6:     wait 7 s",
+        "- 5      wait 2 s",
+        "+ 5      wait 6 s",
+        "+ 6      wait 7 s",
     ] {
         assert!(
             drawn.iter().any(|t| t.as_ref() == line),
@@ -271,7 +268,7 @@ fn fragments_of_one_file_are_told_apart_and_compared_line_by_line() {
         );
     }
     assert!(
-        !drawn.iter().any(|t| t.as_ref() == "- 3:     wait 1 s"),
+        !drawn.iter().any(|t| t.as_ref() == "- 3      wait 1 s"),
         "the other fragment's lines: {drawn:?}"
     );
     // A pure insertion and a removal say so.
@@ -391,7 +388,7 @@ fn a_fragment_of_many_lines_draws_only_the_lines_in_view() {
         "{} changed lines painted",
         lines.len()
     );
-    assert_eq!(lines[0], "- 3:     wait 1 s");
+    assert_eq!(lines[0], "- 3      wait 1 s");
     let detail = cx
         .debug_bounds("review-detail-lines")
         .unwrap_or_else(|| panic!("the detail's lines were not drawn"));
@@ -410,7 +407,7 @@ fn a_fragment_of_many_lines_draws_only_the_lines_in_view() {
     );
     assert_eq!(
         lines.last().map(String::as_str),
-        Some("+ 602:     wait 2 s")
+        Some("+ 602      wait 2 s")
     );
 }
 

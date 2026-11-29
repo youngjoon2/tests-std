@@ -71,7 +71,7 @@ fn a_finding_of_a_listed_profile_names_it_on_its_row(cx: &mut TestAppContext) {
     let rows: Vec<String> = frame(&mut h)
         .painted
         .iter()
-        .filter_map(|row| row.label.as_deref().map(str::to_owned))
+        .filter_map(|row| row.detail.as_deref().map(str::to_owned))
         .filter(|label| label.starts_with("20:"))
         .collect();
     assert_eq!(rows.len(), 2, "{rows:?}");

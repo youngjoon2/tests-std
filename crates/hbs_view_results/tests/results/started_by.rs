@@ -70,7 +70,7 @@ fn shown_in(v: &mut VisualTestContext, view: &gpui::Entity<ResultsView>, record:
 /// The icon of the drawn row `label`, the rows scrolled to their start.
 fn icon_of(v: &mut VisualTestContext, view: &gpui::Entity<ResultsView>, label: &str) -> Icon {
     v.update(|w, cx| view.read(cx).detail_focus_handle(cx).focus(w, cx));
-    v.simulate_keystrokes("home");
+    v.simulate_keystrokes("end");
     draw(v);
     v.update(|_, cx| {
         view.read(cx)
@@ -131,7 +131,19 @@ fn the_record_of_a_run_an_ai_operation_started_says_so_and_its_source_says_nothi
         );
         let mut without = rows.clone();
         without.remove(at);
-        assert_eq!(without[1..], source[1..], "{lang:?}");
+        assert_eq!(
+            without
+                .iter()
+                .filter(|s| !s.starts_with(lang.label("Folder · ", "폴더 · ")))
+                .skip(1)
+                .collect::<Vec<_>>(),
+            source
+                .iter()
+                .filter(|s| !s.starts_with(lang.label("Folder · ", "폴더 · ")))
+                .skip(1)
+                .collect::<Vec<_>>(),
+            "{lang:?}"
+        );
 
         v.update(|_, cx| {
             services

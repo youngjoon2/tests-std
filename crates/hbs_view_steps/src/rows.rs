@@ -38,7 +38,7 @@ impl FoldKey {
 }
 
 pub(crate) struct Built {
-    short: HashMap<LineId, crate::slots::SlotRowSummary>,
+    pub(crate) short: HashMap<LineId, crate::slots::SlotRowSummary>,
     pub(crate) originals: HashMap<LineId, (usize, SharedString)>,
     pub(crate) skipped: Vec<usize>,
     pub(crate) slots: Vec<crate::slots::Slot>,
@@ -160,7 +160,12 @@ impl SlotRows {
     pub(crate) fn new(source: std::rc::Rc<Source>, line: Option<LineId>) -> Self {
         let span = line
             .and_then(|l| source.line_positions.get(&l).copied())
-            .map(|i| (i, source.ends[i]));
+            .map(|i| {
+                (
+                    i + usize::from(source.ends[i] > i + 1 && source.summaries[i].is_none()),
+                    source.ends[i],
+                )
+            });
         let (start, end) = span.unwrap_or((0, source.rows.len()));
         Self {
             source,
@@ -179,7 +184,10 @@ impl TreeSource for SlotRows {
             return None;
         }
         let mut row = self.source.row(self.start + i)?;
-        row.depth -= self.source.rows[self.start].depth;
+        row.depth = if self.scoped { 0 } else { row.depth };
+        if self.scoped {
+            row.expanded = None;
+        }
         if self.scoped
             && let Some(label) = &self.source.summaries[self.start + i]
         {
@@ -192,6 +200,9 @@ impl TreeSource for SlotRows {
         Some(row)
     }
     fn parent(&self, i: usize) -> Option<usize> {
+        if self.scoped {
+            return None;
+        }
         self.source.parent(self.start + i)?.checked_sub(self.start)
     }
     fn position(&self, id: &str) -> Option<usize> {

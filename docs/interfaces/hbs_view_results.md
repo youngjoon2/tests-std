@@ -199,3 +199,5 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 결과 머리는 `ResultsView::header_tools(cx)`를 쓴다. 더 보기의 원본 줄과 삭제는 각각 `RecordAction::SourceLine`, `Remove`의 `action_reason`과 `perform`을 쓰고 삭제 제목은 `removal_label()`로 얻는다. 기록 열은 견본의 330 DIP를 쓰고 좁은 패널에서는 가로 폭의 절반까지 줄어든다. 기록 목록 행은 UTC 시각·원천·DUT와 오른쪽의 판정 칩을 나란히 보이며 전체 이름은 툴팁과 복사에서 읽는다. 시험·결과·근거는 접히는 나무이고 Enter는 원본 줄을 연다. 기록 머리와 검증 수준은 상세 구역에 있다.
 
 패널 더 보기를 열 때 `more_actions()`에서 원본 줄과 삭제 항목의 현재 언어 이름을 얻는다. 각 항목의 가용성과 실행은 `action_reason`과 `perform`을 쓴다.
+
+결과 행의 위치 덧붙임은 줄 번호다. 툴팁에는 파일과 문서 비교 상태가 있고 위치 이동은 같은 기록 링크를 사용한다. 상세는 기록·종류·원천·폴더·DUT·테스트·선택·플래그·드라이버를 각각의 키와 값으로 표시한다. 상세 목록과 결과 나무는 각자 스크롤한다.

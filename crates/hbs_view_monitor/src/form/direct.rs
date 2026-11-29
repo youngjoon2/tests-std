@@ -240,10 +240,12 @@ impl Direct {
             &self.type_id,
             &self.safe,
         ] {
-            fields = fields.child(field.element(lang));
+            fields = fields.child(field.element(lang, look.read(cx).snapshot().metrics));
         }
         for (_, min, max) in &self.limits {
-            fields = fields.child(min.element(lang)).child(max.element(lang));
+            fields = fields
+                .child(min.element(lang, look.read(cx).snapshot().metrics))
+                .child(max.element(lang, look.read(cx).snapshot().metrics));
         }
         let choice = self.selected.as_ref().ok().cloned();
         let view = cx.weak_entity();

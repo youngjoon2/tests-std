@@ -276,12 +276,13 @@ impl CommandView {
             self.cleanup_scheduled = true;
             cx.defer_in(window, |view, _, cx| {
                 let painted = view.list.read(cx).frame().painted;
-                view.painted
-                    .borrow_mut()
-                    .retain(|i, _| painted.iter().any(|(position, _)| i == position));
+                let offset = view.summary_prefix();
+                view.painted.borrow_mut().retain(|i, _| {
+                    *i < offset || painted.iter().any(|(position, _)| *i == position + offset)
+                });
                 let fields: std::collections::HashSet<_> = painted
                     .iter()
-                    .filter_map(|(index, _)| match view.rows.get(*index) {
+                    .filter_map(|(index, _)| match view.rows.get(index + offset) {
                         Some(crate::rows::Row::Input(field)) => Some(*field),
                         _ => None,
                     })
@@ -324,6 +325,8 @@ impl CommandView {
         };
         let element = match item {
             Some(crate::rows::Row::Heading(title, kind, line)) => div()
+                .border_b_1()
+                .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
                 .flex()
                 .size_full()
                 .items_center()
@@ -341,6 +344,7 @@ impl CommandView {
                         .border_1()
                         .px(gpui::px(style.metrics.space()))
                         .border_color(style.theme.color(hbs_ui::theme::Token::Border))
+                        .text_size(gpui::px(style.metrics.secondary_size()))
                         .child(kind),
                 )
                 .children(line.map(|n| {
@@ -362,6 +366,8 @@ impl CommandView {
                     )
                     .code(),
                 )
+                .border_x_1()
+                .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
                 .into_any_element(),
             Some(crate::rows::Row::Source(text)) => div()
                 .size_full()
@@ -380,7 +386,22 @@ impl CommandView {
                 )
                 .into_any_element(),
             Some(crate::rows::Row::Section(text)) => {
-                style.section(text).size_full().into_any_element()
+                let args = !self.editing && text == lang.label("Arguments", "인자");
+                style
+                    .section(text)
+                    .size_full()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .when(args, |d| {
+                        d.child(
+                            div()
+                                .text_size(gpui::px(style.metrics.secondary_size()))
+                                .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                                .child(lang.label("on this line", "이 줄의 인자")),
+                        )
+                    })
+                    .into_any_element()
             }
             Some(crate::rows::Row::Text(text)) => div()
                 .size_full()

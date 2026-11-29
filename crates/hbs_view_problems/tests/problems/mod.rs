@@ -74,9 +74,9 @@ fn real_project_groups_open_files_and_preserves_location_on_enter(cx: &mut TestA
         files.iter().flat_map(|f| f.rows.iter()).any(|finding| {
             finding.kind.as_ref() == "window-not-attached"
                 && initial.painted.iter().any(|r| {
-                    r.label.as_deref()
+                    r.detail.as_deref()
                         == Some(format!("{}:{}", finding.line, finding.column).as_str())
-                        && r.detail.as_deref() == Some(finding.message.as_ref())
+                        && r.label.as_deref() == Some(finding.message.as_ref())
                         && r.icon == Some(hbs_ui::icons::Icon::Warning)
                 })
         })

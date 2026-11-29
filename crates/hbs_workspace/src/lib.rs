@@ -27,9 +27,11 @@
 mod analysis;
 mod bench_document;
 mod bench_pins;
-pub use bench_pins::{saved_bench_declaration, saved_bench_devices, saved_bench_files};
+pub use bench_pins::{
+    saved_bench_declaration, saved_bench_devices, saved_bench_files, saved_bench_roles,
+};
 pub use hbs_bench::AddressProblem;
-pub use hbs_bench::Bench as BenchDeclaration;
+pub use hbs_bench::{Bench as BenchDeclaration, DutProfile as BenchRolesProfile};
 mod example;
 pub use example::{ExampleProject, create_welcome_example};
 mod made;

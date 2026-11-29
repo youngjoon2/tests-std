@@ -66,7 +66,7 @@ fn an_opened_record_shows_its_dut_files_selection_flags_and_pack_states(cx: &mut
         assert!(rows.contains(&expected), "{expected}: {rows:?}");
     }
     v.update(|w, cx| view.read(cx).detail_focus_handle(cx).focus(w, cx));
-    v.simulate_keystrokes("home");
+    v.simulate_keystrokes("end");
     draw(&mut v);
     let pack = v.update(|_, cx| {
         view.read(cx)

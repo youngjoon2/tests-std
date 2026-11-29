@@ -16,8 +16,8 @@ pub(crate) const BUTTONS: [(Icon, &str); 5] = [
     (Icon::Run, "F5"),
     (Icon::Pause, "F6"),
     (Icon::StepOver, "F10"),
-    (Icon::DownArrow, "F11"),
-    (Icon::UpArrow, "Shift+F11"),
+    (Icon::StepInto, "F11"),
+    (Icon::StepOut, "Shift+F11"),
 ];
 /// The debug toolbar's five operations with their button ids and labels: a run's toolbar and
 /// the plan replay's (`replay.rs`) are the same buttons.
@@ -156,13 +156,7 @@ pub(super) fn frame(lang: hbs_ui::UiLanguage, run: &RunView) -> Option<DebugFram
     let position = if run.phase == Phase::Ended {
         state
     } else if let Some(step) = &d.step {
-        // The file of the line too: a group of another file can hold it (FR-UXB-26).
-        hbs_ui::ui_format!(
-            lang,
-            "{state} · Execution position · {}",
-            "{state} · 실행 중 위치 · {}",
-            crate::line_place(lang, &run.request, step)
-        )
+        hbs_ui::ui_format!(lang, "{state} · line {}", "{state} · {}줄", step.line)
     } else {
         state
     };
@@ -172,8 +166,8 @@ pub(super) fn frame(lang: hbs_ui::UiLanguage, run: &RunView) -> Option<DebugFram
             // In its largest unit, exactly, with its clock (FR-UXB-26).
             hbs_ui::ui_format!(
                 lang,
-                "Observation time · {} · {clock} clock",
-                "관찰 시각 · {} · {clock} 시계",
+                "{} · {clock} clock",
+                "{} · {clock} 시계",
                 hbs_runs::time_text::nanos_text(n.0)
             )
         }

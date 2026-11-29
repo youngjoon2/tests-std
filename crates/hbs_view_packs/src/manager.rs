@@ -111,14 +111,14 @@ fn reported_state(lang: hbs_ui::UiLanguage, value: &Known<ReportState>) -> Strin
         ReportState::NotEnabled => state(lang, PackState::NotEnabled),
         ReportState::Development => state(lang, PackState::Development),
         ReportState::Changed => state(lang, PackState::Changed),
-        ReportState::Unavailable => lang.label("Cannot read pack files", "팩 파일을 읽을 수 없음"),
+        ReportState::Unavailable => lang.label("cannot read pack files", "팩 파일을 읽을 수 없음"),
     })
 }
 fn conflict(lang: hbs_ui::UiLanguage, value: &Known<PackConflict>) -> String {
     word(lang, value, |v| match v {
-        PackConflict::Conflict => lang.label("Pack content conflict", "팩 내용 충돌"),
+        PackConflict::Conflict => lang.label("pack content conflict", "팩 내용 충돌"),
         PackConflict::AmbiguousPin => {
-            lang.label("Ambiguous pack pin", "고정한 팩을 하나로 정할 수 없음")
+            lang.label("ambiguous pack pin", "고정한 팩을 하나로 정할 수 없음")
         }
     })
 }
@@ -422,18 +422,18 @@ impl PacksPanel {
         let lang = self.look.read(cx).snapshot().language;
         if self.busy {
             return Err(lang
-                .label("Waiting for request response", "요청 응답 대기 중")
+                .label("waiting for request response", "요청 응답 대기 중")
                 .into());
         }
         let c = self
             .controls
             .as_ref()
-            .ok_or(lang.label("Pack manager needs initialization", "팩 관리자 초기화 필요"))?;
+            .ok_or(lang.label("pack manager needs initialization", "팩 관리자 초기화 필요"))?;
         let path = c.folder.read(cx).value();
         if !Path::new(path).is_absolute() {
             return Err(lang
                 .label(
-                    "Absolute pack folder path required",
+                    "absolute pack folder path required",
                     "팩 폴더의 절대 경로 필요",
                 )
                 .into());
@@ -459,7 +459,7 @@ impl PacksPanel {
                 .as_ref()
                 .filter(|r| r.folder == path)
                 .ok_or(lang.label(
-                    "Inspect the selected folder first",
+                    "inspect the selected folder first",
                     "선택한 폴더의 검사 결과 필요",
                 ))?;
             if matches!(op, Op::Enable | Op::Develop)
@@ -475,7 +475,7 @@ impl PacksPanel {
             {
                 return Err(lang
                     .label(
-                        "User or project pack location required",
+                        "user or project pack location required",
                         "사용자 또는 프로젝트 팩 자리 필요",
                     )
                     .into());
@@ -483,7 +483,7 @@ impl PacksPanel {
             if op == Op::Install && r.place == Known::Known(ReportPlace::User) {
                 return Err(lang
                     .label(
-                        "User pack version already installed",
+                        "user pack version already installed",
                         "이미 설치된 사용자 팩 판",
                     )
                     .into());
@@ -491,14 +491,14 @@ impl PacksPanel {
             if op == Op::Develop && r.place != Known::Known(ReportPlace::Project) {
                 return Err(lang
                     .label(
-                        "Only packs in the current project can be marked as in development",
+                        "only packs in the current project can be marked as in development",
                         "현재 프로젝트의 팩만 개발 중으로 지정할 수 있음",
                     )
                     .into());
             }
             if op == Op::Disable {
                 a.revoke = Some(r.grant.clone().ok_or(lang.label(
-                    "No grant for the selected folder",
+                    "no grant for the selected folder",
                     "선택한 폴더의 허용 기록 없음",
                 ))?);
             }
@@ -510,7 +510,7 @@ impl PacksPanel {
             if matches!(op, Op::Enable | Op::Develop) {
                 if id != r.pin.id {
                     return Err(lang
-                        .label("Enter the displayed pack ID", "표시한 팩 id 입력 필요")
+                        .label("enter the displayed pack ID", "표시한 팩 id 입력 필요")
                         .into());
                 }
                 if r.inspection.as_ref().is_some_and(|i| i.needs_interpreter)
@@ -518,7 +518,7 @@ impl PacksPanel {
                 {
                     return Err(lang
                         .label(
-                            "Explicit path must match the declared interpreter",
+                            "explicit path must match the declared interpreter",
                             "인터프리터 선언과 명시한 경로가 일치해야 함",
                         )
                         .into());
@@ -818,33 +818,28 @@ impl PacksPanel {
         let style = self.look.read(cx).snapshot();
         let (op, key, title) = operations(style.language)[i];
         let view = cx.weak_entity();
+        let button = Button::new(key, title, &c.focus[i], self.look.clone())
+            .disabled_reason(self.reasons[i].clone())
+            .disabled(self.disabled[i])
+            .on_activate(move |_, cx| {
+                let _ = view.update(cx, |p, cx| p.request(op, cx));
+            });
+        if i >= 2 {
+            return button.into_any_element();
+        }
         div()
-            .min_w_0()
-            .flex_1()
             .flex()
             .flex_col()
-            .child(
-                Button::new(key, title, &c.focus[i], self.look.clone())
-                    .disabled_reason(self.reasons[i].clone())
-                    .disabled(self.disabled[i])
-                    .on_activate(move |_, cx| {
-                        let _ = view.update(cx, |p, cx| p.request(op, cx));
-                    }),
-            )
+            .items_start()
+            .child(button)
             .children(
                 self.reasons[i]
                     .as_ref()
-                    .filter(|r| {
-                        self.disabled[i]
-                            && (i.is_multiple_of(2) || self.reasons[i - 1].as_ref() != Some(*r))
-                    })
+                    .filter(|_| self.disabled[i])
                     .map(|r| {
-                        hbs_ui::TruncatedLabel::new(
-                            ("pack-refusal", i),
-                            r.clone(),
-                            self.look.clone(),
-                        )
-                        .secondary()
+                        div()
+                            .text_size(gpui::px(style.metrics.secondary_size()))
+                            .child(r.clone())
                     }),
             )
             .into_any_element()
@@ -852,20 +847,40 @@ impl PacksPanel {
     pub(super) fn permissions(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let c = self.controls.as_ref()?;
         let style = self.look.read(cx).snapshot();
+        let lang = style.language;
+        let key = lang.label("Pack ID to permit", "허용할 팩 id");
         Some(
             div()
                 .flex()
-                .items_center()
-                .gap(gpui::px(style.metrics.padding()))
+                .flex_col()
+                .min_w_0()
+                .px(style.metrics.scaled_px(10.))
+                .gap(style.metrics.scaled_px(4.))
                 .child(
                     div()
-                        .min_w_0()
-                        .flex_1()
-                        .child(style.language.label("Pack ID to permit", "허용할 팩 id"))
-                        .child(c.id.clone()),
+                        .flex()
+                        .items_center()
+                        .gap(style.metrics.scaled_px(6.))
+                        .child(hbs_ui::painted_text(key))
+                        .child(div().flex_1().min_w_0().child(c.id.clone()))
+                        .child(self.op_control(2, c, cx))
+                        .child(self.op_control(3, c, cx)),
                 )
-                .child(self.op_control(2, c, cx))
-                .child(self.op_control(3, c, cx))
+                .children(
+                    (2..4)
+                        .filter_map(|i| {
+                            self.reasons[i].as_ref().filter(|reason| {
+                                self.disabled[i]
+                                    && (i == 2 || self.reasons[i - 1].as_ref() != Some(*reason))
+                            })
+                        })
+                        .map(|r| {
+                            div()
+                                .text_size(gpui::px(style.metrics.secondary_size()))
+                                .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                                .child(hbs_ui::painted_text(r.clone()))
+                        }),
+                )
                 .into_any_element(),
         )
     }

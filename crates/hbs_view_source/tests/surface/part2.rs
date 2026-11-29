@@ -326,8 +326,6 @@ fn the_strip_shows_its_items_in_order() {
     let counts = [
         item("문제 1", StripKind::Count(Severity::Error)),
         item("경고 1", StripKind::Count(Severity::Warning)),
-        item("풀리지 않음 0", StripKind::Count(Severity::Unresolved)),
-        item("힌트 0", StripKind::Count(Severity::Hint)),
     ];
     assert_eq!(strip_items(Some(&example.done), CURRENT, &[]), counts);
     let stale = [Freshness::Current, Freshness::Stale, Freshness::Stale];

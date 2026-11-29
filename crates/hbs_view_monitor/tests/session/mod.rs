@@ -246,7 +246,7 @@ fn the_manual_controls_are_off_with_the_simulation_reason(cx: &mut TestAppContex
     }
     // A press of the manual session limit opens nothing.
     let bounds = window
-        .debug_bounds("manual-direct-label")
+        .debug_bounds("manual-direct-icon")
         .unwrap_or_else(|| panic!("the manual session limit button is drawn"));
     window.simulate_click(bounds.center(), gpui::Modifiers::none());
     window.run_until_parked();

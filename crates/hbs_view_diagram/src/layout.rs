@@ -84,7 +84,13 @@ impl Layout {
                 None => test.title.clone(),
             };
             let first = layout.nodes.len();
-            let root = layout.push(test.source, &test.step, title, false, None);
+            let root = layout.push(
+                test.source,
+                &test.step,
+                format!("test {title}"),
+                false,
+                None,
+            );
             if test.skip.is_some() {
                 layout.nodes[root].chain.icon = Some(hbs_ui::icons::Icon::Info);
             }
@@ -184,6 +190,7 @@ impl Layout {
             let shape = axis.shape(t.start, t.end);
             if t.limit {
                 mark.timeout_end = Some(shape.end);
+                mark.timeout_length = Some(hbs_schema::Nanos(t.end));
             } else {
                 mark.shape = Some(shape);
             }
@@ -441,18 +448,6 @@ impl Layout {
                             end: end.0,
                         });
                     }
-                    let timeout = crate::drawing::interval_text(
-                        lang,
-                        PlanInterval {
-                            anchor: PlanAnchor::PreviousLine,
-                            length: *timeout,
-                        },
-                    );
-                    let row = &mut self.nodes[i].chain;
-                    row.detail = Some(match &row.detail {
-                        Some(detail) => format!("{detail} · timeout · {timeout}").into(),
-                        None => format!("timeout · {timeout}").into(),
-                    });
                 }
                 ProjectedKind::Window(w) => self.window_marks(w, i, text),
                 ProjectedKind::Start(start) => {
@@ -581,6 +576,7 @@ impl Layout {
             lane,
             shape: None,
             timeout_end: None,
+            timeout_length: None,
         });
         marks.len() - 1
     }
@@ -601,6 +597,7 @@ pub(crate) struct Visible {
     pub marks: Arc<[MarkRecord]>,
     pub ranges: Arc<[std::ops::Range<usize>]>,
     pub captions: Arc<[gpui::SharedString]>,
+    pub tooltips: Arc<[gpui::SharedString]>,
     pub folded: Arc<[LineId]>,
     pub nodes: Arc<[usize]>,
     pub local: Arc<HashMap<LineId, usize>>,
@@ -617,6 +614,7 @@ impl Visible {
         let mut marks = Vec::new();
         let mut ranges = Vec::new();
         let mut captions = Vec::new();
+        let mut tooltips = Vec::new();
         let mut parents = Vec::new();
         let mut indices = HashMap::new();
         let mut local = HashMap::new();
@@ -677,20 +675,41 @@ impl Visible {
                         .find(|(kind, _, _)| *kind == mark.kind)
                         .map(|(_, en, ko)| layout.lang.label(en, ko))
                         .unwrap_or("");
-                    mark.interval.map_or_else(
-                        || word.to_owned(),
-                        |span| {
-                            let length = hbs_workspace::plan_length_text_in(
-                                span.length,
-                                crate::model_language(layout.lang),
-                            );
-                            format!("{word} · {length}")
-                        },
-                    )
+                    if let Some(t) = mark.timeout_length {
+                        let limit = hbs_workspace::plan_length_text_in(
+                            Length::Known(t),
+                            crate::model_language(layout.lang),
+                        );
+                        return hbs_ui::ui_format!(
+                            layout.lang,
+                            "Wait up to {limit}",
+                            "최대 {limit} 대기"
+                        );
+                    }
+                    mark.interval
+                        .filter(|p| matches!(p.length, Length::Known(_)))
+                        .map_or_else(
+                            || word.to_owned(),
+                            |span| {
+                                let length = hbs_workspace::plan_length_text_in(
+                                    span.length,
+                                    crate::model_language(layout.lang),
+                                );
+                                format!("{word} · {length}")
+                            },
+                        )
                 })
                 .collect::<Vec<_>>()
                 .join(" · ");
             captions.push(gpui::SharedString::from(caption));
+            tooltips.push(
+                marks[first..]
+                    .iter()
+                    .map(|m| m.label.as_ref())
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+                    .into(),
+            );
             ranges.push(first..marks.len());
         }
         Self {
@@ -704,6 +723,7 @@ impl Visible {
             chain: chain.into(),
             marks: marks.into(),
             captions: captions.into(),
+            tooltips: tooltips.into(),
             ranges: ranges.into(),
             folded: folded.into(),
             nodes: nodes.into(),

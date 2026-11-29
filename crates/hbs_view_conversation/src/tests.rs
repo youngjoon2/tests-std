@@ -356,7 +356,7 @@ fn a_long_answer_is_read_to_its_last_line_and_the_history_follows_the_newest_row
     let history = cx.update(|_, cx| panel.read(cx).history_focus.clone());
     cx.update(|w, cx| w.focus(&history, cx));
     key(&mut cx, "home");
-    assert!(drawn(&mut cx, "에이전트"));
+    assert!(drawn(&mut cx, "Claude"));
     assert!(drawn(&mut cx, "answer line 01"));
     assert!(!drawn(&mut cx, &format!("{}TAIL", "x".repeat(72))));
     for _ in 0..3 {
@@ -472,10 +472,7 @@ fn a_permission_card_is_drawn_in_the_history_at_its_tools_place() {
         .iter()
         .position(|l| is_text(l, "a later note"))
         .unwrap_or_else(|| panic!("no later row: {lines:?}"));
-    assert!(
-        is_text(&lines[request + 1], "Edit example.hbt") && card == request + 2 && card < later,
-        "{lines:?}"
-    );
+    assert!(card == request + 1 && card < later, "{lines:?}");
     assert!(
         lines[card..later]
             .iter()
@@ -538,8 +535,7 @@ fn the_change_summary_bar_counts_the_proposal_and_opens_its_review() {
         AttachmentId, ReviewFile, ReviewSnapshot, ReviewSummary, proposal::ReviewRefusal,
     };
     let (mut app, model, panel, mut cx) = ready_panel();
-    let bar = "변경 제안 · 파일 1개 · 비교하지 못한 파일 1개(줄 수 세지 않음)";
-    assert!(!drawn(&mut cx, bar));
+    assert!(cx.debug_bounds("open-change-review-label").is_none());
     let review = ReviewSnapshot::prepare(vec![ReviewFile {
         id: AttachmentId(1),
         name: "example.hbt".into(),
@@ -550,21 +546,12 @@ fn the_change_summary_bar_counts_the_proposal_and_opens_its_review() {
         assert!(m.finish_reviewed_turn(&turn, &hbs_assist::acp::StopReason::EndTurn, review, cx));
     });
     cx.simulate_resize(size(px(260.), px(720.)));
-    assert!(drawn(&mut cx, bar));
-    let summary = cx.debug_bounds("conversation-change-summary").unwrap();
-    let text = cx
-        .debug_bounds(Box::leak(hbs_ui::text_selector(bar).into_boxed_str()))
-        .unwrap();
+    cx.run_until_parked();
+    cx.update(|w, cx| w.draw(cx).clear(cx));
     let action = cx.debug_bounds("open-change-review-label").unwrap();
     assert!(
-        summary.size.width <= px(260.) && text.right() <= summary.right(),
-        "{summary:?}: {text:?}"
-    );
-    assert!(
-        action.left() >= summary.left()
-            && action.right() <= summary.right()
-            && action.top() >= text.bottom(),
-        "{summary:?}: {action:?} after {text:?}"
+        action.left() >= px(0.) && action.right() <= px(260.),
+        "{action:?}"
     );
     let opened = Rc::new(RefCell::new(0));
     let seen = opened.clone();
@@ -605,7 +592,8 @@ fn the_change_summary_bar_counts_the_proposal_and_opens_its_review() {
         let basis = m.review();
         assert!(m.reject_review(&basis, None, cx));
     });
-    assert!(!drawn(&mut cx, bar));
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("open-change-review-label").is_none());
 }
 
 /// FR-UXB-10: the session's state words are drawn with an icon. Catches `에이전트 세션 닫힘`

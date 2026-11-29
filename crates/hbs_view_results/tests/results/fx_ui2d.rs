@@ -280,10 +280,7 @@ fn enter_on_an_unrun_test_asks_for_its_test_line(cx: &mut TestAppContext) {
         &view,
         "시뮬레이션 실행 · 미평가(정지) · Output is off",
     );
-    assert_eq!(
-        unrun.detail.as_deref(),
-        Some("two.hbt · 줄 20 · 문서가 열려 있지 않음")
-    );
+    assert_eq!(unrun.detail.as_deref(), Some("20줄"));
     v.update(|w, cx| view.read(cx).focus_handle(cx).focus(w, cx));
     v.simulate_keystrokes("home");
     for _ in 0..unrun.index {
@@ -442,7 +439,7 @@ fn ctrl_c_copies_the_chosen_history_row_with_its_folder_and_a_record_row(cx: &mu
     v.simulate_keystrokes("ctrl-c");
     assert_eq!(
         clipboard(&mut v),
-        "시뮬레이션 실행 · 미평가(정지) · Output is off · two.hbt · 줄 20 · 문서가 열려 있지 않음"
+        "시뮬레이션 실행 · 미평가(정지) · Output is off · 20줄"
     );
     fs::remove_dir_all(root).unwrap_or_else(|e| panic!("{e}"));
 }

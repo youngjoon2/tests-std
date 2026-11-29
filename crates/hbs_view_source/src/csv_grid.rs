@@ -27,9 +27,9 @@ impl Grid {
         let fields: &[(&str, ColumnWidth)] = if self.refused {
             &[
                 (lang.label("Line", "줄"), Rem(4.)),
-                (lang.label("Reason", "이유"), Flex),
+                (lang.label("Reason", "이유"), Rem(12.)),
                 (lang.label("Detail", "세부"), Flex),
-                (lang.label("Original", "원문"), Flex),
+                (lang.label("Original", "원문"), Rem(16.)),
             ]
         } else {
             &[
@@ -39,7 +39,7 @@ impl Grid {
                 ("Command", Rem(7.)),
                 ("Params", Flex),
                 ("WindowTime (ms)", Rem(10.)),
-                ("Description", Flex),
+                ("Description", Rem(8.)),
                 (".hbt", Rem(6.)),
             ]
         };
@@ -107,14 +107,14 @@ impl Grid {
             });
             let range = span.as_deref().unwrap_or(unknown);
             let hbt = if source.is_some_and(|(first, last)| first.number != last.number) {
-                hbs_ui::ui_format!(lang, ".hbt lines {range}", ".hbt {range}줄")
+                hbs_ui::ui_format!(lang, "lines {range}", "{range}줄")
             } else {
-                hbs_ui::ui_format!(lang, ".hbt line {range}", ".hbt {range}줄")
+                hbs_ui::ui_format!(lang, "line {range}", "{range}줄")
             };
             let mapping = hbs_ui::ui_format!(
                 lang,
-                "Slot · TC {} · Sequence {}",
-                "슬롯 · TC {} · Sequence {}",
+                "TC {} · Sequence {}",
+                "TC {} · Sequence {}",
                 cells[0],
                 cells[1]
             );
@@ -265,12 +265,12 @@ mod tests {
             "TC#,Sequence,Command,Params,WindowTime,Description\n3,7,Check,expected=2,1000,\n";
         let grid = Grid::converted(csv, &doc, UiLanguage::English);
         let row = &grid.rows[0];
-        assert_eq!(row.cells[7].as_str(), ".hbt lines 3–4");
+        assert_eq!(row.cells[7].as_str(), "lines 3–4");
         assert_eq!(
             row.source.as_str(),
             "    within 1 s\n      expect meter.value == 2"
         );
-        assert_eq!(row.mapping.as_str(), "Slot · TC 3 · Sequence 7");
+        assert_eq!(row.mapping.as_str(), "TC 3 · Sequence 7");
     }
 
     #[test]

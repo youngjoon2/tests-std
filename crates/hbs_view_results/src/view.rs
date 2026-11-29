@@ -35,7 +35,8 @@ pub struct ResultsView {
     appearance: Entity<UiAppearance>,
     history: Entity<Tree>,
     rows: Entity<Tree>,
-    details: Entity<Tree>,
+    details: Entity<hbs_ui::list::VirtualList>,
+    detail_items: Rc<RefCell<Arc<[Item]>>>,
     docked_tools: bool,
     export_menu: Entity<hbs_ui::menu::Menu>,
     history_rows: Rc<Items>,
@@ -95,13 +96,55 @@ pub fn create_results(
             tree.allow_marks(cx);
             tree
         });
+        let detail_items = Rc::new(RefCell::new(Arc::<[Item]>::default()));
+        let display = detail_items.clone();
+        let copy = detail_items.clone();
         let details = cx.new(|cx| {
-            Tree::new(
+            let look = appearance.clone();
+            let mut list = hbs_ui::list::VirtualList::new(
+                0,
                 lang.label("No details", "상세 없음"),
                 appearance.clone(),
                 tab_index + 2 + RecordAction::ALL.len() as isize,
+                move |i, style, _, _| {
+                    let data = display.borrow();
+                    let Some(item) = data.get(i) else {
+                        return div().into_any_element();
+                    };
+                    let (key, value) = item.label.split_once(" · ").unwrap_or(("", &item.label));
+                    style
+                        .section_row(
+                            key.to_owned(),
+                            div()
+                                .flex()
+                                .items_center()
+                                .min_w_0()
+                                .gap(gpui::px(style.metrics.space()))
+                                .child(item.icon.draw_status(
+                                    style.theme,
+                                    match item.icon {
+                                        Icon::Error => hbs_ui::theme::Token::Error,
+                                        Icon::Warning => hbs_ui::theme::Token::Warning,
+                                        _ => hbs_ui::theme::Token::Icon,
+                                    },
+                                    style.metrics,
+                                ))
+                                .child(
+                                    hbs_ui::TruncatedLabel::new(
+                                        ("record-detail", i),
+                                        value.to_owned(),
+                                        look.clone(),
+                                    )
+                                    .with_tooltip(item.label.clone()),
+                                ),
+                        )
+                        .into_any_element()
+                },
                 cx,
-            )
+            );
+            list.set_scrollbar(true, cx);
+            list.set_copy_text(move |i, _| copy.borrow().get(i).map(|item| item.label.clone()));
+            list
         });
         let rows = cx.new(|cx| {
             Tree::new(
@@ -184,6 +227,7 @@ pub fn create_results(
             rows,
             export_menu,
             details,
+            detail_items,
             docked_tools: false,
             history_rows: Rc::default(),
             displayed_history: None,
@@ -360,14 +404,9 @@ impl ResultsView {
             items.folded.clone_from(&self.rows_data.folded);
         }
         items.filter(self.failures_only);
-        let info = Items {
-            items: items.header.clone(),
-            generation: items.generation,
-            language: self.language,
-            ..Default::default()
-        };
+        self.detail_items.replace(items.header.clone());
         self.details
-            .update(cx, |tree, cx| tree.set_source(Rc::new(info), cx));
+            .update(cx, |list, cx| list.set_count(items.header.len(), cx));
         self.row_selected = self
             .row_selected
             .filter(|at| same && items.only.as_ref().is_none_or(|only| only.contains(at)));
@@ -982,6 +1021,7 @@ impl Render for ResultsView {
         let rows = self.rows.clone();
         let history = self.history.clone();
         let details = self.details.clone();
+        let detail_items = self.detail_items.clone();
         let has = self.frame.shown.is_some();
         focus_scope(
             "results",
@@ -995,7 +1035,11 @@ impl Render for ResultsView {
         .flex()
         .flex_col()
         .when(!self.docked_tools, |d| d.children(self.action_row(cx)))
-        .children(self.position_line())
+        .child(
+            div()
+                .px(gpui::px(style.metrics.padding()))
+                .children(self.position_line()),
+        )
         .children(self.marks_line())
         .children(self.failures_line())
         .children(self.frame.message.clone().and_then(|msg| {
@@ -1014,7 +1058,7 @@ impl Render for ResultsView {
                 .child(
                     div()
                         .debug_selector(|| "results-history-column".to_string())
-                        .w(gpui::px(330.))
+                        .w(style.metrics.scaled_px(330.))
                         .max_w(gpui::relative(0.5))
                         .flex_shrink_0()
                         .min_w_0()
@@ -1036,29 +1080,13 @@ impl Render for ResultsView {
                                 .row_selected
                                 .and_then(|i| self.rows_data.items.get(i))
                                 .and_then(|item| item.facts.clone());
-                            let full = self
-                                .history
-                                .read(cx)
-                                .selected()
-                                .and_then(|id| self.history_rows.item_of(id.as_ref()))
-                                .and_then(|(_, item)| item.facts.clone());
                             column.child(
                                 style
                                     .section(lang.label("Details", "상세"))
-                                    .h(gpui::relative(0.38))
+                                    .h(gpui::relative(0.32))
                                     .min_h_0()
                                     .flex()
                                     .flex_col()
-                                    .when_some(full, |d, v| {
-                                        d.child(style.section_row(
-                                            lang.label("Record", "기록"),
-                                            hbs_ui::TruncatedLabel::new(
-                                                "record-details-full",
-                                                v,
-                                                self.appearance.clone(),
-                                            ),
-                                        ))
-                                    })
                                     .when_some(fact, |d, v| {
                                         d.child(style.section_row(
                                             lang.label("Evidence", "근거"),
@@ -1081,7 +1109,28 @@ impl Render for ResultsView {
                     let frame = rows.read(cx).frame();
                     *counted.borrow_mut() = Painted {
                         count: has.then_some(frame.constructed),
-                        details: details.read(cx).frame().rows.into(),
+                        details: details
+                            .read(cx)
+                            .frame()
+                            .painted
+                            .into_iter()
+                            .filter_map(|(index, bounds)| {
+                                let items = detail_items.borrow();
+                                let item = items.get(index)?;
+                                Some(hbs_ui::tree::TreeRowFrame {
+                                    index,
+                                    bounds,
+                                    label: Some(item.label.clone()),
+                                    detail: None,
+                                    icon: Some(item.icon),
+                                    depth: 0,
+                                    expanded: None,
+                                    selected: details.read(cx).selected() == Some(index),
+                                    marked: false,
+                                    fault: None,
+                                })
+                            })
+                            .collect(),
                         rows: frame.rows.into(),
                         history: history.read(cx).frame().rows.into(),
                     };

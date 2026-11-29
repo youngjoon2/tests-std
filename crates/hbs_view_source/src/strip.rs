@@ -127,12 +127,8 @@ pub fn strip_items_in(
     let mut items = Vec::new();
     let not_this_kind =
         |state: &LayerState| matches!(state, LayerState::Unavailable(LayerReason::NotThisKind));
-    let applies = analysis.layers.iter().filter(|state| !not_this_kind(state));
-    let all_ran = applies.clone().count() > 0
-        && applies
-            .clone()
-            .all(|state| matches!(state, LayerState::Done));
-    if analysis.layers.iter().all(not_this_kind) {
+    let applicable = !analysis.layers.iter().all(not_this_kind);
+    if !applicable {
         items.push(StripItem::new(
             StripKind::Unavailable(CheckLayer::Text),
             no_layer_text_in(lang),
@@ -144,7 +140,7 @@ pub fn strip_items_in(
             .iter()
             .filter(|finding| finding.diagnostic.severity == severity)
             .count();
-        if count > 0 || all_ran {
+        if count > 0 || applicable && diagnostic_kind(severity).shows_zero() {
             items.push(StripItem::new(
                 StripKind::Count(severity),
                 count_text_in(lang, severity, count),
@@ -316,4 +312,14 @@ pub(crate) fn unknown_text_in(lang: hbs_ui::UiLanguage, value: &impl Debug) -> S
         hbs_schema::language::StatusWord::ValueUnknownToThisVersion
             .text(crate::model_language(lang))
     )
+}
+
+pub(crate) fn diagnostic_kind(severity: Severity) -> hbs_ui::icons::DiagnosticKind {
+    use hbs_ui::icons::DiagnosticKind as Kind;
+    match severity {
+        Severity::Error => Kind::Error,
+        Severity::Warning => Kind::Warning,
+        Severity::Unresolved => Kind::Unresolved,
+        Severity::Hint => Kind::Hint,
+    }
 }

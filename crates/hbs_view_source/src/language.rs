@@ -12,7 +12,7 @@ use gpui::Entity;
 use hbs_schema::Severity;
 use hbs_text::{LineId, Patch, TextDocument};
 use hbs_ui::StatusTone;
-use hbs_ui::editor::{Decorations, EditorError, MarkStyle, TextEdit, TokenSpan};
+use hbs_ui::editor::{Decorations, EditorError, TextEdit, TokenSpan};
 use hbs_ui::icons::Icon;
 use hbs_workspace::{
     Analysis, AnalysisKey, CheckLayer, CompletionList, CompletionRequest, DocumentAnalysis,
@@ -20,7 +20,7 @@ use hbs_workspace::{
 };
 
 use crate::strip::{StripItem, StripKind};
-use crate::tables::{finding_mark_in, mark_style, token_kind};
+use crate::tables::{finding_mark_in, token_kind};
 
 /// The part-2 state of one source view built with the analysis service.
 pub(crate) struct Language {
@@ -104,6 +104,8 @@ pub(crate) fn text_current(key: &AnalysisKey, now: Option<&Now>) -> bool {
 /// The analysis whose decorations the widget holds.
 #[derive(Clone)]
 pub(crate) struct Decorated {
+    /// Top-level scopes, in source order, for the shared editor breadcrumb.
+    pub(crate) roots: Arc<[usize]>,
     pub(crate) analysis: Arc<DocumentAnalysis>,
     /// For each mark of the decorations, in their order, the index of its finding in
     /// `analysis.findings`.
@@ -184,7 +186,13 @@ pub(crate) fn badge(item: &StripItem, analysis: Option<&DocumentAnalysis>) -> (I
     match item.kind {
         StripKind::Pending => (Icon::Refresh, StatusTone::Info),
         StripKind::Count(severity) => {
-            let (icon, tone) = style_badge(mark_style(severity));
+            let kind = crate::strip::diagnostic_kind(severity);
+            let icon = kind.icon();
+            let tone = match severity {
+                Severity::Warning => StatusTone::Warning,
+                Severity::Error | Severity::Unresolved => StatusTone::Error,
+                _ => StatusTone::Hint,
+            };
             if count_of(analysis, severity) == 0 {
                 (icon, StatusTone::Hint)
             } else {
@@ -196,16 +204,6 @@ pub(crate) fn badge(item: &StripItem, analysis: Option<&DocumentAnalysis>) -> (I
         StripKind::Pack => (Icon::Warning, StatusTone::Warning),
         StripKind::VerifiedPack => (Icon::Info, StatusTone::Info),
         StripKind::UnsavedInputs => (Icon::File, StatusTone::Info),
-    }
-}
-
-/// The icon and tone of a mark style (`hbs_ui.md` 28.4: `Info` and `Hint` share an icon).
-fn style_badge(style: MarkStyle) -> (Icon, StatusTone) {
-    match style {
-        MarkStyle::Error => (Icon::Error, StatusTone::Error),
-        MarkStyle::Warning => (Icon::Warning, StatusTone::Warning),
-        MarkStyle::Info => (Icon::Info, StatusTone::Info),
-        MarkStyle::Hint => (Icon::Info, StatusTone::Hint),
     }
 }
 
