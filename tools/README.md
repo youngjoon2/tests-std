@@ -9,13 +9,14 @@ command below.
 | File | What it is |
 |---|---|
 | `gate.ps1` | The gate: `-Mode core` for a package, `-Mode full` for the workspace |
-| `test-gate.ps1` | Self-tests of the gate, the scanner, the token scripts, the cmd.exe entries, the app folder scripts, the hook and `ops\worktree.ps1` |
+| `test-gate.ps1` | Self-tests of the gate, the scanner, the link checker, the token scripts, the cmd.exe entries, the app folder scripts, the hook and `ops\worktree.ps1` |
 | `cargo.ps1` | Run cargo under the build-token rules (use it for every ad-hoc cargo command) |
 | `cargo.cmd` | The same from cmd.exe, on the same slots (section "cmd.exe entries") |
 | `..\ops\build-app.ps1`, `..\ops\build-app.cmd` | Build the product executables in release through `cargo.ps1` or `cargo.cmd` and lay out the app folder `target\app\` (section "App folder") |
 | `lib\tokens.ps1` | Build slots, disk check, two jobs (used by `gate.ps1`, `cargo.ps1`, `ops\worktree.ps1`) |
 | `lib\TokenNative.cs` | The job object that ties a slot holder's children to it, loaded by `Add-Type` (C# 5); with `HBS_CARGO_EXE` defined also the token helper of `cargo.cmd` (class `CargoCmd`) |
 | `lib\RustScan.cs` | Rust tokenizer, path checker, module-source checker and test-code finder, loaded by `Add-Type` (C# 5) |
+| `lib\links.ps1` | The Markdown link checker of the `links` stage: a Markdown reader in C# 5 (`HbsGate.Markdown`, compiled by `Add-Type` on first use) and the check of each link against the tree (section "Markdown links") |
 | `policy\layers.json` | Layer policy: every planned crate, its layer and allowed dependencies, reach rules, API rules |
 | `policy\clippy-pure.toml` | The `clippy.toml` every pure crate carries (per-crate clippy lists, design 11 rule 1) |
 | `policy\names.json` | Banned vocabulary for the name scan, the stage-stub marker, the subset marker and its stage-end crates, the proof pack's names |
@@ -85,12 +86,13 @@ Stages run cheapest first, so a path or layer problem shows in seconds, not afte
 | inputs | yes | yes | arguments, `-Tree` is a top-level working tree, scope file parsing, base is a commit and an ancestor of HEAD |
 | toolchain | yes | yes | cargo on PATH, `rustc -vV` is 1.98.1 / x86_64-pc-windows-msvc; `CARGO_TARGET_DIR`, `RUSTUP_TOOLCHAIN`, `CLIPPY_CONF_DIR` unset |
 | paths | yes | no | every changed path since base (committed, index, working tree, untracked) matches the scope; two paths that differ only in letter case are two paths |
-| format | yes | yes | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; ASCII and CRLF in `.cmd` (any letter case, any folder; a lone LF or CR fails; the only exception to LF); no links; `cargo fmt --all -- --check` |
-| layers | whole tree | whole tree | `cargo metadata` against `policy\layers.json`, path packages outside the workspace, the `fixtures` feature, clippy configuration files, module sources (`#[path]`, `include!`), fixture paths, forbidden-API scan; finds the compile-time reads (`include_str!`, `include_bytes!`) and prints the unresolved ones, and each crate's test code for the proof-pack scan |
+| format | yes | yes | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; ASCII and CRLF in `.cmd` (any letter case, any folder; a lone LF or CR fails; the only exception to LF); no file-system links (junctions, symbolic links); `cargo fmt --all -- --check` |
+| links | changed documents and the links to changed paths | every Markdown file | the relative links of the Markdown files: each names a file or folder of the tree in its letter case, each anchor a heading of the Markdown file it names (section "Markdown links"); external links are not followed |
+| layers | whole tree | whole tree | `cargo metadata` against `policy\layers.json`, path packages outside the workspace, the `fixtures` feature, clippy configuration files, module sources (`#[path]`, `include!`), fixture paths, forbidden-API scan, the app folder of `ops\build-app.*` against the code (section "App folder"); finds the compile-time reads (`include_str!`, `include_bytes!`) and prints the unresolved ones, and each crate's test code for the proof-pack scan |
 | scans | whole tree | whole tree | text files the scans cannot read, names, the proof pack's names, wire fields and wire keys, private paths, stage-stub marker, subset marker |
 | dependencies | whole tree | whole tree | cargo-deny licenses and sources (as before, see below) |
 | clippy | selection | workspace | two passes (below), then the compiled-sources check on the compiler's dep-info, compile-time reads included |
-| tests | selection | workspace | first builds the executables the tests need (full mode: then once more with default features, which must build them without fixture code, judged by cargo's report of what it built), then `cargo test --all-features --locked` |
+| tests | selection | workspace | first builds the executables the tests need (core mode: the bins and examples of the `testBins.map` packages; full mode: every bin, then once more with default features, which must build them without fixture code, judged by cargo's report of what it built), then `cargo test --all-features --locked` |
 
 Clippy passes (both `--all-features --locked --message-format=json`; the gate prints every rendered
 diagnostic):
@@ -157,9 +159,12 @@ line says how many reads of files outside their crate it checked and which crate
   whenever a changed file is not a `.rs` file, and a note says so; when every changed file is a
   `.rs` file the note says why it is not selected. Rewriting the call with a literal path ends that.
 - **Executables for tests.** Full mode runs `cargo build --workspace --bins --all-features` before the
-  tests. Core mode builds the bins of the packages listed for the selected crates in
-  `policy\layers.json` → `testBins.map` (cargo builds a package's own bins for its integration tests
-  by itself).
+  tests (`cargo test --workspace` builds every example before it runs a test). Core mode builds the
+  bins and the examples of the packages listed for the selected crates in `policy\layers.json` →
+  `testBins.map` (`cargo build -p <package>... --bins --examples --all-features --locked`; cargo
+  builds a package's own bins for its integration tests by itself, and no other package's bin or
+  example). An example counts because a test may run one: `hbs_view_bench` copies the example
+  `approval_session` of `hbs_cli` as its engine.
 - **Executables without fixture code** (full mode only; S1-C plan C-2 and OD-24). Every other cargo
   step runs with `--all-features`, so the feature `fixtures` is on and the executables the tests launch
   link fixture code. After the build above, full mode builds the same executables again with default
@@ -221,6 +226,51 @@ line says how many reads of files outside their crate it checked and which crate
   package as private, also external ones, so the gate clears `publish` only for non-workspace package
   ids in an in-memory copy of the metadata and passes that copy to `cargo deny check licenses sources`
   (Windows target, all features, normal, build and dev dependencies). License exception files are refused.
+
+## Markdown links (`links` stage, `lib\links.ps1`)
+
+The documents link to one another and to the code, and GitHub renders those links. The stage
+reads every Markdown file (`.md` in any letter case) among the tree's files (tracked and untracked,
+not ignored by git: the files the scans cover) and checks its relative links. A link with a scheme
+(`https:`, `mailto:`) or one that starts with `//` is external and is not followed (no network).
+
+- **What is a link.** What GitHub (CommonMark) renders as one: inline links and images
+  (`[text](dest "title")`, `![alt](dest)`, also `<dest>`, a title in quotes or parentheses, a
+  link whose text wraps a line inside its paragraph, an image inside a link), reference
+  definitions (`[label]: dest`; the uses `[text][label]` and `[label]` are not checked), and the
+  `href` and `src` attributes of HTML tags. Not read: fenced code blocks (fences of backticks or
+  tildes, also inside lists and block quotes), code spans, HTML comments, autolinks
+  (`<https://...>`), a bracket that no destination follows (`[label]` alone), an escaped bracket
+  (`\[`). A code span counts only when it begins before the link: ``[x](`y`)`` is a link to
+  `` `y` `` (the destination is read first), and `[x](y (z))` is a link to `y` with the title `z`;
+  both are links on GitHub. Not modelled:
+  indented code blocks and HTML blocks (a link written inside one is read as a link), and the
+  cells of a table (a link is read across `|`).
+- **Where it points.** The destination, its backslash escapes taken out and percent-decoded
+  (`%20`), is taken from the file's folder (`/` at its start: from the repository's root) without
+  its `?query` and `#anchor`. It must name a file or a folder of the tree, written as the tree
+  writes it: GitHub compares letter case, Windows does not, so `../Design/x.md` for
+  `docs/design/x.md` fails with the name the tree has. A destination that ends in `/` must be a
+  folder; one that leaves the repository fails. An empty destination or `#anchor` alone is this
+  file.
+- **Anchors.** An anchor into a Markdown file must be one of its headings as GitHub writes heading
+  anchors (github-slugger): the heading's text as a reader sees it (code spans keep their text,
+  links their text, images and HTML tags nothing, emphasis markers go), in lower case, without the
+  characters that are not letters, marks, decimal or letter numbers, `_`, `-` or space, each space
+  a `-`; a repeated anchor gets `-1`, `-2`, ... in file order. ATX headings (`#` to `######`,
+  closing `#`s dropped) and setext headings (a line of `=` or `-` under a paragraph line) count, a
+  heading inside a fence does not. Anchors are compared as written (a case-only difference is
+  named in the finding). Into another file only the GitHub line anchors `#L12` and `#L12-L20` are
+  known: the line must be in the file. Any other anchor into a file that is not Markdown, and any
+  anchor into a folder, fails: the stage cannot check it.
+- **Core and full.** Full mode checks every link of every Markdown file. Core mode checks every
+  link of the changed Markdown files and, in the other Markdown files, the links to a changed path
+  (the path itself, also a deleted one, or a folder that holds it): what the package's change can
+  break. A broken link that no change reaches is left to the full gate.
+- **Output.** `[gate] Links: <which files>; N relative link(s) checked, M with an anchor; K external
+  link(s) not followed (no network)`, and on failure one line per link with the file, the line, the
+  destination as written and what is wrong (`links: docs/x.md:12: '../y.md#z': no heading #z in
+  docs/y.md`).
 
 ## Scope file
 
@@ -284,9 +334,16 @@ gate; the gate prints how many crates it checked.
   stores (`hbs_files`, `hbs_run_store`), `hbs_agent`, `hbs_knowledge_mcp`, model or UI crates;
   `hbs_testkit` never reaches `hbs_wire`.
 - `integrationTests`: at most one integration test target per crate (design chapter 12 artifact policy);
-  `hbs_rpc` is listed as a pre-pivot exception.
-- `api`: the forbidden-API rules (next section).
-- `testBins.map`: `{ "crate": ["package with the bin"] }` for core-mode test runs.
+  `exempt` lists none (`hbs_rpc`, the last pre-pivot exception, has one target `tests\hbs_rpc.rs`
+  since FU-TOOL).
+- `api`: the forbidden-API rules (next section). A rule may carry `testsFolder`: `scan` (as without
+  it) or `skip`, which leaves each crate's `tests\` folder out of that rule (only `invoke-path`);
+  any other value fails `layers`.
+- `testBins.map`: `{ "crate": ["package with the bin or example"] }` for core-mode test runs; core
+  mode builds the bins and examples of the listed packages (section "Gate stages").
+- `appFolder`: `{ "ps1": "ops/build-app.ps1", "cmd": "ops/build-app.cmd" }`. With it, `layers`
+  checks in every mode that the two scripts lay out the app folder the code forms (section "App
+  folder"); without it (the self-tests' fixtures) the stage prints that it did not check.
 
 ### Forbidden APIs, process spawning and device communication
 
@@ -373,6 +430,19 @@ Each rule's roots are `std`, `core`, `alloc` and the first segment of each of it
   are not listed, and so does a writing item added to the store later until it is added to the
   list; a method reached through a value, `Deref` or a trait escapes `paths` (see below), and
   `idents` covers only the names it lists.
+- **invoke-path** (every crate except `hbs_link`, the crates that define the items and the
+  receiving side of the device protocol; each crate's `tests\` folder is not read; design 16, the
+  lead's tool job 3; `docs\interfaces\hbs_cli.md` 9; `quality-rules.md` HB-11; ADR 0032 N): the
+  host's way to a device call lives only in `hbs_link`. Forbidden: `hbs_wire::device::Invoke` (the
+  body of a `device.invoke` request), `hbs_wire::device::Method::DeviceInvoke` (its method) and the
+  identifier `into_parts` (opening a `hbs_engine::CheckedCall`; no other crate uses the name).
+  Excepted: `hbs_link`; `hbs_wire` and `hbs_engine`, which define them; `hbs_adapter`, the drivers
+  and `hbs_simhost`, which receive and decode `device.invoke`. The conformance session's tunnel
+  call (contract 34c) is a private type of `hbs_link` and needs no entry. The `tests\` folders are
+  left out because `hbs_cli.md` 9 fixes the check for the sources and the documents do not decide
+  test code that observes or drives the device protocol (policy decision 38). Not seen: the method
+  name `device.invoke` as a string literal (`hbs_cli`'s own test `link` checks its sources for it,
+  and for the connection and launch names).
 - **no-window-control** (every crate, tests included; AGENTS 4, design 11; S3-C decisions 12 (11)):
   no identifier that brings a window forward, shows or hides it, finds a window, posts or sends it a
   message, or synthesises input (`SetForegroundWindow`, `ShowWindow`, `FindWindowW`, `PostMessageW`,
@@ -396,7 +466,9 @@ Each rule's roots are `std`, `core`, `alloc` and the first segment of each of it
   second line: a route that the scan misses still meets a type-resolved ban on the item itself.
 - **Tests are not exempt** from the API rules. The design gives no exemption: time-dependent cases are
   tested with an injected clock in the pure core (design 12), and process-level tests run under the
-  bounded supervisor of `hbs_testkit`, which takes a program and arguments, not a `Command`.
+  bounded supervisor of `hbs_testkit`, which takes a program and arguments, not a `Command`. The one
+  rule that leaves the `tests\` folders out is `invoke-path` (`testsFolder` `skip`, policy decision
+  38).
 
 What the scan still cannot see (each is backed as stated): a forbidden item reached through a type it
 cannot name, for example a `File` obtained elsewhere and written with `std::io::Write` (knowledge rule;
@@ -696,17 +768,22 @@ one another (`docs\architecture\runtime.md` sections 6.2 and 6.3). Then a person
   target\app\ is incomplete.` (a program still running from `target\app\` keeps it from being removed);
   all exit 1. An argument is refused with exit 2. No option, setting or environment variable of their
   own, and no other output folder.
-- **Kept in step with the code** by the self-tests (`build-app-*`, section "Self-tests"): the layout is
-  read from the lines of product source that form each name (the anchors in `Get-CodeLayout` of
-  `test-gate.ps1`: `engine_path` and `PRODUCT_PACKS` in `hbs_files` `src/places.rs`, `Install::beside` in
-  `hbs_cli` `src/install.rs`, `conversation_places` in `hbstudio` `src/inputs.rs`, the product pack table
-  in `hbs_files` `src/product.rs`, the product place of the tests in `hbs_files` `src/fixtures/mod.rs`,
-  the places that use them in `hbs_workspace` and `hbs_driver_std`). An anchor that no longer matches
-  once fails too, so a change of that code fails the self-tests until the scripts and the check follow
-  it. Every executable name that product source (`crates\*\src\`) forms with `with_file_name` must be
-  in the layout, and each executable must have the bin target (`cargo metadata`) that the build command
-  names with its package. The core gate does not run the self-tests, so a change of those lines alone
-  shows when `test-gate.ps1` runs.
+- **Kept in step with the code** by the gate's `layers` stage, in core and full mode (policy entry
+  `appFolder`): the layout is read from the lines of product source that form each name (the anchors
+  in `Get-AppLayout` of `gate.ps1`: `engine_path` and `PRODUCT_PACKS` in `hbs_files` `src/places.rs`,
+  `Install::beside` in `hbs_cli` `src/install.rs`, `conversation_places` in `hbstudio`
+  `src/inputs.rs`, the product pack table in `hbs_files` `src/product.rs`, the product place of the
+  tests in `hbs_files` `src/fixtures/mod.rs`, the places that use them in `hbs_workspace` and
+  `hbs_driver_std`). An anchor that no longer matches once fails, so a change of that code fails the
+  gate until the scripts and the check follow it. Each script's lists (`$executables` and `$folders`
+  of the `.ps1`, `_hbs_bins`, `_hbs_packages` and `_hbs_folders` of the `.cmd`) must hold exactly the
+  layout's names, each executable with the package whose bin target (`cargo metadata`) builds it,
+  each folder copied from the tree's folder of the same name; every executable name that product
+  source (`crates\*\src\`) forms with `with_file_name` must be in the layout; each product pack's
+  `pack.toml` must be in the tree. The line `[gate] App folder: ...` names the layout. The
+  self-tests (`app-folder-*`, `build-app-*`, section "Self-tests") check this check on copies of
+  those files, and run both scripts with stand-ins against the same layout, which they take from
+  `gate.ps1` (they define its functions from their text there, so the rule is written once).
 
 ## Worktrees and hook
 
@@ -787,7 +864,8 @@ exact `protected` entries; only one such package runs at a time, and the lead ac
 3. If the crate may spawn processes (only `@spawn`), add `crates\<name>\clippy.toml` = the root
    `clippy.toml` without the spawn-ban block. If the crate is pure, add `crates\<name>\clippy.toml` =
    a copy of `tools\policy\clippy-pure.toml`.
-4. If its integration tests need executables from other packages, add them to `testBins.map`.
+4. If its integration tests need executables (bins or examples) from other packages, add them to
+   `testBins.map`.
 5. Keep one integration test target per crate (`tests\<name>.rs` with modules), or list the crate under
    `integrationTests.exempt` with a reason.
 6. Run the full gate.
@@ -970,6 +1048,21 @@ exactly the names the code finds, each executable the bytes of its `target\relea
 removed and the folder outside kept; cmd.exe keeps the caller's folder; both shells lay out the same
 files; a failing build, a missing executable and a refused shell check leave `target\app\` as it was
 with their last lines and exit 1, the refusal without a cargo start; an argument refused with exit 2),
+the app folder check of the gate (the repository passes; on copies of the files it reads, a renamed
+executable in the code, a changed source line, a new executable name formed with `with_file_name`,
+a `.ps1` lacking an executable, a `.cmd` naming another package and one lacking a folder, and a
+product pack not in the tree fail with their sentences; through the gate, a fixture policy with
+`appFolder` fails `layers` in core mode when the files are not there, and an entry that does not
+name both scripts fails), the Markdown links (heading anchors against a table: punctuation,
+symbols, code spans, links, emphasis, a number that is no decimal digit, Hangul; repeated, closed,
+setext and fenced headings; the forms read and not read, with their lines; a tree whose links of
+every kind pass, with the counts; a tree with each kind of broken link failing by file and line;
+core mode checking the changed file and the links to changed paths only, full mode every link;
+through the gate a broken anchor failing `links` in core mode, two broken links in full mode, and
+the fixed tree passing), the `invoke-path` rule (a crate's `src` fails, its `tests\` folder and an
+excepted crate do not; an unknown `testsFolder` value fails), two integration test targets in one
+crate failing `layers`, the core build of the bins and examples of the `testBins.map` packages (a
+test that needs another package's example passes when only its own crate is selected),
 and the format stage on `.cmd` files (lone LF, lone CR, LF in one line, a Hangul byte,
 `.CMD`, a `.cmd` under `tools/policy/`, a `.ps1` with CRLF; well-formed files pass).
 
@@ -1047,8 +1140,9 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
 18. The stage-stub marker is searched in `.rs` files only, so documentation may name it.
 19. No folder is excepted from any stage (ACC-7.1): a file under any folder meets the same rules
     as a file anywhere else in `paths`, `format`, `layers`, `scans` and the compiled-sources check.
-20. One integration test target per crate is enforced; `hbs_rpc` (three targets today) is exempt until a
-    package merges its targets.
+20. One integration test target per crate is enforced. `hbs_rpc` was exempt with three targets until
+    FU-TOOL gathered them into `tests\hbs_rpc.rs` (the same tests, named by their module paths);
+    no crate is exempt now.
 21. Incremental compilation is off for all builds in the workspace (root profile and both scripts), not
     only for gate builds.
 22. Clippy runs twice so that the unwrap family can be forbidden outside tests and allowed inside
@@ -1126,3 +1220,29 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
     compiles only under test. A `#[cfg(test)]` function, a file under `src/` that only a test
     target reaches and an inner `#![cfg(test)]` are product code for this scan (none names the
     pack today); a non-Rust file under `src/` has no test code.
+37. Markdown links (FU-TOOL): what counts as a link and as a heading anchor is what GitHub renders
+    (CommonMark, github-slugger), not what a reader may have meant, so a bracketed word followed by
+    a parenthesis that forms a destination (``[x](`y`)``, `[x](y (z))`) is a link that must resolve.
+    Letter case counts (GitHub compares it; Windows does not). The files are the tree's tracked and
+    untracked, not ignored files, as in the scans. Core mode checks what a change can break (every
+    link of a changed document, the links of other documents to a changed path), not every link of
+    a document that links to a changed path; the full gate checks every link. The stage runs after
+    `format` and before `layers`: it needs no cargo.
+38. The `invoke-path` rule (FU-TOOL) forbids the three items the documents name for the invoke path
+    (hbs_cli.md 9: the body, the method, the opening of a checked call); the connection and launch
+    names of that list are used by other crates for their own protocols and stay with hbs_cli's own
+    test. The receiving side of the device protocol (`hbs_adapter`, the drivers, `hbs_simhost`) is
+    excepted: it decodes `device.invoke` and builds no call to a device. Each crate's `tests\` folder
+    is left out (`testsFolder` `skip`): `hbs_cli`'s tests decode the calls they observe and one
+    sends a raw call to the adapter rig, and the documents do not say whether such test code is the
+    invoke path. This is less strict than every other API rule, which reads the tests too. A
+    `#[cfg(test)]` module under `src/` is read. To read the tests too is one edit (`testsFolder`
+    `scan`) once those tests change or the lead decides them.
+39. The app folder check (FU-TOOL) runs in `layers` in every mode whenever the policy has `appFolder`,
+    not only when a file it reads changes: it reads nine files and sweeps the `.rs` files under
+    `crates/*/src/`, and a rule for when to run it would have to know every route to a change (a bin
+    renamed in a manifest, a new `with_file_name` anywhere). Its source lines are named in
+    `gate.ps1`, not in the policy, as they were in `test-gate.ps1`.
+40. Core mode builds the bins and the examples of the `testBins.map` packages (FU-TOOL): building a
+    package's examples also builds its dev-dependencies, which the bins alone do not need. Full mode
+    is unchanged: `cargo test --workspace` builds every example before any test runs.

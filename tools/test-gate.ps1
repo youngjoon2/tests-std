@@ -1,4 +1,4 @@
-# Self-tests for tools\gate.ps1, tools\lib\RustScan.cs, tools\lib\tokens.ps1, tools\lib\TokenNative.cs
+# Self-tests for tools\gate.ps1, tools\lib\RustScan.cs, tools\lib\links.ps1, tools\lib\tokens.ps1, tools\lib\TokenNative.cs
 # (the job object and the helper of tools\cargo.cmd), tools\cargo.ps1, tools\cargo.cmd, ops\env.cmd,
 # ops\setup.cmd, ops\build-app.ps1, ops\build-app.cmd, ops\hooks\pre-commit and ops\worktree.ps1. Run
 # .\ops\env.ps1 first, then:
@@ -28,7 +28,23 @@ $script:Utf8 = New-Object Text.UTF8Encoding($false)
 $script:Passed = New-Object 'Collections.Generic.List[string]'
 $script:Failed = New-Object 'Collections.Generic.List[string]'
 . (Join-Path $PSScriptRoot 'lib\tokens.ps1')
+. (Join-Path $PSScriptRoot 'lib\links.ps1')
 Add-Type -Path (Join-Path $PSScriptRoot 'lib\RustScan.cs')
+
+# The gate's app folder check (tools\gate.ps1, section "app folder"), defined here from its one
+# text in gate.ps1: the cases below check it on fixtures, and the runs of ops\build-app.ps1 and
+# ops\build-app.cmd compare what they lay out with the layout it reads from the code. So the rule
+# is written in one place. These functions take every input as an argument.
+$script:GateFunctions = @('Find-SourceName', 'Get-AppLayout', 'Read-AppScripts', 'Test-AppFolder')
+$gateTokens = $null
+$gateErrors = $null
+$gateAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'gate.ps1'), [ref]$gateTokens, [ref]$gateErrors)
+if (@($gateErrors).Count -gt 0) { throw "tools\gate.ps1 does not parse: $(@($gateErrors)[0].Message)" }
+foreach ($gateFunction in $script:GateFunctions) {
+    $definitions = @($gateAst.FindAll({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $gateFunction }, $true))
+    if ($definitions.Count -ne 1) { throw "tools\gate.ps1 defines $gateFunction $($definitions.Count) time(s); the self-tests use its one definition" }
+    . ([scriptblock]::Create($definitions[0].Extent.Text))
+}
 
 # ---- helpers --------------------------------------------------------------------------------
 
@@ -114,7 +130,7 @@ function Invoke-FixtureCargo([string]$Dir, [string[]]$Arguments) {
 # configuration below. Test-ListCases runs a second time from a source whose lists differ from
 # the repository's, and must pass the same.
 $script:CopiedFiles = @('tools\gate.ps1', 'tools\cargo.ps1', 'tools\lib\RustScan.cs', 'tools\lib\tokens.ps1', 'tools\lib\TokenNative.cs',
-    'deny.toml', 'rustfmt.toml', '.gitattributes')
+    'tools\lib\links.ps1', 'deny.toml', 'rustfmt.toml', '.gitattributes')
 
 # Layer policy for the fixture crates (format: tools\README.md, "Layer policy"). The API rules
 # carry the entries the scanner cases and the gate cases use.
@@ -197,6 +213,12 @@ $script:FixtureLayersJson = @'
       ],
       "macros": [],
       "idents": []
+    },
+    {
+      "name": "invoke-path", "appliesTo": ["*"], "except": ["hbs_link", "hbs_wire"], "moduleImports": "resolve", "ffi": "allow", "testsFolder": "skip",
+      "paths": ["hbs_wire::device::Invoke"],
+      "macros": [],
+      "idents": ["into_parts"]
     }
   ],
   "testBins": { "map": {} }
@@ -855,6 +877,150 @@ macro_rules! m { () => { #[cfg(test)] mod generated { /* MARK_MACRO */ } }; }
 }
 
 # ---- unit tests: build tokens ---------------------------------------------------------------
+
+# ---- unit tests: Markdown links (tools\lib\links.ps1) ----------------------------------------
+
+function Get-FolderFiles([string]$Dir) {
+    # Every file below $Dir as a repository-style relative path with '/', in ordinal order.
+    $files = @([IO.Directory]::GetFiles($Dir, '*', [IO.SearchOption]::AllDirectories) | ForEach-Object { $_.Substring($Dir.Length + 1).Replace('\', '/') })
+    [Array]::Sort([string[]]$files, [StringComparer]::Ordinal)
+    return [string[]]$files
+}
+
+function Test-SameErrors([string]$Name, $Result, [string[]]$Expected) {
+    # The errors are exactly $Expected (each a regular expression for one error), in any order.
+    $left = New-Object 'Collections.Generic.List[string]'
+    foreach ($found in @($Result.Errors)) { $left.Add($found) }
+    $missing = @()
+    foreach ($pattern in $Expected) {
+        $hit = -1
+        for ($k = 0; $k -lt $left.Count; $k++) { if ($left[$k] -match $pattern) { $hit = $k; break } }
+        if ($hit -ge 0) { $left.RemoveAt($hit) } else { $missing += $pattern }
+    }
+    Record $Name ($missing.Count -eq 0 -and $left.Count -eq 0) "missing: $($missing -join ' | '); unexpected: $($left -join ' | ')"
+}
+
+function Test-MarkdownCases {
+    $names = $script:FixtureNames
+    Initialize-MarkdownLinks
+    $arrow = [string][char]0x2192
+    $dot = [string][char]0x00B7
+    $square = [string][char]0x00B2
+    # Heading text and anchor (github-slugger): lower case, punctuation and symbols out, spaces
+    # to '-', '_' and letters of any script kept, code spans keep their text, links their text.
+    $slugs = @(
+        ,@('9. Link module (I12, HB-11)', '9-link-module-i12-hb-11')
+        ,@("``device.invoke`` $arrow ``CallReply``", 'deviceinvoke--callreply')
+        ,@('hbs_link', 'hbs_link')
+        ,@('packs/std', 'packsstd')
+        ,@('_Emphasis_ and **bold** and __strong__', 'emphasis-and-bold-and-strong')
+        ,@('A [link](x.md "t") here and ![image](y.png)', 'a-link-here-and')
+        ,@("a $dot b x$square", 'a--b-x')
+        ,@($names.Phrase, $names.Phrase.Replace(' ', '-'))
+        ,@('Tools: gate.ps1 & README.md', 'tools-gateps1--readmemd')
+        ,@('<code>tag</code> text', 'tag-text')
+    )
+    $bad = @()
+    foreach ($case in $slugs) {
+        $got = [HbsGate.Markdown]::Slug([HbsGate.Markdown]::HeadingText($case[0]))
+        if (-not [string]::Equals($got, $case[1], [StringComparison]::Ordinal)) { $bad += "'$($case[0])' -> '$got', not '$($case[1])'" }
+    }
+    Record 'links-heading-anchors' ($bad.Count -eq 0) ($bad -join ' | ')
+    # Repeats get -1, -2; a closing sequence of '#' goes; a setext heading counts; headings in a
+    # fence do not.
+    $fence = '```'
+    $doc = [HbsGate.Markdown]::Parse((@('# Same', '## Same ##', '### Same', 'Under line', '----------', ($fence + 'text'), '# Not a heading', $fence, '') -join "`n"))
+    Record 'links-heading-repeats-and-forms' ((@($doc.Anchors) -join ',') -ceq 'same,same-1,same-2,under-line') "anchors: $(@($doc.Anchors) -join ',')"
+
+    # Where links are read: inline links and images (a link may wrap a line inside its paragraph),
+    # reference definitions, href and src of HTML tags; not in code spans, fences, HTML comments
+    # or autolinks, and not a bracket that no destination follows.
+    $text = @(
+        '# Doc', '',
+        'One [a](a.md) and ![b](b.png) and [c](<c d.md> "title") and [d](d.md (paren title)).',
+        'A [wrapped', 'text](e.md) and [![badge](f.svg)](g.md) and [shortcut] and [ref][r].',
+        '<img src="h.svg"> <a href=''i.md''>x</a> <https://example.invalid/j> <!-- [k](k.md) -->',
+        '`[l](l.md)` and \[m](m.md) and [n](`n`) and [o](o p) and [q]()', '',
+        '[r]: r.md#anchor', '',
+        '```', '[s](s.md)', '```', '',
+        '~~~~', '[t](t.md)', '~~~~', '',
+        '| [u](u.md) | `[v](v.md)` |'
+    ) -join "`n"
+    $doc = [HbsGate.Markdown]::Parse($text)
+    $got = @($doc.Links | ForEach-Object { "$($_.Line):$($_.Kind):$($_.Destination)" }) -join ' '
+    # Definitions are read with the block structure, before the inline links.
+    $want = '9:definition:r.md#anchor 3:link:a.md 3:image:b.png 3:link:c d.md 3:link:d.md 5:link:e.md 5:image:f.svg 5:link:g.md 6:html:h.svg 6:html:i.md 7:link:`n` 7:link: 19:link:u.md'
+    Record 'links-read-forms' ([string]::Equals($got, $want, [StringComparison]::Ordinal)) "got: $got; want: $want"
+
+    # A tree whose links are all right: files, folders, anchors (other file, this file, a repeat,
+    # Hangul, code, emphasis, setext), an image, an HTML src, a reference definition, a
+    # percent-encoded space, external links (not followed), and links in code that are not read.
+    $dir = Join-Path $script:Root 'links\good'
+    Write-Text (Join-Path $dir 'assets\logo.svg') "<svg/>`n"
+    Write-Text (Join-Path $dir 'crates\a.rs') "fn main() {}`n"
+    Write-Text (Join-Path $dir 'docs\with space.md') "# Spaced`n"
+    Write-Text (Join-Path $dir 'docs\other.md') "# First section`n`n## Second`n"
+    Write-Text (Join-Path $dir 'docs\guide.md') (@(
+        '# Guide', '', "## $($names.Phrase)", '', "### ``device.invoke`` $arrow ``CallReply``", '', '## Repeated', '## Repeated', '',
+        '## _Emphasis_ and hbs_link', '', 'Setext heading', '--------------', '',
+        'Links: [file](other.md), [anchor](other.md#first-section), [self](#repeated-1), [folder](../crates/),',
+        "[image](../assets/logo.svg), [phrase](#$($names.Phrase.Replace(' ', '-'))), [code](#deviceinvoke--callreply),",
+        '[emph](#emphasis-and-hbs_link), [setext](#setext-heading), [root](/docs/other.md#second), [space](with%20space.md),',
+        '[external](https://example.invalid/x), <https://example.invalid/auto>, [mail](mailto:x@example.invalid), [far](//example.invalid/y),',
+        '[wrapped', 'text](other.md), [![badge](../assets/logo.svg)](other.md#first-section), [titled](other.md "Title"),',
+        '<img src="../assets/logo.svg"> [line](../crates/a.rs#L1) [ref][r]', '',
+        '[r]: other.md#second', '',
+        '`[in code](missing.md)` <!-- [in comment](missing.md) -->', '',
+        '```text', '[in fence](missing.md)', '```'
+    ) -join "`n")
+    $result = Test-MarkdownLinks -Root $dir -Files (Get-FolderFiles $dir) -All
+    Test-SameErrors 'links-good-tree-passes' $result @()
+    Record 'links-good-tree-counts' ($result.Documents -eq 3 -and $result.Checked -eq 3 -and $result.Links -eq 18 -and $result.Anchors -eq 10 -and $result.External -eq 3) (
+        "documents $($result.Documents), checked $($result.Checked), links $($result.Links), anchors $($result.Anchors), external $($result.External)")
+
+    # Broken links, each named with its file, line and the link as written.
+    $dir = Join-Path $script:Root 'links\bad'
+    Write-Text (Join-Path $dir 'crates\a.rs') "fn main() {}`n"
+    Write-Text (Join-Path $dir 'docs\other.md') "# First section`n"
+    Write-Text (Join-Path $dir 'docs\bad.md') (@(
+        '# Bad', '', '[missing](nope.md)', '[case](Other.md)', '[anchor](other.md#no-such)', '[anchor case](other.md#First-Section)',
+        '[leaves](../../outside.md)', '[code destination](`label`)', '[title form](OD-12 (a))', '[folder anchor](../crates/#x)',
+        '[rust anchor](../crates/a.rs#main)', '[line out](../crates/a.rs#L9)', '[not a folder](other.md/)', '[self](#nothing)'
+    ) -join "`n")
+    $result = Test-MarkdownLinks -Root $dir -Files (Get-FolderFiles $dir) -All
+    Test-SameErrors 'links-bad-tree-fails-by-line' $result @(
+        "^docs/bad\.md:3: 'nope\.md': no file or folder docs/nope\.md in the tree",
+        "^docs/bad\.md:4: 'Other\.md': names docs/Other\.md, which the tree has as docs/other\.md \(GitHub compares letter case\)",
+        "^docs/bad\.md:5: 'other\.md#no-such': no heading #no-such in docs/other\.md$",
+        "^docs/bad\.md:6: 'other\.md#First-Section': no heading #First-Section in docs/other\.md \(#first-section differs only in letter case\)",
+        "^docs/bad\.md:7: '\.\./\.\./outside\.md': leaves the repository",
+        "^docs/bad\.md:8: '``label``': no file or folder docs/``label`` in the tree",
+        "^docs/bad\.md:9: 'OD-12': no file or folder docs/OD-12 in the tree",
+        "^docs/bad\.md:10: '\.\./crates/#x': an anchor into a folder cannot be checked",
+        "^docs/bad\.md:11: '\.\./crates/a\.rs#main': an anchor into a file that is not Markdown",
+        "^docs/bad\.md:12: '\.\./crates/a\.rs#L9': crates/a\.rs has 1 line\(s\)",
+        "^docs/bad\.md:13: 'other\.md/': no folder docs/other\.md in the tree",
+        "^docs/bad\.md:14: '#nothing': no heading #nothing in this file")
+
+    # Core selection: every link of a changed Markdown file, and in the others only the links to a
+    # changed path (a changed file, a deleted one, a folder that holds one); a broken link that no
+    # change reaches is left to the full gate.
+    $dir = Join-Path $script:Root 'links\core'
+    Write-Text (Join-Path $dir 'docs\c.md') "# New heading`n`n[missing](missing.md)`n"
+    Write-Text (Join-Path $dir 'docs\b.md') "# B`n`n[old anchor](c.md#old-heading)`n[gone](gone.md)`n[unrelated](nope.md)`n[fine](c.md#new-heading)`n"
+    Write-Text (Join-Path $dir 'docs\d.md') "# D`n`n[the folder](../docs/)`n[unrelated](nope.md)`n"
+    Write-Text (Join-Path $dir 'docs\e.md') "# E`n`n[unrelated](nope.md)`n"
+    $files = Get-FolderFiles $dir
+    $result = Test-MarkdownLinks -Root $dir -Files $files -Changed @('docs/c.md', 'docs/gone.md')
+    Test-SameErrors 'links-core-checks-what-the-change-reaches' $result @(
+        "^docs/c\.md:3: 'missing\.md': no file or folder docs/missing\.md",
+        "^docs/b\.md:3: 'c\.md#old-heading': no heading #old-heading in docs/c\.md",
+        "^docs/b\.md:4: 'gone\.md': no file or folder docs/gone\.md")
+    Record 'links-core-counts' ($result.Checked -eq 3 -and $result.Changed -eq 1 -and $result.Linking -eq 2 -and $result.Links -eq 5) (
+        "checked $($result.Checked), changed $($result.Changed), linking $($result.Linking), links $($result.Links)")
+    $result = Test-MarkdownLinks -Root $dir -Files $files -All
+    Record 'links-full-checks-every-link' (@($result.Errors).Count -eq 6 -and $result.Checked -eq 4) "errors: $($result.Errors -join ' | ')"
+}
 
 function Test-Tokens {
     $dir = Join-Path $script:Root 'tokens'
@@ -1954,118 +2120,102 @@ function Test-TokenDirNonAscii($Fixture) {
 }
 
 # ---- app folder (ops\build-app.ps1, ops\build-app.cmd) --------------------------------------
-# The app folder both scripts lay out is compared with what the code finds there. Each name is read
-# from the line of product source that forms it (Get-CodeLayout), each executable comes with the bin
-# target that builds it (cargo metadata of this repository), and every executable name that
-# product source forms with with_file_name must be in the layout. So a name changed on either side,
-# or a new one in the code, fails here. The scripts run in the cmd.exe fixture with stand-in cargo,
-# rustup and rustc in the fixture profile; target\release\ holds a stand-in file for every bin
-# target, so nothing is compiled and nothing laid out is started.
+# The gate checks that the layout both scripts declare is the one the code forms (Test-AppFolder,
+# defined above from tools\gate.ps1); the cases here check that check on fixtures, then run the
+# scripts. What they lay out is compared with the layout the gate reads from the code, each
+# executable with the bin target that builds it (cargo metadata of this repository). The scripts
+# run in the cmd.exe fixture with stand-in cargo, rustup and rustc in the fixture profile;
+# target\release\ holds a stand-in file for every bin target, so nothing is compiled and nothing
+# laid out is started.
 
-function Find-SourceName([string]$Relative, [string]$Pattern, [string]$What, $Problems) {
-    # The group 'name' of the one match of $Pattern in the repository file $Relative ('' when the
-    # pattern has no such group); $null, with a problem, when it matches no time or more than once.
-    $path = Join-Path $script:Repo $Relative
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-        $Problems.Add("$Relative is not there, so $What is not read from it")
-        return $null
-    }
-    $found = [regex]::Matches([IO.File]::ReadAllText($path), $Pattern)
-    if ($found.Count -ne 1) {
-        $Problems.Add("$Relative forms $What $($found.Count) time(s) in the form this check reads, not once: change the layout of ops\build-app.ps1 and ops\build-app.cmd and this check with it")
-        return $null
-    }
-    if ($found[0].Groups['name'].Success) { return $found[0].Groups['name'].Value }
-    return ''
-}
-
-function Get-CodeLayout {
-    # What the code finds in the app folder: Entries (Name; Kind file or folder; From, the
-    # repository folder a folder is a copy of), Bins (bin target -> package, for every bin target of
-    # the workspace), Packs (the product pack place's name), PackIds (the product packs
-    # hbs-driver-std.exe reads below it), Swept (the executable names product source forms with
-    # with_file_name) and Problems.
-    $problems = New-Object 'Collections.Generic.List[string]'
-    $entries = New-Object 'Collections.Generic.List[object]'
-    $places = 'crates/hbs_files/src/places.rs'
-    $install = 'crates/hbs_cli/src/install.rs'
-    $inputs = 'crates/hbstudio/src/inputs.rs'
-
+function Get-RepositoryPackages {
+    # The workspace packages of this repository (cargo metadata --no-deps) and its tracked and
+    # untracked, not ignored files, the inputs of the gate's app folder check.
     Push-Location -LiteralPath $script:Repo
     try {
         $json = @(Invoke-HbsCargo -Arguments @('metadata', '--no-deps', '--format-version', '1', '--locked') -LockDir (Get-HbsTokenDir $script:Repo) -Worktree $script:Repo -Capture) -join "`n"
     } finally { Pop-Location }
-    $metadata = $json | ConvertFrom-Json
-    $bins = New-Object 'Collections.Generic.Dictionary[string,string]' -ArgumentList ([StringComparer]::Ordinal)
-    $appBins = @()
-    foreach ($package in @($metadata.packages)) {
-        foreach ($target in @($package.targets)) {
-            if (-not (@($target.kind) -ccontains 'bin')) { continue }
-            if ($bins.ContainsKey($target.name)) { $problems.Add("two packages build $($target.name).exe") } else { $bins[$target.name] = $package.name }
-            if ($package.name -ceq 'hbstudio') { $appBins += $target.name }
-        }
-    }
-    # The app: the one bin target of package hbstudio, whose path app_places and engine_path take.
-    if ($appBins.Count -eq 1) {
-        $entries.Add([pscustomobject]@{ Name = $appBins[0] + '.exe'; Kind = 'file'; From = '' })
-    } else {
-        $problems.Add("package hbstudio has $($appBins.Count) bin targets, not the one app")
-    }
-    $source = Find-SourceName 'crates/hbs_files/src/fixtures/mod.rs' 'pub fn product_place\(\) -> PathBuf \{\s*repository\(\)\.join\("(?<name>[^"]+)"\)\s*\}' 'the repository folder that is the product pack place (hbs_files::fixtures::product_place)' $problems
-    $named = @(
-        ,@($places, 'pub fn engine_path\(executable: &Path\) -> PathBuf \{\s*executable\.with_file_name\("(?<name>[^"]+)"\)\s*\}', 'file', '', 'the engine beside the app (hbs_files::engine_path)')
-        ,@($install, 'const SIM_HOST: &str = "(?<name>[^"]+)";', 'file', '', 'the simulator host beside hbs.exe (Install::sim_host)')
-        ,@($install, 'driver_std: executable\.with_file_name\("(?<name>[^"]+)"\)', 'file', '', 'the descriptor driver beside hbs.exe (Install::driver_std)')
-        ,@($inputs, 'knowledge_executable: engine\.path\(\)\.with_file_name\("(?<name>[^"]+)"\)', 'file', '', 'the knowledge server beside hbs.exe (AppInputs::conversation_places)')
-        ,@($inputs, 'operate_executable: engine\.path\(\)\.with_file_name\("(?<name>[^"]+)"\)', 'file', '', 'the operation server beside hbs.exe (AppInputs::conversation_places)')
-        ,@($places, 'pub const PRODUCT_PACKS: &str = "(?<name>[^"]+)";', 'folder', $source, 'the product pack place (hbs_files::PRODUCT_PACKS)')
-        ,@($install, 'templates: executable\.with_file_name\("(?<name>[^"]+)"\)', 'folder', 'templates', 'the templates beside hbs.exe (Install::templates)')
-    )
-    $packs = $null
-    foreach ($anchor in $named) {
-        $name = Find-SourceName $anchor[0] $anchor[1] $anchor[4] $problems
-        if ($null -eq $name) { continue }
-        $entries.Add([pscustomobject]@{ Name = $name; Kind = $anchor[2]; From = $anchor[3] })
-        if ($anchor[1].StartsWith('pub const PRODUCT_PACKS', [StringComparison]::Ordinal)) { $packs = $name }
-    }
-    # The places that use those names: hbs.exe, the app and hbs-driver-std.exe all look in the
-    # folder of their own executable.
-    $formed = @(
-        ,@($places, 'product_packs: executable\.with_file_name\(PRODUCT_PACKS\)', 'the product pack place beside the app (hbs_files::app_places)')
-        ,@('crates/hbs_workspace/src/folders.rs', 'engine: Arc::from\(hbs_files::engine_path\(executable\)\)', 'the engine of the app (hbs_workspace::app_places)')
-        ,@($install, 'use hbs_files::PRODUCT_PACKS;', 'the product pack place of hbs.exe, named by hbs_files')
-        ,@($install, 'packs: executable\.with_file_name\(PRODUCT_PACKS\)', 'the product pack place beside hbs.exe (Install::packs)')
-        ,@($install, 'sim_host: executable\.with_file_name\(SIM_HOST\)', 'the simulator host beside hbs.exe (Install::sim_host)')
-        ,@('crates/hbs_driver_std/src/load.rs', 'install\s*\.join\(hbs_files::PRODUCT_PACKS\)\s*\.join\(expected\.id\)', 'the product packs hbs-driver-std.exe reads beside itself')
-    )
-    foreach ($anchor in $formed) { [void](Find-SourceName $anchor[0] $anchor[1] $anchor[2] $problems) }
-    $table = Find-SourceName 'crates/hbs_files/src/product.rs' '(?s)pub const PRODUCT_PACK_TABLE: &\[ExpectedPack\] = &\[(?<name>.*?)\];' 'the product pack table (hbs_files::PRODUCT_PACK_TABLE)' $problems
-    $ids = @()
-    if ($null -ne $table) { $ids = @([regex]::Matches($table, 'id: "(?<id>[^"]+)"') | ForEach-Object { $_.Groups['id'].Value }) }
-    if ($ids.Count -eq 0) { $problems.Add('no product pack id read from hbs_files::PRODUCT_PACK_TABLE') }
+    $listed = Invoke-Native 'git' @('-C', $script:Repo, '-c', 'core.quotepath=false', 'ls-files', '--cached', '--others', '--exclude-standard') ''
+    if ($listed.Code -ne 0) { throw "git ls-files failed in the repository: $($listed.Text)" }
+    $files = @($listed.Text -split "`n" | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_.Length -gt 0 -and (Test-Path -LiteralPath (Join-Path $script:Repo $_) -PathType Leaf) })
+    return [pscustomobject]@{ Packages = @(($json | ConvertFrom-Json).packages); Files = $files }
+}
 
-    # Every executable name product source forms with with_file_name (a literal, or a constant of
-    # the same file) is one the layout holds.
-    $exes = @($entries | Where-Object { $_.Kind -eq 'file' } | ForEach-Object { $_.Name })
-    $swept = New-Object 'Collections.Generic.List[string]'
-    foreach ($file in [IO.Directory]::GetFiles((Join-Path $script:Repo 'crates'), '*.rs', [IO.SearchOption]::AllDirectories)) {
-        $relative = $file.Substring($script:Repo.Length + 1).Replace('\', '/')
-        if ($relative -notmatch '^crates/[^/]+/src/') { continue }
-        $text = [IO.File]::ReadAllText($file)
-        foreach ($call in [regex]::Matches($text, 'with_file_name\(\s*(?:"(?<literal>[^"]*)"|(?<constant>[A-Z][A-Z0-9_]*))\s*\)')) {
-            $name = $call.Groups['literal'].Value
-            if ($call.Groups['constant'].Success) {
-                $name = ''
-                $value = [regex]::Match($text, '\bconst ' + $call.Groups['constant'].Value + ': &str = "(?<value>[^"]*)";')
-                if ($value.Success) { $name = $value.Groups['value'].Value }
-            }
-            if (-not $name.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase)) { continue }
-            $swept.Add("${relative}: $name")
-            if ([Array]::IndexOf([string[]]$exes, $name) -lt 0) { $problems.Add("$relative forms $name beside an executable, and the layout does not hold it") }
-        }
+$script:AppFolderSources = @('crates/hbs_files/src/places.rs', 'crates/hbs_files/src/fixtures/mod.rs', 'crates/hbs_files/src/product.rs',
+    'crates/hbs_cli/src/install.rs', 'crates/hbstudio/src/inputs.rs', 'crates/hbs_workspace/src/folders.rs', 'crates/hbs_driver_std/src/load.rs',
+    'ops/build-app.ps1', 'ops/build-app.cmd')
+
+function New-AppFolderFixture([string]$Name) {
+    # A folder with copies of the files the gate's app folder check reads (the product source
+    # lines and the two scripts) and a product pack's manifest: Dir and Files.
+    $dir = Join-Path $script:Root "app-folder\$Name"
+    foreach ($relative in $script:AppFolderSources) {
+        $target = Join-Path $dir $relative
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+        [IO.File]::Copy((Join-Path $script:Repo $relative), $target)
     }
-    if ($swept.Count -eq 0) { $problems.Add('the sweep found no executable name formed with with_file_name') }
-    return [pscustomobject]@{ Entries = $entries.ToArray(); Bins = $bins; Packs = $packs; PackIds = $ids; Swept = $swept.ToArray(); Problems = $problems }
+    Write-Text (Join-Path $dir 'packs\std\pack.toml') "# stand-in`n"
+    return [pscustomobject]@{ Dir = $dir; Files = @($script:AppFolderSources) + @('packs/std/pack.toml') }
+}
+
+function Edit-FixtureText([string]$Path, [string]$From, [string]$To) {
+    # Replaces the one occurrence of $From in the file (bytes otherwise kept, CRLF too).
+    $text = [IO.File]::ReadAllText($Path)
+    $at = $text.IndexOf($From, [StringComparison]::Ordinal)
+    if ($at -lt 0 -or $text.IndexOf($From, $at + 1, [StringComparison]::Ordinal) -ge 0) { throw "$Path does not hold '$From' exactly once; the app folder case must follow the file" }
+    [IO.File]::WriteAllText($Path, $text.Substring(0, $at) + $To + $text.Substring($at + $From.Length), $script:Utf8)
+}
+
+function Assert-AppProblems([string]$Name, $Check, [string[]]$Patterns) {
+    $text = @($Check.Problems) -join "`n"
+    $ok = @($Check.Problems).Count -gt 0
+    foreach ($pattern in $Patterns) { if ($text -notmatch $pattern) { $ok = $false } }
+    Record $Name $ok "expected problems matching '$($Patterns -join "' and '")'; got: $($Check.Problems -join ' | ')"
+}
+
+function Test-AppFolderCases($Inputs) {
+    # The gate's app folder check (Test-AppFolder of tools\gate.ps1) on copies of the files it
+    # reads: it passes as they are, and fails when the code or a script names another layout.
+    $packages = $Inputs.Packages
+    $ps1 = 'ops/build-app.ps1'; $cmd = 'ops/build-app.cmd'
+    $fixture = New-AppFolderFixture 'pass'
+    $check = Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd
+    Record 'app-folder-copies-pass' ($check.Problems.Count -eq 0 -and $check.Layout.Swept.Count -gt 0) "problems: $($check.Problems -join ' | '); swept $($check.Layout.Swept.Count)"
+
+    $fixture = New-AppFolderFixture 'code-renames'
+    Edit-FixtureText (Join-Path $fixture.Dir 'crates\hbs_cli\src\install.rs') 'const SIM_HOST: &str = "hbs-sim.exe";' 'const SIM_HOST: &str = "hbs-simulator.exe";'
+    Assert-AppProblems 'app-folder-code-renames-an-executable' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd) @(
+        'no bin target of the workspace builds hbs-simulator\.exe', 'ops/build-app\.ps1 does not lay out hbs-simulator\.exe',
+        'ops/build-app\.cmd lays out hbs-sim\.exe, which the code does not find in the app folder')
+
+    $fixture = New-AppFolderFixture 'code-anchor'
+    Edit-FixtureText (Join-Path $fixture.Dir 'crates\hbs_files\src\places.rs') 'pub fn engine_path(executable: &Path)' 'pub fn engine_place(executable: &Path)'
+    Assert-AppProblems 'app-folder-code-changes-a-read-line' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd) @(
+        'crates/hbs_files/src/places\.rs forms the engine beside the app \(hbs_files::engine_path\) 0 time\(s\) in the form the gate reads')
+
+    $fixture = New-AppFolderFixture 'code-new-exe'
+    Write-Text (Join-Path $fixture.Dir 'crates\hbs_extra\src\lib.rs') "pub fn helper(exe: &std::path::Path) -> std::path::PathBuf {`n    exe.with_file_name(`"hbs-extra.exe`")`n}`n"
+    Assert-AppProblems 'app-folder-code-forms-another-executable' (Test-AppFolder $fixture.Dir $packages (@($fixture.Files) + 'crates/hbs_extra/src/lib.rs') $ps1 $cmd) @(
+        'crates/hbs_extra/src/lib\.rs forms hbs-extra\.exe beside an executable, and the layout does not hold it')
+
+    $fixture = New-AppFolderFixture 'ps1-lacks'
+    Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.ps1') "    [pscustomobject]@{ Package = 'hbs_driver_std'; Bin = 'hbs-driver-std' }`n" ''
+    Assert-AppProblems 'app-folder-ps1-lacks-an-executable' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd) @(
+        'ops/build-app\.ps1 does not lay out hbs-driver-std\.exe, which the code finds as the descriptor driver beside hbs\.exe')
+
+    $fixture = New-AppFolderFixture 'cmd-package'
+    Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.cmd') 'set "_hbs_packages=hbstudio hbs_cli hbs_simhost ' 'set "_hbs_packages=hbstudio hbs_cli hbs_cli '
+    Assert-AppProblems 'app-folder-cmd-names-another-package' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd) @(
+        'ops/build-app\.cmd builds bin hbs-sim with package hbs_cli; that bin target belongs to hbs_simhost')
+
+    $fixture = New-AppFolderFixture 'cmd-folder'
+    Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.cmd') 'set "_hbs_folders=packs templates"' 'set "_hbs_folders=packs"'
+    Assert-AppProblems 'app-folder-cmd-lacks-a-folder' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd) @(
+        'ops/build-app\.cmd does not copy templates\\, which the code finds as the templates beside hbs\.exe')
+
+    $fixture = New-AppFolderFixture 'no-pack'
+    Assert-AppProblems 'app-folder-product-pack-not-in-the-tree' (Test-AppFolder $fixture.Dir $packages @($fixture.Files | Where-Object { $_ -ne 'packs/std/pack.toml' }) $ps1 $cmd) @(
+        'the product pack std \(hbs_files::PRODUCT_PACK_TABLE\) has no packs/std/pack\.toml in the tree')
 }
 
 function Get-Listing([string]$Dir) {
@@ -2176,10 +2326,13 @@ function Invoke-BuildApp([string]$Shell, $Fixture, [string[]]$Arguments, [hashta
 }
 
 function Test-BuildApp($Fixture) {
-    $layout = Get-CodeLayout
+    $inputs = Get-RepositoryPackages
+    $check = Test-AppFolder $script:Repo $inputs.Packages $inputs.Files 'ops/build-app.ps1' 'ops/build-app.cmd'
+    $layout = $check.Layout
     $shown = @($layout.Entries | ForEach-Object { if ($_.Kind -eq 'folder') { $_.Name + '\' } else { $_.Name } })
-    Record 'build-app-layout-read-from-the-code' ($layout.Problems.Count -eq 0) ("layout $(Format-Items $shown), product packs $(Format-Items $layout.PackIds), executable names swept $($layout.Swept.Count); " + ($layout.Problems -join ' | '))
-    if ($layout.Problems.Count -gt 0) { return }
+    Record 'build-app-layout-read-from-the-code' ($check.Problems.Count -eq 0) ("layout $(Format-Items $shown), product packs $(Format-Items $layout.PackIds), executable names swept $($layout.Swept.Count); " + ($check.Problems -join ' | '))
+    if ($check.Problems.Count -gt 0) { return }
+    Test-AppFolderCases $inputs
 
     $bin = $Fixture.Bin
     $repo = $Fixture.Repo
@@ -2340,6 +2493,36 @@ function Test-ListCases {
         'hbs_wire: crates/hbs_wire/src/lib\.rs:\d+: \[device\] uses std::net::TcpStream::connect',
         'hbs_wire: crates/hbs_wire/src/lib\.rs:\d+: \[ffi\] extern block',
         'hbs_link: crates/hbs_link/src/lib\.rs:\d+: \[spawn\] uses std::process::Command::new')
+
+    # API: a rule with testsFolder skip (the fixture's invoke-path, as the repository's) reads a
+    # crate's src but not its tests folder, and not an excepted crate
+    $dir = New-Case 'invoke'
+    Add-Text (Join-Path $dir 'crates\hbs_rpc\src\lib.rs') "`npub fn open(call: hbs_wire::device::Invoke) {`n    call.into_parts()`n}`n"
+    Write-Text (Join-Path $dir 'crates\hbs_rpc\tests\rpc.rs') "use hbs_wire::device::Invoke;`n`npub fn decodes(call: Invoke) {`n    call.into_parts();`n}`n"
+    Add-Text (Join-Path $dir 'crates\hbs_wire\src\lib.rs') "`npub mod device {`n    pub struct Invoke;`n`n    impl Invoke {`n        pub fn into_parts(self) {}`n    }`n}`n"
+    Format-Case $dir
+    $scope = Write-Scope $dir @() -Permissive
+    $result = Invoke-FixtureGate 'api-invoke-path' $dir @('-Mode', 'core', '-Scope', $scope)
+    Assert-GateFail 'api-invoke-path' $result 'layers' @(
+        'hbs_rpc: crates/hbs_rpc/src/lib\.rs:\d+: \[invoke-path\] uses hbs_wire::device::Invoke \(forbidden: hbs_wire::device::Invoke\)',
+        'hbs_rpc: crates/hbs_rpc/src/lib\.rs:\d+: \[invoke-path\] forbidden identifier into_parts')
+    Record 'api-invoke-path-skips-the-tests-folder' ($result.Text -notmatch 'crates/hbs_rpc/tests/' -and $result.Text -notmatch 'hbs_wire: crates/hbs_wire/src/lib\.rs:\d+: \[invoke-path\]') (
+        'the tests folder of hbs_rpc or the excepted crate hbs_wire was reported')
+    $policyFile = Join-Path $dir 'tools\policy\layers.json'
+    Write-Text $policyFile ([IO.File]::ReadAllText($policyFile).Replace('"testsFolder": "skip"', '"testsFolder": "sometimes"'))
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'api-tests-folder-mode-unknown' (Invoke-FixtureGate 'api-tests-folder-mode-unknown' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
+        "policy: api rule invoke-path has testsFolder 'sometimes'; it is 'skip' or 'scan'")
+
+    # layers: one integration test target per crate (design 12 artifact policy); no crate is
+    # exempt in the fixture policy
+    $dir = New-Case 'integration-tests'
+    Write-Text (Join-Path $dir 'crates\hbs_wire\tests\first.rs') "#[test]`nfn one() {}`n"
+    Write-Text (Join-Path $dir 'crates\hbs_wire\tests\second.rs') "#[test]`nfn two() {}`n"
+    Format-Case $dir
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'layers-two-integration-test-targets' (Invoke-FixtureGate 'layers-two-integration-test-targets' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
+        'hbs_wire has 2 integration test targets \(first, second\); the artifact policy allows 1 per crate')
 
     # API: the six pure-crate bypass forms of the review, through the gate
     $dir = New-Case 'pure-bypass'
@@ -2801,6 +2984,44 @@ function Test-GateCases {
     Assert-GateFail 'paths-differ-only-in-case' (Invoke-FixtureGate 'paths-differ-only-in-case' $dir @('-Mode', 'core', '-Scope', $scope)) 'paths' @(
         '(?-i)outside scope: docs/Case\.md', '(?-i)outside scope: docs/case\.md', '2 changed path\(s\) not authorized')
 
+    # links: a broken relative link and a missing anchor fail core and full mode with the file,
+    # the line and the link; in core mode a broken link of a file that the change does not reach
+    # is left out. With them fixed the gate passes.
+    $dir = New-Case 'links'
+    Write-Text (Join-Path $dir 'docs\old.md') "# Old`n`n[nowhere](nowhere.md)`n"
+    [void](Invoke-FixtureGit $dir @('add', 'docs/old.md'))
+    [void](Invoke-FixtureGit $dir @('commit', '-q', '-m', 'a document with a broken link'))
+    $linksBase = (Invoke-FixtureGit $dir @('rev-parse', 'HEAD')).Trim()
+    Write-Text (Join-Path $dir 'docs\guide.md') "# Guide`n`nSee [the other](other.md), [its part](other.md#part-two) and [code](../crates/hbs_text/src/lib.rs).`n"
+    Write-Text (Join-Path $dir 'docs\other.md') "# Other`n`n## Part one`n"
+    $scope = Write-Scope $dir @("base $linksBase", 'path docs/**')
+    Assert-GateFail 'links-core-anchor' (Invoke-FixtureGate 'links-core-anchor' $dir @('-Mode', 'core', '-Scope', $scope)) 'links' @(
+        "links: docs/guide\.md:3: 'other\.md#part-two': no heading #part-two in docs/other\.md",
+        'Links: 2 of 3 Markdown file\(s\): every link of the 2 changed, and the links to a changed path in 0 other\(s\); 3 relative link\(s\) checked, 1 with an anchor',
+        'FAIL \[links\]: 1 broken link\(s\) in 1 Markdown file\(s\)')
+    Assert-GateFail 'links-full-every-file' (Invoke-FixtureGate 'links-full-every-file' $dir @('-Mode', 'full')) 'links' @(
+        "links: docs/guide\.md:3: 'other\.md#part-two': no heading #part-two",
+        "links: docs/old\.md:3: 'nowhere\.md': no file or folder docs/nowhere\.md in the tree",
+        'FAIL \[links\]: 2 broken link\(s\) in 2 Markdown file\(s\)')
+    Write-Text (Join-Path $dir 'docs\other.md') "# Other`n`n## Part one`n`n## Part two`n"
+    Assert-GatePass 'links-core-pass' (Invoke-FixtureGate 'links-core-pass' $dir @('-Mode', 'core', '-Scope', $scope)) @(
+        'Links: 2 of 3 Markdown file\(s\): every link of the 2 changed, and the links to a changed path in 0 other\(s\); 3 relative link\(s\) checked, 1 with an anchor; 0 external',
+        '\[gate\] Clippy: no crate selected', '\[gate\] PASS \(core: inputs, toolchain, paths, format, links, layers, scans, dependencies, clippy, tests\)')
+
+    # app folder: with an appFolder entry in the policy the layers stage checks the layout of the
+    # two scripts against the code, in core mode too; this fixture has neither
+    $dir = New-Case 'app-folder'
+    $policyFile = Join-Path $dir 'tools\policy\layers.json'
+    $policy = [IO.File]::ReadAllText($policyFile)
+    Write-Text $policyFile $policy.Replace('"testBins": {', '"appFolder": { "ps1": "ops/build-app.ps1", "cmd": "ops/build-app.cmd" },' + "`n  " + '"testBins": {')
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'app-folder-in-the-core-gate' (Invoke-FixtureGate 'app-folder-in-the-core-gate' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
+        'app folder: crates/hbs_files/src/places\.rs is not there, so the engine beside the app \(hbs_files::engine_path\) is not read from it',
+        'app folder: ops/build-app\.ps1 is not there', 'app folder: ops/build-app\.cmd is not there')
+    Write-Text $policyFile $policy.Replace('"testBins": {', '"appFolder": { "ps1": "ops/build-app.ps1" },' + "`n  " + '"testBins": {')
+    Assert-GateFail 'app-folder-entry-names-both-scripts' (Invoke-FixtureGate 'app-folder-entry-names-both-scripts' $dir @('-Mode', 'full')) 'layers' @(
+        'app folder: the policy entry appFolder must name the two scripts \(ps1, cmd\)')
+
     # layers: a crate depends on a path package beside the tree, which no scan reads (review case
     # external-path-dep; the layers case has one inside the tree, under vendor/)
     $dir = New-Case 'outside-package'
@@ -3054,7 +3275,39 @@ mod tests {
         'Compiled sources: \d+ file\(s\) from \d+ dep-info file\(s\); all among the files the scans cover, every \.rs file scanned with its crate;',
         'cargo test -j 2 -p hbs_schema -p hbs_wire -p hbs_text',
         "Proof pack $($names.Pack): \d+ text file\(s\) read in .*; 3 name\(s\) in test code allowed, 0 line\(s\) refused",
-        'Layers: 7 workspace crate\(s\) checked', '\[gate\] PASS \(core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests\)')
+        'Links: 0 of 0 Markdown file\(s\): every link of the 0 changed, and the links to a changed path in 0 other\(s\); 0 relative link\(s\) checked',
+        '\[gate\] App folder: not checked \(no appFolder entry in the policy\)',
+        'Layers: 7 workspace crate\(s\) checked', '\[gate\] PASS \(core: inputs, toolchain, paths, format, links, layers, scans, dependencies, clippy, tests\)')
+
+    # tests: before the tests core mode builds the bins and the examples of the packages that
+    # testBins lists for a selected crate. hbs_wire's test needs an example of hbs_link, which is
+    # not selected (the example is in the case's base), so only that build makes it.
+    $dir = New-Case 'test-executables'
+    Write-Text (Join-Path $dir 'crates\hbs_link\examples\probe_example.rs') "fn main() {`n    assert_eq!(hbs_link::field_len(), 11);`n}`n"
+    $policyFile = Join-Path $dir 'tools\policy\layers.json'
+    Write-Text $policyFile ([IO.File]::ReadAllText($policyFile).Replace('"testBins": { "map": {} }', '"testBins": { "map": { "hbs_wire": ["hbs_link"] } }'))
+    Format-Case $dir
+    [void](Invoke-FixtureGit $dir @('add', '-A'))
+    [void](Invoke-FixtureGit $dir @('commit', '-q', '-m', 'an example of hbs_link and a testBins entry'))
+    $examplesBase = (Invoke-FixtureGit $dir @('rev-parse', 'HEAD')).Trim()
+    Write-Text (Join-Path $dir 'crates\hbs_wire\tests\example.rs') @'
+//! The example of another package that core mode builds before the tests (testBins).
+#[test]
+fn the_example_of_hbs_link_is_built_before_the_tests() {
+    let test = std::env::current_exe().expect("test executable");
+    let folder = test
+        .parent()
+        .and_then(std::path::Path::parent)
+        .expect("build folder");
+    assert!(folder.join("examples").join("probe_example.exe").is_file());
+}
+'@
+    Format-Case $dir
+    $scope = Write-Scope $dir @("base $examplesBase", 'path crates/hbs_wire/**')
+    Assert-GatePass 'tests-build-examples-of-test-packages' (Invoke-FixtureGate 'tests-build-examples-of-test-packages' $dir @('-Mode', 'core', '-Scope', $scope)) @(
+        '(?m)^\[gate\] Selection: owners of changed files \[hbs_wire\]; crate entries \[\]; readers of changed files \[\]; unresolved readers \[\]\r?$',
+        '(?m)^> cargo build -j 2 -p hbs_link --bins --examples --all-features --locked\r?$', 'cargo test -j 2 -p hbs_wire --all-features --locked',
+        'test the_example_of_hbs_link_is_built_before_the_tests \.\.\. ok')
 
     # compile-time reads: the core selection adds the crates whose source reads a changed file
     # (include_str!/include_bytes! with a literal path). The case adds hbs_ui and hbs_shell and
@@ -3318,7 +3571,7 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
         '(?m)^> cargo build -j 2 --workspace --bins --locked --message-format=json\r?$',
         'Executables built with default features: probe \(hbs_link\); [1-9]\d* workspace crate\(s\) built, none with fixtures on; that build took [0-9.,]+ s',
         'cargo test -j 2 --workspace',
-        '\[gate\] PASS \(full: inputs, toolchain, format, layers, scans, dependencies, clippy, tests\)')
+        '\[gate\] PASS \(full: inputs, toolchain, format, links, layers, scans, dependencies, clippy, tests\)')
     # The same tree without the stage-stub marker and the subset marker outside the stage-end
     # crate passes at stage end: the marker in the stage-end crate stays.
     $lib = Join-Path $dir 'crates\hbs_text\src\lib.rs'
@@ -3327,7 +3580,7 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
     Write-Text $lib $libText.Replace($outside, '')
     Assert-GatePass 'full-stage-end-pass' (Invoke-FixtureGate 'full-stage-end-pass' $dir @('-Mode', 'full', '-StageEnd')) @(
         "marker $($names.Marker) found 0 time", "Subset marker $($names.Subset) found 1 time\(s\), 0 outside \[$($names.SubsetCrate)\]",
-        '\[gate\] PASS \(full, stage-end: inputs, toolchain, format, layers, scans, dependencies, clippy, tests\)')
+        '\[gate\] PASS \(full, stage-end: inputs, toolchain, format, links, layers, scans, dependencies, clippy, tests\)')
 
     # full mode: an executable that cargo skips in the default-feature build (its
     # required-features are off by default; none of them reaches fixtures, so layers passes)
@@ -3410,6 +3663,7 @@ try {
     $realToken = Enter-HbsBuildToken -LockDir (Get-HbsTokenDir $script:Repo) -Worktree $script:Repo -Command 'tools/test-gate.ps1 (fixture builds)'
 
     Test-Scanner
+    Test-MarkdownCases
     Test-Tokens
     Test-Hook
     Test-WorktreeScript

@@ -2,7 +2,9 @@ use super::*;
 
 #[test]
 fn launched_reserve_keeps_normal_events_after_lossy_and_stderr_floods() {
-    if supervised("reserve::launched_reserve_keeps_normal_events_after_lossy_and_stderr_floods") {
+    if supervised(
+        "transport::reserve::launched_reserve_keeps_normal_events_after_lossy_and_stderr_floods",
+    ) {
         return;
     }
     test(async {
@@ -99,7 +101,9 @@ fn launched_reserve_keeps_normal_events_after_lossy_and_stderr_floods() {
 
 #[test]
 fn served_reserve_keeps_normal_events_after_lossy_and_malformed_floods() {
-    if supervised("reserve::served_reserve_keeps_normal_events_after_lossy_and_malformed_floods") {
+    if supervised(
+        "transport::reserve::served_reserve_keeps_normal_events_after_lossy_and_malformed_floods",
+    ) {
         return;
     }
     use std::{io::Write, os::windows::process::CommandExt, process::Stdio};
