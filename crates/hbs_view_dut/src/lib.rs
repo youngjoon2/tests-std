@@ -444,7 +444,29 @@ impl Render for DutView {
         let lang = style.language;
         let writable = self.writable(cx);
         let doc = self.services.documents.read(cx).snapshot(self.id);
-        let mut bar = div().flex().flex_wrap();
+        let mut bar = div()
+            .flex()
+            .w_full()
+            .items_center()
+            .gap(gpui::px(style.metrics.space()))
+            .border_b_1()
+            .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+            .when_some(doc.as_ref(), |d, doc| {
+                d.child(
+                    div().flex_1().min_w_0().child(
+                        hbs_ui::TruncatedLabel::new(
+                            "dut-path",
+                            doc.path
+                                .file_name()
+                                .unwrap_or(doc.path.as_os_str())
+                                .to_string_lossy()
+                                .to_string(),
+                            self.look.clone(),
+                        )
+                        .with_tooltip(doc.path.display().to_string()),
+                    ),
+                )
+            });
         let reasons = hbs_workspace::document_words::form_reasons_in(
             lang.select(
                 hbs_workspace::Language::English,
@@ -473,7 +495,7 @@ impl Render for DutView {
             });
             bar = bar.child(
                 Button::new(name, label, &self.focus[i], self.look.clone())
-                    .unavailable(unavailable.clone())
+                    .disabled_reason(unavailable.clone())
                     .on_activate(move |_, cx| {
                         let unavailable = unavailable.clone();
                         let _ = entity.update(cx, |v, cx| {
@@ -535,6 +557,7 @@ impl Render for DutView {
             .child(
                 style
                     .section(lang.label("Profile fields", "프로필 항목"))
+                    .child(hbs_ui::TruncatedLabel::new("dut-origin",lang.label("Values are from the current profile unless an inherited source is shown.","상속 원본이 따로 표시된 값 외에는 현재 프로필의 값입니다."),self.look.clone()).secondary())
                     .flex_1()
                     .min_h_0()
                     .child(self.tree.clone()),

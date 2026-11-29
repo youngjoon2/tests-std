@@ -12,6 +12,12 @@ impl TreeSource for Comparison {
     fn row(&self, i: usize) -> Option<TreeRow> {
         self.0.get(i).cloned()
     }
+    fn row_style(&self, _: usize) -> hbs_ui::tree::TreeRowStyle {
+        hbs_ui::tree::TreeRowStyle {
+            detail: hbs_ui::tree::TreeDetailStyle::Count,
+            ..Default::default()
+        }
+    }
     fn parent(&self, _: usize) -> Option<usize> {
         None
     }
@@ -98,7 +104,10 @@ impl Comparison {
                     "저장된 값 없음 → 편집 중 {} ({source})",
                     field.value
                 ),
-                _ => format!("{} · {source}", field.value),
+                _ => match &field.inherited_from {
+                    Some(layer) => format!("{} · {layer}", field.value),
+                    None => field.value.to_string(),
+                },
             };
             push(field.path.clone(), detail);
         }

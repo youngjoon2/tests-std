@@ -120,6 +120,7 @@ pub struct PacksPanel {
     look: Entity<UiAppearance>,
     tab: isize,
     controls: Option<manager::Controls>,
+    install_open: bool,
     station: Option<Entity<Station>>,
     registries: Option<Entity<Registries>>,
     project: Option<PathBuf>,
@@ -239,6 +240,7 @@ impl PacksPanel {
             look,
             tab,
             controls: None,
+            install_open: false,
             station: None,
             registries: None,
             project: None,
@@ -397,13 +399,11 @@ impl PacksPanel {
                     p.places.iter().map(move |place| Item {
                         icon: Some(state_icon(p.state)),
                         label: format!(
-                            "{} {} · {} · {} · {} · {}",
+                            "{} {} · {} · {}",
                             p.id.as_str(),
                             p.version,
                             place_name(lang, *place),
-                            state(lang, p.state),
-                            p.license,
-                            p.digest.as_str()
+                            state(lang, p.state)
                         )
                         .into(),
                         pack: Some((i, *place)),
@@ -513,6 +513,17 @@ fn entry_lines(lang: hbs_ui::UiLanguage, p: &PackEntry, place: PackPlace) -> Vec
             Some(Icon::Warning),
         ));
     }
+    lines.push((
+        hbs_ui::ui_format!(
+            lang,
+            "Contents · {} types · {} drivers",
+            "내용 · 타입 {}개 · 드라이버 {}개",
+            p.types.len(),
+            p.drivers.len()
+        )
+        .into(),
+        None,
+    ));
     let driver_heading = lines.len();
     lines.push((lang.label("Drivers", "드라이버").into(), None));
     for d in &p.drivers {
@@ -537,6 +548,15 @@ fn entry_lines(lang: hbs_ui::UiLanguage, p: &PackEntry, place: PackPlace) -> Vec
             None,
         ));
     }
+    if p.drivers.is_empty() {
+        lines.push((
+            lang.label("No declared drivers", "선언된 드라이버 없음")
+                .into(),
+            None,
+        ));
+    }
+    let types_heading = lines.len();
+    lines.push((lang.label("Types", "타입").into(), None));
     for t in &p.types {
         lines.push((
             hbs_ui::ui_format!(lang, "Type · {t}", "타입 · {t}").into(),
@@ -557,7 +577,7 @@ fn entry_lines(lang: hbs_ui::UiLanguage, p: &PackEntry, place: PackPlace) -> Vec
         .map(|(i, (text, icon))| DetailLine {
             text,
             icon,
-            heading: i == 0 || i == driver_heading,
+            heading: i == 0 || i == driver_heading || i == types_heading,
         })
         .collect()
 }
@@ -587,6 +607,12 @@ impl Render for PacksPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.look.read(cx).snapshot();
         let lang = style.language;
+        if let Some(dialog) = self.install_dialog(cx) {
+            return div()
+                .size_full()
+                .bg(style.theme.color(hbs_ui::theme::Token::EditorBackground))
+                .child(dialog);
+        }
         div()
             .size_full()
             .min_h_0()
@@ -617,6 +643,7 @@ impl Render for PacksPanel {
                             .border_color(style.theme.color(hbs_ui::theme::Token::Border))
                             .flex()
                             .flex_col()
+                            .children(self.permissions(cx))
                             .child(div().min_h_0().flex_1().child(self.details.clone())),
                     ),
             )
