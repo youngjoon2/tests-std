@@ -107,15 +107,15 @@ pub fn create_results(
                 ("Export line CSV", "줄 단위 CSV로 내보내기"),
             ]
             .map(|(en, ko)| hbs_ui::menu::MenuEntry::new(ko).with_english(Some(en.into())));
-            let title = |language: hbs_ui::UiLanguage| language.label("Export", "내보내기");
+            let (title_en, title_ko) = ("Export", "내보내기");
             hbs_ui::menu::Menu::new(
-                title(hbs_ui::UiLanguage::Korean),
+                title_ko,
                 entries.into(),
                 appearance.clone(),
                 tab_index + 2 + RecordAction::ExportJunit.slot() as isize,
                 cx,
             )
-            .with_english(title(hbs_ui::UiLanguage::English))
+            .with_english(title_en)
         });
         let subs = vec![
             cx.subscribe(
