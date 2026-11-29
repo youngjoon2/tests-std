@@ -40,6 +40,12 @@ fn row_id(generation: Option<u64>, index: usize, row: &ExplorerRow) -> SharedStr
         Some(generation) => generation.to_string(),
         None => "-".to_owned(),
     };
+    if let ExplorerRowKind::Group { ordinal } = row.kind {
+        return format!("{generation}.{:?}.group.{ordinal}", row.entry).into();
+    }
+    if let ExplorerRowKind::Section { section, .. } = row.kind {
+        return format!("section.{section:?}").into();
+    }
     match (row.entry, row.test) {
         (Some(entry), Some(test)) => format!("{generation}.{entry}.{test}"),
         (Some(entry), None) => format!("{generation}.{entry}"),
@@ -114,7 +120,11 @@ impl TreeSource for ExplorerSource {
         let expanded = match row.kind {
             ExplorerRowKind::Folder { expanded } => Some(expanded),
             ExplorerRowKind::File { expanded } => expanded,
-            ExplorerRowKind::Link | ExplorerRowKind::Test | ExplorerRowKind::Issue => None,
+            ExplorerRowKind::Section { expanded, .. } => Some(expanded),
+            ExplorerRowKind::Group { .. }
+            | ExplorerRowKind::Link
+            | ExplorerRowKind::Test
+            | ExplorerRowKind::Issue => None,
         };
         Some(TreeRow {
             id: self.inner.ids.get(index)?.clone(),

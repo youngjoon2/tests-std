@@ -101,6 +101,7 @@ impl ExplorerHarness {
         let host = window.root(cx).unwrap();
         let mut cx = VisualTestContext::from_window(window.into(), cx);
         let view = cx.update(|_, cx| host.read(cx).view.clone());
+        view.update(&mut cx, |v, cx| v.show_folders(true, cx));
         // The test platform starts with no active window; focus events need an active one.
         cx.update(|window, _| window.activate_window());
         let mut harness = Self {

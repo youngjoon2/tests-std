@@ -530,3 +530,45 @@ fn a_name_that_is_not_unicode_is_read_with_the_replacement_character() {
         [file(0, 0, "a\u{FFFD}.txt", None, None)]
     );
 }
+
+#[gpui::test]
+fn scripts_commands_and_profiles_come_from_the_index(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("project-sections");
+    scratch.write(
+        &["mixed.hbt"],
+        b"group cycle\n  wait 1 ms\ntest Boot\n  wait 2 ms\n",
+    );
+    scratch.write(&["only.hbt"], b"group boot\n  wait 1 ms\n");
+    scratch.write(&["board.dut.toml"], b"");
+    scratch.write(&["desk.bench.toml"], b"");
+    scratch.write(&["notes.txt"], b"");
+    let mut view = ExplorerHarness::new(cx);
+    view.open_folder(scratch.root()).unwrap();
+    let snapshot = ready(&mut view);
+    let rows = hbs_view_explorer::script_rows(
+        hbs_ui::UiLanguage::English,
+        &snapshot,
+        &expanded(&["mixed.hbt"]),
+        &TagFilter::default(),
+        [true; 3],
+    );
+    assert_eq!(
+        rows.iter()
+            .map(|row| row.label.as_ref())
+            .collect::<Vec<&str>>(),
+        [
+            "Test scripts",
+            "mixed.hbt",
+            "Boot",
+            "Commands",
+            "cycle",
+            "boot",
+            "DUT profiles",
+            "board.dut.toml"
+        ]
+    );
+    assert_eq!(rows[4].note.as_deref(), Some("mixed.hbt"));
+    assert_eq!(rows[5].note.as_deref(), Some("only.hbt"));
+    assert_eq!(rows[2].depth, 2);
+    scratch.finish();
+}

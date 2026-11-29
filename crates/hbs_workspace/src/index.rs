@@ -23,6 +23,7 @@ const INDEX_CHUNK: usize = 256;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Indexed {
     pub(crate) value: FileIndex,
+    groups: Arc<[Arc<str>]>,
     pub(crate) lines: Arc<[Option<NonZeroU32>]>,
 }
 
@@ -31,6 +32,7 @@ impl Indexed {
     pub(crate) fn of(value: FileIndex) -> Indexed {
         Indexed {
             value,
+            groups: Arc::from([]),
             lines: Arc::from([]),
         }
     }
@@ -66,6 +68,10 @@ impl IndexTable {
         self.slot(entry).map(|slot| &slot.value)
     }
 
+    pub(crate) fn groups(&self, entry: usize) -> &[Arc<str>] {
+        self.slot(entry).map_or(&[], |slot| &slot.groups)
+    }
+
     /// The lines of the tests of entry `entry`, in the order of its `FileIndex::Tests` value;
     /// empty for any other value.
     pub(crate) fn lines(&self, entry: usize) -> Option<&[Option<NonZeroU32>]> {
@@ -93,10 +99,20 @@ impl IndexTable {
 pub(crate) fn index_file(path: &Path) -> Indexed {
     match disk::read_document(path) {
         Ok(document) => {
-            let (tests, lines) = tests_of(&document);
+            let script = hbs_script::parse(&document);
+            let (tests, lines) = tests_of(&document, &script.nodes);
+            let groups = script
+                .nodes
+                .iter()
+                .filter_map(|node| match &node.kind {
+                    NodeKind::Group(name) => Some(Arc::from(name.value.as_str())),
+                    _ => None,
+                })
+                .collect();
             Indexed {
                 value: FileIndex::Tests(tests.into()),
                 lines: lines.into(),
+                groups,
             }
         }
         Err(error) => Indexed::of(FileIndex::Unreadable(error)),
@@ -107,10 +123,11 @@ pub(crate) fn index_file(path: &Path) -> Indexed {
 /// level, in line order. A `test` line the parser could not type is not one. With each, the
 /// 1-based number of its `test` line in `document` (`None` only for a line the document does not
 /// number, which the parse of that document never gives).
-pub(crate) fn tests_of(document: &TextDocument) -> (Vec<TestEntry>, Vec<Option<NonZeroU32>>) {
-    let script = hbs_script::parse(document);
-    script
-        .nodes
+pub(crate) fn tests_of(
+    document: &TextDocument,
+    nodes: &[Node],
+) -> (Vec<TestEntry>, Vec<Option<NonZeroU32>>) {
+    nodes
         .iter()
         .filter_map(|node| match &node.kind {
             NodeKind::Test(title) => Some((

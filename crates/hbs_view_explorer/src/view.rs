@@ -109,6 +109,8 @@ struct Shown {
 
 /// The three values one build is made from (49.6 item 5).
 struct Inputs {
+    folders: bool,
+    sections: [bool; 3],
     lang: hbs_ui::UiLanguage,
     snapshot: Arc<ProjectSnapshot>,
     expanded: Arc<ExpandedSet>,
@@ -123,6 +125,9 @@ struct Built {
 
 /// The explorer panel (49.2): the tag filter field, the state line and the tree.
 pub struct ExplorerView {
+    folders: bool,
+    sections: [bool; 3],
+    mode_focus: [FocusHandle; 2],
     lang: hbs_ui::UiLanguage,
     services: ExplorerServices,
     appearance: Entity<UiAppearance>,
@@ -218,6 +223,12 @@ impl ExplorerView {
         ];
         let state = services.project.read(cx).state();
         let mut view = ExplorerView {
+            folders: false,
+            sections: [true, false, false],
+            mode_focus: [
+                cx.focus_handle().tab_stop(true),
+                cx.focus_handle().tab_stop(true),
+            ],
             lang,
             services,
             appearance,
@@ -238,6 +249,14 @@ impl ExplorerView {
         };
         view.show_state(true, cx);
         view
+    }
+
+    pub fn show_folders(&mut self, folders: bool, cx: &mut Context<Self>) {
+        if self.folders != folders {
+            self.folders = folders;
+            self.start_build(cx);
+            cx.notify();
+        }
     }
 
     /// Makes `tags` the filter text in effect (49.5). The field calls it on every change of
@@ -343,6 +362,8 @@ impl ExplorerView {
             return;
         };
         let inputs = Inputs {
+            folders: self.folders,
+            sections: self.sections,
             lang: self.lang,
             snapshot: Arc::clone(snapshot),
             expanded: Arc::clone(&self.expanded),
@@ -350,12 +371,22 @@ impl ExplorerView {
         };
         self.builds += 1;
         let building = cx.background_spawn(async move {
-            let rows = visible_rows(
-                inputs.lang,
-                &inputs.snapshot,
-                &inputs.expanded,
-                &inputs.tags,
-            );
+            let rows = if inputs.folders {
+                visible_rows(
+                    inputs.lang,
+                    &inputs.snapshot,
+                    &inputs.expanded,
+                    &inputs.tags,
+                )
+            } else {
+                crate::script_rows(
+                    inputs.lang,
+                    &inputs.snapshot,
+                    &inputs.expanded,
+                    &inputs.tags,
+                    inputs.sections,
+                )
+            };
             let source = ExplorerSource::new(Some(inputs.snapshot.generation()), rows.into());
             Built { inputs, source }
         });
@@ -380,7 +411,9 @@ impl ExplorerView {
     fn finish_build(&mut self, built: Built, cx: &mut Context<Self>) {
         let Built { inputs, source } = built;
         let current = shown_snapshot(&self.state).is_some_and(|snapshot| {
-            self.lang == inputs.lang
+            self.folders == inputs.folders
+                && self.sections == inputs.sections
+                && self.lang == inputs.lang
                 && Arc::ptr_eq(snapshot, &inputs.snapshot)
                 && (Arc::ptr_eq(&self.expanded, &inputs.expanded)
                     || *self.expanded == *inputs.expanded)
@@ -415,6 +448,13 @@ impl ExplorerView {
     /// Expands or collapses the folder or test file of `row` (49.8 item 2). While a filter is
     /// set nothing changes: the filter decides the rows (49.5 item 4).
     fn set_expanded(&mut self, row: &ExplorerRow, expand: bool, cx: &mut Context<Self>) {
+        if let ExplorerRowKind::Section { section, .. } = row.kind {
+            if self.sections[section.index()] != expand {
+                self.sections[section.index()] = expand;
+                self.start_build(cx);
+            }
+            return;
+        }
         if !self.tags.is_empty() {
             return;
         }
@@ -442,11 +482,13 @@ impl ExplorerView {
     /// Activates `row` (49.8 item 3).
     fn activate(&mut self, row: &ExplorerRow, cx: &mut Context<Self>) {
         let target = match row.kind {
-            ExplorerRowKind::Folder { expanded } => {
+            ExplorerRowKind::Folder { expanded } | ExplorerRowKind::Section { expanded, .. } => {
                 self.set_expanded(row, !expanded, cx);
                 return;
             }
-            ExplorerRowKind::File { .. } | ExplorerRowKind::Link => NavTarget::Start,
+            ExplorerRowKind::Group { .. }
+            | ExplorerRowKind::File { .. }
+            | ExplorerRowKind::Link => NavTarget::Start,
             // A test row names a test of the index its source was built from.
             ExplorerRowKind::Test => match self.test_key(row) {
                 Some(key) => NavTarget::Test(key),
@@ -597,6 +639,29 @@ impl Render for ExplorerView {
             .text_color(theme.color(Token::Text))
             .font_family(FONT_FAMILY)
             .text_size(px(metrics.ui_font_size()))
+            .child(
+                div().flex().flex_wrap().children(
+                    [
+                        (false, self.lang.label("Tests", "테스트")),
+                        (true, self.lang.label("Folders", "폴더")),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (folders, label))| {
+                        let view = cx.weak_entity();
+                        hbs_ui::Button::new(
+                            ("project-mode", i),
+                            label,
+                            &self.mode_focus[i],
+                            self.appearance.clone(),
+                        )
+                        .selected(self.folders == folders)
+                        .on_activate(move |_, cx| {
+                            let _ = view.update(cx, |v, cx| v.show_folders(folders, cx));
+                        })
+                    }),
+                ),
+            )
             .child(div().flex_shrink_0().child(self.filter_input.clone()))
             .when_some(state_message(self.lang, &self.state), |panel, message| {
                 panel.child(

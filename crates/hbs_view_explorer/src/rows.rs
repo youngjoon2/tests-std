@@ -24,10 +24,21 @@ use crate::strings::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExplorerRowKind {
     /// A folder entry. Every folder can be expanded, also an empty one and one with an issue.
-    Folder { expanded: bool },
+    Folder {
+        expanded: bool,
+    },
     /// A file entry. `expanded` is `Some` for a test file whose saved bytes list at least one
     /// test (it can be expanded to them), `None` for a leaf.
-    File { expanded: Option<bool> },
+    File {
+        expanded: Option<bool>,
+    },
+    Section {
+        section: Section,
+        expanded: bool,
+    },
+    Group {
+        ordinal: usize,
+    },
     /// A link entry: listed, never followed (`hbs_workspace.md` 27.4).
     Link,
     /// A test inside its file's row.
@@ -35,6 +46,19 @@ pub enum ExplorerRowKind {
     /// A row that is not an entry: the first row of a truncated snapshot, or the root of a
     /// failed scan.
     Issue,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    Tests,
+    Commands,
+    Profiles,
+}
+
+impl Section {
+    pub(crate) const fn index(self) -> usize {
+        self as usize
+    }
 }
 
 /// One visible row, in the tree's order (49.3).
@@ -160,6 +184,120 @@ pub fn visible_rows(
         expanded_rows(lang, snapshot, expanded, &mut rows);
     } else {
         filtered_rows(lang, snapshot, filter, &mut rows);
+    }
+    rows
+}
+
+/// The Tests presentation uses the saved declarations, never a folder-name heuristic.
+pub fn script_rows(
+    lang: hbs_ui::UiLanguage,
+    snapshot: &ProjectSnapshot,
+    expanded: &ExpandedSet,
+    filter: &TagFilter,
+    open: [bool; 3],
+) -> Vec<ExplorerRow> {
+    let mut rows = Vec::new();
+    if matches!(snapshot.scan(), ScanState::Truncated { .. }) {
+        rows.push(issue_row(
+            lang.label("Too many entries; only some are shown", EXPLORER_TRUNCATED)
+                .into(),
+            None,
+        ));
+    }
+    for (section, title, hint) in [
+        (
+            Section::Tests,
+            lang.label("Test scripts", "테스트 스크립트"),
+            lang.label(
+                "Expand a script to see its tests",
+                "파일을 펼치면 테스트가 보입니다",
+            ),
+        ),
+        (
+            Section::Commands,
+            lang.label("Commands", "명령"),
+            lang.label(
+                "Groups declared in project scripts",
+                "프로젝트 스크립트에 선언된 그룹 명령",
+            ),
+        ),
+        (
+            Section::Profiles,
+            lang.label("DUT profiles", "DUT 프로필"),
+            lang.label(
+                "Board roles, device types and simulation model",
+                "보드의 역할, 장비 타입과 시뮬레이션 모델",
+            ),
+        ),
+    ] {
+        let expanded_section = open[section.index()];
+        rows.push(ExplorerRow {
+            entry: None,
+            test: None,
+            depth: 0,
+            label: title.into(),
+            note: Some(hint.into()),
+            kind: ExplorerRowKind::Section {
+                section,
+                expanded: expanded_section,
+            },
+            icon: Some(Icon::Info),
+        });
+        if !expanded_section {
+            continue;
+        }
+        for (number, entry) in (0u32..).zip(snapshot.entries()) {
+            match (section, snapshot.kind(number)) {
+                (Section::Tests, Some(FileKind::Test | FileKind::TestCsv)) => {
+                    let facts = FileFacts::of(lang, snapshot, number);
+                    if !snapshot.groups(number).is_empty() && facts.tests.is_empty() {
+                        continue;
+                    }
+                    if !filter.is_empty()
+                        && matches!(facts.index, Some(FileIndex::Tests(_)))
+                        && !facts.tests.iter().any(|test| filter.keeps(test))
+                    {
+                        continue;
+                    }
+                    let show = !filter.is_empty() || expanded.contains(&entry.path);
+                    let mut file =
+                        facts.row(number, entry, (!facts.tests.is_empty()).then_some(show));
+                    file.depth = 1;
+                    file.label = entry.path.to_string_lossy().into();
+                    rows.push(file);
+                    if show {
+                        for (n, test) in (0u32..)
+                            .zip(facts.tests)
+                            .filter(|(_, test)| filter.keeps(test))
+                        {
+                            let mut row = facts.test_row(number, entry, n, test);
+                            row.depth = 2;
+                            rows.push(row);
+                        }
+                    }
+                }
+                (Section::Commands, Some(FileKind::Test)) => {
+                    for (ordinal, group) in snapshot.groups(number).iter().enumerate() {
+                        rows.push(ExplorerRow {
+                            entry: Some(number),
+                            test: None,
+                            depth: 1,
+                            label: group.clone().into(),
+                            note: Some(entry.path.to_string_lossy().into()),
+                            kind: ExplorerRowKind::Group { ordinal },
+                            icon: Some(Icon::File),
+                        });
+                    }
+                }
+                (Section::Profiles, Some(FileKind::DutProfile)) => {
+                    let mut file = FileFacts::of(lang, snapshot, number).row(number, entry, None);
+                    file.depth = 1;
+                    file.label = entry.path.to_string_lossy().into();
+                    rows.push(file);
+                }
+                _ => {}
+            }
+        }
     }
     rows
 }

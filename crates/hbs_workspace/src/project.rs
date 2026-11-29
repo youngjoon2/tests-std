@@ -274,6 +274,12 @@ impl ProjectSnapshot {
         lines.get(test).copied().flatten()
     }
 
+    /// Group declarations in the saved script, in source order. The index state
+    /// distinguishes an unreadable or pending file from an indexed empty file.
+    pub fn groups(&self, entry: u32) -> &[Arc<str>] {
+        self.index.groups(entry as usize)
+    }
+
     /// The entries that are open documents with unsaved edits, ascending (contract 27 row a2,
     /// 27.16). Their index rows are of the saved bytes, not of the text the user sees.
     pub fn unsaved(&self) -> &[u32] {

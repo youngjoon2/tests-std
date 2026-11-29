@@ -2172,3 +2172,7 @@ impl ReviewContext {
   - `tests/derived/fu_lim.rs`의 `a_profile_chain_or_procedure_file_over_its_limit_is_said_in_the_windows_language`: 실제 분석이 읽은 먼 층(2097153바이트)과 절차 파일(둘째 줄 65537바이트)의 값과 두 언어의 손 글, 없는 파일의 `운영체제 원문` / `OS message`.
   - 같은 곳의 `the_extends_of_a_profile_whose_farther_layer_is_over_its_limit_says_the_limit`(`extends` 발견의 두 언어 손 글)과 `the_review_refuses_a_test_file_over_its_limit_with_the_limit_in_its_caption`(검토 거부의 머리말과 원문).
   - `hbs_view_problems`의 소스 안 시험 `a_profile_chain_or_procedure_file_over_its_input_limit_is_said_in_the_windows_language`: 문제 패널의 벤치 층 줄이 두 언어에서 손으로 쓴 글이다.
+
+## 프로젝트 탐색기의 선언 목록 (UIX-B)
+
+프로젝트 스냅샷의 groups(entry)는 저장된 .hbt 인덱스를 만들 때 같은 구문 트리에서 읽은 최상위 group 선언을 원문 순서로 돌려준다. 인덱스를 다시 만드는 동안의 상태, 파일 읽기 실패 및 저장되지 않은 변경은 기존 파일 인덱스와 같은 세대를 따른다.
