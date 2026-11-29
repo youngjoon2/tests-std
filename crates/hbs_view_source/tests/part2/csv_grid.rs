@@ -130,3 +130,88 @@ fn refusal_activation_emits_the_original_line_for_keyboard_and_double_click(
     w.run_until_parked();
     assert_eq!(*target.borrow(), [9, 3]);
 }
+
+#[gpui::test]
+fn csv_slot_bands_hover_and_selection_fill_the_entire_row(cx: &mut gpui::TestAppContext) {
+    use gpui::{Modifiers, VisualTestContext, point, px, solid_background};
+    use hbs_ui::theme::{Theme, ThemeMode, Token};
+
+    let doc = hbs_workspace::fixtures::snapshot_lf(
+        "test 1\n  step 1\n    wait 1 ms\n  step 2\n    wait 2 ms\n    wait 3 ms\n  step 3\n    wait 4 ms\n",
+    );
+    let csv = concat!(
+        "TC#,Sequence,Command,Params,WindowTime,Description\n",
+        "1,1,Wait,waitTime=1,0,\n1,2,Wait,waitTime=2,0,\n",
+        "1,2,Wait,waitTime=3,0,\n1,3,Wait,waitTime=4,0,\n"
+    );
+    for (mode, theme) in [
+        (ThemeMode::Dark, Theme::Dark),
+        (ThemeMode::Light, Theme::Light),
+    ] {
+        let (view, w) = cx.add_window_view(|window, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+            look.update(cx, |look, cx| look.set_mode(mode, cx));
+            let docs = cx.new(Documents::new);
+            TestFormatView::new(doc.id, Format::Hbt, false, docs, None, look, cx)
+        });
+        view.update(w, |v, cx| {
+            v.show_grid(
+                crate::csv_grid::Grid::converted(csv, &doc.text, hbs_ui::UiLanguage::English),
+                cx,
+            )
+        });
+        let paint = |w: &mut VisualTestContext, tokens: [Token; 4]| {
+            w.run_until_parked();
+            w.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                let (frame, _) = view.read(cx).csv_frame(cx).unwrap();
+                assert_eq!(frame.rows.len(), tokens.len());
+                let scale = window.scale_factor();
+                let rendered = window.painted_quads();
+                for ((i, rect), token) in frame.rows.iter().zip(tokens) {
+                    let color = solid_background(theme.color(token));
+                    assert!(
+                        rendered
+                            .iter()
+                            .any(|q| q.bounds == rect.scale(scale) && q.background == color),
+                        "{mode:?} row {i} lacks its full-width {token:?} background"
+                    );
+                    // Check the topmost fill, including both padding and text areas.
+                    // An opaque cell div can hide the full-width row fill underneath.
+                    for column in &frame.columns {
+                        for x in [
+                            column.left() + px(1.),
+                            column.center().x,
+                            column.right() - px(1.),
+                        ] {
+                            let sample = point(x, rect.center().y).scale(scale);
+                            let fill = rendered
+                                .iter()
+                                .filter(|q| {
+                                    q.bounds.contains(&sample)
+                                        && q.content_mask.bounds.contains(&sample)
+                                        && q.background.as_solid().is_none_or(|c| c.a > 0.)
+                                })
+                                .max_by_key(|q| q.order)
+                                .unwrap();
+                            assert_eq!(fill.background, color, "{mode:?} row {i} at {x:?}");
+                        }
+                    }
+                }
+                frame.rows
+            })
+        };
+        use Token::{
+            EditorBackground as Plain, GhostHover as Hover, GhostSelected as Selected,
+            PanelBackground as Band,
+        };
+        let rows = paint(w, [Selected, Band, Band, Plain]);
+        let point = rows[1].1.center();
+        w.simulate_mouse_move(point, None, Modifiers::none());
+        paint(w, [Selected, Hover, Band, Plain]);
+        w.simulate_click(point, Modifiers::none());
+        paint(w, [Plain, Selected, Band, Plain]);
+        w.simulate_mouse_move(rows[3].1.center(), None, Modifiers::none());
+        paint(w, [Plain, Selected, Band, Hover]);
+    }
+}

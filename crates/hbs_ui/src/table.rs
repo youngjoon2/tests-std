@@ -140,6 +140,7 @@ pub struct Table {
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
     cell: Rc<CellRenderer>,
+    row_background: Box<dyn Fn(usize) -> Token>,
     frame: Rc<RefCell<TableFrame>>,
 }
 
@@ -195,8 +196,16 @@ impl Table {
             focus,
             scroll: UniformListScrollHandle::new(),
             cell: Rc::new(cell),
+            row_background: Box::new(|_| Token::GhostBackground),
             frame: Rc::new(RefCell::new(TableFrame::default())),
         }
+    }
+
+    /// The base colour for the entire row, including cell padding and unused width.
+    /// Called only for rows the virtual list builds. Hover and selection take precedence.
+    pub fn with_row_background(mut self, background: impl Fn(usize) -> Token + 'static) -> Self {
+        self.row_background = Box::new(background);
+        self
     }
 
     pub fn row_count(&self) -> usize {
@@ -281,6 +290,7 @@ impl Table {
         range
             .map(|row| {
                 let painted = self.frame.clone();
+                let selected = self.selected == Some(row);
                 let mut element = div()
                     .id(row)
                     .relative()
@@ -288,12 +298,14 @@ impl Table {
                     .h(px(metrics.row_height()))
                     .overflow_hidden()
                     .flex()
-                    .bg(theme.color(if self.selected == Some(row) {
+                    .bg(theme.color(if selected {
                         Token::GhostSelected
                     } else {
-                        Token::GhostBackground
+                        (self.row_background)(row)
                     }))
-                    .hover(move |element| element.bg(theme.color(Token::GhostHover)))
+                    .when(!selected, |row| {
+                        row.hover(move |row| row.bg(theme.color(Token::GhostHover)))
+                    })
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         window.focus(&this.focus, cx);
                         // The row belongs to the frame of the press; the count may have

@@ -198,8 +198,7 @@ impl TestFormatView {
         };
         let grid = Rc::new(grid);
         let data = grid.clone();
-        let selected = Rc::new(std::cell::Cell::new(None));
-        let painted_selection = selected.clone();
+        let slots = grid.clone();
         let look = self.appearance.clone();
         let focus = self.tree.focus_handle(cx);
         let table = cx.new(|cx| {
@@ -209,37 +208,24 @@ impl TestFormatView {
                 lang.label("Empty document", "빈 문서"),
                 look.clone(),
                 focus,
-                move |i, j, style, _, _| {
-                    let Some(row) = data.rows.get(i) else {
+                move |i, j, _, _, _| {
+                    let Some(text) = data.rows.get(i).and_then(|row| row.cells.get(j)) else {
                         return div().into_any_element();
                     };
-                    let Some(text) = row.cells.get(j) else {
-                        return div().into_any_element();
-                    };
-                    div()
-                        .flex()
-                        .min_w_0()
-                        .w_full()
-                        .when(row.alternate && painted_selection.get() != Some(i), |d| {
-                            d.bg(style
-                                .theme
-                                .color(hbs_ui::theme::Token::PanelBackground)
-                                .opacity(0.55))
-                        })
-                        .child(hbs_ui::TruncatedLabel::new(
-                            ("csv-cell", j),
-                            text.clone(),
-                            look.clone(),
-                        ))
+                    hbs_ui::TruncatedLabel::new(("csv-cell", j), text.clone(), look.clone())
                         .into_any_element()
                 },
                 cx,
             )
+            .with_row_background(move |i| {
+                if slots.rows[i].alternate {
+                    hbs_ui::theme::Token::PanelBackground
+                } else {
+                    hbs_ui::theme::Token::EditorBackground
+                }
+            })
         });
         let subscription = cx.subscribe(&table, move |view, _, event, cx| {
-            if let TableEvent::Selected { row } = event {
-                selected.set(Some(*row));
-            }
             if let TableEvent::Activated { row } = event
                 && let Some((grid, _, _)) = &view.grid
                 && grid.refused
