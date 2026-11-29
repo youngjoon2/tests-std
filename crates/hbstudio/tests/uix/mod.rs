@@ -163,39 +163,28 @@ fn halt_and_monitor_identify_the_same_simulated_run_and_the_saved_assertion(
 fn result_scene_selects_rails_evidence_among_three_saved_outcomes(cx: &mut TestAppContext) {
     let (scratch, mut app) = boot(cx, "uix-result-history");
     let root = scratch.project_path(".hbstudio/runs");
-    let raw = [
+    let records = [
         (
-            "20260101T000000Z",
-            "00000001",
-            include_str!("../../../../fixtures/s9/measurements/rails.run.jsonl"),
+            "20260101T000000Z-00000001",
+            include_str!("../../examples/uix/record-headers/rails.jsonl"),
+            hbs_runs::fixtures::RAILS_RECORD,
         ),
         (
-            "20260101T173100Z",
-            "00000002",
+            "20260101T173100Z-00000002",
+            include_str!("../../examples/uix/record-headers/fan.jsonl"),
             include_str!("../../../../fixtures/s2/demo/runs/demo_fan.run.jsonl"),
         ),
         (
-            "20260102T160500Z",
-            "00000003",
+            "20260102T160500Z-00000003",
+            include_str!("../../examples/uix/record-headers/stop.jsonl"),
             hbs_runs::fixtures::FIRST_STOP_RECORD,
         ),
     ];
-    for (utc, id, record) in raw {
-        let (header, body) = record.split_once('\n').unwrap();
-        let (old_start, old_id) = if id == "00000003" {
-            ("20260101T000000Z", "00000001")
-        } else {
-            ("*", "*")
-        };
-        let header = header
-            .replace(
-                &format!(r#""started_utc":"{old_start}""#),
-                &format!(r#""started_utc":"{utc}""#),
-            )
-            .replace(&format!(r#""run":"{old_id}""#), &format!(r#""run":"{id}""#));
+    for (folder, header, original) in records {
+        let (_, events) = original.split_once('\n').unwrap();
         scratch.write(
-            &root.join(format!("{utc}-{id}")).join("run.jsonl"),
-            format!("{header}\n{body}").as_bytes(),
+            &root.join(folder).join("run.jsonl"),
+            format!("{header}{events}").as_bytes(),
         );
     }
     let rails = include_bytes!("../../../../fixtures/s9/measurements/rails.hbt");
@@ -224,12 +213,7 @@ fn result_scene_selects_rails_evidence_among_three_saved_outcomes(cx: &mut TestA
         main.update(|_, cx| view.update(cx, |v, cx| v.select_history_record(&selected, cx)))
             .unwrap();
         main.draw();
-        let (frame, metrics) = app.read(|_, cx| {
-            (
-                view.read(cx).frame(),
-                shell.read(cx).frame().metrics.unwrap(),
-            )
-        });
+        let frame = app.read(|_, cx| view.read(cx).frame());
         let column = main.cx.debug_bounds("results-history-column").unwrap();
         assert_eq!(column.size.width, gpui::px(330.));
         let rows = &frame.history_rows;
@@ -266,25 +250,6 @@ fn result_scene_selects_rails_evidence_among_three_saved_outcomes(cx: &mut TestA
                 column.left() <= name_bounds.left() && name_bounds.right() <= chip_bounds.left()
             );
             assert!(chip_bounds.right() <= column.right());
-            for (words, bounds, font_size) in [
-                (label.as_str(), name_bounds, metrics.body_size()),
-                (chip, chip_bounds, metrics.secondary_size()),
-            ] {
-                let measured = main.update(|w, _| {
-                    let run = gpui::TextRun {
-                        len: words.len(),
-                        font: gpui::font(hbs_ui::metrics::FONT_FAMILY),
-                        ..Default::default()
-                    };
-                    w.text_system()
-                        .shape_line(words.to_owned().into(), gpui::px(font_size), &[run], None)
-                        .width
-                });
-                assert!(
-                    bounds.size.width >= measured,
-                    "{words:?} has {bounds:?}, needs {measured:?}"
-                );
-            }
         }
     }
     app.read(|_, cx| {

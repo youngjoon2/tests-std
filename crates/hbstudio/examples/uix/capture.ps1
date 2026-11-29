@@ -63,30 +63,26 @@ try {
         Copy-Item -LiteralPath $project -Destination $problemsProject -Recurse
         Copy-Item -LiteralPath 'fixtures\s2\checks\unresolved_fail.hbt' -Destination (Join-Path $problemsProject 'tests\diagnostic.hbt')
     }
-    # Stamp only the two identity fields in the original header. Preserve all event bytes.
-    function Write-SceneRecord($runs, $source, $oldId, $oldStart, $runId, $started, $sourceFiles) {
-        $record = Join-Path $runs "$started-$runId"
+    # Each scene header is hand fixed; every event line comes from the original hand record.
+    function Write-SceneRecord($runs, $folder, $headerName, $eventSource, $sourceFiles) {
+        $record = Join-Path $runs $folder
         $inputs = Join-Path $runs 'inputs'
         [IO.Directory]::CreateDirectory($record) | Out-Null
         [IO.Directory]::CreateDirectory($inputs) | Out-Null
-        $jsonl = [IO.File]::ReadAllText((Join-Path $root $source))
-        $lineEnd = $jsonl.IndexOf("`n")
-        $header = $jsonl.Substring(0, $lineEnd)
-        $idField = '"run":"{0}"' -f $oldId
-        $startField = '"started_utc":"{0}"' -f $oldStart
-        if (-not $header.Contains($idField) -or -not $header.Contains($startField)) {
-            throw "Unexpected identity in hand record: $source"
+        $header = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "record-headers\$headerName"))
+        $original = [IO.File]::ReadAllText((Join-Path $root $eventSource))
+        $eventsStart = $original.IndexOf([char]10) + 1
+        if ($eventsStart -eq 0 -or -not $header.EndsWith([char]10)) {
+            throw "Hand record has no complete header: $folder"
         }
-        $header = $header.Replace($idField, ('"run":"{0}"' -f $runId))
-        $header = $header.Replace($startField, ('"started_utc":"{0}"' -f $started))
-        [IO.File]::WriteAllText((Join-Path $record 'run.jsonl'), $header + $jsonl.Substring($lineEnd))
+        [IO.File]::WriteAllText((Join-Path $record 'run.jsonl'), $header + $original.Substring($eventsStart))
         $digests = foreach ($file in $sourceFiles) {
             $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
             Copy-Item -LiteralPath $file -Destination (Join-Path $inputs $digest) -Force
             "sha256:$digest"
         }
         if (Compare-Object ($header | ConvertFrom-Json).inputs.in $digests -CaseSensitive) {
-            throw "Input hashes differ from the record: $source"
+            throw "Input hashes differ from the record: $folder"
         }
     }
     $boardInputs = @(
@@ -94,7 +90,7 @@ try {
         'fixtures\s1\project\duts\board_a.sim.toml'
         'fixtures\s1\types\supply.type.toml'
     )
-    Write-SceneRecord (Join-Path $project '.hbstudio\runs') 'fixtures\s9\measurements\rails.run.jsonl' '*' '*' '00000001' '20260101T000000Z' (@('fixtures\s9\measurements\rails.hbt') + $boardInputs)
+    Write-SceneRecord (Join-Path $project '.hbstudio\runs') '20260101T000000Z-00000001' 'rails.jsonl' 'fixtures\s9\measurements\rails.run.jsonl' (@('fixtures\s9\measurements\rails.hbt') + $boardInputs)
     if ($Scene -contains 'uc08-results') {
         $resultsParent = Join-Path $workspace 'results'
         [IO.Directory]::CreateDirectory($resultsParent) | Out-Null
@@ -108,8 +104,8 @@ try {
             'fixtures\s2\demo\.hbstudio\packs\demo\types\fan.type.toml'
             'fixtures\s4\frozen-product\packs\std\types\supply.type.toml'
         )
-        Write-SceneRecord $resultRuns 'fixtures\s2\demo\runs\demo_fan.run.jsonl' '*' '*' '00000002' '20260101T173100Z' $fanInputs
-        Write-SceneRecord $resultRuns 'crates\hbs_runs\src\fixtures\first-stop.run.jsonl' '00000001' '20260101T000000Z' '00000003' '20260102T160500Z' (@('fixtures\s7\stop\two.hbt') + $boardInputs)
+        Write-SceneRecord $resultRuns '20260101T173100Z-00000002' 'fan.jsonl' 'fixtures\s2\demo\runs\demo_fan.run.jsonl' $fanInputs
+        Write-SceneRecord $resultRuns '20260102T160500Z-00000003' 'stop.jsonl' 'crates\hbs_runs\src\fixtures\first-stop.run.jsonl' (@('fixtures\s7\stop\two.hbt') + $boardInputs)
     }
     $count = 0
     foreach ($lang in $Language) {

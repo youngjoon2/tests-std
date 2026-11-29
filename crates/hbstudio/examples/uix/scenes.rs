@@ -341,9 +341,9 @@ impl Scene {
                 let shown = frame.shown?;
                 let lang = app.models().settings().read(cx).snapshot().language();
                 let chips = [
-                    ("00:00 UTC", lang.label("1 failed", "실패 1")),
-                    ("17:31 UTC", lang.label("2 passed", "통과 2")),
-                    ("16:05 UTC", lang.label("stopped", "정지 완료")),
+                    ("00:00 UTC", "board_a", lang.label("1 failed", "실패 1")),
+                    ("17:31 UTC", "rig_a", lang.label("2 passed", "통과 2")),
+                    ("16:05 UTC", "board_a", lang.label("stopped", "정지 완료")),
                 ];
                 panel(hbstudio::PANEL_RESULTS)
                     && matches!(
@@ -355,9 +355,11 @@ impl Scene {
                     && format!("{}-{}", header.started_utc, header.run) == RESULTS_FOLDER
                     && frame.history_rows.len() == chips.len()
                     && frame.history_rows.iter().zip(chips).enumerate().all(
-                        |(i, (row, (utc, chip)))| {
+                        |(i, (row, (utc, dut, chip)))| {
+                            let source = lang.label("Simulation", "시뮬레이션");
+                            let expected = format!("{utc} · {source} · {dut}");
                             row.selected == (i == 0)
-                                && row.label.as_ref().is_some_and(|text| text.starts_with(utc))
+                                && row.label.as_deref() == Some(expected.as_str())
                                 && row.detail.as_deref() == Some(chip)
                                 && entries[i].header.as_ref().is_some_and(|header| {
                                     results.history_tooltip(i).is_some_and(|tip| {
