@@ -160,6 +160,24 @@ fn code_descriptions_evidence_and_positions_paint_their_own_type_and_colors(
         let heading = shown("KNOWN LAYER");
         assert_eq!(heading.font_size, px(metrics.secondary_size()));
         assert_eq!(heading.color, muted);
+        visual.update(|window, _| {
+            let scale = window.scale_factor();
+            let quads = window.painted_quads();
+            for (index, has_rule) in [(4, true), (5, false)] {
+                assert_eq!(
+                    quads.iter().any(|quad| {
+                        quad.bounds == bounds(index).scale(scale)
+                            && quad.border_color == theme.color(Token::BorderVariant)
+                            && quad.border_widths.bottom == px(1.).scale(scale)
+                            && quad.border_widths.top == px(0.).scale(scale)
+                            && quad.border_widths.left == px(0.).scale(scale)
+                            && quad.border_widths.right == px(0.).scale(scale)
+                    }),
+                    has_rule,
+                    "only the code row has a full-width bottom rule"
+                );
+            }
+        });
         let commands = shown(CODE);
         assert!(bounds(4).size.height >= commands.line_height);
         assert!(bounds(4).contains(&commands.bounds.origin));

@@ -614,6 +614,43 @@ fn long_projected_chain_materializes_only_visible_rows(cx: &mut TestAppContext) 
     assert_eq!(f.timeline.unwrap_or_default().len(), 10_000);
     assert!((1..100).contains(&f.rows_built.unwrap_or_default()));
     assert!((1..100).contains(&f.painted.len()));
+    assert!(
+        f.painted
+            .iter()
+            .all(|r| r.bounds.size.height == gpui::px(25.))
+    );
+}
+
+#[gpui::test]
+fn the_largest_code_line_fits_the_compact_chain_at_the_smallest_ui(cx: &mut TestAppContext) {
+    use hbs_ui::metrics::FontSize;
+    let mut h = Harness::open(cx, &["tests/suite.hbt"], |id, s, a, w, c| {
+        a.update(c, |look, cx| {
+            look.set_fonts(FontSize::new(12).unwrap(), FontSize::new(24).unwrap(), cx);
+        });
+        create_diagram(
+            id,
+            DiagramServices::new(s.documents, s.navigator, s.analysis),
+            a,
+            0,
+            w,
+            c,
+        )
+    });
+    publish(&mut h, hand::projection_suite());
+    let frame = frame(&mut h);
+    let row = frame
+        .painted
+        .iter()
+        .find(|r| r.index == 0)
+        .expect("first chain row");
+    let label =
+        h.cx.debug_bounds("diagram-chain-cell-0")
+            .expect("code cell");
+    assert_eq!(row.bounds.size.height, gpui::px(25.));
+    assert_eq!(label.size.height, gpui::px(24.));
+    assert!(label.top() >= row.bounds.top());
+    assert!(label.bottom() <= row.bounds.bottom() - gpui::px(1.));
 }
 
 #[gpui::test]

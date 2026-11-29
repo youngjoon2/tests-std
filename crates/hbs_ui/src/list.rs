@@ -57,8 +57,9 @@ pub struct ListFrame {
 ///
 /// The parent must give it a bounded height. The callback is called for visible
 /// rows and a constant number of representative measurements; it must be cheap.
-/// Every row is clipped to `UiMetrics::row_height()` and the available width.
+/// Rows use a uniform height at the configured UI scale and clip to the available width.
 pub struct VirtualList {
+    compact: bool,
     count: usize,
     selected: Option<usize>,
     empty_label: SharedString,
@@ -99,6 +100,7 @@ impl VirtualList {
         })
         .detach();
         Self {
+            compact: false,
             count,
             selected: None,
             empty_label: empty_label.into(),
@@ -109,6 +111,23 @@ impl VirtualList {
             renderer: Rc::new(renderer),
             copy: None,
             frame: Rc::new(RefCell::new(ListFrame::default())),
+        }
+    }
+
+    /// Compact code rows use 25 DIP at UI size 14, with room for one code line and its rule.
+    pub fn with_compact_rows(mut self) -> Self {
+        self.compact = true;
+        self
+    }
+
+    fn row_height(&self, style: UiStyle) -> Pixels {
+        if self.compact {
+            style
+                .metrics
+                .scaled_px(25.)
+                .max(px(style.metrics.content_font_size() + 1.))
+        } else {
+            px(style.metrics.row_height())
         }
     }
 
@@ -218,7 +237,7 @@ impl VirtualList {
             // T071: page movement belongs to the list, never to a focusable bar.
             // Keep the default (bar-less) list's existing keyboard contract.
             "pagedown" | "pageup" if self.scrollbar.is_some() => {
-                let height = self.appearance.read(cx).snapshot().metrics.row_height();
+                let height = f32::from(self.row_height(self.appearance.read(cx).snapshot()));
                 let page = (f32::from(self.scroll.0.borrow().base_handle.bounds().size.height)
                     / height)
                     .floor()
@@ -309,6 +328,7 @@ impl Render for VirtualList {
 
         let frame = self.frame.clone();
         let renderer = self.renderer.clone();
+        let row_height = self.row_height(style);
         root = root.child(
             uniform_list(
                 "rows",
@@ -324,7 +344,7 @@ impl Render for VirtualList {
                                 .id(index)
                                 .relative()
                                 .w_full()
-                                .h(px(metrics.row_height()))
+                                .h(row_height)
                                 .overflow_hidden()
                                 .flex()
                                 .items_center()
@@ -501,6 +521,57 @@ mod tests {
                     .expect("last row painted with new metrics");
                 assert_eq!(row.size.height, px(font.pixels() * 2.));
             });
+        }
+    }
+
+    #[gpui::test]
+    fn compact_row_height_and_keyboard_pages_follow_ui_zoom(cx: &mut TestAppContext) {
+        use crate::metrics::FontSize;
+        let (view, visual) = cx.add_window_view(|window, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+            let mut list = VirtualList::new(
+                100,
+                "Empty",
+                look,
+                0,
+                |index, _, _, _| div().child(format!("Row {index}")).into_any_element(),
+                cx,
+            )
+            .with_compact_rows();
+            list.set_scrollbar(true, cx);
+            window.focus(&list.focus, cx);
+            list
+        });
+        visual.simulate_resize(size(px(400.), px(234.)));
+        let look = view.read_with(visual, |list, _| list.appearance.clone());
+        for (ui, content, wanted) in [(14, 15, 25.), (21, 16, 37.5), (12, 24, 25.)] {
+            look.update(visual, |look, cx| {
+                look.set_fonts(
+                    FontSize::new(ui).expect("UI"),
+                    FontSize::new(content).expect("code"),
+                    cx,
+                );
+            });
+            visual.simulate_keystrokes("home");
+            visual.run_until_parked();
+            visual.update(|w, cx| w.draw(cx).clear(cx));
+            let frame = view.read_with(visual, |list, _| list.frame());
+            assert!(frame.painted.len() >= 2);
+            assert!(
+                frame
+                    .painted
+                    .iter()
+                    .all(|(_, b)| (b.size.height - px(wanted)).abs() < px(0.02))
+            );
+            let page = (f32::from(frame.viewport.expect("viewport").size.height) / wanted).floor()
+                as usize;
+            visual.simulate_keystrokes("pagedown");
+            assert_eq!(
+                view.read_with(visual, |list, _| list.selected()),
+                Some(page)
+            );
+            visual.simulate_keystrokes("pageup");
+            assert_eq!(view.read_with(visual, |list, _| list.selected()), Some(0));
         }
     }
 

@@ -923,6 +923,41 @@ fn click_shift_click_drag_and_composition_handoff_follow_visual_rows() {
 }
 
 #[test]
+fn the_composer_paints_the_editor_surface_and_distinguishes_disabled_input() {
+    use crate::theme::Token;
+    let mut f = Fixture::new();
+    let disabled = f.area(1);
+    f.cx.update(|window, cx| {
+        disabled.update(cx, |area, cx| area.set_disabled(true, window, cx));
+    });
+    for mode in [ThemeMode::Dark, ThemeMode::Light] {
+        f.cx.update(|_, cx| {
+            let appearance = f.root.read(cx).appearance.clone();
+            appearance.update(cx, |look, cx| look.set_mode(mode, cx));
+        });
+        f.draw();
+        for (index, token) in [(0, Token::EditorBackground), (1, Token::ElementDisabled)] {
+            let bounds = f.frame(index).bounds.expect("multiline field");
+            f.cx.update(|window, cx| {
+                let scale = window.scale_factor();
+                let theme = f.root.read(cx).appearance.read(cx).snapshot().theme;
+                assert!(
+                    window.painted_quads().iter().any(|quad| {
+                        let actual = quad.bounds;
+                        let expected = bounds.scale(scale);
+                        actual.contains(&expected.center())
+                            && (actual.size.width.0 - expected.size.width.0).abs() <= scale
+                            && (actual.size.height.0 - expected.size.height.0).abs() <= scale
+                            && quad.background == gpui::solid_background(theme.color(token))
+                    }),
+                    "{mode:?}: {token:?} must fill the field"
+                );
+            });
+        }
+    }
+}
+
+#[test]
 fn appearance_and_width_reflow_while_idle_selection_and_scroll_reuse_layout() {
     let mut f = Fixture::new();
     f.set(0, &"abc한😀".repeat(80));

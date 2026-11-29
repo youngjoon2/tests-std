@@ -868,6 +868,8 @@ impl Tree {
                 TreeLabelStyle::Default
             };
             let description = matches!(label_style, TreeLabelStyle::Description);
+            let code_divider =
+                matches!(label_style, TreeLabelStyle::Code(_)) && index + 1 < source.len();
             let section = row_style.section && !description;
             let heading = section && matches!(label_style, TreeLabelStyle::Default);
             let reserve_icon = sound && source.reserve_icon_space(index);
@@ -1183,8 +1185,8 @@ impl Tree {
                 canvas(
                     |_, _, _| {},
                     move |bounds, _, window, _| {
-                        if section {
-                            // The section rules are inside the same recorded box as
+                        if section || code_divider {
+                            // The row rules are inside the same recorded box as
                             // every other virtual row; they do not consume its height.
                             let mut rules = gpui::outline(
                                 bounds,
@@ -1192,7 +1194,7 @@ impl Tree {
                                 gpui::BorderStyle::Solid,
                             );
                             // The panel header already separates the first band.
-                            if index == 0 {
+                            if !section || index == 0 {
                                 rules.border_widths.top = px(0.);
                             }
                             rules.border_widths.left = px(0.);

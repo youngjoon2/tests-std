@@ -1098,7 +1098,7 @@ impl Render for TextArea {
             .bg(style.theme.color(if self.disabled {
                 Token::ElementDisabled
             } else {
-                Token::ElementBackground
+                Token::EditorBackground
             }))
             .px(self.font_size * 0.5)
             .py(self.font_size * 0.25)

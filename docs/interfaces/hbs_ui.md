@@ -196,7 +196,10 @@ upstream Lucide **0.577.0**, ISC와 Feather 유래 MIT다. 원본 SVG 바이트�
 않고 `uniform_list`가 요청하는 범위만 만든다. 대표 행 측정 때문에 작은 상수만큼
 더 만들 수 있다. 부모는 유한한 높이를 주어야 한다. 콜백 안에 IO·정렬·전체 순회를
 두지 않는다. `ListFrame`은 마지막 프레임의 생성 수, 실제 paint 경계, 빈 상태를 준다.
-관측 자료 자체도 보이는 행 수만 보관한다.
+관측 자료 자체도 보이는 행 수만 보관한다. `with_compact_rows()`를 쓰는 다이어그램의
+투영 사슬은 UI 크기 14에서 행 높이가 25 DIP이며 UI 확대율을 따른다. 내용 글꼴이 크면
+내용 한 줄과 아래 구분선 1 DIP가 들어갈 높이까지 늘어난다. 세로 막대를 켠 목록의
+Page Up과 Page Down은 실제 행 높이로 한 화면의 행 수를 계산한다.
 
 `select(index)`는 범위 밖이면 `ListIndexError`다. `set_count`로 사라진 선택은
 `None`이 되고 `clear_selection`도 `None`으로 만든다. 선택 해제는 호출자가 시작하는
@@ -761,7 +764,8 @@ div().relative().size_full()
 `TextArea`는 대화 입력에 쓰는 별도 entity다. 기존 `TextInput`과 `TextInputEvent`의
 표면·줄바꿈 거절·편집 키 24개는 그대로이며, 콤보박스도 기존 한 줄 입력을 쓴다.
 대화의 전송, 대기열, 취소 요청과 입력 비우기는 호출자가 결정한다. 이 부품은
-그 동작을 요청하는 사건과 현재 확정 값을 제공한다.
+그 동작을 요청하는 사건과 현재 확정 값을 제공한다. 입력할 수 있는 대화 작성면에는
+현재 테마의 `EditorBackground`, 비활성 작성면에는 `ElementDisabled`를 쓴다.
 
 ### 표면과 사건
 
@@ -1899,7 +1903,7 @@ impl Tree {
 | 뷰에서 그릴 행 | 원천이 주는 값 |
 |---|---|
 | 보통 이름과 결과의 근거 행 | `row_label_style(index)`의 기본값은 `Default`다. `Muted`는 이름 전체를 본문 크기의 흐린 글로 그린다. 결과 근거의 앞말과 실제 값을 한 행에 그릴 때는 `MutedPrefix { bytes }`를 쓴다. `bytes`는 현 언어의 이름에서 흐린 앞말이 끝나는 UTF-8 바이트 경계다. 뒤따르는 실제 값은 본문색으로 이어진다. |
-| 단계 Rows의 명령 요약과 줄 위치 | 이름에 `Code(spans)`를 주면 내용 글꼴과 내용 글자 크기로 그린다. 뷰가 준비한 `Arc<[editor::TokenSpan]>`의 각 범위는 해당 `TreeRow.label` 안에 차례대로 놓인 겹치지 않는 UTF-8 바이트 범위이며, 토큰 종류가 구문 색을 정한다. `row.detail`에 현 언어의 줄 위치를 주고 `row_style(index).detail`에 `TreeDetailStyle::Trailing`을 주면 줄 위치가 오른쪽의 흐린 보조 열에 놓인다. |
+| 단계 Rows의 명령 요약과 줄 위치 | 이름에 `Code(spans)`를 주면 내용 글꼴과 내용 글자 크기로 그리며, 다음 행이 있으면 아래쪽 전체 폭에 `BorderVariant` 구분선 1 DIP를 그린다. 뷰가 준비한 `Arc<[editor::TokenSpan]>`의 각 범위는 해당 `TreeRow.label` 안에 차례대로 놓인 겹치지 않는 UTF-8 바이트 범위이며, 토큰 종류가 구문 색을 정한다. `row.detail`에 현 언어의 줄 위치를 주고 `row_style(index).detail`에 `TreeDetailStyle::Trailing`을 주면 줄 위치가 오른쪽의 흐린 보조 열에 놓인다. |
 | 역할·시뮬레이션 모델의 설명, 벤치 장치 목록의 출처 | `Description`은 뷰가 준 대소문자를 유지하고 작은 흐린 글로 그린다. `section: true`인 설명도 일반 행 높이를 쓰고 구역 띠와 6 DIP 위 여백을 생략한다. 탐색기는 제목과 설명을 현 언어의 한 문자열로 준다. 벤치 출처는 구역 행에 `icon: Some(Icon::Info)`와 `row_tooltip(index)`을 주어 이름 뒤 정보 아이콘에서 출처 전문을 읽게 한다. |
 | Problems의 진단 층 | 구역 행과 일반 행 모두 `reserve_icon_space(index)`에 `true`를 주면 이름 앞에 아이콘 자리를 둔다. `row.icon`이 있으면 그 자리에 표시하고 없으면 빈칸으로 두어 같은 깊이에서 이름의 시작점이 맞는다. |
 
@@ -3220,6 +3224,8 @@ pub fn toggle_selector(on: bool, label: &str) -> String;   // "toggle:on:{label}
 진단의 `icons::DiagnosticKind::{Error, Warning, Unresolved, Hint}`는 편집기·상태 표시줄·문제 층이 함께 쓰는 `icon()`과 `color()`를 정한다. 오류와 경고는 수가 알려지면 0도 보인다. 풀리지 않음과 힌트는 1개 이상일 때 보인다(`shows_zero()`). `Icon::StepInto`와 `StepOut`은 막대가 있는 화살표이고 이전·다음 실패는 단순 화살표다.
 
 좁은 패널 머리의 고르기는 `Menu::with_fitted_trigger()`로 닫힌 단추의 폭을 표시 이름에 맞춘다. 열린 목록은 항목에 필요한 너비를 쓴다. Project의 Tests·Folders처럼 여러 단추가 부제 옆에 놓이면 `Button::compact_padding()`으로 양쪽 안 여백을 줄이고 조작 높이를 유지한다.
+
+`Button::flush_start()`는 왼쪽 안쪽 여백을 없애 버튼의 첫 글자를 이웃 칸의 테에 맞춘다. 오른쪽 여백과 누를 수 있는 높이, 포커스와 툴팁은 그대로다.
 
 패널 머리의 단추는 `Button::new(id, "Pause  F6", focus, appearance).icon_only(Icon::Pause)`로 만든다. 꺼진 이유는 `.disabled_reason(Some(reason))`으로 넘기면 실행을 막고 툴팁에 이름·키와 이유가 뜬다. 패널에는 그 이유가 생긴 상태를 남긴다. 진단 수처럼 화면 글을 줄일 때는 `.status_item().icon(icon).icon_color(token).tooltip_label(full_label)`를 쓴다. 상태 표시줄의 패널 전환은 `.icon_only(icon).status_item().selected(selected)`다.
 

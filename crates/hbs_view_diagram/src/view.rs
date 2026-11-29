@@ -220,6 +220,7 @@ pub fn create_diagram(
                                 .min_w_0()
                                 .font_family(hbs_ui::metrics::CODE_FONT_FAMILY)
                                 .text_size(gpui::px(style.metrics.content_font_size()))
+                                .line_height(gpui::px(style.metrics.content_font_size()))
                                 .whitespace_nowrap()
                                 .text_ellipsis()
                                 .overflow_hidden()
@@ -335,6 +336,7 @@ pub fn create_diagram(
                 },
                 cx,
             )
+            .with_compact_rows()
         });
         let tag = services.navigator.update(cx, |n, _| n.new_tag());
         let mut prior = lang;
