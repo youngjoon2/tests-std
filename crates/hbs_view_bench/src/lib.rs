@@ -670,6 +670,7 @@ impl Render for BenchPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let lang = self.look.read(cx).snapshot().language;
         let mut controls = div().flex().flex_wrap();
+        let mut safe = None;
         let view = cx.weak_entity();
         let ledger_button = hbs_ui::Button::new(
             "bench-read-ledger",
@@ -688,18 +689,21 @@ impl Render for BenchPanel {
             } else {
                 SharedString::from(text)
             };
-            controls = controls.child(
-                hbs_ui::Button::new(id, label, &self.focus[i], self.look.clone())
-                    .disabled(!self.enabled[i])
-                    .unavailable(self.reasons[i].clone())
-                    .on_activate(move |_, cx| {
-                        let _ = this.update(cx, |panel, cx| {
-                            if panel.enabled[i] {
-                                cx.emit(action)
-                            }
-                        });
-                    }),
-            );
+            let button = hbs_ui::Button::new(id, label, &self.focus[i], self.look.clone())
+                .disabled(!self.enabled[i])
+                .unavailable(self.reasons[i].clone())
+                .on_activate(move |_, cx| {
+                    let _ = this.update(cx, |panel, cx| {
+                        if panel.enabled[i] {
+                            cx.emit(action)
+                        }
+                    });
+                });
+            if action == BenchAction::MakeSafe {
+                safe = Some(button);
+            } else {
+                controls = controls.child(button);
+            }
         }
         // Every state line has its icon beside its words (ux.md 3, FR-UXB-10).
         let look = &self.look;
@@ -734,6 +738,8 @@ impl Render for BenchPanel {
             ))
             .child(ledger_button)
             .child(controls)
+            .children(safe.map(|button| div().flex().flex_shrink_0().child(button)))
+            .child(lang.label("Devices", "장비"))
             .child(div().flex_1().min_h_0().child(self.tree.clone()))
     }
 }

@@ -444,6 +444,7 @@ impl Render for ReviewPanel {
             // stale (package AIC-STALE), its lines (all added), the notes of its analysis.
             let mut detail = div()
                 .id("review-detail")
+                .child(lang.label("Details", "상세"))
                 .flex()
                 .flex_col()
                 .max_h(gpui::px(DETAIL_MAX))
@@ -473,6 +474,7 @@ impl Render for ReviewPanel {
         if let (Some(index), Some(row)) = (selected, active) {
             let mut detail = div()
                 .id("review-detail")
+                .child(lang.label("Details", "상세"))
                 .flex()
                 .flex_col()
                 .max_h(gpui::px(DETAIL_MAX))

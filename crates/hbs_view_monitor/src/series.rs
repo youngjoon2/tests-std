@@ -23,11 +23,13 @@ pub type Levels = BTreeMap<(String, String), ReadingInfo>;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub label: String,
+    pub cells: Option<[gpui::SharedString; 4]>,
     pub strip: Option<StripSeries>,
 }
 #[derive(Default)]
 struct Series {
     label: String,
+    cells: Option<[gpui::SharedString; 4]>,
     unit: Option<String>,
     provenance: Option<(Known<Origin>, Known<Source>, Known<ClockName>)>,
     samples: VecDeque<StripSample>,
@@ -141,6 +143,17 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
                     )
                 },
             );
+            entry.cells = Some([
+                format!("{}.{}.{}", r.role, r.reading, r.field).into(),
+                words.clone().into(),
+                format!("{} · {interval}", known(lang, &r.clock, |v| clock(lang, v))).into(),
+                format!(
+                    "{age} ({} · {} ns)",
+                    known(lang, &latest.clock, |v| clock(lang, v)),
+                    latest.at.0
+                )
+                .into(),
+            ]);
             entry.label = hbs_ui::ui_format!(
                 lang,
                 "{}.{}.{} · {} · {} clock {} · Age {} (from {} clock {} ns)",
@@ -217,6 +230,7 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
                 parts.extend(d.text.iter().cloned());
             }
             console.push(Row {
+                cells: None,
                 label: parts.join(" · "),
                 strip: None,
             });
@@ -227,6 +241,7 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
                 .as_deref()
                 .map_or_else(String::new, |d| format!("{d} · "));
             console.push(Row {
+                cells: None,
                 label: hbs_ui::ui_format!(
                     lang,
                     "Console · {device}{} clock {} ns · {line}",
@@ -241,6 +256,7 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
     let mut out = Vec::new();
     if s.evicted != 0 || s.missing_batches != 0 || s.reported_loss != 0 {
         out.push(Row {
+            cells: None,
             label: hbs_ui::ui_format!(
                 lang,
                 "Monitor · Lost batches {} · Reported loss {} · Batches outside retention {}",
@@ -287,6 +303,7 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
             }
         };
         out.push(Row {
+            cells: series.cells,
             label: series.label,
             strip,
         });

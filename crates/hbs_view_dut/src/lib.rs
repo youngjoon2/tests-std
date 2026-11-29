@@ -527,6 +527,7 @@ impl Render for DutView {
             .flex_col()
             .size_full()
             .child(bar)
+            .child(lang.label("Profile fields", "프로필 항목"))
             .when(!writable, |v| {
                 v.child(lang.label("Safety fields are read-only", "안전 항목 읽기 전용"))
             })

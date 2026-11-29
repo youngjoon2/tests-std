@@ -383,7 +383,7 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
     draw(&mut s.v);
     let frame = s.v.update(|_, cx| s.view.read(cx).frame());
     assert!(!frame.debug && !frame.pause_on_failure);
-    s.v.simulate_keystrokes("end up up up up enter");
+    s.v.simulate_keystrokes("end up up up up up enter");
     draw(&mut s.v);
     let expected = s.root.join("example.dut.toml");
     assert_eq!(
@@ -625,7 +625,7 @@ fn a_missing_document_explains_the_unavailable_scope_and_its_confirm_action(
     draw(&mut visual);
     let focus = visual.update(|_, cx| gpui::Focusable::focus_handle(view.read(cx), cx));
     visual.update(|w, cx| focus.focus(w, cx));
-    visual.simulate_keystrokes("home enter");
+    visual.simulate_keystrokes("home down enter");
     draw(&mut visual);
     // FX-START (FR-UXB-25): the scopes are those of the chosen test files, not of an open
     // document; without a chosen file each says so, and so does the confirm button.

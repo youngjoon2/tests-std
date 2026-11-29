@@ -774,6 +774,7 @@ impl Focusable for ResultsView {
 }
 impl Render for ResultsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let lang = self.appearance.read(cx).snapshot().language;
         let counted = self.painted.clone();
         let rows = self.rows.clone();
         let history = self.history.clone();
@@ -805,8 +806,24 @@ impl Render for ResultsView {
                 .min_h_0()
                 .flex_1()
                 .flex()
-                .child(div().flex_1().min_w_0().child(self.history.clone()))
-                .child(div().flex_1().min_w_0().child(self.rows.clone())),
+                .child(
+                    div()
+                        .w(gpui::relative(0.32))
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(lang.label("Run history", "실행 기록"))
+                        .child(div().flex_1().min_h_0().child(self.history.clone())),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(lang.label("Results", "결과"))
+                        .child(div().flex_1().min_h_0().child(self.rows.clone())),
+                ),
         )
         .child(
             canvas(

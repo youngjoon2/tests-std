@@ -291,10 +291,12 @@ impl CommandView {
         }
         let item = self.rows.get(index).cloned();
         let frame = match &item {
-            Some(crate::rows::Row::Text(text)) => Some(crate::CommandRowFrame {
-                label: text.clone(),
-                icon: None,
-            }),
+            Some(crate::rows::Row::Text(text) | crate::rows::Row::Section(text)) => {
+                Some(crate::CommandRowFrame {
+                    label: text.clone(),
+                    icon: None,
+                })
+            }
             Some(crate::rows::Row::Status(text, icon, _)) => Some(crate::CommandRowFrame {
                 label: text.clone(),
                 icon: Some(*icon),
@@ -302,10 +304,24 @@ impl CommandView {
             _ => None,
         };
         let element = match item {
+            Some(crate::rows::Row::Section(text)) => div()
+                .size_full()
+                .flex()
+                .items_center()
+                .border_t(gpui::px(style.metrics.line()))
+                .border_color(style.theme.color(hbs_ui::theme::Token::Border))
+                .bg(style.theme.color(hbs_ui::theme::Token::PanelBackground))
+                .px(gpui::px(style.metrics.padding()))
+                .child(hbs_ui::painted_text(text))
+                .into_any_element(),
             Some(crate::rows::Row::Text(text)) => div()
                 .size_full()
                 .overflow_hidden()
-                .child(text)
+                .child(hbs_ui::TruncatedLabel::new(
+                    ("command-text", index),
+                    text,
+                    self.appearance.clone(),
+                ))
                 .into_any_element(),
             Some(crate::rows::Row::Status(text, icon, tone)) => div()
                 .size_full()

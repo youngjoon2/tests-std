@@ -28,6 +28,7 @@ type ImageNames = Result<Arc<[Name]>, Arc<str>>;
 /// so that their keys are those of before; the test files, the images and real speed stand
 /// between the scopes and the DUT profiles.
 enum Row<'a> {
+    Section(&'static str),
     Scope(&'a ScopeChoice),
     File(&'a Arc<Path>),
     /// An image the first chosen profile declares; `None` is the row that says why there is
@@ -70,32 +71,44 @@ impl Choices {
     }
     fn row_of(&self, i: usize) -> Option<Row<'_>> {
         let mut i = i;
-        if let Some(c) = self.scopes.get(i) {
-            return Some(Row::Scope(c));
-        }
-        i -= self.scopes.len();
-        if let Some(f) = self.files.get(i) {
-            return Some(Row::File(f));
-        }
-        i -= self.files.len();
-        let images = self.image_rows();
-        if i < images {
-            return Some(Row::Image(match &self.images {
-                Some(Ok(names)) => names.get(i),
-                _ => None,
-            }));
-        }
-        i -= images;
+        let tests = self.scopes.len() + self.files.len();
         if i == 0 {
-            return Some(Row::RealTime);
+            return Some(Row::Section(self.lang.label("Tests", "테스트")));
         }
         i -= 1;
-        if let Some(p) = self.profiles.get(i) {
-            return Some(Row::Profile(p));
+        if i < tests {
+            return if i < self.scopes.len() {
+                self.scopes.get(i).map(Row::Scope)
+            } else {
+                self.files.get(i - self.scopes.len()).map(Row::File)
+            };
         }
-        match i - self.profiles.len() {
-            0 => Some(Row::Target(Target::Simulation)),
-            1 => Some(Row::Target(Target::Bench)),
+        i -= tests;
+        if i == 0 {
+            return Some(Row::Section(
+                self.lang.label("Target and profiles", "실행 대상과 프로필"),
+            ));
+        }
+        i -= 1;
+        if i < 2 {
+            return Some(Row::Target([Target::Simulation, Target::Bench][i]));
+        }
+        i -= 2;
+        if let Some(profile) = self.profiles.get(i) {
+            return Some(Row::Profile(profile));
+        }
+        i -= self.profiles.len();
+        if i < self.image_rows() {
+            return Some(Row::Image(
+                self.images
+                    .as_ref()
+                    .and_then(|r| r.as_ref().ok())
+                    .and_then(|names| names.get(i)),
+            ));
+        }
+        match i - self.image_rows() {
+            0 => Some(Row::Section(self.lang.label("Options", "옵션"))),
+            1 => Some(Row::RealTime),
             2 => Some(Row::Debug),
             3 => Some(Row::PauseOnFailure),
             _ => None,
@@ -126,11 +139,12 @@ fn switch(lang: hbs_ui::UiLanguage, on: bool) -> Option<gpui::SharedString> {
 }
 impl TreeSource for Choices {
     fn len(&self) -> usize {
-        self.scopes.len() + self.files.len() + self.image_rows() + 1 + self.profiles.len() + 4
+        self.scopes.len() + self.files.len() + self.image_rows() + 4 + self.profiles.len() + 4
     }
     fn row(&self, i: usize) -> Option<TreeRow> {
         let lang = self.lang;
         let (label, detail, icon) = match self.row_of(i)? {
+            Row::Section(name) => (name.to_owned(), None, Icon::Info),
             Row::Scope(c) => {
                 let detail = match &c.availability {
                     ActionState::Unavailable(reason) => Some(
@@ -1546,7 +1560,7 @@ impl RunSettingsView {
         };
         let choices = self.choices.clone();
         let result = match choices.row_of(i) {
-            None => return,
+            None | Some(Row::Section(_)) => return,
             Some(Row::Scope(c)) => match &c.scope {
                 Some(scope) => self.select_scope(scope.clone(), cx),
                 None => Err(error(crate::words(|lang| match &c.availability {
@@ -1756,6 +1770,11 @@ impl Render for RunSettingsView {
                 .min_h_0()
                 .flex()
                 .flex_col()
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .child(lang.label("Target", "실행 대상")),
+                )
                 .child(crate::label(
                     lang,
                     self.frame.target,
@@ -1778,6 +1797,12 @@ impl Render for RunSettingsView {
                                 .into()
                         }),
                 )
+                .child(
+                    div()
+                        .border_t_1()
+                        .border_color(style.theme.color(hbs_ui::theme::Token::Border))
+                        .child(lang.label("Run configuration", "실행 설정")),
+                )
                 .child(div().min_h_0().flex_1().child(self.tree.clone()))
                 .children(
                     self.frame
@@ -1788,8 +1813,11 @@ impl Render for RunSettingsView {
                 .child(
                     div()
                         .flex()
-                        .child(confirm)
+                        .flex_wrap()
+                        .items_center()
+                        .gap(gpui::px(style.metrics.space()))
                         .child(close)
+                        .child(confirm)
                         .children(self.frame.confirm_status().map(|status| {
                             crate::label(lang, status, Icon::Refresh, &self.appearance)
                         }))

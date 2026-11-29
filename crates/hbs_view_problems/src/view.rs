@@ -965,7 +965,13 @@ impl Render for ProblemsView {
             .flex()
             .flex_col()
             .min_h_0()
-            .child(header)
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .border_b_1()
+                    .border_color(style.theme.color(hbs_ui::theme::Token::Border))
+                    .child(header),
+            )
             .child(body)
     }
 }

@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 #[derive(Clone)]
 pub(crate) enum Row {
+    Section(SharedString),
     Text(SharedString),
     Status(SharedString, hbs_ui::icons::Icon, hbs_ui::StatusTone),
     Input(usize),
@@ -173,7 +174,7 @@ pub(crate) fn build(
             )
             .into(),
         ));
-        rows.push(Row::Text(lang.label("Value form", "값 폼").into()));
+        rows.push(Row::Section(lang.label("Value form", "값 폼").into()));
         field_rows(lang, answer, fields, analysis, Some(keyword), &mut rows);
         return rows.into();
     }
@@ -184,7 +185,9 @@ pub(crate) fn build(
             Row::Status(text.into(), Icon::Info, StatusTone::Hint)
         }
     };
-    rows.push(Row::Text(lang.label("Command help", "명령 도움말").into()));
+    rows.push(Row::Section(
+        lang.label("Command help", "명령 도움말").into(),
+    ));
     if let Some(help) = &answer.help {
         for (label, value) in [
             (lang.label("Title", "제목"), help.title.as_deref()),
@@ -262,7 +265,7 @@ pub(crate) fn build(
             hbs_ui::StatusTone::Info,
         ));
     }
-    rows.push(Row::Text(lang.label("Argument form", "인자 폼").into()));
+    rows.push(Row::Section(lang.label("Argument form", "인자 폼").into()));
     if matches!(answer.value, Ok(PlanAnswer::Unresolved { .. })) {
         rows.push(Row::Status(
             hbs_schema::language::StatusWord::Unresolved
