@@ -30,6 +30,8 @@
 `layer: Option<SharedString>`는 분석의 텍스트 층과 레지스트리 층이 돌았고 셋째 층(`CheckLayer::Bench`)이
 쓸 수 없을 때 그 글 `DUT 프로필과 벤치: 쓸 수 없음({이유})`(`DUT profile and bench: Unavailable ({이유})`)을
 뷰의 언어로 지닌다. 그 밖에는 `None`이다. 뷰는 그것을 경고 색조의 상태 라벨로 띠에 보인다.
+시험(꾸러미 FU-GA): `tests/steps/layer.rs`(셋째 층만 돌지 않은 분석의 글과 라벨, 창의 언어가 바뀌면 다시 지은 글,
+층이 모두 돈 분석과 앞의 층이 돌지 않은 분석과 분석 없음의 `None`).
 꾸러미 FX-LANE이 `lanes`(고른 카드의 창 레인, `CardLanes`), `lane_rows_built`, `reparented_at`을
 더했다(3.1절, 5.1절). `CardLanes`, `WindowLane`, `LaneDrawn`은 공개 값이다.
 `CardRecord`는 `source`, `title`, `raw`, `unresolved`, 순서 있는 `parts`다.

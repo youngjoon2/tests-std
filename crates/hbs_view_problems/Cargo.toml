@@ -6,11 +6,13 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-# Hand-made test values (src/fixtures/) for the crate's integration tests and the assembly's
-# (hbstudio dev); never a default and never asked for by a normal dependency (tools/README.md,
-# "The `fixtures` feature in the manifests"). It switches on the fixtures of every normal
-# workspace dependency that has them, because fixture code can name only those and no later row
-# edits this manifest (G plan G-27).
+# The fixtures of every normal workspace dependency that has them, for the crate's integration
+# tests (tests/hbs_view_problems.rs does not compile without it) and the assembly's (hbstudio
+# dev); never a default and never asked for by a normal dependency (tools/README.md, "The
+# `fixtures` feature in the manifests"). It switches on all of them because no later row edits
+# this manifest (G plan G-27). The crate has no fixture values of its own: `src/fixtures/` is
+# one `#[cfg(test)]` unit test (there because only `tests/` and `src/fixtures/` may name another
+# crate's fixtures, tools/README.md, "Fixture paths"), and this feature does not switch it.
 fixtures = [
     "hbs_ui/fixtures",
     "hbs_workspace/fixtures",

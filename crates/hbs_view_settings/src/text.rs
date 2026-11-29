@@ -126,7 +126,7 @@ pub enum FieldRefusal {
 }
 
 /// The line of a refused value [ours]: `받지 않는 값: {reason}`. The reason is
-/// [`fault_text`], [`SETTINGS_FILE_ERROR`], or `이 버전이 모르는 값 {spelling}` (`ux.md` 3).
+/// [`fault_text_in`], [`SETTINGS_FILE_ERROR`], or `이 버전이 모르는 값 {spelling}` (`ux.md` 3).
 pub fn refused_text_in(lang: hbs_ui::UiLanguage, refusal: &FieldRefusal) -> String {
     let reason = match refusal {
         FieldRefusal::Invalid(fault) => fault_text_in(lang, fault),

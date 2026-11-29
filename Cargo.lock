@@ -2164,6 +2164,7 @@ dependencies = [
  "hbs_plan",
  "hbs_schema",
  "hbs_script",
+ "hbs_testkit",
  "hbs_text",
  "hbs_wire",
 ]

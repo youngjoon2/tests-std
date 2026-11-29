@@ -394,7 +394,8 @@ pub(crate) fn dropped_text(language: UiLanguage, dropped: u64) -> String {
 
 /// Why the channel ended, in the words of `ux.md` 3 (`AI 조작 · 쓸 수 없음(이유)`): a protocol
 /// error names what was refused as received, a failed pipe gives the system's text after
-/// `통로가 닫힘: ` (`ux.md` 3, the phrase `통로가 닫힘`).
+/// `통로가 닫힘: ` (`ux.md` 3, the phrase `통로가 닫힘`), and so does a panic of the model's
+/// channel thread its text (`hbs_assist.md`, 「통로의 답」).
 fn end_text(language: UiLanguage, end: &ChannelEnd) -> String {
     match end {
         ChannelEnd::Closed => word(language, StatusWord::ChannelClosed).to_owned(),

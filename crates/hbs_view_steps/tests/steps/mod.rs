@@ -3,6 +3,7 @@ mod fx_ask2;
 mod fx_lane;
 mod fx_ui1b;
 mod fx_ui2e;
+mod layer;
 mod moves;
 mod selection;
 

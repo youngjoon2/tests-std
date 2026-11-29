@@ -11,7 +11,8 @@
 // page `기본` is the gallery of contract 3. Every other page is one entry file of this
 // folder with `TITLE` and `build`; a package fills only its own entry file. Contract 28
 // adds the entries `decorations` and `completion` after the six of contract 46 (S2-CG
-// plan 5.2).
+// plan 5.2). Package FU-GA adds the entry `toggle` after them: the kit's `Toggle` (package
+// AIC-TGL).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 /// The language of the kit's messages the pages show beside their own words. The gallery is
@@ -26,6 +27,7 @@ mod modal;
 mod picker;
 mod table;
 mod tabs;
+mod toggle;
 mod tree;
 
 use gpui::{prelude::*, *};
@@ -60,7 +62,7 @@ const PAGE_STRIP_KEY: &str = "ctrl-alt-p";
 const BASE_TITLE: &str = "기본";
 /// The entry pages in strip order: title and the function that builds the page.
 type BuildEntry = fn(Entity<UiAppearance>, isize, &mut Window, &mut App) -> AnyView;
-const ENTRIES: [(&str, BuildEntry); 8] = [
+const ENTRIES: [(&str, BuildEntry); 9] = [
     (editor::TITLE, editor::build),
     (picker::TITLE, picker::build),
     (table::TITLE, table::build),
@@ -69,6 +71,7 @@ const ENTRIES: [(&str, BuildEntry); 8] = [
     (tabs::TITLE, tabs::build),
     (decorations::TITLE, decorations::build),
     (completion::TITLE, completion::build),
+    (toggle::TITLE, toggle::build),
 ];
 const PAGE_COUNT: usize = ENTRIES.len() + 1;
 /// The base page uses tab indices below 100. Entry `i` owns the hundred indices from

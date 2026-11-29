@@ -41,6 +41,8 @@ impl<V: Render> Render for Host<V> {
 pub struct Harness<V: 'static> {
     pub cx: VisualTestContext,
     pub view: Entity<V>,
+    /// The window's appearance the view was made with (its language and theme).
+    pub appearance: Entity<UiAppearance>,
     pub services: Services,
     pub id: DocumentId,
     pub path: PathBuf,
@@ -126,11 +128,15 @@ impl<V: Render> Harness<V> {
             Err(error) => panic!("window root: {error}"),
         };
         let mut cx = VisualTestContext::from_window(window.into(), cx);
-        let view = cx.update(|_, cx| root.read(cx).view.clone());
+        let (view, appearance) = cx.update(|_, cx| {
+            let host = root.read(cx);
+            (host.view.clone(), host.appearance.clone())
+        });
         cx.update(|window, _| window.activate_window());
         let mut harness = Self {
             cx,
             view,
+            appearance,
             services,
             id,
             path,
