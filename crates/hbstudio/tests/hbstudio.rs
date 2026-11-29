@@ -85,7 +85,8 @@ mod stage6;
 mod fx_live;
 mod test_formats;
 
-// Package UI-CORNER: the main window paints square boxes but the dirty mark (ADR 0046).
+// Package UI-CORNER: the main window paints square boxes but the dirty mark (ADR 0046); package
+// TGL-SOFT: the settings window's toggle switch is slightly rounded (ADR 0050).
 mod ui_corner;
 // Package WIN-CORNER: every window opens through the one place that squares its outer corners
 // (ADR 0049).

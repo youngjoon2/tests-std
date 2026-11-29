@@ -419,10 +419,10 @@ flowchart TD
 | `lib.rs` | 모듈을 선언하고 공개 표면을 다시 내보낸다. `fixtures`는 기능 `fixtures`일 때만 컴파일된다 | `UiAppearance`, `Button`, `TextInput`, `TextArea`, `Toggle`, `Tooltip` |
 | `appearance.rs` | 창마다의 모양 entity, render 한 번에 쓰는 값 묶음, 창의 언어, 두 언어 문구와 `ui_format!` 매크로 | `UiAppearance`, `UiStyle`, `UiLanguage`, `UiPhrase` |
 | `theme.rs` | One Dark·One Light의 색 토큰 표(색 리터럴은 여기에만 있다), 모드를 테마로 풀기, 값이 없는 토큰. 시험이 `ux.md` 9절과 참고서 2.2의 표를 읽어 대조한다 | `ThemeMode`, `Theme`, `Token`, `OptionalToken` |
-| `metrics.rs` | 검증한 두 글꼴 크기와 거기서만 짓는 rem 치수, 글꼴 이름 상수. 모서리 반경은 없다 | `FontSize`, `UiMetrics`, `FONT_FAMILY` |
+| `metrics.rs` | 검증한 두 글꼴 크기와 거기서만 짓는 rem 치수, 글꼴 이름 상수. 모서리 반경은 없다(토글 스위치의 두 반경은 `toggle.rs`의 비공개 상수다) | `FontSize`, `UiMetrics`, `FONT_FAMILY` |
 | `icons.rs` | Lucide SVG 20개를 `include_bytes!`로 싣고 토큰 색과 아이콘 크기로 그린다. 시험이 바이트 길이와 FNV-1a 지문을 고정한다 | `Icon`, `Icon::draw` |
 | `button.rs` | 글 단추와 아이콘 단추(고름, 꺼짐, 이유 있는 쓸 수 없음), 아이콘과 공백 아닌 글이 필수인 상태 표 | `Button`, `StatusLabel`, `StatusTone`, `DERIVED_STYLES` |
-| `toggle.rs` | 켜짐·꺼짐 두 상태의 토글. 상태는 손잡이의 자리와 채움으로도 보인다. 트리의 행이 같은 스위치(`switch`)를 그린다 | `Toggle`, `toggle_selector` |
+| `toggle.rs` | 켜짐·꺼짐 두 상태의 토글. 상태는 손잡이의 자리와 채움으로도 보인다. 트리의 행이 같은 스위치(`switch`)를 그린다. 스위치의 바탕과 손잡이는 모서리가 조금 둥글고, 그 반경(0.25 rem, 0.125 rem)은 이 파일의 비공개 상수 `TRACK_RADIUS_REM`, `KNOB_RADIUS_REM`이다([ADR 0050](../../adr/0050-rounded-toggle-switch.md)) | `Toggle`, `toggle_selector` |
 | `tooltip.rs` | 툴팁 뷰(한 글 또는 두 언어)와, 끝을 줄여 그리고 전문을 툴팁에 두는 이름 | `Tooltip`, `TruncatedLabel` |
 | `label_text.rs` | 한 줄을 재어 끝을 줄이는 요소. 한글 음절과 결합 부호를 쪼개지 않는다. 크레이트 안에서만 쓴다 | `elided_text` |
 | `text_frame.rs` | 그린 글의 디버그 선택자 `text:{text}`과, 프레임마다 칠한 글을 모으는 기록 | `painted_text`, `text_selector`, `TextFrame` |
@@ -479,7 +479,7 @@ flowchart TD
 
 - gate: `tools/policy/layers.json`에서 `hbs_ui`는 레이어 `ui`(gpui 전부)이고 `deps`가 `[]`다. `api`에서는 모든 크레이트에 걸리는 `spawn`, `ffi`, `device`, `no-window-control`, `end-recorded-cli-only`가 걸린다. `integrationTests`의 `max`가 1이라 `tests/hbs_ui.rs` 하나가 폴더를 모듈로 묶는다.
 - 상한 상수(넘으면 오류이고 깎지 않는다): `TEXT_AREA_MAX_BYTES` = 64 KiB(`InputError::TooLarge`), `MODAL_CHOICES_MAX` = 3, `MENU_ITEMS_MAX` = 200, `FIND_MATCHES_MAX` = 10 000, `DECORATION_SPANS_MAX` = 2^20, `STRIP_SAMPLES_MAX` = 4096, `EDITOR_INDENT_MAX` = 8. `DECORATION_PENDING_EDITS_MAX` = 256은 기억하는 편집의 수이고, 넘으면 주인이 다시 줄 때까지 장식을 버린다. 보이는 크기의 상수: `TEXT_AREA_MIN_LINES` = 4, `TEXT_AREA_MAX_LINES` = 12, `PICKER_MAX_ROWS` = 12, `MARK_MESSAGE_LINES_MAX` = 4, 메뉴 8행(`menu.rs`의 `VISIBLE_MENU_ROWS`).
-- 색 리터럴은 `theme.rs`에만 있다. 모서리는 모두 각지다: `UiMetrics`에 반경이 없고, 둥근 모양은 `tabs.rs`의 `dirty_dot` 하나다([ADR 0046](../../adr/0046-square-corners.md), [계약의 그 절](../../interfaces/hbs_ui.md#꾸러미-ui-corner-각진-모서리)). `tests/corners/mod.rs`와 `crates/hbstudio/tests/ui_corner/mod.rs`가 본다.
+- 색 리터럴은 `theme.rs`에만 있다. 모서리는 토글의 스위치 말고 모두 각지다: `UiMetrics`에 반경이 없고, 둥근 모서리를 그리는 곳은 `toggle.rs`의 `switch`(바탕과 손잡이, [ADR 0050](../../adr/0050-rounded-toggle-switch.md), [계약의 그 절](../../interfaces/hbs_ui.md#꾸러미-tgl-soft-조금-둥근-토글-스위치))와 `tabs.rs`의 `dirty_dot`뿐이다([ADR 0046](../../adr/0046-square-corners.md), [계약의 그 절](../../interfaces/hbs_ui.md#꾸러미-ui-corner-각진-모서리)). `tests/corners/mod.rs`, `tests/toggle/mod.rs`, `tests/tree/switches.rs`와 `crates/hbstudio/tests/ui_corner/mod.rs`가 본다.
 - 스레드: 키트는 스레드를 띄우지 않는다. 백그라운드 일은 `label_text.rs`가 글리프 칠하기 실패를 적는 것 하나다. `Decorations::new`와 `lane`의 `Axis`는 주인이 백그라운드에서 만들어 스냅샷에 둔다.
 - 시험이 `docs/spec/ux.md`와 `docs/spec/zed-reference.md`를 `include_str!`로 읽는다(`theme.rs`의 시험, `tests/fixture/`, `tests/support/tests.rs`). 그 문서의 토큰 표나 키 표를 고치면 이 크레이트의 시험이 깨진다.
 - 키트는 `hbs_schema`를 모른다. 키트의 낱말 가운데 `ux.md` 3절의 고정 어휘(`낡음`, `저장 안 됨`, `쓸 수 없음(이유)`의 틀)가 선언된 짝과 같은지는 `crates/hbstudio/tests/lang/commands.rs`가 본다.
@@ -494,7 +494,7 @@ flowchart TD
   - `fixture/`: fixture의 성질 하나마다 한 시험, 키 표와 고정 문구의 사본·근거 시험(`editor.rs`, `kit.rs`, `contract28.rs`).
   - `editor/`: `cases.rs`(`editor_cases` 재생), `frame.rs`(프레임 기록), `keys.rs`(키 표), `ime.rs`(입력 핵과 조합), `find.rs`(찾기 답).
   - 부품마다: `picker/`, `table/`, `tree/`(`switches.rs`, `fx_res.rs`, `fx_ui1b.rs` 포함), `modal/`, `tabs/`, `toggle/`.
-  - 계약 28: `decorations/`, `completion/`. 각진 모서리: `corners/`.
+  - 계약 28: `decorations/`, `completion/`. 각진 모서리와 토글 스위치의 예외: `corners/`(스위치를 가려내는 판정 `Switch`는 `toggle/`에 있다).
 - fixture: `src/fixtures/`. 견본 `examples/gallery/`도 시험 때 빌드된다(`Cargo.toml`의 `[[example]]`).
 - 명령: `.\tools\cargo.ps1 test -p hbs_ui --all-features`. 함께 돌릴 하류: `hbs_shell`, 고친 부품을 쓰는 뷰(아래 표의 "쓰는 곳"), `hbstudio`(`crates/hbstudio/tests/ui_corner/`, `crates/hbstudio/tests/lang/`, `crates/hbstudio/tests/surface/`).
 
@@ -1501,7 +1501,7 @@ flowchart TD
 **시험.** 통합 시험 실행 파일은 `crates/hbstudio/tests/hbstudio.rs` 하나이고 폴더 마흔넷을 `mod`로 묶는다(`tools/policy/layers.json`의 `integrationTests`에서 `max`가 1이다. `crates/hbstudio/tests/` 바로 아래에 `.rs`를 더 두면 둘째 실행 파일이 된다). `crates/hbstudio/tests/`에는 `.rs` 139개와 손 자료 20개가 있다. main `2461e1b`에서는 폴더 마흔여섯과 `.rs` 141개다: 꾸러미 FU-GB의 `fu_gb`(main `af19d08`)와 FU-RUN2의 `fu_run2`(main `9b3e1bb`)가 더해졌다. 모듈 `inputs`, `register`, `stage5`, `assist`, `review`, `operate`, `look`, `paths`에는 `#[cfg(test)]` 단위 시험이 있고, `app_window`에는 Windows 대상의 단위 시험(`#[cfg(all(test, windows))]`: 묻는 속성과 값이 33과 1이고 값이 4바이트, Win32 핸들이 없는 창도 열리고 묻지 않음)이 있다. 통합 시험은 창 없이 gpui 시험 플랫폼에서 돈다. 기다림은 `settle`(`run_until_parked`)이나 모델 사건이고 sleep이 없다. 사례 목록은 [49.16](../../interfaces/hbstudio.md#4916-fixture-시험-대상-사례-목록)에 있다.
 
 - 표면과 사본: `surface`(`AppInputs`, 시작의 값, 알림 기록, 상태 줄, 문구 함수, 한 언어 글의 탐지, 둘째 창 탐침), `fixture`(제품 상수와 손 사본, 손 사본과 문서의 근거), `support`(창 없는 틀: `ScratchApp`, `AppHarness`, `WindowDriver`, `Recorder`, 문서의 절과 표 읽기. 그 시험은 `crates/hbstudio/tests/support/tests.rs`). `ScratchApp::finish`는 지우지 못한 스크래치 폴더를 남기고, 그 폴더와 원인을 적은 줄 하나를 실제 stderr에 쓴다(`remove_or_leave`. 패닉하지 않고 다시 시도하지 않는다, 꾸러미 FU-GB, main `af19d08`).
-- 시작·창·문서: `start`(시작, 폴더와 문서, 저장, 디스크에서 바뀐 파일, 창 닫기, 다시 시작, 상태 항목, 명령과 메뉴, 경로 창, 설정 창. 자료 `crates/hbstudio/tests/start/data/`의 UI 상태 파일 둘), `finder`, `scenario`(2부의 이은 시나리오, 기록에서 원문 줄로), `test_formats`(형식 전환, 가져오기와 내보내기), `ui_corner`(주 창의 네모 모서리), `win_corner`(`crates/hbstudio/src/` 아래에서 gpui의 `open_window` 호출이 `app_window.rs`의 하나뿐. 실제 창의 바깥 모서리는 소유자 확인 J16이다).
+- 시작·창·문서: `start`(시작, 폴더와 문서, 저장, 디스크에서 바뀐 파일, 창 닫기, 다시 시작, 상태 항목, 명령과 메뉴, 경로 창, 설정 창. 자료 `crates/hbstudio/tests/start/data/`의 UI 상태 파일 둘), `finder`, `scenario`(2부의 이은 시나리오, 기록에서 원문 줄로), `test_formats`(형식 전환, 가져오기와 내보내기), `ui_corner`(주 창의 네모 모서리, 설정 창에서 둥근 것은 설정 11 토글의 스위치뿐), `win_corner`(`crates/hbstudio/src/` 아래에서 gpui의 `open_window` 호출이 `app_window.rs`의 하나뿐. 실제 창의 바깥 모서리는 소유자 확인 J16이다).
 - 작성 화면: `stage3`(3부의 팔레트, 하위 보기, 폼 편집), `fx_ui1`, `fx_ui1b`(작성 화면의 고침 물결), `fx_auth`(문맥 메뉴, 값 폼, 새 테스트의 뼈대, 폴더마다의 기억), `fx_lane`, `fx_ui2e`(단계 카드의 창 띠와 다이어그램의 축, 단계 보기에서 원문 줄로), `fx_prj`(프로젝트 검사), `fx_newprj`(새 프로젝트 마법사).
 - 실행·디버그·결과: `run`(실제 엔진의 실행, 닫기, 정지, 상주 세션, 5단계 디버그. `crates/hbstudio/tests/run/events.rs`의 사건 기다림과 감독기), `fx_start`(실행 설정이 엔진까지), `fx_brk`, `fx_replay`, `fx_live`, `fx_simmon`, `fx_ask2`(사람의 물음), `fx_ui2b`(반복 회차), `fx_res`, `fx_meas`, `fx_ui2d`(결과 패널 단추의 팔레트와 내보내기).
 - 벤치와 안전: `stage4`(DUT 폼, 두 창의 안전 키와 연결된 닫기, 상태 표시줄의 고르기와 배선 바꿈, 환영 예제), `fx_safe`(연결 없이 안전 상태로), `bb_fg`(기록부 읽기의 차례), `fx_wiz`(탐색과 벤치 쪽, 꺼진 이유 하나), `fx_mon`(모니터), `fx_ui2c`(엔진이 거절한 이유의 언어).

@@ -234,7 +234,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | 창 배치, 제목 표시줄과 메뉴, 창 닫기, 상태 표시줄 (FS-UI-1~3) | `hbs_shell`, `hbstudio` | `crates/hbs_shell/src/layout.rs`, `crates/hbs_shell/src/shell_window.rs`, `crates/hbstudio/src/status.rs` | [app.md](app.md#hbs_shell), [app.md](app.md#hbstudio) |
 | 상태 낱말, 두 언어, 설정 창 (FS-UI-4, FS-UI-7, FS-UI-8) | `hbs_schema`, `hbs_view_settings` | `crates/hbs_schema/src/language.rs`, `crates/hbs_view_settings/src/view.rs`, `crates/hbs_workspace/src/settings.rs` | [pure.md](pure.md#hbs_schema), [app.md](app.md#hbs_view_settings), [app.md](app.md#hbs_workspace) |
 | 환영 탭과 새 프로젝트 마법사 (FS-UI-5, FS-UI-6) | `hbs_view_welcome`, `hbs_view_dut` | `crates/hbs_view_welcome/src/lib.rs`, `crates/hbs_view_dut/src/new_project.rs`, `crates/hbs_workspace/src/new_project.rs` | [app.md](app.md#hbs_view_welcome), [app.md](app.md#hbs_view_dut), [app.md](app.md#hbs_workspace) |
-| 키보드와 IME, Zed 모양과 각진 모서리 (FS-UI-9, FS-UI-10) | `hbs_ui`, `hbstudio`(창의 바깥 모서리) | `crates/hbs_ui/src/focus.rs`, `crates/hbs_ui/src/input_buffer.rs`, `crates/hbs_ui/src/metrics.rs`, `crates/hbstudio/src/app_window.rs`(창을 여는 한 곳 `app_window::open`, [ADR 0049](../../adr/0049-square-window-corners.md)) | [app.md](app.md#hbs_ui), [app.md](app.md#hbstudio) |
+| 키보드와 IME, Zed 모양과 각진 모서리 (FS-UI-9, FS-UI-10) | `hbs_ui`, `hbstudio`(창의 바깥 모서리) | `crates/hbs_ui/src/focus.rs`, `crates/hbs_ui/src/input_buffer.rs`, `crates/hbs_ui/src/metrics.rs`, `crates/hbs_ui/src/toggle.rs`(토글 스위치의 조금 둥근 모서리, [ADR 0050](../../adr/0050-rounded-toggle-switch.md)), `crates/hbstudio/src/app_window.rs`(창을 여는 한 곳 `app_window::open`, [ADR 0049](../../adr/0049-square-window-corners.md)) | [app.md](app.md#hbs_ui), [app.md](app.md#hbstudio) |
 
 ### 3.15 비기능 (QLT)
 
@@ -280,8 +280,8 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 
 ### 4.4 키트 부품(`hbs_ui`)
 
-- **손댈 자리.** `crates/hbs_ui/src/<부품>.rs`와 `crates/hbs_ui/src/lib.rs`의 다시 내보내기, 시험 폴더 하나를 `crates/hbs_ui/tests/hbs_ui.rs`에 모듈로, 계약 [hbs_ui.md](../../interfaces/hbs_ui.md)의 부품 표와 절. 색은 `theme.rs`의 토큰, 치수는 `metrics.rs`의 `UiMetrics`에서만 짓는다(모서리 반경은 없다). 고정 문구는 `UiPhrase` 상수와 `expected_kit_strings`의 사본. gpui 예제에서 온 코드는 `crates/hbs_ui/NOTICE.md`와 파일 머리에 출처를 적는다. 지도: [키트의 부품](app.md#키트의-부품).
-- **지킬 규칙.** DR-2(`hbs_ui`는 다른 `hbs_*`를 모른다. `layers.json`의 `deps`가 비었다), PF-1, PF-2, RS-4(가상화), RS-5(상한은 코드 상수), [ux.md](../../spec/ux.md#9-스타일-기준) 9절과 [ADR 0046](../../adr/0046-square-corners.md)(각진 모서리), 상태는 색만이 아니라 아이콘과 글로 보인다(ux 3절), LC-3, LC-4.
+- **손댈 자리.** `crates/hbs_ui/src/<부품>.rs`와 `crates/hbs_ui/src/lib.rs`의 다시 내보내기, 시험 폴더 하나를 `crates/hbs_ui/tests/hbs_ui.rs`에 모듈로, 계약 [hbs_ui.md](../../interfaces/hbs_ui.md)의 부품 표와 절. 색은 `theme.rs`의 토큰, 치수는 `metrics.rs`의 `UiMetrics`에서만 짓는다(모서리 반경은 없다. 토글 스위치의 두 반경은 치수가 아니라 `toggle.rs`의 비공개 상수다). 고정 문구는 `UiPhrase` 상수와 `expected_kit_strings`의 사본. gpui 예제에서 온 코드는 `crates/hbs_ui/NOTICE.md`와 파일 머리에 출처를 적는다. 지도: [키트의 부품](app.md#키트의-부품).
+- **지킬 규칙.** DR-2(`hbs_ui`는 다른 `hbs_*`를 모른다. `layers.json`의 `deps`가 비었다), PF-1, PF-2, RS-4(가상화), RS-5(상한은 코드 상수), [ux.md](../../spec/ux.md#9-스타일-기준) 9절과 [ADR 0046](../../adr/0046-square-corners.md)(각진 모서리)과 [ADR 0050](../../adr/0050-rounded-toggle-switch.md)(토글 스위치만 조금 둥긂), 상태는 색만이 아니라 아이콘과 글로 보인다(ux 3절), LC-3, LC-4.
 - **꾸러미.** 계약 변경(`hbs_ui.md`의 토글 절이 "키트의 계약 변경이다"라고 적는다).
 - **시험.** `.\tools\cargo.ps1 test -p hbs_ui --all-features`. 하류는 `hbs_shell`, 그 부품을 쓰는 뷰([키트의 부품](app.md#키트의-부품)의 "쓰는 곳"), `hbstudio`(`tests/ui_corner/`, `tests/lang/`, `tests/surface/`)이고 범위 파일의 `crate` 줄로 넣는다.
 - **예.** `f2c5b15` AIC-TGL(키트의 `Toggle`: `toggle.rs`, `lib.rs`, `tests/toggle/`, `hbs_ui.md`, 쓰는 쪽 `hbs_view_settings`). 견본 창 `examples/gallery`의 쪽 `토글`(`toggle.rs`)은 뒤에 `2dbda47` FU-GA가 더했다(`main.rs`의 `ENTRIES`, `crates/hbs_ui/NOTICE.md`의 출처 줄, `hbs_ui.md`의 견본 절).
