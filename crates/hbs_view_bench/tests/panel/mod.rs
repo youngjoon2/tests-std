@@ -503,6 +503,27 @@ fn the_panel_state_lines_have_the_icon_of_their_state(cx: &mut TestAppContext) {
             .debug_bounds("status:triangle-alert.svg:통전 기록부 · 쓸 수 없음(저장소 위치 없음)")
             .is_some()
     );
+
+    visual.simulate_resize(size(px(160.), px(350.)));
+    visual.update(|w, cx| w.draw(cx).clear(cx));
+    let ledger = visual
+        .debug_bounds("status:triangle-alert.svg:통전 기록부 · 쓸 수 없음(저장소 위치 없음)")
+        .unwrap();
+    let words = visual
+        .debug_bounds("text:통전 기록부 · 쓸 수 없음(저장소 위치 없음)")
+        .unwrap();
+    let row_height = visual.update(|_, cx| {
+        panel
+            .read(cx)
+            .look
+            .read(cx)
+            .snapshot()
+            .metrics
+            .tree_row_height()
+    });
+    assert!(words.size.height >= px(2. * row_height));
+    assert!(words.right() <= ledger.right() && ledger.right() <= px(160.));
+    assert!(words.bottom() <= ledger.bottom());
 }
 
 fn discovered() -> (hbs_station::DiscoveryQuery, hbs_station::DiscoveryCandidate) {
