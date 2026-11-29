@@ -126,13 +126,6 @@ pub(crate) fn explorer(h: &AppHarness) -> ExplorerFrame {
     h.read(|assembly, cx| assembly.explorer().unwrap().read(cx).frame(cx))
 }
 
-/// Switches to the folder listing for cases that check its rows or open a non-script file.
-pub(crate) fn show_project_folders(h: &mut AppHarness) {
-    let view = h.read(|assembly, _| assembly.explorer().unwrap());
-    h.cx.update(|cx| view.update(cx, |view, cx| view.show_folders(true, cx)));
-    h.settle();
-}
-
 /// Writes the project of contract 27, opens its folder and lets the scan end.
 pub(crate) fn open_project(h: &mut AppHarness, scratch: &ScratchApp) {
     scratch.write_project();

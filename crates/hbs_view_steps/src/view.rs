@@ -147,6 +147,15 @@ fn folded_lines(built: &Built, folded: &HashSet<FoldKey>) -> Arc<[LineId]> {
     lines.into()
 }
 
+/// A slot card submitted in the last frame, used by the Studio measurement example.
+#[cfg(feature = "fixtures")]
+#[derive(Clone, Copy)]
+pub struct PaintedSlot {
+    pub index: usize,
+    pub bounds: gpui::Bounds<gpui::Pixels>,
+    pub selected: bool,
+}
+
 pub struct StepsView {
     document: DocumentId,
     services: StepsServices,
@@ -157,6 +166,8 @@ pub struct StepsView {
     row_offset: usize,
     slot_focus: FocusHandle,
     slot_scroll: gpui::UniformListScrollHandle,
+    #[cfg(feature = "fixtures")]
+    painted_slots: Rc<RefCell<Vec<PaintedSlot>>>,
     detail_go: FocusHandle,
     roles: Entity<VirtualList>,
     built: Option<Arc<Built>>,
@@ -327,6 +338,8 @@ pub fn create_steps(
             tree,
             slot_focus: focus_handle(tab_index, cx),
             slot_scroll: Default::default(),
+            #[cfg(feature = "fixtures")]
+            painted_slots: Default::default(),
             detail_go: focus_handle(tab_index + 8, cx),
             roles,
             visible_slot: None,
@@ -381,6 +394,11 @@ pub fn create_steps(
 }
 
 impl StepsView {
+    #[cfg(feature = "fixtures")]
+    pub fn painted_slots(&self) -> Vec<PaintedSlot> {
+        self.painted_slots.borrow().clone()
+    }
+
     pub fn frame(&self, cx: &App) -> StepsFrame {
         let mut frame = self.frame.clone();
         let painted = self.tree.read(cx).frame();

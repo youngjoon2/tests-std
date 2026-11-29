@@ -237,42 +237,62 @@ pub fn expected_status_words() -> StatusWords {
     }
 }
 
-/// The rows of the explorer after `open_folder` over the project of contract 27 (its
-/// `PROJECT_FILES` and `PROJECT_EMPTY_FOLDERS` written to a scratch folder) and the end of
-/// the scan, with nothing expanded and no filter: the entries at depth 0 in the contract order
-/// of `hbs_workspace.md` 27.4 (folders, then files; `.hbstudio` and `target` are not listed),
-/// with the rules and icons of `hbs_view_explorer.md` 49.3 and 49.4.3. Entry numbers are those
-/// of the whole scan: `drafts` 0, `tests` 1, `tests/전원 시험` 2, its test file 3,
-/// `tests/boot.hbt` 4, `README.md` 5. None of these rows reads the test index, so the rows do
-/// not depend on any file of the N lane.
-pub fn expected_explorer_after_open() -> Vec<ExplorerRow> {
-    let row = |entry: u32, label: &str, kind: ExplorerRowKind, icon: Icon| ExplorerRow {
-        entry: Some(entry),
+/// The initial Tests tree of the project of contract 27, after its two scripts are indexed.
+pub fn expected_explorer_after_open(lang: hbs_ui::UiLanguage) -> Vec<ExplorerRow> {
+    use hbs_view_explorer::Section;
+    let section = |section, expanded, title, hint| ExplorerRow {
+        entry: None,
         test: None,
         depth: 0,
-        label: SharedString::from(label.to_owned()),
-        kind,
+        label: SharedString::new_static(title),
+        kind: ExplorerRowKind::Section { section, expanded },
+        note: Some(SharedString::new_static(hint)),
+        icon: Some(Icon::Info),
+    };
+    let file = |entry, parts: &[&str]| ExplorerRow {
+        entry: Some(entry),
+        test: None,
+        depth: 1,
+        label: parts
+            .iter()
+            .collect::<std::path::PathBuf>()
+            .to_string_lossy()
+            .into(),
+        kind: ExplorerRowKind::File {
+            expanded: Some(false),
+        },
         note: None,
-        icon: Some(icon),
+        icon: Some(Icon::File),
     };
     vec![
-        row(
-            0,
-            "drafts",
-            ExplorerRowKind::Folder { expanded: false },
-            Icon::Folder,
+        section(
+            Section::Tests,
+            true,
+            lang.label("Test scripts", "테스트 스크립트"),
+            lang.label(
+                "Expand a script to see its tests",
+                "파일을 펼치면 테스트가 보입니다",
+            ),
         ),
-        row(
-            1,
-            "tests",
-            ExplorerRowKind::Folder { expanded: false },
-            Icon::Folder,
+        file(3, &["tests", "전원 시험", "power cycle.hbt"]),
+        file(4, &["tests", "boot.hbt"]),
+        section(
+            Section::Commands,
+            false,
+            lang.label("Commands", "명령"),
+            lang.label(
+                "Groups declared in project scripts",
+                "프로젝트 스크립트에 선언된 그룹 명령",
+            ),
         ),
-        row(
-            5,
-            "README.md",
-            ExplorerRowKind::File { expanded: None },
-            Icon::File,
+        section(
+            Section::Profiles,
+            false,
+            lang.label("DUT profiles", "DUT 프로필"),
+            lang.label(
+                "Board roles, device types and simulation model",
+                "보드의 역할, 장비 타입과 시뮬레이션 모델",
+            ),
         ),
     ]
 }

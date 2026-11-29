@@ -14,7 +14,7 @@ use hbstudio::{
     AppInputs, NoticeLevel, STATUS_ITEMS, StatusKind, fixtures::part1::expected_explorer_after_open,
 };
 
-use super::{Log, explorer, launch, notices, shell, show_project_folders};
+use super::{Log, explorer, launch, notices, shell};
 use crate::support::{AppHarness, ScratchApp};
 
 /// Studio opens one right dock and sizes its sidebars relative to the 14-DIP design font.
@@ -100,7 +100,6 @@ fn the_window_waits_for_the_ui_state_only_and_the_shell_is_drawn_while_the_folde
     assert_eq!(frame.state, ExplorerState::NoFolder);
     assert_eq!(frame.message.as_deref(), Some(EXPLORER_NO_FOLDER));
 
-    show_project_folders(&mut h);
     let root = scratch.project_root().to_path_buf();
     h.update(|assembly, cx| assembly.open_folder(&root, cx))
         .unwrap();
@@ -118,7 +117,10 @@ fn the_window_waits_for_the_ui_state_only_and_the_shell_is_drawn_while_the_folde
     let frame = explorer(&h);
     assert_eq!(frame.state, ExplorerState::Ready);
     assert_eq!(frame.message, None);
-    assert_eq!(*frame.rows, *expected_explorer_after_open());
+    assert_eq!(
+        *frame.rows,
+        *expected_explorer_after_open(hbs_ui::UiLanguage::Korean)
+    );
     assert_eq!(STATUS_ITEMS.len(), 3);
     assert!(notices(&h).is_empty());
     drop(main);

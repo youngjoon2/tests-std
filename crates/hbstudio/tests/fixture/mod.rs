@@ -320,35 +320,53 @@ fn every_string_stands_in_the_table_of_hbstudio_md() {
     );
 }
 
-/// Catches explorer rows that are not the depth-0 entries of contract 27's hand-written
-/// snapshot of the same project, in its order, with their numbers, names and kinds, or that
-/// carry a note, a test or a depth.
+/// Checks the grouped fixture against the ordered scripts in the contract 27 scan.
 #[test]
-fn the_explorer_rows_are_the_top_entries_of_the_contract_27_snapshot() {
+fn the_explorer_rows_group_the_scripts_of_the_contract_27_snapshot() {
+    use hbs_view_explorer::Section;
     let snapshot = snapshot_small();
-    let top: Vec<(u32, &std::path::Path, EntryKind)> = snapshot
+    let scripts: Vec<_> = snapshot
         .entries()
         .iter()
         .enumerate()
-        .filter(|(_, entry)| entry.depth == 0)
-        .map(|(index, entry)| (u32::try_from(index).unwrap(), &*entry.path, entry.kind))
+        .filter(|(_, e)| {
+            e.kind == EntryKind::File && e.path.extension().is_some_and(|ext| ext == "hbt")
+        })
         .collect();
-    let rows = expected_explorer_after_open();
-    assert_eq!(rows.len(), top.len());
-    for (row, (index, path, kind)) in rows.iter().zip(top) {
-        assert_eq!(row.entry, Some(index));
-        assert_eq!(row.label.as_ref(), path.to_str().unwrap());
-        assert_eq!((row.test, row.depth, &row.note), (None, 0, &None));
-        match kind {
-            EntryKind::Folder => {
-                assert_eq!(row.kind, ExplorerRowKind::Folder { expanded: false });
-                assert_eq!(row.icon, Some(hbs_ui::icons::Icon::Folder));
-            }
-            EntryKind::File => {
-                assert_eq!(row.kind, ExplorerRowKind::File { expanded: None });
-                assert_eq!(row.icon, Some(hbs_ui::icons::Icon::File));
-            }
-            EntryKind::Link => panic!("the project has no link"),
+    for language in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        let rows = expected_explorer_after_open(language);
+        let sections: Vec<_> = rows
+            .iter()
+            .filter_map(|r| match r.kind {
+                ExplorerRowKind::Section { section, expanded } => {
+                    assert_eq!((r.entry, r.test, r.depth), (None, None, 0));
+                    assert!(r.note.is_some());
+                    assert_eq!(r.icon, Some(hbs_ui::icons::Icon::Info));
+                    Some((section, expanded))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            sections,
+            [
+                (Section::Tests, true),
+                (Section::Commands, false),
+                (Section::Profiles, false)
+            ]
+        );
+        assert_eq!(rows.len(), sections.len() + scripts.len());
+        for (row, (index, entry)) in rows[1..1 + scripts.len()].iter().zip(&scripts) {
+            assert_eq!(row.entry, Some(u32::try_from(*index).unwrap()));
+            assert_eq!(row.label.as_ref(), entry.path.to_str().unwrap());
+            assert_eq!((row.test, row.depth, &row.note), (None, 1, &None));
+            assert_eq!(
+                row.kind,
+                ExplorerRowKind::File {
+                    expanded: Some(false)
+                }
+            );
+            assert_eq!(row.icon, Some(hbs_ui::icons::Icon::File));
         }
     }
 }

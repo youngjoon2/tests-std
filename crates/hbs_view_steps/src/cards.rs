@@ -10,6 +10,10 @@ impl StepsView {
         let look = self.appearance.clone();
         let weak = cx.weak_entity();
         let size = style.metrics;
+        #[cfg(feature = "fixtures")]
+        let painted = self.painted_slots.clone();
+        #[cfg(feature = "fixtures")]
+        painted.borrow_mut().clear();
         div()
             .id("slot-navigation")
             .track_focus(&self.slot_focus)
@@ -30,7 +34,7 @@ impl StepsView {
                             let hint = slot
                                 .number
                                 .map(|n| hbs_ui::ui_format!(style.language, "Line {n}", "{n}줄"));
-                            div()
+                            let card = div()
                                 .id(("slot-card", i))
                                 .debug_selector(move || format!("slot-card:{i}"))
                                 .h(px(size.rem_pixels(5.)))
@@ -81,7 +85,29 @@ impl StepsView {
                                     div()
                                         .text_color(style.theme.color(Token::TextAccent))
                                         .child(hbs_ui::painted_text(slot.preview.clone())),
+                                );
+                            #[cfg(feature = "fixtures")]
+                            let card = {
+                                let painted = painted.clone();
+                                let selected = line.is_some() && line == chosen;
+                                card.relative().child(
+                                    gpui::canvas(
+                                        |_, _, _| {},
+                                        move |bounds, _, _, _| {
+                                            painted.borrow_mut().push(PaintedSlot {
+                                                index: i,
+                                                bounds,
+                                                selected,
+                                            });
+                                        },
+                                    )
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .size_full(),
                                 )
+                            };
+                            card
                         })
                         .collect()
                 })

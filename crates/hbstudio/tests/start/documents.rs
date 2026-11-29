@@ -7,8 +7,8 @@ use hbs_workspace::{LINE_MAX_BYTES, NavTarget};
 use hbstudio::{NoticeLevel, fixtures::part1::expected_explorer_after_open};
 
 use super::{
-    active_title, document_at, explorer, launch, notices, open, open_project, shell,
-    show_project_folders, tabs, titles, type_query, view_focused, view_frame,
+    active_title, document_at, explorer, launch, notices, open, open_project, shell, tabs, titles,
+    type_query, view_focused, view_frame,
 };
 use crate::support::{AppHarness, ScratchApp};
 
@@ -18,32 +18,52 @@ use crate::support::{AppHarness, ScratchApp};
 #[gpui::test]
 fn enter_on_a_file_row_opens_its_tab_and_the_view_shows_its_first_lines(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-start-enter");
+    // Enter on a script with tests expands it. A script without indexed tests is a
+    // file leaf in this same default tree, so Enter opens the document itself.
+    let script = scratch.project_path("tests/notes.hbt");
+    scratch.write(&script, b"# Bench notes\n\n# Check the supply\n");
     let mut h = launch(cx, &scratch);
     open_project(&mut h, &scratch);
-    show_project_folders(&mut h);
     let mut main = h.main_window();
     main.draw();
-    assert_eq!(*explorer(&h).rows, *expected_explorer_after_open());
-
+    let rows = explorer(&h).rows;
     let tree = h.read(|assembly, cx| assembly.explorer().unwrap().focus_handle(cx));
     main.focus(&tree);
-    main.key("end");
+    let path = std::path::Path::new("tests").join("notes.hbt");
+    let index = rows
+        .iter()
+        .position(|row| row.label.as_ref() == path.to_str().unwrap())
+        .unwrap();
+    let mut other = rows.to_vec();
+    let leaf = other.remove(index);
+    assert_eq!(leaf.depth, 1);
+    assert_eq!(
+        leaf.kind,
+        hbs_view_explorer::ExplorerRowKind::File { expanded: None }
+    );
+    assert_eq!(
+        other,
+        expected_explorer_after_open(hbs_ui::UiLanguage::English)
+    );
+    main.key("home");
+    for _ in 0..index {
+        main.key("down");
+    }
     main.key("enter");
     main.draw();
-    let readme = scratch.project_path("README.md");
-    assert_eq!(titles(&h), [("README.md".to_owned(), false)]);
-    assert_eq!(active_title(&h).as_deref(), Some("README.md"));
-    let id = document_at(&h, &readme).unwrap();
+    assert_eq!(titles(&h), [("notes.hbt".to_owned(), false)]);
+    assert_eq!(active_title(&h).as_deref(), Some("notes.hbt"));
+    let id = document_at(&h, &script).unwrap();
     let frame = view_frame(&h, id);
     assert_eq!(
         frame.text().unwrap().as_bytes(),
-        scratch.read(&readme).unwrap().as_slice()
+        scratch.read(&script).unwrap().as_slice()
     );
     let numbers: Vec<usize> = frame.editor().rows.iter().map(|row| row.number).collect();
     assert_eq!(numbers, [1, 2, 3, 4]);
     assert!(view_focused(&mut h, &mut main, id));
     let info = tabs(&h).remove(0);
-    assert_eq!(info.title, "README.md");
+    assert_eq!(info.title, "notes.hbt");
     drop(main);
     drop(h);
     scratch.finish();
