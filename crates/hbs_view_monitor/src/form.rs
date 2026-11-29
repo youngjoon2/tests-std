@@ -142,8 +142,8 @@ impl Field {
         div()
             .flex()
             .flex_col()
-            .min_w(gpui::px(metrics.rem_pixels(100. / 14.)))
-            .max_w(gpui::px(metrics.rem_pixels(240. / 14.)))
+            .min_w(metrics.scaled_px(100.))
+            .max_w(metrics.scaled_px(240.))
             .child(self.title(lang).clone())
             .child(match &self.pick {
                 Some(pick) => pick.combo.clone().into_any_element(),
@@ -201,6 +201,9 @@ pub(super) struct Controls {
     simulation: bool,
 }
 impl Controls {
+    pub(super) fn effect_label(&self) -> Option<&SharedString> {
+        self.effect.as_ref().map(|(_, label)| label)
+    }
     pub fn new(
         look: Entity<UiAppearance>,
         tab: isize,
@@ -757,6 +760,7 @@ impl MonitorPanel {
             .items_center()
             .flex_wrap()
             .gap(gpui::px(style.metrics.space()));
+        let mut modes = style.segment_group();
         for (i, (key, title, kind)) in [
             ("monitor-read", lang.label("Read", "읽기"), ManualKind::Read),
             (
@@ -769,8 +773,9 @@ impl MonitorPanel {
         .enumerate()
         {
             let view = cx.weak_entity();
-            toolbar = toolbar.child(
+            modes = modes.child(
                 Button::new(key, title, &f.focus[i], self.look.clone())
+                    .kind(hbs_ui::ButtonKind::Segment)
                     .selected(f.kind == kind)
                     .disabled(f.simulation)
                     .unavailable(off.clone())
@@ -786,6 +791,7 @@ impl MonitorPanel {
                     }),
             );
         }
+        toolbar = toolbar.child(modes);
         // Before [Manual request]: the effect class of what it would send, a warning when it
         // puts power on, cannot be undone or checked, or is not known (FR-UXB-18). The guard and
         // the confirmations of the request are unchanged.
@@ -830,6 +836,7 @@ impl MonitorPanel {
                 &f.focus[3],
                 self.look.clone(),
             )
+            .icon_only(hbs_ui::icons::Icon::More)
             .selected(f.direct.is_some())
             .disabled(f.simulation)
             .unavailable(off)

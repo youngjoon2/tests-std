@@ -844,19 +844,54 @@ impl Render for BenchPanel {
             ));
         let summary = style
             .section(lang.label("Bench", "벤치"))
-            .child(style.section_row(
+            .relative()
+            .child(
+                div()
+                    .absolute()
+                    .right(style.metrics.scaled_px(10.))
+                    .top(style.metrics.scaled_px(5.))
+                    .id("bench-summary-info")
+                    .child(Icon::Info.draw(
+                        style.theme,
+                        hbs_ui::theme::Token::IconMuted,
+                        style.metrics,
+                    ))
+                    .tooltip({
+                        let look = look.clone();
+                        move |_, cx| {
+                            cx.new(|cx| {
+                                hbs_ui::Tooltip::new(
+                                    lang.label(
+                                        "The bench file maps DUT roles to devices and channels.",
+                                        "벤치 파일은 DUT 역할을 장치와 채널에 연결합니다.",
+                                    ),
+                                    look.clone(),
+                                    cx,
+                                )
+                            })
+                            .into()
+                        }
+                    }),
+            )
+            .child(style.section_row_with_label_width(
                 lang.label("Bench file", "벤치 파일"),
                 hbs_ui::TruncatedLabel::new("bench-file-value", file, look.clone()),
+                gpui::px(78.),
             ))
-            .child(style.section_row(
+            .child(style.section_row_with_label_width(
                 lang.label("State", "상태"),
                 div().children(state_label(
                     self.status.clone(),
                     severity_style(self.status_severity),
                     look,
                 )),
+                gpui::px(78.),
             ))
-            .child(style.section_row(lang.label("Ledger", "통전 기록부"), ledger));
+            .child(style.section_row_with_label_width(
+                lang.label("Ledger", "통전 기록부"),
+                ledger,
+                gpui::px(78.),
+            ));
         div()
             .id("bench-panel")
             .size_full()

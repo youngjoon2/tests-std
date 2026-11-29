@@ -234,13 +234,13 @@ fn the_panel_names_each_profiles_run_and_the_worst_stands_first(cx: &mut TestApp
             UiLanguage::Korean,
             Language::Korean,
             "DUT 프로필별 실행 · 3 / 4",
-            "돌지 않은 DUT 프로필 · d.dut.toml · 정지 완료",
+            "d.dut.toml · 실행하지 않음 · 정지 완료",
         ),
         (
             UiLanguage::English,
             Language::English,
             "Runs by DUT profile · 3 / 4",
-            "DUT profiles not run · d.dut.toml · Stopped",
+            "d.dut.toml · Not run · Stopped",
         ),
     ] {
         let (mut v, panel, s) = crate::support::open(cx, |_, s, a, w, c| {

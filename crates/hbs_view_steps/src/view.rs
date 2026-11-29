@@ -1431,11 +1431,9 @@ impl Render for StepsView {
                                                 div()
                                                     .flex()
                                                     .gap(px(style.metrics.space()))
-                                                    .child(div().w(relative(0.26)).child(
-                                                        hbs_ui::painted_text(lang.label(
-                                                            "Plan · Relative",
-                                                            "계획 · 상대",
-                                                        )),
+                                                     .child(div().w(relative(0.26)).min_w_0().px(style.metrics.scaled_px(6.)).child(
+                                                        hbs_ui::TruncatedLabel::new("slot-axis-hint",hbs_ui::ui_format!(lang,"relative · {end}","상대 · {end}"),self.appearance.clone())
+                                                        .secondary().with_tooltip(lanes.caption.clone()),
                                                     ))
                                                     .child(
                                                         div().flex_1().relative().flex().justify_end()
@@ -1508,32 +1506,9 @@ impl Render for StepsView {
                                     let original = row
                                         .line
                                         .and_then(|id| self.built.as_ref()?.originals.get(&id));
-                                    let mut detail = d;
-                                    if let Some((number, raw)) = original {
-                                        detail = detail.child(style.code_box(raw.trim().to_owned())).child(
-                                            style.section_row_with_label_width(
-                                                lang.label("Line", "줄"),
-                                                hbs_ui::painted_text(number.to_string()), gpui::px(style.metrics.rem_pixels(64. / 14.))),
-                                        );
-                                    } else {
-                                        detail = detail.child(style.code_box(row.label.clone()));
-                                    }
-                                    if let Some(timing) = row.detail.clone() {
-                                        detail = detail.child(style.section_row_with_label_width(
-                                            lang.label("Plan", "계획"),
-                                            hbs_ui::painted_text(timing), gpui::px(style.metrics.rem_pixels(64. / 14.))));
-                                    }
-                                    if let Some(reading) =
-                                        row.line.and_then(|line| self.slot()?.readings.get(&line))
-                                    {
-                                        detail = detail.child(style.section_row_with_label_width(
-                                            lang.label("Reading", "읽기"),
-                                            hbs_ui::painted_text(reading.clone()), gpui::px(style.metrics.rem_pixels(64. / 14.))));
-                                    }
-                                    detail.when_some(row.line, |d, line| {
+                                    let go = row.line.map(|line| {
                                         let view = cx.weak_entity();
-                                        d.child(
-                                            Button::new(
+                                        Button::new(
                                                 "slot-go-to-line",
                                                 lang.label("Go to line", "줄로 가기"),
                                                 &self.detail_go,
@@ -1545,9 +1520,32 @@ impl Render for StepsView {
                                                         cx.emit(GoToLine(line));
                                                     }
                                                 });
-                                            }),
-                                        )
-                                    })
+                                            })
+                                    });
+
+                                    let mut detail = d;
+                                    if let Some((number, raw)) = original {
+                                        detail = detail.child(style.code_box(raw.trim().to_owned())).child(
+                                            style.section_row_with_label_width(
+                                                lang.label("Line", "줄"),
+                                                div().flex().items_center().gap(style.metrics.scaled_px(5.)).child(hbs_ui::painted_text(number.to_string())).children(go), gpui::px(64.)),
+                                        );
+                                    } else {
+                                        detail = detail.child(style.code_box(row.label.clone())).children(go);
+                                    }
+                                    if let Some(timing) = row.detail.clone() {
+                                        detail = detail.child(style.section_row_with_label_width(
+                                            lang.label("Plan", "계획"),
+                                            hbs_ui::painted_text(timing), gpui::px(64.)));
+                                    }
+                                    if let Some(reading) =
+                                        row.line.and_then(|line| self.slot()?.readings.get(&line))
+                                    {
+                                        detail = detail.child(style.section_row_with_label_width(
+                                            lang.label("Reading", "읽기"),
+                                            hbs_ui::painted_text(reading.clone()), gpui::px(64.)));
+                                    }
+                                    detail
                                 },
                             )
                             .when_some(self.slot(), |d, slot| {
@@ -1559,11 +1557,11 @@ impl Render for StepsView {
                                                 lang.label("Where", "위치"),
                                                 slot.group
                                                     .clone()
-                                                    .unwrap_or_else(|| slot.title.clone()), gpui::px(style.metrics.rem_pixels(64. / 14.))),
+                                                    .unwrap_or_else(|| slot.title.clone()), gpui::px(64.)),
                                         )
                                         .child(style.section_row_with_label_width(
                                             lang.label("Rows", "행"),
-                                            hbs_ui::painted_text(slot.row_count.to_string()), gpui::px(style.metrics.rem_pixels(64. / 14.)))),
+                                            hbs_ui::painted_text(slot.row_count.to_string()), gpui::px(64.))),
                                 )
                             })
 ,

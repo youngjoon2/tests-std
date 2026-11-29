@@ -246,3 +246,5 @@ pub type StartedByWords = Rc<dyn Fn(&RunView, UiLanguage) -> Option<(SharedStrin
 조립은 RunPanel::header_tools로 실행과 디버그 아이콘을 머리에 둔다. RunPanel::select_tab은 Inspect·Breakpoints·Output을 고르고 show_results는 기존 결과 명령을 보낸다. 실행·DUT 구역, 관측의 값·출처·원천·시계와 상태를 나누어 보인다. 실행 설정은 대상, 테스트 파일과 범위, 옵션, DUT, 이미지 순이며 아래에 취소·실행과 현재 확인 상태가 있다.
 
 살아 있는 실행에 정지 관측이 있으면 Run의 State에도 정지 원인의 고정 낱말을 보인다. 종료 요청·종료 상태에 앞서 관측된 중단점을 현재 상태로 표시하지 않는다.
+
+실행 구역에는 종류·DUT, 상태, 시계 이름이 있는 시각과 실행 중 위치가 있다. 일시 정지 머리는 이유와 줄을 표시한다. 들여다보기 탭에서 읽지 못한 대상 상태의 값은 모름이고 이유는 툴팁에 있다. 실행 설정은 테스트, 대상과 프로필, 옵션 순서다. 범위는 단일 선택이며 프로필은 두 개씩 한 행에 표시한다.

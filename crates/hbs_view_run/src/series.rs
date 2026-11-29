@@ -103,30 +103,19 @@ pub(crate) fn lines(
         ));
     }
     let next = ended + usize::from(running.is_some());
-    let rest: Vec<String> = series.profiles.iter().skip(next).map(|p| name(p)).collect();
-    if !rest.is_empty() {
-        let rest = rest.join(", ");
-        lines.push(match &series.stopped {
+    for profile in series.profiles.iter().skip(next) {
+        let profile = name(profile);
+        let (state, icon) = match &series.stopped {
             Some(why) => (
-                hbs_ui::ui_format!(
-                    lang,
-                    "DUT profiles not run · {rest} · {}",
-                    "돌지 않은 DUT 프로필 · {rest} · {}",
-                    why.text(model)
-                )
-                .into(),
+                hbs_ui::ui_format!(lang, "Not run · {}", "실행하지 않음 · {}", why.text(model)),
                 Icon::Warning,
             ),
             None => (
-                hbs_ui::ui_format!(
-                    lang,
-                    "DUT profiles to run · {rest}",
-                    "남은 DUT 프로필 · {rest}"
-                )
-                .into(),
+                lang.label("Not run yet", "아직 실행하지 않음").to_owned(),
                 Icon::Info,
             ),
-        });
+        };
+        lines.push((format!("{profile} · {state}").into(), icon));
     }
     lines.into()
 }

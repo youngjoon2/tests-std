@@ -514,19 +514,24 @@ impl TreeSource for Rows {
                     ""
                 };
                 (
-                    r.profile.as_ref().map_or_else(
-                        || format!("{}:{}", r.line, r.column),
-                        |p| {
-                            hbs_ui::ui_format!(
-                                self.lang,
-                                "{}:{} · DUT profile {p}",
-                                "{}:{} · DUT 프로필 {p}",
-                                r.line,
-                                r.column
+                    format!("{}{stale}", r.message),
+                    Some(
+                        r.profile
+                            .as_ref()
+                            .map_or_else(
+                                || format!("{}:{}", r.line, r.column),
+                                |p| {
+                                    hbs_ui::ui_format!(
+                                        self.lang,
+                                        "{}:{} · DUT profile {p}",
+                                        "{}:{} · DUT 프로필 {p}",
+                                        r.line,
+                                        r.column
+                                    )
+                                },
                             )
-                        },
+                            .into(),
                     ),
-                    Some(format!("{}{stale}", r.message).into()),
                     Some(icon),
                 )
             }

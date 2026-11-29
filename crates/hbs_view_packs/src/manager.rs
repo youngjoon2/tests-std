@@ -818,33 +818,28 @@ impl PacksPanel {
         let style = self.look.read(cx).snapshot();
         let (op, key, title) = operations(style.language)[i];
         let view = cx.weak_entity();
+        let button = Button::new(key, title, &c.focus[i], self.look.clone())
+            .disabled_reason(self.reasons[i].clone())
+            .disabled(self.disabled[i])
+            .on_activate(move |_, cx| {
+                let _ = view.update(cx, |p, cx| p.request(op, cx));
+            });
+        if i >= 2 {
+            return button.into_any_element();
+        }
         div()
-            .min_w_0()
-            .flex_1()
             .flex()
             .flex_col()
-            .child(
-                Button::new(key, title, &c.focus[i], self.look.clone())
-                    .disabled_reason(self.reasons[i].clone())
-                    .disabled(self.disabled[i])
-                    .on_activate(move |_, cx| {
-                        let _ = view.update(cx, |p, cx| p.request(op, cx));
-                    }),
-            )
+            .items_start()
+            .child(button)
             .children(
                 self.reasons[i]
                     .as_ref()
-                    .filter(|r| {
-                        self.disabled[i]
-                            && (i.is_multiple_of(2) || self.reasons[i - 1].as_ref() != Some(*r))
-                    })
+                    .filter(|_| self.disabled[i])
                     .map(|r| {
-                        hbs_ui::TruncatedLabel::new(
-                            ("pack-refusal", i),
-                            r.clone(),
-                            self.look.clone(),
-                        )
-                        .secondary()
+                        div()
+                            .text_size(gpui::px(style.metrics.secondary_size()))
+                            .child(r.clone())
                     }),
             )
             .into_any_element()
@@ -852,21 +847,40 @@ impl PacksPanel {
     pub(super) fn permissions(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let c = self.controls.as_ref()?;
         let style = self.look.read(cx).snapshot();
+        let lang = style.language;
+        let key = lang.label("Pack ID to permit", "허용할 팩 id");
         Some(
             div()
                 .flex()
-                .items_start()
-                .px(gpui::px(style.metrics.padding()))
-                .gap(gpui::px(style.metrics.padding()))
+                .flex_col()
+                .min_w_0()
+                .px(style.metrics.scaled_px(10.))
+                .gap(style.metrics.scaled_px(4.))
                 .child(
                     div()
-                        .min_w_0()
-                        .flex_1()
-                        .child(style.language.label("Pack ID to permit", "허용할 팩 id"))
-                        .child(c.id.clone()),
+                        .flex()
+                        .items_center()
+                        .gap(style.metrics.scaled_px(6.))
+                        .child(hbs_ui::painted_text(key))
+                        .child(div().flex_1().min_w_0().child(c.id.clone()))
+                        .child(self.op_control(2, c, cx))
+                        .child(self.op_control(3, c, cx)),
                 )
-                .child(self.op_control(2, c, cx))
-                .child(self.op_control(3, c, cx))
+                .children(
+                    (2..4)
+                        .filter_map(|i| {
+                            self.reasons[i].as_ref().filter(|reason| {
+                                self.disabled[i]
+                                    && (i == 2 || self.reasons[i - 1].as_ref() != Some(*reason))
+                            })
+                        })
+                        .map(|r| {
+                            div()
+                                .text_size(gpui::px(style.metrics.secondary_size()))
+                                .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                                .child(hbs_ui::painted_text(r.clone()))
+                        }),
+                )
                 .into_any_element(),
         )
     }

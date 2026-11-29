@@ -104,6 +104,8 @@ pub(crate) fn text_current(key: &AnalysisKey, now: Option<&Now>) -> bool {
 /// The analysis whose decorations the widget holds.
 #[derive(Clone)]
 pub(crate) struct Decorated {
+    /// Top-level scopes, in source order, for the shared editor breadcrumb.
+    pub(crate) roots: Arc<[usize]>,
     pub(crate) analysis: Arc<DocumentAnalysis>,
     /// For each mark of the decorations, in their order, the index of its finding in
     /// `analysis.findings`.

@@ -504,19 +504,28 @@ impl Render for TestFormatView {
         let body = root
             .child(strip)
             .child(div().flex_1().min_h_0().child(table.clone()));
-        if grid.refused {
-            return body.child(
-                div()
-                    .p(gap)
-                    .text_size(gpui::px(style.metrics.secondary_size()))
-                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
-                    .child(lang.label(
-                        "Double-click a row or press Enter to go to that line in .hbt.",
-                        "행을 두 번 누르거나 Enter를 누르면 .hbt의 해당 줄로 이동합니다.",
-                    )),
-            );
-        }
         let row = table.read(cx).selected().and_then(|i| grid.rows.get(i));
+        if grid.refused {
+            return body
+                .when_some(row, |body, row| {
+                    body.child(
+                        div()
+                            .px(gap)
+                            .min_w_0()
+                            .child(hbs_ui::painted_text(row.cells[2].clone())),
+                    )
+                })
+                .child(
+                    div()
+                        .p(gap)
+                        .text_size(gpui::px(style.metrics.secondary_size()))
+                        .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                        .child(lang.label(
+                            "Double-click a row or press Enter to go to that line in .hbt.",
+                            "행을 두 번 누르거나 Enter를 누르면 .hbt의 해당 줄로 이동합니다.",
+                        )),
+                );
+        }
         body.when_some(row, |d, row| {
             d.child(
                 style
@@ -524,20 +533,31 @@ impl Render for TestFormatView {
                     .id("csv-details")
                     .max_h(gpui::relative(0.35))
                     .overflow_y_scroll()
-                    .child(style.section_row_with_label_width(
-                        lang.label("Slot", "슬롯"),
-                        row.mapping.clone(),
-                        gpui::px(style.metrics.rem_pixels(90. / 14.)),
-                    ))
+                    .relative()
+                    .child(
+                        div()
+                            .absolute()
+                            .right(style.metrics.scaled_px(10.))
+                            .top(style.metrics.scaled_px(4.))
+                            .max_w(gpui::relative(0.65))
+                            .child(
+                                hbs_ui::TruncatedLabel::new(
+                                    "csv-slot",
+                                    hbs_ui::ui_format!(lang, "Slot {}", "슬롯 {}", row.mapping),
+                                    self.appearance.clone(),
+                                )
+                                .secondary(),
+                            ),
+                    )
                     .child(style.section_row_with_label_width(
                         lang.label("CSV row", "CSV 행"),
                         style.code_box(row.raw.clone()),
-                        gpui::px(style.metrics.rem_pixels(90. / 14.)),
+                        gpui::px(90.),
                     ))
                     .child(style.section_row_with_label_width(
                         row.cells[7].clone(),
                         style.code_box(row.source.clone()),
-                        gpui::px(style.metrics.rem_pixels(90. / 14.)),
+                        gpui::px(90.),
                     )),
             )
         })

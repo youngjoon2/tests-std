@@ -184,20 +184,20 @@ pub(crate) fn axis_ruler(axis: &hbs_ui::lane::Axis, style: UiStyle) -> AnyElemen
                 ));
             }
             let mut left = bounds.left();
-            while left + px(4.) <= end {
+            while left + style.metrics.scaled_px(4.) <= end {
                 for offset in 0..4 {
                     window.paint_quad(fill(
                         Bounds::new(
                             point(
-                                left + px(offset as f32),
-                                bounds.bottom() - px((offset + 1) as f32),
+                                left + style.metrics.scaled_px(offset as f32),
+                                bounds.bottom() - style.metrics.scaled_px((offset + 1) as f32),
                             ),
                             size(px(1.), px(1.)),
                         ),
                         color,
                     ));
                 }
-                left += px(6.);
+                left += style.metrics.scaled_px(6.);
             }
             window.paint_quad(fill(
                 Bounds::new(
@@ -254,15 +254,18 @@ fn timeout_limit(origin: u16, end: u16, style: UiStyle) -> AnyElement {
             let middle = bounds.top() + bounds.size.height * 0.5;
             let color = style.theme.color(Token::SyntaxNumber);
             let mut x = start;
-            while x + px(2.) <= stop {
+            while x + style.metrics.scaled_px(2.) <= stop {
                 window.paint_quad(fill(
-                    Bounds::new(point(x, middle), size(px(2.), px(1.))),
+                    Bounds::new(point(x, middle), size(style.metrics.scaled_px(2.), px(1.))),
                     color,
                 ));
-                x += px(5.);
+                x += style.metrics.scaled_px(5.);
             }
             window.paint_quad(fill(
-                Bounds::new(point(stop, middle - px(4.)), size(px(1.), px(8.))),
+                Bounds::new(
+                    point(stop, middle - style.metrics.scaled_px(4.)),
+                    size(px(1.), style.metrics.scaled_px(8.)),
+                ),
                 color,
             ));
         },

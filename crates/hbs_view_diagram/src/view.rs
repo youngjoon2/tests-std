@@ -291,13 +291,7 @@ pub fn create_diagram(
                                                 )
                                                 .secondary()
                                                 .color(hbs_ui::theme::Token::TextMuted)
-                                                .with_tooltip(
-                                                    marks
-                                                        .iter()
-                                                        .map(|m| m.label.as_ref())
-                                                        .collect::<Vec<_>>()
-                                                        .join(" · "),
-                                                ),
+                                                .with_tooltip(data.tooltips[i].clone()),
                                             ),
                                     ),
                             )

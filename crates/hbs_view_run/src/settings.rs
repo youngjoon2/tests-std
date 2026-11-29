@@ -29,7 +29,7 @@ enum Row<'a> {
     /// none to choose.
     Image(Option<&'a Name>),
     RealTime,
-    Profile(&'a Arc<Path>),
+    Profiles(&'a [Arc<Path>], usize),
     Target,
     Debug,
     PauseOnFailure,
@@ -69,7 +69,7 @@ impl Choices {
         let scope_start = 1 + self.files.len();
         let target = scope_start + self.scopes.len();
         let profiles = target + 2;
-        let image = profiles + self.profiles.len();
+        let image = profiles + self.profiles.len().div_ceil(2);
         let options = image + self.image_rows();
         match index {
             0 => Some(Row::Section(lang.label("Tests", "테스트"))),
@@ -79,7 +79,13 @@ impl Choices {
                 lang.label("Target and profiles", "대상과 프로필"),
             )),
             i if i == target + 1 => Some(Row::Target),
-            i if i < image => self.profiles.get(i - profiles).map(Row::Profile),
+            i if i < image => {
+                let start = (i - profiles) * 2;
+                Some(Row::Profiles(
+                    &self.profiles[start..(start + 2).min(self.profiles.len())],
+                    start,
+                ))
+            }
             i if i < options => Some(Row::Image(
                 self.images
                     .as_ref()
@@ -127,7 +133,11 @@ fn switch(lang: hbs_ui::UiLanguage, on: bool) -> Option<gpui::SharedString> {
 }
 impl Choices {
     fn len(&self) -> usize {
-        self.scopes.len() + self.files.len() + self.image_rows() + self.profiles.len() + 7
+        self.scopes.len()
+            + self.files.len()
+            + self.image_rows()
+            + self.profiles.len().div_ceil(2)
+            + 7
     }
     fn labels(&self, row: Row<'_>) -> (String, Option<gpui::SharedString>) {
         let lang = self.lang;
@@ -189,12 +199,7 @@ impl Choices {
                     switch(lang, self.real_time)
                 },
             ),
-            Row::Profile(p) => (
-                self.file_name(p),
-                self.chosen_profiles
-                    .contains(p)
-                    .then(|| lang.label("Selected", "선택됨").into()),
-            ),
+            Row::Profiles(_, _) => (lang.label("DUT profiles", "DUT 프로필").to_owned(), None),
             Row::Debug => (
                 lang.label("Debug run", "디버그 실행").to_owned(),
                 switch(lang, self.debug),
@@ -674,6 +679,8 @@ pub struct RunSettingsView {
     target_focus: [FocusHandle; 2],
     option_focus: [FocusHandle; 3],
     image_focus: Vec<FocusHandle>,
+    profile_focus: Vec<FocusHandle>,
+    profile_column: usize,
     focus: [FocusHandle; 2],
     region: FocusRegion,
     launch: Entity<Launch>,
@@ -807,6 +814,8 @@ pub fn create_run_settings(
             services: s,
             list,
             image_focus: Vec::new(),
+            profile_focus: Vec::new(),
+            profile_column: 0,
             option_focus: std::array::from_fn(|i| focus_handle(tab_index + 5 + i as isize, cx)),
             target_focus: std::array::from_fn(|i| focus_handle(tab_index + 3 + i as isize, cx)),
             appearance: a,
@@ -1030,6 +1039,8 @@ impl RunSettingsView {
             .collect()
     }
     fn publish(&mut self, choices: Choices, cx: &mut Context<Self>) {
+        self.profile_focus
+            .resize_with(choices.profiles.len(), || cx.focus_handle());
         self.image_focus
             .resize_with(choices.image_rows(), || cx.focus_handle());
         self.choices = Rc::new(choices);
@@ -1585,6 +1596,63 @@ impl RunSettingsView {
             }
             return heading.into_any_element();
         }
+        if let Row::Profiles(paths, start) = row {
+            let mut group = div()
+                .flex()
+                .size_full()
+                .items_center()
+                .gap(style.metrics.scaled_px(8.));
+            if start == 0 {
+                group = group.child(hbs_ui::painted_text(
+                    lang.label("DUT profiles", "DUT 프로필"),
+                ));
+            }
+            for (column, path) in paths.iter().enumerate() {
+                let selected = self.choices.chosen_profiles.contains(path);
+                let title = path
+                    .file_name()
+                    .and_then(|p| p.to_str())
+                    .map(|p| p.strip_suffix(".dut.toml").unwrap_or(p))
+                    .map_or_else(|| path.display().to_string(), str::to_owned);
+                let handle = &self.profile_focus[start + column];
+                let weak = view.clone();
+                let generation = self.choices.generation;
+                group = group.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .min_w_0()
+                        .child(style.checkbox_mark(selected))
+                        .child(
+                            Button::new(
+                                ("run-profile-choice", start + column),
+                                title,
+                                handle,
+                                self.appearance.clone(),
+                            )
+                            .kind(hbs_ui::ButtonKind::Text)
+                            .tooltip_label(path.display().to_string())
+                            .on_activate(move |_, cx| {
+                                let _ = weak.update(cx, |v, cx| {
+                                    if v.choices.generation == generation {
+                                        v.profile_column = column;
+                                        v.activate_choice(i, cx);
+                                    }
+                                });
+                            }),
+                        ),
+                );
+            }
+            if start == 0 && self.choices.selected_target == Some(Target::Simulation) {
+                group = group.child(
+                    div()
+                        .text_size(gpui::px(style.metrics.secondary_size()))
+                        .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                        .child(lang.label("One run per profile", "프로필마다 한 번 실행")),
+                );
+            }
+            return group.into_any_element();
+        }
         if matches!(row, Row::Target) {
             return div()
                 .px(gpui::px(style.metrics.padding()))
@@ -1755,7 +1823,6 @@ impl RunSettingsView {
         let file = matches!(row, Row::File(_));
         let chosen = match row {
             Row::File(path) => Some(self.choices.chosen_files.contains(path)),
-            Row::Profile(path) => Some(self.choices.chosen_profiles.contains(path)),
             Row::Scope(c) => Some(c.scope.is_some() && c.scope == self.choices.selected),
             _ => None,
         };
@@ -1857,7 +1924,8 @@ impl RunSettingsView {
                     .to_owned(),
             }))),
             Some(Row::RealTime) => self.set_real_time(!self.frame.real_time, cx),
-            Some(Row::Profile(p)) => {
+            Some(Row::Profiles(paths, _)) => {
+                let p = &paths[self.profile_column.min(paths.len() - 1)];
                 // A simulation runs each chosen profile; a bench run takes one (judgment D-28).
                 if self.services.context.read(cx).snapshot().target == Some(Target::Bench) {
                     self.select_dut(p.clone(), cx)
@@ -2072,7 +2140,22 @@ impl Render for RunSettingsView {
                         let selected = v.list.read(cx).selected();
                         let key = e.keystroke.key.as_str();
                         match key {
+                            "left" | "right"
+                                if selected.is_some_and(|i| {
+                                    matches!(v.choices.row_of(i), Some(Row::Profiles(..)))
+                                }) =>
+                            {
+                                v.profile_column = usize::from(key == "right");
+                                if let Some(Row::Profiles(paths, start)) =
+                                    selected.and_then(|i| v.choices.row_of(i))
+                                {
+                                    v.profile_focus[start + v.profile_column.min(paths.len() - 1)]
+                                        .focus(window, cx);
+                                }
+                                cx.stop_propagation();
+                            }
                             "home" | "end" | "up" | "down" => {
+                                v.profile_column = 0;
                                 if let Some(i) = v.choices.keyboard_row(key, selected) {
                                     let _ = v.list.update(cx, |list, cx| list.select(i, cx));
                                 }

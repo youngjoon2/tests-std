@@ -1331,7 +1331,7 @@ impl Render for ConversationPanel {
                                         text,
                                         icon: Some(icon),
                                         ..
-                                    } => row.pl(gpui::px(style.metrics.rem_pixels(24. / 14.))).child(state_line(
+                                    } => row.pl(style.metrics.scaled_px(24.)).child(state_line(
                                         &painted,
                                         text.clone(),
                                         *icon,
@@ -1349,7 +1349,7 @@ impl Render for ConversationPanel {
                                         let card = *card;
                                         let refuse = view.clone();
                                         let row = row
-                                            .pl(gpui::px(style.metrics.rem_pixels(24. / 14.)))
+                                            .pl(style.metrics.scaled_px(24.))
                                             .flex()
                                             .items_center()
                                             .gap_1()

@@ -447,7 +447,7 @@ struct MonitorHeader {
 }
 impl Render for MonitorHeader {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().children(self.panel.read(cx).head_element())
+        div().children(self.panel.read(cx).head_element(cx))
     }
 }
 impl MonitorPanel {
@@ -461,7 +461,7 @@ impl MonitorPanel {
         })
         .into()
     }
-    fn head_element(&self) -> Option<gpui::AnyElement> {
+    fn head_element(&self, cx: &gpui::App) -> Option<gpui::AnyElement> {
         self.head.as_ref().and_then(|head| {
             let (icon, tone) = match head.severity {
                 Severity::Info => (hbs_ui::icons::Icon::Info, hbs_ui::StatusTone::Info),
@@ -469,16 +469,33 @@ impl MonitorPanel {
                 Severity::Warning => (hbs_ui::icons::Icon::Warning, hbs_ui::StatusTone::Warning),
                 Severity::Error => (hbs_ui::icons::Icon::Error, hbs_ui::StatusTone::Error),
             };
+            let effect = self.form.as_ref().and_then(|f| f.effect_label());
             hbs_ui::StatusLabel::new(head.text.clone(), icon, tone, self.look.clone())
                 .ok()
-                .map(|label| label.chip().into_any_element())
+                .map(|label| {
+                    let style = self.look.read(cx).snapshot();
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(style.metrics.scaled_px(8.))
+                        .child(label.chip())
+                        .children(effect.map(|word| {
+                            div()
+                                .text_size(gpui::px(style.metrics.secondary_size()))
+                                .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                                .child(word.clone())
+                        }))
+                        .into_any_element()
+                })
         })
     }
 }
 impl Render for MonitorPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The head is a status: icon and words (ux.md 3).
-        let head = (!self.docked_header).then(|| self.head_element()).flatten();
+        let head = (!self.docked_header)
+            .then(|| self.head_element(cx))
+            .flatten();
         let style = self.look.read(cx).snapshot();
         let lang = style.language;
         let selected = self
@@ -532,7 +549,11 @@ impl Render for MonitorPanel {
                                             },
                                         ),
                                     )
-                                    .child(hbs_ui::painted_text(lang.label("Strip", "띠"))),
+                                    .child(
+                                        div()
+                                            .pl(gpui::px(style.metrics.space()))
+                                            .child(hbs_ui::painted_text(lang.label("Strip", "띠"))),
+                                    ),
                             )
                             .child(div().min_h_0().flex_1().child(self.list.clone())),
                     ),

@@ -698,6 +698,7 @@ fn entry_lines(
     lines
         .into_iter()
         .enumerate()
+        .skip(1)
         .map(|(i, (text, icon))| DetailLine {
             field: match i {
                 1 => Some((
@@ -754,6 +755,22 @@ impl Render for PacksPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.look.read(cx).snapshot();
         let lang = style.language;
+        let heading = self
+            .list
+            .read(cx)
+            .selected()
+            .and_then(|i| self.rows.borrow().get(i)?.pack)
+            .and_then(|(i, place)| {
+                let p = self.registry.as_ref()?.registry.packs().get(i)?;
+                Some(format!(
+                    "{} {} · {}",
+                    p.id.as_str(),
+                    p.version,
+                    place_name(lang, place)
+                ))
+            })
+            .filter(|_| self.report.is_none())
+            .unwrap_or_else(|| lang.label("Details", "상세").to_owned());
         if let Some(dialog) = self.install_dialog(cx) {
             return div()
                 .size_full()
@@ -783,7 +800,7 @@ impl Render for PacksPanel {
                     )
                     .child(
                         style
-                            .section(lang.label("Details", "상세"))
+                            .section(heading)
                             .flex_1()
                             .min_w_0()
                             .border_l_1()

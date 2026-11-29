@@ -73,3 +73,5 @@ pub struct NewProjectOffer { pub name: String, pub detail: Option<String>, pub r
 도구 줄에는 문서 이름과 원본 경로 툴팁이 있다. 현재 프로필의 출처는 항목 구역에서 한 번만 밝힌다. 상속한 값과 저장본에서 바뀐 값은 각각의 원본과 함께 표시한다.
 
 프로필의 키와 값은 고정 높이로 가상화한 두 칸이다. 값은 내용 글꼴로 표시한다. Enter나 두 번 누르기로 편집하고 Ctrl+C는 선택한 키와 표시 값을 함께 복사한다.
+
+조립은 `DutView::editor_toolbar`에 문서 경로를 넘겨 경로 및 열기·되돌리기·다시하기·저장을 셸의 하위 보기 선택과 같은 도구 줄에 놓는다.

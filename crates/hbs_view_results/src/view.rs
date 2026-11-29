@@ -1058,7 +1058,7 @@ impl Render for ResultsView {
                 .child(
                     div()
                         .debug_selector(|| "results-history-column".to_string())
-                        .w(gpui::px(style.metrics.rem_pixels(330. / 14.)))
+                        .w(style.metrics.scaled_px(330.))
                         .max_w(gpui::relative(0.5))
                         .flex_shrink_0()
                         .min_w_0()

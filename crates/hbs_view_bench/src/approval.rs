@@ -689,7 +689,7 @@ impl Render for ApprovalDialog {
                 [lang.label("Software cannot provide an emergency stop.",SAFETY_NOTICE),lang.label("If the host stops or the process tree is terminated, only the instrument watchdog and OVP/OCP remain active.",HARDWARE_NOTICE)]
                     .map(|notice| div().debug_selector(move || notice.into()).child(notice)),
             )
-            .child(div().h(px(style.metrics.rem_pixels(250. / 14.))).child(self.tree.clone()));
+            .child(div().h(style.metrics.scaled_px(250.)).child(self.tree.clone()));
         if self.purpose == ApprovalPurpose::Permit {
             // The kit's toggle (package AIC-TGL): the name stays, the switch shows the state.
             let label = lang.label(

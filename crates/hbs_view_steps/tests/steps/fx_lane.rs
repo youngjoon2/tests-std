@@ -267,11 +267,7 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
     assert!((second.1 - at(0.4333)).abs() < 1.5, "{second:?}");
     assert!((bounds(&mut h, "lane-start:steps-1").0 - at(0.2067)).abs() < 1.5);
     assert!(h.cx.debug_bounds("lane-lead:steps-1").is_none());
-    for words in [
-        "text:기준 ━ 3 s",
-        "text:200 ms ━ 1 s",
-        "text:창 레인 · 계획 · 상대 · 비례 축 · 기준 ━ 3 s · 빗금: 지령부터 응답까지, 모름(장비 동작)",
-    ] {
+    for words in ["text:기준 ━ 3 s", "text:200 ms ━ 1 s", "text:상대 · 3 s"] {
         assert!(h.cx.debug_bounds(words).is_some(), "{words}");
     }
     assert!(h.cx.debug_bounds("lane-label:steps-1").is_some());

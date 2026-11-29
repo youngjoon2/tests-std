@@ -134,6 +134,7 @@ pub struct ExplorerView {
         Entity<hbs_workspace::Analysis>,
     )>,
     caret_task: Option<gpui::Task<()>>,
+    caret_pending: bool,
     caret_target: Option<(u64, u32, Option<u32>)>,
     folders: bool,
     root_open: bool,
@@ -241,6 +242,7 @@ impl ExplorerView {
             selection_subscriptions: Vec::new(),
             caret_documents: None,
             caret_task: None,
+            caret_pending: false,
             caret_target: None,
             folders: false,
             root_open: true,
@@ -679,6 +681,7 @@ impl ExplorerView {
                     return;
                 }
                 v.caret_target = target;
+                v.caret_pending = true;
                 let expanded = Arc::make_mut(&mut v.expanded);
                 let mut changed = v.folders && !v.root_open;
                 if v.folders {
@@ -704,13 +707,16 @@ impl ExplorerView {
         }));
     }
     fn select_caret(&mut self, cx: &mut Context<Self>) {
-        if let Some((generation, entry, test)) = self.caret_target {
+        if self.caret_pending
+            && let Some((generation, entry, test)) = self.caret_target
+        {
             let id = if let Some(test) = test {
                 format!("{generation}.{entry}.{test}")
             } else {
                 format!("{generation}.{entry}")
             };
             if self.shown.source.position(&id).is_some() {
+                self.caret_pending = false;
                 self.tree.update(cx, |tree, cx| {
                     let _ = tree.select(&id, cx);
                 });

@@ -1044,7 +1044,7 @@ impl Render for RunPanel {
         let run = style
             .section(lang.label("Run", "실행"))
             .child(
-                style.section_row(
+                style.section_row_with_label_width(
                     lang.label("Kind", "종류"),
                     div()
                         .flex()
@@ -1063,16 +1063,19 @@ impl Render for RunPanel {
                                 self.appearance.clone(),
                             )
                         })),
+                    gpui::px(74.),
                 ),
             )
-            .child(style.section_row(
+            .child(style.section_row_with_label_width(
                 lang.label("State", "상태"),
                 crate::label(lang, status.to_owned(), icon, &self.appearance),
+                gpui::px(74.),
             ))
             .when_some(self.frame.debug.as_ref(), |section, debug| {
-                section.child(style.section_row(
-                    lang.label("Observation time", "관찰 시각"),
+                section.child(style.section_row_with_label_width(
+                    lang.label("Clock", "시계"),
                     div().whitespace_nowrap().child(debug.timestamp.clone()),
+                    gpui::px(74.),
                 ))
             })
             .when_some(self.replay_frame.as_ref(), |section, replay| {
