@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-29 | main@692a7ad(origin 같음, 전체 시험·전체 gate·gate 자체 시험 PASS) | 돌고 있는 꾸러미 없음
+updated: 2026-11-29 | main@692a7ad(origin 같음, 전체 시험·전체 gate·gate 자체 시험 PASS) | **경미한 후속 후보 정리 FU 물결 1 running**: FU-TOOL(n2), FU-ENG(n3), FU-GA(g2), FU-GB(g1). 물결 2: FU-RUN, FU-DOC. 공통 `packages/FU/common.md`(소유자 "계정 전환했으니 계속 진행" 2026-11-29)
 
 **지금.** 단계 0~7, 전체 검토와 수정 물결, cmd 준비, 블랙박스 검증, AI 조작과 그 후속, 문서 정리가 모두 main에 들어갔다. 그 뒤 소유자 요청 "아키텍처, 코드 지도, 기능사양서를 문서로 정리해줄래? 다른 에이전트가 이어받아도 그대로이어서 진행 가능하도록"(2026-11-28)의 꾸러미 여덟(DOC-SET)과, 소유자 답(2026-11-29) L1~L3의 꾸러미 넷(APP-DIR, WIN-CORNER, LIC, STD-TEXT)이 들어갔다. 이어받는 사람은 main의 `docs/process/handover.md`(이어받기 안내)부터 읽는다. 남은 것은 소유자 확인, 실장비, 소유자의 결정, 경미한 후속 후보다(아래). 새 꾸러미는 소유자의 방향을 받은 뒤에 띄운다.
 
