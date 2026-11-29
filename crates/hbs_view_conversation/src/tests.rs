@@ -479,9 +479,7 @@ fn a_permission_card_is_drawn_in_the_history_at_its_tools_place() {
     assert!(
         lines[card..later]
             .iter()
-            .filter(|l| matches!(l, HistoryLine::Choice { .. }))
-            .count()
-            == 2
+            .any(|l| matches!(l, HistoryLine::Choice { count: 2, .. }))
     );
     // Drawn inside the history region, above the later note.
     let region = cx

@@ -71,10 +71,10 @@ enum HistoryLine {
         text: SharedString,
         token: hbs_assist::acp::PermissionToken,
     },
-    /// The choice `choice` of the card of `token`: its button and why it is off, if it is.
+    /// The card’s action row wraps its declared choices at the available width.
     Choice {
         token: hbs_assist::acp::PermissionToken,
-        choice: usize,
+        count: usize,
     },
     /// A piece of a line of the AI operation card `card` (contract 59): its head, its grade or
     /// its arguments, or its state, drawn with the state's icon on its first piece.
@@ -121,10 +121,10 @@ fn history_lines(
                 });
             }
         }
-        for choice in 0..card.choices.len() {
+        if !card.choices.is_empty() {
             lines.push(HistoryLine::Choice {
                 token: card.token,
-                choice,
+                count: card.choices.len(),
             });
         }
     };
@@ -371,7 +371,7 @@ impl ConversationPanel {
             revoke_focus: BTreeMap::new(),
             summary: None,
             summary_task: None,
-            history_scroll: ListState::new(0, gpui::ListAlignment::Bottom, gpui::px(0.)),
+            history_scroll: ListState::new(0, gpui::ListAlignment::Top, gpui::px(0.)),
             history_focus: focus_handle(0, cx),
             history_chosen: None,
             painted: Default::default(),
@@ -1279,21 +1279,34 @@ impl Render for ConversationPanel {
                                         )
                                         .pl(gpui::px(style.metrics.padding()))
                                         .child(card_text(&painted, text.clone())),
-                                    HistoryLine::Choice { token, choice } => {
-                                        let row =
-                                            row.pl(gpui::px(24.)).flex().items_center().gap_1();
-                                        match choice_row(
-                                            &cards,
-                                            &handles,
-                                            *token,
-                                            *choice,
-                                            language,
-                                            &appearance,
-                                            &view,
-                                        ) {
-                                            Some(children) => row.children(children),
-                                            None => row,
+                                    HistoryLine::Choice { token, count } => {
+                                        let mut choices = row
+                                            .flex()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap_1()
+                                            .border_l_1()
+                                            .border_b_1()
+                                            .border_color(
+                                                style
+                                                    .theme
+                                                    .color(hbs_ui::theme::Token::BorderFocused),
+                                            )
+                                            .px(gpui::px(style.metrics.padding()));
+                                        for choice in 0..*count {
+                                            if let Some(items) = choice_row(
+                                                &cards,
+                                                &handles,
+                                                *token,
+                                                choice,
+                                                language,
+                                                &appearance,
+                                                &view,
+                                            ) {
+                                                choices = choices.children(items);
+                                            }
                                         }
+                                        choices
                                     }
                                     HistoryLine::Operation {
                                         text,
