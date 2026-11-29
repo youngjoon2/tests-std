@@ -4,6 +4,8 @@ use hbs_shell::{Shell, ShellOverlay};
 use hbstudio::Assembly;
 use std::path::Path;
 
+const RESULTS_FOLDER: &str = "20260101T000000Z-00000001";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Scene {
     Welcome,
@@ -200,7 +202,7 @@ impl Scene {
                     .cloned()
                     .ok_or("Runs missing")?;
                 runs.update(cx, |r, cx| {
-                    r.open_record(&project.join(".hbstudio/runs/20260101T000000Z-example"), cx)
+                    r.open_record(&project.join(".hbstudio/runs").join(RESULTS_FOLDER), cx)
                 })
                 .map_err(|e| format!("Opening record: {e:?}"))
             }
@@ -278,8 +280,38 @@ impl Scene {
                 panel(hbstudio::PANEL_RUN) && app.run_panel()?.read(cx).frame().debug.is_some()
             }
             Self::Results => {
+                let frame = app.results_view()?.read(cx).frame();
+                let hbs_runs::HistoryState::Ready(entries) = frame.history? else {
+                    return None;
+                };
+                let [entry] = entries.as_ref() else {
+                    return None;
+                };
+                let header = entry.header.as_ref()?;
+                let shown = frame.shown?;
                 panel(hbstudio::PANEL_RESULTS)
-                    && !app.results_view()?.read(cx).frame().shown?.rows.is_empty()
+                    && matches!(
+                        entry.state,
+                        hbs_runs::EntryState::Recorded { complete: true, .. }
+                    )
+                    && entry.folder == shown.folder
+                    && entry.started_utc.as_deref() == Some(header.started_utc.as_str())
+                    && format!("{}-{}", header.started_utc, header.run) == RESULTS_FOLDER
+                    && frame.history_rows.iter().any(|row| {
+                        row.label
+                            .as_ref()
+                            .is_some_and(|text| text.contains(header.started_utc.as_str()))
+                    })
+                    && frame.visible_rows.iter().any(|row| {
+                        row.label
+                            .as_ref()
+                            .is_some_and(|text| text.contains("Rail and measurements"))
+                    })
+                    && shown.rows.iter().any(|row| {
+                        row.verdict == hbs_schema::Verdict::Fail
+                            && row.title.as_ref() == "expect main.current in 1 A .. 2 A"
+                            && !row.evidence.is_empty()
+                    })
             }
             Self::Bench => panel("hbstudio.panel.bench"),
             Self::Wizard => {
