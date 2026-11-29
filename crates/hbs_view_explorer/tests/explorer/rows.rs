@@ -580,9 +580,56 @@ fn scripts_commands_and_profiles_come_from_the_index(cx: &mut TestAppContext) {
         [false, false, true],
         Some(&file),
     );
-    assert_eq!(detail[3].note.as_deref(), Some("Selected"));
+    assert_eq!(detail[3].icon, Some(Icon::Warning));
+    assert!(
+        detail[3]
+            .note
+            .as_deref()
+            .unwrap()
+            .starts_with("Selected · ")
+    );
+    assert!(
+        detail[3]
+            .note
+            .as_deref()
+            .unwrap()
+            .contains(&*detail[4].label)
+    );
     assert_eq!(detail[4].depth, 2);
     assert!(!detail[4].label.is_empty());
+    scratch.finish();
+}
+
+#[gpui::test]
+fn tests_filter_keeps_unknown_files_and_reveals_matching_tests(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("scripts-tag-filter");
+    scratch.write(
+        &["suite.hbt"],
+        b"test Yes\n  tags smoke\n  wait 1 ms\ntest No\n  tags bench\n",
+    );
+    scratch.write(&["broken.hbt"], NOT_UTF8);
+    let mut h = ExplorerHarness::new(cx);
+    h.open_folder(scratch.root()).unwrap();
+    ready(&mut h);
+    h.update(|v, _, cx| v.show_folders(false, cx));
+    h.set_filter("smoke");
+    h.draw();
+    let frame = h.frame();
+    let labels = frame
+        .rows
+        .iter()
+        .map(|r| r.label.as_str())
+        .collect::<Vec<_>>();
+    assert!(
+        labels.contains(&"Yes") && !labels.contains(&"No"),
+        "{labels:?}"
+    );
+    assert!(
+        frame
+            .rows
+            .iter()
+            .any(|r| r.label == "broken.hbt" && r.icon == Some(Icon::Warning))
+    );
     scratch.finish();
 }
 

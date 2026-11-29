@@ -276,7 +276,7 @@ impl ProjectSnapshot {
 
     /// Group declarations in the saved script, in source order. The index state
     /// distinguishes an unreadable or pending file from an indexed empty file.
-    pub fn groups(&self, entry: u32) -> &[Arc<str>] {
+    pub fn groups(&self, entry: u32) -> &[(Arc<str>, hbs_text::LineId)] {
         self.index.groups(entry as usize)
     }
 

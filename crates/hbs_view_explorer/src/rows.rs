@@ -59,6 +59,22 @@ pub enum Section {
 }
 
 impl Section {
+    pub(crate) fn hint(self, lang: hbs_ui::UiLanguage) -> &'static str {
+        match self {
+            Self::Tests => lang.label(
+                "Expand a script to see its tests",
+                "파일을 펼치면 테스트가 보입니다",
+            ),
+            Self::Commands => lang.label(
+                "Groups declared in project scripts",
+                "프로젝트 스크립트에 선언된 그룹 명령",
+            ),
+            Self::Profiles => lang.label(
+                "Board roles, device types and simulation model",
+                "보드의 역할, 장비 타입과 시뮬레이션 모델",
+            ),
+        }
+    }
     pub(crate) const fn index(self) -> usize {
         self as usize
     }
@@ -208,31 +224,13 @@ pub fn script_rows(
             None,
         ));
     }
-    for (section, title, hint) in [
+    for (section, title) in [
         (
             Section::Tests,
             lang.label("Test scripts", "테스트 스크립트"),
-            lang.label(
-                "Expand a script to see its tests",
-                "파일을 펼치면 테스트가 보입니다",
-            ),
         ),
-        (
-            Section::Commands,
-            lang.label("Commands", "명령"),
-            lang.label(
-                "Groups declared in project scripts",
-                "프로젝트 스크립트에 선언된 그룹 명령",
-            ),
-        ),
-        (
-            Section::Profiles,
-            lang.label("DUT profiles", "DUT 프로필"),
-            lang.label(
-                "Board roles, device types and simulation model",
-                "보드의 역할, 장비 타입과 시뮬레이션 모델",
-            ),
-        ),
+        (Section::Commands, lang.label("Commands", "명령")),
+        (Section::Profiles, lang.label("DUT profiles", "DUT 프로필")),
     ] {
         let expanded_section = open[section.index()];
         rows.push(ExplorerRow {
@@ -240,16 +238,15 @@ pub fn script_rows(
             test: None,
             depth: 0,
             label: title.into(),
-            note: Some(hint.into()),
+            note: None,
             kind: ExplorerRowKind::Section {
                 section,
                 expanded: expanded_section,
             },
             icon: Some(Icon::Info),
         });
-        if !expanded_section {
-            continue;
-        }
+        let header = rows.len() - 1;
+        let mut count = 0;
         for (number, entry) in (0u32..).zip(snapshot.entries()) {
             match (section, snapshot.kind(number)) {
                 (Section::Tests, Some(FileKind::Test | FileKind::TestCsv)) => {
@@ -263,10 +260,22 @@ pub fn script_rows(
                     {
                         continue;
                     }
+                    count += 1;
+                    if !expanded_section {
+                        continue;
+                    }
                     let show = !filter.is_empty() || expanded.contains(&entry.path);
                     let mut file =
                         facts.row(number, entry, (!facts.tests.is_empty()).then_some(show));
                     file.depth = 1;
+                    if matches!(facts.index, Some(FileIndex::Tests(_))) {
+                        let count = facts.tests.len();
+                        let total = hbs_ui::ui_format!(lang, "Tests {count}", "테스트 {count}");
+                        file.note = Some(match file.note {
+                            Some(note) => format!("{note}{EXPLORER_NOTE_SEPARATOR}{total}").into(),
+                            None => total.into(),
+                        });
+                    }
                     file.label = entry.path.to_string_lossy().into();
                     rows.push(file);
                     if show {
@@ -281,19 +290,34 @@ pub fn script_rows(
                     }
                 }
                 (Section::Commands, Some(FileKind::Test)) => {
-                    for (ordinal, group) in snapshot.groups(number).iter().enumerate() {
+                    count += snapshot.groups(number).len();
+                    if !expanded_section {
+                        continue;
+                    }
+                    for (ordinal, (group, _)) in snapshot.groups(number).iter().enumerate() {
+                        let mut notes = vec![entry.path.to_string_lossy().into()];
+                        if snapshot.unsaved().binary_search(&number).is_ok() {
+                            notes.push(
+                                lang.label("Based on saved contents", EXPLORER_SAVED_BYTES)
+                                    .into(),
+                            );
+                        }
                         rows.push(ExplorerRow {
                             entry: Some(number),
                             test: None,
                             depth: 1,
                             label: group.clone().into(),
-                            note: Some(entry.path.to_string_lossy().into()),
+                            note: joined(notes),
                             kind: ExplorerRowKind::Group { ordinal },
                             icon: Some(Icon::File),
                         });
                     }
                 }
                 (Section::Profiles, Some(FileKind::DutProfile)) => {
+                    count += 1;
+                    if !expanded_section {
+                        continue;
+                    }
                     let data = snapshot.profile(number);
                     let open = expanded.contains(&entry.path);
                     let mut file =
@@ -304,6 +328,17 @@ pub fn script_rows(
                         path.strip_prefix(snapshot.root()).ok() == Some(entry.path.as_ref())
                     }) {
                         file.note = Some(lang.label("Selected", "고름").into());
+                    }
+                    let problem = match data {
+                        Some(hbs_workspace::ProjectProfile::Unavailable(words)) => {
+                            Some(lang.select(&words.english, &words.korean).clone().into())
+                        }
+                        None => Some(lang.label("Unknown", "알 수 없음").into()),
+                        _ => None,
+                    };
+                    if let Some(reason) = problem {
+                        file.icon = Some(Icon::Warning);
+                        file.note = joined(file.note.into_iter().chain([reason]).collect());
                     }
                     rows.push(file);
                     if open {
@@ -343,9 +378,24 @@ pub fn script_rows(
                         }
                     }
                 }
+                (Section::Tests, _)
+                    if expanded_section
+                        && (entry.kind == EntryKind::Link
+                            || (entry.kind == EntryKind::Folder && entry.issue.is_some())) =>
+                {
+                    let mut row = if entry.kind == EntryKind::Link {
+                        link_row(lang, number, entry)
+                    } else {
+                        folder_row(lang, number, entry, false)
+                    };
+                    row.label = entry.path.to_string_lossy().into();
+                    row.depth = 1;
+                    rows.push(row);
+                }
                 _ => {}
             }
         }
+        rows[header].note = Some(count.to_string().into());
     }
     rows
 }
