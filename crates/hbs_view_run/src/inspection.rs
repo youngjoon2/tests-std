@@ -9,9 +9,9 @@ use hbs_runs::{
     DebugChanged, HeldBy, HeldEntry, HeldKind, Inspection, Known, ManualCompletion, ObserverEntry,
     ObserverMode, Phase, RunTarget, RunView, TargetEntry,
 };
-use hbs_schema::{ClockName, Nanos, Origin, Source};
+use hbs_schema::{ClockName, Nanos};
 use hbs_station::{
-    EvidenceValue, StationSnapshot,
+    StationSnapshot,
     monitor::{MonitorOf, MonitorReading, MonitorSnapshot},
 };
 use hbs_ui::{UiLanguage, icons::Icon};
@@ -396,57 +396,12 @@ fn reading_text(
             hbs_schema::language::StatusWord::Unknown.label_with(lang.labels())
         ),
     };
+    // The value, origin and source as the monitor's rows say them (FU-RUN). A bench driver's
+    // level is that of the reading's capability on its role's device, and which capability a
+    // reading belongs to is its type's declaration in the registry, which this panel is not
+    // given: no level is passed, and a bench driver's value says `검증 수준 알 수 없음`.
     format!(
-        "{} · {} · {} · {age}",
-        value_text(lang, r.value.as_ref()),
-        origin_text(lang, &r.origin),
-        source_text(lang, &r.source)
+        "{} · {age}",
+        hbs_station::monitor::reading_text_in(crate::model_language(lang), r, None)
     )
-}
-
-fn value_text(lang: UiLanguage, value: Option<&EvidenceValue>) -> String {
-    match value {
-        None => hbs_schema::language::StatusWord::Unknown
-            .label_with(lang.labels())
-            .into(),
-        Some(EvidenceValue::Text(text)) => text.clone(),
-        Some(EvidenceValue::Integer(n)) => n.to_string(),
-        Some(EvidenceValue::Quantity { value, unit }) => format!("{value} {unit}"),
-        Some(EvidenceValue::Bool(true)) => lang.label("Yes", "예").into(),
-        Some(EvidenceValue::Bool(false)) => lang.label("No", "아니요").into(),
-        Some(EvidenceValue::List(items)) => items.join(" · "),
-        Some(EvidenceValue::Range { first, last }) => format!("{first}..{last}"),
-        Some(EvidenceValue::Unrecognized { kind, raw }) => {
-            format!("{} · {}", unknown_word(lang, kind), raw.get())
-        }
-    }
-}
-
-fn origin_text(lang: UiLanguage, origin: &Known<Origin>) -> String {
-    use hbs_schema::language::StatusWord as W;
-    let word = match origin {
-        Known::Known(Origin::Measured) => W::Measurement,
-        Known::Known(Origin::Commanded) => W::Commanded,
-        Known::Known(Origin::CommandedUnconfirmed) => W::CommandedUnconfirmed,
-        Known::Known(Origin::Acknowledged) => W::Acknowledged,
-        Known::Known(Origin::SetpointReadback) => W::SetpointReadback,
-        Known::Known(Origin::Unknown) => W::Unknown,
-        Known::Unrecognized(raw) => return unknown_word(lang, raw),
-    };
-    word.label_with(lang.labels()).to_owned()
-}
-
-/// The source, never left out (ux.md 3). A bench driver's verification level is the monitor
-/// panel's (it has the pack's declarations); the run panel does not know it and says so.
-fn source_text(lang: UiLanguage, source: &Known<Source>) -> String {
-    use hbs_schema::language::StatusWord as W;
-    match source {
-        Known::Known(Source::Simulated) => W::Simulation.label_with(lang.labels()).to_owned(),
-        Known::Known(Source::Bench) => format!(
-            "{} · {}",
-            W::BenchDriver.label_with(lang.labels()),
-            lang.label("Verification level unknown", "검증 수준 알 수 없음")
-        ),
-        Known::Unrecognized(raw) => unknown_word(lang, raw),
-    }
 }

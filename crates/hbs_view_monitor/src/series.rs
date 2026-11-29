@@ -13,7 +13,11 @@ use std::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadingInfo {
     pub level: bool,
-    pub verification: String,
+    /// What the engine's bench observation says of the capability the reading belongs to on the
+    /// device its role is wired to (the observed value of that device's `verification`
+    /// evidence); `None` when it says nothing, and for a simulation run's reading. The words
+    /// are `hbs_station::monitor::reading_text_in`'s.
+    pub verification: Option<V>,
 }
 pub type Levels = BTreeMap<(String, String), ReadingInfo>;
 #[derive(Clone, Debug, PartialEq)]
@@ -65,48 +69,6 @@ fn clock(lang: hbs_ui::UiLanguage, c: &ClockName) -> &'static str {
         ClockName::Device => lang.label("Device", "장비"),
     }
 }
-fn value(lang: hbs_ui::UiLanguage, value: Option<&V>) -> String {
-    match value {
-        None => hbs_schema::language::StatusWord::Unknown
-            .label_with(lang.labels())
-            .into(),
-        Some(V::Text(s)) => s.clone(),
-        Some(V::Integer(n)) => n.to_string(),
-        Some(V::Quantity { value, unit }) => format!("{value} {unit}"),
-        Some(V::Bool(b)) => if *b {
-            lang.label("Yes", "예")
-        } else {
-            lang.label("No", "아니요")
-        }
-        .into(),
-        Some(V::List(items)) => items.join(" · "),
-        Some(V::Range { first, last }) => format!("{first}..{last}"),
-        Some(V::Unrecognized { kind, raw }) => {
-            hbs_ui::ui_format!(
-                lang,
-                "Value unknown to this version {kind} · {}",
-                "이 버전이 모르는 값 {kind} · {}",
-                raw.get()
-            )
-        }
-    }
-}
-fn origin(lang: hbs_ui::UiLanguage, o: &Origin) -> &'static str {
-    match o {
-        Origin::Measured => hbs_schema::language::StatusWord::Measurement.label_with(lang.labels()),
-        Origin::Commanded => hbs_schema::language::StatusWord::Commanded.label_with(lang.labels()),
-        Origin::CommandedUnconfirmed => {
-            hbs_schema::language::StatusWord::CommandedUnconfirmed.label_with(lang.labels())
-        }
-        Origin::Acknowledged => {
-            hbs_schema::language::StatusWord::Acknowledged.label_with(lang.labels())
-        }
-        Origin::SetpointReadback => {
-            hbs_schema::language::StatusWord::SetpointReadback.label_with(lang.labels())
-        }
-        Origin::Unknown => hbs_schema::language::StatusWord::Unknown.label_with(lang.labels()),
-    }
-}
 fn level(r: &MonitorReading) -> Option<(String, f64)> {
     match r.value.as_ref()? {
         V::Integer(n) => Some((String::new(), *n as f64)),
@@ -144,21 +106,14 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
                 entry.gap();
             }
             entry.last_batch = batch.sequence;
-            let mut src = known(lang, &r.source, |s| match s {
-                Source::Bench => {
-                    hbs_schema::language::StatusWord::BenchDriver.label_with(lang.labels())
-                }
-                Source::Simulated => {
-                    hbs_schema::language::StatusWord::Simulation.label_with(lang.labels())
-                }
-            });
-            if r.source == Known::Known(Source::Bench) {
-                src.push_str(" · ");
-                src.push_str(levels.get(&group).map_or(
-                    lang.label("Verification level unknown", "검증 수준 알 수 없음"),
-                    |r| r.verification.as_str(),
-                ));
-            }
+            // The value, origin and source as the run panel's role readings say them (FU-RUN).
+            let words = hbs_station::monitor::reading_text_in(
+                crate::schema_language(lang),
+                r,
+                levels
+                    .get(&group)
+                    .and_then(|info| info.verification.as_ref()),
+            );
             let age = match &latest.clock {
                 Known::Known(clock) => r.age(*clock, latest.at),
                 _ => None,
@@ -188,14 +143,12 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
             );
             entry.label = hbs_ui::ui_format!(
                 lang,
-                "{}.{}.{} · {} · {} · {} · {} clock {} · Age {} (from {} clock {} ns)",
-                "{}.{}.{} · {} · {} · {} · {} 시계 {} · 나이 {} ({} 시계 {} ns 기준)",
+                "{}.{}.{} · {} · {} clock {} · Age {} (from {} clock {} ns)",
+                "{}.{}.{} · {} · {} 시계 {} · 나이 {} ({} 시계 {} ns 기준)",
                 r.role,
                 r.reading,
                 r.field,
-                value(lang, r.value.as_ref()),
-                known(lang, &r.origin, |v| origin(lang, v)),
-                src,
+                words,
                 known(lang, &r.clock, |v| clock(lang, v)),
                 interval,
                 age,
@@ -378,7 +331,7 @@ mod tests {
             ("cooler".into(), "speed".into()),
             ReadingInfo {
                 level: true,
-                verification: "자기 시뮬레이션과 일치".into(),
+                verification: Some(V::Text("self_simulated".into())),
             },
         )]);
         let mut snap = MonitorSnapshot {
@@ -421,5 +374,134 @@ mod tests {
                 .strip
                 .is_none()
         );
+    }
+
+    /// FU-RUN: a row says its value, origin and source with the words the run panel's role
+    /// readings show for the same value (`hbs_station::monitor::reading_text_in`), and a bench
+    /// driver's value with the level of its own reading's capability: two readings whose
+    /// capabilities have other levels, one the engine said nothing of, a simulation's value whose
+    /// entry has a level, an unknown origin and source. Both languages. The slips: the monitor
+    /// making words of its own, a reading given another reading's level or none when it has one,
+    /// a simulation's value given a level.
+    #[test]
+    fn a_rows_words_are_the_run_panels_words_with_its_own_capabilitys_level() {
+        let read = |role: &str, reading: &str, value, origin, source| MonitorReading {
+            role: role.into(),
+            reading: reading.into(),
+            field: reading.into(),
+            value: Some(value),
+            origin,
+            source,
+            clock: Known::Known(ClockName::Engine),
+            interval: None,
+        };
+        let bench = || Known::Known(Source::Bench);
+        let readings = vec![
+            read(
+                "fan",
+                "speed",
+                V::Integer(1200),
+                Known::Known(Origin::SetpointReadback),
+                bench(),
+            ),
+            read(
+                "fan",
+                "watchdog_state",
+                V::Text("armed".into()),
+                Known::Known(Origin::Measured),
+                bench(),
+            ),
+            read(
+                "relay",
+                "closed",
+                V::Bool(false),
+                Known::Known(Origin::Commanded),
+                bench(),
+            ),
+            read(
+                "uart",
+                "line",
+                V::Text("READY".into()),
+                Known::Unrecognized("estimated".into()),
+                Known::Known(Source::Simulated),
+            ),
+            read(
+                "probe",
+                "mode",
+                V::List(vec!["halt".into(), "run".into()]),
+                Known::Known(Origin::Unknown),
+                Known::Unrecognized("replayed".into()),
+            ),
+        ];
+        let level = |raw: &str| ReadingInfo {
+            level: false,
+            verification: Some(V::Text(raw.into())),
+        };
+        let levels = Levels::from([
+            (("fan".into(), "speed".into()), level("declared")),
+            (
+                ("fan".into(), "watchdog_state".into()),
+                level("self_simulated"),
+            ),
+            (("uart".into(), "line".into()), level("declared")),
+            (("probe".into(), "mode".into()), level("read_verified")),
+        ]);
+        let mut snap = MonitorSnapshot {
+            session: Some(hbs_station::monitor::MonitorSession::Bench(2)),
+            ..Default::default()
+        };
+        snap.batches.push_back(Arc::new(MonitorUpdate {
+            session: hbs_station::monitor::MonitorSession::Bench(2),
+            sequence: 1,
+            clock: Known::Known(ClockName::Engine),
+            at: Nanos(10),
+            lost: 0,
+            device: None,
+            issues: Vec::new(),
+            console: Vec::new(),
+            readings: readings.clone(),
+        }));
+        for (lang, model) in [
+            (
+                hbs_ui::UiLanguage::Korean,
+                hbs_schema::language::Language::Korean,
+            ),
+            (
+                hbs_ui::UiLanguage::English,
+                hbs_schema::language::Language::English,
+            ),
+        ] {
+            let built = rows(lang, &snap, &levels);
+            for r in &readings {
+                let verification = levels
+                    .get(&(r.role.clone(), r.reading.clone()))
+                    .and_then(|info| info.verification.as_ref());
+                let start = format!(
+                    "{}.{}.{} · {} · ",
+                    r.role,
+                    r.reading,
+                    r.field,
+                    hbs_station::monitor::reading_text_in(model, r, verification)
+                );
+                assert!(
+                    built.iter().any(|row| row.label.starts_with(&start)),
+                    "{start}: {built:#?}"
+                );
+            }
+        }
+        // The words themselves, by hand.
+        let korean = rows(hbs_ui::UiLanguage::Korean, &snap, &levels);
+        for start in [
+            "fan.speed.speed · 1200 · 설정값 되읽기 · 벤치 드라이버 · 선언됨 · 엔진 시계",
+            "fan.watchdog_state.watchdog_state · armed · 측정 · 벤치 드라이버 · 자기 시뮬레이션과 일치 · 엔진 시계",
+            "relay.closed.closed · 아니요 · 지령 · 벤치 드라이버 · 검증 수준 알 수 없음 · 엔진 시계",
+            "uart.line.line · READY · 이 버전이 모르는 값 estimated · 시뮬레이션 · 엔진 시계",
+            "probe.mode.mode · halt · run · 알 수 없음 · 이 버전이 모르는 값 replayed · 엔진 시계",
+        ] {
+            assert!(
+                korean.iter().any(|row| row.label.starts_with(start)),
+                "{start}: {korean:#?}"
+            );
+        }
     }
 }
