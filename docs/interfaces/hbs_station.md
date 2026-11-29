@@ -98,6 +98,20 @@ impl MonitorSnapshot { pub fn last_readings(&self) -> Vec<&MonitorReading> }
 - 같은 멈춤의 들여다보기 다시(`ClientEvent::Inspection`, `hbs_engine_client.md`의 FX-LIVE 절, 수정 회차 1)는 다른 제어 사건처럼 `StationEvent::Control`로 그대로 간다. 같은 멈춤이므로 벤치 모니터의 멈춘 자리(`halted_position`, 수동 조작의 `ManualAt::Halted` 토큰)를 바꾸지 않는다.
 - 사람의 물음과 그 끝(`ClientEvent::Person`, `ClientEvent::PersonEnded`, 꾸러미 FX-ASK2)도 `StationEvent::Control`로 그대로 실행 모델에 간다. station은 물음을 쥐거나 답하지 않는다. 한계를 재는 것과 답은 `hbs_runs`의 몫이다. 물음은 모니터와 벤치의 상태를 바꾸지 않는다: 벤치 실행에서 기다리는 동안 장비, 무장, [안전 상태로]는 그대로다.
 
+#### FU-RUN · 값의 글
+
+모니터의 행(`hbs_view_monitor`)과 실행 패널의 역할 읽기·읽은 타깃(`hbs_view_run`의 FX-LIVE)이 한 값을 보이는 글을 이 함수 하나가 짓는다. 뷰끼리는 서로 의존하지 않으므로 둘이 모두 닿는 이 크레이트에 둔다. 글은 두 뷰가 따로 짓던 때와 같다.
+
+```rust
+pub fn monitor::reading_text_in(lang: Language, reading: &MonitorReading,
+    verification: Option<&EvidenceValue>) -> String;                          // 새것
+```
+
+- 꼴은 `<값> · <출처> · <원천>`이다. 값: 엔진이 준 값 그대로(텍스트, 정수, `<수> <단위>`, 참거짓은 `예`/`아니요`(Yes/No), 목록은 ` · `로 이음, 범위 `<처음>..<끝>`, 모르는 종류는 `이 버전이 모르는 값 <종류> · <원문>`), 값이 없으면 `알 수 없음`. 출처: ux 3절의 출처 축. 원천: `시뮬레이션`, 또는 `벤치 드라이버 · <검증 수준>`. 모르는 출처와 원천은 `이 버전이 모르는 값 <철자>`다.
+- `verification`은 엔진의 벤치 관찰이 그 읽기가 드는 능력에 대해 말한 것이다: 그 역할이 배선된 장비의 `verification` 증거 가운데 그 능력(읽기의 그룹, 없으면 `base`)의 관찰 값. 화면이 그런 증거를 모르면 `None`이다. 벤치 드라이버의 값에만 쓰고, 시뮬레이션의 값은 받아도 쓰지 않는다(검증 수준이 붙지 않는다).
+- 검증 수준의 낱말은 엔진이 쓰는 두 철자(`hbs_record::VerificationLevel`)의 것이다: `declared`는 `선언됨`, `self_simulated`는 `자기 시뮬레이션과 일치`. 다른 철자는 `이 버전이 모르는 값 <철자>`, 증거가 없거나 글이 아니면 `검증 수준 알 수 없음`(Verification level unknown)이다. 수준을 지어내지 않는다. `이 장비에서 읽기 검증`과 `이 장비에서 동작·안전 검증`에는 생산자도 계약 철자도 없다(`hbs_record.md`의 「이름 붙은 한계 · 실장비 검증 수준」).
+- 시험: `tests/monitor/words.rs`(`src/monitor/words.rs`의 시험 모듈)의 `a_values_words_are_its_value_origin_and_source_with_the_level_of_its_capability`(손 글, 두 언어). 모르는 종류의 값은 원문 JSON을 통신의 읽기만 지으므로 손 값으로 만들지 않았다.
+
 SessionEnd::message_in(Language)은 종료 코드, 코드가 없는 끝, 닫힘, 엔진을 사용할 수 없는 이유를 해당 언어로 표시한다.
 
 ## 화면 언어 (S7-LANG3, ACC-7.5)

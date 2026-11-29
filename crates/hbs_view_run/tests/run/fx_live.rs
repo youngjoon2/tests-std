@@ -401,6 +401,141 @@ fn the_panel_shows_the_halts_inspection_now(cx: &mut TestAppContext) {
     );
 }
 
+/// FU-RUN: a role reading's and a read target's value, origin and source are the monitor's words
+/// for the same value (`hbs_station::monitor::reading_text_in`, which the monitor's rows also
+/// show), in both languages: values of several kinds, origins and sources, one of each unknown to
+/// this version. A bench driver's value names no level: which capability a reading belongs to is
+/// its type's declaration, which this panel is not given. The slips: the panel making words of
+/// its own (a word the monitor would not show for the same value), a bench value given a level
+/// the panel does not know, an unknown origin or source left out.
+#[gpui::test]
+fn a_values_words_are_the_monitors_words(cx: &mut TestAppContext) {
+    let with = |role: &str, name: &str, field: &str, value, origin, source| MonitorReading {
+        value: Some(value),
+        origin,
+        source,
+        ..reading(role, name, field, "unused", Source::Bench)
+    };
+    let readings = vec![
+        with(
+            "fan",
+            "speed",
+            "level",
+            EvidenceValue::Integer(1200),
+            Known::Known(Origin::SetpointReadback),
+            Known::Known(Source::Bench),
+        ),
+        with(
+            "main",
+            "output",
+            "voltage",
+            EvidenceValue::Quantity {
+                value: hbs_schema::Decimal::parse("12.5").unwrap(),
+                unit: "V".into(),
+            },
+            Known::Known(Origin::Commanded),
+            Known::Known(Source::Bench),
+        ),
+        with(
+            "relay",
+            "state",
+            "closed",
+            EvidenceValue::Bool(true),
+            Known::Unrecognized("estimated".into()),
+            Known::Known(Source::Bench),
+        ),
+        with(
+            "uart",
+            "line",
+            "text",
+            EvidenceValue::List(vec!["READY".into(), "OK".into()]),
+            Known::Known(Origin::Unknown),
+            Known::Unrecognized("replayed".into()),
+        ),
+    ];
+    let target = with(
+        "swd",
+        "state",
+        "state",
+        EvidenceValue::Bool(false),
+        Known::Known(Origin::Measured),
+        Known::Known(Source::Bench),
+    );
+    let halt = Inspection {
+        held: vec![],
+        held_omitted: 0,
+        targets: vec![TargetEntry {
+            role: "swd".into(),
+            outcome: Some(Known::Known(ManualCompletion::Done)),
+            state: Some(target.clone()),
+        }],
+        targets_omitted: 0,
+        observers: vec![],
+        observers_omitted: 0,
+    };
+    let mut state = station(Source::Bench);
+    let batch = Arc::make_mut(&mut Arc::make_mut(&mut state.bench.monitor).batches[0]);
+    batch.readings = readings.clone();
+    for (lang, reading_head, target_head, age) in [
+        (Korean, "역할 읽기", "타깃 상태", "나이 30 ns · 엔진 시계"),
+        (
+            English,
+            "Role reading",
+            "Target state",
+            "Age 30 ns · Engine clock",
+        ),
+    ] {
+        let rows: Vec<String> = shown(
+            cx,
+            lang,
+            state.clone(),
+            halted(true, DebugState::Paused, Some(halt.clone())),
+        )
+        .into_iter()
+        .map(|(text, _)| text)
+        .collect();
+        let words = |r: &MonitorReading| {
+            let model = lang.select(
+                hbs_schema::language::Language::English,
+                hbs_schema::language::Language::Korean,
+            );
+            hbs_station::monitor::reading_text_in(model, r, None)
+        };
+        let mut expected = vec![format!("{target_head} · swd · {} · {age}", words(&target))];
+        expected.extend(readings.iter().map(|r| {
+            format!(
+                "{reading_head} · {}.{}.{} · {} · {age}",
+                r.role,
+                r.reading,
+                r.field,
+                words(r)
+            )
+        }));
+        let shown: Vec<&String> = rows
+            .iter()
+            .filter(|row| row.starts_with(target_head) || row.starts_with(reading_head))
+            .collect();
+        assert_eq!(shown, expected.iter().collect::<Vec<_>>(), "{lang:?}");
+    }
+    // The words themselves, by hand: the ones both views showed before they shared them.
+    let korean = shown(
+        cx,
+        Korean,
+        state,
+        halted(true, DebugState::Paused, Some(halt)),
+    );
+    let texts: Vec<&str> = korean.iter().map(|(text, _)| text.as_str()).collect();
+    for row in [
+        "타깃 상태 · swd · 아니요 · 측정 · 벤치 드라이버 · 검증 수준 알 수 없음 · 나이 30 ns · 엔진 시계",
+        "역할 읽기 · fan.speed.level · 1200 · 설정값 되읽기 · 벤치 드라이버 · 검증 수준 알 수 없음 · 나이 30 ns · 엔진 시계",
+        "역할 읽기 · main.output.voltage · 12.5 V · 지령 · 벤치 드라이버 · 검증 수준 알 수 없음 · 나이 30 ns · 엔진 시계",
+        "역할 읽기 · relay.state.closed · 예 · 이 버전이 모르는 값 estimated · 벤치 드라이버 · 검증 수준 알 수 없음 · 나이 30 ns · 엔진 시계",
+        "역할 읽기 · uart.line.text · READY · OK · 알 수 없음 · 이 버전이 모르는 값 replayed · 나이 30 ns · 엔진 시계",
+    ] {
+        assert!(texts.contains(&row), "{row}: {texts:#?}");
+    }
+}
+
 /// Only a halt is inspected: a run that goes on, one whose stop was asked, and one that ended
 /// show nothing, though their last observation carries an inspection (design 8: a value of a
 /// running run could be stale). Past the panel's bound the rows are counted with the engine's.

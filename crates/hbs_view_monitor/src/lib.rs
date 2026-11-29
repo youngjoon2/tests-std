@@ -289,7 +289,7 @@ impl MonitorPanel {
                 (ShownMonitor::Bench(_), Some(registry)) => bench
                     .observation
                     .as_ref()
-                    .map(|report| reading_levels(lang, report, &registry.registry))
+                    .map(|report| reading_levels(report, &registry.registry))
                     .unwrap_or_default(),
                 (ShownMonitor::Run(run), Some(registry)) => self
                     .facts_of(run)
@@ -304,7 +304,7 @@ impl MonitorPanel {
             }
             self.rebuild_form(w, cx);
         }
-        self.head = head(lang, shown, |run| self.facts_of(run));
+        self.head = head(lang, shown, bench.connection, |run| self.facts_of(run));
         let monitor = shown.snapshot().clone();
         if changed || !Arc::ptr_eq(&monitor, &self.snapshot) {
             self.set_snapshot_inner(monitor, cx);
@@ -411,8 +411,10 @@ impl Render for MonitorPanel {
     }
 }
 
+/// The level readings of a bench connection's roles and the verification the engine's
+/// observation gives for each reading's capability (its group, or `base`) on the device its role
+/// is wired to. The words of the level are `hbs_station::monitor::reading_text_in`'s.
 fn reading_levels(
-    lang: hbs_ui::UiLanguage,
     report: &hbs_station::BenchObservation,
     registry: &hbs_catalog::Registry,
 ) -> series::Levels {
@@ -437,30 +439,7 @@ fn reading_levels(
                                 && e.subject.name.as_deref() == Some(cap)
                         })
                     })
-                    .and_then(|e| e.observed.as_ref())
-                    .and_then(|v| {
-                        if let EvidenceValue::Text(raw) = v {
-                            Some(raw)
-                        } else {
-                            None
-                        }
-                    });
-                let verification = match verification.map(String::as_str) {
-                    Some("declared") => hbs_schema::language::StatusWord::Declared
-                        .label_with(lang.labels())
-                        .into(),
-                    Some("self_simulated") => lang
-                        .label("Matches own simulation", "자기 시뮬레이션과 일치")
-                        .into(),
-                    Some(raw) => format!(
-                        "{} {raw}",
-                        hbs_schema::language::StatusWord::ValueUnknownToThisVersion
-                            .label_with(lang.labels())
-                    ),
-                    None => lang
-                        .label("Verification level unknown", "검증 수준 알 수 없음")
-                        .into(),
-                };
+                    .and_then(|e| e.observed.clone());
                 levels.insert(
                     (role.clone(), r.name.as_str().into()),
                     series::ReadingInfo {
@@ -491,7 +470,7 @@ fn run_levels(
                 (role.as_str().into(), r.name.as_str().into()),
                 series::ReadingInfo {
                     level: r.class == ReadingClass::Level,
-                    verification: String::new(),
+                    verification: None,
                 },
             );
         }
@@ -499,20 +478,32 @@ fn run_levels(
     levels
 }
 
-/// The head of the values `shown` (FX-SIMMON): `벤치 연결 <n>` for a bench connection's;
+/// The head of the values `shown` (FX-SIMMON): `벤치 연결 <n>` for a bench connection's, with
+/// `연결 안 됨` (the fixed word) once that connection is not the station's open one
+/// (`connection`): the engine closed it, and its values stay until another session's (FU-RUN);
 /// `시뮬레이션 실행 <run>` for a run's, with its state in the run's words when the composition
 /// gave that run's facts. No head while no session sent values.
 fn head<'a>(
     lang: hbs_ui::UiLanguage,
     shown: ShownMonitor<'a>,
+    connection: Option<u64>,
     facts: impl FnOnce(&'a RunMonitor) -> Option<&'a RunFacts>,
 ) -> Option<MonitorHead> {
     match shown {
         ShownMonitor::Bench(monitor) => match monitor.session.as_ref()? {
-            MonitorSession::Bench(n) => Some(MonitorHead {
-                text: hbs_ui::ui_format!(lang, "Bench connection {n}", "벤치 연결 {n}").into(),
-                severity: Severity::Info,
-            }),
+            MonitorSession::Bench(n) => {
+                let mut text = hbs_ui::ui_format!(lang, "Bench connection {n}", "벤치 연결 {n}");
+                if connection != Some(*n) {
+                    text.push_str(" · ");
+                    text.push_str(
+                        hbs_schema::language::StatusWord::Disconnected.label_with(lang.labels()),
+                    );
+                }
+                Some(MonitorHead {
+                    text: text.into(),
+                    severity: Severity::Info,
+                })
+            }
             MonitorSession::Run(_) => None,
         },
         ShownMonitor::Run(run) => {
