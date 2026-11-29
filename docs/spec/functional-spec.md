@@ -243,7 +243,7 @@ TRACE32 디버거 드라이버 `hbs-driver-t32.exe`가 사용자의 원격 API D
 
 - **입구.** 없음(어댑터, 코드 명령 호스트, 에이전트를 띄울 때의 규칙).
 - **규칙과 한계.** PATH 검색, `.cmd`, `.bat`가 없다(셋 모두). 어댑터와 코드 명령 호스트에는 호스트가 명시한 환경 변수만 넘기고(`ExplicitOnly`) 작업 폴더는 팩 폴더다. 에이전트는 물려받은 환경에 앱이 정한 값을 더하고(`InheritAndOverride`) 작업 폴더는 대화의 `edits\`다([runtime.md](../architecture/runtime.md#12-실행-파일과-띄우는-자리) 1.2절). Python 인터프리터는 고정 인자(`-X utf8 -u -B`)로 띄우고 경로는 신뢰 기록에 적는다. 프로세스를 띄우는 코드는 `hbs_rpc`에만 있다(gate).
-- **검증.** 수용 항목 없음. 시험: `crates/hbs_rpc/tests/contract.rs`, `crates/hbs_cli/tests/pack_commands/`.
+- **검증.** 수용 항목 없음. 시험: `crates/hbs_rpc/tests/contract/`(시험 대상 `crates/hbs_rpc/tests/hbs_rpc.rs`의 모듈 `contract`. 꾸러미 FU-TOOL이 `tests/contract.rs`에서 옮겼다, main `e7fef78`), `crates/hbs_cli/tests/pack_commands/`.
 - **근거.** PCK-10, QLT-9. [`hbs_rpc.md`](../interfaces/hbs_rpc.md). [quality-rules.md](../architecture/quality-rules.md) ST-7.
 - **크레이트.** [`hbs_rpc`], [`hbs_link`], [`hbs_cli`].
 
@@ -1412,10 +1412,10 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | # | 자리 | 규범이나 설명서의 글 | 코드의 사실 |
 |---|---|---|---|
 | D1 | [요구 ENG-1](requirements.md#17-엔진과-안전-eng) | "명령줄은 `run`, `check`, `plan`, `fmt`, `pack test`·`enable`·`list`, `probe`, `safe`다" | `hbs.exe`의 명령은 열하나다. `export`, `engine`, `permit`, `help`가 더 있다(`crates/hbs_cli/src/main.rs`의 `help`, `crates/hbs_cli/src/command.rs`의 `parse_args`). `export`는 EXE-6이 이름 짓고, 나머지 셋은 요구에 이름이 없다. 맞춤(main `7e4c32e`): 요구 ENG-1이 이제 열하나를 모두 적는다 |
-| D2 | [ux.md 3절](ux.md#3-상태-낱말)의 드라이버(능력별) 행 | 낱말 넷: 선언됨 / 자기 시뮬레이션과 일치 / 이 장비에서 읽기 검증 / 이 장비에서 동작·안전 검증 | `hbs_schema::language`의 `StatusWord`에 넷이 다 있으나 뒤의 둘(`ReadVerifiedOnThisDevice`, `OperationAndSafetyVerifiedOnThisDevice`)은 그 파일 밖의 소스에서 부르지 않는다. 앞의 둘(`Declared`, `MatchesOwnSimulation`)은 `hbs_link`, `hbs_view_packs`, `hbs_view_results` 등이 부른다. 화면은 앞의 둘만 이름으로 보이고 그 밖은 「이 버전이 모르는 값 {값}」이다(설명서 「지금 판의 한계」와 같다). 검증 수준을 올리는 길(F7.8)이 없어서다 |
+| D2 | [ux.md 3절](ux.md#3-상태-낱말)의 드라이버(능력별) 행 | 낱말 넷: 선언됨 / 자기 시뮬레이션과 일치 / 이 장비에서 읽기 검증 / 이 장비에서 동작·안전 검증 | `hbs_schema::language`의 `StatusWord`에 넷이 다 있으나 뒤의 둘(`ReadVerifiedOnThisDevice`, `OperationAndSafetyVerifiedOnThisDevice`)은 그 파일 밖의 소스에서 부르지 않는다. 앞의 둘(`Declared`, `MatchesOwnSimulation`)은 `hbs_link`, `hbs_view_packs`, `hbs_view_results` 등이 부른다. 화면은 앞의 둘만 이름으로 보이고 그 밖은 「이 버전이 모르는 값 {값}」이다(설명서 「지금 판의 한계」와 같다). 검증 수준을 올리는 길(F7.8)이 없어서다. 근거: 계약 [hbs_record.md](../interfaces/hbs_record.md#202-새-줄과-철자) 20.2절의 「이름 붙은 한계 · 실장비 검증 수준(판정 83.1)」이 지금 생산하는 수준을 두 철자(`declared`, `self_simulated`)로 정하고, 뒤의 두 수준의 계약 철자·실제 기록·화면 대응은 그것을 기록하는 생산자가 생기는 단계에 같은 커밋으로 더한다고 정한다. 화면의 두 철자의 낱말은 `hbs_station::monitor::verification_level_in` 한 곳이 짓고 모니터, 실행 패널, 벤치 패널이 쓴다(꾸러미 FU-RUN2, main `9b3e1bb`) |
 | D3 | [요구 DUT-7](requirements.md#15-dut-프로필과-벤치-dut) | 벤치 설정 흐름에 "신원 확인" 단계가 있다 | 마법사의 그 단계는 기대 신원을 고르는 데까지이고 실제 대조는 연결 뒤 벤치 패널과 사전 점검이 한다(`crates/hbs_view_bench/src/setup.rs`, 설계 16장 4.2절, 설명서 「지금 판의 한계」) |
 | D4 | [요구 UI-9](requirements.md#114-ui와-zed-준수-ui) | 환영 쪽의 항목은 셋 | `WelcomeAction::ALL`은 넷이다: 「새 프로젝트」가 더 있다(`crates/hbs_view_welcome/src/lib.rs`, 설계 16장 4.2절). 최근 폴더 목록도 있다. 맞춤(main `7e4c32e`): 요구 UI-9가 이제 「새 프로젝트」와 최근 폴더 목록을 적는다 |
-| D5 | [ACC-0.2](requirements.md#4-수용-체크리스트) | "링크 검사가 통과한다"(자동 시험으로 확인) | 지금 `tools/gate.ps1`의 단계(`inputs`, `toolchain`, `paths`, `format`, `layers`, `scans`, `dependencies`, `clippy`, `tests`)에 Markdown 링크 검사가 없다. `format` 단계의 "no links"는 파일 시스템 링크다(`tools/README.md`). 문서 링크를 기계로 보는 단계가 트리에 없다 |
+| D5 | [ACC-0.2](requirements.md#4-수용-체크리스트) | "링크 검사가 통과한다"(자동 시험으로 확인) | 지금 `tools/gate.ps1`의 단계(`inputs`, `toolchain`, `paths`, `format`, `layers`, `scans`, `dependencies`, `clippy`, `tests`)에 Markdown 링크 검사가 없다. `format` 단계의 "no links"는 파일 시스템 링크다(`tools/README.md`). 문서 링크를 기계로 보는 단계가 트리에 없다. 맞춤(main `e7fef78`, 꾸러미 FU-TOOL): gate에 단계 `links`(`format` 뒤, `layers` 앞, `tools/lib/links.ps1`)가 생겼다. GitHub이 링크로 그리는 상대 링크와 앵커를 트리의 파일과 머리에 대소문자 그대로 견준다. 전체 gate는 모든 Markdown 파일을, 핵심 gate는 바뀐 Markdown 파일과 바뀐 경로로 가는 링크를 본다. ACC-0.2의 상태 칸은 주도 세션이 고친다 |
 
 ## 3. 참조 표
 
@@ -1425,18 +1425,18 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 
 | 명령 | 인자 | 하는 일 | 종료 코드 | 규범 | 구현 파일 | 기능 |
 |---|---|---|---|---|---|---|
-| `run` | `<test.hbt>... (--dut <file.dut.toml>)... (--simulated \| --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified]` | 시뮬레이션이나 벤치로 실행하고 기록을 남긴다 | 0 깨끗함, 1 실패·판정 불가, 2 오류·중단·거부, 3 돈 테스트 없음, 4 기록 미완·벤치의 미확인 끝 상태. `--dut` 여럿은 4, 2, 1, 0, 3의 차례로 가장 나쁜 것 | [`hbs_cli.md`](../interfaces/hbs_cli.md) 6, 7, 20.7, 20.7.1절, 「벤치 실행과 단독 명령」 | `run.rs`, `run_bridge.rs`, `run_inputs.rs`, `profiles.rs`, `pace.rs`, `bench/` | FS-EXE-1, FS-ENG-15, FS-DUT-5 |
+| `run` | `<test.hbt>... (--dut <file.dut.toml>)... (--simulated \| --bench <file> --arm <permit id>) --out <folder> [--test <id or title>]... [--tag <tag>]... [--image <name>=<path>]... [--require verified]` | 시뮬레이션이나 벤치로 실행하고 기록을 남긴다 | 0 깨끗함, 1 실패·판정 불가, 2 오류·중단·거부, 3 돈 테스트 없음, 4 기록 미완·벤치의 미확인 끝 상태. `--dut` 여럿은 4, 2, 1, 0, 3의 차례로 가장 나쁜 것 | [`hbs_cli.md`](../interfaces/hbs_cli.md) 6, 7, 20.7, 20.7.1절, 「벤치 실행과 단독 명령」 | 입구 `stage_three.rs`(`run_console`), `run.rs`, `run_bridge.rs`, `run_inputs.rs`, `profiles.rs`, `pace.rs`, `bench/` | FS-EXE-1, FS-ENG-15, FS-DUT-5 |
 | `fmt` | `<file.hbt>... [--check]` | 표준 표기로 정리한다 | 0 바꿀 것 없음·씀, 1 `--check`가 바뀔 파일을 찾음, 2 읽기·UTF-8·정리 거절·디스크 변경·저장 실패. 여럿이면 가장 큰 것 | 19절 | `fmt.rs` | FS-HBT-8 |
 | `check` | `<test.hbt>... (--dut <file.dut.toml>)... [--test <id or title>]... [--tag <tag>]...` | 정적 검사와 사전 점검의 진단을 보인다 | 0 세는 문제 없음, 1 있음, 2 적재 오류. `--dut` 여럿은 2, 1, 0의 차례 | 20.5, 20.5.1, 20.5.3절 | `check.rs`, `loader.rs` | FS-CHK-3, FS-CHK-6 |
 | `check --bench` | `--bench <file>` | 벤치 파일 하나를 장비 없이 검사한다 | `check`와 같다 | 20.5.2절 | `bench_check.rs` | FS-CHK-4 |
 | `plan` | `<test.hbt> --dut <file.dut.toml> [--test <id or title>]... [--tag <tag>]...` | 계획 글(`hbs-plan 1`)을 쓴다 | `check`와 같다 | 20.6절 | `check.rs` | FS-CHK-3 |
 | `export` | `<run-folder> --format junit\|csv\|csv-lines` | 기록을 표준 출력에 내보낸다 | 0 내보냄(미완 포함), 2 인자·읽기·기록·출력의 오류 | 「기록 내보내기 (계약 50)」, 「FX-MEAS」 | `export.rs` | FS-EXE-4 |
-| `engine` | 없음 | 앱의 엔진 모드(제어 통로) | 0 정상 종료(지금 판은 `eof`, `heartbeat_expired`도), 2 제어 오류·호스트 오류 | 22.5절 | `engine_control.rs`, `engine_output.rs`, `session.rs` | FS-ENG-13 |
-| `pack test` | `<folder>` | 적합성 시험 | 0 모든 벡터 통과, 1 벡터 실패, 2 오류 | 22.6절 | `packs/testing.rs`, `packs/command_test.rs` | FS-PCK-5 |
-| `pack enable` | `<folder> [--interpreter <absolute path>]` | 이 PC에서 팩 허용(팩 id를 입력받는다) | 0 허용함, 1 읽은 줄이 팩 id가 아니거나 입력이 끝남, 2 오류 | 22.6절 | `packs/trust.rs` | FS-PCK-3 |
-| `pack list` | `[<project folder>]` | 팩 자리와 상태 | 0 보임, 2 오류 | 22.6절 | `packs/trust.rs` | FS-PCK-10 |
-| `probe` | `--bench <file> [--redacted]` | 읽기 전용 탐침(실제 장비를 연다) | 0 모든 질의에 답함, 1 답하지 않은 질의, 2 오류 | 22.6절, 「5단계 · 가린 탐침 보고」 | `bench/mod.rs`, `probe_report.rs` | FS-TYP-12 |
-| `safe` | `--bench <file>` | 통전 기록부의 채널을 안전으로(실제 장비를 연다) | 0 모두 확인됨이나 항목 없음, 2 명령 오류, 4 미확인·지령 못 함·맞지 않은 항목 | 「벤치 실행과 단독 명령」 | `bench/recovery.rs` | FS-ENG-8 |
+| `engine` | 없음 | 앱의 엔진 모드(제어 통로) | 0 정상 종료(지금 판은 `eof`, `heartbeat_expired`도), 2 제어 오류·호스트 오류 | 22.5절 | 입구 `stage_three.rs`(`engine_stdio`, `engine_at`), `engine_control.rs`, `engine_output.rs`, `session.rs` | FS-ENG-13 |
+| `pack test` | `<folder>` | 적합성 시험 | 0 모든 벡터 통과, 1 벡터 실패, 2 오류 | 22.6절 | 입구 `stage_three.rs`(`pack_test`), `packs/testing.rs`, `packs/command_test.rs` | FS-PCK-5 |
+| `pack enable` | `<folder> [--interpreter <absolute path>]` | 이 PC에서 팩 허용(팩 id를 입력받는다) | 0 허용함, 1 읽은 줄이 팩 id가 아니거나 입력이 끝남, 2 오류 | 22.6절 | 입구 `stage_three.rs`(`pack_enable`), `packs/trust.rs` | FS-PCK-3 |
+| `pack list` | `[<project folder>]` | 팩 자리와 상태 | 0 보임, 2 오류 | 22.6절 | 입구 `stage_three.rs`(`pack_list`), `packs/trust.rs` | FS-PCK-10 |
+| `probe` | `--bench <file> [--redacted]` | 읽기 전용 탐침(실제 장비를 연다) | 0 모든 질의에 답함, 1 답하지 않은 질의, 2 오류 | 22.6절, 「5단계 · 가린 탐침 보고」 | 입구 `stage_three.rs`(`probe`), `bench/mod.rs`, `probe_report.rs` | FS-TYP-12 |
+| `safe` | `--bench <file>` | 통전 기록부의 채널을 안전으로(실제 장비를 연다) | 0 모두 확인됨이나 항목 없음, 2 명령 오류, 4 미확인·지령 못 함·맞지 않은 항목 | 「벤치 실행과 단독 명령」 | 입구 `stage_three.rs`(`safe`), `bench/recovery.rs` | FS-ENG-8 |
 | `permit list` | `[--format csv]` | 이 PC의 무인 실행 허가 | 0 보임, 2 오류 | 「FR 수정 FX-CLI2」 | `permits.rs` | FS-ENG-11 |
 | `help`, `--help` | 없음 | 도움말 12줄 | 0 | 「FR 수정 FX-CLI」 | `main.rs` | FS-ENG-1 |
 

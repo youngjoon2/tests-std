@@ -82,7 +82,7 @@ above, under Apache-2.0 (full license `assets/LICENSE-GPUI-APACHE`):
 | `src/picker.rs` (contract 46) | `crates/gpui/src/elements/uniform_list.rs`, `crates/gpui/src/elements/div.rs`, `crates/gpui/src/elements/text.rs`, `crates/gpui/src/elements/canvas.rs` |
 | `src/table.rs`, `src/tree.rs` (contract 46) | `crates/gpui/src/elements/uniform_list.rs`, `crates/gpui/src/elements/div.rs`, `crates/gpui/src/elements/canvas.rs` |
 | `examples/gallery/main.rs` (moved from `examples/gallery.rs`) | `crates/gpui/examples/hello_world.rs`, `crates/gpui/examples/on_window_close_quit.rs` |
-| `examples/gallery/{editor,picker,table,tree,modal,tabs,decorations,completion}.rs` | `crates/gpui/src/app/test_context.rs` |
+| `examples/gallery/{editor,picker,table,tree,modal,tabs,decorations,completion,toggle}.rs` | `crates/gpui/src/app/test_context.rs` |
 | `tests/support/mod.rs` | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
 | `tests/support/tests.rs` (the harness's own tests and their recording probe part) | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs`, `crates/gpui/src/elements/div.rs` |
 | `src/editor/element.rs` (contract 46: the document editor's element, find bar, frame record and hover and drag listeners) | `crates/gpui/src/element.rs`, `crates/gpui/src/elements/div.rs`, `crates/gpui/src/elements/canvas.rs`, `crates/gpui/src/window.rs`, `crates/gpui/examples/input.rs` |

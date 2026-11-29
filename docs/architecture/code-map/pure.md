@@ -1,6 +1,6 @@
 # 코드 지도: 순수 계층
 
-main `20eff48` 기준. 개수는 이 커밋에서 `git ls-files`로 센 것이고, 줄 수는 물리 줄이다.
+main `20eff48` 기준. 개수는 이 커밋에서 `git ls-files`로 센 것이고, 줄 수는 물리 줄이다. 후속 정리 꾸러미(FU-GA `2dbda47`부터 FU-LIM `2461e1b`까지)가 바꾼 자리는 꾸러미 FU-DOC이 main `2461e1b`의 코드로 맞췄고 그 자리마다 꾸러미와 main 커밋을 적었다. 개수는 다시 세지 않았다.
 
 순수 계층 크레이트 열의 지도다. 크레이트마다 어떤 파일이 무엇을 하고, 다른 크레이트가 어디로 들어오며, 고친 뒤 무엇을 돌리는지 적는다. 책임은 [설계 11장](../../design/11-modules.md), 지켜야 할 규칙은 [overview.md](../overview.md), 보장은 크레이트마다의 계약 문서가 규범이다. 이 파일은 그것을 되풀이하지 않고 가리킨다.
 
@@ -606,7 +606,7 @@ flowchart TD
 | `spelling.rs` | 기록 핵심의 닫힌 라벨 철자 표(매크로) | (내부) `spellings` | 4.3 |
 | `stage_three.rs` | 계약 53의 기록 데이터와 철자: 무장, 신원, 연결, 사다리, 정지, 일시 정지, 제어 상실, 돌지 않음. 이 값은 무장 허가를 주지 않는다 | `ArmEvent`, `ArmState`, `BenchHeader`, `DeviceIdentity`, `LadderEvent`, `NotRunReason`, `RunEndEvent`, `VerificationLevel`, `MAX_RECORD_LINES`, `MAX_RECORD_LINE_BYTES` | 20 |
 | `person.rs` | 기록 판 4의 사람의 줄: `ask`가 묻고 `operator`가 알린 것과 답. 답은 장비 읽기가 아니라 `Origin`이 없다 | `PersonEvent`, `PersonCut`, `OperatorAnswer` | [기록 판 4: 사람의 줄](../../interfaces/hbs_record.md#기록-판-4-사람의-줄-fx-ask1-gen-r-21-adr-0043) |
-| `started_by.rs` | 실행을 시작한 쪽: `run.start`의 선택 멤버 `requested_by`와 머리의 선택 멤버 `started_by`. AI 조작이 시작한 실행에만 있다 | `started_by::StartedBy`, `started_by::StartedByRecord`, `started_by::AgentName`, `started_by::AgentApproval` | [시작한 쪽](../../interfaces/hbs_record.md#시작한-쪽-계약-59-adr-0045) |
+| `started_by.rs` | 실행을 시작한 쪽: `run.start`의 선택 멤버 `requested_by`와 머리의 선택 멤버 `started_by`. AI 조작이 시작한 실행에만 있다. 사람이 읽는 글(`text_in`)과 경고 여부(`warns`)도 여기 하나이고, 결과 보기, 실행 패널의 행, `hbs export`의 알림 줄이 부른다(꾸러미 FU-GB, main `af19d08`) | `started_by::StartedBy`, `started_by::StartedByRecord`, `started_by::AgentName`, `started_by::AgentApproval`, `StartedBy::text_in`, `StartedByRecord::text_in`, `StartedBy::warns` | [시작한 쪽](../../interfaces/hbs_record.md#시작한-쪽-계약-59-adr-0045) |
 | `fold.rs` | 기록을 판정과 종료 코드로 접는다. 결과는 기록에 저장하지 않고 늘 줄에서 다시 접는다 | `fold`, `exit_code`, `RunResult`, `TestResult`, `ScopeResult`, `LineResult`, `ExitCode`, `FoldError`, `MAX_SCOPE_DEPTH` | 6, 7 |
 | `streaming.rs` | 흐르며 읽는 쪽과 조각을 읽는 쪽이 함께 쓰는 한도 있는 접기. 열린 범위와 쌓인 결과만 쥐고 사건 목록을 쥐지 않는다 | `RecordFold` | 20.3 |
 | `export.rs` | 접은 실행의 보고서 투영(JUnit, CSV). 실행이 품은 테스트 파일 사본에서 테스트 id를 읽는다 | `export`, `ExportFormat`, `ExportSource`, `ExportError`, `test_ids`, `EXPORT_VERSION` | [내보내기 판 2](../../interfaces/hbs_record.md#내보내기-판-2-fx-eng1-fr-ver-13gen-x-08gen-r-18), [AI 조작: 테스트 id의 읽기](../../interfaces/hbs_record.md#ai-조작-테스트-id의-읽기-계약-59-꾸러미-aic-f-수정-회차-2) |

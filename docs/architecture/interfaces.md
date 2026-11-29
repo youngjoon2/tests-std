@@ -264,7 +264,7 @@
 계약 31이 넓힌 보장(장비용 프로세스의 종료와 확인. 원문은 [hbs_rpc.md](../interfaces/hbs_rpc.md)의 계약 31 절, 꾸러미 S3-C의 판정 26, 27절):
 
 - **종료 정책 `SafeOnEof`.** 강제로 끝낼 수 있는 `OwnedTree`, 강제로 끝내지 않는 `Cooperative`에 더해, 어댑터와 시뮬레이터는 `SafeOnEof`로 띄운다. 그 자식은 부모와의 연결을 잃으면 저장한 안전 계획을 하고 스스로 끝난다. 이 계층은 그 자식을 강제로 끝내지 않는다. 그 자식의 자손을 남기지 않는 것은 연결을 쥔 엔진이 살아 있는 동안뿐이다. 연결이 없을 때의 자손은 이름 붙은 한계다.
-- **`end_recorded`.** 이 계층이 자기가 띄우지 않은 프로세스를 끝내는 길은 이것 하나다. 다음 시작(`hbs_cli`)이 기록된 고아의 신원(PID와 생성 시각)으로 그 프로세스 하나만 끝낸다. 자손은 끝내지 않는다. 대상은 `SafeOnEof`로 띄운 프로세스의 기록된 신원뿐이고, `Cooperative`로 띄운 엔진의 신원을 주지 않는 것이 호출자의 의무다. 그래서 "`Cooperative`는 이 계층의 어떤 경로로도 강제 종료되지 않는다"는 그대로 선다. `hbs_rpc`와 `hbs_cli` 밖에서 이 함수를 부르지 못하게 gate의 `api` 규칙(`end-recorded-cli-only`)이 본다.
+- **`end_recorded`.** 이 계층이 자기가 띄우지 않은 프로세스를 끝내는 길은 이것 하나다. 다음 시작(`hbs_cli`)이 기록된 고아의 신원(PID와 생성 시각)으로 그 프로세스 하나만 끝낸다(뒤에 바뀜, main `5e0d66c`: 그 "시작"은 엔진 프로세스가 뜰 때가 아니라 장비를 잠그기 전의 길(벤치 연결, 탐침, 연결 없는 안전화, 명령줄 벤치 실행)이 모두 지나는 `hbs_cli`의 `src/bench/mod.rs`의 `before_lock`이다. [ADR 0047](../adr/0047-containment-and-orphan-check-at-bench-binding.md)). 자손은 끝내지 않는다. 대상은 `SafeOnEof`로 띄운 프로세스의 기록된 신원뿐이고, `Cooperative`로 띄운 엔진의 신원을 주지 않는 것이 호출자의 의무다. 그래서 "`Cooperative`는 이 계층의 어떤 경로로도 강제 종료되지 않는다"는 그대로 선다. `hbs_rpc`와 `hbs_cli` 밖에서 이 함수를 부르지 못하게 gate의 `api` 규칙(`end-recorded-cli-only`)이 본다.
 - **확인.** 감싼 Job의 확인(`containment()`)은 바로 위의 Job만 본다. 중첩 Job은 이름 붙은 한계다. 세 답(Job 안, kill-on-close, breakaway)은 각각 확인됨, 아님, 확인할 수 없음으로 갈린다.
 - **칸.** 받는 쪽 연결의 여유 칸(`reserve`)과 보내는 쪽의 kick 칸(`KICK_SEND_SLOTS`)이 있다. 칸이 차면 보내기 전에 거절되고 기다렸다 보내거나 다시 보내지 않는다.
 - 호출자가 가정하면 안 되는 것(계약 31): `end_recorded`가 자손까지 끝낸다. 중첩 Job의 바깥을 확인했다. `SafeOnEof`의 자식이 연결 없이도 자손을 남기지 않는다.

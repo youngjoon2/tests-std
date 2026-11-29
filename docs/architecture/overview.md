@@ -48,7 +48,7 @@ gate가 기계로 검사한다. gate가 보지 못하는 부분은 "확인" 칸�
 | ID | 규칙 | 확인 |
 |---|---|---|
 | DR-1 | 순수 크레이트에는 외부 크레이트, IO, 시계가 없다. 순서는 text → schema → script, catalog, bench → plan → record, engine, sim, debug다. `hbs_script`는 catalog와 plan에 의존하지 않는다 | gate(계층): 의존 순서, 외부 의존 0건(dev 의존은 `proptest`만). gate(금지 API): 소스 훑기(파일, 네트워크, 프로세스, 스레드, 환경 변수, 시계 읽기, stdio. 시험 코드 포함)와 순수 크레이트의 크레이트별 clippy 목록 |
-| DR-2 | gpui는 모델과 UI 크레이트에만 나온다. 뷰는 `hbs_ui`, 모델 크레이트, 순수 크레이트에만 의존한다. 다른 뷰나 IO에는 의존하지 않는다 | gate(계층) |
+| DR-2 | gpui는 모델과 UI 크레이트에만 나온다(조립 `hbstudio`도 쓴다: 위 표의 실행 파일(앱 창)이고 `tools/policy/layers.json`의 `layer: exe`, `gpui: all`이다. [AGENTS.md](../../AGENTS.md) 5절 규칙 2와 같다). 뷰는 `hbs_ui`, 모델 크레이트, 순수 크레이트에만 의존한다. 다른 뷰나 IO에는 의존하지 않는다 | gate(계층) |
 | DR-3 | 프로세스를 띄우는 일은 `hbs_rpc`에만 있다. 장비 통신은 `hbs_transport`에만 있고 드라이버 실행 파일만 링크한다 | gate(금지 API): 프로세스 띄우기는 소스 훑기와 clippy 목록(`hbs_rpc`와 개발 전용 `hbs_testkit`만 예외), 장비 통신 API는 소스 훑기(`hbs_transport`와 `hbs_testkit`만 예외). gate(계층): `hbs_transport`에 닿는 것은 드라이버 크레이트뿐이다. 검토: 훑기가 못 보는 길(파일 API로 포트 이름을 여는 것) |
 | DR-4 | `hbs_link`는 `hbs_cli`만 링크한다. 모델 크레이트는 `hbs_engine_client`로만 엔진에 닿는다 | gate(계층) |
 | DR-5 | 전송 필드 이름은 `hbs_wire`에만 있다. 기준 대화록은 명세에서 손으로 쓴다. `hbs_testkit`의 상대 하나는 코덱 없이 원문 fixture 줄로 답한다 | gate(전송 필드 훑기): 목록에 적힌 이름만 본다. 전송 필드 목록은 `tools\policy\wire-fields.txt`와 `wire-keys.txt`에 있다. gate(계층): `hbs_testkit`이 `hbs_wire`에 닿지 않는다. 손으로 썼는지는 검토 |
@@ -58,7 +58,7 @@ gate가 기계로 검사한다. gate가 보지 못하는 부분은 "확인" 칸�
 
 보충:
 
-- `hbs_ui`는 다른 `hbs_*` 크레이트를 모른다. `hbs_shell`은 특정 패널이나 도메인 타입을 모른다. 새 패널은 새 뷰 크레이트 하나와 등록 한 줄이다.
+- `hbs_ui`는 다른 `hbs_*` 크레이트를 모른다. `hbs_shell`은 특정 패널이나 도메인 타입을 모른다. 등록한 쪽의 명령 id도 모른다: 셸 키가 돌리는 등록한 쪽의 명령은 그쪽이 `Command::bound_to`로 그 키에 묶는다(꾸러미 FU-GB, main `af19d08`). 새 패널은 새 뷰 크레이트 하나와 등록 한 줄이다.
 - 매니페스트, lock 파일, gate의 계층 정책은 보호 경로다. 크레이트를 작업공간에 넣는 것은 계약을 병합하는 커밋이고, 병렬 worktree는 그 파일들을 건드리지 않는다([설계 12장](../design/12-migration.md)). 그 파일들(뿌리 `Cargo.toml`, `Cargo.lock`, `tools\policy\layers.json`)을 크레이트를 들일 때 고치는 것은 계약 꾸러미의 에이전트다. 그 꾸러미의 범위 파일이 이 파일들을 `protected`로 정확히 적는다. 주도 세션은 수락하고 병합한다. 그런 꾸러미는 한 번에 하나만 돈다. 크레이트를 들이지 않는 정책 조정은 주도 세션이 직접 커밋한다([lead.md](../process/lead.md) 10절).
 - gate에 분류되지 않은 새 크레이트는 gate가 거부한다.
 

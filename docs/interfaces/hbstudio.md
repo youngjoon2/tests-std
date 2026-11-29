@@ -500,7 +500,7 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
 | `start`, `finder` | 행 c1: 빈 모듈. S2-G7: 아래 사례 목록과 단계 표지를 보는 시험 | S2-G7 |
 | `scenario` | 행 c1: 빈 모듈. S2-G10: 2부의 이은 시나리오(계획 1.2 물결 3) | S2-G10 |
 
-**뒤에 더한 시험 모듈.** `tests/hbstudio.rs`의 모듈은 마흔넷이다(폴더 하나가 `mod.rs`를 가진 모듈 하나다. `tests/measurements/`는 모듈이 아니고 예제 `studio_measure`가 `#[path]`로 읽는다). 위 표의 여섯 밖의 서른여덟은 아래다. 보는 것은 각 `mod.rs`의 머리 주석에서 줄였다. 뒤에 바뀜(FU-RUN2): 모듈은 마흔여섯이고 위 표 밖은 마흔이다. 꾸러미 FU-GB의 `fu_gb`(main `af19d08`, 이 표에 빠져 있었다)와 FU-RUN2의 `fu_run2`를 더했다.
+**뒤에 더한 시험 모듈.** `tests/hbstudio.rs`의 모듈은 마흔넷이다(폴더 하나가 `mod.rs`를 가진 모듈 하나다. `tests/measurements/`는 모듈이 아니고 예제 `studio_measure`가 `#[path]`로 읽는다). 위 표의 여섯 밖의 서른여덟은 아래다. 보는 것은 각 `mod.rs`의 머리 주석에서 줄였다. 뒤에 바뀜(FU-RUN2, main `9b3e1bb`): 모듈은 마흔여섯이고 위 표 밖은 마흔이다. 꾸러미 FU-GB의 `fu_gb`(main `af19d08`, 이 표에 빠져 있었다)와 FU-RUN2의 `fu_run2`를 더했다.
 
 | 모듈 | 보는 것 | 이 문서의 절 |
 |---|---|---|
@@ -1033,7 +1033,7 @@ impl Models {
 실행 패널이 있는 창에서 디버그 실행이 멈출 때마다 엔진의 들여다보기를 받아 패널이 보인다(`hbs_view_run.md`의 FX-LIVE 절). 조립은 요청만 켠다.
 
 - **요청.** 실행 패널의 사건을 등록할 때(`assembly_run.rs`의 `register_run_events`) `Runs::inspect_debug_halts()`를 부른다. 그 뒤의 디버그 시작(시뮬레이션과 벤치)이 들여다보기를 청한다(`hbs_runs.md`). 역할 읽기는 station이 받은 그 실행의 모니터이므로(위 절의 구독) 조립이 따로 잇는 것은 없다.
-- **레지스트리(꾸러미 FU-RUN2).** 뒤에 바뀜(FU-RUN2): 조립은 모니터에 주는 레지스트리를 실행 패널에도 준다(`assembly_stage5.rs`의 `registry_inputs`, 앞의 이름 `monitor_inputs`). 창을 지은 뒤와 프로젝트·레지스트리 사건마다 준비된 레지스트리의 스냅숏을 `RunPanel::set_registry`로, 같은 것을 `MonitorPanel::set_inputs`로 준다. 준비되지 않았으면 둘 다 없음이다. 그래서 벤치 멈춤의 역할 읽기가 모니터와 같은 찾기로 그 읽기 능력의 검증 수준을 보인다(`hbs_view_run.md`의 FX-LIVE 절). 시험: `tests/fu_run2/mod.rs`의 `the_run_panel_knows_the_monitors_registry_and_names_each_bench_values_level`(시나리오 프로젝트와 스크래치 제품 자리의 std 팩 레지스트리, station 시험 상대가 쥔 벤치 연결, 실행 모델의 손 멈춤: `psu.output`은 `선언됨`, `psu.watchdog_state`는 `자기 시뮬레이션과 일치`).
+- **레지스트리(꾸러미 FU-RUN2).** 뒤에 바뀜(FU-RUN2, main `9b3e1bb`): 조립은 모니터에 주는 레지스트리를 실행 패널에도 준다(`assembly_stage5.rs`의 `registry_inputs`, 앞의 이름 `monitor_inputs`). 창을 지은 뒤와 프로젝트·레지스트리 사건마다 준비된 레지스트리의 스냅숏을 `RunPanel::set_registry`로, 같은 것을 `MonitorPanel::set_inputs`로 준다. 준비되지 않았으면 둘 다 없음이다. 그래서 벤치 멈춤의 역할 읽기가 모니터와 같은 찾기로 그 읽기 능력의 검증 수준을 보인다(`hbs_view_run.md`의 FX-LIVE 절). 시험: `tests/fu_run2/mod.rs`의 `the_run_panel_knows_the_monitors_registry_and_names_each_bench_values_level`(시나리오 프로젝트와 스크래치 제품 자리의 std 팩 레지스트리, station 시험 상대가 쥔 벤치 연결, 실행 모델의 손 멈춤: `psu.output`은 `선언됨`, `psu.watchdog_state`는 `자기 시뮬레이션과 일치`).
 - 시험: `tests/fx_live/mod.rs`(한도 있는 감독기 아래의 실제 엔진과 `hbs-sim.exe`). 예제 `tests/boot.hbt`에 손으로 쓴 스크립트(공급기를 켜고, 캡처 핸들을 잡고, 릴레이를 닫고, `watch never`를 두고, 14줄의 전류 판정이 실패)를 두고 실행 설정에서 「실패나 오류가 나면 정리 전에 멈춤」을 켜 시작한다. 실패에서 멈춘 동안 패널이 `잡고 있는 자원 · main · 상태 쌍 output · 놓는 동작 off · 테스트 · boot.hbt · 줄 9`, 핸들 `log`(줄 10), `ign`의 `contact`(줄 11), `타깃 상태 · 쓸 수 없음(이 실행에 디버거 역할 없음)`, `준비된 관측자 · watch never · uart.line · boot.hbt · 줄 6 · 판정 구간 시작 0 ns · 가상 시계`, `역할 읽기 · main.current.current · 0.25 A · 측정 · 시뮬레이션 · 나이 …`를 보이고 `벤치 드라이버`가 없다. 멈추기 전과 Shift+F5 뒤(정지 요청됨, 끝남)에는 없다.
 
 ### 사람의 물음과 답 (꾸러미 FX-ASK2, ADR 0043)
@@ -1126,8 +1126,8 @@ FX-UI1b가 셋째 규칙의 `LEFT_TO_OTHERS`에 적은 열한 자리를 고쳤�
 - 화면 언어로 고친 자리:
   - `hbs_assist/src/display.rs`의 `self.korean`: 호스트 행이 두 언어의 짝을 쥔다(계약 42의 `hbs_assist` FX-UI2d 절).
   - 같은 파일의 `error.to_string()`과 `hbs_assist/src/peer.rs`의 `e.to_string()` 둘: 통신 고장을 두 언어의 머리 아래 그 원문으로 쓴다(`HostMessage::transport`).
-  - `hbs_runs/src/load.rs`의 `{error}` 둘: 기록 줄이 아닌 줄을 두 언어로 말하고 코덱의 철자를 붙인다(계약 36의 FX-UI2d 절).
-  - `hbs_view_monitor/src/form.rs`, `form/direct.rs`의 `{e}` 셋: `보낼 수 없는 값(<철자>)`(`hbs_view_monitor.md`의 FX-UI2d 절).
+  - `hbs_runs/src/load.rs`의 `{error}` 둘: 기록 줄이 아닌 줄을 두 언어로 말하고 코덱의 철자를 붙인다(계약 36의 FX-UI2d 절). 뒤에 바뀜(꾸러미 FU-LANG, main `80c44b1`): 괄호 안은 철자가 아니라 코덱의 고장을 그 언어로 지은 글(`WireError::message_in`)이다(계약 36의 「꾸러미 FU-LANG · 기록 줄이 아닌 줄의 이유」).
+  - `hbs_view_monitor/src/form.rs`, `form/direct.rs`의 `{e}` 셋: `보낼 수 없는 값(<철자>)`(`hbs_view_monitor.md`의 FX-UI2d 절). 뒤에 바뀜(꾸러미 FU-RUN2, main `9b3e1bb`): 괄호 안은 고장의 글 `WireError::message_in`의 창의 언어다.
 - 시스템의 글로 옮긴 자리(이유와 함께):
   - `hbs_runs/src/reviewed_input.rs`의 `error.to_string()`, `e.to_string()`: 수락 기록 파일의 운영체제 I/O 오류.
   - `hbstudio/src/assembly_assist.rs`의 `e.to_string()`: 대화 입력란의 키트 그리기 실패이고, 키트가 창의 언어로 지은 글이다(`hbs_view_command/src/author.rs`와 같은 꼴).
@@ -1227,4 +1227,4 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **시작한 쪽의 행.** 조립이 실행 패널에 주는 행(`StartedByWords`, `assembly_operate.rs`의 `started_by_row`)의 글은 `hbs_record`의 `StartedBy::text_in`이 짓는다. 결과 보기와 `hbs export`가 쓰는 같은 함수다(`hbs_record.md`의 「시작한 쪽」). 아이콘은 `StartedBy::warns`면 Warning, 아니면 Info다. 조립은 `hbs_record`에 직접 의존하지 않는다: 그 값은 `hbs_assist::operate::StartedBy`(같은 타입의 다시 내보냄)다. 시험: `assembly_operate.rs`의 단위 시험 `the_run_panels_started_by_row_keeps_its_words_and_icon`(에이전트 셋과 승인 셋, 두 언어, 아이콘을 손으로 적은 전의 글과 견줌)과 전부터 있던 `tests/aic_p/runs.rs`.
 - **셸 키에 묶은 명령.** 조립은 `검토: 변경 열기`(`hbstudio.panel.review`)를 `hbs_shell::CommandKey::OpenReview`에, `테스트 형식 전환`(`hbstudio.test.switch-format`)을 `CommandKey::SwitchTestFormat`에 묶어 등록한다(`assembly_register.rs`의 `shell_key`, `Command::bound_to`). 셸은 그 id를 갖지 않는다(`hbs_shell.md`의 「꾸러미 FU-GB」). 시험: `tests/fu_gb`의 `the_review_key_runs_the_assemblys_review_command`(`ctrl-shift-r`이 가운데에 검토를 보임), 전부터 있던 `tests/test_formats`(`ctrl-alt-v`)와 `tests/fx_ui1b/chrome.rs`의 팔레트 키(`Ctrl+Alt+V`, `Ctrl+Shift+R`).
 - **시험 도움의 폴더 지우기.** `tests/support`의 `ScratchApp::finish`는 폴더를 지우지 못하면(그 안의 파일을 무엇이 아직 쥠, `os error 5`나 `32`) 시험을 깨지 않는다. 폴더는 `target\testkit\` 아래에 그대로 두고, 그 폴더와 원인을 적은 줄 하나를 시험의 stderr에 쓴다(`eprintln!`이 아니라 stderr에 바로 쓴다: 시험 틀은 통과한 시험의 `eprintln!`을 버린다). 다시 시도하지 않고 기다리지 않는다(sleep, 재시도 없음). `hbs_testkit::scratch_dir`는 남은 폴더를 건너 다음 이름을 쓴다. 시험: `tests/support/tests.rs`의 `finish_leaves_a_folder_it_cannot_remove_and_says_which`(나눔 없이 연 파일 하나로 지우기가 곧바로 거절됨).
-- **한 언어 장치의 예외 표.** `tests/surface/one_language.rs`의 `SYSTEM_TEXT`에서 `hbs_workspace/src/registry.rs`의 `e.to_string()`은 시스템의 글이 아니다. 그 값은 `hbs_files::InputLimitExceeded`의 영어 `Display`(프로젝트 파일의 입력 한도)다. 이유 글을 그 값대로 고쳤고, 그 자리는 고치지 않고 표에 남는다(판정 파일 9절의 `WireError` 보류와 함께 본다).
+- **한 언어 장치의 예외 표.** `tests/surface/one_language.rs`의 `SYSTEM_TEXT`에서 `hbs_workspace/src/registry.rs`의 `e.to_string()`은 시스템의 글이 아니다. 그 값은 `hbs_files::InputLimitExceeded`의 영어 `Display`(프로젝트 파일의 입력 한도)다. 이유 글을 그 값대로 고쳤고, 그 자리는 고치지 않고 표에 남는다(판정 파일 9절의 `WireError` 보류와 함께 본다). 뒤에 바뀜(꾸러미 FU-LANG, main `80c44b1`): 그 자리는 없어졌고 표의 줄도 지웠다(`SYSTEM_TEXT`는 스물넷). 작업공간은 넘은 한도를 값(`ProjectFileProblem::Limit(InputLimitExceeded)`)으로 지니고 보일 때 그 언어로 짓는다(`hbs_workspace.md`의 「꾸러미 FU-LANG: 프로젝트 파일의 입력 한도」).

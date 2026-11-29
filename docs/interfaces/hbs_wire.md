@@ -1586,7 +1586,7 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
 
 **제어 오류의 이유(FR-FNB-3).** `control::ErrorData`에 선택 멤버 `reason`을 더한다: `data:{kind, detail?, reason?:{en, ko}}`(`ErrorReason { english, korean }`). 호스트는 종류와 `detail`의 철자가 까닭을 말하지 못하는 거부(팩 요청의 거부, 철자가 없는 PC 저장소 호스트 거부, 그 밖의 `bench_request_refused`)에 자기 설명을 영어와 한국어로 싣는다. 파일·장비·시스템에서 받은 값은 두 글에 받은 그대로다. 수신자는 창의 언어의 글을 보인다. 이유가 없는 답의 바이트는 그대로다. 손 기준: `tests/control`의 오류 몸 대조. 정책 `tools/policy/wire-keys.txt`에 `en`, `ko`를 더했다.
 
-**`WireError`의 `Display`(FR-ALL-18).** 제품 기본 언어인 영어다(`Expected a JSON object`, `Duplicate key: <key>`, `Missing member: <field>`, `Invalid member type: <field>`). 언어를 고른 호스트는 갈래를 스스로 옮긴다. 뒤에 바뀜: 언어를 고른 호스트는 `WireError::message_in(lang)`으로 그 언어의 글을 받는다. `Display`의 바이트는 그대로다(끝의 「꾸러미 FU-LANG: `WireError`의 두 언어 글」, 꾸러미 FU-LANG).
+**`WireError`의 `Display`(FR-ALL-18).** 제품 기본 언어인 영어다(`Expected a JSON object`, `Duplicate key: <key>`, `Missing member: <field>`, `Invalid member type: <field>`). 언어를 고른 호스트는 갈래를 스스로 옮긴다. 뒤에 바뀜: 언어를 고른 호스트는 `WireError::message_in(lang)`으로 그 언어의 글을 받는다. `Display`의 바이트는 그대로다(끝의 「꾸러미 FU-LANG: `WireError`의 두 언어 글」, 꾸러미 FU-LANG, main `80c44b1`).
 
 ## FR 수정 FX-CLI3 (묶음 C의 더하기)
 

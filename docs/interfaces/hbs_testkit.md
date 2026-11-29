@@ -366,7 +366,7 @@ hbs-transcript 1 late reply
 < a2
 ```
 
-포트를 쥔 고아 어댑터(관문 G7): 파일 `port.lock`을 쥐고, 첫 요청에 답한 뒤 EOF를 무시한다. 호스트의 다음 시작이 `end_recorded`로 끝내면 그 파일이 다시 열린다.
+포트를 쥔 고아 어댑터(관문 G7): 파일 `port.lock`을 쥐고, 첫 요청에 답한 뒤 EOF를 무시한다. 호스트의 다음 시작이 `end_recorded`로 끝내면 그 파일이 다시 열린다(뒤에 바뀜, main `5e0d66c`: 그 "시작"은 장비를 잠그기 전의 길이 지나는 `hbs_cli`의 `before_lock`이다. [ADR 0047](../adr/0047-containment-and-orphan-check-at-bench-binding.md)).
 
 ```
 hbs-transcript 1 orphan adapter
@@ -428,7 +428,7 @@ impl Started {
 8. 핸들을 `finish` 없이 놓으면(시험이 panic했을 때) 프로그램의 Job 핸들이 닫혀 트리가 끝난다(kill-on-close). 확인은 없다.
 9. panic 문구는 첫 줄에 `start_bounded(<프로그램>): <문제>`를 적고 4절의 panic 문구와 같은 것을 담는다. 문제 문구는 `the case limit passed before the marker appeared on the root's stdout`, `the root's stdout closed before the marker appeared`, `the case limit passed before the program's tree ended by itself`와 4절의 것이다.
 
-관문 G7처럼 EOF를 무시하는 자손(`! linger`)을 둔 시험은 `finish` 전에 그것을 끝내는 것(호스트의 다음 시작이 부르는 `end_recorded`)을 부른다. 끝내지 않으면 `finish`는 사례 한도에서 그 자손을 거두고 panic한다.
+관문 G7처럼 EOF를 무시하는 자손(`! linger`)을 둔 시험은 `finish` 전에 그것을 끝내는 것(호스트의 다음 시작이 부르는 `end_recorded`. 뒤에 바뀜, main `5e0d66c`: 그 "시작"은 장비를 잠그기 전의 `before_lock`이다, ADR 0047)을 부른다. 끝내지 않으면 `finish`는 사례 한도에서 그 자손을 거두고 panic한다.
 
 ### 12.6 보장의 더함: breakaway를 허용하지 않는 Job
 

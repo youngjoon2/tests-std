@@ -62,7 +62,7 @@ stderr는 원문 바이트 조각으로만 전달하며 내용을 해석하지 �
 - ACP stdio 호출자(에이전트 백엔드): 실행할 때 `OwnedTree`를 명시한다. 요청 future와 `Events`를 동시에 구동하고, 상대 요청의 정책 판단 뒤 `respond`를 호출한다. 턴 취소 알림은 상위 계층이 명시적으로 `notify`한다. 턴 취소와 프로세스 정리는 다르다(피벗 전 에이전트 조사 T003의 관측).
 - `node.exe <entry.js>`는 `executable`에 절대 경로 node.exe, `args[0]`에 entry.js를 주는 같은 argv 규칙이다. node 실행, 어댑터 탐색과 사용자 MCP 상속 차단은 이번 검증에 포함하지 않는다.
 
-컴파일되는 호출 예와 시험 fixture는 `crates/hbs_rpc/tests/contract.rs`, `tests/transport.rs`, `tests/support/`에 있다. 별도 런타임을 제품에 추가하지 않는다. gpui가 있는 제품 호출자는 gpui 실행기에서 future/stream을 기다린다. gpui가 없는 호스트는 호출 스레드에서 기다린다: 기한이 있는 대기는 이 크레이트의 `wait_until`(계약 20)이고, 기한 없는 대기는 `architecture/dependencies.md`가 허용한 `futures`의 `block_on`이다(결정 OD-38). 시험도 `block_on`을 쓴다.
+컴파일되는 호출 예와 시험 fixture는 `crates/hbs_rpc/tests/contract.rs`, `tests/transport.rs`, `tests/support/`에 있다(뒤에 바뀜, 꾸러미 FU-TOOL, main `e7fef78`: 이 크레이트의 시험 대상은 `tests/hbs_rpc.rs` 하나이고 모듈 `contract`(`tests/contract/mod.rs`), `mcp`(`tests/mcp/mod.rs`), `support`, `transport`(`tests/transport/mod.rs`)를 묶는다. 시험의 몸은 그대로이고 바뀐 것은 모듈 경로와 시험의 전체 이름이다. 이 문서의 아래에 나오는 옛 경로는 그 모듈로 읽는다). 별도 런타임을 제품에 추가하지 않는다. gpui가 있는 제품 호출자는 gpui 실행기에서 future/stream을 기다린다. gpui가 없는 호스트는 호출 스레드에서 기다린다: 기한이 있는 대기는 이 크레이트의 `wait_until`(계약 20)이고, 기한 없는 대기는 `architecture/dependencies.md`가 허용한 `futures`의 `block_on`이다(결정 OD-38). 시험도 `block_on`을 쓴다.
 
 ## 실행과 환경
 
@@ -158,7 +158,7 @@ Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표�
 
 ## 수용 기준과 증거
 
-아래는 T014 기준 번호다. `transport::` 접두사는 `tests/transport.rs`의 시험이다.
+아래는 T014 기준 번호다. `transport::` 접두사는 `tests/transport.rs`의 시험이다(뒤에 바뀜, main `e7fef78`: 모듈 `transport`, `tests/transport/mod.rs`. 시험의 전체 이름도 `transport::`로 시작한다).
 
 | 기준 | 상태 | 증거 |
 |---|---|---|
@@ -191,7 +191,7 @@ Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표�
 
 ## 시험 상대 위치와 호출자가 가정하면 안 되는 것
 
-시험 상대는 `tests/support/peer.rs`의 `support::peer::entry`이며 `tests/transport.rs`를 빌드한 Cargo test 실행 파일 자신이다. 실행 시 `--exact support::peer::entry --nocapture --quiet --`와 시험 전용 가짜 환경을 사용한다. libtest의 시작 두 줄도 `InvalidJson` 사건으로 대조하며 제품에서 숨기지 않는다. 별도 exe target을 추가하지 않아 제품에 링크되거나 설치 대상으로 선택될 실행 파일이 없다. 프로세스를 띄우는 시험은 모두 `hbs_testkit::supervise`의 작업자로 돈다(계약 47, 공통 부분은 `tests/support/kit.rs`). 시험이 쓰는 파일은 그 사례 폴더(해당 worktree의 `target\testkit\case-*`) 안에만 있고, 사례가 통과하면 감독 쪽이 폴더를 지운다. 자손도 같은 시험 상대뿐이다. 제품 라이브러리에 시험 환경 스위치가 없다.
+시험 상대는 `tests/support/peer.rs`의 `support::peer::entry`이며 `tests/transport.rs`를 빌드한 Cargo test 실행 파일 자신이다(뒤에 바뀜, main `e7fef78`: `tests/hbs_rpc.rs`를 빌드한 실행 파일이다. `support`는 그 뿌리의 모듈이라 상대의 이름은 그대로 `support::peer::entry`다). 실행 시 `--exact support::peer::entry --nocapture --quiet --`와 시험 전용 가짜 환경을 사용한다. libtest의 시작 두 줄도 `InvalidJson` 사건으로 대조하며 제품에서 숨기지 않는다. 별도 exe target을 추가하지 않아 제품에 링크되거나 설치 대상으로 선택될 실행 파일이 없다. 프로세스를 띄우는 시험은 모두 `hbs_testkit::supervise`의 작업자로 돈다(계약 47, 공통 부분은 `tests/support/kit.rs`). 시험이 쓰는 파일은 그 사례 폴더(해당 worktree의 `target\testkit\case-*`) 안에만 있고, 사례가 통과하면 감독 쪽이 폴더를 지운다. 자손도 같은 시험 상대뿐이다. 제품 라이브러리에 시험 환경 스위치가 없다.
 
 호출자는 응답이 반드시 온다거나 stdout이 JSON뿐이라고 가정하면 안 된다. stdin EOF가 자식 종료를 보장하지 않는다. 전송 오류·JSON-RPC 오류 응답·취소·도메인 실패를 같게 취급하지 않는다. 종료 코드나 result에 성공/PASS 뜻을 부여하지 않는다. 요청을 이 계층이 다시 보내 주지 않는다. 수신 사건을 소비하지 않고도 계속 요청을 쌓을 수 있다고 가정하지 않는다.
 
@@ -345,7 +345,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 
 ### 시험
 
-- 지금 있는 것(프로세스 없음): `tests/contract.rs`의 `device_surface_keeps_the_contract_signatures_and_send_order`(시그니처, 보내는 순서, `DropCount`의 기본값), `wait_until_returns_a_ready_result_even_with_a_zero_limit`, `elapsed_wait_keeps_the_future_and_a_late_result_reaches_it`, `a_wake_from_another_thread_ends_the_wait_before_the_limit`(waker가 기다리는 스레드를 깨운다). `src/deadline.rs`의 단위 시험은 시계와 park를 주입해 폴링, limit 확인, park의 순서를 실제 시간 없이 본다: 준비된 future는 시계를 읽기 전에 돌아오고, park는 남은 시간만큼이며, 멈춰 있는 동안 온 결과가 지난 limit보다 먼저이고, 까닭 없이 깨도 limit은 처음부터 잰다. `tests/transport.rs`의 `malformed_input_is_visible_and_connection_continues`는 `connect` 연결의 `dropped()`가 0임을 본다.
+- 지금 있는 것(프로세스 없음): `tests/contract.rs`(뒤에 바뀜, main `e7fef78`: 모듈 `contract`)의 `device_surface_keeps_the_contract_signatures_and_send_order`(시그니처, 보내는 순서, `DropCount`의 기본값), `wait_until_returns_a_ready_result_even_with_a_zero_limit`, `elapsed_wait_keeps_the_future_and_a_late_result_reaches_it`, `a_wake_from_another_thread_ends_the_wait_before_the_limit`(waker가 기다리는 스레드를 깨운다). `src/deadline.rs`의 단위 시험은 시계와 park를 주입해 폴링, limit 확인, park의 순서를 실제 시간 없이 본다: 준비된 future는 시계를 읽기 전에 돌아오고, park는 남은 시간만큼이며, 멈춰 있는 동안 온 결과가 지난 limit보다 먼저이고, 까닭 없이 깨도 limit은 처음부터 잰다. `tests/transport.rs`의 `malformed_input_is_visible_and_connection_continues`는 `connect` 연결의 `dropped()`가 0임을 본다.
 - 물결 1의 `hbs_rpc` 꾸러미가 닫는 것(ACC-1.3): 사건으로 촉발하는 프로세스 시험을 `hbs_testkit::supervise` 아래에서 돌린다(TS-11, 계약 47의 [`hbs_testkit.md`](hbs_testkit.md)). 받는 쪽의 EOF를 받는 스레드가 막혀 있는 동안 본다. 자식의 종료와 거절 경로. `Lossy` 알림, stderr, 형식 위반 줄의 홍수 속에서, `Normal` 요청 16개가 대기열에 있고 32개가 걸려 있을 때 쓴 `Urgent` 요청이 상대의 수신 기록에서 다음 프레임이고 그 응답이 온다. 버린 것을 센다.
   - 꾸러미 S1-3이 닫았다. 프로세스 시험은 `tests/transport/device.rs`(`an_urgent_request_is_the_next_frame_and_its_reply_comes_through_a_flood`, `each_receive_class_meets_its_own_limit_in_an_unread_queue`, `a_child_that_exits_ends_the_urgent_request_and_both_lanes_refuse_later_ones`)와 `tests/transport/served.rs`(`the_served_side_sees_the_input_end_while_its_caller_is_blocked_and_still_answers`, `the_served_side_drops_lossy_messages_and_keeps_a_slot_for_an_urgent_one`)에 있다. 프로세스 없는 단위 시험은 `src/queue.rs`(받는 칸과 도착 순서, 손실 허용 여유, 버린 수 알림, 놓은 뒤의 계수, 포화)와 `src/rpc.rs`(긴급 프레임이 먼저, 칸마다 순서, 긴급 송신 칸, 쓰는 쪽의 파이프 이름)에 있다.
 - 실제 시간 한도가 지나는 시험은 둘이다(TS-14의 멈춤 시험). 상대가 응답을 장벽 뒤에 잡고 있는 동안 `wait_until`이 `Elapsed`를 돌려주고, 요청은 대기 중이며, 장벽이 열리면 같은 future가 응답을 받는다. `reap_within`은 장벽 뒤에 잡힌 자식에 `StillRunning`을, 장벽이 열린 뒤 `Exited`를 돌려준다. 둘 다 관측한 순서로 단언하고 걸린 시간으로 단언하지 않는다.
@@ -412,7 +412,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 
 ### 시험
 
-- 계약 단위(프로세스 없음): `tests/contract.rs`의 `device_surface_keeps_the_contract_signatures_and_send_order`가 `Connection::notify_in`과 `Server::notify`의 시그니처, `Urgent < Flow < Normal`, `FLOW_SEND_SLOTS`의 값을 본다. 공유 fixture는 없다. 이 크레이트는 메서드 이름을 모른다(`architecture/interfaces.md` 4.10).
+- 계약 단위(프로세스 없음): `tests/contract.rs`(뒤에 바뀜, main `e7fef78`: 모듈 `contract`)의 `device_surface_keeps_the_contract_signatures_and_send_order`가 `Connection::notify_in`과 `Server::notify`의 시그니처, `Urgent < Flow < Normal`, `FLOW_SEND_SLOTS`의 값을 본다. 공유 fixture는 없다. 이 크레이트는 메서드 이름을 모른다(`architecture/interfaces.md` 4.10).
 - 칸과 거절 규칙의 단위 시험(프로세스 없음, 꾸러미 S2-N2). `src/rpc.rs`: `each_lane_has_its_own_send_slots_and_a_full_lane_refuses_before_queueing`(칸 수, 칸이 서로의 자리를 쓰지 않음, 찬 칸의 `QueueFull`이 아무것도 넣지 않음), `the_writer_takes_urgent_then_flow_then_normal_frames_each_in_push_order`(꺼내는 차례와 칸 안의 차례), `the_writer_writes_the_lanes_in_their_order_and_a_discarding_close_refuses_every_lane`(쓰는 스레드의 차례와 `Receipt`, 전송이 끝날 때 남은 프레임의 `Closed`), `a_flow_frame_alone_wakes_the_writer`, `a_notification_takes_its_lane_s_send_slot_and_no_id_or_pending_slot`(요청과 알림의 같은 송신 규칙, 알림은 대기 칸과 id를 쓰지 않음, 긴급 알림의 긴급 송신 칸, 끝난 전송의 `Closed`와 그보다 먼저인 프레임 검사), `a_flow_request_meets_the_refusals_of_request_and_is_queued_in_the_flow_lane`(`Closed`, `IdExhausted`, `LineLimit`이 id, 대기 칸, 송신 칸을 쓰지 않음), `a_flow_request_counts_against_the_normal_pending_limit_not_the_urgent_slot`(`Flow`가 `Normal`의 대기 한도를 함께 세고 긴급 대기 칸은 세지 않음), `a_closed_writer_refuses_the_flow_lane_and_queues_nothing_more`. `src/server.rs`: `notifications_and_answers_are_written_in_call_order_and_refused_after_close_output`(`respond`와 부른 차례, 입력이 끝난 뒤에도 받음, `close_output()` 뒤의 `Closed`), `a_notification_is_refused_before_queueing_in_a_full_queue_and_after_a_failed_write`.
 - 물결 1a의 `hbs_rpc` 꾸러미(S2-N2)가 닫는 것: `hbs_testkit::supervise` 아래에서 사건으로 촉발하는 프로세스 시험(TS-11).
   - 받는 쪽 자식이 답 사이에 알림을 쓰고, 부모는 그것을 쓴 차례대로 받는다.
@@ -426,9 +426,9 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 
 ## SafeOnEof와 장비 연결의 넓힘 (계약 31과 단위 33a)
 
-계약 31이다. 계약 10과 20을 넓힌다. 계약 33(장비 쪽 묶음 C)의 단위 33a(kick 칸)를 이 절이 함께 쓴다(3단계 N 계획의 OD-20 (a), 부분 "proto"의 OD-proto-10 (a)). 엔진이 죽어도 어댑터는 살아서 stdin의 EOF를 보고 저장된 안전 계획을 실행해야 한다. 엔진은 시작할 때 자기가 닫히면 전부 죽이는 Job 안에 있는지와 벗어날 수 있는지를 무장 기록에 적고, 다음 시작은 자기가 남긴 고아 어댑터를 끝낸다. 원격 측정은 safe를 싣는 연결을 넘치게 하지 못해야 하고(묶음 B의 B8), 워치독 kick은 흐름 조절과 일반 호출 뒤에 묶이지 않아야 한다. 근거: 설계 [7장](../design/07-engine.md)의 프로세스 모델, 종료 경로의 표, "장비 소유와 통전 기록부", [4장](../design/04-packs.md)의 프로토콜 규칙(EOF의 안전 계획, 큐의 차례 "safe, kick, cancel과 credit, invoke", `hbs_rpc`의 예약 칸), [12장](../design/12-migration.md)의 안전 관문(G4, G7, I2, I13), [16장](../design/16-stages-3-to-7.md) 3.4절의 31행, [ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 E. 규칙: HB-1, HB-18, HB-22, ST-3. 결정: 3단계 N 계획(꾸러미 S3-C의 `plan.md`)의 OD-9, OD-17, OD-18, OD-19, OD-20, OD-88. 모두 권고대로 받아들였다(같은 꾸러미의 판정 1절).
+계약 31이다. 계약 10과 20을 넓힌다. 계약 33(장비 쪽 묶음 C)의 단위 33a(kick 칸)를 이 절이 함께 쓴다(3단계 N 계획의 OD-20 (a), 부분 "proto"의 OD-proto-10 (a)). 엔진이 죽어도 어댑터는 살아서 stdin의 EOF를 보고 저장된 안전 계획을 실행해야 한다. 엔진은 시작할 때 자기가 닫히면 전부 죽이는 Job 안에 있는지와 벗어날 수 있는지를 무장 기록에 적고, 다음 시작은 자기가 남긴 고아 어댑터를 끝낸다(뒤에 바뀜, main `5e0d66c`, 벤치 연결의 길은 main `a216431`: 두 일은 엔진 프로세스가 뜰 때가 아니다. Job 확인은 벤치 세션이 장비를 역할에 묶을 때 `hbs_cli`의 `src/bench/execute.rs`의 `bind`가 한 번 하고 장비 연결마다 무장 기록에 적는다. 고아 끝내기는 장비를 잠그기 전의 길(벤치 연결, 탐침, 연결 없는 안전화, 명령줄 벤치 실행)이 모두 지나는 `src/bench/mod.rs`의 `before_lock`이 한다. 아래 「프로세스 신원과 기록된 프로세스 끝내기」, [ADR 0047](../adr/0047-containment-and-orphan-check-at-bench-binding.md)). 원격 측정은 safe를 싣는 연결을 넘치게 하지 못해야 하고(묶음 B의 B8), 워치독 kick은 흐름 조절과 일반 호출 뒤에 묶이지 않아야 한다. 근거: 설계 [7장](../design/07-engine.md)의 프로세스 모델, 종료 경로의 표, "장비 소유와 통전 기록부", [4장](../design/04-packs.md)의 프로토콜 규칙(EOF의 안전 계획, 큐의 차례 "safe, kick, cancel과 credit, invoke", `hbs_rpc`의 예약 칸), [12장](../design/12-migration.md)의 안전 관문(G4, G7, I2, I13), [16장](../design/16-stages-3-to-7.md) 3.4절의 31행, [ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 E. 규칙: HB-1, HB-18, HB-22, ST-3. 결정: 3단계 N 계획(꾸러미 S3-C의 `plan.md`)의 OD-9, OD-17, OD-18, OD-19, OD-20, OD-88. 모두 권고대로 받아들였다(같은 꾸러미의 판정 1절).
 
-이 크레이트는 여전히 메서드 이름을 모르고, 누구를 어느 정책으로 띄우는지, `terminate`를 언제 부르는지, `reserve`를 얼마로 주는지, kick을 언제 내는지 모른다. 그것은 호출자의 계약이다. 어댑터와 시뮬레이터를 `SafeOnEof`로 띄우는 것, `reserve`의 값과 그 컴파일 단언은 32b(`hbs_link.md`)의 문장이다(OD-9, ADR 0032의 E, OD-18 (a)). kick을 내는 때와 안전 사다리는 32a(`hbs_engine.md`), 고아를 끝내는 자리는 `hbs_cli`의 다음 시작(계약 52)이다. 이 계약은 정책과 수단만 준다. 이 절이 적지 않은 것은 계약 10, 20, 29a의 규칙을 따른다.
+이 크레이트는 여전히 메서드 이름을 모르고, 누구를 어느 정책으로 띄우는지, `terminate`를 언제 부르는지, `reserve`를 얼마로 주는지, kick을 언제 내는지 모른다. 그것은 호출자의 계약이다. 어댑터와 시뮬레이터를 `SafeOnEof`로 띄우는 것, `reserve`의 값과 그 컴파일 단언은 32b(`hbs_link.md`)의 문장이다(OD-9, ADR 0032의 E, OD-18 (a)). kick을 내는 때와 안전 사다리는 32a(`hbs_engine.md`), 고아를 끝내는 자리는 `hbs_cli`의 다음 시작(계약 52)이다(뒤에 바뀜, main `5e0d66c`: 그 "시작"은 장비를 잠그기 전의 길이 지나는 `before_lock`이다. ADR 0047). 이 계약은 정책과 수단만 준다. 이 절이 적지 않은 것은 계약 10, 20, 29a의 규칙을 따른다.
 
 ### 이 단계의 상태
 
@@ -489,7 +489,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 **`end_recorded`의 대상 (HB-1).** HB-1: 강제 종료는 띄울 때 정한 정책으로만 하고, `Cooperative`로 띄운 프로세스(엔진)는 어느 경로로도 강제 종료하지 않는다. `end_recorded`는 띄운 연결 없이 신원만 받으므로, 그 프로세스가 어느 정책으로 떠 있었는지 모르고 막지도 못한다: 신원이 맞으면 `Cooperative`로 뜬 엔진도 끝낸다. 그래서 HB-1의 금지가 이 함수에서는 호출자의 의무다.
 - 대상은 `SafeOnEof`로 띄운 프로세스(어댑터, 시뮬레이터 호스트)의 기록된 신원뿐이다. 그 신원은 띄운 엔진이 그 연결의 `Connection::stamp()`로 읽어 기록한 값이다.
 - `Cooperative`로 띄운 프로세스의 신원은 주지 않는다. 엔진 자신의 신원(`own_stamp()`)도 그렇다: 계약 51의 장비 잠금 소유자에는 엔진의 신원도 적히지만(꾸러미 S3-C1 행 g. 살아 있음을 보는 값이다, OD-88 (a)), 그 값은 이 함수에 주지 않는다. `OwnedTree`로 띄운 프로세스는 그 연결의 `terminate`로 끝내고 이 함수에 주지 않는다.
-- `architecture/interfaces.md` 4.10절의 "`Cooperative`는 이 계층의 어떤 경로로도 강제 종료되지 않는다"는 이 함수 앞에서 이 의무로 선다. 그 절의 고침과, `end_recorded`를 `hbs_rpc`와 `hbs_cli` 밖에서 부르지 못하게 하는 `api` 규칙(`tools/policy/layers.json`, HB-1의 기계 검사)은 이 계약을 병합할 때 주도 세션이 넣는다(꾸러미 S3-C 판정 27절). 부르는 자리(`hbs_cli`의 다음 시작)가 그 의무를 지키는지는 검토가 본다.
+- `architecture/interfaces.md` 4.10절의 "`Cooperative`는 이 계층의 어떤 경로로도 강제 종료되지 않는다"는 이 함수 앞에서 이 의무로 선다. 그 절의 고침과, `end_recorded`를 `hbs_rpc`와 `hbs_cli` 밖에서 부르지 못하게 하는 `api` 규칙(`tools/policy/layers.json`, HB-1의 기계 검사)은 이 계약을 병합할 때 주도 세션이 넣는다(꾸러미 S3-C 판정 27절). 부르는 자리(`hbs_cli`의 다음 시작. 뒤에 바뀜, main `5e0d66c`: 장비를 잠그기 전의 `src/bench/mod.rs`의 `before_lock`이 부르는 `src/machine.rs`의 `OrphanRecovery::at_start`, ADR 0047)가 그 의무를 지키는지는 검토가 본다.
 
 ### 감싼 Job의 확인
 
@@ -569,7 +569,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 - `reserve`가 credit을 넘는 상대를 알아본다. 넘은 `Normal` 메시지는 큐를 채워 연결을 끝낼 뿐이다.
 - `reserve`가 손실 허용 항목이나 stderr를 지킨다. `reserve`는 그 둘의 버림을 늘린다.
 - `end_recorded`가 기록된 프로세스의 자손을 끝낸다. PID만 같은 다른 프로세스를 끝낸다.
-- `SafeOnEof`가 연결이 없을 때도 자식의 자손을 남기지 않는다. 연결을 쥔 쪽(엔진)이 죽었거나 연결을 놓은 뒤에 자식이 끝나면, 그 Job은 kill-on-close가 없고 핸들을 쥔 쪽도 없어서 남은 자손(포트를 쥔 손자 포함)을 아무것도 끝내지 않는다. 다음 시작의 `end_recorded`도 기록된 프로세스 하나만 끝내고(자식이 이미 끝났으면 `Gone`) 그 자손을 모른다. 그래서 어댑터의 자손이 쥔 포트는 두 길 모두에서 남을 수 있다. 이것은 이름 붙은 한계다: 받을지는 S3-N6, S3-GATE(관문 G7), 32b가 판단하고, 받으면 `safety-gate.md`에 이름 붙은 한계로 적고, 받지 않으면 그 꾸러미가 계약 변경으로 닫는다(꾸러미 S3-C 판정 26절 행 b (5)).
+- `SafeOnEof`가 연결이 없을 때도 자식의 자손을 남기지 않는다. 연결을 쥔 쪽(엔진)이 죽었거나 연결을 놓은 뒤에 자식이 끝나면, 그 Job은 kill-on-close가 없고 핸들을 쥔 쪽도 없어서 남은 자손(포트를 쥔 손자 포함)을 아무것도 끝내지 않는다. 다음 시작의 `end_recorded`도(뒤에 바뀜, main `5e0d66c`: 장비를 잠그기 전의 `before_lock`에서. ADR 0047) 기록된 프로세스 하나만 끝내고(자식이 이미 끝났으면 `Gone`) 그 자손을 모른다. 그래서 어댑터의 자손이 쥔 포트는 두 길 모두에서 남을 수 있다. 이것은 이름 붙은 한계다: 받을지는 S3-N6, S3-GATE(관문 G7), 32b가 판단하고, 받으면 `safety-gate.md`에 이름 붙은 한계로 적고, 받지 않으면 그 꾸러미가 계약 변경으로 닫는다(꾸러미 S3-C 판정 26절 행 b (5)).
 - 생성 시각이 어떤 시계의 시각이다. 두 신원의 생성 시각으로 차례를 정할 수 있다.
 - 이 크레이트가 `SafeOnEof`의 `terminate`나 `end_recorded`를 누가 부르는지 본다.
 - `end_recorded`가 기록된 신원의 종료 정책을 본다. 신원에는 정책이 없다: `Cooperative`로 띄운 엔진의 신원을 주면 그 엔진도 끝낸다. `SafeOnEof`로 띄운 프로세스의 신원만 주는 것은 호출자의 의무다(위 "`end_recorded`의 대상", HB-1).
@@ -578,7 +578,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 
 ### 시험
 
-- 계약 단위(프로세스 없음). `tests/contract.rs`:
+- 계약 단위(프로세스 없음). `tests/contract.rs`(뒤에 바뀜, main `e7fef78`: 모듈 `contract`):
   - `contract_31_surface_keeps_its_signatures_and_the_kick_lane_s_place`: 시그니처, `Urgent < Kick < Flow < Normal`, `KICK_SEND_SLOTS`의 값, 생성 시각이 신원의 일부다.
   - `a_safe_on_eof_launch_validates_the_executable_like_the_other_policies`: 세 정책 모두 없는 실행 파일을 `MissingExecutable`로 거절한다.
   - `only_a_reserve_at_or_above_capacity_is_refused_before_the_launch_checks`: 0부터 15까지 실행 검사로 가고, 16과 `usize::MAX`는 실행 검사보다 먼저 `InvalidReserve`다.
@@ -718,7 +718,7 @@ JSON 아닌 줄·미지 알림·목록 변경/로그 알림은 기존 사건을 
 
 ### 시험 상대와 수용 기준
 
-시험 상대는 `tests/mcp_support/peer.rs`, 컴파일되는 계약 fixture는 `tests/mcp.rs`다. Cargo integration test 실행 파일을 `peer::entry`로 선택하고 가짜 계획만 명시적 환경에 넘긴다. 제품의 bin/example/feature와 환경 스위치를 추가하지 않았다. 시험은 `hbs_testkit::supervise`의 작업자로 돌고, 기록은 그 사례 폴더(`target\testkit\case-*`) 안에만 둔다. 기존 T014 시험은 수정하지 않았다.
+시험 상대는 `tests/mcp_support/peer.rs`, 컴파일되는 계약 fixture는 `tests/mcp.rs`다(뒤에 바뀜, 꾸러미 FU-TOOL, main `e7fef78`: 상대는 `tests/mcp/peer.rs`, fixture는 모듈 `mcp`의 `tests/mcp/mod.rs`이고, 상대를 고르는 이름은 `mcp::peer::entry`다). Cargo integration test 실행 파일을 `peer::entry`로 선택하고 가짜 계획만 명시적 환경에 넘긴다. 제품의 bin/example/feature와 환경 스위치를 추가하지 않았다. 시험은 `hbs_testkit::supervise`의 작업자로 돌고, 기록은 그 사례 폴더(`target\testkit\case-*`) 안에만 둔다. 기존 T014 시험은 수정하지 않았다.
 
 | T020 기준 | 시험/증거 |
 |---|---|

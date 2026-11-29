@@ -2264,7 +2264,7 @@ ux.md 4절의 "최소 기능" 표에서 위젯의 몫인 묶음 여섯과, 2.1�
 ### 19.2 여는 동작과 상태 표시줄 단추
 
 - **무엇인가.** 언어 서버가 있으면 진단 보기(문서의 말로는 "diagnostics pane")가 프로젝트 전체의 오류를 보인다(`Z:docs/src/multibuffers.md:37-39`). 그 결과는 multibuffer다(같은 쪽이 multibuffer의 쓰임으로 든다). 언어 서버의 진단(오류, 경고, 힌트)을 프로젝트 전체로 보는 명령이 `diagnostics::Deploy`라고도 적는다(`Z:docs/src/configuring-languages.md:536-538`). 설명: 프로젝트 진단 보기를 연다.
-- **여는 길.** 상태 표시줄의 아이콘을 누르거나 `diagnostics::Deploy`를 돌린다. 문서의 글은 그 키를 Windows/Linux에서 `ctrl-shift-m`이라 적는다 [W](`Z:docs/src/multibuffers.md:39`). 고정 커밋의 키맵에서 `ctrl-shift-m`은 문맥 `Workspace`의 `diagnostics::Deploy`다(키맵 698행). 13.6절과 13.7절이 문서 사이트에서 읽은 [W]의 키와 같다.
+- **여는 길.** 상태 표시줄의 아이콘을 누르거나 `diagnostics::Deploy`를 돌린다. 문서의 글은 그 키를 Windows/Linux에서 `ctrl-shift-m`이라 적는다 \[W](`Z:docs/src/multibuffers.md:39`). 고정 커밋의 키맵에서 `ctrl-shift-m`은 문맥 `Workspace`의 `diagnostics::Deploy`다(키맵 698행). 13.6절과 13.7절이 문서 사이트에서 읽은 [W]의 키와 같다.
 - **지금 파일만.** `diagnostics::DeployCurrentFile`(설명: 지금 포커스가 있는 파일의 프로젝트 진단 보기를 연다). 키맵에 묶음이 없고, 고정 커밋의 문서는 이 동작을 적지 않는다.
 - **상태 표시줄 단추.** `diagnostics.button`의 기본값은 true다: 상태 표시줄에 프로젝트 진단 단추를 보인다(`Z:docs/src/reference/all-settings.md:3032-3056`, `Z:assets/settings/default.json:1752-1754`).
 - **outline 패널.** 프로젝트 진단 multibuffer를 볼 때 outline 패널은 언어 서버가 알린 오류와 경고 모두의 요약을 보인다(`Z:docs/src/outline-panel.md:46-48`, 14.2절).
@@ -2327,7 +2327,7 @@ ux.md 4절의 "최소 기능" 표에서 위젯의 몫인 묶음 여섯과, 2.1�
 - **자리.** `debugger.dock`의 기본값은 `bottom`이고 `left`, `right`도 된다. `default_width` 300은 왼쪽이나 오른쪽에 둘 때, `default_height` 300은 아래에 둘 때의 기본 크기다(`Z:docs/src/debugger.md:174-201`, `Z:assets/settings/default.json:3002-3012`). 2.8절의 표와 같다. 설정 창에서는 Panels → Debugger Panel에 있다(`Z:docs/src/debugger.md:176-177`).
 - 블로그는 패널을 끌어 다른 자리로 옮길 수 있다고 적는다(https://zed.dev/blog/debugger).
 - **`debugger.button`.** 기본 true. 문서가 두 곳에서 다르게 적는다: 상태 표시줄의 디버그 단추(`Z:docs/src/debugger.md:186`, `Z:docs/src/visual-customization.md:609-613`)와 "debugger toolbar"의 단추(`Z:docs/src/debugger.md:269`).
-- **여는 키.** `debug_panel::ToggleFocus`(설명: 디버그 패널의 포커스를 켜고 끈다)는 문맥 `Workspace`의 `ctrl-shift-d`다(키맵 702행). 실행과 시험의 안내도 Linux/Windows에서 `Ctrl+Shift+D`가 디버그 패널을 열어 구성을 고르게 한다고 적는다 [W](`Z:docs/src/running-testing.md:27`). `debug_panel::Toggle`(설명: 디버그 패널을 켜고 끈다)은 키맵에 묶음이 없다.
+- **여는 키.** `debug_panel::ToggleFocus`(설명: 디버그 패널의 포커스를 켜고 끈다)는 문맥 `Workspace`의 `ctrl-shift-d`다(키맵 702행). 실행과 시험의 안내도 Linux/Windows에서 `Ctrl+Shift+D`가 디버그 패널을 열어 구성을 고르게 한다고 적는다 \[W](`Z:docs/src/running-testing.md:27`). `debug_panel::Toggle`(설명: 디버그 패널을 켜고 끈다)은 키맵에 묶음이 없다.
 - **확인하지 못한 것.** 세션이 없을 때 패널이 보이는 것. 세션을 시작할 때 패널이 저절로 보이는지.
 
 ### 20.2 패널의 하위 영역
