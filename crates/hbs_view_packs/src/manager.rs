@@ -111,14 +111,14 @@ fn reported_state(lang: hbs_ui::UiLanguage, value: &Known<ReportState>) -> Strin
         ReportState::NotEnabled => state(lang, PackState::NotEnabled),
         ReportState::Development => state(lang, PackState::Development),
         ReportState::Changed => state(lang, PackState::Changed),
-        ReportState::Unavailable => lang.label("Cannot read pack files", "팩 파일을 읽을 수 없음"),
+        ReportState::Unavailable => lang.label("cannot read pack files", "팩 파일을 읽을 수 없음"),
     })
 }
 fn conflict(lang: hbs_ui::UiLanguage, value: &Known<PackConflict>) -> String {
     word(lang, value, |v| match v {
-        PackConflict::Conflict => lang.label("Pack content conflict", "팩 내용 충돌"),
+        PackConflict::Conflict => lang.label("pack content conflict", "팩 내용 충돌"),
         PackConflict::AmbiguousPin => {
-            lang.label("Ambiguous pack pin", "고정한 팩을 하나로 정할 수 없음")
+            lang.label("ambiguous pack pin", "고정한 팩을 하나로 정할 수 없음")
         }
     })
 }
@@ -422,18 +422,18 @@ impl PacksPanel {
         let lang = self.look.read(cx).snapshot().language;
         if self.busy {
             return Err(lang
-                .label("Waiting for request response", "요청 응답 대기 중")
+                .label("waiting for request response", "요청 응답 대기 중")
                 .into());
         }
         let c = self
             .controls
             .as_ref()
-            .ok_or(lang.label("Pack manager needs initialization", "팩 관리자 초기화 필요"))?;
+            .ok_or(lang.label("pack manager needs initialization", "팩 관리자 초기화 필요"))?;
         let path = c.folder.read(cx).value();
         if !Path::new(path).is_absolute() {
             return Err(lang
                 .label(
-                    "Absolute pack folder path required",
+                    "absolute pack folder path required",
                     "팩 폴더의 절대 경로 필요",
                 )
                 .into());
@@ -459,7 +459,7 @@ impl PacksPanel {
                 .as_ref()
                 .filter(|r| r.folder == path)
                 .ok_or(lang.label(
-                    "Inspect the selected folder first",
+                    "inspect the selected folder first",
                     "선택한 폴더의 검사 결과 필요",
                 ))?;
             if matches!(op, Op::Enable | Op::Develop)
@@ -475,7 +475,7 @@ impl PacksPanel {
             {
                 return Err(lang
                     .label(
-                        "User or project pack location required",
+                        "user or project pack location required",
                         "사용자 또는 프로젝트 팩 자리 필요",
                     )
                     .into());
@@ -483,7 +483,7 @@ impl PacksPanel {
             if op == Op::Install && r.place == Known::Known(ReportPlace::User) {
                 return Err(lang
                     .label(
-                        "User pack version already installed",
+                        "user pack version already installed",
                         "이미 설치된 사용자 팩 판",
                     )
                     .into());
@@ -491,14 +491,14 @@ impl PacksPanel {
             if op == Op::Develop && r.place != Known::Known(ReportPlace::Project) {
                 return Err(lang
                     .label(
-                        "Only packs in the current project can be marked as in development",
+                        "only packs in the current project can be marked as in development",
                         "현재 프로젝트의 팩만 개발 중으로 지정할 수 있음",
                     )
                     .into());
             }
             if op == Op::Disable {
                 a.revoke = Some(r.grant.clone().ok_or(lang.label(
-                    "No grant for the selected folder",
+                    "no grant for the selected folder",
                     "선택한 폴더의 허용 기록 없음",
                 ))?);
             }
@@ -510,7 +510,7 @@ impl PacksPanel {
             if matches!(op, Op::Enable | Op::Develop) {
                 if id != r.pin.id {
                     return Err(lang
-                        .label("Enter the displayed pack ID", "표시한 팩 id 입력 필요")
+                        .label("enter the displayed pack ID", "표시한 팩 id 입력 필요")
                         .into());
                 }
                 if r.inspection.as_ref().is_some_and(|i| i.needs_interpreter)
@@ -518,7 +518,7 @@ impl PacksPanel {
                 {
                     return Err(lang
                         .label(
-                            "Explicit path must match the declared interpreter",
+                            "explicit path must match the declared interpreter",
                             "인터프리터 선언과 명시한 경로가 일치해야 함",
                         )
                         .into());

@@ -428,7 +428,7 @@ impl Render for OutlineView {
 fn state_message(lang: hbs_ui::UiLanguage, state: OutlineState) -> Option<&'static str> {
     match state {
         OutlineState::NoAnalysis => Some(lang.label(
-            "Unavailable (Analysis is not connected)",
+            "Unavailable (analysis is not connected)",
             OUTLINE_NO_ANALYSIS,
         )),
         OutlineState::NoDocument => Some(lang.label("No open document", OUTLINE_NO_DOCUMENT)),

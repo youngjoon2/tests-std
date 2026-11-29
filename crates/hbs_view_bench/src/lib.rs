@@ -138,9 +138,14 @@ impl BenchAction {
             return None;
         }
         if self == Self::MakeSafe {
-            return s.make_safe_unavailable().map(|reason| ActionReason {
-                english: reason.english.into(),
-                korean: reason.korean.into(),
+            return s.make_safe_unavailable().map(|mut reason| {
+                if let Some(initial) = reason.english.get_mut(..1) {
+                    initial.make_ascii_lowercase();
+                }
+                ActionReason {
+                    english: reason.english.into(),
+                    korean: reason.korean.into(),
+                }
             });
         }
         let needs_none = matches!(
@@ -149,21 +154,21 @@ impl BenchAction {
         );
         let phrase = if s.pending.is_some() {
             hbs_ui::UiPhrase::new(
-                "Waiting for a bench reply",
+                "waiting for a bench reply",
                 "벤치 요청의 응답을 기다리는 중",
             )
         } else if s.stale || s.selection_changed {
             hbs_ui::UiPhrase::new(
-                "The current bench state is unknown",
+                "the current bench state is unknown",
                 "현재 벤치 상태를 확인할 수 없음",
             )
         } else if needs_none && s.connection.is_some() {
-            hbs_ui::UiPhrase::new("A bench is connected", "벤치가 연결되어 있음")
+            hbs_ui::UiPhrase::new("a bench is connected", "벤치가 연결되어 있음")
         } else if !needs_none && s.connection.is_none() {
-            hbs_ui::UiPhrase::new("Disconnected", "연결 안 됨")
+            hbs_ui::UiPhrase::new("disconnected", "연결 안 됨")
         } else {
             hbs_ui::UiPhrase::new(
-                "Not possible in the current bench state",
+                "not possible in the current bench state",
                 "현재 벤치 상태에서는 할 수 없음",
             )
         };
