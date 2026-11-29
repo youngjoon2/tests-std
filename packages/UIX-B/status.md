@@ -1,7 +1,7 @@
 # UIX-B 진행
 
 - 가지 pkg/UIX-B
-- 최종 커밋 53f5d707d2f03873040d20d5d2afac3652d0137a
+- 최종 커밋 371cb5a9c521e2460a27233d8b3623718940c778
 - 기준 ba45f7535aa3cb90cabfab565c0a041be97daf6b
 - 핵심 gate FAIL
 
@@ -29,18 +29,28 @@
 - 담당 크레이트 15개의 시험과 Clippy를 실행했다. 실행 설정의 선택 키, CSV 표 전환 뒤 포커스, 벤치 안전 사유 표시와 결과 메뉴의 두 언어를 조립 시험으로도 확인했다.
 - 영어·한국어 × One Dark·One Light, 1280×800의 실제 장면 10개, 40장을 g2/target/uix/shots에 두었다. 실행 설정과 벤치 장면 8장은 수정 뒤 다시 찍었다.
 
+- b37575e7 수정 회차에서 탐색기의 누락된 항목·구역 설명·개수·그룹 원문 이동을 고쳤고 상속 프로필 저장 후 재색인 시험을 추가했다.
+
+- 6e9d1677 프로필 저장에서 실제로 새로 훑는 경로를 Windows 정규 경로와 맞췄다. CSV의 창 줄 범위·원문과 거부 행의 Enter·두 번 누르기 시험을 통과했다.
+
+- 1fab9321 다이어그램의 행·상대 축·대기 상한과 원인 표기, 접기·부모·첫 자식 키 및 선택 실패 처리를 고쳤다.
+
+- 6daf4165 슬롯 카드·역할별 창 구간과 끝·간단한 Rows·상세·원문 이동을 구현했다. 다이어그램에서 대기 상한의 긴 설명을 선택 상세로 옮겼다.
+
+- dfdb9de0 실행 설정 포인터·초점, 벤치 초점, 측정 계열 선택, 팩 상세, 명령 원문과 결과 내보내기의 수정 및 시험을 커밋했다.
+
+- 21199b94 실물에서 확인한 초기 Rows의 장문과 서로 다른 카드 폭을 고쳤다. 일반·선택 행의 근거는 Details에서 검사한다. CSV 선택은 띠 위에 드러난다.
+
+- 371cb5a9 CSV의 한 줄·여러 줄을 명시하고 탐색기의 저장본 안내를 공용화했다. 실행·벤치·슬롯 계약을 실제 상세와 Tab 차례로 맞췄다.
+
 ## 막힘
 
-- 최종 핵심 gate에서 조립 시험 6개가 실패했다. 실패 위치·사유와 자료 경로는 [보고서](report.md)에 있다.
-  - lang::panels::the_diagram_timeline_is_drawn_in_the_window_language
-  - start::documents::enter_on_a_file_row_opens_its_tab_and_the_view_shows_its_first_lines
-  - start::paths::the_folder_window_opens_the_chosen_folder_and_no_choice_does_nothing
-  - start::launch::the_window_waits_for_the_ui_state_only_and_the_shell_is_drawn_while_the_folder_is_scanned
-  - surface::one_language::the_screen_crates_read_no_half_of_a_pair_and_no_display_of_unknown_language
-  - test_formats::formats_switch_without_editing_and_both_file_dialogs_use_the_same_conversion
-- UIX가 전용 프로젝트·원문·CSV 성공과 거부·DUT 폼, 선택이 들어간 슬롯·다이어그램·팩 장면과 프로필 연결, 형식 띠를 맡는다.
-- 모니터의 값·출처·원천은 공통 표시 함수의 한 셀에 있다. 좁은 벤치 패널의 통전 기록부 상태 칩은 공용 부품의 폭을 넘는다.
+- 수정 회차 R2-F6에서 표의 띠가 선택·호버 아래에서 행 전체를 차지하려면 hbs_ui::Table의 행 배경 입력이 필요하다. 현재 키트는 셀의 내용만 위임한다.
+- R2-F10에서 원문 변환과 표가 CSV 셀·원문 범위·거부 낱말을 공유하려면 hbs_plan::scenario_csv의 구조화 결과가 필요하다. 현재 공개 결과는 CSV 문자열 또는 거부 목록이다.
+- 구역 아이콘의 도움말은 기존 Tree의 화면 좌표와 Tooltip을 이용해 뷰에서 처리했다.
 
-## 다음
+## 수정 회차 결과
 
-주도 세션은 이미 통합한 2a5e28a0 이후의 커밋을 포함해 UIX를 검증한다. 조립 담당자는 실패한 범위의 시험·장면을 새 화면과 맞춘 뒤 gate를 다시 실행한다. 공통 문서에 반영할 항목과 화면별 그림 파일은 [최종 보고서](report.md)에 있다.
+담당 15개 크레이트 시험·Clippy 통과. 장면 10개 40장. 최종 핵심 gate는 조립 시험 22개에서 실패했다. 실패 이름과 사유, R2-F6·F10의 범위 요청, 공통 문서 몫은 [보고서](report.md)에 있다.
+
+REPORT UIX-B 371cb5a9c521e2460a27233d8b3623718940c778 gate=FAIL

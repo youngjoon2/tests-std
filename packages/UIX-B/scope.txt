@@ -30,3 +30,4 @@ path docs/interfaces/hbs_view_conversation.md
 path docs/interfaces/hbs_view_problems.md
 path docs/interfaces/hbs_view_dut.md
 path docs/interfaces/hbs_workspace.md
+path docs/spec/ux.md
