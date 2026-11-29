@@ -1,5 +1,49 @@
 # UIX 진행 기록
 
+## UIX-B 추가 인계 · 키트 트리
+
+커밋 `b778af9fc52f29c0ba32cb8d2028217e5041ba1c`에 네 가지 자리를 함께 넣었다. 주도 세션이 UIX-B에 인계한다. [트리 계약 46.18](../../../g1/docs/interfaces/hbs_ui.md#4618-트리-tree)
+
+1. **단계 Rows (J48).** 명령 요약 원문은 `TreeRow.label`에 두고 `TreeSource::row_label_style(index)`에서 `TreeLabelStyle::Code(spans.clone())`을 돌려준다. `spans`는 이름 안의 UTF-8 바이트 범위 순서로 만든 `Arc<[editor::TokenSpan]>`이다. 줄 위치는 `row.detail`에 넣고 `row_style(index).detail`을 `TreeDetailStyle::Trailing`으로 두면 오른쪽에 작은 흐린 글로 정렬된다. 구역 없는 목록에 코드와 일반 행이 섞이면 `has_variable_row_heights()`에서 `true`를 돌려준다.
+2. **Problems 상태 아이콘 (D3-N6).** 이름을 맞출 같은 깊이의 모든 행에서 `reserve_icon_space(index)`가 `true`를 돌려주게 한다. 상태 아이콘이 있는 행은 `row.icon = Some(icon)`, 없는 행은 `None`을 준다. 두 행 모두 아이콘 한 칸을 차지한다.
+3. **탐색기·벤치 설명 머리 (B12, B3-N4).** `row_label_style(index)`에서 `TreeLabelStyle::Description`을 돌려주고 번역된 한 줄을 `row.label`에 넣는다. 탐색기 설명은 `icon: None`을 쓴다. 벤치 출처는 `icon: Some(Icon::Info)`와 `row_tooltip(index)`에 출처 전문을 주면 이름 뒤 정보 아이콘에서 읽을 수 있다.
+4. **결과 근거 (D13).** 근거 이름과 실제 값을 한 행에 두면 `TreeLabelStyle::MutedPrefix { bytes: prefix.len() }`을 쓴다. `prefix`는 현재 언어로 표시할 앞말(`evidence`, `근거`)이다. 뒤따르는 값은 본문색을 유지한다. 이름 전체를 흐리게 하려면 `TreeLabelStyle::Muted`를 주고, 기록 시각은 `row.detail`과 `Trailing`으로 오른쪽에 둔다.
+
+키트와 관련 뷰 다섯의 시험 666개 및 같은 여섯 크레이트의 전체 대상 Clippy를 통과했다. **UIX-B 기다림.** [시험 로그](../../../g1/target/uix/fix4-tree-handoff-final.log) · [Clippy 로그](../../../g1/target/uix/fix4-tree-handoff-clippy.log)
+
+
+## 세 번째 소유자 리뷰 · UIX-B 기다림
+
+- UIX 자체 수정과 공통 문서 반영을 마쳤다. `pkg/UIX` HEAD `e7c88eec32b3a11b7d2cc2be3e8e21063af326ea`, 작업 트리가 깨끗하다. 키트 인계 `95fe5e16`, 확대 장면 `b43b7c09`, 설정·재생 위치 `fc6afb57`, CSV 조립 회귀 시험 `13d55d67`·`8b0f9f77`, 공통 문서 `e7c88eec`.
+- [자체 핵심 gate 원문](../../../g1/target/uix/fix4-own-core.log). 보통 병렬 실행에서 범위·서식·링크·계층·정책·의존성·Clippy를 통과했다. 시험 결과 합계는 통과 2,743, 실패 1, 무시 0이다. 실패는 `fx_ui1b::chrome::the_zoomed_csv_toolbar_keeps_the_unverified_pack_status_in_view`다. J53/C2-N2의 실제 CSV와 DUT, 영어 UI 18/내용 19, 1400×860에서 팩 상태 글의 오른쪽이 x=751.2이고 남은 내용 칸은 x=734.5에서 끝난다. [17 DIP 잘림을 보여 주는 실제 도구 줄](../../../g1/target/uix/fix4-preview-toolbar.png). UIX-B의 원문 뷰가 고정 상태를 우선 배치하는 변경을 받은 뒤 이 단언을 그대로 재검증한다.
+- [최종 자체 촬영 로그](../../../g1/target/uix/fix4-preview.log)와 [12장 검증](../../../g1/target/uix/fix4-preview-verified.log). [설정 바닥의 실제 보조 글](../../../g1/target/uix/fix4-preview-settings-footer.png)과 116개 행렬을 확인했다. 환영 본문과 모델에는 이 판정에 필요한 별도 변경이 없었다. 환영 때 보이는 Project의 빈 안내는 Explorer가 공통 키트 여백을 적용할 부분이다. J47은 지정된 주도 세션 후속이다.
+- **UIX-B 기다림.** 이번 회차 완료 통지가 오면 뷰 변경을 합치고 보고의 문서 몫·회차별 남은 조립 단언을 대조한다. 이어서 116장 전체와 설명서 그림을 다시 만들고, 핵심 gate와 A3~D3 행별 최종 보고를 마친다.
+
+
+## 설정과 조립
+
+- `fc6afb578e172782eca4ad61b4d86ae06cf5cf0a`. A3-N4 설정 바닥의 벤치 상태는 보조 크기·흐린 글이다. A3-N7 메뉴·문서 탭 여백과 영어·한국어 글꼴을 창에서 측정하는 시험을 통과했다. J50 계획 표지는 `Plan · line 9` / `계획 · 9줄`로 원문·단계·다이어그램에 전달된다.
+- `13d55d676aa8ead9c31d5015c1e95efc61416ce0`. C2-N2의 좁은 폭을 실제 CSV 조립 시험으로 검사한다. [병합 전 시험](../../../g1/target/uix/fix4-own-tests.log)에서 새 C2-N2 한 건이 실패했다. 그 밖의 hbstudio 조립 시험 378개와 설정 뷰·키트 시험은 통과했다. 완성된 행에 맞춰 [실행 패널 계획 표지 시험](../../../g1/crates/hbstudio/tests/fx_replay/mod.rs)의 독립 `frame.position` 단언 3개도 통합 때 대조한다.
+
+
+## J53 · 확대 장면
+
+- `b43b7c091ad482cc27b23b17db15f06c47886419`. 기존 96+8과 영문 One Dark +4 12장을 합친 [116개 촬영 조합 검증](../../../g1/target/uix/fix4-preview-matrix.log). 설정은 독립 창의 실제 프레임에서 UI 18·내용 19와 820×520을 확인하고 저장한다.
+- UIX-B 병합 전 [새 12장 촬영](../../../g1/target/uix/fix4-preview.log), [픽셀 파일 검증](../../../g1/target/uix/fix4-preview-verified.log). [확대 CSV의 도구 줄](../../../g1/target/uix/fix4-preview-toolbar.png)에서 `Product location (unverified)`의 오른쪽이 잘리는 C2-N2를 재현했다. 소스 뷰의 폭 우선순위를 통합한 뒤 같은 회귀 시험과 실제 그림으로 다시 확인한다. 전체 116장 재촬영은 UIX-B 통합 단계다.
+
+
+## 세 번째 소유자 리뷰 · 공통 키트·셸 인계
+
+- 가지 `pkg/UIX`, 커밋 `95fe5e16634567f087218ab2a91949938e205ec3`. UIX-B가 이 커밋을 받으면 뷰에서 아래 계약을 쓸 수 있다. 사용법은 [키트 계약](../../../g1/docs/interfaces/hbs_ui.md), [고정 어휘와 아이콘](../../../g1/docs/spec/ux.md)에 있다.
+- J45 · A3-N2/B3-N6. 원문 뷰의 심각도 `Unresolved`를 `editor::MarkStyle::Unresolved`로 연결한다. `Mark.label`에는 번역된 심각도, `Mark.message`에는 계획 원문을 준다. 키트가 아이콘에 툴팁을 달고 원문을 한 번 표시한다. Command는 `DiagnosticKind::Unresolved.icon()`과 같은 색을 쓴다.
+- B15/B3-N2·N3·N5. 빈 안내와 폴더 필터만 `style.panel_inset().child(...)`로 감싼다. 트리 목록은 패널 폭을 쓰고, 보통 행의 이름·메모 간격과 첫 구역의 윗선은 키트가 처리한다. 별도 폴더 뿌리(B2-N1)의 들여쓰기는 Tree 0단계와 맞춘다.
+- C13/J51. 데이터 표는 `with_header_style(TableHeaderStyle::Data).with_right_aligned_header(0)`으로 머리·본문의 선과 수치 열을 맞춘다. 실행·모니터 머리는 `StatusLabel::chip()`, 트리 판정은 `TreeDetailStyle::Status`를 쓰면 패널 바탕이 보인다. Kind·Target·Record 값에는 일반 글을 쓴다.
+- C29/C33. `LeadHatch::Axis.paint(bounds, style, window)`에 실제 원점까지의 눈금 머리 칸을, `LeadHatch::Window.paint(...)`에는 창 앞 구간을 준다. 기본 11 DIP 높이의 창 빗금은 `lane_track`에도 적용된다. 접기·펴기에는 순서대로 기존 `Icon::StepOut`, `Icon::StepInto`를 쓸 수 있다.
+- J53/J55 · C2-N2/C3-N4. 소스 도구 줄의 팩에는 `Icon::Pack`을 쓰고 기존 상태 색조와 툴팁을 보존한다. 진단 수와 팩 사이의 전체 간격은 `metrics.status_group_gap()`이다. 셸 도구 줄에서 보기 선택·실행 단추는 폭을 유지하고 내용 칸은 남는 폭을 쓴다. 뷰는 빵부스러기의 36% 하한을 없애고 팩 이름·경로부터 줄인다. 조립 시험은 실제 고정 상태 글까지 측정한다.
+- A3-N7. 메뉴 머리와 문서 탭의 가로 여백을 맞췄다. [키트·셸 시험](../../../g1/target/uix/fix4-kit-final.log).
+- J47의 CSV 명령 대응 거부 사유는 주도 세션 후속이다. 변환기 `hbs_plan`은 이 회차의 범위 밖이다.
+
+
 ## 다시 대조 3 · 통합 완료
 
 - 완료 커밋 `46e83e37e9c72f2f3189217c231cd361ceb7d9a6` (`pkg/UIX`). 작업 트리가 깨끗하다. 자체 수정 `7e2a3009` 뒤 UIX-B `4fecef7417dc5f66b321f13afeebf004ba2c18d3`을 `--no-ff` 병합 `a4b69137730deab6de4cef18a00ae17328e60393`으로 합쳤다.

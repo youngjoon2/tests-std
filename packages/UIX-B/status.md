@@ -1,5 +1,25 @@
 # UIX-B 진행
 
+## 세 번째 고침 · UIX 키트 기다림
+
+- 가지 `pkg/UIX-B`, 인계 전 커밋 `529d6b2e6afb887b06175e576f80eebe2db3404d`. 키트 `95fe5e16` 병합은 `29f5ad9a`, 뷰의 첫 고침은 `679366ac`, 도구 줄은 `356f5905`와 `320fcced`, 단계·다이어그램은 `fa872992`다. 변경을 모두 커밋했다.
+- 주도 세션 통지를 기다리는 네 자리. J48은 Steps Rows의 내용 글꼴·구문 색과 오른쪽 위치 열, D3-N6은 Problems의 빈 아이콘 칸, B12·B3-N4는 Explorer·Bench의 흐린 설명 머리, D13은 Results 근거 이름의 흐린 글이다. Steps의 위치를 오른쪽 열로 옮겼고, 설명 머리의 문구와 근거 행의 일반 정보 아이콘 제거까지 반영했다. 다음 통지에서 지정한 커밋을 `--no-ff`로 합친 뒤 새 트리 자리에 연결한다.
+- 담당 15개 크레이트 [시험 922개 통과, 실패·무시 0](../../../g2/target/fix4-own-prehandoff.log). [전체 대상 및 기능 Clippy](../../../g2/target/fix4-clippy-prehandoff.log) 통과.
+- C2-N2와 J34. 팩 아이콘·상태 문구를 보호하고 팩 이름과 경로는 줄어든다. UI 18, 내용 19의 영어 소스 도구 줄에서 337·400·500 DIP의 왼쪽과 오른쪽 경계를 측정했다. 넓힐 때 빵부스러기가 실제로 늘어난다. 기본 폭에서 진단 수 옆의 현재 단계 공간도 [이 가지의 조립 시험](../../../g2/target/fix4-chrome-language.log)으로 확인했다. UIX 가지 확대 CSV의 실조립 시험은 주도 세션이 통합 뒤 확인한다.
+- [기본·확대·축소 실물 104장](../../../g2/target/uix/shots/index.html). 104장의 PNG 헤더와 해시를 확인했다. 두 언어·두 테마 기본 96장 및 이 가지 장면이 지원하는 확대·축소 8장이다. 도구 줄·창 레인·계획 사슬에는 촬영 뒤의 조정을 다시 촬영한다. [번호별 작업 메모](../../../g2/target/uix/fix4-review-notes.md).
+- [중간 핵심 gate](../../../g2/target/fix4-core-before-tree.log)는 조립 시험 367개 통과, 11개 실패였다. 그중 `fx_ui1b::chrome::the_editor_toolbar_reserves_space_for_scope_and_diagnostic_counts`와 `lang::panels::the_diagram_timeline_is_drawn_in_the_window_language`는 고친 뒤 각각 통과했다.
+- 중간 gate의 다른 조립 시험 9개. 다음 8개는 영어 `Line 9`·한국어 `줄 9`를 기대하나 J50의 `line 9`·`9줄`을 받는다. `fx_ask2::a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers`, `fx_replay::the_debug_keys_walk_a_plan_replay_of_the_test_file_by_the_replay_table`, `fx_replay::an_edit_makes_the_replay_stale_and_its_steps_are_refused_with_the_reason`, `fx_brk::the_list_and_the_gutter_show_and_change_the_same_breakpoints`, `fx_brk::debug::a_breakpoint_removed_in_the_list_awaits_the_engines_answer`, `fx_brk::debug::a_breakpoint_removed_in_the_list_is_gone_from_the_run`, `fx_live::the_halt_shows_what_the_test_holds_its_watch_and_the_runs_values`, `fx_ui2b::a_running_round_shows_its_loop_total_from_the_plan_of_the_run_s_bytes`. `fx_start::two_profiles_are_two_runs_and_the_worst_stands_first`는 여전히 한 문자열의 이름·상태·횟수를 찾는다. 뷰는 J53에 따라 머리 오른쪽에 완료 수/전체 수, 아래의 각 프로필 행에는 이름과 실제 상태를 별도 열로 그린다.
+- 다음 검증은 키트 연결 뒤의 담당 시험·Clippy, 핵심 gate와 영향 장면 재촬영이다. 회차의 최종 보고는 이 단계가 끝나면 갱신한다.
+
+## 세 번째 고침 · 46e83e37
+
+- C2-N2. 영어 +4의 소스 도구 줄을 337·400·500 DIP에서 그렸다. 팩 상태의 왼쪽과 오른쪽이 모두 내용 칸 안이며 폭이 늘면 빵부스러기가 넓어진다는 회귀 시험을 통과했다.
+- 주도 세션이 바꾼 범위 base `95fe5e16634567f087218ab2a91949938e205ec3`을 다시 읽었다. 기본 장면 96장을 찍고 Steps 역할 레인과 축 힌트의 겹침, 좁은 Run의 키 줄바꿈, 미검증 팩의 고정 상태 폭을 고쳤다. 키트 연결 후 담당 크레이트 시험과 clippy를 통과했고 마지막 변경이 들어간 핵심 gate를 진행 중이다.
+- 뷰 자체 수정 `679366ac`의 담당 크레이트 전체 대상 컴파일 통과. 인계받은 키트 `95fe5e16`을 `29f5ad9a`에서 충돌 없이 병합했다.
+- 키트 인계 요청. J48의 Steps Rows는 키트 트리의 선택·키보드 탐색을 쓰므로 행의 이름을 내용 글꼴·구문 색으로 그리는 자리와 오른쪽 보조 열이 필요하다. D3-N6에는 상태 아이콘이 없는 층도 같은 폭을 남기는 자리, B12와 B3-N4에는 흐린 설명 머리, D13에는 근거 행의 흐린 이름이 필요하다. J45·J51·J55 및 C13도 키트 인계 때 연결한다.
+
+- fix-4 시작점과 범위를 확인했다. 소유자 판정 J45~55를 기준으로 먼저 새 키트가 필요 없는 뷰를 고친다.
+
 ## 다시 대조 끝 · 4fecef74
 
 - 키트 병합 `a47f547ed7130efb9d599d567bddbdbac48467d9`, 마지막 커밋 `4fecef7417dc5f66b321f13afeebf004ba2c18d3`. 작업 트리는 깨끗하다.
