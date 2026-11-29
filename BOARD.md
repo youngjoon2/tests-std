@@ -86,8 +86,8 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 
 | id | 내용 | 차선 | 상태 | 다음 |
 |---|---|---|---|---|
-| UIX | 뼈대, 수정 회차(52a9d8d, main 사본 핵심 gate PASS), 소유자 리뷰 회차(ADR 0054, `packages/UIX/owner-review.md`, `fix-2.md`): 키트·셸·설정 창·환영·메뉴·확대 키·장면·문서 67c0e5c~048ba4a | g1, Codex w1:p2 | running(fix-2 「마무리」: UIX-B 합침과 충돌 풀기, 조립, 조립 시험 24, C35·D10 모델 값, 장면 다시 찍기, 핵심 gate, 보고) | 끝 보고 → 주도 세션이 견본과 화면별 다시 대조 → main 사본 핵심 gate → 앱 다시 짓기 → 소유자 확인 → 병합 |
-| UIX-B | 내용 화면. 소유자 리뷰 몫(`packages/UIX-B/fix-2.md`) 9e61006e | g2, Codex w1:p8 | reported(9e61006e, 핵심 gate FAIL: 조립 시험 24, UIX 몫) | UIX가 합치고 마무리 |
+| UIX | 뼈대, 수정 회차(52a9d8d, main 사본 핵심 gate PASS), 소유자 리뷰 회차(ADR 0054, `packages/UIX/owner-review.md`, `fix-2.md`): 키트·셸·설정 창·환영·메뉴·확대 키·장면·문서 67c0e5c~048ba4a | g1, Codex w1:p2 | running(fix-3: 다시 대조의 남은 고침. f3ccf398은 main 사본 핵심 gate PASS, 견본과 다시 대조에서 189줄 가운데 고쳐짐 109·일부 76·그대로 3·나빠짐 1, 새 차이 42(주요 7), 판정 J31~J44 `owner-review-2.md`) | 끝 보고 → 주도 세션이 견본과 화면별 다시 대조 → main 사본 핵심 gate → 앱 다시 짓기 → 소유자 확인 → 병합 |
+| UIX-B | 내용 화면. 소유자 리뷰 몫(`packages/UIX-B/fix-2.md`) 9e61006e | g2, Codex w1:p8 | running(fix-3, f3ccf398로 빨리 감기, 뷰 몫) | 끝나면 UIX가 합치고 마무리 |
 
 ## 소유자 결정 2026-11-29: 토글 스위치의 모서리
 판정 `packages/FR/judgment.md`의 「TGL-SOFT」.
