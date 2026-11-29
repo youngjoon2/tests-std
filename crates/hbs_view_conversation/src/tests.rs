@@ -550,9 +550,10 @@ fn the_change_summary_bar_counts_the_proposal_and_opens_its_review() {
     cx.run_until_parked();
     cx.update(|w, cx| w.draw(cx).clear(cx));
     let action = cx.debug_bounds("open-change-review-label").unwrap();
+    let input = cx.debug_bounds("text:메시지를 입력하세요…").unwrap();
     assert!(
-        action.left() >= px(0.) && action.right() <= px(260.),
-        "{action:?}"
+        (action.left() - input.left()).abs() <= px(1.) && action.right() <= input.right(),
+        "summary label {action:?}, message input border {input:?}"
     );
     let opened = Rc::new(RefCell::new(0));
     let seen = opened.clone();

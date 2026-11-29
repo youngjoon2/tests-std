@@ -24,6 +24,7 @@ pub struct Button {
     icon_at_end: bool,
     shortcut: Option<SharedString>,
     compact_padding: bool,
+    flush_start: bool,
     tooltip_label: Option<SharedString>,
     icon_color: Option<Token>,
     disabled: bool,
@@ -52,6 +53,7 @@ impl Button {
             icon_at_end: false,
             shortcut: None,
             compact_padding: false,
+            flush_start: false,
             tooltip_label: None,
             icon_color: None,
             disabled: false,
@@ -121,6 +123,11 @@ impl Button {
     /// Uses the small horizontal inset in a crowded group without reducing the control height.
     pub fn compact_padding(mut self) -> Self {
         self.compact_padding = true;
+        self
+    }
+    /// Aligns the leading content with the surrounding column; the end inset and hit height remain.
+    pub fn flush_start(mut self) -> Self {
+        self.flush_start = true;
         self
     }
     pub fn selected(mut self, selected: bool) -> Self {
@@ -225,6 +232,7 @@ impl RenderOnce for Button {
             } else {
                 metrics.padding()
             }))
+            .when(self.flush_start, |button| button.pl_0())
             .gap(px(if status {
                 metrics.rem_pixels(5. / 14.)
             } else {

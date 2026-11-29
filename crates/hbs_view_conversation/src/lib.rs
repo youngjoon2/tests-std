@@ -1407,38 +1407,35 @@ impl Render for ConversationPanel {
                 {
                     let weak = cx.weak_entity();
                     rest = rest.child(
-                        div()
-                            .flex()
-                            .items_start()
-                            .px(style.metrics.scaled_px(10.))
-                            .child(
-                                Button::new(
-                                    "open-change-review",
-                                    hbs_ui::ui_format!(
-                                        language,
-                                        "{} · open in Review",
-                                        "{} · 검토에서 열기",
-                                        if summary.files == 1 {
-                                            language.label("1 change", "변경 1개").to_owned()
-                                        } else {
-                                            hbs_ui::ui_format!(
-                                                language,
-                                                "{} changes",
-                                                "변경 {}개",
-                                                summary.files
-                                            )
-                                        }
-                                    ),
-                                    &self.buttons[4],
-                                    self.appearance.clone(),
-                                )
-                                .status_item()
-                                .tooltip_label(summary_text(language, summary))
-                                .on_activate(move |_, cx| {
-                                    let _ = weak
-                                        .update(cx, |_, cx| cx.emit(ConversationAction::Review));
-                                }),
-                            ),
+                        div().flex().items_start().child(
+                            Button::new(
+                                "open-change-review",
+                                hbs_ui::ui_format!(
+                                    language,
+                                    "{} · open in Review",
+                                    "{} · 검토에서 열기",
+                                    if summary.files == 1 {
+                                        language.label("1 change", "변경 1개").to_owned()
+                                    } else {
+                                        hbs_ui::ui_format!(
+                                            language,
+                                            "{} changes",
+                                            "변경 {}개",
+                                            summary.files
+                                        )
+                                    }
+                                ),
+                                &self.buttons[4],
+                                self.appearance.clone(),
+                            )
+                            .status_item()
+                            .flush_start()
+                            .tooltip_label(summary_text(language, summary))
+                            .on_activate(move |_, cx| {
+                                let _ =
+                                    weak.update(cx, |_, cx| cx.emit(ConversationAction::Review));
+                            }),
+                        ),
                     );
                 }
                 let ready = matches!(frame.phase, Phase::Ready(_));
