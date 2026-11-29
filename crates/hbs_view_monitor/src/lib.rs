@@ -41,7 +41,7 @@ pub struct MonitorHead {
     pub severity: Severity,
 }
 
-const MONITOR_WIDTHS: [f32; 6] = [0.165, 0.10, 0.12, 0.15, 0.215, 0.17];
+const MONITOR_WIDTHS: [f32; 6] = [0.145, 0.10, 0.11, 0.13, 0.235, 0.21];
 
 pub struct MonitorPanel {
     list: Entity<VirtualList>,
