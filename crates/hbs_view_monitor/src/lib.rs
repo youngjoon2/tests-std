@@ -384,9 +384,24 @@ impl MonitorPanel {
                     && Arc::ptr_eq(&levels, &v.levels)
                 {
                     let count = rows.len();
+                    let changed = v.list.read(cx).selected().is_some_and(|i| {
+                        let previous = v.rows.borrow();
+                        match (previous.get(i), rows.get(i)) {
+                            (Some(old), Some(new)) => match (&old.cells, &new.cells) {
+                                (Some(a), Some(b)) => a[0] != b[0],
+                                _ => old.label != new.label,
+                            },
+                            _ => true,
+                        }
+                    });
                     let old = std::mem::replace(&mut *v.rows.borrow_mut(), rows);
                     cx.background_spawn(async move { drop(old) }).detach();
-                    v.list.update(cx, |l, cx| l.set_count(count, cx));
+                    v.list.update(cx, |l, cx| {
+                        if changed {
+                            l.clear_selection(cx);
+                        }
+                        l.set_count(count, cx);
+                    });
                 }
                 if v.look.read(cx).snapshot().language != lang
                     || !Arc::ptr_eq(&snapshot, &v.snapshot)

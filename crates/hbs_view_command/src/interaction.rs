@@ -307,10 +307,21 @@ impl CommandView {
             _ => None,
         };
         let element = match item {
-            Some(crate::rows::Row::Source(text)) => style
-                .code_box(text)
-                .py(gpui::px(0.))
-                .h_full()
+            Some(crate::rows::Row::Source(text)) => div()
+                .size_full()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .px(gpui::px(style.metrics.padding()))
+                .bg(style.theme.color(hbs_ui::theme::Token::EditorBackground))
+                .child(
+                    hbs_ui::TruncatedLabel::new(
+                        ("command-source", index),
+                        text,
+                        self.appearance.clone(),
+                    )
+                    .content_style(true),
+                )
                 .into_any_element(),
             Some(crate::rows::Row::Section(text)) => {
                 style.section(text).size_full().into_any_element()

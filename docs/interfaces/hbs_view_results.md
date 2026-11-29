@@ -57,7 +57,7 @@ StepRef의 입력 다이제스트로 읽은 실행 당시 원문과 열린 문�
 
 #### FX-RES · 결과 흐름 (판정 97; FR-UXB-33·34·35, FR-GAP-10 (1))
 
-`RecordAction`에 일곱을 더했다: `Start`([처음으로]), `StepBack`([한 걸음 뒤로]), `FailuresOnly`([실패만 보기], 켜고 끈다), `PreviousFailure`([이전 실패]), `NextFailure`([다음 실패]), `ExportJunit`([JUnit XML로 내보내기]), `ExportCsv`([CSV로 내보내기]). `RecordAction::ALL`은 FX-UI2d의 일곱 뒤에 이 차례다. 이유와 수행은 위 절과 같은 `action_reason`과 `perform`이다.
+`RecordAction`에 일곱을 더했다: `Start`([처음으로]), `StepBack`([한 걸음 뒤로]), `FailuresOnly`([실패만 보기], 켜고 끈다), `PreviousFailure`([이전 실패]), `NextFailure`([다음 실패]), `ExportJunit`([내보내기 → JUnit XML로 내보내기]), `ExportCsv`([내보내기 → CSV로 내보내기]). `RecordAction::ALL`은 FX-UI2d의 일곱 뒤에 이 차례다. 이유와 수행은 위 절과 같은 `action_reason`과 `perform`이다.
 
 ```rust
 pub type PathGuard = Rc<dyn Fn(&App) -> bool>;          // 시스템 경로 창이 안전 상태로 키를 막는지(벤치 연결)
@@ -84,17 +84,17 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
   - 확인은 한 번이다: `실행 기록 삭제` / `Delete run records`, `실행 기록 <n>개와 그 첨부를 삭제할까요?`, 세부 `선택 당시 <합계> B[ · 결과 보기가 연 기록도 지우고 닫음] · 빠짐 <k>개: <폴더>: <이유>; …`(앞의 8개를 적고 나머지는 `외 <n>건`). 크기는 저장소가 다시 검사한 값이다. 첫 초점과 Escape는 취소다. 지울 수 있는 기록이 없으면 확인 없이 `쓸 수 없음(지울 수 있는 기록 없음) · <폴더>: <이유>; …` 알림이다.
   - 답(`RunsEvent::RemovalsFinished`): 모두 지웠으면 `기록 <n>개 삭제함`(Info), 하나라도 못 지웠으면 `기록 <n>개 삭제함 · <m>개 삭제하지 못함: <폴더>: <이유>; …` 알림이다. 결과 보기가 연 기록을 지웠으면 그 기록을 닫고(한 기록 삭제와 같다) ` · 결과 보기가 연 기록을 닫음` / ` · The record open in the results view was closed`가 `삭제함` 뒤에 붙는다. 지우는 것은 실행 폴더뿐이다(저장소의 정리).
 - **물음.** `RemovalPrompt`는 이 보기의 물음이다: 기록 하나와 여럿의 삭제 확인, 내보내기의 경로 창 경고와 바꾸기. 식별은 `hbstudio.remove-record.<n>`, `hbstudio.remove-records.<n>`, `hbstudio.export-record.path.<n>`, `hbstudio.export-record.replace.<n>`이고, 답은 모두 `removal_answer(id, choice)`가 받는다. 조립의 길은 그대로다.
-- 시험: `tests/results/fx_res.rs`. 기록은 판 1(`fixtures/s1/runs`의 `fail_current`, `pass`, `no_verdict`, `fixtures/s2/runs/s3_cycle`)과 판 2(`hbs_runs::fixtures`의 `STOPPED_RECORD`, `SECOND_STOP_RECORD`, `FIRST_STOP_RECORD`)의 손 기록을 실행 폴더에 두고 연다. 내보낸 바이트의 기대는 손 기준 `fixtures/s7/stop/first-stop.csv`·`.xml`과 `fixtures/s7/export/no-verdict.csv`·`.xml`이다. 단추가 늘어 시험 창을 1000×720으로 키웠다(800×600에서는 FX-UI2d 시험이 읽는 아래 행이 단추 줄에 밀렸다).
+- 시험: `tests/results/fx_res.rs`. 기록은 판 1(`fixtures/s1/runs`의 `fail_current`, `pass`, `no_verdict`, `fixtures/s2/runs/s3_cycle`)과 판 2(`hbs_runs::fixtures`의 `STOPPED_RECORD`, `SECOND_STOP_RECORD`, `FIRST_STOP_RECORD`)의 손 기록을 실행 폴더에 두고 연다. 내보낸 바이트의 기대는 손 기준 `fixtures/s7/stop/first-stop.csv`·`.xml`과 `fixtures/s7/export/no-verdict.csv`·`.xml`이다. 단추가 늘어 시험 창을 1000×720으로 키웠다(800×600에서는 FX-UI2d 시험이 읽는 아래 행이 조작 줄에 밀렸다).
 
 ##### FX-MEAS2 · 줄 단위 CSV로 내보내기 (판정 99의 GEN-R-17 화면 몫, 판정 97의 진입점)
 
 `RecordAction`에 `ExportLines`([줄 단위 CSV로 내보내기] / [Export line CSV])를 더했다. `RecordAction::ALL`은 `ExportCsv` 뒤에 이것이다(열다섯).
 
-- **단추.** 단추 줄의 [CSV로 내보내기] 바로 뒤다. 이유와 수행은 다른 두 내보내기와 같다: 기록을 고르지 않았으면 `쓸 수 없음(고른 기록 없음)`, 내보내는 동안 세 내보내기 모두 `쓸 수 없음(기록을 내보내는 중)`이다.
+- **단추.** 단추 줄의 [내보내기 → CSV로 내보내기] 바로 뒤다. 이유와 수행은 다른 두 내보내기와 같다: 기록을 고르지 않았으면 `쓸 수 없음(고른 기록 없음)`, 내보내는 동안 세 내보내기 모두 `쓸 수 없음(기록을 내보내는 중)`이다.
 - **바이트(판단 1).** 고른 기록의 `RunResults::export(ExportKind::Lines)`다: `hbs_record::export_report`가 그 기록을 읽을 때 모은 판정 줄·측정 줄과 확인한 입력 사본으로 짓는다(계약 36의 FX-MEAS2 절). 같은 기록의 `hbs export --format csv-lines`와 같은 바이트이고 화면 언어와 상관없다.
 - **파일.** 위 내보내기의 규칙 그대로다: 시스템 경로 창(기록의 프로젝트, 없으면 실행 폴더들의 폴더), 벤치 연결 중의 경고, 있는 파일은 `파일 바꾸기` 물음 뒤에만 바꾸고, 실행 기록 폴더 안은 거절한다. 창이 제안하는 이름은 `<실행 폴더 이름>-lines.csv`다: 같은 기록의 `.csv` 곁이고 그 자리를 덮지 않는다.
 - **글.** 끝나면 `내보냄 · 줄 단위 CSV · <경로>` / `Exported · line CSV · <경로>`(Info)다. 끝나지 않은 기록은 위 내보내기처럼 ` · 기록 미완`(찢긴 줄이면 그 행)이 붙고 Warning이다(꾸러미 BB-FG, BB-X-2). 형식 이름 `줄 단위 CSV` / `line CSV`만 언어를 따른다(`JUnit XML`, `CSV`는 두 언어에서 같다). 실패의 글은 다른 내보내기와 같고, 읽지 않고 지은 기록이면 `내보내기 실패 · 기록의 줄을 읽지 않음`이다.
-- **판 2의 팩 파일 근거(FX-MEAS 요청 6).** 결정한 줄이 팩의 그룹 파일에 있는 실패한 테스트의 기록도 [JUnit XML로 내보내기]·[CSV로 내보내기]가 쓴다. 그 행의 `expected`가 비어 있다(`hbs_record.md` 「실패의 근거」).
+- **판 2의 팩 파일 근거(FX-MEAS 요청 6).** 결정한 줄이 팩의 그룹 파일에 있는 실패한 테스트의 기록도 [내보내기 → JUnit XML로 내보내기]·[내보내기 → CSV로 내보내기]가 쓴다. 그 행의 `expected`가 비어 있다(`hbs_record.md` 「실패의 근거」).
 - 시험: `tests/results/fx_meas2.rs`(판 3 `rails`의 줄 단위 CSV가 손 기준 `LINES_RAILS`와 같다, 두 언어의 창, 단추와 그 이유, 고른 자리, 알림의 글. `group_fail`의 CSV가 손 기준 `GROUP_FAIL_CSV`와 같다). 제안 이름과 형식 이름은 `src/view/export.rs`의 단위 시험이다: 창 없는 플랫폼은 시험에 제안 이름을 보이지 않는다.
 
 ### 화면 언어 (S7-LANG3)

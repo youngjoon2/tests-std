@@ -313,10 +313,20 @@ impl BenchPanel {
             ledger_status: lang.label("Searching", "찾는 중").into(),
             ledger_severity: None,
             ledger_read: None,
-            ledger_focus: hbs_ui::focus_handle(tab_index + 12, cx),
+            ledger_focus: hbs_ui::focus_handle(tab_index + 5, cx),
             tree,
             look,
-            focus: std::array::from_fn(|i| hbs_ui::focus_handle(tab_index + 1 + i as isize, cx)),
+            focus: std::array::from_fn(|i| {
+                let position = match BenchAction::items(lang)[i].0 {
+                    BenchAction::MakeSafe => 1,
+                    BenchAction::Setup | BenchAction::PickDocument | BenchAction::OpenDocument => {
+                        2 + i as isize
+                    }
+                    _ if i < 8 => 3 + i as isize,
+                    _ => 2 + i as isize,
+                };
+                hbs_ui::focus_handle(tab_index + position, cx)
+            }),
             enabled: [false; 11],
             reasons: Default::default(),
             seen: found::Seen::default(),

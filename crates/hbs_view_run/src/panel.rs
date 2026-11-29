@@ -960,7 +960,7 @@ impl Render for RunPanel {
                     .when(!self.inspection.is_empty(), |area| {
                         area.child(
                             style
-                                .section(lang.label("Inspect", "검사"))
+                                .section(lang.label("Halt inspection", "멈춤 들여다보기"))
                                 .id("debug-inspect")
                                 .min_w_0()
                                 .flex_1()

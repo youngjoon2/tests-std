@@ -328,7 +328,7 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
     assert_eq!(frame.target, "시뮬레이션 실행");
     assert_eq!(frame.bench, "쓸 수 없음(연결된 벤치 없음)");
     let list = s.v.debug_bounds("run-settings-choices").unwrap();
-    let close = s.v.debug_bounds("text:닫기").unwrap();
+    let close = s.v.debug_bounds("text:취소").unwrap();
     assert!(list.size.height >= gpui::px(100.) && list.bottom() <= close.top());
     let choices = frame.choices.unwrap();
     assert!(choices.iter().any(|c| c.scope == Some(RunScope::File)));
@@ -394,7 +394,7 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
             .as_deref(),
         Some(expected.as_path())
     );
-    // Reverse traversal from the choices reaches Close even when Run is enabled.
+    // Forward traversal from the choices reaches Close before Run.
     let closes = Rc::new(std::cell::Cell::new(0usize));
     let count = Rc::clone(&closes);
     let subscription = s.v.update(|_, cx| {
@@ -402,7 +402,7 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
             count.set(count.get() + 1)
         })
     });
-    s.v.simulate_keystrokes("shift-tab enter");
+    s.v.simulate_keystrokes("tab enter");
     draw(&mut s.v);
     assert_eq!(closes.get(), 1);
     drop(subscription);
@@ -768,4 +768,65 @@ fn run_settings_keeps_choices_and_footer_legible_at_ui14(cx: &mut TestAppContext
         }
         assert!(choices.size.height >= gpui::px(100.));
     }
+}
+
+#[gpui::test]
+fn mouse_target_buttons_and_option_activation_follow_the_drawn_choices(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent};
+    let temp = hbs_testkit::scratch_dir("run-settings-mouse");
+    let mut s = Settings::open(cx, &temp.join("missing.exe"));
+    s.v.update(|_, cx| {
+        s.svc.context().update(cx, |c, cx| {
+            let settings = c.snapshot();
+            c.set(settings.dut.clone(), settings.bench.clone(), None, cx)
+        })
+    });
+    draw(&mut s.v);
+    let mut press = |selector: &'static str| {
+        let point = s.v.debug_bounds(selector).unwrap().center();
+        s.v.simulate_click(point, Modifiers::none());
+        draw(&mut s.v);
+    };
+    press("text:시뮬레이션");
+    press("text:벤치");
+    let frame = s.v.update(|_, cx| s.view.read(cx).frame());
+    assert!(
+        frame
+            .message
+            .as_deref()
+            .is_some_and(|s| s.contains("연결된 벤치 없음"))
+    );
+    assert_eq!(
+        s.v.update(|_, cx| s.svc.context().read(cx).snapshot().target),
+        Some(Target::Simulation)
+    );
+    assert_eq!(frame.target, "시뮬레이션 실행");
+    assert_eq!(frame.bench, "쓸 수 없음(연결된 벤치 없음)");
+    let focus =
+        s.v.update(|_, cx| gpui::Focusable::focus_handle(s.view.read(cx), cx));
+    s.v.update(|w, cx| focus.focus(w, cx));
+    s.v.simulate_keystrokes("end up");
+    draw(&mut s.v);
+    let pos = s.v.debug_bounds("run-debug-option").unwrap().center();
+    let before = s.v.update(|_, cx| s.view.read(cx).frame().debug);
+    s.v.simulate_click(pos, Modifiers::none());
+    draw(&mut s.v);
+    assert_eq!(s.v.update(|_, cx| s.view.read(cx).frame().debug), before);
+    s.v.simulate_event(MouseDownEvent {
+        position: pos,
+        button: MouseButton::Left,
+        modifiers: Modifiers::none(),
+        first_mouse: false,
+        click_count: 2,
+    });
+    s.v.simulate_event(MouseUpEvent {
+        position: pos,
+        button: MouseButton::Left,
+        modifiers: Modifiers::none(),
+        click_count: 2,
+    });
+    draw(&mut s.v);
+    assert_ne!(s.v.update(|_, cx| s.view.read(cx).frame().debug), before);
+    fs::remove_dir_all(temp).unwrap();
+    fs::remove_dir_all(s.root).unwrap();
 }

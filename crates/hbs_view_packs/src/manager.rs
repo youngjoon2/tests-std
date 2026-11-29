@@ -98,7 +98,11 @@ fn reported_icon(value: &Known<ReportState>) -> Icon {
 /// The lines of an inspected folder, each with the icon of a state it says (FR-UXB-10): the
 /// pack state, a conflict, `코드 없음`, the verification levels, what the digest leaves out
 /// and `샌드박스 없음`.
-fn report_rows(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<(String, Option<Icon>)> {
+fn report_rows(
+    lang: hbs_ui::UiLanguage,
+    r: &PackReport,
+    mut headings: Option<&mut Vec<usize>>,
+) -> Vec<(String, Option<Icon>)> {
     let mut lines = vec![
         (
             format!("{} {} · {}", r.pin.id, r.pin.version, r.pin.digest),
@@ -110,6 +114,10 @@ fn report_rows(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<(String, Option<
             Some(reported_icon(&r.state)),
         ),
     ];
+    if let Some(h) = headings.as_deref_mut() {
+        h.push(0);
+        lines.insert(0, (lang.label("Pack", "팩").into(), None));
+    }
     if let Some(g) = &r.grant {
         lines.push((
             format!(
@@ -173,6 +181,10 @@ fn report_rows(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<(String, Option<
             )
         }));
     }
+    if let Some(h) = headings.as_deref_mut() {
+        h.push(lines.len());
+        lines.push((lang.label("Drivers", "드라이버").into(), None));
+    }
     lines.extend(d.transports.iter().map(|t| {
         (
             hbs_ui::ui_format!(
@@ -202,6 +214,10 @@ fn report_rows(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<(String, Option<
             Some(Icon::Info),
         )
     }));
+    if let Some(h) = headings {
+        h.push(lines.len());
+        lines.push((lang.label("Files", "파일").into(), None));
+    }
     lines.extend(d.files.iter().map(|f| {
         (
             hbs_ui::ui_format!(
@@ -243,7 +259,7 @@ fn report_rows(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<(String, Option<
 }
 #[cfg(test)]
 fn report_lines(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<String> {
-    report_rows(lang, r)
+    report_rows(lang, r, None)
         .into_iter()
         .map(|(line, _)| line)
         .collect()
@@ -264,7 +280,7 @@ fn confirmation_text(
 ) -> String {
     let mut first = Vec::new();
     let mut files = Vec::new();
-    for (line, _) in report_rows(lang, r) {
+    for (line, _) in report_rows(lang, r, None) {
         if line.starts_with(lang.label("Included in digest · ", "해시 범위 · ")) {
             files.push(line);
         } else {
@@ -693,9 +709,15 @@ impl PacksPanel {
         self.refresh_buttons(cx);
         let data = report.clone();
         let work = cx.background_spawn(async move {
-            report_rows(lang, &data)
+            let mut headings = Vec::new();
+            report_rows(lang, &data, Some(&mut headings))
                 .into_iter()
-                .map(|(line, icon)| (SharedString::from(line), icon))
+                .enumerate()
+                .map(|(i, (text, icon))| DetailLine {
+                    text: text.into(),
+                    icon,
+                    heading: headings.contains(&i),
+                })
                 .collect::<Arc<[_]>>()
         });
         cx.spawn(async move |v, cx| {

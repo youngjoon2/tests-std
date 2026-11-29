@@ -437,7 +437,15 @@ set={}
     let list = w.update(|_, cx| panel.read(cx).list.clone());
     w.update(|_, cx| list.update(cx, |l, cx| l.select(0, cx).unwrap()));
     w.run_until_parked();
-    let detail: Vec<_> = w.update(|_, cx| panel.read(cx).detail.borrow().iter().cloned().collect());
+    let detail: Vec<_> = w.update(|_, cx| {
+        panel
+            .read(cx)
+            .detail
+            .borrow()
+            .iter()
+            .map(|r| (r.text.clone(), r.icon))
+            .collect()
+    });
     assert!(
         detail
             .iter()
