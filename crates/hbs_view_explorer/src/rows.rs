@@ -39,6 +39,9 @@ pub enum ExplorerRowKind {
     Group {
         ordinal: usize,
     },
+    ProfileDetail {
+        ordinal: usize,
+    },
     /// A link entry: listed, never followed (`hbs_workspace.md` 27.4).
     Link,
     /// A test inside its file's row.
@@ -195,6 +198,7 @@ pub fn script_rows(
     expanded: &ExpandedSet,
     filter: &TagFilter,
     open: [bool; 3],
+    chosen: Option<&Path>,
 ) -> Vec<ExplorerRow> {
     let mut rows = Vec::new();
     if matches!(snapshot.scan(), ScanState::Truncated { .. }) {
@@ -290,10 +294,54 @@ pub fn script_rows(
                     }
                 }
                 (Section::Profiles, Some(FileKind::DutProfile)) => {
-                    let mut file = FileFacts::of(lang, snapshot, number).row(number, entry, None);
+                    let data = snapshot.profile(number);
+                    let open = expanded.contains(&entry.path);
+                    let mut file =
+                        FileFacts::of(lang, snapshot, number).row(number, entry, Some(open));
                     file.depth = 1;
                     file.label = entry.path.to_string_lossy().into();
+                    if chosen.is_some_and(|path| {
+                        path.strip_prefix(snapshot.root()).ok() == Some(entry.path.as_ref())
+                    }) {
+                        file.note = Some(lang.label("Selected", "선택됨").into());
+                    }
                     rows.push(file);
+                    if open {
+                        let mut detail = |ordinal, label: SharedString, note| {
+                            rows.push(ExplorerRow {
+                                entry: Some(number),
+                                test: None,
+                                depth: 2,
+                                label,
+                                kind: ExplorerRowKind::ProfileDetail { ordinal },
+                                note,
+                                icon: Some(Icon::Info),
+                            })
+                        };
+                        match data {
+                            Some(hbs_workspace::ProjectProfile::Ready { roles, simulation }) => {
+                                for (i, (name, kind)) in roles.iter().enumerate() {
+                                    detail(i, name.clone().into(), Some(kind.clone().into()));
+                                }
+                                if let Some(model) = simulation {
+                                    detail(
+                                        roles.len(),
+                                        model.clone().into(),
+                                        Some(
+                                            lang.label("Simulation model", "시뮬레이션 모델")
+                                                .into(),
+                                        ),
+                                    );
+                                }
+                            }
+                            Some(hbs_workspace::ProjectProfile::Unavailable(words)) => detail(
+                                0,
+                                lang.select(&words.english, &words.korean).clone().into(),
+                                None,
+                            ),
+                            None => detail(0, lang.label("Unknown", "알 수 없음").into(), None),
+                        }
+                    }
                 }
                 _ => {}
             }

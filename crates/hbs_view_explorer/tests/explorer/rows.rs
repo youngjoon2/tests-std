@@ -551,6 +551,7 @@ fn scripts_commands_and_profiles_come_from_the_index(cx: &mut TestAppContext) {
         &expanded(&["mixed.hbt"]),
         &TagFilter::default(),
         [true; 3],
+        None,
     );
     assert_eq!(
         rows.iter()

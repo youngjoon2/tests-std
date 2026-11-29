@@ -170,11 +170,17 @@ pub(crate) fn walk(
         Err(error) => return Walked::Failed(io_failure(&error)),
     };
     let mut index = Vec::with_capacity(snapshot.entries().len());
+    let beside = crate::beside::Beside::new(generation);
+    let mut reader = beside.reader();
+    let units = hbs_schema::UnitTable::product();
     for (number, entry) in (0u32..).zip(snapshot.entries()) {
         if stop.load(Ordering::Relaxed) {
             return Walked::Stopped;
         }
         index.push(match snapshot.kind(number) {
+            Some(FileKind::DutProfile) => {
+                crate::index::index_profile(&root.join(&entry.path), &units, &mut reader)
+            }
             Some(FileKind::Test) => index_file(&root.join(&entry.path)),
             _ => Indexed::of(FileIndex::NotATest),
         });

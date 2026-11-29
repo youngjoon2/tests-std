@@ -24,6 +24,7 @@ const INDEX_CHUNK: usize = 256;
 pub(crate) struct Indexed {
     pub(crate) value: FileIndex,
     groups: Arc<[Arc<str>]>,
+    pub(crate) profile: Option<Arc<ProjectProfile>>,
     pub(crate) lines: Arc<[Option<NonZeroU32>]>,
 }
 
@@ -33,6 +34,7 @@ impl Indexed {
         Indexed {
             value,
             groups: Arc::from([]),
+            profile: None,
             lines: Arc::from([]),
         }
     }
@@ -58,7 +60,7 @@ impl IndexTable {
         }
     }
 
-    fn slot(&self, entry: usize) -> Option<&Indexed> {
+    pub(crate) fn slot(&self, entry: usize) -> Option<&Indexed> {
         self.chunks
             .get(entry / INDEX_CHUNK)?
             .get(entry % INDEX_CHUNK)
@@ -94,6 +96,38 @@ impl IndexTable {
     }
 }
 
+/// Saved declarations of a resolved project profile, or the analysis that refused it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProjectProfile {
+    Ready {
+        roles: Vec<(String, String)>,
+        simulation: Option<String>,
+    },
+    Unavailable(hbs_schema::language::LocalizedText),
+}
+pub(crate) fn index_profile(
+    path: &Path,
+    units: &hbs_schema::UnitTable,
+    reader: &mut crate::beside::Reader<'_>,
+) -> Indexed {
+    let profile = match crate::derived::load_profile(path, units, reader) {
+        Ok(loaded) => ProjectProfile::Ready {
+            roles: loaded
+                .profile
+                .roles
+                .iter()
+                .map(|r| (r.name.as_str().to_owned(), r.type_name.as_str().to_owned()))
+                .collect(),
+            simulation: loaded.profile.sim.map(|s| s.value),
+        },
+        Err(reason) => ProjectProfile::Unavailable(crate::analysis::listed_reason(&reason)),
+    };
+    Indexed {
+        profile: Some(Arc::new(profile)),
+        ..Indexed::of(FileIndex::NotATest)
+    }
+}
+
 /// What the test index knows of the test file at `path`: its saved bytes read under the rules
 /// of opening a document (size, UTF-8, line length; 27.16 item 4), or why they could not be.
 pub(crate) fn index_file(path: &Path) -> Indexed {
@@ -113,6 +147,7 @@ pub(crate) fn index_file(path: &Path) -> Indexed {
                 value: FileIndex::Tests(tests.into()),
                 lines: lines.into(),
                 groups,
+                profile: None,
             }
         }
         Err(error) => Indexed::of(FileIndex::Unreadable(error)),

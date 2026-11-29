@@ -367,3 +367,7 @@ S2-CG 결정 8절(OD-46 (b))과 10절의 요청 1이 계획 7.2의 5를 바꾼 �
 ## 프로젝트 탐색기의 선언 목록 (UIX-B)
 
 기본 Tests 보기의 세 구역은 Test scripts, Commands, DUT profiles다. Tests에는 프로젝트 상대 경로와 저장된 테스트 인덱스, Commands에는 최상위 group 선언과 그 파일, DUT profiles에는 프로필 파일이 나온다. 그룹만 선언한 파일은 Commands에 있다. 벤치 파일과 기타 파일은 Folders에서 탐색한다. Folders는 기존 태그 필터와 트리 규약을 쓴다. 두 보기는 동일한 프로젝트 세대와 탐색 요청을 사용한다.
+
+## 선택된 DUT 프로필
+
+조립은 탐색기를 만든 뒤 한 번 `ExplorerView::bind_context(&workspace_context, cx)`를 호출한다. 탐색기는 현재 선택을 즉시 읽고 같은 WorkspaceContext의 선택 변경을 구독한다. DUT profiles에서 프로젝트 상대 경로로 일치하는 프로필에 고름 표시를 붙이고, 프로필을 펼치면 역할과 시뮬레이션 모델 또는 해석 오류를 보여 준다.

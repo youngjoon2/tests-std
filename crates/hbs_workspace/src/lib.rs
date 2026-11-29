@@ -67,6 +67,7 @@ mod folders;
 mod form;
 mod ids;
 mod index;
+pub use index::ProjectProfile;
 mod navigator;
 mod project;
 mod project_check;

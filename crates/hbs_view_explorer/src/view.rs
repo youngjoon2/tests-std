@@ -109,6 +109,7 @@ struct Shown {
 
 /// The three values one build is made from (49.6 item 5).
 struct Inputs {
+    chosen: Option<Arc<Path>>,
     folders: bool,
     sections: [bool; 3],
     lang: hbs_ui::UiLanguage,
@@ -125,6 +126,8 @@ struct Built {
 
 /// The explorer panel (49.2): the tag filter field, the state line and the tree.
 pub struct ExplorerView {
+    chosen: Option<Arc<Path>>,
+    context_subscription: Option<Subscription>,
     folders: bool,
     sections: [bool; 3],
     mode_focus: [FocusHandle; 2],
@@ -223,6 +226,8 @@ impl ExplorerView {
         ];
         let state = services.project.read(cx).state();
         let mut view = ExplorerView {
+            chosen: None,
+            context_subscription: None,
             folders: false,
             sections: [true, false, false],
             mode_focus: [
@@ -251,6 +256,25 @@ impl ExplorerView {
         view
     }
 
+    /// The project tree's chosen badge follows the same context as Run setup.
+    pub fn bind_context(
+        &mut self,
+        context: &Entity<hbs_workspace::WorkspaceContext>,
+        cx: &mut Context<Self>,
+    ) {
+        self.context_subscription = Some(cx.subscribe(
+            context,
+            |v, _, event: &hbs_workspace::ContextEvent, cx| {
+                let hbs_workspace::ContextEvent::Changed(snapshot) = event;
+                if v.chosen != snapshot.dut {
+                    v.chosen = snapshot.dut.clone();
+                    v.start_build(cx);
+                }
+            },
+        ));
+        self.chosen = context.read(cx).snapshot().dut.clone();
+        self.start_build(cx);
+    }
     pub fn show_folders(&mut self, folders: bool, cx: &mut Context<Self>) {
         if self.folders != folders {
             self.folders = folders;
@@ -362,6 +386,7 @@ impl ExplorerView {
             return;
         };
         let inputs = Inputs {
+            chosen: self.chosen.clone(),
             folders: self.folders,
             sections: self.sections,
             lang: self.lang,
@@ -385,6 +410,7 @@ impl ExplorerView {
                     &inputs.expanded,
                     &inputs.tags,
                     inputs.sections,
+                    inputs.chosen.as_deref(),
                 )
             };
             let source = ExplorerSource::new(Some(inputs.snapshot.generation()), rows.into());
@@ -411,7 +437,8 @@ impl ExplorerView {
     fn finish_build(&mut self, built: Built, cx: &mut Context<Self>) {
         let Built { inputs, source } = built;
         let current = shown_snapshot(&self.state).is_some_and(|snapshot| {
-            self.folders == inputs.folders
+            self.chosen == inputs.chosen
+                && self.folders == inputs.folders
                 && self.sections == inputs.sections
                 && self.lang == inputs.lang
                 && Arc::ptr_eq(snapshot, &inputs.snapshot)
@@ -486,7 +513,8 @@ impl ExplorerView {
                 self.set_expanded(row, !expanded, cx);
                 return;
             }
-            ExplorerRowKind::Group { .. }
+            ExplorerRowKind::ProfileDetail { .. }
+            | ExplorerRowKind::Group { .. }
             | ExplorerRowKind::File { .. }
             | ExplorerRowKind::Link => NavTarget::Start,
             // A test row names a test of the index its source was built from.

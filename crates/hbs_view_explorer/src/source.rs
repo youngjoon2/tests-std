@@ -40,6 +40,9 @@ fn row_id(generation: Option<u64>, index: usize, row: &ExplorerRow) -> SharedStr
         Some(generation) => generation.to_string(),
         None => "-".to_owned(),
     };
+    if let ExplorerRowKind::ProfileDetail { ordinal } = row.kind {
+        return format!("{generation}.{:?}.profile.{ordinal}", row.entry).into();
+    }
     if let ExplorerRowKind::Group { ordinal } = row.kind {
         return format!("{generation}.{:?}.group.{ordinal}", row.entry).into();
     }
@@ -121,7 +124,8 @@ impl TreeSource for ExplorerSource {
             ExplorerRowKind::Folder { expanded } => Some(expanded),
             ExplorerRowKind::File { expanded } => expanded,
             ExplorerRowKind::Section { expanded, .. } => Some(expanded),
-            ExplorerRowKind::Group { .. }
+            ExplorerRowKind::ProfileDetail { .. }
+            | ExplorerRowKind::Group { .. }
             | ExplorerRowKind::Link
             | ExplorerRowKind::Test
             | ExplorerRowKind::Issue => None,
