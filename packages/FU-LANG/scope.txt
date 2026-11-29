@@ -1,5 +1,5 @@
 # FU-LANG: two paths where another crate's one-language text reaches the screen: the input limit text (mislabelled as the OS's) and the wire error text (G)
-base 6ca81d71ebf4c6b16ee6ba6c8d5727bd07f79c00
+base e7fef78ceeeee0ffb50b89f822915a2c52286d9a
 path crates/hbs_workspace/**
 path crates/hbs_wire/src/**
 path crates/hbs_wire/tests/**
