@@ -17,11 +17,11 @@ pub(super) fn error(s: hbs_schema::language::LocalizedText) -> RunPanelError {
 }
 pub(super) fn reason(lang: hbs_ui::UiLanguage, r: &RunInputsReason) -> String {
     match r {
-        RunInputsReason::NotATest => lang.label("Not a test file", "테스트 파일이 아님").into(),
-        RunInputsReason::Stale => lang.label("Stale analysis", "분석이 낡음").into(),
+        RunInputsReason::NotATest => lang.label("not a test file", "테스트 파일이 아님").into(),
+        RunInputsReason::Stale => lang.label("stale analysis", "분석이 낡음").into(),
         RunInputsReason::Unsaved(paths) => hbs_ui::ui_format!(
             lang,
-            "Unsaved · {}",
+            "unsaved · {}",
             "저장 안 됨 · {}",
             paths
                 .iter()
@@ -30,10 +30,10 @@ pub(super) fn reason(lang: hbs_ui::UiLanguage, r: &RunInputsReason) -> String {
                 .join(", ")
         ),
         RunInputsReason::NoDutProfile => lang
-            .label("No DUT profile selected", "DUT 프로필을 고르지 않음")
+            .label("no DUT profile selected", "DUT 프로필을 고르지 않음")
             .into(),
         RunInputsReason::NoRunFolder => lang
-            .label("No run record folder", "실행 기록 폴더가 없음")
+            .label("no run record folder", "실행 기록 폴더가 없음")
             .into(),
         RunInputsReason::Layer(r) => {
             hbs_workspace::layer_reason_text_in(r, crate::model_language(lang))
@@ -41,7 +41,7 @@ pub(super) fn reason(lang: hbs_ui::UiLanguage, r: &RunInputsReason) -> String {
         RunInputsReason::Input(s) => s.text(crate::model_language(lang)).to_owned(),
         other => hbs_ui::ui_format!(
             lang,
-            "Value unknown to this version {other:?}",
+            "value unknown to this version {other:?}",
             "이 버전이 모르는 값 {other:?}"
         ),
     }
@@ -88,7 +88,7 @@ pub(super) fn authorized_target(
         if snap.bench.connection.is_some() || snap.bench.pending.is_some() || snap.bench.stale {
             return Err(error(crate::words(|lang| {
                 lang.label(
-                    "Check bench connection before simulation",
+                    "check bench connection before simulation",
                     "시뮬레이션 전에 벤치 연결 상태를 확인해야 함",
                 )
             })));
@@ -98,13 +98,13 @@ pub(super) fn authorized_target(
     let bench = &snap.bench;
     let id = bench.connection.ok_or_else(|| {
         error(crate::words(|lang| {
-            lang.label("No bench connection", "벤치 연결 없음")
+            lang.label("no bench connection", "벤치 연결 없음")
         }))
     })?;
     let files = bench.files.as_deref().ok_or_else(|| {
         error(crate::words(|lang| {
             lang.label(
-                "Cannot verify connection files",
+                "cannot verify connection files",
                 "연결 파일을 확인할 수 없음",
             )
         }))
@@ -114,7 +114,7 @@ pub(super) fn authorized_target(
     {
         return Err(error(crate::words(|lang| {
             lang.label(
-                "Selected DUT or bench differs from the connection",
+                "selected DUT or bench differs from the connection",
                 "선택한 DUT 또는 벤치가 연결과 다름",
             )
         })));
@@ -283,7 +283,7 @@ impl Launch {
         self.available(cx)?;
         let Some(profile) = self.context.read(cx).snapshot().dut.clone() else {
             return Err(error(crate::words(|lang| {
-                lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
+                lang.label("no DUT profile selected", "DUT 프로필을 고르지 않음")
             })));
         };
         self.review_for_rerun = true;
@@ -428,7 +428,7 @@ impl Launch {
                 .is_some_and(|r| r.phase != Phase::Ended)
         {
             return Err(error(crate::words(|lang| {
-                lang.label("Another run is in progress", "다른 실행이 진행 중임")
+                lang.label("another run is in progress", "다른 실행이 진행 중임")
             })));
         }
         Ok(())
@@ -447,21 +447,21 @@ impl Launch {
             Err(error(crate::words(|lang| lang.label(english, korean))))
         };
         if choice.files.is_empty() {
-            return refuse("No test file chosen", "고른 테스트 파일 없음");
+            return refuse("no test file chosen", "고른 테스트 파일 없음");
         }
         if choice.profiles.is_empty() {
-            return refuse("No DUT profile selected", "DUT 프로필을 고르지 않음");
+            return refuse("no DUT profile selected", "DUT 프로필을 고르지 않음");
         }
         if choice.mode.is_some() && (choice.files.len() > 1 || choice.profiles.len() > 1) {
             return refuse(
-                "A debug run takes one test file and one DUT profile",
+                "a debug run takes one test file and one DUT profile",
                 "디버그 실행은 테스트 파일 하나와 DUT 프로필 하나로 돈다",
             );
         }
         let context = self.context.read(cx).snapshot();
         if choice.profiles.len() > 1 && context.target == Some(Target::Bench) {
             return refuse(
-                "A bench run takes one DUT profile",
+                "a bench run takes one DUT profile",
                 "벤치 실행은 DUT 프로필 하나로 돈다",
             );
         }
@@ -489,7 +489,7 @@ impl Launch {
         }
         if context.dut.as_ref() != choice.profiles.first() {
             return refuse(
-                "The chosen DUT profile is not the workspace's",
+                "the chosen DUT profile is not the workspace's",
                 "고른 DUT 프로필이 작업공간의 것이 아님",
             );
         }
@@ -802,7 +802,7 @@ impl Launch {
             true => {
                 let (Some(&id), Some(ready)) = (documents.first(), readies.first().cloned()) else {
                     let r = error(crate::words(|lang| {
-                        lang.label("No test file chosen", "고른 테스트 파일 없음")
+                        lang.label("no test file chosen", "고른 테스트 파일 없음")
                     }));
                     self.fail(crate::words(|lang| r.text(lang)), cx);
                     return Err(r);
@@ -835,12 +835,12 @@ impl Launch {
                         let Some(analysis) = self.analysis.read(cx).snapshot(id) else {
                             self.fail(
                                 crate::words(|lang| {
-                                    lang.label("No runnable analysis", "실행 가능한 분석 없음")
+                                    lang.label("no runnable analysis", "실행 가능한 분석 없음")
                                 }),
                                 cx,
                             );
                             return Err(error(crate::words(|lang| {
-                                lang.label("No runnable analysis", "실행 가능한 분석 없음")
+                                lang.label("no runnable analysis", "실행 가능한 분석 없음")
                             })));
                         };
                         let basis = Arc::new(hbs_workspace::BreakpointBasis {
@@ -1490,7 +1490,7 @@ fn make_request(
 ) -> Result<(RunRequest, RunChoices), RunPanelError> {
     let Some(first) = readies.first() else {
         return Err(error(crate::words(|lang| {
-            lang.label("No test file chosen", "고른 테스트 파일 없음")
+            lang.label("no test file chosen", "고른 테스트 파일 없음")
         })));
     };
     if readies

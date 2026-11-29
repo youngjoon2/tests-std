@@ -252,7 +252,7 @@ fn one_test(
     } else {
         Err(hbs_ui::ui_format!(
             lang,
-            "Name also selects another test · {name}",
+            "name also selects another test · {name}",
             "다른 테스트도 고르는 이름 · {name}"
         ))
     }
@@ -291,7 +291,7 @@ const IMAGE_PROBE: &str = "run_settings_image_names";
 fn image_names(lang: hbs_ui::UiLanguage, profile: Option<&Path>) -> ImageNames {
     let Some(path) = profile else {
         return Err(lang
-            .label("No DUT profile selected", "DUT 프로필을 고르지 않음")
+            .label("no DUT profile selected", "DUT 프로필을 고르지 않음")
             .into());
     };
     let Some(name) = path
@@ -303,7 +303,7 @@ fn image_names(lang: hbs_ui::UiLanguage, profile: Option<&Path>) -> ImageNames {
         let shown = path.display().to_string();
         return Err(hbs_ui::ui_format!(
             lang,
-            "Not the file name of a DUT profile · {shown}",
+            "not the file name of a DUT profile · {shown}",
             "DUT 프로필의 파일 이름이 아님 · {shown}"
         )
         .into());
@@ -428,7 +428,7 @@ fn scopes(
         .into()
     };
     if chosen.is_empty() {
-        return unavailable(lang.label("No test file chosen", "고른 테스트 파일 없음"));
+        return unavailable(lang.label("no test file chosen", "고른 테스트 파일 없음"));
     }
     let name_of = |path: &Path| {
         path.file_name().map_or_else(
@@ -469,14 +469,14 @@ fn scopes(
             let a = match analysis {
                 Some(a) if a.kind != FileKind::Test => {
                     return unavailable(&named(
-                        lang.label("Not a test file", "테스트 파일이 아님"),
+                        lang.label("not a test file", "테스트 파일이 아님"),
                     ));
                 }
                 Some(a) if a.key.revision == d.revision => a,
-                Some(_) => return unavailable(&named(lang.label("Stale analysis", "분석이 낡음"))),
+                Some(_) => return unavailable(&named(lang.label("stale analysis", "분석이 낡음"))),
                 None => {
                     return unavailable(&named(
-                        lang.label("No current analysis", "현재 분석이 없음"),
+                        lang.label("no current analysis", "현재 분석이 없음"),
                     ));
                 }
             };
@@ -530,7 +530,7 @@ fn scopes(
                     }
                 }
             }
-            Some(FileIndex::NotIndexed) => return unavailable(lang.label("Searching", "찾는 중")),
+            Some(FileIndex::NotIndexed) => return unavailable(lang.label("searching", "찾는 중")),
             Some(FileIndex::Unreadable(e)) => {
                 let cause = hbs_workspace::document_words::open_error_text_in(
                     crate::model_language(lang),
@@ -539,7 +539,7 @@ fn scopes(
                 return unavailable(&format!("{file} · {cause}"));
             }
             Some(FileIndex::NotATest) => {
-                return unavailable(lang.label("Not a test file", "테스트 파일이 아님"));
+                return unavailable(lang.label("not a test file", "테스트 파일이 아님"));
             }
             // The words of the fixed vocabulary (ux 3), the AI operation's reason too.
             None => {
@@ -589,7 +589,7 @@ fn scopes(
     if items.len() == 1 {
         items.push(no(
             lang.label("Test", "테스트"),
-            lang.label("No tests to select", "고를 테스트 없음"),
+            lang.label("no tests to select", "고를 테스트 없음"),
         ));
     }
     let tests = named;
@@ -598,9 +598,9 @@ fn scopes(
             items.push(no(
                 lang.label("Tag", "태그"),
                 if unknown {
-                    lang.label("Cannot verify the tag", "태그를 확인할 수 없음")
+                    lang.label("cannot verify the tag", "태그를 확인할 수 없음")
                 } else {
-                    lang.label("No tags to select", "고를 태그 없음")
+                    lang.label("no tags to select", "고를 태그 없음")
                 },
             ));
         }
@@ -613,7 +613,7 @@ fn scopes(
         items.push(no(
             lang.label("Test at cursor", "커서 위치의 테스트"),
             lang.label(
-                "The cursor's file is not chosen",
+                "the cursor's file is not chosen",
                 "커서가 있는 파일을 고르지 않음",
             ),
         ));
@@ -623,9 +623,9 @@ fn scopes(
         items.push(no(
             lang.label("Tag", "태그"),
             if unknown {
-                lang.label("Cannot verify the tag", "태그를 확인할 수 없음")
+                lang.label("cannot verify the tag", "태그를 확인할 수 없음")
             } else {
-                lang.label("No tags to select", "고를 태그 없음")
+                lang.label("no tags to select", "고를 태그 없음")
             },
         ));
     }
@@ -666,7 +666,7 @@ fn scopes(
         }
         None => no(
             lang.label("Test at cursor", "커서 위치의 테스트"),
-            lang.label("Cursor outside a test", "커서가 테스트 밖에 있음"),
+            lang.label("cursor outside a test", "커서가 테스트 밖에 있음"),
         ),
     });
     items.into()
@@ -1056,7 +1056,7 @@ impl RunSettingsView {
             ConfirmState::Working(WorkStep::Inputs)
         } else if self.frame.chosen_files.is_empty() {
             ConfirmState::Unavailable(
-                lang.label("No test file chosen", "고른 테스트 파일 없음")
+                lang.label("no test file chosen", "고른 테스트 파일 없음")
                     .into(),
             )
         } else if self.frame.scope.is_some() {
@@ -1069,7 +1069,7 @@ impl RunSettingsView {
                 {
                     ConfirmState::Unavailable(
                         lang.label(
-                            "A debug run takes one test file and one DUT profile",
+                            "a debug run takes one test file and one DUT profile",
                             "디버그 실행은 테스트 파일 하나와 DUT 프로필 하나로 돈다",
                         )
                         .into(),
@@ -1078,7 +1078,7 @@ impl RunSettingsView {
                 Ok(hbs_runs::RunTarget::Bench { .. }) if self.frame.chosen_profiles.len() > 1 => {
                     ConfirmState::Unavailable(
                         lang.label(
-                            "A bench run takes one DUT profile",
+                            "a bench run takes one DUT profile",
                             "벤치 실행은 DUT 프로필 하나로 돈다",
                         )
                         .into(),
@@ -1126,7 +1126,7 @@ impl RunSettingsView {
             }
         } else {
             ConfirmState::Unavailable(
-                lang.label("No test scope selected", "고른 테스트 범위 없음")
+                lang.label("no test scope selected", "고른 테스트 범위 없음")
                     .into(),
             )
         };
@@ -1266,7 +1266,7 @@ impl RunSettingsView {
             return Err(error(crate::words(|lang| {
                 hbs_ui::ui_format!(
                     lang,
-                    "Not a test file of the project · {outside}",
+                    "not a test file of the project · {outside}",
                     "프로젝트의 테스트 파일이 아님 · {outside}"
                 )
             })));
@@ -1306,7 +1306,7 @@ impl RunSettingsView {
         self.choosable(cx)?;
         let Some(first) = profiles.first().cloned() else {
             return Err(error(crate::words(|lang| {
-                lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
+                lang.label("no DUT profile selected", "DUT 프로필을 고르지 않음")
             })));
         };
         if profiles.len() > 1
@@ -1314,7 +1314,7 @@ impl RunSettingsView {
         {
             return Err(error(crate::words(|lang| {
                 lang.label(
-                    "A bench run takes one DUT profile",
+                    "a bench run takes one DUT profile",
                     "벤치 실행은 DUT 프로필 하나로 돈다",
                 )
             })));
@@ -1479,7 +1479,7 @@ impl RunSettingsView {
         }
         if self.frame.chosen_files.is_empty() {
             return Err(error(crate::words(|lang| {
-                lang.label("No test file chosen", "고른 테스트 파일 없음")
+                lang.label("no test file chosen", "고른 테스트 파일 없음")
             })));
         }
         let scope = self.frame.scope.clone().ok_or_else(|| {
@@ -2197,7 +2197,7 @@ impl Render for RunSettingsView {
                 "쓸 수 없음({reason})"
             )),
             Some(ConfirmState::Run) => Some(
-                lang.label("No documents to save", "저장할 문서 없음")
+                lang.label("no documents to save", "저장할 문서 없음")
                     .to_owned(),
             ),
             _ => self.frame.confirm_status(),

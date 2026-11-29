@@ -126,10 +126,10 @@ pub fn not_read_text_in(lang: hbs_ui::UiLanguage, error: &OpenError) -> String {
 
 /// Why a project check does not start: no folder is open.
 pub const PROJECT_NO_FOLDER: hbs_ui::UiPhrase =
-    hbs_ui::UiPhrase::new("No folder open", "열린 폴더 없음");
+    hbs_ui::UiPhrase::new("no folder open", "열린 폴더 없음");
 /// Why a project check does not start: the folder is being scanned.
 pub const PROJECT_SCANNING: hbs_ui::UiPhrase =
-    hbs_ui::UiPhrase::new("The folder is being scanned", "폴더를 훑는 중");
+    hbs_ui::UiPhrase::new("the folder is being scanned", "폴더를 훑는 중");
 
 /// Why a project check was not started, or would not start now: `열린 폴더 없음`,
 /// `폴더를 훑는 중`, `폴더를 읽지 못함: <이유>`. The panel's line wraps it in `쓸 수 없음(이유)`
@@ -145,7 +145,7 @@ pub fn project_refusal_reason_in(
         ProjectCheckRefusal::Scanning => PROJECT_SCANNING.text(lang).to_owned(),
         ProjectCheckRefusal::FolderUnreadable(failure) => hbs_ui::ui_format!(
             lang,
-            "Could not read the folder: {}",
+            "could not read the folder: {}",
             "폴더를 읽지 못함: {}",
             hbs_workspace::document_words::io_text_in(model, failure)
         ),

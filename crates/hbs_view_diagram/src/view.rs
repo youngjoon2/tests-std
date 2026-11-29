@@ -54,6 +54,8 @@ impl DiagramServices {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChainRecord {
     pub source: SourceMap,
+    /// Physical line in the displayed document, when its source resolves there.
+    pub line_label: Option<SharedString>,
     pub step: Option<StepRef>,
     pub detail: Option<SharedString>,
     pub icon: Option<hbs_ui::icons::Icon>,
@@ -877,12 +879,23 @@ impl Render for DiagramView {
             .min_h_0()
             .flex()
             .flex_col()
-            .children(self.frame.message.clone().filter(|text| {
-                self.frame.state != DerivedState::Current || text.as_ref() != self.frame.state.label_in(crate::model_language(style.language))
-            }).and_then(|text| {
-                let (icon, tone) = self.frame.state.style(hbs_ui::DERIVED_STYLES);
-                hbs_ui::StatusLabel::new(text, icon, tone, self.appearance.clone()).ok()
-            }))
+            .children(
+                self.frame
+                    .message
+                    .clone()
+                    .filter(|text| {
+                        self.frame.state != DerivedState::Current
+                            || text.as_ref()
+                                != self
+                                    .frame
+                                    .state
+                                    .label_in(crate::model_language(style.language))
+                    })
+                    .and_then(|text| {
+                        let (icon, tone) = self.frame.state.style(hbs_ui::DERIVED_STYLES);
+                        hbs_ui::StatusLabel::new(text, icon, tone, self.appearance.clone()).ok()
+                    }),
+            )
             // The plan replay's place: the position word `계획` with its line, or `낡음`
             // (FX-REPLAY, `ux.md` 3).
             .children(self.frame.position.clone().and_then(|text| {
@@ -911,17 +924,61 @@ impl Render for DiagramView {
                     .selected()
                     .filter(|i| *i < data.chain.len());
                 el.child(
-                    div().flex().items_center().min_w_0().p(gpui::px(style.metrics.space()))
+                    div()
+                        .flex()
+                        .items_center()
+                        .min_w_0()
+                        .p(gpui::px(style.metrics.space()))
                         .gap(gpui::px(style.metrics.padding()))
-                        .child(div().border_1().border_color(style.theme.color(hbs_ui::theme::Token::Border)).px(gpui::px(style.metrics.space())).child(lang.label("Plan","계획")))
-                        .child(div().flex_1().min_w_0().children(self.frame.axis_caption.clone().map(|caption| {
-                            hbs_ui::TruncatedLabel::new("diagram-axis-caption", caption.split_once(" · ").map_or(caption.as_str(), |(_,v)|v).to_owned(), self.appearance.clone()).secondary()
-                        })))
-                        .children([(false,lang.label("Expand all","모두 펼치기"),hbs_ui::icons::Icon::Down),(true,lang.label("Collapse all","모두 접기"),hbs_ui::icons::Icon::Right)].into_iter().enumerate().map(|(i,(fold,title,icon))|{
-                            let view = cx.weak_entity();
-                            hbs_ui::Button::new(("diagram-fold-all",i),title,&self.fold_focus[i],self.appearance.clone()).icon_only(icon)
-                                .on_activate(move |_,cx| {let _=view.update(cx,|v,cx|v.fold_all(fold,cx));})
-                        }))
+                        .child(
+                            div()
+                                .border_1()
+                                .border_color(style.theme.color(hbs_ui::theme::Token::Border))
+                                .px(gpui::px(style.metrics.space()))
+                                .child(lang.label("Plan", "계획")),
+                        )
+                        .child(div().flex_1().min_w_0().children(
+                            self.frame.axis_caption.clone().map(|caption| {
+                                hbs_ui::TruncatedLabel::new(
+                                    "diagram-axis-caption",
+                                    caption
+                                        .split_once(" · ")
+                                        .map_or(caption.as_str(), |(_, v)| v)
+                                        .to_owned(),
+                                    self.appearance.clone(),
+                                )
+                                .secondary()
+                            }),
+                        ))
+                        .children(
+                            [
+                                (
+                                    false,
+                                    lang.label("Expand all", "모두 펼치기"),
+                                    hbs_ui::icons::Icon::Down,
+                                ),
+                                (
+                                    true,
+                                    lang.label("Collapse all", "모두 접기"),
+                                    hbs_ui::icons::Icon::Right,
+                                ),
+                            ]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, (fold, title, icon))| {
+                                let view = cx.weak_entity();
+                                hbs_ui::Button::new(
+                                    ("diagram-fold-all", i),
+                                    title,
+                                    &self.fold_focus[i],
+                                    self.appearance.clone(),
+                                )
+                                .icon_only(icon)
+                                .on_activate(move |_, cx| {
+                                    let _ = view.update(cx, |v, cx| v.fold_all(fold, cx));
+                                })
+                            }),
+                        ),
                 )
                 .child(
                     div()
@@ -929,11 +986,15 @@ impl Render for DiagramView {
                         .flex_shrink_0()
                         .px(gpui::px(style.metrics.padding()))
                         .child(
-                            div()
-                                .w(gpui::relative(0.42))
-                                .child(hbs_ui::TruncatedLabel::new(
-                                    "diagram-chain-heading", lang.label("CHAIN", "사슬"), self.appearance.clone()
-                                ).secondary().color(hbs_ui::theme::Token::TextMuted)),
+                            div().w(gpui::relative(0.42)).child(
+                                hbs_ui::TruncatedLabel::new(
+                                    "diagram-chain-heading",
+                                    lang.label("CHAIN", "사슬"),
+                                    self.appearance.clone(),
+                                )
+                                .secondary()
+                                .color(hbs_ui::theme::Token::TextMuted),
+                            ),
                         )
                         .child(
                             div()
@@ -968,17 +1029,23 @@ impl Render for DiagramView {
                             let jump = match (action, row.expanded) {
                                 ("left", Some(true)) | ("right", Some(false)) => None,
                                 ("left", _) => data.parent(i),
-                                ("right", Some(true)) if data.parent(i+1) == Some(i) => Some(i+1),
+                                ("right", Some(true)) if data.parent(i + 1) == Some(i) => {
+                                    Some(i + 1)
+                                }
                                 ("enter" | "space", Some(_)) if !e.is_held => None,
                                 _ => return,
                             };
                             drop(data);
                             if let Some(next) = jump {
-                                let _ = v.timeline.update(cx, |l,cx| l.select(next,cx));
+                                let _ = v.timeline.update(cx, |l, cx| l.select(next, cx));
                             } else if let Some(open) = row.expanded {
                                 if action == "left" || action == "right" {
-                                    if (action == "left") == open { v.fold_node(node, open, cx); }
-                                } else { v.fold_node(node,open,cx); }
+                                    if (action == "left") == open {
+                                        v.fold_node(node, open, cx);
+                                    }
+                                } else {
+                                    v.fold_node(node, open, cx);
+                                }
                             }
                             cx.stop_propagation();
                         }))
@@ -988,74 +1055,50 @@ impl Render for DiagramView {
                     div()
                         .flex()
                         .flex_shrink_0()
-                        .gap(gpui::px(style.metrics.space()))
+                        .gap(style.metrics.scaled_px(10.))
+                        .px(style.metrics.scaled_px(10.))
+                        .py(style.metrics.scaled_px(8.))
+                        .items_start()
                         .max_h(gpui::relative(0.30))
                         .child(
                             style
-                                .section(lang.label("Selected", "선택한 줄"))
-                                .id("diagram-selected").px(gpui::px(style.metrics.padding()))
+                                .section_with_hint(
+                                    lang.label("Selected", "선택한 줄"),
+                                    selected.and_then(|i| data.chain[i].line_label.clone()),
+                                )
+                                .id("diagram-selected")
                                 .debug_selector(|| "diagram-selected".into())
                                 .flex_1()
                                 .overflow_y_scroll()
-                                .when(selected.is_none(), |d| d.child(lang.label("Select a row", "줄을 고르세요")))
+                                .when(selected.is_none(), |d| {
+                                    d.child(lang.label("Select a row", "줄을 고르세요"))
+                                })
                                 .when_some(selected, |d, i| {
-                                    d.child(style.code_box(data.chain[i].label.clone()))
-                                        .children(data.chain[i].detail.clone())
+                                    let row = &data.chain[i];
+                                    d.child(style.code_box(row.label.clone()))
                                         .children(
-                                            data.marks[data.ranges[i].clone()]
-                                                .iter()
-                                                .map(|m| hbs_ui::painted_text(m.label.clone())),
-                                        )
-                                }),
-                        )
-                        .child(
-                            div().text_size(gpui::px(style.metrics.secondary_size())).text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
-                                .flex_1()
-                                .id("diagram-legend")
-                                .overflow_y_scroll()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_wrap()
-                                        .gap(gpui::px(style.metrics.padding()))
-                                        .children(
-                                            crate::TIMELINE
-                                                .iter()
-                                                .filter(|(kind, _, _)| *kind != MarkKind::Delay)
-                                                .map(|(kind, en, ko)| {
+                                            row.detail
+                                                .as_ref()
+                                                .filter(|words| {
+                                                    Some(*words) != row.line_label.as_ref()
+                                                })
+                                                .cloned()
+                                                .map(|words| {
                                                     div()
-                                                        .flex()
-                                                        .items_center()
-                                                        .gap(gpui::px(style.metrics.space()))
-                                                        .child(
-                                                            div()
-                                                                .w(gpui::px(
-                                                                    style.metrics.rem_pixels(2.),
-                                                                ))
-                                                                .h(gpui::px(
-                                                                    style.metrics.row_height(),
-                                                                ))
-                                                                .child(drawing::legend_mark(
-                                                                    *kind, style,
-                                                                )),
-                                                        )
-                                                        .child(hbs_ui::painted_text(
-                                                            lang.label(en, ko),
-                                                        ))
+                                                        .px(style.metrics.scaled_px(10.))
+                                                        .child(hbs_ui::painted_text(words))
                                                 }),
                                         )
-                                        .children([
-                                            (Some(true),lang.label("Hatched · command to response", "빗금 · 지령부터 응답까지")),
-                                            (Some(false),lang.label("Dotted · timeout limit", "점선 · 대기 상한")),
-                                            (None,lang.label("Unknown length", "모르는 길이")),
-                                        ].map(|(sample, words)| div().flex().items_center().gap(gpui::px(style.metrics.space()))
-                                            .child(div().w(gpui::px(style.metrics.rem_pixels(2.))).h(gpui::px(style.metrics.row_height())).map(|d| match sample {
-                                                Some(lead) => d.child(drawing::limit_sample(lead, style)),
-                                                None => d.child(hbs_ui::icons::Icon::Info.draw(style.theme,hbs_ui::theme::Token::Icon,style.metrics)),
-                                            }))
-                                            .child(hbs_ui::painted_text(words)))),
-                                ),
-                        ),
+                                        .children(data.marks[data.ranges[i].clone()].iter().map(
+                                            |m| {
+                                                div()
+                                                    .px(style.metrics.scaled_px(10.))
+                                                    .child(hbs_ui::painted_text(m.label.clone()))
+                                            },
+                                        ))
+                                }),
+                        )
+                        .child(drawing::legend(style)),
                 )
             })
     }

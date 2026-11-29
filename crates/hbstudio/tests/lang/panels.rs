@@ -86,7 +86,7 @@ fn the_problems_panel_labels_are_drawn_in_the_window_language(cx: &mut TestAppCo
         [
             "Text · 0",
             "Registry · 0",
-            "DUT profile and bench: Unavailable (No DUT profile selected)",
+            "DUT profile and bench: Unavailable (no DUT profile selected)",
         ],
         [
             "텍스트 · 0",

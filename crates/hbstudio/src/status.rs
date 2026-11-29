@@ -7,7 +7,7 @@
 
 use gpui::SharedString;
 use hbs_ui::{StatusTone, icons::Icon};
-use hbs_view_settings::{SETTINGS_ITEMS, no_folder_text_in};
+use hbs_view_settings::{SETTINGS_ITEMS, no_folder_reason_in};
 use hbs_workspace::{DocumentSnapshot, SettingState, SettingsFile, SettingsSnapshot, Stored};
 
 use crate::text::save_error_text_in;
@@ -201,7 +201,7 @@ pub fn settings_status_in(
                 lang,
                 "Unavailable ({})",
                 "쓸 수 없음({})",
-                no_folder_text_in(lang, error)
+                no_folder_reason_in(lang, error)
             ),
         )),
         SettingsFile::Broken(_) | SettingsFile::Unreadable(_) | SettingsFile::TooLarge { .. } => {

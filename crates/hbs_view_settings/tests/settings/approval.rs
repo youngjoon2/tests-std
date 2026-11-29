@@ -281,7 +281,7 @@ fn the_toggle_is_off_while_the_file_cannot_be_used(cx: &mut TestAppContext) {
     assert_eq!(unavailable(&mut h).as_deref(), Some(OFF_FILE));
     assert_eq!(
         controls_unavailable_in(UiLanguage::English, &h.snapshot().file).as_deref(),
-        Some("Unavailable (Settings file error)")
+        Some("Unavailable (settings file error)")
     );
     focus_part(&mut h, KEY, Part::Control);
     h.key("space");

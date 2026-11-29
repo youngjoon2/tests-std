@@ -263,15 +263,7 @@ async fn keyboard_authoring_from_empty_project_matches_the_handwritten_scenario(
     let runs = h.read(|a, _| a.models().runs().unwrap().clone());
     assert!(runs.read_with(&h.cx, |r, _| r.snapshot().last.is_none()));
     scenario::focus_view(&mut h, doc);
-    key(&mut h, "f4");
-    h.settle();
-    let dialog = h.read(|a, _| a.run_settings().unwrap());
-    key(&mut h, "home");
-    key(&mut h, "enter");
-    assert_eq!(
-        dialog.read_with(&h.cx, |d, _| d.frame().scope),
-        Some(hbs_runs::RunScope::File)
-    );
+    let dialog = crate::run::choices::choose_whole_file(&mut h, "scenario.hbt");
     assert_eq!(
         dialog.read_with(&h.cx, |d, _| d.frame().confirm),
         Some(hbs_view_run::ConfirmState::Run)

@@ -100,15 +100,15 @@ pub(crate) fn clock_text(lang: hbs_ui::UiLanguage, clock: &Known<ClockName>) -> 
 pub(crate) fn reason_text(lang: hbs_ui::UiLanguage, reason: DebugUnavailable) -> &'static str {
     use DebugUnavailable::*;
     match reason {
-        NothingRunning => hbs_schema::language::StatusWord::NoActiveRun.label_with(lang.labels()),
-        PlanEnd => lang.label("End of plan", "계획 끝"),
-        Stale => hbs_schema::language::StatusWord::Stale.label_with(lang.labels()),
-        RoundsUnknown => lang.label("Iteration count unknown", "반복 횟수 알 수 없음"),
-        AlreadyEnded => hbs_schema::language::StatusWord::Finished.label_with(lang.labels()),
-        NotHalted => hbs_schema::language::StatusWord::Running.label_with(lang.labels()),
-        AlreadyHalted => lang.label("Run already paused", "이미 멈춘 실행"),
-        StopRequested => hbs_schema::language::StatusWord::StopRequested.label_with(lang.labels()),
-        StateUnknown => lang.label("Debug state unknown", "디버그 상태 알 수 없음"),
+        NothingRunning => lang.label("no active run", "진행 중인 실행 없음"),
+        PlanEnd => lang.label("end of plan", "계획 끝"),
+        Stale => lang.label("stale", "낡음"),
+        RoundsUnknown => lang.label("iteration count unknown", "반복 횟수 알 수 없음"),
+        AlreadyEnded => lang.label("finished", "끝남"),
+        NotHalted => lang.label("running", "실행 중"),
+        AlreadyHalted => lang.label("run already paused", "이미 멈춘 실행"),
+        StopRequested => lang.label("stop requested", "정지 요청됨"),
+        StateUnknown => lang.label("debug state unknown", "디버그 상태 알 수 없음"),
         // The second stop was accepted: the Stop is off with the reason the run panel gives a
         // run that is not a debug run (S3-C decisions 93.3).
         StopAlreadyRequested => crate::panel::STOP_ALREADY_REQUESTED.text(lang),
@@ -184,7 +184,7 @@ pub(super) fn frame(lang: hbs_ui::UiLanguage, run: &RunView) -> Option<DebugFram
         ActionState::Enabled
     } else {
         ActionState::Unavailable(
-            lang.label("No timed bench pause", "기한 있는 벤치 일시 정지 없음")
+            lang.label("no timed bench pause", "기한 있는 벤치 일시 정지 없음")
                 .into(),
         )
     };

@@ -356,7 +356,8 @@ fn a_long_answer_is_read_to_its_last_line_and_the_history_follows_the_newest_row
     let history = cx.update(|_, cx| panel.read(cx).history_focus.clone());
     cx.update(|w, cx| w.focus(&history, cx));
     key(&mut cx, "home");
-    assert!(drawn(&mut cx, "Claude"));
+    // The host note keeps its own caption while Claude is the selected provider.
+    assert!(drawn(&mut cx, "에이전트"));
     assert!(drawn(&mut cx, "answer line 01"));
     assert!(!drawn(&mut cx, &format!("{}TAIL", "x".repeat(72))));
     for _ in 0..3 {

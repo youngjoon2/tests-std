@@ -101,7 +101,6 @@ fn history_lines(
     cards: &[hbs_assist::PermissionCard],
     operate: &OperateSnapshot,
     language: hbs_ui::UiLanguage,
-    agent: Option<Agent>,
 ) -> Vec<HistoryLine> {
     let places: Vec<Option<usize>> = cards
         .iter()
@@ -131,17 +130,9 @@ fn history_lines(
     };
     for (index, row) in rows.iter().enumerate() {
         lines.push(HistoryLine::Text {
-            text: match row.caption.english {
-                "User" => language.label("You", "나"),
-                "Agent" => match agent {
-                    Some(Agent::Claude) => "Claude",
-                    Some(Agent::Codex) => "Codex",
-                    Some(Agent::Copilot) => "Copilot",
-                    None => language.label("Unknown", "알 수 없음"),
-                },
-                _ => language.label(row.caption.english, row.caption.korean),
-            }
-            .into(),
+            text: language
+                .label(row.caption.english, row.caption.korean)
+                .into(),
             caption: true,
             row: index,
         });
@@ -213,7 +204,6 @@ pub struct ConversationPanel {
     history_cards: Option<Arc<Vec<hbs_assist::PermissionCard>>>,
     history_operations: Option<Arc<OperateSnapshot>>,
     history_language: hbs_ui::UiLanguage,
-    history_agent: Option<Agent>,
     /// The AI operations drawn: the model's snapshot as `show_operations` last took it.
     operations: Arc<OperateSnapshot>,
     /// The lines under the panel's head for `operations`, made when it or the language changes.
@@ -379,7 +369,6 @@ impl ConversationPanel {
             history_basis: None,
             history_cards: None,
             history_operations: None,
-            history_agent: None,
             history_language: appearance.read(cx).snapshot().language,
             operations: Arc::new(OperateSnapshot::closed()),
             operation_head: Arc::from([]),
@@ -522,10 +511,6 @@ impl ConversationPanel {
         let conversation = self.model.read(cx).conversation();
         let rows = conversation.rows.clone();
         let cards = conversation.permissions.clone();
-        let agent = match conversation.phase {
-            Phase::Ready(a) | Phase::Prompt(a) | Phase::Cancelling(a) => Some(a),
-            _ => None,
-        };
         let operations = self.operations.clone();
         let language = self.appearance.read(cx).snapshot().language;
         if self
@@ -540,14 +525,13 @@ impl ConversationPanel {
                 .history_operations
                 .as_ref()
                 .is_some_and(|basis| Arc::ptr_eq(basis, &operations))
-            && self.history_agent == agent
             && self.history_language == language
         {
             return;
         }
         let follow = self.history_scroll.is_scrolled_to_end() != Some(false);
         let history: Arc<[HistoryLine]> =
-            history_lines(&rows, &cards, &operations, language, agent).into();
+            history_lines(&rows, &cards, &operations, language).into();
         // The chosen row stays chosen while it is the same row; one the rebuild moved or
         // removed is no longer chosen (no other row is chosen in its place).
         self.history_chosen = self
@@ -563,7 +547,6 @@ impl ConversationPanel {
         self.history_cards = Some(cards);
         self.history_operations = Some(operations);
         self.history_language = language;
-        self.history_agent = agent;
         if follow {
             self.history_scroll.scroll_to_end();
         }

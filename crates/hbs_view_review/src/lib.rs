@@ -138,7 +138,7 @@ fn accept_refusal(
     if row.is_some_and(|r| r.stale) {
         lang.label("the document changed", "원문이 바뀜")
     } else if file.is_some_and(|f| f.stale) {
-        lang.label("Stale analysis", "분석이 낡음")
+        lang.label("stale analysis", "분석이 낡음")
     } else if row.is_some() || file.is_some() {
         lang.label("this fragment cannot be accepted", "수락할 수 없는 조각")
     } else {

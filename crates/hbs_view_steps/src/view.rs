@@ -481,7 +481,7 @@ impl StepsView {
         {
             return self.refuse(
                 lang.label(
-                    "Analysis belongs to a different document",
+                    "analysis belongs to a different document",
                     "이 문서의 분석이 아님",
                 ),
                 cx,
@@ -752,10 +752,10 @@ impl StepsView {
     ) -> Result<(), StepsError> {
         let lang = self.appearance.read(cx).snapshot().language;
         let Some(snapshot) = self.services.documents.read(cx).snapshot(self.document) else {
-            return self.refuse(lang.label("Document closed", "문서가 닫힘"), cx);
+            return self.refuse(lang.label("document closed", "문서가 닫힘"), cx);
         };
         if snapshot.text.line(line).is_none() {
-            return self.refuse(lang.label("No line to select", "선택할 줄이 없음"), cx);
+            return self.refuse(lang.label("no line to select", "선택할 줄이 없음"), cx);
         }
         self.frame.highlighted = Some(line);
         self.services.navigator.update(cx, |navigator, cx| {
@@ -793,7 +793,7 @@ impl StepsView {
             })
             .unwrap_or(false);
         if !valid {
-            return self.refuse(lang.label("No step to fold", "접을 단계가 없음"), cx);
+            return self.refuse(lang.label("no step to fold", "접을 단계가 없음"), cx);
         }
         self.fold_changes
             .push_back(FoldChange::Set(vec![FoldKey::Line(line)], folded));
@@ -820,7 +820,7 @@ impl StepsView {
         if !current {
             return self.refuse(
                 lang.label(
-                    "Current text analysis required",
+                    "current text analysis required",
                     "현재 텍스트 분석이 필요함",
                 ),
                 cx,
@@ -829,7 +829,7 @@ impl StepsView {
         let Some(analysis) = self.analysis.clone() else {
             return self.refuse(
                 lang.label(
-                    "Current text analysis required",
+                    "current text analysis required",
                     "현재 텍스트 분석이 필요함",
                 ),
                 cx,
@@ -838,7 +838,7 @@ impl StepsView {
         let Some(script) = analysis.script.clone() else {
             return self.refuse(
                 lang.label(
-                    "Current text analysis required",
+                    "current text analysis required",
                     "현재 텍스트 분석이 필요함",
                 ),
                 cx,
@@ -853,7 +853,7 @@ impl StepsView {
         else {
             return self.refuse(
                 lang.label(
-                    "Current text analysis required",
+                    "current text analysis required",
                     "현재 텍스트 분석이 필요함",
                 ),
                 cx,
@@ -1177,7 +1177,7 @@ impl StepsView {
                 self.now = None;
                 self.clear(cx);
                 self.frame.state = DerivedState::Unavailable(Arc::from(
-                    lang.label("Document closed", "문서가 닫힘"),
+                    lang.label("document closed", "문서가 닫힘"),
                 ));
                 self.frame.message = Some(
                     self.frame
@@ -1799,7 +1799,7 @@ fn lane_row(
 
 /// Why the move buttons have nothing to move (FR-UXA-19).
 fn no_card_reason(lang: hbs_ui::UiLanguage) -> &'static str {
-    lang.label("No card chosen", "고른 카드 없음")
+    lang.label("no card chosen", "고른 카드 없음")
 }
 
 /// The lines of a report by their numbers (`lines 4, 7` / `4줄, 7줄`); their count alone when

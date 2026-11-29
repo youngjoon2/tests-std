@@ -50,6 +50,10 @@ pub enum TreeDetailStyle {
     Note,
     Count,
     Accent,
+    /// A muted column before the main label. Its width is in DIP at the default UI size 14.
+    Leading {
+        width_at_14: u16,
+    },
     /// A trailing, single-line status chip using the provided icon and semantic colors.
     Status {
         icon: Icon,
@@ -836,7 +840,17 @@ impl Tree {
             } else {
                 None
             };
-            let trailing = section || row_style.detail != TreeDetailStyle::Note;
+            let leading = match row_style.detail {
+                TreeDetailStyle::Leading { width_at_14 } => Some(width_at_14),
+                _ => None,
+            };
+            let trailing = section
+                || matches!(
+                    row_style.detail,
+                    TreeDetailStyle::Count
+                        | TreeDetailStyle::Accent
+                        | TreeDetailStyle::Status { .. }
+                );
             let is_selected = selected == Some(index);
             let is_marked = marks
                 .as_ref()
@@ -925,6 +939,27 @@ impl Tree {
                         metrics,
                     )));
                 }
+                if let (Some(width), Some(detail)) = (leading, &row.detail) {
+                    let mut label = TruncatedLabel::new(
+                        ("tree-detail", index),
+                        detail.clone(),
+                        self.appearance.clone(),
+                    )
+                    .secondary()
+                    .color(Token::TextMuted);
+                    if let Some(full) = &full_label {
+                        label = label.with_tooltip(full.clone());
+                    }
+                    element = element.child(
+                        div()
+                            .debug_selector(move || format!("tree-detail-{index}"))
+                            .flex_none()
+                            .flex()
+                            .overflow_hidden()
+                            .w(metrics.scaled_px(f32::from(width)))
+                            .child(label),
+                    );
+                }
                 // The label as the source gave it, also when it is the fault. With a detail
                 // the label is laid out first, up to its share of the row (FR-UXA-22).
                 let label = TruncatedLabel::new(
@@ -947,14 +982,16 @@ impl Tree {
                     .min_w_0()
                     .flex()
                     .overflow_hidden();
-                element = element.child(if section || (row.detail.is_some() && !trailing) {
-                    place
-                        .flex_shrink_0()
-                        .max_w(relative(LABEL_SHARE))
-                        .child(label)
-                } else {
-                    place.flex_1().child(label)
-                });
+                element = element.child(
+                    if section || (row.detail.is_some() && !trailing && leading.is_none()) {
+                        place
+                            .flex_shrink_0()
+                            .max_w(relative(LABEL_SHARE))
+                            .child(label)
+                    } else {
+                        place.flex_1().child(label)
+                    },
+                );
                 if section {
                     if let Some(icon) = row.icon {
                         let appearance = self.appearance.clone();
@@ -1026,7 +1063,9 @@ impl Tree {
                         .child(SharedString::from(fault.message_in(style.language))),
                 );
             }
-            if let Some(detail) = row.as_ref().and_then(|row| row.detail.clone()) {
+            if leading.is_none()
+                && let Some(detail) = row.as_ref().and_then(|row| row.detail.clone())
+            {
                 // The rest of the row, cut at its end with the whole text in a tooltip.
                 let mut detail_part = div()
                     .debug_selector(move || format!("tree-detail-{index}"))
@@ -1223,7 +1262,7 @@ mod presentation_tests {
         theme::{Theme, ThemeMode},
     };
 
-    struct Sections;
+    struct Sections(TreeDetailStyle);
     impl TreeSource for Sections {
         fn len(&self) -> usize {
             3
@@ -1263,7 +1302,7 @@ mod presentation_tests {
                 section: index == 0,
                 detail: match index {
                     0 => TreeDetailStyle::Count,
-                    1 => TreeDetailStyle::Accent,
+                    1 => self.0,
                     _ => TreeDetailStyle::Status {
                         icon: Icon::Error,
                         tone: crate::StatusTone::Error,
@@ -1274,13 +1313,59 @@ mod presentation_tests {
     }
 
     #[gpui::test]
+    fn leading_detail_keeps_its_scaled_column_and_muted_text_before_the_body(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (tree, cx) = cx.add_window_view(|window, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+            let mut tree = Tree::new("Empty", appearance, 0, cx);
+            tree.set_source(
+                Rc::new(Sections(TreeDetailStyle::Leading { width_at_14: 52 })),
+                cx,
+            );
+            tree
+        });
+        cx.simulate_resize(gpui::size(px(400.), px(180.)));
+        let appearance = tree.read_with(cx, |v, _| v.appearance.clone());
+        for (font, mode, theme) in [
+            (12, ThemeMode::Light, Theme::Light),
+            (18, ThemeMode::Dark, Theme::Dark),
+        ] {
+            appearance.update(cx, |a, cx| {
+                use crate::metrics::FontSize;
+                a.set_fonts(FontSize::new(font).unwrap(), FontSize::CONTENT_DEFAULT, cx);
+                a.set_mode(mode, cx);
+            });
+            cx.run_until_parked();
+            let _ = take_painted_labels();
+            cx.update(|w, cx| w.draw(cx).clear(cx));
+            let labels = take_painted_labels();
+            let location = labels.iter().find(|r| r.painted == "active").unwrap();
+            let body = labels.iter().find(|r| r.painted == "example.hbt").unwrap();
+            let column = cx.debug_bounds("tree-detail-1").unwrap();
+            let rem = font as f32;
+            assert!((column.size.width - px(52. * rem / 14.)).abs() <= px(1.));
+            assert!((column.left() - location.bounds.left()).abs() <= px(1.));
+            assert!(column.right() < body.bounds.left());
+            assert_eq!(
+                (location.font_size, location.color),
+                (px(rem * 0.78), theme.color(Token::TextMuted))
+            );
+            assert_eq!(
+                (body.font_size, body.color),
+                (px(rem * 0.875), theme.color(Token::Text))
+            );
+        }
+    }
+
+    #[gpui::test]
     fn section_and_ordinary_row_heights_preserve_flattened_indent_and_parent_keys(
         cx: &mut gpui::TestAppContext,
     ) {
         let (tree, cx) = cx.add_window_view(|window, cx| {
             let look = cx.new(|cx| UiAppearance::defaults(window, cx));
             let mut tree = Tree::new("Empty", look, 0, cx);
-            tree.set_source(Rc::new(Sections), cx);
+            tree.set_source(Rc::new(Sections(TreeDetailStyle::Accent)), cx);
             window.focus(&tree.focus, cx);
             tree
         });
@@ -1451,7 +1536,7 @@ mod presentation_tests {
         let (tree, cx) = cx.add_window_view(|window, cx| {
             let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
             let mut tree = Tree::new("Empty", appearance, 0, cx);
-            tree.set_source(Rc::new(Sections), cx);
+            tree.set_source(Rc::new(Sections(TreeDetailStyle::Accent)), cx);
             tree
         });
         cx.simulate_resize(gpui::size(px(360.), px(140.)));

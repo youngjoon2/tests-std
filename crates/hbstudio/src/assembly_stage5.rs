@@ -117,7 +117,7 @@ impl crate::notices::NoticeError for StageFailure {
                         .to_owned(),
                     ReplayRefusal::Searching => lang.label("searching", "찾는 중").to_owned(),
                     ReplayRefusal::Inputs(reason) => hbs_view_run::run_inputs_reason(lang, reason),
-                    ReplayRefusal::Breakpoint(error) => error.message_in(model),
+                    ReplayRefusal::Breakpoint(error) => error.unavailable_reason_in(model),
                     ReplayRefusal::Panel(error) => return error.notice_text(lang),
                 };
                 crate::text::command_failed_text(
@@ -786,12 +786,12 @@ mod failure_words {
             ),
             (
                 StageFailure::Replay(ReplayRefusal::Inputs(RunInputsReason::NoDutProfile)),
-                "Plan replay: Unavailable (No DUT profile selected)",
+                "Plan replay: Unavailable (no DUT profile selected)",
                 "계획 재생: 쓸 수 없음(DUT 프로필을 고르지 않음)",
             ),
             (
                 StageFailure::Replay(ReplayRefusal::Breakpoint(BreakpointError::NoPlan)),
-                "Plan replay: Unavailable (No runnable plan)",
+                "Plan replay: Unavailable (no runnable plan)",
                 "계획 재생: 쓸 수 없음(실행 가능한 계획 없음)",
             ),
         ];

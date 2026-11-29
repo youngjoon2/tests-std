@@ -30,7 +30,7 @@ impl CommandView {
     ) -> Result<(), CommandError> {
         let lang = self.language;
         let Some(field) = self.frame.fields.get(index) else {
-            return self.refuse(lang.label("Argument field missing", "인자 칸이 없음"), cx);
+            return self.refuse(lang.label("argument field missing", "인자 칸이 없음"), cx);
         };
         if field.text.as_ref() == text
             && field.preview.is_some()
@@ -41,7 +41,7 @@ impl CommandView {
         }
         if let Some(input) = self.input(index) {
             if input.read(cx).composition().is_some() {
-                return self.refuse(lang.label("Composing input", "입력 조합 중"), cx);
+                return self.refuse(lang.label("composing input", "입력 조합 중"), cx);
             }
             if input.read(cx).value() != text
                 && let Err(error) = input.update(cx, |input, cx| input.set_value(text, window, cx))
@@ -148,12 +148,12 @@ impl CommandView {
             .input(index)
             .is_some_and(|input| input.read(cx).composition().is_some())
         {
-            return self.refuse(lang.label("Composing input", "입력 조합 중"), cx);
+            return self.refuse(lang.label("composing input", "입력 조합 중"), cx);
         }
         let Some(answer) = self.answer.clone() else {
             return self.refuse(
                 lang.label(
-                    "Current text analysis required",
+                    "current text analysis required",
                     "현재 텍스트 분석이 필요함",
                 ),
                 cx,
@@ -177,24 +177,24 @@ impl CommandView {
         if !current {
             return self.refuse(
                 lang.label(
-                    "Current text analysis required",
+                    "current text analysis required",
                     "현재 텍스트 분석이 필요함",
                 ),
                 cx,
             );
         }
         if self.busy || !self.pending.is_empty() {
-            return self.refuse(lang.label("Preparing preview", "미리보기 준비 중"), cx);
+            return self.refuse(lang.label("preparing preview", "미리보기 준비 중"), cx);
         }
         let Some(field) = self.frame.fields.get(index) else {
-            return self.refuse(lang.label("Argument field missing", "인자 칸이 없음"), cx);
+            return self.refuse(lang.label("argument field missing", "인자 칸이 없음"), cx);
         };
         if let FieldState::Refused(reason) = &field.state {
             let reason = reason.clone();
             return self.refuse(&reason, cx);
         }
         let Some(patches) = self.patches.get(&index).cloned() else {
-            return self.refuse(lang.label("No preview", "미리보기 없음"), cx);
+            return self.refuse(lang.label("no preview", "미리보기 없음"), cx);
         };
         match self.services.documents().update(cx, |documents, cx| {
             documents.edit(

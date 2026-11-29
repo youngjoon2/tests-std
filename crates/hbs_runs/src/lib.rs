@@ -576,11 +576,11 @@ impl RunError {
                 .label("Review accepted changes", "수락한 변경 줄 확인 필요")
                 .into(),
             Self::Busy => lang
-                .label("A test is running", "실행 중인 테스트가 있음")
+                .label("a test is running", "실행 중인 테스트가 있음")
                 .into(),
-            Self::NoActiveRun => lang.label("No active run", "진행 중인 실행 없음").into(),
+            Self::NoActiveRun => lang.label("no active run", "진행 중인 실행 없음").into(),
             Self::StopAlreadyRequested => lang
-                .label("Stop already requested", "정지가 이미 요청됨")
+                .label("stop already requested", "정지가 이미 요청됨")
                 .into(),
             Self::InvalidInput(reason) => reason.text(lang).into(),
         }

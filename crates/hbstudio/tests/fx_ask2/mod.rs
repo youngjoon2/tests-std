@@ -98,11 +98,7 @@ fn choose_dut(h: &mut AppHarness) {
 
 /// F4, the whole file and the confirmation: a simulation run of the file.
 fn start_run(h: &mut AppHarness) {
-    editor::press(h, "f4");
-    h.main_window().draw();
-    h.settle();
-    editor::press(h, "home");
-    editor::press(h, "enter");
+    crate::run::choices::choose_whole_file(h, "tests/answered.hbt");
     crate::run::choices::confirm_from_choices(h);
 }
 

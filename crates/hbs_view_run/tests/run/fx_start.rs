@@ -133,7 +133,7 @@ fn a_test_file_is_chosen_in_the_settings_whatever_the_tab(cx: &mut TestAppContex
     assert!(
         error
             .text(hbs_ui::UiLanguage::English)
-            .contains("Not a test file of the project")
+            .contains("not a test file of the project")
     );
     assert!(
         error

@@ -198,6 +198,106 @@ fn shown(
         .collect()
 }
 
+/// The same paused observation in the default dock and in the narrower zoomed dock.
+/// The status and the two parts of a timestamp retain whole words, while an inspection
+/// that no longer fits can scroll to the named clock without shrinking its other cells.
+#[gpui::test]
+fn the_default_and_zoomed_halt_keep_status_words_and_readings_legible(cx: &mut TestAppContext) {
+    use gpui::{ScrollDelta, ScrollEvent, TouchPhase, point, px, size};
+    use hbs_ui::metrics::{FONT_FAMILY, FontSize, UiMetrics};
+    for (base, width) in [(14, 840.), (18, 678.)] {
+        let font = FontSize::new(base).unwrap();
+        let metrics = UiMetrics::new(font, font);
+        let (mut v, _, s) = crate::support::open(cx, |_, s, a, w, c| {
+            a.update(c, |a, c| {
+                a.set_language(English, c);
+                a.set_fonts(font, font, c);
+            });
+            create_run_panel(s, a, 0, w, c)
+        });
+        v.simulate_resize(size(px(width), px(500.)));
+        v.update(|_, cx| {
+            s.station().update(cx, |st, cx| {
+                hbs_station::fixtures::publish(st, station(Source::Simulated), cx)
+            });
+            s.runs().update(cx, |r, cx| {
+                fixtures::publish(
+                    r,
+                    halted(
+                        false,
+                        DebugState::AtBreakpoint,
+                        Some(inspection(Source::Simulated)),
+                    ),
+                    cx,
+                )
+            });
+        });
+        draw(&mut v);
+        let bounds = |v: &mut VisualTestContext, text: &str| {
+            v.debug_bounds(Box::leak(hbs_ui::text_selector(text).into_boxed_str()))
+                .unwrap_or_else(|| panic!("font {base}: {text}"))
+        };
+        let summary = v.debug_bounds("run-summary-column").unwrap();
+        for words in [
+            "Simulation run",
+            "Paused · Breakpoint",
+            "130 ns",
+            "· Virtual clock",
+        ] {
+            let actual = bounds(&mut v, words);
+            let measured = v.update(|w, _| {
+                w.text_system()
+                    .shape_line(
+                        words.into(),
+                        px(metrics.body_size()),
+                        &[gpui::TextRun {
+                            len: words.len(),
+                            font: gpui::font(FONT_FAMILY),
+                            ..Default::default()
+                        }],
+                        None,
+                    )
+                    .width
+            });
+            assert!(
+                actual.size.width + px(1.) >= measured
+                    && actual.right() <= summary.right()
+                    && actual.size.height <= px(metrics.rem_pixels(1.7)),
+                "font {base}: {words} split or clipped, {actual:?} vs {measured:?}"
+            );
+        }
+        let profile = bounds(&mut v, " · example");
+        assert!(profile.right() <= summary.right() && profile.size.width >= metrics.scaled_px(40.));
+        let reading = bounds(&mut v, "uart.line.text");
+        let value = bounds(&mut v, "READY");
+        assert!(
+            value.left() - reading.right() >= metrics.scaled_px(8.) - px(1.),
+            "font {base}: {reading:?} {value:?}"
+        );
+        let viewport = v.debug_bounds("inspect-readings").unwrap();
+        let clock = "Virtual · 100 ns..100 ns";
+        if base == 18 {
+            assert!(
+                v.debug_bounds(Box::leak(hbs_ui::text_selector(clock).into_boxed_str()))
+                    .is_none_or(|b| b.right() > viewport.right())
+            );
+            v.simulate_event(ScrollEvent {
+                position: viewport.center(),
+                delta: ScrollDelta::Pixels(point(px(-1500.), px(0.))),
+                modifiers: Default::default(),
+                touch_phase: TouchPhase::Moved,
+                source: Default::default(),
+            });
+            draw(&mut v);
+        }
+        let time = bounds(&mut v, clock);
+        assert!(
+            time.left() >= viewport.left() && time.right() <= viewport.right() + px(1.),
+            "font {base}: {time:?} vs {viewport:?}"
+        );
+    }
+}
+
 /// Acceptance 1 and 3, the panel's share: at a simulation run's breakpoint the panel lists what
 /// is held with its owner and line, each target's state or why it is not known, each armed
 /// observer with the start of its interval or that its window is not open, the count the engine

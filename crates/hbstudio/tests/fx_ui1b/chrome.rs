@@ -325,6 +325,11 @@ fn the_dut_form_shares_its_path_row_with_the_subview_choices(cx: &mut TestAppCon
     for selector in ["document-crumb-0:duts", "document-crumb-1:ecu_a.dut.toml"] {
         assert!(path.contains(&main.cx.debug_bounds(selector).unwrap().center()));
     }
+    let open_file = main.cx.debug_bounds("dut-file-label").unwrap();
+    assert!(
+        toolbar.contains(&open_file.center()),
+        "DUT actions share the path row"
+    );
     assert!(main.cx.debug_bounds("shell-editor-run").is_none());
 }
 

@@ -80,7 +80,7 @@ fn clicking_the_visible_history_row_while_its_replacement_is_being_built_opens_i
                 [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
                     .map(|lang| refused.text_in(lang)),
                 [
-                    "Unavailable (Reading run history)",
+                    "Unavailable (reading run history)",
                     "쓸 수 없음(실행 이력을 읽는 중)"
                 ]
             );

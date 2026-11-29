@@ -483,7 +483,7 @@ fn a_stale_new_file_says_its_analysis_is_stale() {
     );
     assert_eq!(
         accept_refusal(English, &review(true), Some(0)),
-        "Stale analysis"
+        "stale analysis"
     );
     assert_eq!(
         accept_refusal(Korean, &review(false), Some(0)),

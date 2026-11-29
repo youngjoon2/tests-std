@@ -114,7 +114,7 @@ fn a_profile_chain_or_procedure_file_over_its_limit_is_said_in_the_windows_langu
         said(&chain),
         [
             format!(
-                "Could not read the DUT profile · {big} · Unavailable (input limit): size 2097153 bytes, limit 2097152 bytes"
+                "could not read the DUT profile · {big} · Unavailable (input limit): size 2097153 bytes, limit 2097152 bytes"
             ),
             format!(
                 "DUT 프로필을 읽지 못함 · {big} · 쓸 수 없음(입력 한도): 크기 2097153바이트, 한도 2097152바이트"
@@ -142,7 +142,7 @@ fn a_profile_chain_or_procedure_file_over_its_limit_is_said_in_the_windows_langu
         said(&procedure),
         [
             format!(
-                "Could not read the DUT procedure file · {long} · Unavailable (input limit): line 2 is 65537 bytes, limit 65536 bytes"
+                "could not read the DUT procedure file · {long} · Unavailable (input limit): line 2 is 65537 bytes, limit 65536 bytes"
             ),
             format!(
                 "DUT 절차 파일을 읽지 못함 · {long} · 쓸 수 없음(입력 한도): 2행 길이 65537바이트, 한도 65536바이트"
@@ -165,7 +165,7 @@ fn a_profile_chain_or_procedure_file_over_its_limit_is_said_in_the_windows_langu
     assert_eq!(
         said(&unread),
         [
-            format!("Could not read the DUT profile · {shown} · OS message: {detail}"),
+            format!("could not read the DUT profile · {shown} · OS message: {detail}"),
             format!("DUT 프로필을 읽지 못함 · {shown} · 운영체제 원문: {detail}"),
         ]
     );

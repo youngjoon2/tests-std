@@ -138,14 +138,9 @@ impl BenchAction {
             return None;
         }
         if self == Self::MakeSafe {
-            return s.make_safe_unavailable().map(|mut reason| {
-                if let Some(initial) = reason.english.get_mut(..1) {
-                    initial.make_ascii_lowercase();
-                }
-                ActionReason {
-                    english: reason.english.into(),
-                    korean: reason.korean.into(),
-                }
+            return s.make_safe_unavailable().map(|reason| ActionReason {
+                english: reason.english.into(),
+                korean: reason.korean.into(),
             });
         }
         let needs_none = matches!(

@@ -524,7 +524,7 @@ fn the_save_menu_refusal_uses_one_language_and_changes_with_the_open_window(
         (
             "Save".to_owned(),
             false,
-            Some("Unavailable (No open document tab)".to_owned())
+            Some("Unavailable (no open document tab)".to_owned())
         )
     );
     let settings = h.read(|a, _| a.models().settings().clone());

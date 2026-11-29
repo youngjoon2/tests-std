@@ -169,7 +169,7 @@ impl SettingsView {
 | `CopilotPath` | 에이전트 | `Path` | Copilot의 실행 파일 경로 | 비었으면 Copilot을 쓸 수 없다. PATH를 탐색하지 않는다. |
 | `AgentOperationsWithoutApproval` | 에이전트 | `Toggle` | AI 조작을 승인 없이 진행 | 켜면 바꿈·실행·벤치 등급의 AI 조작이 대화의 카드에서 허용을 기다리지 않는다. 무장 확인, AI 벤치 실행마다의 확인(무장 대화상자나 벤치 실행 확인), 변경 검토의 수락과 실행 전 확인, 새 프로젝트 마법사의 사람 몫, 사람만의 동작은 그대로다. |
 
-- 차례는 `ux.md` 11의 범주 문장의 차례다(모양: 화면 언어, 테마 모드, 단추 입체감, UI 글꼴 크기, 내용 글꼴 크기. 에이전트: Claude, Codex의 `node.exe`·진입 파일·CLI, Copilot, 그 뒤에 설정 11). `SettingKey::index`(`quality-rules.md`의 번호 차례)와 다르다.
+- 차례는 `ux.md` 11의 범주 문장의 차례다(모양: 언어, 테마, 단추 입체감, UI 글꼴 크기, 내용 글꼴 크기. 에이전트: Claude, Codex의 `node.exe`·진입 파일·CLI, Copilot, 그 뒤에 설정 11). `SettingKey::index`(`quality-rules.md`의 번호 차례)와 다르다.
 - 설정 11의 설명은 [출발점]이 아니라 `ux.md` 11의 글 그대로다(두 언어, 꾸러미 AIC-S).
 - 이름은 ST 표의 "설정" 칸에서 코드 표시를 뺀 것이다. 설명은 그 표의 "비었을 때" 칸(과 7의 "적용" 칸의 뒷문장)을 사용자의 낱말로 옮긴 것이다: 표가 다른 줄 번호("3·4·9", "2와 같다")로 적은 것을 풀어 썼다. 시험이 표의 칸과 견준다(49.12).
 
@@ -190,6 +190,7 @@ impl SettingsView {
 | `unreadable_text_in(lang, f)` | `설정 파일을 읽지 못함: {시스템의 글}` |
 | `too_large_text_in(lang, size, limit)` | `설정 파일이 너무 큼: {size}바이트, 한도 {limit}바이트` |
 | `no_folder_text_in(lang, e)` | `설정 폴더를 알 수 없음`(`ux.md` 11)`: 시스템 오류 {code}`, `NoCall` → `설정 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음`(결정 22절, S2-G6), 이 판이 모르는 갈래 → `설정 폴더를 알 수 없음: 이 버전이 모르는 값 {철자}`. `Unavailable`의 물은 폴더와 시스템의 글은 배너의 둘째 줄이다(49.6) |
+| `no_folder_reason_in(lang, e)` | 상태 막대의 `Unavailable (settings folder unavailable: system error {code})`에 들어가는 이유. 설정 배너의 독립 문구는 `no_folder_text_in`에서 읽는다. |
 | `invalid_banner_text_in(lang, keys)` | `잘못된 설정: {이름}, {이름}` (조립의 상태 항목 `잘못된 설정: {키}`를 따름) |
 | `unknown_row_text(key, raw)` | `{key} = {raw}` |
 

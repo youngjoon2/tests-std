@@ -1564,13 +1564,13 @@ impl BenchSetupWizard {
         let saving = self.writer.is_some();
         match act {
             Act::Back if self.step == SetupStep::Type => {
-                Some(lang.label("No step before", "앞 단계 없음"))
+                Some(lang.label("no step before", "앞 단계 없음"))
             }
             Act::Next if self.step == SetupStep::Role => {
-                Some(lang.label("No step after", "다음 단계 없음"))
+                Some(lang.label("no step after", "다음 단계 없음"))
             }
             Act::Discover | Act::Apply | Act::Next | Act::Back if saving => {
-                Some(lang.label("The two documents are being written", "두 문서를 쓰는 중"))
+                Some(lang.label("the two documents are being written", "두 문서를 쓰는 중"))
             }
             Act::Save
                 if self
@@ -1578,7 +1578,7 @@ impl BenchSetupWizard {
                     .as_ref()
                     .is_some_and(|w| !w.read(cx).can_retry()) =>
             {
-                Some(lang.label("The two documents are being written", "두 문서를 쓰는 중"))
+                Some(lang.label("the two documents are being written", "두 문서를 쓰는 중"))
             }
             _ => None,
         }

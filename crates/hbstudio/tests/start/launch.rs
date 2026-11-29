@@ -156,7 +156,7 @@ fn unknown_app_folders_open_the_window_with_one_notice_and_the_settings_item_una
     assert_eq!(settings.kind, StatusKind::SettingsUnavailable);
     assert_eq!(
         settings.text,
-        "Unavailable (Settings folder unavailable: system error 5)"
+        "Unavailable (settings folder unavailable: system error 5)"
     );
     assert_eq!(status.message.unwrap().kind, StatusKind::NoticeError);
     assert_eq!(

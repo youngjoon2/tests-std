@@ -110,12 +110,14 @@ impl Layout {
         layout.place_on_axis();
         layout.add_unresolved(analysis, text);
         for node in &mut layout.nodes {
-            if node.chain.detail.is_none()
-                && node.chain.source.file == layout.file
+            if node.chain.source.file == layout.file
                 && let Some(line) = text.line(node.chain.source.line)
             {
-                node.chain.detail =
+                node.chain.line_label =
                     Some(hbs_ui::ui_format!(lang, "Line {}", "{}줄", line.number).into());
+                if node.chain.detail.is_none() {
+                    node.chain.detail.clone_from(&node.chain.line_label);
+                }
             }
         }
         layout
@@ -153,10 +155,9 @@ impl Layout {
                 marks: Vec::new(),
                 chain: ChainRecord {
                     source,
+                    line_label: None,
                     step: None,
-                    detail: text
-                        .line(line)
-                        .map(|l| hbs_ui::ui_format!(self.lang, "Line {}", "{}줄", l.number).into()),
+                    detail: None,
                     icon: Some(hbs_ui::icons::Icon::Group),
                     label: kind.into(),
                     depth: parent.map_or(0, |p| self.nodes[p].chain.depth + 1),
@@ -271,6 +272,7 @@ impl Layout {
             before[at].push(Node {
                 chain: ChainRecord {
                     source,
+                    line_label: None,
                     step: None,
                     label: self.raw(&source, text).into(),
                     detail: Some(
@@ -333,6 +335,7 @@ impl Layout {
         self.nodes.push(Node {
             chain: ChainRecord {
                 source,
+                line_label: None,
                 step: Some(step.clone()),
                 detail: None,
                 icon: None,

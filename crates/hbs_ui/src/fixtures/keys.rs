@@ -334,9 +334,9 @@ pub fn expected_editor_strings() -> EditorStrings {
         close_tooltip: ["Close", "닫기"],
         replace_button: ["Replace", "바꾸기"],
         replace_all_button: ["Replace all", "모두 바꾸기"],
-        unavailable_no_query: ["Unavailable (No search text)", "쓸 수 없음(검색어 없음)"],
-        unavailable_searching: ["Unavailable (Searching)", "쓸 수 없음(찾는 중)"],
-        unavailable_no_match: ["Unavailable (No matches)", "쓸 수 없음(일치 없음)"],
+        unavailable_no_query: ["Unavailable (no search text)", "쓸 수 없음(검색어 없음)"],
+        unavailable_searching: ["Unavailable (searching)", "쓸 수 없음(찾는 중)"],
+        unavailable_no_match: ["Unavailable (no matches)", "쓸 수 없음(일치 없음)"],
         counts: vec![
             (0, 1, true, ["1/1", "1/1"]),
             (2, 3, true, ["3/3", "3/3"]),

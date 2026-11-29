@@ -116,10 +116,10 @@ impl Blocked<'_> {
     fn text(&self) -> LocalizedText {
         match self {
             Self::Connected => {
-                hbs_schema::human_text!("A bench is connected", "벤치가 연결되어 있음")
+                hbs_schema::human_text!("a bench is connected", "벤치가 연결되어 있음")
             }
             Self::Awaiting => {
-                hbs_schema::human_text!("Awaiting engine response", "엔진 응답 대기")
+                hbs_schema::human_text!("awaiting engine response", "엔진 응답 대기")
             }
             Self::NotRead => hbs_schema::human_text!(
                 "the energization ledger has not been read",

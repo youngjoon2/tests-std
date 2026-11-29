@@ -78,8 +78,8 @@ pub(crate) fn file_off(file: &SettingsFile) -> Option<FileOff> {
 pub fn controls_unavailable_in(lang: hbs_ui::UiLanguage, file: &SettingsFile) -> Option<String> {
     file_off(file).map(|off| {
         let reason = match off {
-            FileOff::NotRead => lang.label("Searching", SETTINGS_PENDING),
-            FileOff::Unusable => lang.label("Settings file error", SETTINGS_FILE_ERROR),
+            FileOff::NotRead => lang.label("searching", SETTINGS_PENDING),
+            FileOff::Unusable => lang.label("settings file error", SETTINGS_FILE_ERROR),
         };
         unavailable_in(lang, reason)
     })
@@ -465,20 +465,20 @@ pub(crate) fn item_frame(
         buttons.push(button(
             ItemButton::StepDown,
             (in_use == Some(FONT_PX_MIN))
-                .then_some(lang.label("Minimum size", SETTINGS_SIZE_SMALLEST)),
+                .then_some(lang.label("minimum size", SETTINGS_SIZE_SMALLEST)),
         ));
         buttons.push(button(
             ItemButton::StepUp,
             (in_use == Some(FONT_PX_MAX))
-                .then_some(lang.label("Maximum size", SETTINGS_SIZE_LARGEST)),
+                .then_some(lang.label("maximum size", SETTINGS_SIZE_LARGEST)),
         ));
     }
     buttons.push(button(
         ItemButton::Reset,
         if matches!(value, SettingState::Unset) {
-            Some(lang.label("Empty", EMPTY_REASON))
+            Some(lang.label("empty", EMPTY_REASON))
         } else if equals_default(item.key, value) {
-            Some(lang.label("Already at default", "이미 기본값임"))
+            Some(lang.label("already at default", "이미 기본값임"))
         } else {
             None
         },

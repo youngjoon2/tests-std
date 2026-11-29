@@ -260,7 +260,7 @@ fn the_manual_controls_are_off_with_the_simulation_reason(cx: &mut TestAppContex
     });
     assert_eq!(
         form.unavailable.as_deref(),
-        Some("Unavailable (No manual operation in a simulation session)")
+        Some("Unavailable (no manual operation in a simulation session)")
     );
     assert_eq!(
         head.map(|h| h.text),

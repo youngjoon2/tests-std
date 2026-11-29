@@ -131,9 +131,13 @@ async fn a_run_started_during_a_replay_takes_the_position_and_the_keys(cx: &mut 
     let panel = panel(&h);
     let position =
         h.cx.read(|cx| panel.read(cx).frame().debug.map(|d| d.position.to_string()));
-    assert_eq!(
-        position.as_deref(),
-        Some("일시 정지 · 중단점 · 실행 중 위치 · boot.hbt · 줄 7")
+    assert_eq!(position.as_deref(), Some("일시 정지 · 중단점 · 7줄"));
+    let locations = h.cx.read(|cx| panel.read(cx).positions());
+    assert!(
+        locations
+            .iter()
+            .any(|row| row.contains("Group debug") && row.contains("boot.hbt")),
+        "{locations:?}"
     );
     assert_eq!(marked_rows(&mut h, &scratch, hand::TEST_PATH), [6]);
     // The keys are the run's: F5 continues it, and it ends.

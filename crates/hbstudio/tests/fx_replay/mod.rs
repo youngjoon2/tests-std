@@ -449,21 +449,21 @@ fn an_edit_makes_the_replay_stale_and_its_steps_are_refused_with_the_reason(
     ] {
         assert_eq!(
             frame.action(operation),
-            &hbs_view_run::ActionState::Unavailable("Stale".into()),
+            &hbs_view_run::ActionState::Unavailable("stale".into()),
             "{operation:?}"
         );
     }
     assert_eq!(frame.stop, hbs_view_run::ActionState::Enabled);
     assert_eq!(
         crate::fx_ui3::palette::reason(&mut h, "Debug: Step Over"),
-        Some("Unavailable (Stale)".into())
+        Some("Unavailable (stale)".into())
     );
     let panel = panel(&h);
     let refused =
         h.cx.update(|cx| panel.update(cx, |p, cx| p.replay_command(DebugCommand::StepIn, cx)));
     assert_eq!(
         refused.map_err(|e| e.text(hbs_ui::UiLanguage::English)),
-        Err("Unavailable (Stale)".into())
+        Err("Unavailable (stale)".into())
     );
     editor::focus_view(&mut h, boot);
     press(&mut h, "f10");

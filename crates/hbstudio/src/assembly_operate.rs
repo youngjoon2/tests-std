@@ -94,6 +94,12 @@ pub(super) struct Runtime {
     pub(super) opened_before: bool,
 }
 
+/// A run start supplies separate screen and protocol wording from its original judgment.
+enum OperationRefusal {
+    Words(Words),
+    RunStart(hbs_view_run::RunStartBlock),
+}
+
 /// Both languages of `text`.
 pub(super) fn localized(text: &LocalizedText) -> Words {
     Words {
@@ -356,7 +362,7 @@ impl Assembly {
             wait: Wait::Checking,
         });
         if let Err(reason) = self.operation_available(&operation, cx) {
-            self.finish(card, Outcome::Unavailable { card, reason }, cx);
+            self.finish_refusal(card, reason, cx);
             return;
         }
         let args = path_args(&operation);
@@ -395,15 +401,16 @@ impl Assembly {
         // The availability again: the check ran in the background.
         let ready = self
             .operation_available(&operation, cx)
-            .and(checked)
+            .and(checked.map_err(OperationRefusal::Words))
             .and_then(|paths| {
-                self.argument_state(&operation, &paths, cx)?;
+                self.argument_state(&operation, &paths, cx)
+                    .map_err(OperationRefusal::Words)?;
                 Ok(paths)
             });
         let paths = match ready {
             Ok(paths) => paths,
             Err(reason) => {
-                self.finish(card, Outcome::Unavailable { card, reason }, cx);
+                self.finish_refusal(card, reason, cx);
                 return;
             }
         };
@@ -441,6 +448,25 @@ impl Assembly {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn finish_refusal(&mut self, card: u64, refusal: OperationRefusal, cx: &mut Context<Self>) {
+        match refusal {
+            OperationRefusal::Words(reason) => {
+                self.finish(card, Outcome::Unavailable { card, reason }, cx)
+            }
+            OperationRefusal::RunStart(cause) => {
+                let answer = render(|language| cause.answer_in(language));
+                let clause = render(|language| cause.clause_in(language));
+                let result = self
+                    .models
+                    .assist
+                    .update(cx, |m, cx| m.finish_unavailable(card, answer, clause, cx));
+                if let Err(error) = result {
+                    self.host_operate_notice(error, cx);
+                }
+            }
         }
     }
 
@@ -549,7 +575,7 @@ impl Assembly {
 
     /// Whether the operation can run now: the same judgment as its command (3; `plan.md`
     /// 「가용성 판단의 자리」).
-    fn operation_available(&self, operation: &Operation, cx: &App) -> Result<(), Words> {
+    fn operation_available(&self, operation: &Operation, cx: &App) -> Result<(), OperationRefusal> {
         use Operation as O;
         match operation {
             O::GetState | O::GetRun | O::GetRecord { .. } => Ok(()),
@@ -599,7 +625,7 @@ impl Assembly {
             O::ChooseTarget { .. } => {
                 reason_of(self.command_availability(crate::COMMAND_PICK_TARGET, cx))
             }
-            O::StartSimulation(_) | O::StartBenchRun(_) => self.start_available(cx),
+            O::StartSimulation(_) | O::StartBenchRun(_) => return self.start_available(cx),
             O::DebugControl { action } => {
                 reason_of(self.command_availability(run::debug_command(*action), cx))
             }
@@ -615,6 +641,7 @@ impl Assembly {
             O::MakeSafe => self.bench_reason(hbs_view_bench::BenchAction::MakeSafe, cx),
             O::StopRun => self.stop_available(cx),
         }
+        .map_err(OperationRefusal::Words)
     }
 
     /// `set_setting` (3.2): the settings window's controls are off while the file is not read

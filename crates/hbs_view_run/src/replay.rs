@@ -81,9 +81,9 @@ impl gpui::EventEmitter<ReplayChanged> for RunPanel {}
 pub const PLAN_REPLAY: hbs_ui::UiPhrase = hbs_ui::UiPhrase::new("Plan replay", "계획 재생");
 /// Why no operation is offered while a move of the replay runs on the background executor.
 const LOCATING: hbs_ui::UiPhrase =
-    hbs_ui::UiPhrase::new("Locating plan replay position", "계획 재생 위치를 찾는 중");
+    hbs_ui::UiPhrase::new("locating plan replay position", "계획 재생 위치를 찾는 중");
 /// Why a replay operation was refused when there is no replay.
-const NO_REPLAY: hbs_ui::UiPhrase = hbs_ui::UiPhrase::new("No plan replay", "계획 재생 없음");
+const NO_REPLAY: hbs_ui::UiPhrase = hbs_ui::UiPhrase::new("no plan replay", "계획 재생 없음");
 
 /// The replay the panel holds.
 pub(crate) struct Replaying {
@@ -260,7 +260,7 @@ impl RunPanel {
     ) -> Result<(), RunPanelError> {
         if self.run_in_progress() {
             return Err(error(crate::words(|lang| {
-                lang.label("Another run is in progress", "다른 실행이 진행 중임")
+                lang.label("another run is in progress", "다른 실행이 진행 중임")
             })));
         }
         if self.replaying.is_some() {

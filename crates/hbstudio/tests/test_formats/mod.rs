@@ -191,17 +191,8 @@ fn formats_switch_without_editing_and_both_file_dialogs_use_the_same_conversion(
     assert_eq!(
         cells,
         [
-            [
-                "2",
-                "1",
-                "1",
-                "Wait",
-                "waitTime=18",
-                "0",
-                "대기",
-                ".hbt line 4"
-            ],
-            ["3", "1", "2", "Wait", "waitTime=7", "0", "", ".hbt line 6"],
+            ["2", "1", "1", "Wait", "waitTime=18", "0", "대기", "line 4"],
+            ["3", "1", "2", "Wait", "waitTime=7", "0", "", "line 6"],
         ]
     );
     scenario::press(&mut h, "ctrl-s");

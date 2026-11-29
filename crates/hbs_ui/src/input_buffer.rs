@@ -17,6 +17,18 @@ pub enum InputError {
 }
 
 impl InputError {
+    /// The same input fault used as a clause in a disabled control.
+    pub fn unavailable_reason_in(&self, lang: crate::UiLanguage) -> String {
+        let mut text = self.message_in(lang);
+        if lang == crate::UiLanguage::English
+            && !matches!(self, Self::SplitSurrogate)
+            && let Some(first) = text.get_mut(..1)
+        {
+            first.make_ascii_lowercase();
+        }
+        text
+    }
+
     pub fn message_in(&self, lang: crate::UiLanguage) -> String {
         match self {
             Self::InvalidRange => lang.label(

@@ -7,26 +7,26 @@ use hbs_runs::debug::{DebugCommand, RecordedPosition};
 use hbs_ui::UiPhrase;
 
 /// No record is selected: there is nothing to delete or walk.
-pub(super) const NO_RECORD: UiPhrase = UiPhrase::new("No record selected", "고른 기록 없음");
+pub(super) const NO_RECORD: UiPhrase = UiPhrase::new("no record selected", "고른 기록 없음");
 /// The selected record has no position to walk from (no record walk was read).
-const NO_POSITION: UiPhrase = UiPhrase::new("No record position selected", "고른 기록 위치 없음");
+const NO_POSITION: UiPhrase = UiPhrase::new("no record position selected", "고른 기록 위치 없음");
 /// A walk step is being worked out off the foreground.
-const MOVING: UiPhrase = UiPhrase::new("Locating record position", "기록 위치를 찾는 중");
+const MOVING: UiPhrase = UiPhrase::new("locating record position", "기록 위치를 찾는 중");
 /// The walk stands at the record's end.
-const AT_END: UiPhrase = UiPhrase::new("End of record", "기록 끝");
+const AT_END: UiPhrase = UiPhrase::new("end of record", "기록 끝");
 /// The walk stands at the record's start (FX-RES).
-pub(super) const AT_START: UiPhrase = UiPhrase::new("Start of record", "기록 처음");
+pub(super) const AT_START: UiPhrase = UiPhrase::new("start of record", "기록 처음");
 /// The position is no source line (the run's start or end, the safe sequence).
 const NO_SOURCE_LINE: UiPhrase = UiPhrase::new(
-    "No source line at the selected record position",
+    "no source line at the selected record position",
     "고른 기록 위치에 원본 줄 없음",
 );
 /// A deletion's confirmation is being made or is open.
-const CONFIRMING: UiPhrase = UiPhrase::new("Awaiting deletion confirmation", "삭제 확인 중");
+const CONFIRMING: UiPhrase = UiPhrase::new("awaiting deletion confirmation", "삭제 확인 중");
 /// The chosen record's rows are still being made (a message, ux 3).
-const SEARCHING: UiPhrase = UiPhrase::new("Searching", "찾는 중");
+const SEARCHING: UiPhrase = UiPhrase::new("searching", "찾는 중");
 /// An export of a record is under way (FX-RES).
-const EXPORTING: UiPhrase = UiPhrase::new("Exporting a record", "기록을 내보내는 중");
+const EXPORTING: UiPhrase = UiPhrase::new("exporting a record", "기록을 내보내는 중");
 
 impl RecordAction {
     /// The walk's command of a walk action; `None` for the others.

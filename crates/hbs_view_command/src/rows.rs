@@ -174,7 +174,7 @@ pub(crate) fn build(
                     .iter()
                     .find(|k| k.keyword == *keyword)
                     .map(|k| k.words_in(crate::model_language(lang)).1);
-                (keyword.as_str().to_owned(), lang.label("Keyword", "키워드"))
+                (keyword.as_str().to_owned(), lang.label("keyword", "키워드"))
             }
             FormCommand::Action {
                 role, verb, vendor, ..
@@ -185,15 +185,15 @@ pub(crate) fn build(
                     .unwrap_or_default();
                 (
                     format!("{}.{vendor}{}", role.as_str(), verb.as_str()),
-                    lang.label("Command", "명령"),
+                    lang.label("command", "명령"),
                 )
             }
             FormCommand::Call { name, .. } => {
-                (name.as_str().to_owned(), lang.label("Group", "그룹"))
+                (name.as_str().to_owned(), lang.label("group", "그룹"))
             }
             FormCommand::Start { role, stream, .. } => (
                 format!("{}.{}", role.as_str(), stream.as_str()),
-                lang.label("Stream", "스트림"),
+                lang.label("stream", "스트림"),
             ),
         };
         rows.push(Row::Heading(

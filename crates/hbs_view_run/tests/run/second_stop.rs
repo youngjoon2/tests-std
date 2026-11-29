@@ -327,9 +327,9 @@ async fn stop_in_stop_requested_sends_the_second_stop_once_and_then_turns_off_wi
     for (lang, reason, label, refusal) in [
         (
             UiLanguage::English,
-            "Stop already requested",
-            "Stop · Unavailable (Stop already requested)",
-            "Unavailable (Stop already requested)",
+            "stop already requested",
+            "Stop · Unavailable (stop already requested)",
+            "Unavailable (stop already requested)",
         ),
         (
             UiLanguage::Korean,
@@ -402,7 +402,7 @@ async fn stop_in_stop_requested_sends_the_second_stop_once_and_then_turns_off_wi
 
 /// The debug strip's Stop (contract 54's live table, S3-C decisions 93.3): on after the accepted
 /// first stop, it sends the second stop once; once the engine accepted that one it is off with
-/// the reason `정지가 이미 요청됨` / `Stop already requested`, drawn in both languages, and a press
+/// the reason `정지가 이미 요청됨` / `stop already requested`, drawn in both languages, and a press
 /// sends nothing. A table or a run view that keeps it on after the second stop fails here.
 #[gpui::test]
 async fn the_debug_strip_stop_is_off_with_its_reason_once_the_second_stop_was_accepted(
@@ -477,8 +477,8 @@ async fn the_debug_strip_stop_is_off_with_its_reason_once_the_second_stop_was_ac
     for (lang, reason, label, state) in [
         (
             UiLanguage::English,
-            "Stop already requested",
-            "Stop · Unavailable (Stop already requested)",
+            "stop already requested",
+            "Stop · Unavailable (stop already requested)",
             "Stop requested",
         ),
         (

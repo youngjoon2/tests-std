@@ -210,6 +210,24 @@ fn the_failure_buttons_are_not_the_words_of_a_reason(cx: &mut TestAppContext) {
         for selector in hidden {
             assert!(v.debug_bounds(selector).is_none(), "{lang:?}: {selector}");
         }
+        let next = v.debug_bounds("record-next-failure-icon").unwrap();
+        let export = v.debug_bounds("results-export").unwrap();
+        let start = v.debug_bounds("record-start-icon").unwrap();
+        for (selector, left, right) in [
+            ("results-before-export", next, export),
+            ("results-before-playback", export, start),
+        ] {
+            let rule = v.debug_bounds(selector).expect("visible toolbar separator");
+            assert_eq!(rule.size.width, gpui::px(1.));
+            assert!(
+                rule.left() - left.right() >= gpui::px(3.),
+                "{lang:?}: {selector} left"
+            );
+            assert!(
+                right.left() - rule.right() >= gpui::px(3.),
+                "{lang:?}: {selector} right"
+            );
+        }
     }
     fs::remove_dir_all(root).unwrap_or_else(|e| panic!("{e}"));
 }

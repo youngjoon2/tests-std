@@ -66,7 +66,7 @@ fn panels_and_registered_run_commands_report_the_absent_engine(cx: &mut gpui::Te
     }
     let settings = h.read(|a, _| a.models().settings().clone());
     for (lang, expected) in [
-        (hbs_workspace::Language::English, "Engine location unknown"),
+        (hbs_workspace::Language::English, "engine location unknown"),
         (hbs_workspace::Language::Korean, "엔진 자리를 모름"),
     ] {
         settings

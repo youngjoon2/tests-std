@@ -156,16 +156,16 @@ pub fn refused_text_in(lang: hbs_ui::UiLanguage, refusal: &FieldRefusal) -> Stri
 /// `파일이 아님`, `확인하지 못함: {system's text}` [ours].
 pub fn path_reason_text_in(lang: hbs_ui::UiLanguage, reason: &PathReason) -> String {
     match reason {
-        PathReason::Empty => lang.label("Empty", EMPTY_REASON).to_owned(),
-        PathReason::Missing => lang.label("File missing", "파일 없음").to_owned(),
-        PathReason::NotAFile => lang.label("Not a file", "파일이 아님").to_owned(),
+        PathReason::Empty => lang.label("empty", EMPTY_REASON).to_owned(),
+        PathReason::Missing => lang.label("file missing", "파일 없음").to_owned(),
+        PathReason::NotAFile => lang.label("not a file", "파일이 아님").to_owned(),
         PathReason::Io(failure) => hbs_ui::ui_format!(
             lang,
-            "Could not verify: {}",
+            "could not verify: {}",
             "확인하지 못함: {}",
             failure.message
         ),
-        PathReason::SettingError => lang.label("Settings error", "설정 오류").to_owned(),
+        PathReason::SettingError => lang.label("settings error", "설정 오류").to_owned(),
     }
 }
 
@@ -323,6 +323,18 @@ pub fn no_folder_text_in(lang: hbs_ui::UiLanguage, error: &FolderError) -> Strin
             "설정 폴더를 알 수 없음: 이 버전이 모르는 값 {other:?}"
         ),
     }
+}
+
+/// The same folder fault as a clause in the status bar's availability line.
+/// Each folder banner above starts with the fixed English word "Settings".
+pub fn no_folder_reason_in(lang: hbs_ui::UiLanguage, error: &FolderError) -> String {
+    let mut text = no_folder_text_in(lang, error);
+    if lang == hbs_ui::UiLanguage::English
+        && let Some(first) = text.get_mut(..1)
+    {
+        first.make_ascii_lowercase();
+    }
+    text
 }
 
 /// The second line of the banner of app folders that are not known: the folder the failed

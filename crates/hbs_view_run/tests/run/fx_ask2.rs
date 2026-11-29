@@ -178,7 +178,7 @@ fn the_question_shows_its_text_place_time_left_and_answers_in_both_languages(
         let off = ActionState::Unavailable(
             match lang {
                 Korean => "엔진 응답 대기",
-                English => "Awaiting engine response",
+                English => "awaiting engine response",
             }
             .into(),
         );

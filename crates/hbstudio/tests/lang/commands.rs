@@ -199,8 +199,19 @@ fn the_five_buttons_name_their_operation(cx: &mut TestAppContext) {
         main.key("escape");
         drop(main);
         show(&mut h, "hbstudio.panel.monitor");
+        let form = h.read(|app, cx| app.monitor_panel().unwrap().read(cx).manual_form().unwrap());
+        let limit = words[index][2];
+        let tip = match (form.simulation, form.unavailable) {
+            (true, Some(reason)) => format!("{limit} · {reason}"),
+            _ => limit.to_owned(),
+        };
         let mut main = h.main_window();
-        assert_painted(&mut main, &[words[index][2]], &[words[1 - index][2]]);
+        assert!(
+            !painted(&mut main, limit),
+            "the compact operation shows its name on hover"
+        );
+        hover(&mut main, "manual-direct-icon");
+        assert_painted(&mut main, &[&tip], &[words[1 - index][2]]);
         drop(main);
     }
     drop(h);
@@ -213,8 +224,8 @@ fn the_five_buttons_name_their_operation(cx: &mut TestAppContext) {
 #[test]
 fn the_kit_and_shell_fixed_words_are_the_declared_pairs() {
     use hbs_ui::editor::{
-        FIND_NO_MATCH, FIND_SEARCHING, FIND_UNAVAILABLE_NO_MATCH, FIND_UNAVAILABLE_NO_QUERY,
-        FIND_UNAVAILABLE_SEARCHING, MARK_STALE_LABEL,
+        FIND_UNAVAILABLE_NO_MATCH, FIND_UNAVAILABLE_NO_QUERY, FIND_UNAVAILABLE_SEARCHING,
+        MARK_STALE_LABEL,
     };
     for (language, kit) in super::LANGUAGES {
         assert_eq!(MARK_STALE_LABEL.text(kit), StatusWord::Stale.text(language));
@@ -223,11 +234,17 @@ fn the_kit_and_shell_fixed_words_are_the_declared_pairs() {
             StatusWord::Unsaved.text(language)
         );
         for (phrase, reason) in [
-            (FIND_UNAVAILABLE_NO_MATCH, FIND_NO_MATCH.text(kit)),
-            (FIND_UNAVAILABLE_SEARCHING, FIND_SEARCHING.text(kit)),
+            (
+                FIND_UNAVAILABLE_NO_MATCH,
+                kit.label("no matches", "일치 없음"),
+            ),
+            (
+                FIND_UNAVAILABLE_SEARCHING,
+                kit.label("searching", "찾는 중"),
+            ),
             (
                 FIND_UNAVAILABLE_NO_QUERY,
-                kit.label("No search text", "검색어 없음"),
+                kit.label("no search text", "검색어 없음"),
             ),
         ] {
             assert_eq!(phrase.text(kit), unavailable(language, reason));

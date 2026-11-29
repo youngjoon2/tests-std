@@ -24,7 +24,7 @@ pub(super) fn run(parts: &WindowParts, cx: &mut App) -> PanelHeader {
         let frame = panel.read(cx).frame();
         let mut items = Vec::new();
         let reason = (frame.phase != Some(hbs_runs::Phase::Ended))
-            .then_some(UiPhrase::new("No finished run", "끝난 실행 없음"));
+            .then_some(UiPhrase::new("no finished run", "끝난 실행 없음"));
         if let Some(entry) = available(item(UiPhrase::new("Show results", "결과 보기")), reason)
         {
             let panel = panel.clone();
@@ -36,7 +36,7 @@ pub(super) fn run(parts: &WindowParts, cx: &mut App) -> PanelHeader {
             && let Some(entry) = available(
                 item(UiPhrase::new("Extend pause", "정지 유지")),
                 Some(UiPhrase::new(
-                    "No timed bench pause",
+                    "no timed bench pause",
                     "기한 있는 벤치 일시 정지 없음",
                 )),
             )

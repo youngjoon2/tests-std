@@ -1187,7 +1187,8 @@ pub(super) fn availability(
             && let Err(reason) = &st.engine
         {
             let words = crate::status::one_line(
-                &reason.message_in(crate::text::model_language(parts.look().language)),
+                &hbs_station::StationError::Unavailable(reason.clone())
+                    .reason_in(crate::text::model_language(parts.look().language)),
             );
             return Availability::Unavailable(
                 OneLine::new(words).unwrap_or_else(|| fixed.no_engine.clone()),

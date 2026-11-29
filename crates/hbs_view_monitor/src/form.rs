@@ -54,7 +54,7 @@ pub struct ManualFormFrame {
 /// run's values (FX-SIMMON; S5-OD-10 keeps manual operation in a simulation open). A screen
 /// label, not a state word: it is shown as `쓸 수 없음(<label>)`.
 pub const SIMULATION_SESSION: hbs_ui::UiPhrase = hbs_ui::UiPhrase::new(
-    "No manual operation in a simulation session",
+    "no manual operation in a simulation session",
     "시뮬레이션 세션에는 수동 조작이 없음",
 );
 
@@ -280,21 +280,21 @@ fn role_type<'a>(
         })
         .and_then(|e| e.requested.as_ref())
         .ok_or(lang.label(
-            "Role type declaration missing from this connection",
+            "role type declaration missing from this connection",
             "이 연결에서 역할의 타입 선언을 찾을 수 없음",
         ))?;
     let EvidenceValue::Text(id) = value else {
         return Err(lang
-            .label("Cannot read the role type", "역할 타입의 값을 읽을 수 없음")
+            .label("cannot read the role type", "역할 타입의 값을 읽을 수 없음")
             .into());
     };
     let name =
-        TypeName::new(id).ok_or(lang.label("Invalid role type name", "역할의 타입 이름 오류"))?;
+        TypeName::new(id).ok_or(lang.label("invalid role type name", "역할의 타입 이름 오류"))?;
     match reg.registry.lookup(&name) {
         TypeLookup::Found(t) => Ok(t),
         _ => Err(hbs_ui::ui_format!(
             lang,
-            "Cannot resolve the role type version · {}",
+            "cannot resolve the role type version · {}",
             "역할 타입의 판을 정할 수 없음 · {}",
             name.as_str()
         )),
@@ -306,7 +306,7 @@ fn parameters<'a>(
     name: &str,
     ty: &'a DeviceType,
 ) -> Result<&'a [Param], String> {
-    let name = Name::new(name).ok_or(lang.label("Member name required", "멤버 이름 필요"))?;
+    let name = Name::new(name).ok_or(lang.label("member name required", "멤버 이름 필요"))?;
     match kind {
         ManualKind::Read => ty
             .reading(&name)
@@ -314,7 +314,7 @@ fn parameters<'a>(
             .map(|r| r.params.as_slice())
             .ok_or_else(|| {
                 lang.label(
-                    "No level readings available for direct read",
+                    "no level readings available for direct read",
                     "직접 읽을 수 있는 레벨 읽기 없음",
                 )
                 .into()
@@ -322,7 +322,7 @@ fn parameters<'a>(
         ManualKind::Invoke => ty
             .verb(&name)
             .map(|v| v.params.as_slice())
-            .ok_or_else(|| lang.label("No declared verb", "선언된 동사 없음").into()),
+            .ok_or_else(|| lang.label("no declared verb", "선언된 동사 없음").into()),
     }
 }
 fn draft(
@@ -423,7 +423,7 @@ fn draft(
         None => ManualAt::Idle {
             output_parent: out
                 .and_then(|p| p.to_str())
-                .ok_or(lang.label("No record folder", "기록 폴더 없음"))?
+                .ok_or(lang.label("no record folder", "기록 폴더 없음"))?
                 .into(),
         },
     };
@@ -431,7 +431,7 @@ fn draft(
         session: obs.session,
         revision: obs
             .revision
-            .ok_or(lang.label("No observation revision", "관찰 판 없음"))?,
+            .ok_or(lang.label("no observation revision", "관찰 판 없음"))?,
         at,
         target: scope.map_or_else(|| ManualTarget::Role(role), |s| s.target.clone()),
         kind: Known::Known(f.kind),
@@ -449,7 +449,7 @@ fn draft(
         if raw.is_empty() && param.value_type != ValueType::Text {
             return Err(hbs_ui::ui_format!(
                 lang,
-                "Enter {}",
+                "enter {}",
                 "{} 입력 필요",
                 param.name.as_str()
             ));
@@ -665,7 +665,7 @@ impl MonitorPanel {
             Err(SIMULATION_SESSION.text(lang).to_owned())
         } else {
             reg.ok_or_else(|| {
-                lang.label("No type registry", "타입 레지스트리 없음")
+                lang.label("no type registry", "타입 레지스트리 없음")
                     .to_owned()
             })
             .and_then(|reg| draft(lang, f, b, reg, self.out.as_deref(), w, cx))

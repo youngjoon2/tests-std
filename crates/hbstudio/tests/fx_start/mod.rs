@@ -385,6 +385,17 @@ async fn two_profiles_are_two_runs_and_the_worst_stands_first(cx: &mut TestAppCo
         [listed(&scratch, ECU_A), listed(&scratch, ECU_B)]
     );
     assert_eq!(frame.confirm, Some(ConfirmState::Run));
+    let panel = h.read(|a, _| a.run_panel().unwrap());
+    let first_rows = Rc::new(RefCell::new(None));
+    let sample = first_rows.clone();
+    let _watch_rows = h.cx.update(|cx| {
+        cx.observe(&panel, move |panel, cx| {
+            let panel = panel.read(cx);
+            if sample.borrow().is_none() && panel.frame().phase == Some(Phase::Running) {
+                *sample.borrow_mut() = Some(panel.series_lines());
+            }
+        })
+    });
     let (runs, session) = watch(&mut h);
     confirm(&mut h, &view);
     // These are the engine's actual Changed events, including the first run while the second
@@ -416,6 +427,21 @@ async fn two_profiles_are_two_runs_and_the_worst_stands_first(cx: &mut TestAppCo
         }
     }
     let ended = ended(&mut h, &runs, &session, 2).await;
+    let rows = first_rows
+        .borrow()
+        .as_ref()
+        .expect("Run panel while the first profile was running")
+        .clone();
+    assert!(
+        rows.iter()
+            .any(|(text, _)| text.as_ref() == "ecu_a.dut.toml · 실행 중"),
+        "{rows:?}"
+    );
+    assert!(
+        rows.iter()
+            .any(|(text, _)| text.as_ref() == "ecu_b.dut.toml · 아직 실행하지 않음"),
+        "{rows:?}"
+    );
     assert_ne!(ended[0].folder, ended[1].folder);
     for (run, (profile, out)) in ended.iter().zip([(ECU_A, "cli-a"), (ECU_B, "cli-b")]) {
         assert_eq!(

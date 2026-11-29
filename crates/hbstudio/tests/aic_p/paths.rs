@@ -131,6 +131,13 @@ async fn unavailable_operations_say_the_reason_of_their_command_and_of_their_pat
         super::masked_eq(&hand("r-start-again", &[]), &answered),
         "{answered}"
     );
+    o.model.read_with(&o.h.cx, |model, _| {
+        let snapshot = model.operations();
+        let card = snapshot.cards.iter().find(|card| card.number == 9).unwrap();
+        let clause = card.unavailable_clause.as_ref().unwrap();
+        assert_eq!(clause.en, "another run is in progress");
+        assert_eq!(clause.ko, "다른 실행이 진행 중임");
+    });
     // While it runs, the choices are off with their commands' reason (criterion 8): the
     // palette's DUT profile and target pickers.
     for (card, line, id) in [

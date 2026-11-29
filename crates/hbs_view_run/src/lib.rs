@@ -257,7 +257,7 @@ pub use replay::{PLAN_REPLAY, ReplayChanged, ReplayFrame, ReplayStart};
 mod review;
 mod series;
 mod settings;
-pub use panel::{PanelTab, RevealReview, RunPanel, ShowResults, create_run_panel};
+pub use panel::{PanelTab, RevealReview, RunPanel, RunStartBlock, ShowResults, create_run_panel};
 pub use settings::{RunSettingsView, create_run_settings};
 /// Why a document has no run inputs, in the words of the run settings: the bench approval
 /// dialog says why it cannot offer a test bundle with them (FR-UXB-8).

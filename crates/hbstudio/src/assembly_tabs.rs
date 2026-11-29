@@ -430,6 +430,7 @@ impl Assembly {
         let mut form_events = Vec::new();
         let self_weak = cx.weak_entity();
         let opened = self.in_main_window(cx, |shell, window, cx| {
+            let mut dut_form = None;
             let (document_tab, steps, diagram) = if let Some(kind) = kind {
                 use hbs_workspace::scenario_file::Format;
                 let format = match kind {
@@ -531,6 +532,7 @@ impl Assembly {
                                 cx,
                             )
                         });
+                        dut_form = Some(form.clone());
                         form_events.push(cx.subscribe(
                             &form,
                             move |_, _: &hbs_view_dut::DutEvent, cx| {
@@ -637,6 +639,9 @@ impl Assembly {
                 if kind == Some(TabViews::Script) {
                     let tools = view.update(cx, |source, cx| source.editor_toolbar(path, cx));
                     document_tab.editor_toolbar(tools, hbs_shell::RUN_START)
+                } else if let Some(form) = dut_form {
+                    let tools = form.update(cx, |view, cx| view.editor_toolbar(path.into(), cx));
+                    document_tab.editor_toolbar(tools, None)
                 } else {
                     document_tab.editor_toolbar(path, None)
                 }

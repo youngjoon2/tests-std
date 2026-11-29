@@ -61,6 +61,49 @@ pub(crate) fn enter(h: &mut AppHarness, list: &Entity<VirtualList>, title: &str)
 
 /// Selects the file scope and an option by its painted title, keeping keyboard focus
 /// in the choices list before confirming.
+/// Choose the named project file and its full-file scope through the keyboard list.
+pub(crate) fn choose_whole_file(h: &mut AppHarness, relative: &str) -> Entity<RunSettingsView> {
+    let (dialog, list) = open(h);
+    let path = dialog.read_with(&h.cx, |view, cx| {
+        let docs = view.services().documents();
+        docs.read(cx)
+            .snapshot(view.document().expect("active document"))
+            .unwrap()
+            .path
+            .clone()
+    });
+    assert!(
+        path.ends_with(relative),
+        "expected {relative}, opened {path:?}"
+    );
+    assert_eq!(
+        dialog
+            .read_with(&h.cx, |view, _| view.frame().chosen_files)
+            .as_ref(),
+        std::slice::from_ref(&path)
+    );
+    enter(h, &list, relative);
+    h.settle();
+    assert!(dialog.read_with(&h.cx, |view, _| view.frame().chosen_files.is_empty()));
+    enter(h, &list, relative);
+    h.settle();
+    let choices = dialog.read_with(&h.cx, |view, _| {
+        let frame = view.frame();
+        assert_eq!(frame.chosen_files.as_ref(), std::slice::from_ref(&path));
+        frame.choices.expect("scope choices")
+    });
+    let file = choices
+        .iter()
+        .find(|choice| choice.scope == Some(hbs_runs::RunScope::File))
+        .expect("whole-file scope");
+    enter(h, &list, &file.title);
+    assert_eq!(
+        dialog.read_with(&h.cx, |view, _| view.frame().scope),
+        Some(hbs_runs::RunScope::File)
+    );
+    dialog
+}
+
 pub(crate) fn start_debug(h: &mut AppHarness, hold_on_failure: bool) {
     let (dialog, list) = open(h);
     let choices = h.cx.read(|cx| dialog.read(cx).frame().choices.unwrap());

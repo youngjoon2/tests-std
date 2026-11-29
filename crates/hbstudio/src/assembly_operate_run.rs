@@ -73,16 +73,15 @@ pub(super) fn debug_command(action: DebugAction) -> &'static str {
 }
 
 impl Assembly {
-    /// `start_simulation`, `start_bench_run`: `shell.run.start`'s judgment, the run panel's
-    /// [시작] (`RunPanel::start_reason`), in both languages.
-    pub(super) fn start_available(&self, cx: &App) -> Result<(), Words> {
-        let available = self.command_availability(hbs_shell::RUN_START, cx);
+    /// The same start refusal supplies the operation reply and the text of the disabled control.
+    pub(super) fn start_available(&self, cx: &App) -> Result<(), super::OperationRefusal> {
         if let Some(panel) = self.parts.run.borrow().as_ref()
-            && let Some(reason) = panel.read(cx).start_reason(cx)
+            && let Some(cause) = panel.read(cx).start_block(cx)
         {
-            return Err(localized(&reason));
+            return Err(super::OperationRefusal::RunStart(cause));
         }
-        super::reason_of(available)
+        super::reason_of(self.command_availability(hbs_shell::RUN_START, cx))
+            .map_err(super::OperationRefusal::Words)
     }
 
     /// `stop_run`: `shell.run.stop`'s judgment (`RunPanel::stop_reason`); the operation stops

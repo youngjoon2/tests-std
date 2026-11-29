@@ -225,7 +225,7 @@ fn form_failures_show_the_known_reason_and_help_failure_preserves_the_form(
     let mut bad_help = (*accepted).clone();
     bad_help.help = None;
     bad_help.help_error = Some(Arc::new(hbs_schema::language::LocalizedText {
-        english: "Could not read the group parameter declaration".into(),
+        english: "could not read the group parameter declaration · EXAMPLE.Group".into(),
         korean: "그룹 매개변수 선언을 읽지 못함".into(),
     }));
     publish_reply(&mut harness, checked.clone(), Arc::new(bad_help));
@@ -239,7 +239,7 @@ fn form_failures_show_the_known_reason_and_help_failure_preserves_the_form(
     let english = harness.frame(|v, cx| v.frame(cx));
     assert!(
         english.rows.iter().any(|row| row.label.as_ref()
-            == "Help: Unavailable (Could not read the group parameter declaration)"),
+            == "Help: Unavailable (could not read the group parameter declaration · EXAMPLE.Group)"),
         "{:?}",
         english.rows
     );

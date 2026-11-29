@@ -6,11 +6,11 @@ use super::*;
 use hbs_ui::UiPhrase;
 
 /// The record has no failure to go to.
-const NO_FAILURE: UiPhrase = UiPhrase::new("No failure in the record", "기록에 실패 없음");
+const NO_FAILURE: UiPhrase = UiPhrase::new("no failure in the record", "기록에 실패 없음");
 /// No failure after the selected row.
-const NO_NEXT: UiPhrase = UiPhrase::new("No next failure", "다음 실패 없음");
+const NO_NEXT: UiPhrase = UiPhrase::new("no next failure", "다음 실패 없음");
 /// No failure before the selected row.
-const NO_PREVIOUS: UiPhrase = UiPhrase::new("No previous failure", "이전 실패 없음");
+const NO_PREVIOUS: UiPhrase = UiPhrase::new("no previous failure", "이전 실패 없음");
 
 impl ResultsView {
     /// Shows only the failures, or every row again. The selected row stays selected when it is
@@ -69,12 +69,19 @@ impl ResultsView {
         cx.notify();
         Ok(())
     }
-    /// The row of buttons over the record (FX-RES): the deletion of the selected or the marked
-    /// records, then for a shown record only failures, the previous and the next failure, the
-    /// export as JUnit XML, CSV or line CSV (FX-MEAS2), and the record walk's buttons; one row
-    /// that wraps, so that the rows keep their place.
+    /// The record toolbar groups failure navigation, export and playback in one row.
     pub(super) fn action_row(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let lang = self.language;
+        let style = self.appearance.read(cx).snapshot();
+        let separator = |name: &'static str| {
+            div()
+                .debug_selector(move || name.into())
+                .flex_shrink_0()
+                .w(gpui::px(1.))
+                .h(style.metrics.scaled_px(16.))
+                .mx(style.metrics.scaled_px(4.))
+                .bg(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+        };
         let mut row = div().flex().items_center();
         {
             row = row
@@ -106,34 +113,29 @@ impl ResultsView {
                     )
                     .icon_only(Icon::DownArrow),
                 )
-                .map(|row| {
-                    if self
-                        .action_reason(crate::RecordAction::ExportJunit)
-                        .is_some()
-                    {
-                        row.child(self.action_button(
-                            crate::RecordAction::ExportJunit,
-                            "record-export",
-                            lang.label("Export", "내보내기"),
-                            cx,
-                        ))
-                    } else {
-                        row.child(self.export_menu.clone())
-                    }
-                })
+                .child(separator("results-before-export"))
                 .child(
                     div()
-                        .border_l_1()
-                        .border_color(
-                            self.appearance
-                                .read(cx)
-                                .snapshot()
-                                .theme
-                                .color(hbs_ui::theme::Token::BorderVariant),
-                        )
                         .flex()
-                        .children(self.walk_buttons(cx)),
-                );
+                        .debug_selector(|| "results-export".into())
+                        .map(|row| {
+                            if self
+                                .action_reason(crate::RecordAction::ExportJunit)
+                                .is_some()
+                            {
+                                row.child(self.action_button(
+                                    crate::RecordAction::ExportJunit,
+                                    "record-export",
+                                    lang.label("Export", "내보내기"),
+                                    cx,
+                                ))
+                            } else {
+                                row.child(self.export_menu.clone())
+                            }
+                        }),
+                )
+                .child(separator("results-before-playback"))
+                .children(self.walk_buttons(cx));
         }
         Some(row.into_any_element())
     }

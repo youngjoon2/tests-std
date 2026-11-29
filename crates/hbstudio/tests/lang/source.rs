@@ -63,7 +63,7 @@ const BAR: [[&str; 5]; 2] = [
         "Replace",
         "Match case",
         "Replace all",
-        "Unavailable (No search text)",
+        "Unavailable (no search text)",
     ],
     [
         "찾기",
@@ -84,9 +84,9 @@ const BAR_TOOLTIPS: [[&str; 3]; 2] = [
 const SEARCH: [[&str; 4]; 2] = [
     [
         "Searching",
-        "Unavailable (Searching)",
+        "Unavailable (searching)",
         "No matches",
-        "Unavailable (No matches)",
+        "Unavailable (no matches)",
     ],
     [
         "찾는 중",

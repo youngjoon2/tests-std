@@ -175,7 +175,7 @@ fn a_procedure_file_whose_path_is_not_unicode_and_that_imports_is_its_own_reason
     assert_eq!(
         hbs_workspace::layer_reason_with_cause_in(reason, hbs_workspace::Language::English),
         format!(
-            "Could not read the DUT procedure file · {shown}: Could not read imported file: path is not Unicode"
+            "could not read the DUT procedure file · {shown}: Could not read imported file: path is not Unicode"
         )
     );
     assert_eq!(

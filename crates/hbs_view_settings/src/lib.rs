@@ -40,8 +40,8 @@ pub use text::{
     SETTINGS_RESET, SETTINGS_SEARCH_PLACEHOLDER, SETTINGS_SIZE_LARGEST, SETTINGS_SIZE_SMALLEST,
     SETTINGS_STEP_DOWN, SETTINGS_STEP_UP, SETTINGS_TREATED_AS_OFF, SETTINGS_UNKNOWN_HEADING,
     SETTINGS_WITHOUT_APPROVAL, SETTINGS_WRITING, broken_text_in, fault_text_in, field_failure_text,
-    invalid_banner_text_in, invalid_text_in, no_folder_text_in, not_stored_text_in,
-    path_reason_text_in, path_use_line_in, refusal_text_in, refused_text_in, too_large_text_in,
-    unavailable_in, unknown_row_text, unreadable_text_in,
+    invalid_banner_text_in, invalid_text_in, no_folder_reason_in, no_folder_text_in,
+    not_stored_text_in, path_reason_text_in, path_use_line_in, refusal_text_in, refused_text_in,
+    too_large_text_in, unavailable_in, unknown_row_text, unreadable_text_in,
 };
 pub use view::{SettingsServices, SettingsView, SettingsViewEvent};

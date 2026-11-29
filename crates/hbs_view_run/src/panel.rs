@@ -20,6 +20,42 @@ type SeriesBasis = (
     hbs_ui::UiLanguage,
 );
 
+mod inspect_table;
+
+/// One refused start, rendered as an independent operation answer or a screen clause.
+pub enum RunStartBlock {
+    RunInProgress,
+    Engine(hbs_station::EngineUnavailable),
+    SessionOpen,
+}
+
+impl RunStartBlock {
+    pub fn answer_in(&self, lang: hbs_ui::UiLanguage) -> String {
+        match self {
+            Self::RunInProgress => lang
+                .label("Another run is in progress", "다른 실행이 진행 중임")
+                .into(),
+            Self::Engine(cause) => cause.message_in(crate::model_language(lang)),
+            Self::SessionOpen => lang
+                .label("Engine session open", "엔진 세션이 열려 있음")
+                .into(),
+        }
+    }
+
+    pub fn clause_in(&self, lang: hbs_ui::UiLanguage) -> String {
+        match self {
+            Self::RunInProgress => lang
+                .label("another run is in progress", "다른 실행이 진행 중임")
+                .into(),
+            Self::Engine(cause) => hbs_station::StationError::Unavailable(cause.clone())
+                .reason_in(crate::model_language(lang)),
+            Self::SessionOpen => lang
+                .label("engine session open", "엔진 세션이 열려 있음")
+                .into(),
+        }
+    }
+}
+
 pub struct RunPanel {
     last_notice: Option<hbs_schema::language::LocalizedText>,
     pub(super) services: RunServices,
@@ -49,6 +85,9 @@ pub struct RunPanel {
     docked_tools: bool,
     /// The inspection of the run's halt (FX-LIVE), made in `show`; empty unless halted.
     inspection: crate::inspection::InspectionView,
+    inspect_widths: Option<(hbs_ui::UiLanguage, hbs_ui::metrics::UiMetrics, [f32; 5])>,
+    inspection_scroll: gpui::ScrollHandle,
+    inspection_bar: hbs_ui::scrollbar::Scrollbar,
     /// The breakpoint list (FX-BRK).
     breakpoints: Entity<crate::BreakpointList>,
     /// The plan replay the debug keys walk while there is no run (FX-REPLAY), and what the
@@ -164,6 +203,7 @@ pub fn create_run_panel(
             ),
         ];
         let snapshot = s.runs.read(cx).snapshot();
+        let inspection_scroll = gpui::ScrollHandle::new();
         let mut view = RunPanel {
             last_notice: None,
             services: s,
@@ -185,6 +225,12 @@ pub fn create_run_panel(
             }),
             docked_tools: false,
             inspection: Default::default(),
+            inspect_widths: None,
+            inspection_bar: hbs_ui::scrollbar::Scrollbar::new(
+                hbs_ui::scrollbar::ScrollAxis::Horizontal,
+                inspection_scroll.clone(),
+            ),
+            inspection_scroll,
             breakpoints,
             replaying: None,
             replay_frame: None,
@@ -331,8 +377,8 @@ impl RunPanel {
         let phase = current.map(|r| r.phase);
         let status = current.map(|r| r.state_words(crate::model_language(lang)));
         let st = self.services.station.read(cx).snapshot();
-        let start = match self.start_reason_in(lang, &snapshot, cx) {
-            Some(reason) => disabled(&reason),
+        let start = match self.start_block_for(&snapshot, cx) {
+            Some(cause) => disabled(&cause.clause_in(lang)),
             None => ActionState::Enabled,
         };
         let debug = current.and_then(|r| crate::debug_controls::frame(lang, r));
@@ -346,7 +392,7 @@ impl RunPanel {
         // off with the last run's DUT and target, before the key is pressed (FR-UXB-28).
         let context = self.services.context.read(cx).snapshot();
         let rerun = match snapshot.last.as_deref() {
-            None => disabled(lang.label("No previous run", "마지막 실행 없음")),
+            None => disabled(lang.label("no previous run", "마지막 실행 없음")),
             Some(last) => match crate::launch::rerun_differs(lang, last, &context) {
                 Some(reason) => disabled(&reason),
                 None => start.clone(),
@@ -510,9 +556,15 @@ impl RunPanel {
                     rows.into()
                 },
             );
-        self.inspection = current.map_or_else(Default::default, |r| {
+        let inspection = current.map_or_else(Default::default, |r| {
             crate::inspection::lines(lang, r, &st, self.registry.as_deref())
         });
+        if self.inspection.readings != inspection.readings
+            || self.inspection.unknown_targets != inspection.unknown_targets
+        {
+            self.inspect_widths = None;
+        }
+        self.inspection = inspection;
         // The person line asked now (FX-ASK2), its time left on the model's clock; or, while
         // none is asked, how the last line ended without the person's answer (FX-ASK3).
         let person =
@@ -574,41 +626,29 @@ impl RunPanel {
     /// operation's `start_simulation` and `start_bench_run` give this one judgment: a run or a
     /// launch in progress, the engine that cannot be launched, an engine session that is open.
     pub fn start_reason(&self, cx: &App) -> Option<hbs_schema::language::LocalizedText> {
-        let snapshot = self.services.runs.read(cx).snapshot();
-        let [english, korean] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
-            .map(|lang| self.start_reason_in(lang, &snapshot, cx));
-        Some(hbs_schema::language::LocalizedText {
-            english: english?,
-            korean: korean?,
-        })
+        let cause = self.start_block(cx)?;
+        Some(crate::words(|lang| cause.answer_in(lang)))
     }
-    /// [시작]'s judgment in `lang` over the runs snapshot `snapshot`.
-    fn start_reason_in(
-        &self,
-        lang: hbs_ui::UiLanguage,
-        snapshot: &RunsSnapshot,
-        cx: &App,
-    ) -> Option<String> {
+    /// The same typed judgment for both the card's displayed reason and its protocol answer.
+    pub fn start_block(&self, cx: &App) -> Option<RunStartBlock> {
+        self.start_block_for(&self.services.runs.read(cx).snapshot(), cx)
+    }
+
+    fn start_block_for(&self, snapshot: &RunsSnapshot, cx: &App) -> Option<RunStartBlock> {
         let phase = snapshot.current.as_deref().map(|r| r.phase);
         let station = self.services.station.read(cx);
         let st = station.snapshot();
         if phase.is_some_and(|p| p != Phase::Ended) || self.launch.read(cx).work.is_some() {
-            Some(
-                lang.label("Another run is in progress", "다른 실행이 진행 중임")
-                    .to_owned(),
-            )
+            Some(RunStartBlock::RunInProgress)
         } else if !station.can_attempt_launch()
-            && let Err(e) = &st.engine
+            && let Err(cause) = &st.engine
         {
-            Some(e.message_in(crate::model_language(lang)))
+            Some(RunStartBlock::Engine(cause.clone()))
         } else if !matches!(
             st.session,
             SessionState::Idle | SessionState::Ended(_) | SessionState::Ready
         ) {
-            Some(
-                lang.label("Engine session open", "엔진 세션이 열려 있음")
-                    .to_owned(),
-            )
+            Some(RunStartBlock::SessionOpen)
         } else {
             None
         }
@@ -654,7 +694,7 @@ impl RunPanel {
             .as_ref()
             .ok_or_else(|| {
                 error(crate::words(|lang| {
-                    lang.label("No run to stop", "정지할 실행 없음")
+                    lang.label("no run to stop", "정지할 실행 없음")
                 }))
             })?
             .id;
@@ -671,7 +711,7 @@ impl RunPanel {
         available(self.frame.rerun.as_ref())?;
         let last = self.snapshot.last.as_ref().ok_or_else(|| {
             error(crate::words(|lang| {
-                lang.label("No previous run", "마지막 실행 없음")
+                lang.label("no previous run", "마지막 실행 없음")
             }))
         })?;
         let choices = self.snapshot.last_choices.clone();
@@ -745,7 +785,7 @@ fn stop_state_in(
             (None, Some((Phase::Starting, _))) => {
                 disabled(hbs_schema::language::StatusWord::Starting.label_with(lang.labels()))
             }
-            _ => disabled(lang.label("No run to stop", "정지할 실행 없음")),
+            _ => disabled(lang.label("no run to stop", "정지할 실행 없음")),
         },
     };
     let in_progress = current.is_some_and(|r| r.phase != Phase::Ended);
@@ -769,11 +809,11 @@ fn next_target(lang: hbs_ui::UiLanguage, target: Option<hbs_workspace::Target>) 
 /// Why Stop is off while the stop the person sent awaits the engine's reply (ux 3, the bench
 /// request axis: the same meaning).
 pub(crate) const AWAITING_ENGINE: hbs_ui::UiPhrase =
-    hbs_ui::UiPhrase::new("Awaiting engine response", "엔진 응답 대기");
+    hbs_ui::UiPhrase::new("awaiting engine response", "엔진 응답 대기");
 /// Why Stop is off once the engine accepted the second stop, of a debug run or not (ux 7,
 /// S3-C decisions 93.3).
 pub(crate) const STOP_ALREADY_REQUESTED: hbs_ui::UiPhrase =
-    hbs_ui::UiPhrase::new("Stop already requested", "정지가 이미 요청됨");
+    hbs_ui::UiPhrase::new("stop already requested", "정지가 이미 요청됨");
 fn available(s: Option<&ActionState>) -> Result<(), RunPanelError> {
     match s {
         Some(ActionState::Enabled) => Ok(()),
@@ -986,7 +1026,7 @@ impl RunPanel {
     }
 }
 impl Render for RunPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let lang = self.appearance.read(cx).snapshot().language;
         let style = self.appearance.read(cx).snapshot();
         if let Some(surface) = crate::review::surface(
@@ -1041,6 +1081,7 @@ impl Render for RunPanel {
             .and_then(|p| p.path.file_name())
             .and_then(|n| n.to_str())
             .map(|n| n.strip_suffix(".dut.toml").unwrap_or(n));
+        let key_width = gpui::px(45.);
         let run = style
             .section(lang.label("Run", "실행"))
             .child(
@@ -1048,35 +1089,61 @@ impl Render for RunPanel {
                     lang.label("Kind", "종류"),
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_center()
                         .min_w_0()
-                        .child(crate::label(
+                        .child(div().flex_none().child(crate::label(
                             lang,
                             self.frame.stage.clone(),
                             Icon::Info,
                             &self.appearance,
-                        ))
+                        )))
                         .children(active_profile.map(|p| {
-                            hbs_ui::TruncatedLabel::new(
-                                "run-profile-name",
-                                format!(" · {p}"),
-                                self.appearance.clone(),
+                            div().min_w(style.metrics.scaled_px(48.)).flex_1().child(
+                                hbs_ui::TruncatedLabel::new(
+                                    "run-profile-name",
+                                    format!(" · {p}"),
+                                    self.appearance.clone(),
+                                ),
                             )
                         })),
-                    gpui::px(74.),
+                    key_width,
                 ),
             )
             .child(style.section_row_with_label_width(
                 lang.label("State", "상태"),
                 crate::label(lang, status.to_owned(), icon, &self.appearance),
-                gpui::px(74.),
+                key_width,
             ))
             .when_some(self.frame.debug.as_ref(), |section, debug| {
-                section.child(style.section_row_with_label_width(
-                    lang.label("Clock", "시계"),
-                    div().whitespace_nowrap().child(debug.timestamp.clone()),
-                    gpui::px(74.),
-                ))
+                let (time, clock) = debug
+                    .timestamp
+                    .split_once(" · ")
+                    .map_or((debug.timestamp.as_str(), None), |(time, clock)| {
+                        (time, Some(clock))
+                    });
+                section.child(
+                    style.section_row_with_label_width(
+                        lang.label("Clock", "시계"),
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(gpui::px(style.metrics.space()))
+                            .child(
+                                hbs_ui::painted_text(time.to_owned())
+                                    .flex_none()
+                                    .whitespace_nowrap(),
+                            )
+                            .children(clock.map(|clock| {
+                                hbs_ui::painted_text(format!("· {clock}"))
+                                    .flex_none()
+                                    .whitespace_nowrap()
+                                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                            })),
+                        key_width,
+                    ),
+                )
             })
             .when_some(self.replay_frame.as_ref(), |section, replay| {
                 section.child(style.section_row(lang.label("Plan", "계획"), replay.clock.clone()))
@@ -1122,8 +1189,8 @@ impl Render for RunPanel {
             .id("run-summary")
             .debug_selector(|| "run-summary-column".into())
             .w(gpui::relative(0.33))
+            .min_w(style.metrics.scaled_px(237.))
             .max_w(gpui::px(style.metrics.rem_pixels(32.)))
-            .min_w_0()
             .min_h_0()
             .overflow_y_scroll()
             .child(run)
@@ -1225,75 +1292,7 @@ impl Render for RunPanel {
                     .when(
                         !self.inspection.readings.is_empty()
                             || !self.inspection.unknown_targets.is_empty(),
-                        |d| {
-                            let cell = |j: usize| {
-                                div()
-                                    .min_w_0()
-                                    .w(gpui::relative([0.24, 0.17, 0.19, 0.14, 0.26][j]))
-                            };
-                            let headers = [
-                                lang.label("Reading", "읽기"),
-                                lang.label("Value", "값"),
-                                lang.label("Origin", "출처"),
-                                lang.label("Source", "원천"),
-                                lang.label("Clock", "시계"),
-                            ];
-                            d.child(
-                                style
-                                    .table_header(hbs_ui::table::TableHeaderStyle::Readings)
-                                    .children(
-                                        headers
-                                            .into_iter()
-                                            .enumerate()
-                                            .map(|(j, h)| cell(j).child(hbs_ui::painted_text(h))),
-                                    ),
-                            )
-                            .children(self.inspection.readings.iter().enumerate().map(
-                                |(i, cells)| {
-                                    let full = self.inspection.lines
-                                        [self.inspection.first_reading + i]
-                                        .0
-                                        .clone();
-                                    div()
-                                        .h(gpui::px(style.metrics.row_height()))
-                                        .items_center()
-                                        .flex()
-                                        .border_b_1()
-                                        .border_color(
-                                            style.theme.color(hbs_ui::theme::Token::BorderVariant),
-                                        )
-                                        .children(cells.iter().enumerate().map(|(j, text)| {
-                                            let label = hbs_ui::TruncatedLabel::new(
-                                                ("inspect-cell", 5 * i + j),
-                                                text.clone(),
-                                                self.appearance.clone(),
-                                            )
-                                            .with_tooltip(full.clone());
-                                            cell(j).child(if j == 1 { label.code() } else { label })
-                                        }))
-                                },
-                            ))
-                            .children(
-                                self.inspection.unknown_targets.iter().map(|(i, k)| {
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .h(gpui::px(style.metrics.row_height()))
-                                        .child(cell(0).child(k.clone()))
-                                        .child(
-                                            cell(1).child(
-                                                hbs_ui::TruncatedLabel::new(
-                                                    ("inspect-unknown", *i),
-                                                    lang.label("Unknown", "알 수 없음"),
-                                                    self.appearance.clone(),
-                                                )
-                                                .color(hbs_ui::theme::Token::TextMuted)
-                                                .with_tooltip(self.inspection.lines[*i].0.clone()),
-                                            ),
-                                        )
-                                }),
-                            )
-                        },
+                        |d| d.child(self.inspect_table(style, window)),
                     )
                     .children(
                         self.inspection

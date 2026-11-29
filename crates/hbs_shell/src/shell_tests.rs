@@ -911,12 +911,12 @@ fn the_safety_button_offered_without_a_connection_is_drawn_and_asks(cx: &mut Tes
     assert_eq!(asked.get(), 1);
     f.cx.update(|_, cx| {
         f.view.update(cx, |s, cx| {
-            s.set_safety_unavailable(Some("Awaiting engine response".into()), cx)
+            s.set_safety_unavailable(Some("awaiting engine response".into()), cx)
         })
     });
     f.draw();
     assert!(
-        f.cx.debug_bounds("bench-safe-unavailable:Unavailable (Awaiting engine response)")
+        f.cx.debug_bounds("bench-safe-unavailable:Unavailable (awaiting engine response)")
             .is_some()
     );
     f.cx.simulate_click(fixed.center(), Modifiers::none());

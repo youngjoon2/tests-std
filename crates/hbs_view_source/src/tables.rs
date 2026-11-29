@@ -17,7 +17,7 @@ use hbs_workspace::{CompletionItem, Finding, FixState, TokenClass, TomlTokenClas
 pub const CONTEXT_EDIT_STRUCTURE: UiPhrase = UiPhrase::new("Edit structure", "구조 편집");
 /// Why the structure item cannot be chosen: the document is no test file.
 pub const CONTEXT_NOT_A_TEST_FILE: UiPhrase =
-    UiPhrase::new("Not a test file", "테스트 파일이 아님");
+    UiPhrase::new("not a test file", "테스트 파일이 아님");
 
 /// The words of the four diagnostic severities in counts and on marks (`ux.md` 3, the axis
 /// "진단" and the fixed phrase `풀리지 않음`; plan OD-40, ADR 0028). In the order the strip

@@ -274,34 +274,91 @@ fn timeout_limit(origin: u16, end: u16, style: UiStyle) -> AnyElement {
     .into_any_element()
 }
 
-pub(crate) fn limit_sample(lead: bool, style: UiStyle) -> AnyElement {
-    if lead {
-        glyph(
-            MarkKind::WindowBar,
-            Some(hbs_ui::lane::LaneShape {
-                origin: TRACK / 2,
-                start: 0,
-                end: TRACK,
-                lead: true,
-            }),
-            None,
-            0,
-            style,
-        )
-    } else {
-        timeout_limit(0, TRACK, style)
-    }
-}
-
-/// An illustrative swatch in the legend never contributes to the plan's axis.
-pub(crate) fn legend_mark(kind: MarkKind, style: UiStyle) -> AnyElement {
+/// Shape key for the diagram footer. Its samples never contribute to plan data or the time axis.
+pub(crate) fn legend(style: UiStyle) -> impl IntoElement {
+    let lang = style.language;
     let sample = hbs_ui::lane::LaneShape {
         origin: 0,
         start: TRACK / 4,
-        end: TRACK * 3 / 4,
+        end: 3 * TRACK / 4,
         lead: false,
     };
-    glyph(kind, Some(sample), Some((1, 3)), 4, style)
+    let mark = |kind| glyph(kind, Some(sample), None, 0, style);
+    let dashed = |name: &'static str, color| {
+        div()
+            .debug_selector(move || name.into())
+            .size_full()
+            .border_1()
+            .border_dashed()
+            .border_color(style.theme.color(color))
+            .into_any_element()
+    };
+    let lead = glyph(
+        MarkKind::WindowBar,
+        Some(hbs_ui::lane::LaneShape {
+            origin: TRACK,
+            start: 0,
+            end: TRACK,
+            lead: true,
+        }),
+        None,
+        0,
+        style,
+    );
+    div()
+        .id("diagram-legend")
+        .debug_selector(|| "diagram-legend".into())
+        .min_w_0()
+        .max_w(style.metrics.scaled_px(520.))
+        .overflow_y_scroll()
+        .flex()
+        .flex_wrap()
+        .justify_end()
+        .gap_x(style.metrics.scaled_px(14.))
+        .gap_y(style.metrics.scaled_px(6.))
+        .text_size(px(style.metrics.secondary_size()))
+        .text_color(style.theme.color(Token::TextMuted))
+        .children(
+            [
+                (mark(MarkKind::ActionTick), lang.label("Action", "동작")),
+                (mark(MarkKind::WindowBar), lang.label("Window", "창")),
+                (
+                    lead,
+                    lang.label("Command to reply (unknown)", "지령부터 응답까지(모름)"),
+                ),
+                (
+                    mark(MarkKind::AlwaysBand),
+                    lang.label("Inside window", "창 안"),
+                ),
+                (
+                    mark(MarkKind::HoldMark),
+                    lang.label("for (hold)", "for (유지)"),
+                ),
+                (
+                    dashed("diagram-legend-wait", Token::Warning),
+                    lang.label("Wait until (up to)", "조건 대기(상한)"),
+                ),
+                (
+                    dashed("diagram-legend-unknown", Token::TextMuted),
+                    lang.label("Unknown length", "모르는 길이"),
+                ),
+            ]
+            .map(|(sample, words)| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(style.metrics.scaled_px(6.))
+                    .child(
+                        div()
+                            .flex_none()
+                            .relative()
+                            .w(style.metrics.scaled_px(18.))
+                            .h(style.metrics.scaled_px(9.))
+                            .child(sample),
+                    )
+                    .child(hbs_ui::painted_text(words))
+            }),
+        )
 }
 
 fn glyph(

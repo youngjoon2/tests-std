@@ -92,7 +92,11 @@ TGL-SOFT: 조금 둥근 토글 스위치」). 목록·트리·표의 이름은 U
 
 `metrics::FONT_FAMILY`는 IBM Plex Sans KR이고, `metrics::CODE_FONT_FAMILY`는 D2Coding이다. `install_fonts`가 앱에 등록하는 세 파일과 배포판·라이선스는 [키트 고지](../../crates/hbs_ui/NOTICE.md)에 있다.
 
-`TruncatedLabel::heading()`은 짧은 구역 이름을 보조 단계, semibold, 흐린 색으로 그리고 조형된 글자 묶음 사이에 0.06em을 둔다. 표시 폭과 말줄임 계산에도 이 간격이 들어간다. 완성형·분해형 한글과 결합 기호는 묶음 안의 원래 글리프 위치를 지킨다. `TreeSource::visual_depth(index, depth)`는 행의 들여쓰기만 바꾼다. 기본값은 원래 깊이이며, 구역 머리 아래 첫 파일을 왼쪽에 맞추는 소스는 `depth.saturating_sub(1)`을 돌려준다. 행 검증, 부모 키 탐색, 복사와 프레임의 깊이는 원래 트리 자료를 따른다. 구역 머리는 1.85rem, 일반 행은 1.6rem이며, 둘째 구역부터 머리 앞에 UI 14 기준 6 DIP를 둔다. 첫 행의 `row_style(0).section`을 선언한 트리는 구역 높이를 가상화하는 `gpui::list`를 쓴다. 처음에 일반 행이 있는 구역 트리는 `TreeSource::has_sections()`를 선언한다. 일반 트리는 `uniform_list`를 쓴다.
+`TruncatedLabel::heading()`은 짧은 구역 이름을 보조 단계, semibold, 흐린 색으로 그리고 조형된 글자 묶음 사이에 0.06em을 둔다. 표시 폭과 말줄임 계산에도 이 간격이 들어간다. 완성형·분해형 한글과 결합 기호는 묶음 안의 원래 글리프 위치를 지킨다. `UiStyle::section_with_hint(heading, hint)`는 제공한 힌트를 구역 머리 오른쪽에 흐린 보조 글로 둔다. 힌트가 없는 구역은 `section(heading)`으로 연다.
+
+`TreeDetailStyle::Leading { width_at_14 }`는 행의 보조 글을 아이콘 뒤, 본문 앞에 고정 폭 열로 놓는다. 폭은 UI 14의 DIP로 주며 확대 비율을 따른다. 보조 글은 흐린 보조 단계, 이름은 남은 폭의 본문 단계다. 양쪽 모두 긴 글의 끝을 줄이고 원천이 준 `row_tooltip`이 있으면 그 전문을 보인다. 행 수와 가상화 방식은 그대로다.
+
+`TreeSource::visual_depth(index, depth)`는 행의 들여쓰기만 바꾼다. 기본값은 원래 깊이이며, 구역 머리 아래 첫 파일을 왼쪽에 맞추는 소스는 `depth.saturating_sub(1)`을 돌려준다. 행 검증, 부모 키 탐색, 복사와 프레임의 깊이는 원래 트리 자료를 따른다. 구역 머리는 1.85rem, 일반 행은 1.6rem이며, 둘째 구역부터 머리 앞에 UI 14 기준 6 DIP를 둔다. 첫 행의 `row_style(0).section`을 선언한 트리는 구역 높이를 가상화하는 `gpui::list`를 쓴다. 처음에 일반 행이 있는 구역 트리는 `TreeSource::has_sections()`를 선언한다. 일반 트리는 `uniform_list`를 쓴다.
 
 ## 토큰 목록과 요소 대응
 
@@ -1514,9 +1518,9 @@ A1.1~A1.13과 6절의 a, d, e)으로 채웠다. 그 답도 [출발점]이다. �
 | `FIND_LOWER_BOUND_SUFFIX` | ` or more` | ` 이상`(앞에 빈칸) | 하한인 개수의 뒤 |
 | `FIND_PREVIOUS_TOOLTIP`, `FIND_NEXT_TOOLTIP`, `FIND_CASE_TOOLTIP`, `FIND_CLOSE_TOOLTIP` | `Previous match`, `Next match`, `Match case`, `Close` | `이전 일치`, `다음 일치`, `대소문자 구분`, `닫기` | 단추의 툴팁 |
 | `REPLACE_BUTTON`, `REPLACE_ALL_BUTTON` | `Replace`, `Replace all` | `바꾸기`, `모두 바꾸기` | 단추 |
-| `FIND_UNAVAILABLE_NO_QUERY` | `Unavailable (No search text)` | `쓸 수 없음(검색어 없음)` | 상태 `EmptyQuery`에서 꺼진 바꾸기 단추 |
-| `FIND_UNAVAILABLE_SEARCHING` | `Unavailable (Searching)` | `쓸 수 없음(찾는 중)` | 상태 `Searching`에서 |
-| `FIND_UNAVAILABLE_NO_MATCH` | `Unavailable (No matches)` | `쓸 수 없음(일치 없음)` | 상태 `NoMatch`에서 |
+| `FIND_UNAVAILABLE_NO_QUERY` | `Unavailable (no search text)` | `쓸 수 없음(검색어 없음)` | 상태 `EmptyQuery`에서 꺼진 바꾸기 단추 |
+| `FIND_UNAVAILABLE_SEARCHING` | `Unavailable (searching)` | `쓸 수 없음(찾는 중)` | 상태 `Searching`에서 |
+| `FIND_UNAVAILABLE_NO_MATCH` | `Unavailable (no matches)` | `쓸 수 없음(일치 없음)` | 상태 `NoMatch`에서 |
 
 `쓸 수 없음(이유)`의 틀은 `ux.md` 3절의 선언된 짝이다. 키트는 `hbs_schema`를 모르므로 짝과 같은지는
 조립의 시험이 본다(`hbstudio` `tests\lang`).
@@ -3026,6 +3030,7 @@ pub const MENU_EMPTY: UiPhrase;              // "No items" / "항목 없음"
 - **창의 언어.** `UiLanguage`는 창의 표시 언어이고 `UiAppearance`가 쥔다. 그리기는 `UiStyle::language`로 읽는다. 문구는 사용자 값을 끼우기 전에 고른다: 파일 이름이나 장비의 응답이 라벨과 맞아떨어질 수 없다(`src/appearance.rs`의 문서 주석). `ui_format!`은 두 형식 문자열을 컴파일 때 검사하고, 끼우는 인자는 원래 바이트 그대로다.
 - **그린 글의 선택자.** 키트가 그리는 고정 문구, 툴팁의 글, 글 단추(아이콘만 있는 단추는 빼고), 비어 있는 입력 칸의 자리 문구, 고르기 목록의 행과 이유는 `text_selector(글)`을 디버그 선택자로 단다. 창 없는 시험은 `debug_bounds`로 그 글이 마지막 프레임에 그려졌는지 읽는다. 상태 표(`StatusLabel`)는 지금처럼 `status:{아이콘}:{글}`이다. 탭은 `tab:{라벨}`, 탭의 닫기 표시는 `tab-close:{라벨}`을 단다.
 - **오류 글.** 키트의 오류(`InputError`, `EditorError`, `ModalError`, `TabItemError`, `PickerError`, 표와 트리의 오류)는 `message_in(언어)`(또는 `text_in`)로 두 언어를 준다. 받는 쪽은 오류를 그대로 받아 창의 언어로 쓴다. 한국어를 고르던 이들의 `Display`(그래서 `std::error::Error`도)와 `debug_display::manual_outcome(word)`를 지웠다(S7-LANG4): 기본 언어는 없고 부르는 쪽이 `manual_outcome_in(언어, word)`처럼 창의 언어를 준다. 트리의 걸린 행이 그리는 결함의 글도 창의 언어다. 견본 창(`examples/gallery`)은 제품 화면이 아니고 자기 글이 한국어라 `PAGE_LANGUAGE`(한국어)를 이름 붙여 준다.
+- `InputError::unavailable_reason_in(lang)`은 설정 입력칸이 꺼진 이유를 준다. 영어 입력 한도 등 고정 이유는 소문자로 시작하고 `UTF-16` 약어는 그대로 쓴다.
 - **고정 어휘.** 키트는 `hbs_schema`를 모른다. 키트의 낱말 가운데 `ux.md` 3절에 든 것(`낡음`, `저장 안 됨`, `쓸 수 없음(이유)`의 틀)이 선언된 짝과 같은지는 `hbstudio`의 시험이 본다.
 
 ## 꾸러미 FX-UI1b (물결 2): 키트 몫

@@ -440,9 +440,9 @@ test Welcome banner
 
 | 꺼지는 때 | 단추 끝에 붙는 글 | English |
 |---|---|---|
-| 실행이 아직 끝나지 않았을 때 | 「· 쓸 수 없음(실행 중)」 | · Unavailable (Running) |
-| 화면의 벤치 상태가 오래되었을 때 | 「· 쓸 수 없음(현재 벤치 상태를 확인할 수 없음)」 | · Unavailable (The current bench state is unknown) |
-| 벤치에 보낸 요청을 처리하는 중일 때 | 「· 쓸 수 없음(벤치 요청의 응답을 기다리는 중)」 | · Unavailable (Waiting for a bench reply) |
+| 실행이 아직 끝나지 않았을 때 | 「· 쓸 수 없음(실행 중)」 | · Unavailable (running) |
+| 화면의 벤치 상태가 오래되었을 때 | 「· 쓸 수 없음(현재 벤치 상태를 확인할 수 없음)」 | · Unavailable (the current bench state is unknown) |
+| 벤치에 보낸 요청을 처리하는 중일 때 | 「· 쓸 수 없음(벤치 요청의 응답을 기다리는 중)」 | · Unavailable (waiting for a bench reply) |
 
 고른 뒤에는 이렇게 됩니다.
 
@@ -1054,7 +1054,7 @@ test Example
 | 「삭제」 | Delete | 블록을 딸린 주석과 함께 지웁니다 |
 | 「위로 이동」 「아래로 이동」 | Move up, Move down | 같은 소속 안에서 한 칸 옮깁니다 |
 
-- 고른 줄이 없으면 「파일에 추가」 말고는 모두 「쓸 수 없음(선택한 줄 없음)」(Unavailable (No selected line))으로 꺼집니다. 빈 파일에서는 「파일에 추가」를 쓰세요.
+- 고른 줄이 없으면 「파일에 추가」 말고는 모두 「쓸 수 없음(선택한 줄 없음)」(Unavailable (no selected line))으로 꺼집니다. 빈 파일에서는 「파일에 추가」를 쓰세요.
 - 그 자리에 넣을 수 있는 것이 없으면 이 화면으로 돌아와 이유를 보입니다.
 - 「삭제」와 두 이동은 묻는 것 없이 바로 미리 보기로 갑니다.
 
@@ -4408,7 +4408,7 @@ AI 조작이 시작한 실행은 기록 머리에 시작한 쪽이 남고, 네 �
 | 「저장 안 된 편집 {경로}」 | Unsaved edits {path} | 실행 입력에 저장 안 된 편집이 있음 |
 | 「대상 · 벤치 실행」, 「대상 · 시뮬레이션 실행」 | Target · Bench run, Target · Simulation run | 고른 대상이 그 실행 동작의 대상과 다름 |
 | 「대상을 고르지 않음」 | Target not selected | 벤치 실행인데 대상을 고르지 않음 |
-| 「DUT 프로필을 고르지 않음」, 「고른 DUT 프로필이 작업공간의 것이 아님」 | No DUT profile selected, The chosen DUT profile is not the workspace's | 실행, 계획, 계획 재생의 DUT 프로필 |
+| 「DUT 프로필을 고르지 않음」, 「고른 DUT 프로필이 작업공간의 것이 아님」 | no DUT profile selected, the chosen DUT profile is not the workspace's | 실행, 계획, 계획 재생의 DUT 프로필 |
 | 「프로젝트에 없는 DUT 프로필 {이름}」, 「프로젝트에 없는 벤치 파일 {이름}」 | No such DUT profile in the project {name}, No such bench file in the project {name} | 고르기의 이름 |
 | 「태그 이름이 아님 {태그}」 | Not a tag name {tag} | 실행의 태그 |
 | 「레지스트리에 없는 전송 {드라이버} · {전송}」 | No such transport in the registry {driver} · {transport} | 벤치 탐색 |
@@ -5097,20 +5097,20 @@ export_version,source,rehearsal,dut,file,test_line,id,title,n,kind,part,line_fil
 
 | 이유 | English | 뜻 |
 |---|---|---|
-| 「열린 폴더 없음」 | No open folder | 폴더를 아직 열지 않았습니다 |
-| 「열린 문서 탭 없음」 | No open document tab | 활성 문서 탭이 없습니다 |
-| 「실행 중」 | Running | 실행이 끝나지 않았습니다 |
-| 「이 탭에 해당 보기가 없음」 | View unavailable for this tab | 지금 탭에 그 보기가 없습니다. `.csv` 탭이나 **[CSV]** 보기에서 「편집기: …」, 「보기: 단계」, 「보기: 다이어그램」, 「시나리오: 구조 편집」을 고를 때, `.hbt`가 아닌 탭에서 「편집기: 문서 정리」를 고를 때, `.hbt`나 `.csv`가 아닌 탭에서 「테스트 형식 전환」, 「테스트 파일 내보내기」를 고를 때도 이 이유입니다 |
-| 「팩 자리를 받지 않음」 | Pack location unavailable | 팩 자리를 받지 못해 분석과 그에 딸린 패널이 없습니다 |
-| 「최근 폴더 없음」 | No recent folder | 「프로젝트: 최근 폴더 열기」로 고를 폴더가 없습니다 |
-| 「고른 기록 없음」 | No record selected | 「결과:」 명령이 다룰 기록을 결과 패널에서 고르지 않았습니다 |
-| 「열린 에이전트 세션 없음」 | No open agent session | 「대화: 첨부 고르기」, 「대화: 세션 닫기」가 다룰 세션이 없습니다 |
-| 「원문 테스트 탭 없음」 | No source test tab | 「디버그: 중단점 켜고 끄기」를 쓸 `.hbt` 원문 보기가 없습니다 |
-| 「진행할 기록 위치 없음」 | No record position to step to | 결과 패널에 포커스가 있는데 걸을 기록 위치가 없거나 기록 끝입니다. 결과 패널에서 「디버그: 일시 정지」도 이 이유로 꺼집니다 |
-| 「현재 디버그 위치에서 쓸 수 없음」 | Not possible at the current debug position | 지금 실행의 디버그 상태에서는 그 「디버그:」 명령을 쓸 수 없습니다. 진행 중인 실행도, 결과 패널의 기록 걷기도, 열린 계획 재생도 없고 활성 탭이 `.hbt` 문서가 아닐 때도 이 이유입니다([키가 무엇을 걷는지](#키가-무엇을-걷는지)) |
-| 「고른 중단점 없음」, 「중단점 없음」 | No breakpoint selected, No breakpoints | 「중단점:」 명령이 다룰 중단점이 목록에 없거나 고르지 않았습니다 |
+| 「열린 폴더 없음」 | no open folder | 폴더를 아직 열지 않았습니다 |
+| 「열린 문서 탭 없음」 | no open document tab | 활성 문서 탭이 없습니다 |
+| 「실행 중」 | running | 실행이 끝나지 않았습니다 |
+| 「이 탭에 해당 보기가 없음」 | no such view for this tab | 지금 탭에 그 보기가 없습니다. `.csv` 탭이나 **[CSV]** 보기에서 「편집기: …」, 「보기: 단계」, 「보기: 다이어그램」, 「시나리오: 구조 편집」을 고를 때, `.hbt`가 아닌 탭에서 「편집기: 문서 정리」를 고를 때, `.hbt`나 `.csv`가 아닌 탭에서 「테스트 형식 전환」, 「테스트 파일 내보내기」를 고를 때도 이 이유입니다 |
+| 「팩 자리를 받지 않음」 | pack location not provided | 팩 자리를 받지 못해 분석과 그에 딸린 패널이 없습니다 |
+| 「최근 폴더 없음」 | no recent folder | 「프로젝트: 최근 폴더 열기」로 고를 폴더가 없습니다 |
+| 「고른 기록 없음」 | no record selected | 「결과:」 명령이 다룰 기록을 결과 패널에서 고르지 않았습니다 |
+| 「열린 에이전트 세션 없음」 | no open agent session | 「대화: 첨부 고르기」, 「대화: 세션 닫기」가 다룰 세션이 없습니다 |
+| 「원문 테스트 탭 없음」 | no source test tab | 「디버그: 중단점 켜고 끄기」를 쓸 `.hbt` 원문 보기가 없습니다 |
+| 「진행할 기록 위치 없음」 | no record position to step to | 결과 패널에 포커스가 있는데 걸을 기록 위치가 없거나 기록 끝입니다. 결과 패널에서 「디버그: 일시 정지」도 이 이유로 꺼집니다 |
+| 「현재 디버그 위치에서 쓸 수 없음」 | not possible at the current debug position | 지금 실행의 디버그 상태에서는 그 「디버그:」 명령을 쓸 수 없습니다. 진행 중인 실행도, 결과 패널의 기록 걷기도, 열린 계획 재생도 없고 활성 탭이 `.hbt` 문서가 아닐 때도 이 이유입니다([키가 무엇을 걷는지](#키가-무엇을-걷는지)) |
+| 「고른 중단점 없음」, 「중단점 없음」 | no breakpoint selected, no breakpoints | 「중단점:」 명령이 다룰 중단점이 목록에 없거나 고르지 않았습니다 |
 | 「벤치 연결 또는 실행 중」 | bench connected or run in progress | 「프로젝트: 새 프로젝트」를 쓸 수 없습니다. 벤치 연결을 닫거나 실행이 끝난 뒤에 쓰세요 |
-| 「폴더를 훑는 중」 | The folder is being scanned | 「문제: 프로젝트 검사」를 아직 시작할 수 없습니다. 훑기가 끝난 뒤 다시 고르세요 |
+| 「폴더를 훑는 중」 | the folder is being scanned | 「문제: 프로젝트 검사」를 아직 시작할 수 없습니다. 훑기가 끝난 뒤 다시 고르세요 |
 
 ## 설정 창
 
@@ -5986,9 +5986,9 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 | 「· 버린 알림 {d}건」 | · {d} discarded notices |
 | 「안전 상태로 · 쓸 수 없음({이유})」(알림) | Make safe · Unavailable ({reason}) |
 | 「 · 요청을 보내지 않음: 장비를 직접 확인하세요」(위 알림의 꼬리) | · The request was not sent: check the devices directly |
-| 「열린 엔진 세션 없음」(안전 상태로의 이유) | No open engine session |
-| 「연결 안 됨」(안전 상태로의 이유) | Disconnected |
-| 「엔진 응답 대기」(안전 상태로의 이유) | Awaiting engine response |
+| 「열린 엔진 세션 없음」(안전 상태로의 이유) | no open engine session |
+| 「연결 안 됨」(안전 상태로의 이유) | disconnected |
+| 「엔진 응답 대기」(안전 상태로의 이유) | awaiting engine response |
 | 「통전 기록부를 읽지 못함: {글}」(연결 없이 기록부를 읽지 못했을 때 안전 상태로의 이유. 다섯 곳이 같음) | the energization ledger could not be read: {text} |
 | 「통전 가능성 남음 · {채널들} · [안전 상태로]로 벤치를 연결하지 않고 저장된 안전 계획을 보내거나 장비를 직접 확인하세요」(시작할 때의 알림) | May still be energized · {names} · Make safe sends their saved safety plan without connecting the bench, or check the devices directly |
 | 「벤치 {벤치} · 장비 {장비} · 끝점 {끝점} · 채널 {채널} · 역할 {역할}」(위 알림의 채널) | Bench {…} · Device {…} · Endpoint {…} · Channel {…} · Role {…} |
@@ -5999,7 +5999,7 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 | 「연결 없이 안전 상태로 · 벤치 파일 {경로} · {상태}」(답의 알림) | Make safe without a connection · Bench file {path} · {state} |
 | 「 · 앞선 벤치 요청의 답 뒤에 보냄」, 「 · 엔진 세션이 준비되면 보냄」(기다리는 누르기의 알림 꼬리) | · sent after the answer of the bench request before it, · sent once the engine session is ready |
 | 「안전 상태로 · 벤치 {벤치} · 벤치 파일 · 쓸 수 없음({이유}) · 요청을 보내지 않음: 장비를 직접 확인하세요」 | Make safe · Bench {name} · Bench file · Unavailable ({why}) · The request was not sent: check the devices directly |
-| 「벤치가 연결되어 있음」, 「통전 기록부를 읽지 않음」, 「통전 기록부를 읽지 못함: {글}」, 「마지막 조회의 통전 기록부에 채널 없음」, 「마지막 조회의 통전 기록부에 벤치 {벤치}의 채널 없음」(연결 없는 안전 상태로의 이유) | A bench is connected, the energization ledger has not been read, the energization ledger could not be read: {text}, no channel in the energization ledger at last read, no channel of bench {bench} in the energization ledger at last read |
+| 「벤치가 연결되어 있음」, 「통전 기록부를 읽지 않음」, 「통전 기록부를 읽지 못함: {글}」, 「마지막 조회의 통전 기록부에 채널 없음」, 「마지막 조회의 통전 기록부에 벤치 {벤치}의 채널 없음」(연결 없는 안전 상태로의 이유) | a bench is connected, the energization ledger has not been read, the energization ledger could not be read: {text}, no channel in the energization ledger at last read, no channel of bench {bench} in the energization ledger at last read |
 | 「엔진 세션이 끝남: {끝}」, 「경로를 제어 통로에 보낼 수 없음」, 「엔진의 답에 이 채널의 결과 없음」, 「엔진이 기록부 항목을 지움」, 「응답을 잃음: {까닭}」 | the engine session ended: {end}, the path cannot be sent over the control channel, the engine's answer has no result for this channel, Ledger entry cleared by the engine, Reply lost: {cause} |
 
 ### 확인 창
@@ -6117,7 +6117,7 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 | 「열린 문서 없음」 | No open document |
 | 「개요 없음」 | No outline |
 | `낡음` | Stale |
-| 「쓸 수 없음(분석이 이어지지 않음)」 | Unavailable (Analysis is not connected) |
+| 「쓸 수 없음(분석이 이어지지 않음)」 | Unavailable (analysis is not connected) |
 
 #### 문서 탭과 편집기
 
@@ -6141,13 +6141,13 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 | 「텍스트」(검사 층) | Text |
 | 「레지스트리」(검사 층) | Registry |
 | 「DUT 프로필과 벤치」(검사 층) | DUT profile and bench |
-| 「검사: 쓸 수 없음(이 파일 종류에는 없음)」(진단 띠) | Checks: Unavailable (Unavailable for this file type) |
-| 「레지스트리를 읽는 중」(층의 이유) | Loading registry |
-| 「TOML로 읽지 못함」(층의 이유) | Could not read as TOML |
-| 「DUT 프로필을 고르지 않음」(층의 이유) | No DUT profile selected |
-| 「DUT 프로필을 읽지 못함」(층의 이유) | Could not read the DUT profile |
-| 「DUT 절차 파일을 읽지 못함」(층의 이유) | Could not read the DUT procedure file |
-| 「프로젝트 파일에 문제가 있음」(층의 이유) | Problem with the project file |
+| 「검사: 쓸 수 없음(이 파일 종류에는 없음)」(진단 띠) | Checks: Unavailable (unsupported file type) |
+| 「레지스트리를 읽는 중」(층의 이유) | loading registry |
+| 「TOML로 읽지 못함」(층의 이유) | could not read as TOML |
+| 「DUT 프로필을 고르지 않음」(층의 이유) | no DUT profile selected |
+| 「DUT 프로필을 읽지 못함」(층의 이유) | could not read the DUT profile |
+| 「DUT 절차 파일을 읽지 못함」(층의 이유) | could not read the DUT procedure file |
+| 「프로젝트 파일에 문제가 있음」(층의 이유) | problem with the project file |
 | 「연 폴더의 경로가 절대 경로가 아님」(프로젝트 파일의 원인) | The open folder's path is not absolute |
 | 「연 폴더의 경로에 .. 조각이 있음」(프로젝트 파일의 원인) | The open folder's path has a .. segment |
 | 「TOML이 아니다: {세부}」(진단 `toml-syntax`) | Invalid TOML: {detail} |
@@ -6156,7 +6156,7 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 | 「완성: 후보 없음」 | Completion: No candidates |
 | 「완성: 쓸 수 없음({이유})」 | Completion: Unavailable ({reason}) |
 | 「팩: 알 수 없음」(완성 행의 팩 메모) | Pack: Unknown |
-| 「편집: 쓸 수 없음(안전 항목 읽기 전용)」 | Edit: Unavailable (Safety fields are read-only) |
+| 「편집: 쓸 수 없음(안전 항목 읽기 전용)」 | Edit: Unavailable (safety fields are read-only) |
 | 「글이 그사이 바뀌어 아무것도 바꾸지 않았습니다」 | The text changed before this was done; nothing changed |
 | 「문서가 이 편집을 받지 않았습니다」 | The document did not take the edit |
 | 「한도를 넘음: {n}바이트, 한도 {한도}바이트」(저장과 열기의 거절) | Limit exceeded: {bytes} bytes, limit {limit} bytes |
@@ -6177,9 +6177,9 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 | 「다음 일치」 | Next match |
 | 「일치 없음」 | No matches |
 | 「{지금}/{전체} 이상」(일치를 다 세지 못했을 때) | {지금}/{전체} or more |
-| 「쓸 수 없음(검색어 없음)」 | Unavailable (No search text) |
-| 「쓸 수 없음(찾는 중)」 | Unavailable (Searching) |
-| 「쓸 수 없음(일치 없음)」 | Unavailable (No matches) |
+| 「쓸 수 없음(검색어 없음)」 | Unavailable (no search text) |
+| 「쓸 수 없음(찾는 중)」 | Unavailable (searching) |
+| 「쓸 수 없음(일치 없음)」 | Unavailable (no matches) |
 | 「잘라내기」, 「복사」, 「붙여넣기」, 「모두 선택」, 「구조 편집」(문맥 메뉴) | Cut, Copy, Paste, Select all, Edit structure |
 | 「선택 없음」, 「클립보드에 글 없음」, 「테스트 파일이 아님」(문맥 메뉴의 꺼진 이유) | No selection, No text on the clipboard, Not a test file |
 | 「DUT 프로필 {이름}」(목록 프로필의 진단 메시지 뒤 줄) | DUT profile {name} |
@@ -6197,7 +6197,7 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 | **[위로 옮기기]** | Move up |
 | **[아래로 옮기기]** | Move down |
 | 「카드: {글}」(고른 카드) | Card: {words} |
-| 「쓸 수 없음(고른 카드 없음)」 | Unavailable (No card chosen) |
+| 「쓸 수 없음(고른 카드 없음)」 | Unavailable (no card chosen) |
 | 「소속 바뀜: {줄 목록}」 | Parent changed: {lines} |
 | 「들여쓰기만 바뀜: {줄 목록}」 | Indentation only: {lines} |
 | 「{n}줄」(줄 목록의 한 줄) | line {n} |
@@ -6283,7 +6283,7 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 | 「경로」 | Path |
 | 「질문」(`ask`의 칸) | Question |
 | 「지시」(`operator`의 칸) | Instruction |
-| 「쓸 수 없음(선택한 줄 없음)」 | Unavailable (No selected line) |
+| 「쓸 수 없음(선택한 줄 없음)」 | Unavailable (no selected line) |
 | 「선택한 팩이 없음」 | No selected pack |
 | 「[{줄}:{칸}]」, 「[{줄}:{칸}–{줄}:{칸}]」(미리 보기의 자리) | [{line}:{column}], [{line}:{column}–{line}:{column}] |
 
@@ -6357,7 +6357,7 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 | **[마지막 실행 다시]** | Rerun last |
 | 「{단추} · 찾는 중」 | {단추} · Searching |
 | 「정지할 실행 없음」 | No run to stop |
-| 「정지가 이미 요청됨」 | Stop already requested |
+| 「정지가 이미 요청됨」 | stop already requested |
 | 「실행 전 수락한 변경 줄 확인」 | Review accepted changes before running |
 | **[확인하고 실행]** | Confirm and run |
 | **[실행]** | Run |
@@ -6562,13 +6562,13 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 | 「안전 위치」 | Safe position |
 | 「{종류} 최소 (선택)」 | {종류} minimum (optional) |
 | 「{종류} 최대」 | {종류} maximum |
-| 「현재 벤치 연결의 관찰 없음」(수동 요청의 거부 이유) | No observation of the current bench connection |
+| 「현재 벤치 연결의 관찰 없음」(수동 요청의 거부 이유) | no observation of the current bench connection |
 | 「무장 또는 일시 정지 확인 필요」 | Armed or paused state must be confirmed |
-| 「수동 세션 한계 없음」 | No manual session limit |
+| 「수동 세션 한계 없음」 | no manual session limit |
 | 「실행 위치 또는 벤치 상태가 바뀜」 | Run position or bench state changed |
 | 「{인자} · 보낼 수 없는 값({까닭})」 | {인자} · Value cannot be sent ({cause}) |
 | 「벤치 연결 {n}」, 「시뮬레이션 실행 {id} · {실행 상태}」(머리) | Bench connection {n}, Simulation run {id} · {run state} |
-| 「쓸 수 없음(시뮬레이션 세션에는 수동 조작이 없음)」 | Unavailable (No manual operation in a simulation session) |
+| 「쓸 수 없음(시뮬레이션 세션에는 수동 조작이 없음)」 | Unavailable (no manual operation in a simulation session) |
 | 「효과 등급 · {등급}」, 「효과 등급 · {등급} · 가드 {등급}」 | Effect class · {class}, Effect class · {class} · Guard {class} |
 | 「타입 {이름}」, 「드라이버 {id}」, 「장비 {이름}」, 「 · 역할 {이름}」, 「기본」(고르는 칸의 곁 글) | Type {name}, Driver {id}, Device {name}, · Role {name}, Default |
 | 「후보 없음」(콤보 상자의 빈 목록) | No candidates |
@@ -6759,7 +6759,7 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 | 「step 범위 밖이 바뀐 사본」 | Copy changed outside the step range |
 | 「AI 조작의 답을 보내지 못함」, 「카드 {n} · {시스템의 글}」(기록 행) | AI operation answer not sent, card {n} · {system text} |
 
-에이전트 단추 **[Claude]** **[Codex]** **[Copilot]**과 권한 카드의 단추는 이름이나 에이전트가 보낸 글 그대로 보입니다.
+대화 머리에서 현재 에이전트 이름 옆의 꺾쇠를 누르면 Claude, Codex, Copilot 중에서 고를 수 있습니다. 권한 카드의 선택지는 에이전트가 보낸 글 그대로 보입니다.
 
 #### AI 조작
 
@@ -6855,7 +6855,7 @@ AI가 제안한 새 파일의 행에 `낡음`이 붙어 있으면 **[수락]**�
 | 「새 파일 {경로}」(AI가 제안한 새 파일의 목록 줄) | New file {path} |
 | 「AI 조작 카드 {n} · 가져오기 {원본 경로}」(새 파일의 출처 줄) | AI operation card {n} · import {source path} |
 | 「쓸 수 없음(검사할 수 없음)」(분석 전의 새 파일) | Unavailable (analysis unavailable) |
-| 「쓸 수 없음(분석이 낡음)」(낡은 새 파일의 **[수락]**) | Unavailable (Stale analysis) |
+| 「쓸 수 없음(분석이 낡음)」(낡은 새 파일의 **[수락]**) | Unavailable (stale analysis) |
 | 「파일이 이미 있음」(새 파일의 메모), 「파일이 이미 있음 {경로}」(수락의 거부) | File already exists, File already exists {path} |
 | 「경로를 확인하지 못함」(새 파일의 메모) | Could not check the path |
 

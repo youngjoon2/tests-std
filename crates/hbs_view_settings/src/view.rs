@@ -656,14 +656,15 @@ impl SettingsView {
                     // break): the field is emptied and the control says why it is off. The
                     // kit's `Rejected` of this call is the view's, not the user's.
                     control.own_refusals += 1;
-                    control.state.unshowable = Some(SharedString::from(error.message_in(language)));
+                    control.state.unshowable =
+                        Some(SharedString::from(error.unavailable_reason_in(language)));
                     control.placed = SharedString::default();
                     if let Err(error) =
                         input.update(cx, |field, cx| field.set_value("", window, cx))
                     {
                         control.own_refusals += 1;
                         control.state.unshowable =
-                            Some(SharedString::from(error.message_in(language)));
+                            Some(SharedString::from(error.unavailable_reason_in(language)));
                     }
                 }
             }

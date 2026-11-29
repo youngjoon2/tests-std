@@ -30,7 +30,7 @@ fn the_start_and_stop_judgments_are_the_buttons(cx: &mut TestAppContext) {
     assert_ne!(start.english, start.korean);
     let stop = stop.unwrap_or_else(|| panic!("no run: the stop is off"));
     assert_eq!(stop.korean, "정지할 실행 없음");
-    assert_eq!(stop.english, "No run to stop");
+    assert_eq!(stop.english, "no run to stop");
     assert_eq!(
         frame.stop,
         Some(ActionState::Unavailable(Arc::from("정지할 실행 없음")))

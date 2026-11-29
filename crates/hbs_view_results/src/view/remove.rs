@@ -150,7 +150,7 @@ impl ResultsView {
         let folder = self
             .wanted
             .clone()
-            .ok_or_else(|| error(lang.label("No record selected", "고른 기록 없음")))?;
+            .ok_or_else(|| error(lang.label("no record selected", "고른 기록 없음")))?;
         let generation = self.generation;
         let task = self
             .services
@@ -288,7 +288,7 @@ impl ResultsView {
             }
         }
         if chosen.is_empty() {
-            let reason = lang.label("No record can be deleted", "지울 수 있는 기록 없음");
+            let reason = lang.label("no record can be deleted", "지울 수 있는 기록 없음");
             let text = hbs_ui::ui_format!(
                 lang,
                 "Unavailable ({reason}) · {}",

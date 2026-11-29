@@ -107,13 +107,13 @@ pub const REPLACE_BUTTON: UiPhrase = UiPhrase::new("Replace", "바꾸기");
 pub const REPLACE_ALL_BUTTON: UiPhrase = UiPhrase::new("Replace all", "모두 바꾸기");
 /// Reason of a disabled replace button: the query is empty.
 pub const FIND_UNAVAILABLE_NO_QUERY: UiPhrase =
-    UiPhrase::new("Unavailable (No search text)", "쓸 수 없음(검색어 없음)");
+    UiPhrase::new("Unavailable (no search text)", "쓸 수 없음(검색어 없음)");
 /// Reason of a disabled replace button: no answer for the current query and text yet.
 pub const FIND_UNAVAILABLE_SEARCHING: UiPhrase =
-    UiPhrase::new("Unavailable (Searching)", "쓸 수 없음(찾는 중)");
+    UiPhrase::new("Unavailable (searching)", "쓸 수 없음(찾는 중)");
 /// Reason of a disabled replace button: a complete answer without a match.
 pub const FIND_UNAVAILABLE_NO_MATCH: UiPhrase =
-    UiPhrase::new("Unavailable (No matches)", "쓸 수 없음(일치 없음)");
+    UiPhrase::new("Unavailable (no matches)", "쓸 수 없음(일치 없음)");
 /// The words appended to a count that is a lower bound (an answer with `complete: false`).
 pub const FIND_LOWER_BOUND_SUFFIX: UiPhrase = UiPhrase::new(" or more", " 이상");
 /// The placeholders of the query field and of the replacement field, in that order.

@@ -1986,6 +1986,7 @@ BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 
 ### 한국어를 고르던 기본을 지움 (S7-LANG4, ACC-7.5)
 
 - `layer_reason_text(reason)`, `document_words`의 `io_text`, `unknown_text`, `open_error_text`, `save_cause_text`, `step_cause_text`, `BreakpointTarget::reason()`, `BreakpointError`의 한국어 `Display`를 지웠다(모두 한국어를 고르던 기본). 남는 것은 언어를 받는 `_in` 짝과 `BreakpointTarget::reason_in`, `BreakpointError::message_in`이다. 이 문서와 `hbstudio.md`의 표가 적은 글은 한국어 판이다.
+- `BreakpointError::unavailable_reason_in(lang)`과 `AuthorIssue::unavailable_reason_in(lang)`은 명령·작성 후보가 꺼진 이유를 준다. 영어 고정 이유는 소문자로 시작하며 파일명과 인용한 원문의 대소문자를 보존한다.
 - 다른 크레이트에서 다시 내보내는 `StoreError`(`hbs_machine_store`)도 `Display` 없이 `message_in(Language)`만 준다.
 
 ### 작성 화면의 고침 (FX-UI1, 판정 96)

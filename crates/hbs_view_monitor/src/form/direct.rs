@@ -108,18 +108,18 @@ impl Direct {
             if b.connection.is_some() {
                 return Err(lang
                     .label(
-                        "Close the current connection before opening a new manual session",
+                        "close the current connection before opening a new manual session",
                         "기존 연결을 닫은 뒤 새 수동 세션을 열 수 있음",
                     )
                     .into());
             }
-            let reg = reg.ok_or(lang.label("No type registry", "타입 레지스트리 없음"))?;
+            let reg = reg.ok_or(lang.label("no type registry", "타입 레지스트리 없음"))?;
             let id = TypeId::parse(self.type_id.text(cx))
-                .ok_or(lang.label("Versioned device type required", "판이 있는 장비 타입 필요"))?;
+                .ok_or(lang.label("versioned device type required", "판이 있는 장비 타입 필요"))?;
             let ty = reg
                 .registry
                 .type_by_id(&id)
-                .ok_or(lang.label("Unregistered type version", "등록되지 않은 타입 판"))?;
+                .ok_or(lang.label("unregistered type version", "등록되지 않은 타입 판"))?;
             let key = (id, reg.content.clone());
             if self.type_key.as_ref() != Some(&key) {
                 self.limits = ty
@@ -174,7 +174,7 @@ impl Direct {
                 if s.trim().is_empty() {
                     Err(hbs_ui::ui_format!(
                         lang,
-                        "Enter {}",
+                        "enter {}",
                         "{} 입력 필요",
                         f.title(lang)
                     ))
@@ -200,14 +200,14 @@ impl Direct {
             if limits.is_empty() {
                 return Err(lang
                     .label(
-                        "No manual session limit declared by the type",
+                        "no manual session limit declared by the type",
                         "타입에서 선언한 수동 세션 한계 없음",
                     )
                     .into());
             }
             let role = need(&self.role)?;
             if Name::new(&role).is_none() {
-                return Err(lang.label("Invalid role name", "역할 이름 오류").into());
+                return Err(lang.label("invalid role name", "역할 이름 오류").into());
             }
             Ok(Arc::new(ManualBinding {
                 role,

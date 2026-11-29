@@ -235,31 +235,72 @@ pub(crate) struct FindingRow<'a> {
     pub freshness: Freshness,
 }
 
-/// The label, detail and icon of a finding's row: `{word} · {layer} · {kind} · {line}:{column}`
-/// with the profile its data names, then the message and the freshness word. `None` for a
-/// severity this version does not know.
-pub(crate) fn finding_row(
-    lang: hbs_ui::UiLanguage,
-    row: &FindingRow<'_>,
-) -> Option<(String, SharedString, Icon)> {
-    let index = SEVERITIES.iter().position(|(s, _, _)| *s == row.severity)?;
-    let word = severity_name(index, lang);
-    let icon = SEVERITIES[index].2;
-    // The profile the finding's data names, after its place (FX-DOC1 request 6b).
-    let profile = row.profile.map_or_else(String::new, |profile| {
-        hbs_ui::ui_format!(lang, " · DUT profile {profile}", " · DUT 프로필 {profile}")
-    });
-    Some((
-        format!(
-            "{word} · {} · {} · {}:{}{profile}",
-            layer_name(row.layer.index(), lang),
-            row.kind,
-            row.line,
-            row.column
-        ),
-        SharedString::from(format!("{} · {}", row.message, age(lang, row.freshness))),
-        icon,
-    ))
+pub(crate) const FINDING_STYLE: hbs_ui::tree::TreeRowStyle = hbs_ui::tree::TreeRowStyle {
+    section: false,
+    detail: hbs_ui::tree::TreeDetailStyle::Leading { width_at_14: 52 },
+};
+
+impl FindingRow<'_> {
+    fn profile_label(&self, lang: hbs_ui::UiLanguage) -> String {
+        self.profile.map_or_else(String::new, |profile| {
+            hbs_ui::ui_format!(lang, " · DUT profile {profile}", " · DUT 프로필 {profile}")
+        })
+    }
+
+    pub(crate) fn cells(
+        &self,
+        lang: hbs_ui::UiLanguage,
+    ) -> Option<(String, Option<SharedString>, Option<Icon>)> {
+        let icon = SEVERITIES
+            .iter()
+            .find(|(severity, _, _)| *severity == self.severity)?
+            .2;
+        let stale = if self.freshness == Freshness::Stale {
+            lang.label(" · Stale", " · 낡음")
+        } else {
+            ""
+        };
+        Some((
+            format!("{}{}{stale}", self.message, self.profile_label(lang)),
+            Some(format!("{}:{}", self.line, self.column).into()),
+            Some(icon),
+        ))
+    }
+
+    pub(crate) fn tooltip(&self, lang: hbs_ui::UiLanguage) -> Option<SharedString> {
+        let index = SEVERITIES
+            .iter()
+            .position(|(severity, _, _)| *severity == self.severity)?;
+        Some(
+            format!(
+                "{} · {} · {} · {}:{}{} · {} · {}",
+                severity_name(index, lang),
+                layer_name(self.layer.index(), lang),
+                self.kind,
+                self.line,
+                self.column,
+                self.profile_label(lang),
+                self.message,
+                age(lang, self.freshness)
+            )
+            .into(),
+        )
+    }
+}
+
+impl ProblemRecord {
+    fn finding(&self) -> FindingRow<'_> {
+        FindingRow {
+            severity: self.severity,
+            layer: self.layer,
+            kind: &self.kind,
+            line: self.line,
+            column: self.column,
+            profile: self.profile.as_deref(),
+            message: &self.message,
+            freshness: self.freshness,
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -502,39 +543,7 @@ impl TreeSource for Rows {
                 };
                 (label, None, layer_icon(record))
             }
-            _ => {
-                let r = &file.rows[offset - 4];
-                let icon = SEVERITIES
-                    .iter()
-                    .find(|(severity, _, _)| *severity == r.severity)?
-                    .2;
-                let stale = if r.freshness == Freshness::Stale {
-                    self.lang.label(" · Stale", " · 낡음")
-                } else {
-                    ""
-                };
-                (
-                    format!("{}{stale}", r.message),
-                    Some(
-                        r.profile
-                            .as_ref()
-                            .map_or_else(
-                                || format!("{}:{}", r.line, r.column),
-                                |p| {
-                                    hbs_ui::ui_format!(
-                                        self.lang,
-                                        "{}:{} · DUT profile {p}",
-                                        "{}:{} · DUT 프로필 {p}",
-                                        r.line,
-                                        r.column
-                                    )
-                                },
-                            )
-                            .into(),
-                    ),
-                    Some(icon),
-                )
-            }
+            _ => file.rows[offset - 4].finding().cells(self.lang)?,
         };
         Some(TreeRow {
             id: self.ids.get(index)?.clone(),
@@ -546,11 +555,14 @@ impl TreeSource for Rows {
         })
     }
     fn row_style(&self, index: usize) -> hbs_ui::tree::TreeRowStyle {
-        let mut style = hbs_ui::tree::TreeRowStyle::default();
-        if self.locate(index).is_some_and(|(_, offset, _)| offset == 0) {
-            style.detail = hbs_ui::tree::TreeDetailStyle::Count;
+        match self.locate(index) {
+            Some((_, 0, _)) => hbs_ui::tree::TreeRowStyle {
+                detail: hbs_ui::tree::TreeDetailStyle::Count,
+                ..Default::default()
+            },
+            Some((_, 4.., _)) => FINDING_STYLE,
+            _ => Default::default(),
         }
-        style
     }
     fn row_tooltip(&self, index: usize) -> Option<SharedString> {
         let (file, offset, _) = self.locate(index)?;
@@ -573,21 +585,7 @@ impl TreeSource for Rows {
                 .into(),
             );
         }
-        let r = &file.rows[offset - 4];
-        let (label, details, _) = finding_row(
-            self.lang,
-            &FindingRow {
-                severity: r.severity,
-                layer: r.layer,
-                kind: &r.kind,
-                line: r.line,
-                column: r.column,
-                profile: r.profile.as_deref(),
-                message: &r.message,
-                freshness: r.freshness,
-            },
-        )?;
-        Some(format!("{label} · {details}").into())
+        file.rows[offset - 4].finding().tooltip(self.lang)
     }
     fn parent(&self, index: usize) -> Option<usize> {
         let (_, offset, first) = self.locate(index)?;

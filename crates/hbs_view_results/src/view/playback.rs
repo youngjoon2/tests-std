@@ -199,16 +199,16 @@ impl ResultsView {
         let unavailable = |s: &str| ResultsViewError::Unavailable(s.into());
         if self.moving {
             return Err(unavailable(
-                lang.label("Locating record position", "기록 위치를 찾는 중"),
+                lang.label("locating record position", "기록 위치를 찾는 중"),
             ));
         }
         let mut walk = self.cursor.clone().ok_or_else(|| {
-            unavailable(lang.label("No record position selected", "고른 기록 위치 없음"))
+            unavailable(lang.label("no record position selected", "고른 기록 위치 없음"))
         })?;
         let record = self
             .record
             .clone()
-            .ok_or_else(|| unavailable(lang.label("No record selected", "고른 기록 없음")))?;
+            .ok_or_else(|| unavailable(lang.label("no record selected", "고른 기록 없음")))?;
         let docs = self.services.documents.read(cx);
         let documents = docs
             .ids()
@@ -278,20 +278,20 @@ impl ResultsView {
             .and_then(|p| p.step.as_ref())
             .ok_or_else(|| {
                 reason(lang.label(
-                    "No source line at the selected record position",
+                    "no source line at the selected record position",
                     "고른 기록 위치에 원본 줄 없음",
                 ))
             })?;
         let record = self
             .record
             .as_ref()
-            .ok_or_else(|| reason(lang.label("No record selected", "고른 기록 없음")))?;
+            .ok_or_else(|| reason(lang.label("no record selected", "고른 기록 없음")))?;
         let path: Arc<Path> = record
             .input_path(&step.input)
             .filter(|p| p.is_absolute())
             .ok_or_else(|| {
                 reason(lang.label(
-                    "Original path unavailable in record",
+                    "original path unavailable in record",
                     "기록의 원본 경로 없음",
                 ))
             })?
@@ -302,7 +302,7 @@ impl ResultsView {
             .map_err(ResultsViewError::Record)?
             .ok_or_else(|| {
                 reason(lang.label(
-                    "Original bytes unavailable in record",
+                    "original bytes unavailable in record",
                     "기록의 원본 바이트 없음",
                 ))
             })?;

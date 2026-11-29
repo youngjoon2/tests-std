@@ -206,7 +206,7 @@ fn the_bench_fields_follow_the_language_and_say_why(cx: &mut TestAppContext) {
         "{english:?}"
     );
     assert!(
-        v.debug_bounds("bench-save-unavailable:Unavailable (No change to save)")
+        v.debug_bounds("bench-save-unavailable:Unavailable (no change to save)")
             .is_some()
     );
     drop(v);

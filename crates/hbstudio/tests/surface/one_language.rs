@@ -748,11 +748,31 @@ fn korean_choices(file: &str, text: &str) -> Vec<Finding> {
     out
 }
 
-/// The start of the member chain `a.b.token` ends with (`title.korean` starts at `title`).
+/// The start of the receiver of a member, including paths and method arguments so
+/// `a.phrase(x).english` can pair only with the same `a.phrase(x).korean`.
 fn member_start(toks: &[Token<'_>], i: usize) -> usize {
     let mut j = i;
-    while j >= 2 && toks[j - 1].is(".") && toks[j - 2].kind == Kind::Ident {
-        j -= 2;
+    while j >= 2 && toks[j - 1].is(".") {
+        let mut head = j - 2;
+        if toks[head].is(")") {
+            let mut depth = 1;
+            while head > 0 && depth > 0 {
+                head -= 1;
+                if toks[head].is(")") {
+                    depth += 1;
+                } else if toks[head].is("(") {
+                    depth -= 1;
+                }
+            }
+            if depth != 0 || head == 0 || toks[head - 1].kind != Kind::Ident {
+                break;
+            }
+            head -= 1;
+        }
+        if toks[head].kind != Kind::Ident {
+            break;
+        }
+        j = path_start(toks, head);
     }
     j
 }
@@ -770,17 +790,22 @@ fn korean_member_alone(toks: &[Token<'_>], i: usize) -> bool {
     let j = member_start(toks, i);
     // The same value's `english` read within the 40 tokens around: the two halves go on
     // together (`lang.select(t.english, t.korean)`, `[t.english.into(), t.korean.into()]`).
-    let base: Vec<&str> = toks[j..i - 1].iter().map(|t| t.text).collect();
-    let near = i.saturating_sub(40)..(i + 40).min(toks.len());
-    let english_near = near.clone().any(|k| {
+    let Some(base) = toks.get(j..i - 1) else {
+        // An unrecognized receiver still reads a Korean member.
+        return true;
+    };
+    let mut near = i.saturating_sub(40)..(i + 40).min(toks.len());
+    let english_near = near.any(|k| {
         toks[k].ident("english")
             && k >= 1
             && toks[k - 1].is(".")
-            && member_start(toks, k) + base.len() + 1 == k
-            && toks[member_start(toks, k)..k - 1]
-                .iter()
-                .map(|t| t.text)
-                .eq(base.iter().copied())
+            && toks.get(member_start(toks, k)..k - 1).is_some_and(|other| {
+                other.len() == base.len()
+                    && other
+                        .iter()
+                        .zip(base)
+                        .all(|(a, b)| a.kind == b.kind && a.text == b.text)
+            })
     });
     !(english_near || sibling_english(toks, j) || after_korean_arm(toks, j))
 }
@@ -1229,8 +1254,22 @@ fn the_screen_crates_read_no_half_of_a_pair_and_no_display_of_unknown_language()
 /// read alone or a `Display` of an error, on hand-written lines.
 #[test]
 fn the_detector_reads_halves_and_displays() {
-    let cases: [(&str, usize); 9] = [
+    let cases = [
         ("fn f(t: P) -> &str { t.korean }", 1),
+        ("fn f() { show(StatusWord::Running.phrase().korean) }", 1),
+        (
+            "fn f() { show(StatusWord::Running.phrase().english, StatusWord::Running.phrase().korean) }",
+            0,
+        ),
+        (
+            "fn f() { show(Old::Running.phrase().english, New::Running.phrase().korean) }",
+            1,
+        ),
+        (
+            "fn f(t: P) { show(t.words(key(a)).english, t.words(key(b)).korean) }",
+            1,
+        ),
+        ("fn f(ts: Ps) { show(ts[index].korean) }", 1),
         (
             "fn f(t: P) -> Command { Command::new(id, t.korean, run) }",
             1,
@@ -1313,12 +1352,12 @@ const REVERTED: [(&str, &str, &str); 23] = [
     ),
     (
         "hbs_station/src/monitor.rs",
-        r#"fail("No manual session limit", "수동 세션 한계 없음")"#,
+        r#"fail("no manual session limit", "수동 세션 한계 없음")"#,
         r#"fail("수동 세션 한계 없음")"#,
     ),
     (
         "hbs_runs/src/lib.rs",
-        r#"lang.label("No active run", "진행 중인 실행 없음")"#,
+        r#"lang.label("no active run", "진행 중인 실행 없음")"#,
         r#""진행 중인 실행 없음""#,
     ),
     (

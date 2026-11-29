@@ -301,6 +301,15 @@ impl UiStyle {
 
     /// Bordered information group. Append section rows and code boxes in display order.
     pub fn section(self, heading: impl Into<SharedString>) -> Div {
+        self.section_with_hint(heading, None)
+    }
+
+    /// A section whose optional source or position is aligned at the far end of the header.
+    pub fn section_with_hint(
+        self,
+        heading: impl Into<SharedString>,
+        hint: Option<SharedString>,
+    ) -> Div {
         div()
             .flex()
             .flex_col()
@@ -321,7 +330,18 @@ impl UiStyle {
                     .mb(px(-1.))
                     .border_color(self.theme.color(Token::BorderVariant))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(crate::painted_text(heading)),
+                    .child(crate::painted_text(heading))
+                    .when_some(hint, |header, hint| {
+                        let words = hint.clone();
+                        header.child(div().flex_1()).child(
+                            div()
+                                .debug_selector(move || format!("section-hint-{words}"))
+                                .text_size(px(self.metrics.secondary_size()))
+                                .text_color(self.theme.color(Token::TextMuted))
+                                .font_weight(FontWeight::NORMAL)
+                                .child(crate::painted_text(hint)),
+                        )
+                    }),
             )
     }
 

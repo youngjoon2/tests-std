@@ -65,6 +65,8 @@ pub struct OperationCard {
     pub turn: u64,
     pub operation: Arc<Operation>,
     pub state: CardState,
+    /// A screen clause when a standalone protocol refusal uses different grammar.
+    pub unavailable_clause: Option<Words>,
 }
 
 /// Where a card is (4.1, 4.3, 5): one word of `ux.md` 3's "AI 조작" axis per state. The

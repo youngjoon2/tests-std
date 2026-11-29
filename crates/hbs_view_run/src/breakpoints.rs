@@ -133,10 +133,10 @@ fn phrase(phrase: UiPhrase) -> LocalizedText {
     crate::words(|lang| phrase.text(lang))
 }
 
-const NONE_SELECTED: UiPhrase = UiPhrase::new("No breakpoint selected", "고른 중단점 없음");
-const NO_BREAKPOINTS: UiPhrase = UiPhrase::new("No breakpoints", "중단점 없음");
+const NONE_SELECTED: UiPhrase = UiPhrase::new("no breakpoint selected", "고른 중단점 없음");
+const NO_BREAKPOINTS: UiPhrase = UiPhrase::new("no breakpoints", "중단점 없음");
 const CONFIRMING: UiPhrase = UiPhrase::new(
-    "Removal of all breakpoints awaiting confirmation",
+    "removal of all breakpoints awaiting confirmation",
     "중단점 모두 지우기 확인 중",
 );
 

@@ -59,6 +59,43 @@ fn publish(h: &mut Harness<DiagramView>, projection: Projection) {
 }
 
 #[gpui::test]
+fn selected_source_line_and_legend_show_timing_without_assigning_an_unknown_length(
+    cx: &mut TestAppContext,
+) {
+    let mut h = open(cx);
+    let doc = snapshot(&mut h);
+    publish(&mut h, hand::projection_suite());
+    h.update(|v, w, cx| v.select_line(doc.text.lines()[20].id, w, cx))
+        .unwrap();
+    h.draw();
+    let title = h.cx.debug_bounds("text:선택한 줄").unwrap();
+    let position = h.cx.debug_bounds("section-hint-21줄").unwrap();
+    let legend = h.cx.debug_bounds("diagram-legend").unwrap();
+    let unknown = h.cx.debug_bounds("diagram-legend-unknown").unwrap();
+    let wait = h.cx.debug_bounds("diagram-legend-wait").unwrap();
+    assert!(
+        title.right() < position.left()
+            && (title.center().y - position.center().y).abs() < gpui::px(2.)
+    );
+    assert!(legend.contains(&unknown.center()) && legend.contains(&wait.center()));
+    h.cx.update(|w, _| {
+        for (bounds, token) in [
+            (unknown, hbs_ui::theme::Token::TextMuted),
+            (wait, hbs_ui::theme::Token::Warning),
+        ] {
+            assert!(
+                w.painted_quads()
+                    .iter()
+                    .any(|quad| quad.bounds == bounds.scale(w.scale_factor())
+                        && quad.border_style == gpui::BorderStyle::Dashed
+                        && quad.border_color == hbs_ui::theme::Theme::Dark.color(token)),
+                "{bounds:?}"
+            );
+        }
+    });
+}
+
+#[gpui::test]
 fn hand_projection_draws_single_and_delayed_windows_and_relative_holds(cx: &mut TestAppContext) {
     let mut h = open(cx);
     let doc = snapshot(&mut h);
@@ -597,6 +634,14 @@ fn a_projected_line_in_another_file_keeps_its_exact_source_range(cx: &mut TestAp
     };
     publish(&mut h, simple(vec![external]));
     let f = frame(&mut h);
+    let foreign = f
+        .chain
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|r| r.source.file == 1)
+        .unwrap();
+    assert!(foreign.line_label.is_none());
     assert!(
         f.painted
             .iter()

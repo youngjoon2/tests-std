@@ -119,10 +119,10 @@ impl Scene {
                 Some("test Boot banner and current")
             }
             Self::CsvTable => Some("test 1"),
+            Self::Author => Some("uart.line"),
             Self::Menu
             | Self::ViewMenu
             | Self::Folders
-            | Self::Author
             | Self::Bench
             | Self::Conversation
             | Self::Review => Some("expect uart.line"),
@@ -143,8 +143,13 @@ impl Scene {
                 .as_str()
                 .find(needle)
                 .ok_or_else(|| format!("No source line for {needle}"))?;
+            let end = if self == Self::Author {
+                at + needle.len()
+            } else {
+                at
+            };
             let target = hbs_workspace::NavTarget::Range {
-                range: hbs_text::ByteRange { start: at, end: at },
+                range: hbs_text::ByteRange { start: at, end },
                 revision: Some(doc.revision),
             };
             source
@@ -295,7 +300,10 @@ impl Scene {
                         == "Boot banner and current"
             }
             Self::Author => {
-                subview(hbstudio::SUBVIEW_SOURCE)
+                let source = app.source_view(&shell.active_tab()?)?.read(cx).frame(cx);
+                let selection = source.text()?.as_str().get(source.selection().range());
+                selection == Some("uart.line")
+                    && subview(hbstudio::SUBVIEW_SOURCE)
                     && panel(hbstudio::PANEL_COMMAND)
                     && panel(hbstudio::PANEL_RUN)
             }

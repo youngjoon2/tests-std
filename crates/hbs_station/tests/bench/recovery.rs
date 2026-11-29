@@ -68,7 +68,7 @@ fn a_recovery_goes_without_a_connection_once_and_keeps_the_engines_answer(cx: &m
     assert!(!b.can_request_safety() && !b.recovery_available());
     assert_eq!(
         b.safety_request_unavailable_in(english),
-        Some("Disconnected")
+        Some("disconnected")
     );
     assert_eq!(
         why(&b, None).as_deref(),
@@ -119,7 +119,7 @@ fn a_recovery_goes_without_a_connection_once_and_keeps_the_engines_answer(cx: &m
     assert!(!b.can_request_safety());
     assert_eq!(
         b.safety_request_unavailable_in(english),
-        Some("Awaiting engine response")
+        Some("awaiting engine response")
     );
     assert!(
         b.status_in(english)
@@ -185,7 +185,7 @@ fn a_connection_whose_engine_is_gone_does_not_hold_back_a_recovery(cx: &mut Test
     cx.run_until_parked();
     let bench = |cx: &mut TestAppContext| station.read_with(cx, |s, _| s.snapshot().bench.clone());
     let b = bench(cx);
-    assert_eq!(why(&b, None).as_deref(), Some("A bench is connected"));
+    assert_eq!(why(&b, None).as_deref(), Some("a bench is connected"));
     assert!(b.session_safety_available());
     station.update(cx, |s, cx| s.end_session(cx)).unwrap();
     let b = bench(cx);
@@ -216,7 +216,7 @@ fn an_unread_ledger_offers_make_safe_off_with_the_ledgers_reason(cx: &mut TestAp
         text.map(|text| [text.english, text.korean])
     };
     let words = |english: &str, korean: &str| Some([english.to_owned(), korean.to_owned()]);
-    let disconnected = words("Disconnected", "연결 안 됨");
+    let disconnected = words("disconnected", "연결 안 됨");
     let unread = words(
         "the energization ledger could not be read: EXAMPLE",
         "통전 기록부를 읽지 못함: 예시",
@@ -252,7 +252,7 @@ fn an_unread_ledger_offers_make_safe_off_with_the_ledgers_reason(cx: &mut TestAp
     assert!(b.safety_offered());
     assert_eq!(
         both(b.make_safe_unavailable()),
-        words("Awaiting engine response", "엔진 응답 대기")
+        words("awaiting engine response", "엔진 응답 대기")
     );
     reply.send(Ok(answer())).unwrap();
     cx.run_until_parked();

@@ -126,7 +126,7 @@ fn make_safe_that_cannot_be_sent_says_why_and_what_to_do(cx: &mut TestAppContext
     assert_eq!(
         after.last().map(String::as_str),
         Some(
-            "Make safe · Unavailable (Disconnected) · The request was not sent: check the devices directly"
+            "Make safe · Unavailable (disconnected) · The request was not sent: check the devices directly"
         )
     );
     scratch.finish();

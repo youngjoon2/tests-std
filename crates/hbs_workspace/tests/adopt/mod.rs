@@ -197,7 +197,7 @@ fn project_inputs_report_the_shared_line_and_byte_limits_before_toml(cx: &mut Te
         let shown = [
             (
                 layer_reason_with_cause_in(&reason, Language::English),
-                format!("Problem with the project file · {file}: {english}"),
+                format!("problem with the project file · {file}: {english}"),
             ),
             (
                 layer_reason_with_cause_in(&reason, Language::Korean),
