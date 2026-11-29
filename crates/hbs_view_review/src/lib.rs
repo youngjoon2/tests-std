@@ -76,14 +76,22 @@ fn span((first, last): (u32, u32)) -> String {
 /// so two fragments of one file are told apart in the list.
 pub fn place_text(lang: hbs_ui::UiLanguage, changes: &RowChanges) -> String {
     match (changes.before, changes.after) {
+        (Some(b), Some(a)) if a == b => {
+            let lines = span(a);
+            if a.0 == a.1 {
+                hbs_ui::ui_format!(lang, "line {lines}", "{lines}줄")
+            } else {
+                hbs_ui::ui_format!(lang, "lines {lines}", "{lines}줄")
+            }
+        }
         (Some(b), Some(a)) => {
-            hbs_ui::ui_format!(lang, "Lines {} → {}", "줄 {} → {}", span(b), span(a))
+            hbs_ui::ui_format!(lang, "lines {} → {}", "줄 {} → {}", span(b), span(a))
         }
         (None, Some(a)) => {
-            hbs_ui::ui_format!(lang, "Lines {} added", "줄 {} 추가", span(a))
+            hbs_ui::ui_format!(lang, "lines {} added", "줄 {} 추가", span(a))
         }
         (Some(b), None) => {
-            hbs_ui::ui_format!(lang, "Lines {} removed", "줄 {} 삭제", span(b))
+            hbs_ui::ui_format!(lang, "lines {} removed", "줄 {} 삭제", span(b))
         }
         (None, None) => lang.label("No changed line", "바뀐 줄 없음").into(),
     }
@@ -190,7 +198,7 @@ fn diff_lines(
                     };
                     div()
                         .w_full()
-                        .px(gpui::px(style.metrics.padding()))
+                        .px(style.metrics.scaled_px(12.))
                         .bg(style.theme.color(token).opacity(0.13))
                         .font_family(hbs_ui::metrics::CODE_FONT_FAMILY)
                         .text_size(gpui::px(style.metrics.content_font_size()))
@@ -295,7 +303,6 @@ impl ReviewPanel {
     ) -> Self {
         let source = model.clone();
         let changes = Rc::new(RefCell::new(Changes::default()));
-        let compared = changes.clone();
         let list = cx.new(|cx| {
             VirtualList::new(
                 model.read(cx).review().entries(),
@@ -323,11 +330,7 @@ impl ReviewPanel {
                     let Some(row) = current.rows.get(i) else {
                         return div().into_any_element();
                     };
-                    // The file and where in it (FR-ALL-24): fragments of one file differ here.
-                    let name = match compared.borrow().row(&current, i) {
-                        Some(c) => format!("{} · {}", row.name, place_text(style.language, &c)),
-                        None => row.name.to_string(),
-                    };
+                    let name = row.name.to_string();
                     let label = div()
                         .size_full()
                         .flex()
@@ -530,7 +533,7 @@ impl Render for ReviewPanel {
             // A new file (contract 59, 4.4 (b)): where it comes from, whether its analysis is
             // stale (package AIC-STALE), its lines (all added), the notes of its analysis.
             let mut detail = div()
-                .px(gpui::px(style.metrics.padding()))
+                .px(style.metrics.scaled_px(12.))
                 .id("review-detail")
                 .debug_selector(|| "review-detail".into())
                 .children(note_badge(
@@ -561,7 +564,7 @@ impl Render for ReviewPanel {
         }
         if let (Some(index), Some(row)) = (preview, active) {
             let mut detail = div()
-                .px(gpui::px(style.metrics.padding()))
+                .px(style.metrics.scaled_px(12.))
                 .id("review-detail")
                 .debug_selector(|| "review-detail".into())
                 .children(note_badge(
@@ -607,7 +610,7 @@ impl Render for ReviewPanel {
             .flex()
             .items_center()
             .gap(gpui::px(style.metrics.space()))
-            .px(gpui::px(style.metrics.padding()))
+            .px(style.metrics.scaled_px(12.))
             .child(hbs_ui::painted_text(
                 lang.select(self.headings[0].clone(), self.headings[1].clone()),
             ))
@@ -687,7 +690,7 @@ impl Render for ReviewPanel {
                 .flex()
                 .justify_between()
                 .items_center()
-                .px(gpui::px(style.metrics.padding()))
+                .px(style.metrics.scaled_px(12.))
                 .children(fragment.map(|place| self.painted.label(place)))
                 .child(buttons),
         );

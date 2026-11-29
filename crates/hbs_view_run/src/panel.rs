@@ -76,7 +76,7 @@ pub struct RunPanel {
     end_basis: Option<(Arc<hbs_runs::RunOutcome>, hbs_ui::UiLanguage)>,
     /// The runs of a choice of several DUT profiles (FX-START, judgment D-28), made in `show`
     /// from `series_basis` when it changes.
-    series_lines: Arc<[(SharedString, Icon)]>,
+    series_lines: Arc<[(SharedString, SharedString, Icon)]>,
     series_basis: Option<SeriesBasis>,
     /// The focus of [결과 보기] (FX-RES).
     output: Arc<[SharedString]>,
@@ -299,7 +299,10 @@ impl RunPanel {
     /// line, each ended run as `<profile> · <state> · <stage> · 판정 · …`, the worst first, the
     /// run under way, then the profiles still to run or that did not. Empty without a series.
     pub fn series_lines(&self) -> Arc<[(SharedString, Icon)]> {
-        self.series_lines.clone()
+        self.series_lines
+            .iter()
+            .map(|(key, value, icon)| (format!("{key} · {value}").into(), *icon))
+            .collect()
     }
     /// The live inspection of the run's debug halt, with its icons (FX-LIVE, FR-GAP-5, FR-UXB-1;
     /// design 8 "실시간 들여다보기"): each held resource with its line
@@ -451,8 +454,8 @@ impl RunPanel {
                     .iter()
                     .map(|f| {
                         let kind = match &f.kind {
-                            Known::Known(FrameKind::Test) => lang.label("Test", "테스트"),
-                            Known::Known(FrameKind::Group) => lang.label("Group", "그룹"),
+                            Known::Known(FrameKind::Test) => lang.label("test", "테스트"),
+                            Known::Known(FrameKind::Group) => lang.label("group", "그룹"),
                             Known::Known(FrameKind::Step) => "step",
                             Known::Unrecognized(word) => {
                                 return hbs_ui::ui_format!(
@@ -1092,12 +1095,7 @@ impl Render for RunPanel {
                         .flex_wrap()
                         .items_center()
                         .min_w_0()
-                        .child(div().flex_none().child(crate::label(
-                            lang,
-                            self.frame.stage.clone(),
-                            Icon::Info,
-                            &self.appearance,
-                        )))
+                        .child(hbs_ui::painted_text(self.frame.stage.clone()).flex_none())
                         .children(active_profile.map(|p| {
                             div().min_w(style.metrics.scaled_px(48.)).flex_1().child(
                                 hbs_ui::TruncatedLabel::new(
@@ -1146,13 +1144,17 @@ impl Render for RunPanel {
                 )
             })
             .when_some(self.replay_frame.as_ref(), |section, replay| {
-                section.child(style.section_row(lang.label("Plan", "계획"), replay.clock.clone()))
+                section.child(style.section_row_with_label_width(
+                    lang.label("Plan", "계획"),
+                    replay.clock.clone(),
+                    key_width,
+                ))
             });
         let run = run.children(self.positions.iter().enumerate().map(|(i, t)| {
             let (axis, place) = t.split_once(" · ").unwrap_or((t, ""));
             let position = t.clone();
             style
-                .section_row(
+                .section_row_with_label_width(
                     axis.to_owned(),
                     hbs_ui::TruncatedLabel::new(
                         ("run-position", i),
@@ -1160,31 +1162,24 @@ impl Render for RunPanel {
                         self.appearance.clone(),
                     )
                     .with_tooltip(t.clone()),
+                    key_width,
                 )
                 .debug_selector(move || format!("run-position:{position}"))
         }));
         let profiles = style
             .section(lang.label("DUT profiles", "DUT 프로필"))
             .when(self.series_lines.is_empty(), |d| {
-                d.child(
-                    div().px(gpui::px(style.metrics.padding())).child(
-                        hbs_ui::TruncatedLabel::new(
-                            "run-profile",
-                            active_profile.map_or(profile, |p| format!("{p} · {status}")),
-                            self.appearance.clone(),
-                        )
-                        .with_tooltip(path.unwrap_or_else(|| {
-                            lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
-                                .into()
-                        })),
-                    ),
-                )
+                let name = active_profile.unwrap_or(&profile).to_owned();
+                let value = active_profile
+                    .map(|_| crate::label(lang, status.to_owned(), icon, &self.appearance));
+                d.child(style.section_row(name, div().children(value)))
             })
-            .children(
-                self.series_lines
-                    .iter()
-                    .map(|(text, icon)| crate::label(lang, text.clone(), *icon, &self.appearance)),
-            );
+            .children(self.series_lines.iter().map(|(name, state, icon)| {
+                style.section_row(
+                    name.clone(),
+                    crate::label(lang, state.clone(), *icon, &self.appearance),
+                )
+            }));
         let summary = div()
             .id("run-summary")
             .debug_selector(|| "run-summary-column".into())
@@ -1285,6 +1280,10 @@ impl Render for RunPanel {
                     .into_any_element(),
                 PanelTab::Inspect => div()
                     .id("debug-inspect")
+                    .flex()
+                    .flex_col()
+                    .gap(style.metrics.scaled_px(5.))
+                    .pb(style.metrics.scaled_px(8.))
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -1292,7 +1291,7 @@ impl Render for RunPanel {
                     .when(
                         !self.inspection.readings.is_empty()
                             || !self.inspection.unknown_targets.is_empty(),
-                        |d| d.child(self.inspect_table(style, window)),
+                        |d| d.child(div().flex_none().child(self.inspect_table(style, window))),
                     )
                     .children(
                         self.inspection
@@ -1307,13 +1306,15 @@ impl Render for RunPanel {
                                         .contains(i)
                             })
                             .map(|(i, (t, _))| {
-                                hbs_ui::TruncatedLabel::new(
-                                    ("inspect-note", i),
-                                    t.clone(),
-                                    self.appearance.clone(),
+                                div().flex_none().child(
+                                    hbs_ui::TruncatedLabel::new(
+                                        ("inspect-note", i),
+                                        t.clone(),
+                                        self.appearance.clone(),
+                                    )
+                                    .secondary()
+                                    .color(hbs_ui::theme::Token::TextMuted),
                                 )
-                                .secondary()
-                                .color(hbs_ui::theme::Token::TextMuted)
                             }),
                     )
                     .when(

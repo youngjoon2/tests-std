@@ -511,7 +511,10 @@ impl Render for TestFormatView {
                     body.child(
                         div()
                             .px(gap)
+                            .py(style.metrics.scaled_px(6.))
                             .min_w_0()
+                            .text_size(gpui::px(style.metrics.secondary_size()))
+                            .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
                             .child(hbs_ui::painted_text(row.cells[2].clone())),
                     )
                 })
@@ -556,7 +559,7 @@ impl Render for TestFormatView {
                     ))
                     .child(style.section_row_with_label_width(
                         row.cells[7].clone(),
-                        style.code_box(row.source.clone()),
+                        style.code_box(row.source.trim_start().to_owned()),
                         gpui::px(90.),
                     )),
             )

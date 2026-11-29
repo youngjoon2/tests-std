@@ -300,7 +300,7 @@ fn line_place(
 ) -> String {
     let file = input_name(request, &step.input)
         .unwrap_or_else(|| lang.label("File unknown", "파일 알 수 없음").into());
-    hbs_ui::ui_format!(lang, "{file} · Line {}", "{file} · 줄 {}", step.line)
+    hbs_ui::ui_format!(lang, "{file} · line {}", "{file} · {}줄", step.line)
 }
 fn words<T: AsRef<str>>(
     render: impl Fn(hbs_ui::UiLanguage) -> T,

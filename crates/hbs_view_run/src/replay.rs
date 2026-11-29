@@ -170,7 +170,7 @@ impl Replaying {
                     },
                 );
                 let place =
-                    hbs_ui::ui_format!(lang, "{name} · Line {}", "{name} · 줄 {}", step.line);
+                    hbs_ui::ui_format!(lang, "{name} · line {}", "{name} · {}줄", step.line);
                 (Some(step.clone()), file, place)
             }
             Location::End => (None, None, lang.label("End of plan", "계획 끝").to_owned()),

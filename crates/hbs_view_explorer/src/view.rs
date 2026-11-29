@@ -895,7 +895,13 @@ impl Render for ExplorerView {
             .text_size(px(metrics.body_size()))
             .when(!self.docked_tools, |d| d.child(self.mode_tools(cx)))
             .when(self.folders, |d| {
-                d.child(div().flex_shrink_0().child(self.filter_input.clone()))
+                d.child(
+                    div()
+                        .flex_shrink_0()
+                        .px(metrics.scaled_px(10.))
+                        .pt(metrics.scaled_px(8.))
+                        .child(self.filter_input.clone()),
+                )
             })
             .when_some(project, |panel, name| {
                 let open = self.root_open || !self.tags.is_empty();
@@ -916,7 +922,7 @@ impl Render for ExplorerView {
                         .items_center()
                         .h(px(metrics.tree_row_height()))
                         .gap(px(metrics.space()))
-                        .px(px(metrics.space()))
+                        .px(metrics.scaled_px(10.))
                         .on_click(move |_, w, cx| toggle(w, cx))
                         .on_key_down(move |e, w, cx| {
                             if matches!(e.keystroke.key.as_str(), "enter" | "space") {
@@ -940,6 +946,8 @@ impl Render for ExplorerView {
                 panel.child(
                     div()
                         .flex_shrink_0()
+                        .px(metrics.scaled_px(10.))
+                        .py(metrics.scaled_px(6.))
                         .text_color(theme.color(Token::TextMuted))
                         .child(message),
                 )

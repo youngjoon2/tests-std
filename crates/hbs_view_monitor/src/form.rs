@@ -72,6 +72,7 @@ struct Field {
     /// The field's text input; for a picker, the input of its combo box.
     edit: Entity<TextInput>,
     pick: Option<Pick>,
+    placeholder_language: Option<hbs_ui::UiLanguage>,
     _sub: Subscription,
 }
 impl Field {
@@ -98,6 +99,7 @@ impl Field {
         );
         Self {
             title: label,
+            placeholder_language: None,
             edit,
             pick: None,
             _sub: sub,
@@ -120,6 +122,7 @@ impl Field {
         });
         Self {
             title: label,
+            placeholder_language: None,
             edit,
             pick: Some(Pick {
                 combo,
@@ -138,13 +141,22 @@ impl Field {
             hbs_ui::UiLanguage::Korean => &self.title[1],
         }
     }
+    fn placeholder(&mut self, lang: hbs_ui::UiLanguage, w: &mut Window, cx: &mut App) {
+        if self.placeholder_language != Some(lang) {
+            let title = self.title(lang).clone();
+            self.edit.update(cx, |input, cx| {
+                let _ = input.set_placeholder(title, w, cx);
+            });
+            self.placeholder_language = Some(lang);
+        }
+    }
     fn element(&self, lang: hbs_ui::UiLanguage, metrics: hbs_ui::metrics::UiMetrics) -> AnyElement {
         div()
             .flex()
             .flex_col()
             .min_w(metrics.scaled_px(100.))
             .max_w(metrics.scaled_px(240.))
-            .child(self.title(lang).clone())
+            .when(self.pick.is_none(), |d| d.child(self.title(lang).clone()))
             .child(match &self.pick {
                 Some(pick) => pick.combo.clone().into_any_element(),
                 None => self.edit.clone().into_any_element(),
@@ -592,6 +604,8 @@ impl MonitorPanel {
         let (Some(f), Some(station)) = (&mut self.form, &self.station) else {
             return;
         };
+        f.role.placeholder(lang, w, cx);
+        f.member.placeholder(lang, w, cx);
         let s = station.read(cx).snapshot();
         let b = &s.bench;
         f.summary = None;
@@ -791,7 +805,9 @@ impl MonitorPanel {
                     }),
             );
         }
-        toolbar = toolbar.child(modes);
+        if !f.simulation {
+            toolbar = toolbar.child(modes);
+        }
         // Before [Manual request]: the effect class of what it would send, a warning when it
         // puts power on, cannot be undone or checked, or is not known (FR-UXB-18). The guard and
         // the confirmations of the request are unchanged.
@@ -862,7 +878,7 @@ impl MonitorPanel {
             fields = fields.child(field.element(lang, style.metrics));
         }
         let mut body = div()
-            .px(gpui::px(style.metrics.padding()))
+            .px(style.metrics.scaled_px(10.))
             .flex()
             .flex_col()
             // The bench state is a status: icon and words (ux.md 3, FR-UXB-10).

@@ -408,7 +408,6 @@ impl Render for OutlineView {
             .size_full()
             .min_h_0()
             .gap(px(metrics.space()))
-            .p(px(metrics.padding()))
             .bg(theme.color(Token::PanelBackground))
             .text_color(theme.color(Token::Text))
             .font_family(FONT_FAMILY)

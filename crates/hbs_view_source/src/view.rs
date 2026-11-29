@@ -257,7 +257,12 @@ impl SourceView {
                 .clone()
                 .or_else(|| entry.kind.lifecycle_keyword().map(Into::into))
         });
-        if title.is_some() {
+        if title.is_some()
+            && !language
+                .strip
+                .iter()
+                .any(|item| item.kind == crate::strip::StripKind::Pack)
+        {
             trail = trail.min_w(gpui::relative(0.36));
         }
         trail = trail.when_some(path, |trail, path| {
@@ -309,6 +314,10 @@ impl SourceView {
             strip = strip.child(
                 div()
                     .id(("source-indicator", i))
+                    .when(
+                        matches!(item.kind, StripKind::Pack | StripKind::VerifiedPack),
+                        |d| d.ml(style.metrics.scaled_px(12.)),
+                    )
                     .flex()
                     .min_w_0()
                     .items_center()
@@ -326,6 +335,8 @@ impl SourceView {
                             if item.kind == StripKind::Pack {
                                 let (name, state) = text.split_once(": ").unwrap_or(("", &text));
                                 return indicator
+                                    .flex_shrink_0()
+                                    .max_w(gpui::relative(0.72))
                                     .child(
                                         hbs_ui::TruncatedLabel::new(
                                             ("strip-pack", i),

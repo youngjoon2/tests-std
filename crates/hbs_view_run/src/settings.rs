@@ -1646,7 +1646,7 @@ impl RunSettingsView {
             if start == 0 && self.choices.selected_target == Some(Target::Simulation) {
                 group = group.child(
                     div()
-                        .text_size(gpui::px(style.metrics.secondary_size()))
+                        .text_size(gpui::px(style.metrics.body_size()))
                         .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
                         .child(lang.label("One run per profile", "프로필마다 한 번 실행")),
                 );
@@ -2197,7 +2197,7 @@ impl Render for RunSettingsView {
                 "쓸 수 없음({reason})"
             )),
             Some(ConfirmState::Run) => Some(
-                lang.label("no documents to save", "저장할 문서 없음")
+                lang.label("No documents to save", "저장할 문서 없음")
                     .to_owned(),
             ),
             _ => self.frame.confirm_status(),

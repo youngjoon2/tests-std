@@ -1648,7 +1648,10 @@ impl Render for BenchSetupWizard {
                     cx.stop_propagation();
                 }
             }))
-            .w_full()
+            .w(style
+                .metrics
+                .scaled_px(560.)
+                .min(window.viewport_size().width * 0.85))
             .h((window.viewport_size().height * 0.55).min(gpui::px(style.metrics.rem_pixels(32.))))
             .overflow_y_scroll()
             .flex()

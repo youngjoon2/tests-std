@@ -165,7 +165,7 @@ pub struct StepsView {
     visible_slot: Option<LineId>,
     row_offset: usize,
     slot_focus: FocusHandle,
-    slot_scroll: gpui::UniformListScrollHandle,
+    slot_scroll: gpui::ListState,
     #[cfg(feature = "fixtures")]
     painted_slots: Rc<RefCell<Vec<PaintedSlot>>>,
     detail_go: FocusHandle,
@@ -280,7 +280,7 @@ pub fn create_steps(
             appearance,
             tree,
             slot_focus: focus_handle(tab_index, cx),
-            slot_scroll: Default::default(),
+            slot_scroll: gpui::ListState::new(0, gpui::ListAlignment::Top, px(0.)),
             #[cfg(feature = "fixtures")]
             painted_slots: Default::default(),
             detail_go: focus_handle(tab_index + 8, cx),
@@ -423,8 +423,7 @@ impl StepsView {
         self.roles.update(cx, |list, cx| list.set_count(count, cx));
         if let Some(i) = slot.and_then(|i| self.built.as_ref()?.local_cards.binary_search(&i).ok())
         {
-            self.slot_scroll
-                .scroll_to_item(i, gpui::ScrollStrategy::Nearest);
+            self.slot_scroll.scroll_to_reveal_item(i);
         }
         let lanes = self.selected_card().and_then(|card| {
             self.built
@@ -597,6 +596,8 @@ impl StepsView {
         if !moved {
             self.end_move_report();
         }
+        self.slot_scroll
+            .reset(prepared.built.local_cards.len() + prepared.built.skipped.len());
         self.frame.cards = prepared.built.cards.clone();
         self.frame.key = self.analysis.as_ref().map(|analysis| analysis.key);
         self.frame.state = crate::state::state(lang, self.analysis.as_deref(), self.now.as_ref());
@@ -724,6 +725,7 @@ impl StepsView {
         self.moved_revision = None;
     }
     fn clear(&mut self, cx: &mut Context<Self>) {
+        self.slot_scroll.reset(0);
         if let Some(old) = self.built.take() {
             cx.background_spawn(async move { drop(old) }).detach();
         }
@@ -1406,13 +1408,17 @@ impl Render for StepsView {
                             .min_w_0()
                             .overflow_hidden()
                             .font_weight(gpui::FontWeight::SEMIBOLD).child(hbs_ui::painted_text(words))
-                    })).when_some(self.slot(), |d,s| d.child(div().text_size(px(style.metrics.secondary_size())).text_color(style.theme.color(hbs_ui::theme::Token::TextMuted)).child(s.counts.clone())))
-                    .child(div().border_1().px(px(style.metrics.space())).child(lang.label("Plan","계획")))
-                    .child(author).child(up).child(down),
+                    })).when_some(self.slot(), |d,s| d.children(s.counters.iter().map(|(icon, count)| {
+                        div().flex().items_center().gap(style.metrics.scaled_px(3.)).text_size(px(style.metrics.secondary_size()))
+                            .child(icon.draw(style.theme, hbs_ui::theme::Token::TextMuted, style.metrics)).child(count.clone())
+                    }))).child(div().flex_1())
+                    .child(div().border_1().border_color(style.theme.color(hbs_ui::theme::Token::Border)).px(px(style.metrics.space())).child(lang.label("Plan","계획"))),
+            )
+            .child(div().flex().items_center().gap(px(style.metrics.space())).px(style.metrics.scaled_px(10.)).child(author).child(up).child(down)
             )
                             .child(
                                 style
-                                    .section(lang.label("Timeline", "타임라인"))
+                                    .section(lang.label("Timeline", "타임라인")).relative()
                                     .debug_selector(|| "slots-region-timeline".into())
                                     .min_w_0()
                                     .when(self.slot().is_none(), |d| {
@@ -1431,10 +1437,10 @@ impl Render for StepsView {
                                                 div()
                                                     .flex()
                                                     .gap(px(style.metrics.space()))
-                                                     .child(div().w(relative(0.26)).min_w_0().px(style.metrics.scaled_px(6.)).child(
+                                                     .child(div().w(relative(0.26)))
+                                                     .child(div().absolute().top(style.metrics.scaled_px(3.)).right(style.metrics.scaled_px(10.)).child(
                                                         hbs_ui::TruncatedLabel::new("slot-axis-hint",hbs_ui::ui_format!(lang,"relative · {end}","상대 · {end}"),self.appearance.clone())
-                                                        .secondary().with_tooltip(lanes.caption.clone()),
-                                                    ))
+                                                        .secondary().color(hbs_ui::theme::Token::TextMuted).with_tooltip(lanes.caption.clone())))
                                                     .child(
                                                         div().flex_1().relative().flex().justify_end()
                                                             .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
@@ -1631,33 +1637,54 @@ fn role_row(
                 .flex_1()
                 .min_w_0()
                 .debug_selector(move || format!("slot-role-track:{i}"))
-                .children(role.windows.iter().copied().enumerate().map(|(n, shape)| {
-                    let key: SharedString = format!("role-{i}-{n}").into();
-                    let end = f32::from(shape.end) / f32::from(hbs_ui::lane::TRACK);
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .child(hbs_ui::lane::lane_track(key, shape, style))
-                        .child(
+                .children(
+                    role.windows
+                        .iter()
+                        .copied()
+                        .enumerate()
+                        .map(|(n, (shape, observed))| {
+                            let end = f32::from(shape.end) / f32::from(hbs_ui::lane::TRACK);
                             div()
                                 .absolute()
-                                .right(relative(1. - end))
-                                .top_0()
-                                .h_full()
-                                .w(px(line))
-                                .border_l(px(line))
-                                .border_dashed()
-                                .border_color(accent)
-                                .debug_selector(move || format!("role-window-end:{i}-{n}")),
-                        )
-                }))
+                                .inset_0()
+                                .when(observed, |d| {
+                                    let left = f32::from(if shape.lead {
+                                        shape.origin
+                                    } else {
+                                        shape.start
+                                    }) / f32::from(hbs_ui::lane::TRACK);
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .left(relative(left))
+                                            .w(relative((end - left).max(0.)))
+                                            .bottom(style.metrics.scaled_px(5.))
+                                            .h(style.metrics.scaled_px(4.))
+                                            .bg(style.theme.color(hbs_ui::theme::Token::Success)),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .right(relative(1. - end))
+                                        .top_0()
+                                        .h_full()
+                                        .w(px(line))
+                                        .border_l(px(line))
+                                        .border_dashed()
+                                        .border_color(accent)
+                                        .debug_selector(move || format!("role-window-end:{i}-{n}")),
+                                )
+                        }),
+                )
                 .child(
                     div()
                         .absolute()
-                        .inset_0()
+                        .top_0()
+                        .left(px(unit))
+                        .right_0()
                         .flex()
-                        .items_center()
-                        .px(px(unit))
+                        .items_start()
                         .child(
                             hbs_ui::TruncatedLabel::new(
                                 ("role-commands", i),
@@ -1697,7 +1724,7 @@ fn role_row(
                         div()
                             .absolute()
                             .left_0()
-                            .top(px(style.metrics.row_height() / 2. - unit))
+                            .bottom(style.metrics.scaled_px(4.))
                             .h(px(2. * unit))
                             .w(px(line))
                             .bg(accent)

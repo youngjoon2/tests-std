@@ -120,15 +120,23 @@ pub fn create_results(
                                 .items_center()
                                 .min_w_0()
                                 .gap(gpui::px(style.metrics.space()))
-                                .child(item.icon.draw_status(
-                                    style.theme,
-                                    match item.icon {
-                                        Icon::Error => hbs_ui::theme::Token::Error,
-                                        Icon::Warning => hbs_ui::theme::Token::Warning,
-                                        _ => hbs_ui::theme::Token::Icon,
+                                .when(
+                                    matches!(
+                                        item.icon,
+                                        Icon::Warning | Icon::Error | Icon::Success
+                                    ),
+                                    |d| {
+                                        d.child(item.icon.draw_status(
+                                            style.theme,
+                                            match item.icon {
+                                                Icon::Error => hbs_ui::theme::Token::Error,
+                                                Icon::Warning => hbs_ui::theme::Token::Warning,
+                                                _ => hbs_ui::theme::Token::Icon,
+                                            },
+                                            style.metrics,
+                                        ))
                                     },
-                                    style.metrics,
-                                ))
+                                )
                                 .child(
                                     hbs_ui::TruncatedLabel::new(
                                         ("record-detail", i),

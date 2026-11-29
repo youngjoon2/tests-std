@@ -256,32 +256,30 @@ impl Rows {
                     .filter(|p| dut.is_none_or(|d| &p.name == d))
                     .and_then(|p| p.roles.iter().find(|r| r.name == wire.role))
                     .map(|r| r.type_name.as_str());
+                if let (Some(ty), Some(p)) = (kind, profile) {
+                    tip.push(hbs_ui::ui_format!(
+                        lang,
+                        "DUT profile {} · role {} ({ty})",
+                        "DUT 프로필 {} · 역할 {} ({ty})",
+                        p.name.as_str(),
+                        wire.role.as_str()
+                    ));
+                }
                 let link = (wire.role.as_str(), kind);
                 if !links.contains(&link) {
                     links.push(link);
                 }
             }
-            let unknown = lang.label("Unknown type", "타입 알 수 없음");
+            let unknown = lang.label("Unknown", "알 수 없음");
             let detail = links
                 .iter()
                 .filter(|(role, ty)| {
                     ty.is_some() || !links.iter().any(|(r, k)| r == role && k.is_some())
                 })
-                .map(|(role, ty)| format!("{} → {role}", ty.unwrap_or(unknown)))
+                .map(|(role, ty)| format!("→ {role} ({})", ty.unwrap_or(unknown)))
                 .collect::<Vec<_>>()
                 .join(", ");
-            let parent = self.push(
-                None,
-                key,
-                device.name.as_str(),
-                if detail.is_empty() {
-                    unknown.to_owned()
-                } else {
-                    detail
-                },
-                None,
-                Icon::Device,
-            );
+            let parent = self.push(None, key, device.name.as_str(), detail, None, Icon::Device);
             self.tips.insert(parent, tip.join("\n").into());
         }
         // A syntactically valid wire may refer to a device the file never declared.
@@ -500,6 +498,21 @@ impl TreeSource for Rows {
     }
     fn row(&self, index: usize) -> Option<TreeRow> {
         self.items.get(index).map(|r| r.0.clone())
+    }
+    fn row_icon_color(&self, index: usize) -> Option<hbs_ui::theme::Token> {
+        self.items
+            .get(index)
+            .filter(|(r, _)| r.icon == Some(Icon::Device))
+            .map(|_| hbs_ui::theme::Token::TextAccent)
+    }
+    fn row_style(&self, index: usize) -> hbs_ui::tree::TreeRowStyle {
+        hbs_ui::tree::TreeRowStyle {
+            section: self
+                .items
+                .get(index)
+                .is_some_and(|(r, _)| r.id.as_ref() == "declaration-origin"),
+            ..Default::default()
+        }
     }
     fn row_tooltip(&self, index: usize) -> Option<SharedString> {
         self.tips.get(&index).cloned()

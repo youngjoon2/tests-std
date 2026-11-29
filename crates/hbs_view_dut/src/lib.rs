@@ -102,14 +102,17 @@ impl DutView {
                         })
                         .child(
                             div()
-                                .w(gpui::px(style.metrics.rem_pixels(12.)))
+                                .w(style.metrics.scaled_px(130.))
                                 .max_w(gpui::relative(0.45))
                                 .min_w_0()
-                                .child(hbs_ui::TruncatedLabel::new(
-                                    ("profile-key", index),
-                                    field.label,
-                                    appearance.clone(),
-                                )),
+                                .child(
+                                    hbs_ui::TruncatedLabel::new(
+                                        ("profile-key", index),
+                                        field.label,
+                                        appearance.clone(),
+                                    )
+                                    .color(hbs_ui::theme::Token::TextMuted),
+                                ),
                         )
                         .children(field.detail.map(|value| {
                             hbs_ui::TruncatedLabel::new(

@@ -687,7 +687,7 @@ fn make_rows(
         for (_, row) in ordered {
             let place = match row.row {
                 Some(r) => {
-                    hbs_ui::ui_format!(lang, "{} · Line {}", "{} · 줄 {}", source.name, r + 1)
+                    hbs_ui::ui_format!(lang, "{} · line {}", "{} · {}줄", source.name, r + 1)
                 }
                 None => source.name.clone(),
             };

@@ -5,9 +5,6 @@ use hbs_ui::theme::Token;
 impl StepsView {
     pub(super) fn cards_view(&self, style: UiStyle, cx: &Context<Self>) -> AnyElement {
         let built = self.built.clone();
-        let count = built
-            .as_ref()
-            .map_or(0, |b| b.local_cards.len() + b.skipped.len());
         let chosen = self.selected_card();
         let look = self.appearance.clone();
         let weak = cx.weak_entity();
@@ -23,172 +20,188 @@ impl StepsView {
             .min_h_0()
             .on_key_down(cx.listener(Self::card_key))
             .child(
-                gpui::uniform_list("slot-cards", count, move |range, _, _| {
+                gpui::list(self.slot_scroll.clone(), move |i, _, _| {
                     let Some(built) = &built else {
-                        return Vec::new();
+                        return div().id(("absent-slot", i)).into_any_element();
                     };
-                    range
-                        .map(|i| {
-                            if i >= built.local_cards.len() {
-                                let row = &built.rows[built.skipped[i - built.local_cards.len()]];
-                                let title = row.label.clone();
-                                let detail = row.detail.clone();
-                                return div()
-                                    .id(("skipped-test", i))
-                                    .w_full()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .debug_selector(move || {
-                                        format!(
-                                            "slot-skipped:{title}:{}",
-                                            detail.as_deref().unwrap_or("")
-                                        )
-                                    })
-                                    .h(px(size.rem_pixels(5.)))
-                                    .p(px(size.padding()))
-                                    .border_1()
-                                    .border_color(style.theme.color(Token::Border))
-                                    .bg(style.theme.color(Token::EditorBackground))
-                                    .child(hbs_ui::TruncatedLabel::new(
-                                        ("skipped-title", i),
-                                        row.label.clone(),
-                                        look.clone(),
-                                    ))
-                                    .children(row.detail.clone().map(|reason| {
-                                        hbs_ui::TruncatedLabel::new(
-                                            ("skipped-reason", i),
-                                            reason,
-                                            look.clone(),
-                                        )
-                                    }));
-                            }
-                            let previous = i
-                                .checked_sub(1)
-                                .and_then(|n| built.local_cards.get(n))
-                                .and_then(|n| built.slots[*n].group.as_ref());
-                            let i = built.local_cards[i];
-                            let slot = &built.slots[i];
-                            let line = slot.number.map(|_| built.cards[i].source.line);
-                            let weak = weak.clone();
-                            let title = slot.title.clone();
-                            let counts = slot.counts.clone();
-                            let hint = slot
-                                .number
-                                .map(|n| hbs_ui::ui_format!(style.language, "Line {n}", "{n}줄"));
-                            let card = div()
-                                .id(("slot-card", i))
+                    {
+                        if i >= built.local_cards.len() {
+                            let row = &built.rows[built.skipped[i - built.local_cards.len()]];
+                            let title = row.label.clone();
+                            let detail = row.detail.clone();
+                            return div()
+                                .id(("skipped-test", i))
                                 .w_full()
                                 .min_w_0()
                                 .overflow_hidden()
-                                .debug_selector(move || format!("slot-card:{i}"))
+                                .debug_selector(move || {
+                                    format!(
+                                        "slot-skipped:{title}:{}",
+                                        detail.as_deref().unwrap_or("")
+                                    )
+                                })
                                 .h(px(size.rem_pixels(5.)))
-                                .px(px(size.padding()))
-                                .py(px(size.space()))
-                                .flex()
-                                .flex_col()
-                                .justify_between()
+                                .p(px(size.padding()))
                                 .border_1()
-                                .bg(style.theme.color(Token::EditorBackground))
                                 .border_color(style.theme.color(Token::Border))
-                                .when(line.is_some() && line == chosen, |row| {
-                                    row.border_color(style.theme.color(Token::BorderFocused))
-                                })
-                                .on_click(move |_, window, cx| {
-                                    let _ = weak.update(cx, |view, cx| {
-                                        window.focus(&view.slot_focus, cx);
-                                        if let Some(line) = line {
-                                            let _ = view.select_line(line, window, cx);
+                                .bg(style.theme.color(Token::EditorBackground))
+                                .child(hbs_ui::TruncatedLabel::new(
+                                    ("skipped-title", i),
+                                    row.label.clone(),
+                                    look.clone(),
+                                ))
+                                .children(row.detail.clone().map(|reason| {
+                                    hbs_ui::TruncatedLabel::new(
+                                        ("skipped-reason", i),
+                                        reason,
+                                        look.clone(),
+                                    )
+                                }))
+                                .into_any_element();
+                        }
+                        let previous = i
+                            .checked_sub(1)
+                            .and_then(|n| built.local_cards.get(n))
+                            .and_then(|n| built.slots[*n].group.as_ref());
+                        let i = built.local_cards[i];
+                        let slot = &built.slots[i];
+                        let line = slot.number.map(|_| built.cards[i].source.line);
+                        let weak = weak.clone();
+                        let title = slot.title.clone();
+                        let counts = slot.counts.clone();
+                        let hint = slot
+                            .number
+                            .map(|n| hbs_ui::ui_format!(style.language, "line {n}", "{n}줄"));
+                        let card = div()
+                            .id(("slot-card", i))
+                            .w_full()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .debug_selector(move || format!("slot-card:{i}"))
+                            .h(px(size.rem_pixels(5.)))
+                            .px(px(size.padding()))
+                            .py(px(size.space()))
+                            .flex()
+                            .flex_col()
+                            .justify_between()
+                            .border_1()
+                            .bg(style.theme.color(Token::EditorBackground))
+                            .border_color(style.theme.color(Token::Border))
+                            .when(line.is_some() && line == chosen, |row| {
+                                row.border_color(style.theme.color(Token::BorderFocused))
+                            })
+                            .on_click(move |_, window, cx| {
+                                let _ = weak.update(cx, |view, cx| {
+                                    window.focus(&view.slot_focus, cx);
+                                    if let Some(line) = line {
+                                        let _ = view.select_line(line, window, cx);
+                                    }
+                                });
+                            })
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(px(size.space()))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .font_weight(gpui::FontWeight::BOLD)
+                                            .debug_selector(move || format!("slot-title:{title}"))
+                                            .id(("slot-title", i))
+                                            .text_ellipsis()
+                                            .whitespace_nowrap()
+                                            .child(hbs_ui::painted_text(slot.title.clone()))
+                                            .tooltip({
+                                                let look = look.clone();
+                                                let title = slot.title.clone();
+                                                move |_, cx| {
+                                                    cx.new(|cx| {
+                                                        hbs_ui::Tooltip::new(
+                                                            title.clone(),
+                                                            look.clone(),
+                                                            cx,
+                                                        )
+                                                    })
+                                                    .into()
+                                                }
+                                            }),
+                                    )
+                                    .when(built.cards[i].unresolved, |row| {
+                                        row.child(hbs_ui::painted_text(
+                                            hbs_schema::language::StatusWord::Unresolved
+                                                .text(crate::model_language(style.language)),
+                                        ))
+                                    })
+                                    .children(hint.map(|words| {
+                                        div()
+                                            .flex_shrink_0()
+                                            .text_size(px(size.secondary_size()))
+                                            .text_color(style.theme.color(Token::TextMuted))
+                                            .child(hbs_ui::painted_text(words))
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id(("slot-counts", i))
+                                    .min_w_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(size.space()))
+                                    .text_size(px(size.secondary_size()))
+                                    .text_color(style.theme.color(Token::TextMuted))
+                                    .debug_selector({
+                                        let counts = counts.clone();
+                                        move || format!("slot-counts:{counts}")
+                                    })
+                                    .tooltip({
+                                        let appearance = look.clone();
+                                        move |_, cx| {
+                                            cx.new(|cx| {
+                                                hbs_ui::Tooltip::new(
+                                                    counts.clone(),
+                                                    appearance.clone(),
+                                                    cx,
+                                                )
+                                            })
+                                            .into()
                                         }
-                                    });
-                                })
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .justify_between()
-                                        .gap(px(size.space()))
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                                .debug_selector(move || {
-                                                    format!("slot-title:{title}")
-                                                })
-                                                .child(hbs_ui::TruncatedLabel::new(
-                                                    ("slot-title", i),
-                                                    slot.title.clone(),
-                                                    look.clone(),
-                                                )),
-                                        )
-                                        .when(built.cards[i].unresolved, |row| {
-                                            row.child(hbs_ui::painted_text(
-                                                hbs_schema::language::StatusWord::Unresolved
-                                                    .text(crate::model_language(style.language)),
+                                    })
+                                    .children(slot.counters.iter().map(|(icon, count)| {
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(size.scaled_px(3.))
+                                            .child(icon.draw(
+                                                style.theme,
+                                                match icon {
+                                                    hbs_ui::icons::Icon::Run => {
+                                                        Token::SyntaxFunction
+                                                    }
+                                                    hbs_ui::icons::Icon::Search => {
+                                                        Token::SyntaxString
+                                                    }
+                                                    _ => Token::TextAccent,
+                                                },
+                                                size,
                                             ))
-                                        })
-                                        .children(hint.map(|words| {
-                                            div()
-                                                .flex_shrink_0()
-                                                .text_size(px(size.secondary_size()))
-                                                .text_color(style.theme.color(Token::TextMuted))
-                                                .child(hbs_ui::painted_text(words))
-                                        })),
-                                )
-                                .child(
-                                    div()
-                                        .id(("slot-counts", i))
-                                        .min_w_0()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(size.space()))
-                                        .text_size(px(size.secondary_size()))
-                                        .text_color(style.theme.color(Token::TextMuted))
-                                        .debug_selector({
-                                            let counts = counts.clone();
-                                            move || format!("slot-counts:{counts}")
-                                        })
-                                        .tooltip({
-                                            let appearance = look.clone();
-                                            move |_, cx| {
-                                                cx.new(|cx| {
-                                                    hbs_ui::Tooltip::new(
-                                                        counts.clone(),
-                                                        appearance.clone(),
-                                                        cx,
-                                                    )
-                                                })
-                                                .into()
-                                            }
-                                        })
-                                        .children(slot.counters.iter().map(|(icon, count)| {
-                                            div()
-                                                .flex()
-                                                .items_center()
-                                                .child(icon.draw(
-                                                    style.theme,
-                                                    match icon {
-                                                        hbs_ui::icons::Icon::Run => {
-                                                            Token::SyntaxFunction
-                                                        }
-                                                        hbs_ui::icons::Icon::Search => {
-                                                            Token::SyntaxString
-                                                        }
-                                                        _ => Token::TextAccent,
-                                                    },
-                                                    size,
-                                                ))
-                                                .child(hbs_ui::painted_text(count.clone()))
-                                        })),
-                                )
-                                .child(
-                                    div()
-                                        .w_full()
-                                        .h(px(size.rem_pixels(1.15)))
-                                        .border_1()
-                                        .border_color(style.theme.color(Token::BorderVariant))
-                                        .when(slot.preview.is_none(), |d| {
-                                            d.flex().items_center().gap(px(size.space())).children(
+                                            .child(hbs_ui::painted_text(count.clone()))
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .w_full()
+                                    .h(px(size.rem_pixels(1.15)))
+                                    .border_1()
+                                    .border_color(style.theme.color(Token::BorderVariant))
+                                    .when(slot.preview.is_none(), |d| {
+                                        d.border_dashed()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(size.space()))
+                                            .children(
                                                 slot.counters
                                                     .iter()
                                                     .filter(|(icon, _)| {
@@ -206,53 +219,51 @@ impl StepsView {
                                                             })
                                                     }),
                                             )
-                                        })
-                                        .when_some(slot.preview, |d, shape| {
-                                            d.child(hbs_ui::lane::lane_track(
-                                                format!("slot-preview-{i}").into(),
-                                                shape,
-                                                style,
-                                            ))
-                                        }),
-                                );
-                            #[cfg(feature = "fixtures")]
-                            let card = {
-                                let painted = painted.clone();
-                                let selected = line.is_some() && line == chosen;
-                                card.relative().child(
-                                    gpui::canvas(
-                                        |_, _, _| {},
-                                        move |bounds, _, _, _| {
-                                            painted.borrow_mut().push(PaintedSlot {
-                                                index: i,
-                                                bounds,
-                                                selected,
-                                            });
-                                        },
-                                    )
-                                    .absolute()
-                                    .top_0()
-                                    .left_0()
-                                    .size_full(),
+                                    })
+                                    .when_some(slot.preview, |d, shape| {
+                                        d.child(hbs_ui::lane::lane_track(
+                                            format!("slot-preview-{i}").into(),
+                                            shape,
+                                            style,
+                                        ))
+                                    }),
+                            );
+                        #[cfg(feature = "fixtures")]
+                        let card = {
+                            let painted = painted.clone();
+                            let selected = line.is_some() && line == chosen;
+                            card.relative().child(
+                                gpui::canvas(
+                                    |_, _, _| {},
+                                    move |bounds, _, _, _| {
+                                        painted.borrow_mut().push(PaintedSlot {
+                                            index: i,
+                                            bounds,
+                                            selected,
+                                        });
+                                    },
                                 )
-                            };
-                            div()
-                                .id(("slot-group-row", i))
-                                .w_full()
-                                .h(px(size.rem_pixels(6.8)))
-                                .flex()
-                                .flex_col()
-                                .justify_end()
-                                .pb(px(size.space()))
-                                .when_some(
-                                    slot.group.clone().filter(|g| Some(g) != previous),
-                                    |d, g| d.child(style.section(g)),
-                                )
-                                .child(card)
-                        })
-                        .collect()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size_full(),
+                            )
+                        };
+                        div()
+                            .id(("slot-group-row", i))
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .gap(px(size.space()))
+                            .pb(px(size.space()))
+                            .when_some(
+                                slot.group.clone().filter(|g| Some(g) != previous),
+                                |d, g| d.child(style.section(g)),
+                            )
+                            .child(card)
+                            .into_any_element()
+                    }
                 })
-                .track_scroll(&self.slot_scroll)
                 .size_full(),
             )
             .into_any_element()
@@ -276,11 +287,12 @@ impl StepsView {
         let key = e.keystroke.key.as_str();
         let index = match key {
             "pageup" | "pagedown" => {
-                let metrics = self.appearance.read(cx).snapshot().metrics;
-                let visible =
-                    (f32::from(self.slot_scroll.0.borrow().base_handle.bounds().size.height)
-                        / metrics.rem_pixels(5.))
-                    .floor() as usize;
+                let viewport = self.slot_scroll.viewport_bounds();
+                let first = self.slot_scroll.logical_scroll_top().item_ix;
+                let visible = (first..=last)
+                    .map_while(|i| self.slot_scroll.bounds_for_item(i))
+                    .take_while(|bounds| bounds.top() < viewport.bottom())
+                    .count();
                 let current = current.unwrap_or(0);
                 if key == "pageup" {
                     current.saturating_sub(visible.max(1))

@@ -25,7 +25,7 @@ pub(crate) struct RoleRow {
     pub events: SharedString,
     pub action: bool,
     pub holds: Vec<(hbs_ui::lane::LaneShape, SharedString)>,
-    pub windows: std::sync::Arc<[hbs_ui::lane::LaneShape]>,
+    pub windows: std::sync::Arc<[(hbs_ui::lane::LaneShape, bool)]>,
 }
 
 #[derive(Clone)]
@@ -257,7 +257,7 @@ pub(crate) fn build(
     }
     for (i, ((slot, counts), roles)) in slots.iter_mut().zip(counts).zip(roles).enumerate() {
         let mut holds = HashMap::<&str, Vec<_>>::new();
-        let mut windows = HashMap::<&str, Vec<hbs_ui::lane::LaneShape>>::new();
+        let mut windows = HashMap::<&str, Vec<(hbs_ui::lane::LaneShape, bool)>>::new();
         if cards[i].source.file == file
             && let Some(card) = lanes.get(&cards[i].source.line)
         {
@@ -313,7 +313,10 @@ pub(crate) fn build(
                     .into_iter()
                     .chain(observed.filter(|r| Some(*r) != owner))
                 {
-                    windows.entry(role).or_default().push(shape);
+                    let reading = window_roles
+                        .get(&lane.source.line)
+                        .is_some_and(|roles| roles.iter().any(|r| r == role));
+                    windows.entry(role).or_default().push((shape, reading));
                 }
             }
         }
@@ -333,8 +336,8 @@ pub(crate) fn build(
         }
         slot.counters.sort_by_key(|(icon, _)| match icon {
             hbs_ui::icons::Icon::Run => 0,
-            hbs_ui::icons::Icon::Search => 1,
-            hbs_ui::icons::Icon::Square => 2,
+            hbs_ui::icons::Icon::Square => 1,
+            hbs_ui::icons::Icon::Search => 2,
             _ => 3,
         });
         slot.counts = counts
@@ -387,7 +390,7 @@ pub(crate) fn build(
                     }
                     .into(),
                     label: label.into(),
-                    location: hbs_ui::ui_format!(lang, "Line {number}", "{number}줄").into(),
+                    location: hbs_ui::ui_format!(lang, "line {number}", "{number}줄").into(),
                     icon,
                 },
             ))

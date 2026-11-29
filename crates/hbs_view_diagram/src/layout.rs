@@ -114,7 +114,7 @@ impl Layout {
                 && let Some(line) = text.line(node.chain.source.line)
             {
                 node.chain.line_label =
-                    Some(hbs_ui::ui_format!(lang, "Line {}", "{}줄", line.number).into());
+                    Some(hbs_ui::ui_format!(lang, "line {}", "{}줄", line.number).into());
                 if node.chain.detail.is_none() {
                     node.chain.detail.clone_from(&node.chain.line_label);
                 }

@@ -890,9 +890,10 @@ impl Render for CommandView {
                 div()
                     .w_full()
                     .h(gpui::px(
-                        self.appearance.read(cx).snapshot().metrics.row_height()
+                        2. + self.appearance.read(cx).snapshot().metrics.row_height()
                             * (self.rows.len() - self.summary_prefix()) as f32,
                     ))
+                    .mb(self.appearance.read(cx).snapshot().metrics.scaled_px(8.))
                     .min_h_0()
                     .child(self.list.clone()),
             )

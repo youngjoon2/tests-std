@@ -61,7 +61,7 @@ pub(crate) fn mark_label(
                 Lane::Stopped(at) => match stop_line {
                     Some(line) => hbs_ui::ui_format!(
                         lang,
-                        "stop · File {} · Line {line}",
+                        "stop · File {} · line {line}",
                         "stop · 파일 {} · 줄 {line}",
                         at.file
                     ),

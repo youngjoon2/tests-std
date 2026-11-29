@@ -702,7 +702,7 @@ impl Builder<'_> {
                     {
                         Some(line) => hbs_ui::ui_format!(
                             lang,
-                            "Plan · Resource lane → stop · Line {}",
+                            "Plan · Resource lane → stop · line {}",
                             "계획 · 자원 레인 → stop · 줄 {}",
                             line.number
                         ),

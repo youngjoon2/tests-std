@@ -1231,7 +1231,7 @@ impl Render for ConversationPanel {
                         // never fewer than `HISTORY_ROWS_MIN` rows. The list is virtual: only the
                         // rows that fit are built.
                         .flex_1()
-                        .min_h(row_height * HISTORY_ROWS_MIN as f32)
+                        .pt(style.metrics.scaled_px(8.)).min_h(row_height * HISTORY_ROWS_MIN as f32)
                         .child(
                             gpui::list(self.history_scroll.clone(), move |i, _, _| {
                                 let choose = view.clone();
@@ -1272,7 +1272,8 @@ impl Render for ConversationPanel {
                                         row.child(hbs_ui::painted_text(text.clone()))
                                     }
                                     HistoryLine::Card { text, token } => row
-                                        .when(i == 0 || !matches!(history.get(i - 1), Some(HistoryLine::Card { token: prev, .. }) if token == prev), |r| r.border_t_1())
+                                        .mx(style.metrics.scaled_px(10.)).w_auto()
+                                        .min_h(style.metrics.scaled_px(19.))
                                         .text_size(gpui::px(style.metrics.secondary_size()))
                                         .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
                                         .border_x_1()
@@ -1280,9 +1281,10 @@ impl Render for ConversationPanel {
                                             style.theme.color(hbs_ui::theme::Token::Border),
                                         )
                                         .pl(gpui::px(style.metrics.padding()))
+                                        .when(i == 0 || !matches!(history.get(i - 1), Some(HistoryLine::Card { token: prev, .. }) if token == prev), |r| r.border_t_1().font_weight(gpui::FontWeight::SEMIBOLD).text_color(style.theme.color(hbs_ui::theme::Token::Text)))
                                         .child(card_text(&painted, text.clone())),
                                     HistoryLine::Choice { token, count } => {
-                                        let mut choices = row
+                                        let mut choices = row.mx(style.metrics.scaled_px(10.)).w_auto()
                                             .flex()
                                             .flex_wrap()
                                             .items_center()
@@ -1396,31 +1398,38 @@ impl Render for ConversationPanel {
                 {
                     let weak = cx.weak_entity();
                     rest = rest.child(
-                        Button::new(
-                            "open-change-review",
-                            hbs_ui::ui_format!(
-                                language,
-                                "{} · open in Review",
-                                "{} · 검토에서 열기",
-                                if summary.files == 1 {
-                                    language.label("1 change", "변경 1개").to_owned()
-                                } else {
+                        div()
+                            .flex()
+                            .items_start()
+                            .px(style.metrics.scaled_px(10.))
+                            .child(
+                                Button::new(
+                                    "open-change-review",
                                     hbs_ui::ui_format!(
                                         language,
-                                        "{} changes",
-                                        "변경 {}개",
-                                        summary.files
-                                    )
-                                }
+                                        "{} · open in Review",
+                                        "{} · 검토에서 열기",
+                                        if summary.files == 1 {
+                                            language.label("1 change", "변경 1개").to_owned()
+                                        } else {
+                                            hbs_ui::ui_format!(
+                                                language,
+                                                "{} changes",
+                                                "변경 {}개",
+                                                summary.files
+                                            )
+                                        }
+                                    ),
+                                    &self.buttons[4],
+                                    self.appearance.clone(),
+                                )
+                                .status_item()
+                                .tooltip_label(summary_text(language, summary))
+                                .on_activate(move |_, cx| {
+                                    let _ = weak
+                                        .update(cx, |_, cx| cx.emit(ConversationAction::Review));
+                                }),
                             ),
-                            &self.buttons[4],
-                            self.appearance.clone(),
-                        )
-                        .status_item()
-                        .tooltip_label(summary_text(language, summary))
-                        .on_activate(move |_, cx| {
-                            let _ = weak.update(cx, |_, cx| cx.emit(ConversationAction::Review));
-                        }),
                     );
                 }
                 let ready = matches!(frame.phase, Phase::Ready(_));

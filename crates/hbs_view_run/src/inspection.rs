@@ -69,6 +69,7 @@ pub(crate) struct InspectionView {
     pub lines: Arc<[(SharedString, Icon)]>,
     pub readings: Vec<[SharedString; 5]>,
     pub first_reading: usize,
+    pub target_source: SharedString,
     pub unknown_targets: Vec<(usize, SharedString)>,
 }
 
@@ -105,6 +106,11 @@ pub(crate) fn lines(
         lines: out.into(),
         readings,
         first_reading,
+        target_source: match run.request.target {
+            hbs_runs::RunTarget::Simulated => lang.label("Simulation", "시뮬레이션"),
+            hbs_runs::RunTarget::Bench { .. } => lang.label("Bench", "벤치"),
+        }
+        .into(),
         unknown_targets,
     }
 }
@@ -448,7 +454,10 @@ fn reading_lines(
         );
         cells.push([
             key.into(),
-            parts.value.into(),
+            match &r.value {
+                Some(EvidenceValue::Text(text)) => format!("{text:?}").into(),
+                _ => parts.value.into(),
+            },
             parts.origin.into(),
             parts.source.into(),
             format!("{clock} · {time}").into(),

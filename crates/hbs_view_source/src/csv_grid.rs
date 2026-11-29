@@ -29,7 +29,7 @@ impl Grid {
                 (lang.label("Line", "줄"), Rem(4.)),
                 (lang.label("Reason", "이유"), Rem(12.)),
                 (lang.label("Detail", "세부"), Flex),
-                (lang.label("Original", "원문"), Rem(16.)),
+                (lang.label("Original", "원문"), Rem(11.)),
             ]
         } else {
             &[
@@ -171,7 +171,13 @@ impl Grid {
                     cells: vec![
                         error.line.to_string().into(),
                         reason.into(),
-                        detail.clone().into(),
+                        if lang == UiLanguage::English
+                            && detail.starts_with("No CSV description cell")
+                        {
+                            detail.replacen("No", "no", 1).into()
+                        } else {
+                            detail.clone().into()
+                        },
                         error.original.clone().into(),
                     ],
                     mapping: hbs_ui::ui_format!(lang, ".hbt line {}", ".hbt {}줄", error.line)
