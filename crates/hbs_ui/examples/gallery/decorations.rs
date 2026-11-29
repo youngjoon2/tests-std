@@ -1,4 +1,4 @@
-//! Gallery page `장식` (S2-CG plan 5.2, contract 28): coloured text with marks of all four
+//! Gallery page `장식` (S2-CG plan 5.2, contract 28): coloured text with marks of all five
 //! styles, toggled stale.
 //!
 //! The entry interface is fixed by contract 46: `TITLE`, and `build`, which `main.rs`
@@ -167,9 +167,17 @@ fn marks(text: &str) -> Vec<Mark> {
             false,
         ),
         (
+            "100",
+            3,
+            MarkStyle::Info,
+            "정보",
+            "견본 대기 시간입니다",
+            false,
+        ),
+        (
             "없는명령",
             "없는명령".len(),
-            MarkStyle::Info,
+            MarkStyle::Unresolved,
             "풀리지 않음",
             "견본: 이 줄의 명령은 갤러리의 어디에도 없습니다",
             false,
@@ -524,7 +532,7 @@ mod tests {
         assert!(frame.decorations.present && !frame.decorations.stale);
         assert!(frame.tokens.len() > 10, "{:?}", frame.tokens);
         let styles: HashSet<MarkStyle> = frame.marks.iter().map(|mark| mark.style).collect();
-        assert_eq!(styles.len(), 4);
+        assert_eq!(styles, MarkStyle::ALL.into_iter().collect());
         let toggle = cx.debug_bounds("gallery-decorations-toggle-label").unwrap();
         cx.simulate_click(toggle.center(), gpui::Modifiers::none());
         draw(&mut cx);

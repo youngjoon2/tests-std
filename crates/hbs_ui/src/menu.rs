@@ -688,6 +688,7 @@ impl Render for Menu {
                 .debug_selector(|| "menu".into())
                 .relative()
                 .flex()
+                .gap(metrics.scaled_px(2.))
                 .items_center()
                 .flex_shrink_0()
                 .h(px(metrics.rem_pixels(GROUP_MENU_HEIGHT_REM)));
@@ -707,7 +708,7 @@ impl Render for Menu {
                         .h_full()
                         .flex_shrink_0()
                         .whitespace_nowrap()
-                        .px(px(metrics.rem_pixels(0.6)))
+                        .px(metrics.scaled_px(9.))
                         .border_1()
                         .border_color(theme.color(Token::BorderTransparent))
                         .when(active, |d| {

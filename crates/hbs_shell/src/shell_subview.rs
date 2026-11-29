@@ -137,6 +137,7 @@ impl Shell {
             .debug_selector(|| "shell-editor-toolbar".into())
             .relative()
             .flex()
+            .min_w_0()
             .flex_shrink_0()
             .items_center()
             .px(px(metrics.padding()))
@@ -144,7 +145,7 @@ impl Shell {
             .h(px(metrics.tab_height()))
             .overflow_hidden()
             .bg(style.theme.color(Token::ToolbarBackground));
-        let mut choices = style.segment_group();
+        let mut choices = style.segment_group().flex_shrink_0();
         let (body, subviews) = match &tab.body {
             OpenBody::Subviews(s) => (s.active().view.clone(), Some(s)),
             OpenBody::View { view, .. } => (view.clone(), None),
@@ -177,6 +178,7 @@ impl Shell {
         }
         let mut strip = strip.child(
             div()
+                .debug_selector(|| "shell-editor-toolbar-content".into())
                 .min_w_0()
                 .flex_1()
                 .overflow_hidden()
@@ -191,14 +193,17 @@ impl Shell {
             let reason = self.command_refusal(id, style.language, cx);
             let label = style.language.label("Start run · F4", "실행 시작 · F4");
             strip = strip.child(
-                div().debug_selector(|| "shell-editor-run".into()).child(
-                    Button::new("editor-start-run", label, focus, self.appearance.clone())
-                        .icon_only(hbs_ui::icons::Icon::Run)
-                        .unavailable(reason)
-                        .on_activate(move |window, cx| {
-                            let _ = shell.update(cx, |s, cx| s.run_command(id, window, cx));
-                        }),
-                ),
+                div()
+                    .flex_shrink_0()
+                    .debug_selector(|| "shell-editor-run".into())
+                    .child(
+                        Button::new("editor-start-run", label, focus, self.appearance.clone())
+                            .icon_only(hbs_ui::icons::Icon::Run)
+                            .unavailable(reason)
+                            .on_activate(move |window, cx| {
+                                let _ = shell.update(cx, |s, cx| s.run_command(id, window, cx));
+                            }),
+                    ),
             );
         }
         let strip = strip.child(probe(self.frame.clone(), Probe::SubviewStrip));

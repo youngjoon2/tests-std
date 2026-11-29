@@ -23,7 +23,7 @@ T054에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작
 | `TruncatedLabel`, `Tooltip` | 제한된 너비의 이름과 원문 전체 툴팁 |
 | `focus_handle`, `focus_scope`, `restore_hidden_focus` | 순번, Tab 이동, 숨기는 부분의 포커스 복귀 |
 | `VirtualList`, `ListSelection`, `ListIndexError` | 고정 높이 가상 목록, 선택 사건, 범위 오류 |
-| `lane::{Axis, Scale, LaneStart, LaneShape, lane_track, length_chip}` | 구간 여럿을 한 가로축에 놓는 축의 규칙과 레인 그리기(꾸러미 FX-LANE, "레인" 절) |
+| `lane::{Axis, Scale, LaneStart, LaneShape, LeadHatch, lane_track, length_chip}` | 구간 여럿을 한 가로축에 놓는 축의 규칙과 레인 그리기(꾸러미 FX-LANE, "레인" 절) |
 | `Splitter`, `SplitAxis`, `SplitExtent`, `SplitChanged` | 두 부분의 비율 조절, 유효한 rem 크기, 변경 사건 |
 | `TabBar`, `TabSelected`, `TabIndexError` | 탭 선택, 넘김, 범위 오류. 계약 46이 `TabItem`, `TabSelectCause`, `TabCloseRequested`, `TabStripFrame`, `TabItemError`로 넓힌다(46.20). 계약 28이 `TabSelected::changed`를 더한다(28.11) |
 | `Menu`, `MenuEntry`, `MenuSelected` | 버튼과 떠 있는 가상 목록, 항목 선택 사건 |
@@ -88,6 +88,8 @@ focus_scope("root", &root_focus, style)
 그 두 반경(0.25rem, 0.125rem)은 치수가 아니라 `toggle.rs`의 비공개 상수다(ADR 0050, 아래 「꾸러미
 TGL-SOFT: 조금 둥근 토글 스위치」). 목록·트리·표의 이름은 UI 본문(0.875rem), 메모·개수·키·줄 위치와 열 머리는 보조(0.78rem), 본문의 독립 제목은 1rem을 쓴다. 패널 머리의 대문자 종류 이름은 보조, 뒤의 대상 이름은 본문이다(ADR 0054, J11·J20). 설정 8의 내용 글꼴은 편집기·코드 칸·비교 줄·다이어그램 사슬·CSV 원문과 값·값 칸에 쓴다. `TruncatedLabel`은 본문이 기본이며 `secondary()`와 `code()`로 역할을 고른다. `with_tooltip(raw)`는 표시문이 짧을 때에도 소유자가 준 원문 전부를 툴팁으로 제공한다.
 
+`UiStyle::panel_inset()`은 빈 안내나 필터만 기본 8 DIP씩 감싼다. 트리의 첫 구역은 패널 머리의 아래 선을 함께 쓰고, 보통 행의 이름과 메모 사이는 기본 11 DIP다. `TableHeaderStyle::Data` 표의 머리와 몸에는 같은 열 구분선이 이어지며 `with_right_aligned_header(0)`은 머리 글의 오른쪽 끝을 첫 수치 열과 맞춘다.
+
 `UiStyle::panel_line()`은 패널 본문 줄의 좌우 10 DIP 여백을 제공한다. `section_row`의 이름 열은 기본 130 DIP이며 `section_row_with_label_width(label, value, px(width))`에서 CSV 상세 90 DIP, 슬롯 상세 64 DIP 같은 폭을 고를 수 있다. 두 방식 모두 좁은 창에서는 가용 폭의 45% 이내로 줄인다. 한편, `code_box`는 내용 글꼴과 1.4배 줄 높이를 쓴다. `TreeSource::row_style`의 `section`은 위아래 구분선, 대문자 보조 머리와 그 뒤 아이콘, 오른쪽 개수를 그린다. `TreeDetailStyle::Count`와 `Accent`는 부가 값을 오른쪽에 놓고 `Accent`에는 강조색을 쓴다. `TreeDetailStyle::Status { icon, tone }`은 오른쪽에 상태 아이콘과 한 줄 판정 칩을 놓고, 좁아지면 글을 줄여도 툴팁에 원문을 보존한다. `row_tooltip`은 줄 원문을, `row_icon_color`는 아이콘의 의미에 맞는 토큰을 받는다. 기본 구현은 일반 행이다. `ComboBox`의 오른쪽 펼침 꺾쇠를 누르면 목록이 열리거나 닫히며 입력 칸은 꺾쇠 전에서 끝난다.
 
 `metrics::FONT_FAMILY`는 IBM Plex Sans KR이고, `metrics::CODE_FONT_FAMILY`는 D2Coding이다. `install_fonts`가 앱에 등록하는 세 파일과 배포판·라이선스는 [키트 고지](../../crates/hbs_ui/NOTICE.md)에 있다.
@@ -137,7 +139,7 @@ TGL-SOFT: 조금 둥근 토글 스위치」). 목록·트리·표의 이름은 U
 `StatusLabel::new`는 `Icon`과 공백 아닌 문구를 함께 받아야 성공한다. 같은 색을 쓰는
 상태라도 두 신호를 유지해야 한다. `StatusTone`은 Error/Warning/Success/Info/Hint다.
 기본 상태 값은 아이콘과 본문 크기의 맨 글이다. 긴 문구는 아이콘 다음의 남은 폭에 맞춰 다음 줄로 이어지고,
-공백 없는 긴 값도 폭 안에서 감긴다. `.status_bar()`는 한 줄 보조 단계의 맨 글이고, `.chip()`은 머리에 배지가 필요한 곳의 테두리 칩이다. `.with_context(id, name, full_text)`로 이름·경로·자리를 앞에 달면 앞 글이 먼저 줄어들고 상태 아이콘과 낱말은 온전히 남는다. 툴팁은 전체 글을 보인다.
+공백 없는 긴 값도 폭 안에서 감긴다. `.status_bar()`는 한 줄 보조 단계의 맨 글이고, `.chip()`은 머리에 배지가 필요한 곳에 패널 바탕을 그대로 보이는 테두리 칩이다. 아이콘·글·테두리만 상태 색조를 쓴다. `.with_context(id, name, full_text)`로 이름·경로·자리를 앞에 달면 앞 글이 먼저 줄어들고 상태 아이콘과 낱말은 온전히 남는다. 툴팁은 전체 글을 보인다.
 
 ## 아이콘 출처
 
@@ -235,6 +237,10 @@ impl Axis {
 pub enum LaneStart { Lead, At(u64) }
 pub struct LaneShape { pub origin: u16, pub start: u16, pub end: u16, pub lead: bool }
 pub fn lane_track(key: SharedString, shape: LaneShape, style: UiStyle) -> Div;
+pub enum LeadHatch { Axis, Window }
+impl LeadHatch {
+    pub fn paint(self, bounds: Bounds<Pixels>, style: UiStyle, window: &mut Window);
+}
 pub fn length_chip(words: SharedString, style: UiStyle) -> Div;
 ```
 
@@ -251,9 +257,12 @@ pub fn length_chip(words: SharedString, style: UiStyle) -> Div;
 - **모양.** `shape(Lead, end)`는 0에서 시작해 앞자리를 지나 `end`의 자리에서 끝난다(`lead`). `shape(At(d),
   end)`는 `d`의 자리가 시작 표식이고, 원점에서 시작 표식까지는 세지 않는 부분이다. 끝이 시작보다
   앞이면 시작에 선다.
-- **그리기.** `lane_track`은 부모를 채우는 트랙에 축선, 앞자리(점선 테두리), 시작 앞의 세지 않는
+- **그리기.** `lane_track`은 부모를 채우는 트랙에 축선, 앞자리(대각선 빗금), 시작 앞의 세지 않는
   부분(점선), 시작 표식, 구간 막대를 그 몫에 놓는다. 자리를 계산하지 않는다. 부분마다 디버그 선택자
   `lane-<부분>:<key>`(`lead`, `before`, `start`, `bar`)가 있다. 높이는 키트 행(`row_height`)이다.
+  눈금 머리는 `LeadHatch::Axis.paint`에 기존 원점까지의 머리 높이 전체를 넘긴다.
+  개별 창은 `LeadHatch::Window.paint`에 지령부터 응답까지의 폭을 넘긴다. `lane_track`은 이 빗금을
+  기준 UI 14에서 높이 11 DIP로 가운데에 놓는다. 두 빗금은 확대와 창 배율을 따르며 축 원점은 주인이 준 값을 보존한다.
   `length_chip`은 주인의 글을 테두리 상자에 넣고 `text:<글>` 선택자를 단다.
 - **주인의 의무.** 축과 모양은 행을 준비할 때(백그라운드) 만들어 스냅샷에 둔다. 견주는 레인은 한
   축에서 만든다. 견주는 행마다 트랙의 너비를 같게 둔다. 길이를 모르는 것에는 모양을 만들지 않는다.
@@ -2393,7 +2402,7 @@ pub const DECORATION_PENDING_EDITS_MAX: usize = 256;    // 두 set_decorations �
 pub const MARK_MESSAGE_LINES_MAX: usize = 4;            // 메시지 띠가 보이는 메시지 줄. ux.md 4.8
 pub enum TokenKind { Keyword, Name, Command, Literal, Text, Comment }            // + Copy, Hash. ALL: 여섯
 pub struct TokenSpan { pub range: Range<usize>, pub kind: TokenKind }
-pub enum MarkStyle { Error, Warning, Info, Hint }                                // + Copy, Hash. ALL: 넷
+pub enum MarkStyle { Error, Warning, Unresolved, Info, Hint }                    // + Copy, Hash. ALL: 다섯
 pub struct Mark { pub range: Range<usize>, pub style: MarkStyle, pub label: SharedString,
     pub message: SharedString, pub has_fix: bool }
 pub struct MarkSegment { pub mark: usize, pub range: Range<usize> }              // 표시 하나의 한 줄 조각
@@ -2512,30 +2521,27 @@ pub struct TabSelected { pub index: usize, pub cause: TabSelectCause, pub change
   `frame().tokens`는 그린 줄에 닿는 토큰 범위와 칠한 토큰이다. 범위는 줄로 자르지 않고 28.5로 옮긴
   그대로 적는다.
 - **표시.** 표시는 그 범위에 밑줄이다. 밑줄의 색은 모양과 같은 이름의 상태 토큰(`error`, `warning`,
-  `info`, `hint`)이다(`ux.md` 9절의 토큰 대응). 밑줄은 곧은 선이고 두께 2 DIP이며 행의 맨 아래에
+  `info`, `hint`)이고 `Unresolved`는 `error` 색이다(`ux.md` 9절의 토큰 대응). 밑줄은 곧은 선이고 두께 2 DIP이며 행의 맨 아래에
   긋는다 [출발점]. 줄바꿈까지 이어지는 조각은 줄 끝에 빈칸 하나의 폭을 더하고, 빈 표시는 그 자리에
   빈칸 하나 폭의 밑줄이다 [출발점]. `frame().marks`는 칠한 밑줄마다 하나다. 그래서 밑줄이 보이는
   영역과 겹치지 않는 조각(보이는 영역의 아래 가장자리에 잘린 줄 같은 것)은 밑줄도 기록도 없다.
 - **메시지 띠.** 색은 유일한 신호가 아니다(`ux.md` 3절). 캐럿 아래의 첫 표시(28.7의 "아래")는
-  위젯 아래쪽의 띠에 글로 보인다: 그 모양의 아이콘과 표시의 `label`을 키트의 `StatusLabel`로, 그
-  뒤에 메시지를. 메시지에 줄바꿈이 있으면 줄마다 보이고 `MARK_MESSAGE_LINES_MAX`줄까지다. 더
+  위젯 아래쪽 띠에 심각도 아이콘과 주인이 준 진단 원문을 이 차례로 표시한다. `label`은 아이콘에
+  포인터를 올리면 툴팁으로 읽는다. 메시지에 줄바꿈이 있으면 줄마다 보이고 `MARK_MESSAGE_LINES_MAX`줄까지다. 더
   있으면 마지막으로 보인 줄 뒤에 `외 {n}줄`(`mark_more_lines_text`)이 붙고 `mark_message`가 두
   수(`lines_shown`, `lines_total`)를 기록한다. 그 표시 없이 메시지를 자르지 않는다. 띠보다 긴 한
   줄은 키트의 줄임 규칙(`TruncatedLabel`, 전체는 툴팁)을 따른다. 메시지 전체는 주인의 값이다.
   캐럿 아래에 표시가 없으면 띠가 없다(`mark_message: None`). 띠는 위젯 경계 안의 맨 아래 줄이고 그
   동안 글의 보이는 영역이 그만큼 줄어든다. 띠의 배치와 크기는 [출발점]이다: 바탕은
   `toolbar.background`이고 글과의 사이에 1 DIP의 `border` 선이 있다. 첫 줄은 `낡음`(낡았을 때),
-  모양의 아이콘과 낱말, 메시지의 첫 줄의 차례이고, 메시지의 나머지 줄이 그 아래에 하나씩 놓인다.
-- **빈 `label`**(S2-G1). 키트의 `StatusLabel`은 빈 글을 받지 않는다. 그래서 `label`이 빈 표시는 띠에
-  그 모양의 아이콘만 보이고 낱말이 없다. `mark_message.label`은 받은 그대로(빈 글)다. 낱말을 주는
-  것은 주인의 표다(28.12).
-- **아이콘** [출발점]. 키트의 아이콘 20개에서 고른다(`Icon::ALL`은 그대로다): `Error`는
-  `Icon::Error`, `Warning`은 `Icon::Warning`, `Info`와 `Hint`는 `Icon::Info`, 낡음은
-  `Icon::Refresh`, 메뉴 항목의 `note`는 `Icon::Warning`. `Info`와 `Hint`는 아이콘이 같고 낱말이
-  다르다. `ux.md` 3절은 라벨의 아이콘을 처음 쓰는 화면의 꾸러미가 고른다고 적는다. 그 기록은
-  28.17의 요청 2다.
+  심각도 아이콘, 메시지의 첫 줄 차례이고, 메시지의 나머지 줄이 그 아래에 하나씩 놓인다.
+- **빈 `label`**. 빈 라벨을 받으면 툴팁을 생략하고 아이콘과 진단 원문을 표시한다. `mark_message.label`은 주인이 준 값을 보존한다.
+- **아이콘**. `Error`, `Warning`, `Unresolved`, `Hint`는 도구 줄·상태 표시줄·Problems와 같은
+  `DiagnosticKind`의 아이콘과 색을 쓴다. 풀리지 않음은 붉은 물음표 원(`Icon::Unresolved`)이다.
+  진단 외의 `Info` 표시는 `Icon::Info`와 `info` 색을 쓴다. 낡음은 `Icon::Refresh`,
+  메뉴 항목의 `note`는 `Icon::Warning`이다.
 - **낡은 표시**(OD-5). 장식이 낡았으면(주인이 `stale`로 주었거나, 28.5의 편집 뒤) 밑줄은
-  `text.muted`이고, 메시지 띠는 낱말 앞에 `낡음`(`MARK_STALE_LABEL`)을 그 아이콘과 함께 단다. 그
+  `text.muted`이고, 메시지 띠는 진단 아이콘 앞에 `낡음`(`MARK_STALE_LABEL`)을 그 아이콘과 함께 단다. 그
   `낡음`은 키트의 `StatusLabel`이고 색조는 `Hint`다 [출발점]. 낡은 메시지를 지금의 진단으로 읽지
   않게 하고, 색만이 신호가 되지 않게 한다. `frame().decorations.stale`, 각 `EditorMarkFrame::stale`,
   `MarkMessageFrame::stale`이 기록한다. 토큰 색은 무엇도 주장하지 않으므로 받은 그대로 그린다.
@@ -3201,7 +3207,7 @@ pub fn toggle_selector(on: bool, label: &str) -> String;   // "toggle:on:{label}
 
 패널 머리의 단추는 `Button::new(id, "Pause  F6", focus, appearance).icon_only(Icon::Pause)`로 만든다. 꺼진 이유는 `.disabled_reason(Some(reason))`으로 넘기면 실행을 막고 툴팁에 이름·키와 이유가 뜬다. 패널에는 그 이유가 생긴 상태를 남긴다. 진단 수처럼 화면 글을 줄일 때는 `.status_item().icon(icon).icon_color(token).tooltip_label(full_label)`를 쓴다. 상태 표시줄의 패널 전환은 `.icon_only(icon).status_item().selected(selected)`다.
 
-Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`이며 안전 동작은 `Shield`다. 기록·디버그 동작에는 `UpArrow`, `DownArrow`, `GoToStart`, `StepBack`, `Run`, `StepOver`, `StepForward`, `GoToEnd`, `Pause`, `Square`, `Rerun`을 쓸 수 있다. `StatusLabel`은 키·값 줄에서 본문 크기의 맨 글, 상태 표시줄에서 보조 크기의 맨 글을 그린다. 테두리 칩은 `.chip()`으로 지정한다.
+Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`이며 안전 동작은 `Shield`다. 기록·디버그 동작에는 `UpArrow`, `DownArrow`, `GoToStart`, `StepBack`, `Run`, `StepOver`, `StepForward`, `GoToEnd`, `Pause`, `Square`, `Rerun`을 쓸 수 있다. `StatusLabel`은 키·값 줄에서 본문 크기의 맨 글, 상태 표시줄에서 보조 크기의 맨 글을 그린다. 테두리 칩은 `.chip()`으로 지정한다. 편집기 도구 줄은 진단 수와 팩 상태 사이에 `UiMetrics::status_group_gap()`을 두며, `Icon::Pack`과 상태 색조로 팩을 표시한다.
 
 
 ### 설정 창에 쓰는 입력과 틀

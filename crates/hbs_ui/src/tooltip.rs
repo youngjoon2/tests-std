@@ -178,16 +178,6 @@ impl RenderOnce for TruncatedLabel {
             .min_w_0()
             .flex_1()
             .flex()
-            .when(
-                matches!(
-                    self.role,
-                    crate::label_text::LabelRole::TableHeading {
-                        right_aligned: true,
-                        ..
-                    }
-                ),
-                |label| label.justify_end(),
-            )
             .overflow_hidden()
             .font_family(self.role.family())
             .text_size(self.role.size(style))

@@ -141,6 +141,10 @@ impl UiMetrics {
     pub fn space(self) -> f32 {
         self.rem_pixels(0.25)
     }
+    /// Separation between status groups, including the status bar's one-DIP divider.
+    pub fn status_group_gap(self) -> Pixels {
+        self.scaled_px(8.) + px(self.line())
+    }
     pub fn padding(self) -> f32 {
         self.rem_pixels(0.5)
     }

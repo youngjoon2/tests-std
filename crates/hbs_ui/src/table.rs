@@ -373,12 +373,7 @@ impl Table {
                     }));
                 for (column, spec) in self.columns.as_slice().iter().enumerate() {
                     element = element.child(
-                        sized(div(), &spec.width, style)
-                            .h_full()
-                            .overflow_hidden()
-                            .flex()
-                            .items_center()
-                            .px(px(metrics.padding()))
+                        table_cell(&spec.width, style, self.header_style)
                             .child((self.cell)(row, column, style, window, cx)),
                     );
                 }
@@ -404,9 +399,18 @@ impl Table {
     }
 }
 
-/// A column cell sized by its width: a fixed rem width, or a share of what the fixed
-/// columns leave.
-fn sized(cell: Div, width: &ColumnWidth, style: UiStyle) -> Div {
+/// Identical box geometry in the fixed header and every virtual body row.
+fn table_cell(width: &ColumnWidth, style: UiStyle, kind: TableHeaderStyle) -> Div {
+    let cell = div()
+        .h_full()
+        .overflow_hidden()
+        .flex()
+        .items_center()
+        .px(px(style.metrics.padding()))
+        .when(kind == TableHeaderStyle::Data, |cell| {
+            cell.border_r_1()
+                .border_color(style.theme.color(Token::BorderVariant))
+        });
     match width {
         ColumnWidth::Rem(rem) => cell.w(px(style.metrics.rem_pixels(*rem))).flex_shrink_0(),
         ColumnWidth::Flex => cell.flex_1().min_w_0(),
@@ -465,17 +469,8 @@ impl Render for Table {
         for (column, spec) in self.columns.as_slice().iter().enumerate() {
             let painted = self.frame.clone();
             header = header.child(
-                sized(div(), &spec.width, style)
+                table_cell(&spec.width, style, self.header_style)
                     .relative()
-                    .h_full()
-                    .overflow_hidden()
-                    .flex()
-                    .items_center()
-                    .px(px(metrics.padding()))
-                    .when(self.header_style == TableHeaderStyle::Data, |cell| {
-                        cell.border_r_1()
-                            .border_color(theme.color(Token::BorderVariant))
-                    })
                     .child(
                         TruncatedLabel::new(
                             ("table-column", column),
@@ -595,11 +590,27 @@ mod tests {
             .expect("two valid columns");
             Table::new(
                 columns,
-                0,
+                1,
                 "Empty",
                 appearance,
                 0,
-                |_, _, _, _, _| div().into_any_element(),
+                |_, column, _, _, _| {
+                    if column == 0 {
+                        div()
+                            .w_full()
+                            .flex()
+                            .justify_end()
+                            .child(
+                                div()
+                                    .debug_selector(|| "table-number-value".to_owned())
+                                    .w(px(7.))
+                                    .h(px(10.)),
+                            )
+                            .into_any_element()
+                    } else {
+                        div().into_any_element()
+                    }
+                },
                 cx,
             )
             .with_header_style(TableHeaderStyle::Data)
@@ -623,8 +634,36 @@ mod tests {
                 .iter()
                 .find(|r| r.source.as_ref() == "Command")
                 .expect("painted command header");
-            let columns = table.read_with(window, |table, _| table.frame().columns);
+            let frame = table.read_with(window, |table, _| table.frame());
+            let columns = frame.columns;
+            let body_number = window
+                .debug_bounds("table-number-value")
+                .expect("body number");
+            assert!(
+                (number.text_right - body_number.right()).abs() <= px(1.),
+                "the shaped # and body figures end at the same inset"
+            );
             let metrics = crate::metrics::UiMetrics::default();
+            let header = frame.header.expect("header row");
+            for row in [header, frame.rows[0].1] {
+                window.update(|w, _| {
+                    let scale = w.scale_factor();
+                    // The figure ends one cell inset before the inside of the separator.
+                    let inner = (body_number.right() + px(metrics.padding())).scale(scale);
+                    let has_rule = w.painted_quads().iter().any(|quad| {
+                        let edge = quad.border_widths.right;
+                        quad.bounds.top() == row.top().scale(scale)
+                            && quad.bounds.size.height == row.size.height.scale(scale)
+                            && ((quad.bounds.right() - edge).0 - inner.0).abs() <= 1.
+                            && edge == px(1.).scale(scale)
+                    });
+                    assert_eq!(
+                        has_rule,
+                        kind == TableHeaderStyle::Data,
+                        "{kind:?}, row {row:?}"
+                    );
+                });
+            }
             let size = if kind == TableHeaderStyle::Data {
                 metrics.body_size()
             } else {
