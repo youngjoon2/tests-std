@@ -245,7 +245,7 @@ flowchart TD
 | `bench.rs` | 벤치 세션(계약 37). 요청은 한 번에 하나이고 안전 요청만 앞 요청을 추월한다. 세대와 순번이 현재인 답만 게시하고, 잃은 답에는 낡음을 붙인다. 창 닫기 검토와 배선 바꿈 확인도 여기다 | `BenchSnapshot`, `BenchRequest`, `BenchOperation`, `BenchFault`, `IssuedPermit`, `Station::request_bench`, `Station::select_bench_files` |
 | `recovery.rs` | 연결 없이 안전 상태로(FX-SAFE). 통전 기록부 읽기의 번호와 차례, `bench.recover` 한 번과 그 답. `bench.rs`의 자식 모듈이다(`#[path]`) | `LedgerReading`, `LedgerTicket`, `LedgerRecovery`, `RecoveryRequest`, `RecoveryAnswer`, `Station::begin_ledger_read`, `Station::note_ledger_read` |
 | `monitor.rs` | 모니터 배치와 수동 조작. 벤치 연결의 모니터, 시뮬레이션 실행의 모니터와 보이는 세션, 수동 요청의 가용성, 멈춘 자리 | `monitor::MonitorSnapshot`, `monitor::RunMonitor`, `monitor::MonitorShown`, `monitor::MonitorOf`, `BenchSnapshot::manual_available` |
-| `monitor/words.rs` | 모니터 값의 글 하나: `<값> · <출처> · <원천>`, 원천이 벤치 드라이버면 그 능력의 검증 수준. 수준 철자의 낱말도 여기 하나다. 모니터의 행, 실행 패널의 역할 읽기와 읽은 타깃, 벤치 패널의 검증 행이 쓴다(꾸러미 FU-RUN, main `db033b9`. 낱말은 FU-RUN2, main `9b3e1bb`) | `monitor::reading_text_in`, `monitor::verification_level_in` |
+| `monitor/words.rs` | 관측에서 값·출처·원천의 표시 글을 각각 짓고 벤치 원천에 해당 능력의 검증 수준을 붙인다. 모니터 표는 세 조각을 쓰고 실행 패널은 같은 조각을 한 줄로 이어 쓴다. 벤치 패널도 이곳의 수준 낱말을 쓴다 | `monitor::ReadingText`, `monitor::reading_text_parts_in`, `monitor::reading_text_in`, `monitor::verification_level_in` |
 | `monitor/verification.rs` | 벤치 값의 검증 수준을 찾는 곳 하나: 관찰의 `role_type` 증거 → `Registry::lookup` → 타입의 읽기마다 그룹(없으면 `base`) → 그 역할에 배선된 장비의 그 능력의 `verification` 증거. 모니터와 실행 패널, 벤치 패널(장비의 `base`)이 쓴다(꾸러미 FU-RUN2, main `9b3e1bb`) | `monitor::bench_readings`, `monitor::BenchReading`, `monitor::capability_verification`, `monitor::BASE_CAPABILITY` |
 | `words.rs` | 계약 38의 상태 낱말(벤치, 장비, 신원, 채널의 네 축)과 아이콘의 심각도. 모르는 철자는 `이 버전이 모르는 값 <철자>`로 남긴다 | `StatusWord`, `status_text_in`, `Severity`, `phase_severity`, `channel_severity` |
 | `fixtures/` | `fixtures` 기능의 시험 값. `mod.rs`(손 스냅샷 발행, 손 장벽 붙이기, 심장박동 멈추기), `bench.rs`(시험이 손으로 답하는 벤치 장벽) | `fixtures::publish`, `fixtures::attach_bench`, `BenchBarrier`, `BenchCall` |
@@ -686,7 +686,7 @@ flowchart TD
 | `strip.rs` | 진단 띠의 항목과 그 차례와 글. gpui 호출 없음 | `strip_items_in`, `StripItem`, `StripKind`, `LAYER_NAMES` |
 | `tables.rs` | 토큰 부류의 색, 심각도의 표시와 낱말, 빠른 수정의 제목, 완성과 수정의 메뉴 행, 문맥 메뉴의 구조 편집 항목 | `token_kind`, `finding_mark_in`, `SEVERITY_LABELS`, `QUICK_FIX_TITLES` |
 | `outline.rs` | 패널 `개요`. 공유 선택이 가리키는 문서의 분석 개요를 키트 트리로 보이고, 캐럿의 행을 표시하고, 활성을 이동 요청으로 바꾼다 | `OutlineView`, `OutlineFrame`, `OutlineState`, `outline_rows_in` |
-| `test_format.rs` | 읽기 전용 변환 보기. 원문 그대로(줄 끝 표시) 또는 `.hbt`와 CSV 사이 변환을 배경에서 지어 키트 트리로 보인다. 거절 행은 원문 줄로 간다 | `TestFormatView`, `TestFormatEvent` |
+| `test_format.rs` | 읽기 전용 변환 보기. 원문 그대로 보기와 배경 변환을 맡는다. `.hbt`의 CSV 보기는 키트 표에 여섯 원래 열과 소스 줄을 표시한다. 거부 표의 행을 활성화하면 원문의 해당 줄로 간다 | `TestFormatView`, `TestFormatEvent` |
 | `fixtures/` | 기능 `fixtures`의 손 값(`mod.rs`, `part1.rs`, `refused.rs`, `scenario.rs`, `widget.rs`): 1부 값의 사본과 근거 문장, 2단계 편집기 시나리오의 파일과 사례와 표 사본, 거절된 수정, 위젯을 시험에 내주는 자리 | `expected_part1_values`, `scenario_cases`, `wrong_document_fix`, `editor_of` |
 
 **입구.**
@@ -842,7 +842,7 @@ flowchart TD
 |---|---|---|
 | `lib.rs` | 공개 표면을 다시 내보낸다 | `create_explorer`, `visible_rows` |
 | `view.rs` | 뷰의 엔티티, 서비스, 상태, 기록, 사건. 스냅샷, 펼침, 거르기가 바뀔 때 배경에서 행과 원천을 짓고, 끝난 것을 트리에 준다. 활성을 이동 요청으로 바꾼다 | `ExplorerView`, `ExplorerServices`, `ExplorerFrame`, `ExplorerEvent`, `ExplorerState` |
-| `rows.rs` | 트리가 보일 행. 스냅샷, 펼침 셋, 태그 거르기의 순수 함수다 | `visible_rows`, `ExplorerRow`, `ExplorerRowKind`, `ExpandedSet`, `TagFilter` |
+| `rows.rs` | Tests의 스크립트·명령 그룹·DUT 프로필 행과 Folders의 디렉터리 행. 스냅샷, 프로필 선택, 펼침 셋과 태그 필터에서 만든다 | `script_rows`, `visible_rows`, `ExplorerRow`, `ExplorerRowKind`, `ExpandedSet`, `TagFilter` |
 | `source.rs` | 끝난 행 묶음 하나 위의 키트 트리 원천. 식별, 식별 표, 부모 표를 한 번에 짓고 답은 찾기만 한다 | `ExplorerSource` |
 | `strings.rs` | 사용자가 보는 고정 문구와, 내용을 모르는 행의 메모를 짓는 함수 셋 | `EXPLORER_TITLE`, `EXPLORER_SCANNING`, `failure_note`, `issue_note`, `open_error_note` |
 
@@ -1185,7 +1185,7 @@ flowchart TD
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
 | `lib.rs` | 모니터 패널: 머리(누구의 값인지. 엔진이 닫은 벤치 연결은 `벤치 연결 <n> · 연결 안 됨`, 꾸러미 FU-RUN, main `db033b9`), 수동 폼, 관측 행의 가상 목록. 레벨 읽기를 정한다: 벤치는 `hbs_station::monitor::bench_readings`(관찰의 역할 타입 근거, 타입 선언, 그 능력의 검증 증거. 실행 패널과 같은 찾기 하나, 꾸러미 FU-RUN2, main `9b3e1bb`)의 답을 옮기고, 실행은 계획이 묶은 타입 | `MonitorPanel`, `RunFacts`, `MonitorHead`, `reading_levels`, `run_levels`, `head` |
-| `series.rs` | 배치에서 고정 높이 행과 띠를 짓는다: 값·출처·원천의 글(`hbs_station::monitor::reading_text_in`이 짓는다, 꾸러미 FU-RUN, main `db033b9`), 시계, 구간, 나이. 유실·읽기 실패·출처 바뀜·단위 바뀜에서 띠를 끊는다. 콘솔과 구독 문제의 줄 | `rows`, `Row`, `Levels`, `ReadingInfo` |
+| `series.rs` | 배치에서 고정 높이 행과 선택 상세를 짓는다. 역할.읽기.필드, 값·출처·원천 각각의 칸(`hbs_station::monitor::reading_text_parts_in`), 시계와 구간, 나이, 레벨 띠 순이다. 유실·읽기 실패·출처 바뀜·단위 바뀜에서 띠를 끊는다. 콘솔과 구독 문제는 독립된 행이다 | `rows`, `Row`, `Levels`, `ReadingInfo` |
 | `form.rs` | 수동 조작 폼: 칸(글 칸이나 키트 콤보박스), 역할 요약, 효과 등급 줄, 요청 짓기와 가용성, 보내기, 그리기. 통신이 실을 수 없는 값의 줄 `<인자> · 보낼 수 없는 값(<고장의 글>)`은 고장의 글을 창의 언어로 받는다(`unsendable`, `WireError::message_in`, 꾸러미 FU-RUN2, main `9b3e1bb`) | `Controls`, `Field`, `MonitorPick`, `ManualFormFrame`, `SIMULATION_SESSION`, `ScopeRequest`, `draft` |
 | `form/direct.rs` | 직접 선택: 벤치 파일의 장비, 끝점, 채널, 세션 역할, 타입@판, 안전 위치와 타입이 선언한 한계로 세션 바인딩을 짓는다 | `Direct` |
 | `form/names.rs` | 고르는 칸의 이름(관찰과 레지스트리에서만)과 찾기, 효과 등급과 가드의 등급 | `roles`, `members`, `devices`, `channels`, `candidates`, `Effect`, `guard_effect` |

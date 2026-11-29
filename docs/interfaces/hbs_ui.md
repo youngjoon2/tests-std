@@ -3177,4 +3177,6 @@ pub fn toggle_selector(on: bool, label: &str) -> String;   // "toggle:on:{label}
 | 글자 세 단계 | `style.metrics.title_size()`, `.body_size()`, `.secondary_size()`는 px 값이다. 구역 머리와 본문은 같은 크기이고 머리는 SemiBold다. |
 | 줄임 | 줄 폭이 제한된 이름은 `TruncatedLabel::new(id, full_text, appearance)`를 쓴다. 줄인 이름에도 전체 글이 툴팁으로 남는다. |
 
-앱과 키트 견본 창은 시작할 때 `install_fonts(cx)`로 IBM Plex Sans KR Regular·SemiBold와 D2Coding Regular를 등록한다. 편집기의 글리프 측정과 그리기는 같은 D2Coding을 쓴다.
+앱과 키트 견본 창은 시작할 때 `install_fonts(cx)`로 IBM Plex Sans KR Regular·SemiBold와 D2Coding Regular를 등록한다. 편집기의 글리프 측정과 그리기는 같은 D2Coding을 쓴다. 등록에 실패하면 `FontInstallError::message_in(language)`가 고른 언어로 실패를 설명하고 네이티브 글꼴 시스템이 준 진단을 덧붙인다.
+
+`Table::with_focus`는 뷰가 소유한 포커스 핸들로 표를 만든다. 비동기 변환 뒤 줄 목록을 표로 바꾸는 경우에도 같은 핸들로 셸의 메뉴·팔레트와 표의 행 키를 이어 받을 수 있다.

@@ -1024,7 +1024,7 @@ DUT의 시뮬레이션 모델이 쌍둥이들을 잇는다.
 실시간 모니터와 수동 조작.
 
 - **입구.** 아래 영역의 **모니터**(`hbstudio.panel.monitor`). 관측 목록, 손으로 값 하나 읽기, 수동 조작 폼.
-- **규칙과 한계.** 레벨 읽기를 띠 그래프로 그리고 출처와 나이를 함께 보인다. 상태를 바꾸는 조작은 가드를 지나고 무장이 필요하며 기록된다. 실행 중에는 이유와 함께 꺼진다. 배선하지 않은 장비는 사람이 적은 「수동 세션 한계」로 조작한다. 시뮬레이션 실행의 값은 보이지만 시뮬레이션 세션에는 수동 조작이 없다. 수동 동사는 사람만 한다.
+- **규칙과 한계.** 관측 행은 역할.읽기.필드, 값, 출처, 원천, 시계·구간, 나이와 띠의 일곱 열이다. 원천이 벤치 드라이버이면 해당 능력의 검증 수준을 같은 칸에 표시한다. 레벨로 선언된 수치만 띠로 그린다. 선택한 행의 전체 근거는 상세에서 읽는다. 상태를 바꾸는 조작은 가드를 지나고 무장이 필요하며 기록된다. 실행 중에는 이유와 함께 꺼진다. 배선하지 않은 장비는 사람이 적은 「수동 세션 한계」로 조작한다. 시뮬레이션 실행의 값은 보이지만 시뮬레이션 세션에는 수동 조작이 없다. 수동 동사는 사람만 한다.
 - **검증.** 수용 항목 없음. 실장비 조작은 소유자 확인 필요(설계 16장 UC-5.7). 시험: `crates/hbs_view_monitor/tests/session/mod.rs`, `crates/hbstudio/tests/fx_mon/`, `crates/hbstudio/tests/fx_simmon/`.
 - **근거.** EXE-10. 설계 [8장](../design/08-debugging.md), [10장](../design/10-ui.md). [`hbs_view_monitor.md`](../interfaces/hbs_view_monitor.md). 설명서 [모니터와 수동 조작](../manual/README.md#모니터와-수동-조작).
 - **크레이트.** [`hbs_view_monitor`], [`hbs_station`], [`hbs_cli`], [`hbs_engine`].
@@ -1505,7 +1505,7 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | 아래 끝 | 상태 표시줄 | 안전 상태로, 패널 아이콘, 진단·줄·열, 문서·설정·메시지 항목, 벤치 상태, DUT·벤치·대상 | [`hbstudio`], [`hbs_shell`] | FS-UI-3, FS-DUT-4, FS-ENG-7 |
 | 왼쪽 | **프로젝트** | 테스트·명령·DUT 프로필, 폴더 트리와 태그 거르기 | [`hbs_view_explorer`] | FS-EDT-10 |
 | 왼쪽 | **개요** | 활성 문서의 짜임 | [`hbs_view_source`] | FS-EDT-4 |
-| 왼쪽 | **벤치** | 벤치 연결, 장비 트리, 통전 기록부, 벤치 단추 | [`hbs_view_bench`] | FS-DUT-10, FS-DUT-9, FS-ENG-5, FS-ENG-8, FS-ENG-11, FS-TYP-7 |
+| 왼쪽 | **벤치** | 벤치 구성과 연결·무장, 안전 상태로 단추와 꺼진 이유, 장비 트리와 통전 기록부 | [`hbs_view_bench`] | FS-DUT-10, FS-DUT-9, FS-ENG-5, FS-ENG-8, FS-ENG-11, FS-TYP-7 |
 | 가운데 | **환영** | 시작 작업 네 행과 최근 폴더의 이름·경로 | [`hbs_view_welcome`] | FS-UI-5 |
 | 가운데 | **검토** | AI 제안의 step 단위 검토, 원본과 제안 줄·분석 상태 | [`hbs_view_review`] | FS-AST-5, FS-AST-6 |
 | 가운데 | **팩 관리자** | 왼쪽 팩 목록, 오른쪽 상세, 설치와 허용 | [`hbs_view_packs`] | FS-PCK-4, FS-PCK-3, FS-TYP-9 |
@@ -1517,13 +1517,13 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | 가운데 | 문서 탭: DUT 프로필 설정 항목 | DUT 프로필 쪽 | [`hbs_view_dut`] | FS-DUT-7 |
 | 오른쪽 | **명령** | 분석 때의 원문, 도움말, 선언한 매개변수와 인자 폼 | [`hbs_view_command`] | FS-EDT-7 |
 | 아래 | **문제** | 열린 문서·프로젝트 선택, 검사와 최신 여부 | [`hbs_view_problems`] | FS-CHK-5 |
-| 아래 | **실행·디버그** | 실행 툴바, 디버그 툴바, 중단점 목록, 사람의 물음, 멈춤 들여다보기, 재생 | [`hbs_view_run`] | FS-EXE-6, FS-EXE-7, FS-DEB-1~FS-DEB-6, FS-HBT-9 |
-| 아래 | **결과** | 실행 이력, 판정과 증거, 기록 걷기, 삭제, 내보내기 | [`hbs_view_results`] | FS-EXE-8, FS-EXE-4, FS-EXE-5, FS-DEB-7, FS-AST-13 |
-| 아래 | **모니터** | 관측 목록, 선택값의 검증 수준과 보관 제한, 수동 조작 | [`hbs_view_monitor`] | FS-EXE-9 |
+| 아래 | **실행·디버그** | 실행·디버그 툴바, 위치·검사·중단점 목록, 사람의 물음, 멈춤 들여다보기, 재생 | [`hbs_view_run`] | FS-EXE-6, FS-EXE-7, FS-DEB-1~FS-DEB-6, FS-HBT-9 |
+| 아래 | **결과** | 실행 이력, 판정과 증거, 기록 걷기, 삭제, 내보내기 메뉴(JUnit XML·CSV·줄 단위 CSV) | [`hbs_view_results`] | FS-EXE-8, FS-EXE-4, FS-EXE-5, FS-DEB-7, FS-AST-13 |
+| 아래 | **모니터** | 관측의 값·출처·원천을 구분한 열, 선택 행의 상세, 수동 조작 | [`hbs_view_monitor`] | FS-EXE-9 |
 | 오른쪽(저장된 보조 배치 복원 가능) | **대화** | AI 대화, 첨부, 권한 카드, 조작 카드 | [`hbs_view_conversation`] | FS-AST-3, FS-AST-4, FS-AST-10, FS-AST-12 |
 | 겹침 층 | 명령 팔레트 | 명령 검색과 실행 | [`hbs_shell`] | FS-EDT-12 |
 | 겹침 층 | 파일 찾기 | 파일 열기 | [`hbs_shell`] | FS-EDT-11 |
-| 겹침 층 | 실행 설정 화면 | 무엇을 어디서 돌릴지와 실행 전 확인 | [`hbs_view_run`] | FS-EXE-6, FS-AST-7, FS-SIM-4, FS-DUT-5 |
+| 겹침 층 | 실행 설정 화면 | 실행할 항목 선택, 대상, 실행 옵션과 확인 | [`hbs_view_run`] | FS-EXE-6, FS-AST-7, FS-SIM-4, FS-DUT-5 |
 | 겹침 층 | 무장 대화상자 | 무장에 묶이는 것과 장비별 승인 | [`hbs_view_bench`] | FS-ENG-5 |
 | 겹침 층 | 벤치 실행 확인 | AI가 시작한 벤치 실행의 사람 확인 | [`hbs_view_bench`] | FS-AST-11 |
 | 겹침 층 | 벤치 설정 마법사 | DUT 프로필, 벤치, 배선 쓰기 | [`hbs_view_bench`] | FS-DUT-6 |

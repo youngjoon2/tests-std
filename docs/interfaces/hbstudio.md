@@ -63,7 +63,7 @@ pub enum ConversationPlaceError { UnknownInstallation, AppFolders(FolderError), 
 pub use hbs_station::EnginePlace;
 
 // 조립(assembly.rs)
-pub enum StartError { Keymap(SharedString), Registration(RegistrationError), Window(SharedString) }   // 글은 message_in(언어)(S7-LANG4)
+pub enum StartError { Fonts(hbs_ui::FontInstallError), Keymap(SharedString), Registration(RegistrationError), Window(SharedString) }   // 글은 message_in(언어)(S7-LANG4)
 impl StartError { pub fn message_in(&self, lang: UiLanguage) -> String; }   // 실행 파일은 설정을 읽기 전이므로 영어로 쓴다(S7-LANG2)
 pub enum AssemblyEvent { WindowFailed(StartError), Quit }
 pub struct Models { /* 비공개 */ }                                // Clone
@@ -437,7 +437,7 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
 | `layout_rejected_text_in(lang, c)` | `창 배치를 되살리지 못함: {c}`. `c`는 셸의 글(같은 언어의 `LayoutTextError::text_in`, 또는 `StateError`의 `Display`) |
 | `menu_refused_text_in(lang, l, e)` | `Unavailable { reason }` → `{l}: 쓸 수 없음({reason})`, 그 밖 → `{l}: {e.text_in(lang)}` |
 | `more_text_in(lang, n)` | 0이면 빈 글, 아니면 ` 외 {n}건`(`ux.md` 1: "더 있으면 그 수") |
-| `StartError::message_in(lang)` | `Keymap(t)` → `키를 등록하지 못함: {t}`, `Registration(e)` → `등록하지 못함: {e}`(셸의 글), `Window(t)` → `창을 열지 못함: {t}`(gpui의 글). 보일 창이 없을 때의 글이라 실행 파일이 표준 오류에 쓴다(49.3의 5). 설정 창이 열리지 않을 때의 알림도 `Window(t)`의 글이다(S2-G7) |
+| `StartError::message_in(lang)` | `Fonts(f)` → 키트가 같은 언어로 설명한 글꼴 등록 실패와 네이티브 글꼴 시스템의 응답, `Keymap(t)` → `키를 등록하지 못함: {t}`, `Registration(e)` → `등록하지 못함: {e}`(셸의 글), `Window(t)` → `창을 열지 못함: {t}`(gpui의 글). 보일 창이 없을 때의 글이라 실행 파일이 표준 오류에 쓴다(49.3의 5). 설정 창이 열리지 않을 때의 알림도 `Window(t)`의 글이다(S2-G7) |
 | 실행 파일의 경로를 모름(`main.rs`의 비공개 상수, S2-G7) | `실행 파일의 경로를 알 수 없음: {오류의 글}`(49.3의 5) [출발점] |
 
 ## 49.15 보장, 호출자의 의무, 가정하면 안 되는 것
@@ -482,7 +482,7 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
 | `expected_status_items()` | 상태 항목 셋의 id, 등록 차례 | S2-G7 |
 | `expected_changed_on_disk()` | 물음의 제목, 덧붙임, 답 셋, 답의 번호(다시 읽기, 덮어쓰기, 처음, 취소), 지어낸 제목 둘과 그 글(`ChangedOnDisk`) | S2-G7 |
 | `expected_status_words()` | 49.14의 낱말, 이유, `NOTICES_MAX`(`StatusWords`) | S2-G7 |
-| `expected_explorer_after_open()` | 계약 27의 `PROJECT_FILES`와 `PROJECT_EMPTY_FOLDERS`를 스크래치에 쓰고 `open_folder`와 훑기가 끝난 뒤, 펼친 것도 거르기도 없을 때 탐색의 행: `drafts`(항목 0), `tests`(1), `README.md`(5). 손으로 썼고 N 차선의 파일과 테스트 색인에 기대지 않는다 | S2-G7 |
+| `expected_explorer_after_open(lang)` | `PROJECT_FILES`의 스캔이 끝나면 Tests에서 세 구역을 지정한 언어로 보여 준다. 첫 구역의 펼친 목록에 테스트 파일 두 개가 프로젝트 상대 경로로 나타나며, 나머지 두 구역은 접혀 있다 | UIX |
 
 **시험 대상**(`tests/hbstudio.rs`의 모듈).
 
@@ -542,7 +542,7 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
 **사례 목록**(S2-G7이 `tests/start/`와 `tests/finder/`에 시험으로 쓴다, 계획 G-15, 1.2 물결 2). 프로젝트는 `ScratchApp::write_project`로 쓰고 앱 폴더는 스크래치다. 기다림은 `settle`(`run_until_parked`)이고 sleep이 없다.
 
 - **시작.** 훑는 동안(`Scanning`) 셸의 틀이 그려지고 탐색은 `찾는 중`이지 `열린 폴더 없음`이 아니다(PF-5). UI 상태를 읽기 전에는 창이 없고(`main_window`가 `None`), 읽은 뒤에 있다. 앱 폴더를 모르는 `AppInputs`(`Err`)도 창을 열고 알림 하나와 설정 항목 `쓸 수 없음(…)`을 보인다. 거절된 UI 상태 파일과 셸이 거절한 배치 글은 기본 배치와 알림 하나이고, 거절된 배치 글은 다음 끝내기 뒤에도 파일에 있다(`layout_rejected`).
-- **폴더와 문서.** `open_folder` 뒤 탐색의 행이 `expected_explorer_after_open()`이다. 파일 행의 `enter`가 탭을 연다(`Shell::tabs()`). 원문 뷰의 기록이 첫 줄을 보인다. 같은 파일을 다른 철자로 청하면 그 탭이 활성이 되고 둘째 탭이 열리지 않는다. 열지 못한 파일은 알림이고 탭이 없다.
+- **폴더와 문서.** `open_folder` 뒤 탐색의 행이 `expected_explorer_after_open(lang)`이다. 기본 Tests에서 테스트가 있는 파일 행의 `enter`는 그 아래 테스트를 펼친다. 테스트 선언이 없는 `tests/notes.hbt`는 파일 행의 `enter`로 탭이 열린다(`Shell::tabs()`). 원문 뷰의 기록이 첫 줄을 보인다. 같은 파일을 다른 철자로 청하면 그 탭이 활성이 되고 둘째 탭이 열리지 않는다. 열지 못한 파일은 알림이고 탭이 없다.
 - **저장.** 입력이 탭의 저장 안 됨을 켜고 문서 항목이 `저장 안 됨`이다. `ctrl-s`가 `저장 중`, 그다음 둘 다 아님. 파일 바이트가 기대와 같다. 실패한 저장은 `저장 안 됨`을 남기고 원인을 보인다. 곧바로 돌려준 `Err`(`InProgress`)는 알림이다.
 - **디스크에서 바뀐 파일.** 물음과 그 글(fixture), 답마다의 결과: `다시 읽기`(글이 디스크의 것, 되돌리기로 앞 글), `덮어쓰기`(파일이 문서의 바이트), 그 사이에 또 바뀌면 다시 물음, `취소`(그대로 `저장 안 됨`).
 - **창 닫기.** 저장 안 된 탭이 있으면 한 번 묻고 답마다의 결과. 특히: 저장이 거절되는 탭 하나(`ChangedOnDisk`, 또는 `Err(InProgress)`)와 함께 `모두 저장`이면 물음이 뜨기 전에 걸린 닫기가 끝나고, `다시 읽기`도 `취소`도 창을 닫지 않고 편집을 잃지 않는다. 앱은 UI 상태 쓰기가 답한 뒤에만 끝난다: 쓰기의 결과 사건 전에 `AssemblyEvent::Quit`이 없다(`run_until_parked`만으로는 보이지 않는 차례다). UI 상태를 쓰지 못하면 창이 남고 알림, 다음 닫기는 다시 쓰지 않고 끝난다. 쓰는 중인 저장은 `저장 안 함` 뒤에도 끝까지 기다린다.
