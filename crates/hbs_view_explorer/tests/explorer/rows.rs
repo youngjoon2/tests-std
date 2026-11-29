@@ -650,9 +650,11 @@ fn selected_profile_expands_declared_role_types_and_simulation(cx: &mut TestAppC
         Some(&scratch.root().join("board.dut.toml")),
     );
     assert_eq!(entries[3].note.as_deref(), Some("고름"));
-    assert_eq!(entries[4].label.as_str(), "link");
-    assert_eq!(entries[4].note.as_deref(), Some("console"));
-    assert_eq!(entries[5].label.as_str(), "board.sim.toml");
+    assert_eq!(entries[4].label.as_str(), "역할");
+    assert_eq!(entries[5].label.as_str(), "link");
+    assert_eq!(entries[5].note.as_deref(), Some("console"));
+    assert_eq!(entries[6].label.as_str(), "시뮬레이션 모델");
+    assert_eq!(entries[7].label.as_str(), "board.sim.toml");
     scratch.finish();
 }
 

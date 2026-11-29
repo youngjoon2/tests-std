@@ -377,3 +377,7 @@ S2-CG 결정 8절(OD-46 (b))과 10절의 요청 1이 계획 7.2의 5를 바꾼 �
 ## 소유자 리뷰의 표시 (ADR 0054)
 
 `ExplorerView::header_tools(cx)`가 Tests/Folders 도구를 패널 머리로 옮긴다. 태그 입력과 거르기는 Folders에서만 적용한다. Tests에서는 테스트에 플라스크, 명령에 그룹, DUT와 역할에 장치 아이콘을 쓰고 구역 머리 오른쪽에 개수를 보인다.
+
+## 소유자 리뷰 회차의 표시
+
+조립에서 ExplorerView::bind_documents(documents, analysis, cx)를 연결한다. 활성 문서와 같은 판의 개요에서 캐럿의 테스트 키를 구해 그 행을 고른다. 이때 탐색 명령을 보내지 않는다. Folders에는 프로젝트 뿌리, 펼친 프로필에는 역할과 시뮬레이션 모델 설명이 있다.

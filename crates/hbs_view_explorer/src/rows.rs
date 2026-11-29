@@ -62,16 +62,16 @@ impl Section {
     pub(crate) fn hint(self, lang: hbs_ui::UiLanguage) -> &'static str {
         match self {
             Self::Tests => lang.label(
-                "Expand a script to see its tests",
-                "파일을 펼치면 테스트가 보입니다",
+                "Each file contains tests. Expand a file to choose a test and open its source.",
+                "파일마다 테스트가 있습니다. 파일을 펼쳐 테스트를 고르면 원문으로 이동합니다.",
             ),
             Self::Commands => lang.label(
-                "Groups declared in project scripts",
-                "프로젝트 스크립트에 선언된 그룹 명령",
+                "These commands are groups declared in project scripts. Select one to open its declaration.",
+                "프로젝트 스크립트에서 선언한 그룹 명령입니다. 명령을 고르면 선언으로 이동합니다.",
             ),
             Self::Profiles => lang.label(
-                "Board roles, device types and simulation model",
-                "보드의 역할, 장비 타입과 시뮬레이션 모델",
+                "A profile names the roles a board uses, their device types and its simulation model.",
+                "프로필마다 보드에서 쓰는 역할과 장비 타입, 시뮬레이션 모델을 정합니다.",
             ),
         }
     }
@@ -352,25 +352,50 @@ pub fn script_rows(
                         };
                         match data {
                             Some(hbs_workspace::ProjectProfile::Ready { roles, simulation }) => {
+                                detail(
+                                    0,
+                                    lang.label("Roles", "역할").into(),
+                                    Some(
+                                        lang.label(
+                                            "Names the tests use for devices",
+                                            "테스트에서 장비를 부르는 이름",
+                                        )
+                                        .into(),
+                                    ),
+                                    Icon::Role,
+                                );
                                 for (i, (name, kind)) in roles.iter().enumerate() {
                                     detail(
-                                        i,
+                                        i + 1,
                                         name.clone().into(),
                                         Some(kind.clone().into()),
                                         Icon::Role,
                                     );
                                 }
-                                if let Some(model) = simulation {
-                                    detail(
-                                        roles.len(),
-                                        model.clone().into(),
-                                        Some(
-                                            lang.label("Simulation model", "시뮬레이션 모델")
-                                                .into(),
-                                        ),
-                                        Icon::Device,
-                                    );
-                                }
+                                detail(
+                                    roles.len() + 1,
+                                    lang.label("Simulation model", "시뮬레이션 모델").into(),
+                                    Some(
+                                        lang.label(
+                                            "How the simulated board responds",
+                                            "시뮬레이션에서 보드가 응답하는 방식",
+                                        )
+                                        .into(),
+                                    ),
+                                    Icon::Monitor,
+                                );
+                                detail(
+                                    roles.len() + 2,
+                                    simulation
+                                        .as_ref()
+                                        .map(|model| last_segment(Path::new(model)))
+                                        .unwrap_or_else(|| {
+                                            lang.label("No model declared", "선언된 모델 없음")
+                                                .into()
+                                        }),
+                                    None,
+                                    Icon::Monitor,
+                                );
                             }
                             Some(hbs_workspace::ProjectProfile::Unavailable(words)) => detail(
                                 0,

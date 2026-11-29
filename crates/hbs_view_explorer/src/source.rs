@@ -177,7 +177,8 @@ impl TreeSource for ExplorerSource {
         match self.inner.rows.get(index)?.icon? {
             Icon::Test => Some(Token::SyntaxString),
             Icon::Group => Some(Token::SyntaxKeyword),
-            Icon::Device | Icon::Role => Some(Token::TextAccent),
+            Icon::Device => Some(Token::SyntaxNumber),
+            Icon::Role => Some(Token::TextAccent),
             Icon::Warning => Some(Token::Warning),
             _ => None,
         }

@@ -91,17 +91,12 @@ fn the_bench_layer_names_its_profile_and_saved_bytes_are_said(cx: &mut TestAppCo
         assert!(edited.is_ok(), "{edited:?}");
     });
     h.draw();
-    let boot_path = h.update(|v, _, cx| {
-        v.services()
-            .documents()
-            .read(cx)
-            .snapshot(boot)
-            .map(|s| s.path.display().to_string())
-    });
     let shown = labels(&mut h);
     assert!(
-        shown.iter().any(|(label, detail)| *label == boot_path
-            && detail.as_deref() == Some("저장된 내용 기준: ecu_a.dut.toml")),
+        shown
+            .iter()
+            .any(|(label, detail)| label.as_deref() == Some("tests/boot.hbt")
+                && detail.as_deref() == Some("0 · 저장된 내용 기준: ecu_a.dut.toml")),
         "{shown:?}"
     );
 }

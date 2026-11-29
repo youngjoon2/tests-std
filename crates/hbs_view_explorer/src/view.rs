@@ -128,9 +128,18 @@ struct Built {
 pub struct ExplorerView {
     chosen: Option<Arc<Path>>,
     context_subscription: Option<Subscription>,
+    selection_subscriptions: Vec<Subscription>,
+    caret_documents: Option<(
+        Entity<hbs_workspace::Documents>,
+        Entity<hbs_workspace::Analysis>,
+    )>,
+    caret_task: Option<gpui::Task<()>>,
+    caret_target: Option<(u64, u32, Option<u32>)>,
     folders: bool,
+    root_open: bool,
     sections: [bool; 3],
     mode_focus: [FocusHandle; 2],
+    root_focus: FocusHandle,
     docked_tools: bool,
     lang: hbs_ui::UiLanguage,
     services: ExplorerServices,
@@ -229,9 +238,15 @@ impl ExplorerView {
         let mut view = ExplorerView {
             chosen: None,
             context_subscription: None,
+            selection_subscriptions: Vec::new(),
+            caret_documents: None,
+            caret_task: None,
+            caret_target: None,
             folders: false,
+            root_open: true,
             sections: [true; 3],
             docked_tools: false,
+            root_focus: hbs_ui::focus_handle(tab_index + 5, cx),
             mode_focus: [
                 cx.focus_handle().tab_stop(true),
                 cx.focus_handle().tab_stop(true),
@@ -312,6 +327,7 @@ impl ExplorerView {
         self.show_state(!same, cx);
         // The previous state may hold the last handle of a large snapshot.
         release(previous, cx);
+        self.select_caret(cx);
         cx.notify();
     }
 
@@ -569,9 +585,144 @@ impl ExplorerView {
         Some(test.key.clone())
     }
 
+    /// Follow the same editor selection used by Outline, without sending a navigation request.
+    pub fn bind_documents(
+        &mut self,
+        documents: Entity<hbs_workspace::Documents>,
+        analysis: Entity<hbs_workspace::Analysis>,
+        cx: &mut Context<Self>,
+    ) {
+        self.selection_subscriptions.clear();
+        self.selection_subscriptions
+            .push(cx.subscribe(&self.services.navigator, |v, _, e, cx| {
+                if matches!(e, hbs_workspace::NavigatorEvent::SelectionChanged(_)) {
+                    v.follow_caret(cx);
+                }
+            }));
+        self.selection_subscriptions
+            .push(cx.subscribe(&analysis, |v, _, e, cx| {
+                if let hbs_workspace::AnalysisEvent::Updated { id, .. } = e
+                    && v.services
+                        .navigator
+                        .read(cx)
+                        .selection()
+                        .is_some_and(|s| s.document == *id)
+                {
+                    v.follow_caret(cx);
+                }
+            }));
+        self.caret_documents = Some((documents, analysis));
+        self.follow_caret(cx);
+    }
+    fn follow_caret(&mut self, cx: &mut Context<Self>) {
+        self.caret_task.take();
+        let Some((documents, analysis)) = &self.caret_documents else {
+            return;
+        };
+        let Some(selection) = self.services.navigator.read(cx).selection() else {
+            return;
+        };
+        let Some(document) = documents.read(cx).snapshot(selection.document) else {
+            return;
+        };
+        let Some(project) = shown_snapshot(&self.state).cloned() else {
+            return;
+        };
+        let Ok(relative) = document.path.strip_prefix(project.root()) else {
+            self.caret_target = None;
+            return;
+        };
+        let path: Arc<Path> = relative.into();
+        let analysis = analysis
+            .read(cx)
+            .snapshot(selection.document)
+            .filter(|a| a.key.revision == selection.revision);
+        let generation = project.generation();
+        let job = cx.background_spawn(async move {
+            let entry =
+                u32::try_from(project.entries().iter().position(|e| e.path == path)?).ok()?;
+            let key = analysis.as_ref().and_then(|a| {
+                let offset = selection
+                    .range
+                    .map(|r| r.start)
+                    .or_else(|| document.text.line(selection.line).map(|l| l.range.start))?;
+                let end = a.outline.partition_point(|r| r.range.start <= offset);
+                a.outline[..end]
+                    .iter()
+                    .rev()
+                    .find(|r| r.depth == 0)?
+                    .test
+                    .as_ref()
+            });
+            let test = match (project.index(entry), key) {
+                (Some(FileIndex::Tests(tests)), Some(key)) => tests
+                    .iter()
+                    .position(|t| &t.key == key)
+                    .and_then(|i| u32::try_from(i).ok()),
+                _ => None,
+            };
+            Some((entry, test, path))
+        });
+        self.caret_task = Some(cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |v, cx| {
+                if shown_snapshot(&v.state).is_none_or(|s| s.generation() != generation) {
+                    return;
+                }
+                let Some((entry, test, path)) = result else {
+                    v.caret_target = None;
+                    return;
+                };
+                let target = Some((generation, entry, test));
+                if target == v.caret_target {
+                    return;
+                }
+                v.caret_target = target;
+                let expanded = Arc::make_mut(&mut v.expanded);
+                let mut changed = v.folders && !v.root_open;
+                if v.folders {
+                    v.root_open = true;
+                }
+                for folder in path
+                    .ancestors()
+                    .skip(usize::from(test.is_none()))
+                    .take_while(|p| !p.as_os_str().is_empty())
+                {
+                    changed |= expanded.insert(folder.into());
+                }
+                if !v.folders && test.is_some() && !v.sections[crate::Section::Tests.index()] {
+                    v.sections[crate::Section::Tests.index()] = true;
+                    changed = true;
+                }
+                if changed {
+                    v.start_build(cx);
+                } else {
+                    v.select_caret(cx);
+                }
+            });
+        }));
+    }
+    fn select_caret(&mut self, cx: &mut Context<Self>) {
+        if let Some((generation, entry, test)) = self.caret_target {
+            let id = if let Some(test) = test {
+                format!("{generation}.{entry}.{test}")
+            } else {
+                format!("{generation}.{entry}")
+            };
+            if self.shown.source.position(&id).is_some() {
+                self.tree.update(cx, |tree, cx| {
+                    let _ = tree.select(&id, cx);
+                });
+            }
+        }
+    }
+
     fn project_event(&mut self, _: Entity<Project>, event: &ProjectEvent, cx: &mut Context<Self>) {
         match event {
-            ProjectEvent::Changed(state) => self.set_project_state(Arc::clone(state), cx),
+            ProjectEvent::Changed(state) => {
+                self.set_project_state(Arc::clone(state), cx);
+                self.follow_caret(cx);
+            }
             ProjectEvent::InputsChanged(_) => {}
         }
     }
@@ -718,7 +869,12 @@ impl Render for ExplorerView {
         let style = self.appearance.read(cx).snapshot();
         let metrics = style.metrics;
         let theme = style.theme;
-        self.tree_drawn = draws_tree(&self.state);
+        self.tree_drawn =
+            draws_tree(&self.state) && (!self.folders || self.root_open || !self.tags.is_empty());
+        let project = shown_snapshot(&self.state)
+            .filter(|_| self.folders)
+            .map(|s| crate::rows::last_segment(s.root()));
+        let view = cx.weak_entity();
         div()
             .flex()
             .flex_col()
@@ -733,6 +889,38 @@ impl Render for ExplorerView {
             .when(!self.docked_tools, |d| d.child(self.mode_tools(cx)))
             .when(self.folders, |d| {
                 d.child(div().flex_shrink_0().child(self.filter_input.clone()))
+            })
+            .when_some(project, |panel, name| {
+                let open = self.root_open || !self.tags.is_empty();
+                let label = name.clone();
+                panel.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .child(
+                            (if open {
+                                hbs_ui::icons::Icon::Down
+                            } else {
+                                hbs_ui::icons::Icon::Right
+                            })
+                            .draw(theme, Token::Icon, metrics),
+                        )
+                        .child(
+                            hbs_ui::Button::new(
+                                "project-root",
+                                label,
+                                &self.root_focus,
+                                self.appearance.clone(),
+                            )
+                            .disabled(!self.tags.is_empty())
+                            .on_activate(move |_, cx| {
+                                let _ = view.update(cx, |v, cx| {
+                                    v.root_open = !v.root_open;
+                                    cx.notify();
+                                });
+                            }),
+                        ),
+                )
             })
             .when_some(state_message(self.lang, &self.state), |panel, message| {
                 panel.child(

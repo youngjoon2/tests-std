@@ -263,6 +263,8 @@ pub(crate) fn finding_row(
 pub(crate) struct Rows {
     lang: hbs_ui::UiLanguage,
     pub files: Arc<[FileGroupRecord]>,
+    root: Option<Arc<Path>>,
+    collapsed: std::collections::HashSet<DocumentId>,
     // A file header, three layer summaries, then its findings in source order.
     starts: Arc<[usize]>,
     len: usize,
@@ -270,7 +272,12 @@ pub(crate) struct Rows {
     positions: Arc<std::collections::HashMap<String, usize>>,
 }
 impl Rows {
-    pub fn new(inputs: &[Input], lang: hbs_ui::UiLanguage) -> Result<Self, ProblemsError> {
+    pub fn new(
+        inputs: &[Input],
+        lang: hbs_ui::UiLanguage,
+        root: Option<Arc<Path>>,
+        collapsed: std::collections::HashSet<DocumentId>,
+    ) -> Result<Self, ProblemsError> {
         let mut files = inputs
             .iter()
             .map(|input| input.group(lang))
@@ -281,18 +288,29 @@ impl Rows {
             .iter()
             .map(|file| {
                 let index = len;
-                len += 4 + file.rows.len();
+                len += if collapsed.contains(&file.document) {
+                    1
+                } else {
+                    4 + file.rows.len()
+                };
                 index
             })
             .collect();
         let mut ids = Vec::with_capacity(len);
         let mut repeated = std::collections::HashMap::<String, usize>::new();
         for file in &files {
-            for offset in 0..4 {
+            for offset in 0..if collapsed.contains(&file.document) {
+                1
+            } else {
+                4
+            } {
                 ids.push(SharedString::from(format!(
                     "{:?}:header:{offset}",
                     file.document
                 )));
+            }
+            if collapsed.contains(&file.document) {
+                continue;
             }
             for row in file.rows.iter() {
                 let key = format!(
@@ -316,11 +334,17 @@ impl Rows {
         Ok(Self {
             lang,
             files: files.into(),
+            root,
+            collapsed,
             starts,
             len,
             ids: ids.into(),
             positions: Arc::new(positions),
         })
+    }
+    pub fn file_header(&self, id: &str) -> Option<DocumentId> {
+        let (file, offset, _) = self.locate(self.position(id)?)?;
+        (offset == 0).then_some(file.document)
     }
     fn locate(&self, index: usize) -> Option<(&FileGroupRecord, usize, usize)> {
         if index >= self.len {
@@ -427,8 +451,20 @@ impl TreeSource for Rows {
             // A file whose findings were made from saved bytes of open files says so, as the
             // source view's strip does (FR-UXA-43).
             0 => (
-                file.path.display().to_string(),
-                saved_bytes_text(self.lang, &file.unsaved).map(SharedString::from),
+                self.root
+                    .as_deref()
+                    .and_then(|root| file.path.strip_prefix(root).ok())
+                    .unwrap_or(&file.path)
+                    .to_string_lossy()
+                    .replace('\\', "/"),
+                Some(
+                    saved_bytes_text(self.lang, &file.unsaved)
+                        .map_or_else(
+                            || file.rows.len().to_string(),
+                            |why| format!("{} · {why}", file.rows.len()),
+                        )
+                        .into(),
+                ),
                 Icon::File,
             ),
             1..=3 => (
@@ -465,8 +501,52 @@ impl TreeSource for Rows {
             label: label.into(),
             detail,
             icon: Some(icon),
-            expanded: None,
+            expanded: (offset == 0).then(|| !self.collapsed.contains(&file.document)),
         })
+    }
+    fn row_style(&self, index: usize) -> hbs_ui::tree::TreeRowStyle {
+        let mut style = hbs_ui::tree::TreeRowStyle::default();
+        if self.locate(index).is_some_and(|(_, offset, _)| offset == 0) {
+            style.detail = hbs_ui::tree::TreeDetailStyle::Count;
+        }
+        style
+    }
+    fn row_tooltip(&self, index: usize) -> Option<SharedString> {
+        let (file, offset, _) = self.locate(index)?;
+        if offset == 0 {
+            let path = file.path.display().to_string();
+            return Some(
+                saved_bytes_text(self.lang, &file.unsaved)
+                    .map_or(path.clone(), |why| format!("{path} · {why}"))
+                    .into(),
+            );
+        }
+        if offset <= 3 {
+            return Some(
+                layer_text(
+                    self.lang,
+                    LAYERS[offset - 1].0,
+                    &file.layers[offset - 1],
+                    file.profile.as_deref(),
+                )
+                .into(),
+            );
+        }
+        let r = &file.rows[offset - 4];
+        let (label, details, _) = finding_row(
+            self.lang,
+            &FindingRow {
+                severity: r.severity,
+                layer: r.layer,
+                kind: &r.kind,
+                line: r.line,
+                column: r.column,
+                profile: r.profile.as_deref(),
+                message: &r.message,
+                freshness: r.freshness,
+            },
+        )?;
+        Some(format!("{label} · {details}").into())
     }
     fn parent(&self, index: usize) -> Option<usize> {
         let (_, offset, first) = self.locate(index)?;
