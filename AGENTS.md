@@ -1,6 +1,6 @@
 # hbstudio 에이전트 지침
 
-Instruction-Rev: 20
+Instruction-Rev: 21
 
 구현 에이전트와 검토 에이전트에게는 이 파일과 꾸러미의 지시(`brief.md`)가 역할 문서 전부다. 고치는 것은 주도 세션뿐이다.
 
@@ -91,7 +91,7 @@ gate가 `tools/policy/layers.json`으로 검사한다.
 - worktree는 주도 세션이 만든다: `D:\hbstudio-wt\n<숫자>`(N 차선, gpui 없음)나 `g<숫자>`(G 차선, gpui). 가지는 `pkg/<id>`이고 `scope.txt`의 `base` 커밋에서 시작한다. 가지를 만들거나 바꾸지 않는다.
 - 쓰는 곳은 자기 worktree와 자기 파일(`report.md`나 `review.md`)뿐이다. 조율 worktree에는 커밋하지 않는다.
 - 고칠 수 있는 것은 `scope.txt`의 `path` 줄(glob)에 맞는 경로다. 보호 경로는 `protected` 줄이 정확히 적은 것만 고친다: 모든 `Cargo.toml`과 `clippy.toml`, `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`, `rustfmt.toml`, `.cargo/`, `tools/`, `ops/`, `AGENTS.md`, `CLAUDE.md`, `.gitattributes`, `docs/process/`, `docs/design/`, `docs/adr/`. 범위 밖을 고쳐야 하면 멈추고 보고한다.
-- 커밋 메시지는 `<id>: 요약`이다(세션이 주는 귀속 줄은 끝에 둔다). 끝낼 때 작업 트리는 깨끗해야 한다. 전부 커밋한다.
+- 커밋 메시지는 `<id>: 요약`이고 영어로 쓴다(소유자 지침 2026-11-29. 세션이 주는 귀속 줄은 끝에 둔다). 끝낼 때 작업 트리는 깨끗해야 한다. 전부 커밋한다.
 - 하지 않는다: `git stash`(worktree끼리 공유된다), gc, prune, `git worktree`, push·fetch·pull, 다른 가지 수정, hook 건너뛰기, 보고한 커밋 다시 쓰기.
 - 소스는 LF다. git은 변환하지 않는다(`* -text`). 바이트가 중요한 fixture는 바이트를 명시해 만들고 그 성질을 시험한다. 예외는 `.cmd` 파일이다: ASCII만 쓰고 줄 끝은 CRLF다(cmd.exe가 LF만 있는 일괄 파일에서 레이블을 잘못 찾는다). gate의 형식 단계가 본다.
 
