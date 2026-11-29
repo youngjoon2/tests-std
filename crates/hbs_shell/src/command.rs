@@ -57,6 +57,19 @@ pub const RUN_RERUN: &str = "shell.run.rerun";
 /// The id of the registrant's command that `ctrl-shift-m` runs: show the problems (contract
 /// 55).
 pub const PROBLEMS_SHOW: &str = "shell.problems.show";
+
+/// A key of the shell that runs the registered command bound to it ([`Command::bound_to`]),
+/// whatever that command's id (package FU-GB). The shell owns the key and its binding; the
+/// registrant owns the command and its id, so the shell holds no id of the registrant's. The
+/// keys whose command id the shell fixes are the constants above (`SETTINGS_OPEN`, `RUN_START`,
+/// ...) and `DEBUG_COMMANDS`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CommandKey {
+    /// `ctrl-shift-r` (`ShellAction::OpenReview` of `KEYMAP`).
+    OpenReview,
+    /// `TEST_FORMAT_KEY`, bound by `install_debug_keymap`.
+    SwitchTestFormat,
+}
 /// The reason of the save and close commands while no document tab is active.
 pub const UNAVAILABLE_NO_DOCUMENT_TAB: &str = "열린 문서 탭 없음";
 /// The reason of the next and previous commands while the strip has fewer than two entries.
@@ -167,6 +180,9 @@ pub struct Command {
     /// registrant names none. A command the shell's own keymap runs shows its binding without
     /// one (`ux.md` 2.1.2, FR-UXA-27).
     pub(crate) key: Option<SharedString>,
+    /// The shell's key that runs this command ([`Command::bound_to`]); `None` for a command no
+    /// such key runs.
+    pub(crate) bound: Option<CommandKey>,
     pub(crate) run: CommandRun,
     pub(crate) availability: Option<AvailabilityCheck>,
 }
@@ -187,6 +203,7 @@ impl Command {
             titles: None,
             description: None,
             key: None,
+            bound: None,
             run: Rc::new(run),
             availability: None,
         }
@@ -198,6 +215,19 @@ impl Command {
     pub fn key(self, keystroke: &str) -> Command {
         Command {
             key: Some(hbs_ui::key_label(keystroke).into()),
+            ..self
+        }
+    }
+
+    /// Binds the command to the shell's key `key` (package FU-GB): the key runs it as the
+    /// palette does (deferred, its availability asked right before; nothing while an overlay is
+    /// shown or while it cannot run), and the palette's row shows that key as it is bound from
+    /// where the palette was opened, unless [`Command::key`] names one. A key no registered
+    /// command is bound to does nothing. Two commands bound to one key are refused at
+    /// registration (`RegistrationError::DuplicateKey`). Building calls nothing.
+    pub fn bound_to(self, key: CommandKey) -> Command {
+        Command {
+            bound: Some(key),
             ..self
         }
     }

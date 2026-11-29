@@ -139,8 +139,9 @@ impl Documents {
             .map(|index| Arc::clone(&self.entries[index].snapshot))
     }
 
-    /// The active engine position. A different file with the same line number
-    /// does not acquire an execution marker.
+    /// The breakpoints the engine accepted for the current debug run (`None` when it holds
+    /// none), and emits `LiveLineChanged`. A document shows them only while they are its marks
+    /// at its saved revision ([`Documents::live_breakpoints`]).
     pub fn set_live_breakpoints(
         &mut self,
         accepted: Option<Arc<crate::RunBreakpoints>>,
@@ -175,6 +176,9 @@ impl Documents {
     pub fn live_step(&self) -> Option<Arc<hbs_schema::StepRef>> {
         self.live_step.clone()
     }
+    /// The active engine position (`None` when there is none), and emits `LiveLineChanged` when
+    /// it changes. The position names its input file by digest: a different file with the same
+    /// line number does not acquire an execution marker.
     pub fn set_live_step(&mut self, step: Option<&hbs_schema::StepRef>, cx: &mut Context<Self>) {
         if self.live_step.as_deref() != step {
             self.live_step = step.cloned().map(Arc::new);

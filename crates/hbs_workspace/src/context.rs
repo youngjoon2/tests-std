@@ -148,8 +148,9 @@ impl RestoreRequest {
     }
 }
 
-/// The workspace state as a gpui entity. Stage 2 has no screen that sets it (the pickers are
-/// stage 4); tests set it.
+/// The workspace state as a gpui entity. The person's choices on the screens set it
+/// ([`WorkspaceContext::set`]), and the last choices of a project folder come back when it opens
+/// again ([`WorkspaceContext::restore`], FX-AUTH).
 pub struct WorkspaceContext {
     snapshot: Arc<ContextSnapshot>,
     /// The project folder the last `open_project` named.

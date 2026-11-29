@@ -21,6 +21,7 @@ mod tests;
 
 use std::cell::RefCell;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -39,8 +40,8 @@ use hbstudio::{AppInputs, Assembly, StartError, StatusFrame};
 
 /// A new, empty folder under `target\testkit\` (TS-12) that holds the app folders `roaming`
 /// and `local` and a folder `project`. [`ScratchApp::finish`] removes it at the end of a test
-/// that passed; a test that fails leaves it for diagnosis. Two harnesses of one test (a
-/// restart) share one scratch folder.
+/// that passed (or leaves it with a note on stderr when it cannot); a test that fails leaves it
+/// for diagnosis. Two harnesses of one test (a restart) share one scratch folder.
 pub struct ScratchApp {
     root: PathBuf,
     folders: AppFolders,
@@ -220,11 +221,32 @@ impl ScratchApp {
     }
 
     /// Removes the folder with everything in it. Call it last in a test that passed.
+    ///
+    /// A folder that cannot be removed (package FU-GB: a file in it still held, `os error 5` or
+    /// `32`) is left where it is, under `target\testkit\`, and a line on the test's stderr names
+    /// it with the cause ([`remove_or_leave`]). The test passed: its scratch folder is not what
+    /// it checks, and `hbs_testkit::scratch_dir` steps past a folder that is left. There is no
+    /// second try: nothing here waits for a holder to let go (no sleep, no retry).
     pub fn finish(self) {
-        if let Err(error) = fs::remove_dir_all(&self.root) {
-            panic!("removing {} failed: {error}", self.root.display());
+        if let Some(note) = remove_or_leave(&self.root) {
+            // The real stderr, not `eprintln!`: the test harness keeps what that prints of a
+            // test that passed, and the folder left is to be seen.
+            if let Err(error) = writeln!(std::io::stderr(), "{note}") {
+                panic!("writing the note `{note}` to stderr failed: {error}");
+            }
         }
     }
+}
+
+/// Removes the folder `root` with everything in it: `None` when it is gone, else the note that
+/// it is left and why (the folder, maybe with part of its content, stays).
+fn remove_or_leave(root: &Path) -> Option<String> {
+    fs::remove_dir_all(root).err().map(|error| {
+        format!(
+            "hbstudio test support: the scratch folder {} is left: removing it failed: {error}",
+            root.display()
+        )
+    })
 }
 
 /// The assembly of one run, started in one test application (`Assembly::start`, as the

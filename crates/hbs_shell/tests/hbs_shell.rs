@@ -33,6 +33,9 @@ mod dialog;
 mod finder;
 #[cfg(feature = "fixtures")]
 mod fixture;
+// Package FU-GB: the keys that run the command a registrant binds to them.
+#[cfg(feature = "fixtures")]
+mod fu_gb;
 #[cfg(feature = "fixtures")]
 mod fx_ui1b;
 #[cfg(feature = "fixtures")]

@@ -33,7 +33,7 @@ pub const STATUS_SETTINGS_FILE_ERROR: &str = "설정 파일 오류";
 /// The head of an invalid value (plan 7.4 item 7): `잘못된 설정: {이름}`.
 pub const STATUS_SETTINGS_INVALID: &str = "잘못된 설정";
 /// The settings file changed on disk since it was read; nothing is written until it is read
-/// again [출발점]: the words of `hbs_view_settings::refusal_text` for that refusal.
+/// again [출발점]: the words of `hbs_view_settings::refusal_text_in` for that refusal.
 pub const STATUS_SETTINGS_CHANGED_ON_DISK: &str = "디스크의 설정 파일이 바뀜";
 /// A value that could not be written to the file (plan 7.4 item 7).
 pub const STATUS_SETTINGS_NOT_STORED: &str = "설정이 저장되지 않음";

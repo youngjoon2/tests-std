@@ -2,9 +2,9 @@
 //! 4.3 items 15 to 17; `hbs_workspace.md` 27.30).
 //!
 //! `Registries` finds the pack places of the open folder, loads them through
-//! `hbs_files::load_registry`, builds the registry with `hbs_catalog::Registry::build` and
-//! publishes it as a snapshot with a generation this service gives. This crate holds no rule
-//! of its own about what a pack or a type is.
+//! `hbs_files::load_registry_with_drivers`, builds the registry with
+//! `hbs_catalog::Registry::build` and publishes it as a snapshot with a generation this service
+//! gives. This crate holds no rule of its own about what a pack or a type is.
 //!
 //! The finding, reading, loading and building of one registry (`build`) blocks and runs on
 //! the gpui background executor; the service places the result on the foreground.
@@ -400,8 +400,10 @@ impl Registries {
         registries
     }
 
-    /// The current state; the same `Arc` until the next `RegistryEvent::Changed`.
-    /// The loaded place for this registry entry. No directory is enumerated on the UI thread.
+    /// The folder of `pack` in the place `place`, formed from the places this service was given
+    /// and the published project file: `None` when the registry holds no copy of the pack
+    /// there, when this run has no user place, or when the project file was not read. No
+    /// directory is enumerated on the UI thread.
     pub fn pack_folder(
         &self,
         pack: &hbs_catalog::PackEntry,
@@ -423,6 +425,7 @@ impl Registries {
             },
         }
     }
+    /// The current state; the same `Arc` until the next `RegistryEvent::Changed`.
     pub fn state(&self) -> Arc<RegistryState> {
         Arc::clone(&self.state)
     }

@@ -200,6 +200,26 @@ impl Shell {
         }
     }
 
+    /// The shell's key `key`: runs the registered command bound to it (`Command::bound_to`,
+    /// package FU-GB) as `command_key` does. A key no command is bound to does nothing, as a
+    /// key whose command is not registered.
+    pub(super) fn bound_key(
+        &mut self,
+        key: crate::CommandKey,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(id) = self
+            .commands
+            .iter()
+            .find(|command| command.bound == Some(key))
+            .map(|command| command.id.clone())
+        else {
+            return;
+        };
+        self.command_key(&id, window, cx)
+    }
+
     /// What the shell knows when a command is listed or run.
     fn context(&self) -> CommandContext {
         CommandContext {
@@ -282,7 +302,7 @@ impl Shell {
             let hint = command.key.clone().or_else(|| {
                 focus
                     .as_ref()
-                    .and_then(|f| bound_hint(&command.id, f, window, cx))
+                    .and_then(|f| bound_hint(&command.id, command.bound, f, window, cx))
             });
             PaletteRow {
                 language,
@@ -533,13 +553,16 @@ impl Shell {
 
 /// The key of a registrant's command that the shell's keymap runs (`KEYMAP`, the debugger's
 /// keys, `TEST_FORMAT_KEY`), as it is bound from `focus`, the place the palette was opened
-/// from: a key that does nothing there is not shown.
+/// from: a key that does nothing there is not shown. The command is found by the key it is
+/// bound to (`bound`, `Command::bound_to`), else by the id the shell fixes for a key.
 fn bound_hint(
     id: &str,
+    bound: Option<crate::CommandKey>,
     focus: &gpui::FocusHandle,
     window: &Window,
     cx: &App,
 ) -> Option<SharedString> {
+    use crate::CommandKey;
     use crate::keymap::{
         DebugContinue, DebugIn, DebugOut, DebugOver, DebugPause, OpenReview, OpenSettings,
         RunRerun, RunStart, RunStop, ShowProblems, SwitchTestFormat, ToggleBreakpoint,
@@ -553,16 +576,16 @@ fn bound_hint(
         &DebugIn,
         &DebugOut,
     ];
-    let action: &dyn gpui::Action = match id {
-        crate::SETTINGS_OPEN => &OpenSettings,
-        crate::FILE_FINDER => &ToggleFileFinder,
-        crate::RUN_START => &RunStart,
-        crate::RUN_STOP => &RunStop,
-        crate::RUN_RERUN => &RunRerun,
-        crate::PROBLEMS_SHOW => &ShowProblems,
-        super::REVIEW_COMMAND => &OpenReview,
-        super::SWITCH_FORMAT_COMMAND => &SwitchTestFormat,
-        _ => {
+    let action: &dyn gpui::Action = match (bound, id) {
+        (Some(CommandKey::OpenReview), _) => &OpenReview,
+        (Some(CommandKey::SwitchTestFormat), _) => &SwitchTestFormat,
+        (None, crate::SETTINGS_OPEN) => &OpenSettings,
+        (None, crate::FILE_FINDER) => &ToggleFileFinder,
+        (None, crate::RUN_START) => &RunStart,
+        (None, crate::RUN_STOP) => &RunStop,
+        (None, crate::RUN_RERUN) => &RunRerun,
+        (None, crate::PROBLEMS_SHOW) => &ShowProblems,
+        (None, _) => {
             let (_, action) = crate::DEBUG_COMMANDS
                 .iter()
                 .zip(debug)
@@ -748,11 +771,56 @@ mod tests {
             window.draw(cx).clear(cx);
             let [shell, other] = &fields.read(cx).0;
             assert_eq!(
-                bound_hint("shell.debug.out", shell, window, cx).as_deref(),
+                bound_hint("shell.debug.out", None, shell, window, cx).as_deref(),
                 Some("Shift+F11")
             );
-            assert_eq!(bound_hint("shell.debug.out", other, window, cx), None);
-            assert_eq!(bound_hint("hbstudio.panel.packs", shell, window, cx), None);
+            assert_eq!(bound_hint("shell.debug.out", None, other, window, cx), None);
+            assert_eq!(
+                bound_hint("example.panel.packs", None, shell, window, cx),
+                None
+            );
+        });
+    }
+
+    /// Package FU-GB: the key of a command bound to a shell key is found by that key, whatever
+    /// the command's id, as bound from the place the palette was opened from (`TEST_FORMAT_KEY`
+    /// is bound in `Shell`), and the binding comes before the id. Catches a hint found by an id
+    /// the shell holds (none matches `example.switch`), a hint shown where the key does nothing,
+    /// and a debugger id's key shown for a command bound to another key.
+    #[gpui::test]
+    fn a_command_bound_to_a_shell_key_shows_that_key(cx: &mut TestAppContext) {
+        struct Fields([FocusHandle; 2]);
+        impl Render for Fields {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .size_full()
+                    .child(div().key_context("Shell").track_focus(&self.0[0]))
+                    .child(div().key_context("Unrelated").track_focus(&self.0[1]))
+            }
+        }
+        cx.update(crate::install_debug_keymap);
+        let handle = cx.open_window(size(px(300.), px(300.)), |_, cx| {
+            Fields([cx.focus_handle(), cx.focus_handle()])
+        });
+        let fields = handle.root(cx).unwrap();
+        let mut visual = VisualTestContext::from_window(handle.into(), cx);
+        visual.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let [shell, other] = &fields.read(cx).0;
+            let switch = Some(crate::CommandKey::SwitchTestFormat);
+            assert_eq!(
+                bound_hint("example.switch", switch, shell, window, cx).as_deref(),
+                Some("Ctrl+Alt+V")
+            );
+            assert_eq!(
+                bound_hint("example.switch", switch, other, window, cx),
+                None
+            );
+            assert_eq!(
+                bound_hint("shell.debug.out", switch, shell, window, cx).as_deref(),
+                Some("Ctrl+Alt+V")
+            );
+            assert_eq!(bound_hint("example.switch", None, shell, window, cx), None);
         });
     }
 

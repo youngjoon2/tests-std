@@ -105,6 +105,9 @@ pub enum RegistrationError {
     StatusCapacity,
     /// A command title that is empty, only white space, or holds a line break (contract 46).
     InvalidTitle,
+    /// The command `id` is bound to a shell key that a registered command is bound to already
+    /// (`Command::bound_to`, package FU-GB): one key runs one command.
+    DuplicateKey(SharedString),
 }
 impl fmt::Display for RegistrationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -114,6 +117,9 @@ impl fmt::Display for RegistrationError {
             Self::StatusCapacity => f.write_str("status row accepts at most 16 registered items"),
             Self::InvalidTitle => {
                 f.write_str("command titles must be one line that is not empty or blank")
+            }
+            Self::DuplicateKey(id) => {
+                write!(f, "shell key already bound to another command: {id}")
             }
         }
     }
@@ -147,6 +153,11 @@ impl RegistrationError {
                     "명령 제목은 비지 않은 한 줄이어야 함",
                 )
                 .into(),
+            Self::DuplicateKey(id) => hbs_ui::ui_format!(
+                lang,
+                "shell key already bound to another command: {id}",
+                "셸 키가 이미 다른 명령에 묶임: {id}"
+            ),
         }
     }
 }
@@ -239,9 +250,10 @@ impl Registry {
     /// Adds a command of the palette (contract 46). Checked in this order: an id that is
     /// empty or only white space is `EmptyName`; a title that is empty, only white space or
     /// holds a line break (CR or LF) is `InvalidTitle`; an id that is registered already or is
-    /// the id of one of the four shell commands (`SHELL_COMMANDS`) is `DuplicateId`. The
-    /// palette lists registered commands in this order, before the shell's. Register only
-    /// commands that work (`ux.md` 2.1.2).
+    /// the id of one of the four shell commands (`SHELL_COMMANDS`) is `DuplicateId`; a command
+    /// bound to a shell key a registered command is bound to already (`Command::bound_to`,
+    /// package FU-GB) is `DuplicateKey`. The palette lists registered commands in this order,
+    /// before the shell's. Register only commands that work (`ux.md` 2.1.2).
     pub fn add_command(&mut self, command: Command) -> Result<(), RegistrationError> {
         if command.id.trim().is_empty() {
             return Err(RegistrationError::EmptyName);
@@ -255,6 +267,9 @@ impl Registry {
             || self.commands.iter().any(|c| c.id == command.id)
         {
             return Err(RegistrationError::DuplicateId(command.id));
+        }
+        if command.bound.is_some() && self.commands.iter().any(|c| c.bound == command.bound) {
+            return Err(RegistrationError::DuplicateKey(command.id));
         }
         self.commands.push(command);
         Ok(())

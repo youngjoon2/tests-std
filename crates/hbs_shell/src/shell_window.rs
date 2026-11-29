@@ -103,8 +103,9 @@ impl Shell {
         Ok(())
     }
 
-    /// Publishes the host's current connection generation. A change invalidates any
-    /// in-flight answer for an older session, including windows waiting for document saves.
+    /// The labels of the status bar's DUT, bench and target buttons, in that order, and whether
+    /// they can be pressed: a press emits its [`crate::ContextChoice`]. No button is drawn until a
+    /// first call.
     pub fn set_context_choices(
         &mut self,
         labels: [gpui::SharedString; 3],
@@ -191,6 +192,8 @@ impl Shell {
     pub(super) fn safety_drawn(&self) -> bool {
         self.connected_bench.is_some() || self.safety_offered
     }
+    /// Publishes the host's current connection generation. A change invalidates any
+    /// in-flight answer for an older session, including windows waiting for document saves.
     pub fn set_connected_bench(
         &mut self,
         session: Option<u64>,

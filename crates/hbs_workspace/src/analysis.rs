@@ -1050,7 +1050,11 @@ impl Analysis {
         Ok(request)
     }
 
-    /// Asks for the form of `line` at `base`. A refusal emits no event.
+    /// What the structure edits of the test document `id` read (`AuthorSource`): the key of its
+    /// current published analysis and that analysis's form sources. `UnknownDocument` for a
+    /// document that is not open, `Unavailable(NotThisKind)` for one that is no test file, and
+    /// `AnalysisPending` while the published analysis is not the one its inputs want (one runs
+    /// or waits) or has no form sources. Emits no event.
     pub fn author_source(&self, id: DocumentId) -> Result<crate::AuthorSource, AnalysisError> {
         let open = self.find(id).ok_or(AnalysisError::UnknownDocument)?;
         if open.kind != FileKind::Test {
@@ -1069,6 +1073,7 @@ impl Analysis {
         Ok(crate::AuthorSource::new(analysis.key, inputs))
     }
 
+    /// Asks for the form of `line` at `base`. A refusal emits no event.
     pub fn form(
         &mut self,
         id: DocumentId,
