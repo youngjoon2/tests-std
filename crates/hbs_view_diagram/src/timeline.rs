@@ -8,6 +8,7 @@ pub enum MarkKind {
     WaitGap,
     WindowBar,
     Delay,
+    InsideWindow,
     AlwaysBand,
     NeverHatch,
     HoldMark,

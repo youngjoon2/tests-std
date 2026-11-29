@@ -16,15 +16,61 @@ use std::{
 #[derive(Clone)]
 pub(crate) struct Node {
     pub chain: ChainRecord,
+    block: bool,
     pub parent: Option<usize>,
     end_of_test: Option<usize>,
     stop: Option<SlotId>,
     pub marks: Vec<MarkRecord>,
 }
+type Syntax = Arc<[(std::ops::Range<usize>, hbs_ui::theme::Token)]>;
+
+fn syntax_for(
+    row: &ChainRecord,
+    text: &TextDocument,
+    analysis: &hbs_workspace::DocumentAnalysis,
+) -> Syntax {
+    use hbs_ui::theme::Token;
+    use hbs_workspace::{ScriptTokenClass as Class, TokenClass};
+    let Some(line) = text.line(row.source.line) else {
+        return Arc::from([]);
+    };
+    let Some(raw) = text.text(line.content) else {
+        return Arc::from([]);
+    };
+    let Some(start) = raw.find(row.label.as_ref()) else {
+        return Arc::from([]);
+    };
+    let start = line.content.start + start;
+    let end = start + row.label.len();
+    let first = analysis.tokens.partition_point(|t| t.range.end <= start);
+    analysis.tokens[first..]
+        .iter()
+        .take_while(|t| t.range.start < end)
+        .filter_map(|token| {
+            let TokenClass::Script(class) = token.class else {
+                return None;
+            };
+            let color = match class {
+                Class::Keyword => Token::SyntaxKeyword,
+                Class::Role | Class::Argument | Class::Name => Token::SyntaxVariable,
+                Class::Member => Token::SyntaxFunction,
+                Class::Number | Class::Unit | Class::Word => Token::SyntaxNumber,
+                Class::Text | Class::Title => Token::SyntaxString,
+                Class::Comment => Token::SyntaxComment,
+                _ => return None,
+            };
+            Some((
+                token.range.start.max(start) - start..token.range.end.min(end) - start,
+                color,
+            ))
+        })
+        .collect()
+}
 pub(crate) struct Layout {
     lang: hbs_ui::UiLanguage,
     pub file: u32,
     pub nodes: Vec<Node>,
+    syntax: Arc<[Syntax]>,
     pub lines: HashMap<LineId, usize>,
     /// The one axis of the timeline's known lengths and its words (FX-LANE); `None` without
     /// a known length.
@@ -68,6 +114,7 @@ impl Layout {
             lang,
             file: projection.file,
             nodes: Vec::new(),
+            syntax: Arc::from([]),
             lines: HashMap::new(),
             axis: None,
             caption: None,
@@ -91,6 +138,7 @@ impl Layout {
                 false,
                 None,
             );
+            layout.nodes[root].block = true;
             if test.skip.is_some() {
                 layout.nodes[root].chain.icon = Some(hbs_ui::icons::Icon::Info);
             }
@@ -120,6 +168,17 @@ impl Layout {
                 }
             }
         }
+        layout.syntax = layout
+            .nodes
+            .iter()
+            .map(|node| {
+                if node.chain.source.file == layout.file {
+                    syntax_for(&node.chain, text, analysis)
+                } else {
+                    Arc::from([])
+                }
+            })
+            .collect();
         layout
     }
     fn block(
@@ -149,6 +208,7 @@ impl Layout {
             let index = self.nodes.len();
             self.lines.insert(line, index);
             self.nodes.push(Node {
+                block: true,
                 parent,
                 end_of_test: None,
                 stop: None,
@@ -270,6 +330,7 @@ impl Layout {
                 range: local.content,
             };
             before[at].push(Node {
+                block: false,
                 chain: ChainRecord {
                     source,
                     line_label: None,
@@ -333,6 +394,7 @@ impl Layout {
             self.lines.entry(source.line).or_insert(index);
         }
         self.nodes.push(Node {
+            block: foldable,
             chain: ChainRecord {
                 source,
                 line_label: None,
@@ -398,6 +460,7 @@ impl Layout {
                 _ => {}
             }
             let i = self.push(p.source, &p.step, label, foldable, parent);
+            self.nodes[i].block |= matches!(p.kind, ProjectedKind::Step { .. });
             match &p.kind {
                 ProjectedKind::Action(action) => {
                     self.mark(
@@ -557,7 +620,12 @@ impl Layout {
                     self.timed(i, mark, start, end);
                 }
             }
-            MarkMode::Let { .. } | MarkMode::Expect { hold: None } => {}
+            MarkMode::Let { .. } | MarkMode::Expect { hold: None } => {
+                if let Some((start, end)) = window {
+                    let mark = self.mark(i, m.source, MarkKind::InsideWindow, None, None);
+                    self.timed(i, mark, start, end);
+                }
+            }
         }
     }
     /// Pushes a mark onto the node `i` and gives its place among the node's marks.
@@ -597,6 +665,8 @@ impl Layout {
 #[derive(Clone, Default)]
 pub(crate) struct Visible {
     pub chain: Arc<[ChainRecord]>,
+    pub syntax: Arc<[Syntax]>,
+    pub blocks: Arc<[bool]>,
     pub marks: Arc<[MarkRecord]>,
     pub ranges: Arc<[std::ops::Range<usize>]>,
     pub captions: Arc<[gpui::SharedString]>,
@@ -614,6 +684,7 @@ pub(crate) struct Visible {
 impl Visible {
     pub fn build(layout: &Layout, closed: Arc<HashSet<usize>>) -> Self {
         let mut chain = Vec::new();
+        let mut blocks = Vec::new();
         let mut marks = Vec::new();
         let mut ranges = Vec::new();
         let mut captions = Vec::new();
@@ -648,6 +719,7 @@ impl Visible {
             indices.insert(i, index);
             nodes.push(i);
             chain.push(node.chain.clone());
+            blocks.push(node.block);
             if node.chain.source.file == layout.file {
                 local.entry(node.chain.source.line).or_insert(index);
             }
@@ -673,6 +745,9 @@ impl Visible {
             let caption = marks[first..]
                 .iter()
                 .map(|mark| {
+                    if mark.kind == MarkKind::InsideWindow {
+                        return layout.lang.label("inside the window", "창 안").to_owned();
+                    }
                     let word = crate::TIMELINE
                         .iter()
                         .find(|(kind, _, _)| *kind == mark.kind)
@@ -723,6 +798,8 @@ impl Visible {
                 .map(crate::drawing::grid_ticks)
                 .unwrap_or_default(),
             origin: layout.axis.as_ref().map_or(0, Axis::origin),
+            syntax: layout.syntax.clone(),
+            blocks: blocks.into(),
             chain: chain.into(),
             marks: marks.into(),
             captions: captions.into(),

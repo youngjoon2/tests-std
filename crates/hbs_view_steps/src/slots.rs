@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 pub(crate) struct Slot {
     pub title: SharedString,
     pub counts: SharedString,
+    pub kind_counts: Vec<(hbs_ui::icons::Icon, SharedString)>,
     pub counters: Vec<(hbs_ui::icons::Icon, SharedString)>,
     pub roles: Vec<RoleRow>,
     pub number: Option<usize>,
@@ -17,6 +18,8 @@ pub(crate) struct Slot {
     pub group: Option<SharedString>,
     pub location: Option<SharedString>,
     pub preview: Option<hbs_ui::lane::LaneShape>,
+    pub preview_reading: bool,
+    pub preview_hold: Option<hbs_ui::lane::LaneShape>,
     pub readings: HashMap<LineId, SharedString>,
 }
 pub(crate) struct RoleRow {
@@ -268,6 +271,7 @@ pub(crate) fn build(
                 if lane.source.file != file {
                     continue;
                 }
+                let preview = slot.preview.is_none();
                 slot.preview.get_or_insert(shape);
                 if shape.lead {
                     let unknown = hbs_workspace::plan_length_text_in(
@@ -294,6 +298,9 @@ pub(crate) fn build(
                             *length,
                             crate::model_language(lang),
                         );
+                        if preview {
+                            slot.preview_hold = Some(shape);
+                        }
                         holds
                             .entry(role)
                             .or_default()
@@ -316,6 +323,9 @@ pub(crate) fn build(
                     let reading = window_roles
                         .get(&lane.source.line)
                         .is_some_and(|roles| roles.iter().any(|r| r == role));
+                    if preview && reading {
+                        slot.preview_reading = true;
+                    }
                     windows.entry(role).or_default().push((shape, reading));
                 }
             }
@@ -332,14 +342,17 @@ pub(crate) fn build(
                 }
                 _ => count.to_string().into(),
             };
+            slot.kind_counts.push((icon, count.to_string().into()));
             slot.counters.push((icon, text));
         }
-        slot.counters.sort_by_key(|(icon, _)| match icon {
+        let order = |(icon, _): &(hbs_ui::icons::Icon, SharedString)| match icon {
             hbs_ui::icons::Icon::Run => 0,
             hbs_ui::icons::Icon::Square => 1,
             hbs_ui::icons::Icon::Search => 2,
             _ => 3,
-        });
+        };
+        slot.counters.sort_by_key(order);
+        slot.kind_counts.sort_by_key(order);
         slot.counts = counts
             .iter()
             .map(|(name, n)| format!("{name} {n}"))

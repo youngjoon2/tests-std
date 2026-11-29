@@ -196,36 +196,129 @@ impl StepsView {
                                     .h(px(size.rem_pixels(1.15)))
                                     .border_1()
                                     .border_color(style.theme.color(Token::BorderVariant))
+                                    .relative()
+                                    .overflow_hidden()
                                     .when(slot.preview.is_none(), |d| {
-                                        d.border_dashed()
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(size.space()))
-                                            .children(
-                                                slot.counters
-                                                    .iter()
-                                                    .filter(|(icon, _)| {
-                                                        *icon == hbs_ui::icons::Icon::Run
-                                                    })
-                                                    .flat_map(|(_, n)| {
-                                                        (0..n.parse::<usize>().unwrap_or(0).min(20))
-                                                            .map(|_| {
-                                                                div()
-                                                                    .w(px(size.line()))
-                                                                    .h(px(size.space() * 2.))
-                                                                    .bg(style
-                                                                        .theme
-                                                                        .color(Token::TextAccent))
-                                                            })
-                                                    }),
+                                        let actions = slot
+                                            .counters
+                                            .iter()
+                                            .find(|(icon, _)| *icon == hbs_ui::icons::Icon::Run)
+                                            .and_then(|(_, n)| n.parse::<usize>().ok())
+                                            .unwrap_or(0);
+                                        d.child(
+                                            gpui::canvas(
+                                                |_, _, _| {},
+                                                move |b, _, w, _| {
+                                                    let mut x = b.left();
+                                                    while x < b.right() {
+                                                        w.paint_quad(gpui::fill(
+                                                            gpui::Bounds::new(
+                                                                gpui::point(x, b.center().y),
+                                                                gpui::size(
+                                                                    (b.right() - x)
+                                                                        .min(size.scaled_px(4.)),
+                                                                    px(1.),
+                                                                ),
+                                                            ),
+                                                            style.theme.color(Token::TextMuted),
+                                                        ));
+                                                        x += size.scaled_px(8.);
+                                                    }
+                                                    for n in 0..actions.min(20) {
+                                                        let x = b.left()
+                                                            + size.scaled_px(4. + n as f32 * 7.);
+                                                        if x >= b.right() {
+                                                            break;
+                                                        }
+                                                        w.paint_quad(gpui::fill(
+                                                            gpui::Bounds::new(
+                                                                gpui::point(x, b.top() + px(1.)),
+                                                                gpui::size(
+                                                                    size.scaled_px(2.),
+                                                                    b.size.height - px(2.),
+                                                                ),
+                                                            ),
+                                                            style.theme.color(Token::TextAccent),
+                                                        ));
+                                                    }
+                                                },
                                             )
+                                            .size_full(),
+                                        )
                                     })
                                     .when_some(slot.preview, |d, shape| {
+                                        let reading = slot.preview_reading;
+                                        let hold = slot.preview_hold;
                                         d.child(hbs_ui::lane::lane_track(
                                             format!("slot-preview-{i}").into(),
                                             shape,
                                             style,
                                         ))
+                                        .child(
+                                            gpui::canvas(
+                                                |_, _, _| {},
+                                                move |b, _, w, _| {
+                                                    let at = |n| {
+                                                        b.left()
+                                                            + b.size.width
+                                                                * (f32::from(n)
+                                                                    / f32::from(
+                                                                        hbs_ui::lane::TRACK,
+                                                                    ))
+                                                    };
+                                                    let y = b.bottom() - size.scaled_px(4.);
+                                                    let green =
+                                                        style.theme.color(Token::SyntaxString);
+                                                    if reading {
+                                                        let start = at(if shape.lead {
+                                                            shape.origin
+                                                        } else {
+                                                            shape.start
+                                                        });
+                                                        w.paint_quad(gpui::fill(
+                                                            gpui::Bounds::new(
+                                                                gpui::point(start, y),
+                                                                gpui::size(
+                                                                    at(shape.end) - start,
+                                                                    size.scaled_px(2.),
+                                                                ),
+                                                            ),
+                                                            green,
+                                                        ));
+                                                    }
+                                                    if let Some(span) = hold {
+                                                        let start = at(span.start);
+                                                        let end = at(span.end);
+                                                        w.paint_quad(gpui::fill(
+                                                            gpui::Bounds::new(
+                                                                gpui::point(start, y),
+                                                                gpui::size(end - start, px(1.)),
+                                                            ),
+                                                            green,
+                                                        ));
+                                                        for x in [start, end] {
+                                                            w.paint_quad(gpui::fill(
+                                                                gpui::Bounds::new(
+                                                                    gpui::point(
+                                                                        x,
+                                                                        y - size.scaled_px(2.),
+                                                                    ),
+                                                                    gpui::size(
+                                                                        px(1.),
+                                                                        size.scaled_px(4.),
+                                                                    ),
+                                                                ),
+                                                                green,
+                                                            ));
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                            .absolute()
+                                            .top_0()
+                                            .left_0()
+                                            .size_full(),
+                                        )
                                     }),
                             );
                         #[cfg(feature = "fixtures")]

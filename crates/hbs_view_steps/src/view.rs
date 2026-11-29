@@ -1408,7 +1408,7 @@ impl Render for StepsView {
                             .min_w_0()
                             .overflow_hidden()
                             .font_weight(gpui::FontWeight::SEMIBOLD).child(hbs_ui::painted_text(words))
-                    })).when_some(self.slot(), |d,s| d.children(s.counters.iter().map(|(icon, count)| {
+                    })).when_some(self.slot(), |d,s| d.children(s.kind_counts.iter().map(|(icon, count)| {
                         div().flex().items_center().gap(style.metrics.scaled_px(3.)).text_size(px(style.metrics.secondary_size()))
                             .child(icon.draw(style.theme, hbs_ui::theme::Token::TextMuted, style.metrics)).child(count.clone())
                     }))).child(div().flex_1())
@@ -1418,7 +1418,10 @@ impl Render for StepsView {
             )
                             .child(
                                 style
-                                    .section(lang.label("Timeline", "타임라인")).relative()
+                                    .section_with_hint(lang.label("Timeline", "타임라인"), self.frame.lanes.as_ref().filter(|l| l.axis.span() > 0).map(|l| {
+                                        let end = hbs_workspace::plan_length_text_in(hbs_plan::Length::Known(hbs_schema::Nanos(l.axis.span())),crate::model_language(lang));
+                                        hbs_ui::ui_format!(lang, "relative · {end}", "상대 · {end}").into()
+                                    }))
                                     .debug_selector(|| "slots-region-timeline".into())
                                     .min_w_0()
                                     .when(self.slot().is_none(), |d| {
@@ -1438,11 +1441,15 @@ impl Render for StepsView {
                                                     .flex()
                                                     .gap(px(style.metrics.space()))
                                                      .child(div().w(relative(0.26)))
-                                                     .child(div().absolute().top(style.metrics.scaled_px(3.)).right(style.metrics.scaled_px(10.)).child(
-                                                        hbs_ui::TruncatedLabel::new("slot-axis-hint",hbs_ui::ui_format!(lang,"relative · {end}","상대 · {end}"),self.appearance.clone())
-                                                        .secondary().color(hbs_ui::theme::Token::TextMuted).with_tooltip(lanes.caption.clone())))
                                                     .child(
                                                         div().flex_1().relative().flex().justify_end()
+                                                        .child({
+                                                            let origin = lanes.axis.origin();
+                                                            gpui::canvas(|_, _, _| {}, move |bounds, _, window, _| {
+                                                                let width = bounds.size.width * (f32::from(origin) / f32::from(hbs_ui::lane::TRACK));
+                                                                hbs_ui::lane::LeadHatch::Axis.paint(gpui::Bounds::new(bounds.origin, gpui::size(width, bounds.size.height)), style, window);
+                                                            }).absolute().top_0().left_0().size_full()
+                                                        })
                                                             .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
                                                             .text_size(px(style.metrics.secondary_size()))
                                                             .children({
@@ -1553,7 +1560,11 @@ impl Render for StepsView {
                                     if let Some(timing) = row.detail.clone() {
                                         detail = detail.child(style.section_row_with_label_width(
                                             lang.label("Plan", "계획"),
-                                            hbs_ui::painted_text(timing), gpui::px(64.)));
+                                            if lang == hbs_ui::UiLanguage::Korean {
+                                                        div().debug_selector({ let timing = timing.clone(); move || hbs_ui::text_selector(&timing) })
+                                                        .flex().flex_wrap().gap_x(px(style.metrics.space())).children(
+                                                            timing.split_whitespace().map(|word| hbs_ui::painted_text(word.to_owned()).whitespace_nowrap()))
+                                                    } else { hbs_ui::painted_text(timing) }, gpui::px(64.)));
                                     }
                                     if let Some(reading) =
                                         row.line.and_then(|line| self.slot()?.readings.get(&line))
@@ -1787,17 +1798,45 @@ fn lane_row(
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(hbs_ui::lane::lane_track(
-                        format!("steps-{index}").into(),
-                        *shape,
-                        style,
-                    )),
+                    .child(
+                        hbs_ui::lane::lane_track(format!("steps-{index}").into(), *shape, style)
+                            .absolute()
+                            .top(px(metrics.row_height() * 0.21)),
+                    )
+                    .relative()
+                    .child({
+                        let from = f32::from(if shape.lead {
+                            shape.origin
+                        } else {
+                            shape.start
+                        }) / f32::from(hbs_ui::lane::TRACK);
+                        let end = f32::from(shape.end) / f32::from(hbs_ui::lane::TRACK);
+                        div()
+                            .absolute()
+                            .left(relative(from))
+                            .top(px(metrics.row_height() * 0.71) - metrics.scaled_px(2.5))
+                            .w(relative((end - from).max(0.)))
+                            .h(metrics.scaled_px(5.))
+                            .bg(theme.color(hbs_ui::theme::Token::TextAccent))
+                    })
+                    .child(
+                        div()
+                            .absolute()
+                            .right(relative(
+                                1. - f32::from(shape.end) / f32::from(hbs_ui::lane::TRACK),
+                            ))
+                            .top_0()
+                            .h_full()
+                            .border_l_1()
+                            .border_dashed()
+                            .border_color(theme.color(hbs_ui::theme::Token::TextMuted)),
+                    ),
             )
-            // The chip's column has one width in every row, so the tracks of the card's lanes
-            // are one track: the same left end and width.
+            // The value stays above the measured band on the shared axis.
             .child(
                 div()
                     .absolute()
+                    .top_0()
                     .right_0()
                     .max_w(px(metrics.rem_pixels(CHIP_REM)))
                     .flex_shrink_0()

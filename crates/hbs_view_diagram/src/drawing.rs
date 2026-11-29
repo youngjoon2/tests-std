@@ -20,7 +20,10 @@ pub(crate) fn mark_label(
     stop_line: Option<u32>,
 ) -> String {
     let kind = mark.kind;
-    // Every kind has its row: the table holds all eight.
+    if kind == MarkKind::InsideWindow {
+        return lang.label("Inside window", "창 안").to_owned();
+    }
+    // The legend names every kind, including observations inside a known window.
     let word = TIMELINE
         .iter()
         .find_map(|&(k, english, korean)| (k == kind).then(|| lang.label(english, korean)))
@@ -183,22 +186,6 @@ pub(crate) fn axis_ruler(axis: &hbs_ui::lane::Axis, style: UiStyle) -> AnyElemen
                     color,
                 ));
             }
-            let mut left = bounds.left();
-            while left + style.metrics.scaled_px(4.) <= end {
-                for offset in 0..4 {
-                    window.paint_quad(fill(
-                        Bounds::new(
-                            point(
-                                left + style.metrics.scaled_px(offset as f32),
-                                bounds.bottom() - style.metrics.scaled_px((offset + 1) as f32),
-                            ),
-                            size(px(1.), px(1.)),
-                        ),
-                        color,
-                    ));
-                }
-                left += style.metrics.scaled_px(6.);
-            }
             window.paint_quad(fill(
                 Bounds::new(
                     point(end, bounds.bottom() - px(1.)),
@@ -213,6 +200,23 @@ pub(crate) fn axis_ruler(axis: &hbs_ui::lane::Axis, style: UiStyle) -> AnyElemen
     div()
         .flex()
         .flex_col()
+        .relative()
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    let width = bounds.size.width * (f32::from(origin) / f32::from(TRACK));
+                    hbs_ui::lane::LeadHatch::Axis.paint(
+                        Bounds::new(bounds.origin, size(width, bounds.size.height)),
+                        style,
+                        window,
+                    );
+                },
+            )
+            .absolute()
+            .inset_0()
+            .size_full(),
+        )
         .child(ruler)
         .child(
             labels
@@ -327,7 +331,7 @@ pub(crate) fn legend(style: UiStyle) -> impl IntoElement {
                     lang.label("Command to reply (unknown)", "지령부터 응답까지(모름)"),
                 ),
                 (
-                    mark(MarkKind::AlwaysBand),
+                    mark(MarkKind::InsideWindow),
                     lang.label("Inside window", "창 안"),
                 ),
                 (
@@ -381,8 +385,24 @@ fn glyph(
                 MarkKind::HoldMark => Token::SyntaxString,
                 MarkKind::WindowBar => Token::TextAccent,
                 MarkKind::Delay => Token::SyntaxKeyword,
-                MarkKind::AlwaysBand | MarkKind::NeverHatch => Token::SyntaxString,
+                MarkKind::InsideWindow | MarkKind::AlwaysBand | MarkKind::NeverHatch => {
+                    Token::SyntaxString
+                }
             });
+            if let (MarkKind::WindowBar, Some(s)) = (kind, shape)
+                && s.lead
+            {
+                let place = |n| bounds.size.width * (f32::from(n) / f32::from(TRACK));
+                let h = style.metrics.scaled_px(11.);
+                hbs_ui::lane::LeadHatch::Window.paint(
+                    Bounds::new(
+                        point(x + place(s.start), bounds.center().y - h * 0.5),
+                        size(place(s.origin) - place(s.start), h),
+                    ),
+                    style,
+                    window,
+                );
+            }
             let mut rect = |left: f32, top: f32, w: f32, h: f32| {
                 if w > 0. && h > 0. {
                     window.paint_quad(fill(
@@ -415,11 +435,7 @@ fn glyph(
                     rect(at(s.end), middle - unit / 2., 1., unit);
                 }
                 (MarkKind::WindowBar, Some(s)) => {
-                    if s.lead {
-                        // The sending to the reply: a length nobody knows, hatched.
-                        dashes(at(s.start), at(s.origin), middle - unit / 2.);
-                        dashes(at(s.start), at(s.origin), middle + unit / 2.);
-                    } else {
+                    if !s.lead {
                         dashes(at(s.origin), at(s.start), middle);
                     }
                     let from = at(if s.lead { s.origin } else { s.start });
@@ -436,7 +452,7 @@ fn glyph(
                     dots(at(s.origin), at(s.start), middle);
                     rect(at(s.start), middle - unit, 1., 2. * unit);
                 }
-                (MarkKind::AlwaysBand, Some(s)) => {
+                (MarkKind::InsideWindow | MarkKind::AlwaysBand, Some(s)) => {
                     let from = at(if s.lead { s.origin } else { s.start });
                     rect(from, middle - unit, (at(s.end) - from).max(1.), 2. * unit);
                 }
@@ -473,7 +489,7 @@ fn glyph(
                 }
                 // A length the plan does not know: no length is drawn; the label says `모름`.
                 (MarkKind::WaitGap | MarkKind::WindowBar | MarkKind::Delay, None)
-                | (MarkKind::HoldMark, None) => {}
+                | (MarkKind::InsideWindow | MarkKind::HoldMark, None) => {}
             }
         },
     )

@@ -199,6 +199,22 @@ impl TreeSource for SlotRows {
         }
         Some(row)
     }
+    fn row_style(&self, i: usize) -> hbs_ui::tree::TreeRowStyle {
+        if self.scoped
+            && self
+                .source
+                .summaries
+                .get(self.start + i)
+                .is_some_and(Option::is_some)
+        {
+            hbs_ui::tree::TreeRowStyle {
+                detail: hbs_ui::tree::TreeDetailStyle::Count,
+                ..Default::default()
+            }
+        } else {
+            self.source.row_style(self.start + i)
+        }
+    }
     fn parent(&self, i: usize) -> Option<usize> {
         if self.scoped {
             return None;
