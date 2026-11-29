@@ -151,6 +151,13 @@ fn the_list_shows_every_open_documents_breakpoints_with_place_text_and_state(
     cx: &mut TestAppContext,
 ) {
     let mut b = bench(cx);
+    b.v.update(|_, cx| {
+        b.look.update(cx, |a, cx| {
+            let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+            a.set_fonts(font, font, cx);
+        })
+    });
+    draw(&mut b.v);
     let [selected, other, group] = b.docs;
     assert!(b.rows().is_empty());
     assert!(b.v.debug_bounds("text:중단점 · 0").is_some());

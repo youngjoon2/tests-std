@@ -784,8 +784,4 @@ ux 5.1의 "원문의 줄 메뉴"는 문맥 메뉴다. 위젯이 오른쪽 단추
 
 ## 변환한 CSV 표 (UIX-B)
 
-.hbt의 CSV 보기는 기존 변환이 성공한 행을 여섯 원래 열과 .hbt 줄 번호로 표시한다. 인접한 TC#와 Sequence 쌍이 바뀔 때 띠가 바뀐다. 선택한 행의 정확한 CSV와 원본 줄은 Details에 있다. 거부 결과는 줄, 이유, 세부, 원문을 담고 활성화하면 원본 줄로 이동한다.
-
-## 내용 화면 배치 (UIX-B)
-
 변환된 CSV의 고정 머리와 가상 행은 TC#, Sequence, Command, Params, WindowTime, Description 및 근거가 있는 .hbt 줄 번호를 보여 준다. TC#/Sequence가 바뀔 때 배경 띠가 바뀐다. 선택한 행의 Details는 원래 CSV 레코드와 해당 소스 줄을 보인다. 거부 표에서는 줄·사유·설명·원문을 보이며 Enter나 두 번 누르기로 원본 줄을 요청한다. 창 없는 조립 시험은 TestFormatView::csv_frame에서 그린 행과 셀을 읽는다.

@@ -9,12 +9,7 @@ use gpui::{
 };
 use hbs_runs::{RunImage, RunScope};
 use hbs_schema::Name;
-use hbs_ui::{
-    Button, FocusRegion, UiAppearance, focus_handle,
-    icons::Icon,
-    list::VirtualList,
-    tree::{TreeRow, TreeSource},
-};
+use hbs_ui::{Button, FocusRegion, UiAppearance, focus_handle, icons::Icon, list::VirtualList};
 use hbs_workspace::{
     AnalysisEvent, ContextEvent, DocumentAnalysis, DocumentEvent, DocumentId, DocumentSnapshot,
     FileIndex, FileKind, NavigatorEvent, ProjectEvent, ProjectState, SelectionSnapshot, Tags,
@@ -138,14 +133,14 @@ fn switch(lang: hbs_ui::UiLanguage, on: bool) -> Option<gpui::SharedString> {
         lang.label("Not selected", "선택 안 됨").into()
     })
 }
-impl TreeSource for Choices {
+impl Choices {
     fn len(&self) -> usize {
         self.scopes.len() + self.files.len() + self.image_rows() + 4 + self.profiles.len() + 4
     }
-    fn row(&self, i: usize) -> Option<TreeRow> {
+    fn labels(&self, row: Row<'_>) -> (String, Option<gpui::SharedString>) {
         let lang = self.lang;
-        let (label, detail, icon) = match self.row_of(i)? {
-            Row::Section(name) => (name.to_owned(), None, Icon::Info),
+        match row {
+            Row::Section(name) => (name.to_owned(), None),
             Row::Scope(c) => {
                 let detail = match &c.availability {
                     ActionState::Unavailable(reason) => Some(
@@ -157,7 +152,7 @@ impl TreeSource for Choices {
                     }
                     _ => None,
                 };
-                (c.title.to_string(), detail, Icon::File)
+                (c.title.to_string(), detail)
             }
             Row::File(path) => (
                 hbs_ui::ui_format!(
@@ -167,7 +162,6 @@ impl TreeSource for Choices {
                     self.file_name(path)
                 ),
                 switch(lang, self.chosen_files.contains(path)),
-                Icon::File,
             ),
             Row::Image(Some(name)) => {
                 let chosen = self.overrides.iter().find(|o| o.name == *name);
@@ -179,7 +173,6 @@ impl TreeSource for Choices {
                             .label("The DUT profile's file", "DUT 프로필의 파일")
                             .into(),
                     }),
-                    Icon::File,
                 )
             }
             Row::Image(None) => (
@@ -197,7 +190,6 @@ impl TreeSource for Choices {
                         )
                         .into(),
                 }),
-                Icon::Info,
             ),
             Row::RealTime => (
                 lang.label("Real speed", "실제 속도").to_owned(),
@@ -212,19 +204,16 @@ impl TreeSource for Choices {
                 } else {
                     switch(lang, self.real_time)
                 },
-                Icon::Info,
             ),
             Row::Profile(p) => (
                 hbs_ui::ui_format!(lang, "DUT profile · {}", "DUT 프로필 · {}", p.display()),
                 self.chosen_profiles
                     .contains(p)
                     .then(|| lang.label("Selected", "선택됨").into()),
-                Icon::File,
             ),
             Row::Debug => (
                 lang.label("Debug run", "디버그 실행").to_owned(),
                 switch(lang, self.debug),
-                Icon::Info,
             ),
             Row::PauseOnFailure => (
                 lang.label(
@@ -233,7 +222,6 @@ impl TreeSource for Choices {
                 )
                 .to_owned(),
                 switch(lang, self.pause_on_failure),
-                Icon::Info,
             ),
             Row::Target(target) => {
                 let label = if target == Target::Bench {
@@ -251,27 +239,9 @@ impl TreeSource for Choices {
                 } else {
                     None
                 };
-                (label.to_owned(), detail, Icon::Info)
+                (label.to_owned(), detail)
             }
-        };
-        Some(TreeRow {
-            id: format!("{}:{i}", self.generation).into(),
-            label: label.into(),
-            icon: Some(icon),
-            detail,
-            depth: 0,
-            expanded: None,
-        })
-    }
-    fn parent(&self, _: usize) -> Option<usize> {
-        None
-    }
-    fn position(&self, id: &str) -> Option<usize> {
-        let (g, i) = id.split_once(':')?;
-        if g.parse().ok() != Some(self.generation) {
-            return None;
         }
-        i.parse::<usize>().ok().filter(|n| *n < self.len())
     }
 }
 fn option(title: impl Into<Arc<str>>, scope: RunScope) -> ScopeChoice {
@@ -1622,9 +1592,6 @@ impl RunSettingsView {
                 )
                 .into_any_element();
         }
-        let Some(display) = self.choices.row(i) else {
-            return div().into_any_element();
-        };
         let chosen = match row {
             Row::File(path) => Some(self.choices.chosen_files.contains(path)),
             Row::Profile(path) => Some(self.choices.chosen_profiles.contains(path)),
@@ -1634,6 +1601,7 @@ impl RunSettingsView {
             Row::PauseOnFailure => Some(self.choices.pause_on_failure),
             _ => None,
         };
+        let (label, detail) = self.choices.labels(row);
         let generation = self.choices.generation;
         div()
             .id(("run-setting", i))
@@ -1658,10 +1626,10 @@ impl RunSettingsView {
             .children(chosen.map(|on| div().flex_shrink_0().child(if on { "☑" } else { "☐" })))
             .child(div().min_w_0().flex_1().child(hbs_ui::TruncatedLabel::new(
                 ("run-choice-title", i),
-                display.label,
+                label,
                 self.appearance.clone(),
             )))
-            .children(display.detail.map(|reason| {
+            .children(detail.map(|reason| {
                 div()
                     .min_w_0()
                     .max_w(gpui::relative(0.55))
