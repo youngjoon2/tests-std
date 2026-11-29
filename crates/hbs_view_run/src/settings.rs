@@ -41,6 +41,7 @@ struct Choices {
     scopes: Arc<[ScopeChoice]>,
     /// The project's test files and its folder, for the rows' names.
     files: Arc<[Arc<Path>]>,
+    titles: Arc<std::collections::HashMap<Arc<Path>, gpui::SharedString>>,
     root: Option<Arc<Path>>,
     chosen_files: Arc<[Arc<Path>]>,
     /// `None` before the answer.
@@ -63,49 +64,32 @@ impl Choices {
             _ => 1,
         }
     }
-    fn row_of(&self, i: usize) -> Option<Row<'_>> {
-        let mut i = i;
-        let tests = self.scopes.len() + self.files.len();
-        if i == 0 {
-            return Some(Row::Section(self.lang.label("Tests", "테스트")));
-        }
-        i -= 1;
-        if i < tests {
-            return if i < self.scopes.len() {
-                self.scopes.get(i).map(Row::Scope)
-            } else {
-                self.files.get(i - self.scopes.len()).map(Row::File)
-            };
-        }
-        i -= tests;
-        if i == 0 {
-            return Some(Row::Section(
-                self.lang.label("Target and profiles", "실행 대상과 프로필"),
-            ));
-        }
-        i -= 1;
-        if i < self.image_rows() {
-            return Some(Row::Image(
+    fn row_of(&self, index: usize) -> Option<Row<'_>> {
+        let lang = self.lang;
+        let file_start = 3;
+        let scope_start = file_start + self.files.len();
+        let options = scope_start + self.scopes.len();
+        let profiles = options + 4;
+        let image = profiles + 1 + self.profiles.len();
+        match index {
+            0 => Some(Row::Section(lang.label("Target", "대상"))),
+            1 => Some(Row::Target),
+            2 => Some(Row::Section(lang.label("Tests", "테스트"))),
+            i if i < scope_start => self.files.get(i - file_start).map(Row::File),
+            i if i < options => self.scopes.get(i - scope_start).map(Row::Scope),
+            i if i == options => Some(Row::Section(lang.label("Options", "옵션"))),
+            i if i == options + 1 => Some(Row::RealTime),
+            i if i == options + 2 => Some(Row::Debug),
+            i if i == options + 3 => Some(Row::PauseOnFailure),
+            i if i == profiles => Some(Row::Section(lang.label("DUT profiles", "DUT 프로필"))),
+            i if i < image => self.profiles.get(i - profiles - 1).map(Row::Profile),
+            i if i == image => Some(Row::Section(lang.label("Image", "이미지"))),
+            i if i < image + 1 + self.image_rows() => Some(Row::Image(
                 self.images
                     .as_ref()
                     .and_then(|r| r.as_ref().ok())
-                    .and_then(|names| names.get(i)),
-            ));
-        }
-        i -= self.image_rows();
-        if i == 0 {
-            return Some(Row::Target);
-        }
-        i -= 1;
-        if let Some(profile) = self.profiles.get(i) {
-            return Some(Row::Profile(profile));
-        }
-        i -= self.profiles.len();
-        match i {
-            0 => Some(Row::Section(self.lang.label("Options", "옵션"))),
-            1 => Some(Row::RealTime),
-            2 => Some(Row::Debug),
-            3 => Some(Row::PauseOnFailure),
+                    .and_then(|names| names.get(i - image - 1)),
+            )),
             _ => None,
         }
     }
@@ -121,18 +105,17 @@ impl Choices {
     }
     /// A project file's name in its row: its path from the project folder with `/`.
     fn file_name(&self, path: &Path) -> String {
-        match self
-            .root
-            .as_deref()
-            .and_then(|root| path.strip_prefix(root).ok())
-        {
-            Some(rest) => rest
-                .components()
-                .map(|c| c.as_os_str().to_string_lossy())
-                .collect::<Vec<_>>()
-                .join("/"),
-            None => path.display().to_string(),
-        }
+        display_path(self.root.as_deref(), path)
+    }
+}
+fn display_path(root: Option<&Path>, path: &Path) -> String {
+    match root.and_then(|root| path.strip_prefix(root).ok()) {
+        Some(rest) => rest
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/"),
+        None => path.display().to_string(),
     }
 }
 fn switch(lang: hbs_ui::UiLanguage, on: bool) -> Option<gpui::SharedString> {
@@ -144,7 +127,7 @@ fn switch(lang: hbs_ui::UiLanguage, on: bool) -> Option<gpui::SharedString> {
 }
 impl Choices {
     fn len(&self) -> usize {
-        self.scopes.len() + self.files.len() + self.image_rows() + 3 + self.profiles.len() + 4
+        self.scopes.len() + self.files.len() + self.image_rows() + self.profiles.len() + 9
     }
     fn labels(&self, row: Row<'_>) -> (String, Option<gpui::SharedString>) {
         let lang = self.lang;
@@ -163,15 +146,7 @@ impl Choices {
                 };
                 (c.title.to_string(), detail)
             }
-            Row::File(path) => (
-                hbs_ui::ui_format!(
-                    lang,
-                    "Test file · {}",
-                    "테스트 파일 · {}",
-                    self.file_name(path)
-                ),
-                None,
-            ),
+            Row::File(path) => (self.file_name(path), self.titles.get(path).cloned()),
             Row::Image(Some(name)) => {
                 let chosen = self.overrides.iter().find(|o| o.name == *name);
                 (
@@ -215,7 +190,7 @@ impl Choices {
                 },
             ),
             Row::Profile(p) => (
-                hbs_ui::ui_format!(lang, "DUT profile · {}", "DUT 프로필 · {}", p.display()),
+                self.file_name(p),
                 self.chosen_profiles
                     .contains(p)
                     .then(|| lang.label("Selected", "선택됨").into()),
@@ -281,6 +256,7 @@ fn one_test(
 struct Computed {
     scopes: Arc<[ScopeChoice]>,
     files: Arc<[Arc<Path>]>,
+    titles: Arc<std::collections::HashMap<Arc<Path>, gpui::SharedString>>,
     root: Option<Arc<Path>>,
     profiles: Arc<[Arc<Path>]>,
     images: ImageNames,
@@ -372,6 +348,7 @@ fn choices(
 ) -> Computed {
     let mut profiles = Vec::new();
     let mut files: Vec<Arc<Path>> = Vec::new();
+    let mut titles = std::collections::HashMap::new();
     let mut root = None;
     if let ProjectState::Ready(p) = project {
         root = Some(p.root().clone());
@@ -382,7 +359,23 @@ fn choices(
             let path = p.root().join(&entry.path);
             match p.kind(f.entry) {
                 Some(FileKind::DutProfile) => profiles.push(Arc::from(path.as_path())),
-                Some(FileKind::Test) => files.push(Arc::from(path.as_path())),
+                Some(FileKind::Test) => {
+                    let path: Arc<Path> = path.into();
+                    if let Some(FileIndex::Tests(tests)) = p.index(f.entry) {
+                        if tests.is_empty() && !chosen.contains(&path) {
+                            continue;
+                        }
+                        let summary = tests
+                            .iter()
+                            .map(|t| t.title.as_ref())
+                            .collect::<Vec<_>>()
+                            .join(" · ");
+                        if !summary.is_empty() {
+                            titles.insert(path.clone(), summary.into());
+                        }
+                    }
+                    files.push(path);
+                }
                 _ => {}
             }
         }
@@ -397,6 +390,7 @@ fn choices(
     Computed {
         scopes: scopes(lang, project, doc, analysis, others, selection, chosen),
         files: files.into(),
+        titles: Arc::new(titles),
         root,
         profiles: profiles.into(),
         images: images.unwrap_or_else(|| image_names(lang, profile)),
@@ -559,7 +553,14 @@ fn scopes(
             .collect::<Vec<_>>()
             .join(", ")
     } else {
-        chosen[0].display().to_string()
+        let root = match project {
+            ProjectState::Ready(project) => Some(project.root().as_ref()),
+            ProjectState::Scanning { root, .. } | ProjectState::Failed { root, .. } => {
+                Some(root.as_ref())
+            }
+            _ => None,
+        };
+        display_path(root, &chosen[0])
     };
     let mut items = vec![option(
         hbs_ui::ui_format!(lang, "File · {}", "파일 · {}", file_label),
@@ -671,6 +672,8 @@ pub struct RunSettingsView {
     appearance: Entity<UiAppearance>,
     list: Entity<VirtualList>,
     target_focus: [FocusHandle; 2],
+    option_focus: [FocusHandle; 3],
+    image_focus: Vec<FocusHandle>,
     focus: [FocusHandle; 2],
     region: FocusRegion,
     launch: Entity<Launch>,
@@ -696,7 +699,7 @@ pub fn create_run_settings(
     cx.new(|cx| {
         let weak = cx.weak_entity();
         let list = cx.new(|cx| {
-            VirtualList::new(
+            let mut list = VirtualList::new(
                 0,
                 lang.label("Searching", "찾는 중"),
                 a.clone(),
@@ -709,7 +712,9 @@ pub fn create_run_settings(
                     panel.choice_element(i, style, view.downgrade())
                 },
                 cx,
-            )
+            );
+            list.set_scrollbar(true, cx);
+            list
         });
         let subs = vec![
             cx.observe(&a, |v: &mut RunSettingsView, look, cx| {
@@ -801,6 +806,8 @@ pub fn create_run_settings(
             document,
             services: s,
             list,
+            image_focus: Vec::new(),
+            option_focus: std::array::from_fn(|i| focus_handle(tab_index + 5 + i as isize, cx)),
             target_focus: std::array::from_fn(|i| focus_handle(tab_index + 3 + i as isize, cx)),
             appearance: a,
             launch,
@@ -942,6 +949,7 @@ impl RunSettingsView {
                 let Computed {
                     scopes,
                     files,
+                    titles,
                     root,
                     profiles,
                     images,
@@ -974,6 +982,7 @@ impl RunSettingsView {
                         lang,
                         scopes,
                         files,
+                        titles,
                         root,
                         chosen_files: this.frame.chosen_files.clone(),
                         images: Some(images),
@@ -1021,6 +1030,8 @@ impl RunSettingsView {
             .collect()
     }
     fn publish(&mut self, choices: Choices, cx: &mut Context<Self>) {
+        self.image_focus
+            .resize_with(choices.image_rows(), || cx.focus_handle());
         self.choices = Rc::new(choices);
         self.list
             .update(cx, |list, cx| list.set_count(self.choices.len(), cx));
@@ -1544,7 +1555,29 @@ impl RunSettingsView {
         };
         let lang = style.language;
         if let Row::Section(name) = row {
-            return style.section(name).size_full().into_any_element();
+            let mut heading = style
+                .section(name)
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between();
+            if i == 2 {
+                let n = self.choices.chosen_files.len();
+                let total = self.choices.files.len();
+                heading = heading.child(
+                    hbs_ui::TruncatedLabel::new(
+                        "run-file-count",
+                        hbs_ui::ui_format!(
+                            lang,
+                            "{n} of {total} files chosen",
+                            "{total}개 파일 중 {n}개 선택"
+                        ),
+                        self.appearance.clone(),
+                    )
+                    .secondary(),
+                );
+            }
+            return heading.into_any_element();
         }
         if matches!(row, Row::Target) {
             return div()
@@ -1592,25 +1625,135 @@ impl RunSettingsView {
                             }),
                     ),
                 )
+                .when(!self.choices.connected, |d| {
+                    d.child(crate::label(
+                        lang,
+                        self.frame.bench,
+                        Icon::Warning,
+                        &self.appearance,
+                    ))
+                })
                 .into_any_element();
+        }
+        let option = match row {
+            Row::RealTime => Some((
+                0,
+                self.choices.real_time,
+                lang.label(
+                    "Use real elapsed time in simulation",
+                    "시뮬레이션에서 실제 경과 시간을 사용합니다",
+                ),
+            )),
+            Row::Debug => Some((
+                1,
+                self.choices.debug,
+                lang.label(
+                    "Inspect a single test file and DUT profile",
+                    "테스트 파일 하나와 DUT 프로필 하나를 디버깅합니다",
+                ),
+            )),
+            Row::PauseOnFailure => Some((
+                2,
+                self.choices.pause_on_failure,
+                lang.label(
+                    "Inspect the failure before cleanup runs",
+                    "정리를 실행하기 전에 실패 상태를 확인합니다",
+                ),
+            )),
+            _ => None,
+        };
+        if let Some((slot, on, help)) = option {
+            let (label, detail) = self.choices.labels(row);
+            let disabled = (slot == 0 && self.choices.selected_target == Some(Target::Bench))
+                || matches!(self.frame.confirm, Some(ConfirmState::Working(_)));
+            let generation = self.choices.generation;
+            return div()
+                .size_full()
+                .flex()
+                .items_center()
+                .gap(gpui::px(style.metrics.space()))
+                .when(slot == 1, |d| {
+                    d.debug_selector(|| "run-debug-option".into())
+                })
+                .child(
+                    hbs_ui::Toggle::new(
+                        ("run-option", slot),
+                        label,
+                        on,
+                        &self.option_focus[slot],
+                        self.appearance.clone(),
+                    )
+                    .disabled(disabled)
+                    .on_toggle(move |_, _, cx| {
+                        let _ = view.update(cx, |v, cx| {
+                            if v.choices.generation == generation {
+                                v.activate_choice(i, cx);
+                            }
+                        });
+                    }),
+                )
+                .child(
+                    hbs_ui::TruncatedLabel::new(
+                        ("run-option-help", slot),
+                        if disabled {
+                            detail.unwrap_or_else(|| help.into())
+                        } else {
+                            help.into()
+                        },
+                        self.appearance.clone(),
+                    )
+                    .secondary(),
+                )
+                .into_any_element();
+        }
+        if let Row::Image(image) = row {
+            let (label, value) = self.choices.labels(Row::Image(image));
+            let index = i - (self.choices.len() - self.choices.image_rows());
+            let generation = self.choices.generation;
+            let mut element = div()
+                .size_full()
+                .flex()
+                .items_center()
+                .gap(gpui::px(style.metrics.space()))
+                .child(hbs_ui::TruncatedLabel::new(
+                    ("image-name", index),
+                    label,
+                    self.appearance.clone(),
+                ))
+                .child(div().flex_1().min_w_0().children(value.clone().map(|v| {
+                    hbs_ui::TruncatedLabel::new(("image-choice", index), v, self.appearance.clone())
+                        .secondary()
+                })));
+            if let Some(focus) = self.image_focus.get(index) {
+                element = element.child(
+                    Button::new(
+                        ("image-browse", index),
+                        lang.label("Browse…", "찾아보기…"),
+                        focus,
+                        self.appearance.clone(),
+                    )
+                    .disabled_reason(if image.is_none() { value } else { None })
+                    .on_activate(move |_, cx| {
+                        let _ = view.update(cx, |v, cx| {
+                            if v.choices.generation == generation {
+                                v.activate_choice(i, cx);
+                            }
+                        });
+                    }),
+                );
+            }
+            return element.into_any_element();
         }
         let chosen = match row {
             Row::File(path) => Some(self.choices.chosen_files.contains(path)),
             Row::Profile(path) => Some(self.choices.chosen_profiles.contains(path)),
             Row::Scope(c) if c.scope.is_some() => Some(c.scope == self.choices.selected),
-            Row::RealTime => Some(self.choices.real_time),
-            Row::Debug => Some(self.choices.debug),
-            Row::PauseOnFailure => Some(self.choices.pause_on_failure),
             _ => None,
         };
-        let debug = matches!(row, Row::Debug);
         let (label, detail) = self.choices.labels(row);
         let generation = self.choices.generation;
         div()
             .id(("run-setting", i))
-            .when(debug, |row| {
-                row.debug_selector(|| "run-debug-option".into())
-            })
             .size_full()
             .flex()
             .items_center()
@@ -1625,14 +1768,14 @@ impl RunSettingsView {
                             let _ = list.select(i, cx);
                             list.focus_handle(cx).focus(window, cx);
                         });
-                        if event.click_count() == 2 {
+                        if event.click_count() == 1 {
                             v.activate_choice(i, cx);
                         }
                     }
                 });
             })
             .children(chosen.map(|on| {
-                let icon = if on { Icon::Success } else { Icon::Square };
+                let icon = if on { Icon::Checked } else { Icon::Square };
                 icon.draw(style.theme, hbs_ui::theme::Token::Icon, style.metrics)
             }))
             .child(div().min_w_0().flex_1().child(hbs_ui::TruncatedLabel::new(
@@ -1844,6 +1987,12 @@ impl Render for RunSettingsView {
             self.appearance.clone(),
         )
         .kind(hbs_ui::ButtonKind::Primary)
+        .disabled_reason(match self.frame.confirm.as_ref() {
+            Some(ConfirmState::Unavailable(r)) => {
+                Some(hbs_ui::ui_format!(lang, "Unavailable ({r})", "쓸 수 없음({r})").into())
+            }
+            _ => None,
+        })
         .disabled(!matches!(
             self.frame.confirm,
             Some(ConfirmState::Run | ConfirmState::SaveAndRun)
@@ -1869,46 +2018,17 @@ impl Render for RunSettingsView {
         });
         let body = div()
             .on_key_down(cx.listener(Self::traverse_controls))
-            .size_full()
+            .w_full()
+            .h((window
+                .viewport_size()
+                .height
+                .min(gpui::px(style.metrics.rem_pixels(44.)))
+                * 0.85
+                - gpui::px(style.metrics.rem_pixels(8.)))
+            .max(gpui::px(style.metrics.row_height())))
             .min_h_0()
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_size(gpui::px(style.metrics.title_size()))
-                    .child(lang.label("Run setup", "실행 설정")),
-            )
-            .child(crate::label(
-                lang,
-                self.frame.target,
-                Icon::Info,
-                &self.appearance,
-            ))
-            .child(crate::label(
-                lang,
-                self.frame.bench,
-                Icon::Warning,
-                &self.appearance,
-            ))
-            .child(
-                style.section_row(
-                    lang.label("DUT profile", "DUT 프로필"),
-                    hbs_ui::TruncatedLabel::new(
-                        "run-profile",
-                        self.frame
-                            .dut
-                            .as_ref()
-                            .map(|p| p.display().to_string())
-                            .unwrap_or_else(|| {
-                                lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
-                                    .into()
-                            }),
-                        self.appearance.clone(),
-                    ),
-                ),
-            )
             .child(
                 div()
                     .debug_selector(|| "run-settings-choices".into())
@@ -1946,25 +2066,42 @@ impl Render for RunSettingsView {
                     .clone()
                     .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(gpui::px(style.metrics.space()))
-                    .justify_end()
-                    .child(close)
-                    .child(confirm)
-                    .children(
-                        self.frame.confirm_status().map(|status| {
-                            crate::label(lang, status, Icon::Refresh, &self.appearance)
-                        }),
-                    )
-                    .children(self.frame.save_list().map(hbs_ui::painted_text)),
-            );
+            .children(self.frame.save_list().map(hbs_ui::painted_text));
+        let view = cx.weak_entity();
+        let dialog = hbs_ui::modal::DialogFrame::new(
+            style,
+            lang.label("Run setup", "실행 설정"),
+            body,
+            move |_, cx| {
+                let _ = view.update(cx, |_, cx| cx.emit(RunSettingsEvent::Close));
+            },
+        )
+        .right(close)
+        .right(confirm);
+        let footer = match &self.frame.confirm {
+            Some(ConfirmState::Unavailable(reason)) => Some(hbs_ui::ui_format!(
+                lang,
+                "Unavailable ({reason})",
+                "쓸 수 없음({reason})"
+            )),
+            Some(ConfirmState::Run) => Some(
+                lang.label("No documents to save", "저장할 문서 없음")
+                    .to_owned(),
+            ),
+            _ => self.frame.confirm_status(),
+        };
+        let dialog = if let Some(status) = footer {
+            dialog.status(status)
+        } else {
+            dialog
+        };
         self.region
-            .element("run-settings", style, body)
-            .w_full()
+            .element("run-settings", style, dialog)
+            .w(window
+                .viewport_size()
+                .width
+                .min(gpui::px(style.metrics.rem_pixels(48.))))
+            .max_w_full()
             .h(window
                 .viewport_size()
                 .height

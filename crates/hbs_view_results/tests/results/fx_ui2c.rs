@@ -10,7 +10,12 @@ fn history_labels(v: &mut VisualTestContext, view: &gpui::Entity<ResultsView>) -
             .frame()
             .history_rows
             .iter()
-            .filter_map(|r| r.label.as_ref().map(|l| l.to_string()))
+            .filter_map(|r| {
+                view.read(cx)
+                    .history_tooltip(r.index)
+                    .or_else(|| r.label.clone())
+                    .map(|s| s.to_string())
+            })
             .collect()
     })
 }

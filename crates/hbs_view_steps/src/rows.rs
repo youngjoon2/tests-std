@@ -38,7 +38,7 @@ impl FoldKey {
 }
 
 pub(crate) struct Built {
-    short: HashMap<LineId, SharedString>,
+    short: HashMap<LineId, crate::slots::SlotRowSummary>,
     pub(crate) originals: HashMap<LineId, (usize, SharedString)>,
     pub(crate) skipped: Vec<usize>,
     pub(crate) slots: Vec<crate::slots::Slot>,
@@ -57,7 +57,7 @@ pub(crate) struct Built {
 #[derive(Clone)]
 pub(crate) struct Source {
     pub(crate) rows: Arc<[TreeRow]>,
-    summaries: Arc<[Option<SharedString>]>,
+    summaries: Arc<[Option<crate::slots::SlotRowSummary>]>,
     pub(crate) lines: Arc<[Option<LineId>]>,
     parents: Arc<[Option<usize>]>,
     ends: Arc<[usize]>,
@@ -183,7 +183,11 @@ impl TreeSource for SlotRows {
         if self.scoped
             && let Some(label) = &self.source.summaries[self.start + i]
         {
-            row.label = label.clone();
+            row.label = label.label.clone();
+            row.detail = Some(label.location.clone());
+            if row.icon != Some(hbs_ui::icons::Icon::Error) {
+                row.icon = Some(label.icon);
+            }
         }
         Some(row)
     }
@@ -884,19 +888,27 @@ fn repeat_words(lang: hbs_ui::UiLanguage, count: Count) -> String {
 }
 fn window_detail(lang: hbs_ui::UiLanguage, window: &ProjectedWindow) -> String {
     let anchor = match window.anchor {
-        WindowAnchor::Action => lang.label(
-            "Action command (command to response)",
-            "동작 지령(지령부터 응답까지)",
-        ),
-        WindowAnchor::Call => PlanAnchor::CallEnd.label_in(crate::model_language(lang)),
-        WindowAnchor::Block => PlanAnchor::WindowStart.label_in(crate::model_language(lang)),
+        WindowAnchor::Action => PlanAnchor::Action,
+        WindowAnchor::Call => PlanAnchor::CallEnd,
+        WindowAnchor::Block => PlanAnchor::WindowStart,
     };
-    hbs_ui::ui_format!(
-        lang,
-        "Plan · Relative · Anchor {anchor} | {}",
-        "계획 · 상대 · 기준 {anchor} | {}",
-        crate::lanes::window_span(lang, window)
-    )
+    let language = crate::model_language(lang);
+    let mut label = hbs_workspace::plan_interval_text_in(anchor, window.length, language);
+    if window.anchor == WindowAnchor::Action {
+        label.push_str(lang.label(" (from command to response)", " (동작 지령부터 응답까지)"));
+    }
+    if let Some(delay) = window.delay {
+        let delay = hbs_workspace::plan_length_text_in(delay, language);
+        label.push_str(&hbs_ui::ui_format!(
+            lang,
+            " · Start {delay}",
+            " · 시작 {delay}"
+        ));
+    }
+    if window.full {
+        label.push_str(" · full");
+    }
+    label
 }
 fn plan_value(lang: hbs_ui::UiLanguage, value: &PlanValue) -> String {
     let literal = |value| hbs_workspace::value_text_in(value, crate::model_language(lang));
@@ -955,7 +967,7 @@ mod tests {
         };
         assert_eq!(
             window_detail(hbs_ui::UiLanguage::Korean, &window),
-            "계획 · 상대 · 기준 동작 지령(지령부터 응답까지) | 200 ms ━ 1 s · full"
+            "계획 · 상대 · 기준 동작 지령 · 길이 1 s (동작 지령부터 응답까지) · 시작 200 ms · full"
         );
         window.anchor = WindowAnchor::Call;
         window.delay = None;
@@ -963,7 +975,7 @@ mod tests {
         window.full = false;
         assert_eq!(
             window_detail(hbs_ui::UiLanguage::Korean, &window),
-            "계획 · 상대 · 기준 call 끝 | 기준 ━ 모름(슬롯 3)"
+            "계획 · 상대 · 기준 call 끝 · 길이 모름(슬롯 3)"
         );
         assert_eq!(
             length(Length::Unknown(LengthUnknown::Action)),
@@ -1008,7 +1020,7 @@ mod tests {
         window.anchor = WindowAnchor::Block;
         assert_eq!(
             window_detail(hbs_ui::UiLanguage::Korean, &window),
-            "계획 · 상대 · 기준 창 시작 | 기준 ━ 모름(슬롯 3)"
+            "계획 · 상대 · 기준 창 시작 · 길이 모름(슬롯 3)"
         );
         assert_eq!(
             plan_value(

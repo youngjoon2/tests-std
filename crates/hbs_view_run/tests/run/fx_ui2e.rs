@@ -69,6 +69,9 @@ fn a_run_ends_with_the_words_of_every_end(cx: &mut TestAppContext) {
             a.update(c, |a, c| a.set_language(lang, c));
             create_run_panel(s, a, 0, w, c)
         });
+        v.update(|_, cx| {
+            panel.update(cx, |p, cx| p.select_tab(hbs_view_run::PanelTab::Output, cx))
+        });
         let snapshot = fixtures::finished(&folder, results.clone());
         v.update(|_, cx| {
             s.runs()
@@ -131,20 +134,23 @@ fn a_lost_port_run_ends_with_its_test_unrun_for_the_lost_port(cx: &mut TestAppCo
             Korean,
             [
                 "status:info.svg:미평가(포트 상실) · Output is off between tests",
-                "status:circle-alert.svg:판정 · 미평가(포트 상실) 1 · 오류 1",
+                "status:circle-x.svg:판정 · 미평가(포트 상실) 1 · 오류 1",
             ],
         ),
         (
             English,
             [
                 "status:info.svg:Not evaluated (Port lost) · Output is off between tests",
-                "status:circle-alert.svg:Verdicts · Not evaluated (Port lost) 1 · Error 1",
+                "status:circle-x.svg:Verdicts · Not evaluated (Port lost) 1 · Error 1",
             ],
         ),
     ] {
-        let (mut v, _, s) = crate::support::open(cx, |_, s, a, w, c| {
+        let (mut v, panel, s) = crate::support::open(cx, |_, s, a, w, c| {
             a.update(c, |a, c| a.set_language(lang, c));
             create_run_panel(s, a, 0, w, c)
+        });
+        v.update(|_, cx| {
+            panel.update(cx, |p, cx| p.select_tab(hbs_view_run::PanelTab::Output, cx))
         });
         let snapshot = fixtures::finished(&folder, results.clone());
         v.update(|_, cx| {

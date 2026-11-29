@@ -268,6 +268,17 @@ pub enum OutlineKind {
     Table,
 }
 
+impl OutlineKind {
+    /// Source keyword of a setup or teardown section.
+    pub fn lifecycle_keyword(&self) -> Option<&'static str> {
+        match self {
+            Self::Script(hbs_script::OutlineKind::Setup) => Some("setup"),
+            Self::Script(hbs_script::OutlineKind::Teardown) => Some("teardown"),
+            _ => None,
+        }
+    }
+}
+
 /// One entry of the outline.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutlineEntry {
@@ -907,6 +918,15 @@ impl Analysis {
     /// The check of every test file of the project over the same services, which runs when it
     /// is asked to (package FX-PRJ; `hbs_workspace.md` 27.32.1). The same entity for as long as
     /// this service lives.
+    pub fn project_root(&self, cx: &gpui::App) -> Option<Arc<std::path::Path>> {
+        match self._project.read(cx).state().as_ref() {
+            ProjectState::NoFolder => None,
+            ProjectState::Ready(snapshot) => Some(snapshot.root().clone()),
+            ProjectState::Scanning { root, .. } | ProjectState::Failed { root, .. } => {
+                Some(root.clone())
+            }
+        }
+    }
     pub fn project_check(&self) -> Entity<ProjectCheck> {
         self.project_check.clone()
     }

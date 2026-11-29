@@ -789,3 +789,13 @@ ux 5.1의 "원문의 줄 메뉴"는 문맥 메뉴다. 위젯이 오른쪽 단추
 변환된 CSV의 고정 머리와 가상 행은 TC#, Sequence, Command, Params, WindowTime, Description 및 근거가 있는 .hbt 줄 번호를 보여 준다. TC#/Sequence가 바뀔 때 배경 띠가 바뀐다. 선택한 행의 Details는 원래 CSV 레코드와 해당 소스 줄을 보인다. 거부 표에서는 줄·사유·설명·원문을 보이며 Enter나 두 번 누르기로 원본 줄을 요청한다. 창 없는 조립 시험은 TestFormatView::csv_frame에서 그린 행과 셀을 읽는다.
 
 CSV 표는 ADR 0053 결정 8의 읽기 전용 변환 보기다. 편집은 원문에서 한다. 상세에는 CSV 행 번호, TC#/Sequence, 대응하는 .hbt 줄과 원문을 보인다. within 행은 창 선언과 그 안의 문장을 함께 가리킨다.
+
+CSV 표의 첫 열은 머리글을 포함한 CSV 원문 행 번호(#)이며 WindowTime은 ms다. 띠에 파일 이름과 행·슬롯 수를 보인다. 조립은 `TestFormatView::bind_csv_export`로 File 메뉴와 같은 내보내기 명령을 연결한다. 고른 행의 상세는 TC와 Sequence, CSV 원문과 해당 .hbt 줄을 보인다. 거부 표에서 Enter나 두 번 누르기로 원문으로 이동한다.
+
+## 소유자 리뷰의 표시 (ADR 0054)
+
+조립은 프로젝트 경로 뷰를 `SourceView::editor_toolbar(path, cx)`에 넘기고 그 결과를 문서 탭의 편집기 도구 줄에 둔다. 이 줄에서 원문 캐럿의 범위, 진단 수, 팩 상태를 함께 보인다. 진단의 종류와 확인된 팩의 전체 글은 툴팁에 있다.
+
+## 소유자 리뷰 회차의 표시
+
+개요 행은 편집기 캐럿을 따른다. 파일의 소스 위치를 알 때 줄 번호를 보인다. 꺾쇠 또는 좌우 키로 구역을 접고 펼치며 Enter는 그 줄로 이동한다.

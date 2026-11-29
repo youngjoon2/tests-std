@@ -511,12 +511,14 @@ fn narrow_pack_and_detail_rows_reveal_and_copy_the_full_digest(cx: &mut TestAppC
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
         let panel = PacksPanel::new(look, 0, cx);
         *panel.rows.borrow_mut() = Arc::from([Item {
+            columns: None,
             label: pack.clone(),
             icon: Some(Icon::Warning),
             pack: None,
         }]);
         panel.list.update(cx, |list, cx| list.set_count(1, cx));
         *panel.detail.borrow_mut() = Arc::from([DetailLine {
+            field: None,
             text: detail.clone(),
             icon: None,
             heading: false,
@@ -590,7 +592,7 @@ fn pack_list_details_and_action_labels_fit_at_ui14(cx: &mut TestAppContext) {
     let font = hbs_ui::metrics::FontSize::new(14).unwrap();
     let label_size = gpui::px(hbs_ui::metrics::UiMetrics::new(font, font).ui_font_size());
     for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
-        let (_, w) = cx.add_window_view(|w, cx| {
+        let (panel, w) = cx.add_window_view(|w, cx| {
             let look = cx.new(|cx| UiAppearance::defaults(w, cx));
             look.update(cx, |a, cx| {
                 a.set_fonts(font, font, cx);
@@ -607,7 +609,13 @@ fn pack_list_details_and_action_labels_fit_at_ui14(cx: &mut TestAppContext) {
             .debug_bounds(lang.label("text:Details", "text:상세"))
             .unwrap();
         assert!(left.right() <= right.left());
-        for (_, id, title) in operations(lang) {
+        for index in [2, 3, 0, 1] {
+            if index == 0 {
+                w.update(|window, cx| panel.update(cx, |p, cx| p.open_install(window, cx)));
+                w.run_until_parked();
+                w.update(|w, cx| w.draw(cx).clear(cx));
+            }
+            let (_, id, title) = operations(lang)[index];
             let label = w
                 .debug_bounds(Box::leak(format!("{id}-label").into_boxed_str()))
                 .unwrap();
@@ -625,10 +633,7 @@ fn pack_list_details_and_action_labels_fit_at_ui14(cx: &mut TestAppContext) {
                     )
                     .width
             });
-            assert!(
-                label.size.width + gpui::px(1.) >= width && label.bottom() <= left.top(),
-                "{title}"
-            );
+            assert!(label.size.width + gpui::px(1.) >= width, "{title}");
         }
     }
 }

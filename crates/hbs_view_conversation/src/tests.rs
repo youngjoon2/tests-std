@@ -50,8 +50,8 @@ fn korean_composition_enter_and_shift_enter_leave_only_the_explicit_submit() {
     let panel = window.root(&mut app).unwrap();
     let mut cx = VisualTestContext::from_window(window.into(), &app);
     for (lang, expected) in [
-        (hbs_ui::UiLanguage::English, "Unknown"),
-        (hbs_ui::UiLanguage::Korean, "알 수 없음"),
+        (hbs_ui::UiLanguage::English, "Usage · Unknown"),
+        (hbs_ui::UiLanguage::Korean, "사용량 · 알 수 없음"),
     ] {
         cx.update(|w, cx| {
             let appearance = panel.read(cx).appearance.clone();
@@ -341,18 +341,24 @@ fn a_long_answer_is_read_to_its_last_line_and_the_history_follows_the_newest_row
         .join("\n");
     note(&mut app, &model, answer);
     // The history follows the newest row: the answer's end is drawn, its start is not.
-    assert!(drawn(&mut cx, "TAIL"));
+    assert!(drawn(&mut cx, &format!("{}TAIL", "x".repeat(72))));
     assert!(drawn(&mut cx, "answer line 60"));
     assert!(!drawn(&mut cx, "answer line 01"));
-    // The over-long line went on in a second row of its own.
-    assert!(drawn(&mut cx, &"x".repeat(72)));
+    // The logical line stays intact and wraps within the visible history width.
+    let tail = cx
+        .debug_bounds(
+            "text:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxTAIL",
+        )
+        .unwrap();
+    let viewport = cx.debug_bounds(HISTORY_SELECTOR).unwrap();
+    assert!(tail.size.width <= viewport.size.width);
     // From the keyboard: the first row, then page by page to the end.
     let history = cx.update(|_, cx| panel.read(cx).history_focus.clone());
     cx.update(|w, cx| w.focus(&history, cx));
     key(&mut cx, "home");
     assert!(drawn(&mut cx, "에이전트"));
     assert!(drawn(&mut cx, "answer line 01"));
-    assert!(!drawn(&mut cx, "TAIL"));
+    assert!(!drawn(&mut cx, &format!("{}TAIL", "x".repeat(72))));
     for _ in 0..3 {
         key(&mut cx, "pagedown");
     }
@@ -473,9 +479,7 @@ fn a_permission_card_is_drawn_in_the_history_at_its_tools_place() {
     assert!(
         lines[card..later]
             .iter()
-            .filter(|l| matches!(l, HistoryLine::Choice { .. }))
-            .count()
-            == 2
+            .any(|l| matches!(l, HistoryLine::Choice { count: 2, .. }))
     );
     // Drawn inside the history region, above the later note.
     let region = cx
@@ -895,13 +899,13 @@ fn ctrl_c_copies_the_message_or_card_of_the_chosen_history_row() {
     let tail = history_row(
         &mut cx,
         &panel,
-        |l| matches!(l, HistoryLine::Text { text, .. } if text.as_ref() == "TAIL"),
+        |l| matches!(l, HistoryLine::Text { text, .. } if text.ends_with("TAIL")),
     );
     key(&mut cx, "home");
     for _ in 0..tail {
         key(&mut cx, "down");
     }
-    assert!(drawn(&mut cx, "TAIL"));
+    assert!(drawn(&mut cx, &format!("{}TAIL", "x".repeat(72))));
     assert!(cx.debug_bounds(HISTORY_CHOSEN_SELECTOR).is_some());
     key(&mut cx, "ctrl-c");
     assert_eq!(clipboard(&mut cx).as_deref(), Some(answer.as_str()));

@@ -80,6 +80,15 @@ fn publish_reply(
             .is_ok()
     );
     harness.draw();
+    for label in ["text:Open argument form", "text:인자 폼 열기"] {
+        if let Some(bounds) = harness.cx.debug_bounds(label) {
+            harness
+                .cx
+                .simulate_click(bounds.center(), gpui::Modifiers::none());
+            harness.draw();
+            break;
+        }
+    }
 }
 fn span(document: &TextDocument, text: &str) -> ByteRange {
     let start = match document.as_str().find(text) {

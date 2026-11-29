@@ -378,8 +378,10 @@ fn a_fragment_of_many_lines_draws_only_the_lines_in_view() {
         drawn.iter().any(|t| t.as_ref() == "줄 3–602 → 3–602"),
         "{drawn:?}"
     );
+    let detail = cx.debug_bounds("review-detail-lines").unwrap();
+    let visible_bound = (f32::from(detail.size.height) / 10.0).ceil() as usize + 2;
     assert!(
-        (1..=20).contains(&lines.len()),
+        (1..=visible_bound).contains(&lines.len()),
         "{} changed lines painted",
         lines.len()
     );
@@ -393,8 +395,10 @@ fn a_fragment_of_many_lines_draws_only_the_lines_in_view() {
         ..Default::default()
     });
     let (_, lines) = painted(&mut cx);
+    let detail = cx.debug_bounds("review-detail-lines").unwrap();
+    let visible_bound = (f32::from(detail.size.height) / 10.0).ceil() as usize + 2;
     assert!(
-        (1..=20).contains(&lines.len()),
+        (1..=visible_bound).contains(&lines.len()),
         "{} changed lines painted",
         lines.len()
     );

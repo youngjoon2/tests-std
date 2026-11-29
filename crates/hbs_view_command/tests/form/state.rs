@@ -355,20 +355,13 @@ fn selected_other_document_owns_help_and_non_command_state(cx: &mut TestAppConte
         frame
             .rows
             .iter()
-            .any(|row| row.label.as_ref() == "제목: Declared title" && row.icon.is_none())
+            .any(|row| row.label == "제목 · Declared title")
     );
     assert!(
         frame
             .rows
             .iter()
-            .any(|row| row.label.as_ref() == "설명: 제공 안 됨"
-                && row.icon == Some(hbs_ui::icons::Icon::Info))
-    );
-    assert!(
-        harness
-            .cx
-            .debug_bounds("status:info.svg:설명: 제공 안 됨")
-            .is_some()
+            .any(|row| row.label == "설명 · 제공 안 됨")
     );
     assert!(
         frame

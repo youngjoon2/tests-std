@@ -101,6 +101,19 @@ fn marks(
 }
 
 impl ResultsView {
+    /// Commands shown in the panel's More menu. The selected records and the window language
+    /// can both change between openings.
+    pub fn more_actions(&self) -> [(RecordAction, gpui::SharedString); 2] {
+        let lang = self.language;
+        [
+            (
+                RecordAction::SourceLine,
+                lang.label("Source line", "원본 줄").into(),
+            ),
+            (RecordAction::Remove, self.removal_label()),
+        ]
+    }
+
     pub(super) fn update_position(&mut self) {
         let lang = self.language;
         let record = self.record.as_deref();
@@ -125,6 +138,9 @@ impl ResultsView {
                 .unwrap_or_else(|| lang.label("Unknown time", "시각 알 수 없음").into());
             let position = match &p.position {
                 RecordedPosition::End => lang.label("End of record", "기록 끝").into(),
+                RecordedPosition::Frames(frames) if frames.is_empty() => {
+                    lang.label("No recorded frame", "기록된 프레임 없음").into()
+                }
                 RecordedPosition::Frames(frames) => frames
                     .iter()
                     .map(|f| {
@@ -304,19 +320,31 @@ impl ResultsView {
     /// buttons (FX-RES), so that the rows keep their place.
     pub(super) fn walk_buttons(&self, cx: &mut Context<Self>) -> Vec<hbs_ui::Button> {
         let lang = self.language;
-        if self.frame.position.is_none() {
-            return Vec::new();
-        }
-        let source = (
-            RecordAction::SourceLine,
-            "record-source",
-            lang.label("Source line", "원본 줄"),
-        );
-        // A button that cannot act now is drawn off with why; a press says it (FR-GAP-17).
         actions(lang)
             .into_iter()
-            .chain([source])
-            .map(|(action, id, label)| self.action_button(action, id, label, cx))
+            .zip([
+                Icon::GoToStart,
+                Icon::StepBack,
+                Icon::Run,
+                Icon::StepOver,
+                Icon::DownArrow,
+                Icon::UpArrow,
+                Icon::GoToEnd,
+            ])
+            .map(|((action, id, label), icon)| {
+                let shortcut = match action {
+                    RecordAction::Continue => Some("F5"),
+                    RecordAction::StepOver => Some("F10"),
+                    RecordAction::StepIn => Some("F11"),
+                    RecordAction::StepOut => Some("Shift+F11"),
+                    _ => None,
+                };
+                let title =
+                    shortcut.map_or_else(|| label.to_owned(), |key| format!("{label} ({key})"));
+                self.action_button(action, id, label, cx)
+                    .icon_only(icon)
+                    .tooltip_label(title)
+            })
             .collect()
     }
     /// Where the record walk stands, under the buttons.

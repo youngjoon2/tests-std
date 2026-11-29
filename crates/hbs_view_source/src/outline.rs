@@ -9,7 +9,7 @@
 //! turns an activated row into a navigation request. Package S2-RF-G moved the making of the
 //! source to the background executor and releases the previous one there (9.7 item 4, 9.16).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -79,6 +79,8 @@ pub struct OutlineRow {
     /// What the row shows ([`outline_rows_in`]).
     pub label: SharedString,
     pub kind: OutlineKind,
+    pub number: Option<usize>,
+    pub expanded: Option<bool>,
     /// The entry's line, the target of `Navigator::go_to(Line(id))`.
     pub line: LineId,
 }
@@ -98,6 +100,8 @@ pub fn outline_rows_in(lang: hbs_ui::UiLanguage, outline: &[OutlineEntry]) -> Ve
             depth: item.depth,
             label: row_label(lang, item),
             kind: item.kind,
+            number: None,
+            expanded: None,
             line: item.line,
         })
         .collect()
@@ -162,13 +166,15 @@ struct OutlineSource {
     rows: Arc<[OutlineRow]>,
     ids: Arc<[SharedString]>,
     parents: Arc<[Option<usize>]>,
+    lang: hbs_ui::UiLanguage,
 }
 
 impl OutlineSource {
-    fn new(revision: Revision, rows: Arc<[OutlineRow]>) -> OutlineSource {
+    fn new(revision: Revision, rows: Arc<[OutlineRow]>, lang: hbs_ui::UiLanguage) -> OutlineSource {
         let prefix = format!("{revision:?}/");
-        let ids = (0..rows.len())
-            .map(|index| SharedString::from(format!("{prefix}{index}")))
+        let ids = rows
+            .iter()
+            .map(|row| SharedString::from(format!("{prefix}{}", row.entry)))
             .collect();
         // The nearest earlier row one level less deep: the rows that may still hold the next
         // one, deepest last.
@@ -190,6 +196,7 @@ impl OutlineSource {
             rows,
             ids,
             parents: parents.into(),
+            lang,
         }
     }
 
@@ -212,15 +219,39 @@ impl TreeSource for OutlineSource {
             // tree shows the jump as the row's fault (`hbs_ui.md` 46.18).
             depth: u16::try_from(row.depth).unwrap_or(u16::MAX),
             label: row.label.clone(),
-            detail: None,
-            icon: None,
-            // Every row is a leaf: `enter` activates it (9.7 item 5).
-            expanded: None,
+            detail: row.number.map(|n| {
+                if row.kind == OutlineKind::Script(hbs_script::OutlineKind::Step) {
+                    hbs_ui::ui_format!(self.lang, "step, line {n}", "단계, {n}줄").into()
+                } else {
+                    hbs_ui::ui_format!(self.lang, "line {n}", "{n}줄").into()
+                }
+            }),
+            icon: Some(
+                if row.kind == OutlineKind::Script(hbs_script::OutlineKind::Test) {
+                    Icon::Test
+                } else {
+                    Icon::Outline
+                },
+            ),
+            expanded: row.expanded,
         })
     }
 
+    fn row_icon_color(&self, index: usize) -> Option<Token> {
+        if self
+            .rows
+            .get(index)
+            .is_some_and(|r| r.kind == OutlineKind::Script(hbs_script::OutlineKind::Test))
+        {
+            Some(Token::SyntaxString)
+        } else {
+            None
+        }
+    }
+
     fn position(&self, id: &str) -> Option<usize> {
-        let index: usize = id.strip_prefix(&*self.prefix)?.parse().ok()?;
+        let entry: usize = id.strip_prefix(&*self.prefix)?.parse().ok()?;
+        let index = self.rows.binary_search_by_key(&entry, |r| r.entry).ok()?;
         (self.ids.get(index)?.as_ref() == id).then_some(index)
     }
 
@@ -242,13 +273,44 @@ struct Shown {
 impl Shown {
     /// The rows, their ids, their parents and the line table of `analysis`: work proportional
     /// to the outline's entries, done off the foreground.
-    fn new(analysis: Arc<DocumentAnalysis>, lang: hbs_ui::UiLanguage) -> Shown {
-        let rows: Arc<[OutlineRow]> = outline_rows_in(lang, &analysis.outline).into();
-        let source = OutlineSource::new(analysis.key.revision, rows);
-        let mut lines = HashMap::with_capacity(analysis.outline.len());
-        for (index, entry) in analysis.outline.iter().enumerate() {
-            lines.entry(entry.line).or_insert(index);
+    fn new(
+        analysis: Arc<DocumentAnalysis>,
+        lang: hbs_ui::UiLanguage,
+        document: Option<Arc<hbs_workspace::DocumentSnapshot>>,
+        collapsed: HashSet<LineId>,
+    ) -> Shown {
+        let mut rows = Vec::new();
+        let mut lines = HashMap::new();
+        let mut hidden = None;
+        for mut row in outline_rows_in(lang, &analysis.outline) {
+            if hidden.is_some_and(|depth| row.depth > depth) {
+                continue;
+            }
+            hidden = None;
+            row.number = document
+                .as_ref()
+                .filter(|d| d.revision == analysis.key.revision)
+                .map(|d| {
+                    d.text.lines().partition_point(|line| {
+                        line.range.start <= analysis.outline[row.entry].range.start
+                    })
+                })
+                .filter(|n| *n > 0);
+            if analysis
+                .outline
+                .get(row.entry + 1)
+                .is_some_and(|next| next.depth > row.depth)
+            {
+                let open = !collapsed.contains(&row.line);
+                row.expanded = Some(open);
+                if !open {
+                    hidden = Some(row.depth);
+                }
+            }
+            lines.entry(row.line).or_insert(row.entry);
+            rows.push(row);
         }
+        let source = OutlineSource::new(analysis.key.revision, rows.into(), lang);
         Shown {
             analysis,
             source,
@@ -270,6 +332,7 @@ pub struct OutlineView {
     /// The number of the last build started: a build that ends with another number (a later
     /// build started, or what it was made for is no longer followed) is dropped.
     builds: u64,
+    collapsed: HashSet<LineId>,
     state: OutlineState,
     stale: bool,
     caret_row: Option<usize>,
@@ -329,6 +392,17 @@ impl Render for OutlineView {
             }
         });
         div()
+            .id("source-outline")
+            .capture_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, _, cx| {
+                if event.keystroke.key == "enter"
+                    && event.keystroke.modifiers == gpui::Modifiers::default()
+                    && !event.is_held
+                    && let Some(id) = view.tree.read(cx).selected()
+                {
+                    view.activate(&id, cx);
+                    cx.stop_propagation();
+                }
+            }))
             .flex()
             .flex_col()
             .size_full()
@@ -396,6 +470,7 @@ impl OutlineView {
             selection: None,
             shown: None,
             builds: 0,
+            collapsed: HashSet::new(),
             state: OutlineState::NoDocument,
             stale: false,
             caret_row: None,
@@ -495,8 +570,22 @@ impl OutlineView {
     fn tree_event(&mut self, _: Entity<Tree>, event: &TreeEvent, cx: &mut Context<Self>) {
         match event {
             TreeEvent::Activated { id } => self.activate(id, cx),
-            // Every row is a leaf, and selecting a row moves nothing.
-            TreeEvent::Selected { .. } | TreeEvent::ToggleRequested { .. } => {}
+            TreeEvent::ToggleRequested { id, expand } => {
+                if let Some(shown) = &self.shown
+                    && let Some(row) = shown
+                        .source
+                        .position(id)
+                        .and_then(|i| shown.source.rows.get(i))
+                {
+                    if *expand {
+                        self.collapsed.remove(&row.line);
+                    } else {
+                        self.collapsed.insert(row.line);
+                    }
+                    self.build(shown.analysis.clone(), cx);
+                }
+            }
+            TreeEvent::Selected { .. } => {}
         }
     }
 
@@ -534,7 +623,14 @@ impl OutlineView {
         self.builds += 1;
         let number = self.builds;
         let lang = self.appearance.read(cx).snapshot().language;
-        let building = cx.background_spawn(async move { Shown::new(analysis, lang) });
+        let document = self
+            .services
+            .documents()
+            .read(cx)
+            .snapshot(analysis.key.document);
+        let collapsed = self.collapsed.clone();
+        let building =
+            cx.background_spawn(async move { Shown::new(analysis, lang, document, collapsed) });
         cx.spawn(async move |panel, cx| {
             let mut built = Some(building.await);
             // `update` fails when the panel was released; the outline is then released here.
@@ -572,6 +668,7 @@ impl OutlineView {
     /// closed) and drops the builds that have not ended; what was shown is released off the
     /// foreground.
     fn clear(&mut self, cx: &mut Context<Self>) {
+        self.collapsed.clear();
         self.builds += 1;
         if let Some(previous) = self.shown.take() {
             let given: Rc<dyn TreeSource> = Rc::new(OutlineSource::new_empty());
@@ -606,7 +703,14 @@ impl OutlineView {
         let caret_row = match (&self.selection, &self.shown) {
             _ if self.state != OutlineState::Rows => None,
             _ if caret == CaretRow::Keep => self.caret_row,
-            (Some(selection), Some(shown)) => caret_entry(selection, &shown.analysis, &shown.lines),
+            (Some(selection), Some(shown)) => caret_entry(selection, &shown.analysis, &shown.lines)
+                .and_then(|entry| {
+                    shown
+                        .source
+                        .rows
+                        .partition_point(|row| row.entry <= entry)
+                        .checked_sub(1)
+                }),
             _ => None,
         };
         let changed = caret_row != self.caret_row;
@@ -670,6 +774,7 @@ impl OutlineSource {
             rows: Arc::from([]),
             ids: Arc::from([]),
             parents: Arc::from([]),
+            lang: Default::default(),
         }
     }
 }

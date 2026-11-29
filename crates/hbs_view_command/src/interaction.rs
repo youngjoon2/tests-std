@@ -304,9 +304,65 @@ impl CommandView {
                 label: text.clone(),
                 icon: Some(*icon),
             }),
+            Some(crate::rows::Row::Heading(title, kind, line)) => Some(crate::CommandRowFrame {
+                label: match line {
+                    Some(n) => hbs_ui::ui_format!(
+                        lang,
+                        "{title} · {kind} · line {n}",
+                        "{title} · {kind} · {n}줄"
+                    ),
+                    None => format!("{title} · {kind}"),
+                }
+                .into(),
+                icon: None,
+            }),
+            Some(crate::rows::Row::Pair(k, v)) => Some(crate::CommandRowFrame {
+                label: format!("{k} · {v}").into(),
+                icon: None,
+            }),
             _ => None,
         };
         let element = match item {
+            Some(crate::rows::Row::Heading(title, kind, line)) => div()
+                .flex()
+                .size_full()
+                .items_center()
+                .gap(gpui::px(style.metrics.space()))
+                .child(
+                    div()
+                        .font_family(hbs_ui::metrics::CODE_FONT_FAMILY)
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_size(gpui::px(style.metrics.title_size()))
+                        .text_color(style.theme.color(hbs_ui::theme::Token::SyntaxKeyword))
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .border_1()
+                        .px(gpui::px(style.metrics.space()))
+                        .border_color(style.theme.color(hbs_ui::theme::Token::Border))
+                        .child(kind),
+                )
+                .children(line.map(|n| {
+                    div()
+                        .flex_1()
+                        .text_right()
+                        .text_size(gpui::px(style.metrics.secondary_size()))
+                        .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                        .child(hbs_ui::ui_format!(lang, "line {n}", "{n}줄"))
+                }))
+                .into_any_element(),
+            Some(crate::rows::Row::Pair(k, v)) => style
+                .section_row(
+                    k,
+                    hbs_ui::TruncatedLabel::new(
+                        ("command-value", index),
+                        v,
+                        self.appearance.clone(),
+                    )
+                    .code(),
+                )
+                .into_any_element(),
             Some(crate::rows::Row::Source(text)) => div()
                 .size_full()
                 .min_w_0()
@@ -347,7 +403,7 @@ impl CommandView {
                     };
                     let text = record.text.clone();
                     let appearance = self.appearance.clone();
-                    let tab_index = self.tab_index + 1 + field as isize * 2;
+                    let tab_index = self.tab_index + 2 + field as isize * 2;
                     let input = cx.new(|cx| {
                         TextInput::new(appearance, InputTextStyle::Content, tab_index, window, cx)
                     });

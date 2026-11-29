@@ -175,7 +175,7 @@ impl ResultsView {
             &self.actions[action.slot()],
             self.appearance.clone(),
         )
-        .unavailable(self.button_reason(action))
+        .disabled_reason(self.button_reason(action))
         .on_activate(move |_, cx| {
             let _ = view.update(cx, |v, cx| {
                 if v.generation == generation

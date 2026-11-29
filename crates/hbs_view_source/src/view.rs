@@ -19,8 +19,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Subscription, Window,
-    div, prelude::*, px,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, Subscription, Window, div,
+    prelude::*, px,
 };
 use hbs_text::{ByteRange, LineId, Revision, TextDocument};
 use hbs_ui::editor::{
@@ -29,7 +29,6 @@ use hbs_ui::editor::{
     FIND_MATCHES_MAX, FindMatches, FindRequest, MenuPurpose, ReplaceRequest, ReplaceScope,
     Selection, SourceChange, TextEdit,
 };
-use hbs_ui::metrics::FONT_FAMILY;
 use hbs_ui::theme::Token;
 use hbs_ui::{InputError, StatusLabel, UiAppearance};
 use hbs_workspace::{
@@ -143,6 +142,7 @@ impl SourceViewFrame {
 pub struct AuthorLine(pub Option<LineId>);
 impl gpui::EventEmitter<AuthorLine> for SourceView {}
 pub struct SourceView {
+    docked_toolbar: bool,
     gutter_work: Option<Arc<()>>,
     debug_note: Option<gpui::SharedString>,
     debug_rows: Arc<[hbs_workspace::BreakpointRow]>,
@@ -182,47 +182,111 @@ impl Focusable for SourceView {
     }
 }
 
-impl Render for SourceView {
-    /// The widget, and with the analysis service the diagnostics strip above it. The view
-    /// computes nothing here: the strip's items and badges were made from the events (3.8
-    /// item 1, 9.4 item 5).
+struct SourceToolbar {
+    source: Entity<SourceView>,
+    path: gpui::AnyView,
+    _updated: Subscription,
+}
+impl gpui::Render for SourceToolbar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(language) = &self.language else {
-            return div().size_full().child(self.editor.clone());
-        };
+        self.source.read(cx).toolbar(Some(self.path.clone()), cx)
+    }
+}
+impl SourceView {
+    /// Combines the host's project-relative path with the current scope and diagnostic strip.
+    pub fn editor_toolbar(
+        &mut self,
+        path: impl Into<gpui::AnyView>,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyView {
+        self.docked_toolbar = true;
+        let source = cx.entity();
+        cx.notify();
+        cx.new(|cx| SourceToolbar {
+            _updated: cx.observe(&source, |_, _, cx| cx.notify()),
+            source,
+            path: path.into(),
+        })
+        .into()
+    }
+    fn toolbar(&self, path: Option<gpui::AnyView>, cx: &App) -> gpui::Div {
         let style = self.appearance.read(cx).snapshot();
-        let metrics = style.metrics;
-        let theme = style.theme;
-        // The kit's mark message is the widget's bottom row, inside the widget; the strip of
-        // the view is above the widget, so above that message (9.4 item 4) [출발점].
-        let labels: Vec<AnyElement> = language
+        let mut strip = div()
+            .flex()
+            .items_center()
+            .min_w_0()
+            .gap(px(style.metrics.space()))
+            .children(path);
+        let Some(language) = &self.language else {
+            return strip;
+        };
+        let title = language.analysis.as_ref().and_then(|a| {
+            let doc = self.services.documents().read(cx).snapshot(self.document)?;
+            if doc.revision != a.key.revision {
+                return None;
+            }
+            let at = doc.text.line(self.reported?)?.content.start;
+            let i = a
+                .outline
+                .partition_point(|e| e.range.start <= at)
+                .checked_sub(1)?;
+            let e = &a.outline[i];
+            e.title.clone()
+        });
+        strip = strip.when_some(title, |bar, title| {
+            bar.child("›").child(hbs_ui::TruncatedLabel::new(
+                "source-scope",
+                title.to_string(),
+                self.appearance.clone(),
+            ))
+        });
+        for (i, (item, &(icon, tone))) in language
             .strip
             .iter()
             .zip(language.badges.iter())
-            .map(|(item, &(icon, tone))| {
-                match StatusLabel::new(item.text.clone(), icon, tone, self.appearance.clone()) {
-                    Ok(label) => label.into_any_element(),
-                    // Not reached: every strip text holds a fixed word. The text is shown
-                    // without its badge rather than left out.
-                    Err(_) => div().child(item.text.clone()).into_any_element(),
-                }
-            })
-            .collect();
-        let strip = div()
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .flex_shrink_0()
-            .items_center()
-            .gap(px(metrics.space()))
-            .px(px(metrics.padding()))
-            .py(px(metrics.space()))
-            .bg(theme.color(Token::ToolbarBackground))
-            .border_b(px(metrics.line()))
-            .border_color(theme.color(Token::Border))
-            .font_family(FONT_FAMILY)
-            .text_size(px(metrics.ui_font_size()))
-            .children(labels)
+            .enumerate()
+        {
+            use crate::strip::StripKind;
+            let color = match tone {
+                hbs_ui::StatusTone::Error => Token::Error,
+                hbs_ui::StatusTone::Warning => Token::Warning,
+                hbs_ui::StatusTone::Success => Token::Success,
+                hbs_ui::StatusTone::Info => Token::Info,
+                hbs_ui::StatusTone::Hint => Token::TextMuted,
+            };
+            let full = item.text.clone();
+            let look = self.appearance.clone();
+            let short = match item.kind {
+                StripKind::Count(_) => full.rsplit_once(' ').map(|(_, n)| n.to_owned()),
+                StripKind::VerifiedPack => None,
+                _ => Some(full.to_string()),
+            };
+            strip = strip.child(
+                div()
+                    .id(("source-indicator", i))
+                    .flex()
+                    .min_w_0()
+                    .items_center()
+                    .gap(px(style.metrics.space()))
+                    .child(icon.draw_status(style.theme, color, style.metrics))
+                    .when_some(short, |r, face| {
+                        r.child(
+                            hbs_ui::TruncatedLabel::new(
+                                ("source-indicator-text", i),
+                                face,
+                                self.appearance.clone(),
+                            )
+                            .secondary()
+                            .with_tooltip(item.text.clone()),
+                        )
+                    })
+                    .tooltip(move |_, cx| {
+                        cx.new(|cx| hbs_ui::Tooltip::new(full.clone(), look.clone(), cx))
+                            .into()
+                    }),
+            );
+        }
+        strip
             // The breakpoints' words are state words (`ux.md` 3): a label with its icon
             // (FR-UXA-24).
             .children(self.debug_note.clone().and_then(|note| {
@@ -243,12 +307,18 @@ impl Render for SourceView {
                     (hbs_ui::icons::Icon::Refresh, hbs_ui::StatusTone::Hint)
                 };
                 StatusLabel::new(note, icon, tone, self.appearance.clone()).ok()
-            }));
+            }))
+    }
+}
+impl Render for SourceView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
             .flex()
             .flex_col()
-            .child(strip)
+            .when(!self.docked_toolbar && self.language.is_some(), |d| {
+                d.child(self.toolbar(None, cx))
+            })
             .child(div().flex_1().min_h_0().child(self.editor.clone()))
     }
 }
@@ -399,6 +469,7 @@ impl SourceView {
             Language::new(service)
         });
         let mut view = SourceView {
+            docked_toolbar: false,
             gutter_work: None,
             debug_note: None,
             plan_line: None,

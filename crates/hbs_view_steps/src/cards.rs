@@ -47,7 +47,6 @@ impl StepsView {
                                     .h(px(size.rem_pixels(5.)))
                                     .p(px(size.padding()))
                                     .border_1()
-                                    .rounded_md()
                                     .border_color(style.theme.color(Token::Border))
                                     .bg(style.theme.color(Token::EditorBackground))
                                     .child(hbs_ui::TruncatedLabel::new(
@@ -63,6 +62,10 @@ impl StepsView {
                                         )
                                     }));
                             }
+                            let previous = i
+                                .checked_sub(1)
+                                .and_then(|n| built.local_cards.get(n))
+                                .and_then(|n| built.slots[*n].group.as_ref());
                             let i = built.local_cards[i];
                             let slot = &built.slots[i];
                             let line = slot.number.map(|_| built.cards[i].source.line);
@@ -84,12 +87,12 @@ impl StepsView {
                                 .flex()
                                 .flex_col()
                                 .justify_between()
-                                .rounded_md()
                                 .border_1()
                                 .bg(style.theme.color(Token::EditorBackground))
                                 .border_color(style.theme.color(Token::Border))
                                 .when(line.is_some() && line == chosen, |row| {
-                                    row.bg(style.theme.color(Token::ElementSelected))
+                                    row.bg(style.selected_row_color())
+                                        .border_color(style.theme.color(Token::BorderFocused))
                                 })
                                 .on_click(move |_, window, cx| {
                                     let _ = weak.update(cx, |view, cx| {
@@ -112,11 +115,14 @@ impl StepsView {
                                                 .debug_selector(move || {
                                                     format!("slot-title:{title}")
                                                 })
-                                                .child(hbs_ui::TruncatedLabel::new(
-                                                    ("slot-title", i),
-                                                    slot.title.clone(),
-                                                    look.clone(),
-                                                )),
+                                                .child(
+                                                    hbs_ui::TruncatedLabel::new(
+                                                        ("slot-title", i),
+                                                        slot.title.clone(),
+                                                        look.clone(),
+                                                    )
+                                                    .code(),
+                                                ),
                                         )
                                         .when(built.cards[i].unresolved, |row| {
                                             row.child(hbs_ui::painted_text(
@@ -133,19 +139,45 @@ impl StepsView {
                                 )
                                 .child(
                                     div()
+                                        .id(("slot-counts", i))
                                         .min_w_0()
-                                        .debug_selector(move || format!("slot-counts:{counts}"))
-                                        .child(hbs_ui::TruncatedLabel::new(
-                                            ("slot-counts", i),
-                                            slot.counts.clone(),
-                                            look.clone(),
-                                        )),
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(size.space()))
+                                        .text_size(px(size.secondary_size()))
+                                        .text_color(style.theme.color(Token::TextMuted))
+                                        .debug_selector({
+                                            let counts = counts.clone();
+                                            move || format!("slot-counts:{counts}")
+                                        })
+                                        .tooltip({
+                                            let appearance = look.clone();
+                                            move |_, cx| {
+                                                cx.new(|cx| {
+                                                    hbs_ui::Tooltip::new(
+                                                        counts.clone(),
+                                                        appearance.clone(),
+                                                        cx,
+                                                    )
+                                                })
+                                                .into()
+                                            }
+                                        })
+                                        .children(slot.counters.iter().map(|(icon, count)| {
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .child(icon.draw(style.theme, Token::Icon, size))
+                                                .child(hbs_ui::painted_text(count.clone()))
+                                        })),
                                 )
-                                .child(
-                                    div()
-                                        .text_color(style.theme.color(Token::TextAccent))
-                                        .child(hbs_ui::painted_text(slot.preview.clone())),
-                                );
+                                .when_some(slot.preview, |card, shape| {
+                                    card.child(hbs_ui::lane::lane_track(
+                                        format!("slot-preview-{i}").into(),
+                                        shape,
+                                        style,
+                                    ))
+                                });
                             #[cfg(feature = "fixtures")]
                             let card = {
                                 let painted = painted.clone();
@@ -167,7 +199,19 @@ impl StepsView {
                                     .size_full(),
                                 )
                             };
-                            card
+                            div()
+                                .id(("slot-group-row", i))
+                                .w_full()
+                                .h(px(size.rem_pixels(6.8)))
+                                .flex()
+                                .flex_col()
+                                .justify_end()
+                                .pb(px(size.space()))
+                                .when_some(
+                                    slot.group.clone().filter(|g| Some(g) != previous),
+                                    |d, g| d.child(style.section(g)),
+                                )
+                                .child(card)
                         })
                         .collect()
                 })

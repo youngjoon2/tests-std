@@ -167,7 +167,7 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
         h.cx.debug_bounds("slot-counts:wait 1 · within 2 · 동작 1")
             .is_some()
     );
-    assert!(h.cx.debug_bounds("text:│━━┄").is_some());
+    assert!(h.cx.debug_bounds("lane-start:slot-preview-0").is_some());
     let track = h.cx.debug_bounds("slot-role-track:0").unwrap();
     let action = h.cx.debug_bounds("role-action:0").unwrap();
     let first = h.cx.debug_bounds("role-window-end:0-0").unwrap();
@@ -176,7 +176,7 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
     assert!((first.right() - track.right()).abs() <= gpui::px(1.));
     assert!((second.right() - track.left() - track.size.width * 0.4333).abs() <= gpui::px(1.));
     assert!(h.cx.debug_bounds("text:    main.on").is_some());
-    assert!(h.cx.debug_bounds("text:위치 · 3줄").is_some());
+    assert!(h.cx.debug_bounds("text:3").is_some());
     assert!(
         h.cx.debug_bounds("text:계획 · 상대 · 기준 동작 지령 · 길이 모름(장비 동작)")
             .is_some()
@@ -185,9 +185,9 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
     let line_row = frame
         .rows
         .iter()
-        .find(|r| r.label.as_deref() == Some("3  main · on"))
+        .find(|r| r.label.as_deref() == Some("main.on"))
         .unwrap();
-    assert_eq!(line_row.detail, None);
+    assert_eq!(line_row.detail.as_deref(), Some("3줄"));
     let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let received = events.clone();
     let view = h.view.clone();
@@ -283,18 +283,17 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
             a.set_language(lang, cx);
         });
         h.draw();
-        let mut rect = |en, ko| h.cx.debug_bounds(lang.label(en, ko)).unwrap();
-        let cards = rect("text:Slots", "text:슬롯");
-        let timeline = rect("text:Timeline", "text:타임라인");
-        let rows = rect("text:Rows", "text:행");
-        let detail = rect("text:Details", "text:상세");
+        let cards = h.cx.debug_bounds("slots-region-slots").unwrap();
+        let timeline = h.cx.debug_bounds("slots-region-timeline").unwrap();
+        let rows = h.cx.debug_bounds("slots-region-rows").unwrap();
+        let detail = h.cx.debug_bounds("slots-region-details").unwrap();
         assert!(cards.right() <= timeline.left() && timeline.right() <= detail.left());
         assert!(timeline.bottom() <= rows.top());
-        for (id, en, ko) in [
-            ("author-card-label", "text:Edit structure", "text:구조 편집"),
-            ("move-up-label", "text:Move up", "text:위로 옮기기"),
-            ("move-down-label", "text:Move down", "text:아래로 옮기기"),
-        ] {
+        for id in ["move-up-icon", "move-down-icon"] {
+            assert!(h.cx.debug_bounds(id).is_some(), "{id}");
+        }
+        {
+            let (id, en, ko) = ("author-card-label", "text:Edit structure", "text:구조 편집");
             let selector = lang.label(en, ko);
             let words = selector.strip_prefix("text:").unwrap();
             let b = h.cx.debug_bounds(selector).unwrap();
@@ -319,7 +318,9 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
                 "{words}: {label:?} vs {width:?}"
             );
             assert!(
-                label.left() >= b.left() && label.right() <= b.right() && b.bottom() <= cards.top()
+                label.left() >= b.left()
+                    && label.right() <= b.right()
+                    && b.bottom() <= timeline.top()
             );
         }
     }

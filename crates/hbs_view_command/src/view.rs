@@ -133,6 +133,9 @@ pub struct CommandView {
     pub(crate) list: Entity<hbs_ui::list::VirtualList>,
     pub(crate) frame: CommandFrame,
     pub(crate) rows: Arc<[crate::rows::Row]>,
+    pages: crate::rows::Pages,
+    editing: bool,
+    form_focus: FocusHandle,
     pub(crate) painted: std::rc::Rc<std::cell::RefCell<HashMap<usize, CommandRowFrame>>>,
     pub(crate) mounted: HashMap<usize, crate::interaction::Mounted>,
     pub(crate) cleanup_scheduled: bool,
@@ -226,6 +229,9 @@ pub fn create_command(
                 ),
             },
             rows: Arc::from([]),
+            pages: Default::default(),
+            editing: false,
+            form_focus: focus_handle(tab_index.saturating_add(isize::MAX / 2), cx),
             painted: Default::default(),
             mounted: HashMap::new(),
             cleanup_scheduled: false,
@@ -257,6 +263,13 @@ impl CommandView {
             .filter_map(|(i, _)| painted.get(i).cloned())
             .collect();
         frame
+    }
+    /// Keyword or qualified command shown as the shell panel subtitle.
+    pub fn header_subtitle(&self) -> Option<gpui::SharedString> {
+        match self.pages.summary.first()? {
+            crate::rows::Row::Heading(title, _, _) => Some(title.clone()),
+            _ => None,
+        }
     }
     pub fn services(&self) -> &CommandServices {
         &self.services
@@ -518,6 +531,8 @@ impl CommandView {
         self.pending.clear();
         self.patches.clear();
         if !keep_inputs {
+            self.editing = false;
+            self.pages = Default::default();
             self.mounted.clear();
         }
         self.frame.vendor_specific = false;
@@ -546,9 +561,15 @@ impl CommandView {
     pub(crate) fn replace_fields(
         &mut self,
         fields: Arc<[FieldRecord]>,
-        rows: Arc<[crate::rows::Row]>,
+        pages: crate::rows::Pages,
         cx: &mut Context<Self>,
     ) {
+        let rows = if self.editing {
+            pages.editor.clone()
+        } else {
+            pages.summary.clone()
+        };
+        self.pages = pages;
         let old = (
             std::mem::replace(&mut self.frame.fields, fields),
             std::mem::replace(&mut self.rows, rows),
@@ -782,8 +803,13 @@ impl Render for CommandView {
                 )
             }
         };
-        let badge =
-            hbs_ui::StatusLabel::new(label.clone(), icon, tone, self.appearance.clone()).ok();
+        let current_command = matches!(self.frame.target, CommandTarget::Command { .. })
+            && self.frame.state == DerivedState::Current;
+        let badge = (!current_command)
+            .then(|| {
+                hbs_ui::StatusLabel::new(label.clone(), icon, tone, self.appearance.clone()).ok()
+            })
+            .flatten();
         let notice = self
             .frame
             .message
@@ -812,9 +838,44 @@ impl Render for CommandView {
             .flex()
             .flex_col()
             .min_h_0()
+            .p(gpui::px(
+                self.appearance.read(cx).snapshot().metrics.padding(),
+            ))
             .children(badge)
             .children(notice)
             .children(layer)
             .child(div().flex_1().min_h_0().child(self.list.clone()))
+            .when(!self.frame.fields.is_empty(), |d| {
+                let view = cx.weak_entity();
+                d.child(
+                    hbs_ui::Button::new(
+                        "command-form-toggle",
+                        if self.editing {
+                            lang.label("Close argument form", "인자 폼 닫기")
+                        } else {
+                            lang.label("Open argument form", "인자 폼 열기")
+                        },
+                        &self.form_focus,
+                        self.appearance.clone(),
+                    )
+                    .on_activate(move |window, cx| {
+                        let _ = view.update(cx, |v, cx| {
+                            v.editing = !v.editing;
+                            v.rows = if v.editing {
+                                v.pages.editor.clone()
+                            } else {
+                                v.pages.summary.clone()
+                            };
+                            v.list.update(cx, |l, cx| {
+                                l.clear_selection(cx);
+                                l.set_count(v.rows.len(), cx);
+                            });
+                            v.mounted.clear();
+                            window.focus(&v.list.focus_handle(cx), cx);
+                            cx.notify();
+                        });
+                    }),
+                )
+            })
     }
 }

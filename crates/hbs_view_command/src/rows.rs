@@ -12,6 +12,8 @@ pub(crate) enum Row {
     Text(SharedString),
     Status(SharedString, hbs_ui::icons::Icon, hbs_ui::StatusTone),
     Input(usize),
+    Heading(SharedString, SharedString, Option<usize>),
+    Pair(SharedString, SharedString),
 }
 pub(crate) fn fields(answer: &FormAnswer) -> (CommandTarget, Arc<[FieldRecord]>, bool) {
     let target = |resolved| CommandTarget::Command {
@@ -145,7 +147,228 @@ pub(crate) fn diagnose(fields: &mut [FieldRecord], analysis: Option<&DocumentAna
 fn overlaps(a: hbs_text::ByteRange, b: hbs_text::ByteRange) -> bool {
     a.start < b.end && b.start < a.end
 }
+#[derive(Default)]
+pub(crate) struct Pages {
+    pub summary: Arc<[Row]>,
+    pub editor: Arc<[Row]>,
+}
+
 pub(crate) fn build(
+    lang: hbs_ui::UiLanguage,
+    answer: &FormAnswer,
+    fields: &[FieldRecord],
+    analysis: Option<&DocumentAnalysis>,
+    document: Option<&hbs_workspace::DocumentSnapshot>,
+) -> Pages {
+    let editor = edit_rows(lang, answer, fields, analysis, document);
+    let doc = document.filter(|d| d.revision == answer.key.revision);
+    let line = doc.and_then(|d| d.text.line(answer.line));
+    let raw = line.and_then(|l| doc?.text.text(l.content));
+    let mut rows = Vec::new();
+    let mut help = None;
+    if let Ok(PlanAnswer::Resolved(form)) = &answer.value {
+        use hbs_plan::FormCommand;
+        let (title, kind) = match &form.command {
+            FormCommand::Keyword { keyword } => {
+                help = hbs_catalog::KEYWORD_ENTRIES
+                    .iter()
+                    .find(|k| k.keyword == *keyword)
+                    .map(|k| k.words_in(crate::model_language(lang)).1);
+                (keyword.as_str().to_owned(), lang.label("Keyword", "키워드"))
+            }
+            FormCommand::Action {
+                role, verb, vendor, ..
+            } => {
+                let vendor = vendor
+                    .as_ref()
+                    .map(|v| format!("{}.", v.as_str()))
+                    .unwrap_or_default();
+                (
+                    format!("{}.{vendor}{}", role.as_str(), verb.as_str()),
+                    lang.label("Command", "명령"),
+                )
+            }
+            FormCommand::Call { name, .. } => {
+                (name.as_str().to_owned(), lang.label("Group", "그룹"))
+            }
+            FormCommand::Start { role, stream, .. } => (
+                format!("{}.{}", role.as_str(), stream.as_str()),
+                lang.label("Stream", "스트림"),
+            ),
+        };
+        rows.push(Row::Heading(
+            title.into(),
+            kind.into(),
+            line.map(|l| l.number),
+        ));
+        if form.vendor_specific {
+            rows.push(Row::Status(
+                hbs_schema::language::StatusWord::VendorSpecific
+                    .label_with(lang.labels())
+                    .into(),
+                hbs_ui::icons::Icon::Info,
+                hbs_ui::StatusTone::Info,
+            ));
+        }
+    } else if matches!(answer.value, Ok(PlanAnswer::Unresolved { .. })) {
+        rows.push(Row::Status(
+            hbs_schema::language::StatusWord::Unresolved
+                .label_with(lang.labels())
+                .into(),
+            hbs_ui::icons::Icon::Warning,
+            hbs_ui::StatusTone::Warning,
+        ));
+        if let Some(raw) = raw {
+            rows.push(Row::Source(raw.to_owned().into()));
+        }
+    }
+    if let Some(help) = help.or(answer.help.as_ref().and_then(|h| h.description.as_deref())) {
+        rows.push(Row::Text(help.to_owned().into()));
+    }
+    if let Some(help) = &answer.help {
+        let absent = hbs_schema::language::StatusWord::NotProvided.label_with(lang.labels());
+        rows.push(Row::Section(lang.label("Form", "형식").into()));
+        rows.push(Row::Pair(
+            lang.label("Title", "제목").into(),
+            help.title.as_deref().unwrap_or(absent).to_owned().into(),
+        ));
+        if help.description.is_none() {
+            rows.push(Row::Pair(
+                lang.label("Description", "설명").into(),
+                absent.into(),
+            ));
+        }
+        rows.push(Row::Pair(
+            lang.label("Effects", "효과").into(),
+            help.effects
+                .as_ref()
+                .map_or_else(|| absent.to_owned(), |e| crate::display::effects(lang, e))
+                .into(),
+        ));
+        for p in help.parameters.iter() {
+            rows.push(Row::Pair(
+                p.name.as_str().to_owned().into(),
+                format!(
+                    "{} · {}",
+                    crate::display::value_type(&p.value_type, &answer.units),
+                    p.help.as_deref().unwrap_or(absent)
+                )
+                .into(),
+            ));
+        }
+    }
+    if let Some(reason) = &answer.help_error {
+        rows.push(Row::Status(
+            hbs_schema::language::unavailable(
+                crate::model_language(lang),
+                reason.text(crate::model_language(lang)),
+            )
+            .into(),
+            hbs_ui::icons::Icon::Warning,
+            hbs_ui::StatusTone::Warning,
+        ));
+    }
+    if !fields.is_empty() {
+        rows.push(Row::Section(lang.label("Arguments", "인자").into()));
+    }
+    if let Some(script) = analysis.and_then(|a| a.script.as_ref()) {
+        let mut stack: Vec<_> = script.nodes.iter().collect();
+        while let Some(node) = stack.pop() {
+            if node.line != answer.line {
+                stack.extend(&node.children);
+                continue;
+            }
+            let cond = match &node.kind {
+                hbs_script::NodeKind::Expect(j)
+                | hbs_script::NodeKind::Always(j)
+                | hbs_script::NodeKind::Never(j) => Some(&j.condition),
+                hbs_script::NodeKind::WaitUntil { condition, .. } => Some(condition),
+                _ => None,
+            };
+            if let Some(c) = cond {
+                if let hbs_script::Operand::Reading {
+                    role,
+                    reading,
+                    field,
+                    ..
+                } = &c.left
+                {
+                    let path = field.as_ref().map_or_else(
+                        || format!("{}.{}", role.value.as_str(), reading.value.as_str()),
+                        |f| {
+                            format!(
+                                "{}.{}.{}",
+                                role.value.as_str(),
+                                reading.value.as_str(),
+                                f.value.as_str()
+                            )
+                        },
+                    );
+                    rows.push(Row::Pair(lang.label("Reading", "읽기").into(), path.into()));
+                }
+                let op = match &c.test {
+                    hbs_script::ConditionTest::Compare { op, .. } => Some(op.value.as_str()),
+                    hbs_script::ConditionTest::Contains(_) => Some("contains"),
+                    hbs_script::ConditionTest::Matches(_) => Some("matches"),
+                    hbs_script::ConditionTest::InRange { .. } => Some("in"),
+                    _ => None,
+                };
+                if let Some(op) = op {
+                    rows.push(Row::Pair(
+                        lang.label("Comparison", "비교").into(),
+                        op.into(),
+                    ));
+                }
+            }
+            break;
+        }
+    }
+    for field in fields {
+        let key = field.name.as_deref().unwrap_or(lang.label("Value", "값"));
+        let value = field
+            .written
+            .as_ref()
+            .map(|w| w.value.value.as_str())
+            .unwrap_or(lang.label("Not set", "설정 안 됨"));
+        let keyword = matches!(&answer.value,Ok(PlanAnswer::Resolved(f)) if matches!(f.command,hbs_plan::FormCommand::Keyword{..}));
+        let name = if keyword {
+            keyword_field_label(lang, key)
+        } else {
+            key
+        };
+        rows.push(Row::Pair(name.to_owned().into(), value.to_owned().into()));
+        if let Some(range) = field.range.as_ref().filter(|_| !keyword) {
+            let absent = hbs_schema::language::StatusWord::NotProvided.label_with(lang.labels());
+            let declared = range.declared.as_ref().map_or_else(
+                || absent.to_owned(),
+                |(low, high)| {
+                    format!(
+                        "{} .. {}",
+                        crate::display::value(lang, low),
+                        crate::display::value(lang, high)
+                    )
+                },
+            );
+            rows.push(Row::Pair(
+                lang.label("Declared range", "선언 범위").into(),
+                declared.into(),
+            ));
+            rows.push(Row::Pair(
+                lang.label("Limit", "한계").into(),
+                range
+                    .limit
+                    .as_ref()
+                    .map_or_else(|| absent.to_owned(), |l| crate::display::limit(lang, l))
+                    .into(),
+            ));
+        }
+    }
+    Pages {
+        summary: rows.into(),
+        editor,
+    }
+}
+fn edit_rows(
     lang: hbs_ui::UiLanguage,
     answer: &FormAnswer,
     fields: &[FieldRecord],

@@ -108,6 +108,7 @@ pub enum DiagramError {
 }
 
 pub struct DiagramView {
+    fold_focus: FocusHandle,
     document: DocumentId,
     services: DiagramServices,
     appearance: Entity<UiAppearance>,
@@ -196,26 +197,50 @@ pub fn create_diagram(
                             style.metrics,
                         ));
                     }
-                    chain = chain.child(hbs_ui::TruncatedLabel::new(
-                        ("diagram-chain", i),
-                        row.label,
-                        row_look.clone(),
-                    ));
+                    chain = chain
+                        .child(
+                            div().flex_1().min_w_0().child(
+                                hbs_ui::TruncatedLabel::new(
+                                    ("diagram-chain", i),
+                                    row.label,
+                                    row_look.clone(),
+                                )
+                                .code()
+                                .color(if row.expanded.is_some() {
+                                    hbs_ui::theme::Token::SyntaxKeyword
+                                } else {
+                                    hbs_ui::theme::Token::EditorForeground
+                                }),
+                            ),
+                        )
+                        .when_some(row.detail, |d, text| {
+                            d.child(
+                                hbs_ui::TruncatedLabel::new(
+                                    ("diagram-location", i),
+                                    text,
+                                    row_look.clone(),
+                                )
+                                .secondary(),
+                            )
+                        });
                     let marks = &data.marks[data.ranges[i].clone()];
                     let track = div()
                         .debug_selector(move || format!("diagram-track-cell-{i}"))
+                        .border_l_1()
+                        .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
                         .relative()
                         .h_full()
                         .flex_1()
                         .min_w_0()
                         .overflow_hidden()
+                        .child(drawing::grid(data.ticks.clone(), style))
                         .children(marks.iter().map(|mark| {
                             div()
                                 .absolute()
                                 .bottom_0()
                                 .left_0()
                                 .w_full()
-                                .h(gpui::relative(0.35))
+                                .h_full()
                                 .child(drawing::mark_element(
                                     mark,
                                     data.total_nodes,
@@ -224,13 +249,24 @@ pub fn create_diagram(
                                 ))
                         }))
                         .when(!marks.is_empty(), |d| {
-                            d.child(div().absolute().left_0().top_0().w_full().child(
-                                hbs_ui::TruncatedLabel::new(
-                                    ("diagram-short", i),
-                                    data.captions[i].clone(),
-                                    row_look.clone(),
-                                ),
-                            ))
+                            d.child(
+                                div()
+                                    .absolute()
+                                    .left(gpui::px(style.metrics.padding() * 2.))
+                                    .top_0()
+                                    .bottom_0()
+                                    .right_0()
+                                    .flex()
+                                    .items_center()
+                                    .child(
+                                        hbs_ui::TruncatedLabel::new(
+                                            ("diagram-short", i),
+                                            data.captions[i].clone(),
+                                            row_look.clone(),
+                                        )
+                                        .secondary(),
+                                    ),
+                            )
                         });
                     div()
                         .size_full()
@@ -275,6 +311,7 @@ pub fn create_diagram(
         let analysis = services.analysis.read(cx).snapshot(document);
         let now = services.analysis.read(cx).now(document);
         let mut view = DiagramView {
+            fold_focus: hbs_ui::focus_handle(tab_index + 1, cx),
             document,
             services,
             appearance,
@@ -649,6 +686,37 @@ impl DiagramView {
         self.fold_node(i, folded, cx);
         Ok(())
     }
+    fn fold_all(&mut self, fold: bool, cx: &mut Context<Self>) {
+        let Some(layout) = self.layout.clone() else {
+            return;
+        };
+        if !fold {
+            self.closed = Arc::default();
+            self.change_visibility(cx);
+            return;
+        }
+        let task = cx.background_spawn({
+            let l = layout.clone();
+            async move {
+                l.nodes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, n)| n.chain.foldable)
+                    .map(|(i, _)| i)
+                    .collect()
+            }
+        });
+        cx.spawn(async move |v, cx| {
+            let all = task.await;
+            let _ = v.update(cx, |v, cx| {
+                if v.layout.as_ref().is_some_and(|l| Arc::ptr_eq(l, &layout)) {
+                    v.closed = Arc::new(all);
+                    v.change_visibility(cx);
+                }
+            });
+        })
+        .detach();
+    }
     fn fold_node(&mut self, i: usize, folded: bool, cx: &mut Context<Self>) {
         let changed = if folded {
             Arc::make_mut(&mut self.closed).insert(i)
@@ -772,7 +840,9 @@ impl Render for DiagramView {
             .min_h_0()
             .flex()
             .flex_col()
-            .children(self.frame.message.clone().and_then(|text| {
+            .children(self.frame.message.clone().filter(|text| {
+                self.frame.state != DerivedState::Current || text.as_ref() != self.frame.state.label_in(crate::model_language(style.language))
+            }).and_then(|text| {
                 let (icon, tone) = self.frame.state.style(hbs_ui::DERIVED_STYLES);
                 hbs_ui::StatusLabel::new(text, icon, tone, self.appearance.clone()).ok()
             }))
@@ -803,7 +873,11 @@ impl Render for DiagramView {
                     .read(cx)
                     .selected()
                     .filter(|i| *i < data.chain.len());
-                el.child(
+                let view=cx.weak_entity();
+                let fold=self.closed.is_empty();
+                el.child(div().flex().items_center().justify_between().child(hbs_ui::painted_text(lang.label("Plan","계획")))
+                    .child(hbs_ui::Button::new("diagram-fold-all",if fold {lang.label("Collapse all","모두 접기")}else{lang.label("Expand all","모두 펼치기")},&self.fold_focus,self.appearance.clone()).on_activate(move |_,cx|{let _=view.update(cx,|v,cx|v.fold_all(fold,cx));})))
+                .child(
                     div()
                         .flex()
                         .flex_shrink_0()

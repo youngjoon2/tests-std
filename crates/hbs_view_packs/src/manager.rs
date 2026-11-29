@@ -6,6 +6,8 @@ pub(super) struct Controls {
     pub(super) interpreter: Entity<TextInput>,
     pub(super) id: Entity<TextInput>,
     focus: [FocusHandle; 6],
+    more: Entity<hbs_ui::menu::Menu>,
+    region: hbs_ui::FocusRegion,
     _subscriptions: Vec<Subscription>,
 }
 impl Controls {
@@ -44,7 +46,39 @@ impl Controls {
                 cx.notify()
             }
         }));
+        use hbs_ui::menu::{Menu, MenuEntry, MenuSelected};
+        let more = cx.new(|cx| {
+            Menu::new(
+                "더 보기",
+                [
+                    ("Mark as in development", "개발 중으로 지정"),
+                    ("Refresh", "새로 고침"),
+                ]
+                .into_iter()
+                .map(|(en, ko)| MenuEntry::new(ko).with_english(Some(en.into())))
+                .collect(),
+                look.clone(),
+                tab + 10,
+                cx,
+            )
+            .with_english("More")
+            .with_trigger_icon(hbs_ui::icons::Icon::More)
+        });
+        subs.push(cx.subscribe(
+            &more,
+            |panel, _, event: &MenuSelected, cx| match event.index {
+                0 => panel.request(Op::Develop, cx),
+                1 => {
+                    if let Some(reg) = &panel.registries {
+                        reg.update(cx, |r, cx| r.reload(cx));
+                    }
+                }
+                _ => {}
+            },
+        ));
         Self {
+            more,
+            region: hbs_ui::FocusRegion::new(tab, cx),
             folder,
             interpreter,
             id,
@@ -714,6 +748,7 @@ impl PacksPanel {
                 .into_iter()
                 .enumerate()
                 .map(|(i, (text, icon))| DetailLine {
+                    field: None,
                     text: text.into(),
                     icon,
                     heading: headings.contains(&i),
@@ -733,85 +768,146 @@ impl PacksPanel {
         })
         .detach();
     }
-    pub(super) fn controls_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let lang = self.look.read(cx).snapshot().language;
+    pub fn open_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(c) = &self.controls {
+            self.install_open = true;
+            c.folder.focus_handle(cx).focus(window, cx);
+            cx.notify();
+        }
+    }
+    fn close_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.install_open = false;
+        if let Some(c) = &self.controls {
+            c.focus[5].focus(window, cx);
+        }
+        cx.notify();
+    }
+    pub(super) fn controls_view(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let c = self.controls.as_ref()?;
         let style = self.look.read(cx).snapshot();
-        let mut form = div()
-            .flex()
-            .flex_wrap()
-            .gap(gpui::px(style.metrics.padding()));
-        for (label, input) in [
-            (
-                lang.label("Absolute pack folder path", "팩 폴더 절대 경로"),
-                &c.folder,
-            ),
-            (
-                lang.label("Absolute interpreter path", "인터프리터 절대 경로"),
-                &c.interpreter,
-            ),
-            (lang.label("Pack ID to permit", "허용할 팩 id"), &c.id),
-        ] {
-            form = form.child(
-                div()
-                    .flex_1()
-                    .min_w(gpui::px(style.metrics.rem_pixels(14.)))
-                    .flex()
-                    .flex_col()
-                    .child(label)
-                    .child(input.clone()),
-            );
-        }
-        let mut buttons = div()
-            .flex()
-            .flex_wrap()
-            .gap(gpui::px(style.metrics.padding()));
-        for (i, (op, key, title)) in operations(lang).iter().copied().enumerate() {
-            let v = cx.weak_entity();
-            let disabled = self.disabled[i];
-            // A button that is off has its own reason beside it.
-            buttons = buttons.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        Button::new(key, title, &c.focus[i], self.look.clone())
-                            .unavailable(self.reasons[i].clone())
-                            .disabled(disabled)
-                            .on_activate(move |_, cx| {
-                                let _ = v.update(cx, |p, cx| p.request(op, cx));
-                            }),
-                    )
-                    .children(
-                        self.reasons[i]
-                            .clone()
-                            .filter(|_| disabled)
-                            .map(hbs_ui::painted_text),
-                    ),
-            );
-        }
+        let lang = style.language;
         let view = cx.weak_entity();
-        buttons = buttons.child(
-            Button::new(
-                "pack-refresh",
-                lang.label("Refresh", "새로 고침"),
-                &c.focus[5],
-                self.look.clone(),
-            )
-            .on_activate(move |_, cx| {
-                let _ = view.update(cx, |v, cx| {
-                    if let Some(reg) = &v.registries {
-                        reg.update(cx, |r, cx| r.reload(cx));
-                    }
-                });
-            }),
-        );
         Some(
             div()
                 .flex()
-                .flex_col()
-                .child(form)
-                .child(buttons)
+                .items_center()
+                .justify_between()
+                .child(style.section(lang.label("Packs", "팩")))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .child(
+                            Button::new(
+                                "pack-folder-dialog",
+                                lang.label("Install from folder…", "폴더에서 설치…"),
+                                &c.focus[5],
+                                self.look.clone(),
+                            )
+                            .on_activate(move |window, cx| {
+                                let _ = view.update(cx, |panel, cx| panel.open_install(window, cx));
+                            }),
+                        )
+                        .child(c.more.clone()),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn op_control(&self, i: usize, c: &Controls, cx: &Context<Self>) -> AnyElement {
+        let style = self.look.read(cx).snapshot();
+        let (op, key, title) = operations(style.language)[i];
+        let view = cx.weak_entity();
+        div()
+            .min_w_0()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .child(
+                Button::new(key, title, &c.focus[i], self.look.clone())
+                    .disabled_reason(self.reasons[i].clone())
+                    .disabled(self.disabled[i])
+                    .on_activate(move |_, cx| {
+                        let _ = view.update(cx, |p, cx| p.request(op, cx));
+                    }),
+            )
+            .children(
+                self.reasons[i]
+                    .as_ref()
+                    .filter(|r| {
+                        self.disabled[i]
+                            && (i.is_multiple_of(2) || self.reasons[i - 1].as_ref() != Some(*r))
+                    })
+                    .map(|r| {
+                        hbs_ui::TruncatedLabel::new(
+                            ("pack-refusal", i),
+                            r.clone(),
+                            self.look.clone(),
+                        )
+                        .secondary()
+                    }),
+            )
+            .into_any_element()
+    }
+    pub(super) fn permissions(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let c = self.controls.as_ref()?;
+        let style = self.look.read(cx).snapshot();
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(gpui::px(style.metrics.padding()))
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .child(style.language.label("Pack ID to permit", "허용할 팩 id"))
+                        .child(c.id.clone()),
+                )
+                .child(self.op_control(2, c, cx))
+                .child(self.op_control(3, c, cx))
+                .into_any_element(),
+        )
+    }
+    pub(super) fn install_dialog(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let c = self.controls.as_ref().filter(|_| self.install_open)?;
+        let style = self.look.read(cx).snapshot();
+        let lang = style.language;
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(gpui::px(style.metrics.padding()))
+            .child(style.section_row(
+                lang.label("Absolute pack folder path", "팩 폴더 절대 경로"),
+                c.folder.clone(),
+            ))
+            .child(style.section_row(
+                lang.label("Absolute interpreter path", "인터프리터 절대 경로"),
+                c.interpreter.clone(),
+            ))
+            .children(self.message.clone())
+            .when(self.report.is_some(), |d| {
+                d.child(
+                    div()
+                        .h(gpui::px(style.metrics.row_height() * 5.))
+                        .child(self.details.clone()),
+                )
+            });
+        let view = cx.weak_entity();
+        let dialog = hbs_ui::modal::DialogFrame::new(
+            style,
+            lang.label("Install from folder…", "폴더에서 설치…"),
+            body,
+            move |window, cx| {
+                let _ = view.update(cx, |p, cx| p.close_install(window, cx));
+            },
+        )
+        .right(self.op_control(0, c, cx))
+        .right(self.op_control(1, c, cx));
+        Some(
+            c.region
+                .element("pack-install-form", style, dialog)
+                .w_full()
                 .into_any_element(),
         )
     }

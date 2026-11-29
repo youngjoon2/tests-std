@@ -10,23 +10,45 @@ use std::collections::{BTreeMap, HashMap};
 pub(crate) struct Slot {
     pub title: SharedString,
     pub counts: SharedString,
+    pub counters: Vec<(hbs_ui::icons::Icon, SharedString)>,
     pub roles: Vec<RoleRow>,
     pub number: Option<usize>,
     pub row_count: usize,
-    pub preview: SharedString,
+    pub group: Option<SharedString>,
+    pub preview: Option<hbs_ui::lane::LaneShape>,
     pub readings: HashMap<LineId, SharedString>,
 }
 pub(crate) struct RoleRow {
     pub name: SharedString,
+    pub device: Option<SharedString>,
     pub events: SharedString,
     pub action: bool,
     pub windows: std::sync::Arc<[hbs_ui::lane::LaneShape]>,
+}
+
+#[derive(Clone)]
+pub(crate) struct SlotRowSummary {
+    pub label: SharedString,
+    pub location: SharedString,
+    pub icon: hbs_ui::icons::Icon,
 }
 
 struct Fact {
     kind: &'static str,
     role: Option<String>,
     short: SharedString,
+}
+
+fn kind_icon(kind: &str) -> hbs_ui::icons::Icon {
+    use hbs_ui::icons::Icon;
+    match kind {
+        "within" => Icon::Square,
+        "expect" | "always" | "never" => Icon::Search,
+        "wait" | "wait until" => Icon::Pause,
+        "let" => Icon::Command,
+        "call" => Icon::Link,
+        _ => Icon::Run,
+    }
 }
 
 fn fact(kind: &NodeKind, lang: UiLanguage) -> Option<Fact> {
@@ -86,16 +108,40 @@ pub(crate) fn build(
     text: &TextDocument,
     lanes: &crate::lanes::LanesByCard,
     lang: UiLanguage,
-) -> (Vec<Slot>, HashMap<LineId, SharedString>) {
+) -> (Vec<Slot>, HashMap<LineId, SlotRowSummary>) {
     let script = analysis.script.as_deref();
     let file = analysis.projection.as_deref().map_or(0, |p| p.file);
     let mut facts = HashMap::new();
+    let mut groups = HashMap::new();
+    let mut devices = HashMap::<String, Option<SharedString>>::new();
     let mut window_roles = HashMap::<LineId, Vec<String>>::new();
     let mut stack: Vec<_> = script
         .into_iter()
-        .flat_map(|s| s.nodes.iter().map(|n| (n, None)))
+        .flat_map(|s| s.nodes.iter().map(|n| (n, None, None::<SharedString>)))
         .collect();
-    while let Some((node, window)) = stack.pop() {
+    while let Some((node, window, parent_group)) = stack.pop() {
+        if let NodeKind::Uses(binding) = &node.kind {
+            devices
+                .entry(binding.role.value.as_str().to_owned())
+                .and_modify(|declared| *declared = None)
+                .or_insert_with(|| Some(binding.type_name.value.as_str().to_owned().into()));
+        }
+        let name = match &node.kind {
+            NodeKind::Setup => Some("setup"),
+            NodeKind::Teardown => Some("teardown"),
+            NodeKind::Test(title) => Some(title.value.as_str()),
+            _ => None,
+        };
+        let group = match (name, text.line(node.line)) {
+            (Some(name), Some(line)) => Some(
+                hbs_ui::ui_format!(lang, "{name} · line {}", "{name} · {}줄", line.number).into(),
+            ),
+            _ => parent_group,
+        };
+        if let Some(group) = &group {
+            groups.insert(node.line, group.clone());
+        }
+
         if let Some(f) = fact(&node.kind, lang) {
             if let (Some(window), Some(role)) = (window, &f.role) {
                 let names = window_roles.entry(window).or_default();
@@ -110,22 +156,28 @@ pub(crate) fn build(
         } else {
             window
         };
-        stack.extend(node.children.iter().map(|n| (n, window)));
+        stack.extend(node.children.iter().map(|n| (n, window, group.clone())));
     }
     let mut slots: Vec<_> = cards
         .iter()
         .map(|card| Slot {
+            group: (card.source.file == file)
+                .then(|| groups.get(&card.source.line).cloned())
+                .flatten(),
             title: card
                 .title
                 .as_deref()
+                .map(ToOwned::to_owned)
                 .or_else(|| {
-                    facts
+                    let f = facts
                         .get(&card.source.line)
-                        .filter(|_| card.source.file == file)
-                        .map(|f| f.short.as_str())
+                        .filter(|_| card.source.file == file)?;
+                    Some(f.role.as_ref().map_or_else(
+                        || card.raw.trim().to_owned(),
+                        |r| format!("{r}.{}", f.short),
+                    ))
                 })
-                .unwrap_or(&card.raw)
-                .to_owned()
+                .unwrap_or_else(|| card.raw.to_string())
                 .into(),
             number: (card.source.file == file)
                 .then(|| text.line(card.source.line))
@@ -137,7 +189,6 @@ pub(crate) fn build(
     let mut counts = vec![BTreeMap::<&str, usize>::new(); cards.len()];
     let mut roles = vec![Vec::<(String, Vec<SharedString>, bool)>::new(); cards.len()];
     let mut indices = HashMap::<(usize, &str), usize>::new();
-    let mut marks = vec![String::new(); cards.len()];
     let mut owners = Vec::<Option<usize>>::with_capacity(rows.len());
     for row in rows {
         let slot = row
@@ -150,16 +201,6 @@ pub(crate) fn build(
         }
         if let (Some(i), Some(f)) = (slot, row.line.and_then(|l| facts.get(&l))) {
             *counts[i].entry(f.kind).or_default() += 1;
-            if marks[i].chars().count() < 12 {
-                marks[i].push(match f.kind {
-                    "within" => '━',
-                    "wait" | "wait until" => '┄',
-                    "always" => '▬',
-                    "never" => '▧',
-                    "expect" => '◆',
-                    _ => '│',
-                });
-            }
             if let Some(role) = &f.role {
                 if matches!(f.kind, "expect" | "always" | "never" | "wait until" | "let")
                     && let Some(line) = row.line
@@ -178,13 +219,7 @@ pub(crate) fn build(
             }
         }
     }
-    for (i, (((slot, counts), roles), marks)) in slots
-        .iter_mut()
-        .zip(counts)
-        .zip(roles)
-        .zip(marks)
-        .enumerate()
-    {
+    for (i, ((slot, counts), roles)) in slots.iter_mut().zip(counts).zip(roles).enumerate() {
         let mut windows = HashMap::<&str, Vec<hbs_ui::lane::LaneShape>>::new();
         if cards[i].source.file == file
             && let Some(card) = lanes.get(&cards[i].source.line)
@@ -196,6 +231,7 @@ pub(crate) fn build(
                 if lane.source.file != file {
                     continue;
                 }
+                slot.preview.get_or_insert(shape);
                 let owner = lane
                     .owner
                     .filter(|o| o.file == file)
@@ -213,18 +249,32 @@ pub(crate) fn build(
                 }
             }
         }
+        for (&kind, count) in &counts {
+            let icon = kind_icon(kind);
+            let text: SharedString = match (kind, lanes.get(&cards[i].source.line)) {
+                ("within", Some(card)) if cards[i].source.file == file && card.axis.span() != 0 => {
+                    hbs_workspace::plan_length_text_in(
+                        hbs_plan::Length::Known(hbs_schema::Nanos(card.axis.span())),
+                        crate::model_language(lang),
+                    )
+                    .into()
+                }
+                _ => count.to_string().into(),
+            };
+            slot.counters.push((icon, text));
+        }
         slot.counts = counts
             .iter()
             .map(|(name, n)| format!("{name} {n}"))
             .collect::<Vec<_>>()
             .join(" · ")
             .into();
-        slot.preview = marks.into();
         slot.roles = roles
             .into_iter()
             .map(|(name, words, action)| RoleRow {
                 action,
                 windows: windows.remove(name.as_str()).unwrap_or_default().into(),
+                device: devices.get(&name).cloned().flatten(),
                 name: name.into(),
                 events: words
                     .iter()
@@ -238,12 +288,26 @@ pub(crate) fn build(
     let short = facts
         .into_iter()
         .filter_map(|(line, f)| {
-            let number = text.line(line)?.number;
-            let summary = f.role.map_or_else(
-                || f.short.to_string(),
-                |role| format!("{role} · {}", f.short),
-            );
-            Some((line, format!("{number}  {summary}").into()))
+            let physical = text.line(line)?;
+            let raw = text.text(physical.content)?.trim();
+            let label = if f.kind == lang.label("Action", "동작") {
+                match f.role {
+                    Some(role) => format!("{role}.{}", f.short),
+                    None => raw.to_owned(),
+                }
+            } else {
+                raw.to_owned()
+            };
+            let icon = kind_icon(f.kind);
+            let number = physical.number;
+            Some((
+                line,
+                SlotRowSummary {
+                    label: label.into(),
+                    location: hbs_ui::ui_format!(lang, "Line {number}", "{number}줄").into(),
+                    icon,
+                },
+            ))
         })
         .collect();
     (slots, short)

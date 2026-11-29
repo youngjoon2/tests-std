@@ -43,9 +43,12 @@ pub struct RunPanel {
     series_lines: Arc<[(SharedString, Icon)]>,
     series_basis: Option<SeriesBasis>,
     /// The focus of [결과 보기] (FX-RES).
-    results_focus: FocusHandle,
+    output: Arc<[SharedString]>,
+    tab: PanelTab,
+    tab_focus: [FocusHandle; 3],
+    docked_tools: bool,
     /// The inspection of the run's halt (FX-LIVE), made in `show`; empty unless halted.
-    inspection: Arc<[(SharedString, Icon)]>,
+    inspection: crate::inspection::InspectionView,
     /// The breakpoint list (FX-BRK).
     breakpoints: Entity<crate::BreakpointList>,
     /// The plan replay the debug keys walk while there is no run (FX-REPLAY), and what the
@@ -72,7 +75,6 @@ pub struct RunPanel {
 /// The panel's places in the Tab order, after its own `tab_index` (FX-ASK3 F2): no two handles
 /// share one. The panel's own nine, [결과 보기], the breakpoint list and its three buttons, then
 /// the answers of a person line.
-const RESULTS_TAB: isize = 9;
 const BREAKPOINTS_TAB: isize = 10;
 const PERSON_TAB: isize = BREAKPOINTS_TAB + crate::breakpoints::TAB_STOPS;
 pub fn create_run_panel(
@@ -176,8 +178,13 @@ pub fn create_run_panel(
             end_basis: None,
             series_lines: Arc::from([]),
             series_basis: None,
-            results_focus: focus_handle(tab_index + RESULTS_TAB, cx),
-            inspection: Arc::from([]),
+            output: Arc::from([]),
+            tab: PanelTab::Inspect,
+            tab_focus: std::array::from_fn(|i| {
+                focus_handle(tab_index + PERSON_TAB + 2 + i as isize, cx)
+            }),
+            docked_tools: false,
+            inspection: Default::default(),
             breakpoints,
             replaying: None,
             replay_frame: None,
@@ -256,7 +263,7 @@ impl RunPanel {
     /// role reading of the run's monitor with its origin, source and age (`역할 읽기 · <역할>.<읽기>.
     /// <필드> · <값> · <출처> · <원천> · 나이 <n> · <시계> 시계`). Empty while the run is not halted.
     pub fn inspection(&self) -> Arc<[(SharedString, Icon)]> {
-        self.inspection.clone()
+        self.inspection.lines.clone()
     }
     /// The host's answer to how many rounds each loop around a running line has
     /// ([`crate::LoopRounds`]): the iteration of a running frame is shown with its total.
@@ -471,10 +478,41 @@ impl RunPanel {
             .zip(self.started_by_words.as_ref())
             .and_then(|(run, words)| words(run, lang));
         // The inspection of a halt (FX-LIVE): the run's observation and its monitor's values.
-        self.inspection = current.map_or_else(
-            || Arc::from([]),
-            |r| crate::inspection::lines(lang, r, &st, self.registry.as_deref()),
-        );
+        self.output = current
+            .and_then(|r| crate::inspection::monitor_of(r, &st))
+            .map_or_else(
+                || Arc::from([]),
+                |monitor| {
+                    let mut rows: Vec<SharedString> = monitor
+                        .batches
+                        .iter()
+                        .rev()
+                        .flat_map(|batch| {
+                            batch.console.iter().rev().map(move |line| {
+                                format!(
+                                    "{} · {} · {line}",
+                                    crate::debug_controls::clock_text(lang, &batch.clock),
+                                    hbs_runs::time_text::nanos_text(batch.at.0)
+                                )
+                                .into()
+                            })
+                        })
+                        .take(crate::inspection::INSPECTION_ROWS_MAX + 1)
+                        .collect();
+                    if rows.len() > crate::inspection::INSPECTION_ROWS_MAX {
+                        rows.truncate(crate::inspection::INSPECTION_ROWS_MAX);
+                        rows.push(
+                            lang.label("Earlier output omitted", "앞의 출력 생략")
+                                .into(),
+                        );
+                    }
+                    rows.reverse();
+                    rows.into()
+                },
+            );
+        self.inspection = current.map_or_else(Default::default, |r| {
+            crate::inspection::lines(lang, r, &st, self.registry.as_deref())
+        });
         // The person line asked now (FX-ASK2), its time left on the model's clock; or, while
         // none is asked, how the last line ended without the person's answer (FX-ASK3).
         let person =
@@ -779,6 +817,161 @@ impl Focusable for RunPanel {
         self.focus[0].clone()
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PanelTab {
+    Inspect,
+    Breakpoints,
+    Output,
+}
+struct RunTools {
+    panel: Entity<RunPanel>,
+    _updated: Subscription,
+}
+impl Render for RunTools {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.panel.update(cx, |v, cx| v.toolbar(cx))
+    }
+}
+pub(crate) fn reason(
+    lang: hbs_ui::UiLanguage,
+    state: Option<&ActionState>,
+) -> Option<SharedString> {
+    match state {
+        Some(ActionState::Enabled) => None,
+        Some(ActionState::Unavailable(r)) => {
+            Some(hbs_ui::ui_format!(lang, "Unavailable ({r})", "쓸 수 없음({r})").into())
+        }
+        None => Some(lang.label("Searching", "찾는 중").into()),
+    }
+}
+impl RunPanel {
+    pub fn header_tools(&mut self, cx: &mut Context<Self>) -> gpui::AnyView {
+        self.docked_tools = true;
+        let panel = cx.entity();
+        cx.notify();
+        cx.new(|cx| RunTools {
+            _updated: cx.observe(&panel, |_, _, cx| cx.notify()),
+            panel,
+        })
+        .into()
+    }
+    pub fn select_tab(&mut self, tab: PanelTab, cx: &mut Context<Self>) {
+        self.tab = tab;
+        cx.notify();
+    }
+    pub fn show_results(&mut self, cx: &mut Context<Self>) {
+        if self
+            .snapshot
+            .current
+            .as_ref()
+            .is_some_and(|r| r.phase == Phase::Ended)
+        {
+            cx.emit(ShowResults);
+        }
+    }
+    fn toolbar(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let lang = self.appearance.read(cx).snapshot().language;
+        let d = self.frame.debug.as_ref();
+        let mut bar = div().flex().items_center();
+        if self.replay_frame.is_some() {
+            bar = bar.children(self.replay_toolbar(cx));
+        } else {
+            bar = bar.children(self.debug_toolbar(cx));
+        }
+        let drawn = d
+            .filter(|_| self.run_in_progress())
+            .map(|d| (d.id, d.observation.token));
+        for (i, id, label, icon, key, state) in [
+            (
+                1,
+                "run-stop",
+                lang.label("Stop", "정지"),
+                Icon::Square,
+                "Shift+F5",
+                self.frame.stop.as_ref(),
+            ),
+            (
+                2,
+                "run-rerun",
+                lang.label("Rerun last", "마지막 실행 다시"),
+                Icon::Rerun,
+                "Ctrl+Shift+F5",
+                self.frame.rerun.as_ref(),
+            ),
+        ] {
+            let v = cx.weak_entity();
+            bar = bar.child(
+                Button::new(
+                    id,
+                    format!("{label}  {key}"),
+                    &self.focus[i],
+                    self.appearance.clone(),
+                )
+                .icon_only(icon)
+                .disabled_reason(reason(lang, state))
+                .on_activate(move |w, cx| {
+                    let _ = v.update(cx, |v, cx| {
+                        let result = if i == 2 {
+                            v.rerun(w, cx)
+                        } else if let Some((id, token)) = drawn {
+                            v.send_debug(id, token, hbs_runs::DebugOperation::Stop, cx)
+                        } else {
+                            v.stop(w, cx)
+                        };
+                        if let Err(e) = result {
+                            v.notice(crate::words(|lang| e.text(lang)), cx);
+                        }
+                    });
+                }),
+            );
+        }
+        if let Some(replay) = &self.replay_frame {
+            bar = bar.child(crate::label(
+                lang,
+                replay.position.clone(),
+                if replay.stale {
+                    Icon::Refresh
+                } else {
+                    Icon::Info
+                },
+                &self.appearance,
+            ));
+        } else if let Some(debug) = d {
+            bar = bar.child(crate::label(
+                lang,
+                debug.position.clone(),
+                if self.clock.is_some()
+                    || matches!(debug.observation.state, Known::Known(state) if state.is_halt())
+                {
+                    Icon::Warning
+                } else {
+                    Icon::Info
+                },
+                &self.appearance,
+            ));
+            bar = bar.children(
+                debug
+                    .bench_power
+                    .iter()
+                    .chain(&debug.remaining)
+                    .map(|t| crate::label(lang, t.clone(), Icon::Warning, &self.appearance)),
+            );
+        }
+        if d.is_none() && self.replay_frame.is_none() {
+            let state =
+                self.frame.status.as_deref().unwrap_or(
+                    hbs_schema::language::StatusWord::NoActiveRun.label_with(lang.labels()),
+                );
+            bar = bar.child(crate::label(
+                lang,
+                state.to_owned(),
+                Icon::Info,
+                &self.appearance,
+            ));
+        }
+        bar.into_any_element()
+    }
+}
 impl Render for RunPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let lang = self.appearance.read(cx).snapshot().language;
@@ -793,76 +986,6 @@ impl Render for RunPanel {
         ) {
             return surface;
         }
-        let mut toolbar = div().flex().flex_wrap();
-        let cells = [
-            (lang.label("Start", "시작"), self.frame.start.as_ref()),
-            (lang.label("Stop", "정지"), self.frame.stop.as_ref()),
-            (
-                lang.label("Rerun last", "마지막 실행 다시"),
-                self.frame.rerun.as_ref(),
-            ),
-        ];
-        // A finished run's results are one press away (FX-RES, FR-UXB-33): the host brings the
-        // results panel forward, which shows that run's record.
-        let ended = self
-            .snapshot
-            .current
-            .as_deref()
-            .is_some_and(|run| run.phase == Phase::Ended);
-        for (i, (label, state)) in cells.into_iter().enumerate() {
-            let this = cx.weak_entity();
-            // The token drawn is the one the press sends; a finished run's last report sends
-            // nothing (its Stop is off, or the plan replay's).
-            let drawn = self
-                .frame
-                .debug
-                .as_ref()
-                .filter(|_| self.run_in_progress())
-                .map(|d| (d.id, d.observation.token));
-            toolbar = toolbar.child(
-                Button::new(
-                    ["run-start", "run-stop", "run-rerun"][i],
-                    button_text(lang, label, state),
-                    &self.focus[i],
-                    self.appearance.clone(),
-                )
-                .disabled(state != Some(&ActionState::Enabled))
-                .on_activate(move |w, cx| {
-                    let _ = this.update(cx, |v, cx| {
-                        let result = match i {
-                            0 => {
-                                cx.emit(RunPanelEvent::Settings);
-                                Ok(())
-                            }
-                            1 => match drawn {
-                                Some((id, token)) => {
-                                    v.send_debug(id, token, hbs_runs::DebugOperation::Stop, cx)
-                                }
-                                None => v.stop(w, cx),
-                            },
-                            _ => v.rerun(w, cx),
-                        };
-                        if let Err(e) = result {
-                            v.notice(crate::words(|lang| e.text(lang)), cx);
-                        }
-                    });
-                }),
-            );
-        }
-        if ended {
-            let this = cx.weak_entity();
-            toolbar = toolbar.child(
-                Button::new(
-                    "run-results",
-                    lang.label("Show results", "결과 보기"),
-                    &self.results_focus,
-                    self.appearance.clone(),
-                )
-                .on_activate(move |_, cx| {
-                    let _ = this.update(cx, |_, cx| cx.emit(ShowResults));
-                }),
-            );
-        }
         let status = self
             .frame
             .status
@@ -875,110 +998,251 @@ impl Render for RunPanel {
             Some(hbs_runs::RunTone::Error) => Icon::Error,
             Some(hbs_runs::RunTone::Info) | None => Icon::Info,
         };
-        focus_scope("run-panel", &self.focus[0], style)
-            .size_full()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            // The person line the run asks now and its answers (FX-ASK2): first, as the run
-            // waits for nothing else.
-            .children(self.person_area(cx))
-            .child(crate::label(
-                lang,
-                self.frame.stage.clone(),
-                Icon::Info,
-                &self.appearance,
+        let (status, icon) = match &self.frame.debug {
+            Some(debug)
+                if self.frame.phase == Some(Phase::Running)
+                    && matches!(debug.observation.state, Known::Known(state) if state.is_halt()) =>
+            {
+                (debug.state.as_str(), Icon::Warning)
+            }
+            _ => (status, icon),
+        };
+        let path = self
+            .frame
+            .dut
+            .as_ref()
+            .map(|p| p.to_string_lossy().to_string());
+        let profile = path
+            .as_ref()
+            .and_then(|p| std::path::Path::new(p).file_name())
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| {
+                lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
+                    .to_owned()
+            });
+        let run = style
+            .section(lang.label("Run", "실행"))
+            .child(style.section_row(
+                lang.label("Kind", "종류"),
+                crate::label(lang, self.frame.stage.clone(), Icon::Info, &self.appearance),
             ))
+            .child(style.section_row(
+                lang.label("State", "상태"),
+                crate::label(lang, status.to_owned(), icon, &self.appearance),
+            ))
+            .when_some(self.frame.debug.as_ref(), |section, debug| {
+                section.child(style.section_row(
+                    lang.label("Observation time", "관찰 시각"),
+                    debug.timestamp.clone(),
+                ))
+            })
+            .when_some(self.replay_frame.as_ref(), |section, replay| {
+                section.child(style.section_row(lang.label("Plan", "계획"), replay.clock.clone()))
+            });
+        let profiles = style
+            .section(lang.label("DUT profiles", "DUT 프로필"))
             .child(
-                self.frame
-                    .dut
-                    .as_ref()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_else(|| {
+                hbs_ui::TruncatedLabel::new("run-profile", profile, self.appearance.clone())
+                    .with_tooltip(path.unwrap_or_else(|| {
                         lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
                             .into()
-                    }),
+                    })),
             )
+            .children(
+                self.series_lines
+                    .iter()
+                    .map(|(text, icon)| crate::label(lang, text.clone(), *icon, &self.appearance)),
+            );
+        let summary = div()
+            .id("run-summary")
+            .debug_selector(|| "run-summary-column".into())
+            .w(gpui::relative(0.33))
+            .max_w(gpui::px(style.metrics.rem_pixels(32.)))
+            .min_w_0()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(run)
+            .child(profiles)
             .children(
                 self.started_by
                     .iter()
                     .map(|(text, icon)| crate::label(lang, text.clone(), *icon, &self.appearance)),
             )
-            .child(crate::label(
-                lang,
-                status.to_owned(),
-                icon,
-                &self.appearance,
-            ))
             .children(
                 self.end_summary
                     .iter()
                     .map(|(text, icon)| crate::label(lang, text.clone(), *icon, &self.appearance)),
             )
             .children(
-                self.end_facts
-                    .iter()
-                    .map(|(text, icon)| crate::label(lang, text.clone(), *icon, &self.appearance)),
-            )
-            .children(
-                self.series_lines
-                    .iter()
-                    .map(|(text, icon)| crate::label(lang, text.clone(), *icon, &self.appearance)),
-            )
-            .child(toolbar)
-            // One source of a position at a time (FX-REPLAY): the plan replay's toolbar in place of
-            // a finished run's debug toolbar; a run in progress has ended the replay.
-            .children(if self.replay_frame.is_some() {
-                self.replay_toolbar(cx)
-            } else {
-                self.debug_toolbar(cx)
-            })
-            .children(
                 self.frame
                     .message
                     .clone()
                     .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
-            )
+            );
+        let details = div()
+            .debug_selector(|| "run-tabs-column".into())
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .border_l_1()
+            .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
             .child(
-                div()
+                style.segment_group().children(
+                    [
+                        (
+                            PanelTab::Inspect,
+                            lang.label("Inspect", "들여다보기").to_owned(),
+                        ),
+                        (
+                            PanelTab::Breakpoints,
+                            format!(
+                                "{} {}",
+                                lang.label("Breakpoints", "중단점"),
+                                self.breakpoints.read(cx).rows().len()
+                            ),
+                        ),
+                        (PanelTab::Output, lang.label("Output", "출력").to_owned()),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (tab, name))| {
+                        let view = cx.weak_entity();
+                        Button::new(
+                            ("run-panel-tab", i),
+                            name,
+                            &self.tab_focus[i],
+                            self.appearance.clone(),
+                        )
+                        .kind(hbs_ui::ButtonKind::Segment)
+                        .selected(tab == self.tab)
+                        .on_activate(move |_, cx| {
+                            let _ = view.update(cx, |v, cx| {
+                                v.select_tab(tab, cx);
+                            });
+                        })
+                    }),
+                ),
+            )
+            .child(match self.tab {
+                PanelTab::Breakpoints => div()
                     .flex_1()
                     .min_h_0()
+                    .child(self.breakpoints.clone())
+                    .into_any_element(),
+                PanelTab::Output => div()
+                    .id("run-output")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .children(self.end_facts.iter().map(|(text, icon)| {
+                        crate::label(lang, text.clone(), *icon, &self.appearance)
+                    }))
+                    .children(self.output.iter().cloned().enumerate().map(|(i, line)| {
+                        hbs_ui::TruncatedLabel::new(
+                            ("run-output-line", i),
+                            line,
+                            self.appearance.clone(),
+                        )
+                        .code()
+                    }))
+                    .when(self.output.is_empty() && self.end_facts.is_empty(), |d| {
+                        d.child(lang.label("No recorded output", "기록된 출력 없음"))
+                    })
+                    .into_any_element(),
+                PanelTab::Inspect => div()
+                    .id("debug-inspect")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .children(
+                        self.positions
+                            .iter()
+                            .cloned()
+                            .map(|t| crate::label(lang, t, Icon::Info, &self.appearance)),
+                    )
+                    .when(!self.inspection.readings.is_empty(), |d| {
+                        let headers = [
+                            lang.label("Reading", "읽기"),
+                            lang.label("Value", "값"),
+                            lang.label("Origin", "출처"),
+                            lang.label("Source", "원천"),
+                            lang.label("Clock", "시계"),
+                        ];
+                        d.child(
+                            div().flex().children(
+                                headers.map(|h| {
+                                    div().min_w_0().flex_1().child(hbs_ui::painted_text(h))
+                                }),
+                            ),
+                        )
+                        .children(
+                            self.inspection
+                                .readings
+                                .iter()
+                                .enumerate()
+                                .map(|(i, cells)| {
+                                    let full = self.inspection.lines
+                                        [self.inspection.first_reading + i]
+                                        .0
+                                        .clone();
+                                    div()
+                                        .flex()
+                                        .border_t_1()
+                                        .border_color(
+                                            style.theme.color(hbs_ui::theme::Token::BorderVariant),
+                                        )
+                                        .children(cells.iter().enumerate().map(|(j, text)| {
+                                            let label = hbs_ui::TruncatedLabel::new(
+                                                ("inspect-cell", 5 * i + j),
+                                                text.clone(),
+                                                self.appearance.clone(),
+                                            )
+                                            .with_tooltip(full.clone());
+                                            div().min_w_0().flex_1().child(if j == 1 {
+                                                label.code()
+                                            } else {
+                                                label
+                                            })
+                                        }))
+                                }),
+                        )
+                    })
+                    .children(
+                        self.inspection
+                            .lines
+                            .iter()
+                            .enumerate()
+                            .filter(|(i, _)| {
+                                !(self.inspection.first_reading
+                                    ..self.inspection.first_reading
+                                        + self.inspection.readings.len())
+                                    .contains(i)
+                            })
+                            .map(|(_, (t, i))| crate::label(lang, t.clone(), *i, &self.appearance)),
+                    )
+                    .when(
+                        self.inspection.lines.is_empty() && self.positions.is_empty(),
+                        |d| d.child(lang.label("No halt inspection", "멈춤 들여다보기 없음")),
+                    )
+                    .into_any_element(),
+            });
+        focus_scope("run-panel", &self.focus[0], style)
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .when(!self.docked_tools, |body| body.child(self.toolbar(cx)))
+            .children(self.person_area(cx))
+            .child(
+                div()
                     .flex()
-                    .when(!self.positions.is_empty(), |area| {
-                        area.child(
-                            style
-                                .section(lang.label("Position", "위치"))
-                                .id("debug-position")
-                                .min_w_0()
-                                .flex_1()
-                                .overflow_y_scroll()
-                                .children(self.positions.iter().cloned().map(|text| {
-                                    crate::label(lang, text, Icon::Info, &self.appearance)
-                                })),
-                        )
-                    })
-                    .when(!self.inspection.is_empty(), |area| {
-                        area.child(
-                            style
-                                .section(lang.label("Halt inspection", "멈춤 들여다보기"))
-                                .id("debug-inspect")
-                                .min_w_0()
-                                .flex_1()
-                                .overflow_y_scroll()
-                                .children(self.inspection.iter().map(|(text, icon)| {
-                                    crate::label(lang, text.clone(), *icon, &self.appearance)
-                                })),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .child(self.breakpoints.clone()),
-                    ),
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .child(summary)
+                    .child(details),
             )
             .into_any_element()
     }

@@ -106,7 +106,7 @@ pub fn test_row(entry: u32, test: u32, depth: u16, label: &str, note: Option<&st
         label,
         ExplorerRowKind::Test,
         note,
-        None,
+        Some(Icon::Test),
     )
 }
 

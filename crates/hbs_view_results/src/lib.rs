@@ -115,6 +115,7 @@ pub struct ResultsFrame {
     /// frames, and at a `let` line what the value came from, FX-UI2e); `None` without a walk.
     pub position_words: Option<SharedString>,
     pub history_rows: Arc<[hbs_ui::tree::TreeRowFrame]>,
+    pub detail_rows: Arc<[hbs_ui::tree::TreeRowFrame]>,
     pub visible_rows: Arc<[hbs_ui::tree::TreeRowFrame]>,
     pub history: Option<HistoryState>,
     pub shown: Option<Arc<ShownRecord>>,

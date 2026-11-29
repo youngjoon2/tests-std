@@ -62,16 +62,16 @@ impl Section {
     pub(crate) fn hint(self, lang: hbs_ui::UiLanguage) -> &'static str {
         match self {
             Self::Tests => lang.label(
-                "Expand a script to see its tests",
-                "파일을 펼치면 테스트가 보입니다",
+                "Each file contains tests. Expand a file to choose a test and open its source.",
+                "파일마다 테스트가 있습니다. 파일을 펼쳐 테스트를 고르면 원문으로 이동합니다.",
             ),
             Self::Commands => lang.label(
-                "Groups declared in project scripts",
-                "프로젝트 스크립트에 선언된 그룹 명령",
+                "These commands are groups declared in project scripts. Select one to open its declaration.",
+                "프로젝트 스크립트에서 선언한 그룹 명령입니다. 명령을 고르면 선언으로 이동합니다.",
             ),
             Self::Profiles => lang.label(
-                "Board roles, device types and simulation model",
-                "보드의 역할, 장비 타입과 시뮬레이션 모델",
+                "A profile names the roles a board uses, their device types and its simulation model.",
+                "프로필마다 보드에서 쓰는 역할과 장비 타입, 시뮬레이션 모델을 정합니다.",
             ),
         }
     }
@@ -275,7 +275,7 @@ pub fn script_rows(
                             None => total.into(),
                         });
                     }
-                    file.label = entry.path.to_string_lossy().into();
+                    file.label = entry.path.to_string_lossy().replace('\\', "/").into();
                     rows.push(file);
                     if show {
                         for (n, test) in (0u32..)
@@ -294,7 +294,8 @@ pub fn script_rows(
                         continue;
                     }
                     for (ordinal, (group, _)) in snapshot.groups(number).iter().enumerate() {
-                        let mut notes = vec![entry.path.to_string_lossy().into()];
+                        let mut notes =
+                            vec![entry.path.to_string_lossy().replace('\\', "/").into()];
                         if snapshot.unsaved().binary_search(&number).is_ok() {
                             notes.push(saved_contents(lang).into());
                         }
@@ -305,7 +306,7 @@ pub fn script_rows(
                             label: group.clone().into(),
                             note: joined(notes),
                             kind: ExplorerRowKind::Group { ordinal },
-                            icon: Some(Icon::File),
+                            icon: Some(Icon::Group),
                         });
                     }
                 }
@@ -319,7 +320,7 @@ pub fn script_rows(
                     let mut file =
                         FileFacts::of(lang, snapshot, number).row(number, entry, Some(open));
                     file.depth = 1;
-                    file.label = entry.path.to_string_lossy().into();
+                    file.icon = Some(Icon::Device);
                     if chosen.is_some_and(|path| {
                         path.strip_prefix(snapshot.root()).ok() == Some(entry.path.as_ref())
                     }) {
@@ -338,7 +339,7 @@ pub fn script_rows(
                     }
                     rows.push(file);
                     if open {
-                        let mut detail = |ordinal, label: SharedString, note| {
+                        let mut detail = |ordinal, label: SharedString, note, icon| {
                             rows.push(ExplorerRow {
                                 entry: Some(number),
                                 test: None,
@@ -346,31 +347,68 @@ pub fn script_rows(
                                 label,
                                 kind: ExplorerRowKind::ProfileDetail { ordinal },
                                 note,
-                                icon: Some(Icon::Info),
+                                icon: Some(icon),
                             })
                         };
                         match data {
                             Some(hbs_workspace::ProjectProfile::Ready { roles, simulation }) => {
+                                detail(
+                                    0,
+                                    lang.label("Roles", "역할").into(),
+                                    Some(
+                                        lang.label(
+                                            "Names the tests use for devices",
+                                            "테스트에서 장비를 부르는 이름",
+                                        )
+                                        .into(),
+                                    ),
+                                    Icon::Role,
+                                );
                                 for (i, (name, kind)) in roles.iter().enumerate() {
-                                    detail(i, name.clone().into(), Some(kind.clone().into()));
-                                }
-                                if let Some(model) = simulation {
                                     detail(
-                                        roles.len(),
-                                        model.clone().into(),
-                                        Some(
-                                            lang.label("Simulation model", "시뮬레이션 모델")
-                                                .into(),
-                                        ),
+                                        i + 1,
+                                        name.clone().into(),
+                                        Some(kind.clone().into()),
+                                        Icon::Role,
                                     );
                                 }
+                                detail(
+                                    roles.len() + 1,
+                                    lang.label("Simulation model", "시뮬레이션 모델").into(),
+                                    Some(
+                                        lang.label(
+                                            "How the simulated board responds",
+                                            "시뮬레이션에서 보드가 응답하는 방식",
+                                        )
+                                        .into(),
+                                    ),
+                                    Icon::Monitor,
+                                );
+                                detail(
+                                    roles.len() + 2,
+                                    simulation
+                                        .as_ref()
+                                        .map(|model| last_segment(Path::new(model)))
+                                        .unwrap_or_else(|| {
+                                            lang.label("No model declared", "선언된 모델 없음")
+                                                .into()
+                                        }),
+                                    None,
+                                    Icon::Monitor,
+                                );
                             }
                             Some(hbs_workspace::ProjectProfile::Unavailable(words)) => detail(
                                 0,
                                 lang.select(&words.english, &words.korean).clone().into(),
                                 None,
+                                Icon::Warning,
                             ),
-                            None => detail(0, lang.label("Unknown", "알 수 없음").into(), None),
+                            None => detail(
+                                0,
+                                lang.label("Unknown", "알 수 없음").into(),
+                                None,
+                                Icon::Warning,
+                            ),
                         }
                     }
                 }
@@ -384,7 +422,7 @@ pub fn script_rows(
                     } else {
                         folder_row(lang, number, entry, false)
                     };
-                    row.label = entry.path.to_string_lossy().into();
+                    row.label = entry.path.to_string_lossy().replace('\\', "/").into();
                     row.depth = 1;
                     rows.push(row);
                 }
@@ -672,7 +710,7 @@ impl<'a> FileFacts<'a> {
             label: SharedString::from(&test.title),
             kind: ExplorerRowKind::Test,
             note: joined(notes),
-            icon: None,
+            icon: Some(Icon::Test),
         }
     }
 }

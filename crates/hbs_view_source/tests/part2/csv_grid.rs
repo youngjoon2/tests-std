@@ -24,13 +24,14 @@ fn csv_headers_fit_at_ui14_and_details_follow_the_painted_selection(cx: &mut gpu
         w.update(|window, cx| window.draw(cx).clear(cx));
         let (frame, rows) = w.update(|_, cx| view.read(cx).csv_frame(cx).unwrap());
         assert_eq!(rows.len(), 2);
-        assert_eq!(frame.columns.len(), 7);
+        assert_eq!(frame.columns.len(), 8);
         for (title, column) in [
+            "#",
             "TC#",
             "Sequence",
             "Command",
             "Params",
-            "WindowTime",
+            "WindowTime (ms)",
             "Description",
             ".hbt",
         ]
@@ -160,21 +161,21 @@ fn csv_slot_bands_hover_and_selection_fill_the_entire_row(cx: &mut gpui::TestApp
                 cx,
             )
         });
-        let paint = |w: &mut VisualTestContext, tokens: [Token; 4]| {
+        let paint = |w: &mut VisualTestContext, colors: [gpui::Hsla; 4]| {
             w.run_until_parked();
             w.update(|window, cx| {
                 window.draw(cx).clear(cx);
                 let (frame, _) = view.read(cx).csv_frame(cx).unwrap();
-                assert_eq!(frame.rows.len(), tokens.len());
+                assert_eq!(frame.rows.len(), colors.len());
                 let scale = window.scale_factor();
                 let rendered = window.painted_quads();
-                for ((i, rect), token) in frame.rows.iter().zip(tokens) {
-                    let color = solid_background(theme.color(token));
+                for ((i, rect), fill) in frame.rows.iter().zip(colors) {
+                    let color = solid_background(fill);
                     assert!(
                         rendered
                             .iter()
                             .any(|q| q.bounds == rect.scale(scale) && q.background == color),
-                        "{mode:?} row {i} lacks its full-width {token:?} background"
+                        "{mode:?} row {i} lacks its full-width {fill:?} background"
                     );
                     // Check the topmost fill, including both padding and text areas.
                     // An opaque cell div can hide the full-width row fill underneath.
@@ -201,17 +202,16 @@ fn csv_slot_bands_hover_and_selection_fill_the_entire_row(cx: &mut gpui::TestApp
                 frame.rows
             })
         };
-        use Token::{
-            EditorBackground as Plain, GhostHover as Hover, GhostSelected as Selected,
-            PanelBackground as Band,
-        };
-        let rows = paint(w, [Selected, Band, Band, Plain]);
+        use Token::{EditorBackground as Plain, GhostHover as Hover, PanelBackground as Band};
+        let selected = theme.selected_row_color();
+        let [band, plain, hover] = [Band, Plain, Hover].map(|token| theme.color(token));
+        let rows = paint(w, [selected, band, band, plain]);
         let point = rows[1].1.center();
         w.simulate_mouse_move(point, None, Modifiers::none());
-        paint(w, [Selected, Hover, Band, Plain]);
+        paint(w, [selected, hover, band, plain]);
         w.simulate_click(point, Modifiers::none());
-        paint(w, [Plain, Selected, Band, Plain]);
+        paint(w, [plain, selected, band, plain]);
         w.simulate_mouse_move(rows[3].1.center(), None, Modifiers::none());
-        paint(w, [Plain, Selected, Band, Hover]);
+        paint(w, [plain, selected, band, hover]);
     }
 }

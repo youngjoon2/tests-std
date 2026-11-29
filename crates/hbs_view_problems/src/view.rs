@@ -214,6 +214,7 @@ pub struct ProblemsView {
     tree: Entity<Tree>,
     inputs: Vec<Input>,
     rows: Rc<Rows>,
+    collapsed: std::collections::HashSet<DocumentId>,
     generation: u64,
     frame: ProblemsFrame,
     /// The project check the section shows and its button asks (package FX-PRJ).
@@ -328,6 +329,7 @@ pub fn create_problems(
             tree,
             inputs,
             rows: Rc::new(Rows::default()),
+            collapsed: Default::default(),
             generation: 0,
             frame: ProblemsFrame {
                 scope: ProblemsScope::OpenDocuments,
@@ -690,7 +692,9 @@ impl ProblemsView {
         }
         cx.notify();
         let inputs = self.inputs.clone();
-        let task = cx.background_spawn(async move { Rows::new(&inputs, lang) });
+        let root = self.services.analysis.read(cx).project_root(cx);
+        let collapsed = self.collapsed.clone();
+        let task = cx.background_spawn(async move { Rows::new(&inputs, lang, root, collapsed) });
         cx.spawn(async move |view, cx| {
             let prepared = task.await;
             view.update(cx, |view, cx| {
@@ -795,6 +799,17 @@ impl ProblemsView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let TreeEvent::ToggleRequested { id, expand } = event
+            && let Some(document) = self.rows.file_header(id)
+        {
+            if *expand {
+                self.collapsed.remove(&document);
+            } else {
+                self.collapsed.insert(document);
+            }
+            self.prepare(cx);
+            return;
+        }
         if let TreeEvent::Activated { id } = event
             && let Some((document, row)) = self.rows.finding(id)
             && let Err(e) = self.go_to(document, row, cx)

@@ -56,6 +56,12 @@ fn bench(cx: &mut TestAppContext) -> Bench {
     fs::write(folder.join("commands").join("power.hbt"), GROUP).unwrap_or_else(|e| panic!("{e}"));
     let other = open_doc(&mut v, &s, &folder.join("other.hbt"));
     let group = open_doc(&mut v, &s, &folder.join("commands").join("power.hbt"));
+    v.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.select_tab(hbs_view_run::PanelTab::Breakpoints, cx)
+        })
+    });
+    draw(&mut v);
     Bench {
         v,
         panel,

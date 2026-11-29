@@ -58,6 +58,8 @@ impl TreeSource for Lines {
         None
     }
 }
+type CsvExport = Rc<dyn Fn(&mut Window, &mut App)>;
+
 pub struct TestFormatView {
     tree: Entity<Tree>,
     grid: Option<(
@@ -74,6 +76,8 @@ pub struct TestFormatView {
     source: Format,
     raw: bool,
     pending: bool,
+    export_focus: FocusHandle,
+    export: Option<CsvExport>,
     task: Option<Task<()>>,
     _watch: Vec<Subscription>,
 }
@@ -128,6 +132,8 @@ impl TestFormatView {
             source,
             raw,
             pending: true,
+            export_focus: hbs_ui::focus_handle(1, cx),
+            export: None,
             task: None,
             _watch: watch,
         };
@@ -177,6 +183,15 @@ impl TestFormatView {
         });
         cx.notify();
     }
+    /// Installs the same export action the File menu invokes for this document.
+    pub fn bind_csv_export(
+        &mut self,
+        export: impl Fn(&mut Window, &mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.export = Some(Rc::new(export));
+        cx.notify();
+    }
     fn show_grid(&mut self, grid: crate::csv_grid::Grid, cx: &mut Context<Self>) {
         use hbs_ui::table::{Table, TableEvent};
         let lang = self.appearance.read(cx).snapshot().language;
@@ -208,11 +223,42 @@ impl TestFormatView {
                 lang.label("Empty document", "빈 문서"),
                 look.clone(),
                 focus,
-                move |i, j, _, _, _| {
+                move |i, j, style, _, _| {
                     let Some(text) = data.rows.get(i).and_then(|row| row.cells.get(j)) else {
                         return div().into_any_element();
                     };
-                    hbs_ui::TruncatedLabel::new(("csv-cell", j), text.clone(), look.clone())
+                    use hbs_ui::theme::Token;
+                    let (code, right, small, ink) = match (data.refused, j) {
+                        (true, 0) | (false, 0) => (false, true, true, Token::TextMuted),
+                        (true, 1) => (false, false, false, Token::Error),
+                        (true, 3) => (true, false, false, Token::TextMuted),
+                        (true, _) => (false, false, false, Token::Text),
+                        (false, 1 | 2 | 5) => (true, true, false, Token::SyntaxNumber),
+                        (false, 3) => (true, false, false, Token::SyntaxKeyword),
+                        (false, 7) => (false, false, true, Token::TextMuted),
+                        (false, _) => (true, false, false, Token::Text),
+                    };
+                    let full = text.clone();
+                    let appearance = look.clone();
+                    div()
+                        .id(("csv-cell", j))
+                        .w_full()
+                        .min_w_0()
+                        .truncate()
+                        .when(code, |d| {
+                            d.font_family(hbs_ui::metrics::CODE_FONT_FAMILY)
+                                .text_size(gpui::px(style.metrics.content_font_size()))
+                        })
+                        .when(right, |d| d.text_right())
+                        .when(small, |d| {
+                            d.text_size(gpui::px(style.metrics.secondary_size()))
+                        })
+                        .text_color(style.theme.color(ink))
+                        .tooltip(move |_, cx| {
+                            cx.new(|cx| hbs_ui::Tooltip::new(full.clone(), appearance.clone(), cx))
+                                .into()
+                        })
+                        .child(text.clone())
                         .into_any_element()
                 },
                 cx,
@@ -349,44 +395,142 @@ impl Render for TestFormatView {
         }
         let style = self.appearance.read(cx).snapshot();
         let lang = style.language;
-        let badge = lang.label("Read-only", "읽기 전용");
-        div()
-            .size_full()
+        let root = div().size_full().min_h_0().flex().flex_col();
+        let Some((grid, table, _)) = &self.grid else {
+            return root.child(div().flex_1().min_h_0().child(self.tree.clone()));
+        };
+        let file = self
+            .documents
+            .read(cx)
+            .snapshot(self.id)
+            .and_then(|d| d.path.file_name().map(|n| n.to_string_lossy().into_owned()));
+        let file = file
+            .as_deref()
+            .unwrap_or(lang.label("Unknown file", "파일 알 수 없음"));
+        let gap = gpui::px(style.metrics.padding());
+        let badge = if grid.refused {
+            hbs_schema::language::StatusWord::CannotConvert.label_with(lang.labels())
+        } else {
+            lang.label("Read-only", "읽기 전용")
+        };
+        let title = if grid.refused {
+            hbs_ui::ui_format!(
+                lang,
+                "{} lines of {file} have no CSV form",
+                "{file}의 {}줄을 CSV로 변환할 수 없음",
+                grid.count
+            )
+        } else {
+            hbs_ui::ui_format!(lang, "CSV form of {file}", "{file}의 CSV 형식")
+        };
+        let note = if grid.refused {
+            lang.label(
+                "A CSV file is made only when every line converts",
+                "모든 줄을 변환할 수 있을 때만 CSV 파일을 만듭니다",
+            )
+            .to_owned()
+        } else {
+            hbs_ui::ui_format!(
+                lang,
+                "{} rows · {} slots · edit in .hbt",
+                "{}행 · 슬롯 {}개 · .hbt에서 편집",
+                grid.rows.len(),
+                grid.count
+            )
+        };
+        let export = self.export.clone();
+        let strip = div()
             .flex()
-            .flex_col()
+            .items_center()
+            .gap(gap)
+            .px(gap)
+            .py(gpui::px(style.metrics.space()))
             .child(
                 div()
                     .debug_selector(move || format!("format-badge-{badge}"))
+                    .flex()
+                    .items_center()
+                    .gap(gpui::px(style.metrics.space()))
+                    .border_1()
+                    .border_color(style.theme.color(if grid.refused {
+                        hbs_ui::theme::Token::ErrorBorder
+                    } else {
+                        hbs_ui::theme::Token::Border
+                    }))
+                    .when(grid.refused, |d| {
+                        d.child(hbs_ui::icons::Icon::Error.draw(
+                            style.theme,
+                            hbs_ui::theme::Token::Error,
+                            style.metrics,
+                        ))
+                    })
                     .child(badge),
             )
-            .map(|root| {
-                let Some((grid, table, _)) = &self.grid else {
-                    return root.child(div().flex_1().min_h_0().child(self.tree.clone()));
-                };
-                let row = table.read(cx).selected().and_then(|i| grid.rows.get(i));
-                root.when(grid.refused, |d| {
-                    d.child(
-                        hbs_schema::language::StatusWord::CannotConvert.label_with(lang.labels()),
+            .child(title)
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .text_size(gpui::px(style.metrics.secondary_size()))
+                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                    .child(note),
+            )
+            .when(!grid.refused, |d| {
+                d.child(
+                    hbs_ui::Button::new(
+                        "format-export-csv",
+                        lang.label("Export as CSV…", "CSV로 내보내기…"),
+                        &self.export_focus,
+                        self.appearance.clone(),
                     )
-                })
-                .child(div().flex_1().min_h_0().child(table.clone()))
-                .when_some(row, |d, row| {
-                    d.child(
-                        style
-                            .section(lang.label("Details", "상세"))
-                            .id("csv-details")
-                            .flex()
-                            .flex_col()
-                            .max_h(gpui::relative(0.35))
-                            .overflow_y_scroll()
-                            .child(hbs_ui::painted_text(row.mapping.clone()))
-                            .child(style.code_box(row.raw.clone()))
-                            .when(!grid.refused, |d| {
-                                d.child(style.code_box(row.source.clone()))
-                            }),
-                    )
-                })
-            })
+                    .disabled(export.is_none())
+                    .unavailable(export.is_none().then(|| {
+                        lang.label(
+                            "Unavailable (export action not connected)",
+                            "쓸 수 없음(내보내기 명령이 연결되지 않음)",
+                        )
+                        .into()
+                    }))
+                    .on_activate(move |w, cx| {
+                        if let Some(export) = &export {
+                            export(w, cx)
+                        }
+                    }),
+                )
+            });
+        let body = root
+            .child(strip)
+            .child(div().flex_1().min_h_0().child(table.clone()));
+        if grid.refused {
+            return body.child(
+                div()
+                    .p(gap)
+                    .text_size(gpui::px(style.metrics.secondary_size()))
+                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                    .child(lang.label(
+                        "Double-click a row or press Enter to go to that line in .hbt.",
+                        "행을 두 번 누르거나 Enter를 누르면 .hbt의 해당 줄로 이동합니다.",
+                    )),
+            );
+        }
+        let row = table.read(cx).selected().and_then(|i| grid.rows.get(i));
+        body.when_some(row, |d, row| {
+            d.child(
+                style
+                    .section(lang.label("Details", "상세"))
+                    .id("csv-details")
+                    .max_h(gpui::relative(0.35))
+                    .overflow_y_scroll()
+                    .child(style.section_row(lang.label("Slot", "슬롯"), row.mapping.clone()))
+                    .child(style.section_row(
+                        lang.label("CSV row", "CSV 행"),
+                        style.code_box(row.raw.clone()),
+                    ))
+                    .child(
+                        style.section_row(row.cells[7].clone(), style.code_box(row.source.clone())),
+                    ),
+            )
+        })
     }
 }
 

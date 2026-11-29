@@ -240,3 +240,9 @@ pub type StartedByWords = Rc<dyn Fn(&RunView, UiLanguage) -> Option<(SharedStrin
 대상은 시뮬레이션·벤치를 한 줄에서 고른다. 파일 행의 체크는 선택 상태를 나타낸다. 멈춤 들여다보기는 엔진에서 받은 정지 시점의 관측을 보인다.
 
 실행 설정 아래 오른쪽의 [취소]와 [실행]은 왼쪽부터 Tab으로 이동한다.
+
+## 소유자 리뷰 회차의 표시
+
+조립은 RunPanel::header_tools로 실행과 디버그 아이콘을 머리에 둔다. RunPanel::select_tab은 Inspect·Breakpoints·Output을 고르고 show_results는 기존 결과 명령을 보낸다. 실행·DUT 구역, 관측의 값·출처·원천·시계와 상태를 나누어 보인다. 실행 설정은 대상, 테스트 파일과 범위, 옵션, DUT, 이미지 순이며 아래에 취소·실행과 현재 확인 상태가 있다.
+
+살아 있는 실행에 정지 관측이 있으면 Run의 State에도 정지 원인의 고정 낱말을 보인다. 종료 요청·종료 상태에 앞서 관측된 중단점을 현재 상태로 표시하지 않는다.

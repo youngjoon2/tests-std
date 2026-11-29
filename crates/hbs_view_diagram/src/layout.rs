@@ -73,7 +73,7 @@ impl Layout {
             caption: None,
             timed: Vec::new(),
         };
-        layout.parts(&projection.setup, None, text);
+        layout.block(&projection.setup, "setup", None, text, analysis);
         for test in &projection.tests {
             let title = match test.skip {
                 Some(reason) => format!(
@@ -91,19 +91,75 @@ impl Layout {
             for mark in &test.watches {
                 layout.observation(mark, root, text, None);
             }
-            layout.parts(&test.setup, Some(root), text);
+            layout.block(&test.setup, "setup", Some(root), text, analysis);
             layout.parts(&test.body, Some(root), text);
-            layout.parts(&test.teardown, Some(root), text);
+            layout.block(&test.teardown, "teardown", Some(root), text, analysis);
             let end = layout.nodes.len();
             for node in &mut layout.nodes[first..end] {
                 node.end_of_test = Some(end);
             }
         }
-        layout.parts(&projection.teardown, None, text);
+        layout.block(&projection.teardown, "teardown", None, text, analysis);
         // The axis is placed before raw rows join: they move nodes, not their marks.
         layout.place_on_axis();
         layout.add_unresolved(analysis, text);
+        for node in &mut layout.nodes {
+            if node.chain.detail.is_none()
+                && node.chain.source.file == layout.file
+                && let Some(line) = text.line(node.chain.source.line)
+            {
+                node.chain.detail =
+                    Some(hbs_ui::ui_format!(lang, "Line {}", "{}줄", line.number).into());
+            }
+        }
         layout
+    }
+    fn block(
+        &mut self,
+        parts: &[Projected],
+        kind: &'static str,
+        parent: Option<usize>,
+        text: &TextDocument,
+        analysis: &hbs_workspace::DocumentAnalysis,
+    ) {
+        let Some(first) = parts.first() else { return };
+        let end = analysis
+            .outline
+            .partition_point(|e| e.range.start <= first.source.range.start);
+        let header = analysis
+            .outline
+            .get(..end)
+            .and_then(|entries| entries.last())
+            .filter(|e| e.kind.lifecycle_keyword() == Some(kind) && first.source.file == self.file);
+        let root = header.map(|entry| {
+            let line = entry.line;
+            let source = SourceMap {
+                file: self.file,
+                line,
+                range: entry.range,
+            };
+            let index = self.nodes.len();
+            self.lines.insert(line, index);
+            self.nodes.push(Node {
+                parent,
+                end_of_test: None,
+                stop: None,
+                marks: Vec::new(),
+                chain: ChainRecord {
+                    source,
+                    step: None,
+                    detail: text
+                        .line(line)
+                        .map(|l| hbs_ui::ui_format!(self.lang, "Line {}", "{}줄", l.number).into()),
+                    icon: Some(hbs_ui::icons::Icon::Group),
+                    label: kind.into(),
+                    depth: parent.map_or(0, |p| self.nodes[p].chain.depth + 1),
+                    foldable: true,
+                },
+            });
+            index
+        });
+        self.parts(parts, root.or(parent), text);
     }
     /// One axis for every known length of the timeline (FX-LANE): the rule of
     /// `hbs_ui::lane::Axis`, with a lead when a window starts at the sending of its action.
@@ -552,6 +608,7 @@ pub(crate) struct Visible {
     indices: Arc<HashMap<usize, usize>>,
     closed: Arc<HashSet<usize>>,
     pub total_nodes: usize,
+    pub ticks: Arc<[u16]>,
     pub origin: u16,
 }
 impl Visible {
@@ -638,6 +695,11 @@ impl Visible {
         }
         Self {
             total_nodes: layout.nodes.len(),
+            ticks: layout
+                .axis
+                .as_ref()
+                .map(crate::drawing::grid_ticks)
+                .unwrap_or_default(),
             origin: layout.axis.as_ref().map_or(0, Axis::origin),
             chain: chain.into(),
             marks: marks.into(),

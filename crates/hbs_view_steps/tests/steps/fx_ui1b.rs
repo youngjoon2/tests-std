@@ -39,7 +39,7 @@ fn without_a_chosen_card_the_move_buttons_say_why(cx: &mut TestAppContext) {
             sink.borrow_mut().push(text.to_string());
         })
     });
-    let Some(bounds) = h.cx.debug_bounds("text:위로 옮기기") else {
+    let Some(bounds) = h.cx.debug_bounds("move-up-icon") else {
         panic!("no move-up button");
     };
     h.cx.simulate_click(bounds.center(), Modifiers::none());

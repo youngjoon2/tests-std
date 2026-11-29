@@ -55,7 +55,7 @@ fn an_opened_record_shows_its_dut_files_selection_flags_and_pack_states(cx: &mut
         Arc::from([]),
     );
     show(&mut v, &view, record);
-    let rows = labels(&mut v, &view);
+    let rows = super::fx_ui2e::panel_rows(&mut v, &view, true);
     for expected in [
         format!("DUT 프로필 · {name} · {profile}"),
         format!("테스트 파일 · {test}"),
@@ -65,10 +65,13 @@ fn an_opened_record_shows_its_dut_files_selection_flags_and_pack_states(cx: &mut
     ] {
         assert!(rows.contains(&expected), "{expected}: {rows:?}");
     }
+    v.update(|w, cx| view.read(cx).detail_focus_handle(cx).focus(w, cx));
+    v.simulate_keystrokes("home");
+    draw(&mut v);
     let pack = v.update(|_, cx| {
         view.read(cx)
             .frame()
-            .visible_rows
+            .detail_rows
             .iter()
             .find(|r| r.label.as_deref() == Some("팩 · example 1.0.0 · 개발 중"))
             .and_then(|r| r.icon)
@@ -99,18 +102,29 @@ fn history_rows_name_the_dut_files_and_selection_of_each_run(cx: &mut TestAppCon
         .unwrap()
         .path
         .clone();
-    assert_eq!(
-        frame.history_rows[0].detail.as_deref(),
-        Some(
-            format!(
+    assert!(
+        visual
+            .update(|_, cx| view.read(cx).history_tooltip(0))
+            .unwrap()
+            .ends_with(&format!(
                 "DUT {} · {test} · 선택 · 모든 테스트",
                 header.dut.name.as_str()
-            )
-            .as_str()
-        )
+            ))
     );
-    // A record whose header could not be read says nothing it does not know.
-    assert_eq!(frame.history_rows[1].detail, None);
+    assert!(
+        frame.history_rows[0]
+            .label
+            .as_ref()
+            .unwrap()
+            .ends_with(header.dut.name.as_str())
+    );
+    assert!(
+        frame.history_rows[1]
+            .label
+            .as_ref()
+            .unwrap()
+            .ends_with("DUT 알 수 없음")
+    );
 }
 
 #[gpui::test]

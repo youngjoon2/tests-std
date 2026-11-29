@@ -99,8 +99,9 @@ fn a_stopped_run_shows_its_cut_and_unrun_tests_its_stops_and_its_node_error(
         draw(&mut v);
         let rows = v.update(|_, cx| view.read(cx).frame().history_rows);
         assert!(
-            rows.iter()
-                .any(|r| r.label.as_deref().is_some_and(|l| l.contains(history))),
+            rows.iter().any(|r| v
+                .update(|_, cx| view.read(cx).history_tooltip(r.index))
+                .is_some_and(|l| l.contains(history))),
             "{lang:?} history: {rows:?}"
         );
         open_record(&mut v, &services, &folder);
@@ -304,7 +305,6 @@ fn the_palettes_record_actions_say_the_buttons_reasons_and_do_what_they_do(
     for id in [
         "record-continue-unavailable:쓸 수 없음(기록 끝)",
         "record-end-unavailable:쓸 수 없음(기록 끝)",
-        "record-source-unavailable:쓸 수 없음(고른 기록 위치에 원본 줄 없음)",
     ] {
         assert!(painted(&mut v, id), "{id}");
     }
@@ -336,10 +336,7 @@ fn the_palettes_record_actions_say_the_buttons_reasons_and_do_what_they_do(
             .map(|r| r.korean)),
         Some("삭제 확인 중")
     );
-    assert!(painted(
-        &mut v,
-        "remove-record-unavailable:쓸 수 없음(삭제 확인 중)"
-    ));
+    assert!(!painted(&mut v, "remove-record-icon"));
     fs::remove_dir_all(root).unwrap_or_else(|e| panic!("{e}"));
 }
 
