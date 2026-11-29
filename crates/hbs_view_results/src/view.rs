@@ -247,6 +247,26 @@ impl ResultsView {
     pub fn detail_focus_handle(&self, cx: &App) -> FocusHandle {
         self.details.focus_handle(cx)
     }
+    /// Select an already painted history source by folder through its normal selection event.
+    #[cfg(feature = "fixtures")]
+    pub fn select_history_record(
+        &mut self,
+        folder: &Path,
+        cx: &mut Context<Self>,
+    ) -> Result<(), hbs_ui::tree::TreeError> {
+        let index = self
+            .displayed_history
+            .as_deref()
+            .and_then(|entries| {
+                entries
+                    .iter()
+                    .position(|entry| entry.folder.as_ref() == folder)
+            })
+            .ok_or(hbs_ui::tree::TreeError::UnknownId)?;
+        let id = self.history_rows.id_of(index);
+        self.history.update(cx, |tree, cx| tree.select(&id, cx))
+    }
+
     pub fn history_tooltip(&self, index: usize) -> Option<gpui::SharedString> {
         self.history_rows.row_tooltip(index)
     }
@@ -993,7 +1013,10 @@ impl Render for ResultsView {
                 .flex()
                 .child(
                     div()
-                        .w(gpui::relative(0.32))
+                        .debug_selector(|| "results-history-column".to_string())
+                        .w(gpui::px(330.))
+                        .max_w(gpui::relative(0.5))
+                        .flex_shrink_0()
                         .min_w_0()
                         .flex()
                         .flex_col()

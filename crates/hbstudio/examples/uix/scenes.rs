@@ -4,7 +4,7 @@ use hbs_shell::{Shell, ShellOverlay};
 use hbstudio::Assembly;
 use std::path::Path;
 
-const RESULTS_FOLDER: &str = "20260101T000000Z-00000001";
+pub(super) const RESULTS_FOLDER: &str = "20260101T000000Z-00000001";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Scene {
@@ -115,10 +115,9 @@ impl Scene {
                 .map_err(|e| format!("Command {id}: {e:?}"))
         };
         let source_text = match self {
-            Self::Outline => Some("test Boot banner and current"),
+            Self::Outline | Self::Project => Some("test Boot banner and current"),
             Self::Menu
             | Self::ViewMenu
-            | Self::Project
             | Self::Folders
             | Self::Author
             | Self::Bench
@@ -191,19 +190,7 @@ impl Scene {
                 w,
                 cx,
             ),
-            Self::Results => {
-                panel(hbstudio::PANEL_RESULTS, w, cx)?;
-                let runs = app
-                    .read(cx)
-                    .models()
-                    .runs()
-                    .cloned()
-                    .ok_or("Runs missing")?;
-                runs.update(cx, |r, cx| {
-                    r.open_record(&project.join(".hbstudio/runs").join(RESULTS_FOLDER), cx)
-                })
-                .map_err(|e| format!("Opening record: {e:?}"))
-            }
+            Self::Results => panel(hbstudio::PANEL_RESULTS, w, cx),
             Self::Bench => panel("hbstudio.panel.bench", w, cx),
             Self::Wizard => command(hbstudio::COMMAND_BENCH_SETUP, w, cx),
             Self::Conversation | Self::Review => {
@@ -269,7 +256,19 @@ impl Scene {
                 let menu = shell.menu().read(cx);
                 menu.is_open() && menu.built_item_count() > 0
             }
-            Self::Project => panel("hbstudio.panel.explorer"),
+            Self::Project => {
+                panel("hbstudio.panel.explorer")
+                    && app
+                        .explorer()?
+                        .read(cx)
+                        .frame(cx)
+                        .tree?
+                        .rows
+                        .iter()
+                        .any(|row| {
+                            row.selected && row.label.as_deref() == Some("Boot banner and current")
+                        })
+            }
             Self::Folders => {
                 let explorer = app.explorer()?.read(cx).frame(cx);
                 panel("hbstudio.panel.explorer")
@@ -315,7 +314,7 @@ impl Scene {
                     .downcast::<hbs_view_source::TestFormatView>()
                     .ok()?;
                 let (table, cells) = view.read(cx).csv_frame(cx)?;
-                let columns = if self == Self::CsvTable { 7 } else { 4 };
+                let columns = if self == Self::CsvTable { 8 } else { 4 };
                 subview(self.document_subview()?)
                     && table.columns.len() == columns
                     && table.selected == Some(0)
@@ -329,15 +328,23 @@ impl Scene {
                 panel(hbstudio::PANEL_RUN) && app.run_panel()?.read(cx).frame().debug.is_some()
             }
             Self::Results => {
-                let frame = app.results_view()?.read(cx).frame();
+                let results = app.results_view()?;
+                let results = results.read(cx);
+                let frame = results.frame();
                 let hbs_runs::HistoryState::Ready(entries) = frame.history? else {
                     return None;
                 };
-                let [entry] = entries.as_ref() else {
+                let [entry, _, _] = entries.as_ref() else {
                     return None;
                 };
                 let header = entry.header.as_ref()?;
                 let shown = frame.shown?;
+                let lang = app.models().settings().read(cx).snapshot().language();
+                let chips = [
+                    ("00:00 UTC", lang.label("1 failed", "실패 1")),
+                    ("17:31 UTC", lang.label("2 passed", "통과 2")),
+                    ("16:05 UTC", lang.label("stopped", "정지 완료")),
+                ];
                 panel(hbstudio::PANEL_RESULTS)
                     && matches!(
                         entry.state,
@@ -346,11 +353,22 @@ impl Scene {
                     && entry.folder == shown.folder
                     && entry.started_utc.as_deref() == Some(header.started_utc.as_str())
                     && format!("{}-{}", header.started_utc, header.run) == RESULTS_FOLDER
-                    && frame.history_rows.iter().any(|row| {
-                        row.label
-                            .as_ref()
-                            .is_some_and(|text| text.contains(header.started_utc.as_str()))
-                    })
+                    && frame.history_rows.len() == chips.len()
+                    && frame.history_rows.iter().zip(chips).enumerate().all(
+                        |(i, (row, (utc, chip)))| {
+                            row.selected == (i == 0)
+                                && row.label.as_ref().is_some_and(|text| text.starts_with(utc))
+                                && row.detail.as_deref() == Some(chip)
+                                && entries[i].header.as_ref().is_some_and(|header| {
+                                    results.history_tooltip(i).is_some_and(|tip| {
+                                        tip.contains(header.started_utc.as_str())
+                                    })
+                                })
+                        },
+                    )
+                    && results
+                        .history_tooltip(0)
+                        .is_some_and(|raw| raw.contains(header.started_utc.as_str()))
                     && frame.visible_rows.iter().any(|row| {
                         row.label
                             .as_ref()

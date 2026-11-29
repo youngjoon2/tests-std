@@ -63,35 +63,53 @@ try {
         Copy-Item -LiteralPath $project -Destination $problemsProject -Recurse
         Copy-Item -LiteralPath 'fixtures\s2\checks\unresolved_fail.hbt' -Destination (Join-Path $problemsProject 'tests\diagnostic.hbt')
     }
-    $runs = Join-Path $project '.hbstudio\runs'
-    $started = '20260101T000000Z'
-    $runId = '00000001'
-    $record = Join-Path $runs "$started-$runId"
-    [IO.Directory]::CreateDirectory($record) | Out-Null
-    # Fill only the two masked header fields. Keep the remaining JSONL bytes, including its final LF.
-    $jsonl = [IO.File]::ReadAllText((Join-Path $root 'fixtures\s9\measurements\rails.run.jsonl'))
-    $lineEnd = $jsonl.IndexOf("`n")
-    $header = $jsonl.Substring(0, $lineEnd)
-    if (-not $header.Contains('"run":"*"') -or -not $header.Contains('"started_utc":"*"')) {
-        throw 'Expected the hand record to mask its run id and start time'
+    # Stamp only the two identity fields in the original header. Preserve all event bytes.
+    function Write-SceneRecord($runs, $source, $oldId, $oldStart, $runId, $started, $sourceFiles) {
+        $record = Join-Path $runs "$started-$runId"
+        $inputs = Join-Path $runs 'inputs'
+        [IO.Directory]::CreateDirectory($record) | Out-Null
+        [IO.Directory]::CreateDirectory($inputs) | Out-Null
+        $jsonl = [IO.File]::ReadAllText((Join-Path $root $source))
+        $lineEnd = $jsonl.IndexOf("`n")
+        $header = $jsonl.Substring(0, $lineEnd)
+        $idField = '"run":"{0}"' -f $oldId
+        $startField = '"started_utc":"{0}"' -f $oldStart
+        if (-not $header.Contains($idField) -or -not $header.Contains($startField)) {
+            throw "Unexpected identity in hand record: $source"
+        }
+        $header = $header.Replace($idField, ('"run":"{0}"' -f $runId))
+        $header = $header.Replace($startField, ('"started_utc":"{0}"' -f $started))
+        [IO.File]::WriteAllText((Join-Path $record 'run.jsonl'), $header + $jsonl.Substring($lineEnd))
+        $digests = foreach ($file in $sourceFiles) {
+            $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
+            Copy-Item -LiteralPath $file -Destination (Join-Path $inputs $digest) -Force
+            "sha256:$digest"
+        }
+        if (Compare-Object ($header | ConvertFrom-Json).inputs.in $digests -CaseSensitive) {
+            throw "Input hashes differ from the record: $source"
+        }
     }
-    $header = $header.Replace('"run":"*"', ('"run":"{0}"' -f $runId))
-    $header = $header.Replace('"started_utc":"*"', ('"started_utc":"{0}"' -f $started))
-    [IO.File]::WriteAllText((Join-Path $record 'run.jsonl'), $header + $jsonl.Substring($lineEnd))
-    $inputs = Join-Path $runs 'inputs'
-    [IO.Directory]::CreateDirectory($inputs) | Out-Null
-    $digests = foreach ($source in @(
-        'fixtures\s9\measurements\rails.hbt'
+    $boardInputs = @(
         'fixtures\s1\project\duts\board_a.dut.toml'
         'fixtures\s1\project\duts\board_a.sim.toml'
         'fixtures\s1\types\supply.type.toml'
-    )) {
-        $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $source).Hash.ToLowerInvariant()
-        Copy-Item -LiteralPath $source -Destination (Join-Path $inputs $digest)
-        "sha256:$digest"
-    }
-    if (Compare-Object ($header | ConvertFrom-Json).inputs.in $digests -CaseSensitive) {
-        throw 'The stored input hashes differ from the inputs declared by the hand record'
+    )
+    Write-SceneRecord (Join-Path $project '.hbstudio\runs') 'fixtures\s9\measurements\rails.run.jsonl' '*' '*' '00000001' '20260101T000000Z' (@('fixtures\s9\measurements\rails.hbt') + $boardInputs)
+    if ($Scene -contains 'uc08-results') {
+        $resultsParent = Join-Path $workspace 'results'
+        [IO.Directory]::CreateDirectory($resultsParent) | Out-Null
+        $resultsProject = Join-Path $resultsParent 'bench-demo'
+        Copy-Item -LiteralPath $project -Destination $resultsProject -Recurse
+        $resultRuns = Join-Path $resultsProject '.hbstudio\runs'
+        $fanInputs = @(
+            'fixtures\s2\demo\tests\fan.hbt'
+            'fixtures\s2\demo\duts\rig_a.dut.toml'
+            'fixtures\s2\demo\duts\rig_a.sim.toml'
+            'fixtures\s2\demo\.hbstudio\packs\demo\types\fan.type.toml'
+            'fixtures\s4\frozen-product\packs\std\types\supply.type.toml'
+        )
+        Write-SceneRecord $resultRuns 'fixtures\s2\demo\runs\demo_fan.run.jsonl' '*' '*' '00000002' '20260101T173100Z' $fanInputs
+        Write-SceneRecord $resultRuns 'crates\hbs_runs\src\fixtures\first-stop.run.jsonl' '00000001' '20260101T000000Z' '00000003' '20260102T160500Z' (@('fixtures\s7\stop\two.hbt') + $boardInputs)
     }
     $count = 0
     foreach ($lang in $Language) {

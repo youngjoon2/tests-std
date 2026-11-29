@@ -160,6 +160,147 @@ fn halt_and_monitor_identify_the_same_simulated_run_and_the_saved_assertion(
 }
 
 #[gpui::test]
+fn result_scene_selects_rails_evidence_among_three_saved_outcomes(cx: &mut TestAppContext) {
+    let (scratch, mut app) = boot(cx, "uix-result-history");
+    let root = scratch.project_path(".hbstudio/runs");
+    let raw = [
+        (
+            "20260101T000000Z",
+            "00000001",
+            include_str!("../../../../fixtures/s9/measurements/rails.run.jsonl"),
+        ),
+        (
+            "20260101T173100Z",
+            "00000002",
+            include_str!("../../../../fixtures/s2/demo/runs/demo_fan.run.jsonl"),
+        ),
+        (
+            "20260102T160500Z",
+            "00000003",
+            hbs_runs::fixtures::FIRST_STOP_RECORD,
+        ),
+    ];
+    for (utc, id, record) in raw {
+        let (header, body) = record.split_once('\n').unwrap();
+        let (old_start, old_id) = if id == "00000003" {
+            ("20260101T000000Z", "00000001")
+        } else {
+            ("*", "*")
+        };
+        let header = header
+            .replace(
+                &format!(r#""started_utc":"{old_start}""#),
+                &format!(r#""started_utc":"{utc}""#),
+            )
+            .replace(&format!(r#""run":"{old_id}""#), &format!(r#""run":"{id}""#));
+        scratch.write(
+            &root.join(format!("{utc}-{id}")).join("run.jsonl"),
+            format!("{header}\n{body}").as_bytes(),
+        );
+    }
+    let rails = include_bytes!("../../../../fixtures/s9/measurements/rails.hbt");
+    scratch.write(
+        &root.join("inputs/e2f088cbd2776c5e3929951ea3876f1b7d37fe6f42d5a4b60690e20ec0d1bb26"),
+        rails,
+    );
+    let selected = root.join("20260101T000000Z-00000001");
+    let (shell, runs) = app.read(|a, _| (a.shell().unwrap(), a.models().runs().cloned().unwrap()));
+    let mut main = app.main_window();
+    main.cx
+        .simulate_resize(gpui::size(gpui::px(1400.), gpui::px(860.)));
+    main.update(|w, cx| {
+        shell.update(cx, |s, cx| {
+            s.activate_panel(hbstudio::PANEL_RESULTS, false, w, cx)
+        })
+    })
+    .unwrap();
+    main.update(|_, cx| runs.update(cx, |runs, cx| runs.read_history(&root, cx)))
+        .unwrap();
+    main.draw();
+    let view = app.read(|a, _| a.results_view().unwrap());
+    for (setting, lang) in crate::lang::LANGUAGES {
+        crate::lang::set_language(&mut app, setting);
+        main.draw();
+        main.update(|_, cx| view.update(cx, |v, cx| v.select_history_record(&selected, cx)))
+            .unwrap();
+        main.draw();
+        let (frame, metrics) = app.read(|_, cx| {
+            (
+                view.read(cx).frame(),
+                shell.read(cx).frame().metrics.unwrap(),
+            )
+        });
+        let column = main.cx.debug_bounds("results-history-column").unwrap();
+        assert_eq!(column.size.width, gpui::px(330.));
+        let rows = &frame.history_rows;
+        assert_eq!(rows.len(), 3);
+        let source = lang.label("Simulation", "시뮬레이션");
+        for ((index, row), (time, dut, chip, utc)) in rows.iter().enumerate().zip([
+            (
+                "00:00",
+                "board_a",
+                lang.label("1 failed", "실패 1"),
+                "20260101T000000Z",
+            ),
+            (
+                "17:31",
+                "rig_a",
+                lang.label("2 passed", "통과 2"),
+                "20260101T173100Z",
+            ),
+            (
+                "16:05",
+                "board_a",
+                lang.label("stopped", "정지 완료"),
+                "20260102T160500Z",
+            ),
+        ]) {
+            let label = format!("{time} UTC · {source} · {dut}");
+            assert_eq!(row.label.as_deref(), Some(label.as_str()));
+            assert_eq!(row.detail.as_deref(), Some(chip));
+            assert_eq!(row.selected, index == 0);
+            assert!(app.read(|_, cx| view.read(cx).history_tooltip(index).unwrap().contains(utc)));
+            let name_bounds = crate::lang::painted_at(&mut main, &label).unwrap();
+            let chip_bounds = crate::lang::painted_at(&mut main, chip).unwrap();
+            assert!(
+                column.left() <= name_bounds.left() && name_bounds.right() <= chip_bounds.left()
+            );
+            assert!(chip_bounds.right() <= column.right());
+            for (words, bounds, font_size) in [
+                (label.as_str(), name_bounds, metrics.body_size()),
+                (chip, chip_bounds, metrics.secondary_size()),
+            ] {
+                let measured = main.update(|w, _| {
+                    let run = gpui::TextRun {
+                        len: words.len(),
+                        font: gpui::font(hbs_ui::metrics::FONT_FAMILY),
+                        ..Default::default()
+                    };
+                    w.text_system()
+                        .shape_line(words.to_owned().into(), gpui::px(font_size), &[run], None)
+                        .width
+                });
+                assert!(
+                    bounds.size.width >= measured,
+                    "{words:?} has {bounds:?}, needs {measured:?}"
+                );
+            }
+        }
+    }
+    app.read(|_, cx| {
+        let record = view.read(cx).frame().shown.expect("selected rails result");
+        assert_eq!(record.folder.as_ref(), selected);
+        assert!(record.rows.iter().any(|row| row.title.as_ref()
+            == "expect main.current in 1 A .. 2 A"
+            && row.verdict == hbs_schema::Verdict::Fail
+            && row.evidence.iter().any(|event| event.number == 22
+                && event.judgement.origin == Some(hbs_schema::Origin::Measured))));
+    });
+    drop(app);
+    scratch.finish();
+}
+
+#[gpui::test]
 fn review_scene_has_a_pending_permission_and_a_real_diff_while_the_source_is_unchanged(
     cx: &mut TestAppContext,
 ) {

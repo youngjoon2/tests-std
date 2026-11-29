@@ -56,6 +56,7 @@ impl Capture {
         let project = workspace.join(match scene {
             Scene::CsvTable => "csv-demo",
             Scene::Problems => "problems-demo",
+            Scene::Results => "results/bench-demo",
             _ => "bench-demo",
         });
         if !project.join("tests/boot.hbt").is_file()
@@ -238,6 +239,9 @@ impl Capture {
                 | Scene::Project
                 | Scene::Folders
                 | Scene::Author
+                | Scene::Steps
+                | Scene::Diagram
+                | Scene::Packs
                 | Scene::Outline
                 | Scene::Menu
                 | Scene::ViewMenu
@@ -263,6 +267,18 @@ impl Capture {
         }
         main.update(cx, |_, w, cx| self.scene.show(&app, &shell, project, w, cx))
             .map_err(|e| e.to_string())??;
+        if self.scene == Scene::Results {
+            let results = wait_for("three saved history rows", cx, |cx| {
+                main.update(cx, |_, w, cx| w.draw(cx).clear(cx)).ok()?;
+                let view = app.read(cx).results_view()?;
+                (view.read(cx).frame().history_rows.len() == 3).then_some(view)
+            })
+            .await?;
+            let folder = project.join(".hbstudio/runs").join(scenes::RESULTS_FOLDER);
+            results
+                .update(cx, |view, cx| view.select_history_record(&folder, cx))
+                .map_err(|e| format!("Selecting the rails history row: {e:?}"))?;
+        }
         let window = wait_for(self.scene.name(), cx, |cx| {
             main.update(cx, |_, w, cx| w.draw(cx).clear(cx)).ok()?;
             self.scene.ready(app.read(cx), cx)
