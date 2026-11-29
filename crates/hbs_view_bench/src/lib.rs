@@ -668,7 +668,9 @@ impl BenchPanel {
 }
 impl Render for BenchPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let lang = self.look.read(cx).snapshot().language;
+        let style = self.look.read(cx).snapshot();
+        let lang = style.language;
+        let mut files = div().flex().flex_wrap();
         let mut controls = div().flex().flex_wrap();
         let mut safe = None;
         let view = cx.weak_entity();
@@ -701,6 +703,11 @@ impl Render for BenchPanel {
                 });
             if action == BenchAction::MakeSafe {
                 safe = Some(button);
+            } else if matches!(
+                action,
+                BenchAction::Setup | BenchAction::PickDocument | BenchAction::OpenDocument
+            ) {
+                files = files.child(button);
             } else {
                 controls = controls.child(button);
             }
@@ -736,11 +743,20 @@ impl Render for BenchPanel {
                 ledger_severity.map_or((Icon::Search, StatusTone::Info), severity_style),
                 look,
             ))
-            .child(ledger_button)
+            .child(
+                style
+                    .section(lang.label("Bench configuration", "벤치 구성"))
+                    .child(files.child(ledger_button)),
+            )
             .child(controls)
             .children(safe.map(|button| div().flex().flex_shrink_0().child(button)))
-            .child(lang.label("Devices", "장비"))
-            .child(div().flex_1().min_h_0().child(self.tree.clone()))
+            .child(
+                style
+                    .section(lang.label("Devices", "장비"))
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.tree.clone()),
+            )
     }
 }
 

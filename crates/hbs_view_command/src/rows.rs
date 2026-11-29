@@ -225,6 +225,9 @@ pub(crate) fn build(
                 )
                 .into(),
         ));
+        if !help.parameters.is_empty() {
+            rows.push(Row::Section(lang.label("Parameters", "매개변수").into()));
+        }
         for param in help.parameters.iter() {
             rows.push(metadata(
                 format!(

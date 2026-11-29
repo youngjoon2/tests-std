@@ -563,23 +563,23 @@ impl Render for PacksPanel {
                     .min_h_0()
                     .flex()
                     .child(
-                        div()
+                        style
+                            .section(lang.label("Packs", "팩"))
                             .w(gpui::relative(0.34))
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .child(lang.label("Packs", "팩"))
                             .child(div().flex_1().min_h_0().child(self.list.clone())),
                     )
                     .child(
-                        div()
+                        style
+                            .section(lang.label("Details", "상세"))
                             .flex_1()
                             .min_w_0()
                             .border_l_1()
                             .border_color(style.theme.color(hbs_ui::theme::Token::Border))
                             .flex()
                             .flex_col()
-                            .child(lang.label("Details", "상세"))
                             .child(div().min_h_0().flex_1().child(self.details.clone())),
                     ),
             )

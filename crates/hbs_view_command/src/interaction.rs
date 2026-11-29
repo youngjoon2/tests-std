@@ -304,16 +304,9 @@ impl CommandView {
             _ => None,
         };
         let element = match item {
-            Some(crate::rows::Row::Section(text)) => div()
-                .size_full()
-                .flex()
-                .items_center()
-                .border_t(gpui::px(style.metrics.line()))
-                .border_color(style.theme.color(hbs_ui::theme::Token::Border))
-                .bg(style.theme.color(hbs_ui::theme::Token::PanelBackground))
-                .px(gpui::px(style.metrics.padding()))
-                .child(hbs_ui::painted_text(text))
-                .into_any_element(),
+            Some(crate::rows::Row::Section(text)) => {
+                style.section(text).size_full().into_any_element()
+            }
             Some(crate::rows::Row::Text(text)) => div()
                 .size_full()
                 .overflow_hidden()

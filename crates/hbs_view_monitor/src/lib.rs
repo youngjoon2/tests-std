@@ -119,6 +119,10 @@ impl MonitorPanel {
                 cx,
             )
         });
+        cx.subscribe(&list, |_, _, _: &hbs_ui::list::ListSelection, cx| {
+            cx.notify()
+        })
+        .detach();
         let mut prior = lang;
         cx.observe(&look, move |panel, look, cx| {
             let language = look.read(cx).snapshot().language;
@@ -422,6 +426,13 @@ impl Render for MonitorPanel {
                 .ok()
                 .map(IntoElement::into_any_element)
         });
+        let style = self.look.read(cx).snapshot();
+        let lang = style.language;
+        let selected = self
+            .list
+            .read(cx)
+            .selected()
+            .and_then(|i| self.rows.borrow().get(i).map(|r| r.label.clone()));
         div()
             .size_full()
             .min_h_0()
@@ -434,30 +445,26 @@ impl Render for MonitorPanel {
                     .w_full()
                     .children(
                         [
-                            self.look
-                                .read(cx)
-                                .snapshot()
-                                .language
-                                .label("Reading", "읽기"),
-                            self.look
-                                .read(cx)
-                                .snapshot()
-                                .language
-                                .label("Value · Origin · Source", "값 · 출처 · 원천"),
-                            self.look
-                                .read(cx)
-                                .snapshot()
-                                .language
-                                .label("Clock · Interval", "시계 · 구간"),
-                            self.look.read(cx).snapshot().language.label("Age", "나이"),
+                            lang.label("Reading", "읽기"),
+                            lang.label("Value · Origin · Source", "값 · 출처 · 원천"),
+                            lang.label("Clock · Interval", "시계 · 구간"),
+                            lang.label("Age", "나이"),
                         ]
                         .into_iter()
                         .zip(MONITOR_WIDTHS)
                         .map(|(title, width)| div().w(gpui::relative(width)).child(title)),
                     )
-                    .child(self.look.read(cx).snapshot().language.label("Strip", "띠")),
+                    .child(lang.label("Strip", "띠")),
             )
             .child(div().min_h_0().flex_1().child(self.list.clone()))
+            .children(selected.map(|text| {
+                style
+                    .section(lang.label("Details", "상세"))
+                    .max_h(gpui::relative(0.3))
+                    .id("monitor-details")
+                    .overflow_y_scroll()
+                    .child(hbs_ui::painted_text(text))
+            }))
             .children(self.message.clone())
             .children(self.controls(cx))
     }

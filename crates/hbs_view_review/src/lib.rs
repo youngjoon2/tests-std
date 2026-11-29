@@ -442,9 +442,9 @@ impl Render for ReviewPanel {
         if let (Some(index), Some(file)) = (selected, new_file) {
             // A new file (contract 59, 4.4 (b)): where it comes from, whether its analysis is
             // stale (package AIC-STALE), its lines (all added), the notes of its analysis.
-            let mut detail = div()
+            let mut detail = style
+                .section(lang.label("Details", "상세"))
                 .id("review-detail")
-                .child(lang.label("Details", "상세"))
                 .flex()
                 .flex_col()
                 .max_h(gpui::px(DETAIL_MAX))
@@ -472,9 +472,9 @@ impl Render for ReviewPanel {
             area = area.child(detail);
         }
         if let (Some(index), Some(row)) = (selected, active) {
-            let mut detail = div()
+            let mut detail = style
+                .section(lang.label("Details", "상세"))
                 .id("review-detail")
-                .child(lang.label("Details", "상세"))
                 .flex()
                 .flex_col()
                 .max_h(gpui::px(DETAIL_MAX))

@@ -440,7 +440,8 @@ impl DutView {
 }
 impl Render for DutView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let lang = self.look.read(cx).snapshot().language;
+        let style = self.look.read(cx).snapshot();
+        let lang = style.language;
         let writable = self.writable(cx);
         let doc = self.services.documents.read(cx).snapshot(self.id);
         let mut bar = div().flex().flex_wrap();
@@ -527,12 +528,17 @@ impl Render for DutView {
             .flex_col()
             .size_full()
             .child(bar)
-            .child(lang.label("Profile fields", "프로필 항목"))
             .when(!writable, |v| {
                 v.child(lang.label("Safety fields are read-only", "안전 항목 읽기 전용"))
             })
             .children(self.message.clone())
-            .child(div().flex_1().min_h_0().child(self.tree.clone()))
+            .child(
+                style
+                    .section(lang.label("Profile fields", "프로필 항목"))
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.tree.clone()),
+            )
             .when(
                 writable
                     && self

@@ -714,7 +714,11 @@ impl PacksPanel {
     pub(super) fn controls_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let lang = self.look.read(cx).snapshot().language;
         let c = self.controls.as_ref()?;
-        let mut form = div().flex().flex_wrap();
+        let style = self.look.read(cx).snapshot();
+        let mut form = div()
+            .flex()
+            .flex_wrap()
+            .gap(gpui::px(style.metrics.padding()));
         for (label, input) in [
             (
                 lang.label("Absolute pack folder path", "팩 폴더 절대 경로"),
@@ -728,14 +732,18 @@ impl PacksPanel {
         ] {
             form = form.child(
                 div()
-                    .min_w(gpui::px(180.))
+                    .flex_1()
+                    .min_w(gpui::px(style.metrics.rem_pixels(14.)))
                     .flex()
                     .flex_col()
                     .child(label)
                     .child(input.clone()),
             );
         }
-        let mut buttons = div().flex().flex_wrap();
+        let mut buttons = div()
+            .flex()
+            .flex_wrap()
+            .gap(gpui::px(style.metrics.padding()));
         for (i, (op, key, title)) in operations(lang).iter().copied().enumerate() {
             let v = cx.weak_entity();
             let disabled = self.disabled[i];
@@ -746,6 +754,7 @@ impl PacksPanel {
                     .flex_col()
                     .child(
                         Button::new(key, title, &c.focus[i], self.look.clone())
+                            .unavailable(self.reasons[i].clone())
                             .disabled(disabled)
                             .on_activate(move |_, cx| {
                                 let _ = v.update(cx, |p, cx| p.request(op, cx));

@@ -864,6 +864,7 @@ impl Render for ProblemsView {
         let scope_button = |id: &'static str, label: String, shown: ProblemsScope, focus| {
             let this = cx.weak_entity();
             hbs_ui::Button::new(id, label, focus, self.appearance.clone())
+                .kind(hbs_ui::ButtonKind::Segment)
                 .selected(scope == shown)
                 .on_activate(move |window, cx| {
                     let _ = this.update(cx, |view, cx| view.set_scope(shown, window, cx));
@@ -915,8 +916,12 @@ impl Render for ProblemsView {
             .flex()
             .items_center()
             .gap(px(style.metrics.space()))
-            .child(open_button)
-            .child(project_button)
+            .child(
+                style
+                    .segment_group()
+                    .child(open_button)
+                    .child(project_button),
+            )
             .when(scope == ProblemsScope::Project, |el| el.children(freshness))
             .child(check_button);
         let body = match scope {

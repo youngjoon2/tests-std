@@ -71,3 +71,7 @@
 - **검사한 프로필**(GEN-R-7). 벤치 층의 요약은 `DUT 프로필과 벤치 · {프로필 파일 이름}: …`이다(`DocumentAnalysis.profile`).
 - **여러 줄의 메시지**(FR-UXA-32). 행의 메시지는 첫 줄만이 아니라 모든 줄을 ` / `로 이은 글이다. 행이 좁으면 끝이 줄고 툴팁에 전문이 있다.
 - **층 이유의 원인**(FR-UXA-44). 층 요약의 이유도 원인을 단다(`hbs_workspace::layer_reason_with_cause_in`, `hbs_workspace.md`의 FX-UI1b 절). 다시 내보내는 `layer_reason_text_in`은 원인 없는 글 그대로다. 꾸러미 FX-GEN-W부터 `프로젝트 파일에 문제가 있음`도 원인을 단다(원문 뷰 9.9의 표, `hbs_workspace.md` 27.40.1의 5). 시험: `tests/surface/tables.rs`의 `each_label_and_reason_has_its_contract_source`(두 언어).
+
+## 내용 화면 배치 (UIX-B)
+
+열린 문서와 프로젝트는 공용 나뉜 고르기다. 프로젝트 검사와 최신 여부는 같은 머리에서 별도로 표시한다.

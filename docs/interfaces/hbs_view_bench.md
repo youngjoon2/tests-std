@@ -171,3 +171,7 @@ impl BenchRunConfirmation {
 - `pub fn observed_rows(lang: UiLanguage, observation: &BenchObservation) -> Vec<ObservedRow>`: 벤치 패널의 트리가 그 관찰에서 그리는 행(`Rows::prepare`와 같은 행, 모든 마디가 열린 것, 탐색·복구·통전 기록부의 행은 뺌)을 패널의 차례로 준다. `ObservedRow { kind, subject, label, detail, icon }`, `ObservedRowKind::{Connection, Device, Channel}`(`as_str`: `connection`, `device`, `channel`). `subject`는 행이 가리키는 이름이다(접속점, 장비, 통로는 `장비 · 끝점 · 통로`). 트리의 그리기는 바뀌지 않는다.
 - AI 조작 `bench_preflight`의 `problems`는 사전 점검의 관찰의 이 행 가운데 아이콘이 `Warning`이나 `Error`인 행이다(`hbs_control_mcp.md` 3.4절, 판정 G5).
 - 시험: `rows::tests::the_observed_rows_are_the_trees_rows_with_their_kind_and_subject`, 조립의 `aic_f::bench::a_preflights_problems_are_the_panels_warned_rows`.
+
+## 내용 화면 배치 (UIX-B)
+
+벤치 구성에는 설정, 문서 선택과 열기, 통전 기록부 다시 읽기를 모은다. 연결과 무장 동작, 안전 상태로, 장비 목록을 구분한다. 안전 상태로는 메뉴를 거치지 않는 독립 단추다.
