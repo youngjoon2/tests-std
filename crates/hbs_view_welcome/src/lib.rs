@@ -1,26 +1,28 @@
 //! Entry actions for an empty workspace (contract 38). The assembly resolves projects and paths.
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString, Window, div,
-    prelude::*, px,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, MouseButton, Render,
+    SharedString, Window, div, prelude::*, px,
 };
-use hbs_ui::{Button, UiAppearance, UiPhrase, focus_handle, focus_scope, theme::Token};
+use hbs_ui::{
+    Tooltip, UiAppearance, UiPhrase, UiStyle, focus_handle, focus_scope, icons::Icon, painted_text,
+    theme::Token,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WelcomeAction {
     OpenExample,
     SetUpBench,
     OpenFolder,
-    /// A new project that starts in simulation, without devices (FX-NEWPRJ, FR-GAP-3). After the
-    /// three of contract 38.4, so their places on the page stay.
+    /// A new project that starts in simulation, without devices (FX-NEWPRJ, FR-GAP-3).
     NewProject,
 }
 
 impl WelcomeAction {
     pub const ALL: [Self; 4] = [
         Self::OpenExample,
+        Self::NewProject,
         Self::SetUpBench,
         Self::OpenFolder,
-        Self::NewProject,
     ];
     pub fn label(self, language: hbs_ui::UiLanguage) -> &'static str {
         match self {
@@ -113,63 +115,248 @@ impl WelcomeView {
         &self.recent
     }
 }
+/// The labels and the path are separate columns. The full label, path or refusal remains
+/// available as a tooltip when its column is too narrow.
+#[derive(Clone, Copy)]
+enum Entry {
+    Action(WelcomeAction),
+    Recent(usize),
+}
+impl WelcomeView {
+    fn row(
+        &self,
+        entry: Entry,
+        order: usize,
+        style: UiStyle,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let (id, focus, label, path, icon, reason) = match entry {
+            Entry::Action(action) => {
+                let reason = self
+                    .unavailable
+                    .filter(|_| action != WelcomeAction::OpenFolder)
+                    .map(|why| {
+                        hbs_ui::ui_format!(
+                            style.language,
+                            "Unavailable ({})",
+                            "쓸 수 없음({})",
+                            why.text(style.language)
+                        )
+                    });
+                let icon = match action {
+                    WelcomeAction::OpenExample => Icon::Next,
+                    WelcomeAction::NewProject => Icon::Folder,
+                    WelcomeAction::SetUpBench => Icon::Link,
+                    WelcomeAction::OpenFolder => Icon::FolderOpen,
+                };
+                (
+                    ("welcome-action", action as usize),
+                    &self.buttons[order],
+                    SharedString::new_static(action.label(style.language)),
+                    None,
+                    Some(icon),
+                    reason,
+                )
+            }
+            Entry::Recent(i) => {
+                let (name, path) = &self.recent[i];
+                (
+                    ("welcome-recent", i),
+                    &self.recent_focus[i],
+                    name.clone(),
+                    Some(path.clone()),
+                    None,
+                    None,
+                )
+            }
+        };
+        let tip = if let Some(reason) = &reason {
+            format!("{label} · {reason}").into()
+        } else if let Some(path) = &path {
+            path.clone()
+        } else {
+            label.clone()
+        };
+        let selector = format!("{}-{}", id.0, id.1);
+        let selector_for_reason = reason
+            .as_ref()
+            .map(|reason| format!("{selector}-unavailable:{reason}"));
+        let look = self.look.clone();
+        let focus = focus.clone();
+        let t = style.theme;
+        let ink = if reason.is_some() {
+            Token::TextDisabled
+        } else {
+            Token::Text
+        };
+        div()
+            .id(id)
+            .debug_selector(move || selector.clone())
+            .track_focus(&focus)
+            .flex()
+            .items_center()
+            .w_full()
+            .min_w_0()
+            .min_h(px(style.metrics.row_height()))
+            .px(px(style.metrics.padding()))
+            .gap(px(style.metrics.rem_pixels(0.7)))
+            .relative()
+            .border_1()
+            .border_color(t.color(Token::BorderTransparent))
+            .text_color(t.color(ink))
+            .when(reason.is_none(), |row| {
+                row.cursor_pointer()
+                    .hover(move |s| s.bg(t.color(Token::GhostHover)))
+            })
+            .focus_visible(move |s| s.border_color(t.color(Token::BorderFocused)))
+            .tooltip(move |_, cx| {
+                cx.new(|cx| Tooltip::new(tip.clone(), look.clone(), cx))
+                    .into()
+            })
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                window.focus(&focus, cx)
+            })
+            .on_click(cx.listener(move |_, _, _, cx| {
+                entry.activate(cx);
+                cx.stop_propagation();
+            }))
+            .on_key_down(cx.listener(move |_, e: &gpui::KeyDownEvent, _, cx| {
+                if e.keystroke.modifiers == gpui::Modifiers::none()
+                    && matches!(e.keystroke.key.as_str(), "enter" | "space")
+                {
+                    if !e.is_held {
+                        entry.activate(cx);
+                    }
+                    cx.stop_propagation();
+                }
+            }))
+            .children(icon.map(|ic| {
+                ic.draw(
+                    t,
+                    if reason.is_some() {
+                        Token::IconDisabled
+                    } else {
+                        Token::Icon
+                    },
+                    style.metrics,
+                )
+            }))
+            .child(painted_text(label).min_w_0().truncate())
+            .children(path.map(|path| {
+                painted_text(path)
+                    .ml_auto()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(style.metrics.secondary_size()))
+                    .text_color(t.color(Token::TextMuted))
+            }))
+            .children(selector_for_reason.map(|name| {
+                div()
+                    .absolute()
+                    .size_0()
+                    .debug_selector(move || name.clone())
+            }))
+    }
+}
+impl Entry {
+    fn activate(self, cx: &mut Context<WelcomeView>) {
+        match self {
+            Self::Action(action) => cx.emit(action),
+            Self::Recent(i) => cx.emit(WelcomeRecent(i)),
+        }
+    }
+}
+
 impl Render for WelcomeView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.look.read(cx).snapshot();
-        let mut actions = div().flex().flex_col().gap(px(style.metrics.space()));
+        let lang = style.language;
+        let muted = style.theme.color(Token::TextMuted);
+        let heading = |label: &'static str| {
+            painted_text(label)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(style.metrics.secondary_size()))
+                .text_color(muted)
+        };
+        let mut start = div().flex().flex_col().min_w_0();
         for (i, action) in WelcomeAction::ALL.into_iter().enumerate() {
-            let view = cx.weak_entity();
-            let reason = self
-                .unavailable
-                .filter(|_| action != WelcomeAction::OpenFolder)
-                .map(|reason| {
-                    SharedString::from(hbs_ui::ui_format!(
-                        style.language,
-                        "Unavailable ({})",
-                        "쓸 수 없음({})",
-                        reason.text(style.language)
-                    ))
-                });
-            actions = actions.child(
-                Button::new(
-                    ("welcome-action", i),
-                    action.label(style.language),
-                    &self.buttons[i],
-                    self.look.clone(),
-                )
-                .unavailable(reason)
-                .on_activate(move |_, cx| {
-                    let _ = view.update(cx, |_, cx| cx.emit(action));
-                }),
-            );
+            start = start.child(self.row(Entry::Action(action), i, style, cx));
         }
-        if !self.recent.is_empty() {
-            actions = actions.child(
-                div()
-                    .pt(px(style.metrics.padding()))
-                    .text_color(style.theme.color(Token::TextMuted))
-                    .child(RECENT_HEADING.text(style.language)),
-            );
+        let mut list = div().flex().flex_col().min_w_0();
+        for i in 0..self.recent.len() {
+            list = list.child(self.row(Entry::Recent(i), i, style, cx));
         }
-        for (i, (name, path)) in self.recent.iter().enumerate() {
-            let view = cx.weak_entity();
-            actions = actions.child(
-                Button::new(
-                    ("welcome-recent", i),
-                    SharedString::from(format!("{name} · {path}")),
-                    &self.recent_focus[i],
-                    self.look.clone(),
-                )
-                .on_activate(move |_, cx| {
-                    let _ = view.update(cx, |_, cx| cx.emit(WelcomeRecent(i)));
-                }),
-            );
-        }
+        let inner = div().w_full().max_w(px(style.metrics.rem_pixels(37.15)))
+            .min_w_0().flex().flex_col().gap(px(style.metrics.rem_pixels(1.4)))
+            .child(div().flex().flex_col().child(painted_text("hbstudio")
+                .font_weight(FontWeight::SEMIBOLD).text_size(px(style.metrics.rem_pixels(1.6))))
+                .child(painted_text(lang.label("Write, check, run and debug bench tests for embedded boards",
+                    "임베디드 보드의 벤치 테스트를 작성하고 검사하고 실행하고 디버깅합니다."))
+                    .text_color(muted)))
+            .child(heading(lang.label("Start", "시작"))).child(start)
+            .when(!self.recent.is_empty(), |inner| inner.child(heading(RECENT_HEADING.text(lang))).child(list));
         focus_scope("welcome", &self.root, style)
             .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(actions)
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .flex()
+                    .justify_center()
+                    .w_full()
+                    .min_w_0()
+                    .py(px(style.metrics.rem_pixels(4.)))
+                    .px(px(style.metrics.rem_pixels(1.7)))
+                    .child(inner),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{TestAppContext, VisualTestContext, size};
+    use hbs_ui::{UiLanguage, text_selector};
+
+    #[gpui::test]
+    fn start_rows_fit_both_languages_and_recent_paths_have_their_own_column(
+        cx: &mut TestAppContext,
+    ) {
+        let handle = cx.open_window(size(px(640.), px(480.)), |win, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(win, cx));
+            let mut view = WelcomeView::new(look, 1, cx);
+            view.set_recent(vec![("fixture".into(), "fixtures/example".into())], cx);
+            view
+        });
+        let view = handle.root(cx).unwrap();
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        // GPUI retains selectors across test frames.
+        let selector = |name: String| -> &'static str { Box::leak(name.into_boxed_str()) };
+        for lang in [UiLanguage::English, UiLanguage::Korean] {
+            window.update(|win, cx| {
+                view.read(cx)
+                    .look
+                    .clone()
+                    .update(cx, |look, cx| look.set_language(lang, cx));
+                win.draw(cx).clear(cx);
+            });
+            let mut previous = px(0.);
+            for action in WelcomeAction::ALL {
+                let bounds = window
+                    .debug_bounds(selector(format!("welcome-action-{}", action as usize)))
+                    .unwrap();
+                let label = window
+                    .debug_bounds(selector(text_selector(action.label(lang))))
+                    .unwrap();
+                assert!(
+                    previous <= bounds.top()
+                        && bounds.left() < label.left()
+                        && label.right() <= bounds.right()
+                );
+                previous = bounds.bottom();
+            }
+            let name = window.debug_bounds("text:fixture").unwrap();
+            let path = window.debug_bounds("text:fixtures/example").unwrap();
+            assert!(previous < name.top() && name.right() < path.left());
+        }
     }
 }

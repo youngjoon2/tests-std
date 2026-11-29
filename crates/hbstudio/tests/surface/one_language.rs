@@ -960,7 +960,12 @@ fn the_screen_crates_show_no_text_in_korean_only() {
 /// place that was neither (`hbs_workspace/src/registry.rs`, the English `Display` of the project
 /// file's exceeded input limit, held by package FU-GB) is gone: package FU-LANG keeps the limit
 /// as its value and words it in the window's language.
-const SYSTEM_TEXT: [(&str, &str, &str); 24] = [
+const SYSTEM_TEXT: [(&str, &str, &str); 25] = [
+    (
+        "hbstudio/src/assembly.rs",
+        "e.to_string()",
+        "native text system error when loading the bundled fonts",
+    ),
     (
         "hbs_ui/src/editor/element.rs",
         "error.to_string()",
@@ -1531,8 +1536,8 @@ impl RunPanelError {
     ),
     (
         "hbs_view_welcome/src/lib.rs",
-        "action.label(style.language),",
-        "action.label(hbs_ui::UiLanguage::Korean),",
+        "SharedString::new_static(action.label(style.language))",
+        "SharedString::new_static(action.label(hbs_ui::UiLanguage::Korean))",
     ),
     (
         "hbstudio/src/text.rs",
