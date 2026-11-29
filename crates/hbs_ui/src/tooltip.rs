@@ -98,6 +98,7 @@ pub struct TruncatedLabel {
     text: SharedString,
     appearance: Entity<UiAppearance>,
     role: crate::label_text::LabelRole,
+    ink: crate::label_text::LabelInk,
     full_text: Option<SharedString>,
     color: Token,
 }
@@ -113,6 +114,7 @@ impl TruncatedLabel {
             text: text.into(),
             appearance,
             role: crate::label_text::LabelRole::Body,
+            ink: crate::label_text::LabelInk::Plain,
             full_text: None,
             color: Token::Text,
         }
@@ -146,6 +148,17 @@ impl TruncatedLabel {
 
     pub fn code(self) -> Self {
         self.content_style(true)
+    }
+
+    /// Token ranges refer to the original label, in ascending UTF-8 byte order.
+    pub(crate) fn syntax(mut self, spans: std::sync::Arc<[crate::editor::TokenSpan]>) -> Self {
+        self.ink = crate::label_text::LabelInk::Syntax(spans);
+        self.code()
+    }
+
+    pub(crate) fn muted_prefix(mut self, bytes: usize) -> Self {
+        self.ink = crate::label_text::LabelInk::MutedPrefix(bytes);
+        self
     }
 
     /// A muted semibold section heading with 0.06em between shaped clusters.
@@ -185,8 +198,8 @@ impl RenderOnce for TruncatedLabel {
                 cx.new(|cx| Tooltip::new(full.clone(), appearance.clone(), cx))
                     .into()
             })
-            .child(crate::label_text::elided_text(
-                self.text, style, self.role, self.color,
+            .child(crate::label_text::elided_text_with_ink(
+                self.text, style, self.role, self.color, self.ink,
             ))
     }
 }

@@ -49,6 +49,18 @@ impl TokenKind {
         TokenKind::Text,
         TokenKind::Comment,
     ];
+
+    /// The same theme color for an editor span and a code label.
+    pub(crate) fn theme_token(self) -> Token {
+        match self {
+            Self::Keyword => Token::SyntaxKeyword,
+            Self::Name => Token::SyntaxVariable,
+            Self::Command => Token::SyntaxFunction,
+            Self::Literal => Token::SyntaxNumber,
+            Self::Text => Token::SyntaxString,
+            Self::Comment => Token::SyntaxComment,
+        }
+    }
 }
 
 /// A byte range of the text to paint in the colour of `kind`.
@@ -244,19 +256,6 @@ impl Decorations {
         };
         let row = self.segment_rows[last];
         self.segment_rows[..before].partition_point(|&start| start < row)
-    }
-}
-
-/// The theme token a token kind is painted in (`hbs_ui.md` 28.4; `ux.md` 9, "구문 색"): the One
-/// theme's `syntax` key of the same meaning.
-pub(super) fn kind_token(kind: TokenKind) -> Token {
-    match kind {
-        TokenKind::Keyword => Token::SyntaxKeyword,
-        TokenKind::Name => Token::SyntaxVariable,
-        TokenKind::Command => Token::SyntaxFunction,
-        TokenKind::Literal => Token::SyntaxNumber,
-        TokenKind::Text => Token::SyntaxString,
-        TokenKind::Comment => Token::SyntaxComment,
     }
 }
 

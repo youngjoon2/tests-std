@@ -15,6 +15,13 @@ use gpui::{
     InspectorElementId, IntoElement, LayoutId, Pixels, ShapedLine, SharedString, Style, TextAlign,
     TextRun, Window, font, px, size,
 };
+use std::sync::Arc;
+
+pub(crate) enum LabelInk {
+    Plain,
+    Syntax(Arc<[crate::editor::TokenSpan]>),
+    MutedPrefix(usize),
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum LabelRole {
@@ -61,11 +68,22 @@ pub(crate) fn elided_text(
     role: LabelRole,
     color: Token,
 ) -> impl IntoElement {
+    elided_text_with_ink(text, style, role, color, LabelInk::Plain)
+}
+
+pub(crate) fn elided_text_with_ink(
+    text: SharedString,
+    style: UiStyle,
+    role: LabelRole,
+    color: Token,
+    ink: LabelInk,
+) -> impl IntoElement {
     ElidedText {
         text,
         style,
         role,
         color,
+        ink,
     }
 }
 
@@ -74,14 +92,22 @@ struct ElidedText {
     style: UiStyle,
     role: LabelRole,
     color: Token,
+    ink: LabelInk,
 }
 
 struct TextLayout {
-    full_line: ShapedLine,
+    full_line: LabelLine,
     multiline: bool,
     font_size: Pixels,
     line_height: Pixels,
     color: Hsla,
+}
+
+#[derive(Clone)]
+struct LabelLine {
+    shaped: ShapedLine,
+    #[cfg(test)]
+    colors: Vec<(usize, Hsla)>,
 }
 
 impl IntoElement for ElidedText {
@@ -95,10 +121,11 @@ impl ElidedText {
     fn shape(
         &self,
         text: SharedString,
+        prefix: usize,
         font_size: Pixels,
         color: Hsla,
         window: &Window,
-    ) -> ShapedLine {
+    ) -> LabelLine {
         let mut face = font(self.role.family());
         face.weight = match self.role {
             LabelRole::Heading
@@ -115,13 +142,68 @@ impl ElidedText {
             color,
             ..TextRun::default()
         };
-        let mut line = window
-            .text_system()
-            .shape_line(text, font_size, &[run], None);
+        // Keep a plain label on the single-run path. Ranges are always in the
+        // original text, even when the displayed line ends in a synthetic ellipsis.
+        let mut colored = Vec::new();
+        let mut consumed = 0;
+        let mut add = |start: usize, end: usize, token: Token| {
+            if start >= end || start < consumed {
+                return;
+            }
+            if consumed < start {
+                colored.push(TextRun {
+                    len: start - consumed,
+                    ..run.clone()
+                });
+            }
+            colored.push(TextRun {
+                len: end - start,
+                color: self.style.theme.color(token),
+                ..run.clone()
+            });
+            consumed = end;
+        };
+        match &self.ink {
+            LabelInk::Plain => {}
+            LabelInk::MutedPrefix(bytes) => {
+                add(
+                    0,
+                    self.text.floor_char_boundary((*bytes).min(prefix)),
+                    Token::TextMuted,
+                );
+            }
+            LabelInk::Syntax(spans) => {
+                for span in spans.iter().take_while(|span| span.range.start < prefix) {
+                    if self.text.get(span.range.clone()).is_some() {
+                        add(
+                            span.range.start,
+                            span.range.end.min(prefix),
+                            span.kind.theme_token(),
+                        );
+                    }
+                }
+            }
+        }
+        if !colored.is_empty() && consumed < text.len() {
+            colored.push(TextRun {
+                len: text.len() - consumed,
+                ..run.clone()
+            });
+        }
+        let runs = if colored.is_empty() {
+            std::slice::from_ref(&run)
+        } else {
+            &colored
+        };
+        let mut line = window.text_system().shape_line(text, font_size, runs, None);
         if self.role == LabelRole::Heading {
             track_heading(&mut line, font_size * 0.06);
         }
-        line
+        LabelLine {
+            shaped: line,
+            #[cfg(test)]
+            colors: runs.iter().map(|run| (run.len, run.color)).collect(),
+        }
     }
 }
 
@@ -155,7 +237,7 @@ fn track_heading(line: &mut ShapedLine, spacing: Pixels) {
 
 impl Element for ElidedText {
     type RequestLayoutState = TextLayout;
-    type PrepaintState = ShapedLine;
+    type PrepaintState = LabelLine;
 
     fn id(&self) -> Option<ElementId> {
         None
@@ -181,11 +263,16 @@ impl Element for ElidedText {
             Some(end) => SharedString::from(self.text[..end].to_owned()),
             None => self.text.clone(),
         };
-        let full_line = self.shape(first_line, font_size, color, window);
+        let prefix = first_line.len();
+        let full_line = self.shape(first_line, prefix, font_size, color, window);
         let natural_width = if line_break.is_some() {
-            full_line.width() + self.shape("…".into(), font_size, color, window).width()
+            full_line.shaped.width()
+                + self
+                    .shape("…".into(), 0, font_size, color, window)
+                    .shaped
+                    .width()
         } else {
-            full_line.width()
+            full_line.shaped.width()
         };
         let layout_id = window.request_measured_layout(
             Style {
@@ -223,31 +310,31 @@ impl Element for ElidedText {
         layout: &mut TextLayout,
         window: &mut Window,
         _: &mut App,
-    ) -> ShapedLine {
+    ) -> LabelLine {
         let width = bounds.size.width.max(px(0.));
-        if !layout.multiline && layout.full_line.width() <= width {
+        let full = &layout.full_line.shaped;
+        if !layout.multiline && full.width() <= width {
             return layout.full_line.clone();
         }
-        let ellipsis = self.shape("…".into(), layout.font_size, layout.color, window);
-        if ellipsis.width() > width {
+        let ellipsis = self.shape("…".into(), 0, layout.font_size, layout.color, window);
+        if ellipsis.shaped.width() > width {
             // There is no room even for an intact ellipsis. The full tooltip
             // remains available on the surrounding label.
-            return self.shape("".into(), layout.font_size, layout.color, window);
+            return self.shape("".into(), 0, layout.font_size, layout.color, window);
         }
-        let raw_index = layout
-            .full_line
-            .index_for_x(width - ellipsis.width())
-            .unwrap_or(layout.full_line.text.len());
-        let mut end = safe_prefix_index(&layout.full_line.text, raw_index);
+        let raw_index = full
+            .index_for_x(width - ellipsis.shaped.width())
+            .unwrap_or(full.text.len());
+        let mut end = safe_prefix_index(&full.text, raw_index);
         loop {
-            let text = format!("{}…", &layout.full_line.text[..end]);
-            let candidate = self.shape(text.into(), layout.font_size, layout.color, window);
+            let text = format!("{}…", &full.text[..end]);
+            let candidate = self.shape(text.into(), end, layout.font_size, layout.color, window);
             // Re-shaping the prefix may change kerning. Fit the final shaped
             // line, not a sum of individually measured character advances.
-            if candidate.width() <= width || end == 0 {
+            if candidate.shaped.width() <= width || end == 0 {
                 return candidate;
             }
-            end = safe_prefix_index(&layout.full_line.text, end - 1);
+            end = safe_prefix_index(&full.text, end - 1);
         }
     }
 
@@ -257,7 +344,7 @@ impl Element for ElidedText {
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         layout: &mut TextLayout,
-        line: &mut ShapedLine,
+        line: &mut LabelLine,
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -271,22 +358,24 @@ impl Element for ElidedText {
                 ..
             }
         ) {
-            origin.x = bounds.right() - line.width();
+            origin.x = bounds.right() - line.shaped.width();
         }
         #[cfg(test)]
         PAINTED_LABELS.with(|records| {
             records.borrow_mut().push(LabelPaintRecord {
                 source: self.text.clone(),
-                painted: line.text.clone(),
+                painted: line.shaped.text.clone(),
                 bounds,
-                text_right: origin.x + line.width(),
+                text_right: origin.x + line.shaped.width(),
                 font_size: layout.font_size,
                 line_height: layout.line_height,
                 color: layout.color,
+                family: self.role.family(),
+                runs: line.colors.clone(),
             })
         });
         let result = window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            line.paint(
+            line.shaped.paint(
                 origin,
                 layout.line_height,
                 TextAlign::Left,
@@ -382,6 +471,8 @@ pub(crate) struct LabelPaintRecord {
     pub font_size: Pixels,
     pub line_height: Pixels,
     pub color: Hsla,
+    pub family: &'static str,
+    pub runs: Vec<(usize, Hsla)>,
 }
 
 #[cfg(test)]
@@ -397,6 +488,105 @@ pub(crate) fn take_painted_labels() -> Vec<LabelPaintRecord> {
 #[cfg(test)]
 mod tests {
     use super::safe_prefix_index;
+
+    #[gpui::test]
+    fn syntax_runs_survive_elision_and_a_muted_prefix_keeps_its_body_font(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use super::*;
+        use crate::{
+            TruncatedLabel, UiAppearance,
+            editor::{TokenKind, TokenSpan},
+        };
+        use gpui::{Context, Entity, Modifiers, Render, div, prelude::*};
+        const CODE: &str = "검사 main.abcdefghijklmnopqrstuvwxyz";
+        const NOTE: &str = "근거 probe.state";
+
+        struct Labels {
+            appearance: Entity<UiAppearance>,
+            spans: Arc<[TokenSpan]>,
+        }
+        impl Render for Labels {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w_full().flex().flex_col().children([
+                    div().w_full().h(px(24.)).flex().child(
+                        TruncatedLabel::new("syntax", CODE, self.appearance.clone())
+                            .syntax(self.spans.clone()),
+                    ),
+                    div().w_full().h(px(24.)).flex().child(
+                        TruncatedLabel::new("evidence", NOTE, self.appearance.clone())
+                            .muted_prefix("근거".len()),
+                    ),
+                ])
+            }
+        }
+        let (labels, window) = cx.add_window_view(|w, cx| Labels {
+            appearance: cx.new(|cx| UiAppearance::defaults(w, cx)),
+            spans: [
+                (0..1, TokenKind::Literal), // inside the first Korean syllable
+                (0..6, TokenKind::Keyword),
+                (7..7, TokenKind::Text),
+                (7..11, TokenKind::Name),
+                (12..usize::MAX, TokenKind::Comment),
+                (12..CODE.len(), TokenKind::Command),
+            ]
+            .map(|(range, kind)| TokenSpan { range, kind })
+            .into(),
+        });
+        let style = window.update(|_, cx| labels.read(cx).appearance.read(cx).snapshot());
+        let neutral = style.theme.color(Token::Text);
+        for (width, elided) in [(440., false), (125., true)] {
+            window.simulate_resize(size(px(width), px(150.)));
+            take_painted_labels();
+            window.update(|w, cx| w.draw(cx).clear(cx));
+            let records = take_painted_labels();
+            let code = records.iter().find(|r| r.source.as_ref() == CODE).unwrap();
+            let note = records.iter().find(|r| r.source.as_ref() == NOTE).unwrap();
+            assert_eq!(code.family, CODE_FONT_FAMILY);
+            assert_eq!(code.font_size, px(style.metrics.content_font_size()));
+            assert_eq!(note.family, FONT_FAMILY);
+            assert_eq!(note.font_size, px(style.metrics.body_size()));
+            assert_eq!(note.painted.as_ref(), NOTE);
+            assert_eq!(
+                note.runs,
+                [
+                    (6, style.theme.color(Token::TextMuted)),
+                    (NOTE.len() - 6, neutral),
+                ]
+            );
+            let prefix = code.painted.strip_suffix('…');
+            assert_eq!(prefix.is_some(), elided);
+            let visible = prefix.unwrap_or(&code.painted);
+            assert!(visible.len() > 12 && CODE.starts_with(visible));
+            let mut expected = vec![
+                (6, style.theme.color(Token::SyntaxKeyword)),
+                (1, neutral),
+                (4, style.theme.color(Token::SyntaxVariable)),
+                (1, neutral),
+                (visible.len() - 12, style.theme.color(Token::SyntaxFunction)),
+            ];
+            if elided {
+                expected.push(('…'.len_utf8(), neutral));
+            } else {
+                assert_eq!(visible, CODE);
+            }
+            assert_eq!(code.runs, expected);
+            if elided {
+                crate::tooltip::take_rendered_tooltips();
+                window.simulate_mouse_move(code.bounds.center(), None, Modifiers::none());
+                window.update(|w, cx| w.draw(cx).clear(cx));
+                window
+                    .executor()
+                    .advance_clock(std::time::Duration::from_secs(1));
+                window.update(|w, cx| w.draw(cx).clear(cx));
+                assert!(
+                    crate::tooltip::take_rendered_tooltips()
+                        .iter()
+                        .any(|t| t.as_ref() == CODE)
+                );
+            }
+        }
+    }
 
     #[gpui::test]
     fn heading_tracking_preserves_the_shaped_glyphs_inside_korean_and_combining_clusters(
@@ -431,8 +621,10 @@ mod tests {
                 style,
                 role: LabelRole::Heading,
                 color: Token::TextMuted,
+                ink: LabelInk::Plain,
             };
-            let tracked = header.shape(text, size, color, window);
+            let bytes = text.len();
+            let tracked = header.shape(text, bytes, size, color, window).shaped;
             assert_eq!(tracked.text, native.text);
             assert_eq!(tracked.runs.len(), native.runs.len());
             assert!((tracked.width() - native.width() - size * 0.18).abs() < px(0.001));
