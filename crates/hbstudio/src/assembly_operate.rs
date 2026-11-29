@@ -199,28 +199,20 @@ pub(super) fn started_by_row(
     run: &hbs_runs::RunView,
     lang: UiLanguage,
 ) -> Option<(gpui::SharedString, hbs_ui::icons::Icon)> {
+    run.started_by().map(|by| started_by_words(by, lang))
+}
+
+/// The row of `by` in `lang`: the words of `hbs_record`'s `StartedBy::text_in`, the one wording
+/// the results view and `hbs export` share (package FU-GB), Info, and Warning when the operation
+/// proceeded without approval (`StartedBy::warns`), as the results view draws its row.
+fn started_by_words(by: StartedBy, lang: UiLanguage) -> (gpui::SharedString, hbs_ui::icons::Icon) {
     use hbs_ui::icons::Icon;
-    let by = run.started_by()?;
-    let StartedBy::Agent { agent, approval } = by;
-    let name = match agent {
-        AgentName::Claude => "Claude",
-        AgentName::Codex => "Codex",
-        AgentName::Copilot => "Copilot",
+    let icon = if by.warns() {
+        Icon::Warning
+    } else {
+        Icon::Info
     };
-    let (approval, icon) = match approval {
-        AgentApproval::Asked => (StatusWord::Allowed, Icon::Info),
-        AgentApproval::KindAllowed => (StatusWord::AlwaysAllowedInThisConversation, Icon::Info),
-        AgentApproval::WithoutApproval => (StatusWord::ProceededWithoutApproval, Icon::Warning),
-    };
-    Some((
-        format!(
-            "{} · {name} · {}",
-            StatusWord::StartedByAnAiAgent.label_with(lang.labels()),
-            approval.label_with(lang.labels())
-        )
-        .into(),
-        icon,
-    ))
+    (by.text_in(crate::text::model_language(lang)).into(), icon)
 }
 
 /// `결과가 줄 한도를 넘음 ({n}바이트)`: facts that cannot be cut and do not fit (P4, 7).
@@ -1026,5 +1018,57 @@ mod tests {
             [(PathKind::Either, "out.csv".to_owned())]
         );
         assert!(kinds(Operation::GetState).is_empty());
+    }
+
+    /// Package FU-GB: the run panel's row of who started the run, which the assembly gives the
+    /// panel (`StartedByWords`), keeps its words and icon now that `hbs_record` makes the words:
+    /// for each agent and approval, in both languages, written by hand as the row was before
+    /// (ux 3 「시작 · AI 에이전트」 and the AI operation approval axis). Catches: the row in the
+    /// other language, an approval in another word or its spelling, the agent's record spelling
+    /// for its name, and the Warning icon lost or put on an approval that asked.
+    #[test]
+    fn the_run_panels_started_by_row_keeps_its_words_and_icon() {
+        use hbs_ui::icons::Icon;
+        let names = [
+            (AgentName::Claude, "Claude"),
+            (AgentName::Codex, "Codex"),
+            (AgentName::Copilot, "Copilot"),
+        ];
+        let approvals = [
+            (AgentApproval::Asked, ("Allowed", "허용됨"), Icon::Info),
+            (
+                AgentApproval::KindAllowed,
+                ("Always allowed (this conversation)", "늘 허용(이 대화)"),
+                Icon::Info,
+            ),
+            (
+                AgentApproval::WithoutApproval,
+                ("Proceeded without approval", "승인 없이 진행"),
+                Icon::Warning,
+            ),
+        ];
+        for (agent, name) in names {
+            for (approval, (english, korean), icon) in approvals {
+                let by = StartedBy::Agent { agent, approval };
+                let (shown, drawn) = started_by_words(by, UiLanguage::English);
+                assert_eq!(
+                    (shown.as_ref(), drawn),
+                    (
+                        format!("Started · AI agent · {name} · {english}").as_str(),
+                        icon
+                    ),
+                    "{by:?}"
+                );
+                let (shown, drawn) = started_by_words(by, UiLanguage::Korean);
+                assert_eq!(
+                    (shown.as_ref(), drawn),
+                    (
+                        format!("시작 · AI 에이전트 · {name} · {korean}").as_str(),
+                        icon
+                    ),
+                    "{by:?}"
+                );
+            }
+        }
     }
 }

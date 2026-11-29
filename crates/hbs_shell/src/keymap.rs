@@ -60,9 +60,11 @@ pub enum ShellAction {
 /// Contract 4 gave the first three. Contract 46 adds the seven after them, each a row of
 /// the reference's tables 9.9 and 10.7 (`ux.md` 7.1). Contract 48 adds the next two: the
 /// file finder (reference 9.9) and the settings window (reference 3.2). Contract 55 adds the
-/// last four: start, stop and the last run again (the key table of reference 2.11) and the
-/// problems (reference 19.5); each runs a registrant's command. Adding a key is a contract
-/// change.
+/// four after them: start, stop and the last run again (the key table of reference 2.11) and
+/// the problems (reference 19.5); each runs a registrant's command. Stage 4's safety control
+/// adds `ctrl-shift-f12` (`MakeSafe`, in the main window and the settings window), and stage 6
+/// the last, `ctrl-shift-r` (`OpenReview`), which runs the command bound to
+/// `CommandKey::OpenReview`: eighteen rows. Adding a key is a contract change.
 pub const KEYMAP: [(&str, ShellAction); 18] = [
     ("ctrl-alt-right", ShellAction::NextRegion),
     ("ctrl-alt-left", ShellAction::PreviousRegion),

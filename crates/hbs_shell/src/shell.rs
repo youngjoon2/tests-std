@@ -82,11 +82,6 @@ fn context_label(
         label.clone()
     }
 }
-/// The registrant's command that `ctrl-shift-r` runs (the review panel).
-const REVIEW_COMMAND: &str = "hbstudio.panel.review";
-/// The registrant's command that `TEST_FORMAT_KEY` runs (the test format switch).
-const SWITCH_FORMAT_COMMAND: &str = "hbstudio.test.switch-format";
-
 struct Content {
     titles: Option<(&'static str, &'static str)>,
     id: SharedString,
@@ -1373,7 +1368,7 @@ impl Render for Shell {
             }))
             .on_action(
                 cx.listener(|s, _: &crate::keymap::SwitchTestFormat, w, cx| {
-                    s.command_key(SWITCH_FORMAT_COMMAND, w, cx)
+                    s.bound_key(crate::CommandKey::SwitchTestFormat, w, cx)
                 }),
             )
             .on_action(cx.listener(|s, _: &crate::keymap::DebugContinue, w, cx| {
@@ -1411,7 +1406,7 @@ impl Render for Shell {
                 }),
             )
             .on_action(cx.listener(|this, _: &OpenReview, window, cx| {
-                this.command_key(REVIEW_COMMAND, window, cx)
+                this.bound_key(crate::CommandKey::OpenReview, window, cx)
             }))
             .on_action(cx.listener(|this, _: &ShowProblems, window, cx| {
                 this.command_key(PROBLEMS_SHOW, window, cx)

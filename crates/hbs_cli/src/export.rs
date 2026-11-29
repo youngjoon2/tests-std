@@ -1,8 +1,8 @@
 //! Read a stored record and the exact content-addressed inputs required to locate test IDs.
-use hbs_record::started_by::{AgentApproval, AgentName, StartedBy, StartedByRecord};
+use hbs_record::started_by::StartedByRecord;
 use hbs_record::{ExportError, ExportSource, RecordLines};
 use hbs_run_store::{StoreError, TornLine, fold_run_to_torn, read_input};
-use hbs_schema::language::{Language, StatusWord};
+use hbs_schema::language::Language;
 use std::{
     io::{self, Write},
     path::Path,
@@ -170,45 +170,12 @@ pub fn started_by_note(folder: &Path, by: &StartedByRecord) -> String {
     started_by_note_in(crate::presentation::language(), folder, by)
 }
 
+/// The note in `lang`: who started the run in the words of `hbs_record`'s
+/// `StartedByRecord::text_in`, the one wording the results view's row and the run panel's row
+/// share (package FU-GB), a member this version does not read with its text as the record
+/// holds it (FB-2).
 fn started_by_note_in(lang: Language, folder: &Path, by: &StartedByRecord) -> String {
-    format!(
-        "hbs export · {} · {}",
-        folder.display(),
-        started_by_words(lang, by)
-    )
-}
-
-/// Who started the run in the words of the results view's row, from the same vocabulary
-/// (`StatusWord`): `Started · AI agent · <name> · <approval>` / `시작 · AI 에이전트 · <이름> ·
-/// <승인>`, the approval in the words of the AI operation approval axis. A member this version
-/// does not read is `Started · Value unknown to this version <its text>` (FB-2), the member's
-/// text as the record holds it.
-fn started_by_words(lang: Language, by: &StartedByRecord) -> String {
-    let started = StatusWord::StartedByAnAiAgent.text(lang);
-    match by {
-        StartedByRecord::Read(StartedBy::Agent { agent, approval }) => {
-            let name = match agent {
-                AgentName::Claude => "Claude",
-                AgentName::Codex => "Codex",
-                AgentName::Copilot => "Copilot",
-            };
-            let approval = match approval {
-                AgentApproval::Asked => StatusWord::Allowed,
-                AgentApproval::KindAllowed => StatusWord::AlwaysAllowedInThisConversation,
-                AgentApproval::WithoutApproval => StatusWord::ProceededWithoutApproval,
-            };
-            format!("{started} · {name} · {}", approval.text(lang))
-        }
-        StartedByRecord::Unrecognized(text) => {
-            // The row's first word (`Started` / `시작`), before the agent the record does not
-            // say in a form this version reads; the results view cuts it the same way.
-            let head = started.split_once(" · ").map_or(started, |(head, _)| head);
-            format!(
-                "{head} · {} {text}",
-                StatusWord::ValueUnknownToThisVersion.text(lang)
-            )
-        }
-    }
+    format!("hbs export · {} · {}", folder.display(), by.text_in(lang))
 }
 
 /// The note after an export whose record ends in a torn line (judgment D-11): the record file,
@@ -239,12 +206,15 @@ pub fn no_tail_note(folder: &Path, last: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hbs_record::started_by::{AgentApproval, AgentName, StartedBy};
 
     /// AIC-CLI, acceptance 1 and 3: the note of who started the run is the export head and the
     /// words of the results view's row, in each language, for each of the nine members this
     /// version reads and for a member it does not read (its text as the record holds it, here
     /// opaque; `tests/aic_cli` gives real member texts). The words are written here by hand from
-    /// ux 3 (「시작 · AI 에이전트」 and the AI operation approval axis). Catches: an approval in another word (the axis of the card's state, a
+    /// ux 3 (「시작 · AI 에이전트」 and the AI operation approval axis); since package FU-GB they
+    /// are made in `hbs_record`, and this test holds the note's bytes as they were before.
+    /// Catches: an approval in another word (the axis of the card's state, a
     /// spelling), the agent's spelling for its name, a swapped agent or approval, another head
     /// or separator than the results view's row, a note in the other language, and a member
     /// this version does not read that is dropped, read as a known value or shown without its

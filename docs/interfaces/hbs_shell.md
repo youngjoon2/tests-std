@@ -3,7 +3,7 @@
 T055에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작업 번호다. 이 표면을 만든 순서를 가리키는 이름으로만 남겼고, 그때의 기록은 git 이력(`pre-pivot` 태그까지의 커밋 제목)에 있다. 일반 의존은 `gpui`, `hbs_ui`와 `serde`(`derive`), `serde_json`이다. 뒤의 둘은 판 1 배치 상태의 글(48.11)을 짓고 읽는 `layout_text.rs`에만 쓴다. 파일 접근이나 환경 변수,
 설정 파싱을 하지 않는다. 패널 내용은 불투명한 `AnyView`이며 셸은 그 의미를 모른다.
 
-셸은 등록한 쪽(조립)의 명령 id 둘을 글자로 안다. `ctrl-shift-r`(`OpenReview`)이 돌리는 `hbstudio.panel.review`와 `TEST_FORMAT_KEY`(`SwitchTestFormat`)가 돌리는 `hbstudio.test.switch-format`이다(`shell.rs`의 비공개 상수 `REVIEW_COMMAND`, `SWITCH_FORMAT_COMMAND`). 팔레트 줄의 키 글을 찾는 `shell_palette.rs`의 `bound_hint`도 그 둘을 쓴다. 다른 셸 키가 돌리는 명령의 id는 셸의 공개 상수다(`SETTINGS_OPEN`, `FILE_FINDER`, `RUN_START`, `RUN_STOP`, `RUN_RERUN`, `PROBLEMS_SHOW`, `DEBUG_COMMANDS`). 이 둘은 공개 상수가 없어서 조립이 같은 글자를 자기 상수로 따로 쓴다(`hbstudio`의 `assembly_assist.rs`의 `REVIEW`, `assembly_test_file.rs`의 `SWITCH`).
+셸은 등록한 쪽(조립)의 명령 id 둘을 글자로 안다. `ctrl-shift-r`(`OpenReview`)이 돌리는 `hbstudio.panel.review`와 `TEST_FORMAT_KEY`(`SwitchTestFormat`)가 돌리는 `hbstudio.test.switch-format`이다(`shell.rs`의 비공개 상수 `REVIEW_COMMAND`, `SWITCH_FORMAT_COMMAND`). 팔레트 줄의 키 글을 찾는 `shell_palette.rs`의 `bound_hint`도 그 둘을 쓴다. 다른 셸 키가 돌리는 명령의 id는 셸의 공개 상수다(`SETTINGS_OPEN`, `FILE_FINDER`, `RUN_START`, `RUN_STOP`, `RUN_RERUN`, `PROBLEMS_SHOW`, `DEBUG_COMMANDS`). 이 둘은 공개 상수가 없어서 조립이 같은 글자를 자기 상수로 따로 쓴다(`hbstudio`의 `assembly_assist.rs`의 `REVIEW`, `assembly_test_file.rs`의 `SWITCH`). 뒤에 바뀜: 셸은 그 id를 더는 갖지 않는다. 두 키는 등록한 쪽이 `Command::bound_to(CommandKey::OpenReview)`, `Command::bound_to(CommandKey::SwitchTestFormat)`로 묶은 명령을 돌리고, 팔레트 줄의 키도 그 묶음으로 찾는다(끝의 「꾸러미 FU-GB: 등록한 쪽이 명령을 묶는 셸 키」, 꾸러미 FU-GB).
 
 계약 46이 이 접점을 넓힌다: 가운데 띠의 문서 탭, 저장 안 된 탭을 닫을 때의 확인, 명령 팔레트와
 명령 등록, 고정 키 일곱. 그 표면과 규칙은 끝의 "계약 46 추가" 절에 있다. 문서 탭도 불투명한
@@ -45,6 +45,7 @@ T055에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작
 | `DialogId`, `Shell::open_dialog`, `close_dialog`, `ShellOverlay::Dialog` | 계약 55. 등록한 쪽의 대화 상자를 띄우는 여섯째 층(55.5) |
 | `Shell::activate_panel` | 계약 55. 조립이 등록 패널을 보이고 활성으로 한다(55.6) |
 | `RUN_START`, `RUN_STOP`, `RUN_RERUN`, `PROBLEMS_SHOW` | 계약 55. 네 키가 돌리는 등록한 쪽의 명령 id(55.3) |
+| `CommandKey`, `Command::bound_to`, `RegistrationError::DuplicateKey` | 꾸러미 FU-GB. 셸의 키(`ctrl-shift-r`, `TEST_FORMAT_KEY`)가 돌리는 명령을 등록한 쪽이 묶는다. 셸은 그 명령의 id를 모른다. 한 키에 둘째로 묶은 명령은 등록 오류다 |
 
 조립부는 먼저 `Registry::default()`를 만들고 필요한 내용을 등록한다. 새 패널을
 추가하는 코드는 새 `hbs_view_<이름>` 모듈과 다음 등록 한 줄이다. 아래 `create`의
@@ -1988,7 +1989,7 @@ hbstudio의 `activate_panel`은 키가 아니라 조립이 명령에서 부르�
 
 명령 문맥은 활성 문서 탭과 하위 보기를 담는다. 마지막으로 초점을 받은 내용 영역이 등록 패널을 보이고 있으면 그 패널 id도 담는다. 결과 패널을 보고 걷는 키는 고른 기록에, 그 밖의 실행 디버그 키는 현재 엔진 관찰의 세대에 묶인다.
 
-Ctrl+Shift+R은 Shell 문맥에서 등록된 hbstudio.panel.review 명령을 실행한다.
+Ctrl+Shift+R은 Shell 문맥에서 등록된 hbstudio.panel.review 명령을 실행한다. 뒤에 바뀜: Ctrl+Shift+R과 `TEST_FORMAT_KEY`는 id가 아니라 `CommandKey::OpenReview`, `CommandKey::SwitchTestFormat`에 묶인 등록 명령을 실행한다(조립은 `hbstudio.panel.review`와 `hbstudio.test.switch-format`을 묶는다. 「꾸러미 FU-GB: 등록한 쪽이 명령을 묶는 셸 키」).
 
 TEST_FORMAT_KEY는 ux 7.1절의 형식 보기 키다. LayoutTextError::text_in과 StateError::text_in은 실패 위치, 판 또는 영역이 있는 배치 오류를 선택한 언어로 돌려준다.
 
@@ -2000,7 +2001,7 @@ TEST_FORMAT_KEY는 ux 7.1절의 형식 보기 키다. LayoutTextError::text_in�
 
 시험은 `tests/fx_ui1b/mod.rs`와 `src/shell_tests.rs`의 `tab_goes_through_the_status_bar_in_its_drawn_order`다.
 
-- **팔레트 줄의 키**(FR-UXA-27, FR-ALL-22, FR-UXB-29). 줄은 명령의 키를 `key_label`의 글로 보인다. 등록자가 `Command::key(keystroke)`로 준 키가 먼저이고, 없으면 셸이 묶은 키(설정 열기, 파일 찾기, 실행 시작·정지·마지막 실행 다시, 문제 보기, 검토의 변경 열기, 테스트 형식 전환, 디버그 여섯, 탭 넷)다. 디버그 명령은 지금 포커스의 문맥으로 묶인 키다(전과 같다). 꺼진 줄에도 키가 보인다.
+- **팔레트 줄의 키**(FR-UXA-27, FR-ALL-22, FR-UXB-29). 줄은 명령의 키를 `key_label`의 글로 보인다. 등록자가 `Command::key(keystroke)`로 준 키가 먼저이고, 없으면 셸이 묶은 키(설정 열기, 파일 찾기, 실행 시작·정지·마지막 실행 다시, 문제 보기, 검토의 변경 열기, 테스트 형식 전환, 디버그 여섯, 탭 넷)다. 디버그 명령은 지금 포커스의 문맥으로 묶인 키다(전과 같다). 꺼진 줄에도 키가 보인다. 뒤에 바뀜: 검토의 변경 열기와 테스트 형식 전환의 키는 그 명령이 묶인 `CommandKey`로 찾는다(꾸러미 FU-GB).
 - **앱 메뉴의 쓸 수 없는 항목**(FR-UXA-18). `Registry::add_command_menu(english, korean, command, callback)`은 명령을 단 메뉴 항목이다. 메뉴를 열 때와 탭이 바뀌거나 닫힐 때 셸은 그 명령의 가용성을 다시 묻고, 쓸 수 없으면 항목을 `{라벨} — 쓸 수 없음({이유})`(`{label} — Unavailable ({reason})`)로 끈다. 키는 꺼진 항목을 건너뛴다. `Shell::menu()`는 메뉴 부품이다. 셸 자신의 `저장` 항목도 같다.
 - **상태 표시줄의 Tab 차례**(FR-UXA-35). 영역 단추, 안전 단추, 선택 단추(DUT·벤치·대상), 등록 항목의 Tab 차례가 그린 차례와 같다(왼쪽에서 오른쪽).
 - **벤치 상태의 라벨**(FR-UXA-24, FR-UXB-10의 셸 몫). 벤치 상태 글은 `StatusLabel`이다. 아이콘과 색조는 `set_bench_status_style(BenchStatusStyle { icon, tone })`로 조립이 준다(기본은 `Info`). 글은 전처럼 `set_bench_status`다.
@@ -2014,3 +2015,22 @@ TEST_FORMAT_KEY는 ux 7.1절의 형식 보기 키다. LayoutTextError::text_in�
 - 인자 없는 명령의 조작은 `Shell::run_command(id)`다(46.8: 미룬 실행, 실행 바로 전의 다시 묻기, `UnknownCommand`와 `Unavailable { id, reason }`). 이유는 등록한 쪽의 `available_when`이 준 `OneLine`이고, 조작은 그 두 언어를 그대로 돌려준다.
 - 셸의 명령 넷(탭 저장·닫기·다음·이전)과 겹침 층은 조작이 쓰지 않는다: `save_document`는 조립이 그 문서의 저장을 직접 부르고(46.10의 저장), 탭을 옮기는 조작은 없다. 조작 카드는 대화 패널의 기록 안에 그려지는 행이고 셸의 겹침 층이 아니다. 그래서 층이 떠 있는 동안에도 카드는 층과 다투지 않고, 어떤 카드도 "안전 상태로"의 키를 삼키지 못한다(46.6 그대로).
 - 무장 대화상자, AI 벤치 실행의 벤치 실행 확인(`hbs_view_bench.md`의 「AI 조작: 벤치 실행 확인」), 닫기 확인 같은 셸의 대화 상자 층(55.5)에 AI 도구가 답하는 길은 없다. 조작이 그 창을 띄울 수는 있어도 답은 사람의 키와 누름뿐이다. 층은 한 번에 하나이므로 다른 층이 떠 있으면 조립은 그 창을 띄우지 못하고, 그 조작은 사람의 명령처럼 그 이유로 쓸 수 없다.
+
+## 꾸러미 FU-GB: 등록한 쪽이 명령을 묶는 셸 키
+
+셸은 등록한 쪽의 명령 id를 글자로 갖지 않는다(`docs/architecture/overview.md`: 셸은 특정 패널이나 도메인 타입을 모른다). 전에는 `ctrl-shift-r`과 `TEST_FORMAT_KEY`가 조립의 id `hbstudio.panel.review`, `hbstudio.test.switch-format`을 돌렸다(머리의 글). 이제 그 둘은 등록한 쪽이 묶은 명령을 돌린다. 키와 그 묶음(`KEYMAP`, `install_debug_keymap`)은 셸의 것이고, 명령과 그 id는 등록한 쪽의 것이다. 키, 팔레트, 사람이 보는 글의 바이트는 그대로다.
+
+```rust
+pub enum CommandKey { OpenReview, SwitchTestFormat }        // + Clone, Copy, Debug, PartialEq, Eq, Hash
+impl Command {
+    pub fn bound_to(self, key: CommandKey) -> Command;       // 만들 때 아무것도 부르지 않는다
+}
+pub enum RegistrationError { /* 전과 같음 */ DuplicateKey(SharedString) }
+```
+
+- **키.** `OpenReview`는 `KEYMAP`의 `ctrl-shift-r`(`ShellAction::OpenReview`), `SwitchTestFormat`은 `install_debug_keymap`이 묶는 `TEST_FORMAT_KEY`다. 그 키는 묶인 등록 명령을 `run_command`처럼 돌린다(46.8: 미룬 실행, 실행 바로 전의 가용성. 48.5, 48.10의 키와 같다). 겹침 층이 떠 있거나 그 명령을 쓸 수 없으면 아무것도 하지 않는다. 묶인 명령이 없으면 그 키는 아무것도 하지 않는다(등록되지 않은 id의 키와 같다).
+- **팔레트 줄의 키.** 묶인 명령의 줄은 그 키를, 팔레트를 연 자리에서 묶인 대로 보인다(FX-UI1b의 「팔레트 줄의 키」). `Command::key`로 준 키가 있으면 그것이 먼저다. 셸이 id를 정한 키(`SETTINGS_OPEN`, `FILE_FINDER`, `RUN_START`, `RUN_STOP`, `RUN_RERUN`, `PROBLEMS_SHOW`, `DEBUG_COMMANDS`)는 전처럼 id로 찾는다.
+- **등록.** `Registry::add_command`은 전의 검사(`EmptyName`, `InvalidTitle`, `DuplicateId`) 뒤에, 이미 등록한 명령이 묶인 키에 또 묶인 명령을 `DuplicateKey(그 명령의 id)`로 거절한다. 한 키는 명령 하나를 돌린다. 글은 `shell key already bound to another command: {id}` / `셸 키가 이미 다른 명령에 묶임: {id}`(`text_in`)이고 `Display`는 영어 판이다.
+- **조립.** 조립은 `hbstudio.panel.review`(`검토: 변경 열기`)를 `CommandKey::OpenReview`에, `hbstudio.test.switch-format`(`테스트 형식 전환`)을 `CommandKey::SwitchTestFormat`에 묶는다(`hbstudio.md`의 「꾸러미 FU-GB」).
+- **시험.** `tests/fu_gb/mod.rs`(아무 id의 명령이 묶인 키로 한 번 돌고 옛 id의 묶지 않은 명령은 돌지 않음, 쓸 수 없을 때와 팔레트가 떠 있을 때 아무것도 하지 않음, 묶인 명령이 없으면 아무것도 하지 않음, 팔레트 줄의 키, 둘째 묶음의 거절과 그 글). `src/shell_palette.rs`의 `a_command_bound_to_a_shell_key_shows_that_key`(묶음이 id보다 먼저, 키가 묶이지 않은 문맥에서는 없음). `tests/surface/mod.rs`의 `every_error_has_its_own_message`에 `DuplicateKey`를 더했다.
+- **확인 방법.** `crates/hbs_shell/src`에 `hbstudio.`로 시작하는 글자가 없다: 그 폴더를 `hbstudio\.`로 찾으면 맞는 줄이 없다(꾸러미 FU-GB 보고).

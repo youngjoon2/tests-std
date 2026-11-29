@@ -78,6 +78,40 @@ fn a_scratch_app_holds_three_empty_folders_until_finish() {
     assert!(!root.exists());
 }
 
+/// Package FU-GB: a scratch folder that cannot be removed fails no test. A file in it is held
+/// open with no sharing, so the removal is refused at once (no wait). Catches a `finish` that
+/// panics on a failed removal (the one before FU-GB did), a note that does not name the folder
+/// left, a removal said to be done while the folder is still there, and a removal that is not
+/// done once nothing holds the file.
+#[test]
+fn finish_leaves_a_folder_it_cannot_remove_and_says_which() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let scratch = ScratchApp::new("hbstudio-support-held");
+    let root = scratch.root().to_path_buf();
+    let path = scratch.project_path("held.txt");
+    scratch.write(&path, b"held\n");
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap_or_else(|e| panic!("{e}"));
+    scratch.finish();
+    assert!(path.is_file(), "the held file is left");
+    let note = super::remove_or_leave(&root).unwrap_or_else(|| panic!("removed while held"));
+    assert!(
+        note.starts_with(&format!(
+            "hbstudio test support: the scratch folder {} is left: removing it failed: ",
+            root.display()
+        )),
+        "{note}"
+    );
+    assert!(root.is_dir(), "{note}");
+    drop(held);
+    assert_eq!(super::remove_or_leave(&root), None);
+    assert!(!root.exists());
+}
+
 /// Catches a project written with other bytes, a path split wrongly (Hangul, spaces), a
 /// missing empty folder, or a file written outside the project folder.
 #[test]

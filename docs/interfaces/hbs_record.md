@@ -1465,6 +1465,23 @@ pub mod started_by {
 - **손 기준.** `fixtures/s10/control/agent-started.run.jsonl`(머리에 `{"by":"agent","agent":"claude","approval":"asked"}`). 그 본문은 `fixtures/s9/operator/answered.run.jsonl`과 바이트로 같다(`hbs_control_mcp`의 `tests/control_mcp.rs`가 본다).
 - **접기의 자리.** `RecordFold::new`가 머리에서 본다(판 1·2의 `path_kind`와 같은 자리): 판이 4보다 작고 멤버가 있으면 `FoldError::Misplaced { n: 0 }`이다. 값이 무엇이든 같다(`Unrecognized`도).
 - **시험(꾸러미 AIC-R).** 이 크레이트의 `tests/fold/mod.rs`의 `only_a_header_of_version_4_says_who_started_the_run`(판 4의 머리에서 읽는 값과 원문 모두 결과와 종료 코드가 멤버 없는 것과 같음, 판 1~3에서는 `Misplaced { n: 0 }`, 멤버 없는 판 1~3은 그대로 접힘). `hbs_wire`의 `tests/started_by/`(손 기준의 읽기와 바이트 왕복, 원천 기록과 같은 접기와 종료 코드, 판 1~3의 `Misplaced`, 모르는 철자의 원문, 꼴이 틀린 멤버의 거부). 엔진이 `requested_by`를 그대로 적음은 `hbs_cli`의 `tests/fx_ask2/started_by.rs`다.
+- **사람이 읽는 글(꾸러미 FU-GB).** 시작한 쪽의 글은 이 모듈이 한 번 짓는다. 결과 보기의 행과 이력 세부(`hbs_view_results`), 실행 패널의 행(조립이 `StartedByWords`로 준다), `hbs export`의 알림 줄(`hbs_cli`)이 이것을 부르고, 아이콘은 `warns`로 고른다(승인 없이 진행이면 Warning, 그 밖과 모르는 철자는 Info). 전에는 세 곳이 같은 짝짓기를 따로 했다. 글의 바이트는 그대로다.
+
+  ```rust
+  impl AgentName { pub fn display_name(self) -> &'static str }            // Claude, Codex, Copilot (두 언어 같음)
+  impl AgentApproval { pub fn word(self) -> StatusWord }                  // Allowed, AlwaysAllowedInThisConversation, ProceededWithoutApproval
+  impl StartedBy {
+      pub fn text_in(self, lang: Language) -> String;                     // 시작 · AI 에이전트 · <이름> · <승인>
+      pub fn warns(self) -> bool;                                         // 승인 없이 진행
+  }
+  impl StartedByRecord {
+      pub fn text_in(&self, lang: Language) -> String;                    // 모르는 철자: 시작 · 이 버전이 모르는 값 <원문>
+      pub fn warns(&self) -> bool;                                        // 모르는 철자는 false
+  }
+  ```
+
+  - 낱말은 `hbs_schema`의 `StatusWord`다: `StartedByAnAiAgent`(ux 3의 「시작 · AI 에이전트」), 승인 축의 셋, 모르는 철자의 `ValueUnknownToThisVersion`. 모르는 철자의 행 머리(`시작` / `Started`)는 `StartedByAnAiAgent`의 ` · ` 앞이다(FB-2). 이름은 기록의 철자(`claude`)가 아니다.
+  - 시험: `src/started_by.rs`의 `the_words_of_who_started_the_run_are_ux_3s_and_only_proceeding_without_approval_warns`(손으로 적은 아홉 값과 모르는 철자, 두 언어, `warns`). 세 길의 바이트가 전과 같음은 `hbs_view_results`의 `tests/results/started_by.rs`, `hbstudio`의 `assembly_operate.rs`의 `the_run_panels_started_by_row_keeps_its_words_and_icon`, `hbs_cli`의 `src/export.rs`의 `the_note_of_who_started_the_run_is_the_results_row_after_the_export_head`와 `tests/aic_cli`가 본다.
 
 ## 내보내기 판 2 (FX-ENG1, FR-VER-13·GEN-X-08·GEN-R-18)
 

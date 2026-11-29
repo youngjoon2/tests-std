@@ -137,6 +137,7 @@ fn every_error_has_its_own_message() {
         RegistrationError::DuplicateId("doc.reload".into()),
         RegistrationError::StatusCapacity,
         RegistrationError::InvalidTitle,
+        RegistrationError::DuplicateKey("doc.reload".into()),
     ]
     .map(|error| error.to_string());
     for lang in [UiLanguage::English, UiLanguage::Korean] {

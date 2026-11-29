@@ -956,7 +956,9 @@ fn the_screen_crates_show_no_text_in_korean_only() {
 
 /// The places of the third rule whose value is the operating system's, the standard library's
 /// or gpui's text, which the screen shows as it is (`ux.md` 1: "시스템의 글"), or the kit's
-/// own words already made in the window's language, as `(file, text as listed, reason)`.
+/// own words already made in the window's language, as `(file, text as listed, reason)`. One
+/// place is neither and says so in its reason (`hbs_workspace/src/registry.rs`, package FU-GB):
+/// a `Display` in one language that is held here, not fixed.
 const SYSTEM_TEXT: [(&str, &str, &str); 25] = [
     (
         "hbs_ui/src/editor/element.rs",
@@ -1061,7 +1063,10 @@ const SYSTEM_TEXT: [(&str, &str, &str); 25] = [
     (
         "hbs_workspace/src/registry.rs",
         "e.to_string()",
-        "the operating system's I/O error",
+        "not the system's text: the English Display of hbs_files::InputLimitExceeded (the project \
+         file's input limit), held as the read detail of hbs_files::InputError::Read; it reaches \
+         the problems panel, the source view and the AI operations' check facts in English \
+         (package FU-GB, held with the WireError item of the judgment file's section 9)",
     ),
     (
         "hbs_workspace/src/scenario_file.rs",

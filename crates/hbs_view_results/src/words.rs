@@ -499,47 +499,21 @@ fn profile_path(h: &hbs_record::Header) -> Option<&str> {
         .map(|i| i.path.as_str())
 }
 /// The row of who started the run, when the record header says an AI operation did (contract
-/// 59, 8; ux 3 「시작 · AI 에이전트」): `시작 · AI 에이전트 · <이름> · <승인>`, the approval in
-/// the words of the AI operation approval axis. Info, and Warning when the operation proceeded
-/// without approval. A member this version does not read is
-/// `시작 · 이 버전이 모르는 값 <원문>` (FB-2), the member's text as the record holds it.
+/// 59, 8; ux 3 「시작 · AI 에이전트」): the words of `hbs_record`'s
+/// `StartedByRecord::text_in`, the one wording the run panel's row and `hbs export`'s note
+/// share (package FU-GB): `시작 · AI 에이전트 · <이름> · <승인>`, or `시작 · 이 버전이 모르는 값
+/// <원문>` for a member this version does not read (FB-2). Info, and Warning when the operation
+/// proceeded without approval (`StartedByRecord::warns`). Only the icon is the view's.
 pub(crate) fn started_by(
     lang: hbs_ui::UiLanguage,
     by: &hbs_record::started_by::StartedByRecord,
 ) -> (String, Icon) {
-    use hbs_record::started_by::{AgentApproval, AgentName, StartedBy, StartedByRecord};
-    use hbs_schema::language::StatusWord as W;
-    let started = W::StartedByAnAiAgent.label_with(lang.labels());
-    match by {
-        StartedByRecord::Read(StartedBy::Agent { agent, approval }) => {
-            let name = match agent {
-                AgentName::Claude => "Claude",
-                AgentName::Codex => "Codex",
-                AgentName::Copilot => "Copilot",
-            };
-            let (word, icon) = match approval {
-                AgentApproval::Asked => (W::Allowed, Icon::Info),
-                AgentApproval::KindAllowed => (W::AlwaysAllowedInThisConversation, Icon::Info),
-                AgentApproval::WithoutApproval => (W::ProceededWithoutApproval, Icon::Warning),
-            };
-            (
-                format!("{started} · {name} · {}", word.label_with(lang.labels())),
-                icon,
-            )
-        }
-        StartedByRecord::Unrecognized(text) => {
-            // The row's first word (`시작` / `Started`), before the agent the record does not
-            // say in a form this version reads.
-            let head = started.split_once(" · ").map_or(started, |(head, _)| head);
-            (
-                format!(
-                    "{head} · {} {text}",
-                    W::ValueUnknownToThisVersion.label_with(lang.labels())
-                ),
-                Icon::Info,
-            )
-        }
-    }
+    let icon = if by.warns() {
+        Icon::Warning
+    } else {
+        Icon::Info
+    };
+    (by.text_in(crate::model_language(lang)), icon)
 }
 /// The run's context from its record header, one line each (FR-UXB-9): the DUT profile, the
 /// test files, the selection, the flags, and every pack with the state it was used in. Last,

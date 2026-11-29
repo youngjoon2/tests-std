@@ -1,5 +1,6 @@
 //! A hand-written layout text of version 1 and the `LayoutState` it decodes to (S2-CG plan
-//! 6.4; written by S2-CGa row 2; read by `hbs_shell` and by the assembly's restart test).
+//! 6.4; written by S2-CGa row 2; read by the tests of `hbs_shell`, `tests/fixture/contract48.rs`
+//! and `tests/surface/contract48.rs`; no test of the assembly reads it).
 //!
 //! Written by hand from `hbs_shell.md` 48.11: one line of JSON, the members in the order
 //! `version`, `normal_bounds` (`x`, `y`, `width`, `height`), `maximized`, `regions` (`left`,

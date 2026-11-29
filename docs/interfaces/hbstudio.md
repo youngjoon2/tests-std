@@ -1118,7 +1118,7 @@ AppInputs::conversation_places는 엔진 설치 폴더의 hbs_knowledge_mcp.exe�
 
 ### 한 언어 장치의 남은 자리 (꾸러미 FX-UI2d, FX-UI1b 요청 3)
 
-FX-UI1b가 셋째 규칙의 `LEFT_TO_OTHERS`에 적은 열한 자리를 고쳤고 그 목록을 지웠다. 이제 셋째 규칙이 적는 것은 시스템의 글(`SYSTEM_TEXT`, `SYSTEM_TEXT_ASSEMBLY`)뿐이다.
+FX-UI1b가 셋째 규칙의 `LEFT_TO_OTHERS`에 적은 열한 자리를 고쳤고 그 목록을 지웠다. 이제 셋째 규칙이 적는 것은 시스템의 글(`SYSTEM_TEXT`, `SYSTEM_TEXT_ASSEMBLY`)뿐이다. 바로잡음: `SYSTEM_TEXT`의 `hbs_workspace/src/registry.rs` 한 자리는 처음부터 시스템의 글이 아니었다. 그 값은 `hbs_files::InputLimitExceeded`의 영어 `Display`이고, 이유 글을 그 값대로 고쳤다(아래 「꾸러미 FU-GB」).
 
 - 화면 언어로 고친 자리:
   - `hbs_assist/src/display.rs`의 `self.korean`: 호스트 행이 두 언어의 짝을 쥔다(계약 42의 `hbs_assist` FX-UI2d 절).
@@ -1216,3 +1216,12 @@ AI가 시킨 조작을 조립이 사람의 길로 한다. 통로, 카드, 승인
 - **가정하면 안 되는 것.** 창 없는 시험이 바깥 모서리를 본다: 시험 플랫폼에는 Win32 창이 없다. 시험이 보는 것은 창을 여는 자리가 하나라는 것과 준 값이다. 실제 모양은 소유자 확인표에 오른다(Windows 11에서 주 창과 설정 창의 바깥 모서리가 각진지, 최대화했다가 복원한 뒤와 화면 가장자리에 붙였다가 뗀 뒤에도 그런지).
 - **시험.** `tests/win_corner`의 `every_window_the_product_opens_goes_through_the_one_place_that_squares_its_corners`(`src/` 아래의 `.rs`에서 `open_window(` 호출은 `app_window.rs`의 하나뿐). `src/app_window.rs`의 단위 시험 `the_request_asks_dwm_never_to_round_the_corners`(속성 33, 값 1, 값의 크기 4바이트: 손으로 적은 `dwmapi.h`의 값)와 `a_window_without_a_win32_handle_opens_and_is_left_alone`(시험 플랫폼의 창이 `open`으로 열리고 root view가 있으며, 묻지 않음 `NoWin32Window`).
 - **의존.** Windows 대상 의존 `windows`(=0.62.2, `Win32_Foundation`, `Win32_Graphics_Dwm`)와 `raw-window-handle`(=0.6.2. gpui는 그 크레이트를 다시 내보내지 않는다). [의존성 대장](../architecture/dependencies.md) 1장.
+
+## 꾸러미 FU-GB: 시작한 쪽의 글, 셸 키에 묶은 명령, 시험 도움의 폴더
+
+동작은 바뀌지 않는다. 사람이 보는 글, 키, 팔레트의 바이트가 그대로다.
+
+- **시작한 쪽의 행.** 조립이 실행 패널에 주는 행(`StartedByWords`, `assembly_operate.rs`의 `started_by_row`)의 글은 `hbs_record`의 `StartedBy::text_in`이 짓는다. 결과 보기와 `hbs export`가 쓰는 같은 함수다(`hbs_record.md`의 「시작한 쪽」). 아이콘은 `StartedBy::warns`면 Warning, 아니면 Info다. 조립은 `hbs_record`에 직접 의존하지 않는다: 그 값은 `hbs_assist::operate::StartedBy`(같은 타입의 다시 내보냄)다. 시험: `assembly_operate.rs`의 단위 시험 `the_run_panels_started_by_row_keeps_its_words_and_icon`(에이전트 셋과 승인 셋, 두 언어, 아이콘을 손으로 적은 전의 글과 견줌)과 전부터 있던 `tests/aic_p/runs.rs`.
+- **셸 키에 묶은 명령.** 조립은 `검토: 변경 열기`(`hbstudio.panel.review`)를 `hbs_shell::CommandKey::OpenReview`에, `테스트 형식 전환`(`hbstudio.test.switch-format`)을 `CommandKey::SwitchTestFormat`에 묶어 등록한다(`assembly_register.rs`의 `shell_key`, `Command::bound_to`). 셸은 그 id를 갖지 않는다(`hbs_shell.md`의 「꾸러미 FU-GB」). 시험: `tests/fu_gb`의 `the_review_key_runs_the_assemblys_review_command`(`ctrl-shift-r`이 가운데에 검토를 보임), 전부터 있던 `tests/test_formats`(`ctrl-alt-v`)와 `tests/fx_ui1b/chrome.rs`의 팔레트 키(`Ctrl+Alt+V`, `Ctrl+Shift+R`).
+- **시험 도움의 폴더 지우기.** `tests/support`의 `ScratchApp::finish`는 폴더를 지우지 못하면(그 안의 파일을 무엇이 아직 쥠, `os error 5`나 `32`) 시험을 깨지 않는다. 폴더는 `target\testkit\` 아래에 그대로 두고, 그 폴더와 원인을 적은 줄 하나를 시험의 stderr에 쓴다(`eprintln!`이 아니라 stderr에 바로 쓴다: 시험 틀은 통과한 시험의 `eprintln!`을 버린다). 다시 시도하지 않고 기다리지 않는다(sleep, 재시도 없음). `hbs_testkit::scratch_dir`는 남은 폴더를 건너 다음 이름을 쓴다. 시험: `tests/support/tests.rs`의 `finish_leaves_a_folder_it_cannot_remove_and_says_which`(나눔 없이 연 파일 하나로 지우기가 곧바로 거절됨).
+- **한 언어 장치의 예외 표.** `tests/surface/one_language.rs`의 `SYSTEM_TEXT`에서 `hbs_workspace/src/registry.rs`의 `e.to_string()`은 시스템의 글이 아니다. 그 값은 `hbs_files::InputLimitExceeded`의 영어 `Display`(프로젝트 파일의 입력 한도)다. 이유 글을 그 값대로 고쳤고, 그 자리는 고치지 않고 표에 남는다(판정 파일 9절의 `WireError` 보류와 함께 본다).

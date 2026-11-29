@@ -607,6 +607,11 @@ pub(super) fn registry(
             Some(key) => command.key(key),
             None => command,
         };
+        // The shell's key that runs the command, whose id the shell does not hold (FU-GB).
+        let command = match shell_key(id) {
+            Some(key) => command.bound_to(key),
+            None => command,
+        };
         registry.add_command(command)?;
     }
     for (label, id) in MENU {
@@ -824,6 +829,17 @@ fn editor_key(id: &str) -> Option<&'static str> {
         .chain(LANGUAGE_KEYMAP.iter())
         .find(|(_, bound)| *bound == action)
         .map(|(key, _)| *key)
+}
+
+/// The shell's key that runs the command `id` (package FU-GB: the shell owns the key, the
+/// assembly the command): `ctrl-shift-r` opens the review (`검토: 변경 열기`), `TEST_FORMAT_KEY`
+/// switches the test format (`테스트 형식 전환`); `None` for the other commands.
+fn shell_key(id: &str) -> Option<hbs_shell::CommandKey> {
+    match id {
+        super::assist::REVIEW => Some(hbs_shell::CommandKey::OpenReview),
+        super::test_file::SWITCH => Some(hbs_shell::CommandKey::SwitchTestFormat),
+        _ => None,
+    }
 }
 
 /// Whether a command over the open folder's scan can run now (`프로젝트: 파일 찾기`,
