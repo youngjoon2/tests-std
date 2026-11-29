@@ -127,11 +127,6 @@ pub fn diff_text(line: &hbs_assist::DiffLine) -> String {
     format!("{mark} {}: {}", line.line, line.text)
 }
 
-/// The height of the detail under the list, in pixels.
-const DETAIL_MAX: f32 = 240.;
-/// The most height the changed lines take in the detail, in pixels; more scroll in it.
-const DETAIL_LINES_MAX: f32 = 192.;
-
 /// The changed lines of the selected fragment (`row`): a list of one-line rows of a bounded
 /// height that makes only the rows in view (BB-X-6, `AGENTS.md` 11), so a render of a fragment
 /// of many lines makes the text and the element of those few. Its scroll place is the row's: a
@@ -154,7 +149,7 @@ fn diff_lines(
                         DiffSide::Added => hbs_ui::theme::Token::Created,
                     };
                     div()
-                        .text_color(style.theme.color(token))
+                        .w_full().px(gpui::px(style.metrics.padding())).bg(style.theme.color(token).opacity(0.13)).font_family(hbs_ui::metrics::CODE_FONT_FAMILY).text_size(gpui::px(style.metrics.content_font_size())).text_color(style.theme.color(token))
                         .whitespace_nowrap()
                         .child(painted.label(diff_text(line)))
                 })
@@ -162,7 +157,7 @@ fn diff_lines(
         },
     )
     .with_sizing_behavior(gpui::ListSizingBehavior::Infer)
-    .max_h(gpui::px(DETAIL_LINES_MAX))
+    .flex_1().min_h(gpui::px(style.metrics.row_height()))
     .w_full()
     .debug_selector(|| "review-detail-lines".into())
 }
@@ -258,7 +253,7 @@ impl ReviewPanel {
                         Some(c) => format!("{} · {}", row.name, place_text(style.language, &c)),
                         None => row.name.to_string(),
                     };
-                    let mut label = div().child(hbs_ui::painted_text(name));
+                    let mut label = div().size_full().flex().items_center().gap(gpui::px(style.metrics.padding())).child(hbs_ui::icons::Icon::File.draw(style.theme,hbs_ui::theme::Token::Icon,style.metrics)).child(hbs_ui::painted_text(name));
                     if let Some((note, _)) = row.notes.first() {
                         label = label.child(style.language.label(note.english, note.korean));
                     }
@@ -432,14 +427,16 @@ impl Render for ReviewPanel {
                     .label(lang.label("No proposed changes", "변경 제안 없음")),
             );
         }
-        area = area.child(div().flex_1().min_h_0().child(self.list.clone()));
+        let list = div().h(gpui::px(style.metrics.row_height() * frame.entries().clamp(1,4) as f32 + 2.*style.metrics.line())).flex_shrink_0().child(self.list.clone());
+        let mut content=div().flex_1().min_h_0().flex().flex_col();
         let selected = self.current(cx);
-        let active = selected.and_then(|i| frame.rows.get(i));
-        let new_file = selected
+        let preview = selected.or(Some(0));
+        let active = preview.and_then(|i| frame.rows.get(i));
+        let new_file = preview
             .and_then(|i| i.checked_sub(frame.rows.len()))
             .and_then(|j| frame.new_files.get(j));
         let accepted = selected.and_then(|i| acceptance(&frame, i));
-        if let (Some(index), Some(file)) = (selected, new_file) {
+        if let (Some(index), Some(file)) = (preview, new_file) {
             // A new file (contract 59, 4.4 (b)): where it comes from, whether its analysis is
             // stale (package AIC-STALE), its lines (all added), the notes of its analysis.
             let mut detail = style
@@ -447,7 +444,7 @@ impl Render for ReviewPanel {
                 .id("review-detail")
                 .flex()
                 .flex_col()
-                .max_h(gpui::px(DETAIL_MAX))
+                .flex_1().min_h_0()
                 .overflow_y_scroll()
                 .child(self.painted.label(new_file_source_text(lang, file)));
             if file.stale {
@@ -469,15 +466,15 @@ impl Render for ReviewPanel {
                     .child(self.painted.label(lang.label(note.english, note.korean)))
                     .child(lang.select(&raw[0], &raw[1]).clone());
             }
-            area = area.child(detail);
+            content = content.child(detail);
         }
-        if let (Some(index), Some(row)) = (selected, active) {
+        if let (Some(index), Some(row)) = (preview, active) {
             let mut detail = style
                 .section(lang.label("Details", "상세"))
                 .id("review-detail")
                 .flex()
                 .flex_col()
-                .max_h(gpui::px(DETAIL_MAX))
+                .flex_1().min_h_0()
                 .overflow_y_scroll();
             // Line by line (FR-UXB-17): each removed and each added line with its sign and
             // number, in the deleted and created colours. Until the comparison is made, and
@@ -506,10 +503,12 @@ impl Render for ReviewPanel {
                     .child(self.painted.label(lang.label(note.english, note.korean)))
                     .child(lang.select(&raw[0], &raw[1]).clone());
             }
-            area = area.child(detail);
+            content = content.child(detail);
         }
         let confirming = self.confirmation.is_some();
-        let mut buttons = div().flex();
+        let mut buttons = div().flex().flex_wrap().items_center().gap(gpui::px(style.metrics.space()));
+        let mut header = div().flex().items_center().gap(gpui::px(style.metrics.space())).px(gpui::px(style.metrics.padding()))
+            .child(hbs_ui::painted_text(hbs_ui::ui_format!(lang,"Changes {}","변경 {}",frame.entries()))).child(div().flex_1());
         let choices = if confirming {
             vec![
                 (4, lang.label("Confirm this change", "이 변경 확인"), true),
@@ -523,24 +522,31 @@ impl Render for ReviewPanel {
                     accepted.is_some_and(|(selectable, _)| selectable),
                 ),
                 (1, lang.label("Reject", "거절"), accepted.is_some()),
-                (
-                    2,
-                    lang.label("Accept all", "모두 수락"),
-                    frame.bulk_available,
-                ),
                 (3, lang.label("Reject all", "모두 거절"), true),
+                (2, lang.label("Accept all", "모두 수락"), frame.bulk_available),
             ]
         };
         for (index, label, enabled) in choices {
             let weak = cx.weak_entity();
-            buttons = buttons.child(
-                Button::new(
+            let reason:Option<gpui::SharedString> = (!enabled).then(|| {
+                let why = match index {
+                    0 => accept_refusal(lang, &frame, selected),
+                    2 => lang.label(
+                        "no individually unconfirmed, eligible fragments",
+                        "개별 확인 없이 수락할 조각이 없음",
+                    ),
+                    _ => lang.label("choose a review fragment", "검토 조각을 고르세요"),
+                };
+                hbs_assist::unavailable(lang.select(hbs_assist::Language::English,hbs_assist::Language::Korean),why).into()
+            });
+            let button = Button::new(
                     ("review-action", index),
                     label,
                     &self.buttons[index],
                     self.appearance.clone(),
                 )
-                .disabled(!enabled)
+                .kind(if index==2 {hbs_ui::ButtonKind::Primary} else {hbs_ui::ButtonKind::Text})
+                .disabled_reason(reason.clone()).disabled(!enabled)
                 .on_activate(move |window, cx| {
                     let _ = weak.update(cx, |v, cx| match index {
                         0 => v.accept(window, cx),
@@ -550,24 +556,11 @@ impl Render for ReviewPanel {
                         4 => v.confirm(window, cx),
                         _ => v.cancel(window, cx),
                     });
-                }),
-            );
-            if !enabled {
-                let why = match index {
-                    0 => accept_refusal(lang, &frame, selected),
-                    2 => lang.label(
-                        "no individually unconfirmed, eligible fragments",
-                        "개별 확인 없이 수락할 조각이 없음",
-                    ),
-                    _ => lang.label("choose a review fragment", "검토 조각을 고르세요"),
-                };
-                buttons = buttons.child(hbs_assist::unavailable(
-                    lang.select(hbs_assist::Language::English, hbs_assist::Language::Korean),
-                    why,
-                ));
-            }
+                });
+            if index==2 || index==3 {header=header.child(button);} else {buttons=buttons.child(button);}
         }
-        area.child(buttons)
+        area = area.child(header).child(list).child(buttons);
+        area.child(content)
     }
 }
 
