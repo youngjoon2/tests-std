@@ -95,6 +95,10 @@ impl Scene {
                         let height = if self == Self::Debug { 28. } else { 34. };
                         s.set_preferred(Region::Bottom, PreferredSize::HeightRem(height), w, cx)
                     }
+                    // Leave room for both the selected source line and its command preview.
+                    Self::Author => {
+                        s.set_preferred(Region::Right, PreferredSize::WidthRem(29.), w, cx)
+                    }
                     Self::Conversation => {
                         for side in [Region::Left, Region::Bottom, Region::Auxiliary] {
                             s.set_open(side, false, w, cx);
@@ -272,7 +276,20 @@ impl Scene {
                     && panel(hbstudio::PANEL_COMMAND)
                     && panel(hbstudio::PANEL_PROBLEMS)
             }
-            Self::CsvTable | Self::CsvRefused | Self::DutForm => subview(self.document_subview()?),
+            Self::CsvTable | Self::CsvRefused => {
+                let tab = shell.active_tab()?;
+                let view = shell
+                    .subview_body_for_test(&tab)?
+                    .downcast::<hbs_view_source::TestFormatView>()
+                    .ok()?;
+                let (table, cells) = view.read(cx).csv_frame(cx)?;
+                let columns = if self == Self::CsvTable { 7 } else { 4 };
+                subview(self.document_subview()?)
+                    && table.columns.len() == columns
+                    && table.selected == Some(0)
+                    && !cells.is_empty()
+            }
+            Self::DutForm => subview(self.document_subview()?),
             Self::Steps => subview(hbstudio::SUBVIEW_STEPS),
             Self::Diagram => subview(hbstudio::SUBVIEW_DIAGRAM),
             Self::RunSettings => app.run_settings()?.read(cx).frame().files.is_some(),

@@ -148,9 +148,6 @@ impl Capture {
                 let explorer = app
                     .read_with(cx, |a, _| a.explorer())
                     .ok_or("No explorer")?;
-                // A grouped tree exposes indexed files directly. A visible folder ancestor
-                // may also need expanding when the explorer is showing project folders.
-                explorer.update(cx, |view, cx| view.expand_entry(Path::new("tests"), cx));
                 wait_for("indexed boot.hbt", cx, |cx| {
                     explorer
                         .update(cx, |view, cx| {
