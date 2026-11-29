@@ -76,6 +76,14 @@ const LANES: &str = "test Lanes\n  step Power\n    main.on\n      within 3 s\n  
 
 /// The hand projection of [`LANES`] (lines by their 0-based index).
 fn lanes_projection(lines: &[Line]) -> hbs_plan::Projection {
+    let mut held = window(&lines[5], Some(known(200 * MS)), known(S));
+    held.marks.push(hbs_plan::ProjectedMark {
+        source: source(&lines[6]),
+        step: wait(&lines[6], 0).step,
+        mode: hbs_plan::MarkMode::Expect {
+            hold: Some(known(100 * MS)),
+        },
+    });
     let power = step(
         &lines[1],
         "Power",
@@ -83,10 +91,7 @@ fn lanes_projection(lines: &[Line]) -> hbs_plan::Projection {
             action(
                 &lines[2],
                 "on",
-                vec![
-                    window(&lines[3], None, known(3 * S)),
-                    window(&lines[5], Some(known(200 * MS)), known(S)),
-                ],
+                vec![window(&lines[3], None, known(3 * S)), held],
             ),
             wait(&lines[7], S),
         ],
@@ -164,7 +169,7 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
     assert!(h.cx.debug_bounds("slot-title:Power").is_some());
     assert!(h.cx.debug_bounds("text:2줄").is_some());
     assert!(
-        h.cx.debug_bounds("slot-counts:wait 1 · within 2 · 동작 1")
+        h.cx.debug_bounds("slot-counts:expect 1 · wait 1 · within 2 · 동작 1")
             .is_some()
     );
     assert!(h.cx.debug_bounds("lane-start:slot-preview-0").is_some());
@@ -172,6 +177,7 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
     let action = h.cx.debug_bounds("role-action:0").unwrap();
     let first = h.cx.debug_bounds("role-window-end:0-0").unwrap();
     let second = h.cx.debug_bounds("role-window-end:0-1").unwrap();
+    assert!(h.cx.debug_bounds("role-hold:0-0").is_some());
     assert!((action.left() - track.left()).abs() <= gpui::px(1.));
     assert!((first.right() - track.right()).abs() <= gpui::px(1.));
     assert!((second.right() - track.left() - track.size.width * 0.4333).abs() <= gpui::px(1.));

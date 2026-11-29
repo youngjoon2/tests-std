@@ -1657,6 +1657,31 @@ fn role_row(
                             .secondary(),
                         ),
                 )
+                .children(role.holds.iter().enumerate().map(|(n, (shape, label))| {
+                    let ink = style.theme.color(hbs_ui::theme::Token::Success);
+                    div()
+                        .absolute()
+                        .left(relative(
+                            f32::from(shape.start) / f32::from(hbs_ui::lane::TRACK),
+                        ))
+                        .bottom(px(style.metrics.line()))
+                        .w(relative(
+                            f32::from(shape.end.saturating_sub(shape.start))
+                                / f32::from(hbs_ui::lane::TRACK),
+                        ))
+                        .h(style.metrics.scaled_px(3.))
+                        .bg(ink)
+                        .id(("role-hold", n))
+                        .debug_selector(move || format!("role-hold:{i}-{n}"))
+                        .tooltip({
+                            let look = look.clone();
+                            let label = label.clone();
+                            move |_, cx| {
+                                cx.new(|cx| hbs_ui::Tooltip::new(label.clone(), look.clone(), cx))
+                                    .into()
+                            }
+                        })
+                }))
                 .when(role.action, |d| {
                     d.child(
                         div()

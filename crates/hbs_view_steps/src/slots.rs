@@ -23,6 +23,7 @@ pub(crate) struct RoleRow {
     pub device: Option<SharedString>,
     pub events: SharedString,
     pub action: bool,
+    pub holds: Vec<(hbs_ui::lane::LaneShape, SharedString)>,
     pub windows: std::sync::Arc<[hbs_ui::lane::LaneShape]>,
 }
 
@@ -234,6 +235,7 @@ pub(crate) fn build(
         }
     }
     for (i, ((slot, counts), roles)) in slots.iter_mut().zip(counts).zip(roles).enumerate() {
+        let mut holds = HashMap::<&str, Vec<_>>::new();
         let mut windows = HashMap::<&str, Vec<hbs_ui::lane::LaneShape>>::new();
         if cards[i].source.file == file
             && let Some(card) = lanes.get(&cards[i].source.line)
@@ -246,6 +248,22 @@ pub(crate) fn build(
                     continue;
                 }
                 slot.preview.get_or_insert(shape);
+                for (source, length) in lane.holds.iter() {
+                    if source.file == file
+                        && let Some(role) = facts.get(&source.line).and_then(|f| f.role.as_deref())
+                        && let hbs_plan::Length::Known(ns) = length
+                    {
+                        let shape = card.axis.shape(hbs_ui::lane::LaneStart::At(0), ns.0);
+                        let duration = hbs_workspace::plan_length_text_in(
+                            *length,
+                            crate::model_language(lang),
+                        );
+                        holds
+                            .entry(role)
+                            .or_default()
+                            .push((shape, format!("for {duration}").into()));
+                    }
+                }
                 let owner = lane
                     .owner
                     .filter(|o| o.file == file)
@@ -293,6 +311,7 @@ pub(crate) fn build(
             .into_iter()
             .map(|(name, words, action)| RoleRow {
                 action,
+                holds: holds.remove(name.as_str()).unwrap_or_default(),
                 windows: windows.remove(name.as_str()).unwrap_or_default().into(),
                 device: devices.get(&name).cloned().flatten(),
                 name: name.into(),
