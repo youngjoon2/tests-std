@@ -1,5 +1,35 @@
 # UIX 진행 기록
 
+## 소유자 리뷰 · UIX-B 기다림
+
+- `pkg/UIX`의 UIX 단독 작업을 마쳤다. 현재 커밋 `048ba4adc1e206e3c0b82d08cce28a488d61c1d1`. 작업 트리는 깨끗하다.
+- 커밋 순서: `67c0e5c5` 키트·셸 공용 자리, `7e63f7ec` 확대의 설정 파일 저장, `7f44e5ad` 독립 설정 창, `76fbf546` 확대·벤치 메뉴와 키, `d2e53c86` 환영·머리·상태 표시줄, `9a84ae04` 24개 장면 및 fixture, `048ba4ad` 설명서·요구·설계·조립 계약. 새 자리 사용법은 바로 아래 두 인계 절과 `docs/interfaces/hbs_ui.md`, `hbs_shell.md`에 있다.
+- 6개 크레이트의 전체 기능 시험 1,570 PASS(실패·무시 0), 같은 대상의 모든 타깃 Clippy `-D warnings` PASS. 기본 병렬 시험 원문은 [owner-app5.log](../../../g1/target/uix/owner-app5.log), [Clippy](../../../g1/target/uix/owner-clippy2.log)다.
+- 최종 단독 빌드에서 영어·어두운 테마 장면 11개를 61.1초에 촬영했다. Folders의 펼친 파일, Outline의 테스트, Problems의 실제 진단 위치, 정지한 실행·모니터, 대화의 대상 파일과 권한 요청을 확인했다. 이전 한영 촬영에서 주 창 1400×860, 독립 설정 창 820×520을 실측했다. [11개 촬영 원문](../../../g1/target/uix/owner-preview3.log) · [장면 6개 대조 그림](../../../g1/target/uix/owner-scenes-review.png) · [설정](../../../g1/target/uix/shots/uc13-settings-ko-dark.png)
+- 주도 세션이 이번 UIX-B 병합을 알리면 뷰가 제공하는 머리 부제·도구·더 보기와 편집기 내용을 조립한다. 탐색기 시각 들여쓰기, 상세 이름 열, 연결 전 선언 장치와 모니터 표를 대조한 뒤 UIX-B 문서 몫, 장면 24개×2언어×2테마, 보통의 병렬 핵심 gate와 표 줄별 최종 보고를 마친다.
+
+## 소유자 리뷰 진행 · 후속 키트 자리
+
+- `d2e53c86`에서 패널 제목·환영 구역 머리의 한국어/영어 자간, 열린 폴더를 따르는 부제, 상태 표시줄 오른쪽 정렬을 확인했다.
+- `docs/interfaces/hbs_ui.md`의 「치수와 글자」. `TruncatedLabel::heading()`은 semibold·보조 크기·0.06em 자간을 쓴다. `TreeSource::visual_depth(index, depth)`로 실제 부모·키 탐색을 유지하고 보이는 들여쓰기만 바꿀 수 있다. 탐색기 Tests 구역의 파일·테스트에는 `depth.saturating_sub(1)`을 쓴다. `UiStyle::section_row_with_label_width(label, value, px(90.))`는 CSV 상세의 이름 열이며 슬롯 상세는 64 DIP, 기본 행은 130 DIP다. 좁은 창의 45% 한도는 같다.
+
+## 소유자 리뷰 진행 · 설정 창과 앱 명령
+
+- `7f44e5ad` 설정 독립 창. 영어·한국어 장면에서 viewport 820×520 DIP와 바닥의 실제 벤치 상태를 확인했다.
+- `76fbf546` 주 창과 설정 창에서 확대 키를 연결했다. View 메뉴·팔레트도 같은 동작을 쓰며, 벤치 페이지와 장비 기록부 다시 읽기는 현재 선택·저장소 상태를 사용한다. 세 확대 조립 시험과 두 벤치 동작 시험이 통과했다.
+
+## 소유자 리뷰 진행 · 설정 7·8 확대 저장
+
+- `7e63f7ece88bc560e0a951aa66de8ec0cba5a017`에서 두 글꼴을 한 번에 저장한다. 두 키 가운데 하나라도 한계에 닿거나 파일을 고칠 수 없으면 이유를 돌려준다. 원래 크기로 돌아가면 두 키를 지운다. 주석과 줄 끝 보존, 파일 충돌, 다시 열었을 때의 두 값까지 설정 쓰기 시험 15개가 통과했다.
+
+## 소유자 리뷰 진행 · 키트와 셸 인계
+
+- 첫 커밋 `67c0e5c5133f08c7e9fc1dac041a37641f49b83e` (pkg/UIX). UIX-B가 쓸 공용 자리가 준비됐다.
+- `docs/interfaces/hbs_shell.md`의 「소유자 리뷰의 패널 머리와 편집기 도구 줄」. 조립에서 `Panel::header`에 `PanelHeader::default().subtitle(view).tools(view).more(…)`를 준다. 부제와 도구는 지속되는 GPUI 뷰이며 More 항목은 메뉴를 열 때 상태를 조회한다. 셸이 마지막에 Close panel을 붙인다. 문서는 `DocumentTab::editor_toolbar(view, RUN_START)`를 사용한다. UIX-B는 각 뷰의 내용과 동작을 제공하고, 두 가지가 합쳐지면 조립에서 연결한다.
+- `docs/interfaces/hbs_ui.md`의 「치수와 글자」. 트리는 `TreeSource::row_style`로 구역 머리와 오른쪽 개수·상태를, `row_icon_color`와 `row_tooltip`으로 아이콘 색과 전체 글을 준다. 본문은 기본, 보조 글은 `TruncatedLabel::secondary()`, 코드는 `code()`다. 선택 행·카드에는 `UiStyle::selected_row_color()`와 1 DIP 포커스 테를 쓴다.
+- 같은 문서 「소유자 리뷰의 상태 표시와 동작 아이콘」과 「메뉴·대화」. `Button::icon_only(…).disabled_reason(Some(reason))`은 꺼진 동작을 막고 이유를 툴팁에 보인다. `DialogFrame::new(style, title, body, on_cancel).status(text).left(element).right(element)`는 ×·Esc, 막, 바닥 동작을 제공한다. 메뉴·팔레트의 이유는 오른쪽 키 칸에 보인다.
+- Lucide 오류 아이콘 원본은 `circle-x.svg`, 벤치는 `monitor.svg`다. UIX-B의 옛 SVG 이름을 검사하는 시험은 이 이름을 사용한다. CSV 선택 행의 도색 시험은 `selected_row_color()`를 기준으로 한다.
+
 ## 마무리 완료
 
 - 가지 `pkg/UIX` · 최종 커밋 `52a9d8d97aa32e276c4053d05d73f15c37ec43a6` · 기본 병렬 핵심 gate **PASS**. 시험 2,572개 통과, 실패 0개, 무시 0개. [최종 보고](report.md) · [gate 원문](../../../g1/target/uix/finish-core.log)
