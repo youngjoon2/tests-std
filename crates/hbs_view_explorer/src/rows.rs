@@ -303,7 +303,7 @@ pub fn script_rows(
                     if chosen.is_some_and(|path| {
                         path.strip_prefix(snapshot.root()).ok() == Some(entry.path.as_ref())
                     }) {
-                        file.note = Some(lang.label("Selected", "선택됨").into());
+                        file.note = Some(lang.label("Selected", "고름").into());
                     }
                     rows.push(file);
                     if open {

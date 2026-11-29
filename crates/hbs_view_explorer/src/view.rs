@@ -668,7 +668,7 @@ impl Render for ExplorerView {
             .font_family(FONT_FAMILY)
             .text_size(px(metrics.ui_font_size()))
             .child(
-                div().flex().flex_wrap().children(
+                style.segment_group().children(
                     [
                         (false, self.lang.label("Tests", "테스트")),
                         (true, self.lang.label("Folders", "폴더")),
@@ -683,6 +683,7 @@ impl Render for ExplorerView {
                             &self.mode_focus[i],
                             self.appearance.clone(),
                         )
+                        .kind(hbs_ui::ButtonKind::Segment)
                         .selected(self.folders == folders)
                         .on_activate(move |_, cx| {
                             let _ = view.update(cx, |v, cx| v.show_folders(folders, cx));

@@ -8,6 +8,7 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub(crate) enum Row {
     Section(SharedString),
+    Source(SharedString),
     Text(SharedString),
     Status(SharedString, hbs_ui::icons::Icon, hbs_ui::StatusTone),
     Input(usize),
@@ -149,6 +150,7 @@ pub(crate) fn build(
     answer: &FormAnswer,
     fields: &[FieldRecord],
     analysis: Option<&DocumentAnalysis>,
+    document: Option<&hbs_workspace::DocumentSnapshot>,
 ) -> Arc<[Row]> {
     if matches!(answer.value, Ok(PlanAnswer::NotACommand)) {
         return Arc::from([]);
@@ -161,6 +163,12 @@ pub(crate) fn build(
         _ => None,
     };
     let mut rows = Vec::new();
+    if let Some(snapshot) = document.filter(|doc| doc.revision == answer.key.revision)
+        && let Some(line) = snapshot.text.line(answer.line)
+        && let Some(raw) = snapshot.text.text(line.content)
+    {
+        rows.push(Row::Source(raw.to_owned().into()));
+    }
     use hbs_ui::{StatusTone, icons::Icon};
     if let Some(keyword) = keyword {
         // A keyword line has no declaration and no help (FX-AUTH, 4.1): the line's keyword, then

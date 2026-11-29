@@ -104,7 +104,8 @@ impl CommandView {
                     None
                 }
             };
-            let rows = crate::rows::build(lang, &answer, &fields, analysis.as_deref());
+            let rows =
+                crate::rows::build(lang, &answer, &fields, analysis.as_deref(), Some(&snapshot));
             (fields, rows, result)
         });
         cx.spawn(async move |view, cx| {
@@ -291,12 +292,14 @@ impl CommandView {
         }
         let item = self.rows.get(index).cloned();
         let frame = match &item {
-            Some(crate::rows::Row::Text(text) | crate::rows::Row::Section(text)) => {
-                Some(crate::CommandRowFrame {
-                    label: text.clone(),
-                    icon: None,
-                })
-            }
+            Some(
+                crate::rows::Row::Text(text)
+                | crate::rows::Row::Section(text)
+                | crate::rows::Row::Source(text),
+            ) => Some(crate::CommandRowFrame {
+                label: text.clone(),
+                icon: None,
+            }),
             Some(crate::rows::Row::Status(text, icon, _)) => Some(crate::CommandRowFrame {
                 label: text.clone(),
                 icon: Some(*icon),
@@ -304,6 +307,11 @@ impl CommandView {
             _ => None,
         };
         let element = match item {
+            Some(crate::rows::Row::Source(text)) => style
+                .code_box(text)
+                .py(gpui::px(0.))
+                .h_full()
+                .into_any_element(),
             Some(crate::rows::Row::Section(text)) => {
                 style.section(text).size_full().into_any_element()
             }

@@ -355,6 +355,11 @@ impl CommandView {
             cx.notify();
             return Ok(());
         }
+        let document = self
+            .services
+            .documents()
+            .read(cx)
+            .snapshot(answer.key.document);
         self.answer = Some(answer.clone());
         self.frame.help = answer.help.clone();
         let analysis = self
@@ -366,7 +371,13 @@ impl CommandView {
         let task = cx.background_spawn(async move {
             let (target, mut fields, vendor) = crate::rows::fields(&answer);
             crate::rows::diagnose(Arc::make_mut(&mut fields), analysis.as_deref());
-            let rows = crate::rows::build(lang, &answer, &fields, analysis.as_deref());
+            let rows = crate::rows::build(
+                lang,
+                &answer,
+                &fields,
+                analysis.as_deref(),
+                document.as_deref(),
+            );
             (target, fields, vendor, rows)
         });
         cx.spawn(async move |view, cx| {

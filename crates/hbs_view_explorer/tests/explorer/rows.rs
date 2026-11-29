@@ -571,5 +571,79 @@ fn scripts_commands_and_profiles_come_from_the_index(cx: &mut TestAppContext) {
     assert_eq!(rows[4].note.as_deref(), Some("mixed.hbt"));
     assert_eq!(rows[5].note.as_deref(), Some("only.hbt"));
     assert_eq!(rows[2].depth, 2);
+    let file = scratch.root().join("board.dut.toml");
+    let detail = hbs_view_explorer::script_rows(
+        hbs_ui::UiLanguage::English,
+        &snapshot,
+        &expanded(&["board.dut.toml"]),
+        &TagFilter::default(),
+        [false, false, true],
+        Some(&file),
+    );
+    assert_eq!(detail[3].note.as_deref(), Some("Selected"));
+    assert_eq!(detail[4].depth, 2);
+    assert!(!detail[4].label.is_empty());
     scratch.finish();
+}
+
+#[gpui::test]
+fn selected_profile_expands_declared_role_types_and_simulation(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("profile-children");
+    scratch.write(&["board.dut.toml"], b"schema = 1\nname = \"board\"\nsim = \"board.sim.toml\"\n[role.link]\ntype = \"console\"\n");
+    let mut view = ExplorerHarness::new(cx);
+    view.open_folder(scratch.root()).unwrap();
+    let snapshot = ready(&mut view);
+    let entries = hbs_view_explorer::script_rows(
+        hbs_ui::UiLanguage::Korean,
+        &snapshot,
+        &expanded(&["board.dut.toml"]),
+        &TagFilter::default(),
+        [false, false, true],
+        Some(&scratch.root().join("board.dut.toml")),
+    );
+    assert_eq!(entries[3].note.as_deref(), Some("고름"));
+    assert_eq!(entries[4].label.as_str(), "link");
+    assert_eq!(entries[4].note.as_deref(), Some("console"));
+    assert_eq!(entries[5].label.as_str(), "board.sim.toml");
+    scratch.finish();
+}
+
+#[gpui::test]
+fn both_mode_buttons_fit_at_ui14(cx: &mut TestAppContext) {
+    let mut h = ExplorerHarness::new(cx);
+    for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        h.appearance.update(&mut h.cx, |look, cx| {
+            let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+            look.set_fonts(font, font, cx);
+            look.set_language(lang, cx);
+        });
+        h.draw();
+        let tests =
+            h.cx.debug_bounds(lang.label("text:Tests", "text:테스트"))
+                .unwrap();
+        let folders =
+            h.cx.debug_bounds(lang.label("text:Folders", "text:폴더"))
+                .unwrap();
+        assert!(tests.right() <= folders.left());
+        for (bounds, title) in [
+            (tests, lang.label("Tests", "테스트")),
+            (folders, lang.label("Folders", "폴더")),
+        ] {
+            let width = h.cx.update(|w, _| {
+                w.text_system()
+                    .shape_line(
+                        title.into(),
+                        gpui::px(14.),
+                        &[gpui::TextRun {
+                            len: title.len(),
+                            font: gpui::font(hbs_ui::metrics::FONT_FAMILY),
+                            ..Default::default()
+                        }],
+                        None,
+                    )
+                    .width
+            });
+            assert!(bounds.size.width >= width + gpui::px(7.));
+        }
+    }
 }
