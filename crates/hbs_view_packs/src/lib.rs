@@ -10,7 +10,7 @@ use gpui::{
 use hbs_catalog::{PackEntry, PackPlace, PackState, RegistrySnapshot};
 use hbs_station::{Known, PackAction, PackOperation as Op, PackReport, Station};
 use hbs_ui::{
-    Button, InputTextStyle, TextInput, TextInputEvent, UiAppearance,
+    Button, InputTextStyle, TextInput, TextInputEvent, TruncatedLabel, UiAppearance,
     icons::Icon,
     list::{ListSelection, VirtualList},
 };
@@ -50,24 +50,31 @@ fn state_icon(s: PackState) -> Icon {
 }
 /// A list or detail row: the icon of its state beside its words. The row carries the kit's
 /// status selector, `status:<icon file>:<words>`, for windowless tests.
-fn icon_row(text: SharedString, icon: Option<Icon>, style: hbs_ui::UiStyle) -> gpui::AnyElement {
-    let Some(icon) = icon else {
-        return div().child(text).into_any_element();
-    };
-    let token = match icon {
-        Icon::Warning => hbs_ui::theme::Token::Warning,
-        Icon::Error => hbs_ui::theme::Token::Error,
-        Icon::Success => hbs_ui::theme::Token::Success,
-        _ => hbs_ui::theme::Token::Info,
-    };
-    let words = text.clone();
+fn icon_row(
+    id: (&'static str, usize),
+    text: SharedString,
+    icon: Option<Icon>,
+    style: hbs_ui::UiStyle,
+    look: &Entity<UiAppearance>,
+) -> gpui::AnyElement {
     div()
-        .debug_selector(move || format!("status:{}:{words}", icon.file_name()))
         .flex()
+        .flex_1()
+        .min_w_0()
         .items_center()
         .gap_1()
-        .child(icon.draw(style.theme, token, style.metrics))
-        .child(text)
+        .when_some(icon, |row, icon| {
+            let token = match icon {
+                Icon::Warning => hbs_ui::theme::Token::Warning,
+                Icon::Error => hbs_ui::theme::Token::Error,
+                Icon::Success => hbs_ui::theme::Token::Success,
+                _ => hbs_ui::theme::Token::Info,
+            };
+            let words = text.clone();
+            row.debug_selector(move || format!("status:{}:{words}", icon.file_name()))
+                .child(icon.draw(style.theme, token, style.metrics).flex_shrink_0())
+        })
+        .child(TruncatedLabel::new(id, text, look.clone()).content_style(true))
         .into_any_element()
 }
 /// The words the pack manager shows of a pack's state (package AIC-F fix round 2, H2: the
@@ -136,13 +143,16 @@ impl PacksPanel {
         let visible = rows.clone();
         let copied = rows.clone();
         let list = cx.new(|cx| {
+            let row_look = look.clone();
             let mut list = VirtualList::new(
                 0,
                 lang.label("No packs to display", "표시할 팩 없음"),
                 look.clone(),
                 tab,
                 move |i, style, _, _| match visible.borrow().get(i) {
-                    Some(r) => icon_row(r.label.clone(), r.icon, style),
+                    Some(r) => {
+                        icon_row(("pack-label", i), r.label.clone(), r.icon, style, &row_look)
+                    }
                     None => div().into_any_element(),
                 },
                 cx,
@@ -155,13 +165,20 @@ impl PacksPanel {
         let lines = detail.clone();
         let copied = detail.clone();
         let details = cx.new(|cx| {
+            let row_look = look.clone();
             let mut list = VirtualList::new(
                 0,
                 lang.label("No details for the selected pack", "선택한 팩의 상세 없음"),
                 look.clone(),
                 tab + 12,
                 move |i, style, _, _| match lines.borrow().get(i) {
-                    Some((text, icon)) => icon_row(text.clone(), *icon, style),
+                    Some((text, icon)) => icon_row(
+                        ("pack-detail-label", i),
+                        text.clone(),
+                        *icon,
+                        style,
+                        &row_look,
+                    ),
                     None => div().into_any_element(),
                 },
                 cx,

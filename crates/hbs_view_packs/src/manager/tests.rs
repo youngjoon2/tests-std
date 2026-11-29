@@ -491,6 +491,89 @@ set={}
 }
 
 #[gpui::test]
+fn narrow_pack_and_detail_rows_reveal_and_copy_the_full_digest(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, TextRun, px, size};
+    use std::time::Duration;
+
+    let digest = format!("sha256:{}", "abcdef0123456789".repeat(4));
+    let pack: SharedString =
+        format!("example 1.0.0 · Product · Product location (unverified) · MIT · {digest}").into();
+    let detail: SharedString = format!("example 1.0.0 · {digest}").into();
+    let (panel, w) = cx.add_window_view(|w, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        let panel = PacksPanel::new(look, 0, cx);
+        *panel.rows.borrow_mut() = Arc::from([Item {
+            label: pack.clone(),
+            icon: Some(Icon::Warning),
+            pack: None,
+        }]);
+        panel.list.update(cx, |list, cx| list.set_count(1, cx));
+        *panel.detail.borrow_mut() = Arc::from([(detail.clone(), None)]);
+        panel.details.update(cx, |list, cx| list.set_count(1, cx));
+        panel
+    });
+    w.simulate_resize(size(px(520.), px(380.)));
+    let (list, details, metrics) = w.update(|_, cx| {
+        let panel = panel.read(cx);
+        (
+            panel.list.clone(),
+            panel.details.clone(),
+            panel.look.read(cx).snapshot().metrics,
+        )
+    });
+    for (list, words, has_icon) in [(list, pack, true), (details, detail, false)] {
+        w.simulate_mouse_move(gpui::point(px(2.), px(350.)), None, Modifiers::none());
+        w.run_until_parked();
+        w.update(|w, cx| w.draw(cx).clear(cx));
+        let row = w.update(|_, cx| list.read(cx).frame().painted[0].1);
+        let selector: &'static str = Box::leak(hbs_ui::text_selector(&words).into_boxed_str());
+        let label = w.debug_bounds(selector).unwrap();
+        let full_width = w.update(|w, _| {
+            w.text_system()
+                .shape_line(
+                    words.clone(),
+                    px(metrics.content_font_size()),
+                    &[TextRun {
+                        len: words.len(),
+                        font: gpui::font(hbs_ui::metrics::FONT_FAMILY),
+                        ..Default::default()
+                    }],
+                    None,
+                )
+                .width
+        });
+        assert!(label.size.width > px(0.) && label.size.width < full_width);
+        let inset = px(metrics.padding());
+        assert!(
+            label.left() >= row.left() + inset && label.right() <= row.right() - inset + px(1.)
+        );
+        if has_icon {
+            assert!(label.left() >= row.left() + inset + px(metrics.icon_size()));
+        }
+        w.simulate_mouse_move(label.center(), None, Modifiers::none());
+        w.run_until_parked();
+        w.update(|w, cx| w.draw(cx).clear(cx));
+        w.executor().advance_clock(Duration::from_secs(1));
+        w.run_until_parked();
+        w.update(|w, cx| w.draw(cx).clear(cx));
+        let tooltip = w.debug_bounds("tooltip").expect("whole row text on hover");
+        let tooltip_words = w.debug_bounds(selector).unwrap();
+        assert!(tooltip.contains(&tooltip_words.center()), "{words}");
+        w.update(|w, cx| {
+            list.update(cx, |list, cx| list.select(0, cx).unwrap());
+            w.focus(&list.read(cx).focus_handle(cx), cx);
+        });
+        w.simulate_keystrokes("ctrl-c");
+        assert_eq!(
+            w.read_from_clipboard()
+                .and_then(|item| item.text())
+                .as_deref(),
+            Some(words.as_ref())
+        );
+    }
+}
+
+#[gpui::test]
 fn pack_list_details_and_action_labels_fit_at_ui14(cx: &mut TestAppContext) {
     for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
         let (_, w) = cx.add_window_view(|w, cx| {
