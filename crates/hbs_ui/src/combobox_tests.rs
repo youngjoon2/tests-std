@@ -305,7 +305,7 @@ fn pages_move_a_visible_page_and_skip_a_disabled_destination() {
     f.key("down");
     f.key("down");
     assert_eq!(f.active(), Some(0));
-    assert_eq!(f.frame().viewport.unwrap().size.height, px(336.));
+    assert_eq!(f.frame().viewport.unwrap().size.height, px(21. * 14.));
     f.key("pagedown");
     assert_eq!(f.active(), Some(7));
     f.assert_visible(7);
@@ -668,8 +668,8 @@ fn painted_rows_include_detail_reason_and_non_color_match_decoration() {
     let label = f.cx.debug_bounds("combo-label-0").unwrap();
     let detail = f.cx.debug_bounds("combo-detail-0").unwrap();
     let reason = f.cx.debug_bounds("combo-reason-0").unwrap();
-    assert_eq!(detail.size.height, px(16.));
-    assert_eq!(reason.size.height, px(16.));
+    assert_eq!(detail.size.height, px(14.));
+    assert_eq!(reason.size.height, px(14.));
     assert!(detail.top() >= label.bottom());
     assert!(reason.top() >= detail.bottom());
     assert!(reason.bottom() <= row.bounds.bottom());

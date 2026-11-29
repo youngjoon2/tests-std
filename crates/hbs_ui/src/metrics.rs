@@ -31,7 +31,7 @@ impl std::error::Error for FontSizeError {}
 impl FontSize {
     pub const MIN: Self = Self(12);
     pub const MAX: Self = Self(24);
-    pub const UI_DEFAULT: Self = Self(16);
+    pub const UI_DEFAULT: Self = Self(14);
     pub const CONTENT_DEFAULT: Self = Self(15);
 
     pub fn new(value: i32) -> Result<Self, FontSizeError> {
@@ -175,7 +175,7 @@ mod tests {
     fn rem_dimensions_scale_at_bounds_and_default_but_lines_do_not() {
         for (font, height, padding, space, icon, hit) in [
             (12, 24.0, 6.0, 3.0, 12.0, 6.0),
-            (16, 32.0, 8.0, 4.0, 16.0, 8.0),
+            (14, 28.0, 7.0, 3.5, 14.0, 7.0),
             (24, 48.0, 12.0, 6.0, 24.0, 12.0),
         ] {
             let metrics = UiMetrics::new(FontSize::new(font).unwrap(), FontSize::CONTENT_DEFAULT);
@@ -191,7 +191,7 @@ mod tests {
             assert_eq!(metrics.content_font_size(), 15.0);
         }
         let metrics = UiMetrics::default();
-        assert_eq!(metrics.ui_font_size(), 16.0);
+        assert_eq!(metrics.ui_font_size(), 14.0);
         assert_eq!(metrics.content_font_size(), 15.0);
     }
 }

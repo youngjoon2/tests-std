@@ -11,9 +11,10 @@ use std::sync::Arc;
 use gpui::SharedString;
 use hbs_ui::picker::match_label;
 use hbs_workspace::{
-    CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, SettingFault, SettingKey, SettingState,
-    SettingValue, SettingsError, SettingsFile, SettingsSnapshot, SettingsWriteFailure, Stored,
-    THEME_MODE_DEFAULT, THEME_MODE_WORDS, ThemeModeSetting, UI_FONT_DEFAULT, WriteRefusal,
+    ButtonDepthSetting, CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, SettingFault, SettingKey,
+    SettingState, SettingValue, SettingsError, SettingsFile, SettingsSnapshot,
+    SettingsWriteFailure, Stored, THEME_MODE_DEFAULT, THEME_MODE_WORDS, ThemeModeSetting,
+    UI_FONT_DEFAULT, WriteRefusal,
 };
 
 use crate::frame::{
@@ -114,6 +115,7 @@ fn value_text(value: &SettingValue) -> SharedString {
     match value {
         SettingValue::Language(language) => language.code().into(),
         SettingValue::Mode(mode) => mode_word(*mode),
+        SettingValue::Depth(depth) => depth.word().into(),
         SettingValue::Px(px) => SharedString::from(px.to_string()),
         SettingValue::Path(path) => SharedString::from(path.to_string()),
         SettingValue::Flag(flag) => SharedString::from(flag.to_string()),
@@ -143,11 +145,12 @@ pub(crate) fn shown_text(state: &SettingState) -> Option<SharedString> {
 }
 
 /// The placeholder of an empty field: the default an appearance item is drawn with
-/// (`system`, `16`, `15`); a path item has none (49.5).
+/// (`dark`, `soft_shadow`, `14`, `15`); a path item has none (49.5).
 pub(crate) fn placeholder(item: &SettingsItem) -> Option<SharedString> {
     match item.key {
         SettingKey::Language => Some(hbs_workspace::Language::default().code().into()),
         SettingKey::ThemeMode => Some(mode_word(THEME_MODE_DEFAULT)),
+        SettingKey::ButtonDepth => Some(ButtonDepthSetting::default().word().into()),
         SettingKey::UiFontSize => Some(SharedString::from(UI_FONT_DEFAULT.to_string())),
         SettingKey::ContentFontSize => Some(SharedString::from(CONTENT_FONT_DEFAULT.to_string())),
         SettingKey::ClaudePath
@@ -403,6 +406,10 @@ pub(crate) fn item_frame(
             },
             None => FieldFrame::Hidden,
         }
+    } else if matches!(item.control, SettingsControl::Depth | SettingsControl::Mode)
+        && let SettingState::Set(value) = value
+    {
+        FieldFrame::Text(value_text(value))
     } else if !text.is_empty() {
         FieldFrame::Text(SharedString::from(text.to_owned()))
     } else if matches!(value, SettingState::Unknown) {
@@ -454,11 +461,13 @@ pub(crate) fn item_frame(
                 ItemLineKind::TreatedAsOff,
                 lang.label("Treated as off", SETTINGS_TREATED_AS_OFF),
             )),
-            SettingsControl::Mode | SettingsControl::Language | SettingsControl::FontSize => lines
-                .push(ItemLine::new(
-                    ItemLineKind::DrawnWithDefault,
-                    lang.label("Using default for display", SETTINGS_DRAWN_WITH_DEFAULT),
-                )),
+            SettingsControl::Mode
+            | SettingsControl::Language
+            | SettingsControl::Depth
+            | SettingsControl::FontSize => lines.push(ItemLine::new(
+                ItemLineKind::DrawnWithDefault,
+                lang.label("Using default for display", SETTINGS_DRAWN_WITH_DEFAULT),
+            )),
         }
     }
     if item.control == SettingsControl::Toggle && toggle_on(snapshot) == Some(true) {

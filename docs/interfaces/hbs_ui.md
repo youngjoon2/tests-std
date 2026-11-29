@@ -65,7 +65,7 @@ focus_scope("root", &root_focus, style)
 ## 치수와 글자
 
 `FontSize::new(i32)`는 12~24 정수만 받고 그 밖은 요청값을 담은 `FontSizeError`다.
-필드는 비공개이며 보정하지 않는다. 기본은 `UI_DEFAULT=16`, `CONTENT_DEFAULT=15`다.
+필드는 비공개이며 보정하지 않는다. 기본은 `UI_DEFAULT=14`, `CONTENT_DEFAULT=15`다.
 `UiMetrics`도 비공개 필드만 가지며 두 `FontSize`로 만든다. 1rem은 UI 글꼴 px다.
 
 | 치수 | rem 또는 DIP | 기본 16px |

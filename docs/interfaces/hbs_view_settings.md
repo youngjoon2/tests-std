@@ -14,7 +14,7 @@
 |---|---|
 | 설정 화면의 규칙 전부(범주, 항목, 검색, 컨트롤, 배너, 바로 저장, 경로 항목, 깨진 파일, 모르는 키). 이 계약은 그것이 열어 둔 것만 더한다 | `ux.md` 11절(계획 7.3의 1) |
 | 둘째 창, 왼쪽 범주와 오른쪽 항목, 검색 칸, 컨트롤 종류, 키, 기본값으로 | 참고서 §3.2, §3.5 |
-| 설정 열과 이름, 비었을 때, 적용 | `quality-rules.md` 2장(ST 표, ST-6), 3장 FB의 예외 |
+| 설정 열한 개의 이름, 비었을 때, 적용 | `quality-rules.md` 2장(ST 표, ST-6), 3장 FB의 예외 |
 | 표면의 꼴, 동작, 사례 목록 | 계획 7.1절, 7.3절, 0절의 G-1~G-16, 8절, 10.1~10.2절, 11절의 OD-17, OD-38, OD-42 |
 | 설정 서비스의 스냅샷, 상태, 읽기, 쓰기 | `hbs_workspace.md` 27.7절(행 a), 계획 4.3절의 29~34(행 a2의 쓰기) |
 | 상태 낱말, 메시지, `쓸 수 없음(이유)`, `이 버전이 모르는 값` | `ux.md` 3절, `quality-rules.md` FB-2, FB-5 |
@@ -39,12 +39,12 @@
 // 범주와 항목(items.rs)
 pub enum SettingsCategory { Appearance, Agents }                                   // + Copy, Hash
 pub const SETTINGS_CATEGORIES: [(SettingsCategory, UiPhrase); 2];                 // Appearance / 모양, Agents / 에이전트
-pub enum SettingsControl { Mode, Language, FontSize, Path, Toggle }                // + Copy, Hash. Toggle: 설정 11(AIC-S)
+pub enum SettingsControl { Mode, Depth, Language, FontSize, Path, Toggle }                // + Copy, Hash. Toggle: 설정 11(AIC-S)
 pub struct SettingsItem { pub key: SettingKey, pub category: SettingsCategory, pub control: SettingsControl,
     pub label: &'static str, english_label: &'static str, english_note: &'static str,
     pub note: &'static str }                                                      // + Copy. 비공개 필드 둘이 있어 크레이트 밖에서는
                                                                                   // 구조체 식으로 짓지 못한다(항목은 SETTINGS_ITEMS, settings_item)
-pub const SETTINGS_ITEMS: [SettingsItem; 10];                                      // 창의 차례
+pub const SETTINGS_ITEMS: [SettingsItem; 11];                                      // 창의 차례
 impl SettingsItem { pub fn label_in(&self, language: hbs_ui::UiLanguage) -> &'static str; pub fn note_in(&self, language: hbs_ui::UiLanguage) -> &'static str;
     pub const fn name(&self) -> hbs_ui::UiPhrase; }                               // name: 두 언어의 이름
 pub fn settings_item(key: SettingKey) -> &'static SettingsItem;
@@ -158,8 +158,9 @@ impl SettingsView {
 | 항목(창의 차례) | 범주 | 컨트롤 | 이름(`label`) | 설명(`note`) [출발점: 글] |
 |---|---|---|---|---|
 | `Language` | 모양 | `Language` | 화면 언어 | 비었으면 en. 영어로 표시한다. |
-| `ThemeMode` | 모양 | `Mode` | 테마 모드 | 비었으면 system: OS의 밝기 모드를 따른다. |
-| `UiFontSize` | 모양 | `FontSize` | UI 글꼴 크기 | 비었으면 16. 간격도 이 크기에 비례한다. |
+| `ThemeMode` | 모양 | `Mode` | 테마 모드 | 비었으면 dark. One Dark로 표시한다. |
+| `ButtonDepth` | 모양 | `Depth` | 단추 입체감 | 비었으면 soft_shadow. 단추와 떠 있는 면에 은은한 그림자를 쓴다. |
+| `UiFontSize` | 모양 | `FontSize` | UI 글꼴 크기 | 비었으면 14. 간격도 이 크기에 비례한다. |
 | `ContentFontSize` | 모양 | `FontSize` | 내용 글꼴 크기 | 비었으면 15. |
 | `ClaudePath` | 에이전트 | `Path` | Claude의 실행 파일 경로 | 비었으면 Claude를 쓸 수 없다. PATH를 탐색하지 않는다. |
 | `CodexNodePath`, `CodexEntryPath`, `CodexCliPath` | 에이전트 | `Path` | Codex의 node.exe 경로, Codex의 진입 파일(.js) 경로, Codex의 CLI 실행 파일 경로 | Codex의 node.exe, 진입 파일, CLI 가운데 하나라도 비었거나 그 자리에 없으면 Codex를 쓸 수 없다. 다른 경로로 대신하지 않는다. |
@@ -222,7 +223,7 @@ impl SettingsView {
 | 스냅샷의 값 | 칸 |
 |---|---|
 | `Unknown`(읽기 전, 쓸 수 없는 파일) | `Hidden`: 값을 보이지 않는다. 기본값을 사용자의 값처럼 보이지 않는다(`ux.md` 11, FB-5) |
-| `Unset` | `Empty`. 모양 항목은 자리 문구에 그리는 데 쓰는 기본값(`system`, `16`, `15`)을 둔다. 경로 항목은 자리 문구가 없다 |
+| `Unset` | `Empty`. 모양 항목은 자리 문구에 그리는 데 쓰는 기본값(`en`, `dark`, `soft_shadow`, `14`, `15`)을 둔다. 경로 항목은 자리 문구가 없다 |
 | `Set(v)` | `Text`: 낱말, 수, 경로 그대로 |
 | `Invalid { raw, fault }` | `Empty`(모양 항목은 기본값의 자리 문구). 원문은 줄 `Invalid`가 보인다 |
 | 받지 않은 입력이 있다 | `Text(사용자가 친 글)`: 아래 "보내기"의 거부 |
@@ -377,7 +378,7 @@ impl SettingsView {
 **계획의 글자와 다른 곳**(행 c1이 정했다).
 
 1. `SETTINGS_CATEGORIES`는 `[(SettingsCategory, &str); 2]`다(계획: `[&str; 2]`). 항목이 범주를 값으로 가리키게 했다.
-2. `SETTINGS_ITEMS`는 `[SettingsItem; 10]`이다(계획: `[(SettingKey, &str, &str); 8]`. 화면 언어와 설정 11이 뒤에 더해졌다). 범주와 컨트롤을 함께 둔다. "note"는 ST 표의 "비었을 때"를 옮긴 설명이다. 경로 항목의 메모 `다음에 띄우는 에이전트부터 적용`(계획 7.3의 4가 "note"라 부른 것)은 상수 `SETTINGS_NEXT_AGENT` 하나다.
+2. `SETTINGS_ITEMS`는 `[SettingsItem; 11]`이다(계획: `[(SettingKey, &str, &str); 8]`. 화면 언어와 설정 11이 뒤에 더해졌다). 범주와 컨트롤을 함께 둔다. "note"는 ST 표의 "비었을 때"를 옮긴 설명이다. 경로 항목의 메모 `다음에 띄우는 에이전트부터 적용`(계획 7.3의 4가 "note"라 부른 것)은 상수 `SETTINGS_NEXT_AGENT` 하나다.
 3. 키 둘(`FocusSearch`, `Close`)은 앱의 키 묶음이고 `install_keymap`과 `SETTINGS_CONTEXT`가 있다. 키트 부품처럼 뷰의 키 리스너로 받으면 `hbs_ui.md` T058의 의무(앞으로의 뷰는 문맥 있는 묶음을 보호 앞에 등록한다)와 조합 보호를 벗어난다.
 4. `SettingsFrame`과 그 부분(49.2)을 정했다. 계획은 "categories, items, each item's control kind, state words, banner"만 적었다.
 5. 단계 표지 `SettingsViewError`는 비공개다. 결과를 돌려주는 공개 메서드가 없어 표지는 render에만 있다. S2-G6이 그것을 지우면 공개 표면은 그대로다.

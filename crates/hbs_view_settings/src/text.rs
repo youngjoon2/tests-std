@@ -85,6 +85,16 @@ pub fn fault_text_in(lang: hbs_ui::UiLanguage, fault: &SettingFault) -> String {
         SettingFault::UnknownLanguage => lang
             .label("Expected en or ko", "en, ko 가운데 하나가 아님")
             .into(),
+        SettingFault::UnknownDepth => {
+            let words = hbs_workspace::ButtonDepthSetting::ALL
+                .map(|depth| depth.word())
+                .join(", ");
+            hbs_ui::ui_format!(
+                lang,
+                "Expected one of {words}",
+                "{words} 가운데 하나가 아님"
+            )
+        }
         SettingFault::UnknownWord => {
             let words: Vec<&str> = THEME_MODE_WORDS.iter().map(|(_, word)| *word).collect();
             hbs_ui::ui_format!(

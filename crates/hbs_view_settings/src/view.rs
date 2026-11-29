@@ -1,7 +1,7 @@
 //! The settings view entity (S2-CG plan 7.3; `hbs_view_settings.md` 49.3 to 49.9).
 //!
 //! The view holds the last settings snapshot it received, the kit's controls (a search field,
-//! a combo box for the theme mode and the screen language, a text input for the font sizes and
+//! a combo box for language, segmented controls for theme and depth, inputs for the font sizes and
 //! the paths, the kit's toggle for setting 11, the buttons) and what the next render
 //! draws. Everything it draws is prepared when an event or an input arrives
 //! (`prepare`); `render` draws the prepared values and records them (PF-1). Every write goes
@@ -21,12 +21,13 @@ use hbs_ui::icons::Icon;
 use hbs_ui::list::VirtualList;
 use hbs_ui::theme::Token;
 use hbs_ui::{
-    Button, InputError, InputTextStyle, StatusLabel, StatusTone, TextInput, TextInputEvent, Toggle,
-    Tooltip, TruncatedLabel, UiAppearance, UiStyle, focus_handle, focus_scope,
+    Button, ButtonKind, InputError, InputTextStyle, StatusLabel, StatusTone, TextInput,
+    TextInputEvent, Toggle, Tooltip, TruncatedLabel, UiAppearance, UiStyle, focus_handle,
+    focus_scope,
 };
 use hbs_workspace::{
-    FONT_PX_MAX, FONT_PX_MIN, SettingKey, SettingState, SettingValue, Settings, SettingsEvent,
-    SettingsSnapshot, Stored, THEME_MODE_WORDS, UnknownSetting, WriteRefusal,
+    ButtonDepthSetting, FONT_PX_MAX, FONT_PX_MIN, SettingKey, SettingState, SettingValue, Settings,
+    SettingsEvent, SettingsSnapshot, Stored, UnknownSetting, WriteRefusal,
 };
 
 use crate::frame::{
@@ -95,10 +96,10 @@ const TAB_SEARCH: isize = 1;
 const TAB_CATEGORIES: isize = 2;
 const TAB_ITEMS: isize = 10;
 /// Tab stops per item: the control, `-`, `+`, `기본값으로`.
-const TAB_PER_ITEM: isize = 4;
-const TAB_OPEN_FILE: isize = 50;
-const TAB_RELOAD: isize = 51;
-const TAB_UNKNOWN: isize = 60;
+const TAB_PER_ITEM: isize = 5;
+const TAB_OPEN_FILE: isize = TAB_ITEMS + SETTINGS_ITEMS.len() as isize * TAB_PER_ITEM;
+const TAB_RELOAD: isize = TAB_OPEN_FILE + 1;
+const TAB_UNKNOWN: isize = TAB_RELOAD + 1;
 
 /// The rows the list of unknown keys shows at once: the list has this fixed height and builds
 /// only the rows it shows (49.7, PF-2) [ours].
@@ -117,6 +118,10 @@ enum Widget {
     /// The toggle of setting 11: the kit's toggle with this focus handle (package AIC-TGL). It
     /// has no text field.
     Toggle(FocusHandle),
+    Segments {
+        choices: Vec<(SettingValue, hbs_ui::UiPhrase, FocusHandle)>,
+        selected: Option<usize>,
+    },
 }
 
 /// One item's control and what the view holds for it.
@@ -141,7 +146,7 @@ impl Control {
     fn input(&self) -> Option<&Entity<TextInput>> {
         match &self.widget {
             Widget::Field { input, .. } => Some(input),
-            Widget::Toggle(_) => None,
+            Widget::Toggle(_) | Widget::Segments { .. } => None,
         }
     }
 
@@ -149,7 +154,7 @@ impl Control {
     fn combo(&self) -> Option<&Entity<ComboBox>> {
         match &self.widget {
             Widget::Field { combo, .. } => combo.as_ref(),
-            Widget::Toggle(_) => None,
+            Widget::Toggle(_) | Widget::Segments { .. } => None,
         }
     }
 
@@ -214,22 +219,48 @@ impl Focusable for SettingsView {
     }
 }
 
-/// The three words of the theme mode as the combo box's candidates, in their order (49.5).
-/// The language's candidates are its codes, each with the language's name beside it
+/// The language candidates are codes, each with the language's name beside it
 /// (FR-UXA-51).
-fn word_candidates(control: SettingsControl, lang: hbs_ui::UiLanguage) -> Vec<ComboBoxCandidate> {
-    if control == SettingsControl::Language {
-        return hbs_workspace::Language::ALL
-            .into_iter()
-            .map(|language| ComboBoxCandidate {
-                detail: Some(language_name(language, lang).into()),
-                ..ComboBoxCandidate::new(language.code(), language.code())
-            })
-            .collect();
+fn word_candidates(lang: hbs_ui::UiLanguage) -> Vec<ComboBoxCandidate> {
+    hbs_workspace::Language::ALL
+        .into_iter()
+        .map(|language| ComboBoxCandidate {
+            detail: Some(language_name(language, lang).into()),
+            ..ComboBoxCandidate::new(language.code(), language.code())
+        })
+        .collect()
+}
+
+fn segment_choices(control: SettingsControl) -> Vec<(SettingValue, hbs_ui::UiPhrase)> {
+    use hbs_ui::UiPhrase;
+    use hbs_workspace::ThemeModeSetting;
+    if control == SettingsControl::Mode {
+        return vec![
+            (
+                SettingValue::Mode(ThemeModeSetting::Dark),
+                UiPhrase::new("One Dark", "One Dark"),
+            ),
+            (
+                SettingValue::Mode(ThemeModeSetting::Light),
+                UiPhrase::new("One Light", "One Light"),
+            ),
+            (
+                SettingValue::Mode(ThemeModeSetting::System),
+                UiPhrase::new("System", "시스템"),
+            ),
+        ];
     }
-    THEME_MODE_WORDS
-        .iter()
-        .map(|(_, word)| ComboBoxCandidate::new(*word, *word))
+    ButtonDepthSetting::ALL
+        .into_iter()
+        .map(|depth| {
+            let label = match depth {
+                ButtonDepthSetting::Flat => UiPhrase::new("Flat", "평평"),
+                ButtonDepthSetting::Bevel => UiPhrase::new("Bevel", "베벨"),
+                ButtonDepthSetting::SoftShadow => UiPhrase::new("Soft shadow", "은은한 그림자"),
+                ButtonDepthSetting::Gradient => UiPhrase::new("Gradient", "그라데이션"),
+            };
+            (SettingValue::Depth(depth), label)
+        })
         .collect()
 }
 
@@ -348,7 +379,17 @@ impl SettingsView {
         for (index, item) in SETTINGS_ITEMS.iter().enumerate() {
             let tab = TAB_ITEMS + TAB_PER_ITEM * index as isize;
             let widget = match item.control {
-                SettingsControl::Mode | SettingsControl::Language => {
+                SettingsControl::Depth | SettingsControl::Mode => Widget::Segments {
+                    selected: None,
+                    choices: segment_choices(item.control)
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (value, label))| {
+                            (value, label, focus_handle(tab + i as isize, cx))
+                        })
+                        .collect(),
+                },
+                SettingsControl::Language => {
                     let combo = cx.new(|cx| {
                         ComboBox::new(appearance.clone(), InputTextStyle::Ui, tab, window, cx)
                     });
@@ -356,14 +397,11 @@ impl SettingsView {
                         combo.update(cx, |combo, cx| {
                             combo.set_candidates(
                                 "",
-                                word_candidates(
-                                    item.control,
-                                    appearance.read(cx).snapshot().language,
-                                ),
+                                word_candidates(appearance.read(cx).snapshot().language),
                                 cx,
                             )
                         }),
-                        "mode words",
+                        "language codes",
                     );
                     subscriptions.push(cx.subscribe_in(
                         &combo,
@@ -403,7 +441,7 @@ impl SettingsView {
                 widget,
                 step_down: steps.then(|| focus_handle(tab + 1, cx)),
                 step_up: steps.then(|| focus_handle(tab + 2, cx)),
-                reset: focus_handle(tab + 3, cx),
+                reset: focus_handle(tab + TAB_PER_ITEM - 1, cx),
                 placed: SharedString::default(),
                 state: ItemState::default(),
                 own_refusals: 0,
@@ -555,6 +593,16 @@ impl SettingsView {
             _ => None,
         };
         let off = file_off(&snapshot.file).is_some();
+        if let Widget::Segments { choices, selected } = &mut control.widget {
+            let effective = match key {
+                SettingKey::ThemeMode => SettingValue::Mode(snapshot.theme_mode()),
+                SettingKey::ButtonDepth => SettingValue::Depth(snapshot.button_depth()),
+                _ => unreachable!("only theme and button depth have segments"),
+            };
+            *selected = choices.iter().position(|(choice, _, _)| {
+                !matches!(value, SettingState::Unknown) && *choice == effective
+            });
+        }
         let Some(input) = control.input().cloned() else {
             return;
         };
@@ -634,11 +682,7 @@ impl SettingsView {
                 {
                     fixed(
                         combo.update(cx, |combo, cx| {
-                            combo.set_candidates(
-                                "",
-                                word_candidates(SettingsControl::Language, language),
-                                cx,
-                            )
+                            combo.set_candidates("", word_candidates(language), cx)
                         }),
                         "language names",
                     );
@@ -799,10 +843,7 @@ impl SettingsView {
                     combo.update(cx, |combo, cx| {
                         let answered = combo.set_candidates(
                             value.clone(),
-                            word_candidates(
-                                self.controls[index].item.control,
-                                self.appearance.read(cx).snapshot().language,
-                            ),
+                            word_candidates(self.appearance.read(cx).snapshot().language),
                             cx,
                         );
                         // A text the view placed opens no list.
@@ -811,12 +852,12 @@ impl SettingsView {
                         }
                         answered
                     }),
-                    "mode words",
+                    "language codes",
                 );
                 self.field_changed(index, value);
                 self.prepare(window, cx);
             }
-            ComboBoxEvent::Selected { id, .. } => self.select_mode(index, id, window, cx),
+            ComboBoxEvent::Selected { id, .. } => self.select_language(index, id, window, cx),
             ComboBoxEvent::Confirmed(value) => self.send(index, value.clone(), window, cx),
             // `escape` with the list open only closes the list, in the kit, and comes here as
             // no event ("Escape, 열림: 목록만 닫음"); with the list closed it is the field's
@@ -906,8 +947,8 @@ impl SettingsView {
         self.prepare(window, cx);
     }
 
-    /// A word chosen from the theme mode's list is set at once (49.5).
-    fn select_mode(
+    /// Choosing a language applies its code immediately.
+    fn select_language(
         &mut self,
         index: usize,
         id: &SharedString,
@@ -1104,6 +1145,33 @@ impl SettingsView {
                 combo: Some(combo), ..
             } => combo.clone().into_any_element(),
             Widget::Field { combo: None, input } => input.clone().into_any_element(),
+            Widget::Segments { choices, selected } => {
+                let mut group = style.segment_group().flex_wrap();
+                for (n, (value, label, focus)) in choices.iter().enumerate() {
+                    let value = value.clone();
+                    group = group.child(
+                        Button::new(
+                            ("settings-choice", index * 4 + n),
+                            label.text(style.language),
+                            focus,
+                            self.appearance.clone(),
+                        )
+                        .kind(ButtonKind::Segment)
+                        .selected(*selected == Some(n))
+                        .unavailable(frame.disabled.clone())
+                        .disabled(frame.disabled.is_some())
+                        .on_activate(Self::on_press(
+                            cx,
+                            move |this, window, cx| {
+                                let key = this.controls[index].item.key;
+                                let answer = this.ask(key, SettingChange::Set(value.clone()), cx);
+                                this.answered(index, answer, SharedString::default(), window, cx);
+                            },
+                        )),
+                    );
+                }
+                group.into_any_element()
+            }
             Widget::Toggle(focus) => match &frame.field {
                 // The kit's toggle in the prepared state, with the item's name. A press writes
                 // the other state of the snapshot it was drawn from (`toggle`), the state the
@@ -1134,12 +1202,39 @@ impl SettingsView {
                 .into_any_element(),
             },
         };
+        let label = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w(px(metrics.rem_pixels(7.)))
+            .text_size(px(metrics.body_size()))
+            .child(control.item.label_in(style.language))
+            .child(
+                div()
+                    .text_size(px(metrics.secondary_size()))
+                    .text_color(theme.color(Token::TextMuted))
+                    .child(control.item.note_in(style.language)),
+            );
+        let field = div()
+            .min_w_0()
+            .when(control.item.control == SettingsControl::FontSize, |s| {
+                s.w(px(metrics.rem_pixels(3.)))
+            })
+            .when(
+                matches!(
+                    control.item.control,
+                    SettingsControl::Language | SettingsControl::Path
+                ),
+                |s| s.flex_1().min_w(px(metrics.rem_pixels(8.))),
+            )
+            .child(field);
+        let mut field = Some(field);
         let mut row = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(metrics.space()))
-            .child(div().flex_1().min_w_0().child(field));
-        let mut reasons: Vec<SharedString> = frame.disabled.iter().cloned().collect();
+            .child(label);
         for button in &frame.buttons {
             let (label, focus, id) = match button.button {
                 ItemButton::StepDown => (
@@ -1162,8 +1257,13 @@ impl SettingsView {
                 continue;
             };
             let kind = button.button;
+            // Place the numeric field between its two step buttons; every item ends with Reset.
+            if kind != ItemButton::StepDown {
+                row = row.children(field.take());
+            }
             row = row.child(
                 Button::new((id, index), label, focus, self.appearance.clone())
+                    .unavailable(button.disabled.clone())
                     .disabled(button.disabled.is_some())
                     .on_activate(Self::on_press(cx, move |this, window, cx| match kind {
                         ItemButton::StepDown => this.step(index, false, window, cx),
@@ -1171,37 +1271,21 @@ impl SettingsView {
                         ItemButton::Reset => this.reset(index, window, cx),
                     })),
             );
-            if let Some(reason) = &button.disabled
-                && !reasons.contains(reason)
-            {
-                reasons.push(reason.clone());
-            }
         }
         let mut column = div()
             .flex()
             .flex_col()
             .gap(px(metrics.space()))
-            .py(px(metrics.padding()))
-            .child(
-                div()
-                    .text_color(theme.color(Token::Text))
-                    .child(control.item.label_in(style.language)),
-            )
-            .child(
-                div()
-                    .text_color(theme.color(Token::TextMuted))
-                    .child(control.item.note_in(style.language)),
-            )
+            .p(px(metrics.padding()))
+            .border_b_1()
+            .border_color(theme.color(Token::BorderVariant))
             .child(row);
-        // Why a control or a button cannot be pressed, each reason once.
-        if !reasons.is_empty() {
+        if let Some(reason) = &frame.disabled {
             column = column.child(
                 div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(px(metrics.padding()))
+                    .text_size(px(metrics.secondary_size()))
                     .text_color(theme.color(Token::TextMuted))
-                    .children(reasons),
+                    .child(reason.clone()),
             );
         }
         for (number, line) in frame.lines.iter().enumerate() {
@@ -1296,9 +1380,23 @@ impl Render for SettingsView {
             .flex_1()
             .min_w_0()
             .overflow_y_scroll()
-            .px(px(metrics.padding()));
-        for (frame, &index) in self.prepared.items.iter().zip(&self.visible) {
-            right = right.child(self.item_element(index, frame, style, cx));
+            .gap(px(metrics.padding()))
+            .p(px(metrics.padding()));
+        for (category, heading) in SETTINGS_CATEGORIES {
+            let mut rows = self
+                .prepared
+                .items
+                .iter()
+                .zip(&self.visible)
+                .filter(|(_, i)| SETTINGS_ITEMS[**i].category == category)
+                .peekable();
+            if rows.peek().is_some() {
+                let mut section = style.section(heading.text(style.language)).flex_shrink_0();
+                for (frame, &index) in rows {
+                    section = section.child(self.item_element(index, frame, style, cx));
+                }
+                right = right.child(section);
+            }
         }
         if let Some(empty) = &self.prepared.empty {
             right = right.child(
@@ -1403,7 +1501,7 @@ mod language_candidate_tests {
     #[test]
     fn each_language_candidate_has_its_name() {
         let named = |lang| -> Vec<_> {
-            word_candidates(SettingsControl::Language, lang)
+            word_candidates(lang)
                 .into_iter()
                 .map(|c| (c.label.to_string(), c.detail.map(|d| d.to_string())))
                 .collect()

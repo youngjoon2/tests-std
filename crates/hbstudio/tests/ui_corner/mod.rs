@@ -25,9 +25,9 @@ const KNOB_RADIUS_REM: f32 = 0.125;
 /// with the value unset (off): the kit's `toggle_selector(false, name)`.
 const SETTING_11_TRACK: &str = "toggle:off:Proceed with AI operations without approval";
 /// The knob of setting 11's switch: the toggle's id with `-knob` (`hbs_ui.md` 「꾸러미 AIC-TGL:
-/// 토글」, 「기록」). The settings view gives its toggle the id `("settings-toggle", 9)`, the
+/// 토글」, 「기록」). The settings view gives its toggle the id `("settings-toggle", 10)`, the
 /// item's place in `SETTINGS_ITEMS`.
-const SETTING_11_KNOB: &str = "settings-toggle-9-knob";
+const SETTING_11_KNOB: &str = "settings-toggle-10-knob";
 
 /// Whether `quad` has the dirty mark's shape: a dot one padding wide (the default UI font's),
 /// each corner half its side.

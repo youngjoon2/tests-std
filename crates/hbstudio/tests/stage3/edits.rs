@@ -68,8 +68,9 @@ fn a_font_write_from_the_settings_window_is_painted_by_both_windows(cx: &mut Tes
     let mut settings = h.settings_window();
     settings.draw();
     settings.focus(&focus);
-    // The two categories, language and theme with their reset buttons, then UI font size (settings contract 49.5).
-    for _ in 0..7 {
+    // Two categories, language and its reset, three theme choices and reset,
+    // four depth choices and reset, then the UI size field.
+    for _ in 0..14 {
         settings.key("tab");
     }
     settings.keys("ctrl-a 2 1 enter");

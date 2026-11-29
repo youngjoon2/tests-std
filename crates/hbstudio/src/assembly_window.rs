@@ -397,6 +397,7 @@ impl Assembly {
                 appearance.update(cx, |appearance, cx| {
                     appearance.set_mode(look.mode, cx);
                     appearance.set_language(look.language, cx);
+                    appearance.set_depth(look.depth, cx);
                     appearance.set_fonts(look.ui, look.content, cx);
                 });
             }
@@ -455,6 +456,7 @@ impl Assembly {
                 let mut appearance =
                     UiAppearance::new(look.mode, look.ui, look.content, window, cx);
                 appearance.set_language(look.language, cx);
+                appearance.set_depth(look.depth, cx);
                 appearance
             });
             *slot.borrow_mut() = Some(appearance.clone());

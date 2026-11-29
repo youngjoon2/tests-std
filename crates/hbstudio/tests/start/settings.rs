@@ -15,6 +15,63 @@ use hbstudio::{COMMAND_OPEN_SETTINGS_FILE, NoticeLevel};
 use super::{Log, launch, notices, open, open_project, shell, titles, view_frame};
 use crate::support::{AppHarness, ScratchApp};
 
+/// Both new windows read the file's depth and every subsequent settings event.
+#[gpui::test]
+fn button_depth_reaches_both_windows_and_invalid_raw_is_preserved(cx: &mut TestAppContext) {
+    use hbs_ui::{ButtonDepth, UiAppearance};
+    use hbs_workspace::ButtonDepthSetting;
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sink = seen.clone();
+    let _subscription = cx.update(|cx| {
+        cx.observe_new(
+            move |_: &mut UiAppearance, _, cx: &mut gpui::Context<UiAppearance>| {
+                sink.borrow_mut().push(cx.entity());
+            },
+        )
+    });
+    let scratch = ScratchApp::new("hbstudio-depth");
+    scratch.write(&scratch.settings_file(), b"button_depth = 'gradient'\n");
+    let mut h = launch(cx, &scratch);
+    h.main_window().key("ctrl-,");
+    draw_both(&mut h);
+    let windows = seen.borrow().clone();
+    assert_eq!(windows.len(), 2);
+    let depths = |h: &AppHarness| {
+        h.cx.read(|cx| {
+            windows
+                .iter()
+                .map(|appearance| appearance.read(cx).snapshot().depth)
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(depths(&h), [ButtonDepth::Gradient; 2]);
+    let settings = h.read(|assembly, _| assembly.models().settings().clone());
+    for (choice, drawn) in [
+        (ButtonDepthSetting::Flat, ButtonDepth::Flat),
+        (ButtonDepthSetting::Bevel, ButtonDepth::Bevel),
+        (ButtonDepthSetting::SoftShadow, ButtonDepth::SoftShadow),
+    ] {
+        h.cx.update(|cx| {
+            settings.update(cx, |service, cx| {
+                service
+                    .set(SettingKey::ButtonDepth, SettingValue::Depth(choice), cx)
+                    .unwrap()
+            })
+        });
+        draw_both(&mut h);
+        assert_eq!(depths(&h), [drawn; 2]);
+    }
+    scratch.write(&scratch.settings_file(), b"button_depth = 'EXAMPLE'\n");
+    h.cx.update(|cx| settings.update(cx, |service, cx| service.reload(cx)));
+    draw_both(&mut h);
+    assert_eq!(depths(&h), [ButtonDepth::SoftShadow; 2]);
+    assert!(matches!(setting(&h, SettingKey::ButtonDepth),
+        SettingState::Invalid { raw, fault: hbs_workspace::SettingFault::UnknownDepth }
+        if raw.as_ref() == "'EXAMPLE'"));
+    drop(h);
+    scratch.finish();
+}
+
 /// The state of `key` in the settings snapshot.
 fn setting(h: &AppHarness, key: SettingKey) -> SettingState {
     h.read(|assembly, cx| {
@@ -256,7 +313,7 @@ fn the_settings_font_sizes_reach_the_window_and_invalid_ones_draw_the_default(
 /// tests-1, package S2-RF-G): `light` and `dark` swapped, a window made with the default mode
 /// instead of the settings' (the main window at the start, the settings window when it opens),
 /// a change the assembly does not apply to both windows, and a value that is not valid drawn
-/// with anything but the default `system`.
+/// with anything but the default One Dark.
 #[gpui::test]
 fn the_settings_theme_mode_reaches_both_windows_and_an_invalid_one_draws_the_default(
     cx: &mut TestAppContext,
@@ -266,8 +323,7 @@ fn the_settings_theme_mode_reaches_both_windows_and_an_invalid_one_draws_the_def
     let mut h = launch(cx, &scratch);
     let mut main = h.main_window();
     main.draw();
-    // The default `system` draws the test platform's light window light, so every dark
-    // theme below comes from the settings.
+    // Explicit system mode still follows the test platform's light window.
     let system = main.update(|window, _| Theme::resolve(ThemeMode::System, window.appearance()));
     assert_eq!(system, Theme::Light, "the test platform's window is light");
     assert_eq!(themes(&h), (Some(Theme::Dark), None));
@@ -291,7 +347,7 @@ fn the_settings_theme_mode_reaches_both_windows_and_an_invalid_one_draws_the_def
         setting(&h, SettingKey::ThemeMode),
         SettingState::Invalid { .. }
     ));
-    assert_eq!(themes(&h), (Some(system), Some(system)));
+    assert_eq!(themes(&h), (Some(Theme::Dark), Some(Theme::Dark)));
     drop(main);
     drop(h);
     scratch.finish();

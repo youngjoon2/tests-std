@@ -28,8 +28,8 @@ use std::{cell::Cell, rc::Rc};
 const FONT: f32 = 15.;
 const ROW: f32 = FONT * 1.5;
 const ADVANCE: f32 = FONT * 0.6;
-/// `UiMetrics::padding` at the default UI font 16.
-const PADDING: f32 = 8.;
+/// `UiMetrics::padding` at the default UI font 14.
+const PADDING: f32 = 7.;
 
 /// Whether a quad of `color` was painted over `bounds`; paint snaps quads to device pixels,
 /// so each edge may lie up to one device pixel away.

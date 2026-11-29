@@ -35,5 +35,5 @@ fn the_settings_font_range_and_defaults_are_the_kits() {
     }
     assert!(FontSize::new(i32::try_from(FONT_PX_MIN).unwrap() - 1).is_err());
     assert!(FontSize::new(i32::try_from(FONT_PX_MAX).unwrap() + 1).is_err());
-    assert_eq!(THEME_MODE_DEFAULT, ThemeModeSetting::System);
+    assert_eq!(THEME_MODE_DEFAULT, ThemeModeSetting::Dark);
 }

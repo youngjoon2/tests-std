@@ -28,7 +28,7 @@ use hbs_view_explorer::{
 use hbs_view_source::{OUTLINE_TITLE, OutlineView, SourceServices};
 use hbs_workspace::{
     ProjectState, SettingKey, SettingState, SettingValue, SettingsFile, SettingsSnapshot,
-    THEME_MODE_DEFAULT, ThemeModeSetting,
+    ThemeModeSetting,
 };
 
 use super::tabs::TabViews;
@@ -67,6 +67,7 @@ pub(super) const FINDER_EMPTY: hbs_ui::UiPhrase =
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Look {
     pub(super) mode: ThemeMode,
+    pub(super) depth: hbs_ui::ButtonDepth,
     pub(super) language: hbs_ui::UiLanguage,
     pub(super) ui: FontSize,
     pub(super) content: FontSize,
@@ -77,10 +78,6 @@ impl Look {
     /// with the default of `quality-rules.md` 2 (49.9). The workspace's font range and
     /// defaults are the kit's (`surface/facts.rs`), so a size it gives is a kit size.
     pub(super) fn of(snapshot: &SettingsSnapshot) -> Look {
-        let mode = match snapshot.values.get(SettingKey::ThemeMode.index()) {
-            Some(SettingState::Set(SettingValue::Mode(mode))) => *mode,
-            _ => THEME_MODE_DEFAULT,
-        };
         let size = |key: SettingKey, default: FontSize| match snapshot.values.get(key.index()) {
             Some(SettingState::Set(SettingValue::Px(px))) => i32::try_from(*px)
                 .ok()
@@ -93,7 +90,13 @@ impl Look {
                 hbs_workspace::Language::English => hbs_ui::UiLanguage::English,
                 hbs_workspace::Language::Korean => hbs_ui::UiLanguage::Korean,
             },
-            mode: match mode {
+            depth: match snapshot.button_depth() {
+                hbs_workspace::ButtonDepthSetting::Flat => hbs_ui::ButtonDepth::Flat,
+                hbs_workspace::ButtonDepthSetting::Bevel => hbs_ui::ButtonDepth::Bevel,
+                hbs_workspace::ButtonDepthSetting::SoftShadow => hbs_ui::ButtonDepth::SoftShadow,
+                hbs_workspace::ButtonDepthSetting::Gradient => hbs_ui::ButtonDepth::Gradient,
+            },
+            mode: match snapshot.theme_mode() {
                 ThemeModeSetting::System => ThemeMode::System,
                 ThemeModeSetting::Light => ThemeMode::Light,
                 ThemeModeSetting::Dark => ThemeMode::Dark,
@@ -181,6 +184,7 @@ impl WindowParts {
         let appearance = cx.new(|cx| {
             let mut appearance = UiAppearance::new(look.mode, look.ui, look.content, window, cx);
             appearance.set_language(look.language, cx);
+            appearance.set_depth(look.depth, cx);
             appearance
         });
         *self.appearance.borrow_mut() = Some(appearance.clone());

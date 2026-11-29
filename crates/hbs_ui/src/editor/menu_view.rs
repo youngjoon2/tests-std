@@ -177,7 +177,7 @@ pub(super) fn menu(
             anchored()
                 .anchor(Anchor::TopLeft)
                 .attach(at, Anchor::BottomLeft)
-                .snap_to_window()
+                .snap_to_window_with_margin(gap)
                 .child(content),
         )
         .priority(1)
