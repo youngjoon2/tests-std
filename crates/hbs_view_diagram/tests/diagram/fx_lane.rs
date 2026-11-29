@@ -98,6 +98,18 @@ fn a_millisecond_window_and_a_ten_second_window_differ_by_the_axis_rule(cx: &mut
         f.axis_caption.as_deref(),
         Some("계획 · 상대 · 로그 축 · 기준 ━ 10 s")
     );
+    for (left, right) in [
+        ("diagram-chain-cell-0", "diagram-track-cell-0"),
+        ("diagram-chain-cell-1", "diagram-track-cell-1"),
+    ] {
+        let chain = h.cx.debug_bounds(left).unwrap();
+        let track = h.cx.debug_bounds(right).unwrap();
+        assert!(track.origin.x >= chain.origin.x + chain.size.width);
+        assert!(
+            chain.origin.y >= track.origin.y && chain.origin.y < track.origin.y + track.size.height
+        );
+    }
+    assert!(h.cx.debug_bounds("diagram-selected").is_some());
     let marks = f.timeline.unwrap_or_default();
     let short = mark(&marks, &s, 2, MarkKind::WindowBar);
     let long = mark(&marks, &s, 3, MarkKind::WindowBar);

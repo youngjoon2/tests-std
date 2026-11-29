@@ -58,3 +58,7 @@
 - `PlanInterval::position(UiLanguage)`은 선언된 짝 `계획`(Plan), `clock(UiLanguage)`은 `상대`(Relative), `PlanAnchor::text(UiLanguage)`는 기준점의 선언된 짝이다.
 - 타임라인 행의 글은 키트의 그린 글(`hbs_ui::painted_text`)로 그린다. 언어를 바꾸면 투영을 다시 놓아 그 언어로 그린다. 시험: `hbstudio`의 `lang::panels::the_diagram_timeline_is_drawn_in_the_window_language`.
 - `DiagramError`의 한국어 `Display`를 지웠다.
+
+## 사슬과 계획 표지 (UIX-B)
+
+한 가상 행에 사슬과 그 노드의 계획 표지를 함께 그린다. 접기와 스크롤은 같은 행 목록에 적용한다. 축 머리는 목록 위에 두고, 선택한 행의 표지별 기준과 길이는 아래 Selected에 나타낸다. 범례의 말은 기존 표지 종류에서 온다.

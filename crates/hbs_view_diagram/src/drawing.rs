@@ -71,7 +71,6 @@ pub(crate) fn mark_label(
 
 /// The width of the timeline's track, in rem: one width for every row, so the places of the
 /// rows' marks on the one axis compare (FX-LANE).
-pub(crate) const TRACK_REM: f32 = 12.;
 
 /// The words of the timeline's axis: the position `계획`, the clock `상대`, the scale and the span
 /// from the anchor, and the hatched lead when the axis has one (FX-LANE).
@@ -193,7 +192,7 @@ pub(crate) fn mark_element(mark: &MarkRecord, nodes: usize, style: UiStyle) -> A
             }
         },
     )
-    .w(px(style.metrics.rem_pixels(TRACK_REM)))
+    .w_full()
     .h_full()
     .flex_shrink_0();
     div()
@@ -202,7 +201,6 @@ pub(crate) fn mark_element(mark: &MarkRecord, nodes: usize, style: UiStyle) -> A
         .items_center()
         .gap(px(style.metrics.space()))
         .child(glyph)
-        .child(hbs_ui::painted_text(mark.label.clone()))
         .into_any_element()
 }
 

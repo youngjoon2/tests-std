@@ -525,6 +525,7 @@ impl Layout {
 pub(crate) struct Visible {
     pub chain: Arc<[ChainRecord]>,
     pub marks: Arc<[MarkRecord]>,
+    pub ranges: Arc<[std::ops::Range<usize>]>,
     pub folded: Arc<[LineId]>,
     pub nodes: Arc<[usize]>,
     pub local: Arc<HashMap<LineId, usize>>,
@@ -537,6 +538,7 @@ impl Visible {
     pub fn build(layout: &Layout, closed: Arc<HashSet<usize>>) -> Self {
         let mut chain = Vec::new();
         let mut marks = Vec::new();
+        let mut ranges = Vec::new();
         let mut parents = Vec::new();
         let mut indices = HashMap::new();
         let mut local = HashMap::new();
@@ -570,6 +572,7 @@ impl Visible {
             if node.chain.source.file == layout.file {
                 local.entry(node.chain.source.line).or_insert(index);
             }
+            let first = marks.len();
             for mark in &node.marks {
                 let end = match &mark.lane {
                     Some((slot, Lane::Stopped(at))) => ends
@@ -588,11 +591,13 @@ impl Visible {
                 mark.label = crate::drawing::mark_label(layout.lang, &mark, stop_line).into();
                 marks.push(mark);
             }
+            ranges.push(first..marks.len());
         }
         Self {
             total_nodes: layout.nodes.len(),
             chain: chain.into(),
             marks: marks.into(),
+            ranges: ranges.into(),
             folded: folded.into(),
             nodes: nodes.into(),
             local: Arc::new(local),
