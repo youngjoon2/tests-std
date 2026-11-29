@@ -130,3 +130,8 @@ UIX-B의 「막힘」(`D:\hbstudio-wt\coord\packages\UIX-B\status.md`)은 이 �
 3. **고른 프로필.** 고른 DUT 프로필이 바뀌면 조립이 그것을 탐색기에 넘긴다(트리의 DUT profiles 구역의 「고름」 표시). 탐색기 쪽의 받는 자리는 UIX-B가 정한다. 둘의 접점은 `hbs_view_explorer.md`에 UIX-B가 적고, 조립은 그것을 부른다.
 
 `scope.txt`에 `crates/hbs_workspace/tests/fixture/contract27a2.rs`도 더했다(설정 12의 값별 직렬화).
+
+## 추가 5 (UIX-B의 중간 커밋을 합침, 주도 세션)
+
+- 주도 세션이 UIX-B의 커밋 `2a5e28a0`을 이 가지에 합쳤다(merge 커밋 `f4dae03`). 그래서 `scope.txt`에 UIX-B의 경로를 더했다(합쳐 온 파일이 범위 밖으로 걸리지 않게). 그 파일들은 여전히 UIX-B의 몫이라 고치지 않는다.
+- 할 일: (1) `ExplorerView::bind_context(&workspace_context, cx)`(UIX-B가 `hbs_view_explorer.md`에 적음)로 고른 DUT 프로필을 탐색기에 연결한다. (2) UIX-B의 장면 요청: 슬롯 보기와 다이어그램 장면에서 주 문서의 유효한 창 줄 하나를, 팩 관리자 장면에서 팩 하나를 앱 안의 명령으로 골라 Timeline, Selected, Details가 찍히게 한다. (3) 그다음 Doc 단계를 지금 시작한다. 네 몫의 문서와 공통 문서를 이 가지의 지금 코드에 맞춘다. UIX-B의 남은 몫은 그 끝 커밋이 합쳐진 뒤 그 보고의 「문서 몫」으로 더한다. (4) 끝 보고는 UIX-B의 끝을 합친 뒤에 쓴다. 그 전까지는 「Doc 진행, UIX-B 끝 기다림」을 `status.md`에 적고 턴을 끝낸다.

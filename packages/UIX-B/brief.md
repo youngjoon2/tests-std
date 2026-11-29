@@ -63,3 +63,9 @@ UIX가 설정 12를 넣으며 `crates/hbs_workspace/src/fixtures/settings.rs`, `
 
 1. **키트가 들어왔다.** UIX가 K 단계를 끝냈다(커밋 `ba45f7535aa3cb90cabfab565c0a041be97daf6b`, 쓰는 법은 그 커밋의 `docs/interfaces/hbs_ui.md`). 하던 것을 커밋한 뒤 네 가지에 `git merge --no-ff ba45f7535aa3cb90cabfab565c0a041be97daf6b`로 합친다(메시지 영어, 귀속 줄 없이). 충돌이 나면 `git merge --abort` 하고 `status.md`의 「막힘」에 적는다. 손으로 풀지 않는다. 합친 뒤 키트의 새 부품으로 모양을 맞춘다.
 2. **막힘 셋은 UIX로 넘겼다**(UIX 지시의 「추가 4」): 장면(CSV 표, 거부 목록, DUT 폼, 새 트리의 프로젝트 장면), 형식 띠의 나뉜 고르기, 고른 프로필의 연결. 고른 프로필을 받는 탐색기의 자리는 네가 정하고 `hbs_view_explorer.md`에 적는다. 조립이 그것을 부른다. 그동안 나머지 화면을 이어 간다.
+
+## 추가 3 (범위의 base, 주도 세션)
+
+- `scope.txt`의 `base`를 키트 커밋 `ba45f7535aa3cb90cabfab565c0a041be97daf6b`로 옮겼다. 이제 핵심 gate가 네 변경만 본다.
+- 주도 세션이 네 커밋 `2a5e28a0`을 UIX 가지에 합쳤다. UIX가 `bind_context`로 고른 프로필을 연결하고, 슬롯·다이어그램·팩 장면에서 하나를 골라 찍히게 한다(네 장면 요청).
+- 끝나면 보고를 쓰고 턴을 끝낸다. 보고의 「문서 몫」을 UIX가 공통 문서에 넣는다.
