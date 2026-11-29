@@ -609,6 +609,54 @@ fn selected_profile_expands_declared_role_types_and_simulation(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn bound_profile_follows_the_current_choice_and_later_changes(cx: &mut TestAppContext) {
+    use gpui::AppContext;
+    use hbs_workspace::WorkspaceContext;
+
+    let scratch = Scratch::new("explorer-chosen-profile");
+    for name in ["alpha", "beta"] {
+        scratch.write(
+            &[&format!("{name}.dut.toml")],
+            format!("schema = 1\nname = \"{name}\"\n").as_bytes(),
+        );
+    }
+    let mut h = ExplorerHarness::new(cx);
+    h.open_folder(scratch.root()).unwrap();
+    ready(&mut h);
+    let context = h.cx.update(|_, cx| cx.new(WorkspaceContext::new));
+    let choose = |h: &mut ExplorerHarness, name: Option<&str>| {
+        let path = name.map(|s| Arc::from(scratch.root().join(s).as_path()));
+        context.update(&mut h.cx, |c, cx| c.set(path, None, None, cx));
+        h.draw();
+    };
+    choose(&mut h, Some("alpha.dut.toml"));
+    h.update(|v, _, cx| {
+        v.show_folders(false, cx);
+        v.bind_context(&context, cx);
+    });
+    h.draw();
+    let tree = h.tree_focus();
+    h.focus(&tree);
+    h.key("end");
+    h.key("right");
+    h.draw();
+    let selected = |h: &mut ExplorerHarness| {
+        h.frame()
+            .rows
+            .iter()
+            .filter(|r| r.note.as_deref() == Some("고름"))
+            .map(|r| r.label.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(selected(&mut h), ["alpha.dut.toml"]);
+    choose(&mut h, Some("beta.dut.toml"));
+    assert_eq!(selected(&mut h), ["beta.dut.toml"]);
+    choose(&mut h, None);
+    assert!(selected(&mut h).is_empty());
+    scratch.finish();
+}
+
+#[gpui::test]
 fn both_mode_buttons_fit_at_ui14(cx: &mut TestAppContext) {
     let mut h = ExplorerHarness::new(cx);
     for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {

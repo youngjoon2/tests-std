@@ -86,14 +86,6 @@ impl Choices {
             ));
         }
         i -= 1;
-        if i < 2 {
-            return Some(Row::Target([Target::Simulation, Target::Bench][i]));
-        }
-        i -= 2;
-        if let Some(profile) = self.profiles.get(i) {
-            return Some(Row::Profile(profile));
-        }
-        i -= self.profiles.len();
         if i < self.image_rows() {
             return Some(Row::Image(
                 self.images
@@ -102,11 +94,30 @@ impl Choices {
                     .and_then(|names| names.get(i)),
             ));
         }
-        match i - self.image_rows() {
+        i -= self.image_rows();
+        if i < 2 {
+            return Some(Row::Target([Target::Simulation, Target::Bench][i]));
+        }
+        i -= 2;
+        if let Some(profile) = self.profiles.get(i) {
+            return Some(Row::Profile(profile));
+        }
+        i -= self.profiles.len();
+        match i {
             0 => Some(Row::Section(self.lang.label("Options", "옵션"))),
             1 => Some(Row::RealTime),
             2 => Some(Row::Debug),
             3 => Some(Row::PauseOnFailure),
+            _ => None,
+        }
+    }
+    fn keyboard_row(&self, key: &str, selected: Option<usize>) -> Option<usize> {
+        let action = |i: &usize| !matches!(self.row_of(*i), Some(Row::Section(_)) | None);
+        match key {
+            "home" => (0..self.len()).find(action),
+            "end" => (0..self.len()).rfind(action),
+            "down" => (selected.map_or(0, |i| i + 1)..self.len()).find(action),
+            "up" => (0..selected.unwrap_or(self.len())).rfind(action),
             _ => None,
         }
     }
@@ -1896,13 +1907,28 @@ impl Render for RunSettingsView {
                     .debug_selector(|| "run-settings-choices".into())
                     .min_h_0()
                     .flex_1()
-                    .on_key_down(cx.listener(|v, e: &gpui::KeyDownEvent, _, cx| {
-                        if e.keystroke.modifiers == gpui::Modifiers::default()
-                            && matches!(e.keystroke.key.as_str(), "enter" | "space")
-                            && let Some(i) = v.list.read(cx).selected()
+                    .capture_key_down(cx.listener(|v, e: &gpui::KeyDownEvent, window, cx| {
+                        if e.keystroke.modifiers != gpui::Modifiers::default()
+                            || !v.list.read(cx).focus_handle(cx).is_focused(window)
                         {
-                            v.activate_choice(i, cx);
-                            cx.stop_propagation();
+                            return;
+                        }
+                        let selected = v.list.read(cx).selected();
+                        let key = e.keystroke.key.as_str();
+                        match key {
+                            "home" | "end" | "up" | "down" => {
+                                if let Some(i) = v.choices.keyboard_row(key, selected) {
+                                    let _ = v.list.update(cx, |list, cx| list.select(i, cx));
+                                }
+                                cx.stop_propagation();
+                            }
+                            "enter" | "space" => {
+                                if let Some(i) = selected {
+                                    v.activate_choice(i, cx);
+                                }
+                                cx.stop_propagation();
+                            }
+                            _ => {}
                         }
                     }))
                     .child(self.list.clone()),

@@ -697,16 +697,34 @@ impl Render for BenchPanel {
                     });
                 });
             if action == BenchAction::MakeSafe {
-                safe = Some(div().flex().flex_col().items_start().child(button).when(
-                    !self.enabled[i],
-                    |d| {
-                        d.children(state_label(
-                            self.safe_label.clone(),
-                            (Icon::Info, StatusTone::Hint),
-                            &self.look,
-                        ))
-                    },
-                ));
+                let reason = hbs_ui::painted_text(self.safe_label.clone())
+                    .flex_1()
+                    .min_w_0();
+                safe = Some(
+                    div()
+                        .w_full()
+                        .flex_none()
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .child(button)
+                        .when(!self.enabled[i], |d| {
+                            d.child(
+                                div()
+                                    .w_full()
+                                    .flex()
+                                    .items_start()
+                                    .gap(gpui::px(style.metrics.space()))
+                                    .text_size(gpui::px(style.metrics.ui_font_size()))
+                                    .child(Icon::Info.draw(
+                                        style.theme,
+                                        hbs_ui::theme::Token::IconMuted,
+                                        style.metrics,
+                                    ))
+                                    .child(reason),
+                            )
+                        }),
+                );
             } else if matches!(
                 action,
                 BenchAction::Setup | BenchAction::PickDocument | BenchAction::OpenDocument

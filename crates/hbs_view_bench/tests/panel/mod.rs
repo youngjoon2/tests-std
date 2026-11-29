@@ -786,7 +786,7 @@ mod fx_safe;
 fn make_safe_and_its_reason_remain_separate_at_ui14(cx: &mut TestAppContext) {
     for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
         let station = cx.new(|cx| Station::new(None, cx));
-        let (panel, v) = cx.add_window_view(|w, cx| {
+        let window = cx.open_window(gpui::size(px(200.), px(640.)), |w, cx| {
             let look = cx.new(|cx| UiAppearance::defaults(w, cx));
             look.update(cx, |a, cx| {
                 let font = hbs_ui::metrics::FontSize::new(14).unwrap();
@@ -795,6 +795,8 @@ fn make_safe_and_its_reason_remain_separate_at_ui14(cx: &mut TestAppContext) {
             });
             BenchPanel::new(station, None, look, 0, cx)
         });
+        let panel = window.root(cx).unwrap();
+        let mut v = gpui::VisualTestContext::from_window(window.into(), cx);
         v.run_until_parked();
         v.update(|w, cx| w.draw(cx).clear(cx));
         let safe = v
@@ -802,10 +804,12 @@ fn make_safe_and_its_reason_remain_separate_at_ui14(cx: &mut TestAppContext) {
             .unwrap();
         let reason = v.update(|_, cx| panel.read(cx).safe_label.clone());
         let tip = v
-            .debug_bounds(Box::leak(
-                format!("status:info.svg:{reason}").into_boxed_str(),
-            ))
+            .debug_bounds(Box::leak(hbs_ui::text_selector(&reason).into_boxed_str()))
             .unwrap();
         assert!(safe.size.width > px(0.) && safe.bottom() <= tip.top());
+        assert!(
+            tip.right() <= px(201.) && tip.size.height > px(20.),
+            "{tip:?}"
+        );
     }
 }
