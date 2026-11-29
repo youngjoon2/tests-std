@@ -103,3 +103,15 @@ ADR 0051 결정 3과 `AGENTS.md` 4절의 예외다. 이 꾸러미에서 허락�
    - 설명서 사진 `docs/manual/images/`: 커밋하지 않는다. 대신 장면 창으로 같은 자리의 새 후보 그림을 `D:\hbstudio-wt\g1\target\uix\manual\`에 만든다(fixture 사본 프로젝트, 사용자 경로와 이름이 보이지 않게). 사진을 바꿀지는 끝 리뷰에서 소유자가 정한다. 그 목록(사진 파일 이름, 설명서의 자리, 후보 파일)을 보고에 적는다.
    - 결정 기록(`docs/adr/`)과 이어받기 안내(`docs/process/`)는 고치지 않는다(주도 세션).
 6. **범위.** `scope.txt`에 `docs/architecture/quality-rules.md`, `README.md`, `README.ko.md`, `docs/README.md`, `docs/README.ko.md`를 더했다.
+
+## 추가 2 (두 세션으로 나눔, 주도 세션, 2026-11-29)
+
+소유자가 Codex 세션 하나를 더 열고 지시했다(말 그대로): "codex 세션 하나 더열었어. astra 6.2 ultra 세션이고, 두개의 codex 세션 사용해서 병렬로 진행할 수 있으면 진행해줘." 화면 다듬기를 둘로 나눈다. 새 꾸러미 UIX-B(다른 Codex 세션, worktree `D:\hbstudio-wt\g2`, 지시 `D:\hbstudio-wt\coord\packages\UIX-B\brief.md`)가 화면의 내용(뷰 크레이트)을 맡고, 이 꾸러미는 뼈대를 맡는다. 경계는 UIX-B 지시의 「맡는 것」 표다.
+
+1. **이 꾸러미가 맡는 것.** 키트 `hbs_ui`, 셸 `hbs_shell`, 조립 `hbstudio`(장면 창 포함), 설정(`hbs_view_settings`, `crates/hbs_workspace/src/settings.rs`와 설정 시험), 환영 `hbs_view_welcome`, 모델 `hbs_station`·`hbs_runs`·`hbs_assist`, 그리고 공통 문서(`ux.md`, 설계 10장, `quality-rules.md`, 설명서, 기능 사양서, 코드 지도, README, 문서 목차)와 맡은 크레이트의 계약 문서. `hbs_workspace.md`는 설정의 절만 고친다.
+2. **고치지 않는 것.** UIX-B가 맡은 뷰 크레이트(`hbs_view_explorer`, `source`, `steps`, `diagram`, `command`, `run`, `results`, `monitor`, `bench`, `packs`, `review`, `conversation`, `problems`, `dut`)와 그 계약 문서, `hbs_workspace`의 설정 밖의 파일. V 단계에서 이미 고친 것은 그대로 두고, 그 뒤로는 고치지 않는다. 그쪽이 필요하면 `status.md`의 「막힘」에 적는다.
+3. **차례.** K 단계(키트 부품: 단추 네 가지와 입체감 넷, 나뉜 고르기, 떠 있는 면, 구역 부품, 글자 세 단계, 글꼴, 밀도, 줄임과 툴팁)를 먼저 끝내고 커밋한다. 그때 `status.md`에 「K 끝: <커밋>」을 적는다. 주도 세션이 그 커밋을 UIX-B에 합친다. K의 공개 부품과 쓰는 법은 `hbs_ui.md`에 바로 적는다(UIX-B가 그것을 읽고 쓴다). 그다음 T(제목 표시줄과 메뉴 막대), D(영역, 패널 머리, 상태 표시줄), 설정(입체감과 기본값), 환영을 한다.
+4. **장면 창.** UIX-B도 이 꾸러미의 장면 창과 찍는 명령을 쓴다. UIX-B의 화면을 찍을 장면이 더 필요하다고 주도 세션이 알리면 장면을 더한다.
+5. **문서 단계(Doc)는 마지막에.** 코드 단계를 다 끝내면 커밋하고 `status.md`에 「Doc 기다림」을 적고 턴을 끝낸다. 주도 세션이 UIX-B의 끝 커밋을 이 가지에 합친 뒤 알린다. 그때 UIX-B 보고의 「문서 몫」과 함께 공통 문서를 고친다.
+
+- 범위의 base를 V 커밋 `3ebc42f`로 옮겼다(주도 세션). 경계(추가 2)에 맞춰 범위에서 UIX-B의 뷰 크레이트를 뺐고, `hbs_workspace`는 설정 파일과 설정 시험만 남겼다. V 단계가 고친 `hbs_view_explorer/src/view.rs`는 그 base 아래에 있다.
