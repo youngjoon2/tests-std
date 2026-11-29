@@ -339,7 +339,26 @@ fn the_zoomed_csv_toolbar_keeps_the_unverified_pack_status_in_view(cx: &mut Test
         &scratch.project_path("tests/action-event.hbt"),
         script.as_bytes(),
     );
+    let profile = scratch.project_path("duts/ecu_a.dut.toml");
+    scratch.write(
+        &profile,
+        include_bytes!("../../../../fixtures/s2/example/duts/ecu_a.dut.toml"),
+    );
+    scratch.write(
+        &scratch.project_path("hbstudio.toml"),
+        include_bytes!("../../../../fixtures/s2/example/hbstudio.toml"),
+    );
     let mut h = start_scenario(&fonts, &scratch, None);
+    h.update(|a, cx| {
+        a.models().context().update(cx, |v, cx| {
+            v.set(
+                Some(profile.into()),
+                None,
+                Some(hbs_workspace::Target::Simulation),
+                cx,
+            )
+        })
+    });
     let at = script.find("test 1").unwrap();
     let doc = open(
         &mut h,
@@ -397,6 +416,10 @@ fn the_zoomed_csv_toolbar_keeps_the_unverified_pack_status_in_view(cx: &mut Test
             .cx
             .debug_bounds("source-toolbar-scope")
             .expect("current block breadcrumb");
+        assert!(
+            viewport.contains(&name.center()),
+            "pack name outside the toolbar"
+        );
         let word_width = main.update(|w, _| {
             w.text_system()
                 .shape_line(

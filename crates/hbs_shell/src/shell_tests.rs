@@ -200,7 +200,7 @@ fn zoomed_toolbar_keeps_the_status_and_more_inside_its_own_dock(cx: &mut TestApp
                         .debug_selector(|| "test-run-status".into())
                         .flex_none()
                         .w(px(metrics.rem_pixels(17.)))
-                        .child("Paused · Breakpoint · Line 25"),
+                        .child("Paused · Breakpoint · line 25"),
                 )
         }
     }
