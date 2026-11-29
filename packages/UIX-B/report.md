@@ -1,129 +1,105 @@
 # UIX-B 보고
 
-- rev: 20 | package: UIX-B | status: blocked
-- branch: pkg/UIX-B | commit: 4fecef7417dc5f66b321f13afeebf004ba2c18d3 | gate: FAIL
+- rev: 20 | package: UIX-B | status: done
+- branch: pkg/UIX-B | commit: 45da6acf422947f06cfa40ff6a849802a3938446 | gate: FAIL
 
 ## 변경 요약
 
-| 대조 파일과 항목 | 고침 또는 이의와 근거 |
+| 대조 번호 | 고침과 근거 |
 |---|---|
-| `compare-A2.md` A9, `compare-A2.md` A11 | 공통 패널 머리 여백과 제목·부제 간격은 키트·셸 인계분이다. Project 안의 중복 여백은 제거했다. `uc03-project`, `uc03-folders`. |
-| `compare-A2.md` A15 | 경로 마디와 현재 범위, 진단 수는 원문 뷰에서 제공한다. DUT 폼에서는 경로를 받는 뷰 API까지 적용했다. 조립에서 이 API를 연결해야 한다. |
-| `compare-A2.md` A39 | Run 프로필, 기록 상세, Plan, Monitor, 검토와 팩에 키트 여백을 적용했다. 환영 화면과 셸에서 그리는 문서 도구 줄은 UIX 담당이다. |
-| `compare-A2.md` A46, `compare-A2.md` N6, `compare-B2.md` B31, `compare-D2.md` D6, `compare-D2.md` N2 | 키·값 행은 키트의 이름·값 단계를 사용한다. 실행 종류와 상태에는 바탕을 깔지 않는다. `hbs_view_run/src/panel.rs`, `hbs_view_dut/src/lib.rs`. |
-| `compare-A2.md` A47 | 벤치 요약에서 영문 원장 키와 채널 값이 차지할 폭을 조정했다. 전체 사유는 비활성 조작의 툴팁에서도 읽을 수 있다. |
-| `compare-A2.md` N1, `compare-C2.md` N2, `compare-C2.md` C39 | 팩의 이름과 설치 자리 폭을 먼저 줄이고 상태 아이콘과 낱말은 한 줄로 둔다. 원래 이름·판·상태는 툴팁으로 확인한다. `hbs_view_packs/src/lib.rs`, `hbs_view_source/src/view.rs`. |
-| `compare-A2.md` N2, `compare-C2.md` C1, `compare-C2.md` N1, `compare-C2.md` N10 | 편집기 범위는 같은 문서/분석의 최상위 개요에서 찾는다. 현재 선택이 테스트·setup·teardown에 속하면 키트 꺾쇠 뒤에 표시한다. import와 빈 줄처럼 해당 범위 앞인 경우 문서 경로까지만 표시한다. CSV 장면의 초기 선택은 조립 몫이다. `hbs_view_source/src/{view,language}.rs`. |
-| `compare-A2.md` N3, `compare-B2.md` B45, `compare-B2.md` B46, `compare-B2.md` B49, `compare-B2.md` B50, `compare-B2.md` N3, `compare-B2.md` N4, `compare-B2.md` N6 | 대화 캡션에 나/You와 알려진 에이전트 이름을 쓴다. 첨부는 가로 칩이다. 제안 수는 검토를 여는 한 줄, 사용량은 보조 글이다. 입력에는 UI 글꼴을 쓰고 턴 중에는 보내기 자리에서 정지한다. `hbs_view_conversation/src/lib.rs`. |
-| `compare-A2.md` N4, `compare-B2.md` B18, `compare-B2.md` B20, `compare-B2.md` B21 | 벤치 머리에 설명 툴팁을 달고 값 열을 넓혔다. 안전 상태로 단추는 전폭이며 단축키도 같은 버튼 안에 있다. 꺼진 이유는 축소 가능한 보조 글이다. `hbs_view_bench/src/lib.rs`. |
-| `compare-A2.md` N5, `compare-B2.md` B44, `compare-D2.md` D19 | 에이전트 및 Export 메뉴는 병합된 키트의 글 폭과 뒤쪽 꺾쇠를 사용한다. `71723242`, `uc11-conversation`, `uc08-results`. |
-| `compare-A2.md` N7, `compare-D2.md` D25 | Inspect·Breakpoints·Output은 키트의 패널 탭이며 선택 탭 밑줄로 구분한다. `hbs_view_run/src/panel.rs`. |
-| `compare-A2.md` N8, `compare-A2.md` N9, `compare-A2.md` N10 | 상태 표시줄·탭, 메뉴 팝업 위치와 한국어 Settings는 UIX 소유다. 이 줄에서 바꿀 UIX-B 뷰는 없다. |
-| `compare-A2.md` N11, `compare-B2.md` B30 | DutView::editor_toolbar에 문서 경로를 건네면 열기·되돌리기·다시하기·저장과 한 줄로 구성한다. 셸의 보기 전환과 결합하는 조립 호출은 UIX 몫이다. `hbs_view_dut/src/lib.rs`. |
-| `compare-A2.md` N12, `compare-A2.md` N13, `compare-D2.md` D23, `compare-D2.md` D26, `compare-D2.md` N1 | Inspect와 모니터가 같은 읽기 표 머리와 행 치수를 쓴다. 시계의 값은 시각과 시계 이름이며 키를 되풀이하지 않는다. `hbs_view_run/src/{panel,debug_controls}.rs`, `hbs_view_monitor/src/lib.rs`. |
-| `compare-A2.md` N14, `compare-B2.md` B10, `compare-B2.md` B14, `compare-B2.md` N1 | Folders 뿌리의 꺾쇠와 폴더 아이콘, 한 단계 들여쓴 자식을 표시한다. 키보드와 마우스 양쪽에서 기존 트리 계층과 선택을 따른다. `hbs_view_explorer/src/{view,source}.rs`. |
-| `compare-A2.md` N15, `compare-C2.md` C5, `compare-C2.md` C21 | 슬롯 제목은 굵은 UI 본문이다. 물리 줄과 미리보기 설명은 흐린 보조 글, 미리보기에는 테두리를 쓴다. CSV 머리는 키트의 자료 표 모양을 쓴다. `hbs_view_steps/src/cards.rs`, `hbs_view_source/src/test_format.rs`. |
-| `compare-B2.md` B1, `compare-B2.md` B4 | 정렬된 패널 머리와 간격이 있는 트리 구역은 공통 키트 인계분이다. 뷰는 트리 바깥 중복 여백을 제거했다. `71723242`, `hbs_view_explorer/src/view.rs`. |
-| `compare-B2.md` B6 | 파일의 테스트 수는 우측 수치 열에 둔다. `hbs_view_explorer/src/source.rs`. |
-| `compare-B2.md` B11 | 비동기로 트리를 확장한 뒤 캐럿 대상을 선택하고 성공한 요청을 소진한다. 같은 트리의 다음 갱신에서 수동 선택을 덮는 일을 피한다. `hbs_view_explorer/src/view.rs`. |
-| `compare-B2.md` B12, `compare-B2.md` B13 | 프로필의 역할·시뮬레이션 소제목은 아이콘 없는 구역 행이다. Commands와 DUT 설명에 call, 테스트 역할 이름과 한계를 명시했다. `hbs_view_explorer/src/{rows,source}.rs`. |
-| `compare-B2.md` B15 | 개요에서 테스트 아이콘과 다른 목록 아이콘을 구분해 물들였다. 줄 위치는 키트의 보조 글이다. `hbs_view_source/src/outline.rs`. |
-| `compare-B2.md` B23, `compare-B2.md` N7 | 벤치 선언은 `장치 · 타입 → 역할`을 표시한다. 선택한 저장 프로필에서 타입을 해석하고, 드라이버와 DUT별 채널 배선은 툴팁에 둔다. 실측 장비는 관찰 스냅샷에서 읽는다. `hbs_view_bench/src/rows.rs`, `hbs_workspace/src/bench_pins.rs`, `tests/panel/mod.rs`. |
-| `compare-B2.md` B34, `compare-B2.md` B35, `compare-B2.md` B37, `compare-B2.md` B39, `compare-B2.md` B40 | 명령 머리의 구분선·종류·줄 번호 뒤로 여러 줄 도움말, 테두리가 이어진 인자와 현재 줄 힌트, 폼 열기 순이다. 긴 목록의 나머지는 계속 가상화한다. `hbs_view_command/src/{interaction,view}.rs`. |
-| `compare-B2.md` B47 | 권한 카드는 이력의 도구 요청 자리에 한 번 표시한다. 중복 제목과 포커스색 테두리를 정리했다. `hbs_view_conversation/src/lib.rs` 및 이력 순서 시험. |
-| `compare-B2.md` N2 | 지원하지 않는 파일 종류에는 원인을 한 번 표시한다. 별도의 검사 층 실패가 있을 때는 실제 층의 이유가 남는다. `hbs_workspace/src/analysis.rs`, `hbs_view_command/src/view.rs`. 팩 관리 조작, 벤치 단추, 개요의 영어 비활성 사유는 소문자로 시작한다. 팩의 원문 식별자 및 오류 상세는 보존한다. |
-| `compare-B2.md` N5 | 벤치 설정 단계는 왼쪽 정렬이며 첫 입력 위의 독립된 선을 제거했다. `hbs_view_bench/src/setup.rs`. |
-| `compare-C2.md` C2, `compare-C2.md` C26, `compare-C2.md` C28 | 상세의 원문 들여쓰기와 패널 안쪽 여백을 정리했다. 줄 번호 옆에서 원문으로 이동한다. 선택한 행의 종류와 읽기 대상, 지령부터 응답까지의 빗금과 모르는 시간을 상세에 표시한다. 테스트의 직속 step은 선언 순번으로 표시한다. CSV 변환이 거부된 문서에는 TC·Sequence를 붙이지 않는다. 창 머리는 짧게 쓰고 전체 동작 이름과 조건은 툴팁에 둔다. `hbs_view_steps/src/view.rs`, `hbs_view_diagram/src/view.rs`, `hbs_view_review/src/lib.rs`. |
-| `compare-C2.md` C12, `compare-C2.md` C13, `compare-C2.md` C14, `compare-C2.md` N8 | CSV 원문 열은 line/lines, 숫자 열은 수치 서식, 표 머리는 Data 모양을 쓴다. 선택 상세 머리에서 Slot·TC·Sequence를 한 번 표시하고 배지에는 여백을 둔다. `hbs_view_source/src/{csv_grid,test_format}.rs`. |
-| `compare-C2.md` C18 | 거부 표에서 Detail에 남는 폭을 배정한다. 긴 원문은 툴팁에 있고 선택한 거부의 전체 설명을 표 아래에 줄 바꿔 표시한다. `hbs_view_source/src/test_format.rs`. |
-| `compare-C2.md` C19, `compare-C2.md` C20, `compare-C2.md` C22 | 선택 슬롯의 제목·종류별 수·Plan과 편집 단추를 가운데 머리에 뒀다. 카드의 call 이름은 구문에서 가져오며 Preview가 없는 동작도 눈금을 표시한다. `hbs_view_steps/src/{view,cards,slots}.rs`. |
-| `compare-C2.md` C23, `compare-C2.md` C24, `compare-C2.md` N5 | 시간창 목록과 역할별 트랙은 같은 카드 축을 쓴다. 창의 시작·끝, 동작, 조건 유지 길이를 각각 그린다. `for` 길이는 투영에 선언된 조건 줄과 역할이 있을 때만 표시한다. `hbs_view_steps/src/{lanes,slots,view}.rs`. |
-| `compare-C2.md` C25 | 고른 슬롯의 자식 행을 평평하게 보이고 원문에서 유도한 요약에 역할·동작·관측 이름을 표시한다. `hbs_view_steps/src/{rows,slots}.rs`. |
-| `compare-C2.md` C29, `compare-C2.md` C30, `compare-C2.md` C31, `compare-C2.md` C32, `compare-C2.md` C33, `compare-C2.md` C34, `compare-C2.md` N4 | 사슬에 test와 줄 번호, 계획 머리에 접기·펼치기 단추를 표시한다. 상한이 주어진 조건 대기의 짧은 이름에는 그 시간을 쓰고 전체 뜻은 툴팁에 둔다. 축 눈금과 빗금은 UI 크기에 맞춘다. 상세 및 범례는 안쪽 여백을 가진다. `hbs_view_diagram/src/{layout,view,drawing}.rs`. |
-| `compare-C2.md` C36, `compare-C2.md` C42 | 검토의 줄 범위 오른쪽에 거절·수락을 두었다. 비교 줄은 부호, 줄 번호, 원래 들여쓰기를 표시한다. 오른쪽 Conversation은 J42에 따른다. `hbs_view_review/src/lib.rs`. |
-| `compare-C2.md` C38, `compare-C2.md` C40, `compare-C2.md` N6, `compare-C2.md` N7, `compare-C2.md` N9 | 팩 상세 머리에 이름·판·자리를 표시한다. 입력과 허용·취소 단추를 맞추고 이유를 아래 전체 폭에 표시한다. Digest·허용 상태·기여 수는 키·값이며 타입 항목은 이름만 사용한다. `hbs_view_packs/src/{lib,manager}.rs`. |
-| `compare-C2.md` N3, `compare-D2.md` D36, `compare-D2.md` N5 | 진단 수는 공유 DiagnosticKind의 아이콘을 쓴다. 적용 가능한 검사에서 오류·경고 0은 보이고 풀리지 않음·힌트 0은 생략한다. 현재이며 비어 있는 층의 통과 표시를 없앴다. `hbs_view_source/src/{strip,language}.rs`, `hbs_view_problems/src/{rows,labels}.rs`. |
-| `compare-D2.md` D5, `compare-D2.md` D27 | 실행 중 위치는 Run 구역의 키·값이다. Inspect는 읽기와 모르는 대상의 행을 표시하며 자원·관찰자 보조 글은 별도로 둔다. 결과·모니터 글에는 키트 여백을 적용했다. `hbs_view_run/src/{panel,inspection}.rs`. |
-| `compare-D2.md` D12, `compare-D2.md` D13, `compare-D2.md` D14 | 기록 상세는 원천·폴더·DUT·파일·선택·플래그·드라이버의 가상 목록이다. 증거 시각은 오른쪽, 물리 줄은 짧게 보이고 파일·연결 상태는 전체 툴팁에서 확인한다. `hbs_view_results/src/{record,view}.rs`. |
-| `compare-D2.md` D22, `compare-D2.md` N3, `compare-D2.md` N4 | 정지 머리는 상태·이유·줄과 테두리 칩이다. 실행·재생의 들어가기와 나오기에 고유 아이콘을 쓰고 실행 조작 무리를 선으로 나눈다. `hbs_view_run/src/{panel,debug_controls}.rs`, `hbs_view_results/src/view/playback.rs`. |
-| `compare-D2.md` D24 | 단독 실행은 실제 선택한 프로필과 상태를 보인다. 연속 실행은 실제 완료/전체 수, 각 실행의 결과와 남은 프로필별 상태를 표시한다. `hbs_view_run/src/{panel,series}.rs`. |
-| `compare-D2.md` D28, `compare-D2.md` D34, `compare-D2.md` N10 | 모니터 머리는 실행 칩과 확인된 효과 등급이다. 수동 읽기/동사를 나뉜 고르기에 두고 보내기·세션 한계 입력을 연결했다. 값·출처 열 폭과 표 머리 기점을 맞췄다. `hbs_view_monitor/src/{lib,form}.rs`. |
-| `compare-D2.md` D37, `compare-D2.md` D46 | D46의 진단 메시지는 본문, 위치와 Inspect 표 머리는 보조 단계다. D37에서 두 열의 순서는 일부 해결이다. 위치를 메시지 앞 52 DIP 칸에 두려면 공통 트리의 앞쪽 보조 열 지원이 필요하다. `hbs_view_problems/src/rows.rs`, `hbs_view_run/src/debug_controls.rs`. |
-| `compare-D2.md` D40, `compare-D2.md` D41, `compare-D2.md` D43, `compare-D2.md` N6, `compare-D2.md` N7 | 실행 설정은 Tests → Target and profiles → Options 순이다. 테스트 제목은 파일 옆의 보조 글이며 단일 범위는 라디오, 파일·프로필은 채운 체크로 표시한다. 프로필 두 개가 같은 행에서 선택·해제된다. `hbs_view_run/src/settings.rs`. |
-| `compare-D2.md` D47, `compare-D2.md` N8, `compare-D2.md` N9 | 실행 종류와 시계에 맞는 값 폭을 배정한다. One Light의 막과 ×의 Esc 툴팁은 병합된 키트가 그린다. `hbs_view_run/src/panel.rs`, `71723242`. |
+| compare-A3.md A39 | Diagram의 Plan 배지와 Project 빈 안내에 패널 여백을 적용했다. |
+| compare-A3.md A2-N15, A3-N10 | Steps 카드 제목에 UI 굵은 글꼴을 적용했다. 종류 수는 두 언어에서 같은 순서이며 편집 단추 셋은 제목 아래 한 줄이다. |
+| compare-A3.md A3-N1, A3-N6, A3-N12 | Run 요약에서 상태와 위치가 같은 값 열을 쓴다. 프로필 없음에도 행 높이를 확보하고 Inspect 메모 끝까지 스크롤한다. |
+| compare-A3.md A3-N2, A3-N5 | 원문과 Command의 풀리지 않음은 공통 물음표를 쓴다. 원문 진단은 그대로이며 줄 위치는 line 25 또는 25줄이다. |
+| compare-A3.md A3-N3, A3-N8, A3-N9 | 실행 설정의 테스트 제목에 본문 크기를 적용했고 영어 저장 상태의 첫 글자를 고쳤다. 벤치 설정 대화상자는 560 DIP를 기준으로 창 폭에 맞춘다. |
+| compare-A3.md A3-N11 | 카드 제목에 권한 요청과 실제 도구 이름을 묶고 기록과 변경 요약의 여백을 조정했다. 입력 본체의 배경은 공통 TextArea 색이다. |
+| compare-B3.md B12, B15, B2-N1, B3-N2, B3-N3, B3-N5 | 프로필에서 역할과 시뮬레이션 모델의 설명을 함께 보인다. 폴더 뿌리와 빈 안내를 맞췄고 이름과 메모 간격, 첫 구역의 겹선은 인계받은 Tree가 처리한다. 프로필 설명 머리에는 흐린 보조 글을 적용했다. |
+| compare-B3.md B23, B3-N4, 배선 타입 정직성 | 장치 메모를 → main (supply)로 바꿨다. 타입을 모르는 역할은 괄호 안이 모름이며 역할이 없으면 타입이 없다. 툴팁에는 선언한 프로필·역할과 드라이버가 있다. 장치 출처는 목록 머리에 한 번 표시한다. 머리는 흐린 보조 글이고 오른쪽 정보 아이콘에서 출처 전문을 읽는다. |
+| compare-B3.md B31, B40, B3-N1, B3-N6 | DUT 폼에는 흐린 키와 130 DIP 기준 열을, Command에는 행 수에 따른 목록 높이와 84 DIP 키 열을 적용했다. 목록 안쪽 여백을 도움말과 맞췄고 풀리지 않음에 같은 색과 아이콘을 사용한다. |
+| compare-B3.md B47, B49 | 권한 정보와 선택지를 해당 도구의 카드에 묶고 항목 높이를 줄였다. 변경 요약의 시작점이 입력 칸 왼쪽과 맞는다. |
+| compare-C3.md C2, C5, C19, C21, C22, C23, C3-N3 | Steps는 가변 그룹 머리와 고정 높이 카드를 가상화한다. 개수, 창 길이, 동작 눈금, 창·관측·유지 미리보기를 계획에 따라 그린다. 상대 시각은 Timeline 머리 오른쪽에 있고 축 원점 앞에 빗금이 있다. |
+| compare-C3.md C24, C25, C28, C3-N1, C3-N8 | 역할 이름표와 관측·유지 띠를 분리하고 실제 관측 역할에만 녹색 띠를 표시한다. 창 끝은 점선이다. Rows는 내용 글꼴과 구문 색으로 그리고 줄 위치를 오른쪽 보조 열로 옮겼다. 한국어 Plan과 Selected의 설명은 낱말 경계에서 넘긴다. |
+| compare-C3.md C29, C30, C31, C32, C33, C3-N2, C3-N9, C3-N10 | Diagram은 접기·펴기 순서, 14 DIP 단계 들여쓰기, 블록 바탕, 구문 색, 축과 창의 빗금, 막대 이름 간격을 맞췄다. 창 안의 expect와 let은 창 구간이 알려졌을 때만 관측 띠를 받는다. 키보드 선택을 제공하는 공통 가상 목록 높이는 UI 14에서 28 DIP다. |
+| compare-C3.md C13, C18, C3-N5, C3-N6, C3-N7 | CSV 표는 # 수치 열을 오른쪽 정렬하고 머리와 본문의 열 경계를 공유한다. 거부 이유 열을 넓히고 선택한 행의 이유 전문을 아래 보조 글로 표시한다. 상세 코드의 공통 들여쓰기만 제거한다. |
+| compare-C3.md C2-N2, C3-N4 | 진단 수와 팩 사이에 공통 간격과 팩 아이콘을 쓴다. 팩 상태 문구는 줄지 않는 별도 항목이며 이름과 경로는 줄어든다. 영어 +4에서 337·400·500 DIP로 그려 상태 양 끝과 빵부스러기 폭 변화를 검사했다. 확대 +4 영어 조립 시험의 1400·1600 DIP에서도 상태 전체와 경로 폭 변화를 확인했다. |
+| compare-C3.md C38, C2-N6, C3-N12, C3-N13, C3-N14 | 팩 목록의 도구 줄은 맨 글이다. 설치 위치는 이름 곁에, 확인 상태는 오른쪽에 둔다. 상세에는 Pack 머리와 맞춘 값 열을 두고 아래 폴더 검사 안내는 보조 글로 그린다. |
+| compare-C3.md C3-N11, CSV 거부 이유의 정직성 | Review는 파일과 조각 범위를 별도로 표시하고 같은 한 줄 변경을 line 24처럼 쓴다. J47의 잘못 대응한 변환 이유는 계획 변환기의 후속이다. |
+| compare-D3.md D5, D24, D3-N1 | Run과 Monitor의 왼쪽 여백을 맞췄다. Run은 실행 중 위치에 같은 키 폭을 쓰고, 프로필 진행 수는 머리에, 각 프로필의 실제 상태는 이름 오른쪽에 둔다. |
+| compare-D3.md D13, D3-N4 | 결과의 기록 값과 근거값에서 일반 정보 아이콘을 제거했다. 시각은 오른쪽 보조 열, 사실 전문은 Details에서 읽는다. Run의 종류·대상도 맨 글이다. 근거 행에서 이름 `evidence`·`근거`만 흐리고 구분 기호 뒤 값은 보통 글이다. |
+| compare-D3.md D26, D3-N2, D3-N3 | 읽지 않은 타깃도 읽기·값·출처·원천·시계 열을 채운다. 알 수 없는 사실은 모름이고 원천은 실제 실행이다. 문자열은 따옴표로 표시하고 표 아래 메모에는 간격과 스크롤이 있다. |
+| compare-D3.md D28, D34, D3-N5, D3-N7 | 머리 칩은 상태 테두리와 패널 바탕을 쓴다. 수동 요청은 역할·멤버 선택 칸과 이름 붙인 매개변수·송신을 한 줄에 놓는다. 시뮬레이션의 수동 요청 차단과 실벤치의 읽기·동작 구분을 보존했다. 영어 저장 상태는 No documents to save다. |
+| compare-D3.md D3-N6 | 열린 문서와 프로젝트 검사의 층 및 진단 행에서 같은 아이콘 폭을 확보했다. 상태가 없는 층은 빈 칸이고 같은 깊이의 이름은 한 열이다. |
 
-담당 15개 크레이트 시험 918개 통과, 실패·무시 0개다. 마지막 변경이 있는 원문과 슬롯은 다시 실행해 163개가 통과했다. 해당 조립 회귀 시험과 담당 Clippy도 통과했다. 핵심 gate는 조립 시험 코드의 Clippy에서 멈췄다.
+- 재촬영에서 확대 +4의 Steps 상세가 좁아질 때 계획과 읽기 글이 앞뒤 행과 겹치는 것을 확인했다. 상세 열에서 내용의 높이를 그대로 유지하고 열 전체를 스크롤하게 했다. 줄 번호와 이동 단추는 폭에 따라 줄바꿈한다. [확대 +4의 최종 상세](../../../g2/target/uix/fix4-detail-uc05-steps-en-dark-zoom+4.png)
+- 기준점 `46e83e37`에서 시작해 `679366ac`에서 뷰 구조, `29f5ad9a`에서 첫 키트 병합, `356f5905`와 `320fcced`에서 도구 줄, `fa872992`에서 단계·다이어그램, `529d6b2e`에서 나머지 패널을 반영했다. 추가 키트 `b778af9fc52f29c0ba32cb8d2028217e5041ba1c`는 `6a97ac6a16e1e9bde9fbaee42797d41d66870134`에서 충돌 없이 `--no-ff`로 병합했다. 이 키트가 현재 범위의 base다.
 
 ## 수용 기준별 근거
 
-- 프로젝트 지시의 기준점은 `f3ccf398e38606d93f81f42dda9feaa55ab43d5d`이다. 주도 세션이 지정한 키트 `71723242f204dd95d28ed829bdaf828324b87887`을 `--no-ff`로 합쳤다. 병합 커밋은 `a47f547e`다.
-- 담당 15개 크레이트는 `hbs_workspace`와 Explorer, Source, Steps, Diagram, Command, Run, Results, Monitor, Bench, Packs, Review, Conversation, Problems, DUT다. 최종 소스로 모든 기능을 켜서 시험했고 같은 15개에 Clippy `--all-targets --all-features -- -D warnings`를 실행했다.
-- [담당 시험](../../../g2/target/fix3-verified-tests.log), [마지막 원문·단계 시험](../../../g2/target/fix3-last-view.log), [도구 줄 조립 회귀 시험](../../../g2/target/fix3-scope-layout.log), [담당 Clippy](../../../g2/target/fix3-last-clippy.log), [조립 시험](../../../g2/target/fix3-last-assembly.log), [핵심 gate](../../../g2/target/fix3-final-gate.log).
-- 자체 장면 24개를 영어·한국어와 One Dark·One Light로 촬영했다. 팩, 벤치, 개요, 슬롯을 네 조합으로 다시 찍었다. 도구 줄 폭을 수정한 뒤 원문, 문제, CSV와 변환 거부 장면도 네 조합으로 다시 찍었다. [96장 촬영 기록](../../../g2/target/fix3-final-capture.log), [상세 대조 16장](../../../g2/target/fix3-detail-capture.log), [도구 줄 재촬영 16장](../../../g2/target/fix3-scope-capture.log), [원본 장면 폴더](../../../g2/target/uix/shots/).
-- 실제와 견본을 나란히 둔 그림에서 트리, 텍스트 단계, 고른 행, 정보 열, 요약과 도구의 배치를 대조했다. DUT 폼과 벤치 설정은 전용 견본이 없어 벤치의 공통 간격과 각각의 리뷰 행을 기준으로 삼았다. [마지막 원문 도구 줄](../../../g2/target/uix/fix3-final-toolbar.png), [편집기·CSV·슬롯](../../../g2/target/uix/fix3-final-editor.png), [벤치·실행·결과·모니터](../../../g2/target/uix/fix3-final-panels.png), [실행 설정·검토·팩·대화](../../../g2/target/uix/fix3-final-docs.png), [탐색기·개요·문제](../../../g2/target/uix/fix3-final-side.png), [슬롯 상세·벤치·팩·개요 최종 대조](../../../g2/target/uix/fix3-final-detail.png), [한국어 One Light](../../../g2/target/uix/fix3-final-forms-light.png).
+- 담당 15개 크레이트에서 모든 기능을 켜고 시험 922개를 실행했다. 실패와 무시가 각각 0개다. 같은 15개 크레이트에서 Clippy의 모든 대상과 기능을 경고를 오류로 처리해 검사했다. [담당 시험](../../../g2/target/fix4-final-tests.log) · [Clippy](../../../g2/target/fix4-final-clippy.log)
+- 영어 확대 CSV 회귀는 `a_zoomed_toolbar_yields_path_space_before_the_pack_state`가 337·400·500 DIP의 도구 줄을 그리고, 상태의 오른쪽이 잘리거나 넓은 폭에서도 경로가 늘지 않으면 실패한다. UIX 조립의 `fx_ui1b::chrome::the_zoomed_csv_toolbar_keeps_the_unverified_pack_status_in_view`도 1400·1600 DIP에서 통과했다. 기본 폭의 현재 범위와 진단 수, 한국어 다이어그램의 시간축 조립 시험도 통과했다. [조립 시험 3개](../../../g2/target/fix4-tree-chrome.log) · [확대 CSV 도구 줄](../../../g2/target/uix/fix4-detail-uc04-csv-table-en-dark-zoom+4.png)
+- Problems의 창 없는 시험은 아이콘이 있는 층과 빈 층의 실제 이름 시작점을 비교한다. 열린 문서와 프로젝트 검사 중 어느 한쪽만 빈 아이콘 폭을 잃어도 실패한다. 기존 찾기·위치 이동·여러 줄 진단 전문 시험에서도 같은 실제 뷰를 사용했다. [Problems·Steps 검증](../../../g2/target/fix4-tree-regressions.log)
+- 24개 장면의 영어·한국어와 One Dark·One Light 96장, 기존 확대·축소 8장, 추가 영어 One Dark +4 장면 12장을 촬영했다. 마지막 보완 후 Steps와 Problems 9장을 다시 찍었다. 최종 색인이 가리키는 116개의 PNG는 모두 서로 다른 해시다. [촬영 기록](../../../g2/target/fix4-116-shots.log) · [마지막 재촬영](../../../g2/target/fix4-tree-detail-capture.log) · [행렬 검증](../../../g2/target/fix4-tree-images.txt) · [그림 색인](../../../g2/target/uix/shots/index.html)
+- 아래 장면 이름 뒤에 `-{en,ko}-{dark,light}.png`가 붙는다. 각 첫 링크는 영어 One Dark 원본이다. Project 기본 장면의 DUT 프로필은 접혀 있다. 펼친 역할·시뮬레이션 모델의 내용은 표에 적은 탐색기 시험에서 확인했다. DUT 폼과 벤치 설정은 전용 견본이 없어 벤치 견본의 공통 여백과 해당 대조 행을 사용했다. [Steps·Problems·Results·Bench 견본 대조](../../../g2/target/uix/fix4-tree-compare.png)
+
+| 화면 | 촬영 장면 | 창 없는 시험 |
+|---|---|---|
+| Project·Folders·Outline 및 빈 안내 | [uc03-project](../../../g2/target/uix/shots/uc03-project-en-dark.png) · [uc03-folders](../../../g2/target/uix/shots/uc03-folders-en-dark.png) · [uc03-outline](../../../g2/target/uix/shots/uc03-outline-en-dark.png) · [uc01-welcome](../../../g2/target/uix/shots/uc01-welcome-en-dark.png) | `scripts_commands_and_profiles_come_from_the_index`, `selected_profile_expands_declared_role_types_and_simulation` |
+| Source·CSV·거부 목록·Command·Problems | [uc04-source](../../../g2/target/uix/shots/uc04-source-en-dark.png) · [uc04-csv-table](../../../g2/target/uix/shots/uc04-csv-table-en-dark.png) · [uc04-csv-refused](../../../g2/target/uix/shots/uc04-csv-refused-en-dark.png) · [uc04-problems](../../../g2/target/uix/shots/uc04-problems-en-dark.png) | `a_zoomed_toolbar_yields_path_space_before_the_pack_state`, `a_message_of_two_lines_is_read_whole`, `all_ten_hand_forms_preserve_the_declared_fields_and_raw_arguments` |
+| Steps·Diagram | [uc05-steps](../../../g2/target/uix/shots/uc05-steps-en-dark.png) · [uc05-diagram](../../../g2/target/uix/shots/uc05-diagram-en-dark.png) | `the_chosen_card_draws_its_windows_as_lanes_on_one_axis`, `selected_source_line_and_legend_show_timing_without_assigning_an_unknown_length` |
+| 실행 설정·디버그 | [uc06-run-settings](../../../g2/target/uix/shots/uc06-run-settings-en-dark.png) · [uc07-debug](../../../g2/target/uix/shots/uc07-debug-en-dark.png) | `a_test_file_is_chosen_in_the_settings_whatever_the_tab`, `the_panel_shows_the_halts_inspection_with_the_runs_monitor_values` |
+| Results·Monitor | [uc08-results](../../../g2/target/uix/shots/uc08-results-en-dark.png) · [uc10-monitor](../../../g2/target/uix/shots/uc10-monitor-en-dark.png) | `recorded_evidence_channels_history_and_actual_stage_survive_presentation`, `the_manual_controls_are_off_with_the_simulation_reason` |
+| Bench·DUT·벤치 설정 | [uc09-bench](../../../g2/target/uix/shots/uc09-bench-en-dark.png) · [uc09-dut-form](../../../g2/target/uix/shots/uc09-dut-form-en-dark.png) · [uc09-setup](../../../g2/target/uix/shots/uc09-setup-en-dark.png) | `rendered_connection_device_and_unwired_channel_keep_their_origin_and_authority`, `dut_form_headers_and_commands_fit_in_both_languages` |
+| Conversation·Review | [uc11-conversation](../../../g2/target/uix/shots/uc11-conversation-en-dark.png) · [uc11-review](../../../g2/target/uix/shots/uc11-review-en-dark.png) | `a_permission_card_is_drawn_in_the_history_at_its_tools_place`, `fragments_of_one_file_are_told_apart_and_compared_line_by_line` |
+| Packs | [uc12-packs](../../../g2/target/uix/shots/uc12-packs-en-dark.png) | `narrow_pack_and_detail_rows_reveal_and_copy_the_full_digest` |
 
 ## 설계 결정과 이유
 
-- 탐색기는 문서와 캐럿의 계층이 도착했을 때 한 번 선택한다. 원문 뷰는 개요 색인을 분석 스냅샷과 함께 갱신한다. 같은 문서 리비전에 새 분석이 와도 이전 테스트 이름을 표시하지 않는다.
-- 벤치는 저장된 DUT 역할에서 장치의 타입을 찾는다. 드라이버와 배선은 선언 행의 툴팁에 남긴다. 역할이 모호하거나 읽지 못한 값은 화면에 알려진 범위까지 표시한다.
-- 슬롯 타임라인은 계획이 제공한 창 끝과 조건 유지 시간을 사용한다. 역할에 귀속되는 `for` 길이만 그린다. 위치·시계·판정도 각 스냅샷에서 가져온다. 선택 가능한 DUT나 실행 수는 실제 프로젝트와 기록의 수를 사용한다.
-- 명령과 검토의 긴 목록 및 기록 상세는 가상 목록을 유지한다. 에이전트 권한 요청은 해당 대화 이력에서 한 번 그린다.
+- 트리 선택·접기·키보드 이동·가상화는 기존 공통 트리가 처리한다. Steps는 분석 스냅샷에서 구문 범위를 UTF-8 바이트 기준으로 준비한다. Results는 번역한 이름의 바이트 수만 흐리게 한다. 두 경로 모두 행을 그릴 때 원문을 다시 해석하지 않는다.
+- 팩의 상태 칸과 아이콘은 필요한 폭을 갖고, 경로와 팩 이름은 남는 폭에 따라 줄어든다. 진단 수와 팩은 별도 항목이다. CSV 거부 이유와 팩 상세는 칸이 좁아도 선택이나 툴팁에서 전문을 읽을 수 있다.
+- 벤치 장치의 타입은 고른 DUT 프로필의 배선 역할에서, Inspect의 원천은 실행에서 가져온다. 읽지 못한 값, 모르는 길이, 장비 동작을 확인할 수 없는 구간을 다른 값으로 채우지 않는다. 수동 읽기와 동작은 실제 벤치에서 서로 다른 호출 경로를 사용하므로 종류 선택은 유지한다.
 
 ## 문서 몫
 
-- 담당 뷰의 계약 14종에 이번 변경을 반영했다. 공통 `ux.md`에는 심각도별 진단 수, 빈 현재 층의 표시, 벤치 선언·관찰의 구분과 디버그 패널의 맨 글 키·값을 반영한다(J32·33·35).
-- 결과 시간에는 시계 이름을 붙이고 Record/기록은 상세에서 한 번 보인다(J37). 대화의 You·제공자 캡션과 중지 단추, 실행 설정의 프로필 선택과 구역 순서, 패널 탭도 공통 명세에 반영한다(J38·41·44).
-- 조립 계약에 `DutView::editor_toolbar`의 경로 마디 전달, 실제 선택 범위를 가진 CSV 장면, 원문·벤치의 +4/−2 확대 장면을 적는다. 스튜디오 창 안에서 선택과 확대를 설정할 수 있어야 촬영 결과로 검증할 수 있다.
-
-## 의존성과 lock 변경
-
-없음.
+- `docs/spec/ux.md`에는 J45의 풀리지 않음 아이콘과 진단 원문, J46의 배선 역할에 붙는 타입과 출처, J48의 단계 요약 구문 색과 오른쪽 줄 위치, J49·J50의 상태·이유·줄 위치 표기, J55의 진단 수와 팩 상태 간격을 반영한다. Problems 층은 두 검사 범위 모두 빈 아이콘 폭을 남긴다.
+- `docs/spec/functional-spec.md`와 사용 설명서의 실행·결과·모니터 절에는 J51~J54의 상태 칩, Inspect의 모르는 값과 확인된 원천, 실행 프로필 수와 개별 상태의 위치, 수동 송신 차단 이유, 근거 값과 오른쪽 시계를 반영한다. Steps 상세 열은 따로 스크롤하며 확대해도 원문 줄로 이동할 수 있다.
+- 담당 뷰 계약 14종을 갱신했다. 촬영·조립 설명에서 확대 시나리오 12개의 이름과 두 폭에서 팩 상태를 확인하는 조립 시험은 UIX가 관리한다. 메뉴·탭(A3-N7)과 설정 바닥(A3-N4)도 UIX 몫이다.
 
 ## gate 출력
 
-```text
-error: the function `AppHarness::start` doesn't need a mutable reference
-   --> crates\hbstudio\tests\fx_ui1b\chrome.rs:322:35
-    |
-322 |     let mut h = AppHarness::start(&mut native_fonts, scratch.inputs_with_packs()).unwrap();
-    |                                   ^^^^^^^^^^^^^^^^^
-    |
-    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.98.0/index.html#unnecessary_mut_passed
-    = note: `-D clippy::unnecessary-mut-passed` implied by `-D warnings`
-    = help: to override `-D warnings` add `#[allow(clippy::unnecessary_mut_passed)]`
-help: remove this `mut`
-    |
-322 -     let mut h = AppHarness::start(&mut native_fonts, scratch.inputs_with_packs()).unwrap();
-322 +     let mut h = AppHarness::start(&native_fonts, scratch.inputs_with_packs()).unwrap();
-    |
-[gate] FAIL [clippy]: cargo clippy (all targets) failed (exit 101)
-```
-
-조립 시험을 별도로 끝까지 실행한 마지막 줄이다.
+[최종 핵심 gate 전체 로그](../../../g2/target/fix4-final-core.log)
 
 ```text
-test result: FAILED. 368 passed; 9 failed; 0 ignored; 0 measured; 0 filtered out; finished in 103.68s
+test result: FAILED. 370 passed; 9 failed; 0 ignored; 0 measured; 0 filtered out; finished in 62.90s
+
+error: test failed, to rerun pass `-p hbstudio --test hbstudio`
+[gate] FAIL [tests]: cargo test failed (exit 101)
 ```
 
 ## 계약과 다른 점, 남은 것
 
-- D37의 진단 위치가 메시지 오른쪽에 있다. 키트의 트리에 앞쪽 보조 열을 받아야 견본의 왼쪽 52 DIP 위치 열을 배치할 수 있다.
-- A2-N11·B30은 뷰의 도구 줄 API까지 제공했다. 이 가지의 DUT 장면에는 조립이 경로와 폼 도구 줄을 연결하기 전의 두 줄이 남는다. CSV 캐럿의 초기 위치와 확대 +4/−2 장면 역시 조립 몫이다.
-- A9·B1의 기본 영어 Project 부제에는 3.18 DIP가 부족하다. 아래 조립 시험의 실측 결과다.
+핵심 gate는 범위·형식·정책·Clippy를 통과한 후 `hbstudio` 조립 시험에서만 실패했다. 379개 중 370개 통과, 9개 실패다. `fix-4.md`가 지정한 조립 시험 인계 조건에 해당한다.
 
-| 실패한 조립 시험 | 마지막 실행에서 확인한 이유 |
+| 실패한 조립 시험 | 관찰한 차이와 판정 |
 |---|---|
-| `fx_ask2::a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers` | 실행 설정에서 Home·Enter를 보낸 뒤 선택 파일이 없어 확인을 거부했다. 이 키 조합은 J41의 첫 파일 체크를 해제한다. |
-| `fx_mon::the_monitor_picks_role_and_verb_and_shows_the_effect_class_before_sending` | 조립 시험이 예전 `수동 요청` 글로 단추를 찾는다. 현재 조작의 글은 `보내기`다(D34). |
-| `fx_newprj::a_new_project_is_written_opened_checked_and_run_in_simulation` | 같은 Home·Enter 뒤 파일 범위는 유지됐지만 체크된 테스트 파일이 없어 시뮬레이션 확인에 도달하지 못했다. |
-| `fx_replay::run::a_run_started_during_a_replay_takes_the_position_and_the_keys` | 중단점 상태 칩에 파일·실행 중 위치까지 포함하는 옛 긴 표기를 기대했다. J36의 칩은 `일시 정지 · 중단점 · 7줄`이다. |
-| `fx_ui1b::chrome::project_and_conversation_headers_fit_the_default_docks` | 기본 영어 Project 머리에서 셸이 부제 `bench-demo`에 67 DIP를 주고 실제 글꼴로 측정한 폭은 70.18 DIP다. 탐색기 전환 단추는 키트의 compact 모드를 쓴다. 기본 도크 머리의 폭 배분은 UIX의 셸·키트 몫이다. |
-| `fx_wiz::reasons::the_palette_the_panel_and_the_page_give_the_bench_panels_one_reason` | 요청 대기 상태의 팔레트 이유는 일치했다. Bench의 더 보기 메뉴에서 `벤치 설정…`과 `쓸 수 없음(벤치 요청의 응답을 기다리는 중)`이 결합된 메뉴 행을 찾지 못했다. UIX의 메뉴 등록·표시 연결을 확인해야 한다. |
-| `lang::commands::the_five_buttons_name_their_operation` | 기본 모니터에서 `Enter manual session limit`이 본문에 그려진다고 검사한다. 이 입구는 이제 더 보기 아이콘이며 이름은 툴팁에 있다(D34). |
-| `stage6::author::keyboard_authoring_from_empty_project_matches_the_handwritten_scenario` | 두 번째 실행에서 실행 설정을 연 뒤 Home·Enter를 누르자 범위가 `None`이었다(`author.rs:268`). 이 시험은 첫 행이 파일 범위 라디오이고 결과가 `Some(File)`이라고 가정한다. J41에서는 첫 행이 테스트 파일 체크다. |
-| `test_formats::formats_switch_without_editing_and_both_file_dialogs_use_the_same_conversion` | CSV 원문 위치 열의 기대값이 `.hbt line 4`와 `.hbt line 6`이다. C12에 맞춘 표시값은 `line 4`와 `line 6`이다. |
+| `fx_ask2::a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers` | 재생 위치 다섯 줄의 기대값은 `줄 6`~`줄 10`, 실제는 J50의 `6줄`~`10줄`이다. |
+| `fx_brk::the_list_and_the_gutter_show_and_change_the_same_breakpoints` | 중단점 다섯 곳의 한국어 위치 기대값이 `줄 9` 형식이다. 목록은 J50의 `9줄` 형식이다. |
+| `fx_brk::debug::a_breakpoint_removed_in_the_list_is_gone_from_the_run` | 목록의 `6줄`, `7줄`, `8줄`을 종전 한국어 줄 위치 순서로 비교한다. |
+| `fx_brk::debug::a_breakpoint_removed_in_the_list_awaits_the_engines_answer` | 시험의 `group_row`가 `commands/power.hbt · 줄 7`을 찾아서 `7줄`에 있는 같은 중단점을 놓친다. |
+| `fx_live::the_halt_shows_what_the_test_holds_its_watch_and_the_runs_values` | 일시 정지 자료의 위치 기대값에 `줄 11`, `줄 6` 등 종전 순서가 남아 있다. |
+| `fx_replay::the_debug_keys_walk_a_plan_replay_of_the_test_file_by_the_replay_table` | 재생의 첫 위치에서 기대한 `줄 8`과 실제 `8줄`이 다르다. |
+| `fx_replay::an_edit_makes_the_replay_stale_and_its_steps_are_refused_with_the_reason` | 영어 재생 위치의 기대값은 `Line 9`, 실제는 `line 9`다. |
+| `fx_ui2b::a_running_round_shows_its_loop_total_from_the_plan_of_the_run_s_bytes` | 반복의 `2 / 3`과 단계는 일치한다. 위치의 기대값은 `Line 3`, 실제는 `line 3`이다. |
+| `fx_start::two_profiles_are_two_runs_and_the_worst_stands_first` | 모델의 순서·횟수 단언 뒤, 화면에서 `DUT 프로필별 실행 · 2 / 2`라는 단일 문자열을 찾는다. J53의 화면은 머리의 수와 행의 프로필명·상태를 각각 칸에 표시한다. |
+
+- A3-N11의 대화 입력 바탕은 공통 `TextArea`의 `ElementBackground`를 쓴다. 견본의 더 어두운 입력 바탕은 키트 조정이 필요하다. C25의 일반 코드 행 사이 구분선은 공통 트리가 제공하는 표시가 없으며, C31의 다이어그램 사슬은 공통 가상 목록 행 높이 28 DIP를 사용한다(견본 25 DIP, UI 14 기준).
+- J47의 CSV 명령 대응 없음은 `hbs_plan::scenario_csv`가 현재 `Unresolved`로 넘긴다. 뷰는 변환기의 사유와 원문을 표시하며, 별도 사유는 주도 세션이 맡은 후속이다.
+
+## 의존성과 lock 변경
+
+없음. 범위 base와 비교해 `Cargo.toml`, `Cargo.lock`, 공통 문서 및 조립 코드 변경은 없다.
 
 ## 리드에게 요청
 
-- `4fecef74`를 UIX에 합친 뒤 `fx_ui1b/chrome.rs:322`의 불필요한 가변 참조, 기본 도크 머리의 폭, Bench 더 보기 메뉴 이유를 확인한다. J34·J36·J41 및 C12·D34에서 달라진 조립 시험의 조작과 기대값도 위 표에 적었다.
-- Problems 트리에 위치용 앞쪽 보조 열을 제공하고, DUT 도구 줄과 CSV·확대 장면을 조립한다. 공통 문서에 넣을 변경은 「문서 몫」에 정리했다.
+UIX 통합에서 위 조립 시험 9개의 기대값을 J50·J53에 맞춰 검증한다. C25·C31·A3-N11의 공통 키트 차이와 J47의 변환기 사유는 소유자 대조 목록에 남긴다.
+
+REPORT UIX-B 45da6acf422947f06cfa40ff6a849802a3938446 gate=FAIL
