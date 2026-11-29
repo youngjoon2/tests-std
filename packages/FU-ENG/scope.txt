@@ -1,0 +1,17 @@
+# FU-ENG: conformance failure texts in both languages, an unused public function, a comment, the debugger vectors' hand digest (N)
+base 692a7ad5c3853de08d273015890ec96449b8726a
+path crates/hbs_link/**
+path crates/hbs_driver_t32/**
+path crates/hbs_cli/src/packs/**
+path crates/hbs_cli/tests/pack_commands/**
+path crates/hbs_cli/tests/fx_conf/**
+path crates/hbs_cli/tests/conformance_data/**
+path crates/hbs_view_packs/**
+path fixtures/s4/**
+path fixtures/README.md
+path docs/interfaces/conformance.md
+path docs/interfaces/hbs_link.md
+path docs/interfaces/hbs_driver_t32.md
+path docs/interfaces/hbs_view_packs.md
+path docs/interfaces/hbs_cli.md
+path docs/manual/README.md

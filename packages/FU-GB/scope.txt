@@ -1,0 +1,15 @@
+# FU-GB: the started-by words in one place, the shell without the assembly's command ids, the test support's folder removal, drifted comments (G)
+base 692a7ad5c3853de08d273015890ec96449b8726a
+path crates/hbs_record/**
+path crates/hbs_view_results/**
+path crates/hbstudio/**
+path crates/hbs_cli/src/export.rs
+path crates/hbs_cli/tests/aic_cli/**
+path crates/hbs_cli/tests/export/**
+path crates/hbs_shell/**
+path crates/hbs_workspace/src/**
+path docs/interfaces/hbs_shell.md
+path docs/interfaces/hbs_record.md
+path docs/interfaces/hbs_view_results.md
+path docs/interfaces/hbstudio.md
+protected crates/hbs_station/Cargo.toml

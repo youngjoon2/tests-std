@@ -1,0 +1,11 @@
+# FU-TOOL: gate gaps (Markdown links, app folder layout in the core gate, invoke-path scan, testBins, the hbs_rpc integration-test exception) (tools, N)
+base 692a7ad5c3853de08d273015890ec96449b8726a
+path crates/hbs_rpc/tests/**
+path docs/architecture/quality-rules.md
+protected crates/hbs_rpc/Cargo.toml
+protected tools/gate.ps1
+protected tools/test-gate.ps1
+protected tools/README.md
+protected tools/policy/layers.json
+protected tools/lib/links.ps1
+protected docs/process/workflow.md
