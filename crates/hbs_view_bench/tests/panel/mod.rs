@@ -781,3 +781,31 @@ fn the_bench_page_asks_for_the_panels_actions_and_shows_identities_and_discovery
 
 mod bb_fg;
 mod fx_safe;
+
+#[gpui::test]
+fn make_safe_and_its_reason_remain_separate_at_ui14(cx: &mut TestAppContext) {
+    for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        let station = cx.new(|cx| Station::new(None, cx));
+        let (panel, v) = cx.add_window_view(|w, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+            look.update(cx, |a, cx| {
+                let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+                a.set_fonts(font, font, cx);
+                a.set_language(lang, cx);
+            });
+            BenchPanel::new(station, None, look, 0, cx)
+        });
+        v.run_until_parked();
+        v.update(|w, cx| w.draw(cx).clear(cx));
+        let safe = v
+            .debug_bounds(lang.label("text:Make safe", "text:안전 상태로"))
+            .unwrap();
+        let reason = v.update(|_, cx| panel.read(cx).safe_label.clone());
+        let tip = v
+            .debug_bounds(Box::leak(
+                format!("status:info.svg:{reason}").into_boxed_str(),
+            ))
+            .unwrap();
+        assert!(safe.size.width > px(0.) && safe.bottom() <= tip.top());
+    }
+}

@@ -946,12 +946,12 @@ impl Render for RunPanel {
                     .flex()
                     .when(!self.positions.is_empty(), |area| {
                         area.child(
-                            div()
+                            style
+                                .section(lang.label("Position", "위치"))
                                 .id("debug-position")
                                 .min_w_0()
                                 .flex_1()
                                 .overflow_y_scroll()
-                                .child(lang.label("Position", "위치"))
                                 .children(self.positions.iter().cloned().map(|text| {
                                     crate::label(lang, text, Icon::Info, &self.appearance)
                                 })),
@@ -959,12 +959,12 @@ impl Render for RunPanel {
                     })
                     .when(!self.inspection.is_empty(), |area| {
                         area.child(
-                            div()
+                            style
+                                .section(lang.label("Inspect", "검사"))
                                 .id("debug-inspect")
                                 .min_w_0()
                                 .flex_1()
                                 .overflow_y_scroll()
-                                .child(lang.label("Inspect", "검사"))
                                 .children(self.inspection.iter().map(|(text, icon)| {
                                     crate::label(lang, text.clone(), *icon, &self.appearance)
                                 })),

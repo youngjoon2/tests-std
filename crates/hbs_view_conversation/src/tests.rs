@@ -55,7 +55,11 @@ fn korean_composition_enter_and_shift_enter_leave_only_the_explicit_submit() {
     ] {
         cx.update(|w, cx| {
             let appearance = panel.read(cx).appearance.clone();
-            appearance.update(cx, |a, cx| a.set_language(lang, cx));
+            appearance.update(cx, |a, cx| {
+                let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+                a.set_fonts(font, font, cx);
+                a.set_language(lang, cx);
+            });
             panel.update(cx, |_, cx| cx.notify());
             w.refresh();
         });
@@ -70,6 +74,7 @@ fn korean_composition_enter_and_shift_enter_leave_only_the_explicit_submit() {
                     .any(|s| s.as_ref() == expected)
             );
         });
+        assert!(cx.debug_bounds(HISTORY_SELECTOR).unwrap().size.height > px(0.));
     }
     // Submit a multiline edit to the actual attachment picker's text input.
     let refused = Rc::new(RefCell::new(Vec::new()));

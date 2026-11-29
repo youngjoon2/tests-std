@@ -1636,7 +1636,8 @@ fn trial(device: SetupDevice, role: Name, kind: TypeId) -> BenchSetup {
 }
 impl Render for BenchSetupWizard {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let lang = self.lang(cx);
+        let style = self.look.read(cx).snapshot();
+        let lang = style.language;
         let mut root = div()
             .id("bench-setup-form")
             .on_key_down(cx.listener(|_, event: &gpui::KeyDownEvent, _, cx| {
@@ -1652,7 +1653,7 @@ impl Render for BenchSetupWizard {
             .flex()
             .flex_col()
             .child(lang.label("Bench setup", "벤치 설정"));
-        let mut strip = div().flex().flex_wrap();
+        let mut strip = style.segment_group().flex_wrap();
         for (i, step) in SetupStep::ALL.into_iter().enumerate() {
             let this = cx.weak_entity();
             let reason = (step > self.step).then(|| {
@@ -1668,6 +1669,7 @@ impl Render for BenchSetupWizard {
                     &self.step_focus[i],
                     self.look.clone(),
                 )
+                .kind(hbs_ui::ButtonKind::Segment)
                 .selected(step == self.step)
                 .unavailable(reason)
                 .on_activate(move |window, cx| {
@@ -1676,14 +1678,14 @@ impl Render for BenchSetupWizard {
             );
         }
         root = root.child(strip);
+        let mut fields = style.section(self.step.title(lang));
         for field in SetupField::ALL
             .into_iter()
             .filter(|f| f.step() == self.step)
         {
-            root = root
-                .child(hbs_ui::painted_text(SharedString::from(field.label(lang))))
-                .child(self.field_element(field));
+            fields = fields.child(style.section_row(field.label(lang), self.field_element(field)));
         }
+        root = root.child(fields);
         if self.step == SetupStep::Address {
             root = root.child(lang.label(
                 "A TCP address is typed: tcp:<host>:<port>",

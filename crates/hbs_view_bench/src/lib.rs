@@ -686,12 +686,7 @@ impl Render for BenchPanel {
         });
         for (i, (action, id, text)) in BenchAction::items(lang).iter().copied().enumerate() {
             let this = cx.weak_entity();
-            let label = if action == BenchAction::MakeSafe {
-                self.safe_label.clone()
-            } else {
-                SharedString::from(text)
-            };
-            let button = hbs_ui::Button::new(id, label, &self.focus[i], self.look.clone())
+            let button = hbs_ui::Button::new(id, text, &self.focus[i], self.look.clone())
                 .disabled(!self.enabled[i])
                 .unavailable(self.reasons[i].clone())
                 .on_activate(move |_, cx| {
@@ -702,7 +697,16 @@ impl Render for BenchPanel {
                     });
                 });
             if action == BenchAction::MakeSafe {
-                safe = Some(button);
+                safe = Some(div().flex().flex_col().items_start().child(button).when(
+                    !self.enabled[i],
+                    |d| {
+                        d.children(state_label(
+                            self.safe_label.clone(),
+                            (Icon::Info, StatusTone::Hint),
+                            &self.look,
+                        ))
+                    },
+                ));
             } else if matches!(
                 action,
                 BenchAction::Setup | BenchAction::PickDocument | BenchAction::OpenDocument
@@ -724,6 +728,7 @@ impl Render for BenchPanel {
                 severity_style(self.status_severity),
                 look,
             ))
+            .children(safe)
             .children(self.permits.iter().cloned().map(hbs_ui::painted_text))
             .children(
                 self.countdown
@@ -749,7 +754,6 @@ impl Render for BenchPanel {
                     .child(files.child(ledger_button)),
             )
             .child(controls)
-            .children(safe.map(|button| div().flex().flex_shrink_0().child(button)))
             .child(
                 style
                     .section(lang.label("Devices", "장비"))

@@ -441,22 +441,47 @@ impl Render for MonitorPanel {
             .children(head)
             .child(
                 div()
-                    .flex()
+                    .id("monitor-table")
+                    .flex_1()
+                    .min_h_0()
                     .w_full()
-                    .children(
-                        [
-                            lang.label("Reading", "읽기"),
-                            lang.label("Value · Origin · Source", "값 · 출처 · 원천"),
-                            lang.label("Clock · Interval", "시계 · 구간"),
-                            lang.label("Age", "나이"),
-                        ]
-                        .into_iter()
-                        .zip(MONITOR_WIDTHS)
-                        .map(|(title, width)| div().w(gpui::relative(width)).child(title)),
-                    )
-                    .child(lang.label("Strip", "띠")),
+                    .overflow_x_scroll()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .h_full()
+                            .min_w(gpui::px(style.metrics.rem_pixels(48.)))
+                            .w_full()
+                            .child(
+                                div()
+                                    .flex()
+                                    .w_full()
+                                    .children(
+                                        [
+                                            lang.label("Reading", "읽기"),
+                                            lang.label(
+                                                "Value · Origin · Source",
+                                                "값 · 출처 · 원천",
+                                            ),
+                                            lang.label("Clock · Interval", "시계 · 구간"),
+                                            lang.label("Age", "나이"),
+                                        ]
+                                        .into_iter()
+                                        .zip(MONITOR_WIDTHS)
+                                        .map(
+                                            |(title, width)| {
+                                                div()
+                                                    .w(gpui::relative(width))
+                                                    .child(hbs_ui::painted_text(title))
+                                            },
+                                        ),
+                                    )
+                                    .child(hbs_ui::painted_text(lang.label("Strip", "띠"))),
+                            )
+                            .child(div().min_h_0().flex_1().child(self.list.clone())),
+                    ),
             )
-            .child(div().min_h_0().flex_1().child(self.list.clone()))
             .children(selected.map(|text| {
                 style
                     .section(lang.label("Details", "상세"))
