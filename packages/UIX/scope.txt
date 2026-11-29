@@ -79,3 +79,4 @@ path docs/interfaces/hbs_view_review.md
 path docs/interfaces/hbs_view_conversation.md
 path docs/interfaces/hbs_view_problems.md
 path docs/interfaces/hbs_view_dut.md
+path docs/spec/scenario-and-export.md
