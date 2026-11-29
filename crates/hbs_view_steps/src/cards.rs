@@ -31,6 +31,9 @@ impl StepsView {
                                 let detail = row.detail.clone();
                                 return div()
                                     .id(("skipped-test", i))
+                                    .w_full()
+                                    .min_w_0()
+                                    .overflow_hidden()
                                     .debug_selector(move || {
                                         format!(
                                             "slot-skipped:{title}:{}",
@@ -41,8 +44,8 @@ impl StepsView {
                                     .p(px(size.padding()))
                                     .border_1()
                                     .rounded_md()
-                                    .border_color(style.theme.color(Token::BorderVariant))
-                                    .bg(style.theme.color(Token::SurfaceBackground))
+                                    .border_color(style.theme.color(Token::Border))
+                                    .bg(style.theme.color(Token::EditorBackground))
                                     .child(hbs_ui::TruncatedLabel::new(
                                         ("skipped-title", i),
                                         row.label.clone(),
@@ -67,6 +70,9 @@ impl StepsView {
                                 .map(|n| hbs_ui::ui_format!(style.language, "Line {n}", "{n}줄"));
                             div()
                                 .id(("slot-card", i))
+                                .w_full()
+                                .min_w_0()
+                                .overflow_hidden()
                                 .debug_selector(move || format!("slot-card:{i}"))
                                 .h(px(size.rem_pixels(5.)))
                                 .px(px(size.padding()))
@@ -76,8 +82,8 @@ impl StepsView {
                                 .justify_between()
                                 .rounded_md()
                                 .border_1()
-                                .bg(style.theme.color(Token::SurfaceBackground))
-                                .border_color(style.theme.color(Token::BorderVariant))
+                                .bg(style.theme.color(Token::EditorBackground))
+                                .border_color(style.theme.color(Token::Border))
                                 .when(line.is_some() && line == chosen, |row| {
                                     row.bg(style.theme.color(Token::ElementSelected))
                                 })

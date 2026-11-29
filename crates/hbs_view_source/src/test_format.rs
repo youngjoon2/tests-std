@@ -202,6 +202,8 @@ impl TestFormatView {
         };
         let grid = Rc::new(grid);
         let data = grid.clone();
+        let selected = Rc::new(std::cell::Cell::new(None));
+        let painted_selection = selected.clone();
         let look = self.appearance.clone();
         let table = cx.new(|cx| {
             Table::new(
@@ -221,8 +223,11 @@ impl TestFormatView {
                         .flex()
                         .min_w_0()
                         .w_full()
-                        .when(row.alternate, |d| {
-                            d.bg(style.theme.color(hbs_ui::theme::Token::PanelBackground))
+                        .when(row.alternate && painted_selection.get() != Some(i), |d| {
+                            d.bg(style
+                                .theme
+                                .color(hbs_ui::theme::Token::PanelBackground)
+                                .opacity(0.55))
                         })
                         .child(hbs_ui::TruncatedLabel::new(
                             ("csv-cell", j),
@@ -234,7 +239,10 @@ impl TestFormatView {
                 cx,
             )
         });
-        let subscription = cx.subscribe(&table, |view, _, event, cx| {
+        let subscription = cx.subscribe(&table, move |view, _, event, cx| {
+            if let TableEvent::Selected { row } = event {
+                selected.set(Some(*row));
+            }
             if let TableEvent::Activated { row } = event
                 && let Some((grid, _, _)) = &view.grid
                 && grid.refused

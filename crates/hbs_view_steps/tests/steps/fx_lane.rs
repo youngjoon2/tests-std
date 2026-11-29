@@ -157,6 +157,10 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
     h.draw();
     let frame = h.frame(|view, cx| view.frame(cx));
     assert_eq!(frame.card, Some(lines[1].id));
+    let first_card = h.cx.debug_bounds("slot-card:0").unwrap();
+    let next_card = h.cx.debug_bounds("slot-card:1").unwrap();
+    assert_eq!(first_card.left(), next_card.left());
+    assert_eq!(first_card.right(), next_card.right());
     assert!(h.cx.debug_bounds("slot-title:Power").is_some());
     assert!(h.cx.debug_bounds("text:2줄").is_some());
     assert!(
@@ -173,6 +177,10 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
     assert!((second.right() - track.left() - track.size.width * 0.4333).abs() <= gpui::px(1.));
     assert!(h.cx.debug_bounds("text:    main.on").is_some());
     assert!(h.cx.debug_bounds("text:위치 · 3줄").is_some());
+    assert!(
+        h.cx.debug_bounds("text:계획 · 상대 · 기준 동작 지령 · 길이 모름(장비 동작)")
+            .is_some()
+    );
     assert!(!frame.visible.contains(&lines[10].id));
     let line_row = frame
         .rows
@@ -394,6 +402,7 @@ fn a_length_the_plan_does_not_know_builds_no_lane_and_loops_are_named(cx: &mut T
     assert_eq!(frame.card, Some(plain));
     assert!(frame.lanes.is_none());
     assert!(h.cx.debug_bounds("steps-lanes").is_none());
+    assert!(h.cx.debug_bounds("text:순서 · 시간 창 없음").is_some());
     h.finish();
 }
 

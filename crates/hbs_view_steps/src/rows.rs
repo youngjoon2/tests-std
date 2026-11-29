@@ -20,6 +20,7 @@ pub(crate) struct Row {
     pub(crate) parent: Option<usize>,
     pub(crate) label: SharedString,
     pub(crate) detail: Option<SharedString>,
+    details_only: bool,
     pub(crate) icon: Option<hbs_ui::icons::Icon>,
     pub(crate) container: bool,
     pub(crate) initially_folded: bool,
@@ -98,7 +99,14 @@ impl Source {
                 id: id.into(),
                 depth,
                 label: row.label.clone(),
-                detail: row.detail.clone(),
+                detail: if row.details_only
+                    && row.line.is_some()
+                    && row.icon != Some(hbs_ui::icons::Icon::Error)
+                {
+                    None
+                } else {
+                    row.detail.clone()
+                },
                 icon: row.icon,
                 expanded: row
                     .container
@@ -172,15 +180,10 @@ impl TreeSource for SlotRows {
         }
         let mut row = self.source.row(self.start + i)?;
         row.depth -= self.source.rows[self.start].depth;
-        if self.scoped {
-            if let Some(label) = &self.source.summaries[self.start + i] {
-                row.label = label.clone();
-            }
-            if row.icon == Some(hbs_ui::icons::Icon::Info)
-                && self.source.lines[self.start + i].is_some()
-            {
-                row.detail = None;
-            }
+        if self.scoped
+            && let Some(label) = &self.source.summaries[self.start + i]
+        {
+            row.label = label.clone();
         }
         Some(row)
     }
@@ -394,6 +397,7 @@ impl Built {
                         .label_with(lang.labels())
                         .into(),
                 ),
+                details_only: false,
                 icon: Some(hbs_ui::icons::Icon::Error),
                 container: false,
                 initially_folded: false,
@@ -581,6 +585,7 @@ impl Builder<'_> {
             parent,
             label: label.into(),
             icon: Some(hbs_ui::icons::Icon::Info),
+            details_only: false,
             detail: detail.map(SharedString::from),
             container,
             initially_folded: folded,
@@ -749,6 +754,21 @@ impl Builder<'_> {
             }
         };
         let index = self.row(&part.source, parent, label, Some(detail), container, folded);
+        self.rows[index].details_only = matches!(
+            &part.kind,
+            ProjectedKind::Action(_)
+                | ProjectedKind::Wait { .. }
+                | ProjectedKind::Ask { .. }
+                | ProjectedKind::Operator { .. }
+                | ProjectedKind::WaitUntil { .. }
+                | ProjectedKind::Window(_)
+                | ProjectedKind::Step { .. }
+                | ProjectedKind::Call(_)
+                | ProjectedKind::Start(_)
+                | ProjectedKind::Attach { .. }
+                | ProjectedKind::Let { .. }
+                | ProjectedKind::Stop { .. }
+        );
         let owner = Some(part.source);
         match &part.kind {
             ProjectedKind::Action(action) => {
@@ -806,6 +826,7 @@ impl Builder<'_> {
             true,
             false,
         );
+        self.rows[index].details_only = true;
         for mark in &window.marks {
             self.mark(mark, index);
         }
@@ -837,7 +858,7 @@ impl Builder<'_> {
                 hbs_ui::ui_format!(lang, "let · Slot {}", "let · 슬롯 {}", slot.0)
             }
         };
-        self.row(
+        let index = self.row(
             &mark.source,
             Some(parent),
             self.raw(&mark.source),
@@ -845,6 +866,7 @@ impl Builder<'_> {
             false,
             false,
         );
+        self.rows[index].details_only = true;
     }
 }
 

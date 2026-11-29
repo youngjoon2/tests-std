@@ -269,8 +269,7 @@ pub fn script_rows(
                         facts.row(number, entry, (!facts.tests.is_empty()).then_some(show));
                     file.depth = 1;
                     if matches!(facts.index, Some(FileIndex::Tests(_))) {
-                        let count = facts.tests.len();
-                        let total = hbs_ui::ui_format!(lang, "Tests {count}", "테스트 {count}");
+                        let total = facts.tests.len().to_string();
                         file.note = Some(match file.note {
                             Some(note) => format!("{note}{EXPLORER_NOTE_SEPARATOR}{total}").into(),
                             None => total.into(),

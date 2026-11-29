@@ -1452,10 +1452,10 @@ impl Render for StepsView {
                                     .when(
                                         self.slot().is_some() && self.frame.lanes.is_none(),
                                         |d| {
-                                            d.child(lang.label(
+                                            d.child(hbs_ui::painted_text(lang.label(
                                                 "In order · no time window",
                                                 "순서 · 시간 창 없음",
-                                            ))
+                                            )))
                                         },
                                     ),
                             )
@@ -1528,7 +1528,7 @@ impl Render for StepsView {
                                                 }),
                                             )
                                         })
-                                        .children(row.detail.clone())
+                                        .children(row.detail.clone().map(hbs_ui::painted_text))
                                         .when_some(original, |detail, (number, raw)| {
                                             detail
                                                 .child(hbs_ui::painted_text(hbs_ui::ui_format!(

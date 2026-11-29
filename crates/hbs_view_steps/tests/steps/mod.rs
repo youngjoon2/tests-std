@@ -133,11 +133,25 @@ fn literal_projections_keep_cards_parts_windows_and_resource_lanes(cx: &mut Test
             );
             assert_eq!(frame.cards[4].parts.len(), 1);
         }
-        assert!(
-            frame.rows.iter().any(|r| r.detail.as_deref()
-                == Some("계획 · 상대 · 기준 동작 지령 · 길이 모름(장비 동작)"))
-        );
         assert!(frame.rows_built > 0 && frame.rows_built < 60);
+        let action = frame
+            .cards
+            .iter()
+            .flat_map(|c| c.parts.iter())
+            .find(|p| {
+                p.source.file == projection.file && matches!(p.kind, ProjectedKind::Action(_))
+            })
+            .unwrap();
+        harness
+            .update(|v, w, cx| v.select_line(action.source.line, w, cx))
+            .unwrap();
+        harness.draw();
+        assert!(
+            harness
+                .cx
+                .debug_bounds("text:계획 · 상대 · 기준 동작 지령 · 길이 모름(장비 동작)")
+                .is_some()
+        );
         harness.finish();
     }
 }
