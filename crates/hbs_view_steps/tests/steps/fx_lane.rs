@@ -232,6 +232,53 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
         assert!(h.cx.debug_bounds(words).is_some(), "{words}");
     }
     assert!(h.cx.debug_bounds("lane-label:steps-1").is_some());
+    for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+        h.appearance.update(&mut h.cx, |a, cx| {
+            a.set_fonts(font, font, cx);
+            a.set_language(lang, cx);
+        });
+        h.draw();
+        let mut rect = |en, ko| h.cx.debug_bounds(lang.label(en, ko)).unwrap();
+        let cards = rect("text:Slots", "text:슬롯");
+        let timeline = rect("text:Timeline", "text:타임라인");
+        let rows = rect("text:Rows", "text:행");
+        let detail = rect("text:Details", "text:상세");
+        assert!(cards.right() <= timeline.left() && timeline.right() <= detail.left());
+        assert!(timeline.bottom() <= rows.top());
+        for (id, en, ko) in [
+            ("author-card-label", "text:Edit structure", "text:구조 편집"),
+            ("move-up-label", "text:Move up", "text:위로 옮기기"),
+            ("move-down-label", "text:Move down", "text:아래로 옮기기"),
+        ] {
+            let selector = lang.label(en, ko);
+            let words = selector.strip_prefix("text:").unwrap();
+            let b = h.cx.debug_bounds(selector).unwrap();
+            let label = h.cx.debug_bounds(id).unwrap();
+            let width = h.cx.update(|window, _| {
+                window
+                    .text_system()
+                    .shape_line(
+                        words.into(),
+                        gpui::px(14.),
+                        &[gpui::TextRun {
+                            len: words.len(),
+                            font: gpui::font(hbs_ui::metrics::FONT_FAMILY),
+                            ..Default::default()
+                        }],
+                        None,
+                    )
+                    .width
+            });
+            assert!(
+                label.size.width + gpui::px(1.) >= width,
+                "{words}: {label:?} vs {width:?}"
+            );
+            assert!(
+                label.left() >= b.left() && label.right() <= b.right() && b.bottom() <= cards.top()
+            );
+        }
+    }
     h.finish();
 }
 

@@ -36,6 +36,7 @@ pub(crate) struct Layout {
 /// A mark with a known length: its node and place in the node's marks, where it starts and
 /// where it ends from its anchor, in nanoseconds.
 struct Timed {
+    limit: bool,
     node: usize,
     mark: usize,
     start: LaneStart,
@@ -123,7 +124,13 @@ impl Layout {
             lead,
         );
         for t in timed {
-            self.nodes[t.node].marks[t.mark].shape = Some(axis.shape(t.start, t.end));
+            let mark = &mut self.nodes[t.node].marks[t.mark];
+            let shape = axis.shape(t.start, t.end);
+            if t.limit {
+                mark.timeout_end = Some(shape.end);
+            } else {
+                mark.shape = Some(shape);
+            }
         }
         self.caption = Some(crate::drawing::axis_caption(self.lang, &axis).into());
         self.axis = Some(axis);
@@ -362,13 +369,22 @@ impl Layout {
                     );
                 }
                 ProjectedKind::WaitUntil { length, timeout } => {
-                    self.mark(
+                    let mark = self.mark(
                         i,
                         p.source,
                         MarkKind::WaitGap,
                         Some((PlanAnchor::PreviousLine, *length)),
                         None,
                     );
+                    if let Length::Known(end) = timeout {
+                        self.timed.push(Timed {
+                            limit: true,
+                            node: i,
+                            mark,
+                            start: LaneStart::At(0),
+                            end: end.0,
+                        });
+                    }
                     self.nodes[i].chain.label = format!(
                         "{} · timeout · {}",
                         self.nodes[i].chain.label,
@@ -508,12 +524,14 @@ impl Layout {
             interval: span.map(|(anchor, length)| PlanInterval { anchor, length }),
             lane,
             shape: None,
+            timeout_end: None,
         });
         marks.len() - 1
     }
     /// The mark `mark` of the node `node` has a known length: it gets a place on the axis.
     fn timed(&mut self, node: usize, mark: usize, start: LaneStart, end: u64) {
         self.timed.push(Timed {
+            limit: false,
             node,
             mark,
             start,

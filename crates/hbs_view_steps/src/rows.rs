@@ -37,12 +37,15 @@ impl FoldKey {
 }
 
 pub(crate) struct Built {
+    short: HashMap<LineId, SharedString>,
+    pub(crate) originals: HashMap<LineId, (usize, SharedString)>,
     pub(crate) slots: Vec<crate::slots::Slot>,
     pub(crate) cards: Arc<[CardRecord]>,
     pub(crate) rows: Arc<[Row]>,
     pub(crate) lines: HashMap<LineId, usize>,
     /// The cards of this file by their line: the index in `cards` of the first card of that
     /// line. The chosen card's words are looked up here, never by a walk of `cards` (BB-X-7).
+    pub(crate) local_cards: Vec<usize>,
     pub(crate) card_lines: HashMap<LineId, usize>,
     /// The window lanes of each card of this file that has a window (FX-LANE).
     pub(crate) lanes: crate::lanes::LanesByCard,
@@ -52,6 +55,7 @@ pub(crate) struct Built {
 #[derive(Clone)]
 pub(crate) struct Source {
     pub(crate) rows: Arc<[TreeRow]>,
+    summaries: Arc<[Option<SharedString>]>,
     pub(crate) lines: Arc<[Option<LineId>]>,
     parents: Arc<[Option<usize>]>,
     ends: Arc<[usize]>,
@@ -110,6 +114,10 @@ impl Source {
             }
         }
         Self {
+            summaries: lines
+                .iter()
+                .map(|line| line.and_then(|id| built.short.get(&id).cloned()))
+                .collect(),
             ends: ends.into(),
             rows: rows.into(),
             lines: lines.into(),
@@ -123,6 +131,7 @@ impl Source {
         Self {
             rows: Arc::from([]),
             lines: Arc::from([]),
+            summaries: Arc::from([]),
             ends: Arc::from([]),
             parents: Arc::from([]),
             positions: Arc::new(HashMap::new()),
@@ -134,6 +143,7 @@ impl Source {
 /// A window over a card's subtree. IDs still address the original source.
 pub(crate) struct SlotRows {
     pub source: std::rc::Rc<Source>,
+    scoped: bool,
     pub start: usize,
     pub end: usize,
 }
@@ -143,7 +153,12 @@ impl SlotRows {
             .and_then(|l| source.line_positions.get(&l).copied())
             .map(|i| (i, source.ends[i]));
         let (start, end) = span.unwrap_or((0, source.rows.len()));
-        Self { source, start, end }
+        Self {
+            source,
+            start,
+            end,
+            scoped: span.is_some(),
+        }
     }
 }
 impl TreeSource for SlotRows {
@@ -156,6 +171,11 @@ impl TreeSource for SlotRows {
         }
         let mut row = self.source.row(self.start + i)?;
         row.depth -= self.source.rows[self.start].depth;
+        if self.scoped
+            && let Some(label) = &self.source.summaries[self.start + i]
+        {
+            row.label = label.clone();
+        }
         Some(row)
     }
     fn parent(&self, i: usize) -> Option<usize> {
@@ -411,16 +431,36 @@ impl Built {
                 card_lines.entry(card.source.line).or_insert(index);
             }
         }
-        let slots = crate::slots::build(
+        let (slots, short) = crate::slots::build(
             &builder.cards,
             &builder.rows,
             &card_lines,
-            analysis.script.as_deref(),
+            analysis,
             text,
-            builder.file,
+            &lanes,
             lang,
         );
+        let originals = builder
+            .lines
+            .keys()
+            .filter_map(|&id| {
+                let line = text.line(id)?;
+                Some((
+                    id,
+                    (line.number, text.text(line.content)?.to_owned().into()),
+                ))
+            })
+            .collect();
+        let local_cards = builder
+            .cards
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| (card_lines.get(&c.source.line) == Some(&i)).then_some(i))
+            .collect();
         Self {
+            local_cards,
+            short,
+            originals,
             slots,
             card_lines,
             cards: builder.cards.into(),

@@ -256,3 +256,30 @@ fn every_known_length_of_a_document_stands_on_its_one_axis(cx: &mut TestAppConte
     assert!(unknown.label.contains("모름(슬롯 1)"), "{}", unknown.label);
     assert_eq!(shape(2, MarkKind::ActionTick), None);
 }
+
+#[gpui::test]
+fn conditional_wait_draws_its_timeout_without_a_known_completion(cx: &mut TestAppContext) {
+    let mut h = open(cx);
+    let s = snapshot(&mut h);
+    publish(
+        &mut h,
+        simple(vec![literal(
+            &s,
+            2,
+            ProjectedKind::WaitUntil {
+                length: Length::Unknown(LengthUnknown::Until),
+                timeout: known(2 * S),
+            },
+        )]),
+    );
+    let record = frame(&mut h);
+    let stop = mark(
+        record.timeline.as_deref().unwrap(),
+        &s,
+        2,
+        MarkKind::WaitGap,
+    );
+    assert_eq!(stop.timeout_end, Some(hbs_ui::lane::TRACK));
+    assert!(stop.shape.is_none());
+    assert_eq!(record.axis.unwrap().span(), 2 * S);
+}

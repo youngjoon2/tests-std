@@ -75,6 +75,8 @@ pub struct MarkRecord {
     /// window over that window's interval. `None` for a mark without a length of its own and
     /// for a length the plan does not know: no length is drawn for it (FX-LANE, FR-UXA-14).
     pub shape: Option<hbs_ui::lane::LaneShape>,
+    /// Wait-until timeout bound on the same axis, independent of its unknown completion time.
+    pub timeout_end: Option<u16>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -800,8 +802,12 @@ impl Render for DiagramView {
                                 .flex_1()
                                 .min_w_0()
                                 .debug_selector(|| "diagram-axis".into())
+                                .children(self.frame.axis_caption.clone().map(hbs_ui::painted_text))
                                 .children(
-                                    self.frame.axis_caption.clone().map(hbs_ui::painted_text),
+                                    self.frame
+                                        .axis
+                                        .as_ref()
+                                        .map(|axis| drawing::axis_ruler(axis, style)),
                                 ),
                         ),
                 )
@@ -843,14 +849,15 @@ impl Render for DiagramView {
                         .gap(gpui::px(style.metrics.space()))
                         .max_h(gpui::relative(0.30))
                         .child(
-                            div()
+                            style
+                                .section(lang.label("Selected", "선택한 줄"))
                                 .id("diagram-selected")
                                 .debug_selector(|| "diagram-selected".into())
                                 .flex_1()
                                 .overflow_y_scroll()
-                                .child(lang.label("Selected", "선택한 줄"))
                                 .when_some(selected, |d, i| {
-                                    d.child(hbs_ui::painted_text(data.chain[i].label.clone()))
+                                    d.child(style.code_box(data.chain[i].label.clone()))
+                                        .children(data.chain[i].detail.clone())
                                         .children(
                                             data.marks[data.ranges[i].clone()]
                                                 .iter()
@@ -859,18 +866,42 @@ impl Render for DiagramView {
                                 }),
                         )
                         .child(
-                            div()
+                            style
+                                .section(lang.label("Legend", "범례"))
                                 .flex_1()
                                 .id("diagram-legend")
                                 .overflow_y_scroll()
-                                .child(lang.label("Legend", "범례"))
                                 .child(
-                                    crate::TIMELINE
-                                        .iter()
-                                        .filter(|(kind, _, _)| *kind != MarkKind::Delay)
-                                        .map(|(_, en, ko)| lang.label(en, ko))
-                                        .collect::<Vec<_>>()
-                                        .join(" · "),
+                                    div()
+                                        .flex()
+                                        .flex_wrap()
+                                        .gap(gpui::px(style.metrics.padding()))
+                                        .children(
+                                            crate::TIMELINE
+                                                .iter()
+                                                .filter(|(kind, _, _)| *kind != MarkKind::Delay)
+                                                .map(|(kind, en, ko)| {
+                                                    div()
+                                                        .flex()
+                                                        .items_center()
+                                                        .gap(gpui::px(style.metrics.space()))
+                                                        .child(
+                                                            div()
+                                                                .w(gpui::px(
+                                                                    style.metrics.rem_pixels(2.),
+                                                                ))
+                                                                .h(gpui::px(
+                                                                    style.metrics.row_height(),
+                                                                ))
+                                                                .child(drawing::legend_mark(
+                                                                    *kind, style,
+                                                                )),
+                                                        )
+                                                        .child(hbs_ui::painted_text(
+                                                            lang.label(en, ko),
+                                                        ))
+                                                }),
+                                        ),
                                 ),
                         ),
                 )
