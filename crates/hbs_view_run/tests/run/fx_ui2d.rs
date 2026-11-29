@@ -35,8 +35,8 @@ fn a_stopped_run_ends_with_its_cut_and_unrun_tests_its_node_error_and_its_stops(
                 "status:triangle-alert.svg:정지 완료",
                 "status:triangle-alert.svg:중단(정지) · Power on",
                 "status:info.svg:미평가(정지) · Output is off",
-                "status:circle-x.svg:노드 오류 · two.hbt · 줄 15 · teardown · teardown_expired",
-                "status:triangle-alert.svg:정지 · two.hbt · 줄 12",
+                "status:circle-x.svg:노드 오류 · two.hbt · 15줄 · teardown · teardown_expired",
+                "status:triangle-alert.svg:정지 · two.hbt · 12줄",
                 "status:triangle-alert.svg:두 번째 정지 · 위치 없음",
             ],
         ),
@@ -46,8 +46,8 @@ fn a_stopped_run_ends_with_its_cut_and_unrun_tests_its_node_error_and_its_stops(
                 "status:triangle-alert.svg:Stopped",
                 "status:triangle-alert.svg:Aborted (Stop) · Power on",
                 "status:info.svg:Not evaluated (Stop) · Output is off",
-                "status:circle-x.svg:Node error · two.hbt · Line 15 · teardown · teardown_expired",
-                "status:triangle-alert.svg:Stop · two.hbt · Line 12",
+                "status:circle-x.svg:Node error · two.hbt · line 15 · teardown · teardown_expired",
+                "status:triangle-alert.svg:Stop · two.hbt · line 12",
                 "status:triangle-alert.svg:Second stop · No position",
             ],
         ),
@@ -91,7 +91,7 @@ fn a_stopped_run_ends_with_its_cut_and_unrun_tests_its_node_error_and_its_stops(
     ));
     assert!(drawn(
         &mut v,
-        "status:triangle-alert.svg:두 번째 정지 · two.hbt · 줄 12"
+        "status:triangle-alert.svg:두 번째 정지 · two.hbt · 12줄"
     ));
     for folder in [folder, second_folder] {
         let scratch = folder.parent().unwrap_or_else(|| panic!("scratch folder"));

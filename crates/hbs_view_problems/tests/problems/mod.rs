@@ -35,6 +35,24 @@ fn frame(h: &mut Harness<ProblemsView>) -> ProblemsFrame {
     h.update(|v, _, cx| v.frame(cx))
 }
 
+// Empty and occupied status cells align the layer names in either scope.
+fn assert_layer_alignment(h: &mut Harness<ProblemsView>, rows: &[hbs_ui::tree::TreeRowFrame]) {
+    let mut left = |with_icon| {
+        let Some(row) = rows
+            .iter()
+            .find(|row| row.depth == 1 && row.detail.is_none() && row.icon.is_some() == with_icon)
+        else {
+            panic!("missing layer with status icon = {with_icon}");
+        };
+        let selector = Box::leak(format!("tree-label-{}", row.index).into_boxed_str());
+        let Some(bounds) = h.cx.debug_bounds(selector) else {
+            panic!("missing layer label {}", row.index);
+        };
+        bounds.left()
+    };
+    assert_eq!(left(false), left(true));
+}
+
 #[gpui::test]
 fn real_project_groups_open_files_and_preserves_location_on_enter(cx: &mut TestAppContext) {
     let mut h = open(cx);

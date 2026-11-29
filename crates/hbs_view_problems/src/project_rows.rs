@@ -278,6 +278,10 @@ impl TreeSource for ProjectRows {
         })
     }
 
+    fn reserve_icon_space(&self, index: usize) -> bool {
+        self.locate(index).is_some_and(|(_, offset)| offset > 0)
+    }
+
     fn row_style(&self, index: usize) -> hbs_ui::tree::TreeRowStyle {
         self.locate(index)
             .and_then(|(file, offset)| self.files[file].finding(offset))

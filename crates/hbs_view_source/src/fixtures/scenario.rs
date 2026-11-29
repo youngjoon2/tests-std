@@ -405,7 +405,7 @@ pub fn expected_mark_table() -> Vec<(Severity, MarkStyle)> {
     vec![
         (Severity::Error, MarkStyle::Error),
         (Severity::Warning, MarkStyle::Warning),
-        (Severity::Unresolved, MarkStyle::Error),
+        (Severity::Unresolved, MarkStyle::Unresolved),
         (Severity::Hint, MarkStyle::Hint),
     ]
 }

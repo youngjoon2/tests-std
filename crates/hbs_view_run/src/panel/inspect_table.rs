@@ -74,7 +74,14 @@ impl RunPanel {
                 }
             }
             if !self.inspection.unknown_targets.is_empty() {
-                widths[1] = widths[1].max(text_width(&unknown, FONT_FAMILY, body, cap, window));
+                for j in [1, 2, 3, 4] {
+                    let text = if j == 3 {
+                        &self.inspection.target_source
+                    } else {
+                        &unknown
+                    };
+                    widths[j] = widths[j].max(text_width(text, FONT_FAMILY, body, cap, window));
+                }
             }
             for (_, key) in &self.inspection.unknown_targets {
                 widths[0] = widths[0].max(text_width(key, FONT_FAMILY, body, cap, window));
@@ -133,17 +140,24 @@ impl RunPanel {
                         key.clone(),
                         self.appearance.clone(),
                     )))
-                    .child(
-                        cell(1).child(
-                            TruncatedLabel::new(
-                                ("inspect-unknown", *i),
-                                unknown.clone(),
-                                self.appearance.clone(),
-                            )
-                            .color(Token::TextMuted)
-                            .with_tooltip(self.inspection.lines[*i].0.clone()),
-                        ),
-                    )
+                    .children((1..5).map(|j| {
+                        let text = if j == 3 {
+                            self.inspection.target_source.clone()
+                        } else {
+                            unknown.clone()
+                        };
+                        let label = TruncatedLabel::new(
+                            ("inspect-target-value", i * 5 + j),
+                            text,
+                            self.appearance.clone(),
+                        )
+                        .with_tooltip(self.inspection.lines[*i].0.clone());
+                        cell(j).child(if j == 3 {
+                            label
+                        } else {
+                            label.color(Token::TextMuted)
+                        })
+                    }))
             }));
         div()
             .relative()

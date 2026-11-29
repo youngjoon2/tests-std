@@ -352,7 +352,16 @@ pub fn script_rows(
                         };
                         match data {
                             Some(hbs_workspace::ProjectProfile::Ready { roles, simulation }) => {
-                                detail(0, lang.label("Roles", "역할").into(), None, None);
+                                detail(
+                                    0,
+                                    lang.label(
+                                        "Roles · names the tests use for devices",
+                                        "역할 · 테스트가 장치를 부르는 이름",
+                                    )
+                                    .into(),
+                                    None,
+                                    None,
+                                );
                                 for (i, (name, kind)) in roles.iter().enumerate() {
                                     detail(
                                         i + 1,
@@ -363,7 +372,11 @@ pub fn script_rows(
                                 }
                                 detail(
                                     roles.len() + 1,
-                                    lang.label("Simulation model", "시뮬레이션 모델").into(),
+                                    lang.label(
+                                        "Simulation model · how the simulated board answers",
+                                        "시뮬레이션 모델 · 모의 보드가 응답하는 방식",
+                                    )
+                                    .into(),
                                     None,
                                     None,
                                 );

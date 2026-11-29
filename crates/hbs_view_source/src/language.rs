@@ -177,11 +177,8 @@ pub(crate) fn decorations_of(
 
 /// The icon and tone of one strip item [출발점] (`hbs_view_source.md` 9.4 item 4): a count in
 /// the icon of its severity's mark style (`hbs_ui.md` 28.4) and that style's tone, a count of
-/// 0 in the muted tone (a 0 is no success); `찾는 중` and `낡음` as the kit's `Refresh`; a layer
-/// that did not run `Info`; a pack's state that needs admission or is not verified `Warning`,
-/// as a menu item's note; the verified product pack (`제품 자리(확인됨)`) `Info`, no warning
-/// and no success (S3-C decisions 20, review C2: a checked pack is not a passed test); the
-/// files read from their saved bytes `File`, as the status item `저장 안 됨`.
+/// Zero counts use the muted tone. Pending and stale layers use Refresh. Pack states
+/// share the pack icon and retain the tone of their declared admission status.
 pub(crate) fn badge(item: &StripItem, analysis: Option<&DocumentAnalysis>) -> (Icon, StatusTone) {
     match item.kind {
         StripKind::Pending => (Icon::Refresh, StatusTone::Info),
@@ -201,8 +198,8 @@ pub(crate) fn badge(item: &StripItem, analysis: Option<&DocumentAnalysis>) -> (I
         }
         StripKind::Unavailable(_) => (Icon::Info, StatusTone::Info),
         StripKind::Stale(_) => (Icon::Refresh, StatusTone::Hint),
-        StripKind::Pack => (Icon::Warning, StatusTone::Warning),
-        StripKind::VerifiedPack => (Icon::Info, StatusTone::Info),
+        StripKind::Pack => (Icon::Pack, StatusTone::Warning),
+        StripKind::VerifiedPack => (Icon::Pack, StatusTone::Info),
         StripKind::UnsavedInputs => (Icon::File, StatusTone::Info),
     }
 }
@@ -288,10 +285,10 @@ mod tests {
             &item(StripKind::VerifiedPack, "std: 제품 자리(확인됨)"),
             None,
         );
-        assert_eq!(icon, Icon::Info);
+        assert_eq!(icon, Icon::Pack);
         assert!(matches!(tone, StatusTone::Info), "{tone:?}");
         let (icon, tone) = badge(&item(StripKind::Pack, "std: 제품 자리(미검증)"), None);
-        assert_eq!(icon, Icon::Warning);
+        assert_eq!(icon, Icon::Pack);
         assert!(matches!(tone, StatusTone::Warning), "{tone:?}");
     }
 }

@@ -554,6 +554,9 @@ impl TreeSource for Rows {
             expanded: (offset == 0).then(|| !self.collapsed.contains(&file.document)),
         })
     }
+    fn reserve_icon_space(&self, index: usize) -> bool {
+        self.locate(index).is_some_and(|(_, offset, _)| offset > 0)
+    }
     fn row_style(&self, index: usize) -> hbs_ui::tree::TreeRowStyle {
         match self.locate(index) {
             Some((_, 0, _)) => hbs_ui::tree::TreeRowStyle {

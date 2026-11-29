@@ -852,6 +852,7 @@ fn selected_file_shows_the_saved_wires_before_discovery_and_clears_them_when_it_
     let station = cx.new(|cx| Station::new(None, cx));
     let (panel, w) = cx.add_window_view(|w, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::English, cx));
         let mut panel = BenchPanel::new(station, None, look, 0, cx);
         panel.bind_context(&context, &docs, cx);
         panel
@@ -862,11 +863,14 @@ fn selected_file_shows_the_saved_wires_before_discovery_and_clears_them_when_it_
     w.run_until_parked();
     w.update(|w, cx| w.draw(cx).clear(cx));
     let rows = w.update(|_, cx| panel.read(cx).frame(cx).rows);
-    assert!(rows.iter().any(|r| {
-        r.label.as_deref() == Some("psu1")
-            && r.detail.as_deref().is_some_and(|d| d.contains("→ main"))
-            && r.icon == Some(Icon::Device)
-    }));
+    assert!(
+        rows.iter().any(|r| {
+            r.label.as_deref() == Some("psu1")
+                && r.detail.as_deref() == Some("→ main (Unknown)")
+                && r.icon == Some(Icon::Device)
+        }),
+        "{rows:?}"
+    );
     let dut = folder.join("ecu_a.dut.toml");
     std::fs::write(
         &dut,
@@ -885,7 +889,7 @@ fn selected_file_shows_the_saved_wires_before_discovery_and_clears_them_when_it_
     w.update(|w, cx| w.draw(cx).clear(cx));
     assert!(w.update(|_, cx| {
         panel.read(cx).frame(cx).rows.iter().any(|r| {
-            r.label.as_deref() == Some("psu1") && r.detail.as_deref() == Some("supply → main")
+            r.label.as_deref() == Some("psu1") && r.detail.as_deref() == Some("→ main (supply)")
         })
     }));
     context.update(w, |c, cx| {

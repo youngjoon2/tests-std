@@ -89,6 +89,9 @@ mod version;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 
+/// Script token classes carried by the workspace analysis snapshot.
+pub use hbs_script::TokenClass as ScriptTokenClass;
+
 pub use analysis::{
     ANALYSES_RUNNING_MAX, Analysis, AnalysisError, AnalysisEvent, AnalysisInput, AnalysisKey,
     CHECK_LAYERS, CheckLayer, DocumentAnalysis, Finding, FixState, Freshness, LayerReason,

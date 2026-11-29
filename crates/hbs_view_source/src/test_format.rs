@@ -511,7 +511,10 @@ impl Render for TestFormatView {
                     body.child(
                         div()
                             .px(gap)
+                            .py(style.metrics.scaled_px(6.))
                             .min_w_0()
+                            .text_size(gpui::px(style.metrics.secondary_size()))
+                            .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
                             .child(hbs_ui::painted_text(row.cells[2].clone())),
                     )
                 })

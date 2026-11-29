@@ -159,13 +159,21 @@ impl TreeSource for ExplorerSource {
         }
     }
 
+    fn row_label_style(&self, index: usize) -> hbs_ui::tree::TreeLabelStyle {
+        if self.inner.rows.get(index).is_some_and(|row| {
+            matches!(row.kind, ExplorerRowKind::ProfileDetail { .. }) && row.icon.is_none()
+        }) {
+            hbs_ui::tree::TreeLabelStyle::Description
+        } else {
+            hbs_ui::tree::TreeLabelStyle::Default
+        }
+    }
     fn row_style(&self, index: usize) -> hbs_ui::tree::TreeRowStyle {
         use hbs_ui::tree::{TreeDetailStyle, TreeRowStyle};
         let Some(row) = self.inner.rows.get(index) else {
             return TreeRowStyle::default();
         };
-        let section = matches!(row.kind, ExplorerRowKind::Section { .. })
-            || (matches!(row.kind, ExplorerRowKind::ProfileDetail { .. }) && row.icon.is_none());
+        let section = matches!(row.kind, ExplorerRowKind::Section { .. });
         let selected = row.icon == Some(hbs_ui::icons::Icon::Device)
             && row.note.as_deref() == Some(self.language.label("Selected", "고름"));
         TreeRowStyle {

@@ -35,6 +35,7 @@ pub(crate) struct Item {
     pub depth: u16,
     pub end: usize,
     pub facts: Option<gpui::SharedString>,
+    evidence_prefix: Option<usize>,
     /// The row stays when only failures are shown (FX-RES): the record's head, a failure, the
     /// evidence of a failing result, and the rows of what went wrong with the run (refusal,
     /// stop, arming refusal, incomplete record, torn line).
@@ -55,6 +56,7 @@ impl Item {
             depth: 0,
             end: 0,
             facts: None,
+            evidence_prefix: None,
             kept: false,
         }
     }
@@ -174,9 +176,16 @@ impl TreeSource for Items {
             depth: item.depth,
             label: item.label.clone(),
             detail,
-            icon: Some(item.icon),
+            icon: item.evidence_prefix.is_none().then_some(item.icon),
             expanded: (item.end > i + 1).then(|| !self.folded.contains(&i)),
         })
+    }
+    fn row_label_style(&self, row: usize) -> hbs_ui::tree::TreeLabelStyle {
+        self.visible(row)
+            .and_then(|index| self.items[index].evidence_prefix)
+            .map_or(hbs_ui::tree::TreeLabelStyle::Default, |bytes| {
+                hbs_ui::tree::TreeLabelStyle::MutedPrefix { bytes }
+            })
     }
     fn row_style(&self, row: usize) -> TreeRowStyle {
         TreeRowStyle {
@@ -321,11 +330,12 @@ impl Builder<'_> {
                 })
                 .unwrap_or_else(|| lang.label("Unknown", "알 수 없음").to_owned());
             let mut evidence = Item::new(
-                hbs_ui::ui_format!(lang, "Evidence · {value}", "근거 · {value}"),
+                hbs_ui::ui_format!(lang, "evidence · {value}", "근거 · {value}"),
                 Icon::Info,
             );
+            evidence.evidence_prefix = Some(lang.label("evidence", "근거").len());
             evidence.parent = Some(parent);
-            evidence.detail_style = TreeDetailStyle::Count;
+            evidence.detail_style = TreeDetailStyle::Trailing;
             evidence.facts = Some(words::evidence(lang, e).into());
             evidence.detail = Some(match (e.judgement.clock, e.judgement.evidence) {
                 (Some(c), Some(t)) => format!(

@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 pub(crate) struct Slot {
     pub title: SharedString,
     pub counts: SharedString,
+    pub kind_counts: Vec<(hbs_ui::icons::Icon, SharedString)>,
     pub counters: Vec<(hbs_ui::icons::Icon, SharedString)>,
     pub roles: Vec<RoleRow>,
     pub number: Option<usize>,
@@ -17,6 +18,8 @@ pub(crate) struct Slot {
     pub group: Option<SharedString>,
     pub location: Option<SharedString>,
     pub preview: Option<hbs_ui::lane::LaneShape>,
+    pub preview_reading: bool,
+    pub preview_hold: Option<hbs_ui::lane::LaneShape>,
     pub readings: HashMap<LineId, SharedString>,
 }
 pub(crate) struct RoleRow {
@@ -25,15 +28,51 @@ pub(crate) struct RoleRow {
     pub events: SharedString,
     pub action: bool,
     pub holds: Vec<(hbs_ui::lane::LaneShape, SharedString)>,
-    pub windows: std::sync::Arc<[hbs_ui::lane::LaneShape]>,
+    pub windows: std::sync::Arc<[(hbs_ui::lane::LaneShape, bool)]>,
 }
 
 #[derive(Clone)]
 pub(crate) struct SlotRowSummary {
+    pub spans: std::sync::Arc<[hbs_ui::editor::TokenSpan]>,
     pub label: SharedString,
     pub kind: SharedString,
     pub location: SharedString,
     pub icon: hbs_ui::icons::Icon,
+}
+
+fn source_spans(
+    analysis: &hbs_workspace::DocumentAnalysis,
+    start: usize,
+    length: usize,
+) -> std::sync::Arc<[hbs_ui::editor::TokenSpan]> {
+    use hbs_script::TokenClass as Class;
+    use hbs_ui::editor::{TokenKind, TokenSpan};
+    let end = start + length;
+    let first = analysis
+        .tokens
+        .partition_point(|token| token.range.end <= start);
+    analysis.tokens[first..]
+        .iter()
+        .take_while(|t| t.range.start < end)
+        .filter_map(|t| {
+            let hbs_workspace::TokenClass::Script(class) = t.class else {
+                return None;
+            };
+            let kind = match class {
+                Class::Keyword => TokenKind::Keyword,
+                Class::Role | Class::Argument | Class::Name => TokenKind::Name,
+                Class::Member => TokenKind::Command,
+                Class::Number | Class::Unit | Class::Word => TokenKind::Literal,
+                Class::Text | Class::Title => TokenKind::Text,
+                Class::Comment => TokenKind::Comment,
+                _ => return None,
+            };
+            Some(TokenSpan {
+                range: t.range.start.max(start) - start..t.range.end.min(end) - start,
+                kind,
+            })
+        })
+        .collect()
 }
 
 struct Fact {
@@ -257,7 +296,7 @@ pub(crate) fn build(
     }
     for (i, ((slot, counts), roles)) in slots.iter_mut().zip(counts).zip(roles).enumerate() {
         let mut holds = HashMap::<&str, Vec<_>>::new();
-        let mut windows = HashMap::<&str, Vec<hbs_ui::lane::LaneShape>>::new();
+        let mut windows = HashMap::<&str, Vec<(hbs_ui::lane::LaneShape, bool)>>::new();
         if cards[i].source.file == file
             && let Some(card) = lanes.get(&cards[i].source.line)
         {
@@ -268,6 +307,7 @@ pub(crate) fn build(
                 if lane.source.file != file {
                     continue;
                 }
+                let preview = slot.preview.is_none();
                 slot.preview.get_or_insert(shape);
                 if shape.lead {
                     let unknown = hbs_workspace::plan_length_text_in(
@@ -294,6 +334,9 @@ pub(crate) fn build(
                             *length,
                             crate::model_language(lang),
                         );
+                        if preview {
+                            slot.preview_hold = Some(shape);
+                        }
                         holds
                             .entry(role)
                             .or_default()
@@ -313,7 +356,13 @@ pub(crate) fn build(
                     .into_iter()
                     .chain(observed.filter(|r| Some(*r) != owner))
                 {
-                    windows.entry(role).or_default().push(shape);
+                    let reading = window_roles
+                        .get(&lane.source.line)
+                        .is_some_and(|roles| roles.iter().any(|r| r == role));
+                    if preview && reading {
+                        slot.preview_reading = true;
+                    }
+                    windows.entry(role).or_default().push((shape, reading));
                 }
             }
         }
@@ -329,14 +378,17 @@ pub(crate) fn build(
                 }
                 _ => count.to_string().into(),
             };
+            slot.kind_counts.push((icon, count.to_string().into()));
             slot.counters.push((icon, text));
         }
-        slot.counters.sort_by_key(|(icon, _)| match icon {
+        let order = |(icon, _): &(hbs_ui::icons::Icon, SharedString)| match icon {
             hbs_ui::icons::Icon::Run => 0,
-            hbs_ui::icons::Icon::Search => 1,
-            hbs_ui::icons::Icon::Square => 2,
+            hbs_ui::icons::Icon::Square => 1,
+            hbs_ui::icons::Icon::Search => 2,
             _ => 3,
-        });
+        };
+        slot.counters.sort_by_key(order);
+        slot.kind_counts.sort_by_key(order);
         slot.counts = counts
             .iter()
             .map(|(name, n)| format!("{name} {n}"))
@@ -364,22 +416,44 @@ pub(crate) fn build(
         .into_iter()
         .filter_map(|(line, f)| {
             let physical = text.line(line)?;
-            let raw = text.text(physical.content)?.trim();
-            let label = if f.kind == lang.label("Action", "동작") {
-                match f.role {
-                    Some(role) => format!("{role}.{}", f.short),
-                    None => raw.to_owned(),
+            let line_text = text.text(physical.content)?;
+            let raw = line_text.trim();
+            let (label, spans) = if let Some(role) = &f.role {
+                use hbs_ui::editor::{TokenKind, TokenSpan};
+                let mut label = String::new();
+                let mut spans = Vec::new();
+                if f.kind != lang.label("Action", "동작") {
+                    label.push_str(f.kind);
+                    spans.push(TokenSpan {
+                        range: 0..label.len(),
+                        kind: TokenKind::Keyword,
+                    });
+                    label.push(' ');
                 }
-            } else if let Some(role) = &f.role {
-                format!("{} {role}.{}", f.kind, f.short)
+                let start = label.len();
+                label.push_str(role);
+                spans.push(TokenSpan {
+                    range: start..label.len(),
+                    kind: TokenKind::Name,
+                });
+                label.push('.');
+                let start = label.len();
+                label.push_str(&f.short);
+                spans.push(TokenSpan {
+                    range: start..label.len(),
+                    kind: TokenKind::Command,
+                });
+                (label, spans.into())
             } else {
-                raw.to_owned()
+                let start = physical.content.start + line_text.len() - line_text.trim_start().len();
+                (raw.to_owned(), source_spans(analysis, start, raw.len()))
             };
             let icon = kind_icon(f.kind);
             let number = physical.number;
             Some((
                 line,
                 SlotRowSummary {
+                    spans,
                     kind: if f.kind == "within" {
                         lang.label("window", "창")
                     } else {
@@ -387,7 +461,7 @@ pub(crate) fn build(
                     }
                     .into(),
                     label: label.into(),
-                    location: hbs_ui::ui_format!(lang, "Line {number}", "{number}줄").into(),
+                    location: hbs_ui::ui_format!(lang, "line {number}", "{number}줄").into(),
                     icon,
                 },
             ))

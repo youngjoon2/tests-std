@@ -35,7 +35,7 @@ fn panel(
     (v, p, s, look)
 }
 
-/// Catches a frame without its file (`… · 줄 8` of which file?), the round written as a count
+/// Catches a frame without its file (`… · 8줄` of which file?), the round written as a count
 /// (`· 37 iterations`) and a round without its total (`· 37회`), and an unknown total drawn as
 /// nothing instead of `모름(이유)`.
 #[gpui::test]
@@ -64,15 +64,15 @@ fn a_running_frame_names_its_file_and_reads_its_round_with_the_loop_total(cx: &m
     draw(&mut v);
     assert!(painted(
         &mut v,
-        &info("실행 중 · 테스트 · Power · example.hbt · 줄 3")
+        &info("실행 중 · 테스트 · Power · example.hbt · 3줄")
     ));
     assert!(painted(
         &mut v,
-        &info("실행 중 · step · step · example.hbt · 줄 8 · 37회 / 모름(이 실행의 계획 없음)")
+        &info("실행 중 · step · step · example.hbt · 8줄 · 37회 / 모름(이 실행의 계획 없음)")
     ));
     assert!(painted(
         &mut v,
-        &info("실행 중 · step · foreign · 파일 알 수 없음 · 줄 2")
+        &info("실행 중 · step · foreign · 파일 알 수 없음 · 2줄")
     ));
     // The host knows the plan of the run's bytes: the loop is written `repeat 1000`.
     let asked = Rc::new(RefCell::new(Vec::new()));
@@ -92,7 +92,7 @@ fn a_running_frame_names_its_file_and_reads_its_round_with_the_loop_total(cx: &m
     draw(&mut v);
     assert!(painted(
         &mut v,
-        &info("실행 중 · step · step · example.hbt · 줄 8 · 37회 / 1000회")
+        &info("실행 중 · step · step · example.hbt · 8줄 · 37회 / 1000회")
     ));
     assert!(!asked.borrow().is_empty());
     assert!(
@@ -111,7 +111,7 @@ fn a_running_frame_names_its_file_and_reads_its_round_with_the_loop_total(cx: &m
     draw(&mut v);
     assert!(painted(
         &mut v,
-        &info("실행 중 · step · step · example.hbt · 줄 8 · 37회 / 모름(실행이 정하는 횟수)")
+        &info("실행 중 · step · step · example.hbt · 8줄 · 37회 / 모름(실행이 정하는 횟수)")
     ));
     // An answer that does not name the frame's loops is no answer.
     v.update(|_, cx| {
@@ -122,7 +122,7 @@ fn a_running_frame_names_its_file_and_reads_its_round_with_the_loop_total(cx: &m
     draw(&mut v);
     assert!(painted(
         &mut v,
-        &info("실행 중 · step · step · example.hbt · 줄 8 · 37회 / 모름(이 실행의 계획 없음)")
+        &info("실행 중 · step · step · example.hbt · 8줄 · 37회 / 모름(이 실행의 계획 없음)")
     ));
     // The English words: `iteration 37 / 1000`.
     v.update(|_, cx| {
@@ -134,7 +134,7 @@ fn a_running_frame_names_its_file_and_reads_its_round_with_the_loop_total(cx: &m
     draw(&mut v);
     assert!(painted(
         &mut v,
-        &info("Running · step · step · example.hbt · Line 8 · iteration 37 / 1000")
+        &info("Running · step · step · example.hbt · line 8 · iteration 37 / 1000")
     ));
 }
 

@@ -65,7 +65,6 @@ fn icon_row(
     look: &Entity<UiAppearance>,
 ) -> gpui::AnyElement {
     div()
-        .px(gpui::px(style.metrics.padding()))
         .flex()
         .flex_1()
         .min_w_0()
@@ -175,8 +174,13 @@ impl PacksPanel {
                         .flex()
                         .items_center()
                         .gap(gpui::px(style.metrics.space()))
+                        .child(Icon::Pack.draw(
+                            style.theme,
+                            hbs_ui::theme::Token::Icon,
+                            style.metrics,
+                        ))
                         .child(
-                            div().flex_1().min_w_0().child(
+                            div().min_w_0().max_w(gpui::relative(0.5)).child(
                                 TruncatedLabel::new(
                                     ("pack-name", i),
                                     name.clone(),
@@ -196,6 +200,7 @@ impl PacksPanel {
                                 .color(hbs_ui::theme::Token::TextMuted),
                             ),
                         )
+                        .child(div().flex_1())
                         .children(icon.map(|icon| {
                             icon.draw(
                                 style.theme,
@@ -264,6 +269,25 @@ impl PacksPanel {
                                 .with_tooltip(text.clone())
                                 .into_any_element()
                             },
+                        )
+                        .into_any_element(),
+                    Some(line) if line.icon == Some(Icon::Info) => div()
+                        .flex()
+                        .items_center()
+                        .gap(style.metrics.scaled_px(5.))
+                        .child(Icon::Info.draw(
+                            style.theme,
+                            hbs_ui::theme::Token::TextMuted,
+                            style.metrics,
+                        ))
+                        .child(
+                            TruncatedLabel::new(
+                                ("pack-detail-label", i),
+                                line.text.clone(),
+                                row_look.clone(),
+                            )
+                            .secondary()
+                            .color(hbs_ui::theme::Token::TextMuted),
                         )
                         .into_any_element(),
                     Some(line) => icon_row(
@@ -698,7 +722,6 @@ fn entry_lines(
     lines
         .into_iter()
         .enumerate()
-        .skip(1)
         .map(|(i, (text, icon))| DetailLine {
             field: match i {
                 1 => Some((
@@ -723,7 +746,11 @@ fn entry_lines(
                 )),
                 _ => None,
             },
-            text,
+            text: if i == 0 {
+                lang.label("Pack", "팩").into()
+            } else {
+                text
+            },
             icon,
             heading: i == 0 || i == driver_heading || i == types_heading,
         })

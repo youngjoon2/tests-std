@@ -70,7 +70,7 @@ fn each_severity_has_its_mark_style_and_word(cx: &mut TestAppContext) {
     for (severity, style, word) in [
         (Severity::Error, MarkStyle::Error, "문제"),
         (Severity::Warning, MarkStyle::Warning, "경고"),
-        (Severity::Unresolved, MarkStyle::Error, "풀리지 않음"),
+        (Severity::Unresolved, MarkStyle::Unresolved, "풀리지 않음"),
         (Severity::Hint, MarkStyle::Hint, "힌트"),
     ] {
         let mut done = (*example.done).clone();

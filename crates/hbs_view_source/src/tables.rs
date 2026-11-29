@@ -124,12 +124,11 @@ fn toml_kind(class: TomlTokenClass) -> TokenKind {
     }
 }
 
-/// The mark style of a severity: the status token of the same name (`ux.md` 9). An unresolved
-/// line is drawn as an error: it refuses the plan that holds it [출발점]; its word
-/// (`풀리지 않음`) tells it from a 문제.
+/// The editor severity matches the Problems and Command markers (ux §3, J45).
 pub fn mark_style(severity: Severity) -> MarkStyle {
     match severity {
-        Severity::Error | Severity::Unresolved => MarkStyle::Error,
+        Severity::Error => MarkStyle::Error,
+        Severity::Unresolved => MarkStyle::Unresolved,
         Severity::Warning => MarkStyle::Warning,
         Severity::Hint => MarkStyle::Hint,
     }

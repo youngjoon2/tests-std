@@ -195,8 +195,9 @@ fn a_message_of_two_lines_is_read_whole(cx: &mut TestAppContext) {
         h.update(|v, w, c| v.set_analysis(id, Some(changed.clone()), now, w, c))
             .unwrap();
         h.draw();
-        let row = frame(&mut h)
-            .painted
+        let painted = frame(&mut h).painted;
+        super::assert_layer_alignment(&mut h, &painted);
+        let row = painted
             .into_iter()
             .find(|r| r.label.as_deref() == Some(message))
             .unwrap();

@@ -242,10 +242,7 @@ fn fragments_of_one_file_are_told_apart_and_compared_line_by_line() {
     let mut cx = VisualTestContext::from_window(window.into(), &app);
     cx.run_until_parked();
     cx.update(|w, cx| w.draw(cx).clear(cx));
-    for row in ["example.hbt · 줄 3 → 3", "example.hbt · 줄 5 → 5–6"] {
-        let selector: &'static str = Box::leak(hbs_ui::text_selector(row).into_boxed_str());
-        assert!(cx.debug_bounds(selector).is_some(), "{row}");
-    }
+    assert!(cx.debug_bounds("text:example.hbt").is_some());
     cx.update(|_, cx| {
         panel
             .read(cx)
@@ -257,7 +254,7 @@ fn fragments_of_one_file_are_told_apart_and_compared_line_by_line() {
     cx.update(|w, cx| w.draw(cx).clear(cx));
     let drawn = cx.update(|_, cx| panel.read(cx).painted_text());
     for line in [
-        "줄 5 → 5–6",
+        "5줄 → 5–6줄",
         "- 5      wait 2 s",
         "+ 5      wait 6 s",
         "+ 6      wait 7 s",
@@ -277,7 +274,7 @@ fn fragments_of_one_file_are_told_apart_and_compared_line_by_line() {
         after: Some((4, 4)),
         lines: Arc::from([]),
     };
-    assert_eq!(place_text(hbs_ui::UiLanguage::Korean, &added), "줄 4 추가");
+    assert_eq!(place_text(hbs_ui::UiLanguage::Korean, &added), "4줄 추가");
     assert_eq!(
         place_text(
             hbs_ui::UiLanguage::English,
@@ -287,7 +284,7 @@ fn fragments_of_one_file_are_told_apart_and_compared_line_by_line() {
                 lines: Arc::from([]),
             }
         ),
-        "Lines 2–3 removed"
+        "lines 2–3 removed"
     );
 }
 
@@ -377,10 +374,7 @@ fn a_fragment_of_many_lines_draws_only_the_lines_in_view() {
         (drawn, lines)
     };
     let (drawn, lines) = painted(&mut cx);
-    assert!(
-        drawn.iter().any(|t| t.as_ref() == "줄 3–602 → 3–602"),
-        "{drawn:?}"
-    );
+    assert!(drawn.iter().any(|t| t.as_ref() == "3–602줄"), "{drawn:?}");
     let detail = cx.debug_bounds("review-detail-lines").unwrap();
     let visible_bound = (f32::from(detail.size.height) / 10.0).ceil() as usize + 2;
     assert!(

@@ -199,6 +199,35 @@ impl TreeSource for SlotRows {
         }
         Some(row)
     }
+    fn has_variable_row_heights(&self) -> bool {
+        self.scoped
+    }
+
+    fn row_label_style(&self, i: usize) -> hbs_ui::tree::TreeLabelStyle {
+        if self.scoped
+            && let Some(Some(summary)) = self.source.summaries.get(self.start + i)
+        {
+            hbs_ui::tree::TreeLabelStyle::Code(summary.spans.clone())
+        } else {
+            hbs_ui::tree::TreeLabelStyle::Default
+        }
+    }
+    fn row_style(&self, i: usize) -> hbs_ui::tree::TreeRowStyle {
+        if self.scoped
+            && self
+                .source
+                .summaries
+                .get(self.start + i)
+                .is_some_and(Option::is_some)
+        {
+            hbs_ui::tree::TreeRowStyle {
+                detail: hbs_ui::tree::TreeDetailStyle::Trailing,
+                ..Default::default()
+            }
+        } else {
+            self.source.row_style(self.start + i)
+        }
+    }
     fn parent(&self, i: usize) -> Option<usize> {
         if self.scoped {
             return None;
@@ -702,7 +731,7 @@ impl Builder<'_> {
                     {
                         Some(line) => hbs_ui::ui_format!(
                             lang,
-                            "Plan · Resource lane → stop · Line {}",
+                            "Plan · Resource lane → stop · line {}",
                             "계획 · 자원 레인 → stop · 줄 {}",
                             line.number
                         ),

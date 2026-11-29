@@ -72,6 +72,7 @@ struct Field {
     /// The field's text input; for a picker, the input of its combo box.
     edit: Entity<TextInput>,
     pick: Option<Pick>,
+    placeholder_language: Option<hbs_ui::UiLanguage>,
     _sub: Subscription,
 }
 impl Field {
@@ -98,6 +99,7 @@ impl Field {
         );
         Self {
             title: label,
+            placeholder_language: None,
             edit,
             pick: None,
             _sub: sub,
@@ -120,6 +122,7 @@ impl Field {
         });
         Self {
             title: label,
+            placeholder_language: None,
             edit,
             pick: Some(Pick {
                 combo,
@@ -138,6 +141,19 @@ impl Field {
             hbs_ui::UiLanguage::Korean => &self.title[1],
         }
     }
+    fn placeholder(&mut self, lang: hbs_ui::UiLanguage, w: &mut Window, cx: &mut App) {
+        if self.placeholder_language != Some(lang) {
+            let title = self.title(lang).clone();
+            // TextInput also emits Rejected to the field subscription.
+            if self
+                .edit
+                .update(cx, |input, cx| input.set_placeholder(title, w, cx))
+                .is_ok()
+            {
+                self.placeholder_language = Some(lang);
+            }
+        }
+    }
     fn element(&self, lang: hbs_ui::UiLanguage, metrics: hbs_ui::metrics::UiMetrics) -> AnyElement {
         div()
             .flex()
@@ -148,6 +164,28 @@ impl Field {
             .child(match &self.pick {
                 Some(pick) => pick.combo.clone().into_any_element(),
                 None => self.edit.clone().into_any_element(),
+            })
+            .into_any_element()
+    }
+    fn manual_element(&self, look: &Entity<UiAppearance>, style: hbs_ui::UiStyle) -> AnyElement {
+        let title = self.title(style.language).clone();
+        let popup = title.clone();
+        let look = look.clone();
+        div()
+            .id(("manual-field", self.edit.entity_id().as_u64()))
+            .flex()
+            .items_center()
+            .gap(gpui::px(style.metrics.space()))
+            .min_w(style.metrics.scaled_px(100.))
+            .max_w(style.metrics.scaled_px(240.))
+            .when(self.pick.is_none(), |field| field.child(title))
+            .child(match &self.pick {
+                Some(pick) => pick.combo.clone().into_any_element(),
+                None => self.edit.clone().into_any_element(),
+            })
+            .tooltip(move |_, cx| {
+                cx.new(|cx| hbs_ui::Tooltip::new(popup.clone(), look.clone(), cx))
+                    .into()
             })
             .into_any_element()
     }
@@ -592,6 +630,8 @@ impl MonitorPanel {
         let (Some(f), Some(station)) = (&mut self.form, &self.station) else {
             return;
         };
+        f.role.placeholder(lang, w, cx);
+        f.member.placeholder(lang, w, cx);
         let s = station.read(cx).snapshot();
         let b = &s.bench;
         f.summary = None;
@@ -791,7 +831,9 @@ impl MonitorPanel {
                     }),
             );
         }
-        toolbar = toolbar.child(modes);
+        if !f.simulation {
+            toolbar = toolbar.child(modes);
+        }
         // Before [Manual request]: the effect class of what it would send, a warning when it
         // puts power on, cannot be undone or checked, or is not known (FR-UXB-18). The guard and
         // the confirmations of the request are unchanged.
@@ -856,13 +898,13 @@ impl MonitorPanel {
             .gap(gpui::px(style.metrics.space()))
             .flex()
             .flex_wrap()
-            .child(f.role.element(lang, style.metrics))
-            .child(f.member.element(lang, style.metrics));
+            .child(f.role.manual_element(&self.look, style))
+            .child(f.member.manual_element(&self.look, style));
         for (_, field) in &f.params {
-            fields = fields.child(field.element(lang, style.metrics));
+            fields = fields.child(field.manual_element(&self.look, style));
         }
         let mut body = div()
-            .px(gpui::px(style.metrics.padding()))
+            .px(style.metrics.scaled_px(10.))
             .flex()
             .flex_col()
             // The bench state is a status: icon and words (ux.md 3, FR-UXB-10).

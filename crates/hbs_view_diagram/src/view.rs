@@ -167,7 +167,8 @@ pub fn create_diagram(
                         .w(gpui::relative(0.42))
                         .flex_shrink_0()
                         .pl(gpui::px(
-                            style.metrics.space() * (1. + f32::from(row.depth) * 2.),
+                            style.metrics.space()
+                                + f32::from(style.metrics.scaled_px(14.)) * f32::from(row.depth),
                         ));
                     if let Some(expanded) = row.expanded {
                         let view = view_handle.clone();
@@ -200,21 +201,35 @@ pub fn create_diagram(
                             style.metrics,
                         ));
                     }
+                    let label = row.label.clone();
+                    let popup = row_look.clone();
+                    let highlights = data.syntax[node].iter().map(|(range, token)| {
+                        (
+                            range.clone(),
+                            gpui::HighlightStyle {
+                                color: Some(style.theme.color(*token)),
+                                ..Default::default()
+                            },
+                        )
+                    });
                     chain = chain
                         .child(
-                            div().flex_1().min_w_0().child(
-                                hbs_ui::TruncatedLabel::new(
-                                    ("diagram-chain", i),
-                                    row.label,
-                                    row_look.clone(),
-                                )
-                                .code()
-                                .color(if row.expanded.is_some() {
-                                    hbs_ui::theme::Token::SyntaxKeyword
-                                } else {
-                                    hbs_ui::theme::Token::EditorForeground
+                            div()
+                                .id(("diagram-chain", i))
+                                .flex_1()
+                                .min_w_0()
+                                .font_family(hbs_ui::metrics::CODE_FONT_FAMILY)
+                                .text_size(gpui::px(style.metrics.content_font_size()))
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .overflow_hidden()
+                                .child(gpui::StyledText::new(row.label).with_highlights(highlights))
+                                .tooltip(move |_, cx| {
+                                    cx.new(|cx| {
+                                        hbs_ui::Tooltip::new(label.clone(), popup.clone(), cx)
+                                    })
+                                    .into()
                                 }),
-                            ),
                         )
                         .when_some(row.detail, |d, text| {
                             d.child(
@@ -270,8 +285,12 @@ pub fn create_diagram(
                             d.child(
                                 div()
                                     .absolute()
-                                    .left(gpui::relative(label_start.min(0.63)))
-                                    .pl(gpui::px(style.metrics.padding() * 2.))
+                                    .left(gpui::relative(if label_start < 0.8 {
+                                        label_start
+                                    } else {
+                                        0.73
+                                    }))
+                                    .pl(style.metrics.scaled_px(8.))
                                     .top_0()
                                     .bottom_0()
                                     .right_0()
@@ -280,7 +299,7 @@ pub fn create_diagram(
                                     .child(
                                         div()
                                             .min_w_0()
-                                            .when(label_start > 0.63, |label| {
+                                            .when(label_start >= 0.8, |label| {
                                                 label.bg(style
                                                     .theme
                                                     .color(hbs_ui::theme::Token::PanelBackground))
@@ -302,7 +321,8 @@ pub fn create_diagram(
                         .size_full()
                         .flex()
                         .items_center()
-                        .when(row.expanded.is_some(), |d| {
+                        .bg(style.theme.color(hbs_ui::theme::Token::EditorBackground))
+                        .when(data.blocks[i], |d| {
                             d.bg(style
                                 .theme
                                 .color(hbs_ui::theme::Token::EditorSubheaderBackground))
@@ -928,7 +948,8 @@ impl Render for DiagramView {
                         .flex()
                         .items_center()
                         .min_w_0()
-                        .p(gpui::px(style.metrics.space()))
+                        .px(style.metrics.scaled_px(12.))
+                        .py(gpui::px(style.metrics.space()))
                         .gap(gpui::px(style.metrics.padding()))
                         .child(
                             div()
@@ -953,14 +974,14 @@ impl Render for DiagramView {
                         .children(
                             [
                                 (
-                                    false,
-                                    lang.label("Expand all", "모두 펼치기"),
-                                    hbs_ui::icons::Icon::Down,
-                                ),
-                                (
                                     true,
                                     lang.label("Collapse all", "모두 접기"),
-                                    hbs_ui::icons::Icon::Right,
+                                    hbs_ui::icons::Icon::StepOut,
+                                ),
+                                (
+                                    false,
+                                    lang.label("Expand all", "모두 펼치기"),
+                                    hbs_ui::icons::Icon::StepInto,
                                 ),
                             ]
                             .into_iter()
@@ -1091,9 +1112,32 @@ impl Render for DiagramView {
                                         )
                                         .children(data.marks[data.ranges[i].clone()].iter().map(
                                             |m| {
-                                                div()
-                                                    .px(style.metrics.scaled_px(10.))
-                                                    .child(hbs_ui::painted_text(m.label.clone()))
+                                                div().px(style.metrics.scaled_px(10.)).child(
+                                                    if lang == hbs_ui::UiLanguage::Korean {
+                                                        div()
+                                                            .debug_selector({
+                                                                let phrase = m.label.clone();
+                                                                move || {
+                                                                    hbs_ui::text_selector(&phrase)
+                                                                }
+                                                            })
+                                                            .flex()
+                                                            .flex_wrap()
+                                                            .gap_x(gpui::px(style.metrics.space()))
+                                                            .children(
+                                                                m.label.split_whitespace().map(
+                                                                    |word| {
+                                                                        hbs_ui::painted_text(
+                                                                            word.to_owned(),
+                                                                        )
+                                                                        .whitespace_nowrap()
+                                                                    },
+                                                                ),
+                                                            )
+                                                    } else {
+                                                        hbs_ui::painted_text(m.label.clone())
+                                                    },
+                                                )
                                             },
                                         ))
                                 }),

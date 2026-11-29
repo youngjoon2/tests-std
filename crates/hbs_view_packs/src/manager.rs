@@ -792,7 +792,10 @@ impl PacksPanel {
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(style.section(lang.label("Packs", "팩")))
+                .child(
+                    hbs_ui::painted_text(lang.label("Packs", "팩"))
+                        .font_weight(gpui::FontWeight::SEMIBOLD),
+                )
                 .child(
                     div()
                         .flex()

@@ -79,7 +79,7 @@ fn run_panel_keeps_the_simulation_source_frames_and_separate_stop_states(cx: &mu
         });
         draw(&mut v);
         let frame = v.update(|_, cx| p.read(cx).frame());
-        assert!(v.debug_bounds("status:info.svg:시뮬레이션 실행").is_some());
+        assert!(v.debug_bounds("text:시뮬레이션 실행").is_some());
         let visible = match (phase, word) {
             (Phase::Starting, _) => Some("status:info.svg:시작 중"),
             (Phase::Running, _) => Some("status:info.svg:실행 중"),
@@ -98,9 +98,9 @@ fn run_panel_keeps_the_simulation_source_frames_and_separate_stop_states(cx: &mu
         assert!(frame.status.as_ref().unwrap().starts_with(word));
         if phase == Phase::Running {
             for selector in [
-                "run-position:실행 중 · 테스트 · Power · example.hbt · 줄 3",
-                "run-position:실행 중 · 그룹 · group · example.hbt · 줄 6",
-                "run-position:실행 중 · step · step · example.hbt · 줄 8",
+                "run-position:실행 중 · 테스트 · Power · example.hbt · 3줄",
+                "run-position:실행 중 · 그룹 · group · example.hbt · 6줄",
+                "run-position:실행 중 · step · step · example.hbt · 8줄",
             ] {
                 assert!(v.debug_bounds(selector).is_some(), "{selector}");
             }
@@ -144,12 +144,8 @@ fn bench_progress_paints_only_its_own_stage(cx: &mut TestAppContext) {
         visual.update(|_, cx| panel.read(cx).frame().stage),
         "벤치 실행"
     );
-    assert!(visual.debug_bounds("status:info.svg:벤치 실행").is_some());
-    assert!(
-        visual
-            .debug_bounds("status:info.svg:시뮬레이션 실행")
-            .is_none()
-    );
+    assert!(visual.debug_bounds("text:벤치 실행").is_some());
+    assert!(visual.debug_bounds("text:시뮬레이션 실행").is_none());
 }
 #[gpui::test]
 fn refusal_engine_end_and_control_error_render_their_own_cause_and_icon(cx: &mut TestAppContext) {

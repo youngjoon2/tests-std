@@ -66,7 +66,7 @@ fn csv_headers_fit_at_ui14_and_details_follow_the_painted_selection(cx: &mut gpu
             Some(1)
         );
         assert!(w.debug_bounds("text:1,1,Wait,waitTime=5,0,").is_some());
-        assert!(w.debug_bounds("text:    wait 5 ms").is_some());
+        assert!(w.debug_bounds("text:wait 5 ms").is_some());
         assert!(
             w.debug_bounds(lang.label("text:Details", "text:상세"))
                 .is_some()

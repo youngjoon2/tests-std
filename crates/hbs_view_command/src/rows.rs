@@ -215,8 +215,8 @@ pub(crate) fn build(
             hbs_schema::language::StatusWord::Unresolved
                 .label_with(lang.labels())
                 .into(),
-            hbs_ui::icons::Icon::Warning,
-            hbs_ui::StatusTone::Warning,
+            hbs_ui::icons::DiagnosticKind::Unresolved.icon(),
+            hbs_ui::StatusTone::Error,
         ));
         if let Some(raw) = raw {
             rows.push(Row::Source(raw.to_owned().into()));

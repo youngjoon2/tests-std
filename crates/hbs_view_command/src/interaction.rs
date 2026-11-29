@@ -357,7 +357,7 @@ impl CommandView {
                 }))
                 .into_any_element(),
             Some(crate::rows::Row::Pair(k, v)) => style
-                .section_row(
+                .section_row_with_label_width(
                     k,
                     hbs_ui::TruncatedLabel::new(
                         ("command-value", index),
@@ -365,7 +365,12 @@ impl CommandView {
                         self.appearance.clone(),
                     )
                     .code(),
+                    gpui::px(84.),
                 )
+                .h_full()
+                .min_h_0()
+                .py(gpui::px(0.))
+                .when(index + 1 == self.rows.len(), |r| r.border_b_1())
                 .border_x_1()
                 .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
                 .into_any_element(),
