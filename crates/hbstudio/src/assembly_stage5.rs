@@ -809,7 +809,7 @@ mod failure_words {
         let current = super::super::live_line::plan_words(Some(12));
         assert_eq!(
             (current.english.as_str(), current.korean.as_str()),
-            ("Plan · Line 12", "계획 · 줄 12")
+            ("Plan · line 12", "계획 · 12줄")
         );
         let stale = super::super::live_line::plan_words(None);
         assert_eq!(

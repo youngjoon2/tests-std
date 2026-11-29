@@ -51,6 +51,7 @@ fn the_seven_menus_fit_and_help_opens_in_the_current_window(cx: &mut TestAppCont
         .unwrap();
         h.settle();
         main.draw();
+        let mut previous_right = None;
         for (i, (title, _)) in hbstudio::MENU.iter().enumerate() {
             let selector: &'static str = Box::leak(format!("menu-head-{i}").into_boxed_str());
             let label_selector: &'static str =
@@ -60,10 +61,23 @@ fn the_seven_menus_fit_and_help_opens_in_the_current_window(cx: &mut TestAppCont
             let head = main.cx.debug_bounds(selector).unwrap();
             let label = main.cx.debug_bounds(label_selector).unwrap();
             assert!(main.cx.debug_bounds(text).is_some(), "{title:?} {kit:?}");
+            // Both edges reserve the 9-DIP inset and the one-DIP focus border.
             assert!(
-                head.left() <= label.left() && label.right() <= head.right(),
-                "{title:?}"
+                (label.left() - head.left() - gpui::px(10.)).abs() < gpui::px(1.),
+                "{title:?} at {kit:?}: left inset"
             );
+            assert!(
+                (head.right() - label.right() - gpui::px(10.)).abs() < gpui::px(1.),
+                "{title:?} at {kit:?}: right inset"
+            );
+            if let Some(right) = previous_right {
+                let gap: gpui::Pixels = head.left() - right;
+                assert!(
+                    (gap - gpui::px(2.)).abs() < gpui::px(1.),
+                    "{title:?} at {kit:?}: {gap:?}"
+                );
+            }
+            previous_right = Some(head.right());
         }
     }
     main.key("ctrl-alt-m");
