@@ -206,7 +206,7 @@ fn held_text(lang: UiLanguage, run: &RunView, head: &str, entry: &HeldEntry) -> 
         Known::Unrecognized(raw) => format!("{} · {}", unknown_word(lang, raw), entry.role),
     };
     let by = match &entry.by {
-        Known::Known(HeldBy::Test) => lang.label("test", "테스트").to_owned(),
+        Known::Known(HeldBy::Test) => "test".to_owned(),
         Known::Known(HeldBy::File) => lang.label("file scope", "파일 범위").to_owned(),
         Known::Known(HeldBy::Manual) => lang.label("manual operation", "수동 조작").to_owned(),
         Known::Unrecognized(raw) => unknown_word(lang, raw),

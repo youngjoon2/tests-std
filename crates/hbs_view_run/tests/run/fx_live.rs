@@ -324,7 +324,7 @@ fn the_panel_shows_the_halts_inspection_with_the_runs_monitor_values(cx: &mut Te
         korean,
         [
             info(
-                "잡고 있는 자원 · main · 상태 쌍 output · 놓는 동작 off · 테스트 · example.hbt · 8줄"
+                "잡고 있는 자원 · main · 상태 쌍 output · 놓는 동작 off · test · example.hbt · 8줄"
             ),
             info("잡고 있는 자원 · 핸들 log · uart.capture · 파일 범위 · example.hbt · 3줄"),
             info("잡고 있는 자원 · ign · 상태 쌍 contact · 놓는 동작 open · 수동 조작"),
@@ -486,7 +486,7 @@ fn the_panel_shows_the_halts_inspection_now(cx: &mut TestAppContext) {
     assert_eq!(
         rows(&mut v),
         [
-            "잡고 있는 자원 · cooler · 상태 쌍 running · 놓는 동작 stop · 테스트 · example.hbt · 4줄",
+            "잡고 있는 자원 · cooler · 상태 쌍 running · 놓는 동작 stop · test · example.hbt · 4줄",
             "타깃 상태 · probe · 알 수 없음 · 이 실행에서 읽지 않음",
             "준비된 관측자 없음",
         ]

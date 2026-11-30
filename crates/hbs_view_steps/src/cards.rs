@@ -15,6 +15,7 @@ impl StepsView {
         painted.borrow_mut().clear();
         div()
             .id("slot-navigation")
+            .relative()
             .track_focus(&self.slot_focus)
             .flex_1()
             .min_h_0()
@@ -395,6 +396,7 @@ impl StepsView {
                 })
                 .size_full(),
             )
+            .child(self.slot_bar.element(style))
             .into_any_element()
     }
 

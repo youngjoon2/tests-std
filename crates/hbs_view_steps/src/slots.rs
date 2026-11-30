@@ -20,8 +20,41 @@ pub(crate) struct Slot {
     pub preview: Option<hbs_ui::lane::LaneShape>,
     pub preview_reading: bool,
     pub preview_hold: Option<hbs_ui::lane::LaneShape>,
-    pub readings: HashMap<LineId, SharedString>,
+    pub readings: HashMap<LineId, DetailPhrase>,
 }
+pub(crate) struct DetailPhrase {
+    pub text: SharedString,
+    pub chunks: Vec<SharedString>,
+}
+
+impl DetailPhrase {
+    pub fn new(text: SharedString, reading: bool) -> Self {
+        let (body, status) = if reading {
+            text.rsplit_once(", ")
+                .map_or((text.as_str(), None), |(body, status)| {
+                    (&text[..body.len() + 1], Some(status))
+                })
+        } else {
+            (text.as_str(), None)
+        };
+        let mut chunks = Vec::new();
+        let mut words = body.split_whitespace().peekable();
+        while let Some(word) = words.next() {
+            let quantity = word.starts_with(|c: char| c.is_ascii_digit());
+            if quantity
+                && let Some(unit) =
+                    words.next_if(|unit| matches!(*unit, "ns" | "µs" | "μs" | "us" | "ms" | "s"))
+            {
+                chunks.push(format!("{word} {unit}").into());
+            } else {
+                chunks.push(word.to_owned().into());
+            }
+        }
+        chunks.extend(status.map(|status| SharedString::from(status.to_owned())));
+        Self { text, chunks }
+    }
+}
+
 pub(crate) struct RoleRow {
     pub name: SharedString,
     pub device: Option<SharedString>,
@@ -280,9 +313,10 @@ pub(crate) fn build(
                 if matches!(f.kind, "expect" | "always" | "never" | "wait until" | "let")
                     && let Some(line) = row.line
                 {
-                    slots[i]
-                        .readings
-                        .insert(line, format!("{role}.{}", f.short).into());
+                    slots[i].readings.insert(
+                        line,
+                        DetailPhrase::new(format!("{role}.{}", f.short).into(), true),
+                    );
                 }
                 let index = *indices.entry((i, role)).or_insert_with(|| {
                     roles[i].push((role.clone(), Vec::new(), false));
@@ -316,12 +350,15 @@ pub(crate) fn build(
                     );
                     slot.readings.insert(
                         lane.source.line,
-                        hbs_ui::ui_format!(
-                            lang,
-                            "Hatched: command to response, {unknown}",
-                            "빗금: 지령부터 응답까지, {unknown}"
-                        )
-                        .into(),
+                        DetailPhrase::new(
+                            hbs_ui::ui_format!(
+                                lang,
+                                "Hatched: command to response, {unknown}",
+                                "빗금: 지령부터 응답까지, {unknown}"
+                            )
+                            .into(),
+                            true,
+                        ),
                     );
                 }
                 for (source, length) in lane.holds.iter() {
