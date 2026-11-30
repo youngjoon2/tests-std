@@ -1,40 +1,39 @@
-# BB2-FIX-FN 수정 회차 검토
+# BB2-FIX-FN 마지막 회차 검토
 
-- reviewed_commit: 9331d60fcf63805e47763c724a77d29716c72b28 | base: 0a46ecfa31e312bca5bac82b30bbf4c5e2d4e070 | verdict: 수정 필요
+- reviewed_commit: f9b1ff17271dd97497283a1f00b5c8afaebaf96b | base: 9331d60fcf63805e47763c724a77d29716c72b28 | verdict: PASS
 
 ## 수행한 검증
 
-`fix.md`의 J68·J69, 앞 검토와 수정 보고서를 읽고 `git show 803d0ca2`와 `git show 9331d60f`의 변경을 각각 대조했다. 최종 커밋에서 성공 사실을 만드는 진단 분기, 프로젝트 경로 검사, 문서·변환·저장·실행에서 검사 결과를 소비하는 지점과 회귀 시험의 단언을 추적했다.
+`fix-2.md`의 J70~J72를 기준으로 `git show e1dc573d`, `git show 857e8ce8`, `git show f9b1ff17`을 읽었다. 최종 커밋에서 네 지적의 실제 호출 경로와 회귀 시험 단언을 대조했다. 구현 세션의 [최종 핵심 gate 로그](../../../g2/target/bb2-fix-fn-round2/gate-retry.log)에서 아래 네 회귀 시험과 다이제스트 불일치 시험의 통과, 전체 2,575개 시험 통과 및 마지막 줄의 `[gate] PASS`를 확인했다.
 
 ## 수용 기준 대조
 
-| 기준 | 정적으로 확인한 근거 |
+| 지적 | 구현과 시험 근거 |
 |---|---|
-| J68 · 프로젝트 원문 보존 | 전체 문자열을 경로 모양으로 가리던 처리를 쪽 크기 계산과 최종 인코딩에서 제거했다. `project_test_titles_survive_both_page_measurement_and_encoding`은 이중 슬래시, UNC, 드라이브 표기가 든 세 제목을 전송할 사실로 만든 뒤 각 제목의 UTF-8 바이트를 원문과 비교한다. 앞 F1·F3의 입력을 모두 다룬다. |
-| J68 · 앱이 만든 위치와 원인 | 팩 자리와 프로젝트 파일 읽기 오류는 구조화된 위치를 역할로 표시한다. 팩 시험은 로컬 표시와 AI 표시를 구분하고, `a_host_diagnostic_names_the_project_file_role_and_keeps_the_system_cause`는 두 언어에서 역할·시스템 원인의 보존 및 외부 이름의 부재를 단언한다. 프로젝트 파일의 상위 폴더 **탐색** 오류는 다른 분기를 탄다(F4). |
-| J69 · 문서 열기와 변환 입력 | `open_document`는 연 핸들의 최종 위치를 확인한 뒤 `Documents::open_selected`에서 같은 핸들로 읽는다. `project_reads_use_the_object_checked_after_open`은 실제 디렉터리 연결이 열기 전에 바뀌면 외부 대상을 거부하고, 연 뒤 바뀌면 원래 바이트를 읽는지 확인한다. `selected_document_reads_the_handle_after_the_link_changes`는 비동기 문서 열기에 같은 검사를 건다. 변환 입력의 `read_held`와 기존 파일의 저장 비교도 선택한 핸들을 쓴다. |
-| J69 · 나머지 프로젝트 경로 인자 | 실행 요청 시험은 엔진에 보내는 첫 파일의 최종 이름과 다이제스트를 비교한다. 엔진이 실제 읽는 파일의 핸들까지 검사하지는 않는다(F2). 가져오기 제안은 수락 때까지 선택한 부모를 보유한다. `new_test`에는 선택한 부모를 전달하지 않는 분기도 있다(F6). |
+| F2 · J70 | 시뮬레이션과 벤치 실행 모두 검사 때 얻은 핸들의 메타데이터로 일반 파일임을 확인한다. `a_run_requires_the_file_handle_even_if_the_name_now_exists`는 부모만 확인한 뒤 같은 이름에 파일이 생겨도 기존 선택은 이유와 함께 거부하고, 파일을 새로 선택하면 허용하며, 디렉터리는 거부하는지 검사한다. 엔진은 전달받은 최종 이름으로 읽은 바이트의 다이제스트를 대조한다. 기존 `a_digest_mismatch_returns_the_hand_refusal_without_a_run_folder`는 불일치 사유와 실행 폴더가 생기지 않았음을 확인한다. 근거는 `crates/hbs_files/src/held_path.rs:124`, `crates/hbstudio/src/assembly_operate_paths.rs:204`, `crates/hbstudio/src/assembly_operate.rs:901`이다. |
+| F4 · J71 | 프로젝트 파일을 찾다가 상위 후보에서 OS 오류가 난 경우도 역할 이름으로 진단을 만든다. `a_project_search_failure_reaches_diagnostics_with_its_role_and_cause`는 이 탐색 오류가 포함된 보고서를 실제 `get_diagnostics` 사실 생성기에 넣는다. 영어·한국어 `not_run`에 상대 파일명, 프로젝트 파일 역할, OS 원인이 남고 외부 조상 이름이 빠지는지 검사한다. 로컬 진단은 후보 경로와 원인을 보존한다. 근거는 `crates/hbs_workspace/src/analysis.rs:1586`, `crates/hbstudio/src/assembly_operate_check.rs:466`이다. |
+| F5 · J72 | 진단·저장·내보내기는 확인한 최종 위치로 열린 문서 ID를 찾아 그 편집 상태를 사용한다. `linked_document_operations_use_the_same_editor`는 연결 이름으로 연 탭의 미저장 오류가 진단에 나오고, 물리 경로로 요청한 CSV에는 편집값 37 ms가 반영되는지 검사한다. 저장 전 원본은 12 ms이고, 연결 이름으로 저장한 뒤 원본이 37 ms로 바뀌며 같은 탭의 미저장 표시가 해제된다. 근거는 `crates/hbstudio/src/assembly_operate.rs:890`, `crates/hbs_workspace/src/documents.rs:740`, `crates/hbstudio/tests/aic_f/same.rs:229`이다. |
+| F6 · J72 | 새 문서는 형식에 관계없이 선택한 부모를 전달받고, 그 물리 위치에서 마지막 파일명이 비어 있는지 확인한다. `a_new_empty_document_binds_to_the_selected_parent`는 부모를 선택한 뒤 연결이 바뀌어도 빈 `notes.txt`가 원래 부모의 문서로 조회되고, 미저장 상태이며 어느 폴더에도 파일을 쓰지 않았음을 검사한다. 근거는 `crates/hbstudio/src/assembly_commands.rs:802`, `crates/hbs_workspace/src/documents.rs:615`, `crates/hbstudio/src/assembly_commands.rs:912`다. |
 
 ## 결함
 
-- **F1 해결** — J68에 따라 앞 지적을 철회한다. 프로젝트 제목에 들어 있는 UNC는 사용자의 원문이므로 그대로 전달하는 것이 계약에 맞다.
-- **F2 미해결** — 앞 검토가 지적한 `open_document`의 재해석은 해결됐다. J69가 요구한 모든 프로젝트 경로 인자에 대해서는 실행 입력의 실제 읽기까지 같은 보장이 이어지지 않는다.
-- **F3 해결** — 경로가 없는 제목 `Mode // nominal`이 원래 바이트로 전달된다. 위 제목 시험이 이전의 통째 가림을 검출한다.
+- **F2 해결.** 부모만 확인한 선택으로 실행을 시작할 수 없다.
+- **F4 해결.** 상위 폴더 탐색 실패가 AI에게 전달될 때 외부 후보 경로가 노출되지 않는다.
+- **F5 해결.** 프로젝트 내부 연결 이름과 물리 이름으로 같은 열린 편집 문서를 찾는다.
+- **F6 해결.** 빈 새 문서도 처음 확인한 부모에 연결된다.
 
-**F2 [차단] · 실행 입력.** 시뮬레이션·벤치 실행은 엔진에 최종 경로 이름과 해시를 전달하고, 엔진은 그 이름으로 파일을 새로 열어 읽는다. 기존 파일과 부모를 보유하는 동안에는 이름 변경이 제한된다. 다만 공통 검사는 파일이 없을 때도 부모만 보유한 선택을 돌려줄 수 있다. 이후 파일 존재 확인과 이미 열린 문서 조회가 성공하는 경우, 엔진이 읽는 파일 자체에 대해 검증한 핸들이 없다. 다이제스트 비교 시점은 바이트를 읽은 뒤다. J69는 실제로 읽을 대상의 최종 위치를 읽기 전에 확인하도록 한다. 근거는 `crates/hbs_files/src/held_path.rs:55`, `crates/hbstudio/src/assembly_operate.rs:911`, `crates/hbs_view_run/src/launch.rs:543`, `:929`, `crates/hbs_runs/src/control.rs:74`, `crates/hbs_cli/src/loader.rs:492`, `crates/hbs_files/src/limits.rs:199`이다.
+이번 검토 범위에서 새 차단 결함은 발견하지 않았다.
 
-**F4 [차단] · J68, 앱이 만든 탐색 진단.** 열린 폴더 위로 프로젝트 파일을 찾다가 상위 후보의 메타데이터 조회에서 OS 오류가 나면, `ProjectFileFault::Search(FindProjectError::Read)`는 역할 표시 함수를 거치지 않고 후보의 절대 경로를 직접 출력한다. 이 문구가 `get_diagnostics.not_run`의 성공 사실에 들어가므로 프로젝트 밖의 상위 폴더 이름이 전달된다. 기대값은 프로젝트 파일이라는 역할과 시스템 원인이다. 새 진단 시험은 파일을 찾은 *뒤* 발생하는 읽기 오류만 검사한다. 근거는 `crates/hbs_files/src/project.rs:58`, `crates/hbs_workspace/src/registry.rs:626`, `crates/hbs_workspace/src/analysis.rs:1585`, `crates/hbstudio/src/assembly_operate_check.rs:124`, `:474`다.
+## 후속
 
-**F5 [주요] · J69, 열린 문서의 연결 이름.** 사람이 프로젝트 안의 연결 이름으로 문서를 열면 탭은 그 이름을 보존한다. 같은 이름으로 AI가 저장이나 문서 진단을 요청하면, 검사 후 만들어진 물리 경로 이름과 탭의 이름이 달라 ‘문서가 열려 있지 않음’으로 거부된다. 연결 대상이 바뀌지 않아도 발생하는 차이다. 같은 조건에서 `export_test`는 열린 문서의 편집 내용 대신 디스크 버전을 선택한다. 기대 동작은 이미 열린 같은 문서를 찾아 그 상태를 사용하는 것이다. 근거는 `crates/hbstudio/src/assembly_operate_paths.rs:272`, `crates/hbs_workspace/src/documents.rs:825`, `crates/hbstudio/src/assembly_operate.rs:799`, `:903`, `crates/hbstudio/src/assembly_operate_act.rs:442`, `:456`이다.
-
-**F6 [주요] · J69, 새 문서의 부모 확인.** `new_test`에서 새 이름이 테스트 형식으로 분류되지 않으면 공통 검사가 넘긴 선택을 버리고 일반 `Documents::create`로 들어간다. 프로젝트 뿌리 자체가 연결 이름이면 문서 모델이 부모 이름을 다시 해석할 때 처음 확인한 부모와 다른 위치에 새 문서를 연결할 수 있다. 이 단계가 만드는 것은 메모리의 새 문서다. 기대 동작은 수락한 새 문서가 확인된 부모에 연결되는 것이다. 근거는 `crates/hbstudio/src/assembly_operate.rs:828`, `crates/hbstudio/src/assembly_commands.rs:798`, `:809`, `crates/hbs_workspace/src/documents.rs:592`, `:610`, `crates/hbs_workspace/src/disk.rs:132`다.
+- 문서 한 줄이 이전 구현을 설명한다. `docs/interfaces/hbstudio.md:9`는 `run_file_state`가 `Path::is_file`로 경로를 다시 조회한다고 적고 있다. 최종 코드는 `HeldPath::is_file`로 선택한 핸들의 일반 파일 여부를 확인한다.
 
 ## 계약의 문제
 
-J69는 실제 읽기에 검사한 핸들을 사용하도록 명시한다. 이번 커밋의 계약 59 §4.4에는 별도 엔진에 최종 이름과 다이제스트를 보내는 방식이 추가됐다. 위 F2는 주도 세션의 `fix.md`에 적힌 J69를 기준으로 판정했다.
+없음.
 
 ## 확인하지 못한 것
 
-이번 교차 검토에서는 Cargo와 GUI를 실행하지 않았다. 회귀 시험의 내용과 구현 보고의 기본 설정 gate PASS를 읽었으며, 운영체제에서 결함을 별도로 재현하지 않았다. 앞 회차에서 해결된 FN-F2 롤백은 이번 두 판정의 범위 밖이다.
+이번 검토에서는 Cargo와 GUI를 실행하지 않았다. 동작 판정의 근거는 최종 소스, 시험의 단언 및 구현 세션이 남긴 실행 로그다.
 
-REVIEW BB2-FIX-FN 9331d60fcf63805e47763c724a77d29716c72b28 verdict=수정 필요
+REVIEW BB2-FIX-FN f9b1ff17271dd97497283a1f00b5c8afaebaf96b verdict=PASS
