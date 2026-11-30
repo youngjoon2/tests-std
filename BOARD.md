@@ -108,7 +108,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | id | 내용 | 차선 | 상태 | 다음 |
 |---|---|---|---|---|
 | FU3-PLAN | J47 CSV 대응 없음의 사유, J67·review-2 F10 계획·변환의 구조를 뷰에, 동작 아래 창의 표기(J74), R1~R3, 단계·다이어그램·CSV 거부 화면의 경미 | g1, Opus | running | 인수 → main 사본 핵심 gate → 병합 |
-| FU3-UI | 견본과의 경미(트리·패널·검토·팩·아래 패널·권한 카드·확대 장면), 낡은 결과의 구분, 꺼진 동작마다 이유, 장면 결정성, fx_ask3·operate 시험의 사건 촉발, 작은 글과 `read_profile_chain_in` 거두기, `hbstudio.md`의 `Path::is_file` | g2, Opus | running | 같음 |
+| FU3-UI | 견본과의 경미(트리·패널·검토·팩·아래 패널·권한 카드·확대 장면), 낡은 결과의 구분, 꺼진 동작마다 이유, 장면 결정성, fx_ask3·operate 시험의 사건 촉발, 작은 글과 `read_profile_chain_in` 거두기, `hbstudio.md`의 `Path::is_file` | g2, Opus | merged(main 0a894965. 끝 90f307f1, 자기 gate PASS 2,404, main 사본 핵심 gate PASS. 이의 셋 받아들임: 환영의 빈 상태, +4의 DUT 이름, 팩 관리자의 같은 이유 한 줄) | 물결 끝의 전체 gate |
 | FU3-ENG | 엔진 끝 코드(J73), 부하에 민감한 `hbs_cli` 시험 둘, 콘솔 언어의 적합성 이유, `WireError` 글 한 곳, 매니페스트 읽기 글 | n1, Opus | running | 별도 검토 PASS → 병합 |
 | FU3-TOOL | 앱 실행 폴더의 제3자 고지문(UIX J8), gate 자체 시험이 봄 | n4, Opus | done(ff74534b, main 사본 핵심 gate PASS, 자체 시험 408 PASS) | 물결의 마지막에 병합(gate 정책을 바꾸므로 다른 셋의 인수 뒤) |
 | FU3-LIC | 링크되는 의존성의 라이선스 본문을 앱 실행 폴더에(dependencies.md 5장, FU3-TOOL 요청 1), `hbs_ui/NOTICE.md`의 낡은 두 줄 | 물결 2 | 대기 | 물결 1 병합 뒤 |
