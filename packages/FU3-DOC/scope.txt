@@ -1,5 +1,5 @@
 # FU3-DOC: documents after BB2 and FU3 (handover, functional spec, runtime, code map, manual, design index D3, package doc lists) (owner request 2026-12-01)
-base BASE_TBD
+base 7edf2ef9e7ddd39d5faf6b26cb72e89070ca6745
 path docs/manual/**
 path docs/spec/**
 path docs/architecture/**
