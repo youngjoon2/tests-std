@@ -94,6 +94,10 @@ TGL-SOFT: 조금 둥근 토글 스위치」). 목록·트리·표의 이름은 U
 
 `metrics::FONT_FAMILY`는 IBM Plex Sans KR이고, `metrics::CODE_FONT_FAMILY`는 D2Coding이다. `install_fonts`가 앱에 등록하는 세 파일과 배포판·라이선스는 [키트 고지](../../crates/hbs_ui/NOTICE.md)에 있다.
 
+단계 레일의 블록 머리처럼 굵은 UI 본문이 필요한 곳은 `TruncatedLabel::new(...).font_weight(gpui::FontWeight::SEMIBOLD)`를 쓴다. 원문과 말줄임표의 폭을 재고 그릴 때 같은 굵기를 쓴다.
+
+`Table`의 셀은 각 셀에서 고른 글꼴 크기의 1em을 줄 높이로 쓴다. CSV 원문처럼 내용 글꼴 크기를 따로 지정한 셀도 해당 크기의 줄 높이로 가로 말줄임을 그린다.
+
 `TruncatedLabel::heading()`은 짧은 구역 이름을 보조 단계, semibold, 흐린 색으로 그리고 조형된 글자 묶음 사이에 0.06em을 둔다. 표시 폭과 말줄임 계산에도 이 간격이 들어간다. 완성형·분해형 한글과 결합 기호는 묶음 안의 원래 글리프 위치를 지킨다. `UiStyle::section_with_hint(heading, hint)`는 제공한 힌트를 구역 머리 오른쪽에 흐린 보조 글로 둔다. 힌트가 없는 구역은 `section(heading)`으로 연다.
 
 `TreeDetailStyle::Leading { width_at_14 }`는 행의 보조 글을 아이콘 뒤, 본문 앞에 고정 폭 열로 놓는다. 폭은 UI 14의 DIP로 주며 확대 비율을 따른다. 보조 글은 흐린 보조 단계, 이름은 남은 폭의 본문 단계다. 양쪽 모두 긴 글의 끝을 줄이고 원천이 준 `row_tooltip`이 있으면 그 전문을 보인다. 행 수와 가상화 방식은 그대로다.
