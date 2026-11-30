@@ -197,7 +197,12 @@ pub(crate) fn strip_rows_in(
         }
     }
     for note in analysis.pack_notes.iter() {
-        if let Some(state) = pack_state_word_in(lang, note.state) {
+        // The item's words are the note's (`pack_note_text_in`), the one place that makes them;
+        // its compact label is the pack's name and the same state word.
+        if let (Some(state), Some(text)) = (
+            pack_state_word_in(lang, note.state),
+            pack_note_text_in(lang, note),
+        ) {
             let (kind, label) = if note.state == PackState::Product {
                 (StripKind::VerifiedPack, StripLabel::IconOnly)
             } else {
@@ -209,10 +214,7 @@ pub(crate) fn strip_rows_in(
                     },
                 )
             };
-            items.push((
-                StripItem::new(kind, format!("{}: {state}", note.pack.as_str())),
-                label,
-            ));
+            items.push((StripItem::new(kind, text), label));
         }
     }
     if let Some(text) = unsaved_inputs_text_in(lang, unsaved) {

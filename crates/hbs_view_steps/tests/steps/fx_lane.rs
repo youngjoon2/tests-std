@@ -460,7 +460,9 @@ fn typed_projection(lines: &[Line]) -> hbs_plan::Projection {
 /// (the kit's ink test), and both boxes stand inside the role's lane row (the mock's
 /// `.tl-lane`, 2.4 rem) and the role list at every size. Before, the word's one-em box ended at
 /// the list's bottom and cut the tails of p and y; with the kit's 1.4 em boxes the two lines did
-/// not fit the 2 rem row.
+/// not fit the 2 rem row. The role name is the code font at the mock's label size `--lbl` (the
+/// body size, judgment J80 2): catches the name at the content font size, as before package
+/// FU3-FIX-B.
 #[gpui::test]
 fn the_device_word_under_the_last_role_keeps_its_descenders(cx: &mut TestAppContext) {
     let mut h = open(cx, TYPED.as_bytes());
@@ -492,8 +494,8 @@ fn the_device_word_under_the_last_role_keeps_its_descenders(cx: &mut TestAppCont
             word.size.height
         );
         assert!(
-            (name.size.height - gpui::px(metrics.content_font_size() * stacked)).abs() <= half,
-            "UI {ui}: the line box of `main` is {:?}",
+            (name.size.height - gpui::px(metrics.body_size() * stacked)).abs() <= half,
+            "UI {ui}: the line box of `main` is {:?}, not the label size's",
             name.size.height
         );
         // The last role's lane row: the list's last row of the mock's height.
@@ -585,6 +587,74 @@ fn the_details_of_a_window_under_an_action_say_where_its_end_counts_from(cx: &mu
             assert!(h.cx.debug_bounds(selector).is_some(), "{words}");
         }
     }
+    h.finish();
+}
+
+/// J87 (B-F2 of the independent review of FU3, `ux.md` 3 「계획 구간의 기준」): at +4 in English a
+/// narrow Details column ends the chunk `Unknown (device action)` of the Plan line in an
+/// ellipsis, and the line's whole words, the state and its reason whole, are the tooltip of the
+/// line. Before, no tooltip had them (`uc05-steps-en-dark-zoom+4.png`: `Unknown (device act…`).
+#[gpui::test]
+fn a_cut_plan_chunk_keeps_the_whole_line_in_its_tooltip(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, px, size};
+    let mut h = open(cx, TYPED.as_bytes());
+    let snapshot = h.snapshot();
+    let lines = snapshot.text.lines();
+    publish(&mut h, typed_projection(lines));
+    h.appearance.update(&mut h.cx, |a, cx| {
+        a.set_language(hbs_ui::UiLanguage::English, cx);
+        a.set_fonts(
+            hbs_ui::metrics::FontSize::new(18).unwrap(),
+            hbs_ui::metrics::FontSize::new(19).unwrap(),
+            cx,
+        );
+    });
+    h.cx.simulate_resize(size(px(760.), px(700.)));
+    let id = lines[4].id;
+    assert!(
+        h.update(|view, window, cx| view.select_line(id, window, cx))
+            .is_ok()
+    );
+    h.draw();
+    let words = "Plan · Relative · Anchor Action command · Until 3 s after the response · Command to response, Unknown (device action)";
+    let selector: &'static str = Box::leak(format!("text:{words}").into_boxed_str());
+    // The Details' value; the rail's card has the same chunk.
+    let line = h.cx.debug_bounds(selector).expect("the Plan line");
+    let whole = h.cx.update(|window, _| {
+        let size = px(18. * 0.875);
+        window
+            .text_system()
+            .shape_line(
+                "Unknown (device action)".into(),
+                size,
+                &[gpui::TextRun {
+                    len: "Unknown (device action)".len(),
+                    font: gpui::font(hbs_ui::metrics::FONT_FAMILY),
+                    ..Default::default()
+                }],
+                None,
+            )
+            .width
+    });
+    // The chunk is one piece wider than the column: it ends in an ellipsis.
+    assert!(
+        line.size.width + px(1.) < whole,
+        "the column {line:?} holds the chunk of {whole:?}"
+    );
+    assert!(h.cx.debug_bounds("tooltip").is_none());
+    // The value's last row, where the cut chunk stands.
+    let point = gpui::point(line.left() + px(10.), line.bottom() - px(6.));
+    h.cx.simulate_mouse_move(point, None, Modifiers::none());
+    h.draw();
+    h.cx.executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    h.draw();
+    let tooltip = h.cx.debug_bounds("tooltip").expect("the line's tooltip");
+    let shown = h.cx.debug_bounds(selector).expect("the tooltip's words");
+    assert!(
+        tooltip.contains(&shown.center()) && shown != line,
+        "{tooltip:?} does not hold the whole line {shown:?}"
+    );
     h.finish();
 }
 

@@ -145,6 +145,55 @@ fn selected_marks_and_the_legend_draw_the_plan_s_window_words(cx: &mut TestAppCo
     );
 }
 
+/// J87 (B-F2 of the independent review of FU3): in a narrow diagram the whole words of a
+/// Selected mark and of the head's line are their tooltips, the state and its reason whole, so
+/// a chunk wider than its column that ends in an ellipsis is read in full. Before, neither had a
+/// tooltip.
+#[gpui::test]
+fn the_selected_words_and_the_head_keep_their_whole_line_in_a_tooltip(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, px, size};
+    let mut h = open(cx);
+    h.cx.simulate_resize(size(px(520.), px(600.)));
+    let doc = snapshot(&mut h);
+    publish(&mut h, hand::projection_suite());
+    h.update(|v, w, cx| v.select_line(doc.text.lines()[20].id, w, cx))
+        .unwrap();
+    h.draw();
+    let f = frame(&mut h);
+    let bar = f
+        .timeline
+        .unwrap_or_default()
+        .iter()
+        .find(|m| m.kind == MarkKind::WindowBar && m.source.line == doc.text.lines()[20].id)
+        .cloned()
+        .unwrap_or_else(|| panic!("the delayed window's bar"));
+    let head = f.axis_caption.unwrap_or_else(|| panic!("the axis words"));
+    let mark: &'static str = Box::leak(format!("text:{}", bar.label).into_boxed_str());
+    let line: &'static str = Box::leak(format!("text:{head}").into_boxed_str());
+    // A chunk of the bar's words alone ("1 s까지 ·" is not in the delay's words), and the head.
+    let chunk =
+        h.cx.debug_bounds("text:1 s까지 ·")
+            .expect("a chunk of the bar");
+    let band =
+        h.cx.debug_bounds("diagram-caption")
+            .expect("the head's words");
+    for (point, whole) in [(chunk.center(), mark), (band.center(), line)] {
+        h.cx.simulate_mouse_move(point, None, Modifiers::none());
+        h.draw();
+        h.cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        h.draw();
+        let tooltip = h.cx.debug_bounds("tooltip").expect("a tooltip");
+        let words = h.cx.debug_bounds(whole).expect("the whole words");
+        assert!(
+            tooltip.contains(&words.center()),
+            "{whole}: {tooltip:?} does not hold {words:?}"
+        );
+        h.cx.simulate_mouse_move(gpui::point(px(1.), px(599.)), None, Modifiers::none());
+        h.draw();
+    }
+}
+
 #[gpui::test]
 fn scrolling_the_narrow_information_pane_reveals_the_last_legend_item(cx: &mut TestAppContext) {
     use gpui::{Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, point, px, size};

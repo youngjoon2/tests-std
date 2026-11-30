@@ -186,6 +186,30 @@ fn each_pack_state_has_its_word_or_none() {
         pack_note_text(note).as_deref(),
         Some("std: 제품 자리(미검증)")
     );
+    // B-F4 of the independent review of FU3: the strip's item of a pack and the completion
+    // menu's note of the same pack say the same words, made in one place. Catches a strip that
+    // words the pack itself and a form that changes on one side only.
+    for (state, word) in words {
+        let mut analysis = (*example().pack_note).clone();
+        let mut notes = analysis.pack_notes.to_vec();
+        notes[0].state = state;
+        analysis.pack_notes = notes.into();
+        let shown: Vec<String> = strip_items(Some(&analysis), [Freshness::Current; 3], &[])
+            .into_iter()
+            .filter(|item| matches!(item.kind, StripKind::Pack | StripKind::VerifiedPack))
+            .map(|item| item.text.to_string())
+            .collect();
+        let expected = word.map(|word| format!("std: {word}"));
+        assert_eq!(shown, expected.clone().into_iter().collect::<Vec<_>>());
+        assert_eq!(pack_note_text(&analysis.pack_notes[0]), expected);
+        if !matches!(state, PackState::Product | PackState::Enabled) {
+            assert_eq!(
+                item_note(&ItemPack::Pack(analysis.pack_notes[0].clone())),
+                expected,
+                "{state:?}"
+            );
+        }
+    }
 }
 
 /// Catches a layer reason, a layer name or a strip text other than the contract's.

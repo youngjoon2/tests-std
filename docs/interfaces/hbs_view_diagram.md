@@ -27,7 +27,7 @@
 
 표지의 길이는 투영의 `Length`다. 미지 길이는 그 이유와 함께 두고 0으로 채우지 않는다. 판정 51에 따라 `PlanInterval`은 모든 계획 구간에 위치 `계획`과 시계 이름 `상대`를 붙인다. `상대`는 주어진 기준점에서 잰 계획 길이이며 실행하면 그 실행의 시계(시뮬레이션은 가상, 벤치는 엔진)로 잰다. 화면에는 `계획 · 상대 · 기준 <기준점> · 길이 <길이>`로 보인다. 두 보기의 공통 단위로 길이를 쓰고 대기의 기준은 앞 줄 끝, 창·창 지연의 기준은 투영의 `WindowAnchor`다. 동작 아래 창은 동작 지령을 기준으로 하되 끝과 지연을 응답에서 잰다(설계 6.5절의 [s, d + T]). call 아래 창은 호출 끝, 블록 창은 창 줄에 도달한 때를 쓴다. 유지 길이는 조건이 성립한 때부터다. 각 표지의 원문 줄이 어떤 단계·창·조건인지 가리킨다.
 
-표지의 글은 `hbs_plan::words`의 낱말이고 그 덩이째 그린다(꾸러미 FU3-PLAN). 창 막대의 `PlanInterval`은 창의 시작 지연(`delay`)과 `full`도 지니고, 그 글은 단계 보기 상세와 같은 `hbs_plan::words::window`다: 동작 아래 창은 `창 · 계획 · 상대 · 기준 동작 지령 · 응답 뒤 3 s까지 · 지령부터 응답까지, 모름(장비 동작)`, 지연이 있으면 `… · 응답 뒤 200 ms부터 1 s까지 · …`, 시작 지연 표지는 `창 시작 지연 · … · 응답 뒤 200 ms까지 · …`다(`ux.md` 3절 「계획 구간의 기준」). 다른 `PlanInterval`의 `delay`는 `None`, `full`은 `false`다. Selected는 표지마다 그 덩이를 두 언어 모두 줄바꿈 단위로 그리고(`3 s`, `모름(장비 동작)`은 한 덩이), 머리 띠는 축의 덩이를 본문 단계로, 빗금의 덩이를 그 뒤에 흐린 보조 단계로 그린다. 뷰는 그린 글을 다시 나누지 않는다. 시험: `tests/diagram`의 `selected_marks_and_the_legend_draw_the_plan_s_window_words`, `src/drawing.rs`의 축의 글.
+표지의 글은 `hbs_plan::words`의 낱말이고 그 덩이째 그린다(꾸러미 FU3-PLAN). 창 막대의 `PlanInterval`은 창의 시작 지연(`delay`)과 `full`도 지니고, 그 글은 단계 보기 상세와 같은 `hbs_plan::words::window`다: 동작 아래 창은 `창 · 계획 · 상대 · 기준 동작 지령 · 응답 뒤 3 s까지 · 지령부터 응답까지, 모름(장비 동작)`, 지연이 있으면 `… · 응답 뒤 200 ms부터 1 s까지 · …`, 시작 지연 표지는 `창 시작 지연 · … · 응답 뒤 200 ms까지 · …`다(`ux.md` 3절 「계획 구간의 기준」). 다른 `PlanInterval`의 `delay`는 `None`, `full`은 `false`다. Selected는 표지마다 그 덩이를 두 언어 모두 줄바꿈 단위로 그리고(`3 s`, `모름(장비 동작)`은 한 덩이), 머리 띠는 축의 덩이를 본문 단계로, 빗금의 덩이를 그 뒤에 흐린 보조 단계로 그린다. 뷰는 그린 글을 다시 나누지 않는다. 칸보다 넓은 덩이는 말줄임표로 끝나고, 그 줄의 온전한 글(상태와 이유도 온전히)이 툴팁에 있다: Selected의 표지마다 그 표지의 글, 머리 띠는 축의 글(`axis_caption`)이다(판정 J87, 꾸러미 FU3-FIX-B). 시험: `tests/diagram`의 `selected_marks_and_the_legend_draw_the_plan_s_window_words`, `the_selected_words_and_the_head_keep_their_whole_line_in_a_tooltip`, `src/drawing.rs`의 축의 글.
 
 사람의 줄(`ask`, `operator`, 꾸러미 FX-ASK2)은 사람의 답을 기다리는 대기라 `WaitGap` 표지 하나이고, 기준은 앞 줄 끝, 길이는 `모름(사람의 답)` / `Unknown (person's answer)`이다. 길이를 모르므로 축에 서지 않고 축을 정하지도 않는다. 새 표지 종류는 없다(ux 6절의 표 그대로). 그 앞에는 사슬 행이 `이 버전이 모르는 값 Ask`였다. 시험: `tests/diagram/fx_ask2.rs`.
 
@@ -40,7 +40,7 @@
 - 길이를 모르는 표지(이름이 주는 시간)는 길이를 그리지 않는다. 그 글에 `모름(이유)`가 있다. 동작 눈금, 자원 레인(노드의 차례), 테스트 머리의 `watch`(테스트 전체)는 축의 길이가 아니다.
 - 트랙의 너비는 행마다 같다(12rem). 길이 글은 늘 함께 보인다: 각 표지의 글이 `계획 · 상대 · 기준 … · 길이 …`다.
 - `DiagramFrame.axis`가 축이고 `axis_caption`이 그 글이다(`계획 · 상대 · 로그 축 · 기준 ━ 10 s`, 앞자리가 있으면 ` · 빗금: 지령부터 응답까지, 모름(장비 동작)`, 영어 ` · Hatched: Command to response, Unknown (device action)`). 글은 타임라인 위에 보인다. `MarkRecord.shape`가 표지의 자리다. 축과 자리는 배경의 배치(`Layout`)에서 만들고 render는 놓기만 한다.
-- 새 화면 라벨: `비례 축` / `Proportional axis`, `로그 축` / `Logarithmic axis`, `빗금: 지령부터 응답까지` / `Hatched: Command to response`(꾸러미 FU3-PLAN이 영어의 첫 글자를 창의 글과 맞췄다). 새 상태 낱말은 없다.
+- 새 화면 라벨: `비례 축` / `Proportional axis`, `로그 축` / `Logarithmic axis`, `빗금: 지령부터 응답까지, 모름(장비 동작)` / `Hatched: Command to response, Unknown (device action)`(`hbs_plan::words::hatched`. 꾸러미 FU3-PLAN이 이유를 붙이고 영어의 첫 글자를 창의 글과 맞췄다). 새 상태 낱말은 없다.
 - 시험: `tests/diagram/fx_lane.rs`, `src/drawing.rs`의 축의 글, `hbstudio`의 `tests/fx_lane`.
 
 ## 3. 구현과 시험

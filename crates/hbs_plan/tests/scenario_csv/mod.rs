@@ -564,11 +564,120 @@ fn a_line_without_a_csv_form_has_no_mapping_with_its_role_and_member() {
     assert_eq!(errors[0].reason, Reason::Unresolved);
 }
 
+/// C-F22 of the independent review of FU3 (TS-5): the registry of the hand pair
+/// (`csv_action_event_registry`) is made by `Registry::build`, the one public way to a registry
+/// with a CSV map (the catalog's hand-made registries have none; `hbs_catalog` is outside this
+/// package). What that build gives is pinned here against the fixture's hand values, so that a
+/// change of the catalog's reading cannot change the fixture unseen: no problem, the type
+/// `example.pulse@1` of the pack `example`, its verb `write` with the three hand parameters and
+/// defaults, its event `edge` with its one text field, and the three CSV commands as given.
+#[test]
+fn the_hand_pair_s_registry_holds_the_fixture_s_hand_values() {
+    use hbs_catalog::ReadingClass;
+    use hbs_schema::{Origin, TypeId, Value, ValueType};
+    let reg = hbs_plan::fixtures::csv_action_event_registry();
+    assert!(reg.problems().is_empty(), "{:?}", reg.problems());
+    let id = TypeId::parse("example.pulse@1").unwrap_or_else(|| panic!("the type id"));
+    let kind = reg
+        .type_by_id(&id)
+        .unwrap_or_else(|| panic!("example.pulse@1"));
+    assert_eq!(
+        reg.pack_of_type(&id).map(|pack| pack.id.as_str()),
+        Some("example")
+    );
+    assert_eq!(
+        kind.verbs
+            .iter()
+            .map(|verb| (
+                verb.name.as_str(),
+                verb.params
+                    .iter()
+                    .map(|p| (p.name.as_str(), p.value_type.clone(), p.default.clone()))
+                    .collect::<Vec<_>>()
+            ))
+            .collect::<Vec<_>>(),
+        [(
+            "write",
+            vec![
+                (
+                    "text",
+                    ValueType::Text,
+                    Some(Value::Text("unset".to_owned()))
+                ),
+                ("count", ValueType::Int, Some(Value::Int(7))),
+                ("flag", ValueType::Bool, Some(Value::Bool(true))),
+            ]
+        )]
+    );
+    assert_eq!(
+        kind.readings
+            .iter()
+            .map(|reading| (
+                reading.name.as_str(),
+                reading.class,
+                reading.origin,
+                reading
+                    .fields
+                    .iter()
+                    .map(|field| (field.name.as_str(), field.value_type.clone()))
+                    .collect::<Vec<_>>()
+            ))
+            .collect::<Vec<_>>(),
+        [(
+            "edge",
+            ReadingClass::Event,
+            Origin::Measured,
+            vec![("text", ValueType::Text)]
+        )]
+    );
+    assert_eq!(
+        reg.csv_commands()
+            .entries()
+            .iter()
+            .map(|command| (
+                command.names.clone(),
+                command.kind,
+                command.member.as_str(),
+                command.params.clone(),
+                command.omit.iter().cloned().collect::<Vec<_>>()
+            ))
+            .collect::<Vec<_>>(),
+        [
+            (
+                vec!["Wait".to_owned(), "WaitTime".to_owned()],
+                CsvKind::Wait,
+                "wait",
+                vec![("waitTime".to_owned(), Name::new("duration_ms").unwrap())],
+                vec![]
+            ),
+            (
+                vec!["Send".to_owned()],
+                CsvKind::Action,
+                "write",
+                ["text", "count", "flag"]
+                    .map(|p| (p.to_owned(), Name::new(p).unwrap()))
+                    .to_vec(),
+                vec!["count".to_owned(), "flag".to_owned(), "text".to_owned()]
+            ),
+            (
+                vec!["Receive".to_owned()],
+                CsvKind::Event,
+                "edge",
+                vec![("text".to_owned(), Name::new("expected").unwrap())],
+                vec![]
+            ),
+        ]
+    );
+}
+
 /// Package FU3-PLAN (P2): the CSV table of an HBT document is the conversion's text as rows —
 /// each row's line in the text, its record, its cells before quoting and the HBT lines of its
 /// slot and of itself — and its text is the bytes `convert` gives. Catches a view that has to
 /// read the CSV text back (the cells are not the unquoted record), a source line paired by
-/// position, and a table whose text differs from the conversion.
+/// position, and a table or a conversion whose text is not the hand CSV file. The table's and
+/// the conversion's text and refusals are compared with hand values, not with each other (C-F11
+/// of the independent review of FU3: `convert` is the table's text, so that comparison could not
+/// fail).
 #[test]
 fn the_csv_table_gives_each_row_its_cells_and_its_source_lines() {
     use hbs_plan::fixtures::{TEXT_CSV_ACTION_EVENT_CSV, TEXT_CSV_ACTION_EVENT_HBT};
@@ -577,7 +686,7 @@ fn the_csv_table_gives_each_row_its_cells_and_its_source_lines() {
     assert_eq!(table.text(), TEXT_CSV_ACTION_EVENT_CSV);
     assert_eq!(
         convert(&doc(TEXT_CSV_ACTION_EVENT_HBT), Format::Hbt, &reg).unwrap(),
-        table.text()
+        TEXT_CSV_ACTION_EVENT_CSV
     );
     let rows: Vec<_> = table
         .rows
@@ -607,10 +716,26 @@ fn the_csv_table_gives_each_row_its_cells_and_its_source_lines() {
         "1,1,Wait,waitTime=2,0,\"say \"\"ok\"\", now\""
     );
     assert_eq!(table.rows[0].source, (4, 4));
-    // The same refusals as `convert`.
+    // The refusals, by hand: a title that is not a number is that line's refusal, in both.
     let refused = "test one\n  step 1\n    wait 2 ms\n";
+    let expected = vec![hbs_plan::scenario_csv::Refusal {
+        line: 1,
+        original: "test one".to_owned(),
+        reason: Reason::Structure,
+        detail:
+            "the test title is not a decimal number above the one before (it is the TC# column)"
+                .to_owned(),
+        translated: Some((
+            hbs_schema::language::Language::Korean,
+            "테스트 제목이 앞의 것보다 큰 10진 번호가 아님(TC# 열)".to_owned(),
+        )),
+    }];
     assert_eq!(
         Format::csv_table(&doc(refused), &registry(false)).unwrap_err(),
-        convert(&doc(refused), Format::Hbt, &registry(false)).unwrap_err()
+        expected
+    );
+    assert_eq!(
+        convert(&doc(refused), Format::Hbt, &registry(false)).unwrap_err(),
+        expected
     );
 }

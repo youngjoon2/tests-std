@@ -191,6 +191,21 @@ fn the_project_section_shows_the_report_apart_from_the_open_documents(cx: &mut T
             .any(|(label, _)| label == "DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 고르지 않음)"),
         "{painted:?}"
     );
+    // J81 1: a current layer's summary shows no freshness word (`ux.md` 3: the panel's current
+    // layer leaves out `현재` and its icon), as in the open documents' rows. Catches the
+    // ` · 현재` after the counts of before package FU3-FIX-B.
+    let summaries: Vec<&String> = painted
+        .iter()
+        .map(|(label, _)| label)
+        .filter(|label| label.starts_with("텍스트: ") || label.starts_with("레지스트리: "))
+        .collect();
+    assert!(!summaries.is_empty(), "{painted:?}");
+    assert!(
+        summaries
+            .iter()
+            .all(|label| !label.contains("현재") && label.contains("문제 ")),
+        "{summaries:?}"
+    );
     // A profile chosen after the check.
     let profile: Arc<Path> = {
         let Some(path) = files[1].path.parent().and_then(Path::parent) else {

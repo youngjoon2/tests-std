@@ -985,36 +985,57 @@ impl Render for DiagramView {
                             div().flex_1().min_w_0().children(
                                 self.layout
                                     .as_ref()
-                                    .and_then(|layout| layout.caption_words.clone())
-                                    .map(|(main, lead)| {
+                                    .and_then(|layout| {
+                                        Some((
+                                            layout.caption_words.clone()?,
+                                            layout.caption.clone()?,
+                                        ))
+                                    })
+                                    .map(|((main, lead), full)| {
                                         let chunk = |chunk: &SharedString| {
                                             hbs_ui::painted_text(chunk.clone())
                                                 .max_w_full()
                                                 .truncate()
                                         };
                                         let words = main.clone();
+                                        // The whole line, the axis's caption, is the tooltip: a
+                                        // chunk wider than the band ends in an ellipsis (J87).
+                                        let look = self.appearance.clone();
                                         div()
-                                            .debug_selector(move || {
-                                                hbs_ui::text_selector(&words.join(" "))
-                                            })
-                                            .flex()
-                                            .flex_wrap()
-                                            .items_baseline()
-                                            .gap_x(gpui::px(style.metrics.space()))
-                                            .children(main.iter().map(chunk))
-                                            .children(lead.iter().flat_map(|lead| {
-                                                lead.iter().map(|word| {
-                                                    chunk(word)
-                                                        .text_size(gpui::px(
-                                                            style.metrics.secondary_size(),
-                                                        ))
-                                                        .text_color(
-                                                            style.theme.color(
-                                                                hbs_ui::theme::Token::TextMuted,
-                                                            ),
-                                                        )
+                                            .id("diagram-caption")
+                                            .debug_selector(|| "diagram-caption".into())
+                                            .tooltip(move |_, cx| {
+                                                cx.new(|cx| {
+                                                    hbs_ui::Tooltip::new(
+                                                        full.clone(),
+                                                        look.clone(),
+                                                        cx,
+                                                    )
                                                 })
-                                            }))
+                                                .into()
+                                            })
+                                            .child(
+                                                div()
+                                                    .debug_selector(move || {
+                                                        hbs_ui::text_selector(&words.join(" "))
+                                                    })
+                                                    .flex()
+                                                    .flex_wrap()
+                                                    .items_baseline()
+                                                    .gap_x(gpui::px(style.metrics.space()))
+                                                    .children(main.iter().map(chunk))
+                                                    .children(lead.iter().flat_map(|lead| {
+                                                        lead.iter().map(|word| {
+                                                            chunk(word)
+                                                                .text_size(gpui::px(
+                                                                    style.metrics.secondary_size(),
+                                                                ))
+                                                                .text_color(style.theme.color(
+                                                                    hbs_ui::theme::Token::TextMuted,
+                                                                ))
+                                                        })
+                                                    })),
+                                            )
                                     }),
                             ),
                         )
@@ -1174,10 +1195,26 @@ impl Render for DiagramView {
                                                     // The mark's words in their chunks, the same
                                                     // in both languages (package FU3-PLAN).
                                                     let words = data.wrap_words[index].clone();
+                                                    // The mark's whole words are the tooltip:
+                                                    // a chunk wider than the column ends in an
+                                                    // ellipsis (J87).
+                                                    let full = mark.label.clone();
+                                                    let look = self.appearance.clone();
                                                     let label = div()
+                                                        .id(("diagram-selected-mark", index))
                                                         .debug_selector({
                                                             let label = mark.label.clone();
                                                             move || hbs_ui::text_selector(&label)
+                                                        })
+                                                        .tooltip(move |_, cx| {
+                                                            cx.new(|cx| {
+                                                                hbs_ui::Tooltip::new(
+                                                                    full.clone(),
+                                                                    look.clone(),
+                                                                    cx,
+                                                                )
+                                                            })
+                                                            .into()
                                                         })
                                                         .flex()
                                                         .flex_wrap()

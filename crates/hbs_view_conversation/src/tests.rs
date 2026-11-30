@@ -1062,6 +1062,62 @@ fn attachment_overflow_paints_a_horizontal_thumb_and_only_the_visible_chips() {
     assert!(!drawn(&mut view, "document-0.hbt"));
 }
 
+/// B-F3 and C-F17 of the independent review of FU3 (BB2-FIX-UI F13: the strip is measured again
+/// when the attachments, the language or the size change): the attachment strip keeps its chips
+/// in the frames drawn while it measures them again, and after a change of the language or the
+/// size the chips are in the new language and as wide as their words. Catches a strip emptied
+/// while it measures (no chip in the frame drawn right after a change), chip words left in the
+/// language before, and chips that keep their width after a zoom (the first chip's words then
+/// reach into the second).
+#[test]
+fn the_attachment_strip_keeps_its_chips_and_follows_the_language_and_the_size() {
+    let (_app, _model, panel, mut view) = ready_panel();
+    let copy = |i, name: &str, revision: Option<&str>| AttachmentChoice {
+        id: hbs_assist::AttachmentId(i),
+        name: name.to_owned().into(),
+        redacted: false,
+        selected: true,
+        revision: revision.map(|r| r.to_owned().into()),
+        hidden: None,
+        step: None,
+        unopened: None,
+        stale: false,
+        carried: None,
+    };
+    let copies = vec![copy(0, "a.hbt", Some("r7")), copy(1, "b.hbt", None)];
+    view.update(|_, cx| panel.update(cx, |p, cx| p.attachment_labels(copies, cx)));
+    assert!(drawn(&mut view, "기준 판 r7"));
+    // The frame drawn right after a change, before the work that measures the chips runs.
+    let at_once = |view: &mut VisualTestContext, text: &str| {
+        view.update(|w, cx| w.draw(cx).clear(cx));
+        let selector: &'static str = Box::leak(hbs_ui::text_selector(text).into_boxed_str());
+        view.debug_bounds(selector).is_some()
+    };
+    let appearance = view.update(|_, cx| panel.read(cx).appearance.clone());
+    view.update(|_, cx| {
+        appearance.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::English, cx))
+    });
+    assert!(
+        at_once(&mut view, "a.hbt"),
+        "the chips while they are measured"
+    );
+    assert!(drawn(&mut view, "Base revision r7"));
+    assert!(!drawn(&mut view, "기준 판 r7"));
+    let size = |n| hbs_ui::metrics::FontSize::new(n).unwrap();
+    view.update(|_, cx| appearance.update(cx, |a, cx| a.set_fonts(size(20), size(20), cx)));
+    assert!(
+        at_once(&mut view, "a.hbt"),
+        "the chips while they are measured"
+    );
+    assert!(drawn(&mut view, "b.hbt"));
+    let first = view.debug_bounds("text:Base revision r7").unwrap();
+    let second = view.debug_bounds("text:b.hbt").unwrap();
+    assert!(
+        first.right() <= second.left(),
+        "the first chip's words {first:?} reach the second chip's {second:?}"
+    );
+}
+
 /// Package FU3-UI (owner check 3, the mock's `.permcard`: `padding: 8px 10px; gap: 8px`): a
 /// pending permission card has its title, its targets and its buttons 8 DIP apart, 8 DIP in from
 /// its top and 10 DIP from its side. Catches the 3.5 DIP gaps and the 7 DIP padding of before

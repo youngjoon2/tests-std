@@ -571,6 +571,21 @@ fn scripts_commands_and_profiles_come_from_the_index(cx: &mut TestAppContext) {
     assert_eq!(rows[4].note.as_deref(), Some("mixed.hbt"));
     assert_eq!(rows[5].note.as_deref(), Some("only.hbt"));
     assert_eq!(rows[2].depth, 2);
+    // C-F13 of the independent review of FU3: the rows choose their note's style. A section's
+    // count and a test file's number of tests are counts; a group's file is a note. Catches a
+    // style that does not follow the row (the arbitrary notes of the surface tests choose none).
+    use hbs_ui::tree::TreeDetailStyle::{Count, Note};
+    assert_eq!(
+        [0, 1, 3, 4, 6].map(|i| (rows[i].label.to_string(), rows[i].detail_style)),
+        [
+            ("Test scripts".to_owned(), Count),
+            ("mixed.hbt".to_owned(), Count),
+            ("Commands".to_owned(), Count),
+            ("cycle".to_owned(), Note),
+            ("DUT profiles".to_owned(), Count),
+        ]
+    );
+    assert_eq!(rows[1].note.as_deref(), Some("1"));
     let source = hbs_view_explorer::ExplorerSource::new(None, rows.clone().into());
     use hbs_ui::tree::TreeSource;
     assert_eq!(source.visual_depth(1, rows[1].depth), 0);
@@ -655,6 +670,11 @@ fn selected_profile_expands_declared_role_types_and_simulation(cx: &mut TestAppC
         Some(&scratch.root().join("board.dut.toml")),
     );
     assert_eq!(entries[3].note.as_deref(), Some("고름"));
+    // C-F13 of the independent review of FU3: the chosen profile's note is the accent.
+    assert_eq!(
+        entries[3].detail_style,
+        hbs_ui::tree::TreeDetailStyle::Accent
+    );
     assert_eq!(
         entries[4].label.as_str(),
         "역할 · 테스트가 장치를 부르는 이름"

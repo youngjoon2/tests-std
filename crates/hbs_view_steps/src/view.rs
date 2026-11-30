@@ -1588,10 +1588,10 @@ impl Render for StepsView {
                                         detail = detail.child(style.code_box(row.label.clone())).children(go);
                                     }
                                     if let Some(timing) = row.line.and_then(|line| self.built.as_ref()?.plans.get(&line)) {
-                                        detail = detail.child(detail_phrase(style, lang.label("Plan", "계획"), timing, false));
+                                        detail = detail.child(detail_phrase(style, &self.appearance, lang.label("Plan", "계획"), timing, false));
                                     }
                                     if let Some(reading) = row.line.and_then(|line| self.slot()?.readings.get(&line)) {
-                                        detail = detail.child(detail_phrase(style, lang.label("Reading", "읽기"), reading, true));
+                                        detail = detail.child(detail_phrase(style, &self.appearance, lang.label("Reading", "읽기"), reading, true));
                                     }
                                     detail
                                 },
@@ -1619,15 +1619,29 @@ impl Render for StepsView {
 /// Let the value fall below its key if a quantity or a status phrase needs the full column.
 fn detail_phrase(
     style: hbs_ui::UiStyle,
+    appearance: &Entity<UiAppearance>,
     key: &'static str,
     phrase: &crate::slots::DetailPhrase,
     reading: bool,
 ) -> gpui::Div {
     let text = phrase.text.clone();
+    let full = phrase.text.clone();
+    let look = appearance.clone();
     let value = div()
+        .id(if reading {
+            "slot-detail-reading"
+        } else {
+            "slot-detail-plan"
+        })
         .flex()
         .flex_wrap()
         .gap_x(px(style.metrics.space()))
+        // The whole line, states and their reasons whole, is the tooltip: a chunk wider than
+        // the column ends in an ellipsis (J87, `ux.md` 3 「계획 구간의 기준」).
+        .tooltip(move |_, cx| {
+            cx.new(|cx| hbs_ui::Tooltip::new(full.clone(), look.clone(), cx))
+                .into()
+        })
         // The chunks the plan's words give: a line breaks between two of them only. A chunk
         // wider than the column keeps one line and ends in an ellipsis (J34).
         .children(
@@ -1719,8 +1733,10 @@ fn role_row(
                 .flex()
                 .flex_col()
                 .child(
+                    // The mock's `.tl-lane .rn`: the code font at the label size `--lbl`
+                    // (judgment J80 2).
                     hbs_ui::TruncatedLabel::new(("slot-role", i), role.name.clone(), look.clone())
-                        .code()
+                        .code_label()
                         .stacked()
                         .color(hbs_ui::theme::Token::SyntaxFunction),
                 )

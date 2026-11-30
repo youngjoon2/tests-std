@@ -446,11 +446,36 @@ impl Rows {
         Some((self.files[file].document, offset.checked_sub(4)?))
     }
 }
+/// The whole words of a layer's summary, its freshness word included: the tooltip of a layer's
+/// row in the open documents' rows.
 pub(crate) fn layer_text(
     lang: hbs_ui::UiLanguage,
     layer: CheckLayer,
     record: &LayerRecord,
     profile: Option<&Path>,
+) -> String {
+    layer_words(lang, layer, record, profile, true)
+}
+
+/// The words a layer's row shows in the project's rows: [`layer_text`] without the freshness word
+/// of a current layer, since the panel's current layer shows neither the word `현재` nor its icon
+/// (`ux.md` 3, judgment J81 1; the open documents' rows do the same). A stale layer keeps
+/// ` · 낡음`.
+pub(crate) fn layer_row_text(
+    lang: hbs_ui::UiLanguage,
+    layer: CheckLayer,
+    record: &LayerRecord,
+    profile: Option<&Path>,
+) -> String {
+    layer_words(lang, layer, record, profile, false)
+}
+
+fn layer_words(
+    lang: hbs_ui::UiLanguage,
+    layer: CheckLayer,
+    record: &LayerRecord,
+    profile: Option<&Path>,
+    says_current: bool,
 ) -> String {
     // The bench layer names the profile it checked against (GEN-R-7).
     let label = match (layer, profile.and_then(Path::file_name)) {
@@ -489,7 +514,11 @@ pub(crate) fn layer_text(
                 .map(|(index, (_, n))| format!("{} {n}", severity_name(index, lang)))
                 .collect::<Vec<_>>()
                 .join(", ");
-            format!("{label}: {counts} · {}", age(lang, *freshness))
+            if says_current || *freshness == Freshness::Stale {
+                format!("{label}: {counts} · {}", age(lang, *freshness))
+            } else {
+                format!("{label}: {counts}")
+            }
         }
     }
 }
