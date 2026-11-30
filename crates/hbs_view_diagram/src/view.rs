@@ -1115,6 +1115,7 @@ impl Render for DiagramView {
                                 .py(style.metrics.scaled_px(8.))
                                 .items_start()
                                 .id("diagram-information")
+                                .debug_selector(|| "diagram-information".into())
                                 .flex_wrap()
                                 .overflow_y_scroll()
                                 .max_h_full()

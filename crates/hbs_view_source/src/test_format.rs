@@ -258,7 +258,6 @@ impl TestFormatView {
                         .when(code, |d| {
                             d.font_family(hbs_ui::metrics::CODE_FONT_FAMILY)
                                 .text_size(gpui::px(style.metrics.content_font_size()))
-                                .line_height(gpui::px(style.metrics.content_font_size() * 1.4))
                         })
                         .when(right, |d| d.text_right())
                         .when(small, |d| {

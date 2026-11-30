@@ -228,7 +228,7 @@ impl SourceView {
             .flex_1()
             // Path and scope share spare space once the diagnostic counts and
             // the full pack status have been laid out.
-            .flex_basis(px(style.metrics.rem_pixels(14.)))
+            .flex_basis(px(style.metrics.rem_pixels(5.1)))
             .overflow_hidden()
             .items_center()
             .gap(style.metrics.scaled_px(1.));
@@ -276,6 +276,7 @@ impl SourceView {
                     .child(path),
             )
         });
+        let has_scope = title.is_some();
         let trail = trail.when_some(title, |bar, title| {
             bar.min_w(px(style.metrics.rem_pixels(5.1)))
                 .child(style.breadcrumb_separator())
@@ -295,6 +296,7 @@ impl SourceView {
         let mut counts = div().flex().flex_none().items_center().gap(item_gap);
         let mut others = Vec::new();
         let mut has_counts = false;
+        let mut has_pack_state = false;
         for (i, (item, &(icon, tone))) in language
             .strip
             .iter()
@@ -312,13 +314,13 @@ impl SourceView {
             let full = item.text.clone();
             let look = self.appearance.clone();
             if item.kind == StripKind::Pack {
+                has_pack_state = true;
                 let (name, state) = full.split_once(": ").unwrap_or(("", &full));
                 // Separate flex items keep the actual admission state visible as the path
                 // and pack name surrender space to the fixed toolbar controls.
                 let pack = div()
                     .flex()
                     .items_center()
-                    .min_w_0()
                     .gap(gap)
                     .ml(item_gap - gap)
                     .child(
@@ -372,6 +374,7 @@ impl SourceView {
             };
             let indicator = div()
                 .id(("source-indicator", i))
+                .debug_selector(move || format!("source-indicator-{i}"))
                 .when(item.kind == StripKind::VerifiedPack, |d| {
                     d.ml(item_gap - gap)
                 })
@@ -416,13 +419,17 @@ impl SourceView {
         let path_counts = div()
             .flex()
             .flex_1()
-            .min_w(px(style.metrics.rem_pixels(5.1)))
+            .min_w_0()
+            .when(has_scope, |group| {
+                group.min_w(px(style.metrics.rem_pixels(5.1)))
+            })
             .items_center()
             .justify_end()
-            .flex_wrap()
+            .when(has_pack_state, |row| row.flex_wrap())
+            .flex_basis(px(style.metrics.rem_pixels(32.)))
             .gap_x(gap)
             .line_height(px(style.metrics.rem_pixels(0.98)))
-            .child(trail.flex_basis(px(style.metrics.rem_pixels(5.1))))
+            .child(trail)
             .when(has_counts, |row| row.child(counts));
         strip = strip.child(path_counts).children(others);
         strip
