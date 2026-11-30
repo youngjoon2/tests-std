@@ -40,18 +40,18 @@ pub enum PlanAnchor {
     ConditionStart,
 }
 impl PlanAnchor {
-    pub(crate) fn shared(self) -> hbs_workspace::PlanAnchor {
-        use hbs_workspace::PlanAnchor as Common;
+    /// The anchor's declared word (`ux.md` 3 「계획 구간의 기준」).
+    pub(crate) fn word(self) -> hbs_schema::language::StatusWord {
+        use hbs_schema::language::StatusWord;
         match self {
-            Self::ActionStart | Self::Window(WindowAnchor::Action) => Common::Action,
-            Self::PreviousLine => Common::PreviousLine,
-            Self::Window(WindowAnchor::Call) => Common::CallEnd,
-            Self::Window(WindowAnchor::Block) => Common::WindowStart,
-            Self::ConditionStart => Common::Condition,
+            Self::ActionStart => StatusWord::ActionCommand,
+            Self::Window(anchor) => hbs_plan::words::window_anchor(anchor),
+            Self::PreviousLine => StatusWord::EndOfPreviousLine,
+            Self::ConditionStart => StatusWord::ConditionMet,
         }
     }
     pub fn text(self, lang: hbs_ui::UiLanguage) -> &'static str {
-        self.shared().label_in(crate::model_language(lang))
+        self.word().label_with(lang.labels())
     }
 }
 
@@ -61,6 +61,11 @@ impl PlanAnchor {
 pub struct PlanInterval {
     pub anchor: PlanAnchor,
     pub length: Length,
+    /// A window's bar: the start delay `D` of `within D .. T` (package FU3-PLAN: its words say
+    /// from where to where the window is). `None` for every other mark.
+    pub delay: Option<Length>,
+    /// A window's bar: `within … full`. `false` for every other mark.
+    pub full: bool,
 }
 impl PlanInterval {
     /// The position word of every plan interval, `계획`, from its declared pair.

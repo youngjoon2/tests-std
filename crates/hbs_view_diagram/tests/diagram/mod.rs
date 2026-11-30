@@ -95,6 +95,56 @@ fn selected_source_line_and_legend_show_timing_without_assigning_an_unknown_leng
     });
 }
 
+/// Package FU3-PLAN (P2, P3): Selected draws a mark's words in the plan's chunks (the delayed
+/// window's `응답 뒤 200 ms부터 1 s까지` and `모름(장비 동작)` whole), the words are the plan's
+/// window words that the steps view's Details also shows, and the legend's hatching says the
+/// same `지령부터 응답까지, 모름(장비 동작)`. The head's words are the axis's and then the
+/// hatching's. Catches a label cut at its spaces again, a bar's words that leave out the delay,
+/// and a legend of other words than the windows'.
+#[gpui::test]
+fn selected_marks_and_the_legend_draw_the_plan_s_window_words(cx: &mut TestAppContext) {
+    let mut h = open(cx);
+    let doc = snapshot(&mut h);
+    publish(&mut h, hand::projection_suite());
+    h.update(|v, w, cx| v.select_line(doc.text.lines()[20].id, w, cx))
+        .unwrap();
+    h.draw();
+    let f = frame(&mut h);
+    let bar = f
+        .timeline
+        .unwrap_or_default()
+        .iter()
+        .find(|m| m.kind == MarkKind::WindowBar && m.source.line == doc.text.lines()[20].id)
+        .cloned()
+        .unwrap_or_else(|| panic!("the delayed window's bar"));
+    let interval = bar.interval.unwrap_or_else(|| panic!("the bar's interval"));
+    let hbs_view_diagram::PlanAnchor::Window(anchor) = interval.anchor else {
+        panic!("a window's anchor")
+    };
+    let words = hbs_plan::words::window(
+        anchor,
+        interval.delay,
+        interval.length,
+        interval.full,
+        hbs_schema::language::Language::Korean,
+    );
+    assert_eq!(bar.label.as_ref(), format!("창 · {}", words.text()));
+    assert!(words.text().contains("응답 뒤 200 ms부터 1 s까지"));
+    for chunk in ["200 ms부터", "1 s까지 ·", "모름(장비 동작)"] {
+        let selector = Box::leak(format!("text:{chunk}").into_boxed_str());
+        assert!(h.cx.debug_bounds(selector).is_some(), "{chunk}");
+    }
+    assert!(
+        h.cx.debug_bounds("text:지령부터 응답까지, 모름(장비 동작)")
+            .is_some()
+    );
+    let head = f.axis_caption.unwrap_or_else(|| panic!("the axis words"));
+    assert!(
+        head.ends_with("빗금: 지령부터 응답까지, 모름(장비 동작)"),
+        "{head}"
+    );
+}
+
 #[gpui::test]
 fn scrolling_the_narrow_information_pane_reveals_the_last_legend_item(cx: &mut TestAppContext) {
     use gpui::{Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, point, px, size};
@@ -145,14 +195,28 @@ fn hand_projection_draws_single_and_delayed_windows_and_relative_holds(cx: &mut 
         .iter()
         .find(|m| m.kind == MarkKind::Delay && m.source.line == doc.text.lines()[20].id)
         .unwrap_or_else(|| panic!("delay"));
+    // P3 of package FU3-PLAN: the delay and the end of a window under an action count from the
+    // response, and the time from the command to the response is not known to the plan; the
+    // bar's words are the window's from its line, as in the steps view.
     assert!(
         delay
             .label
-            .contains("계획 · 상대 · 기준 동작 지령 · 길이 200 ms"),
+            .contains("계획 · 상대 · 기준 동작 지령 · 응답 뒤 200 ms까지"),
         "{}",
         delay.label
     );
-    assert!(delay.label.contains("동작 지령부터 응답까지"));
+    assert!(delay.label.contains("지령부터 응답까지, 모름(장비 동작)"));
+    let bar = marks
+        .iter()
+        .find(|m| m.kind == MarkKind::WindowBar && m.source.line == doc.text.lines()[20].id)
+        .unwrap_or_else(|| panic!("bar"));
+    assert!(
+        bar.label.contains(
+            "창 · 계획 · 상대 · 기준 동작 지령 · 응답 뒤 200 ms부터 1 s까지 · 지령부터 응답까지, 모름(장비 동작)"
+        ),
+        "{}",
+        bar.label
+    );
     let hold = marks
         .iter()
         .find(|m| m.kind == MarkKind::HoldMark && m.source.line == doc.text.lines()[21].id)

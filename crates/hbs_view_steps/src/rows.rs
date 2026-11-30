@@ -3,23 +3,28 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui::SharedString;
+use hbs_plan::words::{self, Words};
 use hbs_plan::{
     Count, Lane, MarkMode, PlanValue, Projected, ProjectedKind, ProjectedMark, ProjectedWindow,
-    SourceMap, WindowAnchor,
+    SourceMap,
 };
+use hbs_schema::language::StatusWord;
 use hbs_text::{LineId, TextDocument};
 use hbs_ui::tree::{TreeRow, TreeSource};
 
-use hbs_workspace::{DocumentAnalysis, PlanAnchor};
+use hbs_workspace::DocumentAnalysis;
 
 use crate::CardRecord;
+use crate::slots::DetailPhrase;
 
 #[derive(Clone)]
 pub(crate) struct Row {
     pub(crate) line: Option<LineId>,
     pub(crate) parent: Option<usize>,
     pub(crate) label: SharedString,
-    pub(crate) detail: Option<SharedString>,
+    /// The row's plan words and their chunks (package FU3-PLAN): the tree shows the text, the
+    /// Details the chunks.
+    pub(crate) detail: Option<DetailPhrase>,
     details_only: bool,
     pub(crate) icon: Option<hbs_ui::icons::Icon>,
     pub(crate) container: bool,
@@ -106,7 +111,7 @@ impl Source {
                 {
                     None
                 } else {
-                    row.detail.clone()
+                    row.detail.as_ref().map(|detail| detail.text.clone())
                 },
                 icon: row.icon,
                 expanded: row
@@ -213,6 +218,12 @@ impl TreeSource for SlotRows {
             hbs_ui::tree::TreeLabelStyle::Default
         }
     }
+    /// A summary row's kind icon in its kind's color, as on the cards (견본 6판 `.srow2 .kc`).
+    fn row_icon_color(&self, i: usize) -> Option<hbs_ui::theme::Token> {
+        let summary = self.source.summaries.get(self.start + i)?.as_ref()?;
+        let error = self.source.rows.get(self.start + i)?.icon == Some(hbs_ui::icons::Icon::Error);
+        (self.scoped && !error).then(|| crate::slots::kind_color(summary.icon))
+    }
     fn row_style(&self, i: usize) -> hbs_ui::tree::TreeRowStyle {
         if self.scoped
             && self
@@ -292,8 +303,12 @@ impl Built {
             builder.file = projection.file;
             builder.parts(&projection.setup, None, false);
             for test in &projection.tests {
+                // The skip is one state with its reason: one chunk (`ux.md` 6).
                 let detail = test.skip.as_ref().map(|reason| {
-                    hbs_workspace::plan_skip_text_in(reason, crate::model_language(lang))
+                    Words::new().word(hbs_workspace::plan_skip_text_in(
+                        reason,
+                        crate::model_language(lang),
+                    ))
                 });
                 let parent =
                     builder.row(&test.source, None, test.title.clone(), detail, true, false);
@@ -350,11 +365,7 @@ impl Built {
             {
                 card.unresolved = true;
                 if let Some(&index) = builder.lines.get(&line.id) {
-                    builder.rows[index].detail = Some(
-                        hbs_schema::language::StatusWord::Unresolved
-                            .label_with(lang.labels())
-                            .into(),
-                    );
+                    builder.rows[index].detail = Some(unresolved_words(lang).into());
                     builder.rows[index].icon = Some(hbs_ui::icons::Icon::Error);
                 }
                 continue;
@@ -403,11 +414,7 @@ impl Built {
                         &step_source,
                         parent,
                         step_raw,
-                        Some(
-                            hbs_schema::language::StatusWord::Unresolved
-                                .label_with(lang.labels())
-                                .to_owned(),
-                        ),
+                        Some(unresolved_words(lang)),
                         true,
                         false,
                     );
@@ -424,11 +431,7 @@ impl Built {
                 });
             }
             if let Some(&index) = builder.lines.get(&line.id) {
-                builder.rows[index].detail = Some(
-                    hbs_schema::language::StatusWord::Unresolved
-                        .label_with(lang.labels())
-                        .into(),
-                );
+                builder.rows[index].detail = Some(unresolved_words(lang).into());
                 builder.rows[index].icon = Some(hbs_ui::icons::Icon::Error);
                 continue;
             }
@@ -437,11 +440,7 @@ impl Built {
                 line: Some(line.id),
                 parent,
                 label: raw.into(),
-                detail: Some(
-                    hbs_schema::language::StatusWord::Unresolved
-                        .label_with(lang.labels())
-                        .into(),
-                ),
+                detail: Some(unresolved_words(lang).into()),
                 details_only: false,
                 icon: Some(hbs_ui::icons::Icon::Error),
                 container: false,
@@ -502,10 +501,7 @@ impl Built {
         let plans = builder
             .lines
             .iter()
-            .filter_map(|(&line, &index)| {
-                let detail = builder.rows[index].detail.clone()?;
-                Some((line, crate::slots::DetailPhrase::new(detail, false)))
-            })
+            .filter_map(|(&line, &index)| Some((line, builder.rows[index].detail.clone()?)))
             .collect();
         let originals = builder
             .lines
@@ -625,7 +621,7 @@ impl Builder<'_> {
         source: &SourceMap,
         parent: Option<usize>,
         label: String,
-        detail: Option<String>,
+        detail: Option<Words>,
         container: bool,
         folded: bool,
     ) -> usize {
@@ -640,7 +636,7 @@ impl Builder<'_> {
             label: label.into(),
             icon: Some(hbs_ui::icons::Icon::Info),
             details_only: false,
-            detail: detail.map(SharedString::from),
+            detail: detail.map(DetailPhrase::from),
             container,
             initially_folded: folded,
         });
@@ -652,12 +648,11 @@ impl Builder<'_> {
         }
     }
     fn part(&mut self, part: &Projected, parent: Option<usize>, inside_step: bool) {
-        let length =
-            |value| hbs_workspace::plan_length_text_in(value, crate::model_language(self.lang));
-        let interval = |anchor, value| {
-            hbs_workspace::plan_interval_text_in(anchor, value, crate::model_language(self.lang))
-        };
         let lang = self.lang;
+        let language = crate::model_language(lang);
+        let length = move |value| words::length(value, language);
+        let interval = move |anchor, value| words::interval(anchor, value, language);
+        let plan = move || Words::new().word(StatusWord::Plan.label_with(lang.labels()));
         let raw = self.raw(&part.source);
         // The card the walk was in before this part, when this part is a card of its own.
         let mut outer = None;
@@ -677,107 +672,87 @@ impl Builder<'_> {
             });
             outer = Some(self.card.replace(part.source));
         }
+        // Each detail is composed in the chunks a line breaks between (package FU3-PLAN): the
+        // plan's words from `hbs_plan::words`, this view's words around them.
         let (detail, container, folded) = match &part.kind {
             ProjectedKind::Action(action) => (
-                interval(PlanAnchor::Action, action.length),
+                interval(StatusWord::ActionCommand, action.length),
                 !action.windows.is_empty(),
                 false,
             ),
             ProjectedKind::Wait { length: wait } => {
-                (interval(PlanAnchor::PreviousLine, *wait), false, false)
+                (interval(StatusWord::EndOfPreviousLine, *wait), false, false)
             }
             // FX-ASK2: a person line waits for the person's answer from the end of the line
             // before it; its length is the plan's unknown, never zero.
             ProjectedKind::Ask { length: wait } | ProjectedKind::Operator { length: wait } => {
-                (interval(PlanAnchor::PreviousLine, *wait), false, false)
+                (interval(StatusWord::EndOfPreviousLine, *wait), false, false)
             }
             ProjectedKind::WaitUntil {
                 length: wait,
                 timeout,
             } => (
-                format!(
-                    "{} · timeout {}",
-                    interval(PlanAnchor::PreviousLine, *wait),
-                    length(*timeout)
-                ),
+                interval(StatusWord::EndOfPreviousLine, *wait)
+                    .then()
+                    .word("timeout")
+                    .word(length(*timeout)),
                 false,
                 false,
             ),
             ProjectedKind::Repeat { count, .. } => (repeat_words(lang, *count), true, true),
-            ProjectedKind::ForEach { values, .. } => (
-                hbs_ui::ui_format!(
-                    lang,
-                    "Repeat value {}",
-                    "반복 값 {}",
-                    values
-                        .iter()
-                        .map(|value| plan_value(lang, value))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
-                true,
-                true,
-            ),
-            ProjectedKind::Call(_) => (
-                hbs_schema::language::StatusWord::Plan
-                    .label_with(lang.labels())
-                    .to_owned(),
-                true,
-                true,
-            ),
-            ProjectedKind::Step { .. } => (
-                hbs_schema::language::StatusWord::Plan
-                    .label_with(lang.labels())
-                    .to_owned(),
-                true,
-                false,
-            ),
+            ProjectedKind::ForEach { values, .. } => {
+                let mut words = Words::new().phrase(lang.label("Repeat value", "반복 값"));
+                for (n, value) in values.iter().enumerate() {
+                    if n > 0 {
+                        words = words.mark(",");
+                    }
+                    words = words.word(plan_value(lang, value));
+                }
+                (words, true, true)
+            }
+            ProjectedKind::Call(_) => (plan(), true, true),
+            ProjectedKind::Step { .. } => (plan(), true, false),
             ProjectedKind::Window(window) => (window_detail(lang, window), true, false),
-            ProjectedKind::Start(start) => (
-                match start.lane {
-                    Lane::Stopped(end) => match (end.file == self.file)
-                        .then(|| self.text.line(end.line))
-                        .flatten()
-                    {
-                        Some(line) => hbs_ui::ui_format!(
-                            lang,
-                            "Plan · Resource lane → stop · line {}",
-                            "계획 · 자원 레인 → stop · 줄 {}",
-                            line.number
-                        ),
-                        None => hbs_ui::ui_format!(
-                            lang,
-                            "Plan · Resource lane → stop · File {} · Source line unknown",
-                            "계획 · 자원 레인 → stop · 파일 {} · 원문 줄 알 수 없음",
-                            end.file
-                        ),
+            ProjectedKind::Start(start) => {
+                let lane = plan()
+                    .then()
+                    .word(lang.label("Resource", "자원"))
+                    .word(lang.label("lane →", "레인 →"));
+                (
+                    match start.lane {
+                        Lane::Stopped(end) => match (end.file == self.file)
+                            .then(|| self.text.line(end.line))
+                            .flatten()
+                        {
+                            Some(line) => lane.word("stop").then().word(hbs_ui::ui_format!(
+                                lang,
+                                "line {}",
+                                "줄 {}",
+                                line.number
+                            )),
+                            None => lane
+                                .word("stop")
+                                .then()
+                                .word(hbs_ui::ui_format!(lang, "File {}", "파일 {}", end.file))
+                                .then()
+                                .phrase(lang.label("Source line unknown", "원문 줄 알 수 없음")),
+                        },
+                        Lane::Held => lane.word(lang.label("Released by engine", "엔진이 해제")),
                     },
-                    Lane::Held => lang
-                        .label(
-                            "Plan · Resource lane → Released by engine",
-                            "계획 · 자원 레인 → 엔진이 해제",
-                        )
-                        .to_owned(),
-                },
-                !start.windows.is_empty(),
-                false,
-            ),
+                    !start.windows.is_empty(),
+                    false,
+                )
+            }
             ProjectedKind::Check
             | ProjectedKind::Let { .. }
             | ProjectedKind::Stop { .. }
-            | ProjectedKind::Attach { .. } => (
-                hbs_schema::language::StatusWord::Plan
-                    .label_with(lang.labels())
-                    .to_owned(),
-                false,
-                false,
-            ),
+            | ProjectedKind::Attach { .. } => (plan(), false, false),
             other => (
-                hbs_ui::ui_format!(
+                Words::new().word(hbs_ui::ui_format!(
                     lang,
                     "Value unknown to this version {other:?}",
                     "이 버전이 모르는 값 {other:?}"
-                ),
+                )),
                 false,
                 false,
             ),
@@ -843,7 +818,7 @@ impl Builder<'_> {
             }
             ProjectedKind::Step { parts, .. } => self.parts(parts, Some(index), true),
             ProjectedKind::Repeat { count, parts } => {
-                self.loops.push(repeat_words(lang, *count));
+                self.loops.push(repeat_words(lang, *count).text());
                 self.parts(parts, Some(index), inside_step);
                 self.loops.pop();
             }
@@ -899,18 +874,20 @@ impl Builder<'_> {
         self.lanes.push((card, lane));
     }
     fn mark(&mut self, mark: &ProjectedMark, parent: usize) {
-        let interval = |anchor, value| {
-            hbs_workspace::plan_interval_text_in(anchor, value, crate::model_language(self.lang))
-        };
         let lang = self.lang;
         let detail = match mark.mode {
-            MarkMode::Expect { hold: Some(hold) } => interval(PlanAnchor::Condition, hold),
-            MarkMode::Expect { hold: None } => "expect".to_owned(),
-            MarkMode::Always => "always ━━━".to_owned(),
-            MarkMode::Never => "never ////".to_owned(),
-            MarkMode::Let { slot } => {
-                hbs_ui::ui_format!(lang, "let · Slot {}", "let · 슬롯 {}", slot.0)
+            MarkMode::Expect { hold: Some(hold) } => {
+                words::interval(StatusWord::ConditionMet, hold, crate::model_language(lang))
             }
+            MarkMode::Expect { hold: None } => Words::new().word("expect"),
+            MarkMode::Always => Words::new().word("always").word("━━━"),
+            MarkMode::Never => Words::new().word("never").word("////"),
+            MarkMode::Let { slot } => Words::new().word("let").then().word(hbs_ui::ui_format!(
+                lang,
+                "Slot {}",
+                "슬롯 {}",
+                slot.0
+            )),
         };
         let index = self.row(
             &mark.source,
@@ -924,41 +901,33 @@ impl Builder<'_> {
     }
 }
 
+/// The `Unresolved` word of a line the plan has no node of, one chunk.
+fn unresolved_words(lang: hbs_ui::UiLanguage) -> Words {
+    Words::new().word(StatusWord::Unresolved.label_with(lang.labels()))
+}
 /// The words of a `repeat`'s count: the row's detail and the loop of a lane inside it.
-fn repeat_words(lang: hbs_ui::UiLanguage, count: Count) -> String {
+fn repeat_words(lang: hbs_ui::UiLanguage, count: Count) -> Words {
+    let repeat = Words::new().word(lang.label("Repeat", "반복"));
     match count {
-        Count::Known(count) => hbs_ui::ui_format!(lang, "Repeat {count}", "반복 {count}"),
-        Count::Slot(slot) => hbs_ui::ui_format!(
+        Count::Known(count) => repeat.word(count.to_string()),
+        Count::Slot(slot) => repeat.word(hbs_ui::ui_format!(
             lang,
-            "Repeat unknown (slot {})",
-            "반복 모름(슬롯 {})",
+            "unknown (slot {})",
+            "모름(슬롯 {})",
             slot.0
-        ),
+        )),
     }
 }
-fn window_detail(lang: hbs_ui::UiLanguage, window: &ProjectedWindow) -> String {
-    let anchor = match window.anchor {
-        WindowAnchor::Action => PlanAnchor::Action,
-        WindowAnchor::Call => PlanAnchor::CallEnd,
-        WindowAnchor::Block => PlanAnchor::WindowStart,
-    };
-    let language = crate::model_language(lang);
-    let mut label = hbs_workspace::plan_interval_text_in(anchor, window.length, language);
-    if window.anchor == WindowAnchor::Action {
-        label.push_str(lang.label(" (from command to response)", " (동작 지령부터 응답까지)"));
-    }
-    if let Some(delay) = window.delay {
-        let delay = hbs_workspace::plan_length_text_in(delay, language);
-        label.push_str(&hbs_ui::ui_format!(
-            lang,
-            " · Start {delay}",
-            " · 시작 {delay}"
-        ));
-    }
-    if window.full {
-        label.push_str(" · full");
-    }
-    label
+/// The words of a window from the line it stands under (`hbs_plan::words::window`, design
+/// 6.5): the diagram's window mark has the same words.
+fn window_detail(lang: hbs_ui::UiLanguage, window: &ProjectedWindow) -> Words {
+    words::window(
+        window.anchor,
+        window.delay,
+        window.length,
+        window.full,
+        crate::model_language(lang),
+    )
 }
 fn plan_value(lang: hbs_ui::UiLanguage, value: &PlanValue) -> String {
     let literal = |value| hbs_workspace::value_text_in(value, crate::model_language(lang));
@@ -981,8 +950,8 @@ fn plan_value(lang: hbs_ui::UiLanguage, value: &PlanValue) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hbs_plan::{Length, LengthUnknown};
-    use hbs_workspace::Language;
+    use hbs_plan::{Length, LengthUnknown, WindowAnchor};
+    use hbs_workspace::{Language, PlanAnchor};
     fn interval(anchor: PlanAnchor, value: Length) -> String {
         hbs_workspace::plan_interval_text_in(anchor, value, Language::Korean)
     }
@@ -990,7 +959,49 @@ mod tests {
         hbs_workspace::plan_length_text_in(value, Language::Korean)
     }
 
-    /// C1/C2: catches converting the end T into T-D, a missing anchor, and unknown-to-zero.
+    /// Package FU3-PLAN: the plan's words the views draw (`hbs_plan::words`) are the words the
+    /// other screens write with `hbs_workspace` (the run view, the assembly): every length and
+    /// every anchor's interval in both languages. Catches the two sets of words drifting apart
+    /// while the workspace's still stand beside the plan's.
+    #[test]
+    fn the_plan_s_words_are_the_workspace_s_words() {
+        let lengths = [
+            Length::Known(hbs_schema::Nanos(0)),
+            Length::Known(hbs_schema::Nanos(7)),
+            Length::Known(hbs_schema::Nanos(1_500)),
+            Length::Known(hbs_schema::Nanos(2_000_000)),
+            Length::Known(hbs_schema::Nanos(3_000_000_000)),
+            Length::Unknown(LengthUnknown::Action),
+            Length::Unknown(LengthUnknown::Until),
+            Length::Unknown(LengthUnknown::Slot(hbs_plan::SlotId(2))),
+            Length::Unknown(LengthUnknown::Person),
+        ];
+        let anchors = [
+            (PlanAnchor::Action, StatusWord::ActionCommand),
+            (PlanAnchor::PreviousLine, StatusWord::EndOfPreviousLine),
+            (PlanAnchor::CallEnd, StatusWord::EndOfCall),
+            (PlanAnchor::Condition, StatusWord::ConditionMet),
+            (PlanAnchor::WindowStart, StatusWord::WindowStart),
+        ];
+        for language in [Language::English, Language::Korean] {
+            for value in lengths {
+                assert_eq!(
+                    words::length(value, language),
+                    hbs_workspace::plan_length_text_in(value, language)
+                );
+                for (shared, word) in anchors {
+                    assert_eq!(
+                        words::interval(word, value, language).text(),
+                        hbs_workspace::plan_interval_text_in(shared, value, language)
+                    );
+                }
+            }
+        }
+    }
+
+    /// C1/C2 and P3 of package FU3-PLAN: catches converting the end T into T-D, a missing
+    /// anchor, unknown-to-zero, and an action window whose length reads as the time from the
+    /// command to the response.
     #[test]
     fn prepared_window_labels_keep_endpoint_anchor_and_unknown_reason() {
         let document = TextDocument::parse(b"within 200 ms .. 1 s full\n").unwrap();
@@ -1016,15 +1027,19 @@ mod tests {
             marks: vec![],
         };
         assert_eq!(
-            window_detail(hbs_ui::UiLanguage::Korean, &window),
-            "계획 · 상대 · 기준 동작 지령 · 길이 1 s (동작 지령부터 응답까지) · 시작 200 ms · full"
+            window_detail(hbs_ui::UiLanguage::Korean, &window).text(),
+            "계획 · 상대 · 기준 동작 지령 · 응답 뒤 200 ms부터 1 s까지 · 지령부터 응답까지, 모름(장비 동작) · full"
+        );
+        assert_eq!(
+            window_detail(hbs_ui::UiLanguage::English, &window).text(),
+            "Plan · Relative · Anchor Action command · From 200 ms to 1 s after the response · Command to response, Unknown (device action) · full"
         );
         window.anchor = WindowAnchor::Call;
         window.delay = None;
         window.length = Length::Unknown(LengthUnknown::Slot(hbs_plan::SlotId(3)));
         window.full = false;
         assert_eq!(
-            window_detail(hbs_ui::UiLanguage::Korean, &window),
+            window_detail(hbs_ui::UiLanguage::Korean, &window).text(),
             "계획 · 상대 · 기준 call 끝 · 길이 모름(슬롯 3)"
         );
         assert_eq!(
@@ -1069,7 +1084,7 @@ mod tests {
         );
         window.anchor = WindowAnchor::Block;
         assert_eq!(
-            window_detail(hbs_ui::UiLanguage::Korean, &window),
+            window_detail(hbs_ui::UiLanguage::Korean, &window).text(),
             "계획 · 상대 · 기준 창 시작 · 길이 모름(슬롯 3)"
         );
         assert_eq!(

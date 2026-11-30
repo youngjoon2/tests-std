@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use gpui::SharedString;
-use hbs_plan::{Length, LengthUnknown, ProjectedWindow, SourceMap, WindowAnchor};
+use hbs_plan::{Length, ProjectedWindow, SourceMap, WindowAnchor};
 use hbs_text::LineId;
 use hbs_ui::lane::{Axis, LaneShape, LaneStart};
 
@@ -69,7 +69,7 @@ pub(crate) struct Pending {
 /// The words of a window's span: its start (the delay, or `기준` without one), its end and
 /// `full` (`200 ms ━ 1 s · full`). An unknown value is `모름(이유)`.
 pub(crate) fn window_span(lang: hbs_ui::UiLanguage, window: &ProjectedWindow) -> String {
-    let length = |value| hbs_workspace::plan_length_text_in(value, crate::model_language(lang));
+    let length = |value| hbs_plan::words::length(value, crate::model_language(lang));
     let start = window
         .delay
         .map_or_else(|| lang.label("Anchor", "기준").to_owned(), length);
@@ -143,21 +143,18 @@ pub(crate) fn card_lanes(
         .label("Window lanes · Plan · Relative", "창 레인 · 계획 · 상대")
         .to_owned();
     if known().next().is_some() {
-        let length = |value| hbs_workspace::plan_length_text_in(value, crate::model_language(lang));
+        let language = crate::model_language(lang);
         let scale = axis.scale().label(lang);
         caption.push_str(&hbs_ui::ui_format!(
             lang,
             " · {scale} · Anchor ━ {}",
             " · {scale} · 기준 ━ {}",
-            length(Length::Known(hbs_schema::Nanos(axis.span())))
+            hbs_plan::words::length(Length::Known(hbs_schema::Nanos(axis.span())), language)
         ));
         if lead {
-            caption.push_str(&hbs_ui::ui_format!(
-                lang,
-                " · Hatched: command to response, {}",
-                " · 빗금: 지령부터 응답까지, {}",
-                length(Length::Unknown(LengthUnknown::Action))
-            ));
+            // The hatching's words, the same as the diagram's (package FU3-PLAN).
+            caption.push_str(" · ");
+            caption.push_str(&hbs_plan::words::hatched(language).text());
         }
     }
     let lanes = pending
@@ -193,6 +190,7 @@ pub(crate) type LanesByCard = std::collections::HashMap<LineId, Arc<CardLanes>>;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hbs_plan::LengthUnknown;
     use hbs_schema::Nanos;
     use hbs_text::TextDocument;
     use hbs_ui::UiLanguage;
@@ -242,7 +240,7 @@ mod tests {
             (
                 UiLanguage::English,
                 "Repeat 3",
-                "Window lanes · Plan · Relative · Proportional axis · Anchor ━ 3 s · Hatched: command to response, Unknown (device action)",
+                "Window lanes · Plan · Relative · Proportional axis · Anchor ━ 3 s · Hatched: Command to response, Unknown (device action)",
                 "Repeat 3 · each round",
                 "Anchor ━ Unknown (slot 2)",
             ),
