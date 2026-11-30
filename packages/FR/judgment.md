@@ -1461,4 +1461,9 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
     - 실패한 적이 없다.
     - 고치려면 손으로 쓴 팩 다이제스트를 다시 지어야 한다(fixture의 손 값 변경).
     - 이어받기 안내 3.4절에 열림으로 둔다(FU3-DOC).- **J76 끊긴 실행의 4가 먼저다(FU3-ENG 검토 「계약의 문제」).** `output_failed`·`protocol_fault`로 끊긴 실행의 접힌 코드가 4면 엔진의 끝 코드는 4다. 설계 7장의 「4는 다른 코드보다 먼저」를 따른다. J73의 「지금대로 2」는 끊긴 실행이 4가 아닐 때다.
-- **FU3-ENG 검토(수정 필요)의 판정.** L1(주도 세션의 인수 gate, 응답 신호 없이 실행을 기다리는 시험)과 F1~F8을 모두 받아들인다. F8의 `hbs_files.md` 줄만 FU3-DOC로 넘긴다. F4 때문에 범위에 `hbs_rpc`를 더한다. `packages/FU3-ENG/fix.md`.
+- **FU3-ENG 검토(수정 필요)의 판정.** L1(주도 세션의 인수 gate, 응답 신호 없이 실행을 기다리는 시험)과 F1~F8을 모두 받아들인다. F8의 `hbs_files.md` 줄만 FU3-DOC로 넘긴다. F4 때문에 범위에 `hbs_rpc`를 더한다. `packages/FU3-ENG/fix.md`.- **J77 FU3-PLAN 보고의 이의와 요청.**
+  - 이의 셋은 받아들인다. CSV 세부 열 18 rem은 계약 J34, 대기의 Timeline 레인은 계약 56(레인은 창), Rows 행 높이는 키트의 몫이다.
+  - 요청 1~4는 물결 2의 FU3-KIT에 넘긴다: `hbs_workspace`의 계획 낱말을 `hbs_plan::words`에 맡겨 중복을 없앰, `CsvTable`·`CsvRow`의 다시 내보내기, 키트 `TruncatedLabel`의 글자 아래 잘림, 키트 Tree의 행 높이.
+  - 요청 5(`scenario-csv.md`)는 FU3-DOC에 넘긴다.
+  - 사고: 하위 에이전트가 상대 경로로 main 작업 트리에 파일 둘을 썼다가 되돌렸다. 주도 세션이 main이 깨끗함을 확인했다. 띄우는 글에 이미 「자기 worktree 밖, 특히 D:\hbstudio는 고치지 않는다」가 있다. 물결 2부터 「셸의 현재 폴더를 자기 worktree로 두고, 파일 도구에는 절대 경로만 준다」를 더한다.
+- **FU3-TOOL 요청 1(의존성 라이선스 본문).** 물결 2의 FU3-LIC가 한다. `dependencies.md` 5장이 설치본에 넣는다고 정한 것이다. 고정한 판(Cargo.lock)의 소스에서 오프라인으로 옮기고, 허용 의존성 밖의 도구는 들이지 않는다. 요청 2(`hbs_ui/NOTICE.md`의 낡은 두 줄)도 FU3-LIC가 한다.
