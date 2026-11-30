@@ -16,7 +16,7 @@
 
 ## 끝내기와 실제 종료
 
-정상 `end_session`은 `Ending`을 발행하고 33d의 shutdown 답 뒤에 제어 표준입력을 닫는다. 창이나 앱이 떠나면 `abandon_session(cx)`가 해당 세대의 심장박동을 해제하고 shutdown을 보내지 않고 제어 입력을 닫는다. 열기가 아직 진행 중이면 그 열기가 돌아오는 즉시 악수 없이 닫는다. 이미 보내 둔 악수가 늦게 돌아와도 Ready나 새 송신 손잡이를 발행하지 않는다. 같은 세대에서 여러 번 호출해도 닫기 한 번이고, Station을 유지하면 OS의 실제 종료를 계속 관찰한다. 종료 요청을 보냈거나 제어 통로가 끊어져도 프로세스가 끝났다고 할 수 없다. 33d의 `control_end`가 통로 끝을 관찰하면 그 원인을 `ControlEnded(EngineEnd)`에 보존한다. `EngineControl::process_exit`가 OS의 수치 종료 상태를 관찰해야 `Ended(Exited {code})`가 된다. OS가 수치를 주지 않았으면 `ExitedWithoutCode`다. EOF만 본 동안에는 통로 끝과 종료 미확인을 보인다. 먼저 관찰한 종료를 늦은 통로 사건이나 이전 세대의 사건으로 되돌리지 않는다. 강제 종료 권한은 없다. 판정 53과 33d가 근거다.
+정상 `end_session`은 `Ending`을 발행하고 33d의 shutdown 답 뒤에 제어 표준입력을 닫는다. 창이나 앱이 떠나면 `abandon_session(cx)`가 해당 세대의 심장박동을 해제하고 shutdown을 보내지 않고 제어 입력을 닫는다. 열기가 아직 진행 중이면 그 열기가 돌아오는 즉시 악수 없이 닫는다. 이미 보내 둔 악수가 늦게 돌아와도 Ready나 새 송신 손잡이를 발행하지 않는다. 같은 세대에서 여러 번 호출해도 닫기 한 번이고, Station을 유지하면 OS의 실제 종료를 계속 관찰한다. 종료 요청을 보냈거나 제어 통로가 끊어져도 프로세스가 끝났다고 할 수 없다. 33d의 `control_end`가 통로 끝을 관찰하면 그 원인을 `ControlEnded(EngineEnd)`에 보존한다. `EngineControl::process_exit`가 OS의 수치 종료 상태를 관찰해야 `Ended(Exited {code})`가 된다. OS가 수치를 주지 않았으면 `ExitedWithoutCode`다. EOF만 본 동안에는 통로 끝과 종료 미확인을 보인다. 먼저 관찰한 종료를 늦은 통로 사건이나 이전 세대의 사건으로 되돌리지 않는다. 강제 종료 권한은 없다. 판정 53과 33d가 근거다. 뒤에 바뀜(꾸러미 FU3-ENG, main `5c76336`, 주도 세션 판정 J73·J75·J76): `Exited {code}`의 코드는 엔진이 정하고 Station은 그것을 해석하지 않고 「종료 코드 {code}」(`SessionEnd::message_in`)로 보인다. 정상 `end_session`(shutdown 답 뒤의 입력 닫기)과 쥔 것이 없을 때의 `abandon_session`은 0이다. 실행이나 열린 벤치 연결이 있는 동안 제어 입력이 끝났거나 심장박동이 끊긴 세션은 2이고, 그 제어 상실이 끊은 실행의 끝 상태가 확인되지 않았으면 4다([hbs_cli.md](hbs_cli.md#225-엔진-제어와-콘솔) 22.5절). 앞에는 제어 입력의 끝과 심장박동 만료가 실행을 끊어도 0이었다.
 
 ## 시험 경계
 

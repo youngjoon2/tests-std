@@ -274,10 +274,10 @@ There is no installer in this repository. One command builds the product executa
 ops\build-app.cmd
 ```
 
-Then start `target\app\hbstudio.exe`. The programs find one another by place, never through PATH, and the folder holds what they look for: `hbstudio.exe` starts the `hbs.exe` in its own folder; `hbs.exe` uses the `hbs-sim.exe`, the `hbs-driver-std.exe` and the product pack folder `packs\` (a copy of this repository's [`packs/`](packs)) beside it; the AI assistant needs `hbs_knowledge_mcp.exe` there, and AI operation `hbs_control_mcp.exe`. `templates\` is a copy of [`templates/`](templates), the driver template packs to copy from. `.\tools\cargo.ps1 build --release -p hbstudio` alone builds only `hbstudio.exe`.
+Then start `target\app\hbstudio.exe`. The programs find one another by place, never through PATH, and the folder holds what they look for: `hbstudio.exe` starts the `hbs.exe` in its own folder; `hbs.exe` uses the `hbs-sim.exe`, the `hbs-driver-std.exe` and the product pack folder `packs\` (a copy of this repository's [`packs/`](packs)) beside it; the AI assistant needs `hbs_knowledge_mcp.exe` there, and AI operation `hbs_control_mcp.exe`. `templates\` is a copy of [`templates/`](templates), the driver template packs to copy from. `notices\` holds the licenses: the repository's two, the notices of the third-party code, values and files the executables carry (the `NOTICE.md` files with the font, icon, color and GPUI licenses they name, each at its path in the tree), and `notices\third-party\`, a copy of [`third-party/`](third-party/README.md): the list of the external packages the executables link, with their license texts. No program reads that folder; it is for the people who get the folder. `.\tools\cargo.ps1 build --release -p hbstudio` alone builds only `hbstudio.exe`.
 
 - The script checks the shell first, as `env` does, and builds through `tools\cargo.ps1` or `tools\cargo.cmd` (`build --release --locked`, the same build slots).
-- Each run lays out `target\app\` anew and removes nothing outside it. When the build fails, the folder is left as it was; the last line says why, and the exit code is not 0.
+- Each run lays out `target\app\` anew and removes nothing outside it. When the build fails, or the tree lacks a notice or `third-party\`, the folder is left as it was; the last line says why, and the exit code is not 0.
 - The debugger drivers `hbs-driver-gdb.exe` and `hbs-driver-t32.exe` are not in it: they run only from the folder of a debugger pack that lists them.
 
 From there, the manual's [빠른 시작](docs/manual/README.md#빠른-시작) (quick start) walks through the first run; from the command line, `target\app\hbs.exe` runs the example of [A first test](#a-first-test).
@@ -305,6 +305,7 @@ packs/std/     the product pack: types supply, relay, debugger, console, can, an
 templates/     the welcome example and the driver template packs
 conformance/   conformance test vectors per device type
 fixtures/      hand-written test data, by stage
+third-party/   the license texts of the external packages the executables link (written by tools\third-party.ps1)
 docs/          design, decisions, contracts, rules, specifications, process, user manual
 ops/           shell checks, first-time setup, package worktrees, the commit hook
 tools/         the gate, the cargo wrappers with build slots, layer and scan policies
@@ -336,3 +337,4 @@ From the repository's `NOTICE.md` files ([`crates/hbs_ui/NOTICE.md`](crates/hbs_
 - **One Dark and One Light** color values, transcribed from Zed's `assets/themes/one/one.json` at the same commit. MIT, Copyright (c) 2014 GitHub Inc.
 - **[Lucide](https://github.com/lucide-icons/lucide/releases/tag/0.577.0) 0.577.0** icons, unchanged SVG files. ISC, with the MIT notice for the portions derived from Feather, Copyright (c) 2013-present Cole Bemis.
 - The look, layout, keys and interaction follow **Zed** as their reference (decision D5, [`docs/spec/zed-reference.md`](docs/spec/zed-reference.md)).
+- The external packages the executables link, from crates.io and the Zed repository, keep their own licenses: [`third-party/README.md`](third-party/README.md) lists each with its version, source, license expression and license texts.

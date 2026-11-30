@@ -1,6 +1,6 @@
 # 이어받기 안내
 
-main `2461e1b`(`2461e1bd94cccac89e16647198ac8e6fe1ab06b1`) 기준이다. 이 저장소를 처음 이어받는 사람(새 주도 세션, 구현·검토 에이전트, 사람 기여자)이 어디서 시작하고, 지금 무엇이 끝났고 무엇이 열려 있고, 처음에 무엇을 할지 적는다. 이 문서는 주도 세션이 고친다.
+main `7edf2ef`(`7edf2ef9e7ddd39d5faf6b26cb72e89070ca6745`) 기준이다. 이 저장소를 처음 이어받는 사람(새 주도 세션, 구현·검토 에이전트, 사람 기여자)이 어디서 시작하고, 지금 무엇이 끝났고 무엇이 열려 있고, 처음에 무엇을 할지 적는다. 이 문서는 주도 세션이 고친다.
 
 - 2절과 3절은 기준 커밋의 사진이다. 그 뒤의 상태는 실시간 원천에서 읽는다: 조율 가지 `coord`의 `BOARD.md`(보드), 조율 가지 `coord`의 `packages/FR/owner-checks.md`(소유자 확인 목록), [수용 체크리스트](../spec/requirements.md#4-수용-체크리스트). 이 PC에서 조율 가지는 `D:\hbstudio-wt\coord`에 있다([setup.md](setup.md) 2절).
 - 절차는 되풀이하지 않는다. 주도 세션의 절차는 [lead.md](lead.md), 꾸러미의 흐름과 파일 형식은 [workflow.md](workflow.md), 에이전트의 규칙은 [AGENTS.md](../../AGENTS.md), 이 PC의 배치는 [setup.md](setup.md), 도구는 [tools/README.md](../../tools/README.md)다.
@@ -27,9 +27,9 @@ main `2461e1b`(`2461e1bd94cccac89e16647198ac8e6fe1ab06b1`) 기준이다. 이 저
 
 ## 2. 지금 상태 (main `7e4c32e`)
 
-기준은 이 문서 머리의 main `2461e1b`다. 절 제목의 `7e4c32e`는 앞 기준이다(제목은 앵커라 그대로 둔다). 3.4절의 「닫힘(`fbc03dc`)」은 그 뒤의 병합 하나(이 문서를 고친 꾸러미 FU-DOC)가 닫은 것이다.
+기준은 이 문서 머리의 main `7edf2ef`다. 절 제목의 `7e4c32e`는 앞 기준이다(제목은 앵커라 그대로 둔다). 3.4절의 「닫힘(꾸러미 FU3-DOC)」은 그 뒤의 병합 하나(이 문서를 고친 꾸러미 FU3-DOC)가 닫은 것이다. 그 main 커밋은 주도 세션이 병합 뒤에 적는다.
 
-설계 12장의 단계 0~7, 그 뒤의 전체 검토와 수정 물결, AI 조작과 그 후속, 문서 정리, 소유자의 답 L1~L3, 경미한 후속 후보의 정리(FU)가 모두 main에 병합됐다. 아래 커밋은 모두 `git log --first-parent 2461e1bd`에 있다.
+설계 12장의 단계 0~7, 그 뒤의 전체 검토와 수정 물결, AI 조작과 그 후속, 문서 정리, 소유자의 답 L1~L3, 경미한 후속 후보의 정리(FU), 토글 스위치의 모서리, 화면 다듬기와 그 소유자 리뷰 회차, 설명서 사진, 두 번째 블랙박스 검토와 그 고침, 남은 후속의 정리(FU3)가 모두 main에 병합됐다. 아래 커밋은 모두 `git log --first-parent 7edf2ef9`에 있다.
 
 ### 2.1 끝난 것과 근거
 
@@ -52,7 +52,13 @@ main `2461e1b`(`2461e1bd94cccac89e16647198ac8e6fe1ab06b1`) 기준이다. 이 저
 | 문서 정리 물결 1: 기능 사양서, 실행 구조, 코드 지도 셋 | `9b7e07e`, `1128499`, `d5a03f5`, `b9a3f92`, `72ad54d` | 판정 파일 「DOC-SET 물결 1」 |
 | 문서 정리 물결 2: 코드 지도의 색인과 이 문서(DOC-HAND), 계약 문서·요구·등록부·설계의 글을 코드에 맞춤(DOC-ALIGN) | `65182af`, `7e4c32e` | [ADR 0047](../adr/0047-containment-and-orphan-check-at-bench-binding.md). 판정 파일 「DOC-SET 물결 2」 |
 | 문서 정리의 남은 끝(DOC-LAST), 소유자 답 L1~L3: 창의 바깥 모서리(WIN-CORNER), 앱 실행 폴더(APP-DIR), 라이선스(LIC), 지금 std 0.7.1의 글(STD-TEXT) | `003e225`, `076b1d2`, `b4e9237`, `1b556ee`, `692a7ad` | [ADR 0048](../adr/0048-license-mit-or-apache-2.0.md), [ADR 0049](../adr/0049-square-window-corners.md). 판정 파일 「DOC-SET 물결 2」, 「소유자 답 2026-11-29」 |
-| 경미한 후속 후보의 정리(FU): 대화 닫기 검토의 경미 넷과 견본 창의 토글(FU-GA), 시작한 쪽의 글과 셸 키의 묶음(FU-GB), 적합성 글의 두 언어와 손 다이제스트 판 4(FU-ENG), 모니터 값의 글과 닫힌 연결의 머리(FU-RUN), gate의 `links` 단계·앱 실행 폴더 검사·`invoke-path`·`testBins`·`hbs_rpc` 시험 하나(FU-TOOL), 입력 한도와 `WireError`의 두 언어 글(FU-LANG), 실행 패널의 벤치 값 검증 수준(FU-RUN2), 넘은 입력 한도의 값(FU-LIM) | `2dbda47`, `af19d08`, `6ca81d7`, `db033b9`, `e7fef78`, `80c44b1`, `9b3e1bb`, `2461e1b` | 판정 파일 「FU: 경미한 후속 후보의 정리」. 공통 지시는 조율 가지 `coord`의 `packages/FU/common.md`. 아래 3.4절의 「닫힘」 |
+| 경미한 후속 후보의 정리(FU): 대화 닫기 검토의 경미 넷과 견본 창의 토글(FU-GA), 시작한 쪽의 글과 셸 키의 묶음(FU-GB), 적합성 글의 두 언어와 손 다이제스트 판 4(FU-ENG), 모니터 값의 글과 닫힌 연결의 머리(FU-RUN), gate의 `links` 단계·앱 실행 폴더 검사·`invoke-path`·`testBins`·`hbs_rpc` 시험 하나(FU-TOOL), 입력 한도와 `WireError`의 두 언어 글(FU-LANG), 실행 패널의 벤치 값 검증 수준(FU-RUN2), 넘은 입력 한도의 값(FU-LIM), 그 문서 몫(FU-DOC) | `2dbda47`, `af19d08`, `6ca81d7`, `db033b9`, `e7fef78`, `80c44b1`, `9b3e1bb`, `2461e1b`, `fbc03dc`(상태 칸 `ff9eff7`) | 판정 파일 「FU: 경미한 후속 후보의 정리」. 공통 지시는 조율 가지 `coord`의 `packages/FU/common.md`. 아래 3.4절의 「닫힘」 |
+| 토글 스위치의 모서리(TGL-SOFT): 스위치의 바탕과 손잡이만 조금 둥글게(0.25 rem, 0.125 rem), 그 밖의 상자는 각진 채 | `142a3a0`(색인 `3836489`) | [ADR 0050](../adr/0050-rounded-toggle-switch.md). 판정 파일 「TGL-SOFT」 |
+| 커밋 메시지는 영어로, 핵심 내용만, 귀속 줄 없이(소유자 지침 2026-11-29, [AGENTS.md](../../AGENTS.md) Rev 21) | `9f799e0`, `e910029` | [lead.md](lead.md) 15절 |
+| 화면 다듬기(UIX 뼈대, UIX-B 내용 화면)와 소유자 리뷰 회차: 메뉴 막대, 종류별 트리, 실은 글꼴, 입체감 설정, 확정 견본 6판, 벤치 패널, 글자 크기의 단계, 확대 키 Ctrl+= / Ctrl+- / Ctrl+0, 장면 도구 | 결정 기록 `f67aa0a`, `8f8ff0f`, `748106a`, `68a02bd`. 병합 `6217106` | [ADR 0051](../adr/0051-ui-overhaul-in-one-codex-session.md)~[ADR 0054](../adr/0054-owner-review-of-the-ui-overhaul-and-zoom-keys.md). 판정 파일 「UIX, UIX-B: 화면 다듬기」, 「UIX, UIX-B: 소유자 리뷰 회차」(소유자 답 "지금 병합 (권장)"). Codex 세션 둘이 구현했다 |
+| 설명서 사진(MAN-SHOT): `docs/manual/images/`의 아홉 장을 병합한 화면(main `6217106`의 장면 그림)으로 바꾸고 대체 글과 설명을 맞춤 | `66de98e` | 판정 파일 「UIX, UIX-B: 소유자 리뷰 회차」의 소유자 답(설명서 사진 "다시 찍어 채택 (권장)"). 조율 가지 `coord`의 `packages/MAN-SHOT/report.md` |
+| 두 번째 블랙박스 검토(BB2-UI, BB2-FN)와 그 고침: AI 조작의 프로젝트 밖 경로와 경계 검사, 핸들로 하는 롤백, 기록의 쪽 조회, 배경 조회(BB2-FIX-FN), CSV 상세 줄, DUT 폼 머리, 새 파일 표시, 보기 → CSV, 클립보드 상태, 트리의 쪽 넘김, 스크롤 막대, render 안의 일, 문서 넷(BB2-FIX-UI) | `9965fd4`, `b93b2d4` | 판정 파일 「BB2: 두 번째 블랙박스 검토와 고침」과 조율 가지 `coord`의 `packages/BB2/judgment.md`(차단 셋의 교차 검토 PASS). Codex 세션 둘이 검토하고 고쳤다 |
+| 남은 후속의 정리(FU3): 견본과의 경미·낡은 결과의 시험·꺼진 동작의 이유·장면의 결정성·감독기 아래의 모델 시험(FU3-UI), CSV의 `대응 없음`·계획과 변환기의 구조·동작 아래 창의 표기(FU3-PLAN), 앱 실행 폴더의 고지문(FU3-TOOL), 엔진의 끝 코드·제때의 심장박동·전송 글 한 곳·드라이버 글(FU3-ENG, 별도 검토와 수정 회차), 계획 낱말 한 곳·키트 라벨의 줄 상자·Rows 행 높이·대화의 전송 글(FU3-KIT), 링크되는 외부 패키지의 라이선스 본문(FU3-LIC) | `0a89496`, `fd9a222`, `e9141a2`, `5c76336`, `06c6379`, `7edf2ef` | 판정 파일 「FU3: 남은 후속의 정리」(J73~J80). 공통 지시는 조율 가지 `coord`의 `packages/FU3/common.md`. 아래 3.4절의 「닫힘」 |
 
 - 프로토콜 묶음 A~D는 동결했다. 공개 안정 선언은 아직 하지 않았다(ACC-7.4, 실장비 확인 뒤).
 - 실장비 연결과 무장은 3단계 안전 관문 뒤에 켜졌다(ACC-3.13). 그러나 이 PC에는 장비가 없고([setup.md](setup.md) 9절), 아무것도 실장비로 확인하지 않았다.
@@ -72,7 +78,7 @@ main `2461e1b`(`2461e1bd94cccac89e16647198ac8e6fe1ab06b1`) 기준이다. 이 저
 
 - 시뮬레이션, 쌍둥이, 결함 장치, 재생 상대, 루프백으로 닫은 항목은 드라이버와 실장비를 증명하지 않는다.
 - 실제 AI 에이전트(Claude, Codex, Copilot)로 확인한 것은 없다. AI 대화와 조작의 자동 시험은 각본대로 답하는 상대와 재생 상대로 돈다.
-- 화면은 창 없는 gpui 시험으로만 확인했다. 눈으로 보는 확인은 3.1절의 소유자 몫이다.
+- 화면은 창 없는 gpui 시험으로 확인했다. 화면 다듬기(UIX)부터는 그 꾸러미의 에이전트와 리뷰가 자기 worktree에서 지은 개발용 장면 창(`crates/hbstudio/examples/uix`, `uix_scenes`)을 띄워 그 창 하나만 찍은 그림으로도 견본과 견줬다([ADR 0051](../adr/0051-ui-overhaul-in-one-codex-session.md) 결정 3, 찍기만, 시뮬레이션만, 그림은 커밋하지 않음). 그 그림은 다듬기의 확인이고 소유자 확인을 대신하지 않는다. 눈으로 보는 확인은 3.1절의 소유자 몫이다.
 
 ## 3. 열린 일
 
@@ -80,7 +86,7 @@ main `2461e1b`(`2461e1bd94cccac89e16647198ac8e6fe1ab06b1`) 기준이다. 이 저
 
 ### 3.1 소유자 확인(화면, 실제 프로그램)
 
-목록의 원천은 조율 가지 `coord`의 `packages/FR/owner-checks.md`(화면 A~M과 J10~J16, M-README, 실장비 R1~R8, 그 밖의 소유자 몫)와 수용 체크리스트의 "소유자 확인 필요"다. 주도 세션과 에이전트는 화면을 띄우거나 읽지 않는다([lead.md](lead.md) 12절).
+목록의 원천은 조율 가지 `coord`의 `packages/FR/owner-checks.md`(화면 A~M과 J10~J18, M-README, M9, 실장비 R1~R8, 그 밖의 소유자 몫)와 수용 체크리스트의 "소유자 확인 필요"다. 주도 세션과 에이전트는 화면을 띄우거나 읽지 않는다([lead.md](lead.md) 12절). 예외는 지시가 허락한 꾸러미의 장면 창 찍기([ADR 0051](../adr/0051-ui-overhaul-in-one-codex-session.md) 결정 3)이고, 그것도 소유자 확인을 대신하지 않는다.
 
 - 화면 확인표 1차·2차(ACC-2.9, ACC-3.14), 단계 화면 ACC-4.5, ACC-5.6, ACC-6.6
 - 실제 Python 실행(ACC-5.4)
@@ -91,8 +97,12 @@ main `2461e1b`(`2461e1bd94cccac89e16647198ac8e6fe1ab06b1`) 기준이다. 이 저
 - GitHub에서 README가 그려지는 모양(M-README)
 - 각진 모서리와 토글 손잡이의 구분(J15)
 - 창의 바깥 모서리(J16, [ADR 0049](../adr/0049-square-window-corners.md)): Windows 11에서 주 창과 설정 창의 바깥 모서리가 각진지, 최대화했다가 복원한 뒤와 화면 가장자리에 붙였다가 뗀 뒤에도 그런지, Windows 10에서 두 창이 전과 같이 열리는지
-- 설명서 사진 다시 찍기(지금 사진은 둥근 모서리 때의 화면)
-- 견본 창(`crates/hbs_ui/examples/gallery`)의 쪽 `토글`의 실제 모양: 두 테마, 꺼진 토글의 색(꾸러미 FU-GA, main `2dbda47`. 창은 띄우지 않았다. 소유자 확인 목록에는 아직 줄이 없다)
+- 견본 창(`crates/hbs_ui/examples/gallery`)의 쪽 `토글`의 실제 모양(J17): 두 테마, 꺼진 토글의 색(꾸러미 FU-GA, main `2dbda47`). 스위치의 모서리는 뒤에 조금 둥글어졌다(TGL-SOFT, main `142a3a0`)
+- 남은 후속의 정리(FU3) 뒤의 화면. 에이전트는 장면 창의 그림으로만 봤다. 소유자 확인 목록에는 아직 줄이 없다(주도 세션이 더한다)
+  - 트리 펼침표의 흐린 색, 변경 검토의 비교 줄 바탕색(지운 줄과 더한 줄), 권한 카드의 글 줄과 단추 줄 사이(꾸러미 FU3-UI, main `0a89496`)
+  - 키트 라벨의 줄 상자가 1.4 em이 되어 높아진 다섯 곳: 환영 화면의 시작 목록과 최근 폴더, 편집기 아래 표지 띠, 권한 카드, 벤치 패널의 장치 목록, 단계 보기의 Timeline 역할 행(꾸러미 FU3-KIT, main `06c6379`, 판정 J80)
+  - 4단계 확대(+4)의 단계 보기에서 Timeline과 Rows가 높아진 만큼 한 화면에 보이는 Rows 행 수가 준 것(FU3-KIT, J80)
+- 알림: 설명서와 앞면 README의 환영 사진 `docs/manual/images/welcome.png`의 최근 폴더 행에 촬영용 작업 폴더의 절대 경로(사용자 이름 없음)가 보인다. 주도 세션이 그대로 두기로 했다(꾸러미 MAN-SHOT의 판정)
 
 ### 3.2 실장비
 
@@ -115,7 +125,7 @@ main `2461e1b`(`2461e1bd94cccac89e16647198ac8e6fe1ab06b1`) 기준이다. 이 저
 
 ### 3.4 경미한 후속 후보
 
-원천은 보드와 판정 파일이다. 항목마다 기준 트리(main `2461e1b`)의 코드와 문서에서 지금도 열려 있는지 확인했다. 상태는 열림(근거 위치), 닫힘(닫은 main 커밋), 판단할 수 없음(이유) 가운데 하나다. 「닫힘(`fbc03dc`)」은 이 문서를 고친 꾸러미 FU-DOC가 닫은 것이다(그 병합의 main 커밋). 「하지 않기로 함」은 주도 세션이 고르지 않은 것이다(조율 가지 `coord`의 `packages/FU/common.md`의 「주도 세션이 고르지 않은 것」): 열려 있지만 까닭이 있어 지금은 하지 않는다.
+원천은 보드와 판정 파일이다. 항목마다 기준 트리(main `7edf2ef`)의 코드와 문서에서 지금도 열려 있는지 확인했다. 상태는 열림(근거 위치), 닫힘(닫은 main 커밋), 판단할 수 없음(이유) 가운데 하나다. 「닫힘(`fbc03dc`)」은 앞 판의 이 문서를 고친 꾸러미 FU-DOC가, 「닫힘(꾸러미 FU3-DOC)」은 이번 판을 고친 꾸러미 FU3-DOC가 닫은 것이다(문서만 고쳤다). 「하지 않기로 함」은 주도 세션이 고르지 않은 것이다(조율 가지 `coord`의 `packages/FU/common.md`의 「주도 세션이 고르지 않은 것」, `packages/FU3/common.md`의 「하지 않는 것」, 그 판정): 열려 있지만 까닭이 있어 지금은 하지 않는다.
 
 **AI 조작과 문서 정리 뒤**
 
@@ -138,7 +148,7 @@ main `2461e1b`(`2461e1bd94cccac89e16647198ac8e6fe1ab06b1`) 기준이다. 이 저
 
 | 항목 | 상태 | 근거 |
 |---|---|---|
-| 적합성 실패 글의 두 언어 | 닫힘(`6ca81d7`) | `crates/hbs_link/src/conformance.rs`의 `human!`이 콘솔 언어(`--lang`)의 두 틀로 짓는다([conformance.md](../interfaces/conformance.md) 2절). 남은 것: 코드 명령의 메모리 적합성 이유(아래 「후속 정리(FU)가 남긴 것」) |
+| 적합성 실패 글의 두 언어 | 닫힘(`6ca81d7`) | `crates/hbs_link/src/conformance.rs`의 `human!`이 콘솔 언어(`--lang`)의 두 틀로 짓는다([conformance.md](../interfaces/conformance.md) 2절). 그 남은 것(코드 명령의 메모리 적합성 이유)도 닫혔다(`5c76336`, 아래 「후속 정리(FU)가 남긴 것」) |
 | 닫힌 벤치 연결의 머리 끝 낱말 | 닫힘(`db033b9`) | `crates/hbs_view_monitor/src/lib.rs`의 `head`가 Station의 열린 연결이 그 연결이 아니면 `벤치 연결 <n> · 연결 안 됨`을 쓴다([ux.md](../spec/ux.md) 3절 「모니터의 머리」 행) |
 | 값 없는 읽기의 원인 낱말 | 열림(꼴의 몫, 하지 않기로 함). 문장의 몫은 닫힘(`0e972f4`) | 쌍둥이가 주지 않은 값은 아직 `UnknownCause::NotUnderstood`다(`crates/hbs_link/src/reply.rs`, `crates/hbs_engine/src/port.rs`). [hbs_sim.md](../interfaces/hbs_sim.md)가 지금 동작과 "꼴은 보류"를 적는다. 하지 않는 까닭: 동결된 전송 계약의 꼴을 바꾸는 일이라 실제 쓰는 쪽의 필요가 생길 때 한다 |
 | 판정 줄의 경계(기록 판 4) | 열림(하지 않기로 함) | `crates/hbs_record/src/event.rs`의 `VerdictEvent`에 경계 멤버가 없다. 지금의 판 4는 사람의 줄(`ask`, `operator`)에 쓰였다. 하지 않는 까닭: 기록 판을 바꾸는 계약 변경이라 실제 쓰는 쪽의 필요가 생길 때 한다 |
@@ -177,7 +187,7 @@ main `2461e1b`(`2461e1bd94cccac89e16647198ac8e6fe1ab06b1`) 기준이다. 이 저
 | [hbs_view_bench.md](../interfaces/hbs_view_bench.md)의 "조립에 따로 짓던 `bench_reason`은 없다" | 닫힘(`003e225`) | `crates/hbstudio/src/assembly_operate.rs`의 비공개 `bench_reason`(main `15fa57c`)은 `BenchAction::unavailable`의 답을 감쌀 뿐이다 |
 | [hbstudio.md](../interfaces/hbstudio.md) 49.11.1의 "`COMMANDS_WAVE2`는 28개다" | 닫힘(`003e225`) | `crates/hbstudio/src/commands_part4.rs`의 `COMMANDS_WAVE2`는 29개다(main `0f3cc0b`) |
 | 뷰 계약 2절의 골격에 빠진 공개 항목 | 닫힘(`003e225`) | `StepsFrame::rows`([hbs_view_steps.md](../interfaces/hbs_view_steps.md)), `ProblemRecord`의 `line_id`([hbs_view_problems.md](../interfaces/hbs_view_problems.md)), `SourceView::set_plan_position`과 `plan_position`([hbs_view_source.md](../interfaces/hbs_view_source.md)), `SettingsItem`의 비공개 필드 `english_label`, `english_note`([hbs_view_settings.md](../interfaces/hbs_view_settings.md)) |
-| [ux.md](../spec/ux.md) 11절의 Tab 차례에 모르는 키의 목록이 없음 | 닫힘(`003e225`) | `crates/hbs_view_settings/src/view.rs`의 `TAB_UNKNOWN = 60`이 차례의 끝이다 |
+| [ux.md](../spec/ux.md) 11절의 Tab 차례에 모르는 키의 목록이 없음 | 닫힘(`003e225`) | `crates/hbs_view_settings/src/view.rs`의 `TAB_UNKNOWN`이 차례의 끝이다(`TAB_RELOAD` + 1. 화면 다듬기 뒤 항목 열하나와 `TAB_PER_ITEM` 5로 지금 67이다) |
 | 지도의 낡은 메모: [기능 사양서](../spec/functional-spec.md) 2절의 D1·D4와 FS-DUT-9, [pure.md](../architecture/code-map/pure.md)의 `hbs_record` 주의, [app.md](../architecture/code-map/app.md)의 `hbs_ui` 책임 줄 | 닫힘(`003e225`) | 요구 ENG-1·UI-9, 계약 `hbs_record.md`의 머리, 설계 11장의 `hbs_ui` 줄, 설계 7장이 main `7e4c32e`에서 코드와 같아졌다 |
 | `tools/cargo.ps1`, `tools/cargo.cmd`의 머리 주석과 뿌리 README의 시험·clippy 예에 `--all-features`가 없음 | 닫힘(`003e225`) | 기능 없이는 `crates/hbs_text/tests/hbs_text.rs`의 `compile_error!`로 멈춘다 |
 | ACC-7.5 상태 칸의 "남은 경미" | 닫힘(`003e225`) | 그 몫은 main `a124294`가 닫았다(위 「범용성 검토 뒤」의 첫 줄) |
@@ -192,15 +202,51 @@ main `2461e1b`(`2461e1bd94cccac89e16647198ac8e6fe1ab06b1`) 기준이다. 이 저
 
 | 항목 | 상태 | 근거 |
 |---|---|---|
-| `hbs_assist`의 다른 막히는 읽기 시험(FU-GA 남은 것 3) | 열림 | `crates/hbs_assist/tests/operate.rs`의 인사, 거부, `busy` 시험이 시험 스레드에서 막히는 파이프 읽기를 쓴다. 감독기(`hbs_testkit::supervise`)는 이제 dev 의존에 있어 같은 꼴로 감쌀 수 있다 |
-| `fault_text_in` 주석의 이유 하나(FU-GA 남은 것 4) | 열림 | `crates/hbs_view_settings/src/text.rs`의 `fault_text_in` 문서 주석이 이유 `en, ko 가운데 하나가 아님`(`SettingFault::UnknownLanguage`)을 빠뜨린다 |
-| 코드 명령의 메모리 적합성 이유(FU-ENG 남은 것 2) | 열림 | `crates/hbs_cli/src/packs/command_test.rs`의 `… failed · <이유>`에서 이유는 영어다. 그 대부분이 실행 호스트와 함께 쓰는 `packs/command/values.rs`와 `hbs_link::command`에서 오고, 실행 호스트에서는 그 글이 `CallReply`의 `detail`로 엔진과 기록에 가므로 언어로 바꾸면 기록의 바이트가 바뀐다 |
-| 적합성 실패 글 안의 다른 크레이트의 글(FU-ENG 남은 것 3) | 열림(일부 닫힘) | `hbs_rpc` 오류의 `to_string()`, 전송 복호 오류의 `{:?}`가 그 크레이트의 글 그대로 든다. `WireError`의 두 언어 글은 `80c44b1`이 만들었다 |
+| `hbs_assist`의 다른 막히는 읽기 시험(FU-GA 남은 것 3) | 닫힘(`0a89496`) | `crates/hbs_assist/tests/operate.rs`의 네 시험(`a_look_operation_goes_from_the_pipe_to_its_card_and_back`, `a_refused_first_message_ends_the_models_channel`, `a_second_request_while_one_waits_is_busy_on_the_pipe`, `a_long_answer_the_server_does_not_read_ends_with_the_close`)이 `hbs_testkit::supervise` 아래에서 사건(답의 줄, EOF, `AssistEvent`)을 기다린다(꾸러미 FU3-UI). 남은 gpui의 멈춤 한도는 아래 「남은 후속의 정리(FU3)가 남긴 것」 |
+| `fault_text_in` 주석의 이유 하나(FU-GA 남은 것 4) | 닫힘(`0a89496`) | `crates/hbs_view_settings/src/text.rs`의 `fault_text_in` 문서 주석이 갈래 여섯의 글을 모두 적는다(`SettingFault::UnknownLanguage`, `UnknownDepth` 포함) |
+| 코드 명령의 메모리 적합성 이유(FU-ENG 남은 것 2) | 닫힘(`5c76336`) | `hbs pack test`(`crates/hbs_cli/src/packs/command_test.rs`)는 연결 고장의 콘솔 언어 글 `hbs_link::command::Fault`의 `words`를 쓴다. 실행 호스트(`crates/hbs_cli/src/packs/command/host.rs`)는 같은 고장의 `Fault::detail`을 엔진과 기록에 준다(기록의 바이트는 앞과 같다). 시험 `crates/hbs_cli/src/packs/command/values.rs`의 `a_shared_fault_keeps_the_records_bytes_and_has_words_in_each_language`(꾸러미 FU3-ENG, [hbs_cli.md](../interfaces/hbs_cli.md)의 「꾸러미 FU3-ENG」 E3) |
+| 적합성 실패 글 안의 다른 크레이트의 글(FU-ENG 남은 것 3) | 닫힘(`5c76336`) | `hbs_rpc`의 사건과 오류는 `crates/hbs_rpc/src/said.rs`의 `said`(`Error::said`, `EndReason::said` 들)가, 전송 복호 오류는 `WireError::message_in`이, 값과 양의 고장은 `crates/hbs_link/src/words.rs`가 글로 짓는다(`crates/hbs_link/src/conformance/connection.rs` 들). `Debug` 꼴이 없다(꾸러미 FU3-ENG E4·F4) |
 | 기록 머리의 모르는 검증 수준 철자(FU-RUN 요청 2) | 열림(계약 변경 후보) | `crates/hbs_wire/src/line_read/stage_three.rs`의 `verification`이 `level`을 `VerificationLevel::parse`로 읽어, 모르는 철자에서 `WireError::WrongType { field: "level" }`이다. 그래서 그 기록은 머리 줄이 읽히지 않고 [hbs_record.md](../interfaces/hbs_record.md#202-새-줄과-철자) 20.2절의 「이 버전이 모르는 값 {철자}」가 보일 자리가 없다. 이 판의 생산자는 두 철자만 쓴다. 그 절대로 실장비 검증 수준의 생산자가 생기는 커밋에서 읽기도 함께 넓힌다 |
-| `hbs_engine_client`의 `ProtocolFault::detail_in`(FU-LANG 남은 것 4) | 열림 | `crates/hbs_engine_client/src/types.rs`의 `detail_in`이 `WireError`의 갈래마다 자기 두 언어 글을 짓는다. 그 글은 `WireError::message_in`의 것과 다르다(글의 중복) |
-| `hbs_driver_std`의 매니페스트 읽기 글(FU-LIM 요청 1) | 열림 | `crates/hbs_driver_std/src/load.rs`의 `manifest read: {e:?}`는 넘은 한도에서 `Limit { .. }`의 `Debug` 꼴이 된다. 그 stderr는 세션이 일찍 끝나면 고장의 `detail`로 기록에 든다. 발견 뒤 매니페스트가 1 MiB를 넘게 커질 때만이다(기록의 판 있는 필드가 아니다) |
-| `read_profile_chain_in` 거두기(FU-LIM 요청 2) | 열림 | `crates/hbs_files/src/chain.rs`의 `read_profile_chain_in`은 `read_profile_chain`과 같은 답이다. 조립(`crates/hbstudio/src/assembly_operate_look.rs`, `crates/hbstudio/tests/aic_f/pickers.rs`)이 `hbs_workspace`의 다시 내보내기로 부르는 동안 남는다 |
+| `hbs_engine_client`의 `ProtocolFault::detail_in`(FU-LANG 남은 것 4) | 닫힘(`5c76336`) | `crates/hbs_engine_client/src/types.rs`의 `ProtocolFault::detail_in`은 몸의 고장(`Body`)을 `WireError::message_in(lang)`의 글 뒤에 받은 줄로 쓴다. 갈래마다의 자기 글은 지웠다(꾸러미 FU3-ENG E5). `EngineEnd::detail_in`의 통로 끝은 `EndReason::said`다 |
+| `hbs_driver_std`의 매니페스트 읽기 글(FU-LIM 요청 1) | 닫힘(`5c76336`) | `crates/hbs_driver_std/src/load.rs`의 `unread`가 `InputError::message_in`의 글을 쓴다: `manifest read: <경로> · <크기와 한도의 글>`, 그 밖의 읽기 실패는 `manifest read: <경로> · OS message: <원문>`. 시험 `a_manifest_the_driver_cannot_read_is_said_in_words`(꾸러미 FU3-ENG E6) |
+| `read_profile_chain_in` 거두기(FU-LIM 요청 2) | 닫힘(`0a89496`) | `hbs_files`에서 없앴고 `hbs_files`·`hbs_workspace`의 다시 내보내기에서 뺐다. 부르던 조립의 시험 `crates/hbstudio/tests/aic_f/pickers.rs`는 `read_profile_chain`을 부른다(꾸러미 FU3-UI. [hbs_files.md](../interfaces/hbs_files.md)의 「꾸러미 FU-LIM」에 「뒤에 바뀜」) |
 | import의 입력 한도 글(FU-LIM 요청 3) | 열림(계약 변경 후보) | 작업공간은 import를 언어를 받지 않는 `read_import`로 읽고, 그 답(`hbs_files`의 `ImportRead::Unreadable`의 `detail`, `hbs_plan`의 `ImportSource::Unreadable`)이 글을 싣는다. 그래서 한국어 창의 `import-unreadable` 진단과 실행 입력의 거부에 영어 한도 글이 든다(`운영체제 원문`이라 부르지는 않는다). 값으로 지니려면 `ImportRead`와 `ImportSource`의 계약 변경이다 |
+
+**화면 다듬기와 두 번째 블랙박스 검토 뒤**(보드의 「경미한 후속 후보」 ①~⑪, 조율 가지 `coord`의 `packages/UIX/owner-check.md`, 판정 파일 「UIX, UIX-B」와 「BB2」. 모두 FU3이 다뤘다)
+
+| 항목 | 상태 | 근거 |
+|---|---|---|
+| CSV 변환의 거부 사유: 대응이 없는 줄이 `풀리지 않음`(`Unresolved`)이었음(보드 ①, 판정 J47) | 닫힘(`fd9a222`) | `crates/hbs_plan/src/scenario_csv/mod.rs`의 `Reason::Unmapped`(`대응 없음` / `No mapping`)가 CSV 명령, 인자 키, `expected` 키가 없는 줄을 덮고, 세부는 `역할.동작`, `역할.동작 · 인자`, `역할.동작 · expected`다. `Unresolved`는 진단의 뜻(어느 팩도 선언하지 않은 CSV 명령 이름)만 남는다. 낱말은 [ux.md](../spec/ux.md) 3절 「변환할 수 없음」 행의 근거 칸. 시험 `crates/hbs_plan/tests/scenario_csv/mod.rs`의 `a_line_without_a_csv_form_has_no_mapping_with_its_role_and_member`(꾸러미 FU3-PLAN) |
+| `hbs_runs`의 `fx_ask3` (b): 심장박동이 사람의 답을 앞지름(보드 ②) | 닫힘(`0a89496`) | 차례는 UIX의 수정 회차가 더한 일지 줄 기다림이 지킨다(심장박동은 상대가 답의 줄을 받은 뒤에만 나간다). `crates/hbs_runs/tests/runs/fx_ask3.rs`의 `a_limit_reached_while_a_refused_answer_was_on_its_way_sends_timeout`은 그 기다림의 한도를 사례 한도 밖(`PAST_THE_CASE`)에 두어, 줄이 끝내 오지 않으면 감독기가 끊는다(꾸러미 FU3-UI) |
+| 화면의 남은 것 R1~R3: CSV 도구 줄의 경로와 팩 이름이 자리가 있는데 줄어듦, +4의 확인됨 팩 아이콘 눌림, Timeline `supply`의 글자 아래 잘림(보드 ③) | 닫힘(`fd9a222`, `06c6379`) | R1·R2: 원문 뷰의 도구 줄(`crates/hbs_view_source/src/view.rs`). 시험 `crates/hbs_view_source/tests/part2/strip.rs`의 `the_toolbar_cuts_no_path_scope_or_pack_name_while_it_has_room`, `a_zoomed_toolbar_keeps_the_size_of_the_verified_pack_icon`(꾸러미 FU3-PLAN). R3: 키트 라벨의 줄 상자 `crates/hbs_ui/src/metrics.rs`의 `LABEL_LINE_HEIGHT`(1.4 em)와 쌓은 두 줄의 `STACKED_LABEL_LINE_HEIGHT`(1.25 em, `TruncatedLabel::stacked`). 시험 `crates/hbs_ui/src/label_text.rs`의 `a_truncated_label_keeps_the_ink_of_its_glyphs_inside_its_box`. FU3-PLAN의 우회(`DEVICE_LINE`)는 거뒀다(꾸러미 FU3-KIT) |
+| R4: render 안의 글 자르기 둘(다이어그램 한국어 Selected, 레일 블록 머리)과 계획 글의 덩이(보드 ④, 판정 J67) | 닫힘(`b93b2d4`, `fd9a222`, `06c6379`) | 블록 머리와 Selected의 덩이는 BB2-FIX-UI(UI-F12)가 스냅샷으로 옮겼다. 계획 구간의 글은 순수 모듈 `crates/hbs_plan/src/words.rs`(`Words`, `length`, `interval`, `window`, `anchored`, `POSITION`, `RELATIVE`, `command_to_response`, `hatched`) 한 곳이 덩이로 짓고, 단계 보기, 다이어그램, 실행 뷰(`hbs_workspace`의 다시 내보내기 `plan_words`), 조립이 그것을 쓴다. `hbs_workspace`의 `plan_length_text_in`, `plan_interval_text_in`, `PlanAnchor`, `PLAN_POSITION`, `PLAN_CLOCK`은 지웠다(꾸러미 FU3-PLAN, FU3-KIT) |
+| 변환기의 셀·대응·거부 이유를 원문 뷰가 따로 지음(`packages/UIX/review-2.md` F10) | 닫힘(`fd9a222`, `06c6379`) | `crates/hbs_plan/src/scenario_csv/mod.rs`의 `Format::csv_table`이 `CsvTable`(행마다 `CsvRow`: 줄, 기록, 셀 여섯, 원문 줄)과 거부를 주고, `crates/hbs_view_source/src/csv_grid.rs`의 `Grid::converted`가 그것을 그대로 그린다. 두 타입은 `hbs_workspace::scenario_file`이 다시 내보낸다 |
+| 화면의 경미한 차이(`packages/UIX/owner-check.md` 3절) | 닫힘(`0a89496`, `fd9a222`, `06c6379`). 이의 넷은 하지 않기로 함 | 트리 펼침표와 행 아이콘(`UiMetrics::row_icon_size`), 구역 머리의 (i), 벤치·Command 패널의 여백, DUT 폼의 키 칸(`Comparison::widest_key`), 검토의 조각 머리와 비교 줄 바탕, 팩 관리자의 줄과 머리, 모니터의 수동 줄, 여러 프로필의 키 칸, 결과 이력의 빈 펼침 칸(`TreeSource::reserve_chevron_space`), 권한 카드, 확대 장면 168장(꾸러미 FU3-UI). 단계 레일과 카드, 다이어그램 머리와 창 색, CSV 거부 안내의 자리(FU3-PLAN). Rows 행 높이 1.9 rem(`TreeSource::row_height`, `TreeRowHeight::Slot`, FU3-KIT). 하지 않기로 함(판정 J77과 FU3-UI의 이의를 받아들임): 환영 화면의 왼쪽과 오른쪽 빈 상태 글의 꼴(견본에 그 화면이 없음, ux 3절의 상태 라벨), +4 결과 행에서 DUT 이름이 먼저 줄어듦(ux 9절), CSV 세부 열 18 rem(계약 J34), 대기의 Timeline 레인(계약 56: 레인은 창) |
+| 앱 실행 폴더의 제3자 고지문(판정 J8) | 닫힘(`e9141a2`) | `ops\build-app.ps1`·`ops\build-app.cmd`가 정책 `tools/policy/layers.json`의 `appFolder.notices`가 적은 열 개를 `target\app\notices\`에 트리의 경로 그대로 둔다. gate의 `layers`(`Get-AppNotices`)와 자체 시험 `build-app-*`가 본다([실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절, 꾸러미 FU3-TOOL) |
+| 링크되는 외부 패키지의 라이선스 본문(FU3-TOOL 요청 1) | 닫힘(`7edf2ef`) | 트리의 `third-party/`(`README.md`와 `texts/`, 패키지 263개, 본문 161개)를 `tools/third-party.ps1`이 쓰고 두 스크립트가 `target\app\notices\third-party\`로 옮긴다. gate의 `layers`(`Get-ThirdParty`, `Test-ThirdParty`)가 `cargo tree --offline`의 목록과 견준다. 라이선스 파일이 없는 14개는 정책 `borrowed`대로 serde의 본문을 싣는다(판정 J79, 꾸러미 FU3-LIC) |
+| `crates/hbs_ui/NOTICE.md`의 낡은 두 줄(FU3-TOOL 요청 2) | 닫힘(`06c6379`) | 아이콘 수 「All 48 SVG files」와 실은 글꼴 셋의 문장. 시험 `crates/hbs_ui/tests/surface/kit.rs`의 `the_kit_notice_counts_the_icons_and_names_the_bundled_faces`(꾸러미 FU3-KIT) |
+| 설명서의 문제 패널 행 글(신선도 낱말)이 화면과 다름, 낡은 결과가 화면에서 구분되는지(보드 ⑤, 꾸러미 MAN-SHOT의 남은 것 5) | 닫힘(`0a89496`, 꾸러미 FU3-DOC) | 화면이 맞다(ux 3절: 현재 층은 신선도 낱말과 아이콘을 생략). 낡은 층과 발견은 ` · 낡음`이고 발견 없는 낡은 층은 `Refresh` 아이콘이다(`crates/hbs_view_problems/src/rows.rs`, 시험 `crates/hbs_view_problems/tests/problems/fu3.rs`의 `rows_of_a_stale_analysis_say_stale_and_current_rows_say_no_freshness`, 꾸러미 FU3-UI). 설명서 「문제」의 행 글 표는 FU3-DOC이 화면에 맞췄다 |
+| 팩 관리자의 꺼진 단추 둘에 이유 줄이 하나(보드 ⑤, MAN-SHOT의 남은 것 6) | 하지 않기로 함(FU3-UI의 이의를 받아들임). 설명서는 닫힘(꾸러미 FU3-DOC) | 꺼진 단추마다 자기 이유를 툴팁에 지니고 곁의 줄에도 보이며, 같은 이유는 한 번 보인다(ux 3절, [hbs_view_packs.md](../interfaces/hbs_view_packs.md)). 시험 `crates/hbs_view_packs/src/manager/tests.rs`의 `each_off_permission_button_says_its_own_reason` |
+| `hbs_cli`의 무응답 시뮬레이터 시험이 부하에서 실패(보드 ⑥) | 닫힘(`9965fd4`) | `peer::tests::without_a_reply_a_simulator_that_writes_without_pause_is_given_up_at_the_limit`은 첫 stderr 바이트를 받은 뒤에 기한을 시작한다(꾸러미 BB2-FIX-FN의 FN-F6, `crates/hbs_cli/src/peer.rs`) |
+| 부하에 민감한 프로세스 시험 `recovery`와 `crash`(보드 ⑦) | 닫힘(`5c76336`) | recovery 셋은 복사한 데모 팩의 응답 기한을 늘린 `Case::patient_driver`로, crash와 그 밖의 대본 줄 기다림은 0.5 s마다 제때 보내는 심장박동(lease)으로 돈다. 남은 같은 꼴은 아래 「남은 후속의 정리(FU3)가 남긴 것」([hbs_cli.md](../interfaces/hbs_cli.md)의 「꾸러미 FU3-ENG」, 꾸러미 FU3-ENG) |
+| [hbstudio.md](../interfaces/hbstudio.md)의 실행 파일 판정 `Path::is_file`(보드 ⑧) | 닫힘(`0a89496`) | 실행할 파일은 경로 검사가 연 핸들의 `HeldPath::is_file`(`Checked::require_run_file`)로 본다고 고쳐 적고 바로잡음을 달았다(꾸러미 FU3-UI) |
+| 동작 아래 창의 표기(계획 창의 길이와 응답, 보드 ⑨) | 닫힘(`fd9a222`) | 판정 J74. [ux.md](../spec/ux.md) 3절 「계획 구간의 기준」 행: `계획 · 상대 · 기준 동작 지령 · 응답 뒤 3 s까지 · 지령부터 응답까지, 모름(장비 동작)`, 지연이 있으면 `응답 뒤 200 ms부터 1 s까지`. 글은 `hbs_plan::words`의 `window`가 짓는다(꾸러미 FU3-PLAN) |
+| 엔진의 제어 EOF·심장박동 만료의 끝 코드 0(보드 ⑩) | 닫힘(`5c76336`) | 판정 J73·J75·J76. `crates/hbs_cli/src/engine_control.rs`의 `Ending`과 `holds`, `crates/hbs_cli/src/stage_three.rs`의 `EngineCode::Unconfirmed`(4). 판단의 표 `ending_tests`([hbs_cli.md](../interfaces/hbs_cli.md) 22.4·22.5절, [실행 구조](../architecture/runtime.md#13-수명과-끝) 1.3절) |
+| 장면 `uc03-project`의 스크롤 시점(보드 ⑪) | 닫힘(`0a89496`) | `crates/hbstudio/examples/uix/main.rs`가 디버그 멈춤을 기다린 뒤 창을 한 번 그려, 멈춤의 스크롤이 늘 먼저 든다. 두 번 찍은 그림의 SHA-256이 같았다(꾸러미 FU3-UI 보고) |
+| `hbs_workspace`와 `hbs_plan`의 계획 낱말 중복, `CsvTable`·`CsvRow`의 이름, 키트 `TruncatedLabel`의 글자 아래 잘림, 키트 Tree의 행 높이(FU3-PLAN 요청 1~4) | 닫힘(`06c6379`) | 위의 R3·R4·F10 줄과 Rows 행 높이(꾸러미 FU3-KIT, 판정 J77) |
+| 대화의 전송 글(`hbs_assist`의 `display.rs`, FU3-ENG 요청 2) | 닫힘(`06c6379`) | 끝 사유, 고장, 버린 수를 `hbs_rpc`의 `said`로 짓는다(`표준 입력이 닫힘`, `통신 원문 · <Error::said>`, `버린 메시지 / 형식 위반: m / f`). 시험 `crates/hbs_assist/src/display.rs`의 `the_transport_s_facts_are_said_in_the_words_of_the_engine_and_the_conformance`(판정 J78, 꾸러미 FU3-KIT) |
+
+**남은 후속의 정리(FU3)가 남긴 것**(판정 파일 「FU3」에서 보류하거나 뒤로 둔 것, 보고의 「남은 것」)
+
+| 항목 | 상태 | 근거 |
+|---|---|---|
+| 데모 팩의 응답 기한 200 ms에 기대는 나머지 `bench_run` 시험 | 열림(보류, 판정 J75의 3) | 실패한 적이 없다. 고치면 팩 다이제스트가 바뀌어, 손으로 쓴 레지스트리 다이제스트가 있는 시험(`crates/hbs_cli/tests/bench_run/interactive.rs`의 `only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_every_end`)의 손 값을 다시 지어야 한다([hbs_cli.md](../interfaces/hbs_cli.md)의 「꾸러미 FU3-ENG」의 「같은 꼴로 남은 것」) |
+| 제품 드라이버로 적합성을 돌리는 시험이 부하에서 기한으로 실패할 수 있음 | 하지 않기로 함(알려진 한계, 판정 J78의 1) | 기한은 제품의 상수다: `crates/hbs_link/src/conformance/connection.rs`의 `LIMIT`(5 s, `device.open`과 안전 호출), `crates/hbs_link/src/conformance/runner/calls.rs`의 호출 4 s. 시험을 위해 늦추는 길은 새 설정이 된다. 그 꼴의 시험: `crates/hbs_cli/tests/pack_commands/mod.rs`의 `shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator`, `bad_descriptors_and_wrong_twins_report_the_actual_failure_and_code_adapters_never_start`, `crates/hbs_cli/tests/fx_conf/mod.rs`의 `the_register_test_pack_and_the_modbus_tcp_template_pass_against_the_product_driver`, `modbus_tcp_copies_with_wrong_answers_fail_and_name_the_cause`, `the_failures_of_the_modbus_tcp_copies_read_in_english_when_english_is_selected`, 그리고 `hbs_link`의 `tests/conformance_process`. 전체 gate가 이 꼴로 떨어지면 원인 시험의 이름과 기한 줄(`absolute exchange deadline` 같은 것)을 보고 다시 돌린다([hbs_cli.md](../interfaces/hbs_cli.md)의 「꾸러미 FU3-ENG」의 「수정 회차」) |
+| gpui 시험 스케줄러의 멈춤 한도 15 s | 열림(gpui의 것) | 모델의 상태를 기다리는 `condition`과 실행 사건의 `events.next()`는 gpui 시험 스케줄러를 멈추고, 그 스케줄러는 멈춘 채 15 s를 넘으면 스스로 끝낸다(gpui `scheduler`의 `TestScheduler::park`, 고정한 Zed 커밋의 코드). 시험의 시계가 아니다. 조립의 시험이 바쁠 때 그 한도로 한 번씩 떨어진 적이 있다(꾸러미 BB2-FIX-FN의 수정 회차 보고: `aic_p::look::an_invalid_setting_11_is_in_the_status_bar_and_is_off`, `aic_p::cards::the_persons_answers_and_revoke_reach_the_model`). `crates/hbs_assist/tests/operate.rs`는 따로 된 스레드에서 기다리면 이 한도에 걸려 막히는 읽기를 남겼다(꾸러미 FU3-UI의 U4) |
+| Timeline 역할 이름의 크기(견본 `--lbl`, 지금은 내용 글꼴) | 열림(독립 리뷰 뒤의 수정 회차, 판정 J80의 2) | `crates/hbs_view_steps/src/view.rs`의 Timeline 역할 목록이 역할 이름을 내용 글꼴의 키트 라벨(`TruncatedLabel::code`, `stacked`)로 그린다(꾸러미 FU3-KIT 보고의 「남은 것」) |
+| 키트 `Table` 셀의 1 em 줄 높이 | 하지 않기로 함(판정 J80의 1) | 셀은 자기 가림을 쓰고, 기존 시험 `crates/hbs_ui/src/table.rs`의 `truncated_code_cells_show_every_ink_row_of_underscores_descenders_and_accents`가 먹을 본다. 결함이 관찰되지 않았다 |
+| 기록·장비 오류의 바이트에 남은 `Debug` 꼴 | 열림(판정 없음) | 적합성 밖이라 꾸러미 FU3-ENG가 그대로 둔 것: `crates/hbs_link/src/host.rs`, `restart.rs`, `session.rs`와 `crates/hbs_driver_std/src/config.rs`, `driver.rs`, `format.rs`, `register.rs`, `worker.rs`의 `{:?}`, `crates/hbs_driver_std/src/load.rs`의 `type declarations: {:?}`. 기록과 장비 오류의 바이트라 바꾸면 그 바이트가 바뀐다(꾸러미 FU3-ENG 첫 회차 보고의 「남은 Debug 꼴」) |
+| 설명서 사진과 FU3 뒤의 화면 | 열림 | `docs/manual/images/`의 사진 아홉은 main `6217106`의 화면이다(설명서 「사진에 대해」). 그 뒤 트리의 펼침표와 행 아이콘, 벤치와 Command 패널의 여백, 검토의 비교 줄 바탕, 키트 라벨의 줄 상자(1.4 em), Rows 행 높이가 바뀌었다(꾸러미 FU3-UI, FU3-KIT). 다시 찍을 때 장면 도구의 지금 그림을 따른다 |
 
 ## 4. 일을 이어가는 법
 
@@ -211,7 +257,7 @@ main `2461e1b`(`2461e1bd94cccac89e16647198ac8e6fe1ab06b1`) 기준이다. 이 저
 ```powershell
 Set-Location D:\hbstudio; .\ops\env.ps1
 git -C D:\hbstudio status --porcelain
-git -C D:\hbstudio log --oneline --first-parent 2461e1bd..main
+git -C D:\hbstudio log --oneline --first-parent 7edf2ef9..main
 ```
 
 - `env.ps1`은 `hbstudio env OK: release: 1.98.1, host: x86_64-pc-windows-msvc, cwd=…`를 찍어야 한다. 어긋나면 고치지 않고 멈춘다(툴체인을 설치하거나 지우지 않는다).

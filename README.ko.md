@@ -275,10 +275,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
 ops\build-app.cmd
 ```
 
-그다음 `target\app\hbstudio.exe`를 띄웁니다. 프로그램은 PATH가 아니라 자리로 서로를 찾고, 이 폴더에는 그 자리의 것이 있습니다: `hbstudio.exe`는 자기 폴더의 `hbs.exe`를 띄우고, `hbs.exe`는 옆에 있는 `hbs-sim.exe`, `hbs-driver-std.exe`, 제품 팩 폴더 `packs\`(이 저장소 [`packs/`](packs)의 사본)를 씁니다. AI 도우미는 같은 자리의 `hbs_knowledge_mcp.exe`가, AI 조작은 `hbs_control_mcp.exe`가 있어야 합니다. `templates\`는 [`templates/`](templates)의 사본으로, 복사해 쓰는 드라이버 템플릿 팩입니다. `.\tools\cargo.ps1 build --release -p hbstudio`만으로는 `hbstudio.exe` 하나만 생깁니다.
+그다음 `target\app\hbstudio.exe`를 띄웁니다. 프로그램은 PATH가 아니라 자리로 서로를 찾고, 이 폴더에는 그 자리의 것이 있습니다: `hbstudio.exe`는 자기 폴더의 `hbs.exe`를 띄우고, `hbs.exe`는 옆에 있는 `hbs-sim.exe`, `hbs-driver-std.exe`, 제품 팩 폴더 `packs\`(이 저장소 [`packs/`](packs)의 사본)를 씁니다. AI 도우미는 같은 자리의 `hbs_knowledge_mcp.exe`가, AI 조작은 `hbs_control_mcp.exe`가 있어야 합니다. `templates\`는 [`templates/`](templates)의 사본으로, 복사해 쓰는 드라이버 템플릿 팩입니다. `notices\`에는 라이선스가 듭니다: 저장소의 라이선스 둘, 실행 파일이 싣는 제3자 코드·값·파일의 고지문(`NOTICE.md` 파일과 그것이 적은 글꼴·아이콘·색·GPUI의 라이선스, 트리의 경로 그대로), 그리고 [`third-party/`](third-party/README.md)의 사본 `notices\third-party\`(실행 파일이 링크하는 외부 패키지의 목록과 라이선스 본문)입니다. 어느 프로그램도 그 폴더를 읽지 않습니다. 폴더를 받는 사람을 위한 것입니다. `.\tools\cargo.ps1 build --release -p hbstudio`만으로는 `hbstudio.exe` 하나만 생깁니다.
 
 - 스크립트는 먼저 `env`처럼 셸을 확인하고, `tools\cargo.ps1`이나 `tools\cargo.cmd`로 짓습니다(`build --release --locked`, 같은 빌드 자리).
-- 돌릴 때마다 `target\app\`을 새로 꾸리고, 그 밖은 지우지 않습니다. 빌드가 실패하면 폴더는 그대로 두고, 마지막 줄이 이유를 말하며 종료 코드는 0이 아닙니다.
+- 돌릴 때마다 `target\app\`을 새로 꾸리고, 그 밖은 지우지 않습니다. 빌드가 실패하거나 트리에 고지문이나 `third-party\`가 없으면 폴더는 그대로 두고, 마지막 줄이 이유를 말하며 종료 코드는 0이 아닙니다.
 - 디버거 드라이버 `hbs-driver-gdb.exe`와 `hbs-driver-t32.exe`는 넣지 않습니다. 그 드라이버는 자기를 나열한 디버거 팩의 폴더에서만 돕니다.
 
 그다음은 설명서의 [빠른 시작](docs/manual/README.md#빠른-시작)이 첫 실행을 안내합니다. 명령줄에서는 `target\app\hbs.exe`로 [첫 테스트](#첫-테스트)의 예를 돌립니다.
@@ -306,6 +306,7 @@ packs/std/     제품 팩: 타입 supply, relay, debugger, console, can과 raw �
 templates/     환영 쪽 예제와 드라이버 템플릿 팩
 conformance/   장비 타입마다의 적합성 시험 벡터
 fixtures/      손으로 만든 시험 데이터, 단계별
+third-party/   실행 파일이 링크하는 외부 패키지의 라이선스 본문(tools\third-party.ps1이 쓴다)
 docs/          설계, 결정, 계약, 규칙, 명세, 절차, 사용 설명서
 ops/           셸 확인, 처음 준비, 꾸러미 worktree, 커밋 hook
 tools/         gate, 빌드 자리를 지키는 cargo 래퍼, 계층과 훑기 정책
@@ -335,3 +336,4 @@ tools/         gate, 빌드 자리를 지키는 cargo 래퍼, 계층과 훑기 �
 - **One Dark와 One Light**의 색 값: 같은 커밋의 Zed `assets/themes/one/one.json`에서 옮겼습니다. MIT, Copyright (c) 2014 GitHub Inc.
 - **[Lucide](https://github.com/lucide-icons/lucide/releases/tag/0.577.0) 0.577.0** 아이콘: SVG 파일을 바꾸지 않고 씁니다. ISC, 그리고 Feather에서 온 부분의 MIT 고지, Copyright (c) 2013-present Cole Bemis.
 - 모양, 배치, 키, 상호작용은 **Zed**를 기준으로 삼습니다(결정 D5, [`docs/spec/zed-reference.md`](docs/spec/zed-reference.md)).
+- 실행 파일이 링크하는 외부 패키지(crates.io와 Zed 저장소의 것)는 각자의 라이선스를 따릅니다. [`third-party/README.md`](third-party/README.md)가 패키지마다 판, 출처, 라이선스 식, 라이선스 본문을 적습니다.

@@ -1,6 +1,6 @@
 # 코드 지도: 색인
 
-main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 병합이 바꾼 자리는 그 자리에 꾸러미와 main 커밋을 적었다. 후속 정리 꾸러미 FU의 몫은 main `2461e1b`까지다). 저장소의 뿌리 폴더, 크레이트 51개, 기능에서 코드로 가는 길, 자주 하는 변경을 고치는 법을 한 자리에 적는다. 규범이 아니라 지도다. 규범(설계, 계약, [ux.md](../../spec/ux.md), [requirements.md](../../spec/requirements.md))과 다르면 규범이 맞다.
+main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 병합이 바꾼 자리는 그 자리에 꾸러미와 main 커밋을 적었다. 후속 정리 꾸러미 FU의 몫은 main `2461e1b`까지, 남은 후속의 정리 FU3의 몫은 꾸러미 FU3-DOC이 main `7edf2ef`까지 맞췄다). 저장소의 뿌리 폴더, 크레이트 51개, 기능에서 코드로 가는 길, 자주 하는 변경을 고치는 법을 한 자리에 적는다. 규범이 아니라 지도다. 규범(설계, 계약, [ux.md](../../spec/ux.md), [requirements.md](../../spec/requirements.md))과 다르면 규범이 맞다.
 
 | 지도 | 다루는 것 |
 |---|---|
@@ -11,7 +11,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | [../runtime.md](../runtime.md) | 실행 구조: 프로세스, 통로, 스레드, 흐름, 디스크 위의 상태, 설치 배치, 시계 |
 | [기능 사양서](../../spec/functional-spec.md) | 구현된 기능마다 입구, 규칙과 한계, 검증 수준, 크레이트 |
 
-세 지도의 크레이트 절은 `## <크레이트 이름>`이다. 그래서 `io.md#hbs_cli`처럼 크레이트 이름으로 링크한다. 세 지도와 실행 구조, 기능 사양서는 main `20eff48`의 트리로 썼고, 그 뒤 기준 커밋까지는 문서만 더해졌다.
+세 지도의 크레이트 절은 `## <크레이트 이름>`이다. 그래서 `io.md#hbs_cli`처럼 크레이트 이름으로 링크한다. 세 지도와 실행 구조, 기능 사양서는 main `20eff48`의 트리로 썼다. 그 뒤의 코드 변경은 각 문서의 머리에 적은 꾸러미들이 그 자리에서 맞췄다.
 
 ## 1. 뿌리 폴더와 파일
 
@@ -25,8 +25,9 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | `conformance/` | 적합성 벡터 판 1(파일 일곱) | 계약 변경 꾸러미 | [io.md](io.md#conformance), [conformance.md](../../interfaces/conformance.md) |
 | `fixtures/` | 손으로 만든 시험 데이터(`s1`~`s10`)와 그 규칙·주인의 표 `fixtures/README.md` | 계약 변경 꾸러미. 구현 꾸러미에게는 읽기 전용 | [fixtures/README.md](../../../fixtures/README.md), [io.md](io.md#fixtures) |
 | `docs/` | 설계, 결정 기록, 계약, 규칙, 요구, 화면 기준, 절차, 사용 설명서, 이 지도 | `docs/design/`, `docs/adr/`, `docs/process/`는 보호 경로(주도 세션). `docs/interfaces/`는 계약 변경 꾸러미. 그 밖은 문서 꾸러미. 상태 칸(등록부, 수용 체크리스트, 결정 색인)은 주도 세션의 직접 커밋 | [docs/README.ko.md](../../README.ko.md) |
-| `tools/` | gate(`tools/gate.ps1`), 자체 시험, 빌드 토큰 스크립트(`tools/cargo.ps1`, `tools/cargo.cmd`), 정책(`tools/policy/`) | 보호 경로. 크레이트를 들이지 않는 정책 조정은 주도 세션의 직접 커밋 | [tools/README.md](../../../tools/README.md) |
-| `ops/` | 셸 확인(`ops/env.ps1`, `ops/env.cmd`), 처음 준비(`ops/setup.cmd`), 꾸러미 worktree(`ops/worktree.ps1`), 커밋 hook의 원본(`ops/hooks/pre-commit`) | 보호 경로 | [setup.md](../../process/setup.md) |
+| `third-party/` | 제품 실행 파일이 링크하는 외부 패키지의 목록 `README.md`(이름, 판, 출처, 라이선스 식, 라이선스 파일)와 각 본문 `texts/<SHA-256 앞 16자리>.txt`. 앱 실행 폴더의 `notices\third-party\`로 옮겨진다 | 생성물: 손으로 고치지 않고 `tools/third-party.ps1`이 쓴다. `Cargo.lock`이 링크되는 패키지나 판을 바꾸는 계약 꾸러미가 같은 커밋에서 다시 쓴다(범위 파일의 `path third-party/**`, 판정 J79). gate의 `layers`가 목록과 본문을 본다 | [tools/README.md](../../../tools/README.md#third-party-licenses-toolsthird-partyps1-third-party), [runtime.md](../runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절 |
+| `tools/` | gate(`tools/gate.ps1`), 자체 시험, 빌드 토큰 스크립트(`tools/cargo.ps1`, `tools/cargo.cmd`), 외부 패키지 라이선스 목록을 다시 쓰는 `tools/third-party.ps1`, 정책(`tools/policy/`) | 보호 경로. 크레이트를 들이지 않는 정책 조정은 주도 세션의 직접 커밋 | [tools/README.md](../../../tools/README.md) |
+| `ops/` | 셸 확인(`ops/env.ps1`, `ops/env.cmd`), 처음 준비(`ops/setup.cmd`), 꾸러미 worktree(`ops/worktree.ps1`), 앱 실행 폴더(`ops/build-app.ps1`, `ops/build-app.cmd`), 커밋 hook의 원본(`ops/hooks/pre-commit`) | 보호 경로 | [setup.md](../../process/setup.md) |
 | `Cargo.toml` | 작업공간: `members` 51개, 의존의 판, 산출물 정책 | 보호 경로. 크레이트를 들이는 계약 꾸러미 | [tools/README.md](../../../tools/README.md)의 "Adding a crate", "Artifact policy" |
 | `Cargo.lock` | 잠근 의존 | 보호 경로 | [dependencies.md](../dependencies.md) |
 | `rust-toolchain.toml` | 툴체인 판 `1.98.1`과 `rustfmt`, `clippy`. 호스트(msvc)는 정하지 못해 폴더별 override가 고른다 | 보호 경로 | [setup.md](../../process/setup.md) 4절 |
@@ -40,7 +41,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | `CLAUDE.md` | 주도 세션이 처음 읽는 것 | 주도 세션(보호 경로) | [lead.md](../../process/lead.md) |
 | `README.md`, `README.ko.md` | 저장소 첫 화면(영어, 한국어) | 문서 꾸러미 | |
 | `LICENSE-MIT`, `LICENSE-APACHE` | 저장소의 라이선스 `MIT OR Apache-2.0`의 두 본문. 제3자 출처의 파일은 그 `NOTICE.md`의 라이선스다 | 소유자의 결정([ADR 0048](../../adr/0048-license-mit-or-apache-2.0.md)) | 뿌리 [README](../../../README.md#license)의 「License」 |
-| `target/`(커밋하지 않음) | 빌드 산출물과 모든 생성물: `target\debug\`, `target\release\`, 시험 폴더 `target\testkit\`, gate 자체 시험 `target\gate-selftest\`, `cargo.cmd`의 도우미 `target\hbs-tools\`, `setup.cmd`의 검사 파일 `target\hbs-setup\` | 아무도 커밋하지 않는다(git이 무시). 지우는 것은 `.\tools\cargo.ps1 clean` | [AGENTS.md](../../../AGENTS.md) 6절 |
+| `target/`(커밋하지 않음) | 빌드 산출물과 모든 생성물: `target\debug\`, `target\release\`, 앱 실행 폴더 `target\app\`(`ops\build-app.*`), 시험 폴더 `target\testkit\`, gate 자체 시험 `target\gate-selftest\`, `cargo.cmd`의 도우미 `target\hbs-tools\`, `setup.cmd`의 검사 파일 `target\hbs-setup\` | 아무도 커밋하지 않는다(git이 무시). 지우는 것은 `.\tools\cargo.ps1 clean` | [AGENTS.md](../../../AGENTS.md) 6절 |
 
 조율 가지 `coord`(보드, 꾸러미 폴더)는 제품 저장소의 트리 밖이다. 이 PC에서는 `D:\hbstudio-wt\coord`에 있다([setup.md](../../process/setup.md) 2절, [workflow.md](../../process/workflow.md) 2절).
 
@@ -170,7 +171,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | 무장과 무인 실행 허가 (FS-ENG-5, FS-ENG-11) | `hbs_engine`, `hbs_machine_store` | `crates/hbs_engine/src/arming.rs`, `crates/hbs_view_bench/src/approval.rs`, `crates/hbs_machine_store/src/write.rs` | [pure.md](pure.md#hbs_engine), [app.md](app.md#hbs_view_bench), [io.md](io.md#hbs_machine_store) |
 | 종료 경로의 안전 계획과 어댑터 호스팅 (FS-ENG-6, FS-ENG-14) | `hbs_engine`, `hbs_link` | `crates/hbs_engine/src/ladder.rs`, `crates/hbs_link/src/host.rs`, `crates/hbs_adapter/src/service/ending.rs` | [pure.md](pure.md#hbs_engine), [io.md](io.md#hbs_link), [io.md](io.md#hbs_adapter) |
 | 안전 상태로와 연결 없는 안전화 (FS-ENG-7, FS-ENG-8) | `hbs_shell`, `hbs_cli` | `crates/hbs_shell/src/keymap.rs`, `crates/hbs_station/src/recovery.rs`, `crates/hbs_cli/src/bench/recovery.rs` | [app.md](app.md#hbs_shell), [app.md](app.md#hbs_station), [io.md](io.md#hbs_cli) |
-| 제어 통로와 실행 입력 다이제스트 (FS-ENG-10, FS-ENG-13) | `hbs_cli`, `hbs_engine_client` | `crates/hbs_cli/src/engine_control.rs`, `crates/hbs_engine_client/src/lib.rs`, `crates/hbs_cli/src/run_inputs.rs` | [io.md](io.md#hbs_cli), [io.md](io.md#hbs_engine_client) |
+| 제어 통로와 실행 입력 다이제스트 (FS-ENG-10, FS-ENG-13) | `hbs_cli`, `hbs_engine_client` | `crates/hbs_cli/src/engine_control.rs`(엔진의 끝 코드는 `Ending`과 `holds`의 한 판단, 꾸러미 FU3-ENG), `crates/hbs_engine_client/src/lib.rs`, `crates/hbs_cli/src/run_inputs.rs`. 전송의 사람 글은 `crates/hbs_rpc/src/said.rs` | [io.md](io.md#hbs_cli), [io.md](io.md#hbs_engine_client), [io.md](io.md#hbs_rpc) |
 | 벤치 실행 (FS-ENG-15) | `hbs_cli`, `hbs_engine` | `crates/hbs_cli/src/bench/drive.rs`, `crates/hbs_cli/src/bench/execute.rs`, `crates/hbs_engine/src/engine.rs` | [io.md](io.md#hbs_cli), [pure.md](pure.md#hbs_engine) |
 
 ### 3.8 시뮬레이션 (SIM)
@@ -187,9 +188,9 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 |---|---|---|---|
 | 원문 편집기, 찾기와 바꾸기, 완성과 진단 띠, 개요, 파생 보기의 신선도 (FS-EDT-1~4, FS-EDT-9) | `hbs_ui`, `hbs_view_source`, `hbs_workspace` | `crates/hbs_ui/src/editor/mod.rs`, `crates/hbs_view_source/src/view.rs`, `crates/hbs_workspace/src/analysis.rs` | [app.md](app.md#hbs_ui), [app.md](app.md#hbs_view_source), [app.md](app.md#hbs_workspace) |
 | 문서 탭, 탐색 패널, 파일 찾기, 명령 팔레트 (FS-EDT-5, FS-EDT-10~12) | `hbs_shell`, `hbs_view_explorer` | `crates/hbs_shell/src/shell_tabs.rs`, `crates/hbs_shell/src/shell_palette.rs`, `crates/hbs_view_explorer/src/rows.rs` | [app.md](app.md#hbs_shell), [app.md](app.md#hbs_view_explorer) |
-| 단계 카드와 다이어그램 (FS-EDT-6, FS-EDT-8) | `hbs_view_steps`, `hbs_view_diagram` | `crates/hbs_plan/src/projection.rs`, `crates/hbs_view_steps/src/rows.rs`, `crates/hbs_view_diagram/src/layout.rs` | [pure.md](pure.md#hbs_plan), [app.md](app.md#hbs_view_steps), [app.md](app.md#hbs_view_diagram) |
+| 단계 카드와 다이어그램 (FS-EDT-6, FS-EDT-8) | `hbs_view_steps`, `hbs_view_diagram` | `crates/hbs_plan/src/projection.rs`, `crates/hbs_view_steps/src/rows.rs`, `crates/hbs_view_diagram/src/layout.rs`(두 보기의 계획 글은 `crates/hbs_plan/src/words.rs` 한 곳, 꾸러미 FU3-KIT) | [pure.md](pure.md#hbs_plan), [app.md](app.md#hbs_view_steps), [app.md](app.md#hbs_view_diagram) |
 | 인자 폼과 구조 편집 (FS-EDT-7, FS-EDT-13) | `hbs_view_command` | `crates/hbs_view_command/src/editing.rs`, `crates/hbs_view_command/src/author.rs`, `crates/hbs_script/src/edit.rs` | [app.md](app.md#hbs_view_command), [pure.md](pure.md#hbs_script) |
-| CSV 형식 보기, 변환, 가져오기와 내보내기 (FS-EDT-14) | `hbs_plan`, `hbs_workspace` | `crates/hbs_plan/src/scenario_csv/mod.rs`, `crates/hbs_workspace/src/scenario_file.rs`, `crates/hbstudio/src/assembly_test_file.rs` | [pure.md](pure.md#hbs_plan), [app.md](app.md#hbs_workspace), [app.md](app.md#hbstudio) |
+| CSV 형식 보기, 변환, 가져오기와 내보내기 (FS-EDT-14) | `hbs_plan`, `hbs_workspace` | `crates/hbs_plan/src/scenario_csv/mod.rs`(`Format::csv_table`, 거부 이유의 표 `Reason::label`), `crates/hbs_workspace/src/scenario_file.rs`, `crates/hbstudio/src/assembly_test_file.rs`. 화면의 표는 `crates/hbs_view_source/src/csv_grid.rs`가 변환기의 행을 그대로 그린다(꾸러미 FU3-PLAN) | [pure.md](pure.md#hbs_plan), [app.md](app.md#hbs_workspace), [app.md](app.md#hbstudio), [app.md](app.md#hbs_view_source) |
 
 ### 3.10 검사 (CHK)
 
@@ -240,7 +241,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 
 | 기능 | 주된 크레이트 | 주된 파일 | 지도 |
 |---|---|---|---|
-| gate와 빌드 토큰 (FS-QLT-1, FS-QLT-2) | 없음(`tools/`) | `tools/gate.ps1`, `tools/policy/layers.json`, `tools/cargo.ps1` | [tools/README.md](../../../tools/README.md) |
+| gate와 빌드 토큰 (FS-QLT-1, FS-QLT-2) | 없음(`tools/`) | `tools/gate.ps1`, `tools/policy/layers.json`, `tools/cargo.ps1`. 앱 실행 폴더는 `ops/build-app.ps1`, 그 고지문의 외부 패키지 목록은 `tools/third-party.ps1`(꾸러미 FU3-TOOL, FU3-LIC) | [tools/README.md](../../../tools/README.md) |
 | 반응성 측정과 프로세스 시험 도구 (FS-QLT-3, FS-QLT-4) | `hbstudio`, `hbs_testkit` | `crates/hbstudio/examples/studio_measure/main.rs`, `crates/hbs_testkit/src/supervisor.rs`, `crates/hbs_testkit/src/main.rs` | [app.md](app.md#hbstudio), [io.md](io.md#hbs_testkit) |
 
 ## 4. 고치는 법
@@ -332,6 +333,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 - **지킬 규칙.** DR-1~DR-8, LC-1, RS-3(tokio 없음), RS-6, AR-5. 분류되지 않은 크레이트는 gate가 거부한다.
 - **꾸러미.** 계약 변경. 한 번에 하나만 돈다([lead.md](../../process/lead.md) 4절).
 - **시험.** 새 크레이트와 쓰는 크레이트에 `--all-features`. 핵심 gate는 매니페스트와 lock의 바뀜에 알림만 찍으므로 전체 gate(`-Mode full`)를 돌린다.
+- **외부 의존이 바뀌면.** `Cargo.lock`이 제품 실행 파일이 링크하는 외부 패키지나 그 판을 바꾸면 같은 커밋에서 `.\tools\third-party.ps1`을 돌려 `third-party/`를 다시 쓴다. 범위 파일에 `path third-party/**`를 둔다. 그러지 않으면 gate의 `layers` 단계가 목록의 어긋남으로 실패한다(판정 J79, [lead.md](../../process/lead.md) 4절).
 - **예.** `e50fbff` AIC-C(새 크레이트 `hbs_control_mcp`의 골격: `Cargo.toml`, `Cargo.lock`, 크레이트의 `Cargo.toml`과 시험 대상, `layers.json`의 `sets.io`·`crates`·`reach`·`api` `control-mcp`·`testBins.map`, `AGENTS.md`, `tools/README.md`).
 
 ### 4.11 설정
