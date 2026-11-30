@@ -22,6 +22,7 @@ pub mod intake;
 pub mod reply;
 pub mod session;
 pub mod why;
+pub mod words;
 
 /// Protocol deadline used by the simulation session.
 pub const CALL_DEADLINE_MS: u64 = 5000;

@@ -1,5 +1,11 @@
 //! Protocol conformance for an explicitly trusted command. The host returns
 //! declared, typed memory stimuli and has no device connection or address.
+//!
+//! The reason of a failed vector is in the console's language (package FU3-ENG E3): the host's
+//! own words, a connection's fault by its words ([`Fault::words`]), the transport's, the
+//! engine's and the command's own text as written, and no `Debug` form of another crate's
+//! value (E4). What the run host gives its record of the same faults is the fault's detail,
+//! unchanged (`command/host.rs`).
 use super::{
     Pack, bad,
     command::{self, values},
@@ -15,10 +21,11 @@ use hbs_engine::{
     CallReply, Observed,
     command::{Invocation, Launch},
 };
-use hbs_link::command::{CompletionError, PackProcess, ProcessEvent};
+use hbs_link::command::{CompletionError, Fault, PackProcess, ProcessEvent};
 use hbs_machine_store::read::{StoreRoot, TrustReader};
 use hbs_schema::{
     ClockName, Decimal, EffectClass, Name, Nanos, Origin, Quantity, TimeInterval, Value, ValueType,
+    language::LocalizedText,
 };
 use hbs_wire::device::Outcome;
 use std::{
@@ -27,6 +34,23 @@ use std::{
 };
 const LIMIT: Duration = Duration::from_secs(5);
 const MAX_EVENTS: usize = 1024;
+
+/// The host's words of a failed vector, in both languages.
+macro_rules! why {
+    ($english:literal, $korean:literal $(, $arg:expr)* $(,)?) => {
+        hbs_schema::human_text!($english, $korean $(, $arg)*)
+    };
+}
+
+/// A connection's fault in the console's language.
+fn said(fault: Fault) -> String {
+    fault.words.text(crate::presentation::language()).to_owned()
+}
+
+/// The host's words in the console's language.
+fn console(words: LocalizedText) -> String {
+    words.text(crate::presentation::language()).to_owned()
+}
 
 pub(super) fn run(
     pack: &Pack,
@@ -42,22 +66,34 @@ pub(super) fn run(
             continue;
         };
         let result = (|| {
-            let id = hbs_schema::TypeId::parse(&c.id.value).ok_or("invalid command id")?;
+            let id = hbs_schema::TypeId::parse(&c.id.value)
+                .ok_or_else(|| console(why!("invalid command id", "명령 id가 올바르지 않다")))?;
             let CommandLookup::Found(def) = reg.command(&id.name) else {
-                return Err("missing or ambiguous command".into());
+                return Err(console(why!(
+                    "missing or ambiguous command",
+                    "명령이 없거나 하나로 정해지지 않는다"
+                )));
             };
             if def.id.as_text() != c.id.value {
-                return Err("command major differs".into());
+                return Err(console(why!(
+                    "command major differs",
+                    "명령의 주 판이 다르다"
+                )));
             }
-            let (spec, _pin) = command::launch(&pinned, Some(&entry), &c.run)
-                .map_err(|why| why.text(crate::presentation::language()).to_owned())?;
+            let (spec, _pin) = command::launch(&pinned, Some(&entry), &c.run).map_err(console)?;
             let mut peer = hbs_rpc::wait_until(&mut Box::pin(PackProcess::open(spec)), LIMIT)
-                .map_err(|_| "command initialize deadline")??;
+                .map_err(|_| {
+                    console(why!(
+                        "command initialize deadline",
+                        "명령 초기화의 기한이 지났다"
+                    ))
+                })?
+                .map_err(said)?;
             let first = exercise(&mut peer, Invocation(1), def, reg, false)?;
             if first != 0 {
                 exercise(&mut peer, Invocation(2), def, reg, true)?;
             }
-            peer.finish_test(LIMIT)?;
+            peer.finish_test(LIMIT).map_err(said)?;
             Ok::<_, String>(first)
         })();
         match result {
@@ -156,12 +192,19 @@ impl<'a> Vector<'a> {
         loss: bool,
     ) -> Result<Self, String> {
         let CommandKind::Code { roles, .. } = &def.kind else {
-            return Err("command declaration is not code".into());
+            return Err(console(why!(
+                "command declaration is not code",
+                "명령의 선언이 코드 명령이 아니다"
+            )));
         };
         let mut types = Vec::new();
         for (name, declared) in roles {
             let TypeLookup::Found(kind) = reg.lookup(declared) else {
-                return Err(format!("unbound conformance role {}", name.as_str()));
+                return Err(console(why!(
+                    "unbound conformance role {}",
+                    "적합성에 묶이지 않은 역할 {}",
+                    name.as_str()
+                )));
             };
             types.push((name.clone(), kind.id.clone()));
         }
@@ -171,12 +214,16 @@ impl<'a> Vector<'a> {
             .filter(|p| !matches!(p.value_type, ValueType::Role(_)))
             .cloned()
             .collect::<Vec<_>>();
+        // Both answer in the console's language already.
         let selected = hbs_link::conformance::select_parameters(
             &projection::params(&regular, reg.units())?,
             reg.units(),
         )?;
         let hbs_catalog::CommandOrigin::Pack(pack) = &def.origin else {
-            return Err("command provider is not a pack".into());
+            return Err(console(why!(
+                "command provider is not a pack",
+                "명령을 주는 쪽이 팩이 아니다"
+            )));
         };
         let launch = Launch {
             invocation: id,
@@ -202,16 +249,19 @@ impl<'a> Vector<'a> {
         formal: &Name,
         member: &Name,
         args: &[(Name, Value)],
-    ) -> Result<CallReply, String> {
+    ) -> Result<CallReply, LocalizedText> {
         self.invokes += 1;
         let kind = self
             .types
             .iter()
             .find(|(n, _)| n == formal)
             .and_then(|(_, id)| self.reg.type_by_id(id))
-            .ok_or("unknown callback role")?;
+            .ok_or_else(|| why!("unknown callback role", "콜백의 역할을 모른다"))?;
         let Effects::Declared(effects) = &self.def.effects else {
-            return Err("undeclared command effects".into());
+            return Err(why!(
+                "undeclared command effects",
+                "명령의 효과가 선언되지 않았다"
+            ));
         };
         let (params, fields, origin) = match (kind.reading(member), kind.verb(member)) {
             (Some(r), None)
@@ -230,17 +280,34 @@ impl<'a> Vector<'a> {
                     } => effects.contains(&toward_safe) && effects.contains(&otherwise),
                 };
                 if !permitted {
-                    return Err("callback effect outside command declaration".into());
+                    return Err(why!(
+                        "callback effect outside command declaration",
+                        "콜백의 효과가 명령의 선언 밖이다"
+                    ));
                 }
                 (&v.params, &v.outputs, Origin::Acknowledged)
             }
             _ => {
-                return Err("callback is not a declared invocation with a permitted effect".into());
+                return Err(why!(
+                    "callback is not a declared invocation with a permitted effect",
+                    "콜백이 허용한 효과로 선언한 호출이 아니다"
+                ));
             }
         };
-        hbs_engine::command::prepare(params, args).map_err(|e| format!("{e:?}"))?;
+        // The engine's refusal: its kind and its text, as the engine wrote them.
+        hbs_engine::command::prepare(params, args).map_err(|refused| {
+            why!(
+                "callback arguments refused ({}): {}",
+                "콜백 인자를 거부했다({}): {}",
+                refused.kind,
+                refused.text.as_deref().unwrap_or_default()
+            )
+        })?;
         if self.loss && self.invokes > 1 {
-            return Err("another device invocation after lost reply".into());
+            return Err(why!(
+                "another device invocation after lost reply",
+                "응답 유실 뒤에 다른 장비 호출이 왔다"
+            ));
         }
         let at = TimeInterval {
             earliest: Some(self.now),
@@ -258,7 +325,10 @@ impl<'a> Vector<'a> {
         }
         if !self.loss {
             if self.evidence.len().saturating_add(values.len()) > MAX_EVENTS {
-                return Err("conformance observation limit".into());
+                return Err(why!(
+                    "conformance observation limit",
+                    "적합성 관찰 수의 한도를 넘었다"
+                ));
             }
             self.evidence.extend(values.iter().cloned());
         }
@@ -271,31 +341,46 @@ impl hbs_link::command::MemoryCallbacks for Vector<'_> {
         formal: &Name,
         member: &Name,
         args: &[(Name, Value)],
-    ) -> Result<Option<hbs_wire::device::Invoked>, String> {
+    ) -> Result<Option<hbs_wire::device::Invoked>, LocalizedText> {
         let reply = self.invoke(formal, member, args)?;
         if self.loss {
             Ok(None)
         } else {
-            values::invoked(&reply).map(Some)
+            values::invoked(&reply)
+                .map(Some)
+                .map_err(|fault| fault.words)
         }
     }
-    fn advance(&mut self, by: Nanos) -> Result<(), String> {
+    fn advance(&mut self, by: Nanos) -> Result<(), LocalizedText> {
         self.now = Nanos(
             self.now
                 .0
                 .checked_add(by.0)
                 .filter(|n| *n < self.launch.deadline.0)
-                .ok_or("callback wait exceeds command deadline")?,
+                .ok_or_else(|| {
+                    why!(
+                        "callback wait exceeds command deadline",
+                        "콜백의 기다림이 명령의 기한을 넘는다"
+                    )
+                })?,
         );
         Ok(())
     }
 }
 /// Values below are format stimuli used only on the memory callback connection.
-fn stimulus(f: &ReadingField) -> Result<Value, String> {
+fn stimulus(f: &ReadingField) -> Result<Value, LocalizedText> {
     match &f.value_type {
         ValueType::Quantity(_) => Ok(Value::Quantity(Quantity {
-            value: Decimal::parse("1").map_err(|e| format!("{e:?}"))?,
-            unit: f.unit.clone().ok_or("quantity field lacks its unit")?,
+            value: Decimal::parse("1").map_err(|_| {
+                why!(
+                    "the stimulus 1 is not a decimal",
+                    "자극 1이 십진수가 아니다"
+                )
+            })?,
+            unit: f
+                .unit
+                .clone()
+                .ok_or_else(|| why!("quantity field lacks its unit", "양의 필드에 단위가 없다"))?,
         })),
         ValueType::Int => Ok(Value::Int(1)),
         ValueType::Bool => Ok(Value::Bool(true)),
@@ -306,9 +391,15 @@ fn stimulus(f: &ReadingField) -> Result<Value, String> {
             .find(|w| !f.not_known.contains(w))
             .cloned()
             .map(Value::Word)
-            .ok_or_else(|| "no known enumeration stimulus".into()),
-        _ => Err(format!(
+            .ok_or_else(|| {
+                why!(
+                    "no known enumeration stimulus",
+                    "알려진 열거 값의 자극이 없다"
+                )
+            }),
+        _ => Err(why!(
             "no declared memory stimulus for {}",
+            "{}에 선언한 메모리 자극이 없다",
             f.name.as_str()
         )),
     }
@@ -322,35 +413,56 @@ fn exercise(
 ) -> Result<usize, String> {
     let mut v = Vector::new(id, def, reg, loss)?;
     let start = Instant::now();
-    peer.start(id, &values::run(&v.launch, v.now)?)?;
+    let deadline = || console(why!("command deadline", "명령의 기한이 지났다"));
+    peer.start(id, &values::run(&v.launch, v.now).map_err(said)?)
+        .map_err(said)?;
     for _ in 0..MAX_EVENTS {
-        let left = LIMIT
-            .checked_sub(start.elapsed())
-            .ok_or("command deadline")?;
+        let left = LIMIT.checked_sub(start.elapsed()).ok_or_else(deadline)?;
         let event = hbs_rpc::wait_until(&mut futures::future::poll_fn(|cx| peer.poll(cx)), left)
-            .map_err(|_| "command deadline")?;
+            .map_err(|_| deadline())?;
         match event {
             ProcessEvent::Diagnostic(_) => continue,
-            ProcessEvent::Closed(e) => return Err(e),
-            ProcessEvent::Detail(e) => {
-                return Err(format!("unexpected command protocol event: {e}"));
+            ProcessEvent::Closed(fault) => return Err(said(fault)),
+            ProcessEvent::Detail(fault) => {
+                let event = said(fault);
+                return Err(console(why!(
+                    "unexpected command protocol event: {}",
+                    "예상하지 않은 명령 프로토콜의 사건: {}",
+                    event
+                )));
             }
             ProcessEvent::Callback(req) => {
+                // The refusal's spelling is the connection's (`hbs_link.md`), as written.
                 let body = values::callback(req.body, &v.launch, reg, |n| {
                     v.types.iter().find(|(role, _)| role == n).map(|(_, ty)| ty)
+                })
+                .map_err(|refused| {
+                    console(why!(
+                        "callback refused ({})",
+                        "콜백을 거부했다({})",
+                        refused
+                    ))
                 })?;
-                peer.answer_memory(id, req.ticket, body, &mut v)?;
+                peer.answer_memory(id, req.ticket, body, &mut v)
+                    .map_err(said)?;
             }
             ProcessEvent::Finished { invocation, result } => {
                 if invocation != id {
-                    return Err("wrong parent invocation".into());
+                    return Err(console(why!(
+                        "wrong parent invocation",
+                        "부모 호출이 다르다"
+                    )));
                 }
                 match result {
                     Err(CompletionError::Remote(_, _)) if loss && v.invokes == 1 => {}
                     Ok((done, raw)) => {
                         let successful = done.outcome == hbs_wire::Known::Known(Outcome::Done);
                         if successful == loss || (loss && v.invokes != 1) {
-                            return Err(format!("unexpected command result for vector: {raw}"));
+                            return Err(console(why!(
+                                "unexpected command result for vector: {}",
+                                "이 벡터에 예상하지 않은 명령의 결과: {}",
+                                raw
+                            )));
                         }
                         // The vector's clock is virtual, as its stimuli's are.
                         values::finished_on(
@@ -361,13 +473,67 @@ fn exercise(
                             v.now,
                             ClockName::Virtual,
                         )
-                        .map_err(|e| format!("{e}: {raw}"))?;
+                        .map_err(|fault| format!("{}: {raw}", said(fault)))?;
                     }
-                    Err(e) => return Err(format!("command completion: {e:?}")),
+                    Err(e) => {
+                        let end = console(e.words());
+                        return Err(console(why!(
+                            "command completion: {}",
+                            "명령의 끝: {}",
+                            end
+                        )));
+                    }
                 }
                 return Ok(v.invokes);
             }
         }
     }
-    Err("command conformance event limit".into())
+    Err(console(why!(
+        "command conformance event limit",
+        "명령 적합성의 사건 수 한도를 넘었다"
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// FU3-ENG E3, E4: the reasons this host words itself have both languages, and the end of an
+    /// invocation without a result is said by its words, the command's answer as received. The
+    /// slips: an English-only reason, a reason in another reason's words, the completion's
+    /// `Debug` form (`Remote(..)`, `Malformed(..)`).
+    #[test]
+    fn the_reasons_of_a_failed_vector_have_both_languages_and_no_debug_form() {
+        let remote = CompletionError::Remote(
+            hbs_wire::device::ErrorKind::Rejected,
+            "EXAMPLE answer".into(),
+        );
+        assert_eq!(
+            remote.words(),
+            LocalizedText {
+                english: "the command answered with the error rejected: EXAMPLE answer".into(),
+                korean: "명령이 오류 rejected로 답했다: EXAMPLE answer".into(),
+            }
+        );
+        let malformed = CompletionError::Malformed("EXAMPLE line".into());
+        assert_eq!(
+            malformed.words().korean,
+            "알아듣지 못한 명령의 답: EXAMPLE line"
+        );
+        let lost = CompletionError::Lost(Fault::kept(
+            "NoResponse(StdoutClosed)".into(),
+            why!("EXAMPLE words", "EXAMPLE 글"),
+        ));
+        assert_eq!(lost.words().korean, "EXAMPLE 글");
+        for words in [remote.words(), malformed.words(), lost.words()] {
+            for text in [&words.english, &words.korean] {
+                assert!(
+                    !text.contains("Remote")
+                        && !text.contains("Malformed")
+                        && !text.contains("NoResponse"),
+                    "{text}"
+                );
+            }
+        }
+    }
 }

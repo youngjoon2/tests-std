@@ -211,7 +211,7 @@ fn safety_requested_while_arming_cancels_the_device_exchange_before_safing() {
     let mut approval = approve(&open);
     approval.unverified_safety = vec!["psu".into()];
     let arm = client.send(c::Method::Arm, &approval);
-    peer.wait_received(awaiting);
+    let peer = client.received(peer, awaiting);
     let safe = client.send(c::Method::MakeSafe, &id);
     // The interrupted arm and the safety request are outstanding together.
     // A response may also arrive while we are observing the phase transition.
@@ -269,8 +269,9 @@ fn safety_requested_while_arming_cancels_the_device_exchange_before_safing() {
                 .all(|r| r.state != Known::Known(c::BenchPhase::Armed))
     );
     client.refused(c::Method::Keep, &id);
+    // Disarmed, but the bench is still connected when the input ends.
     client.child.close_input();
-    assert_eq!(client.child.finish().exit_code, Some(0));
+    assert_eq!(client.child.finish().exit_code, LOST_WHILE_HELD);
     peer.finish();
     let raw = fs::read_to_string(case.folder.join("arm-interrupted.bytes")).unwrap();
     assert_eq!(
@@ -354,8 +355,9 @@ fn device_read_fault(label: &str, at: usize, reply: &[u8], restoration: bool) {
             .iter()
             .all(|ch| ch.outcome != Some(Known::Known(c::ChannelOutcome::Confirmed)))
     );
+    // Never armed, but the bench is still connected when the input ends.
     client.child.close_input();
-    assert_eq!(client.child.finish().exit_code, Some(0));
+    assert_eq!(client.child.finish().exit_code, LOST_WHILE_HELD);
     peer.finish();
     let bytes = fs::read_to_string(root.join("device.bytes")).unwrap();
     let (_, data) = bytes.split_once('\n').unwrap();

@@ -192,3 +192,15 @@ BenchControl은 후보 조회, 사전 점검, 연결, 무장, 유지, 안전 요
 ## FR 수정 FX-CLI3 (묶음 C의 더하기)
 
 - `StartOutcome::NotStarted`의 `NotStarted::words`는 엔진이 실은 두 언어의 글을 그대로 지닌다(FX-CLI3, `hbs_wire.md`의 「FR 수정 FX-CLI3」). 이 크레이트는 그 글을 고르거나 고치지 않는다. 화면이 창의 언어의 글을 고른다. 시험: `replay::a_refused_start_gives_the_caller_the_engines_words_in_both_languages`.
+
+## 꾸러미 FU3-ENG: 엔진의 끝 코드와 앱의 닫기, 전송 고장의 글
+
+- **엔진의 끝 코드(주도 세션의 판정 J73).** `EngineControl::process_exit`가 주는 엔진의 OS 끝 코드는 `hbs_cli.md` 22.5절의 「엔진 모드의 종료 코드」 표다. 이 크레이트는 그 코드를 해석하지 않고 그대로 준다. 실행이나 열린 벤치 연결이 있을 때 입력을 닫거나 심장박동이 끊기면 엔진은 2로 끝나고(그 실행의 끝 상태가 확인되지 않았으면 4), 앞에는 0이었다.
+- **앱의 정상 닫기는 0이다.** 앱이 엔진 세션을 끝내는 길은 `hbs_station`의 `Station`에 있다(FU3-ENG F7: 앞의 이 글은 실행 모델 `hbs_runs`가 입력을 닫는다고 했으나 그런 닫기는 없다).
+  - 세션의 끝: 실행 화면(`hbs_view_run`의 `launch.rs`)은 제 실행이 끝나면 `Station::end_session`을 부른다. 그것이 심장박동을 멈추고 `engine.shutdown`을 보내며, 답 뒤에 입력을 닫는다(`EngineControl::close`). 벤치는 그 앞에 `bench.close`이고 `hbstudio`의 창 닫기도 같다.
+  - 버린 세션: `Station::abandon_session`, 클라이언트 오류 뒤, `Station`의 `Drop`은 입력만 닫는다.
+  - 어느 길이든 실행의 `run.finished` 뒤라면 엔진은 쥔 것이 없어 0으로 끝나고 station의 `SessionEnd::Exited { code: 0 }`이다. 실행 중에 앱이 입력을 닫으면(창을 닫아 버리는 것 같은) 엔진의 2가 `종료 코드 2`로 보인다. 그 실행이 실제로 끊겼기 때문이다.
+- **시험.** `tests/real`의 `the_apps_close_after_a_run_ends_the_real_engine_with_0`(실제 `hbs.exe engine`과 `hbs-sim.exe`: 실행의 끝 뒤 세션의 끝 길인 `engine.shutdown`과 `close`도, 버린 세션의 길인 `close`만도 0)과 `real_debug_eof_while_held_records_loss_and_end_state_before_process_exit`(멈춘 디버그 실행 중의 `close`는 2, 끝 상태는 확인됨). shutdown 뒤의 0은 `process_status_after_control_eof_is_the_actual_replay_exit`(재생 상대)와 `tests/bench`가 앞처럼 본다.
+- **`ProtocolFault::Body`의 글(FU-LANG 남은 것 4).** 받은 몸을 코덱이 읽지 못한 고장의 글은 코덱의 그 언어 글(`WireError::message_in(lang)`, `hbs_wire.md`의 「꾸러미 FU-LANG」) 뒤에 받은 줄이다: `<코덱의 글> · <받은 줄>`. 앞에는 이 크레이트가 갈래마다 자기 두 언어 글을 지었고 그 글이 `WireError::message_in`의 것과 달랐다(`Missing field · <필드>` / `필수 필드 없음 · <필드>` 같은 것). 이제 같은 고장의 글을 짓는 곳은 `hbs_wire` 하나다. 그래서 글이 바뀌었다: `Missing member: <필드>` / `멤버가 없다: <필드>`, `Duplicate key: <키>` / `같은 키가 둘이다: <키>`, `Invalid member type: <필드>` / `멤버의 꼴이 다르다: <필드>`, `Expected a JSON object` / `JSON 객체가 아니다`, `Unsupported value: <세부>` / `쓸 수 없는 값: <세부>`(앞에는 세부만). 시험: `tests/protocol/messages.rs`의 `a_body_fault_is_said_in_the_codecs_words_of_that_fault`.
+- **전송의 끝과 고장의 글(FU3-ENG F4).** `EngineEnd::Transport`의 `detail_in`과 `ClientError`의 `Launch`·`Transport`는 `hbs_rpc`가 짓는 글을 쓴다(`EndReason::said(lang.labels())`, `Error::said()`, `hbs_rpc.md`의 「사람이 읽는 글」). 앞에는 이 크레이트가 같은 글(`rpc_detail`과 끝 사유의 두 언어 글)을 따로 지었고, `hbs_link`와 `hbs_cli`의 콘솔이 같은 사실을 다른 낱말로 지었다. 글은 앞과 같다: `Standard output closed` / `표준 출력이 닫힘` 들, `<작업> · <세부>[ · <경로>][ · <발췌>]`(UTF-8이 아닌 발췌는 바이트마다 ` <16진>`). 예기치 않게 버린 제어 사건의 오류 세부(`events.rs`)도 그 셈의 `Debug` 꼴이 아니라 `DropCount::said`의 영어 글이다. 시험: `hbs_rpc`의 `said::tests`, 이 크레이트의 `tests/protocol/messages.rs`.
+- **시험의 심장박동(FU3-ENG F3).** `tests/real`의 실제 엔진 시험은 앱의 주기(`HEARTBEAT_INTERVAL_MS`)마다 심장박동을 제때 보낸다(`Lease`): 진행과 디버그 보고가 이어져도, 시작과 디버그 조작의 답을 기다리는 동안에도. 앞에는 사건 없는 0.5 s가 지나야 보내, 사건이 이어지면 3 s 임대가 끝날 수 있었다.

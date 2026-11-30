@@ -1,5 +1,5 @@
 use super::{Selection, peer_text};
-use crate::ReadingDeclaration;
+use crate::{ReadingDeclaration, text::language};
 use hbs_bench::{
     descriptor::SettingAtom,
     template::{Template, TemplatePart, ValueFormat},
@@ -29,12 +29,14 @@ pub(super) fn result<T: Body>(message: &Message) -> Result<T, String> {
     let raw = message
         .field("result")
         .ok_or_else(|| human!("response lacks result", "응답에 result가 없다"))?;
-    let value = T::decode(raw).map_err(|error| format!("{error:?}: {}", raw.get()))?;
+    // The codec's words of the fault (`WireError::message_in`), not its `Debug` form (FU3-ENG E4).
+    let value = T::decode(raw)
+        .map_err(|error| format!("{}: {}", error.message_in(language()), raw.get()))?;
     if !value.unknown_fields.is_empty() {
         return Err(human!(
-            "unrecognized response fields {:?}: {}",
-            "응답에 모르는 필드 {:?}가 있다: {}",
-            value.unknown_fields,
+            "unrecognized response fields ({}): {}",
+            "응답에 모르는 필드({})가 있다: {}",
+            value.unknown_fields.join(", "),
             raw.get()
         ));
     }
@@ -52,7 +54,8 @@ pub(super) fn error(message: &Message) -> Result<ErrorKind, String> {
     let raw = message
         .field("error")
         .ok_or_else(|| human!("response lacks error", "응답에 error가 없다"))?;
-    let value = ErrorObject::decode(raw).map_err(|error| format!("{error:?}: {}", raw.get()))?;
+    let value = ErrorObject::decode(raw)
+        .map_err(|error| format!("{}: {}", error.message_in(language()), raw.get()))?;
     if !value.unknown_fields.is_empty() {
         return Err(human!(
             "unrecognized error fields",
@@ -119,8 +122,13 @@ pub(super) fn values(
                 message.raw()
             ));
         }
-        let value = device::value_from_wire(raw, &field.value_type, units)
-            .map_err(|error| format!("{error:?}: {}", message.raw()))?;
+        let value = device::value_from_wire(raw, &field.value_type, units).map_err(|error| {
+            format!(
+                "{}: {}",
+                crate::words::value_fault_in(&error, language()),
+                message.raw()
+            )
+        })?;
         values.push((field.name.clone(), value));
     }
     Ok(values)
@@ -163,7 +171,7 @@ pub(super) fn settings(values: &[Selection]) -> Result<RawJson, String> {
         })
         .collect::<Result<Vec<_>, String>>()?;
     device::settings_to_wire(&values)
-        .map_err(|error| human!("settings: {error:?}", "설정: {error:?}"))
+        .map_err(|error| human!("settings: {}", "설정: {}", error.message_in(language())))
 }
 
 /// An independent expected query/body spelling used after EOF, when no driver reply is
@@ -206,7 +214,11 @@ pub(super) fn template(
                     value
                         .convert(unit)
                         .map_err(|error| {
-                            human!("expected quantity: {error:?}", "기대한 양: {error:?}")
+                            human!(
+                                "expected quantity: {}",
+                                "기대한 양: {}",
+                                crate::words::quantity_fault_in(&error, language())
+                            )
                         })?
                         .value
                         .to_string(),

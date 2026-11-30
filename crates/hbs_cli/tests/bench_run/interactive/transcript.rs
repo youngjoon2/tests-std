@@ -143,7 +143,8 @@ fn reference_bench_answers_match_the_resident_engine_bytes() {
             panic!("unknown transcript record");
         }
     }
-    assert_eq!(client.child.finish().exit_code, Some(0));
+    // The reference ends with the bench still connected: its end is the end of the input.
+    assert_eq!(client.child.finish().exit_code, LOST_WHILE_HELD);
     assert!(
         client
             .notices

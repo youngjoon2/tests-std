@@ -7,7 +7,66 @@ use hbs_wire::{
     control as c,
     record::{self, EventBody},
 };
-use std::{fs, path::Path, time::Duration};
+use std::{
+    fs,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+/// How long a case waits for an event or an answer at most.
+const LIMIT: Duration = Duration::from_secs(60);
+
+/// The app's lease of its engine: a heartbeat at its interval (`HEARTBEAT_INTERVAL_MS`) when it
+/// is due, whatever the engine writes, so a run slowed by load keeps its control and the event a
+/// case waits for decides its end (FU3-ENG F3). Before, a heartbeat went only after a quiet half
+/// second: none while progress or debug reports kept coming, or while an answer was awaited.
+struct Lease {
+    due: Instant,
+}
+
+impl Lease {
+    fn new() -> Self {
+        Self {
+            due: Instant::now() + Self::INTERVAL,
+        }
+    }
+
+    const INTERVAL: Duration = Duration::from_millis(HEARTBEAT_INTERVAL_MS);
+
+    /// Sends the heartbeat when it is due; the time until the next one.
+    fn keep(&mut self, control: &EngineControl) -> Duration {
+        let now = Instant::now();
+        if now >= self.due {
+            block_on(control.heartbeat()).unwrap();
+            self.due = now + Self::INTERVAL;
+        }
+        self.due.saturating_duration_since(now)
+    }
+
+    /// The engine's next event, the lease kept.
+    fn next(&mut self, control: &EngineControl, events: &mut ControlEvents) -> ClientEvent {
+        let until = Instant::now() + LIMIT;
+        loop {
+            assert!(Instant::now() < until, "no event within the limit");
+            let slice = self.keep(control);
+            if let Ok(event) = hbs_rpc::wait_until(&mut events.next_event(), slice) {
+                return event.unwrap().unwrap();
+            }
+        }
+    }
+
+    /// The answer of `reply`, the lease kept while it is awaited.
+    fn answered<T>(&mut self, control: &EngineControl, mut reply: Reply<T>) -> T {
+        let until = Instant::now() + LIMIT;
+        loop {
+            assert!(Instant::now() < until, "no answer within the limit");
+            let slice = self.keep(control);
+            if let Ok(answer) = hbs_rpc::wait_until(&mut reply, slice) {
+                return answer.unwrap();
+            }
+        }
+    }
+}
 
 fn copy_tree(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
@@ -64,20 +123,14 @@ fn real_client_runs_boot_through_the_real_engine_and_simulator() {
     start.tests[0].path = project.join("tests/s1_boot.hbt").to_str().unwrap().into();
     start.profile_chain[0].path = project.join("duts/ecu_a.dut.toml").to_str().unwrap().into();
     start.output_parent = case.join("runs").to_str().unwrap().into();
-    let StartOutcome::Started(started) = block_on(control.start(start)).unwrap() else {
+    let mut lease = Lease::new();
+    let reply = control.start(start);
+    let StartOutcome::Started(started) = lease.answered(&control, reply) else {
         panic!("no started reply");
     };
     let mut progressed = false;
     loop {
-        let event = match hbs_rpc::wait_until(&mut events.next_event(), Duration::from_millis(500))
-        {
-            Err(_) => {
-                block_on(control.heartbeat()).unwrap();
-                continue;
-            }
-            Ok(event) => event.unwrap().unwrap(),
-        };
-        match event {
+        match lease.next(&control, &mut events) {
             ClientEvent::Progress(progress) => {
                 assert_eq!(progress.run, started.run);
                 assert!(!progress.frames.is_empty());
@@ -105,6 +158,52 @@ fn real_client_runs_boot_through_the_real_engine_and_simulator() {
     ended(&mut events);
 }
 
+/// J73 and the app's two ends of an engine session after a run (`hbs_station`'s `Station`): the
+/// session's end (`end_session`, which the run view asks for once its run ended) stops the
+/// heartbeat, asks `engine.shutdown` and closes the control input on its answer; an abandoned
+/// session (`abandon_session`, and the station's drop) closes the input alone. Both are the
+/// control side closing the session after the run's `run.finished`, which the real engine ends
+/// with exit 0, so the app shows no fault for them. Each step waits for an event (an answer, the
+/// run's end, the engine's exit). The slips: every end of the input counted as a loss (2), a
+/// finished run still taken as held, a shutdown's end read as a loss.
+#[test]
+fn the_apps_close_after_a_run_ends_the_real_engine_with_0() {
+    if supervised("real::the_apps_close_after_a_run_ends_the_real_engine_with_0") {
+        return;
+    }
+    let (case, project, install) = install_example();
+    for shutdown in [true, false] {
+        let (mut control, mut events) = launched(&install.join("hbs.exe"));
+        block_on(control.handshake_bench(peer_info())).unwrap();
+        let exit = control.process_exit();
+        let mut start: StartRequest = request(BOOT, c::Method::Start);
+        start.tests[0].path = project.join("tests/s1_boot.hbt").to_str().unwrap().into();
+        start.profile_chain[0].path = project.join("duts/ecu_a.dut.toml").to_str().unwrap().into();
+        let output = case.join(if shutdown { "ended" } else { "abandoned" });
+        start.output_parent = output.to_str().unwrap().into();
+        let mut lease = Lease::new();
+        let reply = control.start(start);
+        let StartOutcome::Started(started) = lease.answered(&control, reply) else {
+            panic!("no started reply");
+        };
+        loop {
+            match lease.next(&control, &mut events) {
+                ClientEvent::Finished(finished) => {
+                    assert_eq!(finished.run, started.run);
+                    break;
+                }
+                ClientEvent::Progress(_) => {}
+                other => panic!("{other:?}"),
+            }
+        }
+        if shutdown {
+            block_on(control.shutdown()).unwrap();
+        }
+        control.close();
+        assert_eq!(block_on(exit), Ok(Some(0)), "shutdown first: {shutdown}");
+    }
+}
+
 #[test]
 fn real_debug_breaks_before_the_group_steps_inside_and_stops_with_channel_evidence() {
     if supervised(
@@ -117,16 +216,9 @@ fn real_debug_breaks_before_the_group_steps_inside_and_stops_with_channel_eviden
     let mut before = None;
     let mut entered = false;
     let mut ended_frame = false;
+    let mut lease = Lease::new();
     loop {
-        let event = match hbs_rpc::wait_until(&mut events.next_event(), Duration::from_millis(500))
-        {
-            Ok(v) => v.unwrap().unwrap(),
-            Err(_) => {
-                block_on(client.heartbeat()).unwrap();
-                continue;
-            }
-        };
-        match event {
+        match lease.next(&client, &mut events) {
             ClientEvent::Debug(d) => {
                 assert_eq!(d.run, run.run);
                 assert_eq!(d.target, Known::Known(Target::Simulated));
@@ -146,8 +238,8 @@ fn real_debug_breaks_before_the_group_steps_inside_and_stops_with_channel_eviden
                         assert_eq!(d.step.as_ref().unwrap().line, 24);
                         assert_eq!(d.frames.last().unwrap().kind, Known::Known(FrameKind::Step));
                         assert_eq!(d.frames.last().unwrap().iteration, [1]);
-                        block_on(client.debug_control(command(d.token, DebugOperation::StepIn)))
-                            .unwrap();
+                        let reply = client.debug_control(command(d.token, DebugOperation::StepIn));
+                        lease.answered(&client, reply);
                     }
                     Known::Known(DebugState::Paused) => {
                         let stale = before.unwrap();
@@ -163,8 +255,8 @@ fn real_debug_breaks_before_the_group_steps_inside_and_stops_with_channel_eviden
                             ),
                             Err(ClientError::NotReady)
                         );
-                        block_on(client.debug_control(command(d.token, DebugOperation::Stop)))
-                            .unwrap();
+                        let reply = client.debug_control(command(d.token, DebugOperation::Stop));
+                        lease.answered(&client, reply);
                         entered = true;
                     }
                     Known::Known(DebugState::Ended) => {
@@ -236,21 +328,21 @@ fn real_debug_eof_while_held_records_loss_and_end_state_before_process_exit() {
         return;
     }
     let (client, mut events, run) = begin_cycle_debug(false);
+    let mut lease = Lease::new();
     loop {
-        match hbs_rpc::wait_until(&mut events.next_event(), Duration::from_millis(500)) {
-            Err(_) => block_on(client.heartbeat()).unwrap(),
-            Ok(v) => match v.unwrap().unwrap() {
-                ClientEvent::Debug(d) if d.state == Known::Known(DebugState::AtBreakpoint) => {
-                    assert_eq!(d.step.as_ref().unwrap().line, 24);
-                    break;
-                }
-                ClientEvent::Progress(_) | ClientEvent::Debug(_) => {}
-                other => panic!("ended before breakpoint: {other:?}"),
-            },
+        match lease.next(&client, &mut events) {
+            ClientEvent::Debug(d) if d.state == Known::Known(DebugState::AtBreakpoint) => {
+                assert_eq!(d.step.as_ref().unwrap().line, 24);
+                break;
+            }
+            ClientEvent::Progress(_) | ClientEvent::Debug(_) => {}
+            other => panic!("ended before breakpoint: {other:?}"),
         }
     }
     client.close();
-    assert!(block_on(client.process_exit()).unwrap().is_some());
+    // J73: the end of the input cut off the held run, so the engine does not end as closed by
+    // its control side; the run's end state is confirmed (below), so the code is 2, not 4.
+    assert_eq!(block_on(client.process_exit()).unwrap(), Some(2));
     let rows = debug_record(&Path::new(&run.directory).join("run.jsonl"));
     let loss=rows.iter().position(|e|matches!(e,EventBody::ControlLost(l) if l.reason.as_str()=="eof" && l.clock.as_str()=="virtual")).unwrap();
     assert!(rows[..loss].iter().any(
@@ -316,27 +408,20 @@ fn the_fault_simulator_counts_the_second_real_on_after_a_debug_resume() {
     }
     let (mut client, mut events, run) = begin_cycle_debug(true);
     let mut held = false;
+    let mut lease = Lease::new();
     loop {
-        let event = match hbs_rpc::wait_until(&mut events.next_event(), Duration::from_millis(500))
-        {
-            Err(_) => {
-                block_on(client.heartbeat()).unwrap();
-                continue;
-            }
-            Ok(value) => value.unwrap().unwrap(),
-        };
-        match event {
+        match lease.next(&client, &mut events) {
             ClientEvent::Debug(d) if d.state == Known::Known(DebugState::AtBreakpoint) => {
                 assert!(!held);
                 held = true;
                 assert_eq!(d.step.as_ref().unwrap().line, 24);
-                block_on(client.debug_control(DebugControl {
+                let reply = client.debug_control(DebugControl {
                     run: run.run.clone(),
                     token: d.token,
                     operation: Known::Known(DebugOperation::Continue),
                     breakpoints: None,
-                }))
-                .unwrap();
+                });
+                lease.answered(&client, reply);
             }
             ClientEvent::Finished(f) => {
                 assert!(f.complete && f.exit_code != 0, "{f:?}");

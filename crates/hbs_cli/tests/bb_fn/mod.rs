@@ -71,19 +71,25 @@ fn a_control_line_the_engine_cannot_take_ends_it_with_2_and_a_shutdown_with_0() 
     // engine never sent (`hbs_cli.md` 22.5, a line it cannot take while its input stays open).
     let unasked_reply = handshake("< ", 1);
     let not_json = (
-        "hbs: Engine control: Unavailable (Transport message: decode JSON-RPC · ",
-        "hbs: 엔진 제어: 쓸 수 없음(통신 원문: decode JSON-RPC · ",
+        "hbs: Engine control: Unavailable (Transport message: decode JSON-RPC · ".to_owned(),
+        "hbs: 엔진 제어: 쓸 수 없음(통신 원문: decode JSON-RPC · ".to_owned(),
     );
+    // The transport's words of the fault (`hbs_rpc`'s `Error::said`, FU3-ENG F4) end with the
+    // line it could not take, its excerpt, as the app's do.
     let unasked = (
-        "hbs: Engine control: Unavailable (Transport message: match response · response has no outstanding request)\n",
-        "hbs: 엔진 제어: 쓸 수 없음(통신 원문: match response · response has no outstanding request)\n",
+        format!(
+            "hbs: Engine control: Unavailable (Transport message: match response · response has no outstanding request · {unasked_reply})\n"
+        ),
+        format!(
+            "hbs: 엔진 제어: 쓸 수 없음(통신 원문: match response · response has no outstanding request · {unasked_reply})\n"
+        ),
     );
     let faults = [
         (
             "no JSON before initialize",
             vec![NOT_JSON, initialize, shutdown],
             vec![],
-            not_json,
+            not_json.clone(),
         ),
         (
             "no JSON after initialize",
@@ -104,8 +110,15 @@ fn a_control_line_the_engine_cannot_take_ends_it_with_2_and_a_shutdown_with_0() 
             let stderr = String::from_utf8(ended.stderr).unwrap();
             assert_eq!(ended.exit_code, Some(2), "{case}, {lang:?}: {stderr}");
             assert_eq!(answers(&ended.stdout), expected, "{case}, {lang:?}");
-            let cause = if lang == Some("ko") { korean } else { english };
-            assert!(stderr.starts_with(cause), "{case}, {lang:?}: {stderr}");
+            let cause = if lang == Some("ko") {
+                &korean
+            } else {
+                &english
+            };
+            assert!(
+                stderr.starts_with(cause.as_str()),
+                "{case}, {lang:?}: {stderr}"
+            );
             assert!(stderr.ends_with(")\n"), "{case}, {lang:?}: {stderr}");
             assert_eq!(stderr.lines().count(), 1, "{case}, {lang:?}: {stderr}");
         }

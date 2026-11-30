@@ -88,10 +88,7 @@ fn blocked_vendor_call_and_failed_reopen_leave_the_station_channel_unconfirmed()
             )],
         },
     );
-    hbs_testkit::wait_for_journal_line(&journal, Duration::from_secs(8), |s| {
-        s == "read_memory 0x1000 0 1"
-    })
-    .unwrap();
+    client.journal_line(&journal, |s| s == "read_memory 0x1000 0 1");
     // The original ABI call is still inside its event wait. A fresh safe-only
     // process must not turn that loss into confirmation when its own attach fails.
     fs::write(&selected, "attach return -19").unwrap();
@@ -126,7 +123,8 @@ fn blocked_vendor_call_and_failed_reopen_leave_the_station_channel_unconfirmed()
                 && ch.outcome == Some(Known::Known(c::ChannelOutcome::Unknown))),
         "{final_state:?}"
     );
-    assert_eq!(client.child.finish().exit_code, Some(0));
+    // The bench is still connected, its channel unconfirmed, when the input ends.
+    assert_eq!(client.child.finish().exit_code, LOST_WHILE_HELD);
     let log = fs::read_to_string(journal).unwrap();
     assert_eq!(
         log.lines().filter(|s| s.starts_with("read_memory")).count(),

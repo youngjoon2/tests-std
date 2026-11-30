@@ -345,7 +345,13 @@ impl Run<'_> {
                             "신원 질의의 응답에 알린 신원이 없다"
                         )
                     })?)
-                    .map_err(|e| human!("identity: {e:?}", "신원: {e:?}"))?;
+                    .map_err(|e| {
+                        human!(
+                            "identity: {}",
+                            "신원: {}",
+                            e.message_in(crate::text::language())
+                        )
+                    })?;
                 if reported
                     != captures
                         .into_iter()

@@ -187,17 +187,21 @@ pub fn select_parameters(
                 param.name.as_str()
             ));
         };
-        // This also rejects a host projection whose selected value contradicts its type.
-        let selected = |error: &dyn std::fmt::Debug| {
+        // This also rejects a host projection whose selected value contradicts its type. The
+        // fault is said by its words, not its `Debug` form (FU3-ENG E4).
+        let selected = |why: String| {
             human!(
-                "selected {}: {error:?}",
-                "{}에 고른 값: {error:?}",
-                param.name.as_str()
+                "selected {}: {}",
+                "{}에 고른 값: {}",
+                param.name.as_str(),
+                why
             )
         };
-        let wire = hbs_wire::device::value_to_wire(&value).map_err(|error| selected(&error))?;
+        let lang = crate::text::language();
+        let wire = hbs_wire::device::value_to_wire(&value)
+            .map_err(|error| selected(error.message_in(lang)))?;
         hbs_wire::device::arg_from_wire(&wire, &param.value_type, units)
-            .map_err(|error| selected(&error))?;
+            .map_err(|error| selected(crate::words::value_fault_in(&error, lang)))?;
         chosen.push(Selection {
             name: param.name.clone(),
             value,

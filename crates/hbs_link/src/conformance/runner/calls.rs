@@ -12,7 +12,11 @@ use hbs_wire::{
 };
 
 fn vector_argument(error: hbs_wire::WireError) -> String {
-    human!("vector argument: {error:?}", "벡터 인자: {error:?}")
+    human!(
+        "vector argument: {}",
+        "벡터 인자: {}",
+        error.message_in(crate::text::language())
+    )
 }
 
 impl Run<'_> {
@@ -50,8 +54,9 @@ impl Run<'_> {
             device::arg_from_wire(&raw, &param.value_type, &self.request.declarations.units)
                 .map_err(|error| {
                     human!(
-                        "vector argument type: {error:?}",
-                        "벡터 인자의 타입: {error:?}"
+                        "vector argument type: {}",
+                        "벡터 인자의 타입: {}",
+                        crate::words::value_fault_in(&error, crate::text::language())
                     )
                 })?;
             let source = super::super::declarations::source_words(source);
@@ -267,9 +272,19 @@ impl Run<'_> {
             .ok_or_else(|| human!("no typed driver reading", "타입 있는 드라이버 읽기가 없다"))?;
         if let Some(expected) = &last.twin {
             if !observe::equal(actual, expected) {
+                // Each value as the wire spells it (`Run::shown`), not its `Debug` form (E4).
+                let values = |values: &[(Name, Value)]| {
+                    values
+                        .iter()
+                        .map(|(name, value)| format!("{}={}", name.as_str(), Self::shown(value)))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
                 return Err(human!(
-                    "independent twin differs: expected {expected:?}, actual {actual:?}; received {}",
-                    "독립 쌍둥이와 다르다: 기대 {expected:?}, 실제 {actual:?}. 받은 바이트 {}",
+                    "independent twin differs: expected {}, actual {}; received {}",
+                    "독립 쌍둥이와 다르다: 기대 {}, 실제 {}. 받은 바이트 {}",
+                    values(expected),
+                    values(actual),
                     frame::hex(&last.received)
                 ));
             }

@@ -194,8 +194,9 @@ impl Run<'_> {
             })?;
             let event = device::Event::decode(raw).map_err(|error| {
                 human!(
-                    "stream event: {error:?}; {}",
-                    "스트림 사건: {error:?}. {}",
+                    "stream event: {}; {}",
+                    "스트림 사건: {}. {}",
+                    error.message_in(crate::text::language()),
                     raw.get()
                 )
             })?;
@@ -249,7 +250,13 @@ impl Run<'_> {
                         &field.value_type,
                         &self.request.declarations.units,
                     )
-                    .map_err(|error| human!("stream field: {error:?}", "스트림 필드: {error:?}"))?;
+                    .map_err(|error| {
+                        human!(
+                            "stream field: {}",
+                            "스트림 필드: {}",
+                            crate::words::value_fault_in(&error, crate::text::language())
+                        )
+                    })?;
                 }
                 subscription.items += 1;
             }

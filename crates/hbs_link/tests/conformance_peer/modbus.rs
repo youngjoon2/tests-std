@@ -312,7 +312,9 @@ fn the_peers_register_spelling_and_expected_bytes_are_fx_fmts_hand_bytes() {
                 let expected = match cause {
                     "range" => "레지스터의 범위",
                     "step" => "레지스터 배율의 정수배가 아니다",
-                    "unit" => "레지스터의 양",
+                    // The quantity's fault in its words with both dimensions (FU3-ENG F5,
+                    // F6): `1 A` against a register of volts, not its `Debug` form.
+                    "unit" => "상대: 레지스터의 양: 차원이 다르다: current와 voltage",
                     _ => panic!("{row:?}"),
                 };
                 assert!(refused.contains(expected), "{row:?}: {refused}");

@@ -22,7 +22,7 @@ use futures::future::BoxFuture;
 use hbs_catalog::{CommandId, CommandKind, CommandLookup, Registry};
 use hbs_engine::command::{self, Answer, Effect, Invocation, Launch, Terminal};
 use hbs_engine::{CallReply, Input, Observed, UnknownCause};
-use hbs_link::command::{CompletionError, PackProcess, PackProgram, ProcessEvent};
+use hbs_link::command::{CompletionError, Fault, PackProcess, PackProgram, ProcessEvent};
 use hbs_schema::{ClockName, Detail, Name, Nanos, TypeId, TypeName};
 use hbs_wire::device::{Body, ErrorKind};
 
@@ -82,7 +82,7 @@ struct Active {
 
 /// What woke the host.
 pub(crate) enum Wake {
-    Opened(Invocation, Result<PackProcess, String>),
+    Opened(Invocation, Result<PackProcess, Fault>),
     Peer(TypeName, ProcessEvent),
 }
 
@@ -105,6 +105,13 @@ impl Woke {
     }
 }
 
+/// What a process of `pack` said, one line of the run's error stream per line, after its pack.
+fn said(pack: &TypeName, text: &str) -> Vec<String> {
+    text.lines()
+        .map(|line| format!("{}: {line}", pack.as_str()))
+        .collect()
+}
+
 /// The code command processes of one run, or of one round of an interactive bench.
 pub(crate) struct Host {
     programs: Vec<Program>,
@@ -113,7 +120,7 @@ pub(crate) struct Host {
     clock: ClockName,
     peers: Vec<Peer>,
     active: Option<Active>,
-    opening: Option<(Invocation, BoxFuture<'static, Result<PackProcess, String>>)>,
+    opening: Option<(Invocation, BoxFuture<'static, Result<PackProcess, Fault>>)>,
     /// Processes whose stdin was closed while the run goes on (a final refusal, a new program of
     /// the same pack): reaped by [`Host::reap_closed`] or [`Host::finish`].
     closing: Vec<PackProcess>,
@@ -220,7 +227,10 @@ impl Host {
                     // A late opening: the invocation ended meanwhile; dropping it ends the tree.
                     return Woke::default();
                 }
-                match process.and_then(|process| self.opened(id, process, now)) {
+                match process
+                    .map_err(|fault| fault.detail)
+                    .and_then(|process| self.opened(id, process, now))
+                {
                     Ok(()) => Woke::default(),
                     Err(detail) => Woke::input(self.finished(
                         id,
@@ -230,14 +240,15 @@ impl Host {
                     )),
                 }
             }
-            Wake::Peer(pack, ProcessEvent::Diagnostic(text) | ProcessEvent::Detail(text)) => Woke {
+            Wake::Peer(pack, ProcessEvent::Diagnostic(text)) => Woke {
                 input: None,
-                said: text
-                    .lines()
-                    .map(|line| format!("{}: {line}", pack.as_str()))
-                    .collect(),
+                said: said(&pack, &text),
             },
-            Wake::Peer(pack, ProcessEvent::Closed(detail)) => {
+            Wake::Peer(pack, ProcessEvent::Detail(fault)) => Woke {
+                input: None,
+                said: said(&pack, &fault.detail),
+            },
+            Wake::Peer(pack, ProcessEvent::Closed(Fault { detail, .. })) => {
                 self.peers.retain(|peer| peer.pack != pack);
                 let Some(id) = self
                     .active
@@ -270,7 +281,8 @@ impl Host {
                             Err((ErrorKind::Rejected, "parent_closed")),
                         )
                     {
-                        woke.said.push(format!("{}: {detail}", pack.as_str()));
+                        woke.said
+                            .push(format!("{}: {}", pack.as_str(), detail.detail));
                     }
                     return woke;
                 };
@@ -315,7 +327,10 @@ impl Host {
                     ) {
                         Ok(reply) => (reply, false),
                         Err(error) => (
-                            values::lost(UnknownCause::NotUnderstood, format!("{error}: {raw}")),
+                            values::lost(
+                                UnknownCause::NotUnderstood,
+                                format!("{}: {raw}", error.detail),
+                            ),
                             true,
                         ),
                     },
@@ -339,8 +354,8 @@ impl Host {
                     Err(CompletionError::Malformed(raw)) => {
                         (values::lost(UnknownCause::NotUnderstood, raw), true)
                     }
-                    Err(CompletionError::Lost(detail)) => {
-                        (values::lost(UnknownCause::ReplyLost, detail), true)
+                    Err(CompletionError::Lost(fault)) => {
+                        (values::lost(UnknownCause::ReplyLost, fault.detail), true)
                     }
                 };
                 Woke::input(self.finished(invocation, reply, close, now))
@@ -444,7 +459,7 @@ impl Host {
             .ok_or("command has no admitted program")?
             .launch
             .clone();
-        let run = values::run(&launch, now)?;
+        let run = values::run(&launch, now).map_err(|fault| fault.detail)?;
         let due = match self.bound {
             Bound::Deadline => None,
             Bound::RealTime(limit) => Some(
@@ -462,7 +477,10 @@ impl Host {
         });
         if let Some(index) = self.peers.iter().position(|peer| peer.pack == pack) {
             if self.peers[index].program == program {
-                return self.peers[index].process.start(invocation, &run);
+                return self.peers[index]
+                    .process
+                    .start(invocation, &run)
+                    .map_err(|fault| fault.detail);
             }
             // A new executable declaration of the same pack gets a fresh connection.
             let mut old = self.peers.remove(index).process;
@@ -492,7 +510,8 @@ impl Host {
                 program.command == active.launch.command && program.pack == active.launch.pack
             })
             .ok_or("command declaration expired")?;
-        process.start(id, &values::run(&active.launch, now)?)?;
+        let run = values::run(&active.launch, now).map_err(|fault| fault.detail)?;
+        process.start(id, &run).map_err(|fault| fault.detail)?;
         self.peers.push(Peer {
             pack: program.pack.clone(),
             program: program.launch.clone(),
@@ -528,7 +547,8 @@ impl Host {
                 };
                 let result = self.peers[index]
                     .process
-                    .answer(invocation, ticket, Err((kind, why)));
+                    .answer(invocation, ticket, Err((kind, why)))
+                    .map_err(|fault| fault.detail);
                 // Detach this parent before the next event can be dispatched: its accepted
                 // refusal drains while the run goes on (on a bench, with equipment safing).
                 let mut process = self.peers.swap_remove(index).process;
@@ -540,11 +560,10 @@ impl Host {
                 .encode()
                 .map_err(|error| format!("{error:?}"))?,
             Answer::Rejected(detail) => {
-                return self.peers[index].process.answer(
-                    invocation,
-                    ticket,
-                    Err((ErrorKind::Rejected, &detail.kind)),
-                );
+                return self.peers[index]
+                    .process
+                    .answer(invocation, ticket, Err((ErrorKind::Rejected, &detail.kind)))
+                    .map_err(|fault| fault.detail);
             }
             Answer::Invoked(reply) => {
                 let failure = match &reply {
@@ -554,11 +573,14 @@ impl Host {
                     _ => None,
                 };
                 if let Some((kind, detail)) = failure {
-                    return self.peers[index].process.answer(
-                        invocation,
-                        ticket,
-                        Err((kind, detail.text.as_deref().unwrap_or(&detail.kind))),
-                    );
+                    return self.peers[index]
+                        .process
+                        .answer(
+                            invocation,
+                            ticket,
+                            Err((kind, detail.text.as_deref().unwrap_or(&detail.kind))),
+                        )
+                        .map_err(|fault| fault.detail);
                 }
                 if let CallReply::Done { values } = &reply {
                     if active.evidence.len().saturating_add(values.len()) > EVIDENCE_MAX {
@@ -566,7 +588,8 @@ impl Host {
                     }
                     active.evidence.extend(values.iter().cloned());
                 }
-                values::invoked(&reply)?
+                values::invoked(&reply)
+                    .map_err(|fault| fault.detail)?
                     .encode()
                     .map_err(|error| format!("{error:?}"))?
             }
@@ -574,6 +597,7 @@ impl Host {
         self.peers[index]
             .process
             .answer(invocation, ticket, Ok(&body))
+            .map_err(|fault| fault.detail)
     }
 
     /// The input that ends `invocation` with `reply`; the invocation is retired, its pack's

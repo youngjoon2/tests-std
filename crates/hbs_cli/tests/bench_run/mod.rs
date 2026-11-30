@@ -51,6 +51,38 @@ type='demo.fan'
         )
         .unwrap();
     }
+    /// [`Case::driver`] with the demo pack's reply deadline raised from 200 ms to 30 s (the call
+    /// deadline of 5 s then bounds each exchange) and the changed pack allowed again (FU3-ENG
+    /// E2). The 200 ms bound the driver's whole exchange, its write included: on a loaded machine
+    /// a driver thread that stalled that long failed its write (`not_sent write: Timeout`) before
+    /// any byte reached the peer, which answers each request as it comes. With this bound only
+    /// the peer's answers decide the case.
+    pub(crate) fn patient_driver(&self) {
+        self.driver();
+        let pack = self.project.join(".hbstudio/packs/demo");
+        let descriptor = pack.join("fan.driver.toml");
+        let text = fs::read_to_string(&descriptor).unwrap();
+        let fast = "reply_timeout = \"200 ms\"";
+        assert_eq!(text.matches(fast).count(), 1, "{text}");
+        fs::write(&descriptor, text.replace(fast, "reply_timeout = \"30 s\"")).unwrap();
+        let mut said = Vec::new();
+        assert_eq!(
+            hbs_cli::pack_enable(
+                &hbs_cli::PackEnableRequest {
+                    folder: pack,
+                    interpreter: None,
+                },
+                &self.install,
+                &self.root,
+                &mut &b"demo\n"[..],
+                &mut Vec::new(),
+                &mut said,
+            ),
+            Ok(hbs_cli::PackEnableCode::Enabled),
+            "{}",
+            String::from_utf8_lossy(&said)
+        );
+    }
     pub(crate) fn bench(&self, port: u16) -> PathBuf {
         let file = self.project.join("example.bench.toml");
         fs::write(

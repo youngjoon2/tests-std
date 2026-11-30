@@ -74,11 +74,15 @@ pub struct SafeRequest {
     pub bench: PathBuf,
 }
 
+/// How the engine mode ended (`hbs_cli.md` 22.4, 22.5; the lead's judgment J73): the control
+/// side closed it (0), or the session ended otherwise (2); a run the loss of the control cut off
+/// whose end state is not confirmed or whose record is incomplete is 4, before any other code.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EngineCode {
     Closed = 0,
     Errored = 2,
+    Unconfirmed = 4,
 }
 
 #[repr(u8)]

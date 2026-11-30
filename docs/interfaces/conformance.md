@@ -18,6 +18,16 @@ Capability는 기존 기록의 Base, Group(Name), SafetyEof다. CapabilityLevel�
 
 judge(key, vectors, results)는 ConformanceReport를 준다. VectorResult는 정확한 벡터, 실행을 끝낸 단계 수, 실패와 주석이다. 실패 목록만으로 실행을 입증하지 않는다. 보고에는 key, Verdict(Passed=`passed`, Failed=`failed`), 능력별 수준, 실패한 타입/능력/vector id/0부터 세는 step/원인/송신·수신 원문 바이트와 단계별 주석이 있다. 필수 벡터 하나라도 실패하거나 누락되면 그 능력은 Declared다. 빈 벡터·실행하지 않은 단계·알 수 없는 결과는 통과가 아니다. 해당 능력의 모든 필수 벡터를 실행해 통과했을 때만 SelfSimulated다. 전체 판정은 하나라도 실패하면 Failed다. C3b e가 SafetyEof 필수 벡터를 명시한다. 현재 해시로 이 능력이 통과하지 않으면 엔진은 observe를 넘는 무장을 거부한다(HB-27).
 
+### 꾸러미 FU3-ENG: 실패 글 안의 다른 크레이트의 값
+
+2절의 실패 글(`StepFailure`의 `detail.text`), 상대의 거부 글, 실행 준비·벡터 자료의 거부 글에 다른 크레이트 값의 `Debug` 꼴이 들지 않는다(handover 3.4 「FU-ENG 남은 것 3」). 앞에는 `hbs_rpc` 오류의 `to_string()`(그 안의 종류도 `Debug` 꼴)과 전송 복호 오류의 `{:?}`가 그대로 들었다.
+
+- `hbs_rpc` 오류는 그 작업과 원문, 연결의 끝·응답 없음·프로세스의 끝·버린 수는 고른 언어의 글이고, 모두 `hbs_rpc`가 짓는다(`Error::said`, `EndReason::said` 들, `hbs_rpc.md`의 「사람이 읽는 글」, 수정 회차 F4).
+- 전송의 부호화·복호 오류는 `WireError::message_in`, 값이 선언 타입으로 읽히지 않은 것은 `value_fault_in`(받은 원문), 양의 계산은 `quantity_fault_in`(두 차원, 수의 오류), 벡터 자료의 양은 `QuantityParseError::message_in`이다. 원문의 사실은 남는다(F5). 모르는 응답 필드는 이름을 `, `로 잇는다.
+- 독립 쌍둥이와 다른 값은 `<이름>=<전송 철자>`를 `, `로 잇는다(`independent twin differs: expected …, actual …; received …`). 철자는 인자 노트와 같은 `Run::shown`이다.
+- 원인의 종류, 전송 낱말, 드라이버와 시뮬레이터가 답에 실은 원문은 그대로다. 저장하는 것은 앞처럼 능력별 수준뿐이다.
+- 시험: `hbs_link`의 `words::tests`, 2절의 시험(`independent twin differs`를 담는 실패 글), 대표 사례의 글(F6): 상대 레지스터의 양(`conformance_peer::modbus`의 `the_peers_register_spelling_and_expected_bytes_are_fx_fmts_hand_bytes`: `1 A`를 볼트 레지스터에 쓰면 `상대: 레지스터의 양: 차원이 다르다: current와 voltage`), 벡터 자료의 양(`vectors::a_quantity_the_vectors_cannot_read_is_said_in_words`: `vector line 5: Unknown unit missing`).
+
 ## 3. 독립성과 이름 붙은 한계
 
 L-CONF-PARSER: [sim] 상대와 드라이버는 hbs_bench의 템플릿 문법 해석기와, 레지스터 자리의 배치 검사(`RegisterLayout::consistent`, FX-CONF)를 공유한다. 같은 해석기·검사의 결함이 양쪽에 비칠 수 있다. 상대는 드라이버의 요청 인코더와 응답 파서를 부르지 않는다. C3b e의 표준 바이트 기대값은 제품이 독립적으로 손으로 쓰고 규격과 절을 적는다. 통과는 그 기대와 자기 시뮬레이션의 일치만 뜻한다.

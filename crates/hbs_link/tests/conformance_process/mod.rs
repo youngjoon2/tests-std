@@ -245,6 +245,7 @@ fn a_well_formed_wrong_byte_peer_state_fails_the_independent_twin_comparison() {
         failure.contains("independent twin differs: expected") && !failure.contains("독립 쌍둥이"),
         "{failure}"
     );
+    without_debug_form(&failure);
 }
 
 #[test]
@@ -265,6 +266,16 @@ fn the_failure_of_a_wrong_byte_peer_state_reads_in_korean_when_korean_is_selecte
         failure.contains("독립 쌍둥이와 다르다: 기대") && !failure.contains("independent twin"),
         "{failure}"
     );
+    without_debug_form(&failure);
+}
+
+/// FU3-ENG E4: the values a failure compares read as `<name>=<wire spelling>`, not as their
+/// `Debug` form. The slip: the readings shown as `[(Name("state"), Word(..))]` again.
+fn without_debug_form(failure: &str) {
+    for form in ["Name(", "Word(", "Quantity {", "[("] {
+        assert!(!failure.contains(form), "{form}: {failure}");
+    }
+    assert!(failure.contains("state="), "{failure}");
 }
 
 /// The failure of the twin comparison after the byte peer and the replayed driver both hold

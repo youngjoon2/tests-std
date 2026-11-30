@@ -1,5 +1,8 @@
 //! Lossless, deadline-bounded process exchanges for the isolated conformance session.
+//! A fault of the transport is said by `hbs_rpc`'s own words of it (`Error::said` and the others),
+//! never its `Debug` form.
 use super::{TunnelCall, peer::Peer};
+use crate::text::language;
 use futures::{Stream, future::poll_fn};
 use hbs_rpc::{
     Connection, DevicePolicy, Event, Events, Intake, LaunchSpec, Message, MessageKind,
@@ -91,7 +94,7 @@ impl Child {
         ));
         let (connection, events, capture) = wait_until(&mut launch, LIMIT)
             .map_err(|_| human!("process launch deadline", "프로세스를 띄우는 기한이 지났다"))?
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| error.said())?;
         Ok(Self {
             connection,
             events,
@@ -111,14 +114,15 @@ impl Child {
     fn begin<B: Body>(&mut self, method: Method, body: &B) -> Result<Pending, String> {
         let raw = body.encode().map_err(|error| {
             human!(
-                "request encoding: {error:?}",
-                "요청을 부호화하지 못했다: {error:?}"
+                "request encoding: {}",
+                "요청을 부호화하지 못했다: {}",
+                error.message_in(language())
             )
         })?;
         let response = self
             .connection
             .request_in(crate::session::lane(method), method.as_str(), Some(&raw))
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| error.said())?;
         Ok(Pending {
             response,
             started: Instant::now(),
@@ -148,8 +152,9 @@ impl Child {
         }
         let raw = body.encode().map_err(|error| {
             human!(
-                "notification encoding: {error:?}",
-                "알림을 부호화하지 못했다: {error:?}"
+                "notification encoding: {}",
+                "알림을 부호화하지 못했다: {}",
+                error.message_in(language())
             )
         })?;
         // The product link's lane of the method (FR-FNB-20): `device.cancel` and credit are on
@@ -158,10 +163,10 @@ impl Child {
         let mut receipt = self
             .connection
             .notify_in(lane, method.as_str(), Some(&raw))
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| error.said())?;
         wait_until(&mut receipt, LIMIT)
             .map_err(|_| human!("notification write deadline", "알림을 쓰는 기한이 지났다"))?
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.said())
     }
 
     fn account(&mut self, count: usize) -> Result<(), String> {
@@ -197,8 +202,9 @@ impl Child {
                     })?;
                     let decoded = TunnelWrite::decode(raw).map_err(|error| {
                         human!(
-                            "tunnel write: {error:?}",
-                            "터널 쓰기를 읽지 못했다: {error:?}"
+                            "tunnel write: {}",
+                            "터널 쓰기를 읽지 못했다: {}",
+                            error.message_in(language())
                         )
                     })?;
                     if !decoded.unknown_fields.is_empty() || decoded.value.tunnel.as_str() != TUNNEL
@@ -248,15 +254,17 @@ impl Child {
             Event::Ended(reason) => {
                 self.ended = true;
                 return Err(human!(
-                    "conformance process stream ended: {reason:?}",
-                    "적합성 프로세스의 흐름이 끝났다: {reason:?}"
+                    "conformance process stream ended: {}",
+                    "적합성 프로세스의 흐름이 끝났다: {}",
+                    reason.said(language().labels())
                 ));
             }
-            Event::Fault(error) => return Err(error.to_string()),
+            Event::Fault(error) => return Err(error.said()),
             Event::Dropped(count) => {
                 return Err(human!(
-                    "conformance protocol observation dropped: {count:?}",
-                    "적합성 프로토콜 관찰을 버렸다: {count:?}"
+                    "conformance protocol observation dropped: {}",
+                    "적합성 프로토콜 관찰을 버렸다: {}",
+                    count.said(language().labels())
                 ));
             }
         }
@@ -280,7 +288,9 @@ impl Child {
             });
             match wait_until(&mut next, left).map_err(|_| request_deadline())? {
                 Ok(event) => self.event(event, reply)?,
-                Err(answer) => return answer.map_err(|error| error.to_string()),
+                Err(answer) => {
+                    return answer.map_err(|error| error.said(language().labels()));
+                }
             }
         }
     }
@@ -377,9 +387,14 @@ impl Child {
             match wait_until(&mut next, left).map_err(|_| no_write())? {
                 Ok(event) => self.event(event, false)?,
                 Err(answer) => {
+                    let answer = match answer {
+                        Ok(message) => message.raw().to_owned(),
+                        Err(error) => error.said(language().labels()),
+                    };
                     return Err(human!(
-                        "request completed before its byte barrier: {answer:?}",
-                        "요청이 바이트 장벽 전에 끝났다: {answer:?}"
+                        "request completed before its byte barrier: {}",
+                        "요청이 바이트 장벽 전에 끝났다: {}",
+                        answer
                     ));
                 }
             }
@@ -412,7 +427,7 @@ impl Child {
                         .map_err(|_| {
                             human!("EOF stderr deadline", "EOF 뒤 stderr를 받는 기한이 지났다")
                         })?
-                        .map_err(|e| e.to_string())?;
+                        .map_err(|e| e.said())?;
                     self.account(bytes.len())?;
                     self.diagnostics = bytes;
                 }
@@ -424,8 +439,9 @@ impl Child {
                 })
             }
             other => Err(human!(
-                "EOF process result: {other:?}",
-                "EOF 뒤 프로세스의 결과: {other:?}"
+                "EOF process result: {}",
+                "EOF 뒤 프로세스의 결과: {}",
+                other.said(language().labels())
             )),
         }
     }
@@ -440,10 +456,16 @@ impl Child {
             )),
             Err(original) => {
                 let mut end = Box::pin(self.connection.terminate());
-                let result = wait_until(&mut end, LIMIT);
+                let result = match wait_until(&mut end, LIMIT) {
+                    Ok(Ok(exit)) => Reaped::Exited(exit).said(language().labels()),
+                    Ok(Err(error)) => error.said(),
+                    Err(_) => language()
+                        .label("No end within the limit", "한도 안에 끝나지 않았다")
+                        .to_owned(),
+                };
                 Err(human!(
-                    "{original}; bounded conformance cleanup: {result:?}",
-                    "{original}; 한도 있는 적합성 정리: {result:?}"
+                    "{original}; bounded conformance cleanup: {result}",
+                    "{original}; 한도 있는 적합성 정리: {result}"
                 ))
             }
         }

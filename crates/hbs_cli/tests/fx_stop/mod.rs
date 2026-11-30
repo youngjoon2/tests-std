@@ -15,7 +15,11 @@ use hbs_rpc::{
 };
 use hbs_schema::{Digest, ScopeSeg, StepRef, Verdict};
 use hbs_wire::{Known, control as c, device::Body};
-use std::{ffi::OsString, path::Path, time::Duration};
+use std::{
+    ffi::OsString,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 const STOP_TRANSCRIPT: &str = include_str!("../../../../fixtures/s3/control/c_stop.transcript");
 const DEBUG_TRANSCRIPT: &str =
@@ -40,9 +44,56 @@ fn sent(text: &str, method: c::Method) -> Message {
         .unwrap_or_else(|| panic!("missing {}", method.as_str()))
 }
 
-fn call(connection: &mut Connection, method: c::Method, params: &hbs_rpc::RawValue) -> Message {
+/// The control owner's one real-time bound (`hbs_cli.md` 22.5): a heartbeat each `HEARTBEAT`,
+/// the app's interval, sent when it is due whatever else the engine writes, so that a run slowed
+/// by load keeps its lease and the person's stop, not the load, decides the run's end (FU3-ENG
+/// L1, F3). Before, a heartbeat went only after a quiet half second: a run whose progress kept
+/// coming, or a wait for an answer, sent none and lost its control at 3 s.
+const HEARTBEAT: Duration = Duration::from_millis(500);
+
+struct Lease {
+    due: Instant,
+}
+
+impl Lease {
+    fn new() -> Self {
+        Self {
+            due: Instant::now(),
+        }
+    }
+
+    /// Sends the heartbeat when it is due; the time until the next one.
+    fn keep(&mut self, connection: &Connection) -> Duration {
+        let now = Instant::now();
+        if now >= self.due {
+            connection
+                .notify(
+                    c::Method::Heartbeat.as_str(),
+                    Some(&c::Heartbeat {}.encode().unwrap()),
+                )
+                .unwrap();
+            self.due = now + HEARTBEAT;
+        }
+        self.due.saturating_duration_since(now)
+    }
+}
+
+/// A request and its answer, the lease kept while the answer is awaited.
+fn call(
+    connection: &mut Connection,
+    lease: &mut Lease,
+    method: c::Method,
+    params: &hbs_rpc::RawValue,
+) -> Message {
     let mut pending = connection.request(method.as_str(), Some(params)).unwrap();
-    wait_until(&mut pending, LIMIT).unwrap().unwrap()
+    let until = Instant::now() + LIMIT;
+    loop {
+        assert!(Instant::now() < until, "no answer within the limit");
+        let slice = lease.keep(connection);
+        if let Ok(answer) = wait_until(&mut pending, slice) {
+            return answer.unwrap();
+        }
+    }
 }
 
 fn launched(executable: &Path, cwd: &Path) -> (Connection, Events) {
@@ -62,26 +113,21 @@ fn launched(executable: &Path, cwd: &Path) -> (Connection, Events) {
     .unwrap()
 }
 
-/// The next event of the engine; a heartbeat while it is quiet (the one real-time bound of a
-/// control owner), the engine's stderr kept.
-fn next(connection: &Connection, events: &mut Events, stderr: &mut Vec<u8>) -> Message {
-    let until = std::time::Instant::now() + LIMIT;
+/// The next message of the engine, the lease kept and the engine's stderr kept.
+fn next(
+    connection: &Connection,
+    lease: &mut Lease,
+    events: &mut Events,
+    stderr: &mut Vec<u8>,
+) -> Message {
+    let until = Instant::now() + LIMIT;
     loop {
-        assert!(
-            std::time::Instant::now() < until,
-            "no event within the limit"
-        );
-        match wait_until(&mut events.next(), Duration::from_millis(500)) {
+        assert!(Instant::now() < until, "no event within the limit");
+        let slice = lease.keep(connection);
+        match wait_until(&mut events.next(), slice) {
             Ok(Some(Event::Message(message))) => return message,
             Ok(Some(Event::Stderr(bytes))) => stderr.extend(bytes),
-            Err(_) => {
-                connection
-                    .notify(
-                        c::Method::Heartbeat.as_str(),
-                        Some(&c::Heartbeat {}.encode().unwrap()),
-                    )
-                    .unwrap();
-            }
+            Err(_) => {}
             other => panic!("{other:?}"),
         }
     }
@@ -93,35 +139,34 @@ fn is(message: &Message, method: c::Method) -> bool {
 
 /// Waits until the engine's stderr holds the replay peer's ready mark (the peer then holds the
 /// current read until it is cancelled); only progress comes before it.
-fn ready(connection: &Connection, events: &mut Events, stderr: &mut Vec<u8>) {
-    let until = std::time::Instant::now() + LIMIT;
+fn ready(connection: &Connection, lease: &mut Lease, events: &mut Events, stderr: &mut Vec<u8>) {
+    let until = Instant::now() + LIMIT;
     while !stderr
         .windows(b"EXAMPLE_CONTROL_READY".len())
         .any(|bytes| bytes == b"EXAMPLE_CONTROL_READY")
     {
-        assert!(std::time::Instant::now() < until, "no ready mark");
-        match wait_until(&mut events.next(), Duration::from_millis(500)) {
+        assert!(Instant::now() < until, "no ready mark");
+        let slice = lease.keep(connection);
+        match wait_until(&mut events.next(), slice) {
             Ok(Some(Event::Message(message))) => {
                 assert!(is(&message, c::Method::Progress), "{}", message.raw());
             }
             Ok(Some(Event::Stderr(bytes))) => stderr.extend(bytes),
-            Err(_) => {
-                connection
-                    .notify(
-                        c::Method::Heartbeat.as_str(),
-                        Some(&c::Heartbeat {}.encode().unwrap()),
-                    )
-                    .unwrap();
-            }
+            Err(_) => {}
             other => panic!("{other:?}"),
         }
     }
 }
 
 /// Waits for `run.finished`.
-fn finished(connection: &Connection, events: &mut Events, stderr: &mut Vec<u8>) -> c::Finished {
+fn finished(
+    connection: &Connection,
+    lease: &mut Lease,
+    events: &mut Events,
+    stderr: &mut Vec<u8>,
+) -> c::Finished {
     loop {
-        let message = next(connection, events, stderr);
+        let message = next(connection, lease, events, stderr);
         if is(&message, c::Method::Finished) {
             return c::Finished::decode(message.field("params").unwrap())
                 .unwrap()
@@ -136,7 +181,7 @@ fn finished(connection: &Connection, events: &mut Events, stderr: &mut Vec<u8>) 
 /// the engine ends with `exit`.
 fn peer_run(
     script: &str,
-    act: &dyn Fn(&mut Connection, &str),
+    act: &dyn Fn(&mut Connection, &mut Lease, &str),
     wait_finish: bool,
     exit: i64,
 ) -> (Vec<u8>, Option<c::Finished>, std::path::PathBuf) {
@@ -147,8 +192,10 @@ fn peer_run(
     let project = support::project(&folder.join("project"));
     let output = folder.join("runs");
     let (mut connection, mut events) = launched(&executable, &project);
+    let mut lease = Lease::new();
     call(
         &mut connection,
+        &mut lease,
         c::Method::Initialize,
         sent(STOP_TRANSCRIPT, c::Method::Initialize)
             .field("params")
@@ -164,7 +211,12 @@ fn peer_run(
     start.tests[0].path = "tests/pass.hbt".to_owned();
     start.profile_chain[0].path = "duts/board_a.dut.toml".to_owned();
     start.output_parent = output.to_str().unwrap().to_owned();
-    let answer = call(&mut connection, c::Method::Start, &start.encode().unwrap());
+    let answer = call(
+        &mut connection,
+        &mut lease,
+        c::Method::Start,
+        &start.encode().unwrap(),
+    );
     let c::StartReply::Started(started) = c::StartReply::decode(answer.field("result").unwrap())
         .unwrap()
         .value
@@ -172,9 +224,9 @@ fn peer_run(
         panic!("{}", answer.raw());
     };
     let mut stderr = Vec::new();
-    ready(&connection, &mut events, &mut stderr);
-    act(&mut connection, &started.run);
-    let done = wait_finish.then(|| finished(&connection, &mut events, &mut stderr));
+    ready(&connection, &mut lease, &mut events, &mut stderr);
+    act(&mut connection, &mut lease, &started.run);
+    let done = wait_finish.then(|| finished(&connection, &mut lease, &mut events, &mut stderr));
     connection.close_stdin();
     let reaped = connection.reap_within(LIMIT);
     // What the engine wrote until it ended.
@@ -196,9 +248,10 @@ fn peer_run(
     (stderr, done, Path::new(&started.directory).to_path_buf())
 }
 
-fn stop(connection: &mut Connection, run: &str) {
+fn stop(connection: &mut Connection, lease: &mut Lease, run: &str) {
     let answer = call(
         connection,
+        lease,
         c::Method::Stop,
         &c::Stop {
             run: run.to_owned(),
@@ -221,9 +274,9 @@ fn a_second_run_stop_of_the_engine_mode_records_both_stops_and_folds_aborted() {
     ) {
         return;
     }
-    let twice = |connection: &mut Connection, run: &str| {
-        stop(connection, run);
-        stop(connection, run);
+    let twice = |connection: &mut Connection, lease: &mut Lease, run: &str| {
+        stop(connection, lease, run);
+        stop(connection, lease, run);
     };
     let (_, done, folder) = peer_run(CANCEL, &twice, true, 0);
     let done = done.unwrap();
@@ -258,7 +311,7 @@ fn a_wrong_control_line_is_recorded_as_a_protocol_fault() {
     if support::supervised("fx_stop::a_wrong_control_line_is_recorded_as_a_protocol_fault") {
         return;
     }
-    let wrong = |connection: &mut Connection, _: &str| {
+    let wrong = |connection: &mut Connection, _: &mut Lease, _: &str| {
         connection
             .respond(
                 &Id::String("rpc:999".to_owned()),
@@ -282,8 +335,16 @@ fn a_wrong_control_line_is_recorded_as_a_protocol_fault() {
         Some(EventBody::Tail)
     ));
     let said = String::from_utf8_lossy(&stderr);
+    // The transport's words of the fault (`hbs_rpc`'s `Error::said`, FU3-ENG F4) end with the
+    // line the engine could not take, its excerpt: the reply to `rpc:999` written above.
+    let prefix = "hbs: Engine control: Unavailable (Transport message: match response · response has no outstanding request · ";
+    let excerpt = said
+        .lines()
+        .find_map(|line| line.strip_prefix(prefix))
+        .and_then(|rest| rest.strip_suffix(')'))
+        .unwrap_or_else(|| panic!("{said}"));
     assert!(
-        said.contains("hbs: Engine control: Unavailable (Transport message: match response · response has no outstanding request)"),
+        excerpt.starts_with('{') && excerpt.ends_with('}') && excerpt.contains("rpc:999"),
         "{said}"
     );
 }
@@ -306,8 +367,10 @@ fn a_debug_stop_of_the_real_simulator_records_the_stop_and_the_unrun_test_and_ex
     let project = folder.join("example");
     support::copy_tree(&support::in_repository("fixtures/s2/example"), &project);
     let (mut connection, mut events) = launched(&executable, &folder);
+    let mut lease = Lease::new();
     call(
         &mut connection,
+        &mut lease,
         c::Method::Initialize,
         sent(ENGINE_TRANSCRIPT, c::Method::Initialize)
             .field("params")
@@ -343,6 +406,7 @@ fn a_debug_stop_of_the_real_simulator_records_the_stop_and_the_unrun_test_and_ex
     }];
     let answer = call(
         &mut connection,
+        &mut lease,
         c::Method::DebugStart,
         &debug.encode().unwrap(),
     );
@@ -354,7 +418,7 @@ fn a_debug_stop_of_the_real_simulator_records_the_stop_and_the_unrun_test_and_ex
     };
     let mut stderr = Vec::new();
     let done = loop {
-        let message = next(&connection, &mut events, &mut stderr);
+        let message = next(&connection, &mut lease, &mut events, &mut stderr);
         if is(&message, c::Method::Finished) {
             break c::Finished::decode(message.field("params").unwrap())
                 .unwrap()
@@ -376,6 +440,7 @@ fn a_debug_stop_of_the_real_simulator_records_the_stop_and_the_unrun_test_and_ex
             };
             let reply = call(
                 &mut connection,
+                &mut lease,
                 c::Method::DebugControl,
                 &control.encode().unwrap(),
             );

@@ -26,6 +26,12 @@ use hbs_wire::{
 };
 const ENTRY: &str = "bench_run::interactive::control_owner";
 const MARK: &str = "EXAMPLE_INTERACTIVE_OWNER";
+/// The owner's code when its control ends (the end of the input, an expired heartbeat) while
+/// the engine still holds an open bench connection, its opening or a run (the lead's judgment
+/// J73 and its open-bench boundary, `hbs_cli.md` 22.5): the loss ended the session, not the
+/// control side. A session a case ends with `bench.close` and `engine.shutdown`, or by the end
+/// of its input after the bench closed, is 0.
+const LOST_WHILE_HELD: Option<i64> = Some(2);
 #[test]
 fn control_owner() {
     if !std::env::args().any(|a| a == MARK) {
@@ -33,7 +39,7 @@ fn control_owner() {
     }
     let folder = std::env::current_dir().unwrap();
     let install = Install::beside(&folder.join("install/hbs.exe"));
-    hbs_cli::engine_at(
+    let code = hbs_cli::engine_at(
         &install,
         hbs_cli::engine_stdio().unwrap(),
         "example",
@@ -41,6 +47,9 @@ fn control_owner() {
         StoreRoot::new(folder.join("machine")).unwrap(),
     )
     .unwrap();
+    // The owner's exit code is the engine mode's, as `hbs.exe engine` gives it (J73), so that
+    // each case says how its session ended.
+    std::process::exit(i32::from(code as u8));
 }
 struct Client {
     child: Started,
@@ -175,6 +184,67 @@ impl Client {
                 }
             }
             return message;
+        }
+    }
+    /// Waits for the journal line `matches` at `path` while the control stays alive: a heartbeat
+    /// each half second, as `read` and the app send them (FU3-ENG E2). The line is the event the
+    /// case waits for; without the heartbeats a start slowed down by load ran out the engine's 3 s
+    /// lease first and the case took another path. Bounded by the case's supervision.
+    fn journal_line(&mut self, path: &Path, matches: impl Fn(&str) -> bool) {
+        let until = std::time::Instant::now() + support::LIMITS.case;
+        loop {
+            match hbs_testkit::wait_for_journal_line(path, Duration::from_millis(500), &matches) {
+                Ok(()) => return,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::TimedOut
+                        && std::time::Instant::now() < until =>
+                {
+                    self.child.write(include_bytes!(
+                        "../../../../fixtures/s4/control/heartbeat.notification"
+                    ));
+                    self.next_heartbeat = std::time::Instant::now() + Duration::from_millis(500);
+                }
+                Err(error) => panic!("{}: {error}", path.display()),
+            }
+        }
+    }
+    /// Waits until `peer` received `count` bytes while the control stays alive (FU3-ENG F3): the
+    /// wait goes on its own thread, whose end closes a channel, and a heartbeat goes each half
+    /// second meanwhile, as `read` sends them. Before, the wait sent none: a bench or a run held
+    /// by an engine slowed past 3 s lost its control first. The peer comes back, its wait done.
+    fn received(
+        &mut self,
+        peer: hbs_testkit::LoopbackPeer,
+        count: usize,
+    ) -> hbs_testkit::LoopbackPeer {
+        let (done, ended) = std::sync::mpsc::channel::<()>();
+        let waiting = std::thread::spawn(move || {
+            let _done = done;
+            peer.wait_received(count);
+            peer
+        });
+        loop {
+            let now = std::time::Instant::now();
+            if now >= self.next_heartbeat {
+                self.child.write(include_bytes!(
+                    "../../../../fixtures/s4/control/heartbeat.notification"
+                ));
+                self.next_heartbeat = now + Duration::from_millis(500);
+            }
+            match ended.recv_timeout(self.next_heartbeat.saturating_duration_since(now)) {
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        waiting
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    }
+    /// Reads until the engine says the bench session ended itself (an observation that it
+    /// closed): from then on it holds no open bench (J73).
+    fn until_closed(&mut self) {
+        while !self.notices.iter().any(|notice| notice.closed) {
+            self.read();
         }
     }
     fn monitor_credit(&mut self, session: u64, sequence: u64) {
@@ -586,9 +656,10 @@ fn idle_loss(case_name: &str, expire: bool) {
             .collect::<Vec<_>>(),
         [cause]
     );
+    // No run, but an open, armed bench: the loss drove its saved plan (J73's open-bench boundary).
     assert_eq!(
         ended.exit_code,
-        Some(0),
+        LOST_WHILE_HELD,
         "{}",
         String::from_utf8_lossy(&ended.stderr)
     );
@@ -1035,7 +1106,8 @@ fn a_wrong_safety_readback_refuses_to_close_and_keeps_the_outgoing_channel_unkno
             .is_some()
     );
     let finished = client.child.finish();
-    assert_eq!(finished.exit_code, Some(0));
+    // The close was refused: the bench stays connected and its end is the end of the input.
+    assert_eq!(finished.exit_code, LOST_WHILE_HELD);
     peer.finish();
     assert!(store.device_locks().unwrap().is_empty());
     assert!(store.survivors().unwrap().is_empty());
