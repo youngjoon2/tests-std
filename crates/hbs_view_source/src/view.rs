@@ -194,6 +194,16 @@ fn yielding<E: gpui::Styled>(mut item: E) -> E {
     item
 }
 
+/// `item` clipping what it cannot hold without being a scroll container: its content's width
+/// still counts in the width its group asks for (a scroll container would ask for its flex
+/// basis alone).
+fn clipping<E: gpui::Styled>(mut item: E) -> E {
+    let overflow = &mut item.style().overflow;
+    overflow.x = Some(gpui::Overflow::Clip);
+    overflow.y = Some(gpui::Overflow::Clip);
+    item
+}
+
 struct SourceToolbar {
     source: Entity<SourceView>,
     path: gpui::AnyView,
@@ -226,6 +236,7 @@ impl SourceView {
         let gap = px(style.metrics.space());
         let item_gap = style.metrics.status_item_gap();
         let mut strip = div()
+            .debug_selector(|| "source-toolbar".into())
             .flex()
             .w_full()
             .min_w_0()
@@ -236,17 +247,17 @@ impl SourceView {
         // The path and the scope take at least their own width (R1 of package FU3-PLAN): they
         // shrink only when the toolbar has no room for them, after the pack name has given its
         // room. The spare room goes to the scope's place, which yields it first.
-        let mut trail = div()
+        let mut trail = clipping(div())
             .debug_selector(|| "source-toolbar-breadcrumb".into())
             .flex()
             .min_w_0()
             .flex_auto()
-            .overflow_hidden()
             .items_center()
             .gap(style.metrics.scaled_px(1.));
         let Some(language) = &self.language else {
             return strip.child(trail.children(path));
         };
+        let has_path = path.is_some();
         let title = language.analysis.as_ref().and_then(|a| {
             let doc = self.services.documents().read(cx).snapshot(self.document)?;
             if doc.revision != a.key.revision {
@@ -288,27 +299,43 @@ impl SourceView {
                     .child(path),
             )
         });
-        let has_scope = title.is_some();
+        // The least width of the path and the scope: two component initials, their ellipses and
+        // the path separator, and the scope's first letter after them (J86).
+        let least = px(style.metrics.rem_pixels(match (has_path, title.is_some()) {
+            (_, true) => 5.1,
+            (true, false) => 3.6,
+            (false, false) => 0.,
+        }));
+        let trail = trail.min_w(least).flex_basis(least);
         let trail = trail.when_some(title, |bar, title| {
-            bar.min_w(px(style.metrics.rem_pixels(5.1)))
-                .child(style.breadcrumb_separator())
-                .child(
-                    div()
-                        .flex()
-                        .flex_auto()
-                        .min_w(px(style.metrics.rem_pixels(0.65)))
-                        .debug_selector(|| "source-toolbar-scope".into())
-                        .child(hbs_ui::TruncatedLabel::new(
+            bar.child(style.breadcrumb_separator()).child(
+                div()
+                    .flex()
+                    .flex_auto()
+                    .min_w(px(style.metrics.rem_pixels(0.65)))
+                    .debug_selector(|| "source-toolbar-scope".into())
+                    // The stacked line box: with the counts' line under it the two lines
+                    // keep within the toolbar's height (J86).
+                    .child(
+                        hbs_ui::TruncatedLabel::new(
                             "source-scope",
                             title.to_string(),
                             self.appearance.clone(),
-                        )),
-                )
+                        )
+                        .stacked(),
+                    ),
+            )
         });
-        let mut counts = div().flex().flex_none().items_center().gap(item_gap);
+        // The counts' line is as high as their icons: under the path's line, the two take
+        // 1.25 × 0.875 + 0.85 = 1.94 rem of the toolbar's 2 rem (J86).
+        let mut counts = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(item_gap)
+            .line_height(px(style.metrics.rem_pixels(0.85)));
         let mut others = Vec::new();
         let mut has_counts = false;
-        let mut has_pack_state = false;
         for (i, (item, (icon, tone, label))) in language
             .strip
             .iter()
@@ -326,12 +353,12 @@ impl SourceView {
             let full = item.text.clone();
             let look = self.appearance.clone();
             if let StripLabel::Pack { name, state } = label {
-                has_pack_state = true;
                 // Separate flex items keep the actual admission state visible as the path
                 // and pack name surrender space to the fixed toolbar controls. The pack name
                 // gives its room first (`hbs_view_source.md`: the toolbar narrows the pack name
                 // before the path): its group shrinks far faster than the path and the counts.
                 let pack = yielding(div())
+                    .debug_selector(move || format!("source-pack-{i}"))
                     .flex()
                     .items_center()
                     .gap(gap)
@@ -445,18 +472,17 @@ impl SourceView {
         // The path, the scope and the counts take their own width and grow into the spare
         // room, which stands in the scope's place before the counts; they do not claim room the
         // pack name needs, and the other items give theirs first (R1 of package FU3-PLAN).
-        // Without a scope, when the pack's fixed state leaves too little room, the counts wrap
-        // under the path; both lines still fit the shell's toolbar height. With a scope they
-        // stay on its line, right of it, and the path and the scope narrow to their least width.
+        // The counts stay on the path's line, right of it, while the path and the scope at
+        // their least width and the counts fit there; else the counts go under the path, at
+        // the right (J86). Both lines fit the shell's toolbar height (above). The group is never
+        // narrower than the counts or the least path (its automatic minimum: the trail's flex
+        // basis is its least width), so the counts are never cut and never under the pack's
+        // items; when even that leaves no room, the toolbar hides the path from its start.
         let path_counts = div()
             .flex()
             .flex_auto()
-            .min_w_0()
-            .when(has_scope, |group| {
-                group.min_w(px(style.metrics.rem_pixels(5.1)))
-            })
             .items_center()
-            .when(has_pack_state && !has_scope, |row| row.flex_wrap())
+            .flex_wrap()
             .gap_x(gap)
             .line_height(px(style.metrics.rem_pixels(0.98)))
             .child(trail)

@@ -6,7 +6,7 @@
 use crate::project_labels::{
     checked_text_in, not_read_text_in, over_limit_text_in, truncated_scan_text_in,
 };
-use crate::rows::{FINDING_STYLE, FindingRow, layer_icon, layer_records, layer_text, place};
+use crate::rows::{FINDING_STYLE, FindingRow, layer_icon, layer_records, layer_row_text, place};
 use crate::{LAYERS, LayerRecord, ProblemsError, ProjectFileRecord, ProjectProblemRecord};
 use gpui::SharedString;
 use hbs_text::TextDocument;
@@ -256,7 +256,9 @@ impl TreeSource for ProjectRows {
             (1..=3, Some(layers)) => {
                 let record: &LayerRecord = &layers[offset - 1];
                 (
-                    layer_text(
+                    // A current layer shows no freshness word, as in the open documents' rows
+                    // (`ux.md` 3, judgment J81 1).
+                    layer_row_text(
                         self.lang,
                         LAYERS[offset - 1].0,
                         record,

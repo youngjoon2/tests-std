@@ -807,6 +807,13 @@ fn each_off_permission_button_says_its_own_reason(cx: &mut TestAppContext) {
         (reasons[2].as_deref(), reasons[3].as_deref()),
         (Some(first), Some(first))
     );
+    // One line under the row (C-F12 of the independent review of FU3: the same reason twice
+    // passed before, the text's bounds being there either way).
+    assert!(w.debug_bounds("pack-permission-reason-0").is_some());
+    assert!(
+        w.debug_bounds("pack-permission-reason-1").is_none(),
+        "the same reason is shown twice"
+    );
     // Different reasons: the pack id is not typed for [허용], there is no grant to revoke.
     let mut ungranted = report();
     ungranted.grant = None;
@@ -818,6 +825,8 @@ fn each_off_permission_button_says_its_own_reason(cx: &mut TestAppContext) {
         "pack-disable-unavailable:쓸 수 없음(선택한 폴더의 허용 기록 없음)",
         "text:쓸 수 없음(표시한 팩 id 입력 필요)",
         "text:쓸 수 없음(선택한 폴더의 허용 기록 없음)",
+        "pack-permission-reason-0",
+        "pack-permission-reason-1",
     ] {
         assert!(w.debug_bounds(selector).is_some(), "{selector}");
     }

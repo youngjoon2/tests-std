@@ -48,7 +48,7 @@
    테스트의 제목과 건너뜀도 보존한다. 순서와 길이를 다시 계산하지 않는다.
 2. Timeline은 투영의 알려진 창을 역할별 상대 축에 그린다. Rows는 간단한 원문을 보이고, 고른 행의 앵커·지연·계획 구간·길이 칩은 Details에서 읽는다.
    계획 구간에는 위치 `계획`과 시계 이름 `상대`를 붙인다(판정 51·55). 동작은 동작 지령, 대기와 timeout은 앞 줄 끝, 유지 시간은 조건 성립을 기준으로 잰다. 창은 닻에 따라 동작 지령, call 끝, 또는 창 줄에 도달한 때를 기준으로 시작 지연과 끝을 표시한다. 동작 아래 창의 끝과 지연은 응답에서 재고 지령부터 응답까지는 계획이 모르는 구간이라, Details는 `계획 · 상대 · 기준 동작 지령 · 응답 뒤 3 s까지 · 지령부터 응답까지, 모름(장비 동작)`, 지연이 있으면 `… · 응답 뒤 200 ms부터 1 s까지 · …`로 보인다(설계 6.5절, `ux.md` 3절 「계획 구간의 기준」, 꾸러미 FU3-PLAN). 다이어그램의 창 표지와 같은 글이다. 실제 실행에서는 해당 실행의 시계로 잰다.
-   Details의 계획 글과 읽기 글은 `hbs_plan::words`의 덩이(`Words`)로 짓고, 그 덩이 사이에서만 줄을 바꾼다: 수와 단위(`3 s`), 상태와 이유(`모름(장비 동작)`)는 한 덩이이고 ` ·`는 앞 덩이 끝에 붙는다. 뷰가 그 글을 쉼표나 단위 낱말로 다시 나누지 않는다. 시험: `tests/steps/fx_lane.rs`의 `the_details_of_a_window_under_an_action_say_where_its_end_counts_from`, `src/rows.rs`의 `the_plan_s_words_are_the_workspace_s_words`(계획의 낱말과 `hbs_workspace`의 글이 같다).
+   Details의 계획 글과 읽기 글은 `hbs_plan::words`의 덩이(`Words`)로 짓고, 그 덩이 사이에서만 줄을 바꾼다: 수와 단위(`3 s`), 상태와 이유(`모름(장비 동작)`)는 한 덩이이고 ` ·`는 앞 덩이 끝에 붙는다. 뷰가 그 글을 쉼표나 단위 낱말로 다시 나누지 않는다. 칸보다 넓은 덩이는 한 줄로 말줄임표로 끝나고, 그 줄의 온전한 글(상태와 이유도 온전히)이 줄의 툴팁에 있다(판정 J87, 꾸러미 FU3-FIX-B). 시험: `tests/steps/fx_lane.rs`의 `the_details_of_a_window_under_an_action_say_where_its_end_counts_from`, `a_cut_plan_chunk_keeps_the_whole_line_in_its_tooltip`(+4 영어에서 잘린 `Unknown (device action)`), `src/rows.rs`의 `prepared_window_labels_keep_endpoint_anchor_and_unknown_reason`. 계획의 낱말은 `hbs_plan::words` 한 곳에서 짓는다(`hbs_plan.md` 「계획의 낱말」). 꾸러미 FU3-KIT 앞에는 `src/rows.rs`의 `the_plan_s_words_are_the_workspace_s_words`가 `hbs_workspace`의 글과 견줬고, FU3-KIT이 그 글과 함께 거뒀다(뒤에 바뀜).
    `Length::Unknown`은 `모름`과 그 원인이다. 빈 칩이나 0이 아니다.
    사람의 줄(`ask`, `operator`, 꾸러미 FX-ASK2)은 대기처럼 앞 줄 끝을 기준으로 잰 행이고 그 길이는
    `모름(사람의 답)` / `Unknown (person's answer)`이다(`계획 · 상대 · 기준 앞 줄 끝 · 길이 모름(사람의 답)`).
@@ -102,7 +102,7 @@ FR-GAP-20의 (1)).
 - **레인 행 고르기.** 칸의 행을 고르면 그 창의 줄이 공유 선택이 된다.
 - `StepsFrame.lanes`는 고른 카드의 레인이고 `lane_rows_built`는 칸이 마지막 그리기에서 지은 행 수다.
 - 새 화면 라벨: `창 레인` / `Window lanes`, `비례 축` / `Proportional axis`, `로그 축` /
-  `Logarithmic axis`, `빗금: 지령부터 응답까지` / `Hatched: command to response`, `각 회차` /
+  `Logarithmic axis`, `빗금: 지령부터 응답까지, 모름(장비 동작)` / `Hatched: Command to response, Unknown (device action)`(`hbs_plan::words::hatched`, 꾸러미 FU3-PLAN이 이유를 붙이고 영어의 첫 글자를 창의 글과 맞췄다), `각 회차` /
   `each round`, `반복 값 {n}개` / `Repeat {n} values`, `창 없음` / `No window`(빈 칸의 글).
   새 상태 낱말은 없다.
 - 시험: `tests/steps/fx_lane.rs`, `src/lanes.rs`, `hbstudio`의 `tests/fx_lane`.
@@ -265,5 +265,6 @@ Rows는 요약 명령을 내용 글꼴로 그리고 키워드·역할·멤버·�
 
 ## 키트의 줄 상자와 Rows의 행 높이 (꾸러미 FU3-KIT)
 
+- **역할 이름의 크기(판정 J80 2, 꾸러미 FU3-FIX-B).** Timeline 역할의 이름은 내용 글꼴을 견본의 라벨 크기 `--lbl`(본문 크기, 0.875 rem)로 그린다: 키트의 `TruncatedLabel::code_label()`. 앞에는 내용 글꼴 크기(`code()`)였다. 시험: `tests/steps/fx_lane.rs`의 `the_device_word_under_the_last_role_keeps_its_descenders`(이름의 상자가 본문 크기의 쌓은 줄 상자다).
 - **역할의 두 줄(K3).** Timeline 역할의 이름(내용 글꼴, 함수색)과 그 아래 장치 낱말(흐린 보조)은 키트의 `TruncatedLabel::stacked()`다: 견본 `.tl-lane .rn`의 줄 높이 1.25 em이고, 그 상자가 글리프를 담는다(`hbs_ui.md` 「꾸러미 FU3-KIT」). 역할의 행은 견본의 `.tl-lane`(`VirtualList::with_lane_rows`, 2.4 rem. 앞에는 목록의 2 rem)이고, 역할 목록의 높이는 그 행 높이 × 보이는 역할 수(최대 4)다. 그래서 역할마다 Timeline이 0.4 rem 높아졌다(UI 14에서 5.6 DIP). 장치 낱말의 우회(`DEVICE_LINE`, 1.3 em 상자와 음의 위 여백)는 지웠다. 낱말의 전체는 키트 라벨의 툴팁이다. 시험: `tests/steps/fx_lane.rs`의 `the_device_word_under_the_last_role_keeps_its_descenders`(두 라벨의 상자가 쌓은 줄 상자이고 마지막 역할의 행과 역할 목록 안, UI 14·18·12).
 - **Rows의 행 높이(K4).** 단계 보기의 트리 원천(`Source`, `SlotRows`)은 `TreeRowHeight::Slot`을 준다: Rows의 행은 견본의 `.srow2`, 1.9 rem(UI 14에서 26.6 DIP. 앞에는 키트 트리의 1.6 rem, 22.4 DIP)이다. 다른 트리의 행 높이는 그대로다. 시험: `tests/steps/fx_lane.rs`의 `the_rows_of_a_slot_are_the_mock_s_row_height`(UI 14·18·12), 키트의 `ordinary_rows_are_the_height_their_source_declares`.

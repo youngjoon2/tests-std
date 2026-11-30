@@ -37,12 +37,17 @@ pub(crate) enum LabelRole {
         right_aligned: bool,
     },
     Code,
+    /// The code font at the label size (the mock's `--lbl`, the body size), not the content
+    /// font size: a code name among the labels of a panel, as the Timeline's role names
+    /// (`.tl-lane .rn`, package FU3-FIX-B, judgment J80 2).
+    CodeLabel,
 }
 
 impl LabelRole {
     pub(crate) fn size(self, style: UiStyle) -> Pixels {
         px(match self {
             Self::Body
+            | Self::CodeLabel
             | Self::TableHeading {
                 style: crate::table::TableHeaderStyle::Data,
                 ..
@@ -56,7 +61,7 @@ impl LabelRole {
         })
     }
     pub(crate) fn family(self) -> &'static str {
-        if self == Self::Code {
+        if matches!(self, Self::Code | Self::CodeLabel) {
             CODE_FONT_FAMILY
         } else {
             FONT_FAMILY

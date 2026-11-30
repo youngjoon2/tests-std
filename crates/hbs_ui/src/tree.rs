@@ -1604,7 +1604,9 @@ mod presentation_tests {
     /// the height its source declares, in the uniform list and in the measured one, at every
     /// UI size: the mock's `.row` (1.6 rem) by default and its `.srow2` (1.9 rem, 26.6 DIP at UI
     /// 14) for the Rows of a slot. Catches the slot height leaking into the default trees, and
-    /// a list or a font change that falls back to the tree row height.
+    /// a painted row of either list at the tree row height. Every row here is drawn and
+    /// measured, so the measured list's size hint for rows it has not drawn is the next test's
+    /// (C-F15 of the independent review of FU3).
     #[gpui::test]
     fn ordinary_rows_are_the_height_their_source_declares(cx: &mut gpui::TestAppContext) {
         for (height, measured, rem) in [
@@ -1640,6 +1642,84 @@ mod presentation_tests {
                     );
                 }
             }
+        }
+    }
+
+    /// C-F15 of the independent review of FU3: the measured list counts the rows it has not
+    /// drawn at the height the source declares, when new rows come to a list already laid out
+    /// (`set_source`) and after a font change (the appearance's observer): the scrollbar's
+    /// content is the rows' height. Catches either size hint back at the tree row height, which
+    /// the painted rows of the test above cannot see: 0.3 rem a row short, about 1 230 DIP for
+    /// these 300 rows at UI 14. (A list laid out at a new width forgets its hints and counts
+    /// only what it measured; so the rows come after the first frame here.)
+    #[gpui::test]
+    fn a_measured_tree_counts_its_undrawn_rows_at_their_declared_height(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        const ROWS: usize = 300;
+        struct Many(usize);
+        impl TreeSource for Many {
+            fn len(&self) -> usize {
+                self.0
+            }
+            fn row(&self, index: usize) -> Option<TreeRow> {
+                (index < self.0).then(|| TreeRow {
+                    id: format!("row-{index}").into(),
+                    depth: 0,
+                    label: format!("Row {index}").into(),
+                    detail: None,
+                    icon: None,
+                    expanded: None,
+                })
+            }
+            fn position(&self, id: &str) -> Option<usize> {
+                id.strip_prefix("row-")?
+                    .parse()
+                    .ok()
+                    .filter(|i| *i < self.0)
+            }
+            fn parent(&self, _: usize) -> Option<usize> {
+                None
+            }
+            fn row_height(&self) -> TreeRowHeight {
+                TreeRowHeight::Slot
+            }
+            fn has_variable_row_heights(&self) -> bool {
+                true
+            }
+        }
+        let (tree, cx) = cx.add_window_view(|window, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+            look.update(cx, |a, cx| {
+                use crate::metrics::FontSize;
+                a.set_fonts(FontSize::new(14).unwrap(), FontSize::CONTENT_DEFAULT, cx);
+            });
+            let mut tree = Tree::new("Empty", look, 0, cx);
+            tree.set_source(Rc::new(Many(3)), cx);
+            tree
+        });
+        cx.simulate_resize(gpui::size(px(360.), px(200.)));
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        tree.update(cx, |tree, cx| tree.set_source(Rc::new(Many(ROWS)), cx));
+        let appearance = tree.read_with(cx, |tree, _| tree.appearance.clone());
+        for base in [14, 18] {
+            appearance.update(cx, |a, cx| {
+                use crate::metrics::FontSize;
+                a.set_fonts(FontSize::new(base).unwrap(), FontSize::CONTENT_DEFAULT, cx);
+            });
+            cx.run_until_parked();
+            cx.update(|w, cx| w.draw(cx).clear(cx));
+            let frame = tree
+                .read_with(cx, |tree, _| tree.scrollbar_frame())
+                .expect("the scrollbar of 300 rows");
+            let row = base as f32 * 1.9;
+            let expected = ROWS as f32 * row;
+            assert!(
+                (frame.content - expected).abs() <= 2. * row,
+                "UI {base}: the rows count {} DIP, not {expected}",
+                frame.content
+            );
         }
     }
 

@@ -187,11 +187,15 @@ impl ChipStrip {
 }
 
 impl ConversationPanel {
+    /// Measures the chips of the attached copies on the background executor. The chips drawn
+    /// stay until the new ones are ready (B-F3 of the independent review of FU3): a change of
+    /// the attachments, the language or the size never draws a frame without the strip while
+    /// copies are attached. No copy attached empties the strip at once.
     pub(super) fn prepare_chip_strip(&mut self, cx: &mut Context<Self>) {
         self.chip_strip.preparing = None;
-        self.chip_strip.rows = Arc::default();
-        self.chip_strip.bar.clear();
         if self.chips.is_empty() {
+            self.chip_strip.rows = Arc::default();
+            self.chip_strip.bar.clear();
             return;
         }
         let style = self.appearance.read(cx).snapshot();

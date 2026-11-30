@@ -126,52 +126,68 @@ fn long_profile_fields_show_their_own_vertical_scrollbar(cx: &mut gpui::TestAppC
 /// Package FU3-UI (owner check 3, B4 N3 of UIX: the mock's 130 DIP key column cut
 /// `role.probe.flash_region…` while the value column stayed empty): the key column is as wide
 /// as the widest key, measured with the rows, so a long key is drawn whole; a short one keeps
-/// the mock's 130 DIP. At UI 14 and 18. Catches the fixed 130 DIP column of before.
+/// the mock's 130 DIP. At UI 14 and, after a change of the window's size, at 18. Catches the
+/// fixed 130 DIP column of before. The rows come the product's way (C-F2 of the independent
+/// review of FU3): a DUT profile document read by the view, measured with its rows on the
+/// background executor, and measured again when the size changes. Catches a view that does not
+/// measure the keys it reads, or does not measure them again for a new size.
 #[gpui::test]
 fn a_long_profile_key_is_drawn_whole_and_short_keys_keep_the_mocks_column(
     cx: &mut gpui::TestAppContext,
 ) {
-    let document = hbs_workspace::fixtures::snapshot_lf("");
     let services = services(cx);
-    let long = "role.probe.flash_region.start_address";
-    for base in [14, 18] {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/testkit/ui-dut-key-column");
+    std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{folder:?}: {e}"));
+    let long = "limit.flash_region_start_address.max";
+    for (file, text, wide) in [
+        (
+            "long.dut.toml",
+            "schema = 1\nname = \"long\"\n\n[limit.flash_region_start_address]\nmax = \"5 V\"\n",
+            true,
+        ),
+        (
+            "short.dut.toml",
+            "schema = 1\nname = \"short\"\n\n[limit.a]\nmax = \"5 V\"\n",
+            false,
+        ),
+    ] {
+        let path = folder.join(file);
+        std::fs::write(&path, text).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+        let documents = services.documents.clone();
+        let before = cx.read(|cx| documents.read(cx).ids());
+        cx.update(|cx| documents.update(cx, |d, cx| d.open(&path, cx)))
+            .unwrap_or_else(|e| panic!("{path:?}: {e:?}"));
+        cx.run_until_parked();
+        let id = cx
+            .read(|cx| documents.read(cx).ids())
+            .into_iter()
+            .find(|id| !before.contains(id))
+            .unwrap_or_else(|| panic!("{path:?} is open"));
         let (panel, view) = cx.add_window_view(|window, cx| {
             let look = cx.new(|cx| UiAppearance::defaults(window, cx));
             look.update(cx, |a, cx| {
-                let font = hbs_ui::metrics::FontSize::new(base).unwrap();
+                let font = hbs_ui::metrics::FontSize::new(14).unwrap();
                 a.set_fonts(font, hbs_ui::metrics::FontSize::CONTENT_DEFAULT, cx);
             });
-            DutView::new(services.clone(), document.id, look, 0, window, cx)
+            DutView::new(services.clone(), id, look, 0, window, cx)
         });
         view.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(400.)));
-        view.run_until_parked();
-        for (keys, wide) in [(vec!["var.a", long], true), (vec!["var.a", "var.b"], false)] {
-            let fields = ProfileFields {
-                document: document.id,
-                revision: document.revision,
-                rows: keys
-                    .iter()
-                    .map(|key| ProfileField {
-                        path: (*key).into(),
-                        value: "value".into(),
-                        inherited_from: None,
-                        local_value: None,
-                        kind: FieldKind::Display,
-                    })
-                    .collect(),
-            };
+        let look = view.update(|_, cx| panel.read(cx).look.clone());
+        for base in [14, 18] {
+            // At 18 the window's size changes: the view measures its keys again.
             view.update(|_, cx| {
-                panel.update(cx, |panel, cx| {
-                    let rows = Comparison::new(hbs_ui::UiLanguage::English, &fields, None);
-                    let metrics = panel.look.read(cx).snapshot().metrics;
-                    let key = rows.widest_key(metrics, cx.text_system().clone());
-                    panel.replace_rows(rows, key, cx);
+                look.update(cx, |a, cx| {
+                    let font = hbs_ui::metrics::FontSize::new(base).unwrap();
+                    a.set_fonts(font, hbs_ui::metrics::FontSize::CONTENT_DEFAULT, cx)
                 })
             });
             view.run_until_parked();
             view.update(|window, cx| window.draw(cx).clear(cx));
-            let cell = view.debug_bounds("profile-key-1").unwrap();
-            let text = view.update(|w, _| {
+            let cell = view
+                .debug_bounds("profile-key-0")
+                .unwrap_or_else(|| panic!("{file}: the first row at UI {base}"));
+            let width = view.update(|w, _| {
                 w.text_system()
                     .shape_line(
                         long.into(),
@@ -188,8 +204,8 @@ fn a_long_profile_key_is_drawn_whole_and_short_keys_keep_the_mocks_column(
             let mock = gpui::px(130. * base as f32 / 14.);
             if wide {
                 assert!(
-                    cell.size.width >= text,
-                    "{cell:?} for {text:?} at UI {base}"
+                    cell.size.width >= width,
+                    "{cell:?} for {width:?} at UI {base}"
                 );
             } else {
                 assert!(

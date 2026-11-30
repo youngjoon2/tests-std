@@ -885,8 +885,10 @@ impl PacksPanel {
                                     && (i == 2 || self.reasons[i - 1].as_ref() != Some(*reason))
                             })
                         })
-                        .map(|r| {
+                        .enumerate()
+                        .map(|(n, r)| {
                             div()
+                                .debug_selector(move || format!("pack-permission-reason-{n}"))
                                 .text_size(gpui::px(style.metrics.secondary_size()))
                                 .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
                                 .child(hbs_ui::painted_text(r.clone()))

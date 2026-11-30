@@ -181,18 +181,25 @@ fn panel_headers_and_status_switches_keep_their_mock_spacing_at_each_zoom(cx: &m
 
 #[gpui::test]
 fn zoomed_toolbar_keeps_the_status_and_more_inside_its_own_dock(cx: &mut TestAppContext) {
-    struct Tools(Entity<UiAppearance>);
+    /// The panel's tools: the actions, a command that counts its activations (C-F16 of the
+    /// independent review of FU3), and the status.
+    struct Tools(Entity<UiAppearance>, std::rc::Rc<Cell<usize>>);
     impl Render for Tools {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let metrics = self.0.read(cx).snapshot().metrics;
+            let activated = self.1.clone();
             div()
                 .flex()
                 .items_center()
+                .h_full()
                 .child(
                     div()
+                        .id("test-run-actions")
                         .debug_selector(|| "test-run-actions".into())
                         .flex_none()
+                        .h_full()
                         .w(px(metrics.rem_pixels(23.)))
+                        .on_click(move |_, _, _| activated.set(activated.get() + 1))
                         .child("Continue / Stop"),
                 )
                 .child(
@@ -216,10 +223,12 @@ fn zoomed_toolbar_keeps_the_status_and_more_inside_its_own_dock(cx: &mut TestApp
     studio.regions[Region::Right.index()].preferred = PreferredSize::WidthRem(290. / 14.);
     let mut f = Fixture::new(cx, true, Some(studio));
     f.cx.simulate_resize(size(px(1400.), px(860.)));
+    let activated = std::rc::Rc::new(Cell::new(0));
     f.cx.update(|window, cx| {
         f.view.update(cx, |s, cx| {
             let appearance = s.appearance.clone();
-            let tools = cx.new(|_| Tools(appearance));
+            let counter = activated.clone();
+            let tools = cx.new(|_| Tools(appearance, counter));
             s.panels[Region::Bottom.index()][0].header = Some(
                 crate::PanelHeader::default()
                     .subtitle(cx.new(|_| Subtitle))
@@ -286,14 +295,21 @@ fn zoomed_toolbar_keeps_the_status_and_more_inside_its_own_dock(cx: &mut TestApp
             near(status.right(), tools.right());
             // At the trailing end, pressing the leading part of the common track
             // exposes the first action without activating a toolbar command.
-            f.cx.simulate_click(
-                gpui::point(tools.left() + px(2.), tools.bottom() - px(2.)),
-                Modifiers::none(),
+            let press = gpui::point(tools.left() + px(2.), tools.bottom() - px(2.));
+            assert!(
+                actions.contains(&press),
+                "UI {font}: the command {actions:?} is not under the track's press {press:?}"
             );
+            f.cx.simulate_click(press, Modifiers::none());
             f.draw();
             let actions = f.cx.debug_bounds("test-run-actions").unwrap();
             near(actions.left(), tools.left());
             assert!(actions.right() <= tools.right());
+            assert_eq!(
+                activated.get(),
+                0,
+                "UI {font}: the press on the track activated the command under it"
+            );
         }
         f.cx.simulate_click(menu.center(), Modifiers::none());
         f.draw();

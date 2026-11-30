@@ -35,23 +35,78 @@ fn hand_grid(
     crate::csv_grid::Grid::converted(&table, doc, lang)
 }
 
+/// The converter's rows of `fixtures/s7/csv/action-event.hbt`, by hand (`action-event.csv`): each
+/// row's six cells and its slot's and its own HBT line (TS-5: not the converter's output).
+const ACTION_EVENT_ROWS: [([&str; 6], (usize, usize)); 4] = [
+    (["1", "1", "Send", "", "0", ""], (4, 4)),
+    (["1", "2", "Wait", "waitTime=3", "0", ""], (6, 6)),
+    (
+        ["1", "3", "Send", "text=;count=0;flag=false", "0", ""],
+        (8, 8),
+    ),
+    (["1", "4", "Receive", "text=pulse", "7", ""], (10, 11)),
+];
+
 /// Package FU3-PLAN (P2): the grid is the converter's rows. Its cells are the converter's
 /// cells, its `#` the row's line in the CSV text, its `.hbt` and Details the converter's source
 /// lines, and a slot's rows share a band. Catches a view that pairs a row with a source line by
-/// its own walk of the source, and a cell or a number that is not the converter's.
+/// its own walk of the source, and a cell or a number that is not the converter's. The rows are
+/// hand values (C-F24 of the independent review of FU3: before, the converter made them).
 #[test]
 fn the_grid_draws_the_converter_s_rows_and_their_source_lines() {
-    use hbs_plan::fixtures::{TEXT_CSV_ACTION_EVENT_HBT, csv_action_event_registry};
+    use hbs_plan::fixtures::TEXT_CSV_ACTION_EVENT_HBT;
     let doc = hbs_text::TextDocument::parse(TEXT_CSV_ACTION_EVENT_HBT.as_bytes()).unwrap();
-    let table = Format::csv_table(&doc, &csv_action_event_registry()).unwrap();
-    let grid = crate::csv_grid::Grid::converted(&table, &doc, hbs_ui::UiLanguage::English);
-    for (row, converted) in grid.rows.iter().zip(&table.rows) {
-        let cells: Vec<&str> = row.cells.iter().map(|c| c.as_str()).collect();
-        assert_eq!(cells[0], converted.line.to_string());
-        assert_eq!(cells[1..7], converted.cells.each_ref().map(String::as_str));
-        assert_eq!(row.raw.as_str(), converted.record);
-        assert_eq!(row.line, Some(converted.source.1));
-    }
+    let grid = hand_grid(&ACTION_EVENT_ROWS, &doc, hbs_ui::UiLanguage::English);
+    assert_eq!(
+        grid.rows
+            .iter()
+            .map(|row| (
+                row.cells.iter().map(|c| c.as_str()).collect::<Vec<_>>(),
+                row.raw.as_str(),
+                row.line
+            ))
+            .collect::<Vec<_>>(),
+        [
+            (
+                vec!["2", "1", "1", "Send", "", "0", "", "line 4"],
+                "1,1,Send,,0,",
+                Some(4)
+            ),
+            (
+                vec!["3", "1", "2", "Wait", "waitTime=3", "0", "", "line 6"],
+                "1,2,Wait,waitTime=3,0,",
+                Some(6)
+            ),
+            (
+                vec![
+                    "4",
+                    "1",
+                    "3",
+                    "Send",
+                    "text=;count=0;flag=false",
+                    "0",
+                    "",
+                    "line 8"
+                ],
+                "1,3,Send,text=;count=0;flag=false,0,",
+                Some(8)
+            ),
+            (
+                vec![
+                    "5",
+                    "1",
+                    "4",
+                    "Receive",
+                    "text=pulse",
+                    "7",
+                    "",
+                    "lines 10–11"
+                ],
+                "1,4,Receive,text=pulse,7,",
+                Some(11)
+            ),
+        ]
+    );
     assert_eq!(
         grid.rows
             .iter()
@@ -93,33 +148,37 @@ fn the_grid_draws_the_converter_s_rows_and_their_source_lines() {
 /// Package FU3-PLAN (P1, P2): the refusal table's reason is the converter's word in the
 /// window's language and its detail the converter's detail in that language; a line the packs
 /// map to no CSV form says `대응 없음` with its role and member, not `풀리지 않음`. Catches a table
-/// of reason words of the view's own and a detail in the other language.
+/// of reason words of the view's own and a detail in the other language. The refusals are hand
+/// values and the words written out (C-F24 of the independent review of FU3: before, the
+/// converter made the refusals and the expected words came from the functions the view calls).
 #[test]
 fn a_refusal_row_shows_the_converter_s_reason_and_detail() {
-    use hbs_plan::fixtures::csv_action_event_registry;
     use hbs_workspace::scenario_file::{Reason, Refusal};
-    let doc = hbs_text::TextDocument::parse(
-        b"uses example.pulse input\ntest 1\n  step 1\n    within 7 ms full\n      expect input.edge > 3\n",
-    )
-    .unwrap();
-    let errors = Format::csv_table(&doc, &csv_action_event_registry()).unwrap_err();
-    for (lang, language) in [
+    let errors = [Refusal {
+        line: 5,
+        original: "      expect input.edge > 3".into(),
+        reason: Reason::Timing,
+        detail: "input.edge".into(),
+        translated: None,
+    }];
+    for (lang, reason) in [
         (
             hbs_ui::UiLanguage::English,
-            hbs_schema::language::Language::English,
+            "Different observation interval",
         ),
-        (
-            hbs_ui::UiLanguage::Korean,
-            hbs_schema::language::Language::Korean,
-        ),
+        (hbs_ui::UiLanguage::Korean, "관측 시각 불일치"),
     ] {
         let grid = crate::csv_grid::Grid::refusals(&errors, lang);
         assert!(grid.refused);
-        for (row, error) in grid.rows.iter().zip(&errors) {
-            assert_eq!(row.cells[1].as_str(), error.reason.label(language));
-            assert_eq!(row.cells[2].as_str(), error.detail_in(language));
-            assert_eq!(row.line, Some(error.line));
-        }
+        assert_eq!(
+            grid.rows[0]
+                .cells
+                .iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>(),
+            ["5", reason, "input.edge", "expect input.edge > 3"]
+        );
+        assert_eq!(grid.rows[0].line, Some(5));
     }
     let error = Refusal {
         line: 7,
@@ -229,49 +288,63 @@ fn csv_headers_fit_at_ui14_and_details_follow_the_painted_selection(cx: &mut gpu
 /// refusals: the painted cells of each row are the row's line, its six cells and the converter's
 /// source lines; a refusal row is the converter's reason word and detail in the window's
 /// language, and a line the packs map to no CSV form is `No mapping` / `대응 없음` with its role
-/// and member. Catches a painted value the view made itself from the CSV text or the source.
+/// and member. Catches a painted value the view made itself from the CSV text or the source. The
+/// table and the refusal are hand values (C-F24 of the independent review of FU3).
 #[gpui::test]
 fn the_painted_csv_view_is_the_converter_s_table_and_refusals(cx: &mut gpui::TestAppContext) {
-    use hbs_plan::fixtures::{TEXT_CSV_ACTION_EVENT_HBT, csv_action_event_registry};
+    use hbs_plan::fixtures::TEXT_CSV_ACTION_EVENT_HBT;
+    use hbs_workspace::scenario_file::{Reason, Refusal};
     let doc = hbs_workspace::fixtures::snapshot_lf(TEXT_CSV_ACTION_EVENT_HBT);
-    let table = Format::csv_table(&doc.text, &csv_action_event_registry()).unwrap();
     let (view, w) = cx.add_window_view(|window, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(window, cx));
         let docs = cx.new(Documents::new);
         TestFormatView::new(doc.id, Format::Hbt, false, docs, None, look, cx)
     });
     w.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(600.)));
-    let grid = crate::csv_grid::Grid::converted(&table, &doc.text, hbs_ui::UiLanguage::English);
+    let grid = hand_grid(&ACTION_EVENT_ROWS, &doc.text, hbs_ui::UiLanguage::English);
     view.update(w, |v, cx| show_grid(v, grid, cx));
     w.run_until_parked();
     w.update(|window, cx| window.draw(cx).clear(cx));
     let (_, painted) = w.update(|_, cx| view.read(cx).csv_frame(cx).unwrap());
-    let expected: Vec<Vec<String>> = table
-        .rows
-        .iter()
-        .map(|row| {
-            let (first, last) = row.source;
-            let hbt = if first == last {
-                format!("line {last}")
-            } else {
-                format!("lines {first}–{last}")
-            };
-            std::iter::once(row.line.to_string())
-                .chain(row.cells.iter().cloned())
-                .chain([hbt])
-                .collect()
-        })
-        .collect();
     let painted: Vec<Vec<String>> = painted
         .iter()
         .map(|cells| cells.iter().map(|c| c.to_string()).collect())
         .collect();
-    assert_eq!(painted, expected);
-    let unmapped = hbs_workspace::fixtures::snapshot_lf(
-        "uses console uart\ntest 1\n  step 1\n    within 1 s full\n      expect uart.line contains \"READY\"\n",
+    assert_eq!(
+        painted,
+        [
+            ["2", "1", "1", "Send", "", "0", "", "line 4"],
+            ["3", "1", "2", "Wait", "waitTime=3", "0", "", "line 6"],
+            [
+                "4",
+                "1",
+                "3",
+                "Send",
+                "text=;count=0;flag=false",
+                "0",
+                "",
+                "line 8"
+            ],
+            [
+                "5",
+                "1",
+                "4",
+                "Receive",
+                "text=pulse",
+                "7",
+                "",
+                "lines 10–11"
+            ],
+        ]
+        .map(|row| row.map(String::from).to_vec())
     );
-    let errors =
-        Format::csv_table(&unmapped.text, &hbs_catalog::fixtures::std_registry()).unwrap_err();
+    let errors = [Refusal {
+        line: 5,
+        original: "      expect uart.line contains \"READY\"".into(),
+        reason: Reason::Unmapped,
+        detail: "uart.line".into(),
+        translated: None,
+    }];
     for (lang, reason) in [
         (hbs_ui::UiLanguage::English, "No mapping"),
         (hbs_ui::UiLanguage::Korean, "대응 없음"),

@@ -235,3 +235,59 @@ fn a_record_page_formats_only_its_own_verdicts() {
         assert_eq!(formatted, page.iter().flatten().count());
     }
 }
+
+/// C-F14 of the independent review of FU3: a step two tests both run (the same `StepRef` in
+/// each test's lines, as a group both call) takes one verdict event in each, in record order,
+/// and a page of the second test alone skips the first test's event. Catches a page that gives
+/// the second test the first test's event, as without the count of the steps before the page.
+#[test]
+fn a_step_repeated_across_tests_gives_each_page_its_own_verdict() {
+    let mut events = fixtures::events_suite().into_iter();
+    let EventBody::Header(header) = events.next().unwrap().body else {
+        panic!("header")
+    };
+    let mut result = fixtures::result_suite();
+    assert!(result.tests.len() >= 2, "two tests");
+    let shared = result.tests[0].lines[0].step.clone();
+    for test in result.tests.iter_mut().take(2) {
+        test.lines.truncate(1);
+        test.lines[0].step = shared.clone();
+    }
+    result.tests.truncate(2);
+    // The record's first two verdicts are the shared step's, by hand; the rest are left out.
+    let verdicts: Vec<RecordedVerdict> = events
+        .filter_map(|e| match e.body {
+            EventBody::Verdict(mut judgement) => {
+                judgement.step = shared.clone();
+                judgement.unrun = None;
+                Some(RecordedVerdict {
+                    number: e.n,
+                    source: e.source,
+                    judgement,
+                    answer: None,
+                })
+            }
+            _ => None,
+        })
+        .take(2)
+        .collect();
+    let [first, second] = [verdicts[0].number, verdicts[1].number];
+    assert!(first < second);
+    let record = RunResults::new(
+        Arc::new(header),
+        Arc::new(result),
+        RecordedDetails {
+            verdicts: verdicts.into(),
+            ..Default::default()
+        },
+        Arc::from([]),
+        Arc::from([]),
+    );
+    let number = |e: &RecordedVerdict| e.number;
+    assert_eq!(
+        super::evidence_page(&record, 0..2, number),
+        [vec![first], vec![second]]
+    );
+    assert_eq!(super::evidence_page(&record, 0..1, number), [vec![first]]);
+    assert_eq!(super::evidence_page(&record, 1..2, number), [vec![second]]);
+}

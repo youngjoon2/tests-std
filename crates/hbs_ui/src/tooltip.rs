@@ -168,6 +168,14 @@ impl TruncatedLabel {
         self.content_style(true)
     }
 
+    /// The code font at the label size (the mock's `--lbl`, the body size) rather than at the
+    /// content font size: a code name among a panel's labels, as the steps view's Timeline role
+    /// names (`.tl-lane .rn`; judgment J80 2).
+    pub fn code_label(mut self) -> Self {
+        self.role = crate::label_text::LabelRole::CodeLabel;
+        self
+    }
+
     /// Token ranges refer to the original label, in ascending UTF-8 byte order.
     pub(crate) fn syntax(mut self, spans: std::sync::Arc<[crate::editor::TokenSpan]>) -> Self {
         self.ink = crate::label_text::LabelInk::Syntax(spans);
