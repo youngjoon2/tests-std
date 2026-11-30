@@ -10,11 +10,16 @@
 // crates/gpui/src/elements/{uniform_list,canvas,div}.rs (Apache-2.0), as this kit's list.
 // See ../NOTICE.md. Columns, keys and the frame record are original.
 
-use crate::{TruncatedLabel, UiAppearance, UiStyle, metrics::FONT_FAMILY, theme::Token};
+use crate::{
+    TruncatedLabel, UiAppearance, UiStyle,
+    metrics::FONT_FAMILY,
+    scrollbar::{ScrollAxis, Scrollbar},
+    theme::Token,
+};
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle,
-    Focusable, KeyDownEvent, Pixels, Render, ScrollStrategy, SharedString, UniformListScrollHandle,
-    Window, canvas, div, prelude::*, px, uniform_list,
+    Focusable, KeyDownEvent, Pixels, Render, ScrollHandle, ScrollStrategy, SharedString,
+    UniformListScrollHandle, Window, canvas, div, prelude::*, px, uniform_list,
 };
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
@@ -183,6 +188,10 @@ pub struct Table {
     appearance: Entity<UiAppearance>,
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
+    horizontal: ScrollHandle,
+    vertical_bar: Scrollbar,
+    horizontal_bar: Scrollbar,
+    min_width_rem: f32,
     cell: Rc<CellRenderer>,
     row_background: Box<dyn Fn(usize) -> Token>,
     frame: Rc<RefCell<TableFrame>>,
@@ -231,6 +240,8 @@ impl Table {
             cx.notify();
         })
         .detach();
+        let scroll = UniformListScrollHandle::new();
+        let horizontal = ScrollHandle::new();
         Self {
             columns,
             row_count,
@@ -240,7 +251,11 @@ impl Table {
             right_aligned_headers: Default::default(),
             appearance,
             focus,
-            scroll: UniformListScrollHandle::new(),
+            vertical_bar: Scrollbar::new(ScrollAxis::Vertical, scroll.clone()),
+            horizontal_bar: Scrollbar::new(ScrollAxis::Horizontal, horizontal.clone()),
+            scroll,
+            horizontal,
+            min_width_rem: 0.,
             cell: Rc::new(cell),
             row_background: Box::new(|_| Token::GhostBackground),
             frame: Rc::new(RefCell::new(TableFrame::default())),
@@ -256,6 +271,13 @@ impl Table {
 
     pub fn with_header_style(mut self, style: TableHeaderStyle) -> Self {
         self.header_style = style;
+        self
+    }
+
+    /// The minimum width of the full header and body in UI rem. A narrower viewport
+    /// scrolls the two together. Flexible columns share any width left by fixed columns.
+    pub fn with_min_width_rem(mut self, width: f32) -> Self {
+        self.min_width_rem = width;
         self
     }
 
@@ -507,6 +529,7 @@ impl Render for Table {
             .size_full(),
         );
         let viewport = self.frame.clone();
+        let horizontal = self.horizontal.clone();
         // The line under the header belongs to the body, so the header is one row high and
         // the viewport is where the rows are.
         let body = div()
@@ -520,7 +543,10 @@ impl Render for Table {
             .child(
                 canvas(
                     |_, _, _| {},
-                    move |bounds, _, _, _| viewport.borrow_mut().viewport = Some(bounds),
+                    move |bounds, _, _, _| {
+                        viewport.borrow_mut().viewport =
+                            Some(bounds.intersect(&horizontal.bounds()))
+                    },
                 )
                 .absolute()
                 .top_0()
@@ -540,6 +566,16 @@ impl Render for Table {
                     .size_full(),
             )
         };
+        let contents = div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_w(px(metrics.rem_pixels(self.min_width_rem)))
+            .child(header)
+            .child(body);
+        if self.row_count == 0 {
+            self.vertical_bar.clear();
+        }
         div()
             .id("table")
             .track_focus(&self.focus)
@@ -562,8 +598,20 @@ impl Render for Table {
                 },
             ))
             .on_key_down(cx.listener(Self::on_key))
-            .child(header)
-            .child(body)
+            .child(
+                div()
+                    .id("table-horizontal")
+                    .size_full()
+                    .min_h_0()
+                    .min_w_0()
+                    .overflow_x_scroll()
+                    .track_scroll(&self.horizontal)
+                    .child(contents),
+            )
+            .when(self.row_count > 0, |table| {
+                table.child(self.vertical_bar.element(style))
+            })
+            .child(self.horizontal_bar.element(style))
     }
 }
 
@@ -571,6 +619,120 @@ impl Render for Table {
 mod tests {
     use super::*;
     use crate::label_text::take_painted_labels;
+
+    #[gpui::test]
+    fn dragging_both_bars_reaches_the_last_column_and_row_under_the_fixed_header(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use gpui::{Modifiers, MouseButton, Point, VisualTestContext, point, size};
+
+        fn draw(cx: &mut VisualTestContext) {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        fn drag(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>) {
+            cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+            draw(cx);
+            cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+            draw(cx);
+            cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+            draw(cx);
+        }
+
+        let (table, window) = cx.add_window_view(|w, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+            let columns = TableColumns::new(
+                [
+                    ("Line", ColumnWidth::Rem(6.)),
+                    ("Body", ColumnWidth::Flex),
+                    ("End", ColumnWidth::Rem(8.)),
+                ]
+                .map(|(title, width)| TableColumn {
+                    id: title.into(),
+                    title: title.into(),
+                    width,
+                })
+                .to_vec(),
+            )
+            .unwrap();
+            Table::new(
+                columns,
+                50_000,
+                "Empty",
+                appearance,
+                0,
+                |row, column, _, _, _| {
+                    div()
+                        .size_full()
+                        .debug_selector(move || format!("table-value-{row}-{column}"))
+                        .into_any_element()
+                },
+                cx,
+            )
+            .with_min_width_rem(40.)
+        });
+        window.simulate_resize(size(px(320.), px(200.)));
+        draw(window);
+        let (before, horizontal, vertical) = table.read_with(window, |t, _| {
+            (
+                t.frame(),
+                t.horizontal_bar.frame().unwrap(),
+                t.vertical_bar.frame().unwrap(),
+            )
+        });
+        let header = before.header.unwrap();
+        let viewport = before.viewport.unwrap();
+        assert!(horizontal.content >= 560. && horizontal.viewport < 320.);
+        assert!(vertical.content > vertical.viewport);
+        assert!((vertical.track.right() - viewport.right()).abs() <= px(1.));
+        assert!(vertical.track.top() >= header.bottom());
+        assert_eq!(before.rows[0].0, 0);
+        assert!(before.constructed_rows < 25);
+
+        let thumb = horizontal.thumb_hit.center();
+        drag(
+            window,
+            thumb,
+            point(horizontal.track.right() - px(1.), thumb.y),
+        );
+        let (right, vertical) =
+            table.read_with(window, |t, _| (t.frame(), t.vertical_bar.frame().unwrap()));
+        let moved = right.header.unwrap();
+        assert_eq!(moved.top(), header.top());
+        assert!(moved.left() < header.left());
+        assert_eq!(right.rows[0].0, 0);
+        assert_eq!(right.rows[0].1.left(), moved.left());
+        let last_column = right.columns.last().unwrap();
+        let last_cell = window.debug_bounds("table-value-0-2").unwrap();
+        assert!(
+            last_column.left() >= viewport.left()
+                && last_column.right() <= viewport.right() + px(1.)
+        );
+        assert!(last_cell.left() >= last_column.left() && last_cell.right() <= last_column.right());
+
+        let thumb = vertical.thumb_hit.center();
+        drag(
+            window,
+            thumb,
+            point(thumb.x, vertical.track.bottom() - px(1.)),
+        );
+        let end = table.read_with(window, |t, _| t.frame());
+        assert_eq!(end.header, Some(moved));
+        assert!(end.rows.iter().any(|(row, _)| *row == 49_999));
+        assert!(end.constructed_rows < 25);
+        assert!(window.debug_bounds("table-value-49999-2").is_some());
+        assert_eq!(end.selected, None);
+
+        window.simulate_resize(size(px(680.), px(200.)));
+        table.update(window, |t, cx| t.set_row_count(1, cx).unwrap());
+        draw(window);
+        table.read_with(window, |t, _| {
+            assert!(t.horizontal_bar.frame().is_none());
+            assert!(t.vertical_bar.frame().is_none());
+            let frame = t.frame();
+            assert_eq!(frame.header.unwrap().left(), frame.viewport.unwrap().left());
+            assert_eq!(frame.rows[0].0, 0);
+        });
+    }
 
     #[gpui::test]
     fn data_headers_use_body_type_and_align_the_number_over_its_column(

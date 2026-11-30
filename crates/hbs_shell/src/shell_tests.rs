@@ -1215,6 +1215,7 @@ fn the_status_bar_shows_checked_zeroes_and_each_nonzero_severity(cx: &mut TestAp
         })
     };
     view.update(&mut f.cx, |shell, cx| {
+        shell.set_context_choices(["DUT".into(), "Bench".into(), "Target".into()], None, cx);
         shell.set_document_indicators(
             counts([Some("0"), Some("0"), Some("2"), Some("0")]),
             None,
@@ -1222,6 +1223,25 @@ fn the_status_bar_shows_checked_zeroes_and_each_nonzero_severity(cx: &mut TestAp
         )
     });
     f.draw();
+    for font in [14, 18] {
+        f.cx.update(|_, cx| {
+            let look = f.view.read(cx).appearance.clone();
+            look.update(cx, |a, cx| {
+                a.set_fonts(FontSize::new(font).unwrap(), FontSize::CONTENT_DEFAULT, cx)
+            });
+        });
+        f.draw();
+        let first = f.cx.debug_bounds("status-pick-dut-label").unwrap();
+        let second = f.cx.debug_bounds("status-pick-bench-label").unwrap();
+        let third = f.cx.debug_bounds("status-pick-target-label").unwrap();
+        let gap = f.frame().metrics.unwrap().status_item_gap();
+        for actual in [second.left() - first.right(), third.left() - second.right()] {
+            assert!(
+                (actual - gap).abs() <= px(1.),
+                "{font}: {actual:?} vs {gap:?}"
+            );
+        }
+    }
     for name in [
         "shell-status-diagnostic-Error",
         "shell-status-diagnostic-Warning",

@@ -143,7 +143,12 @@ struct Geometry {
 }
 
 impl Geometry {
-    fn read(source: &ScrollSource, axis: ScrollAxis, rem: f32) -> Option<Self> {
+    fn read(
+        source: &ScrollSource,
+        axis: ScrollAxis,
+        overlay: Bounds<Pixels>,
+        rem: f32,
+    ) -> Option<Self> {
         let (bounds, max_offset, position) = source.bounds_and_offsets();
         let viewport = axis.length(bounds);
         let maximum = axis.coordinate(max_offset);
@@ -160,7 +165,15 @@ impl Geometry {
             ScrollAxis::Vertical => ScrollAxis::Horizontal,
             ScrollAxis::Horizontal => ScrollAxis::Vertical,
         };
-        let cross_length = cross_axis.length(bounds);
+        // A table's vertical list can extend past either side of its horizontal viewport.
+        // Anchor the track to the part of the scroll owner the overlay actually covers.
+        let cross_start = cross_axis
+            .coordinate(bounds.origin)
+            .max(cross_axis.coordinate(overlay.origin));
+        let cross_end = cross_axis
+            .coordinate(bounds.bottom_right())
+            .min(cross_axis.coordinate(overlay.bottom_right()));
+        let cross_length = cross_end - cross_start;
         if cross_length <= 0. || !cross_length.is_finite() {
             return None;
         }
@@ -172,7 +185,6 @@ impl Geometry {
         let travel = viewport - length;
         let offset = offset.clamp(0., maximum);
         let start = axis.coordinate(bounds.origin);
-        let cross_end = cross_axis.coordinate(bounds.origin) + cross_length;
         let thumb_start = start + travel * (offset / maximum);
         Some(Self {
             track: axis.rect(start, cross_end - hit, viewport, hit),
@@ -229,12 +241,12 @@ impl Scrollbar {
         *self.state.borrow_mut() = State::default();
     }
 
-    fn drag_to(&self, position: Point<Pixels>, rem: f32) {
+    fn drag_to(&self, position: Point<Pixels>, overlay: Bounds<Pixels>, rem: f32) {
         let mut state = self.state.borrow_mut();
         let Some(drag) = state.drag.as_mut() else {
             return;
         };
-        let Some(geometry) = Geometry::read(&self.source, self.axis, rem) else {
+        let Some(geometry) = Geometry::read(&self.source, self.axis, overlay, rem) else {
             self.source.set_dragging(false);
             state.drag = None;
             return;
@@ -256,17 +268,17 @@ impl Scrollbar {
         let bar = self.clone();
         let rem = style.metrics.rem_pixels(1.);
         canvas(
-            move |_, window, _| {
+            move |overlay, window, _| {
                 // The preceding owner's prepaint has resolved scroll_to_item,
                 // changed content sizes and clamping in this very frame.
-                let geometry = Geometry::read(&prepaint.source, prepaint.axis, rem);
+                let geometry = Geometry::read(&prepaint.source, prepaint.axis, overlay, rem);
                 geometry.map(|geometry| {
                     let hitbox = window
                         .insert_hitbox(geometry.track, HitboxBehavior::BlockMouseExceptScroll);
                     (geometry, hitbox)
                 })
             },
-            move |_, prepared, window, _| {
+            move |overlay, prepared, window, _| {
                 let Some((geometry, hitbox)) = prepared else {
                     bar.clear();
                     return;
@@ -323,7 +335,9 @@ impl Scrollbar {
                     }
                     window.prevent_default();
                     cx.stop_propagation();
-                    if let Some(current) = Geometry::read(&down_bar.source, down_bar.axis, rem) {
+                    if let Some(current) =
+                        Geometry::read(&down_bar.source, down_bar.axis, overlay, rem)
+                    {
                         if current.thumb_hit.contains(&event.position) {
                             down_bar.source.set_dragging(true);
                             down_bar.state.borrow_mut().drag = Some(Drag {
@@ -352,7 +366,7 @@ impl Scrollbar {
                     }
                     if move_bar.state.borrow().drag.is_some() {
                         if event.pressed_button == Some(MouseButton::Left) {
-                            move_bar.drag_to(event.position, rem);
+                            move_bar.drag_to(event.position, overlay, rem);
                             cx.stop_propagation();
                         } else {
                             move_bar.source.set_dragging(false);
@@ -373,7 +387,7 @@ impl Scrollbar {
                         && event.button == MouseButton::Left
                         && bar.state.borrow().drag.is_some()
                     {
-                        bar.drag_to(event.position, rem);
+                        bar.drag_to(event.position, overlay, rem);
                         bar.source.set_dragging(false);
                         bar.state.borrow_mut().drag = None;
                         cx.stop_propagation();

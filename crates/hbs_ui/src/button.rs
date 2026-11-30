@@ -445,21 +445,13 @@ pub enum StatusTone {
 }
 
 impl StatusTone {
-    pub(crate) fn colors(self) -> (Token, Token, Token) {
+    pub(crate) fn foreground(self) -> Token {
         match self {
-            StatusTone::Error => (Token::Error, Token::ErrorBackground, Token::ErrorBorder),
-            StatusTone::Warning => (
-                Token::Warning,
-                Token::WarningBackground,
-                Token::WarningBorder,
-            ),
-            StatusTone::Success => (
-                Token::Success,
-                Token::SuccessBackground,
-                Token::SuccessBorder,
-            ),
-            StatusTone::Info => (Token::Info, Token::InfoBackground, Token::InfoBorder),
-            StatusTone::Hint => (Token::Hint, Token::HintBackground, Token::HintBorder),
+            Self::Error => Token::Error,
+            Self::Warning => Token::Warning,
+            Self::Success => Token::Success,
+            Self::Info => Token::Info,
+            Self::Hint => Token::Hint,
         }
     }
 }
@@ -539,7 +531,7 @@ impl StatusLabel {
 impl RenderOnce for StatusLabel {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
-        let (foreground, _, border) = self.tone.colors();
+        let foreground = self.tone.foreground();
         let metrics = style.metrics;
         let plain_value = self.presentation == StatusPresentation::Value;
         let line_height = metrics.rem_pixels(1.2);
@@ -571,7 +563,7 @@ impl RenderOnce for StatusLabel {
                 d.px(px(metrics.padding()))
                     .py(px(metrics.line()))
                     .border(px(metrics.line()))
-                    .border_color(style.theme.color(border))
+                    .border_color(style.theme.color(foreground))
             })
             .font_family(FONT_FAMILY)
             .text_size(px(size))
@@ -807,10 +799,18 @@ mod status_tests {
         let (view, window) =
             cx.add_window_view(|w, cx| Roles(cx.new(|cx| UiAppearance::defaults(w, cx))));
         window.simulate_resize(size(px(176.), px(200.)));
-        for font in [12, 14, 18, 24] {
+        use crate::theme::ThemeMode::{Dark, Light};
+        for (font, mode, warning) in [
+            (12, Dark, 0xdec184ff),
+            (14, Light, 0xa48819ff),
+            (14, Dark, 0xdec184ff),
+            (18, Light, 0xa48819ff),
+            (24, Dark, 0xdec184ff),
+        ] {
             window.update(|w, cx| {
                 let appearance = view.read(cx).0.clone();
                 appearance.update(cx, |a, cx| {
+                    a.set_mode(mode, cx);
                     a.set_fonts(
                         crate::metrics::FontSize::new(font).unwrap(),
                         crate::metrics::FontSize::CONTENT_DEFAULT,
@@ -850,6 +850,8 @@ mod status_tests {
             });
             assert!((word.size.width - width).abs() <= px(1.));
             assert!(word.size.height <= px(style.metrics.rem_pixels(1.2) + 1.));
+            let expected_ink = gpui::Hsla::from(gpui::rgba(warning));
+            assert_eq!(style.theme.color(Token::Warning), expected_ink);
             window.update(|w, _| {
                 let scale = w.scale_factor();
                 let quads = w.painted_quads();
@@ -862,7 +864,11 @@ mod status_tests {
                     assert_eq!(
                         quads.iter().any(|q| {
                             q.bounds == bounds
-                                && q.border_color == style.theme.color(Token::WarningBorder)
+                                && q.border_color == expected_ink
+                                && q.border_widths.top == px(1.).scale(scale)
+                                && q.border_widths.bottom == px(1.).scale(scale)
+                                && q.border_widths.left == px(1.).scale(scale)
+                                && q.border_widths.right == px(1.).scale(scale)
                         }),
                         bordered
                     );
