@@ -4,7 +4,9 @@
 //!
 //! The steps view and the diagram draw these chunks as they are. They do not cut a text of the
 //! plan back into pieces by its commas or its unit words (`spec/ux.md` 6: a number with its unit
-//! and a state with its reason break as one).
+//! and a state with its reason break as one). This is the one place these words are made
+//! (package FU3-KIT K1): the run view and the assembly take [`POSITION`] and [`RELATIVE`] from
+//! here too, through `hbs_workspace::plan_words`.
 
 use hbs_schema::language::{Language, Phrase, StatusWord};
 
@@ -69,6 +71,9 @@ impl Words {
     }
 }
 
+/// The position word of every plan interval, `계획` / `Plan`: the declared pair of `ux.md` 3
+/// (decision 51).
+pub const POSITION: StatusWord = StatusWord::Plan;
 /// The clock name of every plan interval, counted from its anchor (`ux.md` 3, decision 51).
 pub const RELATIVE: Phrase = Phrase::new("Relative", "상대");
 /// The part of a window under an action from the command to the response, which the plan does
@@ -116,16 +121,21 @@ pub fn interval(anchor: StatusWord, value: Length, lang: Language) -> Words {
         .word(length(value, lang))
 }
 
-/// `계획 · 상대 · 기준 <anchor>`, with the separator after it.
-fn head(anchor: StatusWord, lang: Language) -> Words {
+/// `계획 · 상대 · 기준 <anchor>`: the head of every plan interval, which a view goes on from
+/// (the diagram's resource lane: `… · 기준 동작 지령 (start) · 슬롯 n`).
+pub fn anchored(anchor: StatusWord, lang: Language) -> Words {
     Words::new()
-        .word(StatusWord::Plan.text(lang))
+        .word(POSITION.text(lang))
         .then()
         .word(lang.text(RELATIVE))
         .then()
         .word(lang.label("Anchor", "기준"))
         .phrase(anchor.text(lang))
-        .then()
+}
+
+/// `계획 · 상대 · 기준 <anchor>`, with the separator after it.
+fn head(anchor: StatusWord, lang: Language) -> Words {
+    anchored(anchor, lang).then()
 }
 
 /// The anchor word of a window's anchor (`ux.md` 3).
@@ -313,6 +323,49 @@ mod tests {
         assert_eq!(
             hatched(Language::Korean).text(),
             "빗금: 지령부터 응답까지, 모름(장비 동작)"
+        );
+    }
+
+    /// Package FU3-KIT K1: the head every screen goes on from, in both languages, from the one
+    /// position word and clock name. Catches a head whose position or clock word is written
+    /// apart from [`POSITION`] and [`RELATIVE`], and a head that ends in a separator.
+    #[test]
+    fn the_head_of_a_plan_interval_is_its_position_clock_and_anchor() {
+        for (lang, expected) in [
+            (Language::English, "Plan · Relative · Anchor Action command"),
+            (Language::Korean, "계획 · 상대 · 기준 동작 지령"),
+        ] {
+            let words = anchored(StatusWord::ActionCommand, lang);
+            assert_eq!(words.text(), expected);
+            assert_eq!(
+                words.chunks()[..2],
+                [
+                    format!("{} ·", POSITION.text(lang)),
+                    format!("{} ·", lang.text(RELATIVE))
+                ]
+            );
+            assert!(
+                interval(StatusWord::ActionCommand, S, lang)
+                    .text()
+                    .starts_with(&format!("{expected} · "))
+            );
+        }
+    }
+
+    /// FX-ASK2 fix round 1, item 3 (moved here from `hbs_workspace` with the words, package
+    /// FU3-KIT K1): the length of a person line has its own words, in the form of the other
+    /// unknown lengths, in both languages. The slips: the length written as `0 ms`, as the
+    /// device's action or a condition's wait, or in one language only.
+    #[test]
+    fn a_person_line_s_interval_is_the_unknown_of_the_person_s_answer() {
+        let person = Length::Unknown(LengthUnknown::Person);
+        assert_eq!(
+            interval(StatusWord::EndOfPreviousLine, person, Language::Korean).text(),
+            "계획 · 상대 · 기준 앞 줄 끝 · 길이 모름(사람의 답)"
+        );
+        assert_eq!(
+            interval(StatusWord::EndOfPreviousLine, person, Language::English).text(),
+            "Plan · Relative · Anchor End of previous line · Length Unknown (person's answer)"
         );
     }
 

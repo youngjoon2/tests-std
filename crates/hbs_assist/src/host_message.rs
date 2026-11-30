@@ -36,18 +36,12 @@ impl HostMessage {
         self.english.len() + korean
     }
     /// A fault of the agent's transport under `label`: the caption's words in both languages,
-    /// then the fault as the transport recorded it, as its raw text (`ux.md` 1, the system's
-    /// text): its operation, the spelling of its kind, its detail, its path and the bytes it
-    /// kept. The transport's own `Display` puts English words around them.
+    /// then the fault in `hbs_rpc`'s words of it (`Error::said`: its operation, detail, path and
+    /// the bytes it kept, an excerpt that is not UTF-8 in hex), the words the engine's console
+    /// and the conformance give the same fault (package FU3-KIT K6). The transport's own
+    /// `Display` puts English words around them and is not used.
     pub fn transport(label: Caption, fault: &crate::acp::TransportError) -> Self {
-        let mut raw = format!("{} · {:?} · {}", fault.operation, fault.kind, fault.detail);
-        if let Some(path) = &fault.path {
-            raw.push_str(&format!(" · {}", path.display()));
-        }
-        if !fault.excerpt.is_empty() {
-            raw.push_str(&format!(" · {}", String::from_utf8_lossy(&fault.excerpt)));
-        }
-        Self::detail(label, &raw)
+        Self::detail(label, &fault.said())
     }
     pub fn new(label: Caption) -> Self {
         Self::detail(label, "")

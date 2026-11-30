@@ -1,75 +1,8 @@
-//! Shared projection wording and structural edit refusals for the derived views.
-use hbs_plan::{Length, LengthUnknown};
+//! Shared projection wording and structural edit refusals for the derived views. The words of
+//! a plan interval (its position, clock, anchor and length) are `hbs_plan::words`, which this
+//! crate passes on as [`crate::plan_words`] (package FU3-KIT K1).
 use hbs_schema::SkipReason;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PlanAnchor {
-    Action,
-    PreviousLine,
-    CallEnd,
-    Condition,
-    WindowStart,
-}
-impl PlanAnchor {
-    pub fn label_in(self, lang: hbs_schema::language::Language) -> &'static str {
-        match self {
-            Self::Action => hbs_schema::language::StatusWord::ActionCommand.text(lang),
-            Self::PreviousLine => hbs_schema::language::StatusWord::EndOfPreviousLine.text(lang),
-            Self::CallEnd => hbs_schema::language::StatusWord::EndOfCall.text(lang),
-            Self::Condition => hbs_schema::language::StatusWord::ConditionMet.text(lang),
-            Self::WindowStart => hbs_schema::language::StatusWord::WindowStart.text(lang),
-        }
-    }
-}
-pub fn plan_length_text_in(value: Length, lang: hbs_schema::language::Language) -> String {
-    match value {
-        Length::Known(n) => {
-            if n.0 == 0 {
-                return "0 ms".into();
-            }
-            for (unit, divisor) in [("s", 1_000_000_000), ("ms", 1_000_000), ("us", 1_000)] {
-                if n.0.is_multiple_of(divisor) {
-                    return format!("{} {unit}", n.0 / divisor);
-                }
-            }
-            format!("{} ns", n.0)
-        }
-        Length::Unknown(LengthUnknown::Action) => lang
-            .label("Unknown (device action)", "모름(장비 동작)")
-            .into(),
-        Length::Unknown(LengthUnknown::Until) => lang
-            .label("Unknown (condition wait)", "모름(조건 대기)")
-            .into(),
-        Length::Unknown(LengthUnknown::Slot(slot)) => {
-            hbs_schema::human_format!(lang, "Unknown (slot {})", "모름(슬롯 {})", slot.0)
-        }
-        // FX-ASK2: a person line ends when the person answers; the plan does not know when.
-        Length::Unknown(LengthUnknown::Person) => lang
-            .label("Unknown (person's answer)", "모름(사람의 답)")
-            .into(),
-    }
-}
-/// The position word of every plan interval: the declared pair of `계획` (`ux.md` 3, decisions 51).
-pub const PLAN_POSITION: hbs_schema::language::StatusWord = hbs_schema::language::StatusWord::Plan;
-/// The clock name of every plan interval, counted from its anchor (`ux.md` 3, decisions 51).
-pub const PLAN_CLOCK: hbs_schema::language::Phrase =
-    hbs_schema::language::Phrase::new("Relative", "상대");
-
-pub fn plan_interval_text_in(
-    anchor: PlanAnchor,
-    value: Length,
-    lang: hbs_schema::language::Language,
-) -> String {
-    hbs_schema::human_format!(
-        lang,
-        "{} · {} · Anchor {} · Length {}",
-        "{} · {} · 기준 {} · 길이 {}",
-        PLAN_POSITION.text(lang),
-        lang.text(PLAN_CLOCK),
-        anchor.label_in(lang),
-        plan_length_text_in(value, lang)
-    )
-}
 pub fn plan_skip_text_in(reason: &SkipReason, lang: hbs_schema::language::Language) -> String {
     let reason = match reason {
         SkipReason::NotApplicable => lang.label("Not applicable", "해당 없음").to_owned(),

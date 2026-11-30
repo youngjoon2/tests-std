@@ -615,3 +615,25 @@ fn set_selected_moves_the_selection_without_focus_or_event(cx: &mut TestAppConte
     );
     assert_eq!(harness.read(|bar, _| bar.selected()), Some(2));
 }
+
+/// Package FU3-KIT K5 (FU3-TOOL request 2): the kit's notice, which the app folder carries in
+/// `notices\`, says what the kit bundles: as many Lucide files as the kit has icons, and the
+/// faces its family names name, not the earlier "no font is bundled". Catches an icon added or
+/// removed without its notice line, and the stale font sentence back.
+#[test]
+fn the_kit_notice_counts_the_icons_and_names_the_bundled_faces() {
+    const NOTICE: &str = include_str!("../../NOTICE.md");
+    let icons = hbs_ui::icons::Icon::ALL.len();
+    assert!(
+        NOTICE.contains(&format!("All {icons} SVG files")),
+        "the notice does not count {icons} SVG files"
+    );
+    assert!(!NOTICE.contains("no font is bundled"));
+    assert!(NOTICE.contains("the three faces that `src/fonts.rs` bundles"));
+    for family in [
+        hbs_ui::metrics::FONT_FAMILY,
+        hbs_ui::metrics::CODE_FONT_FAMILY,
+    ] {
+        assert!(NOTICE.contains(family), "{family}");
+    }
+}

@@ -108,8 +108,7 @@ pub use context::{
 /// The finding of a profile document whose chain cannot be resolved (FX-UI3).
 pub use derived::PROFILE_CHAIN_UNRESOLVED;
 pub use display_words::{
-    PLAN_CLOCK, PLAN_POSITION, PlanAnchor, edit_failure_text_in, plan_interval_text_in,
-    plan_length_text_in, plan_skip_text_in, structural_edit_text_in, value_text_in,
+    edit_failure_text_in, plan_skip_text_in, structural_edit_text_in, value_text_in,
 };
 pub use documents::{DOCUMENT_MAX_BYTES, Documents, LINE_MAX_BYTES};
 pub use errors::{
@@ -147,6 +146,9 @@ pub use hbs_machine_store::read::{ChannelKey, StoreError, StoreRoot, energize_ch
 /// Why a completion list has no candidates (`CompletionList::problem`), so that a view can say
 /// it (`reach_error_text_in`).
 pub use hbs_plan::ReachError;
+/// The words of a plan interval, made in one place (package FU3-KIT K1), for a view that does
+/// not reach `hbs_plan` (the run view).
+pub use hbs_plan::words as plan_words;
 /// Values of `hbs_plan` that this crate's surface carries, passed on so that a view can name
 /// them (contract 27 row b): the kind of a completion candidate and the one bound of a
 /// completion list, which is contract 25's (no second bound here).

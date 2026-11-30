@@ -813,7 +813,7 @@ CSV 코드 칸은 내용 글꼴의 줄 높이로 밑줄·꼬리·악센트를 �
 
 ## 변환기의 값으로 그리는 CSV 표 (꾸러미 FU3-PLAN)
 
-- `.hbt`를 CSV로 보는 표는 변환기의 행(`hbs_workspace::scenario_file::Format::csv_table`, 곧 `hbs_plan::scenario_csv`의 `CsvTable`)으로 짓는다. 행마다 CSV 원문의 줄(`#`), 레코드(Details의 `CSV n행`), 인용을 풀기 전의 여섯 셀, 그 행의 슬롯 줄과 자기 줄(`.hbt` 열과 Details의 원문)이 변환기의 값이다. 뷰는 CSV 글을 다시 읽거나 인용을 풀지 않고, 원문을 변환기의 차례로 다시 걸어 줄을 짝짓지 않는다. 슬롯 띠와 슬롯 수는 셀의 TC#·Sequence로 정한다.
+- `.hbt`를 CSV로 보는 표는 변환기의 행(`hbs_workspace::scenario_file::Format::csv_table`, 곧 `hbs_plan::scenario_csv`의 `CsvTable`)으로 짓는다. 뷰는 그 표를 `hbs_workspace::scenario_file`이 다시 내보낸 `CsvTable`, `CsvRow`로 이름 지어 받는다(`csv_grid::Grid::converted(&CsvTable, …)`, 꾸러미 FU3-KIT K2. 앞에는 타입을 추론으로만 쓰고 뷰의 `Converted`로 옮겨 담았다). 행마다 CSV 원문의 줄(`#`), 레코드(Details의 `CSV n행`), 인용을 풀기 전의 여섯 셀, 그 행의 슬롯 줄과 자기 줄(`.hbt` 열과 Details의 원문)이 변환기의 값이다. 뷰는 CSV 글을 다시 읽거나 인용을 풀지 않고, 원문을 변환기의 차례로 다시 걸어 줄을 짝짓지 않는다. 슬롯 띠와 슬롯 수는 셀의 TC#·Sequence로 정한다.
 - 거부 표의 이유 낱말은 변환기의 한 표(`Reason::label`), 세부는 그 언어의 세부(`Refusal::detail_in`)다. 뷰에 이유 낱말의 표가 없다. 팩이 CSV 꼴을 선언하지 않은 줄은 `대응 없음` / `No mapping`이고 세부에 `역할.동작`이 있다(`ux.md` 3절 `변환할 수 없음`).
 - 거부 화면의 안내 문장(`모든 줄을 변환할 수 있을 때만 CSV 파일을 만듭니다`)은 띠의 오른쪽 끝에 선다(견본 6판 `csvRefusals`). 변환 화면의 행·슬롯 수는 제목 뒤에 그대로 붙는다.
 - 시험: `src/csv_grid.rs`의 `the_cells_are_the_converter_s_and_not_the_record_read_back`, `tests/part2/csv_grid.rs`의 `the_grid_draws_the_converter_s_rows_and_their_source_lines`, `a_refusal_row_shows_the_converter_s_reason_and_detail`, `the_painted_csv_view_is_the_converter_s_table_and_refusals`, `the_refusal_note_stands_at_the_right_end_of_the_strip`.

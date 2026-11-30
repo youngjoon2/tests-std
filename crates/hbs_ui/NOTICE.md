@@ -19,7 +19,7 @@ tests also compare every value with `docs/spec/zed-reference.md` section 2.2.
 
 ## Lucide 0.577.0
 
-All 45 SVG files and `assets/lucide/LICENSE` are unchanged bytes from upstream
+All 48 SVG files and `assets/lucide/LICENSE` are unchanged bytes from upstream
 <https://github.com/lucide-icons/lucide/releases/tag/0.577.0>.
 Raw sources are `https://raw.githubusercontent.com/lucide-icons/lucide/0.577.0/icons/<file>`
 and `https://raw.githubusercontent.com/lucide-icons/lucide/0.577.0/LICENSE`.
@@ -80,7 +80,8 @@ copied into the icon wrapper. The Apache-2.0 license is preserved at
 
 The dimensions reuse T009's rem principle and its icon, spacing and splitter
 dimensions. Sizes newly chosen in T054 are also local design choices. The
-system font name in `src/metrics.rs` is temporary pending S2; no font is bundled.
+family names in `src/metrics.rs` name the three faces that `src/fonts.rs` bundles
+(IBM Plex Sans KR and D2Coding; section "UIX studio fonts" below).
 
 Additional GPUI API adaptations all refer to the same repository and full commit
 above, under Apache-2.0 (full license `assets/LICENSE-GPUI-APACHE`):

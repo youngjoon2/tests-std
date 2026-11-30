@@ -1,6 +1,4 @@
-use hbs_plan::{Length, WindowAnchor};
-
-pub use hbs_workspace::{PLAN_CLOCK, PLAN_POSITION};
+use hbs_plan::{Length, WindowAnchor, words};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarkKind {
@@ -70,10 +68,10 @@ pub struct PlanInterval {
 impl PlanInterval {
     /// The position word of every plan interval, `계획`, from its declared pair.
     pub fn position(&self, lang: hbs_ui::UiLanguage) -> &'static str {
-        PLAN_POSITION.label_with(lang.labels())
+        words::POSITION.label_with(lang.labels())
     }
     /// The clock name of every plan interval, `상대`.
     pub fn clock(&self, lang: hbs_ui::UiLanguage) -> &'static str {
-        lang.label(PLAN_CLOCK.english, PLAN_CLOCK.korean)
+        lang.label(words::RELATIVE.english, words::RELATIVE.korean)
     }
 }

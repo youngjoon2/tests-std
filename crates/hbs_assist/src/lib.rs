@@ -277,11 +277,11 @@ mod tests {
         );
         assert_eq!(
             message.text(Language::English),
-            "Control message delivery failed · write · Write · EXAMPLE pipe · partial"
+            "Control message delivery failed · write · EXAMPLE pipe · partial"
         );
         assert_eq!(
             message.text(Language::Korean),
-            "제어 메시지를 보내지 못함 · write · Write · EXAMPLE pipe · partial"
+            "제어 메시지를 보내지 못함 · write · EXAMPLE pipe · partial"
         );
         let assist = cx.new(Assist::new);
         assist.update(cx, |model, cx| {
@@ -295,11 +295,11 @@ mod tests {
             let fault = &rows[rows.len() - 2];
             assert_eq!(
                 fault.body_in(Language::Korean).as_ref(),
-                "제어 메시지를 보내지 못함 · write · Write · EXAMPLE pipe · partial"
+                "제어 메시지를 보내지 못함 · write · EXAMPLE pipe · partial"
             );
             assert_eq!(
                 fault.body_in(Language::English).as_ref(),
-                "Control message delivery failed · write · Write · EXAMPLE pipe · partial"
+                "Control message delivery failed · write · EXAMPLE pipe · partial"
             );
             assert_eq!(fault.body, fault.body_in(Language::English).clone());
             let same = &rows[rows.len() - 1];

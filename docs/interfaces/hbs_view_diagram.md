@@ -57,7 +57,7 @@
 ## 4. 화면 언어 (S7-LANG3, ACC-7.5)
 
 - `TIMELINE: [(MarkKind, &str, &str); 8]`은 표지마다 대상의 영어와 한국어다. 한국어는 UX 6절 표의 대상 열이고 영어는 Action, Wait, Window, `always`, `never`, `for`, Resource from start to stop이다(엔진 키워드는 두 언어에서 같다). 표현 열(눈금, 간격, …)은 그리는 모양의 근거이고 화면 글이 아니라서 시험의 손 사본으로 옮겼다.
-- `PlanInterval::position(UiLanguage)`은 선언된 짝 `계획`(Plan), `clock(UiLanguage)`은 `상대`(Relative), `PlanAnchor::text(UiLanguage)`는 기준점의 선언된 짝이다.
+- `PlanInterval::position(UiLanguage)`은 선언된 짝 `계획`(Plan), `clock(UiLanguage)`은 `상대`(Relative), `PlanAnchor::text(UiLanguage)`는 기준점의 선언된 짝이다. 그 값은 `hbs_plan::words`의 `POSITION`, `RELATIVE`다(꾸러미 FU3-KIT K1). 이 크레이트가 `hbs_workspace`에서 다시 내보내던 `PLAN_POSITION`, `PLAN_CLOCK`은 지웠다(그 값이 `hbs_workspace`에서 지워졌다). 자원 레인의 머리 `계획 · 상대 · 기준 동작 지령 (start) · 슬롯 n`도 `hbs_plan::words::anchored`로 짓는다.
 - 타임라인 행의 글은 키트의 그린 글(`hbs_ui::painted_text`)로 그린다. 언어를 바꾸면 투영을 다시 놓아 그 언어로 그린다. 시험: `hbstudio`의 `lang::panels::the_diagram_timeline_is_drawn_in_the_window_language`.
 - `DiagramError`의 한국어 `Display`를 지웠다.
 

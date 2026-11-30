@@ -454,10 +454,13 @@ fn typed_projection(lines: &[Line]) -> hbs_plan::Projection {
     ])
 }
 
-/// R3 of package FU3-PLAN (UIX owner check 2): the device word under the last role of the
-/// Timeline (`supply`) is drawn whole at every size: its line box holds the font's ascent and
-/// descent, and the box stands inside the role list. Before, the word's one-em box (11 DIP at
-/// UI 14 for 14.2 DIP of glyphs) ended at the list's bottom and cut the tails of p and y.
+/// R3 of package FU3-PLAN (UIX owner check 2), closed in the kit by package FU3-KIT K3: the
+/// role name and the device word under it (`supply` under the last role) are kit labels whose
+/// stacked line box (`STACKED_LABEL_LINE_HEIGHT`, the mock's `.tl-lane .rn`) holds their glyphs
+/// (the kit's ink test), and both boxes stand inside the role's lane row (the mock's
+/// `.tl-lane`, 2.4 rem) and the role list at every size. Before, the word's one-em box ended at
+/// the list's bottom and cut the tails of p and y; with the kit's 1.4 em boxes the two lines did
+/// not fit the 2 rem row.
 #[gpui::test]
 fn the_device_word_under_the_last_role_keeps_its_descenders(cx: &mut TestAppContext) {
     let mut h = open(cx, TYPED.as_bytes());
@@ -477,26 +480,69 @@ fn the_device_word_under_the_last_role_keeps_its_descenders(cx: &mut TestAppCont
         h.appearance
             .update(&mut h.cx, |a, cx| a.set_fonts(fonts.0, fonts.1, cx));
         h.draw();
+        let metrics = hbs_ui::metrics::UiMetrics::new(fonts.0, fonts.1);
         let list = h.cx.debug_bounds("steps-roles").expect("the role list");
         let word = h.cx.debug_bounds("text:supply").expect("the device word");
-        let size = gpui::px(hbs_ui::metrics::UiMetrics::new(fonts.0, fonts.1).secondary_size());
-        // GPUI gives the descent below the baseline as a negative length.
-        let glyphs = h.cx.update(|window, _| {
-            let text = window.text_system();
-            let id = text.resolve_font(&gpui::font(hbs_ui::metrics::FONT_FAMILY));
-            text.ascent(id, size) + text.descent(id, size).abs()
-        });
+        let name = h.cx.debug_bounds("text:main").expect("the role name");
+        let stacked = hbs_ui::metrics::STACKED_LABEL_LINE_HEIGHT;
+        let half = gpui::px(0.5);
         assert!(
-            word.size.height + gpui::px(0.5) >= glyphs,
-            "UI {ui}: the line box of `supply` is {:?} for {glyphs:?} of glyphs",
+            (word.size.height - gpui::px(metrics.secondary_size() * stacked)).abs() <= half,
+            "UI {ui}: the line box of `supply` is {:?}",
             word.size.height
         );
         assert!(
-            word.top() >= list.top() && word.bottom() <= list.bottom() + gpui::px(0.5),
-            "UI {ui}: `supply` {word:?} leaves the role list {list:?}"
+            (name.size.height - gpui::px(metrics.content_font_size() * stacked)).abs() <= half,
+            "UI {ui}: the line box of `main` is {:?}",
+            name.size.height
         );
-        let name = h.cx.debug_bounds("text:main").expect("the role name");
-        assert!(name.top() >= list.top() && name.bottom() <= word.bottom());
+        // The last role's lane row: the list's last row of the mock's height.
+        let row = gpui::px(metrics.lane_row_height());
+        let row_top = list.bottom() - row;
+        assert!(
+            name.top() + half >= row_top && word.bottom() <= list.bottom() + half,
+            "UI {ui}: `main` {name:?} and `supply` {word:?} leave their row {row_top:?}..{:?}",
+            list.bottom()
+        );
+        assert!(name.bottom() <= word.top() + half);
+    }
+    h.finish();
+}
+
+/// Package FU3-KIT K4 (FU3-PLAN request 4, UIX owner check 3): the Rows of a slot are the
+/// confirmed mock's `.srow2`, 1.9 rem (26.6 DIP at UI 14), at every UI size. Before, they were
+/// the kit tree's 1.6 rem (22.4 DIP at UI 14). Catches the Rows back at the tree row height.
+#[gpui::test]
+fn the_rows_of_a_slot_are_the_mock_s_row_height(cx: &mut TestAppContext) {
+    let mut h = open(cx, TYPED.as_bytes());
+    let snapshot = h.snapshot();
+    let lines = snapshot.text.lines();
+    publish(&mut h, typed_projection(lines));
+    let on = lines[3].id;
+    assert!(
+        h.update(|view, window, cx| view.select_line(on, window, cx))
+            .is_ok()
+    );
+    for (ui, content) in [(14, 15), (18, 19), (12, 12)] {
+        let fonts = (
+            hbs_ui::metrics::FontSize::new(ui).unwrap(),
+            hbs_ui::metrics::FontSize::new(content).unwrap(),
+        );
+        h.appearance
+            .update(&mut h.cx, |a, cx| a.set_fonts(fonts.0, fonts.1, cx));
+        h.draw();
+        let rows = h.frame(|view, cx| view.frame(cx).rows);
+        assert!(rows.len() >= 3, "UI {ui}: {} rows", rows.len());
+        let expected =
+            gpui::px(hbs_ui::metrics::UiMetrics::new(fonts.0, fonts.1).slot_row_height());
+        for row in rows.iter() {
+            assert!(
+                (row.bounds.size.height - expected).abs() <= gpui::px(0.5),
+                "UI {ui}: row {} is {:?}, not {expected:?}",
+                row.index,
+                row.bounds.size.height
+            );
+        }
     }
     h.finish();
 }

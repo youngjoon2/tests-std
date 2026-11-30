@@ -73,6 +73,7 @@ focus_scope("root", &root_focus, style)
 | 일반 버튼 / 나뉜 고르기 높이 | 1.7rem / 1.55rem | 23.8 / 21.7 DIP |
 | 탭·목록 행 높이 | 2rem | 28 DIP |
 | 트리 행 높이 | 1.6rem(올림) | 23 DIP |
+| 슬롯 행 높이(`slot_row_height`, 단계 보기의 Rows. 꾸러미 FU3-KIT) | 1.9rem | 26.6 DIP |
 | 아이콘 | 1rem | 14 DIP |
 | 좌우 여백 | 0.5rem | 7 DIP |
 | 간격 | 0.25rem | 3.5 DIP |
@@ -1869,10 +1870,12 @@ impl Table {
 pub struct TreeRow { pub id: SharedString, pub depth: u16, pub label: SharedString, pub detail: Option<SharedString>,
     pub icon: Option<Icon>, pub expanded: Option<bool> }                        // expanded: None = 잎
 pub enum TreeLabelStyle { Default, Code(Arc<[editor::TokenSpan]>), Description, Muted, MutedPrefix { bytes: usize } }
+pub enum TreeRowHeight { Tree, Slot }                                           // + Copy, Default(Tree)
 pub trait TreeSource {                                                          // 주인이 구현한다
     fn len(&self) -> usize;                                                     // 보이는 행의 수
     fn is_empty(&self) -> bool { self.len() == 0 }                              // 주어진 함수
     fn row(&self, index: usize) -> Option<TreeRow>;                             // 끝 너머는 None
+    fn row_height(&self) -> TreeRowHeight { TreeRowHeight::Tree }              // 주어진 함수. 일반 행의 높이(꾸러미 FU3-KIT)
     fn row_label_style(&self, _index: usize) -> TreeLabelStyle { TreeLabelStyle::Default }
     fn reserve_icon_space(&self, _index: usize) -> bool { false }
     fn row_tooltip(&self, _index: usize) -> Option<SharedString> { None }
@@ -1911,7 +1914,7 @@ impl Tree {
 | 역할·시뮬레이션 모델의 설명, 벤치 장치 목록의 출처 | `Description`은 뷰가 준 대소문자를 유지하고 작은 흐린 글로 그린다. `section: true`인 설명도 일반 행 높이를 쓰고 구역 띠와 6 DIP 위 여백을 생략한다. 탐색기는 제목과 설명을 현 언어의 한 문자열로 준다. 벤치 출처는 구역 행에 `icon: Some(Icon::Info)`와 `row_tooltip(index)`을 주어 이름 뒤 정보 아이콘에서 출처 전문을 읽게 한다. |
 | Problems의 진단 층 | 구역 행과 일반 행 모두 `reserve_icon_space(index)`에 `true`를 주면 이름 앞에 아이콘 자리를 둔다. `row.icon`이 있으면 그 자리에 표시하고 없으면 빈칸으로 두어 같은 깊이에서 이름의 시작점이 맞는다. |
 
-내용 글꼴이 일반 행 높이를 넘으면 코드 행은 그 크기에 맞춰 높아진다. 모두 코드인 목록은 일정 높이 목록을 쓴다. 구역 없이 코드 행과 일반 행을 섞는 원천은 `has_variable_row_heights()`에서 `true`를 돌려주어 서로 다른 행 높이로 가상화한다. 기본값은 `has_sections()`와 같다.
+내용 글꼴의 줄 상자(`LABEL_LINE_HEIGHT`, 1.4 em)가 일반 행 높이를 넘으면 코드 행은 그 줄 상자에 맞춰 높아진다(꾸러미 FU3-KIT 앞에는 내용 글꼴 크기 1 em이었다). 모두 코드인 목록은 일정 높이 목록을 쓴다. 구역 없이 코드 행과 일반 행을 섞는 원천은 `has_variable_row_heights()`에서 `true`를 돌려주어 서로 다른 행 높이로 가상화한다. 기본값은 `has_sections()`와 같다.
 
 - **원천에 묻는 것.** 트리는 그리는 행과, 키나 누르기가 닿는 행만 묻는다.
   - 그리기: 한 프레임에 만드는 행마다 `row`, `position`, `parent`를 한 번씩 묻고, 만드는 범위마다 그
@@ -3258,3 +3261,14 @@ Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`
 - **`TreeSource::reserve_chevron_space(index) -> bool`**: 기본 `true`. 펼칠 일이 없는 잎만의 목록(결과 이력 같은 것)은 `false`를 주어 행이 펼침 칸 없이 행의 안쪽 여백에서 시작한다(견본의 이력 행, UIX의 G7②). 펼칠 수 있는 행과 걸린 행은 답과 상관없이 칸을 둔다.
 - 시험: `src/tree.rs`의 `row_glyphs_are_the_mocks_size_in_their_slot`(UI 12·14·18에서 표지의 크기와 칸 가운데), `the_section_mark_stands_apart_from_its_heading`((i)의 크기와 간격), `a_flat_list_without_chevron_slots_starts_its_labels_at_the_padding`.
 - 그리는 방식의 정합: 탐색의 폴더 보기 뿌리 행(`hbs_view_explorer`)도 같은 크기와 색으로 그린다(`hbs_view_explorer.md`의 「꾸러미 FU3-UI」).
+
+## 꾸러미 FU3-KIT: 잘린 라벨의 줄 상자, 쌓은 두 줄, 슬롯 행 높이
+
+원천은 FU3-PLAN 보고의 요청 3·4(UIX 소유자 확인 R3와 3절의 Rows 행 높이)다.
+
+- **줄 상자(K3).** `TruncatedLabel`(그리고 같은 요소를 쓰는 탭 이름과 토글 이름)의 줄 상자는 그 글꼴 크기의 `metrics::LABEL_LINE_HEIGHT`(1.4 em)다. 확정 견본의 줄 높이(`.mock`의 `line-height:1.4`)이고 `code_box`의 줄 높이와 같다. 라벨은 그 상자로 가리므로, 상자가 두 글꼴(IBM Plex Sans KR, D2Coding)의 글리프 먹(É와 한글의 위, g·j·p·y의 꼬리)을 담는다. 앞에는 1 em 상자와 자기 내용 가림이라 꼬리와 윗끝이 1 px쯤 잘렸다(UI 14의 본문 12.25 px에 글리프 먹 0.95 em 위·0.23 em 아래). 말줄임, 툴팁, 너비 재기는 그대로다.
+  - 줄 상자가 커진 만큼 글의 높이로 높이가 정해지는 상자는 커진다. 행이나 칸의 높이가 정해진 곳(트리·표·목록의 행, 도구 줄)은 가운데 맞춤이라 글리프의 자리가 같다(반 픽셀 반올림으로 1 px 움직일 수 있다).
+  - 코드 행이 내용 글꼴로 높아지는 규칙도 이 줄 상자를 쓴다(위 46.18).
+- **쌓은 두 줄(K3).** `TruncatedLabel::stacked()`는 견본이 한 행에 두 라벨을 쌓은 곳(Timeline 역할의 이름과 그 아래 장치 낱말, 견본의 `.tl-lane .rn`, `line-height:1.25`)의 줄 상자 `metrics::STACKED_LABEL_LINE_HEIGHT`(1.25 em)를 쓴다. 이 상자도 두 글꼴의 먹을 담는다. `VirtualList::with_lane_rows()`는 그 두 줄의 행, 견본의 `.tl-lane`(`UiMetrics::lane_row_height`, 2.4 rem)이다.
+- **슬롯 행 높이(K4).** `TreeSource::row_height() -> TreeRowHeight`는 트리의 일반 행 높이다. 기본 `Tree`는 견본의 `.row`(`tree_row_height`, 1.6 rem)이고, `Slot`은 견본의 `.srow2`(`UiMetrics::slot_row_height`, 1.9 rem, UI 14에서 26.6 DIP. 소유자 확인의 「견본 26.5」)다. 트리 하나에 하나이고 행마다 다르지 않다. 일정 높이 목록과 재는 목록, 한 쪽의 행 수, 글꼴이 바뀐 뒤의 추정이 같은 높이를 쓴다. 구역 띠(1.85 rem)는 그대로다. 단계 보기의 Rows만 `Slot`을 준다(`hbs_view_steps.md`). 다른 트리는 기본이라 행 높이가 그대로다.
+- 시험: `src/label_text.rs`의 `a_truncated_label_keeps_the_ink_of_its_glyphs_inside_its_box`(네이티브 글꼴 시스템에서 본문·보조·코드·구역 머리·말줄임·쌓은 두 줄의 글리프마다 래스터 먹이 라벨의 상자와 그 칸 안인지를 UI 14·18·12에서 본다. 고치기 전에는 UI 14 본문의 g가 상자 0..25 아래 26까지 나가 실패했다), `src/tree.rs`의 `ordinary_rows_are_the_height_their_source_declares`(`Tree`와 `Slot`, 일정 높이 목록과 재는 목록, UI 14·18·12), `src/metrics.rs`의 치수 시험(`slot_row_height`, `lane_row_height`), `tests/surface/kit.rs`의 `the_kit_notice_counts_the_icons_and_names_the_bundled_faces`(K5: 키트 고지의 아이콘 수와 글꼴 줄이 코드의 사실과 같다).

@@ -49,6 +49,10 @@ pub(super) const UNKNOWN: Caption = StatusWord::ValueUnknownToThisVersion.phrase
 const DIFF: Caption = Caption::new("Agent report · Diff", "에이전트 보고 · 비교");
 const NEW_FILE: Caption = Caption::new("Agent report · New file", "에이전트 보고 · 새 파일");
 const PERMISSION: Caption = Caption::new("Permission", "권한");
+const AGENT_STDERR: Caption = Caption::new("Agent stderr", "에이전트 표준 오류");
+const TRANSPORT_ERROR: Caption = Caption::new("Transport error", "통신 오류");
+/// The head of a transport fault's own text (`HostMessage::transport`).
+pub(super) const TRANSPORT_MESSAGE: Caption = Caption::new("Transport message", "통신 원문");
 
 pub(super) fn stop(reason: &acp::StopReason) -> Caption {
     match reason {
@@ -362,52 +366,35 @@ impl ConversationSnapshot {
                 };
                 self.tool_row(&permission.tool_call_id, caption, title.to_owned());
             }
+            // The transport's events in `hbs_rpc`'s words of them (`said`, package FU3-KIT K6):
+            // the engine's and the conformance's words of the same fact are these.
             acp::Event::Transport(event) => match event {
                 acp::TransportEvent::Message(message) => self.row(REPORT, message.raw().to_owned()),
-                acp::TransportEvent::Stderr(bytes) => self.row(
-                    Caption::new("Agent stderr", "에이전트 표준 오류"),
-                    String::from_utf8_lossy(bytes).into_owned(),
-                ),
+                acp::TransportEvent::Stderr(bytes) => {
+                    self.row(AGENT_STDERR, String::from_utf8_lossy(bytes).into_owned())
+                }
                 acp::TransportEvent::Fault(fault) => self.host_row(
-                    Caption::new("Transport error", "통신 오류"),
-                    super::HostMessage::transport(
-                        Caption::new("Transport message", "통신 원문"),
-                        fault,
-                    ),
+                    TRANSPORT_ERROR,
+                    super::HostMessage::transport(TRANSPORT_MESSAGE, fault),
                 ),
                 acp::TransportEvent::Ended(reason) => self.host_row(
                     Caption::new("Connection closed", "연결 종료"),
                     match reason {
-                        acp::EndReason::StdoutClosed => super::HostMessage::new(Caption::new(
-                            "Agent output closed",
-                            "에이전트 출력 닫힘",
-                        )),
-                        acp::EndReason::InputClosed => {
-                            super::HostMessage::new(Caption::new("Input closed", "입력 닫힘"))
+                        acp::EndReason::Fault(fault) => {
+                            super::HostMessage::transport(TRANSPORT_MESSAGE, fault)
                         }
-                        acp::EndReason::OwnerDropped => super::HostMessage::new(Caption::new(
-                            "Connection owner closed",
-                            "연결 소유자가 닫음",
-                        )),
-                        acp::EndReason::Fault(e) => super::HostMessage::detail(
-                            Caption::new("Transport message", "통신 원문"),
-                            &format!("{} · {}", e.operation, e.detail),
-                        ),
+                        reason => super::HostMessage::render(|lang| reason.said(lang.labels())),
                     },
                 ),
-                acp::TransportEvent::StderrDropped(loss) => self.row(
-                    Caption::new("Omitted stderr bytes", "생략된 표준 오류 바이트"),
-                    format!("{}{}", loss.bytes, if loss.overflowed { "+" } else { "" }),
-                ),
-                acp::TransportEvent::Dropped(loss) => self.row(
-                    Caption::new("Omitted messages / errors", "생략된 메시지 / 오류"),
-                    format!(
-                        "{} / {}{}",
-                        loss.messages,
-                        loss.faults,
-                        if loss.overflowed { "+" } else { "" }
+                acp::TransportEvent::StderrDropped(_) | acp::TransportEvent::Dropped(_) => self
+                    .host_row(
+                        if matches!(event, acp::TransportEvent::StderrDropped(_)) {
+                            AGENT_STDERR
+                        } else {
+                            TRANSPORT_ERROR
+                        },
+                        super::HostMessage::render(|lang| event.said(lang.labels())),
                     ),
-                ),
             },
         }
     }
@@ -485,5 +472,129 @@ mod history_tests {
         assert_eq!(history.rows.len(), 4);
         assert!(history.rows[3].body.is_empty());
         assert_eq!(history.dropped_rows, 1);
+    }
+}
+
+#[cfg(test)]
+mod transport_tests {
+    use super::*;
+    use crate::Language;
+
+    fn fault(excerpt: &[u8]) -> acp::TransportError {
+        acp::TransportError {
+            kind: acp::TransportErrorKind::Write,
+            operation: "stdin".into(),
+            detail: "EXAMPLE system text".into(),
+            path: Some("EXAMPLE.exe".into()),
+            excerpt: excerpt.to_vec(),
+        }
+    }
+
+    /// Package FU3-KIT K6 (FU3-ENG fix round, request 2): the conversation says each fact of
+    /// the agent's transport in `hbs_rpc`'s words of it (`said`), the words the engine's screen
+    /// and console and the conformance give the same fact, in both languages. Catches the
+    /// conversation's own words again (`Input closed` / `입력 닫힘`, `생략된 메시지 / 오류`, a
+    /// count with `+`), a fault's kind in its `Debug` spelling, and an excerpt that is not UTF-8
+    /// read as text instead of its bytes.
+    #[test]
+    fn the_transport_s_facts_are_said_in_the_words_of_the_engine_and_the_conformance() {
+        let mut dropped = acp::TransportEvent::Dropped(Default::default());
+        if let acp::TransportEvent::Dropped(count) = &mut dropped {
+            (count.messages, count.faults) = (2, 1);
+        }
+        let mut lost = acp::TransportEvent::StderrDropped(Default::default());
+        if let acp::TransportEvent::StderrDropped(loss) = &mut lost {
+            (loss.bytes, loss.overflowed) = (7, true);
+        }
+        let closed = Caption::new("Connection closed", "연결 종료");
+        let ended = acp::TransportEvent::Ended;
+        for (event, caption, english, korean) in [
+            (
+                ended(acp::EndReason::InputClosed),
+                closed,
+                "Standard input closed",
+                "표준 입력이 닫힘",
+            ),
+            (
+                ended(acp::EndReason::StdoutClosed),
+                closed,
+                "Standard output closed",
+                "표준 출력이 닫힘",
+            ),
+            (
+                ended(acp::EndReason::OwnerDropped),
+                closed,
+                "Connection owner closed",
+                "연결 소유자가 닫힘",
+            ),
+            (
+                ended(acp::EndReason::Fault(fault(b"{}"))),
+                closed,
+                "Transport message · stdin · EXAMPLE system text · EXAMPLE.exe · {}",
+                "통신 원문 · stdin · EXAMPLE system text · EXAMPLE.exe · {}",
+            ),
+            (
+                acp::TransportEvent::Fault(fault(&[0xff, 0x01])),
+                TRANSPORT_ERROR,
+                "Transport message · stdin · EXAMPLE system text · EXAMPLE.exe ff 01",
+                "통신 원문 · stdin · EXAMPLE system text · EXAMPLE.exe ff 01",
+            ),
+            (
+                dropped,
+                TRANSPORT_ERROR,
+                "Discarded messages / faults: 2 / 1",
+                "버린 메시지 / 형식 위반: 2 / 1",
+            ),
+            (
+                lost,
+                AGENT_STDERR,
+                "Discarded stderr bytes: 7 or more",
+                "버린 표준 오류 바이트: 7 이상",
+            ),
+        ] {
+            let mut history = ConversationSnapshot::closed();
+            history.event(&acp::Event::Transport(event.clone()));
+            let row = history.rows.back().unwrap();
+            assert_eq!(row.caption, caption, "{english}");
+            assert_eq!(row.body_in(Language::English).as_ref(), english);
+            assert_eq!(row.body_in(Language::Korean).as_ref(), korean);
+            for lang in [Language::English, Language::Korean] {
+                let said = match &event {
+                    acp::TransportEvent::Fault(fault)
+                    | acp::TransportEvent::Ended(acp::EndReason::Fault(fault)) => fault.said(),
+                    other => other.said(lang.labels()),
+                };
+                assert!(row.body_in(lang).ends_with(&said), "{said}");
+            }
+        }
+    }
+
+    /// Package FU3-KIT K6: an agent request lost to its transport says why, in the same words:
+    /// the fault, or the end that took the answer. Catches the caption alone again (before, the
+    /// row said only `에이전트 통신 실패` / `에이전트 응답 없음`).
+    #[test]
+    fn an_agent_error_of_the_transport_says_the_fault_or_the_end() {
+        let error = |kind| acp::Error {
+            kind,
+            message: None,
+            cleanup: None,
+        };
+        let failed =
+            crate::peer::acp_message(&error(acp::ErrorKind::Transport(Box::new(fault(b"")))));
+        assert_eq!(
+            failed.text(Language::Korean),
+            "에이전트 통신 실패 · stdin · EXAMPLE system text · EXAMPLE.exe"
+        );
+        let unanswered = crate::peer::acp_message(&error(acp::ErrorKind::NoResponse(Box::new(
+            acp::EndReason::StdoutClosed,
+        ))));
+        assert_eq!(
+            unanswered.text(Language::English),
+            "Agent did not respond · Standard output closed"
+        );
+        assert_eq!(
+            unanswered.text(Language::Korean),
+            "에이전트 응답 없음 · 표준 출력이 닫힘"
+        );
     }
 }
