@@ -1487,4 +1487,8 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
   - 소유자 확인에 더한다: 줄 상자 1.4 em으로 높아진 다섯 곳(환영 목록, 표지 띠, 권한 카드, 벤치 장치 목록, 단계 Timeline)과 +4의 단계 보기 Rows 행 수.- **J81 FU3-DOC 보고의 요청 셋.**
   - 1. 프로젝트 범위 문제 패널의 층 요약에 `· 현재`가 붙는다(`crates/hbs_view_problems/src/project_rows.rs`의 `layer_text`). `ux.md` 3절(현재 층은 신선도 낱말과 아이콘을 둘 다 생략)이 맞다. 열린 문서 범위와 같은 규칙이어야 한다. 코드와 설명서·기능 사양서의 그 줄을 독립 리뷰 뒤의 수정 회차에서 고친다.
   - 2. 이어받기 안내 3.4절의 「닫힘(꾸러미 FU3-DOC)」 두 줄에 병합 커밋을 적는 일도 같은 수정 회차에서 한다.
-  - 3. 조율 가지의 낡은 줄: 주도 세션이 고쳤다(`owner-checks.md`의 J15, 3절, 새 N절; 보드의 설명서 사진과 한글 글꼴 줄).
+  - 3. 조율 가지의 낡은 줄: 주도 세션이 고쳤다(`owner-checks.md`의 J15, 3절, 새 N절; 보드의 설명서 사진과 한글 글꼴 줄).- **J82 적합성 기한 시험의 되풀이(J78을 좁힌다).** main `76d88d55`(FU3-DOC 병합)의 전체 gate에서 `pack_commands::shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator`가 `templates/modbus_relay`의 `absolute exchange deadline`으로 떨어졌다.
+  - 이번에는 다른 에이전트나 gate가 돌지 않았다. 같은 시험 바이너리 안의 병렬 시험만으로 기한을 넘긴 것이다.
+  - 앞서 FU3-PLAN 인수 gate와 FU3-ENG 수정 회차의 첫 gate에서도 같은 꼴로 떨어졌다. 제품 기한은 그대로 둔다(J78).
+  - 시험 쪽에는 사건과 상관없이 막는 길이 남아 있다: 제품 드라이버로 적합성을 돌리는 무거운 시험끼리 동시에 돌지 않게 한다. 이것을 결함 L3(주요, 부하가 판정을 바꿈, `AGENTS.md` 12절)으로 독립 리뷰 뒤의 수정 회차에 넣는다.
+  - 그때까지 전체 gate가 이 꼴로 떨어지면 다시 돌린다.
