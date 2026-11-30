@@ -96,10 +96,10 @@ pub use project::{
     FindProjectError, PROJECT_FILE, find_project, project_pack_place, run_folder_place,
 };
 pub use run_inputs::{RunInputDigests, RunInputFiles, RunTestFiles, collect_run_inputs};
+#[cfg(windows)]
+pub use save::delete_on_close;
 pub use save::{
     MissingFile, SaveBaseline, SaveFailure, SaveIoFailure, SaveLeftover, SaveStep, SaveTarget,
     prepare_save, save_file,
 };
-#[cfg(windows)]
-pub use save::delete_on_close;
 pub use save_version::SaveVersion;
