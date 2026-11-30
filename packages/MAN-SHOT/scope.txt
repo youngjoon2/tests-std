@@ -4,3 +4,5 @@ path docs/manual/README.md
 path docs/manual/images/**
 path README.md
 path README.ko.md
+path docs/README.md
+path docs/README.ko.md
