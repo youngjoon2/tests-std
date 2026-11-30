@@ -130,3 +130,10 @@ console의 언어를 고르는 hbs_link::text::{select, language}는 CLI와 링�
 - **적합성 연결의 칸(FR-FNB-20).** 적합성 연결은 제품 링크의 `lane(method)`로 쓴다: `device.cancel`과 credit은 flow 칸이다. 시험: `lanes::each_host_method_goes_on_the_lane_of_its_class`.
 - **시뮬레이터의 stderr(FR-VER-4).** 링크는 시뮬레이터가 stderr에 쓴 마지막 1024바이트(`STDERR_TAIL_BYTES`)를 받은 그대로 지니고 `Ended::stderr`로 준다. 호스트가 시작 실패의 결함 `detail.text`에 싣는다(`hbs_cli.md`). stderr를 받은 그대로 오류 흐름에 쓰는 것은 그대로다.
 - 장비 열기 답의 끝점 불일치 글은 영어다(`endpoints of device <d>: opened [..], wired [..]`).
+
+## 꾸러미 FU3-ENG: 코드 명령 연결의 고장과 다른 크레이트의 글
+
+- **`command::Fault`(E3).** 코드 명령 연결(`PackProcess`)의 고장은 `Fault { detail, words }`다. `detail`은 실행 호스트가 엔진에 주고 기록이 지니는 글(`CallReply`의 `detail`)로, 앞의 `String`과 바이트가 같다(그 안의 `Debug` 꼴도 그대로). `words`는 같은 고장을 사람이 읽는 두 언어 글이고 `hbs pack test`가 콘솔 언어의 것을 쓴다. `Fault::said(words)`는 영어 글이 `detail`인 것, `Fault::kept(detail, words)`는 `detail`을 앞대로 지니는 것이다. `PackProcess::open`, `start`, `answer`, `answer_memory`, `finish_test`의 오류, `ProcessEvent::Detail`과 `ProcessEvent::Closed`, `CompletionError::Lost`가 `Fault`다. `CompletionError::words`는 결과 없이 끝난 호출의 글이다(명령의 오류 답과 읽지 못한 답은 받은 줄 그대로). `MemoryCallbacks`는 까닭을 두 언어(`LocalizedText`)로 준다. 콜백 거부의 철자(`undeclared_role`, `invalid_value` 같은 것, `bind_callback`)는 그대로다.
+- **`words`(E4).** 다른 크레이트의 값을 사람이 읽는 글로 짓는 곳이다: `rpc_error`(`hbs_rpc` 오류의 작업과 원문, 경로와 발췌. 종류는 철자라 넣지 않는다. 두 언어에서 같다), `end_reason_in`, `request_error_in`, `reaped_in`, `event_in`, `value_fault_in`(`ValueFault`), `quantity_fault_in`(`QuantityError`). 적합성의 실패 글(`conformance` 모듈)과 명령 연결의 `words`가 이것과 `WireError::message_in`, `QuantityParseError::message_in`을 쓴다. 다른 크레이트 값의 `Debug` 꼴은 적합성 실패 글에 들지 않는다(`conformance.md` 2절의 「FU3-ENG」). 장비와 운영체제의 원문은 원문 그대로다.
+- **남은 것.** 적합성 밖의 `Debug` 꼴(`host.rs`, `restart.rs`, `session.rs`의 연결 고장 `detail`)은 기록이나 벤치 오류의 바이트라 이 꾸러미에서 바꾸지 않았다.
+- **시험.** `words::tests::the_transports_values_are_said_in_words`, `hbs_cli`의 `src/packs/command/values.rs`, `src/packs/command_test.rs`, `tests/pack_commands/external.rs`(`hbs_cli.md`의 「꾸러미 FU3-ENG」).

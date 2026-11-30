@@ -92,12 +92,11 @@ fn exercise(target: usize, fault: Fault) {
     let id = client.send(c::Method::Arm, &approval);
     let expected = ordered[rpc - 1];
     let target_id = Id::String(format!("rpc:{rpc}"));
-    hbs_testkit::wait_for_journal_line(&log, Duration::from_secs(10), |line| {
+    client.journal_line(&log, |line| {
         Message::parse(line.as_bytes())
             .is_ok_and(|m| matches!(m.kind, MessageKind::Request { id, .. } if id == target_id))
             && requested(line).as_deref() == Some(expected)
-    })
-    .unwrap();
+    });
     if fault != Fault::ControlEof {
         let message = client.response(id);
         let report = c::BenchObservation::decode(
@@ -152,11 +151,12 @@ fn exercise(target: usize, fault: Fault) {
         );
         assert!(why.data.detail.is_some());
     }
+    // Never armed, but the bench is still connected when the input ends.
     client.child.close_input();
     let exit = client.child.finish();
     assert_eq!(
         exit.exit_code,
-        Some(0),
+        LOST_WHILE_HELD,
         "{fault:?}: {}",
         String::from_utf8_lossy(&exit.stderr)
     );

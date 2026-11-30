@@ -86,10 +86,7 @@ fn faults(position: Position) {
             ))
         };
         let log = hbs_testkit::peer::journal_path(exe);
-        hbs_testkit::wait_for_journal_line(&log, Duration::from_secs(10), |line| {
-            method_of(line) == Some(method)
-        })
-        .unwrap();
+        client.journal_line(&log, |line| method_of(line) == Some(method));
         if fault == Fault::ControlEof {
             client.child.close_input();
         } else {
@@ -145,10 +142,18 @@ fn faults(position: Position) {
                 c::StartReply::NotStarted(_)
             ));
         }
+        // The input ends while the bench is still connected (for `ControlEof`, during the call).
+        // The end of the input during the run's held read cuts the run off, its channel's end not
+        // confirmed: the engine's code is that run's 4, before any other code (J73).
+        let code = if fault == Fault::ControlEof && position == Position::Body {
+            Some(4)
+        } else {
+            LOST_WHILE_HELD
+        };
         let done = client.child.finish();
         assert_eq!(
             done.exit_code,
-            Some(0),
+            code,
             "{position:?} {fault:?}: {}",
             String::from_utf8_lossy(&done.stderr)
         );
@@ -323,10 +328,7 @@ fn a_body_reply_delivered_after_cancel_cannot_confirm_safety_or_rearm_the_sessio
         panic!("run did not start")
     };
     let log = hbs_testkit::peer::journal_path(exe);
-    hbs_testkit::wait_for_journal_line(&log, Duration::from_secs(10), |line| {
-        method_of(line) == Some(Method::DeviceInvoke)
-    })
-    .unwrap();
+    client.journal_line(&log, |line| method_of(line) == Some(Method::DeviceInvoke));
     let safe: c::BenchObservation = client.ok(c::Method::MakeSafe, &id);
     assert_eq!(
         safe.state,

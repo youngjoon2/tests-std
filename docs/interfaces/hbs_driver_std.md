@@ -120,3 +120,12 @@ HID의 `[transport]`에는 `kind = "hid"`와 방향별 `input_id`, `output_id`(0
 명령 또는 안전 쓰기의 응답 대기 중에 도착한 유효한 버스 프레임은 일치하는 구독마다 전달한다. 수신자가 없는 프레임은 원문과 누적 건수를 남긴다. 단독 BEL은 명령 거부이며, 미완성 바이트와 섞인 BEL 또는 유휴 상태의 BEL은 원문을 남기고 일반 교환을 중단한다.
 
 HID·RTU 등 이진 프레이밍은 자발적 스트림 표본을 제공하지 않는다. 기술 파일의 스트림 선언을 해석할 때 원인과 함께 거부한다. HID의 방향별 단발 요청·응답은 별도로 지원한다. HID·시리얼 Win32 장비 동작은 실장비 미검증이다.
+
+## 꾸러미 FU3-ENG: 팩 읽기의 글
+
+매니페스트를 읽지 못한 글은 사람이 읽는 글이다(handover 3.4 「FU-LIM 요청 1」). 앞에는 `manifest read: {e:?}`라 넘은 한도에서 `Limit { .. }`의 `Debug` 꼴이었고, 그 stderr는 세션이 일찍 끝나면 고장의 `detail`로 기록에 들었다(기록의 판 있는 필드는 아니다).
+
+- 넘은 한도: `manifest read: <경로> · Unavailable (input limit): size <n> bytes, limit <m> bytes`(`InputError::message_in`, `InputLimitExceeded::message_in`의 영어). 그 밖의 읽기 실패: `manifest read: <경로> · OS message: <운영체제 원문>`.
+- 같은 자리의 다른 글도 `Debug` 꼴이 아니다: TOML이 아닌 매니페스트·타입·기술 파일은 `TomlError::message_in`, 디코더의 발견은 그 메시지(`; `로 이음), 나열한 파일의 문제는 파일마다 `<파일>: <까닭>`(`missing`, 운영체제 원문, `a link, not followed`, `not UTF-8 after byte <n>`, `not TOML: <파서 원문>`)이다. 타입 선언의 레지스트리 문제(`type declarations: …`)는 그대로다.
+- 드라이버는 언어를 고르지 않으므로 글은 영어다. 그 글은 `initialize` 거부의 `detail`과 stderr다.
+- 시험: `src/load.rs`의 `a_manifest_the_driver_cannot_read_is_said_in_words`(1 MiB를 넘는 매니페스트와 파일이 아닌 매니페스트), `listed_files_and_syntax_faults_are_said_in_words`.

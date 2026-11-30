@@ -186,6 +186,33 @@ mod tests {
     }
 }
 
+/// A fault of a code command's connection (package FU3-ENG E3, E4). `detail` is what the run
+/// host gives the engine, which keeps it as a call's detail in the record: the bytes of before,
+/// whatever the console's language. `words` is the same fault for a person, in each language,
+/// with no `Debug` form of another crate's value: what `hbs pack test` shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fault {
+    pub detail: String,
+    pub words: LocalizedText,
+}
+
+impl Fault {
+    /// A fault whose detail is its English words.
+    pub fn said(words: LocalizedText) -> Self {
+        Self {
+            detail: words.english.clone(),
+            words,
+        }
+    }
+
+    /// A fault whose detail stays `detail` while a person reads `words`.
+    pub fn kept(detail: String, words: LocalizedText) -> Self {
+        Self { detail, words }
+    }
+}
+
+use hbs_schema::language::LocalizedText;
+
 mod process;
 pub use process::{CompletionError, PackProcess, PackProgram, ProcessEvent};
 

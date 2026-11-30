@@ -14,6 +14,20 @@ const ENGINE: &str = include_str!("../../../../fixtures/s4/control/engine.transc
 const BOOT: &str = include_str!("../../../../fixtures/s3/control/c_s1_boot.transcript");
 const RECORD: &str = include_str!("../../../../fixtures/s2/runs/s1_boot.run.jsonl");
 const LIMIT: Duration = Duration::from_secs(30);
+/// How long a test waits for the engine's next event before it gives the engine a heartbeat:
+/// the app's interval (`hbs_engine_client::HEARTBEAT_INTERVAL_MS`), well inside the engine's
+/// 3 s lease.
+const HEARTBEAT_SLICE: Duration = Duration::from_millis(500);
+
+/// One heartbeat of the control side.
+fn heartbeat_now(connection: &Connection) {
+    connection
+        .notify(
+            c::Method::Heartbeat.as_str(),
+            Some(&c::Heartbeat {}.encode().unwrap()),
+        )
+        .unwrap();
+}
 
 fn sent(text: &str, method: &str) -> Message {
     text.lines().filter_map(|line| line.strip_prefix("> ")).map(|line| Message::parse(line.as_bytes()).unwrap())
@@ -156,8 +170,22 @@ fn lost_control(heartbeat: bool, immediate: bool) {
     };
     let mut stderr = Vec::new();
     if !immediate {
+        let until = std::time::Instant::now() + LIMIT;
         loop {
-            match wait_until(&mut events.next(), LIMIT).unwrap().unwrap() {
+            // The EOF case keeps the control alive until the simulator's ready line, so that a
+            // slow start under load is not a heartbeat loss (FU3-ENG E2): the event decides the
+            // loss, not the product's 3 s lease. The heartbeat case lets the lease run out.
+            let event = match wait_until(&mut events.next(), HEARTBEAT_SLICE) {
+                Ok(event) => event.unwrap(),
+                Err(_) => {
+                    assert!(std::time::Instant::now() < until, "no ready line");
+                    if !heartbeat {
+                        heartbeat_now(&connection);
+                    }
+                    continue;
+                }
+            };
+            match event {
                 Event::Stderr(bytes) => {
                     stderr.extend(bytes);
                     if stderr
@@ -180,11 +208,13 @@ fn lost_control(heartbeat: bool, immediate: bool) {
         }
     }
     // Heartbeat loss is the one generous real-deadline test; EOF is event-triggered.
+    // J73: the loss cut the run off, so the engine does not end as closed by its control side;
+    // the run's end state is confirmed, so the code is the interruption's (2), not 4.
     let reaped = connection.reap_within(LIMIT);
     assert!(
         matches!(
             reaped,
-            hbs_rpc::Reaped::Exited(hbs_rpc::Exit { code: Some(0) })
+            hbs_rpc::Reaped::Exited(hbs_rpc::Exit { code: Some(2) })
         ),
         "{reaped:?}"
     );
@@ -250,6 +280,96 @@ fn eof_immediately_after_start_still_finishes_the_created_record() {
         return;
     }
     lost_control(false, true);
+}
+
+/// J73: the end of the control input while the engine holds no run is the control side closing
+/// the session (the app closes its input when it ends a session, `hbs_engine_client.md`): exit
+/// 0, after the handshake alone and after a run's `run.finished`. Each step waits for an event
+/// (an answer, `run.finished`, the process's end); heartbeats keep the lease while the run goes.
+/// The slips: every end of the input counted as a loss (2 where 0), a run still held after its
+/// end was sent, a loss before the run's end read as none.
+#[test]
+fn the_end_of_the_input_with_no_run_held_ends_the_engine_with_0() {
+    if support::supervised("control::the_end_of_the_input_with_no_run_held_ends_the_engine_with_0")
+    {
+        return;
+    }
+    support::assert_user_place_holds_nothing();
+    for after_a_run in [false, true] {
+        let folder = support::case_folder().join(if after_a_run { "run" } else { "idle" });
+        fs::create_dir_all(&folder).unwrap();
+        let executable = support::frozen_install(&folder.join("install"), support::Simulator::Real);
+        let project = support::project(&folder.join("project"));
+        let output = folder.join("runs");
+        let (mut connection, mut events) = block_on(hbs_rpc::connect_device(
+            LaunchSpec {
+                executable,
+                args: vec!["engine".into()],
+                cwd: project,
+                environment: Environment::ExplicitOnly(Vec::new()),
+                termination: Termination::SafeOnEof,
+            },
+            DevicePolicy {
+                classify: |_| Intake::Normal,
+                reserve: 1,
+            },
+        ))
+        .unwrap();
+        call(
+            &mut connection,
+            c::Method::Initialize,
+            sent(STOP, c::Method::Initialize.as_str())
+                .field("params")
+                .unwrap(),
+        );
+        if after_a_run {
+            let mut start = c::Start::decode(
+                sent(STOP, c::Method::Start.as_str())
+                    .field("params")
+                    .unwrap(),
+            )
+            .unwrap()
+            .value;
+            start.tests[0].path = "tests/pass.hbt".to_owned();
+            start.profile_chain[0].path = "duts/board_a.dut.toml".to_owned();
+            start.output_parent = output.to_str().unwrap().to_owned();
+            let answer = call(&mut connection, c::Method::Start, &start.encode().unwrap());
+            let c::StartReply::Started(started) =
+                c::StartReply::decode(answer.field("result").unwrap())
+                    .unwrap()
+                    .value
+            else {
+                panic!("{}", answer.raw());
+            };
+            let until = std::time::Instant::now() + LIMIT;
+            let finished = loop {
+                match wait_until(&mut events.next(), HEARTBEAT_SLICE) {
+                    Err(_) => {
+                        assert!(std::time::Instant::now() < until, "no run end");
+                        heartbeat_now(&connection);
+                    }
+                    Ok(Some(Event::Message(message))) if matches!(&message.kind, hbs_rpc::MessageKind::Notification { method } if method == c::Method::Finished.as_str()) =>
+                    {
+                        break c::Finished::decode(message.field("params").unwrap())
+                            .unwrap()
+                            .value;
+                    }
+                    Ok(Some(Event::Message(_) | Event::Stderr(_))) => {}
+                    Ok(other) => panic!("{other:?}"),
+                }
+            };
+            assert_eq!((finished.run, finished.exit_code), (started.run, 0));
+        }
+        connection.close_stdin();
+        let reaped = connection.reap_within(LIMIT);
+        assert!(
+            matches!(
+                reaped,
+                hbs_rpc::Reaped::Exited(hbs_rpc::Exit { code: Some(0) })
+            ),
+            "after a run {after_a_run}: {reaped:?}"
+        );
+    }
 }
 
 /// An actual pipe is left unread; no in-memory error substitutes for a full server queue.

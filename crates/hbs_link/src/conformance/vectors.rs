@@ -72,7 +72,7 @@ fn value(kind: &str, text: &str, line: usize) -> Result<Value, LinkError> {
     match kind {
         "quantity" => Quantity::parse(text, &UnitTable::product())
             .map(Value::Quantity)
-            .map_err(|e| bad(line, format!("{e:?}"))),
+            .map_err(|e| bad(line, e.message_in(crate::text::language()))),
         "int" => text
             .parse()
             .map(Value::Int)

@@ -144,10 +144,7 @@ fn exercise(fault: &str) {
     let mut locked = None;
     match fault {
         "record" => {
-            hbs_testkit::wait_for_journal_line(&pack_log, Duration::from_secs(8), |l| {
-                l.contains("sample.spin_sample")
-            })
-            .unwrap();
+            client.journal_line(&pack_log, |l| l.contains("sample.spin_sample"));
             let file = fs::File::options()
                 .read(true)
                 .write(true)
@@ -158,7 +155,7 @@ fn exercise(fault: &str) {
             signal.set().unwrap();
         }
         "late" => {
-            hbs_testkit::wait_for_journal_line(&pack_log, Duration::from_secs(10), |l| {
+            client.journal_line(&pack_log, |l| {
                 let hand = include_str!("../../../../../fixtures/s5/control/command.transcript")
                     .lines()
                     .last()
@@ -166,8 +163,7 @@ fn exercise(fault: &str) {
                     .strip_prefix("> ")
                     .unwrap();
                 l == hand.replace("rpc:4", "late-next")
-            })
-            .unwrap();
+            });
             let _: c::BenchObservation = client.ok(
                 c::Method::MakeSafe,
                 &c::BenchConnection {
@@ -176,18 +172,14 @@ fn exercise(fault: &str) {
             );
         }
         _ => {
-            hbs_testkit::wait_for_journal_line(&device_log, Duration::from_secs(10), |l| {
-                l.contains("speed")
-            })
-            .unwrap();
+            client.journal_line(&device_log, |l| l.contains("speed"));
             if fault == "child" {
                 signal.set().unwrap();
             }
             if fault == "device_declined" {
-                hbs_testkit::wait_for_journal_line(&pack_log, Duration::from_secs(8), |s| {
+                client.journal_line(&pack_log, |s| {
                     s.contains("inner") && s.contains("EXAMPLE_REFUSAL")
-                })
-                .unwrap();
+                });
                 let _: c::BenchObservation = client.ok(
                     c::Method::MakeSafe,
                     &c::BenchConnection {
@@ -214,9 +206,10 @@ fn exercise(fault: &str) {
     }
     let ended = client.child.finish();
     drop(locked);
+    // The input ends while the bench is still connected (and, for `eof`, while the run goes).
     assert_eq!(
         ended.exit_code,
-        Some(0),
+        LOST_WHILE_HELD,
         "{fault}: {}",
         String::from_utf8_lossy(&ended.stderr)
     );

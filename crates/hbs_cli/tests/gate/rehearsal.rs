@@ -364,7 +364,7 @@ fn control_entry() {
         return;
     }
     let install = Install::beside(&std::env::current_exe().unwrap());
-    crate::engine_control::engine_with(
+    let code = crate::engine_control::engine_with(
         &install,
         crate::engine_stdio().unwrap(),
         "example",
@@ -372,6 +372,9 @@ fn control_entry() {
         perform,
     )
     .unwrap();
+    // The entry's exit code is the engine mode's (J73): the rehearsal the loss cut off ends
+    // with a channel whose state is unknown, so its code is 4.
+    std::process::exit(i32::from(code as u8));
 }
 fn exercise(name: &str, heartbeat: bool, closed: bool) {
     if hbs_testkit::supervise(name, LIMIT) == hbs_testkit::Role::Supervisor {
@@ -440,9 +443,12 @@ fn exercise(name: &str, heartbeat: bool, closed: bool) {
         }
     }
     let done = child.finish();
+    // J73: a rehearsal the loss cut off (the end of the input, an expired heartbeat) ends with
+    // the unknown state of the stalled channel: the engine's code is 4, the record's fold below.
+    // The closed case's run ended by itself before the input's end: nothing was held, 0.
     assert_eq!(
         done.exit_code,
-        Some(0),
+        Some(if closed { 0 } else { 4 }),
         "{:?}",
         String::from_utf8_lossy(&done.stderr)
     );

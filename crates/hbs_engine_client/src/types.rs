@@ -80,30 +80,9 @@ impl ProtocolFault {
                     "프로토콜 판 {received}, 기대 {expected}"
                 )
             }
-            Self::Body { error, raw } => {
-                let cause = match error {
-                    WireError::NotObject => lang
-                        .label("Expected a JSON object", "JSON 객체가 아님")
-                        .into(),
-                    WireError::DuplicateKey { key } => hbs_schema::human_format!(
-                        lang,
-                        "Duplicate key · {key}",
-                        "키가 겹침 · {key}"
-                    ),
-                    WireError::Missing { field } => hbs_schema::human_format!(
-                        lang,
-                        "Missing field · {field}",
-                        "필수 필드 없음 · {field}"
-                    ),
-                    WireError::WrongType { field } => hbs_schema::human_format!(
-                        lang,
-                        "Invalid field type · {field}",
-                        "필드 값의 꼴이 다름 · {field}"
-                    ),
-                    WireError::Unencodable { detail } => detail.clone(),
-                };
-                format!("{cause} · {raw}")
-            }
+            // The codec's fault in its own words (`WireError::message_in`, package FU-LANG): one
+            // place builds the words of a wire fault (package FU3-ENG E5).
+            Self::Body { error, raw } => format!("{} · {raw}", error.message_in(lang)),
             Self::UnknownMembers { fields, raw } => {
                 hbs_schema::human_format!(
                     lang,

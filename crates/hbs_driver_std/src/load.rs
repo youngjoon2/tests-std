@@ -5,11 +5,11 @@ use hbs_bench::{
     descriptor::{Descriptor, decode_descriptor},
 };
 use hbs_catalog::{
-    DeviceType, ManifestPart, PackPart, PackPlace, PackState, PinFit, Registry, RegistryParts,
-    TypeFilePart,
+    DeviceType, ManifestPart, PackPart, PackPlace, PackState, PartProblem, PinFit, Registry,
+    RegistryParts, TypeFilePart,
 };
-use hbs_files::{FoundPack, InputClass, InputFile};
-use hbs_schema::{Digest, UnitTable};
+use hbs_files::{FoundPack, InputClass, InputError, InputFile};
+use hbs_schema::{Digest, UnitTable, language::Language};
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
@@ -87,17 +87,64 @@ fn no_links(root: &Path, relative: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// The driver's one language: it selects none, and its words reach the host as the refusal of
+/// `initialize` and as its stderr, which a host keeps as a fault's detail.
+const WORDS: Language = Language::English;
+
+/// A file that could not be read, in words (package FU3-ENG E6): a file over its input limit
+/// says the size and the limit (`InputLimitExceeded::message_in`), any other failure the
+/// system's message as written, both after the path. Before, the error's `Debug` form.
+fn unread(what: &str, error: &InputError) -> String {
+    format!("{what}: {}", error.message_in(WORDS))
+}
+
+/// A file that is not TOML: the parser's place and its message (`TomlError::message_in`).
+fn not_toml(what: &str, error: &hbs_files::TomlError) -> String {
+    format!("{what}: {}", error.message_in(WORDS))
+}
+
+/// The decoder's findings by their messages, in their order.
+fn findings(what: &str, diagnostics: &[hbs_schema::Diagnostic]) -> String {
+    let messages = diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic.message_in(WORDS))
+        .collect::<Vec<_>>();
+    format!("{what}: {}", messages.join("; "))
+}
+
+/// The listed files the pack read could not take, each by its name and why.
+fn unlisted(problems: &[PartProblem]) -> String {
+    let words = problems
+        .iter()
+        .map(|problem| match problem {
+            PartProblem::Missing { file } => format!("{file}: missing"),
+            PartProblem::Unreadable { file, detail } => format!("{file}: {detail}"),
+            PartProblem::Linked { file } => format!("{file}: a link, not followed"),
+            PartProblem::NotText {
+                file, valid_up_to, ..
+            } => {
+                format!("{file}: not UTF-8 after byte {valid_up_to}")
+            }
+            PartProblem::NotToml { file, detail, .. } => format!("{file}: not TOML: {detail}"),
+            PartProblem::Manifest { diagnostics, .. } => findings("pack.toml", diagnostics),
+            PartProblem::Findings {
+                file, diagnostics, ..
+            } => findings(file, diagnostics),
+        })
+        .collect::<Vec<_>>();
+    format!("listed pack files: {}", words.join("; "))
+}
+
 fn pack(root: &Path, manifest_path: &str) -> Result<Pack, String> {
     relative(manifest_path)?;
     let path = no_links(root, manifest_path)?;
     let source = hbs_files::read_input_limited(&path, None, InputClass::Manifest.limits())
-        .map_err(|e| format!("manifest read: {e:?}"))?;
-    let tree =
-        hbs_files::parse_toml(&source.bytes).map_err(|e| format!("manifest syntax: {e:?}"))?;
+        .map_err(|e| unread("manifest read", &e))?;
+    let tree = hbs_files::parse_toml(&source.bytes).map_err(|e| not_toml("manifest syntax", &e))?;
     let decoded = hbs_bench::decode_manifest(&tree, None);
     let manifest = decoded
         .value
-        .ok_or_else(|| format!("manifest: {:?}", decoded.diagnostics))?;
+        .ok_or_else(|| findings("manifest", &decoded.diagnostics))?;
     if manifest
         .drivers
         .iter()
@@ -122,7 +169,7 @@ fn pack(root: &Path, manifest_path: &str) -> Result<Pack, String> {
         },
         &manifest,
     )
-    .map_err(|e| format!("listed pack files: {e:?}"))?;
+    .map_err(|problems| unlisted(&problems))?;
     let digest = hbs_files::pack_digest(
         &files
             .iter()
@@ -144,8 +191,7 @@ fn part(pack: &Pack, place: PackPlace) -> Result<PackPart, String> {
             .iter()
             .find(|(name, _)| name == &declared.value)
             .ok_or("listed type is absent")?;
-        let tree =
-            hbs_files::parse_toml(&file.1.bytes).map_err(|e| format!("type syntax: {e:?}"))?;
+        let tree = hbs_files::parse_toml(&file.1.bytes).map_err(|e| not_toml("type syntax", &e))?;
         types.push(TypeFilePart {
             file: declared.value.clone(),
             digest: file.1.digest.clone(),
@@ -256,11 +302,11 @@ pub fn load(args: Arguments, root: &Path, executable: &Path) -> Result<Arc<Loade
         .find(|(name, _)| name == descriptor_relative)
         .ok_or("listed descriptor absent")?;
     let tree = hbs_files::parse_toml(&descriptor_file.1.bytes)
-        .map_err(|e| format!("descriptor syntax: {e:?}"))?;
+        .map_err(|e| not_toml("descriptor syntax", &e))?;
     let decoded = decode_descriptor(&tree, registry.units());
     let descriptor = decoded
         .value
-        .ok_or_else(|| format!("descriptor: {:?}", decoded.diagnostics))?;
+        .ok_or_else(|| findings("descriptor", &decoded.diagnostics))?;
     Ok(Arc::new(Loaded {
         digest: own.digest,
         driver: (*driver).clone(),
@@ -268,4 +314,87 @@ pub fn load(args: Arguments, root: &Path, executable: &Path) -> Result<Arc<Loade
         types,
         units: registry.units().clone(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// FU3-ENG E6: a manifest the driver could not read is said in words, its stderr and the
+    /// refusal of `initialize` being the detail a host keeps of the driver's early end. Over its
+    /// input limit, the size and the limit; any other read failure, the system's message. The
+    /// slips: the error's `Debug` form again (`Limit { .. }`, quoted members), the limit's words
+    /// replaced by another failure's, the system's message left out.
+    #[test]
+    fn a_manifest_the_driver_cannot_read_is_said_in_words() {
+        let root = hbs_testkit::scratch_dir("driver-manifest-read");
+        let limit = InputClass::Manifest.limits().bytes;
+        let over = root.join("over");
+        std::fs::create_dir(&over).unwrap();
+        let size = limit + 1;
+        std::fs::write(
+            over.join("pack.toml"),
+            vec![b'#'; usize::try_from(size).unwrap()],
+        )
+        .unwrap();
+        let Err(said) = pack(&over, "pack.toml") else {
+            panic!("a manifest over its limit was read");
+        };
+        assert_eq!(
+            said,
+            format!(
+                "manifest read: {} · Unavailable (input limit): size {size} bytes, limit {limit} bytes",
+                over.join("pack.toml").display()
+            )
+        );
+        // A folder where the manifest should be: the system refuses to read it as a file.
+        let folder = root.join("folder");
+        std::fs::create_dir_all(folder.join("pack.toml")).unwrap();
+        let Err(said) = pack(&folder, "pack.toml") else {
+            panic!("a folder was read as a manifest");
+        };
+        let start = format!(
+            "manifest read: {} · OS message: ",
+            folder.join("pack.toml").display()
+        );
+        assert!(
+            said.starts_with(&start) && said.len() > start.len(),
+            "{said}"
+        );
+        for form in ["{", "}", "Read", "detail:", "path:", "\""] {
+            assert!(!said.contains(form), "{form}: {said}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The listed files a pack could not read, each by its name and why, and a manifest that is no
+    /// TOML by the parser's place and message: no `Debug` form. The slip: a problem shown as its
+    /// variant and members.
+    #[test]
+    fn listed_files_and_syntax_faults_are_said_in_words() {
+        let said = unlisted(&[
+            PartProblem::Missing {
+                file: "types/a.type.toml".into(),
+            },
+            PartProblem::Unreadable {
+                file: "types/b.type.toml".into(),
+                detail: "EXAMPLE system message".into(),
+            },
+            PartProblem::Linked {
+                file: "fan.driver.toml".into(),
+            },
+        ]);
+        assert_eq!(
+            said,
+            "listed pack files: types/a.type.toml: missing; types/b.type.toml: EXAMPLE system message; fan.driver.toml: a link, not followed"
+        );
+        let Err(error) = hbs_files::parse_toml(b"id = ") else {
+            panic!("an unfinished value parsed");
+        };
+        let said = not_toml("manifest syntax", &error);
+        assert!(
+            said.starts_with("manifest syntax: TOML syntax") && !said.contains("Syntax {"),
+            "{said}"
+        );
+    }
 }

@@ -227,7 +227,7 @@ impl<'a> Run<'a> {
                 Some(unit) => format!("{} {unit}", arg.value.get()),
                 None => arg.value.get().to_owned(),
             },
-            Err(error) => error.to_string(),
+            Err(error) => error.message_in(crate::text::language()),
         }
     }
 

@@ -417,8 +417,10 @@ fn heartbeat_loss_after_an_unconfirmed_energized_run_preserves_the_surviving_cha
     assert_eq!(before[0].channel.role.as_str(), "cooler");
     assert_eq!(store.device_locks().unwrap().len(), 1);
     // Leave stdin open and stop sending heartbeats. Wait for the supervised process exit.
+    // The run ended before the heartbeat expired, so its unconfirmed end is the run's own (its
+    // `run.finished`); the expired heartbeat of the open bench is the engine's 2 (J73).
     let ended = client.child.finish_with_input_open();
-    assert_eq!(ended.exit_code, Some(0));
+    assert_eq!(ended.exit_code, LOST_WHILE_HELD);
     assert_eq!(
         std::str::from_utf8(&ended.stderr)
             .unwrap()

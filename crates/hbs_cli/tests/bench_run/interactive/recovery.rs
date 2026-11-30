@@ -37,7 +37,9 @@ fn a_recovery_without_a_connection_confirms_by_readback_and_clears_only_that_cha
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    // The peer's answers decide each exchange, not the demo pack's 200 ms bound under load
+    // (FU3-ENG E2: main 9965fd4b's full gate, `fan: Error response not_sent write: Timeout`).
+    case.patient_driver();
     let peer = case.peer("recover.bytes", &[(12, b"STOPPED\n")]);
     let (key, _) = survivor(&case, peer.port(), "demo.fan_ascii", "EXAMPLE0001");
     let bench = case.bench(peer.port());
@@ -103,7 +105,7 @@ fn an_entry_of_the_bench_its_file_does_not_match_is_named_and_nothing_reads_as_c
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    case.patient_driver();
     let peer = case.peer("partial-recover.bytes", &[(12, b"STOPPED\n")]);
     let bench = case.bench(peer.port());
     let (left, _) = survivor_of(&case, "example", 2, "demo.fan_ascii", "EXAMPLE0001");
@@ -175,7 +177,7 @@ fn a_failed_readback_is_failed_in_the_answer_and_leaves_the_ledger_entry() {
         return;
     }
     let case = Case::new(&support::case_folder());
-    case.driver();
+    case.patient_driver();
     let peer = case.peer("failed-recover.bytes", &[(12, b"RUNNING\n")]);
     let (key, _) = survivor(&case, peer.port(), "demo.fan_ascii", "EXAMPLE0001");
     let bench = case.bench(peer.port());

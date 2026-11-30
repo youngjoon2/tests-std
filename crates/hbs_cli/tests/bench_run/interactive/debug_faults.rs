@@ -175,10 +175,7 @@ fn exercise(scenario: &str) {
                 client.ok(c::Method::DebugControl, &ctl(c::DebugOperation::Continue));
             if fault == "resumed_late" {
                 let log = hbs_testkit::peer::journal_path(case.install.driver_std());
-                hbs_testkit::wait_for_journal_line(&log, Duration::from_secs(8), |s| {
-                    s.contains("speed")
-                })
-                .unwrap();
+                client.journal_line(&log, |s| s.contains("speed"));
                 let _: c::BenchObservation = client.ok(
                     c::Method::MakeSafe,
                     &c::BenchConnection {
@@ -277,17 +274,25 @@ fn exercise(scenario: &str) {
         "expiry" => {}
         _ => panic!("{fault}"),
     }
+    // The loss cuts off the held run (`heartbeat`, `eof`), or the input ends after the run while
+    // the bench is still connected: either way not the control side's close (J73). A record that
+    // cannot be written ends the bench session itself; once its end is observed, the end of the
+    // input finds nothing held (0), whichever came first being an event, not a race.
+    let record = matches!(fault, "record" | "manual_record");
     if matches!(fault, "heartbeat" | "eof") {
-        assert_eq!(client.child.finish().exit_code, Some(0));
+        assert_eq!(client.child.finish().exit_code, LOST_WHILE_HELD);
     } else {
         while client.finished.is_empty() {
             client.read();
         }
-        assert_eq!(
-            client.finished[0].complete,
-            !matches!(fault, "record" | "manual_record")
-        );
-        assert_eq!(client.child.finish().exit_code, Some(0));
+        assert_eq!(client.finished[0].complete, !record);
+        let code = if record {
+            client.until_closed();
+            Some(0)
+        } else {
+            LOST_WHILE_HELD
+        };
+        assert_eq!(client.child.finish().exit_code, code, "{fault}");
     }
     drop(lock);
     let record = hbs_run_store::read_run(folder).unwrap();

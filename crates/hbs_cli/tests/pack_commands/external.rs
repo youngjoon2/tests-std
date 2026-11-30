@@ -23,6 +23,34 @@ fn explicit_trust_and_each_memory_vector_are_required_to_pass_command_conformanc
     ) {
         return;
     }
+    memory_vectors_in(hbs_schema::language::Language::Korean);
+}
+
+/// FU3-ENG E3: the same vectors with English selected (`hbs --lang en pack test`): the reason
+/// of the failed vector is the English one. With the Korean case above, the slips it catches: a
+/// reason in one language whatever the console's (English before), or in the other language.
+#[test]
+fn the_reason_of_a_failed_memory_vector_is_in_the_console_language() {
+    if hbs_testkit::supervise(
+        "pack_commands::external::the_reason_of_a_failed_memory_vector_is_in_the_console_language",
+        support::LIMITS,
+    ) == hbs_testkit::Role::Supervisor
+    {
+        return;
+    }
+    // This worker runs alone in a process of its own: `--lang en` of `hbs.exe`.
+    let english = hbs_schema::language::Language::English;
+    assert_eq!(hbs_cli::presentation::select(english), Ok(()));
+    memory_vectors_in(english);
+}
+
+/// The vectors of the sample command, with their results' words in `language`, the console
+/// language of this process.
+fn memory_vectors_in(language: hbs_schema::language::Language) {
+    let words = |english: &'static str, korean: &'static str| match language {
+        hbs_schema::language::Language::English => (english, korean),
+        hbs_schema::language::Language::Korean => (korean, english),
+    };
     let root = support::case_folder();
     let project = root.join("project");
     let folder = project.join(".hbstudio/packs/sample");
@@ -51,9 +79,10 @@ fn explicit_trust_and_each_memory_vector_are_required_to_pass_command_conformanc
     };
     let journal = hbs_testkit::peer::journal_path(&exe);
     let (mut out, mut err) = (Vec::new(), Vec::new());
+    let (record, _) = words("permission record", "허용 기록");
     assert!(pack_test(&req, &install, &store, &mut out, &mut err).is_err());
     assert!(
-        String::from_utf8_lossy(&err).contains("허용 기록"),
+        String::from_utf8_lossy(&err).contains(record),
         "{}",
         String::from_utf8_lossy(&err)
     );
@@ -75,12 +104,19 @@ fn explicit_trust_and_each_memory_vector_are_required_to_pass_command_conformanc
     );
     let rejected = support::command_sample("rejected");
     let retry = support::command_sample("retry");
-    for (after, expected, detail) in [
-        (rejected, PackTestCode::Passed, "응답 유실 벡터 통과"),
+    for (after, expected, (detail, other)) in [
+        (
+            rejected,
+            PackTestCode::Passed,
+            words("lost-reply vector Passed", "응답 유실 벡터 통과"),
+        ),
         (
             retry,
             PackTestCode::Failed,
-            "another device invocation after lost reply",
+            words(
+                "failed · another device invocation after lost reply",
+                "failed · 응답 유실 뒤에 다른 장비 호출이 왔다",
+            ),
         ),
     ] {
         if expected == PackTestCode::Failed {
@@ -103,7 +139,10 @@ fn explicit_trust_and_each_memory_vector_are_required_to_pass_command_conformanc
             "{outcome} {}",
             String::from_utf8_lossy(&err)
         );
-        assert!(outcome.contains(detail), "{outcome}");
+        assert!(
+            outcome.contains(detail) && !outcome.contains(other),
+            "{outcome}"
+        );
         let log = fs::read_to_string(&journal).unwrap();
         assert_eq!(
             log.matches(support::command_sample("run")).count(),
@@ -125,7 +164,7 @@ fn explicit_trust_and_each_memory_vector_are_required_to_pass_command_conformanc
     let before = fs::read(&journal).unwrap();
     err.clear();
     assert!(pack_test(&req, &install, &store, &mut out, &mut err).is_err());
-    assert!(String::from_utf8_lossy(&err).contains("허용 기록"));
+    assert!(String::from_utf8_lossy(&err).contains(record));
     assert_eq!(before, fs::read(journal).unwrap());
 }
 

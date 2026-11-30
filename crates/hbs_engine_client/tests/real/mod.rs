@@ -105,6 +105,45 @@ fn real_client_runs_boot_through_the_real_engine_and_simulator() {
     ended(&mut events);
 }
 
+/// J73 and the app's close: the run model ends its engine session by closing the control input
+/// once the run's `run.finished` came (`hbs_runs`), and the station ends its own with
+/// `engine.shutdown`. Both are the control side closing the session, which the real engine ends
+/// with exit 0, so the app shows no fault for them. Each step waits for an event (the run's end,
+/// the engine's exit). The slips: every end of the input counted as a loss (2), a finished run
+/// still taken as held.
+#[test]
+fn the_apps_close_after_a_run_ends_the_real_engine_with_0() {
+    if supervised("real::the_apps_close_after_a_run_ends_the_real_engine_with_0") {
+        return;
+    }
+    let (case, project, install) = install_example();
+    let (mut control, mut events) = launched(&install.join("hbs.exe"));
+    block_on(control.handshake_bench(peer_info())).unwrap();
+    let exit = control.process_exit();
+    let mut start: StartRequest = request(BOOT, c::Method::Start);
+    start.tests[0].path = project.join("tests/s1_boot.hbt").to_str().unwrap().into();
+    start.profile_chain[0].path = project.join("duts/ecu_a.dut.toml").to_str().unwrap().into();
+    start.output_parent = case.join("runs").to_str().unwrap().into();
+    let StartOutcome::Started(started) = block_on(control.start(start)).unwrap() else {
+        panic!("no started reply");
+    };
+    loop {
+        match hbs_rpc::wait_until(&mut events.next_event(), Duration::from_millis(500)) {
+            Err(_) => block_on(control.heartbeat()).unwrap(),
+            Ok(event) => match event.unwrap().unwrap() {
+                ClientEvent::Finished(finished) => {
+                    assert_eq!(finished.run, started.run);
+                    break;
+                }
+                ClientEvent::Progress(_) => {}
+                other => panic!("{other:?}"),
+            },
+        }
+    }
+    control.close();
+    assert_eq!(block_on(exit), Ok(Some(0)));
+}
+
 #[test]
 fn real_debug_breaks_before_the_group_steps_inside_and_stops_with_channel_evidence() {
     if supervised(
@@ -250,7 +289,9 @@ fn real_debug_eof_while_held_records_loss_and_end_state_before_process_exit() {
         }
     }
     client.close();
-    assert!(block_on(client.process_exit()).unwrap().is_some());
+    // J73: the end of the input cut off the held run, so the engine does not end as closed by
+    // its control side; the run's end state is confirmed (below), so the code is 2, not 4.
+    assert_eq!(block_on(client.process_exit()).unwrap(), Some(2));
     let rows = debug_record(&Path::new(&run.directory).join("run.jsonl"));
     let loss=rows.iter().position(|e|matches!(e,EventBody::ControlLost(l) if l.reason.as_str()=="eof" && l.clock.as_str()=="virtual")).unwrap();
     assert!(rows[..loss].iter().any(

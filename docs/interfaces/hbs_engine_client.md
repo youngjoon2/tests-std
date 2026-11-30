@@ -192,3 +192,10 @@ BenchControl은 후보 조회, 사전 점검, 연결, 무장, 유지, 안전 요
 ## FR 수정 FX-CLI3 (묶음 C의 더하기)
 
 - `StartOutcome::NotStarted`의 `NotStarted::words`는 엔진이 실은 두 언어의 글을 그대로 지닌다(FX-CLI3, `hbs_wire.md`의 「FR 수정 FX-CLI3」). 이 크레이트는 그 글을 고르거나 고치지 않는다. 화면이 창의 언어의 글을 고른다. 시험: `replay::a_refused_start_gives_the_caller_the_engines_words_in_both_languages`.
+
+## 꾸러미 FU3-ENG: 엔진의 끝 코드와 앱의 닫기, 전송 고장의 글
+
+- **엔진의 끝 코드(주도 세션의 판정 J73).** `EngineControl::process_exit`가 주는 엔진의 OS 끝 코드는 `hbs_cli.md` 22.5절의 「엔진 모드의 종료 코드」 표다. 이 크레이트는 그 코드를 해석하지 않고 그대로 준다. 실행이나 열린 벤치 연결이 있을 때 입력을 닫거나 심장박동이 끊기면 엔진은 2로 끝나고(그 실행의 끝 상태가 확인되지 않았으면 4), 앞에는 0이었다.
+- **앱의 정상 닫기는 0이다.** 실행 모델은 `run.finished`를 받은 뒤 입력을 닫고(`hbs_runs`), station은 `engine.shutdown`의 답 뒤에 닫는다(벤치는 그 앞에 `bench.close`, `hbstudio`의 창 닫기도 같다). 엔진은 그때 쥔 것이 없으므로 0으로 끝나고 station의 `SessionEnd::Exited { code: 0 }`이다. 실행 중에 앱이 입력을 닫으면(창을 닫아 버리는 것 같은) 엔진의 2가 `종료 코드 2`로 보인다. 그 실행이 실제로 끊겼기 때문이다.
+- **시험.** `tests/real`의 `the_apps_close_after_a_run_ends_the_real_engine_with_0`(실제 `hbs.exe engine`과 `hbs-sim.exe`: 실행의 끝 뒤 `close`는 0)과 `real_debug_eof_while_held_records_loss_and_end_state_before_process_exit`(멈춘 디버그 실행 중의 `close`는 2, 끝 상태는 확인됨). shutdown 뒤의 0은 `process_status_after_control_eof_is_the_actual_replay_exit`(재생 상대)와 `tests/bench`가 앞처럼 본다.
+- **`ProtocolFault::Body`의 글(FU-LANG 남은 것 4).** 받은 몸을 코덱이 읽지 못한 고장의 글은 코덱의 그 언어 글(`WireError::message_in(lang)`, `hbs_wire.md`의 「꾸러미 FU-LANG」) 뒤에 받은 줄이다: `<코덱의 글> · <받은 줄>`. 앞에는 이 크레이트가 갈래마다 자기 두 언어 글을 지었고 그 글이 `WireError::message_in`의 것과 달랐다(`Missing field · <필드>` / `필수 필드 없음 · <필드>` 같은 것). 이제 같은 고장의 글을 짓는 곳은 `hbs_wire` 하나다. 그래서 글이 바뀌었다: `Missing member: <필드>` / `멤버가 없다: <필드>`, `Duplicate key: <키>` / `같은 키가 둘이다: <키>`, `Invalid member type: <필드>` / `멤버의 꼴이 다르다: <필드>`, `Expected a JSON object` / `JSON 객체가 아니다`, `Unsupported value: <세부>` / `쓸 수 없는 값: <세부>`(앞에는 세부만). 시험: `tests/protocol/messages.rs`의 `a_body_fault_is_said_in_the_codecs_words_of_that_fault`.

@@ -16,8 +16,13 @@ pub(super) fn params(
                     ValueType::Int => Some(Value::Int(1)),
                     ValueType::Bytes => Some(Value::Bytes(vec![0, 255])),
                     ValueType::Quantity(dimension) => {
-                        let one = Decimal::parse("1")
-                            .map_err(|error| format!("test stimulus: {error:?}"))?;
+                        let one = Decimal::parse("1").map_err(|_| {
+                            crate::presentation::label(
+                                "the test stimulus 1 is not a decimal",
+                                "시험 자극 1이 십진수가 아니다",
+                            )
+                            .to_owned()
+                        })?;
                         units
                             .units()
                             .iter()
@@ -53,8 +58,10 @@ pub(super) fn schemas(
     params
         .iter()
         .map(|param| {
+            // The catalog's spelling of each fault (`CatalogKind::as_str`), not its `Debug` form
+            // (package FU3-ENG E4).
             let value_type = hbs_catalog::read_type_word(&param.type_word.value, units)
-                .map_err(|error| format!("{}: {error:?}", param.name.as_str()))?;
+                .map_err(|error| format!("{}: {}", param.name.as_str(), error.as_str()))?;
             let default = param
                 .default
                 .as_ref()
@@ -66,13 +73,13 @@ pub(super) fn schemas(
                     )
                 })
                 .transpose()
-                .map_err(|error| format!("{} default: {error:?}", param.name.as_str()))?;
+                .map_err(|error| format!("{} default: {}", param.name.as_str(), error.as_str()))?;
             let range = param
                 .range
                 .as_ref()
                 .map(|value| hbs_catalog::read_typed_range(&value.value, &value_type, units))
                 .transpose()
-                .map_err(|error| format!("{} range: {error:?}", param.name.as_str()))?;
+                .map_err(|error| format!("{} range: {}", param.name.as_str(), error.as_str()))?;
             Ok(c::Parameter {
                 name: param.name.clone(),
                 value_type,

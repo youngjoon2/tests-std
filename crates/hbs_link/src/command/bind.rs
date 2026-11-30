@@ -1,7 +1,7 @@
 //! Bundle D conversion at the process boundary. Registry projection stays in the CLI.
-use super::{CallbackBody, PackProcess};
+use super::{CallbackBody, Fault, PackProcess};
 use hbs_engine::command::{Callback, Invocation, Launch};
-use hbs_schema::{Name, Nanos, UnitTable, Value, ValueType};
+use hbs_schema::{Name, Nanos, UnitTable, Value, ValueType, language::LocalizedText};
 use hbs_wire::{
     Known,
     device::{self, ArgValue, Body, ErrorKind, ValueKind},
@@ -64,15 +64,16 @@ pub fn bind_callback(
 }
 
 /// A memory vector has no route to an equipment endpoint. It can serve declared
-/// observations, inject an unknown outcome, and advance its own clock.
+/// observations, inject an unknown outcome, and advance its own clock. Why it cannot is said
+/// in each language (`hbs pack test` shows the console's).
 pub trait MemoryCallbacks {
     fn sample(
         &mut self,
         formal: &Name,
         member: &Name,
         args: &[(Name, Value)],
-    ) -> Result<Option<device::Invoked>, String>;
-    fn advance(&mut self, by: Nanos) -> Result<(), String>;
+    ) -> Result<Option<device::Invoked>, LocalizedText>;
+    fn advance(&mut self, by: Nanos) -> Result<(), LocalizedText>;
 }
 impl PackProcess {
     pub fn answer_memory(
@@ -81,13 +82,16 @@ impl PackProcess {
         ticket: u64,
         callback: Callback,
         vector: &mut impl MemoryCallbacks,
-    ) -> Result<(), String> {
+    ) -> Result<(), Fault> {
         let raw = match callback {
             Callback::Invoke {
                 formal,
                 member,
                 args,
-            } => match vector.sample(&formal, &member, &args)? {
+            } => match vector
+                .sample(&formal, &member, &args)
+                .map_err(Fault::said)?
+            {
                 Some(reply) => reply.encode(),
                 None => {
                     return self.answer(id, ticket, Err((ErrorKind::OutcomeUnknown, "reply_lost")));
@@ -95,11 +99,20 @@ impl PackProcess {
             },
             Callback::Record { .. } => device::Empty {}.encode(),
             Callback::Wait { duration } => {
-                vector.advance(duration)?;
+                vector.advance(duration).map_err(Fault::said)?;
                 device::Empty {}.encode()
             }
         }
-        .map_err(|_| "invalid_value".to_owned())?;
+        .map_err(|error| {
+            Fault::kept(
+                "invalid_value".to_owned(),
+                hbs_schema::human_text!(
+                    |lang| "the callback's answer cannot be encoded: {}",
+                    "콜백의 답을 부호화할 수 없다: {}",
+                    error.message_in(lang)
+                ),
+            )
+        })?;
         self.answer(id, ticket, Ok(&raw))
     }
 }

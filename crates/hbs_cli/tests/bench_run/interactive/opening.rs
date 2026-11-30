@@ -79,10 +79,7 @@ fn driver_fault(
     } else {
         client.send(c::Method::Connect, files)
     };
-    hbs_testkit::wait_for_journal_line(&log, Duration::from_secs(10), |s| {
-        method_of(s) == Some(method)
-    })
-    .unwrap();
+    client.journal_line(&log, |s| method_of(s) == Some(method));
     let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
     if fault == Fault::ControlEof {
         let locks = store.device_locks().unwrap();
@@ -125,7 +122,15 @@ fn opening_faults(discovery: bool) {
         let files = inputs(&case, case.bench(1));
         let mut client = Client::open(&case.folder);
         driver_fault(&case, &mut client, &files, discovery, fault);
-        assert_eq!(client.child.finish().exit_code, Some(0), "{fault:?}");
+        // A refused opening ends with `engine.shutdown` (0). The end of the input during a
+        // discovery cuts off no connection (0); during a connection's opening, whose device
+        // lock is taken, it does (J73's open-bench boundary).
+        let code = if fault == Fault::ControlEof && !discovery {
+            LOST_WHILE_HELD
+        } else {
+            Some(0)
+        };
+        assert_eq!(client.child.finish().exit_code, code, "{fault:?}");
         let received = fs::read_to_string(hbs_testkit::peer::journal_path(exe)).unwrap();
         assert_eq!(
             received.lines().filter_map(method_of).collect::<Vec<_>>(),

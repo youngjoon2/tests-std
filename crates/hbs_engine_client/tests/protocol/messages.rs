@@ -1,4 +1,4 @@
-use super::{ClientError, EngineEnd};
+use super::{ClientError, EngineEnd, ProtocolFault};
 use hbs_wire::{
     Known,
     control::{ErrorData, ErrorKind, ErrorObject, ErrorReason},
@@ -74,6 +74,61 @@ fn the_client_error_details_are_in_the_language_asked_for() {
     for (error, english, korean) in cases {
         assert_eq!(error.detail_in(English), english, "{error:?}");
         assert_eq!(error.detail_in(Korean), korean, "{error:?}");
+    }
+}
+
+/// FU3-ENG E5: the words of a body the codec could not read are the codec's own words of that
+/// fault (`WireError::message_in`) in the language asked for, followed by the line as received;
+/// the client builds no words of its own for a wire fault. The slips: a variant worded here
+/// again (other words than the codec's, as before), a language swapped, the line left out.
+#[test]
+fn a_body_fault_is_said_in_the_codecs_words_of_that_fault() {
+    use hbs_wire::WireError;
+    let raw = "EXAMPLE received line";
+    let faults = [
+        (
+            WireError::NotObject,
+            "Expected a JSON object",
+            "JSON 객체가 아니다",
+        ),
+        (
+            WireError::DuplicateKey { key: "run".into() },
+            "Duplicate key: run",
+            "같은 키가 둘이다: run",
+        ),
+        (
+            WireError::Missing { field: "frames" },
+            "Missing member: frames",
+            "멤버가 없다: frames",
+        ),
+        (
+            WireError::WrongType { field: "target" },
+            "Invalid member type: target",
+            "멤버의 꼴이 다르다: target",
+        ),
+        (
+            WireError::Unencodable {
+                detail: "EXAMPLE value".into(),
+            },
+            "Unsupported value: EXAMPLE value",
+            "쓸 수 없는 값: EXAMPLE value",
+        ),
+    ];
+    for (error, english, korean) in faults {
+        assert_eq!(error.message_in(English), english);
+        assert_eq!(error.message_in(Korean), korean);
+        let fault = ProtocolFault::Body {
+            error: error.clone(),
+            raw: raw.into(),
+        };
+        assert_eq!(
+            EngineEnd::Protocol(fault.clone()).detail_in(English),
+            format!("{english} · {raw}")
+        );
+        assert_eq!(
+            ClientError::Protocol(fault).detail_in(Korean),
+            format!("{korean} · {raw}")
+        );
     }
 }
 

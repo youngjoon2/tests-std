@@ -106,8 +106,9 @@ pub(super) fn count(value: &Quantity, unit: &Unit, register: &Register) -> Resul
         .convert(unit)
         .map_err(|error| {
             human!(
-                "peer: register quantity: {error:?}",
-                "상대: 레지스터의 양: {error:?}"
+                "peer: register quantity: {}",
+                "상대: 레지스터의 양: {}",
+                crate::words::quantity_fault_in(&error, crate::text::language())
             )
         })?
         .value;

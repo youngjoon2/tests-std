@@ -413,8 +413,17 @@ fn idle_manual_record_and_energize_store_failures_refuse_the_operation_and_safe_
             "{failure}"
         );
         assert!(store.survivors().unwrap().is_empty());
+        // A manual record that cannot be written ends the bench session itself; once its end is
+        // observed, the end of the input finds nothing held (0). A ledger write that fails
+        // refuses the operation and keeps the bench connected: its end is the input's (J73).
+        let code = if failure == "intent" {
+            LOST_WHILE_HELD
+        } else {
+            client.until_closed();
+            Some(0)
+        };
         client.child.close_input();
-        assert_eq!(client.child.finish().exit_code, Some(0));
+        assert_eq!(client.child.finish().exit_code, code, "{failure}");
         peer.finish();
         assert!(store.device_locks().unwrap().is_empty());
     }
@@ -465,8 +474,7 @@ fn manual_exchange_refusals_timeout_driver_exit_and_control_eof_preserve_the_ori
             c::Method::Manual,
             &request(&open, &root, c::ManualKind::Read, "speed"),
         );
-        hbs_testkit::wait_for_journal_line(&log, Duration::from_secs(8), |l| l.contains("speed"))
-            .unwrap();
+        client.journal_line(&log, |l| l.contains("speed"));
         let expected = match fault {
             "device_reject" => LineOutcome::DeviceRejected,
             "adapter_reject" => LineOutcome::AdapterRejected,
@@ -492,10 +500,11 @@ fn manual_exchange_refusals_timeout_driver_exit_and_control_eof_preserve_the_ori
             assert_eq!(result.outcome, Known::Known(want), "{fault}: {result:?}");
             assert!(result.detail.is_some(), "{result:?}");
         }
+        // The input ends while the bench is still connected (for `eof`, while the call goes).
         let ended = client.child.finish();
         assert_eq!(
             ended.exit_code,
-            Some(0),
+            LOST_WHILE_HELD,
             "{fault}: {}",
             String::from_utf8_lossy(&ended.stderr)
         );

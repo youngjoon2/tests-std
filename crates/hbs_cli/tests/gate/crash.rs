@@ -14,6 +14,10 @@ use std::{
 
 const LIMIT: Duration = Duration::from_secs(20);
 const MARKER: &str = "GATE_CRASH_OWNER:";
+/// The control side's heartbeat, and how long the test waits before it sends the next one: the
+/// app's interval (`hbs_engine_client::HEARTBEAT_INTERVAL_MS`), well inside the 3 s lease.
+const HEARTBEAT: &[u8] = include_bytes!("../../../../fixtures/s4/control/heartbeat.notification");
+const HEARTBEAT_SLICE: Duration = Duration::from_millis(500);
 fn answer<T: Body>(connection: &mut Connection, method: Method, body: &impl Body) -> T {
     let mut response = connection
         .request(method.as_str(), Some(&body.encode().unwrap()))
@@ -272,10 +276,25 @@ fn ending_the_real_engine_keeps_its_simulator_alive_to_finish_the_saved_plan() {
     );
     engine.write(format!("{request}\n").as_bytes());
     let journal_path = simulator.with_file_name("hbs-sim.exe.journal");
-    hbs_testkit::wait_for_journal_line(&journal_path, LIMIT, |line| {
-        line.starts_with("hbs-sim: fault ") && line.ends_with("; device.invoke; no_reply")
-    })
-    .unwrap();
+    // The event this test waits for is the simulator's journal line of the suppressed reply.
+    // Until it comes the control side keeps its heartbeat (as the app does), so that a run
+    // slowed down by load is not ended by the engine's 3 s lease before it reaches the call
+    // (FU3-ENG E2, main 9965fd4b's full gate: no such line).
+    let until = std::time::Instant::now() + support::PROGRAM.case;
+    loop {
+        match hbs_testkit::wait_for_journal_line(&journal_path, HEARTBEAT_SLICE, |line| {
+            line.starts_with("hbs-sim: fault ") && line.ends_with("; device.invoke; no_reply")
+        }) {
+            Ok(()) => break,
+            Err(error)
+                if error.kind() == std::io::ErrorKind::TimedOut
+                    && std::time::Instant::now() < until =>
+            {
+                engine.write(HEARTBEAT);
+            }
+            Err(error) => panic!("{}: {error}", journal_path.display()),
+        }
+    }
     // The fault simulator has taken the selected invocation and suppressed its reply.
     // The marker is already in the supervisor's buffer. Killing cannot wait for a
     // later progress frame while the held request times out.

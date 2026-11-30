@@ -17,14 +17,11 @@ test Stopped
 ";
 
 /// The run folder's record once a line of it holds every word of `words` (values only: the
-/// record's member names are `hbs_wire`'s).
-fn reached(directory: &str, words: &[&str]) {
-    hbs_testkit::wait_for_journal_line(
-        &Path::new(directory).join("run.jsonl"),
-        Duration::from_secs(20),
-        |line| words.iter().all(|word| line.contains(word)),
-    )
-    .unwrap();
+/// record's member names are `hbs_wire`'s), the control kept alive meanwhile (`journal_line`).
+fn reached(client: &mut Client, directory: &str, words: &[&str]) {
+    client.journal_line(&Path::new(directory).join("run.jsonl"), |line| {
+        words.iter().all(|word| line.contains(word))
+    });
 }
 
 /// A person's stop during the ten-minute window withdraws the engine's wait. The cleanup reads
@@ -69,7 +66,7 @@ fn a_message_after_a_stop_answers_no_withdrawn_wait() {
     };
     // The window is open once the answer of `cooler.start` (its action line) is in the record:
     // the engine's next effect is the wait of its window.
-    reached(&run.directory, &["cooler.start", "done"]);
+    reached(&mut client, &run.directory, &["cooler.start", "done"]);
     let _: c::StopRequested = client.ok(
         c::Method::Stop,
         &c::Stop {
@@ -186,7 +183,7 @@ fn a_message_during_a_pause_answers_no_withdrawn_wait() {
     let c::StartReply::Started(run) = reply else {
         panic!("start refused: {reply:?}");
     };
-    reached(&run.directory, &["cooler.start", "done"]);
+    reached(&mut client, &run.directory, &["cooler.start", "done"]);
     while client.debug.is_empty() {
         client.read();
     }
@@ -206,7 +203,7 @@ fn a_message_during_a_pause_answers_no_withdrawn_wait() {
         client.read();
     }
     peer.release_reply();
-    reached(&run.directory, &["overspeed"]);
+    reached(&mut client, &run.directory, &["overspeed"]);
     let resume = control(&client, c::DebugOperation::Continue);
     let _: c::StopRequested = client.ok(c::Method::DebugControl, &resume);
     while client.finished.is_empty() {
