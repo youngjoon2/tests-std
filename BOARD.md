@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-30 | main@68a02bd(origin 같음) | 도는 꾸러미: 없음. UIX 소유자 확인 대기(UIX 33110858, 앱 g1 target\app, `packages/UIX/owner-check.md`)
+updated: 2026-11-30 | main@62171066(origin 같음) | 도는 꾸러미: MAN-SHOT(설명서 사진 아홉 장을 병합한 화면으로)
 
 **지금.** 단계 0~7, 전체 검토와 수정 물결, cmd 준비, 블랙박스 검증, AI 조작과 그 후속, 문서 정리가 모두 main에 들어갔다. 그 뒤 소유자 요청의 DOC-SET(문서 여덟), 소유자 답 L1~L3의 꾸러미 넷, 그리고 소유자 지시 "계정 전환했으니 계속 진행"(2026-11-29)으로 경미한 후속 후보를 정리한 FU 열(아래)이 들어갔다. 이어받는 사람은 main의 `docs/process/handover.md`(이어받기 안내, 기준 `2461e1b`)부터 읽는다. 남은 것은 소유자 확인, 실장비, 소유자의 결정, 하지 않기로 한 계약 변경 후보와 경미한 후속 후보다(이어받기 안내 3절). 새 꾸러미는 소유자의 방향을 받은 뒤에 띄운다.
 
@@ -22,7 +22,7 @@ updated: 2026-11-30 | main@68a02bd(origin 같음) | 도는 꾸러미: 없음. UI
 | L1 | 저장소 라이선스 | MIT OR Apache-2.0 | 답(2026-11-29) "MIT OR Apache-2.0(권장)". 닫힘: LIC main 1b556ee, ADR 0048. 제품 std 0.7.1도 같은 라이선스 |
 | L2 | 앱 창의 바깥 모서리(Windows 11이 둥글게 그림) | 각지게 | 답(2026-11-29) "각지게(권장)". 닫힘: WIN-CORNER main 076b1d2, ADR 0049. 실물은 소유자 확인 J16 |
 | L3 | 소스 빌드에서 앱 실행 폴더를 만드는 길 | 두 셸의 스크립트 하나 | 답(2026-11-29) "제안해준대로 만들어줘". 닫힘: APP-DIR main b4e9237(`ops\build-app.ps1`, `ops\build-app.cmd`, 출력 `target\app\`). 실물 창은 소유자 확인 M9 |
-| U1 | UIX 화면 다듬기의 확인과 병합(packages/UIX/owner-check.md): 지금 판을 병합할지, R1~R4를 먼저 고칠지. 설명서 사진 후보 아홉 장의 채택 | 병합하고 R1~R4는 후속 | 물음(2026-11-30) |
+| U1 | UIX 화면 다듬기의 확인과 병합(packages/UIX/owner-check.md): 지금 판을 병합할지, R1~R4를 먼저 고칠지. 설명서 사진 후보 아홉 장의 채택 | 병합하고 R1~R4는 후속 | 답(2026-11-30) "지금 병합 (권장)", 설명서 사진 "다시 찍어 채택 (권장)". 닫힘: main 62171066(전체 gate PASS). 사진은 MAN-SHOT |
 | O1 | 장비 목록(모델과 연결 방식) | 다섯 타입 | 타입은 기본 다섯. 목록은 아직 없음(ADR 0030) |
 | 그 밖 | 옛 CSV 명령의 대응표(ADR 0038의 5), OD-8 TRACE32 시점(권고 b), 한글 글꼴(묶어 싣는 글꼴 없음), gnu 툴체인 제거, Codex 업데이트 | 설계 15장 | 소유자 몫 |
 
@@ -87,8 +87,8 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 
 | id | 내용 | 차선 | 상태 | 다음 |
 |---|---|---|---|---|
-| UIX | 뼈대, 수정 회차(52a9d8d, main 사본 핵심 gate PASS), 소유자 리뷰 회차(ADR 0054, `packages/UIX/owner-review.md`, `fix-2.md`): 키트·셸·설정 창·환영·메뉴·확대 키·장면·문서 67c0e5c~048ba4a | g1, Codex w1:p2 | owner-check(fix-6 끝 33110858: 자기 worktree gate PASS(2,769), main 사본 핵심 gate PASS, 앱 다시 지음. G1~G8 고쳐짐(`final-3.md`), 남은 것 R1~R4와 경미 목록 `owner-check.md`. 앞: fix-6 G1~G8, 판정 J65~J67 `owner-review-5.md`. fix-5 끝 474e40c9는 자기 worktree gate PASS(2,765)와 main 사본 핵심 gate PASS, 확인에서 F 17 고쳐짐·2 일부, 소유자의 세 지적 풀림, 새 주요 셋(코드 글꼴 칸의 글자 아래 잘림, 도구 줄 진단 수 붙음, 블록 머리 굵기). 앞: fix-5 마지막 고침 F1~F19, 판정 J56~J64 `owner-review-4.md`. fix-4 끝 2b559804는 자기 worktree gate PASS(시험 2,760)와 main 사본 핵심 gate PASS. 네 번째 대조에서 앞의 고칠 줄 77 가운데 고쳐짐 61·일부 15·그대로 1·나빠짐 0, 새 차이 44(겹침을 뺀 주요 8: +4 배치 여섯, CSV 거부 Original 열, 권한 카드). fix-3 끝 46e83e37은 main 사본 핵심 gate PASS(첫 실행은 `hbs_runs` fx_ask3 (b)의 보낸 순서 경합으로 실패, 다시 PASS). 세 번째 대조에서 앞의 고칠 줄 129 가운데 고쳐짐 94·일부 34·그대로 1·나빠짐 0, 새 차이 39(주요 5), 판정 J45~J55 `owner-review-3.md`) | 끝 보고 → 주도 세션이 견본과 화면별 다시 대조 → main 사본 핵심 gate → 앱 다시 짓기 → 소유자 확인 → 병합 |
-| UIX-B | 내용 화면. 소유자 리뷰 몫(`packages/UIX-B/fix-2.md`) 9e61006e | g2, Codex w1:p8 | done(fix-6 끝 7cb5c6f2, UIX에 08850106으로 합침) | 끝나면 UIX가 합치고 마무리 |
+| UIX | 뼈대, 수정 회차(52a9d8d, main 사본 핵심 gate PASS), 소유자 리뷰 회차(ADR 0054, `packages/UIX/owner-review.md`, `fix-2.md`): 키트·셸·설정 창·환영·메뉴·확대 키·장면·문서 67c0e5c~048ba4a | g1, Codex w1:p2 | merged(main 62171066, 전체 gate PASS, 소유자 답 "지금 병합". fix-6 끝 33110858: 자기 worktree gate PASS(2,769), main 사본 핵심 gate PASS, 앱 다시 지음. G1~G8 고쳐짐(`final-3.md`), 남은 것 R1~R4와 경미 목록 `owner-check.md`. 앞: fix-6 G1~G8, 판정 J65~J67 `owner-review-5.md`. fix-5 끝 474e40c9는 자기 worktree gate PASS(2,765)와 main 사본 핵심 gate PASS, 확인에서 F 17 고쳐짐·2 일부, 소유자의 세 지적 풀림, 새 주요 셋(코드 글꼴 칸의 글자 아래 잘림, 도구 줄 진단 수 붙음, 블록 머리 굵기). 앞: fix-5 마지막 고침 F1~F19, 판정 J56~J64 `owner-review-4.md`. fix-4 끝 2b559804는 자기 worktree gate PASS(시험 2,760)와 main 사본 핵심 gate PASS. 네 번째 대조에서 앞의 고칠 줄 77 가운데 고쳐짐 61·일부 15·그대로 1·나빠짐 0, 새 차이 44(겹침을 뺀 주요 8: +4 배치 여섯, CSV 거부 Original 열, 권한 카드). fix-3 끝 46e83e37은 main 사본 핵심 gate PASS(첫 실행은 `hbs_runs` fx_ask3 (b)의 보낸 순서 경합으로 실패, 다시 PASS). 세 번째 대조에서 앞의 고칠 줄 129 가운데 고쳐짐 94·일부 34·그대로 1·나빠짐 0, 새 차이 39(주요 5), 판정 J45~J55 `owner-review-3.md`) | 끝 보고 → 주도 세션이 견본과 화면별 다시 대조 → main 사본 핵심 gate → 앱 다시 짓기 → 소유자 확인 → 병합 |
+| UIX-B | 내용 화면. 소유자 리뷰 몫(`packages/UIX-B/fix-2.md`) 9e61006e | g2, Codex w1:p8 | merged(UIX에 08850106으로 합친 뒤 main 62171066. fix-6 끝 7cb5c6f2) | 끝나면 UIX가 합치고 마무리 |
 
 ## 소유자 결정 2026-11-29: 토글 스위치의 모서리
 판정 `packages/FR/judgment.md`의 「TGL-SOFT」.
@@ -99,7 +99,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 
 ## 경미한 후속 후보
 원천: main `docs/process/handover.md` 3.4절(항목마다 열림·닫힘·하지 않기로 함과 근거, main `2461e1b`의 사진)과 판정 파일의 「FU」 절. 하지 않기로 한 계약 변경 후보 넷(판정 줄의 경계, 기록 판 2의 `evidence_file` 열, 구독 기다림의 장치 프로토콜 멤버, 값 없는 읽기의 원인 꼴)과 안전 쪽 둘(새 파일 제안의 낡음 범위, step 범위 수락 뒤 이어 쓰기)은 그 절에 까닭과 함께 있다.
-- UIX 회차에서 생긴 것(2026-11-30, 아직 꾸러미 없음): ① CSV 변환의 거부 사유 `Unresolved`가 "이 동작에 맞는 CSV 명령이 선언되지 않음"까지 덮는다(`hbs_plan` `scenario_csv/values.rs`의 `reverse_map`, 판정 J47). 진단 축의 고정 낱말과 뜻이 갈린다. ② `hbs_runs` 시험 `runs::fx_ask3::a_limit_reached_while_a_refused_answer_was_on_its_way_sends_timeout`이 바쁠 때 심장박동(따로 나가는 알림)이 앞서 보낸 사람의 답(보통 줄)을 앞질러 대본과 순서가 어긋난다. main 사본 gate에서 한 번 실패하고 다시 돌려 통과했다.
+- UIX 회차에서 생긴 것(2026-11-30, 아직 꾸러미 없음): ① CSV 변환의 거부 사유 `Unresolved`가 "이 동작에 맞는 CSV 명령이 선언되지 않음"까지 덮는다(`hbs_plan` `scenario_csv/values.rs`의 `reverse_map`, 판정 J47). 진단 축의 고정 낱말과 뜻이 갈린다. ② `hbs_runs` 시험 `runs::fx_ask3::a_limit_reached_while_a_refused_answer_was_on_its_way_sends_timeout`이 바쁠 때 심장박동(따로 나가는 알림)이 앞서 보낸 사람의 답(보통 줄)을 앞질러 대본과 순서가 어긋난다. main 사본 gate에서 한 번 실패하고 다시 돌려 통과했다. ③ 화면의 남은 것: `packages/UIX/owner-check.md`의 R1(기본 크기 CSV 도구 줄의 경로·팩 이름이 자리가 있는데 줄어듦), R2(+4 팩 아이콘 눌림), R3(Timeline `supply` 꼬리 1 px), R4(render 안의 글 자르기 둘)와 3절의 경미 목록(결과 이력의 빈 펼침 칸 G7②는 키트 Tree 선택지가 필요). ④ J67: 계획 글의 덩이를 `hbs_plan`이 구조로 주기.
 
 ## 세션
 - 주도 세션: w1:p1 (D:\hbstudio). 구현과 검토는 이 세션이 띄우는 Opus 5.5 에이전트.
