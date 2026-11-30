@@ -1,4 +1,5 @@
 use hbs_catalog::{CsvCommand, CsvKind, CsvRole, Registry};
+use hbs_plan::fixtures::{csv_map as map, csv_wait_map as wait_map};
 use hbs_plan::{
     DutInput, Length, PlanInput, ProjectedKind, SourceFile, build, project,
     scenario_csv::{Format, Reason, convert},
@@ -11,24 +12,6 @@ const CSV: &str = include_str!("../../../../fixtures/s7/csv/wait.csv");
 const TIMING: &str = include_str!("../../../../fixtures/s7/csv/timing.csv");
 fn doc(s: &str) -> TextDocument {
     TextDocument::parse(s.as_bytes()).unwrap_or_else(|e| panic!("invalid hand document: {e:?}"))
-}
-fn map(entries: Vec<CsvCommand>) -> hbs_catalog::CsvMapFile {
-    hbs_catalog::CsvMapFile {
-        declarations: Ok(entries),
-        text: String::new(),
-    }
-}
-fn wait_map() -> CsvCommand {
-    CsvCommand {
-        range: hbs_text::ByteRange { start: 0, end: 0 },
-        names: vec!["Wait".into(), "WaitTime".into()],
-        kind: CsvKind::Wait,
-        device: None,
-        member: hbs_schema::fixtures::name("wait"),
-        role: CsvRole::None,
-        omit: Default::default(),
-        params: vec![("waitTime".into(), hbs_schema::fixtures::name("duration_ms"))],
-    }
 }
 fn registry(conflict: bool) -> Registry {
     let mut parts = hbs_catalog::fixtures::parts_two_dimensions();
@@ -348,86 +331,8 @@ fn structural_line_comments_have_no_csv_description_cell() {
 
 #[test]
 fn hand_action_event_pair_keeps_slot_order_and_omitted_empty_zero_and_false() {
-    use hbs_schema::fixtures::{TreeBuilder, TreeItem};
-    const TYPE: &str = include_str!("../../../../fixtures/s7/csv/pulse.type.toml");
-    const CSV: &str = include_str!("../../../../fixtures/s7/csv/action-event.csv");
-    const HBT: &str = include_str!("../../../../fixtures/s7/csv/action-event.hbt");
-    let mut t = TreeBuilder::new("pulse", TYPE)
-        .pair("type", TreeItem::text("example.pulse@1"))
-        .pair("per_channel", TreeItem::boolean(false))
-        .pair("safe", TreeItem::text("none"))
-        .header(&["verb", "write"])
-        .pair("effect", TreeItem::text("stimulate"));
-    for (name, kind, default) in [
-        (
-            "text",
-            "text",
-            TreeItem::text_as(r#"'"unset"'"#, r#""unset""#),
-        ),
-        ("count", "int", TreeItem::text("7")),
-        ("flag", "bool", TreeItem::text("true")),
-    ] {
-        t = t
-            .header(&["verb", "write", "param", name])
-            .pair("type", TreeItem::text(kind))
-            .pair("default", default);
-    }
-    let tree = t
-        .header(&["reading", "edge"])
-        .pair("class", TreeItem::text("event"))
-        .pair("origin", TreeItem::text("measured"))
-        .header(&["reading", "edge", "field", "text"])
-        .pair("type", TreeItem::text("text"))
-        .header(&["twin"])
-        .finish();
-    // The type of the fixture is `example.pulse`: it comes in a pack of the name space
-    // `example` (GEN-R-15: a type id is of its pack's name space).
-    let mut parts = hbs_catalog::fixtures::parts_two_dimensions();
-    let mut example = parts.packs[0].clone();
-    example.folder = "example".into();
-    if let Some(manifest) = example.manifest.as_mut() {
-        manifest.id = hbs_schema::TypeName::new("example").unwrap();
-    }
-    example.types = vec![hbs_catalog::TypeFilePart {
-        file: "pulse.type.toml".into(),
-        digest: digest('f'),
-        tree,
-        text: TYPE.into(),
-    }];
-    parts.packs.push(example);
-    let pack = parts.packs.last_mut().unwrap();
-    let mapped =
-        |alias: &str, kind, member: &str, args: &[(&str, &str)], omit: &[&str]| CsvCommand {
-            range: hbs_text::ByteRange { start: 0, end: 0 },
-            names: vec![alias.into()],
-            kind,
-            device: hbs_schema::TypeId::parse("example.pulse@1"),
-            member: Name::new(member).unwrap(),
-            role: CsvRole::Fixed(Name::new("input").unwrap()),
-            params: args
-                .iter()
-                .map(|(c, h)| ((*c).to_owned(), Name::new(h).unwrap()))
-                .collect(),
-            omit: omit.iter().map(|s| (*s).to_owned()).collect(),
-        };
-    pack.manifest.as_mut().unwrap().csv_map = Some(map(vec![
-        wait_map(),
-        mapped(
-            "Send",
-            CsvKind::Action,
-            "write",
-            &[("text", "text"), ("count", "count"), ("flag", "flag")],
-            &["text", "count", "flag"],
-        ),
-        mapped(
-            "Receive",
-            CsvKind::Event,
-            "edge",
-            &[("text", "expected")],
-            &[],
-        ),
-    ]));
-    let reg = Registry::build(parts, UnitTable::product());
+    use hbs_plan::fixtures::{TEXT_CSV_ACTION_EVENT_CSV as CSV, TEXT_CSV_ACTION_EVENT_HBT as HBT};
+    let reg = hbs_plan::fixtures::csv_action_event_registry();
     assert!(
         reg.csv_commands().errors().is_empty(),
         "{:?}",
@@ -497,8 +402,8 @@ fn hand_action_event_pair_keeps_slot_order_and_omitted_empty_zero_and_false() {
 }
 
 /// FR-VER-8 (`scenario-csv.md`: a refusal shows its reason and the original; a command
-/// without a map is unresolved): a refusal stands on the line that is its cause and names the
-/// cause, not the line again; the lines under it that would convert are not refused for it.
+/// without a map has no mapping, J47): a refusal stands on the line that is its cause and names
+/// the cause, not the line again; the lines under it that would convert are not refused for it.
 /// Before, a test title that is no number refused every line under it and the `uses` line,
 /// each with the line as its detail, and an expectation the packs map to no CSV command was
 /// an unrepresentable structure.
@@ -540,7 +445,7 @@ fn a_refusal_names_its_cause_on_the_line_that_is_its_cause() {
             "uses console uart\ntest 1\n  step 1\n    within 1 s full\n      expect uart.line contains \"READY\"\n",
             &standard
         ),
-        [(5, Reason::Unresolved)]
+        [(5, Reason::Unmapped)]
     );
     let reg = registry(false);
     assert_eq!(
@@ -581,4 +486,128 @@ fn a_person_line_is_refused_with_its_cause() {
         let korean = error.label(hbs_schema::language::Language::Korean);
         assert!(korean.contains("사람이 답하는 줄"), "{korean}");
     }
+}
+
+/// Package FU3-PLAN (J47): a line the packs map to no CSV form is refused with its own reason,
+/// `대응 없음` / `No mapping`, whose detail names the role and the member (and the argument
+/// without a key), in both languages. The diagnostic's `풀리지 않음` (the registry or a type
+/// does not declare the name) stays the reason of a CSV command name no pack declares.
+/// Catches the missing map called `Unresolved` again, a detail with the member alone, and a
+/// reason word of one language.
+#[test]
+fn a_line_without_a_csv_form_has_no_mapping_with_its_role_and_member() {
+    use hbs_schema::language::{Language, StatusWord};
+    let said = |text: &str, reg: &Registry| -> Vec<(usize, Reason, String)> {
+        convert(&doc(text), Format::Hbt, reg)
+            .unwrap_err()
+            .into_iter()
+            .map(|e| (e.line, e.reason, e.detail))
+            .collect()
+    };
+    let action = "uses alpha.fan main\ntest 1\n  step 1\n    main.set_speed speed=5rpm\n";
+    assert_eq!(
+        said(action, &registry(false)),
+        [(4, Reason::Unmapped, "main.set_speed".to_owned())]
+    );
+    let reading = "uses console uart\ntest 1\n  step 1\n    within 1 s full\n      expect uart.line contains \"READY\"\n";
+    assert_eq!(
+        said(reading, &hbs_catalog::fixtures::std_registry()),
+        [(5, Reason::Unmapped, "uart.line".to_owned())]
+    );
+    // A map of the action without a key for its argument.
+    let mut parts = hbs_catalog::fixtures::parts_two_dimensions();
+    let name = |s| Name::new(s).unwrap();
+    parts.packs[0].manifest.as_mut().unwrap().csv_map = Some(map(vec![
+        wait_map(),
+        CsvCommand {
+            range: hbs_text::ByteRange { start: 0, end: 0 },
+            names: vec!["SetExample".into()],
+            kind: CsvKind::Action,
+            device: hbs_schema::TypeId::parse("alpha.fan@1"),
+            member: name("set_speed"),
+            role: CsvRole::Parameter(name("device")),
+            omit: Default::default(),
+            params: vec![],
+        },
+    ]));
+    let keyless = Registry::build(parts, UnitTable::product());
+    assert_eq!(
+        said(action, &keyless),
+        [(4, Reason::Unmapped, "main.set_speed · speed".to_owned())]
+    );
+    let refusal = &convert(&doc(action), Format::Hbt, &registry(false)).unwrap_err()[0];
+    assert_eq!(
+        refusal.label(Language::English),
+        "4 · Cannot convert (No mapping: main.set_speed) ·     main.set_speed speed=5rpm"
+    );
+    assert_eq!(
+        refusal.label(Language::Korean),
+        "4 · 변환할 수 없음(대응 없음: main.set_speed) ·     main.set_speed speed=5rpm"
+    );
+    for language in Language::ALL {
+        assert_ne!(
+            Reason::Unmapped.label(language),
+            StatusWord::Unresolved.text(language)
+        );
+        assert_eq!(
+            Reason::Unresolved.label(language),
+            StatusWord::Unresolved.text(language)
+        );
+    }
+    // From CSV, a command name no pack declares is the diagnostic's word.
+    let errors = convert(
+        &doc(include_str!("../../../../fixtures/s7/csv/refusal.csv")),
+        Format::Csv,
+        &registry(false),
+    )
+    .unwrap_err();
+    assert_eq!(errors[0].reason, Reason::Unresolved);
+}
+
+/// Package FU3-PLAN (P2): the CSV table of an HBT document is the conversion's text as rows —
+/// each row's line in the text, its record, its cells before quoting and the HBT lines of its
+/// slot and of itself — and its text is the bytes `convert` gives. Catches a view that has to
+/// read the CSV text back (the cells are not the unquoted record), a source line paired by
+/// position, and a table whose text differs from the conversion.
+#[test]
+fn the_csv_table_gives_each_row_its_cells_and_its_source_lines() {
+    use hbs_plan::fixtures::{TEXT_CSV_ACTION_EVENT_CSV, TEXT_CSV_ACTION_EVENT_HBT};
+    let reg = hbs_plan::fixtures::csv_action_event_registry();
+    let table = Format::csv_table(&doc(TEXT_CSV_ACTION_EVENT_HBT), &reg).unwrap();
+    assert_eq!(table.text(), TEXT_CSV_ACTION_EVENT_CSV);
+    assert_eq!(
+        convert(&doc(TEXT_CSV_ACTION_EVENT_HBT), Format::Hbt, &reg).unwrap(),
+        table.text()
+    );
+    let rows: Vec<_> = table
+        .rows
+        .iter()
+        .map(|r| (r.line, r.record.as_str(), r.source))
+        .collect();
+    let records: Vec<&str> = TEXT_CSV_ACTION_EVENT_CSV.lines().skip(1).collect();
+    assert_eq!(
+        rows,
+        [
+            (2, records[0], (4, 4)),
+            (3, records[1], (6, 6)),
+            (4, records[2], (8, 8)),
+            (5, records[3], (10, 11)),
+        ]
+    );
+    assert_eq!(
+        table.rows[2].cells,
+        ["1", "3", "Send", "text=;count=0;flag=false", "0", ""].map(String::from)
+    );
+    // A cell that CSV quotes: the cells are before quoting, the record after it.
+    let quoted = "test 1\n  step 1\n    # say \"ok\", now\n    wait 2 ms\n";
+    let table = Format::csv_table(&doc(quoted), &registry(false)).unwrap();
+    assert_eq!(table.rows[0].cells[5], "say \"ok\", now");
+    assert_eq!(table.rows[0].record, "1,1,Wait,waitTime=2,0,\"say \"\"ok\"\", now\"");
+    assert_eq!(table.rows[0].source, (4, 4));
+    // The same refusals as `convert`.
+    let refused = "test one\n  step 1\n    wait 2 ms\n";
+    assert_eq!(
+        Format::csv_table(&doc(refused), &registry(false)).unwrap_err(),
+        convert(&doc(refused), Format::Hbt, &registry(false)).unwrap_err()
+    );
 }

@@ -17,7 +17,9 @@
 //! for cards and timelines ([`project`]), the pack group files a plan input reaches
 //! ([`reached_pack_groups`]), and the check of a device's `settings` and a role's `target`
 //! against the driver's schema ([`check_device`], [`check_target`]). These functions are pure
-//! and retain unknown or refused input as explicit values.
+//! and retain unknown or refused input as explicit values. The screens draw a projection's
+//! lengths, intervals and windows in the words of [`words`], already in the chunks a line may
+//! break between.
 
 mod action;
 mod assemble;
@@ -48,6 +50,7 @@ pub mod scenario_csv;
 mod sequence;
 mod settings;
 mod value;
+pub mod words;
 
 #[cfg(feature = "fixtures")]
 pub mod fixtures;

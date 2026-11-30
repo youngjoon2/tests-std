@@ -5,7 +5,7 @@ use hbs_schema::{Name, Spanned, TypeId};
 use hbs_script::{Argument, CompareOp, ConditionTest, Node, NodeKind, Operand, ValueExpr};
 use hbs_text::TextDocument;
 
-use super::{HEADER, Problem, Reason, Refusal, cells, values};
+use super::{CsvRow, CsvTable, Problem, Reason, Refusal, cells, values};
 
 struct Writer<'a> {
     doc: &'a TextDocument,
@@ -15,9 +15,9 @@ struct Writer<'a> {
     comments: BTreeMap<usize, String>,
     holdings: super::state::Holdings,
     errors: Vec<Refusal>,
-    rows: Vec<String>,
+    rows: Vec<CsvRow>,
 }
-pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<String, Vec<Refusal>> {
+pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<CsvTable, Vec<Refusal>> {
     let mut w = Writer {
         doc,
         reg,
@@ -26,7 +26,7 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<String, Vec<
         comments: BTreeMap::new(),
         holdings: Default::default(),
         errors: vec![],
-        rows: vec![HEADER.into()],
+        rows: vec![],
     };
     for l in doc.lines() {
         let raw = doc.text(l.content).unwrap_or("");
@@ -122,8 +122,7 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<String, Vec<
         w.errors.sort_by_key(|e| e.line);
         return Err(w.errors);
     }
-    w.rows.push(String::new());
-    Ok(w.rows.join("\n"))
+    Ok(CsvTable { rows: w.rows })
 }
 fn ascending(s: &str, last: &mut Option<u32>) -> Option<u32> {
     let v = s.parse::<u32>().ok()?;
@@ -166,6 +165,8 @@ impl Writer<'_> {
             return;
         }
         for n in &step.children {
+            // The line of the row's slot: the `within` the row stands under, or the row's own.
+            let slot_line = self.line(n.range.start);
             if let NodeKind::Within(w) = &n.kind {
                 self.structural_comment(n);
                 let alone = w.full.is_some() && step.children.len() == 1 && n.children.len() == 1;
@@ -198,10 +199,10 @@ impl Writer<'_> {
                     continue;
                 }
                 for c in &n.children {
-                    self.row(tc, slot, c, Some((delay, ms)))
+                    self.row(tc, slot, c, Some((delay, ms)), slot_line)
                 }
             } else {
-                self.row(tc, slot, n, None)
+                self.row(tc, slot, n, None, slot_line)
             }
         }
     }
@@ -218,7 +219,7 @@ impl Writer<'_> {
                 line,
                 Reason::Structure,
                 hbs_schema::human_text!(
-                    "No CSV description cell for this comment",
+                    "no CSV description cell for this comment",
                     "이 주석을 담을 CSV 설명 셀이 없음"
                 ),
             );
@@ -251,7 +252,7 @@ impl Writer<'_> {
         }
         Ok(description)
     }
-    fn row(&mut self, tc: u32, slot: u32, n: &Node, window: Option<(u64, u64)>) {
+    fn row(&mut self, tc: u32, slot: u32, n: &Node, window: Option<(u64, u64)>, slot_line: usize) {
         if !n.children.is_empty() {
             self.refuse(n, Reason::Structure, cause::lines_under());
             return;
@@ -270,7 +271,15 @@ impl Writer<'_> {
                 description,
             ])
         }) {
-            Ok(f) => self.rows.push(cells::emit(&f)),
+            Ok(fields) => {
+                let row = CsvRow {
+                    line: self.rows.len() + 2,
+                    record: cells::emit(&fields),
+                    cells: fields,
+                    source: (slot_line, self.line(n.range.start)),
+                };
+                self.rows.push(row)
+            }
             Err((r, msg)) => self.fail(self.line(n.range.start), r, msg),
         }
     }
@@ -340,7 +349,7 @@ impl Writer<'_> {
                 } else {
                     return Err((Reason::Timing, format!("{ms} ms").into()));
                 };
-                // A reading the packs map to no CSV command is unresolved, whatever its test:
+                // A reading the packs map to no CSV command has no mapping, whatever its test:
                 // the missing map is the cause (FR-VER-8).
                 values::reverse_map(
                     self.reg,
@@ -394,12 +403,23 @@ impl Writer<'_> {
         if let CsvRole::Parameter(n) = &map.role {
             kv.push(format!("{}={}", n.as_str(), role.as_str()))
         }
+        // An argument the map gives no CSV key for has no CSV form: the line resolves.
+        let unmapped = |name: &str| -> Problem {
+            (
+                Reason::Unmapped,
+                format!(
+                    "{} · {name}",
+                    values::mapped(role.as_str(), member.as_str())
+                )
+                .into(),
+            )
+        };
         let mut add = |name: &Name, val: &Spanned<ValueExpr>| -> Result<(), Problem> {
             let (key, _) = map
                 .params
                 .iter()
                 .find(|(_, n)| n == name)
-                .ok_or_else(|| (Reason::Unresolved, name.as_str().into()))?;
+                .ok_or_else(|| unmapped(name.as_str()))?;
             if !names.insert(name.clone()) {
                 return Err((Reason::Params, name.as_str().into()));
             }
@@ -423,7 +443,7 @@ impl Writer<'_> {
             add(&a.name.value, &a.value)?
         }
         if let Some(v) = expected {
-            let n = expected_name(map)?;
+            let n = expected_name(map).ok_or_else(|| unmapped("expected"))?;
             add(n, v)?
         }
         if let Some(missing) = decl
@@ -438,12 +458,11 @@ impl Writer<'_> {
         Ok((map.names[0].clone(), kv.join(";")))
     }
 }
-fn expected_name(map: &CsvCommand) -> Result<&Name, Problem> {
+fn expected_name(map: &CsvCommand) -> Option<&Name> {
     map.params
         .iter()
         .map(|(_, n)| n)
         .find(|n| n.as_str() == "expected")
-        .ok_or_else(|| (Reason::Unresolved, "expected".into()))
 }
 
 /// The roles a line and the lines under it read or act on.

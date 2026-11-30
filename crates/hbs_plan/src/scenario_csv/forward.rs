@@ -93,7 +93,7 @@ fn write_slot(
             rows[0].line,
             rows[0].original,
             Reason::Limit,
-            hbs_schema::human_text!("Duration overflow", "대기 시간 범위 초과"),
+            hbs_schema::human_text!("duration overflow", "대기 시간 범위 초과"),
         ));
         return;
     };
@@ -109,7 +109,7 @@ fn write_slot(
                 r.original,
                 Reason::Timing,
                 hbs_schema::human_text!(
-                    "Slot {} / {} · {window} ms",
+                    "slot {} / {} · {window} ms",
                     "슬롯 {} / {} · {window} ms",
                     r.tc,
                     r.slot
