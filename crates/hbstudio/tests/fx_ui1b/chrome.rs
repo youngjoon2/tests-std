@@ -388,8 +388,8 @@ fn the_zoomed_csv_toolbar_keeps_the_unverified_pack_status_in_view(cx: &mut Test
         main.key("ctrl-=");
         h.settle();
     }
-    let mut narrow_path = None;
-    for width in [1400., 1600.] {
+    let mut previous_path = None;
+    for width in [1600., 1400.] {
         main.cx.simulate_resize(size(px(width), px(860.)));
         main.draw();
         let metrics = h.read(|_, cx| shell.read(cx).frame().metrics.unwrap());
@@ -416,36 +416,75 @@ fn the_zoomed_csv_toolbar_keeps_the_unverified_pack_status_in_view(cx: &mut Test
             .cx
             .debug_bounds("source-toolbar-scope")
             .expect("current block breadcrumb");
-        assert!(
-            viewport.contains(&name.center()),
-            "pack name outside the toolbar"
-        );
-        let word_width = main.update(|w, _| {
-            w.text_system()
-                .shape_line(
-                    words.into(),
-                    px(metrics.secondary_size()),
-                    &[TextRun {
-                        len: words.len(),
-                        font: font(hbs_ui::metrics::FONT_FAMILY),
-                        ..Default::default()
-                    }],
-                    None,
-                )
-                .width
+        let trail = main.cx.debug_bounds("source-toolbar-breadcrumb").unwrap();
+        let path = main.cx.debug_bounds("document-breadcrumb").unwrap();
+        let folder = main.cx.debug_bounds("document-crumb-0:tests").unwrap();
+        let file = main
+            .cx
+            .debug_bounds("document-crumb-1:action-event.hbt")
+            .unwrap();
+        let pack_state = main
+            .cx
+            .debug_bounds("text:Product location (unverified)")
+            .unwrap();
+        let (folder_min, file_min, scope_min, word_width) = main.update(|w, _| {
+            let measure = |text: &'static str, size| {
+                w.text_system()
+                    .shape_line(
+                        text.into(),
+                        px(size),
+                        &[TextRun {
+                            len: text.len(),
+                            font: font(hbs_ui::metrics::FONT_FAMILY),
+                            ..Default::default()
+                        }],
+                        None,
+                    )
+                    .width
+            };
+            (
+                measure("t…", metrics.body_size()),
+                measure("a…", metrics.body_size()),
+                measure("1", metrics.body_size()),
+                measure(words, metrics.secondary_size()),
+            )
         });
-        let end = name.right() + px(metrics.space()) + word_width;
-        assert!(
-            end <= viewport.right() + px(1.),
-            "{width}: pack text ends at {end:?}, viewport {viewport:?}"
-        );
-        if let Some(narrower) = narrow_path {
+        // Minimum child layout alone is insufficient: overflow_hidden on any ancestor
+        // can hide the readable prefix even if the child retained its intrinsic width.
+        let trail_clip = trail.intersect(&viewport);
+        let path_clip = path.intersect(&trail_clip);
+        for (label, bounds, parent_clip, needed) in [
+            ("tests", folder, path_clip, folder_min),
+            ("action-event.hbt", file, path_clip, file_min),
+            ("scope 1", scope, trail_clip, scope_min),
+            (words, pack_state, viewport, word_width),
+        ] {
+            let shown = bounds.intersect(&parent_clip);
             assert!(
-                narrower < scope.size.width,
-                "the breadcrumb should have more room at {width}"
+                (shown.left() - bounds.left()).abs() <= px(0.1)
+                    && shown.size.width + px(0.1) >= needed
+                    && shown.size.height + px(1.) >= bounds.size.height,
+                "window {width}, {label}: needs {needed:?} from its start; bounds {bounds:?}, visible {shown:?}, clip {parent_clip:?}; trail {trail:?}, path {path:?}, viewport {viewport:?}"
             );
         }
-        narrow_path = Some(scope.size.width);
+        assert!(
+            folder.right() <= file.left()
+                && file.intersect(&path_clip).right() <= scope.left()
+                && scope.right() <= name.left()
+                && name.right() <= pack_state.left(),
+            "window {width}: folder {folder:?}, file {file:?}, scope {scope:?}, pack {name:?}, state {pack_state:?}"
+        );
+        assert!(
+            viewport.contains(&name.center()),
+            "window {width}: pack name {name:?}, viewport {viewport:?}"
+        );
+        if let Some(wider) = previous_path {
+            assert!(
+                scope.size.width < wider,
+                "the breadcrumb should yield space at {width}"
+            );
+        }
+        previous_path = Some(scope.size.width);
     }
 }
 

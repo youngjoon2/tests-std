@@ -1433,7 +1433,7 @@ flowchart TD
 
 ## hbstudio
 
-`assembly_register.rs`는 탐색기를 만들 때 작업공간의 선택에 연결한다. `examples/uix/`의 `uix_scenes`는 fixture 사본과 격리한 설정으로 앱의 명령을 실행한다. `uix_scenes --list`가 24개 장면을 열거한다. File·View 메뉴, Tests·Folders 탐색, Outline, Problems, Conversation·Review를 각각 실제 메뉴와 패널로 연다. `capture.ps1`은 주 창 1400×860, 설정 창 820×520에서 선택한 장면을 찍는다. 촬영 행렬은 `uix_scenes --list-variants`에서 읽는다. 116장은 보통 크기 96장, 영어·한국어 One Dark 원문·벤치의 +4·−2 8장, 영어 One Dark의 나머지 지정 장면 +4 12장이다. `-Zoom 4,-2`는 이 확대·축소 20장을 고른다. 장면은 실제 셸 명령이 바꾼 UI/내용 크기 18/19와 12/13이 설정과 창에 반영되어야 준비된다. 파일과 색인은 `target/uix/shots/`에 쓴다. [조립 계약](../../interfaces/hbstudio.md)의 「문서 도구 줄과 상태 표시줄」에 확대 조합이 있다. `-Zoom 0`은 보통 크기 장면을 찍는다. 부분 재촬영도 기존 그림을 색인에 남긴다.
+`assembly_register.rs`는 탐색기를 만들 때 작업공간의 선택에 연결한다. `examples/uix/`의 `uix_scenes`는 fixture 사본과 격리한 설정으로 앱의 명령을 실행한다. `uix_scenes --list`가 24개 장면을 열거한다. File·View 메뉴, Tests·Folders 탐색, Outline, Problems, Conversation·Review를 각각 실제 메뉴와 패널로 연다. `capture.ps1`은 주 창 1400×860, 설정 창 820×520에서 선택한 장면을 찍는다. 촬영 행렬은 `uix_scenes --list-variants`에서 읽는다. 119장은 보통 크기 96장, 영어·한국어 One Dark 원문·벤치의 +4·−2 8장, 영어 One Dark의 나머지 지정 장면 +4 15장이다. `-Zoom 4,-2`는 이 확대·축소 23장을 고른다. 장면은 실제 셸 명령이 바꾼 UI/내용 크기 18/19와 12/13이 설정과 창에 반영되어야 준비된다. 파일과 색인은 `target/uix/shots/`에 쓴다. [조립 계약](../../interfaces/hbstudio.md)의 「문서 도구 줄과 상태 표시줄」에 확대 조합이 있다. `-Zoom 0`은 보통 크기 장면을 찍는다. 부분 재촬영도 기존 그림을 색인에 남긴다.
 
 | 경로 | 계층 | 실행 파일 | 계약 | 책임(설계 11장) | `src` |
 |---|---|---|---|---|---|

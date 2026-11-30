@@ -19,6 +19,7 @@ use gpui::{
 use hbs_ui::combobox::{ComboBox, ComboBoxCandidate, ComboBoxEvent};
 use hbs_ui::icons::Icon;
 use hbs_ui::list::VirtualList;
+use hbs_ui::scrollbar::{ScrollAxis, Scrollbar};
 use hbs_ui::theme::Token;
 use hbs_ui::{
     Button, ButtonKind, InputError, InputTextStyle, StatusLabel, StatusTone, TextInput,
@@ -190,6 +191,8 @@ pub struct SettingsView {
     /// The confirmed value of the search field (49.8).
     query: SharedString,
     categories: [FocusHandle; 2],
+    items_scroll: gpui::ScrollHandle,
+    items_bar: Scrollbar,
     /// One per item of `SETTINGS_ITEMS`, in its order.
     controls: Vec<Control>,
     open_file: FocusHandle,
@@ -500,6 +503,7 @@ impl SettingsView {
                 )
             })
         };
+        let items_scroll = gpui::ScrollHandle::new();
         let mut view = SettingsView {
             bench_status: None,
             bench_style: (Icon::Info, hbs_ui::StatusTone::Info),
@@ -517,6 +521,8 @@ impl SettingsView {
                 focus_handle(TAB_CATEGORIES, cx),
                 focus_handle(TAB_CATEGORIES + 1, cx),
             ],
+            items_bar: Scrollbar::new(ScrollAxis::Vertical, items_scroll.clone()),
+            items_scroll,
             controls,
             open_file: focus_handle(TAB_OPEN_FILE, cx),
             reload: focus_handle(TAB_RELOAD, cx),
@@ -1252,11 +1258,19 @@ impl SettingsView {
                 .into_any_element(),
             },
         };
+        // The four depth choices need the most room. Let the description wrap beside them;
+        // if even two ems of text cannot fit, the whole control group moves to the next line.
+        let label_min_rem = if control.item.control == SettingsControl::Depth {
+            2.
+        } else {
+            4.
+        };
         let label = div()
+            .debug_selector(move || format!("settings-info-{index}"))
             .flex()
             .flex_col()
             .flex_1()
-            .min_w(px(metrics.rem_pixels(7.)))
+            .min_w(px(metrics.rem_pixels(label_min_rem)))
             .text_size(px(metrics.body_size()))
             .child(hbs_ui::painted_text(control.item.label_in(style.language)))
             .child(
@@ -1280,12 +1294,16 @@ impl SettingsView {
             })
             .child(field);
         let mut field = Some(field);
-        let mut row = div()
+        let mut actions = div()
+            .debug_selector(move || format!("settings-actions-{index}"))
             .flex()
-            .flex_wrap()
+            .flex_shrink_0()
+            .max_w_full()
             .items_center()
             .gap(px(metrics.space()))
-            .child(label);
+            .when(control.item.control == SettingsControl::Path, |group| {
+                group.flex_1().min_w(px(metrics.rem_pixels(12.)))
+            });
         for button in &frame.buttons {
             let (label, focus, id) = match button.button {
                 ItemButton::StepDown => (
@@ -1310,9 +1328,9 @@ impl SettingsView {
             let kind = button.button;
             // Place the numeric field between its two step buttons; every item ends with Reset.
             if kind != ItemButton::StepDown {
-                row = row.children(field.take());
+                actions = actions.children(field.take());
             }
-            row = row.child(
+            actions = actions.child(
                 Button::new((id, index), label, focus, self.appearance.clone())
                     .unavailable(button.disabled.clone())
                     .disabled(button.disabled.is_some())
@@ -1330,7 +1348,15 @@ impl SettingsView {
             .p(px(metrics.padding()))
             .border_b_1()
             .border_color(theme.color(Token::BorderVariant))
-            .child(row);
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(metrics.space()))
+                    .child(label)
+                    .child(actions),
+            );
         if let Some(reason) = &frame.disabled {
             column = column.child(
                 div()
@@ -1447,9 +1473,9 @@ impl Render for SettingsView {
             .debug_selector(|| "settings-items".into())
             .flex()
             .flex_col()
-            .flex_1()
-            .min_w_0()
+            .size_full()
             .overflow_y_scroll()
+            .track_scroll(&self.items_scroll)
             .gap(metrics.scaled_px(14.))
             .px(metrics.scaled_px(18.))
             .py(metrics.scaled_px(14.));
@@ -1516,7 +1542,16 @@ impl Render for SettingsView {
         for (index, banner) in self.prepared.banners.iter().enumerate() {
             body = body.child(self.banner_element(index, banner, style, cx));
         }
-        body = body.child(div().flex().flex_1().min_h_0().child(left).child(right));
+        body = body.child(
+            div().flex().flex_1().min_h_0().child(left).child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .child(right)
+                    .child(self.items_bar.element(style)),
+            ),
+        );
         let heading = style
             .language
             .label("Settings — hbstudio", "설정 — hbstudio");
