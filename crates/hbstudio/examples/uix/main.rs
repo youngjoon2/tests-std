@@ -372,6 +372,38 @@ impl Capture {
                 .map_err(|e| format!("Selecting review fragment: {e:?}"))?;
         }
         capture_window(window, target_size, &self.output, cx).await?;
+        if self.scene == Scene::Monitor {
+            let menu = shell
+                .read_with(cx, |s, _| {
+                    s.active_panel_menu_for_test(hbs_shell::Region::Bottom)
+                })
+                .ok_or("Missing monitor header menu")?;
+            window
+                .update(cx, |_, w, cx| menu.update(cx, |m, cx| m.toggle(w, cx)))
+                .map_err(|e| e.to_string())?;
+            wait_for(
+                "manual limit in the simulated monitor's open header menu",
+                cx,
+                |cx| {
+                    let menu = menu.read(cx);
+                    let limit = menu.entries().first()?;
+                    (menu.is_open()
+                        && !limit.is_enabled()
+                        && limit.label_in(hbs_ui::UiLanguage::English).as_str()
+                            == "Enter manual session limit")
+                        .then_some(())
+                },
+            )
+            .await?;
+            let directory = self
+                .output
+                .parent()
+                .ok_or("Missing shots directory")?
+                .join("monitor-menu");
+            fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+            let name = self.output.file_name().ok_or("Missing monitor shot name")?;
+            capture_window(window, target_size, &directory.join(name), cx).await?;
+        }
         println!(
             "{}",
             self.output

@@ -788,13 +788,7 @@ pub(super) fn registry(
                 view
             },
         )
-        .header(move |_, cx| {
-            panel_tools(
-                &monitor_header.monitor,
-                hbs_view_monitor::MonitorPanel::header_tools,
-                cx,
-            )
-        })
+        .header(move |_, cx| headers::monitor(&monitor_header, cx))
         .dock_icon(Icon::Monitor, None),
     )?;
     for (item, id) in Item::ALL.into_iter().zip(STATUS_ITEMS) {

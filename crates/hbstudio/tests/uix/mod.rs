@@ -160,6 +160,130 @@ fn halt_and_monitor_identify_the_same_simulated_run_and_the_saved_assertion(
 }
 
 #[gpui::test]
+fn dragging_the_zoomed_monitor_bar_reveals_the_ages_and_simulation_strips(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, TextRun, font, point, px, size};
+    use hbs_ui::debug_display::StripSample::Level;
+
+    let native = gpui_platform::current_platform(false).text_system();
+    let mut fonts = TestAppContext::build_with_text_system(cx.dispatcher.clone(), None, native);
+    let (scratch, mut app) = boot(&mut fonts, "uix-zoom-monitor-scroll");
+    crate::lang::set_language(&mut app, hbs_workspace::Language::English);
+    app.cx
+        .update(|cx| simulation::halt(&app.assembly, scratch.project_root(), cx))
+        .unwrap();
+    app.settle();
+    let shell = app.read(|a, _| a.shell().unwrap());
+    let mut main = app.main_window();
+    main.cx.simulate_resize(size(px(1400.), px(860.)));
+    main.update(|w, cx| {
+        shell.update(cx, |s, cx| {
+            s.activate_panel("hbstudio.panel.monitor", false, w, cx)
+        })
+    })
+    .unwrap();
+    for _ in 0..4 {
+        main.key("ctrl-=");
+        app.settle();
+    }
+    main.draw();
+    let metrics = app.read(|_, cx| shell.read(cx).frame().metrics.unwrap());
+    assert_eq!(metrics.rem_pixels(1.), 18.);
+    let viewport = main.cx.debug_bounds("monitor-viewport").unwrap();
+    let clock = "text:Clock · Interval";
+    let interval = "text:Virtual · 20 ms..20 ms";
+    let before_header = main.cx.debug_bounds(clock).unwrap();
+    let before_cell = main.cx.debug_bounds(interval).unwrap();
+    assert!(
+        main.cx
+            .debug_bounds("monitor-strip-1")
+            .is_none_or(|r| r.right() > viewport.right()),
+        "the assembled dock should initially clip the trend at UI 18: {viewport:?}"
+    );
+
+    // Grab the left end of the thumb and drag to the track's opposite end.
+    // Both coordinates belong to the monitor's viewport in the assembled shell.
+    let start = point(viewport.left() + px(4.), viewport.bottom() - px(2.));
+    let end = point(viewport.right() - px(2.), start.y);
+    main.cx
+        .simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+    main.draw();
+    main.cx
+        .simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+    main.draw();
+    main.cx
+        .simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+    main.draw();
+    assert_eq!(main.cx.debug_bounds("monitor-viewport"), Some(viewport));
+    let header_shift = before_header.left() - main.cx.debug_bounds(clock).unwrap().left();
+    let cell_shift = before_cell.left() - main.cx.debug_bounds(interval).unwrap().left();
+    assert!(
+        header_shift > px(1.) && (header_shift - cell_shift).abs() <= px(1.),
+        "header moved {header_shift:?}, body moved {cell_shift:?}"
+    );
+
+    let age = main.cx.debug_bounds("text:Age").unwrap();
+    let age_value = main.cx.debug_bounds("text:820 ms").unwrap();
+    let strip = main.cx.debug_bounds("text:Strip").unwrap();
+    let rows = app.read(|a, cx| a.monitor_panel().unwrap().read(cx).rows());
+    assert_eq!(
+        rows[1].cells.as_ref().unwrap()[0].as_ref(),
+        "main.current.value"
+    );
+    assert_eq!(
+        rows[1].strip.as_ref().unwrap().samples(),
+        &[Level(0.18), Level(0.20), Level(0.21)]
+    );
+    assert_eq!(
+        rows[2].cells.as_ref().unwrap()[0].as_ref(),
+        "main.voltage.value"
+    );
+    assert_eq!(
+        rows[2].strip.as_ref().unwrap().samples(),
+        &[Level(12.), Level(12.), Level(12.)]
+    );
+    let current = main.cx.debug_bounds("monitor-strip-1").unwrap();
+    let voltage = main.cx.debug_bounds("monitor-strip-2").unwrap();
+    for (name, bounds) in [
+        ("Age", age),
+        ("820 ms", age_value),
+        ("Strip", strip),
+        ("current trend", current),
+        ("voltage trend", voltage),
+    ] {
+        assert!(
+            bounds.size.width > px(0.)
+                && bounds.size.height > px(0.)
+                && viewport.intersect(&bounds) == bounds,
+            "{name}: {bounds:?}, monitor viewport: {viewport:?}"
+        );
+    }
+    let needed = main.update(|w, _| {
+        let text = "820 ms";
+        let run = TextRun {
+            len: text.len(),
+            font: font(hbs_ui::metrics::FONT_FAMILY),
+            ..Default::default()
+        };
+        w.text_system()
+            .shape_line(text.into(), px(metrics.ui_font_size()), &[run], None)
+            .width()
+    });
+    assert!(
+        age_value.size.width >= needed,
+        "820 ms needs {needed:?}, got {age_value:?}"
+    );
+    assert!((age.left() - age_value.left()).abs() <= px(2.));
+    assert!(age_value.right() <= current.left() && current.top() >= age_value.bottom());
+    for chart in [current, voltage] {
+        assert!(
+            (strip.left() - chart.left()).abs() <= px(2.) && chart.size.width >= strip.size.width
+        );
+    }
+    drop(app);
+    scratch.finish();
+}
+
+#[gpui::test]
 fn result_scene_selects_rails_evidence_among_three_saved_outcomes(cx: &mut TestAppContext) {
     let (scratch, mut app) = boot(cx, "uix-result-history");
     let root = scratch.project_path(".hbstudio/runs");
@@ -235,7 +359,7 @@ fn result_scene_selects_rails_evidence_among_three_saved_outcomes(cx: &mut TestA
             (
                 "16:05",
                 "board_a",
-                lang.label("stopped", "정지 완료"),
+                lang.label("Stopped", "정지 완료"),
                 "20260102T160500Z",
             ),
         ]) {

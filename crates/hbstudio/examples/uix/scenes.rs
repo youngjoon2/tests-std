@@ -390,7 +390,7 @@ impl Scene {
                 let chips = [
                     ("00:00 UTC", "board_a", lang.label("1 failed", "실패 1")),
                     ("17:31 UTC", "rig_a", lang.label("2 passed", "통과 2")),
-                    ("16:05 UTC", "board_a", lang.label("stopped", "정지 완료")),
+                    ("16:05 UTC", "board_a", lang.label("Stopped", "정지 완료")),
                 ];
                 panel(hbstudio::PANEL_RESULTS)
                     && matches!(

@@ -10,9 +10,9 @@ use hbs_schema::language::{StatusWord, unavailable};
 use hbs_text::TextDocument;
 use hbs_workspace::{Language, NavLineEvent};
 
-use super::{assert_painted, hover, painted, set_language};
+use super::{assert_painted, hover, painted, painted_at, set_language};
 use crate::scenario::{palette_query, shell, start_scenario};
-use crate::support::{AppHarness, ScratchApp};
+use crate::support::{AppHarness, ScratchApp, WindowDriver};
 
 /// The palette's line of a disabled row: `Unavailable (reason)`, from the declared pair.
 fn reason_line(language: Language, reason: &str) -> String {
@@ -138,6 +138,97 @@ fn the_way_from_a_verdict_to_the_source_answers_in_the_window_language(cx: &mut 
     scratch.finish();
 }
 
+fn monitor_more(main: &mut WindowDriver) {
+    let trigger = main
+        .cx
+        .debug_bounds("shell-panel-menu-hbstudio.panel.monitor")
+        .unwrap();
+    main.cx
+        .simulate_click(trigger.center(), gpui::Modifiers::none());
+    main.draw();
+}
+
+fn check_manual_limit_menu(h: &mut AppHarness, language: Language, label: &str, other: &str) {
+    use hbs_station::monitor::{MonitorSession, MonitorShown, MonitorSnapshot, RunMonitor};
+    let panel = h.read(|a, _| a.monitor_panel().unwrap());
+    let direct_open = |h: &AppHarness| {
+        h.read(|_, cx| {
+            panel
+                .read(cx)
+                .picker(hbs_view_monitor::MonitorPick::Device)
+                .is_some()
+        })
+    };
+    let mut main = h.main_window();
+    assert!(!direct_open(h));
+    assert!(main.cx.debug_bounds("manual-direct-icon").is_none());
+
+    // The popup returns focus to its trigger. Open it again by keyboard and
+    // choose the real action, then toggle the same form closed with the mouse.
+    monitor_more(&mut main);
+    assert_painted(&mut main, &[label], &[other]);
+    main.key("escape");
+    main.key("enter");
+    assert!(main.cx.debug_bounds("menu-popup").is_some());
+    main.key("home");
+    main.key("enter");
+    h.settle();
+    assert!(
+        direct_open(h),
+        "the header action must open the device picker"
+    );
+
+    monitor_more(&mut main);
+    let at = painted_at(&mut main, label).unwrap();
+    main.cx.simulate_click(at.center(), gpui::Modifiers::none());
+    main.draw();
+    assert!(!direct_open(h), "the same action must close the picker");
+
+    // A run's simulation monitor has no manual operations. Reopening the
+    // same header must fetch the new reason without changing the form.
+    let station = h.read(|a, _| a.models().station().unwrap().clone());
+    let original = h.read(|_, cx| station.read(cx).snapshot());
+    station.update(&mut h.cx, |s, cx| {
+        let mut state = (*original).clone();
+        state.run_monitor = Some(Arc::new(RunMonitor {
+            generation: state.generation,
+            run: "00000001".into(),
+            monitor: Arc::new(MonitorSnapshot {
+                session: Some(MonitorSession::Run("00000001".into())),
+                ..Default::default()
+            }),
+        }));
+        state.monitor_shown = MonitorShown::Run;
+        hbs_station::fixtures::publish(s, state, cx);
+    });
+    h.settle();
+    let reason = unavailable(
+        language,
+        language.label(
+            "no manual operation in a simulation session",
+            "시뮬레이션 세션에는 수동 조작이 없음",
+        ),
+    );
+    monitor_more(&mut main);
+    let popup = main.cx.debug_bounds("menu-popup").unwrap();
+    let right = Box::leak(format!("menu-note:{label}:{reason}").into_boxed_str());
+    let note = main
+        .cx
+        .debug_bounds(right)
+        .expect("reason in the header menu");
+    assert!(popup.contains(&note.center()), "{label}: {reason}");
+    let at = painted_at(&mut main, label).unwrap();
+    main.cx.simulate_click(at.center(), gpui::Modifiers::none());
+    main.draw();
+    assert!(main.cx.debug_bounds("menu-popup").is_some());
+    assert!(!direct_open(h), "the disabled action opened the form");
+    main.key("escape");
+    station.update(&mut h.cx, |s, cx| {
+        hbs_station::fixtures::publish(s, (*original).clone(), cx);
+    });
+    h.settle();
+}
+
 /// Catches a button that names a state instead of its operation (ux.md 3, 7.1): the debug
 /// toolbar's pause, the bench panel's preflight and the monitor's manual session limit. The
 /// run settings' confirm button is checked in `hbs_view_run`.
@@ -199,20 +290,7 @@ fn the_five_buttons_name_their_operation(cx: &mut TestAppContext) {
         main.key("escape");
         drop(main);
         show(&mut h, "hbstudio.panel.monitor");
-        let form = h.read(|app, cx| app.monitor_panel().unwrap().read(cx).manual_form().unwrap());
-        let limit = words[index][2];
-        let tip = match (form.simulation, form.unavailable) {
-            (true, Some(reason)) => format!("{limit} · {reason}"),
-            _ => limit.to_owned(),
-        };
-        let mut main = h.main_window();
-        assert!(
-            !painted(&mut main, limit),
-            "the compact operation shows its name on hover"
-        );
-        hover(&mut main, "manual-direct-icon");
-        assert_painted(&mut main, &[&tip], &[words[1 - index][2]]);
-        drop(main);
+        check_manual_limit_menu(&mut h, language, words[index][2], words[1 - index][2]);
     }
     drop(h);
     scratch.finish();

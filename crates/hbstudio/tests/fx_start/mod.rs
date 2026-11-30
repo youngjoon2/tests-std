@@ -506,14 +506,8 @@ async fn two_profiles_are_two_runs_and_the_worst_stands_first(cx: &mut TestAppCo
     let count = bounds("section-hint-2 / 2");
     let mut previous_y = count.center().y;
     for (name, verdict) in [
-        (
-            "text:ecu_b.dut.toml",
-            "text:끝남 · 시뮬레이션 실행 · 판정 · 실패 1",
-        ),
-        (
-            "text:ecu_a.dut.toml",
-            "text:끝남 · 시뮬레이션 실행 · 판정 · 통과 1",
-        ),
+        ("text:ecu_b", "text:끝남 · 시뮬레이션 실행 · 판정 · 실패 1"),
+        ("text:ecu_a", "text:끝남 · 시뮬레이션 실행 · 판정 · 통과 1"),
     ] {
         let key = bounds(name);
         let value = bounds(verdict);

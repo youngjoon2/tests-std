@@ -317,6 +317,18 @@ fn the_zoomed_csv_toolbar_keeps_the_unverified_pack_status_in_view(cx: &mut Test
     let fonts = TestAppContext::build_with_text_system(cx.dispatcher.clone(), None, platform_text);
     let scratch = ScratchApp::new("zoomed-csv-pack");
     scratch.write(&scratch.settings_file(), b"language = 'en'\n");
+    for (from, to) in [
+        (
+            hbs_workspace::fixtures::example_project(),
+            scratch.project_root(),
+        ),
+        (
+            hbs_workspace::fixtures::product_place(),
+            scratch.product_place(),
+        ),
+    ] {
+        crate::support::engine::copy_folder(&from, to).unwrap();
+    }
     let pack = scratch.product_place().join("example");
     for (file, bytes) in [
         (
@@ -340,15 +352,11 @@ fn the_zoomed_csv_toolbar_keeps_the_unverified_pack_status_in_view(cx: &mut Test
         script.as_bytes(),
     );
     let profile = scratch.project_path("duts/ecu_a.dut.toml");
-    scratch.write(
-        &profile,
-        include_bytes!("../../../../fixtures/s2/example/duts/ecu_a.dut.toml"),
-    );
-    scratch.write(
-        &scratch.project_path("hbstudio.toml"),
-        include_bytes!("../../../../fixtures/s2/example/hbstudio.toml"),
-    );
-    let mut h = start_scenario(&fonts, &scratch, None);
+    let mut h = AppHarness::start(&fonts, scratch.inputs_with_packs()).unwrap();
+    h.settle();
+    h.update(|a, cx| a.open_folder(scratch.project_root(), cx))
+        .unwrap();
+    h.settle();
     h.update(|a, cx| {
         a.models().context().update(cx, |v, cx| {
             v.set(
@@ -486,6 +494,49 @@ fn the_zoomed_csv_toolbar_keeps_the_unverified_pack_status_in_view(cx: &mut Test
         }
         previous_path = Some(scope.size.width);
     }
+    // At 1400 DIP the .hbt mapping is beyond Params. Drag the real scrollbar
+    // to its end and check that the header and its source line move together.
+    let grid = h.read(|_, cx| {
+        shell
+            .read(cx)
+            .subview_body_for_test(&tab)
+            .unwrap()
+            .downcast::<hbs_view_source::TestFormatView>()
+            .unwrap()
+    });
+    let frame = || h.read(|_, cx| grid.read(cx).csv_frame(cx).unwrap().0);
+    let before = frame();
+    let viewport = before.viewport.unwrap();
+    assert_eq!(
+        before.columns.len(),
+        8,
+        "expected the converted CSV: {:?}",
+        h.read(|_, cx| grid.read(cx).csv_frame(cx).unwrap().1)
+    );
+    assert!(before.columns[7].left() >= viewport.right());
+    let start = gpui::point(viewport.left() + px(5.), viewport.bottom() - px(3.));
+    let end = gpui::point(viewport.right() - px(3.), start.y);
+    main.cx
+        .simulate_mouse_down(start, gpui::MouseButton::Left, gpui::Modifiers::none());
+    main.draw();
+    main.cx
+        .simulate_mouse_move(end, gpui::MouseButton::Left, gpui::Modifiers::none());
+    main.draw();
+    main.cx
+        .simulate_mouse_up(end, gpui::MouseButton::Left, gpui::Modifiers::none());
+    main.draw();
+    let after = frame();
+    let mapping = after.columns[7];
+    assert!(
+        mapping.left() >= viewport.left() && mapping.right() <= viewport.right() + px(1.),
+        "before {:?}, after {mapping:?}, viewport {viewport:?}, header {:?} -> {:?}",
+        before.columns[7],
+        before.header,
+        after.header
+    );
+    let cell = main.cx.debug_bounds("csv-cell-0-7").unwrap();
+    assert!(cell.left() >= mapping.left() && cell.right() <= mapping.right());
+    assert_eq!(after.selected, before.selected);
 }
 
 #[gpui::test]

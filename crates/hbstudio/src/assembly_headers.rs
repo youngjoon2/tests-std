@@ -80,6 +80,26 @@ pub(super) fn results(
     })
 }
 
+pub(super) fn monitor(parts: &WindowParts, cx: &mut App) -> PanelHeader {
+    let header = panel_tools(
+        &parts.monitor,
+        hbs_view_monitor::MonitorPanel::header_tools,
+        cx,
+    );
+    let Some(panel) = parts.monitor.borrow().clone() else {
+        return header;
+    };
+    header.more(move |cx| {
+        let Some(entry) = panel.read(cx).manual_limit_menu(cx) else {
+            return Vec::new();
+        };
+        let panel = panel.clone();
+        vec![PanelMenuItem::new(entry, move |_, window, cx| {
+            panel.update(cx, |view, cx| view.toggle_manual_limit(window, cx));
+        })]
+    })
+}
+
 pub(super) fn conversation(parts: &WindowParts, cx: &mut App) -> PanelHeader {
     let header = panel_tools(
         &parts.conversation,

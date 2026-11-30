@@ -9,6 +9,21 @@ use crate::{Region, ShellError};
 use gpui::{Context, SharedString, Window};
 
 impl Shell {
+    /// The visible panel's real header menu, for assembled-window fixtures.
+    #[cfg(feature = "fixtures")]
+    pub fn active_panel_menu_for_test(
+        &self,
+        region: Region,
+    ) -> Option<gpui::Entity<hbs_ui::menu::Menu>> {
+        let i = region.index();
+        self.layout.regions[i]?;
+        let id = self.state.regions[i].active_panel.as_deref()?;
+        self.panels[i]
+            .iter()
+            .find(|panel| panel.id.as_ref() == id)
+            .map(|panel| panel.more.clone())
+    }
+
     /// Opens the region of the registered panel `id` when it is closed, makes the panel the
     /// active entry of its region and, with `focus`, moves focus to that region (55.6). An id
     /// no panel has is `UnknownPanel`; while an overlay is shown it is `OverlayOpen`. Nothing
