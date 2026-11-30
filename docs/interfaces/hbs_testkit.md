@@ -29,6 +29,7 @@
 | 3단계 넓힘(12절): 재생 상대의 새 지시(읽지 않고 붙잡기, EOF를 무시, 늦은 응답, 줄 가운데에서 끝남, 이름 붙은 바이트 접두의 줄을 세지 않음, 포트를 쥠), 루프백 상대, 뿌리만 끝내는 도우미, breakaway를 허용하지 않는 Job. 글과 지시 철자는 계약 행, 본문은 S3-F1 | 꾸러미 S3-C의 N 계획(`plan.md`) 4절 "계약 47 넓힘", 2절 4행, OD-89, 부록 1(`part-engine.md`) 1.6절, 부록 3(`part-adapter.md`) 1.4절, G 계획(`S3-CG\plan.md`) OD-40 (a)와 B-18, Step 0(`step0.md`) 1.1절의 F-2. 설계 12장 "안전 관문"의 G4, G7, I13, 16장 3.4절의 47 넓힘 행 |
 | 늦은 응답은 시간이 아니라 사건(다음 요청)으로 정한다. 상대는 원문으로 답하고 시험 대상의 코덱이나 파서로 답을 짓지 않는다 | TS-14, TS-7, FX-3. N 계획 T-4, 부록 1 X-2 |
 | breakaway를 청한 띄우기는 그것을 허용하는 한도가 없는 Job 안에서 접근 거부로 거절된다 | Microsoft Learn `CREATE_BREAKAWAY_FROM_JOB`(감싼 Job이 `JOB_OBJECT_LIMIT_BREAKAWAY_OK`를 켜야 한다). 꾸러미 S3-C1 행 c의 시험이 본 답(`ERROR_ACCESS_DENIED`, 5)이다(11절) |
+| 시험의 판정이 같은 시험 프로세스의 다른 시험이 주는 부하로 뒤집히지 않는다. 제품의 기한은 그대로 둔다 | `AGENTS.md` 12절. 주도 세션의 판정 J78, J82. 꾸러미 FU3-CONF(18절) |
 
 ## 2. 공개 표면
 
@@ -36,6 +37,7 @@
 #[derive(Clone, Copy, Debug)] pub struct Limits { pub case: Duration, pub reap: Duration }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum Role { Supervisor, Worker }
 pub fn supervise(test_name: &str, limits: Limits) -> Role;
+pub fn supervise_alone(test_name: &str, limits: Limits) -> Role; // 18절(FU3-CONF)
 
 #[derive(Clone, Debug, PartialEq, Eq)] pub struct Bounded { pub exit_code: Option<i64>, pub stdout: Vec<u8>, pub stderr: Vec<u8> }
 pub fn run_bounded(program: &Path, args: &[OsString], cwd: &Path, stdin: &[u8], limits: Limits) -> Bounded;
@@ -98,7 +100,7 @@ fn launches_a_peer() {
 
 시험 프로세스에서 부르면 이렇게 한다.
 
-1. 부른 스레드의 이름이 `test_name`과 같은지 본다. 다르면 아무것도 띄우지 않고 panic한다(두 이름을 적는다).
+1. 부른 스레드의 이름이 `test_name`과 같은지 본다. 다르면 아무것도 띄우지 않고 panic한다(두 이름을 적는다). 맞으면 이 시험 프로세스의 공유 차례를 받는다(18절. 혼자 도는 사례가 기다리거나 도는 동안 기다린다). 차례는 사례가 끝나거나 panic할 때 돌려준다.
 2. `scratch_dir("case")`로 사례 폴더를 만든다.
 3. 같은 시험 실행 파일을 다시 띄운다. 인자는 `--exact <test_name> --nocapture --test-threads=1 --skip "hbs-testkit worker <test_name>"`이다. 마지막 `--skip` 값은 작업자 표식이고, 공백이 있어 어떤 시험 이름과도 맞지 않는다. 작업 폴더는 사례 폴더, stdin은 파이프, stdout과 stderr는 사례 폴더의 파일이다. 콘솔 창은 없다. 환경은 시험 프로세스의 것을 물려받는다.
 4. 작업자를 Job 하나에 넣는다. 그 Job은 마지막 핸들이 닫히면 구성원을 모두 끝낸다(`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`). 감독하는 시험 프로세스가 어떤 이유로 끝나도 작업자의 트리가 같이 끝난다. 넣기에 실패하면 아직 장벽 앞에 있는 작업자를 끝내고 panic한다.
@@ -269,7 +271,7 @@ panic 문구는 첫 줄에 `run_bounded(<프로그램>): <문제>`를 적고, �
 | 폴더의 배타성 | `scratch::tests::a_taken_name_is_skipped_and_its_folder_left_as_it_was`, `cases::scratch::each_call_creates_a_new_empty_folder_under_target_testkit` |
 | 상대가 대본을 되돌리고 받은 것을 일지에 적는다 | `cases::peer::it_replays_a_script_and_journals_what_it_got` |
 
-그 밖에 감독기는 실패한 작업자, 시험 0개, 통과하며 자손을 남긴 작업자, 장벽이 열리지 않은 작업자, 잘못된 이름과 두 번 부르기, 거두기가 끝낸 프로세스가 핸들을 닫은 뒤에 돌아오는 거두기(`supervisor::tests::a_reap_returns_only_after_the_processes_it_ended_closed_their_handles`)를, `run_bounded`는 작업자 밖의 호출, 찾아야 하는 경로, 입력·출력·종료 코드, 읽지 않은 입력, 남긴 자손, 사례 한도를, 상대는 원문 바이트, `! exit`, `! hold`, 시작 시의 지시, 대본 밖의 요청, 입력의 끝, 설정 실패, 대본 오류를 시험한다. 문 닫힌 시험: `stalling_worker`, `parked_descendant`, `chatty_worker`, `failing_worker`, `leaving_worker`(`src/supervisor.rs`), `parked_program`, `leaving_program`, `parked_descendant`(`tests/cases/run_bounded.rs`), `breakaway_program`(`tests/cases/breakaway.rs`).
+그 밖에 감독기는 실패한 작업자, 시험 0개, 통과하며 자손을 남긴 작업자, 장벽이 열리지 않은 작업자, 잘못된 이름과 두 번 부르기, 거두기가 끝낸 프로세스가 핸들을 닫은 뒤에 돌아오는 거두기(`supervisor::tests::a_reap_returns_only_after_the_processes_it_ended_closed_their_handles`)를, `run_bounded`는 작업자 밖의 호출, 찾아야 하는 경로, 입력·출력·종료 코드, 읽지 않은 입력, 남긴 자손, 사례 한도를, 상대는 원문 바이트, `! exit`, `! hold`, 시작 시의 지시, 대본 밖의 요청, 입력의 끝, 설정 실패, 대본 오류를 시험한다. 문 닫힌 시험: `stalling_worker`, `parked_descendant`, `chatty_worker`, `failing_worker`, `leaving_worker`, `alone_worker`, `shared_worker`(`src/supervisor.rs`. 뒤의 둘은 18절), `parked_program`, `leaving_program`, `parked_descendant`(`tests/cases/run_bounded.rs`), `breakaway_program`(`tests/cases/breakaway.rs`).
 
 3단계 넓힘(12절, 꾸러미 S3-C1 행 c)의 시험:
 
@@ -517,6 +519,8 @@ RSP 손 상대는 질의에 오류 패킷을 보내거나 응답을 보류하고
 
 대역 DLL의 독립 사례는 scratch의 호출 일지와 선택한 함수의 반환 코드 또는 이름 있는 시험 사건을 사용한다. 진입한 함수는 반환 전에 일지를 쓴다. halt와 reset, attach와 step, 메모리 읽기·쓰기와 레지스터 읽기·쓰기는 서로 다른 줄이다. 메모리는 주소·공간·바이트 수를, 레지스터는 이름을 적는다. 대역이 오류를 반환하면 out 인자와 상태는 그 호출 전 값이다. 사건 대기는 바깥 감독 기한 안에서 정지와 EOF가 실제로 막혔는지 판별한다. 적재 전 거부에는 호출 줄이 없다. 선언 해시와 다른 바이트, 상대 경로, 필수 심벌 부재, 다른 기계 형식은 각각 별도 사례다. [Remote API for C](https://www2.lauterbach.com/pdf/api_remote_c.pdf)
 
+뒤에 바뀜(꾸러미 FU3-CONF): 진입한 함수는 선택(실행 파일 곁의 `trace32-test.fault`)을 먼저 읽고 그다음 일지를 쓴다. 그래서 일지의 줄을 본 시험이 선택을 바꾸면 그 변경은 다음 호출에 들고, 이미 진입한 호출에는 들지 않는다. 앞에는 일지를 먼저 써서, 부하로 그 사이가 벌어지면 붙잡혀야 할 호출이 시험이 그 뒤에 쓴 선택을 읽고 끝났다(꾸러미 FU3-CONF의 핵심 gate: `hbs_cli`의 `bench_run::interactive::dll_fault::blocked_vendor_call_and_failed_reopen_leave_the_station_channel_unconfirmed`에서 `read_memory … hold`로 붙잡힐 읽기가 `Done`으로 끝나 기록에 `Unknown`이 없었다). 반환 코드, 사건, 일지의 줄은 앞과 같다.
+
 대화 상대는 요청 하나의 답을 쓰기 전이나 flush한 뒤 이름 있는 시험 사건을 기다릴 수 있다. 각본에는 요청마다 각 위치에 사건 하나만 들어간다. 대기 상한은 30초다. 이 사건으로 기록 잠금, 진행 중 콜백에서의 자식 종료와 늦은 답을 실제 장비 호출의 접수 뒤에 배치한다.
 
 ## 실시간 stderr 증거
@@ -546,3 +550,36 @@ pub mod peer {
 - **일지.** 그대로다: 받은 바이트를 받은 그대로 적고 받은 값을 따로 적지 않는다.
 - **견본.** ACP 대본이 `session/new`의 `cwd`(JSON 글의 이스케이프 그대로)를 권한 요청의 위치에 넣는다: `! capture @EDIT_DIR@ "cwd":" "`, 응답 줄 `…"locations":[{"path":"@EDIT_DIR@\\example.hbt"}]…`. 쓰는 곳: `fixtures/s6/acp/supervised-turn.script`, `permission-lifecycle.script`, `fixtures/s6/scenario/review.script`.
 - 시험: `tests/cases/directives.rs`의 `capture_writes_the_received_bytes_into_later_replies_and_refuses_an_early_name`, 문법 오류 사례는 `each_extended_grammar_error_names_its_line_before_reading_or_gripping`.
+
+## 18. 혼자 도는 사례: `supervise_alone` (FU3-CONF, 판정 J78·J82)
+
+판정을 제품의 기한이 정하는 사례가 있다. 예: 제품 드라이버로 적합성을 돌리는 `hbs pack test`는 드라이버에 교환마다 4~5 s의 절대 기한을 준다(`hbs_cli.md`의 「꾸러미 FU3-CONF」). 같은 시험 프로세스의 다른 프로세스 시험이 함께 돌면 그 부하로 드라이버의 교환이 기한을 넘겨 판정이 뒤집혔다(main `76d88d55`의 전체 gate 둘). 제품의 기한은 그대로 둔다. 그런 사례는 `supervise` 대신 `supervise_alone`으로 감독한다: 그 작업자는 같은 시험 프로세스의 다른 감독된 사례가 돌지 않는 동안 돈다.
+
+```rust
+pub fn supervise_alone(test_name: &str, limits: Limits) -> Role;
+```
+
+- **차례.** 시험 프로세스마다 차례가 있다(`src/turns.rs`). `supervise`의 감독 쪽은 공유 차례를, `supervise_alone`의 감독 쪽은 혼자 차례를 받는다. 받는 때는 3.2절 1번(이름 확인) 뒤, 사례 폴더를 만들기 전이다. 사례가 끝나면, panic으로 끝나도, 돌려준다.
+  - 공유 차례는 혼자 차례가 쥐어져 있지 않고 기다리는 혼자 차례도 없을 때 받는다. 공유 차례끼리는 함께 쥔다.
+  - 혼자 차례는 혼자 차례도 공유 차례도 쥐어져 있지 않을 때 받는다. 그래서 혼자 사례는 지금 도는 감독된 사례가 모두 끝나기를 기다리고, 그동안 오는 공유 사례는 혼자 사례가 끝날 때까지 기다린다. 뒤에 온 공유 사례가 혼자 사례를 계속 밀어내지 않는다.
+  - 기다림은 사건(차례를 돌려줌)으로 끝난다. 시계로 정하지 않는다. 앞선 사례는 저마다 자기 한도(`case + reap`) 안에 끝나므로 기다림도 끝난다.
+- **한도.** 차례를 기다린 시간은 사례 한도에 들지 않는다. 사례 한도는 3.2절 6번대로 장벽을 연 때부터 잰다.
+- **작업자 쪽.** 3.3절과 같다. 작업자는 차례를 받지 않는다(작업자 프로세스에는 그 시험 하나만 돈다). 작업자에서 다른 이름으로 부르거나 두 번 부르면 panic하고, 문구의 함수 이름은 `supervise_alone`이다(`supervise_alone("<이름>") was called in the worker of <자기 시험>; …`). 감독 쪽의 이름 확인 문구도 같다.
+- **보장.** 혼자 사례의 작업자와 그 트리가 도는 동안, 같은 시험 프로세스에서 `supervise`나 `supervise_alone`으로 감독된 다른 사례의 작업자는 돌지 않는다.
+- **가정하면 안 되는 것.**
+  - 다른 시험 프로세스를 막는다. 다른 시험 실행 파일, 다른 worktree의 gate와 빌드, 이 PC의 다른 프로그램은 그대로 돈다. 차례는 한 프로세스 안의 것이다.
+  - 감독되지 않은 시험(프로세스를 띄우지 않는 시험)을 막는다. 그 시험은 그대로 함께 돈다.
+  - 혼자 사례의 순서나 시작 시각이 정해진다. libtest가 시험을 고르는 차례와 앞선 사례의 끝에 달렸다.
+  - 제품의 기한이 늘어난다. 기한은 그대로이고, 사례가 그 기한 안에 할 일을 다른 사례의 부하 없이 한다.
+- **비용.** 혼자 사례가 도는 동안 같은 프로세스의 다른 감독된 사례는 기다린다. 혼자 사례가 많으면 시험 실행 파일 전체가 그만큼 길어진다. 판정을 제품의 기한이 정하는 사례에만 쓴다.
+- **쓰는 곳.** `hbs_cli`의 `tests/pack_commands`(다섯), `tests/fx_conf`(셋)(`hbs_cli.md`의 「꾸러미 FU3-CONF」), `hbs_link`의 `tests/conformance_process`(일곱, `hbs_link.md`의 「꾸러미 FU3-CONF」).
+
+| 무엇 | 시험 |
+|---|---|
+| 혼자 차례는 쥐어진 공유 차례를 기다리고, 그동안 청한 공유 차례는 혼자 차례 뒤다(혼자 차례가 쥐어진 동안 공유 차례를 받지 않는다) | `turns::tests::an_alone_turn_waits_for_the_shared_turns_and_holds_back_the_shared_turns_asked_meanwhile` |
+| 공유 차례끼리는 함께 쥐고, 혼자 차례는 하나씩이다 | `turns::tests::shared_turns_are_held_together_and_alone_turns_one_at_a_time` |
+| panic한 사례의 차례도 돌아온다 | `turns::tests::the_turn_of_a_case_that_panics_is_given_back` |
+| `supervise`는 공유 차례를, `supervise_alone`은 혼자 차례를 받는다: 공유 사례는 쥐어진 공유 차례 곁에서 돌고 쥐어진 혼자 차례를 기다리며, 혼자 사례는 쥐어진 공유 차례를 기다린다(실제 작업자) | `supervisor::tests::the_alone_and_the_shared_cases_take_their_turns_of_the_test_process`. 감독되지 않은 시험이다: 이 시험 프로세스의 차례를 직접 쥐고, 두 문 닫힌 시험 `alone_worker`, `shared_worker`를 감독한다(작업자는 자기 시험만 감독하므로) |
+| `supervise_alone`의 본문은 작업자에서 돌고, 작업자는 다른 시험을 감독하지 않으며 그 문구가 `supervise_alone`을 적는다 | `cases::supervise::an_alone_case_runs_its_body_in_a_worker_that_supervises_nothing_else` |
+
+차례를 보는 시험의 기다림에는 넉넉한 한도(60 s, 120 s)가 있고 고장 난 경우만 묶는다(TS-14). 차례를 기다리는 사례가 보이는지는 시험 전용 `Turns::seen_waiting`이 차례의 상태가 바뀔 때마다 본다.

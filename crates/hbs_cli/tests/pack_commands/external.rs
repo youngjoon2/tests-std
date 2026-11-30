@@ -18,7 +18,7 @@ sim="host_only"
 const TRANSCRIPT: &str = include_str!("../../../../fixtures/s5/control/pack-test.transcript");
 #[test]
 fn explicit_trust_and_each_memory_vector_are_required_to_pass_command_conformance() {
-    if support::supervised(
+    if support::supervised_alone(
         "pack_commands::external::explicit_trust_and_each_memory_vector_are_required_to_pass_command_conformance",
     ) {
         return;
@@ -31,7 +31,7 @@ fn explicit_trust_and_each_memory_vector_are_required_to_pass_command_conformanc
 /// reason in one language whatever the console's (English before), or in the other language.
 #[test]
 fn the_reason_of_a_failed_memory_vector_is_in_the_console_language() {
-    if hbs_testkit::supervise(
+    if hbs_testkit::supervise_alone(
         "pack_commands::external::the_reason_of_a_failed_memory_vector_is_in_the_console_language",
         support::LIMITS,
     ) == hbs_testkit::Role::Supervisor
@@ -170,7 +170,7 @@ fn memory_vectors_in(language: hbs_schema::language::Language) {
 
 #[test]
 fn the_two_file_python_template_binds_only_the_approved_interpreter_and_reports_a_failed_vector() {
-    if support::supervised(
+    if support::supervised_alone(
         "pack_commands::external::the_two_file_python_template_binds_only_the_approved_interpreter_and_reports_a_failed_vector",
     ) {
         return;

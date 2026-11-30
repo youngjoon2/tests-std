@@ -21,39 +21,62 @@ fn note(line: &str) -> bool {
 }
 // An independent case supplies one selected ABI operation and either a return
 // code or a test event. No target state or out parameter changes on failure.
+//
+// The call reads its selection before it notes its event: a test that sees the event and then
+// writes another selection changes the next call, never this one (FU3-CONF: the note came first,
+// and under load a held call read the selection the test had written after seeing it).
 fn arrival(operation: &str, event: &str) -> i32 {
+    let selection = selection(operation);
     if !note(event) {
         return -9;
     }
-    let Ok(exe) = std::env::current_exe() else {
-        return -9;
-    };
-    let Some(dir) = exe.parent() else {
-        return -9;
-    };
-    let spec = match std::fs::read_to_string(dir.join("trace32-test.fault")) {
-        Ok(spec) => spec,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return 0,
-        Err(_) => return -9,
-    };
-    let mut fields = spec.split_whitespace();
-    let (Some(selected), Some(mode), Some(value), None) =
-        (fields.next(), fields.next(), fields.next(), fields.next())
-    else {
-        return -9;
-    };
-    if selected != operation {
-        return 0;
-    }
-    match mode {
-        "return" => value.parse().unwrap_or(-9),
-        "hold" => match crate::TestSignal::open(value)
+    match selection {
+        Selection::None => 0,
+        Selection::Return(code) => code,
+        Selection::Hold(signal) => match crate::TestSignal::open(&signal)
             .and_then(|s| s.wait(std::time::Duration::from_secs(30)))
         {
             Ok(true) => 0,
             _ => -9,
         },
-        _ => -9,
+        Selection::Broken => -9,
+    }
+}
+/// What the case selected for one call of `operation`.
+enum Selection {
+    /// No fault file, or another operation is selected.
+    None,
+    Return(i32),
+    /// The call waits for the named test signal.
+    Hold(String),
+    /// The file or its line cannot be read.
+    Broken,
+}
+fn selection(operation: &str) -> Selection {
+    let Ok(exe) = std::env::current_exe() else {
+        return Selection::Broken;
+    };
+    let Some(dir) = exe.parent() else {
+        return Selection::Broken;
+    };
+    let spec = match std::fs::read_to_string(dir.join("trace32-test.fault")) {
+        Ok(spec) => spec,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Selection::None,
+        Err(_) => return Selection::Broken,
+    };
+    let mut fields = spec.split_whitespace();
+    let (Some(selected), Some(mode), Some(value), None) =
+        (fields.next(), fields.next(), fields.next(), fields.next())
+    else {
+        return Selection::Broken;
+    };
+    if selected != operation {
+        return Selection::None;
+    }
+    match mode {
+        "return" => value.parse().map_or(Selection::Broken, Selection::Return),
+        "hold" => Selection::Hold(value.to_owned()),
+        _ => Selection::Broken,
     }
 }
 macro_rules! entered {

@@ -59,7 +59,7 @@ fn the_register_test_pack_and_the_modbus_tcp_template_pass_against_the_product_d
     // runner opens without the TCP unit, the peer cannot spell a register, or the template
     // fails its own simulation: each fails a vector and the result is Failed. The runner
     // leaves out the two Modbus TCP wrong answers (FX-CONF F1): their notes are missing.
-    if support::supervised(
+    if support::supervised_alone(
         "fx_conf::the_register_test_pack_and_the_modbus_tcp_template_pass_against_the_product_driver",
     ) {
         return;
@@ -100,8 +100,9 @@ fn modbus_tcp_copies_with_wrong_answers_fail_and_name_the_cause() {
     // Mutation: an exception reply, a wrong register value or a reply of another length is
     // taken as a pass, or the failure loses the refusal, the values or the received bytes; or
     // the failure's words are not Korean when the console language is Korean (FU-ENG).
-    if support::supervised("fx_conf::modbus_tcp_copies_with_wrong_answers_fail_and_name_the_cause")
-    {
+    if support::supervised_alone(
+        "fx_conf::modbus_tcp_copies_with_wrong_answers_fail_and_name_the_cause",
+    ) {
         return;
     }
     wrong_answers_fail_with_their_cause_in(Language::Korean);
@@ -111,7 +112,7 @@ fn modbus_tcp_copies_with_wrong_answers_fail_and_name_the_cause() {
 fn the_failures_of_the_modbus_tcp_copies_read_in_english_when_english_is_selected() {
     // Mutation (FU-ENG): a conformance failure of `hbs pack test` is worded in Korean, or in
     // another language than the selected console language, when English is selected.
-    if hbs_testkit::supervise(
+    if hbs_testkit::supervise_alone(
         "fx_conf::the_failures_of_the_modbus_tcp_copies_read_in_english_when_english_is_selected",
         support::LIMITS,
     ) == hbs_testkit::Role::Supervisor

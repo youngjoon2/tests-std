@@ -26,8 +26,12 @@ fn case(key: &str) -> &'static str {
 fn name(text: &str) -> Name {
     Name::new(text).unwrap()
 }
+/// The worker of a process test of the runner runs while no other supervised test of this binary
+/// runs (`hbs_testkit::supervise_alone`, package FU3-CONF): the runner waits for the launch and
+/// each answer of the replayed driver and twin up to the product's `LIMIT` (5 s,
+/// `connection.rs`), which the load of other process tests must not pass.
 fn supervised(test: &str) -> bool {
-    hbs_testkit::supervise(
+    hbs_testkit::supervise_alone(
         test,
         Limits {
             case: Duration::from_secs(60),

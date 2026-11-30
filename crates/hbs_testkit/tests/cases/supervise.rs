@@ -1,7 +1,7 @@
 //! `supervise` seen from a test: where the body runs, and the calls it refuses.
 
 use super::support::{LIMITS, assert_holds, panic_message};
-use hbs_testkit::{Role, supervise};
+use hbs_testkit::{Role, supervise, supervise_alone};
 use std::path::Path;
 
 #[test]
@@ -26,6 +26,34 @@ fn the_body_runs_in_a_worker_whose_working_folder_is_its_case_folder() {
     assert!(
         !folder_name.starts_with(&format!("case-{}-", std::process::id())),
         "{folder_name}"
+    );
+}
+
+/// `supervise_alone` has the worker side of `supervise`; who waits for whom is in
+/// `src/turns.rs` and `src/supervisor.rs`. Mutations: the alone case runs its body in the test
+/// process instead of a worker, or its refusals name `supervise`.
+#[test]
+fn an_alone_case_runs_its_body_in_a_worker_that_supervises_nothing_else() {
+    let name =
+        "cases::supervise::an_alone_case_runs_its_body_in_a_worker_that_supervises_nothing_else";
+    if supervise_alone(name, LIMITS) == Role::Supervisor {
+        return;
+    }
+    let folder = std::env::current_dir().unwrap();
+    let folder_name = folder.file_name().unwrap().to_str().unwrap();
+    assert!(folder_name.starts_with("case-"), "{folder_name}");
+    assert!(
+        !folder_name.starts_with(&format!("case-{}-", std::process::id())),
+        "{folder_name}"
+    );
+    let message = panic_message(|| {
+        supervise_alone("cases::supervise::some_other_test", LIMITS);
+    });
+    assert_holds(
+        &message,
+        &[&format!(
+            "supervise_alone(\"cases::supervise::some_other_test\") was called in the worker of {name}"
+        )],
     );
 }
 
