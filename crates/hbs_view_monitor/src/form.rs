@@ -58,6 +58,10 @@ pub const SIMULATION_SESSION: hbs_ui::UiPhrase = hbs_ui::UiPhrase::new(
     "시뮬레이션 세션에는 수동 조작이 없음",
 );
 
+fn unavailable(lang: hbs_ui::UiLanguage, why: &str) -> SharedString {
+    hbs_ui::ui_format!(lang, "Unavailable ({why})", "쓸 수 없음({why})").into()
+}
+
 /// The list of a picker: the kit's combo box, and what it was last given.
 struct Pick {
     combo: Entity<ComboBox>,
@@ -710,9 +714,7 @@ impl MonitorPanel {
             })
             .and_then(|reg| draft(lang, f, b, reg, self.out.as_deref(), w, cx))
         };
-        f.request = request.map(Arc::new).map_err(|why| {
-            hbs_ui::ui_format!(lang, "Unavailable ({why})", "쓸 수 없음({why})").into()
-        });
+        f.request = request.map(Arc::new).map_err(|why| unavailable(lang, &why));
         if f.summary.is_none() {
             f.parameter_key = None;
             f.params.clear();
@@ -788,10 +790,13 @@ impl MonitorPanel {
     /// Entry for the shell's monitor header menu. The simulation reason is shared with Send.
     pub fn manual_limit_menu(&self, _cx: &gpui::App) -> Option<hbs_ui::menu::MenuEntry> {
         let form = self.form.as_ref()?;
-        let entry = hbs_ui::menu::MenuEntry::new("수동 세션 한계 입력")
-            .with_english(Some("Enter manual session limit".into()));
+        let label = hbs_ui::UiPhrase::new("Enter manual session limit", "수동 세션 한계 입력");
+        let entry =
+            hbs_ui::menu::MenuEntry::new(label.korean).with_english(Some(label.english.into()));
         if form.simulation {
-            entry.disabled(form.request.as_ref().err()?.clone()).ok()
+            let [english, korean] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+                .map(|lang| unavailable(lang, SIMULATION_SESSION.text(lang)));
+            entry.disabled_in(english, korean).ok()
         } else {
             Some(entry)
         }

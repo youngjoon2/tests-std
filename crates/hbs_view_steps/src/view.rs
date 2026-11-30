@@ -1616,11 +1616,10 @@ fn detail_phrase(
     while let Some(word) = words.next() {
         let number = word.chars().next().is_some_and(|c| c.is_ascii_digit());
         let phrase = if number
-            && words
-                .peek()
-                .is_some_and(|unit| matches!(*unit, "ns" | "µs" | "μs" | "us" | "ms" | "s"))
+            && let Some(unit) =
+                words.next_if(|unit| matches!(*unit, "ns" | "µs" | "μs" | "us" | "ms" | "s"))
         {
-            format!("{word} {}", words.next().unwrap_or_default())
+            format!("{word} {unit}")
         } else {
             word.to_owned()
         };

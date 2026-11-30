@@ -669,12 +669,35 @@ fn mark_of(target: &BreakpointTarget) -> GutterMark {
 }
 
 /// Blocking: the rows of `sources`, with the file facts read from the file system.
+fn breakpoint_state(
+    lang: UiLanguage,
+    target: &BreakpointTarget,
+    reason: Option<&BreakpointError>,
+) -> Option<(String, Icon)> {
+    let model = crate::model_language(lang);
+    match target {
+        BreakpointTarget::Here => None,
+        BreakpointTarget::Moved { row } => Some((
+            hbs_ui::ui_format!(lang, "Stops at line {}", "{}줄에서 멈춤", row + 1),
+            Icon::Info,
+        )),
+        other => other.reason_in(model).map(|word| {
+            let text = match (target, reason) {
+                (BreakpointTarget::Pending, Some(why)) => {
+                    format!("{word} · {}", why.message_in(model))
+                }
+                _ => word.to_owned(),
+            };
+            (text, Icon::Warning)
+        }),
+    }
+}
+
 fn make_rows(
     lang: UiLanguage,
     root: Option<&Path>,
     sources: Vec<Source>,
 ) -> Vec<BreakpointListRow> {
-    let model = crate::model_language(lang);
     let mut made = Vec::new();
     for source in sources {
         let (rows, reason) = (source.shown)();
@@ -699,22 +722,7 @@ fn make_rows(
                     cut(content.trim_start())
                 })
                 .unwrap_or_default();
-            let state = match &row.target {
-                BreakpointTarget::Here => None,
-                BreakpointTarget::Moved { row } => Some((
-                    hbs_ui::ui_format!(lang, "Stops at line {}", "{}줄에서 멈춤", row + 1),
-                    Icon::Info,
-                )),
-                other => other.reason_in(model).map(|word| {
-                    let text = match (&row.target, &reason) {
-                        (BreakpointTarget::Pending, Some(why)) => {
-                            format!("{word} · {}", why.message_in(model))
-                        }
-                        _ => word.to_owned(),
-                    };
-                    (text, Icon::Warning)
-                }),
-            };
+            let state = breakpoint_state(lang, &row.target, reason.as_ref());
             made.push(BreakpointListRow {
                 document: source.document,
                 entry: row.entry,
@@ -866,5 +874,24 @@ impl Render for BreakpointList {
                     .min_h(px(style.metrics.row_height() * 3.))
                     .child(self.list.clone()),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_moved_breakpoint_names_the_one_based_stop_line_in_both_languages() {
+        let target = BreakpointTarget::Moved { row: 24 };
+        for (language, expected) in [
+            (UiLanguage::English, "Stops at line 25"),
+            (UiLanguage::Korean, "25줄에서 멈춤"),
+        ] {
+            assert_eq!(
+                breakpoint_state(language, &target, None),
+                Some((expected.into(), Icon::Info))
+            );
+        }
     }
 }

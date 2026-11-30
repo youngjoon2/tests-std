@@ -244,6 +244,17 @@ fn the_manual_controls_are_off_with_the_simulation_reason(cx: &mut TestAppContex
             .map(|s| s.as_str()),
         Some(reason)
     );
+    assert_eq!(
+        entry
+            .reason_in(hbs_ui::UiLanguage::English)
+            .unwrap()
+            .as_str(),
+        "Unavailable (no manual operation in a simulation session)"
+    );
+    assert_eq!(
+        entry.label_in(hbs_ui::UiLanguage::English).as_str(),
+        "Enter manual session limit"
+    );
     for mode in ["monitor-read-icon", "monitor-verb-icon"] {
         assert!(window.debug_bounds(mode).is_none(), "{mode}");
     }
