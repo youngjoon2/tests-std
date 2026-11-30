@@ -109,20 +109,49 @@ pub fn read(
     to: Format,
     registry: Option<&Registry>,
 ) -> Result<(Vec<u8>, bool), FileError> {
+    read_file(
+        path,
+        || hbs_files::read_limited_exact(path, hbs_files::InputClass::Test.limits()),
+        to,
+        registry,
+    )
+}
+
+pub fn read_held(
+    held: &hbs_files::HeldPath,
+    to: Format,
+    registry: Option<&Registry>,
+) -> Result<(Vec<u8>, bool), FileError> {
+    read_file(
+        held.path(),
+        || {
+            let file = held.reader()?;
+            hbs_files::read_limited_file(held.path(), &file, hbs_files::InputClass::Test.limits())
+        },
+        to,
+        registry,
+    )
+}
+
+fn read_file(
+    path: &Path,
+    read: impl FnOnce() -> std::io::Result<hbs_files::InputFile>,
+    to: Format,
+    registry: Option<&Registry>,
+) -> Result<(Vec<u8>, bool), FileError> {
     let from = format_of(path)?;
-    let input =
-        hbs_files::read_limited_exact(path, hbs_files::InputClass::Test.limits()).map_err(|e| {
-            match e
-                .get_ref()
-                .and_then(|cause| cause.downcast_ref::<hbs_files::InputLimitExceeded>())
-            {
-                Some(limit) => FileError::Limit(limit.clone()),
-                None => FileError::Read(hbs_files::InputError::Read {
-                    path: path.to_owned(),
-                    detail: e.to_string(),
-                }),
-            }
-        })?;
+    let input = read().map_err(|e| {
+        match e
+            .get_ref()
+            .and_then(|cause| cause.downcast_ref::<hbs_files::InputLimitExceeded>())
+        {
+            Some(limit) => FileError::Limit(limit.clone()),
+            None => FileError::Read(hbs_files::InputError::Read {
+                path: path.to_owned(),
+                detail: e.to_string(),
+            }),
+        }
+    })?;
     if from == to {
         return Ok((input.bytes, false));
     }

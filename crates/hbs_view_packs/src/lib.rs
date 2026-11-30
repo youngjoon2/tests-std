@@ -18,7 +18,7 @@ use hbs_workspace::{ProjectFileState, Registries, RegistryEvent, RegistryState};
 pub use manager::PackConfirmation;
 /// The words the pack manager shows of a pack's state and of a registry problem, for an AI
 /// operation that answers what the manager shows (package AIC-F fix round 2, H2).
-pub use problems::label as registry_problem_text_in;
+pub use problems::{fact_label as registry_problem_fact_in, label as registry_problem_text_in};
 pub use state as pack_state_text_in;
 use std::{
     cell::RefCell,

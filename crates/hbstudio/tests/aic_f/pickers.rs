@@ -62,7 +62,10 @@ async fn the_pickers_files_are_read_as_the_engine_reads_them(cx: &mut TestAppCon
             &[],
             lang,
         ) {
-            Err(error) => error.message_in(lang),
+            Err(error) => error.message_in(lang).replace(
+                &*o.project.join("missing.dut.toml").to_string_lossy(),
+                "missing.dut.toml",
+            ),
             Ok(_) => panic!("the chain of bad cannot be read"),
         });
     let expected = hand_raw(

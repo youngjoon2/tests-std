@@ -1531,10 +1531,19 @@ pub fn layer_reason_with_cause_in(
     reason: &LayerReason,
     language: hbs_schema::language::Language,
 ) -> String {
+    layer_reason_with_paths(reason, language, &|path| path.display().to_string())
+}
+
+/// Builds the layer diagnostic with the caller's display names for filesystem roles.
+pub fn layer_reason_with_paths(
+    reason: &LayerReason,
+    language: hbs_schema::language::Language,
+    show: &dyn Fn(&Path) -> String,
+) -> String {
     let words = layer_reason_text_in(reason, language);
     let cause = match reason {
-        LayerReason::DutProfileNotLoaded(problem) => profile_problem_cause(problem, language),
-        LayerReason::ProjectFile(fault) => Some(project_file_cause(fault, language)),
+        LayerReason::DutProfileNotLoaded(problem) => profile_problem_cause(problem, language, show),
+        LayerReason::ProjectFile(fault) => Some(project_file_cause(fault, language, show)),
         _ => None,
     };
     with_cause(&words, cause)
@@ -1546,9 +1555,9 @@ pub fn layer_reason_with_cause_in(
 /// puts each language's reason in its sentence of that language.
 pub(crate) fn listed_reason(problem: &ProfileProblem) -> hbs_schema::language::LocalizedText {
     hbs_schema::language::LocalizedText::render(|language| {
-        profile_problem_cause(problem, language).unwrap_or_else(|| {
-            layer_reason_text_in(&LayerReason::DutProfileNotLoaded(problem.clone()), language)
-        })
+        profile_problem_cause(problem, language, &|p| p.display().to_string()).unwrap_or_else(
+            || layer_reason_text_in(&LayerReason::DutProfileNotLoaded(problem.clone()), language),
+        )
     })
 }
 
@@ -1558,6 +1567,7 @@ pub(crate) fn listed_reason(problem: &ProfileProblem) -> hbs_schema::language::L
 fn project_file_cause(
     fault: &ProjectFileFault,
     language: hbs_schema::language::Language,
+    show: &dyn Fn(&Path) -> String,
 ) -> String {
     match fault {
         ProjectFileFault::Search(FindProjectError::NotAbsolute) => language
@@ -1573,24 +1583,26 @@ fn project_file_cause(
             ))
             .to_owned(),
         ProjectFileFault::Search(FindProjectError::Read { path, detail }) => {
-            format!("{}: {detail}", path.display())
+            format!("{}: {detail}", show(path))
         }
         ProjectFileFault::File { path, problem } => match problem {
             // The limit's own words in the screen's language, not the system's message
             // (package FU-LANG).
             ProjectFileProblem::Limit(exceeded) => {
-                format!("{}: {}", path.display(), exceeded.message_in(language))
+                format!("{}: {}", show(path), exceeded.message_in(language))
             }
             ProjectFileProblem::Unreadable(failure) => format!(
                 "{}: {}",
-                path.display(),
+                show(path),
                 crate::document_words::io_text_in(language, failure)
             ),
             ProjectFileProblem::NotToml(error) => {
-                format!("{}: {}", path.display(), error.message_in(language))
+                format!("{}: {}", show(path), error.message_in(language))
             }
-            ProjectFileProblem::Decode(file) => first_error(std::slice::from_ref(file), language)
-                .unwrap_or_else(|| path.display().to_string()),
+            ProjectFileProblem::Decode(file) => {
+                first_error(std::slice::from_ref(file), language, show)
+                    .unwrap_or_else(|| show(path))
+            }
         },
     }
 }
@@ -1609,11 +1621,12 @@ fn with_cause(words: &str, cause: Option<String>) -> String {
 fn profile_problem_cause(
     problem: &ProfileProblem,
     language: hbs_schema::language::Language,
+    show: &dyn Fn(&Path) -> String,
 ) -> Option<String> {
     match problem {
-        ProfileProblem::Chain(error) => Some(error.message_in(language)),
+        ProfileProblem::Chain(error) => Some(error.message_with_paths(language, show)),
         ProfileProblem::Procedures(ProcedureProblem::Input(error)) => {
-            Some(error.message_in(language))
+            Some(error.message_with_paths(language, show))
         }
         ProfileProblem::Procedures(ProcedureProblem::NotText {
             path, valid_up_to, ..
@@ -1621,7 +1634,7 @@ fn profile_problem_cause(
             language,
             "{}: Invalid UTF-8 at byte {}",
             "{}: {}바이트에서 올바르지 않은 UTF-8",
-            path.display(),
+            show(path),
             valid_up_to
         )),
         ProfileProblem::Procedures(ProcedureProblem::NotUnicode { path }) => {
@@ -1632,13 +1645,17 @@ fn profile_problem_cause(
                 path.display()
             ))
         }
-        ProfileProblem::Findings(files) => first_error(files, language),
+        ProfileProblem::Findings(files) => first_error(files, language, show),
     }
 }
 
 /// The first error finding of `files` as `{file}:{line}: {message}`, with how many more there
 /// are; `None` when no finding is an error.
-fn first_error(files: &[FileFindings], language: hbs_schema::language::Language) -> Option<String> {
+fn first_error(
+    files: &[FileFindings],
+    language: hbs_schema::language::Language,
+    show: &dyn Fn(&Path) -> String,
+) -> Option<String> {
     let mut errors = files.iter().flat_map(|file| {
         file.diagnostics
             .iter()
@@ -1651,10 +1668,10 @@ fn first_error(files: &[FileFindings], language: hbs_schema::language::Language)
         .text
         .get(..first.range.start)
         .map_or(1, |head| head.matches('\n').count() + 1);
-    let name = file.path.file_name().map_or_else(
-        || file.path.display().to_string(),
-        |n| n.to_string_lossy().into_owned(),
-    );
+    let name = file
+        .path
+        .file_name()
+        .map_or_else(|| show(&file.path), |n| n.to_string_lossy().into_owned());
     let found = format!("{name}:{line}: {}", first.message_in(language));
     Some(if more == 0 {
         found

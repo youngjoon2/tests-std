@@ -614,7 +614,39 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
     }
 }
 
-/// One operation of the row of `facts`.
+#[test]
+fn project_test_titles_survive_both_page_measurement_and_encoding() {
+    let titles = [
+        "Mode // nominal",
+        r"원격:\\EXAMPLE\share\fixture",
+        r"Local C:\EXAMPLE\fixture",
+    ];
+    let mut page = hbs_wire::operate::TestListPage::new(1).unwrap();
+    assert!(page.file(text("tests/a.hbt"), Basis::Saved, None).unwrap());
+    for title in titles {
+        assert!(
+            page.test(TestEntry {
+                id: None,
+                title: title.to_owned(),
+                tags: Fact::Known(vec![]),
+                line: line(1),
+            })
+            .unwrap()
+        );
+    }
+    let facts = Facts::ListTests(page.finish());
+    let out = performed(&operation_of(&facts), 1, Approval::None, &facts).unwrap();
+    let hbs_wire::operate::Outcome::Performed { facts, .. } = out else {
+        panic!("not performed")
+    };
+    let value: serde_json::Value = serde_json::from_str(facts.get()).unwrap();
+    let rows = value["files"][0]["tests"].as_array().unwrap();
+    assert_eq!(rows.len(), titles.len());
+    for (row, title) in rows.iter().zip(titles) {
+        assert_eq!(row["title"].as_str().unwrap().as_bytes(), title.as_bytes());
+    }
+}
+
 fn operation_of(facts: &Facts) -> Operation {
     let path = || "tests/a.hbt".to_owned();
     match facts.index() {
@@ -877,7 +909,8 @@ fn count(verdict: Word, n: u64) -> VerdictCount {
 }
 
 fn get_run(run: Option<RunFacts>) -> Result<String, OperateError> {
-    let outcome = performed(&Operation::GetRun, 1, Approval::None, &Facts::GetRun(run))?;
+    let facts = Facts::GetRun(run);
+    let outcome = performed(&Operation::GetRun, 1, Approval::None, &facts)?;
     let hbs_wire::operate::Outcome::Performed { facts, .. } = outcome else {
         panic!("not performed");
     };

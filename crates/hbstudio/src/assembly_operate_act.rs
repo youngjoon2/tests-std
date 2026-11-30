@@ -9,6 +9,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// `대상이 이미 있음 {target}`: an export never replaces a file (ADR 0045 D 24).
+fn export_location(given: &str, root: Option<&Path>) -> Option<hbs_assist::operate::Text> {
+    let path = Path::new(given);
+    if path.is_absolute() {
+        text(
+            super::look::project_path_of(root, path).unwrap_or_else(|| "export destination".into()),
+        )
+    } else {
+        text(given)
+    }
+}
+
 fn target_exists(target: &str) -> Words {
     render(|lang| {
         hbs_ui::ui_format!(
@@ -17,15 +28,6 @@ fn target_exists(target: &str) -> Words {
             "대상이 이미 있음 {target}"
         )
     })
-}
-
-/// What an `export_record` asks: the record's folder, the export, the checked target and the
-/// target as the operation gave it.
-struct ExportAsked {
-    folder: Arc<Path>,
-    kind: hbs_runs::ExportKind,
-    path: PathBuf,
-    given: String,
 }
 
 /// `기록 없음 {id}`: no record of the history has that id (3.2).
@@ -74,8 +76,20 @@ impl Assembly {
             } => self.open_wizard_for(card, &path, project, profile, cx),
             Operation::OpenExample { .. } => self.open_example_for(card, path, cx),
             Operation::OpenDocument { .. } => {
-                let already_open = self.document_at(&path, cx).is_some();
-                match self.open_document_request(&path, NavTarget::Start, cx) {
+                let Some(selected) = self.selected_file(card, 0) else {
+                    self.could_not(card, super::misrouted(), cx);
+                    return;
+                };
+                let already_open = self.selected_document(Some(&selected), cx).is_some();
+                self.live_line.supersede();
+                self.line_navigation.latest = None;
+                match self.open(
+                    &path,
+                    NavTarget::Start,
+                    crate::assembly::Purpose::Navigate,
+                    Some(selected),
+                    cx,
+                ) {
                     Ok(request) => {
                         if let Some(held) = &mut self.operate.held {
                             held.wait = Wait::Opening(request);
@@ -90,15 +104,20 @@ impl Assembly {
                 }
             }
             Operation::NewTest { .. } => {
+                let Some(selected) = self.selected_file(card, 0) else {
+                    self.could_not(card, super::misrouted(), cx);
+                    return;
+                };
                 if let Some(held) = &mut self.operate.held {
                     held.wait = Wait::Creating(path.clone());
                 }
-                if let Err(reason) = self.create_document(&path, true, cx) {
+                if let Err(reason) = self.create_document(&path, true, Some(selected), cx) {
                     self.could_not(card, reason, cx);
                 }
             }
             Operation::SaveDocument { .. } => {
-                let Some(doc) = self.document_at(&path, cx) else {
+                let selected = self.selected_file(card, 0);
+                let Some(doc) = self.selected_document(selected.as_deref(), cx) else {
                     self.could_not(
                         card,
                         super::word(hbs_schema::language::StatusWord::DocumentIsNotOpen),
@@ -117,7 +136,7 @@ impl Assembly {
                 if let Some(held) = &mut self.operate.held {
                     held.wait = Wait::Saving(doc.id);
                 }
-                self.save_requested(&tab, false, cx);
+                self.save_selected_tab(&tab, false, selected, cx);
                 // A save refused at once said why in a notice and wrote nothing.
                 let saving = self
                     .models
@@ -138,11 +157,9 @@ impl Assembly {
                 }
             }
             Operation::ImportTest { source, target } => {
-                self.import_for(card, paths, source.clone(), target.clone(), cx)
+                self.import_for(card, source.clone(), target.clone(), cx)
             }
-            Operation::ExportTest { target, .. } => {
-                self.export_test_for(card, paths, target.clone(), cx)
-            }
+            Operation::ExportTest { target, .. } => self.export_test_for(card, target.clone(), cx),
             Operation::ExportRecord {
                 id,
                 format,
@@ -315,19 +332,12 @@ impl Assembly {
 
     /// `import_test` (3.2, 4.4 (b)): the person's import's conversion, proposed as a new file in
     /// the review; nothing is written until the person accepts it.
-    fn import_for(
-        &mut self,
-        card: u64,
-        paths: &[PathBuf],
-        source: String,
-        target: String,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(from) = paths.first().cloned() else {
+    fn import_for(&mut self, card: u64, source: String, target: String, cx: &mut Context<Self>) {
+        let Some(from) = self.selected_file(card, 0) else {
             self.could_not(card, super::misrouted(), cx);
             return;
         };
-        if let Err(error) = hbs_workspace::scenario_file::format_of(&from) {
+        if let Err(error) = hbs_workspace::scenario_file::format_of(from.path()) {
             self.could_not(card, file_error(&error), cx);
             return;
         }
@@ -336,7 +346,7 @@ impl Assembly {
         }
         let registry = self.format_registry(cx);
         let read = cx.background_spawn(async move {
-            let (bytes, _) = hbs_workspace::scenario_file::read(
+            let (bytes, _) = hbs_workspace::scenario_file::read_held(
                 &from,
                 Format::Hbt,
                 registry.as_ref().map(|r| r.registry.as_ref()),
@@ -409,22 +419,18 @@ impl Assembly {
     }
 
     /// `export_test` (3.2): the person's export's conversion and write; never over a file.
-    fn export_test_for(
-        &mut self,
-        card: u64,
-        paths: &[PathBuf],
-        target: String,
-        cx: &mut Context<Self>,
-    ) {
-        let (Some(source), Some(to)) = (paths.first().cloned(), paths.get(1).cloned()) else {
+    fn export_test_for(&mut self, card: u64, target: String, cx: &mut Context<Self>) {
+        let (Some(input), Some(output)) =
+            (self.selected_file(card, 0), self.selected_file(card, 1))
+        else {
             self.could_not(card, super::misrouted(), cx);
             return;
         };
-        if std::fs::symlink_metadata(&to).is_ok() {
+        if output.existing() {
             self.could_not(card, target_exists(&target), cx);
             return;
         }
-        let open = self.document_at(&source, cx);
+        let open = self.selected_document(Some(&input), cx);
         let registry = self.format_registry(cx);
         if let Some(held) = &mut self.operate.held {
             held.wait = Wait::Writing;
@@ -438,9 +444,9 @@ impl Assembly {
                     Format::Csv,
                     selected,
                 )?,
-                None => hbs_workspace::scenario_file::read(&source, Format::Csv, selected)?,
+                None => hbs_workspace::scenario_file::read_held(&input, Format::Csv, selected)?,
             };
-            hbs_workspace::scenario_file::publish(&to, Format::Csv, &bytes)
+            hbs_workspace::scenario_file::publish(output.path(), Format::Csv, &bytes)
         });
         cx.spawn(async move |this, cx| {
             let wrote = wrote.await;
@@ -452,7 +458,10 @@ impl Assembly {
                     held.operation.clone(),
                     held.approval.unwrap_or(Approval::None),
                 );
-                match (wrote, text(target)) {
+                match (
+                    wrote,
+                    export_location(&target, this.project_root(cx).as_deref()),
+                ) {
                     (Ok(()), Some(target)) => this.finish_facts(
                         card,
                         &operation,
@@ -506,20 +515,17 @@ impl Assembly {
             }
             hbs_assist::operate::RecordFormat::Lines => hbs_runs::ExportKind::Lines,
         };
-        let read = self
-            .models
-            .runs
-            .update(cx, |runs, cx| runs.read_record(&folder, cx));
+        let id = id.to_owned();
+        let read = cx.background_spawn(async move {
+            let physical = super::paths::record_directory(&folder, &id)?;
+            let record = hbs_runs::RunResults::read_from(&physical)
+                .map_err(|error| super::spoken(|lang| error.message_in(lang)))?;
+            Ok((Arc::from(physical), record))
+        });
         cx.spawn(async move |this, cx| {
             let read = read.await;
-            let asked = ExportAsked {
-                folder,
-                kind,
-                path,
-                given,
-            };
             let _ = this.update(cx, |this, cx| {
-                this.export_read_record(card, asked, read, cx)
+                this.export_read_record(card, kind, given, read, cx)
             });
         })
         .detach();
@@ -530,16 +536,11 @@ impl Assembly {
     fn export_read_record(
         &mut self,
         card: u64,
-        asked: ExportAsked,
-        read: Result<Arc<hbs_runs::RunResults>, hbs_runs::ResultsError>,
+        kind: hbs_runs::ExportKind,
+        given: String,
+        read: Result<(Arc<Path>, Arc<hbs_runs::RunResults>), Words>,
         cx: &mut Context<Self>,
     ) {
-        let ExportAsked {
-            folder,
-            kind,
-            path,
-            given,
-        } = asked;
         let Some(held) = self
             .held(card)
             .filter(|held| matches!(held.wait, Wait::Looking))
@@ -550,10 +551,10 @@ impl Assembly {
             held.operation.clone(),
             held.approval.unwrap_or(Approval::None),
         );
-        let results = match read {
-            Ok(results) => results,
-            Err(error) => {
-                self.could_not(card, super::spoken(|lang| error.message_in(lang)), cx);
+        let (folder, results) = match read {
+            Ok(read) => read,
+            Err(reason) => {
+                self.could_not(card, reason, cx);
                 return;
             }
         };
@@ -574,11 +575,16 @@ impl Assembly {
             );
             return;
         }
+        let Some(selected) = self.selected_file(card, 0) else {
+            self.could_not(card, super::misrouted(), cx);
+            return;
+        };
         let wrote = self.models.runs.update(cx, |runs, cx| {
-            runs.export_record(folder, results, kind, Arc::from(path.as_path()), None, cx)
+            runs.export_record(folder, results, kind, Arc::from(selected.path()), None, cx)
         });
         cx.spawn(async move |this, cx| {
             let wrote = wrote.await;
+            drop(selected);
             let _ = this.update(cx, |this, cx| {
                 if this
                     .held(card)
@@ -586,7 +592,10 @@ impl Assembly {
                 {
                     return;
                 }
-                match (wrote, text(given.clone())) {
+                match (
+                    wrote,
+                    export_location(&given, this.project_root(cx).as_deref()),
+                ) {
                     (Ok(()), Some(path)) => this.finish_facts(
                         card,
                         &operation,

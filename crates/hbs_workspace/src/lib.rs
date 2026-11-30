@@ -97,7 +97,7 @@ pub use analysis::{
     CHECK_LAYERS, CheckLayer, DocumentAnalysis, Finding, FixState, Freshness, LayerReason,
     LayerState, Now, OutlineEntry, OutlineKind, PackNote, ProcedureProblem, ProfileProblem,
     ProjectFileFault, ReviewContext, ReviewIssue, SourceToken, TokenClass, TomlTokenClass,
-    freshness, layer_reason_text_in, layer_reason_with_cause_in,
+    freshness, layer_reason_text_in, layer_reason_with_cause_in, layer_reason_with_paths,
 };
 pub use change::{ChangeCause, ChangeSpan, DocumentChange, EditMerge};
 pub use completion::{CompletionItem, CompletionList, CompletionRequest, ItemPack};
@@ -144,7 +144,7 @@ pub use hbs_files::{
 /// read gives them (package AIC-F fix round 1, G2: `list_profiles`' `extends`).
 /// `read_profile_chain_in` is `read_profile_chain` since package FU-LIM (its language changes
 /// nothing) and stays while the assembly calls it.
-pub use hbs_files::{ProfileChain, read_profile_chain, read_profile_chain_in};
+pub use hbs_files::{HeldPath, ProfileChain, read_profile_chain, read_profile_chain_in};
 pub use hbs_machine_store::read::{ChannelKey, StoreError, StoreRoot, energize_channels};
 /// Why a completion list has no candidates (`CompletionList::problem`), so that a view can say
 /// it (`reach_error_text_in`).

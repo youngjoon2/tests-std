@@ -69,7 +69,11 @@ fn message(
         ),
         RunTarget::Bench { session } => (Target::Bench, Some(session), None, None),
     };
-    let mut files = vec![input(&request.file)?];
+    let mut first = input(&request.file)?;
+    if let Some(physical) = &choices.selected_file {
+        first.path = wire_path(physical)?;
+    }
+    let mut files = vec![first];
     for more in choices.more.iter() {
         files.push(input(&more.file)?);
     }
@@ -229,9 +233,10 @@ impl Runs {
         snapshot.last = Some(request.clone());
         // "마지막 실행 다시" is a person's button: it runs the same files, images and speed, and
         // does not take over who started the run before (contract 59, 8).
-        snapshot.last_choices = if choices.started_by.is_some() {
+        snapshot.last_choices = if choices.started_by.is_some() || choices.selected_file.is_some() {
             Arc::new(RunChoices {
                 started_by: None,
+                selected_file: None,
                 ..(*choices).clone()
             })
         } else {
@@ -1063,6 +1068,7 @@ mod tests {
             out: Path::new("C:/EXAMPLE/project/.hbstudio/runs").into(),
         };
         let choices = RunChoices {
+            selected_file: None,
             more: Arc::from([RunMoreFile {
                 file: file("C:/EXAMPLE/project/tests/power.hbt", '2'),
                 input_digest: digest('5'),
@@ -1076,6 +1082,15 @@ mod tests {
         };
         let start =
             message(&request, &choices, false).unwrap_or_else(|error| panic!("request: {error:?}"));
+        let physical = "C:/EXAMPLE/project/scenarios/boot.hbt";
+        let selected = RunChoices {
+            selected_file: Some(Path::new(physical).into()),
+            ..choices.clone()
+        };
+        let engine = message(&request, &selected, false).unwrap();
+        assert_eq!(engine.tests[0].path, physical);
+        assert_eq!(engine.tests[0].sha256, start.tests[0].sha256);
+        assert_eq!(engine.tests[1], start.tests[1]);
         use hbs_wire::device::Body;
         let method = hbs_engine_client::ControlMethod::Start.as_str();
         let expected = TRANSCRIPT

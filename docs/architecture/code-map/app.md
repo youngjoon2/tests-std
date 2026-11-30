@@ -1152,7 +1152,7 @@ flowchart TD
 
 - `PacksPanel::new`, `PacksPanel::bind`: `assembly_register.rs`의 패널 등록.
 - `PackConfirmation`, `PackConfirmation::id`, `PacksPanel::answer_prompt`, `PacksPanel::resolve_confirmation`: 조립의 확인 창.
-- `pack_state_text_in`, `registry_problem_text_in`: AI 조작 `list_packs`(`crates/hbstudio/src/assembly_operate_look.rs`).
+- `pack_state_text_in`, `registry_problem_fact_in`: AI 조작 `list_packs`(`crates/hbstudio/src/assembly_operate_look.rs`).
 
 **주의.**
 
@@ -1296,17 +1296,17 @@ flowchart TD
 
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
-| `lib.rs` | 공개 타입: 서비스 묶음, 행과 기록의 틀, 줄 연결 상태, 오류, 사건, 동작, 물음. AI 조작이 쓰는 글 함수를 다시 내보낸다 | `ResultsServices`, `ShownRecord`, `ResultRowRecord`, `LinkState`, `ResultsFrame`, `RecordAction`, `RemovalPrompt`, `PathGuard`, `tests_evidence_in`, `end_state_text_in` |
+| `lib.rs` | 공개 타입: 서비스 묶음, 행과 기록의 틀, 줄 연결 상태, 오류, 사건, 동작, 물음. AI 조작이 쓰는 글 함수를 다시 내보낸다 | `ResultsServices`, `ShownRecord`, `ResultRowRecord`, `LinkState`, `ResultsFrame`, `RecordAction`, `RemovalPrompt`, `PathGuard`, `test_page_evidence`, `end_state_text_in` |
 | `view.rs` | 결과 보기 엔티티. 이력과 기록의 두 키트 트리, 모델·문서·탐색 사건, 기록 읽기와 줄 비교를 배경에 맡기고, 행에서 줄로 가기(`Navigator::request_line`) | `ResultsView`, `create_results`, `ResultsView::show`, `ResultsView::go_to`, `ResultsView::go_to_cause`, `ResultsView::go_to_unrun` |
 | `view/actions.rs` | 단추를 팔레트의 동작으로: 쓸 수 없는 이유와 수행. 내보내기 판단을 기록 하나로 나눈 함수 | `ResultsView::action_reason`, `ResultsView::export_reason`, `ResultsView::perform` |
 | `view/export.rs` | 고른 기록을 JUnit XML, CSV, 줄 단위 CSV로 내보내기. 경고, 시스템 경로 창, 바꾸기 물음, 모델의 쓰기(`Runs::export_record`) | `ResultsView::set_path_guard` |
 | `view/failures.rs` | 실패만 보기와 이전·다음 실패 | `toggle_failures_only`, `go_to_failure` |
 | `view/playback.rs` | 기록 걷기. 보기마다 따로 걷고(배경), 위치 줄, 열린 문서의 중단점을 기록 줄에 맞추기, 원본 줄로 가기 | `ResultsView::record_command`, `ResultsView::follow_position`, `Walk` |
 | `view/remove.rs` | 기록 하나와 표시한 여러 기록의 삭제 확인과 그 답(`Runs::select_removals`) | `ResultsView::ask_removal`, `ResultsView::removal_answer` |
-| `record.rs` | 기록에서 트리 행을 짓고(`read`), 실행 당시 원문과 열린 문서를 줄 비교한다(`compare`). 증거 행의 글 | `Item`, `Items`, `read`, `compare`, `tests_evidence_in` |
+| `record.rs` | 기록에서 트리 행을 짓고(`read`), 실행 당시 원문과 열린 문서를 줄 비교한다(`compare`). 증거 행의 글 | `Item`, `Items`, `read`, `compare`, `tests_evidence_in`, `test_page_evidence` |
 | `words.rs` | 판정, 원천, 출처, 끝 상태, 시각, 문맥, 거부, 찢긴 줄의 글. 판정 낱말은 `hbs_runs`의 표를 부르고 아이콘만 정한다. 시작한 쪽의 행(`started_by`)도 글은 `hbs_record`의 `StartedByRecord::text_in`이 짓고 이 보기는 아이콘(`warns`면 Warning)만 정한다(꾸러미 FU-GB, main `af19d08`) | `verdict`, `evidence`, `stage`, `end`, `TORN_SHOWN_BYTES` |
 
-**입구.** `create_results`와 `ResultsServices::new`(조립의 `registry`). 기록을 보이는 길은 `ResultsView::show`, 단추와 팔레트의 길은 `ResultsView::perform`이다. AI 조작은 `ResultsView::export_reason`(`assembly_operate_act.rs`), `tests_evidence_in`, `end_state_text_in`(`assembly_operate_look.rs`)을 부른다.
+**입구.** `create_results`와 `ResultsServices::new`(조립의 `registry`). 기록을 보이는 길은 `ResultsView::show`, 단추와 팔레트의 길은 `ResultsView::perform`이다. AI 조작은 `ResultsView::export_reason`(`assembly_operate_act.rs`), `test_page_evidence`, `end_state_text_in`(`assembly_operate_look.rs`)을 부른다.
 
 **주의.**
 
@@ -1461,8 +1461,8 @@ flowchart TD
 | `assembly_operate.rs` | 모듈 `operate`. AI 조작(계약 59)의 앱 쪽. `OperateEvent`의 `Check`, `Perform`, `Ended`를 받아 카드 하나를 쥔다. 사람의 명령과 같은 가용성(`operation_available`), 배경 실행기의 경로 검사, 인자가 요구하는 상태(`argument_state`, `run_file_state`)를 본 뒤 갈래로 보낸다(`perform`). 설정 11을 모델에 준다. 두 언어 `Words`를 짓는 도우미를 둔다. 실행 패널의 시작한 쪽 행(`started_by_row`)의 글과 아이콘은 `hbs_record`의 `StartedBy::text_in`과 `StartedBy::warns`로 짓는다(`started_by_words`. 결과 보기와 `hbs export`의 글과 같은 한 곳, 꾸러미 FU-GB, main `af19d08`). 자식으로 `act`, `check`, `look`, `paths`, `run`을 들인다 | `Held`, `Wait`, `Assembly::operate_events`, `Assembly::begin_check`, `Assembly::perform`, `Assembly::finish_facts` |
 | `assembly_operate_act.rs` | 모듈 `act`(`operate`의 자식). 바꾸는 조작(3.2): 폴더 열기, 새 프로젝트(마법사를 칸을 채워 연다), 예제 열기, 문서 열기와 저장, 새 테스트, 테스트 가져오기(쓰지 않고 새 파일 제안으로), 테스트·기록 내보내기(덮지 않는 쓰기), 설정 바꾸기, DUT·벤치·대상 고르기. 사람의 경로 창이나 고르기 대신 인자로 같은 모델 일을 한다 | `Assembly::perform_change`, `Assembly::import_for`, `Assembly::export_record_for`, `setting_change` |
 | `assembly_operate_check.rs` | 모듈 `check`(`operate`의 자식). 검사의 조회(3.1): `get_diagnostics`(열린 문서의 지금 판 분석, 파일을 주지 않으면 프로젝트 검사의 보고)와 `get_plan`(분석의 파생 계획). 문서 크기에 비례하는 일은 배경 실행기에서 한다 | `Assembly::perform_check`, `Assembly::check_project_for`, `plan_facts` |
-| `assembly_operate_look.rs` | 모듈 `look`(`operate`의 자식). 조회 조작의 사실(3.1): `get_state`, `get_run`, `list_records`, `get_record`, `list_tests`, `list_profiles`, `list_benches`, `list_packs`. 화면이 그리는 스냅샷에서 수행 때 한 번 짓는다 | `Assembly::perform_look`, `Assembly::state_facts`, `Assembly::run_facts`, `record_facts` |
-| `assembly_operate_paths.rs` | 모듈 `paths`(`operate`의 자식). 조작이 준 경로의 규칙(4.4): 프로젝트 경로는 프로젝트 안, 대화 폴더들의 뿌리에는 닿지 않음, `open_folder`는 최근 폴더만. OS가 푼 최종 경로(`std::fs::canonicalize`, 없는 경로는 가장 가까운 있는 조상)를 대소문자 없이 견준다. 원격·장치 경로는 풀지 않고 거부한다. 배경 실행기에서 돈다 | `PathKind`, `PathArg`, `PathRules`, `check`, `project_path` |
+| `assembly_operate_look.rs` | 모듈 `look`(`operate`의 자식). 조회 조작의 사실(3.1): `get_state`, `get_run`, `list_records`, `get_record`, `list_tests`, `list_profiles`, `list_benches`, `list_packs`. 화면이 그리는 스냅샷에서 수행 때 한 번 짓는다. 테스트 목록과 기록 쪽은 배경에서 한도까지 읽고 인코딩한다 | `Assembly::perform_look`, `Assembly::state_facts`, `Assembly::run_facts`, `record_facts` |
+| `assembly_operate_paths.rs` | 모듈 `paths`(`operate`의 자식). 조작이 준 경로의 규칙(4.4): 프로젝트 경로는 프로젝트 안, 대화 폴더들의 뿌리에는 닿지 않음, `open_folder`는 최근 폴더만. OS가 푼 최종 경로(`std::fs::canonicalize`, 없는 경로는 가장 가까운 있는 조상)를 대소문자 없이 견준다. 원격·장치 경로는 풀지 않고 거부한다. 배경 실행기에서 연 핸들의 최종 위치를 확인한다. 조립은 이 위치로 열린 문서를 찾고 새 문서의 부모를 정한다 | `PathKind`, `PathArg`, `PathRules`, `check`, `project_path` |
 | `assembly_operate_run.rs` | 모듈 `run`(`operate`의 자식). 실행·벤치·안전 쪽 조작(3.3~3.5): 시뮬레이션·벤치 실행 시작, 정지, 일시 정지와 디버그 조작, 중단점, 계획 재생, 벤치 탐색·연결·사전 점검·닫기, 안전 상태로. 카드가 기다리는 사람의 창(4.3: 무장 대화 상자, 벤치 실행 확인 `hbstudio.bench.run-confirm`, 수락한 검토 줄의 실행 전 확인, 마법사)과 기다림·이어감, 조작이 시작한 실행의 추적(`operate_runs`) | `Assembly::perform_run`, `Assembly::start_available`, `Assembly::card_waits`, `Assembly::ask_bench_run`, `debug_command` |
 | `assembly_problems.rs` | 모듈 `problems`(조립 쪽 `commands`의 자식). `문제: 프로젝트 검사`: 문제 패널을 포커스 없이 앞으로 내고 `ProblemsView::check_project`를 부른다. 거절은 패널의 줄과 같은 글의 알림이다 | `Assembly::project_check_command` |
 | `assembly_quit.rs` | 모듈 `quit`. 셸이 확인한 창 닫기 뒤의 끝내는 차례: 쓰는 중인 저장을 기다리고, 그새 편집이 오면 멈추고, UI 상태를 쓰고 그 답을 기다린 뒤 문서와 창을 닫고 `AssemblyEvent::Quit`을 낸다. 기다림은 쓰기의 사건으로만 끝난다(타이머 없음) | `QuitStep`, `Assembly::window_event`, `Assembly::check_quit`, `Assembly::finish_quit` |

@@ -156,10 +156,11 @@ fn entry() {
         write_stderr(STDERR_MARK);
     }
     let stop = Arc::new(AtomicBool::new(false));
-    let flood = (mode == SILENT).then(|| {
-        let stop = stop.clone();
-        std::thread::spawn(move || flood(&stop))
-    });
+    let mut flooding = None;
+    if mode == SILENT {
+        // Only this byte precedes the first request, so queue pressure cannot drop readiness.
+        write_stderr(&[STDERR_BYTE]);
+    }
     let mut input = io::stdin().lock();
     let mut line = String::new();
     loop {
@@ -167,6 +168,10 @@ fn entry() {
         match input.read_line(&mut line) {
             Ok(0) | Err(_) => break,
             Ok(_) => {}
+        }
+        if mode == SILENT && flooding.is_none() {
+            let stop = stop.clone();
+            flooding = Some(std::thread::spawn(move || flood(&stop)));
         }
         if answers {
             let request = Message::parse(line.trim_end().as_bytes()).unwrap();
@@ -180,7 +185,7 @@ fn entry() {
         }
     }
     stop.store(true, Ordering::SeqCst);
-    if let Some(flood) = flood {
+    if let Some(flood) = flooding {
         flood.join().unwrap();
     }
     if mode == BURST || mode == SILENT {
@@ -444,8 +449,26 @@ mod tests {
         ) {
             return;
         }
-        let mut link = launch(SILENT, Duration::from_millis(500));
+        let mut link = launch(SILENT, Duration::from_secs(30));
         let mut err = Slow(Vec::new());
+        let mut end = link.termination();
+        let mut ready = std::future::poll_fn(|cx| {
+            let event = link.poll_idle(&mut err, &mut end, cx);
+            if err.0.contains(&STDERR_BYTE) {
+                return std::task::Poll::Ready(());
+            }
+            assert!(
+                event.is_pending(),
+                "unexpected event before the peer's first stderr"
+            );
+            std::task::Poll::Pending
+        });
+        wait_until(&mut ready, Duration::from_secs(30)).expect("peer startup");
+        link.limit_replies(Duration::from_millis(500));
+        assert!(
+            err.0.contains(&STDERR_BYTE),
+            "first stderr before the timed request"
+        );
         let started = link.shutdown();
         assert!(matches!(link.wait_for(started, &mut err), Answer::Elapsed));
         assert!(link.stalled());

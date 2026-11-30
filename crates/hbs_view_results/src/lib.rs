@@ -220,6 +220,6 @@ mod view;
 mod words;
 /// The words this view shows of a record, for an AI operation that answers what the view shows
 /// (package AIC-F fix round 2, H1): each test's evidence rows and a channel's end state.
-pub use record::tests_evidence_in;
+pub use record::{test_page_evidence, tests_evidence_in};
 pub use view::{ResultsView, create_results};
 pub use words::end as end_state_text_in;

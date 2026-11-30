@@ -68,3 +68,6 @@ f-evidence {"en":"@EN@","ko":"@KO@"}
 f-end-state {"role":"@ROLE@","channel":"@CHANNEL@","state":{"spelling":"@SPELLING@","en":"@EN@","ko":"@KO@"}}
 c-packs {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_packs","arguments":{}}}
 f-pack {"id":"@ID@","version":"@VERSION@","place":"@PLACE@","state":{"spelling":"@SPELLING@","en":"@EN@","ko":"@KO@"}}
+alias-diagnostics {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_diagnostics","arguments":{"file":"alias/sample.hbt"}}}
+alias-export {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"export_test","arguments":{"source":"physical/sample.hbt","target":"edited.csv"}}}
+alias-save {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"save_document","arguments":{"path":"alias/sample.hbt"}}}

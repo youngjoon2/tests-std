@@ -80,7 +80,15 @@ fn layer_line(layer: CheckLayer, reason: Option<&LayerReason>, profile: Option<&
                 let language = crate::text::model_language(lang);
                 let why = hbs_schema::language::unavailable(
                     language,
-                    &hbs_workspace::layer_reason_with_cause_in(reason, language),
+                    &hbs_workspace::layer_reason_with_paths(reason, language, &|_| {
+                        match reason {
+                            LayerReason::ProjectFile(_) => {
+                                language.label("Project file", "프로젝트 파일")
+                            }
+                            _ => language.label("Profile input", "프로필 입력"),
+                        }
+                        .to_owned()
+                    }),
                 );
                 format!("{label}: {why}")
             }
@@ -138,14 +146,11 @@ struct Looked {
 
 impl Assembly {
     /// The open document at `path` as the problems panel and the views read it.
-    fn looked(&self, path: &Path, cx: &gpui::App) -> Result<Looked, Words> {
+    fn looked(&self, card: u64, given: &str, cx: &gpui::App) -> Result<Looked, Words> {
         let doc = self
-            .document_at(path, cx)
+            .selected_document(self.selected_file(card, 0).as_deref(), cx)
             .ok_or_else(|| word(StatusWord::DocumentIsNotOpen))?;
-        let root = self.project_root(cx);
-        let shown = super::look::project_path_of(root.as_deref(), &doc.path)
-            .and_then(text)
-            .ok_or_else(|| unwritable("path"))?;
+        let shown = text_of(given, "path")?;
         let analysis = self.models.analysis().and_then(|analysis| {
             let analysis = analysis.read(cx);
             let published = analysis
@@ -169,20 +174,15 @@ impl Assembly {
         card: u64,
         operation: &Arc<Operation>,
         approval: Approval,
-        paths: &[std::path::PathBuf],
         cx: &mut Context<Self>,
     ) {
         match &**operation {
             Operation::GetDiagnostics { file: None } => self.check_project_for(card, cx),
-            Operation::GetDiagnostics { file: Some(_) } | Operation::GetPlan { .. } => {
-                let looked = match paths.first().map(|path| self.looked(path, cx)) {
-                    Some(Ok(looked)) => looked,
-                    Some(Err(reason)) => {
+            Operation::GetDiagnostics { file: Some(file) } | Operation::GetPlan { file, .. } => {
+                let looked = match self.looked(card, file, cx) {
+                    Ok(looked) => looked,
+                    Err(reason) => {
                         self.could_not(card, reason, cx);
-                        return;
-                    }
-                    None => {
-                        self.could_not(card, super::misrouted(), cx);
                         return;
                     }
                 };
@@ -456,4 +456,89 @@ fn plan_facts(looked: Looked) -> Result<PlanFacts, Words> {
         plan: hbs_plan::render(plan),
         diagnostics,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_project_search_failure_reaches_diagnostics_with_its_role_and_cause() {
+        use hbs_workspace::{
+            CheckedFile, CheckedText, FileCheck, FindProjectError, ProjectCheckKey,
+            ProjectCheckReport, ProjectFileFault, ScanState,
+        };
+        let root = Path::new(r"C:\EXAMPLE\ancestor\project");
+        let candidate = root.parent().unwrap().join("hbstudio.toml");
+        let cause = std::io::Error::from_raw_os_error(5).to_string();
+        let reason = LayerReason::ProjectFile(ProjectFileFault::Search(FindProjectError::Read {
+            path: candidate.clone(),
+            detail: cause.clone(),
+        }));
+        let local = hbs_workspace::layer_reason_with_cause_in(
+            &reason,
+            hbs_schema::language::Language::English,
+        );
+        assert!(local.contains(candidate.to_str().unwrap()) && local.contains(&cause));
+        let report = ProjectCheckReport {
+            folder: root.into(),
+            key: ProjectCheckKey {
+                inputs: 1,
+                registry: None,
+                context: 1,
+            },
+            dut: None,
+            limit: 1,
+            left: 0,
+            scan: ScanState::Complete,
+            left_out: Arc::from([]),
+            files: Arc::from([CheckedFile {
+                path: root.join("sample.hbt").into(),
+                source: CheckedText::Disk,
+                check: FileCheck::Checked {
+                    text: Arc::new(TextDocument::parse(b"").unwrap()),
+                    findings: Arc::from([]),
+                    layers: Box::new([
+                        LayerState::Done,
+                        LayerState::Done,
+                        LayerState::Unavailable(reason),
+                    ]),
+                    profile: None,
+                },
+            }]),
+        };
+        let facts = project_facts(&report, Some(root), None).unwrap();
+        let [line] = facts.not_run.as_slice() else {
+            panic!("one unavailable layer")
+        };
+        for (message, role) in [(&line.en, "Project file"), (&line.ko, "프로젝트 파일")] {
+            assert!(
+                message.contains("sample.hbt")
+                    && message.contains(role)
+                    && message.contains(&cause),
+                "{message}"
+            );
+            assert!(!message.contains("ancestor"), "{message}");
+        }
+    }
+
+    #[test]
+    fn a_host_diagnostic_names_the_project_file_role_and_keeps_the_system_cause() {
+        let reason = LayerReason::ProjectFile(hbs_workspace::ProjectFileFault::File {
+            path: Path::new(r"C:\EXAMPLE\outside\hbstudio.toml").into(),
+            problem: hbs_workspace::ProjectFileProblem::Unreadable(hbs_workspace::IoFailure {
+                kind: std::io::ErrorKind::PermissionDenied,
+                os_code: None,
+                message: "EXAMPLE access denied".into(),
+            }),
+        });
+        let line = layer_line(CheckLayer::Bench, Some(&reason), None);
+        for (message, role) in [(line.en, "Project file"), (line.ko, "프로젝트 파일")] {
+            assert!(
+                message.contains(role) && message.contains("EXAMPLE access denied"),
+                "{message}"
+            );
+            assert!(!message.contains("outside"), "{message}");
+        }
+    }
 }

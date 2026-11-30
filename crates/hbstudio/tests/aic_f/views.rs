@@ -182,8 +182,10 @@ async fn the_packs_are_the_pack_managers(cx: &mut TestAppContext) {
             .problems()
             .iter()
             .map(|p| {
-                [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
-                    .map(|lang| hbs_view_packs::registry_problem_text_in(lang, p))
+                let local = hbs_view_packs::registry_problem_text_in(hbs_ui::UiLanguage::Korean, p);
+                let shared = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+                    .map(|lang| hbs_view_packs::registry_problem_fact_in(lang, p));
+                (local, shared)
             })
             .collect();
         (rows, packs, problems)
@@ -212,8 +214,12 @@ async fn the_packs_are_the_pack_managers(cx: &mut TestAppContext) {
         );
         assert!(shown.contains(&expected), "{shown}\n{expected}");
     }
-    for [en, ko] in &problems {
-        assert!(rows.iter().any(|r| r.ends_with(ko.as_str())), "{rows:?}");
+    assert!(
+        !shown.contains(&json_text(&o.scratch.root().display().to_string())),
+        "{shown}"
+    );
+    for (local, [en, ko]) in &problems {
+        assert!(rows.iter().any(|r| r.ends_with(local.as_str())), "{rows:?}");
         let expected = hand_raw(
             "f-evidence",
             &[("EN", &json_text(en)), ("KO", &json_text(ko))],

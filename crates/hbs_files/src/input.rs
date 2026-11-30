@@ -152,16 +152,25 @@ pub fn profile_name_of(path: &Path) -> Result<String, InputError> {
 
 impl InputError {
     pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        self.message_with_paths(lang, |path| path.display().to_string())
+    }
+
+    /// Formats structured file locations before composing the diagnostic.
+    pub fn message_with_paths(
+        &self,
+        lang: hbs_schema::language::Language,
+        show: impl Fn(&Path) -> String,
+    ) -> String {
         match self {
             Self::Read { path, detail } => hbs_schema::human_format!(
                 lang,
                 "{} · OS message: {detail}",
                 "{} · 운영체제 원문: {detail}",
-                path.display()
+                show(path)
             ),
             // The limit's own words in `lang`, not named the system's message (package FU-LIM).
             Self::Limit { path, exceeded } => {
-                format!("{} · {}", path.display(), exceeded.message_in(lang))
+                format!("{} · {}", show(path), exceeded.message_in(lang))
             }
             Self::DigestMismatch {
                 path,
@@ -171,11 +180,12 @@ impl InputError {
                 lang,
                 "{} · digest mismatch: expected {}, read {}",
                 "{} · 해시 불일치: 기대 {}, 읽은 값 {}",
-                path.display(),
+                show(path),
                 expected.hex(),
                 actual.hex()
             ),
             Self::PathForm { text } => {
+                let text = show(Path::new(text));
                 hbs_schema::human_format!(lang, "Invalid path · {text}", "잘못된 경로 · {text}")
             }
         }

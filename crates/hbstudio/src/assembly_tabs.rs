@@ -904,6 +904,16 @@ impl Assembly {
     /// `SaveRequested`: the document's save (49.5 item 1). A save refused at once is a failed
     /// save first and a notice (49.5 item 3).
     pub(super) fn save_requested(&mut self, tab: &TabId, then_close: bool, cx: &mut Context<Self>) {
+        self.save_selected_tab(tab, then_close, None, cx)
+    }
+
+    pub(super) fn save_selected_tab(
+        &mut self,
+        tab: &TabId,
+        then_close: bool,
+        selected: Option<Arc<hbs_workspace::HeldPath>>,
+        cx: &mut Context<Self>,
+    ) {
         if !then_close
             && self
                 .shell
@@ -941,10 +951,9 @@ impl Assembly {
                 }
             }
         }
-        let saving = self
-            .models
-            .documents
-            .update(cx, |documents, cx| documents.save(id, cx));
+        let saving = self.models.documents.update(cx, |documents, cx| {
+            documents.save_selected(id, hbs_workspace::SaveMode::IfUnchanged, selected, cx)
+        });
         match saving {
             Ok(_) => {
                 if then_close {

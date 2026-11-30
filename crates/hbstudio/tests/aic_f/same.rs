@@ -202,7 +202,16 @@ async fn an_unreadable_record_is_listed_with_its_reason(cx: &mut TestAppContext)
     o.send(&hand("c-records", &[]));
     let outcome = settled(&mut o, 1, false).await.unwrap();
     let shown = facts(&outcome);
-    let [en, ko] = reason;
+    let relative = std::path::Path::new(".hbstudio")
+        .join("runs")
+        .join("not-a-run");
+    let absolute = o.project.join(&relative);
+    let [en, ko] = reason.map(|message| {
+        message.replace(
+            absolute.to_string_lossy().as_ref(),
+            &relative.to_string_lossy(),
+        )
+    });
     let expected = hand_raw(
         "f-unreadable",
         &[
@@ -212,5 +221,80 @@ async fn an_unreadable_record_is_listed_with_its_reason(cx: &mut TestAppContext)
         ],
     );
     assert!(shown.contains(&expected), "{shown}");
+    o.finish();
+}
+
+#[cfg(windows)]
+#[gpui::test]
+async fn linked_document_operations_use_the_same_editor(cx: &mut TestAppContext) {
+    if supervised("aic_f::same::linked_document_operations_use_the_same_editor") {
+        return;
+    }
+    use std::{fs, os::windows::fs::symlink_dir};
+    let mut o = operated(cx, "aic-f-linked-document", b"language = 'en'\n", None).await;
+    let folder = o.project.join("physical");
+    let alias = o.project.join("alias");
+    fs::create_dir(&folder).unwrap();
+    let file = folder.join("sample.hbt");
+    let disk = b"test 1\n  step 1\n    wait 12 ms\n";
+    fs::write(&file, disk).unwrap();
+    symlink_dir(&folder, &alias).unwrap();
+    let shown = alias.join("sample.hbt");
+    o.h.update(|a, cx| a.open_document(&shown, NavTarget::Start, cx));
+    o.h.settle();
+    let docs = o.h.read(|a, _| a.models().documents().clone());
+    let id = docs.read_with(&o.h.cx, |d, _| {
+        d.ids()
+            .into_iter()
+            .find(|id| d.snapshot(*id).unwrap().path.as_ref() == shown)
+            .unwrap()
+    });
+    let replace = |o: &mut crate::aic_p::Operated, body: &str| {
+        docs.update(&mut o.h.cx, |d, cx| {
+            let snap = d.snapshot(id).unwrap();
+            d.edit(
+                id,
+                snap.revision,
+                &[hbs_text::Patch {
+                    range: hbs_text::ByteRange {
+                        start: 0,
+                        end: snap.text.as_bytes().len(),
+                    },
+                    text: body.into(),
+                }],
+                hbs_workspace::EditMerge::NewStep,
+                cx,
+            )
+            .unwrap();
+        });
+        o.h.settle();
+    };
+    replace(&mut o, "test 1\n  frobnicate now\n");
+    o.send(&hand("alias-diagnostics", &[]));
+    let diagnostics = facts(&settled(&mut o, 1, false).await.unwrap());
+    assert!(
+        diagnostics.contains("frobnicate") && diagnostics.contains("alias/sample.hbt"),
+        "{diagnostics}"
+    );
+    let edited = "test 1\n  step 1\n    wait 37 ms\n";
+    replace(&mut o, edited);
+    o.send(&hand("alias-export", &[]));
+    let exported = settled(&mut o, 2, true).await.unwrap();
+    assert!(
+        matches!(exported, Outcome::Performed { .. }),
+        "{exported:?}"
+    );
+    let csv = fs::read_to_string(o.project.join("edited.csv")).unwrap();
+    assert!(
+        csv.contains("waitTime=37") && !csv.contains("waitTime=12"),
+        "{csv}"
+    );
+    assert_eq!(fs::read(&file).unwrap(), disk);
+    o.send(&hand("alias-save", &[]));
+    let saved = settled(&mut o, 3, true).await.unwrap();
+    assert!(matches!(saved, Outcome::Performed { .. }), "{saved:?}");
+    assert_eq!(fs::read(&file).unwrap(), edited.as_bytes());
+    assert!(!docs.read_with(&o.h.cx, |d, _| d.snapshot(id).unwrap().dirty));
+    fs::remove_dir(&alias).unwrap();
     o.finish();
 }

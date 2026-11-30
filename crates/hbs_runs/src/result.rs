@@ -34,6 +34,15 @@ pub enum ResultsError {
 }
 impl ResultsError {
     pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        self.message_with_paths(lang, |path| path.display().to_string())
+    }
+
+    /// Formats structured file locations before composing the diagnostic.
+    pub fn message_with_paths(
+        &self,
+        lang: hbs_schema::language::Language,
+        show: impl Fn(&Path) -> String,
+    ) -> String {
         match self {
             Self::NoRecord => lang
                 .label(
@@ -45,7 +54,7 @@ impl ResultsError {
                 lang,
                 "Unavailable ({} · line {number} · missing final LF · {} bytes)",
                 "쓸 수 없음({} · {number}행 · 끝 LF 없음 · {}바이트)",
-                path.display(),
+                show(path),
                 raw.len()
             ),
             Self::LineTooLong {
@@ -56,13 +65,13 @@ impl ResultsError {
                 lang,
                 "Unavailable ({} · line {number} exceeds {limit} bytes)",
                 "쓸 수 없음({} · {number}행 · 기록 줄 {limit}바이트 초과)",
-                path.display()
+                show(path)
             ),
             Self::Read { path, detail } => hbs_schema::human_format!(
                 lang,
                 "Unavailable ({}: {})",
                 "쓸 수 없음({}: {})",
-                path.display(),
+                show(path),
                 detail.text(lang)
             ),
         }

@@ -193,16 +193,25 @@ fn boxed(excerpt: Option<Excerpt>) -> Option<Box<Excerpt>> {
 
 impl ChainError {
     pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        self.message_with_paths(lang, |path| path.display().to_string())
+    }
+
+    /// Formats structured file locations before composing the diagnostic.
+    pub fn message_with_paths(
+        &self,
+        lang: hbs_schema::language::Language,
+        show: impl Fn(&Path) -> String,
+    ) -> String {
         match self {
-            Self::Input(e) => e.message_in(lang),
+            Self::Input(e) => e.message_with_paths(lang, show),
             Self::Toml { path, error } => {
-                format!("{} · {}", path.display(), error.message_in(lang))
+                format!("{} · {}", show(path), error.message_in(lang))
             }
             Self::NotText {
                 path, valid_up_to, ..
             } => format!(
                 "{} · {}",
-                path.display(),
+                show(path),
                 TomlError::InvalidUtf8 {
                     valid_up_to: *valid_up_to
                 }
@@ -212,20 +221,20 @@ impl ChainError {
                 lang,
                 "{} · profile inheritance cycle: {}",
                 "{} · 프로필 상속 순환: {}",
-                path.display(),
+                show(path),
                 names.join(" → ")
             ),
             Self::TooDeep { path, limit, .. } => hbs_schema::human_format!(
                 lang,
                 "{} · profile chain exceeds {limit} layers",
                 "{} · 프로필 사슬 길이 한도 {limit} 초과",
-                path.display()
+                show(path)
             ),
             Self::ExtendsForm { path, .. } => hbs_schema::human_format!(
                 lang,
                 "{} · extends requires a profile name",
                 "{} · extends에 프로필 이름 필요",
-                path.display()
+                show(path)
             ),
             Self::LengthMismatch { expected, read } => hbs_schema::human_format!(
                 lang,

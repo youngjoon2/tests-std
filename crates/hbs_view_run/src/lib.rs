@@ -186,6 +186,8 @@ pub enum OperationStep {
 #[derive(Clone, Debug)]
 pub struct OperationStart {
     pub file: Arc<Path>,
+    /// The project file opened and checked for this operation.
+    pub selected: Arc<hbs_workspace::HeldPath>,
     pub scope: RunScope,
     pub debug: bool,
     /// The start's choices that are the operation's own: its `started_by` (the rest of the
