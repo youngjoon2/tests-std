@@ -1,5 +1,17 @@
 use super::*;
 
+fn show_grid(
+    view: &mut TestFormatView,
+    grid: crate::csv_grid::Grid,
+    cx: &mut gpui::Context<TestFormatView>,
+) {
+    let width = grid.min_width_rem(
+        view.appearance.read(cx).snapshot().metrics,
+        cx.text_system().clone(),
+    );
+    view.show_grid(grid, width, cx);
+}
+
 #[gpui::test]
 fn csv_headers_fit_at_ui14_and_details_follow_the_painted_selection(cx: &mut gpui::TestAppContext) {
     for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
@@ -18,7 +30,11 @@ fn csv_headers_fit_at_ui14_and_details_follow_the_painted_selection(cx: &mut gpu
         });
         let csv = "TC#,Sequence,Command,Params,WindowTime,Description\n1,1,Wait,waitTime=2,0,\n1,1,Wait,waitTime=5,0,\n";
         view.update(w, |v, cx| {
-            v.show_grid(crate::csv_grid::Grid::converted(csv, &doc.text, lang), cx)
+            show_grid(
+                v,
+                crate::csv_grid::Grid::converted(csv, &doc.text, lang),
+                cx,
+            )
         });
         w.run_until_parked();
         w.update(|window, cx| window.draw(cx).clear(cx));
@@ -75,6 +91,55 @@ fn csv_headers_fit_at_ui14_and_details_follow_the_painted_selection(cx: &mut gpu
 }
 
 #[gpui::test]
+fn zoomed_params_keeps_the_longest_value_inside_its_code_cell(cx: &mut gpui::TestAppContext) {
+    let doc = hbs_workspace::fixtures::snapshot_lf("test 1\n  step 1\n    wait 2 ms\n");
+    let (view, w) = cx.add_window_view(|window, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        look.update(cx, |look, cx| {
+            look.set_fonts(
+                hbs_ui::metrics::FontSize::new(18).unwrap(),
+                hbs_ui::metrics::FontSize::new(19).unwrap(),
+                cx,
+            );
+        });
+        let docs = cx.new(Documents::new);
+        TestFormatView::new(doc.id, Format::Hbt, false, docs, None, look, cx)
+    });
+    let params = "text=ecu_a;count=0;flag=false";
+    let csv = format!("TC#,Sequence,Command,Params,WindowTime,Description\n1,1,Send,{params},0,\n");
+    w.simulate_resize(gpui::size(gpui::px(675.), gpui::px(420.)));
+    w.run_until_parked();
+    view.update(w, |v, cx| {
+        show_grid(
+            v,
+            crate::csv_grid::Grid::converted(&csv, &doc.text, hbs_ui::UiLanguage::English),
+            cx,
+        )
+    });
+    w.run_until_parked();
+    w.update(|window, cx| window.draw(cx).clear(cx));
+    let cell = w.debug_bounds("csv-cell-0-4").unwrap();
+    let required = w.update(|win, _| {
+        win.text_system()
+            .layout_line(
+                params,
+                gpui::px(19.),
+                &[gpui::TextRun {
+                    len: params.len(),
+                    font: gpui::font(hbs_ui::metrics::CODE_FONT_FAMILY),
+                    ..Default::default()
+                }],
+                None,
+            )
+            .width
+    });
+    assert!(
+        cell.size.width >= required && cell.size.height >= gpui::px(19.),
+        "{cell:?}, needs {required:?}"
+    );
+}
+
+#[gpui::test]
 fn refusal_activation_emits_the_original_line_for_keyboard_and_double_click(
     cx: &mut gpui::TestAppContext,
 ) {
@@ -106,7 +171,8 @@ fn refusal_activation_emits_the_original_line_for_keyboard_and_double_click(
     w.simulate_resize(gpui::size(gpui::px(420.), gpui::px(720.)));
     w.run_until_parked();
     view.update(w, |v, cx| {
-        v.show_grid(
+        show_grid(
+            v,
             crate::csv_grid::Grid::refusals(&errors, hbs_ui::UiLanguage::English),
             cx,
         );
@@ -174,7 +240,8 @@ fn csv_slot_bands_hover_and_selection_fill_the_entire_row(cx: &mut gpui::TestApp
             TestFormatView::new(doc.id, Format::Hbt, false, docs, None, look, cx)
         });
         view.update(w, |v, cx| {
-            v.show_grid(
+            show_grid(
+                v,
                 crate::csv_grid::Grid::converted(csv, &doc.text, hbs_ui::UiLanguage::English),
                 cx,
             )

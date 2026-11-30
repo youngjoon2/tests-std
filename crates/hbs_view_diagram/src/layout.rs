@@ -76,6 +76,7 @@ pub(crate) struct Layout {
     /// a known length.
     pub axis: Option<Axis>,
     pub caption: Option<SharedString>,
+    pub caption_parts: Option<(SharedString, Option<SharedString>)>,
     /// The marks with a known length, before the axis is known.
     timed: Vec<Timed>,
 }
@@ -118,6 +119,7 @@ impl Layout {
             lines: HashMap::new(),
             axis: None,
             caption: None,
+            caption_parts: None,
             timed: Vec::new(),
         };
         layout.block(&projection.setup, "setup", None, text, analysis);
@@ -256,7 +258,20 @@ impl Layout {
                 mark.shape = Some(shape);
             }
         }
-        self.caption = Some(crate::drawing::axis_caption(self.lang, &axis).into());
+        let caption = crate::drawing::axis_caption(self.lang, &axis);
+        let words = caption
+            .split_once(" · ")
+            .map_or(caption.as_str(), |(_, words)| words);
+        let (prefix, status) = words
+            .rsplit_once(", ")
+            .map_or((words, None), |(prefix, status)| {
+                (
+                    &words[..prefix.len() + 1],
+                    Some(SharedString::from(status.to_owned())),
+                )
+            });
+        self.caption_parts = Some((prefix.to_owned().into(), status));
+        self.caption = Some(caption.into());
         self.axis = Some(axis);
     }
     fn add_unresolved(&mut self, analysis: &hbs_workspace::DocumentAnalysis, text: &TextDocument) {

@@ -57,9 +57,9 @@ impl AttachmentChoice {
             None => lang.label("step (untitled)", "step (제목 없음)").to_owned(),
         };
         let lines = if s.first == s.last {
-            hbs_ui::ui_format!(lang, "line {}", "줄 {}", s.first)
+            hbs_ui::ui_format!(lang, "line {}", "{}줄", s.first)
         } else {
-            hbs_ui::ui_format!(lang, "lines {}–{}", "줄 {}–{}", s.first, s.last)
+            hbs_ui::ui_format!(lang, "lines {}–{}", "{}–{}줄", s.first, s.last)
         };
         Some(hbs_ui::ui_format!(
             lang,

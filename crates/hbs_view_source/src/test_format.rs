@@ -17,7 +17,7 @@ use std::{rc::Rc, sync::Arc};
 
 enum Preview {
     Text(Lines),
-    Grid(crate::csv_grid::Grid),
+    Grid(crate::csv_grid::Grid, f32),
 }
 
 struct Lines {
@@ -192,7 +192,12 @@ impl TestFormatView {
         self.export = Some(Rc::new(export));
         cx.notify();
     }
-    fn show_grid(&mut self, grid: crate::csv_grid::Grid, cx: &mut Context<Self>) {
+    fn show_grid(
+        &mut self,
+        grid: crate::csv_grid::Grid,
+        min_table_width: f32,
+        cx: &mut Context<Self>,
+    ) {
         use hbs_ui::table::{Table, TableEvent};
         let lang = self.appearance.read(cx).snapshot().language;
         let cols = match grid.columns(lang) {
@@ -212,7 +217,6 @@ impl TestFormatView {
             }
         };
         let grid = Rc::new(grid);
-        let min_table_width = if grid.refused { 55. } else { 55.5 };
         let data = grid.clone();
         let slots = grid.clone();
         let look = self.appearance.clone();
@@ -310,18 +314,22 @@ impl TestFormatView {
             });
         let raw = self.raw;
         let source = self.source;
+        let metrics = self.appearance.read(cx).snapshot().metrics;
+        let fonts = cx.text_system().clone();
         let work = cx.background_spawn(async move {
+            let preview = |grid: crate::csv_grid::Grid| {
+                let width = grid.min_width_rem(metrics, fonts.clone());
+                Preview::Grid(grid, width)
+            };
             let text = if raw {
                 std::borrow::Cow::Borrowed(doc.text.as_str())
             } else if let Some(r) = ready {
                 match convert(&doc.text, source, &r.registry) {
                     Ok(s) if source == Format::Hbt => {
-                        return Preview::Grid(crate::csv_grid::Grid::converted(
-                            &s, &doc.text, lang,
-                        ));
+                        return preview(crate::csv_grid::Grid::converted(&s, &doc.text, lang));
                     }
                     Err(err) if source == Format::Hbt => {
-                        return Preview::Grid(crate::csv_grid::Grid::refusals(&err, lang));
+                        return preview(crate::csv_grid::Grid::refusals(&err, lang));
                     }
                     Ok(s) => std::borrow::Cow::Owned(s),
                     Err(err) => {
@@ -379,7 +387,7 @@ impl TestFormatView {
                         s.targets = Rc::new(lines.targets.clone());
                         s.tree.update(cx, |t, cx| t.set_source(Rc::new(lines), cx));
                     }
-                    Preview::Grid(grid) => s.show_grid(grid, cx),
+                    Preview::Grid(grid, width) => s.show_grid(grid, width, cx),
                 }
                 cx.notify();
             });

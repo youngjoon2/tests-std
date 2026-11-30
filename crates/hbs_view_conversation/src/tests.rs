@@ -714,7 +714,7 @@ fn a_step_range_chip_shows_its_range_and_base_and_a_stale_one_says_so() {
     for (lang, range, file) in [
         (
             hbs_ui::UiLanguage::Korean,
-            "step 범위 · test Review · step Delay · 줄 4–5",
+            "step 범위 · test Review · step Delay · 4–5줄",
             "열지 않은 파일 · tests",
         ),
         (
@@ -739,7 +739,7 @@ fn a_step_range_chip_shows_its_range_and_base_and_a_stale_one_says_so() {
     };
     assert_eq!(
         untitled.step_text(hbs_ui::UiLanguage::Korean).as_deref(),
-        Some("step 범위 · test Review · step (제목 없음) · 줄 9")
+        Some("step 범위 · test Review · step (제목 없음) · 9줄")
     );
     cx.update(|_, cx| {
         panel.update(cx, |p, cx| {
@@ -748,7 +748,7 @@ fn a_step_range_chip_shows_its_range_and_base_and_a_stale_one_says_so() {
     });
     assert!(drawn(
         &mut cx,
-        "step 범위 · test Review · step Delay · 줄 4–5"
+        "step 범위 · test Review · step Delay · 4–5줄"
     ));
     assert!(drawn(&mut cx, "기준 판 7"));
     assert!(drawn(&mut cx, "열지 않은 파일 · tests"));
@@ -764,7 +764,7 @@ fn a_step_range_chip_shows_its_range_and_base_and_a_stale_one_says_so() {
     cx.update(|_, cx| panel.update(cx, |p, cx| p.attachment_labels(vec![stale.clone()], cx)));
     assert!(drawn(
         &mut cx,
-        "step 범위 · test Review · step Delay · 줄 4–5"
+        "step 범위 · test Review · step Delay · 4–5줄"
     ));
     assert!(
         cx.debug_bounds(status_selector(hbs_ui::icons::Icon::Refresh, "낡음"))
@@ -790,7 +790,7 @@ fn a_step_range_chip_shows_its_range_and_base_and_a_stale_one_says_so() {
         details,
         [
             Some(
-                "첨부됨 · 선택하여 제거 · step 범위 · test Review · step Delay · 줄 4–5 · 낡음"
+                "첨부됨 · 선택하여 제거 · step 범위 · test Review · step Delay · 4–5줄 · 낡음"
                     .to_owned()
             ),
             Some("열지 않은 파일 · tests".to_owned()),

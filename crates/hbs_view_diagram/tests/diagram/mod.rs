@@ -96,6 +96,38 @@ fn selected_source_line_and_legend_show_timing_without_assigning_an_unknown_leng
 }
 
 #[gpui::test]
+fn scrolling_the_narrow_information_pane_reveals_the_last_legend_item(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, point, px, size};
+
+    let mut h = open(cx);
+    h.cx.simulate_resize(size(px(520.), px(345.)));
+    let doc = snapshot(&mut h);
+    publish(&mut h, hand::projection_suite());
+    h.update(|view, w, cx| view.select_line(doc.text.lines()[20].id, w, cx))
+        .unwrap();
+    h.draw();
+    let viewport = h.cx.debug_bounds("diagram-information").unwrap();
+    let last = h.cx.debug_bounds("diagram-legend-unknown").unwrap();
+    assert!(
+        last.bottom() > viewport.bottom(),
+        "{last:?} in {viewport:?}"
+    );
+    h.cx.simulate_event(ScrollEvent {
+        position: viewport.center(),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-600.))),
+        modifiers: Modifiers::none(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::default(),
+    });
+    h.draw();
+    let last = h.cx.debug_bounds("diagram-legend-unknown").unwrap();
+    assert!(
+        viewport.contains(&last.center()),
+        "{last:?} in {viewport:?}"
+    );
+}
+
+#[gpui::test]
 fn hand_projection_draws_single_and_delayed_windows_and_relative_holds(cx: &mut TestAppContext) {
     let mut h = open(cx);
     let doc = snapshot(&mut h);

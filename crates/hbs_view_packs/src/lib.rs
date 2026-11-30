@@ -303,6 +303,7 @@ impl PacksPanel {
                 },
                 cx,
             );
+            list.set_scrollbar(true, cx);
             // Ctrl+C copies the chosen detail line as drawn (FR-UXB-13): a digest, a path.
             list.set_copy_text(move |i, _| copied.borrow().get(i).map(|line| line.text.clone()));
             list

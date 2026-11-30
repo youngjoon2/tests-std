@@ -15,6 +15,7 @@ impl StepsView {
         painted.borrow_mut().clear();
         div()
             .id("slot-navigation")
+            .relative()
             .track_focus(&self.slot_focus)
             .flex_1()
             .min_h_0()
@@ -364,18 +365,15 @@ impl StepsView {
                                             .min_h(px(size.rem_pixels(1.9)))
                                             .bg(style.theme.color(Token::TabBarBackground))
                                             .child(
-                                                div()
-                                                    .flex_1()
-                                                    .min_w_0()
+                                                div().flex_1().min_w_0().child(
+                                                    hbs_ui::TruncatedLabel::new(
+                                                        ("slot-block", i),
+                                                        name.to_owned(),
+                                                        look.clone(),
+                                                    )
                                                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                                                    .child(
-                                                        hbs_ui::TruncatedLabel::new(
-                                                            ("slot-block", i),
-                                                            name.to_owned(),
-                                                            look.clone(),
-                                                        )
-                                                        .with_tooltip(g.clone()),
-                                                    ),
+                                                    .with_tooltip(g.clone()),
+                                                ),
                                             )
                                             .child(
                                                 hbs_ui::painted_text(place.to_owned())
@@ -395,6 +393,7 @@ impl StepsView {
                 })
                 .size_full(),
             )
+            .child(self.slot_bar.element(style))
             .into_any_element()
     }
 

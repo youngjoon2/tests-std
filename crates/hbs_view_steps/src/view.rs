@@ -167,6 +167,9 @@ pub struct StepsView {
     row_offset: usize,
     slot_focus: FocusHandle,
     slot_scroll: gpui::ListState,
+    slot_bar: hbs_ui::scrollbar::Scrollbar,
+    detail_scroll: gpui::ScrollHandle,
+    detail_bar: hbs_ui::scrollbar::Scrollbar,
     #[cfg(feature = "fixtures")]
     painted_slots: Rc<RefCell<Vec<PaintedSlot>>>,
     detail_go: FocusHandle,
@@ -278,13 +281,24 @@ pub fn create_steps(
         // Measure two cards beyond the viewport so a wheel can reveal unmeasured rows.
         let metrics = appearance.read(cx).snapshot().metrics;
         let overdraw = px(metrics.rem_pixels(2. * CARD_HEIGHT_REM));
+        let slot_scroll = gpui::ListState::new(0, gpui::ListAlignment::Top, overdraw);
+        let detail_scroll = gpui::ScrollHandle::new();
         let mut view = StepsView {
+            slot_bar: hbs_ui::scrollbar::Scrollbar::new(
+                hbs_ui::scrollbar::ScrollAxis::Vertical,
+                slot_scroll.clone(),
+            ),
+            detail_bar: hbs_ui::scrollbar::Scrollbar::new(
+                hbs_ui::scrollbar::ScrollAxis::Vertical,
+                detail_scroll.clone(),
+            ),
+            detail_scroll,
             document,
             services,
             appearance,
             tree,
             slot_focus: focus_handle(tab_index, cx),
-            slot_scroll: gpui::ListState::new(0, gpui::ListAlignment::Top, overdraw),
+            slot_scroll,
             #[cfg(feature = "fixtures")]
             painted_slots: Default::default(),
             detail_go: focus_handle(tab_index + 8, cx),
@@ -1506,11 +1520,11 @@ impl Render for StepsView {
                             ),
                     )
                     .child(
-                        div()
+                        div().relative().w(relative(0.28)).min_w_0().child(div()
                             .id("slot-details")
                             .debug_selector(|| "slots-region-details".into())
-                            .w(relative(0.28))
-                            .min_w_0()
+                            .size_full()
+                            .track_scroll(&self.detail_scroll)
                             .overflow_y_scroll()
                             .child(style
                             .section(lang.label("Details", "상세"))
@@ -1567,11 +1581,11 @@ impl Render for StepsView {
                                     } else {
                                         detail = detail.child(style.code_box(row.label.clone())).children(go);
                                     }
-                                    if let Some(timing) = row.detail.clone() {
+                                    if let Some(timing) = row.line.and_then(|line| self.built.as_ref()?.plans.get(&line)) {
                                         detail = detail.child(detail_phrase(style, lang.label("Plan", "계획"), timing, false));
                                     }
                                     if let Some(reading) = row.line.and_then(|line| self.slot()?.readings.get(&line)) {
-                                        detail = detail.child(detail_phrase(style, lang.label("Reading", "읽기"), reading.clone(), true));
+                                        detail = detail.child(detail_phrase(style, lang.label("Reading", "읽기"), reading, true));
                                     }
                                     detail
                                 },
@@ -1590,7 +1604,7 @@ impl Render for StepsView {
                                             lang.label("Rows", "행"),
                                             hbs_ui::painted_text(slot.row_count.to_string()), gpui::px(64.))),
                                 )
-                            })),
+                            }))).child(self.detail_bar.element(style)),
                     ),
             )
     }
@@ -1600,34 +1614,21 @@ impl Render for StepsView {
 fn detail_phrase(
     style: hbs_ui::UiStyle,
     key: &'static str,
-    text: SharedString,
+    phrase: &crate::slots::DetailPhrase,
     reading: bool,
 ) -> gpui::Div {
-    let (body, status) = if reading {
-        text.rsplit_once(", ")
-            .map_or((text.as_str(), None), |(body, status)| {
-                (&text[..body.len() + 1], Some(status))
-            })
-    } else {
-        (text.as_str(), None)
-    };
-    let mut words = body.split_whitespace().peekable();
-    let mut value = div().flex().flex_wrap().gap_x(px(style.metrics.space()));
-    while let Some(word) = words.next() {
-        let number = word.chars().next().is_some_and(|c| c.is_ascii_digit());
-        let phrase = if number
-            && let Some(unit) =
-                words.next_if(|unit| matches!(*unit, "ns" | "µs" | "μs" | "us" | "ms" | "s"))
-        {
-            format!("{word} {unit}")
-        } else {
-            word.to_owned()
-        };
-        value = value.child(hbs_ui::painted_text(phrase).whitespace_nowrap());
-    }
-    if let Some(status) = status {
-        value = value.child(hbs_ui::painted_text(status.to_owned()).whitespace_nowrap());
-    }
+    let text = phrase.text.clone();
+    let value = div()
+        .flex()
+        .flex_wrap()
+        .gap_x(px(style.metrics.space()))
+        .children(
+            phrase
+                .chunks
+                .iter()
+                .cloned()
+                .map(|chunk| hbs_ui::painted_text(chunk).whitespace_nowrap()),
+        );
     div()
         .flex()
         .flex_wrap()

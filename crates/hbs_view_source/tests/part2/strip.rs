@@ -64,8 +64,25 @@ fn a_zoomed_toolbar_yields_path_space_before_the_pack_state(cx: &mut TestAppCont
         let state = win
             .debug_bounds("text:Product location (unverified)")
             .expect("pack admission state");
+        let metrics = look.read_with(win, |a, _| a.snapshot().metrics);
+        let first = win.debug_bounds("source-indicator-0").unwrap();
+        let first_number = win.debug_bounds("source-indicator-count-0").unwrap();
+        let next = win.debug_bounds("source-indicator-1").unwrap();
+        let icon_end = first.left() + px(metrics.rem_pixels(0.85));
+        assert!((first_number.left() - icon_end - metrics.scaled_px(5.)).abs() < px(1.));
+        assert!((next.left() - first_number.right() - metrics.status_item_gap()).abs() < px(1.));
         let path_box = win.debug_bounds("source-toolbar-breadcrumb");
-        let name_box = win.debug_bounds("text:std");
+        let name_box = win
+            .debug_bounds("text:std")
+            .expect("pack name or its ellipsis");
+        let visible = name_box.intersect(&gpui::Bounds::new(
+            gpui::point(px(0.), px(0.)),
+            size(px(width), px(48.)),
+        ));
+        assert!(
+            visible.size.width >= px(10.) && visible.right() <= state.left(),
+            "{width}: {visible:?}"
+        );
         assert!(
             state.left() >= px(0.) && state.right() <= px(width + 1.),
             "{width}: {state:?}, path {path_box:?}, pack name {name_box:?}"

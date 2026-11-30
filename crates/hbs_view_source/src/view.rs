@@ -211,7 +211,8 @@ impl SourceView {
     }
     fn toolbar(&self, path: Option<gpui::AnyView>, cx: &App) -> gpui::Div {
         let style = self.appearance.read(cx).snapshot();
-        let compact_gap = style.metrics.scaled_px(1.5);
+        let gap = px(style.metrics.space());
+        let item_gap = style.metrics.status_item_gap();
         let mut strip = div()
             .flex()
             .w_full()
@@ -219,7 +220,7 @@ impl SourceView {
             .overflow_hidden()
             .justify_end()
             .items_center()
-            .gap(compact_gap);
+            .gap(gap);
         let mut trail = div()
             .debug_selector(|| "source-toolbar-breadcrumb".into())
             .flex()
@@ -227,7 +228,7 @@ impl SourceView {
             .flex_1()
             // Path and scope share spare space once the diagnostic counts and
             // the full pack status have been laid out.
-            .flex_basis(px(style.metrics.rem_pixels(14.)))
+            .flex_basis(px(style.metrics.rem_pixels(5.1)))
             .overflow_hidden()
             .items_center()
             .gap(style.metrics.scaled_px(1.));
@@ -275,7 +276,8 @@ impl SourceView {
                     .child(path),
             )
         });
-        strip = strip.child(trail.when_some(title, |bar, title| {
+        let has_scope = title.is_some();
+        let trail = trail.when_some(title, |bar, title| {
             bar.min_w(px(style.metrics.rem_pixels(5.1)))
                 .child(style.breadcrumb_separator())
                 .child(
@@ -290,7 +292,11 @@ impl SourceView {
                             self.appearance.clone(),
                         )),
                 )
-        }));
+        });
+        let mut counts = div().flex().flex_none().items_center().gap(item_gap);
+        let mut others = Vec::new();
+        let mut has_counts = false;
+        let mut has_pack_state = false;
         for (i, (item, &(icon, tone))) in language
             .strip
             .iter()
@@ -308,15 +314,19 @@ impl SourceView {
             let full = item.text.clone();
             let look = self.appearance.clone();
             if item.kind == StripKind::Pack {
+                has_pack_state = true;
                 let (name, state) = full.split_once(": ").unwrap_or(("", &full));
                 // Separate flex items keep the actual admission state visible as the path
                 // and pack name surrender space to the fixed toolbar controls.
-                strip = strip
+                let pack = div()
+                    .flex()
+                    .items_center()
+                    .gap(gap)
+                    .ml(item_gap - gap)
                     .child(
                         div()
                             .id(("strip-pack-icon", i))
                             .flex_none()
-                            .ml(style.metrics.status_item_gap() - compact_gap)
                             .child(icon.draw_status(style.theme, color, style.metrics))
                             .tooltip({
                                 let full = full.clone();
@@ -331,7 +341,7 @@ impl SourceView {
                     )
                     .child(
                         div()
-                            .min_w_0()
+                            .min_w(px(style.metrics.rem_pixels(1.05)))
                             .max_w(px(style.metrics.rem_pixels(8.)))
                             .child(
                                 hbs_ui::TruncatedLabel::new(
@@ -346,7 +356,6 @@ impl SourceView {
                     .child(
                         hbs_ui::painted_text(state.to_owned())
                             .id(("strip-pack-state", i))
-                            .ml(px(style.metrics.space()) - compact_gap)
                             .flex_none()
                             .whitespace_nowrap()
                             .text_size(px(style.metrics.secondary_size()))
@@ -355,6 +364,7 @@ impl SourceView {
                                     .into()
                             }),
                     );
+                others.push(pack.into_any_element());
                 continue;
             }
             let short = match item.kind {
@@ -362,43 +372,66 @@ impl SourceView {
                 StripKind::VerifiedPack => None,
                 _ => Some(full.to_string()),
             };
-            strip = strip.child(
-                div()
-                    .id(("source-indicator", i))
-                    .when(item.kind == StripKind::VerifiedPack, |d| {
-                        d.ml(style.metrics.status_item_gap() - compact_gap)
-                    })
-                    .flex()
-                    .min_w_0()
-                    .items_center()
-                    .gap(compact_gap)
-                    .child(icon.draw_status(style.theme, color, style.metrics))
-                    .when_some(short, |indicator, text| {
-                        if matches!(item.kind, StripKind::Count(_)) {
-                            indicator.flex_shrink_0().child(
-                                hbs_ui::painted_text(text)
-                                    .debug_selector(move || format!("source-indicator-count-{i}"))
-                                    .text_size(px(style.metrics.secondary_size()))
-                                    .text_color(style.theme.color(Token::TextMuted)),
+            let indicator = div()
+                .id(("source-indicator", i))
+                .debug_selector(move || format!("source-indicator-{i}"))
+                .when(item.kind == StripKind::VerifiedPack, |d| {
+                    d.ml(item_gap - gap)
+                })
+                .flex()
+                .min_w_0()
+                .items_center()
+                .gap(style.metrics.scaled_px(5.))
+                .child(icon.draw_status(style.theme, color, style.metrics))
+                .when_some(short, |indicator, text| {
+                    if matches!(item.kind, StripKind::Count(_)) {
+                        indicator.flex_shrink_0().child(
+                            hbs_ui::painted_text(text)
+                                .debug_selector(move || format!("source-indicator-count-{i}"))
+                                .text_size(px(style.metrics.secondary_size()))
+                                .text_color(style.theme.color(Token::TextMuted)),
+                        )
+                    } else {
+                        indicator.max_w(px(style.metrics.rem_pixels(11.))).child(
+                            hbs_ui::TruncatedLabel::new(
+                                ("source-strip-item", i),
+                                text,
+                                self.appearance.clone(),
                             )
-                        } else {
-                            indicator.max_w(px(style.metrics.rem_pixels(11.))).child(
-                                hbs_ui::TruncatedLabel::new(
-                                    ("source-strip-item", i),
-                                    text,
-                                    self.appearance.clone(),
-                                )
-                                .secondary()
-                                .with_tooltip(item.text.clone()),
-                            )
-                        }
-                    })
-                    .tooltip(move |_, cx| {
-                        cx.new(|cx| hbs_ui::Tooltip::new(full.clone(), look.clone(), cx))
-                            .into()
-                    }),
-            );
+                            .secondary()
+                            .with_tooltip(item.text.clone()),
+                        )
+                    }
+                })
+                .tooltip(move |_, cx| {
+                    cx.new(|cx| hbs_ui::Tooltip::new(full.clone(), look.clone(), cx))
+                        .into()
+                });
+            if matches!(item.kind, StripKind::Count(_)) {
+                has_counts = true;
+                counts = counts.child(indicator);
+            } else {
+                others.push(indicator.into_any_element());
+            }
         }
+        // When the fixed status and controls leave too little room, the counts
+        // wrap under the path. Both lines still fit the shell's toolbar height.
+        let path_counts = div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .when(has_scope, |group| {
+                group.min_w(px(style.metrics.rem_pixels(5.1)))
+            })
+            .items_center()
+            .justify_end()
+            .when(has_pack_state, |row| row.flex_wrap())
+            .flex_basis(px(style.metrics.rem_pixels(32.)))
+            .gap_x(gap)
+            .line_height(px(style.metrics.rem_pixels(0.98)))
+            .child(trail)
+            .when(has_counts, |row| row.child(counts));
+        strip = strip.child(path_counts).children(others);
         strip
             // The breakpoints' words are state words (`ux.md` 3): a label with its icon
             // (FR-UXA-24).

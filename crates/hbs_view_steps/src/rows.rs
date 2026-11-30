@@ -38,6 +38,7 @@ impl FoldKey {
 }
 
 pub(crate) struct Built {
+    pub(crate) plans: HashMap<LineId, crate::slots::DetailPhrase>,
     pub(crate) short: HashMap<LineId, crate::slots::SlotRowSummary>,
     pub(crate) originals: HashMap<LineId, (usize, SharedString)>,
     pub(crate) skipped: Vec<usize>,
@@ -498,6 +499,14 @@ impl Built {
             &lanes,
             lang,
         );
+        let plans = builder
+            .lines
+            .iter()
+            .filter_map(|(&line, &index)| {
+                let detail = builder.rows[index].detail.clone()?;
+                Some((line, crate::slots::DetailPhrase::new(detail, false)))
+            })
+            .collect();
         let originals = builder
             .lines
             .keys()
@@ -521,6 +530,7 @@ impl Built {
                 .filter_map(|id| builder.lines.get(id).copied())
                 .collect(),
             local_cards,
+            plans,
             short,
             originals,
             slots,

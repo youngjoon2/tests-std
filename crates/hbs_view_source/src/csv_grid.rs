@@ -39,6 +39,41 @@ fn source_excerpt(raw: &str) -> String {
 }
 
 impl Grid {
+    /// Preserve the complete parameter cell for every converted row. Measure while
+    /// preparing the grid, using the font and zoom the window will draw.
+    pub fn min_width_rem(
+        &self,
+        metrics: hbs_ui::metrics::UiMetrics,
+        fonts: std::sync::Arc<gpui::TextSystem>,
+    ) -> f32 {
+        if self.refused {
+            return 55.;
+        }
+        let text = gpui::WindowTextSystem::new(fonts);
+        let font = gpui::font(hbs_ui::metrics::CODE_FONT_FAMILY);
+        let width = self
+            .rows
+            .iter()
+            .map(|row| {
+                let params = &row.cells[4];
+                let run = gpui::TextRun {
+                    len: params.len(),
+                    font: font.clone(),
+                    ..Default::default()
+                };
+                f32::from(
+                    text.layout_line(params, gpui::px(metrics.content_font_size()), &[run], None)
+                        .width,
+                )
+            })
+            .fold(0., f32::max);
+        // The seven fixed columns occupy 42.5 rem. The table insets each cell
+        // by the regular padding on both sides and draws a one-DIP separator.
+        42.5 + ((width.ceil() + metrics.padding() * 2. + metrics.line() * 2.)
+            / metrics.rem_pixels(1.))
+        .max(13.)
+    }
+
     pub fn columns(&self, lang: UiLanguage) -> Result<TableColumns, TableError> {
         use ColumnWidth::{Flex, Rem};
         let fields: &[(&str, ColumnWidth)] = if self.refused {
