@@ -24,8 +24,9 @@ pub fn saved_bench_files(
 /// both languages. Blocking: the caller runs it on its background executor.
 pub fn saved_bench_devices(
     bench: &Path,
+    shown: &Path,
 ) -> Result<Vec<(hbs_schema::Name, hbs_schema::TypeName)>, hbs_schema::language::LocalizedText> {
-    Ok(saved_bench_declaration(bench)?
+    Ok(bench_declaration(bench, shown)?
         .devices
         .into_iter()
         .map(|device| (device.name, device.driver.value))
@@ -36,8 +37,19 @@ pub fn saved_bench_devices(
 pub fn saved_bench_declaration(
     bench: &Path,
 ) -> Result<hbs_bench::Bench, hbs_schema::language::LocalizedText> {
+    bench_declaration(bench, bench)
+}
+
+fn bench_declaration(
+    bench: &Path,
+    shown: &Path,
+) -> Result<hbs_bench::Bench, hbs_schema::language::LocalizedText> {
     let file = hbs_files::read_input_limited(bench, None, hbs_files::InputClass::Bench.limits())
-        .map_err(|e| hbs_schema::language::LocalizedText::render(|l| e.message_in(l)))?;
+        .map_err(|e| {
+            hbs_schema::language::LocalizedText::render(|l| {
+                e.message_with_paths(l, |_| shown.display().to_string())
+            })
+        })?;
     let tree = hbs_files::parse_toml(&file.bytes)
         .map_err(|e| hbs_schema::language::LocalizedText::render(|l| e.message_in(l)))?;
     let decoded = hbs_bench::decode_bench(&tree, None);

@@ -61,6 +61,29 @@ fn io_cause(error: OpenError) -> (ErrorKind, Option<i32>) {
 }
 
 #[gpui::test]
+fn selected_document_reads_the_handle_after_the_link_changes(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("ws-selected-open");
+    let first = scratch.write(&["inside.hbt"], b"first fixture");
+    let second = scratch.write(&["other.hbt"], b"second fixture");
+    let link = first.with_file_name("alias.hbt");
+    std::os::windows::fs::symlink_file(&first, &link).unwrap();
+    let selected = Arc::new(hbs_workspace::HeldPath::open(&link, false).unwrap());
+    assert_eq!(selected.path(), fs::canonicalize(&first).unwrap());
+    let (docs, events) = documents(cx);
+    docs.update(cx, |docs, cx| docs.open_selected(&link, Some(selected), cx))
+        .unwrap();
+    fs::remove_file(&link).unwrap();
+    std::os::windows::fs::symlink_file(&second, &link).unwrap();
+    cx.run_until_parked();
+    let received = events.take();
+    let [DocumentEvent::Opened { id, .. }] = received.as_slice() else {
+        panic!("{received:?}");
+    };
+    assert_eq!(snapshot(&docs, *id, cx).text.as_bytes(), b"first fixture");
+    scratch.finish();
+}
+
+#[gpui::test]
 fn a_relative_path_is_refused_by_the_call_without_a_request(cx: &mut TestAppContext) {
     let (documents, events) = documents(cx);
     let relative: PathBuf = FILE_NAMES.iter().collect();

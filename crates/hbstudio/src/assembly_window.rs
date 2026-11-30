@@ -361,7 +361,13 @@ impl Assembly {
                 break;
             };
             if self
-                .open(&path, NavTarget::Start, Purpose::Session(path.clone()), cx)
+                .open(
+                    &path,
+                    NavTarget::Start,
+                    Purpose::Session(path.clone()),
+                    None,
+                    cx,
+                )
                 .is_ok()
             {
                 return;

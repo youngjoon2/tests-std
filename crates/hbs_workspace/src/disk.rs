@@ -43,7 +43,11 @@ pub(crate) fn resolve(path: &Path) -> Result<PathBuf, OpenError> {
 /// `LINE_MAX_BYTES` is `LineTooLong`, and the file is not opened.
 pub(crate) fn read_document(path: &Path) -> Result<TextDocument, OpenError> {
     let io = |error: io::Error| OpenError::Io(io_failure(&error));
-    let mut file = File::open(path).map_err(io)?;
+    read_document_file(&File::open(path).map_err(io)?)
+}
+
+pub(crate) fn read_document_file(mut file: &File) -> Result<TextDocument, OpenError> {
+    let io = |error: io::Error| OpenError::Io(io_failure(&error));
     let size = file.metadata().map_err(io)?.len();
     if size > DOCUMENT_MAX_BYTES {
         return Err(too_large(size));
@@ -114,11 +118,7 @@ pub(crate) fn check_create(path: &Path) -> Result<PathBuf, CreateFailure> {
             Err(error) => return Err(io(&error)),
         }
     }
-    match fs::symlink_metadata(path) {
-        Ok(_) => return Err(CreateFailure::Exists),
-        Err(error) if error.kind() == ErrorKind::NotFound => {}
-        Err(error) => return Err(io(&error)),
-    }
+    require_absent(path)?;
     // A path with no parent or no file name is a root or ends in `..`: it names a folder, and
     // the check above found something there or failed.
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
@@ -126,6 +126,15 @@ pub(crate) fn check_create(path: &Path) -> Result<PathBuf, CreateFailure> {
     };
     let folder = fs::canonicalize(parent).map_err(|error| io(&error))?;
     Ok(folder.join(name))
+}
+
+/// Check only the leaf. A selected destination already has its physical parent pinned.
+pub(crate) fn require_absent(path: &Path) -> Result<(), CreateFailure> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Err(CreateFailure::Exists),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(CreateFailure::Io(io_failure(&error))),
+    }
 }
 
 /// The system says that nothing is at a path, or that a folder on the way is not a folder.

@@ -769,7 +769,7 @@ impl Assembly {
             // A refusal is the notice the person reads (`create_document` shows it).
             Chosen::Path(path) => {
                 let _shown_as_notice =
-                    self.create_document(&with_test_extension(path), skeleton, cx);
+                    self.create_document(&with_test_extension(path), skeleton, None, cx);
             }
             Chosen::Nothing => {}
             Chosen::Failed(text) => {
@@ -792,16 +792,14 @@ impl Assembly {
         &mut self,
         path: &Path,
         skeleton: bool,
+        selected: Option<std::sync::Arc<hbs_workspace::HeldPath>>,
         cx: &mut Context<Self>,
     ) -> Result<(), hbs_assist::operate::Words> {
         let test = skeleton && hbs_workspace::kind_of(path) == hbs_workspace::FileKind::Test;
         let language = crate::text::model_language(self.parts.look().language);
         let created = self.models.documents.update(cx, |documents, cx| {
-            if test {
-                documents.create_with(path, hbs_workspace::new_test_skeleton(language), cx)
-            } else {
-                documents.create(path, cx)
-            }
+            let initial = test.then(|| hbs_workspace::new_test_skeleton(language));
+            documents.create_selected(path, initial, selected, cx)
         });
         if let Err(error) = created {
             self.translated_notice(
@@ -842,7 +840,7 @@ impl Assembly {
             }
         };
         // A refusal was said in a notice.
-        let _ = self.open(&file, NavTarget::Start, Purpose::SettingsFile, cx);
+        let _ = self.open(&file, NavTarget::Start, Purpose::SettingsFile, None, cx);
     }
 
     /// The editor commands (`편집기: 찾기`, `편집기: 바꾸기` and the four of part 2): the active
@@ -902,5 +900,52 @@ impl Assembly {
                 cx,
             );
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::{fs, os::windows::fs::symlink_dir, sync::Arc};
+
+    #[gpui::test]
+    fn a_new_empty_document_binds_to_the_selected_parent(cx: &mut gpui::TestAppContext) {
+        let scratch = hbs_testkit::scratch_dir("selected-parent-EXAMPLE");
+        let original = scratch.join("original");
+        let other = scratch.join("other");
+        let root = scratch.join("project");
+        fs::create_dir(&original).unwrap();
+        fs::create_dir(&other).unwrap();
+        symlink_dir(&original, &root).unwrap();
+        let name = root.join("notes.txt");
+        let selected = Arc::new(hbs_workspace::HeldPath::open(&name, false).unwrap());
+        let folders = hbs_workspace::AppFolders {
+            local: scratch.join("local").into(),
+            roaming: scratch.join("roaming").into(),
+        };
+        let app = cx
+            .update(|cx| Assembly::start(crate::AppInputs::new(Ok(folders)), cx))
+            .unwrap();
+        cx.run_until_parked();
+        fs::remove_dir(&root).unwrap();
+        symlink_dir(&other, &root).unwrap();
+        app.update(cx, |a, cx| {
+            a.create_document(&name, true, Some(selected.clone()), cx)
+        })
+        .unwrap();
+        cx.run_until_parked();
+        app.read_with(cx, |a, cx| {
+            let docs = a.models.documents.read(cx);
+            let id = docs
+                .selected_document(&selected)
+                .expect("bound to the checked parent");
+            let doc = docs.snapshot(id).unwrap();
+            assert_eq!(doc.path.as_ref(), name);
+            assert!(doc.dirty && doc.text.as_bytes().is_empty());
+        });
+        assert!(!original.join("notes.txt").exists() && !other.join("notes.txt").exists());
+        drop(selected);
+        fs::remove_dir(&root).unwrap();
+        fs::remove_dir_all(scratch).unwrap();
     }
 }

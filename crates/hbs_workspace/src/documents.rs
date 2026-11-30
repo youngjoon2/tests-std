@@ -285,6 +285,15 @@ impl Documents {
     /// both reading when neither is open yet both read it; the one that ends second answers
     /// with the document the first one opened.
     pub fn open(&mut self, path: &Path, cx: &mut Context<Self>) -> Result<OpenRequest, OpenError> {
+        self.open_selected(path, None, cx)
+    }
+
+    pub fn open_selected(
+        &mut self,
+        path: &Path,
+        selected: Option<Arc<hbs_files::HeldPath>>,
+        cx: &mut Context<Self>,
+    ) -> Result<OpenRequest, OpenError> {
         if !path.is_absolute() {
             return Err(OpenError::NotAbsolute);
         }
@@ -293,7 +302,13 @@ impl Documents {
         let given: Arc<Path> = Arc::from(path);
         let resolving = cx.background_spawn({
             let path = given.to_path_buf();
-            async move { disk::resolve(&path) }
+            let selected = selected.clone();
+            async move {
+                match selected {
+                    Some(held) => Ok(held.path().to_owned()),
+                    None => disk::resolve(&path),
+                }
+            }
         });
         // Each `update` answers `None` when the service was released before the work ended:
         // nobody is left to tell, so the request stops there.
@@ -318,7 +333,15 @@ impl Documents {
             }
             let reading = cx.background_spawn({
                 let file = file.clone();
-                async move { disk::read_document(&file) }
+                async move {
+                    match selected {
+                        Some(held) => held
+                            .reader()
+                            .map_err(|e| OpenError::Io(disk::io_failure(&e)))
+                            .and_then(|file| disk::read_document_file(&file)),
+                        None => disk::read_document(&file),
+                    }
+                }
             });
             let read = reading.await;
             this.update(cx, |documents, cx| {
@@ -458,6 +481,16 @@ impl Documents {
         mode: SaveMode,
         cx: &mut Context<Self>,
     ) -> Result<Revision, SaveError> {
+        self.save_selected(id, mode, None, cx)
+    }
+
+    pub fn save_selected(
+        &mut self,
+        id: DocumentId,
+        mode: SaveMode,
+        selected: Option<Arc<hbs_files::HeldPath>>,
+        cx: &mut Context<Self>,
+    ) -> Result<Revision, SaveError> {
         let index = self.index(id).ok_or(SaveError::UnknownDocument)?;
         match self.check_writable(index) {
             Err(EditFailure::ReadOnlyCsv) => return Err(SaveError::ReadOnlyCsv),
@@ -480,8 +513,16 @@ impl Documents {
         if let Some(OpenError::LineTooLong { line, bytes, limit }) = disk::long_line(text) {
             return Err(SaveError::LineTooLong { line, bytes, limit });
         }
-        // Reserve a single-use name in the shared per-process sequence before dispatch.
-        let prepared = hbs_files::prepare_save(&self.entries[index].file);
+        let path = self.entries[index].file.clone();
+        if let Some(held) = &selected
+            && held.path() != path.as_path()
+        {
+            return Err(SaveError::Io {
+                step: crate::SaveStep::Compare,
+                failure: disk::io_failure(&std::io::Error::from(std::io::ErrorKind::InvalidInput)),
+                leftover: None,
+            });
+        }
         let entry = &mut self.entries[index];
         let revision = entry.snapshot.revision;
         let text = Arc::clone(&entry.snapshot.text);
@@ -498,11 +539,15 @@ impl Documents {
         let writing = cx.background_spawn({
             let text = Arc::clone(&text);
             async move {
-                prepared
-                    .and_then(|target| {
+                match selected {
+                    Some(selected) => {
+                        hbs_files::save_selected(&selected, text.as_bytes(), baseline.borrow())
+                    }
+                    None => hbs_files::prepare_save(&path).and_then(|target| {
                         hbs_files::save_file(target, text.as_bytes(), baseline.borrow())
-                    })
-                    .map_err(disk::save_error)
+                    }),
+                }
+                .map_err(disk::save_error)
             }
         });
         // `update` answers `None` when the service was released before the write ended:
@@ -530,7 +575,7 @@ impl Documents {
         path: &Path,
         cx: &mut Context<Self>,
     ) -> Result<CreateRequest, CreateError> {
-        self.create_with(path, empty_document(), cx)
+        self.create_selected(path, None, None, cx)
     }
 
     /// `create` with `text` as the new document's text in place of the empty one (package
@@ -544,6 +589,17 @@ impl Documents {
         text: TextDocument,
         cx: &mut Context<Self>,
     ) -> Result<CreateRequest, CreateError> {
+        self.create_selected(path, Some(text), None, cx)
+    }
+
+    /// Bind the initial text (empty when absent) to the checked destination, if supplied.
+    pub fn create_selected(
+        &mut self,
+        path: &Path,
+        text: Option<TextDocument>,
+        selected: Option<Arc<hbs_files::HeldPath>>,
+        cx: &mut Context<Self>,
+    ) -> Result<CreateRequest, CreateError> {
         if !path.is_absolute() {
             return Err(CreateError::NotAbsolute);
         }
@@ -552,13 +608,27 @@ impl Documents {
         let given: Arc<Path> = Arc::from(path);
         let checking = cx.background_spawn({
             let path = given.to_path_buf();
-            async move { disk::check_create(&path) }
+            async move {
+                match selected {
+                    Some(held) if !held.parent_exists() => Err(CreateFailure::ParentMissing),
+                    Some(held) => {
+                        disk::require_absent(held.path()).map(|()| held.path().to_owned())
+                    }
+                    None => disk::check_create(&path),
+                }
+            }
         });
         // `update` answers `None` when the service was released before the check ended.
         cx.spawn(async move |this, cx| -> Option<()> {
             let checked = checking.await;
             this.update(cx, |documents, cx| {
-                documents.finish_create(request, given, text, checked, cx);
+                documents.finish_create(
+                    request,
+                    given,
+                    text.unwrap_or_else(empty_document),
+                    checked,
+                    cx,
+                );
             })
             .ok()
         })
@@ -665,6 +735,10 @@ impl Documents {
             path,
             error,
         });
+    }
+
+    pub fn selected_document(&self, selected: &hbs_files::HeldPath) -> Option<DocumentId> {
+        self.open_at(selected.path())
     }
 
     /// The open document of the canonical path `file`, if there is one.

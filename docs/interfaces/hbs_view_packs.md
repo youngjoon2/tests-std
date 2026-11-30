@@ -27,7 +27,7 @@
 
 ## AI 조작: 팩 관리자의 글 (계약 59, 꾸러미 AIC-F 수정 회차 2)
 
-팩 관리자가 보이는 글을 AI 조작 `list_packs`가 같은 함수로 싣도록 공개했다. 그리기는 바뀌지 않는다.
+AI 조작 `list_packs`는 팩 행의 상태 낱말과 문제를 두 언어로 보낸다. `registry_problem_fact_in`은 읽을 수 없는 팩 자리의 역할과 시스템 원인을 돌려준다. 로컬 팩 관리자는 `registry_problem_text_in`으로 경로와 원인을 보인다.
 
 - `pub fn pack_state_text_in(lang, PackState) -> &'static str`(행의 상태 낱말, 내부 이름 `state`)와 `pub fn registry_problem_text_in(lang, &RegistryProblem) -> String`(`레지스트리 · ` 뒤의 문제 글, 내부 이름 `problems::label`).
 - fixture: `fixtures::rows(&PacksPanel) -> Vec<SharedString>`(목록 행의 글, 차례대로). 시험은 조립의 `aic_f::views::the_packs_are_the_pack_managers`.

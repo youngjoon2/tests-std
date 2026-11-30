@@ -239,7 +239,7 @@ flowchart LR
 | `line_write.rs`, `line_write/stage_three.rs`, `line_write/started_by.rs` | 기록 줄 쓰기(`k`, `n`, 그 종류의 멤버, 마지막 `source`) | 내부 |
 | `knowledge.rs`, `knowledge/calculation.rs`, `knowledge/mcp.rs`, `knowledge/project.rs`, `knowledge/static_input.rs`, `knowledge/static_input/callable.rs`, `knowledge/static_input/device.rs`, `knowledge/static_input/profile.rs` | 대화 하나의 읽기 전용 지식 스냅샷 v2(계약 41), 공개 선언만 옮기는 투영, 정적 결합 입력, 지식 서버의 MCP 몸 | `Snapshot`, `SNAPSHOT_ARG`, `VERSION`, `SNAPSHOT_BYTES`, `project`, `StaticInput`, `bindings` |
 | `acp.rs`, `acp/config.rs`, `acp/names.rs` | Studio가 쓰는 ACP v1 메시지 몸(계약 42), 세션 설정, 이름 상수 | `initialize`, `prompt`, `StopReason`, `ConfigOption` |
-| `operate.rs`, `operate/arguments.rs`, `operate/channel.rs`, `operate/facts.rs`, `operate/mcp.rs`, `operate/ticket.rs` | AI 조작 통로(계약 59): 대화의 티켓 파일, 파이프의 줄 JSON-RPC 메시지 양쪽, 동작 표 서른다섯, 동작마다의 인자, 수행한 동작의 사실, 조작 서버의 MCP 몸 | `OPERATIONS`, `TOOL_COUNT`, `Grade`, `Operation`, `TICKET_ARG`, `PIPE_PREFIX`, `CHANNEL_LINE_BYTES`, `MCP_LINE_BYTES`, `decode_channel_line`, `encode_request`, `encode_outcome` |
+| `operate.rs`, `operate/arguments.rs`, `operate/channel.rs`, `operate/facts.rs`, `operate/fact_page.rs`(큰 단독 항목), `operate/test_list.rs`(목록의 줄 한도), `operate/mcp.rs`, `operate/ticket.rs` | AI 조작 통로(계약 59): 대화의 티켓 파일, 파이프의 줄 JSON-RPC 메시지 양쪽, 동작 표 서른다섯, 동작마다의 인자, 수행한 동작의 사실, 조작 서버의 MCP 몸 | `OPERATIONS`, `TOOL_COUNT`, `Grade`, `Operation`, `TICKET_ARG`, `PIPE_PREFIX`, `CHANNEL_LINE_BYTES`, `MCP_LINE_BYTES`, `decode_channel_line`, `encode_request`, `encode_outcome` |
 
 **입구.** 장비 쪽은 `device::Body`를 구현한 몸 타입과 `device::value_to_wire`, `device::value_from_wire`. 제어 쪽은 `control`의 몸 타입. 기록은 `record::encode_line`, `record::decode_line`, `record::unit_table`. 기준 파일과 견주는 시험은 `record::mask_header`, `device::mask_transcript_line`, `control::mask_transcript_line`. 지식은 `knowledge::Snapshot`, 조작은 `operate`의 동작 표와 `decode_channel_line`, `encode_request`.
 
@@ -304,6 +304,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `save_version.rs` | 편집기가 쓰는 불투명 디스크 판 | `SaveVersion` |
 | `rename.rs` | 열린 핸들로 하는, 덮어쓰지 않는 이름 바꾸기 | `rename_handle_no_replace` |
 | `debugger_layout.rs` | 팩이 적은 디버거 대상의 사실(레지스터, 데이터 구역). 제품 이름에서 아무것도 추론하지 않는다 | `Layout`, `Register`, `DataRegion` |
+| `held_path.rs` | AI 조작에서 연 파일의 최종 위치와 부모 핸들을 유지 | `HeldPath` |
 | `executable_pack.rs`, `executable_pack/install.rs`, `executable_pack/install/windows.rs` | 실행 드라이버 팩의 정확한 매니페스트·스크립트·탑재 파일 고정과, 사용자 폴더로의 설치 | `Files`, `Interpreter`, `VendorLibrary`, `install_to`, `INSTALL_BYTES_MAX` |
 | `fixtures/mod.rs` | 손 fixture(`fixtures` 기능 뒤) | `product_place`, `frozen_product_place`, `example_project`, `demo_project`, `ELF_ECU_A` |
 

@@ -187,6 +187,7 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 결과 보기가 보이는 글을 AI 조작 `get_record`가 같은 함수로 싣도록 공개했다. 그리기는 바뀌지 않는다.
 
 - `pub fn tests_evidence_in(lang: UiLanguage, record: &RunResults) -> Vec<Vec<String>>`: 접은 기록의 테스트(`RunResult::tests`)마다, 그 판정 줄 아래에 이 보기가 그리는 증거 행의 글(`words::evidence`, 사람의 답인 `ask` 줄 포함)을 줄의 차례로 준다. 행이 판정 사건을 고르는 법은 그리기와 같은 함수다(`verdict_events`: 줄의 step마다 기록 차례로 하나씩).
+- `test_page_evidence(record, range)`는 요청한 쪽의 판정만 두 언어로 짓는다. 같은 step이 반복되면 쪽 앞에서 소비한 사건 수를 반영한다.
 - `pub use words::end as end_state_text_in`: 통로의 끝 상태의 낱말.
 - 시험: 조립의 `aic_f::views::a_record_is_the_results_views`(보기가 그리는 행의 낱말과 같은 기록의 사실).
 

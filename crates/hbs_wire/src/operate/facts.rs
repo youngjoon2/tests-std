@@ -10,6 +10,12 @@
 //! identity, wiring or host name (7's masking): [`Facts::BenchDiscover`] holds the count of what
 //! was found, and [`BenchFact`] the devices' names, types and drivers.
 
+#[path = "fact_page.rs"]
+mod page;
+#[path = "test_list.rs"]
+mod test_list;
+pub use test_list::TestListPage;
+
 use std::num::{NonZeroU32, NonZeroU64};
 
 use hbs_record::started_by::{StartedBy, StartedByRecord};
@@ -775,6 +781,10 @@ pub fn performed(
         return Err(too_long(&full));
     };
     let none = outcome(Some(0))?;
+    let paged = matches!(facts, Facts::GetRecord(_) | Facts::ListRecords(_));
+    if paged && items > 0 && !fits(&outcome(Some(1))?)? {
+        return page::single(&facts.encode(Some(1))?, card, approval);
+    }
     if !fits(&none)? {
         return Err(too_long(&none));
     }
@@ -1003,6 +1013,11 @@ fn next_offset(out: &mut Object<'_>, offset: u64, count: usize, total: u64) {
 
 /// A page's bound and its place in its total.
 fn check_page(len: usize, bound: usize, offset: u64, total: u64) -> Result<(), WireError> {
+    if len == 0 && offset < total {
+        return Err(WireError::Unencodable {
+            detail: "empty page before the end of the list".into(),
+        });
+    }
     if len > bound {
         return Err(WireError::Unencodable {
             detail: format!("a page of {len} items, the bound is {bound}"),
@@ -1330,6 +1345,37 @@ fn write_state(state: &StateFacts, out: &mut Object<'_>) -> Result<(), WireError
     Ok(())
 }
 
+fn write_test_file(
+    file: &TestFile,
+    tests: &[TestEntry],
+    why: Option<&Words>,
+    item: &mut Object<'_>,
+) -> Result<(), WireError> {
+    item.string("path", file.path.as_str());
+    item.string("basis", file.basis.as_str());
+    item.array("tests", |entries| {
+        for test in tests {
+            entries.object(|entry| write_test(test, entry))?;
+        }
+        Ok(())
+    })?;
+    if let Some(why) = why {
+        words(item, "unreadable", why)?;
+    }
+    Ok(())
+}
+
+fn write_test(test: &TestEntry, entry: &mut Object<'_>) -> Result<(), WireError> {
+    opt_text(entry, "id", &test.id);
+    entry.string("title", &test.title);
+    fact(entry, "tags", &test.tags, |out, key, tags| {
+        texts(out, key, tags);
+        Ok(())
+    })?;
+    entry.number("line", test.line);
+    Ok(())
+}
+
 fn write_tests(
     facts: &TestsFacts,
     cut: Option<usize>,
@@ -1355,29 +1401,7 @@ fn write_tests(
                 left -= take;
                 take
             };
-            items.object(|item| {
-                item.string("path", file.path.as_str());
-                item.string("basis", file.basis.as_str());
-                item.array("tests", |entries| {
-                    for test in tests.iter().take(take) {
-                        entries.object(|entry| {
-                            opt_text(entry, "id", &test.id);
-                            entry.string("title", &test.title);
-                            fact(entry, "tags", &test.tags, |out, key, tags| {
-                                texts(out, key, tags);
-                                Ok(())
-                            })?;
-                            entry.number("line", test.line);
-                            Ok(())
-                        })?;
-                    }
-                    Ok(())
-                })?;
-                if let Some(why) = why {
-                    words(item, "unreadable", why)?;
-                }
-                Ok(())
-            })?;
+            items.object(|item| write_test_file(file, &tests[..take], why, item))?;
         }
         Ok(())
     })?;

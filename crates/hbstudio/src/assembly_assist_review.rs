@@ -146,6 +146,7 @@ impl Check {
 /// A new file an AI operation proposes (contract 59, 4.4 (b)) where the review places it: the
 /// file `target` of the open project at `path`, its text against an empty base.
 struct NewFile {
+    selected: Arc<hbs_workspace::HeldPath>,
     card: u64,
     target: SharedString,
     path: Arc<Path>,
@@ -273,7 +274,7 @@ fn assess_new(
     file: &NewFile,
     sites: Option<&mut Sites>,
 ) -> Result<Assessment, ReviewRefusal> {
-    match std::fs::symlink_metadata(&file.path) {
+    match std::fs::symlink_metadata(file.selected.path()) {
         Ok(_) => return Err(exists_refusal(&file.target)),
         Err(found) if found.kind() == std::io::ErrorKind::NotFound => {}
         Err(found) => {
@@ -342,7 +343,7 @@ fn write_new(
     let change =
         reviewed_lines(&empty_base(), &file.text, sites, file.path.clone()).map_err(refused)?;
     match hbs_workspace::scenario_file::publish(
-        &file.path,
+        file.selected.path(),
         hbs_workspace::scenario_file::Format::Hbt,
         file.text.as_bytes(),
     ) {
@@ -755,14 +756,19 @@ impl Assembly {
                 String::new(),
             )));
         };
-        let path = row
-            .target
-            .split('/')
-            .fold(root.to_path_buf(), |path, name| path.join(name));
+        let Some(target) = self.operate.proposal_targets.get(&card).filter(|target| {
+            target.root.as_path() == root.as_ref() && target.selected.parent_exists()
+        }) else {
+            return Some(Err(ReviewRefusal::Explained(
+                Caption::new("Could not check the path", "경로를 확인하지 못함"),
+                row.target.to_string(),
+            )));
+        };
         Some(Ok(NewFile {
             card,
             target: row.target.clone(),
-            path: path.into(),
+            path: target.workspace_path.clone(),
+            selected: target.selected.clone(),
             text: row.text.clone(),
         }))
     }
@@ -916,6 +922,14 @@ impl Assembly {
     /// are not analysed again.
     pub(super) fn forget_new_files(&mut self, cx: &mut Context<Self>) {
         let review = self.models.assist.read(cx).review();
+        let cards = self.models.assist.read(cx).operations();
+        self.operate.proposal_targets.retain(|card, _| {
+            review.new_files.iter().any(|row| row.card == *card)
+                || cards.cards.iter().any(|c| {
+                    c.number == *card
+                        && !matches!(c.state, hbs_assist::operate::CardState::Ended(_))
+                })
+        });
         self.assist
             .new_files
             .retain(|entry| review.new_files.iter().any(|f| f.card == entry.card));

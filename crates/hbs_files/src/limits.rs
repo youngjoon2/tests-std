@@ -196,7 +196,11 @@ pub fn read_input_limited(
 }
 
 pub fn read_limited_exact(path: &Path, limits: InputLimits) -> io::Result<InputFile> {
-    let file = File::open(path)?;
+    read_limited_file(path, &File::open(path)?, limits)
+}
+
+/// Read the selected file under the same limits as a path-based input.
+pub fn read_limited_file(path: &Path, file: &File, limits: InputLimits) -> io::Result<InputFile> {
     check_size(file.metadata()?.len(), limits.bytes).map_err(io::Error::other)?;
     let mut bytes = Vec::new();
     file.take(limits.bytes.saturating_add(1))

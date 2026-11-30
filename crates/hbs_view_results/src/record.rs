@@ -476,15 +476,63 @@ fn verdict_events(r: &RunResults) -> HashMap<&StepRef, VecDeque<&RecordedVerdict
 /// words of [`words::evidence`] of the line's verdict event, in the test's line order. A line
 /// without an event has no row (package AIC-F fix round 2, H1: `get_record`'s `evidence`).
 pub fn tests_evidence_in(lang: hbs_ui::UiLanguage, r: &RunResults) -> Vec<Vec<String>> {
-    let mut events = verdict_events(r);
-    r.result()
-        .tests
-        .iter()
+    evidence_page(r, 0..r.result().tests.len(), |e| words::evidence(lang, e))
+}
+
+/// Bilingual evidence rows for one page, aligned with the fold's test order.
+pub fn test_page_evidence(r: &RunResults, range: std::ops::Range<usize>) -> Vec<Vec<[String; 2]>> {
+    evidence_page(r, range, |e| {
+        [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+            .map(|lang| words::evidence(lang, e))
+    })
+}
+
+fn evidence_page<T>(
+    r: &RunResults,
+    range: std::ops::Range<usize>,
+    mut format: impl FnMut(&RecordedVerdict) -> T,
+) -> Vec<Vec<T>> {
+    let tests = &r.result().tests;
+    let start = range.start.min(tests.len());
+    let page = &tests[start..range.end.min(tests.len()).max(start)];
+    // A repeated step consumes successive verdict events, even across page boundaries.
+    #[derive(Default)]
+    struct Matches<'a> {
+        skip: usize,
+        needed: usize,
+        found: VecDeque<&'a RecordedVerdict>,
+    }
+    let mut steps: HashMap<&StepRef, Matches<'_>> = HashMap::new();
+    for line in page.iter().flat_map(|test| &test.lines) {
+        steps.entry(&line.step).or_default().needed += 1;
+    }
+    if !steps.is_empty() {
+        for line in tests[..start].iter().flat_map(|test| &test.lines) {
+            if let Some(matches) = steps.get_mut(&line.step) {
+                matches.skip += 1;
+            }
+        }
+        for event in r.verdicts() {
+            let step = event
+                .judgement
+                .unrun
+                .as_ref()
+                .map_or(&event.judgement.step, |u| &u.planned_step);
+            if let Some(matches) = steps.get_mut(step) {
+                if matches.skip > 0 {
+                    matches.skip -= 1;
+                } else if matches.found.len() < matches.needed {
+                    matches.found.push_back(event);
+                }
+            }
+        }
+    }
+    page.iter()
         .map(|test| {
             test.lines
                 .iter()
-                .filter_map(|line| events.get_mut(&line.step).and_then(VecDeque::pop_front))
-                .map(|e| words::evidence(lang, e))
+                .filter_map(|line| steps.get_mut(&line.step)?.found.pop_front())
+                .map(&mut format)
                 .collect()
         })
         .collect()

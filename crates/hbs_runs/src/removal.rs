@@ -34,6 +34,13 @@ pub(super) fn failure(e: CleanupError) -> RunError {
     RunError::InvalidInput(failure_reason(&e))
 }
 fn failure_reason(e: &CleanupError) -> hbs_schema::language::LocalizedText {
+    failure_with_paths(e, &|p| p.display().to_string())
+}
+
+fn failure_with_paths(
+    e: &CleanupError,
+    show: &dyn Fn(&Path) -> String,
+) -> hbs_schema::language::LocalizedText {
     match e {
         CleanupError::OutsideSelection => {
             hbs_schema::human_text!("Entry outside selected history", "이력의 삭제 대상과 다름")
@@ -41,27 +48,27 @@ fn failure_reason(e: &CleanupError) -> hbs_schema::language::LocalizedText {
         CleanupError::UnexpectedEntry(p) => hbs_schema::human_text!(
             "Entry is not owned by the run · {}",
             "실행 기록이 소유하지 않는 항목 · {}",
-            p.display()
+            show(p)
         ),
         CleanupError::IdentityChanged(p) => hbs_schema::human_text!(
             "Selected entry changed · {}",
             "삭제 대상을 고른 뒤 바뀜 · {}",
-            p.display()
+            show(p)
         ),
         CleanupError::Pending { folder, cause } => {
-            let why = failure_reason(cause);
+            let why = failure_with_paths(cause, show);
             hbs_schema::human_text!(
                 |lang| "Cleanup interrupted · {} · {}",
                 "정리 중단 · {} · {}",
-                folder.display(),
+                show(folder),
                 why.text(lang)
             )
         }
         CleanupError::Access { path, detail } => {
-            hbs_schema::language::LocalizedText::same(format!("{} · {detail}", path.display()))
+            hbs_schema::language::LocalizedText::same(format!("{} · {detail}", show(path)))
         }
         CleanupError::Record(e) => {
-            let why = super::load::store_reason(e);
+            let why = super::load::store_reason_with_paths(e, show);
             hbs_schema::human_text!(
                 |lang| "Record verification error · {}",
                 "기록 확인 오류 · {}",
@@ -327,17 +334,17 @@ impl Runs {
         result: Result<(), CleanupError>,
     ) -> (Result<(), RunError>, bool) {
         let interrupted = matches!(result, Err(CleanupError::Pending { .. }));
-        let answer = result.map_err(failure);
-        if interrupted && let Err(cause) = &answer {
+        if let Err(cause @ CleanupError::Pending { .. }) = &result {
             entry.state = EntryState::Unreadable(ResultsError::Read {
                 path: folder.clone(),
-                detail: hbs_schema::language::LocalizedText::render(|lang| cause.message_in(lang)),
+                detail: failure_with_paths(cause, &|p| super::load::record_member(folder, p)),
             });
             self.interrupted_removals
                 .insert(folder.clone(), (entry, store));
-        } else if answer.is_ok() {
+        } else if result.is_ok() {
             self.interrupted_removals.remove(folder);
         }
+        let answer = result.map_err(failure);
         let reread = answer.is_ok() || interrupted;
         (answer, reread)
     }

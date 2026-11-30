@@ -364,11 +364,9 @@ impl Assembly {
                 self.operate_bench_action(hbs_view_bench::BenchAction::Preflight, cx);
                 self.operate_station(cx);
             }
-            Operation::SetBreakpoint { .. } => {
-                self.breakpoint_for(card, operation, approval, paths, cx)
-            }
+            Operation::SetBreakpoint { .. } => self.breakpoint_for(card, operation, approval, cx),
             Operation::ReplayPlan { file, .. } => {
-                self.replay_for(card, operation, approval, file, paths, cx)
+                self.replay_for(card, operation, approval, file, cx)
             }
             _ => self.could_not(card, super::misrouted(), cx),
         }
@@ -384,7 +382,6 @@ impl Assembly {
         card: u64,
         operation: &Arc<Operation>,
         approval: Approval,
-        paths: &[PathBuf],
         cx: &mut Context<Self>,
     ) {
         let Operation::SetBreakpoint { file, line, on } = &**operation else {
@@ -392,7 +389,7 @@ impl Assembly {
             return;
         };
         let (line, on) = (*line, *on);
-        let Some(doc) = paths.first().and_then(|path| self.document_at(path, cx)) else {
+        let Some(doc) = self.selected_document(self.selected_file(card, 0).as_deref(), cx) else {
             self.could_not(card, word(StatusWord::DocumentIsNotOpen), cx);
             return;
         };
@@ -506,10 +503,9 @@ impl Assembly {
         operation: &Arc<Operation>,
         approval: Approval,
         given: &str,
-        paths: &[PathBuf],
         cx: &mut Context<Self>,
     ) {
-        let Some(doc) = paths.first().and_then(|path| self.document_at(path, cx)) else {
+        let Some(doc) = self.selected_document(self.selected_file(card, 0).as_deref(), cx) else {
             self.could_not(card, word(StatusWord::DocumentIsNotOpen), cx);
             return;
         };
@@ -602,7 +598,12 @@ impl Assembly {
                 debug,
             });
         }
+        let Some(selected) = self.selected_file(card, 0) else {
+            self.could_not(card, super::misrouted(), cx);
+            return;
+        };
         let start = hbs_view_run::OperationStart {
+            selected,
             file: Arc::from(file.as_path()),
             scope,
             debug,
@@ -683,6 +684,7 @@ impl Assembly {
                     debug,
                     ..
                 }),
+            ..
         }) = &self.operate.held
         else {
             return;
@@ -987,21 +989,11 @@ impl Assembly {
             self.could_not(card, super::misrouted(), cx);
             return;
         };
-        let Some(root) = self.project_root(cx) else {
-            self.could_not(
-                card,
-                super::paths::with_path(StatusWord::NoSuchFileInTheProject, &start.file),
-                cx,
-            );
+        let Some(selected) = self.selected_file(card, 0) else {
+            self.could_not(card, super::misrouted(), cx);
             return;
         };
-        let file = match super::paths::project_path(&root, &start.file) {
-            Ok(file) => file,
-            Err(reason) => {
-                self.could_not(card, reason, cx);
-                return;
-            }
-        };
+        let file = selected.path().to_owned();
         let scope = scope_of(start.test.as_deref(), start.tag.as_deref());
         let planned = Planned {
             scope,

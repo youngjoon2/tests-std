@@ -10,7 +10,7 @@
 //!   be written is removed with the others (BB-X-9).
 //! - A rollback moves each file it made aside by that file's own handle
 //!   (`hbs_files::rename_handle_no_replace`, never by its name) to `<name>.hbs-rollback` beside
-//!   it, closes it and removes it there. The name another writer would use is never removed by
+//!   it, then marks that handle for deletion on close. The name another writer would use is never removed by
 //!   name, so a file another writer put there is not touched (BB-X-5).
 //! - A file that could not be moved aside or removed stays, and is named with where it stays
 //!   and the system's cause after the creation's first cause (`Remaining file {path}: {cause}`
@@ -20,7 +20,7 @@
 use crate::disk::io_failure;
 use crate::document_words::io_text_in;
 use hbs_schema::language::LocalizedText;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -98,7 +98,7 @@ pub(crate) fn aside(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// Moves `file`, made at `path`, aside by its handle, closes it and removes it there. When it
+/// Moves `file`, made at `path`, aside and marks it for deletion through the same handle. When it
 /// cannot be moved it stays at `path`; when it cannot be removed it stays aside.
 fn remove_held(path: &Path, file: File) -> Result<(), Left> {
     let aside = aside(path);
@@ -108,8 +108,7 @@ fn remove_held(path: &Path, file: File) -> Result<(), Left> {
             cause,
         });
     }
-    drop(file);
-    fs::remove_file(&aside).map_err(|cause| Left { path: aside, cause })
+    hbs_files::delete_on_close(&file).map_err(|cause| Left { path: aside, cause })
 }
 
 /// The creation's first cause, then each file it left and, when its folder could not be
@@ -141,4 +140,30 @@ pub(crate) fn failure(
         }
         text
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rollback_deletes_the_held_object_and_keeps_a_new_owner_of_the_name() {
+        let root = hbs_testkit::scratch_dir("rollback-held-object");
+        let path = root.join("example.hbt");
+        let mut made = Made::new();
+        let mut duplicate = None;
+        made.create(&path, |file| {
+            duplicate = Some(file.try_clone()?);
+            fill(file, b"original")
+        })
+        .unwrap();
+        // The duplicate prevents a fresh DELETE open. It does not prevent deletion
+        // through the original handle, which takes effect when the duplicate closes.
+        assert!(made.remove().is_empty());
+        std::fs::write(&path, b"replacement").unwrap();
+        drop(duplicate);
+        assert!(!aside(&path).exists());
+        assert_eq!(std::fs::read(&path).unwrap(), b"replacement");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
