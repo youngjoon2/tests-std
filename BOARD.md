@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-30 | main@66de98ec(전체 gate 중) | 도는 꾸러미: 없음
+updated: 2026-11-30 | main@66de98ec(origin 같음) | 도는 꾸러미: 없음
 
 **지금.** 단계 0~7, 전체 검토와 수정 물결, cmd 준비, 블랙박스 검증, AI 조작과 그 후속, 문서 정리가 모두 main에 들어갔다. 그 뒤 소유자 요청의 DOC-SET(문서 여덟), 소유자 답 L1~L3의 꾸러미 넷, 그리고 소유자 지시 "계정 전환했으니 계속 진행"(2026-11-29)으로 경미한 후속 후보를 정리한 FU 열(아래)이 들어갔다. 이어받는 사람은 main의 `docs/process/handover.md`(이어받기 안내, 기준 `2461e1b`)부터 읽는다. 남은 것은 소유자 확인, 실장비, 소유자의 결정, 하지 않기로 한 계약 변경 후보와 경미한 후속 후보다(이어받기 안내 3절). 새 꾸러미는 소유자의 방향을 받은 뒤에 띄운다.
 
@@ -99,7 +99,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 
 ## 경미한 후속 후보
 원천: main `docs/process/handover.md` 3.4절(항목마다 열림·닫힘·하지 않기로 함과 근거, main `2461e1b`의 사진)과 판정 파일의 「FU」 절. 하지 않기로 한 계약 변경 후보 넷(판정 줄의 경계, 기록 판 2의 `evidence_file` 열, 구독 기다림의 장치 프로토콜 멤버, 값 없는 읽기의 원인 꼴)과 안전 쪽 둘(새 파일 제안의 낡음 범위, step 범위 수락 뒤 이어 쓰기)은 그 절에 까닭과 함께 있다.
-- UIX 회차에서 생긴 것(2026-11-30, 아직 꾸러미 없음): ① CSV 변환의 거부 사유 `Unresolved`가 "이 동작에 맞는 CSV 명령이 선언되지 않음"까지 덮는다(`hbs_plan` `scenario_csv/values.rs`의 `reverse_map`, 판정 J47). 진단 축의 고정 낱말과 뜻이 갈린다. ② `hbs_runs` 시험 `runs::fx_ask3::a_limit_reached_while_a_refused_answer_was_on_its_way_sends_timeout`이 바쁠 때 심장박동(따로 나가는 알림)이 앞서 보낸 사람의 답(보통 줄)을 앞질러 대본과 순서가 어긋난다. main 사본 gate에서 한 번 실패하고 다시 돌려 통과했다. ③ 화면의 남은 것: `packages/UIX/owner-check.md`의 R1(기본 크기 CSV 도구 줄의 경로·팩 이름이 자리가 있는데 줄어듦), R2(+4 팩 아이콘 눌림), R3(Timeline `supply` 꼬리 1 px), R4(render 안의 글 자르기 둘)와 3절의 경미 목록(결과 이력의 빈 펼침 칸 G7②는 키트 Tree 선택지가 필요). ④ J67: 계획 글의 덩이를 `hbs_plan`이 구조로 주기. ⑤ MAN-SHOT이 넘긴 것: 설명서 문제 패널 행 글의 표(신선도 낱말 `현재`·`낡음`)와 화면(그 낱말 없음)이 다르다. 낡은 결과가 화면에서 여전히 구분되는지(정직성 3)를 코드로 확인. 팩 관리자의 꺼진 단추 둘에 이유 줄이 하나(경미).
+- UIX 회차에서 생긴 것(2026-11-30, 아직 꾸러미 없음): ① CSV 변환의 거부 사유 `Unresolved`가 "이 동작에 맞는 CSV 명령이 선언되지 않음"까지 덮는다(`hbs_plan` `scenario_csv/values.rs`의 `reverse_map`, 판정 J47). 진단 축의 고정 낱말과 뜻이 갈린다. ② `hbs_runs` 시험 `runs::fx_ask3::a_limit_reached_while_a_refused_answer_was_on_its_way_sends_timeout`이 바쁠 때 심장박동(따로 나가는 알림)이 앞서 보낸 사람의 답(보통 줄)을 앞질러 대본과 순서가 어긋난다. main 사본 gate에서 한 번 실패하고 다시 돌려 통과했다. ③ 화면의 남은 것: `packages/UIX/owner-check.md`의 R1(기본 크기 CSV 도구 줄의 경로·팩 이름이 자리가 있는데 줄어듦), R2(+4 팩 아이콘 눌림), R3(Timeline `supply` 꼬리 1 px), R4(render 안의 글 자르기 둘)와 3절의 경미 목록(결과 이력의 빈 펼침 칸 G7②는 키트 Tree 선택지가 필요). ④ J67: 계획 글의 덩이를 `hbs_plan`이 구조로 주기. ⑤ MAN-SHOT이 넘긴 것: 설명서 문제 패널 행 글의 표(신선도 낱말 `현재`·`낡음`)와 화면(그 낱말 없음)이 다르다. 낡은 결과가 화면에서 여전히 구분되는지(정직성 3)를 코드로 확인. 팩 관리자의 꺼진 단추 둘에 이유 줄이 하나(경미). ⑥ `hbs_cli` 시험 `peer::tests::without_a_reply_a_simulator_that_writes_without_pause_is_given_up_at_the_limit`가 부하에서 한 번 실패했다(받은 stderr 0. main 66de98ec 전체 gate, 다시 돌려 PASS).
 
 ## 세션
 - 주도 세션: w1:p1 (D:\hbstudio). 구현과 검토는 이 세션이 띄우는 Opus 5.5 에이전트.
