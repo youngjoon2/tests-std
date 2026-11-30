@@ -68,7 +68,7 @@ pub(crate) fn elided_text(
     role: LabelRole,
     color: Token,
 ) -> impl IntoElement {
-    elided_text_with_ink(text, style, role, color, LabelInk::Plain)
+    elided_text_with_ink(text, style, role, color, LabelInk::Plain, None)
 }
 
 pub(crate) fn elided_text_with_ink(
@@ -77,6 +77,7 @@ pub(crate) fn elided_text_with_ink(
     role: LabelRole,
     color: Token,
     ink: LabelInk,
+    weight: Option<gpui::FontWeight>,
 ) -> impl IntoElement {
     ElidedText {
         text,
@@ -84,6 +85,7 @@ pub(crate) fn elided_text_with_ink(
         role,
         color,
         ink,
+        weight,
     }
 }
 
@@ -93,6 +95,7 @@ struct ElidedText {
     role: LabelRole,
     color: Token,
     ink: LabelInk,
+    weight: Option<gpui::FontWeight>,
 }
 
 struct TextLayout {
@@ -127,7 +130,7 @@ impl ElidedText {
         window: &Window,
     ) -> LabelLine {
         let mut face = font(self.role.family());
-        face.weight = match self.role {
+        face.weight = self.weight.unwrap_or(match self.role {
             LabelRole::Heading
             | LabelRole::TableHeading {
                 style: crate::table::TableHeaderStyle::Data,
@@ -135,7 +138,7 @@ impl ElidedText {
             } => gpui::FontWeight::SEMIBOLD,
             LabelRole::TableHeading { .. } => gpui::FontWeight::MEDIUM,
             _ => face.weight,
-        };
+        });
         let run = TextRun {
             len: text.len(),
             font: face,
@@ -371,6 +374,7 @@ impl Element for ElidedText {
                 line_height: layout.line_height,
                 color: layout.color,
                 family: self.role.family(),
+                font_id: line.shaped.runs.first().map(|run| run.font_id),
                 runs: line.colors.clone(),
             })
         });
@@ -472,6 +476,7 @@ pub(crate) struct LabelPaintRecord {
     pub line_height: Pixels,
     pub color: Hsla,
     pub family: &'static str,
+    pub font_id: Option<gpui::FontId>,
     pub runs: Vec<(usize, Hsla)>,
 }
 
@@ -488,6 +493,56 @@ pub(crate) fn take_painted_labels() -> Vec<LabelPaintRecord> {
 #[cfg(test)]
 mod tests {
     use super::safe_prefix_index;
+
+    #[gpui::test]
+    fn truncated_body_labels_paint_the_requested_weight_at_full_and_elided_widths(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use super::*;
+        use crate::{TruncatedLabel, UiAppearance};
+        use gpui::{Context, Entity, FontWeight, Render, div, prelude::*};
+
+        struct Labels(Entity<UiAppearance>);
+        impl Render for Labels {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().flex().flex_col().children([
+                    TruncatedLabel::new("regular", "Marker in RAM", self.0.clone()),
+                    TruncatedLabel::new("block", "Boot banner and current", self.0.clone())
+                        .font_weight(FontWeight::SEMIBOLD),
+                ])
+            }
+        }
+        let native = gpui_platform::current_platform(false).text_system();
+        let mut app =
+            gpui::TestAppContext::build_with_text_system(cx.dispatcher.clone(), None, native);
+        let (labels, window) = app.add_window_view(|w, cx| {
+            crate::install_fonts(cx).unwrap();
+            Labels(cx.new(|cx| UiAppearance::defaults(w, cx)))
+        });
+        let style = window.update(|_, cx| labels.read(cx).0.read(cx).snapshot());
+        for (width, elided) in [(300., false), (48., true)] {
+            window.simulate_resize(size(px(width), px(100.)));
+            take_painted_labels();
+            window.update(|w, cx| w.draw(cx).clear(cx));
+            let records = take_painted_labels();
+            for (name, weight) in [
+                ("Marker in RAM", FontWeight::NORMAL),
+                ("Boot banner and current", FontWeight::SEMIBOLD),
+            ] {
+                let label = records.iter().find(|r| r.source.as_ref() == name).unwrap();
+                assert_eq!(label.font_size, px(style.metrics.body_size()));
+                assert_eq!(label.painted.ends_with('…'), elided);
+                window.update(|_, cx| {
+                    let face = cx
+                        .text_system()
+                        .get_font_for_id(label.font_id.unwrap())
+                        .unwrap();
+                    assert_eq!(face.family.as_ref(), FONT_FAMILY);
+                    assert_eq!(face.weight, weight);
+                });
+            }
+        }
+    }
 
     #[gpui::test]
     fn syntax_runs_survive_elision_and_a_muted_prefix_keeps_its_body_font(
@@ -622,6 +677,7 @@ mod tests {
                 role: LabelRole::Heading,
                 color: Token::TextMuted,
                 ink: LabelInk::Plain,
+                weight: None,
             };
             let bytes = text.len();
             let tracked = header.shape(text, bytes, size, color, window).shaped;

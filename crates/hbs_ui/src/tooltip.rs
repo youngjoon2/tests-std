@@ -5,8 +5,8 @@
 // See ../NOTICE.md.
 use crate::{UiAppearance, metrics::FONT_FAMILY, theme::Token};
 use gpui::{
-    App, Context, ElementId, Entity, IntoElement, Render, RenderOnce, SharedString, Window, div,
-    prelude::*, px,
+    App, Context, ElementId, Entity, FontWeight, IntoElement, Render, RenderOnce, SharedString,
+    Window, div, prelude::*, px,
 };
 
 pub struct Tooltip {
@@ -98,6 +98,7 @@ pub struct TruncatedLabel {
     text: SharedString,
     appearance: Entity<UiAppearance>,
     role: crate::label_text::LabelRole,
+    weight: Option<FontWeight>,
     ink: crate::label_text::LabelInk,
     full_text: Option<SharedString>,
     color: Token,
@@ -114,6 +115,7 @@ impl TruncatedLabel {
             text: text.into(),
             appearance,
             role: crate::label_text::LabelRole::Body,
+            weight: None,
             ink: crate::label_text::LabelInk::Plain,
             full_text: None,
             color: Token::Text,
@@ -131,6 +133,12 @@ impl TruncatedLabel {
 
     pub fn secondary(mut self) -> Self {
         self.role = crate::label_text::LabelRole::Secondary;
+        self
+    }
+
+    /// Overrides the role's weight when measuring and painting the text and its ellipsis.
+    pub fn font_weight(mut self, weight: FontWeight) -> Self {
+        self.weight = Some(weight);
         self
     }
 
@@ -199,7 +207,12 @@ impl RenderOnce for TruncatedLabel {
                     .into()
             })
             .child(crate::label_text::elided_text_with_ink(
-                self.text, style, self.role, self.color, self.ink,
+                self.text,
+                style,
+                self.role,
+                self.color,
+                self.ink,
+                self.weight,
             ))
     }
 }

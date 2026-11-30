@@ -588,7 +588,7 @@ impl Render for Table {
             .text_color(theme.color(Token::Text))
             .font_family(FONT_FAMILY)
             .text_size(px(metrics.body_size()))
-            .line_height(px(metrics.body_size()))
+            .line_height(gpui::relative(1.))
             .border(px(metrics.line()))
             .border_color(theme.color(
                 if self.focus.is_focused(window) && window.last_input_was_keyboard() {
@@ -619,6 +619,111 @@ impl Render for Table {
 mod tests {
     use super::*;
     use crate::label_text::take_painted_labels;
+
+    #[gpui::test]
+    fn truncated_code_cells_show_every_ink_row_of_underscores_descenders_and_accents(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use gpui::{RenderGlyphParams, StyledText, TestAppContext};
+
+        const WORDS: &str = "ecu_a flag=false pg café";
+        let native = gpui_platform::current_platform(false).text_system();
+        let mut app =
+            TestAppContext::build_with_text_system(cx.dispatcher.clone(), None, native.clone());
+        let layout = Rc::new(RefCell::new(None));
+        let observed = layout.clone();
+        let (table, window) = app.add_window_view(move |w, cx| {
+            crate::install_fonts(cx).unwrap();
+            let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+            let columns = TableColumns::new(vec![TableColumn {
+                id: "original".into(),
+                title: "Original".into(),
+                width: ColumnWidth::Flex,
+            }])
+            .unwrap();
+            Table::new(
+                columns,
+                1,
+                "Empty",
+                appearance,
+                0,
+                move |_, _, style, _, _| {
+                    let words = StyledText::new(WORDS);
+                    *observed.borrow_mut() = Some(words.layout().clone());
+                    div()
+                        .debug_selector(|| "clipped-code-cell".into())
+                        .w_full()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(crate::metrics::CODE_FONT_FAMILY)
+                        .text_size(px(style.metrics.content_font_size()))
+                        .child(words)
+                        .into_any_element()
+                },
+                cx,
+            )
+            .with_header_style(TableHeaderStyle::Data)
+        });
+        let appearance = table.read_with(window, |t, _| t.appearance.clone());
+        for (ui, content) in [(14, 15), (18, 19), (12, 24)] {
+            appearance.update(window, |look, cx| {
+                look.set_fonts(
+                    crate::metrics::FontSize::new(ui).unwrap(),
+                    crate::metrics::FontSize::new(content).unwrap(),
+                    cx,
+                )
+            });
+            window.update(|w, cx| w.draw(cx).clear(cx));
+            let cell = window.debug_bounds("clipped-code-cell").unwrap();
+            let row = table.read_with(window, |t, _| t.frame().rows[0].1);
+            let clip = cell.intersect(&row);
+            let layout = layout.borrow();
+            let layout = layout.as_ref().unwrap();
+            let line = &layout.line_layouts()[0].unwrapped_layout;
+            let origin = layout.position_for_index(0).unwrap();
+            let baseline =
+                origin.y + (layout.line_height() - line.ascent - line.descent) / 2. + line.ascent;
+            let scale = window.update(|w, _| w.scale_factor());
+            for ch in ['_', 'g', 'p', 'é'] {
+                let (run, glyph) = line
+                    .runs
+                    .iter()
+                    .find_map(|run| {
+                        run.glyphs
+                            .iter()
+                            .find(|g| WORDS[g.index..].starts_with(ch))
+                            .map(|g| (run, g))
+                    })
+                    .unwrap();
+                let params = RenderGlyphParams {
+                    font_id: run.font_id,
+                    glyph_id: glyph.id,
+                    font_size: line.font_size,
+                    subpixel_variant: Default::default(),
+                    scale_factor: scale,
+                    is_emoji: false,
+                    subpixel_rendering: false,
+                    dilation: 0,
+                };
+                let bounds = native.glyph_raster_bounds(&params).unwrap();
+                let (size, alpha) = native.rasterize_glyph(&params, bounds).unwrap();
+                assert_eq!(alpha.len(), (size.width.0 * size.height.0) as usize);
+                assert!(alpha.iter().any(|a| *a > 0));
+                let top = (f32::from(baseline + glyph.position.y) * scale).round()
+                    + bounds.top().0 as f32;
+                for (y, pixels) in alpha.chunks_exact(size.width.0 as usize).enumerate() {
+                    if pixels.iter().any(|a| *a > 0) {
+                        let y = top + y as f32;
+                        assert!(
+                            y >= (f32::from(clip.top()) * scale).floor()
+                                && y < (f32::from(clip.bottom()) * scale).ceil(),
+                            "{ch} ink y={y} outside {clip:?} at UI {ui}/content {content}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     #[gpui::test]
     fn dragging_both_bars_reaches_the_last_column_and_row_under_the_fixed_header(
