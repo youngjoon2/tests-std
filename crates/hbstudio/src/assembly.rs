@@ -828,7 +828,7 @@ impl Assembly {
     ) -> Result<OpenRequest, hbs_workspace::OpenError> {
         self.live_line.supersede();
         self.line_navigation.latest = None;
-        self.open(path, target, Purpose::Navigate, cx)
+        self.open(path, target, Purpose::Navigate, None, cx)
     }
 
     /// Asks the documents service to open `path`; its answer does what `purpose` says. The
@@ -838,13 +838,12 @@ impl Assembly {
         path: &Path,
         target: NavTarget,
         purpose: Purpose,
+        selected: Option<Arc<hbs_workspace::HeldPath>>,
         cx: &mut Context<Self>,
     ) -> Result<OpenRequest, hbs_workspace::OpenError> {
-        match self
-            .models
-            .documents
-            .update(cx, |documents, cx| documents.open(path, cx))
-        {
+        match self.models.documents.update(cx, |documents, cx| {
+            documents.open_selected(path, selected, cx)
+        }) {
             Ok(request) => {
                 self.opens.insert(request, Opening { target, purpose });
                 Ok(request)

@@ -769,7 +769,7 @@ impl Assembly {
             // A refusal is the notice the person reads (`create_document` shows it).
             Chosen::Path(path) => {
                 let _shown_as_notice =
-                    self.create_document(&with_test_extension(path), skeleton, cx);
+                    self.create_document(&with_test_extension(path), skeleton, None, cx);
             }
             Chosen::Nothing => {}
             Chosen::Failed(text) => {
@@ -792,13 +792,19 @@ impl Assembly {
         &mut self,
         path: &Path,
         skeleton: bool,
+        selected: Option<std::sync::Arc<hbs_workspace::HeldPath>>,
         cx: &mut Context<Self>,
     ) -> Result<(), hbs_assist::operate::Words> {
         let test = skeleton && hbs_workspace::kind_of(path) == hbs_workspace::FileKind::Test;
         let language = crate::text::model_language(self.parts.look().language);
         let created = self.models.documents.update(cx, |documents, cx| {
             if test {
-                documents.create_with(path, hbs_workspace::new_test_skeleton(language), cx)
+                documents.create_selected(
+                    path,
+                    hbs_workspace::new_test_skeleton(language),
+                    selected,
+                    cx,
+                )
             } else {
                 documents.create(path, cx)
             }
@@ -842,7 +848,7 @@ impl Assembly {
             }
         };
         // A refusal was said in a notice.
-        let _ = self.open(&file, NavTarget::Start, Purpose::SettingsFile, cx);
+        let _ = self.open(&file, NavTarget::Start, Purpose::SettingsFile, None, cx);
     }
 
     /// The editor commands (`편집기: 찾기`, `편집기: 바꾸기` and the four of part 2): the active

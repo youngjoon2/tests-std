@@ -602,7 +602,12 @@ impl Assembly {
                 debug,
             });
         }
+        let Some(selected) = self.selected_file(card, 0) else {
+            self.could_not(card, super::misrouted(), cx);
+            return;
+        };
         let start = hbs_view_run::OperationStart {
+            selected,
             file: Arc::from(file.as_path()),
             scope,
             debug,
@@ -683,6 +688,7 @@ impl Assembly {
                     debug,
                     ..
                 }),
+            ..
         }) = &self.operate.held
         else {
             return;
@@ -987,21 +993,11 @@ impl Assembly {
             self.could_not(card, super::misrouted(), cx);
             return;
         };
-        let Some(root) = self.project_root(cx) else {
-            self.could_not(
-                card,
-                super::paths::with_path(StatusWord::NoSuchFileInTheProject, &start.file),
-                cx,
-            );
+        let Some(selected) = self.selected_file(card, 0) else {
+            self.could_not(card, super::misrouted(), cx);
             return;
         };
-        let file = match super::paths::project_path(&root, &start.file) {
-            Ok(file) => file,
-            Err(reason) => {
-                self.could_not(card, reason, cx);
-                return;
-            }
-        };
+        let file = selected.path().to_owned();
         let scope = scope_of(start.test.as_deref(), start.tag.as_deref());
         let planned = Planned {
             scope,

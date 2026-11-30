@@ -43,7 +43,11 @@ pub(crate) fn resolve(path: &Path) -> Result<PathBuf, OpenError> {
 /// `LINE_MAX_BYTES` is `LineTooLong`, and the file is not opened.
 pub(crate) fn read_document(path: &Path) -> Result<TextDocument, OpenError> {
     let io = |error: io::Error| OpenError::Io(io_failure(&error));
-    let mut file = File::open(path).map_err(io)?;
+    read_document_file(&File::open(path).map_err(io)?)
+}
+
+pub(crate) fn read_document_file(mut file: &File) -> Result<TextDocument, OpenError> {
+    let io = |error: io::Error| OpenError::Io(io_failure(&error));
     let size = file.metadata().map_err(io)?.len();
     if size > DOCUMENT_MAX_BYTES {
         return Err(too_large(size));

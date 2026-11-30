@@ -224,7 +224,9 @@ pub(super) struct Launch {
     /// The start an AI operation asked for and that has not started or failed yet (contract 59,
     /// 4.3): who started it (its `started_by` goes into the run's choices); its steps are told
     /// as [`crate::OperationStep`].
-    operation: Option<RunChoices>,
+    operation: Option<crate::OperationStart>,
+    /// Keep the physical name stable until the engine has consumed its inputs.
+    starting_file: Option<(hbs_runs::RunId, Arc<hbs_workspace::HeldPath>)>,
     /// Whether that operation's target is the bench (`OperationStart::bench`).
     operation_bench: bool,
     _subscriptions: Vec<Subscription>,
@@ -259,6 +261,7 @@ impl Launch {
             generation: None,
             owns_session: false,
             operation: None,
+            starting_file: None,
             operation_bench: false,
             _subscriptions: subscriptions,
         }
@@ -273,13 +276,6 @@ impl Launch {
         start: crate::OperationStart,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
-        let crate::OperationStart {
-            file,
-            scope,
-            debug,
-            who,
-            bench,
-        } = start;
         self.available(cx)?;
         let Some(profile) = self.context.read(cx).snapshot().dut.clone() else {
             return Err(error(crate::words(|lang| {
@@ -287,16 +283,16 @@ impl Launch {
             })));
         };
         self.review_for_rerun = true;
-        self.operation = Some(who);
-        self.operation_bench = bench;
+        self.operation_bench = start.bench;
         let choice = LaunchChoice {
-            files: vec![file],
-            scope,
+            files: vec![start.file.clone()],
+            scope: start.scope.clone(),
             profiles: vec![profile],
             images: Arc::from([]),
             real_time: false,
-            mode: debug.then_some(false),
+            mode: start.debug.then_some(false),
         };
+        self.operation = Some(start);
         let started = self.confirm(choice, cx);
         if let Err(e) = &started
             && self.operation.take().is_some()
@@ -337,7 +333,8 @@ impl Launch {
     }
     /// The operation's start began a run with `id`.
     fn operation_started(&mut self, id: hbs_runs::RunId, cx: &mut Context<Self>) {
-        if self.operation.take().is_some() {
+        if let Some(start) = self.operation.take() {
+            self.starting_file = Some((id, start.selected));
             cx.emit(crate::OperationStep::Started(id));
         }
     }
@@ -541,13 +538,18 @@ impl Launch {
         let mut opened = Vec::new();
         let mut waiting = Vec::new();
         for path in &files {
-            if let Some(id) = self.id(path, cx) {
+            let selected = self.operation.as_ref().map(|start| start.selected.clone());
+            let open = match &selected {
+                Some(file) => self.documents.read(cx).selected_document(file),
+                None => self.id(path, cx),
+            };
+            if let Some(id) = open {
                 opened.push((path.clone(), id));
                 continue;
             }
             let opening = self
                 .documents
-                .update(cx, |d, cx| d.open(path, cx))
+                .update(cx, |d, cx| d.open_selected(path, selected, cx))
                 .map_err(|e| {
                     error(crate::words(|lang| {
                         format!(
@@ -901,8 +903,8 @@ impl Launch {
                     }
                 };
                 // An AI operation's start says who started it (contract 59, 8).
-                if let Some(who) = &self.operation {
-                    choices.started_by = who.started_by;
+                if let Some(start) = &self.operation {
+                    choices.started_by = start.who.started_by;
                 }
                 // An AI operation runs only on its own target (contract 59, 4.3): the person may
                 // have changed it while the start waited; a bench run never starts without the
@@ -922,6 +924,9 @@ impl Launch {
                         cx.emit(crate::OperationStep::Review);
                     }
                     return Ok(());
+                }
+                if let Some(start) = &self.operation {
+                    choices.selected_file = Some(Arc::from(start.selected.path()));
                 }
                 let bench_run = matches!(request.target, hbs_runs::RunTarget::Bench { .. });
                 if bench_run || self.station.read(cx).snapshot().session == SessionState::Ready {
@@ -1380,6 +1385,13 @@ impl Launch {
     }
     fn runs_event(&mut self, _: Entity<Runs>, e: &RunsEvent, cx: &mut Context<Self>) {
         if let RunsEvent::Changed(s) = e {
+            if let Some((id, _)) = &self.starting_file
+                && s.current.as_ref().is_some_and(|run| {
+                    run.id == *id && (run.engine_run.is_some() || run.phase == Phase::Ended)
+                })
+            {
+                self.starting_file = None;
+            }
             if let Some(l) = &mut self.live
                 && let Some(r) = s.current.as_ref().filter(|r| r.id == l.run)
             {
@@ -1522,6 +1534,7 @@ fn make_request(
         out: first.out.clone(),
     };
     let choices = RunChoices {
+        selected_file: None,
         more: readies[1..]
             .iter()
             .map(|ready| RunMoreFile {

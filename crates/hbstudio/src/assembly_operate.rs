@@ -51,6 +51,7 @@ pub(super) struct Held {
     /// The approval it performs with; `None` while its availability is checked.
     pub(super) approval: Option<Approval>,
     pub(super) wait: Wait,
+    pub(super) files: Vec<Option<Arc<hbs_workspace::HeldPath>>>,
 }
 
 /// What a held card waits for.
@@ -84,10 +85,18 @@ pub(super) enum Wait {
     Bench(run::BenchWait),
 }
 
+/// Where a proposed file belongs in the workspace, and the parent held until review ends.
+pub(super) struct ProposalTarget {
+    pub(super) root: PathBuf,
+    pub(super) workspace_path: Arc<Path>,
+    pub(super) selected: Arc<hbs_workspace::HeldPath>,
+}
+
 /// The assembly's part of the operations.
 #[derive(Default)]
 pub(super) struct Runtime {
     pub(super) held: Option<Held>,
+    pub(super) proposal_targets: std::collections::BTreeMap<u64, ProposalTarget>,
     /// Setting 11 as last given to the model.
     given: Option<bool>,
     /// The document an `open_document` opens had a tab already.
@@ -378,6 +387,7 @@ impl Assembly {
             operation: operation.clone(),
             approval,
             wait: Wait::Checking,
+            files: Vec::new(),
         });
         if let Err(reason) = self.operation_available(&operation, cx) {
             self.finish_refusal(card, reason, cx);
@@ -399,7 +409,8 @@ impl Assembly {
                     .collect()
             }),
         };
-        let checked = cx.background_spawn(async move { paths::check(&args, &rules) });
+        let save = matches!(*operation, Operation::SaveDocument { .. });
+        let checked = cx.background_spawn(async move { paths::check(&args, &rules, save) });
         cx.spawn(async move |this, cx| {
             let checked = checked.await;
             let _ = this.update(cx, |this, cx| this.checked(card, checked, cx));
@@ -408,7 +419,12 @@ impl Assembly {
     }
 
     /// The arguments' check of `card` ended.
-    fn checked(&mut self, card: u64, checked: Result<Vec<PathBuf>, Words>, cx: &mut Context<Self>) {
+    fn checked(
+        &mut self,
+        card: u64,
+        checked: Result<paths::Checked, Words>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(held) = self
             .held(card)
             .filter(|held| matches!(held.wait, Wait::Checking))
@@ -421,7 +437,15 @@ impl Assembly {
             .operation_available(&operation, cx)
             .and(checked.map_err(OperationRefusal::Words))
             .and_then(|paths| {
-                self.argument_state(&operation, &paths, cx)
+                if paths.project.is_some()
+                    && paths.project.as_deref() != self.project_root(cx).as_deref()
+                {
+                    return Err(OperationRefusal::Words(phrase(
+                        "The open project changed",
+                        "열린 프로젝트가 바뀜",
+                    )));
+                }
+                self.argument_state(&operation, &paths.names, cx)
                     .map_err(OperationRefusal::Words)?;
                 Ok(paths)
             });
@@ -432,6 +456,29 @@ impl Assembly {
                 return;
             }
         };
+        if let Operation::ImportTest { .. } = &*operation
+            && let (Some(root), Some(Some(target)), Some(name)) =
+                (&paths.project, paths.files.get(1), paths.names.get(1))
+        {
+            self.operate.proposal_targets.insert(
+                card,
+                ProposalTarget {
+                    root: root.clone(),
+                    workspace_path: Arc::from(name.as_path()),
+                    selected: target.clone(),
+                },
+            );
+        }
+        if approval.is_some()
+            && let Some((arg, _)) = path_args(&operation)
+                .iter()
+                .zip(&paths.files)
+                .find(|(_, file)| file.as_ref().is_some_and(|p| !p.parent_exists()))
+        {
+            let reason = paths::missing_parent(&arg.given);
+            self.could_not(card, reason, cx);
+            return;
+        }
         match approval {
             None => {
                 self.operate.held = None;
@@ -446,14 +493,26 @@ impl Assembly {
             Some(approval) => {
                 if let Some(held) = &mut self.operate.held {
                     held.wait = Wait::Performing;
+                    held.files = paths.files;
                 }
-                self.perform(card, &operation, approval, paths, cx);
+                self.perform(card, &operation, approval, paths.names, cx);
             }
         }
     }
 
     /// The model ended the held card (`OperateEvent::Ended`): no more of it (4.3, 5).
     fn card_ended(&mut self, card: u64, cx: &mut Context<Self>) {
+        if !self
+            .models
+            .assist
+            .read(cx)
+            .review()
+            .new_files
+            .iter()
+            .any(|row| row.card == card)
+        {
+            self.operate.proposal_targets.remove(&card);
+        }
         let Some(held) = self.operate.held.take_if(|held| held.card == card) else {
             return;
         };
@@ -530,6 +589,10 @@ impl Assembly {
             },
             cx,
         );
+    }
+
+    fn selected_file(&self, card: u64, index: usize) -> Option<Arc<hbs_workspace::HeldPath>> {
+        self.held(card)?.files.get(index)?.clone()
     }
 
     /// The open project's root.

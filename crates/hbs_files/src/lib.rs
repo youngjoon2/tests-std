@@ -29,6 +29,8 @@ mod discover;
 mod driver_descriptors;
 mod excerpt;
 pub mod executable_pack;
+mod held_path;
+pub use held_path::HeldPath;
 mod image;
 mod import;
 mod input;
@@ -77,7 +79,7 @@ pub use kind::{FileKind, kind_of};
 pub use limits::{
     INPUT_LIMITS, InputClass, InputLimitExceeded, InputLimits, PACK_PAYLOAD_LIMITS,
     TEXT_INPUT_BYTES_MAX, TEXT_INPUT_LINE_MAX, check_input_limits, read_input_limited,
-    read_limited_exact,
+    read_limited_exact, read_limited_file,
 };
 pub use load::{
     load_pack_test, load_registry, load_registry_with_drivers, load_registry_with_drivers_in,
@@ -100,6 +102,6 @@ pub use run_inputs::{RunInputDigests, RunInputFiles, RunTestFiles, collect_run_i
 pub use save::delete_on_close;
 pub use save::{
     MissingFile, SaveBaseline, SaveFailure, SaveIoFailure, SaveLeftover, SaveStep, SaveTarget,
-    prepare_save, save_file,
+    prepare_save, save_file, save_selected,
 };
 pub use save_version::SaveVersion;

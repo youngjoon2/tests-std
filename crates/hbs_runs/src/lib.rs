@@ -193,6 +193,8 @@ pub struct RunRequest {
 /// profile's images and the virtual clock.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RunChoices {
+    /// Physical name of the first test validated by the operation. Only the engine handoff uses it.
+    pub selected_file: Option<Arc<Path>>,
     /// The test files after [`RunRequest::file`], in the order chosen, each with the run input
     /// digest of its own saved inputs (the workspace's of that file alone with the same DUT
     /// profile). Then [`RunRequest::input_digest`] is the first file's; the engine checks each

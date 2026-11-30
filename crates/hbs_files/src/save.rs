@@ -160,14 +160,44 @@ fn save_between(
         }
         SaveBaseline::Unchanged { .. } | SaveBaseline::Seen(_) => {
             let held = pin(&target.target)?;
-            compare(&target.target, baseline)?;
-            let file = write_temporary(&target, bytes)?;
-            moment(Moment::Written);
-            match held {
-                Some(held) => swap(&target, held, file, moment),
-                None => publish_new(&target, file, Appeared::Changed),
-            }
+            save_compared(target, bytes, baseline, held, moment)
         }
+    }
+}
+
+/// Save a selected document against the same opened object checked by its caller.
+pub fn save_selected(
+    selected: &crate::HeldPath,
+    bytes: &[u8],
+    baseline: SaveBaseline<'_>,
+) -> Result<(), SaveFailure> {
+    let target = prepare_save(selected.path())?;
+    let held = if selected.existing() {
+        Some(
+            selected
+                .reader()
+                .and_then(|file| file.try_clone())
+                .map_err(|e| failed(SaveStep::Compare, e, None))?,
+        )
+    } else {
+        None
+    };
+    save_compared(target, bytes, baseline, held, &mut |_| {})
+}
+
+fn save_compared(
+    target: SaveTarget,
+    bytes: &[u8],
+    baseline: SaveBaseline<'_>,
+    held: Option<File>,
+    moment: &mut dyn FnMut(Moment),
+) -> Result<(), SaveFailure> {
+    compare_file(held.as_ref(), baseline)?;
+    let file = write_temporary(&target, bytes)?;
+    moment(Moment::Written);
+    match held {
+        Some(held) => swap(&target, held, file, moment),
+        None => publish_new(&target, file, Appeared::Changed),
     }
 }
 
@@ -243,7 +273,7 @@ fn changed_now(
     error: io::Error,
     leftover: Option<SaveLeftover>,
 ) -> Result<(), SaveFailure> {
-    let read = File::open(path).and_then(|mut file| {
+    let read = read_leaf(path).and_then(|mut file| {
         let mut buffer = vec![0; VERSION_PIECE];
         let mut chain = VersionChain::new();
         loop {
@@ -433,25 +463,39 @@ fn mark_deleted(file: &File, delete: bool) -> io::Result<()> {
 }
 
 fn compare(target: &Path, baseline: SaveBaseline<'_>) -> Result<(), SaveFailure> {
-    if matches!(baseline, SaveBaseline::Replace) {
-        return Ok(());
+    let file = match read_leaf(target) {
+        Ok(file) => Some(file),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(failed(SaveStep::Compare, e, None)),
+    };
+    compare_file(file.as_ref(), baseline)
+}
+
+// A new competing leaf may be a link. Never follow it to compute a version.
+fn read_leaf(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
     }
-    let mut file = match File::open(target) {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return match baseline {
-                SaveBaseline::Unchanged {
-                    missing: MissingFile::Create,
-                    ..
-                }
-                | SaveBaseline::Absent => Ok(()),
-                SaveBaseline::Seen(version) if version.is_missing() => Ok(()),
-                _ => Err(SaveFailure::ChangedOnDisk {
-                    disk: SaveVersion::missing(),
-                }),
-            };
-        }
-        Err(error) => return Err(failed(SaveStep::Compare, error, None)),
+    options.open(path)
+}
+
+fn compare_file(file: Option<&File>, baseline: SaveBaseline<'_>) -> Result<(), SaveFailure> {
+    let Some(mut file) = file else {
+        return match baseline {
+            SaveBaseline::Unchanged {
+                missing: MissingFile::Create,
+                ..
+            }
+            | SaveBaseline::Absent => Ok(()),
+            SaveBaseline::Seen(version) if version.is_missing() => Ok(()),
+            _ => Err(SaveFailure::ChangedOnDisk {
+                disk: SaveVersion::missing(),
+            }),
+        };
     };
     let mut buffer = vec![0; VERSION_PIECE];
     let mut chain = VersionChain::new();

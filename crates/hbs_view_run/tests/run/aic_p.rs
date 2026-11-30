@@ -35,11 +35,15 @@ fn the_start_and_stop_judgments_are_the_buttons(cx: &mut TestAppContext) {
         frame.stop,
         Some(ActionState::Unavailable(Arc::from("정지할 실행 없음")))
     );
+    let fixture = hbs_testkit::scratch_dir("run-selected");
+    let selected = fixture.join("selected.hbt");
+    std::fs::write(&selected, b"EXAMPLE").unwrap();
     let started = visual.update(|_, cx| {
         panel.update(cx, |p, cx| {
             p.start_for_operation(
                 OperationStart {
-                    file: Arc::from(std::path::Path::new(r"C:\EXAMPLE\selected.hbt")),
+                    file: Arc::from(selected.as_path()),
+                    selected: Arc::new(hbs_workspace::HeldPath::open(&selected, false).unwrap()),
                     scope: hbs_runs::RunScope::File,
                     debug: false,
                     who: hbs_runs::RunChoices::default(),
@@ -49,6 +53,7 @@ fn the_start_and_stop_judgments_are_the_buttons(cx: &mut TestAppContext) {
             )
         })
     });
+    std::fs::remove_dir_all(fixture).unwrap();
     let hbs_view_run::RunPanelError::Unavailable(refused) = started.unwrap_err();
     assert_eq!(refused, start);
     let words: hbs_view_run::StartedByWords =

@@ -44,6 +44,10 @@ pub(super) fn with_path(word: StatusWord, path: &str) -> Words {
 }
 
 /// `경로를 확인하지 못함 {path}: {시스템의 글}`, the system's text the same in both.
+pub(super) fn missing_parent(given: &str) -> Words {
+    not_checked_in(given, ["Parent folder missing", "상위 폴더 없음"])
+}
+
 fn not_checked(path: &str, system: &str) -> Words {
     not_checked_in(path, [system, system])
 }
@@ -89,6 +93,11 @@ fn named(arg: &PathArg, project: Option<&Path>) -> Result<PathBuf, Words> {
             None => Err(with_path(StatusWord::PathOutsideTheProject, &arg.given)),
         },
     }
+}
+
+/// Resolve the existing record folder into the same namespace as the operation's output.
+pub(super) fn record_directory(path: &Path, id: &str) -> Result<PathBuf, Words> {
+    std::fs::canonicalize(path).map_err(|e| not_checked(id, &system_text(&e)))
 }
 
 /// The final path of `path`: the OS's for the nearest existing ancestor (itself when it is
@@ -179,47 +188,68 @@ fn remote_refused(given: &str) -> Words {
     })
 }
 
-/// Checks `args` under `rules` (4.4) and gives the path each names, in their order: the joined
-/// path of a project path, the absolute path as given. Reads the disk: run it in the background.
-/// A failure to check names the argument as given (never the conversation folders' own path).
-pub(super) fn check(args: &[PathArg], rules: &PathRules) -> Result<Vec<PathBuf>, Words> {
-    check_with(args, rules, final_path)
+/// Physical names for model lookups, and the corresponding opened objects for disk work.
+#[derive(Default, Debug)]
+pub(super) struct Checked {
+    pub(super) names: Vec<PathBuf>,
+    pub(super) files: Vec<Option<std::sync::Arc<hbs_workspace::HeldPath>>>,
+    pub(super) project: Option<PathBuf>,
 }
 
-fn check_with(
+pub(super) fn check(args: &[PathArg], rules: &PathRules, save: bool) -> Result<Checked, Words> {
+    checked_with(args, rules, save, || {})
+}
+
+fn checked_with(
     args: &[PathArg],
     rules: &PathRules,
-    final_path: impl Fn(&Path) -> std::io::Result<PathBuf>,
-) -> Result<Vec<PathBuf>, Words> {
-    let root = rules.conversations.as_ref().map(|c| final_path(c));
-    let mut paths = Vec::new();
+    save: bool,
+    before_open: impl Fn(),
+) -> Result<Checked, Words> {
+    let mut checked = Checked::default();
+    let conversations = rules.conversations.as_ref().map(|c| final_path(c));
+    let project_root = rules.project.as_deref().map(std::fs::canonicalize);
     for arg in args {
         let path = named(arg, rules.project.as_deref())?;
         if remote(&path) {
             return Err(remote_refused(&arg.given));
         }
-        let root = match &root {
-            Some(Ok(root)) => Some(folded(root)),
-            Some(Err(e)) => return Err(not_checked(&arg.given, &system_text(e))),
-            None => None,
+        let failed = |e: std::io::Error| not_checked(&arg.given, &system_text(&e));
+        let outside = || with_path(StatusWord::PathOutsideTheProject, &arg.given);
+        let project = if !Path::new(&arg.given).is_absolute() {
+            checked.project.clone_from(&rules.project);
+            Some(
+                project_root
+                    .as_ref()
+                    .ok_or_else(outside)?
+                    .as_ref()
+                    .map_err(|e| not_checked(&arg.given, &system_text(e)))?,
+            )
+        } else {
+            None
         };
-        let resolved = final_path(&path).map_err(|e| not_checked(&arg.given, &system_text(&e)))?;
-        let names = folded(&resolved);
-        if root.as_ref().is_some_and(|root| inside(&names, root)) {
-            return Err(with_path(
-                StatusWord::PathInsideAConversationFolder,
-                &arg.given,
-            ));
-        }
-        if !Path::new(&arg.given).is_absolute() {
-            let outside = || with_path(StatusWord::PathOutsideTheProject, &arg.given);
-            let project = rules.project.as_ref().ok_or_else(outside)?;
-            let project =
-                final_path(project).map_err(|e| not_checked(&arg.given, &system_text(&e)))?;
-            if !resolved.starts_with(project) {
+        let validate = |resolved: &Path| {
+            match &conversations {
+                Some(Err(error)) => return Err(not_checked(&arg.given, &system_text(error))),
+                Some(Ok(root)) if inside(&folded(resolved), &folded(root)) => {
+                    return Err(with_path(
+                        StatusWord::PathInsideAConversationFolder,
+                        &arg.given,
+                    ));
+                }
+                _ => {}
+            }
+            if project
+                .as_ref()
+                .is_some_and(|root| !resolved.starts_with(root))
+            {
                 return Err(outside());
             }
-        }
+            Ok(())
+        };
+        let resolved = final_path(&path).map_err(failed)?;
+        validate(&resolved)?;
+        let names = folded(&resolved);
         if let Some(recent) = &rules.recent {
             let known = recent
                 .iter()
@@ -228,60 +258,93 @@ fn check_with(
                 return Err(with_path(StatusWord::NotARecentFolder, &arg.given));
             }
         }
-        paths.push(path);
+        if arg.kind == PathKind::Absolute {
+            checked.names.push(path);
+            checked.files.push(None);
+        } else {
+            before_open();
+            let held = hbs_workspace::HeldPath::open(&path, save).map_err(failed)?;
+            validate(held.path())?;
+            // Keep the workspace spelling of the root for tab and scan lookups.
+            // IO receives the held object and its physical destination.
+            let shown = match (&rules.project, &project) {
+                (Some(root), Some(physical)) => {
+                    root.join(held.path().strip_prefix(physical).map_err(|_| outside())?)
+                }
+                _ => held.path().to_owned(),
+            };
+            checked.names.push(shown);
+            checked.files.push(Some(std::sync::Arc::new(held)));
+        }
     }
-    Ok(paths)
+    Ok(checked)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
-    fn project_arguments_check_the_resolved_destination_including_new_files() {
-        let root = PathBuf::from(r"C:\EXAMPLE\project");
-        let outside = PathBuf::from(r"C:\EXAMPLE\project-other");
+    fn project_reads_use_the_object_checked_after_open() {
+        use std::{fs, io::Read, os::windows::fs::symlink_dir};
+        let scratch = hbs_testkit::scratch_dir("operate-held-EXAMPLE");
+        let project = scratch.join("project");
+        let inner = project.join("inner");
+        let other = scratch.join("other");
+        fs::create_dir_all(&inner).unwrap();
+        fs::create_dir(&other).unwrap();
+        fs::write(inner.join("example.hbt"), b"project fixture").unwrap();
+        fs::write(other.join("example.hbt"), b"other fixture").unwrap();
+        let link = project.join("alias");
         let rules = PathRules {
-            project: Some(root.clone()),
+            project: Some(project.clone()),
             conversations: None,
             recent: None,
         };
-        let resolve = |path: &Path| {
-            Ok(match path.strip_prefix(root.join("alias")) {
-                Ok(suffix) => outside.join(suffix),
-                Err(_) => path.to_owned(),
-            })
-        };
         for kind in [PathKind::Project, PathKind::Either] {
-            for given in ["alias/existing.hbt", "alias/new/sub/test.hbt"] {
-                let arg = PathArg {
-                    kind,
-                    given: given.to_owned(),
-                };
-                assert_eq!(
-                    check_with(&[arg], &rules, resolve),
-                    Err(with_path(StatusWord::PathOutsideTheProject, given))
-                );
+            symlink_dir(&inner, &link).unwrap();
+            let arg = PathArg {
+                kind,
+                given: "alias/example.hbt".into(),
+            };
+            let redirect = || {
+                fs::remove_dir(&link).unwrap();
+                symlink_dir(&other, &link).unwrap();
+            };
+            let checked = check(std::slice::from_ref(&arg), &rules, false).unwrap();
+            redirect();
+            for _ in 0..2 {
+                let mut bytes = Vec::new();
+                checked.files[0]
+                    .as_ref()
+                    .unwrap()
+                    .reader()
+                    .unwrap()
+                    .read_to_end(&mut bytes)
+                    .unwrap();
+                assert_eq!(bytes, b"project fixture");
             }
-            let arg = PathArg {
+            drop(checked);
+            fs::remove_dir(&link).unwrap();
+            symlink_dir(&inner, &link).unwrap();
+            let denied =
+                checked_with(std::slice::from_ref(&arg), &rules, false, redirect).unwrap_err();
+            assert_eq!(
+                denied,
+                with_path(StatusWord::PathOutsideTheProject, &arg.given)
+            );
+            let new = PathArg {
                 kind,
-                given: "tests/a.hbt".into(),
+                given: "alias/new.hbt".into(),
             };
             assert_eq!(
-                check_with(&[arg], &rules, resolve),
-                Ok(vec![root.join("tests/a.hbt")])
+                check(&[new], &rules, false).unwrap_err(),
+                with_path(StatusWord::PathOutsideTheProject, "alias/new.hbt")
             );
+            fs::remove_dir(&link).unwrap();
         }
-        for kind in [PathKind::Absolute, PathKind::Either] {
-            let arg = PathArg {
-                kind,
-                given: outside.display().to_string(),
-            };
-            assert_eq!(
-                check_with(&[arg], &rules, resolve),
-                Ok(vec![outside.clone()])
-            );
-        }
+        fs::remove_dir_all(scratch).unwrap();
     }
 
     /// Judgment C1: a UNC path, its verbatim form and a device path are refused before any final
@@ -304,7 +367,7 @@ mod tests {
                 kind: PathKind::Absolute,
                 given: given.to_owned(),
             }];
-            let refused = check(&args, &rules).unwrap_err();
+            let refused = check(&args, &rules, false).unwrap_err();
             assert_eq!(refused.ko, format!("원격 경로를 받지 않음 {given}"));
             assert_eq!(refused.en, format!("Remote paths are not accepted {given}"));
         }
@@ -332,7 +395,7 @@ mod tests {
             kind: PathKind::Absolute,
             given: r"C:\EXAMPLE\given.hbt".to_owned(),
         }];
-        let refused = check(&args, &rules).unwrap_err();
+        let refused = check(&args, &rules, false).unwrap_err();
         assert!(
             refused.ko.contains(r"C:\EXAMPLE\given.hbt"),
             "{}",
