@@ -591,6 +591,7 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
             r#"{"status":"requested","via":"ledger"}"#.to_owned(),
         ),
     ];
+    assert_path_is_private(Facts::GetState(look_state())).unwrap();
     let mut rows: Vec<usize> = cases.iter().map(|(facts, _)| facts.index()).collect();
     rows.push(Facts::GetState(look_state()).index());
     rows.push(Facts::GetRun(None).index());
@@ -611,10 +612,64 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
             panic!("not performed");
         };
         assert_eq!(written.get(), expected, "{}", facts.name());
+        assert_path_is_private(facts).unwrap();
     }
 }
 
-/// One operation of the row of `facts`.
+/// Exercise every typed route that can carry text; a newly added operation must be classified.
+fn assert_path_is_private(mut facts: Facts) -> Result<(), OperateError> {
+    let path = r"C:\EXAMPLE\private-leaf";
+    let field = || text(path);
+    match &mut facts {
+        Facts::GetState(s) => s.project = Some(field()),
+        Facts::ListTests(s) => s.files[0].path = field(),
+        Facts::GetDiagnostics(s) => s.diagnostics[0].excerpt = path.into(),
+        Facts::GetPlan(s) => s.plan = path.into(),
+        Facts::GetRun(Some(s)) => s.file = field(),
+        Facts::GetRecord(s) => s.dut = field(),
+        Facts::ListRecords(s) => s.records[0].id = field(),
+        Facts::ListPacks(s) => s.problems[0].en = path.into(),
+        Facts::ListProfiles(s) => s.profiles[0].extends.push(field()),
+        Facts::ListBenches(s) => s.benches[0].devices[0].driver = field(),
+        Facts::OpenFolder { project }
+        | Facts::OpenExample { project }
+        | Facts::NewProject { project, .. } => *project = field(),
+        Facts::OpenDocument { path, .. }
+        | Facts::NewTest { path }
+        | Facts::SaveDocument { path }
+        | Facts::ExportRecord { path }
+        | Facts::ReplayPlan { path, .. }
+        | Facts::SetBreakpoint { path, .. } => *path = field(),
+        Facts::ImportTest { target } | Facts::ExportTest { target } => *target = field(),
+        Facts::ChooseDut { profile } => *profile = field(),
+        Facts::ChooseBench { bench } | Facts::BenchConnect { bench, .. } => *bench = field(),
+        Facts::StartSimulation(s) | Facts::StartBenchRun { started: s, .. } => {
+            s.engine_run = field()
+        }
+        Facts::BenchDiscover { driver, .. } => *driver = field(),
+        Facts::BenchPreflight { problems } => problems[0].text.ko = path.into(),
+        Facts::BenchClose { state } => state.ko = path.into(),
+        Facts::SetSetting { value, .. } => *value = SettingInput::Text(path.into()),
+        Facts::GetRun(None)
+        | Facts::ChooseTarget { .. }
+        | Facts::DebugControl
+        | Facts::PauseRun
+        | Facts::StopRun
+        | Facts::MakeSafe { .. } => return Ok(()),
+    }
+    let op = operation_of(&facts);
+    let approval = if op.grade().needs_approval() {
+        Approval::Asked
+    } else {
+        Approval::None
+    };
+    let outcome = performed(&op, 1, approval, &facts)?;
+    let line = encode_outcome(&id("op:1"), &outcome)?;
+    assert!(!line.contains("private-leaf"), "{}", facts.name());
+    assert!(line.contains("[path withheld]"), "{}", facts.name());
+    Ok(())
+}
+
 #[test]
 fn all_fact_encodings_mask_absolute_paths_including_embedded_and_opaque_fields() {
     let secret = r"C:\EXAMPLE private\private-leaf";
@@ -921,7 +976,9 @@ fn count(verdict: Word, n: u64) -> VerdictCount {
 }
 
 fn get_run(run: Option<RunFacts>) -> Result<String, OperateError> {
-    let outcome = performed(&Operation::GetRun, 1, Approval::None, &Facts::GetRun(run))?;
+    let facts = Facts::GetRun(run);
+    let outcome = performed(&Operation::GetRun, 1, Approval::None, &facts)?;
+    assert_path_is_private(facts)?;
     let hbs_wire::operate::Outcome::Performed { facts, .. } = outcome else {
         panic!("not performed");
     };
