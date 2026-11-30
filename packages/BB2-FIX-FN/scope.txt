@@ -17,3 +17,4 @@ path crates/hbs_view_results/src/lib.rs
 path crates/hbs_view_results/tests/**
 path crates/hbs_view_run/src/lib.rs
 path crates/hbs_view_run/src/launch.rs
+path crates/hbs_view_run/tests/run/aic_p.rs
