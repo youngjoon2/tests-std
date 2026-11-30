@@ -402,6 +402,14 @@ fn model_language(lang: hbs_ui::UiLanguage) -> hbs_schema::language::Language {
         hbs_ui::UiLanguage::Korean => hbs_schema::language::Language::Korean,
     }
 }
+impl RunPanelError {
+    pub fn text(&self, lang: hbs_ui::UiLanguage) -> String {
+        let Self::Unavailable(value) = self;
+        let reason = value.text(model_language(lang));
+        hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
+    }
+}
+
 #[cfg(test)]
 mod operation_words {
     use super::*;
@@ -502,13 +510,5 @@ mod operation_words {
             words.contains(r"tests\a.hbt") && words.contains("Run input"),
             "{words}"
         );
-    }
-}
-
-impl RunPanelError {
-    pub fn text(&self, lang: hbs_ui::UiLanguage) -> String {
-        let Self::Unavailable(value) = self;
-        let reason = value.text(model_language(lang));
-        hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})")
     }
 }
