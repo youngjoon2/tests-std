@@ -1647,7 +1647,7 @@ fn detail_phrase(
         .child(
             value
                 .debug_selector(move || hbs_ui::text_selector(&text))
-                .flex_grow()
+                .flex_grow(1.)
                 .flex_basis(style.metrics.scaled_px(115.))
                 .min_w_0()
                 .when(reading, |v| {

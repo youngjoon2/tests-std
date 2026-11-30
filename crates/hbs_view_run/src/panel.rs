@@ -86,6 +86,10 @@ pub struct RunPanel {
     /// The inspection of the run's halt (FX-LIVE), made in `show`; empty unless halted.
     inspection: crate::inspection::InspectionView,
     inspect_widths: Option<(hbs_ui::UiLanguage, hbs_ui::metrics::UiMetrics, [f32; 5])>,
+    summary_scroll: gpui::ScrollHandle,
+    summary_bar: hbs_ui::scrollbar::Scrollbar,
+    inspect_vertical_scroll: gpui::ScrollHandle,
+    inspect_vertical_bar: hbs_ui::scrollbar::Scrollbar,
     inspection_scroll: gpui::ScrollHandle,
     inspection_bar: hbs_ui::scrollbar::Scrollbar,
     /// The breakpoint list (FX-BRK).
@@ -203,6 +207,8 @@ pub fn create_run_panel(
             ),
         ];
         let snapshot = s.runs.read(cx).snapshot();
+        let summary_scroll = gpui::ScrollHandle::new();
+        let inspect_vertical_scroll = gpui::ScrollHandle::new();
         let inspection_scroll = gpui::ScrollHandle::new();
         let mut view = RunPanel {
             last_notice: None,
@@ -231,6 +237,16 @@ pub fn create_run_panel(
                 inspection_scroll.clone(),
             ),
             inspection_scroll,
+            summary_bar: hbs_ui::scrollbar::Scrollbar::new(
+                hbs_ui::scrollbar::ScrollAxis::Vertical,
+                summary_scroll.clone(),
+            ),
+            summary_scroll,
+            inspect_vertical_bar: hbs_ui::scrollbar::Scrollbar::new(
+                hbs_ui::scrollbar::ScrollAxis::Vertical,
+                inspect_vertical_scroll.clone(),
+            ),
+            inspect_vertical_scroll,
             breakpoints,
             replaying: None,
             replay_frame: None,
@@ -1083,8 +1099,7 @@ impl Render for RunPanel {
             .as_ref()
             .and_then(|r| r.request.profile_chain.first())
             .and_then(|p| p.path.file_name())
-            .and_then(|n| n.to_str())
-            .map(|n| n.strip_suffix(".dut.toml").unwrap_or(n));
+            .and_then(|n| n.to_str());
         let key_width = gpui::px(58.);
         let run = style
             .section(lang.label("Run", "실행"))
@@ -1101,9 +1116,10 @@ impl Render for RunPanel {
                             div().min_w(style.metrics.scaled_px(48.)).flex_1().child(
                                 hbs_ui::TruncatedLabel::new(
                                     "run-profile-name",
-                                    format!(" · {p}"),
+                                    format!(" · {}", p.strip_suffix(".dut.toml").unwrap_or(p)),
                                     self.appearance.clone(),
-                                ),
+                                )
+                                .with_tooltip(p.to_owned()),
                             )
                         })),
                     key_width,
@@ -1167,16 +1183,30 @@ impl Render for RunPanel {
                 )
                 .debug_selector(move || format!("run-position:{position}"))
         }));
+        let profile_row = |index, file: &str, state: SharedString, icon, width| {
+            let name = file.strip_suffix(".dut.toml").unwrap_or(file).to_owned();
+            let file: SharedString = file.to_owned().into();
+            let look = self.appearance.clone();
+            style
+                .section_row_with_label_width(name, crate::label(lang, state, icon, &look), width)
+                .id(("run-profile", index))
+                .tooltip(move |_, cx| {
+                    cx.new(|cx| hbs_ui::Tooltip::new(file.clone(), look.clone(), cx))
+                        .into()
+                })
+        };
         let profiles = style
             .section_with_hint(
                 lang.label("DUT profiles", "DUT 프로필"),
                 self.series_lines.first().map(|(_, count, _)| count.clone()),
             )
             .when(self.series_lines.is_empty(), |d| {
-                if let Some(name) = active_profile {
-                    d.child(style.section_row_with_label_width(
-                        name.to_owned(),
-                        crate::label(lang, status.to_owned(), icon, &self.appearance),
+                if let Some(file) = active_profile {
+                    d.child(profile_row(
+                        0usize,
+                        file,
+                        status.to_owned().into(),
+                        icon,
                         key_width,
                     ))
                 } else {
@@ -1197,38 +1227,40 @@ impl Render for RunPanel {
                     )
                 }
             })
-            .children(self.series_lines.iter().skip(1).map(|(name, state, icon)| {
-                style.section_row(
-                    name.clone(),
-                    crate::label(lang, state.clone(), *icon, &self.appearance),
-                )
-            }));
+            .children(self.series_lines.iter().skip(1).enumerate().map(
+                |(i, (file, state, icon))| {
+                    profile_row(i, file, state.clone(), *icon, gpui::px(130.))
+                },
+            ));
         let summary = div()
-            .id("run-summary")
+            .relative()
             .debug_selector(|| "run-summary-column".into())
             .w(gpui::relative(0.33))
             .min_w(style.metrics.scaled_px(257.))
             .max_w(gpui::px(style.metrics.rem_pixels(32.)))
             .min_h_0()
-            .overflow_y_scroll()
-            .child(run)
-            .child(profiles)
-            .children(
-                self.started_by
-                    .iter()
-                    .map(|(text, icon)| crate::label(lang, text.clone(), *icon, &self.appearance)),
+            .child(
+                div()
+                    .id("run-summary")
+                    .size_full()
+                    .track_scroll(&self.summary_scroll)
+                    .overflow_y_scroll()
+                    .child(run)
+                    .child(profiles)
+                    .children(self.started_by.iter().map(|(text, icon)| {
+                        crate::label(lang, text.clone(), *icon, &self.appearance)
+                    }))
+                    .children(self.end_summary.iter().map(|(text, icon)| {
+                        crate::label(lang, text.clone(), *icon, &self.appearance)
+                    }))
+                    .children(
+                        self.frame
+                            .message
+                            .clone()
+                            .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
+                    ),
             )
-            .children(
-                self.end_summary
-                    .iter()
-                    .map(|(text, icon)| crate::label(lang, text.clone(), *icon, &self.appearance)),
-            )
-            .children(
-                self.frame
-                    .message
-                    .clone()
-                    .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
-            );
+            .child(self.summary_bar.element(style));
         let details = div()
             .debug_selector(|| "run-tabs-column".into())
             .flex_1()
@@ -1302,48 +1334,65 @@ impl Render for RunPanel {
                     })
                     .into_any_element(),
                 PanelTab::Inspect => div()
-                    .id("debug-inspect")
-                    .flex()
-                    .flex_col()
-                    .gap(style.metrics.scaled_px(5.))
-                    .pb(style.metrics.scaled_px(8.))
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .px(gpui::px(style.metrics.padding()))
-                    .when(
-                        !self.inspection.readings.is_empty()
-                            || !self.inspection.unknown_targets.is_empty(),
-                        |d| d.child(div().flex_none().child(self.inspect_table(style, window))),
-                    )
-                    .children(
-                        self.inspection
-                            .lines
-                            .iter()
-                            .enumerate()
-                            .filter(|(i, _)| {
-                                !self.inspection.unknown_targets.iter().any(|(t, _)| t == i)
-                                    && !(self.inspection.first_reading
-                                        ..self.inspection.first_reading
-                                            + self.inspection.readings.len())
-                                        .contains(i)
-                            })
-                            .map(|(i, (t, _))| {
-                                div().flex_none().child(
-                                    hbs_ui::TruncatedLabel::new(
-                                        ("inspect-note", i),
-                                        t.clone(),
-                                        self.appearance.clone(),
+                    .child(
+                        div()
+                            .id("debug-inspect")
+                            .size_full()
+                            .track_scroll(&self.inspect_vertical_scroll)
+                            .flex()
+                            .flex_col()
+                            .gap(style.metrics.scaled_px(5.))
+                            .pb(style.metrics.scaled_px(8.))
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .px(gpui::px(style.metrics.padding()))
+                            .when(
+                                !self.inspection.readings.is_empty()
+                                    || !self.inspection.unknown_targets.is_empty(),
+                                |d| {
+                                    d.child(
+                                        div().flex_none().child(self.inspect_table(style, window)),
                                     )
-                                    .secondary()
-                                    .color(hbs_ui::theme::Token::TextMuted),
-                                )
-                            }),
+                                },
+                            )
+                            .children(
+                                self.inspection
+                                    .lines
+                                    .iter()
+                                    .enumerate()
+                                    .filter(|(i, _)| {
+                                        !self.inspection.unknown_targets.iter().any(|(t, _)| t == i)
+                                            && !(self.inspection.first_reading
+                                                ..self.inspection.first_reading
+                                                    + self.inspection.readings.len())
+                                                .contains(i)
+                                    })
+                                    .map(|(i, (t, _))| {
+                                        div().flex_none().child(
+                                            hbs_ui::TruncatedLabel::new(
+                                                ("inspect-note", i),
+                                                t.clone(),
+                                                self.appearance.clone(),
+                                            )
+                                            .secondary()
+                                            .color(hbs_ui::theme::Token::TextMuted),
+                                        )
+                                    }),
+                            )
+                            .when(
+                                self.inspection.lines.is_empty() && self.positions.is_empty(),
+                                |d| {
+                                    d.child(
+                                        lang.label("No halt inspection", "멈춤 들여다보기 없음"),
+                                    )
+                                },
+                            ),
                     )
-                    .when(
-                        self.inspection.lines.is_empty() && self.positions.is_empty(),
-                        |d| d.child(lang.label("No halt inspection", "멈춤 들여다보기 없음")),
-                    )
+                    .child(self.inspect_vertical_bar.element(style))
                     .into_any_element(),
             });
         focus_scope("run-panel", &self.focus[0], style)

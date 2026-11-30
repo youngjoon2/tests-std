@@ -1112,7 +1112,7 @@ impl Render for DiagramView {
                                 )
                                 .id("diagram-selected")
                                 .debug_selector(|| "diagram-selected".into())
-                                .flex_grow()
+                                .flex_grow(1.)
                                 .flex_basis(style.metrics.scaled_px(285.))
                                 .max_w_full()
                                 .overflow_y_scroll()

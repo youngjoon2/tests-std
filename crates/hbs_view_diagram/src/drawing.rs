@@ -313,7 +313,7 @@ pub(crate) fn legend(style: UiStyle) -> impl IntoElement {
         .id("diagram-legend")
         .debug_selector(|| "diagram-legend".into())
         .min_w_0()
-        .flex_grow()
+        .flex_grow(1.)
         .flex_basis(style.metrics.scaled_px(385.))
         .max_w_full()
         .overflow_y_scroll()

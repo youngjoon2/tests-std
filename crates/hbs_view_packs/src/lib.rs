@@ -822,7 +822,7 @@ impl Render for PacksPanel {
                     .child(
                         div()
                             .px(gpui::px(style.metrics.space()))
-                            .flex_grow()
+                            .flex_grow(1.)
                             .flex_basis(style.metrics.scaled_px(265.))
                             .min_h(style.metrics.scaled_px(70.))
                             .min_w_0()
@@ -833,7 +833,7 @@ impl Render for PacksPanel {
                     .child(
                         style
                             .section(heading)
-                            .flex_grow()
+                            .flex_grow(1.)
                             .flex_basis(style.metrics.scaled_px(375.))
                             .min_h(style.metrics.scaled_px(155.))
                             .min_w_0()

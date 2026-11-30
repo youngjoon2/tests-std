@@ -297,9 +297,11 @@ mod tests {
             line: 7,
             original: "  ask ready".into(),
             reason: Reason::Structure,
-            detail: "operator input".into(),
+            detail: "No CSV description cell for this comment".into(),
             translated: Some((hbs_schema::language::Language::Korean, "작업자 입력".into())),
         };
+        let grid = Grid::refusals(std::slice::from_ref(&error), UiLanguage::English);
+        assert_eq!(grid.rows[0].cells[2].as_str(), error.detail);
         let grid = Grid::refusals(&[error], UiLanguage::Korean);
         assert!(grid.refused);
         assert_eq!(grid.rows[0].source.as_str(), "  ask ready");

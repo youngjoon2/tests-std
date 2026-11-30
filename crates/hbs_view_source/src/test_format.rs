@@ -212,6 +212,7 @@ impl TestFormatView {
             }
         };
         let grid = Rc::new(grid);
+        let min_table_width = if grid.refused { 55. } else { 55.5 };
         let data = grid.clone();
         let slots = grid.clone();
         let look = self.appearance.clone();
@@ -268,6 +269,7 @@ impl TestFormatView {
                 },
                 cx,
             )
+            .with_min_width_rem(min_table_width)
             .with_header_style(hbs_ui::table::TableHeaderStyle::Data)
             .with_right_aligned_header(0)
             .with_row_background(move |i| {

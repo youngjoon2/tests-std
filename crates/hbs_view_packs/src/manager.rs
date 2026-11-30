@@ -868,7 +868,7 @@ impl PacksPanel {
                         .child(hbs_ui::painted_text(key))
                         .child(
                             div()
-                                .flex_grow()
+                                .flex_grow(1.)
                                 .flex_basis(style.metrics.scaled_px(100.))
                                 .min_w(style.metrics.scaled_px(86.))
                                 .child(c.id.clone()),

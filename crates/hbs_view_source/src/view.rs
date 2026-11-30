@@ -267,26 +267,30 @@ impl SourceView {
                 div()
                     .min_w_0()
                     .when(title.is_some(), |part| {
-                        part.flex_shrink_0()
-                            .max_w(gpui::relative(0.76))
+                        // Two component initials, their ellipses, and the path separator.
+                        part.min_w(px(style.metrics.rem_pixels(3.6)))
+                            .max_w(gpui::relative(0.48))
                             .text_color(style.theme.color(Token::TextMuted))
                     })
                     .child(path),
             )
         });
         strip = strip.child(trail.when_some(title, |bar, title| {
-            bar.child(style.breadcrumb_separator()).child(
-                div()
-                    .flex()
-                    .min_w_0()
-                    .flex_1()
-                    .debug_selector(|| "source-toolbar-scope".into())
-                    .child(hbs_ui::TruncatedLabel::new(
-                        "source-scope",
-                        title.to_string(),
-                        self.appearance.clone(),
-                    )),
-            )
+            bar.min_w(px(style.metrics.rem_pixels(5.4)))
+                .child(style.breadcrumb_separator())
+                .child(
+                    div()
+                        .flex()
+                        .min_w_0()
+                        .flex_1()
+                        .min_w(px(style.metrics.rem_pixels(0.7)))
+                        .debug_selector(|| "source-toolbar-scope".into())
+                        .child(hbs_ui::TruncatedLabel::new(
+                            "source-scope",
+                            title.to_string(),
+                            self.appearance.clone(),
+                        )),
+                )
         }));
         for (i, (item, &(icon, tone))) in language
             .strip
@@ -313,7 +317,7 @@ impl SourceView {
                         div()
                             .id(("strip-pack-icon", i))
                             .flex_none()
-                            .ml(style.metrics.status_group_gap() - px(style.metrics.space()))
+                            .ml(style.metrics.status_item_gap() - px(style.metrics.space()))
                             .child(icon.draw_status(style.theme, color, style.metrics))
                             .tooltip({
                                 let full = full.clone();
@@ -362,7 +366,7 @@ impl SourceView {
                 div()
                     .id(("source-indicator", i))
                     .when(item.kind == StripKind::VerifiedPack, |d| {
-                        d.ml(style.metrics.status_group_gap() - px(style.metrics.space()))
+                        d.ml(style.metrics.status_item_gap() - px(style.metrics.space()))
                     })
                     .flex()
                     .min_w_0()
