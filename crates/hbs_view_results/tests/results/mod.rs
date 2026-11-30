@@ -81,21 +81,18 @@ fn recorded_evidence_channels_history_and_actual_stage_survive_presentation(
     show(&mut visual, &view, pass);
     let frame = visual.update(|_, cx| view.read(cx).frame());
     assert_eq!(frame.history, Some(expected_history));
-    for (index, prefix, icon) in [
+    for (index, prefix) in [
         (
             1,
             "기록 · 20260102T000000Z UTC · 알 수 없음 · 알 수 없음 · ",
-            hbs_ui::icons::Icon::Warning,
         ),
         (
             2,
             "기록 · 20260103T000000Z UTC · 벤치 실행 · 벤치 드라이버 · ",
-            hbs_ui::icons::Icon::File,
         ),
         (
             3,
             "기록 · 20260104T000000Z UTC · 사전 점검 · 벤치 드라이버 · ",
-            hbs_ui::icons::Icon::File,
         ),
     ] {
         let row = &frame.history_rows[index];
@@ -104,7 +101,7 @@ fn recorded_evidence_channels_history_and_actual_stage_survive_presentation(
                 .update(|_, cx| view.read(cx).history_tooltip(index))
                 .is_some_and(|s| s.starts_with(prefix))
         );
-        assert_eq!(row.icon, Some(icon));
+        assert_eq!(row.icon, None);
     }
     let history = frame.history_rows.first().expect("history row was painted");
     assert_eq!(
@@ -117,7 +114,7 @@ fn recorded_evidence_channels_history_and_actual_stage_survive_presentation(
             .unwrap()
             .starts_with("기록 · 20260101T000000Z UTC · 시뮬레이션 실행 · 시뮬레이션 · ")
     );
-    assert_eq!(history.icon, Some(hbs_ui::icons::Icon::File));
+    assert_eq!(history.icon, None);
     let test = frame
         .visible_rows
         .iter()

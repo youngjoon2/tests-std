@@ -702,7 +702,7 @@ fn make_rows(
             let state = match &row.target {
                 BreakpointTarget::Here => None,
                 BreakpointTarget::Moved { row } => Some((
-                    hbs_ui::ui_format!(lang, "Stops at line {}", "줄 {}에서 멈춤", row + 1),
+                    hbs_ui::ui_format!(lang, "Stops at line {}", "{}줄에서 멈춤", row + 1),
                     Icon::Info,
                 )),
                 other => other.reason_in(model).map(|word| {

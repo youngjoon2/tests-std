@@ -758,6 +758,7 @@ impl ResultsView {
                 language: lang,
                 items: rows.into(),
                 generation,
+                history: true,
                 ..Items::default()
             }
         });

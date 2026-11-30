@@ -117,6 +117,7 @@ pub struct DiagramView {
     appearance: Entity<UiAppearance>,
     timeline: Entity<VirtualList>,
     display: Rc<RefCell<Visible>>,
+    painted_selection: Rc<std::cell::Cell<Option<usize>>>,
     layout: Option<Arc<Layout>>,
     closed: Arc<HashSet<usize>>,
     selected: Option<LineId>,
@@ -144,6 +145,8 @@ pub fn create_diagram(
     cx.new(|cx| {
         let display = Rc::new(RefCell::new(Visible::default()));
         let painted = display.clone();
+        let painted_selection = Rc::new(std::cell::Cell::new(None));
+        let row_selection = painted_selection.clone();
         let view_handle = cx.weak_entity();
         let row_look = appearance.clone();
         let timeline = cx.new(|cx| {
@@ -328,6 +331,9 @@ pub fn create_diagram(
                                 .theme
                                 .color(hbs_ui::theme::Token::EditorSubheaderBackground))
                         })
+                        .when(row_selection.get() == Some(i), |row| {
+                            row.bg(style.selected_row_color())
+                        })
                         .border_b_1()
                         .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
                         .child(chain)
@@ -378,6 +384,7 @@ pub fn create_diagram(
             appearance,
             timeline,
             display,
+            painted_selection,
             layout: None,
             closed: Arc::default(),
             generation: 0,
@@ -896,6 +903,8 @@ impl Render for DiagramView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
         let have = self.frame.chain.is_some();
+        self.painted_selection
+            .set(self.timeline.read(cx).selected());
         focus_scope("diagram", &self.timeline.focus_handle(cx), style)
             .size_full()
             .min_h_0()
@@ -962,15 +971,24 @@ impl Render for DiagramView {
                         )
                         .child(div().flex_1().min_w_0().children(
                             self.frame.axis_caption.clone().map(|caption| {
-                                hbs_ui::TruncatedLabel::new(
-                                    "diagram-axis-caption",
-                                    caption
-                                        .split_once(" · ")
-                                        .map_or(caption.as_str(), |(_, v)| v)
-                                        .to_owned(),
-                                    self.appearance.clone(),
-                                )
-                                .secondary()
+                                let words = caption
+                                    .split_once(" · ")
+                                    .map_or(caption.as_str(), |(_, v)| v);
+                                let (prefix, status) = words
+                                    .rsplit_once(", ")
+                                    .map_or((words, None), |(prefix, state)| {
+                                        (&words[..prefix.len() + 1], Some(state))
+                                    });
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap_x(gpui::px(style.metrics.space()))
+                                    .text_size(gpui::px(style.metrics.secondary_size()))
+                                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                                    .child(hbs_ui::painted_text(prefix.to_owned()))
+                                    .children(status.map(|s| {
+                                        hbs_ui::painted_text(s.to_owned()).whitespace_nowrap()
+                                    }))
                             }),
                         ))
                         .children(
@@ -1082,7 +1100,10 @@ impl Render for DiagramView {
                         .px(style.metrics.scaled_px(10.))
                         .py(style.metrics.scaled_px(8.))
                         .items_start()
-                        .max_h(gpui::relative(0.30))
+                        .id("diagram-information")
+                        .flex_wrap()
+                        .overflow_y_scroll()
+                        .max_h(gpui::relative(0.46))
                         .child(
                             style
                                 .section_with_hint(
@@ -1091,7 +1112,9 @@ impl Render for DiagramView {
                                 )
                                 .id("diagram-selected")
                                 .debug_selector(|| "diagram-selected".into())
-                                .flex_1()
+                                .flex_grow()
+                                .flex_basis(style.metrics.scaled_px(285.))
+                                .max_w_full()
                                 .overflow_y_scroll()
                                 .when(selected.is_none(), |d| {
                                     d.child(lang.label("Select a row", "줄을 고르세요"))

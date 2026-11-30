@@ -60,11 +60,7 @@ pub(crate) fn history_chip(lang: hbs_ui::UiLanguage, entry: &hbs_runs::RunEntry)
         }
     };
     let mut chip = if verdicts.stopped {
-        status(
-            word(W::Stopped).to_ascii_lowercase(),
-            Icon::Warning,
-            T::Warning,
-        )
+        status(word(W::Stopped).to_owned(), Icon::Warning, T::Warning)
     } else {
         // Keep the chip short. A failure or an indeterminate result remains visible alongside
         // passing tests. All of the counts stay in the tooltip in verdict-axis order.

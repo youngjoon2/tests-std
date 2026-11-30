@@ -85,6 +85,7 @@ pub(crate) enum RowRef {
 }
 #[derive(Clone, Default)]
 pub(crate) struct Items {
+    pub history: bool,
     pub language: hbs_ui::UiLanguage,
     pub items: Arc<[Item]>,
     pub shown: Option<Arc<ShownRecord>>,
@@ -176,7 +177,7 @@ impl TreeSource for Items {
             depth: item.depth,
             label: item.label.clone(),
             detail,
-            icon: item.evidence_prefix.is_none().then_some(item.icon),
+            icon: (!self.history && item.evidence_prefix.is_none()).then_some(item.icon),
             expanded: (item.end > i + 1).then(|| !self.folded.contains(&i)),
         })
     }

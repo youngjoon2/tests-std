@@ -454,8 +454,8 @@ impl RunPanel {
                     .iter()
                     .map(|f| {
                         let kind = match &f.kind {
-                            Known::Known(FrameKind::Test) => lang.label("test", "테스트"),
-                            Known::Known(FrameKind::Group) => lang.label("group", "그룹"),
+                            Known::Known(FrameKind::Test) => "test",
+                            Known::Known(FrameKind::Group) => "group",
                             Known::Known(FrameKind::Step) => "step",
                             Known::Unrecognized(word) => {
                                 return hbs_ui::ui_format!(
@@ -1071,7 +1071,8 @@ impl Render for RunPanel {
         let profile = path
             .as_ref()
             .and_then(|p| std::path::Path::new(p).file_name())
-            .map(|n| n.to_string_lossy().to_string())
+            .map(|n| n.to_string_lossy())
+            .map(|name| name.strip_suffix(".dut.toml").unwrap_or(&name).to_owned())
             .unwrap_or_else(|| {
                 lang.label("No DUT profile selected", "DUT 프로필을 고르지 않음")
                     .to_owned()
@@ -1185,7 +1186,14 @@ impl Render for RunPanel {
                             .px(style.metrics.scaled_px(10.))
                             .flex()
                             .items_center()
-                            .child(hbs_ui::painted_text(profile.clone())),
+                            .child(
+                                hbs_ui::TruncatedLabel::new(
+                                    "idle-dut-profile",
+                                    profile.clone(),
+                                    self.appearance.clone(),
+                                )
+                                .with_tooltip(path.clone().unwrap_or_else(|| profile.clone())),
+                            ),
                     )
                 }
             })

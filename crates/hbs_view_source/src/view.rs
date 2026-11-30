@@ -267,7 +267,8 @@ impl SourceView {
                 div()
                     .min_w_0()
                     .when(title.is_some(), |part| {
-                        part.max_w(gpui::relative(0.44))
+                        part.flex_shrink_0()
+                            .max_w(gpui::relative(0.76))
                             .text_color(style.theme.color(Token::TextMuted))
                     })
                     .child(path),

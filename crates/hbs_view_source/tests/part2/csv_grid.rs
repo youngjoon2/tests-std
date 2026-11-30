@@ -123,11 +123,12 @@ fn refusal_activation_emits_the_original_line_for_keyboard_and_double_click(
         "both fixture rows must be painted: {frame:?}"
     );
     let rows = frame.rows;
-    assert_eq!(cells[1][3].as_ref(), "  ask ready");
+    assert_eq!(cells[1][3].as_ref(), "ask ready");
     w.simulate_click(rows[1].1.center(), Modifiers::none());
     w.run_until_parked();
     w.update(|win, cx| win.draw(cx).clear(cx));
     assert!(w.debug_bounds(detail_selector).is_some());
+    assert!(w.debug_bounds("text:  ask ready").is_some());
     assert!(target.borrow().is_empty());
     w.simulate_keystrokes("enter");
     let position = rows[0].1.center();

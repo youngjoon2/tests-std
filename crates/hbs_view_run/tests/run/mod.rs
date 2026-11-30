@@ -98,8 +98,8 @@ fn run_panel_keeps_the_simulation_source_frames_and_separate_stop_states(cx: &mu
         assert!(frame.status.as_ref().unwrap().starts_with(word));
         if phase == Phase::Running {
             for selector in [
-                "run-position:실행 중 · 테스트 · Power · example.hbt · 3줄",
-                "run-position:실행 중 · 그룹 · group · example.hbt · 6줄",
+                "run-position:실행 중 · test · Power · example.hbt · 3줄",
+                "run-position:실행 중 · group · group · example.hbt · 6줄",
                 "run-position:실행 중 · step · step · example.hbt · 8줄",
             ] {
                 assert!(v.debug_bounds(selector).is_some(), "{selector}");
