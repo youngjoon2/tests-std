@@ -23,6 +23,16 @@ pub(crate) struct Node {
     pub marks: Vec<MarkRecord>,
 }
 type Syntax = Arc<[(std::ops::Range<usize>, hbs_ui::theme::Token)]>;
+/// Words in the chunks a line breaks between (`hbs_plan::words::Words`), ready to draw.
+pub(crate) type Chunks = Arc<[SharedString]>;
+
+pub(crate) fn chunks(words: &hbs_plan::words::Words) -> Chunks {
+    words
+        .chunks()
+        .iter()
+        .map(|chunk| SharedString::from(chunk.clone()))
+        .collect()
+}
 
 fn syntax_for(
     row: &ChainRecord,
@@ -76,7 +86,9 @@ pub(crate) struct Layout {
     /// a known length.
     pub axis: Option<Axis>,
     pub caption: Option<SharedString>,
-    pub caption_parts: Option<(SharedString, Option<SharedString>)>,
+    /// The head's words beside its `계획` badge, in their chunks (package FU3-PLAN): the axis's,
+    /// and the hatching's when the axis has a lead.
+    pub caption_words: Option<(Chunks, Option<Chunks>)>,
     /// The marks with a known length, before the axis is known.
     timed: Vec<Timed>,
 }
@@ -119,7 +131,7 @@ impl Layout {
             lines: HashMap::new(),
             axis: None,
             caption: None,
-            caption_parts: None,
+            caption_words: None,
             timed: Vec::new(),
         };
         layout.block(&projection.setup, "setup", None, text, analysis);
@@ -258,20 +270,9 @@ impl Layout {
                 mark.shape = Some(shape);
             }
         }
-        let caption = crate::drawing::axis_caption(self.lang, &axis);
-        let words = caption
-            .split_once(" · ")
-            .map_or(caption.as_str(), |(_, words)| words);
-        let (prefix, status) = words
-            .rsplit_once(", ")
-            .map_or((words, None), |(prefix, status)| {
-                (
-                    &words[..prefix.len() + 1],
-                    Some(SharedString::from(status.to_owned())),
-                )
-            });
-        self.caption_parts = Some((prefix.to_owned().into(), status));
-        self.caption = Some(caption.into());
+        let (main, lead) = crate::drawing::axis_words(self.lang, &axis);
+        self.caption_words = Some((chunks(&main), lead.as_ref().map(chunks)));
+        self.caption = Some(crate::drawing::axis_caption(self.lang, &axis).into());
         self.axis = Some(axis);
     }
     fn add_unresolved(&mut self, analysis: &hbs_workspace::DocumentAnalysis, text: &TextDocument) {
@@ -585,6 +586,12 @@ impl Layout {
             Some((anchor, w.length)),
             None,
         );
+        // The bar's words are the window's from its line (package FU3-PLAN): its delay and
+        // `full` with its end.
+        if let Some(interval) = self.nodes[i].marks[mark].interval.as_mut() {
+            interval.delay = w.delay;
+            interval.full = w.full;
+        }
         // The bar is the window's actual interval: from its start mark (the sending, or the
         // delay) to its end, with the start delay drawn before it.
         let ends = window_ends(w);
@@ -658,7 +665,12 @@ impl Layout {
             kind,
             label: Arc::from(""),
             lane_span: None,
-            interval: span.map(|(anchor, length)| PlanInterval { anchor, length }),
+            interval: span.map(|(anchor, length)| PlanInterval {
+                anchor,
+                length,
+                delay: None,
+                full: false,
+            }),
             lane,
             shape: None,
             timeout_end: None,
@@ -683,8 +695,9 @@ pub(crate) struct Visible {
     pub syntax: Arc<[Syntax]>,
     pub blocks: Arc<[bool]>,
     pub marks: Arc<[MarkRecord]>,
-    /// Korean word-wrap boundaries for each mark. English uses the complete label.
-    pub wrap_words: Arc<[Vec<gpui::SharedString>]>,
+    /// Each mark's words in the chunks a line breaks between (package FU3-PLAN), in both
+    /// languages: the plan's and the mark's words as they are composed, never the label cut.
+    pub wrap_words: Arc<[Chunks]>,
     pub ranges: Arc<[std::ops::Range<usize>]>,
     pub captions: Arc<[gpui::SharedString]>,
     pub tooltips: Arc<[gpui::SharedString]>,
@@ -757,15 +770,9 @@ impl Visible {
                     .and_then(|index| layout.nodes.get(index))
                     .and_then(|n| n.chain.step.as_ref())
                     .map(|s| s.line);
-                mark.label = crate::drawing::mark_label(layout.lang, &mark, stop_line).into();
-                if layout.lang == hbs_ui::UiLanguage::Korean {
-                    wrap_words.push(
-                        mark.label
-                            .split_whitespace()
-                            .map(|word| gpui::SharedString::from(word.to_owned()))
-                            .collect(),
-                    );
-                }
+                let words = crate::drawing::mark_label(layout.lang, &mark, stop_line);
+                mark.label = words.text().into();
+                wrap_words.push(chunks(&words));
                 marks.push(mark);
             }
             let caption = marks[first..]
@@ -780,7 +787,7 @@ impl Visible {
                         .map(|(_, en, ko)| layout.lang.label(en, ko))
                         .unwrap_or("");
                     if let Some(t) = mark.timeout_length {
-                        let limit = hbs_workspace::plan_length_text_in(
+                        let limit = hbs_plan::words::length(
                             Length::Known(t),
                             crate::model_language(layout.lang),
                         );
@@ -795,7 +802,7 @@ impl Visible {
                         .map_or_else(
                             || word.to_owned(),
                             |span| {
-                                let length = hbs_workspace::plan_length_text_in(
+                                let length = hbs_plan::words::length(
                                     span.length,
                                     crate::model_language(layout.lang),
                                 );

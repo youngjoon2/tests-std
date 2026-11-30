@@ -144,8 +144,9 @@ fn toolbar_at(
         harness.ui.cx.update(|_, cx| {
             look.update(cx, |a, cx| {
                 a.set_fonts(
-                    FontSize::new(ui).unwrap(),
-                    FontSize::new(content).unwrap(),
+                    FontSize::new(ui).unwrap_or_else(|e| panic!("UI size {ui}: {e:?}")),
+                    FontSize::new(content)
+                        .unwrap_or_else(|e| panic!("content size {content}: {e:?}")),
                     cx,
                 )
             })
@@ -160,7 +161,12 @@ fn toolbar_at(
     }
     let analysis = Arc::new(variant);
     publish(&mut harness, id, &analysis);
-    let at = harness.snapshot(id).text.as_str().find("main.on").unwrap();
+    let at = harness
+        .snapshot(id)
+        .text
+        .as_str()
+        .find("main.on")
+        .unwrap_or_else(|| panic!("the example has no main.on"));
     super::given::caret_at(&mut harness, at);
     harness.ui.draw();
     let source = harness.view();
@@ -181,8 +187,12 @@ fn toolbar_at(
         win.run_until_parked();
         win.update(|w, cx| w.draw(cx).clear(cx));
         found.push(ToolbarBounds {
-            path: win.debug_bounds("toolbar-path").expect("the path"),
-            scope: win.debug_bounds("source-toolbar-scope").expect("the scope"),
+            path: win
+                .debug_bounds("toolbar-path")
+                .unwrap_or_else(|| panic!("the path at {width}")),
+            scope: win
+                .debug_bounds("source-toolbar-scope")
+                .unwrap_or_else(|| panic!("the scope at {width}")),
             pack_name: win.debug_bounds("text:std"),
             verified: verified_item.and_then(|selector| win.debug_bounds(selector)),
             icon: look.read_with(win, |a, _| a.snapshot().metrics.rem_pixels(0.85)),

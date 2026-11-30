@@ -1,27 +1,31 @@
 use crate::{MarkKind, MarkRecord, PlanInterval, TIMELINE};
 use gpui::{AnyElement, Bounds, canvas, div, fill, point, prelude::*, px, size};
 use hbs_plan::Lane;
+use hbs_plan::words::{self, Words};
 use hbs_ui::{UiStyle, lane::TRACK, theme::Token};
 
-pub(crate) fn interval_text(lang: hbs_ui::UiLanguage, span: PlanInterval) -> String {
-    let mut label = hbs_workspace::plan_interval_text_in(
-        span.anchor.shared(),
-        span.length,
-        crate::model_language(lang),
-    );
-    if span.anchor == crate::PlanAnchor::Window(hbs_plan::WindowAnchor::Action) {
-        label.push_str(lang.label(" (from command to response)", " (동작 지령부터 응답까지)"));
+/// The words of a mark's plan interval (`hbs_plan::words`): a window's bar and its delay in
+/// the words of the window from its line (the steps view's Details has the same), any other
+/// mark from its anchor.
+pub(crate) fn interval_words(lang: hbs_ui::UiLanguage, span: PlanInterval) -> Words {
+    let language = crate::model_language(lang);
+    match span.anchor {
+        crate::PlanAnchor::Window(anchor) => {
+            words::window(anchor, span.delay, span.length, span.full, language)
+        }
+        anchor => words::interval(anchor.word(), span.length, language),
     }
-    label
 }
+/// A mark's words in the chunks a line breaks between: its target, its plan interval, the
+/// limit of a wait and a resource lane's ends.
 pub(crate) fn mark_label(
     lang: hbs_ui::UiLanguage,
     mark: &MarkRecord,
     stop_line: Option<u32>,
-) -> String {
+) -> Words {
     let kind = mark.kind;
     if kind == MarkKind::InsideWindow {
-        return lang.label("Inside window", "창 안").to_owned();
+        return Words::new().phrase(lang.label("Inside window", "창 안"));
     }
     // The legend names every kind, including observations inside a known window.
     let word = TIMELINE
@@ -30,81 +34,91 @@ pub(crate) fn mark_label(
         .unwrap_or_else(|| {
             hbs_schema::language::StatusWord::ValueUnknownToThisVersion.label_with(lang.labels())
         });
-    let mut label = match kind {
-        MarkKind::Delay => lang.label("Window start delay", "창 시작 지연").to_owned(),
-        _ => word.to_owned(),
-    };
+    let mut label = Words::new().phrase(match kind {
+        MarkKind::Delay => lang.label("Window start delay", "창 시작 지연"),
+        _ => word,
+    });
     if let Some(i) = mark.interval {
-        label.push_str(&format!(" · {}", interval_text(lang, i)));
+        label = label.and(interval_words(lang, i));
     }
     if let Some(timeout) = mark.timeout_length {
-        let limit = hbs_workspace::plan_length_text_in(
+        let limit = words::length(
             hbs_plan::Length::Known(timeout),
             crate::model_language(lang),
         );
-        label.push_str(&hbs_ui::ui_format!(
-            lang,
-            " · Wait up to {limit}",
-            " · 최대 {limit} 대기"
-        ));
+        label = label.and(match lang {
+            hbs_ui::UiLanguage::English => Words::new().phrase("Wait up to").word(limit),
+            hbs_ui::UiLanguage::Korean => Words::new().word("최대").word(limit).word("대기"),
+        });
     }
     if let Some((slot, end)) = &mark.lane {
-        label.push_str(&hbs_ui::ui_format!(
-            lang,
-            " · {} · {} · Anchor {} (start) · Slot {} · {}",
-            " · {} · {} · 기준 {} (start) · 슬롯 {} · {}",
-            crate::PLAN_POSITION.label_with(lang.labels()),
-            lang.label(crate::PLAN_CLOCK.english, crate::PLAN_CLOCK.korean),
-            hbs_workspace::PlanAnchor::Action.label_in(crate::model_language(lang)),
-            slot.0,
-            match end {
-                Lane::Held => hbs_schema::language::StatusWord::ReleasedByEngine
-                    .label_with(lang.labels())
-                    .into(),
-                Lane::Stopped(at) => match stop_line {
-                    Some(line) => hbs_ui::ui_format!(
+        // `계획 · 상대 · 기준 동작 지령 (start) · 슬롯 n` and then where the lane ends.
+        let head = Words::new()
+            .word(crate::PLAN_POSITION.label_with(lang.labels()))
+            .then()
+            .word(lang.label(crate::PLAN_CLOCK.english, crate::PLAN_CLOCK.korean))
+            .then()
+            .word(lang.label("Anchor", "기준"))
+            .phrase(crate::PlanAnchor::ActionStart.text(lang))
+            .word("(start)")
+            .then()
+            .word(hbs_ui::ui_format!(lang, "Slot {}", "슬롯 {}", slot.0));
+        let end = match end {
+            Lane::Held => Words::new().word(
+                hbs_schema::language::StatusWord::ReleasedByEngine.label_with(lang.labels()),
+            ),
+            Lane::Stopped(at) => {
+                let stop = Words::new()
+                    .word("stop")
+                    .then()
+                    .word(hbs_ui::ui_format!(lang, "File {}", "파일 {}", at.file))
+                    .then();
+                match stop_line {
+                    Some(line) => stop.word(hbs_ui::ui_format!(lang, "line {line}", "줄 {line}")),
+                    None => stop.word(hbs_ui::ui_format!(
                         lang,
-                        "stop · File {} · line {line}",
-                        "stop · 파일 {} · 줄 {line}",
-                        at.file
-                    ),
-                    None => hbs_ui::ui_format!(
-                        lang,
-                        "stop · File {} · Bytes {}..{}",
-                        "stop · 파일 {} · 바이트 {}..{}",
-                        at.file,
+                        "Bytes {}..{}",
+                        "바이트 {}..{}",
                         at.range.start,
                         at.range.end
-                    ),
-                },
+                    )),
+                }
             }
-        ));
+        };
+        label = label.and(head).and(end);
     }
     label
+}
+
+/// The words of the timeline's axis without its position, which the head shows as a badge: the
+/// clock `상대`, the scale and the span from the anchor; and the words of the hatched lead when
+/// the axis has one (FX-LANE). The chunks are the plan's (package FU3-PLAN).
+pub(crate) fn axis_words(lang: hbs_ui::UiLanguage, axis: &hbs_ui::lane::Axis) -> (Words, Option<Words>) {
+    let language = crate::model_language(lang);
+    let main = Words::new()
+        .word(lang.label(crate::PLAN_CLOCK.english, crate::PLAN_CLOCK.korean))
+        .then()
+        .phrase(axis.scale().label(lang))
+        .then()
+        .word(hbs_ui::ui_format!(lang, "Anchor ━", "기준 ━"))
+        .word(words::length(
+            hbs_plan::Length::Known(hbs_schema::Nanos(axis.span())),
+            language,
+        ));
+    (main, axis.has_lead().then(|| words::hatched(language)))
 }
 
 /// The words of the timeline's axis: the position `계획`, the clock `상대`, the scale and the span
 /// from the anchor, and the hatched lead when the axis has one (FX-LANE).
 pub(crate) fn axis_caption(lang: hbs_ui::UiLanguage, axis: &hbs_ui::lane::Axis) -> String {
-    let length = |value| hbs_workspace::plan_length_text_in(value, crate::model_language(lang));
-    let mut caption = hbs_ui::ui_format!(
-        lang,
-        "{} · {} · {} · Anchor ━ {}",
-        "{} · {} · {} · 기준 ━ {}",
-        crate::PLAN_POSITION.label_with(lang.labels()),
-        lang.label(crate::PLAN_CLOCK.english, crate::PLAN_CLOCK.korean),
-        axis.scale().label(lang),
-        length(hbs_plan::Length::Known(hbs_schema::Nanos(axis.span())))
-    );
-    if axis.has_lead() {
-        caption.push_str(&hbs_ui::ui_format!(
-            lang,
-            " · Hatched: command to response, {}",
-            " · 빗금: 지령부터 응답까지, {}",
-            length(hbs_plan::Length::Unknown(hbs_plan::LengthUnknown::Action))
-        ));
+    let (main, lead) = axis_words(lang, axis);
+    let words = Words::new()
+        .word(crate::PLAN_POSITION.label_with(lang.labels()))
+        .and(main);
+    match lead {
+        Some(lead) => words.and(lead).text(),
+        None => words.text(),
     }
-    caption
 }
 
 fn whole_second_ticks(axis: &hbs_ui::lane::Axis) -> impl Iterator<Item = (u64, u16)> + '_ {
@@ -153,7 +167,7 @@ pub(crate) fn grid(ticks: std::sync::Arc<[u16]>, style: UiStyle) -> impl gpui::I
 }
 pub(crate) fn axis_ruler(axis: &hbs_ui::lane::Axis, style: UiStyle) -> AnyElement {
     let origin = axis.origin();
-    let length = hbs_workspace::plan_length_text_in(
+    let length = words::length(
         hbs_plan::Length::Known(hbs_schema::Nanos(axis.span())),
         crate::model_language(style.language),
     );
@@ -281,6 +295,9 @@ fn timeout_limit(origin: u16, end: u16, style: UiStyle) -> AnyElement {
 /// Shape key for the diagram footer. Its samples never contribute to plan data or the time axis.
 pub(crate) fn legend(style: UiStyle) -> impl IntoElement {
     let lang = style.language;
+    // The hatching's words are the windows' (package FU3-PLAN): `지령부터 응답까지, 모름(장비 동작)`.
+    let lead_words: gpui::SharedString =
+        words::command_to_response(crate::model_language(lang)).text().into();
     let sample = hbs_ui::lane::LaneShape {
         origin: 0,
         start: TRACK / 4,
@@ -326,30 +343,30 @@ pub(crate) fn legend(style: UiStyle) -> impl IntoElement {
         .text_color(style.theme.color(Token::TextMuted))
         .children(
             [
-                (mark(MarkKind::ActionTick), lang.label("Action", "동작")),
-                (mark(MarkKind::WindowBar), lang.label("Window", "창")),
                 (
-                    lead,
-                    lang.label("Command to reply (unknown)", "지령부터 응답까지(모름)"),
+                    mark(MarkKind::ActionTick),
+                    lang.label("Action", "동작").into(),
                 ),
+                (mark(MarkKind::WindowBar), lang.label("Window", "창").into()),
+                (lead, lead_words),
                 (
                     mark(MarkKind::InsideWindow),
-                    lang.label("Inside window", "창 안"),
+                    lang.label("Inside window", "창 안").into(),
                 ),
                 (
                     mark(MarkKind::HoldMark),
-                    lang.label("for (hold)", "for (유지)"),
+                    lang.label("for (hold)", "for (유지)").into(),
                 ),
                 (
                     dashed("diagram-legend-wait", Token::Warning),
-                    lang.label("Wait until (up to)", "조건 대기(상한)"),
+                    lang.label("Wait until (up to)", "조건 대기(상한)").into(),
                 ),
                 (
                     dashed("diagram-legend-unknown", Token::TextMuted),
-                    lang.label("Unknown length", "모르는 길이"),
+                    lang.label("Unknown length", "모르는 길이").into(),
                 ),
             ]
-            .map(|(sample, words)| {
+            .map(|(sample, words): (AnyElement, gpui::SharedString)| {
                 div()
                     .flex()
                     .items_center()
@@ -381,16 +398,21 @@ fn glyph(
             let height = f32::from(bounds.size.height);
             let x = bounds.left();
             let y = bounds.top();
-            let color = style.theme.color(match kind {
-                MarkKind::ActionTick | MarkKind::ResourceLane => Token::SyntaxFunction,
-                MarkKind::WaitGap => Token::Warning,
-                MarkKind::HoldMark => Token::SyntaxString,
-                MarkKind::WindowBar => Token::TextAccent,
-                MarkKind::Delay => Token::SyntaxKeyword,
-                MarkKind::InsideWindow | MarkKind::AlwaysBand | MarkKind::NeverHatch => {
-                    Token::SyntaxString
+            let color = match kind {
+                MarkKind::ActionTick | MarkKind::ResourceLane => {
+                    style.theme.color(Token::SyntaxFunction)
                 }
-            });
+                MarkKind::WaitGap => style.theme.color(Token::Warning),
+                MarkKind::HoldMark => style.theme.color(Token::SyntaxString),
+                MarkKind::WindowBar => style.theme.color(Token::TextAccent),
+                // The inside of a window is the window's color, lighter than its bar (견본 6판
+                // `.mk.inwin`).
+                MarkKind::InsideWindow => style.theme.color(Token::TextAccent).opacity(0.55),
+                MarkKind::Delay => style.theme.color(Token::SyntaxKeyword),
+                MarkKind::AlwaysBand | MarkKind::NeverHatch => {
+                    style.theme.color(Token::SyntaxString)
+                }
+            };
             if let (MarkKind::WindowBar, Some(s)) = (kind, shape)
                 && s.lead
             {
@@ -541,7 +563,16 @@ mod tests {
         );
         assert_eq!(
             axis_caption(UiLanguage::English, &wide),
-            "Plan · Relative · Logarithmic axis · Anchor ━ 10 s · Hatched: command to response, Unknown (device action)"
+            "Plan · Relative · Logarithmic axis · Anchor ━ 10 s · Hatched: Command to response, Unknown (device action)"
         );
+        // The head's chunks (package FU3-PLAN): the span with its unit and the reason with its
+        // state are one chunk each, and the hatching's words are apart from the axis's.
+        let (main, lead) = super::axis_words(UiLanguage::Korean, &wide);
+        assert_eq!(main.chunks(), ["상대 ·", "로그", "축 ·", "기준 ━", "10 s"]);
+        assert_eq!(
+            lead.map(|lead| lead.text()).as_deref(),
+            Some("빗금: 지령부터 응답까지, 모름(장비 동작)")
+        );
+        assert_eq!(super::axis_words(UiLanguage::Korean, &plain).1, None);
     }
 }

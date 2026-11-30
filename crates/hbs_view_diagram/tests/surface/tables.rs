@@ -82,7 +82,12 @@ fn every_planned_length_keeps_its_anchor_and_relative_clock() {
             Length::Known(Nanos(37)),
             Length::Unknown(LengthUnknown::Action),
         ] {
-            let interval = PlanInterval { anchor, length };
+            let interval = PlanInterval {
+                anchor,
+                length,
+                delay: None,
+                full: false,
+            };
             assert_eq!(
                 (
                     interval.position(UiLanguage::Korean),
