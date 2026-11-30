@@ -46,10 +46,12 @@ pub(crate) fn mark_label(
             hbs_plan::Length::Known(timeout),
             crate::model_language(lang),
         );
-        label = label.and(match lang {
-            hbs_ui::UiLanguage::English => Words::new().phrase("Wait up to").word(limit),
-            hbs_ui::UiLanguage::Korean => Words::new().word("최대").word(limit).word("대기"),
-        });
+        // The limit with its words is one chunk (`최대 5 s 대기`).
+        label = label.and(Words::new().word(hbs_ui::ui_format!(
+            lang,
+            "Wait up to {limit}",
+            "최대 {limit} 대기"
+        )));
     }
     if let Some((slot, end)) = &mark.lane {
         // `계획 · 상대 · 기준 동작 지령 (start) · 슬롯 n` and then where the lane ends.

@@ -182,10 +182,17 @@ impl Focusable for SourceView {
     }
 }
 
-/// How much faster the pack's group shrinks than the path and the counts of the toolbar: the
-/// pack name gives nearly all its room (down to its initial and an ellipsis) before the path
-/// gives any.
-const PACK_NAME_SHRINK: f32 = 1000.;
+/// How much faster the toolbar's other items shrink than the path, the scope and the counts:
+/// the pack name and a layer's words give nearly all their room (down to their ellipsis, the
+/// full words in the tooltip) before the path gives any (`hbs_view_source.md`: room for the
+/// scope and the counts; the pack name narrows first).
+const STATUS_SHRINK: f32 = 1000.;
+
+/// `item` as one of the toolbar's other items, which give their room first (`STATUS_SHRINK`).
+fn yielding<E: gpui::Styled>(mut item: E) -> E {
+    item.style().flex_shrink = Some(STATUS_SHRINK);
+    item
+}
 
 struct SourceToolbar {
     source: Entity<SourceView>,
@@ -226,13 +233,14 @@ impl SourceView {
             .justify_end()
             .items_center()
             .gap(gap);
-        // The path and the scope take their own width (R1 of package FU3-PLAN): they shrink
-        // only when the toolbar has no room for them, after the pack name has given its room.
+        // The path and the scope take at least their own width (R1 of package FU3-PLAN): they
+        // shrink only when the toolbar has no room for them, after the pack name has given its
+        // room. The spare room goes to the scope's place, which yields it first.
         let mut trail = div()
             .debug_selector(|| "source-toolbar-breadcrumb".into())
             .flex()
             .min_w_0()
-            .flex_initial()
+            .flex_auto()
             .overflow_hidden()
             .items_center()
             .gap(style.metrics.scaled_px(1.));
@@ -287,7 +295,7 @@ impl SourceView {
                 .child(
                     div()
                         .flex()
-                        .flex_initial()
+                        .flex_auto()
                         .min_w(px(style.metrics.rem_pixels(0.65)))
                         .debug_selector(|| "source-toolbar-scope".into())
                         .child(hbs_ui::TruncatedLabel::new(
@@ -323,15 +331,11 @@ impl SourceView {
                 // and pack name surrender space to the fixed toolbar controls. The pack name
                 // gives its room first (`hbs_view_source.md`: the toolbar narrows the pack name
                 // before the path): its group shrinks far faster than the path and the counts.
-                let pack = div()
+                let pack = yielding(div())
                     .flex()
                     .items_center()
                     .gap(gap)
                     .ml(item_gap - gap)
-                    .map(|mut group| {
-                        group.style().flex_shrink = Some(PACK_NAME_SHRINK);
-                        group
-                    })
                     .child(
                         div()
                             .id(("strip-pack-icon", i))
@@ -408,15 +412,23 @@ impl SourceView {
                                 .text_color(style.theme.color(Token::TextMuted)),
                         )
                     } else {
-                        indicator.max_w(px(style.metrics.rem_pixels(11.))).child(
-                            hbs_ui::TruncatedLabel::new(
-                                ("source-strip-item", i),
-                                text,
-                                self.appearance.clone(),
+                        // Its words give their room first, down to their first letter and an
+                        // ellipsis beside the icon; the full words stay in the tooltip.
+                        yielding(indicator)
+                            .min_w(
+                                px(style.metrics.rem_pixels(0.85 + 1.05))
+                                    + style.metrics.scaled_px(5.),
                             )
-                            .secondary()
-                            .with_tooltip(item.text.clone()),
-                        )
+                            .max_w(px(style.metrics.rem_pixels(11.)))
+                            .child(
+                                hbs_ui::TruncatedLabel::new(
+                                    ("source-strip-item", i),
+                                    text,
+                                    self.appearance.clone(),
+                                )
+                                .secondary()
+                                .with_tooltip(item.text.clone()),
+                            )
                     }
                 })
                 .tooltip(move |_, cx| {
@@ -430,10 +442,12 @@ impl SourceView {
                 others.push(indicator.into_any_element());
             }
         }
-        // When the fixed status and controls leave too little room, the counts
-        // wrap under the path. Both lines still fit the shell's toolbar height. The group
-        // takes the width of its path and counts and grows into the spare room, which stands
-        // between them; it does not claim room the pack name needs (R1 of package FU3-PLAN).
+        // The path, the scope and the counts take their own width and grow into the spare
+        // room, which stands in the scope's place before the counts; they do not claim room the
+        // pack name needs, and the other items give theirs first (R1 of package FU3-PLAN).
+        // Without a scope, when the pack's fixed state leaves too little room, the counts wrap
+        // under the path; both lines still fit the shell's toolbar height. With a scope they
+        // stay on its line, right of it, and the path and the scope narrow to their least width.
         let path_counts = div()
             .flex()
             .flex_auto()
@@ -442,7 +456,7 @@ impl SourceView {
                 group.min_w(px(style.metrics.rem_pixels(5.1)))
             })
             .items_center()
-            .when(has_pack_state, |row| row.flex_wrap())
+            .when(has_pack_state && !has_scope, |row| row.flex_wrap())
             .gap_x(gap)
             .line_height(px(style.metrics.rem_pixels(0.98)))
             .child(trail)

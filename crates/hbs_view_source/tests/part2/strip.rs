@@ -196,6 +196,26 @@ fn toolbar_at(
             pack_name: win.debug_bounds("text:std"),
             verified: verified_item.and_then(|selector| win.debug_bounds(selector)),
             icon: look.read_with(win, |a, _| a.snapshot().metrics.rem_pixels(0.85)),
+            scope_words: win
+                .debug_bounds("text:전원 켜기")
+                .unwrap_or_else(|| panic!("the scope's words at {width}")),
+            scope_natural: {
+                let size = look.read_with(win, |a, _| a.snapshot().metrics.body_size());
+                win.update(|w, _| {
+                    w.text_system()
+                        .shape_line(
+                            "전원 켜기".into(),
+                            px(size),
+                            &[gpui::TextRun {
+                                len: "전원 켜기".len(),
+                                font: gpui::font(hbs_ui::metrics::FONT_FAMILY),
+                                ..Default::default()
+                            }],
+                            None,
+                        )
+                        .width
+                })
+            },
         });
     }
     harness.finish();
@@ -209,6 +229,9 @@ struct ToolbarBounds {
     verified: Option<gpui::Bounds<gpui::Pixels>>,
     /// The width of a strip icon at the window's size.
     icon: f32,
+    /// The scope's words (the test's title) and their shaped width.
+    scope_words: gpui::Bounds<gpui::Pixels>,
+    scope_natural: gpui::Pixels,
 }
 
 /// R1 of package FU3-PLAN (UIX owner check 2): while the toolbar has room, the path, the scope
@@ -224,7 +247,7 @@ fn the_toolbar_cuts_no_path_scope_or_pack_name_while_it_has_room(cx: &mut TestAp
     let name = |b: &ToolbarBounds| b.pack_name.expect("the pack name").size.width;
     for (what, full, here) in [
         ("path", wide.path.size.width, room.path.size.width),
-        ("scope", wide.scope.size.width, room.scope.size.width),
+        ("scope", room.scope_natural, room.scope_words.size.width),
         ("pack name", name(&wide), name(&room)),
     ] {
         assert!(
