@@ -64,7 +64,7 @@ fn a_running_frame_names_its_file_and_reads_its_round_with_the_loop_total(cx: &m
     draw(&mut v);
     assert!(painted(
         &mut v,
-        &info("실행 중 · 테스트 · Power · example.hbt · 3줄")
+        &info("실행 중 · test · Power · example.hbt · 3줄")
     ));
     assert!(painted(
         &mut v,

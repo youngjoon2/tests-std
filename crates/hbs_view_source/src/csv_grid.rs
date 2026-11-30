@@ -45,8 +45,8 @@ impl Grid {
             &[
                 (lang.label("Line", "줄"), Rem(3.)),
                 (lang.label("Reason", "이유"), Rem(12.)),
-                (lang.label("Detail", "세부"), Flex),
-                (lang.label("Original", "원문"), Rem(8.5)),
+                (lang.label("Detail", "세부"), Rem(18.)),
+                (lang.label("Original", "원문"), Flex),
             ]
         } else {
             &[
@@ -188,14 +188,12 @@ impl Grid {
                     cells: vec![
                         error.line.to_string().into(),
                         reason.into(),
-                        if lang == UiLanguage::English
-                            && detail.starts_with("No CSV description cell")
-                        {
-                            detail.replacen("No", "no", 1).into()
-                        } else {
-                            detail.clone().into()
-                        },
-                        error.original.clone().into(),
+                        detail.clone().into(),
+                        error
+                            .original
+                            .trim_start_matches([' ', '\t'])
+                            .to_owned()
+                            .into(),
                     ],
                     mapping: hbs_ui::ui_format!(lang, ".hbt line {}", ".hbt {}줄", error.line)
                         .into(),
@@ -299,18 +297,21 @@ mod tests {
             line: 7,
             original: "  ask ready".into(),
             reason: Reason::Structure,
-            detail: "operator input".into(),
+            detail: "No CSV description cell for this comment".into(),
             translated: Some((hbs_schema::language::Language::Korean, "작업자 입력".into())),
         };
+        let grid = Grid::refusals(std::slice::from_ref(&error), UiLanguage::English);
+        assert_eq!(grid.rows[0].cells[2].as_str(), error.detail);
         let grid = Grid::refusals(&[error], UiLanguage::Korean);
         assert!(grid.refused);
+        assert_eq!(grid.rows[0].source.as_str(), "  ask ready");
         assert_eq!(
             grid.rows[0]
                 .cells
                 .iter()
                 .map(|s| s.as_str())
                 .collect::<Vec<_>>(),
-            ["7", "표현할 수 없는 구조", "작업자 입력", "  ask ready"]
+            ["7", "표현할 수 없는 구조", "작업자 입력", "ask ready"]
         );
         assert_eq!(grid.rows[0].line, Some(7));
     }

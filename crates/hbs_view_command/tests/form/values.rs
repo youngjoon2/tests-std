@@ -118,7 +118,7 @@ fn all_ten_hand_forms_preserve_the_declared_fields_and_raw_arguments(cx: &mut Te
             }
             PlanAnswer::Unresolved { arguments, .. } => {
                 assert!(frame.rows.iter().any(|r| r.label.as_ref() == "풀리지 않음"
-                    && r.icon == Some(hbs_ui::icons::Icon::Error)));
+                    && r.icon == Some(hbs_ui::icons::Icon::Unresolved)));
                 assert_eq!(frame.fields.len(), arguments.len());
                 for (actual, expected) in frame.fields.iter().zip(arguments) {
                     assert_eq!(actual.kind, FieldKind::Raw);

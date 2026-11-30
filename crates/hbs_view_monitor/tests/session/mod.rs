@@ -234,19 +234,31 @@ fn the_manual_controls_are_off_with_the_simulation_reason(cx: &mut TestAppContex
     let reason = "쓸 수 없음(시뮬레이션 세션에는 수동 조작이 없음)";
     assert_eq!(form.unavailable.as_deref(), Some(reason));
     window.update(|w, cx| w.draw(cx).clear(cx));
-    for button in ["manual-send", "manual-direct"] {
-        let selector: &'static str =
-            Box::leak(format!("{button}-unavailable:{reason}").into_boxed_str());
-        assert!(window.debug_bounds(selector).is_some(), "{selector}");
-    }
+    let selector = Box::leak(format!("manual-send-unavailable:{reason}").into_boxed_str());
+    assert!(window.debug_bounds(selector).is_some());
+    assert!(window.debug_bounds("manual-direct-icon").is_none());
+    let entry = window.update(|_, cx| panel.read(cx).manual_limit_menu(cx).unwrap());
+    assert_eq!(
+        entry
+            .reason_in(hbs_ui::UiLanguage::Korean)
+            .map(|s| s.as_str()),
+        Some(reason)
+    );
+    assert_eq!(
+        entry
+            .reason_in(hbs_ui::UiLanguage::English)
+            .unwrap()
+            .as_str(),
+        "Unavailable (no manual operation in a simulation session)"
+    );
+    assert_eq!(
+        entry.label_in(hbs_ui::UiLanguage::English).as_str(),
+        "Enter manual session limit"
+    );
     for mode in ["monitor-read-icon", "monitor-verb-icon"] {
         assert!(window.debug_bounds(mode).is_none(), "{mode}");
     }
-    // A press of the manual session limit opens nothing.
-    let bounds = window
-        .debug_bounds("manual-direct-icon")
-        .unwrap_or_else(|| panic!("the manual session limit button is drawn"));
-    window.simulate_click(bounds.center(), gpui::Modifiers::none());
+    window.update(|w, cx| panel.update(cx, |p, cx| p.toggle_manual_limit(w, cx)));
     window.run_until_parked();
     assert!(window.update(|_, cx| panel.read(cx).picker(MonitorPick::Device).is_none()));
     let look = window.update(|_, cx| panel.read(cx).look.clone());

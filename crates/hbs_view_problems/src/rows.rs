@@ -204,6 +204,13 @@ pub(crate) fn layer_records(
 }
 
 /// The icon of a layer summary row.
+pub(crate) fn diagnostic_color(icon: Icon) -> Option<hbs_ui::theme::Token> {
+    hbs_ui::icons::DiagnosticKind::ALL
+        .into_iter()
+        .find(|kind| kind.icon() == icon)
+        .map(|kind| kind.color())
+}
+
 pub(crate) fn layer_icon(record: &LayerRecord) -> Option<Icon> {
     match record {
         LayerRecord::Searching => Some(Icon::Search),
@@ -553,6 +560,23 @@ impl TreeSource for Rows {
             icon,
             expanded: (offset == 0).then(|| !self.collapsed.contains(&file.document)),
         })
+    }
+    fn row_icon_color(&self, index: usize) -> Option<hbs_ui::theme::Token> {
+        let (file, offset, _) = self.locate(index)?;
+        let icon = match offset {
+            1..=3 => layer_icon(&file.layers[offset - 1]),
+            4.. => {
+                let row = file.rows.get(offset - 4)?;
+                Some(
+                    SEVERITIES
+                        .iter()
+                        .find(|(severity, _, _)| *severity == row.severity)?
+                        .2,
+                )
+            }
+            _ => None,
+        };
+        crate::rows::diagnostic_color(icon?)
     }
     fn reserve_icon_space(&self, index: usize) -> bool {
         self.locate(index).is_some_and(|(_, offset, _)| offset > 0)

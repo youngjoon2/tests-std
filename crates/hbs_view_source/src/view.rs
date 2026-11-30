@@ -211,26 +211,26 @@ impl SourceView {
     }
     fn toolbar(&self, path: Option<gpui::AnyView>, cx: &App) -> gpui::Div {
         let style = self.appearance.read(cx).snapshot();
+        let compact_gap = style.metrics.scaled_px(1.5);
         let mut strip = div()
-            .pr(px(style.metrics.space()))
             .flex()
             .w_full()
             .min_w_0()
             .overflow_hidden()
             .justify_end()
             .items_center()
-            .gap(px(style.metrics.space()));
+            .gap(compact_gap);
         let mut trail = div()
             .debug_selector(|| "source-toolbar-breadcrumb".into())
             .flex()
             .min_w_0()
             .flex_1()
-            // Give a current path a preferred width when non-status hints also need
-            // space. Its minimum is zero so a fixed admission state always wins.
+            // Path and scope share spare space once the diagnostic counts and
+            // the full pack status have been laid out.
             .flex_basis(px(style.metrics.rem_pixels(14.)))
             .overflow_hidden()
             .items_center()
-            .gap(px(style.metrics.space()));
+            .gap(style.metrics.scaled_px(1.));
         let Some(language) = &self.language else {
             return strip.child(trail.children(path));
         };
@@ -267,25 +267,29 @@ impl SourceView {
                 div()
                     .min_w_0()
                     .when(title.is_some(), |part| {
-                        part.max_w(gpui::relative(0.44))
+                        // Two component initials, their ellipses, and the path separator.
+                        part.min_w(px(style.metrics.rem_pixels(3.6)))
+                            .max_w(gpui::relative(0.40))
                             .text_color(style.theme.color(Token::TextMuted))
                     })
                     .child(path),
             )
         });
         strip = strip.child(trail.when_some(title, |bar, title| {
-            bar.child(style.breadcrumb_separator()).child(
-                div()
-                    .flex()
-                    .min_w_0()
-                    .flex_1()
-                    .debug_selector(|| "source-toolbar-scope".into())
-                    .child(hbs_ui::TruncatedLabel::new(
-                        "source-scope",
-                        title.to_string(),
-                        self.appearance.clone(),
-                    )),
-            )
+            bar.min_w(px(style.metrics.rem_pixels(5.1)))
+                .child(style.breadcrumb_separator())
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w(px(style.metrics.rem_pixels(0.65)))
+                        .debug_selector(|| "source-toolbar-scope".into())
+                        .child(hbs_ui::TruncatedLabel::new(
+                            "source-scope",
+                            title.to_string(),
+                            self.appearance.clone(),
+                        )),
+                )
         }));
         for (i, (item, &(icon, tone))) in language
             .strip
@@ -312,7 +316,7 @@ impl SourceView {
                         div()
                             .id(("strip-pack-icon", i))
                             .flex_none()
-                            .ml(style.metrics.status_group_gap() - px(style.metrics.space()))
+                            .ml(style.metrics.status_item_gap() - compact_gap)
                             .child(icon.draw_status(style.theme, color, style.metrics))
                             .tooltip({
                                 let full = full.clone();
@@ -342,6 +346,7 @@ impl SourceView {
                     .child(
                         hbs_ui::painted_text(state.to_owned())
                             .id(("strip-pack-state", i))
+                            .ml(px(style.metrics.space()) - compact_gap)
                             .flex_none()
                             .whitespace_nowrap()
                             .text_size(px(style.metrics.secondary_size()))
@@ -361,12 +366,12 @@ impl SourceView {
                 div()
                     .id(("source-indicator", i))
                     .when(item.kind == StripKind::VerifiedPack, |d| {
-                        d.ml(style.metrics.status_group_gap() - px(style.metrics.space()))
+                        d.ml(style.metrics.status_item_gap() - compact_gap)
                     })
                     .flex()
                     .min_w_0()
                     .items_center()
-                    .gap(px(style.metrics.space()))
+                    .gap(compact_gap)
                     .child(icon.draw_status(style.theme, color, style.metrics))
                     .when_some(short, |indicator, text| {
                         if matches!(item.kind, StripKind::Count(_)) {

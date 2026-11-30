@@ -351,7 +351,43 @@ impl StepsView {
                             .pb(px(size.space()))
                             .when_some(
                                 slot.group.clone().filter(|g| Some(g) != previous),
-                                |d, g| d.child(style.section(g)),
+                                |d, g| {
+                                    let (name, place) = g.rsplit_once(" · ").unwrap_or((&g, ""));
+                                    d.child(
+                                        div()
+                                            .w_full()
+                                            .min_w_0()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(size.space()))
+                                            .px(px(size.padding()))
+                                            .min_h(px(size.rem_pixels(1.9)))
+                                            .bg(style.theme.color(Token::TabBarBackground))
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                    .child(
+                                                        hbs_ui::TruncatedLabel::new(
+                                                            ("slot-block", i),
+                                                            name.to_owned(),
+                                                            look.clone(),
+                                                        )
+                                                        .with_tooltip(g.clone()),
+                                                    ),
+                                            )
+                                            .child(
+                                                hbs_ui::painted_text(place.to_owned())
+                                                    .flex_shrink_0()
+                                                    .whitespace_nowrap()
+                                                    .text_size(px(size.secondary_size()))
+                                                    .text_color(
+                                                        style.theme.color(Token::TextMuted),
+                                                    ),
+                                            ),
+                                    )
+                                },
                             )
                             .child(card)
                             .into_any_element()

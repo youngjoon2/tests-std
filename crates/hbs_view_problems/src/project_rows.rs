@@ -278,6 +278,21 @@ impl TreeSource for ProjectRows {
         })
     }
 
+    fn row_icon_color(&self, index: usize) -> Option<hbs_ui::theme::Token> {
+        let (at, offset) = self.locate(index)?;
+        let file = &self.files[at];
+        let icon = if let Some(finding) = file.finding(offset) {
+            Some(
+                crate::SEVERITIES
+                    .iter()
+                    .find(|(severity, _, _)| *severity == finding.severity)?
+                    .2,
+            )
+        } else {
+            layer_icon(file.layers.as_ref()?.get(offset.checked_sub(1)?)?)
+        };
+        crate::rows::diagnostic_color(icon?)
+    }
     fn reserve_icon_space(&self, index: usize) -> bool {
         self.locate(index).is_some_and(|(_, offset)| offset > 0)
     }

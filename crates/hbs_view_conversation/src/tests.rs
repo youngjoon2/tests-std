@@ -418,26 +418,22 @@ fn a_permission_card_shows_the_tool_title_kind_and_targets() {
         ],
     );
     let drawn = painted(&mut cx, &panel);
-    for line in [
-        "종류 · 에이전트가 알리지 않음",
-        "대상 · 에이전트가 알리지 않음",
-        "도구 호출 · example",
-    ] {
-        assert!(drawn.iter().any(|t| t == line), "{line}: {drawn:?}");
-    }
-    let history = cx.update(|_, cx| panel.read(cx).history_focus.clone());
-    cx.update(|w, cx| w.focus(&history, cx));
-    key(&mut cx, "home");
-    let drawn = painted(&mut cx, &panel);
-    for line in [
-        "권한 요청 · Edit example.hbt",
-        "종류 · edit",
-        r"대상 · C:\EXAMPLE\copies\example.hbt",
-        r"대상 · C:\EXAMPLE\copies\example.dut.toml",
-        "도구 호출 · toolu_EXAMPLE",
-    ] {
-        assert!(drawn.iter().any(|t| t == line), "{line}: {drawn:?}");
-    }
+    assert!(drawn.iter().any(|s| s == "권한 요청 · Edit example.hbt"));
+    let history = panel.read_with(&cx, |panel, _| panel.history.clone());
+    let (targets, tooltip) = history
+        .iter()
+        .find_map(|line| match line {
+            HistoryLine::Card {
+                targets, tooltip, ..
+            } => Some((targets, tooltip)),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        targets.as_str(),
+        r"C:\EXAMPLE\copies\example.hbt, C:\EXAMPLE\copies\example.dut.toml"
+    );
+    assert!(tooltip.contains("종류 · edit") && tooltip.contains("도구 호출 · toolu_EXAMPLE"));
 }
 
 /// ux 8.1 and FR-UXB-16 (its second part): a pending permission card is drawn in the history at
@@ -477,14 +473,14 @@ fn a_permission_card_is_drawn_in_the_history_at_its_tools_place() {
     assert!(
         lines[card..later]
             .iter()
-            .any(|l| matches!(l, HistoryLine::Choice { count: 2, .. }))
+            .any(|l| matches!(l, HistoryLine::Card { count: 2, .. }))
     );
     // Drawn inside the history region, above the later note.
     let region = cx
         .debug_bounds(HISTORY_SELECTOR)
         .unwrap_or_else(|| panic!("the history region was not drawn"));
     let kind = cx
-        .debug_bounds("text:종류 · edit")
+        .debug_bounds("text:권한 요청 · Edit example.hbt")
         .unwrap_or_else(|| panic!("the card's kind line was not drawn"));
     let note = cx
         .debug_bounds("text:a later note")
@@ -497,7 +493,7 @@ fn a_permission_card_is_drawn_in_the_history_at_its_tools_place() {
     // Its choices are buttons with the agent's names, in the history too.
     let drawn = painted(&mut cx, &panel);
     assert!(
-        drawn.iter().any(|t| t == "도구 호출 · toolu_EXAMPLE"),
+        drawn.iter().any(|t| t == "권한 요청 · Edit example.hbt"),
         "{drawn:?}"
     );
     for choice in ["text:Allow once", "text:Reject once"] {
@@ -518,9 +514,7 @@ fn a_permission_card_is_drawn_in_the_history_at_its_tools_place() {
     cx.run_until_parked();
     let lines = panel.read_with(&cx, |p, _| p.history.clone());
     assert!(
-        !lines
-            .iter()
-            .any(|l| matches!(l, HistoryLine::Card { .. } | HistoryLine::Choice { .. })),
+        !lines.iter().any(|l| matches!(l, HistoryLine::Card { .. })),
         "{lines:?}"
     );
     assert!(lines.iter().any(|l| is_text(l, "권한")));

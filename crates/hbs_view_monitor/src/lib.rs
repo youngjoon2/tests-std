@@ -69,10 +69,13 @@ pub struct MonitorPanel {
     kept: Option<RunFacts>,
     head: Option<MonitorHead>,
     docked_header: bool,
+    table_scroll: gpui::ScrollHandle,
+    table_bar: hbs_ui::scrollbar::Scrollbar,
 }
 impl MonitorPanel {
     pub fn new(look: Entity<UiAppearance>, tab: isize, cx: &mut Context<Self>) -> Self {
         let lang = look.read(cx).snapshot().language;
+        let table_scroll = gpui::ScrollHandle::new();
         let rows = Rc::new(RefCell::new(Arc::<[Row]>::default()));
         let visible = rows.clone();
         let row_look = look.clone();
@@ -172,6 +175,11 @@ impl MonitorPanel {
             kept: None,
             head: None,
             docked_header: false,
+            table_bar: hbs_ui::scrollbar::Scrollbar::new(
+                hbs_ui::scrollbar::ScrollAxis::Horizontal,
+                table_scroll.clone(),
+            ),
+            table_scroll,
         }
     }
     /// What the composition knows of the simulation run it last started (FX-SIMMON): the
@@ -511,52 +519,59 @@ impl Render for MonitorPanel {
             .children(head)
             .child(
                 div()
-                    .id("monitor-table")
-                    .debug_selector(|| "monitor-viewport".into())
+                    .relative()
+                    .w_full()
                     .flex_1()
                     .min_h_0()
-                    .w_full()
-                    .overflow_x_scroll()
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
+                            .id("monitor-table")
+                            .debug_selector(|| "monitor-viewport".into())
                             .h_full()
-                            .min_w(gpui::px(style.metrics.rem_pixels(44.)))
+                            .track_scroll(&self.table_scroll)
+                            .min_h_0()
                             .w_full()
+                            .overflow_x_scroll()
                             .child(
-                                style
-                                    .table_header(hbs_ui::table::TableHeaderStyle::Readings)
-                                    .px(style.metrics.scaled_px(10.))
-                                    .children(
-                                        [
-                                            lang.label("Role.read.field", "역할.읽기.필드"),
-                                            lang.label("Value", "값"),
-                                            lang.label("Origin", "출처"),
-                                            lang.label("Source", "원천"),
-                                            lang.label("Clock · Interval", "시계 · 구간"),
-                                            lang.label("Age", "나이"),
-                                        ]
-                                        .into_iter()
-                                        .zip(MONITOR_WIDTHS)
-                                        .map(
-                                            |(title, width)| {
-                                                div()
-                                                    .min_w_0()
-                                                    .w(gpui::relative(width))
-                                                    .px(gpui::px(style.metrics.space()))
-                                                    .child(hbs_ui::painted_text(title))
-                                            },
-                                        ),
-                                    )
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .h_full()
+                                    .min_w(gpui::px(style.metrics.rem_pixels(44.)))
+                                    .w_full()
                                     .child(
-                                        div()
-                                            .pl(gpui::px(style.metrics.space()))
-                                            .child(hbs_ui::painted_text(lang.label("Strip", "띠"))),
-                                    ),
-                            )
-                            .child(div().min_h_0().flex_1().child(self.list.clone())),
-                    ),
+                                        style
+                                            .table_header(hbs_ui::table::TableHeaderStyle::Readings)
+                                            .px(style.metrics.scaled_px(10.))
+                                            .children(
+                                                [
+                                                    lang.label("Role.read.field", "역할.읽기.필드"),
+                                                    lang.label("Value", "값"),
+                                                    lang.label("Origin", "출처"),
+                                                    lang.label("Source", "원천"),
+                                                    lang.label("Clock · Interval", "시계 · 구간"),
+                                                    lang.label("Age", "나이"),
+                                                ]
+                                                .into_iter()
+                                                .zip(MONITOR_WIDTHS)
+                                                .map(|(title, width)| {
+                                                    div()
+                                                        .min_w_0()
+                                                        .w(gpui::relative(width))
+                                                        .px(gpui::px(style.metrics.space()))
+                                                        .child(hbs_ui::painted_text(title))
+                                                }),
+                                            )
+                                            .child(
+                                                div().pl(gpui::px(style.metrics.space())).child(
+                                                    hbs_ui::painted_text(lang.label("Strip", "띠")),
+                                                ),
+                                            ),
+                                    )
+                                    .child(div().min_h_0().flex_1().child(self.list.clone())),
+                            ),
+                    )
+                    .child(self.table_bar.element(style)),
             )
             .children(selected.map(|text| {
                 style

@@ -66,13 +66,11 @@ enum HistoryLine {
         caption: bool,
         row: usize,
     },
-    /// The card's title, kind, targets and call id (FR-UXB-16), drawn at its tool's place.
+    /// One variable-height card with its heading, target line, metadata and choices.
     Card {
         text: SharedString,
-        token: hbs_assist::acp::PermissionToken,
-    },
-    /// The card’s action row wraps its declared choices at the available width.
-    Choice {
+        targets: SharedString,
+        tooltip: SharedString,
         token: hbs_assist::acp::PermissionToken,
         count: usize,
     },
@@ -117,21 +115,25 @@ fn history_lines(
             "Permission request · {title}",
             "권한 요청 · {title}"
         );
-        for line in std::iter::once(heading).chain(card_lines(language, card)) {
-            {
-                let text = line.trim_end_matches('\r').to_owned().into();
-                lines.push(HistoryLine::Card {
-                    text,
-                    token: card.token,
-                });
-            }
-        }
-        if !card.choices.is_empty() {
-            lines.push(HistoryLine::Choice {
-                token: card.token,
-                count: card.choices.len(),
-            });
-        }
+        let paths = card.locations.as_deref().unwrap_or_default();
+        let targets = if paths.is_empty() {
+            language
+                .label("Not reported by the agent", "에이전트가 알리지 않음")
+                .to_owned()
+        } else {
+            paths
+                .iter()
+                .map(SharedString::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        lines.push(HistoryLine::Card {
+            text: heading.into(),
+            targets: targets.into(),
+            tooltip: card_lines(language, card).join("\n").into(),
+            token: card.token,
+            count: card.choices.len(),
+        });
     };
     for (index, row) in rows.iter().enumerate() {
         let body = row.body_in(domain_language(language));
@@ -577,7 +579,7 @@ impl ConversationPanel {
                     body.to_string()
                 })
             }
-            HistoryLine::Card { token, .. } | HistoryLine::Choice { token, .. } => {
+            HistoryLine::Card { token, .. } => {
                 let card = self
                     .history_cards
                     .as_ref()?
@@ -1240,7 +1242,8 @@ impl Render for ConversationPanel {
                         // never fewer than `HISTORY_ROWS_MIN` rows. The list is virtual: only the
                         // rows that fit are built.
                         .flex_1()
-                        .pt(style.metrics.scaled_px(8.)).min_h(row_height * HISTORY_ROWS_MIN as f32)
+                        .pt(style.metrics.scaled_px(8.))
+                        .min_h(row_height * HISTORY_ROWS_MIN as f32)
                         .child(
                             gpui::list(self.history_scroll.clone(), move |i, _, _| {
                                 let choose = view.clone();
@@ -1280,32 +1283,15 @@ impl Render for ConversationPanel {
                                     HistoryLine::Text { text, .. } => {
                                         row.child(hbs_ui::painted_text(text.clone()))
                                     }
-                                    HistoryLine::Card { text, token } => row
-                                        .mx(style.metrics.scaled_px(10.)).w_auto()
-                                        .min_h(style.metrics.scaled_px(19.))
-                                        .text_size(gpui::px(style.metrics.secondary_size()))
-                                        .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
-                                        .border_x_1()
-                                        .border_color(
-                                            style.theme.color(hbs_ui::theme::Token::Border),
-                                        )
-                                        .pl(gpui::px(style.metrics.padding()))
-                                        .when(i == 0 || !matches!(history.get(i - 1), Some(HistoryLine::Card { token: prev, .. }) if token == prev), |r| r.border_t_1().font_weight(gpui::FontWeight::SEMIBOLD).text_color(style.theme.color(hbs_ui::theme::Token::Text)))
-                                        .child(card_text(&painted, text.clone())),
-                                    HistoryLine::Choice { token, count } => {
-                                        let mut choices = row.mx(style.metrics.scaled_px(10.)).w_auto()
-                                            .flex()
-                                            .flex_wrap()
-                                            .items_center()
-                                            .gap_1()
-                                            .border_x_1()
-                                            .border_b_1()
-                                            .border_color(
-                                                style
-                                                    .theme
-                                                    .color(hbs_ui::theme::Token::Border),
-                                            )
-                                            .px(gpui::px(style.metrics.padding()));
+                                    HistoryLine::Card {
+                                        text,
+                                        targets,
+                                        tooltip,
+                                        token,
+                                        count,
+                                    } => {
+                                        let mut choices =
+                                            div().flex().flex_wrap().items_center().gap_1();
                                         for choice in 0..*count {
                                             if let Some(items) = choice_row(
                                                 &cards,
@@ -1319,7 +1305,37 @@ impl Render for ConversationPanel {
                                                 choices = choices.children(items);
                                             }
                                         }
-                                        choices
+                                        row.child(
+                                            div()
+                                                .w_full()
+                                                .flex()
+                                                .flex_col()
+                                                .min_w_0()
+                                                .border_1()
+                                                .border_color(
+                                                    style.theme.color(hbs_ui::theme::Token::Border),
+                                                )
+                                                .p(gpui::px(style.metrics.padding()))
+                                                .gap(gpui::px(style.metrics.space()))
+                                                .child(
+                                                    card_text(&painted, text.clone())
+                                                        .text_size(gpui::px(
+                                                            style.metrics.body_size(),
+                                                        ))
+                                                        .font_weight(gpui::FontWeight::SEMIBOLD),
+                                                )
+                                                .child(
+                                                    hbs_ui::TruncatedLabel::new(
+                                                        ("permission-targets", i),
+                                                        targets.clone(),
+                                                        appearance.clone(),
+                                                    )
+                                                    .secondary()
+                                                    .color(hbs_ui::theme::Token::TextMuted)
+                                                    .with_tooltip(tooltip.clone()),
+                                                )
+                                                .when(*count > 0, |card| card.child(choices)),
+                                        )
                                     }
                                     HistoryLine::Operation {
                                         text,

@@ -864,8 +864,15 @@ impl PacksPanel {
                         .flex()
                         .items_center()
                         .gap(style.metrics.scaled_px(6.))
+                        .flex_wrap()
                         .child(hbs_ui::painted_text(key))
-                        .child(div().flex_1().min_w_0().child(c.id.clone()))
+                        .child(
+                            div()
+                                .flex_grow(1.)
+                                .flex_basis(style.metrics.scaled_px(100.))
+                                .min_w(style.metrics.scaled_px(86.))
+                                .child(c.id.clone()),
+                        )
                         .child(self.op_control(2, c, cx))
                         .child(self.op_control(3, c, cx)),
                 )

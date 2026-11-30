@@ -1885,7 +1885,7 @@ impl RunSettingsView {
                         reason,
                         self.appearance.clone(),
                     )
-                    .secondary()
+                    .map(|label| if file { label } else { label.secondary() })
                     .color(hbs_ui::theme::Token::TextMuted),
                 )
             }))

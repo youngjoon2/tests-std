@@ -77,7 +77,7 @@ fn history_paints_counted_failed_passed_stopped_and_unknown_records_in_both_lang
     for (lang, expected, failure_counts, unreadable) in [
         (
             English,
-            ["1 failed", "2 passed", "stopped", "Incomplete record"],
+            ["1 failed", "2 passed", "Stopped", "Incomplete record"],
             "1 passed · 1 failed",
             "missing final LF · 4 bytes",
         ),

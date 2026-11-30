@@ -174,11 +174,11 @@ impl PacksPanel {
                         .flex()
                         .items_center()
                         .gap(gpui::px(style.metrics.space()))
-                        .child(Icon::Pack.draw(
-                            style.theme,
-                            hbs_ui::theme::Token::Icon,
-                            style.metrics,
-                        ))
+                        .child(
+                            Icon::Pack
+                                .draw(style.theme, hbs_ui::theme::Token::Icon, style.metrics)
+                                .flex_shrink_0(),
+                        )
                         .child(
                             div().min_w_0().max_w(gpui::relative(0.5)).child(
                                 TruncatedLabel::new(
@@ -200,7 +200,7 @@ impl PacksPanel {
                                 .color(hbs_ui::theme::Token::TextMuted),
                             ),
                         )
-                        .child(div().flex_1())
+                        .child(div().flex_1().min_w_0())
                         .children(icon.map(|icon| {
                             icon.draw(
                                 style.theme,
@@ -211,6 +211,7 @@ impl PacksPanel {
                                 },
                                 style.metrics,
                             )
+                            .flex_shrink_0()
                         }))
                         .child(
                             div().flex_shrink_0().whitespace_nowrap().child(
@@ -256,7 +257,7 @@ impl PacksPanel {
                         text,
                         ..
                     }) => style
-                        .section_row(
+                        .section_row_with_label_width(
                             key.clone(),
                             if icon.is_some() {
                                 icon_row(("pack-value", i), value.clone(), *icon, style, &row_look)
@@ -269,6 +270,7 @@ impl PacksPanel {
                                 .with_tooltip(text.clone())
                                 .into_any_element()
                             },
+                            gpui::px(90.),
                         )
                         .into_any_element(),
                     Some(line) if line.icon == Some(Icon::Info) => div()
@@ -816,10 +818,13 @@ impl Render for PacksPanel {
                     .flex_1()
                     .min_h_0()
                     .flex()
+                    .flex_wrap()
                     .child(
                         div()
                             .px(gpui::px(style.metrics.space()))
-                            .w(gpui::relative(0.40))
+                            .flex_grow(1.)
+                            .flex_basis(style.metrics.scaled_px(265.))
+                            .min_h(style.metrics.scaled_px(70.))
                             .min_w_0()
                             .flex()
                             .flex_col()
@@ -828,7 +833,9 @@ impl Render for PacksPanel {
                     .child(
                         style
                             .section(heading)
-                            .flex_1()
+                            .flex_grow(1.)
+                            .flex_basis(style.metrics.scaled_px(375.))
+                            .min_h(style.metrics.scaled_px(155.))
                             .min_w_0()
                             .border_l_1()
                             .border_color(style.theme.color(hbs_ui::theme::Token::Border))

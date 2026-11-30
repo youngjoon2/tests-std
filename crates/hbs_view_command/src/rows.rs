@@ -505,7 +505,7 @@ fn edit_rows(
             hbs_schema::language::StatusWord::Unresolved
                 .label_with(lang.labels())
                 .into(),
-            hbs_ui::icons::Icon::Error,
+            hbs_ui::icons::DiagnosticKind::Unresolved.icon(),
             hbs_ui::StatusTone::Error,
         ));
     }

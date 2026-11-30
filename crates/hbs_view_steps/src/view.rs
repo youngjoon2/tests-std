@@ -1568,20 +1568,10 @@ impl Render for StepsView {
                                         detail = detail.child(style.code_box(row.label.clone())).children(go);
                                     }
                                     if let Some(timing) = row.detail.clone() {
-                                        detail = detail.child(style.section_row_with_label_width(
-                                            lang.label("Plan", "계획"),
-                                            if lang == hbs_ui::UiLanguage::Korean {
-                                                        div().debug_selector({ let timing = timing.clone(); move || hbs_ui::text_selector(&timing) })
-                                                        .flex().flex_wrap().gap_x(px(style.metrics.space())).children(
-                                                            timing.split_whitespace().map(|word| hbs_ui::painted_text(word.to_owned()).whitespace_nowrap()))
-                                                    } else { hbs_ui::painted_text(timing) }, gpui::px(64.)));
+                                        detail = detail.child(detail_phrase(style, lang.label("Plan", "계획"), timing, false));
                                     }
-                                    if let Some(reading) =
-                                        row.line.and_then(|line| self.slot()?.readings.get(&line))
-                                    {
-                                        detail = detail.child(style.section_row_with_label_width(
-                                            lang.label("Reading", "읽기"),
-                                            hbs_ui::painted_text(reading.clone()).text_size(px(style.metrics.secondary_size())).text_color(style.theme.color(hbs_ui::theme::Token::TextMuted)), gpui::px(64.)));
+                                    if let Some(reading) = row.line.and_then(|line| self.slot()?.readings.get(&line)) {
+                                        detail = detail.child(detail_phrase(style, lang.label("Reading", "읽기"), reading.clone(), true));
                                     }
                                     detail
                                 },
@@ -1604,6 +1594,66 @@ impl Render for StepsView {
                     ),
             )
     }
+}
+
+/// Let the value fall below its key if a quantity or a status phrase needs the full column.
+fn detail_phrase(
+    style: hbs_ui::UiStyle,
+    key: &'static str,
+    text: SharedString,
+    reading: bool,
+) -> gpui::Div {
+    let (body, status) = if reading {
+        text.rsplit_once(", ")
+            .map_or((text.as_str(), None), |(body, status)| {
+                (&text[..body.len() + 1], Some(status))
+            })
+    } else {
+        (text.as_str(), None)
+    };
+    let mut words = body.split_whitespace().peekable();
+    let mut value = div().flex().flex_wrap().gap_x(px(style.metrics.space()));
+    while let Some(word) = words.next() {
+        let number = word.chars().next().is_some_and(|c| c.is_ascii_digit());
+        let phrase = if number
+            && let Some(unit) =
+                words.next_if(|unit| matches!(*unit, "ns" | "µs" | "μs" | "us" | "ms" | "s"))
+        {
+            format!("{word} {unit}")
+        } else {
+            word.to_owned()
+        };
+        value = value.child(hbs_ui::painted_text(phrase).whitespace_nowrap());
+    }
+    if let Some(status) = status {
+        value = value.child(hbs_ui::painted_text(status.to_owned()).whitespace_nowrap());
+    }
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .w_full()
+        .px(style.metrics.scaled_px(10.))
+        .py(style.metrics.scaled_px(4.))
+        .gap_x(style.metrics.scaled_px(10.))
+        .border_t_1()
+        .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+        .child(
+            hbs_ui::painted_text(key)
+                .w(style.metrics.scaled_px(64.))
+                .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted)),
+        )
+        .child(
+            value
+                .debug_selector(move || hbs_ui::text_selector(&text))
+                .flex_grow(1.)
+                .flex_basis(style.metrics.scaled_px(115.))
+                .min_w_0()
+                .when(reading, |v| {
+                    v.text_size(px(style.metrics.secondary_size()))
+                        .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                }),
+        )
 }
 
 /// The plan replay's words in `lang` (FX-REPLAY), made when they or the language change.

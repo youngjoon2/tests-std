@@ -138,8 +138,8 @@ fn a_finished_debug_run_shows_no_running_position_and_its_own_end_words(cx: &mut
         let frame = v.update(|_, cx| p.read(cx).frame());
         assert_eq!(frame.frames.as_deref(), Some(&[][..]), "{word}");
         for line in [
-            "실행 중 · 테스트 · Power · example.hbt · 3줄",
-            "실행 중 · 그룹 · group · example.hbt · 6줄",
+            "실행 중 · test · Power · example.hbt · 3줄",
+            "실행 중 · group · group · example.hbt · 6줄",
             "실행 중 · step · step · example.hbt · 11줄",
         ] {
             let selector: &'static str = Box::leak(format!("run-position:{line}").into_boxed_str());

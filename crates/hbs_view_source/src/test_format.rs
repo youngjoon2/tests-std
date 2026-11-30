@@ -212,6 +212,7 @@ impl TestFormatView {
             }
         };
         let grid = Rc::new(grid);
+        let min_table_width = if grid.refused { 55. } else { 55.5 };
         let data = grid.clone();
         let slots = grid.clone();
         let look = self.appearance.clone();
@@ -238,7 +239,11 @@ impl TestFormatView {
                         (false, 7) => (false, false, true, Token::TextMuted),
                         (false, _) => (true, false, false, Token::Text),
                     };
-                    let full = text.clone();
+                    let full = if data.refused && j == 3 {
+                        data.rows[i].source.clone()
+                    } else {
+                        text.clone()
+                    };
                     let appearance = look.clone();
                     div()
                         .id(("csv-cell", j))
@@ -264,6 +269,7 @@ impl TestFormatView {
                 },
                 cx,
             )
+            .with_min_width_rem(min_table_width)
             .with_header_style(hbs_ui::table::TableHeaderStyle::Data)
             .with_right_aligned_header(0)
             .with_row_background(move |i| {
@@ -520,7 +526,8 @@ impl Render for TestFormatView {
                             .min_w_0()
                             .text_size(gpui::px(style.metrics.secondary_size()))
                             .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
-                            .child(hbs_ui::painted_text(row.cells[2].clone())),
+                            .child(hbs_ui::painted_text(row.cells[2].clone()))
+                            .child(style.code_box(row.source.clone())),
                     )
                 })
                 .child(
