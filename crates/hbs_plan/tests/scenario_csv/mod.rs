@@ -602,7 +602,10 @@ fn the_csv_table_gives_each_row_its_cells_and_its_source_lines() {
     let quoted = "test 1\n  step 1\n    # say \"ok\", now\n    wait 2 ms\n";
     let table = Format::csv_table(&doc(quoted), &registry(false)).unwrap();
     assert_eq!(table.rows[0].cells[5], "say \"ok\", now");
-    assert_eq!(table.rows[0].record, "1,1,Wait,waitTime=2,0,\"say \"\"ok\"\", now\"");
+    assert_eq!(
+        table.rows[0].record,
+        "1,1,Wait,waitTime=2,0,\"say \"\"ok\"\", now\""
+    );
     assert_eq!(table.rows[0].source, (4, 4));
     // The same refusals as `convert`.
     let refused = "test one\n  step 1\n    wait 2 ms\n";

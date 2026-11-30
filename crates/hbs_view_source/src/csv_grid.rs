@@ -151,11 +151,18 @@ impl Grid {
                 Some(_) => hbs_ui::ui_format!(lang, "lines {first}–{last}", "{first}–{last}줄"),
                 None => hbs_ui::ui_format!(lang, "line {unknown}", "{unknown}줄"),
             };
-            let mapping =
-                hbs_ui::ui_format!(lang, "TC {tc} · Sequence {sequence}", "TC {tc} · Sequence {sequence}");
+            let mapping = hbs_ui::ui_format!(
+                lang,
+                "TC {tc} · Sequence {sequence}",
+                "TC {tc} · Sequence {sequence}"
+            );
             let mut cells: Vec<SharedString> = Vec::with_capacity(8);
             cells.push(row.line.to_string().into());
-            cells.extend(row.cells.iter().map(|cell| SharedString::from(cell.clone())));
+            cells.extend(
+                row.cells
+                    .iter()
+                    .map(|cell| SharedString::from(cell.clone())),
+            );
             cells.push(hbt.into());
             rows.push(Row {
                 cells,
@@ -182,25 +189,22 @@ impl Grid {
         let language = crate::model_language(lang);
         let rows = errors
             .iter()
-            .map(|error| {
-                Row {
-                    cells: vec![
-                        error.line.to_string().into(),
-                        error.reason.label(language).into(),
-                        error.detail_in(language).to_owned().into(),
-                        error
-                            .original
-                            .trim_start_matches([' ', '\t'])
-                            .to_owned()
-                            .into(),
-                    ],
-                    mapping: hbs_ui::ui_format!(lang, ".hbt line {}", ".hbt {}줄", error.line)
+            .map(|error| Row {
+                cells: vec![
+                    error.line.to_string().into(),
+                    error.reason.label(language).into(),
+                    error.detail_in(language).to_owned().into(),
+                    error
+                        .original
+                        .trim_start_matches([' ', '\t'])
+                        .to_owned()
                         .into(),
-                    raw: error.label(language).into(),
-                    source: error.original.clone().into(),
-                    line: Some(error.line),
-                    alternate: false,
-                }
+                ],
+                mapping: hbs_ui::ui_format!(lang, ".hbt line {}", ".hbt {}줄", error.line).into(),
+                raw: error.label(language).into(),
+                source: error.original.clone().into(),
+                line: Some(error.line),
+                alternate: false,
             })
             .collect();
         Self {

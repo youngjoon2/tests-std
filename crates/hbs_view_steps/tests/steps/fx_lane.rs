@@ -506,9 +506,7 @@ fn the_device_word_under_the_last_role_keeps_its_descenders(cx: &mut TestAppCont
 /// and, with a delay, from where to where; the diagram's window mark has the same words
 /// (`hbs_plan::words::window`). Before, the line read `길이 3 s (동작 지령부터 응답까지)`.
 #[gpui::test]
-fn the_details_of_a_window_under_an_action_say_where_its_end_counts_from(
-    cx: &mut TestAppContext,
-) {
+fn the_details_of_a_window_under_an_action_say_where_its_end_counts_from(cx: &mut TestAppContext) {
     let mut h = open(cx, TYPED.as_bytes());
     let snapshot = h.snapshot();
     let lines = snapshot.text.lines();
@@ -557,6 +555,46 @@ fn the_cards_of_the_rail_stand_eight_dip_apart(cx: &mut TestAppContext) {
     let next = h.cx.debug_bounds("slot-card:1").expect("the next card");
     let gap = next.top() - first.bottom();
     assert!((gap - gpui::px(8.)).abs() < gpui::px(0.5), "{gap:?}");
+    h.finish();
+}
+
+/// P5 of package FU3-PLAN (UIX owner check 3, 견본 6판 `.mk.waitc`): a card that waits for a
+/// condition up to a known limit shows the wait's dashed box in its preview; a card with a window
+/// keeps its lane and a card with neither its dotted line. Before, the waiting card was a dotted
+/// line like a card without any length.
+#[gpui::test]
+fn a_waiting_card_shows_the_dashed_box_of_its_limit(cx: &mut TestAppContext) {
+    let text = "uses supply main\ntest Wait\n  wait until main.voltage > 1 V timeout 5 s\n  step Power\n    main.on\n      within 3 s\n        expect main.voltage in 11 V .. 13 V\n  wait 1 s\n";
+    let mut h = open(cx, text.as_bytes());
+    let snapshot = h.snapshot();
+    let lines = snapshot.text.lines();
+    publish(
+        &mut h,
+        only(vec![
+            part(
+                &lines[2],
+                ProjectedKind::WaitUntil {
+                    length: Length::Unknown(LengthUnknown::Until),
+                    timeout: known(5 * S),
+                },
+            ),
+            step(
+                &lines[3],
+                "Power",
+                vec![action(
+                    &lines[4],
+                    "on",
+                    vec![window(&lines[5], None, known(3 * S))],
+                )],
+            ),
+            wait(&lines[7], S),
+        ]),
+    );
+    h.draw();
+    assert!(h.cx.debug_bounds("slot-preview-wait:0").is_some());
+    assert!(h.cx.debug_bounds("slot-preview-wait:1").is_none());
+    assert!(h.cx.debug_bounds("slot-preview-wait:2").is_none());
+    assert!(h.cx.debug_bounds("lane-start:slot-preview-1").is_some());
     h.finish();
 }
 

@@ -21,6 +21,9 @@ pub(crate) struct Slot {
     pub preview: Option<hbs_ui::lane::LaneShape>,
     pub preview_reading: bool,
     pub preview_hold: Option<hbs_ui::lane::LaneShape>,
+    /// A card without a window lane that waits for a condition up to a known limit: its
+    /// preview is the wait's dashed box (견본 6판 `.mk.waitc`, package FU3-PLAN).
+    pub preview_wait: bool,
     pub readings: HashMap<LineId, DetailPhrase>,
 }
 #[derive(Clone, Eq, PartialEq)]
@@ -409,6 +412,16 @@ pub(crate) fn build(
     for (i, ((slot, counts), roles)) in slots.iter_mut().zip(counts).zip(roles).enumerate() {
         let mut holds = HashMap::<&str, Vec<_>>::new();
         let mut windows = HashMap::<&str, Vec<(hbs_ui::lane::LaneShape, bool)>>::new();
+        slot.preview_wait = !lanes.contains_key(&cards[i].source.line)
+            && cards[i].parts.iter().any(|part| {
+                matches!(
+                    part.kind,
+                    hbs_plan::ProjectedKind::WaitUntil {
+                        timeout: hbs_plan::Length::Known(_),
+                        ..
+                    }
+                )
+            });
         if cards[i].source.file == file
             && let Some(card) = lanes.get(&cards[i].source.line)
         {

@@ -57,7 +57,9 @@ fn csv_headers_fit_at_ui14_and_details_follow_the_painted_selection(cx: &mut gpu
             (["1", "1", "Wait", "waitTime=2", "0", ""], (3, 3)),
             (["1", "1", "Wait", "waitTime=5", "0", ""], (4, 4)),
         ];
-        view.update(w, |v, cx| show_grid(v, hand_grid(&rows, &doc.text, lang), cx));
+        view.update(w, |v, cx| {
+            show_grid(v, hand_grid(&rows, &doc.text, lang), cx)
+        });
         w.run_until_parked();
         w.update(|window, cx| window.draw(cx).clear(cx));
         let (frame, rows) = w.update(|_, cx| view.read(cx).csv_frame(cx).unwrap());
@@ -170,8 +172,8 @@ fn the_painted_csv_view_is_the_converter_s_table_and_refusals(cx: &mut gpui::Tes
     let unmapped = hbs_workspace::fixtures::snapshot_lf(
         "uses console uart\ntest 1\n  step 1\n    within 1 s full\n      expect uart.line contains \"READY\"\n",
     );
-    let errors = Format::csv_table(&unmapped.text, &hbs_catalog::fixtures::std_registry())
-        .unwrap_err();
+    let errors =
+        Format::csv_table(&unmapped.text, &hbs_catalog::fixtures::std_registry()).unwrap_err();
     for (lang, reason) in [
         (hbs_ui::UiLanguage::English, "No mapping"),
         (hbs_ui::UiLanguage::Korean, "대응 없음"),
@@ -184,7 +186,12 @@ fn the_painted_csv_view_is_the_converter_s_table_and_refusals(cx: &mut gpui::Tes
         let (_, painted) = w.update(|_, cx| view.read(cx).csv_frame(cx).unwrap());
         assert_eq!(
             painted[0].iter().map(|c| c.as_str()).collect::<Vec<_>>(),
-            ["5", reason, "uart.line", "expect uart.line contains \"READY\""]
+            [
+                "5",
+                reason,
+                "uart.line",
+                "expect uart.line contains \"READY\""
+            ]
         );
     }
 }
@@ -232,7 +239,10 @@ fn the_refusal_note_stands_at_the_right_end_of_the_strip(cx: &mut gpui::TestAppC
         (strip.right() - note.right()).abs() < gpui::px(1.),
         "{note:?} does not end at {strip:?}"
     );
-    assert!(note.left() > title.right() + gpui::px(40.), "{note:?} {title:?}");
+    assert!(
+        note.left() > title.right() + gpui::px(40.),
+        "{note:?} {title:?}"
+    );
 }
 
 #[gpui::test]

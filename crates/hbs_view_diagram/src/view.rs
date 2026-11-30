@@ -1008,9 +1008,11 @@ impl Render for DiagramView {
                                                         .text_size(gpui::px(
                                                             style.metrics.secondary_size(),
                                                         ))
-                                                        .text_color(style.theme.color(
-                                                            hbs_ui::theme::Token::TextMuted,
-                                                        ))
+                                                        .text_color(
+                                                            style.theme.color(
+                                                                hbs_ui::theme::Token::TextMuted,
+                                                            ),
+                                                        )
                                                 })
                                             }))
                                     }),

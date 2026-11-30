@@ -64,9 +64,8 @@ pub(crate) fn mark_label(
             .then()
             .word(hbs_ui::ui_format!(lang, "Slot {}", "슬롯 {}", slot.0));
         let end = match end {
-            Lane::Held => Words::new().word(
-                hbs_schema::language::StatusWord::ReleasedByEngine.label_with(lang.labels()),
-            ),
+            Lane::Held => Words::new()
+                .word(hbs_schema::language::StatusWord::ReleasedByEngine.label_with(lang.labels())),
             Lane::Stopped(at) => {
                 let stop = Words::new()
                     .word("stop")
@@ -93,7 +92,10 @@ pub(crate) fn mark_label(
 /// The words of the timeline's axis without its position, which the head shows as a badge: the
 /// clock `상대`, the scale and the span from the anchor; and the words of the hatched lead when
 /// the axis has one (FX-LANE). The chunks are the plan's (package FU3-PLAN).
-pub(crate) fn axis_words(lang: hbs_ui::UiLanguage, axis: &hbs_ui::lane::Axis) -> (Words, Option<Words>) {
+pub(crate) fn axis_words(
+    lang: hbs_ui::UiLanguage,
+    axis: &hbs_ui::lane::Axis,
+) -> (Words, Option<Words>) {
     let language = crate::model_language(lang);
     let main = Words::new()
         .word(lang.label(crate::PLAN_CLOCK.english, crate::PLAN_CLOCK.korean))
@@ -296,8 +298,9 @@ fn timeout_limit(origin: u16, end: u16, style: UiStyle) -> AnyElement {
 pub(crate) fn legend(style: UiStyle) -> impl IntoElement {
     let lang = style.language;
     // The hatching's words are the windows' (package FU3-PLAN): `지령부터 응답까지, 모름(장비 동작)`.
-    let lead_words: gpui::SharedString =
-        words::command_to_response(crate::model_language(lang)).text().into();
+    let lead_words: gpui::SharedString = words::command_to_response(crate::model_language(lang))
+        .text()
+        .into();
     let sample = hbs_ui::lane::LaneShape {
         origin: 0,
         start: TRACK / 4,

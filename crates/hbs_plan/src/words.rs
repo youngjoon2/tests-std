@@ -32,8 +32,12 @@ impl Words {
     /// These words and the words of the literal `phrase`: a line may break at each of its
     /// spaces. A phrase holds no number with its unit and no state with its reason.
     pub fn phrase(mut self, phrase: &'static str) -> Self {
-        self.chunks
-            .extend(phrase.split(' ').filter(|w| !w.is_empty()).map(str::to_owned));
+        self.chunks.extend(
+            phrase
+                .split(' ')
+                .filter(|w| !w.is_empty())
+                .map(str::to_owned),
+        );
         self
     }
     /// These words with `mark` after their last chunk, in it.
@@ -187,7 +191,11 @@ pub fn window(
             }
         }
     };
-    if full { words.then().word("full") } else { words }
+    if full {
+        words.then().word("full")
+    } else {
+        words
+    }
 }
 
 /// `지령부터 응답까지, 모름(장비 동작)`: the part of a window under an action from the command to
@@ -259,7 +267,12 @@ mod tests {
             for (lang, expected) in [(Language::English, english), (Language::Korean, korean)] {
                 let words = window(anchor, delay, three, full, lang);
                 assert_eq!(words.text(), expected);
-                assert!(words.chunks().iter().all(|c| !c.starts_with(['·', ',', ':'])));
+                assert!(
+                    words
+                        .chunks()
+                        .iter()
+                        .all(|c| !c.starts_with(['·', ',', ':']))
+                );
             }
         }
     }
@@ -276,13 +289,26 @@ mod tests {
         assert_eq!(
             english.chunks(),
             [
-                "Plan ·", "Relative ·", "Anchor", "End", "of", "previous", "line ·", "Length",
+                "Plan ·",
+                "Relative ·",
+                "Anchor",
+                "End",
+                "of",
+                "previous",
+                "line ·",
+                "Length",
                 "1 s"
             ]
         );
         assert_eq!(
             hatched(Language::English).chunks(),
-            ["Hatched:", "Command", "to", "response,", "Unknown (device action)"]
+            [
+                "Hatched:",
+                "Command",
+                "to",
+                "response,",
+                "Unknown (device action)"
+            ]
         );
         assert_eq!(
             hatched(Language::Korean).text(),

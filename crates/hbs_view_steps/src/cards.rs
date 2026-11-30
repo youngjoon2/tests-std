@@ -57,13 +57,17 @@ impl StepsView {
                                     row.label.clone(),
                                     look.clone(),
                                 ))
-                                .children(row.detail.as_ref().map(|reason| reason.text.clone()).map(|reason| {
-                                    hbs_ui::TruncatedLabel::new(
-                                        ("skipped-reason", i),
-                                        reason,
-                                        look.clone(),
-                                    )
-                                }))
+                                .children(
+                                    row.detail.as_ref().map(|reason| reason.text.clone()).map(
+                                        |reason| {
+                                            hbs_ui::TruncatedLabel::new(
+                                                ("skipped-reason", i),
+                                                reason,
+                                                look.clone(),
+                                            )
+                                        },
+                                    ),
+                                )
                                 .into_any_element();
                         }
                         let previous = i
@@ -197,7 +201,27 @@ impl StepsView {
                                     .border_color(style.theme.color(Token::BorderVariant))
                                     .relative()
                                     .overflow_hidden()
-                                    .when(slot.preview.is_none(), |d| {
+                                    // A wait for a condition up to a known limit is its dashed
+                                    // box over the track (견본 6판 `.mk.waitc`, the diagram's
+                                    // `Wait until (up to)`).
+                                    .when(slot.preview.is_none() && slot.preview_wait, |d| {
+                                        d.child(
+                                            div()
+                                                .debug_selector(move || {
+                                                    format!("slot-preview-wait:{i}")
+                                                })
+                                                .absolute()
+                                                .left(size.scaled_px(4.))
+                                                .right(size.scaled_px(4.))
+                                                .top(size.scaled_px(2.))
+                                                .bottom(size.scaled_px(2.))
+                                                .border_1()
+                                                .border_dashed()
+                                                .border_color(style.theme.color(Token::Warning))
+                                                .bg(style.theme.color(Token::Warning).opacity(0.1)),
+                                        )
+                                    })
+                                    .when(slot.preview.is_none() && !slot.preview_wait, |d| {
                                         let actions = slot.action_ticks;
                                         d.child(
                                             gpui::canvas(
