@@ -1,163 +1,129 @@
 # UIX 보고
 
 - rev: 20 | package: UIX | status: done
-- branch: pkg/UIX | commit: 46e83e37e9c72f2f3189217c231cd361ceb7d9a6 | gate: PASS
+- branch: pkg/UIX | commit: 2b5598044cad873cd655dfe16ba5e1259a152e34 | gate: PASS
 
 ## 변경 요약
 
-### compare-A2.md · 21행
 
-| 항목 | 담당 | 조치와 근거 |
+### A 대조 · 14행
+
+| 대조 행 | 담당 | 고침과 근거 |
 |---|---|---|
-| A9 | UIX·UIX-B | 고침. 셸이 제목과 실제 부제 사이에 간격을 두고 왼쪽 여백을 확보한다. 기본 영어 도크에서 bench-demo의 실제 글꼴 폭도 조립 시험으로 잰다. |
-| A11 | UIX·UIX-B | 고침. 가상 트리의 구역 머리를 전폭으로 그리고 첫 머리 위 여백을 없앴다. 도움 아이콘은 제목보다 작고 흐리다. |
-| A15 | UIX·UIX-B | 고침. 경로와 현재 블록을 가운데 맞춘 같은 꺾쇠로 나눈다. 팩과 보기 전환 사이에 간격을 두고 DUT 도구도 한 줄에 배치했다. |
-| A39 | UIX·UIX-B | 고침. Run 프로필·결과 상세·다이어그램·모니터·대화·검토·팩의 글을 구역 안에 정렬했다. 환영의 비어 있는 값에도 같은 안쪽 여백을 쓴다. |
-| A46 | UIX | 고침. 문서·설정·알림 상태는 상태 표시줄의 보조 글로 그린다. 상태의 원래 값과 설명을 유지한다. |
-| A47 | UIX-B | 고침. 벤치 패널의 영문 원장 키와 마지막 조회의 채널 값을 위한 폭을 재배분했다. uc09-bench의 영어 두 테마에서 확인할 수 있다. |
-| A2-N1 | UIX | 고침. 팝업이 항목 이름과 실제 단축키·비활성 이유의 폭을 함께 계산한다. New project…의 끝과 오른쪽 이유가 모두 보인다. |
-| A2-N2 | UIX·UIX-B | 고침. 경로 앞 마디와 범위 앞의 파일 이름은 흐리게, 캐럿을 포함하는 마지막 마디는 본문색으로 그린다. 경계마다 같은 SVG와 좌우 간격을 쓴다. |
-| A2-N3 | UIX-B | 고침. 대화 입력칸에 UI 본문 글꼴을 적용했다. uc11-conversation과 uc11-review에서 말풍선 본문과 비교할 수 있다. |
-| A2-N4 | UIX-B | 고침. 안전 상태로 단추의 비활성 이유는 단추 아래에 흐린 보조 크기로 표시한다. |
-| A2-N5 | UIX·UIX-B | 고침. Export와 제공자 선택은 글과 뒤쪽 꺾쇠만큼 폭을 차지한다. 펼친 메뉴 폭은 별도로 계산한다. |
-| A2-N6 | UIX·UIX-B | 고침. 실행·벤치의 키와 값을 각각 키 단계와 본문 단계로 그린다. 상태 값은 아이콘과 맨 글로 읽는다. |
-| A2-N7 | UIX·UIX-B | 고침. Inspect·Breakpoints·Output이 공통 PanelTab을 쓰고 현재 탭 바로 아래에 강조색 선을 그린다. |
-| A2-N8 | UIX | 고침. 상태 표시줄 왼쪽 여백과 아이콘 간격, 문서 탭 이름과 닫기 사이 간격을 조정하고 오른쪽 패널 아이콘을 한 무리로 배치했다. |
-| A2-N9 | UIX | 고침. 제목 메뉴의 팝업 윗변을 제목 막대 아랫변에 맞췄다. uc02-menu와 uc02-menu-view에 펼친 상태가 있다. |
-| A2-N10 | UIX | 고침. 테마·단추 깊이 등 설정의 한국어 이름과 도움말을 사용자가 고르는 선택지에 맞췄다. 저장 파일의 열거값은 그대로 쓴다. |
-| A2-N11 | UIX·UIX-B | 고침. DUT 폼이 활성 문서 경로와 파일 동작을 제공하고 셸이 같은 줄에 보기 전환을 배치한다. 조립 시험이 경로의 실제 경계를 확인한다. |
-| A2-N12 | UIX·UIX-B | 고침. Inspect에 모니터와 같은 읽기 표의 행 치수와 머리 모양을 적용했다. 값의 내용 글꼴과 위아래 공간을 함께 확보한다. |
-| A2-N13 | UIX-B | 고침. 관찰 시각 값에서 키를 제거하고 시각과 시계 이름을 표시한다. 실제 프레임이 제공한 단위와 시계를 유지한다. |
-| A2-N14 | UIX-B | 고침. Folders 뿌리는 펼침표와 폴더 아이콘을 가진 트리 행이다. 자식은 같은 트리의 다음 깊이에 그린다. |
-| A2-N15 | UIX-B | 고침. 슬롯 제목은 굵은 UI 본문으로, 원문 코드 조각은 내용 글꼴로 그린다. uc05-steps의 두 종류를 한 카드에서 대조할 수 있다. |
+| A39 | UIX·UIX-B | 다이어그램 Plan 배지를 공통 안쪽 여백에 놓고 환영 화면의 빈 Project 안내도 패널 안에서 시작하게 했다. |
+| A2-N15 | UIX-B | 단계 카드의 제목은 굵은 UI 글꼴, 줄 위치는 흐린 보조 글로 그린다. 카드와 가운데 제목을 같은 장면에서 대조한다. |
+| A3-N1 | UIX-B·UIX | Run의 프로필 이름·상태 행에 다른 키·값 행과 같은 높이를 주고 목록을 스크롤한다. 프로필 둘의 실행 상태와 머리 개수를 조립 시험으로 확인한다. |
+| A3-N2 | UIX·UIX-B | 편집기 진단 띠와 Command가 Problems와 같은 풀리지 않음 아이콘을 쓴다. 띠에는 계획 진단 원문 한 번만 남고 심각도 이름은 아이콘 툴팁에서 읽는다. |
+| A3-N3 | UIX-B | 실행 설정 Tests에서 테스트 제목을 파일명과 같은 본문 크기의 흐린 글로 그린다. |
+| A3-N4 | UIX | 독립 설정 창 바닥에서 벤치 상태의 이름과 값 모두 보조 크기와 흐린 색을 쓴다. |
+| A3-N5 | UIX·UIX-B | 카드·상세의 원문 이동 옆·다이어그램·관찰자·결과·조립의 계획 표지에 영어 `line 25`와 한국어 `25줄`을 쓴다. 조립 시험은 실제 위치 번호와 원문 위치도 검사한다. |
+| A3-N6 | UIX-B | Run의 Running 값도 Kind·State·Clock의 값과 같은 열에서 시작한다. 위치 전문은 해당 행의 툴팁에서 읽을 수 있다. |
+| A3-N7 | UIX | 메뉴 머리와 문서 탭의 좌우 여백을 견본에 맞췄다. 두 언어의 글꼴과 실제 배치 시험으로 확인한다. |
+| A3-N8 | UIX-B | 벤치 설정 대화상자는 두 언어 모두 560 DIP를 기준으로 삼고 사용 가능한 창 폭에 맞춘다. |
+| A3-N9 | UIX-B | 실행 설정 바닥의 독립 상태 문장을 `No documents to save`로 표시한다. 거부 이유와 구분한다. |
+| A3-N10 | UIX-B | Steps의 종류별 개수를 같은 순서로 놓고 구조 편집·위·아래 단추를 두 언어 모두 다음 한 줄에 둔다. |
+| A3-N11 | UIX-B·UIX | 대화 기록과 카드에 안쪽 여백을 두고 변경 요약을 입력 칸 왼쪽에 맞췄다. 작성 칸은 입력할 수 있을 때와 응답 중 잠겼을 때 모두 두 테마의 편집기 바탕을 쓴다. 비활성 글과 테가 잠금을 표시한다. |
+| A3-N12 | UIX-B | Inspect 표 아래 자원과 관찰자 설명의 간격을 확보했다. 패널을 스크롤해 마지막 설명을 끝까지 읽을 수 있다. |
 
-### compare-B2.md · 33행
+### B 대조 · 14행
 
-| 항목 | 담당 | 조치와 근거 |
+| 대조 행 | 담당 | 고침과 근거 |
 |---|---|---|
-| B1 | UIX·UIX-B | 고침. 좌우 도크 머리의 안쪽 여백과 제목·부제 간격을 맞췄다. 기본 폭에서 프로젝트 이름이 들어가는지 실제 글꼴로 검사한다. |
-| B4 | UIX·UIX-B | 고침. 트리의 구역 사이 공간과 머리 높이를 설정 글 크기에 맞추고 도움 아이콘의 대비를 낮췄다. |
-| B6 | UIX-B | 고침. 테스트 파일의 실제 개수를 오른쪽 보조 열에 정렬한다. |
-| B10 | UIX·UIX-B | 고침. 트리 바깥의 중복 여백을 없애 선택 테두리와 구역 띠가 패널 폭을 쓴다. |
-| B11 | UIX-B | 고침. 비동기 트리가 열리면 캐럿에 해당하는 테스트를 선택하고 처리한 요청을 소진한다. 이후 갱신에서는 사용자의 새 선택이 유지된다. |
-| B12 | UIX-B | 고침. DUT의 Roles와 Simulation model을 아이콘 없는 구역 머리로, 실제 역할·모델을 자식 행으로 그린다. |
-| B13 | UIX-B | 고침. Commands 도움말에는 call의 의미를, DUT에는 테스트가 쓰는 역할 이름과 한계를 명시했다. |
-| B14 | UIX-B | 고침. 프로젝트 뿌리와 소속 테스트를 같은 Folders 트리에 놓고 부모·자식 깊이를 유지한다. |
-| B15 | UIX-B | 고침. 개요 목록과 테스트의 아이콘 색을 구분하고 이름 뒤의 줄 위치는 여백이 있는 보조 글로 그린다. |
-| B18 | UIX-B | 고침. Bench 구역 머리에 벤치 파일의 역할을 설명하는 도움말 아이콘을 놓았다. |
-| B20 | UIX-B | 고침. 안전 상태로 단추가 패널 폭을 쓰며 왼쪽에 이름, 오른쪽에 단축키를 표시한다. 비활성 이유는 아래의 보조 글이다. |
-| B21 | UIX-B | 고침. 영문 원장 키와 마지막 조회에서 알려진 채널 수가 기본 벤치 폭에 들어가도록 값 열을 조정했다. |
-| B23 | UIX-B | 고침. 장치 아이콘과 선택한 DUT 선언의 타입·역할을 표시한다. 드라이버 식별자와 벤치 파일의 공통·DUT별 채널 배선은 툴팁에서 확인한다. |
-| B30 | UIX·UIX-B | 고침. 조립이 실제 DUT 경로를 폼 도구 줄에 전달한다. 보기 전환과 파일 동작이 같은 줄에 있고 그 아래에서 폼이 시작한다. |
-| B31 | UIX·UIX-B | 고침. DUT 폼 키는 공통 키 크기, 값은 본문 크기를 쓴다. Bench·Command의 키와 같은 역할을 같은 단계로 읽을 수 있다. |
-| B34 | UIX·UIX-B | 고침. 명령 종류는 소문자(keyword 등)의 보조 크기로, 줄 번호는 같은 머리의 보조 글로 표시하고 아래 구분선을 그린다. |
-| B35 | UIX-B | 고침. 카탈로그 도움말을 패널 폭에 맞춰 줄바꿈해 끝까지 읽을 수 있다. |
-| B37 | UIX-B | 고침. 캐럿 줄의 Arguments 머리에 현재 줄을 가리키는 보조 설명을 표시한다. |
-| B39 | UIX-B | 고침. 폼 열기 단추를 인자 구역 바로 아래에 두고 글에 맞게 폭을 잡는다. |
-| B40 | UIX-B | 고침. 같은 테두리가 Arguments 머리와 인자 행 전체를 감싼다. 긴 목록은 가상화한다. |
-| B44 | UIX·UIX-B | 고침. 대화 제공자 메뉴는 이름 뒤에 꺾쇠를 표시한다. 머리의 새 대화·더 보기와 독립된 조작이다. |
-| B45 | UIX-B | 고침. 여러 첨부를 대화 위의 가로 칩으로 표시한다. 각 칩에서 해당 첨부를 식별할 수 있다. |
-| B46 | UIX·UIX-B | 고침. 사람의 발화에는 You·나, 응답에는 그 행을 받았을 때의 실제 제공자 이름을 저장해 그린다. 대화를 닫은 뒤에도 같은 캡션이다. |
-| B47 | UIX-B | 고침. 권한 카드는 해당 도구 요청 자리에 한 번 놓고 카드 테두리와 선택 동작을 구별한다. |
-| B49 | UIX-B | 고침. 제안 수를 흐린 보조 크기의 한 줄로 표시한다. 이 줄을 누르면 해당 변경 검토가 열린다. |
-| B50 | UIX-B | 고침. 입력칸에 좌우 여백을 주고 그 아래 오른쪽에 보내기 또는 정지를 배치했다. |
-| B2-N1 | UIX-B | 고침. 뿌리 펼침표·폴더 아이콘과 자식의 한 단계 들여쓰기를 트리 행으로 표시한다. 키보드와 마우스가 같은 선택을 쓴다. |
-| B2-N2 | UIX·UIX-B | 고침. 지원하지 않는 파일의 명령에서 고정 상태와 이유를 한 번씩 표시한다. 팩·벤치·개요와 조립의 비활성 이유를 문장 안 형태로 맞췄다. |
-| B2-N3 | UIX-B | 고침. 검토 링크·사용량·입력 양쪽에 대화 패널의 여백을 적용하고 같은 열에 정렬했다. |
-| B2-N4 | UIX-B | 고침. 응답 중에는 입력 아래의 같은 자리에 정지가 나타난다. 모델의 실제 턴 상태가 동작을 정한다. |
-| B2-N5 | UIX-B | 고침. 벤치 설정 단계는 왼쪽 정렬하고 첫 입력 위에 따로 있던 선을 제거했다. |
-| B2-N6 | UIX-B | 고침. 첨부 칩의 테두리가 각진 모서리를 쓴다. |
-| B2-N7 | UIX-B | 고침. 선택한 저장 DUT 프로필에서 타입을 읽고 벤치 파일의 공통·프로필별 배선에서 장치→역할 연결을 읽는다. 관찰값은 스테이션이 실제로 관찰한 스냅샷에서만 읽는다. |
+| B12 | UIX·UIX-B | 프로필을 펼치면 역할과 시뮬레이션 모델의 이름·설명이 같은 작은 흐린 줄에 나온다. 기본 사진의 접힌 프로필은 탐색기 펼침 시험으로 보완한다. |
+| B15 | UIX·UIX-B | Outline 목록은 패널 폭을 쓰며 키트가 일반 행 이름과 줄 메모 사이에 별도 간격을 준다. |
+| B23 | UIX-B | 장치에는 역할 색의 아이콘과 배선 메모를 표시한다. 괄호 안 타입은 선택된 프로필이 선언한 역할의 타입이고 툴팁에서 역할·프로필과 드라이버를 확인한다. |
+| B31 | UIX-B | DUT 폼의 키는 흐린 본문이며 값 열은 기본 130 DIP 키 칸 뒤에서 시작한다. |
+| B40 | UIX-B | Command의 Arguments 테두리는 도움말과 같은 왼쪽 선에서 시작한다. 실제 행 수로 본문과 아래 테두리에 필요한 높이를 정한다. |
+| B47 | UIX-B | 권한 요청과 실제 도구 이름을 여백 있는 카드 안에 묶었다. 대상·도구 정보와 에이전트가 보낸 허용 선택지를 보존한다. |
+| B49 | UIX-B·UIX | 변경 수와 검토 열기 글의 중복 여백을 제거했다. 실제 버튼 글자와 바로 아래 입력 테두리의 시작점을 대조하고 Enter로 검토가 열리는지 확인한다. |
+| B2-N1 | UIX-B | Folders 뿌리의 펼침표와 이름을 0단계 행에 맞춰 자식까지 동일한 들여쓰기를 적용한다. |
+| B3-N1 | UIX-B | Command 인자 목록을 머리·실제 행·테두리 높이로 배치하고 폼 열기 단추와 틈을 둔다. 확대·축소하는 원문 장면에도 같은 계산을 쓴다. |
+| B3-N2 | UIX·UIX-B | 빈 Project의 안내와 Folders의 태그 필터에 공통 패널 여백을 적용한다. |
+| B3-N3 | UIX | Outline·Commands·벤치 장치가 공통 트리의 이름과 메모 사이 간격을 쓴다. |
+| B3-N4 | UIX·UIX-B | 벤치 파일에서 읽은 장치라는 설명을 머리에 한 번, 작은 흐린 글로 표시한다. 뒤쪽 정보 아이콘에 출처 전문이 있다. |
+| B3-N5 | UIX | 트리 첫 구역에서 윗선을 생략해 바로 위 패널 머리의 아래 선 하나가 보인다. |
+| B3-N6 | UIX·UIX-B | Command의 미해결 진단도 편집기·Problems와 같은 심각도 아이콘과 색을 읽는다. |
 
-### compare-C2.md · 37행
+### C 대조 · 33행
 
-| 항목 | 담당 | 조치와 근거 |
+| 대조 행 | 담당 | 고침과 근거 |
 |---|---|---|
-| C1 | UIX·UIX-B | 고침. `assembly_tabs.rs`와 `hbs_view_source/src/view.rs`가 앞선 경로를 흐리게, 구문에서 찾은 현재 범위를 본문색으로 그린다. |
-| C2 | UIX·UIX-B | 고침. 키트 `section_row_with_label_width`가 키 폭과 안쪽 여백을 확대한다. 단계·검토·다이어그램·팩의 상세 본문은 구역 안쪽에서 시작한다. |
-| C5 | UIX·UIX-B | 고침. `hbs_ui::table`의 자료 표 머리와 `hbs_view_steps/src/cards.rs`의 카드 제목은 굵게, 단계·다이어그램의 물리 줄은 흐린 보조 단계로 그린다. |
-| C12 | UIX-B | 고침. `csv_grid.rs`에서 `.hbt` 칸은 `line` 또는 `lines`와 실제 범위만 표시하고 Params에는 가변 폭을 배정한다. |
-| C13 | UIX·UIX-B | 고침. 일반·거부 CSV에 자료 표 머리 모양을 사용해 굵기와 열 구분선을 맞췄고 `#` 열의 머리와 수를 오른쪽에 맞췄다. `hbs_ui::table`, `csv_grid.rs`. |
-| C14 | UIX-B | 고침. `test_format.rs`가 선택 상세 머리에 매핑에서 온 Slot·TC·Sequence를 한 번 쓰고 원문은 코드 칸에 둔다. |
-| C18 | UIX-B | 고침. 거부 표의 Detail 열에 남는 폭을 주고 선택한 거부 이유의 전문을 표 아래에 줄 바꿔 표시한다. 칸 툴팁도 유지한다. `test_format.rs`. |
-| C19 | UIX-B | 고침. `hbs_view_steps/src/view.rs`가 가운데 머리에 고른 슬롯 제목·종류별 수·Plan·구조 편집 및 이동 동작을 둔다. |
-| C20 | UIX-B | 고침. `slots.rs`에서 call 대상의 이름을 구문으로 가져와 setup 카드 제목을 만든다. 실제 인수를 포함한 원문은 슬롯 상세에서 확인한다. |
-| C21 | UIX-B | 고침. `cards.rs`가 카드 제목을 굵은 UI 본문, 줄 위치와 설명을 흐린 보조 글로 그린다. 미리보기에는 테두리가 있고 종류별 개수는 정해진 순서로 표시한다. |
-| C22 | UIX-B | 고침. `cards.rs`와 `view.rs`의 카드 목록은 블록 제목 아래 일정한 간격으로 각진 카드를 놓는다. 동작만 있는 카드도 미리보기 눈금이 있다. |
-| C23 | UIX-B | 고침. `lanes.rs`와 `view.rs`가 Timeline 머리에 상대 시계·계획 길이를 붙이고 선택한 슬롯의 축과 지령부터 응답까지 구간을 표시한다. |
-| C24 | UIX-B | 고침. `lanes.rs`가 같은 축에 역할과 창을 놓고 동작·읽기·조건 유지 및 창 경계를 투영 근거로 구분한다. 역할과 조건 줄이 있을 때만 유지 길이를 그린다. |
-| C25 | UIX-B | 고침. `rows.rs`와 `slots.rs`가 선택 슬롯의 자식만 평평한 목록으로 보인다. 종류 아이콘, 역할·동작·관측 요약, 물리 줄 위치가 서로 다른 자리다. |
-| C26 | UIX-B | 고침. `view.rs`가 상세에 선택한 종류·읽기·줄 옆 이동 단추를 놓고 중복 들여쓰기를 없앴다. 실제 직속 step 순번과 시간창 근거를 주고 CSV 매핑이 없으면 TC·Sequence를 붙이지 않는다. |
-| C28 | UIX-B | 고침. `lanes.rs`와 `view.rs`가 창 이름을 짧게 표시하고 전체 동작·조건은 툴팁에 둔다. 시간 근거는 선택 상세에서 읽는다. |
-| C29 | UIX-B | 고침. `hbs_view_diagram/src/view.rs`에 안쪽 여백을 둔 Plan 표시와 접기·펼치기 아이콘 두 개가 있다. 구역 제목, 축 눈금과 빗금은 `drawing.rs`에서 확대를 따른다. |
-| C30 | UIX-B | 고침. `layout.rs`가 실제 테스트 앞에 `test`를 붙이고 setup·teardown과 함께 접을 수 있는 사슬 행으로 배치한다. |
-| C31 | UIX-B | 고침. 다이어그램의 사슬은 코드 단계, 줄 위치는 오른쪽 흐린 보조 단계다. `layout.rs`가 원천이 현재 문서이고 줄을 찾은 행에 실제 물리 줄을 둔다. |
-| C32 | UIX-B | 고침. `drawing.rs`가 시간 한계가 알려진 조건 대기에 상한을 넣은 짧은 표지를 만들고 전체 구간 및 모르는 이유는 표지 툴팁에 둔다. |
-| C33 | UIX-B | 고침. `drawing.rs`가 지령부터 응답까지의 구간에 확대를 따르는 빗금을 그린다. 축의 창·유지·대기 표지는 각 계획값을 쓴다. |
-| C34 | UIX·UIX-B | 고침. 선택한 사슬의 물리 줄은 Selected 머리 오른쪽에 두고 상세와 범례의 여백을 나눴다. 범례의 모르는 길이는 채움 없는 점선 사각형이다. `hbs_view_diagram/src/{drawing,view}.rs`. |
-| C36 | UIX-B | 고침. `hbs_view_review/src/lib.rs`가 조각 줄 범위 오른쪽에 거절·수락을 두고 비교 줄에 부호·줄 번호·원래 들여쓰기를 그린다. |
-| C38 | UIX-B | 고침. 팩 상세 머리에 선택한 이름·판·자리를 보인다. 확인 입력을 보존하고 허용·철회 단추를 맞춘다. `hbs_view_packs/src/{lib,manager}.rs`. |
-| C39 | UIX·UIX-B | 고침. `hbs_view_packs/src/lib.rs`와 키트 상태 표시는 이름·자리부터 줄이고 고정 상태와 아이콘을 보존한다. 이름·판·상태의 전문은 툴팁으로 읽는다. |
-| C40 | UIX-B | 고침. `manager.rs`가 다이제스트·허용 상태·기여 수를 공통 키·값에 놓고 선택한 팩의 선언에서 개수를 가져온다. 허용 전 ID 확인 입력을 유지한다. |
-| C42 | UIX·UIX-B | 수용. J42에 따라 대화에서 연 검토 장면은 오른쪽 Conversation을 유지한다. `hbstudio/examples/uix/scenes.rs`의 검토 장면이 해당 흐름을 연다. |
-| C2-N1 | UIX·UIX-B | 고침. 문서 경로와 현재 범위 사이에도 키트 꺾쇠를 쓰고 경로와 같은 줄 가운데에 맞춘다. `assembly_tabs.rs`, `hbs_view_source/src/view.rs`. |
-| C2-N2 | UIX·UIX-B | 고침. 원문 도구 줄이 팩 이름·자리를 먼저 줄이고 미검증 등 고정 어휘와 아이콘을 앞세운다. 이름과 상태 전문은 툴팁으로 읽는다. `hbs_ui::StatusLabel`, `view.rs`. |
-| C2-N3 | UIX·UIX-B | 고침. `DiagnosticKind`를 편집기·상태줄이 공유한다. 오류·경고는 0도, 풀리지 않음·힌트는 양수일 때 서로 다른 아이콘으로 보인다. `strip.rs`, `shell_status.rs`. |
-| C2-N4 | UIX-B | 고침. `layout.rs`가 wait until도 물리 줄을 표시한다. 대기 상한은 현재 언어의 표지로 분리하고 완료 시각은 계획에 없는 값으로 유지한다. |
-| C2-N5 | UIX-B | 고침. `lanes.rs`가 창을 Timeline 격자 안의 같은 상대 축에 그린다. 시작·끝과 동작의 기준이 일치하고 별도 창 축은 없어졌다. |
-| C2-N6 | UIX·UIX-B | 고침. 팩 상세는 공통 `section_row`의 키 칸과 본문 들여쓰기를 사용해 같은 열에 값을 맞춘다. 드라이버 빈 상태와 타입도 구역 안쪽에서 시작한다. |
-| C2-N7 | UIX-B | 고침. `hbs_view_packs/src/lib.rs`가 허용·철회를 같은 줄에 두고 쓸 수 없는 이유는 그 아래 전체 폭에 보인다. `manager/tests.rs`가 동작별 이유를 검증한다. |
-| C2-N8 | UIX-B | 고침. `test_format.rs`가 읽기 전용·변환할 수 없음 표시의 글과 테 사이에 UI 크기에 비례하는 여백을 둔다. |
-| C2-N9 | UIX-B | 고침. 팩 이름·목록 머리와 Types 구역이 중복되는 접두어를 줄였다. 타입 행은 선언된 이름과 판을 표시한다. `hbs_view_packs/src/lib.rs`. |
-| C2-N10 | UIX·UIX-B | 고침. `hbs_view_source/src/{language,view}.rs`가 현재 문서의 분석과 선택에서 범위를 찾는다. CSV 장면에서 실제 테스트 줄을 고르면 세 번째 빵부스러기가 보이고, 해당 범위 앞에서는 문서까지만 표시한다. |
+| C2 | UIX·UIX-B | 다이어그램 Plan과 검토 파일·조각 머리에 안쪽 여백을 주고 Steps의 상대 시각은 Timeline 머리 오른쪽에 둔다. |
+| C5 | UIX-B | 단계 카드 제목을 굵은 UI 글꼴로 그린다. 줄 위치는 제목과 분리해 흐린 보조 글로 읽는다. |
+| C13 | UIX·UIX-B | CSV와 거부 표에서 머리와 본문의 세로 경계를 일치시키고 번호 열의 머리와 수치를 모두 오른쪽에 맞춘다. |
+| C18 | UIX-B·UIX | 거부 사유 열에 더 많은 폭을 주고 기본 1400 DIP에서 가장 긴 Sequence 설명까지 검사했다. 더 좁은 창에서는 셀 툴팁과 선택한 행 아래에서 전문을 읽는다. |
+| C19 | UIX-B | 슬롯 제목 줄에 종류별 아이콘·수와 Plan 표시를 놓고 편집 단추는 둘째 줄에 두었다. 두 언어의 순서는 같다. |
+| C21 | UIX-B | 굵은 제목 밑에 계획에서 얻은 동작·창·관측의 수와 미리보기를 그린다. 동작 눈금, 창 빗금, 관측·유지는 계획에 있는 구간만 쓴다. |
+| C22 | UIX-B | 카드 묶음 머리와 카드의 높이를 따로 계산해 머리 유무가 카드 사이 여백을 바꾸지 않게 했다. 긴 목록은 가상화한다. |
+| C23 | UIX·UIX-B | 상대 시간과 길이를 Timeline 머리 오른쪽 보조 글로 옮기고, 축 원점 앞 칸에 빗금을 그린다. |
+| C24 | UIX-B | 역할 이름과 레인 선을 분리했다. 동작 눈금·관측/유지 구간·창 구간과 끝 점선을 서로 다른 모양으로 그린다. |
+| C25 | UIX·UIX-B | Steps Rows의 요약은 내용 글꼴과 구문 색, 위치는 오른쪽 보조 열로 그린다. 인접 코드 행 사이에 가는 구분선을 둔다. |
+| C28 | UIX-B | 한국어 Plan 설명은 낱말 경계에서 줄을 바꾼다. 확대된 Details는 열 안에서 끝까지 스크롤한다. |
+| C29 | UIX·UIX-B | 다이어그램 Plan에 안쪽 여백을 주고 접기·펴기에 별개의 화살표를 순서대로 쓴다. 축 원점 앞에는 머리 높이의 빗금을 둔다. |
+| C30 | UIX-B | 다이어그램의 setup·test·step 블록과 명령 행은 각각 패널 바탕과 편집기 바탕으로 구분한다. |
+| C31 | UIX·UIX-B | 사슬은 키워드·역할·값의 구문 색과 흐린 줄 위치를 쓴다. UI 14에서 행 높이 25 DIP이고 확대에 따라 변한다. |
+| C32 | UIX-B | Window와 알 수 있는 창 길이의 이름표를 막대 끝에서 띄워 읽을 수 있게 했다. |
+| C33 | UIX·UIX-B | 창 앞 구간에는 행 높이에 맞는 대각선 빗금을 그린다. 실제 창 길이는 계획에서 가져온다. |
+| C38 | UIX-B | 팩 목록 도구 줄의 Packs 머리를 보통 글로 그린다. 설치·권한 조작과의 역할을 구분한다. |
+| C2-N2 | UIX·UIX-B | 영어 +4의 미검증 팩 상태를 고정 폭으로 보존하고 경로·이름부터 줄인다. 1400·1600 DIP 조립과 뷰의 좁은 세 폭에서 검증한다. |
+| C2-N6 | UIX-B | 팩 상세의 권한 값 시작점을 Digest·위치·라이선스·내용 값과 같은 열에 맞췄다. |
+| C3-N1 | UIX-B | Timeline은 이름표와 구간을 다른 자리에 배치해 레인 선이 글자 가운데를 지나지 않는다. |
+| C3-N2 | UIX·UIX-B | Collapse all, Expand all 순서로 각각 접기·펴기 화살표를 표시한다. 키보드 선택과 툴팁은 유지한다. |
+| C3-N3 | UIX-B | 가운데 제목 줄 아래에 구조 편집과 위·아래 단추를 한 묶음으로 놓아 한국어에서도 둘째 줄에 단추 하나만 남는 현상을 고쳤다. |
+| C3-N4 | UIX·UIX-B | 진단 수와 팩 확인 상태 사이에 항목 간격을 두고 팩은 전용 아이콘을 쓴다. |
+| C3-N5 | UIX-B | 선택한 CSV 거부 이유 전문은 표 아래에 간격을 두고 흐린 보조 글로 표시한다. |
+| C3-N6 | UIX-B | CSV 설명 셀이 없는 경우에도 영어 세부 열의 이유를 소문자로 시작한다. 변환기의 거부 사실과 원문은 보존한다. |
+| C3-N7 | UIX-B | CSV 상세 코드에서 공통 들여쓰기만 제거해 첫 줄의 명령을 왼쪽에 맞추고 상대 들여쓰기를 보존한다. |
+| C3-N8 | UIX-B | 다이어그램 Selected의 한국어 설명은 낱말 단위로 넘긴다. |
+| C3-N9 | UIX-B | 창 안의 expect·let은 계획이 제공한 창 구간에 관측 표시를 그린다. 모르는 길이를 보충하지 않는다. |
+| C3-N10 | UIX-B | 사슬의 블록과 자식은 UI 14에서 깊이당 14 DIP씩 들여쓴다. |
+| C3-N11 | UIX-B | 검토 파일 줄에는 이름을, 조각 머리에는 줄 범위를 둔다. 같은 한 줄을 바꾸면 `line 24`로 한 번 표시한다. |
+| C3-N12 | UIX-B | 팩 아이콘 뒤 이름·판과 설치 위치를 붙이고 확인 상태를 오른쪽에 둔다. |
+| C3-N13 | UIX-B | 팩 상세의 폴더 검사 안내를 작은 흐린 글로 표시한다. |
+| C3-N14 | UIX-B | 상세의 키·값 목록을 Pack 구역 머리 아래에 두고 Drivers·Types와 같은 구조를 쓴다. |
 
-### compare-D2.md · 31행
+### D 대조 · 13행
 
-| 항목 | 담당 | 조치와 근거 |
+| 대조 행 | 담당 | 고침과 근거 |
 |---|---|---|
-| D5 | UIX·UIX-B | 고침. 결과의 기록 위치, 실행의 프로필·Inspect, 모니터의 수동 조작, 실행 설정의 대상 행에 UI 크기에 비례하는 안쪽 여백을 적용했다. 키·값 행의 여백은 키트 `section_row`와 치수 시험으로 확인한다. |
-| D6 | UIX·UIX-B | 고침. J35·J36에 따라 실행 종류와 상태를 본문 글자로 표시한다. 위치는 Run 구역에, 미관측 대상은 읽기 표에, 자원·관찰자 정보는 보조 글에 배치했다. `hbs_view_run/src/{panel,inspection}.rs`. |
-| D12 | UIX·UIX-B | 고침. Details에 기록의 원천, DUT, 테스트 파일, 고름, 플래그, 역할별 드라이버와 보고된 검증 수준, 폴더를 키·값으로 표시한다. 나무와 가상 상세 목록의 높이를 나누고 각각 스크롤한다. `hbs_view_results/src/{record,view}.rs`. |
-| D13 | UIX-B | 고침. 증거 내용 오른쪽 끝에 기록의 시계 이름과 표본 시각을 보조 글로 정렬한다. Details와 기록 행의 툴팁에서 시각의 위치 어휘 `Record`를 확인할 수 있다(J37). |
-| D14 | UIX-B | 고침. 나무 행에 물리 줄 번호를 `line 4`처럼 짧게 보이고, 파일과 해당 문서가 열렸는지는 툴팁에 담았다. 원본 문서로 이동하는 기존 위치 관계를 유지한다. |
-| D19 | UIX·UIX-B | 고침. Export 단추 폭은 이름과 뒤쪽 꺾쇠에 맞춘다. 펼친 메뉴는 선택 항목과 키 또는 비활성 사유를 재서 폭을 정한다. 키트의 `menu_names_and_reasons_fit_and_the_export_trigger_has_a_trailing_chevron`이 두 폭을 확인한다. |
-| D22 | UIX·UIX-B | 고침. 실행 머리에는 `Paused · Breakpoint · line 25` 형식의 칩을 그린다. 파일과 실행 중 프레임은 Run 구역에서 확인한다. 실제 중단점을 이용하는 `fx_replay::run` 조립 시험이 칩·프레임·원문 줄 표시를 대조한다. |
-| D23 | UIX·UIX-B | 고침. Run의 Kind에 실제 실행 종류와 선택한 DUT 이름을 함께 표시하고 State를 본문 값으로 그린다. Clock은 관찰한 수와 단위, 흐린 시계 이름을 한 덩어리씩 표시한다. +4 실물에서도 `Simulation run · ecu_a`, `Paused · Breakpoint`, `840 ms · Virtual clock`이 보인다. `RunView.request.profile_chain`과 디버그 관찰이 원천이다. |
-| D24 | UIX·UIX-B | 고침. 단독 실행에는 선택 프로필과 그 상태를, 연속 실행에는 완료 수/전체 수와 프로필별 진행·종료·대기를 표시한다. UC07 디버그는 계약상 파일 하나·프로필 하나다. 두 프로필은 별도의 실제 시뮬레이션 조립 시험 `fx_start::two_profiles_are_two_runs_and_the_worst_stands_first`에서 첫 실행과 대기, 서로 다른 두 기록, 종료 행을 확인한다. |
-| D25 | UIX·UIX-B | 고침. Inspect·Breakpoints·Output은 공용 `panel_tabs()`와 `ButtonKind::PanelTab`을 사용한다. 띠는 투명하며 선택 탭 아래에 강조색 선을 그린다. 키트 시험이 단추 깊이별 선택선과 바탕을 확인한다. |
-| D26 | UIX·UIX-B | 고침. Inspect와 Monitor의 읽기 표가 보조 크기의 머리와 아래 선, 동일한 행 높이를 사용한다. 읽기·값·출처·원천·시계는 실제 글 너비를 재어 여백을 두고, 폭이 모자라면 같은 표를 가로로 스크롤한다. 기본·+4 회귀 시험은 읽기/값 간격과 마지막 시계까지의 접근을 확인한다. 읽지 못한 대상은 표 안의 `Unknown` 값과 이유 툴팁으로 나타낸다. |
-| D27 | UIX-B | 고침. 현재 실행의 시험·step·파일·줄은 Run 구역의 `Running` 키·값 행이 보여 준다. Inspect는 실제 읽기와 미관측 대상의 표를 표시한다. 활성 실행이 끝나면 실행 중 위치 행이 사라진다. |
-| D28 | UIX·UIX-B | 고침. 모니터 머리는 해당 시뮬레이션·벤치 세션의 상태를 테두리 칩으로 보인다. 수동 폼에서 효과 등급이 확인된 경우 그 값을 옆에 보조 글로 표시한다. `hbs_view_monitor/src/lib.rs`의 머리와 `form::Controls::effect_label`. |
-| D34 | UIX·UIX-B | 고침. Manual 행에 역할·멤버·인수, 읽기/동사 선택과 Send를 배치했다. 수동 세션 한계는 더 보기에서 열고, 선택할 수 없는 사유는 흐린 보조 글에 표시한다. 기존 전송·세션 한계 경로를 유지한다. |
-| D36 | UIX·UIX-B | 고침. J32의 결정대로 세 층을 유지한다. 층마다 실제 진단의 가장 높은 심각도를 표시하고, 진단이 없는 현재 층은 합격 표시를 생략한다. 예전 자료와 사용할 수 없는 층은 해당 상태를 표시한다. `hbs_view_problems/src/rows.rs`. |
-| D37 | UIX·UIX-B | 고침. 통합에서 `TreeDetailStyle::Leading { width_at_14: 52 }`를 연결했다. 앞쪽의 흐린 위치 열 다음에 본문 크기 메시지가 온다. `hbs_view_problems/tests/problems/{fx_prj,fx_ui1b}.rs`가 두 범위의 열 순서와 확대에 비례하는 실제 폭을 검사한다. |
-| D40 | UIX-B | 고침. Tests에서 파일 선택 수와 체크 목록을 먼저 보이고 시험 제목을 해당 파일명 옆의 보조 글에 배치했다. 파일 범위를 키보드로 선택하며 대상·프로필은 다음 구역에 표시한다. `hbs_view_run/src/settings.rs`. |
-| D41 | UIX·UIX-B | 고침. 여러 파일·프로필은 선택 시 주 색의 네모 안에 체크를 표시한다. 하나의 실행 범위는 라디오로 고른다. `fx_ask2`, `fx_newprj`, `stage6::author`가 실제 파일 행을 껐다 켜고 파일 범위를 이름으로 찾아 확인한다. |
-| D43 | UIX-B | 고침. Target and profiles 안에서 DUT 체크 두 개를 한 줄에 놓고 프로필별로 실행한다는 설명을 붙였다. 이미지 선택은 같은 구역의 Browse를 통해 연다. 단일 벤치·디버그 실행의 허용 범위는 기존 계약을 따른다. |
-| D46 | UIX·UIX-B | 고침. Inspect·Monitor의 표 머리와 모니터의 불가 사유는 보조 크기, Run 키와 일반 값 및 Problems 진단 메시지는 본문 크기를 쓴다. 읽은 값은 내용 글꼴을 유지한다(J20·J35). |
-| D47 | UIX·UIX-B | 고침. 실행 종류와 시계에서 중복 표기를 줄이고 한글 낱말·단위가 이어지도록 했다. 영어 읽기 표의 시계 열에 별도 폭을 배정했다. One Light의 막과 선택 탭 바탕은 D25·D2-N8의 공용 키트에서 바뀐다. |
-| D2-N1 | UIX·UIX-B | 고침. 관찰 시각의 키는 Clock이고 값에는 `840 ms · Virtual clock`처럼 시간·단위와 실제 시계만 둔다. 시각이 없으면 미상으로 표시한다. `hbs_view_run/src/debug_controls.rs`. |
-| D2-N2 | UIX·UIX-B | 고침. 실행 전 Kind는 선택된 대상의 본문 값을 한 줄로 표시한다. 상태 칩의 여백을 걷어 영어 `Simulation run`의 중간 줄바꿈을 없앴다. `hbs_view_run/src/panel.rs`. |
-| D2-N3 | UIX·UIX-B | 고침. 이전·다음 실패의 화살표와 Step In·Step Out을 구별한다. 실행과 기록 걷기의 진입·이탈에는 `Icon::StepInto`와 `Icon::StepOut`의 막대가 있는 화살표를 쓴다. |
-| D2-N4 | UIX·UIX-B | 고침. 실행 머리의 단계 이동·정지·상태 무리에 선을 뒀다. 통합에서 결과 머리의 실패 탐색, Export, 기록 걷기 사이에도 독립 1 DIP 선과 배율을 따르는 좌우 여백을 넣었다. `hbs_view_results/tests/results/fx_ui3.rs`가 두 언어에서 두 선의 실제 간격을 확인한다. |
-| D2-N5 | UIX·UIX-B | 고침. 층에 풀리지 않은 항목이 있으면 전용 심각도 아이콘을 그린다. `layer_icon`은 진단 수와 신선도를 따로 보며, 현재이고 진단 수가 0인 층의 아이콘은 `None`이다. |
-| D2-N6 | UIX-B | 고침. Run setup의 순서는 Tests → Target and profiles → Options다. Target 행과 DUT 목록, Image를 두 번째 구역 안에 넣어 구역명과 값의 관계를 표시한다. |
-| D2-N7 | UIX-B | 고침. File·Test·Tag·현재 시험은 단일 범위 라디오를 사용한다. 선택 행은 라디오 표식으로 알아볼 수 있어 `Selected` 보조 글을 제거했다. 키보드 단일 선택을 조립 시험에서 확인한다. |
-| D2-N8 | UIX | 고침. 공용 대화상자 막은 One Light에서 `#14161e` 불투명도 18%, One Dark에서 검정 28%다. 키트가 창의 현재 테마에 맞춰 그린다. `hbs_ui/src/modal.rs`. |
-| D2-N9 | UIX·UIX-B | 고침. 대화상자 머리의 닫기 버튼에는 × 아이콘을 두고, Close와 Esc는 툴팁으로 보인다. 기존 Escape 닫기 동작과 초기 포커스 규칙을 유지한다(J40). |
-| D2-N10 | UIX-B | 고침. 모니터에서 값·출처에 필요한 폭을 배정하고 표 머리와 데이터의 열 시작을 맞췄다. 실제 자료가 있는 채널에는 이력 띠를 그리며, 원천이나 시계 값을 줄이기 위해 바꾸지 않는다. `hbs_view_monitor/src/lib.rs`. |
+| D5 | UIX-B | Run 프로필 행과 Monitor 수동 줄을 각 패널의 다른 키·값 또는 표 글과 같은 안쪽 열에 맞췄다. |
+| D13 | UIX·UIX-B | 근거 행에서 일반 정보 아이콘을 빼고 `evidence`·`근거`만 흐리게 그린다. 값은 본문색, 시계와 시각은 오른쪽 보조 열이다. |
+| D24 | UIX-B·UIX | Run은 머리에 진행 수, 각 행에 프로필 이름과 해당 실행 상태를 둔다. 실행 전, 선택 없음, 두 프로필 완료를 구분해 검사한다. |
+| D26 | UIX-B | 읽지 못한 대상의 값·출처·시계는 고정 어휘 Unknown이고 원천은 실행이 확인한 값을 쓴다. 이유는 툴팁에 남긴다. |
+| D28 | UIX·UIX-B | 모니터 머리의 상태 칩은 상태색 테두리 안에 패널 바탕을 쓴다. |
+| D34 | UIX-B | 수동 줄에 역할·멤버·이름 붙인 인자와 송신을 둔다. 실제 읽기와 동사 호출이 다른 벤치 경로를 사용하여 종류 선택을 유지한다. 시뮬레이션에서는 차단 이유를 표시한다. |
+| D3-N1 | UIX-B·UIX | Running의 키 폭을 다른 행과 맞추고 값에는 `test`·`step`과 실제 위치를 쓴다. 실행·재생 위치의 한영 표기를 조립 시험에서도 검사한다. |
+| D3-N2 | UIX-B | Inspect의 표 아래 메모에 줄 사이 간격을 두고 스크롤로 끝까지 볼 수 있게 했다. |
+| D3-N3 | UIX-B | Inspect와 Monitor가 글 값을 같은 따옴표 표기로 표시한다. |
+| D3-N4 | UIX-B | Kind·Target·Record와 결과의 사실 값은 일반 정보 아이콘 없이 맨 글로 표시한다. |
+| D3-N5 | UIX·UIX-B | 실행·디버그 머리에서도 상태 테두리와 패널 바탕을 사용한다. One Dark와 One Light에 같은 원칙을 적용한다. |
+| D3-N6 | UIX·UIX-B | Problems의 두 검사 범위에서 같은 깊이의 층 이름이 같은 열에 오도록 상태가 없는 행도 아이콘 폭을 비운다. |
+| D3-N7 | UIX-B | 실행 설정의 영어 저장 상태는 독립 문장 `No documents to save`이며 한국어는 `저장할 문서 없음`이다. |
 
-### 통합과 문서
+### 정직성·어휘 판정
 
-UIX는 키트·셸 `71723242`, 설정·환영·메뉴 `a4152724`, 발화자 보존 `89ac280d`, 조립·확대 장면·명세 `7e2a3009` 순으로 커밋했다. 그 위에 UIX-B `4fecef7417dc5f66b321f13afeebf004ba2c18d3`을 두 부모 병합 `a4b69137730deab6de4cef18a00ae17328e60393`으로 합쳤다. 조립은 UIX-B의 뷰 API를 호출해 DUT 도구 줄과 CSV 범위를 연결한다. 키트와 Problems는 실제 위치 열을 공유한다. UIX-B 보고가 지적한 chrome.rs의 불필요한 가변 참조는 `7e2a3009`에서 정리했다.
+| 대조서 | 적용한 판정 |
+|---|---|
+| A3 | J45에 따라 진단 심각도와 원문을 분리했다. 에이전트 권한 카드에서 온 선택지 이름은 원문으로 남긴다. |
+| B3 | J46의 배선 메모는 `→ main (supply)`처럼 역할에 타입을 붙인다. 타입을 모르면 괄호에 모름을 쓰고, 배선된 역할이 없으면 타입을 표시하지 않는다. 출처 툴팁에 DUT 프로필·역할·드라이버를 밝힌다. Command의 풀리지 않음에는 J45를 적용했다. |
+| C3 | J49·J53·J55에 따라 거부 이유 표기, 좁은 폭에서의 미검증 상태, 진단 수와 팩 상태 간격을 고쳤다. **J47은 주도 세션 후속이다.** 현재 `scenario_csv`가 CSV 명령 대응이 없을 때 보내는 `Unresolved`와 세부 원문을 표시한다. |
+| D3 | J50·J52에 따라 Run·관찰자 줄의 언어별 위치 표기와 미확인 읽기의 값·출처·시계를 고쳤다. 원천은 호스트가 확인한 실행 원천이다. Problems의 진단 전문과 빈 Project 안내는 A3-N2·B3-N2에도 기록했다. |
 
-공통 UX 명세·기능 사양·설명서·코드 지도에는 진단 수와 신선도, 벤치 선언·관찰, 실행·기록의 시계와 값, 대화 캡션, 실행 설정과 패널 탭을 반영했다. 조립과 뷰 계약에는 경로·CSV 선택·배율, D37 위치 열을 반영했다. [UX 명세](../../../g1/docs/spec/ux.md) · [기능 사양](../../../g1/docs/spec/functional-spec.md) · [설명서](../../../g1/docs/manual/README.md) · [조립 계약](../../../g1/docs/interfaces/hbstudio.md) · [키트 계약](../../../g1/docs/interfaces/hbs_ui.md) · [문제 뷰 계약](../../../g1/docs/interfaces/hbs_view_problems.md)
+### 병합 및 통합 검증
+
+주도 세션의 병합 `30aabc76`에 UIX-B `45da6acf`와 UIX 키트 인계 `b778af9f`가 모두 포함됐다. 조립 기대값은 `d96f7114`, 키트·사슬 높이는 `04114720`, 대화 변경 요약의 시작점은 `8ae5fe33`에서 고쳤다. 실물 대조 뒤 응답 중 입력 바탕, 영어 CSV 거부 사유의 가로 폭, Steps 상세와 기록·중단점의 줄 위치까지 최종 검증에 포함했다.
+
+첫 병렬 조립에서는 사람 응답 시험의 질문이 마감 직전 확인에서 사라졌고, 모니터 시험은 송신 통로 종료를 보고했다. 이어서 모니터에 아직 행이 게시되지 않은 경우도 확인했다. 사람 응답 시험은 가상 시계로 마감 1ms 전과 마감 시점을 각각 관찰한다. 모니터 시험은 자식의 통로를 유지하면서 같은 세션의 관측 행이 게시된 뒤 값을 확인한다. 두 시험 모두 실제 자식 프로세스, 기록과 안전 조건을 보통 병렬 core에서 검증했다. [초기 조립 실행](../../../g1/target/uix/fix4-joined-assembly.log) · [모니터 행 게시 확인](../../../g1/target/uix/fix4-clock-interactions.log)
+
+별도의 실행 모델 시험에서는 heartbeat가 아직 전송 중인 사람 답변을 앞질러 대화록 순서가 바뀐 경우가 있었다. 시험은 예제 peer의 journal에 답변 수신이 기록된 뒤 가상 시계를 마감까지 진행하고 heartbeat로 거부를 해제한다. 기대 대화록 전체와 시간 경계는 그대로 검사한다. [실패 당시의 대화록 순서](../../../g1/target/uix/fix4-ask3-transcript-core.log)
+
+성능 계측 예제에서도 단계 카드가 스크롤되는지 확인했다. 첫 휠 입력에서 카드가 60.5 DIP 움직인 뒤에도 첫 카드가 남았다. 목록이 뷰포트 밖의 카드 두 장 높이까지 미리 측정하게 해 다음 카드를 계속 그릴 수 있도록 고쳤다. 기존 R1 계측은 창 크기를 바꾸기 전에 휠 입력으로 첫 표시 카드 번호가 바뀌는지 확인한다. 32장 회귀 시험에서는 같은 뷰포트에 연속 아래 휠을 보내 처음 화면 밖에 있던 카드가 첫 카드의 위치까지 오는지 검사한다. [연속 스크롤 시험](../../../g1/target/uix/fix4-rail-wheel.log) · [스크롤 계측 시험](../../../g1/target/uix/fix4-measure-cards.log)
 
 ## 수용 기준별 근거
 
-### 기본 24개 장면과 확대 8장
+### 24개 장면과 20개 확대·축소 그림
 
-각 장면은 한국어·영어와 One Dark·One Light로 다시 촬영했다. 주 창은 1400 × 860, 독립 설정 창은 820 × 520이다. 아래 표에는 최종 화면, 비교 가능한 V 기준 그림, 연결 시험이 있다. [전체 갤러리](../../../g1/target/uix/shots/index.html)
+기본 장면마다 영어·한국어와 One Dark·One Light 네 장을 찍었다. 기본 주 창은 1400 × 860, 독립 설정 창은 820 × 520이다. 표의 시험은 화면에 쓴 기능과 화면 밖에서 확인해야 하는 동작을 함께 검증한다. [최종 갤러리](../../../g1/target/uix/shots/index.html)
 
 | 장면 | 화면에서 확인한 것 | 조건과 견본과의 차이 | 창 없는 시험 | V 기준 | 영어 Dark | 영어 Light | 한국어 Dark | 한국어 Light |
 |---|---|---|---|---|---|---|---|---|
@@ -193,27 +159,59 @@ UIX는 키트·셸 `71723242`, 설정·환영·메뉴 `a4152724`, 발화자 보�
 | uc09-bench +4 (UI 18, 내용 19) | [`uc09-bench-en-dark-zoom+4.png`](../../../g1/target/uix/shots/uc09-bench-en-dark-zoom+4.png) | [`uc09-bench-ko-dark-zoom+4.png`](../../../g1/target/uix/shots/uc09-bench-ko-dark-zoom+4.png) |
 | uc09-bench -2 (UI 12, 내용 13) | [`uc09-bench-en-dark-zoom-2.png`](../../../g1/target/uix/shots/uc09-bench-en-dark-zoom-2.png) | [`uc09-bench-ko-dark-zoom-2.png`](../../../g1/target/uix/shots/uc09-bench-ko-dark-zoom-2.png) |
 
-촬영은 g1에서 `.\crates\hbstudio\examples\uix\capture.ps1`로 재현한다. 장면 창이 앱의 실제 명령으로 선택·확대를 적용하고 그 상태가 준비됐을 때 찍는다. 촬영 시작 뒤 갱신한 104장의 파일명·규격, PNG 청크 CRC, 서로 다른 해시 104개, 갤러리의 그림과 링크를 검사했다. [촬영 기록](../../../g1/target/uix/fix3-integrated-capture.log) · [104장 검증](../../../g1/target/uix/fix3-integrated-verified.log)
+J53에서 추가한 영어 One Dark +4 장면은 UI 18·내용 19를 사용한다.
 
-### UIX-B가 인계한 조립 시험
-
-| 조립 시험 | 새 화면에서 확인한 동작 |
+| 장면 | 확대 그림 |
 |---|---|
-| `fx_ask2::a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers` | 테스트 파일을 이름으로 찾아 실제 체크를 끄고 다시 켠 뒤 파일 범위를 골라 실행한다. 사람의 줄마다 입력한 응답이 저장된 기록에 남는다. |
-| `fx_mon::the_monitor_picks_role_and_verb_and_shows_the_effect_class_before_sending` | 역할·동사를 고르고 현재 보내기 단추에서 효과 등급을 확인해 요청한다. |
-| `fx_newprj::a_new_project_is_written_opened_checked_and_run_in_simulation` | 새 프로젝트의 테스트 파일 선택과 파일 범위를 구별해 선택하고 실제 시뮬레이션 종료를 확인한다. |
-| `fx_replay::run::a_run_started_during_a_replay_takes_the_position_and_the_keys` | 중단점 칩의 짧은 상태, 프레임의 실행 파일·시험과 원문 gutter 위치를 따로 확인한다. |
-| `fx_ui1b::chrome::project_and_conversation_headers_fit_the_default_docks` | 실제 영문 글꼴로 Project 부제와 대화 머리 도구가 기본 도크 안에 들어가는지 잰다. |
-| `fx_wiz::reasons::the_palette_the_panel_and_the_page_give_the_bench_panels_one_reason` | 벤치의 요청 대기·실행 상태에서 팔레트, 패널, 페이지와 머리 메뉴의 한 가지 원인을 비교한다. |
-| `lang::commands::the_five_buttons_name_their_operation` | 수동 세션 한도를 여는 아이콘의 툴팁과 실제 동작을 검사한다. |
-| `stage6::author::keyboard_authoring_from_empty_project_matches_the_handwritten_scenario` | 파일 체크와 단일 범위를 키보드로 선택한 뒤 손으로 쓴 실행 시나리오·저장 바이트와 비교한다. |
-| `test_formats::formats_switch_without_editing_and_both_file_dialogs_use_the_same_conversion` | CSV 원문 열의 line/lines, 포맷 전환 시 원문 보존, 두 파일 대화가 실행하는 변환을 검사한다. |
+| uc02-menu | [영어 One Dark +4](../../../g1/target/uix/shots/uc02-menu-en-dark-zoom+4.png) |
+| uc04-csv-table | [영어 One Dark +4](../../../g1/target/uix/shots/uc04-csv-table-en-dark-zoom+4.png) |
+| uc05-steps | [영어 One Dark +4](../../../g1/target/uix/shots/uc05-steps-en-dark-zoom+4.png) |
+| uc05-diagram | [영어 One Dark +4](../../../g1/target/uix/shots/uc05-diagram-en-dark-zoom+4.png) |
+| uc06-run-settings | [영어 One Dark +4](../../../g1/target/uix/shots/uc06-run-settings-en-dark-zoom+4.png) |
+| uc07-debug | [영어 One Dark +4](../../../g1/target/uix/shots/uc07-debug-en-dark-zoom+4.png) |
+| uc08-results | [영어 One Dark +4](../../../g1/target/uix/shots/uc08-results-en-dark-zoom+4.png) |
+| uc10-monitor | [영어 One Dark +4](../../../g1/target/uix/shots/uc10-monitor-en-dark-zoom+4.png) |
+| uc11-conversation | [영어 One Dark +4](../../../g1/target/uix/shots/uc11-conversation-en-dark-zoom+4.png) |
+| uc12-packs | [영어 One Dark +4](../../../g1/target/uix/shots/uc12-packs-en-dark-zoom+4.png) |
+| uc13-settings | [영어 One Dark +4](../../../g1/target/uix/shots/uc13-settings-en-dark-zoom+4.png) |
+| uc14-palette | [영어 One Dark +4](../../../g1/target/uix/shots/uc14-palette-en-dark-zoom+4.png) |
 
-같은 최종 gate에서 위 아홉 시험이 각각 통과했다. D24의 별도 시험은 선택한 두 DUT의 실행·대기 행, 완료된 두 기록과 결과 순서를 확인한다. 확대 배치 시험에서는 상태와 시계의 글꼴 폭, 옆 열 간격, 가로로 스크롤한 뒤 마지막 시계 열의 오른쪽 경계까지 확인한다. [집중 시험 로그](../../../g1/target/uix/fix3-reported-tests.log)
+g1에서 `.\crates\hbstudio\examples\uix\capture.ps1`로 재현한다. 이번 촬영은 빌드 포함 212.8초 걸렸다. 촬영 로그와 갤러리에서 116개 파일명을 대조하고 모두 이번 실행 이후 생성됐는지 확인했다. 해시는 116개가 모두 다르고 PNG 청크 CRC와 규격이 일치했다. [촬영 로그](../../../g1/target/uix/fix4-integrated-capture.log) · [116장 검사](../../../g1/target/uix/fix4-integrated-verified.log) · [확대·축소 모음](../../../g1/target/uix/fix4-zoom-gallery.png)
+
+### 최종 원본과 견본에서 확인한 세부
+
+| 확인 항목 | 최종 그림의 근거 |
+|---|---|
+| A3-N11·B49 대화와 검토 | 응답 중 정지 단추가 보이는 장면에서도 입력 안쪽은 One Dark `#282C33`, One Light `#FAFAFA`다. 인접 패널은 각각 `#2F343E`, `#EBEBEC`다. 기본 영문 대화의 요약 첫 잉크 x=1119와 입력 왼쪽 테 x=1117의 차이는 2px다. [입력과 요약 확대](../../../g1/target/uix/fix4-qa-Final-uc11-conversation-en-dark-zoom0-1100-659.png) |
+| C25 단계 Rows와 J50 | 원문 22~26줄의 구문 색과 오른쪽 줄 위치를 각각 확인했다. 선택 테와 일반 행 구분선이 구별된다. 구분선은 두 언어 모두 One Dark `#363C46`, One Light `#DFDFE0`다. 원문 이동 단추 옆 위치는 `line 24`·`24줄`이다. [Rows 확대](../../../g1/target/uix/fix4-qa-Final-uc05-steps-en-dark-zoom0-495-292.png) · [한국어 상세](../../../g1/target/uix/shots/uc05-steps-ko-dark.png) |
+| C31 다이어그램 사슬 | UI 14에서 영어 One Dark 경계는 y=165, 190, 215, 240, 265px로 25px 간격이다. 두 언어·테마에서 같은 간격을 확인했다. 작은 UI와 큰 내용 글을 따로 설정한 경우는 시험이 행 높이와 글의 하한을 확인한다. [사슬 확대](../../../g1/target/uix/fix4-qa-Final-uc05-diagram-en-dark-zoom0-270-123.png) |
+| C2-N2·C18 CSV | 영어 One Dark +4에서 팩 상태는 `Product location (unverified)`의 닫는 괄호까지 보이고 경로가 먼저 줄어든다. 기본 영어 거부표에서 17·21·28줄의 TC#·Sequence 이유 전문이 선택을 옮기지 않아도 보인다. [확대 도구 줄](../../../g1/target/uix/fix4-qa-Final-uc04-csv-table-en-dark-zoom4-0-38.png) · [영어 거부표](../../../g1/target/uix/shots/uc04-csv-refused-en-dark.png) |
+
+[최종 픽셀 측정](../../../g1/target/uix/fix4-qa-final.txt) · [언어와 테마별 측정](../../../g1/target/uix/fix4-qa-variants-final.txt) · [기본 그림과 견본 1](../../../g1/target/uix/fix4-compare-0.png) · [2](../../../g1/target/uix/fix4-compare-1.png) · [3](../../../g1/target/uix/fix4-compare-2.png) · [4](../../../g1/target/uix/fix4-compare-3.png)
+
+### 조립 시험 아홉 건
+
+J50에서는 중단점 추가·제거, 재생, 오래된 계획의 거부, 입력 답변과 실행 회차의 실제 줄 번호를 언어별 화면 표기와 대조한다. J53에서는 첫 프로필 실행 중의 `0 / 2`와 실행·대기 상태, 마지막의 `2 / 2`를 확인한다. 최종 화면에서도 실패한 ecu_b가 통과한 ecu_a보다 위에 있고 판정이 각 이름과 같은 행에 그려지는지 확인한다.
+
+| 판정 | 최종 core에서 통과한 시험 |
+|---|---|
+| J50 | `fx_ask2::a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers` |
+| J50 | `fx_brk::the_list_and_the_gutter_show_and_change_the_same_breakpoints` |
+| J50 | `fx_brk::debug::a_breakpoint_removed_in_the_list_is_gone_from_the_run` |
+| J50 | `fx_brk::debug::a_breakpoint_removed_in_the_list_awaits_the_engines_answer` |
+| J50 | `fx_live::the_halt_shows_what_the_test_holds_its_watch_and_the_runs_values` |
+| J50 | `fx_replay::the_debug_keys_walk_a_plan_replay_of_the_test_file_by_the_replay_table` |
+| J50 | `fx_replay::an_edit_makes_the_replay_stale_and_its_steps_are_refused_with_the_reason` |
+| J50 | `fx_ui2b::a_running_round_shows_its_loop_total_from_the_plan_of_the_run_s_bytes` |
+| J53 | `fx_start::two_profiles_are_two_runs_and_the_worst_stands_first` |
+
+C18의 `all_three_long_csv_refusals_fit_in_the_default_english_studio`는 1400 DIP 영어 창에서 이유와 세부 셀의 실제 안쪽 너비를 앱의 내장 글꼴로 그린 문장 폭과 비교한다. 420 DIP로 좁히면 거부 표 머리의 안내가 다음 줄로 넘어간다. 뷰 시험은 이 폭에서 두 행이 그려지는지, 선택한 행 아래 전문을 읽고 Enter·두 번 클릭으로 원문에 갈 수 있는지 검사한다.
+
+확대 CSV의 `the_zoomed_csv_toolbar_keeps_the_unverified_pack_status_in_view`는 영어 One Dark +4에서 1400·1600 DIP의 고정 상태 글과 경로 폭을 확인한다. 뷰 시험은 337·400·500 DIP 도구 줄을 그린다. 최종 core에 두 시험이 포함됐다.
 
 ### 설명서 사진 후보
 
-한국어 One Dark 원본의 도크 경계를 측정한 뒤 아홉 후보를 만들고, 각 후보를 다시 열어 원본 사각형 안의 모든 픽셀과 대조했다. [픽셀 대조 기록](../../../g1/target/uix/fix3-integrated-manual.log)
+한국어 One Dark의 최종 촬영 원본에서 아홉 후보를 만들었다. 도크 경계와 모든 픽셀을 원본 사각형과 대조했다. [후보 생성·픽셀 검증](../../../g1/target/uix/fix4-integrated-manual.log)
 
 | 기존 사진과 설명서의 자리 | 원본 장면 | 왼쪽 위 | 가로 × 세로 | 담긴 내용과 후보 |
 |---|---|---|---|---|
@@ -228,7 +226,6 @@ UIX는 키트·셸 `71723242`, 설정·환영·메뉴 `a4152724`, 발화자 보�
 | `pack-manager.png` · 팩 관리 / 팩 관리자 | [uc12-packs-ko-dark.png](../../../g1/target/uix/shots/uc12-packs-ko-dark.png) | (271, 30) | 838 × 554 | 가운데 팩 관리자 탭. 선택된 std와 출처·라이선스·내용, 목록, 설치·허가 제어. [후보 그림](../../../g1/target/uix/manual/pack-manager.png) |
 
 프로젝트와 벤치는 왼쪽 패널, 문제·실행·결과는 가운데 열의 아래 패널, 팩 관리자는 아래 실행 패널 위에 있는 가운데 탭을 잘랐다. 문제 패널에는 진단을 선택한 전용 장면 `uc04-problems`를 사용한다. 사진 채택과 기존 설명서의 대체 텍스트 변경은 소유자가 결정한다.
-
 ### 4. 내장 글꼴과 같은 조건에서 잰 실행 파일 크기
 
 IBM Plex Sans KR Regular·SemiBold는 UI에, D2Coding은 원문 편집기에 적용한다. `source_rows_paint_korean_and_english_in_d2coding`과 `studio_labels_and_command_code_paint_the_embedded_fonts_and_full_descenders`가 한국어와 영어의 실제 Windows 글꼴 선택을 확인한다. V와 K의 같은 dev 빌드에서 `hbstudio.exe`는 66,715,136바이트에서 75,885,568바이트가 됐다. 차이는 +9,170,432바이트다. [V 측정](../../../g1/target/uix/base-size.txt) · [K 측정](../../../g1/target/uix/K-size.txt)
@@ -238,16 +235,17 @@ IBM Plex Sans KR Regular·SemiBold는 UI에, D2Coding은 원문 편집기에 적
 | IBMPlexSansKR-Regular.ttf | [IBM Plex Sans KR 1.1.0, ba3013d](https://github.com/IBM/plex/tree/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-sans-kr/fonts/complete/ttf/hinted) | 2,533,776 | `193af4c0c4f979251edd13708ea4c3eb4d0d07f9352b3d2a58b43b042767183b` | [SIL OFL 1.1](../../../g1/crates/hbs_ui/assets/fonts/OFL-IBM.txt) |
 | IBMPlexSansKR-SemiBold.ttf | [IBM Plex Sans KR 1.1.0, ba3013d](https://github.com/IBM/plex/tree/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-sans-kr/fonts/complete/ttf/hinted) | 2,481,868 | `c1640995dae522401987918ac5caf90c2d7ecc90552216b653c97754fa941eb3` | [SIL OFL 1.1](../../../g1/crates/hbs_ui/assets/fonts/OFL-IBM.txt) |
 | D2Coding.ttf | [NAVER D2Coding VER1.4.0](https://github.com/naver/d2-coding-font/releases/tag/VER1.4.0) | 4,119,796 | `d5f2b6bf5b1826cfbf3734c70582f0cd42ea2e1d6c2636ae681b612bc9c5682f` | [SIL OFL 1.1](../../../g1/crates/hbs_ui/assets/fonts/OFL-D2Coding.txt) |
+
 ## 설계 결정과 이유
 
-- J31은 UI 14를 기준으로 길이를 비례 계산한다. 테스트는 UI 12·14·18·24에서 같은 역할의 글과 치수 비율을 확인한다. J34는 이름·경로·설치 위치를 먼저 줄여 고정 상태 어휘를 읽을 수 있게 한다. 비활성 이유는 영어 문장 안에서 소문자로 시작하고, 독립 상태와 조작 통로의 전송 기준 문장은 정해진 표기를 유지한다. 두 언어 중 하나만 읽는 화면과 같은 판정의 전송 응답을 각각 시험한다. J39·40은 두 언어의 설정 설명, 닫기 툴팁과 밝은 테마의 막에 적용했다.
-- J32·35·36은 상태를 만드는 모델과 표시 위치를 맞췄다. 같은 분석의 심각도별 수가 원문과 상태 표시줄에 표시된다. 층 요약은 가장 무거운 심각도를 사용하고, 빈 현재 층에는 통과 표시가 없다. 키·값은 본문 값으로, 중단점의 위치는 Run의 실제 프레임으로 읽는다. 확대된 Run의 Kind와 State는 낱말 단위로, Clock은 시각·단위와 시계 이름을 함께 표시한다. Inspect는 실제 글 폭과 열 사이 간격을 보존하고 좁은 도크에서 가로 스크롤한다. D37의 고정 폭 앞 열에는 줄·열만 표시하고 진단 본문은 한 가상 행에 표시하고 잘린 전문은 툴팁에 보존한다.
-- J33·37은 선언과 관찰, 기록과 시계의 뜻을 보존한다. 역할의 타입은 선택된 저장 DUT 프로필에서, 공통·프로필별 배선은 벤치 파일에서, 관찰은 스테이션에서 읽는다. 결과 상세·툴팁에는 기록의 위치를, 이력 머리와 각 증거에는 해당 시계를 명시한다. CSV 거부 원문과 원래 이유, 알 수 없는 계획 길이와 출처는 툴팁에서도 읽을 수 있다.
-- J38·41·42·43·44는 사람이 하는 동작과 표시를 연결한다. 종료된 대화도 발화 당시 캡션을 유지한다. 실행 설정에서 파일·프로필은 복수 체크, 범위는 단일 선택이다. 권한 카드·검토는 해당 대화에서 이어지고, 에이전트·내보내기는 뒤쪽 꺾쇠 메뉴, 실행 패널의 내부 탐색은 밑줄 탭을 쓴다.
+- 키트에서 진단 아이콘·상태 칩·메모와 아이콘 자리·표 구분선·시간축 빗금·내용 글꼴을 맡는다. 뷰는 모델이 낸 의미와 실제 원문, UTF-8 토큰 범위, 선언한 배선과 저장 기록을 전달한다. 키트는 행을 그릴 때 원문을 다시 해석하지 않는다.
+- 다이어그램 사슬은 가상 목록의 행 그리기와 키보드 페이지 이동에 같은 행 높이를 사용한다. Steps의 구분선과 상호작용 상태는 같은 행에 그린다. 대화 입력은 준비 상태와 권한 응답 중 모두 견본의 편집기 바탕을 쓰며, 입력 차단은 흐린 글·테와 실제 편집 동작에 반영된다.
+- 화면에서 상태를 읽는 위치가 달라진 J53은 모델 행과 그려진 셀을 함께 검사한다. 영어의 상태 문장·이유 글·줄 덧붙임과 한국어 줄 번호 순서를 UX 어휘, 기능 사양, 사용 설명서에 맞췄다. [UX 규칙](../../../g1/docs/spec/ux.md) · [기능 사양](../../../g1/docs/spec/functional-spec.md) · [사용 설명서](../../../g1/docs/manual/README.md) · [조립과 촬영](../../../g1/docs/interfaces/hbstudio.md)
+- J54의 벤치 수동 읽기는 읽기 대상, 동사 송신은 매개변수와 효과 등급을 사용한다. 실제 동작을 구분하는 종류 선택을 유지했다. 화면의 송신 가능 여부는 같은 안전 관문의 판정을 따른다.
 
 ## gate 출력
 
-보통 병렬 core에서 2,746개 통과, 실패·무시·필터 제외 0개다. [전체 gate 로그](../../../g1/target/uix/fix3-integrated-core.log)
+보통 병렬 core에서 2,760개 시험 통과, 실패·무시·필터 제외 각 0개다. [전체 gate 로그](../../../g1/target/uix/fix4-integrated-core.log)
 
 ```text
 [gate] PASS (core: inputs, toolchain, paths, format, links, layers, scans, dependencies, clippy, tests)
@@ -255,14 +253,15 @@ IBM Plex Sans KR Regular·SemiBold는 UI에, D2Coding은 원문 편집기에 적
 
 ## 계약과 다른 점, 남은 것
 
-J42의 검토 장면 오른쪽에는 검토를 연 대화가 남는다. D24의 디버그 사진은 실제 선택이 한 프로필이어서 한 프로필을 표시한다. 두 프로필의 순차 실행은 실제 시뮬레이션 조립 시험에서 확인했다. 촬영과 시험은 격리한 예제·시뮬레이션·재생 자료를 사용했다. 원문 아래 진단 띠에는 심각도와 계획이 보낸 진단 전문을 각각 표시한다. 예를 들어 풀리지 않은 명령에서는 영문 진단 전문도 Unresolved로 시작한다.
+- J47의 CSV 거부 사유는 주도 세션이 맡은 변환기 후속이다. UI에서는 변환기가 낸 사유와 원문을 유지한다.
+- 장면은 격리한 예제·시뮬레이션·재생 기록을 사용했다. 다중 DUT의 완료 상태, 펼친 프로필, 툴팁과 가상 목록의 화면 밖 행은 조립·뷰 시험에서 검증했다. 실장비 동작과 소유자의 화면 수락은 이번 gate의 검증 대상 밖이다.
 
 ## 의존성과 lock 변경
 
-다시 대조 기준 `f3ccf398` 이후 새 크레이트나 Cargo.lock 변경은 없다. 키트의 추가 SVG는 기존 Lucide 출처와 라이선스를 따른다. [키트 출처·라이선스](../../../g1/crates/hbs_ui/NOTICE.md)
+fix-4 검토 기준 `46e83e37` 이후 새 의존성이나 Cargo.lock 변경은 없다. 화면에 쓰는 기존 글꼴·아이콘의 출처와 사용 조건은 키트에 있다. [출처와 라이선스](../../../g1/crates/hbs_ui/NOTICE.md)
 
 ## 리드에게 요청
 
-소유자 화면 대조에 최종 104장 갤러리를 사용해 주세요. 설명서 아홉 후보는 검토 후 채택할 수 있습니다.
+최종 갤러리와 설명서 후보를 소유자 대조에 사용하고, J47의 CSV 변환기 후속을 이어받아 주십시오.
 
-REPORT UIX 46e83e37e9c72f2f3189217c231cd361ceb7d9a6 gate=PASS
+REPORT UIX 2b5598044cad873cd655dfe16ba5e1259a152e34 gate=PASS
