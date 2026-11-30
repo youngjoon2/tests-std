@@ -25,10 +25,10 @@ async fn the_state_is_what_the_screen_shows(cx: &mut TestAppContext) {
     let agent = lines(&look, "a> ");
     let answers = lines(&look, "a< ");
     // The tool list (the server's), then the look operation.
-    o.server.write(format!("{}\n", agent[2]).as_bytes());
-    let listed = super::next_line(&mut o.server);
+    o.send(agent[2]);
+    let listed = super::next_line(&mut o.server).await;
     assert!(masked_eq(answers[1], &listed), "{listed}");
-    o.server.write(format!("{}\n", agent[3]).as_bytes());
+    o.send(agent[3]);
     let (outcome, answered) = o.ended(1).await;
     assert!(
         matches!(

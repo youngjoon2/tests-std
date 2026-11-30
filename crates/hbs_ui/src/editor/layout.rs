@@ -6,7 +6,7 @@
 //! up to the next tab stop, every other C0 control character and U+007F is drawn as its control
 //! picture. Caret, selection, matches, candidate bounds and pointer hits all go through the map
 //! between row offsets and x positions kept here.
-use crate::metrics::FONT_FAMILY;
+use crate::metrics::CODE_FONT_FAMILY;
 use gpui::{Hsla, Pixels, ShapedLine, SharedString, TextRun, Window, font, px};
 use std::ops::Range;
 
@@ -52,6 +52,10 @@ fn control_picture(c: char) -> Option<char> {
         _ => None,
     }
 }
+
+#[cfg(all(test, feature = "fixtures"))]
+#[path = "../../tests/editor/painted_fonts.rs"]
+mod tests;
 
 impl RowLayout {
     /// Shapes `text` (one row, no ending) with the content font. `tab` is the distance between
@@ -174,7 +178,7 @@ impl Segment {
         let mut controls = Vec::new();
         let run = TextRun {
             len: 0,
-            font: font(FONT_FAMILY),
+            font: font(CODE_FONT_FAMILY),
             color: paint.color,
             ..Default::default()
         };

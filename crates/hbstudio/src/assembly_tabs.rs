@@ -5,6 +5,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use gpui::prelude::*;
+
 use gpui::{AppContext, Context, Entity, SharedString, Subscription};
 use hbs_shell::{DocumentTab, PromptEvent, TabError, TabEvent, TabId};
 use hbs_view_source::{SourceNotice, SourceView, SourceViewEvent};
@@ -36,6 +38,114 @@ impl TabViews {
             Some("toml") => Some(Self::Toml),
             _ => None,
         }
+    }
+}
+
+/// The project-relative path is rebuilt on project changes. Its leaf inherits the source
+/// toolbar's foreground so that a following test or step can be the current breadcrumb.
+struct DocumentBreadcrumb {
+    parts: Vec<SharedString>,
+    tooltip: SharedString,
+    appearance: Entity<hbs_ui::UiAppearance>,
+}
+
+impl DocumentBreadcrumb {
+    fn new(
+        project: Entity<hbs_workspace::Project>,
+        path: Arc<Path>,
+        appearance: Entity<hbs_ui::UiAppearance>,
+        cx: &mut gpui::App,
+    ) -> Entity<Self> {
+        let parts = move |project: &hbs_workspace::Project| -> Vec<SharedString> {
+            let state = project.state();
+            let relative = super::folder_root(&state).and_then(|root| path.strip_prefix(root).ok());
+            match relative {
+                Some(relative) => relative
+                    .components()
+                    .map(|part| SharedString::from(part.as_os_str().to_string_lossy().into_owned()))
+                    .collect(),
+                None => vec![super::name_of(&path)],
+            }
+        };
+        cx.new(|cx| {
+            let initial = parts(project.read(cx));
+            cx.subscribe(
+                &project,
+                move |trail: &mut Self, project, _: &hbs_workspace::ProjectEvent, cx| {
+                    let next = parts(project.read(cx));
+                    if trail.parts != next {
+                        trail.tooltip = next.join(" › ").into();
+                        trail.parts = next;
+                        cx.notify();
+                    }
+                },
+            )
+            .detach();
+            Self {
+                tooltip: initial.join(" › ").into(),
+                parts: initial,
+                appearance,
+            }
+        })
+    }
+}
+
+impl gpui::Render for DocumentBreadcrumb {
+    fn render(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> impl gpui::IntoElement {
+        let style = self.appearance.read(cx).snapshot();
+        let text_style = window.text_style();
+        let font_size = text_style.font_size.to_pixels(window.rem_size());
+        let mut row = gpui::div()
+            .id("document-breadcrumb")
+            .debug_selector(|| "document-breadcrumb".into())
+            .flex()
+            .items_center()
+            .gap(gpui::px(style.metrics.space()))
+            .min_w_0()
+            .overflow_hidden();
+        for (index, part) in self.parts.iter().enumerate() {
+            if index != 0 {
+                row = row.child(style.breadcrumb_separator());
+            }
+            let label = part.clone();
+            // Reserve a readable start in the actual toolbar font at every zoom level.
+            let mut chars = part.chars();
+            let mut prefix: String = chars.by_ref().take(1).collect();
+            if chars.next().is_some() {
+                prefix.push('…');
+            }
+            let run = gpui::TextRun {
+                len: prefix.len(),
+                font: text_style.font(),
+                ..Default::default()
+            };
+            let minimum = window
+                .text_system()
+                .shape_line(prefix.into(), font_size, &[run], None)
+                .width
+                .ceil();
+            row = row.child(
+                hbs_ui::painted_text(part.clone())
+                    .debug_selector(move || format!("document-crumb-{index}:{label}"))
+                    .min_w(minimum)
+                    .text_ellipsis()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .when(index + 1 < self.parts.len(), |label| {
+                        label.text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                    }),
+            );
+        }
+        let text = self.tooltip.clone();
+        let appearance = self.appearance.clone();
+        row.tooltip(move |_, cx| {
+            cx.new(|cx| hbs_ui::Tooltip::new(text.clone(), appearance.clone(), cx))
+                .into()
+        })
     }
 }
 
@@ -337,9 +447,12 @@ impl Assembly {
             .map(|regs| (regs.clone(), self.models.station.clone()));
         let source_preferred = source || !matches!(target, NavTarget::Start);
         let default_form = form_kind.is_some() && form_services.is_some() && !source_preferred;
+        let project = self.models.project.clone();
+        let document_path = snapshot.path.clone();
         let mut form_events = Vec::new();
         let self_weak = cx.weak_entity();
         let opened = self.in_main_window(cx, |shell, window, cx| {
+            let mut dut_form = None;
             let (document_tab, steps, diagram) = if let Some(kind) = kind {
                 use hbs_workspace::scenario_file::Format;
                 let format = match kind {
@@ -386,6 +499,19 @@ impl Assembly {
                             cx,
                         )
                     });
+                    if format == Format::Hbt {
+                        let shell = shell.downgrade();
+                        derived.update(cx, |view, cx| {
+                            view.bind_csv_export(
+                                move |window, cx| {
+                                    let _ = shell.update(cx, |s, cx| {
+                                        s.run_command(super::test_file::EXPORT, window, cx)
+                                    });
+                                },
+                                cx,
+                            )
+                        });
+                    }
                     // A refusal row of the converted view leads to its line of the source
                     // (FR-UXA-57).
                     let weak = self_weak.clone();
@@ -428,6 +554,7 @@ impl Assembly {
                                 cx,
                             )
                         });
+                        dut_form = Some(form.clone());
                         form_events.push(cx.subscribe(
                             &form,
                             move |_, _: &hbs_view_dut::DutEvent, cx| {
@@ -474,42 +601,47 @@ impl Assembly {
                         ));
                     }
                 }
-                let (steps, diagram) = if let Some(analysis) =
-                    analysis.filter(|_| kind == TabViews::Script)
-                {
-                    let service = hbs_view_steps::StepsServices::new(
-                        documents.clone(),
-                        navigator.clone(),
-                        analysis.clone(),
-                    );
-                    let steps = hbs_view_steps::create_steps(
-                        id,
-                        service,
-                        appearance.clone(),
-                        0,
-                        window,
-                        cx,
-                    );
-                    let service =
-                        hbs_view_diagram::DiagramServices::new(documents, navigator, analysis);
-                    let diagram =
-                        hbs_view_diagram::create_diagram(id, service, appearance, 0, window, cx);
-                    rest.push(hbs_shell::Subview::new(
-                        fixed.view_ids[1].clone(),
-                        fixed.view_labels[1].clone(),
-                        steps.clone(),
-                        cx,
-                    ));
-                    rest.push(hbs_shell::Subview::new(
-                        fixed.view_ids[2].clone(),
-                        fixed.view_labels[2].clone(),
-                        diagram.clone(),
-                        cx,
-                    ));
-                    (Some(steps), Some(diagram))
-                } else {
-                    (None, None)
-                };
+                let (steps, diagram) =
+                    if let Some(analysis) = analysis.filter(|_| kind == TabViews::Script) {
+                        let service = hbs_view_steps::StepsServices::new(
+                            documents.clone(),
+                            navigator.clone(),
+                            analysis.clone(),
+                        );
+                        let steps = hbs_view_steps::create_steps(
+                            id,
+                            service,
+                            appearance.clone(),
+                            0,
+                            window,
+                            cx,
+                        );
+                        let service =
+                            hbs_view_diagram::DiagramServices::new(documents, navigator, analysis);
+                        let diagram = hbs_view_diagram::create_diagram(
+                            id,
+                            service,
+                            appearance.clone(),
+                            0,
+                            window,
+                            cx,
+                        );
+                        rest.push(hbs_shell::Subview::new(
+                            fixed.view_ids[1].clone(),
+                            fixed.view_labels[1].clone(),
+                            steps.clone(),
+                            cx,
+                        ));
+                        rest.push(hbs_shell::Subview::new(
+                            fixed.view_ids[2].clone(),
+                            fixed.view_labels[2].clone(),
+                            diagram.clone(),
+                            cx,
+                        ));
+                        (Some(steps), Some(diagram))
+                    } else {
+                        (None, None)
+                    };
                 (
                     DocumentTab::with_subviews(tab.clone(), title, source, rest),
                     steps,
@@ -521,6 +653,22 @@ impl Assembly {
                     None,
                     None,
                 )
+            };
+            let document_tab = if matches!(kind, Some(TabViews::Script | TabViews::Csv))
+                || (kind == Some(TabViews::Toml) && form_kind.is_some())
+            {
+                let path = DocumentBreadcrumb::new(project, document_path, appearance.clone(), cx);
+                if kind == Some(TabViews::Script) {
+                    let tools = view.update(cx, |source, cx| source.editor_toolbar(path, cx));
+                    document_tab.editor_toolbar(tools, hbs_shell::RUN_START)
+                } else if let Some(form) = dut_form {
+                    let tools = form.update(cx, |view, cx| view.editor_toolbar(path.into(), cx));
+                    document_tab.editor_toolbar(tools, None)
+                } else {
+                    document_tab.editor_toolbar(path, None)
+                }
+            } else {
+                document_tab
             };
             shell.update(cx, |shell, cx| {
                 shell.open_tab(document_tab.tooltip(tooltip).dirty(dirty), window, cx)
@@ -564,6 +712,11 @@ impl Assembly {
                 }
                 let mut subscriptions = vec![
                     notices,
+                    cx.observe(&view, move |assembly, _, cx| {
+                        if assembly.active_document(cx) == Some(id) {
+                            assembly.refresh_document_indicators(cx);
+                        }
+                    }),
                     cx.subscribe(
                         &view,
                         move |this, _, e: &hbs_view_source::AuthorLine, cx| {
@@ -714,7 +867,7 @@ impl Assembly {
             TabEvent::SaveRequested { id, then_close } => self.save_requested(id, *then_close, cx),
             TabEvent::Closed { id } => self.tab_closed(id, cx),
             // Subviews share the document and dirty flag. The shell owns their focus and redraw.
-            TabEvent::SubviewChanged { .. } => {}
+            TabEvent::SubviewChanged { .. } => self.refresh_document_indicators(cx),
         }
     }
 

@@ -7,7 +7,7 @@
 //! `tools/policy/wire-keys.txt`, which no Rust string literal outside `hbs_wire` may hold.
 
 use gpui::TestAppContext;
-use hbs_shell::{LayoutState, Region, layout_from_text};
+use hbs_shell::{LayoutState, PreferredSize, Region, layout_from_text};
 use hbs_view_explorer::{EXPLORER_NO_FOLDER, EXPLORER_SCANNING, ExplorerState};
 use hbs_workspace::{FolderError, KnownFolder, ui_state_from_text};
 use hbstudio::{
@@ -16,6 +16,16 @@ use hbstudio::{
 
 use super::{Log, explorer, launch, notices, shell};
 use crate::support::{AppHarness, ScratchApp};
+
+/// Studio sizes its two sidebars and the open Run and debug panel at the 14-DIP design font.
+fn studio_default_layout() -> LayoutState {
+    let mut layout = LayoutState::default();
+    layout.regions[Region::Auxiliary.index()].open = false;
+    layout.regions[Region::Left.index()].preferred = PreferredSize::WidthRem(270. / 14.);
+    layout.regions[Region::Right.index()].preferred = PreferredSize::WidthRem(290. / 14.);
+    layout.regions[Region::Bottom.index()].preferred = PreferredSize::HeightRem(250. / 14.);
+    layout
+}
 
 /// `state` with no active panel ids: the shell picks the first registered panel of a region
 /// for a layout that names none (`hbs_shell.md`, "창 배치 상태 값"), so the default layout a
@@ -26,6 +36,48 @@ fn without_panels(mut state: LayoutState) -> LayoutState {
         region.active_panel = None;
     }
     state
+}
+
+/// A programmatic reveal and a second move on the same line both reach the status bar.
+#[gpui::test]
+fn the_status_bar_tracks_line_and_unicode_column_of_the_source_caret(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("studio-status-caret");
+    let path = scratch.project_path("cursor.hbt");
+    scratch.write(&scratch.settings_file(), b"language = 'en'\n");
+    scratch.write(&path, "first\n가나다\n".as_bytes());
+    let mut h = launch(cx, &scratch);
+    h.update(|a, cx| a.open_document(&path, hbs_workspace::NavTarget::Start, cx));
+    h.settle();
+    let source = h.read(|a, cx| {
+        let tab = a.shell().unwrap().read(cx).active_tab().unwrap();
+        a.source_view(&tab).unwrap()
+    });
+    let mut main = h.main_window();
+    for (offset, expected) in [(6, "Ln 2, Col 1"), (9, "Ln 2, Col 2")] {
+        main.update(|window, cx| {
+            source
+                .update(cx, |source, cx| {
+                    source.reveal(
+                        &hbs_workspace::NavTarget::Range {
+                            range: hbs_text::ByteRange {
+                                start: offset,
+                                end: offset,
+                            },
+                            revision: None,
+                        },
+                        window,
+                        cx,
+                    )
+                })
+                .unwrap();
+        });
+        h.settle();
+        main.draw();
+        assert!(crate::lang::painted(&mut main, expected), "{expected}");
+    }
+    drop(main);
+    drop(h);
+    scratch.finish();
 }
 
 /// Catches a window that opens before the UI-state read answered, a shell that waits for the
@@ -66,7 +118,10 @@ fn the_window_waits_for_the_ui_state_only_and_the_shell_is_drawn_while_the_folde
     let frame = explorer(&h);
     assert_eq!(frame.state, ExplorerState::Ready);
     assert_eq!(frame.message, None);
-    assert_eq!(*frame.rows, *expected_explorer_after_open());
+    assert_eq!(
+        *frame.rows,
+        *expected_explorer_after_open(hbs_ui::UiLanguage::Korean)
+    );
     assert_eq!(STATUS_ITEMS.len(), 3);
     assert!(notices(&h).is_empty());
     drop(main);
@@ -101,12 +156,12 @@ fn unknown_app_folders_open_the_window_with_one_notice_and_the_settings_item_una
     assert_eq!(settings.kind, StatusKind::SettingsUnavailable);
     assert_eq!(
         settings.text,
-        "Unavailable (Settings folder unavailable: system error 5)"
+        "Unavailable (settings folder unavailable: system error 5)"
     );
     assert_eq!(status.message.unwrap().kind, StatusKind::NoticeError);
     assert_eq!(
         without_panels(h.cx.read(|cx| shell(&h).read(cx).state())),
-        LayoutState::default()
+        studio_default_layout()
     );
 }
 
@@ -144,7 +199,7 @@ fn a_rejected_ui_state_file_opens_the_default_layout_and_is_one_notice(cx: &mut 
     );
     assert_eq!(
         without_panels(h.cx.read(|cx| shell(&h).read(cx).state())),
-        LayoutState::default()
+        studio_default_layout()
     );
     drop(h);
     scratch.finish();
@@ -176,7 +231,7 @@ fn a_refused_layout_text_is_one_notice_and_is_still_in_the_file_after_the_next_q
     );
     assert_eq!(
         without_panels(h.cx.read(|cx| shell(&h).read(cx).state())),
-        LayoutState::default()
+        studio_default_layout()
     );
 
     let log = Log::quit_order(&mut h);
@@ -187,7 +242,7 @@ fn a_refused_layout_text_is_one_notice_and_is_still_in_the_file_after_the_next_q
     let saved = ui_state_from_text(&scratch.read(&scratch.ui_state_file()).unwrap()).unwrap();
     assert_eq!(saved.layout_rejected.as_deref(), Some("not a layout"));
     let layout = layout_from_text(saved.layout.as_deref().unwrap()).unwrap();
-    assert_eq!(without_panels(layout), LayoutState::default());
+    assert_eq!(without_panels(layout), studio_default_layout());
     assert_eq!(h.read(|assembly, _| assembly.main_window()), None);
     drop(main);
     drop(h);

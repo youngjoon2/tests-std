@@ -530,3 +530,234 @@ fn a_name_that_is_not_unicode_is_read_with_the_replacement_character() {
         [file(0, 0, "a\u{FFFD}.txt", None, None)]
     );
 }
+
+#[gpui::test]
+fn scripts_commands_and_profiles_come_from_the_index(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("project-sections");
+    scratch.write(
+        &["mixed.hbt"],
+        b"group cycle\n  wait 1 ms\ntest Boot\n  wait 2 ms\n",
+    );
+    scratch.write(&["only.hbt"], b"group boot\n  wait 1 ms\n");
+    scratch.write(&["board.dut.toml"], b"");
+    scratch.write(&["desk.bench.toml"], b"");
+    scratch.write(&["notes.txt"], b"");
+    let mut view = ExplorerHarness::new(cx);
+    view.open_folder(scratch.root()).unwrap();
+    let snapshot = ready(&mut view);
+    let rows = hbs_view_explorer::script_rows(
+        hbs_ui::UiLanguage::English,
+        &snapshot,
+        &expanded(&["mixed.hbt"]),
+        &TagFilter::default(),
+        [true; 3],
+        None,
+    );
+    assert_eq!(
+        rows.iter()
+            .map(|row| row.label.as_ref())
+            .collect::<Vec<&str>>(),
+        [
+            "Test scripts",
+            "mixed.hbt",
+            "Boot",
+            "Commands",
+            "cycle",
+            "boot",
+            "DUT profiles",
+            "board.dut.toml"
+        ]
+    );
+    assert_eq!(rows[4].note.as_deref(), Some("mixed.hbt"));
+    assert_eq!(rows[5].note.as_deref(), Some("only.hbt"));
+    assert_eq!(rows[2].depth, 2);
+    let source = hbs_view_explorer::ExplorerSource::new(None, rows.clone().into());
+    use hbs_ui::tree::TreeSource;
+    assert_eq!(source.visual_depth(1, rows[1].depth), 0);
+    assert_eq!(source.visual_depth(2, rows[2].depth), 1);
+    assert_eq!(source.parent(2), Some(1));
+    let file = scratch.root().join("board.dut.toml");
+    let detail = hbs_view_explorer::script_rows(
+        hbs_ui::UiLanguage::English,
+        &snapshot,
+        &expanded(&["board.dut.toml"]),
+        &TagFilter::default(),
+        [false, false, true],
+        Some(&file),
+    );
+    assert_eq!(detail[3].icon, Some(Icon::Warning));
+    assert!(
+        detail[3]
+            .note
+            .as_deref()
+            .unwrap()
+            .starts_with("Selected · ")
+    );
+    assert!(
+        detail[3]
+            .note
+            .as_deref()
+            .unwrap()
+            .contains(&*detail[4].label)
+    );
+    assert_eq!(detail[4].depth, 2);
+    assert!(!detail[4].label.is_empty());
+    scratch.finish();
+}
+
+#[gpui::test]
+fn tests_ignore_the_folder_filter_and_preserve_unknown_files(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("scripts-tag-filter");
+    scratch.write(
+        &["suite.hbt"],
+        b"test Yes\n  tags smoke\n  wait 1 ms\ntest No\n  tags bench\n",
+    );
+    scratch.write(&["broken.hbt"], NOT_UTF8);
+    let mut h = ExplorerHarness::new(cx);
+    h.open_folder(scratch.root()).unwrap();
+    ready(&mut h);
+    h.update(|v, _, cx| v.show_folders(false, cx));
+    h.update(|v, _, cx| v.expand_entry(std::path::Path::new("suite.hbt"), cx));
+    h.set_filter("smoke");
+    h.draw();
+    let frame = h.frame();
+    let labels = frame
+        .rows
+        .iter()
+        .map(|r| r.label.as_str())
+        .collect::<Vec<_>>();
+    assert!(
+        labels.contains(&"Yes") && labels.contains(&"No"),
+        "{labels:?}"
+    );
+    assert!(
+        frame
+            .rows
+            .iter()
+            .any(|r| r.label == "broken.hbt" && r.icon == Some(Icon::Warning))
+    );
+    scratch.finish();
+}
+
+#[gpui::test]
+fn selected_profile_expands_declared_role_types_and_simulation(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("profile-children");
+    scratch.write(&["board.dut.toml"], b"schema = 1\nname = \"board\"\nsim = \"board.sim.toml\"\n[role.link]\ntype = \"console\"\n");
+    let mut view = ExplorerHarness::new(cx);
+    view.open_folder(scratch.root()).unwrap();
+    let snapshot = ready(&mut view);
+    let entries = hbs_view_explorer::script_rows(
+        hbs_ui::UiLanguage::Korean,
+        &snapshot,
+        &expanded(&["board.dut.toml"]),
+        &TagFilter::default(),
+        [false, false, true],
+        Some(&scratch.root().join("board.dut.toml")),
+    );
+    assert_eq!(entries[3].note.as_deref(), Some("고름"));
+    assert_eq!(
+        entries[4].label.as_str(),
+        "역할 · 테스트가 장치를 부르는 이름"
+    );
+    assert_eq!(entries[5].label.as_str(), "link");
+    assert_eq!(entries[5].note.as_deref(), Some("console"));
+    assert_eq!(
+        entries[6].label.as_str(),
+        "시뮬레이션 모델 · 모의 보드가 응답하는 방식"
+    );
+    assert_eq!(entries[7].label.as_str(), "board.sim.toml");
+    scratch.finish();
+}
+
+#[gpui::test]
+fn bound_profile_follows_the_current_choice_and_later_changes(cx: &mut TestAppContext) {
+    use gpui::AppContext;
+    use hbs_workspace::WorkspaceContext;
+
+    let scratch = Scratch::new("explorer-chosen-profile");
+    for name in ["alpha", "beta"] {
+        scratch.write(
+            &[&format!("{name}.dut.toml")],
+            format!("schema = 1\nname = \"{name}\"\n").as_bytes(),
+        );
+    }
+    let mut h = ExplorerHarness::new(cx);
+    h.open_folder(scratch.root()).unwrap();
+    ready(&mut h);
+    let context = h.cx.update(|_, cx| cx.new(WorkspaceContext::new));
+    let choose = |h: &mut ExplorerHarness, name: Option<&str>| {
+        let path = name.map(|s| Arc::from(scratch.root().join(s).as_path()));
+        context.update(&mut h.cx, |c, cx| c.set(path, None, None, cx));
+        h.draw();
+    };
+    choose(&mut h, Some("alpha.dut.toml"));
+    h.update(|v, _, cx| {
+        v.show_folders(false, cx);
+        v.bind_context(&context, cx);
+    });
+    h.draw();
+    let tree = h.tree_focus();
+    h.focus(&tree);
+    h.key("end");
+    h.key("right");
+    h.draw();
+    let selected = |h: &mut ExplorerHarness| {
+        h.frame()
+            .rows
+            .iter()
+            .filter(|r| r.note.as_deref() == Some("고름"))
+            .map(|r| r.label.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(selected(&mut h), ["alpha.dut.toml"]);
+    choose(&mut h, Some("beta.dut.toml"));
+    assert_eq!(selected(&mut h), ["beta.dut.toml"]);
+    choose(&mut h, None);
+    assert!(selected(&mut h).is_empty());
+    scratch.finish();
+}
+
+#[gpui::test]
+fn both_mode_buttons_fit_at_ui14(cx: &mut TestAppContext) {
+    let mut h = ExplorerHarness::new(cx);
+    for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        h.appearance.update(&mut h.cx, |look, cx| {
+            let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+            look.set_fonts(font, font, cx);
+            look.set_language(lang, cx);
+        });
+        h.draw();
+        let tests =
+            h.cx.debug_bounds(lang.label("text:Tests", "text:테스트"))
+                .unwrap();
+        let folders =
+            h.cx.debug_bounds(lang.label("text:Folders", "text:폴더"))
+                .unwrap();
+        assert!(tests.right() <= folders.left());
+        for (bounds, title) in [
+            (tests, lang.label("Tests", "테스트")),
+            (folders, lang.label("Folders", "폴더")),
+        ] {
+            let width = h.cx.update(|w, _| {
+                w.text_system()
+                    .shape_line(
+                        title.into(),
+                        gpui::px(12.25),
+                        &[gpui::TextRun {
+                            len: title.len(),
+                            font: gpui::font(hbs_ui::metrics::FONT_FAMILY),
+                            ..Default::default()
+                        }],
+                        None,
+                    )
+                    .width
+            });
+            // At UI 14 a mode segment uses the 12.25 DIP body
+            // face and 3.5 DIP of padding on each side.
+            assert!(
+                bounds.size.width >= width + gpui::px(7.),
+                "{title}: {bounds:?}, glyph width {width:?}"
+            );
+        }
+    }
+}

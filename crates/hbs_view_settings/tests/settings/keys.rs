@@ -40,16 +40,16 @@ fn ctrl_f_searches_and_escape_and_ctrl_w_ask_to_close(cx: &mut TestAppContext) {
     h.finish();
 }
 
-/// Catches `escape` that closes the window while the theme mode's list is open (the kit's
+/// Catches `escape` that closes the window while the language list is open (the kit's
 /// "Escape, 열림: 목록만 닫음").
 #[gpui::test]
-fn escape_with_the_mode_list_open_closes_only_the_list(cx: &mut TestAppContext) {
+fn escape_with_the_language_list_open_closes_only_the_list(cx: &mut TestAppContext) {
     let widgets = Widgets::watch(cx);
     let mut h = SettingsHarness::new(cx, None);
     h.draw();
     let view = h.view.clone();
     let events = h.record::<SettingsView, SettingsViewEvent>(&view);
-    focus_part(&mut h, SettingKey::ThemeMode, Part::Control);
+    focus_part(&mut h, SettingKey::Language, Part::Control);
     h.key("down");
     assert!(widgets.list_open(&mut h));
     h.key("escape");

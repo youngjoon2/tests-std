@@ -146,10 +146,10 @@ impl OneLine {
         Self(korean.into(), Some(english.into()))
     }
     pub(crate) fn no_tab() -> Self {
-        Self::pair("No open document tab", UNAVAILABLE_NO_DOCUMENT_TAB)
+        Self::pair("no open document tab", UNAVAILABLE_NO_DOCUMENT_TAB)
     }
     pub(crate) fn no_other_tab() -> Self {
-        Self::pair("No other tab", UNAVAILABLE_NO_OTHER_TAB)
+        Self::pair("no other tab", UNAVAILABLE_NO_OTHER_TAB)
     }
     /// The text as a shared string, for a picker row.
     pub(crate) fn shared(&self) -> SharedString {

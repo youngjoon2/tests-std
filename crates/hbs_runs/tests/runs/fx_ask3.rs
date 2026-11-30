@@ -447,6 +447,19 @@ async fn a_limit_reached_while_a_refused_answer_was_on_its_way_sends_timeout(
         .clone()
         .unwrap_or_else(|| panic!("no question"));
     assert_eq!(wait.answering, Some(PersonReply::Yes));
+    // The model has queued the answer. Let the peer receive it before the
+    // higher-priority heartbeat releases the refusal from the hand script.
+    let yes_request = LATE
+        .lines()
+        .filter_map(|line| line.strip_prefix("> "))
+        .nth(2)
+        .expect("the answer after initialize and start");
+    hbs_testkit::wait_for_journal_line(
+        &hbs_testkit::peer::journal_path(&run.executable),
+        Duration::from_secs(10),
+        |line| hbs_wire::control::mask_transcript_line(line).is_ok_and(|sent| sent == yes_request),
+    )
+    .expect("the peer received the pending answer");
     let deadline = wait.deadline.unwrap_or_else(|| panic!("no deadline"));
     cx.executor()
         .advance_clock(deadline.saturating_duration_since(cx.executor().now()));

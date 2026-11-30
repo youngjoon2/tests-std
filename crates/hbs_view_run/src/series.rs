@@ -33,14 +33,14 @@ fn icon(run: &RunView) -> Icon {
 
 /// One line of an ended run: `<profile> · <state>`, and when its record was read the stage and
 /// its verdicts counted (`<stage> · 판정 · 통과 2 · 실패 1`, the words of the panel's summary).
-fn ended_line(lang: hbs_ui::UiLanguage, run: &RunView) -> (SharedString, Icon) {
+fn ended_line(lang: hbs_ui::UiLanguage, run: &RunView) -> (SharedString, SharedString, Icon) {
     let model = crate::model_language(lang);
     let profile = run
         .request
         .profile_chain
         .first()
         .map_or_else(String::new, |p| name(&p.path));
-    let mut text = format!("{profile} · {}", run.state_words(model));
+    let mut text = run.state_words(model).to_string();
     if let Some(Ok(results)) = run.outcome.as_ref().map(|o| &o.results) {
         let counts = hbs_runs::verdict_counts_in(model, results.result());
         if !counts.is_empty() {
@@ -61,7 +61,7 @@ fn ended_line(lang: hbs_ui::UiLanguage, run: &RunView) -> (SharedString, Icon) {
             ));
         }
     }
-    (text.into(), icon(run))
+    (profile.into(), text.into(), icon(run))
 }
 
 /// The lines of the series: its head with how many profiles ran, each ended run (the worst
@@ -71,7 +71,7 @@ pub(crate) fn lines(
     lang: hbs_ui::UiLanguage,
     series: &RunSeries,
     current: Option<&RunView>,
-) -> Arc<[(SharedString, Icon)]> {
+) -> Arc<[(SharedString, SharedString, Icon)]> {
     let model = crate::model_language(lang);
     let total = series.profiles.len();
     let ended = series.ended.len();
@@ -87,46 +87,33 @@ pub(crate) fn lines(
             .then(|| (run, name(&profile.path)))
     });
     let mut lines = vec![(
-        hbs_ui::ui_format!(
-            lang,
-            "Runs by DUT profile · {ended} / {total}",
-            "DUT 프로필별 실행 · {ended} / {total}"
-        )
-        .into(),
+        lang.label("Runs by DUT profile", "DUT 프로필별 실행")
+            .into(),
+        format!("{ended} / {total}").into(),
         Icon::Info,
     )];
     lines.extend(series.worst_first().iter().map(|run| ended_line(lang, run)));
     if let Some((run, profile)) = &running {
         lines.push((
-            format!("{profile} · {}", run.state_words(model)).into(),
+            profile.clone().into(),
+            run.state_words(model).into(),
             Icon::Info,
         ));
     }
     let next = ended + usize::from(running.is_some());
-    let rest: Vec<String> = series.profiles.iter().skip(next).map(|p| name(p)).collect();
-    if !rest.is_empty() {
-        let rest = rest.join(", ");
-        lines.push(match &series.stopped {
+    for profile in series.profiles.iter().skip(next) {
+        let profile = name(profile);
+        let (state, icon) = match &series.stopped {
             Some(why) => (
-                hbs_ui::ui_format!(
-                    lang,
-                    "DUT profiles not run · {rest} · {}",
-                    "돌지 않은 DUT 프로필 · {rest} · {}",
-                    why.text(model)
-                )
-                .into(),
+                hbs_ui::ui_format!(lang, "Not run · {}", "실행하지 않음 · {}", why.text(model)),
                 Icon::Warning,
             ),
             None => (
-                hbs_ui::ui_format!(
-                    lang,
-                    "DUT profiles to run · {rest}",
-                    "남은 DUT 프로필 · {rest}"
-                )
-                .into(),
+                lang.label("Not run yet", "아직 실행하지 않음").to_owned(),
                 Icon::Info,
             ),
-        });
+        };
+        lines.push((profile.into(), state.into(), icon));
     }
     lines.into()
 }

@@ -54,9 +54,13 @@ pub struct ManualFormFrame {
 /// run's values (FX-SIMMON; S5-OD-10 keeps manual operation in a simulation open). A screen
 /// label, not a state word: it is shown as `쓸 수 없음(<label>)`.
 pub const SIMULATION_SESSION: hbs_ui::UiPhrase = hbs_ui::UiPhrase::new(
-    "No manual operation in a simulation session",
+    "no manual operation in a simulation session",
     "시뮬레이션 세션에는 수동 조작이 없음",
 );
+
+fn unavailable(lang: hbs_ui::UiLanguage, why: &str) -> SharedString {
+    hbs_ui::ui_format!(lang, "Unavailable ({why})", "쓸 수 없음({why})").into()
+}
 
 /// The list of a picker: the kit's combo box, and what it was last given.
 struct Pick {
@@ -72,6 +76,7 @@ struct Field {
     /// The field's text input; for a picker, the input of its combo box.
     edit: Entity<TextInput>,
     pick: Option<Pick>,
+    placeholder_language: Option<hbs_ui::UiLanguage>,
     _sub: Subscription,
 }
 impl Field {
@@ -98,6 +103,7 @@ impl Field {
         );
         Self {
             title: label,
+            placeholder_language: None,
             edit,
             pick: None,
             _sub: sub,
@@ -113,13 +119,14 @@ impl Field {
         w: &mut Window,
         cx: &mut Context<MonitorPanel>,
     ) -> Self {
-        let combo = cx.new(|cx| ComboBox::new(look.clone(), InputTextStyle::Content, tab, w, cx));
+        let combo = cx.new(|cx| ComboBox::new(look.clone(), InputTextStyle::Ui, tab, w, cx));
         let edit = combo.read(cx).input();
         let sub = cx.subscribe_in(&combo, w, move |p, combo, event: &ComboBoxEvent, w, cx| {
             p.pick_event(which, combo, event, w, cx)
         });
         Self {
             title: label,
+            placeholder_language: None,
             edit,
             pick: Some(Pick {
                 combo,
@@ -138,16 +145,51 @@ impl Field {
             hbs_ui::UiLanguage::Korean => &self.title[1],
         }
     }
-    fn element(&self, lang: hbs_ui::UiLanguage) -> AnyElement {
+    fn placeholder(&mut self, lang: hbs_ui::UiLanguage, w: &mut Window, cx: &mut App) {
+        if self.placeholder_language != Some(lang) {
+            let title = self.title(lang).clone();
+            // TextInput also emits Rejected to the field subscription.
+            if self
+                .edit
+                .update(cx, |input, cx| input.set_placeholder(title, w, cx))
+                .is_ok()
+            {
+                self.placeholder_language = Some(lang);
+            }
+        }
+    }
+    fn element(&self, lang: hbs_ui::UiLanguage, metrics: hbs_ui::metrics::UiMetrics) -> AnyElement {
         div()
             .flex()
             .flex_col()
-            .min_w(gpui::px(100.))
-            .max_w(gpui::px(240.))
+            .min_w(metrics.scaled_px(100.))
+            .max_w(metrics.scaled_px(240.))
             .child(self.title(lang).clone())
             .child(match &self.pick {
                 Some(pick) => pick.combo.clone().into_any_element(),
                 None => self.edit.clone().into_any_element(),
+            })
+            .into_any_element()
+    }
+    fn manual_element(&self, look: &Entity<UiAppearance>, style: hbs_ui::UiStyle) -> AnyElement {
+        let title = self.title(style.language).clone();
+        let popup = title.clone();
+        let look = look.clone();
+        div()
+            .id(("manual-field", self.edit.entity_id().as_u64()))
+            .flex()
+            .items_center()
+            .gap(gpui::px(style.metrics.space()))
+            .min_w(style.metrics.scaled_px(100.))
+            .max_w(style.metrics.scaled_px(240.))
+            .when(self.pick.is_none(), |field| field.child(title))
+            .child(match &self.pick {
+                Some(pick) => pick.combo.clone().into_any_element(),
+                None => self.edit.clone().into_any_element(),
+            })
+            .tooltip(move |_, cx| {
+                cx.new(|cx| hbs_ui::Tooltip::new(popup.clone(), look.clone(), cx))
+                    .into()
             })
             .into_any_element()
     }
@@ -201,6 +243,9 @@ pub(super) struct Controls {
     simulation: bool,
 }
 impl Controls {
+    pub(super) fn effect_label(&self) -> Option<&SharedString> {
+        self.effect.as_ref().map(|(_, label)| label)
+    }
     pub fn new(
         look: Entity<UiAppearance>,
         tab: isize,
@@ -277,21 +322,21 @@ fn role_type<'a>(
         })
         .and_then(|e| e.requested.as_ref())
         .ok_or(lang.label(
-            "Role type declaration missing from this connection",
+            "role type declaration missing from this connection",
             "이 연결에서 역할의 타입 선언을 찾을 수 없음",
         ))?;
     let EvidenceValue::Text(id) = value else {
         return Err(lang
-            .label("Cannot read the role type", "역할 타입의 값을 읽을 수 없음")
+            .label("cannot read the role type", "역할 타입의 값을 읽을 수 없음")
             .into());
     };
     let name =
-        TypeName::new(id).ok_or(lang.label("Invalid role type name", "역할의 타입 이름 오류"))?;
+        TypeName::new(id).ok_or(lang.label("invalid role type name", "역할의 타입 이름 오류"))?;
     match reg.registry.lookup(&name) {
         TypeLookup::Found(t) => Ok(t),
         _ => Err(hbs_ui::ui_format!(
             lang,
-            "Cannot resolve the role type version · {}",
+            "cannot resolve the role type version · {}",
             "역할 타입의 판을 정할 수 없음 · {}",
             name.as_str()
         )),
@@ -303,7 +348,7 @@ fn parameters<'a>(
     name: &str,
     ty: &'a DeviceType,
 ) -> Result<&'a [Param], String> {
-    let name = Name::new(name).ok_or(lang.label("Member name required", "멤버 이름 필요"))?;
+    let name = Name::new(name).ok_or(lang.label("member name required", "멤버 이름 필요"))?;
     match kind {
         ManualKind::Read => ty
             .reading(&name)
@@ -311,7 +356,7 @@ fn parameters<'a>(
             .map(|r| r.params.as_slice())
             .ok_or_else(|| {
                 lang.label(
-                    "No level readings available for direct read",
+                    "no level readings available for direct read",
                     "직접 읽을 수 있는 레벨 읽기 없음",
                 )
                 .into()
@@ -319,7 +364,7 @@ fn parameters<'a>(
         ManualKind::Invoke => ty
             .verb(&name)
             .map(|v| v.params.as_slice())
-            .ok_or_else(|| lang.label("No declared verb", "선언된 동사 없음").into()),
+            .ok_or_else(|| lang.label("no declared verb", "선언된 동사 없음").into()),
     }
 }
 fn draft(
@@ -420,7 +465,7 @@ fn draft(
         None => ManualAt::Idle {
             output_parent: out
                 .and_then(|p| p.to_str())
-                .ok_or(lang.label("No record folder", "기록 폴더 없음"))?
+                .ok_or(lang.label("no record folder", "기록 폴더 없음"))?
                 .into(),
         },
     };
@@ -428,7 +473,7 @@ fn draft(
         session: obs.session,
         revision: obs
             .revision
-            .ok_or(lang.label("No observation revision", "관찰 판 없음"))?,
+            .ok_or(lang.label("no observation revision", "관찰 판 없음"))?,
         at,
         target: scope.map_or_else(|| ManualTarget::Role(role), |s| s.target.clone()),
         kind: Known::Known(f.kind),
@@ -446,7 +491,7 @@ fn draft(
         if raw.is_empty() && param.value_type != ValueType::Text {
             return Err(hbs_ui::ui_format!(
                 lang,
-                "Enter {}",
+                "enter {}",
                 "{} 입력 필요",
                 param.name.as_str()
             ));
@@ -589,6 +634,8 @@ impl MonitorPanel {
         let (Some(f), Some(station)) = (&mut self.form, &self.station) else {
             return;
         };
+        f.role.placeholder(lang, w, cx);
+        f.member.placeholder(lang, w, cx);
         let s = station.read(cx).snapshot();
         let b = &s.bench;
         f.summary = None;
@@ -662,14 +709,12 @@ impl MonitorPanel {
             Err(SIMULATION_SESSION.text(lang).to_owned())
         } else {
             reg.ok_or_else(|| {
-                lang.label("No type registry", "타입 레지스트리 없음")
+                lang.label("no type registry", "타입 레지스트리 없음")
                     .to_owned()
             })
             .and_then(|reg| draft(lang, f, b, reg, self.out.as_deref(), w, cx))
         };
-        f.request = request.map(Arc::new).map_err(|why| {
-            hbs_ui::ui_format!(lang, "Unavailable ({why})", "쓸 수 없음({why})").into()
-        });
+        f.request = request.map(Arc::new).map_err(|why| unavailable(lang, &why));
         if f.summary.is_none() {
             f.parameter_key = None;
             f.params.clear();
@@ -742,6 +787,32 @@ impl MonitorPanel {
         }
         cx.notify();
     }
+    /// Entry for the shell's monitor header menu. The simulation reason is shared with Send.
+    pub fn manual_limit_menu(&self, _cx: &gpui::App) -> Option<hbs_ui::menu::MenuEntry> {
+        let form = self.form.as_ref()?;
+        let label = hbs_ui::UiPhrase::new("Enter manual session limit", "수동 세션 한계 입력");
+        let entry =
+            hbs_ui::menu::MenuEntry::new(label.korean).with_english(Some(label.english.into()));
+        if form.simulation {
+            let [english, korean] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
+                .map(|lang| unavailable(lang, SIMULATION_SESSION.text(lang)));
+            entry.disabled_in(english, korean).ok()
+        } else {
+            Some(entry)
+        }
+    }
+
+    pub fn toggle_manual_limit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(form) = &mut self.form else { return };
+        if form.simulation {
+            return;
+        }
+        if form.direct.take().is_none() {
+            form.direct = Some(direct::Direct::new(&self.look, self.tab + 16, window, cx));
+        }
+        self.rebuild_form(window, cx);
+    }
+
     pub(super) fn controls(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let lang = self.look.read(cx).snapshot().language;
         let f = self.form.as_ref()?;
@@ -751,7 +822,13 @@ impl MonitorPanel {
             .simulation
             .then(|| f.request.as_ref().err().cloned())
             .flatten();
-        let mut toolbar = div().flex().flex_wrap();
+        let style = self.look.read(cx).snapshot();
+        let mut toolbar = div()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap(gpui::px(style.metrics.space()));
+        let mut modes = style.segment_group();
         for (i, (key, title, kind)) in [
             ("monitor-read", lang.label("Read", "읽기"), ManualKind::Read),
             (
@@ -764,8 +841,9 @@ impl MonitorPanel {
         .enumerate()
         {
             let view = cx.weak_entity();
-            toolbar = toolbar.child(
+            modes = modes.child(
                 Button::new(key, title, &f.focus[i], self.look.clone())
+                    .kind(hbs_ui::ButtonKind::Segment)
                     .selected(f.kind == kind)
                     .disabled(f.simulation)
                     .unavailable(off.clone())
@@ -780,6 +858,9 @@ impl MonitorPanel {
                         });
                     }),
             );
+        }
+        if !f.simulation {
+            toolbar = toolbar.child(modes);
         }
         // Before [Manual request]: the effect class of what it would send, a warning when it
         // puts power on, cannot be undone or checked, or is not known (FR-UXB-18). The guard and
@@ -801,7 +882,7 @@ impl MonitorPanel {
         toolbar = toolbar.child(
             Button::new(
                 "manual-send",
-                lang.label("Manual request", "수동 요청"),
+                lang.label("Send", "보내기"),
                 &f.focus[2],
                 self.look.clone(),
             )
@@ -815,66 +896,63 @@ impl MonitorPanel {
                 }
             }),
         );
-        let view = cx.weak_entity();
-        toolbar = toolbar.child(
-            // The button names the operation, opening the form of a manual session limit; the
-            // fixed word `수동 세션 한계` names the limit's source in the fields (ux.md 3).
-            Button::new(
-                "manual-direct",
-                lang.label("Enter manual session limit", "수동 세션 한계 입력"),
-                &f.focus[3],
-                self.look.clone(),
-            )
-            .selected(f.direct.is_some())
-            .disabled(f.simulation)
-            .unavailable(off)
-            .on_activate(move |w, cx| {
-                let _ = view.update(cx, |p, cx| {
-                    if let Some(f) = &mut p.form
-                        && f.direct.take().is_none()
-                    {
-                        f.direct = Some(direct::Direct::new(&p.look, p.tab + 16, w, cx));
-                    }
-                    p.rebuild_form(w, cx);
-                });
-            }),
-        );
         let mut fields = div()
+            .items_center()
+            .gap(gpui::px(style.metrics.space()))
             .flex()
             .flex_wrap()
-            .child(f.role.element(lang))
-            .child(f.member.element(lang));
+            .child(f.role.manual_element(&self.look, style))
+            .child(f.member.manual_element(&self.look, style));
         for (_, field) in &f.params {
-            fields = fields.child(field.element(lang));
+            fields = fields.child(field.manual_element(&self.look, style));
         }
         let mut body = div()
+            .px(style.metrics.scaled_px(10.))
             .flex()
             .flex_col()
             // The bench state is a status: icon and words (ux.md 3, FR-UXB-10).
-            .children(f.bench_status.clone().and_then(|text| {
-                let (icon, tone) = match f.bench_severity {
-                    hbs_station::Severity::Info => {
-                        (hbs_ui::icons::Icon::Info, hbs_ui::StatusTone::Info)
-                    }
-                    hbs_station::Severity::Success => {
-                        (hbs_ui::icons::Icon::Success, hbs_ui::StatusTone::Success)
-                    }
-                    hbs_station::Severity::Warning => {
-                        (hbs_ui::icons::Icon::Warning, hbs_ui::StatusTone::Warning)
-                    }
-                    hbs_station::Severity::Error => {
-                        (hbs_ui::icons::Icon::Error, hbs_ui::StatusTone::Error)
-                    }
-                };
-                hbs_ui::StatusLabel::new(text, icon, tone, self.look.clone())
-                    .ok()
-                    .map(IntoElement::into_any_element)
-            }))
+            .children(
+                f.bench_status
+                    .clone()
+                    .filter(|_| !f.simulation)
+                    .and_then(|text| {
+                        let (icon, tone) = match f.bench_severity {
+                            hbs_station::Severity::Info => {
+                                (hbs_ui::icons::Icon::Info, hbs_ui::StatusTone::Info)
+                            }
+                            hbs_station::Severity::Success => {
+                                (hbs_ui::icons::Icon::Success, hbs_ui::StatusTone::Success)
+                            }
+                            hbs_station::Severity::Warning => {
+                                (hbs_ui::icons::Icon::Warning, hbs_ui::StatusTone::Warning)
+                            }
+                            hbs_station::Severity::Error => {
+                                (hbs_ui::icons::Icon::Error, hbs_ui::StatusTone::Error)
+                            }
+                        };
+                        hbs_ui::StatusLabel::new(text, icon, tone, self.look.clone())
+                            .ok()
+                            .map(IntoElement::into_any_element)
+                    }),
+            )
             .children(f.scope_status.clone())
-            .child(toolbar)
-            .child(fields)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_wrap()
+                    .gap(gpui::px(style.metrics.space()))
+                    .child(hbs_ui::painted_text(lang.label("Manual", "수동 조작")))
+                    .child(fields)
+                    .child(toolbar),
+            )
             .children(f.summary.clone().map(hbs_ui::painted_text))
-            .children(f.request.as_ref().err().cloned().map(hbs_ui::painted_text))
+            .children(f.request.as_ref().err().cloned().map(|t| {
+                div()
+                    .text_size(gpui::px(style.metrics.secondary_size()))
+                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                    .child(hbs_ui::painted_text(t))
+            }))
             .children(f.last.clone());
         if let Some(d) = &f.direct {
             body = body.child(d.element(&self.look, &f.focus[4], cx));

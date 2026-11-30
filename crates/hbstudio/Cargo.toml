@@ -62,7 +62,12 @@ hbs_view_welcome.workspace = true
 windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
 raw-window-handle = "=0.6.2"
 
+[target.'cfg(windows)'.dev-dependencies]
+# Position only the runner's own capture surface, without activating it.
+windows = { version = "=0.62.2", features = ["Win32_UI_WindowsAndMessaging"] }
+
 [dev-dependencies]
+gpui_platform = { workspace = true, features = ["test-support"] }
 hbs_view_packs = { workspace = true, features = ["fixtures"] }
 gpui = { workspace = true, features = ["test-support"] }
 # The fixtures the assembly tests read (S2-CG plan 1.2 waves 2 and 3, 8.1): the project of
@@ -85,6 +90,11 @@ hbs_testkit.workspace = true
 
 [lints]
 workspace = true
+
+[[example]]
+name = "uix_scenes"
+path = "examples/uix/main.rs"
+required-features = ["fixtures"]
 
 [[example]]
 name = "studio_measure"

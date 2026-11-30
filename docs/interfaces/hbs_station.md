@@ -100,9 +100,12 @@ impl MonitorSnapshot { pub fn last_readings(&self) -> Vec<&MonitorReading> }
 
 #### FU-RUN · 값의 글
 
-모니터의 행(`hbs_view_monitor`)과 실행 패널의 역할 읽기·읽은 타깃(`hbs_view_run`의 FX-LIVE)이 한 값을 보이는 글을 이 함수 하나가 짓는다. 뷰끼리는 서로 의존하지 않으므로 둘이 모두 닿는 이 크레이트에 둔다. 글은 두 뷰가 따로 짓던 때와 같다.
+모니터의 행(`hbs_view_monitor`)과 실행 패널의 역할 읽기·읽은 타깃(`hbs_view_run`의 FX-LIVE)이 한 값을 보이는 글을 이 함수 하나가 짓는다. 뷰끼리는 서로 의존하지 않으므로 둘이 모두 닿는 이 크레이트에 둔다. 모니터는 `reading_text_parts_in`이 원래 관측에서 지은 값·출처·원천을 각각의 열에 쓴다. 목록 값·검증 수준·미해석 원문 안의 ` · `도 그 조각에 속한다. 한 줄 표시용 `reading_text_in`은 세 조각을 기존 순서와 구분 기호로 잇는다.
 
 ```rust
+pub struct monitor::ReadingText { pub value: String, pub origin: String, pub source: String }
+pub fn monitor::reading_text_parts_in(lang: Language, reading: &MonitorReading,
+    verification: Option<&EvidenceValue>) -> ReadingText;
 pub fn monitor::reading_text_in(lang: Language, reading: &MonitorReading,
     verification: Option<&EvidenceValue>) -> String;                          // 새것
 ```

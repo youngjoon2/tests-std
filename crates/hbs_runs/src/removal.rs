@@ -74,7 +74,7 @@ impl Runs {
     fn removable(&self, folder: &Path) -> Result<&RunEntry, RunError> {
         if self.removing.is_some() {
             return Err(RunError::InvalidInput(hbs_schema::human_text!(
-                "Deleting the selected record",
+                "deleting the selected record",
                 "선택한 기록을 삭제하는 중"
             )));
         }
@@ -87,13 +87,13 @@ impl Runs {
                 || r.folder.is_none() && folder.parent() == Some(r.request.out.as_ref()))
         {
             return Err(RunError::InvalidInput(hbs_schema::human_text!(
-                "Active run record",
+                "active run record",
                 "진행 중인 실행 기록"
             )));
         }
         let HistoryState::Ready(list) = &self.snapshot.history else {
             return Err(RunError::InvalidInput(hbs_schema::human_text!(
-                "Reading run history",
+                "reading run history",
                 "실행 이력을 읽는 중"
             )));
         };
@@ -102,7 +102,7 @@ impl Runs {
             .find(|entry| entry.folder.as_ref() == folder)
             .ok_or_else(|| {
                 RunError::InvalidInput(hbs_schema::human_text!(
-                    "Run missing from current history",
+                    "run missing from current history",
                     "현재 이력에 없는 실행 기록"
                 ))
             })?;
@@ -110,7 +110,7 @@ impl Runs {
         // Studio deletes only what it can show to be a run record.
         if entry.started_utc.is_none() {
             return Err(RunError::InvalidInput(hbs_schema::human_text!(
-                "Folder not listed as a run record",
+                "folder not listed as a run record",
                 "실행 기록으로 나열되지 않은 폴더"
             )));
         }
@@ -246,7 +246,7 @@ impl Runs {
     ) -> Result<(), RunError> {
         if self.removing.is_some() {
             return Err(RunError::InvalidInput(hbs_schema::human_text!(
-                "Deleting the selected record",
+                "deleting the selected record",
                 "선택한 기록을 삭제하는 중"
             )));
         }

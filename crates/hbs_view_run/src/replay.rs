@@ -16,7 +16,7 @@ use hbs_runs::debug::{
 };
 use hbs_schema::{Digest, StepRef};
 use hbs_text::Revision;
-use hbs_ui::{Button, icons::Icon};
+use hbs_ui::Button;
 use hbs_workspace::{AnalysisEvent, AnalysisKey, DocumentEvent, DocumentId};
 use std::{path::Path, sync::Arc};
 
@@ -81,9 +81,9 @@ impl gpui::EventEmitter<ReplayChanged> for RunPanel {}
 pub const PLAN_REPLAY: hbs_ui::UiPhrase = hbs_ui::UiPhrase::new("Plan replay", "계획 재생");
 /// Why no operation is offered while a move of the replay runs on the background executor.
 const LOCATING: hbs_ui::UiPhrase =
-    hbs_ui::UiPhrase::new("Locating plan replay position", "계획 재생 위치를 찾는 중");
+    hbs_ui::UiPhrase::new("locating plan replay position", "계획 재생 위치를 찾는 중");
 /// Why a replay operation was refused when there is no replay.
-const NO_REPLAY: hbs_ui::UiPhrase = hbs_ui::UiPhrase::new("No plan replay", "계획 재생 없음");
+const NO_REPLAY: hbs_ui::UiPhrase = hbs_ui::UiPhrase::new("no plan replay", "계획 재생 없음");
 
 /// The replay the panel holds.
 pub(crate) struct Replaying {
@@ -170,7 +170,7 @@ impl Replaying {
                     },
                 );
                 let place =
-                    hbs_ui::ui_format!(lang, "{name} · Line {}", "{name} · 줄 {}", step.line);
+                    hbs_ui::ui_format!(lang, "{name} · line {}", "{name} · {}줄", step.line);
                 (Some(step.clone()), file, place)
             }
             Location::End => (None, None, lang.label("End of plan", "계획 끝").to_owned()),
@@ -260,7 +260,7 @@ impl RunPanel {
     ) -> Result<(), RunPanelError> {
         if self.run_in_progress() {
             return Err(error(crate::words(|lang| {
-                lang.label("Another run is in progress", "다른 실행이 진행 중임")
+                lang.label("another run is in progress", "다른 실행이 진행 중임")
             })));
         }
         if self.replaying.is_some() {
@@ -503,11 +503,12 @@ impl RunPanel {
             controls = controls.child(
                 Button::new(
                     id,
-                    crate::panel::button_text(lang, label, Some(state)),
+                    format!("{label}  {}", crate::debug_controls::BUTTONS[i].1),
                     &self.focus[3 + i],
                     self.appearance.clone(),
                 )
-                .disabled(state != &ActionState::Enabled)
+                .icon_only(crate::debug_controls::BUTTONS[i].0)
+                .disabled_reason(crate::panel::reason(lang, Some(state)))
                 .on_activate(move |_, cx| {
                     let _ = this.update(cx, |v, cx| {
                         if let Err(e) = v.replay_command(command, cx) {
@@ -517,24 +518,6 @@ impl RunPanel {
                 }),
             );
         }
-        let icon = if frame.stale {
-            Icon::Refresh
-        } else {
-            Icon::Info
-        };
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .child(crate::label(
-                    lang,
-                    frame.position.clone(),
-                    icon,
-                    &self.appearance,
-                ))
-                .child(frame.clock.clone())
-                .child(controls)
-                .into_any_element(),
-        )
+        Some(controls.into_any_element())
     }
 }

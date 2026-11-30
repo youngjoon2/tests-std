@@ -65,12 +65,6 @@ fn in_order(query: &str, title: &str) -> bool {
         .all(|q| title.by_ref().any(|t| t == q))
 }
 
-fn starts_with(title: &str, query: &str) -> bool {
-    let title: Vec<char> = title.chars().map(fold).collect();
-    let query: Vec<char> = query.chars().map(fold).collect();
-    title.starts_with(&query)
-}
-
 // --- G-3: the shell keymap --------------------------------------------------------------
 
 #[test]
@@ -350,52 +344,6 @@ fn one_line(text: &str) -> bool {
     !text.trim().is_empty() && !text.contains(['\r', '\n'])
 }
 
-/// Where the first occurrence of `query` right after a space or `:` begins in `title`, in
-/// scalars and in bytes; letter case ignored. `None` when there is none.
-fn word_start(query: &str, title: &str) -> Option<(usize, usize)> {
-    let chars: Vec<(usize, char)> = title.char_indices().map(|(at, c)| (at, fold(c))).collect();
-    let query: Vec<char> = query.chars().map(fold).collect();
-    let last = chars.len().checked_sub(query.len())?;
-    (1..=last)
-        .find(|&at| {
-            matches!(chars[at - 1].1, ' ' | ':')
-                && chars[at..at + query.len()]
-                    .iter()
-                    .map(|(_, c)| *c)
-                    .eq(query.iter().copied())
-        })
-        .map(|at| (at, chars[at].0))
-}
-
-#[test]
-fn word_starts_are_ordered_by_where_they_start_in_scalars() {
-    let mut compared = 0;
-    let mut bytes_disagree = false;
-    for case in palette_cases()
-        .into_iter()
-        .filter(|case| !case.query.is_empty())
-    {
-        for pair in case.expected.windows(2) {
-            let [a, b] = [title_of(&case, pair[0].0), title_of(&case, pair[1].0)];
-            if starts_with(a, case.query) || starts_with(b, case.query) {
-                continue;
-            }
-            let (Some(a_at), Some(b_at)) = (word_start(case.query, a), word_start(case.query, b))
-            else {
-                continue;
-            };
-            compared += 1;
-            assert!(a_at.0 <= b_at.0, "{}: {a} before {b}", case.name);
-            bytes_disagree |= a_at.1 > b_at.1;
-        }
-    }
-    assert!(compared >= 2, "{compared} pairs of word starts");
-    assert!(
-        bytes_disagree,
-        "a case whose order differs when counted in bytes"
-    );
-}
-
 #[test]
 fn an_empty_query_lists_the_registered_commands_and_then_the_shells_in_order() {
     let mut seen = 0;
@@ -413,32 +361,27 @@ fn an_empty_query_lists_the_registered_commands_and_then_the_shells_in_order() {
 }
 
 #[test]
-fn a_query_lists_exactly_the_titles_that_contain_it_with_prefixes_first() {
+fn a_query_lists_contiguous_matches_or_scattered_matches_in_registration_order() {
     for case in palette_cases()
         .into_iter()
         .filter(|case| !case.query.is_empty())
     {
         let mut all: Vec<_> = case.registered.iter().map(|(id, _)| *id).collect();
         all.extend(shell_ids());
-        let listed: HashSet<_> = case.expected.iter().map(|(id, _)| *id).collect();
-        for id in all {
-            assert_eq!(
-                listed.contains(id),
-                in_order(case.query, title_of(&case, id)),
-                "{}: {id}",
-                case.name
+        let query = case.query.to_lowercase();
+        let mut expected: Vec<_> = all
+            .iter()
+            .copied()
+            .filter(|id| title_of(&case, id).to_lowercase().contains(&query))
+            .collect();
+        if expected.is_empty() {
+            expected.extend(
+                all.into_iter()
+                    .filter(|id| in_order(&query, title_of(&case, id))),
             );
         }
-        let prefixes: Vec<bool> = case
-            .expected
-            .iter()
-            .map(|(id, _)| starts_with(title_of(&case, id), case.query))
-            .collect();
-        assert!(
-            prefixes.windows(2).all(|pair| pair[0] || !pair[1]),
-            "{}: a prefix match after another rank",
-            case.name
-        );
+        let listed: Vec<_> = case.expected.iter().map(|(id, _)| *id).collect();
+        assert_eq!(listed, expected, "{}", case.name);
     }
 }
 

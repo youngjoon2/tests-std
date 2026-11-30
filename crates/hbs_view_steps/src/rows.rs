@@ -20,6 +20,7 @@ pub(crate) struct Row {
     pub(crate) parent: Option<usize>,
     pub(crate) label: SharedString,
     pub(crate) detail: Option<SharedString>,
+    details_only: bool,
     pub(crate) icon: Option<hbs_ui::icons::Icon>,
     pub(crate) container: bool,
     pub(crate) initially_folded: bool,
@@ -37,11 +38,17 @@ impl FoldKey {
 }
 
 pub(crate) struct Built {
+    pub(crate) plans: HashMap<LineId, crate::slots::DetailPhrase>,
+    pub(crate) short: HashMap<LineId, crate::slots::SlotRowSummary>,
+    pub(crate) originals: HashMap<LineId, (usize, SharedString)>,
+    pub(crate) skipped: Vec<usize>,
+    pub(crate) slots: Vec<crate::slots::Slot>,
     pub(crate) cards: Arc<[CardRecord]>,
     pub(crate) rows: Arc<[Row]>,
     pub(crate) lines: HashMap<LineId, usize>,
     /// The cards of this file by their line: the index in `cards` of the first card of that
     /// line. The chosen card's words are looked up here, never by a walk of `cards` (BB-X-7).
+    pub(crate) local_cards: Vec<usize>,
     pub(crate) card_lines: HashMap<LineId, usize>,
     /// The window lanes of each card of this file that has a window (FX-LANE).
     pub(crate) lanes: crate::lanes::LanesByCard,
@@ -51,8 +58,10 @@ pub(crate) struct Built {
 #[derive(Clone)]
 pub(crate) struct Source {
     pub(crate) rows: Arc<[TreeRow]>,
+    summaries: Arc<[Option<crate::slots::SlotRowSummary>]>,
     pub(crate) lines: Arc<[Option<LineId>]>,
     parents: Arc<[Option<usize>]>,
+    ends: Arc<[usize]>,
     positions: Arc<HashMap<String, usize>>,
     pub(crate) line_positions: Arc<HashMap<LineId, usize>>,
     pub(crate) indices: Arc<[usize]>,
@@ -91,7 +100,14 @@ impl Source {
                 id: id.into(),
                 depth,
                 label: row.label.clone(),
-                detail: row.detail.clone(),
+                detail: if row.details_only
+                    && row.line.is_some()
+                    && row.icon != Some(hbs_ui::icons::Icon::Error)
+                {
+                    None
+                } else {
+                    row.detail.clone()
+                },
                 icon: row.icon,
                 expanded: row
                     .container
@@ -101,7 +117,18 @@ impl Source {
             indices.push(index);
             parents.push(parent);
         }
+        let mut ends: Vec<_> = (1..=rows.len()).collect();
+        for i in (0..rows.len()).rev() {
+            if let Some(p) = parents[i] {
+                ends[p] = ends[p].max(ends[i]);
+            }
+        }
         Self {
+            summaries: lines
+                .iter()
+                .map(|line| line.and_then(|id| built.short.get(&id).cloned()))
+                .collect(),
+            ends: ends.into(),
             rows: rows.into(),
             lines: lines.into(),
             parents: parents.into(),
@@ -114,6 +141,8 @@ impl Source {
         Self {
             rows: Arc::from([]),
             lines: Arc::from([]),
+            summaries: Arc::from([]),
+            ends: Arc::from([]),
             parents: Arc::from([]),
             positions: Arc::new(HashMap::new()),
             line_positions: Arc::new(HashMap::new()),
@@ -121,6 +150,97 @@ impl Source {
         }
     }
 }
+/// A window over a card's subtree. IDs still address the original source.
+pub(crate) struct SlotRows {
+    pub source: std::rc::Rc<Source>,
+    scoped: bool,
+    pub start: usize,
+    pub end: usize,
+}
+impl SlotRows {
+    pub(crate) fn new(source: std::rc::Rc<Source>, line: Option<LineId>) -> Self {
+        let span = line
+            .and_then(|l| source.line_positions.get(&l).copied())
+            .map(|i| {
+                (
+                    i + usize::from(source.ends[i] > i + 1 && source.summaries[i].is_none()),
+                    source.ends[i],
+                )
+            });
+        let (start, end) = span.unwrap_or((0, source.rows.len()));
+        Self {
+            source,
+            start,
+            end,
+            scoped: span.is_some(),
+        }
+    }
+}
+impl TreeSource for SlotRows {
+    fn len(&self) -> usize {
+        self.end - self.start
+    }
+    fn row(&self, i: usize) -> Option<TreeRow> {
+        if i >= self.len() {
+            return None;
+        }
+        let mut row = self.source.row(self.start + i)?;
+        row.depth = if self.scoped { 0 } else { row.depth };
+        if self.scoped {
+            row.expanded = None;
+        }
+        if self.scoped
+            && let Some(label) = &self.source.summaries[self.start + i]
+        {
+            row.label = label.label.clone();
+            row.detail = Some(label.location.clone());
+            if row.icon != Some(hbs_ui::icons::Icon::Error) {
+                row.icon = Some(label.icon);
+            }
+        }
+        Some(row)
+    }
+    fn has_variable_row_heights(&self) -> bool {
+        self.scoped
+    }
+
+    fn row_label_style(&self, i: usize) -> hbs_ui::tree::TreeLabelStyle {
+        if self.scoped
+            && let Some(Some(summary)) = self.source.summaries.get(self.start + i)
+        {
+            hbs_ui::tree::TreeLabelStyle::Code(summary.spans.clone())
+        } else {
+            hbs_ui::tree::TreeLabelStyle::Default
+        }
+    }
+    fn row_style(&self, i: usize) -> hbs_ui::tree::TreeRowStyle {
+        if self.scoped
+            && self
+                .source
+                .summaries
+                .get(self.start + i)
+                .is_some_and(Option::is_some)
+        {
+            hbs_ui::tree::TreeRowStyle {
+                detail: hbs_ui::tree::TreeDetailStyle::Trailing,
+                ..Default::default()
+            }
+        } else {
+            self.source.row_style(self.start + i)
+        }
+    }
+    fn parent(&self, i: usize) -> Option<usize> {
+        if self.scoped {
+            return None;
+        }
+        self.source.parent(self.start + i)?.checked_sub(self.start)
+    }
+    fn position(&self, id: &str) -> Option<usize> {
+        let i = self.source.position(id)?;
+        (self.start..self.end).contains(&i).then(|| i - self.start)
+    }
+}
+
 impl TreeSource for Source {
     fn len(&self) -> usize {
         self.rows.len()
@@ -167,6 +287,7 @@ impl Built {
             loops: Vec::new(),
             lanes: Vec::new(),
         };
+        let mut skipped = Vec::new();
         if let Some(projection) = &analysis.projection {
             builder.file = projection.file;
             builder.parts(&projection.setup, None, false);
@@ -177,6 +298,9 @@ impl Built {
                 let parent =
                     builder.row(&test.source, None, test.title.clone(), detail, true, false);
                 if test.skip.is_some() {
+                    if test.source.file == builder.file {
+                        skipped.push(test.source.line);
+                    }
                     builder.rows[parent].icon = Some(hbs_ui::icons::Icon::Info);
                 }
                 for mark in &test.watches {
@@ -318,6 +442,7 @@ impl Built {
                         .label_with(lang.labels())
                         .into(),
                 ),
+                details_only: false,
                 icon: Some(hbs_ui::icons::Icon::Error),
                 container: false,
                 initially_folded: false,
@@ -365,7 +490,50 @@ impl Built {
                 card_lines.entry(card.source.line).or_insert(index);
             }
         }
+        let (slots, short) = crate::slots::build(
+            &builder.cards,
+            &builder.rows,
+            &card_lines,
+            analysis,
+            text,
+            &lanes,
+            lang,
+        );
+        let plans = builder
+            .lines
+            .iter()
+            .filter_map(|(&line, &index)| {
+                let detail = builder.rows[index].detail.clone()?;
+                Some((line, crate::slots::DetailPhrase::new(detail, false)))
+            })
+            .collect();
+        let originals = builder
+            .lines
+            .keys()
+            .filter_map(|&id| {
+                let line = text.line(id)?;
+                Some((
+                    id,
+                    (line.number, text.text(line.content)?.to_owned().into()),
+                ))
+            })
+            .collect();
+        let local_cards = builder
+            .cards
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| (card_lines.get(&c.source.line) == Some(&i)).then_some(i))
+            .collect();
         Self {
+            skipped: skipped
+                .iter()
+                .filter_map(|id| builder.lines.get(id).copied())
+                .collect(),
+            local_cards,
+            plans,
+            short,
+            originals,
+            slots,
             card_lines,
             cards: builder.cards.into(),
             rows: builder.rows.into(),
@@ -471,6 +639,7 @@ impl Builder<'_> {
             parent,
             label: label.into(),
             icon: Some(hbs_ui::icons::Icon::Info),
+            details_only: false,
             detail: detail.map(SharedString::from),
             container,
             initially_folded: folded,
@@ -572,7 +741,7 @@ impl Builder<'_> {
                     {
                         Some(line) => hbs_ui::ui_format!(
                             lang,
-                            "Plan · Resource lane → stop · Line {}",
+                            "Plan · Resource lane → stop · line {}",
                             "계획 · 자원 레인 → stop · 줄 {}",
                             line.number
                         ),
@@ -639,6 +808,21 @@ impl Builder<'_> {
             }
         };
         let index = self.row(&part.source, parent, label, Some(detail), container, folded);
+        self.rows[index].details_only = matches!(
+            &part.kind,
+            ProjectedKind::Action(_)
+                | ProjectedKind::Wait { .. }
+                | ProjectedKind::Ask { .. }
+                | ProjectedKind::Operator { .. }
+                | ProjectedKind::WaitUntil { .. }
+                | ProjectedKind::Window(_)
+                | ProjectedKind::Step { .. }
+                | ProjectedKind::Call(_)
+                | ProjectedKind::Start(_)
+                | ProjectedKind::Attach { .. }
+                | ProjectedKind::Let { .. }
+                | ProjectedKind::Stop { .. }
+        );
         let owner = Some(part.source);
         match &part.kind {
             ProjectedKind::Action(action) => {
@@ -696,6 +880,7 @@ impl Builder<'_> {
             true,
             false,
         );
+        self.rows[index].details_only = true;
         for mark in &window.marks {
             self.mark(mark, index);
         }
@@ -727,7 +912,7 @@ impl Builder<'_> {
                 hbs_ui::ui_format!(lang, "let · Slot {}", "let · 슬롯 {}", slot.0)
             }
         };
-        self.row(
+        let index = self.row(
             &mark.source,
             Some(parent),
             self.raw(&mark.source),
@@ -735,6 +920,7 @@ impl Builder<'_> {
             false,
             false,
         );
+        self.rows[index].details_only = true;
     }
 }
 
@@ -752,19 +938,27 @@ fn repeat_words(lang: hbs_ui::UiLanguage, count: Count) -> String {
 }
 fn window_detail(lang: hbs_ui::UiLanguage, window: &ProjectedWindow) -> String {
     let anchor = match window.anchor {
-        WindowAnchor::Action => lang.label(
-            "Action command (command to response)",
-            "동작 지령(지령부터 응답까지)",
-        ),
-        WindowAnchor::Call => PlanAnchor::CallEnd.label_in(crate::model_language(lang)),
-        WindowAnchor::Block => PlanAnchor::WindowStart.label_in(crate::model_language(lang)),
+        WindowAnchor::Action => PlanAnchor::Action,
+        WindowAnchor::Call => PlanAnchor::CallEnd,
+        WindowAnchor::Block => PlanAnchor::WindowStart,
     };
-    hbs_ui::ui_format!(
-        lang,
-        "Plan · Relative · Anchor {anchor} | {}",
-        "계획 · 상대 · 기준 {anchor} | {}",
-        crate::lanes::window_span(lang, window)
-    )
+    let language = crate::model_language(lang);
+    let mut label = hbs_workspace::plan_interval_text_in(anchor, window.length, language);
+    if window.anchor == WindowAnchor::Action {
+        label.push_str(lang.label(" (from command to response)", " (동작 지령부터 응답까지)"));
+    }
+    if let Some(delay) = window.delay {
+        let delay = hbs_workspace::plan_length_text_in(delay, language);
+        label.push_str(&hbs_ui::ui_format!(
+            lang,
+            " · Start {delay}",
+            " · 시작 {delay}"
+        ));
+    }
+    if window.full {
+        label.push_str(" · full");
+    }
+    label
 }
 fn plan_value(lang: hbs_ui::UiLanguage, value: &PlanValue) -> String {
     let literal = |value| hbs_workspace::value_text_in(value, crate::model_language(lang));
@@ -823,7 +1017,7 @@ mod tests {
         };
         assert_eq!(
             window_detail(hbs_ui::UiLanguage::Korean, &window),
-            "계획 · 상대 · 기준 동작 지령(지령부터 응답까지) | 200 ms ━ 1 s · full"
+            "계획 · 상대 · 기준 동작 지령 · 길이 1 s (동작 지령부터 응답까지) · 시작 200 ms · full"
         );
         window.anchor = WindowAnchor::Call;
         window.delay = None;
@@ -831,7 +1025,7 @@ mod tests {
         window.full = false;
         assert_eq!(
             window_detail(hbs_ui::UiLanguage::Korean, &window),
-            "계획 · 상대 · 기준 call 끝 | 기준 ━ 모름(슬롯 3)"
+            "계획 · 상대 · 기준 call 끝 · 길이 모름(슬롯 3)"
         );
         assert_eq!(
             length(Length::Unknown(LengthUnknown::Action)),
@@ -876,7 +1070,7 @@ mod tests {
         window.anchor = WindowAnchor::Block;
         assert_eq!(
             window_detail(hbs_ui::UiLanguage::Korean, &window),
-            "계획 · 상대 · 기준 창 시작 | 기준 ━ 모름(슬롯 3)"
+            "계획 · 상대 · 기준 창 시작 · 길이 모름(슬롯 3)"
         );
         assert_eq!(
             plan_value(

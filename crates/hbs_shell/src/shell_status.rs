@@ -1,0 +1,550 @@
+//! Panel switches and document indicators in the status bar. The fixed safety action
+//! remains visible while the rest of the bar scrolls in a narrow window.
+use super::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Slot {
+    Panel(Region, usize),
+    Diagnostic(usize),
+    Spacer,
+    Item(usize),
+    Caret,
+    Bench,
+    Choice(usize),
+}
+
+pub(super) struct StatusCell {
+    pub kind: Slot,
+    pub focus: FocusHandle,
+}
+
+impl StatusCell {
+    pub fn for_panels(panels: &[Vec<Content>; 5], items: usize, cx: &mut App) -> Vec<Self> {
+        let mut kinds = Vec::new();
+        let buttons = |r: Region| (0..panels[r.index()].len()).map(move |i| Slot::Panel(r, i));
+        kinds.extend(buttons(Region::Left));
+        kinds.extend((0..hbs_ui::icons::DiagnosticKind::ALL.len()).map(Slot::Diagnostic));
+        kinds.push(Slot::Spacer);
+        kinds.extend((0..items).map(Slot::Item));
+        kinds.extend([Slot::Caret, Slot::Bench]);
+        kinds.extend((0..3).map(Slot::Choice));
+        for r in [Region::Bottom, Region::Right, Region::Auxiliary] {
+            kinds.extend(buttons(r));
+        }
+        kinds
+            .into_iter()
+            .enumerate()
+            .map(|(i, kind)| Self {
+                kind,
+                // A registered item supplies its own focusable control; the shell's
+                // wrapping handle groups and reveals it without creating another stop.
+                focus: if matches!(kind, Slot::Item(_)) {
+                    cx.focus_handle()
+                } else {
+                    focus_handle(i as isize + 1, cx)
+                },
+            })
+            .collect()
+    }
+}
+
+impl Shell {
+    /// Current source-view values prepared by the assembly. Missing diagnostics or a
+    /// missing caret occupy no space. A zero can only come from a completed check.
+    pub fn set_document_indicators(
+        &mut self,
+        diagnostics: [Option<DiagnosticCount>; 4],
+        caret: Option<(usize, usize)>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.diagnostics != diagnostics || self.caret != caret {
+            self.diagnostics = diagnostics;
+            self.caret = caret;
+            cx.notify();
+        }
+    }
+
+    fn status_cell(
+        &self,
+        i: usize,
+        cell: &StatusCell,
+        style: UiStyle,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // The button already contributes its own border and padding at each edge.
+        let button_gap = style.metrics.status_item_gap()
+            - px(style.metrics.padding() + style.metrics.line()) * 2.;
+        let wrap = div()
+            .id(("status-cell", i))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .h_full();
+        let lang = style.language;
+        match cell.kind {
+            Slot::Panel(r, index) => {
+                let panel = &self.panels[r.index()][index];
+                let id = panel.id.clone();
+                let active = self.active[r.index()] == Some(index);
+                let visibility = self.layout.visibility[r.index()];
+                let selected = active && visibility == Visibility::Open;
+                let limited = active && visibility == Visibility::SpaceLimited;
+                let mut label = panel.title.to_string();
+                if let Some(key) = panel.shortcut {
+                    label.push_str("  ");
+                    label.push_str(key);
+                }
+                if limited {
+                    label.push_str(lang.label(" · Limited space", " · 공간 부족"));
+                }
+                let button = Button::new(
+                    ("dock-button", i),
+                    label,
+                    &cell.focus,
+                    self.appearance.clone(),
+                )
+                .icon_only(panel.icon)
+                .status_item()
+                .selected(selected)
+                .on_activate({
+                    let weak = cx.weak_entity();
+                    let id = id.clone();
+                    move |window, cx| {
+                        let _ = weak.update(cx, |shell, cx| {
+                            if shell.layer.is_some() {
+                                return;
+                            }
+                            if shell.active[r.index()] == Some(index)
+                                && shell.state.regions[r.index()].open
+                            {
+                                shell.set_open(r, false, window, cx);
+                            } else {
+                                // The id and index come from this shell's registration.
+                                let _ = shell.activate_panel(&id, false, window, cx);
+                            }
+                        });
+                    }
+                });
+                let button = div()
+                    .when(selected, |d| {
+                        let id = id.clone();
+                        d.debug_selector(move || format!("shell-dock-selected-{id}"))
+                    })
+                    .child(button);
+                wrap.mr(button_gap)
+                    .debug_selector(move || format!("shell-dock-button-{id}"))
+                    .child(button)
+                    .when(limited, |row| {
+                        row.text_size(px(style.metrics.secondary_size()))
+                            .text_color(style.theme.color(Token::TextMuted))
+                            .child(hbs_ui::painted_text(
+                                lang.label("Limited space", "공간 부족"),
+                            ))
+                    })
+                    .into_any_element()
+            }
+            Slot::Diagnostic(n) => {
+                let kind = hbs_ui::icons::DiagnosticKind::ALL[n];
+                let count = self
+                    .active_tab
+                    .as_ref()
+                    .and(self.diagnostics[n].as_ref())
+                    .filter(|count| count.number.as_ref() != "0" || kind.shows_zero());
+                wrap.when_some(count, |wrap, indicator| {
+                    let zero = indicator.number.as_ref() == "0";
+                    wrap.mr(button_gap)
+                        .debug_selector(move || format!("shell-status-diagnostic-{kind:?}"))
+                        .child(
+                            Button::new(
+                                ("status-diagnostic", n),
+                                indicator.number.clone(),
+                                &cell.focus,
+                                self.appearance.clone(),
+                            )
+                            .status_item()
+                            .tooltip_label(indicator.tooltip.clone())
+                            .icon(kind.icon())
+                            .icon_color(if zero { Token::TextMuted } else { kind.color() })
+                            .on_activate(|window, cx| {
+                                window.dispatch_action(Box::new(ShowProblems), cx)
+                            }),
+                        )
+                })
+                .into_any_element()
+            }
+            Slot::Spacer => div()
+                .flex_1()
+                .min_w(px(style.metrics.space()))
+                .into_any_element(),
+            Slot::Item(index) => wrap
+                .track_focus(&cell.focus)
+                .tab_index(i as isize + 1)
+                .tab_stop(false)
+                .tab_group()
+                .child(self.status[index].clone())
+                .into_any_element(),
+            Slot::Caret => wrap
+                .text_size(px(style.metrics.secondary_size()))
+                .text_color(style.theme.color(Token::TextMuted))
+                .children(
+                    self.active_tab
+                        .as_ref()
+                        .and(self.caret)
+                        .map(|(line, column)| {
+                            hbs_ui::painted_text(hbs_ui::ui_format!(
+                                lang,
+                                "Ln {line}, Col {column}",
+                                "{line}줄, {column}칸"
+                            ))
+                        }),
+                )
+                .into_any_element(),
+            Slot::Bench => {
+                if let Some(label) = &self.bench_status {
+                    let label = label.clone();
+                    let selector = format!("bench-status-{label}");
+                    wrap.debug_selector(move || selector.clone())
+                        .children(
+                            hbs_ui::StatusLabel::new(
+                                label,
+                                self.bench_style.icon,
+                                self.bench_style.tone,
+                                self.appearance.clone(),
+                            )
+                            .ok()
+                            .map(hbs_ui::StatusLabel::status_bar),
+                        )
+                        .into_any_element()
+                } else {
+                    wrap.into_any_element()
+                }
+            }
+            Slot::Choice(index) => {
+                let (choice, id) = [
+                    (ContextChoice::Dut, "status-pick-dut"),
+                    (ContextChoice::Bench, "status-pick-bench"),
+                    (ContextChoice::Target, "status-pick-target"),
+                ][index];
+                wrap.when_some(self.choice_labels.as_ref(), |wrap, (labels, reason)| {
+                    let weak = cx.weak_entity();
+                    wrap.mr(button_gap).child(
+                        Button::new(
+                            id,
+                            context_label(&labels[index], self.choice_restored[index], lang),
+                            &cell.focus,
+                            self.appearance.clone(),
+                        )
+                        .status_item()
+                        .disabled_reason(reason.clone())
+                        .on_activate(move |_, cx| {
+                            let _ = weak.update(cx, |_, cx| cx.emit(choice));
+                        }),
+                    )
+                })
+                .into_any_element()
+            }
+        }
+    }
+
+    pub(super) fn status_bar(
+        &self,
+        style: UiStyle,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let focused_item = self
+            .cells
+            .iter()
+            .position(|cell| cell.focus.contains_focused(window, cx));
+        let mut row = div()
+            .id("status-scroll")
+            .debug_selector(|| "shell-status-scroll".into())
+            .flex()
+            .min_w_0()
+            .flex_1()
+            .h_full()
+            .items_center()
+            .overflow_x_scroll()
+            .track_scroll(&self.status_scroll);
+        for (i, cell) in self.cells.iter().enumerate() {
+            let start_group = matches!(
+                cell.kind,
+                Slot::Diagnostic(0) | Slot::Choice(0) | Slot::Panel(Region::Bottom, 0)
+            );
+            row = row.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_shrink_0()
+                    .when(cell.kind == Slot::Spacer, |spacer| spacer.flex_1())
+                    .when(start_group, |group| {
+                        group.child(
+                            div()
+                                .w(px(style.metrics.line()))
+                                .h(px(style.metrics.rem_pixels(1.0)))
+                                .mx(
+                                    (style.metrics.status_group_gap() - px(style.metrics.line()))
+                                        / 2.,
+                                )
+                                .bg(style.theme.color(Token::BorderVariant)),
+                        )
+                    })
+                    .child(self.status_cell(i, cell, style, cx)),
+            );
+        }
+        let mut content = div()
+            .px(px(style.metrics.rem_pixels(6. / 14.)))
+            .flex()
+            .items_center()
+            .size_full()
+            .border_t_1()
+            .border_color(style.theme.color(Token::BorderVariant));
+        if self.safety_drawn() {
+            content = content.child(
+                div()
+                    .debug_selector(|| "shell-safe-first".into())
+                    .flex_shrink_0()
+                    .child(
+                        Button::new(
+                            "bench-safe",
+                            style.language.label("Make safe", "안전 상태로"),
+                            &self.safety_focus,
+                            self.appearance.clone(),
+                        )
+                        .unavailable(self.safety_reason.as_ref().map(|reason| {
+                            SharedString::from(hbs_ui::ui_format!(
+                                style.language,
+                                "Unavailable ({reason})",
+                                "쓸 수 없음({reason})"
+                            ))
+                        }))
+                        .on_activate(|window, cx| {
+                            window.dispatch_action(Box::new(crate::MakeSafe), cx)
+                        }),
+                    ),
+            );
+        }
+        let scroll = self.status_scroll.clone();
+        let weak = cx.weak_entity();
+        place(
+            self.status_focus
+                .element("status", style, content.child(row))
+                .bg(style.theme.color(Token::StatusBarBackground))
+                .child(probe(self.frame.clone(), Probe::Status))
+                .child(
+                    canvas(
+                        |_, _, _| {},
+                        move |_, _, _, cx| {
+                            // A resize can clip the focused item without a new focus event.
+                            let Some((index, item)) = focused_item
+                                .and_then(|i| scroll.bounds_for_item(i).map(|b| (i, b)))
+                            else {
+                                return;
+                            };
+                            let viewport = scroll.bounds();
+                            let left = item.left() + scroll.offset().x;
+                            let right = item.right() + scroll.offset().x;
+                            let clipped = if item.size.width > viewport.size.width {
+                                (left - viewport.left()).abs() > px(0.01)
+                            } else {
+                                left < viewport.left() - px(0.01)
+                                    || right > viewport.right() + px(0.01)
+                            };
+                            if clipped {
+                                scroll.scroll_to_item(index);
+                                let _ = weak.update(cx, |_, cx| cx.notify());
+                            }
+                        },
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                ),
+            self.layout.status,
+        )
+    }
+
+    pub(super) fn dock_header(
+        &self,
+        region: Region,
+        index: usize,
+        style: UiStyle,
+    ) -> impl IntoElement {
+        let panel = &self.panels[region.index()][index];
+        let key = panel.id.clone();
+        let title_id = panel.id.clone();
+        let subtitle_id = panel.id.clone();
+        let menu_id = panel.id.clone();
+        let parts = panel.header.as_ref();
+        let tools = parts.and_then(|header| header.tools.as_ref());
+        let gap = px(style
+            .metrics
+            .rem_pixels(if tools.is_some() { 2. } else { 6. } / 14.));
+        let names = div()
+            .min_w_0()
+            .flex_1()
+            .flex()
+            .items_center()
+            .gap(px(style.metrics.rem_pixels(6. / 14.)))
+            .overflow_hidden()
+            .child(
+                div()
+                    .debug_selector(move || format!("shell-panel-title-{title_id}"))
+                    .min_w_0()
+                    .child(
+                        hbs_ui::TruncatedLabel::new(
+                            "panel-header-title",
+                            panel.title.to_uppercase(),
+                            self.appearance.clone(),
+                        )
+                        .heading(),
+                    ),
+            )
+            .child(
+                div()
+                    .debug_selector(move || format!("shell-panel-subtitle-{subtitle_id}"))
+                    .min_w_0()
+                    .flex_1()
+                    .overflow_hidden()
+                    .text_size(px(style.metrics.body_size()))
+                    .children(parts.and_then(|p| p.subtitle.clone())),
+            );
+        div()
+            .debug_selector(move || format!("shell-dock-header-{key}"))
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .min_w_0()
+            .h(px(style.metrics.tab_height()))
+            .pl(px(style.metrics.rem_pixels(10. / 14.)))
+            .pr(px(style.metrics.rem_pixels(6. / 14.)))
+            .gap(gap)
+            .border_b_1()
+            .border_color(style.theme.color(Token::BorderVariant))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(gap)
+                    .child(names)
+                    .children(tools.map(|tools| {
+                        let scroll = tools.scroll.clone();
+                        let last_overflow = tools.last_overflow.clone();
+                        let id = panel.id.clone();
+                        div()
+                            .on_children_prepainted(move |_, window, _| {
+                                let max = scroll.max_offset().x;
+                                if max != last_overflow.replace(max) && max > px(0.) {
+                                    // When zoom or the tools change, first show their trailing status.
+                                    // At a stable width the user can scroll back to every action.
+                                    scroll.set_offset(gpui::point(-max, px(0.)));
+                                    window.refresh();
+                                }
+                            })
+                            .id(("panel-header-tools", region.index()))
+                            .debug_selector(move || format!("shell-panel-tools-{id}"))
+                            .min_w_0()
+                            .flex()
+                            .overflow_x_scroll()
+                            .track_scroll(&tools.scroll)
+                            .child(div().flex_none().child(tools.view.clone()))
+                    })),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .debug_selector(move || format!("shell-panel-menu-{menu_id}"))
+                    .child(panel.more.clone()),
+            )
+    }
+
+    pub(super) fn watch_header_menus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        for region in Region::ALL {
+            for (index, panel) in self.panels[region.index()].iter().enumerate() {
+                cx.subscribe_in(
+                    &panel.more,
+                    window,
+                    move |shell, _, _: &MenuOpened, window, cx| {
+                        shell.sync_open_menu(window, cx);
+                        shell.populate_header_menu(region, index, cx);
+                    },
+                )
+                .detach();
+                cx.subscribe_in(
+                    &panel.more,
+                    window,
+                    move |shell, _, event: &MenuSelected, window, cx| {
+                        let panel = &shell.panels[region.index()][index];
+                        if let Some(item) = panel.menu_rows.get(event.index) {
+                            let choose = item.choose.clone();
+                            let child = event.child;
+                            window.defer(cx, move |w, cx| choose(child, w, cx));
+                        } else if event.index == panel.menu_rows.len() {
+                            shell.set_open(region, false, window, cx);
+                        }
+                    },
+                )
+                .detach();
+            }
+        }
+    }
+
+    fn populate_header_menu(&mut self, region: Region, index: usize, cx: &mut Context<Self>) {
+        let panel = &self.panels[region.index()][index];
+        let mut rows = panel
+            .header
+            .as_ref()
+            .and_then(|parts| parts.more.as_ref())
+            .map_or_else(Vec::new, |items| items(cx));
+        if let Some((group, commands)) = panel.menu_group
+            && let Some(range) = group_range(self.menu.read(cx), group)
+        {
+            let shell = cx.weak_entity();
+            let indices: Vec<_> = if commands.is_empty() {
+                range.collect()
+            } else {
+                commands
+                    .iter()
+                    .filter_map(|id| {
+                        range
+                            .clone()
+                            .find(|&i| self.menu_items[i].command.as_deref() == Some(*id))
+                    })
+                    .collect()
+            };
+            for i in indices {
+                let target = shell.clone();
+                rows.push(crate::PanelMenuItem::new(
+                    self.menu.read(cx).entries()[i].clone(),
+                    move |child, window, cx| {
+                        let _ =
+                            target.update(cx, |s, cx| s.choose_menu_entry(i, child, window, cx));
+                    },
+                ));
+            }
+        }
+        let mut entries: Vec<_> = rows.iter().map(|r| r.entry.clone()).collect();
+        entries.push(close_entry());
+        panel
+            .more
+            .update(cx, |m, cx| m.refresh_open_entries(entries, cx));
+        self.panels[region.index()][index].menu_rows = rows;
+    }
+}
+
+pub(super) fn close_entry() -> hbs_ui::menu::MenuEntry {
+    let hbs_ui::UiPhrase { english, korean } = hbs_ui::UiPhrase::new("Close panel", "패널 닫기");
+    hbs_ui::menu::MenuEntry::new(korean).with_english(Some(english.into()))
+}
+fn group_range(menu: &Menu, group: hbs_ui::UiPhrase) -> Option<std::ops::Range<usize>> {
+    let groups = menu.groups();
+    let index = groups.iter().position(|(g, _)| *g == group)?;
+    let start = groups[index].1;
+    let end = groups
+        .get(index + 1)
+        .map_or(menu.entries().len(), |(_, first)| *first);
+    (start <= end && end <= menu.entries().len()).then_some(start..end)
+}

@@ -24,6 +24,8 @@
 //! pack place the executable gives (49.29).
 
 mod app_window;
+#[cfg(feature = "fixtures")]
+pub use app_window::BackgroundScene;
 mod assembly;
 mod commands;
 mod commands_part2;
@@ -38,10 +40,11 @@ mod text;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 
+pub use assembly::menu::{MENU, MenuSection, MenuTarget};
 pub use assembly::{Assembly, AssemblyEvent, Models, StartError};
 pub use commands::{
     COMMAND_CLOSE_WINDOW, COMMAND_EDITOR_FIND, COMMAND_EDITOR_REPLACE, COMMAND_NEW_DOCUMENT,
-    COMMAND_OPEN_FOLDER, COMMAND_OPEN_SETTINGS_FILE, COMMAND_RESCAN, COMMANDS, MENU,
+    COMMAND_OPEN_FOLDER, COMMAND_OPEN_SETTINGS_FILE, COMMAND_RESCAN, COMMANDS,
     UNAVAILABLE_NO_FOLDER, UNAVAILABLE_NO_SETTINGS_FILE, UNAVAILABLE_NO_SETTINGS_FOLDER,
     UNAVAILABLE_PENDING,
 };

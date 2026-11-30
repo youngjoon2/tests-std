@@ -1,5 +1,5 @@
 //! Only the displayed run and observation token authorize a live control.
-use crate::{ActionState, RunPanel, RunPanelError, launch::error, panel::button_text};
+use crate::{ActionState, RunPanel, RunPanelError, launch::error};
 use gpui::{AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, div};
 use hbs_runs::{
     DebugChanged, DebugOperation, DebugState, Known, Phase, RunId, RunTarget, RunView,
@@ -12,6 +12,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) const BUTTONS: [(Icon, &str); 5] = [
+    (Icon::Run, "F5"),
+    (Icon::Pause, "F6"),
+    (Icon::StepOver, "F10"),
+    (Icon::StepInto, "F11"),
+    (Icon::StepOut, "Shift+F11"),
+];
 /// The debug toolbar's five operations with their button ids and labels: a run's toolbar and
 /// the plan replay's (`replay.rs`) are the same buttons.
 pub(crate) fn commands(
@@ -40,6 +47,7 @@ pub(crate) fn commands(
 pub struct DebugFrame {
     pub id: RunId,
     pub observation: Arc<DebugChanged>,
+    pub state: SharedString,
     pub position: SharedString,
     pub timestamp: SharedString,
     pub bench_power: Option<SharedString>,
@@ -92,15 +100,15 @@ pub(crate) fn clock_text(lang: hbs_ui::UiLanguage, clock: &Known<ClockName>) -> 
 pub(crate) fn reason_text(lang: hbs_ui::UiLanguage, reason: DebugUnavailable) -> &'static str {
     use DebugUnavailable::*;
     match reason {
-        NothingRunning => hbs_schema::language::StatusWord::NoActiveRun.label_with(lang.labels()),
-        PlanEnd => lang.label("End of plan", "계획 끝"),
-        Stale => hbs_schema::language::StatusWord::Stale.label_with(lang.labels()),
-        RoundsUnknown => lang.label("Iteration count unknown", "반복 횟수 알 수 없음"),
-        AlreadyEnded => hbs_schema::language::StatusWord::Finished.label_with(lang.labels()),
-        NotHalted => hbs_schema::language::StatusWord::Running.label_with(lang.labels()),
-        AlreadyHalted => lang.label("Run already paused", "이미 멈춘 실행"),
-        StopRequested => hbs_schema::language::StatusWord::StopRequested.label_with(lang.labels()),
-        StateUnknown => lang.label("Debug state unknown", "디버그 상태 알 수 없음"),
+        NothingRunning => lang.label("no active run", "진행 중인 실행 없음"),
+        PlanEnd => lang.label("end of plan", "계획 끝"),
+        Stale => lang.label("stale", "낡음"),
+        RoundsUnknown => lang.label("iteration count unknown", "반복 횟수 알 수 없음"),
+        AlreadyEnded => lang.label("finished", "끝남"),
+        NotHalted => lang.label("running", "실행 중"),
+        AlreadyHalted => lang.label("run already paused", "이미 멈춘 실행"),
+        StopRequested => lang.label("stop requested", "정지 요청됨"),
+        StateUnknown => lang.label("debug state unknown", "디버그 상태 알 수 없음"),
         // The second stop was accepted: the Stop is off with the reason the run panel gives a
         // run that is not a debug run (S3-C decisions 93.3).
         StopAlreadyRequested => crate::panel::STOP_ALREADY_REQUESTED.text(lang),
@@ -144,16 +152,11 @@ pub(super) fn frame(lang: hbs_ui::UiLanguage, run: &RunView) -> Option<DebugFram
             hbs_schema::language::StatusWord::ValueUnknownToThisVersion.label_with(lang.labels())
         ),
     };
+    let state_word = SharedString::from(state.clone());
     let position = if run.phase == Phase::Ended {
         state
     } else if let Some(step) = &d.step {
-        // The file of the line too: a group of another file can hold it (FR-UXB-26).
-        hbs_ui::ui_format!(
-            lang,
-            "{state} · Execution position · {}",
-            "{state} · 실행 중 위치 · {}",
-            crate::line_place(lang, &run.request, step)
-        )
+        hbs_ui::ui_format!(lang, "{state} · line {}", "{state} · {}줄", step.line)
     } else {
         state
     };
@@ -163,8 +166,8 @@ pub(super) fn frame(lang: hbs_ui::UiLanguage, run: &RunView) -> Option<DebugFram
             // In its largest unit, exactly, with its clock (FR-UXB-26).
             hbs_ui::ui_format!(
                 lang,
-                "Observation time · {} · {clock} clock",
-                "관찰 시각 · {} · {clock} 시계",
+                "{} · {clock} clock",
+                "{} · {clock} 시계",
                 hbs_runs::time_text::nanos_text(n.0)
             )
         }
@@ -181,13 +184,14 @@ pub(super) fn frame(lang: hbs_ui::UiLanguage, run: &RunView) -> Option<DebugFram
         ActionState::Enabled
     } else {
         ActionState::Unavailable(
-            lang.label("No timed bench pause", "기한 있는 벤치 일시 정지 없음")
+            lang.label("no timed bench pause", "기한 있는 벤치 일시 정지 없음")
                 .into(),
         )
     };
     Some(DebugFrame {
         id: run.id,
         observation: d.clone(),
+        state: state_word,
         position: position.into(),
         timestamp: timestamp.into(),
         bench_power: (run.phase != Phase::Ended
@@ -287,70 +291,71 @@ impl RunPanel {
     }
     pub(super) fn debug_toolbar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let lang = self.appearance.read(cx).snapshot().language;
-        let d = self.frame.debug.as_ref()?;
-        let mut controls = div().flex().flex_wrap();
-        let current = self.snapshot.current.as_ref()?;
-        for (i, (id, label, state, op)) in commands(lang)
-            .iter()
-            .enumerate()
-            .map(|(i, (cmd, id, label))| {
-                (*id, *label, &d.actions[i], current.debug_action(*cmd).ok())
-            })
-            .chain(std::iter::once((
-                "debug-keep",
-                hbs_schema::language::StatusWord::ExtendPause.label_with(lang.labels()),
-                &d.keep,
-                Some(DebugOperation::KeepPaused),
-            )))
-            .enumerate()
-        {
-            let (run, token) = (d.id, d.observation.token);
-            let this = cx.weak_entity();
+        let debug = self.frame.debug.as_ref();
+        let mut controls = div().flex().items_center();
+        for (i, (cmd, id, label)) in commands(lang).into_iter().enumerate() {
+            let (icon, key) = BUTTONS[i];
+            let unavailable = debug.map_or_else(
+                || {
+                    Some(
+                        lang.label(
+                            "Unavailable (no active debug run)",
+                            "쓸 수 없음(디버그 실행 없음)",
+                        )
+                        .into(),
+                    )
+                },
+                |d| crate::panel::reason(lang, Some(&d.actions[i])),
+            );
+            let action = debug.and_then(|d| {
+                Some((
+                    d.id,
+                    d.observation.token,
+                    self.snapshot.current.as_ref()?.debug_action(cmd).ok()?,
+                ))
+            });
+            let v = cx.weak_entity();
             controls = controls.child(
                 Button::new(
                     id,
-                    button_text(lang, label, Some(state)),
+                    format!("{label}  {key}"),
                     &self.focus[3 + i],
                     self.appearance.clone(),
                 )
-                .disabled(state != &ActionState::Enabled)
+                .icon_only(icon)
+                .disabled_reason(unavailable)
                 .on_activate(move |_, cx| {
-                    if let Some(op) = op {
-                        let _ = this.update(cx, |v, cx| {
-                            if let Err(e) = v.send_debug(run, token, op, cx) {
-                                v.notice(crate::words(|lang| e.text(lang)), cx);
+                    if let Some((id, token, op)) = action {
+                        let _ = v.update(cx, |p, cx| {
+                            if let Err(e) = p.send_debug(id, token, op, cx) {
+                                p.notice(crate::words(|lang| e.text(lang)), cx);
                             }
                         });
                     }
                 }),
             );
         }
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .child(crate::label(
-                    lang,
-                    d.position.clone(),
-                    Icon::Info,
-                    &self.appearance,
-                ))
-                // The powered bench and the pause limit are states: icon and words (ux.md 3,
-                // FR-UXB-10).
-                .children(
-                    d.bench_power
-                        .clone()
-                        .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
+        if let Some(d) = debug.filter(|d| d.remaining.is_some()) {
+            let (id, token) = (d.id, d.observation.token);
+            let v = cx.weak_entity();
+            controls = controls.child(
+                Button::new(
+                    "debug-keep",
+                    hbs_schema::language::StatusWord::ExtendPause.label_with(lang.labels()),
+                    &self.focus[8],
+                    self.appearance.clone(),
                 )
-                .child(d.timestamp.clone())
-                .children(
-                    d.remaining
-                        .clone()
-                        .map(|text| crate::label(lang, text, Icon::Warning, &self.appearance)),
-                )
-                .child(controls)
-                .into_any_element(),
-        )
+                .disabled_reason(crate::panel::reason(lang, Some(&d.keep)))
+                .on_activate(move |_, cx| {
+                    let _ = v.update(cx, |p, cx| {
+                        if let Err(e) = p.send_debug(id, token, DebugOperation::KeepPaused, cx) {
+                            p.notice(crate::words(|l| e.text(l)), cx);
+                        }
+                    });
+                }),
+            );
+        }
+        Some(controls.into_any_element())
     }
 }
 

@@ -35,6 +35,24 @@ fn frame(h: &mut Harness<ProblemsView>) -> ProblemsFrame {
     h.update(|v, _, cx| v.frame(cx))
 }
 
+// Empty and occupied status cells align the layer names in either scope.
+fn assert_layer_alignment(h: &mut Harness<ProblemsView>, rows: &[hbs_ui::tree::TreeRowFrame]) {
+    let mut left = |with_icon| {
+        let Some(row) = rows
+            .iter()
+            .find(|row| row.depth == 1 && row.detail.is_none() && row.icon.is_some() == with_icon)
+        else {
+            panic!("missing layer with status icon = {with_icon}");
+        };
+        let selector = Box::leak(format!("tree-label-{}", row.index).into_boxed_str());
+        let Some(bounds) = h.cx.debug_bounds(selector) else {
+            panic!("missing layer label {}", row.index);
+        };
+        bounds.left()
+    };
+    assert_eq!(left(false), left(true));
+}
+
 #[gpui::test]
 fn real_project_groups_open_files_and_preserves_location_on_enter(cx: &mut TestAppContext) {
     let mut h = open(cx);
@@ -70,12 +88,16 @@ fn real_project_groups_open_files_and_preserves_location_on_enter(cx: &mut TestA
     assert!(initial.painted.iter().any(|r| r.label.as_deref()
         == Some("DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 고르지 않음)")
         && r.icon == Some(hbs_ui::icons::Icon::Warning)));
-    assert!(initial.painted.iter().any(|r| {
-        r.label
-            .as_deref()
-            .is_some_and(|s| s.contains("window-not-attached"))
-            && r.detail.as_deref().is_some_and(|s| s.contains("현재"))
-            && r.icon == Some(hbs_ui::icons::Icon::Warning)
+    assert!(initial.files.as_ref().is_some_and(|files| {
+        files.iter().flat_map(|f| f.rows.iter()).any(|finding| {
+            finding.kind.as_ref() == "window-not-attached"
+                && initial.painted.iter().any(|r| {
+                    r.detail.as_deref()
+                        == Some(format!("{}:{}", finding.line, finding.column).as_str())
+                        && r.label.as_deref() == Some(finding.message.as_ref())
+                        && r.icon == Some(hbs_ui::icons::Icon::Warning)
+                })
+        })
     }));
     let files = initial.files.unwrap_or_else(|| panic!("no file groups"));
     assert_eq!(files.len(), 2);
@@ -206,7 +228,7 @@ fn a_context_change_marks_the_previous_publication_and_a_new_key_restores_counts
     assert!(stale.painted.iter().any(|r| {
         r.label
             .as_deref()
-            .is_some_and(|l| l.starts_with("텍스트:") && l.ends_with("현재"))
+            .is_some_and(|l| l.starts_with("텍스트 · ") && !l.contains("낡음"))
     }));
     // Hold the completed old bench layer to inspect its age against the actual new context.
     let mut before = (*new).clone();
@@ -310,4 +332,35 @@ fn ten_thousand_findings_preserve_every_result_and_construct_only_visible_rows(
             .iter()
             .all(|layer| *layer == LayerRecord::Searching)
     );
+}
+
+#[gpui::test]
+fn scope_choices_and_check_project_stay_separate_at_ui14(cx: &mut TestAppContext) {
+    for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        let mut h = Harness::open(cx, &["tests/boot.hbt"], |_, s, a, w, c| {
+            a.update(c, |look, cx| {
+                let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+                look.set_fonts(font, font, cx);
+                look.set_language(lang, cx);
+            });
+            create_problems(
+                ProblemsServices::new(s.documents, s.navigator, s.analysis),
+                a,
+                0,
+                w,
+                c,
+            )
+        });
+        h.draw();
+        let mut end = gpui::px(0.);
+        for id in [
+            "problems-open-documents-label",
+            "problems-project-label",
+            "problems-check-project-label",
+        ] {
+            let b = h.cx.debug_bounds(id).unwrap();
+            assert!(b.left() >= end && b.size.width > gpui::px(0.));
+            end = b.right();
+        }
+    }
 }

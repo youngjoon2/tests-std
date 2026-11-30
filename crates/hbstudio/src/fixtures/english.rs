@@ -36,15 +36,15 @@ pub fn expected_english_titles() -> Vec<(&'static str, &'static str)> {
             "hbstudio.workspace.pick_dut",
             "Workspace: Choose DUT profile",
         ),
-        ("shell.run.start", "Run: Start"),
+        ("shell.run.start", "Run: Start run"),
         ("shell.run.stop", "Run: Stop"),
-        ("shell.run.rerun", "Run: Rerun last run"),
+        ("shell.run.rerun", "Run: Rerun last"),
     ]
 }
 
-/// The English labels of the app menu, in the order of `part1::expected_menu`.
-pub fn expected_menu_english() -> [&'static str; 5] {
-    ["Open folder", "New document", "Save", "Settings", "Quit"]
+/// The seven menu headings in the confirmed title bar.
+pub fn expected_menu_english() -> [&'static str; 7] {
+    ["File", "Edit", "View", "Run", "Debug", "Bench", "Help"]
 }
 
 /// The English answers of the changed-on-disk question, in the order of

@@ -8,7 +8,7 @@ use hbs_schema::{Digest, ScopeSeg, StepRef, Verdict};
 use hbs_text::{LineLink, compare_lines};
 use hbs_ui::{
     icons::Icon,
-    tree::{TreeRow, TreeSource},
+    tree::{TreeDetailStyle, TreeRow, TreeRowStyle, TreeSource},
 };
 use hbs_workspace::{DocumentId, DocumentSnapshot};
 use std::{
@@ -21,6 +21,7 @@ use std::{
 pub(crate) struct Item {
     pub label: gpui::SharedString,
     pub detail: Option<gpui::SharedString>,
+    pub detail_style: TreeDetailStyle,
     pub icon: Icon,
     pub result: Option<usize>,
     /// The cause row ([`crate::ShownRecord::causes`]) this item draws.
@@ -30,6 +31,11 @@ pub(crate) struct Item {
     /// A failure the next and previous failure go to (FX-RES): a result row whose verdict is
     /// one of [`failing`], or a cause row.
     pub failure: bool,
+    pub parent: Option<usize>,
+    pub depth: u16,
+    pub end: usize,
+    pub facts: Option<gpui::SharedString>,
+    evidence_prefix: Option<usize>,
     /// The row stays when only failures are shown (FX-RES): the record's head, a failure, the
     /// evidence of a failing result, and the rows of what went wrong with the run (refusal,
     /// stop, arming refusal, incomplete record, torn line).
@@ -40,11 +46,17 @@ impl Item {
         Self {
             label: text.into(),
             detail: None,
+            detail_style: TreeDetailStyle::default(),
             icon,
             result: None,
             cause: None,
             unrun: None,
             failure: false,
+            parent: None,
+            depth: 0,
+            end: 0,
+            facts: None,
+            evidence_prefix: None,
             kept: false,
         }
     }
@@ -73,6 +85,7 @@ pub(crate) enum RowRef {
 }
 #[derive(Clone, Default)]
 pub(crate) struct Items {
+    pub history: bool,
     pub language: hbs_ui::UiLanguage,
     pub items: Arc<[Item]>,
     pub shown: Option<Arc<ShownRecord>>,
@@ -83,6 +96,10 @@ pub(crate) struct Items {
     pub kept: Arc<[usize]>,
     /// The items the tree shows when only some are: `None` shows them all.
     pub only: Option<Arc<[usize]>>,
+    pub header: Arc<[Item]>,
+    pub folded: std::collections::BTreeSet<usize>,
+    // (first hidden position, end, visible offset, cumulative number hidden).
+    pub(super) hidden: Vec<(usize, usize, usize, usize)>,
 }
 impl Items {
     /// The item with the tree row id `id`, and its number among [`Self::items`].
@@ -104,9 +121,31 @@ impl Items {
     }
     /// The item the tree's visible row `row` draws.
     fn visible(&self, row: usize) -> Option<usize> {
-        match &self.only {
-            Some(only) => only.get(row).copied(),
-            None => (row < self.items.len()).then_some(row),
+        if row >= self.len() {
+            return None;
+        }
+        let n = self.hidden.partition_point(|r| r.2 <= row);
+        let pos = row + n.checked_sub(1).map_or(0, |i| self.hidden[i].3);
+        Some(self.only.as_ref().map_or(pos, |list| list[pos]))
+    }
+    fn logical(&self, index: usize) -> usize {
+        self.only
+            .as_ref()
+            .map_or(index, |list| list.partition_point(|i| *i < index))
+    }
+    pub fn filter(&mut self, failures_only: bool) {
+        self.only = failures_only.then(|| self.kept.clone());
+        self.hidden.clear();
+        let mut removed = 0;
+        for &index in &self.folded {
+            let start = self.logical(index + 1);
+            let end = self.logical(self.items[index].end);
+            if start >= end || self.hidden.last().is_some_and(|r| start < r.1) {
+                continue;
+            }
+            let offset = start - removed;
+            removed += end - start;
+            self.hidden.push((start, end, offset, removed));
         }
     }
 }
@@ -115,51 +154,104 @@ impl TreeSource for Items {
         self.only
             .as_ref()
             .map_or(self.items.len(), |only| only.len())
+            - self.hidden.last().map_or(0, |r| r.3)
     }
     fn row(&self, row: usize) -> Option<TreeRow> {
         let lang = self.language;
         let i = self.visible(row)?;
         let item = self.items.get(i)?;
-        // The file and the line of the row, then its link to the open document (FR-UXB-26).
-        let place = |file: &Option<Arc<str>>, line: u32, link: &LinkState| {
-            Some(
-                format!(
-                    "{} · {}",
-                    words::line_place(lang, file.as_deref(), line),
-                    words::link(lang, link)
-                )
-                .into(),
-            )
-        };
+        let place = |line: u32| Some(hbs_ui::ui_format!(lang, "line {line}", "{line}줄").into());
         let shown = self.shown.as_ref();
         let detail = match (
             item.result.and_then(|n| shown?.rows.get(n)),
             item.cause.and_then(|n| shown?.causes.get(n)),
             item.unrun.and_then(|n| shown?.unrun.get(n)),
         ) {
-            (Some(row), _, _) => place(&row.file, row.step.line, &row.link),
-            (None, Some(cause), _) => place(&cause.file, cause.step.line, &cause.link),
-            (None, None, Some(unrun)) => place(&unrun.file, unrun.step.line, &unrun.link),
+            (Some(row), _, _) => place(row.step.line),
+            (None, Some(cause), _) => place(cause.step.line),
+            (None, None, Some(unrun)) => place(unrun.step.line),
             (None, None, None) => item.detail.clone(),
         };
         Some(TreeRow {
             id: self.id_of(i),
-            depth: 0,
+            depth: item.depth,
             label: item.label.clone(),
             detail,
-            icon: Some(item.icon),
-            expanded: None,
+            icon: (!self.history && item.evidence_prefix.is_none()).then_some(item.icon),
+            expanded: (item.end > i + 1).then(|| !self.folded.contains(&i)),
         })
     }
-    fn parent(&self, _: usize) -> Option<usize> {
-        None
+    fn row_label_style(&self, row: usize) -> hbs_ui::tree::TreeLabelStyle {
+        self.visible(row)
+            .and_then(|index| self.items[index].evidence_prefix)
+            .map_or(hbs_ui::tree::TreeLabelStyle::Default, |bytes| {
+                hbs_ui::tree::TreeLabelStyle::MutedPrefix { bytes }
+            })
+    }
+    fn row_style(&self, row: usize) -> TreeRowStyle {
+        TreeRowStyle {
+            detail: self
+                .visible(row)
+                .map_or(TreeDetailStyle::Note, |i| self.items[i].detail_style),
+            ..TreeRowStyle::default()
+        }
+    }
+    fn row_tooltip(&self, row: usize) -> Option<gpui::SharedString> {
+        let item = self.items.get(self.visible(row)?)?;
+        let shown = self.shown.as_deref();
+        let place = item
+            .result
+            .and_then(|i| shown?.rows.get(i).map(|r| (&r.file, r.step.line, &r.link)))
+            .or_else(|| {
+                item.cause.and_then(|i| {
+                    shown?
+                        .causes
+                        .get(i)
+                        .map(|r| (&r.file, r.step.line, &r.link))
+                })
+            })
+            .or_else(|| {
+                item.unrun
+                    .and_then(|i| shown?.unrun.get(i).map(|r| (&r.file, r.step.line, &r.link)))
+            });
+        place
+            .map(|(file, line, link)| {
+                format!(
+                    "{} · {} · {}",
+                    item.facts.as_ref().unwrap_or(&item.label),
+                    words::line_place(self.language, file.as_deref(), line),
+                    words::link(self.language, link)
+                )
+                .into()
+            })
+            .or_else(|| item.facts.clone())
+    }
+    fn row_icon_color(&self, row: usize) -> Option<hbs_ui::theme::Token> {
+        use hbs_ui::theme::Token;
+        match self.items.get(self.visible(row)?)?.icon {
+            Icon::Success => Some(Token::Success),
+            Icon::Error => Some(Token::Error),
+            Icon::Warning => Some(Token::Warning),
+            _ => None,
+        }
+    }
+    fn parent(&self, row: usize) -> Option<usize> {
+        let parent = self.items.get(self.visible(row)?)?.parent?;
+        self.position(&self.id_of(parent))
     }
     /// The row of an id is a search of the shown items (they are in order): never a scan.
     fn position(&self, id: &str) -> Option<usize> {
         let index = self.item_index(id)?;
-        match &self.only {
-            Some(only) => only.binary_search(&index).ok(),
-            None => Some(index),
+        let pos = match &self.only {
+            Some(only) => only.binary_search(&index).ok()?,
+            None => index,
+        };
+        let cut = self.hidden.partition_point(|r| r.0 <= pos);
+        let prev = cut.checked_sub(1).map(|i| self.hidden[i]);
+        if prev.is_some_and(|r| pos < r.1) {
+            None
+        } else {
+            Some(pos - prev.map_or(0, |r| r.3))
         }
     }
 }
@@ -226,7 +318,35 @@ impl Builder<'_> {
         item.kept = failure;
         self.items.push(item);
         if let Some(e) = &evidence {
-            let mut evidence = Item::new(words::evidence(lang, e), Icon::Info);
+            let parent = self.items.len() - 1;
+            let value = e
+                .judgement
+                .value
+                .as_ref()
+                .map(|v| words::value(lang, v))
+                .or_else(|| {
+                    e.answer.map(|v| {
+                        hbs_runs::person_answer_text_in(crate::model_language(lang), v).to_owned()
+                    })
+                })
+                .unwrap_or_else(|| lang.label("Unknown", "알 수 없음").to_owned());
+            let mut evidence = Item::new(
+                hbs_ui::ui_format!(lang, "evidence · {value}", "근거 · {value}"),
+                Icon::Info,
+            );
+            evidence.evidence_prefix = Some(lang.label("evidence", "근거").len());
+            evidence.parent = Some(parent);
+            evidence.detail_style = TreeDetailStyle::Trailing;
+            evidence.facts = Some(words::evidence(lang, e).into());
+            evidence.detail = Some(match (e.judgement.clock, e.judgement.evidence) {
+                (Some(c), Some(t)) => format!(
+                    "{} · {}",
+                    words::clock(lang, c),
+                    words::span_text(lang, t.earliest.map(|v| v.0), t.latest.0)
+                )
+                .into(),
+                _ => lang.label("Unknown time", "시각 알 수 없음").into(),
+            });
             evidence.kept = failure;
             self.items.push(evidence);
         }
@@ -261,7 +381,7 @@ impl Builder<'_> {
                     .map(str::trim)
                     .map(str::to_owned)
             })
-            .unwrap_or_else(|| hbs_ui::ui_format!(lang, "Line {}", "줄 {}", line.step.line));
+            .unwrap_or_else(|| hbs_ui::ui_format!(lang, "line {}", "{}줄", line.step.line));
         self.add(&line.step, title, line.verdict, it, evidence, None);
     }
     fn scope(&mut self, s: &ScopeResult, it: &mut Vec<IterInfo>, direct_lines: bool) {
@@ -363,23 +483,23 @@ pub(crate) fn read(
     };
     let h = r.header();
     let source = words::source(lang, r.result().source);
-    builder.items.push(
-        Item::new(
-            hbs_ui::ui_format!(
-                lang,
-                "{stage} · {} · Record · {} UTC · {source} · {}",
-                "{stage} · {} · 기록 · {} UTC · {source} · {}",
-                h.run,
-                h.started_utc,
-                folder.display()
-            ),
-            Icon::Info,
-        )
-        .kept(),
-    );
+    for (key, value) in [
+        (
+            lang.label("Record", "기록"),
+            format!("{} · {} UTC", h.run, h.started_utc),
+        ),
+        (lang.label("Kind", "종류"), stage.to_string()),
+        (lang.label("Source", "원천"), source.to_owned()),
+        (lang.label("Folder", "폴더"), folder.display().to_string()),
+    ] {
+        builder
+            .items
+            .push(Item::new(format!("{key} · {value}"), Icon::Info));
+    }
     for (text, icon) in words::run_context(lang, h) {
         builder.items.push(Item::new(text, icon));
     }
+    let mut header = std::mem::take(&mut builder.items);
     if r.manual_intervention() {
         builder.items.push(Item::new(
             hbs_schema::language::StatusWord::ManualIntervention.label_with(lang.labels()),
@@ -393,7 +513,7 @@ pub(crate) fn read(
         ));
     }
     for role in &h.roles {
-        builder.items.push(Item::new(
+        header.push(Item::new(
             format!(
                 "{} · {} · {}",
                 role.role.as_str(),
@@ -405,7 +525,7 @@ pub(crate) fn read(
             Icon::Info,
         ));
         if role.source == hbs_schema::Source::Bench && role.verification.is_empty() {
-            builder.items.push(Item::new(
+            header.push(Item::new(
                 hbs_ui::ui_format!(
                     lang,
                     "{} · Unknown verification level",
@@ -416,7 +536,7 @@ pub(crate) fn read(
             ));
         }
         for c in &role.verification {
-            builder.items.push(Item::new(
+            header.push(Item::new(
                 format!(
                     "{} · {} · {}",
                     role.role.as_str(),
@@ -589,6 +709,7 @@ pub(crate) fn read(
         for test in tests.remove(input).into_iter().flatten() {
             // A test an end cut is 중단 with that end as its reason: a person's stop by its kind
             // (judgment D-1), an end without a line of its own by its word (FX-END, FX-UI3).
+            let parent = builder.items.len();
             let reason = hbs_runs::aborted_by_end_in(crate::model_language(lang), test);
             builder.add(
                 &test.step,
@@ -633,6 +754,9 @@ pub(crate) fn read(
                         .items
                         .push(Item::new(format!("{} · {word}", test.title), Icon::Warning));
                 }
+            }
+            for item in &mut builder.items[parent + 1..] {
+                item.parent.get_or_insert(parent);
             }
         }
         // The file's selected tests a stop left unrun, after the ones that ran (judgment D-1):
@@ -807,6 +931,18 @@ pub(crate) fn read(
         refusal,
         notices: notices.into(),
     };
+    for index in 0..builder.items.len() {
+        if let Some(parent) = builder.items[index].parent {
+            builder.items[index].depth = builder.items[parent].depth + 1;
+        }
+    }
+    for index in (0..builder.items.len()).rev() {
+        if let Some(parent) = builder.items[index].parent {
+            let end = builder.items[index].end.max(index + 1);
+            builder.items[parent].end = builder.items[parent].end.max(end);
+            builder.items[parent].kept |= builder.items[index].kept;
+        }
+    }
     let marked = |wanted: fn(&Item) -> bool| -> Arc<[usize]> {
         builder
             .items
@@ -825,7 +961,8 @@ pub(crate) fn read(
         generation,
         failures,
         kept,
-        only: None,
+        header: header.into(),
+        ..Items::default()
     }
 }
 

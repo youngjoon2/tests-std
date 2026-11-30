@@ -1,7 +1,7 @@
 //! The settings view entity (S2-CG plan 7.3; `hbs_view_settings.md` 49.3 to 49.9).
 //!
 //! The view holds the last settings snapshot it received, the kit's controls (a search field,
-//! a combo box for the theme mode and the screen language, a text input for the font sizes and
+//! a combo box for language, segmented controls for theme and depth, inputs for the font sizes and
 //! the paths, the kit's toggle for setting 11, the buttons) and what the next render
 //! draws. Everything it draws is prepared when an event or an input arrives
 //! (`prepare`); `render` draws the prepared values and records them (PF-1). Every write goes
@@ -19,14 +19,16 @@ use gpui::{
 use hbs_ui::combobox::{ComboBox, ComboBoxCandidate, ComboBoxEvent};
 use hbs_ui::icons::Icon;
 use hbs_ui::list::VirtualList;
+use hbs_ui::scrollbar::{ScrollAxis, Scrollbar};
 use hbs_ui::theme::Token;
 use hbs_ui::{
-    Button, InputError, InputTextStyle, StatusLabel, StatusTone, TextInput, TextInputEvent, Toggle,
-    Tooltip, TruncatedLabel, UiAppearance, UiStyle, focus_handle, focus_scope,
+    Button, ButtonKind, InputError, InputTextStyle, StatusLabel, StatusTone, TextInput,
+    TextInputEvent, Toggle, Tooltip, TruncatedLabel, UiAppearance, UiStyle, focus_handle,
+    focus_scope,
 };
 use hbs_workspace::{
-    FONT_PX_MAX, FONT_PX_MIN, SettingKey, SettingState, SettingValue, Settings, SettingsEvent,
-    SettingsSnapshot, Stored, THEME_MODE_WORDS, UnknownSetting, WriteRefusal,
+    ButtonDepthSetting, FONT_PX_MAX, FONT_PX_MIN, SettingKey, SettingState, SettingValue, Settings,
+    SettingsEvent, SettingsSnapshot, Stored, UnknownSetting, WriteRefusal,
 };
 
 use crate::frame::{
@@ -95,16 +97,16 @@ const TAB_SEARCH: isize = 1;
 const TAB_CATEGORIES: isize = 2;
 const TAB_ITEMS: isize = 10;
 /// Tab stops per item: the control, `-`, `+`, `기본값으로`.
-const TAB_PER_ITEM: isize = 4;
-const TAB_OPEN_FILE: isize = 50;
-const TAB_RELOAD: isize = 51;
-const TAB_UNKNOWN: isize = 60;
+const TAB_PER_ITEM: isize = 5;
+const TAB_OPEN_FILE: isize = TAB_ITEMS + SETTINGS_ITEMS.len() as isize * TAB_PER_ITEM;
+const TAB_RELOAD: isize = TAB_OPEN_FILE + 1;
+const TAB_UNKNOWN: isize = TAB_RELOAD + 1;
 
 /// The rows the list of unknown keys shows at once: the list has this fixed height and builds
 /// only the rows it shows (49.7, PF-2) [ours].
 const UNKNOWN_ROWS_SHOWN: usize = 8;
-/// The width of the left column, in rem of the UI font [ours].
-const LEFT_COLUMN_REM: f32 = 14.;
+/// The navigation column in the confirmed settings layout, bounded on narrow screens.
+const LEFT_COLUMN_WIDTH: f32 = 220.;
 
 /// The kit's widget of an item's control.
 enum Widget {
@@ -117,6 +119,10 @@ enum Widget {
     /// The toggle of setting 11: the kit's toggle with this focus handle (package AIC-TGL). It
     /// has no text field.
     Toggle(FocusHandle),
+    Segments {
+        choices: Vec<(SettingValue, hbs_ui::UiPhrase, FocusHandle)>,
+        selected: Option<usize>,
+    },
 }
 
 /// One item's control and what the view holds for it.
@@ -141,7 +147,7 @@ impl Control {
     fn input(&self) -> Option<&Entity<TextInput>> {
         match &self.widget {
             Widget::Field { input, .. } => Some(input),
-            Widget::Toggle(_) => None,
+            Widget::Toggle(_) | Widget::Segments { .. } => None,
         }
     }
 
@@ -149,7 +155,7 @@ impl Control {
     fn combo(&self) -> Option<&Entity<ComboBox>> {
         match &self.widget {
             Widget::Field { combo, .. } => combo.as_ref(),
-            Widget::Toggle(_) => None,
+            Widget::Toggle(_) | Widget::Segments { .. } => None,
         }
     }
 
@@ -185,6 +191,8 @@ pub struct SettingsView {
     /// The confirmed value of the search field (49.8).
     query: SharedString,
     categories: [FocusHandle; 2],
+    items_scroll: gpui::ScrollHandle,
+    items_bar: Scrollbar,
     /// One per item of `SETTINGS_ITEMS`, in its order.
     controls: Vec<Control>,
     open_file: FocusHandle,
@@ -214,22 +222,48 @@ impl Focusable for SettingsView {
     }
 }
 
-/// The three words of the theme mode as the combo box's candidates, in their order (49.5).
-/// The language's candidates are its codes, each with the language's name beside it
+/// The language candidates are codes, each with the language's name beside it
 /// (FR-UXA-51).
-fn word_candidates(control: SettingsControl, lang: hbs_ui::UiLanguage) -> Vec<ComboBoxCandidate> {
-    if control == SettingsControl::Language {
-        return hbs_workspace::Language::ALL
-            .into_iter()
-            .map(|language| ComboBoxCandidate {
-                detail: Some(language_name(language, lang).into()),
-                ..ComboBoxCandidate::new(language.code(), language.code())
-            })
-            .collect();
+fn word_candidates(lang: hbs_ui::UiLanguage) -> Vec<ComboBoxCandidate> {
+    hbs_workspace::Language::ALL
+        .into_iter()
+        .map(|language| ComboBoxCandidate {
+            detail: Some(language_name(language, lang).into()),
+            ..ComboBoxCandidate::new(language.code(), language.code())
+        })
+        .collect()
+}
+
+fn segment_choices(control: SettingsControl) -> Vec<(SettingValue, hbs_ui::UiPhrase)> {
+    use hbs_ui::UiPhrase;
+    use hbs_workspace::ThemeModeSetting;
+    if control == SettingsControl::Mode {
+        return vec![
+            (
+                SettingValue::Mode(ThemeModeSetting::Dark),
+                UiPhrase::new("One Dark", "One Dark"),
+            ),
+            (
+                SettingValue::Mode(ThemeModeSetting::Light),
+                UiPhrase::new("One Light", "One Light"),
+            ),
+            (
+                SettingValue::Mode(ThemeModeSetting::System),
+                UiPhrase::new("System", "시스템"),
+            ),
+        ];
     }
-    THEME_MODE_WORDS
-        .iter()
-        .map(|(_, word)| ComboBoxCandidate::new(*word, *word))
+    ButtonDepthSetting::ALL
+        .into_iter()
+        .map(|depth| {
+            let label = match depth {
+                ButtonDepthSetting::Flat => UiPhrase::new("Flat", "평평"),
+                ButtonDepthSetting::Bevel => UiPhrase::new("Bevel", "베벨"),
+                ButtonDepthSetting::SoftShadow => UiPhrase::new("Soft shadow", "은은한 그림자"),
+                ButtonDepthSetting::Gradient => UiPhrase::new("Gradient", "그라데이션"),
+            };
+            (SettingValue::Depth(depth), label)
+        })
         .collect()
 }
 
@@ -321,6 +355,7 @@ impl SettingsView {
                 window,
                 cx,
             )
+            .with_leading_icon(Icon::Search)
         });
         let language = appearance.read(cx).snapshot().language;
         fixed(
@@ -348,7 +383,17 @@ impl SettingsView {
         for (index, item) in SETTINGS_ITEMS.iter().enumerate() {
             let tab = TAB_ITEMS + TAB_PER_ITEM * index as isize;
             let widget = match item.control {
-                SettingsControl::Mode | SettingsControl::Language => {
+                SettingsControl::Depth | SettingsControl::Mode => Widget::Segments {
+                    selected: None,
+                    choices: segment_choices(item.control)
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (value, label))| {
+                            (value, label, focus_handle(tab + i as isize, cx))
+                        })
+                        .collect(),
+                },
+                SettingsControl::Language => {
                     let combo = cx.new(|cx| {
                         ComboBox::new(appearance.clone(), InputTextStyle::Ui, tab, window, cx)
                     });
@@ -356,14 +401,11 @@ impl SettingsView {
                         combo.update(cx, |combo, cx| {
                             combo.set_candidates(
                                 "",
-                                word_candidates(
-                                    item.control,
-                                    appearance.read(cx).snapshot().language,
-                                ),
+                                word_candidates(appearance.read(cx).snapshot().language),
                                 cx,
                             )
                         }),
-                        "mode words",
+                        "language codes",
                     );
                     subscriptions.push(cx.subscribe_in(
                         &combo,
@@ -379,8 +421,24 @@ impl SettingsView {
                     }
                 }
                 SettingsControl::FontSize | SettingsControl::Path => {
+                    let field_tab = if item.control == SettingsControl::FontSize {
+                        tab + 1
+                    } else {
+                        tab
+                    };
                     let input = cx.new(|cx| {
-                        TextInput::new(appearance.clone(), InputTextStyle::Ui, tab, window, cx)
+                        let field = TextInput::new(
+                            appearance.clone(),
+                            InputTextStyle::Ui,
+                            field_tab,
+                            window,
+                            cx,
+                        );
+                        if item.control == SettingsControl::FontSize {
+                            field.inline_number()
+                        } else {
+                            field
+                        }
                     });
                     subscriptions.push(cx.subscribe_in(
                         &input,
@@ -401,9 +459,9 @@ impl SettingsView {
             controls.push(Control {
                 item,
                 widget,
-                step_down: steps.then(|| focus_handle(tab + 1, cx)),
+                step_down: steps.then(|| focus_handle(tab, cx)),
                 step_up: steps.then(|| focus_handle(tab + 2, cx)),
-                reset: focus_handle(tab + 3, cx),
+                reset: focus_handle(tab + TAB_PER_ITEM - 1, cx),
                 placed: SharedString::default(),
                 state: ItemState::default(),
                 own_refusals: 0,
@@ -445,6 +503,7 @@ impl SettingsView {
                 )
             })
         };
+        let items_scroll = gpui::ScrollHandle::new();
         let mut view = SettingsView {
             bench_status: None,
             bench_style: (Icon::Info, hbs_ui::StatusTone::Info),
@@ -462,6 +521,8 @@ impl SettingsView {
                 focus_handle(TAB_CATEGORIES, cx),
                 focus_handle(TAB_CATEGORIES + 1, cx),
             ],
+            items_bar: Scrollbar::new(ScrollAxis::Vertical, items_scroll.clone()),
+            items_scroll,
             controls,
             open_file: focus_handle(TAB_OPEN_FILE, cx),
             reload: focus_handle(TAB_RELOAD, cx),
@@ -555,6 +616,16 @@ impl SettingsView {
             _ => None,
         };
         let off = file_off(&snapshot.file).is_some();
+        if let Widget::Segments { choices, selected } = &mut control.widget {
+            *selected = choices.iter().position(|(choice, _, _)| {
+                !matches!(value, SettingState::Unknown)
+                    && match choice {
+                        SettingValue::Mode(mode) => *mode == snapshot.theme_mode(),
+                        SettingValue::Depth(depth) => *depth == snapshot.button_depth(),
+                        _ => false,
+                    }
+            });
+        }
         let Some(input) = control.input().cloned() else {
             return;
         };
@@ -591,14 +662,15 @@ impl SettingsView {
                     // break): the field is emptied and the control says why it is off. The
                     // kit's `Rejected` of this call is the view's, not the user's.
                     control.own_refusals += 1;
-                    control.state.unshowable = Some(SharedString::from(error.message_in(language)));
+                    control.state.unshowable =
+                        Some(SharedString::from(error.unavailable_reason_in(language)));
                     control.placed = SharedString::default();
                     if let Err(error) =
                         input.update(cx, |field, cx| field.set_value("", window, cx))
                     {
                         control.own_refusals += 1;
                         control.state.unshowable =
-                            Some(SharedString::from(error.message_in(language)));
+                            Some(SharedString::from(error.unavailable_reason_in(language)));
                     }
                 }
             }
@@ -634,11 +706,7 @@ impl SettingsView {
                 {
                     fixed(
                         combo.update(cx, |combo, cx| {
-                            combo.set_candidates(
-                                "",
-                                word_candidates(SettingsControl::Language, language),
-                                cx,
-                            )
+                            combo.set_candidates("", word_candidates(language), cx)
                         }),
                         "language names",
                     );
@@ -799,10 +867,7 @@ impl SettingsView {
                     combo.update(cx, |combo, cx| {
                         let answered = combo.set_candidates(
                             value.clone(),
-                            word_candidates(
-                                self.controls[index].item.control,
-                                self.appearance.read(cx).snapshot().language,
-                            ),
+                            word_candidates(self.appearance.read(cx).snapshot().language),
                             cx,
                         );
                         // A text the view placed opens no list.
@@ -811,12 +876,12 @@ impl SettingsView {
                         }
                         answered
                     }),
-                    "mode words",
+                    "language codes",
                 );
                 self.field_changed(index, value);
                 self.prepare(window, cx);
             }
-            ComboBoxEvent::Selected { id, .. } => self.select_mode(index, id, window, cx),
+            ComboBoxEvent::Selected { id, .. } => self.select_language(index, id, window, cx),
             ComboBoxEvent::Confirmed(value) => self.send(index, value.clone(), window, cx),
             // `escape` with the list open only closes the list, in the kit, and comes here as
             // no event ("Escape, 열림: 목록만 닫음"); with the list closed it is the field's
@@ -906,8 +971,8 @@ impl SettingsView {
         self.prepare(window, cx);
     }
 
-    /// A word chosen from the theme mode's list is set at once (49.5).
-    fn select_mode(
+    /// Choosing a language applies its code immediately.
+    fn select_language(
         &mut self,
         index: usize,
         id: &SharedString,
@@ -965,7 +1030,7 @@ impl SettingsView {
     fn reset(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let key = self.controls[index].item.key;
         if file_off(&self.snapshot.file).is_some()
-            || matches!(self.snapshot.values[key.index()], SettingState::Unset)
+            || crate::prepare::equals_default(key, &self.snapshot.values[key.index()])
         {
             return;
         }
@@ -1102,8 +1167,67 @@ impl SettingsView {
         let field: AnyElement = match &control.widget {
             Widget::Field {
                 combo: Some(combo), ..
-            } => combo.clone().into_any_element(),
+            } => {
+                let code = match &frame.field {
+                    FieldFrame::Text(value) => Some(value),
+                    FieldFrame::Empty { placeholder } => placeholder.as_ref(),
+                    _ => None,
+                };
+                let language = code.and_then(|word| {
+                    hbs_workspace::Language::ALL
+                        .into_iter()
+                        .find(|lang| lang.code() == word.as_ref())
+                });
+                div()
+                    .relative()
+                    .child(combo.clone())
+                    .when_some(language, |field, language| {
+                        field.child(
+                            div()
+                                .absolute()
+                                .left(px(metrics.rem_pixels(2.5)))
+                                .top_0()
+                                .h_full()
+                                .flex()
+                                .items_center()
+                                .text_size(px(metrics.body_size()))
+                                .text_color(theme.color(Token::TextMuted))
+                                .child(hbs_ui::painted_text(language_name(
+                                    language,
+                                    style.language,
+                                ))),
+                        )
+                    })
+                    .into_any_element()
+            }
             Widget::Field { combo: None, input } => input.clone().into_any_element(),
+            Widget::Segments { choices, selected } => {
+                let mut group = style.segment_group().flex_wrap();
+                for (n, (value, label, focus)) in choices.iter().enumerate() {
+                    let value = value.clone();
+                    group = group.child(
+                        Button::new(
+                            ("settings-choice", index * 4 + n),
+                            label.text(style.language),
+                            focus,
+                            self.appearance.clone(),
+                        )
+                        .kind(ButtonKind::Segment)
+                        .selected(*selected == Some(n))
+                        .unavailable(frame.disabled.clone())
+                        .disabled(frame.disabled.is_some())
+                        .on_activate(Self::on_press(
+                            cx,
+                            move |this, window, cx| {
+                                let key = this.controls[index].item.key;
+                                let answer = this.ask(key, SettingChange::Set(value.clone()), cx);
+                                this.answered(index, answer, SharedString::default(), window, cx);
+                            },
+                        )),
+                    );
+                }
+                group.into_any_element()
+            }
             Widget::Toggle(focus) => match &frame.field {
                 // The kit's toggle in the prepared state, with the item's name. A press writes
                 // the other state of the snapshot it was drawn from (`toggle`), the state the
@@ -1134,12 +1258,52 @@ impl SettingsView {
                 .into_any_element(),
             },
         };
-        let mut row = div()
+        // The four depth choices need the most room. Let the description wrap beside them;
+        // if even two ems of text cannot fit, the whole control group moves to the next line.
+        let label_min_rem = if control.item.control == SettingsControl::Depth {
+            2.
+        } else {
+            4.
+        };
+        let label = div()
+            .debug_selector(move || format!("settings-info-{index}"))
             .flex()
+            .flex_col()
+            .flex_1()
+            .min_w(px(metrics.rem_pixels(label_min_rem)))
+            .text_size(px(metrics.body_size()))
+            .child(hbs_ui::painted_text(control.item.label_in(style.language)))
+            .child(
+                div()
+                    .text_size(px(metrics.secondary_size()))
+                    .text_color(theme.color(Token::TextMuted))
+                    .child(hbs_ui::painted_text(control.item.note_in(style.language))),
+            );
+        let field = div()
+            .min_w_0()
+            .when(control.item.control == SettingsControl::FontSize, |s| {
+                s.w(px(metrics.rem_pixels(2.)))
+            })
+            .when(control.item.control == SettingsControl::Language, |s| {
+                s.w(metrics.scaled_px(170.))
+                    .max_w_full()
+                    .debug_selector(|| "settings-language-field".into())
+            })
+            .when(control.item.control == SettingsControl::Path, |s| {
+                s.flex_1().min_w(px(metrics.rem_pixels(8.)))
+            })
+            .child(field);
+        let mut field = Some(field);
+        let mut actions = div()
+            .debug_selector(move || format!("settings-actions-{index}"))
+            .flex()
+            .flex_shrink_0()
+            .max_w_full()
             .items_center()
             .gap(px(metrics.space()))
-            .child(div().flex_1().min_w_0().child(field));
-        let mut reasons: Vec<SharedString> = frame.disabled.iter().cloned().collect();
+            .when(control.item.control == SettingsControl::Path, |group| {
+                group.flex_1().min_w(px(metrics.rem_pixels(12.)))
+            });
         for button in &frame.buttons {
             let (label, focus, id) = match button.button {
                 ItemButton::StepDown => (
@@ -1153,7 +1317,7 @@ impl SettingsView {
                     "settings-step-up",
                 ),
                 ItemButton::Reset => (
-                    style.language.label("Reset to default", SETTINGS_RESET),
+                    style.language.label("Reset", SETTINGS_RESET),
                     Some(&control.reset),
                     "settings-reset",
                 ),
@@ -1162,8 +1326,13 @@ impl SettingsView {
                 continue;
             };
             let kind = button.button;
-            row = row.child(
+            // Place the numeric field between its two step buttons; every item ends with Reset.
+            if kind != ItemButton::StepDown {
+                actions = actions.children(field.take());
+            }
+            actions = actions.child(
                 Button::new((id, index), label, focus, self.appearance.clone())
+                    .unavailable(button.disabled.clone())
                     .disabled(button.disabled.is_some())
                     .on_activate(Self::on_press(cx, move |this, window, cx| match kind {
                         ItemButton::StepDown => this.step(index, false, window, cx),
@@ -1171,37 +1340,29 @@ impl SettingsView {
                         ItemButton::Reset => this.reset(index, window, cx),
                     })),
             );
-            if let Some(reason) = &button.disabled
-                && !reasons.contains(reason)
-            {
-                reasons.push(reason.clone());
-            }
         }
         let mut column = div()
             .flex()
             .flex_col()
             .gap(px(metrics.space()))
-            .py(px(metrics.padding()))
+            .p(px(metrics.padding()))
+            .border_b_1()
+            .border_color(theme.color(Token::BorderVariant))
             .child(
-                div()
-                    .text_color(theme.color(Token::Text))
-                    .child(control.item.label_in(style.language)),
-            )
-            .child(
-                div()
-                    .text_color(theme.color(Token::TextMuted))
-                    .child(control.item.note_in(style.language)),
-            )
-            .child(row);
-        // Why a control or a button cannot be pressed, each reason once.
-        if !reasons.is_empty() {
-            column = column.child(
                 div()
                     .flex()
                     .flex_wrap()
-                    .gap(px(metrics.padding()))
+                    .items_center()
+                    .gap(px(metrics.space()))
+                    .child(label)
+                    .child(actions),
+            );
+        if let Some(reason) = &frame.disabled {
+            column = column.child(
+                div()
+                    .text_size(px(metrics.secondary_size()))
                     .text_color(theme.color(Token::TextMuted))
-                    .children(reasons),
+                    .child(reason.clone()),
             );
         }
         for (number, line) in frame.lines.iter().enumerate() {
@@ -1268,37 +1429,74 @@ impl Render for SettingsView {
             .flex()
             .flex_col()
             .flex_shrink_0()
-            .w(px(metrics.rem_pixels(LEFT_COLUMN_REM)))
-            .gap(px(metrics.space()))
-            .p(px(metrics.padding()))
+            .debug_selector(|| "settings-navigation".into())
+            .w(metrics.scaled_px(LEFT_COLUMN_WIDTH))
+            .max_w(gpui::relative(0.38))
+            .bg(theme.color(Token::PanelBackground))
+            .gap(metrics.scaled_px(4.))
+            .p(metrics.scaled_px(10.))
             .border_r(px(metrics.line()))
             .border_color(theme.color(Token::Border))
-            .child(div().w_full().child(self.search.clone()));
+            .child(
+                div()
+                    .debug_selector(|| "settings-search-field".into())
+                    .w_full()
+                    .child(self.search.clone()),
+            );
         for (index, category) in self.prepared.categories.iter().enumerate() {
             let chosen = category.category;
             left = left.child(
-                Button::new(
+                hbs_ui::action_row(
                     ("settings-category", index),
-                    category.label.clone(),
                     &self.categories[index],
                     self.appearance.clone(),
+                    category.label.clone(),
+                    !category.chosen,
+                    cx,
+                    Self::on_press(cx, move |this, window, cx| this.choose(chosen, window, cx)),
                 )
-                .selected(category.chosen)
-                .on_activate(Self::on_press(cx, move |this, window, cx| {
-                    this.choose(chosen, window, cx)
-                })),
+                .debug_selector(move || format!("settings-category-{index}"))
+                .when(category.chosen, |row| {
+                    row.bg(style.selected_row_color())
+                        .border_color(theme.color(Token::BorderFocused))
+                        .cursor_pointer()
+                })
+                .child(
+                    div()
+                        .debug_selector(move || format!("settings-category-label-{index}"))
+                        .child(hbs_ui::painted_text(category.label.clone())),
+                ),
             );
         }
         let mut right = div()
             .id("settings-items")
+            .debug_selector(|| "settings-items".into())
             .flex()
             .flex_col()
-            .flex_1()
-            .min_w_0()
+            .size_full()
             .overflow_y_scroll()
-            .px(px(metrics.padding()));
-        for (frame, &index) in self.prepared.items.iter().zip(&self.visible) {
-            right = right.child(self.item_element(index, frame, style, cx));
+            .track_scroll(&self.items_scroll)
+            .gap(metrics.scaled_px(14.))
+            .px(metrics.scaled_px(18.))
+            .py(metrics.scaled_px(14.));
+        for (category, heading) in SETTINGS_CATEGORIES {
+            let mut rows = self
+                .prepared
+                .items
+                .iter()
+                .zip(&self.visible)
+                .filter(|(_, i)| SETTINGS_ITEMS[**i].category == category)
+                .peekable();
+            if rows.peek().is_some() {
+                let mut section = style
+                    .section(heading.text(style.language))
+                    .debug_selector(move || format!("settings-section-{category:?}"))
+                    .flex_shrink_0();
+                for (frame, &index) in rows {
+                    section = section.child(self.item_element(index, frame, style, cx));
+                }
+                right = right.child(section);
+            }
         }
         if let Some(empty) = &self.prepared.empty {
             right = right.child(
@@ -1329,7 +1527,7 @@ impl Render for SettingsView {
                             .child(self.unknown.clone()),
                     );
         }
-        let mut root = focus_scope("settings", &self.scope, style)
+        let root = focus_scope("settings", &self.scope, style)
             .key_context(SETTINGS_CONTEXT)
             .on_action(
                 cx.listener(|this, _: &FocusSearch, window, cx| this.focus_search(window, cx)),
@@ -1338,58 +1536,85 @@ impl Render for SettingsView {
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme.color(Token::Background))
+            .bg(theme.color(Token::ElevatedSurfaceBackground))
             .text_color(theme.color(Token::Text));
+        let mut body = div().flex().flex_col().size_full().min_h_0();
         for (index, banner) in self.prepared.banners.iter().enumerate() {
-            root = root.child(self.banner_element(index, banner, style, cx));
+            body = body.child(self.banner_element(index, banner, style, cx));
         }
-        root = root.child(div().flex().flex_1().min_h_0().child(left).child(right));
-        // The safety button when the status bar draws its own (FX-SAFE3), and the bench's state
-        // words when there are any; either can be there without the other.
-        let mut bench_row = None;
+        body = body.child(
+            div().flex().flex_1().min_h_0().child(left).child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .child(right)
+                    .child(self.items_bar.element(style)),
+            ),
+        );
+        let heading = style
+            .language
+            .label("Settings — hbstudio", "설정 — hbstudio");
+        let bench_title = style.language.label("Bench state:", "벤치 상태:");
+        let defaults = style.language.label(
+            "Defaults: One Dark · Soft shadow · UI 14",
+            "기본값: One Dark · 은은한 그림자 · UI 14",
+        );
+        let muted = theme.color(Token::TextMuted);
+        let mut frame = hbs_ui::modal::DialogFrame::new(
+            style,
+            heading,
+            body,
+            Self::on_press(cx, |this, _, cx| this.close(cx)),
+        )
+        .standalone()
+        .status(bench_title)
+        .right(
+            hbs_ui::painted_text(defaults)
+                .text_size(px(metrics.secondary_size()))
+                .text_color(muted),
+        );
+        if let Some(status) = &self.bench_status {
+            let (icon, tone) = self.bench_style;
+            let label = status.clone();
+            frame = frame.left(
+                div()
+                    .debug_selector(move || format!("bench-status-{label}"))
+                    .children(
+                        StatusLabel::new(status.clone(), icon, tone, self.appearance.clone())
+                            .ok()
+                            .map(StatusLabel::status_bar),
+                    ),
+            );
+        } else {
+            frame = frame.left(
+                hbs_ui::painted_text(style.language.label("Unknown", "알 수 없음"))
+                    .text_size(px(metrics.secondary_size()))
+                    .text_color(muted),
+            );
+        }
         if self.safety_drawn {
             let weak = cx.weak_entity();
-            bench_row = Some(
-                div().flex().child(
-                    Button::new(
-                        "settings-bench-safe",
-                        style.language.label("Make safe", "안전 상태로"),
-                        &self.bench_focus,
-                        self.appearance.clone(),
-                    )
-                    .unavailable(self.safety_reason.as_ref().map(|reason| {
-                        SharedString::from(hbs_ui::ui_format!(
-                            style.language,
-                            "Unavailable ({reason})",
-                            "쓸 수 없음({reason})"
-                        ))
-                    }))
-                    .on_activate(move |_, cx| {
-                        let _ = weak.update(cx, |_, cx| cx.emit(SettingsViewEvent::MakeSafe));
-                    }),
-                ),
+            frame = frame.left(
+                Button::new(
+                    "settings-bench-safe",
+                    style.language.label("Make safe", "안전 상태로"),
+                    &self.bench_focus,
+                    self.appearance.clone(),
+                )
+                .unavailable(self.safety_reason.as_ref().map(|reason| {
+                    SharedString::from(hbs_ui::ui_format!(
+                        style.language,
+                        "Unavailable ({reason})",
+                        "쓸 수 없음({reason})"
+                    ))
+                }))
+                .on_activate(move |_, cx| {
+                    let _ = weak.update(cx, |_, cx| cx.emit(SettingsViewEvent::MakeSafe));
+                }),
             );
         }
-        if let Some(status) = &self.bench_status {
-            let (icon, tone) = &self.bench_style;
-            let label = status.clone();
-            bench_row = Some(
-                bench_row.unwrap_or_else(|| div().flex()).child(
-                    div()
-                        .debug_selector(move || format!("bench-status-{label}"))
-                        .children(
-                            hbs_ui::StatusLabel::new(
-                                status.clone(),
-                                *icon,
-                                *tone,
-                                self.appearance.clone(),
-                            )
-                            .ok(),
-                        ),
-                ),
-            );
-        }
-        root.children(bench_row)
+        root.child(frame)
     }
 }
 
@@ -1403,7 +1628,7 @@ mod language_candidate_tests {
     #[test]
     fn each_language_candidate_has_its_name() {
         let named = |lang| -> Vec<_> {
-            word_candidates(SettingsControl::Language, lang)
+            word_candidates(lang)
                 .into_iter()
                 .map(|c| (c.label.to_string(), c.detail.map(|d| d.to_string())))
                 .collect()

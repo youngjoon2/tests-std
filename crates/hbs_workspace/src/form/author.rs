@@ -16,6 +16,16 @@ impl AuthorIssue {
     pub fn originals(&self) -> impl Iterator<Item = &str> {
         self.0.iter().map(|(_, raw)| raw.as_str())
     }
+    /// Fixed refusal words as a clause. Quoted source and pack identifiers follow the words.
+    pub fn unavailable_reason_in(&self, language: Language) -> String {
+        let mut text = self.text(language);
+        if language == Language::English
+            && let Some(first) = text.get_mut(..1)
+        {
+            first.make_ascii_lowercase();
+        }
+        text
+    }
     pub fn text(&self, language: Language) -> String {
         self.0
             .iter()

@@ -171,3 +171,17 @@ impl BenchRunConfirmation {
 - `pub fn observed_rows(lang: UiLanguage, observation: &BenchObservation) -> Vec<ObservedRow>`: 벤치 패널의 트리가 그 관찰에서 그리는 행(`Rows::prepare`와 같은 행, 모든 마디가 열린 것, 탐색·복구·통전 기록부의 행은 뺌)을 패널의 차례로 준다. `ObservedRow { kind, subject, label, detail, icon }`, `ObservedRowKind::{Connection, Device, Channel}`(`as_str`: `connection`, `device`, `channel`). `subject`는 행이 가리키는 이름이다(접속점, 장비, 통로는 `장비 · 끝점 · 통로`). 트리의 그리기는 바뀌지 않는다.
 - AI 조작 `bench_preflight`의 `problems`는 사전 점검의 관찰의 이 행 가운데 아이콘이 `Warning`이나 `Error`인 행이다(`hbs_control_mcp.md` 3.4절, 판정 G5).
 - 시험: `rows::tests::the_observed_rows_are_the_trees_rows_with_their_kind_and_subject`, 조립의 `aic_f::bench::a_preflights_problems_are_the_panels_warned_rows`.
+
+## 내용 화면 배치 (ADR 0054)
+
+Bench 구역은 벤치 파일, 아이콘을 붙인 상태, 통전 기록부 순이다. 기록부 값과 꺼진 안전 상태 단추의 사유는 한 줄에 표시하고 포인터를 올리면 전체를 읽을 수 있다. 탐색·연결·무장 아래에 안전 상태로와 Ctrl+Shift+F12를 둔다. 무장 유지와 유휴 시간은 무장한 동안 보인다. 벤치 설정, 파일 선택, 벤치 쪽, 사전 점검, 연결 닫기, 무장 유지, 무인 실행 허가와 통전 기록부 다시 읽기의 입구는 Bench 메뉴와 패널 머리의 더 보기다.
+
+조립은 패널을 만든 뒤 `BenchPanel::bind_context(&context, &documents, cx)`를 부른다. 선택이 바뀌거나 선택 파일이 저장되면 저장본의 장치와 공통·DUT별 배선을 배경에서 읽는다. 선언 행은 「선언됨」을 표시한다. 관찰 행에는 관찰 상태·출처·나이를 표시한다. 파일을 읽지 못하면 그 이유를 표시한다.
+
+벤치 설정은 왼쪽의 세로 단계 목록, 오른쪽의 현재 단계 입력, 아래쪽 상태와 이동·저장 단추로 구성한다.
+
+장치 구역은 저장된 벤치 파일을 출처로 표시한다. 고른 DUT의 해석된 역할 타입과 벤치 배선을 합쳐 `→ main (supply)`처럼 쓴다. 드라이버와 DUT별 채널은 툴팁에서 확인한다. 타입을 읽지 못하면 모름을 표시하고 파일 오류는 이유를 표시한다.
+
+저장된 벤치의 장치 행은 장치 → 역할 순서로 쓴다. 선택한 DUT 프로필에 그 역할이 선언돼 있으면 역할 뒤 괄호에 타입을 붙인다. 툴팁에는 저장된 배선별 장치 경로, 드라이버와 대응되는 DUT 프로필을 표시한다.
+
+목록 머리의 장치 출처는 작은 흐린 글이며 뒤의 정보 아이콘에 저장된 벤치 파일을 설명하는 툴팁이 있다.

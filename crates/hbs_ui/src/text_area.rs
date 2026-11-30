@@ -818,7 +818,7 @@ impl Element for AreaElement {
         _: &mut App,
     ) -> (LayoutId, ()) {
         let input = self.input.clone();
-        let gutter = px(self.style.metrics.ui_font_size() * 0.5);
+        let gutter = px(self.style.metrics.rem_pixels(0.5));
         let style = Style {
             size: size(relative(1.).into(), gpui::Length::Auto),
             flex_shrink: 0.,
@@ -1095,11 +1095,7 @@ impl Render for TextArea {
             } else {
                 Token::Border
             }))
-            .bg(style.theme.color(if self.disabled {
-                Token::ElementDisabled
-            } else {
-                Token::ElementBackground
-            }))
+            .bg(style.theme.color(Token::EditorBackground))
             .px(self.font_size * 0.5)
             .py(self.font_size * 0.25)
             .overflow_hidden()

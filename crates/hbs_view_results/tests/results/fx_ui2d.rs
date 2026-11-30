@@ -53,6 +53,65 @@ fn open_record(
     draw(v);
 }
 
+#[gpui::test]
+fn history_paints_counted_failed_passed_stopped_and_unknown_records_in_both_languages(
+    cx: &mut TestAppContext,
+) {
+    use hbs_ui::UiLanguage::{English, Korean};
+    let root = hbs_testkit::scratch_dir("results-history-chips");
+    for (run, text) in [
+        (
+            "00000001",
+            include_str!("../../../../fixtures/s1/runs/fail_teardown.run.jsonl"),
+        ),
+        (
+            "00000002",
+            include_str!("../../../../fixtures/s2/demo/runs/demo_fan.run.jsonl"),
+        ),
+        ("00000003", fixtures::FIRST_STOP_RECORD),
+        ("00000004", fixtures::INCOMPLETE_RECORD),
+        ("00000005", "torn"),
+    ] {
+        record_folder(&root, run, text);
+    }
+    for (lang, expected, failure_counts, unreadable) in [
+        (
+            English,
+            ["1 failed", "2 passed", "Stopped", "Incomplete record"],
+            "1 passed · 1 failed",
+            "missing final LF · 4 bytes",
+        ),
+        (
+            Korean,
+            ["실패 1", "통과 2", "정지 완료", "기록 미완"],
+            "통과 1 · 실패 1",
+            "끝 LF 없음 · 4바이트",
+        ),
+    ] {
+        let (mut v, view, services) = crate::support::open_in(cx, lang);
+        v.update(|_, cx| {
+            services
+                .runs()
+                .update(cx, |r, cx| r.read_history(&root, cx))
+        })
+        .unwrap();
+        draw(&mut v);
+        let rows = v.update(|_, cx| view.read(cx).frame().history_rows);
+        assert_eq!(rows.len(), 5);
+        for (row, expected) in rows.iter().zip(expected) {
+            assert_eq!(row.detail.as_deref(), Some(expected));
+            let selector = Box::leak(hbs_ui::text_selector(expected).into_boxed_str());
+            let chip = v.debug_bounds(selector).expect("painted chip text");
+            assert!(chip.left() > row.bounds.center().x && chip.right() <= row.bounds.right());
+        }
+        let facts = v.update(|_, cx| view.read(cx).history_tooltip(0)).unwrap();
+        assert!(facts.contains(failure_counts), "{facts}");
+        let raw = rows[4].detail.as_deref().unwrap();
+        assert!(raw.contains(unreadable), "{raw}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// Acceptance (D-1): the first stop's record, in both languages. Catches the cut test shown as
 /// a bare `중단` (before FX-UI2d it had no reason), the unrun test missing from the results
 /// (the run read as one test), a stop line that is not shown or has no place or clock, and a
@@ -70,9 +129,9 @@ fn a_stopped_run_shows_its_cut_and_unrun_tests_its_stops_and_its_node_error(
                 "시뮬레이션 실행 · 중단(정지) · Power on",
                 "Power on · 정리 실패",
                 "시뮬레이션 실행 · 미평가(정지) · Output is off",
-                "정지 · two.hbt · 줄 12 · 기록 · 5 ns · 가상",
+                "정지 · two.hbt · 12줄 · 기록 · 5 ns · 가상",
                 "두 번째 정지 · 위치 없음 · 기록 · 9 ns · 가상",
-                "노드 오류 · 줄 15 · teardown · teardown_expired · 기록 · 사건 5 · 시뮬레이션",
+                "노드 오류 · 15줄 · teardown · teardown_expired · 기록 · 사건 5 · 시뮬레이션",
             ],
             "종료 코드 2",
         ),
@@ -82,9 +141,9 @@ fn a_stopped_run_shows_its_cut_and_unrun_tests_its_stops_and_its_node_error(
                 "Simulation run · Aborted (Stop) · Power on",
                 "Power on · Teardown failed",
                 "Simulation run · Not evaluated (Stop) · Output is off",
-                "Stop · two.hbt · Line 12 · Record · 5 ns · Virtual",
+                "Stop · two.hbt · line 12 · Record · 5 ns · Virtual",
                 "Second stop · No position · Record · 9 ns · Virtual",
-                "Node error · Line 15 · teardown · teardown_expired · Record · event 5 · Simulation",
+                "Node error · line 15 · teardown · teardown_expired · Record · event 5 · Simulation",
             ],
             "Exit code 2",
         ),
@@ -99,8 +158,9 @@ fn a_stopped_run_shows_its_cut_and_unrun_tests_its_stops_and_its_node_error(
         draw(&mut v);
         let rows = v.update(|_, cx| view.read(cx).frame().history_rows);
         assert!(
-            rows.iter()
-                .any(|r| r.label.as_deref().is_some_and(|l| l.contains(history))),
+            rows.iter().any(|r| v
+                .update(|_, cx| view.read(cx).history_tooltip(r.index))
+                .is_some_and(|l| l.contains(history))),
             "{lang:?} history: {rows:?}"
         );
         open_record(&mut v, &services, &folder);
@@ -154,8 +214,8 @@ fn a_test_both_stops_came_in_is_aborted_by_the_second_stop(cx: &mut TestAppConte
             [
                 "시뮬레이션 실행 · 중단(두 번째 정지) · Power on",
                 "시뮬레이션 실행 · 미평가(정지) · Output is off",
-                "정지 · two.hbt · 줄 12 · 기록 · 5 ns · 가상",
-                "두 번째 정지 · two.hbt · 줄 12 · 기록 · 7 ns · 가상",
+                "정지 · two.hbt · 12줄 · 기록 · 5 ns · 가상",
+                "두 번째 정지 · two.hbt · 12줄 · 기록 · 7 ns · 가상",
             ],
         ),
         (
@@ -163,8 +223,8 @@ fn a_test_both_stops_came_in_is_aborted_by_the_second_stop(cx: &mut TestAppConte
             [
                 "Simulation run · Aborted (Second stop) · Power on",
                 "Simulation run · Not evaluated (Stop) · Output is off",
-                "Stop · two.hbt · Line 12 · Record · 5 ns · Virtual",
-                "Second stop · two.hbt · Line 12 · Record · 7 ns · Virtual",
+                "Stop · two.hbt · line 12 · Record · 5 ns · Virtual",
+                "Second stop · two.hbt · line 12 · Record · 7 ns · Virtual",
             ],
         ),
     ] {
@@ -220,10 +280,7 @@ fn enter_on_an_unrun_test_asks_for_its_test_line(cx: &mut TestAppContext) {
         &view,
         "시뮬레이션 실행 · 미평가(정지) · Output is off",
     );
-    assert_eq!(
-        unrun.detail.as_deref(),
-        Some("two.hbt · 줄 20 · 문서가 열려 있지 않음")
-    );
+    assert_eq!(unrun.detail.as_deref(), Some("20줄"));
     v.update(|w, cx| view.read(cx).focus_handle(cx).focus(w, cx));
     v.simulate_keystrokes("home");
     for _ in 0..unrun.index {
@@ -304,7 +361,6 @@ fn the_palettes_record_actions_say_the_buttons_reasons_and_do_what_they_do(
     for id in [
         "record-continue-unavailable:쓸 수 없음(기록 끝)",
         "record-end-unavailable:쓸 수 없음(기록 끝)",
-        "record-source-unavailable:쓸 수 없음(고른 기록 위치에 원본 줄 없음)",
     ] {
         assert!(painted(&mut v, id), "{id}");
     }
@@ -336,10 +392,7 @@ fn the_palettes_record_actions_say_the_buttons_reasons_and_do_what_they_do(
             .map(|r| r.korean)),
         Some("삭제 확인 중")
     );
-    assert!(painted(
-        &mut v,
-        "remove-record-unavailable:쓸 수 없음(삭제 확인 중)"
-    ));
+    assert!(!painted(&mut v, "remove-record-icon"));
     fs::remove_dir_all(root).unwrap_or_else(|e| panic!("{e}"));
 }
 
@@ -386,7 +439,7 @@ fn ctrl_c_copies_the_chosen_history_row_with_its_folder_and_a_record_row(cx: &mu
     v.simulate_keystrokes("ctrl-c");
     assert_eq!(
         clipboard(&mut v),
-        "시뮬레이션 실행 · 미평가(정지) · Output is off · two.hbt · 줄 20 · 문서가 열려 있지 않음"
+        "시뮬레이션 실행 · 미평가(정지) · Output is off · 20줄"
     );
     fs::remove_dir_all(root).unwrap_or_else(|e| panic!("{e}"));
 }

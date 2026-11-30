@@ -136,7 +136,7 @@ struct Control {
 fn no_server(program: &std::path::Path) -> HostMessage {
     let path = program.display().to_string();
     HostMessage::render(|lang| {
-        hbs_schema::human_format!(lang, "No operation server {path}", "조작 서버 없음 {path}")
+        hbs_schema::human_format!(lang, "no operation server {path}", "조작 서버 없음 {path}")
     })
 }
 
@@ -151,7 +151,7 @@ fn could_not_make(reasons: &[HostMessage]) -> HostMessage {
             .join(" · ");
         hbs_schema::human_format!(
             lang,
-            "Could not make the channel: {text}",
+            "could not make the channel: {text}",
             "통로를 만들지 못함: {text}"
         )
     })
@@ -611,7 +611,7 @@ mod display_tests {
     fn a_full_or_closed_conversation_keeps_its_own_reason_in_both_languages() {
         let (commands, receiver) = futures::channel::mpsc::channel(0);
         let mut peer = Peer {
-            ticket: crate::LaunchTicket(Arc::new(())),
+            ticket: crate::LaunchTicket(Arc::new(()), "example"),
             commands,
         };
         peer.ready().unwrap();

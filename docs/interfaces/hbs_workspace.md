@@ -476,16 +476,17 @@ pub struct AppFolders { pub roaming: Arc<Path>, pub local: Arc<Path> }
 pub const SETTINGS_FILE: &str = "settings.toml";
 pub const SETTINGS_MAX_BYTES: usize = 1 << 20;                  // [출발점]
 pub enum SettingKey { ClaudePath, CodexNodePath, CodexEntryPath, CopilotPath, ThemeMode, UiFontSize, ContentFontSize, CodexCliPath, Language,
-    AgentOperationsWithoutApproval } // + Copy, Hash. 끝의 갈래는 설정 11(AIC-S, 「AI 조작의 승인」)
+    AgentOperationsWithoutApproval, ButtonDepth } // + Copy, Hash
 impl SettingKey { pub const fn index(self) -> usize; pub const fn is_path(self) -> bool; }
-pub const SETTING_KEYS: [(SettingKey, &str, u8); 10];          // (설정, 파일의 키, quality-rules.md 2의 번호)
-pub const UI_FONT_DEFAULT: u32 = 16;  pub const CONTENT_FONT_DEFAULT: u32 = 15;
+pub const SETTING_KEYS: [(SettingKey, &str, u8); 11];          // (설정, 파일의 키, quality-rules.md 2의 번호)
+pub const UI_FONT_DEFAULT: u32 = 14;  pub const CONTENT_FONT_DEFAULT: u32 = 15;
 pub const FONT_PX_MIN: u32 = 12;  pub const FONT_PX_MAX: u32 = 24;
 pub enum ThemeModeSetting { System, Light, Dark }               // + Copy, Hash
 pub const THEME_MODE_WORDS: [(ThemeModeSetting, &str); 3];     // system, light, dark
-pub const THEME_MODE_DEFAULT: ThemeModeSetting = ThemeModeSetting::System;
-pub enum SettingValue { Mode(ThemeModeSetting), Px(u32), Path(Arc<str>), Language(Language), Flag(bool) }   // Flag: 설정 11(AIC-S)
-pub enum SettingFault { WrongType, OutOfRange { min: u32, max: u32 }, UnknownWord, UnknownLanguage, NotAbsolutePath }
+pub const THEME_MODE_DEFAULT: ThemeModeSetting = ThemeModeSetting::Dark;
+pub enum ButtonDepthSetting { Flat, Bevel, SoftShadow, Gradient } // 기본 SoftShadow
+pub enum SettingValue { Mode(ThemeModeSetting), Depth(ButtonDepthSetting), Px(u32), Path(Arc<str>), Language(Language), Flag(bool) }   // Flag: 설정 11(AIC-S)
+pub enum SettingFault { WrongType, OutOfRange { min: u32, max: u32 }, UnknownWord, UnknownLanguage, UnknownDepth, NotAbsolutePath }
 pub enum SettingState { Unset, Set(SettingValue), Invalid { raw: Arc<str>, fault: SettingFault }, Unknown }
 #[non_exhaustive] pub enum WriteRefusal { Io(IoFailure), ChangedOnDisk, Patch(PatchError) }   // Patch는 행 a2(27.20)
 pub enum Stored { Yes, Writing, No(WriteRefusal) }
@@ -499,8 +500,8 @@ impl BrokenFile {
 }
 pub enum SettingsFile { NoFolder(FolderError), NotRead, Missing, Read, Broken(BrokenFile), Unreadable(IoFailure), TooLarge { size: u64, limit: u64 } }
 pub struct UnknownSetting { pub key: Arc<str>, pub raw: Arc<str> }
-pub struct SettingsSnapshot { pub file: SettingsFile, pub changed_on_disk: bool, pub values: [SettingState; 10],
-    pub stored: [Stored; 10], pub paths: [PathUse; 10], pub unknown: Arc<[UnknownSetting]> }   // + Send, Sync
+pub struct SettingsSnapshot { pub file: SettingsFile, pub changed_on_disk: bool, pub values: [SettingState; 11],
+    pub stored: [Stored; 11], pub paths: [PathUse; 11], pub unknown: Arc<[UnknownSetting]> }   // + Send, Sync
 impl SettingsSnapshot { pub fn language(&self) -> Language; pub fn agent_operations_without_approval(&self) -> bool; }   // 뒤의 것: AIC-S
 pub enum SettingsEvent { Changed(Arc<SettingsSnapshot>) }
 pub struct Settings { /* 비공개 */ }                            // impl EventEmitter<SettingsEvent>
@@ -650,18 +651,19 @@ pub const NEW_PROJECT_EDITORCONFIG: &str; // 세 줄 "[*.hbt]", "indent_style = 
    |---|---|---|---|
    | 경로 다섯(번호 2~5, 9) | 글 | 절대 경로(`Path::is_absolute`)이면 `Path(글)`. 글은 탈출을 푼 것이다 | 절대 경로가 아니면(빈 글도) `NotAbsolutePath`, 글이 아니면 `WrongType` |
    | 테마 모드(6) | 글 | `THEME_MODE_WORDS`의 낱말과 글자 그대로 같으면 `Mode` | 다른 낱말이면(`Dark`도) `UnknownWord`, 글이 아니면 `WrongType` |
+   | 단추 입체감(12) | 글 | `flat`, `bevel`, `soft_shadow`, `gradient`면 `Depth` | 다른 낱말이면 `UnknownDepth`, 글이 아니면 `WrongType` |
    | 글꼴 크기 둘(7, 8) | 정수 | `FONT_PX_MIN..=FONT_PX_MAX`(12~24)이면 `Px` | 범위 밖이면 `OutOfRange { min: 12, max: 24 }`, 정수가 아니면(부동소수 `15.5`, 글 `"16"`) `WrongType` |
    | 화면 언어(10) | 글 | en과 ko를 각각 English와 Korean으로 읽는다 | 다른 철자는 UnknownLanguage, 글이 아니면 WrongType |
    | AI 조작을 승인 없이 진행(11) | 참·거짓 | `true`, `false`를 `Flag`로 | 참·거짓이 아니면(글 `"true"`, 정수, 표, 배열) `WrongType`(AIC-S, 「AI 조작의 승인」) |
 
    - 키가 없으면 `Unset`이다. `Invalid`의 `raw`는 파일에 쓴 그 값의 글이다: 트리가 준 값의 범위의 바이트(따옴표를 포함한다. 머리 표 `[theme_mode]`이면 그 머리).
-   - 잘못된 모양 값(6, 7, 8)은 쓰는 쪽이 `quality-rules.md` 2장의 기본값(`THEME_MODE_DEFAULT`, `UI_FONT_DEFAULT`, `CONTENT_FONT_DEFAULT`)으로 그리고, 원문 값과 까닭과 기본값으로 그린다는 것을 고쳐질 때까지 보인다(3장 FB의 예외 하나). 경로 설정에는 적용하지 않는다: 그 쓰임은 `Unavailable(SettingError)`다. 서비스는 잘못된 값을 스스로 고쳐 쓰지 않는다.
-8. **모르는 키.** 열 밖의 뿌리 키는 지우지 않고 파일의 차례로 `unknown`에 든다(`key`와 `raw`, 위와 같은 원문). 쓰는 쪽은 `이 버전이 모르는 설정`으로 보인다(`ux.md` 11절).
+   - 잘못된 모양 값(6, 7, 8, 10, 12)은 쓰는 쪽이 `quality-rules.md` 2장의 기본값(One Dark, UI 14, 내용 15, 영어, 은은한 그림자)으로 그리고, 원문 값과 까닭과 기본값으로 그린다는 것을 고쳐질 때까지 보인다(3장 FB의 예외 하나). 경로 설정에는 적용하지 않는다: 그 쓰임은 `Unavailable(SettingError)`다. 서비스는 잘못된 값을 스스로 고쳐 쓰지 않는다.
+8. **모르는 키.** 표 밖의 뿌리 키는 지우지 않고 파일의 차례로 `unknown`에 든다(`key`와 `raw`, 위와 같은 원문). 쓰는 쪽은 `이 버전이 모르는 설정`으로 보인다(`ux.md` 11절).
 9. **경로의 쓰임(`paths`).** 모양 키는 언제나 `NotAPathKey`다. 경로 키는 값이 `Set`이면 그 경로에 대한 물음 하나(배경 실행기의 `std::fs::metadata`. 읽기마다 한 번, 폴링 없음)가 답하기 전까지 `NotChecked`이고, 답한 뒤 파일이면 `Usable`, 없으면 `Unavailable(Missing)`, 파일이 아니면 `Unavailable(NotAFile)`, 물음이 실패하면 `Unavailable(Io(failure))`다. 값이 `Unset`이면 `Unavailable(Empty)`, `Invalid`이면 `Unavailable(SettingError)`이고, 둘 다 물음이 필요 없어 읽기의 스냅샷에 바로 든다. 답이 오면 `Changed`가 다시 나온다. PATH를 찾지 않고 아무것도 띄우지 않는다. 그 파일이 맞는 프로그램인지는 모르고 주장하지 않는다(ST 표, `ux.md` 11절).
 10. **`stored`와 `changed_on_disk`.** 읽기만 하는 행 a에서 `stored`는 모두 `Yes`이고 `changed_on_disk`는 거짓이다. 쓰기(행 a2, 27.20)가 이것을 바꾼다: 쓰는 동안 `Writing`, 쓰지 못하면 `No(WriteRefusal)`, 디스크의 파일이 바뀌었으면 `changed_on_disk`. 다시 읽기는 둘을 처음으로 돌린다.
 11. **두 쓰는 쪽**(OD-38). 이 파일은 설정 창(`Settings::set`, 행 a2)과 문서로 연 편집기 둘이 쓴다. 둘 다 쓰기 전에 견준다: 설정의 쓰기는 마지막으로 읽었거나 쓴 바이트와 다르면 쓰지 않고(`changed_on_disk`), 문서의 저장은 `ChangedOnDisk`다. 문서가 저장되면 조립이 `Settings::reload`를 부른다.
 12. **잘못된 값이 있을 때의 쓰기**(OD-42). 파일에 잘못된 값이 하나 있어도 다른 키는 쓸 수 있다(행 a2): 쓰기는 그 키의 바이트만 바꾸므로 잘못된 값의 바이트는 그대로다. `ux.md` 11절의 "고치기 전에는 파일을 덮어쓰지 않는다"는 잘못된 값과 깨진 파일의 바이트를 바꾸지 않는다는 뜻이다. 깨진 파일과 읽지 못한 파일에는 아무것도 쓰지 않는다.
-13. **파일의 키** [출발점]. `SETTING_KEYS`의 둘째 칸이다: `claude_path`, `codex_node_path`, `codex_entry_path`, `copilot_path`, `theme_mode`, `ui_font_size`, `content_font_size`, `codex_cli_path`, `language`, `agent_operations_without_approval`(뒤의 둘은 6단계와 AIC-S가 더했다). 계획과 `quality-rules.md`는 설정과 번호만 정했고 파일의 키는 이 계약이 정했다(`SettingKey`의 이름을 snake case로 쓴 것, 27.13).
+13. **파일의 키** [출발점]. `SETTING_KEYS`의 둘째 칸이다: `claude_path`, `codex_node_path`, `codex_entry_path`, `copilot_path`, `theme_mode`, `ui_font_size`, `content_font_size`, `codex_cli_path`, `language`, `agent_operations_without_approval`, `button_depth`. 계획과 `quality-rules.md`는 설정과 번호만 정했고 파일의 키는 이 계약이 정했다(`SettingKey`의 이름을 snake case로 쓴 것, 27.13).
 
 ### 27.8 UI 상태
 
@@ -744,7 +746,7 @@ pub const NEW_PROJECT_EDITORCONFIG: &str; // 세 줄 "[*.hbt]", "indent_style = 
 |---|---|---|---|
 | `PROJECT_FILES`, `PROJECT_EMPTY_FOLDERS`(`project.rs`) | 지어낸 작은 프로젝트: 상대 경로(조각 사이 `/`)와 바이트 여섯. 뿌리의 `README.md`, `id`와 `tags` 줄이 없는 `tests/boot.hbt`, 한글과 공백이 든 폴더의 `tests/전원 시험/power cycle.hbt`(`id`와 `tags` 줄이 있다), 나열하지 않는 폴더 셋(`.hbstudio`, `target`, 깊이 1의 `runs`)에 하나씩, 빈 폴더 `drafts` | `hbs_workspace`(S2-G3, S2-G3b), `hbs_view_explorer`(S2-G5), `hbstudio`(S2-G7) | 경로의 꼴, 한글과 공백의 폴더, 점 폴더와 `target`과 `runs`, `.hbt` 둘 가운데 하나만 `id`와 `tags`를 가짐, LF 글, 빈 폴더가 비었음 |
 | `snapshot_small()`, `PROJECT_ROOT`(`project.rs`) | 위 프로젝트를 다 훑은 스냅샷을 손으로 쓴 것: 뿌리 `C:\hbs-fixture\프로젝트 폴더`(아무도 열지 않는다), 세대 1, `Complete`, 항목 여섯(`drafts`, `tests`, `tests\전원 시험`, 그 안의 `power cycle.hbt`, `tests\boot.hbt`, `README.md`), 파일 셋 | 같다 | 항목의 집합이 나열 규칙(27.4의 4)의 작은 모형과 같음, 차례는 `new`가 받음, 파일 목록 |
-| `SETTINGS_*` 일곱과 `SettingsCase`, `settings_cases()`(`settings.rs`) | 설정 글(LF, TOML)과 그 읽기가 주는 스냅샷: 키 열 모두(`all_keys`), 주석과 모르는 키(`comments_unknown`), 모르는 모드 낱말(`invalid_mode`), 범위 밖의 글꼴 크기 둘(`font_out_of_range`), 틀린 타입 넷과 상대 경로(`wrong_types`), 같은 키 둘(`duplicate_key`), 닫히지 않은 글(`syntax_error`). 스냅샷은 읽기 뒤 첫 `Changed`의 것이다: 값이 있는 경로 키는 `NotChecked` | `hbs_workspace`(S2-G3), `hbs_view_settings`(S2-G6), `hbstudio`(S2-G7) | LF 글, 이름 붙은 성질(키 열의 차례, 주석, 모르는 키, 겹친 키, 거절됨), 스냅샷이 1단계 TOML 트리 위에서 27.7 규칙의 작은 모형과 같음, 모든 잘못의 까닭이 나옴 |
+| `SETTINGS_*` 일곱과 `SettingsCase`, `settings_cases()`(`settings.rs`) | 설정 글(LF, TOML)과 그 읽기가 주는 스냅샷: 키 열한 개 모두(`all_keys`), 주석과 모르는 키(`comments_unknown`), 모르는 모드 낱말(`invalid_mode`), 범위 밖의 글꼴 크기 둘(`font_out_of_range`), 틀린 타입 넷과 상대 경로(`wrong_types`), 같은 키 둘(`duplicate_key`), 닫히지 않은 글(`syntax_error`). 스냅샷은 읽기 뒤 첫 `Changed`의 것이다: 값이 있는 경로 키는 `NotChecked` | `hbs_workspace`(S2-G3), `hbs_view_settings`(S2-G6), `hbstudio`(S2-G7) | LF 글, 이름 붙은 성질(키 열한 개의 차례, 주석, 모르는 키, 겹친 키, 거절됨), 스냅샷이 1단계 TOML 트리 위에서 27.7 규칙의 작은 모형과 같음, 모든 잘못의 까닭이 나옴 |
 | `snapshot_not_read()`(`settings.rs`) | 폴더가 있는 서비스의 첫 읽기 전 스냅샷 | 같다 | 모든 값 `Unknown`, 경로 키 `NotChecked` |
 
 - 깨진 두 글의 기대 스냅샷의 `BrokenFile`은 `BrokenFile::new`로 지어 발췌가 없다. 행 a에서는 같음이 언제나 참이라 비교에 들었다. 행 a2부터 같음은 발췌의 줄과 칸을 견주므로(27.21), 읽은 스냅샷과 견줄 때는 `file`을 빼고 견준다(S2-G3의 시험이 그렇게 한다). 계약 23의 규칙으로 기대하는 줄, 칸, 발췌는 행 a2의 `settings_write.rs`의 `broken_cases()`다(27.24).
@@ -1984,6 +1986,7 @@ BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 
 ### 한국어를 고르던 기본을 지움 (S7-LANG4, ACC-7.5)
 
 - `layer_reason_text(reason)`, `document_words`의 `io_text`, `unknown_text`, `open_error_text`, `save_cause_text`, `step_cause_text`, `BreakpointTarget::reason()`, `BreakpointError`의 한국어 `Display`를 지웠다(모두 한국어를 고르던 기본). 남는 것은 언어를 받는 `_in` 짝과 `BreakpointTarget::reason_in`, `BreakpointError::message_in`이다. 이 문서와 `hbstudio.md`의 표가 적은 글은 한국어 판이다.
+- `BreakpointError::unavailable_reason_in(lang)`과 `AuthorIssue::unavailable_reason_in(lang)`은 명령·작성 후보가 꺼진 이유를 준다. 영어 고정 이유는 소문자로 시작하며 파일명과 인용한 원문의 대소문자를 보존한다.
 - 다른 크레이트에서 다시 내보내는 `StoreError`(`hbs_machine_store`)도 `Display` 없이 `message_in(Language)`만 준다.
 
 ### 작성 화면의 고침 (FX-UI1, 판정 96)
@@ -2017,14 +2020,14 @@ BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 
 
 `quality-rules.md` 2장의 11 "AI 조작을 승인 없이 진행". 이 크레이트의 몫은 설정의 읽기와 쓰기(27.7, 27.20)에 키 하나를 더하는 것이다. 꾸러미 AIC-S가 본문을 썼다(표면의 바뀜은 27.2의 블록에 적었다).
 
-- **키와 값.** `SettingKey::AgentOperationsWithoutApproval`(`index` 9), 파일의 키 `agent_operations_without_approval`, `quality-rules.md`의 번호 11. `SETTING_KEYS`는 열이다(차례의 끝). 스냅샷의 배열(`values`, `stored`, `paths`)도 열이다. 값은 `SettingValue::Flag(bool)`이고 TOML의 참·거짓만 받는다(27.7의 7의 표). 글 `"true"`, 정수, 표, 배열은 `Invalid`(원문과 `WrongType`, 글 `값의 종류가 맞지 않음`)다. `is_path`는 거짓이고 `paths`는 `NotAPathKey`다.
+- **키와 값.** `SettingKey::AgentOperationsWithoutApproval`(`index` 9), 파일의 키 `agent_operations_without_approval`, `quality-rules.md`의 번호 11. 설정 12를 포함해 `SETTING_KEYS`와 스냅샷의 배열(`values`, `stored`, `paths`)은 열한 칸이다. 값은 `SettingValue::Flag(bool)`이고 TOML의 참·거짓만 받는다(27.7의 7의 표). 글 `"true"`, 정수, 표, 배열은 `Invalid`(원문과 `WrongType`, 글 `값의 종류가 맞지 않음`)다. `is_path`는 거짓이고 `paths`는 `NotAPathKey`다.
 - **비었을 때와 잘못된 값.** 없으면 `Unset`이고 뜻은 꺼짐이다. `Invalid`도 꺼짐으로 친다(그 원문과 이유는 지금의 잘못된 값처럼 설정 창과 상태 표시줄에 보인다). 설정 파일 오류(`Broken`, `Unreadable`, `TooLarge`, `NoFolder`)와 첫 읽기 전(`NotRead`)에는 값이 `Unknown`이고 꺼짐으로 친다. 켜짐으로 짐작하지 않는다. 쓰는 쪽은 그 뜻을 한 함수로 받는다: `SettingsSnapshot::agent_operations_without_approval() -> bool`은 스냅샷의 값이 `Set(Flag(true))`일 때만 참이다.
 - **보인 값을 따른다.** 그 함수는 스냅샷이 보이는 값을 읽는다: `set`을 부른 때부터 사용자가 고른 값(27.20의 2)이고, 그 쓰기가 끝나지 않았거나 저장되지 못했어도(`Writing`, `No(..)`) 같다. 모양 설정을 그 값으로 그리는 것과 같은 읽기다(ST-6 "바꾸면 바로 반영"). 저장되지 못한 것은 `stored`가 말한다.
 - **쓰기.** 설정 창의 토글이 `true`나 `false`를 쓴다(27.20의 건드린 바이트만 규칙 그대로, 토큰은 `TomlScalar::Bool`). `기본값으로`는 키의 줄을 지운다. 설정 11에 `Flag` 밖의 값, 다른 키에 `Flag`는 `WrongKind`다.
 - **조립.** 스냅샷이 바뀔 때마다 그 값을 `hbs_assist::Assist::set_operations_without_approval`에 준다(`hbstudio.md`의 「AI 조작의 조립」, 꾸러미 AIC-P).
 - **바꿈은 사람만.** 설정 11과 에이전트 경로(설정 2~5, 9)를 바꾸는 AI 조작은 없다. AI의 `set_setting`은 모양 설정 넷(6, 7, 8, 10)만 받는다(계약 59의 3.2절, ADR 0045 B의 10). 그 입력 타입과 검사는 `hbs_view_settings`의 `AppearanceSetting`, `appearance_change`다(`hbs_view_settings.md`의 「설정 11」).
-- **fixture.** `SETTINGS_ALL_KEYS`가 `agent_operations_without_approval = true`를 끝에 담는다(키 열 모두). `set_cases()`에 설정 11의 쓰기 다섯이 더해졌다(스물일곱): 주석과 모르는 키 옆에서 `false`를 `true`로, CRLF 파일에서 `false`로 끔, 글 `"true"` 위에 `true`, 마지막 줄 뒤에 넣기, 지우기.
-- 시험: `tests/settings/approval.rs`(참만 켜짐, `false`·키 없음·글·정수·표·배열의 꺼짐과 원문, 깨진·잠긴·너무 큰 파일과 읽기 전과 폴더 없음의 꺼짐, 쓰기를 따르는 뜻), `tests/surface/contract27/settings.rs`(`SETTING_KEYS`의 사본, `quality-rules.md` 2의 번호 행 1~11과 11의 칸, 파일의 키의 표와 `ux.md` 11의 키), `tests/settings_write/refusals.rs`(`Flag`의 `WrongKind`), `tests/settings_write/cases.rs`·`tests/fixture/contract27a2.rs`(쓰기 사례와 그 모형), `tests/fixture/contract27.rs`(읽기의 모형).
+- **fixture.** `SETTINGS_ALL_KEYS`가 `agent_operations_without_approval = true`와 `button_depth = "bevel"`을 담는다(키 열한 개 모두). `set_cases()`에 설정 11의 쓰기 다섯이 더해졌다(스물일곱): 주석과 모르는 키 옆에서 `false`를 `true`로, CRLF 파일에서 `false`로 끔, 글 `"true"` 위에 `true`, 마지막 줄 뒤에 넣기, 지우기.
+- 시험: `tests/settings/approval.rs`(참만 켜짐, `false`·키 없음·글·정수·표·배열의 꺼짐과 원문, 깨진·잠긴·너무 큰 파일과 읽기 전과 폴더 없음의 꺼짐, 쓰기를 따르는 뜻), `tests/surface/contract27/settings.rs`(`SETTING_KEYS`의 사본, `quality-rules.md` 2의 번호 행 1~12와 AI 조작 승인·단추 입체감의 칸, 파일의 키의 표와 `ux.md` 11의 키), `tests/settings_write/refusals.rs`(`Flag`의 `WrongKind`), `tests/settings_write/cases.rs`·`tests/fixture/contract27a2.rs`(쓰기 사례와 그 모형), `tests/fixture/contract27.rs`(읽기의 모형).
 
 ### AI 조작이 읽는 것 (계약 59의 4.4절)
 
@@ -2172,3 +2175,19 @@ impl ReviewContext {
   - `tests/derived/fu_lim.rs`의 `a_profile_chain_or_procedure_file_over_its_limit_is_said_in_the_windows_language`: 실제 분석이 읽은 먼 층(2097153바이트)과 절차 파일(둘째 줄 65537바이트)의 값과 두 언어의 손 글, 없는 파일의 `운영체제 원문` / `OS message`.
   - 같은 곳의 `the_extends_of_a_profile_whose_farther_layer_is_over_its_limit_says_the_limit`(`extends` 발견의 두 언어 손 글)과 `the_review_refuses_a_test_file_over_its_limit_with_the_limit_in_its_caption`(검토 거부의 머리말과 원문).
   - `hbs_view_problems`의 소스 안 시험 `a_profile_chain_or_procedure_file_over_its_input_limit_is_said_in_the_windows_language`: 문제 패널의 벤치 층 줄이 두 언어에서 손으로 쓴 글이다.
+
+## 프로젝트 탐색기의 선언 목록 (UIX-B)
+
+프로젝트 스냅샷의 groups(entry)는 저장된 .hbt 인덱스를 만들 때 같은 구문 트리에서 읽은 최상위 group 선언을 원문 순서로 돌려준다. 인덱스를 다시 만드는 동안의 상태, 파일 읽기 실패 및 저장되지 않은 변경은 기존 파일 인덱스와 같은 세대를 따른다.
+
+프로필 인덱스는 백그라운드에서 기존 프로필 해석기로 상속 사슬을 읽는다. 해석한 항목은 역할 이름·역할 타입의 쌍과 선언된 시뮬레이션 모델을 제공한다. 해석 실패는 두 언어의 사유로 남는다. 프로젝트 안의 DUT 프로필을 저장하면 인덱스를 다시 읽어 상속한 프로필에도 변경을 반영한다.
+
+## 화면 확대와 글꼴 설정 (ADR 0054)
+
+조립은 키·보기 메뉴·팔레트에서 `Settings::zoom_available(FontZoom)`으로 같은 가용성을 읽고, 실행할 때 `Settings::zoom`을 호출한다. `In`과 `Out`은 현재 UI·내용 크기(미설정이면 각각 14와 15)에서 둘을 함께 1 px 바꾼다. 둘 중 하나라도 12~24 px 밖으로 나가면 두 값 모두 보존한다. `Reset`은 두 뿌리 키를 지운다.
+
+한 요청은 두 키를 한 스냅샷에서 `Writing`으로 보이고 한 파일 쓰기로 끝낸다. 큐에서 차례가 되면 파일 바이트를 대조하고, 메모리 안에서 두 범위 패치를 차례로 만든 뒤 한 번 교체한다. 연속 요청은 호출 순서를 지킨다. 기본값 문법, 주석, 개행, 모르는 키는 기존 단일 키 쓰기의 범위 패치 규칙을 따른다. 읽기 전, 다시 읽는 중, 모양 설정 오류, 읽기 전용 파일, 알려진 쓰기 실패·외부 변경은 명령의 꺼진 이유가 된다. 새 오류가 쓰는 도중 확인되면 기존 쓰기와 같은 `Stored::No`와 저장 실패 세부를 남긴다.
+
+## 소유자 리뷰 회차의 표시
+
+Analysis::project_root는 현재 프로젝트의 뿌리를 반환한다. 파일을 나열하는 뷰는 이 경로 아래에 있는 파일만 상대 경로로 표시한다.

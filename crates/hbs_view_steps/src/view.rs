@@ -1,10 +1,12 @@
+#[path = "cards.rs"]
+mod cards;
 use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::lanes::{CardLanes, LaneDrawn, WindowLane};
-use crate::rows::{Built, FoldKey, Source};
+use crate::rows::{Built, FoldKey, SlotRows, Source};
 use gpui::{
     AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render,
     SharedString, Subscription, Window, div, prelude::*, px, relative,
@@ -91,15 +93,16 @@ pub struct StepsFrame {
     pub lanes: Option<Arc<CardLanes>>,
     pub message: Option<SharedString>,
     /// The plan replay's place in this document in the view's language (FX-REPLAY):
-    /// `계획 · 줄 n`, or `계획 · 낡음` for a stale replay. Its card is the one the shared
+    /// `계획 · n줄`, or `계획 · 낡음` for a stale replay. Its card is the one the shared
     /// selection highlights, as for a running position.
     pub position: Option<SharedString>,
 }
 
 /// The most lane rows the lane pane shows at once; more scroll in its virtual list.
 const LANE_ROWS: usize = 5;
+const CARD_HEIGHT_REM: f32 = 5.;
 /// The width of the length chips' column of the lane pane, in rem.
-const CHIP_REM: f32 = 9.;
+const CHIP_REM: f32 = 10.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MoveDirection {
@@ -145,12 +148,32 @@ fn folded_lines(built: &Built, folded: &HashSet<FoldKey>) -> Arc<[LineId]> {
     lines.into()
 }
 
+/// A slot card submitted in the last frame, used by the Studio measurement example.
+#[cfg(feature = "fixtures")]
+#[derive(Clone, Copy)]
+pub struct PaintedSlot {
+    pub index: usize,
+    pub bounds: gpui::Bounds<gpui::Pixels>,
+    pub selected: bool,
+}
+
 pub struct StepsView {
     document: DocumentId,
     services: StepsServices,
     appearance: Entity<UiAppearance>,
     tree: Entity<Tree>,
     source: Rc<Source>,
+    visible_slot: Option<LineId>,
+    row_offset: usize,
+    slot_focus: FocusHandle,
+    slot_scroll: gpui::ListState,
+    slot_bar: hbs_ui::scrollbar::Scrollbar,
+    detail_scroll: gpui::ScrollHandle,
+    detail_bar: hbs_ui::scrollbar::Scrollbar,
+    #[cfg(feature = "fixtures")]
+    painted_slots: Rc<RefCell<Vec<PaintedSlot>>>,
+    detail_go: FocusHandle,
+    roles: Entity<VirtualList>,
     built: Option<Arc<Built>>,
     analysis: Option<Arc<DocumentAnalysis>>,
     now: Option<Now>,
@@ -188,7 +211,7 @@ pub fn create_steps(
     cx: &mut App,
 ) -> Entity<StepsView> {
     cx.new(|cx| {
-        let tree = cx.new(|cx| Tree::new("", appearance.clone(), tab_index, cx));
+        let tree = cx.new(|cx| Tree::new("", appearance.clone(), tab_index + 5, cx));
         let tag = services
             .navigator
             .update(cx, |navigator, _| navigator.new_tag());
@@ -208,6 +231,26 @@ pub fn create_steps(
                         Some(lane) => lane_row(index, lane, style, &rows_appearance),
                         None => div().into_any_element(),
                     }
+                },
+                cx,
+            )
+        });
+        let role_view = cx.weak_entity();
+        let roles = cx.new(|cx| {
+            VirtualList::new(
+                0,
+                "",
+                appearance.clone(),
+                tab_index + 7,
+                move |i, style, _, cx| {
+                    let Some(view) = role_view.upgrade() else {
+                        return div().into_any_element();
+                    };
+                    let view: &StepsView = view.read(cx);
+                    let Some(role) = view.slot().and_then(|s| s.roles.get(i)) else {
+                        return div().into_any_element();
+                    };
+                    role_row(i, role, style, &view.appearance).into_any_element()
                 },
                 cx,
             )
@@ -235,11 +278,33 @@ pub fn create_steps(
         ];
         let published = services.analysis.read(cx).snapshot(document);
         let now = services.analysis.read(cx).now(document);
+        // Measure two cards beyond the viewport so a wheel can reveal unmeasured rows.
+        let metrics = appearance.read(cx).snapshot().metrics;
+        let overdraw = px(metrics.rem_pixels(2. * CARD_HEIGHT_REM));
+        let slot_scroll = gpui::ListState::new(0, gpui::ListAlignment::Top, overdraw);
+        let detail_scroll = gpui::ScrollHandle::new();
         let mut view = StepsView {
+            slot_bar: hbs_ui::scrollbar::Scrollbar::new(
+                hbs_ui::scrollbar::ScrollAxis::Vertical,
+                slot_scroll.clone(),
+            ),
+            detail_bar: hbs_ui::scrollbar::Scrollbar::new(
+                hbs_ui::scrollbar::ScrollAxis::Vertical,
+                detail_scroll.clone(),
+            ),
+            detail_scroll,
             document,
             services,
             appearance,
             tree,
+            slot_focus: focus_handle(tab_index, cx),
+            slot_scroll,
+            #[cfg(feature = "fixtures")]
+            painted_slots: Default::default(),
+            detail_go: focus_handle(tab_index + 8, cx),
+            roles,
+            visible_slot: None,
+            row_offset: 0,
             source: Rc::new(Source::empty()),
             built: None,
             analysis: None,
@@ -290,6 +355,11 @@ pub fn create_steps(
 }
 
 impl StepsView {
+    #[cfg(feature = "fixtures")]
+    pub fn painted_slots(&self) -> Vec<PaintedSlot> {
+        self.painted_slots.borrow().clone()
+    }
+
     pub fn frame(&self, cx: &App) -> StepsFrame {
         let mut frame = self.frame.clone();
         let painted = self.tree.read(cx).frame();
@@ -298,7 +368,13 @@ impl StepsView {
             frame.visible = painted
                 .rows
                 .iter()
-                .filter_map(|row| self.source.lines.get(row.index).copied().flatten())
+                .filter_map(|row| {
+                    self.source
+                        .lines
+                        .get(self.row_offset + row.index)
+                        .copied()
+                        .flatten()
+                })
                 .collect();
         }
         frame.rows = painted.rows.into();
@@ -332,6 +408,13 @@ impl StepsView {
         self.plan_words = words;
         cx.notify();
     }
+    fn slot(&self) -> Option<&crate::slots::Slot> {
+        let built = self.built.as_ref()?;
+        built
+            .slots
+            .get(*built.card_lines.get(&self.selected_card()?)?)
+    }
+
     fn selected_card(&self) -> Option<LineId> {
         let built = self.built.as_ref()?;
         let mut row = built.lines.get(&self.frame.highlighted?).copied();
@@ -348,6 +431,18 @@ impl StepsView {
     /// Shows the lanes of the chosen card in the lane pane: a lookup of the lanes built with the
     /// cards, made when the highlight changes, never in a render (FX-LANE).
     fn sync_lanes(&mut self, cx: &mut Context<Self>) {
+        if self.visible_slot != self.selected_card() {
+            self.show_slot_rows(cx);
+        }
+        let slot = self
+            .selected_card()
+            .and_then(|line| self.built.as_ref()?.card_lines.get(&line).copied());
+        let count = self.slot().map_or(0, |s| s.roles.len());
+        self.roles.update(cx, |list, cx| list.set_count(count, cx));
+        if let Some(i) = slot.and_then(|i| self.built.as_ref()?.local_cards.binary_search(&i).ok())
+        {
+            self.slot_scroll.scroll_to_reveal_item(i);
+        }
         let lanes = self.selected_card().and_then(|card| {
             self.built
                 .as_ref()
@@ -403,7 +498,7 @@ impl StepsView {
         {
             return self.refuse(
                 lang.label(
-                    "Analysis belongs to a different document",
+                    "analysis belongs to a different document",
                     "이 문서의 분석이 아님",
                 ),
                 cx,
@@ -519,6 +614,8 @@ impl StepsView {
         if !moved {
             self.end_move_report();
         }
+        self.slot_scroll
+            .reset(prepared.built.local_cards.len() + prepared.built.skipped.len());
         self.frame.cards = prepared.built.cards.clone();
         self.frame.key = self.analysis.as_ref().map(|analysis| analysis.key);
         self.frame.state = crate::state::state(lang, self.analysis.as_deref(), self.now.as_ref());
@@ -625,9 +722,15 @@ impl StepsView {
         self.frame.visible = self.frame(cx).visible;
         let old = (*self.source).clone();
         self.source = Rc::new(source);
-        let source: Rc<dyn TreeSource> = self.source.clone();
-        self.tree.update(cx, |tree, cx| tree.set_source(source, cx));
+        self.show_slot_rows(cx);
         cx.background_spawn(async move { drop(old) }).detach();
+    }
+    fn show_slot_rows(&mut self, cx: &mut Context<Self>) {
+        self.visible_slot = self.selected_card();
+        let subset = SlotRows::new(self.source.clone(), self.visible_slot);
+        self.row_offset = subset.start;
+        self.tree
+            .update(cx, |t, cx| t.set_source(Rc::new(subset), cx));
     }
     /// Ends the report of the last move: its lines and their [Go to line] buttons.
     fn end_move_report(&mut self) {
@@ -640,6 +743,7 @@ impl StepsView {
         self.moved_revision = None;
     }
     fn clear(&mut self, cx: &mut Context<Self>) {
+        self.slot_scroll.reset(0);
         if let Some(old) = self.built.take() {
             cx.background_spawn(async move { drop(old) }).detach();
         }
@@ -668,10 +772,10 @@ impl StepsView {
     ) -> Result<(), StepsError> {
         let lang = self.appearance.read(cx).snapshot().language;
         let Some(snapshot) = self.services.documents.read(cx).snapshot(self.document) else {
-            return self.refuse(lang.label("Document closed", "문서가 닫힘"), cx);
+            return self.refuse(lang.label("document closed", "문서가 닫힘"), cx);
         };
         if snapshot.text.line(line).is_none() {
-            return self.refuse(lang.label("No line to select", "선택할 줄이 없음"), cx);
+            return self.refuse(lang.label("no line to select", "선택할 줄이 없음"), cx);
         }
         self.frame.highlighted = Some(line);
         self.services.navigator.update(cx, |navigator, cx| {
@@ -709,7 +813,7 @@ impl StepsView {
             })
             .unwrap_or(false);
         if !valid {
-            return self.refuse(lang.label("No step to fold", "접을 단계가 없음"), cx);
+            return self.refuse(lang.label("no step to fold", "접을 단계가 없음"), cx);
         }
         self.fold_changes
             .push_back(FoldChange::Set(vec![FoldKey::Line(line)], folded));
@@ -736,7 +840,7 @@ impl StepsView {
         if !current {
             return self.refuse(
                 lang.label(
-                    "Current text analysis required",
+                    "current text analysis required",
                     "현재 텍스트 분석이 필요함",
                 ),
                 cx,
@@ -745,7 +849,7 @@ impl StepsView {
         let Some(analysis) = self.analysis.clone() else {
             return self.refuse(
                 lang.label(
-                    "Current text analysis required",
+                    "current text analysis required",
                     "현재 텍스트 분석이 필요함",
                 ),
                 cx,
@@ -754,7 +858,7 @@ impl StepsView {
         let Some(script) = analysis.script.clone() else {
             return self.refuse(
                 lang.label(
-                    "Current text analysis required",
+                    "current text analysis required",
                     "현재 텍스트 분석이 필요함",
                 ),
                 cx,
@@ -769,7 +873,7 @@ impl StepsView {
         else {
             return self.refuse(
                 lang.label(
-                    "Current text analysis required",
+                    "current text analysis required",
                     "현재 텍스트 분석이 필요함",
                 ),
                 cx,
@@ -1093,7 +1197,7 @@ impl StepsView {
                 self.now = None;
                 self.clear(cx);
                 self.frame.state = DerivedState::Unavailable(Arc::from(
-                    lang.label("Document closed", "문서가 닫힘"),
+                    lang.label("document closed", "문서가 닫힘"),
                 ));
                 self.frame.message = Some(
                     self.frame
@@ -1109,8 +1213,8 @@ impl StepsView {
 }
 impl EventEmitter<StepsEvent> for StepsView {}
 impl Focusable for StepsView {
-    fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.tree.focus_handle(cx)
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.slot_focus.clone()
     }
 }
 impl Render for StepsView {
@@ -1158,6 +1262,7 @@ impl Render for StepsView {
             &self.up,
             self.appearance.clone(),
         )
+        .icon_only(hbs_ui::icons::Icon::UpArrow)
         .unavailable(no_card.clone())
         .on_activate(move |window, cx| {
             let _ = weak.update(cx, |view, cx| {
@@ -1171,6 +1276,7 @@ impl Render for StepsView {
             &self.down,
             self.appearance.clone(),
         )
+        .icon_only(hbs_ui::icons::Icon::DownArrow)
         .unavailable(no_card)
         .on_activate(move |window, cx| {
             let _ = weak.update(cx, |view, cx| {
@@ -1180,16 +1286,7 @@ impl Render for StepsView {
         // The chosen card by its words, so that what the buttons act on is on screen
         // (FR-UXA-20): its record by the index made with the cards, so the render does not
         // walk the document's cards (BB-X-7).
-        let chosen = card.and_then(|line| {
-            let built = self.built.as_ref()?;
-            let record = built.cards.get(*built.card_lines.get(&line)?)?;
-            let words = record.title.clone().unwrap_or_else(|| record.raw.clone());
-            Some(SharedString::from(hbs_ui::ui_format!(
-                lang,
-                "Card: {words}",
-                "카드: {words}"
-            )))
-        });
+        let chosen = self.slot().map(|s| s.title.clone());
         let moved = (!self.frame.reparented.is_empty()).then(|| {
             hbs_ui::ui_format!(
                 lang,
@@ -1220,25 +1317,7 @@ impl Render for StepsView {
             .flex_col()
             .min_h_0()
             .gap(px(style.metrics.space()))
-            .child(
-                div()
-                    .flex()
-                    .flex_shrink_0()
-                    .gap(px(style.metrics.space()))
-                    .children(badge)
-                    .child(author)
-                    .child(up)
-                    .child(down)
-                    .children(chosen.map(|words| {
-                        div()
-                            .debug_selector(|| "steps-chosen-card".into())
-                            .flex()
-                            .items_center()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .child(hbs_ui::painted_text(words))
-                    })),
-            )
+            .when(self.frame.state != DerivedState::Current, |d| d.children(badge))
             // The plan replay's place: the position word `계획` with its line, or `낡음`
             // (FX-REPLAY, `ux.md` 3).
             .children(self.frame.position.clone().and_then(|s| {
@@ -1309,30 +1388,273 @@ impl Render for StepsView {
                 self.source.rows.is_empty() && self.frame.state == DerivedState::Current,
                 |root| root.child(lang.label("No steps to display", "표시할 단계 없음")),
             )
-            .child(div().flex_1().min_h_0().child(self.tree.clone()))
-            .children(self.frame.lanes.as_ref().map(|lanes| {
-                // The chosen card's lanes: the axis in words, then the rows of the virtual list.
-                let shown = lanes.lanes.len().min(LANE_ROWS) as f32;
-                let metrics = style.metrics;
+            .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .flex_shrink_0()
-                    .gap(px(metrics.space()))
+                    .flex_1()
+                    .min_h_0()
+                    .gap(px(style.metrics.space()))
                     .child(
                         div()
-                            .debug_selector(|| "steps-lanes".into())
+                            .debug_selector(|| "slots-region-slots".into())
+                            .w(relative(0.27))
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(self.cards_view(style, cx)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .gap(px(style.metrics.space()))
+                    .flex_wrap()
+                    .items_center()
+                    .px(px(style.metrics.padding()))
+                    .children(chosen.map(|words| {
+                        div()
+                            .debug_selector(|| "steps-chosen-card".into())
+                            .flex()
+                            .items_center()
                             .min_w_0()
                             .overflow_hidden()
-                            .child(hbs_ui::painted_text(lanes.caption.clone())),
+                            .font_weight(gpui::FontWeight::SEMIBOLD).child(hbs_ui::painted_text(words))
+                    })).when_some(self.slot(), |d,s| d.children(s.kind_counts.iter().map(|(icon, count)| {
+                        div().flex().items_center().gap(style.metrics.scaled_px(3.)).text_size(px(style.metrics.secondary_size()))
+                            .child(icon.draw(style.theme, hbs_ui::theme::Token::TextMuted, style.metrics)).child(count.clone())
+                    }))).child(div().flex_1())
+                    .child(div().border_1().border_color(style.theme.color(hbs_ui::theme::Token::Border)).px(px(style.metrics.space())).child(lang.label("Plan","계획"))),
+            )
+            .child(div().flex().items_center().gap(px(style.metrics.space())).px(style.metrics.scaled_px(10.)).child(author).child(up).child(down)
+            )
+                            .child(
+                                style
+                                    .section_with_hint(lang.label("Timeline", "타임라인"), self.frame.lanes.as_ref().filter(|l| l.axis.span() > 0).map(|l| {
+                                        let end = hbs_workspace::plan_length_text_in(hbs_plan::Length::Known(hbs_schema::Nanos(l.axis.span())),crate::model_language(lang));
+                                        hbs_ui::ui_format!(lang, "relative · {end}", "상대 · {end}").into()
+                                    }))
+                                    .debug_selector(|| "slots-region-timeline".into())
+                                    .min_w_0()
+                                    .when(self.slot().is_none(), |d| {
+                                        d.child(lang.label("Choose a slot", "슬롯을 고르세요"))
+                                    })
+                                    .when_some(
+                                        self.frame.lanes.as_ref().filter(|l| l.axis.span() > 0),
+                                        |d, lanes| {
+                                            let end = hbs_workspace::plan_length_text_in(
+                                                hbs_plan::Length::Known(hbs_schema::Nanos(
+                                                    lanes.axis.span(),
+                                                )),
+                                                crate::model_language(lang),
+                                            );
+                                            d.child(
+                                                div()
+                                                    .flex()
+                                                    .gap(px(style.metrics.space()))
+                                                     .child(div().w(relative(0.26)))
+                                                    .child(
+                                                        div().flex_1().relative().flex().justify_end()
+                                                        .child({
+                                                            let origin = lanes.axis.origin();
+                                                            gpui::canvas(|_, _, _| {}, move |bounds, _, window, _| {
+                                                                let width = bounds.size.width * (f32::from(origin) / f32::from(hbs_ui::lane::TRACK));
+                                                                hbs_ui::lane::LeadHatch::Axis.paint(gpui::Bounds::new(bounds.origin, gpui::size(width, bounds.size.height)), style, window);
+                                                            }).absolute().top_0().left_0().size_full()
+                                                        })
+                                                            .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                                                            .text_size(px(style.metrics.secondary_size()))
+                                                            .children({
+                                                                let span = lanes.axis.span();
+                                                                let seconds = (span - 1) / 1_000_000_000;
+                                                                let stride = seconds.div_ceil(5).max(1);
+                                                                (0..=seconds / stride).map(move |n| {
+                                                                    let sec = n * stride;
+                                                                    let x = lanes.axis.place(sec * 1_000_000_000);
+                                                                    div().absolute().left(relative(f32::from(x) / f32::from(hbs_ui::lane::TRACK)))
+                                                                        .child(hbs_ui::painted_text(format!("{sec} s")))
+                                                                })
+                                                            })
+                                                            .child(hbs_ui::painted_text(end)),
+                                                    )
+                                                    ,
+                                            )
+                                        },
+                                    )
+                                    .when(self.slot().is_some_and(|s| !s.roles.is_empty()), |d| {
+                                        d.child(
+                                            div()
+                                                .h(px(style.metrics.row_height()
+                                                    * self.roles.read(cx).count().min(4) as f32))
+                                                .child(self.roles.clone()),
+                                        )
+                                    })
+                            .children(self.frame.lanes.as_ref().map(|lanes| {
+                                let shown = lanes.lanes.len().min(LANE_ROWS) as f32;
+                                div().id("steps-lane-scroll").debug_selector(|| "steps-lanes".into()).w_full()
+                                    .h(px(style.metrics.row_height() * shown)).child(self.lanes.clone())
+                            }))
+                                    .when(
+                                        self.slot().is_some() && self.frame.lanes.is_none(),
+                                        |d| {
+                                            d.child(hbs_ui::painted_text(lang.label(
+                                                "In order · no time window",
+                                                "순서 · 시간 창 없음",
+                                            )))
+                                        },
+                                    ),
+                            )
+                            .child(
+                                style
+                                    .section(lang.label("Rows", "행"))
+                                    .debug_selector(|| "slots-region-rows".into())
+                                    .flex_1()
+                                    .min_h_0()
+                                    .child(self.tree.clone()),
+                            ),
                     )
                     .child(
-                        div()
-                            .h(px(metrics.row_height() * shown + 2. * metrics.line()))
-                            .child(self.lanes.clone()),
-                    )
-            }))
+                        div().relative().w(relative(0.28)).min_w_0().child(div()
+                            .id("slot-details")
+                            .debug_selector(|| "slots-region-details".into())
+                            .size_full()
+                            .track_scroll(&self.detail_scroll)
+                            .overflow_y_scroll()
+                            .child(style
+                            .section(lang.label("Details", "상세"))
+                            .relative()
+                            .w_full()
+                            .when_some(self.built.as_ref().and_then(|b| b.short.get(&self.frame.highlighted?)), |section, row| {
+                                section.child(
+                                    div().absolute().right(style.metrics.scaled_px(8.)).top(style.metrics.scaled_px(2.))
+                                        .max_w(relative(0.5)).min_w_0().overflow_hidden()
+                                        .h(px(style.metrics.rem_pixels(1.6))).flex().items_center()
+                                        .gap(style.metrics.scaled_px(4.))
+                                        .child(row.icon.draw(style.theme, hbs_ui::theme::Token::TextMuted, style.metrics))
+                                        .child(hbs_ui::TruncatedLabel::new("slot-detail-kind", row.kind.clone(), self.appearance.clone()).secondary()),
+                                )
+                            })
+                            .when_some(
+                                self.built.as_ref().and_then(|b| {
+                                    b.rows.get(*b.lines.get(&self.frame.highlighted?)?)
+                                }),
+                                |d, row| {
+                                    let original = row
+                                        .line
+                                        .and_then(|id| self.built.as_ref()?.originals.get(&id));
+                                    let go = row.line.map(|line| {
+                                        let view = cx.weak_entity();
+                                        Button::new(
+                                                "slot-go-to-line",
+                                                lang.label("Go to line", "줄로 가기"),
+                                                &self.detail_go,
+                                                self.appearance.clone(),
+                                            )
+                                            .on_activate(move |window, cx| {
+                                                let _ = view.update(cx, |v, cx| {
+                                                    if v.select_line(line, window, cx).is_ok() {
+                                                        cx.emit(GoToLine(line));
+                                                    }
+                                                });
+                                            })
+                                    });
+
+                                    let mut detail = d;
+                                    if let Some((number, raw)) = original {
+                                        detail = detail.child(style.code_box(raw.trim().to_owned())).child(
+                                            div().flex().flex_wrap().items_center()
+                                                .px(style.metrics.scaled_px(10.)).py(style.metrics.scaled_px(4.))
+                                                .gap(px(style.metrics.space()))
+                                                .min_h(px(style.metrics.rem_pixels(2.3)))
+                                                .border_t_1().border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+                                                .child(hbs_ui::painted_text(hbs_ui::ui_format!(lang, "line {number}", "{number}줄"))
+                                                    .text_size(px(style.metrics.secondary_size()))
+                                                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted)))
+                                                .children(go),
+                                        );
+                                    } else {
+                                        detail = detail.child(style.code_box(row.label.clone())).children(go);
+                                    }
+                                    if let Some(timing) = row.line.and_then(|line| self.built.as_ref()?.plans.get(&line)) {
+                                        detail = detail.child(detail_phrase(style, lang.label("Plan", "계획"), timing, false));
+                                    }
+                                    if let Some(reading) = row.line.and_then(|line| self.slot()?.readings.get(&line)) {
+                                        detail = detail.child(detail_phrase(style, lang.label("Reading", "읽기"), reading, true));
+                                    }
+                                    detail
+                                },
+                            )
+                            .when_some(self.slot(), |d, slot| {
+                                d.child(
+                                    style
+                                        .section(lang.label("Slot", "슬롯"))
+                                        .child(
+                                            style.section_row_with_label_width(
+                                                lang.label("Where", "위치"),
+                                                hbs_ui::painted_text(slot.location.clone().or_else(|| slot.group.clone())
+                                                    .unwrap_or_else(|| slot.title.clone())), gpui::px(64.)),
+                                        )
+                                        .child(style.section_row_with_label_width(
+                                            lang.label("Rows", "행"),
+                                            hbs_ui::painted_text(slot.row_count.to_string()), gpui::px(64.))),
+                                )
+                            }))).child(self.detail_bar.element(style)),
+                    ),
+            )
     }
+}
+
+/// Let the value fall below its key if a quantity or a status phrase needs the full column.
+fn detail_phrase(
+    style: hbs_ui::UiStyle,
+    key: &'static str,
+    phrase: &crate::slots::DetailPhrase,
+    reading: bool,
+) -> gpui::Div {
+    let text = phrase.text.clone();
+    let value = div()
+        .flex()
+        .flex_wrap()
+        .gap_x(px(style.metrics.space()))
+        .children(
+            phrase
+                .chunks
+                .iter()
+                .cloned()
+                .map(|chunk| hbs_ui::painted_text(chunk).whitespace_nowrap()),
+        );
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .w_full()
+        .px(style.metrics.scaled_px(10.))
+        .py(style.metrics.scaled_px(4.))
+        .gap_x(style.metrics.scaled_px(10.))
+        .border_t_1()
+        .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+        .child(
+            hbs_ui::painted_text(key)
+                .w(style.metrics.scaled_px(64.))
+                .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted)),
+        )
+        .child(
+            value
+                .debug_selector(move || hbs_ui::text_selector(&text))
+                .flex_grow(1.)
+                .flex_basis(style.metrics.scaled_px(115.))
+                .min_w_0()
+                .when(reading, |v| {
+                    v.text_size(px(style.metrics.secondary_size()))
+                        .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                }),
+        )
 }
 
 /// The plan replay's words in `lang` (FX-REPLAY), made when they or the language change.
@@ -1348,6 +1670,140 @@ fn no_window(lang: hbs_ui::UiLanguage) -> &'static str {
     lang.label("No window", "창 없음")
 }
 
+/// Role events share the selected slot's axis. Only projected windows get a bar and an end.
+fn role_row(
+    i: usize,
+    role: &crate::slots::RoleRow,
+    style: UiStyle,
+    look: &Entity<UiAppearance>,
+) -> gpui::Div {
+    let unit = style.metrics.space();
+    let line = style.metrics.line();
+    let accent = style.theme.color(hbs_ui::theme::Token::TextAccent);
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .gap(px(unit))
+        .child(
+            div()
+                .w(relative(0.26))
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    hbs_ui::TruncatedLabel::new(("slot-role", i), role.name.clone(), look.clone())
+                        .code()
+                        .color(hbs_ui::theme::Token::SyntaxFunction),
+                )
+                .children(role.device.clone().map(|device| {
+                    hbs_ui::TruncatedLabel::new(("slot-device", i), device, look.clone())
+                        .secondary()
+                })),
+        )
+        .child(
+            div()
+                .relative()
+                .h_full()
+                .flex_1()
+                .min_w_0()
+                .debug_selector(move || format!("slot-role-track:{i}"))
+                .children(
+                    role.windows
+                        .iter()
+                        .copied()
+                        .enumerate()
+                        .map(|(n, (shape, observed))| {
+                            let end = f32::from(shape.end) / f32::from(hbs_ui::lane::TRACK);
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .when(observed, |d| {
+                                    let left = f32::from(if shape.lead {
+                                        shape.origin
+                                    } else {
+                                        shape.start
+                                    }) / f32::from(hbs_ui::lane::TRACK);
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .left(relative(left))
+                                            .w(relative((end - left).max(0.)))
+                                            .bottom(style.metrics.scaled_px(5.))
+                                            .h(style.metrics.scaled_px(4.))
+                                            .bg(style.theme.color(hbs_ui::theme::Token::Success)),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .right(relative(1. - end))
+                                        .top_0()
+                                        .h_full()
+                                        .w(px(line))
+                                        .border_l(px(line))
+                                        .border_dashed()
+                                        .border_color(accent)
+                                        .debug_selector(move || format!("role-window-end:{i}-{n}")),
+                                )
+                        }),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(px(unit))
+                        .right_0()
+                        .flex()
+                        .items_start()
+                        .child(
+                            hbs_ui::TruncatedLabel::new(
+                                ("role-commands", i),
+                                role.events.clone(),
+                                look.clone(),
+                            )
+                            .secondary(),
+                        ),
+                )
+                .children(role.holds.iter().enumerate().map(|(n, (shape, label))| {
+                    let ink = style.theme.color(hbs_ui::theme::Token::Success);
+                    div()
+                        .absolute()
+                        .left(relative(
+                            f32::from(shape.start) / f32::from(hbs_ui::lane::TRACK),
+                        ))
+                        .bottom(px(style.metrics.line()))
+                        .w(relative(
+                            f32::from(shape.end.saturating_sub(shape.start))
+                                / f32::from(hbs_ui::lane::TRACK),
+                        ))
+                        .h(style.metrics.scaled_px(3.))
+                        .bg(ink)
+                        .id(("role-hold", n))
+                        .debug_selector(move || format!("role-hold:{i}-{n}"))
+                        .tooltip({
+                            let look = look.clone();
+                            let label = label.clone();
+                            move |_, cx| {
+                                cx.new(|cx| hbs_ui::Tooltip::new(label.clone(), look.clone(), cx))
+                                    .into()
+                            }
+                        })
+                }))
+                .when(role.action, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .bottom(style.metrics.scaled_px(4.))
+                            .h(px(2. * unit))
+                            .w(px(line))
+                            .bg(accent)
+                            .debug_selector(move || format!("role-action:{i}")),
+                    )
+                }),
+        )
+}
 /// One row of the lane pane: the owner's and the window's source with the loops around them,
 /// then the lane and its length chip, or the unknown value's words. Every place comes from the
 /// snapshot (FX-LANE).
@@ -1361,7 +1817,7 @@ fn lane_row(
     let theme = style.theme;
     let mut label = div()
         .debug_selector(move || format!("lane-label:steps-{index}"))
-        .w(relative(0.45))
+        .w(relative(0.26))
         .flex_shrink_0()
         .min_w_0()
         .overflow_hidden()
@@ -1372,10 +1828,10 @@ fn lane_row(
             div().min_w_0().flex().overflow_hidden().child(
                 hbs_ui::TruncatedLabel::new(
                     ("lane-label", index),
-                    lane.label.clone(),
+                    style.language.label("Window", "창"),
                     appearance.clone(),
                 )
-                .content_style(true),
+                .with_tooltip(lane.label.clone()),
             ),
         );
     if let Some(rounds) = &lane.rounds {
@@ -1390,6 +1846,7 @@ fn lane_row(
     }
     let drawn = match &lane.drawn {
         LaneDrawn::Known { shape, chip } => div()
+            .relative()
             .flex_1()
             .min_w_0()
             .h_full()
@@ -1401,17 +1858,47 @@ fn lane_row(
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(hbs_ui::lane::lane_track(
-                        format!("steps-{index}").into(),
-                        *shape,
-                        style,
-                    )),
+                    .child(
+                        hbs_ui::lane::lane_track(format!("steps-{index}").into(), *shape, style)
+                            .absolute()
+                            .top(px(metrics.row_height() * 0.21)),
+                    )
+                    .relative()
+                    .child({
+                        let from = f32::from(if shape.lead {
+                            shape.origin
+                        } else {
+                            shape.start
+                        }) / f32::from(hbs_ui::lane::TRACK);
+                        let end = f32::from(shape.end) / f32::from(hbs_ui::lane::TRACK);
+                        div()
+                            .absolute()
+                            .left(relative(from))
+                            .top(px(metrics.row_height() * 0.71) - metrics.scaled_px(2.5))
+                            .w(relative((end - from).max(0.)))
+                            .h(metrics.scaled_px(5.))
+                            .bg(theme.color(hbs_ui::theme::Token::TextAccent))
+                    })
+                    .child(
+                        div()
+                            .absolute()
+                            .right(relative(
+                                1. - f32::from(shape.end) / f32::from(hbs_ui::lane::TRACK),
+                            ))
+                            .top_0()
+                            .h_full()
+                            .border_l_1()
+                            .border_dashed()
+                            .border_color(theme.color(hbs_ui::theme::Token::TextMuted)),
+                    ),
             )
-            // The chip's column has one width in every row, so the tracks of the card's lanes
-            // are one track: the same left end and width.
+            // The value stays above the measured band on the shared axis.
             .child(
                 div()
-                    .w(px(metrics.rem_pixels(CHIP_REM)))
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .max_w(px(metrics.rem_pixels(CHIP_REM)))
                     .flex_shrink_0()
                     .flex()
                     .overflow_hidden()
@@ -1438,7 +1925,7 @@ fn lane_row(
 
 /// Why the move buttons have nothing to move (FR-UXA-19).
 fn no_card_reason(lang: hbs_ui::UiLanguage) -> &'static str {
-    lang.label("No card chosen", "고른 카드 없음")
+    lang.label("no card chosen", "고른 카드 없음")
 }
 
 /// The lines of a report by their numbers (`lines 4, 7` / `4줄, 7줄`); their count alone when

@@ -53,7 +53,7 @@ fn setting_11_is_the_last_agent_item_with_its_state_and_lines(cx: &mut TestAppCo
     let mut h = SettingsHarness::new(cx, None);
     h.draw();
     let all = all_items(&mut h);
-    assert_eq!(all.len(), 10, "ten items");
+    assert_eq!(all.len(), 11, "eleven items");
     let drawn = agents(&mut h);
     assert_eq!(drawn.len(), 6);
     assert_eq!(drawn.last(), Some(&toggle_unset()), "unset: off");
@@ -82,7 +82,12 @@ fn setting_11_is_the_last_agent_item_with_its_state_and_lines(cx: &mut TestAppCo
     reread(&mut h, b"agent_operations_without_approval = false\n");
     assert_eq!(
         item(&mut h, KEY),
-        toggle_item(toggle(false), None, None, vec![])
+        toggle_item(
+            toggle(false),
+            None,
+            Some("쓸 수 없음(이미 기본값임)"),
+            vec![]
+        )
     );
     assert_eq!(drawn_toggle(&mut h), Some(false));
 
@@ -276,7 +281,7 @@ fn the_toggle_is_off_while_the_file_cannot_be_used(cx: &mut TestAppContext) {
     assert_eq!(unavailable(&mut h).as_deref(), Some(OFF_FILE));
     assert_eq!(
         controls_unavailable_in(UiLanguage::English, &h.snapshot().file).as_deref(),
-        Some("Unavailable (Settings file error)")
+        Some("Unavailable (settings file error)")
     );
     focus_part(&mut h, KEY, Part::Control);
     h.key("space");
@@ -318,13 +323,12 @@ fn the_appearance_check_gives_the_reason_the_field_gives(cx: &mut TestAppContext
         "content_font_size = 14\n",
     )
     .as_bytes();
-    let inputs: [(AppearanceSetting, &str); 14] = [
+    let inputs: [(AppearanceSetting, &str); 13] = [
         (AppearanceSetting::Language, "ko"),
         (AppearanceSetting::Language, "fr"),
         (AppearanceSetting::Language, "KO"),
         (AppearanceSetting::Language, ""),
         (AppearanceSetting::ThemeMode, "dark"),
-        (AppearanceSetting::ThemeMode, "Dark"),
         (AppearanceSetting::ThemeMode, ""),
         (AppearanceSetting::UiFontSize, "18"),
         (AppearanceSetting::UiFontSize, "40"),
@@ -373,6 +377,12 @@ fn the_appearance_check_gives_the_reason_the_field_gives(cx: &mut TestAppContext
         let operation = outcome(&mut h, key, reason);
         assert_eq!(operation, field, "{setting:?} {typed:?}");
     }
-    assert_eq!(refusals, 8, "the refusals of the inputs");
+    assert!(matches!(
+        appearance_change(AppearanceSetting::ThemeMode, "Dark"),
+        Err(FieldRefusal::Invalid(
+            hbs_workspace::SettingFault::UnknownWord
+        ))
+    ));
+    assert_eq!(refusals, 7, "the refusals of the inputs");
     h.finish();
 }

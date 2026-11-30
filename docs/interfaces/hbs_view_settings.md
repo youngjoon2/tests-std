@@ -14,7 +14,7 @@
 |---|---|
 | 설정 화면의 규칙 전부(범주, 항목, 검색, 컨트롤, 배너, 바로 저장, 경로 항목, 깨진 파일, 모르는 키). 이 계약은 그것이 열어 둔 것만 더한다 | `ux.md` 11절(계획 7.3의 1) |
 | 둘째 창, 왼쪽 범주와 오른쪽 항목, 검색 칸, 컨트롤 종류, 키, 기본값으로 | 참고서 §3.2, §3.5 |
-| 설정 열과 이름, 비었을 때, 적용 | `quality-rules.md` 2장(ST 표, ST-6), 3장 FB의 예외 |
+| 설정 열한 개의 이름, 비었을 때, 적용 | `quality-rules.md` 2장(ST 표, ST-6), 3장 FB의 예외 |
 | 표면의 꼴, 동작, 사례 목록 | 계획 7.1절, 7.3절, 0절의 G-1~G-16, 8절, 10.1~10.2절, 11절의 OD-17, OD-38, OD-42 |
 | 설정 서비스의 스냅샷, 상태, 읽기, 쓰기 | `hbs_workspace.md` 27.7절(행 a), 계획 4.3절의 29~34(행 a2의 쓰기) |
 | 상태 낱말, 메시지, `쓸 수 없음(이유)`, `이 버전이 모르는 값` | `ux.md` 3절, `quality-rules.md` FB-2, FB-5 |
@@ -39,12 +39,12 @@
 // 범주와 항목(items.rs)
 pub enum SettingsCategory { Appearance, Agents }                                   // + Copy, Hash
 pub const SETTINGS_CATEGORIES: [(SettingsCategory, UiPhrase); 2];                 // Appearance / 모양, Agents / 에이전트
-pub enum SettingsControl { Mode, Language, FontSize, Path, Toggle }                // + Copy, Hash. Toggle: 설정 11(AIC-S)
+pub enum SettingsControl { Mode, Depth, Language, FontSize, Path, Toggle }                // + Copy, Hash. Toggle: 설정 11(AIC-S)
 pub struct SettingsItem { pub key: SettingKey, pub category: SettingsCategory, pub control: SettingsControl,
     pub label: &'static str, english_label: &'static str, english_note: &'static str,
     pub note: &'static str }                                                      // + Copy. 비공개 필드 둘이 있어 크레이트 밖에서는
                                                                                   // 구조체 식으로 짓지 못한다(항목은 SETTINGS_ITEMS, settings_item)
-pub const SETTINGS_ITEMS: [SettingsItem; 10];                                      // 창의 차례
+pub const SETTINGS_ITEMS: [SettingsItem; 11];                                      // 창의 차례
 impl SettingsItem { pub fn label_in(&self, language: hbs_ui::UiLanguage) -> &'static str; pub fn note_in(&self, language: hbs_ui::UiLanguage) -> &'static str;
     pub const fn name(&self) -> hbs_ui::UiPhrase; }                               // name: 두 언어의 이름
 pub fn settings_item(key: SettingKey) -> &'static SettingsItem;
@@ -126,7 +126,7 @@ impl SettingsView {
 
 1. **둘째 창**(OD-17 (a), `ux.md` 11, 참고서 §3.2). 조립이 연다(계약 49의 `hbstudio.md`). 뷰는 창의 뿌리이고, 뿌리 요소가 키 문맥 `SETTINGS_CONTEXT`를 단다. 창의 모양 객체(`UiAppearance`)는 그 창의 것이고 뷰는 그것으로 그리기만 한다.
 2. **열 때 다시 읽기.** `new`는 `Settings::reload`를 한 번 부른다(`ux.md` 11: "설정 화면을 열 때 읽는다", `hbs_workspace.md` 27.7의 2. 도는 읽기가 있으면 서비스가 합친다). 그 밖에는 읽기를 청하지 않는다. 폴링하지 않는다(PF-4).
-3. **배치.** 위에 배너(49.6), 그 아래 왼쪽 열에 검색 칸과 범주 둘(`SETTINGS_CATEGORIES`의 차례, 키트 `Button`, 고른 범주는 `selected`), 오른쪽 열에 항목(49.5)과 그 아래 모르는 키의 목록(49.7). 범주를 누르면 그 범주를 고르고 검색 칸을 비운다 [출발점]. 처음 고른 범주는 `모양`이다 [출발점].
+3. **배치.** 설정은 주 창이 있는 디스플레이의 사용 가능 영역 가운데에 820×520 DIP로 열린다. 작은 화면에서는 그 영역에 맞춘다. 독립 창의 머리에 제목과 닫기를, 바닥에는 모델이 알려 준 벤치 상태와 기본 모양을 둔다. 바닥의 벤치 상태 이름·값과 기본값 안내는 모두 같은 흐린 보조 글이다. 상태 아이콘은 유지한다. 연결 전에도 벤치 모델의 상태가 보인다. 머리 아래에 배너(49.6), 그 아래 왼쪽 탐색 열에 돋보기 검색 칸과 범주 둘(`SETTINGS_CATEGORIES` 차례), 오른쪽 스크롤 열에 항목(49.5)과 모르는 키 목록(49.7)이 있다. 이 열의 내용이 넘치면 오른쪽 가장자리에 키트 세로 스크롤 막대가 나타난다. 휠과 막대로 마지막 항목까지 이동하는 동안 머리와 바닥은 제자리에 있다. 820×520 DIP의 +4에서도 단추 입체감의 네 선택지와 Reset은 왼쪽 설명 옆 한 줄에 놓인다. 범주는 왼쪽 정렬 행이며 고른 범주는 키트 선택 바탕과 1 DIP 포커스 테를 쓴다. 범주를 누르면 그 범주를 고르고 검색 칸을 비운다. 처음 고른 범주는 `모양`이다. UI 14에서 탐색 열은 220 DIP이고 안쪽 여백은 10 DIP다. 오른쪽 항목 열의 여백은 가로 18 DIP, 세로 14 DIP다. 이 치수와 열 사이의 간격은 UI 글꼴 크기에 비례하며 탐색 열은 사용 가능한 너비의 38%까지 쓴다.
 4. **포커스.** `Focusable::focus_handle`은 검색 칸의 것이다. 조립이 창을 연 뒤 그 handle로 포커스를 준다 [출발점]. `Tab`과 `Shift+Tab`은 창의 `focus_scope` 안에서 보이는 차례로 돈다: 검색 칸, 범주 둘, 항목마다 컨트롤과 그 단추(`-`, `+`, `기본값으로`), 배너의 단추, 그리고 마지막에 모르는 키의 목록(49.7. 키트의 가상 목록은 tab stop이다. 코드의 비공개 상수 `TAB_UNKNOWN`, 49.15의 11) [출발점].
 5. **스냅샷.** 뷰는 `SettingsEvent::Changed`를 구독하고(OD-15: `observe`가 아니다) 마지막 `Arc<SettingsSnapshot>`을 갖는다. 그리는 데 쓰는 값(항목의 칸, 줄, 단추, 배너)은 사건을 받을 때와 사용자의 입력을 받을 때 준비한다. render는 준비된 값을 그리기만 한다(PF-1). 항목은 열뿐이라 전경에서 준비해도 1 ms를 넘지 않는다. 모르는 키의 목록은 개수에 비례하므로 가상 목록이 보이는 행만 만든다(49.7).
 
@@ -148,25 +148,28 @@ impl SettingsView {
 | `SETTINGS_DRAWN_WITH_DEFAULT` | `기본값으로 그리는 중` | 잘못된 모양 값의 줄 | 계획 7.3의 5 |
 | `SETTINGS_SEARCH_PLACEHOLDER` | `설정 찾기` | 검색 칸의 자리 문구 | [출발점] |
 | `SETTINGS_NO_MATCH` | `일치하는 설정 없음` | 맞는 항목이 없는 검색 | [출발점], 팔레트의 `일치하는 명령 없음`을 따름 |
-| `SETTINGS_STEP_DOWN`, `SETTINGS_STEP_UP` | `-`, `+` | 글꼴 크기의 단추 | [출발점]: 키트에 `minus` 아이콘은 있고 `plus`는 없어 둘 다 글 단추다 |
+| `SETTINGS_STEP_DOWN`, `SETTINGS_STEP_UP` | `−`, `+` | 글꼴 크기의 단추 | 두 단추 사이에서 숫자를 직접 편집할 수 있다. 평상시에는 테 없는 보통 글자로 가운데 정렬한다. |
 | `SETTINGS_SIZE_SMALLEST`, `SETTINGS_SIZE_LARGEST` | `가장 작은 크기`, `가장 큰 크기` | 끝에 닿은 `-`, `+`의 `쓸 수 없음(이유)` | [출발점] |
 | `SETTINGS_TREATED_AS_OFF` | `꺼짐으로 다룸` | 설정 11의 잘못된 값의 줄(영어 `Treated as off`) | `ux.md` 11 |
 | `SETTINGS_WITHOUT_APPROVAL` | `AI 조작 · 승인 없이 진행(설정 11)` | 설정 11이 켜진 동안의 줄(영어 `AI operations · Proceeding without approval (setting 11)`). 대화 패널의 머리 아래 줄과 같은 낱말이다(꾸러미 AIC-TGL) | `ux.md` 3 「그 밖에 고정해 쓰는 문구」, 11 |
 
-항목의 이름과 설명(`SETTINGS_ITEMS`):
+모양 항목은 두 언어로 같은 기능을 설명한다. 파일의 원값은 잘못된 값을 진단할 때 그대로 제시한다.
+
+다음은 `SETTINGS_ITEMS`가 쓰는 한국어 문구다.
 
 | 항목(창의 차례) | 범주 | 컨트롤 | 이름(`label`) | 설명(`note`) [출발점: 글] |
 |---|---|---|---|---|
-| `Language` | 모양 | `Language` | 화면 언어 | 비었으면 en. 영어로 표시한다. |
-| `ThemeMode` | 모양 | `Mode` | 테마 모드 | 비었으면 system: OS의 밝기 모드를 따른다. |
-| `UiFontSize` | 모양 | `FontSize` | UI 글꼴 크기 | 비었으면 16. 간격도 이 크기에 비례한다. |
-| `ContentFontSize` | 모양 | `FontSize` | 내용 글꼴 크기 | 비었으면 15. |
+| `Language` | 모양 | `Language` | 언어 | 화면에 표시할 언어입니다. 명령줄 언어는 --lang으로 정합니다. |
+| `ThemeMode` | 모양 | `Mode` | 테마 | One Dark, One Light 또는 시스템 테마를 고릅니다. |
+| `ButtonDepth` | 모양 | `Depth` | 단추 입체감 | 단추와 떠 있는 면의 입체감을 정합니다. |
+| `UiFontSize` | 모양 | `FontSize` | UI 글꼴 크기 | 12~24 사이의 정수(px)입니다. 간격도 이 크기에 비례합니다. |
+| `ContentFontSize` | 모양 | `FontSize` | 내용 글꼴 크기 | 12~24 사이의 정수(px)입니다. |
 | `ClaudePath` | 에이전트 | `Path` | Claude의 실행 파일 경로 | 비었으면 Claude를 쓸 수 없다. PATH를 탐색하지 않는다. |
 | `CodexNodePath`, `CodexEntryPath`, `CodexCliPath` | 에이전트 | `Path` | Codex의 node.exe 경로, Codex의 진입 파일(.js) 경로, Codex의 CLI 실행 파일 경로 | Codex의 node.exe, 진입 파일, CLI 가운데 하나라도 비었거나 그 자리에 없으면 Codex를 쓸 수 없다. 다른 경로로 대신하지 않는다. |
 | `CopilotPath` | 에이전트 | `Path` | Copilot의 실행 파일 경로 | 비었으면 Copilot을 쓸 수 없다. PATH를 탐색하지 않는다. |
 | `AgentOperationsWithoutApproval` | 에이전트 | `Toggle` | AI 조작을 승인 없이 진행 | 켜면 바꿈·실행·벤치 등급의 AI 조작이 대화의 카드에서 허용을 기다리지 않는다. 무장 확인, AI 벤치 실행마다의 확인(무장 대화상자나 벤치 실행 확인), 변경 검토의 수락과 실행 전 확인, 새 프로젝트 마법사의 사람 몫, 사람만의 동작은 그대로다. |
 
-- 차례는 `ux.md` 11의 범주 문장의 차례다(모양: 화면 언어, 테마 모드, UI 글꼴 크기, 내용 글꼴 크기. 에이전트: Claude, Codex의 `node.exe`·진입 파일·CLI, Copilot, 그 뒤에 설정 11). `SettingKey::index`(`quality-rules.md`의 번호 차례)와 다르다.
+- 차례는 `ux.md` 11의 범주 문장의 차례다(모양: 언어, 테마, 단추 입체감, UI 글꼴 크기, 내용 글꼴 크기. 에이전트: Claude, Codex의 `node.exe`·진입 파일·CLI, Copilot, 그 뒤에 설정 11). `SettingKey::index`(`quality-rules.md`의 번호 차례)와 다르다.
 - 설정 11의 설명은 [출발점]이 아니라 `ux.md` 11의 글 그대로다(두 언어, 꾸러미 AIC-S).
 - 이름은 ST 표의 "설정" 칸에서 코드 표시를 뺀 것이다. 설명은 그 표의 "비었을 때" 칸(과 7의 "적용" 칸의 뒷문장)을 사용자의 낱말로 옮긴 것이다: 표가 다른 줄 번호("3·4·9", "2와 같다")로 적은 것을 풀어 썼다. 시험이 표의 칸과 견준다(49.12).
 
@@ -176,7 +179,7 @@ impl SettingsView {
 |---|---|
 | `unavailable_in(lang, r)` | `쓸 수 없음({r})` (`ux.md` 3) |
 | `field_failure_text(field, kit)` | `{field}: {kit}`. `field`는 항목의 이름(`label`)이고 검색 칸은 `SETTINGS_SEARCH_PLACEHOLDER`다. `kit`은 키트의 글 그대로다(49.16, 꾸러미 S2-RF-G) |
-| `fault_text_in` | `WrongType` → `값의 종류가 맞지 않음`, `OutOfRange { min, max }` → `{min}~{max} 밖`, `UnknownWord` → `system, light, dark 가운데 하나가 아님`(`THEME_MODE_WORDS`의 낱말), `NotAbsolutePath` → `절대 경로가 아님` |
+| `fault_text_in` | `WrongType` → `값의 종류가 맞지 않음`, `OutOfRange { min, max }` → `{min}~{max} 밖`, `UnknownWord` → `system, light, dark 가운데 하나가 아님`(`THEME_MODE_WORDS`의 낱말), `UnknownLanguage` → `en, ko 가운데 하나가 아님`, `UnknownDepth` → `flat, bevel, soft_shadow, gradient 가운데 하나가 아님`, `NotAbsolutePath` → `절대 경로가 아님` |
 | `invalid_text_in(lang, raw, f)` | `잘못된 값 {raw}: {fault_text_in(lang, f)}`. `raw`는 파일에 쓴 그대로다(따옴표 포함, `hbs_workspace.md` 27.7의 7) |
 | `refused_text_in` | `받지 않는 값: {이유}`. 이유는 `fault_text_in`, `설정 파일 오류`, 또는 `이 버전이 모르는 값 {철자}`(FB-2) |
 | `path_reason_text_in` | `Empty` → `비었음`(`ux.md` 11), `Missing` → `파일 없음`, `NotAFile` → `파일이 아님`, `Io(f)` → `확인하지 못함: {시스템의 글}`, `SettingError` → `설정 오류`(`ux.md` 11) |
@@ -187,6 +190,7 @@ impl SettingsView {
 | `unreadable_text_in(lang, f)` | `설정 파일을 읽지 못함: {시스템의 글}` |
 | `too_large_text_in(lang, size, limit)` | `설정 파일이 너무 큼: {size}바이트, 한도 {limit}바이트` |
 | `no_folder_text_in(lang, e)` | `설정 폴더를 알 수 없음`(`ux.md` 11)`: 시스템 오류 {code}`, `NoCall` → `설정 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음`(결정 22절, S2-G6), 이 판이 모르는 갈래 → `설정 폴더를 알 수 없음: 이 버전이 모르는 값 {철자}`. `Unavailable`의 물은 폴더와 시스템의 글은 배너의 둘째 줄이다(49.6) |
+| `no_folder_reason_in(lang, e)` | 상태 막대의 `Unavailable (settings folder unavailable: system error {code})`에 들어가는 이유. 설정 배너의 독립 문구는 `no_folder_text_in`에서 읽는다. |
 | `invalid_banner_text_in(lang, keys)` | `잘못된 설정: {이름}, {이름}` (조립의 상태 항목 `잘못된 설정: {키}`를 따름) |
 | `unknown_row_text(key, raw)` | `{key} = {raw}` |
 
@@ -212,8 +216,8 @@ impl SettingsView {
 
 **컨트롤**(`ux.md` 11: Zed의 종류, 참고서 §3.2).
 
-- `Mode`: 키트의 `ComboBox`. 후보는 `THEME_MODE_WORDS`의 낱말 셋(식별과 글이 그 낱말)이고 그 차례다. 낱말을 그대로 보인다(파일의 낱말이다. 우리말로 옮기지 않는다).
-- `FontSize`: 키트의 `TextInput`(내용 글자가 아니라 UI 글자)과 그 오른쪽의 `-`, `+` 단추.
+- `Mode`, `Depth`는 키트의 나뉜 고르기다. 테마 모드 세 칸과 단추 입체감 네 칸에서 현재 값을 표시한다. `Language`는 `en`, `ko` 두 후보를 가진 `ComboBox`다.
+- `FontSize` 행은 왼쪽부터 `-` 단추, 숫자 입력란(키트의 `TextInput`, UI 글자), `+` 단추, `기본값으로` 단추를 그린다. Tab도 같은 차례로 이동한다.
 - `Path`: 키트의 `TextInput`.
 - `Toggle`(설정 11, AIC-S): 키트의 `Toggle`(`hbs_ui.md`의 「꾸러미 AIC-TGL: 토글」)이다. 이름은 항목의 이름이고, 켜짐과 꺼짐은 토글의 스위치가 보인다(꾸러미 AIC-TGL. 그 전에는 키트의 `Button`에 `☑`/`☐`를 붙였다). 누르기, `Enter`, `Space`로 바꾼다. 꺼진 컨트롤이면 토글도 꺼져 누를 수 없고 그 이유는 컨트롤 아래 줄이 보인다(49.15의 15). 값을 모르면(`Hidden`) 토글을 그리지 않고 같은 자리와 Tab 차례에 이름만 든 꺼진 `Button`을 그린다: 켜짐도 꺼짐도 짐작하지 않는다. 글 칸이 없다.
 
@@ -222,7 +226,7 @@ impl SettingsView {
 | 스냅샷의 값 | 칸 |
 |---|---|
 | `Unknown`(읽기 전, 쓸 수 없는 파일) | `Hidden`: 값을 보이지 않는다. 기본값을 사용자의 값처럼 보이지 않는다(`ux.md` 11, FB-5) |
-| `Unset` | `Empty`. 모양 항목은 자리 문구에 그리는 데 쓰는 기본값(`system`, `16`, `15`)을 둔다. 경로 항목은 자리 문구가 없다 |
+| `Unset` | `Empty`. 모양 항목은 자리 문구에 그리는 데 쓰는 기본값(`en`, `dark`, `soft_shadow`, `14`, `15`)을 둔다. 경로 항목은 자리 문구가 없다 |
 | `Set(v)` | `Text`: 낱말, 수, 경로 그대로 |
 | `Invalid { raw, fault }` | `Empty`(모양 항목은 기본값의 자리 문구). 원문은 줄 `Invalid`가 보인다 |
 | 받지 않은 입력이 있다 | `Text(사용자가 친 글)`: 아래 "보내기"의 거부 |
@@ -230,13 +234,13 @@ impl SettingsView {
 
 **보내기** [출발점](계획 7.3의 3: 저장 단추가 없다. ST-6, `ux.md` 11).
 
-- `Mode`: 후보를 고르면(`ComboBoxEvent::Selected`) 곧 `set(ThemeMode, Mode(..))`. 칸에 쳐서 `Enter`(`Confirmed`)하면 그 글이 낱말 셋 가운데 하나와 글자 그대로 같을 때 같은 `set`, 아니면 보내지 않고 `FieldRefusal::Invalid(UnknownWord)`.
+- `Mode`와 `Depth`에서 칸을 누르면 그 값으로 설정 쓰기를 요청한다. `Language`에서 선택하거나 확정한 값은 언어 설정으로 간다.
 - `FontSize`: 칸의 `Enter`(`Confirmed`)와 칸에서 포커스가 나갈 때, 칸의 글이 보이던 값과 다르면 보낸다. ASCII 숫자만이면 `set(Px(n))`(작업공간이 범위를 본다), `u32`에 들지 않는 숫자면 보내지 않고 `Invalid(OutOfRange { FONT_PX_MIN, FONT_PX_MAX })`, 숫자가 아닌 글이면 보내지 않고 `Invalid(WrongType)`. `-`와 `+`는 쓰는 값(설정된 값, 없거나 잘못되었으면 기본값)에서 1을 빼거나 더해 `set`한다. 쓰는 값이 `FONT_PX_MIN`이면 `-`가, `FONT_PX_MAX`이면 `+`가 `쓸 수 없음(가장 작은 크기)`, `쓸 수 없음(가장 큰 크기)`로 꺼진다.
 - `Path`: 칸의 `Enter`와 포커스가 나갈 때, 글이 보이던 값과 다르면 `set(Path(글))`. 글은 다듬지 않는다(앞뒤 빈칸도 경로의 일부다). 작업공간이 절대 경로가 아닌 것을 거절한다.
 - 빈 칸을 보내면 `reset`이다(세 컨트롤 모두. 설정이 "비었을 때"가 된다).
 - `Toggle`(설정 11): 누르면 곧 다른 상태를 `set(Flag(..))`한다. 켜짐이면 `false`, 꺼짐(`Unset`, `false`, `Invalid`)이면 `true`를 쓴다(`hbs_workspace.md` 「AI 조작의 승인」). 값을 모르면(`Unknown`) 컨트롤이 꺼져 있다.
 - **나눈 입력 검사**(AIC-S, 계획 J7). 모양 설정 넷의 칸이 보내는 글의 검사는 공개 함수 `appearance_change(setting, text)`이고, 작업공간의 거부를 칸의 이유로 옮기는 것은 공개 함수 `field_refusal`이며, 모든 컨트롤이 꺼진 이유(아래 "꺼진 컨트롤")는 공개 함수 `controls_unavailable_in(lang, file)`이다. 설정 창의 칸이 그 둘을 부르고, AI 조작 `set_setting`도 같은 둘을 부른다(조립, 꾸러미 AIC-P): 같은 입력에 같은 `FieldRefusal`이고 그 글은 `refused_text_in`이다. 입력 타입 `AppearanceSetting`에는 경로 다섯과 설정 11이 없다(계약 59의 3.6절: 사람만). 정수 값은 칸이 쥐는 것처럼 십진 숫자의 글로 준다.
-- `기본값으로`는 `reset`이다. 값이 `Unset`이면 되돌릴 것이 없어 `쓸 수 없음(비었음)`으로 꺼진다.
+- `기본값으로`(`Reset`)는 `reset`이다. 값이 `Unset`이면 `쓸 수 없음(비었음)`으로 꺼진다. 파일에 설정된 정상 값이 이미 기본값이어도 꺼지며, 포인터나 키 입력으로 파일을 바꾸지 않는다. 잘못된 원문은 기본 모양으로 그리는 동안에도 되돌릴 수 있다. 언어는 UI 14에서 170 DIP인 콤보에 코드와 현 화면 언어로 쓴 이름, 펼침 꺾쇠를 함께 보인다. 콤보 너비도 UI 글꼴 크기에 비례한다.
 - **거부.** `set`이나 `reset`이 `Err`이면, 또는 뷰가 위처럼 보내지 않으면, 친 글이 칸에 남고 줄 `Refused`가 이유를 보이고 아무것도 쓰이지 않는다(계획 7.3의 3). 작업공간의 답은 이렇게 옮긴다: `SettingsError::Invalid(f)` → `FieldRefusal::Invalid(f)`, `FileNotUsable` → `FileNotUsable`, 그 밖의 갈래 → `Other(철자)`. 거부는 그 칸을 다시 바꾸거나, `기본값으로`를 누르거나, 그 키의 값이 새 스냅샷에서 바뀔 때까지 남는다.
 - 포커스가 있고 사용자가 바꾼 칸은 그 사이에 새 스냅샷이 와도 사용자의 글을 지킨다. 보낸 뒤에는 스냅샷을 따른다.
 - 뷰는 모양을 스스로 바꾸지 않는다. 테마 모드나 글꼴 크기를 바꾸면 작업공간이 돌려준 스냅샷을 그리고, 창의 모양은 조립이 바꾼다(계획 7.3의 3, 7.4의 8).
@@ -294,7 +298,7 @@ impl SettingsView {
 
 - **등록.** 셸처럼 앱의 키 묶음이고 문맥은 `SETTINGS_CONTEXT`다(`hbs_ui.md` T058 "키와 호출자의 등록 의무"). 그래서 키트의 조합 보호가 이 키에도 걸리고, 주 창(셸의 문맥 `Shell`)에는 닿지 않는다. 뷰는 생성자와 render에서 묶음을 더하지 않는다. 조립이 `install_keymap`을 한 번, 셸의 `install_keymap` 뒤와 `hbs_ui::install_text_input_keymap` 앞에 부른다(49.10).
 - **글 칸 안의 `escape`**(S2-G6이 고쳐 적음, 49.15의 1). 키트의 입력 보호(`install_text_input_keymap`)는 `escape`를 글 칸의 문맥 `HbsTextInput`에서 칸의 키로 묶는다(`NoAction`, 더 깊은 문맥이 앞선다). 그래서 포커스가 글 칸(검색 칸, 글꼴 크기, 경로, 테마 모드의 칸)에 있으면 `escape`는 뷰의 `Close`에 닿지 않고 칸이 `Cancelled`로 알린다. 뷰는 그 `Cancelled`에 `CloseRequested`를 낸다. 단추에서는 묶음의 `Close`다. `ctrl-w`와 `ctrl-f`는 칸 안에서도 묶음이다.
-- **목록이 열린 콤보박스.** 테마 모드의 후보 목록이 열려 있을 때의 `escape`는 키트의 콤보박스가 받아 목록만 닫고 아무 사건도 내지 않는다(키트의 "Escape, 열림: 목록만 닫음"). 그래서 창은 닫히지 않는다. 목록이 닫혀 있으면 콤보박스의 `Cancelled`이고 뷰는 `CloseRequested`를 낸다. `ctrl-w`는 목록이 열려 있어도 `CloseRequested`다.
+- **목록이 열린 콤보박스.** 화면 언어의 후보 목록이 열려 있을 때의 `escape`는 키트의 콤보박스가 받아 목록만 닫고 아무 사건도 내지 않는다(키트의 "Escape, 열림: 목록만 닫음"). 그래서 창은 닫히지 않는다. 목록이 닫혀 있으면 콤보박스의 `Cancelled`이고 뷰는 `CloseRequested`를 낸다. `ctrl-w`는 목록이 열려 있어도 `CloseRequested`다.
 - **조합 중.** 검색 칸이나 경로 칸에서 한글을 조합하는 동안 세 키는 동작하지 않는다(키트의 보호).
 - 셸의 `Ctrl+,`가 창을 연다(`hbs_shell.md` 48.10). 창 안의 `ctrl-,`(지금 파일의 JSON 열기)와 `ctrl-1`~`ctrl-0`(사용자·프로젝트 파일 전환)은 가져오지 않는다(49.11).
 
@@ -342,7 +346,7 @@ impl SettingsView {
 | 모듈 | 내용 | 쓴 쪽 |
 |---|---|---|
 | `support` | 설정 창 하나의 틀 `SettingsHarness`(스크래치 앱 폴더, 설정 글을 먼저 쓰기, 서비스, 창, 포커스, 첫 그리기는 대기 일 없이 `draw_now`, `draw`, 키, 기록기, 모양), 폴더 없는 틀, 문서의 절과 표를 읽는 `section`, `spec_table`, `code_spans`. 그 시험은 `support/tests.rs` | 행 c1. S2-G6은 고치지 않는다 |
-| `surface/items.rs` | 범주와 항목의 사본, `ux.md` 11의 범주 문장(낱말, 모양의 이름 차례, 에이전트의 차례), ST 표의 "설정" 칸(이름), "비었을 때"와 "적용" 칸(설명의 기본값, `PATH를 탐색하지 않는다`, `다른 경로로 대신하지 않는다`, Codex의 셋, 메모), 키마다 항목 하나와 그 컨트롤 | 행 c1 |
+| `surface/items.rs` | 범주와 항목의 사본, `ux.md` 11의 범주 문장(낱말, 모양의 이름 차례, 에이전트의 차례), ST 표의 설정과 화면 이름 대응, "비었을 때"와 "적용" 칸(모양의 기본값과 경로 설명, `PATH를 탐색하지 않는다`, `다른 경로로 대신하지 않는다`, Codex의 셋, 메모), 키마다 항목 하나와 그 컨트롤 | 행 c1 |
 | `surface/keys.rs` | 키 표의 사본, 참고서 §3.2의 키 표(키, 동작, 출처의 칸), `ux.md` 11의 키, 가져오지 않는 두 키가 그 표의 줄이고 키 표에 없음, `install_keymap`이 세 키를 문맥 `HbsSettings`에 한 번씩 묶음 | 행 c1 |
 | `surface/text.rs` | 고정 문구의 사본, `ux.md` 11과 3에 그 글자 그대로 있음, 문구 함수마다 표 | 행 c1 |
 | `surface/view.rs` | 창의 트리에 넣지 않은 뷰의 기록은 비었음, 종류마다의 아이콘(사본), 줄과 사건의 값 | 행 c1 |
@@ -377,7 +381,7 @@ impl SettingsView {
 **계획의 글자와 다른 곳**(행 c1이 정했다).
 
 1. `SETTINGS_CATEGORIES`는 `[(SettingsCategory, &str); 2]`다(계획: `[&str; 2]`). 항목이 범주를 값으로 가리키게 했다.
-2. `SETTINGS_ITEMS`는 `[SettingsItem; 10]`이다(계획: `[(SettingKey, &str, &str); 8]`. 화면 언어와 설정 11이 뒤에 더해졌다). 범주와 컨트롤을 함께 둔다. "note"는 ST 표의 "비었을 때"를 옮긴 설명이다. 경로 항목의 메모 `다음에 띄우는 에이전트부터 적용`(계획 7.3의 4가 "note"라 부른 것)은 상수 `SETTINGS_NEXT_AGENT` 하나다.
+2. `SETTINGS_ITEMS`는 `[SettingsItem; 11]`이다(계획: `[(SettingKey, &str, &str); 8]`. 화면 언어와 설정 11이 뒤에 더해졌다). 범주와 컨트롤을 함께 둔다. `note`는 한국어 표시 설명이다. 모양 항목은 영어와 같은 선택지·범위를 설명하고, 경로 항목은 값이 비었을 때의 동작을 설명한다. 경로 항목의 메모 `다음에 띄우는 에이전트부터 적용`(계획 7.3의 4가 "note"라 부른 것)은 상수 `SETTINGS_NEXT_AGENT` 하나다.
 3. 키 둘(`FocusSearch`, `Close`)은 앱의 키 묶음이고 `install_keymap`과 `SETTINGS_CONTEXT`가 있다. 키트 부품처럼 뷰의 키 리스너로 받으면 `hbs_ui.md` T058의 의무(앞으로의 뷰는 문맥 있는 묶음을 보호 앞에 등록한다)와 조합 보호를 벗어난다.
 4. `SettingsFrame`과 그 부분(49.2)을 정했다. 계획은 "categories, items, each item's control kind, state words, banner"만 적었다.
 5. 단계 표지 `SettingsViewError`는 비공개다. 결과를 돌려주는 공개 메서드가 없어 표지는 render에만 있다. S2-G6이 그것을 지우면 공개 표면은 그대로다.
@@ -405,19 +409,19 @@ impl SettingsView {
 7. **발췌의 잘림**은 잘린 쪽에 `…`를 붙인다(`hbs_cli.md` 8.2의 발췌 줄의 표시를 따름) [출발점]. 해석기의 글이 빈 글이면 `detail`이 없다.
 8. **칸의 기록**(`FieldFrame`)은 칸이 쥔 글이다: 글이 있으면 `Text`(보내지 않은 사용자의 글도), 값이 `Unknown`이고 칸이 비었으면 `Hidden`, 그 밖은 `Empty`.
 9. **사용자의 글을 지킴.** 칸은 포커스가 있는 동안 사용자가 바꾼 글(조합 중인 글 포함)과, 거부된 글을 새 스냅샷에 맞서 지킨다. 거부는 칸의 글이 바뀌거나, `기본값으로`나 `-`, `+`를 누르거나, 그 키의 값이 새 스냅샷에서 바뀌면 끝난다(`-`, `+`는 49.5가 적지 않은 것을 더했다: 칸을 다시 바꾸는 일이다). 거부된 글이 남은 칸에서 포커스가 나가면 그 글을 다시 보낸다(49.5의 "포커스가 나갈 때, 글이 보이던 값과 다르면").
-10. **테마 모드의 `Enter`.** 칸의 글이 보이던 값과 같으면 보내지 않는다(`ux.md` 11: "칸에 낱말을 쳐서"). 후보를 고르면 언제나 보낸다. 후보는 친 글과 상관없이 세 낱말이다.
+10. **모양 선택.** 테마 모드와 단추 입체감은 나뉜 고르기다. 선택한 칸의 값을 작업공간으로 보내고, 갱신된 스냅샷의 현재 값을 표시한다. 화면 언어는 두 후보가 있는 콤보 상자다.
 11. **Tab의 차례**는 `tab_index`로 정했다: 검색 칸, 범주 둘, 항목마다 컨트롤, `-`, `+`, `기본값으로`, 배너의 단추, 그리고 모르는 키의 목록(키트의 가상 목록은 언제나 tab stop이다. 49.3의 4가 적지 않은 마지막 자리다). 그려지지 않은 것은 들지 않는다.
 12. **사라진 것의 포커스.** 포커스가 있던 배너의 단추나 모르는 키의 목록이 다음 스냅샷에서 사라지면 포커스는 검색 칸으로 간다(예: `다시 읽기`를 누른 뒤).
 13. **모르는 키의 기록.** `UnknownListFrame::rows`는 그 render에서 목록이 만든 줄 전부이고, 키트의 목록이 크기를 재려고 만드는 대표 줄도 든다. `constructed`는 그 수다.
 14. **범주와 조합.** 검색 칸이 조합 중이면 범주를 눌러도 키트가 칸을 비우기를 거절하므로 검색어가 남는다. 기록의 `query`가 그것을 보인다.
-15. **그리기** [출발점]: 왼쪽 열은 UI 글꼴의 14rem, 오른쪽 열은 세로로 굴린다, 모르는 키의 목록은 줄 여덟의 높이. 컨트롤과 단추가 꺼진 까닭은 컨트롤 줄 아래에 흐린 글로 까닭마다 한 번 보인다. 상태 라벨의 색조는 아이콘을 따른다(`Error` → 오류, `Warning` → 경고, 그 밖은 정보). 줄과 배너의 상태 라벨은 자리에서 잘리고 툴팁에 전체 글이 있다.
+15. **그리기** [출발점]: 왼쪽 열은 UI 14에서 220 DIP이며 창 너비의 38% 이내에서 비례하고, 오른쪽 열의 내용이 넘치면 키트 세로 막대와 휠로 마지막 항목까지 이동한다. 창 머리와 바닥 상태줄은 고정된다. 820×520 DIP의 기본 및 +4에서는 네 입체감 선택과 기본값 단추를 같은 줄에 두고, 설명은 왼쪽 남는 폭에서 줄을 바꾼다. 더 좁으면 조작 묶음이 함께 다음 줄로 이동한다. 모르는 키 목록의 높이는 여덟 줄이다. 컨트롤과 단추가 꺼진 까닭은 컨트롤 줄 아래에 흐린 글로 까닭마다 한 번 보인다. 상태 라벨의 색조는 아이콘을 따른다(`Error` → 오류, `Warning` → 경고, 그 밖은 정보). 줄과 배너의 상태 라벨은 자리에서 잘리고 툴팁에 전체 글이 있다.
 16. **키트의 거절.** 글 칸이 낸 `Rejected`(키트가 받지 않은 편집. 칸은 그대로다)와 `RenderFailed`는 뷰가 보이지 않는다. 이 뷰에는 알림 사건과 그 줄의 종류가 없다. (단계 전체 검토가 이 읽기의 전제가 거짓임을 찾았다: 키트는 `RenderFailed`를 칸에 그리지 않는다(`hbs_ui.md` 274). 꾸러미 S2-RF-G가 두 사건을 알림 사건으로 넘기게 고쳤다: 49.16.)
 
 ## 49.16 키트의 거절과 그리기 실패 (꾸러미 S2-RF-G)
 
 2단계 단계 전체 검토(S2-R)의 honesty-3과 계약의 문제 12를 고쳤다(주도 세션의 판정: S2-R 결정). 49.15의 16의 전제("`RenderFailed`는 키트가 칸에 스스로 그린다")는 거짓이었다: 키트는 같은 사건이 두 번 나가지 않게 막을 뿐 칸에 그리지 않는다(`hbs_ui.md` 274). 그래서 터미널에서 줄바꿈과 함께 복사한 경로를 경로 칸에 붙여 넣으면 키트가 거절해도 까닭이 어디에도 보이지 않았다. 계약 변경은 `SettingsViewEvent`의 갈래 둘과 문구 함수 하나다. `SettingsViewEvent`는 글을 실으므로 `Copy`가 아니다.
 
-1. **사건.** 검색 칸, 글 칸(글꼴 크기와 경로), 테마 모드의 콤보 상자(그 칸의 사건을 넘긴다)가 낸 키트의 `Rejected`는 `SettingsViewEvent::FieldRejected(글)`, `RenderFailed`는 `SettingsViewEvent::RenderFailed(글)`이다. 글은 `field_failure_text(칸의 이름, 키트의 글)`: `{칸의 이름}: {키트의 글}`. 칸의 이름은 항목의 이름(`SettingsItem::label`)이고 검색 칸은 자리 문구 `설정 찾기`다. 예: `Claude의 실행 파일 경로: 줄바꿈은 넣을 수 없음` [출발점]. 설정 창의 칸이 여럿이고 알림은 주 창의 메시지 항목에 보이므로 칸을 이름으로 든다.
+1. **사건.** 검색 칸, 글 칸(글꼴 크기와 경로), 화면 언어의 콤보 상자(그 칸의 사건을 넘긴다)가 낸 키트의 `Rejected`는 `SettingsViewEvent::FieldRejected(글)`, `RenderFailed`는 `SettingsViewEvent::RenderFailed(글)`이다. 글은 `field_failure_text(칸의 이름, 키트의 글)`: `{칸의 이름}: {키트의 글}`. 칸의 이름은 항목의 이름(`SettingsItem::label`)이고 검색 칸은 자리 문구 `설정 찾기`다. 예: `Claude의 실행 파일 경로: 줄바꿈은 넣을 수 없음` [출발점]. 설정 창의 칸이 여럿이고 알림은 주 창의 메시지 항목에 보이므로 칸을 이름으로 든다.
 2. **뷰 자신의 호출이 받은 거절은 사건이 아니다.** 키트는 거절된 `set_value`의 `Err`를 돌려주면서 `Rejected`도 낸다(`hbs_ui.md` 277: 호출자는 사건이나 `Result` 가운데 하나로 처리한다). 스냅샷의 값을 칸이 받지 못하면(줄바꿈이 든 경로, 49.15의 6) 뷰는 `Result`로 그 까닭을 컨트롤에 보이므로(`쓸 수 없음({키트의 글})`), 그 호출이 낸 `Rejected`는 알림으로 넘기지 않는다. 뷰는 칸마다 그런 거절의 수를 세고, 사건이 올 때 하나씩 지운다. 그래서 새 스냅샷마다 같은 알림이 되풀이되지 않는다.
 3. **범주를 누를 때의 검색 칸.** 검색 칸이 조합 중이면 범주를 눌러도 키트가 칸을 비우기를 거절한다(49.15의 14). 그 거절은 사용자의 누르기의 결과이므로 알림이다: 검색어가 왜 남았는지 보인다.
 4. **조립.** `FieldRejected`는 `Warning`(사용자가 고칠 수 있는 거절), `RenderFailed`는 `Error`다(`hbstudio.md` 49.8, 49.19의 17, 49.30).

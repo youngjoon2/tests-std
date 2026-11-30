@@ -1,6 +1,6 @@
 use hbs_schema::Severity;
 use hbs_schema::language::StatusWord;
-use hbs_ui::icons::Icon;
+use hbs_ui::icons::{DiagnosticKind, Icon};
 use hbs_workspace::CheckLayer;
 pub use hbs_workspace::layer_reason_text_in;
 
@@ -18,10 +18,26 @@ pub const LAYERS: [(CheckLayer, &str, &str); 3] = [
 ];
 /// The severities in their order with their declared words (`ux.md` 3) and icons.
 pub const SEVERITIES: [(Severity, StatusWord, Icon); 4] = [
-    (Severity::Error, StatusWord::Problem, Icon::Error),
-    (Severity::Warning, StatusWord::Warning, Icon::Warning),
-    (Severity::Unresolved, StatusWord::Unresolved, Icon::Error),
-    (Severity::Hint, StatusWord::Hint, Icon::Info),
+    (
+        Severity::Error,
+        StatusWord::Problem,
+        DiagnosticKind::Error.icon(),
+    ),
+    (
+        Severity::Warning,
+        StatusWord::Warning,
+        DiagnosticKind::Warning.icon(),
+    ),
+    (
+        Severity::Unresolved,
+        StatusWord::Unresolved,
+        DiagnosticKind::Unresolved.icon(),
+    ),
+    (
+        Severity::Hint,
+        StatusWord::Hint,
+        DiagnosticKind::Hint.icon(),
+    ),
 ];
 
 pub(crate) fn layer_name(index: usize, lang: hbs_ui::UiLanguage) -> &'static str {

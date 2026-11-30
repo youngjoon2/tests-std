@@ -2,6 +2,45 @@ use super::*;
 use gpui::{Focusable, TestAppContext};
 use hbs_view_command::{FieldKind, FieldState, RangeNote};
 
+/// The displayed command and help header must follow the current source and language.
+#[gpui::test]
+fn command_source_precedes_the_localized_help_at_ui14(cx: &mut TestAppContext) {
+    for language in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        let mut harness = Harness::open(
+            cx,
+            hbs_script::fixtures::TEXT_SUITE.as_bytes(),
+            |_, services, appearance, window, cx| {
+                appearance.update(cx, |a, cx| {
+                    let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+                    a.set_fonts(font, font, cx);
+                    a.set_language(language, cx);
+                });
+                create_command(
+                    CommandServices::new(services.documents, services.navigator, services.analysis),
+                    appearance,
+                    0,
+                    window,
+                    cx,
+                )
+            },
+        );
+        let reply = publish(&mut harness, given::form_suite_set());
+        let snapshot = harness.snapshot();
+        let raw = snapshot
+            .text
+            .text(snapshot.text.line(reply.line).unwrap().content)
+            .unwrap();
+        let frame = harness.frame(|view, cx| view.frame(cx));
+        let labels: Vec<_> = frame.rows.iter().map(|row| row.label.as_ref()).collect();
+        assert_eq!(labels.first().copied(), Some(raw));
+        assert_eq!(
+            labels.get(1).copied(),
+            Some(language.label("Command help", "명령 도움말"))
+        );
+        harness.finish();
+    }
+}
+
 /// F1/F2: catches omitted extras/defaults/vendor flags, reordered fields and recalculated limits.
 #[gpui::test]
 fn all_ten_hand_forms_preserve_the_declared_fields_and_raw_arguments(cx: &mut TestAppContext) {
@@ -79,7 +118,7 @@ fn all_ten_hand_forms_preserve_the_declared_fields_and_raw_arguments(cx: &mut Te
             }
             PlanAnswer::Unresolved { arguments, .. } => {
                 assert!(frame.rows.iter().any(|r| r.label.as_ref() == "풀리지 않음"
-                    && r.icon == Some(hbs_ui::icons::Icon::Error)));
+                    && r.icon == Some(hbs_ui::icons::Icon::Unresolved)));
                 assert_eq!(frame.fields.len(), arguments.len());
                 for (actual, expected) in frame.fields.iter().zip(arguments) {
                     assert_eq!(actual.kind, FieldKind::Raw);

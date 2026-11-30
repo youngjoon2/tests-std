@@ -29,6 +29,18 @@ pub enum BreakpointError {
     Resolution(hbs_debug::DebugError),
 }
 impl BreakpointError {
+    /// As the reason inside an availability label. Every arm of the message begins with a
+    /// product-owned word; file names and backend detail follow that word unchanged.
+    pub fn unavailable_reason_in(&self, lang: crate::Language) -> String {
+        let mut reason = self.message_in(lang);
+        if lang == crate::Language::English
+            && let Some(initial) = reason.get_mut(..1)
+        {
+            initial.make_ascii_lowercase();
+        }
+        reason
+    }
+
     pub fn message_in(&self, lang: crate::Language) -> String {
         match self {
             Self::NotTest => lang.label("Not a test file", "테스트 파일이 아님").into(),
@@ -69,7 +81,7 @@ impl BreakpointError {
                     hbs_schema::human_format!(
                         lang,
                         "Unknown plan node · line {}",
-                        "이 버전이 모르는 계획 노드 · 줄 {}",
+                        "이 버전이 모르는 계획 노드 · {}줄",
                         node.line
                     )
                 }

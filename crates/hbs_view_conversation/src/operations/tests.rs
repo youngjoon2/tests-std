@@ -274,7 +274,7 @@ const REFERENCES: &[Reference] = &[
             (1, At::Checking),
             (
                 1,
-                At::Unavailable("Another run is in progress", "다른 실행이 진행 중임"),
+                At::Unavailable("another run is in progress", "다른 실행이 진행 중임"),
             ),
             (2, At::Checking),
             (
@@ -440,8 +440,8 @@ fn each_state_line_has_both_languages_and_its_icon() {
             Icon::Warning,
         ),
         (
-            At::Unavailable("Another run is in progress", "다른 실행이 진행 중임"),
-            "Unavailable (Another run is in progress)",
+            At::Unavailable("another run is in progress", "다른 실행이 진행 중임"),
+            "Unavailable (another run is in progress)",
             "쓸 수 없음(다른 실행이 진행 중임)",
             Icon::Warning,
         ),
@@ -490,7 +490,37 @@ fn card(number: u64, operation: Operation, state: CardState) -> OperationCard {
         turn: 1,
         operation: Arc::new(operation),
         state,
+        unavailable_clause: None,
     }
+}
+
+#[test]
+fn the_card_uses_the_screen_clause_and_retains_the_protocol_reply() {
+    let start = Operation::StartSimulation(SimulationStart {
+        file: "welcome.hbt".into(),
+        test: None,
+        tag: None,
+        profile: None,
+        debug: false,
+    });
+    let mut completed = card(
+        9,
+        start,
+        At::Unavailable("Another run is in progress", "다른 실행이 진행 중임").state(9),
+    );
+    completed.unavailable_clause =
+        Some(words("another run is in progress", "다른 실행이 진행 중임"));
+    let lines = card_lines(UiLanguage::English, &completed);
+    assert!(lines.iter().any(
+        |(line, icon)| line == "Unavailable (another run is in progress)"
+            && *icon == Some(Icon::Warning)
+    ));
+    let CardState::Ended(outcome) = &completed.state else {
+        panic!("ended card")
+    };
+    assert!(
+        matches!(outcome.as_ref(), Outcome::Unavailable {reason,..} if reason.en == "Another run is in progress")
+    );
 }
 
 fn snapshot(cards: Vec<OperationCard>) -> OperateSnapshot {
@@ -957,7 +987,7 @@ fn the_lines_under_the_head_say_the_channel_and_setting_11() {
         (
             ChannelState::Unavailable(hbs_assist::HostMessage::render(|language| {
                 match language {
-                    hbs_assist::Language::English => r"No operation server C:\EXAMPLE\x.exe",
+                    hbs_assist::Language::English => r"no operation server C:\EXAMPLE\x.exe",
                     hbs_assist::Language::Korean => r"조작 서버 없음 C:\EXAMPLE\x.exe",
                 }
                 .to_owned()
@@ -973,7 +1003,7 @@ fn the_lines_under_the_head_say_the_channel_and_setting_11() {
     assert!(status_drawn(
         &mut cx,
         Icon::Warning,
-        r"AI operations · Unavailable (No operation server C:\EXAMPLE\x.exe)"
+        r"AI operations · Unavailable (no operation server C:\EXAMPLE\x.exe)"
     ));
     show(
         &mut cx,
@@ -983,7 +1013,7 @@ fn the_lines_under_the_head_say_the_channel_and_setting_11() {
     assert!(status_drawn(
         &mut cx,
         Icon::Warning,
-        "AI operations · Unavailable (Channel authentication failed)"
+        "AI operations · Unavailable (channel authentication failed)"
     ));
     set_language(&mut cx, &panel, UiLanguage::Korean);
     // An open channel, one the server has not greeted yet, no conversation: no line.

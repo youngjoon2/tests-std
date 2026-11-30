@@ -15,8 +15,94 @@ use super::given::{
 };
 use crate::support::ScenarioHarness;
 
+#[gpui::test]
+fn a_zoomed_toolbar_yields_path_space_before_the_pack_state(cx: &mut TestAppContext) {
+    use gpui::{AnyView, Context, IntoElement, Render, Window, div, prelude::*, px, size};
+    use hbs_ui::metrics::FontSize;
+
+    struct Path;
+    impl Render for Path {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .min_w_0()
+                .text_ellipsis()
+                .child("tests/scenarios/scenario-with-a-long-file-name.hbt")
+        }
+    }
+    struct Host(AnyView);
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .font_family(hbs_ui::metrics::FONT_FAMILY)
+                .child(self.0.clone())
+        }
+    }
+
+    let mut harness = ScenarioHarness::new(cx, "source-toolbar-pack-width");
+    let id = open_example(&mut harness);
+    harness.set_language(hbs_ui::UiLanguage::English);
+    let look = harness.ui.appearance.clone();
+    harness.ui.cx.update(|_, cx| {
+        look.update(cx, |a, cx| {
+            a.set_fonts(FontSize::new(18).unwrap(), FontSize::new(19).unwrap(), cx)
+        })
+    });
+    let example = example();
+    let analysis = rebased(&mut harness, id, &example, &example.pack_note);
+    publish(&mut harness, id, &analysis);
+    let source = harness.view();
+    let (_, win) = cx.add_window_view(|_, cx| {
+        let path = cx.new(|_| Path);
+        Host(source.update(cx, |view, cx| view.editor_toolbar(path, cx)))
+    });
+    let mut prior = None;
+    for width in [337., 400., 500.] {
+        win.simulate_resize(size(px(width), px(48.)));
+        win.run_until_parked();
+        win.update(|w, cx| w.draw(cx).clear(cx));
+        let state = win
+            .debug_bounds("text:Product location (unverified)")
+            .expect("pack admission state");
+        let metrics = look.read_with(win, |a, _| a.snapshot().metrics);
+        let first = win.debug_bounds("source-indicator-0").unwrap();
+        let first_number = win.debug_bounds("source-indicator-count-0").unwrap();
+        let next = win.debug_bounds("source-indicator-1").unwrap();
+        let icon_end = first.left() + px(metrics.rem_pixels(0.85));
+        assert!((first_number.left() - icon_end - metrics.scaled_px(5.)).abs() < px(1.));
+        assert!((next.left() - first_number.right() - metrics.status_item_gap()).abs() < px(1.));
+        let path_box = win.debug_bounds("source-toolbar-breadcrumb");
+        let name_box = win
+            .debug_bounds("text:std")
+            .expect("pack name or its ellipsis");
+        let visible = name_box.intersect(&gpui::Bounds::new(
+            gpui::point(px(0.), px(0.)),
+            size(px(width), px(48.)),
+        ));
+        assert!(
+            visible.size.width >= px(10.) && visible.right() <= state.left(),
+            "{width}: {visible:?}"
+        );
+        assert!(
+            state.left() >= px(0.) && state.right() <= px(width + 1.),
+            "{width}: {state:?}, path {path_box:?}, pack name {name_box:?}"
+        );
+        let path = win
+            .debug_bounds("source-toolbar-breadcrumb")
+            .expect("path and scope");
+        if let Some(before) = prior {
+            assert!(
+                path.size.width > before,
+                "breadcrumb did not grow at {width}"
+            );
+        }
+        prior = Some(path.size.width);
+    }
+    harness.finish();
+}
+
 /// The four counts of an analysis whose three layers ran, with the example's two findings.
-const COUNTS: [&str; 4] = ["문제 1", "경고 1", "풀리지 않음 0", "힌트 0"];
+const COUNTS: [&str; 2] = ["문제 1", "경고 1"];
 
 /// Catches a strip that is empty or says "no problems" before the first analysis: it is one
 /// `찾는 중`.

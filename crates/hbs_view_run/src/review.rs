@@ -140,7 +140,7 @@ pub(super) fn surface(
             .collect()
     })
     .track_scroll(&prompt.scroll)
-    .h(gpui::px(180.))
+    .h(appearance.read(cx).snapshot().metrics.scaled_px(180.))
     .min_h_0();
     let position = (count > 0).then(|| {
         painted_text(hbs_ui::ui_format!(

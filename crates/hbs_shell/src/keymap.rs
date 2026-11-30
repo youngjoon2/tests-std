@@ -20,7 +20,10 @@ actions!(
         RunRerun,
         ShowProblems,
         OpenReview,
-        MakeSafe
+        MakeSafe,
+        ZoomIn,
+        ZoomOut,
+        ResetZoom
     ]
 );
 
@@ -95,6 +98,13 @@ pub const RESERVED_KEYS: [&str; 5] = ["f5", "f6", "f9", "f10", "f11"];
 /// Register before hbs_ui::install_text_input_keymap. Every shell binding must
 /// retain its explicit context (T058 v2 decision 10 / interface 3).
 pub fn install_keymap(cx: &mut App) {
+    let context = Some("Shell || HbsSettings");
+    cx.bind_keys([
+        KeyBinding::new(ZOOM_KEYS[1].0, ZoomIn, context),
+        KeyBinding::new(ZOOM_KEYS[0].0, ZoomIn, context),
+        KeyBinding::new(ZOOM_KEYS[2].0, ZoomOut, context),
+        KeyBinding::new(ZOOM_KEYS[3].0, ResetZoom, context),
+    ]);
     cx.bind_keys(KEYMAP.map(|(key, action)| match action {
         ShellAction::NextRegion => KeyBinding::new(key, NextRegion, Some("Shell")),
         ShellAction::PreviousRegion => KeyBinding::new(key, PreviousRegion, Some("Shell")),
@@ -114,6 +124,17 @@ pub fn install_keymap(cx: &mut App) {
         ShellAction::ShowProblems => KeyBinding::new(key, ShowProblems, Some("Shell")),
     }));
 }
+
+/// Whole-window zoom commands and their primary and alternate bindings (ADR 0054).
+pub const ZOOM_IN: &str = "shell.zoom.in";
+pub const ZOOM_OUT: &str = "shell.zoom.out";
+pub const RESET_ZOOM: &str = "shell.zoom.reset";
+pub const ZOOM_KEYS: [(&str, &str); 4] = [
+    ("ctrl-=", ZOOM_IN),
+    ("ctrl-shift-=", ZOOM_IN),
+    ("ctrl--", ZOOM_OUT),
+    ("ctrl-0", RESET_ZOOM),
+];
 
 // The debugger owns these keys only when the registered command has a current target.
 actions!(

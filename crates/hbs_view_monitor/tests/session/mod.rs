@@ -138,10 +138,23 @@ fn panel<'c>(
     station: &Entity<Station>,
     facts: Option<RunFacts>,
 ) -> (Entity<MonitorPanel>, &'c mut VisualTestContext) {
+    panel_in(cx, station, facts, hbs_ui::UiLanguage::Korean)
+}
+
+fn panel_in<'c>(
+    cx: &'c mut TestAppContext,
+    station: &Entity<Station>,
+    facts: Option<RunFacts>,
+    lang: hbs_ui::UiLanguage,
+) -> (Entity<MonitorPanel>, &'c mut VisualTestContext) {
     let station = station.clone();
     let (panel, window) = cx.add_window_view(|w, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
-        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        look.update(cx, |a, cx| {
+            let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+            a.set_fonts(font, font, cx);
+            a.set_language(lang, cx);
+        });
         let mut p = MonitorPanel::new(look, 0, cx);
         p.bind(station, w, cx);
         p.set_inputs(
@@ -221,21 +234,31 @@ fn the_manual_controls_are_off_with_the_simulation_reason(cx: &mut TestAppContex
     let reason = "쓸 수 없음(시뮬레이션 세션에는 수동 조작이 없음)";
     assert_eq!(form.unavailable.as_deref(), Some(reason));
     window.update(|w, cx| w.draw(cx).clear(cx));
-    for button in [
-        "monitor-read",
-        "monitor-verb",
-        "manual-send",
-        "manual-direct",
-    ] {
-        let selector: &'static str =
-            Box::leak(format!("{button}-unavailable:{reason}").into_boxed_str());
-        assert!(window.debug_bounds(selector).is_some(), "{selector}");
+    let selector = Box::leak(format!("manual-send-unavailable:{reason}").into_boxed_str());
+    assert!(window.debug_bounds(selector).is_some());
+    assert!(window.debug_bounds("manual-direct-icon").is_none());
+    let entry = window.update(|_, cx| panel.read(cx).manual_limit_menu(cx).unwrap());
+    assert_eq!(
+        entry
+            .reason_in(hbs_ui::UiLanguage::Korean)
+            .map(|s| s.as_str()),
+        Some(reason)
+    );
+    assert_eq!(
+        entry
+            .reason_in(hbs_ui::UiLanguage::English)
+            .unwrap()
+            .as_str(),
+        "Unavailable (no manual operation in a simulation session)"
+    );
+    assert_eq!(
+        entry.label_in(hbs_ui::UiLanguage::English).as_str(),
+        "Enter manual session limit"
+    );
+    for mode in ["monitor-read-icon", "monitor-verb-icon"] {
+        assert!(window.debug_bounds(mode).is_none(), "{mode}");
     }
-    // A press of the manual session limit opens nothing.
-    let bounds = window
-        .debug_bounds("manual-direct-label")
-        .unwrap_or_else(|| panic!("the manual session limit button is drawn"));
-    window.simulate_click(bounds.center(), gpui::Modifiers::none());
+    window.update(|w, cx| panel.update(cx, |p, cx| p.toggle_manual_limit(w, cx)));
     window.run_until_parked();
     assert!(window.update(|_, cx| panel.read(cx).picker(MonitorPick::Device).is_none()));
     let look = window.update(|_, cx| panel.read(cx).look.clone());
@@ -247,7 +270,7 @@ fn the_manual_controls_are_off_with_the_simulation_reason(cx: &mut TestAppContex
     });
     assert_eq!(
         form.unavailable.as_deref(),
-        Some("Unavailable (No manual operation in a simulation session)")
+        Some("Unavailable (no manual operation in a simulation session)")
     );
     assert_eq!(
         head.map(|h| h.text),
@@ -456,4 +479,167 @@ fn a_closed_bench_connections_head_says_it_is_disconnected(cx: &mut TestAppConte
         head(window).map(|h| h.text),
         Some("Bench connection 8 · Disconnected".into())
     );
+}
+
+#[gpui::test]
+fn measurement_headers_align_with_cells_and_details_show_full_evidence(cx: &mut TestAppContext) {
+    use hbs_ui::theme::ThemeMode;
+    let station = station(cx);
+    for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        let (panel, w) = panel_in(cx, &station, Some(facts(1)), lang);
+        w.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(800.)));
+        w.update(|_, cx| {
+            panel.update(cx, |panel, cx| {
+                let mut snapshot = panel.snapshot().clone();
+                let last = Arc::make_mut(Arc::make_mut(&mut snapshot).batches.back_mut().unwrap());
+                last.at = Nanos(840_000_000);
+                last.readings[0].interval = Some(TimeInterval {
+                    earliest: Some(Nanos(800_000_000)),
+                    latest: last.at,
+                });
+                panel.set_snapshot(snapshot, cx);
+            })
+        });
+        for theme in [ThemeMode::Dark, ThemeMode::Light] {
+            w.update(|_, cx| {
+                panel
+                    .read(cx)
+                    .look
+                    .clone()
+                    .update(cx, |look, cx| look.set_mode(theme, cx));
+            });
+            w.run_until_parked();
+            w.update(|w, cx| w.draw(cx).clear(cx));
+            let columns = [
+                (
+                    lang.label("text:Role.read.field", "text:역할.읽기.필드"),
+                    "text:main.current.current",
+                ),
+                (lang.label("text:Value", "text:값"), "text:3"),
+                (
+                    lang.label("text:Origin", "text:출처"),
+                    lang.label("text:Measurement", "text:측정"),
+                ),
+                (
+                    lang.label("text:Source", "text:원천"),
+                    lang.label("text:Simulation", "text:시뮬레이션"),
+                ),
+                (
+                    lang.label("text:Clock · Interval", "text:시계 · 구간"),
+                    lang.label(
+                        "text:Virtual · 800 ms..840 ms",
+                        "text:가상 · 800 ms..840 ms",
+                    ),
+                ),
+                (
+                    lang.label("text:Age", "text:나이"),
+                    lang.label("text:0 ns", "text:0 ns"),
+                ),
+                (lang.label("text:Strip", "text:띠"), "monitor-strip-0"),
+            ];
+            let mut right = gpui::px(0.);
+            for (title, value) in columns {
+                let header = w
+                    .debug_bounds(title)
+                    .unwrap_or_else(|| panic!("missing {title}"));
+                let cell = w
+                    .debug_bounds(value)
+                    .unwrap_or_else(|| panic!("missing {value}"));
+                assert!(
+                    header.left() >= right && cell.size.width > gpui::px(0.),
+                    "{title}: {cell:?}"
+                );
+                assert!(
+                    (header.left() - cell.left()).abs() <= gpui::px(2.),
+                    "{title}: {header:?}, {cell:?}"
+                );
+                if let Some(text) = value.strip_prefix("text:") {
+                    let width = w.update(|window, cx| {
+                        let style = panel.read(cx).look.read(cx).snapshot();
+                        let run = gpui::TextRun {
+                            len: text.len(),
+                            font: gpui::font(hbs_ui::metrics::FONT_FAMILY),
+                            ..Default::default()
+                        };
+                        window
+                            .text_system()
+                            .shape_line(
+                                text.into(),
+                                gpui::px(style.metrics.ui_font_size()),
+                                &[run],
+                                None,
+                            )
+                            .width()
+                    });
+                    assert!(
+                        width <= cell.size.width,
+                        "{title} truncates {text}: {width:?} > {:?}",
+                        cell.size.width
+                    );
+                }
+                right = header.right();
+            }
+            // The gallery docks Project and Command on either side of the monitor.
+            // The complete trend must be visible at that center width before scrolling.
+            w.simulate_resize(gpui::size(gpui::px(800.), gpui::px(640.)));
+            w.update(|w, cx| w.draw(cx).clear(cx));
+            let visible = w.debug_bounds("monitor-viewport").unwrap();
+            let strip = w.debug_bounds("monitor-strip-0").unwrap();
+            let heading = w.debug_bounds(lang.label("text:Strip", "text:띠")).unwrap();
+            assert!(
+                strip.size.width >= gpui::px(65.) && strip.right() <= visible.right(),
+                "{visible:?}: {strip:?}"
+            );
+            assert!(
+                heading.right() <= visible.right()
+                    && (strip.left() - heading.left()).abs() <= gpui::px(2.),
+                "{heading:?}: {strip:?}"
+            );
+            w.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(800.)));
+            w.update(|window, cx| panel.read(cx).focus_handle(cx).focus(window, cx));
+            w.simulate_keystrokes("home");
+            w.run_until_parked();
+            w.update(|w, cx| w.draw(cx).clear(cx));
+            assert!(
+                w.debug_bounds(lang.label("text:Details", "text:상세"))
+                    .is_some()
+            );
+            let label = w.update(|_, cx| panel.read(cx).rows()[0].label.clone());
+            assert!(
+                w.debug_bounds(Box::leak(hbs_ui::text_selector(&label).into_boxed_str()))
+                    .is_some()
+            );
+        }
+    }
+}
+
+#[gpui::test]
+fn inserting_an_earlier_series_clears_the_previous_measurement_selection(cx: &mut TestAppContext) {
+    let station = station(cx);
+    let (panel, w) = panel_in(cx, &station, Some(facts(1)), hbs_ui::UiLanguage::English);
+    w.update(|win, cx| panel.read(cx).focus_handle(cx).focus(win, cx));
+    w.simulate_keystrokes("home");
+    w.run_until_parked();
+    w.update(|_, cx| {
+        let p = panel.read(cx);
+        assert_eq!(p.list.read(cx).selected(), Some(0));
+        let mut snapshot = (*p.snapshot).clone();
+        let mut batch = (**snapshot.batches.back().unwrap()).clone();
+        batch.sequence += 1;
+        batch.readings = vec![reading(
+            "aaa",
+            "current",
+            "current",
+            EvidenceValue::Integer(7),
+            400,
+        )];
+        snapshot.batches.push_back(Arc::new(batch));
+        panel.update(cx, |p, cx| p.set_snapshot(Arc::new(snapshot), cx));
+    });
+    w.run_until_parked();
+    w.update(|_, cx| {
+        let p = panel.read(cx);
+        assert!(p.rows()[0].label.contains("aaa.current.current"));
+        assert!(p.list.read(cx).selected().is_none());
+    });
 }

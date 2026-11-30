@@ -204,19 +204,29 @@ pub(crate) fn layer_records(
 }
 
 /// The icon of a layer summary row.
-pub(crate) fn layer_icon(record: &LayerRecord) -> Icon {
+pub(crate) fn diagnostic_color(icon: Icon) -> Option<hbs_ui::theme::Token> {
+    hbs_ui::icons::DiagnosticKind::ALL
+        .into_iter()
+        .find(|kind| kind.icon() == icon)
+        .map(|kind| kind.color())
+}
+
+pub(crate) fn layer_icon(record: &LayerRecord) -> Option<Icon> {
     match record {
-        LayerRecord::Searching => Icon::Search,
+        LayerRecord::Searching => Some(Icon::Search),
+        LayerRecord::Unavailable {
+            freshness: Freshness::Stale,
+            ..
+        } => Some(Icon::Refresh),
+        LayerRecord::Unavailable { .. } => Some(Icon::Warning),
         LayerRecord::Counts {
-            freshness: Freshness::Stale,
-            ..
-        }
-        | LayerRecord::Unavailable {
-            freshness: Freshness::Stale,
-            ..
-        } => Icon::Refresh,
-        LayerRecord::Unavailable { .. } => Icon::Warning,
-        LayerRecord::Counts { .. } => Icon::Success,
+            by_severity,
+            freshness,
+        } => [0, 2, 1, 3]
+            .into_iter()
+            .find(|&i| by_severity[i].1 > 0)
+            .map(|i| SEVERITIES[i].2)
+            .or_else(|| (*freshness == Freshness::Stale).then_some(Icon::Refresh)),
     }
 }
 
@@ -232,37 +242,80 @@ pub(crate) struct FindingRow<'a> {
     pub freshness: Freshness,
 }
 
-/// The label, detail and icon of a finding's row: `{word} · {layer} · {kind} · {line}:{column}`
-/// with the profile its data names, then the message and the freshness word. `None` for a
-/// severity this version does not know.
-pub(crate) fn finding_row(
-    lang: hbs_ui::UiLanguage,
-    row: &FindingRow<'_>,
-) -> Option<(String, SharedString, Icon)> {
-    let index = SEVERITIES.iter().position(|(s, _, _)| *s == row.severity)?;
-    let word = severity_name(index, lang);
-    let icon = SEVERITIES[index].2;
-    // The profile the finding's data names, after its place (FX-DOC1 request 6b).
-    let profile = row.profile.map_or_else(String::new, |profile| {
-        hbs_ui::ui_format!(lang, " · DUT profile {profile}", " · DUT 프로필 {profile}")
-    });
-    Some((
-        format!(
-            "{word} · {} · {} · {}:{}{profile}",
-            layer_name(row.layer.index(), lang),
-            row.kind,
-            row.line,
-            row.column
-        ),
-        SharedString::from(format!("{} · {}", row.message, age(lang, row.freshness))),
-        icon,
-    ))
+pub(crate) const FINDING_STYLE: hbs_ui::tree::TreeRowStyle = hbs_ui::tree::TreeRowStyle {
+    section: false,
+    detail: hbs_ui::tree::TreeDetailStyle::Leading { width_at_14: 52 },
+};
+
+impl FindingRow<'_> {
+    fn profile_label(&self, lang: hbs_ui::UiLanguage) -> String {
+        self.profile.map_or_else(String::new, |profile| {
+            hbs_ui::ui_format!(lang, " · DUT profile {profile}", " · DUT 프로필 {profile}")
+        })
+    }
+
+    pub(crate) fn cells(
+        &self,
+        lang: hbs_ui::UiLanguage,
+    ) -> Option<(String, Option<SharedString>, Option<Icon>)> {
+        let icon = SEVERITIES
+            .iter()
+            .find(|(severity, _, _)| *severity == self.severity)?
+            .2;
+        let stale = if self.freshness == Freshness::Stale {
+            lang.label(" · Stale", " · 낡음")
+        } else {
+            ""
+        };
+        Some((
+            format!("{}{}{stale}", self.message, self.profile_label(lang)),
+            Some(format!("{}:{}", self.line, self.column).into()),
+            Some(icon),
+        ))
+    }
+
+    pub(crate) fn tooltip(&self, lang: hbs_ui::UiLanguage) -> Option<SharedString> {
+        let index = SEVERITIES
+            .iter()
+            .position(|(severity, _, _)| *severity == self.severity)?;
+        Some(
+            format!(
+                "{} · {} · {} · {}:{}{} · {} · {}",
+                severity_name(index, lang),
+                layer_name(self.layer.index(), lang),
+                self.kind,
+                self.line,
+                self.column,
+                self.profile_label(lang),
+                self.message,
+                age(lang, self.freshness)
+            )
+            .into(),
+        )
+    }
+}
+
+impl ProblemRecord {
+    fn finding(&self) -> FindingRow<'_> {
+        FindingRow {
+            severity: self.severity,
+            layer: self.layer,
+            kind: &self.kind,
+            line: self.line,
+            column: self.column,
+            profile: self.profile.as_deref(),
+            message: &self.message,
+            freshness: self.freshness,
+        }
+    }
 }
 
 #[derive(Clone, Default)]
 pub(crate) struct Rows {
     lang: hbs_ui::UiLanguage,
     pub files: Arc<[FileGroupRecord]>,
+    root: Option<Arc<Path>>,
+    collapsed: std::collections::HashSet<DocumentId>,
     // A file header, three layer summaries, then its findings in source order.
     starts: Arc<[usize]>,
     len: usize,
@@ -270,7 +323,12 @@ pub(crate) struct Rows {
     positions: Arc<std::collections::HashMap<String, usize>>,
 }
 impl Rows {
-    pub fn new(inputs: &[Input], lang: hbs_ui::UiLanguage) -> Result<Self, ProblemsError> {
+    pub fn new(
+        inputs: &[Input],
+        lang: hbs_ui::UiLanguage,
+        root: Option<Arc<Path>>,
+        collapsed: std::collections::HashSet<DocumentId>,
+    ) -> Result<Self, ProblemsError> {
         let mut files = inputs
             .iter()
             .map(|input| input.group(lang))
@@ -281,18 +339,29 @@ impl Rows {
             .iter()
             .map(|file| {
                 let index = len;
-                len += 4 + file.rows.len();
+                len += if collapsed.contains(&file.document) {
+                    1
+                } else {
+                    4 + file.rows.len()
+                };
                 index
             })
             .collect();
         let mut ids = Vec::with_capacity(len);
         let mut repeated = std::collections::HashMap::<String, usize>::new();
         for file in &files {
-            for offset in 0..4 {
+            for offset in 0..if collapsed.contains(&file.document) {
+                1
+            } else {
+                4
+            } {
                 ids.push(SharedString::from(format!(
                     "{:?}:header:{offset}",
                     file.document
                 )));
+            }
+            if collapsed.contains(&file.document) {
+                continue;
             }
             for row in file.rows.iter() {
                 let key = format!(
@@ -316,11 +385,17 @@ impl Rows {
         Ok(Self {
             lang,
             files: files.into(),
+            root,
+            collapsed,
             starts,
             len,
             ids: ids.into(),
             positions: Arc::new(positions),
         })
+    }
+    pub fn file_header(&self, id: &str) -> Option<DocumentId> {
+        let (file, offset, _) = self.locate(self.position(id)?)?;
+        (offset == 0).then_some(file.document)
     }
     fn locate(&self, index: usize) -> Option<(&FileGroupRecord, usize, usize)> {
         if index >= self.len {
@@ -427,46 +502,117 @@ impl TreeSource for Rows {
             // A file whose findings were made from saved bytes of open files says so, as the
             // source view's strip does (FR-UXA-43).
             0 => (
-                file.path.display().to_string(),
-                saved_bytes_text(self.lang, &file.unsaved).map(SharedString::from),
-                Icon::File,
-            ),
-            1..=3 => (
-                layer_text(
-                    self.lang,
-                    LAYERS[offset - 1].0,
-                    &file.layers[offset - 1],
-                    file.profile.as_deref(),
+                self.root
+                    .as_deref()
+                    .and_then(|root| file.path.strip_prefix(root).ok())
+                    .unwrap_or(&file.path)
+                    .to_string_lossy()
+                    .replace('\\', "/"),
+                Some(
+                    saved_bytes_text(self.lang, &file.unsaved)
+                        .map_or_else(
+                            || file.rows.len().to_string(),
+                            |why| format!("{} · {why}", file.rows.len()),
+                        )
+                        .into(),
                 ),
-                None,
-                layer_icon(&file.layers[offset - 1]),
+                Some(Icon::File),
             ),
-            _ => {
-                let r = &file.rows[offset - 4];
-                let (label, detail, icon) = finding_row(
-                    self.lang,
-                    &FindingRow {
-                        severity: r.severity,
-                        layer: r.layer,
-                        kind: &r.kind,
-                        line: r.line,
-                        column: r.column,
-                        profile: r.profile.as_deref(),
-                        message: &r.message,
-                        freshness: r.freshness,
-                    },
-                )?;
-                (label, Some(detail), icon)
+            1..=3 => {
+                let record = &file.layers[offset - 1];
+                let label = match record {
+                    LayerRecord::Counts {
+                        by_severity,
+                        freshness,
+                    } => {
+                        let name = layer_name(offset - 1, self.lang);
+                        let profile = file
+                            .profile
+                            .as_deref()
+                            .filter(|_| offset == 3)
+                            .and_then(|p| p.file_name())
+                            .map(|n| format!(" · {}", n.to_string_lossy()))
+                            .unwrap_or_default();
+                        let total: usize = by_severity.iter().map(|(_, n)| n).sum();
+                        let stale = if *freshness == Freshness::Stale {
+                            self.lang.label(" · Stale", " · 낡음")
+                        } else {
+                            ""
+                        };
+                        format!("{name}{profile} · {total}{stale}")
+                    }
+                    _ => layer_text(
+                        self.lang,
+                        LAYERS[offset - 1].0,
+                        record,
+                        file.profile.as_deref(),
+                    ),
+                };
+                (label, None, layer_icon(record))
             }
+            _ => file.rows[offset - 4].finding().cells(self.lang)?,
         };
         Some(TreeRow {
             id: self.ids.get(index)?.clone(),
             depth: u16::from(offset != 0),
             label: label.into(),
             detail,
-            icon: Some(icon),
-            expanded: None,
+            icon,
+            expanded: (offset == 0).then(|| !self.collapsed.contains(&file.document)),
         })
+    }
+    fn row_icon_color(&self, index: usize) -> Option<hbs_ui::theme::Token> {
+        let (file, offset, _) = self.locate(index)?;
+        let icon = match offset {
+            1..=3 => layer_icon(&file.layers[offset - 1]),
+            4.. => {
+                let row = file.rows.get(offset - 4)?;
+                Some(
+                    SEVERITIES
+                        .iter()
+                        .find(|(severity, _, _)| *severity == row.severity)?
+                        .2,
+                )
+            }
+            _ => None,
+        };
+        crate::rows::diagnostic_color(icon?)
+    }
+    fn reserve_icon_space(&self, index: usize) -> bool {
+        self.locate(index).is_some_and(|(_, offset, _)| offset > 0)
+    }
+    fn row_style(&self, index: usize) -> hbs_ui::tree::TreeRowStyle {
+        match self.locate(index) {
+            Some((_, 0, _)) => hbs_ui::tree::TreeRowStyle {
+                detail: hbs_ui::tree::TreeDetailStyle::Count,
+                ..Default::default()
+            },
+            Some((_, 4.., _)) => FINDING_STYLE,
+            _ => Default::default(),
+        }
+    }
+    fn row_tooltip(&self, index: usize) -> Option<SharedString> {
+        let (file, offset, _) = self.locate(index)?;
+        if offset == 0 {
+            let path = file.path.display().to_string();
+            return Some(
+                saved_bytes_text(self.lang, &file.unsaved)
+                    .map_or(path.clone(), |why| format!("{path} · {why}"))
+                    .into(),
+            );
+        }
+        if offset <= 3 {
+            return Some(
+                layer_text(
+                    self.lang,
+                    LAYERS[offset - 1].0,
+                    &file.layers[offset - 1],
+                    file.profile.as_deref(),
+                )
+                .into(),
+            );
+        }
+        file.rows[offset - 4].finding().tooltip(self.lang)
     }
     fn parent(&self, index: usize) -> Option<usize> {
         let (_, offset, first) = self.locate(index)?;

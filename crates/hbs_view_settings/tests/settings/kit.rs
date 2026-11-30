@@ -65,15 +65,15 @@ fn a_refused_paste_in_each_kind_of_field_is_a_notice_with_the_fields_name(cx: &m
     // `Enter` sends what the field holds: the refused text was never in it.
     h.key("enter");
     assert_eq!(events.take(), []);
-    // The theme mode's combo box passes on its field's refusal.
-    focus_part(&mut h, SettingKey::ThemeMode, Part::Control);
+    // The language combo box passes on its field's refusal.
+    focus_part(&mut h, SettingKey::Language, Part::Control);
     assert_eq!(events.take(), []);
-    put(&mut h, "dark\n");
+    put(&mut h, "ko\n");
     assert_eq!(
         events.take(),
         [rejected(
-            "Theme mode: Input requires a single line",
-            "테마 모드: 줄바꿈은 넣을 수 없음"
+            "Language: Input requires a single line",
+            "언어: 줄바꿈은 넣을 수 없음"
         )]
     );
     assert_eq!(h.scratch().settings_bytes().as_deref(), Some(FILE));
@@ -117,13 +117,13 @@ fn a_failed_paint_of_each_kind_of_field_is_a_notice_with_the_fields_name(cx: &mu
         )]
     );
     let combo = widgets.combo();
-    let mode = h.read(|_, cx| combo.read(cx).input());
-    fail(&mut h, &mode);
+    let language = h.read(|_, cx| combo.read(cx).input());
+    fail(&mut h, &language);
     assert_eq!(
         events.take(),
         [render_failed(
-            "Theme mode: EXAMPLE 글꼴 오류",
-            "테마 모드: EXAMPLE 글꼴 오류"
+            "Language: EXAMPLE 글꼴 오류",
+            "언어: EXAMPLE 글꼴 오류"
         )]
     );
     h.finish();

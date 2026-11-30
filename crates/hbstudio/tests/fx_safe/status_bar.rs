@@ -7,7 +7,7 @@
 
 use super::{
     ANSWERED, CHANNEL_1, CHANNEL_2, LEDGER, PROMPT, States, check_journal, ledger, notices,
-    open_project, overlay, panel, scratch, supervisor,
+    open_project, overlay, scratch, supervisor,
 };
 use crate::support::{AppHarness, ScratchApp};
 use gpui::{Modifiers, TestAppContext};
@@ -163,7 +163,14 @@ fn without_channels_there_is_no_button_and_while_a_recovery_waits_it_is_off(
     assert_eq!(overlay(&h), None);
     assert!(!drawn(&mut h, SAFE));
     scratch.write(&file, LEDGER);
-    panel(&h).update(&mut h.cx, |p, cx| p.read_ledger(cx));
+    let mut main = h.main_window();
+    let shell = h.read(|a, _| a.shell().unwrap());
+    main.update(|window, cx| {
+        shell.update(cx, |shell, cx| {
+            shell.run_command("hbstudio.bench.read_ledger", window, cx)
+        })
+    })
+    .unwrap();
     h.settle();
     assert_eq!(ledger(&h), ["desk3 1", "desk3 2"]);
     assert!(drawn(&mut h, SAFE) && !drawn(&mut h, OFF_AWAITING));

@@ -117,7 +117,7 @@ fn the_results_rows_are_in_the_windows_language(cx: &mut TestAppContext) {
     ] {
         assert_eq!(
             reason(&mut h, title).as_deref(),
-            Some("Unavailable (No record selected)"),
+            Some("Unavailable (no record selected)"),
             "{title}"
         );
     }

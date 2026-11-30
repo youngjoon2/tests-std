@@ -168,6 +168,15 @@ async fn a_step_range_and_an_unopened_file_go_to_the_agent_as_copies(cx: &mut Te
         })
         .await;
 
+    // Show the panel before opening its attachment chooser. Preserve the selected step.
+    let shell = crate::start::shell(&h);
+    h.main_window().update(|window, cx| {
+        shell
+            .update(cx, |shell, cx| {
+                shell.activate_panel(super::CONVERSATION, false, window, cx)
+            })
+            .unwrap();
+    });
     // What can be attached: the selected step first, the open documents, the files no tab has
     // open (from the explorer's list).
     send(&mut h, &panel, Chat::ChooseAttachments);
@@ -229,7 +238,7 @@ async fn a_step_range_and_an_unopened_file_go_to_the_agent_as_copies(cx: &mut Te
     main.draw();
     assert!(crate::lang::painted(
         &mut main,
-        "step 범위 · test Review · step Delay · 줄 4–5"
+        "step 범위 · test Review · step Delay · 4–5줄"
     ));
     assert!(crate::lang::painted(
         &mut main,

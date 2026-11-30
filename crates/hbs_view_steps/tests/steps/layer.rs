@@ -14,12 +14,12 @@ const TEXT: &[u8] = b"test Layer\n  wait 1 s\n";
 /// The line for `LayerReason::NoDutProfile`, by hand from the contract's form and the reason's
 /// words (`DUT 프로필을 고르지 않음` / `No DUT profile selected`).
 const KOREAN: &str = "DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 고르지 않음)";
-const ENGLISH: &str = "DUT profile and bench: Unavailable (No DUT profile selected)";
+const ENGLISH: &str = "DUT profile and bench: Unavailable (no DUT profile selected)";
 /// The status labels of those lines (the kit's `status:{icon}:{words}`, the warning icon).
 const KOREAN_LABEL: &str =
     "status:triangle-alert.svg:DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 고르지 않음)";
 const ENGLISH_LABEL: &str =
-    "status:triangle-alert.svg:DUT profile and bench: Unavailable (No DUT profile selected)";
+    "status:triangle-alert.svg:DUT profile and bench: Unavailable (no DUT profile selected)";
 
 fn no_dut() -> LayerState {
     LayerState::Unavailable(LayerReason::NoDutProfile)

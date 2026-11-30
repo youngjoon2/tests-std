@@ -19,7 +19,7 @@ tests also compare every value with `docs/spec/zed-reference.md` section 2.2.
 
 ## Lucide 0.577.0
 
-All 20 SVG files and `assets/lucide/LICENSE` are unchanged bytes from upstream
+All 45 SVG files and `assets/lucide/LICENSE` are unchanged bytes from upstream
 <https://github.com/lucide-icons/lucide/releases/tag/0.577.0>.
 Raw sources are `https://raw.githubusercontent.com/lucide-icons/lucide/0.577.0/icons/<file>`
 and `https://raw.githubusercontent.com/lucide-icons/lucide/0.577.0/LICENSE`.
@@ -27,11 +27,11 @@ The license contains the ISC notice and the complete MIT notice for portions
 derived from Feather. Feather's attribution is **Copyright (c) 2013-present
 Cole Bemis**; the pinned upstream license spells its years as 2013-2026.
 
-The byte copies were reused from the audited T009 spike:
+The initial icon set was reused from the audited T009 spike:
 `task/T009-shell-theme-spike`, commit
 `e4b07faf59612d0bbc4221ffe1bfe4b7fa5387d8`, `spikes/shell/assets/lucide/`.
 The T009 review independently fetched and compared every file to upstream.
-No Zed icon asset is used. `src/icons.rs` pins byte lengths and FNV-1a hashes
+The panel, navigation and action icons were copied from the same pinned upstream release. `src/icons.rs` pins byte lengths and FNV-1a hashes
 in its offline regression test; the SHA-256 source checksums are below.
 
 | File | SHA-256 |
@@ -43,12 +43,29 @@ in its offline regression test; the SHA-256 source checksums are below.
 | panel-left.svg | 029F67B9E3EEB7DDF7C7C499B174C50388725E8EA50D4EA59ED7DBAF8D61CB82 |
 | panel-right.svg | 327D197328F9FEB1F88C36C9DB04E9B00FE717D877459F92FCD892F5E4C349FA |
 | panel-bottom.svg | 7792F8B39919A347BA7BE86FDA059C41A46E38DBE23758F7BE6AA4514579703E |
-| circle-alert.svg | CE3E98B7A03B78C0071131DF42466E4E1FF5187FCCAD30E739EC9CE951CF685A |
+| circle-x.svg | BCD8788901E6F29E1B231A81BA5E707D083D06CB4848A28F29407FAB4F8E0B64 |
 | triangle-alert.svg | 4866F38B8560D410F21E3226413E0B77997B6DFBB6931FADFE0A0D5AEF9FFEB4 |
 | circle-check.svg | 3E519680AB8E2A8AD8F56A340C10D61957D872237AAA868CF324B0900A74F384 |
 | info.svg | BC977A64EB96F3E9C1041FFD09A3FCEB70E3E65C02B571F76064062ED31F3CB9 |
 | chevron-left.svg | 83B0681AA38BF55E9D52A1E4B4CCED624ABE1FE7678ECAFDA133A574F1161D93 |
 | chevron-right.svg | 2758143D7B2434E4AA7307DFD34405C87909FF4052F21B5F3F40D45224B4F19B |
+| flask-conical.svg | A2CE857C159BEF4C128A6D9F0B6DCBD6504ECF1A2A670EE220EFD14FD032B561 |
+| group.svg | D4508F45A9B78C3794653D57DCA88554FABDAAC410A098AD5E1701DBC2B72EC3 |
+| cpu.svg | EC83BB69EC029D367D749AFC445B39C8E95891EBF99B0400652677C2B149B99C |
+| plug.svg | 11BA780E4B6F15D37906A8A73537144B59720333D7A9FC8048A437D0389422F8 |
+| shield.svg | BE32F6A86DF7CBE43A83C439DD8849E5BCF5145E484D23420C20D8B98A78E82B |
+| arrow-up.svg | 8C22C25874C80BB062BEF985D207D8F1D4A4D7847237D0A8CF720A3235968518 |
+| arrow-down.svg | 2B641C7A59D39450EDFED72067FCC9940A1A316A737346AF23B4B9103C0689F2 |
+| pause.svg | F122EC4EA7F5693A0B1BAAFA9C708B53980DC87B4AACB297C6E6F71C1A4C115C |
+| step-back.svg | AAEB883BD737E64A3C46651D2A9610BFE78D658415FA56BDFCC6F026303AAAF7 |
+| step-forward.svg | 9253AD46E005B2B4A011E9BBEB66AADAB56306E4B3674E7DA3008AF2274A0BB7 |
+| skip-back.svg | 901579624A7D28036A39B3B8BD9E6DA0E8CF771A79C67836D8A52B3E2287C031 |
+| skip-forward.svg | F6BDC4B8D453332BAFCF1366A48D5ECE4BD4F15ECED97C85C3676BD22C5CADF9 |
+| redo-2.svg | 4CBD2CDEBC70B6B7979C681ED3F313D9CBB102465DCF7D0D2D6A72C937B344BC |
+| plus.svg | 7F6AF73BF1FF6C4BCA3F18351C8D1BDEC6749C0C2530C4DE5DA85D520C21DF17 |
+| square-check.svg | 929CDFF3BF27AEAFF13260D4ACF9D1AFE62997E0CA88222032FB568DFC93005C |
+| rotate-ccw.svg | 622685386AB4017EABFDE01CD74550A20B1924DF233B353F73B6B155371F2AFD |
+| package.svg | 69D6BC7650D26C4D24DD55EB22791607B982CE7637073944C256F1F61575509D |
 | LICENSE | 668DCC52803480E0A026B31140A4CAE668772663CD764E5991D252EEF03F98DB |
 
 ## GPUI API and the earlier experiments
@@ -148,6 +165,9 @@ filtering are authored here. No external package or asset was added.
 
 ## T071 scrollbar
 
+Sectioned trees use the GPUI measured-list and scrollbar adapter APIs from
+`crates/gpui/src/elements/list.rs` at the same Apache-2.0 revision cited below.
+
 `src/scrollbar.rs`, `src/scrollbar_tests.rs` and the additions to `src/list.rs`
 and `examples/gallery.rs` (now `examples/gallery/main.rs`) adapt the GPUI handle, canvas, hitbox, paint and
 headless event API patterns from <https://github.com/zed-industries/zed>, commit
@@ -172,6 +192,17 @@ above (ISC + Feather MIT). Existing 13 icons remain byte-for-byte unchanged.
 | refresh-cw.svg | 2E10DD403C85A24F163D59FC6151AA21147FE9402E1305DFC8979208CAEE8944 |
 | link.svg | 4F3237183DCAABFAC92F4E94C776A9A9E45C3C5E77A921061A6B34B61EB5413F |
 | chevron-down.svg | 66EA878E72ED3488BB3B464C39DFDCCEE8D1F78E560DCCEA40E5E12DA0E87E87 |
+| list.svg | FF97A7379EB962DDC3863BB59F0F45875AC8DA91AAC8A38A67361E7118D2D627 |
+| monitor.svg | D1A443233345724859DE8E4FB48968BA91E885E12DDBD710701548BD91B39428 |
+| terminal.svg | 4F9B6488B237757D5CB615CCD07502FA99774826839E2A99017784BDB2596F1A |
+| play.svg | D7C34786135922A92B6896F6C2384CEEB0346AFBF6041DC79982011411409833 |
+| clipboard-check.svg | E2BAC86A6B24CAA0D7D0DCC2719EC6B7870EC5EEF2D21AFAE498D8CB5EEFDA96 |
+| activity.svg | 050FBCDA05E13C2051CF857683645E19C6B180861EF4D0CC28A6F09BA1EA1666 |
+| message-square.svg | 5812A3BE783FDCD73EFD2B6026E03131E4B8C6649E7D52AA2DC7BF2E2023A59D |
+| ellipsis.svg | 4F495CC72013FFDFEC677F03B33A150F7B4DD741979283FD6853A09024BCA112 |
+| circle-question-mark.svg | 975DB087DA041530DBF59BA1E61A7B99C3519FAD43DAE6375E42CCC74BA63924 |
+| arrow-down-to-line.svg | D44032BA6C8D27FA6B1589831A4CF5E22ACF3B1E7BB7852913C1BF323B1FD7DE |
+| arrow-up-from-line.svg | 4B8F99C4836217108BEDC4122C4375ABCD8DDB45D0453FBF44775DF26656C5C8 |
 
 ## T110 multiline input
 
@@ -184,3 +215,17 @@ and `crates/gpui/src/text_system/{line.rs,line_layout.rs}`. The multiline cache,
 wrapping, viewport geometry and shared `src/input_focus.rs` registry are local
 code. Full license: `assets/LICENSE-GPUI-APACHE`. No GPL sources, dependencies
 or assets were added. Tests use only TestPlatform events and submitted geometry.
+
+## UIX studio fonts
+
+The studio embeds the following unmodified faces under the SIL Open Font License 1.1. The UI uses IBM Plex Sans KR Regular and SemiBold. The editor uses D2Coding Regular without ligatures.
+
+| Font file under `assets/fonts/` | Bytes | SHA-256 |
+|---|---:|---|
+| IBMPlexSansKR-Regular.ttf | 2533776 | 193af4c0c4f979251edd13708ea4c3eb4d0d07f9352b3d2a58b43b042767183b |
+| IBMPlexSansKR-SemiBold.ttf | 2481868 | c1640995dae522401987918ac5caf90c2d7ecc90552216b653c97754fa941eb3 |
+| D2Coding.ttf | 4119796 | d5f2b6bf5b1826cfbf3734c70582f0cd42ea2e1d6c2636ae681b612bc9c5682f |
+
+IBM distributes the complete hinted TrueType faces in its Plex Sans KR package 1.1.0. [IBM source at ba3013d](https://github.com/IBM/plex/tree/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-sans-kr/fonts/complete/ttf/hinted) · [Included license](assets/fonts/OFL-IBM.txt)
+
+NAVER distributes the regular face in the D2Coding folder of the VER1.4.0 archive. [NAVER release](https://github.com/naver/d2-coding-font/releases/tag/VER1.4.0) · [Included license](assets/fonts/OFL-D2Coding.txt)

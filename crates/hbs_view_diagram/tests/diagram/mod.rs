@@ -59,6 +59,75 @@ fn publish(h: &mut Harness<DiagramView>, projection: Projection) {
 }
 
 #[gpui::test]
+fn selected_source_line_and_legend_show_timing_without_assigning_an_unknown_length(
+    cx: &mut TestAppContext,
+) {
+    let mut h = open(cx);
+    let doc = snapshot(&mut h);
+    publish(&mut h, hand::projection_suite());
+    h.update(|v, w, cx| v.select_line(doc.text.lines()[20].id, w, cx))
+        .unwrap();
+    h.draw();
+    let title = h.cx.debug_bounds("text:선택한 줄").unwrap();
+    let position = h.cx.debug_bounds("section-hint-21줄").unwrap();
+    let legend = h.cx.debug_bounds("diagram-legend").unwrap();
+    let unknown = h.cx.debug_bounds("diagram-legend-unknown").unwrap();
+    let wait = h.cx.debug_bounds("diagram-legend-wait").unwrap();
+    assert!(
+        title.right() < position.left()
+            && (title.center().y - position.center().y).abs() < gpui::px(2.)
+    );
+    assert!(legend.contains(&unknown.center()) && legend.contains(&wait.center()));
+    h.cx.update(|w, _| {
+        for (bounds, token) in [
+            (unknown, hbs_ui::theme::Token::TextMuted),
+            (wait, hbs_ui::theme::Token::Warning),
+        ] {
+            assert!(
+                w.painted_quads()
+                    .iter()
+                    .any(|quad| quad.bounds == bounds.scale(w.scale_factor())
+                        && quad.border_style == gpui::BorderStyle::Dashed
+                        && quad.border_color == hbs_ui::theme::Theme::Dark.color(token)),
+                "{bounds:?}"
+            );
+        }
+    });
+}
+
+#[gpui::test]
+fn scrolling_the_narrow_information_pane_reveals_the_last_legend_item(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, point, px, size};
+
+    let mut h = open(cx);
+    h.cx.simulate_resize(size(px(520.), px(345.)));
+    let doc = snapshot(&mut h);
+    publish(&mut h, hand::projection_suite());
+    h.update(|view, w, cx| view.select_line(doc.text.lines()[20].id, w, cx))
+        .unwrap();
+    h.draw();
+    let viewport = h.cx.debug_bounds("diagram-information").unwrap();
+    let last = h.cx.debug_bounds("diagram-legend-unknown").unwrap();
+    assert!(
+        last.bottom() > viewport.bottom(),
+        "{last:?} in {viewport:?}"
+    );
+    h.cx.simulate_event(ScrollEvent {
+        position: viewport.center(),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-600.))),
+        modifiers: Modifiers::none(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::default(),
+    });
+    h.draw();
+    let last = h.cx.debug_bounds("diagram-legend-unknown").unwrap();
+    assert!(
+        viewport.contains(&last.center()),
+        "{last:?} in {viewport:?}"
+    );
+}
+
+#[gpui::test]
 fn hand_projection_draws_single_and_delayed_windows_and_relative_holds(cx: &mut TestAppContext) {
     let mut h = open(cx);
     let doc = snapshot(&mut h);
@@ -303,6 +372,14 @@ fn outside_selection_reveals_the_fold_and_self_selection_emits_once(cx: &mut Tes
     assert_eq!(frame(&mut h).highlighted, Some(outer_line));
     assert_eq!(event.borrow().len(), 2);
     assert_ne!(event.borrow()[1].1, other);
+    let view = h.view.clone();
+    h.cx.update(|w, cx| gpui::Focusable::focus_handle(view.read(cx), cx).focus(w, cx));
+    h.cx.simulate_keystrokes("right");
+    h.draw();
+    assert_eq!(frame(&mut h).highlighted, Some(inner));
+    h.cx.simulate_keystrokes("left");
+    h.draw();
+    assert_eq!(frame(&mut h).highlighted, Some(outer_line));
     let shown = frame(&mut h).chain.unwrap_or_default();
     let missing = s
         .text
@@ -433,7 +510,7 @@ fn new_key_and_old_geometry_are_never_published_together(cx: &mut TestAppContext
     );
     assert!(pending.key.is_none() && pending.timeline.is_none());
     h.draw();
-    assert!(h.cx.debug_bounds("status:circle-check.svg:현재").is_some());
+    assert!(h.cx.debug_bounds("status:circle-check.svg:현재").is_none());
     let next = frame(&mut h);
     assert_eq!(
         (
@@ -569,6 +646,43 @@ fn long_projected_chain_materializes_only_visible_rows(cx: &mut TestAppContext) 
     assert_eq!(f.timeline.unwrap_or_default().len(), 10_000);
     assert!((1..100).contains(&f.rows_built.unwrap_or_default()));
     assert!((1..100).contains(&f.painted.len()));
+    assert!(
+        f.painted
+            .iter()
+            .all(|r| r.bounds.size.height == gpui::px(25.))
+    );
+}
+
+#[gpui::test]
+fn the_largest_code_line_fits_the_compact_chain_at_the_smallest_ui(cx: &mut TestAppContext) {
+    use hbs_ui::metrics::FontSize;
+    let mut h = Harness::open(cx, &["tests/suite.hbt"], |id, s, a, w, c| {
+        a.update(c, |look, cx| {
+            look.set_fonts(FontSize::new(12).unwrap(), FontSize::new(24).unwrap(), cx);
+        });
+        create_diagram(
+            id,
+            DiagramServices::new(s.documents, s.navigator, s.analysis),
+            a,
+            0,
+            w,
+            c,
+        )
+    });
+    publish(&mut h, hand::projection_suite());
+    let frame = frame(&mut h);
+    let row = frame
+        .painted
+        .iter()
+        .find(|r| r.index == 0)
+        .expect("first chain row");
+    let label =
+        h.cx.debug_bounds("diagram-chain-cell-0")
+            .expect("code cell");
+    assert_eq!(row.bounds.size.height, gpui::px(25.));
+    assert_eq!(label.size.height, gpui::px(24.));
+    assert!(label.top() >= row.bounds.top());
+    assert!(label.bottom() <= row.bounds.bottom() - gpui::px(1.));
 }
 
 #[gpui::test]
@@ -589,6 +703,14 @@ fn a_projected_line_in_another_file_keeps_its_exact_source_range(cx: &mut TestAp
     };
     publish(&mut h, simple(vec![external]));
     let f = frame(&mut h);
+    let foreign = f
+        .chain
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|r| r.source.file == 1)
+        .unwrap();
+    assert!(foreign.line_label.is_none());
     assert!(
         f.painted
             .iter()

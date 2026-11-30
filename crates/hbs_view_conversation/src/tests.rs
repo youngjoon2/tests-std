@@ -50,12 +50,16 @@ fn korean_composition_enter_and_shift_enter_leave_only_the_explicit_submit() {
     let panel = window.root(&mut app).unwrap();
     let mut cx = VisualTestContext::from_window(window.into(), &app);
     for (lang, expected) in [
-        (hbs_ui::UiLanguage::English, "Unknown"),
-        (hbs_ui::UiLanguage::Korean, "알 수 없음"),
+        (hbs_ui::UiLanguage::English, "Usage · Unknown"),
+        (hbs_ui::UiLanguage::Korean, "사용량 · 알 수 없음"),
     ] {
         cx.update(|w, cx| {
             let appearance = panel.read(cx).appearance.clone();
-            appearance.update(cx, |a, cx| a.set_language(lang, cx));
+            appearance.update(cx, |a, cx| {
+                let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+                a.set_fonts(font, font, cx);
+                a.set_language(lang, cx);
+            });
             panel.update(cx, |_, cx| cx.notify());
             w.refresh();
         });
@@ -70,6 +74,7 @@ fn korean_composition_enter_and_shift_enter_leave_only_the_explicit_submit() {
                     .any(|s| s.as_ref() == expected)
             );
         });
+        assert!(cx.debug_bounds(HISTORY_SELECTOR).unwrap().size.height > px(0.));
     }
     // Submit a multiline edit to the actual attachment picker's text input.
     let refused = Rc::new(RefCell::new(Vec::new()));
@@ -336,18 +341,25 @@ fn a_long_answer_is_read_to_its_last_line_and_the_history_follows_the_newest_row
         .join("\n");
     note(&mut app, &model, answer);
     // The history follows the newest row: the answer's end is drawn, its start is not.
-    assert!(drawn(&mut cx, "TAIL"));
+    assert!(drawn(&mut cx, &format!("{}TAIL", "x".repeat(72))));
     assert!(drawn(&mut cx, "answer line 60"));
     assert!(!drawn(&mut cx, "answer line 01"));
-    // The over-long line went on in a second row of its own.
-    assert!(drawn(&mut cx, &"x".repeat(72)));
+    // The logical line stays intact and wraps within the visible history width.
+    let tail = cx
+        .debug_bounds(
+            "text:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxTAIL",
+        )
+        .unwrap();
+    let viewport = cx.debug_bounds(HISTORY_SELECTOR).unwrap();
+    assert!(tail.size.width <= viewport.size.width);
     // From the keyboard: the first row, then page by page to the end.
     let history = cx.update(|_, cx| panel.read(cx).history_focus.clone());
     cx.update(|w, cx| w.focus(&history, cx));
     key(&mut cx, "home");
+    // The host note keeps its own caption while Claude is the selected provider.
     assert!(drawn(&mut cx, "에이전트"));
     assert!(drawn(&mut cx, "answer line 01"));
-    assert!(!drawn(&mut cx, "TAIL"));
+    assert!(!drawn(&mut cx, &format!("{}TAIL", "x".repeat(72))));
     for _ in 0..3 {
         key(&mut cx, "pagedown");
     }
@@ -406,26 +418,22 @@ fn a_permission_card_shows_the_tool_title_kind_and_targets() {
         ],
     );
     let drawn = painted(&mut cx, &panel);
-    for line in [
-        "종류 · 에이전트가 알리지 않음",
-        "대상 · 에이전트가 알리지 않음",
-        "도구 호출 · example",
-    ] {
-        assert!(drawn.iter().any(|t| t == line), "{line}: {drawn:?}");
-    }
-    let history = cx.update(|_, cx| panel.read(cx).history_focus.clone());
-    cx.update(|w, cx| w.focus(&history, cx));
-    key(&mut cx, "home");
-    let drawn = painted(&mut cx, &panel);
-    for line in [
-        "Edit example.hbt",
-        "종류 · edit",
-        r"대상 · C:\EXAMPLE\copies\example.hbt",
-        r"대상 · C:\EXAMPLE\copies\example.dut.toml",
-        "도구 호출 · toolu_EXAMPLE",
-    ] {
-        assert!(drawn.iter().any(|t| t == line), "{line}: {drawn:?}");
-    }
+    assert!(drawn.iter().any(|s| s == "권한 요청 · Edit example.hbt"));
+    let history = panel.read_with(&cx, |panel, _| panel.history.clone());
+    let (targets, tooltip) = history
+        .iter()
+        .find_map(|line| match line {
+            HistoryLine::Card {
+                targets, tooltip, ..
+            } => Some((targets, tooltip)),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        targets.as_str(),
+        r"C:\EXAMPLE\copies\example.hbt, C:\EXAMPLE\copies\example.dut.toml"
+    );
+    assert!(tooltip.contains("종류 · edit") && tooltip.contains("도구 호출 · toolu_EXAMPLE"));
 }
 
 /// ux 8.1 and FR-UXB-16 (its second part): a pending permission card is drawn in the history at
@@ -449,10 +457,10 @@ fn a_permission_card_is_drawn_in_the_history_at_its_tools_place() {
     // In the history's rows: after the tool's last row (its request), before the later note.
     let lines = panel.read_with(&cx, |p, _| p.history.clone());
     let is_text = |line: &HistoryLine, words: &str| matches!(line, HistoryLine::Text { text, .. } if text.as_ref() == words);
-    let request = lines
+    let tool = lines
         .iter()
-        .position(|l| is_text(l, "권한"))
-        .unwrap_or_else(|| panic!("no request row: {lines:?}"));
+        .position(|line| is_text(line, "toolu_EXAMPLE · Edit example.hbt"))
+        .expect("the tool report precedes its card");
     let card = lines
         .iter()
         .position(|l| matches!(l, HistoryLine::Card { .. }))
@@ -461,23 +469,18 @@ fn a_permission_card_is_drawn_in_the_history_at_its_tools_place() {
         .iter()
         .position(|l| is_text(l, "a later note"))
         .unwrap_or_else(|| panic!("no later row: {lines:?}"));
-    assert!(
-        is_text(&lines[request + 1], "Edit example.hbt") && card == request + 2 && card < later,
-        "{lines:?}"
-    );
+    assert!(tool < card && card < later, "{lines:?}");
     assert!(
         lines[card..later]
             .iter()
-            .filter(|l| matches!(l, HistoryLine::Choice { .. }))
-            .count()
-            == 2
+            .any(|l| matches!(l, HistoryLine::Card { count: 2, .. }))
     );
     // Drawn inside the history region, above the later note.
     let region = cx
         .debug_bounds(HISTORY_SELECTOR)
         .unwrap_or_else(|| panic!("the history region was not drawn"));
     let kind = cx
-        .debug_bounds("text:종류 · edit")
+        .debug_bounds("text:권한 요청 · Edit example.hbt")
         .unwrap_or_else(|| panic!("the card's kind line was not drawn"));
     let note = cx
         .debug_bounds("text:a later note")
@@ -490,7 +493,7 @@ fn a_permission_card_is_drawn_in_the_history_at_its_tools_place() {
     // Its choices are buttons with the agent's names, in the history too.
     let drawn = painted(&mut cx, &panel);
     assert!(
-        drawn.iter().any(|t| t == "도구 호출 · toolu_EXAMPLE"),
+        drawn.iter().any(|t| t == "권한 요청 · Edit example.hbt"),
         "{drawn:?}"
     );
     for choice in ["text:Allow once", "text:Reject once"] {
@@ -511,9 +514,7 @@ fn a_permission_card_is_drawn_in_the_history_at_its_tools_place() {
     cx.run_until_parked();
     let lines = panel.read_with(&cx, |p, _| p.history.clone());
     assert!(
-        !lines
-            .iter()
-            .any(|l| matches!(l, HistoryLine::Card { .. } | HistoryLine::Choice { .. })),
+        !lines.iter().any(|l| matches!(l, HistoryLine::Card { .. })),
         "{lines:?}"
     );
     assert!(lines.iter().any(|l| is_text(l, "권한")));
@@ -529,8 +530,7 @@ fn the_change_summary_bar_counts_the_proposal_and_opens_its_review() {
         AttachmentId, ReviewFile, ReviewSnapshot, ReviewSummary, proposal::ReviewRefusal,
     };
     let (mut app, model, panel, mut cx) = ready_panel();
-    let bar = "변경 제안 · 파일 1개 · 비교하지 못한 파일 1개(줄 수 세지 않음)";
-    assert!(!drawn(&mut cx, bar));
+    assert!(cx.debug_bounds("open-change-review-label").is_none());
     let review = ReviewSnapshot::prepare(vec![ReviewFile {
         id: AttachmentId(1),
         name: "example.hbt".into(),
@@ -540,7 +540,15 @@ fn the_change_summary_bar_counts_the_proposal_and_opens_its_review() {
         let turn = m.begin_prompt("review".into(), cx).unwrap();
         assert!(m.finish_reviewed_turn(&turn, &hbs_assist::acp::StopReason::EndTurn, review, cx));
     });
-    assert!(drawn(&mut cx, bar));
+    cx.simulate_resize(size(px(260.), px(720.)));
+    cx.run_until_parked();
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    let action = cx.debug_bounds("open-change-review-label").unwrap();
+    let input = cx.debug_bounds("text:메시지를 입력하세요…").unwrap();
+    assert!(
+        (action.left() - input.left()).abs() <= px(1.) && action.right() <= input.right(),
+        "summary label {action:?}, message input border {input:?}"
+    );
     let opened = Rc::new(RefCell::new(0));
     let seen = opened.clone();
     cx.update(|w, cx| {
@@ -580,7 +588,8 @@ fn the_change_summary_bar_counts_the_proposal_and_opens_its_review() {
         let basis = m.review();
         assert!(m.reject_review(&basis, None, cx));
     });
-    assert!(!drawn(&mut cx, bar));
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("open-change-review-label").is_none());
 }
 
 /// FR-UXB-10: the session's state words are drawn with an icon. Catches `에이전트 세션 닫힘`
@@ -705,7 +714,7 @@ fn a_step_range_chip_shows_its_range_and_base_and_a_stale_one_says_so() {
     for (lang, range, file) in [
         (
             hbs_ui::UiLanguage::Korean,
-            "step 범위 · test Review · step Delay · 줄 4–5",
+            "step 범위 · test Review · step Delay · 4–5줄",
             "열지 않은 파일 · tests",
         ),
         (
@@ -730,7 +739,7 @@ fn a_step_range_chip_shows_its_range_and_base_and_a_stale_one_says_so() {
     };
     assert_eq!(
         untitled.step_text(hbs_ui::UiLanguage::Korean).as_deref(),
-        Some("step 범위 · test Review · step (제목 없음) · 줄 9")
+        Some("step 범위 · test Review · step (제목 없음) · 9줄")
     );
     cx.update(|_, cx| {
         panel.update(cx, |p, cx| {
@@ -739,7 +748,7 @@ fn a_step_range_chip_shows_its_range_and_base_and_a_stale_one_says_so() {
     });
     assert!(drawn(
         &mut cx,
-        "step 범위 · test Review · step Delay · 줄 4–5"
+        "step 범위 · test Review · step Delay · 4–5줄"
     ));
     assert!(drawn(&mut cx, "기준 판 7"));
     assert!(drawn(&mut cx, "열지 않은 파일 · tests"));
@@ -755,7 +764,7 @@ fn a_step_range_chip_shows_its_range_and_base_and_a_stale_one_says_so() {
     cx.update(|_, cx| panel.update(cx, |p, cx| p.attachment_labels(vec![stale.clone()], cx)));
     assert!(drawn(
         &mut cx,
-        "step 범위 · test Review · step Delay · 줄 4–5"
+        "step 범위 · test Review · step Delay · 4–5줄"
     ));
     assert!(
         cx.debug_bounds(status_selector(hbs_ui::icons::Icon::Refresh, "낡음"))
@@ -781,7 +790,7 @@ fn a_step_range_chip_shows_its_range_and_base_and_a_stale_one_says_so() {
         details,
         [
             Some(
-                "첨부됨 · 선택하여 제거 · step 범위 · test Review · step Delay · 줄 4–5 · 낡음"
+                "첨부됨 · 선택하여 제거 · step 범위 · test Review · step Delay · 4–5줄 · 낡음"
                     .to_owned()
             ),
             Some("열지 않은 파일 · tests".to_owned()),
@@ -890,13 +899,13 @@ fn ctrl_c_copies_the_message_or_card_of_the_chosen_history_row() {
     let tail = history_row(
         &mut cx,
         &panel,
-        |l| matches!(l, HistoryLine::Text { text, .. } if text.as_ref() == "TAIL"),
+        |l| matches!(l, HistoryLine::Text { text, .. } if text.ends_with("TAIL")),
     );
     key(&mut cx, "home");
     for _ in 0..tail {
         key(&mut cx, "down");
     }
-    assert!(drawn(&mut cx, "TAIL"));
+    assert!(drawn(&mut cx, &format!("{}TAIL", "x".repeat(72))));
     assert!(cx.debug_bounds(HISTORY_CHOSEN_SELECTOR).is_some());
     key(&mut cx, "ctrl-c");
     assert_eq!(clipboard(&mut cx).as_deref(), Some(answer.as_str()));

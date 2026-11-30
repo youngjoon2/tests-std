@@ -110,3 +110,142 @@ fn a_refused_row_of_the_converted_view_leads_to_its_line(cx: &mut TestAppContext
     let second = input.find('\n').map(|at| at + 1);
     assert_eq!(Some(crate::scenario::caret(&h, id)), second);
 }
+
+#[gpui::test]
+fn all_three_long_csv_refusals_show_the_converter_detail_and_original_on_selection(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{Modifiers, TextRun, font, point, px, size};
+
+    let native = gpui_platform::current_platform(false).text_system();
+    let fonts = TestAppContext::build_with_text_system(cx.dispatcher.clone(), None, native);
+    let scratch = ScratchApp::new("csv-refusal-width");
+    scratch.write(&scratch.settings_file(), b"language = 'en'\n");
+    let mut h = start_scenario(&fonts, &scratch, None);
+    let input = include_bytes!("../../../../fixtures/s2/example/tests/boot.hbt");
+    scratch.write(&scratch.project_path("tests/refusals.hbt"), input);
+    let doc = open(&mut h, &scratch, "tests/refusals.hbt", NavTarget::Start);
+    let shell = crate::scenario::shell(&h);
+    let tab = h.read(|a, _| a.tab_of(doc).unwrap());
+    let mut main = h.main_window();
+    main.cx.simulate_resize(size(px(1400.), px(860.)));
+    main.update(|window, cx| {
+        shell.update(cx, |s, cx| {
+            s.set_subview(
+                &tab,
+                &hbs_shell::SubviewId::new("hbstudio.view.test-format").unwrap(),
+                window,
+                cx,
+            )
+        })
+    })
+    .unwrap();
+    h.settle();
+    main.draw();
+    let (metrics, view) = h.read(|_, cx| {
+        let shell = shell.read(cx);
+        let view = shell
+            .subview_body_for_test(&tab)
+            .unwrap()
+            .downcast::<hbs_view_source::TestFormatView>()
+            .ok()
+            .unwrap();
+        (shell.frame().metrics.unwrap(), view)
+    });
+    let current_grid = || h.read(|_, cx| view.read(cx).csv_frame(cx).unwrap());
+    let (frame, _) = current_grid();
+    assert_eq!(metrics.rem_pixels(1.), 14.);
+    assert_eq!(frame.columns.len(), 4);
+    assert_eq!(frame.selected, Some(0));
+    let original_width = frame.columns[3].size.width;
+    assert!(
+        frame.columns[..3]
+            .iter()
+            .all(|c| c.size.width < original_width)
+    );
+    let test = "the test title is not a decimal number above the one before (it is the TC# column)";
+    let step =
+        "the step title is not a decimal number above the one before (it is the Sequence column)";
+    let indented_step = "  step Start the target";
+    let reason_width = main.cx.debug_bounds("csv-cell-0-1").unwrap().size.width;
+    main.cx.simulate_click(
+        point(frame.columns[0].center().x, frame.rows[0].1.center().y),
+        Modifiers::none(),
+    );
+    main.draw();
+    for (line, detail, original) in [
+        ("17", test, "test Boot banner and current"),
+        ("21", step, indented_step),
+        ("28", test, "test Marker in RAM"),
+    ] {
+        let (cells, viewport) = loop {
+            let (frame, rows) = current_grid();
+            let selected = frame.selected.unwrap();
+            let pos = frame
+                .rows
+                .iter()
+                .position(|(row, _)| *row == selected)
+                .unwrap();
+            if rows[pos][0].as_ref() == line {
+                break (rows[pos].clone(), frame.viewport.unwrap());
+            }
+            main.key("down");
+            assert_ne!(
+                current_grid().0.selected,
+                Some(selected),
+                "missing refusal at line {line}"
+            );
+        };
+        assert_eq!(cells[2].as_ref(), detail);
+        assert_eq!(cells[3].as_ref(), original.trim_start());
+        let reason = &cells[1];
+        let width = main.update(|window, _| {
+            window
+                .text_system()
+                .shape_line(
+                    reason.clone(),
+                    px(metrics.body_size()),
+                    &[TextRun {
+                        len: reason.len(),
+                        font: font(hbs_ui::metrics::FONT_FAMILY),
+                        ..Default::default()
+                    }],
+                    None,
+                )
+                .width
+        });
+        assert!(
+            width <= reason_width,
+            "line {line}: {reason} needs {width:?}, available {reason_width:?}"
+        );
+        let detail_bounds =
+            crate::lang::painted_at(&mut main, detail).expect("selected converter detail");
+        let source_bounds = crate::lang::painted_at(&mut main, original)
+            .expect("selected source, including indentation");
+        assert!(detail_bounds.top() >= viewport.bottom());
+        assert!(source_bounds.top() >= detail_bounds.bottom());
+    }
+    // Line 28 still owns the detail below the table. Only line 21's tooltip can
+    // show its original indentation: the visible cell trims it.
+    let (frame, rows) = current_grid();
+    let row_at = |line: &str| {
+        let pos = rows
+            .iter()
+            .position(|cells| cells[0].as_ref() == line)
+            .unwrap();
+        frame.rows[pos].0
+    };
+    let selected = row_at("28");
+    assert_eq!(frame.selected, Some(selected));
+    assert!(!crate::lang::painted(&mut main, indented_step));
+    let cell = format!("csv-cell-{}-3", row_at("21"));
+    crate::lang::hover(&mut main, Box::leak(cell.into_boxed_str()));
+    let tooltip = main
+        .cx
+        .debug_bounds("tooltip")
+        .expect("original cell tooltip");
+    let text = crate::lang::painted_at(&mut main, indented_step)
+        .expect("hovering line 21 preserves both leading spaces");
+    assert!(tooltip.contains(&text.center()));
+    assert_eq!(current_grid().0.selected, Some(selected));
+}

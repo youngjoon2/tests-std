@@ -1,9 +1,63 @@
 use crate::{Command, Region, SHELL_COMMANDS};
-use gpui::{AnyView, App, Entity, Render, SharedString, Window};
-use std::{fmt, rc::Rc};
+use gpui::{AnyView, App, Entity, Pixels, Render, ScrollHandle, SharedString, Window};
+use std::{cell::Cell, fmt, rc::Rc};
 
 pub(crate) type Factory = Box<dyn FnOnce(&mut Window, &mut App) -> AnyView>;
 pub(crate) type MenuCallback = Rc<dyn Fn(&mut Window, &mut App)>;
+type ChooseMenuItem = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+/// A row supplied by the panel each time its More menu opens. A submenu reports the
+/// chosen child index to the same callback as its parent.
+pub struct PanelMenuItem {
+    pub(crate) entry: hbs_ui::menu::MenuEntry,
+    pub(crate) choose: ChoosePanelItem,
+}
+impl PanelMenuItem {
+    pub fn new(
+        entry: hbs_ui::menu::MenuEntry,
+        choose: impl Fn(Option<usize>, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self {
+            entry,
+            choose: Rc::new(choose),
+        }
+    }
+}
+
+type ChoosePanelItem = Rc<dyn Fn(Option<usize>, &mut Window, &mut App)>;
+type MoreItems = Box<dyn Fn(&App) -> Vec<PanelMenuItem>>;
+pub(crate) struct HeaderTools {
+    pub view: AnyView,
+    pub scroll: ScrollHandle,
+    pub last_overflow: Rc<Cell<Pixels>>,
+}
+
+/// The panel owns and updates the subtitle and tools. The shell lays them out and owns Close.
+#[derive(Default)]
+pub struct PanelHeader {
+    pub(crate) subtitle: Option<AnyView>,
+    pub(crate) tools: Option<HeaderTools>,
+    pub(crate) more: Option<MoreItems>,
+}
+impl PanelHeader {
+    pub fn subtitle(mut self, view: impl Into<AnyView>) -> Self {
+        self.subtitle = Some(view.into());
+        self
+    }
+    pub fn tools(mut self, view: impl Into<AnyView>) -> Self {
+        self.tools = Some(HeaderTools {
+            view: view.into(),
+            scroll: ScrollHandle::new(),
+            last_overflow: Default::default(),
+        });
+        self
+    }
+    pub fn more(mut self, items: impl Fn(&App) -> Vec<PanelMenuItem> + 'static) -> Self {
+        self.more = Some(Box::new(items));
+        self
+    }
+}
+pub(crate) type HeaderFactory = Box<dyn FnOnce(&mut Window, &mut App) -> PanelHeader>;
 
 /// Opaque content, placed permanently in the region specified here.
 pub struct Panel {
@@ -11,6 +65,10 @@ pub struct Panel {
     pub(crate) title: SharedString,
     pub(crate) titles: Option<(&'static str, &'static str)>,
     pub(crate) region: Region,
+    pub(crate) header: Option<HeaderFactory>,
+    pub(crate) icon: hbs_ui::icons::Icon,
+    pub(crate) shortcut: Option<&'static str>,
+    pub(crate) menu_group: Option<(hbs_ui::UiPhrase, &'static [&'static str])>,
     /// The regions earlier builds registered the panel in, in the order given (packages FX-AI,
     /// FX-UI3): a saved layout that names the panel as the active panel of one of them opens it
     /// there.
@@ -18,6 +76,36 @@ pub struct Panel {
     pub(crate) factory: Factory,
 }
 impl Panel {
+    /// The status switch for this panel. The supplied key is a label for an existing binding.
+    pub fn dock_icon(mut self, icon: hbs_ui::icons::Icon, shortcut: Option<&'static str>) -> Self {
+        self.icon = icon;
+        self.shortcut = shortcut;
+        self
+    }
+    /// Creates the panel-owned header parts after the body exists. Center panels opt in
+    /// to a header below the document strip. Other regions always have a header.
+    pub fn header(
+        mut self,
+        make: impl FnOnce(&mut Window, &mut App) -> PanelHeader + 'static,
+    ) -> Self {
+        self.header = Some(Box::new(make));
+        self
+    }
+    /// Reuses a title menu in this panel’s header, including its availability.
+    pub fn header_menu(mut self, group: hbs_ui::UiPhrase) -> Self {
+        self.menu_group = Some((group, &[]));
+        self
+    }
+    /// Shares a title-bar menu's live commands in the panel's own order.
+    pub fn header_menu_commands(
+        mut self,
+        group: hbs_ui::UiPhrase,
+        commands: &'static [&'static str],
+    ) -> Self {
+        self.menu_group = Some((group, commands));
+        self
+    }
+
     /// The panel used to be registered in `region` (package FX-AI, `hbs_shell.md` "옛 자리에
     /// 등록된 패널"). When the saved layout that starts the shell names this panel as the active
     /// panel of `region`, and not of its own region, the panel is placed in `region` for that
@@ -72,6 +160,10 @@ impl Panel {
             titles: None,
             region,
             formerly: Vec::new(),
+            icon: hbs_ui::icons::Icon::Square,
+            shortcut: None,
+            menu_group: None,
+            header: None,
             factory: Box::new(move |w, cx| make(w, cx).into()),
         }
     }
@@ -91,12 +183,21 @@ impl StatusItem {
         }
     }
 }
+pub(crate) enum MenuAction {
+    Run(MenuCallback),
+    Group(Vec<MenuItem>),
+    Choices {
+        labels: Rc<dyn Fn() -> Vec<SharedString>>,
+        choose: ChooseMenuItem,
+    },
+}
 pub(crate) struct MenuItem {
+    pub separator_after: bool,
     pub english: Option<SharedString>,
     pub label: SharedString,
     /// The command the entry runs, whose reason disables it while it cannot run.
     pub command: Option<SharedString>,
-    pub callback: MenuCallback,
+    pub action: MenuAction,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RegistrationError {
@@ -168,6 +269,7 @@ pub struct Registry {
     pub(crate) panels: Vec<Panel>,
     pub(crate) status: Vec<StatusItem>,
     pub(crate) menu: Vec<MenuItem>,
+    pub(crate) menu_groups: Vec<(hbs_ui::UiPhrase, usize)>,
     pub(crate) commands: Vec<Command>,
 }
 impl Registry {
@@ -195,6 +297,51 @@ impl Registry {
         }
         self.status.push(item);
         Ok(())
+    }
+    pub fn begin_menu_group(&mut self, title: hbs_ui::UiPhrase) {
+        self.menu_groups.push((title, self.menu.len()));
+    }
+    /// Draws a section divider beneath the last item without inserting a keyboard stop.
+    pub fn end_menu_section(&mut self) {
+        if let Some(item) = self.menu.last_mut() {
+            item.separator_after = true;
+        }
+    }
+    /// Registers a submenu of command entries. Its choices keep their own availability.
+    pub fn add_submenu(
+        &mut self,
+        title: hbs_ui::UiPhrase,
+        populate: impl FnOnce(&mut Self) -> Result<(), RegistrationError>,
+    ) -> Result<(), RegistrationError> {
+        let start = self.menu.len();
+        populate(self)?;
+        let items = self.menu.split_off(start);
+        self.menu.push(MenuItem {
+            separator_after: false,
+            english: Some(title.english.into()),
+            label: title.korean.into(),
+            command: None,
+            action: MenuAction::Group(items),
+        });
+        Ok(())
+    }
+    pub fn add_choice_menu(
+        &mut self,
+        title: hbs_ui::UiPhrase,
+        command: &'static str,
+        labels: impl Fn() -> Vec<SharedString> + 'static,
+        choose: impl Fn(usize, &mut Window, &mut App) + 'static,
+    ) {
+        self.menu.push(MenuItem {
+            separator_after: false,
+            english: Some(title.english.into()),
+            label: title.korean.into(),
+            command: Some(command.into()),
+            action: MenuAction::Choices {
+                labels: Rc::new(labels),
+                choose: Rc::new(choose),
+            },
+        });
     }
     pub fn add_menu(
         &mut self,
@@ -240,10 +387,11 @@ impl Registry {
             return Err(RegistrationError::EmptyName);
         }
         self.menu.push(MenuItem {
+            separator_after: false,
             english,
             label,
             command,
-            callback: Rc::new(callback),
+            action: MenuAction::Run(Rc::new(callback)),
         });
         Ok(())
     }

@@ -69,7 +69,7 @@ fn the_fixed_strings_equal_their_hand_written_copies() {
             "기본값으로 그리는 중",
             "설정 찾기",
             "일치하는 설정 없음",
-            "-",
+            "−",
             "+",
             "가장 작은 크기",
             "가장 큰 크기",
@@ -284,7 +284,7 @@ fn a_file_that_cannot_be_used_is_worded_by_its_state() {
 fn the_invalid_values_banner_names_the_items_and_an_unknown_row_its_key_and_value() {
     assert_eq!(
         invalid_banner_text(&[SettingKey::ThemeMode]),
-        "잘못된 설정: 테마 모드"
+        "잘못된 설정: 테마"
     );
     assert_eq!(
         invalid_banner_text(&[SettingKey::UiFontSize, SettingKey::ContentFontSize]),

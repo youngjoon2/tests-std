@@ -23,11 +23,13 @@ pub type Levels = BTreeMap<(String, String), ReadingInfo>;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub label: String,
+    pub cells: Option<[gpui::SharedString; 6]>,
     pub strip: Option<StripSeries>,
 }
 #[derive(Default)]
 struct Series {
     label: String,
+    cells: Option<[gpui::SharedString; 6]>,
     unit: Option<String>,
     provenance: Option<(Known<Origin>, Known<Source>, Known<ClockName>)>,
     samples: VecDeque<StripSample>,
@@ -107,7 +109,7 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
             }
             entry.last_batch = batch.sequence;
             // The value, origin and source as the run panel's role readings say them (FU-RUN).
-            let words = hbs_station::monitor::reading_text_in(
+            let words = hbs_station::monitor::reading_text_parts_in(
                 crate::schema_language(lang),
                 r,
                 levels
@@ -155,6 +157,38 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
                 known(lang, &latest.clock, |v| clock(lang, v)),
                 latest.at.0
             );
+            let compact_interval = r.interval.map_or_else(
+                || lang.label("Interval unknown", "구간 알 수 없음").to_owned(),
+                |t| {
+                    format!(
+                        "{}..{}",
+                        t.earliest
+                            .map(|n| duration(n.0))
+                            .unwrap_or_else(|| lang.label("Unknown", "알 수 없음").into()),
+                        duration(t.latest.0)
+                    )
+                },
+            );
+            let compact_age = match latest.clock {
+                Known::Known(clock) => r.age(clock, latest.at).map(|n| duration(n.0)),
+                _ => None,
+            }
+            .unwrap_or_else(|| lang.label("Unknown", "알 수 없음").into());
+            entry.cells = Some([
+                format!("{}.{}.{}", r.role, r.reading, r.field).into(),
+                match r.value.as_ref() {
+                    Some(V::Text(raw)) => format!("{raw:?}").into(),
+                    _ => words.value.into(),
+                },
+                words.origin.into(),
+                words.source.into(),
+                format!(
+                    "{} · {compact_interval}",
+                    known(lang, &r.clock, |v| clock(lang, v))
+                )
+                .into(),
+                compact_age.into(),
+            ]);
             let provenance = (r.origin.clone(), r.source.clone(), r.clock.clone());
             if entry.provenance.as_ref().is_some_and(|v| v != &provenance) {
                 entry.gap();
@@ -217,6 +251,7 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
                 parts.extend(d.text.iter().cloned());
             }
             console.push(Row {
+                cells: None,
                 label: parts.join(" · "),
                 strip: None,
             });
@@ -227,6 +262,7 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
                 .as_deref()
                 .map_or_else(String::new, |d| format!("{d} · "));
             console.push(Row {
+                cells: None,
                 label: hbs_ui::ui_format!(
                     lang,
                     "Console · {device}{} clock {} ns · {line}",
@@ -241,6 +277,7 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
     let mut out = Vec::new();
     if s.evicted != 0 || s.missing_batches != 0 || s.reported_loss != 0 {
         out.push(Row {
+            cells: None,
             label: hbs_ui::ui_format!(
                 lang,
                 "Monitor · Lost batches {} · Reported loss {} · Batches outside retention {}",
@@ -287,12 +324,23 @@ pub fn rows(lang: hbs_ui::UiLanguage, s: &MonitorSnapshot, levels: &Levels) -> V
             }
         };
         out.push(Row {
+            cells: series.cells,
             label: series.label,
             strip,
         });
     }
     out.extend(console);
     out
+}
+
+/// Largest exact displayed unit, keeping the full nanoseconds in the row's details.
+fn duration(n: u64) -> String {
+    for (scale, unit) in [(1_000_000_000, "s"), (1_000_000, "ms"), (1_000, "µs")] {
+        if n >= scale && n.is_multiple_of(scale) {
+            return format!("{} {unit}", n / scale);
+        }
+    }
+    format!("{n} ns")
 }
 
 #[cfg(test)]
@@ -430,7 +478,7 @@ mod tests {
                 "mode",
                 V::List(vec!["halt".into(), "run".into()]),
                 Known::Known(Origin::Unknown),
-                Known::Unrecognized("replayed".into()),
+                Known::Unrecognized("replayed · raw".into()),
             ),
         ];
         let level = |raw: &str| ReadingInfo {
@@ -489,6 +537,32 @@ mod tests {
                 );
             }
         }
+        let english = rows(hbs_ui::UiLanguage::English, &snap, &levels);
+        let probe = english
+            .iter()
+            .find(|row| row.label.starts_with("probe.mode.mode"))
+            .unwrap();
+        let cells = probe.cells.as_ref().unwrap();
+        assert_eq!(cells[1].as_ref(), "halt · run");
+        assert_eq!(cells[2].as_ref(), "Unknown");
+        assert_eq!(
+            cells[3].as_ref(),
+            "Value unknown to this version replayed · raw"
+        );
+        let uart = english
+            .iter()
+            .find(|r| r.label.starts_with("uart.line.line"))
+            .unwrap();
+        assert_eq!(uart.cells.as_ref().unwrap()[1].as_str(), "\"READY\"");
+        let fan = english
+            .iter()
+            .find(|row| row.label.starts_with("fan.speed.speed"))
+            .unwrap();
+        assert_eq!(
+            fan.cells.as_ref().unwrap()[3].as_ref(),
+            "Bench driver · Declared"
+        );
+
         // The words themselves, by hand.
         let korean = rows(hbs_ui::UiLanguage::Korean, &snap, &levels);
         for start in [
@@ -496,7 +570,7 @@ mod tests {
             "fan.watchdog_state.watchdog_state · armed · 측정 · 벤치 드라이버 · 자기 시뮬레이션과 일치 · 엔진 시계",
             "relay.closed.closed · 아니요 · 지령 · 벤치 드라이버 · 검증 수준 알 수 없음 · 엔진 시계",
             "uart.line.line · READY · 이 버전이 모르는 값 estimated · 시뮬레이션 · 엔진 시계",
-            "probe.mode.mode · halt · run · 알 수 없음 · 이 버전이 모르는 값 replayed · 엔진 시계",
+            "probe.mode.mode · halt · run · 알 수 없음 · 이 버전이 모르는 값 replayed · raw · 엔진 시계",
         ] {
             assert!(
                 korean.iter().any(|row| row.label.starts_with(start)),

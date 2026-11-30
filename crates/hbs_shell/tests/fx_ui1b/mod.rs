@@ -81,13 +81,21 @@ fn palette_rows_show_the_keys_of_their_commands(cx: &mut TestAppContext) {
 }
 
 /// The menu's entries as `(label, enabled)`.
-fn menu_entries(h: &mut ShellHarness) -> Vec<(String, bool)> {
+fn menu_entries(h: &mut ShellHarness) -> Vec<(String, bool, Option<String>)> {
     let menu = h.read(|shell, _| shell.menu());
     h.read(|_, cx| {
         menu.read(cx)
             .entries()
             .iter()
-            .map(|entry| (entry.label().to_owned(), entry.is_enabled()))
+            .map(|entry| {
+                (
+                    entry.label().to_owned(),
+                    entry.is_enabled(),
+                    entry
+                        .reason_in(hbs_ui::UiLanguage::Korean)
+                        .map(ToString::to_string),
+                )
+            })
             .collect()
     })
 }
@@ -110,15 +118,22 @@ fn a_menu_entry_is_disabled_with_the_reason_of_its_command(cx: &mut TestAppConte
     assert_eq!(
         menu_entries(&mut h),
         [
-            ("저장 — 쓸 수 없음(열린 문서 탭 없음)".to_owned(), false),
-            ("항목 하나".to_owned(), true),
+            (
+                "저장".to_owned(),
+                false,
+                Some("쓸 수 없음(열린 문서 탭 없음)".to_owned())
+            ),
+            ("항목 하나".to_owned(), true, None),
         ]
     );
     open(&mut h, "doc-a", "가.hbt", false);
     h.draw();
     assert_eq!(
         menu_entries(&mut h),
-        [("저장".to_owned(), true), ("항목 하나".to_owned(), true)]
+        [
+            ("저장".to_owned(), true, None),
+            ("항목 하나".to_owned(), true, None)
+        ]
     );
     assert_eq!(ran.get(), 0);
 }
@@ -188,7 +203,7 @@ fn the_window_title_names_the_app(cx: &mut TestAppContext) {
     h.draw();
     assert_eq!(
         h.cx.window_title().as_deref(),
-        Some("example / boot.hbt — hbstudio")
+        Some("example — boot.hbt — hbstudio")
     );
     h.update(|shell, _, cx| shell.set_title(None, None, cx));
     h.draw();

@@ -64,7 +64,7 @@ fn a_project_file_over_its_input_limit_is_said_in_the_windows_language() {
     );
     assert_eq!(
         line(English),
-        r"Registry: Unavailable (Problem with the project file · C:\hbs-fixture\프로젝트\hbstudio.toml: Unavailable (input limit): line 2 is 65537 bytes, limit 65536 bytes)"
+        r"Registry: Unavailable (problem with the project file · C:\hbs-fixture\프로젝트\hbstudio.toml: Unavailable (input limit): line 2 is 65537 bytes, limit 65536 bytes)"
     );
 }
 
@@ -110,7 +110,7 @@ fn a_profile_chain_or_procedure_file_over_its_input_limit_is_said_in_the_windows
     );
     assert_eq!(
         line(English, &chain),
-        r"DUT profile and bench: Unavailable (Could not read the DUT profile · C:\hbs-fixture\프로젝트\duts\base.dut.toml · Unavailable (input limit): size 2097153 bytes, limit 2097152 bytes)"
+        r"DUT profile and bench: Unavailable (could not read the DUT profile · C:\hbs-fixture\프로젝트\duts\base.dut.toml · Unavailable (input limit): size 2097153 bytes, limit 2097152 bytes)"
     );
     assert_eq!(
         line(Korean, &procedure),
@@ -118,6 +118,6 @@ fn a_profile_chain_or_procedure_file_over_its_input_limit_is_said_in_the_windows
     );
     assert_eq!(
         line(English, &procedure),
-        r"DUT profile and bench: Unavailable (Could not read the DUT procedure file · C:\hbs-fixture\프로젝트\duts\절차.hbt · Unavailable (input limit): line 2 is 65537 bytes, limit 65536 bytes)"
+        r"DUT profile and bench: Unavailable (could not read the DUT procedure file · C:\hbs-fixture\프로젝트\duts\절차.hbt · Unavailable (input limit): line 2 is 65537 bytes, limit 65536 bytes)"
     );
 }

@@ -7,42 +7,43 @@ use gpui::TestAppContext;
 use hbs_workspace::DocumentId;
 use std::fs;
 fn key(h: &mut AppHarness, k: &'static str) {
-    h.main_window().draw();
+    h.main_window().draw_now();
     scenario::press(h, k);
     h.settle();
 }
 fn select(h: &mut AppHarness, label: &str) {
     let view = h.read(|a, _| a.author_dialog().expect("author dialog"));
-    let (index, rows) = view.read_with(&h.cx, |d, _| {
-        (
-            d.offered().position(|v| v == label),
-            d.offered().collect::<Vec<_>>().join(", "),
-        )
-    });
-    let i = index.unwrap_or_else(|| panic!("missing {label}: {rows}"));
     let picker = view.read_with(&h.cx, |d, _| d.picker().expect("choice list"));
-    let n = view.read_with(&h.cx, |d, _| d.offered().count());
-    for _ in 0..=n {
-        if picker.read_with(&h.cx, |p, _| p.active_index()) == Some(i) {
-            key(h, "enter");
-            return;
-        }
-        let before = picker.read_with(&h.cx, |p, _| p.active_index());
-        key(
-            h,
-            if before.is_some_and(|b| b > i) {
-                "up"
-            } else {
-                "down"
-            },
-        );
-        assert_ne!(
-            picker.read_with(&h.cx, |p, _| p.active_index()),
-            before,
+    let position = |h: &AppHarness| {
+        picker.read_with(&h.cx, |p, _| {
+            let target = p
+                .items()
+                .iter()
+                .position(|row| row.label.as_ref() == label)
+                .unwrap_or_else(|| panic!("missing {label}: {:?}", p.items()));
+            assert!(p.items()[target].disabled_reason.is_none(), "{label}");
+            (p.active_index().expect("enabled choice"), target)
+        })
+    };
+    let (mut active, mut target) = position(h);
+    if active.abs_diff(target) > 1 {
+        scenario::set_clipboard(h, label);
+        key(h, "ctrl-v");
+        (active, target) = position(h);
+    }
+    // An exact name can still share a filtered list with longer names. Move through
+    // that list with the same keys a user has, then confirm only the intended row.
+    let arrow = if active < target { "down" } else { "up" };
+    while active != target {
+        key(h, arrow);
+        let previous = active;
+        (active, target) = position(h);
+        assert!(
+            active.abs_diff(target) < previous.abs_diff(target),
             "{label}"
         );
     }
-    panic!("could not select {label}");
+    key(h, "enter");
 }
 fn input(h: &mut AppHarness, value: &str) {
     if !value.is_empty() {
@@ -58,9 +59,11 @@ fn menu(h: &mut AppHarness, doc: DocumentId, line: usize) {
 }
 fn menu_titled(h: &mut AppHarness, doc: DocumentId, line: usize, title: &str) {
     scenario::focus_view(h, doc);
-    key(h, "ctrl-home");
+    // The editor keeps focus for this sequence. The palette draws the new caret
+    // before it opens, so the intermediate moves need no individual frame.
+    scenario::press(h, "ctrl-home");
     for _ in 0..line {
-        key(h, "down");
+        scenario::press(h, "down");
     }
     scenario::run_title(h, title);
     h.settle();
@@ -260,21 +263,12 @@ async fn keyboard_authoring_from_empty_project_matches_the_handwritten_scenario(
     let runs = h.read(|a, _| a.models().runs().unwrap().clone());
     assert!(runs.read_with(&h.cx, |r, _| r.snapshot().last.is_none()));
     scenario::focus_view(&mut h, doc);
-    key(&mut h, "f4");
-    h.settle();
-    let dialog = h.read(|a, _| a.run_settings().unwrap());
-    key(&mut h, "home");
-    key(&mut h, "enter");
-    assert_eq!(
-        dialog.read_with(&h.cx, |d, _| d.frame().scope),
-        Some(hbs_runs::RunScope::File)
-    );
+    let dialog = crate::run::choices::choose_whole_file(&mut h, "scenario.hbt");
     assert_eq!(
         dialog.read_with(&h.cx, |d, _| d.frame().confirm),
         Some(hbs_view_run::ConfirmState::Run)
     );
-    key(&mut h, "tab");
-    key(&mut h, "enter");
+    crate::run::choices::confirm_from_choices(&mut h);
     runs.condition::<hbs_runs::RunsEvent>(&h.cx, |r, _| {
         r.snapshot()
             .current

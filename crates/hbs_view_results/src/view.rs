@@ -25,6 +25,7 @@ struct LineRequest {
 #[derive(Default)]
 struct Painted {
     count: Option<usize>,
+    details: Arc<[hbs_ui::tree::TreeRowFrame]>,
     history: Arc<[hbs_ui::tree::TreeRowFrame]>,
     rows: Arc<[hbs_ui::tree::TreeRowFrame]>,
 }
@@ -34,6 +35,10 @@ pub struct ResultsView {
     appearance: Entity<UiAppearance>,
     history: Entity<Tree>,
     rows: Entity<Tree>,
+    details: Entity<hbs_ui::list::VirtualList>,
+    detail_items: Rc<RefCell<Arc<[Item]>>>,
+    docked_tools: bool,
+    export_menu: Entity<hbs_ui::menu::Menu>,
     history_rows: Rc<Items>,
     displayed_history: Option<Arc<[RunEntry]>>,
     rows_data: Rc<Items>,
@@ -91,6 +96,64 @@ pub fn create_results(
             tree.allow_marks(cx);
             tree
         });
+        let detail_items = Rc::new(RefCell::new(Arc::<[Item]>::default()));
+        let display = detail_items.clone();
+        let copy = detail_items.clone();
+        let details = cx.new(|cx| {
+            let look = appearance.clone();
+            let mut list = hbs_ui::list::VirtualList::new(
+                0,
+                lang.label("No details", "상세 없음"),
+                appearance.clone(),
+                tab_index + 2 + RecordAction::ALL.len() as isize,
+                move |i, style, _, _| {
+                    let data = display.borrow();
+                    let Some(item) = data.get(i) else {
+                        return div().into_any_element();
+                    };
+                    let (key, value) = item.label.split_once(" · ").unwrap_or(("", &item.label));
+                    style
+                        .section_row(
+                            key.to_owned(),
+                            div()
+                                .flex()
+                                .items_center()
+                                .min_w_0()
+                                .gap(gpui::px(style.metrics.space()))
+                                .when(
+                                    matches!(
+                                        item.icon,
+                                        Icon::Warning | Icon::Error | Icon::Success
+                                    ),
+                                    |d| {
+                                        d.child(item.icon.draw_status(
+                                            style.theme,
+                                            match item.icon {
+                                                Icon::Error => hbs_ui::theme::Token::Error,
+                                                Icon::Warning => hbs_ui::theme::Token::Warning,
+                                                _ => hbs_ui::theme::Token::Icon,
+                                            },
+                                            style.metrics,
+                                        ))
+                                    },
+                                )
+                                .child(
+                                    hbs_ui::TruncatedLabel::new(
+                                        ("record-detail", i),
+                                        value.to_owned(),
+                                        look.clone(),
+                                    )
+                                    .with_tooltip(item.label.clone()),
+                                ),
+                        )
+                        .into_any_element()
+                },
+                cx,
+            );
+            list.set_scrollbar(true, cx);
+            list.set_copy_text(move |i, _| copy.borrow().get(i).map(|item| item.label.clone()));
+            list
+        });
         let rows = cx.new(|cx| {
             Tree::new(
                 lang.label("No record selected", "고른 기록 없음"),
@@ -99,7 +162,39 @@ pub fn create_results(
                 cx,
             )
         });
+        let export_menu = cx.new(|cx| {
+            let entries = [
+                ("Export JUnit XML", "JUnit XML로 내보내기"),
+                ("Export CSV", "CSV로 내보내기"),
+                ("Export line CSV", "줄 단위 CSV로 내보내기"),
+            ]
+            .map(|(en, ko)| hbs_ui::menu::MenuEntry::new(ko).with_english(Some(en.into())));
+            let (title_en, title_ko) = ("Export", "내보내기");
+            hbs_ui::menu::Menu::new(
+                title_ko,
+                entries.into(),
+                appearance.clone(),
+                tab_index + 2 + RecordAction::ExportJunit.slot() as isize,
+                cx,
+            )
+            .with_english(title_en)
+        });
         let subs = vec![
+            cx.subscribe(
+                &export_menu,
+                |view: &mut ResultsView, _, selected: &hbs_ui::menu::MenuSelected, cx| {
+                    let actions = [
+                        RecordAction::ExportJunit,
+                        RecordAction::ExportCsv,
+                        RecordAction::ExportLines,
+                    ];
+                    if let Some(&action) = actions.get(selected.index)
+                        && let Err(e) = view.perform(action, cx)
+                    {
+                        view.notice(e.text_in(view.language), cx);
+                    }
+                },
+            ),
             cx.observe(&appearance, |v: &mut ResultsView, appearance, cx| {
                 let lang = appearance.read(cx).snapshot().language;
                 if lang == v.language {
@@ -138,6 +233,10 @@ pub fn create_results(
             appearance,
             history,
             rows,
+            export_menu,
+            details,
+            detail_items,
+            docked_tools: false,
             history_rows: Rc::default(),
             displayed_history: None,
             rows_data: Rc::default(),
@@ -168,6 +267,7 @@ pub fn create_results(
                 position_words: None,
                 history_rows: Arc::from([]),
                 visible_rows: Arc::from([]),
+                detail_rows: Arc::from([]),
                 history: None,
                 shown: None,
                 rows_built: None,
@@ -193,8 +293,39 @@ impl ResultsView {
         f.rows_built = painted.count;
         f.history_rows = painted.history.clone();
         f.visible_rows = painted.rows.clone();
+        f.detail_rows = painted.details.clone();
         f
     }
+    pub fn detail_focus_handle(&self, cx: &App) -> FocusHandle {
+        self.details.focus_handle(cx)
+    }
+    /// Select an already painted history source by folder through its normal selection event.
+    #[cfg(feature = "fixtures")]
+    pub fn select_history_record(
+        &mut self,
+        folder: &Path,
+        cx: &mut Context<Self>,
+    ) -> Result<(), hbs_ui::tree::TreeError> {
+        let index = self
+            .displayed_history
+            .as_deref()
+            .and_then(|entries| {
+                entries
+                    .iter()
+                    .position(|entry| entry.folder.as_ref() == folder)
+            })
+            .ok_or(hbs_ui::tree::TreeError::UnknownId)?;
+        let id = self.history_rows.id_of(index);
+        self.history.update(cx, |tree, cx| tree.select(&id, cx))
+    }
+
+    pub fn history_tooltip(&self, index: usize) -> Option<gpui::SharedString> {
+        self.history_rows.row_tooltip(index)
+    }
+    pub fn record_tooltip(&self, index: usize) -> Option<gpui::SharedString> {
+        self.rows_data.row_tooltip(index)
+    }
+
     pub fn show(
         &mut self,
         folder: Arc<Path>,
@@ -276,8 +407,14 @@ impl ResultsView {
     }
     fn set_rows(&mut self, mut items: Items, cx: &mut Context<Self>) {
         // Only the failures, when they are asked for (FX-RES): the same items, fewer rows.
-        items.only = self.failures_only.then(|| items.kept.clone());
         let same = items.generation == self.rows_data.generation;
+        if same {
+            items.folded.clone_from(&self.rows_data.folded);
+        }
+        items.filter(self.failures_only);
+        self.detail_items.replace(items.header.clone());
+        self.details
+            .update(cx, |list, cx| list.set_count(items.header.len(), cx));
         self.row_selected = self
             .row_selected
             .filter(|at| same && items.only.as_ref().is_none_or(|only| only.contains(at)));
@@ -499,12 +636,13 @@ impl ResultsView {
                 HistoryState::Ready(entries) => entries
                     .iter()
                     .map(|entry| {
+                        let chip = words::history_chip(lang, entry);
                         // A folder that is not listed as a run (judgment D-12) is one row: its
                         // reason, which names the folder. It has no start, stage or size.
                         if entry.started_utc.is_none()
                             && let EntryState::Unreadable(e) = &entry.state
                         {
-                            return Item::new(
+                            let mut row = Item::new(
                                 hbs_ui::ui_format!(
                                     lang,
                                     "Record · {}",
@@ -516,6 +654,9 @@ impl ResultsView {
                                 ),
                                 Icon::Warning,
                             );
+                            row.detail = Some(chip.label.into());
+                            row.detail_style = chip.style;
+                            return row;
                         }
                         let (word, icon) = match &entry.state {
                             EntryState::Unreadable(e) => (
@@ -557,33 +698,58 @@ impl ResultsView {
                                 ))
                             ),
                         };
-                        let mut row = Item::new(
-                            hbs_ui::ui_format!(
-                                lang,
-                                "Record · {} UTC · {} · {} · {} · {word} · {size}",
-                                "기록 · {} UTC · {} · {} · {} · {word} · {size}",
-                                entry.started_utc.as_deref().unwrap_or(
-                                    hbs_schema::language::StatusWord::Unknown
-                                        .label_with(lang.labels())
-                                ),
-                                entry
-                                    .target
-                                    .map(|s| words::stage(lang, s, entry.refusal))
-                                    .unwrap_or_else(|| hbs_schema::language::StatusWord::Unknown
-                                        .label_with(lang.labels())
-                                        .into()),
-                                entry.source.map(|v| words::source(lang, v)).unwrap_or(
-                                    hbs_schema::language::StatusWord::Unknown
-                                        .label_with(lang.labels())
-                                ),
-                                entry.folder.display()
+                        let full = hbs_ui::ui_format!(
+                            lang,
+                            "Record · {} UTC · {} · {} · {} · {word} · {size}",
+                            "기록 · {} UTC · {} · {} · {} · {word} · {size}",
+                            entry.started_utc.as_deref().unwrap_or(
+                                hbs_schema::language::StatusWord::Unknown.label_with(lang.labels())
                             ),
-                            icon,
+                            entry
+                                .target
+                                .map(|s| words::stage(lang, s, entry.refusal))
+                                .unwrap_or_else(|| hbs_schema::language::StatusWord::Unknown
+                                    .label_with(lang.labels())
+                                    .into()),
+                            entry.source.map(|v| words::source(lang, v)).unwrap_or(
+                                hbs_schema::language::StatusWord::Unknown.label_with(lang.labels())
+                            ),
+                            entry.folder.display()
                         );
-                        row.detail = entry
+                        let utc = entry
+                            .started_utc
+                            .as_deref()
+                            .unwrap_or(lang.label("Unknown time", "시각 알 수 없음"));
+                        let short = utc
+                            .get(9..13)
+                            .filter(|s| {
+                                utc.as_bytes().get(8) == Some(&b'T')
+                                    && s.bytes().all(|b| b.is_ascii_digit())
+                            })
+                            .map(|s| format!("{}:{}", &s[..2], &s[2..]))
+                            .unwrap_or_else(|| utc.to_owned());
+                        let source = entry
+                            .source
+                            .map(|s| words::source(lang, s))
+                            .unwrap_or(lang.label("Unknown source", "원천 알 수 없음"));
+                        let dut = entry
                             .header
                             .as_ref()
-                            .map(|h| words::run_summary(lang, h).into());
+                            .map(|h| h.dut.name.as_str())
+                            .unwrap_or(lang.label("Unknown DUT", "DUT 알 수 없음"));
+                        let mut row = Item::new(format!("{short} UTC · {source} · {dut}"), icon);
+                        let full =
+                            if matches!(entry.state, EntryState::Recorded { complete: true, .. }) {
+                                format!("{full} · {}", chip.facts)
+                            } else {
+                                full
+                            };
+                        row.facts = Some(match &entry.header {
+                            Some(h) => format!("{full} · {}", words::run_summary(lang, h)).into(),
+                            None => full.into(),
+                        });
+                        row.detail = Some(chip.label.into());
+                        row.detail_style = chip.style;
                         row
                     })
                     .collect(),
@@ -592,6 +758,7 @@ impl ResultsView {
                 language: lang,
                 items: rows.into(),
                 generation,
+                history: true,
                 ..Items::default()
             }
         });
@@ -668,6 +835,48 @@ impl ResultsView {
         }
         cx.notify();
     }
+    fn record_key(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = &event.keystroke;
+        if key.modifiers.control
+            && !key.modifiers.shift
+            && !key.modifiers.alt
+            && !key.modifiers.platform
+            && !key.modifiers.function
+            && key.key == "c"
+        {
+            let active = if self.history.focus_handle(cx).is_focused(window) {
+                Some((&self.history, &self.history_rows))
+            } else if self.rows.focus_handle(cx).is_focused(window) {
+                Some((&self.rows, &self.rows_data))
+            } else {
+                None
+            };
+            if let Some((tree, source)) = active
+                && let Some(text) = tree
+                    .read(cx)
+                    .selected()
+                    .and_then(|id| source.item_of(id.as_ref()))
+                    .and_then(|(_, item)| item.facts.clone())
+            {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()));
+                cx.stop_propagation();
+            }
+        } else if key.key == "enter"
+            && key.modifiers == gpui::Modifiers::none()
+            && self.rows.focus_handle(cx).is_focused(window)
+            && let Some(id) = self.rows.read(cx).selected()
+            && let Some((_, item)) = self.rows_data.item_of(&id)
+            && (item.result.is_some() || item.cause.is_some() || item.unrun.is_some())
+        {
+            self.row_event(&self.rows.clone(), &TreeEvent::Activated { id }, window, cx);
+            cx.stop_propagation();
+        }
+    }
     fn row_event(
         &mut self,
         _: &Entity<Tree>,
@@ -675,7 +884,25 @@ impl ResultsView {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let TreeEvent::ToggleRequested { id, expand } = e {
+            let Some((i, _)) = self.rows_data.item_of(id) else {
+                return;
+            };
+            let mut items = (*self.rows_data).clone();
+            if *expand {
+                items.folded.remove(&i);
+            } else {
+                items.folded.insert(i);
+            }
+            items.filter(self.failures_only);
+            self.rows_data = Rc::new(items);
+            self.rows
+                .update(cx, |t, cx| t.set_source(self.rows_data.clone(), cx));
+            cx.notify();
+            return;
+        }
         if let TreeEvent::Selected { id } = e {
+            cx.notify();
             self.row_selected = self.rows_data.item_of(id).map(|(index, _)| index);
             return;
         }
@@ -772,24 +999,56 @@ impl Focusable for ResultsView {
         self.rows.focus_handle(cx)
     }
 }
+struct ResultsTools {
+    view: Entity<ResultsView>,
+    _changed: Subscription,
+}
+impl Render for ResultsTools {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.view
+            .update(cx, |v, cx| div().flex().children(v.action_row(cx)))
+    }
+}
+impl ResultsView {
+    /// Live failure navigation, export and playback controls for the panel header.
+    pub fn header_tools(&mut self, cx: &mut Context<Self>) -> gpui::AnyView {
+        self.docked_tools = true;
+        let view = cx.entity();
+        cx.notify();
+        cx.new(|cx| ResultsTools {
+            _changed: cx.observe(&view, |_, _, cx| cx.notify()),
+            view,
+        })
+        .into()
+    }
+}
 impl Render for ResultsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = self.appearance.read(cx).snapshot();
+        let lang = style.language;
         let counted = self.painted.clone();
         let rows = self.rows.clone();
         let history = self.history.clone();
+        let details = self.details.clone();
+        let detail_items = self.detail_items.clone();
         let has = self.frame.shown.is_some();
         focus_scope(
             "results",
             &self.focus_handle(cx),
             self.appearance.read(cx).snapshot(),
         )
+        .capture_key_down(cx.listener(Self::record_key))
         .relative()
         .size_full()
         .min_h_0()
         .flex()
         .flex_col()
-        .children(self.action_row(cx))
-        .children(self.position_line())
+        .when(!self.docked_tools, |d| d.children(self.action_row(cx)))
+        .child(
+            div()
+                .px(gpui::px(style.metrics.padding()))
+                .children(self.position_line()),
+        )
         .children(self.marks_line())
         .children(self.failures_line())
         .children(self.frame.message.clone().and_then(|msg| {
@@ -805,8 +1064,52 @@ impl Render for ResultsView {
                 .min_h_0()
                 .flex_1()
                 .flex()
-                .child(div().flex_1().min_w_0().child(self.history.clone()))
-                .child(div().flex_1().min_w_0().child(self.rows.clone())),
+                .child(
+                    div()
+                        .debug_selector(|| "results-history-column".to_string())
+                        .w(style.metrics.scaled_px(330.))
+                        .max_w(gpui::relative(0.5))
+                        .flex_shrink_0()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(div().flex_1().min_h_0().child(self.history.clone())),
+                )
+                .child(
+                    div()
+                        .border_l_1()
+                        .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(div().flex_1().min_h_0().child(self.rows.clone()))
+                        .when(has, |column| {
+                            let fact = self
+                                .row_selected
+                                .and_then(|i| self.rows_data.items.get(i))
+                                .and_then(|item| item.facts.clone());
+                            column.child(
+                                style
+                                    .section(lang.label("Details", "상세"))
+                                    .h(gpui::relative(0.32))
+                                    .min_h_0()
+                                    .flex()
+                                    .flex_col()
+                                    .when_some(fact, |d, v| {
+                                        d.child(style.section_row(
+                                            lang.label("Evidence", "근거"),
+                                            hbs_ui::TruncatedLabel::new(
+                                                "evidence-details-full",
+                                                v,
+                                                self.appearance.clone(),
+                                            ),
+                                        ))
+                                    })
+                                    .child(div().flex_1().min_h_0().child(self.details.clone())),
+                            )
+                        }),
+                ),
         )
         .child(
             canvas(
@@ -815,6 +1118,28 @@ impl Render for ResultsView {
                     let frame = rows.read(cx).frame();
                     *counted.borrow_mut() = Painted {
                         count: has.then_some(frame.constructed),
+                        details: details
+                            .read(cx)
+                            .frame()
+                            .painted
+                            .into_iter()
+                            .filter_map(|(index, bounds)| {
+                                let items = detail_items.borrow();
+                                let item = items.get(index)?;
+                                Some(hbs_ui::tree::TreeRowFrame {
+                                    index,
+                                    bounds,
+                                    label: Some(item.label.clone()),
+                                    detail: None,
+                                    icon: Some(item.icon),
+                                    depth: 0,
+                                    expanded: None,
+                                    selected: details.read(cx).selected() == Some(index),
+                                    marked: false,
+                                    fault: None,
+                                })
+                            })
+                            .collect(),
                         rows: frame.rows.into(),
                         history: history.read(cx).frame().rows.into(),
                     };

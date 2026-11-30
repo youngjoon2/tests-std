@@ -103,22 +103,6 @@ fn choose_dut(h: &mut AppHarness) {
     h.settle();
 }
 
-/// F4, the switch "pause before cleanup on failure or error" (the settings' last row, which
-/// makes the run a debug run) and the confirmation.
-fn start_held_on_failure(h: &mut AppHarness) {
-    editor::press(h, "f4");
-    h.main_window().draw();
-    h.settle();
-    editor::press(h, "home");
-    editor::press(h, "enter");
-    editor::press(h, "end");
-    editor::press(h, "enter");
-    let frame = h.read(|a, cx| a.run_settings().unwrap().read(cx).frame());
-    assert!(frame.debug && frame.pause_on_failure);
-    editor::press(h, "tab");
-    editor::press(h, "enter");
-}
-
 fn inspection(h: &mut AppHarness) -> Arc<[(SharedString, Icon)]> {
     h.main_window().draw();
     h.read(|a, cx| a.run_panel().unwrap().read(cx).inspection())
@@ -172,7 +156,7 @@ async fn the_halt_shows_what_the_test_holds_its_watch_and_the_runs_values(cx: &m
     });
     let run = Events::<RunsEvent>::watch(&mut h, &runs);
     let session = Events::<StationEvent>::watch(&mut h, &station);
-    start_held_on_failure(&mut h);
+    crate::run::choices::start_debug(&mut h, true);
     // Until the failure: while the run runs the panel shows no inspection.
     let held = loop {
         match run.next().await {
@@ -230,14 +214,12 @@ async fn the_halt_shows_what_the_test_holds_its_watch_and_the_runs_values(cx: &m
     let lines = texts(&rows);
     let file = "boot.hbt";
     for expected in [
-        format!("잡고 있는 자원 · main · 상태 쌍 output · 놓는 동작 off · 테스트 · {file} · 줄 9"),
-        format!("잡고 있는 자원 · 핸들 log · uart.capture · 테스트 · {file} · 줄 10"),
-        format!(
-            "잡고 있는 자원 · ign · 상태 쌍 contact · 놓는 동작 open · 테스트 · {file} · 줄 11"
-        ),
+        format!("잡고 있는 자원 · main · 상태 쌍 output · 놓는 동작 off · test · {file} · 9줄"),
+        format!("잡고 있는 자원 · 핸들 log · uart.capture · test · {file} · 10줄"),
+        format!("잡고 있는 자원 · ign · 상태 쌍 contact · 놓는 동작 open · test · {file} · 11줄"),
         "타깃 상태 · 쓸 수 없음(이 실행에 디버거 역할 없음)".to_owned(),
         format!(
-            "준비된 관측자 · watch never · uart.line · {file} · 줄 6 · 판정 구간 시작 0 ns · 가상 시계"
+            "준비된 관측자 · watch never · uart.line · {file} · 6줄 · 판정 구간 시작 0 ns · 가상 시계"
         ),
     ] {
         assert!(lines.contains(&expected), "{expected}\n{lines:#?}");

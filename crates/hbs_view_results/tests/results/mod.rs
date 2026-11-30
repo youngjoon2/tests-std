@@ -81,40 +81,40 @@ fn recorded_evidence_channels_history_and_actual_stage_survive_presentation(
     show(&mut visual, &view, pass);
     let frame = visual.update(|_, cx| view.read(cx).frame());
     assert_eq!(frame.history, Some(expected_history));
-    for (index, prefix, icon) in [
+    for (index, prefix) in [
         (
             1,
             "기록 · 20260102T000000Z UTC · 알 수 없음 · 알 수 없음 · ",
-            hbs_ui::icons::Icon::Warning,
         ),
         (
             2,
             "기록 · 20260103T000000Z UTC · 벤치 실행 · 벤치 드라이버 · ",
-            hbs_ui::icons::Icon::File,
         ),
         (
             3,
             "기록 · 20260104T000000Z UTC · 사전 점검 · 벤치 드라이버 · ",
-            hbs_ui::icons::Icon::File,
         ),
     ] {
         let row = &frame.history_rows[index];
         assert!(
-            row.label
-                .as_ref()
-                .is_some_and(|text| text.starts_with(prefix))
+            visual
+                .update(|_, cx| view.read(cx).history_tooltip(index))
+                .is_some_and(|s| s.starts_with(prefix))
         );
-        assert_eq!(row.icon, Some(icon));
+        assert_eq!(row.icon, None);
     }
     let history = frame.history_rows.first().expect("history row was painted");
+    assert_eq!(
+        history.label.as_deref(),
+        Some("00:00 UTC · 시뮬레이션 · board_a")
+    );
     assert!(
-        history
-            .label
-            .as_ref()
+        visual
+            .update(|_, cx| view.read(cx).history_tooltip(0))
             .unwrap()
             .starts_with("기록 · 20260101T000000Z UTC · 시뮬레이션 실행 · 시뮬레이션 · ")
     );
-    assert_eq!(history.icon, Some(hbs_ui::icons::Icon::File));
+    assert_eq!(history.icon, None);
     let test = frame
         .visible_rows
         .iter()
@@ -245,27 +245,17 @@ fn open_compare_follow_edit_delete_and_limit_keep_korean_crlf_identity(cx: &mut 
             .frame()
             .visible_rows
             .iter()
-            .any(|r| r.detail.as_deref() == Some("한글.hbt · 줄 3 · 문서가 열려 있지 않음"))
+            .any(|r| r.detail.as_deref() == Some("3줄"))
     }));
-    let pass = fixtures::pass_results();
-    assert!(pass.result().files.iter().all(|file| file.setup.is_none()));
-    // The record line, the run's context (DUT, each test file, selection, flags, each pack;
-    // FR-UXB-9), then each role with its verification lines.
-    let header = pass.header();
-    let context = 3
-        + header
-            .inputs
+    let first = v.update(|_, cx| {
+        view.read(cx)
+            .frame()
+            .visible_rows
             .iter()
-            .filter(|i| i.kind == hbs_record::InputKind::Test)
-            .count()
-        + header.packs.len();
-    let first = 1
-        + context
-        + header
-            .roles
-            .iter()
-            .map(|r| 1 + r.verification.len())
-            .sum::<usize>();
+            .find(|r| r.detail.as_deref() == Some("3줄"))
+            .unwrap()
+            .index
+    });
     let enter = |v: &mut VisualTestContext| {
         v.update(|w, cx| view.read(cx).focus_handle(cx).focus(w, cx));
         v.simulate_keystrokes("home");

@@ -719,7 +719,7 @@ fn each_project_file_fault_is_said_after_the_reason_in_both_languages() {
         let reason = LayerReason::ProjectFile(fault);
         assert_eq!(
             hbs_workspace::layer_reason_with_cause_in(&reason, Language::English),
-            format!("Problem with the project file · {english}")
+            format!("problem with the project file · {english}")
         );
         assert_eq!(
             hbs_workspace::layer_reason_with_cause_in(&reason, Language::Korean),

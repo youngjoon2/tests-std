@@ -16,14 +16,14 @@ T054에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작
 | `UiLanguage`, `UiPhrase`, `ui_format!` | 창의 표시 언어(`English`, `Korean`)와 그 함수 `label`, `select`, `labels`, 두 언어의 고정 문구, 언어로 형식 문자열을 고르는 매크로(「7단계 · 두 언어의 고정 문구와 그린 글 (S7-LANG2)」) |
 | `ThemeMode`, `Theme`, `Token`, `OptionalToken` | system/light/dark, One 한 쌍, 빠짐없는 색 값과 없는 값의 구분 |
 | `FontSize`, `UiMetrics`, `FONT_FAMILY` | 범위가 검증된 크기와 rem 치수·글꼴 |
-| `Icon` | 원본 SVG 20개. 색은 `Token`을 받아 칠함 |
+| `Icon` | 원본 SVG 28개. 색은 `Token`을 받아 칠함 |
 | `Button` | 문구 버튼, 아이콘 버튼, 선택·비활성, 포인터·키보드 콜백 |
 | `Toggle`, `toggle_selector` | 켜짐·꺼짐 두 상태의 토글과 그 이름, 비활성, 포인터·키보드 콜백. 꾸러미 AIC-TGL(문서 끝의 「꾸러미 AIC-TGL: 토글」). 트리의 행도 같은 스위치를 그린다(46.18) |
 | `StatusLabel`, `StatusTone` | 공백 아닌 문구와 아이콘을 필수로 받는 상태 표시 |
 | `TruncatedLabel`, `Tooltip` | 제한된 너비의 이름과 원문 전체 툴팁 |
 | `focus_handle`, `focus_scope`, `restore_hidden_focus` | 순번, Tab 이동, 숨기는 부분의 포커스 복귀 |
 | `VirtualList`, `ListSelection`, `ListIndexError` | 고정 높이 가상 목록, 선택 사건, 범위 오류 |
-| `lane::{Axis, Scale, LaneStart, LaneShape, lane_track, length_chip}` | 구간 여럿을 한 가로축에 놓는 축의 규칙과 레인 그리기(꾸러미 FX-LANE, "레인" 절) |
+| `lane::{Axis, Scale, LaneStart, LaneShape, LeadHatch, lane_track, length_chip}` | 구간 여럿을 한 가로축에 놓는 축의 규칙과 레인 그리기(꾸러미 FX-LANE, "레인" 절) |
 | `Splitter`, `SplitAxis`, `SplitExtent`, `SplitChanged` | 두 부분의 비율 조절, 유효한 rem 크기, 변경 사건 |
 | `TabBar`, `TabSelected`, `TabIndexError` | 탭 선택, 넘김, 범위 오류. 계약 46이 `TabItem`, `TabSelectCause`, `TabCloseRequested`, `TabStripFrame`, `TabItemError`로 넓힌다(46.20). 계약 28이 `TabSelected::changed`를 더한다(28.11) |
 | `Menu`, `MenuEntry`, `MenuSelected` | 버튼과 떠 있는 가상 목록, 항목 선택 사건 |
@@ -65,31 +65,44 @@ focus_scope("root", &root_focus, style)
 ## 치수와 글자
 
 `FontSize::new(i32)`는 12~24 정수만 받고 그 밖은 요청값을 담은 `FontSizeError`다.
-필드는 비공개이며 보정하지 않는다. 기본은 `UI_DEFAULT=16`, `CONTENT_DEFAULT=15`다.
-`UiMetrics`도 비공개 필드만 가지며 두 `FontSize`로 만든다. 1rem은 UI 글꼴 px다.
+필드는 비공개이며 보정하지 않는다. 기본은 `UI_DEFAULT=14`, `CONTENT_DEFAULT=15`다.
+`UiMetrics`도 비공개 필드만 가지며 두 `FontSize`로 만든다. 1rem은 UI 글꼴 px다. `title_size`는 1rem, `ui_font_size`(본문)는 0.875rem, `secondary_size`는 0.78rem이다. 내용 글꼴 크기는 별도로 고른다.
 
-| 치수 | rem 또는 DIP | 기본 16px |
+| 치수 | rem 또는 DIP | 기본 14px |
 |---|---:|---:|
-| 버튼·탭·목록 행 높이 | 2rem | 32 DIP |
-| 아이콘 | 1rem | 16 DIP |
-| 좌우 여백 | 0.5rem | 8 DIP |
-| 간격 | 0.25rem | 4 DIP |
-| 분할 표적 폭·키보드 한 걸음 | 0.5rem | 8 DIP |
-| 탭의 최대 폭 | 10rem | 160 DIP |
-| 메뉴 폭 | 16rem | 256 DIP |
-| 툴팁 최대 폭 | 24rem | 384 DIP |
+| 일반 버튼 / 나뉜 고르기 높이 | 1.7rem / 1.55rem | 23.8 / 21.7 DIP |
+| 탭·목록 행 높이 | 2rem | 28 DIP |
+| 트리 행 높이 | 1.6rem(올림) | 23 DIP |
+| 아이콘 | 1rem | 14 DIP |
+| 좌우 여백 | 0.5rem | 7 DIP |
+| 간격 | 0.25rem | 3.5 DIP |
+| 분할 표적 폭·키보드 한 걸음 | 0.5rem | 7 DIP |
+| 탭의 최대 폭 | 10rem | 140 DIP |
+| 메뉴 폭 | 16rem | 224 DIP |
+| 툴팁 최대 폭 | 24rem | 336 DIP |
 | 테두리·분할선 | **1 DIP 고정** | 1 DIP |
 
 이 치수는 T009의 결과와 이번 설계에서 정한 값이다. 다른 앱의 실제 치수라고
 주장하지 않는다. 모서리 반경은 치수에 없다: 키트가 그리는 상자의 모서리는 토글의 스위치 말고 모두
 각지다(ADR 0046, 아래 「꾸러미 UI-CORNER: 각진 모서리」). 스위치의 바탕과 손잡이는 모서리가 조금 둥글고,
 그 두 반경(0.25rem, 0.125rem)은 치수가 아니라 `toggle.rs`의 비공개 상수다(ADR 0050, 아래 「꾸러미
-TGL-SOFT: 조금 둥근 토글 스위치」). 내용 글꼴은 목록의 내용에, UI 글꼴은 버튼과 탭 등에서 쓴다.
-내용 줄의 줄 높이는 내용 글꼴 px로 명시한다. UI12/내용24에서도 고정 행 24 DIP에
-줄 상자가 들어간다. 실제 글리프의 모양과 가독성은 사용자 확인이 필요하다.
+TGL-SOFT: 조금 둥근 토글 스위치」). 목록·트리·표의 이름은 UI 본문(0.875rem), 메모·개수·키·줄 위치와 열 머리는 보조(0.78rem), 본문의 독립 제목은 1rem을 쓴다. 패널 머리의 대문자 종류 이름은 보조, 뒤의 대상 이름은 본문이다(ADR 0054, J11·J20). 설정 8의 내용 글꼴은 편집기·코드 칸·비교 줄·다이어그램 사슬·CSV 원문과 값·값 칸에 쓴다. `TruncatedLabel`은 본문이 기본이며 `secondary()`와 `code()`로 역할을 고른다. `with_tooltip(raw)`는 표시문이 짧을 때에도 소유자가 준 원문 전부를 툴팁으로 제공한다.
 
-글꼴 상수는 `metrics::FONT_FAMILY = "Malgun Gothic"` 한 곳이다.
-**글꼴을 정하기 전의 임시 값**이며 글꼴을 번들하지 않는다. OS의 글꼴 대체 선택을 보장하지 않는다.
+`UiStyle::panel_inset()`은 빈 안내나 필터만 기본 8 DIP씩 감싼다. 트리의 첫 구역은 패널 머리의 아래 선을 함께 쓰고, 보통 행의 이름과 메모 사이는 기본 11 DIP다. `TableHeaderStyle::Data` 표의 머리와 몸에는 같은 열 구분선이 이어지며 `with_right_aligned_header(0)`은 머리 글의 오른쪽 끝을 첫 수치 열과 맞춘다.
+
+`UiStyle::panel_line()`은 패널 본문 줄의 좌우 10 DIP 여백을 제공한다. `section_row`의 이름 열은 기본 130 DIP이며 `section_row_with_label_width(label, value, px(width))`에서 CSV 상세 90 DIP, 슬롯 상세 64 DIP 같은 폭을 고를 수 있다. 두 방식 모두 좁은 창에서는 가용 폭의 45% 이내로 줄인다. 한편, `code_box`는 내용 글꼴과 1.4배 줄 높이를 쓴다. `TreeSource::row_style`의 `section`은 기본 이름 스타일에서 구역 띠, 대문자 보조 머리와 그 뒤 아이콘, 오른쪽 개수를 그린다. 설명 행과 아이콘 열의 표시 방식은 46.18에 있다. `TreeDetailStyle::Count`와 `Accent`는 부가 값을 오른쪽에 놓고 `Accent`에는 강조색을 쓴다. `TreeDetailStyle::Status { icon, tone }`은 오른쪽에 상태 아이콘과 한 줄 판정 칩을 놓고, 좁아지면 글을 줄여도 툴팁에 원문을 보존한다. `row_tooltip`은 줄 원문을, `row_icon_color`는 아이콘의 의미에 맞는 토큰을 받는다. 기본 구현은 일반 행이다. `ComboBox`의 오른쪽 펼침 꺾쇠를 누르면 목록이 열리거나 닫히며 입력 칸은 꺾쇠 전에서 끝난다.
+
+`metrics::FONT_FAMILY`는 IBM Plex Sans KR이고, `metrics::CODE_FONT_FAMILY`는 D2Coding이다. `install_fonts`가 앱에 등록하는 세 파일과 배포판·라이선스는 [키트 고지](../../crates/hbs_ui/NOTICE.md)에 있다.
+
+단계 레일의 블록 머리처럼 굵은 UI 본문이 필요한 곳은 `TruncatedLabel::new(...).font_weight(gpui::FontWeight::SEMIBOLD)`를 쓴다. 원문과 말줄임표의 폭을 재고 그릴 때 같은 굵기를 쓴다.
+
+`Table`의 셀은 각 셀에서 고른 글꼴 크기의 1em을 줄 높이로 쓴다. CSV 원문처럼 내용 글꼴 크기를 따로 지정한 셀도 해당 크기의 줄 높이로 가로 말줄임을 그린다.
+
+`TruncatedLabel::heading()`은 짧은 구역 이름을 보조 단계, semibold, 흐린 색으로 그리고 조형된 글자 묶음 사이에 0.06em을 둔다. 표시 폭과 말줄임 계산에도 이 간격이 들어간다. 완성형·분해형 한글과 결합 기호는 묶음 안의 원래 글리프 위치를 지킨다. `UiStyle::section_with_hint(heading, hint)`는 제공한 힌트를 구역 머리 오른쪽에 흐린 보조 글로 둔다. 힌트가 없는 구역은 `section(heading)`으로 연다.
+
+`TreeDetailStyle::Leading { width_at_14 }`는 행의 보조 글을 아이콘 뒤, 본문 앞에 고정 폭 열로 놓는다. 폭은 UI 14의 DIP로 주며 확대 비율을 따른다. 보조 글은 흐린 보조 단계, 이름은 남은 폭의 본문 단계다. 양쪽 모두 긴 글의 끝을 줄이고 원천이 준 `row_tooltip`이 있으면 그 전문을 보인다. 행 수와 가상화 방식은 그대로다.
+
+`TreeSource::visual_depth(index, depth)`는 행의 들여쓰기만 바꾼다. 기본값은 원래 깊이이며, 구역 머리 아래 첫 파일을 왼쪽에 맞추는 소스는 `depth.saturating_sub(1)`을 돌려준다. 행 검증, 부모 키 탐색, 복사와 프레임의 깊이는 원래 트리 자료를 따른다. 구역 띠는 1.85rem, 일반 행과 `Description` 행은 1.6rem이며, 첫 행 뒤의 구역 띠 앞에는 UI 14 기준 6 DIP를 둔다. 첫 행의 `row_style(0).section`을 선언한 트리는 구역 높이를 가상화하는 `gpui::list`를 쓴다. 처음에 일반 행이 있는 구역 트리는 `TreeSource::has_sections()`를 선언한다. 일반 트리는 `uniform_list`를 쓴다.
 
 ## 토큰 목록과 요소 대응
 
@@ -129,6 +142,8 @@ TGL-SOFT: 조금 둥근 토글 스위치」). 내용 글꼴은 목록의 내용�
 투명 테두리는 처음부터 존재해 포커스 전환에 크기가 흔들리지 않는다.
 `StatusLabel::new`는 `Icon`과 공백 아닌 문구를 함께 받아야 성공한다. 같은 색을 쓰는
 상태라도 두 신호를 유지해야 한다. `StatusTone`은 Error/Warning/Success/Info/Hint다.
+기본 상태 값은 아이콘과 본문 크기의 맨 글이다. 긴 문구는 아이콘 다음의 남은 폭에 맞춰 다음 줄로 이어지고,
+공백 없는 긴 값도 폭 안에서 감긴다. `.status_bar()`는 한 줄 보조 단계의 맨 글이고, `.chip()`은 머리에 배지가 필요한 곳에 패널 바탕을 그대로 보이는 테두리 칩이다. 아이콘·글·테두리만 상태 색조를 쓴다. `.with_context(id, name, full_text)`로 이름·경로·자리를 앞에 달면 앞 글이 먼저 줄어들고 상태 아이콘과 낱말은 온전히 남는다. 툴팁은 전체 글을 보인다.
 
 ## 아이콘 출처
 
@@ -136,7 +151,7 @@ upstream Lucide **0.577.0**, ISC와 Feather 유래 MIT다. 원본 SVG 바이트�
 `crates/hbs_ui/assets/lucide/`에 있다. 파일 목록은 `menu`, `minus`, `square`, `x`,
 `panel-left`, `panel-right`, `panel-bottom`, `circle-alert`, `triangle-alert`,
 `circle-check`, `info`, `chevron-left`, `chevron-right`, `folder`, `folder-open`,
-`file`, `search`, `refresh-cw`, `link`, `chevron-down`의 `.svg` 20개다.
+`file`, `search`, `refresh-cw`, `link`, `chevron-down`에 패널과 더 보기의 `list-tree`, `circuit-board`, `terminal`, `play`, `list-checks`, `activity`, `message-square`, `ellipsis`를 더한 `.svg` 28개다.
 `Icon::draw(theme, token, metrics)`는 SVG를 수정하지 않고 토큰으로 칠한다.
 원출처 URL·SHA-256·고지 전문 위치는 `crates/hbs_ui/NOTICE.md`에 있다.
 
@@ -185,7 +200,10 @@ upstream Lucide **0.577.0**, ISC와 Feather 유래 MIT다. 원본 SVG 바이트�
 않고 `uniform_list`가 요청하는 범위만 만든다. 대표 행 측정 때문에 작은 상수만큼
 더 만들 수 있다. 부모는 유한한 높이를 주어야 한다. 콜백 안에 IO·정렬·전체 순회를
 두지 않는다. `ListFrame`은 마지막 프레임의 생성 수, 실제 paint 경계, 빈 상태를 준다.
-관측 자료 자체도 보이는 행 수만 보관한다.
+관측 자료 자체도 보이는 행 수만 보관한다. `with_compact_rows()`를 쓰는 다이어그램의
+투영 사슬은 UI 크기 14에서 행 높이가 25 DIP이며 UI 확대율을 따른다. 내용 글꼴이 크면
+내용 한 줄과 아래 구분선 1 DIP가 들어갈 높이까지 늘어난다. 세로 막대를 켠 목록의
+Page Up과 Page Down은 실제 행 높이로 한 화면의 행 수를 계산한다.
 
 `select(index)`는 범위 밖이면 `ListIndexError`다. `set_count`로 사라진 선택은
 `None`이 되고 `clear_selection`도 `None`으로 만든다. 선택 해제는 호출자가 시작하는
@@ -226,6 +244,10 @@ impl Axis {
 pub enum LaneStart { Lead, At(u64) }
 pub struct LaneShape { pub origin: u16, pub start: u16, pub end: u16, pub lead: bool }
 pub fn lane_track(key: SharedString, shape: LaneShape, style: UiStyle) -> Div;
+pub enum LeadHatch { Axis, Window }
+impl LeadHatch {
+    pub fn paint(self, bounds: Bounds<Pixels>, style: UiStyle, window: &mut Window);
+}
 pub fn length_chip(words: SharedString, style: UiStyle) -> Div;
 ```
 
@@ -242,9 +264,12 @@ pub fn length_chip(words: SharedString, style: UiStyle) -> Div;
 - **모양.** `shape(Lead, end)`는 0에서 시작해 앞자리를 지나 `end`의 자리에서 끝난다(`lead`). `shape(At(d),
   end)`는 `d`의 자리가 시작 표식이고, 원점에서 시작 표식까지는 세지 않는 부분이다. 끝이 시작보다
   앞이면 시작에 선다.
-- **그리기.** `lane_track`은 부모를 채우는 트랙에 축선, 앞자리(점선 테두리), 시작 앞의 세지 않는
+- **그리기.** `lane_track`은 부모를 채우는 트랙에 축선, 앞자리(대각선 빗금), 시작 앞의 세지 않는
   부분(점선), 시작 표식, 구간 막대를 그 몫에 놓는다. 자리를 계산하지 않는다. 부분마다 디버그 선택자
   `lane-<부분>:<key>`(`lead`, `before`, `start`, `bar`)가 있다. 높이는 키트 행(`row_height`)이다.
+  눈금 머리는 `LeadHatch::Axis.paint`에 기존 원점까지의 머리 높이 전체를 넘긴다.
+  개별 창은 `LeadHatch::Window.paint`에 지령부터 응답까지의 폭을 넘긴다. `lane_track`은 이 빗금을
+  기준 UI 14에서 높이 11 DIP로 가운데에 놓는다. 두 빗금은 확대와 창 배율을 따르며 축 원점은 주인이 준 값을 보존한다.
   `length_chip`은 주인의 글을 테두리 상자에 넣고 `text:<글>` 선택자를 단다.
 - **주인의 의무.** 축과 모양은 행을 준비할 때(백그라운드) 만들어 스냅샷에 둔다. 견주는 레인은 한
   축에서 만든다. 견주는 행마다 트랙의 너비를 같게 둔다. 길이를 모르는 것에는 모양을 만들지 않는다.
@@ -642,6 +667,7 @@ A→B→A로 바뀌어도 예전 A 후보가 되살아나지 않는다. 새 A �
 | `ScrollAxis::{Vertical, Horizontal}` | 이동 축 |
 | `ScrollSource::from(ScrollHandle)` | 일반 영역의 기존 handle을 공유 |
 | `ScrollSource::from(UniformListScrollHandle)` | 고정 높이 목록의 공개 `base_handle`을 공유 |
+| `ScrollSource::from(gpui::ListState)` | 높이가 다른 행 목록의 뷰포트·범위·오프셋을 쓰고 끌기 동안의 범위는 GPUI가 고정한다 |
 | `Scrollbar::new(axis, source)` | 한 축의 지속 상태. 생성·교체 시점에 한 번 만들고 보관 |
 | `Scrollbar::element(style)` | 그 프레임의 모양으로 그릴 절대 위치 요소. 스크롤하는 내용 밖의 같은 `relative` 부모에, 스크롤 영역 **뒤**의 자식으로 추가 |
 | `Scrollbar::frame()` | 마지막 paint에 제출한 `Option<ScrollbarFrame>`. 트랙·손잡이·누르는 경계, 내용/보이는 크기·양의 오프셋, 실제 색·토큰·선 폭·끌기 여부 |
@@ -679,11 +705,11 @@ div().relative().size_full()
 갱신해야 한다. 소유 영역과 같은 부모의 clipping 안에 두며, 막대 자체를 스크롤
 내용의 자식으로 넣지 않는다. 두 축의 모서리가 겹치면 나중에 그린 축이 입력을 받는다.
 
-출처를 묶는 경계는 `ScrollSource`다. 현재 두 출처는 같은 `ScrollHandle`을 쓰므로
-이 handle만 보관한다. 가변 높이 목록을 추가할 때 이 내부에 해당 어댑터를 더하고
-크기 읽기·오프셋 쓰기를 분기할 수 있다. 지금은 `ListState` 구현이나 전체 높이
-추정·순회가 없다. 그 목록의 첫 배치·너비 변경 O(N) 문제도 여기서 해결했다고
-주장하지 않는다(T007 r1/r2).
+출처를 묶는 경계는 `ScrollSource`다. 일반 영역과 고정 높이 목록은 같은 `ScrollHandle`을 쓰고,
+구역이 있는 트리의 가변 높이 목록은 `ListState`를 쓴다. 막대는 GPUI가 측정한 뷰포트·최대 오프셋과
+현재 위치를 읽고 같은 원천의 위치를 바꾼다. 일반 행 높이로 초기 추정한 다음 실제로 보이는 행을
+재어 바로잡는다. 구역 트리에서 행 수나 줌이 바뀔 때 GPUI의 높이 인덱스를 초기화하는 비용은
+행 수에 비례한다. 원천의 행 내용은 보이는 범위에 대해서만 물어본다.
 
 ### 조작·치수·그리기
 
@@ -742,7 +768,8 @@ div().relative().size_full()
 `TextArea`는 대화 입력에 쓰는 별도 entity다. 기존 `TextInput`과 `TextInputEvent`의
 표면·줄바꿈 거절·편집 키 24개는 그대로이며, 콤보박스도 기존 한 줄 입력을 쓴다.
 대화의 전송, 대기열, 취소 요청과 입력 비우기는 호출자가 결정한다. 이 부품은
-그 동작을 요청하는 사건과 현재 확정 값을 제공한다.
+그 동작을 요청하는 사건과 현재 확정 값을 제공한다. 대화 작성면은 응답을 기다리는 동안에도 현재 테마의
+`EditorBackground`를 쓴다. 비활성일 때 글과 테는 각각 `TextDisabled`와 `BorderDisabled`로 표시한다.
 
 ### 표면과 사건
 
@@ -1508,9 +1535,9 @@ A1.1~A1.13과 6절의 a, d, e)으로 채웠다. 그 답도 [출발점]이다. �
 | `FIND_LOWER_BOUND_SUFFIX` | ` or more` | ` 이상`(앞에 빈칸) | 하한인 개수의 뒤 |
 | `FIND_PREVIOUS_TOOLTIP`, `FIND_NEXT_TOOLTIP`, `FIND_CASE_TOOLTIP`, `FIND_CLOSE_TOOLTIP` | `Previous match`, `Next match`, `Match case`, `Close` | `이전 일치`, `다음 일치`, `대소문자 구분`, `닫기` | 단추의 툴팁 |
 | `REPLACE_BUTTON`, `REPLACE_ALL_BUTTON` | `Replace`, `Replace all` | `바꾸기`, `모두 바꾸기` | 단추 |
-| `FIND_UNAVAILABLE_NO_QUERY` | `Unavailable (No search text)` | `쓸 수 없음(검색어 없음)` | 상태 `EmptyQuery`에서 꺼진 바꾸기 단추 |
-| `FIND_UNAVAILABLE_SEARCHING` | `Unavailable (Searching)` | `쓸 수 없음(찾는 중)` | 상태 `Searching`에서 |
-| `FIND_UNAVAILABLE_NO_MATCH` | `Unavailable (No matches)` | `쓸 수 없음(일치 없음)` | 상태 `NoMatch`에서 |
+| `FIND_UNAVAILABLE_NO_QUERY` | `Unavailable (no search text)` | `쓸 수 없음(검색어 없음)` | 상태 `EmptyQuery`에서 꺼진 바꾸기 단추 |
+| `FIND_UNAVAILABLE_SEARCHING` | `Unavailable (searching)` | `쓸 수 없음(찾는 중)` | 상태 `Searching`에서 |
+| `FIND_UNAVAILABLE_NO_MATCH` | `Unavailable (no matches)` | `쓸 수 없음(일치 없음)` | 상태 `NoMatch`에서 |
 
 `쓸 수 없음(이유)`의 틀은 `ux.md` 3절의 선언된 짝이다. 키트는 `hbs_schema`를 모르므로 짝과 같은지는
 조립의 시험이 본다(`hbstudio` `tests\lang`).
@@ -1542,7 +1569,7 @@ A1.1~A1.13과 6절의 a, d, e)으로 채웠다. 그 답도 [출발점]이다. �
 - **아주 많은 줄.** 위치는 gpui와 키트의 `Scrollbar`처럼 `f32` 픽셀이다. 내용의 높이가 2^24
   픽셀(내용 글꼴 24에서 약 46만 줄)보다 작은 동안 줄의 위치는 정확하고, 그 위에서는 `f32`의
   눈금으로 반올림된다. 아주 긴 줄은 1단계에서 통째로 배치한다. 한도는 2단계의 측정이 정한다.
-- **gutter와 토큰.** 줄 번호의 자리는 적어도 `EDITOR_GUTTER_MIN_DIGITS`글자다(참고서 §8.9).
+- **gutter와 토큰.** 줄 번호 자리는 최소 56 DIP이고 `EDITOR_GUTTER_MIN_DIGITS`글자와 오른쪽 14 DIP를 확보한다. 줄 수나 글꼴이 커지면 숫자 폭을 따라 넓어지며, 중단점과 멈춘 위치 표식도 숫자를 가리지 않는다(참고서 §8.9).
   지금 줄은 gutter와 글에서 모두 강조한다(참고서 §8.9 `current_line_highlight` `all`). 토큰
   (`ux.md` 9절): 바탕 `editor.background`, 글 `editor.foreground`, gutter
   `editor.gutter.background`, 지금 줄 `editor.active_line.background`와
@@ -1797,6 +1824,7 @@ impl Table {
         tab_index: isize, cell: impl Fn(usize, usize, UiStyle, &mut Window, &mut App) -> AnyElement + 'static,
         cx: &mut Context<Self>) -> Self;
     pub fn row_count(&self) -> usize; pub fn selected(&self) -> Option<usize>; pub fn frame(&self) -> TableFrame;
+    pub fn with_row_background(self, background: impl Fn(usize) -> Token + 'static) -> Self;
     pub fn set_row_count(&mut self, count: usize, cx: &mut Context<Self>) -> Result<(), TableError>;
     pub fn select(&mut self, row: usize, cx: &mut Context<Self>) -> Result<(), TableError>;
 }
@@ -1810,6 +1838,7 @@ impl Table {
   칸 콜백 `cell(row, column, style, ..)`은 보이는 행에만 부른다. 콜백은 표의 그리기 안에서 도는
   동기 닫힘이고(46.1) 싸야 한다. 머리 행은 고정이다. 칸의 내용은 콜백이 만든 요소이고 긴 글은
   호출자가 키트의 `TruncatedLabel`로 넣는다. 머리 행의 제목은 키트가 말줄임한다.
+- **행 바탕.** `with_row_background`는 가상 목록이 그리는 행 번호로 바탕 토큰을 고른다. 키트가 칸 사이와 여백까지 행 전체를 칠한다. 기본 토큰은 `GhostBackground`다. 포인터 아래 행은 `GhostHover`, 선택 행은 포인터 위치와 관계없이 `UiStyle::selected_row_color()` 바탕(어두움 `#2c3a52`, 밝음 `#dfe3fa`)과 1 DIP `BorderFocused` 안쪽 테를 그린다. 목록·트리·표 전체의 포커스 테는 키보드로 포커스를 옮겼을 때만 보인다. CSV 보기는 슬롯에 따라 `EditorBackground`와 `PanelBackground`를 번갈아 준다.
 - **행의 치수.** 행의 높이는 키트 목록의 행 높이(`UiMetrics::row_height`)이고 칸의 여백은
   `padding`과 `space`다(46.16과 같다, 주도 세션의 답).
 - **선택.** 선택 하나. 키는 목록과 같다(`up`, `down`, `home`, `end`, `pageup`, `pagedown`).
@@ -1818,8 +1847,8 @@ impl Table {
 - **선택의 사건**(결정 9절의 읽기 5). `select`는 선택이 바뀔 때 `Selected`를 보낸다. 키트 목록의
   `select`와 같다. `set_row_count`로 사라진 선택에는 사건이 없다. `set_row_count`는 언제나 `Ok(())`다
   (서명은 그대로다).
-- **스크롤 막대**(읽기 9). 1단계의 표에는 스크롤 막대가 없다(키트 목록의 기본과 같다). `pageup`과
-  `pagedown`은 언제나 받는다. 키트 목록은 스크롤 막대가 있을 때만 받는다.
+- **스크롤 막대**(J56·J57). `Table::with_min_width_rem(width)`는 머리와 본문에 같은 최소 폭을 UI rem으로 준다. 고정 열의 합에 가변 열이 필요로 하는 폭을 더해 정한다. 좁은 창에서는 머리와 본문이 함께 가로로 움직인다. 세로 스크롤은 머리를 고정하고 보이는 행만 만든다. 각 방향의 내용이 넘칠 때만 키트의 `Scrollbar`가 보인다. `pageup`과 `pagedown`은 언제나 받는다.
+- 일반 스크롤 영역은 뷰가 보관하는 `ScrollHandle`을 내용의 `track_scroll`과 `Scrollbar::new(ScrollAxis::Vertical, handle.clone())`에 함께 준다. 같은 상대 위치 부모에서 스크롤 요소 바로 뒤에 `bar.element(style)`을 그린다. 가로는 `ScrollAxis::Horizontal`이다. 스크롤 방향과 직각인 쪽에서는 뷰포트와 막대 부모가 실제로 겹치는 가장자리에 막대가 붙는다.
 - **포인터**(주도 세션의 답) [출발점]. 행을 누르면 그 행을 고른다(`Selected`). 두 번 누르면 그
   행을 활성으로 한다(`Activated`. `enter`와 같다). 휠은 키트 목록처럼 가상 행을 넘긴다.
 - 기록(`frame()`)은 만든 행 수, 머리 행과 열의 경계, 그린 행, 선택한 행, 보이는 영역, 빈 상태다.
@@ -1839,10 +1868,14 @@ impl Table {
 ```rust
 pub struct TreeRow { pub id: SharedString, pub depth: u16, pub label: SharedString, pub detail: Option<SharedString>,
     pub icon: Option<Icon>, pub expanded: Option<bool> }                        // expanded: None = 잎
+pub enum TreeLabelStyle { Default, Code(Arc<[editor::TokenSpan]>), Description, Muted, MutedPrefix { bytes: usize } }
 pub trait TreeSource {                                                          // 주인이 구현한다
     fn len(&self) -> usize;                                                     // 보이는 행의 수
     fn is_empty(&self) -> bool { self.len() == 0 }                              // 주어진 함수
     fn row(&self, index: usize) -> Option<TreeRow>;                             // 끝 너머는 None
+    fn row_label_style(&self, _index: usize) -> TreeLabelStyle { TreeLabelStyle::Default }
+    fn reserve_icon_space(&self, _index: usize) -> bool { false }
+    fn row_tooltip(&self, _index: usize) -> Option<SharedString> { None }
     fn position(&self, id: &str) -> Option<usize>;                              // 그 식별의 행
     fn parent(&self, index: usize) -> Option<usize>;                            // 한 단계 얕은 가장 가까운 앞 행. 깊이 0은 None
     fn toggle(&self, _index: usize) -> Option<bool> { None }                    // 주어진 함수. 행의 토글(꾸러미 AIC-TGL, 아래)
@@ -1868,6 +1901,18 @@ impl Tree {
   상태도 갖지 않는다. 원천은 바뀌지 않는 값이다: 트리에 준 뒤로 살아 있는 동안 같은 답을 준다.
   행을 바꾸려면 새 원천을 `set_source`로 준다. 트리는 그리는 동안과 키와 누르기를 다루는 동안 전경에서
   원천에 묻는다.
+
+**이름, 보조 열과 아이콘 자리**
+
+| 뷰에서 그릴 행 | 원천이 주는 값 |
+|---|---|
+| 보통 이름과 결과의 근거 행 | `row_label_style(index)`의 기본값은 `Default`다. `Muted`는 이름 전체를 본문 크기의 흐린 글로 그린다. 결과 근거의 앞말과 실제 값을 한 행에 그릴 때는 `MutedPrefix { bytes }`를 쓴다. `bytes`는 현 언어의 이름에서 흐린 앞말이 끝나는 UTF-8 바이트 경계다. 뒤따르는 실제 값은 본문색으로 이어진다. |
+| 단계 Rows의 명령 요약과 줄 위치 | 이름에 `Code(spans)`를 주면 내용 글꼴과 내용 글자 크기로 그리며, 다음 행이 있으면 아래쪽 전체 폭에 `BorderVariant` 구분선 1 DIP를 그린다. 뷰가 준비한 `Arc<[editor::TokenSpan]>`의 각 범위는 해당 `TreeRow.label` 안에 차례대로 놓인 겹치지 않는 UTF-8 바이트 범위이며, 토큰 종류가 구문 색을 정한다. `row.detail`에 현 언어의 줄 위치를 주고 `row_style(index).detail`에 `TreeDetailStyle::Trailing`을 주면 줄 위치가 오른쪽의 흐린 보조 열에 놓인다. |
+| 역할·시뮬레이션 모델의 설명, 벤치 장치 목록의 출처 | `Description`은 뷰가 준 대소문자를 유지하고 작은 흐린 글로 그린다. `section: true`인 설명도 일반 행 높이를 쓰고 구역 띠와 6 DIP 위 여백을 생략한다. 탐색기는 제목과 설명을 현 언어의 한 문자열로 준다. 벤치 출처는 구역 행에 `icon: Some(Icon::Info)`와 `row_tooltip(index)`을 주어 이름 뒤 정보 아이콘에서 출처 전문을 읽게 한다. |
+| Problems의 진단 층 | 구역 행과 일반 행 모두 `reserve_icon_space(index)`에 `true`를 주면 이름 앞에 아이콘 자리를 둔다. `row.icon`이 있으면 그 자리에 표시하고 없으면 빈칸으로 두어 같은 깊이에서 이름의 시작점이 맞는다. |
+
+내용 글꼴이 일반 행 높이를 넘으면 코드 행은 그 크기에 맞춰 높아진다. 모두 코드인 목록은 일정 높이 목록을 쓴다. 구역 없이 코드 행과 일반 행을 섞는 원천은 `has_variable_row_heights()`에서 `true`를 돌려주어 서로 다른 행 높이로 가상화한다. 기본값은 `has_sections()`와 같다.
+
 - **원천에 묻는 것.** 트리는 그리는 행과, 키나 누르기가 닿는 행만 묻는다.
   - 그리기: 한 프레임에 만드는 행마다 `row`, `position`, `parent`를 한 번씩 묻고, 만드는 범위마다 그
     범위 첫 행의 앞 행을 `row`와 `parent`로 한 번 더 묻는다(첫 행의 깊이와 부모를 보려고). 앞 행보다
@@ -1876,10 +1921,10 @@ impl Tree {
     행의 수는 원천의 행 수와 상관없다(28.13의 측정: 5만 행에서 22행).
   - 키와 누르기: 그 행과 앞 행, 그 행의 부모. `left`는 원천의 `parent`로 부모에 가고 행을 거슬러 읽지
     않는다.
-  - `set_source`: 선택이 있으면 그 식별의 `position`과, 그 행과 앞 행과 그 부모. 선택이 없으면 아무
+  - `set_source`: 선택이 있으면 그 식별의 `position`과, 그 행과 앞 행과 그 부모. 구역 유무는 `has_sections`로 묻고 기본 구현은 빈 목록을 제외하고 첫 행의 스타일만 묻는다. 선택이 없으면 행 내용은 아무
     것도 묻지 않는다. 행을 검사하지도 옮겨 담지도 않는다.
-- **행.** 고정 높이의 가상 행이고 보이는 행만 만든다(`VirtualList`처럼). 행의 높이는 키트 목록의 행
-  높이(`UiMetrics::row_height`)이고 여백은 `padding`과 `space`다(46.16과 같다). 깊이마다 1rem 들여
+- **행.** 가상 행이고 보이는 행만 만든다. 일반 행과 설명 행의 높이는 1.6rem, 구역 띠는 1.85rem이며 일반 행의
+  좌우 여백은 `padding`과 `space`다. 첫 행 뒤의 구역 띠 앞에는 UI 14 기준 6 DIP 빈 곳을 둔다. 깊이마다 1rem 들여
   쓴다. 펼칠 수 있는 행에는 모양으로 상태를 보이는 갈매기 표시가 있다.
 - **검사: 언제, 어디서.** 트리는 묻는 행을 **물을 때마다** 검사한다: 그릴 때 그 프레임에 만드는 행,
   키나 누르기가 닿는 행, `select`와 `set_source`가 찾는 행. 원천 전체를 미리 검사하지 않는다(그러면
@@ -1959,7 +2004,7 @@ impl Tree {
   - 걸린 행은 표시하지 않는다(식별이 없다). 새 원천에서 표시는 식별을 따라간다: 그 식별의 행이 없거나 걸리면
     풀린다(`TreeMarked`). 범위를 표시하는 키와 누르기는 그 범위의 행을, 새 원천은 표시한 행을 묻는다:
     원천의 행 수가 아니라 표시의 수에 비례한다.
-  - 표시한 행은 고른 행과 같은 배경(`GhostSelected`)으로 그린다. 허용하지 않은 트리는 1단계 그대로다
+  - 표시한 행은 고른 행과 같은 배경(`UiStyle::selected_row_color()`)과 1 DIP 선택 테로 그린다. 허용하지 않은 트리는 1단계 그대로다
     (Ctrl·Shift와 함께 온 키는 받지 않는다).
   - 시험: `tests/tree/fx_res.rs`.
 - **AIC-TGL · 행의 토글.** 원천이 행마다 토글의 상태를 줄 수 있다(`TreeSource::toggle`). 무장 대화상자의
@@ -2065,7 +2110,7 @@ pub fn overlay_layer(style: UiStyle, content: impl IntoElement,
   누르기는 부르지 않는다. 그 누르기가 무엇을 뜻하는지는 호스트가 정한다(닫기 확인은 아무것도 하지
   않는 닫힘을 주고 팔레트는 닫는다, `hbs_shell.md` 46.6). 이 닫힘은 층의 사건 처리 안에서 도는
   동기 닫힘이다: 부품의 갱신 안이 아니므로 호스트 엔티티를 갱신해도 된다(`cx.listener`). 내용은 위
-  가운데의 상자 하나에 들어간다: 층의 위에서 2rem 아래, 바탕
+  가운데의 상자 하나에 들어간다. 기본 UI 14에서 대화상자는 층의 위에서 60px 아래, 팔레트·찾기는 70px 아래이며 뒤를 검정 28%로 덮는다. 상자의 바탕은
   `elevated_surface.background`, 1 DIP `border` 선(자리는 우리가 정함). 층은 호스트의 평범한
   자식이므로, 포커스가 그 안에 있어도 호스트의 뿌리 수준 키 묶음에 닿는다. 어떤 모달도 "안전
   상태로"의 키를 삼키지 못한다는 `ux.md` 2.2절의 요구가 이것으로 선다.
@@ -2125,11 +2170,10 @@ impl TabBar {
   공백뿐인 이름이 있으면 묶음 전체를 거절한다(`EmptyLabel`). 선택과 포커스는 `set_tabs`의 규칙을
   따른다. 탭에는 자리가 둘 있고 언제나 잡혀 있다. 그래서 표시가 나타나고 사라져도 탭의 폭이 바뀌지
   않는다.
-  - 제목의 왼쪽: 저장 안 된 표시. 키트가 `icon` 토큰으로 그리는 채운 동그라미이고 아이콘 파일이
-    아니다(`Icon::ALL`은 20개 그대로다). 항목이 저장 안 됨인 동안 언제나 보인다. 선택되어 있어도,
-    포인터가 탭 위에 있어도 보인다.
+  - 저장 안 된 점은 일반 고정폭 탭에서 제목 앞에, 셸의 가운데 `TabBar::document_strip`에서 제목 뒤와 닫기 표시 사이에 놓는다.
+    키트가 `icon` 토큰으로 그리는 채운 동그라미다. 저장 안 된 항목은 선택이나 포인터 위치에 관계없이 점을 보인다.
   - 제목의 오른쪽: 닫기 표시(참고서 §9.2 `tabs.close_position` `right`). 닫을 수 있는 탭 위에 포인터가
-    있을 때 보인다(참고서 §9.2 `tabs.show_close_button` `hover`). 누르면 `TabCloseRequested { index }`를
+    있을 때 보인다(참고서 §9.2). 셸의 가운데 띠에서는 활성 문서 탭에도 보인다. 누르면 `TabCloseRequested { index }`를
     보내고 선택하지 않는다. 막대는 스스로 아무것도 지우지 않는다.
 - **툴팁은 탭마다 하나다.** 첫 줄은 `TabItem::tooltip`이고, 없으면 이름 전체다. 저장 안 된 항목에는
   `저장 안 됨` 줄이 더 붙는다. 포인터가 닫기 표시 위에 있으면 툴팁은 `닫기`다. 그런 탭의 이름은 자기
@@ -2382,7 +2426,7 @@ pub const DECORATION_PENDING_EDITS_MAX: usize = 256;    // 두 set_decorations �
 pub const MARK_MESSAGE_LINES_MAX: usize = 4;            // 메시지 띠가 보이는 메시지 줄. ux.md 4.8
 pub enum TokenKind { Keyword, Name, Command, Literal, Text, Comment }            // + Copy, Hash. ALL: 여섯
 pub struct TokenSpan { pub range: Range<usize>, pub kind: TokenKind }
-pub enum MarkStyle { Error, Warning, Info, Hint }                                // + Copy, Hash. ALL: 넷
+pub enum MarkStyle { Error, Warning, Unresolved, Info, Hint }                    // + Copy, Hash. ALL: 다섯
 pub struct Mark { pub range: Range<usize>, pub style: MarkStyle, pub label: SharedString,
     pub message: SharedString, pub has_fix: bool }
 pub struct MarkSegment { pub mark: usize, pub range: Range<usize> }              // 표시 하나의 한 줄 조각
@@ -2501,30 +2545,27 @@ pub struct TabSelected { pub index: usize, pub cause: TabSelectCause, pub change
   `frame().tokens`는 그린 줄에 닿는 토큰 범위와 칠한 토큰이다. 범위는 줄로 자르지 않고 28.5로 옮긴
   그대로 적는다.
 - **표시.** 표시는 그 범위에 밑줄이다. 밑줄의 색은 모양과 같은 이름의 상태 토큰(`error`, `warning`,
-  `info`, `hint`)이다(`ux.md` 9절의 토큰 대응). 밑줄은 곧은 선이고 두께 2 DIP이며 행의 맨 아래에
+  `info`, `hint`)이고 `Unresolved`는 `error` 색이다(`ux.md` 9절의 토큰 대응). 밑줄은 곧은 선이고 두께 2 DIP이며 행의 맨 아래에
   긋는다 [출발점]. 줄바꿈까지 이어지는 조각은 줄 끝에 빈칸 하나의 폭을 더하고, 빈 표시는 그 자리에
   빈칸 하나 폭의 밑줄이다 [출발점]. `frame().marks`는 칠한 밑줄마다 하나다. 그래서 밑줄이 보이는
   영역과 겹치지 않는 조각(보이는 영역의 아래 가장자리에 잘린 줄 같은 것)은 밑줄도 기록도 없다.
 - **메시지 띠.** 색은 유일한 신호가 아니다(`ux.md` 3절). 캐럿 아래의 첫 표시(28.7의 "아래")는
-  위젯 아래쪽의 띠에 글로 보인다: 그 모양의 아이콘과 표시의 `label`을 키트의 `StatusLabel`로, 그
-  뒤에 메시지를. 메시지에 줄바꿈이 있으면 줄마다 보이고 `MARK_MESSAGE_LINES_MAX`줄까지다. 더
+  위젯 아래쪽 띠에 심각도 아이콘과 주인이 준 진단 원문을 이 차례로 표시한다. `label`은 아이콘에
+  포인터를 올리면 툴팁으로 읽는다. 메시지에 줄바꿈이 있으면 줄마다 보이고 `MARK_MESSAGE_LINES_MAX`줄까지다. 더
   있으면 마지막으로 보인 줄 뒤에 `외 {n}줄`(`mark_more_lines_text`)이 붙고 `mark_message`가 두
   수(`lines_shown`, `lines_total`)를 기록한다. 그 표시 없이 메시지를 자르지 않는다. 띠보다 긴 한
   줄은 키트의 줄임 규칙(`TruncatedLabel`, 전체는 툴팁)을 따른다. 메시지 전체는 주인의 값이다.
   캐럿 아래에 표시가 없으면 띠가 없다(`mark_message: None`). 띠는 위젯 경계 안의 맨 아래 줄이고 그
   동안 글의 보이는 영역이 그만큼 줄어든다. 띠의 배치와 크기는 [출발점]이다: 바탕은
   `toolbar.background`이고 글과의 사이에 1 DIP의 `border` 선이 있다. 첫 줄은 `낡음`(낡았을 때),
-  모양의 아이콘과 낱말, 메시지의 첫 줄의 차례이고, 메시지의 나머지 줄이 그 아래에 하나씩 놓인다.
-- **빈 `label`**(S2-G1). 키트의 `StatusLabel`은 빈 글을 받지 않는다. 그래서 `label`이 빈 표시는 띠에
-  그 모양의 아이콘만 보이고 낱말이 없다. `mark_message.label`은 받은 그대로(빈 글)다. 낱말을 주는
-  것은 주인의 표다(28.12).
-- **아이콘** [출발점]. 키트의 아이콘 20개에서 고른다(`Icon::ALL`은 그대로다): `Error`는
-  `Icon::Error`, `Warning`은 `Icon::Warning`, `Info`와 `Hint`는 `Icon::Info`, 낡음은
-  `Icon::Refresh`, 메뉴 항목의 `note`는 `Icon::Warning`. `Info`와 `Hint`는 아이콘이 같고 낱말이
-  다르다. `ux.md` 3절은 라벨의 아이콘을 처음 쓰는 화면의 꾸러미가 고른다고 적는다. 그 기록은
-  28.17의 요청 2다.
+  심각도 아이콘, 메시지의 첫 줄 차례이고, 메시지의 나머지 줄이 그 아래에 하나씩 놓인다.
+- **빈 `label`**. 빈 라벨을 받으면 툴팁을 생략하고 아이콘과 진단 원문을 표시한다. `mark_message.label`은 주인이 준 값을 보존한다.
+- **아이콘**. `Error`, `Warning`, `Unresolved`, `Hint`는 도구 줄·상태 표시줄·Problems와 같은
+  `DiagnosticKind`의 아이콘과 색을 쓴다. 풀리지 않음은 붉은 물음표 원(`Icon::Unresolved`)이다.
+  진단 외의 `Info` 표시는 `Icon::Info`와 `info` 색을 쓴다. 낡음은 `Icon::Refresh`,
+  메뉴 항목의 `note`는 `Icon::Warning`이다.
 - **낡은 표시**(OD-5). 장식이 낡았으면(주인이 `stale`로 주었거나, 28.5의 편집 뒤) 밑줄은
-  `text.muted`이고, 메시지 띠는 낱말 앞에 `낡음`(`MARK_STALE_LABEL`)을 그 아이콘과 함께 단다. 그
+  `text.muted`이고, 메시지 띠는 진단 아이콘 앞에 `낡음`(`MARK_STALE_LABEL`)을 그 아이콘과 함께 단다. 그
   `낡음`은 키트의 `StatusLabel`이고 색조는 `Hint`다 [출발점]. 낡은 메시지를 지금의 진단으로 읽지
   않게 하고, 색만이 신호가 되지 않게 한다. `frame().decorations.stale`, 각 `EditorMarkFrame::stale`,
   `MarkMessageFrame::stale`이 기록한다. 토큰 색은 무엇도 주장하지 않으므로 받은 그대로 그린다.
@@ -3019,6 +3060,7 @@ pub const MENU_EMPTY: UiPhrase;              // "No items" / "항목 없음"
 - **창의 언어.** `UiLanguage`는 창의 표시 언어이고 `UiAppearance`가 쥔다. 그리기는 `UiStyle::language`로 읽는다. 문구는 사용자 값을 끼우기 전에 고른다: 파일 이름이나 장비의 응답이 라벨과 맞아떨어질 수 없다(`src/appearance.rs`의 문서 주석). `ui_format!`은 두 형식 문자열을 컴파일 때 검사하고, 끼우는 인자는 원래 바이트 그대로다.
 - **그린 글의 선택자.** 키트가 그리는 고정 문구, 툴팁의 글, 글 단추(아이콘만 있는 단추는 빼고), 비어 있는 입력 칸의 자리 문구, 고르기 목록의 행과 이유는 `text_selector(글)`을 디버그 선택자로 단다. 창 없는 시험은 `debug_bounds`로 그 글이 마지막 프레임에 그려졌는지 읽는다. 상태 표(`StatusLabel`)는 지금처럼 `status:{아이콘}:{글}`이다. 탭은 `tab:{라벨}`, 탭의 닫기 표시는 `tab-close:{라벨}`을 단다.
 - **오류 글.** 키트의 오류(`InputError`, `EditorError`, `ModalError`, `TabItemError`, `PickerError`, 표와 트리의 오류)는 `message_in(언어)`(또는 `text_in`)로 두 언어를 준다. 받는 쪽은 오류를 그대로 받아 창의 언어로 쓴다. 한국어를 고르던 이들의 `Display`(그래서 `std::error::Error`도)와 `debug_display::manual_outcome(word)`를 지웠다(S7-LANG4): 기본 언어는 없고 부르는 쪽이 `manual_outcome_in(언어, word)`처럼 창의 언어를 준다. 트리의 걸린 행이 그리는 결함의 글도 창의 언어다. 견본 창(`examples/gallery`)은 제품 화면이 아니고 자기 글이 한국어라 `PAGE_LANGUAGE`(한국어)를 이름 붙여 준다.
+- `InputError::unavailable_reason_in(lang)`은 설정 입력칸이 꺼진 이유를 준다. 영어 입력 한도 등 고정 이유는 소문자로 시작하고 `UTF-16` 약어는 그대로 쓴다.
 - **고정 어휘.** 키트는 `hbs_schema`를 모른다. 키트의 낱말 가운데 `ux.md` 3절에 든 것(`낡음`, `저장 안 됨`, `쓸 수 없음(이유)`의 틀)이 선언된 짝과 같은지는 `hbstudio`의 시험이 본다.
 
 ## 꾸러미 FX-UI1b (물결 2): 키트 몫
@@ -3159,3 +3201,49 @@ pub fn toggle_selector(on: bool, label: &str) -> String;   // "toggle:on:{label}
     바탕과 손잡이뿐이고, 각각 그 반경이다.
 - 실물의 모양(두 테마에서 꺼짐과 켜짐이 구분되는지, 각진 화면 안에서 어색하지 않은지)은 소유자 확인이다.
 - 소스: `src/toggle.rs`.
+
+## UIX 공통 부품 (ADR 0053)
+
+뷰는 창의 `Entity<UiAppearance>`를 읽어 같은 `UiStyle`로 그린다. `UiAppearance::set_depth`는 열린 창을 다시 그린다. `ButtonDepth`의 네 값은 `Flat`, `Bevel`, `SoftShadow`(기본), `Gradient`다.
+
+| 그릴 것 | API와 사용법 |
+|---|---|
+| 글 단추 | `Button::new(id, label, focus, appearance)`. 이름 전체의 너비를 쓰고 눌렀을 때 소유자의 동작을 호출한다. |
+| 아이콘 단추 | `.icon_only(Icon)`. 레이블은 툴팁에 남긴다. `.unavailable(Some(reason))`은 이유를 툴팁에 보이고 기존 거부 동작을 보존한다. |
+| 주 동작 | 마지막 확정 동작 하나에 `.kind(ButtonKind::Primary)`를 쓴다. |
+| 나뉜 고르기 | `style.segment_group().children(buttons)`. 각 단추에 `.kind(ButtonKind::Segment).selected(is_current)`와 원래의 포커스·동작을 준다. |
+| 떠 있는 면 | `style.floating(div())`. 메뉴, 펼친 목록, 툴팁, 모달은 현재 입체감과 테마의 테두리·그림자를 쓴다. |
+| 정보 구역 | `style.section(heading).child(style.section_row(label, value))`. 머리와 행 사이는 한 줄로 나눈다. 각 값 행의 위쪽에 선이 있고 마지막 행 아래는 구역 바깥선 하나다. 값에는 텍스트나 조작 부품을 넣는다. 원문은 `style.code_box(text)`에 넣는다. |
+| 글자 세 단계 | `style.metrics.title_size()`, `.body_size()`, `.secondary_size()`는 각각 UI 기준 크기의 1배, 0.875배, 0.78배에 해당하는 px 값이다. 구역 머리와 본문은 같은 크기이고 머리는 SemiBold다. |
+| 줄임 | 줄 폭이 제한된 이름은 `TruncatedLabel::new(id, full_text, appearance)`를 쓴다. 줄인 이름에도 전체 글이 툴팁으로 남는다. |
+| 동작 행 | `hbs_ui::action_row`는 행의 키보드 실행, 포인터 강조, 포커스 테두리와 툴팁을 처리한다. 환영 쪽의 시작·최근 폴더 행이 사용한다. |
+| 가운데 탭 띠 | `TabBar::document_strip`은 제목과 문서 표시에 맞춰 폭을 정한다. 활성 문서와 포인터 아래의 문서는 닫기 표시를 보이고 저장 안 된 점은 유지한다. 기본 `TabBar`는 고정폭 규칙을 쓴다. |
+
+앱과 키트 견본 창은 시작할 때 `install_fonts(cx)`로 IBM Plex Sans KR Regular·SemiBold와 D2Coding Regular를 등록한다. 편집기의 글리프 측정과 그리기는 같은 D2Coding을 쓴다. 등록에 실패하면 `FontInstallError::message_in(language)`가 고른 언어로 실패를 설명하고 네이티브 글꼴 시스템이 준 진단을 덧붙인다.
+
+`Table::with_focus`는 뷰가 소유한 포커스 핸들로 표를 만든다. 비동기 변환 뒤 줄 목록을 표로 바꾸는 경우에도 같은 핸들로 셸의 메뉴·팔레트와 표의 행 키를 이어 받을 수 있다.
+
+## 소유자 리뷰의 상태 표시와 동작 아이콘
+
+진단의 `icons::DiagnosticKind::{Error, Warning, Unresolved, Hint}`는 편집기·상태 표시줄·문제 층이 함께 쓰는 `icon()`과 `color()`를 정한다. 오류와 경고는 수가 알려지면 0도 보인다. 풀리지 않음과 힌트는 1개 이상일 때 보인다(`shows_zero()`). `Icon::StepInto`와 `StepOut`은 막대가 있는 화살표이고 이전·다음 실패는 단순 화살표다.
+
+좁은 패널 머리의 고르기는 `Menu::with_fitted_trigger()`로 닫힌 단추의 폭을 표시 이름에 맞춘다. 열린 목록은 항목에 필요한 너비를 쓴다. Project의 Tests·Folders처럼 여러 단추가 부제 옆에 놓이면 `Button::compact_padding()`으로 양쪽 안 여백을 줄이고 조작 높이를 유지한다.
+
+`Button::flush_start()`는 왼쪽 안쪽 여백을 없애 버튼의 첫 글자를 이웃 칸의 테에 맞춘다. 오른쪽 여백과 누를 수 있는 높이, 포커스와 툴팁은 그대로다.
+
+패널 머리의 단추는 `Button::new(id, "Pause  F6", focus, appearance).icon_only(Icon::Pause)`로 만든다. 꺼진 이유는 `.disabled_reason(Some(reason))`으로 넘기면 실행을 막고 툴팁에 이름·키와 이유가 뜬다. 패널에는 그 이유가 생긴 상태를 남긴다. 진단 수처럼 화면 글을 줄일 때는 `.status_item().icon(icon).icon_color(token).tooltip_label(full_label)`를 쓴다. 상태 표시줄의 패널 전환은 `.icon_only(icon).status_item().selected(selected)`다.
+
+Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`이며 안전 동작은 `Shield`다. 기록·디버그 동작에는 `UpArrow`, `DownArrow`, `GoToStart`, `StepBack`, `Run`, `StepOver`, `StepForward`, `GoToEnd`, `Pause`, `Square`, `Rerun`을 쓸 수 있다. `StatusLabel`은 키·값 줄에서 본문 크기의 맨 글, 상태 표시줄에서 보조 크기의 맨 글을 그린다. 테두리 칩은 `.chip()`으로 지정한다. 칩은 패널 바탕에 상태 글과 같은 색으로 1 DIP 테를 그린다. 경고 테는 One Dark `#DEC184`, One Light `#A48819`다. `UiMetrics::status_item_gap()`은 상태 표시줄에서 이웃한 두 항목의 내용 사이 거리다. 편집기 도구 줄에서 진단 수와 팩 상태를 이만큼 떨어뜨리고, 팩에는 `Icon::Pack`과 상태 색조를 쓴다. `status_group_gap()`은 구분선을 포함하는 무리 사이 거리다.
+
+
+### 설정 창에 쓰는 입력과 틀
+
+`TextInput::with_leading_icon`은 입력 영역의 왼쪽에 아이콘 자리를 남긴다. `inline_number()`는 두 단추 사이의 수치를 가운데 정렬하고 포커스가 오면 테를 그린다. 숫자 직접 입력, 선택, 한글 조합과 잘못된 원문 표시는 일반 입력 칸과 같은 경로를 쓴다. `DialogFrame::standalone()`은 독립 창의 가용 공간을 채운다. 머리의 닫기와 바닥의 상태·동작은 공통 틀이 그리고, 독립 창이 Esc·Ctrl+W와 본문 스크롤을 맡는다.
+
+## 메뉴·대화
+
+- `MenuEntry::disabled_in(english, korean)`은 두 언어의 이유를 보관한다. `label_in(language)`는 이름, `reason_in(language)`는 이유다. 메뉴와 고르기 목록은 오른쪽 보조 글 칸에 꺼진 이유를 보이고, 쓸 수 있는 행에는 그 자리에 키를 보인다. 구분선은 행 사이에 위아래 여백을 두며 키로 고르지 않는다. 포인터로 펼치면 올려둔 행, 화살표로 옮기면 활성 행을 표시한다.
+- 팔레트와 파일 찾기는 `modal::picker_layer`를 쓴다. 기본 UI 14에서 찾기 줄은 33.6px, 행은 25px, 상자 폭은 최대 620px이며 창이 좁아지면 줄어든다. 찾기 줄의 돋보기 옆에서 원래의 IME 텍스트 입력을 사용한다.
+- 폼을 제공하는 뷰는 `hbs_ui::modal::DialogFrame::new(style, title, body, on_cancel)`을 그린다. `title`은 현재 언어의 제목, `body`는 폼과 그 스크롤 영역이다. `on_cancel: Fn(&mut Window, &mut App) + 'static`에 취소 동작을 준다. 머리 오른쪽의 × Esc와 자식이 처리하지 않은 Escape가 이 동작을 한 번 부른다. `.status(text)`는 바닥 왼쪽의 흐린 보조 글, 반복 가능한 `.left(element)`와 `.right(element)`는 왼쪽·오른쪽 순서대로 놓이는 동작이다. 이전은 왼쪽, 취소와 주 동작은 오른쪽에 둔다. 뷰가 단추의 가용성과 저장·취소를 결정하고, 셸의 `overlay_layer`가 뒤를 가리는 막과 위치를 정한다.
+
+편집기 줄 번호 칸은 최소 56 DIP이며 숫자는 오른쪽에 맞춘다. 줄 번호 오른쪽과 코드 사이에는 14 DIP가 있다. 큰 줄 번호나 중단점·실행 위치 표시가 있으면 필요한 만큼 칸을 넓힌다.

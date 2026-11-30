@@ -67,8 +67,8 @@ fn the_right_button_opens_the_context_menu_in_each_language(cx: &mut TestAppCont
         (
             "en",
             ["Cut", "Copy", "Paste", "Select all", "Edit structure"],
-            "Unavailable (No selection)",
-            "Unavailable (No text on the clipboard)",
+            "Unavailable (no selection)",
+            "Unavailable (no text on the clipboard)",
         ),
     ] {
         let scratch = ScratchApp::new(&format!("fx-auth-menu-{code}"));

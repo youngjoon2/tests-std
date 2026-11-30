@@ -103,13 +103,23 @@ fn risk_needs_an_individual_confirmation_and_rejecting_a_row_removes_it_from_bul
             .update(cx, |l, cx| l.select(1, cx).unwrap());
     });
     cx.run_until_parked();
+    let count = model.read_with(&app, |model, _| model.review().entries());
+    let heading = hbs_ui::text_selector(&format!("Changes {count} · Claude · turn 1"));
+    assert!(
+        cx.debug_bounds(Box::leak(heading.into_boxed_str()))
+            .is_some()
+    );
     for (lang, expected) in [
         (hbs_ui::UiLanguage::English, "Weaker observation"),
         (hbs_ui::UiLanguage::Korean, "관측 약화"),
     ] {
         cx.update(|w, cx| {
             let appearance = panel.read(cx).appearance.clone();
-            appearance.update(cx, |a, cx| a.set_language(lang, cx));
+            appearance.update(cx, |a, cx| {
+                let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+                a.set_fonts(font, font, cx);
+                a.set_language(lang, cx);
+            });
             panel.update(cx, |_, cx| cx.notify());
             w.refresh();
         });
@@ -124,6 +134,7 @@ fn risk_needs_an_individual_confirmation_and_rejecting_a_row_removes_it_from_bul
                     .any(|s| s.as_ref() == expected)
             );
         });
+        assert!(cx.debug_bounds("review-detail").is_some());
     }
     cx.update(|w, cx| panel.read(cx).focus_handle(cx).focus(w, cx));
     press(&mut cx, "alt-y");
@@ -231,10 +242,7 @@ fn fragments_of_one_file_are_told_apart_and_compared_line_by_line() {
     let mut cx = VisualTestContext::from_window(window.into(), &app);
     cx.run_until_parked();
     cx.update(|w, cx| w.draw(cx).clear(cx));
-    for row in ["example.hbt · 줄 3 → 3", "example.hbt · 줄 5 → 5–6"] {
-        let selector: &'static str = Box::leak(hbs_ui::text_selector(row).into_boxed_str());
-        assert!(cx.debug_bounds(selector).is_some(), "{row}");
-    }
+    assert!(cx.debug_bounds("text:example.hbt").is_some());
     cx.update(|_, cx| {
         panel
             .read(cx)
@@ -246,10 +254,10 @@ fn fragments_of_one_file_are_told_apart_and_compared_line_by_line() {
     cx.update(|w, cx| w.draw(cx).clear(cx));
     let drawn = cx.update(|_, cx| panel.read(cx).painted_text());
     for line in [
-        "줄 5 → 5–6",
-        "- 5:     wait 2 s",
-        "+ 5:     wait 6 s",
-        "+ 6:     wait 7 s",
+        "5줄 → 5–6줄",
+        "- 5      wait 2 s",
+        "+ 5      wait 6 s",
+        "+ 6      wait 7 s",
     ] {
         assert!(
             drawn.iter().any(|t| t.as_ref() == line),
@@ -257,7 +265,7 @@ fn fragments_of_one_file_are_told_apart_and_compared_line_by_line() {
         );
     }
     assert!(
-        !drawn.iter().any(|t| t.as_ref() == "- 3:     wait 1 s"),
+        !drawn.iter().any(|t| t.as_ref() == "- 3      wait 1 s"),
         "the other fragment's lines: {drawn:?}"
     );
     // A pure insertion and a removal say so.
@@ -266,7 +274,7 @@ fn fragments_of_one_file_are_told_apart_and_compared_line_by_line() {
         after: Some((4, 4)),
         lines: Arc::from([]),
     };
-    assert_eq!(place_text(hbs_ui::UiLanguage::Korean, &added), "줄 4 추가");
+    assert_eq!(place_text(hbs_ui::UiLanguage::Korean, &added), "4줄 추가");
     assert_eq!(
         place_text(
             hbs_ui::UiLanguage::English,
@@ -276,7 +284,7 @@ fn fragments_of_one_file_are_told_apart_and_compared_line_by_line() {
                 lines: Arc::from([]),
             }
         ),
-        "Lines 2–3 removed"
+        "lines 2–3 removed"
     );
 }
 
@@ -366,16 +374,15 @@ fn a_fragment_of_many_lines_draws_only_the_lines_in_view() {
         (drawn, lines)
     };
     let (drawn, lines) = painted(&mut cx);
+    assert!(drawn.iter().any(|t| t.as_ref() == "3–602줄"), "{drawn:?}");
+    let detail = cx.debug_bounds("review-detail-lines").unwrap();
+    let visible_bound = (f32::from(detail.size.height) / 10.0).ceil() as usize + 2;
     assert!(
-        drawn.iter().any(|t| t.as_ref() == "줄 3–602 → 3–602"),
-        "{drawn:?}"
-    );
-    assert!(
-        (1..=20).contains(&lines.len()),
+        (1..=visible_bound).contains(&lines.len()),
         "{} changed lines painted",
         lines.len()
     );
-    assert_eq!(lines[0], "- 3:     wait 1 s");
+    assert_eq!(lines[0], "- 3      wait 1 s");
     let detail = cx
         .debug_bounds("review-detail-lines")
         .unwrap_or_else(|| panic!("the detail's lines were not drawn"));
@@ -385,14 +392,16 @@ fn a_fragment_of_many_lines_draws_only_the_lines_in_view() {
         ..Default::default()
     });
     let (_, lines) = painted(&mut cx);
+    let detail = cx.debug_bounds("review-detail-lines").unwrap();
+    let visible_bound = (f32::from(detail.size.height) / 10.0).ceil() as usize + 2;
     assert!(
-        (1..=20).contains(&lines.len()),
+        (1..=visible_bound).contains(&lines.len()),
         "{} changed lines painted",
         lines.len()
     );
     assert_eq!(
         lines.last().map(String::as_str),
-        Some("+ 602:     wait 2 s")
+        Some("+ 602      wait 2 s")
     );
 }
 
@@ -403,6 +412,7 @@ fn a_fragment_of_many_lines_draws_only_the_lines_in_view() {
 #[test]
 fn a_new_file_row_and_its_source_are_in_each_language() {
     let file = NewFileRow {
+        origin: None,
         card: 3,
         target: "tests/old.hbt".into(),
         source: "legacy/old.csv".into(),
@@ -428,6 +438,10 @@ fn a_new_file_row_and_its_source_are_in_each_language() {
         new_files: Arc::from([file]),
         ..ReviewSnapshot::default()
     };
+    assert_eq!(
+        review_headings(&review)[0].as_ref(),
+        "Changes 1 · Unknown (proposal origin unavailable)"
+    );
     assert_eq!(acceptance(&review, 0), Some((true, true)));
     assert_eq!(acceptance(&review, 1), None);
 }
@@ -441,6 +455,7 @@ fn a_new_file_row_and_its_source_are_in_each_language() {
 fn a_stale_new_file_says_its_analysis_is_stale() {
     use hbs_ui::UiLanguage::{English, Korean};
     let file = |stale: bool| NewFileRow {
+        origin: None,
         card: 1,
         target: "tests/old.hbt".into(),
         source: "legacy/old.csv".into(),
@@ -462,7 +477,7 @@ fn a_stale_new_file_says_its_analysis_is_stale() {
     );
     assert_eq!(
         accept_refusal(English, &review(true), Some(0)),
-        "Stale analysis"
+        "stale analysis"
     );
     assert_eq!(
         accept_refusal(Korean, &review(false), Some(0)),

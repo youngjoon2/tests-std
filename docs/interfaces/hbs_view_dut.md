@@ -63,3 +63,17 @@ pub struct NewProjectOffer { pub name: String, pub detail: Option<String>, pub r
 
 - `NewProjectWizard::fill_names(project, profile, window, cx)`: AI 조작 `new_project`가 연 마법사에 1단계의 프로젝트 이름과 2단계의 DUT 프로필 이름을 채운다(폴더는 `new`가 채운다). 마법사는 1단계에 남고 아무것도 검사하지 않는다: 사람의 [다음]이 사람이 적은 글처럼 칸을 본다. 칸이 받지 않는 글은 칸에 들지 않고 상태 줄이 그 까닭을 말한다(폴더와 같다). 3·4단계와 [만들기]는 사람이 한다.
 - 시험: `hbstudio`의 `tests/aic_p`(`wizard::the_wizard_opens_with_its_first_fields_and_its_close_does_not_perform`)가 단계와 칸 셋의 값을 본다.
+
+## 내용 화면 배치 (UIX-B)
+
+프로필 항목은 문서 명령 아래의 구역에 표시한다. 편집 가능한 로컬 항목을 고르면 입력을 열고 읽기 전용 상태의 사유는 기존 위치에서 보인다.
+
+## 소유자 리뷰 회차의 표시
+
+도구 줄에는 문서 이름과 원본 경로 툴팁이 있다. 현재 프로필의 출처는 항목 구역에서 한 번만 밝힌다. 상속한 값과 저장본에서 바뀐 값은 각각의 원본과 함께 표시한다.
+
+프로필의 키와 값은 고정 높이로 가상화한 두 칸이다. 값은 내용 글꼴로 표시한다. Enter나 두 번 누르기로 편집하고 Ctrl+C는 선택한 키와 표시 값을 함께 복사한다.
+
+조립은 `DutView::editor_toolbar`에 문서 경로를 넘겨 경로 및 열기·되돌리기·다시하기·저장을 셸의 하위 보기 선택과 같은 도구 줄에 놓는다.
+
+폼의 속성명은 흐린 글이며 값들은 같은 열에서 시작한다.

@@ -27,8 +27,11 @@
 mod analysis;
 mod bench_document;
 mod bench_pins;
-pub use bench_pins::{saved_bench_devices, saved_bench_files};
+pub use bench_pins::{
+    saved_bench_declaration, saved_bench_devices, saved_bench_files, saved_bench_roles,
+};
 pub use hbs_bench::AddressProblem;
+pub use hbs_bench::{Bench as BenchDeclaration, DutProfile as BenchRolesProfile};
 mod example;
 pub use example::{ExampleProject, create_welcome_example};
 mod made;
@@ -67,6 +70,7 @@ mod folders;
 mod form;
 mod ids;
 mod index;
+pub use index::ProjectProfile;
 mod navigator;
 mod project;
 mod project_check;
@@ -84,6 +88,9 @@ mod version;
 
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
+
+/// Script token classes carried by the workspace analysis snapshot.
+pub use hbs_script::TokenClass as ScriptTokenClass;
 
 pub use analysis::{
     ANALYSES_RUNNING_MAX, Analysis, AnalysisError, AnalysisEvent, AnalysisInput, AnalysisKey,
@@ -207,11 +214,11 @@ pub use registry::{
 };
 pub use run_inputs::{RunInputs, RunInputsReason, RunInputsState, run_folder};
 pub use settings::{
-    BrokenFile, CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, Language, PathReason, PathUse,
-    SETTING_KEYS, SETTINGS_FILE, SETTINGS_MAX_BYTES, SettingFault, SettingKey, SettingState,
-    SettingValue, Settings, SettingsError, SettingsEvent, SettingsFile, SettingsSnapshot,
-    SettingsWriteFailure, Stored, THEME_MODE_DEFAULT, THEME_MODE_WORDS, ThemeModeSetting,
-    UI_FONT_DEFAULT, UnknownSetting, WriteRefusal,
+    BrokenFile, ButtonDepthSetting, CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, FontZoom,
+    Language, PathReason, PathUse, SETTING_KEYS, SETTINGS_FILE, SETTINGS_MAX_BYTES, SettingFault,
+    SettingKey, SettingState, SettingValue, Settings, SettingsError, SettingsEvent, SettingsFile,
+    SettingsSnapshot, SettingsWriteFailure, Stored, THEME_MODE_DEFAULT, THEME_MODE_WORDS,
+    ThemeModeSetting, UI_FONT_DEFAULT, UnknownSetting, WriteRefusal,
 };
 pub use snapshot::{DocumentEvent, DocumentSnapshot};
 pub use ui_state::{

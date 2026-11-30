@@ -27,17 +27,15 @@ pub(super) fn choice_reason(models: &super::Models, cx: &App) -> Option<hbs_ui::
         .as_ref()
         .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
     {
-        let [english, korean] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
-            .map(|lang| hbs_schema::language::StatusWord::Running.label_with(lang.labels()));
-        Some(hbs_ui::UiPhrase::new(english, korean))
+        Some(hbs_ui::UiPhrase::new("running", "실행 중"))
     } else if station.bench.stale {
         Some(hbs_ui::UiPhrase::new(
-            "The current bench state is unknown",
+            "the current bench state is unknown",
             "현재 벤치 상태를 확인할 수 없음",
         ))
     } else if station.bench.pending.is_some() {
         Some(hbs_ui::UiPhrase::new(
-            "Waiting for a bench reply",
+            "waiting for a bench reply",
             "벤치 요청의 응답을 기다리는 중",
         ))
     } else {
@@ -74,21 +72,11 @@ impl Assembly {
             target.into(),
         ];
         let unavailable = self.choice_unavailable(cx);
-        let labels = match unavailable {
-            Some(reason) => labels.map(|label| {
-                hbs_ui::ui_format!(
-                    lang,
-                    "{label} · Unavailable ({reason})",
-                    "{label} · 쓸 수 없음({reason})"
-                )
-                .into()
-            }),
-            None => labels,
-        };
+        let reason = unavailable.map(|reason| {
+            hbs_ui::ui_format!(lang, "Unavailable ({reason})", "쓸 수 없음({reason})").into()
+        });
         self.in_main_window(cx, |shell, _, cx| {
-            shell.update(cx, |s, cx| {
-                s.set_context_choices(labels, unavailable.is_none(), cx)
-            })
+            shell.update(cx, |s, cx| s.set_context_choices(labels, reason, cx))
         });
     }
     pub(super) fn pick_context(&mut self, pick: ContextChoice, cx: &mut Context<Self>) {

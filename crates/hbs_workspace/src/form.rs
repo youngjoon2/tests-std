@@ -346,7 +346,7 @@ impl FormSources {
         use hbs_catalog::{CommandId, CommandKind, CommandOrigin};
         use hbs_plan::{CallOrigin, FormCommand};
         let no_declaration =
-            || help_unavailable("Command declaration not found", "명령 선언을 찾을 수 없음");
+            || help_unavailable("command declaration not found", "명령 선언을 찾을 수 없음");
         match command {
             FormCommand::Action {
                 type_id,
@@ -392,7 +392,7 @@ impl FormSources {
                     .and_then(|ty| ty.stream(stream))
                     .ok_or_else(|| {
                         help_unavailable(
-                            "Stream declaration not found",
+                            "stream declaration not found",
                             "스트림 선언을 찾을 수 없음",
                         )
                     })?;
@@ -414,7 +414,7 @@ impl FormSources {
                             .find(|c| c.id == *id)
                             .ok_or_else(|| {
                                 help_unavailable(
-                                    "Pack command declaration not found",
+                                    "pack command declaration not found",
                                     "팩 명령 선언을 찾을 수 없음",
                                 )
                             })?;
@@ -425,7 +425,7 @@ impl FormSources {
                         *file,
                         name.as_str().strip_prefix("dut.").ok_or_else(|| {
                             help_unavailable(
-                                "Could not read the DUT procedure name",
+                                "could not read the DUT procedure name",
                                 "DUT 절차 이름을 읽지 못함",
                             )
                         })?,
@@ -434,7 +434,7 @@ impl FormSources {
                 };
                 let file = self.files.get(file as usize).ok_or_else(|| {
                     help_unavailable(
-                        "Could not read the group source file",
+                        "could not read the group source file",
                         "그룹 원문 파일을 읽지 못함",
                     )
                 })?;
@@ -443,7 +443,7 @@ impl FormSources {
                 }).ok_or_else(no_declaration)?;
                 let id = CommandId {
                     name: hbs_schema::TypeName::new(group).ok_or_else(|| {
-                        help_unavailable("Could not read the group name", "그룹 이름을 읽지 못함")
+                        help_unavailable("could not read the group name", "그룹 이름을 읽지 못함")
                     })?,
                     major: None,
                 };
@@ -451,15 +451,15 @@ impl FormSources {
                     hbs_catalog::group_command(id, node, &file.text, origin, &self.registry)
                         .map_err(|error| match error {
                             hbs_catalog::GroupCommandError::NotAGroup => {
-                                help_unavailable("Not a group definition", "그룹 정의가 아님")
+                                help_unavailable("not a group definition", "그룹 정의가 아님")
                             }
                             hbs_catalog::GroupCommandError::NotInDocument => help_unavailable(
-                                "The group definition is not in the current source",
+                                "the group definition is not in the current source",
                                 "그룹 정의가 현재 원문에 없음",
                             ),
                             hbs_catalog::GroupCommandError::Param { line, diagnostic } => {
                                 hbs_schema::human_text!(
-                                    |lang| "Group argument line {line} · {}",
+                                    |lang| "group argument line {line} · {}",
                                     "그룹 인자 {line}줄 · {}",
                                     diagnostic.message_in(lang)
                                 )

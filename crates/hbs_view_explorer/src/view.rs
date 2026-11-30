@@ -109,6 +109,9 @@ struct Shown {
 
 /// The three values one build is made from (49.6 item 5).
 struct Inputs {
+    chosen: Option<Arc<Path>>,
+    folders: bool,
+    sections: [bool; 3],
     lang: hbs_ui::UiLanguage,
     snapshot: Arc<ProjectSnapshot>,
     expanded: Arc<ExpandedSet>,
@@ -123,6 +126,22 @@ struct Built {
 
 /// The explorer panel (49.2): the tag filter field, the state line and the tree.
 pub struct ExplorerView {
+    chosen: Option<Arc<Path>>,
+    context_subscription: Option<Subscription>,
+    selection_subscriptions: Vec<Subscription>,
+    caret_documents: Option<(
+        Entity<hbs_workspace::Documents>,
+        Entity<hbs_workspace::Analysis>,
+    )>,
+    caret_task: Option<gpui::Task<()>>,
+    caret_pending: bool,
+    caret_target: Option<(u64, u32, Option<u32>)>,
+    folders: bool,
+    root_open: bool,
+    sections: [bool; 3],
+    mode_focus: [FocusHandle; 2],
+    root_focus: FocusHandle,
+    docked_tools: bool,
     lang: hbs_ui::UiLanguage,
     services: ExplorerServices,
     appearance: Entity<UiAppearance>,
@@ -218,6 +237,22 @@ impl ExplorerView {
         ];
         let state = services.project.read(cx).state();
         let mut view = ExplorerView {
+            chosen: None,
+            context_subscription: None,
+            selection_subscriptions: Vec::new(),
+            caret_documents: None,
+            caret_task: None,
+            caret_pending: false,
+            caret_target: None,
+            folders: false,
+            root_open: true,
+            sections: [true; 3],
+            docked_tools: false,
+            root_focus: hbs_ui::focus_handle(tab_index + 5, cx),
+            mode_focus: [
+                cx.focus_handle().tab_stop(true),
+                cx.focus_handle().tab_stop(true),
+            ],
             lang,
             services,
             appearance,
@@ -238,6 +273,33 @@ impl ExplorerView {
         };
         view.show_state(true, cx);
         view
+    }
+
+    /// The project tree's chosen badge follows the same context as Run setup.
+    pub fn bind_context(
+        &mut self,
+        context: &Entity<hbs_workspace::WorkspaceContext>,
+        cx: &mut Context<Self>,
+    ) {
+        self.context_subscription = Some(cx.subscribe(
+            context,
+            |v, _, event: &hbs_workspace::ContextEvent, cx| {
+                let hbs_workspace::ContextEvent::Changed(snapshot) = event;
+                if v.chosen != snapshot.dut {
+                    v.chosen = snapshot.dut.clone();
+                    v.start_build(cx);
+                }
+            },
+        ));
+        self.chosen = context.read(cx).snapshot().dut.clone();
+        self.start_build(cx);
+    }
+    pub fn show_folders(&mut self, folders: bool, cx: &mut Context<Self>) {
+        if self.folders != folders {
+            self.folders = folders;
+            self.start_build(cx);
+            cx.notify();
+        }
     }
 
     /// Makes `tags` the filter text in effect (49.5). The field calls it on every change of
@@ -267,6 +329,7 @@ impl ExplorerView {
         self.show_state(!same, cx);
         // The previous state may hold the last handle of a large snapshot.
         release(previous, cx);
+        self.select_caret(cx);
         cx.notify();
     }
 
@@ -282,6 +345,30 @@ impl ExplorerView {
             dropped: self.dropped,
             tree: self.tree_drawn.then(|| self.tree.read(cx).frame()),
         }
+    }
+
+    /// Expand the visible folder or indexed file with this project-relative path. Uses the
+    /// same expansion and asynchronous row build as the disclosure in the tree.
+    pub fn expand_entry(&mut self, path: &Path, cx: &mut Context<Self>) -> bool {
+        let row = self
+            .shown
+            .source
+            .rows()
+            .iter()
+            .find(|row| {
+                matches!(
+                    row.kind,
+                    ExplorerRowKind::Folder { .. } | ExplorerRowKind::File { expanded: Some(_) }
+                ) && self
+                    .entry(row)
+                    .is_some_and(|(_, entry)| entry.as_ref() == path)
+            })
+            .cloned();
+        let Some(row) = row.filter(|_| !self.folders || self.tags.is_empty()) else {
+            return false;
+        };
+        self.set_expanded(&row, true, cx);
+        true
     }
 
     /// The focus handle of the filter field. The view's own handle (`Focusable`) is the
@@ -319,6 +406,9 @@ impl ExplorerView {
             return;
         };
         let inputs = Inputs {
+            chosen: self.chosen.clone(),
+            folders: self.folders,
+            sections: self.sections,
             lang: self.lang,
             snapshot: Arc::clone(snapshot),
             expanded: Arc::clone(&self.expanded),
@@ -326,13 +416,25 @@ impl ExplorerView {
         };
         self.builds += 1;
         let building = cx.background_spawn(async move {
-            let rows = visible_rows(
-                inputs.lang,
-                &inputs.snapshot,
-                &inputs.expanded,
-                &inputs.tags,
-            );
-            let source = ExplorerSource::new(Some(inputs.snapshot.generation()), rows.into());
+            let rows = if inputs.folders {
+                visible_rows(
+                    inputs.lang,
+                    &inputs.snapshot,
+                    &inputs.expanded,
+                    &inputs.tags,
+                )
+            } else {
+                crate::script_rows(
+                    inputs.lang,
+                    &inputs.snapshot,
+                    &inputs.expanded,
+                    &TagFilter::default(),
+                    inputs.sections,
+                    inputs.chosen.as_deref(),
+                )
+            };
+            let source = ExplorerSource::new(Some(inputs.snapshot.generation()), rows.into())
+                .with_language(inputs.lang);
             Built { inputs, source }
         });
         cx.spawn(async move |view, cx| {
@@ -356,7 +458,10 @@ impl ExplorerView {
     fn finish_build(&mut self, built: Built, cx: &mut Context<Self>) {
         let Built { inputs, source } = built;
         let current = shown_snapshot(&self.state).is_some_and(|snapshot| {
-            self.lang == inputs.lang
+            self.chosen == inputs.chosen
+                && self.folders == inputs.folders
+                && self.sections == inputs.sections
+                && self.lang == inputs.lang
                 && Arc::ptr_eq(snapshot, &inputs.snapshot)
                 && (Arc::ptr_eq(&self.expanded, &inputs.expanded)
                     || *self.expanded == *inputs.expanded)
@@ -364,6 +469,7 @@ impl ExplorerView {
         });
         if current {
             self.show(source, Some(Arc::clone(&inputs.snapshot)), cx);
+            self.select_caret(cx);
         } else {
             self.dropped += 1;
             release(source, cx);
@@ -391,7 +497,14 @@ impl ExplorerView {
     /// Expands or collapses the folder or test file of `row` (49.8 item 2). While a filter is
     /// set nothing changes: the filter decides the rows (49.5 item 4).
     fn set_expanded(&mut self, row: &ExplorerRow, expand: bool, cx: &mut Context<Self>) {
-        if !self.tags.is_empty() {
+        if let ExplorerRowKind::Section { section, .. } = row.kind {
+            if self.sections[section.index()] != expand {
+                self.sections[section.index()] = expand;
+                self.start_build(cx);
+            }
+            return;
+        }
+        if self.folders && !self.tags.is_empty() {
             return;
         }
         if !matches!(
@@ -418,11 +531,24 @@ impl ExplorerView {
     /// Activates `row` (49.8 item 3).
     fn activate(&mut self, row: &ExplorerRow, cx: &mut Context<Self>) {
         let target = match row.kind {
-            ExplorerRowKind::Folder { expanded } => {
+            ExplorerRowKind::Folder { expanded } | ExplorerRowKind::Section { expanded, .. } => {
                 self.set_expanded(row, !expanded, cx);
                 return;
             }
-            ExplorerRowKind::File { .. } | ExplorerRowKind::Link => NavTarget::Start,
+            ExplorerRowKind::Group { ordinal } => {
+                let Some((_, line)) = self
+                    .shown
+                    .snapshot
+                    .as_ref()
+                    .and_then(|s| s.groups(row.entry?).get(ordinal))
+                else {
+                    return;
+                };
+                NavTarget::Line(*line)
+            }
+            ExplorerRowKind::ProfileDetail { .. }
+            | ExplorerRowKind::File { .. }
+            | ExplorerRowKind::Link => NavTarget::Start,
             // A test row names a test of the index its source was built from.
             ExplorerRowKind::Test => match self.test_key(row) {
                 Some(key) => NavTarget::Test(key),
@@ -462,9 +588,148 @@ impl ExplorerView {
         Some(test.key.clone())
     }
 
+    /// Follow the same editor selection used by Outline, without sending a navigation request.
+    pub fn bind_documents(
+        &mut self,
+        documents: Entity<hbs_workspace::Documents>,
+        analysis: Entity<hbs_workspace::Analysis>,
+        cx: &mut Context<Self>,
+    ) {
+        self.selection_subscriptions.clear();
+        self.selection_subscriptions
+            .push(cx.subscribe(&self.services.navigator, |v, _, e, cx| {
+                if matches!(e, hbs_workspace::NavigatorEvent::SelectionChanged(_)) {
+                    v.follow_caret(cx);
+                }
+            }));
+        self.selection_subscriptions
+            .push(cx.subscribe(&analysis, |v, _, e, cx| {
+                if let hbs_workspace::AnalysisEvent::Updated { id, .. } = e
+                    && v.services
+                        .navigator
+                        .read(cx)
+                        .selection()
+                        .is_some_and(|s| s.document == *id)
+                {
+                    v.follow_caret(cx);
+                }
+            }));
+        self.caret_documents = Some((documents, analysis));
+        self.follow_caret(cx);
+    }
+    fn follow_caret(&mut self, cx: &mut Context<Self>) {
+        self.caret_task.take();
+        let Some((documents, analysis)) = &self.caret_documents else {
+            return;
+        };
+        let Some(selection) = self.services.navigator.read(cx).selection() else {
+            return;
+        };
+        let Some(document) = documents.read(cx).snapshot(selection.document) else {
+            return;
+        };
+        let Some(project) = shown_snapshot(&self.state).cloned() else {
+            return;
+        };
+        let Ok(relative) = document.path.strip_prefix(project.root()) else {
+            self.caret_target = None;
+            return;
+        };
+        let path: Arc<Path> = relative.into();
+        let analysis = analysis
+            .read(cx)
+            .snapshot(selection.document)
+            .filter(|a| a.key.revision == selection.revision);
+        let generation = project.generation();
+        let job = cx.background_spawn(async move {
+            let entry =
+                u32::try_from(project.entries().iter().position(|e| e.path == path)?).ok()?;
+            let key = analysis.as_ref().and_then(|a| {
+                let offset = selection
+                    .range
+                    .map(|r| r.start)
+                    .or_else(|| document.text.line(selection.line).map(|l| l.range.start))?;
+                let end = a.outline.partition_point(|r| r.range.start <= offset);
+                a.outline[..end]
+                    .iter()
+                    .rev()
+                    .find(|r| r.depth == 0)?
+                    .test
+                    .as_ref()
+            });
+            let test = match (project.index(entry), key) {
+                (Some(FileIndex::Tests(tests)), Some(key)) => tests
+                    .iter()
+                    .position(|t| &t.key == key)
+                    .and_then(|i| u32::try_from(i).ok()),
+                _ => None,
+            };
+            Some((entry, test, path))
+        });
+        self.caret_task = Some(cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |v, cx| {
+                if shown_snapshot(&v.state).is_none_or(|s| s.generation() != generation) {
+                    return;
+                }
+                let Some((entry, test, path)) = result else {
+                    v.caret_target = None;
+                    return;
+                };
+                let target = Some((generation, entry, test));
+                if target == v.caret_target {
+                    return;
+                }
+                v.caret_target = target;
+                v.caret_pending = true;
+                let expanded = Arc::make_mut(&mut v.expanded);
+                let mut changed = v.folders && !v.root_open;
+                if v.folders {
+                    v.root_open = true;
+                }
+                for folder in path
+                    .ancestors()
+                    .skip(usize::from(test.is_none()))
+                    .take_while(|p| !p.as_os_str().is_empty())
+                {
+                    changed |= expanded.insert(folder.into());
+                }
+                if !v.folders && test.is_some() && !v.sections[crate::Section::Tests.index()] {
+                    v.sections[crate::Section::Tests.index()] = true;
+                    changed = true;
+                }
+                if changed {
+                    v.start_build(cx);
+                } else {
+                    v.select_caret(cx);
+                }
+            });
+        }));
+    }
+    fn select_caret(&mut self, cx: &mut Context<Self>) {
+        if self.caret_pending
+            && let Some((generation, entry, test)) = self.caret_target
+        {
+            let id = if let Some(test) = test {
+                format!("{generation}.{entry}.{test}")
+            } else {
+                format!("{generation}.{entry}")
+            };
+            if self.shown.source.position(&id).is_some() {
+                self.caret_pending = false;
+                self.tree.update(cx, |tree, cx| {
+                    let _ = tree.select(&id, cx);
+                });
+            }
+        }
+    }
+
     fn project_event(&mut self, _: Entity<Project>, event: &ProjectEvent, cx: &mut Context<Self>) {
         match event {
-            ProjectEvent::Changed(state) => self.set_project_state(Arc::clone(state), cx),
+            ProjectEvent::Changed(state) => {
+                self.set_project_state(Arc::clone(state), cx);
+                self.follow_caret(cx);
+            }
             ProjectEvent::InputsChanged(_) => {}
         }
     }
@@ -554,6 +819,57 @@ impl Focusable for ExplorerView {
     }
 }
 
+struct ExplorerTools {
+    view: Entity<ExplorerView>,
+    _changed: gpui::Subscription,
+}
+impl Render for ExplorerTools {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.view.update(cx, |v, cx| v.mode_tools(cx))
+    }
+}
+impl ExplorerView {
+    /// Mount the Tests/Folders selector in the shell's panel header.
+    pub fn header_tools(&mut self, cx: &mut Context<Self>) -> gpui::AnyView {
+        self.docked_tools = true;
+        let view = cx.entity();
+        cx.notify();
+        cx.new(|cx| ExplorerTools {
+            _changed: cx.observe(&view, |_, _, cx| cx.notify()),
+            view,
+        })
+        .into()
+    }
+    fn mode_tools(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let style = self.appearance.read(cx).snapshot();
+        style
+            .segment_group()
+            .children(
+                [
+                    (false, self.lang.label("Tests", "테스트")),
+                    (true, self.lang.label("Folders", "폴더")),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(i, (folders, label))| {
+                    let view = cx.weak_entity();
+                    hbs_ui::Button::new(
+                        ("project-mode", i),
+                        label,
+                        &self.mode_focus[i],
+                        self.appearance.clone(),
+                    )
+                    .kind(hbs_ui::ButtonKind::Segment)
+                    .compact_padding()
+                    .selected(self.folders == folders)
+                    .on_activate(move |_, cx| {
+                        let _ = view.update(cx, |v, cx| v.show_folders(folders, cx));
+                    })
+                }),
+            )
+            .into_any_element()
+    }
+}
 impl Render for ExplorerView {
     /// The filter field on top, the state line under it when there is one, and the tree in
     /// the rest of the height (49.7 item 3). Reads what the view holds; builds nothing.
@@ -561,22 +877,74 @@ impl Render for ExplorerView {
         let style = self.appearance.read(cx).snapshot();
         let metrics = style.metrics;
         let theme = style.theme;
-        self.tree_drawn = draws_tree(&self.state);
+        self.tree_drawn =
+            draws_tree(&self.state) && (!self.folders || self.root_open || !self.tags.is_empty());
+        let project = shown_snapshot(&self.state)
+            .filter(|_| self.folders)
+            .map(|s| crate::rows::last_segment(s.root()));
+        let view = cx.weak_entity();
         div()
             .flex()
             .flex_col()
             .size_full()
             .min_h_0()
-            .gap(px(metrics.space()))
-            .p(px(metrics.padding()))
+            .gap(px(if self.folders { metrics.space() } else { 0. }))
             .bg(theme.color(Token::PanelBackground))
             .text_color(theme.color(Token::Text))
             .font_family(FONT_FAMILY)
-            .text_size(px(metrics.ui_font_size()))
-            .child(div().flex_shrink_0().child(self.filter_input.clone()))
-            .when_some(state_message(self.lang, &self.state), |panel, message| {
+            .text_size(px(metrics.body_size()))
+            .when(!self.docked_tools, |d| d.child(self.mode_tools(cx)))
+            .when(self.folders, |d| {
+                d.child(
+                    style
+                        .panel_inset()
+                        .flex_shrink_0()
+                        .child(self.filter_input.clone()),
+                )
+            })
+            .when_some(project, |panel, name| {
+                let open = self.root_open || !self.tags.is_empty();
+                let toggle = move |_: &mut Window, cx: &mut App| {
+                    let _ = view.update(cx, |v, cx| {
+                        if v.tags.is_empty() {
+                            v.root_open = !v.root_open;
+                            cx.notify();
+                        }
+                    });
+                };
+                let key = toggle.clone();
                 panel.child(
                     div()
+                        .id("project-root")
+                        .track_focus(&self.root_focus)
+                        .flex()
+                        .items_center()
+                        .h(px(metrics.tree_row_height()))
+                        .gap(px(metrics.space()))
+                        .px(metrics.scaled_px(10.))
+                        .on_click(move |_, w, cx| toggle(w, cx))
+                        .on_key_down(move |e, w, cx| {
+                            if matches!(e.keystroke.key.as_str(), "enter" | "space") {
+                                key(w, cx);
+                                cx.stop_propagation();
+                            }
+                        })
+                        .child(
+                            (if open {
+                                hbs_ui::icons::Icon::Down
+                            } else {
+                                hbs_ui::icons::Icon::Right
+                            })
+                            .draw(theme, Token::Icon, metrics),
+                        )
+                        .child(hbs_ui::icons::Icon::Folder.draw(theme, Token::Icon, metrics))
+                        .child(name),
+                )
+            })
+            .when_some(state_message(self.lang, &self.state), |panel, message| {
+                panel.child(
+                    style
+                        .panel_inset()
                         .flex_shrink_0()
                         .text_color(theme.color(Token::TextMuted))
                         .child(message),

@@ -10,9 +10,9 @@ use hbs_schema::language::{StatusWord, unavailable};
 use hbs_text::TextDocument;
 use hbs_workspace::{Language, NavLineEvent};
 
-use super::{assert_painted, painted, set_language};
+use super::{assert_painted, hover, painted, painted_at, set_language};
 use crate::scenario::{palette_query, shell, start_scenario};
-use crate::support::{AppHarness, ScratchApp};
+use crate::support::{AppHarness, ScratchApp, WindowDriver};
 
 /// The palette's line of a disabled row: `Unavailable (reason)`, from the declared pair.
 fn reason_line(language: Language, reason: &str) -> String {
@@ -29,13 +29,13 @@ fn the_palette_gives_the_debug_reasons_in_the_window_language(cx: &mut TestAppCo
     let continue_ = hbs_shell::DEBUG_COMMANDS[0].2;
     let reasons = [
         [
-            "No source test tab",
-            "Not possible at the current debug position",
-            "No record position to step to",
+            "no source test tab",
+            "not possible at the current debug position",
+            "no record position to step to",
         ],
         [
             "원문 테스트 탭 없음",
-            "현재 디버그 위치에서 쓸 수 없음",
+            "현재 디버그 위치에서 할 수 없는 동작",
             "진행할 기록 위치 없음",
         ],
     ];
@@ -138,6 +138,97 @@ fn the_way_from_a_verdict_to_the_source_answers_in_the_window_language(cx: &mut 
     scratch.finish();
 }
 
+fn monitor_more(main: &mut WindowDriver) {
+    let trigger = main
+        .cx
+        .debug_bounds("shell-panel-menu-hbstudio.panel.monitor")
+        .unwrap();
+    main.cx
+        .simulate_click(trigger.center(), gpui::Modifiers::none());
+    main.draw();
+}
+
+fn check_manual_limit_menu(h: &mut AppHarness, language: Language, label: &str, other: &str) {
+    use hbs_station::monitor::{MonitorSession, MonitorShown, MonitorSnapshot, RunMonitor};
+    let panel = h.read(|a, _| a.monitor_panel().unwrap());
+    let direct_open = |h: &AppHarness| {
+        h.read(|_, cx| {
+            panel
+                .read(cx)
+                .picker(hbs_view_monitor::MonitorPick::Device)
+                .is_some()
+        })
+    };
+    let mut main = h.main_window();
+    assert!(!direct_open(h));
+    assert!(main.cx.debug_bounds("manual-direct-icon").is_none());
+
+    // The popup returns focus to its trigger. Open it again by keyboard and
+    // choose the real action, then toggle the same form closed with the mouse.
+    monitor_more(&mut main);
+    assert_painted(&mut main, &[label], &[other]);
+    main.key("escape");
+    main.key("enter");
+    assert!(main.cx.debug_bounds("menu-popup").is_some());
+    main.key("home");
+    main.key("enter");
+    h.settle();
+    assert!(
+        direct_open(h),
+        "the header action must open the device picker"
+    );
+
+    monitor_more(&mut main);
+    let at = painted_at(&mut main, label).unwrap();
+    main.cx.simulate_click(at.center(), gpui::Modifiers::none());
+    main.draw();
+    assert!(!direct_open(h), "the same action must close the picker");
+
+    // A run's simulation monitor has no manual operations. Reopening the
+    // same header must fetch the new reason without changing the form.
+    let station = h.read(|a, _| a.models().station().unwrap().clone());
+    let original = h.read(|_, cx| station.read(cx).snapshot());
+    station.update(&mut h.cx, |s, cx| {
+        let mut state = (*original).clone();
+        state.run_monitor = Some(Arc::new(RunMonitor {
+            generation: state.generation,
+            run: "00000001".into(),
+            monitor: Arc::new(MonitorSnapshot {
+                session: Some(MonitorSession::Run("00000001".into())),
+                ..Default::default()
+            }),
+        }));
+        state.monitor_shown = MonitorShown::Run;
+        hbs_station::fixtures::publish(s, state, cx);
+    });
+    h.settle();
+    let reason = unavailable(
+        language,
+        language.label(
+            "no manual operation in a simulation session",
+            "시뮬레이션 세션에는 수동 조작이 없음",
+        ),
+    );
+    monitor_more(&mut main);
+    let popup = main.cx.debug_bounds("menu-popup").unwrap();
+    let right = Box::leak(format!("menu-note:{label}:{reason}").into_boxed_str());
+    let note = main
+        .cx
+        .debug_bounds(right)
+        .expect("reason in the header menu");
+    assert!(popup.contains(&note.center()), "{label}: {reason}");
+    let at = painted_at(&mut main, label).unwrap();
+    main.cx.simulate_click(at.center(), gpui::Modifiers::none());
+    main.draw();
+    assert!(main.cx.debug_bounds("menu-popup").is_some());
+    assert!(!direct_open(h), "the disabled action opened the form");
+    main.key("escape");
+    station.update(&mut h.cx, |s, cx| {
+        hbs_station::fixtures::publish(s, (*original).clone(), cx);
+    });
+    h.settle();
+}
+
 /// Catches a button that names a state instead of its operation (ux.md 3, 7.1): the debug
 /// toolbar's pause, the bench panel's preflight and the monitor's manual session limit. The
 /// run settings' confirm button is checked in `hbs_view_run`.
@@ -174,22 +265,32 @@ fn the_five_buttons_name_their_operation(cx: &mut TestAppContext) {
         let hbs_view_run::ActionState::Unavailable(reason) = pause else {
             panic!("the pause of a paused run is available");
         };
-        let pause = match language {
-            Language::English => format!("{} · Unavailable ({reason})", words[0][0]),
-            Language::Korean => format!("{} · 쓸 수 없음({reason})", words[1][0]),
-        };
+        let unavailable = unavailable(language, &reason);
+        let tooltip = format!("{}  F6 · {unavailable}", words[index][0]);
         let mut main = h.main_window();
-        assert!(painted(&mut main, &pause), "{pause}");
-        assert!(!pause.contains(StatusWord::Paused.text(Language::English)));
+        let disabled = Box::leak(format!("debug-pause-unavailable:{unavailable}").into_boxed_str());
+        assert!(main.cx.debug_bounds(disabled).is_some());
+        hover(&mut main, "debug-pause-icon");
+        assert!(painted(&mut main, &tooltip), "{tooltip}");
+        assert!(painted(
+            &mut main,
+            StatusWord::PausedBreakpoint.text(language)
+        ));
         drop(main);
         show(&mut h, "hbstudio.panel.bench");
         let mut main = h.main_window();
+        let more = main
+            .cx
+            .debug_bounds("shell-panel-menu-hbstudio.panel.bench")
+            .unwrap();
+        main.cx
+            .simulate_click(more.center(), gpui::Modifiers::none());
+        main.draw();
         assert_painted(&mut main, &[words[index][1]], &[words[1 - index][1]]);
+        main.key("escape");
         drop(main);
         show(&mut h, "hbstudio.panel.monitor");
-        let mut main = h.main_window();
-        assert_painted(&mut main, &[words[index][2]], &[words[1 - index][2]]);
-        drop(main);
+        check_manual_limit_menu(&mut h, language, words[index][2], words[1 - index][2]);
     }
     drop(h);
     scratch.finish();
@@ -201,8 +302,8 @@ fn the_five_buttons_name_their_operation(cx: &mut TestAppContext) {
 #[test]
 fn the_kit_and_shell_fixed_words_are_the_declared_pairs() {
     use hbs_ui::editor::{
-        FIND_NO_MATCH, FIND_SEARCHING, FIND_UNAVAILABLE_NO_MATCH, FIND_UNAVAILABLE_NO_QUERY,
-        FIND_UNAVAILABLE_SEARCHING, MARK_STALE_LABEL,
+        FIND_UNAVAILABLE_NO_MATCH, FIND_UNAVAILABLE_NO_QUERY, FIND_UNAVAILABLE_SEARCHING,
+        MARK_STALE_LABEL,
     };
     for (language, kit) in super::LANGUAGES {
         assert_eq!(MARK_STALE_LABEL.text(kit), StatusWord::Stale.text(language));
@@ -211,11 +312,17 @@ fn the_kit_and_shell_fixed_words_are_the_declared_pairs() {
             StatusWord::Unsaved.text(language)
         );
         for (phrase, reason) in [
-            (FIND_UNAVAILABLE_NO_MATCH, FIND_NO_MATCH.text(kit)),
-            (FIND_UNAVAILABLE_SEARCHING, FIND_SEARCHING.text(kit)),
+            (
+                FIND_UNAVAILABLE_NO_MATCH,
+                kit.label("no matches", "일치 없음"),
+            ),
+            (
+                FIND_UNAVAILABLE_SEARCHING,
+                kit.label("searching", "찾는 중"),
+            ),
             (
                 FIND_UNAVAILABLE_NO_QUERY,
-                kit.label("No search text", "검색어 없음"),
+                kit.label("no search text", "검색어 없음"),
             ),
         ] {
             assert_eq!(phrase.text(kit), unavailable(language, reason));

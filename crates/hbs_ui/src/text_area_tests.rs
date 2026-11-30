@@ -777,17 +777,18 @@ fn key_protection_is_narrow_and_shell_bindings_survive_noncomposing_area() {
 #[test]
 fn height_grows_from_four_to_twelve_rows_then_scrolls_and_reveals_caret() {
     let mut f = Fixture::new();
+    let device_pixel = f.cx.update(|w, _| px(1. / w.scale_factor()));
     let empty = f.frame(0);
     assert_eq!(empty.visual_lines, 1);
-    assert_eq!(empty.viewport.unwrap().size.height, empty.font_size * 6.);
+    assert!((empty.viewport.unwrap().size.height - empty.font_size * 6.).abs() <= device_pixel);
     f.set(0, "a\na\na\na\na\na");
     let six = f.frame(0);
     assert_eq!(six.visual_lines, 6);
-    assert_eq!(six.viewport.unwrap().size.height, six.font_size * 9.);
+    assert!((six.viewport.unwrap().size.height - six.font_size * 9.).abs() <= device_pixel);
     f.set(0, &"abc\n".repeat(39));
     let large = f.frame(0);
     assert_eq!(large.visual_lines, 40);
-    assert_eq!(large.viewport.unwrap().size.height, large.font_size * 18.);
+    assert!((large.viewport.unwrap().size.height - large.font_size * 18.).abs() <= device_pixel);
     assert!(large.scroll > px(0.));
     assert!(large.visible_lines.start > 0 && large.visible_lines.end == 40);
     within(large.caret.unwrap(), large.viewport.unwrap());
@@ -922,6 +923,54 @@ fn click_shift_click_drag_and_composition_handoff_follow_visual_rows() {
 }
 
 #[test]
+fn the_composer_paints_the_editor_surface_and_distinguishes_disabled_input() {
+    use crate::theme::Token;
+    let mut f = Fixture::new();
+    let disabled = f.area(1);
+    f.cx.update(|window, cx| {
+        disabled.update(cx, |area, cx| area.set_disabled(true, window, cx));
+    });
+    for mode in [ThemeMode::Dark, ThemeMode::Light] {
+        f.cx.update(|_, cx| {
+            let appearance = f.root.read(cx).appearance.clone();
+            appearance.update(cx, |look, cx| look.set_mode(mode, cx));
+        });
+        f.draw();
+        for index in 0..2 {
+            let bounds = f.frame(index).bounds.expect("multiline field");
+            f.cx.update(|window, cx| {
+                let scale = window.scale_factor();
+                let theme = f.root.read(cx).appearance.read(cx).snapshot().theme;
+                let expected = bounds.scale(scale);
+                let quads = window.painted_quads();
+                let mut field = quads.iter().filter(|quad| {
+                    let actual = quad.bounds;
+                    actual.contains(&expected.center())
+                        && (actual.size.width.0 - expected.size.width.0).abs() <= scale
+                        && (actual.size.height.0 - expected.size.height.0).abs() <= scale
+                });
+                assert!(
+                    field.clone().any(|quad| {
+                        quad.background
+                            == gpui::solid_background(theme.color(Token::EditorBackground))
+                    }),
+                    "{mode:?}: field {index} must paint the editor background"
+                );
+                if index == 1 {
+                    assert!(
+                        field.any(|quad| {
+                            quad.border_color == theme.color(Token::BorderDisabled)
+                                && quad.border_widths.top == px(1.).scale(scale)
+                        }),
+                        "{mode:?}: disabled field must paint its muted border"
+                    );
+                }
+            });
+        }
+    }
+}
+
+#[test]
 fn appearance_and_width_reflow_while_idle_selection_and_scroll_reuse_layout() {
     let mut f = Fixture::new();
     f.set(0, &"abc한😀".repeat(80));
@@ -953,10 +1002,10 @@ fn appearance_and_width_reflow_while_idle_selection_and_scroll_reuse_layout() {
             });
         });
         f.draw();
-        for (i, font) in [(0, ui), (1, content)] {
+        for (i, font) in [(0, ui as f32 * 0.875), (1, content as f32)] {
             let frame = f.frame(i);
-            assert_eq!(frame.font_size, px(font as f32));
-            assert_eq!(frame.caret.unwrap().size.height, px(font as f32 * 1.5));
+            assert_eq!(frame.font_size, px(font));
+            assert_eq!(frame.caret.unwrap().size.height, px(font * 1.5));
             within(frame.caret.unwrap(), frame.viewport.unwrap());
         }
     }

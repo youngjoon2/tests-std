@@ -28,8 +28,8 @@ use std::{cell::Cell, rc::Rc};
 const FONT: f32 = 15.;
 const ROW: f32 = FONT * 1.5;
 const ADVANCE: f32 = FONT * 0.6;
-/// `UiMetrics::padding` at the default UI font 16.
-const PADDING: f32 = 8.;
+/// `UiMetrics::padding` at the default UI font 14.
+const PADDING: f32 = 7.;
 
 /// Whether a quad of `color` was painted over `bounds`; paint snaps quads to device pixels,
 /// so each edge may lie up to one device pixel away.
@@ -197,7 +197,7 @@ fn the_gutter_numbers_the_painted_rows_and_reserves_at_least_four_digits(cx: &mu
     let mut editor = Editor::new(cx, lines(&["ab", "cd"]), &[]);
     let shown = frame(&mut editor);
     let gutter = shown.gutter.unwrap();
-    assert_eq!(gutter.size.width, px(4. * ADVANCE + 2. * PADDING));
+    assert_eq!(gutter.size.width, px(56.));
     assert_eq!(shown.text.unwrap().left(), gutter.right());
     assert_eq!(shown.rows.len(), 2);
     for row in &shown.rows {
@@ -210,7 +210,7 @@ fn the_gutter_numbers_the_painted_rows_and_reserves_at_least_four_digits(cx: &mu
     }
     let mut big = Editor::new(&mut TestAppContext::single(), many(50_000), &[]);
     let gutter = frame(&mut big).gutter.unwrap();
-    assert_eq!(gutter.size.width, px(5. * ADVANCE + 2. * PADDING));
+    assert_eq!(gutter.size.width, px(5. * ADVANCE + 14.));
     big.harness.key("ctrl-end");
     let shown = frame(&mut big);
     let last = shown.rows.last().unwrap();
@@ -705,7 +705,10 @@ fn debug_gutter_keeps_both_marks_and_never_applies_a_stale_row(cx: &mut TestAppC
     });
     editor.settle();
     let shown = frame(&mut editor);
-    assert_eq!(shown.gutter.unwrap().size.width, width + px(2. * FONT));
+    assert_eq!(
+        shown.gutter.unwrap().size.width,
+        width + px(PADDING + 2. * 9.)
+    );
     assert_eq!(shown.rows[1].debug_marks, [Some(Breakpoint), None]);
     assert_eq!(shown.rows[2].debug_marks, [Some(Relocated), Some(Position)]);
     assert!(shown.rows.len() < 100);
@@ -724,10 +727,7 @@ fn debug_gutter_keeps_both_marks_and_never_applies_a_stale_row(cx: &mut TestAppC
     editor.settle();
     let reset = frame(&mut editor);
     assert!(reset.rows.iter().all(|row| row.debug_marks == [None, None]));
-    assert_eq!(
-        reset.gutter.unwrap().size.width,
-        px(4. * ADVANCE + 2. * PADDING)
-    );
+    assert_eq!(reset.gutter.unwrap().size.width, px(56.));
 }
 
 /// FR-UXA-31: catches gutter marks that typing wipes. With a breakpoint on row 2 and the

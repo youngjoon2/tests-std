@@ -98,13 +98,8 @@ fn choose_dut(h: &mut AppHarness) {
 
 /// F4, the whole file and the confirmation: a simulation run of the file.
 fn start_run(h: &mut AppHarness) {
-    editor::press(h, "f4");
-    h.main_window().draw();
-    h.settle();
-    editor::press(h, "home");
-    editor::press(h, "enter");
-    editor::press(h, "tab");
-    editor::press(h, "enter");
+    crate::run::choices::choose_whole_file(h, "tests/answered.hbt");
+    crate::run::choices::confirm_from_choices(h);
 }
 
 /// A click on the button `id` in the main window (its label carries `<id>-label`), and what it
@@ -212,7 +207,7 @@ async fn a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers(
         h.settle();
         walked.push(replay_place(&h).unwrap_or_else(|| panic!("no replay")));
     }
-    let line = |n: u32| format!("계획 재생 · 계획 · answered.hbt · 줄 {n}");
+    let line = |n: u32| format!("계획 재생 · 계획 · answered.hbt · {n}줄");
     assert_eq!(walked, [line(6), line(7), line(8), line(9), line(10)]);
     editor::press(&mut h, "shift-f5");
     h.settle();
@@ -237,12 +232,12 @@ async fn a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers(
         if token == 1 {
             assert_eq!(frame.heading.as_ref(), "사람의 답을 기다림 · 질문");
             assert_eq!(frame.text.as_ref(), "Is the LED green?");
-            assert_eq!(frame.place.as_ref(), "answered.hbt · 줄 8");
+            assert_eq!(frame.place.as_ref(), "answered.hbt · 8줄");
             assert_eq!(frame.remaining.as_ref(), "남은 시간 약 60초 · 엔진 시계");
         }
         if token == 2 {
             assert_eq!(frame.heading.as_ref(), "사람의 답을 기다림 · 지시");
-            assert_eq!(frame.place.as_ref(), "answered.hbt · 줄 9");
+            assert_eq!(frame.place.as_ref(), "answered.hbt · 9줄");
         }
         // The button the person presses says the answer in the window's language.
         assert!(
@@ -278,8 +273,18 @@ async fn a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers(
     // came: what is left is measured from now.
     let left = deadline.saturating_duration_since(h.cx.executor().now());
     assert!(left > Duration::from_millis(1), "{left:?} left");
-    h.cx.executor()
-        .advance_clock(left - Duration::from_millis(1));
+    // Jump to the observation instant before draining due work. Replaying each
+    // intermediate 500 ms heartbeat would send a minute of notifications down
+    // the real child's pipe in a burst. The deadline and heartbeat still run
+    // on the foreground, and neither can run before its own due instant.
+    let clock =
+        h.cx.executor()
+            .dispatcher()
+            .as_test()
+            .expect("test dispatcher")
+            .scheduler()
+            .clock();
+    clock.advance(left - Duration::from_millis(1));
     h.settle();
     let before = h.read(|a, cx| {
         a.models()
@@ -293,7 +298,8 @@ async fn a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers(
     });
     let before = before.unwrap_or_else(|| panic!("the question went before its limit"));
     assert_eq!((before.asked.token, before.answering), (4, None));
-    h.cx.executor().advance_clock(Duration::from_millis(1));
+    clock.advance(Duration::from_millis(1));
+    h.settle();
     let ended = until(&mut h, &events, "the end", |r| r.phase == Phase::Ended).await;
     assert_eq!(ended.person, None);
     h.settle();

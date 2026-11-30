@@ -6,7 +6,7 @@
 
 use super::{
     CardAnswer, CardState, CardWait, ChannelState, Command, Delivery, Link, OperateError,
-    OperateEvent, OperationCard, link,
+    OperateEvent, OperationCard, Words, link,
 };
 use crate::{Assist, AssistEvent, Caption, HostMessage, LaunchTicket, Phase};
 use futures::StreamExt;
@@ -224,6 +224,7 @@ impl Assist {
             turn: self.conversation.turns(),
             operation: operation.clone(),
             state,
+            unavailable_clause: None,
         });
         self.bound_cards();
         self.publish_operations(cx);
@@ -379,6 +380,36 @@ impl Assist {
         outcome: Outcome,
         cx: &mut Context<Self>,
     ) -> Result<(), OperateError> {
+        self.finish_card(card, outcome, None, cx)
+    }
+
+    /// Answers an unavailable operation with its protocol words and displays the clause supplied
+    /// by the same availability judgment. The ended card retains the full protocol outcome.
+    pub fn finish_unavailable(
+        &mut self,
+        card: u64,
+        answer: Words,
+        clause: Words,
+        cx: &mut Context<Self>,
+    ) -> Result<(), OperateError> {
+        self.finish_card(
+            card,
+            Outcome::Unavailable {
+                card,
+                reason: answer,
+            },
+            Some(clause),
+            cx,
+        )
+    }
+
+    fn finish_card(
+        &mut self,
+        card: u64,
+        outcome: Outcome,
+        clause: Option<Words>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), OperateError> {
         let index = self
             .card_index(card)
             .ok_or(OperateError::UnknownCard(card))?;
@@ -396,6 +427,7 @@ impl Assist {
         if !taken {
             return Err(OperateError::NotAwaiting(card));
         }
+        self.operating.cards[index].unavailable_clause = clause;
         self.end_card(index, outcome, Ending::Assembly, cx);
         Ok(())
     }

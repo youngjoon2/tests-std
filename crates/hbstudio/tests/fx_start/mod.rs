@@ -385,9 +385,63 @@ async fn two_profiles_are_two_runs_and_the_worst_stands_first(cx: &mut TestAppCo
         [listed(&scratch, ECU_A), listed(&scratch, ECU_B)]
     );
     assert_eq!(frame.confirm, Some(ConfirmState::Run));
+    let panel = h.read(|a, _| a.run_panel().unwrap());
+    let first_rows = Rc::new(RefCell::new(None));
+    let sample = first_rows.clone();
+    let _watch_rows = h.cx.update(|cx| {
+        cx.observe(&panel, move |panel, cx| {
+            let panel = panel.read(cx);
+            if sample.borrow().is_none() && panel.frame().phase == Some(Phase::Running) {
+                *sample.borrow_mut() = Some(panel.series_lines());
+            }
+        })
+    });
     let (runs, session) = watch(&mut h);
     confirm(&mut h, &view);
+    // These are the engine's actual Changed events, including the first run while the second
+    // profile is queued. The simulator may finish before a later read of the current snapshot.
+    loop {
+        let RunsEvent::Changed(snapshot) = runs.next().await else {
+            continue;
+        };
+        heartbeat(&mut h);
+        let Some(run) = &snapshot.current else {
+            continue;
+        };
+        assert_ne!(
+            run.phase,
+            Phase::Ended,
+            "first run ended without reporting Running"
+        );
+        if run.phase == Phase::Running {
+            let series = snapshot.series.as_ref().expect("the two-profile queue");
+            assert_eq!(
+                &*series.profiles,
+                [listed(&scratch, ECU_A), listed(&scratch, ECU_B)]
+            );
+            assert!(series.ended.is_empty());
+            assert!(series.stopped.is_none());
+            assert!(run.in_series);
+            assert_eq!(run.request.profile_chain[0].path, series.profiles[0]);
+            break;
+        }
+    }
     let ended = ended(&mut h, &runs, &session, 2).await;
+    let rows = first_rows
+        .borrow()
+        .as_ref()
+        .expect("Run panel while the first profile was running")
+        .clone();
+    assert_eq!(
+        rows.iter()
+            .map(|(text, _)| text.as_ref())
+            .collect::<Vec<_>>(),
+        [
+            "DUT 프로필별 실행 · 0 / 2",
+            "ecu_a.dut.toml · 실행 중",
+            "ecu_b.dut.toml · 아직 실행하지 않음",
+        ]
+    );
     assert_ne!(ended[0].folder, ended[1].folder);
     for (run, (profile, out)) in ended.iter().zip([(ECU_A, "cli-a"), (ECU_B, "cli-b")]) {
         assert_eq!(
@@ -426,13 +480,48 @@ async fn two_profiles_are_two_runs_and_the_worst_stands_first(cx: &mut TestAppCo
             .collect()
     });
     assert_eq!(
-        lines.first().map(String::as_str),
-        Some("DUT 프로필별 실행 · 2 / 2")
+        lines,
+        [
+            "DUT 프로필별 실행 · 2 / 2",
+            "ecu_b.dut.toml · 끝남 · 시뮬레이션 실행 · 판정 · 실패 1",
+            "ecu_a.dut.toml · 끝남 · 시뮬레이션 실행 · 판정 · 통과 1",
+        ]
     );
-    assert!(lines[1].starts_with("ecu_b.dut.toml · "), "{lines:?}");
-    assert!(lines[2].starts_with("ecu_a.dut.toml · "), "{lines:?}");
+    let shell = h.read(|a, _| a.shell().unwrap());
+    let mut window = h.main_window();
+    window
+        .update(|w, cx| {
+            shell.update(cx, |s, cx| {
+                s.activate_panel(hbstudio::PANEL_RUN, true, w, cx)
+            })
+        })
+        .unwrap();
+    window.draw();
+    let mut bounds = |selector: &'static str| {
+        window
+            .cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("missing series cell: {selector}"))
+    };
+    let count = bounds("section-hint-2 / 2");
+    let mut previous_y = count.center().y;
+    for (name, verdict) in [
+        ("text:ecu_b", "text:끝남 · 시뮬레이션 실행 · 판정 · 실패 1"),
+        ("text:ecu_a", "text:끝남 · 시뮬레이션 실행 · 판정 · 통과 1"),
+    ] {
+        let key = bounds(name);
+        let value = bounds(verdict);
+        assert!(key.center().y > previous_y, "{key:?} after {previous_y:?}");
+        assert!(key.right() <= value.left(), "{key:?}, {value:?}");
+        assert!(
+            value.top() <= key.center().y && key.center().y <= value.bottom(),
+            "{key:?}, {value:?}"
+        );
+        previous_y = key.center().y;
+    }
+    drop(window);
     // `fix.md` F2: a run of one profile after the series is no run of it; the series' lines
-    // and the series go (no `DUT 프로필별 실행 · 2 / 2` under it, no line without a profile).
+    // and its two-profile count go with it.
     let doc = editor::document_at(&h, &scratch.project_path(PAIR_A));
     editor::focus_view(&mut h, doc);
     let view = settings(&mut h);
@@ -487,7 +576,7 @@ async fn an_image_file_chosen_in_the_settings_is_the_runs_and_a_pin_refuses_it(
     let mut records = Vec::new();
     for (profile, out) in [(ECU_A, "cli-a"), ("duts/ecu_pin.dut.toml", "cli-pin")] {
         editor::focus_view(&mut h, doc);
-        let view = settings(&mut h);
+        let (view, list) = crate::run::choices::open(&mut h);
         update(&mut h, &view, |v, cx| {
             v.select_duts(vec![listed(&scratch, profile)], cx)
         })
@@ -501,13 +590,7 @@ async fn an_image_file_chosen_in_the_settings_is_the_runs_and_a_pin_refuses_it(
             names.iter().map(|n| n.as_str()).collect::<Vec<_>>(),
             ["app"]
         );
-        // The image row comes after the scopes and the files; Enter asks for its file.
-        let downs = frame.choices.as_ref().unwrap().len() + frame.files.as_ref().unwrap().len();
-        editor::press(&mut h, "home");
-        for _ in 0..downs {
-            editor::press(&mut h, "down");
-        }
-        editor::press(&mut h, "enter");
+        crate::run::choices::enter(&mut h, &list, "이미지 · app");
         h.settle();
         assert!(h.cx.did_prompt_for_paths());
         let chosen = image.clone();
@@ -644,15 +727,10 @@ fn while_a_bench_is_connected_the_image_window_opens_after_the_warning(cx: &mut 
         hbs_station::fixtures::publish(s, snapshot, cx);
     });
     h.settle();
-    let view = settings(&mut h);
+    let (view, list) = crate::run::choices::open(&mut h);
     let frame = h.cx.read(|cx| view.read(cx).frame());
     assert!(matches!(&frame.images, Some(Ok(names)) if names.iter().any(|n| n.as_str() == "app")));
-    let downs = frame.choices.as_ref().unwrap().len() + frame.files.as_ref().unwrap().len();
-    editor::press(&mut h, "home");
-    for _ in 0..downs {
-        editor::press(&mut h, "down");
-    }
-    editor::press(&mut h, "enter");
+    crate::run::choices::enter(&mut h, &list, "이미지 · app");
     h.settle();
     assert!(
         !h.cx.did_prompt_for_paths(),

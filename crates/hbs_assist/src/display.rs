@@ -42,7 +42,7 @@ pub(super) struct MessageSource {
     omitted: bool,
 }
 
-pub(super) const USER: Caption = Caption::new("User", "사용자");
+pub(super) const USER: Caption = Caption::new("You", "나");
 pub(super) const CANCEL_REQUESTED: Caption = Caption::new("Cancellation requested", "취소 요청됨");
 const REPORT: Caption = Caption::new("Agent report", "에이전트 보고");
 pub(super) const UNKNOWN: Caption = StatusWord::ValueUnknownToThisVersion.phrase();
@@ -105,10 +105,11 @@ impl ConversationSnapshot {
             tool_call,
         });
     }
-    fn message_chunk(&mut self, chunk: &acp::MessageChunk) {
+    fn message_chunk(&mut self, chunk: &acp::MessageChunk, provider: &'static str) {
         let caption = match chunk.speaker {
             acp::Speaker::User => USER,
-            acp::Speaker::Agent => Caption::new("Agent", "에이전트"),
+            acp::Speaker::Agent if !provider.is_empty() => Caption::new(provider, provider),
+            acp::Speaker::Agent => StatusWord::Unknown.phrase(),
             acp::Speaker::Thought => Caption::new("Agent thought", "에이전트 생각"),
         };
         let acp::ContentBlock::Text(text) = &chunk.content else {
@@ -195,7 +196,7 @@ impl ConversationSnapshot {
             None => self.row(caption, body),
         }
     }
-    pub(super) fn update_display(&mut self, decoded: &acp::DisplayEvent) {
+    pub(super) fn update_display(&mut self, decoded: &acp::DisplayEvent, provider: &'static str) {
         match &decoded.content {
             acp::DisplayContent::MalformedConfiguration(_) => {
                 self.config = None;
@@ -213,7 +214,7 @@ impl ConversationSnapshot {
                     }
                 }
             }
-            acp::DisplayContent::Chunk(chunk) => self.message_chunk(chunk),
+            acp::DisplayContent::Chunk(chunk) => self.message_chunk(chunk, provider),
             acp::DisplayContent::Usage(usage) => {
                 self.usage = Some(
                     match &usage.cost {
@@ -453,13 +454,18 @@ mod history_tests {
             content: acp::ContentBlock::Text(s.into()),
         };
         for _ in 0..300 {
-            history.message_chunk(&piece(acp::Speaker::Agent, "answer", "x"));
+            history.message_chunk(&piece(acp::Speaker::Agent, "answer", "x"), "Claude");
         }
         let earlier = history.clone();
-        history.message_chunk(&piece(acp::Speaker::Thought, "answer", "thinking"));
-        history.message_chunk(&piece(acp::Speaker::Agent, "answer", "!"));
+        history.message_chunk(
+            &piece(acp::Speaker::Thought, "answer", "thinking"),
+            "Claude",
+        );
+        history.message_chunk(&piece(acp::Speaker::Agent, "answer", "!"), "Claude");
         assert_eq!(history.rows.len(), 3);
         assert_eq!(history.rows[0].body.as_ref(), "question");
+        assert_eq!(history.rows[0].caption, Caption::new("You", "나"));
+        assert_eq!(history.rows[1].caption, Caption::new("Claude", "Claude"));
         assert_eq!(
             history.rows[1].body.as_ref(),
             format!("{}!", "x".repeat(300))
@@ -468,14 +474,14 @@ mod history_tests {
         assert_eq!(history.rows[2].body.as_ref(), "thinking");
         assert_eq!(history.dropped_rows, 0);
         history.message_turn += 1;
-        history.message_chunk(&piece(acp::Speaker::Agent, "answer", "next turn"));
+        history.message_chunk(&piece(acp::Speaker::Agent, "answer", "next turn"), "");
+        assert_eq!(history.rows[3].caption, StatusWord::Unknown.phrase());
         assert_eq!(history.rows[3].body.as_ref(), "next turn");
-        history.message_chunk(&piece(
-            acp::Speaker::Agent,
-            "answer",
-            &"y".repeat(MAX_BYTES),
-        ));
-        history.message_chunk(&piece(acp::Speaker::Agent, "answer", "suffix"));
+        history.message_chunk(
+            &piece(acp::Speaker::Agent, "answer", &"y".repeat(MAX_BYTES)),
+            "Claude",
+        );
+        history.message_chunk(&piece(acp::Speaker::Agent, "answer", "suffix"), "Claude");
         assert_eq!(history.rows.len(), 4);
         assert!(history.rows[3].body.is_empty());
         assert_eq!(history.dropped_rows, 1);

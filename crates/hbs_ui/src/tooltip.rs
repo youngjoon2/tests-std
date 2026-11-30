@@ -5,8 +5,8 @@
 // See ../NOTICE.md.
 use crate::{UiAppearance, metrics::FONT_FAMILY, theme::Token};
 use gpui::{
-    App, Context, ElementId, Entity, IntoElement, Render, RenderOnce, SharedString, Window, div,
-    prelude::*, px,
+    App, Context, ElementId, Entity, FontWeight, IntoElement, Render, RenderOnce, SharedString,
+    Window, div, prelude::*, px,
 };
 
 pub struct Tooltip {
@@ -63,19 +63,32 @@ impl Render for Tooltip {
         };
         #[cfg(test)]
         RENDERED_TOOLTIPS.with(|texts| texts.borrow_mut().push(text.clone()));
-        div()
-            .id("tooltip")
-            .debug_selector(|| "tooltip".into())
-            .max_w(px(style.metrics.tooltip_max_width()))
-            .p(px(style.metrics.padding()))
-            .border(px(style.metrics.line()))
-            .border_color(style.theme.color(Token::Border))
-            .bg(style.theme.color(Token::ElevatedSurfaceBackground))
-            .font_family(FONT_FAMILY)
-            .text_size(px(style.metrics.ui_font_size()))
-            .text_color(style.theme.color(Token::Text))
-            .child(crate::painted_text(text))
+        tooltip_surface(style, text)
     }
+}
+
+/// A tooltip for lightweight controls that are given a window style snapshot.
+pub(crate) struct StyledTooltip(pub(crate) crate::UiStyle, pub(crate) SharedString);
+impl Render for StyledTooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        tooltip_surface(self.0, self.1.clone())
+    }
+}
+
+fn tooltip_surface(style: crate::UiStyle, text: SharedString) -> impl IntoElement {
+    style
+        .floating(div())
+        .id("tooltip")
+        .debug_selector(|| "tooltip".into())
+        .max_w(px(style.metrics.tooltip_max_width()))
+        .p(px(style.metrics.padding()))
+        .border(px(style.metrics.line()))
+        .border_color(style.theme.color(Token::Border))
+        .bg(style.theme.color(Token::ElevatedSurfaceBackground))
+        .font_family(FONT_FAMILY)
+        .text_size(px(style.metrics.ui_font_size()))
+        .text_color(style.theme.color(Token::Text))
+        .child(crate::painted_text(text))
 }
 
 /// The original string reaches GPUI unchanged; only its shaped display is elided.
@@ -84,7 +97,10 @@ pub struct TruncatedLabel {
     id: ElementId,
     text: SharedString,
     appearance: Entity<UiAppearance>,
-    content: bool,
+    role: crate::label_text::LabelRole,
+    weight: Option<FontWeight>,
+    ink: crate::label_text::LabelInk,
+    full_text: Option<SharedString>,
     color: Token,
 }
 
@@ -98,13 +114,70 @@ impl TruncatedLabel {
             id: id.into(),
             text: text.into(),
             appearance,
-            content: false,
+            role: crate::label_text::LabelRole::Body,
+            weight: None,
+            ink: crate::label_text::LabelInk::Plain,
+            full_text: None,
             color: Token::Text,
         }
     }
 
     pub fn content_style(mut self, content: bool) -> Self {
-        self.content = content;
+        self.role = if content {
+            crate::label_text::LabelRole::Code
+        } else {
+            crate::label_text::LabelRole::Body
+        };
+        self
+    }
+
+    pub fn secondary(mut self) -> Self {
+        self.role = crate::label_text::LabelRole::Secondary;
+        self
+    }
+
+    /// Overrides the role's weight when measuring and painting the text and its ellipsis.
+    pub fn font_weight(mut self, weight: FontWeight) -> Self {
+        self.weight = Some(weight);
+        self
+    }
+
+    pub(crate) fn table_heading(
+        mut self,
+        style: crate::table::TableHeaderStyle,
+        right_aligned: bool,
+    ) -> Self {
+        self.role = crate::label_text::LabelRole::TableHeading {
+            style,
+            right_aligned,
+        };
+        self
+    }
+
+    pub fn code(self) -> Self {
+        self.content_style(true)
+    }
+
+    /// Token ranges refer to the original label, in ascending UTF-8 byte order.
+    pub(crate) fn syntax(mut self, spans: std::sync::Arc<[crate::editor::TokenSpan]>) -> Self {
+        self.ink = crate::label_text::LabelInk::Syntax(spans);
+        self.code()
+    }
+
+    pub(crate) fn muted_prefix(mut self, bytes: usize) -> Self {
+        self.ink = crate::label_text::LabelInk::MutedPrefix(bytes);
+        self
+    }
+
+    /// A muted semibold section heading with 0.06em between shaped clusters.
+    pub fn heading(mut self) -> Self {
+        self.role = crate::label_text::LabelRole::Heading;
+        self.color = Token::TextMuted;
+        self
+    }
+
+    pub fn with_tooltip(mut self, full_text: impl Into<SharedString>) -> Self {
+        self.full_text = Some(full_text.into());
         self
     }
 
@@ -117,29 +190,29 @@ impl TruncatedLabel {
 impl RenderOnce for TruncatedLabel {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
-        let full = self.text.clone();
+        let full = self.full_text.unwrap_or_else(|| self.text.clone());
+        let words = self.text.clone();
         let appearance = self.appearance;
         div()
             .id(self.id)
+            .debug_selector(move || crate::text_selector(&words))
             .min_w_0()
             .flex_1()
             .flex()
             .overflow_hidden()
-            .font_family(FONT_FAMILY)
-            .text_size(px(if self.content {
-                style.metrics.content_font_size()
-            } else {
-                style.metrics.ui_font_size()
-            }))
+            .font_family(self.role.family())
+            .text_size(self.role.size(style))
             .tooltip(move |_, cx| {
                 cx.new(|cx| Tooltip::new(full.clone(), appearance.clone(), cx))
                     .into()
             })
-            .child(crate::label_text::elided_text(
+            .child(crate::label_text::elided_text_with_ink(
                 self.text,
                 style,
-                self.content,
+                self.role,
                 self.color,
+                self.ink,
+                self.weight,
             ))
     }
 }

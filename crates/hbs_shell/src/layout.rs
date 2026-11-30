@@ -1,9 +1,8 @@
 use crate::state::{LayoutState, Rect, Region};
 
 // T055/T009 local design dimensions, in UI rem. No external settings are read.
-pub(crate) const TITLE: f32 = 2.25;
-pub(crate) const STATUS: f32 = 2.;
-pub(crate) const SPLIT: f32 = 0.5;
+pub(crate) const TITLE: f32 = hbs_ui::menu::GROUP_MENU_HEIGHT_REM;
+pub(crate) const STATUS: f32 = 1.75;
 pub(crate) const CENTER_W: f32 = 20.;
 pub(crate) const CENTER_H: f32 = 10.;
 pub(crate) const SIDE_MIN: [f32; 2] = [10., 12.];
@@ -59,10 +58,12 @@ impl Layout {
         let mut left = open(Region::Left);
         let mut right = open(Region::Right) || open(Region::Auxiliary);
         let w = width / rem;
+        let gap = 1.;
+        let split = gap / rem;
         let minimum = |l: bool, r: bool| {
             CENTER_W
-                + if l { SIDE_MIN[0] + SPLIT } else { 0. }
-                + if r { SIDE_MIN[1] + SPLIT } else { 0. }
+                + if l { SIDE_MIN[0] + split } else { 0. }
+                + if r { SIDE_MIN[1] + split } else { 0. }
         };
         if minimum(left, right) > w {
             right = false;
@@ -90,18 +91,19 @@ impl Layout {
         };
         let lw = (f64::from(left_min) + le * ratio) as f32 * rem;
         let rw = (f64::from(right_min) + re * ratio) as f32 * rem;
-        let gap = SPLIT * rem;
+        let hit = 0.5 * rem;
+        let inset = (hit - gap) * 0.5;
         let center_x = if left { lw + gap } else { 0. };
         let center_w = width - center_x - if right { rw + gap } else { 0. };
         let y = title_h;
         if left {
             out.regions[0] = Some(Rect::new(0., y, lw, body_h));
-            out.splitters[0] = Some(Rect::new(lw, y, gap, body_h));
+            out.splitters[0] = Some(Rect::new(lw - inset, y, hit, body_h));
         }
-        let bottom = open(Region::Bottom) && body_h >= (CENTER_H + LOWER_MIN + SPLIT) * rem;
+        let bottom = open(Region::Bottom) && body_h >= (CENTER_H + LOWER_MIN + split) * rem;
         let bh = if bottom {
             (pref(Region::Bottom) * f64::from(rem))
-                .min(f64::from(body_h - (CENTER_H + SPLIT) * rem)) as f32
+                .min(f64::from(body_h - (CENTER_H + split) * rem)) as f32
         } else {
             0.
         };
@@ -110,19 +112,19 @@ impl Layout {
             out.regions[1] = Some(Rect::new(center_x, y, center_w, ch));
         }
         if bottom {
-            out.splitters[2] = Some(Rect::new(center_x, y + ch, center_w, gap));
+            out.splitters[2] = Some(Rect::new(center_x, y + ch - inset, center_w, hit));
             out.regions[3] = Some(Rect::new(center_x, y + ch + gap, center_w, bh));
         }
         if right {
             let x = width - rw;
-            out.splitters[1] = Some(Rect::new(x - gap, y, gap, body_h));
+            out.splitters[1] = Some(Rect::new(x - gap - inset, y, hit, body_h));
             let upper = open(Region::Right);
             let aux =
-                open(Region::Auxiliary) && (!upper || body_h >= (2. * LOWER_MIN + SPLIT) * rem);
+                open(Region::Auxiliary) && (!upper || body_h >= (2. * LOWER_MIN + split) * rem);
             let ah = if aux {
                 if upper {
                     (pref(Region::Auxiliary) * f64::from(rem))
-                        .min(f64::from(body_h - (LOWER_MIN + SPLIT) * rem))
+                        .min(f64::from(body_h - (LOWER_MIN + split) * rem))
                         as f32
                 } else {
                     body_h
@@ -138,7 +140,7 @@ impl Layout {
                 out.regions[4] = Some(Rect::new(x, y + body_h - ah, rw, ah));
             }
             if upper && aux {
-                out.splitters[3] = Some(Rect::new(x, y + uh, rw, gap));
+                out.splitters[3] = Some(Rect::new(x, y + uh - inset, rw, hit));
             }
         }
         for r in Region::ALL {

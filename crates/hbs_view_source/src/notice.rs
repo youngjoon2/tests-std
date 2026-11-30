@@ -78,14 +78,14 @@ pub enum SourceNotice {
 }
 
 /// The reason of [`SourceNotice::FixStale`] [출발점].
-const FIX_STALE_REASON: hbs_ui::UiPhrase = hbs_ui::UiPhrase::new("Stale analysis", "분석이 낡음");
+const FIX_STALE_REASON: hbs_ui::UiPhrase = hbs_ui::UiPhrase::new("stale analysis", "분석이 낡음");
 
 /// The reason a fix was refused (`hbs_script.md` 24) [출발점].
 fn fix_refusal_text(lang: hbs_ui::UiLanguage, refusal: FixRefusal) -> &'static str {
     match refusal {
-        FixRefusal::NoFix => lang.label("No fix", "수정 없음"),
+        FixRefusal::NoFix => lang.label("no fix", "수정 없음"),
         FixRefusal::NotOfThisDocument => lang.label(
-            "Finding belongs to another document",
+            "finding belongs to another document",
             "이 문서의 진단이 아님",
         ),
     }
@@ -111,12 +111,12 @@ impl CompletionUnavailable {
     /// The reason in `lang`.
     pub fn reason_in(&self, lang: hbs_ui::UiLanguage) -> String {
         match self {
-            Self::NoAnalysis => lang.label("Analysis is not connected", NO_ANALYSIS).into(),
+            Self::NoAnalysis => lang.label("analysis is not connected", NO_ANALYSIS).into(),
             Self::Refused(AnalysisError::Unavailable(reason)) => {
                 hbs_workspace::layer_reason_with_cause_in(reason, crate::model_language(lang))
             }
             Self::Refused(AnalysisError::StaleBase { .. }) => {
-                lang.label("Text changed", COMPLETION_STALE_BASE).into()
+                lang.label("text changed", COMPLETION_STALE_BASE).into()
             }
             // The fixed word of `ux.md` 3 (the axis of the record's line), from its declared
             // pair.

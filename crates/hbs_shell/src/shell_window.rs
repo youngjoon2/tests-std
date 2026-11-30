@@ -103,16 +103,16 @@ impl Shell {
         Ok(())
     }
 
-    /// The labels of the status bar's DUT, bench and target buttons, in that order, and whether
-    /// they can be pressed: a press emits its [`crate::ContextChoice`]. No button is drawn until a
+    /// The labels of the status bar's DUT, bench and target buttons, in that order, and their shared
+    /// disabled tooltip, if any: a press emits its [`crate::ContextChoice`]. No button is drawn until a
     /// first call.
     pub fn set_context_choices(
         &mut self,
         labels: [gpui::SharedString; 3],
-        enabled: bool,
+        unavailable: Option<gpui::SharedString>,
         cx: &mut Context<Self>,
     ) {
-        let next = Some((labels, enabled));
+        let next = Some((labels, unavailable));
         if self.choice_labels != next {
             self.choice_labels = next;
             cx.notify();

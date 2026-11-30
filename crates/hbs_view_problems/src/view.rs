@@ -206,6 +206,7 @@ enum MessageKind {
 }
 
 pub struct ProblemsView {
+    docked_tools: bool,
     lang: hbs_ui::UiLanguage,
     /// The kind of `frame.message`, set with it.
     message_kind: Option<MessageKind>,
@@ -214,6 +215,7 @@ pub struct ProblemsView {
     tree: Entity<Tree>,
     inputs: Vec<Input>,
     rows: Rc<Rows>,
+    collapsed: std::collections::HashSet<DocumentId>,
     generation: u64,
     frame: ProblemsFrame,
     /// The project check the section shows and its button asks (package FX-PRJ).
@@ -321,6 +323,7 @@ pub fn create_problems(
             })
             .collect();
         let mut view = ProblemsView {
+            docked_tools: false,
             lang,
             message_kind: Some(MessageKind::Searching),
             services,
@@ -328,6 +331,7 @@ pub fn create_problems(
             tree,
             inputs,
             rows: Rc::new(Rows::default()),
+            collapsed: Default::default(),
             generation: 0,
             frame: ProblemsFrame {
                 scope: ProblemsScope::OpenDocuments,
@@ -690,7 +694,9 @@ impl ProblemsView {
         }
         cx.notify();
         let inputs = self.inputs.clone();
-        let task = cx.background_spawn(async move { Rows::new(&inputs, lang) });
+        let root = self.services.analysis.read(cx).project_root(cx);
+        let collapsed = self.collapsed.clone();
+        let task = cx.background_spawn(async move { Rows::new(&inputs, lang, root, collapsed) });
         cx.spawn(async move |view, cx| {
             let prepared = task.await;
             view.update(cx, |view, cx| {
@@ -795,6 +801,17 @@ impl ProblemsView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let TreeEvent::ToggleRequested { id, expand } = event
+            && let Some(document) = self.rows.file_header(id)
+        {
+            if *expand {
+                self.collapsed.remove(&document);
+            } else {
+                self.collapsed.insert(document);
+            }
+            self.prepare(cx);
+            return;
+        }
         if let TreeEvent::Activated { id } = event
             && let Some((document, row)) = self.rows.finding(id)
             && let Err(e) = self.go_to(document, row, cx)
@@ -848,15 +865,30 @@ impl Focusable for ProblemsView {
         self.shown_tree().focus_handle(cx)
     }
 }
-impl Render for ProblemsView {
+struct ProblemsTools {
+    panel: Entity<ProblemsView>,
+    _updated: Subscription,
+}
+impl Render for ProblemsTools {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.panel.update(cx, |v, cx| v.toolbar(cx))
+    }
+}
+impl ProblemsView {
+    pub fn header_tools(&mut self, cx: &mut Context<Self>) -> gpui::AnyView {
+        self.docked_tools = true;
+        let panel = cx.entity();
+        cx.notify();
+        cx.new(|cx| ProblemsTools {
+            _updated: cx.observe(&panel, |_, _, cx| cx.notify()),
+            panel,
+        })
+        .into()
+    }
+    fn toolbar(&self, cx: &Context<Self>) -> gpui::Div {
         let style = self.appearance.read(cx).snapshot();
         let lang = style.language;
         let scope = self.frame.scope;
-        let status = |label: SharedString, kind: MessageKind| {
-            let (icon, tone) = message_style(kind);
-            hbs_ui::StatusLabel::new(label, icon, tone, self.appearance.clone()).ok()
-        };
         let snapshot = &self.project.snapshot;
         let report = snapshot.report.as_ref();
         // The header says the scope shown (FX-PRJ judgment 3): `열린 문서`, or the project with
@@ -864,6 +896,7 @@ impl Render for ProblemsView {
         let scope_button = |id: &'static str, label: String, shown: ProblemsScope, focus| {
             let this = cx.weak_entity();
             hbs_ui::Button::new(id, label, focus, self.appearance.clone())
+                .kind(hbs_ui::ButtonKind::Segment)
                 .selected(scope == shown)
                 .on_activate(move |window, cx| {
                     let _ = this.update(cx, |view, cx| view.set_scope(shown, window, cx));
@@ -911,14 +944,30 @@ impl Render for ProblemsView {
             // A refusal is the section's line (`project_message`).
             let _ = this.update(cx, |view, cx| view.check_project(window, cx));
         });
-        let header = div()
+        div()
             .flex()
             .items_center()
             .gap(px(style.metrics.space()))
-            .child(open_button)
-            .child(project_button)
+            .child(
+                style
+                    .segment_group()
+                    .child(open_button)
+                    .child(project_button),
+            )
             .when(scope == ProblemsScope::Project, |el| el.children(freshness))
-            .child(check_button);
+            .child(check_button)
+    }
+}
+impl Render for ProblemsView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = self.appearance.read(cx).snapshot();
+        let lang = style.language;
+        let scope = self.frame.scope;
+        let status = |label: SharedString, kind: MessageKind| {
+            let (icon, tone) = message_style(kind);
+            hbs_ui::StatusLabel::new(label, icon, tone, self.appearance.clone()).ok()
+        };
+        let report = self.project.snapshot.report.as_ref();
         let body = match scope {
             // The open documents' live rows, as before the project check.
             ProblemsScope::OpenDocuments => div()
@@ -965,7 +1014,15 @@ impl Render for ProblemsView {
             .flex()
             .flex_col()
             .min_h_0()
-            .child(header)
+            .when(!self.docked_tools, |el| {
+                el.child(
+                    div()
+                        .flex_shrink_0()
+                        .border_b_1()
+                        .border_color(style.theme.color(hbs_ui::theme::Token::Border))
+                        .child(self.toolbar(cx)),
+                )
+            })
             .child(body)
     }
 }

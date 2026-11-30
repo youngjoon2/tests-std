@@ -16,11 +16,11 @@ use super::{
     EditorRowFrame, FIND_CASE_TOOLTIP, FIND_CLOSE_TOOLTIP, FIND_NEXT_TOOLTIP, FIND_NO_MATCH,
     FIND_PREVIOUS_TOOLTIP, FIND_SEARCHING, FIND_UNAVAILABLE_NO_MATCH, FIND_UNAVAILABLE_NO_QUERY,
     FIND_UNAVAILABLE_SEARCHING, FindStatus, REPLACE_ALL_BUTTON, REPLACE_BUTTON, Reveal,
-    decorations, find_count_text, layout::RowLayout, menu_view, strip, text,
+    find_count_text, layout::RowLayout, menu_view, strip, text,
 };
 use crate::debug_display::GutterMark;
 use crate::{
-    Tooltip, UiPhrase, UiStyle, icons::Icon, input_focus, metrics::FONT_FAMILY, painted_text,
+    Tooltip, UiPhrase, UiStyle, icons::Icon, input_focus, metrics::CODE_FONT_FAMILY, painted_text,
     theme::Theme, theme::Token,
 };
 use gpui::{
@@ -36,7 +36,7 @@ use std::ops::Range;
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Metrics {
     pub font_size: Pixels,
-    pub ui_font: f32,
+    pub ui: crate::metrics::UiMetrics,
     pub theme: Theme,
     pub row_height: Pixels,
     pub space: Pixels,
@@ -106,7 +106,7 @@ impl View {
 
 /// The digits the gutter reserves (46.12).
 fn gutter_digits(rows: usize) -> usize {
-    rows.to_string().len().max(EDITOR_GUTTER_MIN_DIGITS)
+    (rows.max(1).ilog10() as usize + 1).max(EDITOR_GUTTER_MIN_DIGITS)
 }
 
 /// What the paint step draws, prepared in prepaint.
@@ -122,6 +122,7 @@ pub(super) struct Painting {
     composition: Vec<Bounds<Pixels>>,
     caret: Option<Bounds<Pixels>>,
     row_height: Pixels,
+    number_gap: Pixels,
     hovered: Option<usize>,
     total_rows: usize,
     origin: Point<Pixels>,
@@ -135,17 +136,28 @@ struct PaintRow {
     segments: Vec<(Pixels, ShapedLine)>,
 }
 
-/// The thickness of a mark's underline ([출발점], `hbs_ui.md` 28.4).
-const MARK_UNDERLINE: Pixels = px(2.);
-
 impl DocumentEditor {
+    // Keep a full UI rem between the last digit and the source, including at other zoom levels.
     fn gutter_width(&self, measures: &Metrics, rows: usize) -> Pixels {
-        let extra = if self.breakpoints.is_empty() && self.debug_position.is_none() {
-            px(0.)
+        let number_gap = measures.ui.scaled_px(14.);
+        let minimum = measures.ui.scaled_px(56.);
+        let numbers = measures.digit * gutter_digits(rows) as f32 + number_gap;
+        let marks = if self.debug_position.is_some() {
+            2
+        } else if self.breakpoints.is_empty() {
+            0
         } else {
-            measures.font_size * 2.
+            1
         };
-        measures.digit * gutter_digits(rows) as f32 + measures.padding * 2. + extra
+        let numbered_marks = measures.padding
+            + measures.ui.scaled_px(9.) * marks as f32
+            + measures.digit * (rows.max(1).ilog10() + 1) as f32
+            + number_gap;
+        if marks == 0 {
+            minimum.max(numbers)
+        } else {
+            minimum.max(numbers).max(numbered_marks)
+        }
     }
 }
 
@@ -246,7 +258,7 @@ impl DocumentEditor {
             .tokens
             .iter()
             .flat_map(|span| {
-                let token = decorations::kind_token(span.value);
+                let token = span.value.theme_token();
                 span.pieces.iter().map(move |piece| (piece.clone(), token))
             })
             .filter(|(piece, _)| piece.start < painted.end && piece.end > painted.start)
@@ -312,10 +324,10 @@ impl DocumentEditor {
                         let label = mark.glyph();
                         window.text_system().shape_line(
                             label.into(),
-                            metrics.font_size,
+                            metrics.ui.scaled_px(9.),
                             &[TextRun {
                                 len: label.len(),
-                                font: font(FONT_FAMILY),
+                                font: font(CODE_FONT_FAMILY),
                                 color: theme.color(mark.token()),
                                 ..Default::default()
                             }],
@@ -323,7 +335,7 @@ impl DocumentEditor {
                         )
                     });
                     (
-                        gutter.left() + metrics.padding + metrics.font_size * column as f32,
+                        gutter.left() + metrics.padding + metrics.ui.scaled_px(9.) * column as f32,
                         glyph.clone(),
                     )
                 })
@@ -345,7 +357,7 @@ impl DocumentEditor {
                         metrics.font_size,
                         &[TextRun {
                             len: label.len(),
-                            font: font(FONT_FAMILY),
+                            font: font(CODE_FONT_FAMILY),
                             color: theme.color(token),
                             ..Default::default()
                         }],
@@ -459,7 +471,7 @@ impl DocumentEditor {
                 let token = if stale {
                     Token::TextMuted
                 } else {
-                    decorations::style_token(mark.style)
+                    mark.style.icon_and_color().1
                 };
                 for piece in &segment.pieces {
                     let Some(bounds) = self.underline(piece.clone(), &metrics).and_then(clip)
@@ -519,6 +531,7 @@ impl DocumentEditor {
             self.redraw_later(cx);
         }
         Painting {
+            number_gap: metrics.ui.scaled_px(14.),
             viewport,
             gutter,
             text: text_bounds,
@@ -650,7 +663,10 @@ impl DocumentEditor {
         }
         let bottom = self.view.origin.y + metrics.row_height * (row + 1) as f32;
         (right > left).then(|| {
-            Bounds::from_corners(point(left, bottom - MARK_UNDERLINE), point(right, bottom))
+            Bounds::from_corners(
+                point(left, bottom - metrics.ui.scaled_px(2.)),
+                point(right, bottom),
+            )
         })
     }
 
@@ -938,9 +954,7 @@ impl Element for EditorElement {
                             failure.get_or_insert(error.to_string());
                         }
                     }
-                    let x = painting.gutter.right()
-                        - px(self.style.metrics.padding())
-                        - row.number.width();
+                    let x = painting.gutter.right() - painting.number_gap - row.number.width();
                     if let Err(error) =
                         row.number
                             .paint(point(x, row.top), rh, TextAlign::Left, None, window, cx)
@@ -1188,7 +1202,7 @@ pub(super) fn render(
         .overflow_hidden()
         .bg(theme.color(Token::EditorBackground))
         .text_color(theme.color(Token::EditorForeground))
-        .font_family(FONT_FAMILY)
+        .font_family(CODE_FONT_FAMILY)
         .text_size(px(metrics.ui_font_size()))
         .child(
             canvas(

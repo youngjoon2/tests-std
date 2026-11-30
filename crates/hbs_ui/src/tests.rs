@@ -194,9 +194,11 @@ fn actual_bounds_scale_at_12_16_24_while_border_stays_one_dip() {
     let mut f = Fixture::new();
     f.key("tab");
     for (font, height, padding, gap, icon) in [
-        (12, 24., 6., 3., 12.),
-        (16, 32., 8., 4., 16.),
-        (24, 48., 12., 6., 24.),
+        (12, 20.4, 6., 3., 12.),
+        (14, 23.8, 7., 3.5, 14.),
+        (16, 27.2, 8., 4., 16.),
+        (18, 30.6, 9., 4.5, 18.),
+        (24, 40.8, 12., 6., 24.),
     ] {
         let appearance = f.appearance();
         f.cx.update(|_, cx| {
@@ -208,7 +210,7 @@ fn actual_bounds_scale_at_12_16_24_while_border_stays_one_dip() {
         let button = f.bounds("first");
         let icon_bounds = f.bounds("button-0-icon");
         let label = f.bounds("button-0-label");
-        assert_eq!(button.size.height, px(height));
+        assert!((button.size.height - px(height)).abs() <= px(1.));
         assert_eq!(icon_bounds.size, size(px(icon), px(icon)));
         assert_eq!(icon_bounds.origin.x - button.origin.x, px(padding + 1.));
         assert_eq!(label.origin.x - icon_bounds.right(), px(gap));
@@ -320,8 +322,8 @@ fn actual_elision_preserves_complete_korean_syllables_and_token_text_style() {
         let painted = label_text::take_painted_labels();
         assert_eq!(painted.len(), 3);
         for label in painted {
-            assert_eq!(label.font_size, px(16.));
-            assert_eq!(label.line_height, px(16.));
+            assert_eq!(label.font_size, FontSize::UI_DEFAULT.px() * 0.875);
+            assert_eq!(label.line_height, FontSize::UI_DEFAULT.px() * 0.875);
             assert_eq!(label.color, Theme::Dark.color(Token::Text));
             assert!(label.bounds.size.width <= px(width));
             if label.painted.is_empty() {

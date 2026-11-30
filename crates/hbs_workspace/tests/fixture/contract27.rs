@@ -217,6 +217,16 @@ fn decoded(key: SettingKey, bytes: &[u8], value: &TreeValue) -> SettingState {
         fault,
     };
     match (key, &value.kind) {
+        (SettingKey::ButtonDepth, TreeKind::Text(word)) => {
+            let depth = match word.as_str() {
+                "flat" => hbs_workspace::ButtonDepthSetting::Flat,
+                "bevel" => hbs_workspace::ButtonDepthSetting::Bevel,
+                "soft_shadow" => hbs_workspace::ButtonDepthSetting::SoftShadow,
+                "gradient" => hbs_workspace::ButtonDepthSetting::Gradient,
+                _ => return invalid(SettingFault::UnknownDepth),
+            };
+            SettingState::Set(SettingValue::Depth(depth))
+        }
         (SettingKey::Language, TreeKind::Text(word)) => match word.as_str() {
             "en" => SettingState::Set(SettingValue::Language(hbs_workspace::Language::English)),
             "ko" => SettingState::Set(SettingValue::Language(hbs_workspace::Language::Korean)),

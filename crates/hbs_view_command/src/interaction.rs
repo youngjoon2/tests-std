@@ -30,7 +30,7 @@ impl CommandView {
     ) -> Result<(), CommandError> {
         let lang = self.language;
         let Some(field) = self.frame.fields.get(index) else {
-            return self.refuse(lang.label("Argument field missing", "인자 칸이 없음"), cx);
+            return self.refuse(lang.label("argument field missing", "인자 칸이 없음"), cx);
         };
         if field.text.as_ref() == text
             && field.preview.is_some()
@@ -41,7 +41,7 @@ impl CommandView {
         }
         if let Some(input) = self.input(index) {
             if input.read(cx).composition().is_some() {
-                return self.refuse(lang.label("Composing input", "입력 조합 중"), cx);
+                return self.refuse(lang.label("composing input", "입력 조합 중"), cx);
             }
             if input.read(cx).value() != text
                 && let Err(error) = input.update(cx, |input, cx| input.set_value(text, window, cx))
@@ -104,7 +104,8 @@ impl CommandView {
                     None
                 }
             };
-            let rows = crate::rows::build(lang, &answer, &fields, analysis.as_deref());
+            let rows =
+                crate::rows::build(lang, &answer, &fields, analysis.as_deref(), Some(&snapshot));
             (fields, rows, result)
         });
         cx.spawn(async move |view, cx| {
@@ -147,12 +148,12 @@ impl CommandView {
             .input(index)
             .is_some_and(|input| input.read(cx).composition().is_some())
         {
-            return self.refuse(lang.label("Composing input", "입력 조합 중"), cx);
+            return self.refuse(lang.label("composing input", "입력 조합 중"), cx);
         }
         let Some(answer) = self.answer.clone() else {
             return self.refuse(
                 lang.label(
-                    "Current text analysis required",
+                    "current text analysis required",
                     "현재 텍스트 분석이 필요함",
                 ),
                 cx,
@@ -176,24 +177,24 @@ impl CommandView {
         if !current {
             return self.refuse(
                 lang.label(
-                    "Current text analysis required",
+                    "current text analysis required",
                     "현재 텍스트 분석이 필요함",
                 ),
                 cx,
             );
         }
         if self.busy || !self.pending.is_empty() {
-            return self.refuse(lang.label("Preparing preview", "미리보기 준비 중"), cx);
+            return self.refuse(lang.label("preparing preview", "미리보기 준비 중"), cx);
         }
         let Some(field) = self.frame.fields.get(index) else {
-            return self.refuse(lang.label("Argument field missing", "인자 칸이 없음"), cx);
+            return self.refuse(lang.label("argument field missing", "인자 칸이 없음"), cx);
         };
         if let FieldState::Refused(reason) = &field.state {
             let reason = reason.clone();
             return self.refuse(&reason, cx);
         }
         let Some(patches) = self.patches.get(&index).cloned() else {
-            return self.refuse(lang.label("No preview", "미리보기 없음"), cx);
+            return self.refuse(lang.label("no preview", "미리보기 없음"), cx);
         };
         match self.services.documents().update(cx, |documents, cx| {
             documents.edit(
@@ -275,12 +276,13 @@ impl CommandView {
             self.cleanup_scheduled = true;
             cx.defer_in(window, |view, _, cx| {
                 let painted = view.list.read(cx).frame().painted;
-                view.painted
-                    .borrow_mut()
-                    .retain(|i, _| painted.iter().any(|(position, _)| i == position));
+                let offset = view.summary_prefix();
+                view.painted.borrow_mut().retain(|i, _| {
+                    *i < offset || painted.iter().any(|(position, _)| *i == position + offset)
+                });
                 let fields: std::collections::HashSet<_> = painted
                     .iter()
-                    .filter_map(|(index, _)| match view.rows.get(*index) {
+                    .filter_map(|(index, _)| match view.rows.get(index + offset) {
                         Some(crate::rows::Row::Input(field)) => Some(*field),
                         _ => None,
                     })
@@ -291,7 +293,11 @@ impl CommandView {
         }
         let item = self.rows.get(index).cloned();
         let frame = match &item {
-            Some(crate::rows::Row::Text(text)) => Some(crate::CommandRowFrame {
+            Some(
+                crate::rows::Row::Text(text)
+                | crate::rows::Row::Section(text)
+                | crate::rows::Row::Source(text),
+            ) => Some(crate::CommandRowFrame {
                 label: text.clone(),
                 icon: None,
             }),
@@ -299,13 +305,117 @@ impl CommandView {
                 label: text.clone(),
                 icon: Some(*icon),
             }),
+            Some(crate::rows::Row::Heading(title, kind, line)) => Some(crate::CommandRowFrame {
+                label: match line {
+                    Some(n) => hbs_ui::ui_format!(
+                        lang,
+                        "{title} · {kind} · line {n}",
+                        "{title} · {kind} · {n}줄"
+                    ),
+                    None => format!("{title} · {kind}"),
+                }
+                .into(),
+                icon: None,
+            }),
+            Some(crate::rows::Row::Pair(k, v)) => Some(crate::CommandRowFrame {
+                label: format!("{k} · {v}").into(),
+                icon: None,
+            }),
             _ => None,
         };
         let element = match item {
+            Some(crate::rows::Row::Heading(title, kind, line)) => div()
+                .border_b_1()
+                .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+                .flex()
+                .size_full()
+                .items_center()
+                .gap(gpui::px(style.metrics.space()))
+                .child(
+                    div()
+                        .font_family(hbs_ui::metrics::CODE_FONT_FAMILY)
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_size(gpui::px(style.metrics.title_size()))
+                        .text_color(style.theme.color(hbs_ui::theme::Token::SyntaxKeyword))
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .border_1()
+                        .px(gpui::px(style.metrics.space()))
+                        .border_color(style.theme.color(hbs_ui::theme::Token::Border))
+                        .text_size(gpui::px(style.metrics.secondary_size()))
+                        .child(kind),
+                )
+                .children(line.map(|n| {
+                    div()
+                        .flex_1()
+                        .text_right()
+                        .text_size(gpui::px(style.metrics.secondary_size()))
+                        .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                        .child(hbs_ui::ui_format!(lang, "line {n}", "{n}줄"))
+                }))
+                .into_any_element(),
+            Some(crate::rows::Row::Pair(k, v)) => style
+                .section_row_with_label_width(
+                    k,
+                    hbs_ui::TruncatedLabel::new(
+                        ("command-value", index),
+                        v,
+                        self.appearance.clone(),
+                    )
+                    .code(),
+                    gpui::px(84.),
+                )
+                .h_full()
+                .min_h_0()
+                .py(gpui::px(0.))
+                .when(index + 1 == self.rows.len(), |r| r.border_b_1())
+                .border_x_1()
+                .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+                .into_any_element(),
+            Some(crate::rows::Row::Source(text)) => div()
+                .size_full()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .px(gpui::px(style.metrics.padding()))
+                .bg(style.theme.color(hbs_ui::theme::Token::EditorBackground))
+                .child(
+                    hbs_ui::TruncatedLabel::new(
+                        ("command-source", index),
+                        text,
+                        self.appearance.clone(),
+                    )
+                    .content_style(true),
+                )
+                .into_any_element(),
+            Some(crate::rows::Row::Section(text)) => {
+                let args = !self.editing && text == lang.label("Arguments", "인자");
+                style
+                    .section(text)
+                    .size_full()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .when(args, |d| {
+                        d.child(
+                            div()
+                                .text_size(gpui::px(style.metrics.secondary_size()))
+                                .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                                .child(lang.label("on this line", "이 줄의 인자")),
+                        )
+                    })
+                    .into_any_element()
+            }
             Some(crate::rows::Row::Text(text)) => div()
                 .size_full()
                 .overflow_hidden()
-                .child(text)
+                .child(hbs_ui::TruncatedLabel::new(
+                    ("command-text", index),
+                    text,
+                    self.appearance.clone(),
+                ))
                 .into_any_element(),
             Some(crate::rows::Row::Status(text, icon, tone)) => div()
                 .size_full()
@@ -319,7 +429,7 @@ impl CommandView {
                     };
                     let text = record.text.clone();
                     let appearance = self.appearance.clone();
-                    let tab_index = self.tab_index + 1 + field as isize * 2;
+                    let tab_index = self.tab_index + 2 + field as isize * 2;
                     let input = cx.new(|cx| {
                         TextInput::new(appearance, InputTextStyle::Content, tab_index, window, cx)
                     });

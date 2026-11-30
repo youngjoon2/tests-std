@@ -33,6 +33,7 @@ mod restart;
 mod save;
 mod settings;
 mod status;
+mod zoom;
 
 use std::cell::RefCell;
 use std::path::Path;

@@ -85,18 +85,19 @@ pub(super) fn confirm_file(h: &mut AppHarness, expected: ConfirmState) {
             .snapshot()
             .generation
     });
-    editor::press(h, "f4");
-    h.main_window().draw();
-    let dialog = h
-        .read(|a, _| a.run_settings())
-        .unwrap_or_else(|| panic!("F4 did not open the run settings"));
-    h.settle();
-    editor::press(h, "home");
-    editor::press(h, "down");
-    editor::press(h, "enter");
+    let (dialog, list) = super::choices::open(h);
+    let choices = h.cx.read(|cx| dialog.read(cx).frame().choices.unwrap());
+    let test = choices
+        .iter()
+        .find(|choice| matches!(choice.scope, Some(RunScope::Test(_))))
+        .expect("test scope");
+    let file = choices
+        .iter()
+        .find(|choice| choice.scope == Some(RunScope::File))
+        .expect("file scope");
+    super::choices::enter(h, &list, &test.title);
     assert!(h.cx.read(|cx| matches!(dialog.read(cx).frame().scope, Some(RunScope::Test(_)))));
-    editor::press(h, "home");
-    editor::press(h, "enter");
+    super::choices::enter(h, &list, &file.title);
     assert_eq!(
         h.cx.read(|cx| dialog.read(cx).frame().scope),
         Some(RunScope::File)
@@ -115,9 +116,7 @@ pub(super) fn confirm_file(h: &mut AppHarness, expected: ConfirmState) {
             .generation),
         before
     );
-    h.main_window().draw();
-    editor::press(h, "tab");
-    editor::press(h, "enter");
+    crate::run::choices::confirm_from_choices(h);
     let (state, generation) = h.read(|a, cx| {
         (
             dialog.read(cx).frame(),

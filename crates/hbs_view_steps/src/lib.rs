@@ -3,6 +3,7 @@
 mod lanes;
 mod move_card;
 mod rows;
+mod slots;
 mod state;
 mod view;
 pub use lanes::{CardLanes, LaneDrawn, WindowLane};

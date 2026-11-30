@@ -14,7 +14,8 @@ use hbs_station::{Station, StationEvent};
 use hbs_text::{ByteRange, Patch};
 use hbs_ui::{
     Button, InputTextStyle, TextInput, TextInputEvent, UiAppearance, focus_handle,
-    tree::{Tree, TreeEvent, TreeFrame},
+    list::VirtualList,
+    tree::{TreeFrame, TreeRowFrame, TreeSource},
 };
 use hbs_workspace::{
     DocumentEvent, DocumentId, Documents, DutDocumentReader, EditMerge, Registries, RegistryEvent,
@@ -24,7 +25,7 @@ pub use new_project::{
     NewProjectAct, NewProjectEvent, NewProjectField, NewProjectOffer, NewProjectStep,
     NewProjectWizard,
 };
-use std::{rc::Rc, sync::Arc};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 #[derive(Clone)]
 pub struct DutServices {
@@ -37,11 +38,14 @@ pub enum DutEvent {
     OpenFile(DocumentId),
 }
 pub struct DutView {
+    docked_toolbar: bool,
     services: DutServices,
     id: DocumentId,
     look: Entity<UiAppearance>,
     focus: [FocusHandle; 4],
-    tree: Entity<Tree>,
+    list: Entity<VirtualList>,
+    rows: Rc<RefCell<Comparison>>,
+    revision: u64,
     input: Entity<TextInput>,
     fields: Option<ProfileFields>,
     registry: Option<RegistryReady>,
@@ -52,7 +56,7 @@ pub struct DutView {
 impl EventEmitter<DutEvent> for DutView {}
 impl Focusable for DutView {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.tree.focus_handle(cx)
+        self.list.focus_handle(cx)
     }
 }
 impl DutView {
@@ -65,24 +69,74 @@ impl DutView {
         cx: &mut Context<Self>,
     ) -> Self {
         let lang = look.read(cx).snapshot().language;
-        let tree = cx.new(|cx| {
-            Tree::new(
+        let rows = Rc::new(RefCell::new(Comparison::empty()));
+        let cells = rows.clone();
+        let copies = rows.clone();
+        let appearance = look.clone();
+        let view = cx.weak_entity();
+        let list = cx.new(|cx| {
+            let mut list = VirtualList::new(
+                0,
                 lang.label("No profile fields", "프로필 항목 없음"),
                 look.clone(),
                 tab,
+                move |index, style, _, _| {
+                    let Some(field) = cells.borrow().row(index) else {
+                        return div().into_any_element();
+                    };
+                    let edit = view.clone();
+                    div()
+                        .id(("profile-field", index))
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px(gpui::px(style.metrics.padding()))
+                        .border_b_1()
+                        .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+                        .on_mouse_down(gpui::MouseButton::Left, move |event, window, cx| {
+                            if event.click_count == 2 {
+                                let _ = edit.update(cx, |v, cx| v.select(index, window, cx));
+                                cx.stop_propagation();
+                            }
+                        })
+                        .child(
+                            div()
+                                .w(style.metrics.scaled_px(130.))
+                                .max_w(gpui::relative(0.45))
+                                .min_w_0()
+                                .child(
+                                    hbs_ui::TruncatedLabel::new(
+                                        ("profile-key", index),
+                                        field.label,
+                                        appearance.clone(),
+                                    )
+                                    .color(hbs_ui::theme::Token::TextMuted),
+                                ),
+                        )
+                        .children(field.detail.map(|value| {
+                            hbs_ui::TruncatedLabel::new(
+                                ("profile-value", index),
+                                value,
+                                appearance.clone(),
+                            )
+                            .content_style(true)
+                        }))
+                        .into_any_element()
+                },
                 cx,
-            )
+            );
+            list.set_copy_text(move |index, _| {
+                let field = copies.borrow().row(index)?;
+                Some(match field.detail {
+                    Some(value) => format!("{} · {value}", field.label).into(),
+                    None => field.label,
+                })
+            });
+            list
         });
         let input =
             cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Content, tab + 1, window, cx));
-        cx.subscribe_in(&tree, window, |this, _, e: &TreeEvent, w, cx| {
-            if let TreeEvent::Activated { id } = e
-                && let Ok(i) = id.parse()
-            {
-                this.select(i, w, cx);
-            }
-        })
-        .detach();
         cx.subscribe(&input, |this, _, e: &TextInputEvent, cx| {
             if let TextInputEvent::Confirmed(value) = e {
                 this.apply(value.as_str(), cx);
@@ -128,7 +182,7 @@ impl DutView {
             let language = look.read(cx).snapshot().language;
             if language != last {
                 last = language;
-                view.tree.update(cx, |tree, cx| {
+                view.list.update(cx, |tree, cx| {
                     tree.set_empty_label(
                         language.label("No profile fields", "프로필 항목 없음"),
                         cx,
@@ -143,11 +197,14 @@ impl DutView {
             id,
             look,
             focus: std::array::from_fn(|i| focus_handle(tab + 2 + i as isize, cx)),
-            tree,
+            list,
+            rows,
+            revision: 0,
             input,
             fields: None,
             registry: None,
             selected: None,
+            docked_toolbar: false,
             epoch: Rc::new(()),
             message: None,
         };
@@ -227,8 +284,7 @@ impl DutView {
                 }
                 match r {
                     Ok((fields, rows, issue)) => {
-                        this.tree
-                            .update(cx, |t, cx| t.set_source(Rc::new(rows), cx));
+                        this.replace_rows(rows, cx);
                         if this.selected.is_some_and(|i| i >= fields.rows.len()) {
                             this.selected = None;
                         }
@@ -251,12 +307,44 @@ impl DutView {
         self.fields = None;
         self.registry = None;
         self.selected = None;
-        self.tree.update(cx, |tree, cx| {
-            tree.set_source(Rc::new(Comparison::empty()), cx)
-        });
+        self.replace_rows(Comparison::empty(), cx);
     }
+    fn replace_rows(&mut self, rows: Comparison, cx: &mut Context<Self>) {
+        let count = rows.len();
+        *self.rows.borrow_mut() = rows;
+        self.revision += 1;
+        self.list.update(cx, |list, cx| list.set_count(count, cx));
+    }
+    /// Visible fields and their actual painted bounds, as used by the form's host.
     pub fn frame(&self, cx: &App) -> TreeFrame {
-        self.tree.read(cx).frame()
+        let list = self.list.read(cx);
+        let paint = list.frame();
+        let fields = self.rows.borrow();
+        TreeFrame {
+            source_revision: self.revision,
+            constructed: paint.constructed,
+            viewport: paint.viewport,
+            empty: paint.empty,
+            rows: paint
+                .painted
+                .into_iter()
+                .filter_map(|(index, bounds)| {
+                    let row = fields.row(index)?;
+                    Some(TreeRowFrame {
+                        index,
+                        label: Some(row.label),
+                        detail: row.detail,
+                        icon: row.icon,
+                        bounds,
+                        depth: 0,
+                        expanded: None,
+                        selected: list.selected() == Some(index),
+                        marked: false,
+                        fault: None,
+                    })
+                })
+                .collect(),
+        }
     }
     /// The chosen field (`None` while none is).
     pub fn selected(&self) -> Option<usize> {
@@ -438,12 +526,62 @@ impl DutView {
             })
     }
 }
-impl Render for DutView {
+struct DutTools {
+    view: Entity<DutView>,
+    path: gpui::AnyView,
+    _sub: gpui::Subscription,
+}
+impl Render for DutTools {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let lang = self.look.read(cx).snapshot().language;
+        self.view
+            .update(cx, |v, cx| v.tools(Some(self.path.clone()), cx))
+    }
+}
+impl DutView {
+    /// Mount the path and document actions in the shell's subview toolbar.
+    pub fn editor_toolbar(&mut self, path: gpui::AnyView, cx: &mut Context<Self>) -> gpui::AnyView {
+        self.docked_toolbar = true;
+        let view = cx.entity();
+        cx.notify();
+        cx.new(|cx| DutTools {
+            _sub: cx.observe(&view, |_, _, cx| cx.notify()),
+            view,
+            path,
+        })
+        .into()
+    }
+    fn tools(&self, path: Option<gpui::AnyView>, cx: &mut Context<Self>) -> gpui::Div {
+        let style = self.look.read(cx).snapshot();
+        let lang = style.language;
         let writable = self.writable(cx);
         let doc = self.services.documents.read(cx).snapshot(self.id);
-        let mut bar = div().flex().flex_wrap();
+        let mut bar = div()
+            .flex()
+            .w_full()
+            .items_center()
+            .gap(gpui::px(style.metrics.space()))
+            .border_b_1()
+            .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+            .px(gpui::px(style.metrics.padding()))
+            .when_some(path.clone(), |d, v| {
+                d.child(div().flex_1().min_w_0().child(v))
+            })
+            .when_some(doc.as_ref().filter(|_| path.is_none()), |d, doc| {
+                d.child(
+                    div().flex_1().min_w_0().child(
+                        hbs_ui::TruncatedLabel::new(
+                            "dut-path",
+                            doc.path
+                                .file_name()
+                                .unwrap_or(doc.path.as_os_str())
+                                .to_string_lossy()
+                                .to_string(),
+                            self.look.clone(),
+                        )
+                        .with_tooltip(doc.path.display().to_string()),
+                    ),
+                )
+            });
         let reasons = hbs_workspace::document_words::form_reasons_in(
             lang.select(
                 hbs_workspace::Language::English,
@@ -522,16 +660,32 @@ impl Render for DutView {
                     }),
             );
         }
-        div()
-            .flex()
-            .flex_col()
-            .size_full()
-            .child(bar)
+        bar
+    }
+}
+impl Render for DutView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = self.look.read(cx).snapshot();
+        let lang = style.language;
+        let writable = self.writable(cx);
+        div().flex().flex_col().size_full().when(!self.docked_toolbar,|d| d.child(self.tools(None,cx)))
             .when(!writable, |v| {
                 v.child(lang.label("Safety fields are read-only", "안전 항목 읽기 전용"))
             })
             .children(self.message.clone())
-            .child(div().flex_1().min_h_0().child(self.tree.clone()))
+            .child(
+                style
+                    .section(lang.label("Profile fields", "프로필 항목"))
+                    .child(hbs_ui::TruncatedLabel::new("dut-origin",lang.label("Values are from the current profile unless an inherited source is shown.","상속 원본이 따로 표시된 값 외에는 현재 프로필의 값입니다."),self.look.clone()).secondary())
+                    .flex_1()
+                    .min_h_0()
+                    .on_key_down(cx.listener(|v, e: &gpui::KeyDownEvent, window, cx| {
+                        if e.keystroke.key == "enter" && e.keystroke.modifiers == gpui::Modifiers::default() && let Some(index) = v.list.read(cx).selected() {
+                            v.select(index, window, cx);
+                            cx.stop_propagation();
+                        }
+                    })).child(self.list.clone()),
+            )
             .when(
                 writable
                     && self
@@ -551,3 +705,8 @@ fn registry_not_ready(lang: hbs_ui::UiLanguage) -> &'static str {
         "쓸 수 없음(레지스트리 준비 중)",
     )
 }
+
+#[cfg(test)]
+#[cfg(feature = "fixtures")]
+#[path = "../tests/fields/layout.rs"]
+mod layout_tests;

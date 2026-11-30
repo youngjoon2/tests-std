@@ -210,7 +210,7 @@ impl BenchSnapshot {
             return None;
         }
         if self.pending == Some(BenchOperation::Recover) {
-            return Some(lang("Awaiting engine response", "엔진 응답 대기"));
+            return Some(lang("awaiting engine response", "엔진 응답 대기"));
         }
         session
     }
@@ -220,14 +220,14 @@ impl BenchSnapshot {
         lang: hbs_engine_client::BenchLabels,
     ) -> Option<&'static str> {
         if self.control_lost {
-            Some(lang("No open engine session", "열린 엔진 세션 없음"))
+            Some(lang("no open engine session", "열린 엔진 세션 없음"))
         } else if self.connection.is_none() {
-            Some(lang("Disconnected", "연결 안 됨"))
+            Some(lang("disconnected", "연결 안 됨"))
         } else if matches!(
             self.pending,
             Some(BenchOperation::MakeSafe | BenchOperation::Close)
         ) {
-            Some(lang("Awaiting engine response", "엔진 응답 대기"))
+            Some(lang("awaiting engine response", "엔진 응답 대기"))
         } else {
             None
         }

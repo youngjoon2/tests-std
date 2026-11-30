@@ -10,6 +10,7 @@
 //!   `lang.label("Searching", "찾는 중")`, `ui_format!(lang, "{n} more", "외 {n}개")`. An
 //!   English operand is a non-empty literal without Hangul that is not an id such as
 //!   `hbstudio.panel.run`;
+//! - it is the title of `Menu::new` and that menu's `.with_english("…")` supplies its English;
 //! - it initializes a constant (`const NAME: T = "…";`) whose every use is such a second
 //!   operand;
 //! - it is the value of a field `name:` in braces that also set `english_name:`, or of a field
@@ -447,6 +448,33 @@ fn paired_before(toks: &[Token<'_>], i: usize) -> bool {
     toks[k].kind == Kind::Str && english(toks[k].text)
 }
 
+/// The first argument of the same `Menu::new(…)` on which `.with_english("…")` is called.
+fn menu_title_has_english(toks: &[Token<'_>], i: usize) -> bool {
+    let first = path_start(toks, i);
+    let [menu, colon1, colon2, new, open] = &toks[first.saturating_sub(5)..first] else {
+        return false;
+    };
+    if !(menu.ident("Menu")
+        && colon1.is(":")
+        && colon2.is(":")
+        && new.ident("new")
+        && open.is("(")
+        && toks.get(i + 1).is_some_and(|t| t.is(",")))
+    {
+        return false;
+    }
+    let end = group_end(toks, first - 1, ("(", ")"));
+    let Some([dot, method, open, title, close]) = toks.get(end + 1..end + 6) else {
+        return false;
+    };
+    dot.is(".")
+        && method.ident("with_english")
+        && open.is("(")
+        && title.kind == Kind::Str
+        && english(title.text.trim())
+        && close.is(")")
+}
+
 /// The token is the value of `field:` in braces that also set `english_field:` (for the field
 /// `korean:`, `english:`) to an English literal or a call or name.
 fn sibling_english(toks: &[Token<'_>], i: usize) -> bool {
@@ -597,12 +625,16 @@ fn scan(file: &str, text: &str, korean: &HashSet<String>) -> Vec<Finding> {
         }
         let listed = match t.kind {
             Kind::Str | Kind::Char if hangul(t.text) => {
-                !(paired_before(&toks, i) || sibling_english(&toks, i) || defs.contains(&t.start))
+                !(paired_before(&toks, i)
+                    || menu_title_has_english(&toks, i)
+                    || sibling_english(&toks, i)
+                    || defs.contains(&t.start))
             }
             Kind::Ident if korean.contains(t.text) => {
                 !(inside(t.start, &used)
                     || (i >= 1 && (toks[i - 1].ident("const") || toks[i - 1].ident("static")))
                     || paired_before(&toks, i)
+                    || menu_title_has_english(&toks, i)
                     || sibling_english(&toks, i))
             }
             _ => false,
@@ -716,11 +748,31 @@ fn korean_choices(file: &str, text: &str) -> Vec<Finding> {
     out
 }
 
-/// The start of the member chain `a.b.token` ends with (`title.korean` starts at `title`).
+/// The start of the receiver of a member, including paths and method arguments so
+/// `a.phrase(x).english` can pair only with the same `a.phrase(x).korean`.
 fn member_start(toks: &[Token<'_>], i: usize) -> usize {
     let mut j = i;
-    while j >= 2 && toks[j - 1].is(".") && toks[j - 2].kind == Kind::Ident {
-        j -= 2;
+    while j >= 2 && toks[j - 1].is(".") {
+        let mut head = j - 2;
+        if toks[head].is(")") {
+            let mut depth = 1;
+            while head > 0 && depth > 0 {
+                head -= 1;
+                if toks[head].is(")") {
+                    depth += 1;
+                } else if toks[head].is("(") {
+                    depth -= 1;
+                }
+            }
+            if depth != 0 || head == 0 || toks[head - 1].kind != Kind::Ident {
+                break;
+            }
+            head -= 1;
+        }
+        if toks[head].kind != Kind::Ident {
+            break;
+        }
+        j = path_start(toks, head);
     }
     j
 }
@@ -738,17 +790,22 @@ fn korean_member_alone(toks: &[Token<'_>], i: usize) -> bool {
     let j = member_start(toks, i);
     // The same value's `english` read within the 40 tokens around: the two halves go on
     // together (`lang.select(t.english, t.korean)`, `[t.english.into(), t.korean.into()]`).
-    let base: Vec<&str> = toks[j..i - 1].iter().map(|t| t.text).collect();
-    let near = i.saturating_sub(40)..(i + 40).min(toks.len());
-    let english_near = near.clone().any(|k| {
+    let Some(base) = toks.get(j..i - 1) else {
+        // An unrecognized receiver still reads a Korean member.
+        return true;
+    };
+    let mut near = i.saturating_sub(40)..(i + 40).min(toks.len());
+    let english_near = near.any(|k| {
         toks[k].ident("english")
             && k >= 1
             && toks[k - 1].is(".")
-            && member_start(toks, k) + base.len() + 1 == k
-            && toks[member_start(toks, k)..k - 1]
-                .iter()
-                .map(|t| t.text)
-                .eq(base.iter().copied())
+            && toks.get(member_start(toks, k)..k - 1).is_some_and(|other| {
+                other.len() == base.len()
+                    && other
+                        .iter()
+                        .zip(base)
+                        .all(|(a, b)| a.kind == b.kind && a.text == b.text)
+            })
     });
     !(english_near || sibling_english(toks, j) || after_korean_arm(toks, j))
 }
@@ -952,6 +1009,43 @@ fn the_screen_crates_show_no_text_in_korean_only() {
             .collect::<Vec<_>>()
             .join("\n")
     );
+}
+
+#[test]
+fn a_menu_title_needs_english_on_its_own_menu() {
+    for (source, missing) in [
+        (
+            r#"hbs_ui::menu::Menu::new("내보내기", items(), cx).with_english("Export")"#,
+            vec![],
+        ),
+        (
+            r#"Menu::new("내보내기", items, cx); other.with_english("Export")"#,
+            vec!["내보내기"],
+        ),
+        (
+            r#"Menu::new("내보내기", items.with_english("Entries"), cx)"#,
+            vec!["내보내기"],
+        ),
+        (
+            r#"Menu::new("내보내기", items, cx).with_english("")"#,
+            vec!["내보내기"],
+        ),
+        (
+            r#"Menu::new("내보내기", items, cx).with_english("  ")"#,
+            vec!["내보내기"],
+        ),
+        (
+            r#"Menu::new("내보내기", item("기록"), cx).with_english("Export")"#,
+            vec!["기록"],
+        ),
+    ] {
+        let found = scan("view.rs", source, &HashSet::new());
+        assert_eq!(
+            found.iter().map(|f| f.text.as_str()).collect::<Vec<_>>(),
+            missing,
+            "{source}"
+        );
+    }
 }
 
 /// The places of the third rule whose value is the operating system's, the standard library's
@@ -1160,8 +1254,22 @@ fn the_screen_crates_read_no_half_of_a_pair_and_no_display_of_unknown_language()
 /// read alone or a `Display` of an error, on hand-written lines.
 #[test]
 fn the_detector_reads_halves_and_displays() {
-    let cases: [(&str, usize); 9] = [
+    let cases = [
         ("fn f(t: P) -> &str { t.korean }", 1),
+        ("fn f() { show(StatusWord::Running.phrase().korean) }", 1),
+        (
+            "fn f() { show(StatusWord::Running.phrase().english, StatusWord::Running.phrase().korean) }",
+            0,
+        ),
+        (
+            "fn f() { show(Old::Running.phrase().english, New::Running.phrase().korean) }",
+            1,
+        ),
+        (
+            "fn f(t: P) { show(t.words(key(a)).english, t.words(key(b)).korean) }",
+            1,
+        ),
+        ("fn f(ts: Ps) { show(ts[index].korean) }", 1),
         (
             "fn f(t: P) -> Command { Command::new(id, t.korean, run) }",
             1,
@@ -1221,7 +1329,7 @@ const REVERTED: [(&str, &str, &str); 23] = [
     ),
     (
         "hbstudio/src/assembly_stage5.rs",
-        r#"unavailable("No source test tab", "원문 테스트 탭 없음")"#,
+        r#"unavailable("no source test tab", "원문 테스트 탭 없음")"#,
         r#"unavailable("원문 테스트 탭 없음")"#,
     ),
     (
@@ -1244,12 +1352,12 @@ const REVERTED: [(&str, &str, &str); 23] = [
     ),
     (
         "hbs_station/src/monitor.rs",
-        r#"fail("No manual session limit", "수동 세션 한계 없음")"#,
+        r#"fail("no manual session limit", "수동 세션 한계 없음")"#,
         r#"fail("수동 세션 한계 없음")"#,
     ),
     (
         "hbs_runs/src/lib.rs",
-        r#"lang.label("No active run", "진행 중인 실행 없음")"#,
+        r#"lang.label("no active run", "진행 중인 실행 없음")"#,
         r#""진행 중인 실행 없음""#,
     ),
     (
@@ -1531,8 +1639,8 @@ impl RunPanelError {
     ),
     (
         "hbs_view_welcome/src/lib.rs",
-        "action.label(style.language),",
-        "action.label(hbs_ui::UiLanguage::Korean),",
+        "SharedString::new_static(action.label(style.language))",
+        "SharedString::new_static(action.label(hbs_ui::UiLanguage::Korean))",
     ),
     (
         "hbstudio/src/text.rs",

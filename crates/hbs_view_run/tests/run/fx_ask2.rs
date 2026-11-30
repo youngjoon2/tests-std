@@ -106,7 +106,7 @@ fn the_question_shows_its_text_place_time_left_and_answers_in_both_languages(
             Korean,
             [
                 "사람의 답을 기다림 · 질문",
-                "example.hbt · 줄 8",
+                "example.hbt · 8줄",
                 "남은 시간 약 60초 · 엔진 시계",
                 "사람의 답을 기다림 · 지시",
                 "남은 시간 약 30초 · 엔진 시계",
@@ -116,7 +116,7 @@ fn the_question_shows_its_text_place_time_left_and_answers_in_both_languages(
             English,
             [
                 "Awaiting operator answer · Question",
-                "example.hbt · Line 8",
+                "example.hbt · line 8",
                 "About 60 s left · Engine clock",
                 "Awaiting operator answer · Instruction",
                 "About 30 s left · Engine clock",
@@ -178,7 +178,7 @@ fn the_question_shows_its_text_place_time_left_and_answers_in_both_languages(
         let off = ActionState::Unavailable(
             match lang {
                 Korean => "엔진 응답 대기",
-                English => "Awaiting engine response",
+                English => "awaiting engine response",
             }
             .into(),
         );

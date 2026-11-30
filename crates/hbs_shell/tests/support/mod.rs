@@ -194,6 +194,17 @@ impl ShellHarness {
         self.cx.debug_bounds(selector)
     }
 
+    pub fn center_tab(&mut self, index: usize) -> hbs_ui::tabs::TabFrame {
+        self.read(|shell, cx| {
+            shell
+                .center_strip_frame(cx)
+                .tabs
+                .into_iter()
+                .find(|tab| tab.index == index)
+                .expect("painted center tab")
+        })
+    }
+
     /// Records every `E` that `entity` emits from now on, until the recorder is dropped.
     pub fn record<T, E>(&mut self, entity: &Entity<T>) -> Recorder<E>
     where

@@ -184,7 +184,11 @@ impl Render for Controls {
                 Button::new("unavailable-button", "못 쓰는 단추", &self.focus[2], a())
                     .unavailable(Some("견본 이유".into())),
             ))
-            .child(StatusLabel::new("견본 상태", Icon::Info, StatusTone::Info, a()).unwrap())
+            .child(
+                StatusLabel::new("견본 상태", Icon::Info, StatusTone::Info, a())
+                    .unwrap()
+                    .chip(),
+            )
             .child(Toggle::new(
                 "off-toggle",
                 "꺼진 토글",
@@ -266,6 +270,97 @@ fn the_controls_labels_input_and_lane_parts_paint_square_boxes(cx: &mut TestAppC
         assert_eq!(square(&mut h.cx, style, &painted, &switches), 0);
     }
     assert!(rings > 0, "Tab painted no focus ring to look at");
+}
+
+struct DepthButtons {
+    appearance: Entity<UiAppearance>,
+    handles: [FocusHandle; 5],
+}
+
+impl Render for DepthButtons {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use hbs_ui::ButtonKind::{Icon as IconButton, Primary, Segment, Status, Text};
+        let mut buttons = div().flex().flex_col().items_start().gap(px(5.));
+        for (i, (id, kind)) in [
+            ("text", Text),
+            ("icon", IconButton),
+            ("primary", Primary),
+            ("segment", Segment),
+            ("status", Status),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let button = Button::new(id, id, &self.handles[i], self.appearance.clone());
+            let button = if kind == IconButton {
+                button.icon_only(Icon::Info)
+            } else {
+                button.kind(kind).selected(kind == Segment)
+            };
+            buttons = buttons.child(boxed(id, button));
+        }
+        buttons
+    }
+}
+
+#[gpui::test]
+fn every_depth_paints_a_keyboard_focus_ring_on_each_button_kind(cx: &mut TestAppContext) {
+    use hbs_ui::{ButtonDepth, theme::ThemeMode};
+    let mut h = Harness::new(cx, &[], |appearance, _, cx| {
+        cx.new(|cx| DepthButtons {
+            appearance,
+            handles: std::array::from_fn(|i| focus_handle(i as isize + 1, cx)),
+        })
+    });
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        h.mode(mode);
+        for depth in [
+            ButtonDepth::Flat,
+            ButtonDepth::Bevel,
+            ButtonDepth::SoftShadow,
+            ButtonDepth::Gradient,
+        ] {
+            h.update(|buttons, _, cx| {
+                buttons
+                    .appearance
+                    .update(cx, |a, cx| a.set_depth(depth, cx))
+            });
+            let root = h.root_focus();
+            h.focus(&root);
+            let color = h.style().theme.color(Token::BorderFocused);
+            for (i, id) in ["text", "icon", "primary", "segment", "status"]
+                .into_iter()
+                .enumerate()
+            {
+                h.key("tab");
+                let target = h.read(|buttons, _| buttons.handles[i].clone());
+                assert!(h.is_focused(&target), "{depth:?} {id}");
+                let bounds = h.bounds(id).unwrap();
+                let found = h.cx.update(|win, _| {
+                    let offset = if depth == ButtonDepth::Flat && id == "primary" {
+                        px(2.)
+                    } else {
+                        px(0.)
+                    };
+                    let bounds = bounds.dilate(offset).scale(win.scale_factor());
+                    win.painted_quads().iter().any(|q| {
+                        q.border_color == color
+                            && q.background == solid_background(gpui::transparent_black())
+                            && q.border_widths.top.0 > 0.
+                            && q.border_widths.left.0 > 0.
+                            && (q.bounds.left().0 - bounds.left().0).abs() <= 1.
+                            && (q.bounds.right().0 - bounds.right().0).abs() <= 1.
+                            && (q.bounds.top().0 - bounds.top().0).abs() <= 1.
+                            && (q.bounds.bottom().0 - bounds.bottom().0).abs() <= 1.
+                    })
+                });
+                assert!(
+                    found,
+                    "{mode:?} {depth:?} {id} has no painted focus outline"
+                );
+            }
+        }
+    }
 }
 
 /// Catches a rounded tooltip and a rounded hover box of a toggle: the pointer over a toggle

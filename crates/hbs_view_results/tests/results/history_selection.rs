@@ -23,6 +23,7 @@ fn history(folder: &str) -> HistoryState {
         refusal: None,
         source: None,
         header: None,
+        verdicts: None,
         state: EntryState::Unreadable(ResultsError::Read {
             path: folder.clone(),
             detail: hbs_schema::human_text!("Could not read record", "기록을 읽지 못함"),
@@ -79,7 +80,7 @@ fn clicking_the_visible_history_row_while_its_replacement_is_being_built_opens_i
                 [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
                     .map(|lang| refused.text_in(lang)),
                 [
-                    "Unavailable (Reading run history)",
+                    "Unavailable (reading run history)",
                     "쓸 수 없음(실행 이력을 읽는 중)"
                 ]
             );

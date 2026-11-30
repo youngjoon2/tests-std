@@ -95,7 +95,7 @@ fn a_running_round_shows_its_loop_total_from_the_plan_of_the_run_s_bytes(cx: &mu
     let shown = publish(&mut h, plan.files()[0].clone());
     assert_eq!(
         shown.first().map(|s| s.as_ref()),
-        Some("Running · step · Inner · loops.hbt · Line 3 · iteration 2 / 3"),
+        Some("Running · step · Inner · loops.hbt · line 3 · iteration 2 / 3"),
         "{shown:?}"
     );
     // A run of other bytes than the open document's: its plan is not the run's.

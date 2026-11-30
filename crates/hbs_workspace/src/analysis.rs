@@ -268,6 +268,17 @@ pub enum OutlineKind {
     Table,
 }
 
+impl OutlineKind {
+    /// Source keyword of a setup or teardown section.
+    pub fn lifecycle_keyword(&self) -> Option<&'static str> {
+        match self {
+            Self::Script(hbs_script::OutlineKind::Setup) => Some("setup"),
+            Self::Script(hbs_script::OutlineKind::Teardown) => Some("teardown"),
+            _ => None,
+        }
+    }
+}
+
 /// One entry of the outline.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutlineEntry {
@@ -907,6 +918,15 @@ impl Analysis {
     /// The check of every test file of the project over the same services, which runs when it
     /// is asked to (package FX-PRJ; `hbs_workspace.md` 27.32.1). The same entity for as long as
     /// this service lives.
+    pub fn project_root(&self, cx: &gpui::App) -> Option<Arc<std::path::Path>> {
+        match self._project.read(cx).state().as_ref() {
+            ProjectState::NoFolder => None,
+            ProjectState::Ready(snapshot) => Some(snapshot.root().clone()),
+            ProjectState::Scanning { root, .. } | ProjectState::Failed { root, .. } => {
+                Some(root.clone())
+            }
+        }
+    }
     pub fn project_check(&self) -> Entity<ProjectCheck> {
         self.project_check.clone()
     }
@@ -1465,38 +1485,36 @@ pub fn layer_reason_text_in(
 ) -> String {
     let label = |en, ko| language.text(hbs_schema::language::Phrase::new(en, ko));
     match reason {
-        LayerReason::NotThisKind => {
-            label("Unavailable for this file type", "이 파일 종류에는 없음").into()
-        }
-        LayerReason::NotToml => label("Could not read as TOML", "TOML로 읽지 못함").into(),
-        LayerReason::RegistryLoading => label("Loading registry", "레지스트리를 읽는 중").into(),
+        LayerReason::NotThisKind => label("unsupported file type", "이 파일 종류에는 없음").into(),
+        LayerReason::NotToml => label("could not read as TOML", "TOML로 읽지 못함").into(),
+        LayerReason::RegistryLoading => label("loading registry", "레지스트리를 읽는 중").into(),
         LayerReason::ProjectFile(_) => label(
-            "Problem with the project file",
+            "problem with the project file",
             "프로젝트 파일에 문제가 있음",
         )
         .into(),
         LayerReason::NoDutProfile => {
-            label("No DUT profile selected", "DUT 프로필을 고르지 않음").into()
+            label("no DUT profile selected", "DUT 프로필을 고르지 않음").into()
         }
         LayerReason::DutProfileNotLoaded(problem) => match problem {
             ProfileProblem::Chain(_) | ProfileProblem::Findings(_) => {
-                label("Could not read the DUT profile", "DUT 프로필을 읽지 못함").into()
+                label("could not read the DUT profile", "DUT 프로필을 읽지 못함").into()
             }
             ProfileProblem::Procedures(_) => label(
-                "Could not read the DUT procedure file",
+                "could not read the DUT procedure file",
                 "DUT 절차 파일을 읽지 못함",
             )
             .into(),
         },
         LayerReason::PathNotUnicode => label(
-            "Could not read imported file: path is not Unicode",
+            "could not read imported file: path is not Unicode",
             "들여올 파일을 읽지 못함: 경로가 유니코드가 아님",
         )
         .into(),
         LayerReason::PackGroups(hbs_plan::ReachError::OfferedTwice { id }) => {
             hbs_schema::human_format!(
                 language,
-                "Multiple files declare the same pack group · {}",
+                "multiple files declare the same pack group · {}",
                 "둘 이상의 파일이 같은 팩 그룹을 선언함 · {}",
                 id.as_text()
             )

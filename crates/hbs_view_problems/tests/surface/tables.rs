@@ -15,7 +15,11 @@ fn severity_layer_and_scope_words_match_the_hand_table() {
         [
             (Severity::Error, StatusWord::Problem, Icon::Error),
             (Severity::Warning, StatusWord::Warning, Icon::Warning),
-            (Severity::Unresolved, StatusWord::Unresolved, Icon::Error),
+            (
+                Severity::Unresolved,
+                StatusWord::Unresolved,
+                Icon::Unresolved
+            ),
             (Severity::Hint, StatusWord::Hint, Icon::Info)
         ]
     );
@@ -61,7 +65,7 @@ fn each_label_and_reason_has_its_contract_source() {
     for (_, word, icon) in SEVERITIES {
         let word = word.phrase().korean;
         assert!(
-            section.contains(word) && section.contains(&format!("`{icon:?}`")),
+            section.contains(word) && PANEL.contains(&format!("| {word} | {icon:?} |")),
             "{word}: {icon:?}"
         );
         assert_ne!(word, "오류");
@@ -108,7 +112,7 @@ fn each_label_and_reason_has_its_contract_source() {
     let english =
         hbs_workspace::layer_reason_with_cause_in(&profile, hbs_workspace::Language::English);
     assert!(
-        english.starts_with("Could not read the DUT profile · ") && english.contains("OS message"),
+        english.starts_with("could not read the DUT profile · ") && english.contains("OS message"),
         "{english}"
     );
     // The project file's cause follows its words in both languages (FX-GEN-W; FX-UI1b request
@@ -121,6 +125,6 @@ fn each_label_and_reason_has_its_contract_source() {
     );
     assert_eq!(
         hbs_workspace::layer_reason_with_cause_in(&project, hbs_workspace::Language::English),
-        format!("Problem with the project file · {file}")
+        format!("problem with the project file · {file}")
     );
 }

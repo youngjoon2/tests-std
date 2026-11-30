@@ -23,14 +23,14 @@ fn the_make_safe_that_cut_the_test_is_its_reason_and_has_its_row(cx: &mut TestAp
             hbs_ui::UiLanguage::Korean,
             [
                 "시뮬레이션 실행 · 중단(안전 상태로) · Output switches without a check",
-                "안전 상태로 · no_verdict.hbt · 줄 7 · 기록 · 0 ns · 가상",
+                "안전 상태로 · no_verdict.hbt · 7줄 · 기록 · 0 ns · 가상",
             ],
         ),
         (
             hbs_ui::UiLanguage::English,
             [
                 "Simulation run · Aborted (Make safe) · Output switches without a check",
-                "Make safe · no_verdict.hbt · Line 7 · Record · 0 ns · Virtual",
+                "Make safe · no_verdict.hbt · line 7 · Record · 0 ns · Virtual",
             ],
         ),
     ] {
@@ -56,16 +56,16 @@ fn an_end_after_the_first_has_its_row_after_the_stops(cx: &mut TestAppContext) {
             hbs_ui::UiLanguage::Korean,
             [
                 "시뮬레이션 실행 · 중단(정지) · Power on",
-                "정지 · two.hbt · 줄 12 · 기록 · 5 ns · 가상",
-                "안전 상태로 · two.hbt · 줄 15 · 기록 · 7 ns · 가상",
+                "정지 · two.hbt · 12줄 · 기록 · 5 ns · 가상",
+                "안전 상태로 · two.hbt · 15줄 · 기록 · 7 ns · 가상",
             ],
         ),
         (
             hbs_ui::UiLanguage::English,
             [
                 "Simulation run · Aborted (Stop) · Power on",
-                "Stop · two.hbt · Line 12 · Record · 5 ns · Virtual",
-                "Make safe · two.hbt · Line 15 · Record · 7 ns · Virtual",
+                "Stop · two.hbt · line 12 · Record · 5 ns · Virtual",
+                "Make safe · two.hbt · line 15 · Record · 7 ns · Virtual",
             ],
         ),
     ] {
@@ -199,18 +199,9 @@ fn a_version_3_path_links_by_its_kind_and_a_version_2_path_by_the_rule_before(
 fn the_failure_buttons_are_not_the_words_of_a_reason(cx: &mut TestAppContext) {
     let root = hbs_testkit::scratch_dir("results-failure-buttons");
     let folder = record_folder(&root, "00000001", fixtures::MAKE_SAFE_RECORD);
-    for (lang, shown, hidden) in [
-        (
-            hbs_ui::UiLanguage::English,
-            ["text:Previous failure row", "text:Next failure row"],
-            ["text:Previous failure", "text:Next failure"],
-        ),
-        (
-            hbs_ui::UiLanguage::Korean,
-            ["text:이전 실패", "text:다음 실패"],
-            ["text:Previous failure row", "text:Next failure row"],
-        ),
-    ] {
+    for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        let shown = ["record-previous-failure-icon", "record-next-failure-icon"];
+        let hidden = ["record-previous-failure-label", "record-next-failure-label"];
         let (mut v, _view, services) = crate::support::open_in(cx, lang);
         open_record(&mut v, &services, &folder);
         for selector in shown {
@@ -218,6 +209,24 @@ fn the_failure_buttons_are_not_the_words_of_a_reason(cx: &mut TestAppContext) {
         }
         for selector in hidden {
             assert!(v.debug_bounds(selector).is_none(), "{lang:?}: {selector}");
+        }
+        let next = v.debug_bounds("record-next-failure-icon").unwrap();
+        let export = v.debug_bounds("results-export").unwrap();
+        let start = v.debug_bounds("record-start-icon").unwrap();
+        for (selector, left, right) in [
+            ("results-before-export", next, export),
+            ("results-before-playback", export, start),
+        ] {
+            let rule = v.debug_bounds(selector).expect("visible toolbar separator");
+            assert_eq!(rule.size.width, gpui::px(1.));
+            assert!(
+                rule.left() - left.right() >= gpui::px(3.),
+                "{lang:?}: {selector} left"
+            );
+            assert!(
+                right.left() - rule.right() >= gpui::px(3.),
+                "{lang:?}: {selector} right"
+            );
         }
     }
     fs::remove_dir_all(root).unwrap_or_else(|e| panic!("{e}"));

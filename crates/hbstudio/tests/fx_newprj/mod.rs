@@ -433,21 +433,8 @@ async fn a_new_project_is_written_opened_checked_and_run_in_simulation(cx: &mut 
     let run_events = Events::<RunsEvent>::watch(&mut h, &runs);
     let session = Events::<StationEvent>::watch(&mut h, &station);
     editor::focus_view(&mut h, doc);
-    editor::press(&mut h, "f4");
-    h.main_window().draw();
-    let dialog = h
-        .read(|a, _| a.run_settings())
-        .unwrap_or_else(|| panic!("F4 did not open the run settings"));
-    h.settle();
-    editor::press(&mut h, "home");
-    editor::press(&mut h, "enter");
-    assert_eq!(
-        h.cx.read(|cx| dialog.read(cx).frame().scope),
-        Some(hbs_runs::RunScope::File)
-    );
-    h.main_window().draw();
-    editor::press(&mut h, "tab");
-    editor::press(&mut h, "enter");
+    crate::run::choices::choose_whole_file(&mut h, "start.hbt");
+    crate::run::choices::confirm_from_choices(&mut h);
     let ended = loop {
         match run_events.next().await {
             RunsEvent::Changed(s) => {

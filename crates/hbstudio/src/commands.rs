@@ -4,7 +4,7 @@
 //! Written by contract row c1: the tables and the reasons. The assembly registers them and
 //! does what they name (`assembly_register.rs`, `assembly_commands.rs`; package S2-G7, 49.17).
 
-use hbs_shell::{COMMAND_TAB_SAVE, FILE_FINDER, SETTINGS_OPEN};
+use hbs_shell::{FILE_FINDER, SETTINGS_OPEN};
 use hbs_ui::UiPhrase;
 
 /// `프로젝트: 폴더 열기`: the system path dialog, then `Assembly::open_folder`.
@@ -64,25 +64,6 @@ pub const COMMANDS: [(&str, UiPhrase); 9] = [
         COMMAND_CLOSE_WINDOW,
         UiPhrase::new("Window: Close", "창: 닫기"),
     ),
-];
-
-/// The app menu as (label in both languages, the id of the command it runs), in its order
-/// (plan 7.4 item 11, OD-26; `ux.md` 1). An entry runs its command as the palette would
-/// (`Shell::run_command`), so it is available exactly when that command is; `저장` runs the
-/// shell's own `COMMAND_TAB_SAVE`, and `종료` runs `창: 닫기`, whose flow quits the app when the
-/// main window closes (49.6).
-pub const MENU: [(UiPhrase, &str); 5] = [
-    (
-        UiPhrase::new("Open folder", "폴더 열기"),
-        COMMAND_OPEN_FOLDER,
-    ),
-    (
-        UiPhrase::new("New document", "새 문서"),
-        COMMAND_NEW_DOCUMENT,
-    ),
-    (UiPhrase::new("Save", "저장"), COMMAND_TAB_SAVE),
-    (UiPhrase::new("Settings", "설정"), SETTINGS_OPEN),
-    (UiPhrase::new("Quit", "종료"), COMMAND_CLOSE_WINDOW),
 ];
 
 /// The reason of `파일: 파일 찾기` and `프로젝트: 새로 고침` while no folder is open:

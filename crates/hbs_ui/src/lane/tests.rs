@@ -124,6 +124,21 @@ impl Render for Lanes {
                 },
             ))
             .child(length_chip("200 ms ━ 1 s".into(), style))
+            .child(
+                div()
+                    .w(share(1_500))
+                    .h(px(style.metrics.row_height()))
+                    .debug_selector(|| "ruler-lead".into())
+                    .child(
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, (), window, _| {
+                                LeadHatch::Axis.paint(bounds, style, window)
+                            },
+                        )
+                        .size_full(),
+                    ),
+            )
     }
 }
 
@@ -138,6 +153,10 @@ fn the_parts_are_painted_at_the_shares_of_the_shape(cx: &mut TestAppContext) {
         let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
         Lanes { appearance }
     });
+    let appearance = window
+        .root(cx)
+        .unwrap()
+        .read_with(cx, |v, _| v.appearance.clone());
     let mut cx = VisualTestContext::from_window(window.into(), cx);
     cx.update(|window, cx| window.draw(cx).clear(cx));
     fn span(cx: &mut VisualTestContext, selector: &'static str) -> (f32, f32) {
@@ -158,4 +177,45 @@ fn the_parts_are_painted_at_the_shares_of_the_shape(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("lane-lead:delayed").is_none());
     assert!(cx.debug_bounds("lane-before:sent").is_none());
     assert!(cx.debug_bounds("text:200 ms ━ 1 s").is_some());
+    for font_size in [14, 18] {
+        let font = crate::metrics::FontSize::new(font_size).unwrap();
+        cx.update(|w, cx| {
+            appearance.update(cx, |appearance, cx| appearance.set_fonts(font, font, cx));
+            w.draw(cx).clear(cx);
+        });
+        for (selector, gap, opacity, height_at_14) in [
+            ("lane-lead:sent", 3., 0.75, 11.),
+            ("ruler-lead", 4., 0.28, 28.),
+        ] {
+            let bounds = cx.debug_bounds(selector).unwrap();
+            let base = font_size as f32 / 14.;
+            assert!((f32::from(bounds.size.height) - height_at_14 * base).abs() < 1.);
+            assert_eq!(span(&mut cx, selector), (0., 150.));
+            assert_eq!(span(&mut cx, "lane-bar:sent").0, 150.);
+            cx.update(|w, cx| {
+                let scale = w.scale_factor();
+                let unit = base * scale * std::f32::consts::SQRT_2;
+                let ink = appearance
+                    .read(cx)
+                    .snapshot()
+                    .theme
+                    .color(Token::TextMuted)
+                    .opacity(opacity);
+                let expected = gpui::pattern_slash(ink, 2. * unit, gap * unit);
+                assert!(
+                    w.painted_quads().iter().any(|q| {
+                        let edge = |actual: gpui::ScaledPixels, expected: Pixels| {
+                            (actual.0 - f32::from(expected) * scale).abs() <= 1.
+                        };
+                        q.background == expected
+                            && edge(q.bounds.left(), bounds.left())
+                            && edge(q.bounds.top(), bounds.top())
+                            && edge(q.bounds.right(), bounds.right())
+                            && edge(q.bounds.bottom(), bounds.bottom())
+                    }),
+                    "{selector} lacks a full hatched quad at UI {font_size}"
+                );
+            });
+        }
+    }
 }

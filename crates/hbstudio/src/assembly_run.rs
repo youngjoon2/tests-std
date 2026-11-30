@@ -395,6 +395,9 @@ impl Assembly {
                     return true;
                 }
                 _ => {
+                    panel.update(cx, |panel, cx| {
+                        panel.select_tab(hbs_view_run::PanelTab::Breakpoints, cx)
+                    });
                     let handle = list.read(cx).focus_handle(cx);
                     window.focus(&handle, cx);
                     Ok(())
@@ -510,39 +513,68 @@ impl Assembly {
         }
         if current.phase == Phase::Ended {
             self.sync_history(true, cx);
-            let (Some(outcome), Some(view)) = (&current.outcome, self.results_view()) else {
-                return;
-            };
-            if let (Some(folder), Ok(result)) = (&current.folder, &outcome.results) {
-                let shown = self.in_main_window(cx, |_, window, cx| {
-                    view.update(cx, |v, cx| {
-                        v.show(folder.clone(), result.clone(), window, cx)
-                    })
-                });
-                if let Some(Err(error)) = shown {
-                    self.error_notice(NoticeLevel::Error, &error, cx);
-                }
-            } else {
-                let lang = crate::text::model_language(self.parts.look().language);
-                let reason = match &outcome.results {
-                    Err(error) => {
-                        format!("{} · {}", outcome.message_in(lang), error.message_in(lang))
-                    }
-                    Ok(_) => format!(
-                        "{} · {}",
-                        outcome.message_in(lang),
-                        lang.label("No run record folder", "실행 기록 폴더가 없음")
-                    ),
-                };
-                view.update(cx, |view, cx| view.show_unavailable(reason.into(), cx));
-            }
+            self.show_ended_record(current, cx);
         }
     }
+    /// Reopen the finished run after the user has browsed another history record.
+    fn show_ended_record(&mut self, current: &hbs_runs::RunView, cx: &mut Context<Self>) {
+        let (Some(outcome), Some(view)) = (&current.outcome, self.results_view()) else {
+            return;
+        };
+        if let (Some(folder), Ok(result)) = (&current.folder, &outcome.results) {
+            if view
+                .read(cx)
+                .frame()
+                .shown
+                .as_ref()
+                .is_some_and(|record| record.folder == *folder)
+            {
+                return;
+            }
+            let shown = self.in_main_window(cx, |_, window, cx| {
+                view.update(cx, |v, cx| {
+                    v.show(folder.clone(), result.clone(), window, cx)
+                })
+            });
+            if let Some(Err(error)) = shown {
+                self.error_notice(NoticeLevel::Error, &error, cx);
+            }
+        } else {
+            let lang = crate::text::model_language(self.parts.look().language);
+            let reason = match &outcome.results {
+                Err(error) => {
+                    format!("{} · {}", outcome.message_in(lang), error.message_in(lang))
+                }
+                Ok(_) => format!(
+                    "{} · {}",
+                    outcome.message_in(lang),
+                    lang.label("No run record folder", "실행 기록 폴더가 없음")
+                ),
+            };
+            view.update(cx, |view, cx| view.show_unavailable(reason.into(), cx));
+        }
+    }
+
     /// Shows the results panel with the focus in it; its refusal is a notice.
     fn show_results_panel(&mut self, cx: &mut Context<Self>) {
+        let snapshot = self.models.runs.read(cx).snapshot();
+        if let Some(current) = snapshot
+            .current
+            .as_deref()
+            .filter(|r| r.phase == Phase::Ended)
+        {
+            self.show_ended_record(current, cx);
+        }
+        let view = self.results_view();
         let result = self.in_main_window(cx, |shell, window, cx| {
             shell.update(cx, |s, cx| {
-                s.activate_panel(crate::PANEL_RESULTS, true, window, cx)
+                s.activate_panel(crate::PANEL_RESULTS, true, window, cx)?;
+                if let Some(view) = view
+                    && s.layout().regions[hbs_shell::Region::Bottom.index()].is_some()
+                {
+                    window.focus(&view.read(cx).focus_handle(cx), cx);
+                }
+                Ok::<_, hbs_shell::ShellError>(())
             })
         });
         if let Some(Err(e)) = result {

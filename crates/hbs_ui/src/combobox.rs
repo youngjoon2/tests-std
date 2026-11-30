@@ -162,7 +162,9 @@ impl ComboBox {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let input = cx.new(|cx| TextInput::new(appearance.clone(), role, tab_index, window, cx));
+        let input = cx.new(|cx| {
+            TextInput::new(appearance.clone(), role, tab_index, window, cx).with_trailing_icon()
+        });
         cx.subscribe_in(&input, window, Self::input_event).detach();
         cx.observe_in(&input, window, |this, input, window, cx| {
             let input = input.read(cx);
@@ -538,7 +540,7 @@ impl ComboBox {
                     .child(
                         div()
                             .debug_selector(move || format!("combo-label-{index}"))
-                            .h(px(metrics.ui_font_size()))
+                            .h(px(metrics.rem_pixels(1.)))
                             .flex_shrink_0()
                             .overflow_hidden()
                             .child(
@@ -549,7 +551,7 @@ impl ComboBox {
                     row = row.child(
                         div()
                             .debug_selector(move || format!("combo-detail-{index}"))
-                            .h(px(metrics.ui_font_size()))
+                            .h(px(metrics.rem_pixels(1.)))
                             .flex_shrink_0()
                             .overflow_hidden()
                             .text_color(theme.color(Token::TextMuted))
@@ -560,7 +562,7 @@ impl ComboBox {
                     row = row.child(
                         div()
                             .debug_selector(move || format!("combo-reason-{index}"))
-                            .h(px(metrics.ui_font_size()))
+                            .h(px(metrics.rem_pixels(1.)))
                             .flex_shrink_0()
                             .overflow_hidden()
                             .text_color(theme.color(Token::TextDisabled))
@@ -626,6 +628,60 @@ impl Render for ComboBox {
             .on_key_down(cx.listener(Self::key_down))
             .child(self.input.clone())
             .child(
+                div()
+                    .id("combo-chevron")
+                    .debug_selector(|| "combo-chevron".into())
+                    .absolute()
+                    .right_0()
+                    .top_0()
+                    .h_full()
+                    .w(px(m.rem_pixels(1.75)))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(crate::icons::Icon::Down.draw(
+                        theme,
+                        if self.input.read(cx).is_disabled() {
+                            Token::IconDisabled
+                        } else {
+                            Token::TextMuted
+                        },
+                        m,
+                    ))
+                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    })
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if !this.input.read(cx).is_disabled()
+                            && !this.input.read(cx).blocks_composite_keys()
+                        {
+                            let combo = cx.weak_entity();
+                            window.defer(cx, move |window, cx| {
+                                crate::text_input::after_composition(
+                                    window,
+                                    cx,
+                                    move |window, cx| {
+                                        if let Some(combo) = combo.upgrade() {
+                                            combo.update(cx, |this, cx| {
+                                                if !this.input.read(cx).is_disabled() {
+                                                    this.focus_handle(cx).focus(window, cx);
+                                                    if this.open {
+                                                        this.close(cx)
+                                                    } else {
+                                                        this.open(cx)
+                                                    }
+                                                }
+                                            });
+                                        }
+                                    },
+                                )
+                            });
+                        }
+                        cx.stop_propagation();
+                    })),
+            )
+            .child(
                 canvas(
                     move |rect, window, _| {
                         let changed = bounds.replace(Some(rect)) != Some(rect);
@@ -674,7 +730,8 @@ impl Render for ComboBox {
             self.popup_size = Some(popup_size);
         }
         let frame = self.frame.clone();
-        let mut popup = div()
+        let mut popup = style
+            .floating(div())
             .id("combo-popup")
             .debug_selector(|| "combo-popup".into())
             .relative()
@@ -685,7 +742,7 @@ impl Render for ComboBox {
             .bg(theme.color(Token::ElevatedSurfaceBackground))
             .font_family(FONT_FAMILY)
             .text_size(px(m.ui_font_size()))
-            .line_height(px(m.ui_font_size()))
+            .line_height(px(m.rem_pixels(1.)))
             .text_color(theme.color(Token::Text))
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();

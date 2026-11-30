@@ -9,7 +9,9 @@
 // ../NOTICE.md. The tab rules are original.
 
 use super::subview::TabSubviews;
-use super::{CENTER, CenterItem, Layer, LayerKind, OpenBody, OpenTab, Shell, ShellOverlay};
+use super::{
+    CENTER, CenterItem, Layer, LayerKind, OpenBody, OpenTab, OpenToolbar, Shell, ShellOverlay,
+};
 use crate::{
     DocumentTab, OneLine, TabError, TabEvent, TabId, TabInfo, UNSAVED_CONFIRM_CANCEL,
     UNSAVED_CONFIRM_CHOICES, UNSAVED_CONFIRM_DETAIL, UNSAVED_CONFIRM_TITLE, document_tab::TabBody,
@@ -119,6 +121,7 @@ impl Shell {
             tooltip,
             dirty,
             body,
+            toolbar,
         } = tab;
         if !one_line(&title) || tooltip.as_ref().is_some_and(|line| !one_line(line)) {
             return Err(TabError::InvalidTitle);
@@ -138,6 +141,10 @@ impl Shell {
             },
             tooltip,
             body,
+            toolbar: toolbar.map(|(content, command)| OpenToolbar {
+                content,
+                run: command.map(|id| (id, hbs_ui::focus_handle(0, cx))),
+            }),
         });
         self.prepare_tabs();
         self.sync_strip(window, cx);
@@ -290,6 +297,12 @@ impl Shell {
     /// Prepares the shared slice of `tabs()` from the open tabs.
     fn prepare_tabs(&mut self) {
         self.document_tabs = self.documents.iter().map(|tab| tab.info.clone()).collect();
+    }
+
+    /// Geometry of the center tabs as the kit painted them, for the windowless fixture.
+    #[cfg(feature = "fixtures")]
+    pub fn center_strip_frame(&self, cx: &gpui::App) -> hbs_ui::tabs::TabStripFrame {
+        self.center_strip.read(cx).frame()
     }
 
     /// The items of the center strip: the registered panels (neither dirty nor closable), then

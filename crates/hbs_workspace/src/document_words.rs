@@ -219,18 +219,18 @@ pub fn form_reasons_in(
     doc: Option<&crate::DocumentSnapshot>,
 ) -> [Option<&'static str>; 3] {
     let Some(doc) = doc else {
-        return [Some(lang.label("Document closed", "문서가 닫힘")); 3];
+        return [Some(lang.label("document closed", "문서가 닫힘")); 3];
     };
     if !writable {
-        return [Some(lang.label("Safety fields are read-only", "안전 항목 읽기 전용")); 3];
+        return [Some(lang.label("safety fields are read-only", "안전 항목 읽기 전용")); 3];
     }
     [
-        (!doc.can_undo).then(|| lang.label("Nothing to undo", "되돌릴 편집 없음")),
-        (!doc.can_redo).then(|| lang.label("Nothing to redo", "다시 할 편집 없음")),
+        (!doc.can_undo).then(|| lang.label("nothing to undo", "되돌릴 편집 없음")),
+        (!doc.can_redo).then(|| lang.label("nothing to redo", "다시 할 편집 없음")),
         if doc.saving.is_some() {
-            Some(lang.text(hbs_schema::language::StatusWord::Saving.phrase()))
+            Some(lang.label("saving", "저장 중"))
         } else if !doc.dirty {
-            Some(lang.label("No change to save", "저장할 변경 없음"))
+            Some(lang.label("no change to save", "저장할 변경 없음"))
         } else {
             None
         },

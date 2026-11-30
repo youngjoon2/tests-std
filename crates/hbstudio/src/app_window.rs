@@ -31,6 +31,11 @@ pub(crate) fn open<V: Render + 'static>(
     options: WindowOptions,
     build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
 ) -> gpui::Result<WindowHandle<V>> {
+    #[cfg(feature = "fixtures")]
+    let options = WindowOptions {
+        focus: options.focus && cx.try_global::<BackgroundScene>().is_none(),
+        ..options
+    };
     cx.open_window(options, move |window, cx| {
         // ADR 0049's named exception: the outcome is the window's shape, not a state, so it is
         // neither a notice nor a reason not to open the window.
@@ -38,6 +43,22 @@ pub(crate) fn open<V: Render + 'static>(
         let _ = corners::square(window);
         build(window, cx)
     })
+}
+
+/// The developer scene runner opens its own windows without activating the desktop.
+#[cfg(feature = "fixtures")]
+pub struct BackgroundScene;
+
+#[cfg(feature = "fixtures")]
+impl gpui::Global for BackgroundScene {}
+
+/// A scene can focus a control inside the window without activating the native window.
+pub(crate) fn activate(window: &mut Window, _cx: &App) {
+    #[cfg(feature = "fixtures")]
+    if _cx.try_global::<BackgroundScene>().is_some() {
+        return;
+    }
+    window.activate_window();
 }
 
 /// The DWM corner preference of one window (Windows only: elsewhere there is no Win32 handle

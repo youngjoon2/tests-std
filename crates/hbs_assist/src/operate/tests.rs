@@ -1382,6 +1382,13 @@ fn a_new_file_proposal_is_a_review_row_that_its_analysis_makes_acceptable(cx: &m
     play.begin(cx);
     let review = play.model.read_with(cx, |m, _| m.review());
     assert_eq!(review.new_files.len(), 1);
+    let origin = review.new_files[0]
+        .origin
+        .expect("the proposing operation has a known source");
+    assert_eq!(
+        origin.turn, 1,
+        "the next turn must not relabel a retained proposal"
+    );
     let shown = review.clone();
     assert!(play.model.update(cx, |m, cx| m.publish_review(
         &shown,

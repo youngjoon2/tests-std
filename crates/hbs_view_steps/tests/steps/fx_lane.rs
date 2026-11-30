@@ -76,6 +76,14 @@ const LANES: &str = "test Lanes\n  step Power\n    main.on\n      within 3 s\n  
 
 /// The hand projection of [`LANES`] (lines by their 0-based index).
 fn lanes_projection(lines: &[Line]) -> hbs_plan::Projection {
+    let mut held = window(&lines[5], Some(known(200 * MS)), known(S));
+    held.marks.push(hbs_plan::ProjectedMark {
+        source: source(&lines[6]),
+        step: wait(&lines[6], 0).step,
+        mode: hbs_plan::MarkMode::Expect {
+            hold: Some(known(100 * MS)),
+        },
+    });
     let power = step(
         &lines[1],
         "Power",
@@ -83,10 +91,7 @@ fn lanes_projection(lines: &[Line]) -> hbs_plan::Projection {
             action(
                 &lines[2],
                 "on",
-                vec![
-                    window(&lines[3], None, known(3 * S)),
-                    window(&lines[5], Some(known(200 * MS)), known(S)),
-                ],
+                vec![window(&lines[3], None, known(3 * S)), held],
             ),
             wait(&lines[7], S),
         ],
@@ -157,6 +162,50 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
     h.draw();
     let frame = h.frame(|view, cx| view.frame(cx));
     assert_eq!(frame.card, Some(lines[1].id));
+    let first_card = h.cx.debug_bounds("slot-card:0").unwrap();
+    let next_card = h.cx.debug_bounds("slot-card:1").unwrap();
+    assert_eq!(first_card.left(), next_card.left());
+    assert_eq!(first_card.right(), next_card.right());
+    assert!(h.cx.debug_bounds("slot-title:Power").is_some());
+    assert!(h.cx.debug_bounds("text:2줄").is_some());
+    assert!(
+        h.cx.debug_bounds("slot-counts:expect 1 · wait 1 · within 2 · 동작 1")
+            .is_some()
+    );
+    assert!(h.cx.debug_bounds("lane-start:slot-preview-0").is_some());
+    let track = h.cx.debug_bounds("slot-role-track:0").unwrap();
+    let action = h.cx.debug_bounds("role-action:0").unwrap();
+    let first = h.cx.debug_bounds("role-window-end:0-0").unwrap();
+    let second = h.cx.debug_bounds("role-window-end:0-1").unwrap();
+    assert!(h.cx.debug_bounds("role-hold:0-0").is_some());
+    assert!((action.left() - track.left()).abs() <= gpui::px(1.));
+    assert!((first.right() - track.right()).abs() <= gpui::px(1.));
+    assert!((second.right() - track.left() - track.size.width * 0.4333).abs() <= gpui::px(1.));
+    assert!(h.cx.debug_bounds("text:main.on").is_some());
+    assert!(h.cx.debug_bounds("text:3줄").is_some());
+    assert!(
+        h.cx.debug_bounds("text:계획 · 상대 · 기준 동작 지령 · 길이 모름(장비 동작)")
+            .is_some()
+    );
+    assert!(!frame.visible.contains(&lines[10].id));
+    let line_row = frame
+        .rows
+        .iter()
+        .find(|r| r.label.as_deref() == Some("main.on"))
+        .unwrap();
+    assert_eq!(line_row.detail.as_deref(), Some("3줄"));
+    let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let received = events.clone();
+    let view = h.view.clone();
+    let _sub = h.cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, e: &hbs_view_steps::GoToLine, _| {
+            received.borrow_mut().push(e.0)
+        })
+    });
+    let go = h.cx.debug_bounds("text:줄로 가기").unwrap();
+    h.cx.simulate_click(go.center(), Modifiers::none());
+    h.draw();
+    assert_eq!(*events.borrow(), [on]);
     let Some(lanes) = frame.lanes else {
         panic!("the chosen card shows no lanes")
     };
@@ -224,14 +273,78 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
     assert!((second.1 - at(0.4333)).abs() < 1.5, "{second:?}");
     assert!((bounds(&mut h, "lane-start:steps-1").0 - at(0.2067)).abs() < 1.5);
     assert!(h.cx.debug_bounds("lane-lead:steps-1").is_none());
-    for words in [
-        "text:기준 ━ 3 s",
-        "text:200 ms ━ 1 s",
-        "text:창 레인 · 계획 · 상대 · 비례 축 · 기준 ━ 3 s · 빗금: 지령부터 응답까지, 모름(장비 동작)",
-    ] {
+    for words in ["text:기준 ━ 3 s", "text:200 ms ━ 1 s", "text:상대 · 3 s"] {
         assert!(h.cx.debug_bounds(words).is_some(), "{words}");
     }
     assert!(h.cx.debug_bounds("lane-label:steps-1").is_some());
+    let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+    let label_size = gpui::px(hbs_ui::metrics::UiMetrics::new(font, font).ui_font_size());
+    for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        h.appearance.update(&mut h.cx, |a, cx| {
+            a.set_fonts(font, font, cx);
+            a.set_language(lang, cx);
+        });
+        h.draw();
+        let cards = h.cx.debug_bounds("slots-region-slots").unwrap();
+        let timeline = h.cx.debug_bounds("slots-region-timeline").unwrap();
+        let rows = h.cx.debug_bounds("slots-region-rows").unwrap();
+        let detail = h.cx.debug_bounds("slots-region-details").unwrap();
+        let place =
+            h.cx.debug_bounds(lang.label("text:line 3", "text:3줄"))
+                .expect("one localized source position");
+        let go =
+            h.cx.debug_bounds(lang.label("text:Go to line", "text:줄로 가기"))
+                .expect("source navigation");
+        assert!(detail.contains(&place.center()) && detail.contains(&go.center()));
+        let count = events.borrow().len();
+        h.cx.simulate_click(go.center(), Modifiers::none());
+        h.draw();
+        assert_eq!(&events.borrow()[count..], &[on]);
+        assert!(cards.right() <= timeline.left() && timeline.right() <= detail.left());
+        assert!(timeline.bottom() <= rows.top());
+        for id in ["move-up-icon", "move-down-icon"] {
+            assert!(h.cx.debug_bounds(id).is_some(), "{id}");
+        }
+        {
+            let (id, en, ko) = ("author-card-label", "text:Edit structure", "text:구조 편집");
+            let selector = lang.label(en, ko);
+            let words = selector.strip_prefix("text:").unwrap();
+            let b = h.cx.debug_bounds(selector).unwrap();
+            let label = h.cx.debug_bounds(id).unwrap();
+            let width = h.cx.update(|window, _| {
+                window
+                    .text_system()
+                    .shape_line(
+                        words.into(),
+                        label_size,
+                        &[gpui::TextRun {
+                            len: words.len(),
+                            font: gpui::font(hbs_ui::metrics::FONT_FAMILY),
+                            ..Default::default()
+                        }],
+                        None,
+                    )
+                    .width
+            });
+            assert!(
+                label.size.width + gpui::px(1.) >= width,
+                "{words}: {label:?} vs {width:?}"
+            );
+            assert!(
+                label.left() >= b.left()
+                    && label.right() <= b.right()
+                    && b.bottom() <= timeline.top()
+            );
+        }
+    }
+    h.update(|view, window, cx| view.select_line(lines[3].id, window, cx))
+        .unwrap();
+    h.draw();
+    assert!(h.cx.debug_bounds("text:Lanes · 단계 1").is_some());
+    assert!(
+        h.cx.debug_bounds("text:빗금: 지령부터 응답까지, 모름(장비 동작)")
+            .is_some()
+    );
     h.finish();
 }
 
@@ -312,6 +425,7 @@ fn a_length_the_plan_does_not_know_builds_no_lane_and_loops_are_named(cx: &mut T
     assert_eq!(frame.card, Some(plain));
     assert!(frame.lanes.is_none());
     assert!(h.cx.debug_bounds("steps-lanes").is_none());
+    assert!(h.cx.debug_bounds("text:순서 · 시간 창 없음").is_some());
     h.finish();
 }
 

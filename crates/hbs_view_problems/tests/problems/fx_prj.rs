@@ -109,6 +109,7 @@ fn the_project_section_shows_the_report_apart_from_the_open_documents(cx: &mut T
         "the open documents' rows are not shown"
     );
     assert!(!project.painted.is_empty());
+    super::assert_layer_alignment(&mut h, &project.painted);
     assert!(
         project
             .generations
@@ -229,10 +230,15 @@ fn the_project_section_shows_the_report_apart_from_the_open_documents(cx: &mut T
     let back = frame(&mut h);
     assert_eq!(back.scope, ProblemsScope::OpenDocuments);
     assert!(
-        back.painted.iter().any(|r| r
-            .label
-            .as_deref()
-            .is_some_and(|l| l.contains("window-not-attached"))),
+        back.files
+            .as_ref()
+            .is_some_and(|files| files
+                .iter()
+                .flat_map(|f| f.rows.iter())
+                .any(|finding| finding.kind.as_ref() == "window-not-attached"
+                    && back.painted.iter().any(|r| r.detail.as_deref()
+                        == Some(format!("{}:{}", finding.line, finding.column).as_str())
+                        && r.label.as_deref() == Some(finding.message.as_ref())))),
         "{:?}",
         back.painted
     );
@@ -286,6 +292,28 @@ fn a_project_finding_asks_for_its_line_in_the_text_it_was_checked_in(cx: &mut Te
         });
         assert_eq!(selected, Ok(()));
     });
+    h.draw();
+    let selected = frame(&mut h)
+        .project
+        .painted
+        .into_iter()
+        .find(|r| r.selected)
+        .expect("selected project finding");
+    let finding = &files[8].rows[row];
+    assert_eq!(selected.label.as_deref(), Some(finding.message.as_ref()));
+    let place = format!("{}:{}", finding.line, finding.column);
+    assert_eq!(selected.detail.as_deref(), Some(place.as_str()));
+    let pos =
+        h.cx.debug_bounds(Box::leak(
+            format!("tree-detail-{}", selected.index).into_boxed_str(),
+        ))
+        .unwrap();
+    let body =
+        h.cx.debug_bounds(Box::leak(
+            format!("tree-label-{}", selected.index).into_boxed_str(),
+        ))
+        .unwrap();
+    assert!((pos.size.width - gpui::px(52.)).abs() <= gpui::px(1.) && pos.right() < body.left());
     h.cx.simulate_keystrokes("enter");
     h.draw();
     let editor = h.cx.update(|_, cx| {
@@ -365,7 +393,7 @@ fn the_project_section_words_are_in_both_languages() {
     );
     assert_eq!(
         project_refusal_text_in(English, &ProjectCheckRefusal::NoFolder),
-        "Unavailable (No folder open)"
+        "Unavailable (no folder open)"
     );
     let failure = IoFailure {
         kind: std::io::ErrorKind::PermissionDenied,

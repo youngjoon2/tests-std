@@ -113,11 +113,11 @@ impl crate::notices::NoticeError for StageFailure {
                 let model = crate::text::model_language(lang);
                 let reason = match refusal {
                     ReplayRefusal::Opening => lang
-                        .label("Plan replay opening", "계획 재생을 여는 중")
+                        .label("plan replay opening", "계획 재생을 여는 중")
                         .to_owned(),
-                    ReplayRefusal::Searching => lang.label("Searching", "찾는 중").to_owned(),
+                    ReplayRefusal::Searching => lang.label("searching", "찾는 중").to_owned(),
                     ReplayRefusal::Inputs(reason) => hbs_view_run::run_inputs_reason(lang, reason),
-                    ReplayRefusal::Breakpoint(error) => error.message_in(model),
+                    ReplayRefusal::Breakpoint(error) => error.unavailable_reason_in(model),
                     ReplayRefusal::Panel(error) => return error.notice_text(lang),
                 };
                 crate::text::command_failed_text(
@@ -236,7 +236,7 @@ pub(super) fn availability(
             Some(view) => view
                 .read(cx)
                 .action_reason(hbs_view_results::RecordAction::ExportLines),
-            None => Some(UiPhrase::new("No record selected", "고른 기록 없음")),
+            None => Some(UiPhrase::new("no record selected", "고른 기록 없음")),
         };
         return Some(why.map_or(Availability::Available, |why| {
             unavailable(why.english, why.korean)
@@ -254,7 +254,7 @@ pub(super) fn availability(
             {
                 Availability::Available
             } else {
-                unavailable("No source test tab", "원문 테스트 탭 없음")
+                unavailable("no source test tab", "원문 테스트 탭 없음")
             },
         );
     }
@@ -270,7 +270,7 @@ pub(super) fn availability(
             if point.is_some_and(|p| p.place != RecordedPlace::End) && command != D::Pause {
                 Availability::Available
             } else {
-                unavailable("No record position to step to", "진행할 기록 위치 없음")
+                unavailable("no record position to step to", "진행할 기록 위치 없음")
             },
         );
     }
@@ -307,8 +307,8 @@ pub(super) fn availability(
             Availability::Available
         } else {
             unavailable(
-                "Not possible at the current debug position",
-                "현재 디버그 위치에서 쓸 수 없음",
+                "not possible at the current debug position",
+                "현재 디버그 위치에서 할 수 없는 동작",
             )
         },
     )
@@ -776,22 +776,22 @@ mod failure_words {
         let cases = [
             (
                 StageFailure::Replay(ReplayRefusal::Opening),
-                "Plan replay: Unavailable (Plan replay opening)",
+                "Plan replay: Unavailable (plan replay opening)",
                 "계획 재생: 쓸 수 없음(계획 재생을 여는 중)",
             ),
             (
                 StageFailure::Replay(ReplayRefusal::Searching),
-                "Plan replay: Unavailable (Searching)",
+                "Plan replay: Unavailable (searching)",
                 "계획 재생: 쓸 수 없음(찾는 중)",
             ),
             (
                 StageFailure::Replay(ReplayRefusal::Inputs(RunInputsReason::NoDutProfile)),
-                "Plan replay: Unavailable (No DUT profile selected)",
+                "Plan replay: Unavailable (no DUT profile selected)",
                 "계획 재생: 쓸 수 없음(DUT 프로필을 고르지 않음)",
             ),
             (
                 StageFailure::Replay(ReplayRefusal::Breakpoint(BreakpointError::NoPlan)),
-                "Plan replay: Unavailable (No runnable plan)",
+                "Plan replay: Unavailable (no runnable plan)",
                 "계획 재생: 쓸 수 없음(실행 가능한 계획 없음)",
             ),
         ];
@@ -809,7 +809,7 @@ mod failure_words {
         let current = super::super::live_line::plan_words(Some(12));
         assert_eq!(
             (current.english.as_str(), current.korean.as_str()),
-            ("Plan · Line 12", "계획 · 줄 12")
+            ("Plan · line 12", "계획 · 12줄")
         );
         let stale = super::super::live_line::plan_words(None);
         assert_eq!(

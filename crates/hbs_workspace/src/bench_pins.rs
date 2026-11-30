@@ -25,6 +25,17 @@ pub fn saved_bench_files(
 pub fn saved_bench_devices(
     bench: &Path,
 ) -> Result<Vec<(hbs_schema::Name, hbs_schema::TypeName)>, hbs_schema::language::LocalizedText> {
+    Ok(saved_bench_declaration(bench)?
+        .devices
+        .into_iter()
+        .map(|device| (device.name, device.driver.value))
+        .collect())
+}
+
+/// Reads the saved device and wiring declarations, without opening any device.
+pub fn saved_bench_declaration(
+    bench: &Path,
+) -> Result<hbs_bench::Bench, hbs_schema::language::LocalizedText> {
     let file = hbs_files::read_input_limited(bench, None, hbs_files::InputClass::Bench.limits())
         .map_err(|e| hbs_schema::language::LocalizedText::render(|l| e.message_in(l)))?;
     let tree = hbs_files::parse_toml(&file.bytes)
@@ -45,9 +56,19 @@ pub fn saved_bench_devices(
             )
         }));
     };
-    Ok(decoded_bench
-        .devices
-        .into_iter()
-        .map(|device| (device.name, device.driver.value))
-        .collect())
+    Ok(decoded_bench)
+}
+
+/// The resolved roles of the selected saved profile. Call on the background executor.
+pub fn saved_bench_roles(
+    path: &Path,
+) -> Result<hbs_bench::DutProfile, hbs_schema::language::LocalizedText> {
+    let beside = crate::beside::Beside::new(0);
+    crate::derived::load_profile(
+        path,
+        &hbs_schema::UnitTable::product(),
+        &mut beside.reader(),
+    )
+    .map(|loaded| loaded.profile)
+    .map_err(|problem| crate::analysis::listed_reason(&problem))
 }

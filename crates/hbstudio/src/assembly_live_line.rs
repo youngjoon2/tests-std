@@ -55,7 +55,7 @@ pub(super) fn plan_words(line: Option<usize>) -> LocalizedText {
         let plan = hbs_workspace::PLAN_POSITION.text(lang);
         match line {
             Some(number) => {
-                hbs_schema::human_format!(lang, "{plan} · Line {number}", "{plan} · 줄 {number}")
+                hbs_schema::human_format!(lang, "{plan} · line {number}", "{plan} · {number}줄")
             }
             None => format!("{plan} · {}", StatusWord::Stale.text(lang)),
         }

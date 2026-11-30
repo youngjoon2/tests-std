@@ -35,8 +35,8 @@ fn a_stopped_run_ends_with_its_cut_and_unrun_tests_its_node_error_and_its_stops(
                 "status:triangle-alert.svg:정지 완료",
                 "status:triangle-alert.svg:중단(정지) · Power on",
                 "status:info.svg:미평가(정지) · Output is off",
-                "status:circle-alert.svg:노드 오류 · two.hbt · 줄 15 · teardown · teardown_expired",
-                "status:triangle-alert.svg:정지 · two.hbt · 줄 12",
+                "status:circle-x.svg:노드 오류 · two.hbt · 15줄 · teardown · teardown_expired",
+                "status:triangle-alert.svg:정지 · two.hbt · 12줄",
                 "status:triangle-alert.svg:두 번째 정지 · 위치 없음",
             ],
         ),
@@ -46,8 +46,8 @@ fn a_stopped_run_ends_with_its_cut_and_unrun_tests_its_node_error_and_its_stops(
                 "status:triangle-alert.svg:Stopped",
                 "status:triangle-alert.svg:Aborted (Stop) · Power on",
                 "status:info.svg:Not evaluated (Stop) · Output is off",
-                "status:circle-alert.svg:Node error · two.hbt · Line 15 · teardown · teardown_expired",
-                "status:triangle-alert.svg:Stop · two.hbt · Line 12",
+                "status:circle-x.svg:Node error · two.hbt · line 15 · teardown · teardown_expired",
+                "status:triangle-alert.svg:Stop · two.hbt · line 12",
                 "status:triangle-alert.svg:Second stop · No position",
             ],
         ),
@@ -55,6 +55,9 @@ fn a_stopped_run_ends_with_its_cut_and_unrun_tests_its_node_error_and_its_stops(
         let (mut v, panel, s) = crate::support::open(cx, |_, s, a, w, c| {
             a.update(c, |a, c| a.set_language(lang, c));
             create_run_panel(s, a, 0, w, c)
+        });
+        v.update(|_, cx| {
+            panel.update(cx, |p, cx| p.select_tab(hbs_view_run::PanelTab::Output, cx))
         });
         let snapshot = fixtures::stopped(&folder, results.clone());
         v.update(|_, cx| {
@@ -73,7 +76,9 @@ fn a_stopped_run_ends_with_its_cut_and_unrun_tests_its_node_error_and_its_stops(
         "00000002",
         fixtures::SECOND_STOP_RECORD,
     );
-    let (mut v, _, s) = crate::support::open(cx, |_, s, a, w, c| create_run_panel(s, a, 0, w, c));
+    let (mut v, panel, s) =
+        crate::support::open(cx, |_, s, a, w, c| create_run_panel(s, a, 0, w, c));
+    v.update(|_, cx| panel.update(cx, |p, cx| p.select_tab(hbs_view_run::PanelTab::Output, cx)));
     let snapshot = fixtures::stopped(&second_folder, second);
     v.update(|_, cx| {
         s.runs()
@@ -86,7 +91,7 @@ fn a_stopped_run_ends_with_its_cut_and_unrun_tests_its_node_error_and_its_stops(
     ));
     assert!(drawn(
         &mut v,
-        "status:triangle-alert.svg:두 번째 정지 · two.hbt · 줄 12"
+        "status:triangle-alert.svg:두 번째 정지 · two.hbt · 12줄"
     ));
     for folder in [folder, second_folder] {
         let scratch = folder.parent().unwrap_or_else(|| panic!("scratch folder"));
@@ -118,6 +123,7 @@ fn many_unrun_tests_are_counted_beyond_the_panels_bound(cx: &mut TestAppContext)
     ));
     let (mut v, panel, s) =
         crate::support::open(cx, |_, s, a, w, c| create_run_panel(s, a, 0, w, c));
+    v.update(|_, cx| panel.update(cx, |p, cx| p.select_tab(hbs_view_run::PanelTab::Output, cx)));
     let snapshot = fixtures::stopped(&folder, many);
     v.update(|_, cx| {
         s.runs()

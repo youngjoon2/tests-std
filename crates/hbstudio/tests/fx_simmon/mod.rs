@@ -55,7 +55,13 @@ impl<E: Clone + 'static> Events<E> {
             _subscription: subscription,
         }
     }
-    async fn next(&self) -> E {
+    async fn next(&self, h: &mut AppHarness) -> E {
+        // Drain observations already delivered by the child without rendering
+        // again or producing a burst of heartbeats for old snapshots. Drive
+        // the foreground timer when we actually have to wait for more input.
+        if self.pending.borrow().0.is_empty() {
+            heartbeat(h);
+        }
         poll_fn(|cx| {
             let mut pending = self.pending.borrow_mut();
             match pending.0.pop_front() {
@@ -105,27 +111,11 @@ fn choose_dut(h: &mut AppHarness) {
     h.settle();
 }
 
-/// F4, the debug choice and the confirmation, as `fx_brk::debug` starts its run.
-fn start_debug(h: &mut AppHarness) {
-    editor::press(h, "f4");
-    h.main_window().draw();
-    h.settle();
-    editor::press(h, "home");
-    editor::press(h, "enter");
-    editor::press(h, "end");
-    editor::press(h, "up");
-    editor::press(h, "enter");
-    assert!(h.read(|a, cx| a.run_settings().unwrap().read(cx).frame().debug));
-    editor::press(h, "tab");
-    editor::press(h, "enter");
-}
-
 /// The first debug report of the run at a breakpoint. Fails on a run that ends first.
 async fn at_breakpoint(h: &mut AppHarness, events: &Events<RunsEvent>) -> Arc<DebugChanged> {
     loop {
-        match events.next().await {
+        match events.next(h).await {
             RunsEvent::Changed(s) => {
-                heartbeat(h);
                 if let Some(run) = &s.current {
                     assert_ne!(run.phase, Phase::Ended, "ended early: {:?}", run.outcome);
                     if let Some(d) = &run.debug
@@ -156,19 +146,19 @@ async fn batches(h: &mut AppHarness, events: &Events<StationEvent>, count: usize
         if held >= count {
             return;
         }
-        events.next().await;
-        heartbeat(h);
+        events.next(h).await;
     }
 }
 
 fn show_monitor(h: &mut AppHarness) -> Entity<MonitorPanel> {
+    // Refresh the real child's lease before painting the monitor. Its clock
+    // keeps running while the headless foreground lays out the window.
+    heartbeat(h);
     let shell = editor::shell(h);
     let mut main = h.main_window();
-    main.update(|w, cx| shell.update(cx, |s, cx| s.activate_panel(MONITOR, false, w, cx)))
+    main.update(|w, cx| shell.update(cx, |s, cx| s.activate_panel(MONITOR, true, w, cx)))
         .unwrap_or_else(|error| panic!("showing the monitor: {error:?}"));
-    main.draw();
-    drop(main);
-    h.settle();
+    main.draw_now();
     h.read(|a, _| a.monitor_panel().unwrap())
 }
 
@@ -176,6 +166,44 @@ fn row<'a>(rows: &'a [Row], start: &str) -> &'a Row {
     rows.iter()
         .find(|r| r.label.starts_with(start))
         .unwrap_or_else(|| panic!("no row {start}: {rows:#?}"))
+}
+
+// The monitor prepares table rows in the background after the station publishes a batch.
+// A session change also clears the old rows. Wait for the new table's reading keys before
+// checking their values, provenance, strip, and the actions available at this halt.
+async fn await_readings(h: &AppHarness, panel: &Entity<MonitorPanel>, keys: &[&str]) {
+    let session = h.read(|a, cx| {
+        a.models()
+            .station()
+            .unwrap()
+            .read(cx)
+            .snapshot()
+            .run_monitor
+            .as_ref()
+            .expect("a simulation monitor batch")
+            .monitor
+            .session
+            .clone()
+            .expect("the batch's session")
+    });
+    loop {
+        let ready = h.cx.read(|cx| {
+            let panel = panel.read(cx);
+            let rows = panel.rows();
+            panel.snapshot().session.as_ref() == Some(&session)
+                && keys.iter().all(|key| {
+                    rows.iter().any(|row| {
+                        row.cells
+                            .as_ref()
+                            .is_some_and(|cells| cells[0].as_ref() == *key)
+                    })
+                })
+        });
+        if ready {
+            return;
+        }
+        panel.next_notification(Duration::ZERO, &h.cx).await;
+    }
 }
 
 /// Acceptance 1 and 2: the debug run's monitor shows the level reading (the supply's setpoint,
@@ -223,7 +251,7 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
     });
     let run = Events::<RunsEvent>::watch(&mut h, &runs);
     let session = Events::<StationEvent>::watch(&mut h, &station);
-    start_debug(&mut h);
+    crate::run::choices::start_debug(&mut h, false);
     let at = at_breakpoint(&mut h, &run).await;
     assert_eq!(at.step.as_ref().map(|s| s.line), Some(11));
     // Before the breakpoint: the setpoint the supply's `on` read, and the console's banner.
@@ -237,10 +265,14 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
             .unwrap()
     });
     let panel = show_monitor(&mut h);
+    await_readings(&h, &panel, &["main.setpoint.voltage", "uart.line.text"]).await;
     let (rows, head, form) = h.cx.read(|cx| {
         let p = panel.read(cx);
         (p.rows(), p.head().cloned(), p.manual_form().unwrap())
     });
+    // F5 belongs to the shell in the focused monitor, too. Resume from the
+    // captured pause without another window draw while the child waits.
+    editor::press(&mut h, "f5");
     assert_eq!(
         head,
         Some(MonitorHead {
@@ -269,24 +301,21 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
         form.unavailable.as_deref(),
         Some("쓸 수 없음(시뮬레이션 세션에는 수동 조작이 없음)")
     );
-    // Continue to the end: the run's values stay and the head says it ended.
-    editor::focus_view(&mut h, doc);
-    editor::press(&mut h, "f5");
+    // At the end the run's values stay and the head says it ended.
     loop {
-        match run.next().await {
+        match run.next(&mut h).await {
             RunsEvent::Changed(s) => {
                 let Some(current) = &s.current else { continue };
                 if current.phase == Phase::Ended {
                     break;
                 }
-                heartbeat(&mut h);
             }
             RunsEvent::ControlError { detail, .. } => panic!("continue failed: {detail:?}"),
             _ => {}
         }
     }
     loop {
-        if let StationEvent::Changed(s) = session.next().await
+        if let StationEvent::Changed(s) = session.next(&mut h).await
             && let SessionState::Ended(end) = &s.session
         {
             assert!(matches!(end, SessionEnd::Exited { .. }), "{end:?}");
@@ -295,6 +324,7 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
     }
     h.settle();
     h.main_window().draw();
+    await_readings(&h, &panel, &["main.current.current", "uart.line.text"]).await;
     let (rows, head, form) = h.cx.read(|cx| {
         let p = panel.read(cx);
         (p.rows(), p.head().cloned(), p.manual_form().unwrap())
@@ -324,11 +354,10 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
     editor::caret_at(&mut h, doc, editor::line_start(&text, FIRST_LINE));
     editor::press(&mut h, "f9");
     h.settle();
-    start_debug(&mut h);
+    crate::run::choices::start_debug(&mut h, false);
     let (generation, next, token) = loop {
-        match run.next().await {
+        match run.next(&mut h).await {
             RunsEvent::Changed(s) => {
-                heartbeat(&mut h);
                 let Some(current) = s.current.as_ref().filter(|r| r.id != ended) else {
                     continue;
                 };
@@ -359,10 +388,12 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
     }));
     // The debug start brought the run panel forward in the dock; the monitor is shown again.
     let panel = show_monitor(&mut h);
+    await_readings(&h, &panel, &["main.current.current"]).await;
     let (rows, head) = h.cx.read(|cx| {
         let p = panel.read(cx);
         (p.rows(), p.head().cloned())
     });
+    editor::press(&mut h, "f5");
     assert_eq!(
         head.map(|h| h.text),
         Some(format!("시뮬레이션 실행 {id} · 끝남").into())
@@ -375,12 +406,9 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
         Some(vec![StripSample::Level(0.25)])
     );
     // Its first batch makes the monitor the next run's, with its state.
-    editor::focus_view(&mut h, doc);
-    editor::press(&mut h, "f5");
     loop {
-        match run.next().await {
+        match run.next(&mut h).await {
             RunsEvent::Changed(s) => {
-                heartbeat(&mut h);
                 let current = s.current.as_ref().unwrap();
                 assert_ne!(current.phase, Phase::Ended, "{:?}", current.outcome);
                 if let Some(d) = &current.debug
@@ -409,14 +437,15 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
         if shown {
             break;
         }
-        session.next().await;
-        heartbeat(&mut h);
+        session.next(&mut h).await;
     }
     let panel = show_monitor(&mut h);
+    await_readings(&h, &panel, &["main.setpoint.voltage"]).await;
     let (rows, head) = h.cx.read(|cx| {
         let p = panel.read(cx);
         (p.rows(), p.head().cloned())
     });
+    editor::press(&mut h, "f5");
     assert_eq!(
         head.map(|h| h.text),
         Some(format!("시뮬레이션 실행 {next} · 실행 중").into())
@@ -429,15 +458,13 @@ async fn the_monitor_shows_the_runs_twins_through_its_pause_and_names_its_end(
         &rows,
         "main.setpoint.voltage · 12 V · 설정값 되읽기 · 시뮬레이션 · 가상 시계",
     );
-    editor::focus_view(&mut h, doc);
-    editor::press(&mut h, "f5");
+
     loop {
-        match run.next().await {
+        match run.next(&mut h).await {
             RunsEvent::Changed(s) => {
                 if s.current.as_ref().is_some_and(|r| r.phase == Phase::Ended) {
                     break;
                 }
-                heartbeat(&mut h);
             }
             RunsEvent::ControlError { detail, .. } => panic!("continue failed: {detail:?}"),
             _ => {}

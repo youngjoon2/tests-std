@@ -438,7 +438,7 @@ impl NewProjectWizard {
     fn cancel(&mut self, cx: &mut Context<Self>) {
         if self.writing {
             let lang = self.lang(cx);
-            self.status = unavailable(lang, saving(lang)).into();
+            self.status = unavailable(lang, saving_reason(lang)).into();
             cx.notify();
             return;
         }
@@ -1138,9 +1138,9 @@ impl NewProjectWizard {
     fn busy(&self, cx: &App) -> Option<&'static str> {
         let lang = self.lang(cx);
         if self.writing {
-            Some(saving(lang))
+            Some(saving_reason(lang))
         } else if self.created {
-            Some(hbs_schema::language::StatusWord::Saved.text(model(lang)))
+            Some(lang.label("saved", "저장됨"))
         } else {
             None
         }
@@ -1226,20 +1226,20 @@ impl NewProjectWizard {
     pub fn act_reason(&self, act: NewProjectAct, cx: &App) -> Option<&'static str> {
         let lang = self.lang(cx);
         if act == NewProjectAct::Close {
-            return self.writing.then(|| saving(lang));
+            return self.writing.then(|| saving_reason(lang));
         }
         if let Some(reason) = self.busy(cx) {
             return Some(reason);
         }
         match act {
             NewProjectAct::Back if self.step == NewProjectStep::Place => {
-                Some(lang.label("No step before", "앞 단계 없음"))
+                Some(lang.label("no step before", "앞 단계 없음"))
             }
             NewProjectAct::Next if self.step == NewProjectStep::Confirm => {
-                Some(lang.label("No step after", "다음 단계 없음"))
+                Some(lang.label("no step after", "다음 단계 없음"))
             }
             NewProjectAct::Create if self.chosen.files.is_none() => Some(lang.label(
-                "Finish the steps before it first",
+                "finish the steps before it first",
                 "앞 단계를 먼저 마쳐야 함",
             )),
             _ => None,
@@ -1257,6 +1257,10 @@ impl NewProjectWizard {
 /// `저장 중` (ux.md 3, `Saving`): the files of the project are being written.
 fn saving(lang: UiLanguage) -> &'static str {
     hbs_schema::language::StatusWord::Saving.text(model(lang))
+}
+
+fn saving_reason(lang: UiLanguage) -> &'static str {
+    lang.label("saving", "저장 중")
 }
 
 /// `쓸 수 없음({reason})`.

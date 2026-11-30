@@ -27,6 +27,10 @@ mod commands;
 mod finder;
 #[path = "assembly_live_line.rs"]
 mod live_line;
+#[path = "assembly_menu.rs"]
+pub(crate) mod menu;
+#[path = "assembly_menu_help.rs"]
+mod menu_help;
 #[path = "assembly_nav_line.rs"]
 mod nav_line;
 #[path = "assembly_operate.rs"]
@@ -86,6 +90,7 @@ use self::window::Restore;
 /// returned, as `AssemblyEvent::WindowFailed`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StartError {
+    Fonts(hbs_ui::FontInstallError),
     /// The kit refused the key protection (`hbs_ui::install_text_input_keymap`): its text.
     Keymap(SharedString),
     /// The shell refused a registration of the assembly's fixed tables.
@@ -100,6 +105,7 @@ impl StartError {
     /// in both languages.
     pub fn message_in(&self, lang: hbs_ui::UiLanguage) -> String {
         match self {
+            StartError::Fonts(fault) => fault.message_in(lang),
             StartError::Keymap(text) => {
                 hbs_ui::ui_format!(
                     lang,
@@ -299,6 +305,7 @@ impl Assembly {
     /// when this returns; `Err` is only what fails before: the key protection or a
     /// registration.
     pub fn start(inputs: AppInputs, cx: &mut App) -> Result<Entity<Assembly>, StartError> {
+        hbs_ui::install_fonts(cx).map_err(StartError::Fonts)?;
         hbs_shell::install_keymap(cx);
         hbs_shell::install_debug_keymap(cx);
         hbs_view_review::install_keymap(cx);
@@ -390,6 +397,20 @@ impl Assembly {
         cx.on_action(move |_: &hbs_shell::MakeSafe, cx| {
             let _ = weak.update(cx, |a, cx| a.make_safe(cx));
         });
+        // In the settings window these actions have no shell ancestor. A main-window
+        // action is handled by the shell using the registered command and its checks.
+        let weak = assembly.downgrade();
+        cx.on_action(move |_: &hbs_shell::ZoomIn, cx| {
+            let _ = weak.update(cx, |a, cx| a.apply_zoom(hbs_workspace::FontZoom::In, cx));
+        });
+        let weak = assembly.downgrade();
+        cx.on_action(move |_: &hbs_shell::ZoomOut, cx| {
+            let _ = weak.update(cx, |a, cx| a.apply_zoom(hbs_workspace::FontZoom::Out, cx));
+        });
+        let weak = assembly.downgrade();
+        cx.on_action(move |_: &hbs_shell::ResetZoom, cx| {
+            let _ = weak.update(cx, |a, cx| a.apply_zoom(hbs_workspace::FontZoom::Reset, cx));
+        });
         Ok(assembly)
     }
 
@@ -465,6 +486,23 @@ impl Assembly {
                 });
             }),
         ];
+        // The navigator reports line changes. The editor also reports moves within the
+        // same line; use its selection event so every visible caret position is current.
+        let host = cx.weak_entity();
+        subscriptions.push(
+            cx.observe_new(move |_: &mut hbs_ui::editor::DocumentEditor, _, cx| {
+                let host = host.clone();
+                cx.subscribe_self(move |_, event: &hbs_ui::editor::EditorEvent, cx| {
+                    if matches!(event, hbs_ui::editor::EditorEvent::SelectionChanged(_)) {
+                        let host = host.clone();
+                        cx.defer(move |cx| {
+                            let _ = host.update(cx, |app, cx| app.refresh_document_indicators(cx));
+                        });
+                    }
+                })
+                .detach();
+            }),
+        );
         // A structure editor waiting for its document's analysis opens with it (FR-ALL-25).
         if let Some(analysis) = models.analysis() {
             subscriptions.push(cx.subscribe(analysis, |this, _, event, cx| {
@@ -661,6 +699,17 @@ impl Assembly {
     /// count.
     pub(super) fn refresh_welcome(&mut self, cx: &mut App) {
         self.parts.recent.set(self.recent_folders.len());
+        let paths: Vec<SharedString> = self
+            .recent_folders
+            .iter()
+            .map(|p| SharedString::from(p.display().to_string()))
+            .collect();
+        if *self.parts.recent_paths.borrow() != paths {
+            *self.parts.recent_paths.borrow_mut() = paths;
+            if let Some(shell) = &self.shell {
+                shell.update(cx, |s, cx| s.sync_menu_later(cx));
+            }
+        }
         let Some(welcome) = self.parts.welcome.borrow().clone() else {
             return;
         };
@@ -849,6 +898,7 @@ impl Assembly {
 
     /// The document item's lines from the active document tab's snapshot (49.7 item 1).
     fn refresh_document_status(&mut self, cx: &mut App) {
+        self.refresh_document_indicators(cx);
         let snapshot = self
             .active_document(cx)
             .and_then(|id| self.models.documents.read(cx).snapshot(id));
@@ -857,6 +907,60 @@ impl Assembly {
             self.status.document = lines;
             self.show_item(Item::Document, cx);
         }
+    }
+
+    /// Use the source view’s current, prepared diagnostics strip. Its count rules distinguish
+    /// unchecked layers from a checked layer with zero problems. Position is the source
+    /// selection head, in the text snapshot it belongs to, measured in Unicode scalars.
+    fn refresh_document_indicators(&self, cx: &mut App) {
+        use hbs_schema::Severity;
+        use hbs_view_source::StripKind;
+        let Some(shell) = &self.shell else { return };
+        let mut diagnostics: [Option<hbs_shell::DiagnosticCount>; 4] = Default::default();
+        let mut caret = None;
+        if let Some(tab) = shell.read(cx).active_tab()
+            && let Some(source) = self.source_view(&tab)
+        {
+            let frame = source.read(cx).frame(cx);
+            let stale = frame
+                .strip()
+                .iter()
+                .find(|item| matches!(item.kind, StripKind::Stale(_)));
+            for item in frame.strip() {
+                if let StripKind::Count(severity) = item.kind {
+                    let kind = match severity {
+                        Severity::Error => hbs_ui::icons::DiagnosticKind::Error,
+                        Severity::Warning => hbs_ui::icons::DiagnosticKind::Warning,
+                        Severity::Unresolved => hbs_ui::icons::DiagnosticKind::Unresolved,
+                        Severity::Hint => hbs_ui::icons::DiagnosticKind::Hint,
+                    };
+                    // The source's count item consists of its localized severity and a decimal count.
+                    if let Some((_, number)) = item.text.rsplit_once(' ') {
+                        diagnostics[kind as usize] = Some(hbs_shell::DiagnosticCount {
+                            number: number.to_owned().into(),
+                            tooltip: match stale {
+                                Some(reason) => format!("{} · {}", item.text, reason.text).into(),
+                                None => item.text.clone(),
+                            },
+                        });
+                    }
+                }
+            }
+            if shell
+                .read(cx)
+                .subview(&tab)
+                .as_ref()
+                .is_none_or(|id| *id == self.fixed.view_ids[0])
+            {
+                caret = frame
+                    .text()
+                    .and_then(|text| text.position(frame.selection().head))
+                    .map(|position| (position.line, position.column));
+            }
+        }
+        shell.update(cx, |shell, cx| {
+            shell.set_document_indicators(diagnostics, caret, cx)
+        });
     }
 
     /// Gives an item view the lines the frame holds for it.

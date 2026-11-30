@@ -1242,6 +1242,7 @@ impl Assembly {
             }
             let mut review =
                 ReviewSnapshot::prepare(files.iter().map(|(f, _)| f.clone()).collect());
+            review.origin = current.origin;
             let rows: Vec<_> = review
                 .rows
                 .iter()

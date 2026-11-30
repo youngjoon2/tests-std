@@ -198,6 +198,106 @@ fn shown(
         .collect()
 }
 
+/// The same paused observation in the default dock and in the narrower zoomed dock.
+/// The status and the two parts of a timestamp retain whole words, while an inspection
+/// that no longer fits can scroll to the named clock without shrinking its other cells.
+#[gpui::test]
+fn the_default_and_zoomed_halt_keep_status_words_and_readings_legible(cx: &mut TestAppContext) {
+    use gpui::{ScrollDelta, ScrollEvent, TouchPhase, point, px, size};
+    use hbs_ui::metrics::{FONT_FAMILY, FontSize, UiMetrics};
+    for (base, width) in [(14, 840.), (18, 678.)] {
+        let font = FontSize::new(base).unwrap();
+        let metrics = UiMetrics::new(font, font);
+        let (mut v, _, s) = crate::support::open(cx, |_, s, a, w, c| {
+            a.update(c, |a, c| {
+                a.set_language(English, c);
+                a.set_fonts(font, font, c);
+            });
+            create_run_panel(s, a, 0, w, c)
+        });
+        v.simulate_resize(size(px(width), px(500.)));
+        v.update(|_, cx| {
+            s.station().update(cx, |st, cx| {
+                hbs_station::fixtures::publish(st, station(Source::Simulated), cx)
+            });
+            s.runs().update(cx, |r, cx| {
+                fixtures::publish(
+                    r,
+                    halted(
+                        false,
+                        DebugState::AtBreakpoint,
+                        Some(inspection(Source::Simulated)),
+                    ),
+                    cx,
+                )
+            });
+        });
+        draw(&mut v);
+        let bounds = |v: &mut VisualTestContext, text: &str| {
+            v.debug_bounds(Box::leak(hbs_ui::text_selector(text).into_boxed_str()))
+                .unwrap_or_else(|| panic!("font {base}: {text}"))
+        };
+        let summary = v.debug_bounds("run-summary-column").unwrap();
+        for words in [
+            "Simulation run",
+            "Paused · Breakpoint",
+            "130 ns",
+            "· Virtual clock",
+        ] {
+            let actual = bounds(&mut v, words);
+            let measured = v.update(|w, _| {
+                w.text_system()
+                    .shape_line(
+                        words.into(),
+                        px(metrics.body_size()),
+                        &[gpui::TextRun {
+                            len: words.len(),
+                            font: gpui::font(FONT_FAMILY),
+                            ..Default::default()
+                        }],
+                        None,
+                    )
+                    .width
+            });
+            assert!(
+                actual.size.width + px(1.) >= measured
+                    && actual.right() <= summary.right()
+                    && actual.size.height <= px(metrics.rem_pixels(1.7)),
+                "font {base}: {words} split or clipped, {actual:?} vs {measured:?}"
+            );
+        }
+        let profile = bounds(&mut v, " · example");
+        assert!(profile.right() <= summary.right() && profile.size.width >= metrics.scaled_px(40.));
+        let reading = bounds(&mut v, "uart.line.text");
+        let value = bounds(&mut v, "\"READY\"");
+        assert!(
+            value.left() - reading.right() >= metrics.scaled_px(8.) - px(1.),
+            "font {base}: {reading:?} {value:?}"
+        );
+        let viewport = v.debug_bounds("inspect-readings").unwrap();
+        let clock = "Virtual · 100 ns..100 ns";
+        if base == 18 {
+            assert!(
+                v.debug_bounds(Box::leak(hbs_ui::text_selector(clock).into_boxed_str()))
+                    .is_none_or(|b| b.right() > viewport.right())
+            );
+            v.simulate_event(ScrollEvent {
+                position: viewport.center(),
+                delta: ScrollDelta::Pixels(point(px(-1500.), px(0.))),
+                modifiers: Default::default(),
+                touch_phase: TouchPhase::Moved,
+                source: Default::default(),
+            });
+            draw(&mut v);
+        }
+        let time = bounds(&mut v, clock);
+        assert!(
+            time.left() >= viewport.left() && time.right() <= viewport.right() + px(1.),
+            "font {base}: {time:?} vs {viewport:?}"
+        );
+    }
+}
+
 /// Acceptance 1 and 3, the panel's share: at a simulation run's breakpoint the panel lists what
 /// is held with its owner and line, each target's state or why it is not known, each armed
 /// observer with the start of its interval or that its window is not open, the count the engine
@@ -224,17 +324,17 @@ fn the_panel_shows_the_halts_inspection_with_the_runs_monitor_values(cx: &mut Te
         korean,
         [
             info(
-                "잡고 있는 자원 · main · 상태 쌍 output · 놓는 동작 off · 테스트 · example.hbt · 줄 8"
+                "잡고 있는 자원 · main · 상태 쌍 output · 놓는 동작 off · test · example.hbt · 8줄"
             ),
-            info("잡고 있는 자원 · 핸들 log · uart.capture · 파일 범위 · example.hbt · 줄 3"),
+            info("잡고 있는 자원 · 핸들 log · uart.capture · 파일 범위 · example.hbt · 3줄"),
             info("잡고 있는 자원 · ign · 상태 쌍 contact · 놓는 동작 open · 수동 조작"),
             warning("타깃 상태 · probe · 알 수 없음 · 이 실행에서 읽지 않음"),
             warning("타깃 상태 · jtag · 알 수 없음 · 마지막 읽기 실패"),
             info("타깃 상태 · swd · halted · 측정 · 시뮬레이션 · 나이 30 ns · 가상 시계"),
             info(
-                "준비된 관측자 · watch never · uart.line · example.hbt · 줄 5 · 판정 구간 시작 0 ns · 가상 시계"
+                "준비된 관측자 · watch never · uart.line · example.hbt · 5줄 · 판정 구간 시작 0 ns · 가상 시계"
             ),
-            info("준비된 관측자 · expect · uart.line · example.hbt · 줄 9 · 판정 구간 시작 전"),
+            info("준비된 관측자 · expect · uart.line · example.hbt · 9줄 · 판정 구간 시작 전"),
             info("준비된 관측자 · 그 밖에 2개"),
             info("역할 읽기 · uart.line.text · READY · 측정 · 시뮬레이션 · 나이 30 ns · 가상 시계"),
         ]
@@ -255,14 +355,14 @@ fn the_panel_shows_the_halts_inspection_with_the_runs_monitor_values(cx: &mut Te
             .map(|(text, _)| text.as_str())
             .collect::<Vec<_>>(),
         [
-            "Held resource · main · state pair output · released by off · test · example.hbt · Line 8",
-            "Held resource · handle log · uart.capture · file scope · example.hbt · Line 3",
+            "Held resource · main · state pair output · released by off · test · example.hbt · line 8",
+            "Held resource · handle log · uart.capture · file scope · example.hbt · line 3",
             "Held resource · ign · state pair contact · released by open · manual operation",
             "Target state · probe · Unknown · not read in this run",
             "Target state · jtag · Unknown · last read Failed",
             "Target state · swd · halted · Measurement · Simulation · Age 30 ns · Virtual clock",
-            "Armed observer · watch never · uart.line · example.hbt · Line 5 · judged from 0 ns · Virtual clock",
-            "Armed observer · expect · uart.line · example.hbt · Line 9 · window not yet open",
+            "Armed observer · watch never · uart.line · example.hbt · line 5 · judged from 0 ns · Virtual clock",
+            "Armed observer · expect · uart.line · example.hbt · line 9 · window not yet open",
             "Armed observer · 2 more",
             "Role reading · uart.line.text · READY · Measurement · Simulation · Age 30 ns · Virtual clock",
         ]
@@ -386,7 +486,7 @@ fn the_panel_shows_the_halts_inspection_now(cx: &mut TestAppContext) {
     assert_eq!(
         rows(&mut v),
         [
-            "잡고 있는 자원 · cooler · 상태 쌍 running · 놓는 동작 stop · 테스트 · example.hbt · 줄 4",
+            "잡고 있는 자원 · cooler · 상태 쌍 running · 놓는 동작 stop · test · example.hbt · 4줄",
             "타깃 상태 · probe · 알 수 없음 · 이 실행에서 읽지 않음",
             "준비된 관측자 없음",
         ]

@@ -22,7 +22,7 @@
 
 1. **모양(가).** One Dark와 One Light의 UI 토큰 값을 v1.28.1 `one.json`에서 전부 읽었고, 검증에서 불일치 0건이었다(2.2절). 라이선스는 MIT이고 저작권자는 "2014 GitHub Inc."다. ux.md 9절의 값 표는 2.2절을 옮긴 것이다(2.3절).
 2. **치수(다).** 간격, 요소 높이, 모서리 반경은 공개 자료에 없다. 공개된 원칙은 "1rem = `ui_font_size`(16)"와 4px grid 예시뿐이다. 그래서 hbstudio가 정한다(ux.md 9절).
-3. **설정.** Zed의 설정 모델은 사람이 고치는 파일과 설정 화면이 같은 파일을 쓰는 방식이다. hbstudio의 설정은 아홉이다: 화면 언어 하나, 에이전트 경로 다섯과 모양 셋(**테마 모드**, **UI 글꼴 크기**, **내용 글꼴 크기**)이다(`quality-rules.md` 2장). 두지 않는 Zed 설정(글꼴 이름, 밀도, dock 위치, 키맵, 에이전트 인자·환경 변수, 도구 권한 정책, MCP 등록)과 이유는 3.4절에 있다.
+3. **설정.** Zed의 설정 모델은 사람이 고치는 파일과 설정 화면이 같은 파일을 쓰는 방식이다. hbstudio의 설정은 열한 개다. 화면 언어, 에이전트 경로 다섯, 테마 모드, UI 글꼴 크기, 내용 글꼴 크기, 단추 입체감, AI 조작 승인이 있다(`quality-rules.md` 2장). 두지 않는 Zed 설정(글꼴 이름, 밀도, dock 위치, 키맵, 에이전트 인자·환경 변수, 도구 권한 정책, MCP 등록)과 이유는 3.4절에 있다.
 4. **AI 대화.** Zed가 외부 에이전트를 붙이는 방식은 hbstudio와 뼈대가 같다(ACP, 벤더 CLI 로그인, 에이전트가 주는 `configOptions`로 모델·모드 선택). 크게 다른 점이 둘 있다.
    - Zed는 에이전트가 사용자 파일을 직접 고치고 나중에 검토한다. 체크포인트는 1.27.0에서 없앴다.
    - Zed는 사용자 MCP 서버를 에이전트에 넘기고, 에이전트가 자기 설정의 MCP를 쓰는 것도 정상으로 본다.
@@ -76,7 +76,7 @@
 | 2.2절 | One 테마의 토큰 값 | ux.md 9절 |
 | 2.4절 | 토큰의 용도, One 테마에 없는 디버거 토큰 | ux.md 7.1절, 9절, 10절 |
 | 2.5절 | 색이 겹치는 상태 | ux.md 3절 |
-| 2.6절, 6.1절 | 번들 글꼴과 한글 글리프 | ux.md 10절 |
+| 2.6절, 6.1절 | 번들 글꼴과 한글 글리프 | [ux.md 9절](ux.md#9-스타일-기준) |
 | 2.7절 | 1rem과 4px grid | ux.md 9절 |
 | 2.8절 | Windows의 제목 표시줄 | ux.md 1절 |
 | 2.10절 | 아이콘 폴더의 구성 | ux.md 9절 |
@@ -106,7 +106,7 @@
 | (가) | 설정 이름, 기본값, 키 배치, 선택지 문자열 | 사실로서 참고한다. `default.json`과 키맵 파일의 주석 원문은 통째로 옮기지 않는다(그 파일들의 별도 라이선스는 미확인) |
 | (가) | ACP 명세의 메서드·필드·값 이름 | ACP 명세와 레지스트리 저장소는 Apache-2.0 (https://github.com/agentclientprotocol/registry) |
 | (가) | gpui 예제와 API | Apache-2.0. 고쳐 쓰면 `quality-rules.md` LC-3대로 출처를 남긴다 |
-| (가)이지만 보류 | IBM Plex Sans, Lilex | 둘 다 SIL OFL 1.1, Plex는 Reserved Font Name (`Z:assets/fonts/ibm-plex-sans/license.txt:1-3`, `Z:assets/fonts/lilex/OFL.txt:1-3`). OFL은 허용 라이선스 목록 밖이라 보류다(`dependencies.md` 5장, ADR 0018의 결정 4). 한글 글리프는 없다고 추정한다(2.6절, 확인 필요) |
+| (가)이지만 보류 | IBM Plex Sans, Lilex | 둘 다 SIL OFL 1.1, Plex는 Reserved Font Name (`Z:assets/fonts/ibm-plex-sans/license.txt:1-3`, `Z:assets/fonts/lilex/OFL.txt:1-3`). 이 둘은 참조 대상이다. hbstudio에 허용한 OFL 1.1 자산은 IBM Plex Sans KR와 D2Coding이다([의존성 문서](../architecture/dependencies.md), ADR 0052) |
 | (나) | 위젯 전부, 설정 화면, AI 패널, 권한 카드, 변경 검토 | 공개된 모양과 동작만 보고 직접 만든다 |
 | (다) | 요소 높이·패딩·반경·그림자, 컴포넌트별 상태 표현의 세부, `ui_density`의 배율, 화면 문구, One 테마에 없는 토큰(indent guide, debugger)의 값 | GPL인 `crates/ui`·`theme`에만 있다. 우리가 정한다(ux.md 9절, 10절) |
 
@@ -270,7 +270,7 @@ One Light도 같은 묶음이다. 따라서 Zed 색을 그대로 쓰면 색만�
 
 **Zed는 글자 역할을 둘로 나눈다.** UI 글자(chrome)와 내용 글자(buffer)다. 내용 영역이 여럿이면 영역마다 키를 따로 둔다: AI 패널(`agent_buffer_font_*`), Markdown 미리보기, git commit(`Z:assets/settings/default.json:72-84`).
 
-**hbstudio 쪽.** UI 글꼴 크기와 내용 글꼴 크기를 따로 둔다. 기본값은 Zed와 같은 16과 15다. 내용 글자의 대상은 문서 편집기와 폼의 값 칸이다(ux.md 9절, `quality-rules.md` 2장). 글꼴 이름 설정은 없고 키트의 글꼴은 코드 상수다. 한글 글리프가 있는 글꼴 조합은 아직 정하지 않았다(ux.md 9절, 10절).
+**hbstudio 쪽.** UI 기준 크기는 14px, 내용 글꼴 크기는 15px가 기본이다. UI와 목록·표·트리 등의 내용에는 IBM Plex Sans KR, 원문·코드에는 D2Coding을 번들한다. 글꼴 이름은 키트의 코드 상수다. [ux.md 9절](ux.md#9-스타일-기준)과 [설정 표](../architecture/quality-rules.md)를 따른다.
 
 **글리프 fallback**
 - 사용자 fallback 목록은 플랫폼 기본 fallback과 합쳐지고, macOS와 Windows에서만 동작한다(`Z:assets/settings/default.json:32-33, 60-61`, `Z:docs/src/reference/all-settings.md:666-671`).
@@ -492,7 +492,7 @@ One Light도 같은 묶음이다. 따라서 Zed 색을 그대로 쓰면 색만�
 
 ### 3.4 Zed 설정 가운데 두는 것과 두지 않는 것
 
-hbstudio의 설정은 `quality-rules.md` 2장의 표에 있는 아홉 개뿐이다: 화면 언어 하나, 에이전트 경로 다섯과 모양 셋(ADR 0022의 6). 표에 없는 설정은 결함이다(ST-8). 아래는 Zed의 설정마다 hbstudio가 두는지와 그 이유다. "설정 N"은 그 표의 번호다.
+hbstudio의 설정은 `quality-rules.md` 2장의 표에 있는 열한 개다. 화면 언어, 에이전트 경로 다섯, 테마 모드, UI·내용 글꼴 크기, AI 조작 승인, 단추 입체감이다. 표에 없는 설정은 결함이다(ST-8). 아래는 Zed의 설정마다 hbstudio가 두는지와 그 이유다. "설정 N"은 그 표의 번호다.
 
 | Zed 설정 | Zed 근거 | hbstudio | 이유 |
 |---|---|---|---|
@@ -501,7 +501,7 @@ hbstudio의 설정은 `quality-rules.md` 2장의 표에 있는 아홉 개뿐이�
 | 테마 선택(One 밖의 테마) | `theme.light`, `theme.dark`, 테마 확장 | 두지 않는다 | 테마가 한 쌍뿐이면 고를 것이 없다(ux.md 9절, ST-3). 여러 테마는 확장 체계를 전제한다 |
 | UI 글꼴 크기 | `ui_font_size` 16, 6–100 | 둔다(설정 7) | Zed에서는 1rem = `ui_font_size`라 화면 전체의 크기 조절이 된다. 화면 종류와 무관하게 의미가 있고(가독성, 고해상도), 한글 가독성에 직접 걸린다 |
 | 내용 글꼴 크기 | `buffer_font_size` 15, 6–100 | 둔다(설정 8) | Zed는 UI와 내용 글자를 따로 둔다. hbstudio의 내용 글자는 문서 편집기와 폼의 값 칸이다(ux.md 9절) |
-| 글꼴 이름 | `ui_font_family`, `buffer_font_family` | 두지 않는다 | 키트의 글꼴은 코드 상수다(ux.md 9절, ST-3). 한글 글리프가 있는 조합은 [미정]이다(ux.md 10절). 사용자가 한글 없는 글꼴을 고르면 fallback에 맡기게 된다 |
+| 글꼴 이름 | `ui_font_family`, `buffer_font_family` | 두지 않는다 | 키트의 글꼴은 코드 상수다(ux.md 9절, ST-3). 화면은 IBM Plex Sans KR, 원문·코드는 D2Coding을 쓴다 |
 | 글꼴 fallback, 굵기, 기능, 줄 높이 | `*_font_fallbacks`, `*_font_weight`, `*_font_features`, `buffer_line_height` | 두지 않는다 | Windows gpui가 시스템 fallback을 붙인다(2.6절). 굵기와 ligature는 코드 글꼴 취향이다. 줄 높이는 키트가 정한다(`hbs_ui.md`) |
 | 밀도 | `unstable.ui_density`(미완) | 두지 않는다 | Zed에서도 안정 설정이 아니다(2.7절). 두지 않는 설정으로 ST-3에 적혀 있다 |
 | 패널 dock 위치, 기본 폭 | `*.dock`, `*.default_width` | 두지 않는다 | hbstudio의 영역은 고정이다(ux.md 1절, `interfaces.md` 4.4). 끌어서 바꾼 크기는 UI 상태다(ST-1) |
@@ -733,7 +733,7 @@ hbstudio 칸은 ux.md 8절과 8.1절을 요약한 것이다. 다른 근거는 �
 | 사용량 | 입력란 근처 | 에이전트가 보내면 입력란 근처에 보인다. 보내지 않으면 "알 수 없음"이다 | 같다([출발점]) |
 | 기록 | 사이드바, 보관, 가져오기 | 두지 않는다. 창을 닫으면 대화가 끝난다(ADR 0018의 결과) | 다르다 |
 | MCP | Zed MCP 전달 + 에이전트 자체 MCP | 넘기는 MCP 서버는 Studio의 둘이다: 조회 전용 지식 통로와 AI 조작 통로(ADR 0045, 계약 59). 에이전트가 자기 설정의 MCP 서버를 함께 띄우는 것은 막는다고 확인되지 않았다 | 다르다. 4.5절 |
-| 패널 자리 | 기본 왼쪽 | 보조 영역(오른쪽 열의 아래). ux.md 1절의 [출발점] | 다르다 |
+| 패널 자리 | 기본 왼쪽 | 오른쪽 영역에서 명령 패널과 자리를 나누고 가운데의 검토를 함께 본다. ux.md 1절 | 다르다 |
 
 ## 5. Zed와 다른 점
 
@@ -762,7 +762,7 @@ hbstudio 칸은 ux.md 8절과 8.1절을 요약한 것이다. 다른 근거는 �
 | 검토 화면 버튼의 실제 문구, 파일 단위 수락, 접힌 도구 카드의 내용, 오류(인증·한도·끊김)의 화면 문구 | 문서에 없다 |
 | 끌어서 바꾼 패널 폭과 창 위치의 저장 위치, `{ "persist": false }`의 정확한 뜻, 모르는 설정 키의 처리 | 문서에 없다 |
 | 번들 IBM Plex Sans·Lilex에 한글 글리프가 없는지 | 글꼴 파일을 검사하지 않았다. 별도 KR 패밀리가 있다는 것에서 추정했다 |
-| Windows 시스템 fallback이 한글에 고르는 글꼴과 섞인 줄의 높이 | 확인하지 않았다. 글꼴 조합은 ux.md 10절의 [미정] 항목이다 |
+| Windows 시스템 fallback이 한글에 고르는 글꼴과 섞인 줄의 높이 | Zed의 시스템 선택은 확인하지 않았다. hbstudio가 번들하는 글꼴은 [ux.md 9절](ux.md#9-스타일-기준)에 있다 |
 | claude-agent-acp에 `_meta.claudeCode.options.strictMcpConfig: true`를 줬을 때 사용자 MCP가 실제로 뜨지 않는지, load·resume에도 다시 줘야 하는지, 내장 서버도 건너뛰는지 | 실행하지 않았다. 소스 구조에서 추론했다 |
 | Copilot ACP 모드에서 MCP 병합과 `--disable-*` 플래그가 듣는지 | 문서에 없다. 조사한 PC에 Copilot CLI가 없었다 |
 | Codex app-server에서 사용자 설정을 무시하는 수단, `thread/start` config의 병합 방식 | 문서에서 찾지 못했다 |
@@ -900,7 +900,7 @@ hbstudio 칸은 ux.md 8절과 8.1절을 요약한 것이다. 다른 근거는 �
 
 | 조사 때 열려 있던 것 | 지금 정한 곳 |
 |---|---|
-| 설정 목록에 테마 모드와 글꼴 크기 둘을 더하는가 | 더했다. 설정은 아홉이다(`quality-rules.md` 2장, ADR 0022의 6) |
+| 설정 목록에 테마 모드와 글꼴 크기 둘을 더하는가 | 더했다. 화면 언어, AI 조작 승인과 단추 입체감까지 포함한 현재 설정은 열한 개다(`quality-rules.md` 2장) |
 | 에이전트 경로가 어댑터를 가리키는가 CLI를 가리키는가, 경로 하나로 충분한가 | Codex는 경로가 셋이다(ADR 0022의 7). Claude는 어댑터, Copilot은 CLI를 지정한다(ux.md 10절) |
 | 자식 프로세스에 넘기는 고정 인자와 환경 변수가 설정인가 | 아니다(`quality-rules.md` ST-7, ADR 0022의 7) |
 | 잘못된 모양 설정을 기본값으로 그려도 되는가 | 된다. 오류가 풀릴 때까지 그 사실을 보인다(`quality-rules.md` 3장의 예외와 ST-6, ADR 0018의 결과) |

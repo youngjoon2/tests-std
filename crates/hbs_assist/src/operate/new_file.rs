@@ -61,6 +61,10 @@ impl Assist {
         }
         self.operating.proposals.push(NewFileRow::proposed(
             card,
+            self.session.as_ref().map(|session| crate::ReviewOrigin {
+                agent_name: session.1,
+                turn: entry.turn,
+            }),
             proposal.target.into(),
             proposal.source.into(),
             proposal.text,

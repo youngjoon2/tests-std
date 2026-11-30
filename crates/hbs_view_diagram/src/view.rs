@@ -13,7 +13,7 @@ use hbs_text::LineId;
 use hbs_ui::{UiAppearance, focus_scope};
 use hbs_ui::{
     list::{ListSelection, VirtualList},
-    tree::{Tree, TreeEvent},
+    tree::TreeSource,
 };
 use hbs_workspace::{
     Analysis, AnalysisEvent, AnalysisKey, DerivedState, DocumentAnalysis, DocumentEvent,
@@ -54,6 +54,8 @@ impl DiagramServices {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChainRecord {
     pub source: SourceMap,
+    /// Physical line in the displayed document, when its source resolves there.
+    pub line_label: Option<SharedString>,
     pub step: Option<StepRef>,
     pub detail: Option<SharedString>,
     pub icon: Option<hbs_ui::icons::Icon>,
@@ -75,6 +77,9 @@ pub struct MarkRecord {
     /// window over that window's interval. `None` for a mark without a length of its own and
     /// for a length the plan does not know: no length is drawn for it (FX-LANE, FR-UXA-14).
     pub shape: Option<hbs_ui::lane::LaneShape>,
+    /// Wait-until timeout bound on the same axis, independent of its unknown completion time.
+    pub timeout_end: Option<u16>,
+    pub timeout_length: Option<hbs_schema::Nanos>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,19 +111,22 @@ pub enum DiagramError {
 }
 
 pub struct DiagramView {
+    info_scroll: gpui::ScrollHandle,
+    info_bar: hbs_ui::scrollbar::Scrollbar,
+    fold_focus: [FocusHandle; 2],
     document: DocumentId,
     services: DiagramServices,
     appearance: Entity<UiAppearance>,
-    tree: Entity<Tree>,
     timeline: Entity<VirtualList>,
     display: Rc<RefCell<Visible>>,
+    painted_selection: Rc<std::cell::Cell<Option<usize>>>,
     layout: Option<Arc<Layout>>,
     closed: Arc<HashSet<usize>>,
     selected: Option<LineId>,
     tag: ViewTag,
     generation: u64,
     drawing_generation: u64,
-    echo: Option<SharedString>,
+    echo: Option<usize>,
     /// The plan replay's place in this document and its words, from the host (FX-REPLAY);
     /// `frame.position` is the words in the view's language.
     plan_line: Option<LineId>,
@@ -137,16 +145,12 @@ pub fn create_diagram(
 ) -> Entity<DiagramView> {
     let lang = appearance.read(cx).snapshot().language;
     cx.new(|cx| {
-        let tree = cx.new(|cx| {
-            Tree::new(
-                lang.label("No steps in the plan", "계획의 단계 없음"),
-                appearance.clone(),
-                tab_index,
-                cx,
-            )
-        });
         let display = Rc::new(RefCell::new(Visible::default()));
         let painted = display.clone();
+        let painted_selection = Rc::new(std::cell::Cell::new(None));
+        let row_selection = painted_selection.clone();
+        let view_handle = cx.weak_entity();
+        let row_look = appearance.clone();
         let timeline = cx.new(|cx| {
             VirtualList::new(
                 0,
@@ -155,13 +159,192 @@ pub fn create_diagram(
                 tab_index,
                 move |i, style, _, _| {
                     let data = painted.borrow();
-                    match data.marks.get(i) {
-                        Some(mark) => drawing::mark_element(mark, data.total_nodes, style),
-                        None => div().into_any_element(),
+                    let Some(row) = data.row(i) else {
+                        return div().into_any_element();
+                    };
+                    let node = data.nodes[i];
+                    let mut chain = div()
+                        .debug_selector(move || format!("diagram-chain-cell-{i}"))
+                        .flex()
+                        .items_center()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .w(gpui::relative(0.42))
+                        .flex_shrink_0()
+                        .pl(gpui::px(
+                            style.metrics.space()
+                                + f32::from(style.metrics.scaled_px(14.)) * f32::from(row.depth),
+                        ));
+                    if let Some(expanded) = row.expanded {
+                        let view = view_handle.clone();
+                        let icon = if expanded {
+                            hbs_ui::icons::Icon::Down
+                        } else {
+                            hbs_ui::icons::Icon::Next
+                        };
+                        chain = chain.child(
+                            div()
+                                .id(("fold-diagram", i))
+                                .cursor_pointer()
+                                .child(icon.draw(
+                                    style.theme,
+                                    hbs_ui::theme::Token::Icon,
+                                    style.metrics,
+                                ))
+                                .on_click(move |_, _, cx| {
+                                    let _ = view.update(cx, |v: &mut DiagramView, cx| {
+                                        v.fold_node(node, expanded, cx)
+                                    });
+                                    cx.stop_propagation();
+                                }),
+                        );
                     }
+                    if let Some(icon) = row.icon {
+                        chain = chain.child(icon.draw(
+                            style.theme,
+                            hbs_ui::theme::Token::Icon,
+                            style.metrics,
+                        ));
+                    }
+                    let label = row.label.clone();
+                    let popup = row_look.clone();
+                    let highlights = data.syntax[node].iter().map(|(range, token)| {
+                        (
+                            range.clone(),
+                            gpui::HighlightStyle {
+                                color: Some(style.theme.color(*token)),
+                                ..Default::default()
+                            },
+                        )
+                    });
+                    chain = chain
+                        .child(
+                            div()
+                                .id(("diagram-chain", i))
+                                .flex_1()
+                                .min_w_0()
+                                .font_family(hbs_ui::metrics::CODE_FONT_FAMILY)
+                                .text_size(gpui::px(style.metrics.content_font_size()))
+                                .line_height(gpui::px(style.metrics.content_font_size()))
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .overflow_hidden()
+                                .child(gpui::StyledText::new(row.label).with_highlights(highlights))
+                                .tooltip(move |_, cx| {
+                                    cx.new(|cx| {
+                                        hbs_ui::Tooltip::new(label.clone(), popup.clone(), cx)
+                                    })
+                                    .into()
+                                }),
+                        )
+                        .when_some(row.detail, |d, text| {
+                            d.child(
+                                div()
+                                    .w(gpui::px(style.metrics.rem_pixels(6.5)))
+                                    .max_w(gpui::relative(0.33))
+                                    .flex_shrink_0()
+                                    .child(
+                                        hbs_ui::TruncatedLabel::new(
+                                            ("diagram-location", i),
+                                            text,
+                                            row_look.clone(),
+                                        )
+                                        .secondary()
+                                        .color(hbs_ui::theme::Token::TextMuted),
+                                    ),
+                            )
+                        });
+                    let marks = &data.marks[data.ranges[i].clone()];
+                    // Keep the name beside the measured mark. A full-width limit gets
+                    // a small text background so its dotted line cannot strike through the label.
+                    let mark_end = marks
+                        .iter()
+                        .filter_map(|m| m.shape.map(|shape| shape.end).or(m.timeout_end))
+                        .max()
+                        .unwrap_or(0);
+                    let label_start = f32::from(mark_end) / f32::from(hbs_ui::lane::TRACK);
+                    let track = div()
+                        .debug_selector(move || format!("diagram-track-cell-{i}"))
+                        .border_l_1()
+                        .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+                        .relative()
+                        .h_full()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .child(drawing::grid(data.ticks.clone(), style))
+                        .children(marks.iter().map(|mark| {
+                            div()
+                                .absolute()
+                                .bottom_0()
+                                .left_0()
+                                .w_full()
+                                .h_full()
+                                .child(drawing::mark_element(
+                                    mark,
+                                    data.total_nodes,
+                                    data.origin,
+                                    style,
+                                ))
+                        }))
+                        .when(!marks.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .absolute()
+                                    .left(gpui::relative(if label_start < 0.8 {
+                                        label_start
+                                    } else {
+                                        0.73
+                                    }))
+                                    .pl(style.metrics.scaled_px(8.))
+                                    .top_0()
+                                    .bottom_0()
+                                    .right_0()
+                                    .flex()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .when(label_start >= 0.8, |label| {
+                                                label.bg(style
+                                                    .theme
+                                                    .color(hbs_ui::theme::Token::PanelBackground))
+                                            })
+                                            .child(
+                                                hbs_ui::TruncatedLabel::new(
+                                                    ("diagram-short", i),
+                                                    data.captions[i].clone(),
+                                                    row_look.clone(),
+                                                )
+                                                .secondary()
+                                                .color(hbs_ui::theme::Token::TextMuted)
+                                                .with_tooltip(data.tooltips[i].clone()),
+                                            ),
+                                    ),
+                            )
+                        });
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .bg(style.theme.color(hbs_ui::theme::Token::EditorBackground))
+                        .when(data.blocks[i], |d| {
+                            d.bg(style
+                                .theme
+                                .color(hbs_ui::theme::Token::EditorSubheaderBackground))
+                        })
+                        .when(row_selection.get() == Some(i), |row| {
+                            row.bg(style.selected_row_color())
+                        })
+                        .border_b_1()
+                        .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
+                        .child(chain)
+                        .child(track)
+                        .into_any_element()
                 },
                 cx,
             )
+            .with_compact_rows()
         });
         let tag = services.navigator.update(cx, |n, _| n.new_tag());
         let mut prior = lang;
@@ -173,12 +356,6 @@ pub fn create_diagram(
                     let lang = appearance.read(cx).snapshot().language;
                     if lang != prior {
                         prior = lang;
-                        v.tree.update(cx, |tree, cx| {
-                            tree.set_empty_label(
-                                lang.label("No steps in the plan", "계획의 단계 없음"),
-                                cx,
-                            )
-                        });
                         v.timeline.update(cx, |list, cx| {
                             list.set_empty_label(
                                 lang.label("No plan timeline markers", "계획의 타임라인 표지 없음"),
@@ -193,7 +370,6 @@ pub fn create_diagram(
                     }
                 },
             ),
-            cx.subscribe_in(&tree, window, DiagramView::tree_event),
             cx.subscribe_in(&timeline, window, DiagramView::mark_selected),
             cx.subscribe_in(&services.navigator, window, DiagramView::navigation),
             cx.subscribe_in(&services.analysis, window, DiagramView::analysis_event),
@@ -201,13 +377,23 @@ pub fn create_diagram(
         ];
         let analysis = services.analysis.read(cx).snapshot(document);
         let now = services.analysis.read(cx).now(document);
+        timeline.update(cx, |list, cx| list.set_scrollbar(true, cx));
+        let info_scroll = gpui::ScrollHandle::new();
         let mut view = DiagramView {
+            info_bar: hbs_ui::scrollbar::Scrollbar::new(
+                hbs_ui::scrollbar::ScrollAxis::Vertical,
+                info_scroll.clone(),
+            ),
+            info_scroll,
+            fold_focus: std::array::from_fn(|i| {
+                hbs_ui::focus_handle(tab_index + 1 + i as isize, cx)
+            }),
             document,
             services,
             appearance,
-            tree,
             timeline,
             display,
+            painted_selection,
             layout: None,
             closed: Arc::default(),
             generation: 0,
@@ -277,9 +463,29 @@ impl DiagramView {
         let mut f = self.frame.clone();
         f.message_icon = f.state.style(hbs_ui::DERIVED_STYLES).0;
         if f.chain.is_some() {
-            let tree = self.tree.read(cx).frame();
-            f.rows_built = Some(tree.constructed + self.timeline.read(cx).frame().constructed);
-            f.painted = tree.rows;
+            let list = self.timeline.read(cx);
+            let paint = list.frame();
+            let data = self.display.borrow();
+            f.rows_built = Some(paint.constructed);
+            f.painted = paint
+                .painted
+                .into_iter()
+                .filter_map(|(i, bounds)| {
+                    let row = data.row(i)?;
+                    Some(hbs_ui::tree::TreeRowFrame {
+                        index: i,
+                        label: Some(row.label),
+                        detail: row.detail,
+                        icon: row.icon,
+                        bounds,
+                        depth: row.depth,
+                        expanded: row.expanded,
+                        selected: list.selected() == Some(i),
+                        marked: false,
+                        fault: None,
+                    })
+                })
+                .collect();
         }
         f
     }
@@ -293,8 +499,6 @@ impl DiagramView {
         self.frame.folded = None;
         self.frame.highlighted = None;
         let empty = Visible::default();
-        self.tree
-            .update(cx, |t, cx| t.set_source(Rc::new(empty.clone()), cx));
         self.timeline.update(cx, |l, cx| l.set_count(0, cx));
         let old = self.display.replace(empty);
         let layout = self.layout.take();
@@ -398,9 +602,7 @@ impl DiagramView {
                 view.frame.dut_layer = dut_layer;
                 view.closed = closed;
                 view.echo = None;
-                view.tree.update(cx, |tree, cx| {
-                    tree.set_source(Rc::new(Visible::default()), cx)
-                });
+
                 cx.background_spawn(async move { drop(old) }).detach();
                 view.apply(visible, cx);
                 let selection = view.services.navigator.read(cx).selection();
@@ -417,11 +619,9 @@ impl DiagramView {
         self.frame.chain = Some(visible.chain.clone());
         self.frame.timeline = Some(visible.marks.clone());
         self.frame.folded = Some(visible.folded.clone());
-        self.tree
-            .update(cx, |tree, cx| tree.set_source(Rc::new(visible.clone()), cx));
         self.timeline.update(cx, |list, cx| {
             list.clear_selection(cx);
-            list.set_count(visible.marks.len(), cx);
+            list.set_count(visible.chain.len(), cx);
         });
         let old = self.display.replace(visible);
         cx.background_spawn(async move { drop(old) }).detach();
@@ -461,15 +661,19 @@ impl DiagramView {
         self.frame.highlighted = active.map(|(line, _)| line);
         if active.is_none() {
             self.echo = None;
-            self.tree.update(cx, |t, cx| t.clear_selection(cx));
+            self.timeline
+                .update(cx, |list, cx| list.clear_selection(cx));
         }
-        if let Some((_, index)) = active {
-            let id = SharedString::from(self.display.borrow().nodes[index].to_string());
-            if self.tree.read(cx).selected().as_ref() != Some(&id) {
-                self.echo = Some(id.clone());
-                if self.tree.update(cx, |t, cx| t.select(&id, cx)).is_err() {
-                    self.echo = None;
-                }
+        if let Some((_, index)) = active
+            && self.timeline.read(cx).selected() != Some(index)
+        {
+            self.echo = Some(index);
+            if self
+                .timeline
+                .update(cx, |list, cx| list.select(index, cx))
+                .is_err()
+            {
+                self.echo = None;
             }
         }
     }
@@ -559,6 +763,37 @@ impl DiagramView {
         self.fold_node(i, folded, cx);
         Ok(())
     }
+    fn fold_all(&mut self, fold: bool, cx: &mut Context<Self>) {
+        let Some(layout) = self.layout.clone() else {
+            return;
+        };
+        if !fold {
+            self.closed = Arc::default();
+            self.change_visibility(cx);
+            return;
+        }
+        let task = cx.background_spawn({
+            let l = layout.clone();
+            async move {
+                l.nodes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, n)| n.chain.foldable)
+                    .map(|(i, _)| i)
+                    .collect()
+            }
+        });
+        cx.spawn(async move |v, cx| {
+            let all = task.await;
+            let _ = v.update(cx, |v, cx| {
+                if v.layout.as_ref().is_some_and(|l| Arc::ptr_eq(l, &layout)) {
+                    v.closed = Arc::new(all);
+                    v.change_visibility(cx);
+                }
+            });
+        })
+        .detach();
+    }
     fn fold_node(&mut self, i: usize, folded: bool, cx: &mut Context<Self>) {
         let changed = if folded {
             Arc::make_mut(&mut self.closed).insert(i)
@@ -569,34 +804,6 @@ impl DiagramView {
             self.change_visibility(cx);
         }
     }
-    fn tree_event(
-        &mut self,
-        _: &Entity<Tree>,
-        event: &TreeEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match event {
-            TreeEvent::ToggleRequested { id, expand } => {
-                if let Ok(i) = id.parse::<usize>() {
-                    self.fold_node(i, !expand, cx);
-                }
-            }
-            TreeEvent::Selected { id } => {
-                if self.echo.as_ref() == Some(id) {
-                    self.echo = None;
-                    return;
-                }
-                if let Some((file, source)) = self.layout.as_ref().and_then(|l| {
-                    Some((l.file, l.nodes.get(id.parse::<usize>().ok()?)?.chain.source))
-                }) && source.file == file
-                {
-                    let _ = self.select_line(source.line, window, cx);
-                }
-            }
-            TreeEvent::Activated { .. } => {}
-        }
-    }
     fn mark_selected(
         &mut self,
         _: &Entity<VirtualList>,
@@ -604,12 +811,16 @@ impl DiagramView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.echo.take() == Some(event.index) {
+            return;
+        }
         let source = self
             .display
             .borrow()
-            .marks
+            .chain
             .get(event.index)
-            .map(|m| m.source);
+            .map(|row| row.source);
+        cx.notify();
         if let Some(source) = source
             && self.layout.as_ref().is_some_and(|l| l.file == source.file)
         {
@@ -694,22 +905,37 @@ impl DiagramView {
 }
 impl Focusable for DiagramView {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.tree.focus_handle(cx)
+        self.timeline.focus_handle(cx)
     }
 }
 impl Render for DiagramView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
         let have = self.frame.chain.is_some();
-        focus_scope("diagram", &self.tree.focus_handle(cx), style)
+        self.painted_selection
+            .set(self.timeline.read(cx).selected());
+        focus_scope("diagram", &self.timeline.focus_handle(cx), style)
             .size_full()
             .min_h_0()
             .flex()
             .flex_col()
-            .children(self.frame.message.clone().and_then(|text| {
-                let (icon, tone) = self.frame.state.style(hbs_ui::DERIVED_STYLES);
-                hbs_ui::StatusLabel::new(text, icon, tone, self.appearance.clone()).ok()
-            }))
+            .children(
+                self.frame
+                    .message
+                    .clone()
+                    .filter(|text| {
+                        self.frame.state != DerivedState::Current
+                            || text.as_ref()
+                                != self
+                                    .frame
+                                    .state
+                                    .label_in(crate::model_language(style.language))
+                    })
+                    .and_then(|text| {
+                        let (icon, tone) = self.frame.state.style(hbs_ui::DERIVED_STYLES);
+                        hbs_ui::StatusLabel::new(text, icon, tone, self.appearance.clone()).ok()
+                    }),
+            )
             // The plan replay's place: the position word `계획` with its line, or `낡음`
             // (FX-REPLAY, `ux.md` 3).
             .children(self.frame.position.clone().and_then(|text| {
@@ -730,29 +956,243 @@ impl Render for DiagramView {
                 .ok()
             }))
             .when(have, |el| {
+                let data = self.display.borrow();
+                let lang = style.language;
+                let selected = self
+                    .timeline
+                    .read(cx)
+                    .selected()
+                    .filter(|i| *i < data.chain.len());
                 el.child(
                     div()
-                        .flex_1()
-                        .min_h_0()
                         .flex()
-                        .child(div().flex_1().min_w_0().child(self.tree.clone()))
+                        .items_center()
+                        .min_w_0()
+                        .px(style.metrics.scaled_px(12.))
+                        .py(gpui::px(style.metrics.space()))
+                        .gap(gpui::px(style.metrics.padding()))
+                        .child(
+                            div()
+                                .border_1()
+                                .border_color(style.theme.color(hbs_ui::theme::Token::Border))
+                                .px(gpui::px(style.metrics.space()))
+                                .child(lang.label("Plan", "계획")),
+                        )
+                        .child(
+                            div().flex_1().min_w_0().children(
+                                self.layout
+                                    .as_ref()
+                                    .and_then(|layout| layout.caption_parts.clone())
+                                    .map(|(prefix, status)| {
+                                        div()
+                                            .flex()
+                                            .flex_wrap()
+                                            .gap_x(gpui::px(style.metrics.space()))
+                                            .text_size(gpui::px(style.metrics.secondary_size()))
+                                            .text_color(
+                                                style.theme.color(hbs_ui::theme::Token::TextMuted),
+                                            )
+                                            .child(hbs_ui::painted_text(prefix))
+                                            .children(status.map(|s| {
+                                                hbs_ui::painted_text(s).whitespace_nowrap()
+                                            }))
+                                    }),
+                            ),
+                        )
+                        .children(
+                            [
+                                (
+                                    true,
+                                    lang.label("Collapse all", "모두 접기"),
+                                    hbs_ui::icons::Icon::StepOut,
+                                ),
+                                (
+                                    false,
+                                    lang.label("Expand all", "모두 펼치기"),
+                                    hbs_ui::icons::Icon::StepInto,
+                                ),
+                            ]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, (fold, title, icon))| {
+                                let view = cx.weak_entity();
+                                hbs_ui::Button::new(
+                                    ("diagram-fold-all", i),
+                                    title,
+                                    &self.fold_focus[i],
+                                    self.appearance.clone(),
+                                )
+                                .icon_only(icon)
+                                .on_activate(move |_, cx| {
+                                    let _ = view.update(cx, |v, cx| v.fold_all(fold, cx));
+                                })
+                            }),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_shrink_0()
+                        .px(gpui::px(style.metrics.padding()))
+                        .child(
+                            div().w(gpui::relative(0.42)).child(
+                                hbs_ui::TruncatedLabel::new(
+                                    "diagram-chain-heading",
+                                    lang.label("CHAIN", "사슬"),
+                                    self.appearance.clone(),
+                                )
+                                .secondary()
+                                .color(hbs_ui::theme::Token::TextMuted),
+                            ),
+                        )
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .flex()
-                                .flex_col()
-                                // The axis of the timeline's lengths in words (FX-LANE).
-                                .children(self.frame.axis_caption.clone().map(|caption| {
-                                    div()
-                                        .debug_selector(|| "diagram-axis".into())
-                                        .flex_shrink_0()
-                                        .min_w_0()
-                                        .overflow_hidden()
-                                        .child(hbs_ui::painted_text(caption))
-                                }))
-                                .child(div().flex_1().min_h_0().child(self.timeline.clone())),
+                                .debug_selector(|| "diagram-axis".into())
+                                .children(
+                                    self.frame
+                                        .axis
+                                        .as_ref()
+                                        .map(|axis| drawing::axis_ruler(axis, style)),
+                                ),
                         ),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .on_key_down(cx.listener(|v, e: &gpui::KeyDownEvent, _, cx| {
+                            if e.keystroke.modifiers != gpui::Modifiers::default() {
+                                return;
+                            }
+                            let Some(i) = v.timeline.read(cx).selected() else {
+                                return;
+                            };
+                            let data = v.display.borrow();
+                            let Some(row) = data.row(i) else {
+                                return;
+                            };
+                            let action = e.keystroke.key.as_str();
+                            let node = data.nodes[i];
+                            let jump = match (action, row.expanded) {
+                                ("left", Some(true)) | ("right", Some(false)) => None,
+                                ("left", _) => data.parent(i),
+                                ("right", Some(true)) if data.parent(i + 1) == Some(i) => {
+                                    Some(i + 1)
+                                }
+                                ("enter" | "space", Some(_)) if !e.is_held => None,
+                                _ => return,
+                            };
+                            drop(data);
+                            if let Some(next) = jump {
+                                let _ = v.timeline.update(cx, |l, cx| l.select(next, cx));
+                            } else if let Some(open) = row.expanded {
+                                if action == "left" || action == "right" {
+                                    if (action == "left") == open {
+                                        v.fold_node(node, open, cx);
+                                    }
+                                } else {
+                                    v.fold_node(node, open, cx);
+                                }
+                            }
+                            cx.stop_propagation();
+                        }))
+                        .child(self.timeline.clone()),
+                )
+                .child(
+                    div()
+                        .relative()
+                        .flex_shrink_0()
+                        .max_h(gpui::relative(0.46))
+                        .overflow_hidden()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_shrink_0()
+                                .gap(style.metrics.scaled_px(10.))
+                                .px(style.metrics.scaled_px(10.))
+                                .py(style.metrics.scaled_px(8.))
+                                .items_start()
+                                .id("diagram-information")
+                                .debug_selector(|| "diagram-information".into())
+                                .flex_wrap()
+                                .overflow_y_scroll()
+                                .max_h_full()
+                                .track_scroll(&self.info_scroll)
+                                .child(
+                                    style
+                                        .section_with_hint(
+                                            lang.label("Selected", "선택한 줄"),
+                                            selected.and_then(|i| data.chain[i].line_label.clone()),
+                                        )
+                                        .id("diagram-selected")
+                                        .debug_selector(|| "diagram-selected".into())
+                                        .flex_grow(1.)
+                                        .flex_basis(style.metrics.scaled_px(285.))
+                                        .max_w_full()
+                                        .when(selected.is_none(), |d| {
+                                            d.child(lang.label("Select a row", "줄을 고르세요"))
+                                        })
+                                        .when_some(selected, |d, i| {
+                                            let row = &data.chain[i];
+                                            d.child(style.code_box(row.label.clone()))
+                                                .children(
+                                                    row.detail
+                                                        .as_ref()
+                                                        .filter(|words| {
+                                                            Some(*words) != row.line_label.as_ref()
+                                                        })
+                                                        .cloned()
+                                                        .map(|words| {
+                                                            div()
+                                                                .px(style.metrics.scaled_px(10.))
+                                                                .child(hbs_ui::painted_text(words))
+                                                        }),
+                                                )
+                                                .children(
+                                                    data.marks[data.ranges[i].clone()].iter().map(
+                                                        |m| {
+                                                            div()
+                                                                .px(style.metrics.scaled_px(10.))
+                                                                .child(
+                                                                if lang
+                                                                    == hbs_ui::UiLanguage::Korean
+                                                                {
+                                                                    div()
+                                                            .debug_selector({
+                                                                let phrase = m.label.clone();
+                                                                move || {
+                                                                    hbs_ui::text_selector(&phrase)
+                                                                }
+                                                            })
+                                                            .flex()
+                                                            .flex_wrap()
+                                                            .gap_x(gpui::px(style.metrics.space()))
+                                                            .children(
+                                                                m.label.split_whitespace().map(
+                                                                    |word| {
+                                                                        hbs_ui::painted_text(
+                                                                            word.to_owned(),
+                                                                        )
+                                                                        .whitespace_nowrap()
+                                                                    },
+                                                                ),
+                                                            )
+                                                                } else {
+                                                                    hbs_ui::painted_text(
+                                                                        m.label.clone(),
+                                                                    )
+                                                                },
+                                                            )
+                                                        },
+                                                    ),
+                                                )
+                                        }),
+                                )
+                                .child(drawing::legend(style)),
+                        )
+                        .child(self.info_bar.element(style)),
                 )
             })
     }

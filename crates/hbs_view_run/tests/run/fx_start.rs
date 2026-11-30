@@ -133,7 +133,7 @@ fn a_test_file_is_chosen_in_the_settings_whatever_the_tab(cx: &mut TestAppContex
     assert!(
         error
             .text(hbs_ui::UiLanguage::English)
-            .contains("Not a test file of the project")
+            .contains("not a test file of the project")
     );
     assert!(
         error
@@ -234,13 +234,13 @@ fn the_panel_names_each_profiles_run_and_the_worst_stands_first(cx: &mut TestApp
             UiLanguage::Korean,
             Language::Korean,
             "DUT 프로필별 실행 · 3 / 4",
-            "돌지 않은 DUT 프로필 · d.dut.toml · 정지 완료",
+            "d.dut.toml · 실행하지 않음 · 정지 완료",
         ),
         (
             UiLanguage::English,
             Language::English,
             "Runs by DUT profile · 3 / 4",
-            "DUT profiles not run · d.dut.toml · Stopped",
+            "d.dut.toml · Not run · Stopped",
         ),
     ] {
         let (mut v, panel, s) = crate::support::open(cx, |_, s, a, w, c| {
@@ -390,13 +390,13 @@ fn profiles_images_and_real_speed_are_the_runs_choices(cx: &mut TestAppContext) 
         })
     });
     let frame = c.v.update(|_, cx| c.view.read(cx).frame());
-    let downs = frame.choices.as_ref().unwrap().len() + frame.files.as_ref().unwrap().len();
+    let images = frame.images.as_ref().unwrap().as_ref().unwrap().len();
     let focus =
         c.v.update(|_, cx| gpui::Focusable::focus_handle(c.view.read(cx), cx));
     c.v.update(|w, cx| focus.focus(w, cx));
-    c.v.simulate_keystrokes("home");
-    for _ in 0..downs {
-        c.v.simulate_keystrokes("down");
+    c.v.simulate_keystrokes("end up up up");
+    for _ in 1..images {
+        c.v.simulate_keystrokes("up");
     }
     c.v.simulate_keystrokes("enter");
     draw(&mut c.v);
@@ -420,9 +420,9 @@ fn profiles_images_and_real_speed_are_the_runs_choices(cx: &mut TestAppContext) 
     assert_eq!(frame.image_overrides[0].path, chosen);
     // Activating the row of a chosen file takes it back.
     c.v.update(|w, cx| focus.focus(w, cx));
-    c.v.simulate_keystrokes("home");
-    for _ in 0..downs {
-        c.v.simulate_keystrokes("down");
+    c.v.simulate_keystrokes("end up up up");
+    for _ in 1..images {
+        c.v.simulate_keystrokes("up");
     }
     c.v.simulate_keystrokes("enter");
     draw(&mut c.v);

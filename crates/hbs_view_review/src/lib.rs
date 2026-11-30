@@ -24,6 +24,46 @@ impl Changes {
             .and_then(|_| self.rows.get(row).cloned().flatten())
     }
 }
+/// The fragment heading carries one warning. Hovering it discloses each distinct raw finding.
+fn note_badge(
+    notes: Arc<[(hbs_assist::Caption, [gpui::SharedString; 2])]>,
+    appearance: Entity<UiAppearance>,
+    painted: &hbs_ui::TextFrame,
+    style: hbs_ui::UiStyle,
+) -> Option<gpui::AnyElement> {
+    let (caption, _) = notes.first()?;
+    let lang = style.language;
+    Some(
+        div()
+            .id("fragment-note")
+            .flex()
+            .items_center()
+            .gap_1()
+            .text_size(gpui::px(style.metrics.secondary_size()))
+            .child(hbs_ui::icons::Icon::Warning.draw(
+                style.theme,
+                hbs_ui::theme::Token::Warning,
+                style.metrics,
+            ))
+            .child(painted.label(lang.label(caption.english, caption.korean)))
+            .tooltip(move |_, cx| {
+                let mut details = Vec::new();
+                for (caption, raw) in notes.iter() {
+                    let line = format!(
+                        "{} · {}",
+                        lang.label(caption.english, caption.korean),
+                        lang.select(&raw[0], &raw[1])
+                    );
+                    if !details.contains(&line) {
+                        details.push(line);
+                    }
+                }
+                cx.new(|cx| hbs_ui::Tooltip::new(details.join("\n"), appearance.clone(), cx))
+                    .into()
+            })
+            .into_any_element(),
+    )
+}
 /// `a–b`, or `a` for one line.
 fn span((first, last): (u32, u32)) -> String {
     if first == last {
@@ -36,14 +76,22 @@ fn span((first, last): (u32, u32)) -> String {
 /// so two fragments of one file are told apart in the list.
 pub fn place_text(lang: hbs_ui::UiLanguage, changes: &RowChanges) -> String {
     match (changes.before, changes.after) {
+        (Some(b), Some(a)) if a == b => {
+            let lines = span(a);
+            if a.0 == a.1 {
+                hbs_ui::ui_format!(lang, "line {lines}", "{lines}줄")
+            } else {
+                hbs_ui::ui_format!(lang, "lines {lines}", "{lines}줄")
+            }
+        }
         (Some(b), Some(a)) => {
-            hbs_ui::ui_format!(lang, "Lines {} → {}", "줄 {} → {}", span(b), span(a))
+            hbs_ui::ui_format!(lang, "lines {} → {}", "{}줄 → {}줄", span(b), span(a))
         }
         (None, Some(a)) => {
-            hbs_ui::ui_format!(lang, "Lines {} added", "줄 {} 추가", span(a))
+            hbs_ui::ui_format!(lang, "lines {} added", "{}줄 추가", span(a))
         }
         (Some(b), None) => {
-            hbs_ui::ui_format!(lang, "Lines {} removed", "줄 {} 삭제", span(b))
+            hbs_ui::ui_format!(lang, "lines {} removed", "{}줄 삭제", span(b))
         }
         (None, None) => lang.label("No changed line", "바뀐 줄 없음").into(),
     }
@@ -98,7 +146,7 @@ fn accept_refusal(
     if row.is_some_and(|r| r.stale) {
         lang.label("the document changed", "원문이 바뀜")
     } else if file.is_some_and(|f| f.stale) {
-        lang.label("Stale analysis", "분석이 낡음")
+        lang.label("stale analysis", "분석이 낡음")
     } else if row.is_some() || file.is_some() {
         lang.label("this fragment cannot be accepted", "수락할 수 없는 조각")
     } else {
@@ -124,13 +172,8 @@ pub fn diff_text(line: &hbs_assist::DiffLine) -> String {
         DiffSide::Removed => '-',
         DiffSide::Added => '+',
     };
-    format!("{mark} {}: {}", line.line, line.text)
+    format!("{mark} {}  {}", line.line, line.text)
 }
-
-/// The height of the detail under the list, in pixels.
-const DETAIL_MAX: f32 = 240.;
-/// The most height the changed lines take in the detail, in pixels; more scroll in it.
-const DETAIL_LINES_MAX: f32 = 192.;
 
 /// The changed lines of the selected fragment (`row`): a list of one-line rows of a bounded
 /// height that makes only the rows in view (BB-X-6, `AGENTS.md` 11), so a render of a fragment
@@ -154,6 +197,11 @@ fn diff_lines(
                         DiffSide::Added => hbs_ui::theme::Token::Created,
                     };
                     div()
+                        .w_full()
+                        .px(style.metrics.scaled_px(12.))
+                        .bg(style.theme.color(token).opacity(0.13))
+                        .font_family(hbs_ui::metrics::CODE_FONT_FAMILY)
+                        .text_size(gpui::px(style.metrics.content_font_size()))
                         .text_color(style.theme.color(token))
                         .whitespace_nowrap()
                         .child(painted.label(diff_text(line)))
@@ -162,7 +210,8 @@ fn diff_lines(
         },
     )
     .with_sizing_behavior(gpui::ListSizingBehavior::Infer)
-    .max_h(gpui::px(DETAIL_LINES_MAX))
+    .flex_1()
+    .min_h(gpui::px(style.metrics.row_height()))
     .w_full()
     .debug_selector(|| "review-detail-lines".into())
 }
@@ -198,7 +247,38 @@ pub enum ReviewAction {
         basis: Arc<ReviewSnapshot>,
     },
 }
+fn review_headings(review: &ReviewSnapshot) -> [gpui::SharedString; 2] {
+    let sources: std::collections::BTreeSet<_> = (!review.rows.is_empty())
+        .then_some(review.origin)
+        .into_iter()
+        .chain(review.new_files.iter().map(|file| file.origin))
+        .collect();
+    [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean].map(|lang| {
+        let count = review.entries();
+        let mut title = hbs_ui::ui_format!(lang, "Changes {count}", "변경 {count}");
+        for source in &sources {
+            title.push_str(" · ");
+            if let Some(source) = source {
+                let agent = source.agent_name;
+                let turn = source.turn;
+                title.push_str(&hbs_ui::ui_format!(
+                    lang,
+                    "{agent} · turn {turn}",
+                    "{agent} · 턴 {turn}"
+                ));
+            } else {
+                title.push_str(lang.label(
+                    "Unknown (proposal origin unavailable)",
+                    "모름(제안 출처 없음)",
+                ));
+            }
+        }
+        title.into()
+    })
+}
+
 pub struct ReviewPanel {
+    headings: [gpui::SharedString; 2],
     painted: hbs_ui::TextFrame,
     model: Entity<Assist>,
     appearance: Entity<UiAppearance>,
@@ -223,7 +303,6 @@ impl ReviewPanel {
     ) -> Self {
         let source = model.clone();
         let changes = Rc::new(RefCell::new(Changes::default()));
-        let compared = changes.clone();
         let list = cx.new(|cx| {
             VirtualList::new(
                 model.read(cx).review().entries(),
@@ -245,23 +324,24 @@ impl ReviewPanel {
                                 style,
                                 hbs_ui::painted_text(stale_word(style.language)),
                             ));
-                        } else if let Some((note, _)) = file.notes.first() {
-                            label = label.child(style.language.label(note.english, note.korean));
                         }
                         return label.into_any_element();
                     }
                     let Some(row) = current.rows.get(i) else {
                         return div().into_any_element();
                     };
-                    // The file and where in it (FR-ALL-24): fragments of one file differ here.
-                    let name = match compared.borrow().row(&current, i) {
-                        Some(c) => format!("{} · {}", row.name, place_text(style.language, &c)),
-                        None => row.name.to_string(),
-                    };
-                    let mut label = div().child(hbs_ui::painted_text(name));
-                    if let Some((note, _)) = row.notes.first() {
-                        label = label.child(style.language.label(note.english, note.korean));
-                    }
+                    let name = row.name.to_string();
+                    let label = div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .gap(gpui::px(style.metrics.padding()))
+                        .child(hbs_ui::icons::Icon::File.draw(
+                            style.theme,
+                            hbs_ui::theme::Token::Icon,
+                            style.metrics,
+                        ))
+                        .child(hbs_ui::painted_text(name));
                     label.into_any_element()
                 },
                 cx,
@@ -287,6 +367,7 @@ impl ReviewPanel {
         .detach();
         cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
         let mut panel = Self {
+            headings: Default::default(),
             painted: Default::default(),
             model,
             appearance,
@@ -304,6 +385,7 @@ impl ReviewPanel {
     /// list and the detail draw it once it is there (FR-UXB-17).
     fn compare(&mut self, cx: &mut Context<Self>) {
         let basis = self.model.read(cx).review();
+        self.headings = review_headings(&basis);
         if self
             .changes
             .borrow()
@@ -432,21 +514,38 @@ impl Render for ReviewPanel {
                     .label(lang.label("No proposed changes", "변경 제안 없음")),
             );
         }
-        area = area.child(div().flex_1().min_h_0().child(self.list.clone()));
+        let list = div()
+            .h(gpui::px(
+                style.metrics.row_height() * frame.entries().clamp(1, 4) as f32
+                    + 2. * style.metrics.line(),
+            ))
+            .flex_shrink_0()
+            .child(self.list.clone());
+        let mut content = div().flex_1().min_h_0().flex().flex_col();
         let selected = self.current(cx);
-        let active = selected.and_then(|i| frame.rows.get(i));
-        let new_file = selected
+        let preview = selected.or(Some(0));
+        let active = preview.and_then(|i| frame.rows.get(i));
+        let new_file = preview
             .and_then(|i| i.checked_sub(frame.rows.len()))
             .and_then(|j| frame.new_files.get(j));
         let accepted = selected.and_then(|i| acceptance(&frame, i));
-        if let (Some(index), Some(file)) = (selected, new_file) {
+        if let (Some(index), Some(file)) = (preview, new_file) {
             // A new file (contract 59, 4.4 (b)): where it comes from, whether its analysis is
             // stale (package AIC-STALE), its lines (all added), the notes of its analysis.
             let mut detail = div()
+                .px(style.metrics.scaled_px(12.))
                 .id("review-detail")
+                .debug_selector(|| "review-detail".into())
+                .children(note_badge(
+                    file.notes.clone(),
+                    self.appearance.clone(),
+                    &self.painted,
+                    style,
+                ))
                 .flex()
                 .flex_col()
-                .max_h(gpui::px(DETAIL_MAX))
+                .flex_1()
+                .min_h_0()
                 .overflow_y_scroll()
                 .child(self.painted.label(new_file_source_text(lang, file)));
             if file.stale {
@@ -454,42 +553,42 @@ impl Render for ReviewPanel {
             }
             // Its lines come with the comparison, made off the render.
             if let Some(changes) = self.row_changes(index, cx) {
-                detail = detail
-                    .child(self.painted.label(place_text(lang, &changes)))
-                    .child(diff_lines(
-                        index,
-                        changes.lines,
-                        self.painted.clone(),
-                        style,
-                    ));
+                detail = detail.child(diff_lines(
+                    index,
+                    changes.lines,
+                    self.painted.clone(),
+                    style,
+                ));
             }
-            for (note, raw) in file.notes.iter() {
-                detail = detail
-                    .child(self.painted.label(lang.label(note.english, note.korean)))
-                    .child(lang.select(&raw[0], &raw[1]).clone());
-            }
-            area = area.child(detail);
+            content = content.child(detail);
         }
-        if let (Some(index), Some(row)) = (selected, active) {
+        if let (Some(index), Some(row)) = (preview, active) {
             let mut detail = div()
+                .px(style.metrics.scaled_px(12.))
                 .id("review-detail")
+                .debug_selector(|| "review-detail".into())
+                .children(note_badge(
+                    row.notes.clone(),
+                    self.appearance.clone(),
+                    &self.painted,
+                    style,
+                ))
                 .flex()
                 .flex_col()
-                .max_h(gpui::px(DETAIL_MAX))
+                .flex_1()
+                .min_h_0()
                 .overflow_y_scroll();
             // Line by line (FR-UXB-17): each removed and each added line with its sign and
             // number, in the deleted and created colours. Until the comparison is made, and
             // for a row without one, the two excerpts as before.
             match self.row_changes(index, cx) {
                 Some(changes) => {
-                    detail = detail
-                        .child(self.painted.label(place_text(lang, &changes)))
-                        .child(diff_lines(
-                            index,
-                            changes.lines,
-                            self.painted.clone(),
-                            style,
-                        ));
+                    detail = detail.child(diff_lines(
+                        index,
+                        changes.lines,
+                        self.painted.clone(),
+                        style,
+                    ));
                 }
                 None => {
                     detail = detail
@@ -499,15 +598,23 @@ impl Render for ReviewPanel {
                         .child(row.after.clone());
                 }
             }
-            for (note, raw) in row.notes.iter() {
-                detail = detail
-                    .child(self.painted.label(lang.label(note.english, note.korean)))
-                    .child(lang.select(&raw[0], &raw[1]).clone());
-            }
-            area = area.child(detail);
+            content = content.child(detail);
         }
         let confirming = self.confirmation.is_some();
-        let mut buttons = div().flex();
+        let mut buttons = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(gpui::px(style.metrics.space()));
+        let mut header = div()
+            .flex()
+            .items_center()
+            .gap(gpui::px(style.metrics.space()))
+            .px(style.metrics.scaled_px(12.))
+            .child(hbs_ui::painted_text(
+                lang.select(self.headings[0].clone(), self.headings[1].clone()),
+            ))
+            .child(div().flex_1());
         let choices = if confirming {
             vec![
                 (4, lang.label("Confirm this change", "이 변경 확인"), true),
@@ -515,42 +622,23 @@ impl Render for ReviewPanel {
             ]
         } else {
             vec![
+                (1, lang.label("Reject", "거절"), accepted.is_some()),
                 (
                     0,
                     lang.label("Accept", "수락"),
                     accepted.is_some_and(|(selectable, _)| selectable),
                 ),
-                (1, lang.label("Reject", "거절"), accepted.is_some()),
+                (3, lang.label("Reject all", "모두 거절"), true),
                 (
                     2,
                     lang.label("Accept all", "모두 수락"),
                     frame.bulk_available,
                 ),
-                (3, lang.label("Reject all", "모두 거절"), true),
             ]
         };
         for (index, label, enabled) in choices {
             let weak = cx.weak_entity();
-            buttons = buttons.child(
-                Button::new(
-                    ("review-action", index),
-                    label,
-                    &self.buttons[index],
-                    self.appearance.clone(),
-                )
-                .disabled(!enabled)
-                .on_activate(move |window, cx| {
-                    let _ = weak.update(cx, |v, cx| match index {
-                        0 => v.accept(window, cx),
-                        1 => v.reject(false, cx),
-                        2 => v.bulk(cx),
-                        3 => v.reject(true, cx),
-                        4 => v.confirm(window, cx),
-                        _ => v.cancel(window, cx),
-                    });
-                }),
-            );
-            if !enabled {
+            let reason: Option<gpui::SharedString> = (!enabled).then(|| {
                 let why = match index {
                     0 => accept_refusal(lang, &frame, selected),
                     2 => lang.label(
@@ -559,13 +647,54 @@ impl Render for ReviewPanel {
                     ),
                     _ => lang.label("choose a review fragment", "검토 조각을 고르세요"),
                 };
-                buttons = buttons.child(hbs_assist::unavailable(
+                hbs_assist::unavailable(
                     lang.select(hbs_assist::Language::English, hbs_assist::Language::Korean),
                     why,
-                ));
+                )
+                .into()
+            });
+            let button = Button::new(
+                ("review-action", index),
+                label,
+                &self.buttons[index],
+                self.appearance.clone(),
+            )
+            .kind(if index == 2 {
+                hbs_ui::ButtonKind::Primary
+            } else {
+                hbs_ui::ButtonKind::Text
+            })
+            .disabled_reason(reason.clone())
+            .disabled(!enabled)
+            .on_activate(move |window, cx| {
+                let _ = weak.update(cx, |v, cx| match index {
+                    0 => v.accept(window, cx),
+                    1 => v.reject(false, cx),
+                    2 => v.bulk(cx),
+                    3 => v.reject(true, cx),
+                    4 => v.confirm(window, cx),
+                    _ => v.cancel(window, cx),
+                });
+            });
+            if index == 2 || index == 3 {
+                header = header.child(button);
+            } else {
+                buttons = buttons.child(button);
             }
         }
-        area.child(buttons)
+        let fragment = preview
+            .and_then(|i| self.row_changes(i, cx))
+            .map(|c| place_text(lang, &c));
+        area = area.child(header).child(list).child(
+            div()
+                .flex()
+                .justify_between()
+                .items_center()
+                .px(style.metrics.scaled_px(12.))
+                .children(fragment.map(|place| self.painted.label(place)))
+                .child(buttons),
+        );
+        area.child(content)
     }
 }
 

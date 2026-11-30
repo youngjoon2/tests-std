@@ -16,6 +16,59 @@ fn folder_with(root: &Path, name: &str, record: &str) -> std::path::PathBuf {
     folder
 }
 
+#[gpui::test]
+async fn history_caches_only_whole_test_verdicts_and_recorded_stops(cx: &mut TestAppContext) {
+    use hbs_schema::VerdictKind as K;
+    let root = hbs_testkit::scratch_dir("runs-history-verdicts");
+    let pass = include_str!("../../../../fixtures/s1/runs/pass.run.jsonl");
+    let incomplete = pass.lines().take(31).collect::<Vec<_>>().join("\n") + "\n";
+    let saved = [
+        include_str!("../../../../fixtures/s1/runs/fail_teardown.run.jsonl"),
+        include_str!("../../../../fixtures/s2/demo/runs/demo_fan.run.jsonl"),
+        fixtures::FIRST_STOP_RECORD,
+        fixtures::PORT_LOST_RECORD,
+        incomplete.as_str(),
+        "torn",
+        include_str!("../../../../fixtures/s1/runs/nothing.run.jsonl"),
+    ];
+    for (i, record) in saved.iter().enumerate() {
+        folder_with(&root, &format!("20260101T000000Z-{:08}", i + 1), record);
+    }
+    let service = cx.new(Runs::new);
+    let mut events = cx.events(&service);
+    service
+        .update(cx, |s, cx| s.read_history(&root, cx))
+        .unwrap();
+    let entries = history_ready(&mut events).await;
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(entries.len(), 7);
+    let counts = |i: usize| {
+        let outcome = entries[i].verdicts.as_ref().expect("complete saved record");
+        (outcome.counts().collect::<Vec<_>>(), outcome.stopped)
+    };
+    assert_eq!(counts(0), (vec![(K::Pass, 1), (K::Fail, 1)], false));
+    assert_eq!(counts(1), (vec![(K::Pass, 2)], false));
+    assert_eq!(
+        counts(2),
+        (vec![(K::NotEvaluated, 1), (K::Aborted, 1)], true)
+    );
+    assert_eq!(
+        counts(3),
+        (vec![(K::NotEvaluated, 1), (K::Error, 1)], false)
+    );
+    assert!(matches!(
+        entries[4].state,
+        EntryState::Recorded {
+            complete: false,
+            ..
+        }
+    ));
+    assert_eq!(entries[4].verdicts, None);
+    assert!(matches!(entries[5].state, EntryState::Unreadable(_)));
+    assert_eq!(entries[5].verdicts, None);
+    assert_eq!(counts(6), (vec![], false));
+}
+
 /// FR-UXB-35, judgment 97 5: each step back returns to the point the Step In before it left,
 /// and the same point is the same value; at the start there is nothing before. Catches a step
 /// back that goes one recorded point back (the record has points between two Step In stops:

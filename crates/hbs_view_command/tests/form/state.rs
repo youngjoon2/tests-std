@@ -225,7 +225,7 @@ fn form_failures_show_the_known_reason_and_help_failure_preserves_the_form(
     let mut bad_help = (*accepted).clone();
     bad_help.help = None;
     bad_help.help_error = Some(Arc::new(hbs_schema::language::LocalizedText {
-        english: "Could not read the group parameter declaration".into(),
+        english: "could not read the group parameter declaration · EXAMPLE.Group".into(),
         korean: "그룹 매개변수 선언을 읽지 못함".into(),
     }));
     publish_reply(&mut harness, checked.clone(), Arc::new(bad_help));
@@ -239,7 +239,7 @@ fn form_failures_show_the_known_reason_and_help_failure_preserves_the_form(
     let english = harness.frame(|v, cx| v.frame(cx));
     assert!(
         english.rows.iter().any(|row| row.label.as_ref()
-            == "Help: Unavailable (Could not read the group parameter declaration)"),
+            == "Help: Unavailable (could not read the group parameter declaration · EXAMPLE.Group)"),
         "{:?}",
         english.rows
     );
@@ -355,20 +355,13 @@ fn selected_other_document_owns_help_and_non_command_state(cx: &mut TestAppConte
         frame
             .rows
             .iter()
-            .any(|row| row.label.as_ref() == "제목: Declared title" && row.icon.is_none())
+            .any(|row| row.label == "제목 · Declared title")
     );
     assert!(
         frame
             .rows
             .iter()
-            .any(|row| row.label.as_ref() == "설명: 제공 안 됨"
-                && row.icon == Some(hbs_ui::icons::Icon::Info))
-    );
-    assert!(
-        harness
-            .cx
-            .debug_bounds("status:info.svg:설명: 제공 안 됨")
-            .is_some()
+            .any(|row| row.label == "설명 · 제공 안 됨")
     );
     assert!(
         frame

@@ -22,7 +22,7 @@ use hbs_ui::picker::{Picker, PickerEvent, PickerItem, match_label};
 /// The width of the box of a picker layer, the palette's and a finder's (ours; where the
 /// palette is shown is on the owner's screen checklist, `ux.md` 12, and the finder is shown
 /// as the palette is, `ux.md` 2.1.2). The layer narrows it in a narrower window.
-pub(super) const PICKER_BOX_WIDTH_REM: f32 = 32.;
+pub(super) const PICKER_BOX_WIDTH_REM: f32 = 620. / 14.;
 
 /// One command of the palette as it was asked when the list was built: the order of the rows
 /// is the order of an empty query (registered commands, then the shell's four).
@@ -73,33 +73,28 @@ enum Target {
     Shell(ShellCommand),
 }
 
-/// The list of the palette for `query` (`hbs_shell.md` 46.8). An empty query keeps the order
-/// of `rows`. A query keeps the rows whose title `match_label` matches, ordered by rank, then
-/// where the first match starts (Unicode scalars of the title, decision B3), then the title
-/// length in scalars, then the order of `rows`; each item carries its match ranges. A row
-/// that is unavailable is listed disabled with `쓸 수 없음(reason)` (`ux.md` 3).
+/// Contiguous command-title matches retain their registration order. When there is no
+/// contiguous match, the palette offers the ordered-character matches instead (ADR 0054).
 pub(super) fn palette_items(rows: &[PaletteRow], query: &str) -> Vec<PickerItem> {
     if query.is_empty() {
         return rows.iter().map(|row| item(row, Vec::new())).collect();
     }
-    let mut matched: Vec<_> = rows
-        .iter()
-        .enumerate()
-        .filter_map(|(order, row)| {
-            let found = match_label(query, &row.title)?;
-            let start = found
-                .ranges
-                .first()
-                .map_or(0, |range| row.title[..range.start].chars().count());
-            let key = (found.rank, start, row.title.chars().count(), order);
-            Some((key, found.ranges))
-        })
-        .collect();
-    matched.sort_unstable_by_key(|(key, _)| *key);
-    matched
-        .into_iter()
-        .map(|((_, _, _, order), ranges)| item(&rows[order], ranges))
-        .collect()
+    let mut contiguous = Vec::new();
+    let mut scattered = Vec::new();
+    for row in rows {
+        if let Some(found) = match_label(query, &row.title) {
+            if found.rank != hbs_ui::picker::MatchRank::Scattered {
+                contiguous.push(item(row, found.ranges));
+            } else if contiguous.is_empty() {
+                scattered.push(item(row, found.ranges));
+            }
+        }
+    }
+    if contiguous.is_empty() {
+        scattered
+    } else {
+        contiguous
+    }
 }
 
 fn item(row: &PaletteRow, matches: Vec<std::ops::Range<usize>>) -> PickerItem {
@@ -239,6 +234,26 @@ impl Shell {
         }
     }
 
+    pub(super) fn command_refusal(
+        &self,
+        id: &str,
+        lang: hbs_ui::UiLanguage,
+        cx: &App,
+    ) -> Option<SharedString> {
+        match self
+            .find_command(id)
+            .map(|target| self.availability(target, cx))
+        {
+            Some(Availability::Available) => None,
+            Some(Availability::Unavailable(reason)) => Some(reason.text_in(lang).to_owned().into()),
+            None => Some(
+                ShellError::UnknownCommand(id.to_owned().into())
+                    .text_in(lang)
+                    .into(),
+            ),
+        }
+    }
+
     fn find_command(&self, id: &str) -> Option<Target> {
         self.commands
             .iter()
@@ -262,8 +277,7 @@ impl Shell {
     /// Asks whether `target` can run now. A registered check runs here, inside the shell's
     /// update, with the shell's context (G-6, synchronous); a command without a check is
     /// available. The shell's save and close need an active document tab (46.8); next and
-    /// previous need two entries in the strip and an active one to move from, which a restored
-    /// state that names a missing panel leaves without (48.13).
+    /// previous need two entries in the strip and an active one to move from.
     fn availability(&self, target: Target, cx: &App) -> Availability {
         match target {
             Target::Registered(index) => self.commands[index]
@@ -408,32 +422,59 @@ impl Shell {
         self.schedule(target, window, cx);
     }
 
-    /// Gives the menu its entries: an entry whose command cannot run now is shown disabled
-    /// with that command's reason in both languages, as the palette shows it (FR-UXA-18). The
-    /// entries are made anew only when a reason changed, which closes an open menu.
+    /// Both a title-bar menu and a panel header use its registrant's callback.
+    pub fn choose_menu_entry(
+        &self,
+        index: usize,
+        child: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(item) = self.menu_items.get(index) else {
+            return;
+        };
+        let action = match (&item.action, child) {
+            (super::MenuAction::Group(items), Some(i)) => items.get(i).map(|i| &i.action),
+            (super::MenuAction::Choices { choose, .. }, Some(i)) => {
+                let choose = choose.clone();
+                window.defer(cx, move |w, cx| choose(i, w, cx));
+                return;
+            }
+            (action, None) => Some(action),
+            _ => None,
+        };
+        if let Some(super::MenuAction::Run(callback)) = action {
+            let callback = callback.clone();
+            window.defer(cx, move |w, cx| callback(w, cx));
+        }
+    }
+    /// Shares the palette's live command checks and shortcut resolution, including
+    /// the child's own refusal when a record export cannot run.
     pub(super) fn sync_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let reasons: Vec<Option<OneLine>> = self
-            .menu_commands
-            .iter()
-            .map(|command| {
-                let target = self.find_command(command.as_ref()?)?;
-                unavailable(self.availability(target, cx))
-            })
-            .collect();
-        if reasons == self.menu_reasons {
+        self.refresh_menu(false, window, cx)
+    }
+    pub(super) fn sync_open_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_menu(true, window, cx)
+    }
+    fn refresh_menu(&mut self, newly_opened: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu_items.is_empty() {
             return;
         }
-        let entries = self
-            .menu_labels
-            .iter()
-            .zip(&reasons)
-            .map(|((english, label), reason)| {
-                let entry =
-                    hbs_ui::menu::MenuEntry::new(label.clone()).with_english(english.clone());
-                let Some(reason) = reason else {
-                    return entry;
-                };
-                let [english, korean] = [UiLanguage::English, UiLanguage::Korean].map(|lang| {
+        let rows = self.palette_rows(window, cx);
+        let rows: std::collections::HashMap<_, _> =
+            rows.iter().map(|r| (r.id.as_ref(), r)).collect();
+        fn make_entry(
+            item: &super::MenuItem,
+            rows: &std::collections::HashMap<&str, &PaletteRow>,
+        ) -> hbs_ui::menu::MenuEntry {
+            let row = item.command.as_ref().and_then(|id| rows.get(id.as_ref()));
+            let en = item.english.clone();
+            let mut entry = hbs_ui::menu::MenuEntry::new(item.label.clone())
+                .with_separator_after(item.separator_after)
+                .with_english(en)
+                .with_shortcut(row.and_then(|r| r.hint.clone()));
+            if let Some(reason) = row.and_then(|r| r.reason.as_ref()) {
+                let [en, ko] = [UiLanguage::English, UiLanguage::Korean].map(|lang| {
                     hbs_ui::ui_format!(
                         lang,
                         "Unavailable ({})",
@@ -441,18 +482,39 @@ impl Shell {
                         reason.text_in(lang)
                     )
                 });
-                let disabled = entry.clone().disabled_in(english, korean);
-                // Both texts are checked one-line words, so the entry cannot be refused.
-                disabled.unwrap_or(entry)
-            })
+                entry = entry.clone().disabled_in(en, ko).unwrap_or(entry);
+            }
+            match &item.action {
+                super::MenuAction::Group(items) => {
+                    entry.with_children(items.iter().map(|i| make_entry(i, rows)).collect())
+                }
+                super::MenuAction::Choices { labels, .. } => entry.with_children(
+                    labels()
+                        .into_iter()
+                        .map(hbs_ui::menu::MenuEntry::new)
+                        .collect(),
+                ),
+                super::MenuAction::Run(_) => entry,
+            }
+        }
+        let entries: Vec<_> = self
+            .menu_items
+            .iter()
+            .map(|i| make_entry(i, &rows))
             .collect();
-        self.menu_reasons = reasons;
-        self.menu
-            .update(cx, |menu, cx| menu.set_entries(entries, window, cx));
+        if entries != self.menu.read(cx).entries() {
+            self.menu.update(cx, |m, cx| {
+                if newly_opened && m.is_open() {
+                    m.refresh_open_entries(entries, cx)
+                } else {
+                    m.set_entries(entries, window, cx)
+                }
+            });
+        }
     }
 
     /// `sync_menu` after the current update, for the calls that get no window.
-    pub(super) fn sync_menu_later(&self, cx: &mut Context<Self>) {
+    pub fn sync_menu_later(&self, cx: &mut Context<Self>) {
         let window = self.window;
         let shell = cx.weak_entity();
         cx.defer(move |cx| {
@@ -581,6 +643,9 @@ fn bound_hint(
         (Some(CommandKey::SwitchTestFormat), _) => &SwitchTestFormat,
         (None, crate::SETTINGS_OPEN) => &OpenSettings,
         (None, crate::FILE_FINDER) => &ToggleFileFinder,
+        (None, crate::ZOOM_IN) => &crate::ZoomIn,
+        (None, crate::ZOOM_OUT) => &crate::ZoomOut,
+        (None, crate::RESET_ZOOM) => &crate::ResetZoom,
         (None, crate::RUN_START) => &RunStart,
         (None, crate::RUN_STOP) => &RunStop,
         (None, crate::RUN_RERUN) => &RunRerun,
@@ -688,42 +753,23 @@ mod tests {
     }
 
     #[test]
-    fn rank_comes_before_start_and_start_counts_scalars() {
-        // "가나다 라마" (word start at scalar 4, byte 10) against "ab 라마xyz" (word start at
-        // scalar 3, byte 3) and "라마 끝" (prefix): prefix first, then the smaller scalar start.
+    fn contiguous_matches_keep_registration_order_and_scattered_matches_fill_an_empty_search() {
         let rows = [
-            row("hangul", "가나다 라마"),
-            row("latin", "ab 라마xyz"),
-            row("prefix", "라마 끝"),
-            row("inner", "가라마"),
+            row("scattered", "R e s u l t n"),
+            row("long", "Run: Start simulation run"),
+            row("inner", "Rerun last"),
+            row("short", "Run: Stop"),
         ];
-        let items = palette_items(&rows, "라마");
-        assert_eq!(ids(&items), ["prefix", "latin", "hangul", "inner"]);
-        assert_eq!(only_range(&items[0]), 0..6);
-        assert_eq!(only_range(&items[1]), 3..9);
-        assert_eq!(only_range(&items[2]), 10..16);
-        assert_eq!(only_range(&items[3]), 3..9);
-    }
-
-    #[test]
-    fn the_start_counted_in_scalars_can_reverse_the_byte_order() {
-        // "한글 저장": 저 at scalar 3, byte 7. "abcd 저장": 저 at scalar 5, byte 5.
-        let rows = [row("latin", "abcd 저장"), row("hangul", "한글 저장")];
-        assert_eq!(ids(&palette_items(&rows, "저장")), ["hangul", "latin"]);
-    }
-
-    #[test]
-    fn a_title_length_decides_between_equal_starts_and_no_match_is_left_out() {
-        let rows = [
-            row("long", "보기: 아주 긴 제목"),
-            row("short", "보기: 짧음"),
-            row("none", "문서: 열기"),
-        ];
-        assert_eq!(ids(&palette_items(&rows, "보기")), ["short", "long"]);
+        let items = palette_items(&rows, "run");
+        assert_eq!(ids(&items), ["long", "inner", "short"]);
+        assert_eq!(only_range(&items[0]), 0..3);
+        assert_eq!(only_range(&items[1]), 2..5);
+        assert_eq!(only_range(&items[2]), 0..3);
+        let scattered = palette_items(&rows, "rsutn");
+        assert_eq!(ids(&scattered), ["scattered", "long"]);
+        assert!(scattered[0].matches.len() > 1);
         assert!(palette_items(&rows, "xyz").is_empty());
     }
-
-    // --- next and previous with nothing active (`hbs_shell.md` 48.13) ----------------------
 
     use super::super::CenterItem;
     use crate::{
@@ -899,40 +945,35 @@ mod tests {
     }
 
     #[gpui::test]
-    fn next_and_previous_cannot_run_while_a_restored_state_leaves_nothing_active(
+    fn restoring_a_missing_panel_selects_the_first_and_offers_both_tab_commands(
         cx: &mut TestAppContext,
     ) {
         let (shell, mut cx) = two_panels(cx, Some("missing"));
-        // Two entries in the strip and none active: there is nothing to move from.
-        assert_eq!(cx.update(|_, cx| shell.read(cx).active_item()), None);
+        assert_eq!(
+            cx.update(|_, cx| shell.read(cx).active_item()),
+            Some(super::super::CenterItem::Panel(0))
+        );
+        assert_eq!(
+            cx.update(
+                |_, cx| shell.read(cx).state().regions[Region::Center.index()]
+                    .active_panel
+                    .clone()
+            ),
+            Some("one".to_owned())
+        );
         assert_eq!(cx.update(|_, cx| shell.read(cx).strip_len()), 2);
-        let no_other = Availability::Unavailable(OneLine::no_other_tab());
         let Answers {
             availability,
             reasons,
             runs,
         } = next_and_previous(&shell, &mut cx);
-        assert_eq!(availability, [no_other.clone(), no_other]);
         assert_eq!(
-            reasons,
-            [
-                Some("옮겨 갈 탭 없음".to_owned()),
-                Some("옮겨 갈 탭 없음".to_owned())
-            ]
+            availability,
+            [Availability::Available, Availability::Available]
         );
-        for (run, id) in runs
-            .into_iter()
-            .zip([COMMAND_TAB_NEXT, COMMAND_TAB_PREVIOUS])
-        {
-            assert_eq!(
-                run,
-                Err(ShellError::Unavailable {
-                    id: id.into(),
-                    reason: OneLine::no_other_tab(),
-                })
-            );
-        }
-        // A document tab opened: it is active, so both can run again.
+        assert_eq!(reasons, [None, None]);
+        assert_eq!(runs, [Ok(()), Ok(())]);
+        // Opening a document still leaves both entries reachable.
         cx.update(|window, cx| {
             let view = cx.new(|cx| Blank {
                 focus: cx.focus_handle(),

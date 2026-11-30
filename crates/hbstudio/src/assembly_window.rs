@@ -105,6 +105,26 @@ impl Assembly {
                 }
             }
         }
+        // The confirmed layout uses one right dock. A saved auxiliary placement still opens
+        // the exact panel there. An explicit preference (including its width) wins at restore.
+        let layout = layout.or_else(|| {
+            let mut state = hbs_shell::LayoutState::default();
+            for (region, panel) in [
+                (hbs_shell::Region::Left, super::register::EXPLORER_PANEL),
+                (hbs_shell::Region::Right, crate::PANEL_COMMAND),
+                (hbs_shell::Region::Bottom, crate::PANEL_RUN),
+            ] {
+                state.regions[region.index()].active_panel = Some(panel.to_owned());
+            }
+            state.regions[hbs_shell::Region::Auxiliary.index()].open = false;
+            state.regions[hbs_shell::Region::Left.index()].preferred =
+                hbs_shell::PreferredSize::WidthRem(270. / 14.);
+            state.regions[hbs_shell::Region::Bottom.index()].preferred =
+                hbs_shell::PreferredSize::HeightRem(250. / 14.);
+            state.regions[hbs_shell::Region::Right.index()].preferred =
+                hbs_shell::PreferredSize::WidthRem(290. / 14.);
+            Some(state)
+        });
         let prepared = match PreparedLayout::for_app(layout, cx) {
             Ok(prepared) => prepared,
             Err(error) => {
@@ -386,6 +406,7 @@ impl Assembly {
                 appearance.update(cx, |appearance, cx| {
                     appearance.set_mode(look.mode, cx);
                     appearance.set_language(look.language, cx);
+                    appearance.set_depth(look.depth, cx);
                     appearance.set_fonts(look.ui, look.content, cx);
                 });
             }
@@ -425,7 +446,7 @@ impl Assembly {
     pub(super) fn open_settings_window(&mut self, cx: &mut Context<Self>) {
         if let Some(handle) = self.settings_window {
             if handle
-                .update(cx, |_, window, _| window.activate_window())
+                .update(cx, |_, window, cx| crate::app_window::activate(window, cx))
                 .is_ok()
             {
                 return;
@@ -439,11 +460,28 @@ impl Assembly {
         let made: Rc<RefCell<Option<Entity<UiAppearance>>>> = Rc::default();
         let slot = Rc::clone(&made);
         // Through the one place that asks for square outer corners (ADR 0049).
-        let opened = crate::app_window::open(cx, WindowOptions::default(), move |window, cx| {
+        let display = self
+            .main_window()
+            .and_then(|handle| {
+                handle
+                    .update(cx, |_, window, cx| window.display(cx))
+                    .ok()
+                    .flatten()
+            })
+            .or_else(|| cx.primary_display());
+        let options = WindowOptions {
+            window_bounds: display.as_ref().map(|display| {
+                gpui::WindowBounds::Windowed(settings_window_bounds(display.visible_bounds()))
+            }),
+            display_id: display.map(|display| display.id()),
+            ..WindowOptions::default()
+        };
+        let opened = crate::app_window::open(cx, options, move |window, cx| {
             let appearance = cx.new(|cx| {
                 let mut appearance =
                     UiAppearance::new(look.mode, look.ui, look.content, window, cx);
                 appearance.set_language(look.language, cx);
+                appearance.set_depth(look.depth, cx);
                 appearance
             });
             *slot.borrow_mut() = Some(appearance.clone());
@@ -455,7 +493,7 @@ impl Assembly {
                     let focus = view.focus_handle(cx);
                     window.focus(&focus, cx);
                     window.set_window_title(&settings_window_title(look.language));
-                    window.activate_window();
+                    crate::app_window::activate(window, cx);
                     cx.entity()
                 })
                 .map(|view| (handle, view))
@@ -642,6 +680,18 @@ fn not_restored_text_in(lang: hbs_ui::UiLanguage, fault: &NotRestored) -> String
     )
 }
 
+fn settings_window_bounds(visible: gpui::Bounds<gpui::Pixels>) -> gpui::Bounds<gpui::Pixels> {
+    let width = gpui::px(820.).min(visible.size.width);
+    let height = gpui::px(520.).min(visible.size.height);
+    gpui::Bounds::new(
+        gpui::point(
+            visible.left() + (visible.size.width - width) * 0.5,
+            visible.top() + (visible.size.height - height) * 0.5,
+        ),
+        gpui::size(width, height),
+    )
+}
+
 /// The settings window's title: its name and the app's (FR-UXA-40).
 fn settings_window_title(lang: hbs_ui::UiLanguage) -> String {
     format!(
@@ -649,4 +699,23 @@ fn settings_window_title(lang: hbs_ui::UiLanguage) -> String {
         lang.label("Settings", "설정"),
         hbs_shell::APP_NAME
     )
+}
+
+#[cfg(test)]
+mod settings_geometry_tests {
+    use super::settings_window_bounds;
+    use gpui::{Bounds, point, px, size};
+
+    #[test]
+    fn settings_is_centered_in_the_available_display_area_and_fits_small_screens() {
+        let screen = |x, y, w, h| Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
+        assert_eq!(
+            settings_window_bounds(screen(-1600., 40., 1600., 900.)),
+            screen(-1210., 230., 820., 520.)
+        );
+        assert_eq!(
+            settings_window_bounds(screen(500., 25., 640., 400.)),
+            screen(500., 25., 640., 400.)
+        );
+    }
 }

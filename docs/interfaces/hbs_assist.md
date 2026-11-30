@@ -100,6 +100,7 @@ impl Assist {
     pub fn card_waits(&mut self, card: u64, wait: CardWait, cx) -> Result<(), OperateError>;
     pub fn card_resumes(&mut self, card: u64, cx) -> Result<(), OperateError>;
     pub fn finish_operation(&mut self, card: u64, outcome: Outcome, cx) -> Result<(), OperateError>;
+    pub fn finish_unavailable(&mut self, card: u64, answer: Words, clause: Words, cx) -> Result<(), OperateError>;
     pub fn set_operations_without_approval(&mut self, on: bool, cx) -> Result<(), OperateError>;
     pub fn revoke_allowed(&mut self, operation: &str, cx) -> Result<(), OperateError>;
     pub fn propose_new_file(&mut self, proposal: NewFileProposal, cx) -> Result<(), OperateError>;
@@ -129,6 +130,7 @@ impl Assist {
 - **승인.** `card_available`(카드가 `Checking`이 아니면 `NotAwaiting`) 뒤에, 등급이 승인을 받지 않으면(조회, 안전 쪽) `Performing(Approval::None)`으로 `OperateEvent::Perform`을 낸다. 설정 11과 늘 허용 목록은 이때(승인을 정할 때) 읽는다. 받으면 설정 11이 켜졌으면 `Performing(WithoutApproval)`, 그 대화에서 그 동작을 늘 허용했으면 `Performing(KindAllowed)`이고 `Perform`을 낸다. 아니면 `AwaitingApproval`이다. `answer_card`: `Allow`는 `Performing(Asked)`, `AllowInConversation`은 그 동작을 `allowed`에 더하고 `Performing(KindAllowed)`이며 둘 다 `Perform`을 낸다. `Refuse`는 `Ended(Refused(Person))`이고 답한다. 기다리지 않는 카드에는 `NotAwaiting`이다. 조립은 `Perform`을 받으면 수행하기 바로 전에 가용성을 다시 본다(그새 쓸 수 없게 되었으면 `Unavailable`로 끝낸다).
 - **기다림.** `card_waits(Arming | BenchRun | PreRun | Wizard)`은 수행 중인 카드를 `AwaitingArming`, `AwaitingBenchRun`, `AwaitingPreRun`, `AwaitingWizard`로 둔다(사람의 창이 떴다. 승인은 그대로 지닌다). 사람이 답하면 조립이 `card_resumes(card)`로 `Performing`으로 되돌리고 이어 가거나, `finish_operation`으로 끝낸다(취소는 `CouldNotPerform`). 기다리지 않는 카드에는 `NotAwaiting`이다. AI 벤치 실행은 무장 여부와 상관없이 늘 `Arming` 또는 `BenchRun`을 지난다(계약 59의 4.3절): 설정 11과 `allowed`는 이 기다림을 바꾸지 않는다.
 - **끝.** `finish_operation(card, outcome)`은 카드를 `Ended(outcome)`으로 두고 통로에 답한다(위 「통로의 답」). 받는 결과는 카드의 상태에 맞는 것뿐이다: `Checking`에는 `Unavailable`, `Performing`에는 그 승인의 `Performed`·`CouldNotPerform`과 다시 본 가용성의 `Unavailable`, 네 기다림에는 그 승인의 `Performed`·`CouldNotPerform`. 다른 카드의 번호, 다른 승인, `Refused`와 `Withdrawn`(모델의 것), `AwaitingApproval`과 끝난 카드에는 `NotAwaiting`이고 카드는 그대로다. 통로의 `Withdrawn`은 `Checking`이나 `AwaitingApproval`인 카드를 `Ended(Withdrawn)`으로 끝내고 답한다(`Checking`이면 `OperateEvent::Ended`도). 수행 중인 카드와 네 기다림은 그대로 둔다(끝까지 가고 그 결과를 답한다). 이미 답한 요청과 모르는 요청의 철회는 아무것도 하지 않는다: 서버의 두 스레드가 앱이 방금 답한 요청의 철회를 보낼 수 있다(판정 AIC-M의 검토 계약의 문제 1, 계약 59의 6.4절).
+- 독립 전송 답과 화면 이유의 표기가 다르면 조립은 같은 판정에서 얻은 둘을 `finish_unavailable`에 넘긴다. 모델은 `Ended(outcome)`과 통로에 원 답을 남기고 `OperationCard.unavailable_clause`에 화면 이유를 둔다. 대화 뷰는 이 값이 있으면 경고 행에 쓰며, 일반 거절은 결과의 이유를 그대로 쓴다.
 - **턴 취소와 대화의 끝.** 턴 취소(`request_cancel`, 계약 42)가 받아들여지면 그 턴의 `Checking`, `AwaitingApproval`과 네 기다림의 카드를 `Ended(Refused(TurnCancelled))`로 끝내고 답한다. 그 턴의 끝이 오기 전에 오는 요청도 같다. 대화가 닫히면(`closing`, `unavailable`, `close`) 끝나지 않은 카드를 `Refused(ConversationClosed)`로 답하고 통로를 닫는다(통로가 이미 끝났으면 그 끝의 까닭을 그대로 두고, 아니면 `Ended(Closed)`). 그 답은 통로의 마지막 줄이다(위 「닫기는 서버를 기다리지 않는다」). 카드는 대화가 지워질 때까지(`close`, 새 대화의 `accept_launch`) 남는다.
 - **턴의 끝과 통로의 끝**(판정 AIC-A 수정 회차 1의 A3, 계약 59의 5절). 취소 없이 끝난 턴(`finish_turn`, `failed_host_turn`)은 그 턴의 카드 가운데 수행을 시작하지 않은 것(`Checking`, `AwaitingApproval`)을 `Ended(Refused(NoTurn))`로 끝내고 답한다(`Checking`이면 `OperateEvent::Ended`도). 수행 중이거나 사람의 창을 기다리는 카드는 끝까지 간다. 통로가 끝나면(`ChannelEvent::Ended`) 수행을 시작하지 않은 카드를 가용성 축의 `Ended(Unavailable(통로가 닫힘))`로 끝낸다: 답은 보낼 곳이 없어 보내지 않고, 사람은 그 뒤 [허용]할 수 없다(`NotAwaiting`). 수행 중이거나 사람의 창을 기다리는 카드는 끝까지 가고, 그 결과는 받지만 답은 버린다(끝난 통로에는 답을 넘기지 않는다). `OperateEvent::Ended`의 규칙은 같다: 조립이 잡고 있던 카드를 모델이 끝낼 때다. 조립이 잡고 있던 카드(`Checking`, `Performing`, 네 기다림)를 끝내면 `OperateEvent::Ended { card }`를 낸다: 조립은 그 카드만을 위한 창(벤치 실행 확인, 실행 전 확인)을 닫고 더 가지 않는다(계약 59의 4.3절). `allowed`는 대화와 함께 잊는다.
 - **늘 허용 목록.** `allowed`는 사람이 `AllowInConversation`을 누른 차례의 동작 이름이다. `revoke_allowed(name)`은 그 이름을 빼고 사건을 낸다. 목록에 없으면 `NotAllowed(name)`이다. 거둔 뒤 그 동작의 다음 카드는 `AwaitingApproval`이다. 이미 `Performing`인 카드는 바뀌지 않는다(계약 59의 4.1절, `kind-allowed.operate`).
@@ -210,3 +212,11 @@ impl Assist {
   - 기록 행 「통신 오류」(Transport error)의 본문은 `통신 원문 · …` / `Transport message · …`다.
   - 제어 메시지를 보내지 못한 알림은 `제어 메시지를 보내지 못함 · …`이다.
 - 시험: `src/lib.rs`의 `a_host_row_and_a_transport_fault_read_in_each_language`.
+
+## 제안의 출처
+
+검토한 턴의 `ReviewSnapshot::origin`에는 확인한 실행의 에이전트 이름과 1부터 시작하는 요청 번호가 있다. 취소된 턴의 이전 제안 복구와 적용 뒤의 재비교는 그 출처를 보존한다. 조작 카드의 새 파일은 카드를 만든 턴을 보존하며 다음 요청에서도 바뀌지 않는다. 확인할 수 없는 출처는 `None`이다.
+
+### 대화의 말머리 (ADR 0054, J38)
+
+사람이 보낸 말과 ACP의 사람 발화는 `You` / `나`로 표시한다. 응답 행의 두 언어 말머리는 그 요청을 승인했을 때의 제공자 이름이다. 요청 밖의 세션 알림은 확인한 같은 세션의 이름을 사용한다. 제공자를 모르는 발화는 `Unknown` / `알 수 없음`을 사용한다. 생각, 도구 보고, 권한 요청, 호스트 메시지는 각각의 말머리를 유지한다. 이후의 제공자 선택은 이미 발행한 행의 말머리를 바꾸지 않는다.

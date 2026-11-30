@@ -209,6 +209,15 @@ fn label(
     icon: hbs_ui::icons::Icon,
     appearance: &Entity<hbs_ui::UiAppearance>,
 ) -> gpui::AnyElement {
+    status_label(lang, text, icon, appearance, false)
+}
+fn status_label(
+    lang: hbs_ui::UiLanguage,
+    text: impl Into<SharedString>,
+    icon: hbs_ui::icons::Icon,
+    appearance: &Entity<hbs_ui::UiAppearance>,
+    chip: bool,
+) -> gpui::AnyElement {
     use gpui::{IntoElement, ParentElement};
     use hbs_ui::{StatusLabel, StatusTone, icons::Icon};
     let tone = match icon {
@@ -218,7 +227,7 @@ fn label(
         _ => StatusTone::Info,
     };
     match StatusLabel::new(text, icon, tone, appearance.clone()) {
-        Ok(label) => label.into_any_element(),
+        Ok(label) => if chip { label.chip() } else { label }.into_any_element(),
         Err(reason) => gpui::div()
             .child(hbs_ui::ui_format!(
                 lang,
@@ -248,7 +257,7 @@ pub use replay::{PLAN_REPLAY, ReplayChanged, ReplayFrame, ReplayStart};
 mod review;
 mod series;
 mod settings;
-pub use panel::{RevealReview, RunPanel, ShowResults, create_run_panel};
+pub use panel::{PanelTab, RevealReview, RunPanel, RunStartBlock, ShowResults, create_run_panel};
 pub use settings::{RunSettingsView, create_run_settings};
 /// Why a document has no run inputs, in the words of the run settings: the bench approval
 /// dialog says why it cannot offer a test bundle with them (FR-UXB-8).
@@ -291,7 +300,7 @@ fn line_place(
 ) -> String {
     let file = input_name(request, &step.input)
         .unwrap_or_else(|| lang.label("File unknown", "파일 알 수 없음").into());
-    hbs_ui::ui_format!(lang, "{file} · Line {}", "{file} · 줄 {}", step.line)
+    hbs_ui::ui_format!(lang, "{file} · line {}", "{file} · {}줄", step.line)
 }
 fn words<T: AsRef<str>>(
     render: impl Fn(hbs_ui::UiLanguage) -> T,

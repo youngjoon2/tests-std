@@ -26,7 +26,7 @@ hbs.exe export "records/example-run" --format csv-lines
 
 성공하면 UTF-8 문서가 표준 출력에 실리고 종료 코드는 0이다. CI에서는 표준 출력 바이트를 결과 파일로 받는다. Windows PowerShell 5.1의 `>`는 표준 출력을 UTF-16으로 다시 써서 바이트가 바뀌므로, 명령 프롬프트의 `>`나 표준 출력을 그대로 받는 CI 단계를 쓴다. 실패 시 표준 오류의 원인과 종료 코드를 확인한다. `--lang en`과 `--lang ko`는 사용법과 사람이 읽는 진단에 적용된다.
 
-앱에서는 결과 패널에서 고른 기록을 **Export JUnit XML / JUnit XML로 내보내기**, **Export CSV / CSV로 내보내기**, **Export line CSV / 줄 단위 CSV로 내보내기**로 고른 파일에 쓴다. 줄 단위 CSV는 `--format csv-lines`의 형식이다. 바이트는 `hbs export`와 같다. 있는 파일은 바꿀지 물은 뒤에만 바꾸고, 실행 기록 폴더 안에는 쓰지 않는다(판정 97, [ADR 0039](../adr/0039-full-review-owner-bundles.md)).
+앱에서는 결과 패널에서 고른 기록을 **내보내기(Export)** 메뉴의 **JUnit XML로 내보내기(Export JUnit XML)**, **CSV로 내보내기(Export CSV)**, **줄 단위 CSV로 내보내기(Export line CSV)** 중 하나로 고른 파일에 쓴다. 줄 단위 CSV는 `--format csv-lines`의 형식이다. 바이트는 `hbs export`와 같다. 있는 파일은 바꿀지 물은 뒤에만 바꾸고, 실행 기록 폴더 안에는 쓰지 않는다(판정 97, [ADR 0039](../adr/0039-full-review-owner-bundles.md)).
 
 | 확인할 값 | 해석 |
 |---|---|
@@ -34,7 +34,7 @@ hbs.exe export "records/example-run" --format csv-lines
 | 테스트 판정 | JUnit은 실패와 오류를 구분한다. 판정 없음은 `skipped`, `no_verdict_line`, `checks=0`으로 남는다. |
 | DUT 프로필과 모델 | 내보내기 판 2부터 실행한 DUT 프로필의 이름과 다이제스트(`dut`, `dut_digest`)가 실린다. 다른 보드로 돌린 같은 테스트는 이 값으로 구별한다. 시뮬레이션 실행은 `dut_model`에 모델의 다이제스트나 `none`(DUT 모델 없음)을 싣는다. |
 | 실패의 근거 | 실패, 판정 불가, 오류인 테스트는 결정한 판정 줄의 번호(`evidence_line`), 입력 사본의 그 줄(`expected`), 기록된 값(`observed`)과 출처(`origin`)를 싣는다. 기록에 없는 값은 비어 있다. 결정한 줄이 팩의 그룹 파일에 있으면(예: `call lab.check_voltage`의 `expect`) 실행에 그 파일의 사본이 없어 `expected`가 비어 있고, 줄 번호와 값과 출처는 실린다. |
-| 측정과 경계(`csv-lines`) | 행마다 테스트, 기록 줄 번호(`n`), 입력 사본의 그 줄(`line_file`, `line`, `text`), 종류(`verdict` 판정 줄, `measurement` 측정), 판정과 이유, 잰 값과 단위(`value`, `unit`), 출처(`origin`)와 원천(`source`), 표본 수, 시계와 증거 구간(`clock`, `from_ns`, `to_ns`)이 있다. 경계(`op`, `min`, `max`와 단위)는 조건이 입력 사본에 쓴 그대로다. `$dut.rail.vbat.max`처럼 프로필 값으로 쓴 경계는 그 값이 기록에 없어 값 칸이 비고 출처 칸(`min_from`, `max_from`)에 프로필 경로가 있다. 허용 오차(`+-`)의 끝은 싣지 않는다. 기록에 없는 값은 비어 있고 0으로 채우지 않는다. 결과 화면의 **줄 단위 CSV로 내보내기**도 같은 바이트를 쓴다. |
+| 측정과 경계(`csv-lines`) | 행마다 테스트, 기록 줄 번호(`n`), 입력 사본의 그 줄(`line_file`, `line`, `text`), 종류(`verdict` 판정 줄, `measurement` 측정), 판정과 이유, 잰 값과 단위(`value`, `unit`), 출처(`origin`)와 원천(`source`), 표본 수, 시계와 증거 구간(`clock`, `from_ns`, `to_ns`)이 있다. 경계(`op`, `min`, `max`와 단위)는 조건이 입력 사본에 쓴 그대로다. `$dut.rail.vbat.max`처럼 프로필 값으로 쓴 경계는 그 값이 기록에 없어 값 칸이 비고 출처 칸(`min_from`, `max_from`)에 프로필 경로가 있다. 허용 오차(`+-`)의 끝은 싣지 않는다. 기록에 없는 값은 비어 있고 0으로 채우지 않는다. 결과 화면의 **내보내기 → 줄 단위 CSV로 내보내기**도 같은 바이트를 쓴다. |
 | 사람의 정지 | 기록 판 2부터 사람이 정지했다는 사실이 실린다. 정지가 끊은 테스트는 `aborted`(JUnit `error`)이고 이유가 정지의 종류(`stop`, `second_stop`)다. 선택했으나 정지 때문에 돌지 않은 테스트는 `not_evaluated`(JUnit `skipped`)이고 이유가 `stopped`다. 이 행은 들어간 테스트들 뒤에 기록 순서로 온다. 실행 단위 `[run]` 행의 이유에 정지의 종류가 붙는다. 정지한 실행의 종료 코드는 2다. |
 | 미완 실행 | 실행 자체의 오류 항목을 확인한다. 내보내기의 성공 여부와 테스트 판정은 별개다. |
 | 검증 근거 | 기록에 실린 역할·능력별 근거를 사용한다. 시뮬레이션 결과로 실장비 수준을 올리지 않는다. |

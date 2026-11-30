@@ -11,9 +11,10 @@ use std::sync::Arc;
 use gpui::SharedString;
 use hbs_ui::picker::match_label;
 use hbs_workspace::{
-    CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, SettingFault, SettingKey, SettingState,
-    SettingValue, SettingsError, SettingsFile, SettingsSnapshot, SettingsWriteFailure, Stored,
-    THEME_MODE_DEFAULT, THEME_MODE_WORDS, ThemeModeSetting, UI_FONT_DEFAULT, WriteRefusal,
+    ButtonDepthSetting, CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, SettingFault, SettingKey,
+    SettingState, SettingValue, SettingsError, SettingsFile, SettingsSnapshot,
+    SettingsWriteFailure, Stored, THEME_MODE_DEFAULT, THEME_MODE_WORDS, ThemeModeSetting,
+    UI_FONT_DEFAULT, WriteRefusal,
 };
 
 use crate::frame::{
@@ -77,8 +78,8 @@ pub(crate) fn file_off(file: &SettingsFile) -> Option<FileOff> {
 pub fn controls_unavailable_in(lang: hbs_ui::UiLanguage, file: &SettingsFile) -> Option<String> {
     file_off(file).map(|off| {
         let reason = match off {
-            FileOff::NotRead => lang.label("Searching", SETTINGS_PENDING),
-            FileOff::Unusable => lang.label("Settings file error", SETTINGS_FILE_ERROR),
+            FileOff::NotRead => lang.label("searching", SETTINGS_PENDING),
+            FileOff::Unusable => lang.label("settings file error", SETTINGS_FILE_ERROR),
         };
         unavailable_in(lang, reason)
     })
@@ -114,6 +115,7 @@ fn value_text(value: &SettingValue) -> SharedString {
     match value {
         SettingValue::Language(language) => language.code().into(),
         SettingValue::Mode(mode) => mode_word(*mode),
+        SettingValue::Depth(depth) => depth.word().into(),
         SettingValue::Px(px) => SharedString::from(px.to_string()),
         SettingValue::Path(path) => SharedString::from(path.to_string()),
         SettingValue::Flag(flag) => SharedString::from(flag.to_string()),
@@ -143,11 +145,12 @@ pub(crate) fn shown_text(state: &SettingState) -> Option<SharedString> {
 }
 
 /// The placeholder of an empty field: the default an appearance item is drawn with
-/// (`system`, `16`, `15`); a path item has none (49.5).
+/// (`dark`, `soft_shadow`, `14`, `15`); a path item has none (49.5).
 pub(crate) fn placeholder(item: &SettingsItem) -> Option<SharedString> {
     match item.key {
         SettingKey::Language => Some(hbs_workspace::Language::default().code().into()),
         SettingKey::ThemeMode => Some(mode_word(THEME_MODE_DEFAULT)),
+        SettingKey::ButtonDepth => Some(ButtonDepthSetting::default().word().into()),
         SettingKey::UiFontSize => Some(SharedString::from(UI_FONT_DEFAULT.to_string())),
         SettingKey::ContentFontSize => Some(SharedString::from(CONTENT_FONT_DEFAULT.to_string())),
         SettingKey::ClaudePath
@@ -383,6 +386,34 @@ fn banner(
     }
 }
 
+/// Identical stored values already have the effective default. Invalid raw values
+/// remain resettable so their owner can remove them.
+pub(crate) fn equals_default(key: SettingKey, state: &SettingState) -> bool {
+    match (key, state) {
+        (_, SettingState::Unset) => true,
+        (SettingKey::Language, SettingState::Set(SettingValue::Language(value))) => {
+            *value == hbs_workspace::Language::default()
+        }
+        (SettingKey::ThemeMode, SettingState::Set(SettingValue::Mode(value))) => {
+            *value == THEME_MODE_DEFAULT
+        }
+        (SettingKey::ButtonDepth, SettingState::Set(SettingValue::Depth(value))) => {
+            *value == ButtonDepthSetting::default()
+        }
+        (SettingKey::UiFontSize, SettingState::Set(SettingValue::Px(value))) => {
+            *value == UI_FONT_DEFAULT
+        }
+        (SettingKey::ContentFontSize, SettingState::Set(SettingValue::Px(value))) => {
+            *value == CONTENT_FONT_DEFAULT
+        }
+        (
+            SettingKey::AgentOperationsWithoutApproval,
+            SettingState::Set(SettingValue::Flag(false)),
+        ) => true,
+        _ => false,
+    }
+}
+
 /// The record of one item (49.5): what its field holds (`text` is the field's text now), why
 /// its control and its buttons are off, and its lines in the order of `ItemLineKind`.
 pub(crate) fn item_frame(
@@ -403,6 +434,10 @@ pub(crate) fn item_frame(
             },
             None => FieldFrame::Hidden,
         }
+    } else if matches!(item.control, SettingsControl::Depth | SettingsControl::Mode)
+        && let SettingState::Set(value) = value
+    {
+        FieldFrame::Text(value_text(value))
     } else if !text.is_empty() {
         FieldFrame::Text(SharedString::from(text.to_owned()))
     } else if matches!(value, SettingState::Unknown) {
@@ -430,17 +465,23 @@ pub(crate) fn item_frame(
         buttons.push(button(
             ItemButton::StepDown,
             (in_use == Some(FONT_PX_MIN))
-                .then_some(lang.label("Minimum size", SETTINGS_SIZE_SMALLEST)),
+                .then_some(lang.label("minimum size", SETTINGS_SIZE_SMALLEST)),
         ));
         buttons.push(button(
             ItemButton::StepUp,
             (in_use == Some(FONT_PX_MAX))
-                .then_some(lang.label("Maximum size", SETTINGS_SIZE_LARGEST)),
+                .then_some(lang.label("maximum size", SETTINGS_SIZE_LARGEST)),
         ));
     }
     buttons.push(button(
         ItemButton::Reset,
-        matches!(value, SettingState::Unset).then_some(lang.label("Empty", EMPTY_REASON)),
+        if matches!(value, SettingState::Unset) {
+            Some(lang.label("empty", EMPTY_REASON))
+        } else if equals_default(item.key, value) {
+            Some(lang.label("already at default", "이미 기본값임"))
+        } else {
+            None
+        },
     ));
     let mut lines = Vec::new();
     if let SettingState::Invalid { raw, fault } = value {
@@ -454,11 +495,13 @@ pub(crate) fn item_frame(
                 ItemLineKind::TreatedAsOff,
                 lang.label("Treated as off", SETTINGS_TREATED_AS_OFF),
             )),
-            SettingsControl::Mode | SettingsControl::Language | SettingsControl::FontSize => lines
-                .push(ItemLine::new(
-                    ItemLineKind::DrawnWithDefault,
-                    lang.label("Using default for display", SETTINGS_DRAWN_WITH_DEFAULT),
-                )),
+            SettingsControl::Mode
+            | SettingsControl::Language
+            | SettingsControl::Depth
+            | SettingsControl::FontSize => lines.push(ItemLine::new(
+                ItemLineKind::DrawnWithDefault,
+                lang.label("Using default for display", SETTINGS_DRAWN_WITH_DEFAULT),
+            )),
         }
     }
     if item.control == SettingsControl::Toggle && toggle_on(snapshot) == Some(true) {

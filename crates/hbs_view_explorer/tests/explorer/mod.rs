@@ -106,7 +106,7 @@ pub fn test_row(entry: u32, test: u32, depth: u16, label: &str, note: Option<&st
         label,
         ExplorerRowKind::Test,
         note,
-        None,
+        Some(Icon::Test),
     )
 }
 
@@ -201,7 +201,7 @@ pub fn chevron(h: &mut ExplorerHarness, index: usize) -> Point<Pixels> {
     point(
         row.bounds.left()
             + px(metrics.padding()
-                + metrics.rem_pixels(f32::from(row.depth))
+                + metrics.rem_pixels(f32::from(row.depth + 1))
                 + metrics.icon_size() / 2.),
         row.bounds.center().y,
     )

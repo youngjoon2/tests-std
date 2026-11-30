@@ -8,7 +8,10 @@
 //! its painted rows by position, as it finds the find matches, also when a mark starts far
 //! above the viewport and is longer than it.
 use super::EditorError;
-use crate::{StatusTone, icons::Icon, theme::Token};
+use crate::{
+    icons::{DiagnosticKind, Icon},
+    theme::Token,
+};
 use gpui::SharedString;
 use std::{ops::Range, sync::Arc};
 
@@ -46,6 +49,18 @@ impl TokenKind {
         TokenKind::Text,
         TokenKind::Comment,
     ];
+
+    /// The same theme color for an editor span and a code label.
+    pub(crate) fn theme_token(self) -> Token {
+        match self {
+            Self::Keyword => Token::SyntaxKeyword,
+            Self::Name => Token::SyntaxVariable,
+            Self::Command => Token::SyntaxFunction,
+            Self::Literal => Token::SyntaxNumber,
+            Self::Text => Token::SyntaxString,
+            Self::Comment => Token::SyntaxComment,
+        }
+    }
 }
 
 /// A byte range of the text to paint in the colour of `kind`.
@@ -55,25 +70,37 @@ pub struct TokenSpan {
     pub kind: TokenKind,
 }
 
-/// How a mark is drawn: the status token of `ux.md` 9 of the same name for its underline, and
-/// the icon of its strip label. A presentation style; the kit knows no severity (the owner's
-/// table maps a severity to a style, `hbs_view_source`).
+/// Presentation of a mark's underline and strip icon. The owner selects a style and
+/// supplies the localized severity name and the original diagnostic message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MarkStyle {
     Error,
     Warning,
+    Unresolved,
     Info,
     Hint,
 }
 
 impl MarkStyle {
-    /// The four styles.
-    pub const ALL: [MarkStyle; 4] = [
+    /// Every style the document editor can display.
+    pub const ALL: [MarkStyle; 5] = [
         MarkStyle::Error,
         MarkStyle::Warning,
+        MarkStyle::Unresolved,
         MarkStyle::Info,
         MarkStyle::Hint,
     ];
+
+    pub(super) fn icon_and_color(self) -> (Icon, Token) {
+        let kind = match self {
+            Self::Error => DiagnosticKind::Error,
+            Self::Warning => DiagnosticKind::Warning,
+            Self::Unresolved => DiagnosticKind::Unresolved,
+            Self::Hint => DiagnosticKind::Hint,
+            Self::Info => return (Icon::Info, Token::Info),
+        };
+        (kind.icon(), kind.color())
+    }
 }
 
 /// A painted diagnostic. The widget checks neither `label` nor `message` for meaning.
@@ -83,7 +110,7 @@ pub struct Mark {
     pub range: Range<usize>,
     pub style: MarkStyle,
     /// The owner's word for this mark (`ux.md` 3, the axis "진단", or `풀리지 않음`), shown with
-    /// the icon of `style` in the strip under the text.
+    /// the icon of `style` as its tooltip in the strip under the text.
     pub label: SharedString,
     /// May hold line breaks; the strip shows it line by line.
     pub message: SharedString,
@@ -229,50 +256,6 @@ impl Decorations {
         };
         let row = self.segment_rows[last];
         self.segment_rows[..before].partition_point(|&start| start < row)
-    }
-}
-
-/// The theme token a token kind is painted in (`hbs_ui.md` 28.4; `ux.md` 9, "구문 색"): the One
-/// theme's `syntax` key of the same meaning.
-pub(super) fn kind_token(kind: TokenKind) -> Token {
-    match kind {
-        TokenKind::Keyword => Token::SyntaxKeyword,
-        TokenKind::Name => Token::SyntaxVariable,
-        TokenKind::Command => Token::SyntaxFunction,
-        TokenKind::Literal => Token::SyntaxNumber,
-        TokenKind::Text => Token::SyntaxString,
-        TokenKind::Comment => Token::SyntaxComment,
-    }
-}
-
-/// The status token of a mark's underline and of its strip label (`hbs_ui.md` 28.4; `ux.md`
-/// 9, the status tokens): the token of the same name.
-pub(super) fn style_token(style: MarkStyle) -> Token {
-    match style {
-        MarkStyle::Error => Token::Error,
-        MarkStyle::Warning => Token::Warning,
-        MarkStyle::Info => Token::Info,
-        MarkStyle::Hint => Token::Hint,
-    }
-}
-
-/// The icon of a mark style in the strip (`hbs_ui.md` 28.4, [출발점]): `Info` and `Hint` share
-/// an icon and differ by their word.
-pub(super) fn style_icon(style: MarkStyle) -> Icon {
-    match style {
-        MarkStyle::Error => Icon::Error,
-        MarkStyle::Warning => Icon::Warning,
-        MarkStyle::Info | MarkStyle::Hint => Icon::Info,
-    }
-}
-
-/// The tone of the kit's status label for a mark style.
-pub(super) fn style_tone(style: MarkStyle) -> StatusTone {
-    match style {
-        MarkStyle::Error => StatusTone::Error,
-        MarkStyle::Warning => StatusTone::Warning,
-        MarkStyle::Info => StatusTone::Info,
-        MarkStyle::Hint => StatusTone::Hint,
     }
 }
 

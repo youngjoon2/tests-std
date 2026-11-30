@@ -29,15 +29,132 @@ pub fn expected_commands() -> Vec<(&'static str, &'static str)> {
     ]
 }
 
-/// The app menu as (label, the id of the command it runs), in its order (plan 7.4 item 11,
-/// OD-26; `ux.md` 1).
-pub fn expected_menu() -> Vec<(&'static str, &'static str)> {
-    vec![
-        ("폴더 열기", "hbstudio.project.open_folder"),
-        ("새 문서", "hbstudio.file.new_document"),
-        ("저장", "shell.tab.save"),
-        ("설정", "shell.settings.open"),
-        ("종료", "hbstudio.window.close"),
+/// The confirmed group, Korean label and independently specified action of each menu row.
+pub type ExpectedMenuGroup = (&'static str, &'static [(&'static str, crate::MenuTarget)]);
+pub fn expected_menu() -> [ExpectedMenuGroup; 7] {
+    use crate::MenuTarget::{Command, Exports, Recent};
+    [
+        (
+            "파일",
+            &[
+                ("새 프로젝트…", Command("hbstudio.project.new_project")),
+                ("새 테스트", Command("hbstudio.file.new_test")),
+                ("새 문서…", Command("hbstudio.file.new_document")),
+                ("폴더 열기…", Command("hbstudio.project.open_folder")),
+                ("파일 열기…", Command("hbstudio.file.open")),
+                ("최근 폴더", Recent),
+                ("저장", Command("shell.tab.save")),
+                ("테스트 파일 가져오기…", Command("hbstudio.test.import")),
+                ("테스트 파일 내보내기…", Command("hbstudio.test.export")),
+                ("설정", Command("shell.settings.open")),
+                ("설정 파일 열기", Command("hbstudio.settings.open_file")),
+                ("탭 닫기", Command("shell.tab.close")),
+                ("종료", Command("hbstudio.window.close")),
+            ],
+        ),
+        (
+            "편집",
+            &[
+                ("실행 취소", Command("hbstudio.editor.undo")),
+                ("다시 실행", Command("hbstudio.editor.redo")),
+                ("잘라내기", Command("hbstudio.editor.cut")),
+                ("복사", Command("hbstudio.editor.copy")),
+                ("붙여넣기", Command("hbstudio.editor.paste")),
+                ("찾기", Command("hbstudio.editor.find")),
+                ("바꾸기", Command("hbstudio.editor.replace")),
+                ("완성 보이기", Command("hbstudio.editor.show_completions")),
+                ("빠른 수정", Command("hbstudio.editor.quick_fix")),
+                ("문서 정리", Command("hbstudio.editor.format_document")),
+                ("구조 편집…", Command("hbstudio.scenario.author")),
+            ],
+        ),
+        (
+            "보기",
+            &[
+                ("명령 팔레트", Command("hbstudio.show.palette")),
+                ("파일 찾기", Command("shell.finder.file")),
+                ("원문 (.hbt)", Command("hbstudio.editor.view_source")),
+                ("CSV", Command("hbstudio.test.switch-format")),
+                ("단계", Command("hbstudio.editor.view_steps")),
+                ("다이어그램", Command("hbstudio.editor.view_diagram")),
+                ("프로젝트", Command("hbstudio.show.explorer")),
+                ("개요", Command("hbstudio.show.outline")),
+                ("벤치", Command("hbstudio.show.bench")),
+                ("명령", Command("hbstudio.show.command")),
+                ("문제", Command("shell.problems.show")),
+                ("실행·디버그", Command("hbstudio.show.run")),
+                ("결과", Command("hbstudio.show.results")),
+                ("모니터", Command("hbstudio.panel.monitor")),
+                ("대화", Command("hbstudio.panel.conversation")),
+                ("다음 진단", Command("hbstudio.editor.next_diagnostic")),
+                ("이전 진단", Command("hbstudio.editor.previous_diagnostic")),
+                ("확대", Command("shell.zoom.in")),
+                ("축소", Command("shell.zoom.out")),
+                ("원래 크기", Command("shell.zoom.reset")),
+            ],
+        ),
+        (
+            "실행",
+            &[
+                ("실행 시작…", Command("shell.run.start")),
+                (
+                    "시뮬레이션 실행 시작…",
+                    Command("hbstudio.run.simulation_setup"),
+                ),
+                ("벤치 실행 시작…", Command("hbstudio.run.bench_setup")),
+                ("마지막 실행 다시", Command("shell.run.rerun")),
+                ("정지", Command("shell.run.stop")),
+                ("결과 보기", Command("hbstudio.show.results")),
+                ("다음 실패", Command("hbstudio.results.next_failure")),
+                ("이전 실패", Command("hbstudio.results.previous_failure")),
+                ("기록 내보내기", Exports),
+            ],
+        ),
+        (
+            "디버그",
+            &[
+                ("계속", Command("shell.debug.continue")),
+                ("일시 정지", Command("shell.debug.pause")),
+                ("Step Over", Command("shell.debug.over")),
+                ("Step In", Command("shell.debug.in")),
+                ("Step Out", Command("shell.debug.out")),
+                ("중단점 켜고 끄기", Command("shell.debug.breakpoint")),
+                ("중단점 목록", Command("hbstudio.breakpoints.show")),
+            ],
+        ),
+        (
+            "벤치",
+            &[
+                ("벤치 설정…", Command("hbstudio.bench.setup")),
+                (
+                    "벤치 파일 고르기…",
+                    Command("hbstudio.workspace.pick_bench"),
+                ),
+                ("벤치 쪽", Command("hbstudio.bench.page")),
+                ("DUT 프로필 고르기…", Command("hbstudio.workspace.pick_dut")),
+                ("탐색", Command("hbstudio.bench.discover")),
+                ("사전 점검 시작", Command("hbstudio.bench.preflight")),
+                ("연결", Command("hbstudio.bench.connect")),
+                ("연결 닫기", Command("hbstudio.bench.close")),
+                ("무장…", Command("hbstudio.bench.arm")),
+                ("안전 상태로", Command("hbstudio.bench.safe")),
+                ("모니터 열기", Command("hbstudio.panel.monitor")),
+                ("팩 관리자", Command("hbstudio.panel.packs")),
+                ("무장 유지", Command("hbstudio.bench.keep")),
+                ("무인 허가", Command("hbstudio.bench.permit")),
+                (
+                    "통전 기록부 다시 읽기",
+                    Command("hbstudio.bench.read_ledger"),
+                ),
+            ],
+        ),
+        (
+            "도움말",
+            &[
+                ("키 목록", Command("hbstudio.help.shortcuts")),
+                ("hbstudio 정보", Command("hbstudio.help.about")),
+            ],
+        ),
     ]
 }
 
@@ -140,42 +257,45 @@ pub fn expected_status_words() -> StatusWords {
     }
 }
 
-/// The rows of the explorer after `open_folder` over the project of contract 27 (its
-/// `PROJECT_FILES` and `PROJECT_EMPTY_FOLDERS` written to a scratch folder) and the end of
-/// the scan, with nothing expanded and no filter: the entries at depth 0 in the contract order
-/// of `hbs_workspace.md` 27.4 (folders, then files; `.hbstudio` and `target` are not listed),
-/// with the rules and icons of `hbs_view_explorer.md` 49.3 and 49.4.3. Entry numbers are those
-/// of the whole scan: `drafts` 0, `tests` 1, `tests/전원 시험` 2, its test file 3,
-/// `tests/boot.hbt` 4, `README.md` 5. None of these rows reads the test index, so the rows do
-/// not depend on any file of the N lane.
-pub fn expected_explorer_after_open() -> Vec<ExplorerRow> {
-    let row = |entry: u32, label: &str, kind: ExplorerRowKind, icon: Icon| ExplorerRow {
-        entry: Some(entry),
+/// The initial Tests tree of the project of contract 27, after its two scripts are indexed.
+pub fn expected_explorer_after_open(lang: hbs_ui::UiLanguage) -> Vec<ExplorerRow> {
+    use hbs_view_explorer::Section;
+    let section = |section, title, count| ExplorerRow {
+        entry: None,
         test: None,
         depth: 0,
-        label: SharedString::from(label.to_owned()),
-        kind,
-        note: None,
-        icon: Some(icon),
+        label: SharedString::new_static(title),
+        kind: ExplorerRowKind::Section {
+            section,
+            expanded: true,
+        },
+        note: Some(SharedString::new_static(count)),
+        icon: Some(Icon::Info),
+    };
+    let file = |entry, parts: &[&str]| ExplorerRow {
+        entry: Some(entry),
+        test: None,
+        depth: 1,
+        label: parts.join("/").into(),
+        kind: ExplorerRowKind::File {
+            expanded: Some(false),
+        },
+        note: Some("1".into()),
+        icon: Some(Icon::File),
     };
     vec![
-        row(
-            0,
-            "drafts",
-            ExplorerRowKind::Folder { expanded: false },
-            Icon::Folder,
+        section(
+            Section::Tests,
+            lang.label("Test scripts", "테스트 스크립트"),
+            "2",
         ),
-        row(
-            1,
-            "tests",
-            ExplorerRowKind::Folder { expanded: false },
-            Icon::Folder,
-        ),
-        row(
-            5,
-            "README.md",
-            ExplorerRowKind::File { expanded: None },
-            Icon::File,
+        file(3, &["tests", "전원 시험", "power cycle.hbt"]),
+        file(4, &["tests", "boot.hbt"]),
+        section(Section::Commands, lang.label("Commands", "명령"), "0"),
+        section(
+            Section::Profiles,
+            lang.label("DUT profiles", "DUT 프로필"),
+            "0",
         ),
     ]
 }

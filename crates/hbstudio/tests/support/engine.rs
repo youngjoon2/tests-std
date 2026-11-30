@@ -4,7 +4,7 @@ use hbs_workspace::{PackPlaceInputs, StoreRoot};
 use hbstudio::{AppInputs, EnginePlace};
 use std::{fs, io, path::Path};
 
-fn copy_folder(source: &Path, destination: &Path) -> io::Result<()> {
+pub(crate) fn copy_folder(source: &Path, destination: &Path) -> io::Result<()> {
     fs::create_dir_all(destination)?;
     for entry in fs::read_dir(source)? {
         let entry = entry?;
@@ -29,19 +29,40 @@ pub fn install(scratch: &ScratchApp) -> AppInputs {
 }
 
 pub(crate) fn install_with_packs(scratch: &ScratchApp, packs: &Path) -> AppInputs {
-    let install = scratch.root().join("install");
-    copy_folder(packs, &install.join("packs"))
-        .unwrap_or_else(|error| panic!("copying product packs into the scratch install: {error}"));
     copy_folder(
         &hbs_workspace::fixtures::example_project(),
         scratch.project_root(),
     )
     .unwrap_or_else(|error| panic!("copying the example into the scratch project: {error}"));
+    install_programs(scratch, packs, REAL_ENGINE)
+}
+
+const REAL_ENGINE: &[(&str, &str)] = &[("hbs.exe", "hbs.exe"), ("hbs-sim.exe", "hbs-sim.exe")];
+
+/// Operation tests create their own project. Install only the engine they will run:
+/// a replay peer never invokes the simulation host or needs a copy of the real engine.
+pub fn operation_install(scratch: &ScratchApp, replay: Option<&str>) -> AppInputs {
+    let packs = hbs_workspace::fixtures::product_place();
+    match replay {
+        None => install_programs(scratch, &packs, REAL_ENGINE),
+        Some(script) => {
+            let inputs = install_programs(scratch, &packs, &[("hbs-peer.exe", "hbs.exe")]);
+            let engine = inputs.engine().unwrap().path();
+            fs::write(hbs_testkit::peer::script_path(engine), script).unwrap();
+            inputs
+        }
+    }
+}
+
+fn install_programs(scratch: &ScratchApp, packs: &Path, programs: &[(&str, &str)]) -> AppInputs {
+    let install = scratch.root().join("install");
+    copy_folder(packs, &install.join("packs"))
+        .unwrap_or_else(|error| panic!("copying product packs into the scratch install: {error}"));
     let built = Path::new(env!("CARGO_BIN_EXE_hbstudio"));
-    for name in ["hbs.exe", "hbs-sim.exe"] {
-        let source = built.with_file_name(name);
+    for &(program, name) in programs {
+        let source = built.with_file_name(program);
         fs::copy(&source, install.join(name)).unwrap_or_else(|error| {
-            panic!("copying built {name} for the supervised engine scenario: {error}")
+            panic!("copying built {program} for the supervised engine scenario: {error}")
         });
     }
     let user = scratch.root().join("user-packs");

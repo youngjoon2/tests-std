@@ -41,17 +41,12 @@ fn a_finished_run_counts_its_verdicts_under_its_end(cx: &mut TestAppContext) {
         fixtures::STOPPED_RECORD,
     );
     for (lang, (folder, results), stopped_run, expected) in [
-        (
-            Korean,
-            &fail,
-            false,
-            "status:circle-alert.svg:판정 · 실패 1",
-        ),
+        (Korean, &fail, false, "status:circle-x.svg:판정 · 실패 1"),
         (
             English,
             &fail,
             false,
-            "status:circle-alert.svg:Verdicts · Failed 1",
+            "status:circle-x.svg:Verdicts · Failed 1",
         ),
         (
             Korean,
@@ -153,10 +148,7 @@ fn show_results_of_a_finished_run_asks_the_host_for_the_results(cx: &mut TestApp
         })
     });
     draw(&mut v);
-    let button = v
-        .debug_bounds("text:결과 보기")
-        .unwrap_or_else(|| panic!("no [결과 보기] for a finished run"));
-    v.simulate_click(button.center(), gpui::Modifiers::none());
+    v.update(|_, cx| panel.update(cx, |p, cx| p.show_results(cx)));
     draw(&mut v);
     assert_eq!(*asked.borrow(), 1);
 }

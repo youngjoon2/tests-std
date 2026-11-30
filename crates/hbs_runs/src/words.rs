@@ -22,7 +22,7 @@ fn with_reason(lang: Language, word: &str, reason: &str) -> String {
 }
 
 /// The verdict word of ux 3's verdict axis without its reason.
-fn verdict_word_in(lang: Language, kind: VerdictKind) -> &'static str {
+pub fn verdict_word_in(lang: Language, kind: VerdictKind) -> &'static str {
     match kind {
         VerdictKind::Pass => W::Passed.text(lang),
         VerdictKind::Fail => W::Failed.text(lang),

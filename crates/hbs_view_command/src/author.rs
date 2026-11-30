@@ -202,7 +202,7 @@ impl AuthorDialog {
                 reason: (i > 0 && self.line.is_none()).then(|| {
                     hbs_schema::language::unavailable(
                         crate::model_language(lang),
-                        lang.label("No selected line", "선택한 줄 없음"),
+                        lang.label("no selected line", "선택한 줄 없음"),
                     )
                 }),
             })
@@ -225,7 +225,7 @@ impl AuthorDialog {
                 reason: c.disabled.as_ref().map(|why| {
                     hbs_schema::language::unavailable(
                         crate::model_language(lang),
-                        &author_reason(why, lang),
+                        &why.unavailable_reason_in(crate::model_language(lang)),
                     )
                 }),
             })

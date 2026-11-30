@@ -138,12 +138,11 @@ fn a_finished_debug_run_shows_no_running_position_and_its_own_end_words(cx: &mut
         let frame = v.update(|_, cx| p.read(cx).frame());
         assert_eq!(frame.frames.as_deref(), Some(&[][..]), "{word}");
         for line in [
-            "실행 중 · 테스트 · Power · example.hbt · 줄 3",
-            "실행 중 · 그룹 · group · example.hbt · 줄 6",
-            "실행 중 · step · step · example.hbt · 줄 11",
+            "실행 중 · test · Power · example.hbt · 3줄",
+            "실행 중 · group · group · example.hbt · 6줄",
+            "실행 중 · step · step · example.hbt · 11줄",
         ] {
-            let selector: &'static str =
-                Box::leak(format!("status:info.svg:{line}").into_boxed_str());
+            let selector: &'static str = Box::leak(format!("run-position:{line}").into_boxed_str());
             assert!(v.debug_bounds(selector).is_none(), "{word}: {line}");
         }
         // The debug toolbar's line says how the run ended, as the status line does.
@@ -167,11 +166,10 @@ fn without_a_run_the_panel_names_the_next_target_and_no_stage_word(cx: &mut Test
         });
         draw(&mut v);
         assert_eq!(v.update(|_, cx| p.read(cx).frame().stage), line);
-        let selector: &'static str = Box::leak(format!("status:info.svg:{line}").into_boxed_str());
+        let selector: &'static str = Box::leak(hbs_ui::text_selector(line).into_boxed_str());
         assert!(v.debug_bounds(selector).is_some(), "{line}");
         for word in ["시뮬레이션 실행", "벤치 실행"] {
-            let selector: &'static str =
-                Box::leak(format!("status:info.svg:{word}").into_boxed_str());
+            let selector: &'static str = Box::leak(hbs_ui::text_selector(word).into_boxed_str());
             assert!(v.debug_bounds(selector).is_none(), "{line}: {word}");
         }
     }
@@ -200,7 +198,12 @@ fn stop_is_off_with_its_reason_while_a_stop_awaits_its_reply_and_while_starting(
             v.update(|_, cx| p.read(cx).frame().stop),
             Some(ActionState::Unavailable(reason.into()))
         );
-        assert!(painted(&mut v, &format!("정지 · 쓸 수 없음({reason})")));
+        assert!(
+            v.debug_bounds(Box::leak(
+                format!("run-stop-unavailable:쓸 수 없음({reason})").into_boxed_str()
+            ))
+            .is_some()
+        );
         let refused = v
             .update(|w, cx| p.update(cx, |p, cx| p.stop(w, cx)))
             .err()

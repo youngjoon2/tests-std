@@ -1,7 +1,7 @@
 //! ACP session selection and the current conversation (contract 42).
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, Render, ScrollStrategy,
-    SharedString, UniformListScrollHandle, Window, actions, div, prelude::*, uniform_list,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, ListState, Render,
+    ScrollStrategy, SharedString, Window, actions, div, prelude::*,
 };
 use hbs_assist::operate::{CardAnswer, CardState, OperateSnapshot};
 use hbs_assist::{Agent, Assist, ConversationSnapshot, LaunchTicket, Phase};
@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 mod chips;
 mod config;
+mod header;
 mod operations;
 pub use chips::{AttachmentChoice, CarriedCopy, StepLabel};
 pub const CONTEXT: &str = "HbsConversation";
@@ -47,10 +48,6 @@ pub enum ConversationAction {
     /// assembly takes it off the conversation's allowed list (`Assist::revoke_allowed`).
     RevokeAllowed(&'static str),
 }
-/// The longest piece of one answer line drawn in one history row. A longer line goes on in the
-/// next rows, so every row has the same height and the whole answer can be scrolled to and read
-/// (FR-ALL-14): the rows of the history are the lines of the messages, not the messages.
-pub const HISTORY_LINE_CHARS: usize = 72;
 /// How many history rows Page Up and Page Down move.
 const HISTORY_PAGE_ROWS: usize = 10;
 /// The height of one history row: the kit's row height, which holds a button, so a permission
@@ -69,15 +66,13 @@ enum HistoryLine {
         caption: bool,
         row: usize,
     },
-    /// The card's title, kind, targets and call id (FR-UXB-16), drawn at its tool's place.
+    /// One variable-height card with its heading, target line, metadata and choices.
     Card {
         text: SharedString,
+        targets: SharedString,
+        tooltip: SharedString,
         token: hbs_assist::acp::PermissionToken,
-    },
-    /// The choice `choice` of the card of `token`: its button and why it is off, if it is.
-    Choice {
-        token: hbs_assist::acp::PermissionToken,
-        choice: usize,
+        count: usize,
     },
     /// A piece of a line of the AI operation card `card` (contract 59): its head, its grade or
     /// its arguments, or its state, drawn with the state's icon on its first piece.
@@ -91,22 +86,8 @@ enum HistoryLine {
     /// How many operation cards the card bound dropped, above the first card left.
     DroppedOperations { text: SharedString },
 }
-/// `line` in pieces of at most [`HISTORY_LINE_CHARS`] characters (one empty piece for an empty
-/// line), its CR dropped.
-fn pieces(line: &str) -> Vec<SharedString> {
-    let line = line.strip_suffix('\r').unwrap_or(line);
-    let chars: Vec<char> = line.chars().collect();
-    if chars.is_empty() {
-        return vec![SharedString::default()];
-    }
-    chars
-        .chunks(HISTORY_LINE_CHARS)
-        .map(|piece| piece.iter().collect::<String>().into())
-        .collect()
-}
 /// The history rows of `rows`, the pending `cards` and the AI operation cards of `operate` in
-/// `language`: each message's caption, then each line of its body, in pieces of at most
-/// [`HISTORY_LINE_CHARS`] characters. A card is drawn in the history at its tool's place (ux
+/// `language`: each message's caption, then each line of its body, as a paragraph wrapped at the viewport width. A card is drawn in the history at its tool's place (ux
 /// 8.1): after the last row that reports its tool call (the call's reports and its permission
 /// request). A card whose tool has no row left (the history dropped them for its size) comes
 /// after the last row. The operation cards come last, in their order, ended ones too: a card
@@ -129,31 +110,51 @@ fn history_lines(
     let mut lines = Vec::new();
     let card_rows = |lines: &mut Vec<HistoryLine>, card: &hbs_assist::PermissionCard| {
         let title = card.title.clone().unwrap_or_else(|| card.tool.clone());
-        for line in std::iter::once(title.to_string()).chain(card_lines(language, card)) {
-            for text in pieces(&line) {
-                lines.push(HistoryLine::Card {
-                    text,
-                    token: card.token,
-                });
-            }
-        }
-        for choice in 0..card.choices.len() {
-            lines.push(HistoryLine::Choice {
-                token: card.token,
-                choice,
-            });
-        }
+        let heading = hbs_ui::ui_format!(
+            language,
+            "Permission request · {title}",
+            "권한 요청 · {title}"
+        );
+        let paths = card.locations.as_deref().unwrap_or_default();
+        let targets = if paths.is_empty() {
+            language
+                .label("Not reported by the agent", "에이전트가 알리지 않음")
+                .to_owned()
+        } else {
+            paths
+                .iter()
+                .map(SharedString::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        lines.push(HistoryLine::Card {
+            text: heading.into(),
+            targets: targets.into(),
+            tooltip: card_lines(language, card).join("\n").into(),
+            token: card.token,
+            count: card.choices.len(),
+        });
     };
     for (index, row) in rows.iter().enumerate() {
-        lines.push(HistoryLine::Text {
-            text: language
-                .label(row.caption.english, row.caption.korean)
-                .into(),
-            caption: true,
-            row: index,
-        });
-        for line in row.body_in(domain_language(language)).split('\n') {
-            for text in pieces(line) {
+        let body = row.body_in(domain_language(language));
+        let repeated = cards
+            .iter()
+            .zip(&places)
+            .any(|(c, place)| *place == Some(index) && c.title.as_ref() == Some(body));
+        let card_heading = row.caption == hbs_assist::Caption::new("Permission", "권한")
+            && places.contains(&Some(index));
+        if !repeated && !card_heading {
+            lines.push(HistoryLine::Text {
+                text: language
+                    .label(row.caption.english, row.caption.korean)
+                    .into(),
+                caption: true,
+                row: index,
+            });
+        }
+        for line in body.split('\n').filter(|_| !repeated) {
+            {
+                let text = line.strip_suffix('\r').unwrap_or(line).to_owned().into();
                 lines.push(HistoryLine::Text {
                     text,
                     caption: false,
@@ -190,9 +191,9 @@ fn operation_rows(
     }
     for card in operate.cards.iter() {
         for (text, icon) in operations::card_lines(language, card) {
-            for (index, text) in text.split('\n').flat_map(pieces).enumerate() {
+            for (index, text) in text.lines().enumerate() {
                 lines.push(HistoryLine::Operation {
-                    text,
+                    text: text.to_owned().into(),
                     card: card.number,
                     icon: if index == 0 { icon } else { None },
                 });
@@ -204,6 +205,8 @@ fn operation_rows(
     }
 }
 pub struct ConversationPanel {
+    header: Option<header::Controls>,
+    docked_header: bool,
     painted: hbs_ui::TextFrame,
     /// The history as drawn rows, for the snapshot `history_basis`, its cards `history_cards`
     /// and `history_language`.
@@ -224,7 +227,7 @@ pub struct ConversationPanel {
     /// the render when the review changes.
     summary: Option<(Arc<hbs_assist::ReviewSnapshot>, hbs_assist::ReviewSummary)>,
     summary_task: Option<gpui::Task<()>>,
-    history_scroll: UniformListScrollHandle,
+    history_scroll: ListState,
     history_focus: FocusHandle,
     /// The history row the person chose (a click, or the keys while the history has focus):
     /// Ctrl+C copies the words of its message or card (FR-UXB-13).
@@ -236,6 +239,7 @@ pub struct ConversationPanel {
     chips: Arc<[AttachmentChoice]>,
     attachment_picker: Option<chips::AttachPicker>,
     input: Entity<TextArea>,
+    send_focus: FocusHandle,
     options: Option<config::Options>,
     permission_focus:
         std::collections::BTreeMap<hbs_assist::acp::PermissionToken, Vec<FocusHandle>>,
@@ -254,7 +258,15 @@ impl ConversationPanel {
         cx: &mut Context<Self>,
     ) -> Self {
         let input =
-            cx.new(|cx| TextArea::new(appearance.clone(), InputTextStyle::Content, 4, window, cx));
+            cx.new(|cx| TextArea::new(appearance.clone(), InputTextStyle::Ui, 4, window, cx));
+        let lang = appearance.read(cx).snapshot().language;
+        input.update(cx, |input, cx| {
+            let _ = input.set_placeholder(
+                lang.label("Write a message…", "메시지를 입력하세요…"),
+                window,
+                cx,
+            );
+        });
         cx.subscribe_in(
             &input,
             window,
@@ -265,6 +277,7 @@ impl ConversationPanel {
                 {
                     cx.emit(ConversationAction::Submit(text.clone()));
                 }
+                TextAreaEvent::Changed(_) => cx.notify(),
                 TextAreaEvent::Cancelled if matches!(this.frame(cx).phase, Phase::Prompt(_)) => {
                     cx.emit(ConversationAction::CancelTurn)
                 }
@@ -279,6 +292,7 @@ impl ConversationPanel {
         )
         .detach();
         cx.observe_in(&model, window, |this: &mut Self, _, window, cx| {
+            this.refresh_header(window, cx);
             let frame = this.frame(cx);
             if this.options.as_ref().is_some_and(|opened| {
                 !frame
@@ -318,6 +332,14 @@ impl ConversationPanel {
                     return;
                 }
                 language = next;
+                this.refresh_header(window, cx);
+                this.input.update(cx, |input, cx| {
+                    let _ = input.set_placeholder(
+                        next.label("Write a message…", "메시지를 입력하세요…"),
+                        window,
+                        cx,
+                    );
+                });
                 this.translate_attachments(next, window, cx);
                 this.update_operation_head(cx);
                 this.update_history(cx);
@@ -352,6 +374,8 @@ impl ConversationPanel {
         });
         let operations = model.read(cx).operations();
         let mut panel = Self {
+            header: None,
+            docked_header: false,
             history: Arc::from([]),
             history_basis: None,
             history_cards: None,
@@ -363,12 +387,13 @@ impl ConversationPanel {
             revoke_focus: BTreeMap::new(),
             summary: None,
             summary_task: None,
-            history_scroll: UniformListScrollHandle::new(),
+            history_scroll: ListState::new(0, gpui::ListAlignment::Top, gpui::px(0.)),
             history_focus: focus_handle(0, cx),
             history_chosen: None,
             painted: Default::default(),
             model,
             input,
+            send_focus: focus_handle(6, cx),
             options: None,
             chips: Arc::default(),
             attachment_picker: None,
@@ -378,6 +403,7 @@ impl ConversationPanel {
             buttons: std::array::from_fn(|i| focus_handle(i as isize + 1, cx)),
         };
         panel.show_operations(operations, window, cx);
+        panel.refresh_header(window, cx);
         panel.update_history(cx);
         panel.update_summary(cx);
         panel
@@ -522,30 +548,18 @@ impl ConversationPanel {
         self.history_chosen = self
             .history_chosen
             .filter(|&i| history.get(i).is_some() && history.get(i) == self.history.get(i));
+        let top = self.history_scroll.logical_scroll_top();
+        self.history_scroll.reset(history.len());
+        if !follow && top.item_ix < history.len() {
+            self.history_scroll.scroll_to(top);
+        }
         self.history = history;
         self.history_basis = Some(rows);
         self.history_cards = Some(cards);
         self.history_operations = Some(operations);
         self.history_language = language;
         if follow {
-            self.history_scroll.scroll_to_bottom();
-        }
-    }
-    /// The first history row in view: the row a pending key move put at the top, else the one
-    /// the scroll offset shows (rows have one height).
-    fn history_top(&self, cx: &App) -> usize {
-        let state = self.history_scroll.0.borrow();
-        if let Some(pending) = state.deferred_scroll_to_item
-            && matches!(pending.strategy, ScrollStrategy::Top)
-        {
-            return pending.item_index;
-        }
-        let row = f32::from(history_row_height(&self.appearance.read(cx).snapshot()));
-        let offset = -f32::from(state.base_handle.offset().y);
-        if row > 0. && offset > 0. {
-            (offset / row).floor() as usize
-        } else {
-            0
+            self.history_scroll.scroll_to_end();
         }
     }
     /// The words Ctrl+C copies for the history row `index` (FR-UXB-13): the whole body of its
@@ -565,7 +579,7 @@ impl ConversationPanel {
                     body.to_string()
                 })
             }
-            HistoryLine::Card { token, .. } | HistoryLine::Choice { token, .. } => {
+            HistoryLine::Card { token, .. } => {
                 let card = self
                     .history_cards
                     .as_ref()?
@@ -614,7 +628,7 @@ impl ConversationPanel {
         if key.modifiers != gpui::Modifiers::default() {
             return;
         }
-        let top = self.history_top(cx);
+        let top = self.history_scroll.logical_scroll_top().item_ix;
         let last = self.history.len().saturating_sub(1);
         let chosen = self.history_chosen.unwrap_or(top);
         let (row, strategy) = match key.key.as_str() {
@@ -628,7 +642,7 @@ impl ConversationPanel {
             "home" => (0, ScrollStrategy::Top),
             "end" => {
                 self.history_chosen = (!self.history.is_empty()).then_some(last);
-                self.history_scroll.scroll_to_bottom();
+                self.history_scroll.scroll_to_end();
                 cx.stop_propagation();
                 cx.notify();
                 return;
@@ -636,7 +650,14 @@ impl ConversationPanel {
             _ => return,
         };
         self.history_chosen = (!self.history.is_empty()).then_some(row);
-        self.history_scroll.scroll_to_item_strict(row, strategy);
+        if matches!(strategy, ScrollStrategy::Top) {
+            self.history_scroll.scroll_to(gpui::ListOffset {
+                item_ix: row,
+                offset_in_item: gpui::px(0.),
+            });
+        } else {
+            self.history_scroll.scroll_to_reveal_item(row);
+        }
         cx.stop_propagation();
         cx.notify();
     }
@@ -810,6 +831,11 @@ fn choice_row(
             focus,
             appearance.clone(),
         )
+        .kind(if choice == 0 {
+            hbs_ui::ButtonKind::Primary
+        } else {
+            hbs_ui::ButtonKind::Text
+        })
         .disabled(option.disabled.is_some())
         .on_activate(move |_, cx| {
             let _ = view.update(cx, |_, cx| cx.emit(action.clone()));
@@ -924,7 +950,11 @@ impl Render for ConversationPanel {
         let style = self.appearance.read(cx).snapshot();
         // The panel fills its region: the history takes the height the other rows leave
         // (FX-UI3, FR judgment 96 on the FX-AI request 2).
-        let mut ui = div().size_full().flex().flex_col();
+        let mut ui = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .when(!self.docked_header, |d| d.child(self.tools(cx)));
         // The lines under the head (ux 8.1): the AI operation channel when it cannot be used,
         // setting 11 while it is on, and the operations allowed in the conversation with their
         // [거두기], in every phase.
@@ -1125,6 +1155,69 @@ impl Render for ConversationPanel {
                         frame.dropped_rows
                     ));
                 }
+                let chips = self.chips.clone();
+                if !chips.is_empty() {
+                    let painted = self.painted.clone();
+
+                    ui = ui.child(
+                        div()
+                            .id("attached-copies")
+                            .flex()
+                            .overflow_x_scroll()
+                            .gap(gpui::px(style.metrics.space()))
+                            .children(chips.iter().map(|c| {
+                                // What the copy holds (FR-GAP-18): a step range with its
+                                // test, step and lines, a redacted copy or the whole file.
+                                let scope = match c.step_text(language) {
+                                    Some(step) => step,
+                                    None if c.redacted => {
+                                        language.label("Redacted copy", "가린 사본").to_owned()
+                                    }
+                                    None => language.label("Whole file", "파일 전체").to_owned(),
+                                };
+                                let mut row = div()
+                                    .border_1()
+                                    .border_color(style.theme.color(hbs_ui::theme::Token::Border))
+                                    .px(gpui::px(style.metrics.padding()))
+                                    .text_size(gpui::px(style.metrics.secondary_size()))
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(hbs_ui::painted_text(c.name.clone()))
+                                    .child(hbs_ui::painted_text(scope));
+                                if let Some(unopened) = c.unopened_text(language) {
+                                    row = row.child(hbs_ui::painted_text(unopened));
+                                }
+                                // The earlier turn's copy the next request works on
+                                // (FX-AI2).
+                                if let Some(carried) = c.carried_text(language) {
+                                    row = row.child(hbs_ui::painted_text(carried));
+                                }
+                                if let Some(rev) = &c.revision {
+                                    row = row.child(hbs_ui::painted_text(format!(
+                                        "{} {rev}",
+                                        language.label("Base revision", "기준 판")
+                                    )));
+                                }
+                                // The source changed since it was taken (FR-GAP-18), or
+                                // the document since the carried copy's base (FX-AI2).
+                                if c.shows_stale() {
+                                    row = row.child(state_line(
+                                        &painted,
+                                        word(language, hbs_assist::StatusWord::Stale),
+                                        hbs_ui::icons::Icon::Refresh,
+                                        &style,
+                                    ));
+                                }
+                                // What the copy hides, by name (FR-UXB-32).
+                                if let Some(hidden) = c.hidden_text(language) {
+                                    row = row.child(hbs_ui::painted_text(hidden));
+                                }
+                                row.flex_shrink_0()
+                            }))
+                            .flex_none(),
+                    );
+                }
                 let row_height = history_row_height(&style);
                 // What a row of the history draws needs, cloned once: a pending card is drawn in
                 // the history at its tool's place (ux 8.1), its choices as buttons.
@@ -1139,6 +1232,8 @@ impl Render for ConversationPanel {
                 ui = ui.child(
                     div()
                         .id("conversation-history-region")
+                        .border_t_1()
+                        .border_color(style.theme.color(hbs_ui::theme::Token::Border))
                         .debug_selector(|| HISTORY_SELECTOR.into())
                         .track_focus(&self.history_focus)
                         .on_key_down(cx.listener(|this, event, _, cx| this.history_key(event, cx)))
@@ -1147,247 +1242,173 @@ impl Render for ConversationPanel {
                         // never fewer than `HISTORY_ROWS_MIN` rows. The list is virtual: only the
                         // rows that fit are built.
                         .flex_1()
+                        .pt(style.metrics.scaled_px(8.))
                         .min_h(row_height * HISTORY_ROWS_MIN as f32)
                         .child(
-                            uniform_list(
-                                "conversation-history",
-                                history.len(),
-                                move |range, _, _| {
-                                    range
-                                        .map(|i| {
-                                            let choose = view.clone();
-                                            let mut row = div()
-                                                .id(("conversation-history-row", i))
-                                                .h(row_height)
-                                                .overflow_hidden()
-                                                .whitespace_nowrap()
-                                                // A click chooses the row for Ctrl+C (FR-UXB-13).
-                                                .on_mouse_down(
-                                                    gpui::MouseButton::Left,
-                                                    move |_, window, cx| {
-                                                        let _ = choose.update(cx, |this, cx| {
-                                                            this.history_chosen = Some(i);
-                                                            window.focus(&this.history_focus, cx);
-                                                            cx.notify();
-                                                        });
-                                                    },
-                                                );
-                                            if chosen == Some(i) {
-                                                row = row.bg(chosen_background).debug_selector(
-                                                    || HISTORY_CHOSEN_SELECTOR.into(),
-                                                );
+                            gpui::list(self.history_scroll.clone(), move |i, _, _| {
+                                let choose = view.clone();
+                                let mut row = div()
+                                    .id(("conversation-history-row", i))
+                                    .min_h(row_height)
+                                    .w_full()
+                                    .px(gpui::px(style.metrics.padding()))
+                                    // A click chooses the row for Ctrl+C (FR-UXB-13).
+                                    .on_mouse_down(
+                                        gpui::MouseButton::Left,
+                                        move |_, window, cx| {
+                                            let _ = choose.update(cx, |this, cx| {
+                                                this.history_chosen = Some(i);
+                                                window.focus(&this.history_focus, cx);
+                                                cx.notify();
+                                            });
+                                        },
+                                    );
+                                if chosen == Some(i) {
+                                    row = row
+                                        .bg(chosen_background)
+                                        .debug_selector(|| HISTORY_CHOSEN_SELECTOR.into());
+                                }
+                                match &history[i] {
+                                    HistoryLine::Text {
+                                        text,
+                                        caption: true,
+                                        ..
+                                    } => row
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_size(gpui::px(style.metrics.secondary_size()))
+                                        .text_color(
+                                            style.theme.color(hbs_ui::theme::Token::TextMuted),
+                                        )
+                                        .child(hbs_ui::painted_text(text.clone())),
+                                    HistoryLine::Text { text, .. } => {
+                                        row.child(hbs_ui::painted_text(text.clone()))
+                                    }
+                                    HistoryLine::Card {
+                                        text,
+                                        targets,
+                                        tooltip,
+                                        token,
+                                        count,
+                                    } => {
+                                        let mut choices =
+                                            div().flex().flex_wrap().items_center().gap_1();
+                                        for choice in 0..*count {
+                                            if let Some(items) = choice_row(
+                                                &cards,
+                                                &handles,
+                                                *token,
+                                                choice,
+                                                language,
+                                                &appearance,
+                                                &view,
+                                            ) {
+                                                choices = choices.children(items);
                                             }
-                                            match &history[i] {
-                                                HistoryLine::Text {
-                                                    text,
-                                                    caption: true,
-                                                    ..
-                                                } => row.child(hbs_ui::painted_text(text.clone())),
-                                                HistoryLine::Text { text, .. } => row
-                                                    .pl(gpui::px(12.))
-                                                    .child(hbs_ui::painted_text(text.clone())),
-                                                HistoryLine::Card { text, .. } => row
-                                                    .pl(gpui::px(24.))
-                                                    .child(card_text(&painted, text.clone())),
-                                                HistoryLine::Choice { token, choice } => {
-                                                    let row = row
-                                                        .pl(gpui::px(24.))
-                                                        .flex()
-                                                        .items_center()
-                                                        .gap_1();
-                                                    match choice_row(
-                                                        &cards,
-                                                        &handles,
-                                                        *token,
-                                                        *choice,
-                                                        language,
-                                                        &appearance,
-                                                        &view,
-                                                    ) {
-                                                        Some(children) => row.children(children),
-                                                        None => row,
-                                                    }
+                                        }
+                                        row.child(
+                                            div()
+                                                .w_full()
+                                                .flex()
+                                                .flex_col()
+                                                .min_w_0()
+                                                .border_1()
+                                                .border_color(
+                                                    style.theme.color(hbs_ui::theme::Token::Border),
+                                                )
+                                                .p(gpui::px(style.metrics.padding()))
+                                                .gap(gpui::px(style.metrics.space()))
+                                                .child(
+                                                    card_text(&painted, text.clone())
+                                                        .text_size(gpui::px(
+                                                            style.metrics.body_size(),
+                                                        ))
+                                                        .font_weight(gpui::FontWeight::SEMIBOLD),
+                                                )
+                                                .child(
+                                                    hbs_ui::TruncatedLabel::new(
+                                                        ("permission-targets", i),
+                                                        targets.clone(),
+                                                        appearance.clone(),
+                                                    )
+                                                    .secondary()
+                                                    .color(hbs_ui::theme::Token::TextMuted)
+                                                    .with_tooltip(tooltip.clone()),
+                                                )
+                                                .when(*count > 0, |card| card.child(choices)),
+                                        )
+                                    }
+                                    HistoryLine::Operation {
+                                        text,
+                                        icon: Some(icon),
+                                        ..
+                                    } => row.pl(style.metrics.scaled_px(24.)).child(state_line(
+                                        &painted,
+                                        text.clone(),
+                                        *icon,
+                                        &style,
+                                    )),
+                                    HistoryLine::Operation { text, .. }
+                                    | HistoryLine::DroppedOperations { text } => row
+                                        .border_l_1()
+                                        .border_color(
+                                            style.theme.color(hbs_ui::theme::Token::BorderFocused),
+                                        )
+                                        .pl(gpui::px(style.metrics.padding()))
+                                        .child(card_text(&painted, text.clone())),
+                                    HistoryLine::Answers { card } => {
+                                        let card = *card;
+                                        let refuse = view.clone();
+                                        let row = row
+                                            .pl(style.metrics.scaled_px(24.))
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
+                                            // Escape on an answer is [거부] (ux 8.1).
+                                            .on_key_down(move |event, _, cx| {
+                                                if event.keystroke.key == "escape"
+                                                    && event.keystroke.modifiers
+                                                        == gpui::Modifiers::default()
+                                                {
+                                                    let _ = refuse.update(cx, |_, cx| {
+                                                        cx.emit(
+                                                            ConversationAction::AnswerOperation(
+                                                                card,
+                                                                CardAnswer::Refuse,
+                                                            ),
+                                                        )
+                                                    });
+                                                    cx.stop_propagation();
                                                 }
-                                                HistoryLine::Operation {
-                                                    text,
-                                                    icon: Some(icon),
-                                                    ..
-                                                } => row.pl(gpui::px(24.)).child(state_line(
-                                                    &painted,
-                                                    text.clone(),
-                                                    *icon,
-                                                    &style,
-                                                )),
-                                                HistoryLine::Operation { text, .. }
-                                                | HistoryLine::DroppedOperations { text } => row
-                                                    .pl(gpui::px(24.))
-                                                    .child(card_text(&painted, text.clone())),
-                                                HistoryLine::Answers { card } => {
-                                                    let card = *card;
-                                                    let refuse = view.clone();
-                                                    let row = row
-                                                        .pl(gpui::px(24.))
-                                                        .flex()
-                                                        .items_center()
-                                                        .gap_1()
-                                                        // Escape on an answer is [거부] (ux 8.1).
-                                                        .on_key_down(move |event, _, cx| {
-                                                            if event.keystroke.key == "escape"
-                                                                && event.keystroke.modifiers
-                                                                    == gpui::Modifiers::default()
-                                                            {
-                                                                let _ = refuse.update(cx, |_, cx| {
-                                                                    cx.emit(
-                                                                        ConversationAction::AnswerOperation(
-                                                                            card,
-                                                                            CardAnswer::Refuse,
-                                                                        ),
-                                                                    )
-                                                                });
-                                                                cx.stop_propagation();
-                                                            }
-                                                        });
-                                                    match answer_row(
-                                                        &answering,
-                                                        card,
-                                                        language,
-                                                        &appearance,
-                                                        &view,
-                                                    ) {
-                                                        Some(children) => row.children(children),
-                                                        None => row,
-                                                    }
-                                                }
-                                            }
-                                        })
-                                        .collect()
-                                },
-                            )
-                            .track_scroll(&self.history_scroll)
+                                            });
+                                        match answer_row(
+                                            &answering,
+                                            card,
+                                            language,
+                                            &appearance,
+                                            &view,
+                                        ) {
+                                            Some(children) => row.children(children),
+                                            None => row,
+                                        }
+                                    }
+                                }
+                                .into_any_element()
+                            })
                             .size_full(),
                         ),
                 );
                 // Under the history, the rows that keep their own height: the history alone
                 // takes what the region leaves (FX-UI3).
-                let mut rest = div().flex_none().flex().flex_col();
-                let config_reason=if !matches!(frame.phase,Phase::Ready(_)) {
-                    Some(language.label("a turn is in progress","턴 진행 중"))
-                } else if !frame.config.as_deref().unwrap_or(&[]).iter().any(|o| matches!(&o.control,hbs_assist::acp::ConfigControl::Select{choices,..} if !choices.is_empty())) {
-                    Some(language.label("no session choices were advertised","제공된 세션 선택지가 없음"))
-                } else {None};
-                let view = cx.weak_entity();
-                rest = rest.child(
-                    Button::new(
-                        "session-options",
-                        language.label("Session options", "세션 선택지"),
-                        &self.buttons[2],
-                        self.appearance.clone(),
-                    )
-                    .disabled(config_reason.is_some())
-                    .on_activate(move |window, cx| {
-                        let _ = view.update(cx, |this, cx| this.open_options(window, cx));
-                    }),
-                );
-                if let Some(reason) = config_reason {
-                    rest = rest.child(unavailable(language, reason));
-                }
+                let mut rest = div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .p(gpui::px(style.metrics.padding()))
+                    .gap(gpui::px(style.metrics.space()))
+                    .text_size(gpui::px(style.metrics.secondary_size()))
+                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted));
                 if let Some(options) = &self.options {
                     rest = rest.child(options.picker.clone());
-                }
-                let controls = [
-                    (
-                        3,
-                        language.label("Attachments", "첨부"),
-                        ConversationAction::ChooseAttachments,
-                        matches!(frame.phase, Phase::Ready(_)),
-                    ),
-                    (
-                        5,
-                        language.label("Close conversation", "대화 닫기"),
-                        ConversationAction::Close,
-                        true,
-                    ),
-                ];
-                for (i, title, action, enabled) in controls {
-                    let weak = cx.weak_entity();
-                    rest = rest.child(
-                        Button::new(
-                            ("conversation-control", i),
-                            title,
-                            &self.buttons[i],
-                            self.appearance.clone(),
-                        )
-                        .disabled(!enabled)
-                        .on_activate(move |_, cx| {
-                            let _ = weak.update(cx, |_, cx| cx.emit(action.clone()));
-                        }),
-                    );
-                    if !enabled {
-                        rest = rest.child(unavailable(
-                            language,
-                            language.label("a turn is in progress", "턴 진행 중"),
-                        ));
-                    }
-                }
-                let chips = self.chips.clone();
-                if !chips.is_empty() {
-                    let painted = self.painted.clone();
-                    rest = rest.child(
-                        uniform_list("attached-copies", chips.len(), move |range, _, _| {
-                            range
-                                .map(|i| {
-                                    let c = &chips[i];
-                                    // What the copy holds (FR-GAP-18): a step range with its
-                                    // test, step and lines, a redacted copy or the whole file.
-                                    let scope = match c.step_text(language) {
-                                        Some(step) => step,
-                                        None if c.redacted => {
-                                            language.label("Redacted copy", "가린 사본").to_owned()
-                                        }
-                                        None => {
-                                            language.label("Whole file", "파일 전체").to_owned()
-                                        }
-                                    };
-                                    let mut row = div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_1()
-                                        .child(hbs_ui::painted_text(c.name.clone()))
-                                        .child(hbs_ui::painted_text(scope));
-                                    if let Some(unopened) = c.unopened_text(language) {
-                                        row = row.child(hbs_ui::painted_text(unopened));
-                                    }
-                                    // The earlier turn's copy the next request works on
-                                    // (FX-AI2).
-                                    if let Some(carried) = c.carried_text(language) {
-                                        row = row.child(hbs_ui::painted_text(carried));
-                                    }
-                                    if let Some(rev) = &c.revision {
-                                        row = row.child(hbs_ui::painted_text(format!(
-                                            "{} {rev}",
-                                            language.label("Base revision", "기준 판")
-                                        )));
-                                    }
-                                    // The source changed since it was taken (FR-GAP-18), or
-                                    // the document since the carried copy's base (FX-AI2).
-                                    if c.shows_stale() {
-                                        row = row.child(state_line(
-                                            &painted,
-                                            word(language, hbs_assist::StatusWord::Stale),
-                                            hbs_ui::icons::Icon::Refresh,
-                                            &style,
-                                        ));
-                                    }
-                                    // What the copy hides, by name (FR-UXB-32).
-                                    if let Some(hidden) = c.hidden_text(language) {
-                                        row = row.child(hbs_ui::painted_text(hidden));
-                                    }
-                                    row
-                                })
-                                .collect()
-                        })
-                        .h(gpui::px(60.)),
-                    );
                 }
                 if let Some(p) = &self.attachment_picker {
                     rest = rest.child(p.picker.clone());
@@ -1402,58 +1423,94 @@ impl Render for ConversationPanel {
                 {
                     let weak = cx.weak_entity();
                     rest = rest.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(card_text(&self.painted, summary_text(language, summary)))
-                            .child(
-                                Button::new(
-                                    "open-change-review",
-                                    language.label("Open change review", "변경 검토 열기"),
-                                    &self.buttons[4],
-                                    self.appearance.clone(),
-                                )
-                                .on_activate(move |_, cx| {
-                                    let _ = weak
-                                        .update(cx, |_, cx| cx.emit(ConversationAction::Review));
-                                }),
-                            ),
+                        div().flex().items_start().child(
+                            Button::new(
+                                "open-change-review",
+                                hbs_ui::ui_format!(
+                                    language,
+                                    "{} · open in Review",
+                                    "{} · 검토에서 열기",
+                                    if summary.files == 1 {
+                                        language.label("1 change", "변경 1개").to_owned()
+                                    } else {
+                                        hbs_ui::ui_format!(
+                                            language,
+                                            "{} changes",
+                                            "변경 {}개",
+                                            summary.files
+                                        )
+                                    }
+                                ),
+                                &self.buttons[4],
+                                self.appearance.clone(),
+                            )
+                            .status_item()
+                            .flush_start()
+                            .tooltip_label(summary_text(language, summary))
+                            .on_activate(move |_, cx| {
+                                let _ =
+                                    weak.update(cx, |_, cx| cx.emit(ConversationAction::Review));
+                            }),
+                        ),
                     );
                 }
-                rest = rest.child(self.input.clone());
-                rest =
-                    rest.child(self.painted.label(frame.usage.clone().unwrap_or_else(|| {
-                        word(language, hbs_assist::StatusWord::Unknown).into()
-                    })));
-                if matches!(frame.phase, Phase::Prompt(_) | Phase::Cancelling(_)) {
-                    let view = cx.weak_entity();
-                    let cancelling = matches!(frame.phase, Phase::Cancelling(_));
-                    let label = if cancelling {
-                        language.label("Cancellation requested", "취소 요청됨")
-                    } else {
-                        language.label("Stop", "정지")
-                    };
-                    rest = rest.child(
-                        Button::new(
-                            "cancel-turn",
-                            label,
-                            &self.buttons[0],
-                            self.appearance.clone(),
-                        )
-                        .disabled(cancelling)
-                        .on_activate(move |_, cx| {
-                            let _ =
-                                view.update(cx, |_, cx| cx.emit(ConversationAction::CancelTurn));
-                        }),
-                    );
-                    if cancelling {
-                        rest = rest.child(unavailable(
+                let ready = matches!(frame.phase, Phase::Ready(_));
+                let cancelling = matches!(frame.phase, Phase::Cancelling(_));
+                let view = cx.weak_entity();
+                let control = if ready {
+                    Button::new(
+                        "send-message",
+                        language.label("Send", "보내기"),
+                        &self.send_focus,
+                        self.appearance.clone(),
+                    )
+                    .disabled(self.input.read(cx).value().trim().is_empty())
+                    .on_activate(move |_, cx| {
+                        let _ = view.update(cx, |panel, cx| {
+                            let value = panel.input.read(cx).value();
+                            if matches!(panel.frame(cx).phase, Phase::Ready(_))
+                                && !value.trim().is_empty()
+                            {
+                                cx.emit(ConversationAction::Submit(value.to_owned().into()));
+                            }
+                        });
+                    })
+                } else {
+                    Button::new(
+                        "cancel-turn",
+                        language.label("Stop", "정지"),
+                        &self.buttons[0],
+                        self.appearance.clone(),
+                    )
+                    .disabled_reason(cancelling.then(|| {
+                        language
+                            .label("Cancellation requested", "취소 요청됨")
+                            .into()
+                    }))
+                    .on_activate(move |_, cx| {
+                        let _ = view.update(cx, |panel, cx| {
+                            if matches!(panel.frame(cx).phase, Phase::Prompt(_)) {
+                                cx.emit(ConversationAction::CancelTurn);
+                            }
+                        });
+                    })
+                };
+                let usage = frame
+                    .usage
+                    .clone()
+                    .unwrap_or_else(|| word(language, hbs_assist::StatusWord::Unknown).into());
+                rest = rest.child(self.input.clone()).child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(self.painted.label(hbs_ui::ui_format!(
                             language,
-                            language.label("cancellation already requested", "이미 취소를 요청함"),
-                        ));
-                    }
-                }
+                            "Usage · {usage}",
+                            "사용량 · {usage}"
+                        )))
+                        .child(control.kind(hbs_ui::ButtonKind::Primary)),
+                );
                 ui = ui.child(rest);
             }
         }

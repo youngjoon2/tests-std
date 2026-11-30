@@ -38,19 +38,55 @@ pub(super) fn all_rows(v: &mut VisualTestContext, view: &gpui::Entity<ResultsVie
         let message = v.update(|_, cx| view.read(cx).frame().message);
         panic!("no record shown: {message:?}");
     }
-    v.update(|w, cx| view.read(cx).focus_handle(cx).focus(w, cx));
+    let mut labels = panel_rows(v, view, true);
+    labels.extend(panel_rows(v, view, false));
+    labels
+}
+pub(super) fn panel_rows(
+    v: &mut VisualTestContext,
+    view: &gpui::Entity<ResultsView>,
+    details: bool,
+) -> Vec<String> {
+    v.update(|w, cx| {
+        let r = view.read(cx);
+        if details {
+            r.detail_focus_handle(cx)
+        } else {
+            r.focus_handle(cx)
+        }
+        .focus(w, cx)
+    });
     v.simulate_keystrokes("home");
     draw(v);
     let mut rows: Vec<(usize, String)> = Vec::new();
     let mut stalled = 0;
     for _ in 0..100 {
         let before = rows.len();
-        let drawn = v.update(|_, cx| view.read(cx).frame().visible_rows);
+        let drawn = v.update(|_, cx| {
+            let f = view.read(cx).frame();
+            if details {
+                f.detail_rows
+            } else {
+                f.visible_rows
+            }
+        });
         for row in drawn.iter() {
             if !rows.iter().any(|(index, _)| *index == row.index) {
                 rows.push((
                     row.index,
-                    row.label.as_deref().unwrap_or_default().to_owned(),
+                    if details
+                        || row
+                            .detail
+                            .as_deref()
+                            .is_some_and(|d| d.starts_with("line ") || d.ends_with('줄'))
+                    {
+                        row.label.as_deref().unwrap_or_default().to_owned()
+                    } else {
+                        v.update(|_, cx| view.read(cx).record_tooltip(row.index))
+                            .or_else(|| row.label.clone())
+                            .unwrap_or_default()
+                            .to_string()
+                    },
                 ));
             }
         }
@@ -110,7 +146,7 @@ fn every_end_and_every_let_source_reads_in_both_languages(cx: &mut TestAppContex
             ko_ends,
             [
                 "시뮬레이션 실행 · 중단(정지) · Power on",
-                "시뮬레이션 실행 · 미평가(정지) · 줄 17",
+                "시뮬레이션 실행 · 미평가(정지) · 17줄",
                 "let v · 읽기 main.voltage · 값 12 V · 출처 측정 · 기록 · 사건 2 · 시뮬레이션 · 측정 · 0..0 ns · 가상",
                 "let s · 코드 명령 demo.spin_sample@1 · 출력 speed · 값 7 · 출처 응답 확인 · 기록 · 사건 3 · 시뮬레이션 · 측정 · 3..5 ns · 가상",
                 "let w · 이름 복사 $s · 값 7 · 출처 응답 확인 · 기록 · 사건 4 · 시뮬레이션",
@@ -122,7 +158,7 @@ fn every_end_and_every_let_source_reads_in_both_languages(cx: &mut TestAppContex
             en_ends,
             [
                 "Simulation run · Aborted (Stop) · Power on",
-                "Simulation run · Not evaluated (Stop) · Line 17",
+                "Simulation run · Not evaluated (Stop) · line 17",
                 "let v · Reading main.voltage · Value 12 V · Origin Measurement · Record · event 2 · Simulation · Measurement · 0..0 ns · Virtual",
                 "let s · Code command demo.spin_sample@1 · Output speed · Value 7 · Origin Acknowledged · Record · event 3 · Simulation · Measurement · 3..5 ns · Virtual",
                 "let w · Name copy $s · Value 7 · Origin Acknowledged · Record · event 4 · Simulation",

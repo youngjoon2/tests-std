@@ -374,6 +374,10 @@ pub(crate) fn card_lines(
         lines.push((arguments, None));
     }
     let (state, approval) = card_word(&card.state);
+    let state = match (state, card.unavailable_clause.as_ref()) {
+        (CardWord::Unavailable(_), Some(clause)) => CardWord::Unavailable(clause),
+        _ => state,
+    };
     lines.push((
         state_text(language, state, approval),
         Some(state_icon(state, approval)),
@@ -397,17 +401,18 @@ pub(crate) fn dropped_text(language: UiLanguage, dropped: u64) -> String {
 /// `통로가 닫힘: ` (`ux.md` 3, the phrase `통로가 닫힘`), and so does a panic of the model's
 /// channel thread its text (`hbs_assist.md`, 「통로의 답」).
 fn end_text(language: UiLanguage, end: &ChannelEnd) -> String {
+    let closed = language.label("channel closed", "통로가 닫힘");
     match end {
-        ChannelEnd::Closed => word(language, StatusWord::ChannelClosed).to_owned(),
+        ChannelEnd::Closed => closed.to_owned(),
         ChannelEnd::TicketRefused => language
-            .label("Channel authentication failed", "통로 인증 실패")
+            .label("channel authentication failed", "통로 인증 실패")
             .to_owned(),
         ChannelEnd::Protocol(name) => hbs_ui::ui_format!(
             language,
-            "Channel protocol error {name}",
+            "channel protocol error {name}",
             "통로 규약 오류 {name}"
         ),
-        ChannelEnd::Io(text) => format!("{}: {text}", word(language, StatusWord::ChannelClosed)),
+        ChannelEnd::Io(text) => format!("{closed}: {text}"),
     }
 }
 

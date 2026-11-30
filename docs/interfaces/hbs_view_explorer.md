@@ -109,7 +109,7 @@ pub fn create_explorer(services: ExplorerServices, appearance: Entity<UiAppearan
 
 | 상수 | 글 | 쓰는 곳 | 근거 |
 |---|---|---|---|
-| `EXPLORER_TITLE` | `탐색` | 패널 제목. 조립이 왼쪽 영역에 등록한다 | `ux.md` 2.1의 대응표, 2.1.3 |
+| `EXPLORER_TITLE` | `탐색` | 패널 제목. 조립이 왼쪽 영역에 등록한다 | `ux.md` 2.1.3 |
 | `EXPLORER_NO_FOLDER` | `열린 폴더 없음` | 상태 줄: 연 폴더가 없다 | `ux.md` 2.1.3 |
 | `EXPLORER_SCANNING` | `찾는 중` | 상태 줄: 훑는 중. 아직 목록을 만들지 않은 테스트 파일의 메모 | `ux.md` 2.1.3, 3 |
 | `EXPLORER_TRUNCATED` | `항목이 너무 많아 일부만 보입니다` | 잘린 스냅샷의 첫 행 | 계획 7.2의 2(`ux.md` 2.1.3은 뜻을 적는다) |
@@ -363,3 +363,29 @@ S2-CG 결정 8절(OD-46 (b))과 10절의 요청 1이 계획 7.2의 5를 바꾼 �
 ## 꾸러미 FX-UI1b (물결 2)
 
 - **잘린 훑기의 영어**(FR-UXA-26). 영어 글을 조립의 것과 같은 `Too many entries; only some are shown`으로 맞췄다. 한국어는 그대로 `항목이 너무 많아 일부만 보입니다`다. 시험: `tests/explorer/rows.rs`.
+
+## 프로젝트 탐색기의 선언 목록 (UIX-B)
+
+기본 Tests 보기의 세 구역은 Test scripts, Commands, DUT profiles다. Tests에는 프로젝트 상대 경로와 저장된 테스트 인덱스, Commands에는 최상위 group 선언과 그 파일, DUT profiles에는 프로필 파일이 나온다. 그룹만 선언한 파일은 Commands에 있다. 벤치 파일과 기타 파일은 Folders에서 탐색한다. Folders는 기존 태그 필터와 트리 규약을 쓴다. 두 보기는 동일한 프로젝트 세대와 탐색 요청을 사용한다.
+
+## 선택된 DUT 프로필
+
+조립은 탐색기를 만든 뒤 한 번 `ExplorerView::bind_context(&workspace_context, cx)`를 호출한다. 탐색기는 현재 선택을 즉시 읽고 같은 WorkspaceContext의 선택 변경을 구독한다. DUT profiles에서 프로젝트 상대 경로로 일치하는 프로필에 고름 표시를 붙이고, 프로필을 펼치면 역할과 시뮬레이션 모델 또는 해석 오류를 보여 준다.
+
+세 구역은 처음에 모두 펼쳐 있다. 머리 수는 현재 필터에 해당하는 파일·그룹·프로필 수다. 읽지 못한 폴더와 링크를 Tests에도 표시하고 프로필 해석 실패는 접힌 상태에서도 보인다. 그룹은 저장본의 선언 줄로 연다. 개발용 장면의 expand_entry는 현재 화면에서 보이는 폴더나 파일을 프로젝트 상대 경로로 펼친다.
+
+## 소유자 리뷰의 표시 (ADR 0054)
+
+`ExplorerView::header_tools(cx)`가 Tests/Folders 도구를 패널 머리로 옮긴다. 태그 입력과 거르기는 Folders에서만 적용한다. Tests에서는 테스트에 플라스크, 명령에 그룹, DUT와 역할에 장치 아이콘을 쓰고 구역 머리 오른쪽에 개수를 보인다.
+
+## 소유자 리뷰 회차의 표시
+
+조립에서 ExplorerView::bind_documents(documents, analysis, cx)를 연결한다. 활성 문서와 같은 판의 개요에서 캐럿의 테스트 키를 구해 그 행을 고른다. 이때 탐색 명령을 보내지 않는다. Folders에는 프로젝트 뿌리, 펼친 프로필에는 역할과 시뮬레이션 모델 설명이 있다.
+
+Tests 트리에서 구역의 자식 파일과 하위 테스트의 화면 깊이는 0과 1이다. `TreeSource::visual_depth`가 그리는 깊이만 한 단계 줄인다. Folders의 깊이와 키보드로 부모·자식에게 가는 동작은 실제 부모 관계를 따른다.
+
+Folders의 뿌리는 펼침표와 폴더 아이콘을 가진 행이다. 하위 항목은 뿌리에서 한 단계 들여쓰며 파일의 테스트 수는 오른쪽 끝에 보인다. 캐럿 대상이 트리를 다시 만들어야 보이는 경우 새 행이 생긴 뒤 선택을 적용한다.
+
+프로필을 펼치면 역할 및 시뮬레이션 모델의 뜻을 설명하는 머리를 보인다. 폴더 필터와 빈 안내는 패널의 표준 안쪽 여백을 쓴다.
+
+프로필의 역할과 시뮬레이션 모델 설명 머리는 아이콘 없이 작은 흐린 글로 표시한다.

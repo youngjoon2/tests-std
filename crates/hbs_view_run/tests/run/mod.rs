@@ -79,7 +79,7 @@ fn run_panel_keeps_the_simulation_source_frames_and_separate_stop_states(cx: &mu
         });
         draw(&mut v);
         let frame = v.update(|_, cx| p.read(cx).frame());
-        assert!(v.debug_bounds("status:info.svg:시뮬레이션 실행").is_some());
+        assert!(v.debug_bounds("text:시뮬레이션 실행").is_some());
         let visible = match (phase, word) {
             (Phase::Starting, _) => Some("status:info.svg:시작 중"),
             (Phase::Running, _) => Some("status:info.svg:실행 중"),
@@ -98,9 +98,9 @@ fn run_panel_keeps_the_simulation_source_frames_and_separate_stop_states(cx: &mu
         assert!(frame.status.as_ref().unwrap().starts_with(word));
         if phase == Phase::Running {
             for selector in [
-                "status:info.svg:실행 중 · 테스트 · Power · example.hbt · 줄 3",
-                "status:info.svg:실행 중 · 그룹 · group · example.hbt · 줄 6",
-                "status:info.svg:실행 중 · step · step · example.hbt · 줄 8",
+                "run-position:실행 중 · test · Power · example.hbt · 3줄",
+                "run-position:실행 중 · group · group · example.hbt · 6줄",
+                "run-position:실행 중 · step · step · example.hbt · 8줄",
             ] {
                 assert!(v.debug_bounds(selector).is_some(), "{selector}");
             }
@@ -144,12 +144,8 @@ fn bench_progress_paints_only_its_own_stage(cx: &mut TestAppContext) {
         visual.update(|_, cx| panel.read(cx).frame().stage),
         "벤치 실행"
     );
-    assert!(visual.debug_bounds("status:info.svg:벤치 실행").is_some());
-    assert!(
-        visual
-            .debug_bounds("status:info.svg:시뮬레이션 실행")
-            .is_none()
-    );
+    assert!(visual.debug_bounds("text:벤치 실행").is_some());
+    assert!(visual.debug_bounds("text:시뮬레이션 실행").is_none());
 }
 #[gpui::test]
 fn refusal_engine_end_and_control_error_render_their_own_cause_and_icon(cx: &mut TestAppContext) {
@@ -157,17 +153,17 @@ fn refusal_engine_end_and_control_error_render_their_own_cause_and_icon(cx: &mut
         (
             hbs_ui::UiLanguage::English,
             [
-                "status:circle-alert.svg:Engine detail · 선택이 없음",
-                "status:circle-alert.svg:Engine ended · Unknown",
-                "status:circle-alert.svg:Control error · Control channel not ready",
+                "status:circle-x.svg:Engine detail · 선택이 없음",
+                "status:circle-x.svg:Engine ended · Unknown",
+                "status:circle-x.svg:Control error · Control channel not ready",
             ],
         ),
         (
             hbs_ui::UiLanguage::Korean,
             [
-                "status:circle-alert.svg:엔진 세부 원문 · 선택이 없음 · 엔진 원문 · 엔진이 시작 요청을 거부함 · 선택이 없음",
-                "status:circle-alert.svg:엔진 종료 · 알 수 없음",
-                "status:circle-alert.svg:제어 오류 · 제어 통로가 준비되지 않음",
+                "status:circle-x.svg:엔진 세부 원문 · 선택이 없음 · 엔진 원문 · 엔진이 시작 요청을 거부함 · 선택이 없음",
+                "status:circle-x.svg:엔진 종료 · 알 수 없음",
+                "status:circle-x.svg:제어 오류 · 제어 통로가 준비되지 않음",
             ],
         ),
     ] {
@@ -317,16 +313,16 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
     let temp = hbs_testkit::scratch_dir("run-choices");
     let mut s = Settings::open(cx, &temp.join("missing.exe"));
     let frame = s.v.update(|_, cx| s.view.read(cx).frame());
-    assert!(
-        s.v.debug_bounds("status:info.svg:시뮬레이션 실행")
-            .is_some()
-    );
+    assert!(s.v.debug_bounds("text:시뮬레이션").is_some());
     assert!(
         s.v.debug_bounds("status:triangle-alert.svg:쓸 수 없음(연결된 벤치 없음)")
             .is_some()
     );
     assert_eq!(frame.target, "시뮬레이션 실행");
     assert_eq!(frame.bench, "쓸 수 없음(연결된 벤치 없음)");
+    let list = s.v.debug_bounds("run-settings-choices").unwrap();
+    let close = s.v.debug_bounds("text:취소").unwrap();
+    assert!(list.size.height >= gpui::px(100.) && list.bottom() <= close.top());
     let choices = frame.choices.unwrap();
     assert!(choices.iter().any(|c| c.scope == Some(RunScope::File)));
     assert!(
@@ -391,7 +387,7 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
             .as_deref(),
         Some(expected.as_path())
     );
-    // Reverse traversal from the choices reaches Close even when Run is enabled.
+    // Forward traversal from the choices reaches Close before Run.
     let closes = Rc::new(std::cell::Cell::new(0usize));
     let count = Rc::clone(&closes);
     let subscription = s.v.update(|_, cx| {
@@ -399,7 +395,7 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
             count.set(count.get() + 1)
         })
     });
-    s.v.simulate_keystrokes("shift-tab enter");
+    s.v.simulate_keystrokes("tab enter");
     draw(&mut s.v);
     assert_eq!(closes.get(), 1);
     drop(subscription);
@@ -625,14 +621,16 @@ fn a_missing_document_explains_the_unavailable_scope_and_its_confirm_action(
     draw(&mut visual);
     let focus = visual.update(|_, cx| gpui::Focusable::focus_handle(view.read(cx), cx));
     visual.update(|w, cx| focus.focus(w, cx));
-    visual.simulate_keystrokes("home enter");
+    visual.simulate_keystrokes("home down");
     draw(&mut visual);
     // FX-START (FR-UXB-25): the scopes are those of the chosen test files, not of an open
     // document; without a chosen file each says so, and so does the confirm button.
     assert!(
         visual
-            .debug_bounds("status:triangle-alert.svg:쓸 수 없음(고른 테스트 파일 없음)")
-            .is_some()
+            .debug_bounds("text:쓸 수 없음(고른 테스트 파일 없음)")
+            .is_some(),
+        "{:?}",
+        visual.update(|_, cx| view.read(cx).frame().confirm)
     );
     let frame = visual.update(|_, cx| view.read(cx).frame());
     assert!(frame.choices.unwrap().iter().all(|choice| matches!(&choice.availability, ActionState::Unavailable(why) if why.as_ref()=="고른 테스트 파일 없음")));
@@ -669,7 +667,15 @@ fn paused_toolbar_uses_the_halt_frame_token_and_clock_instead_of_older_progress(
         });
         draw(&mut v);
         let shown = v.update(|_, cx| p.read(cx).frame());
+        let summary = v.debug_bounds("run-summary-column").unwrap();
+        let tabs = v.debug_bounds("run-tabs-column").unwrap();
+        assert!(summary.right() <= tabs.left() && tabs.top() == summary.top());
         let debug = shown.debug.as_ref().unwrap();
+        assert!(
+            v.debug_bounds("status:triangle-alert.svg:일시 정지 · 중단점")
+                .is_some(),
+            "the Run state must identify the observed halt as well as the toolbar"
+        );
         assert_eq!(shown.frames.as_ref().unwrap().last().unwrap().step.line, 11);
         assert_eq!(
             (
@@ -723,4 +729,105 @@ fn paused_toolbar_uses_the_halt_frame_token_and_clock_instead_of_older_progress(
             assert!(debug.remaining.is_none());
         }
     }
+}
+
+#[gpui::test]
+fn run_settings_keeps_choices_and_footer_legible_at_ui14(cx: &mut TestAppContext) {
+    let font = hbs_ui::metrics::FontSize::new(14).unwrap();
+    let label_size = gpui::px(hbs_ui::metrics::UiMetrics::new(font, font).ui_font_size());
+    for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        let (mut v, view, _) = crate::support::open(cx, |id, s, appearance, w, cx| {
+            appearance.update(cx, |a, cx| {
+                a.set_fonts(font, font, cx);
+                a.set_language(lang, cx);
+            });
+            create_run_settings(Some(id), s, appearance, 0, w, cx)
+        });
+        draw(&mut v);
+        let choices = v.debug_bounds("run-settings-choices").unwrap();
+        let title = v.update(|_, cx| view.read(cx).frame().confirm_label());
+        for (id, words) in [
+            ("run-confirm-label", title.as_str()),
+            ("run-close-label", lang.label("Close", "닫기")),
+        ] {
+            let bounds = v.debug_bounds(id).unwrap();
+            let width = v.update(|w, _| {
+                w.text_system()
+                    .shape_line(
+                        words.to_owned().into(),
+                        label_size,
+                        &[gpui::TextRun {
+                            len: words.len(),
+                            font: gpui::font(hbs_ui::metrics::FONT_FAMILY),
+                            ..Default::default()
+                        }],
+                        None,
+                    )
+                    .width
+            });
+            assert!(
+                bounds.size.width + gpui::px(1.) >= width && bounds.top() >= choices.bottom(),
+                "{words}"
+            );
+        }
+        assert!(choices.size.height >= gpui::px(100.));
+    }
+}
+
+#[gpui::test]
+fn mouse_target_buttons_and_option_activation_follow_the_drawn_choices(cx: &mut TestAppContext) {
+    use gpui::Modifiers;
+    let temp = hbs_testkit::scratch_dir("run-settings-mouse");
+    let mut s = Settings::open(cx, &temp.join("missing.exe"));
+    s.v.update(|_, cx| {
+        s.svc.context().update(cx, |c, cx| {
+            let settings = c.snapshot();
+            c.set(settings.dut.clone(), settings.bench.clone(), None, cx)
+        })
+    });
+    draw(&mut s.v);
+    let mut press = |selector: &'static str| {
+        let point = s.v.debug_bounds(selector).unwrap().center();
+        s.v.simulate_click(point, Modifiers::none());
+        draw(&mut s.v);
+    };
+    press("text:시뮬레이션");
+    press("text:벤치");
+    let frame = s.v.update(|_, cx| s.view.read(cx).frame());
+    assert!(
+        frame
+            .message
+            .as_deref()
+            .is_some_and(|s| s.contains("연결된 벤치 없음"))
+    );
+    assert_eq!(
+        s.v.update(|_, cx| s.svc.context().read(cx).snapshot().target),
+        Some(Target::Simulation)
+    );
+    assert_eq!(frame.target, "시뮬레이션 실행");
+    assert_eq!(frame.bench, "쓸 수 없음(연결된 벤치 없음)");
+    let focus =
+        s.v.update(|_, cx| gpui::Focusable::focus_handle(s.view.read(cx), cx));
+    s.v.update(|w, cx| focus.focus(w, cx));
+    s.v.simulate_keystrokes("home");
+    for _ in 0..32 {
+        draw(&mut s.v);
+        if s.v.debug_bounds("run-debug-option").is_some() {
+            break;
+        }
+        s.v.simulate_keystrokes("down");
+    }
+    let before = s.v.update(|_, cx| s.view.read(cx).frame().debug);
+    let switch =
+        s.v.debug_bounds(if before {
+            "toggle:on:디버그 실행"
+        } else {
+            "toggle:off:디버그 실행"
+        })
+        .unwrap();
+    s.v.simulate_click(switch.center(), Modifiers::none());
+    draw(&mut s.v);
+    assert_ne!(s.v.update(|_, cx| s.view.read(cx).frame().debug), before);
+    fs::remove_dir_all(temp).unwrap();
+    fs::remove_dir_all(s.root).unwrap();
 }

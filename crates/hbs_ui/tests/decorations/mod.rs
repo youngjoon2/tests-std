@@ -163,7 +163,8 @@ fn token_spans_are_painted_in_the_six_syntax_tokens_and_marks_in_their_status_to
     let marks = vec![
         mark(0..3, MarkStyle::Error, "문제"),
         mark(4..8, MarkStyle::Warning, "경고"),
-        mark(13..15, MarkStyle::Info, "풀리지 않음"),
+        mark(13..15, MarkStyle::Unresolved, "풀리지 않음"),
+        mark(20..23, MarkStyle::Info, "정보"),
         mark(24..27, MarkStyle::Hint, "힌트"),
     ];
     // The caret away from every mark: no strip.
@@ -186,8 +187,9 @@ fn token_spans_are_painted_in_the_six_syntax_tokens_and_marks_in_their_status_to
         [
             (0, 0..3, MarkStyle::Error, false),
             (1, 4..8, MarkStyle::Warning, false),
-            (2, 13..15, MarkStyle::Info, false),
-            (3, 24..27, MarkStyle::Hint, false),
+            (2, 13..15, MarkStyle::Unresolved, false),
+            (3, 20..23, MarkStyle::Info, false),
+            (4, 24..27, MarkStyle::Hint, false),
         ]
     );
     assert!(shown.decorations.present && !shown.decorations.stale);
@@ -197,7 +199,8 @@ fn token_spans_are_painted_in_the_six_syntax_tokens_and_marks_in_their_status_to
     for (frame_mark, (token, row, columns)) in shown.marks.iter().zip([
         (Token::Error, 0, 0..3),
         (Token::Warning, 0, 4..8),
-        (Token::Info, 1, 0..2),
+        (Token::Error, 1, 0..2),
+        (Token::Info, 1, 7..10),
         (Token::Hint, 2, 0..3),
     ]) {
         let bounds = frame_mark.bounds;
@@ -234,7 +237,7 @@ fn nested_and_overlapping_marks_each_draw_their_own_underline(cx: &mut TestAppCo
         mark(2..4, MarkStyle::Error, "문제"),
         mark(6..10, MarkStyle::Hint, "힌트"),
         // The same start as the one before.
-        mark(6..7, MarkStyle::Info, "풀리지 않음"),
+        mark(6..7, MarkStyle::Unresolved, "풀리지 않음"),
     ];
     editor.select(Selection::caret(5));
     set(&mut editor, Vec::new(), marks, false);
@@ -246,7 +249,7 @@ fn nested_and_overlapping_marks_each_draw_their_own_underline(cx: &mut TestAppCo
             (0, 0..8, MarkStyle::Warning, false),
             (1, 2..4, MarkStyle::Error, false),
             (2, 6..10, MarkStyle::Hint, false),
-            (3, 6..7, MarkStyle::Info, false),
+            (3, 6..7, MarkStyle::Unresolved, false),
         ]
     );
 }
@@ -650,6 +653,51 @@ fn the_strip_shows_the_first_mark_under_the_caret_and_takes_its_height_from_the_
     assert_eq!(shown.mark_message, None);
     assert!(editor.harness.bounds("editor-mark-message").is_none());
     assert_eq!(shown.text.unwrap().size.height, without.size.height);
+}
+
+/// A diagnosis can begin with its severity. The message keeps those exact words;
+/// the dedicated glyph supplies the separate severity only on hover.
+#[gpui::test]
+fn unresolved_uses_its_own_icon_and_keeps_the_severity_word_in_the_tooltip(
+    cx: &mut TestAppContext,
+) {
+    for (tip_text, message_text) in [
+        (
+            "text:Unresolved",
+            "text:Unresolved. main.BOOST is not declared.",
+        ),
+        (
+            "text:풀리지 않음",
+            "text:풀리지 않음: main.BOOST 선언이 없습니다.",
+        ),
+    ] {
+        let severity = tip_text.strip_prefix("text:").unwrap();
+        let message = message_text.strip_prefix("text:").unwrap();
+        let mut editor = Editor::new(cx, sample(), &[]);
+        editor.select(Selection::caret(0));
+        let mut diagnostic = mark(0..3, MarkStyle::Unresolved, severity);
+        diagnostic.message = message.into();
+        set(&mut editor, Vec::new(), vec![diagnostic], false);
+        let harness = &mut editor.harness;
+        let icon = harness
+            .bounds("editor-mark-severity-circle-question-mark.svg")
+            .unwrap();
+        let words = harness.bounds(message_text).unwrap();
+        assert!(icon.right() <= words.left());
+        assert!(harness.bounds(tip_text).is_none());
+        harness
+            .cx
+            .simulate_mouse_move(icon.center(), None, gpui::Modifiers::none());
+        harness.draw();
+        harness
+            .cx
+            .executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        harness.draw();
+        let tip = harness.bounds("tooltip").unwrap();
+        let label = harness.bounds(tip_text).unwrap();
+        assert!(tip.contains(&label.center()));
+    }
 }
 
 #[gpui::test]

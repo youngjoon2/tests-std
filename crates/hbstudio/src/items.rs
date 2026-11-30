@@ -85,6 +85,7 @@ impl Render for StatusItemView {
             .flex()
             .items_center()
             .h_full()
+            .text_size(px(metrics.secondary_size()))
             .gap(px(metrics.space()))
             .border(px(metrics.line()))
             .border_color(theme.color(Token::BorderTransparent));
@@ -142,7 +143,7 @@ impl Render for StatusItemView {
             if let Ok(label) =
                 StatusLabel::new(head, line.icon(), line.kind.tone(), self.appearance.clone())
             {
-                cell = cell.child(label);
+                cell = cell.child(label.status_bar());
             }
             row = row.child(cell);
             if let Some(tail) = &line.tail {

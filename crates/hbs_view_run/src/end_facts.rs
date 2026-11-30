@@ -191,5 +191,5 @@ fn place(lang: hbs_ui::UiLanguage, record: &RunResults, step: &StepRef) -> Strin
             .into_owned()
     });
     let file = file.unwrap_or_else(|| lang.label("File unknown", "파일 알 수 없음").to_owned());
-    hbs_ui::ui_format!(lang, "{file} · Line {}", "{file} · 줄 {}", step.line)
+    hbs_ui::ui_format!(lang, "{file} · line {}", "{file} · {}줄", step.line)
 }

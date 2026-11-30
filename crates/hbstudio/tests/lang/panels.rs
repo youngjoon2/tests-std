@@ -5,7 +5,7 @@
 use gpui::TestAppContext;
 use hbs_workspace::{Language, NavTarget};
 
-use super::{assert_painted, painted, set_language};
+use super::{assert_painted, set_language};
 use hbs_view_source::OutlineState;
 
 use crate::scenario::{OUTLINE_PANEL, caret_at, open, outline_frame, shell, start_scenario};
@@ -60,33 +60,6 @@ fn the_outline_state_line_is_drawn_in_the_window_language(cx: &mut TestAppContex
     scratch.finish();
 }
 
-/// The problems panel's text layer row in one language, in its order: the layer's name and the
-/// first severity word, the other three severity words (the declared pairs of `ux.md` 3) after
-/// their counts, and the freshness word.
-const TEXT_LAYER: [[&str; 5]; 2] = [
-    [
-        "Text: Problem ",
-        ", Warning ",
-        ", Unresolved ",
-        ", Hint ",
-        " · Current",
-    ],
-    [
-        "텍스트: 문제 ",
-        ", 경고 ",
-        ", 풀리지 않음 ",
-        ", 힌트 ",
-        " · 현재",
-    ],
-];
-
-/// Whether `row` is the text layer row in the words of `words`.
-fn text_layer(row: &str, words: [&str; 5]) -> bool {
-    row.starts_with(words[0])
-        && row.ends_with(words[4])
-        && words[1..4].iter().all(|word| row.contains(word))
-}
-
 /// Catches the problems panel's labels (its title, the layer names and the severity words of
 /// `labels.rs`) drawn in Korean only, or a panel that keeps the old language after a change.
 #[gpui::test]
@@ -110,8 +83,16 @@ fn the_problems_panel_labels_are_drawn_in_the_window_language(cx: &mut TestAppCo
     let problems = h.read(|assembly, _| assembly.problems_view()).unwrap();
     let titles = [["Open documents"], ["열린 문서"]];
     let layers = [
-        ["Registry: ", "DUT profile and bench: "],
-        ["레지스트리: ", "DUT 프로필과 벤치: "],
+        [
+            "Text · 0",
+            "Registry · 0",
+            "DUT profile and bench: Unavailable (no DUT profile selected)",
+        ],
+        [
+            "텍스트 · 0",
+            "레지스트리 · 0",
+            "DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 고르지 않음)",
+        ],
     ];
     for (index, (language, _)) in super::LANGUAGES.into_iter().enumerate() {
         set_language(&mut h, language);
@@ -127,22 +108,16 @@ fn the_problems_panel_labels_are_drawn_in_the_window_language(cx: &mut TestAppCo
                 .filter_map(|row| row.label.as_ref().map(|label| label.to_string()))
                 .collect()
         });
-        assert!(
-            rows.iter().any(|row| text_layer(row, TEXT_LAYER[index])),
-            "{language:?}: {rows:?}"
+        assert_eq!(
+            rows,
+            [
+                "tests/clean.hbt",
+                layers[index][0],
+                layers[index][1],
+                layers[index][2]
+            ],
+            "{language:?}"
         );
-        assert!(
-            !rows
-                .iter()
-                .any(|row| text_layer(row, TEXT_LAYER[1 - index])),
-            "{language:?}: {rows:?}"
-        );
-        for prefix in layers[index] {
-            assert!(
-                rows.iter().any(|row| row.starts_with(prefix)),
-                "{language:?} {prefix}: {rows:?}"
-            );
-        }
     }
     drop(h);
     scratch.finish();
@@ -165,15 +140,29 @@ fn the_diagram_timeline_is_drawn_in_the_window_language(cx: &mut TestAppContext)
         &scratch.project_path("tests/wait.hbt"),
         b"test Wait\n  wait 1 s\n",
     );
-    open(&mut h, &scratch, "tests/wait.hbt", NavTarget::Start);
+    let doc = open(&mut h, &scratch, "tests/wait.hbt", NavTarget::Start);
     run(&mut h, hbstudio::COMMAND_VIEW_DIAGRAM);
+    let (view, wait_line) = h.read(|a, cx| {
+        let snapshot = a.models().documents().read(cx).snapshot(doc).unwrap();
+        (
+            a.diagram_view(&a.tab_of(doc).unwrap()).unwrap(),
+            crate::scenario::line_id(&snapshot.text, 2),
+        )
+    });
+    let short = ["Wait · 1 s", "대기 · 1 s"];
     for language in [Language::Korean, Language::English, Language::Korean] {
         let index = usize::from(language == Language::Korean);
         set_language(&mut h, language);
         let mut main = h.main_window();
         main.draw();
-        assert!(painted(&mut main, WAIT_MARK[index]), "{language:?}");
-        assert!(!painted(&mut main, WAIT_MARK[1 - index]), "{language:?}");
+        main.update(|window, cx| view.update(cx, |v, cx| v.select_line(wait_line, window, cx)))
+            .unwrap();
+        main.draw();
+        assert_painted(
+            &mut main,
+            &[short[index], WAIT_MARK[index]],
+            &[short[1 - index], WAIT_MARK[1 - index]],
+        );
     }
     drop(h);
     scratch.finish();

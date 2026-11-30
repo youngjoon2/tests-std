@@ -143,6 +143,15 @@ impl fmt::Display for TabIndexError {
 
 impl std::error::Error for TabIndexError {}
 
+/// Widths for the painted page at one font and viewport size. Replacing items
+/// discards the page, and moving the pointer does not remeasure file names.
+struct TabPageWidths {
+    visible: Range<usize>,
+    usable: f32,
+    font_size: f32,
+    widths: Vec<f32>,
+}
+
 /// A paged strip. One roving focus stays on the strip as its visible page changes.
 /// Items are supplied before rendering; only the visible page creates elements.
 ///
@@ -155,6 +164,8 @@ pub struct TabBar {
     items: Vec<TabItem>,
     /// The last replacement came from `set_items`: the tabs carry the two places.
     marked: bool,
+    compact: bool,
+    compact_fit: Option<(f32, f32, bool)>,
     /// The tab the pointer is over, from the tab's hover listener; only a painted tab
     /// counts.
     hovered: Option<usize>,
@@ -168,6 +179,7 @@ pub struct TabBar {
     next_focus: FocusHandle,
     bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     visible: Range<usize>,
+    page_widths: Option<TabPageWidths>,
     frame: Rc<RefCell<TabStripFrame>>,
 }
 
@@ -188,6 +200,8 @@ impl TabBar {
             dirty: dirty_indices(&items),
             items,
             marked: false,
+            compact: false,
+            compact_fit: None,
             hovered: None,
             appearance,
             focus: focus_handle(tab_index, cx),
@@ -195,7 +209,20 @@ impl TabBar {
             next_focus: focus_handle(tab_index, cx),
             bounds: Rc::new(Cell::new(None)),
             visible: 0..0,
+            page_widths: None,
             frame: Rc::new(RefCell::new(TabStripFrame::default())),
+        }
+    }
+
+    /// Center work tabs fit their captions and keep the active document's close control visible.
+    pub fn document_strip(
+        appearance: Entity<UiAppearance>,
+        tab_index: isize,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self {
+            compact: true,
+            ..Self::new(Vec::new(), appearance, tab_index, cx)
         }
     }
 
@@ -282,6 +309,8 @@ impl TabBar {
             || self.previous_focus.is_focused(window)
             || self.next_focus.is_focused(window);
         self.items = items;
+        self.page_widths = None;
+        self.compact_fit = None;
         self.marked = marked;
         self.dirty = dirty_indices(&self.items);
         self.selected = if self.items.is_empty() {
@@ -353,7 +382,94 @@ impl TabBar {
 /// The bounds of the dirty mark and of the close mark one tab painted in a frame.
 type MarkBounds = (Option<Bounds<Pixels>>, Option<Bounds<Pixels>>);
 
+// Insets inside the one-DIP tab border. The label and trailing marks share this space.
+const TAB_LEFT_INSET: f32 = 11.;
+const TAB_RIGHT_INSET: f32 = 9.;
+
 impl TabBar {
+    fn caption_width(item: &TabItem, viewport: f32, style: UiStyle, window: &Window) -> f32 {
+        let metrics = style.metrics;
+        let text = if item.label.chars().nth(255).is_some() {
+            viewport
+        } else {
+            let run = gpui::TextRun {
+                len: item.label.len(),
+                font: gpui::font(FONT_FAMILY),
+                ..Default::default()
+            };
+            f32::from(
+                window
+                    .text_system()
+                    .shape_line(item.label.clone(), px(metrics.ui_font_size()), &[run], None)
+                    .width,
+            )
+        };
+        let places = u8::from(item.dirty || item.closable) + u8::from(item.closable);
+        (text
+            + f32::from(metrics.scaled_px(TAB_LEFT_INSET + TAB_RIGHT_INSET))
+            + 2. * metrics.line()
+            + metrics.icon_size() * f32::from(places)
+            + 1.)
+            .ceil()
+    }
+
+    /// Stop as soon as a whole page cannot fit, even if the project has thousands of tabs.
+    fn captions_fit(&mut self, width: f32, style: UiStyle, window: &Window) -> bool {
+        let font_size = style.metrics.ui_font_size();
+        if let Some((old_width, old_size, fit)) = self.compact_fit
+            && old_width == width
+            && old_size == font_size
+        {
+            return fit;
+        }
+        let mut left = width;
+        let fit = self.items.iter().all(|item| {
+            left -= Self::caption_width(item, width, style, window);
+            left >= 0.
+        });
+        self.compact_fit = Some((width, font_size, fit));
+        fit
+    }
+
+    /// Reserve every visible tab's navigation slot first. Long labels share the
+    /// remaining strip space in proportion to their measured shortfall.
+    fn fit_visible_labels(&mut self, usable: f32, style: UiStyle, window: &Window) {
+        let metrics = style.metrics;
+        if self.page_widths.as_ref().is_some_and(|page| {
+            page.visible == self.visible
+                && page.usable == usable
+                && page.font_size == metrics.ui_font_size()
+        }) {
+            return;
+        }
+        let count = self.visible.len();
+        let minimum = if self.compact {
+            f32::from(metrics.scaled_px(TAB_LEFT_INSET + TAB_RIGHT_INSET)) + 2. * metrics.line()
+        } else {
+            metrics.tab_width()
+        };
+        let base = minimum.min(usable / count.max(1) as f32);
+        let spare = (usable - base * count as f32).max(0.);
+        let mut widths = vec![base; count];
+        if spare > 0. && self.marked {
+            for (width, item) in widths.iter_mut().zip(&self.items[self.visible.clone()]) {
+                *width = base.max(Self::caption_width(item, usable, style, window));
+            }
+            let requested: f32 = widths.iter().map(|w| w - base).sum();
+            if requested > spare {
+                for width in &mut widths {
+                    *width = base + (*width - base) * spare / requested;
+                }
+            }
+        }
+        self.page_widths = Some(TabPageWidths {
+            visible: self.visible.clone(),
+            usable,
+            font_size: metrics.ui_font_size(),
+            widths,
+        });
+    }
+
     /// The content of a tab of `set_items`: the dirty place, the label, the close place, the
     /// hover listener and the one tooltip of the tab.
     fn marked_tab(
@@ -393,11 +509,22 @@ impl TabBar {
             );
         }
         let close_label = item.label.clone();
+        // A clean work tab lends its reserved dirty slot to the close hit target. The cross
+        // sits near the title, while the full right edge and the dirty tab's width stay put.
+        let use_dirty_slot_for_close = self.compact && item.closable && !item.dirty;
         let mut close = slot()
+            .when(use_dirty_slot_for_close, |target| {
+                target
+                    .w(px(2. * metrics.icon_size()))
+                    .justify_start()
+                    .pl(metrics.scaled_px(4.))
+            })
             .id(("tab-close", index))
             .debug_selector(move || format!("tab-close:{close_label}"))
             .relative();
-        if item.closable && self.hovered == Some(index) {
+        if item.closable
+            && (self.hovered == Some(index) || (self.compact && self.selected == Some(index)))
+        {
             let marks = marks.clone();
             let appearance = self.appearance.clone();
             close = close
@@ -418,7 +545,13 @@ impl TabBar {
                     cx.emit(TabCloseRequested { index });
                     cx.stop_propagation();
                 }))
-                .child(Icon::Close.draw(theme, Token::Icon, metrics))
+                .child(
+                    div()
+                        .debug_selector(move || format!("tab-close-glyph-{index}"))
+                        .flex()
+                        .flex_shrink_0()
+                        .child(Icon::Close.draw(theme, Token::Icon, metrics)),
+                )
                 .child(
                     canvas(
                         |_, _, _| {},
@@ -433,6 +566,12 @@ impl TabBar {
         let first = item.tooltip.clone().unwrap_or_else(|| item.label.clone());
         let item_dirty = item.dirty;
         let appearance = self.appearance.clone();
+        let (before, after) = if self.compact {
+            (None, Some(dirty))
+        } else {
+            (Some(dirty), None)
+        };
+        let reserve_mark = (item.dirty || item.closable) && !use_dirty_slot_for_close;
         tab.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
             if *hovered {
                 this.hovered = Some(index);
@@ -446,16 +585,26 @@ impl TabBar {
             cx.new(|cx| Tooltip::localized(english, korean, appearance.clone(), cx))
                 .into()
         })
-        .child(dirty)
+        .when(reserve_mark, |tab| tab.children(before))
         .child(
             div()
                 .flex()
                 .flex_1()
                 .min_w_0()
                 .overflow_hidden()
-                .child(elided_text(item.label.clone(), style, false, Token::Text)),
+                .child(elided_text(
+                    item.label.clone(),
+                    style,
+                    crate::label_text::LabelRole::Body,
+                    if self.selected == Some(index) {
+                        Token::Text
+                    } else {
+                        Token::TextMuted
+                    },
+                )),
         )
-        .child(close)
+        .when(reserve_mark, |tab| tab.children(after))
+        .when(item.closable, |tab| tab.child(close))
     }
 }
 
@@ -516,14 +665,22 @@ impl Render for TabBar {
             .get()
             .map(|b| f32::from(b.size.width))
             .unwrap_or(metrics.tab_width());
-        let overflow = self.items.len() as f64 * f64::from(metrics.tab_width()) > f64::from(width);
+        let overflow = if self.compact {
+            !self.captions_fit(width, style, window)
+        } else {
+            self.items.len() as f64 * f64::from(metrics.tab_width()) > f64::from(width)
+        };
         let navigation_width = if overflow {
             metrics.button_height().min(width / 3.)
         } else {
             0.
         };
         let usable = (width - 2. * navigation_width).max(0.);
-        let capacity = ((usable / metrics.tab_width()).floor() as usize).max(1);
+        let capacity = if overflow {
+            ((usable / metrics.tab_width()).floor() as usize).max(1)
+        } else {
+            self.items.len().max(1)
+        };
         let start = self
             .selected
             .map(|index| index / capacity * capacity)
@@ -545,9 +702,7 @@ impl Render for TabBar {
             dirty_before,
             dirty_after,
         };
-        let tab_width = metrics
-            .tab_width()
-            .min(usable / self.visible.len().max(1) as f32);
+        self.fit_visible_labels(usable, style, window);
         if !overflow
             && (self.previous_focus.is_focused(window) || self.next_focus.is_focused(window))
         {
@@ -673,9 +828,14 @@ impl Render for TabBar {
                     )),
             );
         }
-        for index in self.visible.clone() {
+        let widths = self
+            .page_widths
+            .as_ref()
+            .map_or(&[][..], |page| page.widths.as_slice());
+        for (index, &tab_width) in self.visible.clone().zip(widths) {
             let active = self.selected == Some(index);
-            let focused = active && self.focus.is_focused(window);
+            let focused =
+                active && self.focus.is_focused(window) && window.last_input_was_keyboard();
             let painted = self.frame.clone();
             // The bounds of the two marks painted in this frame, written by the marks and read
             // by the tab's recorder, which paints after them.
@@ -692,7 +852,8 @@ impl Render for TabBar {
                 .flex_shrink_0()
                 .flex()
                 .items_center()
-                .px(px(metrics.padding()))
+                .pl(metrics.scaled_px(TAB_LEFT_INSET))
+                .pr(metrics.scaled_px(TAB_RIGHT_INSET))
                 .bg(theme.color(if active {
                     Token::TabActiveBackground
                 } else {
@@ -708,14 +869,32 @@ impl Render for TabBar {
             let tab = if self.marked {
                 self.marked_tab(tab, index, &marks, style, cx)
             } else {
-                tab.child(TruncatedLabel::new(
-                    ("tab-label", index),
-                    self.items[index].label.clone(),
-                    self.appearance.clone(),
-                ))
+                tab.child(
+                    TruncatedLabel::new(
+                        ("tab-label", index),
+                        self.items[index].label.clone(),
+                        self.appearance.clone(),
+                    )
+                    .color(if active {
+                        Token::Text
+                    } else {
+                        Token::TextMuted
+                    }),
+                )
             };
             root = root.child(
-                tab.child(
+                tab.map(|tab| {
+                    tab.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .right_0()
+                            .bottom_0()
+                            .w(px(metrics.line()))
+                            .bg(theme.color(Token::BorderVariant)),
+                    )
+                })
+                .child(
                     canvas(
                         |_, _, _| {},
                         move |bounds, _, _, _| {
@@ -982,6 +1161,145 @@ mod tooltip_tests {
         redraw(cx);
         redraw(cx);
         (bar, cx)
+    }
+
+    #[gpui::test]
+    fn work_tab_close_ink_follows_the_name_and_preserves_the_dirty_and_click_slots(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::metrics::FontSize;
+        cx.update(|cx| crate::install_fonts(cx).unwrap());
+        let (bar, win) = cx.add_window_view(|w, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+            TabBar::document_strip(look, 1, cx)
+        });
+        win.simulate_resize(size(px(720.), px(100.)));
+        let file = "boot.hbt";
+        let mut item = TabItem::new(file);
+        item.closable = true;
+        let closed = Rc::new(Cell::new(None));
+        let seen = closed.clone();
+        win.update(|_, cx| {
+            cx.subscribe(&bar, move |_, ev: &TabCloseRequested, _| {
+                seen.set(Some(ev.index))
+            })
+            .detach();
+        });
+        for font in [12, 14, 18, 24] {
+            win.update(|w, cx| {
+                let look = bar.read(cx).appearance.clone();
+                look.update(cx, |look, cx| {
+                    look.set_fonts(FontSize::new(font).unwrap(), FontSize::CONTENT_DEFAULT, cx)
+                });
+                bar.update(cx, |bar, cx| bar.set_items(vec![item.clone()], w, cx))
+                    .unwrap();
+            });
+            redraw(win);
+            redraw(win);
+            let tab = bar.read_with(win, |b, _| b.frame().tabs[0].clone());
+            let hit = tab.close_mark.unwrap();
+            let cross = win.debug_bounds("tab-close-glyph-0").unwrap();
+            let name = crate::label_text::take_painted_labels()
+                .into_iter()
+                .rev()
+                .find(|r| r.source == file)
+                .unwrap();
+            assert_eq!(name.painted, file);
+            let name_right = win.update(|w, _| {
+                let text = w.text_system();
+                let line = text.shape_line(
+                    file.into(),
+                    name.font_size,
+                    &[gpui::TextRun {
+                        len: file.len(),
+                        font: gpui::font(FONT_FAMILY),
+                        ..Default::default()
+                    }],
+                    None,
+                );
+                let run = line.runs.last().unwrap();
+                let glyph = run.glyphs.last().unwrap();
+                let ink = text
+                    .typographic_bounds(run.font_id, name.font_size, 't')
+                    .unwrap();
+                name.bounds.left() + glyph.position.x + ink.right()
+            });
+            // x.svg's 24-unit box has its first stroke at x=5 including the round cap.
+            let gap = cross.left() + cross.size.width * (5. / 24.) - name_right;
+            let ratio = font as f32 / 14.;
+            assert!((gap - px(9. * ratio)).abs() <= px(2.), "UI {font}: {gap:?}");
+            assert!(tab.dirty_mark.is_none());
+            assert!((hit.size.width - px(2. * font as f32)).abs() <= px(1.));
+            closed.set(None);
+            win.simulate_click(
+                gpui::point(hit.right() - px(1.), hit.center().y),
+                Modifiers::none(),
+            );
+            assert_eq!(closed.get(), Some(0));
+            let mut dirty = item.clone();
+            dirty.dirty = true;
+            win.update(|w, cx| bar.update(cx, |bar, cx| bar.set_items(vec![dirty], w, cx)))
+                .unwrap();
+            redraw(win);
+            let marked = bar.read_with(win, |b, _| b.frame().tabs[0].clone());
+            assert_eq!(marked.bounds, tab.bounds);
+            let dot = marked.dirty_mark.unwrap();
+            let target = marked.close_mark.unwrap();
+            assert!(dot.left() > name_right && dot.right() <= target.left());
+            assert_eq!(target.right(), hit.right());
+        }
+    }
+
+    /// The ordinary studio tabs have room for their full bilingual labels alongside a
+    /// closable file. A mutation that gives the panel labels permanent close/dirty slots
+    /// takes that space away. Inspect the text actually shaped for the tab, including any
+    /// ellipsis introduced by the measured layout.
+    #[gpui::test]
+    fn studio_tab_titles_are_painted_in_full_at_the_default_ui_size(cx: &mut TestAppContext) {
+        use crate::label_text::take_painted_labels;
+        cx.update(|cx| crate::install_fonts(cx).unwrap());
+        for labels in [
+            ["Welcome", "Review", "Pack manager", "action-event.hbt"],
+            ["환영", "검토", "팩 관리자", "전원_시동_측정_기록.csv"],
+        ] {
+            let mut items: Vec<_> = labels.iter().map(|word| TabItem::new(*word)).collect();
+            items[3].closable = true;
+            items[3].dirty = true;
+            let (bar, cx) = strip(items, 720., cx);
+            cx.update(|window, cx| {
+                bar.update(cx, |bar, cx| {
+                    bar.compact = true;
+                    bar.page_widths = None;
+                    bar.select(3, window, cx).unwrap();
+                })
+            });
+            take_painted_labels();
+            redraw(cx);
+            let text = take_painted_labels();
+            let tabs = bar.read_with(cx, |bar, _| bar.frame().tabs);
+            assert!(tabs[3].dirty_mark.is_some());
+            assert!(tabs[3].close_mark.is_some());
+            assert!(tabs[1].bounds.size.width < tabs[3].bounds.size.width);
+            assert!(tabs[3].bounds.right() <= px(720.));
+            for (index, label) in labels.iter().enumerate() {
+                let painted = text
+                    .iter()
+                    .find(|r| r.source == *label && r.painted == *label)
+                    .expect("studio tab title in full");
+                if index < 3 {
+                    let selector = Box::leak(format!("tab:{label}").into_boxed_str());
+                    let tab = cx.debug_bounds(selector).expect("whole tab");
+                    assert!(
+                        (painted.bounds.left() - tab.left() - px(12.)).abs() < px(1.),
+                        "{label} left inset"
+                    );
+                    assert!(
+                        (tab.right() - painted.bounds.right() - px(10.)).abs() < px(1.),
+                        "{label} right inset"
+                    );
+                }
+            }
+        }
     }
 
     /// Catches the empty strip's line drawn in Korean only or not following a change of

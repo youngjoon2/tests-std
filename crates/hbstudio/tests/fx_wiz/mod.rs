@@ -53,6 +53,13 @@ fn click(h: &mut AppHarness, selector: &str) {
     h.settle();
 }
 
+const BENCH_MORE: &str = "shell-panel-menu-hbstudio.panel.bench";
+
+fn choose_bench_action(h: &mut AppHarness, title: &str) {
+    click(h, BENCH_MORE);
+    click(h, &hbs_ui::text_selector(title));
+}
+
 /// Chooses the row of the finder on screen that `query` finds first.
 fn choose(h: &mut AppHarness, query: &str) {
     let shell = shell(h);
@@ -223,7 +230,7 @@ fn the_panels_discover_finds_addresses_and_only_setup_opens_the_wizard(cx: &mut 
         "{rows:?}"
     );
     assert!(peer.next_call().is_none());
-    click(&mut h, "bench-setup-label");
+    choose_bench_action(&mut h, "벤치 설정…");
     assert_eq!(overlay(&h).as_deref(), Some("dialog hbstudio.setup"));
     assert!(peer.next_call().is_none());
     drop(h);
@@ -277,7 +284,7 @@ fn a_press_without_a_dut_or_bench_goes_on_after_the_choice_with_its_confirmation
 
     // A dismissed finder ends the press: nothing now, nothing on a later choice.
     let (scratch, mut h, peer) = bench_project(cx, "fx-wiz-dismiss");
-    click(&mut h, "bench-inspect-label");
+    choose_bench_action(&mut h, "사전 점검 시작");
     assert_eq!(overlay(&h).as_deref(), Some(hbstudio::COMMAND_PICK_DUT));
     h.main_window().key("escape");
     h.settle();
@@ -413,12 +420,17 @@ fn the_bench_page_asks_for_the_panels_requests_by_the_panels_way(cx: &mut TestAp
         "bench-page-identify",
         "bench-page-connect",
         "bench-discover",
-        "bench-inspect",
         "bench-connect",
     ] {
         let selector = format!("{id}-unavailable:쓸 수 없음(벤치가 연결되어 있음)");
         assert!(is_drawn(&mut h, &selector), "{selector}");
     }
+    click(&mut h, BENCH_MORE);
+    let disabled = "menu-note:사전 점검 시작:쓸 수 없음(벤치가 연결되어 있음)";
+    assert!(is_drawn(&mut h, disabled));
+    click(&mut h, disabled);
+    assert!(peer.next_call().is_none());
+    h.main_window().key("escape");
     click(&mut h, "bench-page-connect-label");
     assert!(peer.next_call().is_none());
     drop(h);

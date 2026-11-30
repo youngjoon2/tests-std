@@ -57,8 +57,9 @@ pub struct ListFrame {
 ///
 /// The parent must give it a bounded height. The callback is called for visible
 /// rows and a constant number of representative measurements; it must be cheap.
-/// Every row is clipped to `UiMetrics::row_height()` and the available width.
+/// Rows use a uniform height at the configured UI scale and clip to the available width.
 pub struct VirtualList {
+    compact: bool,
     count: usize,
     selected: Option<usize>,
     empty_label: SharedString,
@@ -99,6 +100,7 @@ impl VirtualList {
         })
         .detach();
         Self {
+            compact: false,
             count,
             selected: None,
             empty_label: empty_label.into(),
@@ -109,6 +111,23 @@ impl VirtualList {
             renderer: Rc::new(renderer),
             copy: None,
             frame: Rc::new(RefCell::new(ListFrame::default())),
+        }
+    }
+
+    /// Compact code rows use 25 DIP at UI size 14, with room for one code line and its rule.
+    pub fn with_compact_rows(mut self) -> Self {
+        self.compact = true;
+        self
+    }
+
+    fn row_height(&self, style: UiStyle) -> Pixels {
+        if self.compact {
+            style
+                .metrics
+                .scaled_px(25.)
+                .max(px(style.metrics.content_font_size() + 1.))
+        } else {
+            px(style.metrics.row_height())
         }
     }
 
@@ -218,7 +237,7 @@ impl VirtualList {
             // T071: page movement belongs to the list, never to a focusable bar.
             // Keep the default (bar-less) list's existing keyboard contract.
             "pagedown" | "pageup" if self.scrollbar.is_some() => {
-                let height = self.appearance.read(cx).snapshot().metrics.row_height();
+                let height = f32::from(self.row_height(self.appearance.read(cx).snapshot()));
                 let page = (f32::from(self.scroll.0.borrow().base_handle.bounds().size.height)
                     / height)
                     .floor()
@@ -264,19 +283,20 @@ impl Render for VirtualList {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .bg(style.theme.color(Token::EditorBackground))
+            .bg(style.theme.color(Token::PanelBackground))
             .text_color(style.theme.color(Token::Text))
             .font_family(FONT_FAMILY)
-            .text_size(px(metrics.content_font_size()))
-            // The largest content font (24) still fits the smallest row (2 * 12).
+            .text_size(px(metrics.body_size()))
             // Callers may supply richer row elements, which remain clipped.
-            .line_height(px(metrics.content_font_size()))
+            .line_height(px(metrics.body_size()))
             .border(px(metrics.line()))
-            .border_color(style.theme.color(if self.focus.is_focused(window) {
-                Token::BorderFocused
-            } else {
-                Token::BorderTransparent
-            }))
+            .border_color(style.theme.color(
+                if self.focus.is_focused(window) && window.last_input_was_keyboard() {
+                    Token::BorderFocused
+                } else {
+                    Token::BorderTransparent
+                },
+            ))
             .on_key_down(cx.listener(Self::on_key))
             .child(
                 canvas(
@@ -308,6 +328,7 @@ impl Render for VirtualList {
 
         let frame = self.frame.clone();
         let renderer = self.renderer.clone();
+        let row_height = self.row_height(style);
         root = root.child(
             uniform_list(
                 "rows",
@@ -318,21 +339,24 @@ impl Render for VirtualList {
                         .map(|index| {
                             let painted = frame.clone();
                             let content = renderer(index, style, window, cx);
+                            let selected = this.selected == Some(index);
                             div()
                                 .id(index)
                                 .relative()
                                 .w_full()
-                                .h(px(metrics.row_height()))
+                                .h(row_height)
                                 .overflow_hidden()
                                 .flex()
                                 .items_center()
-                                .px(px(metrics.padding()))
-                                .bg(style.theme.color(if this.selected == Some(index) {
-                                    Token::GhostSelected
+                                .px(metrics.scaled_px(10.))
+                                .bg(if selected {
+                                    style.selected_row_color()
                                 } else {
-                                    Token::GhostBackground
-                                }))
-                                .hover(|row| row.bg(style.theme.color(Token::GhostHover)))
+                                    style.theme.color(Token::GhostBackground)
+                                })
+                                .when(!selected, |row| {
+                                    row.hover(|row| row.bg(style.theme.color(Token::GhostHover)))
+                                })
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     window.focus(&this.focus, cx);
                                     // This callback belongs to a row from the current frame. The
@@ -343,7 +367,10 @@ impl Render for VirtualList {
                                 .child(
                                     canvas(
                                         |_, _, _| {},
-                                        move |bounds, _, _, _| {
+                                        move |bounds, _, window, _| {
+                                            if selected {
+                                                style.paint_selected_row_outline(bounds, window);
+                                            }
                                             painted.borrow_mut().painted.push((index, bounds));
                                         },
                                     )
@@ -498,6 +525,57 @@ mod tests {
     }
 
     #[gpui::test]
+    fn compact_row_height_and_keyboard_pages_follow_ui_zoom(cx: &mut TestAppContext) {
+        use crate::metrics::FontSize;
+        let (view, visual) = cx.add_window_view(|window, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+            let mut list = VirtualList::new(
+                100,
+                "Empty",
+                look,
+                0,
+                |index, _, _, _| div().child(format!("Row {index}")).into_any_element(),
+                cx,
+            )
+            .with_compact_rows();
+            list.set_scrollbar(true, cx);
+            window.focus(&list.focus, cx);
+            list
+        });
+        visual.simulate_resize(size(px(400.), px(234.)));
+        let look = view.read_with(visual, |list, _| list.appearance.clone());
+        for (ui, content, wanted) in [(14, 15, 25.), (21, 16, 37.5), (12, 24, 25.)] {
+            look.update(visual, |look, cx| {
+                look.set_fonts(
+                    FontSize::new(ui).expect("UI"),
+                    FontSize::new(content).expect("code"),
+                    cx,
+                );
+            });
+            visual.simulate_keystrokes("home");
+            visual.run_until_parked();
+            visual.update(|w, cx| w.draw(cx).clear(cx));
+            let frame = view.read_with(visual, |list, _| list.frame());
+            assert!(frame.painted.len() >= 2);
+            assert!(
+                frame
+                    .painted
+                    .iter()
+                    .all(|(_, b)| (b.size.height - px(wanted)).abs() < px(0.02))
+            );
+            let page = (f32::from(frame.viewport.expect("viewport").size.height) / wanted).floor()
+                as usize;
+            visual.simulate_keystrokes("pagedown");
+            assert_eq!(
+                view.read_with(visual, |list, _| list.selected()),
+                Some(page)
+            );
+            visual.simulate_keystrokes("pageup");
+            assert_eq!(view.read_with(visual, |list, _| list.selected()), Some(0));
+        }
+    }
+
+    #[gpui::test]
     fn keyboard_movement_and_pointer_selection_reveal_real_rows(cx: &mut TestAppContext) {
         let (view, cx) = add_list(50_000, cx);
         cx.simulate_resize(size(px(400.), px(240.)));
@@ -556,9 +634,37 @@ mod tests {
     }
 
     #[gpui::test]
-    fn content_font_extremes_fit_independently_of_ui_row_scale(cx: &mut TestAppContext) {
+    fn selected_band_and_outline_survive_pointer_hover_in_both_themes(cx: &mut TestAppContext) {
+        use crate::theme::{Theme, ThemeMode};
+        let (view, cx) = add_list(4, cx);
+        let appearance = view.read_with(cx, |list, _| list.appearance.clone());
+        for (mode, theme) in [
+            (ThemeMode::Dark, Theme::Dark),
+            (ThemeMode::Light, Theme::Light),
+        ] {
+            appearance.update(cx, |appearance, cx| appearance.set_mode(mode, cx));
+            cx.run_until_parked();
+            let bounds = view.read_with(cx, |list, _| list.frame().painted[2].1);
+            cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+            cx.run_until_parked();
+            cx.update(|window, _| {
+                let band = bounds.scale(window.scale_factor());
+                let quads = window.painted_quads();
+                assert!(quads.iter().any(|q| q.bounds == band
+                    && q.background == gpui::solid_background(theme.selected_row_color())));
+                assert!(quads.iter().any(|q| q.bounds == band
+                    && q.border_color == theme.color(Token::BorderFocused)
+                    && q.border_widths.left == px(1.).scale(window.scale_factor())));
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn row_words_follow_the_body_scale_independently_of_content_font_extremes(
+        cx: &mut TestAppContext,
+    ) {
         use crate::{metrics::FontSize, theme::ThemeMode};
-        for (ui, content, row_height, text_height) in [(12, 24, 24., 24.), (24, 12, 48., 12.)] {
+        for (ui, content, row_height, text_height) in [(12, 24, 24., 10.5), (24, 12, 48., 21.)] {
             let text_bounds = Rc::new(RefCell::new(None));
             let record = text_bounds.clone();
             let (view, cx) = cx.add_window_view(|window, cx| {

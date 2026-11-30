@@ -46,7 +46,10 @@ fn the_folder_window_opens_the_chosen_folder_and_no_choice_does_nothing(cx: &mut
     });
     h.settle();
     main.draw();
-    assert_eq!(*explorer(&h).rows, *expected_explorer_after_open());
+    assert_eq!(
+        *explorer(&h).rows,
+        *expected_explorer_after_open(hbs_ui::UiLanguage::English)
+    );
     assert!(notices(&h).is_empty());
     drop(main);
     drop(h);

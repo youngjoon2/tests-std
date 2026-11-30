@@ -94,7 +94,7 @@ fn the_line_export_row_is_in_the_windows_language(cx: &mut TestAppContext) {
     let mut h = start_scenario(cx, &scratch, None);
     assert_eq!(
         reason(&mut h, "Results: Export selected record as line CSV").as_deref(),
-        Some("Unavailable (No record selected)")
+        Some("Unavailable (no record selected)")
     );
     drop(h);
     scratch.finish();

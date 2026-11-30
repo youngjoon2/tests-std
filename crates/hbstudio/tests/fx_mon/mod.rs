@@ -74,7 +74,7 @@ fn painted_rows(
 /// FR-UXB-18 through the assembly: in the monitor of a connected bench, the role is chosen from
 /// the roles the connection observed and the verb from those the registry's type declares, by
 /// typing and the keyboard; the verb's effect class from the registry is seen in its list, in
-/// the role's line and before [Manual request] as a warning (`energize`), and the request goes
+/// the role's line and before [Send] as a warning (`energize`), and the request goes
 /// to the station as before. Catches the fields as plain text again, the registry's class not
 /// reaching the monitor, and a send path changed by the pickers.
 #[gpui::test]
@@ -193,7 +193,7 @@ fn the_monitor_picks_role_and_verb_and_shows_the_effect_class_before_sending(
     assert_eq!(form.unavailable, None);
 
     // Sending is the station's request, once, as before.
-    click(&mut main, hbs_ui::text_selector("수동 요청"));
+    click(&mut main, hbs_ui::text_selector("보내기"));
     let Some(BenchCall::Manual(sent, _answer)) = peer.next_call() else {
         panic!("expected one manual call")
     };

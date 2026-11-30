@@ -21,10 +21,12 @@ use crate::rows::{ExplorerRow, ExplorerRowKind};
 #[derive(Clone, Debug)]
 pub struct ExplorerSource {
     inner: Arc<Inner>,
+    language: hbs_ui::UiLanguage,
 }
 
 #[derive(Debug)]
 struct Inner {
+    has_sections: bool,
     generation: Option<u64>,
     rows: Arc<[ExplorerRow]>,
     ids: Vec<SharedString>,
@@ -40,6 +42,15 @@ fn row_id(generation: Option<u64>, index: usize, row: &ExplorerRow) -> SharedStr
         Some(generation) => generation.to_string(),
         None => "-".to_owned(),
     };
+    if let ExplorerRowKind::ProfileDetail { ordinal } = row.kind {
+        return format!("{generation}.{:?}.profile.{ordinal}", row.entry).into();
+    }
+    if let ExplorerRowKind::Group { ordinal } = row.kind {
+        return format!("{generation}.{:?}.group.{ordinal}", row.entry).into();
+    }
+    if let ExplorerRowKind::Section { section, .. } = row.kind {
+        return format!("section.{section:?}").into();
+    }
     match (row.entry, row.test) {
         (Some(entry), Some(test)) => format!("{generation}.{entry}.{test}"),
         (Some(entry), None) => format!("{generation}.{entry}"),
@@ -76,7 +87,11 @@ impl ExplorerSource {
             open.push(index);
         }
         ExplorerSource {
+            language: Default::default(),
             inner: Arc::new(Inner {
+                has_sections: rows
+                    .iter()
+                    .any(|row| matches!(row.kind, ExplorerRowKind::Section { .. })),
                 generation,
                 rows,
                 ids,
@@ -84,6 +99,11 @@ impl ExplorerSource {
                 parents,
             }),
         }
+    }
+
+    pub(crate) fn with_language(mut self, language: hbs_ui::UiLanguage) -> Self {
+        self.language = language;
+        self
     }
 
     /// The generation the rows were built from.
@@ -114,7 +134,12 @@ impl TreeSource for ExplorerSource {
         let expanded = match row.kind {
             ExplorerRowKind::Folder { expanded } => Some(expanded),
             ExplorerRowKind::File { expanded } => expanded,
-            ExplorerRowKind::Link | ExplorerRowKind::Test | ExplorerRowKind::Issue => None,
+            ExplorerRowKind::Section { expanded, .. } => Some(expanded),
+            ExplorerRowKind::ProfileDetail { .. }
+            | ExplorerRowKind::Group { .. }
+            | ExplorerRowKind::Link
+            | ExplorerRowKind::Test
+            | ExplorerRowKind::Issue => None,
         };
         Some(TreeRow {
             id: self.inner.ids.get(index)?.clone(),
@@ -126,6 +151,65 @@ impl TreeSource for ExplorerSource {
         })
     }
 
+    fn visual_depth(&self, _: usize, depth: u16) -> u16 {
+        if self.inner.has_sections {
+            depth.saturating_sub(1)
+        } else {
+            depth.saturating_add(1)
+        }
+    }
+
+    fn row_label_style(&self, index: usize) -> hbs_ui::tree::TreeLabelStyle {
+        if self.inner.rows.get(index).is_some_and(|row| {
+            matches!(row.kind, ExplorerRowKind::ProfileDetail { .. }) && row.icon.is_none()
+        }) {
+            hbs_ui::tree::TreeLabelStyle::Description
+        } else {
+            hbs_ui::tree::TreeLabelStyle::Default
+        }
+    }
+    fn row_style(&self, index: usize) -> hbs_ui::tree::TreeRowStyle {
+        use hbs_ui::tree::{TreeDetailStyle, TreeRowStyle};
+        let Some(row) = self.inner.rows.get(index) else {
+            return TreeRowStyle::default();
+        };
+        let section = matches!(row.kind, ExplorerRowKind::Section { .. });
+        let selected = row.icon == Some(hbs_ui::icons::Icon::Device)
+            && row.note.as_deref() == Some(self.language.label("Selected", "고름"));
+        TreeRowStyle {
+            section,
+            detail: if section
+                || matches!(row.kind, ExplorerRowKind::File { .. })
+                    && row
+                        .note
+                        .as_ref()
+                        .is_some_and(|n| n.parse::<usize>().is_ok())
+            {
+                TreeDetailStyle::Count
+            } else if selected {
+                TreeDetailStyle::Accent
+            } else {
+                TreeDetailStyle::Note
+            },
+        }
+    }
+    fn row_tooltip(&self, index: usize) -> Option<SharedString> {
+        match self.inner.rows.get(index)?.kind {
+            ExplorerRowKind::Section { section, .. } => Some(section.hint(self.language).into()),
+            _ => None,
+        }
+    }
+    fn row_icon_color(&self, index: usize) -> Option<hbs_ui::theme::Token> {
+        use hbs_ui::{icons::Icon, theme::Token};
+        match self.inner.rows.get(index)?.icon? {
+            Icon::Test => Some(Token::SyntaxString),
+            Icon::Group => Some(Token::SyntaxKeyword),
+            Icon::Device => Some(Token::SyntaxNumber),
+            Icon::Role => Some(Token::TextAccent),
+            Icon::Warning => Some(Token::Warning),
+            _ => None,
+        }
+    }
     fn position(&self, id: &str) -> Option<usize> {
         self.inner.positions.get(id).copied()
     }

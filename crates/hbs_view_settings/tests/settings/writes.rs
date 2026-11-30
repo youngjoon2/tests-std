@@ -21,7 +21,6 @@ enum Drive {
     Enter(&'static str),
     /// A text, then focus leaves the field (`Tab`).
     Leave(&'static str),
-    StepDown,
     StepUp,
     /// `기본값으로`.
     Reset,
@@ -37,7 +36,7 @@ enum Drive {
 fn drive_of(name: &str) -> Drive {
     match name {
         "set_an_integer" => Drive::Enter("18"),
-        "set_keeps_comments_and_unknown_keys" => Drive::Choose(2),
+        "set_keeps_comments_and_unknown_keys" => Drive::Choose(0),
         "set_a_path_as_a_basic_string" => Drive::Enter(r"C:\hbs-fixture\에이전트 폴더\claude.exe"),
         "set_only_the_value_token" => Drive::Leave("22"),
         // The file's `0x10` is shown as `16`: the text `016` differs from it and is sixteen.
@@ -47,7 +46,7 @@ fn drive_of(name: &str) -> Drive {
         "set_with_bom_and_crlf" => Drive::Leave("20"),
         "set_without_a_final_line_break" => Drive::Enter("12"),
         "insert_after_the_last_line" => Drive::Enter("14"),
-        "insert_after_a_comment_on_the_last_line" => Drive::StepDown,
+        "insert_after_a_comment_on_the_last_line" => Drive::StepUp,
         "insert_with_crlf" => Drive::Enter("15"),
         "insert_takes_the_line_break_of_the_last_line" => Drive::Leave("13"),
         "insert_a_path_with_hangul_and_a_space" => {
@@ -85,9 +84,9 @@ fn assert_drive_fits(
     let fits = match (drive, change) {
         (Drive::Choose(index), SetChange::Set(SettingValue::Mode(mode))) => {
             [
-                ThemeModeSetting::System,
-                ThemeModeSetting::Light,
                 ThemeModeSetting::Dark,
+                ThemeModeSetting::Light,
+                ThemeModeSetting::System,
             ][index]
                 == *mode
         }
@@ -105,12 +104,11 @@ fn assert_drive_fits(
             SettingValue::Px(px) => text.parse::<u32>().ok() == Some(*px),
             SettingValue::Path(path) => text == &**path,
             // Setting 11 has no text field.
-            SettingValue::Flag(_) => false,
+            SettingValue::Flag(_) | SettingValue::Depth(_) => false,
         },
         (Drive::Toggle, SetChange::Set(SettingValue::Flag(flag))) => {
             key == SettingKey::AgentOperationsWithoutApproval && *flag != on
         }
-        (Drive::StepDown, SetChange::Set(SettingValue::Px(px))) => *px + 1 == shown,
         (Drive::StepUp, SetChange::Set(SettingValue::Px(px))) => *px == shown + 1,
         (Drive::Reset | Drive::EmptyEnter | Drive::ResetOff, SetChange::Reset) => true,
         _ => false,
@@ -122,7 +120,7 @@ fn assert_drive_fits(
 fn size_in_use(h: &mut SettingsHarness, key: SettingKey) -> u32 {
     match h.snapshot().values[key.index()].clone() {
         hbs_workspace::SettingState::Set(SettingValue::Px(px)) => px,
-        _ if key == SettingKey::UiFontSize => 16,
+        _ if key == SettingKey::UiFontSize => 14,
         _ => 15,
     }
 }
@@ -148,12 +146,7 @@ fn every_write_case_through_its_control_gives_the_bytes_of_the_case(cx: &mut Tes
         assert_drive_fits(case.name, case.key, drive, &case.change, shown, on);
         match drive {
             Drive::Choose(index) => {
-                focus_part(&mut h, case.key, Part::Control);
-                h.key("down");
-                for _ in 0..=index {
-                    h.key("down");
-                }
-                h.key("enter");
+                choose_segment(&mut h, case.key, index);
             }
             Drive::Enter(text) => enter(&mut h, case.key, text),
             Drive::Leave(text) => {
@@ -161,7 +154,6 @@ fn every_write_case_through_its_control_gives_the_bytes_of_the_case(cx: &mut Tes
                 put(&mut h, text);
                 h.key("tab");
             }
-            Drive::StepDown => press(&mut h, case.key, Part::StepDown),
             Drive::StepUp => press(&mut h, case.key, Part::StepUp),
             Drive::Reset => press(&mut h, case.key, Part::Reset),
             Drive::EmptyEnter => enter(&mut h, case.key, ""),
@@ -195,6 +187,167 @@ fn every_write_case_through_its_control_gives_the_bytes_of_the_case(cx: &mut Tes
             written.lines
         );
     }
+    h.finish();
+}
+
+#[gpui::test]
+fn a_stored_default_disables_reset_while_a_corrupt_value_stays_repairable(cx: &mut TestAppContext) {
+    let original = b"language = 'en' # keep\ntheme_mode = 'dark'\nbutton_depth = 'soft_shadow'\nui_font_size = 14\ncontent_font_size = 0\n";
+    let mut h = SettingsHarness::new(cx, Some(original));
+    h.draw();
+    for key in [
+        SettingKey::Language,
+        SettingKey::ThemeMode,
+        SettingKey::ButtonDepth,
+        SettingKey::UiFontSize,
+    ] {
+        let row = item(&mut h, key);
+        let reset = row
+            .buttons
+            .iter()
+            .find(|b| b.button == hbs_view_settings::ItemButton::Reset)
+            .unwrap();
+        assert_eq!(reset.disabled.as_deref(), Some("쓸 수 없음(이미 기본값임)"));
+        focus_part(&mut h, key, Part::Reset);
+        h.key("enter");
+        h.draw();
+    }
+    assert_eq!(h.scratch().settings_bytes().as_deref(), Some(&original[..]));
+    let corrupt = item(&mut h, SettingKey::ContentFontSize);
+    assert!(
+        corrupt
+            .lines
+            .iter()
+            .any(|line| line.kind == ItemLineKind::Invalid)
+    );
+    assert!(corrupt.buttons.last().unwrap().disabled.is_none());
+    focus_part(&mut h, SettingKey::ContentFontSize, Part::Reset);
+    h.key("enter");
+    h.draw();
+    assert_eq!(
+        h.scratch().settings_bytes().as_deref(),
+        Some(&original[..original.len() - b"content_font_size = 0\n".len()])
+    );
+    h.finish();
+}
+
+#[gpui::test]
+fn settings_header_navigation_language_and_footer_fit_the_confirmed_window(
+    cx: &mut TestAppContext,
+) {
+    let mut h = SettingsHarness::new(cx, None);
+    h.cx.simulate_resize(gpui::size(gpui::px(820.), gpui::px(520.)));
+    h.update(|view, _, cx| view.set_bench_status(Some("연결 안 됨".into()), cx));
+    h.draw();
+    let header = h.cx.debug_bounds("dialog-header").unwrap();
+    let footer = h.cx.debug_bounds("dialog-footer").unwrap();
+    let row = h.cx.debug_bounds("settings-category-0").unwrap();
+    let name = h.cx.debug_bounds("settings-category-label-0").unwrap();
+    let language = h.cx.debug_bounds("settings-language-field").unwrap();
+    let chevron = h.cx.debug_bounds("combo-chevron").unwrap();
+    assert_eq!(language.size.width, gpui::px(170.));
+    assert!(chevron.left() > language.center().x && chevron.right() <= language.right());
+    assert!(h.cx.debug_bounds("text:영어").is_some());
+    assert!(h.cx.debug_bounds("text:설정 — hbstudio").is_some());
+    assert!(
+        h.cx.debug_bounds("text:기본값: One Dark · 은은한 그림자 · UI 14")
+            .is_some()
+    );
+    assert!(h.cx.debug_bounds("bench-status-연결 안 됨").is_some());
+    assert!(header.bottom() <= row.top() && row.bottom() < footer.top());
+    assert!(name.left() - row.left() < gpui::px(15.));
+    assert!(footer.bottom() <= gpui::px(520.) && language.left() > row.right());
+    h.finish();
+}
+
+#[gpui::test]
+fn the_depth_choices_and_reset_share_one_row_at_default_and_plus_four(cx: &mut TestAppContext) {
+    use gpui::{px, size};
+    use hbs_ui::UiLanguage;
+
+    let mut h = SettingsHarness::new(cx, None);
+    h.cx.simulate_resize(size(px(820.), px(520.)));
+    for language in [UiLanguage::English, UiLanguage::Korean] {
+        let appearance = h.appearance.clone();
+        h.cx.update(|_, cx| {
+            appearance.update(cx, |look, cx| look.set_language(language, cx));
+        });
+        for (ui, content) in [(14, 15), (18, 19)] {
+            h.fonts(ui, content);
+            let panel = h.cx.debug_bounds("settings-items").unwrap();
+            let info = h.cx.debug_bounds("settings-info-2").unwrap();
+            let actions = h.cx.debug_bounds("settings-actions-2").unwrap();
+            let reset = h.cx.debug_bounds("settings-reset-2-label").unwrap();
+            assert!(
+                info.right() <= actions.left()
+                    && info.top() < actions.center().y
+                    && actions.center().y < info.bottom(),
+                "{language:?} {ui}: {info:?}, {actions:?}"
+            );
+            let mut right = actions.left();
+            for choice in [
+                "settings-choice-8-label",
+                "settings-choice-9-label",
+                "settings-choice-10-label",
+                "settings-choice-11-label",
+                "settings-reset-2-label",
+            ] {
+                let label = h.cx.debug_bounds(choice).unwrap();
+                assert!(
+                    label.left() >= right
+                        && label.right() <= panel.right()
+                        && label.size.width > px(0.),
+                    "{language:?} {ui}: {choice} {label:?}"
+                );
+                assert!(
+                    (label.center().y - reset.center().y).abs() <= px(1.),
+                    "{language:?} {ui}: {choice} {label:?}, {reset:?}"
+                );
+                right = label.right();
+            }
+        }
+    }
+    h.finish();
+}
+
+#[gpui::test]
+fn wheel_and_scrollbar_reveal_the_last_setting_above_the_fixed_footer(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, ScrollDelta, ScrollEvent, TouchPhase, point, px, size};
+
+    // Each unsupported stored value adds its genuine explanation to the Appearance page.
+    let mut h = SettingsHarness::new(
+        cx,
+        Some(b"language = 'unknown'\ntheme_mode = 'unknown'\nbutton_depth = 'unknown'\n"),
+    );
+    h.cx.simulate_resize(size(px(820.), px(520.)));
+    h.fonts(18, 19);
+    let viewport = h.cx.debug_bounds("settings-items").unwrap();
+    let footer = h.cx.debug_bounds("dialog-footer").unwrap();
+    assert!(viewport.bottom() <= footer.top());
+    let wheel = |h: &mut SettingsHarness, y| {
+        h.cx.simulate_event(ScrollEvent {
+            position: viewport.center(),
+            delta: ScrollDelta::Pixels(point(px(0.), px(y))),
+            modifiers: Modifiers::none(),
+            touch_phase: TouchPhase::Moved,
+            source: gpui::ScrollSource::default(),
+        });
+        h.draw();
+    };
+    let last_is_visible = |h: &mut SettingsHarness| {
+        h.cx.debug_bounds("settings-actions-4")
+            .is_some_and(|last| last.top() >= viewport.top() && last.bottom() <= footer.top())
+    };
+    assert!(!last_is_visible(&mut h));
+    wheel(&mut h, -2000.);
+    assert!(last_is_visible(&mut h));
+    wheel(&mut h, 2000.);
+    assert!(!last_is_visible(&mut h));
+    let end_of_track = point(viewport.right() - px(2.), viewport.bottom() - px(2.));
+    h.cx.simulate_click(end_of_track, Modifiers::none());
+    h.draw();
+    assert!(last_is_visible(&mut h));
+    assert_eq!(h.cx.debug_bounds("dialog-footer"), Some(footer));
     h.finish();
 }
 
@@ -370,12 +523,6 @@ fn a_refused_value_stays_in_the_field_with_its_reason_and_nothing_is_written(
         (SettingKey::UiFontSize, "열여덟", "값의 종류가 맞지 않음"),
         (SettingKey::UiFontSize, " 18", "값의 종류가 맞지 않음"),
         (SettingKey::ContentFontSize, "99999999999", "12~24 밖"),
-        // The view refuses a mode that is not one of the words, letter for letter.
-        (
-            SettingKey::ThemeMode,
-            "Dark",
-            "system, light, dark 가운데 하나가 아님",
-        ),
         // The workspace refuses a relative path; a path is not trimmed.
         (
             SettingKey::ClaudePath,
@@ -432,7 +579,7 @@ fn a_refused_value_stays_in_the_field_with_its_reason_and_nothing_is_written(
     h.draw();
     let reset = item(&mut h, SettingKey::UiFontSize);
     assert!(!has_refusal(&reset));
-    assert_eq!(reset.field, empty(Some("16")));
+    assert_eq!(reset.field, empty(Some("14")));
     // A new value of the key in the file ends it: the field follows the file.
     enter(&mut h, SettingKey::ContentFontSize, "99");
     h.draw();
@@ -449,6 +596,35 @@ fn a_refused_value_stays_in_the_field_with_its_reason_and_nothing_is_written(
     let followed = item(&mut h, SettingKey::ContentFontSize);
     assert!(!has_refusal(&followed));
     assert_eq!(followed.field, text("20"));
+    h.finish();
+}
+
+/// Tab visits the four controls in their painted left-to-right order.
+#[gpui::test]
+fn font_size_tab_order_decrements_edits_increments_and_resets(cx: &mut TestAppContext) {
+    let mut h = SettingsHarness::new(cx, Some(b"ui_font_size = 16\n"));
+    h.draw();
+    let key = SettingKey::UiFontSize;
+    focus_part(&mut h, key, Part::StepDown);
+    h.key("enter");
+    h.draw();
+    assert_eq!(item(&mut h, key).field, text("15"));
+    h.key("tab");
+    put(&mut h, "19");
+    h.key("enter");
+    h.draw();
+    assert_eq!(
+        h.scratch().settings_bytes().as_deref(),
+        Some(&b"ui_font_size = 19\n"[..])
+    );
+    h.key("tab");
+    h.key("enter");
+    h.draw();
+    assert_eq!(item(&mut h, key).field, text("20"));
+    h.key("tab");
+    h.key("enter");
+    h.draw();
+    assert!(h.scratch().settings_bytes().unwrap_or_default().is_empty());
     h.finish();
 }
 
@@ -505,10 +681,7 @@ fn the_window_appearance_is_not_changed_by_the_view(cx: &mut TestAppContext) {
     h.draw();
     let before = h.style();
     focus_part(&mut h, SettingKey::ThemeMode, Part::Control);
-    // Down opens the list, down twice more: `dark`.
-    for _ in 0..4 {
-        h.key("down");
-    }
+    // The first segment is One Dark.
     h.key("enter");
     enter(&mut h, SettingKey::UiFontSize, "24");
     enter(&mut h, SettingKey::ContentFontSize, "12");
@@ -521,11 +694,11 @@ fn the_window_appearance_is_not_changed_by_the_view(cx: &mut TestAppContext) {
     assert!(after.theme == before.theme);
     assert_eq!(
         (
-            after.metrics.ui_font_size(),
+            after.metrics.rem_pixels(1.),
             after.metrics.content_font_size()
         ),
         (
-            before.metrics.ui_font_size(),
+            before.metrics.rem_pixels(1.),
             before.metrics.content_font_size()
         )
     );
@@ -564,9 +737,9 @@ fn a_key_written_as_a_table_is_not_stored_and_says_why(cx: &mut TestAppContext) 
     let mut h = SettingsHarness::new(cx, Some(before));
     h.draw();
     focus_part(&mut h, SettingKey::ThemeMode, Part::Control);
-    // Down opens the list, down: `system`.
-    h.key("down");
-    h.key("down");
+    // The third segment follows the system.
+    h.key("tab");
+    h.key("tab");
     h.key("enter");
     h.draw();
     assert_eq!(
@@ -582,6 +755,79 @@ fn a_key_written_as_a_table_is_not_stored_and_says_why(cx: &mut TestAppContext) 
         )]
     );
     assert_eq!(h.scratch().settings_bytes().as_deref(), Some(&before[..]));
+    h.finish();
+}
+
+#[gpui::test]
+fn depth_segments_round_trip_each_word_and_reset_preserves_the_other_lines(
+    cx: &mut TestAppContext,
+) {
+    let before = b"# fixture\r\nbutton_depth = 'bad' # keep\r\nextra = 3\r\n";
+    let mut h = SettingsHarness::new(cx, Some(before));
+    h.draw();
+    let key = SettingKey::ButtonDepth;
+    let invalid = item(&mut h, key);
+    assert_eq!(invalid.field, empty(Some("soft_shadow")));
+    assert!(
+        invalid
+            .lines
+            .iter()
+            .any(|line| line.kind == ItemLineKind::Invalid
+                && line.text.contains("'bad'")
+                && line.text.contains("gradient"))
+    );
+    assert!(
+        invalid
+            .lines
+            .iter()
+            .any(|line| line.kind == ItemLineKind::DrawnWithDefault)
+    );
+    for (index, word) in ["flat", "bevel", "soft_shadow", "gradient"]
+        .into_iter()
+        .enumerate()
+    {
+        choose_segment(&mut h, key, index);
+        h.draw();
+        assert_eq!(item(&mut h, key).field, text(word));
+        assert_eq!(h.snapshot().button_depth().word(), word);
+        for (n, label) in [
+            "text:평평",
+            "text:베벨",
+            "text:은은한 그림자",
+            "text:그라데이션",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let bounds = h.cx.debug_bounds(label).unwrap();
+            let highlighted = h.cx.update(|window, _| {
+                let scale = window.scale_factor();
+                let selected_color = gpui::Hsla::from(gpui::rgba(0x363c46ff));
+                window.painted_quads().iter().any(|quad| {
+                    let close = |actual: f32, expected: gpui::Pixels| {
+                        (actual - f32::from(expected) * scale).abs() <= 1.
+                    };
+                    quad.background == selected_color.into()
+                        && close(quad.bounds.left().as_f32(), bounds.left())
+                        && close(quad.bounds.top().as_f32(), bounds.top())
+                        && close(quad.bounds.right().as_f32(), bounds.right())
+                        && close(quad.bounds.bottom().as_f32(), bounds.bottom())
+                })
+            });
+            assert_eq!(highlighted, n == index, "{word}: {label}");
+        }
+        assert_eq!(
+            h.scratch().settings_bytes().unwrap(),
+            format!("# fixture\r\nbutton_depth = \"{word}\" # keep\r\nextra = 3\r\n").as_bytes()
+        );
+    }
+    press(&mut h, key, Part::Reset);
+    h.draw();
+    assert_eq!(item(&mut h, key).field, empty(Some("soft_shadow")));
+    assert_eq!(
+        h.scratch().settings_bytes().unwrap(),
+        b"# fixture\r\nextra = 3\r\n"
+    );
     h.finish();
 }
 

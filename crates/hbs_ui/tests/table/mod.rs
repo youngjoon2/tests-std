@@ -17,12 +17,15 @@ struct Fixture {
     events: Recorder<TableEvent>,
     /// The rows and columns the cell callback was called for.
     cells: Rc<RefCell<BTreeSet<(usize, usize)>>>,
+    backgrounds: Rc<RefCell<BTreeSet<usize>>>,
 }
 
 /// A table of `rows` rows over the valid columns of the fixture, with focus in it.
 fn open(cx: &mut TestAppContext, rows: usize) -> Fixture {
     let cells = Rc::new(RefCell::new(BTreeSet::new()));
     let counted = cells.clone();
+    let backgrounds = Rc::new(RefCell::new(BTreeSet::new()));
+    let colored = backgrounds.clone();
     let mut harness = Harness::new(cx, &[], move |appearance, _, cx| {
         let columns = TableColumns::new(table_columns_valid()).unwrap();
         cx.new(|cx| {
@@ -38,6 +41,10 @@ fn open(cx: &mut TestAppContext, rows: usize) -> Fixture {
                 },
                 cx,
             )
+            .with_row_background(move |row| {
+                colored.borrow_mut().insert(row);
+                hbs_ui::theme::Token::EditorBackground
+            })
         })
     });
     let table = harness.part.clone();
@@ -48,6 +55,7 @@ fn open(cx: &mut TestAppContext, rows: usize) -> Fixture {
         harness,
         events,
         cells,
+        backgrounds,
     }
 }
 
@@ -88,6 +96,7 @@ fn fifty_thousand_rows_build_only_the_rows_of_the_viewport(cx: &mut TestAppConte
     let row_height = f.harness.style().metrics.row_height();
     for row in [0, 25_000, 49_999] {
         f.cells.borrow_mut().clear();
+        f.backgrounds.borrow_mut().clear();
         f.select(row).unwrap();
         let frame = f.frame();
         assert_selected_in_view(&frame, row);
@@ -109,6 +118,11 @@ fn fifty_thousand_rows_build_only_the_rows_of_the_viewport(cx: &mut TestAppConte
         // measures), each with its three columns.
         let painted: BTreeSet<usize> = frame.rows.iter().map(|(index, _)| *index).collect();
         let cells = f.cells.borrow().clone();
+        let backgrounds = f.backgrounds.borrow();
+        for index in &painted {
+            assert!(frame.selected == Some(*index) || backgrounds.contains(index));
+        }
+        assert!(backgrounds.iter().all(|i| painted.contains(i) || *i == 0));
         for &(index, column) in &cells {
             assert!(column < 3, "column {column}");
             assert!(

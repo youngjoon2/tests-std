@@ -26,30 +26,25 @@ fn subview(h: &AppHarness, doc: DocumentId) -> String {
             .to_owned()
     })
 }
-fn painted(h: &mut AppHarness, doc: DocumentId, badge: &str) -> Vec<(String, Option<String>)> {
-    let mut w = h.main_window();
-    w.draw();
-    w.draw();
-    assert!(
-        w.cx.debug_bounds(match badge {
-            "Read-only" => "format-badge-Read-only",
-            "읽기 전용" => "format-badge-읽기 전용",
-            _ => panic!("unexpected badge {badge}"),
-        })
-        .is_some(),
-        "{badge}"
-    );
+fn format_view(h: &AppHarness, doc: DocumentId) -> gpui::Entity<hbs_view_source::TestFormatView> {
     h.read(|a, cx| {
         let tab = a.tab_of(doc).unwrap();
-        let body = a
-            .shell()
+        a.shell()
             .unwrap()
             .read(cx)
             .subview_body_for_test(&tab)
             .unwrap()
             .downcast::<hbs_view_source::TestFormatView>()
             .ok()
-            .unwrap();
+            .unwrap()
+    })
+}
+fn painted(h: &mut AppHarness, doc: DocumentId) -> Vec<(String, Option<String>)> {
+    let mut window = h.main_window();
+    window.draw();
+    window.draw();
+    let body = format_view(h, doc);
+    h.cx.read(|cx| {
         body.read(cx)
             .painted_lines(cx)
             .into_iter()
@@ -88,6 +83,9 @@ fn import(h: &mut AppHarness, source: &Path, dest: &Path) {
 }
 fn export(h: &mut AppHarness, to_csv: bool, dest: &Path) {
     command(h, "hbstudio.test.export");
+    confirm_export(h, to_csv, dest);
+}
+fn confirm_export(h: &mut AppHarness, to_csv: bool, dest: &Path) {
     h.main_window().draw();
     for key in if to_csv {
         &["right", "right", "enter"][..]
@@ -117,7 +115,7 @@ fn formats_switch_without_editing_and_both_file_dialogs_use_the_same_conversion(
     let docs = h.read(|a, _| a.models().documents().clone());
     assert_eq!(subview(&h, doc), hbstudio::SUBVIEW_SOURCE);
     assert_eq!(
-        text_rows(painted(&mut h, doc, "Read-only")),
+        text_rows(painted(&mut h, doc)),
         CSV.lines()
             .map(|l| format!("{l}  ⟨LF⟩"))
             .collect::<Vec<_>>()
@@ -126,7 +124,7 @@ fn formats_switch_without_editing_and_both_file_dialogs_use_the_same_conversion(
     h.settle();
     assert_eq!(subview(&h, doc), "hbstudio.view.test-format");
     assert_eq!(
-        text_rows(painted(&mut h, doc, "Read-only")),
+        text_rows(painted(&mut h, doc)),
         HBT.lines().collect::<Vec<_>>()
     );
     command(&mut h, "hbstudio.test.switch-format");
@@ -171,17 +169,45 @@ fn formats_switch_without_editing_and_both_file_dialogs_use_the_same_conversion(
     .unwrap();
     h.settle();
     command(&mut h, "hbstudio.test.switch-format");
+    let mut window = h.main_window();
+    window.draw();
+    assert!(window.cx.debug_bounds("format-badge-Read-only").is_some());
+    crate::lang::assert_painted(
+        &mut window,
+        &[
+            "CSV form of imported.hbt",
+            "2 rows · 2 slots · edit in .hbt",
+            "Export as CSV…",
+        ],
+        &[],
+    );
+    let view = format_view(&h, imported);
+    let (frame, rows) = h.cx.read(|cx| view.read(cx).csv_frame(cx)).unwrap();
+    assert_eq!(frame.columns.len(), 8);
+    let cells: Vec<Vec<&str>> = rows
+        .iter()
+        .map(|row| row.iter().map(|cell| cell.as_str()).collect())
+        .collect();
     assert_eq!(
-        text_rows(painted(&mut h, imported, "Read-only")),
-        CSV.replace("waitTime=12", "waitTime=18")
-            .lines()
-            .collect::<Vec<_>>()
+        cells,
+        [
+            ["2", "1", "1", "Wait", "waitTime=18", "0", "대기", "line 4"],
+            ["3", "1", "2", "Wait", "waitTime=7", "0", "", "line 6"],
+        ]
     );
     scenario::press(&mut h, "ctrl-s");
     h.settle();
     assert_eq!(fs::read(&native).unwrap(), HBT.as_bytes());
     let edited = scratch.root().join("edited.csv");
-    export(&mut h, true, &edited);
+    let mut window = h.main_window();
+    window.draw();
+    let button = window.cx.debug_bounds("format-export-csv-label").unwrap();
+    window
+        .cx
+        .simulate_click(button.center(), gpui::Modifiers::none());
+    drop(window);
+    h.settle();
+    confirm_export(&mut h, true, &edited);
     assert_eq!(
         fs::read(&edited).unwrap(),
         CSV.replace("waitTime=12", "waitTime=18").as_bytes()
@@ -261,15 +287,13 @@ fn formats_switch_without_editing_and_both_file_dialogs_use_the_same_conversion(
     scratch.write(&scratch.project_path("bad.csv"), input.as_bytes());
     let bad = scenario::open(&mut h, &scratch, "bad.csv", NavTarget::Start);
     command(&mut h, "hbstudio.test.switch-format");
-    for (language, badge, leading) in [
+    for (language, leading) in [
         (
             hbs_workspace::Language::English,
-            "Read-only",
             "2 · Cannot convert (Unresolved: UnknownExample)",
         ),
         (
             hbs_workspace::Language::Korean,
-            "읽기 전용",
             "2 · 변환할 수 없음(풀리지 않음: UnknownExample)",
         ),
     ] {
@@ -283,7 +307,7 @@ fn formats_switch_without_editing_and_both_file_dialogs_use_the_same_conversion(
             })
             .unwrap();
         h.settle();
-        let rows = painted(&mut h, bad, badge);
+        let rows = painted(&mut h, bad);
         assert_eq!(rows.len(), 3, "{rows:?}");
         assert_eq!(
             rows[0].0,

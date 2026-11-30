@@ -150,8 +150,8 @@ fn the_settings_item_names_the_first_problem_and_counts_the_others() {
         settings_status(&all),
         Some(StatusLine::new(
             StatusKind::SettingsInvalid,
-            "잘못된 설정: 테마 모드 외 3건",
-            "잘못된 설정: 테마 모드 · 잘못된 설정: Copilot의 실행 파일 경로 · 디스크의 설정 파일이 바뀜 · 설정이 저장되지 않음: Claude의 실행 파일 경로"
+            "잘못된 설정: 테마 외 3건",
+            "잘못된 설정: 테마 · 잘못된 설정: Copilot의 실행 파일 경로 · 디스크의 설정 파일이 바뀜 · 설정이 저장되지 않음: Claude의 실행 파일 경로"
         ))
     );
     let changed = read(|s| s.changed_on_disk = true);

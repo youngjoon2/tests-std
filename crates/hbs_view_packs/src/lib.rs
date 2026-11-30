@@ -10,7 +10,7 @@ use gpui::{
 use hbs_catalog::{PackEntry, PackPlace, PackState, RegistrySnapshot};
 use hbs_station::{Known, PackAction, PackOperation as Op, PackReport, Station};
 use hbs_ui::{
-    Button, InputTextStyle, TextInput, TextInputEvent, UiAppearance,
+    Button, InputTextStyle, TextInput, TextInputEvent, TruncatedLabel, UiAppearance,
     icons::Icon,
     list::{ListSelection, VirtualList},
 };
@@ -29,13 +29,20 @@ use std::{
 
 #[derive(Clone)]
 struct Item {
+    columns: Option<(SharedString, SharedString, SharedString)>,
     label: SharedString,
     /// The icon of the state the row says (FR-UXB-10): its pack state, or a registry problem.
     icon: Option<Icon>,
     pack: Option<(usize, PackPlace)>,
 }
 /// One drawn line of the selected pack's detail, with the icon of a state it says.
-pub(crate) type DetailLine = (SharedString, Option<Icon>);
+#[derive(Clone, Debug)]
+struct DetailLine {
+    field: Option<(SharedString, SharedString)>,
+    text: SharedString,
+    icon: Option<Icon>,
+    heading: bool,
+}
 /// The icon of a pack state: a pack that runs as permitted is information, every other state
 /// is a warning (ux.md 3: the state words are not alone; a pack not permitted must not look
 /// like a permitted one).
@@ -50,24 +57,31 @@ fn state_icon(s: PackState) -> Icon {
 }
 /// A list or detail row: the icon of its state beside its words. The row carries the kit's
 /// status selector, `status:<icon file>:<words>`, for windowless tests.
-fn icon_row(text: SharedString, icon: Option<Icon>, style: hbs_ui::UiStyle) -> gpui::AnyElement {
-    let Some(icon) = icon else {
-        return div().child(text).into_any_element();
-    };
-    let token = match icon {
-        Icon::Warning => hbs_ui::theme::Token::Warning,
-        Icon::Error => hbs_ui::theme::Token::Error,
-        Icon::Success => hbs_ui::theme::Token::Success,
-        _ => hbs_ui::theme::Token::Info,
-    };
-    let words = text.clone();
+fn icon_row(
+    id: (&'static str, usize),
+    text: SharedString,
+    icon: Option<Icon>,
+    style: hbs_ui::UiStyle,
+    look: &Entity<UiAppearance>,
+) -> gpui::AnyElement {
     div()
-        .debug_selector(move || format!("status:{}:{words}", icon.file_name()))
         .flex()
+        .flex_1()
+        .min_w_0()
         .items_center()
         .gap_1()
-        .child(icon.draw(style.theme, token, style.metrics))
-        .child(text)
+        .when_some(icon, |row, icon| {
+            let token = match icon {
+                Icon::Warning => hbs_ui::theme::Token::Warning,
+                Icon::Error => hbs_ui::theme::Token::Error,
+                Icon::Success => hbs_ui::theme::Token::Success,
+                _ => hbs_ui::theme::Token::Info,
+            };
+            let words = text.clone();
+            row.debug_selector(move || format!("status:{}:{words}", icon.file_name()))
+                .child(icon.draw(style.theme, token, style.metrics).flex_shrink_0())
+        })
+        .child(TruncatedLabel::new(id, text, look.clone()).content_style(false))
         .into_any_element()
 }
 /// The words the pack manager shows of a pack's state (package AIC-F fix round 2, H2: the
@@ -108,6 +122,7 @@ pub struct PacksPanel {
     look: Entity<UiAppearance>,
     tab: isize,
     controls: Option<manager::Controls>,
+    install_open: bool,
     station: Option<Entity<Station>>,
     registries: Option<Entity<Registries>>,
     project: Option<PathBuf>,
@@ -136,13 +151,83 @@ impl PacksPanel {
         let visible = rows.clone();
         let copied = rows.clone();
         let list = cx.new(|cx| {
+            let row_look = look.clone();
             let mut list = VirtualList::new(
                 0,
                 lang.label("No packs to display", "표시할 팩 없음"),
                 look.clone(),
                 tab,
                 move |i, style, _, _| match visible.borrow().get(i) {
-                    Some(r) => icon_row(r.label.clone(), r.icon, style),
+                    Some(Item {
+                        columns: Some((name, place, state)),
+                        icon,
+                        label,
+                        ..
+                    }) => div()
+                        .when_some(*icon, |row, icon| {
+                            let words = label.clone();
+                            row.debug_selector(move || {
+                                format!("status:{}:{words}", icon.file_name())
+                            })
+                        })
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .gap(gpui::px(style.metrics.space()))
+                        .child(
+                            Icon::Pack
+                                .draw(style.theme, hbs_ui::theme::Token::Icon, style.metrics)
+                                .flex_shrink_0(),
+                        )
+                        .child(
+                            div().min_w_0().max_w(gpui::relative(0.5)).child(
+                                TruncatedLabel::new(
+                                    ("pack-name", i),
+                                    name.clone(),
+                                    row_look.clone(),
+                                )
+                                .with_tooltip(label.clone()),
+                            ),
+                        )
+                        .child(
+                            div().max_w(gpui::relative(0.15)).min_w_0().child(
+                                TruncatedLabel::new(
+                                    ("pack-place", i),
+                                    place.clone(),
+                                    row_look.clone(),
+                                )
+                                .secondary()
+                                .color(hbs_ui::theme::Token::TextMuted),
+                            ),
+                        )
+                        .child(div().flex_1().min_w_0())
+                        .children(icon.map(|icon| {
+                            icon.draw(
+                                style.theme,
+                                if icon == Icon::Warning {
+                                    hbs_ui::theme::Token::Warning
+                                } else {
+                                    hbs_ui::theme::Token::Info
+                                },
+                                style.metrics,
+                            )
+                            .flex_shrink_0()
+                        }))
+                        .child(
+                            div().flex_shrink_0().whitespace_nowrap().child(
+                                TruncatedLabel::new(
+                                    ("pack-state", i),
+                                    state.clone(),
+                                    row_look.clone(),
+                                )
+                                .secondary()
+                                .with_tooltip(label.clone()),
+                            ),
+                        )
+                        .into_any_element(),
+                    Some(r) => {
+                        icon_row(("pack-label", i), r.label.clone(), r.icon, style, &row_look)
+                    }
                     None => div().into_any_element(),
                 },
                 cx,
@@ -155,19 +240,72 @@ impl PacksPanel {
         let lines = detail.clone();
         let copied = detail.clone();
         let details = cx.new(|cx| {
+            let row_look = look.clone();
             let mut list = VirtualList::new(
                 0,
                 lang.label("No details for the selected pack", "선택한 팩의 상세 없음"),
                 look.clone(),
                 tab + 12,
                 move |i, style, _, _| match lines.borrow().get(i) {
-                    Some((text, icon)) => icon_row(text.clone(), *icon, style),
+                    Some(line) if line.heading => style
+                        .section(line.text.clone())
+                        .size_full()
+                        .into_any_element(),
+                    Some(DetailLine {
+                        field: Some((key, value)),
+                        icon,
+                        text,
+                        ..
+                    }) => style
+                        .section_row_with_label_width(
+                            key.clone(),
+                            if icon.is_some() {
+                                icon_row(("pack-value", i), value.clone(), *icon, style, &row_look)
+                            } else {
+                                TruncatedLabel::new(
+                                    ("pack-value", i),
+                                    value.clone(),
+                                    row_look.clone(),
+                                )
+                                .with_tooltip(text.clone())
+                                .into_any_element()
+                            },
+                            gpui::px(90.),
+                        )
+                        .into_any_element(),
+                    Some(line) if line.icon == Some(Icon::Info) => div()
+                        .flex()
+                        .items_center()
+                        .gap(style.metrics.scaled_px(5.))
+                        .child(Icon::Info.draw(
+                            style.theme,
+                            hbs_ui::theme::Token::TextMuted,
+                            style.metrics,
+                        ))
+                        .child(
+                            TruncatedLabel::new(
+                                ("pack-detail-label", i),
+                                line.text.clone(),
+                                row_look.clone(),
+                            )
+                            .secondary()
+                            .color(hbs_ui::theme::Token::TextMuted),
+                        )
+                        .into_any_element(),
+                    Some(line) => icon_row(
+                        ("pack-detail-label", i),
+                        line.text.clone(),
+                        line.icon,
+                        style,
+                        &row_look,
+                    ),
                     None => div().into_any_element(),
                 },
                 cx,
             );
+            list.set_scrollbar(true, cx);
             // Ctrl+C copies the chosen detail line as drawn (FR-UXB-13): a digest, a path.
-            list.set_copy_text(move |i, _| copied.borrow().get(i).map(|(text, _)| text.clone()));
+            list.set_copy_text(move |i, _| copied.borrow().get(i).map(|line| line.text.clone()));
             list
         });
         let mut last = lang;
@@ -213,6 +351,7 @@ impl PacksPanel {
             look,
             tab,
             controls: None,
+            install_open: false,
             station: None,
             registries: None,
             project: None,
@@ -369,15 +508,18 @@ impl PacksPanel {
                 .enumerate()
                 .flat_map(|(i, p)| {
                     p.places.iter().map(move |place| Item {
+                        columns: Some((
+                            format!("{} {}", p.id.as_str(), p.version).into(),
+                            place_name(lang, *place).into(),
+                            state(lang, p.state).into(),
+                        )),
                         icon: Some(state_icon(p.state)),
                         label: format!(
-                            "{} {} · {} · {} · {} · {}",
+                            "{} {} · {} · {}",
                             p.id.as_str(),
                             p.version,
                             place_name(lang, *place),
-                            state(lang, p.state),
-                            p.license,
-                            p.digest.as_str()
+                            state(lang, p.state)
                         )
                         .into(),
                         pack: Some((i, *place)),
@@ -386,6 +528,7 @@ impl PacksPanel {
                 .collect();
             rows.extend(source.registry.problems().iter().map(|p| {
                 Item {
+                    columns: None,
                     label: hbs_ui::ui_format!(
                         lang,
                         "Registry · {}",
@@ -436,7 +579,7 @@ impl PacksPanel {
             return;
         };
         let lang = self.look.read(cx).snapshot().language;
-        let lines: Arc<[DetailLine]> = entry_lines(lang, pack, place).into();
+        let lines: Arc<[DetailLine]> = entry_lines(lang, pack, place, &reg.registry).into();
         let n = lines.len();
         *self.detail.borrow_mut() = lines;
         self.details.update(cx, |l, cx| l.set_count(n, cx));
@@ -454,8 +597,53 @@ impl PacksPanel {
 /// The detail of a pack the registry lists, before any folder inspection: what the registry
 /// itself read (FR-UXB-23). [Inspect folder] adds what only the engine reads (the run lines,
 /// the interpreter, the files in the digest).
-fn entry_lines(lang: hbs_ui::UiLanguage, p: &PackEntry, place: PackPlace) -> Vec<DetailLine> {
-    let mut lines: Vec<DetailLine> = vec![
+fn entry_lines(
+    lang: hbs_ui::UiLanguage,
+    p: &PackEntry,
+    place: PackPlace,
+    registry: &hbs_catalog::Registry,
+) -> Vec<DetailLine> {
+    let contents = if p.selected {
+        let commands = registry
+            .commands()
+            .iter()
+            .filter(|c| match &c.origin {
+                hbs_catalog::CommandOrigin::Type(t) => p.types.binary_search(t).is_ok(),
+                hbs_catalog::CommandOrigin::Pack(id) => id == &p.id,
+                _ => false,
+            })
+            .count();
+        let twins = p
+            .types
+            .iter()
+            .filter_map(|t| registry.type_by_id(t))
+            .filter(|t| t.twin.is_some())
+            .count();
+        hbs_ui::ui_format!(
+            lang,
+            "{} types · {} drivers · {commands} commands · {twins} twins",
+            "타입 {}개 · 드라이버 {}개 · 명령 {commands}개 · 쌍둥이 {twins}개",
+            p.types.len(),
+            p.drivers.len()
+        )
+    } else {
+        lang.label(
+            "Unavailable (pack declarations not contributed)",
+            "쓸 수 없음(팩 선언이 등록되지 않음)",
+        )
+        .into()
+    };
+    let mut lines: Vec<(SharedString, Option<Icon>)> = vec![
+        (
+            format!(
+                "{} {} · {}",
+                p.id.as_str(),
+                p.version,
+                place_name(lang, place)
+            )
+            .into(),
+            None,
+        ),
         (
             format!("{} {} · {}", p.id.as_str(), p.version, p.digest.as_str()).into(),
             None,
@@ -486,6 +674,12 @@ fn entry_lines(lang: hbs_ui::UiLanguage, p: &PackEntry, place: PackPlace) -> Vec
             Some(Icon::Warning),
         ));
     }
+    lines.push((
+        format!("{} · {contents}", lang.label("Contents", "내용")).into(),
+        None,
+    ));
+    let driver_heading = lines.len();
+    lines.push((lang.label("Drivers", "드라이버").into(), None));
     for d in &p.drivers {
         lines.push((
             hbs_ui::ui_format!(
@@ -508,21 +702,62 @@ fn entry_lines(lang: hbs_ui::UiLanguage, p: &PackEntry, place: PackPlace) -> Vec
             None,
         ));
     }
-    for t in &p.types {
+    if p.drivers.is_empty() {
         lines.push((
-            hbs_ui::ui_format!(lang, "Type · {t}", "타입 · {t}").into(),
+            lang.label("No declared drivers", "선언된 드라이버 없음")
+                .into(),
             None,
         ));
     }
+    let types_heading = lines.len();
+    lines.push((lang.label("Types", "타입").into(), None));
+    for t in &p.types {
+        lines.push((t.to_string().into(), None));
+    }
     lines.push((
         lang.label(
-            "Inspect folder for the run lines, interpreter and files",
-            "실행 줄·인터프리터·파일은 폴더 검사로 봄",
+            "Inspect the folder for capability verification, run lines, interpreter and files",
+            "능력별 검증 수준·실행 줄·인터프리터·파일은 폴더 검사로 봄",
         )
         .into(),
         Some(Icon::Info),
     ));
     lines
+        .into_iter()
+        .enumerate()
+        .map(|(i, (text, icon))| DetailLine {
+            field: match i {
+                1 => Some((
+                    lang.label("Digest", "다이제스트").into(),
+                    p.digest.as_str().to_owned().into(),
+                )),
+                2 => Some((
+                    lang.label("Pack location", "팩 자리").into(),
+                    place_name(lang, place).into(),
+                )),
+                3 => Some((
+                    lang.label("Permission", "허용").into(),
+                    state(lang, p.state).into(),
+                )),
+                4 => Some((
+                    lang.label("License", "라이선스").into(),
+                    p.license.to_string().into(),
+                )),
+                n if n + 1 == driver_heading => Some((
+                    lang.label("Contents", "내용").into(),
+                    contents.clone().into(),
+                )),
+                _ => None,
+            },
+            text: if i == 0 {
+                lang.label("Pack", "팩").into()
+            } else {
+                text
+            },
+            icon,
+            heading: i == 0 || i == driver_heading || i == types_heading,
+        })
+        .collect()
 }
 /// The message line of a trust record that cannot be read for `reason`, in `lang`.
 fn trust_text(lang: hbs_ui::UiLanguage, reason: &str) -> SharedString {
@@ -548,14 +783,68 @@ impl Focusable for PacksPanel {
 }
 impl Render for PacksPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = self.look.read(cx).snapshot();
+        let lang = style.language;
+        let heading = self
+            .list
+            .read(cx)
+            .selected()
+            .and_then(|i| self.rows.borrow().get(i)?.pack)
+            .and_then(|(i, place)| {
+                let p = self.registry.as_ref()?.registry.packs().get(i)?;
+                Some(format!(
+                    "{} {} · {}",
+                    p.id.as_str(),
+                    p.version,
+                    place_name(lang, place)
+                ))
+            })
+            .filter(|_| self.report.is_none())
+            .unwrap_or_else(|| lang.label("Details", "상세").to_owned());
+        if let Some(dialog) = self.install_dialog(cx) {
+            return div()
+                .size_full()
+                .bg(style.theme.color(hbs_ui::theme::Token::EditorBackground))
+                .child(dialog);
+        }
         div()
             .size_full()
             .min_h_0()
             .flex()
             .flex_col()
-            .child(div().min_h_0().flex_1().child(self.list.clone()))
             .children(self.controls_view(cx))
             .children(self.message.clone())
-            .child(div().min_h_0().flex_1().child(self.details.clone()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_wrap()
+                    .child(
+                        div()
+                            .px(gpui::px(style.metrics.space()))
+                            .flex_grow(1.)
+                            .flex_basis(style.metrics.scaled_px(265.))
+                            .min_h(style.metrics.scaled_px(70.))
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(div().flex_1().min_h_0().child(self.list.clone())),
+                    )
+                    .child(
+                        style
+                            .section(heading)
+                            .flex_grow(1.)
+                            .flex_basis(style.metrics.scaled_px(375.))
+                            .min_h(style.metrics.scaled_px(155.))
+                            .min_w_0()
+                            .border_l_1()
+                            .border_color(style.theme.color(hbs_ui::theme::Token::Border))
+                            .flex()
+                            .flex_col()
+                            .children(self.permissions(cx))
+                            .child(div().min_h_0().flex_1().child(self.details.clone())),
+                    ),
+            )
     }
 }

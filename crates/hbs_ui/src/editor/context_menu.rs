@@ -31,10 +31,10 @@ pub const CONTEXT_PASTE: UiPhrase = UiPhrase::new("Paste", "붙여넣기");
 /// The label of the fourth clipboard item.
 pub const CONTEXT_SELECT_ALL: UiPhrase = UiPhrase::new("Select all", "모두 선택");
 /// Why cut and copy cannot be chosen: the selection is empty.
-pub const CONTEXT_NO_SELECTION: UiPhrase = UiPhrase::new("No selection", "선택 없음");
+pub const CONTEXT_NO_SELECTION: UiPhrase = UiPhrase::new("no selection", "선택 없음");
 /// Why paste cannot be chosen: the clipboard holds no text.
 pub const CONTEXT_NO_CLIPBOARD_TEXT: UiPhrase =
-    UiPhrase::new("No text on the clipboard", "클립보드에 글 없음");
+    UiPhrase::new("no text on the clipboard", "클립보드에 글 없음");
 
 /// The actions of the four clipboard items, in the order of [`DocumentEditor::clipboard_items`].
 /// The owner does the accepted one with `perform`.

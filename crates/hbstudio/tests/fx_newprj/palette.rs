@@ -85,7 +85,7 @@ fn the_palettes_new_project_opens_the_wizard_and_is_off_while_a_bench_is_connect
     scratch.finish();
 }
 
-/// The text of every `.rs` file under `dir`, by path.
+/// Product Rust sources. Handwritten fixtures independently specify the expected command IDs.
 fn sources(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
     let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
@@ -94,7 +94,9 @@ fn sources(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
     entries.sort();
     for path in entries {
         if path.is_dir() {
-            sources(&path, out);
+            if path.file_name().is_some_and(|name| name != "fixtures") {
+                sources(&path, out);
+            }
         } else if path.extension().is_some_and(|ext| ext == "rs") {
             let text = std::fs::read_to_string(&path)
                 .unwrap_or_else(|e| panic!("{}: {e}", path.display()));

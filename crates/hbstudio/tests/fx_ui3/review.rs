@@ -1,6 +1,6 @@
 //! FX-UI3 (FR judgment 96 on the FX-AI request 1): the change review opens as a tab of the
 //! center (as Zed shows an agent's changes in the editor area), the conversation stays in the
-//! auxiliary region, so the two are seen together on a first start. The former places of the
+//! right dock, so the two are seen together on a first start. The former places of the
 //! FX-AI rule stay: a layout an earlier build saved with the review in the right region or the
 //! auxiliary region opens it there.
 
@@ -57,7 +57,7 @@ fn shown(h: &mut AppHarness) -> [Option<String>; 5] {
 }
 
 /// Acceptance 3: on a first start, `대화: 열기` and then `검토: 변경 열기` leave the conversation
-/// shown in the auxiliary region and the review shown in the center, both drawn at once. Catches
+/// shown in the right dock and the review shown in the center, both drawn at once. Catches
 /// the review in the auxiliary region again (FX-AI's place: it took the conversation's place, so
 /// the two were never seen together) and a review that hides the conversation.
 #[gpui::test]
@@ -75,16 +75,11 @@ fn the_conversation_and_the_review_are_seen_together_on_a_first_start(cx: &mut T
         "{regions:?}"
     );
     assert_eq!(
-        regions[Region::Auxiliary.index()].as_deref(),
+        regions[Region::Right.index()].as_deref(),
         Some(CONVERSATION),
         "{regions:?}"
     );
-    // The command panel keeps the right region beside them.
-    assert_eq!(
-        regions[Region::Right.index()].as_deref(),
-        Some(hbstudio::PANEL_COMMAND),
-        "{regions:?}"
-    );
+    assert_eq!(regions[Region::Auxiliary.index()], None);
     drop(h);
     scratch.finish();
 }

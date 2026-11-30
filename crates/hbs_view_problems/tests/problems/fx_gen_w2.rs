@@ -71,8 +71,12 @@ fn a_finding_of_a_listed_profile_names_it_on_its_row(cx: &mut TestAppContext) {
     let rows: Vec<String> = frame(&mut h)
         .painted
         .iter()
+        .filter(|row| {
+            row.detail
+                .as_deref()
+                .is_some_and(|place| place.starts_with("20:"))
+        })
         .filter_map(|row| row.label.as_deref().map(str::to_owned))
-        .filter(|label| label.contains(" · unresolved · 20:"))
         .collect();
     assert_eq!(rows.len(), 2, "{rows:?}");
     assert_eq!(

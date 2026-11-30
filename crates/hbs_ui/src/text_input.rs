@@ -54,9 +54,13 @@ pub struct InputFrame {
 }
 
 pub struct TextInput {
+    trailing_icon: bool,
+    leading_icon: Option<crate::icons::Icon>,
+    inline_number: bool,
     focus: FocusHandle,
     appearance: Entity<UiAppearance>,
     role: InputTextStyle,
+    picker_query: bool,
     buffer: InputBuffer,
     value: SharedString,
     value_version: Rc<()>,
@@ -147,6 +151,7 @@ impl TextInput {
             focus,
             appearance,
             role,
+            picker_query: false,
             buffer: InputBuffer::default(),
             value: "".into(),
             value_version: Rc::new(()),
@@ -155,6 +160,9 @@ impl TextInput {
             dragging: false,
             pending: None,
             handoff_scheduled: false,
+            trailing_icon: false,
+            leading_icon: None,
+            inline_number: false,
             line: ShapedLine::default(),
             shaped_text: "".into(),
             shaped_mark: None,
@@ -172,6 +180,29 @@ impl TextInput {
         this.rebuild(window, cx);
         this
     }
+    /// An icon inside the left edge of the editable field.
+    pub fn with_leading_icon(mut self, icon: crate::icons::Icon) -> Self {
+        self.leading_icon = Some(icon);
+        self
+    }
+
+    /// An editable value between step buttons, centered and borderless at rest.
+    pub fn inline_number(mut self) -> Self {
+        self.inline_number = true;
+        self
+    }
+
+    pub(crate) fn with_trailing_icon(mut self) -> Self {
+        self.trailing_icon = true;
+        self
+    }
+
+    pub(crate) fn as_picker_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.picker_query = true;
+        self.rebuild(window, cx);
+        self.invalidate(window, cx);
+    }
+
     pub fn value(&self) -> &str {
         &self.value
     }
@@ -415,6 +446,7 @@ impl TextInput {
     fn rebuild(&mut self, window: &Window, cx: &App) {
         let style = self.appearance.read(cx).snapshot();
         let font_size = px(match self.role {
+            InputTextStyle::Ui if self.picker_query => style.metrics.title_size(),
             InputTextStyle::Ui => style.metrics.ui_font_size(),
             InputTextStyle::Content => style.metrics.content_font_size(),
         });
@@ -435,7 +467,7 @@ impl TextInput {
         }
         let color = style.theme.color(if self.disabled {
             Token::TextDisabled
-        } else if placeholder {
+        } else if placeholder && !self.inline_number {
             Token::TextPlaceholder
         } else {
             Token::Text
@@ -701,7 +733,12 @@ impl Element for InputElement {
                     scroll = scroll.max(end - width).min(start).max(px(0.));
                 }
             }
-            let origin = point(bounds.left() - scroll, bounds.top());
+            let offset = if input.inline_number {
+                ((width - line.width()) * 0.5).max(px(0.))
+            } else {
+                px(0.)
+            };
+            let origin = point(bounds.left() + offset - scroll, bounds.top());
             let range_bounds = |range: Range<usize>| {
                 Bounds::from_corners(
                     point(origin.x + line.x_for_index(range.start), bounds.top()),
@@ -715,16 +752,7 @@ impl Element for InputElement {
             let selection = input.buffer.selection();
             let selection = (!selection.is_empty()).then(|| range_bounds(selection));
             input.frame = InputFrame {
-                bounds: Some(Bounds::new(
-                    point(
-                        bounds.left() - input.font_size * 0.5 - px(1.),
-                        bounds.top() - input.font_size * 0.25 - px(1.),
-                    ),
-                    size(
-                        bounds.size.width + input.font_size + px(2.),
-                        bounds.size.height + input.font_size * 0.5 + px(2.),
-                    ),
-                )),
+                bounds: None,
                 viewport: Some(bounds),
                 caret: Some(caret),
                 composition: input.buffer.mark_range().map(range_bounds),
@@ -837,7 +865,7 @@ impl Render for TextInput {
         // selector, as every fixed text the kit paints.
         let placeholder = (self.buffer.text().is_empty() && !self.placeholder.is_empty())
             .then(|| self.placeholder.clone());
-        div()
+        let widget = div()
             .id("text-input")
             .when_some(placeholder, |input, words| {
                 input.debug_selector(move || crate::text_selector(&words))
@@ -851,20 +879,52 @@ impl Render for TextInput {
                 "HbsTextInput"
             })
             .cursor(CursorStyle::IBeam)
-            .border_1()
-            .border_color(style.theme.color(if self.focus.is_focused(window) {
-                Token::BorderFocused
-            } else if self.disabled {
-                Token::BorderDisabled
+            .relative()
+            .when(!self.picker_query && !self.inline_number, |field| {
+                field
+                    .border_1()
+                    .border_color(style.theme.color(if self.focus.is_focused(window) {
+                        Token::BorderFocused
+                    } else if self.disabled {
+                        Token::BorderDisabled
+                    } else {
+                        Token::Border
+                    }))
+                    .bg(style.theme.color(if self.disabled {
+                        Token::ElementDisabled
+                    } else {
+                        Token::ElementBackground
+                    }))
+            })
+            .when(self.inline_number, |field| {
+                field
+                    .border_1()
+                    .border_color(style.theme.color(if self.focus.is_focused(window) {
+                        Token::BorderFocused
+                    } else {
+                        Token::BorderTransparent
+                    }))
+            })
+            .px(if self.inline_number {
+                px(1.)
             } else {
-                Token::Border
-            }))
-            .bg(style.theme.color(if self.disabled {
-                Token::ElementDisabled
-            } else {
-                Token::ElementBackground
-            }))
-            .px(self.font_size * 0.5)
+                self.font_size * 0.5
+            })
+            .when_some(self.leading_icon, |field, icon| {
+                field.pl(px(style.metrics.rem_pixels(1.75))).child(
+                    div()
+                        .absolute()
+                        .left(px(style.metrics.padding()))
+                        .top_0()
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .child(icon.draw(style.theme, Token::TextMuted, style.metrics)),
+                )
+            })
+            .when(self.trailing_icon, |input| {
+                input.pr(px(style.metrics.rem_pixels(1.75)))
+            })
             .py(self.font_size * 0.25)
             .overflow_hidden()
             .on_key_down(cx.listener(Self::key_down))
@@ -877,6 +937,17 @@ impl Render for TextInput {
             .child(InputElement {
                 input: cx.entity(),
                 style,
+            });
+        let input = cx.entity();
+        div()
+            .w_full()
+            .flex_shrink_0()
+            .child(widget)
+            .on_children_prepainted(move |children, _, cx| {
+                // Borders and fractional font padding snap independently to device pixels.
+                input.update(cx, |input, _| {
+                    input.frame.bounds = children.first().copied()
+                });
             })
     }
 }

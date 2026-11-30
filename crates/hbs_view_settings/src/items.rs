@@ -1,4 +1,4 @@
-//! The two categories and the ten items of the settings window (`ux.md` 11; S2-CG plan 7.3
+//! The two categories and the eleven items of the settings window (`ux.md` 11; S2-CG plan 7.3
 //! items 1 and 2; `quality-rules.md` 2), and the four appearance settings an AI operation may
 //! set (contract 59 3.2 `set_setting`, ADR 0045 B 10; package AIC-S).
 
@@ -33,6 +33,8 @@ pub enum SettingsControl {
     /// `hbs_workspace::THEME_MODE_WORDS`.
     Mode,
     Language,
+    /// Four selectable relief styles (ADR 0053).
+    Depth,
     /// A font size: a numeric text input with a minus and a plus button.
     FontSize,
     /// An agent path: a text input.
@@ -48,14 +50,11 @@ pub struct SettingsItem {
     pub key: SettingKey,
     pub category: SettingsCategory,
     pub control: SettingsControl,
-    /// The item's name: the setting's name in the table of `quality-rules.md` 2, without its
-    /// code marks.
+    /// Korean display name from the settings screen.
     pub label: &'static str,
     english_label: &'static str,
     english_note: &'static str,
-    /// The item's description: what holds when the setting is empty, after the column
-    /// "비었을 때" of that table ([ours] wording). The search compares it with the query as it
-    /// compares the label.
+    /// Korean description. Search considers the label and description in both languages.
     pub note: &'static str,
 }
 
@@ -79,45 +78,54 @@ const CODEX_NOTE: &str = "Codex의 node.exe, 진입 파일, CLI 가운데 하나
 const APPROVAL_ENGLISH_NOTE: &str = "When on, change, run and bench AI operations do not wait for approval on the conversation's card. Arming, the confirmation of every AI bench run (the arming dialog or the bench run confirmation), accepting reviewed changes and the pre-run confirmation, the person's part of the new project wizard and the person-only actions stay as they are.";
 const APPROVAL_NOTE: &str = "켜면 바꿈·실행·벤치 등급의 AI 조작이 대화의 카드에서 허용을 기다리지 않는다. 무장 확인, AI 벤치 실행마다의 확인(무장 대화상자나 벤치 실행 확인), 변경 검토의 수락과 실행 전 확인, 새 프로젝트 마법사의 사람 몫, 사람만의 동작은 그대로다.";
 
-/// The ten items in the order the window shows them: the category 모양 first, then
+/// The eleven items in the order the window shows them: the category 모양 first, then
 /// 에이전트, each in the order of `ux.md` 11 (screen language, theme mode, UI font size,
 /// content font size; Claude, Codex `node.exe`, entry file and CLI, Copilot, then setting 11).
-pub const SETTINGS_ITEMS: [SettingsItem; 10] = [
+pub const SETTINGS_ITEMS: [SettingsItem; 11] = [
     SettingsItem {
         key: SettingKey::Language,
         english_label: "Language",
-        english_note: "Defaults to en (English).",
+        english_note: "Language of the screen text. The command line follows --lang.",
         category: SettingsCategory::Appearance,
         control: SettingsControl::Language,
-        label: "화면 언어",
-        note: "비었으면 en. 영어로 표시한다.",
+        label: "언어",
+        note: "화면에 표시할 언어입니다. 명령줄 언어는 --lang으로 정합니다.",
     },
     SettingsItem {
         key: SettingKey::ThemeMode,
-        english_label: "Theme mode",
-        english_note: "Defaults to system and follows the operating system appearance.",
+        english_label: "Theme",
+        english_note: "One Dark, One Light, or follow the system.",
         category: SettingsCategory::Appearance,
         control: SettingsControl::Mode,
-        label: "테마 모드",
-        note: "비었으면 system: OS의 밝기 모드를 따른다.",
+        label: "테마",
+        note: "One Dark, One Light 또는 시스템 테마를 고릅니다.",
+    },
+    SettingsItem {
+        key: SettingKey::ButtonDepth,
+        english_label: "Button depth",
+        english_note: "How buttons and floating surfaces stand out.",
+        category: SettingsCategory::Appearance,
+        control: SettingsControl::Depth,
+        label: "단추 입체감",
+        note: "단추와 떠 있는 면의 입체감을 정합니다.",
     },
     SettingsItem {
         key: SettingKey::UiFontSize,
         english_label: "UI font size",
-        english_note: "Defaults to 16. Spacing scales with this size.",
+        english_note: "Integer px, 12 to 24. Spacing scales with this size.",
         category: SettingsCategory::Appearance,
         control: SettingsControl::FontSize,
         label: "UI 글꼴 크기",
-        note: "비었으면 16. 간격도 이 크기에 비례한다.",
+        note: "12~24 사이의 정수(px)입니다. 간격도 이 크기에 비례합니다.",
     },
     SettingsItem {
         key: SettingKey::ContentFontSize,
         english_label: "Content font size",
-        english_note: "Defaults to 15.",
+        english_note: "Integer px, 12 to 24.",
         category: SettingsCategory::Appearance,
         control: SettingsControl::FontSize,
         label: "내용 글꼴 크기",
-        note: "비었으면 15.",
+        note: "12~24 사이의 정수(px)입니다.",
     },
     SettingsItem {
         key: SettingKey::ClaudePath,
@@ -180,14 +188,15 @@ pub fn settings_item(key: SettingKey) -> &'static SettingsItem {
     let index = match key {
         SettingKey::Language => 0,
         SettingKey::ThemeMode => 1,
-        SettingKey::UiFontSize => 2,
-        SettingKey::ContentFontSize => 3,
-        SettingKey::ClaudePath => 4,
-        SettingKey::CodexNodePath => 5,
-        SettingKey::CodexEntryPath => 6,
-        SettingKey::CodexCliPath => 7,
-        SettingKey::CopilotPath => 8,
-        SettingKey::AgentOperationsWithoutApproval => 9,
+        SettingKey::ButtonDepth => 2,
+        SettingKey::UiFontSize => 3,
+        SettingKey::ContentFontSize => 4,
+        SettingKey::ClaudePath => 5,
+        SettingKey::CodexNodePath => 6,
+        SettingKey::CodexEntryPath => 7,
+        SettingKey::CodexCliPath => 8,
+        SettingKey::CopilotPath => 9,
+        SettingKey::AgentOperationsWithoutApproval => 10,
     };
     &SETTINGS_ITEMS[index]
 }
@@ -230,7 +239,8 @@ impl AppearanceSetting {
             SettingKey::ThemeMode => Some(AppearanceSetting::ThemeMode),
             SettingKey::UiFontSize => Some(AppearanceSetting::UiFontSize),
             SettingKey::ContentFontSize => Some(AppearanceSetting::ContentFontSize),
-            SettingKey::ClaudePath
+            SettingKey::ButtonDepth
+            | SettingKey::ClaudePath
             | SettingKey::CodexNodePath
             | SettingKey::CodexEntryPath
             | SettingKey::CopilotPath

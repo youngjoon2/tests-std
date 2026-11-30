@@ -38,17 +38,18 @@ pub use finder::{
     FinderItem, FinderSpec, finder_more_reason,
 };
 pub use keymap::{
-    DEBUG_COMMANDS, DEDICATED_KEYS, KEYMAP, MakeSafe, RESERVED_KEYS, ShellAction, TEST_FORMAT_KEY,
+    DEBUG_COMMANDS, DEDICATED_KEYS, KEYMAP, MakeSafe, RESERVED_KEYS, RESET_ZOOM, ResetZoom,
+    ShellAction, TEST_FORMAT_KEY, ZOOM_IN, ZOOM_KEYS, ZOOM_OUT, ZoomIn, ZoomOut,
     install_debug_keymap, install_keymap,
 };
 pub use layout::{Layout, Visibility};
 pub use layout_text::{LAYOUT_TEXT_EXCERPT_MAX, LayoutTextError, layout_from_text, layout_to_text};
 pub use notice::ShellNotice;
 pub use prompt::PromptEvent;
-pub use registry::{Panel, RegistrationError, Registry, StatusItem};
+pub use registry::{Panel, PanelHeader, PanelMenuItem, RegistrationError, Registry, StatusItem};
 pub use shell::{
-    APP_NAME, BenchStatusStyle, CONTEXT_RESTORED, ContextChoice, LayoutChanged, Shell, ShellFrame,
-    ShellOverlay,
+    APP_NAME, BenchStatusStyle, CONTEXT_RESTORED, ContextChoice, DiagnosticCount, LayoutChanged,
+    Shell, ShellFrame, ShellOverlay,
 };
 pub use state::{
     INITIAL_SIZE, LayoutState, NATIVE_MIN, NoUsableDisplay, PlacementAdjusted, PreferredSize,

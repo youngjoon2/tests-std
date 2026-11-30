@@ -17,6 +17,7 @@ const DISCOVERY_FINDER: &str = "hbstudio.bench.discover-pick";
 type Wording = Box<dyn Fn(hbs_ui::UiLanguage) -> String>;
 #[derive(Clone)]
 pub(super) enum PathPurpose {
+    OpenFile,
     Folder,
     Document,
     Import,
@@ -83,6 +84,8 @@ enum LedgerRead {
     Project,
     /// The engine answered a recovery: what is left.
     Answer,
+    /// The user requested a fresh station snapshot from the Bench menu.
+    Manual,
 }
 /// FX-SAFE (FR judgment 96, FR-GAP-12): the prompt that named this PC's energization ledger,
 /// and the bench files waiting to be made safe without a connection. What the ledger holds is
@@ -241,6 +244,10 @@ impl Assembly {
         self.read_left_energized(LedgerRead::Start, cx);
         events
     }
+    pub(super) fn refresh_bench_ledger(&mut self, cx: &mut Context<Self>) {
+        self.read_left_energized(LedgerRead::Manual, cx);
+    }
+
     /// The energization ledger's channels left by an earlier session: at start they are named
     /// in a notice, with what to do: the bench panel lists them too, but only once it is opened
     /// (FR-GAP-12). A ledger that cannot be read says so. Every read is given to the station
@@ -295,7 +302,7 @@ impl Assembly {
         {
             self.say_left_energized(reading, why == LedgerRead::Start, cx);
         }
-        if why != LedgerRead::Answer {
+        if matches!(why, LedgerRead::Start | LedgerRead::Project) {
             self.offer_left_energized(cx);
         }
     }
@@ -1012,12 +1019,12 @@ impl Assembly {
         let b = &self.models.station.read(cx).snapshot().bench;
         // A recovery without a connection is said while it waits for the engine (FX-SAFE).
         let recovering = b.pending == Some(hbs_station::BenchOperation::Recover);
-        let status: Option<SharedString> =
+        let bench_state: SharedString = b
+            .status_in(crate::text::model_language(self.parts.look().language).labels())
+            .into();
+        let status =
             (b.window_close_target().is_some() || b.stale || b.selection_changed || recovering)
-                .then(|| {
-                    b.status_in(crate::text::model_language(self.parts.look().language).labels())
-                        .into()
-                });
+                .then(|| bench_state.clone());
         if self.bench.close.is_none() {
             let target = b.window_close_target();
             let reused = matches!((self.bench.close_target, target), (Some((old_generation, old_session)), Some((generation, session))) if generation != old_generation && session == old_session);
@@ -1035,7 +1042,7 @@ impl Assembly {
             shell.update(cx, |s, cx| s.set_bench_status(status.clone(), cx))
         });
         if let Some(v) = &self.settings_view {
-            v.update(cx, |v, cx| v.set_bench_status(status, cx));
+            v.update(cx, |v, cx| v.set_bench_status(Some(bench_state), cx));
         }
         // The connected bench is one input of the status bar's [안전 상태로] (FX-SAFE3).
         self.sync_settings_safety(cx);
@@ -1332,6 +1339,7 @@ impl Assembly {
                     PathPurpose::Import
                     | PathPurpose::ImportDestination(..)
                     | PathPurpose::Export(..) => self.file_path(kind, cx),
+                    PathPurpose::OpenFile => self.system_open_file(cx),
                     PathPurpose::Folder => self.system_folder(cx),
                     PathPurpose::Document => self.system_new_document(cx),
                     // Taken by the arm above.

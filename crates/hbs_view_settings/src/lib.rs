@@ -2,7 +2,7 @@
 //! the content of the settings window over the workspace's `Settings`. A view crate (plan
 //! G-8): it registers nothing and names no shell item and no other view.
 //!
-//! - `items`: the two categories and the ten items, with the control of each, and the four
+//! - `items`: the two categories and the eleven items, with the control of each, and the four
 //!   appearance settings an AI operation may set.
 //! - `keymap`: the three keys of the settings window and the function that binds them.
 //! - `text`: the fixed strings and the pure functions that word a state.
@@ -40,8 +40,8 @@ pub use text::{
     SETTINGS_RESET, SETTINGS_SEARCH_PLACEHOLDER, SETTINGS_SIZE_LARGEST, SETTINGS_SIZE_SMALLEST,
     SETTINGS_STEP_DOWN, SETTINGS_STEP_UP, SETTINGS_TREATED_AS_OFF, SETTINGS_UNKNOWN_HEADING,
     SETTINGS_WITHOUT_APPROVAL, SETTINGS_WRITING, broken_text_in, fault_text_in, field_failure_text,
-    invalid_banner_text_in, invalid_text_in, no_folder_text_in, not_stored_text_in,
-    path_reason_text_in, path_use_line_in, refusal_text_in, refused_text_in, too_large_text_in,
-    unavailable_in, unknown_row_text, unreadable_text_in,
+    invalid_banner_text_in, invalid_text_in, no_folder_reason_in, no_folder_text_in,
+    not_stored_text_in, path_reason_text_in, path_use_line_in, refusal_text_in, refused_text_in,
+    too_large_text_in, unavailable_in, unknown_row_text, unreadable_text_in,
 };
 pub use view::{SettingsServices, SettingsView, SettingsViewEvent};

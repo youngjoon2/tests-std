@@ -223,6 +223,30 @@ impl Fixture {
         );
     }
 }
+#[test]
+fn trailing_chevron_opens_and_closes_without_changing_text_or_preedit() {
+    let mut fixture = Fixture::new();
+    fixture.batch("", candidates(3)).unwrap();
+    let arrow = fixture.cx.debug_bounds("combo-chevron").unwrap();
+    let viewport = fixture
+        .input
+        .read_with(&fixture.cx, |input, _| input.frame().viewport.unwrap());
+    assert!(viewport.right() <= arrow.left());
+    assert!(arrow.size.width >= px(14.));
+    for expected in [true, false] {
+        fixture.cx.simulate_click(arrow.center(), Modifiers::none());
+        fixture.settle();
+        assert_eq!(fixture.open(), expected);
+        fixture.assert_input_focus();
+        assert_eq!(fixture.state().0, "");
+    }
+    fixture.mark("한");
+    fixture.cx.simulate_click(arrow.center(), Modifiers::none());
+    fixture.settle();
+    assert!(!fixture.open());
+    assert_eq!(fixture.state().1.as_deref(), Some("한"));
+}
+
 fn candidates(count: usize) -> Vec<ComboBoxCandidate> {
     (0..count)
         .map(|index| ComboBoxCandidate::new(format!("id-{index}"), format!("이름 Item {index}")))
@@ -305,7 +329,7 @@ fn pages_move_a_visible_page_and_skip_a_disabled_destination() {
     f.key("down");
     f.key("down");
     assert_eq!(f.active(), Some(0));
-    assert_eq!(f.frame().viewport.unwrap().size.height, px(336.));
+    assert_eq!(f.frame().viewport.unwrap().size.height, px(21. * 14.));
     f.key("pagedown");
     assert_eq!(f.active(), Some(7));
     f.assert_visible(7);
@@ -668,8 +692,8 @@ fn painted_rows_include_detail_reason_and_non_color_match_decoration() {
     let label = f.cx.debug_bounds("combo-label-0").unwrap();
     let detail = f.cx.debug_bounds("combo-detail-0").unwrap();
     let reason = f.cx.debug_bounds("combo-reason-0").unwrap();
-    assert_eq!(detail.size.height, px(16.));
-    assert_eq!(reason.size.height, px(16.));
+    assert_eq!(detail.size.height, px(14.));
+    assert_eq!(reason.size.height, px(14.));
     assert!(detail.top() >= label.bottom());
     assert!(reason.top() >= detail.bottom());
     assert!(reason.bottom() <= row.bounds.bottom());

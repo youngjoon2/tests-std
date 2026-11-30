@@ -13,28 +13,30 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gpui::{App, AppContext, Entity, WeakEntity, Window};
+use gpui::{
+    App, AppContext, Context, Entity, IntoElement, Render, SharedString, WeakEntity, Window,
+};
 use hbs_shell::{
     Availability, Command, CommandContext, FILE_FINDER, FinderId, OneLine, Panel, Region,
     RegistrationError, Registry, StatusItem, UNAVAILABLE_NO_DOCUMENT_TAB,
 };
 use hbs_ui::UiAppearance;
+use hbs_ui::icons::Icon;
 use hbs_ui::metrics::FontSize;
 use hbs_ui::theme::ThemeMode;
 use hbs_view_explorer::{
-    EXPLORER_TITLE, EXPLORER_TRUNCATED, EXPLORER_UNREADABLE, ExplorerServices, ExplorerView,
-    create_explorer,
+    EXPLORER_TRUNCATED, EXPLORER_UNREADABLE, ExplorerServices, ExplorerView, create_explorer,
 };
 use hbs_view_source::{OUTLINE_TITLE, OutlineView, SourceServices};
 use hbs_workspace::{
     ProjectState, SettingKey, SettingState, SettingValue, SettingsFile, SettingsSnapshot,
-    THEME_MODE_DEFAULT, ThemeModeSetting,
+    ThemeModeSetting,
 };
 
 use super::tabs::TabViews;
 use super::{Assembly, Models};
 use crate::commands::{
-    COMMAND_EDITOR_FIND, COMMAND_EDITOR_REPLACE, COMMAND_OPEN_SETTINGS_FILE, COMMAND_RESCAN, MENU,
+    COMMAND_EDITOR_FIND, COMMAND_EDITOR_REPLACE, COMMAND_OPEN_SETTINGS_FILE, COMMAND_RESCAN,
     UNAVAILABLE_NO_FOLDER, UNAVAILABLE_NO_SETTINGS_FILE, UNAVAILABLE_NO_SETTINGS_FOLDER,
     UNAVAILABLE_PENDING,
 };
@@ -44,6 +46,9 @@ use crate::commands_part2::{
 };
 use crate::items::{Item, StatusItemView};
 use crate::status::STATUS_ITEMS;
+
+#[path = "assembly_headers.rs"]
+mod headers;
 
 /// The id of the panel `탐색` (49.3 item 1). The shell keeps it in the layout state as the
 /// left region's active panel; it is not a word anyone reads [출발점].
@@ -67,6 +72,7 @@ pub(super) const FINDER_EMPTY: hbs_ui::UiPhrase =
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Look {
     pub(super) mode: ThemeMode,
+    pub(super) depth: hbs_ui::ButtonDepth,
     pub(super) language: hbs_ui::UiLanguage,
     pub(super) ui: FontSize,
     pub(super) content: FontSize,
@@ -77,10 +83,6 @@ impl Look {
     /// with the default of `quality-rules.md` 2 (49.9). The workspace's font range and
     /// defaults are the kit's (`surface/facts.rs`), so a size it gives is a kit size.
     pub(super) fn of(snapshot: &SettingsSnapshot) -> Look {
-        let mode = match snapshot.values.get(SettingKey::ThemeMode.index()) {
-            Some(SettingState::Set(SettingValue::Mode(mode))) => *mode,
-            _ => THEME_MODE_DEFAULT,
-        };
         let size = |key: SettingKey, default: FontSize| match snapshot.values.get(key.index()) {
             Some(SettingState::Set(SettingValue::Px(px))) => i32::try_from(*px)
                 .ok()
@@ -93,7 +95,13 @@ impl Look {
                 hbs_workspace::Language::English => hbs_ui::UiLanguage::English,
                 hbs_workspace::Language::Korean => hbs_ui::UiLanguage::Korean,
             },
-            mode: match mode {
+            depth: match snapshot.button_depth() {
+                hbs_workspace::ButtonDepthSetting::Flat => hbs_ui::ButtonDepth::Flat,
+                hbs_workspace::ButtonDepthSetting::Bevel => hbs_ui::ButtonDepth::Bevel,
+                hbs_workspace::ButtonDepthSetting::SoftShadow => hbs_ui::ButtonDepth::SoftShadow,
+                hbs_workspace::ButtonDepthSetting::Gradient => hbs_ui::ButtonDepth::Gradient,
+            },
+            mode: match snapshot.theme_mode() {
                 ThemeModeSetting::System => ThemeMode::System,
                 ThemeModeSetting::Light => ThemeMode::Light,
                 ThemeModeSetting::Dark => ThemeMode::Dark,
@@ -129,6 +137,7 @@ pub(super) struct WindowParts {
     pub(super) items: RefCell<Vec<(Item, Entity<StatusItemView>)>>,
     /// How many recent folders the assembly holds, for `프로젝트: 최근 폴더 열기`'s check.
     pub(super) recent: Cell<usize>,
+    pub(super) recent_paths: RefCell<Vec<gpui::SharedString>>,
 }
 
 impl WindowParts {
@@ -151,6 +160,7 @@ impl WindowParts {
             subviews: RefCell::default(),
             items: RefCell::new(Vec::new()),
             recent: Cell::new(0),
+            recent_paths: RefCell::default(),
         }
     }
 
@@ -179,6 +189,7 @@ impl WindowParts {
         let appearance = cx.new(|cx| {
             let mut appearance = UiAppearance::new(look.mode, look.ui, look.content, window, cx);
             appearance.set_language(look.language, cx);
+            appearance.set_depth(look.depth, cx);
             appearance
         });
         *self.appearance.borrow_mut() = Some(appearance.clone());
@@ -240,20 +251,20 @@ impl Fixed {
                 .ok_or(RegistrationError::EmptyName)?,
             run_dialog: hbs_shell::DialogId::new(crate::RUN_SETTINGS_DIALOG)
                 .ok_or(RegistrationError::EmptyName)?,
-            no_engine: bilingual("Engine location unknown", "엔진 자리를 모름")?,
-            running: bilingual("Running", "실행 중")?,
-            no_folder: bilingual("No open folder", UNAVAILABLE_NO_FOLDER)?,
-            unreadable: bilingual("Cannot read folder", EXPLORER_UNREADABLE)?,
+            no_engine: bilingual("engine location unknown", "엔진 자리를 모름")?,
+            running: bilingual("running", "실행 중")?,
+            no_folder: bilingual("no open folder", UNAVAILABLE_NO_FOLDER)?,
+            unreadable: bilingual("cannot read folder", EXPLORER_UNREADABLE)?,
             no_settings_folder: bilingual(
-                "Settings folder unknown",
+                "settings folder unknown",
                 UNAVAILABLE_NO_SETTINGS_FOLDER,
             )?,
-            no_settings_file: bilingual("No settings file", UNAVAILABLE_NO_SETTINGS_FILE)?,
-            pending: bilingual("Searching", UNAVAILABLE_PENDING)?,
-            no_document_tab: bilingual("No open document tab", UNAVAILABLE_NO_DOCUMENT_TAB)?,
-            no_packs: bilingual("Pack location unavailable", "팩 자리를 받지 않음")?,
-            no_subviews: bilingual("No subviews for this tab", "탭에 하위 보기가 없음")?,
-            no_such_view: bilingual("View unavailable for this tab", "이 탭에 해당 보기가 없음")?,
+            no_settings_file: bilingual("no settings file", UNAVAILABLE_NO_SETTINGS_FILE)?,
+            pending: bilingual("searching", UNAVAILABLE_PENDING)?,
+            no_document_tab: bilingual("no open document tab", UNAVAILABLE_NO_DOCUMENT_TAB)?,
+            no_packs: bilingual("pack location not provided", "팩 자리를 받지 않음")?,
+            no_subviews: bilingual("no subviews for this tab", "탭에 하위 보기가 없음")?,
+            no_such_view: bilingual("no such view for this tab", "이 탭에 해당 보기가 없음")?,
             format_id: view_id("hbstudio.view.test-format")?,
             csv_label: line("CSV")?,
             hbt_label: line(".hbt")?,
@@ -283,9 +294,9 @@ impl Fixed {
                 .ok_or(RegistrationError::EmptyName)?,
             recent_placeholder: bilingual("Choose a recent folder", "최근 폴더 고르기")?,
             recent_empty: bilingual("No matching folders", "일치하는 폴더 없음")?,
-            no_recent: bilingual("No recent folder", "최근 폴더 없음")?,
-            no_session: bilingual("No open agent session", "열린 에이전트 세션 없음")?,
-            closing_session: bilingual("Closing agent session", "에이전트 세션 닫는 중")?,
+            no_recent: bilingual("no recent folder", "최근 폴더 없음")?,
+            no_session: bilingual("no open agent session", "열린 에이전트 세션 없음")?,
+            closing_session: bilingual("closing agent session", "에이전트 세션 닫는 중")?,
         })
     }
 }
@@ -324,6 +335,88 @@ pub(super) const INTERACTION_COMMANDS: [(&str, &str, &str); 6] = [
         "테스트 파일 내보내기",
     ),
 ];
+/// A short piece of live header text, kept with the model that supplies it.
+pub(super) struct HeaderLabel {
+    value: Option<SharedString>,
+    appearance: Entity<UiAppearance>,
+}
+impl HeaderLabel {
+    fn following<T: 'static>(
+        source: &Entity<T>,
+        appearance: Entity<UiAppearance>,
+        value: impl Fn(&T, &App) -> Option<SharedString> + 'static,
+        cx: &mut App,
+    ) -> Entity<Self> {
+        cx.new(|cx| {
+            let initial = value(source.read(cx), cx);
+            cx.observe(source, move |label: &mut Self, source, cx| {
+                let next = value(source.read(cx), cx);
+                if label.value != next {
+                    label.value = next;
+                    cx.notify();
+                }
+            })
+            .detach();
+            Self {
+                value: initial,
+                appearance,
+            }
+        })
+    }
+
+    pub(super) fn observing<T: gpui::EventEmitter<E> + 'static, E: 'static>(
+        model: Entity<T>,
+        appearance: Entity<UiAppearance>,
+        value: impl Fn(&T) -> Option<SharedString> + 'static,
+        cx: &mut App,
+    ) -> Entity<Self> {
+        cx.new(|cx| {
+            let initial = value(model.read(cx));
+            cx.subscribe(&model, move |label: &mut Self, model, _: &E, cx| {
+                let next = value(model.read(cx));
+                if label.value != next {
+                    label.value = next;
+                    cx.notify();
+                }
+            })
+            .detach();
+            Self {
+                value: initial,
+                appearance,
+            }
+        })
+    }
+}
+impl Render for HeaderLabel {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use gpui::prelude::*;
+        gpui::div()
+            .flex()
+            .min_w_0()
+            .when_some(self.value.clone(), |row, label| {
+                let shown = label.clone();
+                row.debug_selector(move || format!("studio-header-label-{shown}"))
+                    .child(hbs_ui::TruncatedLabel::new(
+                        "header-label",
+                        label,
+                        self.appearance.clone(),
+                    ))
+            })
+    }
+}
+
+fn panel_tools<T: 'static>(
+    panel: &RefCell<Option<Entity<T>>>,
+    tools: impl FnOnce(&mut T, &mut Context<T>) -> gpui::AnyView,
+    cx: &mut App,
+) -> hbs_shell::PanelHeader {
+    let header = hbs_shell::PanelHeader::default();
+    match panel.borrow().as_ref() {
+        Some(view) => header.tools(view.update(cx, tools)),
+        None => header,
+    }
+}
+
 pub(super) fn registry(
     models: &Models,
     services: &SourceServices,
@@ -350,115 +443,218 @@ pub(super) fn registry(
         navigator: models.navigator.clone(),
     };
     let explorer_parts = Rc::clone(parts);
-    registry.add_panel(Panel::localized(
-        EXPLORER_PANEL,
-        "Explorer",
-        EXPLORER_TITLE,
-        Region::Left,
-        move |window, cx| {
-            let appearance = explorer_parts.appearance(window, cx);
-            let view = create_explorer(explorer_services, appearance, 0, window, cx);
-            *explorer_parts.explorer.borrow_mut() = Some(view.clone());
-            view
-        },
-    ))?;
+    let project = models.project.clone();
+    let project_header = Rc::clone(parts);
+    let explorer_context = models.context().clone();
+    let explorer_documents = models.documents.clone();
+    let explorer_analysis = models.analysis().cloned();
+    registry.add_panel(
+        Panel::localized(
+            EXPLORER_PANEL,
+            "Project",
+            "프로젝트",
+            Region::Left,
+            move |window, cx| {
+                let appearance = explorer_parts.appearance(window, cx);
+                let view = create_explorer(explorer_services, appearance, 0, window, cx);
+                view.update(cx, |view, cx| {
+                    view.bind_context(&explorer_context, cx);
+                    if let Some(analysis) = explorer_analysis {
+                        view.bind_documents(explorer_documents, analysis, cx);
+                    }
+                });
+                *explorer_parts.explorer.borrow_mut() = Some(view.clone());
+                view
+            },
+        )
+        .dock_icon(Icon::Folder, None)
+        .header(move |w, cx| {
+            let header = panel_tools(&project_header.explorer, ExplorerView::header_tools, cx);
+            header.subtitle(HeaderLabel::observing::<_, hbs_workspace::ProjectEvent>(
+                project,
+                project_header.appearance(w, cx),
+                |project| super::folder_root(&project.state()).map(|path| super::name_of(path)),
+                cx,
+            ))
+        }),
+    )?;
     // The outline follows the analysis; without it there is no panel (49.20 item 3, 49.22).
     if models.analysis().is_some() {
         let outline_parts = Rc::clone(parts);
         let outline_services = services.clone();
-        registry.add_panel(Panel::localized(
-            OUTLINE_PANEL,
-            "Outline",
-            OUTLINE_TITLE,
-            Region::Left,
-            move |window, cx| {
-                let appearance = outline_parts.appearance(window, cx);
-                let view =
-                    cx.new(|cx| OutlineView::new(outline_services, appearance, 0, window, cx));
-                *outline_parts.outline.borrow_mut() = Some(view.clone());
-                view
-            },
-        ))?;
+        let outline_header = parts.clone();
+        let documents = models.documents.clone();
+        registry.add_panel(
+            Panel::localized(
+                OUTLINE_PANEL,
+                "Outline",
+                OUTLINE_TITLE,
+                Region::Left,
+                move |window, cx| {
+                    let appearance = outline_parts.appearance(window, cx);
+                    let view =
+                        cx.new(|cx| OutlineView::new(outline_services, appearance, 0, window, cx));
+                    *outline_parts.outline.borrow_mut() = Some(view.clone());
+                    view
+                },
+            )
+            .dock_icon(Icon::Outline, None)
+            .header(move |window, cx| {
+                let mut header = hbs_shell::PanelHeader::default();
+                if let Some(view) = outline_header.outline.borrow().as_ref() {
+                    let appearance = outline_header.appearance(window, cx);
+                    header = header.subtitle(HeaderLabel::following(
+                        view,
+                        appearance,
+                        move |v, cx| {
+                            let snapshot = documents.read(cx).snapshot(v.document()?)?;
+                            Some(super::name_of(&snapshot.path))
+                        },
+                        cx,
+                    ));
+                }
+                header
+            }),
+        )?;
     }
     if let Some(analysis) = models.analysis() {
+        let command_header = parts.clone();
         let command_services = hbs_view_command::CommandServices::new(
             models.documents.clone(),
             models.navigator.clone(),
             analysis.clone(),
         );
         let panel = Rc::clone(parts);
-        registry.add_panel(Panel::localized(
-            crate::PANEL_COMMAND,
-            "Command",
-            "명령",
-            Region::Right,
-            move |window, cx| {
-                let view = hbs_view_command::create_command(
-                    command_services,
-                    panel.appearance(window, cx),
-                    0,
-                    window,
-                    cx,
-                );
-                *panel.command.borrow_mut() = Some(view.clone());
-                view
-            },
-        ))?;
+        registry.add_panel(
+            Panel::localized(
+                crate::PANEL_COMMAND,
+                "Command",
+                "명령",
+                Region::Right,
+                move |window, cx| {
+                    let view = hbs_view_command::create_command(
+                        command_services,
+                        panel.appearance(window, cx),
+                        0,
+                        window,
+                        cx,
+                    );
+                    *panel.command.borrow_mut() = Some(view.clone());
+                    view
+                },
+            )
+            .dock_icon(Icon::Command, None)
+            .header(move |window, cx| {
+                let mut header = hbs_shell::PanelHeader::default();
+                if let Some(view) = command_header.command.borrow().as_ref() {
+                    let appearance = command_header.appearance(window, cx);
+                    header = header.subtitle(HeaderLabel::following(
+                        view,
+                        appearance,
+                        |v, _| v.header_subtitle(),
+                        cx,
+                    ));
+                }
+                header
+            }),
+        )?;
+        let problems_header = parts.clone();
         let problem_services = hbs_view_problems::ProblemsServices::new(
             models.documents.clone(),
             models.navigator.clone(),
             analysis.clone(),
         );
         let panel = Rc::clone(parts);
-        registry.add_panel(Panel::localized(
-            crate::PANEL_PROBLEMS,
-            "Problems",
-            "문제",
-            Region::Bottom,
-            move |window, cx| {
-                let view = hbs_view_problems::create_problems(
-                    problem_services,
-                    panel.appearance(window, cx),
-                    0,
-                    window,
+        registry.add_panel(
+            Panel::localized(
+                crate::PANEL_PROBLEMS,
+                "Problems",
+                "문제",
+                Region::Bottom,
+                move |window, cx| {
+                    let view = hbs_view_problems::create_problems(
+                        problem_services,
+                        panel.appearance(window, cx),
+                        0,
+                        window,
+                        cx,
+                    );
+                    *panel.problems.borrow_mut() = Some(view.clone());
+                    view
+                },
+            )
+            .dock_icon(Icon::Warning, Some("Ctrl+Shift+M"))
+            .header(move |_, cx| {
+                panel_tools(
+                    &problems_header.problems,
+                    hbs_view_problems::ProblemsView::header_tools,
                     cx,
-                );
-                *panel.problems.borrow_mut() = Some(view.clone());
-                view
-            },
-        ))?;
+                )
+            }),
+        )?;
     }
     let parts_bench = Rc::clone(parts);
+    let bench_header = parts.clone();
+    let bench_context = models.context().clone();
+    let bench_documents = models.documents.clone();
     let station = models.station.clone();
     let machine_root = models.machine_root.clone();
-    registry.add_panel(Panel::localized(
-        "hbstudio.panel.bench",
-        "Bench",
-        "벤치",
-        Region::Left,
-        move |w, cx| {
-            let look = parts_bench.appearance(w, cx);
-            let view =
-                cx.new(|cx| hbs_view_bench::BenchPanel::new(station, machine_root, look, 0, cx));
-            *parts_bench.bench.borrow_mut() = Some(view.clone());
-            view
-        },
-    ))?;
-    // The conversation is a panel of the auxiliary region (design 16, 6.2; `ux.md` 1): the
-    // command panel keeps the right region beside it (FR-UXB-24). The review is a tab of the
-    // center, so the two are seen together (FX-UI3, FR judgment 96 on the FX-AI request 1: as Zed
-    // shows an agent's changes in the editor area). Earlier builds registered both in the right
-    // region, and the review then in the auxiliary region; a saved layout that still shows one
-    // in a former place opens it there (`Panel::formerly_in`, judgment 96 wave 3: no hidden
-    // move).
+    registry.add_panel(
+        Panel::localized(
+            "hbstudio.panel.bench",
+            "Bench",
+            "벤치",
+            Region::Left,
+            move |w, cx| {
+                let look = parts_bench.appearance(w, cx);
+                let view = cx
+                    .new(|cx| hbs_view_bench::BenchPanel::new(station, machine_root, look, 0, cx));
+                view.update(cx, |panel, cx| {
+                    panel.bind_context(&bench_context, &bench_documents, cx)
+                });
+                *parts_bench.bench.borrow_mut() = Some(view.clone());
+                view
+            },
+        )
+        .header(move |w, cx| {
+            let mut header = hbs_shell::PanelHeader::default();
+            if let Some(view) = bench_header.bench.borrow().as_ref() {
+                let look = bench_header.appearance(w, cx);
+                header = header.subtitle(HeaderLabel::following(
+                    view,
+                    look,
+                    |v, _| v.header_subtitle(),
+                    cx,
+                ));
+            }
+            header
+        })
+        .dock_icon(Icon::Bench, None)
+        .header_menu_commands(
+            hbs_ui::UiPhrase::new("Bench", "벤치"),
+            &[
+                crate::COMMAND_BENCH_SETUP,
+                crate::COMMAND_PICK_BENCH,
+                super::menu::BENCH_PAGE,
+                crate::COMMAND_BENCH_PREFLIGHT,
+                crate::COMMAND_BENCH_CLOSE,
+                crate::COMMAND_BENCH_KEEP,
+                crate::COMMAND_BENCH_PERMIT,
+                super::menu::LEDGER_READ,
+            ],
+        ),
+    )?;
+    // Command and conversation share the right dock. Preserve either former region
+    // when restoring the review, and the former auxiliary conversation placement.
     let panel = parts.clone();
     let assist = models.assist.clone();
+    let chat_header = parts.clone();
     registry.add_panel(
         Panel::localized(
             super::assist::CONVERSATION,
             "Conversation",
             "대화",
-            Region::Auxiliary,
+            Region::Right,
             move |w, cx| {
                 let style = panel.appearance(w, cx);
                 let view = cx
@@ -467,7 +663,9 @@ pub(super) fn registry(
                 view
             },
         )
-        .formerly_in(Region::Right),
+        .header(move |_, cx| headers::conversation(&chat_header, cx))
+        .dock_icon(Icon::Conversation, None)
+        .formerly_in(Region::Auxiliary),
     )?;
     let panel = parts.clone();
     let assist = models.assist.clone();
@@ -487,6 +685,8 @@ pub(super) fn registry(
         .formerly_in(Region::Right)
         .formerly_in(Region::Auxiliary),
     )?;
+    let results_header = parts.clone();
+    let results_host = assembly.clone();
     let results_services = hbs_view_results::ResultsServices::new(
         models.runs.clone(),
         models.documents.clone(),
@@ -494,6 +694,7 @@ pub(super) fn registry(
     );
     let panel = Rc::clone(parts);
     if let Some(analysis) = models.analysis() {
+        let run_header = parts.clone();
         let services = hbs_view_run::RunServices::new(
             models.station.clone(),
             models.runs.clone(),
@@ -504,41 +705,49 @@ pub(super) fn registry(
             models.project.clone(),
         );
         let panel = Rc::clone(parts);
-        registry.add_panel(Panel::localized(
-            crate::PANEL_RUN,
-            "Run and debug",
-            "실행·디버그",
+        registry.add_panel(
+            Panel::localized(
+                crate::PANEL_RUN,
+                "Run and debug",
+                "실행·디버그",
+                Region::Bottom,
+                move |window, cx| {
+                    let view = hbs_view_run::create_run_panel(
+                        services,
+                        panel.appearance(window, cx),
+                        0,
+                        window,
+                        cx,
+                    );
+                    *panel.run.borrow_mut() = Some(view.clone());
+                    view
+                },
+            )
+            .header(move |_, cx| headers::run(&run_header, cx))
+            .dock_icon(Icon::Run, None),
+        )?;
+    }
+    registry.add_panel(
+        Panel::localized(
+            crate::PANEL_RESULTS,
+            "Results",
+            "결과",
             Region::Bottom,
             move |window, cx| {
-                let view = hbs_view_run::create_run_panel(
-                    services,
+                let view = hbs_view_results::create_results(
+                    results_services,
                     panel.appearance(window, cx),
                     0,
                     window,
                     cx,
                 );
-                *panel.run.borrow_mut() = Some(view.clone());
+                *panel.results.borrow_mut() = Some(view.clone());
                 view
             },
-        ))?;
-    }
-    registry.add_panel(Panel::localized(
-        crate::PANEL_RESULTS,
-        "Results",
-        "결과",
-        Region::Bottom,
-        move |window, cx| {
-            let view = hbs_view_results::create_results(
-                results_services,
-                panel.appearance(window, cx),
-                0,
-                window,
-                cx,
-            );
-            *panel.results.borrow_mut() = Some(view.clone());
-            view
-        },
-    ))?;
+        )
+        .header(move |_, cx| headers::results(&results_header, results_host, cx))
+        .dock_icon(Icon::Results, None),
+    )?;
     if let Some(registries) = models.registries().cloned() {
         let station = models.station.clone();
         let panel = parts.clone();
@@ -560,23 +769,28 @@ pub(super) fn registry(
         ))?;
     }
     let station = models.station.clone();
+    let monitor_header = parts.clone();
     let panel = parts.clone();
-    registry.add_panel(Panel::localized(
-        super::stage5::MONITOR,
-        "Monitor",
-        "모니터",
-        Region::Bottom,
-        move |w, cx| {
-            let look = panel.appearance(w, cx);
-            let view = cx.new(|cx| {
-                let mut p = hbs_view_monitor::MonitorPanel::new(look, 0, cx);
-                p.bind(station, w, cx);
-                p
-            });
-            *panel.monitor.borrow_mut() = Some(view.clone());
-            view
-        },
-    ))?;
+    registry.add_panel(
+        Panel::localized(
+            super::stage5::MONITOR,
+            "Monitor",
+            "모니터",
+            Region::Bottom,
+            move |w, cx| {
+                let look = panel.appearance(w, cx);
+                let view = cx.new(|cx| {
+                    let mut p = hbs_view_monitor::MonitorPanel::new(look, 0, cx);
+                    p.bind(station, w, cx);
+                    p
+                });
+                *panel.monitor.borrow_mut() = Some(view.clone());
+                view
+            },
+        )
+        .header(move |_, cx| headers::monitor(&monitor_header, cx))
+        .dock_icon(Icon::Monitor, None),
+    )?;
     for (item, id) in Item::ALL.into_iter().zip(STATUS_ITEMS) {
         let parts = Rc::clone(parts);
         registry.add_status(StatusItem::new(id, move |window, cx| {
@@ -603,7 +817,7 @@ pub(super) fn registry(
             availability(id, context, &check_models, &check_fixed, &check_parts, cx)
         });
         // The palette's row shows the key the editor gives the command (FR-UXA-27).
-        let command = match editor_key(id) {
+        let command = match editor_key(id).or_else(|| super::menu::shortcut(id)) {
             Some(key) => command.key(key),
             None => command,
         };
@@ -614,17 +828,7 @@ pub(super) fn registry(
         };
         registry.add_command(command)?;
     }
-    for (label, id) in MENU {
-        let menu_assembly = assembly.clone();
-        let (english, korean) = (label.english, label.korean);
-        // The entry is disabled with its command's reason while it cannot run (FR-UXA-18).
-        registry.add_command_menu(english, korean, id, move |window, cx| {
-            // `Err` only when the assembly is gone: the app is ending.
-            let _ = menu_assembly.update(cx, |assembly, cx| {
-                assembly.run_menu(english, korean, id, window, cx)
-            });
-        })?;
-    }
+    super::menu::register(&mut registry, &assembly, parts)?;
     Ok(registry)
 }
 
@@ -693,7 +897,7 @@ fn wave2_availability(
                 let why = match view {
                     Some(view) => view.read(cx).action_reason(action),
                     None => Some(hbs_ui::UiPhrase::new(
-                        "No record selected",
+                        "no record selected",
                         "고른 기록 없음",
                     )),
                 };
@@ -822,7 +1026,7 @@ fn editor_key(id: &str) -> Option<&'static str> {
         COMMAND_EDITOR_QUICK_FIX => EditorAction::ShowQuickFixes,
         COMMAND_EDITOR_NEXT_DIAGNOSTIC => EditorAction::NextDiagnostic,
         COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC => EditorAction::PreviousDiagnostic,
-        _ => return None,
+        other => super::menu::edit(other)?.1,
     };
     EDITOR_KEYMAP
         .iter()
@@ -876,6 +1080,60 @@ pub(super) fn availability(
             Availability::Unavailable(fixed.no_such_view.clone())
         };
     }
+    if let Some(change) = super::menu::zoom_change(id) {
+        return match models.settings.read(cx).zoom_available(change) {
+            Ok(()) => Availability::Available,
+            Err(error) => {
+                let reason = super::menu::zoom_reason(&error);
+                Availability::Unavailable(
+                    OneLine::bilingual(reason.english, reason.korean)
+                        .unwrap_or_else(|| fixed.pending.clone()),
+                )
+            }
+        };
+    }
+    if id == super::menu::BENCH_PAGE && models.context.read(cx).snapshot().bench.is_none() {
+        return Availability::Unavailable(
+            OneLine::bilingual("no bench file chosen", "고른 벤치 파일 없음")
+                .unwrap_or_else(|| fixed.pending.clone()),
+        );
+    }
+    if id == super::menu::LEDGER_READ {
+        return if matches!(models.machine_root, Some(Ok(_))) {
+            Availability::Available
+        } else {
+            Availability::Unavailable(
+                OneLine::bilingual(
+                    "no usable machine store folder",
+                    "사용 가능한 장비 저장 폴더가 없음",
+                )
+                .unwrap_or_else(|| fixed.pending.clone()),
+            )
+        };
+    }
+    if matches!(id, super::menu::SIM | super::menu::BENCH) {
+        let connected = models
+            .station
+            .read(cx)
+            .snapshot()
+            .bench
+            .connection
+            .is_some();
+        if (id == super::menu::BENCH) != connected {
+            let [en, ko] = if connected {
+                [
+                    "close bench connection before simulation",
+                    "시뮬레이션 전에 벤치 연결을 닫아야 함",
+                ]
+            } else {
+                ["no connected bench", "연결된 벤치 없음"]
+            };
+            return Availability::Unavailable(
+                OneLine::bilingual(en, ko).unwrap_or_else(|| fixed.pending.clone()),
+            );
+        }
+        return availability(hbs_shell::RUN_START, context, models, fixed, parts, cx);
+    }
     let readonly = context.active_subview.as_ref() == Some(&fixed.format_id)
         || tab_kind == Some(TabViews::Csv);
     // `보기: 원문` is the way back from a read-only view (FR-UXA-17).
@@ -923,7 +1181,8 @@ pub(super) fn availability(
             && let Err(reason) = &st.engine
         {
             let words = crate::status::one_line(
-                &reason.message_in(crate::text::model_language(parts.look().language)),
+                &hbs_station::StationError::Unavailable(reason.clone())
+                    .reason_in(crate::text::model_language(parts.look().language)),
             );
             return Availability::Unavailable(
                 OneLine::new(words).unwrap_or_else(|| fixed.no_engine.clone()),
@@ -997,7 +1256,12 @@ pub(super) fn availability(
             | SettingsFile::Unreadable(_)
             | SettingsFile::TooLarge { .. } => Availability::Available,
         },
-        COMMAND_EDITOR_FIND
+        super::menu::UNDO
+        | super::menu::REDO
+        | super::menu::CUT
+        | super::menu::COPY
+        | super::menu::PASTE
+        | COMMAND_EDITOR_FIND
         | COMMAND_EDITOR_REPLACE
         | COMMAND_EDITOR_COMPLETIONS
         | COMMAND_EDITOR_QUICK_FIX

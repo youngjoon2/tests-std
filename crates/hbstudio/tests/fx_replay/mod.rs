@@ -224,9 +224,9 @@ fn key_of(operation: &str) -> &'static str {
 /// F10 on the example's test file opens a replay of its plan at its first place, and the keys
 /// walk it cell by cell of the replay table, into the group file and out of it, to the end of
 /// the plan; there the steps are off with `계획 끝` and Pause with `진행 중인 실행 없음`, and
-/// Shift+F5 ends the replay. The panel says `계획 재생 · 계획 · <파일> · 줄 <n>` with the clock
+/// Shift+F5 ends the replay. The panel says `계획 재생 · 계획 · <파일> · <n>줄` with the clock
 /// `상대`; the source's gutter has the running position's mark on that line and its strip, the
-/// step cards and the diagram say `계획 · 줄 <n>`, and the shared selection is on it. Catches
+/// step cards and the diagram say `계획 · <n>줄`, and the shared selection is on it. Catches
 /// keys that still do nothing without a run, a walk in another order than the table's (a Step
 /// Over that enters the call, a Step Out that leaves the test instead of the group), a place
 /// shown as `실행 중`, a mark left in a file the replay left, and a stop that leaves the mark.
@@ -244,14 +244,11 @@ fn the_debug_keys_walk_a_plan_replay_of_the_test_file_by_the_replay_table(cx: &m
     press(&mut h, "f10");
     assert_eq!(place(&h), Some(("boot.hbt".into(), 8)));
     let frame = replay(&h).unwrap_or_else(|| panic!("no replay"));
-    assert_eq!(
-        frame.position.as_ref(),
-        "계획 재생 · 계획 · boot.hbt · 줄 8"
-    );
+    assert_eq!(frame.position.as_ref(), "계획 재생 · 계획 · boot.hbt · 8줄");
     assert_eq!(frame.clock.as_ref(), "계획 시간 · 상대 시계");
     assert!(!frame.stale);
-    assert_eq!(source_mark(&h, boot), (Some(8), Some("계획 · 줄 8".into())));
-    let marked = Some("계획 · 줄 8".to_owned());
+    assert_eq!(source_mark(&h, boot), (Some(8), Some("계획 · 8줄".into())));
+    let marked = Some("계획 · 8줄".to_owned());
     assert_eq!(
         derived_marks(&h, boot),
         [(marked.clone(), Some(8)), (marked, Some(8))]
@@ -281,7 +278,7 @@ fn the_debug_keys_walk_a_plan_replay_of_the_test_file_by_the_replay_table(cx: &m
         assert_eq!(place(&h), Some((name.to_owned(), line)), "{cell:?}");
         // The views of the place's file have it; the other file's have nothing.
         let here = document_of(&h, &scratch, path);
-        let words = format!("계획 · 줄 {line}");
+        let words = format!("계획 · {line}줄");
         assert_eq!(
             source_mark(&h, here),
             (Some(line as usize), Some(words.clone())),
@@ -412,13 +409,16 @@ fn an_edit_makes_the_replay_stale_and_its_steps_are_refused_with_the_reason(
     let frame = replay(&h).unwrap_or_else(|| panic!("no replay"));
     assert_eq!(
         frame.position.as_ref(),
-        "Plan replay · Plan · boot.hbt · Line 9"
+        "Plan replay · Plan · boot.hbt · line 9"
     );
     assert_eq!(frame.clock.as_ref(), "Plan time · Relative clock");
     assert_eq!(
         source_mark(&h, boot),
-        (Some(9), Some("Plan · Line 9".into()))
+        (Some(9), Some("Plan · line 9".into()))
     );
+    let [steps, diagram] = derived_marks(&h, boot);
+    assert_eq!(steps, (Some("Plan · line 9".into()), Some(9)));
+    assert_eq!(diagram.0.as_deref(), Some("Plan · line 9"));
     // An edit of line 18 (the test's `about`).
     let text = editor::text(&h, boot);
     editor::focus_view(&mut h, boot);
@@ -430,7 +430,7 @@ fn an_edit_makes_the_replay_stale_and_its_steps_are_refused_with_the_reason(
     assert!(frame.stale);
     assert_eq!(
         frame.position.as_ref(),
-        "Plan replay · Plan · Stale · boot.hbt · Line 9"
+        "Plan replay · Plan · Stale · boot.hbt · line 9"
     );
     assert_eq!(source_mark(&h, boot), (None, Some("Plan · Stale".into())));
     assert_eq!(
@@ -449,21 +449,21 @@ fn an_edit_makes_the_replay_stale_and_its_steps_are_refused_with_the_reason(
     ] {
         assert_eq!(
             frame.action(operation),
-            &hbs_view_run::ActionState::Unavailable("Stale".into()),
+            &hbs_view_run::ActionState::Unavailable("stale".into()),
             "{operation:?}"
         );
     }
     assert_eq!(frame.stop, hbs_view_run::ActionState::Enabled);
     assert_eq!(
         crate::fx_ui3::palette::reason(&mut h, "Debug: Step Over"),
-        Some("Unavailable (Stale)".into())
+        Some("Unavailable (stale)".into())
     );
     let panel = panel(&h);
     let refused =
         h.cx.update(|cx| panel.update(cx, |p, cx| p.replay_command(DebugCommand::StepIn, cx)));
     assert_eq!(
         refused.map_err(|e| e.text(hbs_ui::UiLanguage::English)),
-        Err("Unavailable (Stale)".into())
+        Err("Unavailable (stale)".into())
     );
     editor::focus_view(&mut h, boot);
     press(&mut h, "f10");

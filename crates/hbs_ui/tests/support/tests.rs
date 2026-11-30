@@ -231,7 +231,7 @@ fn window_size_fonts_theme_activation_and_clipboard_change_as_asked(cx: &mut Tes
     let style = h.style();
     assert_eq!(
         (
-            style.metrics.ui_font_size(),
+            style.metrics.rem_pixels(1.),
             style.metrics.content_font_size()
         ),
         (24., 12.)

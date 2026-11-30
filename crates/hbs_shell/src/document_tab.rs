@@ -65,6 +65,7 @@ pub struct DocumentTab {
     pub(crate) tooltip: Option<SharedString>,
     pub(crate) dirty: bool,
     pub(crate) body: TabBody,
+    pub(crate) toolbar: Option<(AnyView, Option<&'static str>)>,
 }
 
 /// What a document tab holds: one view (contracts 46 and 48), or from contract 55 its
@@ -88,6 +89,7 @@ impl DocumentTab {
             title: title.into(),
             tooltip: None,
             dirty: false,
+            toolbar: None,
             body: TabBody::View {
                 focus: view.focus_handle(cx),
                 view: view.into(),
@@ -110,8 +112,21 @@ impl DocumentTab {
             title: title.into(),
             tooltip: None,
             dirty: false,
+            toolbar: None,
             body: TabBody::Subviews(std::iter::once(first).chain(rest).collect()),
         }
+    }
+
+    /// Puts live, document-owned content before the view selector and the registered Run
+    /// command after it when supplied. Other document kinds only show their content
+    /// and view selector. The content follows this document across subview changes.
+    pub fn editor_toolbar(
+        mut self,
+        content: impl Into<AnyView>,
+        run_command: impl Into<Option<&'static str>>,
+    ) -> Self {
+        self.toolbar = Some((content.into(), run_command.into()));
+        self
     }
 
     /// The first line of the tab's tooltip; without it the tooltip starts with the title. It

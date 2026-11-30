@@ -25,7 +25,7 @@ fn expected_items() -> [(
     SettingsControl,
     &'static str,
     &'static str,
-); 10] {
+); 11] {
     use SettingsCategory::{Agents, Appearance};
     use SettingsControl::{FontSize, Mode, Path, Toggle};
     [
@@ -33,29 +33,36 @@ fn expected_items() -> [(
             SettingKey::Language,
             Appearance,
             SettingsControl::Language,
-            "화면 언어",
-            "비었으면 en. 영어로 표시한다.",
+            "언어",
+            "화면에 표시할 언어입니다. 명령줄 언어는 --lang으로 정합니다.",
         ),
         (
             SettingKey::ThemeMode,
             Appearance,
             Mode,
-            "테마 모드",
-            "비었으면 system: OS의 밝기 모드를 따른다.",
+            "테마",
+            "One Dark, One Light 또는 시스템 테마를 고릅니다.",
+        ),
+        (
+            SettingKey::ButtonDepth,
+            Appearance,
+            SettingsControl::Depth,
+            "단추 입체감",
+            "단추와 떠 있는 면의 입체감을 정합니다.",
         ),
         (
             SettingKey::UiFontSize,
             Appearance,
             FontSize,
             "UI 글꼴 크기",
-            "비었으면 16. 간격도 이 크기에 비례한다.",
+            "12~24 사이의 정수(px)입니다. 간격도 이 크기에 비례합니다.",
         ),
         (
             SettingKey::ContentFontSize,
             Appearance,
             FontSize,
             "내용 글꼴 크기",
-            "비었으면 15.",
+            "12~24 사이의 정수(px)입니다.",
         ),
         (
             SettingKey::ClaudePath,
@@ -175,6 +182,7 @@ fn every_setting_has_one_item_with_the_control_of_its_kind() {
         let item = settings_item(key);
         assert_eq!(item.key, key);
         let (category, control) = match key {
+            SettingKey::ButtonDepth => (SettingsCategory::Appearance, SettingsControl::Depth),
             SettingKey::Language => (SettingsCategory::Appearance, SettingsControl::Language),
             SettingKey::ThemeMode => (SettingsCategory::Appearance, SettingsControl::Mode),
             SettingKey::UiFontSize | SettingKey::ContentFontSize => {
@@ -266,16 +274,21 @@ fn the_items_are_in_the_order_ux_11_lists_them() {
 }
 
 #[test]
-fn every_label_is_the_setting_name_of_quality_rules_2() {
+fn the_display_names_identify_the_settings_in_quality_rules_2() {
     let table = settings_table();
     for item in SETTINGS_ITEMS {
         let name = st_cell(&table, row_of(item.key), "설정");
-        assert_eq!(item.label, name.replace('`', ""), "{:?}", item.key);
+        let name = name.replace('`', "");
+        match item.key {
+            SettingKey::Language => assert_eq!((name.as_str(), item.label), ("화면 언어", "언어")),
+            SettingKey::ThemeMode => assert_eq!((name.as_str(), item.label), ("테마 모드", "테마")),
+            _ => assert_eq!(item.label, name, "{:?}", item.key),
+        }
     }
 }
 
 #[test]
-fn every_note_says_what_quality_rules_2_says_when_the_setting_is_empty() {
+fn path_and_approval_descriptions_and_appearance_defaults_follow_quality_rules_2() {
     let table = settings_table();
     for item in SETTINGS_ITEMS {
         let row = row_of(item.key);
@@ -325,6 +338,7 @@ fn every_note_says_what_quality_rules_2_says_when_the_setting_is_empty() {
         }
         let default = match key {
             SettingKey::Language => "en".to_owned(),
+            SettingKey::ButtonDepth => "soft_shadow".to_owned(),
             SettingKey::ThemeMode => {
                 let (_, word) = THEME_MODE_WORDS
                     .iter()
@@ -338,15 +352,6 @@ fn every_note_says_what_quality_rules_2_says_when_the_setting_is_empty() {
             _ => unreachable!("{key:?} is a path or the toggle"),
         };
         assert!(empty.replace('`', "").starts_with(&default), "{key:?}");
-        assert!(
-            item.note.starts_with(&format!("비었으면 {default}")),
-            "{key:?}"
-        );
-        // What the table says beyond the value, the note says too.
-        for phrase in ["OS의 밝기 모드를 따른다", "간격도 이 크기에 비례한다"] {
-            let said = empty.contains(phrase) || applies.contains(phrase);
-            assert_eq!(item.note.contains(phrase), said, "{key:?}: {phrase}");
-        }
     }
 }
 
@@ -381,7 +386,7 @@ fn the_toggle_of_setting_11_has_the_words_of_ux_11() {
 /// settings are exactly the items of the category 모양, each its own key, and no other key has
 /// one.
 #[test]
-fn the_appearance_settings_are_the_four_items_of_the_category_appearance() {
+fn the_ai_setting_contract_exposes_only_its_four_appearance_settings() {
     use hbs_view_settings::{APPEARANCE_SETTINGS, AppearanceSetting};
     let appearance: Vec<SettingKey> = SETTINGS_ITEMS
         .iter()
@@ -389,7 +394,16 @@ fn the_appearance_settings_are_the_four_items_of_the_category_appearance() {
         .map(|item| item.key)
         .collect();
     let keys: Vec<SettingKey> = APPEARANCE_SETTINGS.iter().map(|s| s.key()).collect();
-    assert_eq!(keys, appearance);
+    assert_eq!(
+        appearance,
+        [
+            SettingKey::Language,
+            SettingKey::ThemeMode,
+            SettingKey::ButtonDepth,
+            SettingKey::UiFontSize,
+            SettingKey::ContentFontSize
+        ]
+    );
     assert_eq!(
         keys,
         [
@@ -402,7 +416,7 @@ fn the_appearance_settings_are_the_four_items_of_the_category_appearance() {
     for (key, _, _) in SETTING_KEYS {
         let of = AppearanceSetting::of(key);
         assert_eq!(of.map(AppearanceSetting::key), of.and(Some(key)), "{key:?}");
-        assert_eq!(of.is_some(), appearance.contains(&key), "{key:?}");
+        assert_eq!(of.is_some(), keys.contains(&key), "{key:?}");
     }
     assert_eq!(
         AppearanceSetting::of(SettingKey::AgentOperationsWithoutApproval),

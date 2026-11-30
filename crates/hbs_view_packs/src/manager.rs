@@ -6,6 +6,8 @@ pub(super) struct Controls {
     pub(super) interpreter: Entity<TextInput>,
     pub(super) id: Entity<TextInput>,
     focus: [FocusHandle; 6],
+    more: Entity<hbs_ui::menu::Menu>,
+    region: hbs_ui::FocusRegion,
     _subscriptions: Vec<Subscription>,
 }
 impl Controls {
@@ -44,7 +46,39 @@ impl Controls {
                 cx.notify()
             }
         }));
+        use hbs_ui::menu::{Menu, MenuEntry, MenuSelected};
+        let more = cx.new(|cx| {
+            Menu::new(
+                "더 보기",
+                [
+                    ("Mark as in development", "개발 중으로 지정"),
+                    ("Refresh", "새로 고침"),
+                ]
+                .into_iter()
+                .map(|(en, ko)| MenuEntry::new(ko).with_english(Some(en.into())))
+                .collect(),
+                look.clone(),
+                tab + 10,
+                cx,
+            )
+            .with_english("More")
+            .with_trigger_icon(hbs_ui::icons::Icon::More)
+        });
+        subs.push(cx.subscribe(
+            &more,
+            |panel, _, event: &MenuSelected, cx| match event.index {
+                0 => panel.request(Op::Develop, cx),
+                1 => {
+                    if let Some(reg) = &panel.registries {
+                        reg.update(cx, |r, cx| r.reload(cx));
+                    }
+                }
+                _ => {}
+            },
+        ));
         Self {
+            more,
+            region: hbs_ui::FocusRegion::new(tab, cx),
             folder,
             interpreter,
             id,
@@ -77,14 +111,14 @@ fn reported_state(lang: hbs_ui::UiLanguage, value: &Known<ReportState>) -> Strin
         ReportState::NotEnabled => state(lang, PackState::NotEnabled),
         ReportState::Development => state(lang, PackState::Development),
         ReportState::Changed => state(lang, PackState::Changed),
-        ReportState::Unavailable => lang.label("Cannot read pack files", "팩 파일을 읽을 수 없음"),
+        ReportState::Unavailable => lang.label("cannot read pack files", "팩 파일을 읽을 수 없음"),
     })
 }
 fn conflict(lang: hbs_ui::UiLanguage, value: &Known<PackConflict>) -> String {
     word(lang, value, |v| match v {
-        PackConflict::Conflict => lang.label("Pack content conflict", "팩 내용 충돌"),
+        PackConflict::Conflict => lang.label("pack content conflict", "팩 내용 충돌"),
         PackConflict::AmbiguousPin => {
-            lang.label("Ambiguous pack pin", "고정한 팩을 하나로 정할 수 없음")
+            lang.label("ambiguous pack pin", "고정한 팩을 하나로 정할 수 없음")
         }
     })
 }
@@ -98,7 +132,11 @@ fn reported_icon(value: &Known<ReportState>) -> Icon {
 /// The lines of an inspected folder, each with the icon of a state it says (FR-UXB-10): the
 /// pack state, a conflict, `코드 없음`, the verification levels, what the digest leaves out
 /// and `샌드박스 없음`.
-fn report_rows(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<(String, Option<Icon>)> {
+fn report_rows(
+    lang: hbs_ui::UiLanguage,
+    r: &PackReport,
+    mut headings: Option<&mut Vec<usize>>,
+) -> Vec<(String, Option<Icon>)> {
     let mut lines = vec![
         (
             format!("{} {} · {}", r.pin.id, r.pin.version, r.pin.digest),
@@ -110,6 +148,10 @@ fn report_rows(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<(String, Option<
             Some(reported_icon(&r.state)),
         ),
     ];
+    if let Some(h) = headings.as_deref_mut() {
+        h.push(0);
+        lines.insert(0, (lang.label("Pack", "팩").into(), None));
+    }
     if let Some(g) = &r.grant {
         lines.push((
             format!(
@@ -173,6 +215,10 @@ fn report_rows(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<(String, Option<
             )
         }));
     }
+    if let Some(h) = headings.as_deref_mut() {
+        h.push(lines.len());
+        lines.push((lang.label("Drivers", "드라이버").into(), None));
+    }
     lines.extend(d.transports.iter().map(|t| {
         (
             hbs_ui::ui_format!(
@@ -202,6 +248,10 @@ fn report_rows(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<(String, Option<
             Some(Icon::Info),
         )
     }));
+    if let Some(h) = headings {
+        h.push(lines.len());
+        lines.push((lang.label("Files", "파일").into(), None));
+    }
     lines.extend(d.files.iter().map(|f| {
         (
             hbs_ui::ui_format!(
@@ -243,7 +293,7 @@ fn report_rows(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<(String, Option<
 }
 #[cfg(test)]
 fn report_lines(lang: hbs_ui::UiLanguage, r: &PackReport) -> Vec<String> {
-    report_rows(lang, r)
+    report_rows(lang, r, None)
         .into_iter()
         .map(|(line, _)| line)
         .collect()
@@ -264,7 +314,7 @@ fn confirmation_text(
 ) -> String {
     let mut first = Vec::new();
     let mut files = Vec::new();
-    for (line, _) in report_rows(lang, r) {
+    for (line, _) in report_rows(lang, r, None) {
         if line.starts_with(lang.label("Included in digest · ", "해시 범위 · ")) {
             files.push(line);
         } else {
@@ -372,18 +422,18 @@ impl PacksPanel {
         let lang = self.look.read(cx).snapshot().language;
         if self.busy {
             return Err(lang
-                .label("Waiting for request response", "요청 응답 대기 중")
+                .label("waiting for request response", "요청 응답 대기 중")
                 .into());
         }
         let c = self
             .controls
             .as_ref()
-            .ok_or(lang.label("Pack manager needs initialization", "팩 관리자 초기화 필요"))?;
+            .ok_or(lang.label("pack manager needs initialization", "팩 관리자 초기화 필요"))?;
         let path = c.folder.read(cx).value();
         if !Path::new(path).is_absolute() {
             return Err(lang
                 .label(
-                    "Absolute pack folder path required",
+                    "absolute pack folder path required",
                     "팩 폴더의 절대 경로 필요",
                 )
                 .into());
@@ -409,7 +459,7 @@ impl PacksPanel {
                 .as_ref()
                 .filter(|r| r.folder == path)
                 .ok_or(lang.label(
-                    "Inspect the selected folder first",
+                    "inspect the selected folder first",
                     "선택한 폴더의 검사 결과 필요",
                 ))?;
             if matches!(op, Op::Enable | Op::Develop)
@@ -425,7 +475,7 @@ impl PacksPanel {
             {
                 return Err(lang
                     .label(
-                        "User or project pack location required",
+                        "user or project pack location required",
                         "사용자 또는 프로젝트 팩 자리 필요",
                     )
                     .into());
@@ -433,7 +483,7 @@ impl PacksPanel {
             if op == Op::Install && r.place == Known::Known(ReportPlace::User) {
                 return Err(lang
                     .label(
-                        "User pack version already installed",
+                        "user pack version already installed",
                         "이미 설치된 사용자 팩 판",
                     )
                     .into());
@@ -441,14 +491,14 @@ impl PacksPanel {
             if op == Op::Develop && r.place != Known::Known(ReportPlace::Project) {
                 return Err(lang
                     .label(
-                        "Only packs in the current project can be marked as in development",
+                        "only packs in the current project can be marked as in development",
                         "현재 프로젝트의 팩만 개발 중으로 지정할 수 있음",
                     )
                     .into());
             }
             if op == Op::Disable {
                 a.revoke = Some(r.grant.clone().ok_or(lang.label(
-                    "No grant for the selected folder",
+                    "no grant for the selected folder",
                     "선택한 폴더의 허용 기록 없음",
                 ))?);
             }
@@ -460,7 +510,7 @@ impl PacksPanel {
             if matches!(op, Op::Enable | Op::Develop) {
                 if id != r.pin.id {
                     return Err(lang
-                        .label("Enter the displayed pack ID", "표시한 팩 id 입력 필요")
+                        .label("enter the displayed pack ID", "표시한 팩 id 입력 필요")
                         .into());
                 }
                 if r.inspection.as_ref().is_some_and(|i| i.needs_interpreter)
@@ -468,7 +518,7 @@ impl PacksPanel {
                 {
                     return Err(lang
                         .label(
-                            "Explicit path must match the declared interpreter",
+                            "explicit path must match the declared interpreter",
                             "인터프리터 선언과 명시한 경로가 일치해야 함",
                         )
                         .into());
@@ -693,9 +743,16 @@ impl PacksPanel {
         self.refresh_buttons(cx);
         let data = report.clone();
         let work = cx.background_spawn(async move {
-            report_rows(lang, &data)
+            let mut headings = Vec::new();
+            report_rows(lang, &data, Some(&mut headings))
                 .into_iter()
-                .map(|(line, icon)| (SharedString::from(line), icon))
+                .enumerate()
+                .map(|(i, (text, icon))| DetailLine {
+                    field: None,
+                    text: text.into(),
+                    icon,
+                    heading: headings.contains(&i),
+                })
                 .collect::<Arc<[_]>>()
         });
         cx.spawn(async move |v, cx| {
@@ -711,76 +768,171 @@ impl PacksPanel {
         })
         .detach();
     }
-    pub(super) fn controls_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let lang = self.look.read(cx).snapshot().language;
+    pub fn open_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(c) = &self.controls {
+            self.install_open = true;
+            c.folder.focus_handle(cx).focus(window, cx);
+            cx.notify();
+        }
+    }
+    fn close_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.install_open = false;
+        if let Some(c) = &self.controls {
+            c.focus[5].focus(window, cx);
+        }
+        cx.notify();
+    }
+    pub(super) fn controls_view(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let c = self.controls.as_ref()?;
-        let mut form = div().flex().flex_wrap();
-        for (label, input) in [
-            (
-                lang.label("Absolute pack folder path", "팩 폴더 절대 경로"),
-                &c.folder,
-            ),
-            (
-                lang.label("Absolute interpreter path", "인터프리터 절대 경로"),
-                &c.interpreter,
-            ),
-            (lang.label("Pack ID to permit", "허용할 팩 id"), &c.id),
-        ] {
-            form = form.child(
-                div()
-                    .min_w(gpui::px(180.))
-                    .flex()
-                    .flex_col()
-                    .child(label)
-                    .child(input.clone()),
-            );
-        }
-        let mut buttons = div().flex().flex_wrap();
-        for (i, (op, key, title)) in operations(lang).iter().copied().enumerate() {
-            let v = cx.weak_entity();
-            let disabled = self.disabled[i];
-            // A button that is off has its own reason beside it.
-            buttons = buttons.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        Button::new(key, title, &c.focus[i], self.look.clone())
-                            .disabled(disabled)
-                            .on_activate(move |_, cx| {
-                                let _ = v.update(cx, |p, cx| p.request(op, cx));
-                            }),
-                    )
-                    .children(
-                        self.reasons[i]
-                            .clone()
-                            .filter(|_| disabled)
-                            .map(hbs_ui::painted_text),
-                    ),
-            );
-        }
+        let style = self.look.read(cx).snapshot();
+        let lang = style.language;
         let view = cx.weak_entity();
-        buttons = buttons.child(
-            Button::new(
-                "pack-refresh",
-                lang.label("Refresh", "새로 고침"),
-                &c.focus[5],
-                self.look.clone(),
-            )
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    hbs_ui::painted_text(lang.label("Packs", "팩"))
+                        .font_weight(gpui::FontWeight::SEMIBOLD),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .child(
+                            Button::new(
+                                "pack-folder-dialog",
+                                lang.label("Install from folder…", "폴더에서 설치…"),
+                                &c.focus[5],
+                                self.look.clone(),
+                            )
+                            .on_activate(move |window, cx| {
+                                let _ = view.update(cx, |panel, cx| panel.open_install(window, cx));
+                            }),
+                        )
+                        .child(c.more.clone()),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn op_control(&self, i: usize, c: &Controls, cx: &Context<Self>) -> AnyElement {
+        let style = self.look.read(cx).snapshot();
+        let (op, key, title) = operations(style.language)[i];
+        let view = cx.weak_entity();
+        let button = Button::new(key, title, &c.focus[i], self.look.clone())
+            .disabled_reason(self.reasons[i].clone())
+            .disabled(self.disabled[i])
             .on_activate(move |_, cx| {
-                let _ = view.update(cx, |v, cx| {
-                    if let Some(reg) = &v.registries {
-                        reg.update(cx, |r, cx| r.reload(cx));
-                    }
-                });
-            }),
-        );
+                let _ = view.update(cx, |p, cx| p.request(op, cx));
+            });
+        if i >= 2 {
+            return button.into_any_element();
+        }
+        div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .child(button)
+            .children(
+                self.reasons[i]
+                    .as_ref()
+                    .filter(|_| self.disabled[i])
+                    .map(|r| {
+                        div()
+                            .text_size(gpui::px(style.metrics.secondary_size()))
+                            .child(r.clone())
+                    }),
+            )
+            .into_any_element()
+    }
+    pub(super) fn permissions(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let c = self.controls.as_ref()?;
+        let style = self.look.read(cx).snapshot();
+        let lang = style.language;
+        let key = lang.label("Pack ID to permit", "허용할 팩 id");
         Some(
             div()
                 .flex()
                 .flex_col()
-                .child(form)
-                .child(buttons)
+                .min_w_0()
+                .px(style.metrics.scaled_px(10.))
+                .gap(style.metrics.scaled_px(4.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(style.metrics.scaled_px(6.))
+                        .flex_wrap()
+                        .child(hbs_ui::painted_text(key))
+                        .child(
+                            div()
+                                .flex_grow(1.)
+                                .flex_basis(style.metrics.scaled_px(100.))
+                                .min_w(style.metrics.scaled_px(86.))
+                                .child(c.id.clone()),
+                        )
+                        .child(self.op_control(2, c, cx))
+                        .child(self.op_control(3, c, cx)),
+                )
+                .children(
+                    (2..4)
+                        .filter_map(|i| {
+                            self.reasons[i].as_ref().filter(|reason| {
+                                self.disabled[i]
+                                    && (i == 2 || self.reasons[i - 1].as_ref() != Some(*reason))
+                            })
+                        })
+                        .map(|r| {
+                            div()
+                                .text_size(gpui::px(style.metrics.secondary_size()))
+                                .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                                .child(hbs_ui::painted_text(r.clone()))
+                        }),
+                )
+                .into_any_element(),
+        )
+    }
+    pub(super) fn install_dialog(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let c = self.controls.as_ref().filter(|_| self.install_open)?;
+        let style = self.look.read(cx).snapshot();
+        let lang = style.language;
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(gpui::px(style.metrics.padding()))
+            .child(style.section_row(
+                lang.label("Absolute pack folder path", "팩 폴더 절대 경로"),
+                c.folder.clone(),
+            ))
+            .child(style.section_row(
+                lang.label("Absolute interpreter path", "인터프리터 절대 경로"),
+                c.interpreter.clone(),
+            ))
+            .children(self.message.clone())
+            .when(self.report.is_some(), |d| {
+                d.child(
+                    div()
+                        .h(gpui::px(style.metrics.row_height() * 5.))
+                        .child(self.details.clone()),
+                )
+            });
+        let view = cx.weak_entity();
+        let dialog = hbs_ui::modal::DialogFrame::new(
+            style,
+            lang.label("Install from folder…", "폴더에서 설치…"),
+            body,
+            move |window, cx| {
+                let _ = view.update(cx, |p, cx| p.close_install(window, cx));
+            },
+        )
+        .right(self.op_control(0, c, cx))
+        .right(self.op_control(1, c, cx));
+        Some(
+            c.region
+                .element("pack-install-form", style, dialog)
+                .w_full()
                 .into_any_element(),
         )
     }

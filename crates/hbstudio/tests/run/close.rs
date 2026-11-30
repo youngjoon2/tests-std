@@ -230,7 +230,7 @@ async fn both_stop_commands_send_one_request_and_show_acknowledgement_then_compl
             let mut main = h.main_window();
             let bounds = main
                 .cx
-                .debug_bounds("run-stop-label")
+                .debug_bounds("run-stop-icon")
                 .expect("rendered stop button");
             main.cx
                 .simulate_click(bounds.center(), gpui::Modifiers::none());

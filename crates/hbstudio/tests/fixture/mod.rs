@@ -68,20 +68,18 @@ fn the_commands_are_the_fixture() {
     );
 }
 
-/// Catches a menu entry or its command changed in the product but not in the fixture, or an
-/// entry that runs a command nobody registers.
+/// Catches a moved or omitted row and a label wired to another command or submenu.
 #[test]
-fn the_menu_is_the_fixture_and_runs_registered_commands() {
-    assert_eq!(
-        MENU.map(|(label, id)| (label.korean, id)).to_vec(),
-        expected_menu()
-    );
-    for (label, command) in expected_menu() {
-        let registered = expected_commands().iter().any(|(id, _)| *id == command)
-            || hbs_shell::SHELL_COMMANDS
+fn menu_groups_and_their_rows_match_the_confirmed_design() {
+    for ((title, entries), (heading, labels)) in MENU.into_iter().zip(expected_menu()) {
+        assert_eq!(title.korean, heading);
+        assert_eq!(
+            entries
                 .iter()
-                .any(|(id, _, _)| *id == command);
-        assert!(registered, "{label}: {command}");
+                .map(|(name, target)| (name.korean, *target))
+                .collect::<Vec<_>>(),
+            labels
+        );
     }
 }
 
@@ -192,22 +190,22 @@ fn every_command_title_stands_in_its_document() {
     }
 }
 
-/// Catches a menu that is not the flat list of `ux.md` 1, in its order.
 #[test]
-fn the_menu_entries_are_the_list_of_ux_1() {
-    let line = section(UX, UX_1)
-        .lines()
-        .find(|line| line.contains("앱 메뉴는 동작하는 항목 다섯의 평평한 목록이다"))
-        .expect("the menu sentence of ux.md 1");
-    let labels: Vec<&str> = expected_menu().iter().map(|(label, _)| *label).collect();
-    assert_eq!(code_spans(line), labels);
+fn edit_and_file_reuse_their_commands_and_run_offers_export_choices() {
+    use hbstudio::MenuTarget::{Command, Exports, Recent};
+    assert_eq!(MENU[0].1[5].1, Recent);
+    assert_eq!(MENU[0].1[6].1, Command(hbs_shell::COMMAND_TAB_SAVE));
+    assert_eq!(MENU[0].1[9].1, Command(hbs_shell::SETTINGS_OPEN));
+    assert_eq!(MENU[1].1[5].1, Command(hbstudio::COMMAND_EDITOR_FIND));
+    assert_eq!(MENU[3].1.last().unwrap().1, Exports);
 }
 
 /// Catches status items in another order than `ux.md` 1 gives: document, settings, message.
 #[test]
 fn the_status_items_are_in_the_order_of_ux_1() {
     let ux = section(UX, UX_1);
-    assert!(ux.contains("셸의 버튼 다음에 문서, 설정, 메시지의 차례로 놓인다"));
+    assert!(ux.contains("왼쪽 패널 아이콘과 진단 수 뒤에 가변 빈칸을 둔다"));
+    assert!(ux.contains("그 오른쪽에 문서·설정·메시지 항목, 줄과 열"));
     let names = ["document", "settings", "message"];
     for (id, name) in expected_status_items().iter().zip(names) {
         assert_eq!(*id, format!("hbstudio.status.{name}"));
@@ -323,35 +321,62 @@ fn every_string_stands_in_the_table_of_hbstudio_md() {
     );
 }
 
-/// Catches explorer rows that are not the depth-0 entries of contract 27's hand-written
-/// snapshot of the same project, in its order, with their numbers, names and kinds, or that
-/// carry a note, a test or a depth.
+/// Checks the grouped fixture against the ordered scripts in the contract 27 scan.
 #[test]
-fn the_explorer_rows_are_the_top_entries_of_the_contract_27_snapshot() {
+fn the_explorer_rows_group_the_scripts_of_the_contract_27_snapshot() {
+    use hbs_view_explorer::Section;
     let snapshot = snapshot_small();
-    let top: Vec<(u32, &std::path::Path, EntryKind)> = snapshot
+    let scripts: Vec<_> = snapshot
         .entries()
         .iter()
         .enumerate()
-        .filter(|(_, entry)| entry.depth == 0)
-        .map(|(index, entry)| (u32::try_from(index).unwrap(), &*entry.path, entry.kind))
+        .filter(|(_, e)| {
+            e.kind == EntryKind::File && e.path.extension().is_some_and(|ext| ext == "hbt")
+        })
         .collect();
-    let rows = expected_explorer_after_open();
-    assert_eq!(rows.len(), top.len());
-    for (row, (index, path, kind)) in rows.iter().zip(top) {
-        assert_eq!(row.entry, Some(index));
-        assert_eq!(row.label.as_ref(), path.to_str().unwrap());
-        assert_eq!((row.test, row.depth, &row.note), (None, 0, &None));
-        match kind {
-            EntryKind::Folder => {
-                assert_eq!(row.kind, ExplorerRowKind::Folder { expanded: false });
-                assert_eq!(row.icon, Some(hbs_ui::icons::Icon::Folder));
-            }
-            EntryKind::File => {
-                assert_eq!(row.kind, ExplorerRowKind::File { expanded: None });
-                assert_eq!(row.icon, Some(hbs_ui::icons::Icon::File));
-            }
-            EntryKind::Link => panic!("the project has no link"),
+    for language in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        let rows = expected_explorer_after_open(language);
+        let sections: Vec<_> = rows
+            .iter()
+            .filter_map(|r| match r.kind {
+                ExplorerRowKind::Section { section, expanded } => {
+                    assert_eq!((r.entry, r.test, r.depth), (None, None, 0));
+                    assert_eq!(r.icon, Some(hbs_ui::icons::Icon::Info));
+                    Some((section, expanded, r.note.as_deref()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            sections,
+            [
+                (Section::Tests, true, Some("2")),
+                (Section::Commands, true, Some("0")),
+                (Section::Profiles, true, Some("0"))
+            ]
+        );
+        assert_eq!(rows.len(), sections.len() + scripts.len());
+        for (row, (index, entry)) in rows[1..1 + scripts.len()].iter().zip(&scripts) {
+            assert_eq!(row.entry, Some(u32::try_from(*index).unwrap()));
+            assert_eq!(
+                row.label.as_ref(),
+                entry
+                    .path
+                    .to_str()
+                    .unwrap()
+                    .replace(std::path::MAIN_SEPARATOR, "/")
+            );
+            assert_eq!(
+                (row.test, row.depth, row.note.as_deref()),
+                (None, 1, Some("1"))
+            );
+            assert_eq!(
+                row.kind,
+                ExplorerRowKind::File {
+                    expanded: Some(false)
+                }
+            );
+            assert_eq!(row.icon, Some(hbs_ui::icons::Icon::File));
         }
     }
 }

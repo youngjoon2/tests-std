@@ -20,7 +20,10 @@ pub(crate) fn mark_label(
     stop_line: Option<u32>,
 ) -> String {
     let kind = mark.kind;
-    // Every kind has its row: the table holds all eight.
+    if kind == MarkKind::InsideWindow {
+        return lang.label("Inside window", "창 안").to_owned();
+    }
+    // The legend names every kind, including observations inside a known window.
     let word = TIMELINE
         .iter()
         .find_map(|&(k, english, korean)| (k == kind).then(|| lang.label(english, korean)))
@@ -33,6 +36,17 @@ pub(crate) fn mark_label(
     };
     if let Some(i) = mark.interval {
         label.push_str(&format!(" · {}", interval_text(lang, i)));
+    }
+    if let Some(timeout) = mark.timeout_length {
+        let limit = hbs_workspace::plan_length_text_in(
+            hbs_plan::Length::Known(timeout),
+            crate::model_language(lang),
+        );
+        label.push_str(&hbs_ui::ui_format!(
+            lang,
+            " · Wait up to {limit}",
+            " · 최대 {limit} 대기"
+        ));
     }
     if let Some((slot, end)) = &mark.lane {
         label.push_str(&hbs_ui::ui_format!(
@@ -50,7 +64,7 @@ pub(crate) fn mark_label(
                 Lane::Stopped(at) => match stop_line {
                     Some(line) => hbs_ui::ui_format!(
                         lang,
-                        "stop · File {} · Line {line}",
+                        "stop · File {} · line {line}",
                         "stop · 파일 {} · 줄 {line}",
                         at.file
                     ),
@@ -68,10 +82,6 @@ pub(crate) fn mark_label(
     }
     label
 }
-
-/// The width of the timeline's track, in rem: one width for every row, so the places of the
-/// rows' marks on the one axis compare (FX-LANE).
-pub(crate) const TRACK_REM: f32 = 12.;
 
 /// The words of the timeline's axis: the position `계획`, the clock `상대`, the scale and the span
 /// from the anchor, and the hatched lead when the axis has one (FX-LANE).
@@ -97,10 +107,273 @@ pub(crate) fn axis_caption(lang: hbs_ui::UiLanguage, axis: &hbs_ui::lane::Axis) 
     caption
 }
 
-pub(crate) fn mark_element(mark: &MarkRecord, nodes: usize, style: UiStyle) -> AnyElement {
-    let kind = mark.kind;
-    let lane = mark.lane_span;
-    let shape = mark.shape;
+fn whole_second_ticks(axis: &hbs_ui::lane::Axis) -> impl Iterator<Item = (u64, u16)> + '_ {
+    const SECOND: u64 = 1_000_000_000;
+    let seconds = axis.span() / SECOND;
+    let stride = seconds.div_ceil(64).max(1);
+    (1..=seconds / stride).map(move |i| {
+        let seconds = i * stride;
+        (seconds, axis.place(seconds * SECOND))
+    })
+}
+
+pub(crate) fn grid_ticks(axis: &hbs_ui::lane::Axis) -> std::sync::Arc<[u16]> {
+    whole_second_ticks(axis).map(|(_, place)| place).collect()
+}
+
+fn interior_labels(axis: &hbs_ui::lane::Axis) -> impl Iterator<Item = (u64, u16)> + '_ {
+    let mut previous = axis.origin();
+    whole_second_ticks(axis).filter(move |&(_, place)| {
+        if place.saturating_sub(previous) < TRACK / 8 || TRACK - place < TRACK / 8 {
+            return false;
+        }
+        previous = place;
+        true
+    })
+}
+
+pub(crate) fn grid(ticks: std::sync::Arc<[u16]>, style: UiStyle) -> impl gpui::IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            for &tick in ticks.iter() {
+                let x = bounds.left() + bounds.size.width * (f32::from(tick) / f32::from(TRACK));
+                window.paint_quad(fill(
+                    Bounds::new(
+                        point(x, bounds.top()),
+                        size(px(style.metrics.line()), bounds.size.height),
+                    ),
+                    style.theme.color(Token::BorderVariant),
+                ));
+            }
+        },
+    )
+    .absolute()
+    .size_full()
+}
+pub(crate) fn axis_ruler(axis: &hbs_ui::lane::Axis, style: UiStyle) -> AnyElement {
+    let origin = axis.origin();
+    let length = hbs_workspace::plan_length_text_in(
+        hbs_plan::Length::Known(hbs_schema::Nanos(axis.span())),
+        crate::model_language(style.language),
+    );
+    let ticks = grid_ticks(axis);
+    // Label well-spaced whole seconds at the positions of the shared plan axis. Retain
+    // the exact final length (including subsecond lengths) at the right edge.
+    let mut labels = div()
+        .relative()
+        .w_full()
+        .h(px(style.metrics.row_height() * 0.7))
+        .text_size(px(style.metrics.secondary_size()))
+        .text_color(style.theme.color(Token::TextMuted));
+    for (seconds, place) in interior_labels(axis) {
+        labels = labels.child(
+            div()
+                .absolute()
+                .left(gpui::relative(f32::from(place) / f32::from(TRACK)))
+                .child(hbs_ui::painted_text(format!("{seconds} s"))),
+        );
+    }
+    let ruler = canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let color = style.theme.color(Token::TextMuted);
+            let end = bounds.left() + bounds.size.width * (f32::from(origin) / f32::from(TRACK));
+            for tick in ticks.iter() {
+                let x = bounds.left() + bounds.size.width * (f32::from(*tick) / f32::from(TRACK));
+                window.paint_quad(fill(
+                    Bounds::new(point(x, bounds.top()), size(px(1.), bounds.size.height)),
+                    color,
+                ));
+            }
+            window.paint_quad(fill(
+                Bounds::new(
+                    point(end, bounds.bottom() - px(1.)),
+                    size(bounds.right() - end, px(1.)),
+                ),
+                color,
+            ));
+        },
+    )
+    .w_full()
+    .h(px(style.metrics.space() + 1.));
+    div()
+        .flex()
+        .flex_col()
+        .relative()
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    let width = bounds.size.width * (f32::from(origin) / f32::from(TRACK));
+                    hbs_ui::lane::LeadHatch::Axis.paint(
+                        Bounds::new(bounds.origin, size(width, bounds.size.height)),
+                        style,
+                        window,
+                    );
+                },
+            )
+            .absolute()
+            .inset_0()
+            .size_full(),
+        )
+        .child(ruler)
+        .child(
+            labels
+                .child(
+                    div()
+                        .absolute()
+                        .left(gpui::relative(f32::from(origin) / f32::from(TRACK)))
+                        .child(hbs_ui::painted_text("0 s")),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .right_0()
+                        .child(hbs_ui::painted_text(length)),
+                ),
+        )
+        .into_any_element()
+}
+
+pub(crate) fn mark_element(
+    mark: &MarkRecord,
+    nodes: usize,
+    origin: u16,
+    style: UiStyle,
+) -> AnyElement {
+    if let Some(end) = mark.timeout_end {
+        return timeout_limit(origin, end, style);
+    }
+    glyph(mark.kind, mark.shape, mark.lane_span, nodes, style)
+}
+
+fn timeout_limit(origin: u16, end: u16, style: UiStyle) -> AnyElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let start = bounds.left() + bounds.size.width * (f32::from(origin) / f32::from(TRACK));
+            let stop =
+                bounds.left() + bounds.size.width * (f32::from(end) / f32::from(TRACK)) - px(1.);
+            let middle = bounds.top() + bounds.size.height * 0.5;
+            let color = style.theme.color(Token::SyntaxNumber);
+            let mut x = start;
+            while x + style.metrics.scaled_px(2.) <= stop {
+                window.paint_quad(fill(
+                    Bounds::new(point(x, middle), size(style.metrics.scaled_px(2.), px(1.))),
+                    color,
+                ));
+                x += style.metrics.scaled_px(5.);
+            }
+            window.paint_quad(fill(
+                Bounds::new(
+                    point(stop, middle - style.metrics.scaled_px(4.)),
+                    size(px(1.), style.metrics.scaled_px(8.)),
+                ),
+                color,
+            ));
+        },
+    )
+    .size_full()
+    .into_any_element()
+}
+
+/// Shape key for the diagram footer. Its samples never contribute to plan data or the time axis.
+pub(crate) fn legend(style: UiStyle) -> impl IntoElement {
+    let lang = style.language;
+    let sample = hbs_ui::lane::LaneShape {
+        origin: 0,
+        start: TRACK / 4,
+        end: 3 * TRACK / 4,
+        lead: false,
+    };
+    let mark = |kind| glyph(kind, Some(sample), None, 0, style);
+    let dashed = |name: &'static str, color| {
+        div()
+            .debug_selector(move || name.into())
+            .size_full()
+            .border_1()
+            .border_dashed()
+            .border_color(style.theme.color(color))
+            .into_any_element()
+    };
+    let lead = glyph(
+        MarkKind::WindowBar,
+        Some(hbs_ui::lane::LaneShape {
+            origin: TRACK,
+            start: 0,
+            end: TRACK,
+            lead: true,
+        }),
+        None,
+        0,
+        style,
+    );
+    div()
+        .id("diagram-legend")
+        .debug_selector(|| "diagram-legend".into())
+        .min_w_0()
+        .flex_grow(1.)
+        .flex_basis(style.metrics.scaled_px(385.))
+        .max_w_full()
+        .overflow_y_scroll()
+        .flex()
+        .flex_wrap()
+        .justify_end()
+        .gap_x(style.metrics.scaled_px(14.))
+        .gap_y(style.metrics.scaled_px(6.))
+        .text_size(px(style.metrics.secondary_size()))
+        .text_color(style.theme.color(Token::TextMuted))
+        .children(
+            [
+                (mark(MarkKind::ActionTick), lang.label("Action", "동작")),
+                (mark(MarkKind::WindowBar), lang.label("Window", "창")),
+                (
+                    lead,
+                    lang.label("Command to reply (unknown)", "지령부터 응답까지(모름)"),
+                ),
+                (
+                    mark(MarkKind::InsideWindow),
+                    lang.label("Inside window", "창 안"),
+                ),
+                (
+                    mark(MarkKind::HoldMark),
+                    lang.label("for (hold)", "for (유지)"),
+                ),
+                (
+                    dashed("diagram-legend-wait", Token::Warning),
+                    lang.label("Wait until (up to)", "조건 대기(상한)"),
+                ),
+                (
+                    dashed("diagram-legend-unknown", Token::TextMuted),
+                    lang.label("Unknown length", "모르는 길이"),
+                ),
+            ]
+            .map(|(sample, words)| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(style.metrics.scaled_px(6.))
+                    .child(
+                        div()
+                            .flex_none()
+                            .relative()
+                            .w(style.metrics.scaled_px(18.))
+                            .h(style.metrics.scaled_px(9.))
+                            .child(sample),
+                    )
+                    .child(hbs_ui::painted_text(words))
+            }),
+        )
+}
+
+fn glyph(
+    kind: MarkKind,
+    shape: Option<hbs_ui::lane::LaneShape>,
+    lane: Option<(usize, usize)>,
+    nodes: usize,
+    style: UiStyle,
+) -> AnyElement {
     let glyph = canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
@@ -108,7 +381,30 @@ pub(crate) fn mark_element(mark: &MarkRecord, nodes: usize, style: UiStyle) -> A
             let height = f32::from(bounds.size.height);
             let x = bounds.left();
             let y = bounds.top();
-            let color = style.theme.color(Token::TextAccent);
+            let color = style.theme.color(match kind {
+                MarkKind::ActionTick | MarkKind::ResourceLane => Token::SyntaxFunction,
+                MarkKind::WaitGap => Token::Warning,
+                MarkKind::HoldMark => Token::SyntaxString,
+                MarkKind::WindowBar => Token::TextAccent,
+                MarkKind::Delay => Token::SyntaxKeyword,
+                MarkKind::InsideWindow | MarkKind::AlwaysBand | MarkKind::NeverHatch => {
+                    Token::SyntaxString
+                }
+            });
+            if let (MarkKind::WindowBar, Some(s)) = (kind, shape)
+                && s.lead
+            {
+                let place = |n| bounds.size.width * (f32::from(n) / f32::from(TRACK));
+                let h = style.metrics.scaled_px(11.);
+                hbs_ui::lane::LeadHatch::Window.paint(
+                    Bounds::new(
+                        point(x + place(s.start), bounds.center().y - h * 0.5),
+                        size(place(s.origin) - place(s.start), h),
+                    ),
+                    style,
+                    window,
+                );
+            }
             let mut rect = |left: f32, top: f32, w: f32, h: f32| {
                 if w > 0. && h > 0. {
                     window.paint_quad(fill(
@@ -130,21 +426,27 @@ pub(crate) fn mark_element(mark: &MarkRecord, nodes: usize, style: UiStyle) -> A
                 }
             };
             match (kind, shape) {
-                (MarkKind::ActionTick, _) => rect(unit, middle - unit, 1., 2. * unit),
+                (MarkKind::ActionTick, _) => rect(
+                    unit,
+                    height * 0.19,
+                    style.metrics.line() * 3.,
+                    height * 0.62,
+                ),
                 (MarkKind::WaitGap, Some(s)) => {
                     rect(at(s.start), middle - unit / 2., 1., unit);
                     rect(at(s.end), middle - unit / 2., 1., unit);
                 }
                 (MarkKind::WindowBar, Some(s)) => {
-                    if s.lead {
-                        // The sending to the reply: a length nobody knows, hatched.
-                        dashes(at(s.start), at(s.origin), middle - unit / 2.);
-                        dashes(at(s.start), at(s.origin), middle + unit / 2.);
-                    } else {
+                    if !s.lead {
                         dashes(at(s.origin), at(s.start), middle);
                     }
                     let from = at(if s.lead { s.origin } else { s.start });
-                    rect(from, middle - unit / 2., (at(s.end) - from).max(1.), unit);
+                    rect(
+                        from,
+                        middle - unit * 1.5,
+                        (at(s.end) - from).max(1.),
+                        unit * 3.,
+                    );
                     rect(at(s.start), middle - unit, 1., 2. * unit);
                 }
                 (MarkKind::Delay, Some(s)) => {
@@ -152,7 +454,7 @@ pub(crate) fn mark_element(mark: &MarkRecord, nodes: usize, style: UiStyle) -> A
                     dots(at(s.origin), at(s.start), middle);
                     rect(at(s.start), middle - unit, 1., 2. * unit);
                 }
-                (MarkKind::AlwaysBand, Some(s)) => {
+                (MarkKind::InsideWindow | MarkKind::AlwaysBand, Some(s)) => {
                     let from = at(if s.lead { s.origin } else { s.start });
                     rect(from, middle - unit, (at(s.end) - from).max(1.), 2. * unit);
                 }
@@ -174,7 +476,7 @@ pub(crate) fn mark_element(mark: &MarkRecord, nodes: usize, style: UiStyle) -> A
                 }
                 (MarkKind::HoldMark, Some(s)) => {
                     let (from, to) = (at(s.start), at(s.end));
-                    rect(from, middle - 1., (to - from).max(1.), 1.);
+                    rect(from, middle - unit / 2., (to - from).max(1.), unit);
                     rect(from, middle - unit, 1., unit);
                     rect(to, middle - unit, 1., unit);
                 }
@@ -189,11 +491,11 @@ pub(crate) fn mark_element(mark: &MarkRecord, nodes: usize, style: UiStyle) -> A
                 }
                 // A length the plan does not know: no length is drawn; the label says `모름`.
                 (MarkKind::WaitGap | MarkKind::WindowBar | MarkKind::Delay, None)
-                | (MarkKind::HoldMark, None) => {}
+                | (MarkKind::InsideWindow | MarkKind::HoldMark, None) => {}
             }
         },
     )
-    .w(px(style.metrics.rem_pixels(TRACK_REM)))
+    .w_full()
     .h_full()
     .flex_shrink_0();
     div()
@@ -202,14 +504,21 @@ pub(crate) fn mark_element(mark: &MarkRecord, nodes: usize, style: UiStyle) -> A
         .items_center()
         .gap(px(style.metrics.space()))
         .child(glyph)
-        .child(hbs_ui::painted_text(mark.label.clone()))
         .into_any_element()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::axis_caption;
+    use super::{axis_caption, interior_labels};
     use hbs_ui::{UiLanguage, lane::Axis};
+
+    #[test]
+    fn five_second_plan_labels_every_interior_second_on_its_actual_axis() {
+        let axis = Axis::new([200_000_000, 5_000_000_000], true);
+        let expected: Vec<_> = (1..5).map(|s| (s, axis.place(s * 1_000_000_000))).collect();
+        assert_eq!(interior_labels(&axis).collect::<Vec<_>>(), expected);
+        assert_eq!(interior_labels(&Axis::new([200_000_000], false)).count(), 0);
+    }
 
     /// The axis words in both languages: a proportional axis without a lead, and a logarithmic
     /// one with the hatched lead of an action's own time. Catches a caption in one language,

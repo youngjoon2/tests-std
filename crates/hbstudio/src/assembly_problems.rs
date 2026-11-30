@@ -53,7 +53,7 @@ impl Assembly {
                         command_title_in(COMMAND_PROBLEMS_CHECK_PROJECT, lang),
                         &hbs_schema::language::unavailable(
                             crate::text::model_language(lang),
-                            lang.label("Pack location unavailable", "팩 자리를 받지 않음"),
+                            lang.label("pack location unavailable", "팩 자리를 받지 않음"),
                         ),
                     )
                 },

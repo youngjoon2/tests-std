@@ -64,13 +64,33 @@ impl UiPhrase {
 /// One immutable set of colors and dimensions for a render pass.
 #[derive(Clone, Copy, Debug)]
 pub struct UiStyle {
+    pub depth: crate::ButtonDepth,
     pub language: UiLanguage,
     pub theme: Theme,
     pub metrics: UiMetrics,
 }
 
+impl UiStyle {
+    pub(crate) fn paint_selected_row_outline(
+        self,
+        bounds: gpui::Bounds<gpui::Pixels>,
+        window: &mut gpui::Window,
+    ) {
+        window.paint_quad(gpui::outline(
+            bounds,
+            self.theme.color(crate::theme::Token::BorderFocused),
+            gpui::BorderStyle::Solid,
+        ));
+    }
+
+    pub fn selected_row_color(self) -> gpui::Hsla {
+        self.theme.selected_row_color()
+    }
+}
+
 /// One per window. Widgets observe this entity, including already-open tooltips.
 pub struct UiAppearance {
+    depth: crate::ButtonDepth,
     language: UiLanguage,
     mode: ThemeMode,
     metrics: UiMetrics,
@@ -92,6 +112,7 @@ impl UiAppearance {
         })
         .detach();
         Self {
+            depth: crate::ButtonDepth::default(),
             language: UiLanguage::default(),
             mode,
             metrics: UiMetrics::new(ui, content),
@@ -101,7 +122,7 @@ impl UiAppearance {
 
     pub fn defaults(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::new(
-            ThemeMode::System,
+            ThemeMode::default(),
             FontSize::UI_DEFAULT,
             FontSize::CONTENT_DEFAULT,
             window,
@@ -111,9 +132,18 @@ impl UiAppearance {
 
     pub fn snapshot(&self) -> UiStyle {
         UiStyle {
+            depth: self.depth,
             language: self.language,
             theme: Theme::resolve(self.mode, self.appearance),
             metrics: self.metrics,
+        }
+    }
+
+    pub fn set_depth(&mut self, depth: crate::ButtonDepth, cx: &mut Context<Self>) {
+        if self.depth != depth {
+            self.depth = depth;
+            cx.notify();
+            cx.refresh_windows();
         }
     }
 

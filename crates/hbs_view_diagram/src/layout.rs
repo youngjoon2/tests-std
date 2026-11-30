@@ -16,26 +16,74 @@ use std::{
 #[derive(Clone)]
 pub(crate) struct Node {
     pub chain: ChainRecord,
+    block: bool,
     pub parent: Option<usize>,
     end_of_test: Option<usize>,
     stop: Option<SlotId>,
     pub marks: Vec<MarkRecord>,
 }
+type Syntax = Arc<[(std::ops::Range<usize>, hbs_ui::theme::Token)]>;
+
+fn syntax_for(
+    row: &ChainRecord,
+    text: &TextDocument,
+    analysis: &hbs_workspace::DocumentAnalysis,
+) -> Syntax {
+    use hbs_ui::theme::Token;
+    use hbs_workspace::{ScriptTokenClass as Class, TokenClass};
+    let Some(line) = text.line(row.source.line) else {
+        return Arc::from([]);
+    };
+    let Some(raw) = text.text(line.content) else {
+        return Arc::from([]);
+    };
+    let Some(start) = raw.find(row.label.as_ref()) else {
+        return Arc::from([]);
+    };
+    let start = line.content.start + start;
+    let end = start + row.label.len();
+    let first = analysis.tokens.partition_point(|t| t.range.end <= start);
+    analysis.tokens[first..]
+        .iter()
+        .take_while(|t| t.range.start < end)
+        .filter_map(|token| {
+            let TokenClass::Script(class) = token.class else {
+                return None;
+            };
+            let color = match class {
+                Class::Keyword => Token::SyntaxKeyword,
+                Class::Role | Class::Argument | Class::Name => Token::SyntaxVariable,
+                Class::Member => Token::SyntaxFunction,
+                Class::Number | Class::Unit | Class::Word => Token::SyntaxNumber,
+                Class::Text | Class::Title => Token::SyntaxString,
+                Class::Comment => Token::SyntaxComment,
+                _ => return None,
+            };
+            Some((
+                token.range.start.max(start) - start..token.range.end.min(end) - start,
+                color,
+            ))
+        })
+        .collect()
+}
 pub(crate) struct Layout {
     lang: hbs_ui::UiLanguage,
     pub file: u32,
     pub nodes: Vec<Node>,
+    syntax: Arc<[Syntax]>,
     pub lines: HashMap<LineId, usize>,
     /// The one axis of the timeline's known lengths and its words (FX-LANE); `None` without
     /// a known length.
     pub axis: Option<Axis>,
     pub caption: Option<SharedString>,
+    pub caption_parts: Option<(SharedString, Option<SharedString>)>,
     /// The marks with a known length, before the axis is known.
     timed: Vec<Timed>,
 }
 /// A mark with a known length: its node and place in the node's marks, where it starts and
 /// where it ends from its anchor, in nanoseconds.
 struct Timed {
+    limit: bool,
     node: usize,
     mark: usize,
     start: LaneStart,
@@ -67,12 +115,14 @@ impl Layout {
             lang,
             file: projection.file,
             nodes: Vec::new(),
+            syntax: Arc::from([]),
             lines: HashMap::new(),
             axis: None,
             caption: None,
+            caption_parts: None,
             timed: Vec::new(),
         };
-        layout.parts(&projection.setup, None, text);
+        layout.block(&projection.setup, "setup", None, text, analysis);
         for test in &projection.tests {
             let title = match test.skip {
                 Some(reason) => format!(
@@ -83,26 +133,102 @@ impl Layout {
                 None => test.title.clone(),
             };
             let first = layout.nodes.len();
-            let root = layout.push(test.source, &test.step, title, false, None);
+            let root = layout.push(
+                test.source,
+                &test.step,
+                format!("test {title}"),
+                false,
+                None,
+            );
+            layout.nodes[root].block = true;
             if test.skip.is_some() {
                 layout.nodes[root].chain.icon = Some(hbs_ui::icons::Icon::Info);
             }
             for mark in &test.watches {
                 layout.observation(mark, root, text, None);
             }
-            layout.parts(&test.setup, Some(root), text);
+            layout.block(&test.setup, "setup", Some(root), text, analysis);
             layout.parts(&test.body, Some(root), text);
-            layout.parts(&test.teardown, Some(root), text);
+            layout.block(&test.teardown, "teardown", Some(root), text, analysis);
             let end = layout.nodes.len();
             for node in &mut layout.nodes[first..end] {
                 node.end_of_test = Some(end);
             }
         }
-        layout.parts(&projection.teardown, None, text);
+        layout.block(&projection.teardown, "teardown", None, text, analysis);
         // The axis is placed before raw rows join: they move nodes, not their marks.
         layout.place_on_axis();
         layout.add_unresolved(analysis, text);
+        for node in &mut layout.nodes {
+            if node.chain.source.file == layout.file
+                && let Some(line) = text.line(node.chain.source.line)
+            {
+                node.chain.line_label =
+                    Some(hbs_ui::ui_format!(lang, "line {}", "{}줄", line.number).into());
+                if node.chain.detail.is_none() {
+                    node.chain.detail.clone_from(&node.chain.line_label);
+                }
+            }
+        }
+        layout.syntax = layout
+            .nodes
+            .iter()
+            .map(|node| {
+                if node.chain.source.file == layout.file {
+                    syntax_for(&node.chain, text, analysis)
+                } else {
+                    Arc::from([])
+                }
+            })
+            .collect();
         layout
+    }
+    fn block(
+        &mut self,
+        parts: &[Projected],
+        kind: &'static str,
+        parent: Option<usize>,
+        text: &TextDocument,
+        analysis: &hbs_workspace::DocumentAnalysis,
+    ) {
+        let Some(first) = parts.first() else { return };
+        let end = analysis
+            .outline
+            .partition_point(|e| e.range.start <= first.source.range.start);
+        let header = analysis
+            .outline
+            .get(..end)
+            .and_then(|entries| entries.last())
+            .filter(|e| e.kind.lifecycle_keyword() == Some(kind) && first.source.file == self.file);
+        let root = header.map(|entry| {
+            let line = entry.line;
+            let source = SourceMap {
+                file: self.file,
+                line,
+                range: entry.range,
+            };
+            let index = self.nodes.len();
+            self.lines.insert(line, index);
+            self.nodes.push(Node {
+                block: true,
+                parent,
+                end_of_test: None,
+                stop: None,
+                marks: Vec::new(),
+                chain: ChainRecord {
+                    source,
+                    line_label: None,
+                    step: None,
+                    detail: None,
+                    icon: Some(hbs_ui::icons::Icon::Group),
+                    label: kind.into(),
+                    depth: parent.map_or(0, |p| self.nodes[p].chain.depth + 1),
+                    foldable: true,
+                },
+            });
+            index
+        });
+        self.parts(parts, root.or(parent), text);
     }
     /// One axis for every known length of the timeline (FX-LANE): the rule of
     /// `hbs_ui::lane::Axis`, with a lead when a window starts at the sending of its action.
@@ -123,9 +249,29 @@ impl Layout {
             lead,
         );
         for t in timed {
-            self.nodes[t.node].marks[t.mark].shape = Some(axis.shape(t.start, t.end));
+            let mark = &mut self.nodes[t.node].marks[t.mark];
+            let shape = axis.shape(t.start, t.end);
+            if t.limit {
+                mark.timeout_end = Some(shape.end);
+                mark.timeout_length = Some(hbs_schema::Nanos(t.end));
+            } else {
+                mark.shape = Some(shape);
+            }
         }
-        self.caption = Some(crate::drawing::axis_caption(self.lang, &axis).into());
+        let caption = crate::drawing::axis_caption(self.lang, &axis);
+        let words = caption
+            .split_once(" · ")
+            .map_or(caption.as_str(), |(_, words)| words);
+        let (prefix, status) = words
+            .rsplit_once(", ")
+            .map_or((words, None), |(prefix, status)| {
+                (
+                    &words[..prefix.len() + 1],
+                    Some(SharedString::from(status.to_owned())),
+                )
+            });
+        self.caption_parts = Some((prefix.to_owned().into(), status));
+        self.caption = Some(caption.into());
         self.axis = Some(axis);
     }
     fn add_unresolved(&mut self, analysis: &hbs_workspace::DocumentAnalysis, text: &TextDocument) {
@@ -199,8 +345,10 @@ impl Layout {
                 range: local.content,
             };
             before[at].push(Node {
+                block: false,
                 chain: ChainRecord {
                     source,
+                    line_label: None,
                     step: None,
                     label: self.raw(&source, text).into(),
                     detail: Some(
@@ -261,8 +409,10 @@ impl Layout {
             self.lines.entry(source.line).or_insert(index);
         }
         self.nodes.push(Node {
+            block: foldable,
             chain: ChainRecord {
                 source,
+                line_label: None,
                 step: Some(step.clone()),
                 detail: None,
                 icon: None,
@@ -325,6 +475,7 @@ impl Layout {
                 _ => {}
             }
             let i = self.push(p.source, &p.step, label, foldable, parent);
+            self.nodes[i].block |= matches!(p.kind, ProjectedKind::Step { .. });
             match &p.kind {
                 ProjectedKind::Action(action) => {
                     self.mark(
@@ -362,25 +513,22 @@ impl Layout {
                     );
                 }
                 ProjectedKind::WaitUntil { length, timeout } => {
-                    self.mark(
+                    let mark = self.mark(
                         i,
                         p.source,
                         MarkKind::WaitGap,
                         Some((PlanAnchor::PreviousLine, *length)),
                         None,
                     );
-                    self.nodes[i].chain.label = format!(
-                        "{} · timeout · {}",
-                        self.nodes[i].chain.label,
-                        crate::drawing::interval_text(
-                            lang,
-                            PlanInterval {
-                                anchor: PlanAnchor::PreviousLine,
-                                length: *timeout
-                            }
-                        )
-                    )
-                    .into();
+                    if let Length::Known(end) = timeout {
+                        self.timed.push(Timed {
+                            limit: true,
+                            node: i,
+                            mark,
+                            start: LaneStart::At(0),
+                            end: end.0,
+                        });
+                    }
                 }
                 ProjectedKind::Window(w) => self.window_marks(w, i, text),
                 ProjectedKind::Start(start) => {
@@ -487,7 +635,12 @@ impl Layout {
                     self.timed(i, mark, start, end);
                 }
             }
-            MarkMode::Let { .. } | MarkMode::Expect { hold: None } => {}
+            MarkMode::Let { .. } | MarkMode::Expect { hold: None } => {
+                if let Some((start, end)) = window {
+                    let mark = self.mark(i, m.source, MarkKind::InsideWindow, None, None);
+                    self.timed(i, mark, start, end);
+                }
+            }
         }
     }
     /// Pushes a mark onto the node `i` and gives its place among the node's marks.
@@ -508,12 +661,15 @@ impl Layout {
             interval: span.map(|(anchor, length)| PlanInterval { anchor, length }),
             lane,
             shape: None,
+            timeout_end: None,
+            timeout_length: None,
         });
         marks.len() - 1
     }
     /// The mark `mark` of the node `node` has a known length: it gets a place on the axis.
     fn timed(&mut self, node: usize, mark: usize, start: LaneStart, end: u64) {
         self.timed.push(Timed {
+            limit: false,
             node,
             mark,
             start,
@@ -524,7 +680,12 @@ impl Layout {
 #[derive(Clone, Default)]
 pub(crate) struct Visible {
     pub chain: Arc<[ChainRecord]>,
+    pub syntax: Arc<[Syntax]>,
+    pub blocks: Arc<[bool]>,
     pub marks: Arc<[MarkRecord]>,
+    pub ranges: Arc<[std::ops::Range<usize>]>,
+    pub captions: Arc<[gpui::SharedString]>,
+    pub tooltips: Arc<[gpui::SharedString]>,
     pub folded: Arc<[LineId]>,
     pub nodes: Arc<[usize]>,
     pub local: Arc<HashMap<LineId, usize>>,
@@ -532,11 +693,17 @@ pub(crate) struct Visible {
     indices: Arc<HashMap<usize, usize>>,
     closed: Arc<HashSet<usize>>,
     pub total_nodes: usize,
+    pub ticks: Arc<[u16]>,
+    pub origin: u16,
 }
 impl Visible {
     pub fn build(layout: &Layout, closed: Arc<HashSet<usize>>) -> Self {
         let mut chain = Vec::new();
+        let mut blocks = Vec::new();
         let mut marks = Vec::new();
+        let mut ranges = Vec::new();
+        let mut captions = Vec::new();
+        let mut tooltips = Vec::new();
         let mut parents = Vec::new();
         let mut indices = HashMap::new();
         let mut local = HashMap::new();
@@ -567,9 +734,11 @@ impl Visible {
             indices.insert(i, index);
             nodes.push(i);
             chain.push(node.chain.clone());
+            blocks.push(node.block);
             if node.chain.source.file == layout.file {
                 local.entry(node.chain.source.line).or_insert(index);
             }
+            let first = marks.len();
             for mark in &node.marks {
                 let end = match &mark.lane {
                     Some((slot, Lane::Stopped(at))) => ends
@@ -588,11 +757,69 @@ impl Visible {
                 mark.label = crate::drawing::mark_label(layout.lang, &mark, stop_line).into();
                 marks.push(mark);
             }
+            let caption = marks[first..]
+                .iter()
+                .map(|mark| {
+                    if mark.kind == MarkKind::InsideWindow {
+                        return layout.lang.label("inside the window", "창 안").to_owned();
+                    }
+                    let word = crate::TIMELINE
+                        .iter()
+                        .find(|(kind, _, _)| *kind == mark.kind)
+                        .map(|(_, en, ko)| layout.lang.label(en, ko))
+                        .unwrap_or("");
+                    if let Some(t) = mark.timeout_length {
+                        let limit = hbs_workspace::plan_length_text_in(
+                            Length::Known(t),
+                            crate::model_language(layout.lang),
+                        );
+                        return hbs_ui::ui_format!(
+                            layout.lang,
+                            "Wait up to {limit}",
+                            "최대 {limit} 대기"
+                        );
+                    }
+                    mark.interval
+                        .filter(|p| matches!(p.length, Length::Known(_)))
+                        .map_or_else(
+                            || word.to_owned(),
+                            |span| {
+                                let length = hbs_workspace::plan_length_text_in(
+                                    span.length,
+                                    crate::model_language(layout.lang),
+                                );
+                                format!("{word} · {length}")
+                            },
+                        )
+                })
+                .collect::<Vec<_>>()
+                .join(" · ");
+            captions.push(gpui::SharedString::from(caption));
+            tooltips.push(
+                marks[first..]
+                    .iter()
+                    .map(|m| m.label.as_ref())
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+                    .into(),
+            );
+            ranges.push(first..marks.len());
         }
         Self {
             total_nodes: layout.nodes.len(),
+            ticks: layout
+                .axis
+                .as_ref()
+                .map(crate::drawing::grid_ticks)
+                .unwrap_or_default(),
+            origin: layout.axis.as_ref().map_or(0, Axis::origin),
+            syntax: layout.syntax.clone(),
+            blocks: blocks.into(),
             chain: chain.into(),
             marks: marks.into(),
+            captions: captions.into(),
+            tooltips: tooltips.into(),
+            ranges: ranges.into(),
             folded: folded.into(),
             nodes: nodes.into(),
             local: Arc::new(local),

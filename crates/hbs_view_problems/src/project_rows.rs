@@ -6,7 +6,7 @@
 use crate::project_labels::{
     checked_text_in, not_read_text_in, over_limit_text_in, truncated_scan_text_in,
 };
-use crate::rows::{FindingRow, finding_row, layer_icon, layer_records, layer_text, place};
+use crate::rows::{FINDING_STYLE, FindingRow, layer_icon, layer_records, layer_text, place};
 use crate::{LAYERS, LayerRecord, ProblemsError, ProjectFileRecord, ProjectProblemRecord};
 use gpui::SharedString;
 use hbs_text::TextDocument;
@@ -198,6 +198,23 @@ fn records(
     Ok(Records { files, texts })
 }
 
+impl ProjectFileRecord {
+    fn finding(&self, offset: usize) -> Option<FindingRow<'_>> {
+        let first = if self.layers.is_some() { 4 } else { 1 };
+        let r = self.rows.get(offset.checked_sub(first)?)?;
+        Some(FindingRow {
+            severity: r.severity,
+            layer: r.layer,
+            kind: &r.kind,
+            line: r.line,
+            column: r.column,
+            profile: r.profile.as_deref(),
+            message: &r.message,
+            freshness: self.freshness,
+        })
+    }
+}
+
 impl TreeSource for ProjectRows {
     fn len(&self) -> usize {
         self.len
@@ -217,7 +234,6 @@ impl TreeSource for ProjectRows {
         let (at, offset) = self.locate(index)?;
         let file = &self.files[at];
         let layers = file.layers.as_ref();
-        let summaries = layers.map_or(0, |_| 3);
         let (label, detail, icon) = match (offset, layers) {
             (0, _) => {
                 let source = checked_text_in(self.lang, file.source);
@@ -228,12 +244,12 @@ impl TreeSource for ProjectRows {
                             "{source} · {}",
                             not_read_text_in(self.lang, error)
                         ))),
-                        Icon::Warning,
+                        Some(Icon::Warning),
                     ),
                     None => (
                         file.path.display().to_string(),
                         Some(SharedString::from(source)),
-                        Icon::File,
+                        Some(Icon::File),
                     ),
                 }
             }
@@ -250,32 +266,46 @@ impl TreeSource for ProjectRows {
                     layer_icon(record),
                 )
             }
-            _ => {
-                let r = file.rows.get(offset - 1 - summaries)?;
-                let (label, detail, icon) = finding_row(
-                    self.lang,
-                    &FindingRow {
-                        severity: r.severity,
-                        layer: r.layer,
-                        kind: &r.kind,
-                        line: r.line,
-                        column: r.column,
-                        profile: r.profile.as_deref(),
-                        message: &r.message,
-                        freshness: file.freshness,
-                    },
-                )?;
-                (label, Some(detail), icon)
-            }
+            _ => file.finding(offset)?.cells(self.lang)?,
         };
         Some(TreeRow {
             id: self.ids.get(index)?.clone(),
             depth: u16::from(offset != 0),
             label: label.into(),
             detail,
-            icon: Some(icon),
+            icon,
             expanded: None,
         })
+    }
+
+    fn row_icon_color(&self, index: usize) -> Option<hbs_ui::theme::Token> {
+        let (at, offset) = self.locate(index)?;
+        let file = &self.files[at];
+        let icon = if let Some(finding) = file.finding(offset) {
+            Some(
+                crate::SEVERITIES
+                    .iter()
+                    .find(|(severity, _, _)| *severity == finding.severity)?
+                    .2,
+            )
+        } else {
+            layer_icon(file.layers.as_ref()?.get(offset.checked_sub(1)?)?)
+        };
+        crate::rows::diagnostic_color(icon?)
+    }
+    fn reserve_icon_space(&self, index: usize) -> bool {
+        self.locate(index).is_some_and(|(_, offset)| offset > 0)
+    }
+
+    fn row_style(&self, index: usize) -> hbs_ui::tree::TreeRowStyle {
+        self.locate(index)
+            .and_then(|(file, offset)| self.files[file].finding(offset))
+            .map_or_else(Default::default, |_| FINDING_STYLE)
+    }
+
+    fn row_tooltip(&self, index: usize) -> Option<SharedString> {
+        let (file, offset) = self.locate(index)?;
+        self.files[file].finding(offset)?.tooltip(self.lang)
     }
 
     fn parent(&self, index: usize) -> Option<usize> {

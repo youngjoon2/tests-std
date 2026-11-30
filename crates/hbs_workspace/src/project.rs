@@ -274,6 +274,16 @@ impl ProjectSnapshot {
         lines.get(test).copied().flatten()
     }
 
+    /// Group declarations in the saved script, in source order. The index state
+    /// distinguishes an unreadable or pending file from an indexed empty file.
+    pub fn groups(&self, entry: u32) -> &[(Arc<str>, hbs_text::LineId)] {
+        self.index.groups(entry as usize)
+    }
+
+    /// Resolved declarations from the same scan, with the analysis refusal when unreadable.
+    pub fn profile(&self, entry: u32) -> Option<&crate::ProjectProfile> {
+        self.index.slot(entry as usize)?.profile.as_deref()
+    }
     /// The entries that are open documents with unsaved edits, ascending (contract 27 row a2,
     /// 27.16). Their index rows are of the saved bytes, not of the text the user sees.
     pub fn unsaved(&self) -> &[u32] {
@@ -693,6 +703,22 @@ impl Project {
         let Some(file) = self.documents.read(cx).file(id).map(Path::to_path_buf) else {
             return;
         };
+        // A saved ancestor can change every profile that extends it. Reuse the
+        // cancellable scan rather than publishing old inherited roles as current.
+        let in_project = self
+            .placed
+            .as_ref()
+            .is_some_and(|p| p.files.entry_of(&file).is_some())
+            || self.root.as_ref().is_some_and(|root| {
+                self.documents
+                    .read(cx)
+                    .snapshot(id)
+                    .is_some_and(|doc| doc.path.starts_with(root))
+            });
+        if in_project && kind_of(&file) == FileKind::DutProfile {
+            self.scan(cx);
+            return;
+        }
         if self.running.is_some() {
             self.saved_while_walking.push((self.walking, file.clone()));
         }

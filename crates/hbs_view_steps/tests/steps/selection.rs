@@ -5,6 +5,53 @@ use hbs_workspace::{DerivedState, NavigatorEvent, SelectionSnapshot};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+#[gpui::test]
+fn scrolling_the_card_rail_paints_a_card_beyond_the_initial_viewport(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, point, px};
+
+    const CARDS: usize = 32;
+    let text = format!("test Cards\n{}", "  wait 1 s\n".repeat(CARDS));
+    let mut harness = open(cx, text.as_bytes());
+    let doc = harness.snapshot();
+    let parts = doc.text.lines()[1..=CARDS]
+        .iter()
+        .map(|line| wait(line, 1_000_000_000))
+        .collect();
+    publish(&mut harness, only(parts));
+
+    let initial = harness.frame(|view, _| view.painted_slots());
+    let position = initial
+        .iter()
+        .find(|slot| slot.index == 0)
+        .unwrap()
+        .bounds
+        .center();
+    let next = initial.iter().map(|slot| slot.index).max().unwrap() + 1;
+    assert!(
+        next < CARDS,
+        "the fixture must extend past the painted cards"
+    );
+    for _ in 0..32 {
+        harness.cx.simulate_event(ScrollEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-40.))),
+            modifiers: Modifiers::none(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::default(),
+        });
+        harness.draw();
+        if harness.frame(|view, _| {
+            view.painted_slots()
+                .iter()
+                .any(|slot| slot.index == next && slot.bounds.contains(&position))
+        }) {
+            harness.finish();
+            return;
+        }
+    }
+    panic!("wheel scrolling never painted card {next} at the first card's position");
+}
+
 /// C8/C9: catches accepting any of the four stale key dimensions or a first-analysis move.
 #[gpui::test]
 fn freshness_and_refusal_are_visible_and_never_edit(cx: &mut TestAppContext) {

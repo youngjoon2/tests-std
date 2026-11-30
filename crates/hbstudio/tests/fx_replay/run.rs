@@ -82,21 +82,6 @@ async fn at_breakpoint(h: &mut AppHarness, events: &Events<RunsEvent>) -> Arc<De
     }
 }
 
-/// F4, the debug choice and the confirmation, as `fx_brk::debug` starts its run.
-fn start_debug(h: &mut AppHarness) {
-    editor::press(h, "f4");
-    h.main_window().draw();
-    h.settle();
-    editor::press(h, "home");
-    editor::press(h, "enter");
-    editor::press(h, "end");
-    editor::press(h, "up");
-    editor::press(h, "enter");
-    assert!(h.read(|a, cx| a.run_settings().unwrap().read(cx).frame().debug));
-    editor::press(h, "tab");
-    editor::press(h, "enter");
-}
-
 /// A debug run started while a plan replay stands at the call of line 6 ends the replay: the
 /// panel has no replay, the source's strip and the step cards no `계획`, and the position the
 /// panel and the gutter show is the run's (`실행 중 위치`, line 7 where the run halts). The debug
@@ -125,7 +110,7 @@ async fn a_run_started_during_a_replay_takes_the_position_and_the_keys(cx: &mut 
     editor::focus_view(&mut h, doc);
     press(&mut h, "f10");
     assert_eq!(place(&h), Some(("boot.hbt".into(), 6)));
-    assert_eq!(source_mark(&h, doc), (Some(6), Some("계획 · 줄 6".into())));
+    assert_eq!(source_mark(&h, doc), (Some(6), Some("계획 · 6줄".into())));
     let (runs, station) = h.read(|a, _| {
         (
             a.models().runs().unwrap().clone(),
@@ -134,7 +119,7 @@ async fn a_run_started_during_a_replay_takes_the_position_and_the_keys(cx: &mut 
     });
     let run = Events::<RunsEvent>::watch(&mut h, &runs);
     let session = Events::<StationEvent>::watch(&mut h, &station);
-    start_debug(&mut h);
+    crate::run::choices::start_debug(&mut h, false);
     let at = at_breakpoint(&mut h, &run).await;
     assert_eq!(at.step.as_ref().map(|s| s.line), Some(7));
     h.settle();
@@ -146,9 +131,13 @@ async fn a_run_started_during_a_replay_takes_the_position_and_the_keys(cx: &mut 
     let panel = panel(&h);
     let position =
         h.cx.read(|cx| panel.read(cx).frame().debug.map(|d| d.position.to_string()));
-    assert_eq!(
-        position.as_deref(),
-        Some("일시 정지 · 중단점 · 실행 중 위치 · boot.hbt · 줄 7")
+    assert_eq!(position.as_deref(), Some("일시 정지 · 중단점 · 7줄"));
+    let locations = h.cx.read(|cx| panel.read(cx).positions());
+    assert!(
+        locations
+            .iter()
+            .any(|row| row.contains("Group debug") && row.contains("boot.hbt")),
+        "{locations:?}"
     );
     assert_eq!(marked_rows(&mut h, &scratch, hand::TEST_PATH), [6]);
     // The keys are the run's: F5 continues it, and it ends.

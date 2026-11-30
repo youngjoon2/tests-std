@@ -320,6 +320,9 @@ async fn the_next_request_works_on_the_copy_the_earlier_turn_left(cx: &mut TestA
         agents: [first, _],
         conversations,
     } = studio(cx, "fx-ai2-turns");
+    // Command is initially visible in the right dock. Show the conversation whose chips
+    // the rest of this test drives and inspects.
+    crate::scenario::run_title(&mut h, "대화: 열기");
     let opened =
         h.cx.read(|cx| docs.read(cx).snapshot(id).unwrap().revision.to_string());
 
@@ -452,7 +455,7 @@ async fn the_next_request_works_on_the_copy_the_earlier_turn_left(cx: &mut TestA
     );
     assert!(main.cx.debug_bounds(stale).is_some());
     drop(main);
-    let users = count(&h, &model, "User");
+    let users = count(&h, &model, "You");
     send(&mut h, &panel, Chat::Submit("turn five".into()));
     assert_eq!(
         bodies(&h, &model, "Copy · Stale", Language::Korean),
@@ -466,7 +469,7 @@ async fn the_next_request_works_on_the_copy_the_earlier_turn_left(cx: &mut TestA
             "example.hbt (base revision {opened}, now {now}) · The document changed between turns. A new request makes the copy again from the document and discards 1 proposed parts not yet reviewed. To send it so, send the same request again."
         )]
     );
-    assert_eq!(count(&h, &model, "User"), users, "nothing was sent");
+    assert_eq!(count(&h, &model, "You"), users, "nothing was sent");
     model.read_with(&h.cx, |m, _| {
         assert!(matches!(m.conversation().phase, Phase::Ready(_)));
         assert!(m.conversation().permissions.is_empty());

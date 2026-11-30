@@ -8,20 +8,20 @@
 
 ## 대화 기록 (FX-UI2, 판정 96: FR-ALL-14, FR-GAP-8, FR-UXB-3)
 
-대화 기록의 행은 메시지가 아니라 메시지의 줄이다. 메시지마다 머리 글 한 행, 그 아래 본문의 줄마다 행이 있고, `HISTORY_LINE_CHARS`(72)자보다 긴 줄은 다음 행으로 이어진다. 모든 행은 높이가 같고(UI 글꼴 한 줄) 가상화한다. 행은 대화나 화면 언어가 바뀔 때 짓고 그리는 동안에는 짓지 않는다. 그래서 긴 답의 끝 줄까지 스크롤해 읽을 수 있다. 기록 영역은 Tab 차례에 있고, 포커스가 있으면 위·아래(한 행), Page Up·Page Down(10행), Home·End가 움직인다. 새 행이 오면 기록이 끝에 있었을 때(또는 다 보일 때)만 끝을 따라가고, 사람이 위로 올려 읽는 중이면 그 자리에 둔다. 좁은 패널에서 72자 한 행이 잘리는지는 소유자가 실제 화면에서 확인한다. 시험: `src/tests.rs`의 `a_long_answer_is_read_to_its_last_line_and_the_history_follows_the_newest_row`.
+기록은 메시지의 머리와 원문의 줄을 가상 목록으로 보인다. 각 줄은 패널의 실제 폭과 글꼴에 맞춰 감긴다. Tab으로 기록에 들어가 위·아래로 한 항목씩, Page Up·Page Down으로 열 항목씩 이동한다. Home과 End는 처음과 끝을 보인다. 새 항목은 끝을 보던 경우에만 따라가고 위로 올려 둔 위치는 유지한다. 사본은 표시 폭과 관계없이 원문 전체다. `a_long_answer_is_read_to_its_last_line_and_the_history_follows_the_newest_row` 시험이 이 동작을 확인한다.
 
 ### FX-UI3 · 기록이 영역의 남은 높이를 채운다 (판정 96, FX-AI 요청 2)
 
-패널은 제 영역을 채우고(`size_full`), 대화 기록은 패널의 다른 줄(단추, 칩, 변경 요약 막대, 입력란, 사용량)이 남긴 높이를 채운다(`flex_1`). 전에는 고정 320px라 보조 영역의 기본 높이(12rem)에서 다 보이지 않았다. 영역이 다른 줄도 담지 못할 만큼 낮으면 기록은 `HISTORY_ROWS_MIN`(3, [출발점])행을 지킨다. 목록은 지금처럼 가상화한다: 보이는 행만 짓는다. 보조 영역의 기본 높이는 그대로다. 시험: `src/tests.rs`의 `the_history_fills_the_height_its_region_leaves`(400px와 900px 창의 기록 높이 차가 창 높이 차와 같고, 아주 낮은 창에서 세 행).
+패널은 제 영역을 채우고(`size_full`), 대화 기록은 패널의 다른 줄(단추, 칩, 변경 요약 막대, 입력란, 사용량)이 남긴 높이를 채운다(`flex_1`). 영역이 다른 줄도 담지 못할 만큼 낮으면 기록은 `HISTORY_ROWS_MIN`(3, [출발점])행을 지킨다. 목록은 지금처럼 가상화한다: 보이는 행만 짓는다. 기본 오른쪽 영역과 옛 보조 영역에 복원된 배치 모두 같은 높이 규칙을 쓴다. 시험: `src/tests.rs`의 `the_history_fills_the_height_its_region_leaves`(400px와 900px 창의 기록 높이 차가 창 높이 차와 같고, 아주 낮은 창에서 세 행).
 
 **FX-UI2d · 고른 행과 그 글의 복사(FR-UXB-13).** 기록에는 고른 행이 있다. 행을 누르면 그 행을 고르고 기록에 포커스를 준다. 포커스가 있으면 위·아래가 고른 행을 한 행씩 옮기고 기록이 그 행을 따라 스크롤한다(고른 행이 없으면 맨 위에 보이는 행에서 시작한다). Page Up·Page Down·Home은 지금처럼 그만큼 스크롤하고 그 맨 위 행을, End는 끝으로 가고 마지막 행을 고른다. 고른 행에는 선택 배경이 있고 `HISTORY_CHOSEN_SELECTOR`로 찾는다.
-- Ctrl+C는 고른 행의 글을 복사한다. 메시지의 행(머리나 본문 줄의 한 조각)이면 그 메시지 본문 전체다. 창의 언어이고 72자 조각이 아니다. 본문이 비었으면 머리 글이다. 권한 카드의 행(카드 줄이나 선택지)이면 카드의 줄 전부다(제목, 종류, 대상, 도구 호출). 고른 행이 없으면 아무것도 복사하지 않는다.
+- Ctrl+C는 고른 행의 글을 복사한다. 메시지의 행(머리나 본문 줄의 한 조각)이면 그 메시지 본문 전체다. 창의 언어이고 72자 조각이 아니다. 본문이 비었으면 머리 글이다. 권한 요청 카드를 고르면 카드의 줄 전부다(제목, 종류, 대상, 도구 호출). 고른 행이 없으면 아무것도 복사하지 않는다.
 - 대화가 바뀌어 기록을 다시 지을 때 고른 행은 같은 자리의 같은 행일 때만 남는다. 행이 밀리거나 빠졌으면 고른 행이 없어진다(다른 행을 대신 고르지 않는다).
 - 시험: `src/tests.rs`의 `ctrl_c_copies_the_message_or_card_of_the_chosen_history_row`.
 
 ## FX-UI2b · 권한 카드의 대상, 세션 상태의 아이콘, 칩의 가린 필드 (판정 96)
 
-- **권한 카드(FR-UXB-16).** 카드의 머리는 도구의 제목이고(없으면 호출 id), 그 밑에 `종류 · <ACP 종류>`, 위치마다 `대상 · <경로>`, `도구 호출 · <id>`가 온다. 에이전트가 알리지 않은 종류와 위치는 `에이전트가 알리지 않음`이다.
+- **권한 카드(FR-UXB-16).** 머리는 `권한 요청 · <도구의 제목>`이고 제목이 없으면 호출 ID를 쓴다. 대상 경로들을 한 줄에 쉼표로 구분해 표시한다. 그 줄의 툴팁에는 `종류 · <ACP 종류>`, 위치마다 `대상 · <경로>`, `도구 호출 · <id>`가 차례로 온다. 에이전트가 알리지 않은 종류와 위치는 `에이전트가 알리지 않음`이다.
 - **세션 상태의 아이콘(FR-UXB-10).** `에이전트 세션 닫힘`은 Info, `에이전트 세션 여는 중`·`닫는 중`은 Refresh, 패널의 `쓸 수 없음(이유)`(세션과 에이전트의 거부)는 Warning 아이콘과 함께 그린다.
 - **칩의 가린 필드(FR-UXB-32).** 가린 사본의 칩은 `가린 사본`이고 그 사본이 싣지 않은 키를 `가린 필드 · <키>, …`로 보인다(`AttachmentChoice::hidden`, `hidden_text`; 계약 42의 `hidden_fields`). 키를 읽지 못했으면 `가린 필드 · 알 수 없음`이다. 첨부 고르기 목록도 같은 낱말을 쓴다(`가린 사본 · 가린 필드 · …`). 전에는 칩이 `보호된 필드 생략`, 목록이 `보호 필드 가림`으로 같은 일에 두 낱말을 썼다.
 - 시험: `src/tests.rs`의 `a_permission_card_shows_the_tool_title_kind_and_targets`, `the_session_state_words_have_an_icon`, `a_redacted_chip_names_its_hidden_fields`. 조립이 칩에 가린 필드를 싣는 것은 `hbstudio`의 `stage6`이 본다.
@@ -46,7 +46,7 @@
 
 ## FX-UI2c · 기록 안의 권한 카드, 변경 요약 막대 (판정 96)
 
-- **권한 카드의 자리(ux 8.1, FR-UXB-16의 둘째 몫).** 대기 중인 권한 카드는 대화 기록 안, 그 도구의 자리에 그린다: 그 도구 호출을 알리는 마지막 행(계약 42의 `ConversationRow::tool_call`, 보통 그 권한 요청의 행) 바로 뒤다. 그 도구의 행이 기록 한도로 빠졌으면 기록 끝이다. 카드의 줄(제목, 종류, 대상, 도구 호출)과 선택지마다 기록의 한 행이고, 선택지는 그 행의 단추다(꺼진 선택지는 곁에 이유). 그래서 기록의 모든 행은 단추가 드는 키트의 행 높이(`row_height`)이고 가상화한다. 카드는 결정되면 기록에서 빠지고 요청 행은 기록으로 남는다. 카드 줄은 `text:` 선택자로, 기록 영역은 `HISTORY_SELECTOR`로 찾는다. 키(Shift+Alt+A, Shift+Alt+X)와 카드 단추의 포커스는 그대로다.
+- **권한 카드의 자리(ux 8.1, FR-UXB-16의 둘째 몫).** 대기 중인 권한 카드는 대화 기록 안, 그 도구의 자리에 그린다: 그 도구 호출을 알리는 마지막 행(계약 42의 `ConversationRow::tool_call`, 보통 그 권한 요청의 행) 바로 뒤다. 그 도구의 행이 기록 한도로 빠졌으면 기록 끝이다. 요청 한 건이 가상 목록의 한 행이다. 제목·대상·선택지 단추에 맞춰 행 높이를 정하고 같은 테두리로 감싼다. 꺼진 선택지는 이유와 함께 보인다. 카드는 결정되면 기록에서 빠지고 요청 행은 기록으로 남는다. 카드 줄은 `text:` 선택자로, 기록 영역은 `HISTORY_SELECTOR`로 찾는다. 키(Shift+Alt+A, Shift+Alt+X)와 카드 단추의 포커스는 그대로다.
 - **변경 요약 막대(ux 8.1 [출발점], FR-UXB-17의 셋째 몫).** 턴이 남긴 변경 제안이 있으면 입력란 바로 위에 `변경 제안 · 파일 <n>개 · 줄 −<지움> +<넣음>` / `Proposed changes · <n> files · Lines −<removed> +<added>`와 [변경 검토 열기] / [Open change review] 단추(`ConversationAction::Review`)가 나온다. 비교하지 못한 파일이 있으면 ` · 비교하지 못한 파일 <k>개(줄 수 세지 않음)` / ` · <k> files not compared (lines not counted)`가 붙고, 비교한 파일이 없으면 줄 수를 쓰지 않는다. 수는 검토가 바뀔 때 배경에서 센다(계약 42의 `ReviewSnapshot::summary`). 제안이 없으면 막대가 없다. 그래서 컨트롤 줄의 [변경 검토]와 그 `쓸 수 없음(변경 제안 없음)`은 없앴다(같은 일의 단추가 둘이지 않게).
 - 시험: `src/tests.rs`의 `a_permission_card_is_drawn_in_the_history_at_its_tools_place`, `a_permission_card_shows_the_tool_title_kind_and_targets`(두 카드를 기록의 끝과 처음에서 읽는다), `the_change_summary_bar_counts_the_proposal_and_opens_its_review`.
 
@@ -83,3 +83,17 @@ impl ConversationPanel {
 - **조립.** `hbstudio`의 대화 동작(`assembly_assist.rs`의 `chat`)이 `AnswerOperation`을 `Assist::answer_card`로, `RevokeAllowed`를 `Assist::revoke_allowed`로 그대로 넘긴다. 모델이 거부하면(`OperateError`) 그 까닭을 다른 거부처럼 대화 알림과 상태 표시줄로 두 언어로 보인다. 조작의 나머지 조립은 꾸러미 AIC-P다.
 - **이 크레이트에서 보지 않는 것.** 그려진 `수행함` 카드: 그 결과(`Outcome::Performed`)의 사실은 `hbs_wire::RawJson`이라 이 크레이트가 짓지 않는다. `수행함`의 낱말은 낱말 함수로 보고, 그려진 카드는 AIC-P의 앱 시험이 실제 모델로 본다(판정 AIC-V의 R3).
 - 시험: `src/operations/tests.rs`의 `every_card_line_of_the_references_is_the_state_line_the_panel_draws`(손 기준 열여덟 파일의 `! card` 줄 87), `each_state_line_has_both_languages_and_its_icon`, `a_card_is_drawn_with_its_head_grade_arguments_and_state_icon`, `every_argument_line_is_drawn_with_the_tables_spellings_in_both_languages`(인자가 있는 동작 모두), `only_a_card_waiting_for_approval_has_the_three_answers_and_they_answer_it`, `the_answer_keys_go_to_the_card_with_the_focus`, `ended_cards_stay_only_the_rows_in_view_are_built_and_dropped_cards_are_counted`, `the_lines_under_the_head_say_the_channel_and_setting_11`(`ticket-refused`, `hello-required`, `protocol-unsupported`의 `! conversation` 줄), `each_allowed_operation_has_its_line_and_revoke`(`kind-allowed`의 `! allowed` 줄, 카드가 다 빠진 뒤의 제목), `the_title_of_each_operation_is_the_contract_tables`(`hbs_assist.md`의 표, 서른다섯 동작), `the_argument_line_names_each_given_argument`, `ctrl_c_copies_the_lines_of_the_chosen_operation_card`. `hbstudio`의 `src/assembly_assist.rs`의 `an_operation_answer_and_a_revoke_reach_the_model_and_its_refusal_is_told`.
+
+## 내용 화면 배치 (UIX-B)
+
+대화 이력과 메시지 입력 영역에 구분선을 둔다. 대화 이력은 남은 높이를 차지하고 도구와 권한 요청은 해당 대화 위치에 표시한다.
+
+## 패널 머리와 입력
+
+조립은 ConversationPanel::header_tools로 에이전트와 새 대화, 더 보기 메뉴를 머리에 놓는다. 세션 선택지·첨부·닫기는 같은 모델 명령을 사용한다. 보내기와 키보드 제출은 입력을 받을 수 있는 대화의 같은 제출 사건을 보낸다.
+
+사람의 발화 캡션은 `You` 또는 `나`이고 응답 캡션은 해당 발화가 들어올 때 모델이 기록한 제공자 이름이다. 대화를 닫거나 다음 제공자를 선택해도 지난 발화의 캡션을 유지한다. 첨부는 가로로 배치한 각진 칩이다. 변경 요약의 첫 글자는 바로 아래 메시지 입력란의 왼쪽 테와 같은 열에 놓인다. 이 버튼을 누르거나 포커스를 둔 채 Enter를 누르면 검토가 열린다. 툴팁에서 바뀐 파일과 줄 수를 읽는다. 메시지 입력란은 준비 상태와 응답 중 모두 공용 `TextArea`의 `EditorBackground`를 쓰며, 입력이 잠긴 동안에는 글과 테가 흐려진다. 입력 아래의 같은 자리에서 턴 상태에 따라 보내기 또는 정지를 실행한다.
+
+권한 요청 카드는 기록의 해당 도구 위치에서 권한 요청과 도구 이름을 한 머리에 표시한다. 본문 크기의 굵은 제목, 흐린 대상 한 줄, 승인 선택지를 한 테두리가 감싼다. 대상 줄의 툴팁에는 경로 전문, 종류와 도구 호출 id가 있다. 복사는 카드의 전체 문구를 유지한다.
+
+한국어 단계 범위 칩은 한 줄을 `9줄`, 여러 줄을 `4–5줄`로 표시한다.

@@ -27,6 +27,7 @@ const UX: &str = include_str!("../../../../../docs/spec/ux.md");
 enum Kind {
     Path,
     Mode,
+    Depth,
     Language,
     Px(u32),
     /// Setting 11: a TOML boolean, off when empty.
@@ -35,7 +36,7 @@ enum Kind {
 
 /// The settings, hand-copied from `quality-rules.md` 2: key, row, the name in the table, and
 /// what the value is.
-const ROWS: [(SettingKey, u8, &str, Kind); 10] = [
+const ROWS: [(SettingKey, u8, &str, Kind); 11] = [
     (
         SettingKey::ClaudePath,
         2,
@@ -61,7 +62,7 @@ const ROWS: [(SettingKey, u8, &str, Kind); 10] = [
         Kind::Path,
     ),
     (SettingKey::ThemeMode, 6, "테마 모드", Kind::Mode),
-    (SettingKey::UiFontSize, 7, "UI 글꼴 크기", Kind::Px(16)),
+    (SettingKey::UiFontSize, 7, "UI 글꼴 크기", Kind::Px(14)),
     (
         SettingKey::ContentFontSize,
         8,
@@ -81,11 +82,12 @@ const ROWS: [(SettingKey, u8, &str, Kind); 10] = [
         "AI 조작을 승인 없이 진행",
         Kind::Flag,
     ),
+    (SettingKey::ButtonDepth, 12, "단추 입체감", Kind::Depth),
 ];
 
 /// The file keys of `quality-rules.md` 2, hand-copied: the key in backticks and the row it is
 /// paired with.
-const FILE_KEYS: [(&str, u8); 10] = [
+const FILE_KEYS: [(&str, u8); 11] = [
     ("claude_path", 2),
     ("codex_node_path", 3),
     ("codex_entry_path", 4),
@@ -96,6 +98,7 @@ const FILE_KEYS: [(&str, u8); 10] = [
     ("codex_cli_path", 9),
     ("language", 10),
     ("agent_operations_without_approval", 11),
+    ("button_depth", 12),
 ];
 
 /// The rows of the settings table of `quality-rules.md` 2: number and the other cells.
@@ -152,7 +155,7 @@ fn the_settings_types_are_comparable_values() {
 /// the rows; `index` is the position and `is_path` the five path rows. Setting 11 is the last
 /// (package AIC-S) and is no path.
 #[test]
-fn setting_keys_are_the_ten_settings_in_row_order() {
+fn setting_keys_are_the_eleven_settings_in_row_order() {
     assert_eq!(
         SETTING_KEYS,
         [
@@ -170,6 +173,7 @@ fn setting_keys_are_the_ten_settings_in_row_order() {
                 "agent_operations_without_approval",
                 11,
             ),
+            (SettingKey::ButtonDepth, "button_depth", 12),
         ]
     );
     for (position, (key, _, row)) in SETTING_KEYS.into_iter().enumerate() {
@@ -187,7 +191,7 @@ fn setting_keys_are_the_ten_settings_in_row_order() {
 fn setting_keys_are_the_rows_of_the_quality_rules_table() {
     let rows = table_rows();
     let numbers: Vec<u8> = rows.iter().map(|(number, _)| *number).collect();
-    assert_eq!(numbers, (1..=11).collect::<Vec<u8>>());
+    assert_eq!(numbers, (1..=12).collect::<Vec<u8>>());
     assert_eq!(ROWS.len(), SETTING_KEYS.len());
     assert!(rows[0].1[0].starts_with("(없앰"), "{:?}", rows[0]);
     for ((key, row, name, kind), (listed, _, listed_row)) in ROWS.into_iter().zip(SETTING_KEYS) {
@@ -210,6 +214,11 @@ fn setting_keys_are_the_rows_of_the_quality_rules_table() {
                     "row {row}: {cells:?}"
                 );
             }
+            Kind::Depth => {
+                assert_eq!(cells[1], "`flat` / `bevel` / `soft_shadow` / `gradient`");
+                assert!(cells[2].starts_with("`soft_shadow`"));
+                assert_eq!(cells[3], "즉시");
+            }
             Kind::Language => {
                 assert_eq!(cells[1], "`en` / `ko`");
                 assert_eq!(cells[2], "`en`. 영어");
@@ -229,7 +238,7 @@ fn setting_keys_are_the_rows_of_the_quality_rules_table() {
             }
         }
     }
-    assert_eq!(UI_FONT_DEFAULT, 16);
+    assert_eq!(UI_FONT_DEFAULT, 14);
     assert_eq!(CONTENT_FONT_DEFAULT, 15);
 }
 
@@ -285,7 +294,7 @@ fn the_mode_words_are_system_light_and_dark() {
             (ThemeModeSetting::Dark, "dark"),
         ]
     );
-    assert_eq!(THEME_MODE_DEFAULT, ThemeModeSetting::System);
+    assert_eq!(THEME_MODE_DEFAULT, ThemeModeSetting::Dark);
 }
 
 /// The font bounds are the kit's `FontSize` range and its defaults (`hbs_ui.md`, "치수와
@@ -294,8 +303,8 @@ fn the_mode_words_are_system_light_and_dark() {
 fn the_font_bounds_and_defaults_are_the_kits() {
     assert_eq!((FONT_PX_MIN, FONT_PX_MAX), (12, 24));
     assert!(KIT.contains("`FontSize::new(i32)`는 12~24 정수만 받고"));
-    assert!(KIT.contains("기본은 `UI_DEFAULT=16`, `CONTENT_DEFAULT=15`다."));
-    assert_eq!((UI_FONT_DEFAULT, CONTENT_FONT_DEFAULT), (16, 15));
+    assert!(KIT.contains("기본은 `UI_DEFAULT=14`, `CONTENT_DEFAULT=15`다."));
+    assert_eq!((UI_FONT_DEFAULT, CONTENT_FONT_DEFAULT), (14, 15));
 }
 
 /// The settings file name is the one of `ux.md` 11; the size bound is 1 MiB ([ours]).
@@ -365,6 +374,7 @@ fn a_new_settings_service_has_read_nothing(cx: &mut TestAppContext) {
                 PathUse::NotAPathKey,
                 PathUse::NotAPathKey,
                 path_error,
+                PathUse::NotAPathKey,
                 PathUse::NotAPathKey,
                 PathUse::NotAPathKey,
             ],
