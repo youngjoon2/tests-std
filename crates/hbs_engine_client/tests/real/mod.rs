@@ -211,12 +211,11 @@ fn real_debug_breaks_before_the_group_steps_inside_and_stops_with_channel_eviden
     ) {
         return;
     }
-    let (mut client, mut events, run) = begin_cycle_debug(false);
+    let (mut client, mut events, run, mut lease) = begin_cycle_debug(false);
     let record = Path::new(&run.directory).join("run.jsonl");
     let mut before = None;
     let mut entered = false;
     let mut ended_frame = false;
-    let mut lease = Lease::new();
     loop {
         match lease.next(&client, &mut events) {
             ClientEvent::Debug(d) => {
@@ -281,7 +280,10 @@ fn real_debug_breaks_before_the_group_steps_inside_and_stops_with_channel_eviden
     ended(&mut events);
 }
 
-fn begin_cycle_debug(fault: bool) -> (EngineControl, ControlEvents, c::Started) {
+/// The engine and its debug start of the cycle test, the start's answer awaited with the lease
+/// kept (review C-F6): the case goes on with the same lease, so an answer slowed by load cannot
+/// run out the engine's 3 s lease before the event the case waits for.
+fn begin_cycle_debug(fault: bool) -> (EngineControl, ControlEvents, c::Started, Lease) {
     let (case, project, install) = install_example();
     if fault {
         let built = std::env::current_exe().unwrap();
@@ -315,10 +317,12 @@ fn begin_cycle_debug(fault: bool) -> (EngineControl, ControlEvents, c::Started) 
         .unwrap()
         .into();
     start.start.output_parent = case.join("out").to_str().unwrap().into();
-    let StartOutcome::Started(run) = block_on(client.start_debug(start)).unwrap() else {
+    let mut lease = Lease::new();
+    let reply = client.start_debug(start);
+    let StartOutcome::Started(run) = lease.answered(&client, reply) else {
         panic!("debug selection refused")
     };
-    (client, events, run)
+    (client, events, run, lease)
 }
 
 #[test]
@@ -327,8 +331,7 @@ fn real_debug_eof_while_held_records_loss_and_end_state_before_process_exit() {
     {
         return;
     }
-    let (client, mut events, run) = begin_cycle_debug(false);
-    let mut lease = Lease::new();
+    let (client, mut events, run, mut lease) = begin_cycle_debug(false);
     loop {
         match lease.next(&client, &mut events) {
             ClientEvent::Debug(d) if d.state == Known::Known(DebugState::AtBreakpoint) => {
@@ -406,9 +409,8 @@ fn the_fault_simulator_counts_the_second_real_on_after_a_debug_resume() {
     if supervised("real::the_fault_simulator_counts_the_second_real_on_after_a_debug_resume") {
         return;
     }
-    let (mut client, mut events, run) = begin_cycle_debug(true);
+    let (mut client, mut events, run, mut lease) = begin_cycle_debug(true);
     let mut held = false;
-    let mut lease = Lease::new();
     loop {
         match lease.next(&client, &mut events) {
             ClientEvent::Debug(d) if d.state == Known::Known(DebugState::AtBreakpoint) => {

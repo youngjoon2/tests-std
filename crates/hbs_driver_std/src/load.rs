@@ -108,6 +108,14 @@ fn place(start: usize, end: usize) -> String {
     format!(" {start}..{end}")
 }
 
+/// A listed file the TOML parser refused, in the words of a parse error
+/// (`TomlError::message_in`): the parser's byte range `at` when it gave one (no place when it
+/// gave none), and its message as written.
+fn syntax(file: &str, at: Option<(usize, usize)>, detail: &str) -> String {
+    let at = at.map(|(start, end)| place(start, end)).unwrap_or_default();
+    format!("{file}: TOML syntax{at} · parser message: {detail}")
+}
+
 /// The decoder's findings in their order, each by its kind's spelling, its byte range and its
 /// message (FU3-ENG F5: a person reads them, and the facts of the finding stay).
 fn findings(what: &str, diagnostics: &[hbs_schema::Diagnostic]) -> String {
@@ -143,12 +151,7 @@ fn unlisted(problems: &[PartProblem]) -> String {
                 range,
                 detail,
                 ..
-            } => format!(
-                "{file}: TOML syntax{} · parser message: {detail}",
-                range
-                    .map(|range| place(range.start, range.end))
-                    .unwrap_or_default()
-            ),
+            } => syntax(file, range.map(|range| (range.start, range.end)), detail),
             PartProblem::Manifest { diagnostics, .. } => findings("pack.toml", diagnostics),
             PartProblem::Findings {
                 file, diagnostics, ..
@@ -391,8 +394,10 @@ mod tests {
     }
 
     /// The listed files a pack could not read, each by its name and why, and a manifest that is no
-    /// TOML by the parser's place and message: no `Debug` form. The slip: a problem shown as its
-    /// variant and members.
+    /// TOML by the parser's place and message: no `Debug` form. Every value is made by hand
+    /// (TS-5, review C-F23): no parser runs here. The slips: a problem shown as its variant and
+    /// members, the parser's message or its range left out, a place shown for a fault the parser
+    /// gave none.
     #[test]
     fn listed_files_and_syntax_faults_are_said_in_words() {
         let said = unlisted(&[
@@ -411,32 +416,37 @@ mod tests {
             said,
             "listed pack files: types/a.type.toml: missing; types/b.type.toml: EXAMPLE system message; fan.driver.toml: a link, not followed"
         );
-        let Err(error) = hbs_files::parse_toml(b"id = ") else {
-            panic!("an unfinished value parsed");
+        let error = hbs_files::TomlError::Syntax {
+            range: None,
+            detail: "EXAMPLE parser message".into(),
+            excerpt: None,
         };
-        let said = not_toml("manifest syntax", &error);
-        assert!(
-            said.starts_with("manifest syntax: TOML syntax") && !said.contains("Syntax {"),
-            "{said}"
+        assert_eq!(
+            not_toml("manifest syntax", &error),
+            "manifest syntax: TOML syntax · parser message: EXAMPLE parser message"
         );
-        // A listed file that is no TOML keeps the parser's byte range and its text, in the words
-        // of a parse error (FU3-ENG F5). The slip: the range left out.
-        let hbs_files::TomlError::Syntax { range, detail, .. } = error else {
-            panic!("not a syntax error");
-        };
-        let at = range.map(|range| (range.start, range.end));
+        assert_eq!(
+            not_toml(
+                "manifest syntax",
+                &hbs_files::TomlError::InvalidUtf8 { valid_up_to: 7 }
+            ),
+            "manifest syntax: Invalid UTF-8 at byte 7"
+        );
+        // A listed file that is no TOML keeps the parser's byte range and its message, in the
+        // words of a parse error (FU3-ENG F5); with no range from the parser, no place.
+        assert_eq!(
+            syntax("types/c.type.toml", Some((3, 5)), "EXAMPLE parser message"),
+            "types/c.type.toml: TOML syntax 3..5 · parser message: EXAMPLE parser message"
+        );
         let said = unlisted(&[PartProblem::NotToml {
             file: "types/c.type.toml".into(),
-            range,
-            detail: detail.clone(),
+            range: None,
+            detail: "EXAMPLE parser message".into(),
             text: "id = ".into(),
         }]);
-        let (start, end) = at.unwrap();
         assert_eq!(
             said,
-            format!(
-                "listed pack files: types/c.type.toml: TOML syntax {start}..{end} · parser message: {detail}"
-            )
+            "listed pack files: types/c.type.toml: TOML syntax · parser message: EXAMPLE parser message"
         );
     }
 

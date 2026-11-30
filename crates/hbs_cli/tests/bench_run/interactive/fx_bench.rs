@@ -19,7 +19,8 @@ test Stopped
 /// The run folder's record once a line of it holds every word of `words` (values only: the
 /// record's member names are `hbs_wire`'s), the control kept alive meanwhile (`journal_line`).
 fn reached(client: &mut Client, directory: &str, words: &[&str]) {
-    client.journal_line(&Path::new(directory).join("run.jsonl"), |line| {
+    let awaited = format!("holding {words:?}");
+    client.journal_line(&Path::new(directory).join("run.jsonl"), &awaited, |line| {
         words.iter().all(|word| line.contains(word))
     });
 }

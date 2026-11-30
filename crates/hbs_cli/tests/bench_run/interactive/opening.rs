@@ -79,7 +79,7 @@ fn driver_fault(
     } else {
         client.send(c::Method::Connect, files)
     };
-    client.journal_line(&log, |s| method_of(s) == Some(method));
+    client.journal_line(&log, method.as_str(), |s| method_of(s) == Some(method));
     let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
     if fault == Fault::ControlEof {
         let locks = store.device_locks().unwrap();

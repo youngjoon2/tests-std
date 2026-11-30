@@ -175,7 +175,7 @@ fn exercise(scenario: &str) {
                 client.ok(c::Method::DebugControl, &ctl(c::DebugOperation::Continue));
             if fault == "resumed_late" {
                 let log = hbs_testkit::peer::journal_path(case.install.driver_std());
-                client.journal_line(&log, |s| s.contains("speed"));
+                client.journal_line(&log, "naming speed", |s| s.contains("speed"));
                 let _: c::BenchObservation = client.ok(
                     c::Method::MakeSafe,
                     &c::BenchConnection {

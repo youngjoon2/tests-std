@@ -92,7 +92,7 @@ fn exercise(target: usize, fault: Fault) {
     let id = client.send(c::Method::Arm, &approval);
     let expected = ordered[rpc - 1];
     let target_id = Id::String(format!("rpc:{rpc}"));
-    client.journal_line(&log, |line| {
+    client.journal_line(&log, &format!("the request rpc:{rpc} {expected}"), |line| {
         Message::parse(line.as_bytes())
             .is_ok_and(|m| matches!(m.kind, MessageKind::Request { id, .. } if id == target_id))
             && requested(line).as_deref() == Some(expected)

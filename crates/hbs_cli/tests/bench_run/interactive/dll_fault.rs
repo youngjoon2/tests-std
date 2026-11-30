@@ -88,7 +88,9 @@ fn blocked_vendor_call_and_failed_reopen_leave_the_station_channel_unconfirmed()
             )],
         },
     );
-    client.journal_line(&journal, |s| s == "read_memory 0x1000 0 1");
+    client.journal_line(&journal, "read_memory 0x1000 0 1", |s| {
+        s == "read_memory 0x1000 0 1"
+    });
     // The original ABI call is still inside its event wait. A fresh safe-only
     // process must not turn that loss into confirmation when its own attach fails.
     fs::write(&selected, "attach return -19").unwrap();

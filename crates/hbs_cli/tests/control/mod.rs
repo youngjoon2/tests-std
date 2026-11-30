@@ -187,11 +187,12 @@ fn lost_control(heartbeat: bool, immediate: bool) {
     if immediate {
         connection.close_stdin();
     }
-    // The EOF case keeps the lease on time until the simulator's ready line, whatever the engine
-    // writes, so that a run slowed by load is not a heartbeat loss (FU3-ENG E2, F3): the event
-    // decides the loss, not the product's 3 s lease. The heartbeat case lets the lease run out;
-    // the immediate case has no input left to send it on.
-    let keeps = !immediate && !heartbeat;
+    // The EOF and the heartbeat case keep the lease on time until the simulator's ready line,
+    // whatever the engine writes, so that a run slowed by load is not cut off before the position
+    // (FU3-ENG E2, F3, review C-F5): the event decides where the loss comes, not the product's
+    // 3 s lease. From the ready line on, the heartbeat case sends nothing more and lets the lease
+    // run out; the immediate case has no input left to send it on.
+    let keeps = !immediate;
     let mut slice = |connection: &Connection| {
         if keeps {
             lease.keep(connection)
@@ -244,7 +245,8 @@ fn lost_control(heartbeat: bool, immediate: bool) {
             connection.close_stdin();
         }
     }
-    // Heartbeat loss is the one generous real-deadline test; EOF is event-triggered.
+    // Both losses come after the ready line: the EOF the test sends, the heartbeat the test no
+    // longer sends (the engine's lease runs out 3 s after the last one, a product constant).
     // J73: the loss cut the run off, so the engine does not end as closed by its control side;
     // the run's end state is confirmed, so the code is the interruption's (2), not 4.
     let reaped = connection.reap_within(LIMIT);
@@ -416,6 +418,18 @@ fn the_end_of_the_input_with_no_run_held_ends_the_engine_with_0() {
 }
 
 /// An actual pipe is left unread; no in-memory error substitutes for a full server queue.
+///
+/// The event that ends the session is the full send queue (`output_failed`), whatever the load
+/// (review C-F7, FU3-ENG F3). The first padded request has a method the engine does not know: it
+/// answers with the request's own bytes, more than the pipe holds, so its writer stops there.
+/// Each later one is an `engine.shutdown`, which the engine refuses as `busy` while it holds the
+/// run, without reading its body: a small answer queued behind the stopped writer, until the
+/// queue is full. A heartbeat follows each request, so the lease is kept while the engine reads
+/// its input: the product's 3 s lease cannot run out first. Those answers are cheap for the
+/// engine and each request is 200 kB for its reader, so the engine keeps up with its receive
+/// queue (16 events, `hbs_rpc::EVENT_CAPACITY`). Before, every request was echoed back: the
+/// engine fell behind its reader, and one more event per request (a heartbeat) overflowed that
+/// queue first (`protocol_fault`).
 #[test]
 fn an_unread_control_pipe_cannot_block_the_run_safety_worker() {
     if support::supervised("control::an_unread_control_pipe_cannot_block_the_run_safety_worker") {
@@ -446,13 +460,18 @@ fn an_unread_control_pipe_cannot_block_the_run_safety_worker() {
         "{}\n{request}\n",
         sent(STOP, c::Method::Initialize.as_str()).raw(),
     );
-    let padding = "x".repeat(200_000);
-    for id in 3..67 {
-        input.push_str(
-            &include_str!("../../../../fixtures/s3/control/unknown_padded.request")
-                .replace("EXAMPLE_ID", &id.to_string())
-                .replace("EXAMPLE_PADDING", &padding),
-        );
+    let padded = include_str!("../../../../fixtures/s3/control/unknown_padded.request")
+        .replace("EXAMPLE_PADDING", &"x".repeat(200_000));
+    for id in 3..35 {
+        let request = padded.replace("EXAMPLE_ID", &id.to_string());
+        if id == 3 {
+            input.push_str(&request);
+        } else {
+            input.push_str(&request.replace("EXAMPLE_UNKNOWN", c::Method::Shutdown.as_str()));
+        }
+        input.push_str(include_str!(
+            "../../../../fixtures/s4/control/heartbeat.notification"
+        ));
     }
     let ran = hbs_testkit::run_unread_stdout(
         &executable,

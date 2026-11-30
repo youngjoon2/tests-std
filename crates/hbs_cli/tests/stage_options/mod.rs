@@ -170,9 +170,17 @@ fn verified_requirement_is_a_recorded_preflight_refusal_without_a_simulator() {
     );
 }
 
+/// The second run starts the real simulator and waits for its answers, so the case runs in a
+/// supervised worker (TS-11, review C-F1): a simulator that does not answer ends the case within
+/// the supervisor's limit, which names it.
 #[test]
 fn image_override_hash_is_recorded_and_a_profile_pin_still_refuses_it() {
-    let root = hbs_testkit::scratch_dir("n6-image");
+    if support::supervised(
+        "stage_options::image_override_hash_is_recorded_and_a_profile_pin_still_refuses_it",
+    ) {
+        return;
+    }
+    let root = support::case_folder();
     let project = root.join("project");
     support::copy_tree(&hbs_files::fixtures::example_project(), &project);
     let installed = root.join("installed");

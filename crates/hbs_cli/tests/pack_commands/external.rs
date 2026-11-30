@@ -156,6 +156,50 @@ fn memory_vectors_in(language: hbs_schema::language::Language) {
             "{log}"
         );
     }
+    // Review C-F10: a vector whose command answers its run with an error ends without a result.
+    // Its line says so in the host's words of the end in the console language, the command's
+    // answer as received, and no `Debug` form (the line of before: `command completion:
+    // Remote(Rejected, "...")`, in English whatever the console's language).
+    fs::rename(&journal, folder.join("retry.journal")).unwrap();
+    let opening: String = TRANSCRIPT
+        .lines()
+        .take(4)
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert!(opening.ends_with("> normal\n"), "{opening}");
+    const ANSWER: &str = r#"{"jsonrpc":"2.0","id":"rpc:2","error":{"code":2,"message":"rejected","data":{"kind":"rejected","detail":"EXAMPLE answer"}}}"#;
+    fs::write(
+        hbs_testkit::peer::script_path(&exe),
+        format!("{opening}< {ANSWER}\n").replace("@HASH@", digest.hex()),
+    )
+    .unwrap();
+    out.clear();
+    err.clear();
+    let got = pack_test(&req, &install, &store, &mut out, &mut err);
+    let outcome = String::from_utf8_lossy(&out);
+    assert_eq!(
+        got,
+        Ok(PackTestCode::Failed),
+        "{outcome} {}",
+        String::from_utf8_lossy(&err)
+    );
+    let english = format!(
+        "sample.voltage@1 {} failed · command completion: the command answered with the error rejected: {ANSWER}\n",
+        digest.as_str()
+    );
+    let korean = format!(
+        "sample.voltage@1 {} failed · 명령의 끝: 명령이 오류 rejected로 답했다: {ANSWER}\n",
+        digest.as_str()
+    );
+    let (ended, other) = match language {
+        hbs_schema::language::Language::English => (&english, &korean),
+        hbs_schema::language::Language::Korean => (&korean, &english),
+    };
+    assert!(
+        outcome.contains(ended.as_str()) && !outcome.contains(other.as_str()),
+        "{outcome}"
+    );
+    assert!(!outcome.contains("Remote"), "{outcome}");
     fs::write(
         folder.join("pack.toml"),
         format!("{MANIFEST}\n# digest changed\n"),

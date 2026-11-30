@@ -1,10 +1,11 @@
 //! Package BB-FN (judgment BB-X, the command line's share), through the real `hbs.exe`: the exit
-//! code of the engine mode that lost its control to a fault of the channel (BB-X-1), and the
-//! note of `hbs export` on a record that ends without its tail line (BB-X-2). Each test names
-//! the change it catches.
+//! code of the engine mode that lost its control to a fault of the channel (BB-X-1) or met a
+//! protocol it does not speak (review C-F9), and the note of `hbs export` on a record that ends
+//! without its tail line (BB-X-2). Each test names the change it catches.
 
 use crate::support::{self, PROGRAM, case_folder, supervised};
 use hbs_testkit::{Bounded, run_bounded};
+use hbs_wire::device::Body;
 use std::{ffi::OsString, fs, path::Path};
 
 /// The hand handshake: the client's `engine.initialize` and `engine.shutdown` lines, and the
@@ -133,6 +134,48 @@ fn a_control_line_the_engine_cannot_take_ends_it_with_2_and_a_shutdown_with_0() 
             "shutdown, {lang:?}"
         );
         assert!(stderr.is_empty(), "shutdown, {lang:?}: {stderr}");
+    }
+}
+
+/// `hbs_cli.md` 22.5: an `engine.initialize` of a protocol the engine does not speak is answered
+/// `protocol_mismatch`, and the engine ends with 2 and nothing on stderr, answering nothing more
+/// (not the `engine.shutdown` that follows). The protocol is the hand handshake's with another
+/// number. Catches (review C-F9): the mismatch taken as a closed session (0, the judgment not
+/// told of it), an engine that goes on serving after it, another answer, a line on stderr.
+#[test]
+fn a_protocol_mismatch_ends_the_engine_with_2_and_answers_nothing_more() {
+    if supervised("bb_fn::a_protocol_mismatch_ends_the_engine_with_2_and_answers_nothing_more") {
+        return;
+    }
+    let initialize = handshake("> ", 0);
+    assert_eq!(
+        initialize.matches("\"protocol\":1,").count(),
+        1,
+        "{initialize}"
+    );
+    let other = initialize.replace("\"protocol\":1,", "\"protocol\":999,");
+    let shutdown = handshake("> ", 1);
+    for lang in [None, Some("en"), Some("ko")] {
+        let ended = engine(&[&other, shutdown], lang);
+        let stderr = String::from_utf8(ended.stderr).unwrap();
+        assert_eq!(ended.exit_code, Some(2), "{lang:?}: {stderr}");
+        assert!(stderr.is_empty(), "{lang:?}: {stderr}");
+        let stdout = String::from_utf8(ended.stdout).unwrap();
+        let lines: Vec<&str> = stdout.lines().collect();
+        assert_eq!(lines.len(), 1, "{lang:?}: {stdout}");
+        let answer = hbs_rpc::Message::parse(lines[0].as_bytes()).unwrap();
+        assert!(
+            matches!(&answer.kind, hbs_rpc::MessageKind::Response { id: hbs_rpc::Id::String(id), is_error: true } if id == "rpc:1"),
+            "{lang:?}: {stdout}"
+        );
+        let error = hbs_wire::control::ErrorObject::decode(answer.field("error").unwrap())
+            .unwrap()
+            .value;
+        assert_eq!(
+            error.data.kind,
+            hbs_wire::Known::Known(hbs_wire::control::ErrorKind::ProtocolMismatch),
+            "{lang:?}: {stdout}"
+        );
     }
 }
 

@@ -2015,7 +2015,7 @@ S3-ON이 관문 전의 P-1 거부를 거두었다. `run --bench`, `safe`, `probe
 
 | 명령 | 0 | 1 | 2 | 4 |
 |---|---|---|---|---|
-| engine | 정상 제어 종료(Closed): 한가할 때의 `engine.shutdown`, 실행도 열린 벤치 연결도 없을 때의 제어 입력의 끝 | 없음 | 제어/호스트 오류(Errored). 통로 오류로 잃은 제어(BB-FN), 실행이나 열린 벤치 연결을 끊은 제어 상실, 심장박동 만료 포함(22.5절의 「엔진 모드의 종료 코드」, J73) | 제어 상실이 끊은 실행의 끝 상태가 확인되지 않았거나 기록이 미완(Unconfirmed, J73). 그 밖의 개별 실행 결과는 기록과 finished에 있음 |
+| engine | 정상 제어 종료(Closed): 한가할 때의 `engine.shutdown`, 실행도 열린 벤치 연결도 없을 때의 제어 입력의 끝 | 없음 | 제어/호스트 오류(Errored). 통로 오류로 잃은 제어(BB-FN), 실행이나 열린 벤치 연결을 끊은 제어 상실, 심장박동 만료 포함(22.5절의 「엔진 모드의 종료 코드」, J73) | 제어 상실이 끊은 실행의 끝 상태가 확인되지 않았거나 기록이 미완(Unconfirmed, J73), 또는 엔진 내부의 실패가 끊은 실행(끝을 읽지 않음, 리뷰 A-F6). 그 밖의 개별 실행 결과는 기록과 finished에 있음 |
 | pack test | 모든 벡터 통과(Passed) | 벡터 실패(Failed) | 오류 | 없음 |
 | pack enable | 허용함(Enabled) | 입력 id 불일치(IdMismatch), 쓰기 없음 | 오류 | 없음 |
 | pack list | 표시함(Listed) | 없음 | 오류 | 없음 |
@@ -2039,7 +2039,10 @@ engine의 stdio는 rpc::serve_stdio가 한 번 소유한 (Server, Events)다. st
 | 제어 EOF/심장박동 끊김/출력 칸 넘침 | 같은 ControlLost 중단 길, 성공으로 끝내지 않음 |
 | 받을 수 없는 제어 줄(JSON 아님, 묻지 않은 응답, 줄 길이 넘침 등, 입력은 열림) | 같은 중단 길, 원인 `protocol_fault`(FR-FNB-13, FX-STOP). 진단 줄 `hbs: 엔진 제어: 쓸 수 없음(통신 원문: …)`이 같은 고장을 말한다 |
 
-**엔진 모드의 종료 코드(BB-FN, 판정 BB-X의 BB-X-1).** 22.4절의 `EngineCode`다. 실행이 있으면 엔진은 그 실행이 끝난 뒤(중단 길과 `run.finished`) 끝난다. 실행의 결과는 기록과 `run.finished`에 있고, 엔진의 끝 코드는 세션이 어떻게 끝났는지를 말한다. 하나만 실행에서 온다: 제어 상실이나 내부 실패가 끊은 실행의 접힌 끝 코드가 4(끝 상태가 확인되지 않음, 기록이 미완)면 엔진의 끝 코드도 4다(아래 표의 마지막 줄, 설계 7장의 「4는 다른 코드보다 먼저」). 끝 코드는 한 판단을 지난다(`engine_control.rs`의 `Ending`).
+**엔진 모드의 종료 코드(BB-FN, 판정 BB-X의 BB-X-1).** 22.4절의 `EngineCode`다. 실행이 있으면 엔진은 그 실행이 끝난 뒤(중단 길과 `run.finished`) 끝난다. 실행의 결과는 기록과 `run.finished`에 있고, 엔진의 끝 코드는 세션이 어떻게 끝났는지를 말한다. 하나만 실행에서 온다: 끊긴 실행의 4다(설계 7장의 「4는 다른 코드보다 먼저」, 판정 J73·J76).
+- 제어 상실이 끊은 실행: 엔진은 그 실행의 끝(중단 길과 `run.finished`)을 기다려 읽는다. 그 접힌 끝 코드가 4(끝 상태가 확인되지 않음, 기록이 미완)면 엔진의 끝 코드도 4다(아래 표의 제어 상실이 끊은 실행 줄).
+- 엔진 내부의 실패가 끊은 실행: 엔진은 그 실행의 `run.finished`를 기다리지 않고 끝난다. 그래서 그 실행의 끝 상태와 기록을 엔진이 확인하지 않았고, 엔진의 끝 코드는 4다(아래 표의 마지막 줄). 시뮬레이션 실행이면 그 기록은 미완으로 남는다.
+- 끝 코드는 한 판단을 지난다(`engine_control.rs`의 `Ending`).
 
 | 엔진이 끝난 까닭 | 종료 코드 | stderr |
 |---|---|---|
@@ -2051,10 +2054,10 @@ engine의 stdio는 rpc::serve_stdio가 한 번 소유한 (Server, Events)다. st
 | 실행이나 열린 벤치 연결이 있을 때의 제어 입력의 끝(EOF) | 2 (`Errored`). FU3-ENG 앞에는 0이었다 | 그 경우의 진단(유휴 벤치의 `idle_control_loss=eof` 같은 것) 그대로 |
 | 심장박동 만료(실행이나 열린 벤치 연결이 있을 때만 잰다) | 2 (`Errored`). FU3-ENG 앞에는 0이었다 | 그 경우의 진단(유휴 벤치의 `idle_control_loss=heartbeat_expired` 같은 것) 그대로 |
 | 제어 상실(위의 어느 것이든)이 끊은 실행의 `run.finished` 끝 코드가 4(끝 상태가 확인되지 않음, 기록이 미완) | 4 (`Unconfirmed`). 다른 코드보다 먼저다 | 그 실행의 진단 그대로 |
-| 엔진 내부의 실패(실행이나 벤치 작업자의 실패, 순서가 어긋난 실행 갱신 같은 것)로 세션이 먼저 끝남 | 그 오류의 코드(`CliError::exit_code`)나 제어 상실이 끊은 실행의 접힌 코드가 4면 4, 아니면 2. 세션을 닫은 끝(0)이 아니다(FU3-ENG F2) | 그 오류 한 줄(`hbs.exe`가 오류를 말하는 줄과 같다) |
+| 엔진 내부의 실패(실행이나 벤치 작업자의 실패, 순서가 어긋난 실행 갱신 같은 것)로 세션이 먼저 끝남 | 실패한 차례가 시작될 때 엔진이 실행을 쥐고 있었으면(시작을 받아 `run.finished`를 아직 보내지 않음) 4: 그 실행의 끝을 읽지 않았다(리뷰 A-F6). 그 오류의 코드(`CliError::exit_code`)나 앞서 제어 상실이 끊은 실행의 접힌 코드가 4여도 4. 그 밖은 2. 세션을 닫은 끝(0)이 아니다(FU3-ENG F2) | 그 오류 한 줄(`hbs.exe`가 오류를 말하는 줄과 같다) |
 
 - 제어를 잃은 뒤에는 그 통로의 요청을 더 받지 않는다: 뒤이어 온 `engine.shutdown`에도 답하지 않는다.
-- 시험: `tests/bb_fn/`의 `a_control_line_the_engine_cannot_take_ends_it_with_2_and_a_shutdown_with_0`(실제 `hbs.exe engine`, `--lang` 없음·`en`·`ko`: 악수 앞의 JSON 아닌 줄, 악수 뒤의 JSON 아닌 줄, 묻지 않은 응답은 2와 원인 한 줄과 그 뒤 답 없음, 손 악수 `c_handshake`는 0과 두 답), `tests/fx_stop/`의 `a_wrong_control_line_is_recorded_as_a_protocol_fault`(실행 중의 묻지 않은 응답: 기록의 `protocol_fault`, 엔진 2). EOF와 심장박동 만료는 아래 「바뀜(FU3-ENG)」의 시험들이 본다(앞에는 `tests/control/`의 `lost_control` 시험들이 0을 보았다).
+- 시험: `tests/bb_fn/`의 `a_control_line_the_engine_cannot_take_ends_it_with_2_and_a_shutdown_with_0`(실제 `hbs.exe engine`, `--lang` 없음·`en`·`ko`: 악수 앞의 JSON 아닌 줄, 악수 뒤의 JSON 아닌 줄, 묻지 않은 응답은 2와 원인 한 줄과 그 뒤 답 없음, 손 악수 `c_handshake`는 0과 두 답), `a_protocol_mismatch_ends_the_engine_with_2_and_answers_nothing_more`(실제 `hbs.exe engine`, 세 언어 선택: 손 악수의 판 번호만 바꾼 `engine.initialize`는 `protocol_mismatch` 답 하나, 2, stderr 없음, 뒤의 `engine.shutdown`에 답 없음. 리뷰 C-F9), `tests/fx_stop/`의 `a_wrong_control_line_is_recorded_as_a_protocol_fault`(실행 중의 묻지 않은 응답: 기록의 `protocol_fault`, 엔진 2), `src/engine_control/serve_tests.rs`의 `an_internal_failure_while_a_run_is_held_ends_the_engine_with_4`(이 시험 실행 파일의 프로세스로 띄운 이 크레이트의 엔진 세션, 실행 갱신의 순서를 어기는 실행 작업자: 시작 답 없이 stderr 한 줄 `hbs: Engine control: Unavailable (progress before started)`, 4. 입력은 열려 있어 제어 상실이 아니다. 리뷰 A-F6, C-F9). EOF와 심장박동 만료는 아래 「바뀜(FU3-ENG)」의 시험들이 본다(앞에는 `tests/control/`의 `lost_control` 시험들이 0을 보았다).
 
 **바뀜(FU3-ENG, 주도 세션의 판정 J73).** 앞의 계약은 제어 입력의 끝과 심장박동 만료의 끝 코드를 정하지 않았고, 구현은 둘 다 0이었다. 그래서 그 사이 실행이 중단되어도 끝 코드만 보는 쪽에는 정상 끝으로 보였다(정직성 6). J73:
 
@@ -2063,6 +2066,7 @@ engine의 stdio는 rpc::serve_stdio가 한 번 소유한 (Server, Events)다. st
 - 심장박동 만료는 실행이 없어도 2다. 제어 쪽이 닫지 않고 말이 끊긴 끝이기 때문이다.
 - `output_failed`, `protocol_fault`는 앞과 같이 2다. 그것이 끊은 실행의 접힌 끝 코드가 4면 엔진의 끝 코드는 4다(주도 세션 판정 J76: 4는 다른 코드보다 먼저, 설계 7장).
 - 엔진 내부의 실패로 세션이 끝나도 같은 판단을 지난다: 그 오류의 코드나 끊긴 실행의 접힌 코드가 4면 4, 아니면 2다(FU3-ENG F2, `engine_control.rs`의 `serve`와 `Ending::failed`). 앞에는 그 오류의 코드가 바로 끝 코드라, 제어 상실이 끊은 실행의 4가 2로 가려질 수 있었다.
+- 뒤에 바뀜(꾸러미 FU3-FIX-C, 리뷰 A-F6): 내부 실패가 실행을 끊은 때도 4다. 세션의 차례마다 엔진이 실행을 쥐었는지를 판단에 알리고(`Ending::turn`), 실패한 차례에 쥐었으면 그 실행의 끝은 읽지 않은 것이다. 앞에는 그 실행을 2로 끝냈다. 이 절의 머리 문장은 그 경계를 넓게 말했고(「제어 상실이나 내부 실패가 끊은 실행의 접힌 끝 코드가 4면」), 코드는 제어 상실이 끊은 실행의 접힌 코드만 읽었다.
 
 **"진행 중인 실행"의 경계(주도 세션 판정 J75, 안전 쪽).** 엔진이 제어 상실 때 쥐고 있는 것을 코드는 실행보다 넓게 그어 왔다: 심장박동은 실행이 있거나 벤치 연결이 열려 있을 때(`Service::connected`, 연결 요청을 받은 때부터 닫힐 때까지) 재고, 열린 벤치 연결의 제어 상실은 저장한 안전 계획을 구동한다(「엔진 제어의 벤치 세션」, 판정 77절). 그래서 끝 코드도 같은 경계를 쓴다(`engine_control.rs`의 `holds`, `Ending`):
 
@@ -2071,7 +2075,7 @@ engine의 stdio는 rpc::serve_stdio가 한 번 소유한 (Server, Events)다. st
 - 쥔 것이 아니다: 탐색·사전 점검·`bench.recover`처럼 연결 없이 걸린 벤치 요청. 제어 상실이 그것을 끊지 않는다(끝까지 돈다).
 - 유휴 벤치 연결은 실행 기록이 없어 그 채널 상태가 확인되지 않아도 4가 아니라 2다(J75). 그 끝 상태는 통전 기록부와 station의 마지막 채널 상태가 지닌다(판정 77절).
 
-시험(실제 엔진): `tests/control`의 `eof_during_an_energized_exchange_safes_and_records_the_end_and_tail`과 `eof_immediately_after_start_still_finishes_the_created_record`(실행 중 EOF, 끝 상태 확인됨: 2), `a_missing_heartbeat_safes_with_its_own_recorded_reason`(실행 중 심장박동 만료: 2), `the_end_of_the_input_with_no_run_held_ends_the_engine_with_0`(악수 뒤, 끝난 실행 뒤의 EOF: 0); `tests/bench_run/interactive.rs`의 `idle_control_eof_drives_the_full_saved_plan_before_releasing_the_lock`과 `idle_heartbeat_loss_drives_the_full_saved_plan_before_releasing_the_lock`(실행 없는 열린 벤치의 EOF와 심장박동 만료: 2, 그 밖의 벤치 대화형 시험도 시험 소유자 `control_owner`가 엔진의 끝 코드로 끝나 각 끝을 본다: 닫고 `engine.shutdown`하면 0, 연결을 연 채 입력을 닫으면 2); `tests/gate/rehearsal.rs`의 `a_stalled_peer_keeps_its_intent_while_the_other_confirms_and_settles`와 `a_lost_heartbeat_drives_the_bench_ladder_and_settles_the_other_device`(끊긴 연습의 멈춘 채널이 알 수 없음: 4), `a_refused_product_plan_send_waits_for_one_observed_endpoint_loss`(스스로 끝난 실행 뒤의 EOF: 0). 판단의 표는 `src/engine_control.rs`의 `ending_tests`가 본다(`each_end_of_the_control_has_the_code_of_j73`, 내부 실패는 `an_internal_failure_ends_by_the_same_judgment_and_4_comes_first`). 앱 쪽은 `hbs_engine_client.md`의 「FU3-ENG」. 이 시험들의 제어 쪽은 앱처럼 0.5 s마다 심장박동을 제때 보낸다(진행 사건이 이어져도, 답을 기다리는 동안에도. FU3-ENG F3): 심장박동 만료를 보는 사례만 보내지 않는다.
+시험(실제 엔진): `tests/control`의 `eof_during_an_energized_exchange_safes_and_records_the_end_and_tail`과 `eof_immediately_after_start_still_finishes_the_created_record`(실행 중 EOF, 끝 상태 확인됨: 2), `a_missing_heartbeat_safes_with_its_own_recorded_reason`(실행 중 심장박동 만료: 2), `the_end_of_the_input_with_no_run_held_ends_the_engine_with_0`(악수 뒤, 끝난 실행 뒤의 EOF: 0); `tests/bench_run/interactive.rs`의 `idle_control_eof_drives_the_full_saved_plan_before_releasing_the_lock`과 `idle_heartbeat_loss_drives_the_full_saved_plan_before_releasing_the_lock`(실행 없는 열린 벤치의 EOF와 심장박동 만료: 2, 그 밖의 벤치 대화형 시험도 시험 소유자 `control_owner`가 엔진의 끝 코드로 끝나 각 끝을 본다: 닫고 `engine.shutdown`하면 0, 연결을 연 채 입력을 닫으면 2); `tests/gate/rehearsal.rs`의 `a_stalled_peer_keeps_its_intent_while_the_other_confirms_and_settles`와 `a_lost_heartbeat_drives_the_bench_ladder_and_settles_the_other_device`(끊긴 연습의 멈춘 채널이 알 수 없음: 4), `a_refused_product_plan_send_waits_for_one_observed_endpoint_loss`(스스로 끝난 실행 뒤의 EOF: 0). 판단의 표는 `src/engine_control.rs`의 `ending_tests`가 본다(`each_end_of_the_control_has_the_code_of_j73`, 내부 실패는 `an_internal_failure_ends_by_the_same_judgment_and_4_comes_first`). 앱 쪽은 `hbs_engine_client.md`의 「FU3-ENG」. 이 시험들의 제어 쪽은 앱처럼 0.5 s마다 심장박동을 제때 보낸다(진행 사건이 이어져도, 답을 기다리는 동안에도. FU3-ENG F3): 심장박동 만료를 보는 사례는 그 사례의 위치(시뮬레이터의 준비 줄, 연습의 `Holding` 단계)까지 보내고, 그 뒤에 보내지 않는다(`tests/control`의 heartbeat 사례는 꾸러미 FU3-FIX-C부터. 리뷰 C-F5).
 
 진행은 최신 위치로 합칠 수 있으며 판정이 아니다. run.finished는 실행 기록의 접힌 결과이며 GUI가 성공을 다시 판정하지 않는다. 제어 대화록과 가린 s1_boot 기록은 기존 run 기준과 같아야 한다(P-6). 제어 메시지 "안전 상태로"와 c_safe 대화록은 3단계에 없다(판정 5절, S3-C2a a2, wire 25절). 엔진 내부의 SessionControl::Safety를 제품 제어 프로토콜에 추가하지 않는다.
 
@@ -2519,3 +2523,19 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
 - **비용.** 이 시험들이 도는 동안 같은 실행 파일의 다른 감독된 시험은 기다린다. 실행 파일 전체가 그만큼 길어진다(꾸러미의 PC에서 한 번 128 s였던 것이 세 번 187~189 s).
 - **남은 것.** 다른 시험 프로세스와 이 PC의 다른 일(다른 worktree의 gate, 빌드)은 막지 않는다. 그 부하가 크면 이 시험들도 기한으로 떨어질 수 있다. 같은 꼴이나 적합성이 아닌 것: 데모 팩의 응답 기한 200 ms에 기대는 `bench_run`의 시험(판정 J75의 3, 보류)은 그대로다.
 - **근거.** 같은 실행 파일을 기본 병렬로 세 번 돌려 모두 통과했다(꾸러미 FU3-CONF 보고).
+
+## 꾸러미 FU3-FIX-C: 독립 리뷰의 고침 (엔진의 끝 코드, 명령줄 시험)
+
+- **엔진 내부의 실패가 끊은 실행(A-F6).** 22.5절의 「엔진 모드의 종료 코드」다. 내부 실패의 차례에 엔진이 쥔 실행은 그 끝을 읽지 않았으므로 엔진은 4로 끝난다. 앞에는 2였다.
+- **끝 코드를 세션으로 보는 시험(C-F9).** 판단 `Ending`만 보던 시험에 더해, `serve`를 지나는 시험이 내부 실패의 4와 프로토콜 판 불일치의 2를 본다(22.5절의 시험 목록). `serve`의 `ending.failed`를 빼면 0, 차례의 표시를 빼면 2, `ending.mismatched`를 빼면 0이 되어 실패한다.
+- **코드 명령 적합성의 글(A-F7, C-F10).**
+  - 엔진이 콜백 인자를 거부한 글에 엔진의 글이 없으면 종류만 말한다: `callback arguments refused (<종류>)` / `콜백 인자를 거부했다(<종류>)`. 앞에는 없는 글을 빈 글로 채워 콜론 뒤가 비었다(정직성 6).
+  - 결과 없이 끝난 호출의 줄은 `<명령> <digest> failed · command completion: <끝의 글>` / `… failed · 명령의 끝: <끝의 글>`이다. `<끝의 글>`은 `hbs_link`의 `CompletionError::words`(명령의 오류 답은 받은 줄 그대로)이고, 두 언어를 각자 언어로 짓는다(`src/packs/command_test.rs`의 `completion_failed`). 콘솔의 바이트는 앞과 같다.
+  - 시험: `src/packs/command_test.rs`의 `a_refusal_of_callback_arguments_shows_its_text_only_when_it_has_one`, `tests/pack_commands/external.rs`의 두 언어 시험(`explicit_trust_and_each_memory_vector_are_required_to_pass_command_conformance`, `the_reason_of_a_failed_memory_vector_is_in_the_console_language`)이 명령이 실행 요청에 오류로 답한 벡터의 그 줄을 본다. 줄을 앞의 `Debug` 꼴(`command completion: Remote(Rejected, "…")`)로 되돌리면 실패한다.
+- **감독 아래의 시험(C-F1, TS-11).** 실제 시뮬레이터를 띄워 답을 기다리는 두 시험이 감독된 작업자에서 돈다: `tests/stage_options`의 `image_override_hash_is_recorded_and_a_profile_pin_still_refuses_it`, 같은 꼴인 `tests/bench_run`의 `a_simulation_run_records_the_trusted_state_of_its_packs`. 답이 없으면 감독기의 한도 안에 이름과 함께 실패한다.
+- **사건이 정하는 시험(C-F5, C-F7).**
+  - `tests/control`의 `a_missing_heartbeat_safes_with_its_own_recorded_reason`는 시뮬레이터의 준비 줄까지 심장박동을 보내고, 그 뒤에 보내지 않는다. 앞에는 `run.start`부터 하나도 보내지 않아, 부하로 준비 줄 전에 3 s가 지나면 다른 위치에서 끊겼다.
+  - `tests/control`의 `an_unread_control_pipe_cannot_block_the_run_safety_worker`의 입력: 첫 요청은 엔진이 모르는 메서드라 그 바이트를 그대로 답하고(파이프보다 커서 쓰는 쪽이 거기서 멈춘다), 그 뒤는 `engine.shutdown`이다. 엔진은 실행을 쥐는 동안 그것을 몸을 읽지 않고 `busy`로 거부한다: 작은 답이 멈춘 쓰기 뒤에 쌓여 보내기 큐가 찬다(`output_failed`). 요청마다 심장박동이 따른다.
+  - 앞에는 모든 요청이 그 바이트를 그대로 답받았다. 엔진이 읽는 쪽보다 느려, 요청마다 사건 하나(심장박동)를 더하면 받기 큐(사건 16개, `hbs_rpc::EVENT_CAPACITY`)가 먼저 넘쳤다(`protocol_fault`. 이 꾸러미에서 관찰: 요청마다 하나면 1회 중 1회, 넷마다 하나면 4회 중 1회). 이제 답이 엔진에 싸고 요청은 읽는 쪽에 크므로 엔진이 받기 큐를 따라간다(6회와 동시 4회 모두 통과).
+- **기다림의 이름(C-F8).** `tests/bench_run/interactive.rs`의 `Client::journal_line`은 기다리는 줄의 이름을 받고, `JOURNAL_WAIT`(소유자 프로세스의 한도 `support::PROGRAM.case`, 60 s) 안에 그 줄이 오지 않으면 일지 경로와 그 이름으로 실패한다. 앞에는 한도가 사례의 감독 한도(120 s)와 같고 더 늦게 재기 시작해, 감독기가 이름 없이 먼저 끝냈다.
+- 제품의 기한과 상수는 바꾸지 않았다(판정 J78).
