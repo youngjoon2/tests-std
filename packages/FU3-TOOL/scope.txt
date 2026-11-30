@@ -1,0 +1,8 @@
+# FU3-TOOL: third-party notices in the app folder (UIX J8), checked by the gate self-test (owner request 2026-12-01)
+base b93b2d44f4ee6336de3b501f5992fcabe14b56dd
+protected tools/README.md
+protected ops/build-app.ps1
+protected ops/build-app.cmd
+protected tools/test-gate.ps1
+protected tools/policy/layers.json
+protected tools/gate.ps1
