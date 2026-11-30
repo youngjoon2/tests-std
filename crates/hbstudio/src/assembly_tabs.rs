@@ -91,8 +91,14 @@ impl DocumentBreadcrumb {
 }
 
 impl gpui::Render for DocumentBreadcrumb {
-    fn render(&mut self, _: &mut gpui::Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+    fn render(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> impl gpui::IntoElement {
         let style = self.appearance.read(cx).snapshot();
+        let text_style = window.text_style();
+        let font_size = text_style.font_size.to_pixels(window.rem_size());
         let mut row = gpui::div()
             .id("document-breadcrumb")
             .debug_selector(|| "document-breadcrumb".into())
@@ -106,10 +112,26 @@ impl gpui::Render for DocumentBreadcrumb {
                 row = row.child(style.breadcrumb_separator());
             }
             let label = part.clone();
+            // Reserve a readable start in the actual toolbar font at every zoom level.
+            let mut chars = part.chars();
+            let mut prefix: String = chars.by_ref().take(1).collect();
+            if chars.next().is_some() {
+                prefix.push('…');
+            }
+            let run = gpui::TextRun {
+                len: prefix.len(),
+                font: text_style.font(),
+                ..Default::default()
+            };
+            let minimum = window
+                .text_system()
+                .shape_line(prefix.into(), font_size, &[run], None)
+                .width
+                .ceil();
             row = row.child(
                 hbs_ui::painted_text(part.clone())
                     .debug_selector(move || format!("document-crumb-{index}:{label}"))
-                    .min_w_0()
+                    .min_w(minimum)
                     .text_ellipsis()
                     .overflow_hidden()
                     .whitespace_nowrap()
