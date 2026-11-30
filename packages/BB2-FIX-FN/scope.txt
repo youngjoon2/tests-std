@@ -12,3 +12,6 @@ path docs/interfaces/**
 path docs/manual/README.md
 path docs/spec/functional-spec.md
 path docs/architecture/code-map/**
+path crates/hbs_view_results/src/record.rs
+path crates/hbs_view_results/src/lib.rs
+path crates/hbs_view_results/tests/**
