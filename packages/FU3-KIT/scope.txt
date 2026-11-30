@@ -1,5 +1,5 @@
 # FU3-KIT: one source for plan words, named CSV table types, kit label descenders, Rows row height, hbs_ui notice lines (owner request 2026-12-01, judgment J77)
-base BASE_TBD
+base 5c763369d2597630d366269a88b448b66d68ab35
 path crates/hbs_ui/**
 path crates/hbs_shell/**
 path crates/hbs_workspace/**
