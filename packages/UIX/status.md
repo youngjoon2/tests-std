@@ -1,5 +1,13 @@
 # UIX 진행 기록
 
+## fix-6 키트 G1·G3 완료 · UIX-B 기다림
+
+- 커밋 `4a072a67aa8391a602c47d349bdd346bfe44a11b` (pkg/UIX).
+- G1. 키트 표가 셀마다 해당 글꼴 크기로 줄 높이를 정하도록 고쳤다. CSV 보기는 기존 코드 글꼴과 가로 말줄임을 그대로 쓴다. UI 14 / 내용 15에서 이전 코드가 밑줄을 자르는 현상을 재현했고, 수정 후 세 가지 크기 조합에서 `_`, `g`, `p`, `é`의 모든 잉크 행이 보임을 검사했다. [이전 코드의 실패](../../../g1/target/uix/fix6-cell-before.log)
+- G3. Steps에서 본문 크기를 유지하며 굵게 그리려면 `TruncatedLabel::new(id, text, appearance).font_weight(gpui::FontWeight::SEMIBOLD)`를 쓴다. UIX-B는 이를 `setup`, `Boot banner and current`, `Marker in RAM`의 라벨에 직접 지정한다. 전체 이름과 말줄임표가 보이는 폭 모두에서 굵기를 검증했다.
+- 키트 시험 460개와 전체 대상·기능 Clippy 통과. [시험 로그](../../../g1/target/uix/fix6-kit-tests.log) · [Clippy 로그](../../../g1/target/uix/fix6-kit-clippy.log)
+- UIX-B 기다림.
+
 ## fix-5 완료 · 병렬 핵심 gate PASS
 
 최종 커밋 `474e40c90214b01d899685f9293fc4489beb32bf`에 모니터 머리 메뉴와 수동 한계의 선택 동작, 영어 Results 촬영 조건, 실패 조립 시험 네 건의 기대값·화면 검증, +4 양쪽 표의 마지막 열과 CSV 원문 툴팁 검증, 공통 문서와 뷰·셸 계약을 담았다. `pkg/UIX` 작업 트리는 깨끗하다. 보통 병렬 핵심 gate에서 조립 381개를 포함해 2,765개 시험이 통과했고 실패·무시·필터 제외는 모두 0개다. [로그](../../../g1/target/uix/fix5-integrated-core.log)
