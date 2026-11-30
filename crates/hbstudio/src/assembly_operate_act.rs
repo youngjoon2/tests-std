@@ -76,11 +76,11 @@ impl Assembly {
             } => self.open_wizard_for(card, &path, project, profile, cx),
             Operation::OpenExample { .. } => self.open_example_for(card, path, cx),
             Operation::OpenDocument { .. } => {
-                let already_open = self.document_at(&path, cx).is_some();
                 let Some(selected) = self.selected_file(card, 0) else {
                     self.could_not(card, super::misrouted(), cx);
                     return;
                 };
+                let already_open = self.selected_document(Some(&selected), cx).is_some();
                 self.live_line.supersede();
                 self.line_navigation.latest = None;
                 match self.open(
@@ -104,17 +104,20 @@ impl Assembly {
                 }
             }
             Operation::NewTest { .. } => {
+                let Some(selected) = self.selected_file(card, 0) else {
+                    self.could_not(card, super::misrouted(), cx);
+                    return;
+                };
                 if let Some(held) = &mut self.operate.held {
                     held.wait = Wait::Creating(path.clone());
                 }
-                if let Err(reason) =
-                    self.create_document(&path, true, self.selected_file(card, 0), cx)
-                {
+                if let Err(reason) = self.create_document(&path, true, Some(selected), cx) {
                     self.could_not(card, reason, cx);
                 }
             }
             Operation::SaveDocument { .. } => {
-                let Some(doc) = self.document_at(&path, cx) else {
+                let selected = self.selected_file(card, 0);
+                let Some(doc) = self.selected_document(selected.as_deref(), cx) else {
                     self.could_not(
                         card,
                         super::word(hbs_schema::language::StatusWord::DocumentIsNotOpen),
@@ -133,7 +136,7 @@ impl Assembly {
                 if let Some(held) = &mut self.operate.held {
                     held.wait = Wait::Saving(doc.id);
                 }
-                self.save_selected_tab(&tab, false, self.selected_file(card, 0), cx);
+                self.save_selected_tab(&tab, false, selected, cx);
                 // A save refused at once said why in a notice and wrote nothing.
                 let saving = self
                     .models
@@ -156,9 +159,7 @@ impl Assembly {
             Operation::ImportTest { source, target } => {
                 self.import_for(card, source.clone(), target.clone(), cx)
             }
-            Operation::ExportTest { target, .. } => {
-                self.export_test_for(card, paths, target.clone(), cx)
-            }
+            Operation::ExportTest { target, .. } => self.export_test_for(card, target.clone(), cx),
             Operation::ExportRecord {
                 id,
                 format,
@@ -418,28 +419,18 @@ impl Assembly {
     }
 
     /// `export_test` (3.2): the person's export's conversion and write; never over a file.
-    fn export_test_for(
-        &mut self,
-        card: u64,
-        paths: &[PathBuf],
-        target: String,
-        cx: &mut Context<Self>,
-    ) {
-        let (Some(source), Some(to)) = (paths.first().cloned(), paths.get(1).cloned()) else {
-            self.could_not(card, super::misrouted(), cx);
-            return;
-        };
-        if std::fs::symlink_metadata(&to).is_ok() {
-            self.could_not(card, target_exists(&target), cx);
-            return;
-        }
+    fn export_test_for(&mut self, card: u64, target: String, cx: &mut Context<Self>) {
         let (Some(input), Some(output)) =
             (self.selected_file(card, 0), self.selected_file(card, 1))
         else {
             self.could_not(card, super::misrouted(), cx);
             return;
         };
-        let open = self.document_at(&source, cx);
+        if output.existing() {
+            self.could_not(card, target_exists(&target), cx);
+            return;
+        }
+        let open = self.selected_document(Some(&input), cx);
         let registry = self.format_registry(cx);
         if let Some(held) = &mut self.operate.held {
             held.wait = Wait::Writing;

@@ -146,14 +146,11 @@ struct Looked {
 
 impl Assembly {
     /// The open document at `path` as the problems panel and the views read it.
-    fn looked(&self, path: &Path, cx: &gpui::App) -> Result<Looked, Words> {
+    fn looked(&self, card: u64, given: &str, cx: &gpui::App) -> Result<Looked, Words> {
         let doc = self
-            .document_at(path, cx)
+            .selected_document(self.selected_file(card, 0).as_deref(), cx)
             .ok_or_else(|| word(StatusWord::DocumentIsNotOpen))?;
-        let root = self.project_root(cx);
-        let shown = super::look::project_path_of(root.as_deref(), &doc.path)
-            .and_then(text)
-            .ok_or_else(|| unwritable("path"))?;
+        let shown = text_of(given, "path")?;
         let analysis = self.models.analysis().and_then(|analysis| {
             let analysis = analysis.read(cx);
             let published = analysis
@@ -177,20 +174,15 @@ impl Assembly {
         card: u64,
         operation: &Arc<Operation>,
         approval: Approval,
-        paths: &[std::path::PathBuf],
         cx: &mut Context<Self>,
     ) {
         match &**operation {
             Operation::GetDiagnostics { file: None } => self.check_project_for(card, cx),
-            Operation::GetDiagnostics { file: Some(_) } | Operation::GetPlan { .. } => {
-                let looked = match paths.first().map(|path| self.looked(path, cx)) {
-                    Some(Ok(looked)) => looked,
-                    Some(Err(reason)) => {
+            Operation::GetDiagnostics { file: Some(file) } | Operation::GetPlan { file, .. } => {
+                let looked = match self.looked(card, file, cx) {
+                    Ok(looked) => looked,
+                    Err(reason) => {
                         self.could_not(card, reason, cx);
-                        return;
-                    }
-                    None => {
-                        self.could_not(card, super::misrouted(), cx);
                         return;
                     }
                 };

@@ -575,7 +575,7 @@ impl Documents {
         path: &Path,
         cx: &mut Context<Self>,
     ) -> Result<CreateRequest, CreateError> {
-        self.create_with(path, empty_document(), cx)
+        self.create_selected(path, None, None, cx)
     }
 
     /// `create` with `text` as the new document's text in place of the empty one (package
@@ -589,13 +589,14 @@ impl Documents {
         text: TextDocument,
         cx: &mut Context<Self>,
     ) -> Result<CreateRequest, CreateError> {
-        self.create_selected(path, text, None, cx)
+        self.create_selected(path, Some(text), None, cx)
     }
 
+    /// Bind the initial text (empty when absent) to the checked destination, if supplied.
     pub fn create_selected(
         &mut self,
         path: &Path,
-        text: TextDocument,
+        text: Option<TextDocument>,
         selected: Option<Arc<hbs_files::HeldPath>>,
         cx: &mut Context<Self>,
     ) -> Result<CreateRequest, CreateError> {
@@ -610,7 +611,9 @@ impl Documents {
             async move {
                 match selected {
                     Some(held) if !held.parent_exists() => Err(CreateFailure::ParentMissing),
-                    Some(held) => disk::check_create(held.path()),
+                    Some(held) => {
+                        disk::require_absent(held.path()).map(|()| held.path().to_owned())
+                    }
                     None => disk::check_create(&path),
                 }
             }
@@ -619,7 +622,13 @@ impl Documents {
         cx.spawn(async move |this, cx| -> Option<()> {
             let checked = checking.await;
             this.update(cx, |documents, cx| {
-                documents.finish_create(request, given, text, checked, cx);
+                documents.finish_create(
+                    request,
+                    given,
+                    text.unwrap_or_else(empty_document),
+                    checked,
+                    cx,
+                );
             })
             .ok()
         })

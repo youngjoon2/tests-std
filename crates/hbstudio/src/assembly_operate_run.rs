@@ -364,11 +364,9 @@ impl Assembly {
                 self.operate_bench_action(hbs_view_bench::BenchAction::Preflight, cx);
                 self.operate_station(cx);
             }
-            Operation::SetBreakpoint { .. } => {
-                self.breakpoint_for(card, operation, approval, paths, cx)
-            }
+            Operation::SetBreakpoint { .. } => self.breakpoint_for(card, operation, approval, cx),
             Operation::ReplayPlan { file, .. } => {
-                self.replay_for(card, operation, approval, file, paths, cx)
+                self.replay_for(card, operation, approval, file, cx)
             }
             _ => self.could_not(card, super::misrouted(), cx),
         }
@@ -384,7 +382,6 @@ impl Assembly {
         card: u64,
         operation: &Arc<Operation>,
         approval: Approval,
-        paths: &[PathBuf],
         cx: &mut Context<Self>,
     ) {
         let Operation::SetBreakpoint { file, line, on } = &**operation else {
@@ -392,7 +389,7 @@ impl Assembly {
             return;
         };
         let (line, on) = (*line, *on);
-        let Some(doc) = paths.first().and_then(|path| self.document_at(path, cx)) else {
+        let Some(doc) = self.selected_document(self.selected_file(card, 0).as_deref(), cx) else {
             self.could_not(card, word(StatusWord::DocumentIsNotOpen), cx);
             return;
         };
@@ -506,10 +503,9 @@ impl Assembly {
         operation: &Arc<Operation>,
         approval: Approval,
         given: &str,
-        paths: &[PathBuf],
         cx: &mut Context<Self>,
     ) {
-        let Some(doc) = paths.first().and_then(|path| self.document_at(path, cx)) else {
+        let Some(doc) = self.selected_document(self.selected_file(card, 0).as_deref(), cx) else {
             self.could_not(card, word(StatusWord::DocumentIsNotOpen), cx);
             return;
         };

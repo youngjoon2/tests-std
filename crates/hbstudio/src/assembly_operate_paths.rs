@@ -197,11 +197,13 @@ pub(super) struct Checked {
 }
 
 impl Checked {
+    pub(super) fn first_file(&self) -> Option<&hbs_workspace::HeldPath> {
+        self.files.first()?.as_deref()
+    }
+
     pub(super) fn require_run_file(&self, given: &str) -> Result<(), Words> {
         if self
-            .files
-            .first()
-            .and_then(Option::as_deref)
+            .first_file()
             .is_some_and(hbs_workspace::HeldPath::is_file)
         {
             Ok(())

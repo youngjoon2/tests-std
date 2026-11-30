@@ -625,9 +625,9 @@ impl Assembly {
 
     /// The context a command of a tab has when the open document at `path` is the active tab:
     /// its tab and the subview it shows (no tab when the document is not open).
-    fn document_context(&self, path: Option<&PathBuf>, cx: &App) -> CommandContext {
-        let tab = path
-            .and_then(|path| self.document_at(path, cx))
+    fn document_context(&self, file: Option<&hbs_workspace::HeldPath>, cx: &App) -> CommandContext {
+        let tab = self
+            .selected_document(file, cx)
             .and_then(|doc| self.tab_of(doc.id));
         let active_subview = match (&tab, &self.shell) {
             (Some(tab), Some(shell)) => shell.read(cx).subview(tab),
@@ -754,6 +754,7 @@ impl Assembly {
         cx: &App,
     ) -> Result<(), Words> {
         let paths = &checked.names;
+        let selected = checked.first_file();
         use Operation as O;
         match operation {
             O::StartSimulation(start) => {
@@ -775,7 +776,7 @@ impl Assembly {
             // The debug key's judgment with the file's tab active (G8): a plan replay where the
             // key opens one; then the run's inputs as a run's (4.4).
             O::ReplayPlan { file, profile } => {
-                let context = self.document_context(paths.first(), cx);
+                let context = self.document_context(selected, cx);
                 reason_of(self.command_availability_in(
                     hbs_shell::DEBUG_COMMANDS[0].1,
                     &context,
@@ -783,40 +784,34 @@ impl Assembly {
                 ))?;
                 self.run_file_state(file, checked, cx)?;
                 self.chosen_profile(profile.as_deref(), cx)?;
-                match paths.first().and_then(|p| self.document_at(p, cx)) {
+                match self.selected_document(selected, cx) {
                     Some(_) => Ok(()),
                     None => Err(word(StatusWord::DocumentIsNotOpen)),
                 }
             }
             // F9's judgment with the file's tab active (G8): a test document's source.
             O::SetBreakpoint { .. } => {
-                let context = self.document_context(paths.first(), cx);
+                let context = self.document_context(selected, cx);
                 reason_of(self.command_availability_in(
                     hbs_shell::DEBUG_COMMANDS[2].1,
                     &context,
                     cx,
                 ))
             }
-            O::SaveDocument { .. } => match paths.first().and_then(|p| self.document_at(p, cx)) {
+            O::SaveDocument { .. } => match self.selected_document(selected, cx) {
                 None => Err(word(StatusWord::DocumentIsNotOpen)),
                 // The save of the document that runs has not ended.
                 Some(doc) if doc.saving.is_some() => Err(word(StatusWord::Saving)),
                 Some(_) => Ok(()),
             },
-            O::GetDiagnostics { file: Some(_) } => {
-                match paths.first().and_then(|p| self.document_at(p, cx)) {
-                    Some(_) => Ok(()),
-                    None => Err(word(StatusWord::DocumentIsNotOpen)),
-                }
-            }
+            O::GetDiagnostics { file: Some(_) } => match self.selected_document(selected, cx) {
+                Some(_) => Ok(()),
+                None => Err(word(StatusWord::DocumentIsNotOpen)),
+            },
             // `get_plan` (3.1): the plan of the workspace's DUT profile, the one the steps view
             // and the diagram derive; the profile it names is that one.
             O::GetPlan { profile, .. } => {
-                if paths
-                    .first()
-                    .and_then(|p| self.document_at(p, cx))
-                    .is_none()
-                {
+                if self.selected_document(selected, cx).is_none() {
                     return Err(word(StatusWord::DocumentIsNotOpen));
                 }
                 self.chosen_profile(profile.as_deref(), cx)
@@ -826,8 +821,8 @@ impl Assembly {
                 Some(_) => Ok(()),
                 None => Err(act::no_record(id)),
             },
-            O::NewTest { path } => match paths.first() {
-                Some(at) if std::fs::symlink_metadata(at).is_ok() => Err(render(|lang| {
+            O::NewTest { path } => match selected {
+                Some(at) if at.existing() => Err(render(|lang| {
                     hbs_ui::ui_format!(
                         lang,
                         "File already exists {path}",
@@ -891,26 +886,23 @@ impl Assembly {
         }
     }
 
-    /// The open document at `path`.
-    pub(super) fn document_at(
+    /// Find the tab by the physical location retained by the document model.
+    pub(super) fn selected_document(
         &self,
-        path: &Path,
+        file: Option<&hbs_workspace::HeldPath>,
         cx: &App,
     ) -> Option<Arc<hbs_workspace::DocumentSnapshot>> {
         let docs = self.models.documents.read(cx);
-        docs.ids()
-            .into_iter()
-            .filter_map(|id| docs.snapshot(id))
-            .find(|d| *d.path == *path)
+        docs.snapshot(docs.selected_document(file?)?)
     }
 
     /// A run's file (4.4): a saved test file of the project, without unsaved edits.
     fn run_file_state(&self, given: &str, checked: &paths::Checked, cx: &App) -> Result<(), Words> {
         checked.require_run_file(given)?;
-        let Some(path) = checked.names.first() else {
-            return Err(paths::with_path(StatusWord::NoSuchFileInTheProject, given));
-        };
-        if self.document_at(path, cx).is_some_and(|d| d.dirty) {
+        if self
+            .selected_document(checked.first_file(), cx)
+            .is_some_and(|d| d.dirty)
+        {
             return Err(render(|lang| {
                 hbs_ui::ui_format!(lang, "Unsaved edits {given}", "저장 안 된 편집 {given}")
             }));
@@ -962,7 +954,7 @@ impl Assembly {
         use Operation as O;
         match &**operation {
             O::GetDiagnostics { .. } | O::GetPlan { .. } => {
-                self.perform_check(card, operation, approval, &paths, cx)
+                self.perform_check(card, operation, approval, cx)
             }
             O::GetState
             | O::ListTests { .. }

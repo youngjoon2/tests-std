@@ -118,11 +118,7 @@ pub(crate) fn check_create(path: &Path) -> Result<PathBuf, CreateFailure> {
             Err(error) => return Err(io(&error)),
         }
     }
-    match fs::symlink_metadata(path) {
-        Ok(_) => return Err(CreateFailure::Exists),
-        Err(error) if error.kind() == ErrorKind::NotFound => {}
-        Err(error) => return Err(io(&error)),
-    }
+    require_absent(path)?;
     // A path with no parent or no file name is a root or ends in `..`: it names a folder, and
     // the check above found something there or failed.
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
@@ -130,6 +126,15 @@ pub(crate) fn check_create(path: &Path) -> Result<PathBuf, CreateFailure> {
     };
     let folder = fs::canonicalize(parent).map_err(|error| io(&error))?;
     Ok(folder.join(name))
+}
+
+/// Check only the leaf. A selected destination already has its physical parent pinned.
+pub(crate) fn require_absent(path: &Path) -> Result<(), CreateFailure> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Err(CreateFailure::Exists),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(CreateFailure::Io(io_failure(&error))),
+    }
 }
 
 /// The system says that nothing is at a path, or that a folder on the way is not a folder.
