@@ -9,3 +9,5 @@ path docs/interfaces/hbs_engine_client.md
 path docs/interfaces/hbs_link.md
 path docs/interfaces/hbs_driver_std.md
 path docs/interfaces/conformance.md
+path crates/hbs_rpc/**
+path docs/interfaces/hbs_rpc.md
