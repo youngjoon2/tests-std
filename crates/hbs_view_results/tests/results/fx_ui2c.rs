@@ -97,7 +97,7 @@ fn a_record_with_a_torn_last_line_shows_its_whole_lines_as_incomplete_and_the_to
     assert!(rows.contains(&torn), "{torn}: {rows:?}");
     // The verdict of the whole lines (event 13, line 9) is there.
     assert!(
-        rows.iter().any(|r| r == "시뮬레이션 실행 · 통과 · 줄 9"),
+        rows.iter().any(|r| r == "시뮬레이션 실행 · 통과 · 9줄"),
         "{rows:?}"
     );
     let shown = v.update(|_, cx| view.read(cx).frame().shown);

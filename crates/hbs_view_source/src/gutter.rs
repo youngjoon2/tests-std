@@ -45,7 +45,7 @@ impl SourceView {
     }
     /// The place of the plan replay in this document, from the host (FX-REPLAY; `hbs_debug.md`
     /// 4.2): `line` gets the gutter's mark of the running position, and the strip shows
-    /// `words` (`계획 · 줄 n`). A stale replay has `words` (`계획 · 낡음`) and no `line`: its
+    /// `words` (`계획 · n줄`). A stale replay has `words` (`계획 · 낡음`) and no `line`: its
     /// place is not drawn as a current one. `None` and `None`: no replay place here.
     pub fn set_plan_position(
         &mut self,
@@ -135,8 +135,8 @@ impl SourceView {
                     notes.push(match bp.row {
                         Some(r) => hbs_schema::human_format!(
                             lang,
-                            "Line {} · {why}",
-                            "줄 {} · {why}",
+                            "line {} · {why}",
+                            "{}줄 · {why}",
                             r + 1
                         ),
                         None => why.into(),

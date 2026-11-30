@@ -936,22 +936,35 @@ fn the_composer_paints_the_editor_surface_and_distinguishes_disabled_input() {
             appearance.update(cx, |look, cx| look.set_mode(mode, cx));
         });
         f.draw();
-        for (index, token) in [(0, Token::EditorBackground), (1, Token::ElementDisabled)] {
+        for index in 0..2 {
             let bounds = f.frame(index).bounds.expect("multiline field");
             f.cx.update(|window, cx| {
                 let scale = window.scale_factor();
                 let theme = f.root.read(cx).appearance.read(cx).snapshot().theme;
+                let expected = bounds.scale(scale);
+                let quads = window.painted_quads();
+                let mut field = quads.iter().filter(|quad| {
+                    let actual = quad.bounds;
+                    actual.contains(&expected.center())
+                        && (actual.size.width.0 - expected.size.width.0).abs() <= scale
+                        && (actual.size.height.0 - expected.size.height.0).abs() <= scale
+                });
                 assert!(
-                    window.painted_quads().iter().any(|quad| {
-                        let actual = quad.bounds;
-                        let expected = bounds.scale(scale);
-                        actual.contains(&expected.center())
-                            && (actual.size.width.0 - expected.size.width.0).abs() <= scale
-                            && (actual.size.height.0 - expected.size.height.0).abs() <= scale
-                            && quad.background == gpui::solid_background(theme.color(token))
+                    field.clone().any(|quad| {
+                        quad.background
+                            == gpui::solid_background(theme.color(Token::EditorBackground))
                     }),
-                    "{mode:?}: {token:?} must fill the field"
+                    "{mode:?}: field {index} must paint the editor background"
                 );
+                if index == 1 {
+                    assert!(
+                        field.any(|quad| {
+                            quad.border_color == theme.color(Token::BorderDisabled)
+                                && quad.border_widths.top == px(1.).scale(scale)
+                        }),
+                        "{mode:?}: disabled field must paint its muted border"
+                    );
+                }
             });
         }
     }

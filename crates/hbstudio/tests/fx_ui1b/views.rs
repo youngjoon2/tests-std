@@ -110,3 +110,84 @@ fn a_refused_row_of_the_converted_view_leads_to_its_line(cx: &mut TestAppContext
     let second = input.find('\n').map(|at| at + 1);
     assert_eq!(Some(crate::scenario::caret(&h, id)), second);
 }
+
+#[gpui::test]
+fn all_three_long_csv_refusals_fit_in_the_default_english_studio(cx: &mut TestAppContext) {
+    use gpui::{TextRun, font, px, size};
+
+    let native = gpui_platform::current_platform(false).text_system();
+    let fonts = TestAppContext::build_with_text_system(cx.dispatcher.clone(), None, native);
+    let scratch = ScratchApp::new("csv-refusal-width");
+    scratch.write(&scratch.settings_file(), b"language = 'en'\n");
+    let mut h = start_scenario(&fonts, &scratch, None);
+    let input = include_bytes!("../../../../fixtures/s2/example/tests/boot.hbt");
+    scratch.write(&scratch.project_path("tests/refusals.hbt"), input);
+    let doc = open(&mut h, &scratch, "tests/refusals.hbt", NavTarget::Start);
+    let shell = crate::scenario::shell(&h);
+    let tab = h.read(|a, _| a.tab_of(doc).unwrap());
+    let mut main = h.main_window();
+    main.cx.simulate_resize(size(px(1400.), px(860.)));
+    main.update(|window, cx| {
+        shell.update(cx, |s, cx| {
+            s.set_subview(
+                &tab,
+                &hbs_shell::SubviewId::new("hbstudio.view.test-format").unwrap(),
+                window,
+                cx,
+            )
+        })
+    })
+    .unwrap();
+    h.settle();
+    main.draw();
+    let (metrics, frame, rows) = h.read(|_, cx| {
+        let shell = shell.read(cx);
+        let view = shell
+            .subview_body_for_test(&tab)
+            .unwrap()
+            .downcast::<hbs_view_source::TestFormatView>()
+            .ok()
+            .unwrap();
+        let (frame, rows) = view.read(cx).csv_frame(cx).unwrap();
+        (shell.frame().metrics.unwrap(), frame, rows)
+    });
+    assert_eq!(metrics.rem_pixels(1.), 14.);
+    assert_eq!(frame.columns.len(), 4);
+    assert_eq!(frame.selected, Some(0));
+    let test = "the test title is not a decimal number above the one before (it is the TC# column)";
+    let step =
+        "the step title is not a decimal number above the one before (it is the Sequence column)";
+    // All refusal rows use the same four grid columns. These inner cells exclude the
+    // table padding and dividers, so a shaped line that fits here is fully visible.
+    let reason_width = main.cx.debug_bounds("csv-cell-0-1").unwrap().size.width;
+    let detail_width = main.cx.debug_bounds("csv-cell-0-2").unwrap().size.width;
+    for (line, detail) in [("17", test), ("21", step), ("28", test)] {
+        let cells = rows
+            .iter()
+            .find(|cells| cells[0].as_ref() == line)
+            .expect("refusal row in the ordinary Studio viewport");
+        assert_eq!(cells[2].as_ref(), detail);
+        for (column, available) in [(1, reason_width), (2, detail_width)] {
+            let words = &cells[column];
+            let width = main.update(|window, _| {
+                window
+                    .text_system()
+                    .shape_line(
+                        words.clone(),
+                        px(metrics.body_size()),
+                        &[TextRun {
+                            len: words.len(),
+                            font: font(hbs_ui::metrics::FONT_FAMILY),
+                            ..Default::default()
+                        }],
+                        None,
+                    )
+                    .width
+            });
+            assert!(
+                width <= available,
+                "line {line}: {words} needs {width:?}, available {available:?}"
+            );
+        }
+    }
+}

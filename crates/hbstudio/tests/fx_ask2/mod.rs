@@ -273,8 +273,18 @@ async fn a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers(
     // came: what is left is measured from now.
     let left = deadline.saturating_duration_since(h.cx.executor().now());
     assert!(left > Duration::from_millis(1), "{left:?} left");
-    h.cx.executor()
-        .advance_clock(left - Duration::from_millis(1));
+    // Jump to the observation instant before draining due work. Replaying each
+    // intermediate 500 ms heartbeat would send a minute of notifications down
+    // the real child's pipe in a burst. The deadline and heartbeat still run
+    // on the foreground, and neither can run before its own due instant.
+    let clock =
+        h.cx.executor()
+            .dispatcher()
+            .as_test()
+            .expect("test dispatcher")
+            .scheduler()
+            .clock();
+    clock.advance(left - Duration::from_millis(1));
     h.settle();
     let before = h.read(|a, cx| {
         a.models()
@@ -288,7 +298,8 @@ async fn a_person_answers_each_line_in_the_app_and_the_record_holds_the_answers(
     });
     let before = before.unwrap_or_else(|| panic!("the question went before its limit"));
     assert_eq!((before.asked.token, before.answering), (4, None));
-    h.cx.executor().advance_clock(Duration::from_millis(1));
+    clock.advance(Duration::from_millis(1));
+    h.settle();
     let ended = until(&mut h, &events, "the end", |r| r.phase == Phase::Ended).await;
     assert_eq!(ended.person, None);
     h.settle();

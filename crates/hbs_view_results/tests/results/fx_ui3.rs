@@ -23,14 +23,14 @@ fn the_make_safe_that_cut_the_test_is_its_reason_and_has_its_row(cx: &mut TestAp
             hbs_ui::UiLanguage::Korean,
             [
                 "시뮬레이션 실행 · 중단(안전 상태로) · Output switches without a check",
-                "안전 상태로 · no_verdict.hbt · 줄 7 · 기록 · 0 ns · 가상",
+                "안전 상태로 · no_verdict.hbt · 7줄 · 기록 · 0 ns · 가상",
             ],
         ),
         (
             hbs_ui::UiLanguage::English,
             [
                 "Simulation run · Aborted (Make safe) · Output switches without a check",
-                "Make safe · no_verdict.hbt · Line 7 · Record · 0 ns · Virtual",
+                "Make safe · no_verdict.hbt · line 7 · Record · 0 ns · Virtual",
             ],
         ),
     ] {
@@ -56,16 +56,16 @@ fn an_end_after_the_first_has_its_row_after_the_stops(cx: &mut TestAppContext) {
             hbs_ui::UiLanguage::Korean,
             [
                 "시뮬레이션 실행 · 중단(정지) · Power on",
-                "정지 · two.hbt · 줄 12 · 기록 · 5 ns · 가상",
-                "안전 상태로 · two.hbt · 줄 15 · 기록 · 7 ns · 가상",
+                "정지 · two.hbt · 12줄 · 기록 · 5 ns · 가상",
+                "안전 상태로 · two.hbt · 15줄 · 기록 · 7 ns · 가상",
             ],
         ),
         (
             hbs_ui::UiLanguage::English,
             [
                 "Simulation run · Aborted (Stop) · Power on",
-                "Stop · two.hbt · Line 12 · Record · 5 ns · Virtual",
-                "Make safe · two.hbt · Line 15 · Record · 7 ns · Virtual",
+                "Stop · two.hbt · line 12 · Record · 5 ns · Virtual",
+                "Make safe · two.hbt · line 15 · Record · 7 ns · Virtual",
             ],
         ),
     ] {

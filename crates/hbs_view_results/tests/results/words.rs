@@ -96,11 +96,11 @@ fn recorded_times_read_in_one_unit_and_a_line_names_its_file() {
     assert_eq!(nanos_text(1_500_000_000), "1.5 s");
     assert_eq!(
         line_place(Korean, Some("group.hbt"), 12),
-        "group.hbt · 줄 12"
+        "group.hbt · 12줄"
     );
     assert_eq!(
         line_place(English, Some("group.hbt"), 12),
-        "group.hbt · Line 12"
+        "group.hbt · line 12"
     );
-    assert_eq!(line_place(Korean, None, 12), "파일 알 수 없음 · 줄 12");
+    assert_eq!(line_place(Korean, None, 12), "파일 알 수 없음 · 12줄");
 }

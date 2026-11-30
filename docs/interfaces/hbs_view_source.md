@@ -779,7 +779,8 @@ ux 5.1의 "원문의 줄 메뉴"는 문맥 메뉴다. 위젯이 오른쪽 단추
 - **편집 거절의 까닭**(FR-UXA-34). 문서 서비스가 편집을 거절하면 알림은 그 까닭(`EditRefused(EditFailure)`)이다. 전에는 안전 잠금만 까닭을 달고 나머지는 `Rejected(Refused)`였다.
 - **중단점의 메모**(FR-UXA-24, FR-UXA-25). 진단 띠 끝의 중단점 메모는 경고 아이콘의 `StatusLabel`이고, 창의 언어가 바뀌면 다시 짓는다.
   - **gutter와 중단점 목록의 한 답**(꾸러미 FX-BRK). gutter의 표식과 메모는 `Documents::shown_breakpoints`가 잡은 일의 답(`hbs_workspace::BreakpointRow::shown`)에서 짓는다. 실행·디버그 패널의 중단점 목록이 같은 답을 그리므로 두 곳은 같은 상태다(`hbs_view_run.md`의 FX-BRK 절). 표식과 메모는 전과 같다. 시험은 `hbstudio`의 `fx_brk`다.
-  - **계획 재생의 자리**(꾸러미 FX-REPLAY, 판정 96 물결 3; FR-GAP-4, FR-UXB-2, FR-ALL-09). `set_plan_position(line: Option<LineId>, words: Option<LocalizedText>, cx)`는 조립이 주는 계획 재생의 이 문서 안 자리다. `line`이 있으면 gutter는 실행 중 위치와 같은 표식(`GutterMark::Position`)을 그 줄에 그린다: 실행 중 위치(`Documents::live_step`)가 없을 때의 표식이다(실행이 시작되면 재생은 끝난다). 띠의 중단점 메모 뒤에 `words`를 상태 라벨로 보인다: `계획 · 줄 n`(Info). 낡은 재생은 `line` 없이 `계획 · 낡음`(Refresh, Hint 색조)만 받는다: 낡은 자리를 지금 자리처럼 그리지 않는다. 둘 다 없으면 이 문서에 재생의 자리가 없다. 글은 `refresh_debug_gutter`에서 창의 언어로 짓고 그리기에서 짓지 않는다. 줄의 행 번호는 그 일의 배경 작업이 찾는다. `plan_position()`은 받은 줄과 보이는 글이다. 시험은 `hbstudio`의 `fx_replay`다.
+  - 중단점에 확인 대기 사유가 있으면 현재 언어의 위치와 사유를 함께 표시한다. 예를 들어 둘째 줄은 영어 `line 2 · Breakpoint awaiting confirmation`, 한국어 `2줄 · 중단점 확인 대기`다.
+  - **계획 재생의 자리**(꾸러미 FX-REPLAY, 판정 96 물결 3; FR-GAP-4, FR-UXB-2, FR-ALL-09). `set_plan_position(line: Option<LineId>, words: Option<LocalizedText>, cx)`는 조립이 주는 계획 재생의 이 문서 안 자리다. `line`이 있으면 gutter는 실행 중 위치와 같은 표식(`GutterMark::Position`)을 그 줄에 그린다: 실행 중 위치(`Documents::live_step`)가 없을 때의 표식이다(실행이 시작되면 재생은 끝난다). 띠의 중단점 메모 뒤에 `words`를 상태 라벨로 보인다: `계획 · n줄`(Info). 낡은 재생은 `line` 없이 `계획 · 낡음`(Refresh, Hint 색조)만 받는다: 낡은 자리를 지금 자리처럼 그리지 않는다. 둘 다 없으면 이 문서에 재생의 자리가 없다. 글은 `refresh_debug_gutter`에서 창의 언어로 짓고 그리기에서 짓지 않는다. 줄의 행 번호는 그 일의 배경 작업이 찾는다. `plan_position()`은 받은 줄과 보이는 글이다. 시험은 `hbstudio`의 `fx_replay`다.
 - **변환 보기의 거절 줄**(FR-UXA-57). `TestFormatView`는 거절 행을 누르면(트리의 `Activated`) `TestFormatEvent::GoToLine(줄)`을 낸다. 조립은 원문 보기로 바꾸고 캐럿을 그 줄로 옮긴다. `tree()`(기능 `fixtures`)는 시험이 행을 누르는 자리다.
 
 ## 변환한 CSV 표 (UIX-B)
@@ -790,7 +791,7 @@ ux 5.1의 "원문의 줄 메뉴"는 문맥 메뉴다. 위젯이 오른쪽 단추
 
 CSV 표는 ADR 0053 결정 8의 읽기 전용 변환 보기다. 편집은 원문에서 한다. 상세에는 CSV 행 번호, TC#/Sequence, 대응하는 .hbt 줄과 원문을 보인다. within 행은 창 선언과 그 안의 문장을 함께 가리킨다.
 
-CSV 표의 첫 열은 머리글을 포함한 CSV 원문 행 번호(#)이며 WindowTime은 ms다. 띠에 파일 이름과 행·슬롯 수를 보인다. 조립은 `TestFormatView::bind_csv_export`로 File 메뉴와 같은 내보내기 명령을 연결한다. 고른 행의 상세는 TC와 Sequence, CSV 원문과 해당 .hbt 줄을 보인다. 거부 표에서 Enter나 두 번 누르기로 원문으로 이동한다.
+CSV 표의 첫 열은 머리글을 포함한 CSV 원문 행 번호(#)이며 WindowTime은 ms다. 띠에 파일 이름과 행·슬롯 수를 보인다. 조립은 `TestFormatView::bind_csv_export`로 File 메뉴와 같은 내보내기 명령을 연결한다. 고른 행의 상세는 TC와 Sequence, CSV 원문과 해당 .hbt 줄을 보인다. 거부 표는 줄 번호(3rem), 이유(12rem), 세부(남는 폭), 원문(8.5rem) 순이다. 기본 영어 창 1400×860 DIP에서는 예제의 테스트·단계 제목을 거부한 세 행의 사유 전문을 세부 열에서 읽는다. 더 좁은 창에서는 머리의 안내가 다음 줄로 넘어가 표의 행을 볼 수 있다. 셀의 툴팁과 선택한 행 아래 설명에서 전문을 확인한다. Enter나 두 번 누르기로 원문으로 이동한다.
 
 ## 소유자 리뷰의 표시 (ADR 0054)
 

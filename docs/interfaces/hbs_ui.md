@@ -764,8 +764,8 @@ div().relative().size_full()
 `TextArea`는 대화 입력에 쓰는 별도 entity다. 기존 `TextInput`과 `TextInputEvent`의
 표면·줄바꿈 거절·편집 키 24개는 그대로이며, 콤보박스도 기존 한 줄 입력을 쓴다.
 대화의 전송, 대기열, 취소 요청과 입력 비우기는 호출자가 결정한다. 이 부품은
-그 동작을 요청하는 사건과 현재 확정 값을 제공한다. 입력할 수 있는 대화 작성면에는
-현재 테마의 `EditorBackground`, 비활성 작성면에는 `ElementDisabled`를 쓴다.
+그 동작을 요청하는 사건과 현재 확정 값을 제공한다. 대화 작성면은 응답을 기다리는 동안에도 현재 테마의
+`EditorBackground`를 쓴다. 비활성일 때 글과 테는 각각 `TextDisabled`와 `BorderDisabled`로 표시한다.
 
 ### 표면과 사건
 

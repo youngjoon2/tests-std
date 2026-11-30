@@ -182,7 +182,7 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
     assert!((first.right() - track.right()).abs() <= gpui::px(1.));
     assert!((second.right() - track.left() - track.size.width * 0.4333).abs() <= gpui::px(1.));
     assert!(h.cx.debug_bounds("text:main.on").is_some());
-    assert!(h.cx.debug_bounds("text:3").is_some());
+    assert!(h.cx.debug_bounds("text:3줄").is_some());
     assert!(
         h.cx.debug_bounds("text:계획 · 상대 · 기준 동작 지령 · 길이 모름(장비 동작)")
             .is_some()
@@ -289,6 +289,17 @@ fn the_chosen_card_draws_its_windows_as_lanes_on_one_axis(cx: &mut TestAppContex
         let timeline = h.cx.debug_bounds("slots-region-timeline").unwrap();
         let rows = h.cx.debug_bounds("slots-region-rows").unwrap();
         let detail = h.cx.debug_bounds("slots-region-details").unwrap();
+        let place =
+            h.cx.debug_bounds(lang.label("text:line 3", "text:3줄"))
+                .expect("one localized source position");
+        let go =
+            h.cx.debug_bounds(lang.label("text:Go to line", "text:줄로 가기"))
+                .expect("source navigation");
+        assert!(detail.contains(&place.center()) && detail.contains(&go.center()));
+        let count = events.borrow().len();
+        h.cx.simulate_click(go.center(), Modifiers::none());
+        h.draw();
+        assert_eq!(&events.borrow()[count..], &[on]);
         assert!(cards.right() <= timeline.left() && timeline.right() <= detail.left());
         assert!(timeline.bottom() <= rows.top());
         for id in ["move-up-icon", "move-down-icon"] {

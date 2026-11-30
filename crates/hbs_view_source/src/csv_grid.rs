@@ -43,10 +43,10 @@ impl Grid {
         use ColumnWidth::{Flex, Rem};
         let fields: &[(&str, ColumnWidth)] = if self.refused {
             &[
-                (lang.label("Line", "줄"), Rem(4.)),
+                (lang.label("Line", "줄"), Rem(3.)),
                 (lang.label("Reason", "이유"), Rem(12.)),
                 (lang.label("Detail", "세부"), Flex),
-                (lang.label("Original", "원문"), Rem(11.)),
+                (lang.label("Original", "원문"), Rem(8.5)),
             ]
         } else {
             &[

@@ -134,25 +134,25 @@ fn only_the_failures_show_and_the_next_and_previous_failure_go_through_them(
             &fail,
             vec![
                 "시뮬레이션 실행 · 실패 · Power on draws high current",
-                "시뮬레이션 실행 · 실패 · 줄 9",
+                "시뮬레이션 실행 · 실패 · 9줄",
             ],
             vec!["근거 · 0.25 A"],
             vec![
-                "시뮬레이션 실행 · 통과 · 줄 10",
-                "시뮬레이션 실행 · 미평가(앞의 실패) · 줄 12",
+                "시뮬레이션 실행 · 통과 · 10줄",
+                "시뮬레이션 실행 · 미평가(앞의 실패) · 12줄",
             ],
         ),
         (
             &stopped,
             // In the rows' order: the cause rows come before the tests.
             vec![
-                "노드 오류 · 줄 15 · teardown · teardown_expired · 기록 · 사건 5 · 시뮬레이션",
+                "노드 오류 · 15줄 · teardown · teardown_expired · 기록 · 사건 5 · 시뮬레이션",
                 "시뮬레이션 실행 · 중단(정지) · Power on",
             ],
-            vec!["정지 · two.hbt · 줄 12 · 기록 · 5 ns · 가상"],
+            vec!["정지 · two.hbt · 12줄 · 기록 · 5 ns · 가상"],
             vec![
                 "시뮬레이션 실행 · 미평가(정지) · Output is off",
-                "시뮬레이션 실행 · 통과 · 줄 11",
+                "시뮬레이션 실행 · 통과 · 11줄",
             ],
         ),
     ] {

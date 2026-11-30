@@ -62,8 +62,8 @@ fn a_list_made_for_another_dut_profile_is_dropped(cx: &mut TestAppContext) {
 }
 
 /// Catches the breakpoints' note drawn as bare words, or left in the language it was made in
-/// (FR-UXA-24, FR-UXA-25): a breakpoint on line 2 before any run is `줄 2 · 중단점 확인 대기`
-/// with the warning icon, and `Line 2 · Breakpoint awaiting confirmation` after the window's
+/// (FR-UXA-24, FR-UXA-25): a breakpoint on line 2 before any run is `2줄 · 중단점 확인 대기`
+/// with the warning icon, and `line 2 · Breakpoint awaiting confirmation` after the window's
 /// language becomes English.
 #[gpui::test]
 fn the_breakpoints_note_is_a_label_in_the_windows_language(cx: &mut TestAppContext) {
@@ -82,7 +82,7 @@ fn the_breakpoints_note_is_a_label_in_the_windows_language(cx: &mut TestAppConte
         harness
             .ui
             .cx
-            .debug_bounds("status:triangle-alert.svg:줄 2 · 중단점 확인 대기")
+            .debug_bounds("status:triangle-alert.svg:2줄 · 중단점 확인 대기")
             .is_some()
     );
     harness.set_language(hbs_ui::UiLanguage::English);
@@ -91,7 +91,7 @@ fn the_breakpoints_note_is_a_label_in_the_windows_language(cx: &mut TestAppConte
         harness
             .ui
             .cx
-            .debug_bounds("status:triangle-alert.svg:Line 2 · Breakpoint awaiting confirmation")
+            .debug_bounds("status:triangle-alert.svg:line 2 · Breakpoint awaiting confirmation")
             .is_some()
     );
     harness.finish();

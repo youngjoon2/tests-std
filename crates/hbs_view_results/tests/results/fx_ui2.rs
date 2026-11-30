@@ -190,8 +190,8 @@ fn node_errors_and_refused_calls_show_their_line_and_cause(cx: &mut TestAppConte
     show(&mut v, &view, record);
     let rows = labels(&mut v, &view);
     for expected in [
-        "노드 오류 · 줄 7 · wait · value_unavailable · example unresolved expression · 기록 · 사건 32 · 시뮬레이션",
-        "가드 거부 · 줄 4 · main.set · 정격 하한 미만 · rating.voltage · 2 V < 6 V · arg:voltage · 기록 · 사건 9 · 시뮬레이션",
+        "노드 오류 · 7줄 · wait · value_unavailable · example unresolved expression · 기록 · 사건 32 · 시뮬레이션",
+        "가드 거부 · 4줄 · main.set · 정격 하한 미만 · rating.voltage · 2 V < 6 V · arg:voltage · 기록 · 사건 9 · 시뮬레이션",
     ] {
         assert!(rows.iter().any(|r| r == expected), "{expected}: {rows:?}");
     }

@@ -224,7 +224,7 @@ fn key_of(operation: &str) -> &'static str {
 /// F10 on the example's test file opens a replay of its plan at its first place, and the keys
 /// walk it cell by cell of the replay table, into the group file and out of it, to the end of
 /// the plan; there the steps are off with `계획 끝` and Pause with `진행 중인 실행 없음`, and
-/// Shift+F5 ends the replay. The panel says `계획 재생 · 계획 · <파일> · 줄 <n>` with the clock
+/// Shift+F5 ends the replay. The panel says `계획 재생 · 계획 · <파일> · <n>줄` with the clock
 /// `상대`; the source's gutter has the running position's mark on that line and its strip, the
 /// step cards and the diagram say `계획 · <n>줄`, and the shared selection is on it. Catches
 /// keys that still do nothing without a run, a walk in another order than the table's (a Step

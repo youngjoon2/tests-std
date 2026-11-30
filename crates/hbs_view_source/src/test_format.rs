@@ -242,6 +242,7 @@ impl TestFormatView {
                     let appearance = look.clone();
                     div()
                         .id(("csv-cell", j))
+                        .debug_selector(move || format!("csv-cell-{i}-{j}"))
                         .w_full()
                         .min_w_0()
                         .truncate()
@@ -443,6 +444,7 @@ impl Render for TestFormatView {
         let export = self.export.clone();
         let strip = div()
             .flex()
+            .when(grid.refused, |d| d.flex_wrap())
             .items_center()
             .gap(gap)
             .px(gap)
@@ -474,6 +476,9 @@ impl Render for TestFormatView {
                 div()
                     .min_w_0()
                     .flex_1()
+                    .when(grid.refused, |d| {
+                        d.flex_basis(gpui::px(style.metrics.rem_pixels(12.)))
+                    })
                     .text_size(gpui::px(style.metrics.secondary_size()))
                     .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
                     .child(hbs_ui::painted_text(note)),

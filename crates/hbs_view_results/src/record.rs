@@ -380,7 +380,7 @@ impl Builder<'_> {
                     .map(str::trim)
                     .map(str::to_owned)
             })
-            .unwrap_or_else(|| hbs_ui::ui_format!(lang, "Line {}", "줄 {}", line.step.line));
+            .unwrap_or_else(|| hbs_ui::ui_format!(lang, "line {}", "{}줄", line.step.line));
         self.add(&line.step, title, line.verdict, it, evidence, None);
     }
     fn scope(&mut self, s: &ScopeResult, it: &mut Vec<IterInfo>, direct_lines: bool) {

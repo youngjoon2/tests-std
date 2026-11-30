@@ -93,13 +93,14 @@ pub struct StepsFrame {
     pub lanes: Option<Arc<CardLanes>>,
     pub message: Option<SharedString>,
     /// The plan replay's place in this document in the view's language (FX-REPLAY):
-    /// `계획 · 줄 n`, or `계획 · 낡음` for a stale replay. Its card is the one the shared
+    /// `계획 · n줄`, or `계획 · 낡음` for a stale replay. Its card is the one the shared
     /// selection highlights, as for a running position.
     pub position: Option<SharedString>,
 }
 
 /// The most lane rows the lane pane shows at once; more scroll in its virtual list.
 const LANE_ROWS: usize = 5;
+const CARD_HEIGHT_REM: f32 = 5.;
 /// The width of the length chips' column of the lane pane, in rem.
 const CHIP_REM: f32 = 10.;
 
@@ -274,13 +275,16 @@ pub fn create_steps(
         ];
         let published = services.analysis.read(cx).snapshot(document);
         let now = services.analysis.read(cx).now(document);
+        // Measure two cards beyond the viewport so a wheel can reveal unmeasured rows.
+        let metrics = appearance.read(cx).snapshot().metrics;
+        let overdraw = px(metrics.rem_pixels(2. * CARD_HEIGHT_REM));
         let mut view = StepsView {
             document,
             services,
             appearance,
             tree,
             slot_focus: focus_handle(tab_index, cx),
-            slot_scroll: gpui::ListState::new(0, gpui::ListAlignment::Top, px(0.)),
+            slot_scroll: gpui::ListState::new(0, gpui::ListAlignment::Top, overdraw),
             #[cfg(feature = "fixtures")]
             painted_slots: Default::default(),
             detail_go: focus_handle(tab_index + 8, cx),
@@ -1555,10 +1559,9 @@ impl Render for StepsView {
                                                 .gap(px(style.metrics.space()))
                                                 .min_h(px(style.metrics.rem_pixels(2.3)))
                                                 .border_t_1().border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
-                                                .child(div().flex().items_center().gap(px(style.metrics.space()))
-                                                    .child(hbs_ui::painted_text(lang.label("Line", "줄"))
-                                                        .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted)))
-                                                    .child(hbs_ui::painted_text(number.to_string())))
+                                                .child(hbs_ui::painted_text(hbs_ui::ui_format!(lang, "line {number}", "{number}줄"))
+                                                    .text_size(px(style.metrics.secondary_size()))
+                                                    .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted)))
                                                 .children(go),
                                         );
                                     } else {

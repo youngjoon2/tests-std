@@ -363,7 +363,7 @@ pub(crate) fn span_text(lang: hbs_ui::UiLanguage, from: Option<u64>, to: u64) ->
 /// record does not settle is said to be unknown.
 pub(crate) fn line_place(lang: hbs_ui::UiLanguage, file: Option<&str>, line: u32) -> String {
     let file = file.unwrap_or(lang.label("File unknown", "파일 알 수 없음"));
-    hbs_ui::ui_format!(lang, "{file} · Line {line}", "{file} · 줄 {line}")
+    hbs_ui::ui_format!(lang, "{file} · line {line}", "{file} · {line}줄")
 }
 pub(crate) fn link(lang: hbs_ui::UiLanguage, l: &LinkState) -> String {
     match l {
@@ -863,7 +863,7 @@ pub(crate) fn stop(
 /// An end of the run without a line of its own (record version 3, a `run_end` line; FX-END,
 /// FX-UI3), as a stop's row: its word (`hbs_cli.md` 7.6, `hbs_runs::not_run_text_in`), where it
 /// found the run or `위치 없음`, and when, on the record's clock:
-/// `안전 상태로 · two.hbt · 줄 12 · 기록 · 3 ms · 가상`.
+/// `안전 상태로 · two.hbt · 12줄 · 기록 · 3 ms · 가상`.
 pub(crate) fn run_end(
     lang: hbs_ui::UiLanguage,
     record: &hbs_runs::RunResults,
@@ -906,8 +906,8 @@ pub(crate) fn problem(lang: hbs_ui::UiLanguage, p: &hbs_runs::RecordedProblem) -
         } => {
             let mut text = hbs_ui::ui_format!(
                 lang,
-                "Node error · Line {} · {} · {} · Record · event {number} · {}",
-                "노드 오류 · 줄 {} · {} · {} · 기록 · 사건 {number} · {}",
+                "Node error · line {} · {} · {} · Record · event {number} · {}",
+                "노드 오류 · {}줄 · {} · {} · 기록 · 사건 {number} · {}",
                 event.step.line,
                 event.phase.as_str(),
                 detail(&event.cause),
@@ -930,8 +930,8 @@ pub(crate) fn problem(lang: hbs_ui::UiLanguage, p: &hbs_runs::RecordedProblem) -
             refusal: why,
         } => hbs_ui::ui_format!(
             lang,
-            "Guard refused · Line {} · {}.{} · {} · Record · event {number} · {}",
-            "가드 거부 · 줄 {} · {}.{} · {} · 기록 · 사건 {number} · {}",
+            "Guard refused · line {} · {}.{} · {} · Record · event {number} · {}",
+            "가드 거부 · {}줄 · {}.{} · {} · 기록 · 사건 {number} · {}",
             action.step.line,
             action.role.as_str(),
             action.verb.as_str(),

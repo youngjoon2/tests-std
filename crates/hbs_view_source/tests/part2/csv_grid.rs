@@ -94,23 +94,40 @@ fn refusal_activation_emits_the_original_line_for_keyboard_and_double_click(
             copy.borrow_mut().push(*line);
         })
     });
-    let errors = [3, 9].map(|line| Refusal {
+    let detail_selector = "text:the step title is not a decimal number above the one before (it is the Sequence column)";
+    let long_detail = detail_selector.strip_prefix("text:").unwrap();
+    let errors = [(3, "operator input"), (9, long_detail)].map(|(line, detail)| Refusal {
         line,
         original: "  ask ready".into(),
         reason: Reason::Structure,
-        detail: "operator input".into(),
+        detail: detail.into(),
         translated: None,
     });
+    w.simulate_resize(gpui::size(gpui::px(420.), gpui::px(720.)));
+    w.run_until_parked();
     view.update(w, |v, cx| {
         v.show_grid(
             crate::csv_grid::Grid::refusals(&errors, hbs_ui::UiLanguage::English),
             cx,
-        )
+        );
     });
     w.run_until_parked();
     w.update(|win, cx| win.draw(cx).clear(cx));
-    let rows = w.update(|_, cx| view.read(cx).csv_frame(cx).unwrap().0.rows);
+    let (frame, cells) = w.update(|window, cx| {
+        assert_eq!(window.viewport_size().width, gpui::px(420.));
+        view.read(cx).csv_frame(cx).unwrap()
+    });
+    assert_eq!(
+        frame.rows.len(),
+        2,
+        "both fixture rows must be painted: {frame:?}"
+    );
+    let rows = frame.rows;
+    assert_eq!(cells[1][3].as_ref(), "  ask ready");
     w.simulate_click(rows[1].1.center(), Modifiers::none());
+    w.run_until_parked();
+    w.update(|win, cx| win.draw(cx).clear(cx));
+    assert!(w.debug_bounds(detail_selector).is_some());
     assert!(target.borrow().is_empty());
     w.simulate_keystrokes("enter");
     let position = rows[0].1.center();

@@ -19,7 +19,7 @@
 - **이미지(FR-FNB-27).** 행 `Image · <이름>`/`이미지 · <이름>`은 첫 프로필이 선언한 이름마다이고, 상태는 고른 파일의 경로 또는 `The DUT profile's file`/`DUT 프로필의 파일`이다. 선언이 없으면 `쓸 수 없음(DUT 프로필에 선언한 이미지 없음)`, 파일 이름이 프로필의 것이 아니면 `쓸 수 없음(DUT 프로필의 파일 이름이 아님 · <경로>)`, 사슬을 읽지 못하면 작업공간 읽기의 글이다. 뷰는 파일을 읽지 않는다(`fix.md` F5): 이름은 배경 실행기에서 작업공간의 읽기(`hbs_workspace::DutDocumentReader`, 모델의 한도 있는 사슬 읽기)가 준다. 읽기에는 그 프로필만 `extends`하고 아무것도 선언하지 않는 잎(`run_settings_image_names`, 파일 없음)을 주어, 읽는 사슬이 그 프로필과 그 부모의 저장본이다(엔진이 읽는 것). 첫 프로필이나 프로젝트의 스캔이 바뀔 때만 다시 읽는다. 행을 적용하면 고른 파일을 되돌리고(`clear_image`), 고르지 않았으면 `ImageFileWanted {name}` 사건을 낸다. 경로는 조립이 시스템 창으로 받아 `set_image(name, path)`로 준다(`hbstudio.md`). 프로필이 선언하지 않은 이름은 `The DUT profile declares no image · <이름>`/`DUT 프로필에 선언한 이미지가 아님 · <이름>`으로 거부한다. 뜻은 CLI `--image`와 같다(해시는 엔진이 머리에 적고, 프로필의 고정과 다르면 사전 점검 거절이다).
 - **실제 속도(FR-GAP-14).** 행 `Real speed`/`실제 속도`, `set_real_time(on)`. 시뮬레이션에만 있다: 벤치 대상에서는 `쓸 수 없음(벤치 실행은 실제 시간)`이고 켜기를 `A bench run is in real time`/`벤치 실행은 실제 시간`으로 거부한다. 기록은 바뀌지 않는다.
 - **디버그.** 디버그 실행은 테스트 파일 하나와 프로필 하나다(`A debug run takes one test file and one DUT profile`/`디버그 실행은 테스트 파일 하나와 DUT 프로필 하나로 돈다`). 이미지와 실제 속도는 디버그 실행에도 간다.
-- **패널의 차례 줄.** 여러 프로필의 실행이 있으면 패널의 끝 사실 뒤에 줄이 선다(`RunPanel::series_lines`): 머리 `Runs by DUT profile · <끝난 수> / <전체>`/`DUT 프로필별 실행 · …`(Info), 끝난 실행마다 가장 나쁜 것부터(`RunSeries::worst_first`) `<프로필 파일 이름> · <실행 상태 낱말>`에 기록을 읽었으면 ` · <단계> · 판정 · <수>`(아이콘: 종료 1·2 Error, 4 Warning, 0 Success, 3 Info, 코드 없음은 실행의 수준), 도는 실행, 남은 프로필 `DUT profiles to run · …`/`남은 DUT 프로필 · …`, 돌지 않은 프로필 `DUT profiles not run · <프로필> · <까닭>`/`돌지 않은 DUT 프로필 · …`(Warning). 새 상태 낱말은 없다(ux 3절의 낱말과 실행 상태 낱말). 줄은 그 차례의 실행에만 붙는다(`fix.md` F2): 지금 실행이 차례의 실행이 아니면(`RunView::in_series` 거짓, 차례가 끝나거나 멈춘 뒤의 실행) 줄이 없고, 도는 실행의 줄은 그 실행 자신의 프로필 이름이다.
+- **패널의 차례 줄.** DUT 프로필 구역 머리의 오른쪽에는 `<끝난 수> / <전체>`가, 그 아래 행에는 왼쪽에 프로필 파일 이름, 오른쪽에 그 프로필의 상태가 보인다. 끝난 실행은 `RunSeries::worst_first` 순이며 기록이 있으면 단계와 판정별 수를 덧붙인다. 상태 아이콘은 종료 1·2에서 Error, 4에서 Warning, 0에서 Success, 3에서 Info이며 코드가 없으면 해당 실행의 수준을 따른다. 이어서 진행 중인 프로필의 상태, `아직 실행하지 않음` / `Not run yet`, 또는 `실행하지 않음 · <까닭>` / `Not run · <why>`가 프로필마다 나온다. 줄은 그 차례의 실행에만 붙는다(`fix.md` F2): 지금 실행이 차례의 실행이 아니면(`RunView::in_series` 거짓, 차례가 끝나거나 멈춘 뒤의 실행) 줄이 없고, 도는 실행의 줄은 그 실행 자신의 프로필 이름이다.
 - **시험.** `tests/run/fx_start.rs`: 탭이 테스트 파일이 아닐 때의 파일 고르기와 그 범위, 두 파일의 범위·태그·이름 거부, 프로필·이미지·실제 속도의 선택과 벤치의 거부, 패널의 차례 줄(두 언어), 차례가 아닌 뒤의 실행에 차례 줄이 없음. 실제 엔진으로 도는 것과 다른 탭의 열린 글의 범위는 `hbstudio`의 `tests/fx_start`다.
 
 ## 실행 패널
@@ -246,7 +246,7 @@ pub type StartedByWords = Rc<dyn Fn(&RunView, UiLanguage) -> Option<(SharedStrin
 
 ## 소유자 리뷰 회차의 표시
 
-조립은 RunPanel::header_tools로 실행과 디버그 아이콘을 머리에 둔다. RunPanel::select_tab은 Inspect·Breakpoints·Output을 고르고 show_results는 기존 결과 명령을 보낸다. 실행·DUT 구역, 관측의 값·출처·원천·시계와 상태를 나누어 보인다. 실행 설정은 대상, 테스트 파일과 범위, 옵션, DUT, 이미지 순이며 아래에 취소·실행과 현재 확인 상태가 있다.
+조립은 RunPanel::header_tools로 실행과 디버그 아이콘을 머리에 둔다. RunPanel::select_tab은 Inspect·Breakpoints·Output을 고르고 show_results는 기존 결과 명령을 보낸다. 실행·DUT 구역, 관측의 값·출처·원천·시계와 상태를 나누어 보인다. 실행 설정은 테스트(파일과 범위), 대상과 프로필(대상·DUT·이미지), 옵션 순이며 아래에 취소·실행과 현재 확인 상태가 있다.
 
 살아 있는 실행에 정지 관측이 있으면 Run의 State에도 정지 원인의 고정 낱말을 보인다. 종료 요청·종료 상태에 앞서 관측된 중단점을 현재 상태로 표시하지 않는다.
 

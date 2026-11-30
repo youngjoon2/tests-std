@@ -81,7 +81,7 @@ impl BreakpointError {
                     hbs_schema::human_format!(
                         lang,
                         "Unknown plan node · line {}",
-                        "이 버전이 모르는 계획 노드 · 줄 {}",
+                        "이 버전이 모르는 계획 노드 · {}줄",
                         node.line
                     )
                 }

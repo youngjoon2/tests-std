@@ -65,7 +65,7 @@ fn enter_on_a_cause_row_asks_for_its_line_and_every_row_names_its_file(cx: &mut 
         .position(|r| {
             r.label
                 .as_deref()
-                .is_some_and(|l| l.starts_with("노드 오류 · 줄 3 · "))
+                .is_some_and(|l| l.starts_with("노드 오류 · 3줄 · "))
         })
         .unwrap_or_else(|| panic!("no cause row: {rows:?}"));
     assert_eq!(rows[cause].detail.as_deref(), Some("3줄"));

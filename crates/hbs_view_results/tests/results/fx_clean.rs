@@ -23,17 +23,17 @@ fn the_line_a_make_safe_cut_is_not_evaluated_for_it(cx: &mut TestAppContext) {
         (
             hbs_ui::UiLanguage::Korean,
             [
-                "시뮬레이션 실행 · 미평가(안전 상태로) · 줄 12",
+                "시뮬레이션 실행 · 미평가(안전 상태로) · 12줄",
                 "시뮬레이션 실행 · 중단(안전 상태로) · Power on draws nominal current",
-                "안전 상태로 · pass.hbt · 줄 11 · 기록 · 1 s · 가상",
+                "안전 상태로 · pass.hbt · 11줄 · 기록 · 1 s · 가상",
             ],
         ),
         (
             hbs_ui::UiLanguage::English,
             [
-                "Simulation run · Not evaluated (Make safe) · Line 12",
+                "Simulation run · Not evaluated (Make safe) · line 12",
                 "Simulation run · Aborted (Make safe) · Power on draws nominal current",
-                "Make safe · pass.hbt · Line 11 · Record · 1 s · Virtual",
+                "Make safe · pass.hbt · line 11 · Record · 1 s · Virtual",
             ],
         ),
     ] {
@@ -60,19 +60,19 @@ fn the_line_a_stop_cut_keeps_the_stop_when_a_make_safe_comes_after(cx: &mut Test
         (
             hbs_ui::UiLanguage::Korean,
             [
-                "시뮬레이션 실행 · 미평가(정지) · 줄 12",
+                "시뮬레이션 실행 · 미평가(정지) · 12줄",
                 "시뮬레이션 실행 · 중단(정지) · Power on draws nominal current",
-                "정지 · pass.hbt · 줄 11 · 기록 · 1 s · 가상",
-                "안전 상태로 · pass.hbt · 줄 14 · 기록 · 1 s · 가상",
+                "정지 · pass.hbt · 11줄 · 기록 · 1 s · 가상",
+                "안전 상태로 · pass.hbt · 14줄 · 기록 · 1 s · 가상",
             ],
         ),
         (
             hbs_ui::UiLanguage::English,
             [
-                "Simulation run · Not evaluated (Stop) · Line 12",
+                "Simulation run · Not evaluated (Stop) · line 12",
                 "Simulation run · Aborted (Stop) · Power on draws nominal current",
-                "Stop · pass.hbt · Line 11 · Record · 1 s · Virtual",
-                "Make safe · pass.hbt · Line 14 · Record · 1 s · Virtual",
+                "Stop · pass.hbt · line 11 · Record · 1 s · Virtual",
+                "Make safe · pass.hbt · line 14 · Record · 1 s · Virtual",
             ],
         ),
     ] {
