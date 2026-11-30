@@ -10,7 +10,8 @@
 # mode; in core mode every link of a changed Markdown file and the links of other Markdown files
 # to a changed path. layers also checks that the app folder of ops\build-app.ps1 and
 # ops\build-app.cmd is the one the product source forms, with the licenses and notices of what
-# the executables carry (policy entry appFolder).
+# the executables carry, and that the folder third-party\ holds the license texts of the
+# packages the executables link, as tools\third-party.ps1 writes them (policy entry appFolder).
 # Core mode lints and tests only the workspace crates that own changed files, the crates whose
 # source reads a changed file at compile time (include_str!/include_bytes!; a crate whose reads
 # the scan cannot resolve whenever a file other than a .rs file changed) and the scope's "crate"
@@ -1061,11 +1062,12 @@ function Test-Api($Policy, $Model, [string[]]$Files) {
 # appFolder.notices names, each at its path in the tree (Get-AppNotices): each script's notice
 # list holds exactly those files; every file that product source reads at compile time is a
 # third-party file with its notices or a file of the repository's own places; every crate's
-# NOTICE.md is among them. The layers stage runs it in every mode when the policy has an
-# appFolder entry. tools\test-gate.ps1 defines these functions (and Resolve-RepoPath and
-# Get-CompileReads) from their text here (they take every input as an argument and use nothing
-# else of this script), checks them on fixtures and uses the layout for its runs of the two
-# scripts with stand-ins.
+# NOTICE.md is among them; the folder of the license texts of the linked packages
+# (appFolder.notices.thirdParty, next section) is the one both scripts copy whole. The layers
+# stage runs it in every mode when the policy has an appFolder entry. tools\test-gate.ps1
+# defines these functions (and Resolve-RepoPath and Get-CompileReads) from their text here (they
+# take every input as an argument and use nothing else of this script), checks them on fixtures
+# and uses the layout for its runs of the two scripts with stand-ins.
 
 function Find-SourceName([string]$Root, [string]$Relative, [string]$Pattern, [string]$What, $Problems) {
     # The group 'name' of the one match of $Pattern in the repository file $Relative ('' when the
@@ -1188,9 +1190,12 @@ function Get-AppNotices([string]$Root, [string[]]$Files, $Spec, $Problems) {
     # repository's licenses); sources (each crate's NOTICE.md and the licenses it names for
     # third-party code and values in its source); assets (a list of { files, notices }: the
     # third-party files product source reads and the notices that cover them); own (the places
-    # whose files are the repository's own). Places and files take '*' inside a name and a
-    # trailing '/' for a folder (Test-NoticePlace). Each problem is added to $Problems.
-    $result = [pscustomobject]@{ Folder = $null; Files = [string[]]@(); Reads = 0; Assets = [string[]]@(); Own = 0 }
+    # whose files are the repository's own); thirdParty (the tree's folder of the license texts
+    # of the linked packages, copied whole below the notices folder: Read-ThirdPartySpec, the
+    # result's ThirdParty; $null when the entry is missing or malformed). Places and files take
+    # '*' inside a name and a trailing '/' for a folder (Test-NoticePlace). Each problem is added
+    # to $Problems.
+    $result = [pscustomobject]@{ Folder = $null; Files = [string[]]@(); Reads = 0; Assets = [string[]]@(); Own = 0; ThirdParty = $null }
     if ($null -eq $Spec) {
         $Problems.Add('the policy entry appFolder has no notices entry, so nothing names the licenses and notices the app folder holds')
         return $result
@@ -1222,6 +1227,9 @@ function Get-AppNotices([string]$Root, [string[]]$Files, $Spec, $Problems) {
         }
         $assets += [pscustomobject]@{ Files = [string[]]$named; Notices = [string[]]$notices; Used = (New-Object 'bool[]' $named.Count) }
     }
+    $thirdSpec = $null
+    if ($Spec.PSObject.Properties['thirdParty']) { $thirdSpec = $Spec.thirdParty }
+    $result.ThirdParty = Read-ThirdPartySpec $thirdSpec $Problems
 
     # The notices: each is in the tree, and every crate's NOTICE.md is one of them.
     $noticeSet = New-Object 'Collections.Generic.SortedSet[string]' -ArgumentList ([StringComparer]::Ordinal)
@@ -1231,6 +1239,9 @@ function Get-AppNotices([string]$Root, [string[]]$Files, $Spec, $Problems) {
     foreach ($file in @($Files)) { [void]$fileSet.Add($file) }
     foreach ($path in $noticeSet) {
         if (-not $fileSet.Contains($path)) { $Problems.Add("$path, a notice of the app folder (policy appFolder.notices), is not in the tree") }
+        if ($null -ne $result.ThirdParty -and $path.StartsWith($result.ThirdParty.Folder + '/', [StringComparison]::OrdinalIgnoreCase)) {
+            $Problems.Add("$path, a notice of the app folder (policy appFolder.notices), lies in $($result.ThirdParty.Folder)/, the folder of the license texts of the linked packages (appFolder.notices.thirdParty), which the scripts copy whole")
+        }
     }
     foreach ($file in @($Files)) {
         if ($file -cmatch '^crates/[^/]+/(?i:notice\.md)$' -and -not $noticeSet.Contains($file)) { $Problems.Add("$file is not a notice of the app folder (policy appFolder.notices.sources)") }
@@ -1275,7 +1286,8 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
     # The layout each script declares: Ps1 and Cmd, each with Executables (Package, Bin: the
     # package and the bin target that builds <Bin>.exe), Folders (copied from the tree's
     # folders of the same name), NoticeFolder and Notices (the tree's files copied below that
-    # folder at their paths, written with '/'); $null for a script that is not there or not read.
+    # folder at their paths, written with '/') and ThirdParty (the tree's folder copied whole
+    # below it); $null for a script that is not there or not read.
     $ordinal = [StringComparison]::Ordinal
     $result = [pscustomobject]@{ Ps1 = $null; Cmd = $null }
     $path = Join-Path $Root $Ps1
@@ -1286,11 +1298,13 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
         $lists = [regex]::Matches($text, '(?m)^\$folders = @\((?<body>[^)\r\n]*)\)')
         $noticeFolders = [regex]::Matches($text, "(?m)^\`$noticeFolder = '(?<f>[^'\r\n]*)'\r?$")
         $noticeBlocks = [regex]::Matches($text, '(?ms)^\$notices = @\(\r?\n(?<body>.*?)^\)')
+        $thirdParties = [regex]::Matches($text, "(?m)^\`$thirdParty = '(?<f>[^'\r\n]*)'\r?$")
         if ($blocks.Count -ne 1) { $Problems.Add("$Ps1 lists its executables (`$executables = @( ... )) $($blocks.Count) time(s) in the form the gate reads, not once") }
         if ($lists.Count -ne 1) { $Problems.Add("$Ps1 lists its folders (`$folders = @( ... )) $($lists.Count) time(s) in the form the gate reads, not once") }
         if ($noticeFolders.Count -ne 1) { $Problems.Add("$Ps1 names its notices folder (`$noticeFolder = '...') $($noticeFolders.Count) time(s) in the form the gate reads, not once") }
         if ($noticeBlocks.Count -ne 1) { $Problems.Add("$Ps1 lists its notices (`$notices = @( ... )) $($noticeBlocks.Count) time(s) in the form the gate reads, not once") }
-        if ($blocks.Count -eq 1 -and $lists.Count -eq 1 -and $noticeFolders.Count -eq 1 -and $noticeBlocks.Count -eq 1) {
+        if ($thirdParties.Count -ne 1) { $Problems.Add("$Ps1 names the folder of the license texts of the linked packages (`$thirdParty = '...') $($thirdParties.Count) time(s) in the form the gate reads, not once") }
+        if ($blocks.Count -eq 1 -and $lists.Count -eq 1 -and $noticeFolders.Count -eq 1 -and $noticeBlocks.Count -eq 1 -and $thirdParties.Count -eq 1) {
             $entry = New-Object Text.RegularExpressions.Regex("^\s*\[pscustomobject\]@\{\s*Package\s*=\s*'(?<p>[^']+)'\s*;\s*Bin\s*=\s*'(?<b>[^']+)'\s*\}\s*$")
             $executables = @()
             foreach ($line in ($blocks[0].Groups['body'].Value -split '\r?\n')) {
@@ -1308,7 +1322,7 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
                 if ($m.Success) { $notices += $m.Groups['n'].Value }
                 else { $Problems.Add("$Ps1 has a line in its list of notices that the gate does not read: $($line.Trim())") }
             }
-            $result.Ps1 = [pscustomobject]@{ Executables = $executables; Folders = $folders; NoticeFolder = $noticeFolders[0].Groups['f'].Value; Notices = [string[]]$notices }
+            $result.Ps1 = [pscustomobject]@{ Executables = $executables; Folders = $folders; NoticeFolder = $noticeFolders[0].Groups['f'].Value; Notices = [string[]]$notices; ThirdParty = $thirdParties[0].Groups['f'].Value }
         }
     }
     $path = Join-Path $Root $Cmd
@@ -1321,15 +1335,16 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
             if ($found.Count -ne 1) { $Problems.Add("$Cmd sets $key $($found.Count) time(s) in the form the gate reads (set `"$key=...`"), not once"); continue }
             $values[$key] = @($found[0].Groups['v'].Value.Split([char[]]@(' ', "`t"), [StringSplitOptions]::RemoveEmptyEntries))
         }
-        # The notices: their folder, and their paths with '\' (the gate compares them with '/').
-        foreach ($key in @('_hbs_notice_folder', '_hbs_notices')) {
+        # The notices: their folder, their paths with '\' (the gate compares them with '/'), and
+        # the folder of the license texts of the linked packages.
+        foreach ($key in @('_hbs_notice_folder', '_hbs_notices', '_hbs_third_party')) {
             $found = [regex]::Matches($text, '(?m)^set "' + $key + '=(?<v>[^"\r\n]*)"\r?$')
             if ($found.Count -ne 1) { $Problems.Add("$Cmd sets $key $($found.Count) time(s) in the form the gate reads (set `"$key=...`"), not once"); continue }
             $values[$key] = @($found[0].Groups['v'].Value.Split([char[]]@(' ', "`t"), [StringSplitOptions]::RemoveEmptyEntries))
         }
-        if ($values.Count -eq 5) {
+        if ($values.Count -eq 6) {
             $binList = @($values['_hbs_bins']); $packageList = @($values['_hbs_packages'])
-            $folderList = @($values['_hbs_notice_folder'])
+            $folderList = @($values['_hbs_notice_folder']); $thirdList = @($values['_hbs_third_party'])
             $notices = @()
             foreach ($name in @($values['_hbs_notices'])) {
                 if ($name.IndexOf([char]'/') -ge 0) { $Problems.Add("$Cmd names the notice $name with '/'; its paths are written with '\'") }
@@ -1337,9 +1352,10 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
             }
             if ($binList.Count -ne $packageList.Count) { $Problems.Add("$Cmd names $($binList.Count) bin(s) in _hbs_bins and $($packageList.Count) package(s) in _hbs_packages, which pair by position") }
             elseif ($folderList.Count -ne 1) { $Problems.Add("$Cmd names $($folderList.Count) folder(s) in _hbs_notice_folder, not one") }
+            elseif ($thirdList.Count -ne 1) { $Problems.Add("$Cmd names $($thirdList.Count) folder(s) in _hbs_third_party, not one") }
             else {
                 $executables = @(for ($k = 0; $k -lt $binList.Count; $k++) { [pscustomobject]@{ Package = [string]$packageList[$k]; Bin = [string]$binList[$k] } })
-                $result.Cmd = [pscustomobject]@{ Executables = $executables; Folders = @($values['_hbs_folders']); NoticeFolder = [string]$folderList[0]; Notices = [string[]]$notices }
+                $result.Cmd = [pscustomobject]@{ Executables = $executables; Folders = @($values['_hbs_folders']); NoticeFolder = [string]$folderList[0]; Notices = [string[]]$notices; ThirdParty = [string]$thirdList[0] }
             }
         }
     }
@@ -1415,8 +1431,545 @@ function Test-AppFolder([string]$Root, $Packages, [string[]]$Files, [string]$Ps1
         foreach ($name in $distinct) {
             if ([Array]::IndexOf([string[]]$noticed.Files, $name) -lt 0) { $problems.Add("$($script.Name) lays out $name, which is not a notice of the app folder (policy appFolder.notices)") }
         }
+        # The license texts of the linked packages: the folder of the policy entry, copied whole.
+        if ($null -ne $noticed.ThirdParty -and -not [string]::Equals([string]$script.Declared.ThirdParty, [string]$noticed.ThirdParty.Folder, $ordinal)) {
+            $problems.Add("$($script.Name) copies the license texts of the linked packages from $($script.Declared.ThirdParty)\, not from $($noticed.ThirdParty.Folder)\ (policy appFolder.notices.thirdParty.folder)")
+        }
     }
     return [pscustomobject]@{ Problems = $problems.ToArray(); Layout = $layout; Notices = $noticed; Scripts = $scripts }
+}
+
+# ---- third-party licenses -------------------------------------------------------------------
+# The external packages the product executables link and the license texts their sources hold
+# (docs\architecture\dependencies.md 5: the notices go with the installation; tools\README.md,
+# "Third-party licenses"). The tree's folder of the policy entry appFolder.notices.thirdParty
+# holds them: README.md lists each package with its version (Cargo.lock), source, license
+# expression (its manifest) and license files, and texts\ holds each text once, named by its
+# SHA-256. tools\third-party.ps1 writes the folder; the layers stage checks that the tree holds
+# what it would write. What is linked is what cargo tree reports for the packages whose bin
+# targets build the app folder's executables: target x86_64-pc-windows-msvc, normal
+# dependencies (procedural macros and what they use among them), the features a build of those
+# packages turns on. Its feature resolution is the build's; the resolve of cargo metadata also
+# turns on the features dev-dependencies ask for, so it names packages the product never
+# compiles. Both run offline. A text is the bytes of a file of the package's source as cargo
+# keeps it: the files directly in its folder named LICENSE*, LICENCE*, COPYING*, COPYRIGHT*,
+# NOTICE* or UNLICENSE* (any letter case) and the manifest's license-file; for a git source the
+# bytes git committed, a symbolic link of git followed to the file it names in the same commit.
+# A package whose source holds no license file takes the files of another linked package that
+# the policy declares (borrowed), each with the license it is the text of. tools\test-gate.ps1
+# and tools\third-party.ps1 define these functions from their text here; they take every input
+# as an argument and use nothing else of this script.
+
+function Read-ThirdPartySpec($Spec, $Problems) {
+    # The policy entry appFolder.notices.thirdParty ($Spec): Folder (the tree's folder of the
+    # license texts, one name) and Borrowed (each: Packages, linked packages whose sources hold
+    # no license file; From, the linked package whose files they carry; Texts, each File, a
+    # license file of From, and License, the license identifier it is the text of). $null, with
+    # a problem added to $Problems, when the entry is missing or malformed.
+    if ($null -eq $Spec) {
+        $Problems.Add('the policy entry appFolder.notices has no thirdParty entry, so nothing names the license texts of the packages the executables link')
+        return $null
+    }
+    $ok = $true
+    $folder = ''
+    if ($Spec.PSObject.Properties['folder'] -and $Spec.folder -is [string]) { $folder = [string]$Spec.folder }
+    if ($folder -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*$') {
+        $Problems.Add("the policy entry appFolder.notices.thirdParty.folder must be one folder name, not '$folder'")
+        $ok = $false
+    }
+    $borrowed = New-Object 'Collections.Generic.List[object]'
+    $entries = @()
+    if ($Spec.PSObject.Properties['borrowed']) { $entries = @($Spec.borrowed) }
+    else {
+        $Problems.Add('the policy entry appFolder.notices.thirdParty.borrowed must be a list of { packages, from, texts }')
+        $ok = $false
+    }
+    foreach ($entry in $entries) {
+        $packages = @(); $from = $null; $texts = @()
+        if ($null -ne $entry -and $entry.PSObject.Properties['packages']) { $packages = @($entry.packages) }
+        if ($null -ne $entry -and $entry.PSObject.Properties['from']) { $from = $entry.from }
+        if ($null -ne $entry -and $entry.PSObject.Properties['texts']) { $texts = @($entry.texts) }
+        $good = $packages.Count -gt 0 -and $texts.Count -gt 0 -and $from -is [string] -and ([string]$from).Length -gt 0 -and
+            @($packages | Where-Object { $_ -isnot [string] -or $_.Length -eq 0 }).Count -eq 0
+        $pairs = @()
+        foreach ($text in $texts) {
+            if ($null -eq $text -or -not $text.PSObject.Properties['file'] -or -not $text.PSObject.Properties['license'] -or
+                $text.file -isnot [string] -or $text.license -isnot [string] -or $text.file.Length -eq 0 -or $text.license.Length -eq 0) { $good = $false; continue }
+            $pairs += [pscustomobject]@{ File = [string]$text.file; License = [string]$text.license }
+        }
+        if (-not $good) {
+            $Problems.Add('each entry of the policy entry appFolder.notices.thirdParty.borrowed names its packages, the package they borrow from and its texts (each a file and a license)')
+            $ok = $false
+            continue
+        }
+        $borrowed.Add([pscustomobject]@{ Packages = [string[]]$packages; From = [string]$from; Texts = $pairs })
+    }
+    if (-not $ok) { return $null }
+    return [pscustomobject]@{ Folder = $folder; Borrowed = $borrowed.ToArray() }
+}
+
+function Get-ThirdPartyRoots($Layout) {
+    # The packages whose bin targets build the executables of the app folder (Get-AppLayout), in
+    # ordinal order: the roots of the graph the list covers.
+    $set = New-Object 'Collections.Generic.SortedSet[string]' -ArgumentList ([StringComparer]::Ordinal)
+    foreach ($entry in @($Layout.Entries)) {
+        if (-not [string]::Equals([string]$entry.Kind, 'file', [StringComparison]::Ordinal) -or -not $entry.Name.EndsWith('.exe', [StringComparison]::Ordinal)) { continue }
+        $bin = $entry.Name.Substring(0, $entry.Name.Length - 4)
+        if ($Layout.Bins.ContainsKey($bin)) { [void]$set.Add([string]$Layout.Bins[$bin]) }
+    }
+    return [string[]]@($set)
+}
+
+function Get-ThirdPartyCommand([string[]]$Packages) {
+    # The cargo arguments that print what a build of $Packages compiles for the product's target,
+    # one package per line: normal dependencies only (no dev-dependency, so no feature that only a
+    # test turns on), with the features that build turns on; offline, from Cargo.lock as it is.
+    $arguments = @('tree', '--locked', '--offline', '--target', 'x86_64-pc-windows-msvc', '-e', 'normal', '--prefix', 'none', '--format', '{p}')
+    foreach ($package in $Packages) { $arguments += @('-p', $package) }
+    return [string[]]$arguments
+}
+
+function Read-LinkedPackages([string[]]$Lines, $Packages, [string[]]$WorkspaceIds, $Problems) {
+    # The external packages that the lines of cargo tree (Get-ThirdPartyCommand) name: for each,
+    # the cargo metadata package ($Packages) of that name, version and source, once, sorted by
+    # name, version and source (ordinal). A line is "<name> v<version>", then in parentheses
+    # "proc-macro", the source unless it is crates.io (a git URL with its commit cut short, or
+    # the folder of a path package) and "*" for a package shown before. Workspace members
+    # ($WorkspaceIds) are left out. A line not read, or a package that metadata does not hold
+    # exactly once, is a problem added to $Problems.
+    $ordinal = [StringComparison]::Ordinal
+    $cratesIo = 'registry+https://github.com/rust-lang/crates.io-index'
+    $members = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($id in @($WorkspaceIds)) { [void]$members.Add($id) }
+    $byKey = New-Object 'Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+    foreach ($package in @($Packages)) {
+        $key = [string]$package.name + ' ' + [string]$package.version
+        if (-not $byKey.ContainsKey($key)) { $byKey[$key] = New-Object 'Collections.Generic.List[object]' }
+        $byKey[$key].Add($package)
+    }
+    $found = New-Object 'Collections.Generic.SortedDictionary[string,object]' ([StringComparer]::Ordinal)
+    $shape = New-Object Text.RegularExpressions.Regex('^(?<name>[^\s()]+) v(?<version>[^\s()]+)(?<marks>(?: \([^()]*\))*)$')
+    foreach ($line in @($Lines)) {
+        $text = ([string]$line).TrimEnd()
+        if ($text.Length -eq 0) { continue }
+        $m = $shape.Match($text)
+        if (-not $m.Success) { $Problems.Add("cargo tree printed a line the list does not read: $text"); continue }
+        $source = ''
+        foreach ($mark in [regex]::Matches($m.Groups['marks'].Value, ' \((?<v>[^()]*)\)')) {
+            $value = $mark.Groups['v'].Value
+            if ([string]::Equals($value, '*', $ordinal) -or [string]::Equals($value, 'proc-macro', $ordinal)) { continue }
+            $source = $value
+        }
+        $key = $m.Groups['name'].Value + ' ' + $m.Groups['version'].Value
+        # (A List[object] of PSObjects is not given to @(): Windows PowerShell 5.1 fails there with
+        # "Argument types do not match".)
+        $candidates = @()
+        if ($byKey.ContainsKey($key)) { $candidates = $byKey[$key].ToArray() }
+        if ($source -match '^(?:[A-Za-z]:\\|\\\\)') {
+            # A path package: the layers stage allows workspace members only.
+            if (@($candidates | Where-Object { $members.Contains([string]$_.id) }).Count -eq 0) { $Problems.Add("cargo tree names $key from a folder, and no workspace member is that package") }
+            continue
+        }
+        $matched = @($candidates | Where-Object {
+            $from = [string]$_.source
+            if ($members.Contains([string]$_.id)) { $false }
+            elseif ($source.Length -eq 0) { [string]::Equals($from, $cratesIo, $ordinal) }
+            elseif (-not $from.StartsWith('git+', $ordinal) -or $source.IndexOf([char]'#') -lt 0 -or $from.IndexOf([char]'#') -lt 0) { $false }
+            else {
+                $want = $source.Split([char]'#'); $have = $from.Substring(4).Split([char]'#')
+                [string]::Equals($want[0], $have[0], $ordinal) -and $want[1].Length -gt 0 -and $have[1].StartsWith($want[1], $ordinal)
+            }
+        })
+        if ($matched.Count -ne 1) {
+            $shown = $key
+            if ($source.Length -gt 0) { $shown += " ($source)" }
+            $Problems.Add("cargo tree names $shown, which cargo metadata holds $($matched.Count) time(s) as an external package, not once")
+            continue
+        }
+        $package = $matched[0]
+        $found[[string]$package.name + [char]0 + [string]$package.version + [char]0 + [string]$package.source] = $package
+    }
+    return @($found.Values)
+}
+
+function Get-ThirdPartySource([string]$Source) {
+    # How the list names a package's source (cargo metadata's source): crates.io, or
+    # "<url> at <commit>" for a git source fixed to a commit; $null for any other (the gate's
+    # dependencies stage allows no other).
+    if ([string]::Equals($Source, 'registry+https://github.com/rust-lang/crates.io-index', [StringComparison]::Ordinal)) { return 'crates.io' }
+    $m = [regex]::Match($Source, '^git\+(?<url>[^?#]+)(?:\?[^#]*)?#(?<commit>[0-9a-f]{40}|[0-9a-f]{64})$')
+    if ($m.Success) { return "$($m.Groups['url'].Value) at $($m.Groups['commit'].Value)" }
+    return $null
+}
+
+function Invoke-SourceGit([string]$Dir, [string[]]$Arguments) {
+    # A read-only git command in the folder $Dir of a package source that cargo keeps as a git
+    # work tree: Code, Out (stdout lines) and Err (stderr lines).
+    $previous = $ErrorActionPreference
+    $out = New-Object 'Collections.Generic.List[string]'
+    $err = New-Object 'Collections.Generic.List[string]'
+    try {
+        $ErrorActionPreference = 'Continue'
+        & git -C $Dir @Arguments 2>&1 | ForEach-Object {
+            if ($_ -is [Management.Automation.ErrorRecord]) { $err.Add($_.Exception.Message) } else { $out.Add([string]$_) }
+        }
+        $code = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $previous }
+    return [pscustomobject]@{ Code = $code; Out = $out.ToArray(); Err = $err.ToArray() }
+}
+
+function Read-GitEntries([string]$Top, [string[]]$Paths) {
+    # The entries git records for the repository paths $Paths in the work tree $Top: path ->
+    # Mode (120000 for a symbolic link) and Id (the blob); $null when git fails.
+    $entries = New-Object 'Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+    $run = Invoke-SourceGit $Top (@('--literal-pathspecs', 'ls-files', '-s', '-z', '--') + @($Paths))
+    if ($run.Code -ne 0) { return $null }
+    foreach ($record in (@($run.Out) -join "`n").Split([char]0)) {
+        $m = [regex]::Match($record, '^(?<mode>[0-7]{6}) (?<id>[0-9a-f]{40}|[0-9a-f]{64}) [0-3]\t(?<path>.+)$')
+        if ($m.Success) { $entries[$m.Groups['path'].Value] = [pscustomobject]@{ Mode = $m.Groups['mode'].Value; Id = $m.Groups['id'].Value } }
+    }
+    return $entries
+}
+
+function Get-GitBlobId([byte[]]$Bytes, [int]$Length) {
+    # The id git gives a blob of $Bytes: the SHA-1 (an id of 40 hexadecimal digits) or, in a
+    # repository of the SHA-256 object format (64), the SHA-256 of "blob <size>", NUL, the bytes.
+    $head = [Text.Encoding]::ASCII.GetBytes("blob $($Bytes.Length)" + [char]0)
+    $all = New-Object byte[] ($head.Length + $Bytes.Length)
+    [Array]::Copy($head, $all, $head.Length)
+    [Array]::Copy($Bytes, 0, $all, $head.Length, $Bytes.Length)
+    if ($Length -eq 64) { $hash = [Security.Cryptography.SHA256]::Create() } else { $hash = [Security.Cryptography.SHA1]::Create() }
+    try { return [BitConverter]::ToString($hash.ComputeHash($all)).Replace('-', '').ToLowerInvariant() } finally { $hash.Dispose() }
+}
+
+function Get-LicenseFiles($Package, $Problems) {
+    # The license files of the source of the cargo metadata package $Package, as cargo keeps it
+    # (the folder of its manifest): the files directly in that folder whose names start with
+    # LICENSE, LICENCE, COPYING, COPYRIGHT, NOTICE or UNLICENSE (any letter case), and the
+    # manifest's license-file. Each: Path (in the package, with '/'), Bytes and Link (for a git
+    # source whose file is a symbolic link in git, the repository path of the file it names,
+    # whose bytes these are; '' otherwise), in ordinal order of Path. For a git source the bytes
+    # must be those git committed. A folder of such a name, a file that is not there, and a git
+    # file that is not committed or names a file outside the commit, are problems.
+    $ordinal = [StringComparison]::Ordinal
+    $label = "$($Package.name) $($Package.version)"
+    $files = New-Object 'Collections.Generic.List[object]'
+    $dir = [IO.Path]::GetDirectoryName([string]$Package.manifest_path)
+    if (-not [IO.Directory]::Exists($dir)) {
+        $Problems.Add("the source of $label is not where cargo keeps it on this PC, so its license files are not read")
+        return $files.ToArray()
+    }
+    $names = New-Object 'Collections.Generic.SortedSet[string]' -ArgumentList ([StringComparer]::Ordinal)
+    foreach ($entry in [IO.Directory]::GetFileSystemEntries($dir)) {
+        $name = [IO.Path]::GetFileName($entry)
+        if ($name -cnotmatch '^(?i:licen[cs]e|copying|copyright|notice|unlicense)') { continue }
+        if ([IO.Directory]::Exists($entry)) {
+            $Problems.Add("the source of $label holds a folder $name/, named like a license file; the list reads only the files directly in a package's folder")
+            continue
+        }
+        [void]$names.Add($name)
+    }
+    $declared = [string]$Package.license_file
+    if ($declared.Length -gt 0) {
+        $relative = Resolve-RepoPath '' $declared.Replace('\', '/')
+        if ($null -eq $relative -or -not [IO.File]::Exists((Join-Path $dir $relative.Replace('/', '\')))) {
+            $Problems.Add("the manifest of $label names the license-file $declared, which is not a file of its source")
+        } else { [void]$names.Add($relative) }
+    }
+    if (-not ([string]$Package.source).StartsWith('git+', $ordinal)) {
+        foreach ($name in $names) { $files.Add([pscustomobject]@{ Path = $name; Bytes = [IO.File]::ReadAllBytes((Join-Path $dir $name.Replace('/', '\'))); Link = '' }) }
+        return $files.ToArray()
+    }
+    # A git source: cargo keeps the commit as a git work tree; take what git committed.
+    $top = Invoke-SourceGit $dir @('rev-parse', '--show-toplevel')
+    $prefix = Invoke-SourceGit $dir @('rev-parse', '--show-prefix')
+    if ($top.Code -ne 0 -or $prefix.Code -ne 0 -or @($top.Out).Count -ne 1) {
+        $Problems.Add("the git source of $label is not a git work tree on this PC (git rev-parse failed: $(@($top.Err) + @($prefix.Err) -join ' '))")
+        return $files.ToArray()
+    }
+    $topDir = $top.Out[0].Trim().Replace('/', '\')
+    $within = (@($prefix.Out) -join '').Trim()
+    $wanted = @($names | ForEach-Object { $within + $_ })
+    $entries = $null
+    if ($wanted.Count -gt 0) {
+        $entries = Read-GitEntries $topDir $wanted
+        if ($null -eq $entries) { $Problems.Add("git ls-files failed in the git source of $label"); return $files.ToArray() }
+    }
+    foreach ($name in $names) {
+        $path = $within + $name
+        if (-not $entries.ContainsKey($path)) { $Problems.Add("$name of $label is not a file of the commit its git source is at"); continue }
+        $entry = $entries[$path]
+        $link = ''
+        if ([string]::Equals($entry.Mode, '120000', $ordinal)) {
+            $blob = Invoke-SourceGit $topDir @('cat-file', 'blob', $entry.Id)
+            $parent = ''
+            if ($path.LastIndexOf([char]'/') -ge 0) { $parent = $path.Substring(0, $path.LastIndexOf([char]'/')) }
+            $target = $null
+            if ($blob.Code -eq 0) { $target = Resolve-RepoPath $parent ((@($blob.Out) -join "`n").Trim()) }
+            if ($null -eq $target) { $Problems.Add("$name of $label is a symbolic link in git that names no file of its repository"); continue }
+            $named = Read-GitEntries $topDir @($target)
+            if ($null -eq $named -or -not $named.ContainsKey($target)) { $Problems.Add("$name of $label is a symbolic link in git to $target, which is not a file of the same commit"); continue }
+            $entry = $named[$target]
+            $path = $target
+            $link = $target
+        }
+        if (-not [string]::Equals($entry.Mode, '100644', $ordinal) -and -not [string]::Equals($entry.Mode, '100755', $ordinal)) {
+            $Problems.Add("$name of $label is no file in git (mode $($entry.Mode))")
+            continue
+        }
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $topDir $path.Replace('/', '\')))
+        if (-not [string]::Equals((Get-GitBlobId $bytes $entry.Id.Length), $entry.Id, $ordinal)) {
+            $Problems.Add("the bytes of $path in the git source of $label on this PC are not those git committed")
+            continue
+        }
+        $files.Add([pscustomobject]@{ Path = $name; Bytes = $bytes; Link = $link })
+    }
+    return $files.ToArray()
+}
+
+function Get-LicenseIds([string]$Expression) {
+    # The license identifiers of a manifest's license expression: its words between spaces,
+    # parentheses and '/', without the operators OR and AND and without WITH and the exception
+    # that follows it.
+    $ids = New-Object 'Collections.Generic.List[string]'
+    $words = $Expression.Split([char[]]@(' ', "`t", '(', ')', '/'), [StringSplitOptions]::RemoveEmptyEntries)
+    for ($k = 0; $k -lt $words.Count; $k++) {
+        $word = $words[$k]
+        if ([string]::Equals($word, 'OR', [StringComparison]::Ordinal) -or [string]::Equals($word, 'AND', [StringComparison]::Ordinal)) { continue }
+        if ([string]::Equals($word, 'WITH', [StringComparison]::Ordinal)) { $k++; continue }
+        $ids.Add($word)
+    }
+    return $ids.ToArray()
+}
+
+function Get-ThirdParty($Third, $Linked, [string[]]$Roots, $Problems) {
+    # What the folder $Third.Folder (Read-ThirdPartySpec) holds for the packages $Linked
+    # (Read-LinkedPackages) that a build of the root packages $Roots links: Rows (per package:
+    # Name, Version, Source, License, Borrowed, and Files, each Name (the file in its package or
+    # in the package it is borrowed from), Text (the repository path of its text), Link, From
+    # (the package it is borrowed from) and License (the license a borrowed text is of)), Files
+    # (repository path -> bytes, ordinal: README.md and each text), Uses (text path -> what
+    # names it), Texts, Sources (source -> number of packages) and Borrowed (packages that
+    # borrow). Each problem is added to $Problems.
+    $ordinal = [StringComparison]::Ordinal
+    $folder = $Third.Folder
+    $linked = @($Linked)
+    $own = New-Object 'Collections.Generic.List[object]'
+    for ($i = 0; $i -lt $linked.Count; $i++) { $own.Add([object[]]@(Get-LicenseFiles $linked[$i] $Problems)) }
+    $byName = New-Object 'Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+    for ($i = 0; $i -lt $linked.Count; $i++) {
+        $name = [string]$linked[$i].name
+        if (-not $byName.ContainsKey($name)) { $byName[$name] = New-Object 'Collections.Generic.List[int]' }
+        $byName[$name].Add($i)
+    }
+    # The borrowed texts the policy declares: each borrower and its source of texts.
+    $declared = New-Object 'Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+    foreach ($entry in @($Third.Borrowed)) {
+        $fromIndex = -1
+        if (-not $byName.ContainsKey($entry.From)) { $Problems.Add("the policy entry appFolder.notices.thirdParty.borrowed takes texts from $($entry.From), which the product executables do not link (Cargo.lock)") }
+        elseif ($byName[$entry.From].Count -ne 1) { $Problems.Add("the policy entry appFolder.notices.thirdParty.borrowed takes texts from $($entry.From), which the product executables link in $($byName[$entry.From].Count) versions") }
+        else {
+            $fromIndex = $byName[$entry.From][0]
+            $from = $linked[$fromIndex]
+            foreach ($text in $entry.Texts) {
+                if (@($own[$fromIndex] | Where-Object { [string]::Equals($_.Path, $text.File, $ordinal) }).Count -ne 1) {
+                    $Problems.Add("the policy entry appFolder.notices.thirdParty.borrowed takes $($text.File) of $($from.name) $($from.version), which is no license file of its source")
+                }
+                if ([Array]::IndexOf([string[]]@(Get-LicenseIds ([string]$from.license)), $text.License) -lt 0) {
+                    $Problems.Add("the policy entry appFolder.notices.thirdParty.borrowed takes $($text.File) of $($from.name) as the text of $($text.License), which the license '$($from.license)' of $($from.name) $($from.version) does not name")
+                }
+            }
+        }
+        foreach ($name in $entry.Packages) {
+            if ($declared.ContainsKey($name)) { $Problems.Add("the policy entry appFolder.notices.thirdParty.borrowed names $name twice"); continue }
+            $declared[$name] = [pscustomobject]@{ Entry = $entry; From = $fromIndex }
+            if (-not $byName.ContainsKey($name)) { $Problems.Add("the policy entry appFolder.notices.thirdParty.borrowed names $name, which the product executables do not link (Cargo.lock)") }
+        }
+    }
+
+    $files = New-Object 'Collections.Generic.SortedDictionary[string,byte[]]' ([StringComparer]::Ordinal)
+    $uses = New-Object 'Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+    $short = New-Object 'Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
+    $sources = New-Object 'Collections.Generic.SortedDictionary[string,int]' ([StringComparer]::Ordinal)
+    $rows = New-Object 'Collections.Generic.List[object]'
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $borrowers = 0
+    try {
+        for ($i = 0; $i -lt $linked.Count; $i++) {
+            $package = $linked[$i]
+            $label = "$($package.name) $($package.version)"
+            $source = Get-ThirdPartySource ([string]$package.source)
+            if ($null -eq $source) { $Problems.Add("$label comes from $($package.source), a source the list does not name"); $source = [string]$package.source }
+            if ($sources.ContainsKey($source)) { $sources[$source] = $sources[$source] + 1 } else { $sources[$source] = 1 }
+            $license = [string]$package.license
+            if ($license.Length -eq 0) { $license = '(none in the manifest)' }
+            $carried = @()
+            $isBorrower = $false
+            if (@($own[$i]).Count -gt 0) {
+                if ($declared.ContainsKey([string]$package.name)) {
+                    $Problems.Add("the policy entry appFolder.notices.thirdParty.borrowed names $($package.name), whose source holds license files ($((@($own[$i]) | ForEach-Object { $_.Path }) -join ', ')): take it out")
+                }
+                foreach ($file in $own[$i]) { $carried += [pscustomobject]@{ Name = $file.Path; Bytes = $file.Bytes; Link = $file.Link; From = ''; License = '' } }
+            } elseif (-not $declared.ContainsKey([string]$package.name)) {
+                $Problems.Add("$label ($source) holds no license file in its source (its manifest says license '$license'), and the policy entry appFolder.notices.thirdParty.borrowed names no text for it: name the files of another linked package under the same license, or stop and ask")
+            } else {
+                $isBorrower = $true
+                $borrowers++
+                $loan = $declared[[string]$package.name]
+                foreach ($text in $loan.Entry.Texts) {
+                    if ([Array]::IndexOf([string[]]@(Get-LicenseIds ([string]$package.license)), $text.License) -lt 0) {
+                        $Problems.Add("the policy entry appFolder.notices.thirdParty.borrowed gives $label a text of $($text.License), which its license '$license' does not name")
+                    }
+                    if ($loan.From -lt 0) { continue }
+                    $lender = $linked[$loan.From]
+                    $match = @($own[$loan.From] | Where-Object { [string]::Equals($_.Path, $text.File, $ordinal) })
+                    if ($match.Count -ne 1) { continue }
+                    $carried += [pscustomobject]@{ Name = $text.File; Bytes = $match[0].Bytes; Link = ''; From = "$($lender.name) $($lender.version)"; License = $text.License }
+                }
+            }
+            $listed = @()
+            foreach ($file in $carried) {
+                $digest = [BitConverter]::ToString($sha.ComputeHash([byte[]]$file.Bytes)).Replace('-', '').ToLowerInvariant()
+                $name = $digest.Substring(0, 16)
+                if ($short.ContainsKey($name) -and -not [string]::Equals($short[$name], $digest, $ordinal)) {
+                    $Problems.Add("two license texts share the name $name.txt (the first 16 digits of their SHA-256)")
+                }
+                $short[$name] = $digest
+                $path = "$folder/texts/$name.txt"
+                $files[$path] = [byte[]]$file.Bytes
+                if (-not $uses.ContainsKey($path)) { $uses[$path] = New-Object 'Collections.Generic.List[string]' }
+                $what = "$($file.Name) of $label"
+                if ($file.From) { $what = "$($file.Name) of $($file.From), borrowed for $label" }
+                $uses[$path].Add($what)
+                $listed += [pscustomobject]@{ Name = $file.Name; Text = $path; Link = $file.Link; From = $file.From; License = $file.License }
+            }
+            $rows.Add([pscustomobject]@{ Name = [string]$package.name; Version = [string]$package.version; Source = $source; License = $license; Borrowed = $isBorrower; Files = $listed })
+        }
+    } finally { $sha.Dispose() }
+    $texts = $files.Count
+    $index = Format-ThirdPartyIndex $rows.ToArray() $Roots $sources $texts $borrowers
+    $files["$folder/README.md"] = (New-Object Text.UTF8Encoding($false)).GetBytes($index)
+    return [pscustomobject]@{ Rows = $rows.ToArray(); Files = $files; Uses = $uses; Texts = $texts; Sources = $sources; Borrowed = $borrowers; Index = $index }
+}
+
+function Format-ThirdPartyIndex($Rows, [string[]]$Roots, $Sources, [int]$Texts, [int]$Borrowed) {
+    # The text of README.md of the third-party folder: what it lists and one table row per
+    # package (Get-ThirdParty), with LF line ends. The same rows give the same text.
+    $lines = New-Object 'Collections.Generic.List[string]'
+    $counts = @(foreach ($source in $Sources.Keys) { "$($Sources[$source]) from $source" }) -join ', '
+    $lines.Add('# Third-party packages')
+    $lines.Add('')
+    $lines.Add('The external packages that the programs of the app folder link, and the license texts their sources hold. Each file in `texts/` is the bytes of a license file of a package''s source; a text that several packages carry is there once, named by the first 16 hexadecimal digits of its SHA-256.')
+    $lines.Add('')
+    $lines.Add("- **What is listed.** The packages of ``Cargo.lock`` that a build of the packages $(@($Roots) -join ', ') compiles for ``x86_64-pc-windows-msvc``: their normal dependencies, with the features that build turns on (no dev-dependencies). Procedural macros and the packages they use are among them: they run in the compiler, and the code they write is in the programs.")
+    $lines.Add("- **How many.** $(@($Rows).Count) packages ($counts) and $Texts license texts.")
+    $lines.Add('- **The license files of a package.** The files directly in its folder whose names start with LICENSE, LICENCE, COPYING, COPYRIGHT, NOTICE or UNLICENSE (any letter case), and the license-file its manifest names. A file that is a symbolic link in a git source is read as the file it names in the same commit; its row says so.')
+    $lines.Add("- **No license file.** $Borrowed packages hold none in their source. Their row says so and gives the license of their manifest; the texts it names are license files of another package under that license, as the policy declares (``tools/policy/layers.json``, ``appFolder.notices.thirdParty.borrowed``).")
+    $lines.Add('- **Where it comes from.** `tools/third-party.ps1` writes this folder from `Cargo.lock` and the package sources cargo keeps, offline; the gate checks that the folder is what it writes (`tools/README.md`, "Third-party licenses"). Do not edit it by hand.')
+    $lines.Add('')
+    $lines.Add('| Package | Version | Source | License (manifest) | License files |')
+    $lines.Add('|---|---|---|---|---|')
+    foreach ($row in @($Rows)) {
+        $cells = @()
+        foreach ($file in @($row.Files)) {
+            $link = 'texts/' + $file.Text.Substring($file.Text.LastIndexOf([char]'/') + 1)
+            if ($file.From) { $cells += "[$($file.Name) of $($file.From)]($link) for $($file.License)" }
+            elseif ($file.Link) { $cells += "[$($file.Name)]($link) (in git a symbolic link to $($file.Link) of its repository)" }
+            else { $cells += "[$($file.Name)]($link)" }
+        }
+        $what = $cells -join ', '
+        if ($row.Borrowed) { $what = 'none in the package source; borrowed: ' + $what }
+        if ($what.Length -eq 0) { $what = 'none' }
+        $lines.Add("| $($row.Name) | $($row.Version) | $($row.Source) | $($row.License) | $what |")
+    }
+    return ($lines.ToArray() -join "`n") + "`n"
+}
+
+function Read-ThirdPartyIndex([string]$Text) {
+    # The rows of the table of a third-party README.md (Format-ThirdPartyIndex): Name, Version,
+    # Source, License and Texts (the texts/ links of the row, in order).
+    $rows = New-Object 'Collections.Generic.List[object]'
+    $shape = New-Object Text.RegularExpressions.Regex('^\| (?<name>[^|]*?) \| (?<version>[^|]*?) \| (?<source>[^|]*?) \| (?<license>[^|]*?) \| (?<files>[^|]*?) \|$')
+    foreach ($line in $Text.Split([char]"`n")) {
+        $m = $shape.Match($line.TrimEnd([char]"`r"))
+        if (-not $m.Success -or [string]::Equals($m.Groups['name'].Value, 'Package', [StringComparison]::Ordinal)) { continue }
+        $texts = @([regex]::Matches($m.Groups['files'].Value, '\]\((?<t>texts/[^)\s]+)\)') | ForEach-Object { $_.Groups['t'].Value })
+        $rows.Add([pscustomobject]@{ Name = $m.Groups['name'].Value; Version = $m.Groups['version'].Value; Source = $m.Groups['source'].Value; License = $m.Groups['license'].Value; Texts = [string[]]$texts })
+    }
+    return $rows.ToArray()
+}
+
+function Test-ThirdParty([string]$Root, [string[]]$Files, $Third, $Expected, $Problems) {
+    # Whether the folder $Third.Folder of the tree $Root (its files among $Files, repository
+    # paths) is what tools\third-party.ps1 writes ($Expected, Get-ThirdParty): the packages of
+    # the list against what the product executables link, each version and license, the texts
+    # each row names, the bytes of each text, no file more. Each difference is a problem added
+    # to $Problems; the number of files compared is returned.
+    $ordinal = [StringComparison]::Ordinal
+    $folder = $Third.Folder
+    $index = "$folder/README.md"
+    $before = $Problems.Count
+    $tree = New-Object 'Collections.Generic.SortedSet[string]' -ArgumentList ([StringComparer]::Ordinal)
+    foreach ($file in @($Files)) { if ($file.StartsWith($folder + '/', $ordinal)) { [void]$tree.Add($file) } }
+    $rows = @()
+    if ($tree.Contains($index)) { $rows = @(Read-ThirdPartyIndex ([IO.File]::ReadAllText((Join-Path $Root $index.Replace('/', '\')), (New-Object Text.UTF8Encoding($false))))) }
+    else { $Problems.Add("$index is not in the tree: run tools\third-party.ps1") }
+
+    # The packages: each linked package once, at the version and with the license it has.
+    $have = New-Object 'Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+    foreach ($row in $rows) {
+        $key = $row.Name + [char]0 + $row.Version + [char]0 + $row.Source
+        if ($have.ContainsKey($key)) { $Problems.Add("$index lists $($row.Name) $($row.Version) ($($row.Source)) twice") } else { $have[$key] = $row }
+    }
+    $want = New-Object 'Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+    foreach ($row in @($Expected.Rows)) { $want[$row.Name + [char]0 + $row.Version + [char]0 + $row.Source] = $row }
+    foreach ($row in @($Expected.Rows)) {
+        $key = $row.Name + [char]0 + $row.Version + [char]0 + $row.Source
+        if (-not $have.ContainsKey($key)) {
+            $other = @($rows | Where-Object { [string]::Equals($_.Name, $row.Name, $ordinal) -and [string]::Equals($_.Source, $row.Source, $ordinal) -and -not $want.ContainsKey($_.Name + [char]0 + $_.Version + [char]0 + $_.Source) })
+            if ($other.Count -gt 0) { $Problems.Add("$index lists $($row.Name) $($other[0].Version) ($($row.Source)); Cargo.lock has $($row.Name) $($row.Version) for the product executables") }
+            else { $Problems.Add("the product executables link $($row.Name) $($row.Version) ($($row.Source)) (Cargo.lock), which $index does not list") }
+            continue
+        }
+        $listed = $have[$key]
+        $label = "$($row.Name) $($row.Version)"
+        if (-not [string]::Equals($listed.License, $row.License, $ordinal)) { $Problems.Add("$index gives $label the license '$($listed.License)'; its manifest says '$($row.License)'") }
+        $named = [string[]]@($listed.Texts | ForEach-Object { "$folder/$_" })
+        foreach ($file in @($row.Files)) {
+            if ([Array]::IndexOf($named, [string]$file.Text) -lt 0) { $Problems.Add("$index does not name $($file.Text), the text of $($file.Name) for $label") }
+        }
+        foreach ($text in $named) {
+            if (@($row.Files | Where-Object { [string]::Equals([string]$_.Text, $text, $ordinal) }).Count -eq 0) { $Problems.Add("$index names $text for $label, which is no license file of its source") }
+        }
+    }
+    foreach ($row in $rows) {
+        $key = $row.Name + [char]0 + $row.Version + [char]0 + $row.Source
+        if ($want.ContainsKey($key)) { continue }
+        if (@($Expected.Rows | Where-Object { [string]::Equals($_.Name, $row.Name, $ordinal) -and [string]::Equals($_.Source, $row.Source, $ordinal) -and -not $have.ContainsKey($_.Name + [char]0 + $_.Version + [char]0 + $_.Source) }).Count -gt 0) { continue }
+        $Problems.Add("$index lists $($row.Name) $($row.Version) ($($row.Source)), which the product executables do not link (Cargo.lock)")
+    }
+
+    # The texts: each one there with its bytes, and no file more.
+    $compared = 0
+    foreach ($path in $Expected.Files.Keys) {
+        if ([string]::Equals($path, $index, $ordinal)) { continue }
+        $what = (@($Expected.Uses[$path]) -join '; ')
+        if (-not $tree.Contains($path)) { $Problems.Add("$path, the text of $what, is not in the tree"); continue }
+        $compared++
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $Root $path.Replace('/', '\')))
+        if ([Convert]::ToBase64String($bytes) -cne [Convert]::ToBase64String([byte[]]$Expected.Files[$path])) { $Problems.Add("$path is not the bytes of $what in the package source") }
+    }
+    foreach ($path in $tree) {
+        if (-not $Expected.Files.ContainsKey($path)) { $Problems.Add("$path is no file tools\third-party.ps1 writes (no package names it)") }
+    }
+    if ($tree.Contains($index)) {
+        $compared++
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $Root $index.Replace('/', '\')))
+        if ($Problems.Count -eq $before -and [Convert]::ToBase64String($bytes) -cne [Convert]::ToBase64String([byte[]]$Expected.Files[$index])) {
+            $Problems.Add("$index is not what tools\third-party.ps1 writes from Cargo.lock and the package sources: run it")
+        }
+    }
+    return $compared
 }
 
 # ---- scans ----------------------------------------------------------------------------------
@@ -2059,6 +2612,7 @@ try {
     $errors += $apiResult.Errors
     # The app folder (policy entry appFolder): the layout of the two scripts is the one the code forms.
     $appLine = '[gate] App folder: not checked (no appFolder entry in the policy)'
+    $thirdLine = $null
     $appEntry = $policy.PSObject.Properties['appFolder']
     if ($null -ne $appEntry) {
         $appSpec = $appEntry.Value
@@ -2072,11 +2626,28 @@ try {
             $shown = @($app.Layout.Entries | ForEach-Object { if ($_.Kind -eq 'folder') { $_.Name + '\' } else { $_.Name } })
             $notices = $app.Notices
             $appLine = "[gate] App folder: $($appSpec.ps1) and $($appSpec.cmd) lay out [$($shown -join ', ')] as the code forms them, and $($notices.Folder)\ with the $(@($notices.Files).Count) license and notice file(s) of the policy entry appFolder.notices; product packs [$(@($app.Layout.PackIds) -join ', ')]; $($app.Layout.Swept.Count) executable name(s) formed with with_file_name under crates/*/src/, each in the layout; $($notices.Reads) compile-time read(s) under crates/*/src/: $($notices.Own) of files in the repository's own places, the others of $(@($notices.Assets).Count) third-party file(s), each with its notices"
+            # The license texts of the linked packages (policy appFolder.notices.thirdParty): the
+            # tree's folder is what tools\third-party.ps1 writes from Cargo.lock and the sources.
+            $third = $notices.ThirdParty
+            if ($null -ne $third -and @($app.Layout.Problems).Count -gt 0) {
+                $errors += "app folder: the license texts of the linked packages ($($third.Folder)/, policy appFolder.notices.thirdParty) are not checked while the layout above has problems"
+            } elseif ($null -ne $third) {
+                $roots = @(Get-ThirdPartyRoots $app.Layout)
+                $treeLines = @(Invoke-GateCargo (Get-ThirdPartyCommand $roots) -Capture)
+                $thirdProblems = New-Object 'Collections.Generic.List[string]'
+                $linked = @(Read-LinkedPackages $treeLines @($metadata.packages) ([string[]]@($metadata.workspace_members)) $thirdProblems)
+                $expected = Get-ThirdParty $third $linked $roots $thirdProblems
+                $compared = Test-ThirdParty $script:TreeRoot $files $third $expected $thirdProblems
+                $errors += @($thirdProblems | ForEach-Object { "third-party: $_" })
+                $from = @(foreach ($source in $expected.Sources.Keys) { "$($expected.Sources[$source]) from $source" }) -join ', '
+                $thirdLine = "[gate] Third-party licenses: $($third.Folder)/ lists the $(@($expected.Rows).Count) external package(s) that a build of [$($roots -join ', ')] links (Cargo.lock; x86_64-pc-windows-msvc, normal dependencies, the features of that build): $from; $($expected.Texts) license text(s), each the bytes of a file of a package source, $compared file(s) compared; $($expected.Borrowed) package(s) without a license file carry the texts the policy declares"
+            }
         }
     }
     if ($errors.Count -gt 0) { Stop-Gate $errors "$($errors.Count) layer violation(s) (listed above)" }
     Write-Host "[gate] Layers: $($layerResult.Checked) workspace crate(s) checked against the policy; API rules applied to $($apiResult.Crates) crate(s); fixture paths checked in $($apiResult.FixtureFiles) file(s) outside tests/ and src/fixtures/"
     Write-Host $appLine
+    if ($null -ne $thirdLine) { Write-Host $thirdLine }
     Show-CompileReads $model
 
     Start-Stage 'scans'

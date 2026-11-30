@@ -11,7 +11,7 @@
 #   2. tools\cargo.ps1 build --release --locked, with -p and --bin for each executable below, under
 #      the build-token rules of tools\cargo.ps1 (a shared slot, two jobs, the 30 GB disk check).
 #   3. Checks that the build left each executable in target\release\, and that the tree has each
-#      folder and each notice below.
+#      folder and each notice below and the folder third-party\.
 #   4. Removes target\app\ when it is there (that folder only) and lays it out anew:
 #        hbstudio.exe            the app
 #        hbs.exe                 beside hbstudio.exe (hbs_files::engine_path)
@@ -24,14 +24,17 @@
 #                                forms; the manual says the driver template packs are there)
 #        notices\                the licenses of the repository and the notices of the
 #                                third-party code, values and files the executables carry, each
-#                                at its path in the tree (policy appFolder.notices; no program
-#                                reads them, they are for the people the folder goes to)
+#                                at its path in the tree, and a copy of third-party\: the license
+#                                texts of the packages the executables link (policy
+#                                appFolder.notices; no program reads them, they are for the
+#                                people the folder goes to)
 # Not laid out: the test executables (hbs-sim-faults.exe, hbs-adapter-rig.exe, hbs-peer.exe), and
 # the debugger drivers hbs-driver-gdb.exe and hbs-driver-t32.exe: they run only as a file listed by
 # a debugger pack, from that pack's folder, never from beside hbs.exe.
 # The gate (layers stage, policy appFolder) checks that this layout is the one the code forms,
-# that the notices are those of the policy and that ops\build-app.cmd names the same;
-# tools\test-gate.ps1 runs both and checks that they lay out the same files.
+# that the notices are those of the policy, that third-party\ holds what tools\third-party.ps1
+# writes and that ops\build-app.cmd names the same; tools\test-gate.ps1 runs both and checks
+# that they lay out the same files.
 #
 # No option, no setting, no environment variable of its own; no other output folder.
 # Exit code: 0 when target\app\ is laid out; 1 when the shell check, the build or the layout fails,
@@ -69,6 +72,10 @@ $notices = @(
     'crates/hbs_shell/NOTICE.md'
     'crates/hbs_shell/LICENSE-GPUI-APACHE'
 )
+# The license texts of the third-party packages the executables link: the tree's folder of that
+# name, copied whole to target\app\<noticeFolder>\<thirdParty>\ (policy
+# appFolder.notices.thirdParty; tools\third-party.ps1 writes the folder, the gate checks it).
+$thirdParty = 'third-party'
 
 function Get-Reason($Record) {
     # The message of what a .NET call threw, without PowerShell's wrapper around it.
@@ -99,6 +106,17 @@ function Remove-Tree([IO.DirectoryInfo]$Folder) {
         }
     }
     $Folder.Delete()
+}
+
+function Copy-Folder([string]$From, [string]$To) {
+    # Copies the folder $From with every folder and file in it to $To, which it creates.
+    [void][IO.Directory]::CreateDirectory($To)
+    foreach ($dir in [IO.Directory]::GetDirectories($From, '*', [IO.SearchOption]::AllDirectories)) {
+        [void][IO.Directory]::CreateDirectory($To + $dir.Substring($From.Length))
+    }
+    foreach ($file in [IO.Directory]::GetFiles($From, '*', [IO.SearchOption]::AllDirectories)) {
+        [IO.File]::Copy($file, $To + $file.Substring($From.Length))
+    }
 }
 
 if ($args.Count -gt 0) {
@@ -143,6 +161,9 @@ try {
             throw "[build-app] FAILED: this tree has no file $relative; target\app\ was not changed."
         }
     }
+    if (-not (Test-Path -LiteralPath (Join-Path $root $thirdParty) -PathType Container)) {
+        throw "[build-app] FAILED: this tree has no folder $thirdParty\; target\app\ was not changed."
+    }
 
     if (Test-Path -LiteralPath $app -PathType Leaf) {
         throw '[build-app] FAILED: target\app is a file, not a folder; remove it, then run again.'
@@ -166,16 +187,8 @@ try {
         Write-Host "[build-app] target\app\$name"
     }
     foreach ($folder in $folders) {
-        $from = Join-Path $root $folder
-        $to = Join-Path $app $folder
         try {
-            [void][IO.Directory]::CreateDirectory($to)
-            foreach ($dir in [IO.Directory]::GetDirectories($from, '*', [IO.SearchOption]::AllDirectories)) {
-                [void][IO.Directory]::CreateDirectory($to + $dir.Substring($from.Length))
-            }
-            foreach ($file in [IO.Directory]::GetFiles($from, '*', [IO.SearchOption]::AllDirectories)) {
-                [IO.File]::Copy($file, $to + $file.Substring($from.Length))
-            }
+            Copy-Folder (Join-Path $root $folder) (Join-Path $app $folder)
         } catch {
             throw "[build-app] FAILED: copying $folder\ into target\app\ failed: $(Get-Reason $_); target\app\ is incomplete."
         }
@@ -191,7 +204,12 @@ try {
             throw "[build-app] FAILED: copying $relative into target\app\ failed: $(Get-Reason $_); target\app\ is incomplete."
         }
     }
-    Write-Host "[build-app] target\app\$noticeFolder\ (the licenses and notices, each at its path in the tree)"
+    try {
+        Copy-Folder (Join-Path $root $thirdParty) (Join-Path $app (Join-Path $noticeFolder $thirdParty))
+    } catch {
+        throw "[build-app] FAILED: copying $thirdParty\ into target\app\ failed: $(Get-Reason $_); target\app\ is incomplete."
+    }
+    Write-Host "[build-app] target\app\$noticeFolder\ (the licenses and notices, each at its path in the tree, and a copy of $thirdParty\)"
     Write-Host '[build-app] OK: target\app\ is laid out; start target\app\hbstudio.exe'
     $code = 0
 } catch {

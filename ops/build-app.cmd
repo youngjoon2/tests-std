@@ -10,7 +10,7 @@ rem   1. Runs ops\env.cmd in the tree's root folder; it stops when a check fails
 rem   2. tools\cargo.cmd build --release --locked, with -p and --bin for each executable below, under
 rem      the build-token rules of tools\cargo.cmd (a shared slot, two jobs, the 30 GB disk check).
 rem   3. Checks that the build left each executable in target\release\, and that the tree has
-rem      each folder and each notice below.
+rem      each folder and each notice below and the folder third-party\.
 rem   4. Removes target\app\ when it is there (that folder only; rd does not follow a link) and
 rem      lays it out anew:
 rem        hbstudio.exe            the app
@@ -24,14 +24,17 @@ rem        templates\              a copy of templates\ of this tree (the place 
 rem                                forms; the manual says the driver template packs are there)
 rem        notices\                the licenses of the repository and the notices of the
 rem                                third-party code, values and files the executables carry, each
-rem                                at its path in the tree (policy appFolder.notices; no program
-rem                                reads them, they are for the people the folder goes to)
+rem                                at its path in the tree, and a copy of third-party\: the license
+rem                                texts of the packages the executables link (policy
+rem                                appFolder.notices; no program reads them, they are for the
+rem                                people the folder goes to)
 rem Not laid out: the test executables (hbs-sim-faults.exe, hbs-adapter-rig.exe, hbs-peer.exe), and
 rem the debugger drivers hbs-driver-gdb.exe and hbs-driver-t32.exe: they run only as a file listed by
 rem a debugger pack, from that pack's folder, never from beside hbs.exe.
 rem The gate (layers stage, policy appFolder) checks that this layout is the one the code forms,
-rem that the notices are those of the policy and that ops\build-app.ps1 names the same;
-rem tools\test-gate.ps1 runs both and checks that they lay out the same files.
+rem that the notices are those of the policy, that third-party\ holds what tools\third-party.ps1
+rem writes and that ops\build-app.ps1 names the same; tools\test-gate.ps1 runs both and checks
+rem that they lay out the same files.
 rem
 rem No option, no setting, no environment variable of its own; no other output folder.
 rem Exit code: 0 when target\app\ is laid out; 1 when the shell check, the build or the layout fails,
@@ -54,6 +57,10 @@ rem The notices: files of the tree, each copied to its path below target\app\not
 rem entry appFolder.notices of tools\policy\layers.json names them; the gate compares).
 set "_hbs_notice_folder=notices"
 set "_hbs_notices=LICENSE-MIT LICENSE-APACHE crates\hbs_ui\NOTICE.md crates\hbs_ui\assets\LICENSE-ONE-MIT crates\hbs_ui\assets\LICENSE-GPUI-APACHE crates\hbs_ui\assets\fonts\OFL-IBM.txt crates\hbs_ui\assets\fonts\OFL-D2Coding.txt crates\hbs_ui\assets\lucide\LICENSE crates\hbs_shell\NOTICE.md crates\hbs_shell\LICENSE-GPUI-APACHE"
+rem The license texts of the third-party packages the executables link: the tree's folder of that
+rem name, copied whole to target\app\notices\third-party\ (policy appFolder.notices.thirdParty;
+rem tools\third-party.ps1 writes the folder, the gate checks it).
+set "_hbs_third_party=third-party"
 
 rem setlocal saved the current folder: the end of this script gives it back.
 cd /d "%_hbs_root%"
@@ -74,6 +81,8 @@ for %%f in (%_hbs_folders%) do call :check_folder %%f
 if defined _hbs_missing goto :no_folder
 for %%n in (%_hbs_notices%) do call :check_notice %%n
 if defined _hbs_missing goto :no_notice
+call :check_folder %_hbs_third_party%
+if defined _hbs_missing goto :no_folder
 
 if exist "%_hbs_app%\" goto :remove
 if exist "%_hbs_app%" goto :app_is_file
@@ -91,7 +100,9 @@ for %%f in (%_hbs_folders%) do if not defined _hbs_failed call :copy_folder %%f
 if defined _hbs_failed goto :copy_failed
 for %%n in (%_hbs_notices%) do if not defined _hbs_failed call :copy_notice %%n
 if defined _hbs_failed goto :copy_failed
-echo [build-app] target\app\%_hbs_notice_folder%\ (the licenses and notices, each at its path in the tree)
+call :copy_third_party
+if defined _hbs_failed goto :copy_failed
+echo [build-app] target\app\%_hbs_notice_folder%\ (the licenses and notices, each at its path in the tree, and a copy of %_hbs_third_party%\)
 echo [build-app] OK: target\app\ is laid out; start target\app\hbstudio.exe
 exit /b 0
 
@@ -190,4 +201,11 @@ if not exist "%_hbs_to%" mkdir "%_hbs_to%"
 if not exist "%_hbs_to%" (set "_hbs_failed=%~1" & exit /b 0)
 copy /b /y "%_hbs_root%\%~1" "%_hbs_app%\%_hbs_notice_folder%\%~1" >nul
 if errorlevel 1 (set "_hbs_failed=%~1" & exit /b 0)
+exit /b 0
+
+:copy_third_party
+rem Copies the tree's folder %_hbs_third_party%, with every file and folder in it (hidden ones
+rem too), to target\app\notices\%_hbs_third_party%\; sets _hbs_failed when that fails.
+"%SystemRoot%\System32\xcopy.exe" "%_hbs_root%\%_hbs_third_party%" "%_hbs_app%\%_hbs_notice_folder%\%_hbs_third_party%\" /e /i /h /k /q /y >nul
+if errorlevel 1 (set "_hbs_failed=%_hbs_third_party%\" & exit /b 0)
 exit /b 0

@@ -41,6 +41,7 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 - 모든 `Cargo.toml`, `Cargo.lock`, `deny.toml`은 보호 경로다. 판 변경과 기능 추가도 매니페스트 변경이다.
 - 크레이트를 작업공간에 넣는 일(뿌리 매니페스트, lock 파일, gate의 계층 정책)은 계약을 병합하는 커밋이 한다. 병렬 worktree는 그 파일들을 건드리지 않는다([설계 12장](../design/12-migration.md)). 그 파일들(뿌리 `Cargo.toml`, `Cargo.lock`, `tools\policy\layers.json`)을 크레이트를 들일 때 고치는 것은 계약 꾸러미의 에이전트다. 그 꾸러미의 범위 파일이 이 파일들을 `protected`로 정확히 적는다. 주도 세션은 수락하고 병합한다. 그런 꾸러미는 한 번에 하나만 돈다. 크레이트를 들이지 않는 정책 조정은 주도 세션이 직접 커밋한다([lead.md](../process/lead.md) 10절).
 - lock 파일이 충돌하면 손으로 합치지 않고 다시 생성한다.
+- `Cargo.lock`의 변경이 제품 실행 파일이 링크하는 패키지나 그 판을 바꾸면, 같은 꾸러미가 `tools\third-party.ps1`로 `third-party/`를 다시 짓는다. 그러지 않으면 gate의 `layers` 단계가 실패한다(5장). 그 꾸러미의 범위 파일은 `path third-party/**`를 적는다.
 - gpui 고정 커밋은 단계 경계에서만 올린다. 올릴 때마다 3장의 patch 항목을 다시 대조하고 IME 시험을 회귀 기준으로 쓴다.
 - 요청 없이 들어온 의존성은 결함이다. gate가 보호 경로 변경으로 잡는다.
 
@@ -99,7 +100,12 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
   - 그 그래프 안에서는 이 장의 허용 목록, 6장의 허용 출처, GPL 계열 0건이 그대로다.
   - 그래프 밖의 패키지(lock에만 있는 다른 OS 전용 패키지)는 검사하지 않는다. 그렇다고 허용 목록에 드는 것은 아니다.
   - 다른 OS를 지원하게 되면 다시 본다.
-- 고지문(의존성 라이선스, One 테마의 MIT 고지, Lucide의 ISC 고지, 두 글꼴의 OFL 1.1 본문, 고쳐 쓴 Apache-2.0 코드의 출처)은 설치본에 포함한다.
+- 고지문(의존성 라이선스, One 테마의 MIT 고지, Lucide의 ISC 고지, 두 글꼴의 OFL 1.1 본문, 고쳐 쓴 Apache-2.0 코드의 출처)은 설치본에 포함한다. 설치본은 앱 실행 폴더 `target\app\`이고 고지문은 그 `notices\`에 든다([tools/README.md](../../tools/README.md)의 「App folder」).
+  - **의존성 라이선스.** 제품 실행 파일 여섯이 링크하는 외부 패키지마다 이름, 판, 출처, 매니페스트의 라이선스 식, 그 패키지 소스에 든 라이선스 파일의 본문이 저장소의 [third-party/](../../third-party/README.md)에 있다. 대상은 `x86_64-pc-windows-msvc`, 보통 의존, 제품이 켜는 기능이고 판은 `Cargo.lock`의 것이다. 본문은 cargo가 받아 둔 소스의 파일을 바이트 그대로 옮긴 것이고, 같은 본문은 한 번만 둔다. 앱 실행 폴더에는 `notices\third-party\`로 통째로 든다.
+  - **라이선스 파일이 없는 패키지.** 소스에 라이선스 파일이 없는 패키지는 그 사실과 매니페스트의 라이선스 식을 목록에 적는다. 본문은 정책(`tools/policy/layers.json`의 `appFolder.notices.thirdParty.borrowed`)이 정한, 같은 라이선스인 다른 링크 패키지의 파일을 싣고 목록이 그 사실을 적는다.
+  - **어긋남.** gate의 `layers` 단계가 `cargo tree`(오프라인)로 링크되는 패키지를 다시 구해 목록과 견준다. 패키지가 더해지거나 빠지거나, 판이나 라이선스 식이 바뀌거나, 본문이 빠지거나 바이트가 다르면 실패한다.
+  - **다시 짓기.** 의존성을 바꾸는 계약 꾸러미는 `Cargo.lock`을 바꾼 뒤 `tools\third-party.ps1`로 이 폴더를 다시 짓는다. 네트워크를 쓰지 않는다. 쓰는 법은 [tools/README.md](../../tools/README.md)의 「Third-party licenses」에 있다.
+  - **나머지 고지문.** One의 MIT, Lucide의 ISC, 두 글꼴의 OFL 1.1, GPUI 개작의 Apache-2.0과 두 `NOTICE.md`는 정책 `appFolder.notices`가 적은 파일이다. 트리의 경로 그대로 `notices\`에 든다.
 - 팩의 `license` 칸(SPDX)은 팩 작성자가 적는 표시이고 이 목록의 검사 대상이 아니다. 화면은 그 값을 그대로 보인다.
 
 ## 6. 허용 출처
