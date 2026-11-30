@@ -45,6 +45,7 @@
    - `docs/process/setup.md` 6절, `docs/process/workflow.md`의 `layers` 줄
    - `docs/README.md`, `docs/README.ko.md`의 목차(새 문서나 폴더가 생겼다면)
    - 계약 문서의 이력 줄: `hbs_files.md` FU-LIM, `hbs_cli.md`의 `read_profile_chain_in`, `scenario-csv.md`의 사유, `hbs_station.md`의 끝 코드
+   - 의존성을 바꾸는 계약 꾸러미의 절차(판정 J79): `Cargo.lock`이 링크되는 패키지나 판을 바꾸면 `tools\third-party.ps1`을 돌리고 범위에 `path third-party/**`를 둔다. `docs/process/lead.md` 4절과 `docs/process/workflow.md`에 적는다
 
 ## 필독
 

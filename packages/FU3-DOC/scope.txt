@@ -12,3 +12,4 @@ protected docs/design/README.md
 protected docs/process/handover.md
 protected docs/process/setup.md
 protected docs/process/workflow.md
+protected docs/process/lead.md
