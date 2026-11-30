@@ -1,5 +1,5 @@
 # BB2-FIX-UI: fixes from the second black-box review, screen side (owner request 2026-11-30): CSV detail row, DUT form header, new-file marks, View CSV, clipboard command state, tree paging, scrollbars, render-time work, four doc contradictions (G)
-base 66de98ec3643a2cb5a395f34b236bf008c437ae1
+base 9965fd4b15ec21e27344701f59f05ae962d170d6
 path crates/hbs_ui/**
 path crates/hbs_shell/**
 path crates/hbs_view_*/**
