@@ -1,10 +1,25 @@
 # UIX 보고
 
 - rev: 20 | package: UIX | status: done
-- branch: pkg/UIX | commit: 474e40c90214b01d899685f9293fc4489beb32bf | gate: PASS
-- 검토 기준: `2b559804` | UIX-B: `d98a5b46` | 병합: `e27c93f4`
+- branch: pkg/UIX | commit: 331108589339e53e1f3ba3fedceb887aa061e616 | gate: PASS
+- 검토 기준: `474e40c9` | UIX 키트: `4a072a67` | UIX-B: `7cb5c6f2` | 병합: `08850106`
 
 ## 변경 요약
+
+| 번호 | 담당 | 판정과 확인 근거 | 확인한 통합 촬영 원본 |
+|---|---|---|---|
+| G1 | UIX 키트 · UIX-B 뷰 확인 | 고침. 거부 표의 `ecu_a`, `ecu_b`에 밑줄이 남고 변환 표의 `flag=false`에서 g의 꼬리가 보인다. 셀의 최종 글꼴 크기를 기준으로 줄 높이를 정했다. DirectWrite 시험에서 세 크기 조합으로 `_`, `g`, `p`, `é`의 잉크가 칸 안에 들어오는지 확인했다. [이전 줄 높이의 실패](../../../g1/target/uix/fix6-cell-before.log) · [고친 키트 시험](../../../g1/target/uix/fix6-kit-tests.log) | [uc04-csv-refused-en-dark.png](../../../g1/target/uix/shots/uc04-csv-refused-en-dark.png) · [uc04-csv-table-en-dark-zoom+4.png](../../../g1/target/uix/shots/uc04-csv-table-en-dark-zoom+4.png) |
+| G2 | UIX-B | 고침. 진단 아이콘과 수 사이에는 5 DIP를 배율에 맞춰 적용하고 다음 진단 항목과 팩 앞에는 상태 표시줄의 항목 간격을 적용한다. +4에서는 경로 아래에 진단 수가 놓인다. `a_zoomed_toolbar_yields_path_space_before_the_pack_state`가 실제 배치에서 두 간격을 검사한다. | [uc04-csv-table-en-dark.png](../../../g1/target/uix/shots/uc04-csv-table-en-dark.png) · [uc04-csv-table-en-dark-zoom+4.png](../../../g1/target/uix/shots/uc04-csv-table-en-dark-zoom+4.png) |
+| G3 | UIX 키트 · UIX-B Steps | 고침. `TruncatedLabel`이 받는 글꼴 굵기를 레일 블록 이름에 직접 지정했다. `setup`과 테스트 블록 이름은 본문 크기의 Semibold이고 옆 줄 번호는 보조 글이다. `truncated_body_labels_paint_the_requested_weight_at_full_and_elided_widths`가 전체 이름과 말줄임 모두의 실제 글꼴을 검사한다. | [uc05-steps-en-dark.png](../../../g1/target/uix/shots/uc05-steps-en-dark.png) · [uc05-steps-en-dark-zoom+4.png](../../../g1/target/uix/shots/uc05-steps-en-dark-zoom+4.png) |
+| G4 | UIX-B | 고침. F1에서 남은 Params 열의 폭을 현재 내용 글꼴로 잰 최장 값과 좌우 여백에 맞췄다. +4에서도 `text=;count=0;flag=false`를 끝까지 읽을 수 있다. `zoomed_params_keeps_the_longest_value_inside_its_code_cell`가 더 긴 입력을 검사한다. | [uc04-csv-table-en-dark-zoom+4.png](../../../g1/target/uix/shots/uc04-csv-table-en-dark-zoom+4.png) |
+| G5 | UIX-B | 고침. F3에서 화면 밖에 남았던 범례까지 Selected와 함께 세로로 스크롤한다. +4 그림에는 정보 영역 오른쪽 막대가 보인다. 마지막 항목까지 내린 그림은 없으며, `scrolling_the_narrow_information_pane_reveals_the_last_legend_item`이 휠로 마지막 범례가 보이는 위치까지 내려가는지 검사한다. | [uc05-diagram-en-dark-zoom+4.png](../../../g1/target/uix/shots/uc05-diagram-en-dark-zoom+4.png) |
+| G6 | UIX-B | 고침. 넘치는 팩 상세, Steps 레일·Details, 다이어그램 사슬에 각각 실제 목록이나 패널의 세로 위치를 따르는 막대가 있다. | [uc12-packs-en-dark.png](../../../g1/target/uix/shots/uc12-packs-en-dark.png) · [uc12-packs-en-dark-zoom+4.png](../../../g1/target/uix/shots/uc12-packs-en-dark-zoom+4.png) · [uc05-steps-en-dark-zoom+4.png](../../../g1/target/uix/shots/uc05-steps-en-dark-zoom+4.png) · [uc05-diagram-en-dark-zoom+4.png](../../../g1/target/uix/shots/uc05-diagram-en-dark-zoom+4.png) |
+| G7 | UIX-B 뷰 · UIX 조립 시험 | ① 고침. 좁은 도구 줄에도 팩 이름의 첫 글자와 말줄임표가 남는다. ② 소유자 확인에 남김. 결과 이력의 시각 앞에 공통 트리의 빈 펼침 칸이 있다. ③·④ 고침. 한국어 대화 칩의 `4–5줄`과 Inspect 자원 세 행의 보유자 `test`는 아래 조립 시험 두 개로 확인했다. 이 두 값의 전용 그림은 없다. | [uc04-csv-table-en-dark-zoom+4.png](../../../g1/target/uix/shots/uc04-csv-table-en-dark-zoom+4.png) · [uc08-results-en-dark.png](../../../g1/target/uix/shots/uc08-results-en-dark.png) |
+| G8 | UIX-B | 고침. Steps의 계획·읽기 문구와 다이어그램 축 설명을 스냅샷 생성 시 나눈다. 확대 화면의 `3 s`, `Unknown (device action)`과 한국어 `모름(장비 동작)` 표기를 확인했다. 처리 위치와 단위·쉼표 규칙은 아래 설계 결정에 적었다. | [uc05-steps-en-dark-zoom+4.png](../../../g1/target/uix/shots/uc05-steps-en-dark-zoom+4.png) · [uc05-steps-ko-dark.png](../../../g1/target/uix/shots/uc05-steps-ko-dark.png) · [uc05-diagram-en-dark-zoom+4.png](../../../g1/target/uix/shots/uc05-diagram-en-dark-zoom+4.png) |
+
+### fix-5의 F1~F19 판정 기록
+
+아래 열아홉 줄은 fix-5 보고 당시의 판정과 측정값이다. 이후 대조에서 남았던 F1의 Params 최소 폭은 G4에서, F3의 마지막 범례 접근은 G5에서 고쳤다. 현재 도구 줄 간격은 G2, 블록 제목 굵기는 G3, 결과 이력의 앞 여백은 G7②를 따른다.
 
 | 번호 | 담당 | 판정과 확인 근거 | 확인한 통합 촬영 원본 |
 |---|---|---|---|
@@ -30,24 +45,14 @@
 
 ## 수용 기준별 근거
 
-g1에서 `.\crates\hbstudio\examples\uix\capture.ps1`로 격리된 예제의 창을 띄워 294.9초에 촬영했다. 기본 96장과 확대·축소 23장이 갤러리에 있다. 같은 모니터 창에서 메뉴를 펼친 뒤 찍은 부속 그림 5장은 `shots/monitor-menu/`에 있다. 재촬영 시각, 파일별 SHA-256 중복 여부, PNG 청크 CRC, 크기, 갤러리의 링크와 이미지 경로를 확인했다. [갤러리](../../../g1/target/uix/shots/index.html) · [촬영 로그](../../../g1/target/uix/fix5-integrated-capture.log) · [그림 검증](../../../g1/target/uix/fix5-integrated-verified.log) · [확대·축소 23장 모음](../../../g1/target/uix/fix5-zoom-gallery.png) · [칩 테두리 화소](../../../g1/target/uix/fix5-integrated-chips.log)
+24개 장면을 영어·한국어와 One Dark·One Light로 촬영한 기본 96장, 확대·축소 23장으로 총 119장을 새로 찍었다(249.8초). 각 PNG의 촬영 시각·크기·청크 무결성, 중복 해시와 갤러리 링크를 확인했다. 모니터 메뉴 부속 그림 5장도 같은 회차에서 확인했다. [갤러리](../../../g1/target/uix/shots/index.html) · [촬영 로그](../../../g1/target/uix/fix6-integrated-capture.log) · [119장 검증](../../../g1/target/uix/fix6-integrated-verified.log)
 
-### 조립 시험
-
-| 판정 | 시험으로 구별하는 동작 | 최종 핵심 gate에서 통과한 시험 |
+| 판정 | 이번에 갱신해 병렬 핵심 gate에서 통과한 조립 시험 | 확인한 표시 |
 |---|---|---|
-| J64 | 두 프로필 실행이 모두 완료된 뒤 실패 ecu_b가 통과 ecu_a보다 먼저 오고, 각 판정이 같은 행의 프로필 이름에 붙는지 본다. | `fx_start::two_profiles_are_two_runs_and_the_worst_stands_first` |
-| J58 | Original이 가장 넓은지 잰다. 17·21·28줄을 키보드로 선택해 변환 세부 전문과 원래 들여쓰기를 비교한다. 다른 행을 고른 채 21줄 원문에 포인터를 올려 툴팁의 공백 두 칸까지 검사한다. | `fx_ui1b::views::all_three_long_csv_refusals_show_the_converter_detail_and_original_on_selection` |
-| J64 | 한국어와 영어에서 키보드와 마우스로 머리 메뉴 항목을 실행해 폼을 열고 닫는다. 시뮬레이션으로 바꾸면 현 언어의 비활성 사유를 표시하고 클릭해도 폼을 열지 않는다. | `lang::commands::the_five_buttons_name_their_operation` |
-| J61 | 세 기록의 시각·DUT·판정 칩, 선택된 실패 기록과 해당 증거가 함께 맞는지 검사한다. 영어 촬영도 Stopped가 있는 기록까지 모두 준비된 뒤 저장한다. | `uix::result_scene_selects_rails_evidence_among_three_saved_outcomes` |
-| J56·J57 | 1400·1600 DIP에서 경로 마디·범위·팩 상태가 실제로 보이는 폭을 잰다. 1400 DIP에서는 가로 막대 끝에서 마지막 .hbt 열과 행의 위치, 기존 선택을 다시 확인한다. | `fx_ui1b::chrome::the_zoomed_csv_toolbar_keeps_the_unverified_pack_status_in_view` |
-| J56·J57 | +4 모니터에서 실제 가로 막대를 끝으로 끌어 Age와 Strip 머리, 값·추세 띠가 같은 뷰포트에 들어오는지 검사한다. | `uix::dragging_the_zoomed_monitor_bar_reveals_the_ages_and_simulation_strips` |
+| J50 · G7③ | `fx_ai::attach::a_step_range_and_an_unopened_file_go_to_the_agent_as_copies` | 첨부 칩에 범위·테스트·단계 이름과 `4–5줄`이 함께 그려진다. |
+| J61 · G7④ | `fx_live::the_halt_shows_what_the_test_holds_its_watch_and_the_runs_values` | 한국어 Inspect의 main·log·ign 자원 행마다 보유자 `test`와 위치 `boot.hbt`의 9·10·11줄이 각각 보인다. |
 
-### 소유자 확인 항목
-
-- 처음 띄운 창과 Bench 머리의 동작, 두 언어의 프로젝트 트리, Tests의 제목·권한 카드·모니터 수동 줄 글꼴은 기본 갤러리에서 확인할 수 있다.
-- +4에서 CSV·모니터 표의 가로 이동, Run·Inspect·설정의 세로 이동, 다이어그램 Selected와 팩 상세는 확대 그림과 조립 시험을 함께 본다.
-- 두 언어의 결과 칩과 모니터 메뉴 비활성 사유, 두 테마의 경고 칩 외곽은 위 F10·F12·F17 원본을 사용한다.
+G1의 나머지 확인 대상은 Inspect·모니터의 코드 값, 다이어그램 사슬, Steps Rows, 검토 비교 줄과 Command 코드 상자다. 뷰별 확인 근거는 UIX-B 보고에 있다. [UIX-B 보고](../UIX-B/report.md)
 
 ### 24개 장면과 23개 확대·축소 그림
 
@@ -107,44 +112,14 @@ g1에서 `.\crates\hbstudio\examples\uix\capture.ps1`로 격리된 예제의 창
 | uc04-problems | [영어 One Dark +4](../../../g1/target/uix/shots/uc04-problems-en-dark-zoom+4.png) |
 | uc11-review | [영어 One Dark +4](../../../g1/target/uix/shots/uc11-review-en-dark-zoom+4.png) |
 
-견본과의 비교 그림은 최종 영어 One Dark 원본과 승인 견본을 나란히 놓았다. [시작·메뉴·트리](../../../g1/target/uix/fix5-compare-0.png) · [원문·CSV·단계·다이어그램](../../../g1/target/uix/fix5-compare-1.png) · [실행·결과·벤치](../../../g1/target/uix/fix5-compare-2.png) · [모니터·대화·팩·설정](../../../g1/target/uix/fix5-compare-3.png)
-
-### 설명서 사진 후보
-
-한국어 One Dark의 최종 촬영 원본에서 아홉 후보를 만들었다. 도크 경계와 모든 픽셀을 원본 사각형과 대조했다. [후보 생성·픽셀 검증](../../../g1/target/uix/fix5-integrated-manual.log)
-
-| 기존 사진과 설명서의 자리 | 원본 장면 | 왼쪽 위 | 가로 × 세로 | 담긴 내용과 후보 |
-|---|---|---|---|---|
-| `example-source.png` · 빠른 시작 / 예제 열기 | [uc04-source-ko-dark.png](../../../g1/target/uix/shots/uc04-source-ko-dark.png) | (0, 0) | 1400 × 860 | 전체 주 창. boot.hbt의 시뮬레이션 중단 줄, 왼쪽 탐색기와 아래 실행 패널. [후보 그림](../../../g1/target/uix/manual/example-source.png) |
-| `welcome.png` · 화면 둘러보기 / 처음 띄운 창 | [uc01-welcome-ko-dark.png](../../../g1/target/uix/shots/uc01-welcome-ko-dark.png) | (0, 0) | 1400 × 860 | 프로젝트를 열기 전의 환영 탭. 시작 동작 네 개와 최근 폴더. [후보 그림](../../../g1/target/uix/manual/welcome.png) |
-| `statusbar.png` · 화면 둘러보기 / 상태 표시줄 | [uc04-source-ko-dark.png](../../../g1/target/uix/shots/uc04-source-ko-dark.png) | (0, 835) | 1400 × 25 | 왼쪽·오른쪽의 패널 아이콘, 현재 줄·열, 고른 DUT·벤치·대상. [후보 그림](../../../g1/target/uix/manual/statusbar.png) |
-| `explorer.png` · 탐색과 파일 찾기 / 탐색 패널 | [uc03-project-ko-dark.png](../../../g1/target/uix/shots/uc03-project-ko-dark.png) | (0, 30) | 270 × 805 | 왼쪽 프로젝트 패널. 테스트·폴더 선택, 세 구역, boot.hbt의 고른 테스트와 선택된 DUT. [후보 그림](../../../g1/target/uix/manual/explorer.png) |
-| `problems.png` · 검사 / 문제 패널 | [uc04-problems-ko-dark.png](../../../g1/target/uix/shots/uc04-problems-ko-dark.png) | (271, 585) | 838 × 250 | 아래의 실제 문제 패널. diagnostic.hbt의 층별 건수와 풀리지 않은 명령의 줄·열 및 원인. [후보 그림](../../../g1/target/uix/manual/problems.png) |
-| `run-panel.png` · 실행 / 실행·디버그 패널 | [uc07-debug-ko-dark.png](../../../g1/target/uix/shots/uc07-debug-ko-dark.png) | (271, 585) | 838 × 250 | 아래 실행 패널. 중단점에서 멈춘 시뮬레이션의 실행 위치, 관찰값과 시계, 디버그 제어. [후보 그림](../../../g1/target/uix/manual/run-panel.png) |
-| `results.png` · 실행 / 결과 보기 | [uc08-results-ko-dark.png](../../../g1/target/uix/shots/uc08-results-ko-dark.png) | (271, 585) | 838 × 250 | 아래 결과 패널. 선택한 시뮬레이션 기록의 실패 칩, 판정 나무, 상세와 기록 걷기 제어. [후보 그림](../../../g1/target/uix/manual/results.png) |
-| `bench.png` · 벤치 / 벤치 패널 | [uc09-bench-ko-dark.png](../../../g1/target/uix/shots/uc09-bench-ko-dark.png) | (0, 30) | 270 × 805 | 왼쪽 벤치 패널. bench 파일·연결 전 상태, 제어의 사유와 역할·장비 나무. [후보 그림](../../../g1/target/uix/manual/bench.png) |
-| `pack-manager.png` · 팩 관리 / 팩 관리자 | [uc12-packs-ko-dark.png](../../../g1/target/uix/shots/uc12-packs-ko-dark.png) | (271, 30) | 838 × 554 | 가운데 팩 관리자 탭. 선택된 std와 출처·라이선스·내용, 목록, 설치·허가 제어. [후보 그림](../../../g1/target/uix/manual/pack-manager.png) |
-
-프로젝트와 벤치는 왼쪽 패널, 문제·실행·결과는 가운데 열의 아래 패널, 팩 관리자는 아래 실행 패널 위에 있는 가운데 탭을 잘랐다. 문제 패널에는 진단을 선택한 전용 장면 `uc04-problems`를 사용한다. 사진 채택과 기존 설명서의 대체 텍스트 변경은 소유자가 결정한다.
-### 내장 글꼴과 같은 조건에서 잰 실행 파일 크기
-
-IBM Plex Sans KR Regular·SemiBold는 UI에, D2Coding은 원문 편집기에 적용한다. `source_rows_paint_korean_and_english_in_d2coding`과 `studio_labels_and_command_code_paint_the_embedded_fonts_and_full_descenders`가 한국어와 영어의 실제 Windows 글꼴 선택을 확인한다. V와 K의 같은 dev 빌드에서 `hbstudio.exe`는 66,715,136바이트에서 75,885,568바이트가 됐다. 차이는 +9,170,432바이트다. [V 측정](../../../g1/target/uix/base-size.txt) · [K 측정](../../../g1/target/uix/K-size.txt)
-
-| 묶은 파일 |공식 원본과 판 | 바이트 | SHA-256 | 라이선스 본문 |
-|---|---|---:|---|---|
-| IBMPlexSansKR-Regular.ttf | [IBM Plex Sans KR 1.1.0, ba3013d](https://github.com/IBM/plex/tree/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-sans-kr/fonts/complete/ttf/hinted) | 2,533,776 | `193af4c0c4f979251edd13708ea4c3eb4d0d07f9352b3d2a58b43b042767183b` | [SIL OFL 1.1](../../../g1/crates/hbs_ui/assets/fonts/OFL-IBM.txt) |
-| IBMPlexSansKR-SemiBold.ttf | [IBM Plex Sans KR 1.1.0, ba3013d](https://github.com/IBM/plex/tree/ba3013d72a8419a22c758cc51c44e04ac7ea565b/packages/plex-sans-kr/fonts/complete/ttf/hinted) | 2,481,868 | `c1640995dae522401987918ac5caf90c2d7ecc90552216b653c97754fa941eb3` | [SIL OFL 1.1](../../../g1/crates/hbs_ui/assets/fonts/OFL-IBM.txt) |
-| D2Coding.ttf | [NAVER D2Coding VER1.4.0](https://github.com/naver/d2-coding-font/releases/tag/VER1.4.0) | 4,119,796 | `d5f2b6bf5b1826cfbf3734c70582f0cd42ea2e1d6c2636ae681b612bc9c5682f` | [SIL OFL 1.1](../../../g1/crates/hbs_ui/assets/fonts/OFL-D2Coding.txt) |
-
 ## 설계 결정과 이유
 
-- 키트의 가로 스크롤은 표 머리와 가상화한 행의 한 좌표를 사용한다. 가로·세로 막대는 해당 축이 넘칠 때 보이며 Run 열과 Inspect 열은 각각 자기 위치를 갖는다. 키트가 정한 상태 항목 간격을 도구 줄과 상태 표시줄이 함께 쓴다.
-- 조립은 메뉴가 열릴 때 모니터 뷰의 `manual_limit_menu`를 읽고 같은 뷰의 `toggle_manual_limit`로 선택을 보낸다. 시뮬레이션 비활성 사유가 Send와 메뉴에서 일치한다. 촬영은 같은 셸의 머리 메뉴를 열어 기본 화면·펼친 메뉴를 따로 기록한다.
-- 공통 UX와 기능 사양에 뷰 계약의 표 최소 폭·좁은 패널에서의 배치, 도구 줄 경로와 상태, 권한 카드의 한 줄 정보, 두 언어의 블록·결과 어휘, DUT 이름과 파일 툴팁을 반영했다. 사용 설명서에는 수동 한계에 들어가는 메뉴 경로를 갱신했다. [UX 명세](../../../g1/docs/spec/ux.md) · [기능 사양](../../../g1/docs/spec/functional-spec.md) · [사용 설명서](../../../g1/docs/manual/README.md) · [조립 계약과 촬영](../../../g1/docs/interfaces/hbstudio.md)
+- G1은 셀에 적용된 글꼴의 크기에 줄 높이를 맞췄다. G3은 본문 크기를 유지하면서 이름과 말줄임표를 같은 굵기로 그린다. [키트 계약](../../../g1/docs/interfaces/hbs_ui.md)
+- G8은 계획 스냅샷을 만들 때 줄바꿈 단위를 결정한다. Steps는 공백으로 나눈 낱말 가운데 ASCII 숫자로 시작하는 값과 바로 뒤의 시간 단위(`ns`, `µs`, `μs`, `us`, `ms`, `s`)를 묶는다. 읽기 문구의 마지막 쉼표와 공백 뒤는 하나의 상태 문구다. 다이어그램은 축 설명의 첫 ` · ` 앞에 있는 배지 문구를 분리하고 마지막 쉼표와 공백 뒤를 상태 문구로 보관한다. [Steps](../../../g1/crates/hbs_view_steps/src/slots.rs) · [다이어그램](../../../g1/crates/hbs_view_diagram/src/layout.rs)
 
 ## gate 출력
 
-작업 트리에서 보통 병렬 설정 그대로 `tools\gate.ps1 -Mode core -Scope ..\coord\packages\UIX\scope.txt`를 실행했다. 조립 통합 시험 381개를 포함해 2,765개가 통과했다. 실패·무시·필터 제외는 모두 0개다. [전체 핵심 gate 로그](../../../g1/target/uix/fix5-integrated-core.log)
+`tools\gate.ps1 -Mode core -Scope ..\coord\packages\UIX\scope.txt`를 기본 병렬 설정으로 실행했다. 조립 시험 381개를 포함한 2,769개가 통과했다. 실패·무시·필터 제외는 모두 0개다. [핵심 gate 전체 로그](../../../g1/target/uix/fix6-integrated-core.log)
 
 ```text
 [gate] PASS (core: inputs, toolchain, paths, format, links, layers, scans, dependencies, clippy, tests)
@@ -152,15 +127,14 @@ IBM Plex Sans KR Regular·SemiBold는 UI에, D2Coding은 원문 편집기에 적
 
 ## 계약과 다른 점, 남은 것
 
-- F1~F19에 열린 수정 항목은 없다. 변환기에서 나오는 CSV 영문 사유의 첫 글자 대소문자는 J47·J58에 따라 주도 세션의 hbs_plan 후속으로 남는다.
-- 그림은 격리된 예제와 시뮬레이션, 저장 기록으로 만들었다. 실장비에서의 동작과 소유자의 최종 화면 수락은 별도다.
+G7② 결과 이력 시각 앞의 빈 펼침 칸은 주도 세션의 지시에 따라 소유자 확인의 경미 항목에 남겼다. G8의 문장 분리 규칙을 계획의 구조화된 값으로 교체하는 일은 J47 후속이다.
 
 ## 의존성과 lock 변경
 
-fix-5 기준 이후 새 의존성과 Cargo.lock 변경은 없다. 기존 글꼴과 아이콘의 출처와 사용 조건은 키트에 있다. [출처와 라이선스](../../../g1/crates/hbs_ui/NOTICE.md)
+fix-6에서 새 의존성과 Cargo.lock 변경은 없다.
 
 ## 리드에게 요청
 
-main 사본 gate와 소유자 화면 확인에는 위 갤러리와 설명서 사진 후보를 사용한다. CSV 변환기 J47 후속을 이어받는다.
+G7②를 소유자 확인 목록에 포함한다. 주도 세션의 main 사본 핵심 gate와 소유자 확인에는 위 갤러리를 사용한다.
 
-REPORT UIX 474e40c90214b01d899685f9293fc4489beb32bf gate=PASS
+REPORT UIX 331108589339e53e1f3ba3fedceb887aa061e616 gate=PASS
