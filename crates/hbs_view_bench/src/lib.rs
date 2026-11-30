@@ -764,7 +764,10 @@ impl Render for BenchPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.look.read(cx).snapshot();
         let lang = style.language;
-        let gap = gpui::px(style.metrics.padding());
+        // The mock's bench panel (package FU3-UI, owner check 3): the Bench section, the
+        // buttons and the safety lines in `padding: 10px 12px` with gaps of 10, a key column of
+        // 84; the device list below them runs to the panel's edges under its rule.
+        let gap = style.metrics.scaled_px(10.);
         let mut controls = div()
             .flex()
             .flex_wrap()
@@ -835,6 +838,7 @@ impl Render for BenchPanel {
             ));
         let summary = style
             .section(lang.label("Bench", "벤치"))
+            .debug_selector(|| "bench-summary".into())
             .relative()
             .child(
                 div()
@@ -867,7 +871,7 @@ impl Render for BenchPanel {
             .child(style.section_row_with_label_width(
                 lang.label("Bench file", "벤치 파일"),
                 hbs_ui::TruncatedLabel::new("bench-file-value", file, look.clone()),
-                gpui::px(78.),
+                gpui::px(BENCH_KEY_WIDTH),
             ))
             .child(style.section_row_with_label_width(
                 lang.label("State", "상태"),
@@ -876,21 +880,21 @@ impl Render for BenchPanel {
                     severity_style(self.status_severity),
                     look,
                 )),
-                gpui::px(78.),
+                gpui::px(BENCH_KEY_WIDTH),
             ))
             .child(style.section_row_with_label_width(
                 lang.label("Ledger", "통전 기록부"),
                 ledger,
-                gpui::px(78.),
+                gpui::px(BENCH_KEY_WIDTH),
             ));
-        div()
-            .id("bench-panel")
-            .size_full()
-            .min_w_0()
+        let top = div()
+            .debug_selector(|| "bench-panel-top".into())
             .flex()
             .flex_col()
-            .overflow_y_scroll()
-            .p(gap)
+            .flex_shrink_0()
+            .min_w_0()
+            .px(style.metrics.scaled_px(12.))
+            .py(gap)
             .gap(gap)
             .child(summary)
             .child(controls)
@@ -934,9 +938,19 @@ impl Render for BenchPanel {
                     },
                     look,
                 )
-            }))
+            }));
+        div()
+            .id("bench-panel")
+            .debug_selector(|| "bench-panel".into())
+            .size_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .overflow_y_scroll()
+            .child(top)
             .child(
                 div()
+                    .debug_selector(|| "bench-device-list".into())
                     .flex_1()
                     .min_h(gpui::px(
                         style.metrics.row_height() + style.metrics.tree_row_height(),
@@ -947,6 +961,10 @@ impl Render for BenchPanel {
             )
     }
 }
+
+/// The key column of the Bench section's rows at UI 14: the mock's bench panel
+/// (`grid-template-columns: 84px 1fr`).
+const BENCH_KEY_WIDTH: f32 = 84.;
 
 #[cfg(test)]
 #[path = "../tests/panel/mod.rs"]

@@ -233,3 +233,64 @@ fn a_value_the_wire_cannot_carry_is_said_in_the_windows_language() {
         "voltage · Value cannot be sent (Unsupported value: EXAMPLE_DETAIL)"
     );
 }
+
+/// Package FU3-UI (owner check 3, the mock's monitor: the manual row and the table's cells share
+/// one text column): `수동 조작` starts where the table's first heading does, at UI 14 and 18.
+/// Catches the manual row 3 to 4 DIP left of the table's words of before.
+#[gpui::test]
+fn the_manual_row_starts_at_the_tables_text_column(cx: &mut TestAppContext) {
+    for base in [14, 18] {
+        let peer = BenchBarrier::default();
+        let station = cx.new(|cx| Station::new(None, cx));
+        station.update(cx, |s, cx| {
+            hbs_station::fixtures::attach_bench(s, 1, peer.clone(), cx)
+        });
+        station.update(cx, |s, cx| {
+            let mut state = (*s.snapshot()).clone();
+            state.bench.connection = Some(8);
+            state.bench.observing = Some(8);
+            state.bench.observation = Some(Arc::new(BenchObservation {
+                session: 8,
+                revision: Some(3),
+                closed: false,
+                idle_time: None,
+                state: Known::Known(BenchPhase::Armed),
+                fingerprint: None,
+                devices: vec![],
+                channels: vec![],
+                permit: None,
+                detail: None,
+                evidence: vec![],
+            }));
+            hbs_station::fixtures::publish(s, state, cx);
+        });
+        let (panel, window) = cx.add_window_view(|w, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+            look.update(cx, |a, cx| {
+                let font = hbs_ui::metrics::FontSize::new(base).unwrap();
+                a.set_fonts(font, hbs_ui::metrics::FontSize::CONTENT_DEFAULT, cx);
+                a.set_language(hbs_ui::UiLanguage::Korean, cx);
+            });
+            let mut p = MonitorPanel::new(look, 0, cx);
+            p.bind(station.clone(), w, cx);
+            p.set_inputs(
+                Some(Arc::new(hbs_catalog::fixtures::demo_snapshot())),
+                Some(std::path::Path::new("C:/example/records").into()),
+                w,
+                cx,
+            );
+            p.set_visible(true, w, cx);
+            p
+        });
+        window.simulate_resize(gpui::size(gpui::px(1100.), gpui::px(600.)));
+        window.update(|w, cx| panel.update(cx, |p, cx| p.rebuild_form(w, cx)));
+        window.run_until_parked();
+        window.update(|w, cx| w.draw(cx).clear(cx));
+        let manual = window.debug_bounds("text:수동 조작").unwrap();
+        let heading = window.debug_bounds("text:역할.읽기.필드").unwrap();
+        assert!(
+            (manual.left() - heading.left()).abs() <= gpui::px(0.5),
+            "{manual:?} against {heading:?} at UI {base}"
+        );
+    }
+}

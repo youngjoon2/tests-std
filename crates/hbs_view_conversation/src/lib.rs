@@ -1239,8 +1239,14 @@ impl Render for ConversationPanel {
                                         token,
                                         count,
                                     } => {
-                                        let mut choices =
-                                            div().flex().flex_wrap().items_center().gap_1();
+                                        let mut choices = div()
+                                            .debug_selector(move || {
+                                                format!("permission-choices-{i}")
+                                            })
+                                            .flex()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap_1();
                                         for choice in 0..*count {
                                             if let Some(items) = choice_row(
                                                 &cards,
@@ -1254,8 +1260,13 @@ impl Render for ConversationPanel {
                                                 choices = choices.children(items);
                                             }
                                         }
+                                        // The mock's `.permcard`: `padding: 8px 10px`, its
+                                        // lines and its buttons 8 DIP apart (package FU3-UI).
                                         row.child(
                                             div()
+                                                .debug_selector(move || {
+                                                    format!("permission-card-{i}")
+                                                })
                                                 .w_full()
                                                 .flex()
                                                 .flex_col()
@@ -1264,8 +1275,9 @@ impl Render for ConversationPanel {
                                                 .border_color(
                                                     style.theme.color(hbs_ui::theme::Token::Border),
                                                 )
-                                                .p(gpui::px(style.metrics.padding()))
-                                                .gap(gpui::px(style.metrics.space()))
+                                                .px(style.metrics.scaled_px(10.))
+                                                .py(style.metrics.scaled_px(8.))
+                                                .gap(style.metrics.scaled_px(8.))
                                                 .child(
                                                     card_text(&painted, text.clone())
                                                         .text_size(gpui::px(
@@ -1274,14 +1286,21 @@ impl Render for ConversationPanel {
                                                         .font_weight(gpui::FontWeight::SEMIBOLD),
                                                 )
                                                 .child(
-                                                    hbs_ui::TruncatedLabel::new(
-                                                        ("permission-targets", i),
-                                                        targets.clone(),
-                                                        appearance.clone(),
-                                                    )
-                                                    .secondary()
-                                                    .color(hbs_ui::theme::Token::TextMuted)
-                                                    .with_tooltip(tooltip.clone()),
+                                                    div()
+                                                        .debug_selector(move || {
+                                                            format!("permission-targets-{i}")
+                                                        })
+                                                        .min_w_0()
+                                                        .child(
+                                                            hbs_ui::TruncatedLabel::new(
+                                                                ("permission-targets", i),
+                                                                targets.clone(),
+                                                                appearance.clone(),
+                                                            )
+                                                            .secondary()
+                                                            .color(hbs_ui::theme::Token::TextMuted)
+                                                            .with_tooltip(tooltip.clone()),
+                                                        ),
                                                 )
                                                 .when(*count > 0, |card| card.child(choices)),
                                         )

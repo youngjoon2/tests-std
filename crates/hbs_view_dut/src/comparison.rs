@@ -30,6 +30,28 @@ impl Comparison {
     pub fn empty() -> Self {
         Self(Vec::new())
     }
+    /// The width of the widest key in the UI font at body size: the form's key column
+    /// (package FU3-UI). Measured where the rows are prepared, off the foreground.
+    pub fn widest_key(
+        &self,
+        metrics: hbs_ui::metrics::UiMetrics,
+        fonts: std::sync::Arc<gpui::TextSystem>,
+    ) -> gpui::Pixels {
+        let text = gpui::WindowTextSystem::new(fonts);
+        let font = gpui::font(hbs_ui::metrics::FONT_FAMILY);
+        let size = gpui::px(metrics.body_size());
+        self.0
+            .iter()
+            .map(|row| {
+                let run = gpui::TextRun {
+                    len: row.label.len(),
+                    font: font.clone(),
+                    ..Default::default()
+                };
+                text.layout_line(&row.label, size, &[run], None).width
+            })
+            .fold(gpui::px(0.), gpui::Pixels::max)
+    }
     pub fn unavailable(lang: hbs_ui::UiLanguage, current: &ProfileFields) -> Self {
         Self(
             current

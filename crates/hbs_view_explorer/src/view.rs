@@ -780,6 +780,31 @@ fn shown_snapshot(state: &ProjectState) -> Option<&Arc<ProjectSnapshot>> {
     }
 }
 
+/// A glyph of the folder view's root row, as the tree draws its rows' glyphs: the row icon size
+/// in a slot of the icon size, named by `selector` for the tests.
+fn root_glyph(
+    icon: hbs_ui::icons::Icon,
+    token: Token,
+    selector: &'static str,
+    style: &hbs_ui::UiStyle,
+) -> gpui::Div {
+    let metrics = style.metrics;
+    let glyph = px(metrics.row_icon_size());
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(metrics.icon_size()))
+        .child(
+            div()
+                .debug_selector(move || selector.to_owned())
+                .flex()
+                .size(glyph)
+                .child(icon.draw(style.theme, token, metrics).size(glyph)),
+        )
+}
+
 /// The state line of a state (49.7 item 1).
 fn state_message(lang: hbs_ui::UiLanguage, state: &ProjectState) -> Option<SharedString> {
     match state {
@@ -929,15 +954,24 @@ impl Render for ExplorerView {
                                 cx.stop_propagation();
                             }
                         })
-                        .child(
-                            (if open {
+                        // The tree rows' glyphs (the mock's `.row .chev` and `.row .ico`): a
+                        // muted chevron and the folder at 0.85 rem in the rows' 1 rem slots.
+                        .child(root_glyph(
+                            if open {
                                 hbs_ui::icons::Icon::Down
                             } else {
                                 hbs_ui::icons::Icon::Right
-                            })
-                            .draw(theme, Token::Icon, metrics),
-                        )
-                        .child(hbs_ui::icons::Icon::Folder.draw(theme, Token::Icon, metrics))
+                            },
+                            Token::IconMuted,
+                            "project-root-chevron",
+                            &style,
+                        ))
+                        .child(root_glyph(
+                            hbs_ui::icons::Icon::Folder,
+                            Token::Icon,
+                            "project-root-icon",
+                            &style,
+                        ))
                         .child(name),
                 )
             })

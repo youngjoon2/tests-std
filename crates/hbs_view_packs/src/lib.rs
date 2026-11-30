@@ -84,6 +84,26 @@ fn icon_row(
         .child(TruncatedLabel::new(id, text, look.clone()).content_style(false))
         .into_any_element()
 }
+/// A detail line without a key, `content`, at the key column of the rows above: the 10 DIP inset
+/// of a section's rows (package FU3-UI, owner check 3: the Drivers and Types lines stood 10 DIP
+/// left of the Pack section's keys). The content carries `pack-detail-line-{i}` for the tests.
+fn key_column(i: usize, style: hbs_ui::UiStyle, content: gpui::AnyElement) -> gpui::AnyElement {
+    div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .items_center()
+        .px(style.metrics.scaled_px(10.))
+        .child(
+            div()
+                .debug_selector(move || format!("pack-detail-line-{i}"))
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .child(content),
+        )
+        .into_any_element()
+}
 /// The words the pack manager shows of a pack's state (package AIC-F fix round 2, H2: the
 /// words of `list_packs`' `state`).
 pub fn state(lang: hbs_ui::UiLanguage, s: PackState) -> &'static str {
@@ -274,31 +294,41 @@ impl PacksPanel {
                             gpui::px(90.),
                         )
                         .into_any_element(),
-                    Some(line) if line.icon == Some(Icon::Info) => div()
-                        .flex()
-                        .items_center()
-                        .gap(style.metrics.scaled_px(5.))
-                        .child(Icon::Info.draw(
-                            style.theme,
-                            hbs_ui::theme::Token::TextMuted,
-                            style.metrics,
-                        ))
-                        .child(
-                            TruncatedLabel::new(
-                                ("pack-detail-label", i),
-                                line.text.clone(),
-                                row_look.clone(),
-                            )
-                            .secondary()
-                            .color(hbs_ui::theme::Token::TextMuted),
-                        )
-                        .into_any_element(),
-                    Some(line) => icon_row(
-                        ("pack-detail-label", i),
-                        line.text.clone(),
-                        line.icon,
+                    // A line without a key stands at the key column of the rows above, the
+                    // 10 DIP inset of a section's rows (package FU3-UI, owner check 3).
+                    Some(line) if line.icon == Some(Icon::Info) => key_column(
+                        i,
                         style,
-                        &row_look,
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(style.metrics.scaled_px(5.))
+                            .child(Icon::Info.draw(
+                                style.theme,
+                                hbs_ui::theme::Token::TextMuted,
+                                style.metrics,
+                            ))
+                            .child(
+                                TruncatedLabel::new(
+                                    ("pack-detail-label", i),
+                                    line.text.clone(),
+                                    row_look.clone(),
+                                )
+                                .secondary()
+                                .color(hbs_ui::theme::Token::TextMuted),
+                            )
+                            .into_any_element(),
+                    ),
+                    Some(line) => key_column(
+                        i,
+                        style,
+                        icon_row(
+                            ("pack-detail-label", i),
+                            line.text.clone(),
+                            line.icon,
+                            style,
+                            &row_look,
+                        ),
                     ),
                     None => div().into_any_element(),
                 },
@@ -809,6 +839,7 @@ impl Render for PacksPanel {
                 .child(dialog);
         }
         div()
+            .debug_selector(|| "pack-manager".into())
             .size_full()
             .min_h_0()
             .flex()

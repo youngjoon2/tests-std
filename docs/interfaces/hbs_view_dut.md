@@ -77,3 +77,7 @@ pub struct NewProjectOffer { pub name: String, pub detail: Option<String>, pub r
 조립은 `DutView::editor_toolbar`에 문서 경로를 넘겨 경로 및 열기·되돌리기·다시하기·저장을 셸의 하위 보기 선택과 같은 도구 줄에 놓는다.
 
 폼의 속성명은 흐린 글이며 값들은 같은 열에서 시작한다.
+
+## 꾸러미 FU3-UI: 폼의 키 칸
+
+키 칸은 견본의 `.sect-r` 130 DIP 이상이고, 보이는 행 가운데 가장 긴 키만큼 넓다(행의 45% 안). 가장 긴 키의 폭은 행을 지을 때 그 행들과 함께 배경에서 UI 글꼴 본문 크기로 잰다(`Comparison::widest_key`). 화면 언어나 글꼴 크기가 바뀌면 다시 잰다. 앞에는 130 DIP로 고정이라 `role.probe.flash_region…`처럼 긴 키가 잘리고 값 칸은 비어 있었다. 전체 키는 여전히 툴팁에도 있다. 시험: `tests/fields/layout.rs`의 `a_long_profile_key_is_drawn_whole_and_short_keys_keep_the_mocks_column`.

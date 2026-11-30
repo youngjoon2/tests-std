@@ -119,3 +119,7 @@ pub const SIMULATION_SESSION: UiPhrase;                                         
 수동 요청의 역할과 멤버는 이름표가 들어간 선택 칸으로, 매개변수는 이름과 입력값을 한 줄로 표시한다. 시뮬레이션에서는 수동 송신이 비활성인 이유를 보인다. 벤치에서는 읽기와 동작이 서로 다른 요청이므로 선택을 유지한다.
 
 관측 표의 가로 막대로 Age와 Strip까지 이동한다. 역할·멤버 콤보는 UI 글 크기다. 수동 세션 한계는 패널 머리의 더 보기 항목이다. 조립은 `manual_limit_menu`로 항목을 얻고 `toggle_manual_limit`로 같은 폼을 열고 닫는다. 시뮬레이션에서는 사유와 함께 비활성이다.
+
+## 꾸러미 FU3-UI: 수동 줄의 열
+
+표 아래의 줄(벤치 상태, 수동 줄 `Manual` / `수동 조작`, 요약, 이유)은 표의 글 열에서 시작한다: 머리의 10 DIP와 칸의 안쪽 0.25 rem이다(견본에서 수동 줄과 표의 칸은 같은 10 px 열). 앞은 표 글보다 3~4 DIP 왼쪽이었다. 시험: `tests/form/controls.rs`의 `the_manual_row_starts_at_the_tables_text_column`(UI 14와 18).

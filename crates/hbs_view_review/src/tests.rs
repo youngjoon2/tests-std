@@ -541,3 +541,109 @@ fn five_proposed_files_show_the_review_list_vertical_scrollbar(cx: &mut TestAppC
         );
     }
 }
+
+/// Package FU3-UI (owner check 3, the mock's review: the fragment's head `padding: 4px 12px 4px
+/// 30px` with a muted `line 24`, and `.diffl` lines whose bands span the pane): the chosen
+/// fragment's place is in the secondary size, 30 DIP in; its comparison lines run across the
+/// detail's whole width. At UI 14 and 18. Catches the body-size place 12 DIP in and the lines
+/// inset 12 DIP on both sides of before.
+#[test]
+fn the_fragment_head_is_secondary_and_its_lines_run_across_the_detail() {
+    for base_size in [14, 18] {
+        let mut app = TestAppContext::single();
+        app.update(|cx| {
+            install_keymap(cx);
+            hbs_ui::install_text_input_keymap(cx).unwrap();
+        });
+        let model = app.new(Assist::new);
+        let base = TextBuffer::new(
+            TextDocument::parse(b"test Example\n  step A\n    wait 1 s\n").unwrap(),
+        );
+        let doc = ReviewedDocument::prepare(
+            Proposal {
+                id: AttachmentId(1),
+                base_revision: base.revision(),
+                base: base.snapshot(),
+                target: Arc::new(
+                    TextDocument::parse(b"test Example\n  step A\n    wait 5 s\n").unwrap(),
+                ),
+            },
+            ReviewKind::Script,
+            |_| Ok(Assessment::default()),
+        )
+        .unwrap();
+        let review = ReviewSnapshot::prepare(vec![ReviewFile {
+            id: AttachmentId(1),
+            name: "example.hbt".into(),
+            comparison: Ok(doc),
+        }]);
+        let line = Agent::Claude
+            .resolve(AgentInputs::<()> {
+                claude: Ok(Path::new(r"C:\EXAMPLE\peer.exe").into()),
+                codex: Err(()),
+                copilot: Err(()),
+                local_app_data: Err(()),
+            })
+            .unwrap();
+        model.update(&mut app, |a, cx| {
+            let t = a.ask_to_launch(line, cx).unwrap();
+            a.accept_launch(&t, cx).unwrap();
+            a.opened(&t, cx);
+            let turn = a.begin_prompt("review".into(), cx).unwrap();
+            assert!(a.finish_reviewed_turn(&turn, &acp::StopReason::EndTurn, review, cx));
+        });
+        let m = model.clone();
+        let window = app.open_window(size(px(620.), px(720.)), move |w, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+            appearance.update(cx, |a, cx| {
+                let font = hbs_ui::metrics::FontSize::new(base_size).unwrap();
+                a.set_fonts(font, hbs_ui::metrics::FontSize::CONTENT_DEFAULT, cx);
+                a.set_language(hbs_ui::UiLanguage::English, cx);
+            });
+            ReviewPanel::new(m, appearance, cx)
+        });
+        let panel = window.root(&mut app).unwrap();
+        let mut cx = VisualTestContext::from_window(window.into(), &app);
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            panel
+                .read(cx)
+                .list
+                .clone()
+                .update(cx, |l, cx| l.select(0, cx).unwrap());
+        });
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        let scale = base_size as f32 / 14.;
+        let detail = cx.debug_bounds("review-detail").unwrap();
+        let lines = cx.debug_bounds("review-detail-lines").unwrap();
+        assert!(
+            (lines.left() - detail.left()).abs() <= px(0.5)
+                && (detail.right() - lines.right()).abs() <= px(0.5),
+            "{lines:?} in {detail:?}"
+        );
+        let place = cx.debug_bounds("review-fragment-place").unwrap();
+        assert!(
+            (place.left() - detail.left() - px(30. * scale)).abs() <= px(0.5),
+            "{place:?}"
+        );
+        let secondary = cx.update(|w, _| {
+            w.text_system()
+                .shape_line(
+                    "line 3".into(),
+                    px(base_size as f32 * 0.78),
+                    &[gpui::TextRun {
+                        len: "line 3".len(),
+                        font: gpui::font(hbs_ui::metrics::FONT_FAMILY),
+                        ..Default::default()
+                    }],
+                    None,
+                )
+                .width
+        });
+        assert!(
+            (place.size.width - secondary).abs() <= px(1.),
+            "{place:?} for {secondary:?}"
+        );
+    }
+}

@@ -259,3 +259,7 @@ pub type StartedByWords = Rc<dyn Fn(&RunView, UiLanguage) -> Option<(SharedStrin
 실행 설정 Tests의 파일 옆 제목은 본문 크기의 흐린 글이다. Run과 Inspect의 내용이 넘치면 해당 열의 세로 막대로 이동한다. DUT 키는 단일 실행·여러 프로필 실행·실행 전 모두 프로필 이름으로 보이고 파일은 툴팁에서 읽는다. Running의 test·step·group은 두 언어 모두 스크립트 낱말 그대로다. 중단점의 한국어 툴팁은 `25줄에서 멈춤` 꼴이다.
 
 Inspect의 자원을 보유한 시험은 스크립트 낱말 `test`로 표시한다. 한국어에서도 같다.
+
+## 꾸러미 FU3-UI: 여러 프로필 실행의 키 칸
+
+DUT profiles 구역의 행은 실행이 하나이든 여럿이든 Run 구역과 같은 키 칸(58 DIP, 비례)을 쓴다(견본의 Run과 DUT profiles가 같은 키 열). 앞에는 여러 프로필의 행이 130 DIP 키 칸이라 상태가 약 72 DIP 오른쪽에서 시작했다. 시험: `tests/run/fx_start.rs`의 `the_profile_rows_of_a_series_share_the_run_sections_key_column`.

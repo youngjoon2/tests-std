@@ -415,3 +415,31 @@ fn selected_other_document_owns_help_and_non_command_state(cx: &mut TestAppConte
     );
     harness.finish();
 }
+
+/// Package FU3-UI (owner check 3, the mock's Command panel `.help { padding: 12px 14px }`): the
+/// panel's first line stands 14 DIP in from its side and 12 DIP below its top, at UI 14 and 18.
+/// Catches the 7 DIP padding of before.
+#[gpui::test]
+fn the_panel_keeps_the_mocks_padding(cx: &mut TestAppContext) {
+    let mut harness = open(cx, b"test First\n  wait 1 s\n");
+    publish(&mut harness, PlanAnswer::NotACommand);
+    for base in [14, 18] {
+        harness.set_fonts(base);
+        harness.draw();
+        let panel = harness.cx.debug_bounds("command-panel").unwrap();
+        let badge = harness
+            .cx
+            .debug_bounds("status:info.svg:명령 줄 아님")
+            .unwrap();
+        let scale = base as f32 / 14.;
+        assert!(
+            (badge.left() - panel.left() - gpui::px(14. * scale)).abs() <= gpui::px(0.5),
+            "{badge:?} in {panel:?}"
+        );
+        assert!(
+            (badge.top() - panel.top() - gpui::px(12. * scale)).abs() <= gpui::px(0.5),
+            "{badge:?} in {panel:?}"
+        );
+    }
+    harness.finish();
+}

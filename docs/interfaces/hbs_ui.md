@@ -3247,3 +3247,14 @@ Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`
 - 폼을 제공하는 뷰는 `hbs_ui::modal::DialogFrame::new(style, title, body, on_cancel)`을 그린다. `title`은 현재 언어의 제목, `body`는 폼과 그 스크롤 영역이다. `on_cancel: Fn(&mut Window, &mut App) + 'static`에 취소 동작을 준다. 머리 오른쪽의 × Esc와 자식이 처리하지 않은 Escape가 이 동작을 한 번 부른다. `.status(text)`는 바닥 왼쪽의 흐린 보조 글, 반복 가능한 `.left(element)`와 `.right(element)`는 왼쪽·오른쪽 순서대로 놓이는 동작이다. 이전은 왼쪽, 취소와 주 동작은 오른쪽에 둔다. 뷰가 단추의 가용성과 저장·취소를 결정하고, 셸의 `overlay_layer`가 뒤를 가리는 막과 위치를 정한다.
 
 편집기 줄 번호 칸은 최소 56 DIP이며 숫자는 오른쪽에 맞춘다. 줄 번호 오른쪽과 코드 사이에는 14 DIP가 있다. 큰 줄 번호나 중단점·실행 위치 표시가 있으면 필요한 만큼 칸을 넓힌다.
+
+## 꾸러미 FU3-UI: 트리 행의 표지와 구역 머리의 (i), 펼침 칸 없는 목록
+
+소유자 확인(조율 가지 `packages/UIX/owner-check.md` 3절)의 경미한 차이를 확정 견본 6판(`ui-mock.html`)의 `.row .chev`, `.row .ico`, `.lsec`에 맞춘다.
+
+- **`UiMetrics::row_icon_size()`**: 0.85 rem(UI 14에서 약 12 DIP). 견본의 `.row .ico`다. 트리 행의 펼침표와 행 아이콘은 이 크기로 그리고, 행의 1 rem 칸(`icon_size`) 가운데에 놓는다. 칸은 그대로라 이름의 자리가 바뀌지 않는다. 시험 선택자는 펼침표 `tree-chevron-glyph-{index}`, 행 아이콘 `tree-icon-{index}`다.
+- **펼침표의 색**: `icon.muted`(견본의 `.row .chev`, `.lsec`의 흐린 색). 행 아이콘의 색은 그대로 `row_icon_color`가 고른다.
+- **`UiMetrics::section_info_size()`, `section_info_gap()`**: 구역 머리 뒤의 (i)는 0.8 rem이고 머리 글에서 6 DIP(UI 14 기준, 비례) 떨어진다. 견본의 `.lsec .info .ico`와 `.lsec`의 gap이다. 앞에는 10 DIP의 표지가 행의 간격(0.25 rem)만큼 떨어졌다.
+- **`TreeSource::reserve_chevron_space(index) -> bool`**: 기본 `true`. 펼칠 일이 없는 잎만의 목록(결과 이력 같은 것)은 `false`를 주어 행이 펼침 칸 없이 행의 안쪽 여백에서 시작한다(견본의 이력 행, UIX의 G7②). 펼칠 수 있는 행과 걸린 행은 답과 상관없이 칸을 둔다.
+- 시험: `src/tree.rs`의 `row_glyphs_are_the_mocks_size_in_their_slot`(UI 12·14·18에서 표지의 크기와 칸 가운데), `the_section_mark_stands_apart_from_its_heading`((i)의 크기와 간격), `a_flat_list_without_chevron_slots_starts_its_labels_at_the_padding`.
+- 그리는 방식의 정합: 탐색의 폴더 보기 뿌리 행(`hbs_view_explorer`)도 같은 크기와 색으로 그린다(`hbs_view_explorer.md`의 「꾸러미 FU3-UI」).
