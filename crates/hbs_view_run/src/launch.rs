@@ -277,6 +277,11 @@ impl Launch {
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
         self.available(cx)?;
+        if !start.selected.is_file() {
+            return Err(error(crate::words(|lang| {
+                hbs_schema::language::StatusWord::NoSuchFileInTheProject.label_with(lang.labels())
+            })));
+        }
         let Some(profile) = self.context.read(cx).snapshot().dut.clone() else {
             return Err(error(crate::words(|lang| {
                 lang.label("no DUT profile selected", "DUT 프로필을 고르지 않음")

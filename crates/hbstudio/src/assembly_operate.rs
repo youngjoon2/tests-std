@@ -445,7 +445,7 @@ impl Assembly {
                         "열린 프로젝트가 바뀜",
                     )));
                 }
-                self.argument_state(&operation, &paths.names, cx)
+                self.argument_state(&operation, &paths, cx)
                     .map_err(OperationRefusal::Words)?;
                 Ok(paths)
             });
@@ -750,17 +750,18 @@ impl Assembly {
     fn argument_state(
         &self,
         operation: &Operation,
-        paths: &[PathBuf],
+        checked: &paths::Checked,
         cx: &App,
     ) -> Result<(), Words> {
+        let paths = &checked.names;
         use Operation as O;
         match operation {
             O::StartSimulation(start) => {
-                self.run_file_state(&start.file, paths, cx)?;
+                self.run_file_state(&start.file, checked, cx)?;
                 self.start_state(operation, cx)
             }
             O::StartBenchRun(start) => {
-                self.run_file_state(&start.file, paths, cx)?;
+                self.run_file_state(&start.file, checked, cx)?;
                 self.start_state(operation, cx)
             }
             O::ChooseDut { profile } => self.file_choice(profile, true, cx).map(|_| ()),
@@ -780,7 +781,7 @@ impl Assembly {
                     &context,
                     cx,
                 ))?;
-                self.run_file_state(file, paths, cx)?;
+                self.run_file_state(file, checked, cx)?;
                 self.chosen_profile(profile.as_deref(), cx)?;
                 match paths.first().and_then(|p| self.document_at(p, cx)) {
                     Some(_) => Ok(()),
@@ -904,13 +905,11 @@ impl Assembly {
     }
 
     /// A run's file (4.4): a saved test file of the project, without unsaved edits.
-    fn run_file_state(&self, given: &str, paths: &[PathBuf], cx: &App) -> Result<(), Words> {
-        let Some(path) = paths.first() else {
+    fn run_file_state(&self, given: &str, checked: &paths::Checked, cx: &App) -> Result<(), Words> {
+        checked.require_run_file(given)?;
+        let Some(path) = checked.names.first() else {
             return Err(paths::with_path(StatusWord::NoSuchFileInTheProject, given));
         };
-        if !path.is_file() {
-            return Err(paths::with_path(StatusWord::NoSuchFileInTheProject, given));
-        }
         if self.document_at(path, cx).is_some_and(|d| d.dirty) {
             return Err(render(|lang| {
                 hbs_ui::ui_format!(lang, "Unsaved edits {given}", "저장 안 된 편집 {given}")

@@ -196,6 +196,21 @@ pub(super) struct Checked {
     pub(super) project: Option<PathBuf>,
 }
 
+impl Checked {
+    pub(super) fn require_run_file(&self, given: &str) -> Result<(), Words> {
+        if self
+            .files
+            .first()
+            .and_then(Option::as_deref)
+            .is_some_and(hbs_workspace::HeldPath::is_file)
+        {
+            Ok(())
+        } else {
+            Err(with_path(StatusWord::NoSuchFileInTheProject, given))
+        }
+    }
+}
+
 pub(super) fn check(args: &[PathArg], rules: &PathRules, save: bool) -> Result<Checked, Words> {
     checked_with(args, rules, save, || {})
 }
@@ -283,6 +298,38 @@ fn checked_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_run_requires_the_file_handle_even_if_the_name_now_exists() {
+        let project = hbs_testkit::scratch_dir("run-input-EXAMPLE");
+        let rules = PathRules {
+            project: Some(project.clone()),
+            conversations: None,
+            recent: None,
+        };
+        let given = "sample.hbt";
+        let args = [PathArg {
+            kind: PathKind::Project,
+            given: given.into(),
+        }];
+        let parent_only = check(&args, &rules, false).unwrap();
+        std::fs::write(project.join(given), b"EXAMPLE").unwrap();
+        let refused = Err(with_path(StatusWord::NoSuchFileInTheProject, given));
+        assert_eq!(parent_only.require_run_file(given), refused);
+        drop(parent_only);
+        assert_eq!(
+            check(&args, &rules, false).unwrap().require_run_file(given),
+            Ok(())
+        );
+        std::fs::remove_file(project.join(given)).unwrap();
+        std::fs::create_dir(project.join(given)).unwrap();
+        assert_eq!(
+            check(&args, &rules, false).unwrap().require_run_file(given),
+            refused
+        );
+        std::fs::remove_dir_all(project).unwrap();
+    }
 
     #[cfg(windows)]
     #[test]

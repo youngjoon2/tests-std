@@ -8,6 +8,7 @@ use std::sync::{Mutex, MutexGuard};
 pub struct HeldPath {
     path: PathBuf,
     file: Option<Mutex<File>>,
+    regular_file: bool,
     parent_exists: bool,
     _parents: Vec<File>,
 }
@@ -25,6 +26,11 @@ impl HeldPath {
             .map_err(|_| io::Error::other("file reader interrupted"))?;
         reader.rewind()?;
         Ok(reader)
+    }
+
+    /// Whether the selected handle belongs to a regular file, as observed when opened.
+    pub fn is_file(&self) -> bool {
+        self.regular_file
     }
 
     pub fn parent_exists(&self) -> bool {
@@ -115,6 +121,11 @@ impl HeldPath {
         };
         Ok(Self {
             path,
+            regular_file: file
+                .as_ref()
+                .map(File::metadata)
+                .transpose()?
+                .is_some_and(|m| m.is_file()),
             file: file.map(Mutex::new),
             parent_exists: missing.is_empty(),
             _parents: parents,
