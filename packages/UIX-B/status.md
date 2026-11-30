@@ -1,6 +1,14 @@
 # UIX-B 진행
 
+## 마지막 고침 완료 · d98a5b46
+
+- 최종 커밋 `d98a5b46c4125689be363597e1b1b484ea33bc9f`. `dc896ddf`를 합친 뒤 1400 DIP +4에서 폴더·파일·범위와 팩 상태가 함께 보임을 확인했다. [CSV 장면](../../../g2/target/uix/shots/uc04-csv-table-en-dark-zoom+4.png)
+- 담당 15개 크레이트 시험 925개, Clippy, 1400·1600 DIP 조립 시험 및 언어 검사 통과. 12개 장면의 서로 다른 그림 57장을 촬영했다. 영어 Results는 준비 조건에서 멈췄고 한국어 두 테마는 촬영했다.
+- 핵심 gate FAIL. 조립 시험 376개 통과·4개 실패. DUT 파일 이름, CSV 세부 열, 수동 줄의 예전 아이콘, 영어 `stopped` 기대값이다. UIX가 F17 머리 메뉴를 연결하고 조립에서 다시 확인한다. [보고와 문서 몫](report.md) · [gate 로그](../../../g2/target/fix5-final-core.log)
+
 ## 마지막 고침 · 2b559804
+
+- 뷰와 계약 수정 `9aca3641`을 커밋하고 주도 세션이 알린 조립 커밋 `dc896ddf`를 `9c5c436e`에서 충돌 없이 합쳤다. 1400·1600 DIP의 실제 조립 시험 둘이 통과했다. +4 CSV 그림에서 `t… › a… › 1`과 `Product location (unverified)`가 함께 보인다. F19의 새 +4 세 장도 g2에서 촬영했다. [CSV +4](../../../g2/target/uix/shots/uc04-csv-table-en-dark-zoom+4.png) · [조립 시험](../../../g2/target/fix5-crumb3.log)
 
 - 독립 항목 첫 커밋 `4e416105`. 주도 세션이 지정한 키트 `6e81b9d86bb0a2c83d74f6bfdf3ec8487badb2a8`를 `ae78fac5`에서 충돌 없이 병합했다. F1·F2·F13·F16을 연결하고 실제 장면과 함께 검증 중이다.
 - F10 촬영 조립 인계. `hbstudio/examples/uix/scenes.rs`의 uc08-results 준비 조건이 영어 `stopped`를 찾고 있어 J61의 `Stopped` 화면에서 시간 초과했다. 한국어 장면 및 뷰 시험은 별도 확인한다.
