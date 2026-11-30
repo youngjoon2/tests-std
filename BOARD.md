@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-30 | main@b93b2d44(origin 같음) | 도는 꾸러미: 없음. 두 번째 블랙박스 검토 BB2와 그 고침 둘이 끝났다(아래 「BB2」 절)
+updated: 2026-12-01 | main@b93b2d44(origin 같음) | 도는 꾸러미: FU3 물결 1(FU3-PLAN g1, FU3-UI g2, FU3-ENG n1, FU3-TOOL n4, Opus 에이전트). 다음은 FU3-DOC, 그 뒤 독립 리뷰(아래 「FU3」 절)
 
 **지금.** 단계 0~7, 전체 검토와 수정 물결, cmd 준비, 블랙박스 검증, AI 조작과 그 후속, 문서 정리가 모두 main에 들어갔다. 그 뒤 소유자 요청의 DOC-SET(문서 여덟), 소유자 답 L1~L3의 꾸러미 넷, 그리고 소유자 지시 "계정 전환했으니 계속 진행"(2026-11-29)으로 경미한 후속 후보를 정리한 FU 열(아래)이 들어갔다. 이어받는 사람은 main의 `docs/process/handover.md`(이어받기 안내, 기준 `2461e1b`)부터 읽는다. 남은 것은 소유자 확인, 실장비, 소유자의 결정, 하지 않기로 한 계약 변경 후보와 경미한 후속 후보다(이어받기 안내 3절). 새 꾸러미는 소유자의 방향을 받은 뒤에 띄운다.
 
@@ -14,6 +14,7 @@ updated: 2026-11-30 | main@b93b2d44(origin 같음) | 도는 꾸러미: 없음. �
 - 2026-11-29: "한가지 지침사항 추가할게. 커밋 메시지는 영어로 진행해줘." 이어서 "by claude 같은거 넣지 말고 그냥 핵심내용들만 넣어줘." → 영어, 핵심 내용만, 귀속 줄 없음. AGENTS.md Rev 21, lead.md 15절. 주도 세션과 두 Codex 세션 모두. 그 전의 커밋은 그대로.
 - 2026-11-29: "codex 세션 하나 더열었어. astra 6.2 ultra 세션이고, 두개의 codex 세션 사용해서 병렬로 진행할 수 있으면 진행해줘." → UIX를 뼈대(UIX, w1:p2)와 내용 화면(UIX-B, w1:p8)으로 나눔.
 - 2026-11-30: "기능 및 UI/UX 요구사항서를 코덱스에 넘겨서 블랙박스 검증 및 리뷰진행해줘" → 꾸러미 BB2-UI(화면과 UX, w1:p2)와 BB2-FN(기능, w1:p8). 공통 packages/BB2/common.md. 기준 main 66de98ec. 두 세션의 주간 한도 91%(2026-12-07 재설정).
+- 2026-12-01: "남은 것 모두 진행, 그리고 문서정리해주고, 독립 리뷰 진행해줘" → 꾸러미 FU3(물결 1 넷, 물결 2 FU3-DOC), 그 뒤 독립 리뷰. 공통 `packages/FU3/common.md`. 구현은 주도 세션이 띄운 Opus 에이전트다(두 Codex 세션은 주간 한도가 거의 참). 「하지 않기로 함」인 계약 변경 후보와 소유자 몫(눈, 실장비, 실제 AI)은 그대로 둔다.
 - 2026-11-30: 소유자 리뷰(UIX 52a9d8d로 지은 앱): 처음 켤 때 왼쪽 Bench Configuration의 단추 늘어놓음, Run history만 큰 글자(글자 크기 일관성), Ctrl+= / Ctrl+- 확대·축소(Zed, VS Code처럼), 이어서 "UI/UX가 제안해준 것과 다른부분들이 있어보이는데 확인후 꼼꼼하게 개선해줘". ADR 0054(main 748106a, 68a02bd). 견본과 화면별 대조 189줄, 두 Codex 세션이 나눠 고침.
 - 2026-11-29: 소유자가 앱을 띄워 보고 "GUI가 너무 허접한데? 이게 완성된거야?". 지적 넷(메뉴 막대, 왼쪽 프로젝트 트리, Zed다운 모양, 단추의 입체감)과 "codex에 맡겨서 개선". 설계안 승인 "좋아 개선안을 codex로 넘겨서 통째로 넘겨서 진행해줘. 모두 완료되면 한번에 리뷰진행. 직접 GUI를 실행해보면서 의도대로 구현되었는지 테스트할 수 있어야해", "사용 언어는 영어를 기본으로 진행해줘.", "codex 는 현재 herdr에 띄워져있는 astra 6.2 ultra 세션으로 진행", GUI 권한의 답 "찍기만 (권장)". ADR 0051, 0052. 꾸러미 UIX. 리뷰용 앱은 main `target\app\`(ff9eff7 판, 토글 변경 전).
 
@@ -101,6 +102,18 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | BB2-FIX-FN | FN-F1~F6, UI-F8(차단 셋: 프로젝트 밖 경로, 롤백, 경계 검사), 계약 59의 두 줄. 수정 회차 둘(J68~J72), 교차 검토 PASS f9b1ff17 | g2, Codex w1:p8 | merged | 9965fd4b |
 | BB2-FIX-UI | UI-F1~F7, F9~F13, 문서 넷(FS-DUT-10과 설계 10장 표, FS-DUT-6과 설명서, UX §2.1.2, 설명서 CSV). 끝 1ea95dff(자기 gate PASS 3,197, main 사본 핵심 gate PASS) | g1, Codex w1:p2 | merged | b93b2d44(전체 gate PASS 6,663) |
 
+## 남은 후속의 정리 FU3 (2026-12-01)
+소유자 요청 "남은 것 모두 진행, 그리고 문서정리해주고, 독립 리뷰 진행해줘". 공통 `packages/FU3/common.md`, 판정 `packages/FR/judgment.md`의 「FU3」. 기준 main b93b2d44.
+
+| id | 내용 | 차선 | 상태 | 다음 |
+|---|---|---|---|---|
+| FU3-PLAN | J47 CSV 대응 없음의 사유, J67·review-2 F10 계획·변환의 구조를 뷰에, 동작 아래 창의 표기(J74), R1~R3, 단계·다이어그램·CSV 거부 화면의 경미 | g1, Opus | running | 인수 → main 사본 핵심 gate → 병합 |
+| FU3-UI | 견본과의 경미(트리·패널·검토·팩·아래 패널·권한 카드·확대 장면), 낡은 결과의 구분, 꺼진 동작마다 이유, 장면 결정성, fx_ask3·operate 시험의 사건 촉발, 작은 글과 `read_profile_chain_in` 거두기, `hbstudio.md`의 `Path::is_file` | g2, Opus | running | 같음 |
+| FU3-ENG | 엔진 끝 코드(J73), 부하에 민감한 `hbs_cli` 시험 둘, 콘솔 언어의 적합성 이유, `WireError` 글 한 곳, 매니페스트 읽기 글 | n1, Opus | running | 별도 검토 PASS → 병합 |
+| FU3-TOOL | 앱 실행 폴더의 제3자 고지문(UIX J8), gate 자체 시험이 봄 | n4, Opus | running | 인수 → 병합 |
+| FU3-DOC | 문서 정리: 설명서·기능 사양서·코드 지도·이어받기 안내·설계 목차 D3 등을 물결 1과 BB2 뒤의 코드에 맞춤 | 물결 2 | 대기 | 물결 1 병합 뒤 |
+| 독립 리뷰 | main 66de98ec 이후 전체(BB2 고침, FU3, 문서)를 구현하지 않은 Opus 검토 에이전트가 렌즈별로 | — | 대기 | FU3-DOC 병합 뒤 |
+
 ## 소유자 결정 2026-11-29: 토글 스위치의 모서리
 판정 `packages/FR/judgment.md`의 「TGL-SOFT」.
 
@@ -115,11 +128,11 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 
 ## 세션
 - 주도 세션: w1:p1 (D:\hbstudio). 구현과 검토는 이 세션이 띄우는 Opus 5.5 에이전트.
-- Codex w1:p2(g1, 가지 pkg/BB2-FIX-UI), Codex w1:p8(g2, 가지 pkg/BB2-FIX-FN): 맡은 것 없음. 두 세션의 주간 한도는 약 91%(2026-12-07 재설정). 대기 중인 세션 w1:p3, w1:p4, w1:p9.
+- Codex w1:p2, Codex w1:p8: 맡은 것 없음(그 worktree g1·g2는 FU3의 Opus 에이전트가 쓴다). 두 세션의 주간 한도는 약 91%(2026-12-07 재설정). 대기 중인 세션 w1:p3, w1:p4, w1:p9.
 
 ## 운영 메모
 - D: 여유 약 570 GB(2026-11-29). cargo는 `tools\cargo.ps1`과 gate로만(빌드 자리 둘, 작업 수 2). gate에 Markdown 링크 단계 `links`가 있다(FU-TOOL): 문서 꾸러미는 따로 링크를 검사하지 않아도 된다. 손으로 돌리는 시험과 clippy에는 `--all-features`(`AGENTS.md` 6절).
-- worktree: g1(pkg/BB2-FIX-UI, Codex w1:p2), g2(pkg/BB2-FIX-FN, Codex w1:p8). 둘 다 병합되어 깨끗하다. 다음 꾸러미는 main에서 가지를 다시 만든다. n1(pkg/BB-X), n4(pkg/GEN-V), n5(pkg/GEN-X)는 Codex 때의 검토 worktree이고 깨끗함(target 각 0.5~0.6 GB). 지우는 것은 소유자에게 묻고 한다.
+- worktree: g1(pkg/FU3-PLAN), g2(pkg/FU3-UI), n1(pkg/FU3-ENG), n4(pkg/FU3-TOOL). 모두 Opus 에이전트가 쓴다. n5(pkg/GEN-X)는 옛 검토 worktree이고 깨끗하다. 하위 에이전트는 보고를 자기 worktree의 `target\fu3\report.md`에 쓰고, 주도 세션이 꾸러미 폴더로 옮긴다. n1(pkg/BB-X), n4(pkg/GEN-V), n5(pkg/GEN-X)는 Codex 때의 검토 worktree이고 깨끗함(target 각 0.5~0.6 GB). 지우는 것은 소유자에게 묻고 한다.
 - 하위 에이전트는 조율 폴더에 보고를 쓰지 못한다. 마지막 메시지의 보고 본문을 주도 세션이 `report.md`로 옮긴다. 옮기기 전에 사용자 경로를 가린다.
 - gate 정책이 바뀐 뒤 그 전 base의 꾸러미 트리는 인수 gate에서 낡은 정책으로 걸린다(FU-LANG, FU-RUN2): main을 그 가지에 합치고 범위의 base를 옮긴다.
 - 띄우는 글에 넣는다: 파일은 절대 경로로, 자기 worktree 밖(특히 `D:\hbstudio`)을 고치지 않음(APP-DIR의 변이 시험이 상대 경로로 main 트리의 한 줄을 1분쯤 바꿨다가 되돌린 일, 판정 파일), `.cmd`는 Git Bash로 고치지 않음.
