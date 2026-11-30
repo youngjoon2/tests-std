@@ -229,4 +229,55 @@ fn image_override_hash_is_recorded_and_a_profile_pin_still_refuses_it() {
             .any(|image| image.name.as_str() == "app" && image.input == expected)
     );
     assert!(events.iter().any(|event| matches!(event, EventBody::Refused(refused) if refused.preflight.iter().any(|reason| reason.kind == "image-digest-mismatch"))));
+
+    // The same override and fixed hash, with a test whose plan never loads the image.
+    fs::copy(support::built("hbs-sim.exe"), installed.join("hbs-sim.exe")).unwrap();
+    let unused = project.join("tests/unused.hbt");
+    fs::write(&unused, b"test Idle\n  step Wait\n    wait 1 ms\n").unwrap();
+    request.tests[0].path = unused;
+    request.out = root.join("unused-runs");
+    let mut err = Vec::new();
+    assert_eq!(
+        run(
+            &request,
+            &install,
+            &HostLimits::PRODUCT,
+            "2",
+            &mut Vec::new(),
+            &mut err
+        )
+        .unwrap(),
+        ExitCode::Clean,
+        "{}",
+        String::from_utf8_lossy(&err)
+    );
+    let lines = support::record_lines(&support::run_folder(&request.out));
+    let EventBody::Header(header) = hbs_wire::record::decode_line(&lines[0], &UnitTable::product())
+        .unwrap()
+        .value
+        .body
+    else {
+        panic!("missing header")
+    };
+    assert!(
+        header
+            .images
+            .iter()
+            .any(|image| image.name.as_str() == "app" && image.input == expected)
+    );
+}
+
+#[test]
+fn image_override_instructions_identify_the_plan_reference_and_recorded_digest() {
+    let manual = include_str!("../../../../docs/manual/README.md");
+    let section = manual
+        .split_once("#### 이미지 바꿔치기")
+        .unwrap()
+        .1
+        .split("#### ")
+        .next()
+        .unwrap();
+    for term in ["$dut.image.", "sha256", "기록 머리", "사용하지 않는"] {
+        assert!(section.contains(term), "missing {term}");
+    }
 }
