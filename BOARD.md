@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-01 | main@b93b2d44(origin 같음) | 도는 꾸러미: FU3 물결 1(FU3-PLAN g1, FU3-UI g2, FU3-ENG n1, FU3-TOOL n4, Opus 에이전트). 다음은 FU3-DOC, 그 뒤 독립 리뷰(아래 「FU3」 절)
+updated: 2026-12-01 | main@e9141a23(origin b93b2d44) | 도는 꾸러미: FU3 물결 1(FU3-PLAN g1, FU3-UI g2, FU3-ENG n1, FU3-TOOL n4, Opus 에이전트). 다음은 FU3-DOC, 그 뒤 독립 리뷰(아래 「FU3」 절)
 
 **지금.** 단계 0~7, 전체 검토와 수정 물결, cmd 준비, 블랙박스 검증, AI 조작과 그 후속, 문서 정리가 모두 main에 들어갔다. 그 뒤 소유자 요청의 DOC-SET(문서 여덟), 소유자 답 L1~L3의 꾸러미 넷, 그리고 소유자 지시 "계정 전환했으니 계속 진행"(2026-11-29)으로 경미한 후속 후보를 정리한 FU 열(아래)이 들어갔다. 이어받는 사람은 main의 `docs/process/handover.md`(이어받기 안내, 기준 `2461e1b`)부터 읽는다. 남은 것은 소유자 확인, 실장비, 소유자의 결정, 하지 않기로 한 계약 변경 후보와 경미한 후속 후보다(이어받기 안내 3절). 새 꾸러미는 소유자의 방향을 받은 뒤에 띄운다.
 
@@ -107,12 +107,13 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 
 | id | 내용 | 차선 | 상태 | 다음 |
 |---|---|---|---|---|
-| FU3-PLAN | J47 CSV 대응 없음의 사유, J67·review-2 F10 계획·변환의 구조를 뷰에, 동작 아래 창의 표기(J74), R1~R3, 단계·다이어그램·CSV 거부 화면의 경미 | g1, Opus | running | 인수 → main 사본 핵심 gate → 병합 |
+| FU3-PLAN | J47 CSV 대응 없음의 사유(`Unmapped`), J67·review-2 F10 계획·변환의 구조를 뷰에(`hbs_plan::words`, `csv_table`), 동작 아래 창의 표기(J74), R1~R3, 단계·다이어그램·CSV 거부 화면의 경미 | g1, Opus | merged(main fd9a222e. 끝 569927ec, 자기 gate PASS, main 사본 핵심 gate는 첫 실행에서 `hbs_cli` 팩 적합성 시험의 기한으로 FAIL(FU3-ENG L2로 넘김), 다시 PASS. 이의 셋과 요청 넷은 J77) | 물결 끝의 전체 gate |
 | FU3-UI | 견본과의 경미(트리·패널·검토·팩·아래 패널·권한 카드·확대 장면), 낡은 결과의 구분, 꺼진 동작마다 이유, 장면 결정성, fx_ask3·operate 시험의 사건 촉발, 작은 글과 `read_profile_chain_in` 거두기, `hbstudio.md`의 `Path::is_file` | g2, Opus | merged(main 0a894965. 끝 90f307f1, 자기 gate PASS 2,404, main 사본 핵심 gate PASS. 이의 셋 받아들임: 환영의 빈 상태, +4의 DUT 이름, 팩 관리자의 같은 이유 한 줄) | 물결 끝의 전체 gate |
-| FU3-ENG | 엔진 끝 코드(J73), 부하에 민감한 `hbs_cli` 시험 둘, 콘솔 언어의 적합성 이유, `WireError` 글 한 곳, 매니페스트 읽기 글 | n1, Opus | running | 별도 검토 PASS → 병합 |
-| FU3-TOOL | 앱 실행 폴더의 제3자 고지문(UIX J8), gate 자체 시험이 봄 | n4, Opus | done(ff74534b, main 사본 핵심 gate PASS, 자체 시험 408 PASS) | 물결의 마지막에 병합(gate 정책을 바꾸므로 다른 셋의 인수 뒤) |
-| FU3-LIC | 링크되는 의존성의 라이선스 본문을 앱 실행 폴더에(dependencies.md 5장, FU3-TOOL 요청 1), `hbs_ui/NOTICE.md`의 낡은 두 줄 | 물결 2 | 대기 | 물결 1 병합 뒤 |
-| FU3-DOC | 문서 정리: 설명서·기능 사양서·코드 지도·이어받기 안내·설계 목차 D3 등을 물결 1과 BB2 뒤의 코드에 맞춤 | 물결 2 | 대기 | 물결 1 병합 뒤 |
+| FU3-ENG | 엔진 끝 코드(J73, J75, J76), 부하에 민감한 `hbs_cli` 시험, 콘솔 언어의 적합성 이유, `WireError` 글 한 곳, 매니페스트 읽기 글 | n1, Opus | 수정 회차(별도 검토 수정 필요: F1~F8, 주도 세션의 L1·L2, `fix.md`). 끝 d12dd140 | 수정 → main 합치기 → 핵심 gate → 병합 |
+| FU3-TOOL | 앱 실행 폴더의 제3자 고지문(UIX J8), gate 자체 시험이 봄 | n4, Opus | merged(main e9141a23. 끝 ff74534b, main 사본 핵심 gate와 자체 시험 408 PASS) | FU3-ENG는 이 main을 합쳐 base를 옮긴다(gate 정책이 바뀜) |
+| FU3-KIT | 계획 낱말 한 곳(`hbs_workspace` → `hbs_plan::words`), `CsvTable`·`CsvRow`의 이름, 키트 `TruncatedLabel`의 글자 아래 잘림, Rows 행 높이, `hbs_ui/NOTICE.md`의 낡은 두 줄(J77) | 물결 2, g2 | 대기 | 물결 1의 전체 gate PASS 뒤 |
+| FU3-LIC | 링크되는 의존성의 라이선스 본문을 저장소와 앱 실행 폴더에, 어긋나면 gate 실패(dependencies.md 5장, FU3-TOOL 요청 1) | 물결 2, n4 | 대기 | 물결 1의 전체 gate PASS 뒤 |
+| FU3-DOC | 문서 정리: 설명서·기능 사양서·코드 지도·이어받기 안내·설계 목차 D3 등을 BB2와 FU3 뒤의 코드에 맞춤. 물결 1·2 보고의 「문서에 고칠 것」 | 물결 3 | 대기 | 물결 2 병합 뒤 |
 | 독립 리뷰 | main 66de98ec 이후 전체(BB2 고침, FU3, 문서)를 구현하지 않은 Opus 검토 에이전트가 렌즈별로 | — | 대기 | FU3-DOC 병합 뒤 |
 
 ## 소유자 결정 2026-11-29: 토글 스위치의 모서리
