@@ -162,9 +162,11 @@ tools\cargo.cmd clean
 .\ops\build-app.ps1
 ```
 
-- 스크립트가 놓인 worktree를 짓는다. 그 뿌리에서 `env.ps1`의 확인을 거친 뒤 `tools\cargo.ps1 build --release --locked`로 제품 실행 파일 여섯을 짓고(빌드 자리 하나를 위의 규칙대로 잡는다), worktree의 `target\app\`에 `hbstudio.exe`, `hbs.exe`, `hbs-sim.exe`, `hbs-driver-std.exe`, `hbs_knowledge_mcp.exe`, `hbs_control_mcp.exe`, `packs\`, `templates\`를 꾸린다. 그다음 `target\app\hbstudio.exe`를 띄운다.
-- 돌릴 때마다 `target\app\`을 지우고 새로 꾸린다. 지우는 것은 그 폴더 안뿐이다. 빌드가 실패하면 폴더를 건드리지 않는다. 마지막 줄이 `[build-app] OK: …`, `[build-app] REFUSED: …`, `[build-app] FAILED: …` 가운데 하나이고, 종료 코드는 0, 1(인자를 주면 2)이다.
-- 배치와 넣지 않는 것(디버거 드라이버, 시험 전용 실행 파일)은 [실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절에 있다. 그 배치가 코드가 찾는 자리와 같은지는 `tools\test-gate.ps1`이 본다.
+- 스크립트가 놓인 worktree를 짓는다. 그 뿌리에서 `env.ps1`의 확인을 거친 뒤 `tools\cargo.ps1 build --release --locked`로 제품 실행 파일 여섯을 짓고(빌드 자리 하나를 위의 규칙대로 잡는다), worktree의 `target\app\`에 `hbstudio.exe`, `hbs.exe`, `hbs-sim.exe`, `hbs-driver-std.exe`, `hbs_knowledge_mcp.exe`, `hbs_control_mcp.exe`, `packs\`, `templates\`, `notices\`를 꾸린다. 그다음 `target\app\hbstudio.exe`를 띄운다.
+- `notices\`에는 저장소의 라이선스 둘, 실행 파일이 싣는 제3자 코드·값·파일의 고지문(트리의 경로 그대로, 목록은 정책 `tools\policy\layers.json`의 `appFolder.notices`), 그리고 트리의 `third-party\`를 옮긴 `notices\third-party\`(링크되는 외부 패키지의 목록과 라이선스 본문)가 든다(꾸러미 FU3-TOOL, FU3-LIC).
+- 돌릴 때마다 `target\app\`을 지우고 새로 꾸린다. 지우는 것은 그 폴더 안뿐이다. 빌드가 실패하거나 트리에 고지문이나 `third-party\`가 없으면 폴더를 건드리지 않는다. 마지막 줄이 `[build-app] OK: …`, `[build-app] REFUSED: …`, `[build-app] FAILED: …` 가운데 하나이고, 종료 코드는 0, 1(인자를 주면 2)이다.
+- 배치와 넣지 않는 것(디버거 드라이버, 시험 전용 실행 파일)은 [실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절에 있다. 그 배치와 고지문이 코드와 정책과 같은지는 gate의 `layers` 단계(정책 `appFolder`)가 보고, 두 스크립트를 실제로 돌려 꾸린 폴더는 `tools\test-gate.ps1`의 `build-app-*`가 본다.
+- `Cargo.lock`이 링크되는 외부 패키지나 그 판을 바꾸면 `.\tools\third-party.ps1`(인자 없음, 네트워크 없이 cargo가 받아 둔 소스를 읽는다)을 돌려 `third-party\`를 다시 쓴다. 그러지 않으면 gate의 `layers` 단계가 실패한다([tools/README.md](../../tools/README.md) "Third-party licenses").
 - cmd.exe에서는 `ops\build-app.cmd`다(11절).
 
 ## 7. 꾸러미 worktree 만들기와 지우기
