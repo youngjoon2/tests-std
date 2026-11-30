@@ -787,15 +787,16 @@ impl PacksPanel {
         let style = self.look.read(cx).snapshot();
         let lang = style.language;
         let view = cx.weak_entity();
+        // The mock's toolbar (`padding: 0 8px 0 12px`): the plain title 12 DIP in, the
+        // button 8 DIP from the end (package FU3-UI, owner check 3).
         Some(
             div()
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(
-                    hbs_ui::painted_text(lang.label("Packs", "팩"))
-                        .font_weight(gpui::FontWeight::SEMIBOLD),
-                )
+                .pl(style.metrics.scaled_px(12.))
+                .pr(style.metrics.scaled_px(8.))
+                .child(hbs_ui::painted_text(lang.label("Packs", "팩")))
                 .child(
                     div()
                         .flex()

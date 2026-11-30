@@ -340,3 +340,36 @@ fn a_new_explorer_shows_a_project_that_is_already_ready(cx: &mut TestAppContext)
     assert_eq!(frame.builds, 2);
     scratch.finish();
 }
+
+/// Package FU3-UI (owner check 3, the mock's `.row .chev` and `.row .ico`): the folder view's
+/// root row draws its chevron and folder as the tree draws its rows' glyphs, 0.85 rem centred
+/// in a 1 rem slot, at UI 14 and 18. Catches the 1 rem glyphs of before.
+#[gpui::test]
+fn the_root_row_of_the_folder_view_draws_the_tree_rows_glyphs(cx: &mut TestAppContext) {
+    let mut h = ExplorerHarness::new(cx);
+    h.set_state(ProjectState::Ready(snapshot_small()));
+    for base in [14_u8, 18] {
+        let font = hbs_ui::metrics::FontSize::new(i32::from(base)).unwrap();
+        let appearance = h.appearance.clone();
+        h.cx.update(|_, cx| {
+            appearance.update(cx, |a, cx| {
+                a.set_fonts(font, hbs_ui::metrics::FontSize::CONTENT_DEFAULT, cx)
+            })
+        });
+        h.draw();
+        let rem = f32::from(base);
+        for selector in ["project-root-chevron", "project-root-icon"] {
+            let glyph = h.cx.debug_bounds(selector).unwrap();
+            assert!(
+                (glyph.size.width - gpui::px(rem * 0.85)).abs() <= gpui::px(0.5)
+                    && (glyph.size.height - gpui::px(rem * 0.85)).abs() <= gpui::px(0.5),
+                "{selector} at UI {base}: {glyph:?}"
+            );
+        }
+        let chevron = h.cx.debug_bounds("project-root-chevron").unwrap();
+        let folder = h.cx.debug_bounds("project-root-icon").unwrap();
+        // Each glyph is centred in its 1 rem slot, and the slots follow with the row's gap.
+        let pitch = gpui::px(rem + rem * 0.25);
+        assert!(((folder.left() - chevron.left()) - pitch).abs() <= gpui::px(0.5));
+    }
+}

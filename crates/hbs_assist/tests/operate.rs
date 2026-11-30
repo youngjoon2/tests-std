@@ -5,6 +5,14 @@
 //! sees the way between the pipe and the model: the greeting and its three refusals, a look
 //! operation, one at a time on the pipe, and the close that does not wait for a long answer the
 //! server does not read (AIC-CLOSE).
+//!
+//! Each test runs under the bounded supervisor (`hbs_testkit::supervise`, package FU3-UI). The
+//! guest's reads are events: a line's LF or the pipe's end. A read on the test's thread waits for
+//! bytes the channel's own thread writes (its greeting answers and refusals, and answers the
+//! model's task has already handed over in a turn the test ran to its end), so it needs no turn
+//! of the foreground. No read and no wait of these tests is bounded by a clock of the test: a
+//! read that never ends holds the worker, and the supervisor fails the test at its case limit
+//! with the worker's output.
 
 // Assertions and harness setup may panic in test code (LN-3).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -15,12 +23,26 @@ use hbs_assist::{
     operate::{CardAnswer, CardState, ChannelEnd, ChannelState, Link, Outcome},
 };
 use hbs_control_mcp::host::Channel;
+use hbs_testkit::{Limits, Role, supervise};
 use hbs_wire::operate::{ChannelFault, ChannelReply, Ticket, decode_reply_line, encode_outcome};
 use std::{
     fs::{File, OpenOptions},
     io::{BufRead, BufReader, Read, Write},
     path::Path,
+    time::Duration,
 };
+
+/// The limits of a supervised case: test constants, not product timeouts. No read of the tests
+/// waits by them; they end a worker whose read never ends.
+const LIMITS: Limits = Limits {
+    case: Duration::from_secs(60),
+    reap: Duration::from_secs(10),
+};
+
+/// Whether this process is the supervisor of `name`: it returns and the worker runs the body.
+fn supervised(name: &str) -> bool {
+    supervise(name, LIMITS) == Role::Supervisor
+}
 
 const REFERENCE_SECRET: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
@@ -85,7 +107,7 @@ impl Guest {
         self.writer.write_all(b"\n").unwrap();
     }
 
-    /// One line the app wrote, without its LF.
+    /// One line the app wrote, without its LF: the event of its LF, on the test's thread.
     fn read(&mut self) -> String {
         let mut line = String::new();
         self.reader.read_line(&mut line).unwrap();
@@ -123,6 +145,7 @@ fn greeting(name: &str, ticket: &Ticket) -> String {
 async fn greeted(cx: &mut TestAppContext, model: &Entity<Assist>, ticket: &Ticket) -> Guest {
     let mut guest = Guest::connect(ticket);
     guest.send(&greeting("look", ticket));
+    // The channel's thread answers the greeting: the read waits for that line.
     assert_eq!(guest.read(), lines("look", "p< ")[0]);
     model
         .condition::<AssistEvent>(cx, |m, _| {
@@ -153,6 +176,9 @@ fn outcome(line: &str) -> Outcome {
 /// not reach the pipe.
 #[gpui::test]
 async fn a_look_operation_goes_from_the_pipe_to_its_card_and_back(cx: &mut TestAppContext) {
+    if supervised("a_look_operation_goes_from_the_pipe_to_its_card_and_back") {
+        return;
+    }
     let (model, _launched, ticket) = opened(cx).await;
     let mut guest = greeted(cx, &model, &ticket).await;
     model.update(cx, |m, cx| m.begin_prompt("look".into(), cx).unwrap());
@@ -167,6 +193,7 @@ async fn a_look_operation_goes_from_the_pipe_to_its_card_and_back(cx: &mut TestA
         m.card_available(1, cx).unwrap();
         m.finish_operation(1, outcome(answer), cx).unwrap();
     });
+    // The model's task hands the answer to the channel's thread; the read waits for its line.
     cx.run_until_parked();
     assert_eq!(guest.read(), answer);
 }
@@ -178,6 +205,9 @@ async fn a_look_operation_goes_from_the_pipe_to_its_card_and_back(cx: &mut TestA
 /// or protocol, and an end the model does not show.
 #[gpui::test]
 async fn a_refused_first_message_ends_the_models_channel(cx: &mut TestAppContext) {
+    if supervised("a_refused_first_message_ends_the_models_channel") {
+        return;
+    }
     for (name, end) in [
         ("ticket-refused", ChannelEnd::TicketRefused),
         (
@@ -198,6 +228,7 @@ async fn a_refused_first_message_ends_the_models_channel(cx: &mut TestAppContext
             greeting(name, &ticket)
         };
         guest.send(&first);
+        // The channel's thread refuses and closes the pipe: the refusal's line, then the end.
         assert_eq!(guest.read(), lines(name, "p< ")[0], "{name}");
         let mut rest = Vec::new();
         guest.reader.read_to_end(&mut rest).ok();
@@ -219,6 +250,9 @@ async fn a_refused_first_message_ends_the_models_channel(cx: &mut TestAppContext
 /// pipe as the reference's bytes, in its order. Catches a second card checked while one waits.
 #[gpui::test]
 async fn a_second_request_while_one_waits_is_busy_on_the_pipe(cx: &mut TestAppContext) {
+    if supervised("a_second_request_while_one_waits_is_busy_on_the_pipe") {
+        return;
+    }
     let (model, _launched, ticket) = opened(cx).await;
     let mut guest = greeted(cx, &model, &ticket).await;
     model.update(cx, |m, cx| m.begin_prompt("busy".into(), cx).unwrap());
@@ -229,6 +263,8 @@ async fn a_second_request_while_one_waits_is_busy_on_the_pipe(cx: &mut TestAppCo
     model.update(cx, |m, cx| m.card_available(1, cx).unwrap());
     guest.send(sent[2]);
     cards(cx, &model, 2).await;
+    // The busy answer and then the refusal: each handed to the channel's thread in a turn the
+    // test runs to its end, each read as its line.
     cx.run_until_parked();
     assert_eq!(guest.read(), answers[1]);
     model.update(cx, |m, cx| {
@@ -249,6 +285,9 @@ async fn a_second_request_while_one_waits_is_busy_on_the_pipe(cx: &mut TestAppCo
 /// close.
 #[gpui::test]
 async fn a_long_answer_the_server_does_not_read_ends_with_the_close(cx: &mut TestAppContext) {
+    if supervised("a_long_answer_the_server_does_not_read_ends_with_the_close") {
+        return;
+    }
     let (model, _launched, ticket) = opened(cx).await;
     let guest = greeted(cx, &model, &ticket).await;
     let Guest { reader, writer } = guest;
@@ -271,8 +310,9 @@ async fn a_long_answer_the_server_does_not_read_ends_with_the_close(cx: &mut Tes
         m.finish_operation(1, answer, cx).unwrap();
     });
     // The channel's task hands the answer to its thread, which writes it. The guest's reads
-    // that wait for the app run on a thread the test awaits: what does not come fails the test
-    // at the scheduler's limit for a parked test.
+    // that wait for the app run on a thread the test awaits, so that the close's turn can run
+    // meanwhile: what does not come fails the test at the scheduler's limit for a parked test,
+    // and the supervisor bounds the worker in any case.
     cx.run_until_parked();
     assert!(reader.buffer().is_empty());
     let mut file = reader.into_inner();

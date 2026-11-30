@@ -156,6 +156,20 @@ impl<V: Render> Harness<V> {
             .update(|_, cx| appearance.update(cx, |a, cx| a.set_language(language, cx)));
         self.draw();
     }
+    /// Sets the UI font size `base` (the content font stays at its default) and draws.
+    pub fn set_fonts(&mut self, base: i32) {
+        let appearance = self.appearance.clone();
+        let font = match hbs_ui::metrics::FontSize::new(base) {
+            Ok(font) => font,
+            Err(error) => panic!("font size {base}: {error:?}"),
+        };
+        self.cx.update(|_, cx| {
+            appearance.update(cx, |a, cx| {
+                a.set_fonts(font, hbs_ui::metrics::FontSize::CONTENT_DEFAULT, cx)
+            })
+        });
+        self.draw();
+    }
     pub fn snapshot(&mut self) -> Arc<DocumentSnapshot> {
         match self
             .cx

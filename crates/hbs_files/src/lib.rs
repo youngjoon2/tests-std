@@ -52,9 +52,7 @@ mod save_version;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 
-pub use chain::{
-    ChainError, PROFILE_CHAIN_MAX, ProfileChain, read_profile_chain, read_profile_chain_in,
-};
+pub use chain::{ChainError, PROFILE_CHAIN_MAX, ProfileChain, read_profile_chain};
 pub use codec::{TomlError, parse_toml};
 pub use decode_chain::{
     DecodedProfileChain, ProfileDecodeError, ProfileLayerFindings, decode_profile_chain,

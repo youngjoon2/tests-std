@@ -2033,7 +2033,7 @@ BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 
 
 조립이 AI 조작의 경로 규칙에 지금의 표면을 읽는다. 표면에 더한 것은 셋이다(계약 변경 꾸러미 AIC-F와 그 수정 회차 1).
 
-- **프로필 사슬.** `pub use hbs_files::{ProfileChain, read_profile_chain, read_profile_chain_in}`: 엔진과 실행 설정이 읽는 그 사슬 읽기를 다시 내보낸다. AI 조작 `list_profiles`의 `extends`가 그 부모의 이름이다(G2). 뒤에 바뀜(꾸러미 FU-LIM, main `2461e1b`): `read_profile_chain_in`은 언어가 답을 바꾸지 않는 `read_profile_chain`이다. 넘은 한도가 값(`InputError::Limit`)이고 글은 `message_in(lang)`이 짓는다. 조립이 그것을 부르는 동안 남는다.
+- **프로필 사슬.** `pub use hbs_files::{ProfileChain, read_profile_chain, read_profile_chain_in}`: 엔진과 실행 설정이 읽는 그 사슬 읽기를 다시 내보낸다. AI 조작 `list_profiles`의 `extends`가 그 부모의 이름이다(G2). 뒤에 바뀜(꾸러미 FU-LIM, main `2461e1b`): `read_profile_chain_in`은 언어가 답을 바꾸지 않는 `read_profile_chain`이다. 넘은 한도가 값(`InputError::Limit`)이고 글은 `message_in(lang)`이 짓는다. 조립이 그것을 부르는 동안 남는다. 뒤에 바뀜(꾸러미 FU3-UI): 다시 내보내기는 `pub use hbs_files::{HeldPath, ProfileChain, read_profile_chain}`이다. `read_profile_chain_in`은 `hbs_files`에서 없어졌고, 그것을 부르던 조립의 시험은 `read_profile_chain`을 부른다.
 - **저장된 벤치 장비.** `saved_bench_devices(bench: &Path) -> Result<Vec<(Name, TypeName)>, LocalizedText>`: 저장된 벤치 파일을 벤치 패널의 검사처럼 읽고(`saved_bench_files`의 한도) 분석처럼 풀어(`hbs_bench::decode_bench`) 장비의 이름과 드라이버 id를 파일의 차례로 준다. 주소, 단위, 신원, 설정은 주지 않는다. AI 조작 `list_benches`의 `devices`다(G3). 시험은 조립의 `aic_f::pickers`.
 
 - **테스트의 줄.** `ProjectSnapshot::test_line(&self, entry: u32, test: usize) -> Option<NonZeroU32>`: 색인의 `FileIndex::Tests`의 `test`번째 테스트의 `test` 줄의 1부터 센 줄(색인이 읽은 저장된 바이트의 것)이다. 색인이 그 테스트를 지니지 않으면 `None`이다. 색인이 이미 파싱한 줄을 지닐 뿐이고(내부의 `Indexed`), `TestEntry`와 `FileIndex`는 그대로다. 탐색의 테스트 행이 가리키는 줄이고, AI 조작 `list_tests`의 `line`이다(`hbs_control_mcp.md` 3.1절). 시험: `tests/index/files.rs`의 `each_test_of_the_index_has_its_line`, `tests/index/rebuild.rs`의 `a_saved_test_file_is_indexed_again`(저장 뒤 다시 읽은 줄).
@@ -2169,7 +2169,7 @@ impl ReviewContext {
   - 운영체제가 읽기를 거절한 파일은 지금처럼 `{경로} · 운영체제 원문: {detail}` / `{경로} · OS message: {detail}`이다.
 - **검토의 뿌리.** `ReviewIssue`(검토 거부 `Explained`의 머리말과 원문)는 한도를 머리말의 두 언어로, 원문을 언어 없이 짓는다: 크기 한도는 `Unavailable (input limit): file size` / `쓸 수 없음(입력 한도): 파일 크기`와 `{경로} · {size} > {limit}`, 줄 한도는 `Unavailable (input limit): line length` / `쓸 수 없음(입력 한도): 줄 길이`와 `{경로}:{line} · {size} > {limit}`이다. 앞에는 머리말이 `테스트 입력을 읽지 못함`이고 원문이 한도의 영어 글이었다.
 - **남은 것(이 꾸러미가 고치지 않았다).**
-  - `read_profile_chain_in`의 다시 내보내기는 조립(`crates/hbstudio`의 `list_profiles`와 그 시험)이 부르는 동안 남는다.
+  - `read_profile_chain_in`의 다시 내보내기는 조립(`crates/hbstudio`의 `list_profiles`와 그 시험)이 부르는 동안 남는다. 뒤에 바뀜(꾸러미 FU3-UI): 없앴다(위 「프로필 사슬」 줄).
   - import의 한도는 `hbs_files`가 글로 싣는 답(`ImportRead::Unreadable`의 `detail`)이고, 작업공간은 언어를 받지 않는 `read_import`로 읽는다. 그래서 import가 한도를 넘으면 계획의 `import-unreadable` 진단과 실행 입력의 거부(`읽기 원문: {detail}`)에 한국어 창에서도 영어 한도 글이 든다. 값으로 지니려면 `ImportRead`와 `hbs_plan::ImportSource`의 계약 변경이 필요하다.
 - **시험.**
   - `tests/derived/fu_lim.rs`의 `a_profile_chain_or_procedure_file_over_its_limit_is_said_in_the_windows_language`: 실제 분석이 읽은 먼 층(2097153바이트)과 절차 파일(둘째 줄 65537바이트)의 값과 두 언어의 손 글, 없는 파일의 `운영체제 원문` / `OS message`.

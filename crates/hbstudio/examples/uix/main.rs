@@ -53,7 +53,7 @@ impl Capture {
             return Err("Unknown language or theme".into());
         }
         let scene = Scene::parse(scene)?;
-        if !scene.zooms(lang, theme).contains(&zoom) {
+        if !scene.zooms(theme).contains(&zoom) {
             return Err(format!(
                 "No {} capture at {lang}, {theme}, zoom {zoom:+}",
                 scene.name()
@@ -282,6 +282,13 @@ impl Capture {
                 a.run_panel()?.read(cx).frame().debug
             })
             .await?;
+            // The halt moved the caret and asked the editor to scroll to its line; the editor
+            // scrolls when it next paints. Paint now, so that the halt's scroll is always taken
+            // before the scene's own reveal. Otherwise the window's own frame decides whether
+            // the scene's reveal replaces it (package FU3-UI, BOARD 11: the first visible line
+            // of uc03-project was 1 or 7 by the moment of the capture).
+            main.update(cx, |_, w, cx| w.draw(cx).clear(cx))
+                .map_err(|e| e.to_string())?;
         }
         main.update(cx, |_, w, cx| self.scene.show(&app, &shell, project, w, cx))
             .map_err(|e| e.to_string())??;
@@ -547,7 +554,7 @@ fn main() -> std::process::ExitCode {
         for scene in Scene::ALL {
             for lang in ["en", "ko"] {
                 for theme in ["dark", "light"] {
-                    for &zoom in scene.zooms(lang, theme) {
+                    for &zoom in scene.zooms(theme) {
                         let name = scene.capture_name(lang, theme, zoom);
                         println!("{},{lang},{theme},{zoom},{name}.png", scene.name());
                     }

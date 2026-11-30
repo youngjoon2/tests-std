@@ -52,6 +52,10 @@ pub struct DutView {
     selected: Option<usize>,
     epoch: Rc<()>,
     message: Option<SharedString>,
+    /// The widest key of the rows shown, measured with them: the key column is at least the
+    /// mock's 130 DIP and as wide as that key, within 45% of the row (package FU3-UI: a long
+    /// key such as `role.probe.flash_region` was cut while the value column stayed empty).
+    key_width: Rc<std::cell::Cell<gpui::Pixels>>,
 }
 impl EventEmitter<DutEvent> for DutView {}
 impl Focusable for DutView {
@@ -70,6 +74,8 @@ impl DutView {
     ) -> Self {
         let lang = look.read(cx).snapshot().language;
         let rows = Rc::new(RefCell::new(Comparison::empty()));
+        let key_width = Rc::new(std::cell::Cell::new(gpui::px(0.)));
+        let key_column = key_width.clone();
         let cells = rows.clone();
         let copies = rows.clone();
         let appearance = look.clone();
@@ -102,7 +108,9 @@ impl DutView {
                         })
                         .child(
                             div()
-                                .w(style.metrics.scaled_px(130.))
+                                .debug_selector(move || format!("profile-key-{index}"))
+                                .flex_none()
+                                .w(key_column.get().max(style.metrics.scaled_px(130.)))
                                 .max_w(gpui::relative(0.45))
                                 .min_w_0()
                                 .child(
@@ -178,11 +186,12 @@ impl DutView {
             },
         )
         .detach();
-        let mut last = lang;
+        let mut last = (lang, look.read(cx).snapshot().metrics);
         cx.observe(&look, move |view, look, cx| {
-            let language = look.read(cx).snapshot().language;
-            if language != last {
-                last = language;
+            let style = look.read(cx).snapshot();
+            let language = style.language;
+            if (language, style.metrics) != last {
+                last = (language, style.metrics);
                 view.list.update(cx, |tree, cx| {
                     tree.set_empty_label(
                         language.label("No profile fields", "프로필 항목 없음"),
@@ -208,6 +217,7 @@ impl DutView {
             docked_toolbar: false,
             epoch: Rc::new(()),
             message: None,
+            key_width,
         };
         view.refresh(cx);
         view
@@ -220,6 +230,8 @@ impl DutView {
     /// meanwhile is checked against the document's revision.
     fn refresh_rows(&mut self, keep_selection: bool, cx: &mut Context<Self>) {
         let lang = self.look.read(cx).snapshot().language;
+        let metrics = self.look.read(cx).snapshot().metrics;
+        let fonts = cx.text_system().clone();
         self.epoch = Rc::new(());
         let epoch = self.epoch.clone();
         if !keep_selection {
@@ -275,7 +287,8 @@ impl DutView {
                 },
                 None => (Comparison::new(lang, &current, None), None),
             };
-            Ok::<_, String>((current, rows, issue))
+            let key = rows.widest_key(metrics, fonts);
+            Ok::<_, String>((current, rows, key, issue))
         });
         cx.spawn(async move |this, cx| {
             let r = work.await;
@@ -284,8 +297,8 @@ impl DutView {
                     return;
                 }
                 match r {
-                    Ok((fields, rows, issue)) => {
-                        this.replace_rows(rows, cx);
+                    Ok((fields, rows, key, issue)) => {
+                        this.replace_rows(rows, key, cx);
                         if this.selected.is_some_and(|i| i >= fields.rows.len()) {
                             this.selected = None;
                         }
@@ -308,11 +321,12 @@ impl DutView {
         self.fields = None;
         self.registry = None;
         self.selected = None;
-        self.replace_rows(Comparison::empty(), cx);
+        self.replace_rows(Comparison::empty(), gpui::px(0.), cx);
     }
-    fn replace_rows(&mut self, rows: Comparison, cx: &mut Context<Self>) {
+    fn replace_rows(&mut self, rows: Comparison, key: gpui::Pixels, cx: &mut Context<Self>) {
         let count = rows.len();
         *self.rows.borrow_mut() = rows;
+        self.key_width.set(key.ceil() + gpui::px(1.));
         self.revision += 1;
         self.list.update(cx, |list, cx| list.set_count(count, cx));
     }

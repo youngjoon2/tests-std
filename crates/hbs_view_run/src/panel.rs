@@ -1235,9 +1235,7 @@ impl Render for RunPanel {
                 }
             })
             .children(self.series_lines.iter().skip(1).enumerate().map(
-                |(i, (file, state, icon))| {
-                    profile_row(i, file, state.clone(), *icon, gpui::px(130.))
-                },
+                |(i, (file, state, icon))| profile_row(i, file, state.clone(), *icon, key_width),
             ));
         let summary = div()
             .relative()

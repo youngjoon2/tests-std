@@ -906,3 +906,49 @@ fn selected_file_shows_the_saved_wires_before_discovery_and_clears_them_when_it_
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].icon, Some(Icon::Warning));
 }
+
+/// Package FU3-UI (owner check 3, the mock's bench panel `padding: 10px 12px`, key column 84,
+/// the device list outside the padding): at UI 14 and 18 the Bench section stands 12 DIP in
+/// from the panel's side and 10 DIP below its top, its keys take 84 DIP, and the device list
+/// with its rule runs from one edge of the panel to the other. Catches the 7 DIP padding, the
+/// 78 DIP keys and the device list inside the padding of before.
+#[gpui::test]
+fn the_bench_panel_keeps_the_mocks_padding_and_its_device_list_runs_to_the_edges(
+    cx: &mut TestAppContext,
+) {
+    for base in [14, 18] {
+        let station = cx.new(|cx| Station::new(None, cx));
+        let window = cx.open_window(gpui::size(px(400.), px(640.)), |w, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+            look.update(cx, |a, cx| {
+                let font = hbs_ui::metrics::FontSize::new(base).unwrap();
+                a.set_fonts(font, hbs_ui::metrics::FontSize::CONTENT_DEFAULT, cx);
+                a.set_language(hbs_ui::UiLanguage::English, cx);
+            });
+            BenchPanel::new(station, None, look, 0, cx)
+        });
+        let mut v = gpui::VisualTestContext::from_window(window.into(), cx);
+        v.run_until_parked();
+        v.update(|w, cx| w.draw(cx).clear(cx));
+        let scale = base as f32 / 14.;
+        let near = |a: gpui::Pixels, b: f32| (a - px(b)).abs() <= px(0.5);
+        let panel = v.debug_bounds("bench-panel").unwrap();
+        let summary = v.debug_bounds("bench-summary").unwrap();
+        assert!(
+            near(summary.left() - panel.left(), 12. * scale),
+            "{summary:?}"
+        );
+        assert!(
+            near(panel.right() - summary.right(), 12. * scale),
+            "{summary:?}"
+        );
+        assert!(
+            near(summary.top() - panel.top(), 10. * scale),
+            "{summary:?}"
+        );
+        let key = v.debug_bounds("text:Bench file").unwrap();
+        assert!(near(key.size.width, 84. * scale), "{key:?}");
+        let list = v.debug_bounds("bench-device-list").unwrap();
+        assert!(near(list.left() - panel.left(), 0.) && near(panel.right() - list.right(), 0.));
+    }
+}

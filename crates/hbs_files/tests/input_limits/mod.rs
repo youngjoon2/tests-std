@@ -299,10 +299,6 @@ fn import_and_each_chain_layer_use_the_same_budget_without_losing_error_paths() 
             },
         }))
     );
-    // The reader kept for the assembly gives the same answer whatever language it is given.
-    for lang in hbs_schema::language::Language::ALL {
-        assert_eq!(hbs_files::read_profile_chain_in(&leaf, &[], lang), refused);
-    }
     remove(&root);
 }
 

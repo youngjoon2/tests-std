@@ -677,3 +677,148 @@ fn long_pack_list_shows_its_own_vertical_scrollbar(cx: &mut TestAppContext) {
         );
     }
 }
+
+/// Package FU3-UI (owner check 3, the mock's toolbar `padding: 0 8px 0 12px` and section rows
+/// `padding: 4px 10px`): the title `Packs` stands 12 DIP in from the pack manager's side, and a
+/// detail line without a key (a type, `No declared drivers`) starts at the key column of the
+/// rows above it. At UI 14 and 18. Catches the title against the edge and the key-less lines
+/// 10 DIP left of the keys of before.
+#[gpui::test]
+fn the_title_and_the_key_less_detail_lines_keep_the_mocks_columns(cx: &mut TestAppContext) {
+    use hbs_workspace::{Documents, PackPlaceInputs, Project, ScanLimits};
+    let product = hbs_testkit::scratch_dir("packs-detail-columns");
+    std::fs::create_dir_all(product.join("example")).unwrap();
+    std::fs::write(
+        product.join("example").join("pack.toml"),
+        "id='example'
+version='1.0.0'
+host_api='^1'
+license='MIT'
+files=['pack.toml','marker.type.toml']
+[[type]]
+file='marker.type.toml'
+",
+    )
+    .unwrap();
+    std::fs::write(
+        product.join("example").join("marker.type.toml"),
+        "type='example.marker@1'
+per_channel=false
+safe='none'
+[verb.mark]
+effect='stimulate'
+[twin]
+state={}
+[twin.verb.mark]
+set={}
+",
+    )
+    .unwrap();
+    for base in [14, 18] {
+        let documents = cx.new(Documents::new);
+        let project = cx.new(|cx| Project::new(documents.clone(), ScanLimits::PRODUCT, cx));
+        let places = PackPlaceInputs::new(Arc::from(product.as_path()));
+        let registries = cx.new(|cx| Registries::new(places, project, documents, cx));
+        let station = cx.new(|cx| Station::new(None, cx));
+        let (panel, w) = cx.add_window_view(|w, cx| {
+            let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+            look.update(cx, |a, cx| {
+                let font = hbs_ui::metrics::FontSize::new(base).unwrap();
+                a.set_fonts(font, hbs_ui::metrics::FontSize::CONTENT_DEFAULT, cx);
+                a.set_language(hbs_ui::UiLanguage::English, cx);
+            });
+            let mut p = PacksPanel::new(look, 0, cx);
+            p.bind(station, registries, w, cx);
+            p
+        });
+        w.simulate_resize(gpui::size(gpui::px(1100.), gpui::px(900.)));
+        w.run_until_parked();
+        let list = w.update(|_, cx| panel.read(cx).list.clone());
+        w.update(|_, cx| list.update(cx, |l, cx| l.select(0, cx).unwrap()));
+        w.run_until_parked();
+        w.update(|w, cx| w.draw(cx).clear(cx));
+        let scale = base as f32 / 14.;
+        let manager = w.debug_bounds("pack-manager").unwrap();
+        let title = w.debug_bounds("text:Packs").unwrap();
+        assert!(
+            (title.left() - manager.left() - gpui::px(12. * scale)).abs() <= gpui::px(0.5),
+            "{title:?} in {manager:?}"
+        );
+        let lines: Vec<_> = w.update(|_, cx| {
+            panel
+                .read(cx)
+                .detail
+                .borrow()
+                .iter()
+                .map(|line| line.text.clone())
+                .collect()
+        });
+        let key = w.debug_bounds("text:Pack location").unwrap();
+        for text in ["example.marker@1", "No declared drivers"] {
+            let index = lines.iter().position(|line| line.as_ref() == text).unwrap();
+            let selector: &'static str =
+                Box::leak(format!("pack-detail-line-{index}").into_boxed_str());
+            let line = w.debug_bounds(selector).unwrap();
+            assert!(
+                (line.left() - key.left()).abs() <= gpui::px(0.5),
+                "{text}: {line:?} against the key {key:?} at UI {base}"
+            );
+        }
+    }
+    std::fs::remove_dir_all(product).unwrap_or_else(|error| panic!("{error:?}"));
+}
+
+/// Package FU3-UI (U2, BOARD 5): each permission button that is off says its own reason, on
+/// the button (its unavailable reason, the tooltip) and in the line under the row; two off
+/// buttons with different reasons show two lines, and two with the same reason one line, as
+/// `ux.md` 3 says (`같은 이유는 한 번 표시한다`). Catches a line that gives only one button's
+/// reason while the other's differs, and a button whose own reason is not on it.
+#[gpui::test]
+fn each_off_permission_button_says_its_own_reason(cx: &mut TestAppContext) {
+    let (panel, w) = cx.add_window_view(|w, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        look.update(cx, |a, cx| a.set_language(hbs_ui::UiLanguage::Korean, cx));
+        let mut p = PacksPanel::new(look.clone(), 0, cx);
+        p.controls = Some(Controls::new(&look, 2, w, cx));
+        p
+    });
+    w.simulate_resize(gpui::size(gpui::px(1100.), gpui::px(700.)));
+    w.update(|w, cx| {
+        panel.update(cx, |p, cx| {
+            let c = p.controls.as_ref().unwrap();
+            c.folder
+                .update(cx, |v, cx| v.set_value(FOLDER, w, cx))
+                .unwrap();
+        })
+    });
+    w.run_until_parked();
+    w.update(|w, cx| w.draw(cx).clear(cx));
+    // The same reason for both: on each button, and one line.
+    let first = "쓸 수 없음(선택한 폴더의 검사 결과 필요)";
+    for selector in [
+        "pack-enable-unavailable:쓸 수 없음(선택한 폴더의 검사 결과 필요)",
+        "pack-disable-unavailable:쓸 수 없음(선택한 폴더의 검사 결과 필요)",
+        "text:쓸 수 없음(선택한 폴더의 검사 결과 필요)",
+    ] {
+        assert!(w.debug_bounds(selector).is_some(), "{selector}");
+    }
+    let reasons = w.update(|_, cx| panel.read(cx).reasons.clone());
+    assert_eq!(
+        (reasons[2].as_deref(), reasons[3].as_deref()),
+        (Some(first), Some(first))
+    );
+    // Different reasons: the pack id is not typed for [허용], there is no grant to revoke.
+    let mut ungranted = report();
+    ungranted.grant = None;
+    w.update(|_, cx| panel.update(cx, |p, cx| p.show_report(ungranted, cx)));
+    w.run_until_parked();
+    w.update(|w, cx| w.draw(cx).clear(cx));
+    for selector in [
+        "pack-enable-unavailable:쓸 수 없음(표시한 팩 id 입력 필요)",
+        "pack-disable-unavailable:쓸 수 없음(선택한 폴더의 허용 기록 없음)",
+        "text:쓸 수 없음(표시한 팩 id 입력 필요)",
+        "text:쓸 수 없음(선택한 폴더의 허용 기록 없음)",
+    ] {
+        assert!(w.debug_bounds(selector).is_some(), "{selector}");
+    }
+}

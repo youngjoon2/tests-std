@@ -71,9 +71,11 @@ pub fn field_failure_text(field: &str, kit: &str) -> String {
     format!("{field}: {kit}")
 }
 
-/// Why a value is not a value of its setting [ours]: `값의 종류가 맞지 않음`,
-/// `{min}~{max} 밖`, `system, light, dark 가운데 하나가 아님` (the words of
-/// `THEME_MODE_WORDS`), `절대 경로가 아님`.
+/// Why a value is not a value of its setting [ours], one text for each [`SettingFault`]:
+/// `값의 종류가 맞지 않음`, `{min}~{max} 밖`, `en, ko 가운데 하나가 아님`
+/// (`UnknownLanguage`), `{words} 가운데 하나가 아님` with the words of
+/// `ButtonDepthSetting::ALL` (`UnknownDepth`), `system, light, dark 가운데 하나가 아님`
+/// (the words of `THEME_MODE_WORDS`, `UnknownWord`), `절대 경로가 아님`.
 pub fn fault_text_in(lang: hbs_ui::UiLanguage, fault: &SettingFault) -> String {
     match fault {
         SettingFault::WrongType => lang

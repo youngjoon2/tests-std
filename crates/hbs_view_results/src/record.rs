@@ -207,6 +207,12 @@ impl TreeSource for Items {
             expanded: (item.end > i + 1).then(|| !self.folded.contains(&i)),
         })
     }
+    /// The history is a flat list of records: its rows start at the row's padding, as the
+    /// mock's history rows do, without the empty chevron slot of a tree (package FU3-UI, G7 2
+    /// of UIX: the time began 26 DIP in).
+    fn reserve_chevron_space(&self, _: usize) -> bool {
+        !self.history
+    }
     fn row_label_style(&self, row: usize) -> hbs_ui::tree::TreeLabelStyle {
         self.visible(row)
             .and_then(|index| self.items[index].evidence_prefix)

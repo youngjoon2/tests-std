@@ -1061,3 +1061,51 @@ fn attachment_overflow_paints_a_horizontal_thumb_and_only_the_visible_chips() {
     assert!(drawn(&mut view, "document-159.hbt"));
     assert!(!drawn(&mut view, "document-0.hbt"));
 }
+
+/// Package FU3-UI (owner check 3, the mock's `.permcard`: `padding: 8px 10px; gap: 8px`): a
+/// pending permission card has its title, its targets and its buttons 8 DIP apart, 8 DIP in from
+/// its top and 10 DIP from its side. Catches the 3.5 DIP gaps and the 7 DIP padding of before
+/// (the buttons close under the text).
+#[test]
+fn a_permission_cards_lines_and_buttons_keep_the_mocks_spacing() {
+    let (mut app, model, panel, mut cx) = ready_panel();
+    observe(
+        &mut app,
+        &model,
+        &[include_str!("../../../fixtures/s6/acp/titled-permission.json").to_owned()],
+    );
+    cx.run_until_parked();
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    let index = panel
+        .read_with(&cx, |p, _| {
+            p.history
+                .iter()
+                .position(|l| matches!(l, HistoryLine::Card { .. }))
+        })
+        .unwrap();
+    let selector =
+        |name: &str| -> &'static str { Box::leak(format!("{name}-{index}").into_boxed_str()) };
+    let card = cx.debug_bounds(selector("permission-card")).unwrap();
+    let title = cx
+        .debug_bounds("text:권한 요청 · Edit example.hbt")
+        .unwrap();
+    let targets = cx.debug_bounds(selector("permission-targets")).unwrap();
+    let choices = cx.debug_bounds(selector("permission-choices")).unwrap();
+    let near = |a: gpui::Pixels, b: f32| (a - px(b)).abs() <= px(0.5);
+    assert!(
+        near(title.top() - card.top(), 8. + 1.),
+        "{title:?} in {card:?}"
+    );
+    assert!(
+        near(title.left() - card.left(), 10. + 1.),
+        "{title:?} in {card:?}"
+    );
+    assert!(
+        near(targets.top() - title.bottom(), 8.),
+        "{targets:?} under {title:?}"
+    );
+    assert!(
+        near(choices.top() - targets.bottom(), 8.),
+        "{choices:?} under {targets:?}"
+    );
+}

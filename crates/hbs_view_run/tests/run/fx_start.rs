@@ -467,3 +467,41 @@ fn profiles_images_and_real_speed_are_the_runs_choices(cx: &mut TestAppContext) 
         Some(ConfirmState::Unavailable(_))
     ));
 }
+
+/// Package FU3-UI (owner check 3, D4 N7 of UIX: the mock's Run and DUT profiles sections share
+/// one key column): the rows of a series' DUT profiles take the Run section's key column, so
+/// their states start where the Run section's values do. Catches the 130 DIP column of before,
+/// which put the profiles' states about 72 DIP to the right.
+#[gpui::test]
+fn the_profile_rows_of_a_series_share_the_run_sections_key_column(cx: &mut TestAppContext) {
+    use hbs_runs::fixtures;
+    let run = |name: &str, code: Option<u8>| {
+        fixtures::ended_run(&format!("C:/EXAMPLE/duts/{name}.dut.toml"), code)
+    };
+    let (mut v, _panel, s) = crate::support::open(cx, |_, s, a, w, c| {
+        a.update(c, |a, c| a.set_language(hbs_ui::UiLanguage::English, c));
+        create_run_panel(s, a, 0, w, c)
+    });
+    let snapshot = fixtures::series(
+        &[
+            "C:/EXAMPLE/duts/alpha.dut.toml",
+            "C:/EXAMPLE/duts/beta.dut.toml",
+        ],
+        vec![run("alpha", Some(0)), run("beta", Some(1))],
+        None,
+    );
+    v.update(|_, cx| {
+        s.runs()
+            .update(cx, |r, cx| fixtures::publish(r, snapshot, cx))
+    });
+    draw(&mut v);
+    let kind = v.debug_bounds("text:Kind").unwrap();
+    for name in ["text:alpha", "text:beta"] {
+        let key = v.debug_bounds(name).unwrap();
+        assert!(
+            (key.size.width - kind.size.width).abs() <= gpui::px(0.5)
+                && (key.left() - kind.left()).abs() <= gpui::px(0.5),
+            "{name}: {key:?} against Kind {kind:?}"
+        );
+    }
+}

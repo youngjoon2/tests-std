@@ -171,3 +171,35 @@ fn walking_reaches_only_a_recorded_tail_and_a_replacement_discards_pending_motio
         })
     });
 }
+
+/// Package FU3-UI (G7 2 of UIX, the mock's history rows: `padding-left: 10px`, no chevron): a
+/// history row's words start at the row's padding, with no record shown beside it. Catches the
+/// empty chevron slot of before (the time began 26 DIP in at UI 14).
+#[gpui::test]
+fn a_history_row_starts_at_its_padding(cx: &mut TestAppContext) {
+    let (host, visual) = cx.add_window_view(|w, cx| {
+        let services = ResultsServices::new(
+            cx.new(Runs::new),
+            cx.new(Documents::new),
+            cx.new(Navigator::new),
+        );
+        let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+        Host(create_results(services, appearance, 0, w, cx))
+    });
+    let view = visual.update(|_, cx| host.read(cx).0.clone());
+    visual
+        .update(|_, cx| view.update(cx, |v, cx| v.set_history(history("C:/example/history"), cx)));
+    visual.run_until_parked();
+    visual.update(|w, cx| w.draw(cx).clear(cx));
+    let (row, padding) = visual.update(|_, cx| {
+        let v = view.read(cx);
+        let frame = v.history.read(cx).frame();
+        let row = frame.rows.first().map(|row| row.bounds).unwrap();
+        (row, v.appearance.read(cx).snapshot().metrics.padding())
+    });
+    let label = visual.debug_bounds("tree-label-0").unwrap();
+    assert!(
+        (label.left() - row.left() - gpui::px(padding)).abs() <= gpui::px(0.5),
+        "{label:?} in {row:?}"
+    );
+}

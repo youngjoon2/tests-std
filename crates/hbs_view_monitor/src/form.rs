@@ -906,8 +906,12 @@ impl MonitorPanel {
         for (_, field) in &f.params {
             fields = fields.child(field.manual_element(&self.look, style));
         }
+        // The lines under the table start at the table's text column: the header's 10 DIP and
+        // a cell's inset, as in the mock the manual row and the cells share the 10 px column
+        // (package FU3-UI, owner check 3: `Manual` stood 3 to 4 px left of the table's words).
+        let column = style.metrics.scaled_px(10.) + gpui::px(style.metrics.space());
         let mut body = div()
-            .px(style.metrics.scaled_px(10.))
+            .px(column)
             .flex()
             .flex_col()
             // The bench state is a status: icon and words (ux.md 3, FR-UXB-10).

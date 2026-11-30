@@ -127,18 +127,6 @@ pub fn read_profile_chain(leaf: &Path, expected: &[Digest]) -> Result<ProfileCha
     Ok(ProfileChain { files })
 }
 
-/// [`read_profile_chain`]: `lang` changes nothing since package FU-LIM, which made an exceeded
-/// limit a value ([`InputError::Limit`]) that the host says in its language. Kept only for its
-/// caller in the assembly (`crates/hbstudio`, the files of another package at the time); it goes
-/// when that caller reads with [`read_profile_chain`].
-pub fn read_profile_chain_in(
-    leaf: &Path,
-    expected: &[Digest],
-    _lang: hbs_schema::language::Language,
-) -> Result<ProfileChain, ChainError> {
-    read_profile_chain(leaf, expected)
-}
-
 /// The name the root `extends` of `file` gives, with the range of its value; `None` when the
 /// root has no `extends`.
 fn extends_of(file: &InputFile) -> Result<Option<(Name, ByteRange)>, ChainError> {
