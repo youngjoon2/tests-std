@@ -202,7 +202,16 @@ async fn an_unreadable_record_is_listed_with_its_reason(cx: &mut TestAppContext)
     o.send(&hand("c-records", &[]));
     let outcome = settled(&mut o, 1, false).await.unwrap();
     let shown = facts(&outcome);
-    let [en, ko] = reason;
+    let relative = std::path::Path::new(".hbstudio")
+        .join("runs")
+        .join("not-a-run");
+    let absolute = o.project.join(&relative);
+    let [en, ko] = reason.map(|message| {
+        message.replace(
+            absolute.to_string_lossy().as_ref(),
+            &relative.to_string_lossy(),
+        )
+    });
     let expected = hand_raw(
         "f-unreadable",
         &[

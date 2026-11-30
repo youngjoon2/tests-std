@@ -48,6 +48,14 @@ pub(super) fn chosen_name(path: &Path, suffix: &str) -> Option<String> {
         .filter(|stem| !stem.is_empty())
 }
 
+/// Known project prefixes in model diagnostics are displayed relative to the project.
+fn project_diagnostic(root: Option<&Path>, message: String) -> String {
+    match root {
+        Some(root) => message.replace(root.join("").to_string_lossy().as_ref(), ""),
+        None => message,
+    }
+}
+
 fn both(make: impl Fn(Language) -> String) -> Words {
     super::spoken(make)
 }
@@ -647,6 +655,7 @@ impl Assembly {
                 return Err(phrase("Searching", "찾는 중"));
             }
         };
+        let root = self.project_root(cx);
         let total = entries.len() as u64;
         fn unknown<T>() -> Fact<T> {
             Fact::Unknown(phrase("Header not read", "머리를 읽지 못함"))
@@ -686,9 +695,9 @@ impl Assembly {
                     },
                     // The results panel's row of a record it could not read: its reason.
                     unreadable: match &entry.state {
-                        hbs_runs::EntryState::Unreadable(error) => {
-                            Some(super::spoken(|lang| error.message_in(lang)))
-                        }
+                        hbs_runs::EntryState::Unreadable(error) => Some(super::spoken(|lang| {
+                            project_diagnostic(root.as_deref(), error.message_in(lang))
+                        })),
                         hbs_runs::EntryState::Recorded { .. } => None,
                     },
                 })
@@ -832,7 +841,7 @@ fn profiles_facts(root: &Path, files: &[PathBuf]) -> Result<ProfilesFacts, Words
                 path: shown,
                 reason: super::spoken(|lang| {
                     match hbs_workspace::read_profile_chain_in(path, &[], lang) {
-                        Err(error) => error.message_in(lang),
+                        Err(error) => project_diagnostic(Some(root), error.message_in(lang)),
                         Ok(_) => StatusWord::OutcomeUnknown.text(lang).to_owned(),
                     }
                 }),
@@ -870,7 +879,9 @@ fn benches_facts(root: &Path, files: &[PathBuf]) -> Result<BenchesFacts, Words> 
             }
             Err(reason) => unreadable.push(Unreadable {
                 path: shown,
-                reason: super::localized(&reason),
+                reason: super::spoken(|lang| {
+                    project_diagnostic(Some(root), reason.text(lang).to_owned())
+                }),
             }),
         }
     }
