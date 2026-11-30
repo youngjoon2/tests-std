@@ -26,12 +26,12 @@ updated: 2026-12-01 | main@7edf2ef9(origin 같음, 전체 gate PASS 6,715) | 도
 | L3 | 소스 빌드에서 앱 실행 폴더를 만드는 길 | 두 셸의 스크립트 하나 | 답(2026-11-29) "제안해준대로 만들어줘". 닫힘: APP-DIR main b4e9237(`ops\build-app.ps1`, `ops\build-app.cmd`, 출력 `target\app\`). 실물 창은 소유자 확인 M9 |
 | U1 | UIX 화면 다듬기의 확인과 병합(packages/UIX/owner-check.md): 지금 판을 병합할지, R1~R4를 먼저 고칠지. 설명서 사진 후보 아홉 장의 채택 | 병합하고 R1~R4는 후속 | 답(2026-11-30) "지금 병합 (권장)", 설명서 사진 "다시 찍어 채택 (권장)". 닫힘: main 62171066(전체 gate PASS). 사진은 MAN-SHOT main 66de98ec(사진 아홉 장, 대체 글, 앞면과 색인의 사진 문장, 설명서의 판 6217106) |
 | O1 | 장비 목록(모델과 연결 방식) | 다섯 타입 | 타입은 기본 다섯. 목록은 아직 없음(ADR 0030) |
-| 그 밖 | 옛 CSV 명령의 대응표(ADR 0038의 5), OD-8 TRACE32 시점(권고 b), 한글 글꼴(묶어 싣는 글꼴 없음), gnu 툴체인 제거, Codex 업데이트 | 설계 15장 | 소유자 몫 |
+| 그 밖 | 옛 CSV 명령의 대응표(ADR 0038의 5), OD-8 TRACE32 시점(권고 b), 한글 글꼴(지금은 IBM Plex Sans KR 둘과 D2Coding을 싣는다, `crates/hbs_ui/NOTICE.md`), gnu 툴체인 제거, Codex 업데이트 | 설계 15장 | 소유자 몫 |
 
 ## 소유자 확인 (사람의 눈, 실제 프로그램, 실장비)
 - 목록: `packages/FR/owner-checks.md`(화면 A~M, J10~J18, M-README, M9, 실장비 R1~R8, 그 밖의 소유자 몫). 수용 체크리스트의 "소유자 확인 필요" 항목과 같다(main `docs/spec/requirements.md` 4장).
 - 이번에 더함: GitHub에서 새 문서의 표와 Mermaid 그림이 그려지는 모양(M-README와 같은 확인).
-- 설명서 사진은 둥근 모서리 때의 화면이라 다시 찍어야 한다(순서표 `D:\hbstudio\target\lead\manual\shotlist.md`).
+- 설명서 사진은 MAN-SHOT(main 66de98ec)이 바꿨다. FU3 뒤 화면과의 어긋남과 더할 사진 자리는 `packages/FR/owner-checks.md` J15·3절.
 - 저장소 밖에 남은 빈 파일: 보조 에이전트가 Git 설치 폴더에 만든 0바이트 `fix_e2.py`(DOC-MAP3 보고 D). 프로그램 폴더라 주도 세션이 지우지 않았다.
 
 ## 단계

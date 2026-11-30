@@ -1484,4 +1484,7 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
   - 요청 2(절차 문서): 의존성을 바꾸는 계약 꾸러미의 절차에 「`tools\third-party.ps1`을 돌리고 범위에 `path third-party/**`」를 적는다. `docs/process/lead.md` 4절과 `workflow.md`가 그 자리다. FU3-DOC의 범위에 `lead.md`를 더한다.- **J80 FU3-KIT 보고의 요청 둘.**
   - 1. 키트 `Table` 셀의 1 em 줄 높이는 그대로 둔다. 셀은 자기 가림을 쓰고, 기존 시험(`truncated_code_cells_show_every_ink_row_of_underscores_descenders_and_accents`)이 먹을 본다. 결함이 관찰되지 않았다.
   - 2. Timeline 역할 이름의 크기(견본 `--lbl`)는 독립 리뷰 뒤의 수정 회차에서 함께 다룬다.
-  - 소유자 확인에 더한다: 줄 상자 1.4 em으로 높아진 다섯 곳(환영 목록, 표지 띠, 권한 카드, 벤치 장치 목록, 단계 Timeline)과 +4의 단계 보기 Rows 행 수.
+  - 소유자 확인에 더한다: 줄 상자 1.4 em으로 높아진 다섯 곳(환영 목록, 표지 띠, 권한 카드, 벤치 장치 목록, 단계 Timeline)과 +4의 단계 보기 Rows 행 수.- **J81 FU3-DOC 보고의 요청 셋.**
+  - 1. 프로젝트 범위 문제 패널의 층 요약에 `· 현재`가 붙는다(`crates/hbs_view_problems/src/project_rows.rs`의 `layer_text`). `ux.md` 3절(현재 층은 신선도 낱말과 아이콘을 둘 다 생략)이 맞다. 열린 문서 범위와 같은 규칙이어야 한다. 코드와 설명서·기능 사양서의 그 줄을 독립 리뷰 뒤의 수정 회차에서 고친다.
+  - 2. 이어받기 안내 3.4절의 「닫힘(꾸러미 FU3-DOC)」 두 줄에 병합 커밋을 적는 일도 같은 수정 회차에서 한다.
+  - 3. 조율 가지의 낡은 줄: 주도 세션이 고쳤다(`owner-checks.md`의 J15, 3절, 새 N절; 보드의 설명서 사진과 한글 글꼴 줄).
