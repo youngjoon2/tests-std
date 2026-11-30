@@ -3,7 +3,13 @@
 // crates/gpui/examples/popover.rs, crates/gpui/src/elements/{anchored,uniform_list}.rs,
 // and crates/gpui/src/{window.rs,app/test_context.rs} (Apache-2.0). See ../NOTICE.md.
 // Dismissal, focus restoration and item navigation are original.
-use crate::{Button, UiAppearance, focus_handle, icons::Icon, metrics::FONT_FAMILY, theme::Token};
+use crate::{
+    Button, UiAppearance, UiLanguage, UiStyle, focus_handle,
+    icons::Icon,
+    metrics::{FONT_FAMILY, UiMetrics},
+    scrollbar::{ScrollAxis, Scrollbar},
+    theme::Token,
+};
 use gpui::{
     Anchor, AnyElement, Bounds, Context, Entity, EventEmitter, FocusHandle, ListAlignment,
     ListOffset, ListState, Pixels, Render, ScrollStrategy, SharedString, UniformListScrollHandle,
@@ -67,6 +73,8 @@ impl MenuEntry {
         self
     }
     pub fn label_in(&self, lang: crate::UiLanguage) -> &SharedString {
+        #[cfg(test)]
+        tests::LABEL_READS.set(tests::LABEL_READS.get() + 1);
         lang.select(self.english.as_ref().unwrap_or(&self.label), &self.label)
     }
 
@@ -121,7 +129,8 @@ pub struct Menu {
     entries: Vec<MenuEntry>,
     groups: Vec<(crate::UiPhrase, usize)>,
     group: usize,
-    measured_width: Option<(crate::UiLanguage, f32, f32)>,
+    widths: MenuWidths,
+    active_width: f32,
     submenu: Option<usize>,
     group_bounds: Vec<Rc<Cell<Option<Bounds<Pixels>>>>>,
     enabled_indices: Vec<usize>,
@@ -131,6 +140,8 @@ pub struct Menu {
     trigger_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     scroll: UniformListScrollHandle,
     section_scroll: ListState,
+    list_bar: Scrollbar,
+    section_bar: Scrollbar,
     separators: usize,
     keyboard_highlight: bool,
     open: bool,
@@ -144,6 +155,55 @@ pub struct Menu {
 pub struct MenuOpened;
 impl EventEmitter<MenuOpened> for Menu {}
 impl EventEmitter<MenuSelected> for Menu {}
+
+/// Intrinsic row widths at the current UI font and language. Group and submenu changes
+/// reuse these measurements; painting only reads the width chosen during navigation.
+struct MenuWidths {
+    language: UiLanguage,
+    metrics: UiMetrics,
+    rows: Vec<f32>,
+    submenus: Vec<f32>,
+}
+
+impl MenuWidths {
+    fn measure(entries: &[MenuEntry], style: UiStyle, cx: &gpui::App) -> Self {
+        let text = gpui::WindowTextSystem::new(cx.text_system().clone());
+        let metrics = style.metrics;
+        let line = |s: &SharedString, size| {
+            let run = gpui::TextRun {
+                len: s.len(),
+                font: gpui::font(FONT_FAMILY),
+                ..Default::default()
+            };
+            f32::from(text.shape_line(s.clone(), px(size), &[run], None).width).ceil()
+        };
+        let row = |e: &MenuEntry| {
+            let hint = e.right_text(style.language).map_or(0., |s| {
+                line(s, metrics.secondary_size()) + metrics.padding()
+            });
+            let arrow = if e.children.is_empty() {
+                0.
+            } else {
+                metrics.icon_size()
+            };
+            line(e.label_in(style.language), metrics.ui_font_size())
+                + hint
+                + arrow
+                + metrics.padding() * 2.
+                + metrics.line() * 4.
+        };
+        let (rows, submenus) = entries
+            .iter()
+            .map(|e| (row(e), e.children.iter().map(&row).fold(0., f32::max)))
+            .unzip();
+        Self {
+            language: style.language,
+            metrics,
+            rows,
+            submenus,
+        }
+    }
+}
 
 impl Menu {
     pub fn with_trigger_icon(mut self, icon: Icon) -> Self {
@@ -166,7 +226,19 @@ impl Menu {
         tab_index: isize,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&appearance, |this, _, cx| {
+        cx.observe(&appearance, |this: &mut Self, appearance, cx| {
+            let style = appearance.read(cx).snapshot();
+            if this.widths.language != style.language
+                || this.widths.metrics.ui_font_size() != style.metrics.ui_font_size()
+            {
+                this.widths = MenuWidths::measure(&this.entries, style, cx);
+                this.select_width();
+                if this.separators > 0 {
+                    let anchor = this.section_scroll.logical_scroll_top();
+                    this.reset_sections();
+                    this.section_scroll.scroll_to(anchor);
+                }
+            }
             if this.open
                 && this.keyboard_highlight
                 && let Some(index) = this.active
@@ -181,6 +253,10 @@ impl Menu {
             .enumerate()
             .filter_map(|(i, entry)| entry.is_enabled().then_some(i))
             .collect();
+        let widths = MenuWidths::measure(&entries, appearance.read(cx).snapshot(), cx);
+        let active_width = widths.rows.iter().copied().fold(0., f32::max);
+        let scroll = UniformListScrollHandle::new();
+        let section_scroll = ListState::new(0, ListAlignment::Top, px(0.));
         Self {
             label: label.into(),
             english: None,
@@ -188,7 +264,8 @@ impl Menu {
             entries,
             groups: Vec::new(),
             group: 0,
-            measured_width: None,
+            widths,
+            active_width,
             submenu: None,
             group_bounds: Vec::new(),
             enabled_indices,
@@ -196,8 +273,10 @@ impl Menu {
             trigger_focus: focus_handle(tab_index, cx),
             popup_focus: cx.focus_handle(),
             trigger_bounds: Rc::new(Cell::new(None)),
-            scroll: UniformListScrollHandle::new(),
-            section_scroll: ListState::new(0, ListAlignment::Top, px(0.)),
+            list_bar: Scrollbar::new(ScrollAxis::Vertical, scroll.clone()),
+            section_bar: Scrollbar::new(ScrollAxis::Vertical, section_scroll.clone()),
+            scroll,
+            section_scroll,
             separators: 0,
             keyboard_highlight: false,
             open: false,
@@ -218,77 +297,55 @@ impl Menu {
     pub fn groups(&self) -> &[(crate::UiPhrase, usize)] {
         &self.groups
     }
-    fn slice(&self) -> &[MenuEntry] {
-        if let Some(parent) = self.submenu {
-            return &self.entries[parent].children;
-        }
+    fn group_range(&self) -> Range<usize> {
         let first = self.groups.get(self.group).map_or(0, |(_, start)| *start);
         let end = self
             .groups
             .get(self.group + 1)
             .map_or(self.entries.len(), |(_, start)| *start);
-        self.entries.get(first..end).unwrap_or_default()
+        first..end
     }
-    fn popup_width(&mut self, window: &Window, style: crate::UiStyle) -> f32 {
-        let metrics = style.metrics;
-        let minimum = if self.groups.is_empty() && self.trigger_icon.is_none() {
-            metrics.menu_width()
-        } else {
-            metrics.rem_pixels(19.3)
-        };
-        if !self.open {
-            return minimum;
+    fn slice(&self) -> &[MenuEntry] {
+        if let Some(parent) = self.submenu {
+            return &self.entries[parent].children;
         }
-        if let Some((lang, size, width)) = self.measured_width
-            && lang == style.language
-            && size == metrics.ui_font_size()
-        {
-            return width;
-        }
-        let line_width = |s: &SharedString, size| {
-            let run = gpui::TextRun {
-                len: s.len(),
-                font: gpui::font(FONT_FAMILY),
-                ..Default::default()
-            };
-            f32::from(
-                window
-                    .text_system()
-                    .shape_line(s.clone(), px(size), &[run], None)
-                    .width,
-            )
+        self.entries.get(self.group_range()).unwrap_or_default()
+    }
+    fn select_width(&mut self) {
+        self.active_width = match self.submenu {
+            Some(parent) => self.widths.submenus[parent],
+            None => self
+                .widths
+                .rows
+                .get(self.group_range())
+                .unwrap_or_default()
+                .iter()
+                .copied()
+                .fold(0., f32::max),
         };
-        let width = self
-            .slice()
-            .iter()
-            .map(|e| {
-                let hint = e.right_text(style.language).map_or(0., |s| {
-                    line_width(s, metrics.secondary_size()).ceil() + metrics.padding()
-                });
-                let arrow = if e.children.is_empty() {
-                    0.
-                } else {
-                    metrics.icon_size()
-                };
-                line_width(e.label_in(style.language), metrics.ui_font_size()).ceil()
-                    + hint
-                    + arrow
-                    + metrics.padding() * 2.
-                    + metrics.line() * 4.
-            })
-            .fold(minimum, f32::max)
-            .ceil();
-        self.measured_width = Some((style.language, metrics.ui_font_size(), width));
-        width
+    }
+    fn reset_sections(&mut self) {
+        let metrics = self.widths.metrics;
+        let divider = 2. * metrics.rem_pixels(4. / 14.) + metrics.line();
+        let heights = self.slice().iter().map(|entry| {
+            px(metrics.tree_row_height() + if entry.separator_after { divider } else { 0. })
+        });
+        self.section_bar.clear();
+        self.section_bar = Scrollbar::for_sized_list(self.section_scroll.clone(), heights);
+        self.section_scroll.reset(self.slice().len());
     }
     fn rebuild_navigation(&mut self) {
-        self.measured_width = None;
+        self.select_width();
+        self.list_bar.clear();
+        self.section_bar.clear();
         self.separators = self
             .slice()
             .iter()
             .filter(|entry| entry.separator_after)
             .count();
-        self.section_scroll.reset(self.slice().len());
+        if self.separators > 0 {
+            self.reset_sections();
+        }
         self.enabled_indices = self
             .slice()
             .iter()
@@ -382,6 +439,8 @@ impl Menu {
         if self.open {
             self.open = false;
             self.submenu = None;
+            self.list_bar.clear();
+            self.section_bar.clear();
             window.focus(&self.trigger_focus, cx);
             cx.notify();
         }
@@ -403,8 +462,7 @@ impl Menu {
         cx: &mut Context<Self>,
     ) {
         self.close(window, cx);
-        self.entries = entries;
-        self.rebuild_navigation();
+        self.replace_entries(entries, cx);
         self.active = None;
         cx.notify();
     }
@@ -412,9 +470,16 @@ impl Menu {
     /// Installs newly checked entries while the heading that requested them keeps focus.
     pub fn refresh_open_entries(&mut self, entries: Vec<MenuEntry>, cx: &mut Context<Self>) {
         self.submenu = None;
-        self.entries = entries;
-        self.rebuild_navigation();
+        self.replace_entries(entries, cx);
         cx.notify();
+    }
+
+    fn replace_entries(&mut self, entries: Vec<MenuEntry>, cx: &gpui::App) {
+        if self.entries != entries {
+            self.widths = MenuWidths::measure(&entries, self.appearance.read(cx).snapshot(), cx);
+            self.entries = entries;
+        }
+        self.rebuild_navigation();
     }
 
     fn move_active(&mut self, next: bool, edge: bool, cx: &mut Context<Self>) {
@@ -583,7 +648,12 @@ impl Render for Menu {
         // Anchoring moves a popup but does not shrink it. Bound the actual list
         // viewport here, retaining every entry in its virtualized scroll range.
         let viewport = window.viewport_size();
-        let preferred_width = self.popup_width(window, style);
+        let minimum = if self.groups.is_empty() && self.trigger_icon.is_none() {
+            metrics.menu_width()
+        } else {
+            metrics.rem_pixels(19.3)
+        };
+        let preferred_width = self.active_width.max(minimum).ceil();
         let popup_width =
             preferred_width.min((f32::from(viewport.width) - metrics.space() * 2.).max(0.));
         let available_height = if let Some(trigger) = self.trigger_bounds.get() {
@@ -601,20 +671,15 @@ impl Render for Menu {
         } else {
             0.
         };
-        let list_height = (section_height
-            + metrics.tree_row_height()
-                * self.slice().len().clamp(
-                    1,
-                    if self.groups.is_empty() {
-                        VISIBLE_MENU_ROWS
-                    } else {
-                        usize::MAX
-                    },
-                ) as f32)
-            .min(
-                (available_height - (metrics.line() + popup_padding) * 2. - breadcrumb_height)
-                    .max(0.),
-            );
+        let content_height =
+            section_height + metrics.tree_row_height() * self.slice().len().max(1) as f32;
+        let height_limit =
+            (available_height - (metrics.line() + popup_padding) * 2. - breadcrumb_height).max(0.);
+        let mut list_height = content_height.min(height_limit);
+        if self.groups.is_empty() {
+            list_height = list_height
+                .min(section_height + metrics.tree_row_height() * VISIBLE_MENU_ROWS as f32);
+        }
         let popup_size = gpui::size(px(popup_width), px(list_height));
         if self.open && self.popup_size != Some(popup_size) {
             if self.keyboard_highlight
@@ -774,6 +839,7 @@ impl Render for Menu {
             let mut popup = style
                 .floating(div())
                 .id("menu-popup")
+                .relative()
                 .debug_selector(|| "menu-popup".into())
                 .occlude()
                 .track_focus(&self.popup_focus)
@@ -891,6 +957,18 @@ impl Render for Menu {
                         .h(px(list_height)),
                 );
             }
+            let bar = if self.separators == 0 {
+                &self.list_bar
+            } else {
+                &self.section_bar
+            };
+            // The list snaps its bounds to device pixels. A fractional remainder
+            // after laying out every row is not hidden content.
+            if list_height < content_height && !self.slice().is_empty() {
+                popup = popup.child(bar.element(style));
+            } else {
+                bar.clear();
+            }
             let mut anchor = anchored()
                 .anchor(Anchor::TopLeft)
                 .snap_to_window_with_margin(px(metrics.space()));
@@ -909,6 +987,8 @@ impl Render for Menu {
 mod tests {
     use super::*;
     use gpui::{AppContext, Modifiers, TestAppContext, VisualTestContext, point, size};
+
+    thread_local! {pub(super) static LABEL_READS: Cell<usize> = const { Cell::new(0) }; }
 
     struct Fixture {
         menu: Entity<Menu>,
@@ -1149,6 +1229,124 @@ mod tests {
             fixture.read_with(&cx, |fixture, _| fixture.behind_clicks),
             0
         );
+    }
+
+    #[gpui::test]
+    fn opening_a_large_menu_paints_only_visible_labels(cx: &mut TestAppContext) {
+        let (menu, cx) = cx.add_window_view(|w, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+            let entries = (0..256)
+                .map(|i| MenuEntry::new(format!("Item {i}")))
+                .collect();
+            Menu::new("Menu", entries, appearance, 0, cx)
+        });
+        cx.update(|w, cx| {
+            menu.update(cx, |m, cx| m.toggle(w, cx));
+            LABEL_READS.set(0);
+            w.refresh();
+            w.draw(cx).clear(cx);
+            assert!(
+                (1..=16).contains(&LABEL_READS.get()),
+                "read {} names",
+                LABEL_READS.get()
+            );
+            menu.update(cx, |m, cx| {
+                LABEL_READS.set(0);
+                m.refresh_open_entries(m.entries().to_vec(), cx);
+                m.set_entries(m.entries().to_vec(), w, cx);
+                assert_eq!(LABEL_READS.get(), 0, "unchanged labels were remeasured");
+            });
+        });
+    }
+
+    #[gpui::test]
+    fn sectioned_menu_shows_a_track_only_when_the_window_clips_it(cx: &mut TestAppContext) {
+        let (menu, cx) = cx.add_window_view(|w, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+            let entries = (0..13)
+                .map(|i| {
+                    MenuEntry::new(format!("Action {i}"))
+                        .with_separator_after(matches!(i, 2 | 5 | 8 | 10))
+                })
+                .collect();
+            Menu::new("File", entries, appearance, 0, cx)
+                .with_groups(vec![(crate::UiPhrase::new("File", "파일"), 0)])
+        });
+        cx.simulate_resize(size(px(800.), px(600.)));
+        cx.update(|w, cx| menu.update(cx, |m, cx| m.select_group(0, w, cx)));
+        for (height, clipped) in [(600., false), (200., true), (600., false)] {
+            cx.simulate_resize(size(px(800.), px(height)));
+            redraw(cx);
+            let frame = menu.read_with(cx, |m, _| m.section_bar.frame());
+            assert_eq!(
+                frame.is_some(),
+                clipped,
+                "window height {height}: {frame:?}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn overflowing_popup_track_reaches_later_entries(cx: &mut TestAppContext) {
+        for sectioned in [false, true] {
+            let (menu, cx) = cx.add_window_view(|w, cx| {
+                let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+                let entries = (0..32)
+                    .map(|i| {
+                        MenuEntry::new(format!("Item {i}"))
+                            .with_separator_after(sectioned && i == 2)
+                    })
+                    .collect();
+                Menu::new("Menu", entries, appearance, 0, cx)
+            });
+            cx.update(|w, cx| menu.update(cx, |m, cx| m.toggle(w, cx)));
+            redraw(cx);
+            let popup = cx.debug_bounds("menu-popup").unwrap();
+            let track = |cx: &VisualTestContext| {
+                menu.read_with(cx, |m, _| {
+                    if sectioned {
+                        m.section_bar.frame().expect("section list track")
+                    } else {
+                        m.list_bar.frame().expect("uniform list track")
+                    }
+                })
+            };
+            let before = track(cx);
+            if sectioned {
+                let expected = menu.read_with(cx, |m, cx| {
+                    let metrics = m.appearance.read(cx).snapshot().metrics;
+                    32. * metrics.tree_row_height()
+                        + 2. * metrics.rem_pixels(4. / 14.)
+                        + metrics.line()
+                });
+                assert!(
+                    (before.content - expected).abs() <= 1.,
+                    "the initial track includes the offscreen rows and the divider: {before:?}"
+                );
+            }
+            let position = point(before.track.center().x, before.track.bottom() - px(2.));
+            assert!(!before.thumb_hit.contains(&position), "{before:?}");
+            cx.simulate_click(position, Modifiers::none());
+            redraw(cx);
+            assert!(
+                menu.read_with(cx, |m, _| m.is_open()),
+                "track chose an entry, sections={sectioned}, before={before:?}"
+            );
+            let after = track(cx);
+            assert!(
+                after.offset >= before.viewport - 1.,
+                "track must advance one page, separators={sectioned}; before={before:?}, after={after:?}"
+            );
+            cx.simulate_keystrokes("end");
+            redraw(cx);
+            let last = cx.debug_bounds("menu-active-row").unwrap();
+            assert!(last.bottom() <= popup.bottom() && last.top() >= popup.top());
+            let bar = track(cx);
+            assert!(
+                (bar.content - bar.viewport - bar.offset).abs() <= 1.,
+                "last entry and scrollbar must reach the end together: {bar:?}"
+            );
+        }
     }
 
     #[gpui::test]

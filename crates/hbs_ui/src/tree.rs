@@ -700,6 +700,27 @@ impl Tree {
         cx.notify();
     }
 
+    fn key_target(&self, key: &str, selected: Option<usize>) -> Option<usize> {
+        let page = if !matches!(key, "pageup" | "pagedown") {
+            1
+        } else if let Some(sections) = &self.sections {
+            // Section gaps and code rows can each change the height of a page.
+            let viewport = sections.viewport_bounds();
+            self.frame
+                .borrow()
+                .rows
+                .iter()
+                .filter(|row| {
+                    row.bounds.top() >= viewport.top() && row.bounds.bottom() <= viewport.bottom()
+                })
+                .count()
+                .max(1)
+        } else {
+            page_rows(self.frame.borrow().viewport, self.metrics.tree_row_height())
+        };
+        list_key_target(key, selected, self.source.len(), page)
+    }
+
     fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let m = event.keystroke.modifiers;
         if m.control
@@ -730,8 +751,7 @@ impl Tree {
                 }
                 return;
             }
-            let page = page_rows(self.frame.borrow().viewport, &self.appearance, cx);
-            if let Some(index) = list_key_target(key, selected, self.source.len(), page) {
+            if let Some(index) = self.key_target(key, selected) {
                 self.move_cursor(index, cx);
                 if m.shift {
                     self.mark_range(index, cx);
@@ -789,9 +809,8 @@ impl Tree {
             cx.stop_propagation();
             return;
         }
-        let page = page_rows(self.frame.borrow().viewport, &self.appearance, cx);
         let selected = self.selected.as_ref().map(|selection| selection.index);
-        if let Some(index) = list_key_target(key, selected, self.source.len(), page) {
+        if let Some(index) = self.key_target(key, selected) {
             self.select_index(index, cx);
             cx.stop_propagation();
         }
@@ -1613,6 +1632,58 @@ mod presentation_tests {
                 em * 6. / 14.,
             );
             near(rows[3].bounds.size.height, em * 1.85);
+
+            // Start partway through the first visible row. Page past sections of
+            // different heights, and page back from a bottom-aligned last row.
+            tree.update(window, |tree, cx| {
+                tree.select("9", cx).unwrap();
+                tree.sections.as_ref().unwrap().scroll_to(gpui::ListOffset {
+                    item_ix: 8,
+                    offset_in_item: px(5.),
+                });
+            });
+            let whole_rows = |window: &mut gpui::VisualTestContext| {
+                window.update(|w, cx| {
+                    w.refresh();
+                    w.draw(cx).clear(cx);
+                });
+                tree.read_with(window, |tree, _| {
+                    let viewport = tree.scrollbar_frame().unwrap().track;
+                    let rows = tree.frame().rows;
+                    let partial = rows.iter().any(|r| {
+                        r.bounds.top() < viewport.top() && r.bounds.bottom() > viewport.top()
+                    });
+                    let whole = rows
+                        .iter()
+                        .filter(|r| {
+                            r.bounds.top() >= viewport.top()
+                                && r.bounds.bottom() <= viewport.bottom()
+                        })
+                        .count();
+                    (whole, partial)
+                })
+            };
+            let (page, partial) = whole_rows(window);
+            assert!(
+                partial && page > 1,
+                "UI {font}: expected a partial first row"
+            );
+            window.simulate_keystrokes("pagedown");
+            assert_eq!(
+                tree.read_with(window, |t, _| t.selected())
+                    .unwrap()
+                    .as_ref(),
+                (9 + page).to_string()
+            );
+            window.simulate_keystrokes("end");
+            let (page, _) = whole_rows(window);
+            window.simulate_keystrokes("pageup");
+            assert_eq!(
+                tree.read_with(window, |t, _| t.selected())
+                    .unwrap()
+                    .as_ref(),
+                (19_999 - page).to_string()
+            );
         }
         reads.set(0);
         window.simulate_keystrokes("end");

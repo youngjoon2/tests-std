@@ -15,13 +15,21 @@ pub(crate) struct Slot {
     pub roles: Vec<RoleRow>,
     pub number: Option<usize>,
     pub row_count: usize,
-    pub group: Option<SharedString>,
+    pub group: Option<GroupHeader>,
+    pub action_ticks: usize,
     pub location: Option<SharedString>,
     pub preview: Option<hbs_ui::lane::LaneShape>,
     pub preview_reading: bool,
     pub preview_hold: Option<hbs_ui::lane::LaneShape>,
     pub readings: HashMap<LineId, DetailPhrase>,
 }
+#[derive(Clone, Eq, PartialEq)]
+pub(crate) struct GroupHeader {
+    pub name: SharedString,
+    pub place: SharedString,
+    pub tooltip: SharedString,
+}
+
 pub(crate) struct DetailPhrase {
     pub text: SharedString,
     pub chunks: Vec<SharedString>,
@@ -60,8 +68,67 @@ pub(crate) struct RoleRow {
     pub device: Option<SharedString>,
     pub events: SharedString,
     pub action: bool,
-    pub holds: Vec<(hbs_ui::lane::LaneShape, SharedString)>,
-    pub windows: std::sync::Arc<[(hbs_ui::lane::LaneShape, bool)]>,
+    pub track: RoleTrack,
+}
+
+#[derive(Default)]
+pub(crate) struct RoleTrack {
+    /// Distinct endpoints with their original ordinal.
+    pub ends: Vec<(u16, usize)>,
+    /// Union of the green observation bands, sorted by position.
+    pub observed: Vec<(u16, u16)>,
+    /// Visible parts of the hold bands, each with the topmost source's tooltip.
+    pub holds: Vec<(u16, u16, SharedString)>,
+}
+
+impl RoleTrack {
+    fn new(
+        windows: Vec<(hbs_ui::lane::LaneShape, bool)>,
+        holds: Vec<(hbs_ui::lane::LaneShape, SharedString)>,
+    ) -> Self {
+        let mut ends = Vec::with_capacity(windows.len());
+        let mut spans = Vec::new();
+        for (ordinal, (shape, observed)) in windows.into_iter().enumerate() {
+            ends.push((shape.end, ordinal));
+            if observed {
+                let left = if shape.lead {
+                    shape.origin
+                } else {
+                    shape.start
+                };
+                if left < shape.end {
+                    spans.push((left, shape.end));
+                }
+            }
+        }
+        ends.sort_unstable();
+        ends.dedup_by_key(|(end, _)| *end);
+        spans.sort_unstable();
+        let mut observed: Vec<(u16, u16)> = Vec::new();
+        for (start, end) in spans {
+            if let Some(last) = observed.last_mut().filter(|last| start <= last.1) {
+                last.1 = last.1.max(end);
+            } else {
+                observed.push((start, end));
+            }
+        }
+        // All holds begin at the axis origin. Later bars cover earlier bars;
+        // keep the tooltip of the bar actually on top in each visible interval.
+        let mut visible_holds = Vec::new();
+        let mut covered = 0;
+        for (shape, label) in holds.into_iter().rev() {
+            let start = shape.start.max(covered);
+            if start < shape.end {
+                visible_holds.push((start, shape.end, label));
+                covered = shape.end;
+            }
+        }
+        Self {
+            ends,
+            observed,
+            holds: visible_holds,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -199,7 +266,7 @@ pub(crate) fn build(
     let mut window_roles = HashMap::<LineId, Vec<String>>::new();
     let mut stack: Vec<_> = script
         .into_iter()
-        .flat_map(|s| s.nodes.iter().map(|n| (n, None, None::<SharedString>)))
+        .flat_map(|s| s.nodes.iter().map(|n| (n, None, None::<GroupHeader>)))
         .collect();
     while let Some((node, window, parent_group)) = stack.pop() {
         if let NodeKind::Uses(binding) = &node.kind {
@@ -215,9 +282,14 @@ pub(crate) fn build(
             _ => None,
         };
         let group = match (name, text.line(node.line)) {
-            (Some(name), Some(line)) => Some(
-                hbs_ui::ui_format!(lang, "{name} · line {}", "{name} · {}줄", line.number).into(),
-            ),
+            (Some(name), Some(line)) => {
+                let place = hbs_ui::ui_format!(lang, "line {}", "{}줄", line.number);
+                Some(GroupHeader {
+                    tooltip: format!("{name} · {place}").into(),
+                    name: name.to_owned().into(),
+                    place: place.into(),
+                })
+            }
             _ => parent_group,
         };
         if let Some(group) = &group {
@@ -405,6 +477,9 @@ pub(crate) fn build(
         }
         for (&kind, count) in &counts {
             let icon = kind_icon(kind);
+            if kind == lang.label("Action", "동작") || kind == "start" {
+                slot.action_ticks += count;
+            }
             let text: SharedString = match (kind, lanes.get(&cards[i].source.line)) {
                 ("within", Some(card)) if cards[i].source.file == file && card.axis.span() != 0 => {
                     hbs_workspace::plan_length_text_in(
@@ -436,8 +511,10 @@ pub(crate) fn build(
             .into_iter()
             .map(|(name, words, action)| RoleRow {
                 action,
-                holds: holds.remove(name.as_str()).unwrap_or_default(),
-                windows: windows.remove(name.as_str()).unwrap_or_default().into(),
+                track: RoleTrack::new(
+                    windows.remove(name.as_str()).unwrap_or_default(),
+                    holds.remove(name.as_str()).unwrap_or_default(),
+                ),
                 device: devices.get(&name).cloned().flatten(),
                 name: name.into(),
                 events: words
@@ -505,4 +582,35 @@ pub(crate) fn build(
         })
         .collect();
     (slots, short)
+}
+
+#[cfg(test)]
+mod track_tests {
+    use super::RoleTrack;
+    use hbs_ui::lane::LaneShape;
+
+    #[test]
+    fn overlapping_windows_keep_their_ends_and_holds_keep_the_top_tooltips() {
+        let shape = |start, end| LaneShape {
+            origin: 0,
+            start,
+            end,
+            lead: false,
+        };
+        let track = RoleTrack::new(
+            vec![
+                (shape(1, 5), true),
+                (shape(3, 7), true),
+                (shape(2, 5), false),
+            ],
+            vec![
+                (shape(0, 7), "long".into()),
+                (shape(0, 3), "covered".into()),
+                (shape(0, 4), "short".into()),
+            ],
+        );
+        assert_eq!(track.ends, [(5, 0), (7, 1)]);
+        assert_eq!(track.observed, [(1, 7)]);
+        assert_eq!(track.holds, [(0, 4, "short".into()), (4, 7, "long".into())]);
+    }
 }

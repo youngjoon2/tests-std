@@ -19,7 +19,7 @@ use hbs_workspace::{
     Freshness, Now, TestKey, freshness,
 };
 
-use crate::strip::{StripItem, StripKind};
+use crate::strip::{StripItem, StripKind, StripLabel};
 use crate::tables::{finding_mark_in, token_kind};
 
 /// The part-2 state of one source view built with the analysis service.
@@ -36,7 +36,7 @@ pub(crate) struct Language {
     pub(crate) unsaved: Arc<[Arc<Path>]>,
     /// The strip the view draws, and the icon and tone of each item.
     pub(crate) strip: Arc<[StripItem]>,
-    pub(crate) badges: Arc<[(Icon, StatusTone)]>,
+    pub(crate) badges: Arc<[(Icon, StatusTone, StripLabel)]>,
     /// The analysis whose decorations the widget holds, with the finding of each mark.
     pub(crate) decorated: Option<Decorated>,
     /// The number of the last decoration build started; a build that ends after a later one
@@ -79,12 +79,16 @@ impl Language {
     }
 
     /// Takes `items` as the strip, with the badge of each.
-    pub(crate) fn set_strip(&mut self, items: Vec<StripItem>) {
-        self.badges = items
-            .iter()
-            .map(|item| badge(item, self.analysis.as_deref()))
-            .collect();
-        self.strip = items.into();
+    pub(crate) fn set_strip(&mut self, items: Vec<(StripItem, StripLabel)>) {
+        let (strip, badges): (Vec<_>, Vec<_>) = items
+            .into_iter()
+            .map(|(item, label)| {
+                let (icon, tone) = badge(item.kind, &label);
+                (item, (icon, tone, label))
+            })
+            .unzip();
+        self.strip = strip.into();
+        self.badges = badges.into();
     }
 }
 
@@ -179,8 +183,8 @@ pub(crate) fn decorations_of(
 /// the icon of its severity's mark style (`hbs_ui.md` 28.4) and that style's tone, a count of
 /// Zero counts use the muted tone. Pending and stale layers use Refresh. Pack states
 /// share the pack icon and retain the tone of their declared admission status.
-pub(crate) fn badge(item: &StripItem, analysis: Option<&DocumentAnalysis>) -> (Icon, StatusTone) {
-    match item.kind {
+fn badge(kind: StripKind, label: &StripLabel) -> (Icon, StatusTone) {
+    match kind {
         StripKind::Pending => (Icon::Refresh, StatusTone::Info),
         StripKind::Count(severity) => {
             let kind = crate::strip::diagnostic_kind(severity);
@@ -190,7 +194,7 @@ pub(crate) fn badge(item: &StripItem, analysis: Option<&DocumentAnalysis>) -> (I
                 Severity::Error | Severity::Unresolved => StatusTone::Error,
                 _ => StatusTone::Hint,
             };
-            if count_of(analysis, severity) == 0 {
+            if matches!(label, StripLabel::Count { value: 0, .. }) {
                 (icon, StatusTone::Hint)
             } else {
                 (icon, tone)
@@ -202,17 +206,6 @@ pub(crate) fn badge(item: &StripItem, analysis: Option<&DocumentAnalysis>) -> (I
         StripKind::VerifiedPack => (Icon::Pack, StatusTone::Info),
         StripKind::UnsavedInputs => (Icon::File, StatusTone::Info),
     }
-}
-
-/// How many findings of `severity` the analysis holds.
-fn count_of(analysis: Option<&DocumentAnalysis>, severity: Severity) -> usize {
-    analysis.map_or(0, |analysis| {
-        analysis
-            .findings
-            .iter()
-            .filter(|finding| finding.diagnostic.severity == severity)
-            .count()
-    })
 }
 
 /// The edits of `patches` for the widget, in their order.
@@ -268,7 +261,7 @@ mod tests {
     use hbs_ui::icons::Icon;
 
     use super::badge;
-    use crate::strip::{StripItem, StripKind};
+    use crate::strip::{StripKind, StripLabel};
 
     /// The verified product pack (`제품 자리(확인됨)`) is drawn with `Info` and `Info`, a pack
     /// state that needs admission or is not verified with `Warning` and `Warning` [출발점]
@@ -277,17 +270,16 @@ mod tests {
     /// a passed test), the unverified pack no longer a warning.
     #[test]
     fn the_verified_product_pack_is_no_warning_and_the_others_are() {
-        let item = |kind, text: &str| StripItem {
-            kind,
-            text: text.to_owned().into(),
-        };
-        let (icon, tone) = badge(
-            &item(StripKind::VerifiedPack, "std: 제품 자리(확인됨)"),
-            None,
-        );
+        let (icon, tone) = badge(StripKind::VerifiedPack, &StripLabel::IconOnly);
         assert_eq!(icon, Icon::Pack);
         assert!(matches!(tone, StatusTone::Info), "{tone:?}");
-        let (icon, tone) = badge(&item(StripKind::Pack, "std: 제품 자리(미검증)"), None);
+        let (icon, tone) = badge(
+            StripKind::Pack,
+            &StripLabel::Pack {
+                name: "std".into(),
+                state: "제품 자리(미검증)",
+            },
+        );
         assert_eq!(icon, Icon::Pack);
         assert!(matches!(tone, StatusTone::Warning), "{tone:?}");
     }

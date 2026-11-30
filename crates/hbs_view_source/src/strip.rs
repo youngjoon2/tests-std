@@ -95,6 +95,20 @@ impl StripItem {
     }
 }
 
+/// The compact toolbar label, prepared from the same facts as the full tooltip.
+pub(crate) enum StripLabel {
+    Full,
+    Count {
+        value: usize,
+        text: SharedString,
+    },
+    Pack {
+        name: SharedString,
+        state: &'static str,
+    },
+    IconOnly,
+}
+
 /// The items of the strip, in their order (`hbs_view_source.md` 9.4):
 ///
 /// 1. No published analysis (`None`): one item, [`StripKind::Pending`].
@@ -118,21 +132,34 @@ pub fn strip_items_in(
     freshness: [Freshness; 3],
     unsaved: &[Arc<Path>],
 ) -> Vec<StripItem> {
+    strip_rows_in(lang, analysis, freshness, unsaved)
+        .into_iter()
+        .map(|(item, _)| item)
+        .collect()
+}
+
+pub(crate) fn strip_rows_in(
+    lang: hbs_ui::UiLanguage,
+    analysis: Option<&DocumentAnalysis>,
+    freshness: [Freshness; 3],
+    unsaved: &[Arc<Path>],
+) -> Vec<(StripItem, StripLabel)> {
+    let full = |item| (item, StripLabel::Full);
     let Some(analysis) = analysis else {
-        return vec![StripItem::new(
+        return vec![full(StripItem::new(
             StripKind::Pending,
             lang.label("Searching", STRIP_PENDING),
-        )];
+        ))];
     };
     let mut items = Vec::new();
     let not_this_kind =
         |state: &LayerState| matches!(state, LayerState::Unavailable(LayerReason::NotThisKind));
     let applicable = !analysis.layers.iter().all(not_this_kind);
     if !applicable {
-        items.push(StripItem::new(
+        items.push(full(StripItem::new(
             StripKind::Unavailable(CheckLayer::Text),
             no_layer_text_in(lang),
-        ));
+        )));
     }
     for (severity, _) in SEVERITY_LABELS {
         let count = analysis
@@ -141,9 +168,15 @@ pub fn strip_items_in(
             .filter(|finding| finding.diagnostic.severity == severity)
             .count();
         if count > 0 || applicable && diagnostic_kind(severity).shows_zero() {
-            items.push(StripItem::new(
-                StripKind::Count(severity),
-                count_text_in(lang, severity, count),
+            items.push((
+                StripItem::new(
+                    StripKind::Count(severity),
+                    count_text_in(lang, severity, count),
+                ),
+                StripLabel::Count {
+                    value: count,
+                    text: count.to_string().into(),
+                },
             ));
         }
     }
@@ -151,29 +184,39 @@ pub fn strip_items_in(
         if let LayerState::Unavailable(reason) = &analysis.layers[layer.index()]
             && *reason != LayerReason::NotThisKind
         {
-            items.push(StripItem::new(
+            items.push(full(StripItem::new(
                 StripKind::Unavailable(layer),
                 unavailable_text_in(lang, layer, reason),
-            ));
+            )));
         }
         if freshness[layer.index()] == Freshness::Stale {
-            items.push(StripItem::new(
+            items.push(full(StripItem::new(
                 StripKind::Stale(layer),
                 stale_text_in(lang, layer),
-            ));
+            )));
         }
     }
     for note in analysis.pack_notes.iter() {
-        if let Some(text) = pack_note_text_in(lang, note) {
-            let kind = match note.state {
-                PackState::Product => StripKind::VerifiedPack,
-                _ => StripKind::Pack,
+        if let Some(state) = pack_state_word_in(lang, note.state) {
+            let (kind, label) = if note.state == PackState::Product {
+                (StripKind::VerifiedPack, StripLabel::IconOnly)
+            } else {
+                (
+                    StripKind::Pack,
+                    StripLabel::Pack {
+                        name: note.pack.as_str().to_owned().into(),
+                        state,
+                    },
+                )
             };
-            items.push(StripItem::new(kind, text));
+            items.push((
+                StripItem::new(kind, format!("{}: {state}", note.pack.as_str())),
+                label,
+            ));
         }
     }
     if let Some(text) = unsaved_inputs_text_in(lang, unsaved) {
-        items.push(StripItem::new(StripKind::UnsavedInputs, text));
+        items.push(full(StripItem::new(StripKind::UnsavedInputs, text)));
     }
     items
 }

@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui::SharedString;
-use hbs_ui::icons::Icon;
+use hbs_ui::{icons::Icon, tree::TreeDetailStyle};
 use hbs_workspace::{
     EntryKind, FileIndex, FileKind, ProjectEntry, ProjectSnapshot, ScanState, Tags, TestEntry,
 };
@@ -94,6 +94,8 @@ pub struct ExplorerRow {
     pub kind: ExplorerRowKind,
     /// The notes of the row, joined by `EXPLORER_NOTE_SEPARATOR`, in the order of 49.3.
     pub note: Option<SharedString>,
+    /// Presentation of the note, chosen from the source facts with the row.
+    pub detail_style: TreeDetailStyle,
     /// The icon the tree draws before the label (49.4).
     pub icon: Option<Icon>,
 }
@@ -238,6 +240,7 @@ pub fn script_rows(
             test: None,
             depth: 0,
             label: title.into(),
+            detail_style: TreeDetailStyle::Count,
             note: None,
             kind: ExplorerRowKind::Section {
                 section,
@@ -270,6 +273,9 @@ pub fn script_rows(
                     file.depth = 1;
                     if matches!(facts.index, Some(FileIndex::Tests(_))) {
                         let total = facts.tests.len().to_string();
+                        if file.note.is_none() {
+                            file.detail_style = TreeDetailStyle::Count;
+                        }
                         file.note = Some(match file.note {
                             Some(note) => format!("{note}{EXPLORER_NOTE_SEPARATOR}{total}").into(),
                             None => total.into(),
@@ -304,6 +310,7 @@ pub fn script_rows(
                             test: None,
                             depth: 1,
                             label: group.clone().into(),
+                            detail_style: TreeDetailStyle::Note,
                             note: joined(notes),
                             kind: ExplorerRowKind::Group { ordinal },
                             icon: Some(Icon::Group),
@@ -324,6 +331,7 @@ pub fn script_rows(
                     if chosen.is_some_and(|path| {
                         path.strip_prefix(snapshot.root()).ok() == Some(entry.path.as_ref())
                     }) {
+                        file.detail_style = TreeDetailStyle::Accent;
                         file.note = Some(lang.label("Selected", "고름").into());
                     }
                     let problem = match data {
@@ -335,6 +343,7 @@ pub fn script_rows(
                     };
                     if let Some(reason) = problem {
                         file.icon = Some(Icon::Warning);
+                        file.detail_style = TreeDetailStyle::Note;
                         file.note = joined(file.note.into_iter().chain([reason]).collect());
                     }
                     rows.push(file);
@@ -346,6 +355,7 @@ pub fn script_rows(
                                 depth: 2,
                                 label,
                                 kind: ExplorerRowKind::ProfileDetail { ordinal },
+                                detail_style: TreeDetailStyle::Note,
                                 note,
                                 icon,
                             })
@@ -438,6 +448,7 @@ pub(crate) fn issue_row(label: SharedString, note: Option<SharedString>) -> Expl
         depth: 0,
         label,
         kind: ExplorerRowKind::Issue,
+        detail_style: TreeDetailStyle::Note,
         note,
         icon: Some(Icon::Warning),
     }
@@ -590,6 +601,7 @@ fn folder_row(
         depth: entry.depth,
         label: last_segment(&entry.path),
         kind: ExplorerRowKind::Folder { expanded },
+        detail_style: TreeDetailStyle::Note,
         note: entry.issue.as_ref().map(|issue| issue_note(lang, issue)),
         icon: Some(icon),
     }
@@ -602,6 +614,7 @@ fn link_row(lang: hbs_ui::UiLanguage, number: u32, entry: &ProjectEntry) -> Expl
         depth: entry.depth,
         label: last_segment(&entry.path),
         kind: ExplorerRowKind::Link,
+        detail_style: TreeDetailStyle::Note,
         note: Some(SharedString::new_static(lang.label("Link", EXPLORER_LINK))),
         icon: Some(Icon::Link),
     }
@@ -668,6 +681,7 @@ impl<'a> FileFacts<'a> {
             depth: entry.depth,
             label: last_segment(&entry.path),
             kind: ExplorerRowKind::File { expanded },
+            detail_style: TreeDetailStyle::Note,
             note: joined(notes),
             icon: Some(icon),
         }
@@ -705,6 +719,7 @@ impl<'a> FileFacts<'a> {
             depth: entry.depth.saturating_add(1),
             label: SharedString::from(&test.title),
             kind: ExplorerRowKind::Test,
+            detail_style: TreeDetailStyle::Note,
             note: joined(notes),
             icon: Some(Icon::Test),
         }

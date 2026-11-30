@@ -54,6 +54,16 @@ pub enum ScrollSource {
     List(gpui::ListState),
 }
 
+#[derive(Clone)]
+enum ScrollTarget {
+    Native(ScrollSource),
+    SizedList {
+        state: gpui::ListState,
+        /// First pixel of each row, followed by the end of the content.
+        offsets: Rc<[Pixels]>,
+    },
+}
+
 impl From<ScrollHandle> for ScrollSource {
     fn from(handle: ScrollHandle) -> Self {
         Self::Element(handle)
@@ -72,20 +82,32 @@ impl From<gpui::ListState> for ScrollSource {
     }
 }
 
-impl ScrollSource {
+impl ScrollTarget {
     fn bounds_and_offsets(&self) -> (Bounds<Pixels>, Point<Pixels>, Point<Pixels>) {
         match self {
-            Self::Element(handle) => (handle.bounds(), handle.max_offset(), handle.offset()),
-            Self::List(state) => (
+            Self::Native(ScrollSource::Element(handle)) => {
+                (handle.bounds(), handle.max_offset(), handle.offset())
+            }
+            Self::Native(ScrollSource::List(state)) => (
                 state.viewport_bounds(),
                 state.max_offset_for_scrollbar(),
                 state.scroll_px_offset_for_scrollbar(),
             ),
+            Self::SizedList { state, offsets } => {
+                let bounds = state.viewport_bounds();
+                let anchor = state.logical_scroll_top();
+                let end = offsets.len() - 1;
+                let total = offsets[end];
+                let start = offsets[anchor.item_ix.min(end)];
+                let maximum = (total - bounds.size.height).max(px(0.));
+                let offset = (start + anchor.offset_in_item).clamp(px(0.), maximum);
+                (bounds, point(px(0.), maximum), point(px(0.), -offset))
+            }
         }
     }
 
     fn set_dragging(&self, dragging: bool) {
-        if let Self::List(state) = self {
+        if let Self::Native(ScrollSource::List(state)) = self {
             if dragging {
                 state.scrollbar_drag_started();
             } else {
@@ -106,8 +128,22 @@ impl ScrollSource {
             ScrollAxis::Horizontal => position.x = value,
         }
         match self {
-            Self::Element(handle) => handle.set_offset(position),
-            Self::List(state) => state.set_offset_from_scrollbar(position),
+            Self::Native(ScrollSource::Element(handle)) => handle.set_offset(position),
+            Self::Native(ScrollSource::List(state)) => state.set_offset_from_scrollbar(position),
+            Self::SizedList { state, offsets } => {
+                let offset = -position.y;
+                if offset >= maximum.y {
+                    state.scroll_to_end();
+                } else {
+                    let item_ix = offsets
+                        .partition_point(|start| *start <= offset)
+                        .saturating_sub(1);
+                    state.scroll_to(gpui::ListOffset {
+                        item_ix,
+                        offset_in_item: offset - offsets[item_ix],
+                    });
+                }
+            }
         }
     }
 }
@@ -144,7 +180,7 @@ struct Geometry {
 
 impl Geometry {
     fn read(
-        source: &ScrollSource,
+        source: &ScrollTarget,
         axis: ScrollAxis,
         overlay: Bounds<Pixels>,
         rem: f32,
@@ -215,15 +251,38 @@ struct State {
 /// that scrolls. It consumes no layout space and has no focus handle.
 #[derive(Clone)]
 pub struct Scrollbar {
-    source: ScrollSource,
+    source: ScrollTarget,
     axis: ScrollAxis,
     state: Rc<RefCell<State>>,
 }
 
 impl Scrollbar {
+    /// GPUI discards unmeasured list height hints on first layout and on resize.
+    /// A caller with exact row heights can keep the track and drag positions exact
+    /// without constructing offscreen elements to measure them.
+    pub(crate) fn for_sized_list(
+        state: gpui::ListState,
+        heights: impl Iterator<Item = Pixels>,
+    ) -> Self {
+        let offsets = std::iter::once(px(0.))
+            .chain(heights.scan(px(0.), |sum, height| {
+                *sum += height;
+                Some(*sum)
+            }))
+            .collect();
+        Self::from_target(
+            ScrollAxis::Vertical,
+            ScrollTarget::SizedList { state, offsets },
+        )
+    }
+
     pub fn new(axis: ScrollAxis, source: impl Into<ScrollSource>) -> Self {
+        Self::from_target(axis, ScrollTarget::Native(source.into()))
+    }
+
+    fn from_target(axis: ScrollAxis, source: ScrollTarget) -> Self {
         Self {
-            source: source.into(),
+            source,
             axis,
             state: Rc::new(RefCell::new(State::default())),
         }

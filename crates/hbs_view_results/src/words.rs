@@ -523,11 +523,9 @@ fn flag(lang: hbs_ui::UiLanguage, flag: &str) -> String {
         ),
     }
 }
-fn selection(lang: hbs_ui::UiLanguage, s: &hbs_record::RunSelection) -> String {
+fn selection_value(lang: hbs_ui::UiLanguage, s: &hbs_record::RunSelection) -> String {
     if s.is_empty() {
-        return lang
-            .label("Selection · Every test", "선택 · 모든 테스트")
-            .into();
+        return lang.label("Every test", "모든 테스트").into();
     }
     let mut parts = Vec::new();
     if !s.tests.is_empty() {
@@ -550,22 +548,17 @@ fn selection(lang: hbs_ui::UiLanguage, s: &hbs_record::RunSelection) -> String {
                 .join(", ")
         ));
     }
-    hbs_ui::ui_format!(lang, "Selection · {}", "선택 · {}", parts.join(" · "))
+    parts.join(" · ")
 }
-fn flags(lang: hbs_ui::UiLanguage, h: &hbs_record::Header) -> String {
+fn flags_value(lang: hbs_ui::UiLanguage, h: &hbs_record::Header) -> String {
     if h.flags.is_empty() {
-        lang.label("Flags · None", "플래그 · 없음").into()
+        lang.label("None", "없음").into()
     } else {
-        hbs_ui::ui_format!(
-            lang,
-            "Flags · {}",
-            "플래그 · {}",
-            h.flags
-                .iter()
-                .map(|f| flag(lang, f))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
+        h.flags
+            .iter()
+            .map(|f| flag(lang, f))
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 fn profile_path(h: &hbs_record::Header) -> Option<&str> {
@@ -595,22 +588,19 @@ pub(crate) fn started_by(
 /// test files, the selection, the flags, and every pack with the state it was used in. Last,
 /// who started the run when an AI operation did (contract 59, 8): no row when the header does
 /// not say so, neither a person nor the command line.
-pub(crate) fn run_context(lang: hbs_ui::UiLanguage, h: &hbs_record::Header) -> Vec<(String, Icon)> {
-    let mut lines = vec![(
-        match profile_path(h) {
-            Some(path) => hbs_ui::ui_format!(
-                lang,
-                "DUT profile · {} · {path}",
-                "DUT 프로필 · {} · {path}",
-                h.dut.name.as_str()
-            ),
-            None => hbs_ui::ui_format!(
-                lang,
-                "DUT profile · {}",
-                "DUT 프로필 · {}",
-                h.dut.name.as_str()
-            ),
-        },
+pub(crate) fn run_context(
+    lang: hbs_ui::UiLanguage,
+    h: &hbs_record::Header,
+) -> Vec<crate::record::HeaderFact> {
+    use crate::record::HeaderFact;
+    let dut = h.dut.name.as_str();
+    let profile = match profile_path(h) {
+        Some(path) => format!("{dut} · {path}"),
+        None => dut.to_owned(),
+    };
+    let mut lines = vec![HeaderFact::new(
+        lang.label("DUT profile", "DUT 프로필"),
+        profile,
         Icon::Info,
     )];
     for input in h
@@ -618,14 +608,20 @@ pub(crate) fn run_context(lang: hbs_ui::UiLanguage, h: &hbs_record::Header) -> V
         .iter()
         .filter(|i| i.kind == hbs_record::InputKind::Test)
     {
-        lines.push((
-            hbs_ui::ui_format!(lang, "Test file · {}", "테스트 파일 · {}", input.path),
+        lines.push(HeaderFact::new(
+            lang.label("Test file", "테스트 파일"),
+            input.path.clone(),
             Icon::File,
         ));
     }
-    lines.push((selection(lang, &h.selection), Icon::Info));
-    lines.push((
-        flags(lang, h),
+    lines.push(HeaderFact::new(
+        lang.label("Selection", "선택"),
+        selection_value(lang, &h.selection),
+        Icon::Info,
+    ));
+    lines.push(HeaderFact::new(
+        lang.label("Flags", "플래그"),
+        flags_value(lang, h),
         if h.flags.is_empty() {
             Icon::Info
         } else {
@@ -636,30 +632,30 @@ pub(crate) fn run_context(lang: hbs_ui::UiLanguage, h: &hbs_record::Header) -> V
         lines.push(match item {
             hbs_record::PackItem::Pack(p) => {
                 let (word, icon) = pack_state(lang, &p.state);
-                (
-                    hbs_ui::ui_format!(
-                        lang,
-                        "Pack · {} {} · {word}",
-                        "팩 · {} {} · {word}",
-                        p.id.as_str(),
-                        p.version
-                    ),
+                HeaderFact::new(
+                    lang.label("Pack", "팩"),
+                    format!("{} {} · {word}", p.id.as_str(), p.version),
                     icon,
                 )
             }
-            hbs_record::PackItem::NotRead { place } => (
-                hbs_ui::ui_format!(
-                    lang,
-                    "Pack place · {} · Not read",
-                    "팩 자리 · {} · 읽지 않음",
-                    place.as_str()
-                ),
+            hbs_record::PackItem::NotRead { place } => HeaderFact::new(
+                lang.label("Pack place", "팩 자리"),
+                hbs_ui::ui_format!(lang, "{} · Not read", "{} · 읽지 않음", place.as_str()),
                 Icon::Info,
             ),
         });
     }
     if let Some(by) = &h.started_by {
-        lines.push(started_by(lang, by));
+        // The complete wording belongs to the record. Keep its first field as the
+        // heading, preserving all remaining separators in the value.
+        let (text, icon) = started_by(lang, by);
+        let (key, value) = text.split_once(" · ").unwrap_or(("", &text));
+        lines.push(HeaderFact {
+            key: key.to_owned().into(),
+            value: value.to_owned().into(),
+            label: text.into(),
+            icon,
+        });
     }
     lines
 }
@@ -678,9 +674,17 @@ pub(crate) fn run_summary(lang: hbs_ui::UiLanguage, h: &hbs_record::Header) -> S
             .map_or_else(|| input.path.clone(), |n| n.to_string_lossy().into_owned());
         parts.push(name);
     }
-    parts.push(selection(lang, &h.selection));
+    parts.push(format!(
+        "{} · {}",
+        lang.label("Selection", "선택"),
+        selection_value(lang, &h.selection)
+    ));
     if !h.flags.is_empty() {
-        parts.push(flags(lang, h));
+        parts.push(format!(
+            "{} · {}",
+            lang.label("Flags", "플래그"),
+            flags_value(lang, h)
+        ));
     }
     for item in &h.packs {
         if let hbs_record::PackItem::Pack(p) = item {

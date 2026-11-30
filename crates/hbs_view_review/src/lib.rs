@@ -28,7 +28,7 @@ impl Changes {
 fn note_badge(
     notes: Arc<[(hbs_assist::Caption, [gpui::SharedString; 2])]>,
     appearance: Entity<UiAppearance>,
-    painted: &hbs_ui::TextFrame,
+    label: impl FnOnce(&'static str) -> gpui::AnyElement,
     style: hbs_ui::UiStyle,
 ) -> Option<gpui::AnyElement> {
     let (caption, _) = notes.first()?;
@@ -36,6 +36,7 @@ fn note_badge(
     Some(
         div()
             .id("fragment-note")
+            .flex_shrink_0()
             .flex()
             .items_center()
             .gap_1()
@@ -45,7 +46,7 @@ fn note_badge(
                 hbs_ui::theme::Token::Warning,
                 style.metrics,
             ))
-            .child(painted.label(lang.label(caption.english, caption.korean)))
+            .child(label(lang.label(caption.english, caption.korean)))
             .tooltip(move |_, cx| {
                 let mut details = Vec::new();
                 for (caption, raw) in notes.iter() {
@@ -302,9 +303,10 @@ impl ReviewPanel {
         cx: &mut Context<Self>,
     ) -> Self {
         let source = model.clone();
+        let list_appearance = appearance.clone();
         let changes = Rc::new(RefCell::new(Changes::default()));
         let list = cx.new(|cx| {
-            VirtualList::new(
+            let mut list = VirtualList::new(
                 model.read(cx).review().entries(),
                 "",
                 appearance.clone(),
@@ -316,13 +318,29 @@ impl ReviewPanel {
                         .checked_sub(current.rows.len())
                         .and_then(|j| current.new_files.get(j))
                     {
-                        let mut label =
-                            div().child(hbs_ui::painted_text(new_file_text(style.language, file)));
+                        let mut label = div()
+                            .size_full()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(gpui::px(style.metrics.space()))
+                            .child(hbs_ui::TruncatedLabel::new(
+                                ("review-new-file-name", i),
+                                new_file_text(style.language, file),
+                                list_appearance.clone(),
+                            ));
                         // A stale analysis says so first (package AIC-STALE).
                         if file.stale {
-                            label = label.child(stale_line(
+                            label = label.child(
+                                stale_line(style, hbs_ui::painted_text(stale_word(style.language)))
+                                    .flex_shrink_0(),
+                            );
+                        } else {
+                            label = label.children(note_badge(
+                                file.notes.clone(),
+                                list_appearance.clone(),
+                                |word| hbs_ui::painted_text(word).into_any_element(),
                                 style,
-                                hbs_ui::painted_text(stale_word(style.language)),
                             ));
                         }
                         return label.into_any_element();
@@ -345,7 +363,9 @@ impl ReviewPanel {
                     label.into_any_element()
                 },
                 cx,
-            )
+            );
+            list.set_scrollbar(true, cx);
+            list
         });
         cx.subscribe(&model, |this: &mut Self, _, event, cx| {
             if matches!(event, AssistEvent::ReviewChanged) {
@@ -539,7 +559,7 @@ impl Render for ReviewPanel {
                 .children(note_badge(
                     file.notes.clone(),
                     self.appearance.clone(),
-                    &self.painted,
+                    |words| self.painted.label(words),
                     style,
                 ))
                 .flex()
@@ -570,7 +590,7 @@ impl Render for ReviewPanel {
                 .children(note_badge(
                     row.notes.clone(),
                     self.appearance.clone(),
-                    &self.painted,
+                    |words| self.painted.label(words),
                     style,
                 ))
                 .flex()

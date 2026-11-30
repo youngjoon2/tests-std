@@ -166,7 +166,7 @@ fn walker(context: &CommandContext, models: &Models, parts: &WindowParts, cx: &A
     if context
         .active_tab
         .as_ref()
-        .is_some_and(|tab| matches!(parts.subviews.borrow().get(tab), Some(TabViews::Script)))
+        .is_some_and(|tab| matches!(parts.tab_kind(tab), Some(TabViews::Script)))
     {
         return Walker::NewReplay;
     }
@@ -248,9 +248,10 @@ pub(super) fn availability(
                 .active_subview
                 .as_ref()
                 .is_some_and(|v| v.as_str() == crate::SUBVIEW_SOURCE)
-                && context.active_tab.as_ref().is_some_and(|tab| {
-                    matches!(parts.subviews.borrow().get(tab), Some(TabViews::Script))
-                })
+                && context
+                    .active_tab
+                    .as_ref()
+                    .is_some_and(|tab| matches!(parts.tab_kind(tab), Some(TabViews::Script)))
             {
                 Availability::Available
             } else {

@@ -148,7 +148,7 @@ pub const MENU: [MenuSection; 7] = [
             ),
             (
                 UiPhrase::new("CSV", "CSV"),
-                MenuTarget::Command(test_file::SWITCH),
+                MenuTarget::Command(test_file::SHOW_CSV),
             ),
             (
                 UiPhrase::new("Steps", "단계"),
@@ -403,6 +403,7 @@ pub fn added_commands() -> impl Iterator<Item = (&'static str, UiPhrase)> {
             OPEN_FILE,
             UiPhrase::new("File: Open file", "파일: 파일 열기"),
         ),
+        (test_file::SHOW_CSV, UiPhrase::new("View: CSV", "보기: CSV")),
         (UNDO, UiPhrase::new("Edit: Undo", "편집: 실행 취소")),
         (REDO, UiPhrase::new("Edit: Redo", "편집: 다시 실행")),
         (CUT, UiPhrase::new("Edit: Cut", "편집: 잘라내기")),

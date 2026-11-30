@@ -55,6 +55,7 @@ pub fn row(
         depth,
         label: label.to_owned().into(),
         kind,
+        detail_style: hbs_ui::tree::TreeDetailStyle::Note,
         note: note.map(|note| note.to_owned().into()),
         icon,
     }

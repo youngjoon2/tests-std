@@ -2,6 +2,37 @@ use crate::{LayerRecord, rows::Input};
 use std::sync::Arc;
 
 #[test]
+fn group_header_and_tooltip_reuse_the_saved_input_names() {
+    use crate::rows::Rows;
+    use hbs_ui::tree::TreeSource;
+    use std::path::Path;
+
+    let input = Input {
+        document: hbs_workspace::fixtures::snapshot_lf("test Header"),
+        analysis: None,
+        now: None,
+        unsaved: [Arc::from(Path::new("example.dut.toml"))].into(),
+    };
+    let rows = Rows::new(
+        &[input],
+        hbs_ui::UiLanguage::English,
+        None,
+        Default::default(),
+    )
+    .unwrap();
+    let first = rows.row(0).unwrap();
+    let second = rows.row(0).unwrap();
+    let detail = first.detail.unwrap();
+    let again = second.detail.unwrap();
+    assert!(detail.contains("Based on saved content: example.dut.toml"));
+    assert_eq!(detail.as_ptr(), again.as_ptr());
+    let tip = rows.row_tooltip(0).unwrap();
+    let again = rows.row_tooltip(0).unwrap();
+    assert!(tip.contains("Based on saved content: example.dut.toml"));
+    assert_eq!(tip.as_ptr(), again.as_ptr());
+}
+
+#[test]
 fn outdated_findings_are_not_located_in_a_shorter_revision() {
     let hand = hbs_workspace::fixtures::analysis_example();
     let mut doc = (*hand.snapshot).clone();

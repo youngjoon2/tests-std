@@ -44,7 +44,7 @@ use crate::language::{
     test_line, text_current,
 };
 use crate::source::{DocumentText, NoText};
-use crate::strip::{StripItem, strip_items_in};
+use crate::strip::{StripItem, StripLabel, strip_rows_in};
 use crate::tables::{
     CONTEXT_EDIT_STRUCTURE, CONTEXT_NOT_A_TEST_FILE, completion_menu_item_in,
     quick_fix_menu_item_in,
@@ -297,7 +297,7 @@ impl SourceView {
         let mut others = Vec::new();
         let mut has_counts = false;
         let mut has_pack_state = false;
-        for (i, (item, &(icon, tone))) in language
+        for (i, (item, (icon, tone, label))) in language
             .strip
             .iter()
             .zip(language.badges.iter())
@@ -313,9 +313,8 @@ impl SourceView {
             };
             let full = item.text.clone();
             let look = self.appearance.clone();
-            if item.kind == StripKind::Pack {
+            if let StripLabel::Pack { name, state } = label {
                 has_pack_state = true;
-                let (name, state) = full.split_once(": ").unwrap_or(("", &full));
                 // Separate flex items keep the actual admission state visible as the path
                 // and pack name surrender space to the fixed toolbar controls.
                 let pack = div()
@@ -346,7 +345,7 @@ impl SourceView {
                             .child(
                                 hbs_ui::TruncatedLabel::new(
                                     ("strip-pack", i),
-                                    name.to_owned(),
+                                    name.clone(),
                                     look.clone(),
                                 )
                                 .secondary()
@@ -354,7 +353,7 @@ impl SourceView {
                             ),
                     )
                     .child(
-                        hbs_ui::painted_text(state.to_owned())
+                        hbs_ui::painted_text(*state)
                             .id(("strip-pack-state", i))
                             .flex_none()
                             .whitespace_nowrap()
@@ -367,10 +366,10 @@ impl SourceView {
                 others.push(pack.into_any_element());
                 continue;
             }
-            let short = match item.kind {
-                StripKind::Count(_) => full.rsplit_once(' ').map(|(_, n)| n.to_owned()),
-                StripKind::VerifiedPack => None,
-                _ => Some(full.to_string()),
+            let short = match label {
+                StripLabel::Count { text, .. } => Some(text.clone()),
+                StripLabel::Full => Some(full.clone()),
+                StripLabel::IconOnly | StripLabel::Pack { .. } => None,
             };
             let indicator = div()
                 .id(("source-indicator", i))
@@ -671,6 +670,15 @@ impl SourceView {
     #[cfg(feature = "fixtures")]
     pub(crate) fn widget(&self) -> &Entity<DocumentEditor> {
         &self.editor
+    }
+
+    /// The source editor's current refusal for a clipboard command, shared with its context menu.
+    pub fn clipboard_unavailable(
+        &self,
+        action: EditorAction,
+        cx: &App,
+    ) -> Option<hbs_ui::editor::ClipboardRefusal> {
+        self.editor.read(cx).clipboard_unavailable(action, cx)
     }
 
     /// Finish the widget's preedit before the document owner captures the bytes for a save.
@@ -1174,7 +1182,7 @@ impl SourceView {
             Some(analysis) => language.freshness_of(&analysis.key),
             None => [Freshness::Stale; 3],
         };
-        let items = strip_items_in(
+        let items = strip_rows_in(
             lang,
             language.analysis.as_deref(),
             freshness,

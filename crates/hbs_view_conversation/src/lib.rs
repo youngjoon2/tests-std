@@ -11,6 +11,7 @@ use hbs_ui::{
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+mod chip_strip;
 mod chips;
 mod config;
 mod header;
@@ -237,6 +238,7 @@ pub struct ConversationPanel {
     focus: FocusHandle,
     buttons: [FocusHandle; 6],
     chips: Arc<[AttachmentChoice]>,
+    chip_strip: chip_strip::ChipStrip,
     attachment_picker: Option<chips::AttachPicker>,
     input: Entity<TextArea>,
     send_focus: FocusHandle,
@@ -322,11 +324,17 @@ impl ConversationPanel {
         })
         .detach();
         let mut language = appearance.read(cx).snapshot().language;
+        let mut chip_metrics = appearance.read(cx).snapshot().metrics;
         cx.observe_in(
             &appearance,
             window,
             move |this: &mut Self, appearance, window, cx| {
-                let next = appearance.read(cx).snapshot().language;
+                let style = appearance.read(cx).snapshot();
+                let next = style.language;
+                if next != language || style.metrics != chip_metrics {
+                    chip_metrics = style.metrics;
+                    this.prepare_chip_strip(cx);
+                }
                 if next == language {
                     cx.notify();
                     return;
@@ -396,6 +404,7 @@ impl ConversationPanel {
             send_focus: focus_handle(6, cx),
             options: None,
             chips: Arc::default(),
+            chip_strip: chip_strip::ChipStrip::new(),
             attachment_picker: None,
             permission_focus,
             appearance,
@@ -1155,68 +1164,8 @@ impl Render for ConversationPanel {
                         frame.dropped_rows
                     ));
                 }
-                let chips = self.chips.clone();
-                if !chips.is_empty() {
-                    let painted = self.painted.clone();
-
-                    ui = ui.child(
-                        div()
-                            .id("attached-copies")
-                            .flex()
-                            .overflow_x_scroll()
-                            .gap(gpui::px(style.metrics.space()))
-                            .children(chips.iter().map(|c| {
-                                // What the copy holds (FR-GAP-18): a step range with its
-                                // test, step and lines, a redacted copy or the whole file.
-                                let scope = match c.step_text(language) {
-                                    Some(step) => step,
-                                    None if c.redacted => {
-                                        language.label("Redacted copy", "가린 사본").to_owned()
-                                    }
-                                    None => language.label("Whole file", "파일 전체").to_owned(),
-                                };
-                                let mut row = div()
-                                    .border_1()
-                                    .border_color(style.theme.color(hbs_ui::theme::Token::Border))
-                                    .px(gpui::px(style.metrics.padding()))
-                                    .text_size(gpui::px(style.metrics.secondary_size()))
-                                    .flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(hbs_ui::painted_text(c.name.clone()))
-                                    .child(hbs_ui::painted_text(scope));
-                                if let Some(unopened) = c.unopened_text(language) {
-                                    row = row.child(hbs_ui::painted_text(unopened));
-                                }
-                                // The earlier turn's copy the next request works on
-                                // (FX-AI2).
-                                if let Some(carried) = c.carried_text(language) {
-                                    row = row.child(hbs_ui::painted_text(carried));
-                                }
-                                if let Some(rev) = &c.revision {
-                                    row = row.child(hbs_ui::painted_text(format!(
-                                        "{} {rev}",
-                                        language.label("Base revision", "기준 판")
-                                    )));
-                                }
-                                // The source changed since it was taken (FR-GAP-18), or
-                                // the document since the carried copy's base (FX-AI2).
-                                if c.shows_stale() {
-                                    row = row.child(state_line(
-                                        &painted,
-                                        word(language, hbs_assist::StatusWord::Stale),
-                                        hbs_ui::icons::Icon::Refresh,
-                                        &style,
-                                    ));
-                                }
-                                // What the copy hides, by name (FR-UXB-32).
-                                if let Some(hidden) = c.hidden_text(language) {
-                                    row = row.child(hbs_ui::painted_text(hidden));
-                                }
-                                row.flex_shrink_0()
-                            }))
-                            .flex_none(),
-                    );
+                if !self.chip_strip.is_empty() {
+                    ui = ui.child(self.chip_strip.element(style, self.painted.clone()));
                 }
                 let row_height = history_row_height(&style);
                 // What a row of the history draws needs, cloned once: a pending card is drawn in

@@ -242,7 +242,7 @@ pub fn create_steps(
                 "",
                 appearance.clone(),
                 tab_index + 7,
-                move |i, style, _, cx| {
+                move |i, style, window, cx| {
                     let Some(view) = role_view.upgrade() else {
                         return div().into_any_element();
                     };
@@ -250,7 +250,10 @@ pub fn create_steps(
                     let Some(role) = view.slot().and_then(|s| s.roles.get(i)) else {
                         return div().into_any_element();
                     };
-                    role_row(i, role, style, &view.appearance).into_any_element()
+                    let pixel_width = (f32::from(window.viewport_size().width)
+                        * window.scale_factor())
+                    .ceil() as u32;
+                    role_row(i, role, style, &view.appearance, pixel_width).into_any_element()
                 },
                 cx,
             )
@@ -1597,7 +1600,7 @@ impl Render for StepsView {
                                         .child(
                                             style.section_row_with_label_width(
                                                 lang.label("Where", "위치"),
-                                                hbs_ui::painted_text(slot.location.clone().or_else(|| slot.group.clone())
+                                                hbs_ui::painted_text(slot.location.clone().or_else(|| slot.group.as_ref().map(|g| g.tooltip.clone()))
                                                     .unwrap_or_else(|| slot.title.clone())), gpui::px(64.)),
                                         )
                                         .child(style.section_row_with_label_width(
@@ -1670,12 +1673,31 @@ fn no_window(lang: hbs_ui::UiLanguage) -> &'static str {
     lang.label("No window", "창 없음")
 }
 
+/// No role track can be wider than its window. Marks landing in one window
+/// pixel are also subpixel on the track. Skip to the next column by binary
+/// search over prepared positions; work is bounded by visible resolution.
+fn visible_columns<T>(
+    mut marks: &[T],
+    width: u32,
+    end: impl Fn(&T) -> u16,
+) -> impl Iterator<Item = &T> {
+    let column =
+        move |mark: &T| u64::from(end(mark)) * u64::from(width) / u64::from(hbs_ui::lane::TRACK);
+    std::iter::from_fn(move || {
+        let (first, rest) = marks.split_first()?;
+        let x = column(first);
+        marks = &rest[rest.partition_point(|mark| column(mark) == x)..];
+        Some(first)
+    })
+}
+
 /// Role events share the selected slot's axis. Only projected windows get a bar and an end.
 fn role_row(
     i: usize,
     role: &crate::slots::RoleRow,
     style: UiStyle,
     look: &Entity<UiAppearance>,
+    pixel_width: u32,
 ) -> gpui::Div {
     let unit = style.metrics.space();
     let line = style.metrics.line();
@@ -1709,45 +1731,36 @@ fn role_row(
                 .min_w_0()
                 .debug_selector(move || format!("slot-role-track:{i}"))
                 .children(
-                    role.windows
-                        .iter()
-                        .copied()
-                        .enumerate()
-                        .map(|(n, (shape, observed))| {
-                            let end = f32::from(shape.end) / f32::from(hbs_ui::lane::TRACK);
+                    visible_columns(&role.track.observed, pixel_width, |r| r.1).map(
+                        |&(start, end)| {
                             div()
                                 .absolute()
-                                .inset_0()
-                                .when(observed, |d| {
-                                    let left = f32::from(if shape.lead {
-                                        shape.origin
-                                    } else {
-                                        shape.start
-                                    }) / f32::from(hbs_ui::lane::TRACK);
-                                    d.child(
-                                        div()
-                                            .absolute()
-                                            .left(relative(left))
-                                            .w(relative((end - left).max(0.)))
-                                            .bottom(style.metrics.scaled_px(5.))
-                                            .h(style.metrics.scaled_px(4.))
-                                            .bg(style.theme.color(hbs_ui::theme::Token::Success)),
-                                    )
-                                })
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .right(relative(1. - end))
-                                        .top_0()
-                                        .h_full()
-                                        .w(px(line))
-                                        .border_l(px(line))
-                                        .border_dashed()
-                                        .border_color(accent)
-                                        .debug_selector(move || format!("role-window-end:{i}-{n}")),
-                                )
-                        }),
+                                .left(relative(f32::from(start) / f32::from(hbs_ui::lane::TRACK)))
+                                .w(relative(
+                                    f32::from(end - start) / f32::from(hbs_ui::lane::TRACK),
+                                ))
+                                .bottom(style.metrics.scaled_px(5.))
+                                .h(style.metrics.scaled_px(4.))
+                                .bg(style.theme.color(hbs_ui::theme::Token::Success))
+                        },
+                    ),
                 )
+                .children(visible_columns(&role.track.ends, pixel_width, |r| r.0).map(
+                    |&(end, n)| {
+                        div()
+                            .absolute()
+                            .right(relative(
+                                1. - f32::from(end) / f32::from(hbs_ui::lane::TRACK),
+                            ))
+                            .top_0()
+                            .h_full()
+                            .w(px(line))
+                            .border_l(px(line))
+                            .border_dashed()
+                            .border_color(accent)
+                            .debug_selector(move || format!("role-window-end:{i}-{n}"))
+                    },
+                ))
                 .child(
                     div()
                         .absolute()
@@ -1765,31 +1778,34 @@ fn role_row(
                             .secondary(),
                         ),
                 )
-                .children(role.holds.iter().enumerate().map(|(n, (shape, label))| {
-                    let ink = style.theme.color(hbs_ui::theme::Token::Success);
-                    div()
-                        .absolute()
-                        .left(relative(
-                            f32::from(shape.start) / f32::from(hbs_ui::lane::TRACK),
-                        ))
-                        .bottom(px(style.metrics.line()))
-                        .w(relative(
-                            f32::from(shape.end.saturating_sub(shape.start))
-                                / f32::from(hbs_ui::lane::TRACK),
-                        ))
-                        .h(style.metrics.scaled_px(3.))
-                        .bg(ink)
-                        .id(("role-hold", n))
-                        .debug_selector(move || format!("role-hold:{i}-{n}"))
-                        .tooltip({
-                            let look = look.clone();
-                            let label = label.clone();
-                            move |_, cx| {
-                                cx.new(|cx| hbs_ui::Tooltip::new(label.clone(), look.clone(), cx))
-                                    .into()
-                            }
-                        })
-                }))
+                .children(
+                    visible_columns(&role.track.holds, pixel_width, |r| r.1)
+                        .enumerate()
+                        .map(|(n, (start, end, label))| {
+                            let ink = style.theme.color(hbs_ui::theme::Token::Success);
+                            div()
+                                .absolute()
+                                .left(relative(f32::from(*start) / f32::from(hbs_ui::lane::TRACK)))
+                                .bottom(px(style.metrics.line()))
+                                .w(relative(
+                                    f32::from(end - start) / f32::from(hbs_ui::lane::TRACK),
+                                ))
+                                .h(style.metrics.scaled_px(3.))
+                                .bg(ink)
+                                .id(("role-hold", n))
+                                .debug_selector(move || format!("role-hold:{i}-{n}"))
+                                .tooltip({
+                                    let look = look.clone();
+                                    let label = label.clone();
+                                    move |_, cx| {
+                                        cx.new(|cx| {
+                                            hbs_ui::Tooltip::new(label.clone(), look.clone(), cx)
+                                        })
+                                        .into()
+                                    }
+                                })
+                        }),
+                )
                 .when(role.action, |d| {
                     d.child(
                         div()
@@ -1939,5 +1955,21 @@ fn line_list(lang: hbs_ui::UiLanguage, numbers: &[usize], count: usize) -> Strin
             .join(", ")
     } else {
         hbs_ui::ui_format!(lang, "{count} lines", "{count}개 줄")
+    }
+}
+
+#[cfg(test)]
+mod track_tests {
+    use super::visible_columns;
+
+    #[test]
+    fn distinct_endpoints_cost_at_most_one_marker_per_screen_column() {
+        let endpoints: Vec<_> = (0..=hbs_ui::lane::TRACK).collect();
+        let visible = visible_columns(&endpoints, 100, |mark| *mark)
+            .copied()
+            .collect::<Vec<_>>();
+        assert_eq!(visible.len(), 101);
+        assert_eq!(visible.first(), Some(&0));
+        assert_eq!(visible.last(), Some(&hbs_ui::lane::TRACK));
     }
 }

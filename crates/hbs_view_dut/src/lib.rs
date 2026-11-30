@@ -126,6 +126,7 @@ impl DutView {
                 },
                 cx,
             );
+            list.set_scrollbar(true, cx);
             list.set_copy_text(move |index, _| {
                 let field = copies.borrow().row(index)?;
                 Some(match field.detail {
@@ -668,23 +669,33 @@ impl Render for DutView {
         let style = self.look.read(cx).snapshot();
         let lang = style.language;
         let writable = self.writable(cx);
-        div().flex().flex_col().size_full().when(!self.docked_toolbar,|d| d.child(self.tools(None,cx)))
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .when(!self.docked_toolbar, |d| d.child(self.tools(None, cx)))
             .when(!writable, |v| {
                 v.child(lang.label("Safety fields are read-only", "안전 항목 읽기 전용"))
             })
             .children(self.message.clone())
             .child(
                 style
-                    .section(lang.label("Profile fields", "프로필 항목"))
-                    .child(hbs_ui::TruncatedLabel::new("dut-origin",lang.label("Values are from the current profile unless an inherited source is shown.","상속 원본이 따로 표시된 값 외에는 현재 프로필의 값입니다."),self.look.clone()).secondary())
+                    .section_with_hint(
+                        lang.label("Profile fields", "프로필 항목"),
+                        Some(lang.label("Current profile", "현재 프로필").into()),
+                    )
                     .flex_1()
                     .min_h_0()
                     .on_key_down(cx.listener(|v, e: &gpui::KeyDownEvent, window, cx| {
-                        if e.keystroke.key == "enter" && e.keystroke.modifiers == gpui::Modifiers::default() && let Some(index) = v.list.read(cx).selected() {
+                        if e.keystroke.key == "enter"
+                            && e.keystroke.modifiers == gpui::Modifiers::default()
+                            && let Some(index) = v.list.read(cx).selected()
+                        {
                             v.select(index, window, cx);
                             cx.stop_propagation();
                         }
-                    })).child(self.list.clone()),
+                    }))
+                    .child(self.list.clone()),
             )
             .when(
                 writable

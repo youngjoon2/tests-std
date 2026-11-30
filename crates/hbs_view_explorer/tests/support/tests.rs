@@ -127,6 +127,7 @@ fn the_tree_harness_paints_a_given_source(cx: &mut TestAppContext) {
         depth: 0,
         label: "drafts".into(),
         kind: ExplorerRowKind::Folder { expanded: false },
+        detail_style: hbs_ui::tree::TreeDetailStyle::Note,
         note: None,
         icon: None,
     }]);

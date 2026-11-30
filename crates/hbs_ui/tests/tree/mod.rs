@@ -615,6 +615,30 @@ fn a_press_on_a_row_drawn_from_an_earlier_source_does_nothing(cx: &mut TestAppCo
 // --- keys --------------------------------------------------------------------------------
 
 #[gpui::test]
+fn paging_uses_the_number_of_tree_rows_in_the_viewport(cx: &mut TestAppContext) {
+    let mut f = open(cx);
+    f.harness.cx.simulate_resize(gpui::size(px(480.), px(228.)));
+    f.show(RowSource::new(
+        (0..80).map(|i| file(i.to_string(), 0)).collect(),
+    ));
+    let frame = f.frame();
+    let height = frame.viewport.unwrap().size.height;
+    let row_height = frame.rows[0].bounds.size.height;
+    let page = (f32::from(height) / f32::from(row_height)).floor() as usize;
+    assert!((8..20).contains(&page));
+    f.at("0");
+    f.harness.key("pagedown");
+    assert_eq!(f.selected().unwrap().as_ref(), page.to_string());
+    f.harness.key("pageup");
+    assert_eq!(f.selected().as_deref(), Some("0"));
+    f.harness.update(|tree, _, cx| tree.allow_marks(cx));
+    f.harness.key("shift-pagedown");
+    assert_eq!(f.selected().unwrap().as_ref(), page.to_string());
+    f.harness.key("ctrl-pageup");
+    assert_eq!(f.selected().as_deref(), Some("0"));
+}
+
+#[gpui::test]
 fn the_list_keys_move_the_selection(cx: &mut TestAppContext) {
     let mut f = open_valid(cx);
     assert!(!f.harness.key("down"));

@@ -370,7 +370,7 @@ TRACE32 디버거 드라이버 `hbs-driver-t32.exe`가 사용자의 원격 API D
 벤치 설정 마법사가 한 단계씩 DUT 프로필, 벤치, 배선을 평범한 텍스트로 쓴다.
 
 - **입구.** 환영 탭의 「내 벤치 설정」, 벤치 패널의 [벤치 설정], 팔레트 `hbstudio.bench.setup`.
-- **규칙과 한계.** 차례는 장비 타입 → 드라이버 → 탐색한 주소 → 기대 신원 → 역할과 한계다. 칸은 앞 단계의 선언과 탐색 결과에서 고르는 콤보박스이고 목록 밖의 값은 이유와 함께 거부된다. 장비 신원은 기대값을 적는 데까지이고 실제 대조는 사전 점검과 연결 때 한다. 끝점을 넣은 배선(`ep1.3` 같은 것)은 거부한다. 벤치가 연결된 동안에는 쓸 수 없다.
+- **규칙과 한계.** 차례는 장비 타입 → 드라이버 → 주소 → 기대 신원 → 역할과 한계다. 장비 타입은 레지스트리의 타입 선언에서 고르고, 드라이버는 그 타입을 지원하는 선언에서 고른다. TCP는 주소를 열거하지 않으므로 사용자가 IPv4 주소와 포트(1~65535)를 직접 적는다. [다음]에서 선택한 전송과 주소 형식을 검사한다. 다른 전송은 그 드라이버와 전송으로 탐색한 주소 가운데 골라야 하며 목록 밖의 값은 이유와 함께 거부된다. 장비 신원은 기대값을 적는 데까지이고 실제 대조는 사전 점검과 연결 때 한다. 끝점을 넣은 배선(`ep1.3` 같은 것)은 거부한다. 벤치가 연결된 동안에는 쓸 수 없다.
 - **검증.** 수용 항목 없음. 시험: `crates/hbs_view_bench/tests/setup/mod.rs`, `crates/hbstudio/tests/fx_wiz/`.
 - **근거.** DUT-7, TYP-8. 설계 [10장](../design/10-ui.md). [`hbs_view_bench.md`](../interfaces/hbs_view_bench.md). 설명서 [벤치 설정 마법사](../manual/README.md#벤치-설정-마법사).
 - **크레이트.** [`hbs_view_bench`], [`hbs_station`], [`hbstudio`].
@@ -409,8 +409,8 @@ DUT 프로필 쪽: DUT 프로필을 항목 목록으로 보고 고친다.
 
 벤치 패널: 벤치를 연결하고 장비 상태와 통전 기록부를 본다.
 
-- **입구.** 왼쪽 영역의 **벤치** 패널(`hbstudio.panel.bench`). 단추 줄(열하나): 벤치 설정, 벤치 파일 고르기, 벤치 쪽, 탐색, 사전 점검(`hbstudio.bench.preflight`), 연결(`hbstudio.bench.connect`), 무장(`hbstudio.bench.arm`), 무장 유지(`hbstudio.bench.keep`), 안전 상태로(`hbstudio.bench.safe`), 무인 실행 허가(`hbstudio.bench.permit`), 연결 닫기(`hbstudio.bench.close`).
-- **규칙과 한계.** 연결하면 `hbs.exe engine`이 뜨고 그 세션이 수동 조작, 모니터, 실행을 맡는다. 행은 접속점, 장비, 채널이고 원천, 출처, 나이가 붙는다. 이 판은 값의 나이가 늘 「나이 알 수 없음」이다. 장비 행에는 동작이 없다. 파일 조작이 없다.
+- **입구.** 왼쪽 영역의 **벤치** 패널(`hbstudio.panel.bench`). 패널 본문에 [탐색], [연결], [무장]이 있고 [안전 상태로]는 별도 단추로 둔다. 머리의 더 보기(…)에서 벤치 설정, 벤치 파일 고르기, 벤치 쪽, 사전 점검, 연결 닫기, 무장 유지, 무인 실행 허가, 통전 기록부 다시 읽기를 고른다.
+- **규칙과 한계.** 연결하면 `hbs.exe engine`이 뜨고 그 세션이 수동 조작, 모니터, 실행을 맡는다. 행은 접속점, 장비, 채널이고 원천, 출처, 나이가 붙는다. 이 판은 값의 나이가 늘 「나이 알 수 없음」이다. 장비 행은 근거를 표시하며 조작 단추를 두지 않는다.
 - **검증.** 수용 항목 없음. 화면은 ACC-4.5 소유자 확인 필요. 시험: `crates/hbs_view_bench/tests/panel/mod.rs`, `crates/hbs_station/tests/bench/mod.rs`.
 - **근거.** UI-5. 설계 [10장](../design/10-ui.md). [`hbs_view_bench.md`](../interfaces/hbs_view_bench.md), [`hbs_station.md`](../interfaces/hbs_station.md). 설명서 [벤치 패널](../manual/README.md#벤치-패널).
 - **크레이트.** [`hbs_view_bench`], [`hbs_station`], [`hbs_engine_client`], [`hbstudio`].

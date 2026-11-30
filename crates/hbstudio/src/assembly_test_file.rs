@@ -14,6 +14,7 @@ use std::{
     sync::Arc,
 };
 
+pub(super) const SHOW_CSV: &str = "hbstudio.view.csv";
 pub(super) const SWITCH: &str = "hbstudio.test.switch-format";
 pub(super) const IMPORT: &str = "hbstudio.test.import";
 pub(super) const EXPORT: &str = "hbstudio.test.export";
@@ -43,9 +44,13 @@ impl Assembly {
     ) -> bool {
         match id {
             IMPORT => self.begin_file_path(PathPurpose::Import, cx),
-            SWITCH => {
+            SWITCH | SHOW_CSV => {
                 if let (Some(tab), Some(shell)) = (&context.active_tab, &self.shell) {
-                    let next = if context.active_subview.as_ref() == Some(&self.fixed.format_id) {
+                    let show_original = match id {
+                        SHOW_CSV => self.parts.tab_kind(tab) == Some(super::tabs::TabViews::Csv),
+                        _ => context.active_subview.as_ref() == Some(&self.fixed.format_id),
+                    };
+                    let next = if show_original {
                         &self.fixed.view_ids[0]
                     } else {
                         &self.fixed.format_id

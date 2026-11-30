@@ -1009,3 +1009,55 @@ fn the_history_fills_the_height_its_region_leaves() {
         "{least:?}"
     );
 }
+
+#[test]
+fn attachment_overflow_paints_a_horizontal_thumb_and_only_the_visible_chips() {
+    let (_app, _model, panel, mut view) = ready_panel();
+    let copies = (0..160)
+        .map(|i| AttachmentChoice {
+            id: hbs_assist::AttachmentId(i),
+            name: format!("document-{i}.hbt").into(),
+            redacted: false,
+            selected: true,
+            revision: None,
+            hidden: None,
+            step: None,
+            unopened: None,
+            stale: false,
+            carried: None,
+        })
+        .collect();
+    view.update(|_, cx| panel.update(cx, |p, cx| p.attachment_labels(copies, cx)));
+    assert!(drawn(&mut view, "document-0.hbt"));
+    assert!(!drawn(&mut view, "document-159.hbt"));
+    let thumb = view
+        .update(|window, cx| {
+            let style = panel.read(cx).appearance.read(cx).snapshot();
+            window
+                .painted_quads()
+                .iter()
+                .find(|quad| {
+                    quad.background
+                        == gpui::solid_background(
+                            style
+                                .theme
+                                .color(hbs_ui::theme::Token::ScrollbarThumbBackground),
+                        )
+                        && quad.bounds.size.width > quad.bounds.size.height
+                })
+                .map(|quad| {
+                    gpui::point(
+                        px(quad.bounds.origin.x.0 / window.scale_factor() + 2.),
+                        px(quad.bounds.origin.y.0 / window.scale_factor() - 3.),
+                    )
+                })
+        })
+        .expect("the attachment strip has a horizontal scroll thumb");
+    view.simulate_event(gpui::ScrollEvent {
+        position: thumb,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(-1_000_000.), px(0.))),
+        ..Default::default()
+    });
+    assert!(drawn(&mut view, "document-159.hbt"));
+    assert!(!drawn(&mut view, "document-0.hbt"));
+}

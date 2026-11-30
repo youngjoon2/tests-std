@@ -1150,44 +1150,33 @@ impl Render for DiagramView {
                                                                 .child(hbs_ui::painted_text(words))
                                                         }),
                                                 )
-                                                .children(
-                                                    data.marks[data.ranges[i].clone()].iter().map(
-                                                        |m| {
-                                                            div()
-                                                                .px(style.metrics.scaled_px(10.))
-                                                                .child(
-                                                                if lang
-                                                                    == hbs_ui::UiLanguage::Korean
-                                                                {
-                                                                    div()
+                                                .children(data.ranges[i].clone().map(|index| {
+                                                    let mark = &data.marks[index];
+                                                    let label = match data.wrap_words.get(index) {
+                                                        Some(words) => div()
                                                             .debug_selector({
-                                                                let phrase = m.label.clone();
+                                                                let label = mark.label.clone();
                                                                 move || {
-                                                                    hbs_ui::text_selector(&phrase)
+                                                                    hbs_ui::text_selector(&label)
                                                                 }
                                                             })
                                                             .flex()
                                                             .flex_wrap()
                                                             .gap_x(gpui::px(style.metrics.space()))
-                                                            .children(
-                                                                m.label.split_whitespace().map(
-                                                                    |word| {
-                                                                        hbs_ui::painted_text(
-                                                                            word.to_owned(),
-                                                                        )
+                                                            .children(words.iter().cloned().map(
+                                                                |word| {
+                                                                    hbs_ui::painted_text(word)
                                                                         .whitespace_nowrap()
-                                                                    },
-                                                                ),
-                                                            )
-                                                                } else {
-                                                                    hbs_ui::painted_text(
-                                                                        m.label.clone(),
-                                                                    )
                                                                 },
-                                                            )
-                                                        },
-                                                    ),
-                                                )
+                                                            )),
+                                                        None => {
+                                                            hbs_ui::painted_text(mark.label.clone())
+                                                        }
+                                                    };
+                                                    div()
+                                                        .px(style.metrics.scaled_px(10.))
+                                                        .child(label)
+                                                }))
                                         }),
                                 )
                                 .child(drawing::legend(style)),

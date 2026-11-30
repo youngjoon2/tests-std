@@ -284,7 +284,12 @@ fn zoomed_toolbar_keeps_the_status_and_more_inside_its_own_dock(cx: &mut TestApp
             near(scroll.max_offset().x, overflow);
             near(scroll.offset().x, -overflow);
             near(status.right(), tools.right());
-            scroll.set_offset(gpui::point(px(0.), px(0.)));
+            // At the trailing end, pressing the leading part of the common track
+            // exposes the first action without activating a toolbar command.
+            f.cx.simulate_click(
+                gpui::point(tools.left() + px(2.), tools.bottom() - px(2.)),
+                Modifiers::none(),
+            );
             f.draw();
             let actions = f.cx.debug_bounds("test-run-actions").unwrap();
             near(actions.left(), tools.left());

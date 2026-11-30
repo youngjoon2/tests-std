@@ -26,6 +26,7 @@ fn row(
         depth,
         label: label.to_owned().into(),
         kind,
+        detail_style: hbs_ui::tree::TreeDetailStyle::Note,
         note: note.map(|note| note.to_owned().into()),
         icon,
     }
@@ -268,4 +269,24 @@ fn a_row_twice_in_a_batch_is_shown_faulty_and_the_id_names_the_first(cx: &mut Te
         .filter(|(_, fault)| fault.is_some())
         .collect();
     assert_eq!(faults, [(9, Some(TreeError::DuplicateId { index: 9 }))]);
+}
+
+#[test]
+fn arbitrary_file_notes_do_not_choose_their_own_style() {
+    use hbs_ui::tree::TreeDetailStyle;
+    let file = |i, note, icon| {
+        row(
+            Some(i),
+            None,
+            0,
+            "fixture",
+            ExplorerRowKind::File { expanded: None },
+            Some(note),
+            Some(icon),
+        )
+    };
+    let notes = vec![file(0, "42", Icon::File), file(1, "Selected", Icon::Device)];
+    let source = ExplorerSource::new(None, notes.into());
+    assert_eq!(source.row_style(0).detail, TreeDetailStyle::Note);
+    assert_eq!(source.row_style(1).detail, TreeDetailStyle::Note);
 }

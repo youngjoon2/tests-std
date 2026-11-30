@@ -18,6 +18,32 @@ use std::{
 };
 
 #[derive(Clone)]
+pub(super) struct HeaderFact {
+    pub key: gpui::SharedString,
+    pub value: gpui::SharedString,
+    pub label: gpui::SharedString,
+    pub icon: Icon,
+}
+
+impl HeaderFact {
+    pub(super) fn new(
+        key: impl Into<gpui::SharedString>,
+        value: impl Into<gpui::SharedString>,
+        icon: Icon,
+    ) -> Self {
+        let key = key.into();
+        let value = value.into();
+        let label = format!("{key} · {value}").into();
+        Self {
+            key,
+            value,
+            label,
+            icon,
+        }
+    }
+}
+
+#[derive(Clone)]
 pub(crate) struct Item {
     pub label: gpui::SharedString,
     pub detail: Option<gpui::SharedString>,
@@ -96,7 +122,7 @@ pub(crate) struct Items {
     pub kept: Arc<[usize]>,
     /// The items the tree shows when only some are: `None` shows them all.
     pub only: Option<Arc<[usize]>>,
-    pub header: Arc<[Item]>,
+    pub header: Arc<[HeaderFact]>,
     pub folded: std::collections::BTreeSet<usize>,
     // (first hidden position, end, visible offset, cumulative number hidden).
     pub(super) hidden: Vec<(usize, usize, usize, usize)>,
@@ -531,6 +557,7 @@ pub(crate) fn read(
     };
     let h = r.header();
     let source = words::source(lang, r.result().source);
+    let mut header = Vec::new();
     for (key, value) in [
         (
             lang.label("Record", "기록"),
@@ -540,14 +567,9 @@ pub(crate) fn read(
         (lang.label("Source", "원천"), source.to_owned()),
         (lang.label("Folder", "폴더"), folder.display().to_string()),
     ] {
-        builder
-            .items
-            .push(Item::new(format!("{key} · {value}"), Icon::Info));
+        header.push(HeaderFact::new(key, value, Icon::Info));
     }
-    for (text, icon) in words::run_context(lang, h) {
-        builder.items.push(Item::new(text, icon));
-    }
-    let mut header = std::mem::take(&mut builder.items);
+    header.extend(words::run_context(lang, h));
     if r.manual_intervention() {
         builder.items.push(Item::new(
             hbs_schema::language::StatusWord::ManualIntervention.label_with(lang.labels()),
@@ -561,10 +583,10 @@ pub(crate) fn read(
         ));
     }
     for role in &h.roles {
-        header.push(Item::new(
+        header.push(HeaderFact::new(
+            role.role.as_str().to_owned(),
             format!(
-                "{} · {} · {}",
-                role.role.as_str(),
+                "{} · {}",
                 words::source(lang, role.source),
                 role.driver
                     .as_deref()
@@ -573,21 +595,17 @@ pub(crate) fn read(
             Icon::Info,
         ));
         if role.source == hbs_schema::Source::Bench && role.verification.is_empty() {
-            header.push(Item::new(
-                hbs_ui::ui_format!(
-                    lang,
-                    "{} · Unknown verification level",
-                    "{} · 검증 수준 알 수 없음",
-                    role.role.as_str()
-                ),
+            header.push(HeaderFact::new(
+                role.role.as_str().to_owned(),
+                lang.label("Unknown verification level", "검증 수준 알 수 없음"),
                 Icon::Warning,
             ));
         }
         for c in &role.verification {
-            header.push(Item::new(
+            header.push(HeaderFact::new(
+                role.role.as_str().to_owned(),
                 format!(
-                    "{} · {} · {}",
-                    role.role.as_str(),
+                    "{} · {}",
                     words::capability(&c.capability),
                     words::verification(lang, c.level)
                 ),

@@ -49,7 +49,7 @@ pub fn open_error_note(lang: hbs_ui::UiLanguage, error: &OpenError) -> SharedStr
 // 행(49.3~49.5)
 pub enum ExplorerRowKind { Folder { expanded: bool }, File { expanded: Option<bool> }, Link, Test, Issue }   // + Copy
 pub struct ExplorerRow { pub entry: Option<u32>, pub test: Option<u32>, pub depth: u16, pub label: SharedString,
-    pub kind: ExplorerRowKind, pub note: Option<SharedString>, pub icon: Option<Icon> }
+    pub kind: ExplorerRowKind, pub note: Option<SharedString>, pub detail_style: hbs_ui::tree::TreeDetailStyle, pub icon: Option<Icon> }
 pub struct ExpandedSet { /* 비공개 */ }                        // + Default
 impl ExpandedSet { pub fn new() -> Self; pub fn contains(&self, path: &Path) -> bool; pub fn insert(&mut self, path: Arc<Path>) -> bool;
     pub fn remove(&mut self, path: &Path) -> bool; pub fn len(&self) -> usize; pub fn is_empty(&self) -> bool; }

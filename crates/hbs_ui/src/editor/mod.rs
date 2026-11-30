@@ -56,7 +56,7 @@ pub use completion::{
 pub use context_menu::{
     CONTEXT_CLIPBOARD_ACTIONS, CONTEXT_COPY, CONTEXT_CUT, CONTEXT_MENU_KEYMAP,
     CONTEXT_NO_CLIPBOARD_TEXT, CONTEXT_NO_SELECTION, CONTEXT_PASTE, CONTEXT_SELECT_ALL,
-    ContextItem,
+    ClipboardRefusal, ContextItem,
 };
 pub use decorations::{
     DECORATION_PENDING_EDITS_MAX, DECORATION_SPANS_MAX, Decorations, MARK_MESSAGE_LINES_MAX, Mark,

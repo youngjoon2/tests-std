@@ -489,3 +489,55 @@ fn a_stale_new_file_says_its_analysis_is_stale() {
     );
     assert_eq!((stale_word(Korean), stale_word(English)), ("낡음", "Stale"));
 }
+
+#[gpui::test]
+fn five_proposed_files_show_the_review_list_vertical_scrollbar(cx: &mut TestAppContext) {
+    let model = cx.new(Assist::new);
+    let line = Agent::Claude
+        .resolve(AgentInputs::<()> {
+            claude: Ok(Path::new("C:/EXAMPLE/peer.exe").into()),
+            codex: Err(()),
+            copilot: Err(()),
+            local_app_data: Err(()),
+        })
+        .unwrap();
+    model.update(cx, |model, cx| {
+        let ticket = model.ask_to_launch(line, cx).unwrap();
+        model.accept_launch(&ticket, cx).unwrap();
+        model.opened(&ticket, cx);
+    });
+    let source = model.clone();
+    let (panel, view) = cx.add_window_view(|window, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        ReviewPanel::new(source, look, cx)
+    });
+    for count in [4, 5, 1] {
+        let review = ReviewSnapshot::prepare(
+            (0..count)
+                .map(|i| ReviewFile {
+                    id: AttachmentId(i),
+                    name: format!("changes-{i}.hbt").into(),
+                    comparison: Err(hbs_assist::proposal::ReviewRefusal::RedactedProfile),
+                })
+                .collect(),
+        );
+        view.update(|_, cx| {
+            model.update(cx, |model, cx| {
+                let turn = model.begin_prompt("review".into(), cx).unwrap();
+                assert!(model.finish_reviewed_turn(&turn, &acp::StopReason::EndTurn, review, cx));
+            })
+        });
+        view.run_until_parked();
+        let frame = view.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let panel = panel.read(cx);
+            assert_eq!(panel.frame(cx).entries(), count as usize);
+            panel.list.read(cx).scrollbar_frame()
+        });
+        assert_eq!(
+            frame.is_some_and(|f| f.content > f.viewport),
+            count > 4,
+            "count {count}"
+        );
+    }
+}
