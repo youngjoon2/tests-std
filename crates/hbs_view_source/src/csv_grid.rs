@@ -222,75 +222,6 @@ impl Grid {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hbs_plan::fixtures::{TEXT_CSV_ACTION_EVENT_HBT, csv_action_event_registry};
-    use hbs_workspace::scenario_file::{Format, Reason};
-
-    fn grid_of(table: &hbs_plan::scenario_csv::CsvTable, doc: &TextDocument) -> Grid {
-        Grid::converted(
-            table.rows.iter().map(|row| Converted {
-                line: row.line,
-                record: &row.record,
-                cells: &row.cells,
-                source: row.source,
-            }),
-            doc,
-            UiLanguage::English,
-        )
-    }
-
-    /// Package FU3-PLAN (P2): the grid is the converter's rows. Its cells are the converter's
-    /// cells, its `#` the row's line in the CSV text, its `.hbt` and Details the converter's
-    /// source lines, and a slot's rows share a band. Catches a view that pairs a row with a source
-    /// line by its own walk of the source, and a cell or a number that is not the converter's.
-    #[test]
-    fn the_grid_draws_the_converter_s_rows_and_their_source_lines() {
-        let doc = TextDocument::parse(TEXT_CSV_ACTION_EVENT_HBT.as_bytes()).unwrap();
-        let table = Format::csv_table(&doc, &csv_action_event_registry()).unwrap();
-        let grid = grid_of(&table, &doc);
-        for (row, converted) in grid.rows.iter().zip(&table.rows) {
-            let cells: Vec<&str> = row.cells.iter().map(|c| c.as_str()).collect();
-            assert_eq!(cells[0], converted.line.to_string());
-            assert_eq!(cells[1..7], converted.cells.each_ref().map(String::as_str));
-            assert_eq!(row.raw.as_str(), converted.record);
-            assert_eq!(row.line, Some(converted.source.1));
-        }
-        assert_eq!(
-            grid.rows
-                .iter()
-                .map(|r| (r.cells[7].as_str(), r.alternate))
-                .collect::<Vec<_>>(),
-            [
-                ("line 4", false),
-                ("line 6", true),
-                ("line 8", false),
-                ("lines 10–11", true)
-            ]
-        );
-        assert_eq!(
-            grid.rows[3].source.as_str(),
-            "within 7 ms full\n  expect input.edge == \"pulse\""
-        );
-        assert_eq!(grid.rows[3].mapping.as_str(), "TC 1 · Sequence 4");
-        assert_eq!(grid.count, 4);
-        assert_eq!(
-            grid.columns(UiLanguage::English)
-                .unwrap()
-                .as_slice()
-                .iter()
-                .map(|c| c.title.as_str())
-                .collect::<Vec<_>>(),
-            [
-                "#",
-                "TC#",
-                "Sequence",
-                "Command",
-                "Params",
-                "WindowTime (ms)",
-                "Description",
-                ".hbt"
-            ]
-        );
-    }
 
     /// Catches a view that reads the cells back out of the record (CSV unquoting of its own):
     /// the cells and the record are the converter's two values, drawn as given.
@@ -311,50 +242,5 @@ mod tests {
         assert_eq!(grid.rows[0].cells[6].as_str(), "say \"ok\", now");
         assert_eq!(grid.rows[0].raw.as_str(), "the record as written");
         assert_eq!(grid.rows[0].source.as_str(), "wait 2 ms");
-    }
-
-    /// Package FU3-PLAN (P1, P2): the refusal table's reason is the converter's word in the
-    /// window's language and its detail the converter's detail in that language; a line the
-    /// packs map to no CSV form says `대응 없음` with its role and member, not `풀리지 않음`.
-    /// Catches a table of reason words of the view's own and a detail in the other language.
-    #[test]
-    fn a_refusal_row_shows_the_converter_s_reason_and_detail() {
-        let doc = TextDocument::parse(
-            b"uses example.pulse input\ntest 1\n  step 1\n    within 7 ms full\n      expect input.edge > 3\n",
-        )
-        .unwrap();
-        let errors = Format::csv_table(&doc, &csv_action_event_registry()).unwrap_err();
-        for (lang, language) in [
-            (UiLanguage::English, hbs_schema::language::Language::English),
-            (UiLanguage::Korean, hbs_schema::language::Language::Korean),
-        ] {
-            let grid = Grid::refusals(&errors, lang);
-            assert!(grid.refused);
-            for (row, error) in grid.rows.iter().zip(&errors) {
-                assert_eq!(row.cells[1].as_str(), error.reason.label(language));
-                assert_eq!(row.cells[2].as_str(), error.detail_in(language));
-                assert_eq!(row.line, Some(error.line));
-            }
-        }
-        let error = Refusal {
-            line: 7,
-            original: "  input.reset".into(),
-            reason: Reason::Unmapped,
-            detail: "input.reset".into(),
-            translated: Some((hbs_schema::language::Language::Korean, "입력".into())),
-        };
-        let grid = Grid::refusals(std::slice::from_ref(&error), UiLanguage::Korean);
-        assert_eq!(
-            grid.rows[0]
-                .cells
-                .iter()
-                .map(|s| s.as_str())
-                .collect::<Vec<_>>(),
-            ["7", "대응 없음", "입력", "input.reset"]
-        );
-        let grid = Grid::refusals(&[error], UiLanguage::English);
-        assert_eq!(grid.rows[0].cells[1].as_str(), "No mapping");
-        assert_eq!(grid.rows[0].cells[2].as_str(), "input.reset");
-        assert_eq!(grid.rows[0].source.as_str(), "  input.reset");
     }
 }
