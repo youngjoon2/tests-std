@@ -12,6 +12,31 @@ fn show_grid(
     view.show_grid(grid, width, cx);
 }
 
+/// A grid of hand rows of the converter's table: each row's six cells and its source lines,
+/// its record the cells with commas (no cell here needs CSV quoting) and its line `index + 2`.
+fn hand_grid(
+    rows: &[([&str; 6], (usize, usize))],
+    doc: &hbs_text::TextDocument,
+    lang: hbs_ui::UiLanguage,
+) -> crate::csv_grid::Grid {
+    let rows: Vec<([String; 6], String, (usize, usize))> = rows
+        .iter()
+        .map(|(cells, source)| (cells.map(String::from), cells.join(","), *source))
+        .collect();
+    crate::csv_grid::Grid::converted(
+        rows.iter()
+            .enumerate()
+            .map(|(i, (cells, record, source))| crate::csv_grid::Converted {
+                line: i + 2,
+                record,
+                cells,
+                source: *source,
+            }),
+        doc,
+        lang,
+    )
+}
+
 #[gpui::test]
 fn csv_headers_fit_at_ui14_and_details_follow_the_painted_selection(cx: &mut gpui::TestAppContext) {
     for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
@@ -28,14 +53,11 @@ fn csv_headers_fit_at_ui14_and_details_follow_the_painted_selection(cx: &mut gpu
             let docs = cx.new(Documents::new);
             TestFormatView::new(doc.id, Format::Hbt, false, docs, None, look, cx)
         });
-        let csv = "TC#,Sequence,Command,Params,WindowTime,Description\n1,1,Wait,waitTime=2,0,\n1,1,Wait,waitTime=5,0,\n";
-        view.update(w, |v, cx| {
-            show_grid(
-                v,
-                crate::csv_grid::Grid::converted(csv, &doc.text, lang),
-                cx,
-            )
-        });
+        let rows = [
+            (["1", "1", "Wait", "waitTime=2", "0", ""], (3, 3)),
+            (["1", "1", "Wait", "waitTime=5", "0", ""], (4, 4)),
+        ];
+        view.update(w, |v, cx| show_grid(v, hand_grid(&rows, &doc.text, lang), cx));
         w.run_until_parked();
         w.update(|window, cx| window.draw(cx).clear(cx));
         let (frame, rows) = w.update(|_, cx| view.read(cx).csv_frame(cx).unwrap());
@@ -94,6 +116,125 @@ fn csv_headers_fit_at_ui14_and_details_follow_the_painted_selection(cx: &mut gpu
     }
 }
 
+/// Package FU3-PLAN (P1, P2): what the CSV view paints is the converter's table and its
+/// refusals: the painted cells of each row are the row's line, its six cells and the converter's
+/// source lines; a refusal row is the converter's reason word and detail in the window's
+/// language, and a line the packs map to no CSV form is `No mapping` / `대응 없음` with its role
+/// and member. Catches a painted value the view made itself from the CSV text or the source.
+#[gpui::test]
+fn the_painted_csv_view_is_the_converter_s_table_and_refusals(cx: &mut gpui::TestAppContext) {
+    use hbs_plan::fixtures::{TEXT_CSV_ACTION_EVENT_HBT, csv_action_event_registry};
+    let doc = hbs_workspace::fixtures::snapshot_lf(TEXT_CSV_ACTION_EVENT_HBT);
+    let table = Format::csv_table(&doc.text, &csv_action_event_registry()).unwrap();
+    let (view, w) = cx.add_window_view(|window, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        let docs = cx.new(Documents::new);
+        TestFormatView::new(doc.id, Format::Hbt, false, docs, None, look, cx)
+    });
+    w.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(600.)));
+    let grid = crate::csv_grid::Grid::converted(
+        table.rows.iter().map(|row| crate::csv_grid::Converted {
+            line: row.line,
+            record: &row.record,
+            cells: &row.cells,
+            source: row.source,
+        }),
+        &doc.text,
+        hbs_ui::UiLanguage::English,
+    );
+    view.update(w, |v, cx| show_grid(v, grid, cx));
+    w.run_until_parked();
+    w.update(|window, cx| window.draw(cx).clear(cx));
+    let (_, painted) = w.update(|_, cx| view.read(cx).csv_frame(cx).unwrap());
+    let expected: Vec<Vec<String>> = table
+        .rows
+        .iter()
+        .map(|row| {
+            let (first, last) = row.source;
+            let hbt = if first == last {
+                format!("line {last}")
+            } else {
+                format!("lines {first}–{last}")
+            };
+            std::iter::once(row.line.to_string())
+                .chain(row.cells.iter().cloned())
+                .chain([hbt])
+                .collect()
+        })
+        .collect();
+    let painted: Vec<Vec<String>> = painted
+        .iter()
+        .map(|cells| cells.iter().map(|c| c.to_string()).collect())
+        .collect();
+    assert_eq!(painted, expected);
+    let unmapped = hbs_workspace::fixtures::snapshot_lf(
+        "uses console uart\ntest 1\n  step 1\n    within 1 s full\n      expect uart.line contains \"READY\"\n",
+    );
+    let errors = Format::csv_table(&unmapped.text, &hbs_catalog::fixtures::std_registry())
+        .unwrap_err();
+    for (lang, reason) in [
+        (hbs_ui::UiLanguage::English, "No mapping"),
+        (hbs_ui::UiLanguage::Korean, "대응 없음"),
+    ] {
+        view.update(w, |v, cx| {
+            show_grid(v, crate::csv_grid::Grid::refusals(&errors, lang), cx)
+        });
+        w.run_until_parked();
+        w.update(|window, cx| window.draw(cx).clear(cx));
+        let (_, painted) = w.update(|_, cx| view.read(cx).csv_frame(cx).unwrap());
+        assert_eq!(
+            painted[0].iter().map(|c| c.as_str()).collect::<Vec<_>>(),
+            ["5", reason, "uart.line", "expect uart.line contains \"READY\""]
+        );
+    }
+}
+
+/// P5 of package FU3-PLAN (UIX owner check 3, 견본 6판 `csvRefusals`): the note of a refused
+/// conversion stands at the right end of the strip, apart from its title; the conversion's
+/// counts follow its title. Catches the note glued to the end of the title.
+#[gpui::test]
+fn the_refusal_note_stands_at_the_right_end_of_the_strip(cx: &mut gpui::TestAppContext) {
+    use hbs_workspace::scenario_file::{Reason, Refusal};
+    let doc = hbs_workspace::fixtures::snapshot_lf("test 1\n");
+    let (view, w) = cx.add_window_view(|window, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        look.update(cx, |look, cx| {
+            look.set_language(hbs_ui::UiLanguage::English, cx)
+        });
+        let docs = cx.new(Documents::new);
+        TestFormatView::new(doc.id, Format::Hbt, false, docs, None, look, cx)
+    });
+    w.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(400.)));
+    let errors = [Refusal {
+        line: 1,
+        original: "test 1".into(),
+        reason: Reason::Structure,
+        detail: "a test without steps has no CSV row".into(),
+        translated: None,
+    }];
+    view.update(w, |v, cx| {
+        show_grid(
+            v,
+            crate::csv_grid::Grid::refusals(&errors, hbs_ui::UiLanguage::English),
+            cx,
+        )
+    });
+    w.run_until_parked();
+    w.update(|window, cx| window.draw(cx).clear(cx));
+    let note = w
+        .debug_bounds("text:A CSV file is made only when every line converts")
+        .expect("the note");
+    let title = w
+        .debug_bounds("text:1 lines of Unknown file have no CSV form")
+        .expect("the title");
+    let strip = w.debug_bounds("format-note").expect("the note's place");
+    assert!(
+        (strip.right() - note.right()).abs() < gpui::px(1.),
+        "{note:?} does not end at {strip:?}"
+    );
+    assert!(note.left() > title.right() + gpui::px(40.), "{note:?} {title:?}");
+}
+
 #[gpui::test]
 fn zoomed_params_keeps_the_longest_value_inside_its_code_cell(cx: &mut gpui::TestAppContext) {
     let doc = hbs_workspace::fixtures::snapshot_lf("test 1\n  step 1\n    wait 2 ms\n");
@@ -110,13 +251,13 @@ fn zoomed_params_keeps_the_longest_value_inside_its_code_cell(cx: &mut gpui::Tes
         TestFormatView::new(doc.id, Format::Hbt, false, docs, None, look, cx)
     });
     let params = "text=ecu_a;count=0;flag=false";
-    let csv = format!("TC#,Sequence,Command,Params,WindowTime,Description\n1,1,Send,{params},0,\n");
+    let rows = [(["1", "1", "Send", params, "0", ""], (3, 3))];
     w.simulate_resize(gpui::size(gpui::px(675.), gpui::px(420.)));
     w.run_until_parked();
     view.update(w, |v, cx| {
         show_grid(
             v,
-            crate::csv_grid::Grid::converted(&csv, &doc.text, hbs_ui::UiLanguage::English),
+            hand_grid(&rows, &doc.text, hbs_ui::UiLanguage::English),
             cx,
         )
     });
@@ -228,11 +369,12 @@ fn csv_slot_bands_hover_and_selection_fill_the_entire_row(cx: &mut gpui::TestApp
     let doc = hbs_workspace::fixtures::snapshot_lf(
         "test 1\n  step 1\n    wait 1 ms\n  step 2\n    wait 2 ms\n    wait 3 ms\n  step 3\n    wait 4 ms\n",
     );
-    let csv = concat!(
-        "TC#,Sequence,Command,Params,WindowTime,Description\n",
-        "1,1,Wait,waitTime=1,0,\n1,2,Wait,waitTime=2,0,\n",
-        "1,2,Wait,waitTime=3,0,\n1,3,Wait,waitTime=4,0,\n"
-    );
+    let rows = [
+        (["1", "1", "Wait", "waitTime=1", "0", ""], (3, 3)),
+        (["1", "2", "Wait", "waitTime=2", "0", ""], (5, 5)),
+        (["1", "2", "Wait", "waitTime=3", "0", ""], (6, 6)),
+        (["1", "3", "Wait", "waitTime=4", "0", ""], (8, 8)),
+    ];
     for (mode, theme) in [
         (ThemeMode::Dark, Theme::Dark),
         (ThemeMode::Light, Theme::Light),
@@ -246,7 +388,7 @@ fn csv_slot_bands_hover_and_selection_fill_the_entire_row(cx: &mut gpui::TestApp
         view.update(w, |v, cx| {
             show_grid(
                 v,
-                crate::csv_grid::Grid::converted(csv, &doc.text, hbs_ui::UiLanguage::English),
+                hand_grid(&rows, &doc.text, hbs_ui::UiLanguage::English),
                 cx,
             )
         });

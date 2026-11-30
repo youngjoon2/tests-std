@@ -30,36 +30,24 @@ pub(crate) struct GroupHeader {
     pub tooltip: SharedString,
 }
 
+/// Words of the plan in the chunks a line breaks between, as the plan and the view compose
+/// them (`hbs_plan::words`, package FU3-PLAN): nothing here cuts a text into pieces.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DetailPhrase {
     pub text: SharedString,
-    pub chunks: Vec<SharedString>,
+    pub chunks: std::sync::Arc<[SharedString]>,
 }
 
-impl DetailPhrase {
-    pub fn new(text: SharedString, reading: bool) -> Self {
-        let (body, status) = if reading {
-            text.rsplit_once(", ")
-                .map_or((text.as_str(), None), |(body, status)| {
-                    (&text[..body.len() + 1], Some(status))
-                })
-        } else {
-            (text.as_str(), None)
-        };
-        let mut chunks = Vec::new();
-        let mut words = body.split_whitespace().peekable();
-        while let Some(word) = words.next() {
-            let quantity = word.starts_with(|c: char| c.is_ascii_digit());
-            if quantity
-                && let Some(unit) =
-                    words.next_if(|unit| matches!(*unit, "ns" | "µs" | "μs" | "us" | "ms" | "s"))
-            {
-                chunks.push(format!("{word} {unit}").into());
-            } else {
-                chunks.push(word.to_owned().into());
-            }
+impl From<hbs_plan::words::Words> for DetailPhrase {
+    fn from(words: hbs_plan::words::Words) -> Self {
+        Self {
+            text: words.text().into(),
+            chunks: words
+                .chunks()
+                .iter()
+                .map(|chunk| SharedString::from(chunk.clone()))
+                .collect(),
         }
-        chunks.extend(status.map(|status| SharedString::from(status.to_owned())));
-        Self { text, chunks }
     }
 }
 
@@ -181,15 +169,31 @@ struct Fact {
     short: SharedString,
 }
 
+/// The icon of a line's kind (견본 6판 `KIND_ICON`): an observation is the flask of a test.
 fn kind_icon(kind: &str) -> hbs_ui::icons::Icon {
     use hbs_ui::icons::Icon;
     match kind {
         "within" => Icon::Square,
-        "expect" | "always" | "never" => Icon::Search,
+        "expect" | "always" | "never" => Icon::Test,
         "wait" | "wait until" => Icon::Pause,
         "let" => Icon::Command,
         "call" => Icon::Link,
         _ => Icon::Run,
+    }
+}
+
+/// The color of a kind's icon, the same on a card and in the chosen card's head (견본 6판
+/// `.kc`): an action in the function color, a window in the accent, an observation in the
+/// string color, a wait as the diagram's wait, a call in the keyword color. These are kinds,
+/// not states: no kind takes the verdict's success color (`ux.md` 3).
+pub(crate) fn kind_color(icon: hbs_ui::icons::Icon) -> hbs_ui::theme::Token {
+    use hbs_ui::{icons::Icon, theme::Token};
+    match icon {
+        Icon::Run => Token::SyntaxFunction,
+        Icon::Test => Token::SyntaxString,
+        Icon::Pause => Token::Warning,
+        Icon::Link => Token::SyntaxKeyword,
+        _ => Token::TextAccent,
     }
 }
 
@@ -387,7 +391,9 @@ pub(crate) fn build(
                 {
                     slots[i].readings.insert(
                         line,
-                        DetailPhrase::new(format!("{role}.{}", f.short).into(), true),
+                        hbs_plan::words::Words::new()
+                            .word(format!("{role}.{}", f.short))
+                            .into(),
                     );
                 }
                 let index = *indices.entry((i, role)).or_insert_with(|| {
@@ -416,21 +422,9 @@ pub(crate) fn build(
                 let preview = slot.preview.is_none();
                 slot.preview.get_or_insert(shape);
                 if shape.lead {
-                    let unknown = hbs_workspace::plan_length_text_in(
-                        hbs_plan::Length::Unknown(hbs_plan::LengthUnknown::Action),
-                        crate::model_language(lang),
-                    );
                     slot.readings.insert(
                         lane.source.line,
-                        DetailPhrase::new(
-                            hbs_ui::ui_format!(
-                                lang,
-                                "Hatched: command to response, {unknown}",
-                                "빗금: 지령부터 응답까지, {unknown}"
-                            )
-                            .into(),
-                            true,
-                        ),
+                        hbs_plan::words::hatched(crate::model_language(lang)).into(),
                     );
                 }
                 for (source, length) in lane.holds.iter() {
@@ -439,10 +433,8 @@ pub(crate) fn build(
                         && let hbs_plan::Length::Known(ns) = length
                     {
                         let shape = card.axis.shape(hbs_ui::lane::LaneStart::At(0), ns.0);
-                        let duration = hbs_workspace::plan_length_text_in(
-                            *length,
-                            crate::model_language(lang),
-                        );
+                        let duration =
+                            hbs_plan::words::length(*length, crate::model_language(lang));
                         if preview {
                             slot.preview_hold = Some(shape);
                         }
@@ -482,7 +474,7 @@ pub(crate) fn build(
             }
             let text: SharedString = match (kind, lanes.get(&cards[i].source.line)) {
                 ("within", Some(card)) if cards[i].source.file == file && card.axis.span() != 0 => {
-                    hbs_workspace::plan_length_text_in(
+                    hbs_plan::words::length(
                         hbs_plan::Length::Known(hbs_schema::Nanos(card.axis.span())),
                         crate::model_language(lang),
                     )
@@ -496,7 +488,7 @@ pub(crate) fn build(
         let order = |(icon, _): &(hbs_ui::icons::Icon, SharedString)| match icon {
             hbs_ui::icons::Icon::Run => 0,
             hbs_ui::icons::Icon::Square => 1,
-            hbs_ui::icons::Icon::Search => 2,
+            hbs_ui::icons::Icon::Test => 2,
             _ => 3,
         };
         slot.counters.sort_by_key(order);

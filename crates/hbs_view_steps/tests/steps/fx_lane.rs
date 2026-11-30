@@ -429,6 +429,137 @@ fn a_length_the_plan_does_not_know_builds_no_lane_and_loops_are_named(cx: &mut T
     h.finish();
 }
 
+/// One step with a role a `uses` line types, an action and a window of 3 s and 200 ms .. 1 s
+/// under it.
+const TYPED: &str = "uses supply main\ntest Typed\n  step Power\n    main.on\n      within 3 s\n        expect main.voltage in 11 V .. 13 V\n      within 200 ms .. 1 s\n        expect main.current in 0.1 A .. 0.5 A\n  step Off\n    main.off\n";
+
+fn typed_projection(lines: &[Line]) -> hbs_plan::Projection {
+    let mut first = window(&lines[4], None, known(3 * S));
+    first.marks.push(hbs_plan::ProjectedMark {
+        source: source(&lines[5]),
+        step: wait(&lines[5], 0).step,
+        mode: hbs_plan::MarkMode::Expect { hold: None },
+    });
+    only(vec![
+        step(
+            &lines[2],
+            "Power",
+            vec![action(
+                &lines[3],
+                "on",
+                vec![first, window(&lines[6], Some(known(200 * MS)), known(S))],
+            )],
+        ),
+        step(&lines[8], "Off", vec![action(&lines[9], "off", vec![])]),
+    ])
+}
+
+/// R3 of package FU3-PLAN (UIX owner check 2): the device word under the last role of the
+/// Timeline (`supply`) is drawn whole at every size: its line box holds the font's ascent and
+/// descent, and the box stands inside the role list. Before, the word's one-em box (11 DIP at
+/// UI 14 for 14.2 DIP of glyphs) ended at the list's bottom and cut the tails of p and y.
+#[gpui::test]
+fn the_device_word_under_the_last_role_keeps_its_descenders(cx: &mut TestAppContext) {
+    let mut h = open(cx, TYPED.as_bytes());
+    let snapshot = h.snapshot();
+    let lines = snapshot.text.lines();
+    publish(&mut h, typed_projection(lines));
+    let on = lines[3].id;
+    assert!(
+        h.update(|view, window, cx| view.select_line(on, window, cx))
+            .is_ok()
+    );
+    for (ui, content) in [(14, 15), (18, 19), (12, 12)] {
+        let fonts = (
+            hbs_ui::metrics::FontSize::new(ui).unwrap(),
+            hbs_ui::metrics::FontSize::new(content).unwrap(),
+        );
+        h.appearance
+            .update(&mut h.cx, |a, cx| a.set_fonts(fonts.0, fonts.1, cx));
+        h.draw();
+        let list = h.cx.debug_bounds("steps-roles").expect("the role list");
+        let word = h.cx.debug_bounds("text:supply").expect("the device word");
+        let size = gpui::px(hbs_ui::metrics::UiMetrics::new(fonts.0, fonts.1).secondary_size());
+        // GPUI gives the descent below the baseline as a negative length.
+        let glyphs = h.cx.update(|window, _| {
+            let text = window.text_system();
+            let id = text.resolve_font(&gpui::font(hbs_ui::metrics::FONT_FAMILY));
+            text.ascent(id, size) + text.descent(id, size).abs()
+        });
+        assert!(
+            word.size.height + gpui::px(0.5) >= glyphs,
+            "UI {ui}: the line box of `supply` is {:?} for {glyphs:?} of glyphs",
+            word.size.height
+        );
+        assert!(
+            word.top() >= list.top() && word.bottom() <= list.bottom() + gpui::px(0.5),
+            "UI {ui}: `supply` {word:?} leaves the role list {list:?}"
+        );
+        let name = h.cx.debug_bounds("text:main").expect("the role name");
+        assert!(name.top() >= list.top() && name.bottom() <= word.bottom());
+    }
+    h.finish();
+}
+
+/// P3 of package FU3-PLAN: the Details of a window under an action says that its end counts
+/// from the response, that the time from the command to the response is not known to the plan,
+/// and, with a delay, from where to where; the diagram's window mark has the same words
+/// (`hbs_plan::words::window`). Before, the line read `길이 3 s (동작 지령부터 응답까지)`.
+#[gpui::test]
+fn the_details_of_a_window_under_an_action_say_where_its_end_counts_from(
+    cx: &mut TestAppContext,
+) {
+    let mut h = open(cx, TYPED.as_bytes());
+    let snapshot = h.snapshot();
+    let lines = snapshot.text.lines();
+    publish(&mut h, typed_projection(lines));
+    for (line, korean, english) in [
+        (
+            4,
+            "계획 · 상대 · 기준 동작 지령 · 응답 뒤 3 s까지 · 지령부터 응답까지, 모름(장비 동작)",
+            "Plan · Relative · Anchor Action command · Until 3 s after the response · Command to response, Unknown (device action)",
+        ),
+        (
+            6,
+            "계획 · 상대 · 기준 동작 지령 · 응답 뒤 200 ms부터 1 s까지 · 지령부터 응답까지, 모름(장비 동작)",
+            "Plan · Relative · Anchor Action command · From 200 ms to 1 s after the response · Command to response, Unknown (device action)",
+        ),
+    ] {
+        let id = lines[line].id;
+        assert!(
+            h.update(|view, window, cx| view.select_line(id, window, cx))
+                .is_ok()
+        );
+        for (lang, words) in [
+            (hbs_ui::UiLanguage::Korean, korean),
+            (hbs_ui::UiLanguage::English, english),
+        ] {
+            h.appearance
+                .update(&mut h.cx, |a, cx| a.set_language(lang, cx));
+            h.draw();
+            let selector = Box::leak(format!("text:{words}").into_boxed_str());
+            assert!(h.cx.debug_bounds(selector).is_some(), "{words}");
+        }
+    }
+    h.finish();
+}
+
+/// P5 of package FU3-PLAN (UIX owner check 3, 견본 6판 `.slots3 .list`): two cards of the rail
+/// stand 8 DIP apart. Before, 3 DIP.
+#[gpui::test]
+fn the_cards_of_the_rail_stand_eight_dip_apart(cx: &mut TestAppContext) {
+    let mut h = open(cx, TYPED.as_bytes());
+    let snapshot = h.snapshot();
+    let lines = snapshot.text.lines();
+    publish(&mut h, typed_projection(lines));
+    h.draw();
+    let first = h.cx.debug_bounds("slot-card:0").expect("the first card");
+    let next = h.cx.debug_bounds("slot-card:1").expect("the next card");
+    let gap = next.top() - first.bottom();
+    assert!((gap - gpui::px(8.)).abs() < gpui::px(0.5), "{gap:?}");
+    h.finish();
+}
+
 /// The lane pane is a virtual list: a card with 2000 windows builds a bounded number of lane
 /// rows, and a lane row chosen in it makes its window line the shared selection. Catches a pane
 /// that builds every lane of the card in one frame.

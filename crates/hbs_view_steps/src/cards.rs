@@ -2,6 +2,9 @@
 use super::*;
 use hbs_ui::theme::Token;
 
+/// The space between two cards of the rail and around them, in DIP at UI 14 (견본 6판: 8 px).
+pub(super) const CARD_GAP: f32 = 8.;
+
 impl StepsView {
     pub(super) fn cards_view(&self, style: UiStyle, cx: &Context<Self>) -> AnyElement {
         let built = self.built.clone();
@@ -19,6 +22,9 @@ impl StepsView {
             .track_focus(&self.slot_focus)
             .flex_1()
             .min_h_0()
+            .bg(style.theme.color(Token::PanelBackground))
+            .px(size.scaled_px(CARD_GAP))
+            .pt(size.scaled_px(CARD_GAP))
             .on_key_down(cx.listener(Self::card_key))
             .child(
                 gpui::list(self.slot_scroll.clone(), move |i, _, _| {
@@ -29,7 +35,7 @@ impl StepsView {
                         if i >= built.local_cards.len() {
                             let row = &built.rows[built.skipped[i - built.local_cards.len()]];
                             let title = row.label.clone();
-                            let detail = row.detail.clone();
+                            let detail = row.detail.as_ref().map(|detail| detail.text.clone());
                             return div()
                                 .id(("skipped-test", i))
                                 .w_full()
@@ -51,7 +57,7 @@ impl StepsView {
                                     row.label.clone(),
                                     look.clone(),
                                 ))
-                                .children(row.detail.clone().map(|reason| {
+                                .children(row.detail.as_ref().map(|reason| reason.text.clone()).map(|reason| {
                                     hbs_ui::TruncatedLabel::new(
                                         ("skipped-reason", i),
                                         reason,
@@ -87,7 +93,7 @@ impl StepsView {
                             .justify_between()
                             .border_1()
                             .bg(style.theme.color(Token::EditorBackground))
-                            .border_color(style.theme.color(Token::Border))
+                            .border_color(style.theme.color(Token::BorderVariant))
                             .when(line.is_some() && line == chosen, |row| {
                                 row.border_color(style.theme.color(Token::BorderFocused))
                             })
@@ -177,15 +183,7 @@ impl StepsView {
                                             .gap(size.scaled_px(3.))
                                             .child(icon.draw(
                                                 style.theme,
-                                                match icon {
-                                                    hbs_ui::icons::Icon::Run => {
-                                                        Token::SyntaxFunction
-                                                    }
-                                                    hbs_ui::icons::Icon::Search => {
-                                                        Token::SyntaxString
-                                                    }
-                                                    _ => Token::TextAccent,
-                                                },
+                                                crate::slots::kind_color(*icon),
                                                 size,
                                             ))
                                             .child(hbs_ui::painted_text(count.clone()))
@@ -338,13 +336,14 @@ impl StepsView {
                                 .size_full(),
                             )
                         };
+                        // Cards stand 8 DIP apart on the rail's panel (견본 6판 `.slots3 .list`).
                         div()
                             .id(("slot-group-row", i))
                             .w_full()
                             .flex()
                             .flex_col()
                             .gap(px(size.space()))
-                            .pb(px(size.space()))
+                            .pb(size.scaled_px(CARD_GAP))
                             .when_some(
                                 slot.group.clone().filter(|g| Some(g) != previous),
                                 |d, g| {

@@ -100,6 +100,9 @@ pub struct StepsFrame {
 
 /// The most lane rows the lane pane shows at once; more scroll in its virtual list.
 const LANE_ROWS: usize = 5;
+/// The line box of a role's device word in its size: the UI font's ascent and descent
+/// (`hbs_ui::metrics::FONT_FAMILY`), so that the word's glyphs stand inside it.
+const DEVICE_LINE: f32 = 1.3;
 const CARD_HEIGHT_REM: f32 = 5.;
 /// The width of the length chips' column of the lane pane, in rem.
 const CHIP_REM: f32 = 10.;
@@ -1431,7 +1434,7 @@ impl Render for StepsView {
                             .font_weight(gpui::FontWeight::SEMIBOLD).child(hbs_ui::painted_text(words))
                     })).when_some(self.slot(), |d,s| d.children(s.kind_counts.iter().map(|(icon, count)| {
                         div().flex().items_center().gap(style.metrics.scaled_px(3.)).text_size(px(style.metrics.secondary_size()))
-                            .child(icon.draw(style.theme, hbs_ui::theme::Token::TextMuted, style.metrics)).child(count.clone())
+                            .child(icon.draw(style.theme, crate::slots::kind_color(*icon), style.metrics)).child(count.clone())
                     }))).child(div().flex_1())
                     .child(div().border_1().border_color(style.theme.color(hbs_ui::theme::Token::Border)).px(px(style.metrics.space())).child(lang.label("Plan","계획"))),
             )
@@ -1440,7 +1443,7 @@ impl Render for StepsView {
                             .child(
                                 style
                                     .section_with_hint(lang.label("Timeline", "타임라인"), self.frame.lanes.as_ref().filter(|l| l.axis.span() > 0).map(|l| {
-                                        let end = hbs_workspace::plan_length_text_in(hbs_plan::Length::Known(hbs_schema::Nanos(l.axis.span())),crate::model_language(lang));
+                                        let end = hbs_plan::words::length(hbs_plan::Length::Known(hbs_schema::Nanos(l.axis.span())),crate::model_language(lang));
                                         hbs_ui::ui_format!(lang, "relative · {end}", "상대 · {end}").into()
                                     }))
                                     .debug_selector(|| "slots-region-timeline".into())
@@ -1451,7 +1454,7 @@ impl Render for StepsView {
                                     .when_some(
                                         self.frame.lanes.as_ref().filter(|l| l.axis.span() > 0),
                                         |d, lanes| {
-                                            let end = hbs_workspace::plan_length_text_in(
+                                            let end = hbs_plan::words::length(
                                                 hbs_plan::Length::Known(hbs_schema::Nanos(
                                                     lanes.axis.span(),
                                                 )),
@@ -1493,6 +1496,7 @@ impl Render for StepsView {
                                     .when(self.slot().is_some_and(|s| !s.roles.is_empty()), |d| {
                                         d.child(
                                             div()
+                                                .debug_selector(|| "steps-roles".into())
                                                 .h(px(style.metrics.row_height()
                                                     * self.roles.read(cx).count().min(4) as f32))
                                                 .child(self.roles.clone()),
@@ -1625,12 +1629,14 @@ fn detail_phrase(
         .flex()
         .flex_wrap()
         .gap_x(px(style.metrics.space()))
+        // The chunks the plan's words give: a line breaks between two of them only. A chunk
+        // wider than the column keeps one line and ends in an ellipsis (J34).
         .children(
             phrase
                 .chunks
                 .iter()
                 .cloned()
-                .map(|chunk| hbs_ui::painted_text(chunk).whitespace_nowrap()),
+                .map(|chunk| hbs_ui::painted_text(chunk).max_w_full().truncate()),
         );
     div()
         .flex()
@@ -1719,8 +1725,29 @@ fn role_row(
                         .color(hbs_ui::theme::Token::SyntaxFunction),
                 )
                 .children(role.device.clone().map(|device| {
-                    hbs_ui::TruncatedLabel::new(("slot-device", i), device, look.clone())
-                        .secondary()
+                    // The device word's line box holds its glyphs (R3 of package FU3-PLAN): in
+                    // the kit's one-em label box the tails of p and y were cut. The box overlaps
+                    // the name's by the room it has above its ascenders, so the two lines keep
+                    // the row's height; it ends in an ellipsis when the column is narrow.
+                    let size = style.metrics.secondary_size();
+                    let full = device.clone();
+                    let look = look.clone();
+                    div()
+                        .id(("slot-device", i))
+                        .min_w_0()
+                        .mt(px(-size * (DEVICE_LINE - 1.) / 2.))
+                        .child(
+                            hbs_ui::painted_text(device)
+                                .text_size(px(size))
+                                .line_height(px(size * DEVICE_LINE))
+                                .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                                .whitespace_nowrap()
+                                .text_ellipsis(),
+                        )
+                        .tooltip(move |_, cx| {
+                            cx.new(|cx| hbs_ui::Tooltip::new(full.clone(), look.clone(), cx))
+                                .into()
+                        })
                 })),
         )
         .child(

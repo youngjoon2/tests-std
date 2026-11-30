@@ -101,6 +101,151 @@ fn a_zoomed_toolbar_yields_path_space_before_the_pack_state(cx: &mut TestAppCont
     harness.finish();
 }
 
+/// The source toolbar of the example document beside a path view of `PATH`, with the pack note
+/// of `variant` and the caret in the test (so the toolbar names its scope), in a window of
+/// `fonts` (UI, content) at each of `widths`: the bounds of the path, the scope, the pack name
+/// (when the pack has one) and the strip item of the verified pack (when it has one).
+fn toolbar_at(
+    cx: &mut TestAppContext,
+    name: &str,
+    fonts: Option<(i32, i32)>,
+    verified: bool,
+    widths: &[f32],
+) -> Vec<ToolbarBounds> {
+    use gpui::{AnyView, Context, IntoElement, Render, Window, div, prelude::*, px, size};
+    use hbs_ui::metrics::FontSize;
+
+    struct Path;
+    impl Render for Path {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .debug_selector(|| "toolbar-path".into())
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .child("tests › analysis.hbt")
+        }
+    }
+    struct Host(AnyView);
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .font_family(hbs_ui::metrics::FONT_FAMILY)
+                .child(self.0.clone())
+        }
+    }
+
+    let mut harness = ScenarioHarness::new(cx, name);
+    let id = open_example(&mut harness);
+    harness.set_language(hbs_ui::UiLanguage::English);
+    let look = harness.ui.appearance.clone();
+    if let Some((ui, content)) = fonts {
+        harness.ui.cx.update(|_, cx| {
+            look.update(cx, |a, cx| {
+                a.set_fonts(
+                    FontSize::new(ui).unwrap(),
+                    FontSize::new(content).unwrap(),
+                    cx,
+                )
+            })
+        });
+    }
+    let example = example();
+    let mut variant = (*rebased(&mut harness, id, &example, &example.pack_note)).clone();
+    if verified {
+        let mut notes = variant.pack_notes.to_vec();
+        notes[0].state = hbs_catalog::PackState::Product;
+        variant.pack_notes = notes.into();
+    }
+    let analysis = Arc::new(variant);
+    publish(&mut harness, id, &analysis);
+    let at = harness.snapshot(id).text.as_str().find("main.on").unwrap();
+    super::given::caret_at(&mut harness, at);
+    harness.ui.draw();
+    let source = harness.view();
+    let (_, win) = cx.add_window_view(|_, cx| {
+        let path = cx.new(|_| Path);
+        Host(source.update(cx, |view, cx| view.editor_toolbar(path, cx)))
+    });
+    // `debug_bounds` takes a selector that lives as long as the test.
+    let verified_item: Option<&'static str> = harness
+        .frame()
+        .strip()
+        .iter()
+        .position(|item| item.kind == StripKind::VerifiedPack)
+        .map(|i| &*Box::leak(format!("source-indicator-{i}").into_boxed_str()));
+    let mut found = Vec::new();
+    for &width in widths {
+        win.simulate_resize(size(px(width), px(48.)));
+        win.run_until_parked();
+        win.update(|w, cx| w.draw(cx).clear(cx));
+        found.push(ToolbarBounds {
+            path: win.debug_bounds("toolbar-path").expect("the path"),
+            scope: win.debug_bounds("source-toolbar-scope").expect("the scope"),
+            pack_name: win.debug_bounds("text:std"),
+            verified: verified_item.and_then(|selector| win.debug_bounds(selector)),
+            icon: look.read_with(win, |a, _| a.snapshot().metrics.rem_pixels(0.85)),
+        });
+    }
+    harness.finish();
+    found
+}
+
+struct ToolbarBounds {
+    path: gpui::Bounds<gpui::Pixels>,
+    scope: gpui::Bounds<gpui::Pixels>,
+    pack_name: Option<gpui::Bounds<gpui::Pixels>>,
+    verified: Option<gpui::Bounds<gpui::Pixels>>,
+    /// The width of a strip icon at the window's size.
+    icon: f32,
+}
+
+/// R1 of package FU3-PLAN (UIX owner check 2): while the toolbar has room, the path, the scope
+/// and the pack name are as wide as in a toolbar with plenty of room: nothing is cut beside
+/// spare room. Before, the path was held to 40 % of its group and the group claimed 32 rem, so
+/// at the default size the path read `tests › action-event.h… › 1` and the pack name `ex…`
+/// beside 184 px of nothing.
+#[gpui::test]
+fn the_toolbar_cuts_no_path_scope_or_pack_name_while_it_has_room(cx: &mut TestAppContext) {
+    let [wide, room] = toolbar_at(cx, "source-toolbar-room", None, false, &[1400., 620.])
+        .try_into()
+        .unwrap_or_else(|_| panic!("two widths"));
+    let name = |b: &ToolbarBounds| b.pack_name.expect("the pack name").size.width;
+    for (what, full, here) in [
+        ("path", wide.path.size.width, room.path.size.width),
+        ("scope", wide.scope.size.width, room.scope.size.width),
+        ("pack name", name(&wide), name(&room)),
+    ] {
+        assert!(
+            here >= full - gpui::px(0.5),
+            "the {what} is cut to {here:?} of {full:?} with room left"
+        );
+    }
+    assert!(room.scope.right() < room.pack_name.unwrap().left());
+}
+
+/// R2 of package FU3-PLAN: at the largest zoom the strip icon of a verified pack keeps the size
+/// of the other strip icons at every width of the toolbar (the zoomed test above), while the
+/// path gives its room. Before, the icon's item shrank and the cube was 9 px beside 15 px icons.
+#[gpui::test]
+fn a_zoomed_toolbar_keeps_the_size_of_the_verified_pack_icon(cx: &mut TestAppContext) {
+    for bounds in toolbar_at(
+        cx,
+        "source-toolbar-verified",
+        Some((18, 19)),
+        true,
+        &[337., 400., 500.],
+    ) {
+        let verified = bounds.verified.expect("the verified pack's item");
+        assert!(
+            verified.size.width >= gpui::px(bounds.icon - 0.5),
+            "{verified:?} is narrower than an icon of {}",
+            bounds.icon
+        );
+    }
+}
+
 /// The four counts of an analysis whose three layers ran, with the example's two findings.
 const COUNTS: [&str; 2] = ["문제 1", "경고 1"];
 

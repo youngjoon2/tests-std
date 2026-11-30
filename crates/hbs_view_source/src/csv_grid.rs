@@ -1,12 +1,26 @@
-//! Table data projected only from the converter's successful output or complete refusal list.
+//! Table data projected only from the converter's rows or its complete refusal list. The cells,
+//! the source lines of a row and the reason words are the converter's values
+//! (`hbs_plan::scenario_csv`, package FU3-PLAN): the view does not read the CSV text back, walk
+//! the source in the converter's order or keep a table of the reasons.
 use gpui::SharedString;
-use hbs_script::NodeKind;
 use hbs_text::TextDocument;
 use hbs_ui::{
     UiLanguage,
     table::{ColumnWidth, TableColumn, TableColumns, TableError},
 };
-use hbs_workspace::scenario_file::{Reason, Refusal};
+use hbs_workspace::scenario_file::Refusal;
+
+/// One row of the converter's CSV table (`Format::csv_table`), as the view takes it.
+pub(super) struct Converted<'a> {
+    /// The row's line in the CSV text.
+    pub line: usize,
+    /// The row as the CSV text writes it.
+    pub record: &'a str,
+    /// The six cells before CSV quoting.
+    pub cells: &'a [String; 6],
+    /// The 1-based HBT lines of the row's slot and of the row.
+    pub source: (usize, usize),
+}
 
 pub(super) struct Row {
     pub cells: Vec<SharedString>,
@@ -106,91 +120,62 @@ impl Grid {
                 .collect(),
         )
     }
-    pub fn converted(output: &str, doc: &TextDocument, lang: UiLanguage) -> Self {
-        let script = hbs_script::parse(doc);
-        let mut sources = Vec::new();
-        for test in &script.nodes {
-            let NodeKind::Test(tc) = &test.kind else {
-                continue;
-            };
-            for step in &test.children {
-                let NodeKind::Step(Some(seq)) = &step.kind else {
-                    continue;
-                };
-                for node in &step.children {
-                    let statement = if matches!(node.kind, NodeKind::Within(_)) {
-                        node.children.first()
-                    } else {
-                        Some(node)
-                    };
-                    sources.push((
-                        &tc.value,
-                        &seq.value,
-                        doc.line(node.line),
-                        statement.and_then(|n| doc.line(n.line)),
-                    ));
-                }
-            }
-        }
+    /// The rows of the converter's table, in its order: each row's cells, its line in the CSV
+    /// text and its source lines are the converter's; the view adds the band of the slot and
+    /// the source's words.
+    pub fn converted<'a>(
+        converted: impl IntoIterator<Item = Converted<'a>>,
+        doc: &TextDocument,
+        lang: UiLanguage,
+    ) -> Self {
         let mut previous = None;
         let mut alternate = false;
         let mut slots = std::collections::HashSet::new();
         let mut rows = Vec::new();
-        for (i, raw) in output.lines().skip(1).enumerate() {
-            let mut cells = display_cells(raw);
-            let slot = (cells.first().cloned(), cells.get(1).cloned());
-            if previous.as_ref().is_some_and(|p| p != &slot) {
+        let unknown = lang.label("Unknown", "알 수 없음");
+        for row in converted {
+            let [tc, sequence, ..] = row.cells;
+            let slot = (tc.as_str(), sequence.as_str());
+            if previous.is_some_and(|p| p != slot) {
                 alternate = !alternate;
             }
-            slots.insert(slot.clone());
+            slots.insert(slot);
             previous = Some(slot);
-            let source = sources.get(i).and_then(|(tc, seq, first, last)| {
-                (cells.first()?.as_str() == tc.as_str() && cells.get(1)?.as_str() == seq.as_str())
-                    .then(|| first.zip(*last))
-                    .flatten()
-            });
-            let unknown = lang.label("Unknown", "알 수 없음");
-            let span = source.map(|(first, last)| {
-                if first.number == last.number {
-                    first.number.to_string()
-                } else {
-                    format!("{}–{}", first.number, last.number)
-                }
-            });
-            let range = span.as_deref().unwrap_or(unknown);
-            let hbt = if source.is_some_and(|(first, last)| first.number != last.number) {
-                hbs_ui::ui_format!(lang, "lines {range}", "{range}줄")
-            } else {
-                hbs_ui::ui_format!(lang, "line {range}", "{range}줄")
+            let (first, last) = row.source;
+            let lines = doc
+                .lines()
+                .get(first.wrapping_sub(1))
+                .zip(doc.lines().get(last.wrapping_sub(1)));
+            let hbt = match lines {
+                Some(_) if first == last => hbs_ui::ui_format!(lang, "line {first}", "{first}줄"),
+                Some(_) => hbs_ui::ui_format!(lang, "lines {first}–{last}", "{first}–{last}줄"),
+                None => hbs_ui::ui_format!(lang, "line {unknown}", "{unknown}줄"),
             };
-            let mapping = hbs_ui::ui_format!(
-                lang,
-                "TC {} · Sequence {}",
-                "TC {} · Sequence {}",
-                cells[0],
-                cells[1]
-            );
-            cells.insert(0, (i + 2).to_string().into());
+            let mapping =
+                hbs_ui::ui_format!(lang, "TC {tc} · Sequence {sequence}", "TC {tc} · Sequence {sequence}");
+            let mut cells: Vec<SharedString> = Vec::with_capacity(8);
+            cells.push(row.line.to_string().into());
+            cells.extend(row.cells.iter().map(|cell| SharedString::from(cell.clone())));
             cells.push(hbt.into());
             rows.push(Row {
                 cells,
-                raw: raw.into(),
+                raw: row.record.to_owned().into(),
                 mapping: mapping.into(),
-                source: source
+                source: lines
                     .and_then(|(first, last)| {
                         doc.as_str().get(first.content.start..last.content.end)
                     })
                     .map(source_excerpt)
                     .unwrap_or_else(|| unknown.to_owned())
                     .into(),
-                line: source.map(|(_, l)| l.number),
+                line: lines.map(|_| last),
                 alternate,
             });
         }
         Self {
+            count: slots.len(),
             rows,
             refused: false,
-            count: slots.len(),
         }
     }
     pub fn refusals(errors: &[Refusal], lang: UiLanguage) -> Self {
@@ -198,32 +183,11 @@ impl Grid {
         let rows = errors
             .iter()
             .map(|error| {
-                let reason = match error.reason {
-                    Reason::Syntax => lang.label("Invalid syntax", "형식 오류"),
-                    Reason::Params => lang.label("Invalid parameters", "매개변수 오류"),
-                    Reason::Unresolved => {
-                        hbs_schema::language::StatusWord::Unresolved.text(language)
-                    }
-                    Reason::Conflict => lang.label("Conflicting mappings", "대응 충돌"),
-                    Reason::Structure => {
-                        lang.label("Unrepresentable structure", "표현할 수 없는 구조")
-                    }
-                    Reason::Timing => {
-                        lang.label("Different observation interval", "관측 시각 불일치")
-                    }
-                    Reason::Limit => lang.label("Document limit", "문서 한도"),
-                    Reason::Declaration => lang.label("Invalid pack declaration", "팩 선언 오류"),
-                };
-                let detail = error
-                    .translated
-                    .as_ref()
-                    .filter(|(l, _)| *l == language)
-                    .map_or(&error.detail, |(_, s)| s);
                 Row {
                     cells: vec![
                         error.line.to_string().into(),
-                        reason.into(),
-                        detail.clone().into(),
+                        error.reason.label(language).into(),
+                        error.detail_in(language).to_owned().into(),
                         error
                             .original
                             .trim_start_matches([' ', '\t'])
@@ -251,46 +215,59 @@ impl Grid {
     }
 }
 
-// Only canonical, single-record strings already emitted by the converter reach this function.
-fn display_cells(raw: &str) -> Vec<SharedString> {
-    let mut cells = Vec::with_capacity(7);
-    let mut field = String::new();
-    let mut quoted = false;
-    let mut chars = raw.chars().peekable();
-    while let Some(ch) = chars.next() {
-        match ch {
-            '"' if quoted && chars.next_if_eq(&'"').is_some() => field.push('"'),
-            '"' => quoted = !quoted,
-            ',' if !quoted => cells.push(std::mem::take(&mut field).into()),
-            _ => field.push(ch),
-        }
-    }
-    cells.push(field.into());
-    cells
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hbs_plan::fixtures::{TEXT_CSV_ACTION_EVENT_HBT, csv_action_event_registry};
+    use hbs_workspace::scenario_file::{Format, Reason};
 
-    #[test]
-    fn decoded_fields_slot_bands_and_details_follow_the_source() {
-        let doc = TextDocument::parse(
-            b"test 1\n  step 1\n    wait 2 ms\n    wait 3 ms\n  step 5\n    wait 7 ms\n",
+    fn grid_of(table: &hbs_plan::scenario_csv::CsvTable, doc: &TextDocument) -> Grid {
+        Grid::converted(
+            table.rows.iter().map(|row| Converted {
+                line: row.line,
+                record: &row.record,
+                cells: &row.cells,
+                source: row.source,
+            }),
+            doc,
+            UiLanguage::English,
         )
-        .unwrap();
-        let csv = "TC#,Sequence,Command,Params,WindowTime,Description\n1,1,Wait,waitTime=2,0,\"say \"\"ok\"\", now\"\n1,1,Wait,waitTime=3,0,\n1,5,Wait,waitTime=7,0,\n";
-        let grid = Grid::converted(csv, &doc, UiLanguage::English);
-        assert_eq!(grid.rows[0].cells[6].as_str(), "say \"ok\", now");
+    }
+
+    /// Package FU3-PLAN (P2): the grid is the converter's rows. Its cells are the converter's
+    /// cells, its `#` the row's line in the CSV text, its `.hbt` and Details the converter's
+    /// source lines, and a slot's rows share a band. Catches a view that pairs a row with a source
+    /// line by its own walk of the source, and a cell or a number that is not the converter's.
+    #[test]
+    fn the_grid_draws_the_converter_s_rows_and_their_source_lines() {
+        let doc = TextDocument::parse(TEXT_CSV_ACTION_EVENT_HBT.as_bytes()).unwrap();
+        let table = Format::csv_table(&doc, &csv_action_event_registry()).unwrap();
+        let grid = grid_of(&table, &doc);
+        for (row, converted) in grid.rows.iter().zip(&table.rows) {
+            let cells: Vec<&str> = row.cells.iter().map(|c| c.as_str()).collect();
+            assert_eq!(cells[0], converted.line.to_string());
+            assert_eq!(cells[1..7], converted.cells.each_ref().map(String::as_str));
+            assert_eq!(row.raw.as_str(), converted.record);
+            assert_eq!(row.line, Some(converted.source.1));
+        }
         assert_eq!(
             grid.rows
                 .iter()
-                .map(|r| (r.alternate, r.line))
+                .map(|r| (r.cells[7].as_str(), r.alternate))
                 .collect::<Vec<_>>(),
-            [(false, Some(3)), (false, Some(4)), (true, Some(6))]
+            [
+                ("line 4", false),
+                ("line 6", true),
+                ("line 8", false),
+                ("lines 10–11", true)
+            ]
         );
-        assert_eq!(grid.rows[2].source.as_str(), "wait 7 ms");
-        assert_eq!(grid.rows[1].raw.as_str(), "1,1,Wait,waitTime=3,0,");
+        assert_eq!(
+            grid.rows[3].source.as_str(),
+            "within 7 ms full\n  expect input.edge == \"pulse\""
+        );
+        assert_eq!(grid.rows[3].mapping.as_str(), "TC 1 · Sequence 4");
+        assert_eq!(grid.count, 4);
         assert_eq!(
             grid.columns(UiLanguage::English)
                 .unwrap()
@@ -311,43 +288,69 @@ mod tests {
         );
     }
 
+    /// Catches a view that reads the cells back out of the record (CSV unquoting of its own):
+    /// the cells and the record are the converter's two values, drawn as given.
     #[test]
-    fn a_windowed_record_keeps_the_slot_and_both_source_lines() {
-        let doc = TextDocument::parse(
-            b"test 3\n  step 7\n    within 1 s\n      expect meter.value == 2\n",
-        )
-        .unwrap();
-        let csv =
-            "TC#,Sequence,Command,Params,WindowTime,Description\n3,7,Check,expected=2,1000,\n";
-        let grid = Grid::converted(csv, &doc, UiLanguage::English);
-        let row = &grid.rows[0];
-        assert_eq!(row.cells[7].as_str(), "lines 3–4");
-        assert_eq!(row.source.as_str(), "within 1 s\n  expect meter.value == 2");
-        assert_eq!(row.mapping.as_str(), "TC 3 · Sequence 7");
+    fn the_cells_are_the_converter_s_and_not_the_record_read_back() {
+        let doc = TextDocument::parse(b"test 1\n  step 1\n    wait 2 ms\n").unwrap();
+        let cells = ["1", "1", "Wait", "waitTime=2", "0", "say \"ok\", now"].map(String::from);
+        let grid = Grid::converted(
+            [Converted {
+                line: 2,
+                record: "the record as written",
+                cells: &cells,
+                source: (3, 3),
+            }],
+            &doc,
+            UiLanguage::English,
+        );
+        assert_eq!(grid.rows[0].cells[6].as_str(), "say \"ok\", now");
+        assert_eq!(grid.rows[0].raw.as_str(), "the record as written");
+        assert_eq!(grid.rows[0].source.as_str(), "wait 2 ms");
     }
 
+    /// Package FU3-PLAN (P1, P2): the refusal table's reason is the converter's word in the
+    /// window's language and its detail the converter's detail in that language; a line the
+    /// packs map to no CSV form says `대응 없음` with its role and member, not `풀리지 않음`.
+    /// Catches a table of reason words of the view's own and a detail in the other language.
     #[test]
-    fn refusal_keeps_the_source_and_uses_the_translated_detail() {
+    fn a_refusal_row_shows_the_converter_s_reason_and_detail() {
+        let doc = TextDocument::parse(
+            b"uses example.pulse input\ntest 1\n  step 1\n    within 7 ms full\n      expect input.edge > 3\n",
+        )
+        .unwrap();
+        let errors = Format::csv_table(&doc, &csv_action_event_registry()).unwrap_err();
+        for (lang, language) in [
+            (UiLanguage::English, hbs_schema::language::Language::English),
+            (UiLanguage::Korean, hbs_schema::language::Language::Korean),
+        ] {
+            let grid = Grid::refusals(&errors, lang);
+            assert!(grid.refused);
+            for (row, error) in grid.rows.iter().zip(&errors) {
+                assert_eq!(row.cells[1].as_str(), error.reason.label(language));
+                assert_eq!(row.cells[2].as_str(), error.detail_in(language));
+                assert_eq!(row.line, Some(error.line));
+            }
+        }
         let error = Refusal {
             line: 7,
-            original: "  ask ready".into(),
-            reason: Reason::Structure,
-            detail: "No CSV description cell for this comment".into(),
-            translated: Some((hbs_schema::language::Language::Korean, "작업자 입력".into())),
+            original: "  input.reset".into(),
+            reason: Reason::Unmapped,
+            detail: "input.reset".into(),
+            translated: Some((hbs_schema::language::Language::Korean, "입력".into())),
         };
-        let grid = Grid::refusals(std::slice::from_ref(&error), UiLanguage::English);
-        assert_eq!(grid.rows[0].cells[2].as_str(), error.detail);
-        let grid = Grid::refusals(&[error], UiLanguage::Korean);
-        assert!(grid.refused);
-        assert_eq!(grid.rows[0].source.as_str(), "  ask ready");
+        let grid = Grid::refusals(std::slice::from_ref(&error), UiLanguage::Korean);
         assert_eq!(
             grid.rows[0]
                 .cells
                 .iter()
                 .map(|s| s.as_str())
                 .collect::<Vec<_>>(),
-            ["7", "표현할 수 없는 구조", "작업자 입력", "ask ready"]
+            ["7", "대응 없음", "입력", "input.reset"]
         );
-        assert_eq!(grid.rows[0].line, Some(7));
+        let grid = Grid::refusals(&[error], UiLanguage::English);
+        assert_eq!(grid.rows[0].cells[1].as_str(), "No mapping");
+        assert_eq!(grid.rows[0].cells[2].as_str(), "input.reset");
+        assert_eq!(grid.rows[0].source.as_str(), "  input.reset");
     }
 }
