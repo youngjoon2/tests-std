@@ -1,5 +1,15 @@
 # UIX 진행 기록
 
+## fix-5 키트 인계 · J57·J63
+
+`6e81b9d86bb0a2c83d74f6bfdf3ec8487badb2a8`에서 키트·셸 시험 702개가 통과했다. [시험 로그](../../../g1/target/uix/fix5-kit.log) · [키트 표 계약](../../../g1/docs/interfaces/hbs_ui.md#4617-표-table)
+
+- **F1·F2·F16 스크롤.** `.with_min_width_rem(width)`에 표의 고정 열 너비 합과 가변 열에 남길 너비를 UI rem으로 준다. 머리와 가상 행이 가로로 함께 움직이고, 넘치는 축에만 막대가 생긴다. 일반 Run 열·Inspect·모니터 영역에서는 뷰에 `ScrollHandle`과 `Scrollbar::new(ScrollAxis::Vertical, handle.clone())`를 보관한다. 제자리의 `.relative()` 부모에 `.track_scroll(&handle)`이 달린 스크롤 요소를 먼저, `bar.element(style)`을 바로 뒤에 둔다. 가로는 `ScrollAxis::Horizontal`을 쓴다. 막대는 뷰포트 안쪽 가장자리에서 실제 핸들을 조작한다.
+- **F12 칩.** `.chip()`과 트리의 상태 칩은 글과 같은 상태색으로 1 DIP 테를 그린다. 경고 테는 One Dark `#DEC184`, One Light `#A48819`다.
+- **F13 항목 간격.** `UiMetrics::status_item_gap()`은 상태 항목의 내용 끝에서 다음 내용 시작까지의 거리(기본 18 DIP)다. 팩과 진단 수 사이에서 기존 flex gap이 있으면 그만큼 뺀 나머지만 margin으로 준다. `status_group_gap()`은 무리 구분선에 쓴다.
+- **F18 분담.** 조립은 폴더·파일 각 마디의 첫 글자와 말줄임표 폭을 보장한다. 원문 뷰가 조립 경로에 씌우는 폭 상한(`hbs_view_source/src/view.rs`의 `0.44`)도 UIX-B 쪽에서 조정해야 두 마디와 범위 제목·팩 상태가 함께 보인다. 통합 때 +4 CSV 장면과 1400·1600 DIP 조립 시험으로 대조한다.
+
+
 ## fix-4 마무리 완료
 
 `pkg/UIX`의 최종 커밋은 `2b5598044cad873cd655dfe16ba5e1259a152e34`다. 주도 세션이 합친 UIX-B `45da6acf`의 조립 시험 아홉 건, 키트 차이 세 곳, 두 꾸러미의 공통 문서를 마쳤다. 최종 커밋의 보통 병렬 핵심 gate에서 시험 2,760개가 통과했고 실패·무시·필터 제외는 모두 0개다. [gate 로그](../../../g1/target/uix/fix4-integrated-core.log)
