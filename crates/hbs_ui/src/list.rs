@@ -53,13 +53,21 @@ pub struct ListFrame {
     pub empty: bool,
 }
 
+/// The height of a list's rows.
+#[derive(Clone, Copy)]
+enum RowSize {
+    Regular,
+    Compact,
+    Lane,
+}
+
 /// A fixed-height, vertically virtualized list with one keyboard selection.
 ///
 /// The parent must give it a bounded height. The callback is called for visible
 /// rows and a constant number of representative measurements; it must be cheap.
 /// Rows use a uniform height at the configured UI scale and clip to the available width.
 pub struct VirtualList {
-    compact: bool,
+    rows: RowSize,
     count: usize,
     selected: Option<usize>,
     empty_label: SharedString,
@@ -100,7 +108,7 @@ impl VirtualList {
         })
         .detach();
         Self {
-            compact: false,
+            rows: RowSize::Regular,
             count,
             selected: None,
             empty_label: empty_label.into(),
@@ -116,18 +124,25 @@ impl VirtualList {
 
     /// Compact code rows use 25 DIP at UI size 14, with room for one code line and its rule.
     pub fn with_compact_rows(mut self) -> Self {
-        self.compact = true;
+        self.rows = RowSize::Compact;
+        self
+    }
+
+    /// Lane rows are the confirmed mock's `.tl-lane` ([`crate::metrics::UiMetrics::lane_row_height`],
+    /// 2.4 rem): room for a name and the word under it, two stacked labels (package FU3-KIT K3).
+    pub fn with_lane_rows(mut self) -> Self {
+        self.rows = RowSize::Lane;
         self
     }
 
     fn row_height(&self, style: UiStyle) -> Pixels {
-        if self.compact {
-            style
+        match self.rows {
+            RowSize::Compact => style
                 .metrics
                 .scaled_px(25.)
-                .max(px(style.metrics.content_font_size() + 1.))
-        } else {
-            px(style.metrics.row_height())
+                .max(px(style.metrics.content_font_size() + 1.)),
+            RowSize::Regular => px(style.metrics.row_height()),
+            RowSize::Lane => px(style.metrics.lane_row_height()),
         }
     }
 

@@ -8,19 +8,7 @@ use hbs_ui::{
     UiLanguage,
     table::{ColumnWidth, TableColumn, TableColumns, TableError},
 };
-use hbs_workspace::scenario_file::Refusal;
-
-/// One row of the converter's CSV table (`Format::csv_table`), as the view takes it.
-pub(super) struct Converted<'a> {
-    /// The row's line in the CSV text.
-    pub line: usize,
-    /// The row as the CSV text writes it.
-    pub record: &'a str,
-    /// The six cells before CSV quoting.
-    pub cells: &'a [String; 6],
-    /// The 1-based HBT lines of the row's slot and of the row.
-    pub source: (usize, usize),
-}
+use hbs_workspace::scenario_file::{CsvTable, Refusal};
 
 pub(super) struct Row {
     pub cells: Vec<SharedString>,
@@ -123,18 +111,14 @@ impl Grid {
     /// The rows of the converter's table, in its order: each row's cells, its line in the CSV
     /// text and its source lines are the converter's; the view adds the band of the slot and
     /// the source's words.
-    pub fn converted<'a>(
-        converted: impl IntoIterator<Item = Converted<'a>>,
-        doc: &TextDocument,
-        lang: UiLanguage,
-    ) -> Self {
+    pub fn converted(table: &CsvTable, doc: &TextDocument, lang: UiLanguage) -> Self {
         let mut previous = None;
         let mut alternate = false;
         let mut slots = std::collections::HashSet::new();
         let mut rows = Vec::new();
         let unknown = lang.label("Unknown", "알 수 없음");
-        for row in converted {
-            let [tc, sequence, ..] = row.cells;
+        for row in &table.rows {
+            let [tc, sequence, ..] = &row.cells;
             let slot = (tc.as_str(), sequence.as_str());
             if previous.is_some_and(|p| p != slot) {
                 alternate = !alternate;
@@ -166,7 +150,7 @@ impl Grid {
             cells.push(hbt.into());
             rows.push(Row {
                 cells,
-                raw: row.record.to_owned().into(),
+                raw: row.record.clone().into(),
                 mapping: mapping.into(),
                 source: lines
                     .and_then(|(first, last)| {
@@ -229,16 +213,15 @@ mod tests {
     fn the_cells_are_the_converter_s_and_not_the_record_read_back() {
         let doc = TextDocument::parse(b"test 1\n  step 1\n    wait 2 ms\n").unwrap();
         let cells = ["1", "1", "Wait", "waitTime=2", "0", "say \"ok\", now"].map(String::from);
-        let grid = Grid::converted(
-            [Converted {
+        let table = CsvTable {
+            rows: vec![hbs_workspace::scenario_file::CsvRow {
                 line: 2,
-                record: "the record as written",
-                cells: &cells,
+                record: "the record as written".into(),
+                cells,
                 source: (3, 3),
             }],
-            &doc,
-            UiLanguage::English,
-        );
+        };
+        let grid = Grid::converted(&table, &doc, UiLanguage::English);
         assert_eq!(grid.rows[0].cells[6].as_str(), "say \"ok\", now");
         assert_eq!(grid.rows[0].raw.as_str(), "the record as written");
         assert_eq!(grid.rows[0].source.as_str(), "wait 2 ms");

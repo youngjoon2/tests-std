@@ -7,6 +7,17 @@ use gpui::{Pixels, px};
 pub const FONT_FAMILY: &str = "IBM Plex Sans KR";
 pub const CODE_FONT_FAMILY: &str = "D2Coding";
 
+/// The line box of a kit label (`TruncatedLabel`) in ems of its font size: the confirmed mock's
+/// line height (`.mock`, `line-height:1.4`; ADR 0053), the one `code_box` uses too. It holds the
+/// ink of the two faces the kit bundles, from the top of É and of Hangul to the tails of g, j, p
+/// and y, and the label clips to it; the one-em box it replaces cut those tails and tops
+/// (package FU3-KIT K3, UIX owner check R3).
+pub const LABEL_LINE_HEIGHT: f32 = 1.4;
+/// The tighter line box of two labels the mock stacks in one row, a Timeline role's name and the
+/// device word under it (`.tl-lane .rn`, `line-height:1.25`; `TruncatedLabel::stacked`). It
+/// still holds the ink of both faces.
+pub const STACKED_LABEL_LINE_HEIGHT: f32 = 1.25;
+
 /// Integer font size accepted by the kit (T054 manager decision 4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FontSize(u8);
@@ -128,6 +139,17 @@ impl UiMetrics {
     pub fn tree_row_height(self) -> f32 {
         self.rem_pixels(1.6)
     }
+    /// The rows of a Timeline lane that stack a name and the word under it, the confirmed
+    /// mock's `.tl-lane` (`min-height:calc(var(--ui)*2.4)`, 33.6 DIP at UI 14; package FU3-KIT
+    /// K3): two stacked labels need it.
+    pub fn lane_row_height(self) -> f32 {
+        self.rem_pixels(2.4)
+    }
+    /// The rows of a slot in the steps view, the confirmed mock's `.srow2`
+    /// (`min-height:calc(var(--ui)*1.9)`, 26.6 DIP at UI 14; package FU3-KIT K4).
+    pub fn slot_row_height(self) -> f32 {
+        self.rem_pixels(1.9)
+    }
     /// Command palette and finder row height, scaled from the approved 14 DIP UI.
     pub fn picker_row_height(self) -> f32 {
         self.rem_pixels(25. / 14.)
@@ -224,6 +246,8 @@ mod tests {
             assert_eq!(metrics.tab_height(), height);
             assert_eq!(metrics.row_height(), height);
             assert_eq!(metrics.tree_row_height(), font as f32 * 1.6);
+            assert_eq!(metrics.slot_row_height(), font as f32 * 1.9);
+            assert_eq!(metrics.lane_row_height(), font as f32 * 2.4);
             assert_eq!(metrics.picker_row_height(), (25. / 14.) * font as f32);
             for reference in [4., 8., 10., 64., 90., 130., 250., 330.] {
                 let actual = f32::from(metrics.scaled_px(reference));

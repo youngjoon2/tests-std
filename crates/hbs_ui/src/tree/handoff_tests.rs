@@ -179,9 +179,11 @@ fn code_descriptions_evidence_and_positions_paint_their_own_type_and_colors(
             }
         });
         let commands = shown(CODE);
-        assert!(bounds(4).size.height >= commands.line_height);
+        // The row and the label's line box are laid out to whole device pixels.
+        let pixel = px(0.5);
+        assert!(bounds(4).size.height + pixel >= commands.line_height);
         assert!(bounds(4).contains(&commands.bounds.origin));
-        assert!(commands.bounds.bottom() <= bounds(4).bottom());
+        assert!(commands.bounds.bottom() <= bounds(4).bottom() + pixel);
         assert_eq!(
             (commands.family, commands.font_size),
             (CODE_FONT_FAMILY, px(metrics.content_font_size()))

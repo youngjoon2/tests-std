@@ -148,7 +148,7 @@ impl Replaying {
     }
 
     fn frame(&self, lang: hbs_ui::UiLanguage) -> ReplayFrame {
-        let plan = hbs_workspace::PLAN_POSITION.label_with(lang.labels());
+        let plan = hbs_workspace::plan_words::POSITION.label_with(lang.labels());
         let source = PLAN_REPLAY.text(lang);
         let stale = self
             .stale
@@ -185,8 +185,8 @@ impl Replaying {
             ),
         };
         let clock = lang.label(
-            hbs_workspace::PLAN_CLOCK.english,
-            hbs_workspace::PLAN_CLOCK.korean,
+            hbs_workspace::plan_words::RELATIVE.english,
+            hbs_workspace::plan_words::RELATIVE.korean,
         );
         let action = |command| match self.answer(command) {
             Ok(()) => ActionState::Enabled,

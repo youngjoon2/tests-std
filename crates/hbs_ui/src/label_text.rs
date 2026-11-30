@@ -17,6 +17,10 @@ use gpui::{
 };
 use std::sync::Arc;
 
+pub(crate) use crate::metrics::{
+    LABEL_LINE_HEIGHT as LINE_HEIGHT, STACKED_LABEL_LINE_HEIGHT as STACKED_LINE_HEIGHT,
+};
+
 pub(crate) enum LabelInk {
     Plain,
     Syntax(Arc<[crate::editor::TokenSpan]>),
@@ -68,9 +72,10 @@ pub(crate) fn elided_text(
     role: LabelRole,
     color: Token,
 ) -> impl IntoElement {
-    elided_text_with_ink(text, style, role, color, LabelInk::Plain, None)
+    elided_text_with_ink(text, style, role, color, LabelInk::Plain, None, LINE_HEIGHT)
 }
 
+/// `line` is the line box in ems ([`LINE_HEIGHT`] or [`STACKED_LINE_HEIGHT`]).
 pub(crate) fn elided_text_with_ink(
     text: SharedString,
     style: UiStyle,
@@ -78,6 +83,7 @@ pub(crate) fn elided_text_with_ink(
     color: Token,
     ink: LabelInk,
     weight: Option<gpui::FontWeight>,
+    line: f32,
 ) -> impl IntoElement {
     ElidedText {
         text,
@@ -86,6 +92,7 @@ pub(crate) fn elided_text_with_ink(
         color,
         ink,
         weight,
+        line,
     }
 }
 
@@ -96,6 +103,7 @@ struct ElidedText {
     color: Token,
     ink: LabelInk,
     weight: Option<gpui::FontWeight>,
+    line: f32,
 }
 
 struct TextLayout {
@@ -258,8 +266,9 @@ impl Element for ElidedText {
         _: &mut App,
     ) -> (LayoutId, TextLayout) {
         let font_size = self.role.size(self.style);
-        // A fixed one-em line box avoids inheriting GPUI's phi line-height.
-        let line_height = font_size;
+        // A fixed line box of the mock's line height, not GPUI's phi: it holds the glyphs'
+        // ink, which the label clips to its box (package FU3-KIT K3).
+        let line_height = font_size * self.line;
         let color = self.style.theme.color(self.color);
         let line_break = self.text.find(['\r', '\n']);
         let first_line = match line_break {
@@ -376,6 +385,8 @@ impl Element for ElidedText {
                 family: self.role.family(),
                 font_id: line.shaped.runs.first().map(|run| run.font_id),
                 runs: line.colors.clone(),
+                line: line.shaped.clone(),
+                origin,
             })
         });
         let result = window.with_content_mask(Some(ContentMask { bounds }), |window| {
@@ -478,6 +489,9 @@ pub(crate) struct LabelPaintRecord {
     pub family: &'static str,
     pub font_id: Option<gpui::FontId>,
     pub runs: Vec<(usize, Hsla)>,
+    /// The painted line and where it was painted, for the glyphs' ink.
+    pub line: ShapedLine,
+    pub origin: gpui::Point<Pixels>,
 }
 
 #[cfg(test)]
@@ -540,6 +554,125 @@ mod tests {
                     assert_eq!(face.family.as_ref(), FONT_FAMILY);
                     assert_eq!(face.weight, weight);
                 });
+            }
+        }
+    }
+
+    /// Package FU3-KIT K3 (FU3-PLAN request 3, UIX owner check R3): a truncated label of each
+    /// role keeps the ink of every glyph it paints (the tails of j, p, g and y, the top of É and
+    /// of Hangul) inside its box, which is where the label and its cell clip, at the default UI
+    /// size, at +4 and at -2, whole, elided and in the stacked line box of a Timeline role.
+    /// Catches a line box shorter than the glyphs' ink: the one-em box cut the tails by about
+    /// one pixel at UI 14.
+    #[gpui::test]
+    fn a_truncated_label_keeps_the_ink_of_its_glyphs_inside_its_box(cx: &mut gpui::TestAppContext) {
+        use super::*;
+        use crate::{TruncatedLabel, UiAppearance, metrics::FontSize};
+        use gpui::{Context, Entity, Render, RenderGlyphParams, div, prelude::*};
+        const LABELS: [&str; 7] = [
+            "Body jpgy É 한글",
+            "Secondary jpgy É 한글",
+            "Code jpgy É 한글",
+            "Heading jpgy É 한글",
+            "Elided jpgy É 한글 with words past its room",
+            "Stacked code jpgy É 한글",
+            "Stacked secondary jpgy É 한글",
+        ];
+        const CELLS: [&str; 7] = [
+            "text:Body jpgy É 한글",
+            "text:Secondary jpgy É 한글",
+            "text:Code jpgy É 한글",
+            "text:Heading jpgy É 한글",
+            "text:Elided jpgy É 한글 with words past its room",
+            "text:Stacked code jpgy É 한글",
+            "text:Stacked secondary jpgy É 한글",
+        ];
+
+        struct Labels(Entity<UiAppearance>);
+        impl Render for Labels {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let label = |i: usize| TruncatedLabel::new(("label", i), LABELS[i], self.0.clone());
+                div().w(px(400.)).flex().flex_col().children([
+                    div().flex().child(label(0)),
+                    div().flex().child(label(1).secondary()),
+                    div().flex().child(label(2).code()),
+                    div().flex().child(label(3).heading()),
+                    div().w(px(120.)).flex().child(label(4)),
+                    div().flex().child(label(5).code().stacked()),
+                    div().flex().child(label(6).secondary().stacked()),
+                ])
+            }
+        }
+        let native = gpui_platform::current_platform(false).text_system();
+        let mut app = gpui::TestAppContext::build_with_text_system(
+            cx.dispatcher.clone(),
+            None,
+            native.clone(),
+        );
+        let (labels, window) = app.add_window_view(|w, cx| {
+            crate::install_fonts(cx).unwrap();
+            Labels(cx.new(|cx| UiAppearance::defaults(w, cx)))
+        });
+        let appearance = window.update(|_, cx| labels.read(cx).0.clone());
+        for (ui, content) in [(14, 15), (18, 19), (12, 13)] {
+            appearance.update(window, |look, cx| {
+                look.set_fonts(
+                    FontSize::new(ui).unwrap(),
+                    FontSize::new(content).unwrap(),
+                    cx,
+                )
+            });
+            take_painted_labels();
+            window.update(|w, cx| w.draw(cx).clear(cx));
+            let records = take_painted_labels();
+            let scale = window.update(|w, _| w.scale_factor());
+            for (text, cell) in LABELS.into_iter().zip(CELLS) {
+                let label = records.iter().find(|r| r.source.as_ref() == text).unwrap();
+                assert_eq!(label.painted.ends_with('…'), text.starts_with("Elided"));
+                let cell = window.debug_bounds(cell).unwrap();
+                // The box and its mask in device pixels, as GPUI snaps a mask to cover them.
+                let top = (f32::from(label.bounds.top().max(cell.top())) * scale).floor();
+                let bottom = (f32::from(label.bounds.bottom().min(cell.bottom())) * scale).ceil();
+                let line = &label.line;
+                // GPUI's baseline in a line box (`paint_line`).
+                let baseline = label.origin.y
+                    + (label.line_height - line.ascent - line.descent) / 2.
+                    + line.ascent;
+                let mut inked = 0;
+                for run in &line.runs {
+                    for glyph in &run.glyphs {
+                        let ink = native
+                            .glyph_raster_bounds(&RenderGlyphParams {
+                                font_id: run.font_id,
+                                glyph_id: glyph.id,
+                                font_size: line.font_size,
+                                subpixel_variant: Default::default(),
+                                scale_factor: scale,
+                                is_emoji: false,
+                                subpixel_rendering: false,
+                                dilation: 0,
+                            })
+                            .unwrap();
+                        if ink.size.height.0 == 0 {
+                            continue;
+                        }
+                        inked += 1;
+                        let origin = (f32::from(baseline + glyph.position.y) * scale).round();
+                        let (ink_top, ink_bottom) =
+                            (origin + ink.top().0 as f32, origin + ink.bottom().0 as f32);
+                        let glyph_text = &line.text[glyph.index..];
+                        assert!(
+                            ink_top >= top && ink_bottom <= bottom,
+                            "UI {ui}, {text:?} at {:?}: ink {ink_top}..{ink_bottom} for a box \
+                             {top}..{bottom} (line box {:?}, ascent {:?}, descent {:?})",
+                            glyph_text.chars().next(),
+                            label.line_height,
+                            line.ascent,
+                            line.descent,
+                        );
+                    }
+                }
+                assert!(inked >= 10, "{text:?}: {inked} glyphs with ink");
             }
         }
     }
@@ -678,6 +811,7 @@ mod tests {
                 color: Token::TextMuted,
                 ink: LabelInk::Plain,
                 weight: None,
+                line: LINE_HEIGHT,
             };
             let bytes = text.len();
             let tracked = header.shape(text, bytes, size, color, window).shaped;

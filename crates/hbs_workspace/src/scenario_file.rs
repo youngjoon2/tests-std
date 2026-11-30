@@ -2,7 +2,9 @@
 //! operations on its background executor.
 use hbs_catalog::Registry;
 pub use hbs_catalog::RegistrySnapshot;
-pub use hbs_plan::scenario_csv::{Format, Reason, Refusal, convert};
+/// The converter's CSV table (`Format::csv_table`) by name, for a view that draws its rows and
+/// does not reach `hbs_plan` (package FU3-KIT K2).
+pub use hbs_plan::scenario_csv::{CsvRow, CsvTable, Format, Reason, Refusal, convert};
 use hbs_text::TextDocument;
 use std::path::Path;
 

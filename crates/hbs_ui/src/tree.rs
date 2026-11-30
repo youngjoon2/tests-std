@@ -78,6 +78,26 @@ pub enum TreeDetailStyle {
     },
 }
 
+/// The height of a tree's ordinary rows (`hbs_ui.md` 46.18, package FU3-KIT K4). A section
+/// band keeps its own height and a code row may grow with a large content font.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TreeRowHeight {
+    /// 1.6 rem, the confirmed mock's `.row` ([`UiMetrics::tree_row_height`]).
+    #[default]
+    Tree,
+    /// 1.9 rem, the mock's `.srow2`: the Rows of a slot in the steps view
+    /// ([`UiMetrics::slot_row_height`]).
+    Slot,
+}
+impl TreeRowHeight {
+    fn pixels(self, metrics: UiMetrics) -> f32 {
+        match self {
+            Self::Tree => metrics.tree_row_height(),
+            Self::Slot => metrics.slot_row_height(),
+        }
+    }
+}
+
 /// The visible rows of a tree, in order, as their owner keeps them (`hbs_ui.md` 46.18).
 ///
 /// A source is a value: once given to the tree it answers the same for as long as it lives.
@@ -111,6 +131,11 @@ pub trait TreeSource {
         self.has_sections()
     }
 
+    /// The height of every ordinary row of the tree. It is the tree's, not a row's: a tree
+    /// without sections keeps one row height.
+    fn row_height(&self) -> TreeRowHeight {
+        TreeRowHeight::Tree
+    }
     fn row_style(&self, _index: usize) -> TreeRowStyle {
         TreeRowStyle::default()
     }
@@ -444,7 +469,7 @@ impl Tree {
                     let anchor = state.logical_scroll_top();
                     state.reset_with_uniform_height(
                         this.source.len(),
-                        px(metrics.tree_row_height()),
+                        px(this.source.row_height().pixels(metrics)),
                     );
                     state.scroll_to(anchor);
                 }
@@ -614,7 +639,10 @@ impl Tree {
             });
             if state.item_count() != source.len() {
                 let anchor = state.logical_scroll_top();
-                state.reset_with_uniform_height(source.len(), px(self.metrics.tree_row_height()));
+                state.reset_with_uniform_height(
+                    source.len(),
+                    px(source.row_height().pixels(self.metrics)),
+                );
                 state.scroll_to(anchor);
             }
         } else if self.sections.take().is_some() {
@@ -741,7 +769,10 @@ impl Tree {
                 .count()
                 .max(1)
         } else {
-            page_rows(self.frame.borrow().viewport, self.metrics.tree_row_height())
+            page_rows(
+                self.frame.borrow().viewport,
+                self.source.row_height().pixels(self.metrics),
+            )
         };
         list_key_target(key, selected, self.source.len(), page)
     }
@@ -944,10 +975,12 @@ impl Tree {
             let mut row_height = if section {
                 metrics.rem_pixels(1.85)
             } else {
-                metrics.tree_row_height()
+                source.row_height().pixels(metrics)
             };
             if matches!(label_style, TreeLabelStyle::Code(_)) {
-                row_height = row_height.max(metrics.content_font_size());
+                // A large content font grows the row to its label's line box.
+                row_height =
+                    row_height.max(metrics.content_font_size() * crate::label_text::LINE_HEIGHT);
             }
             let is_selected = selected == Some(index);
             let is_marked = marks
@@ -1531,6 +1564,82 @@ mod presentation_tests {
                 (body.font_size, body.color),
                 (px(rem * 0.875), theme.color(Token::Text))
             );
+        }
+    }
+
+    /// Leaves of a declared row height, in the uniform list or the measured one.
+    struct Flat {
+        height: TreeRowHeight,
+        measured: bool,
+    }
+    impl TreeSource for Flat {
+        fn len(&self) -> usize {
+            3
+        }
+        fn row(&self, index: usize) -> Option<TreeRow> {
+            (index < 3).then(|| TreeRow {
+                id: format!("row-{index}").into(),
+                depth: 0,
+                label: format!("Row {index}").into(),
+                detail: None,
+                icon: None,
+                expanded: None,
+            })
+        }
+        fn position(&self, id: &str) -> Option<usize> {
+            id.strip_prefix("row-")?.parse().ok().filter(|i| *i < 3)
+        }
+        fn parent(&self, _: usize) -> Option<usize> {
+            None
+        }
+        fn row_height(&self) -> TreeRowHeight {
+            self.height
+        }
+        fn has_variable_row_heights(&self) -> bool {
+            self.measured
+        }
+    }
+
+    /// Package FU3-KIT K4 (FU3-PLAN request 4, UIX owner check 3): a tree's ordinary rows are
+    /// the height its source declares, in the uniform list and in the measured one, at every
+    /// UI size: the mock's `.row` (1.6 rem) by default and its `.srow2` (1.9 rem, 26.6 DIP at UI
+    /// 14) for the Rows of a slot. Catches the slot height leaking into the default trees, and
+    /// a list or a font change that falls back to the tree row height.
+    #[gpui::test]
+    fn ordinary_rows_are_the_height_their_source_declares(cx: &mut gpui::TestAppContext) {
+        for (height, measured, rem) in [
+            (TreeRowHeight::Tree, false, 1.6),
+            (TreeRowHeight::Tree, true, 1.6),
+            (TreeRowHeight::Slot, false, 1.9),
+            (TreeRowHeight::Slot, true, 1.9),
+        ] {
+            let (tree, cx) = cx.add_window_view(|window, cx| {
+                let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+                let mut tree = Tree::new("Empty", look, 0, cx);
+                tree.set_source(Rc::new(Flat { height, measured }), cx);
+                tree
+            });
+            cx.simulate_resize(gpui::size(px(360.), px(200.)));
+            let appearance = tree.read_with(cx, |tree, _| tree.appearance.clone());
+            for base in [14, 18, 12] {
+                appearance.update(cx, |a, cx| {
+                    use crate::metrics::FontSize;
+                    a.set_fonts(FontSize::new(base).unwrap(), FontSize::CONTENT_DEFAULT, cx);
+                });
+                cx.run_until_parked();
+                cx.update(|w, cx| w.draw(cx).clear(cx));
+                let frame = tree.read_with(cx, |tree, _| tree.frame());
+                assert_eq!(frame.rows.len(), 3, "{height:?}, measured {measured}");
+                let expected = px(base as f32 * rem);
+                for row in &frame.rows {
+                    assert!(
+                        (row.bounds.size.height - expected).abs() <= px(0.5),
+                        "{height:?}, measured {measured}, UI {base}: row {} is {:?}, not {expected:?}",
+                        row.index,
+                        row.bounds.size.height
+                    );
+                }
+            }
         }
     }
 

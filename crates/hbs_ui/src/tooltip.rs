@@ -102,6 +102,7 @@ pub struct TruncatedLabel {
     ink: crate::label_text::LabelInk,
     full_text: Option<SharedString>,
     color: Token,
+    line: f32,
 }
 
 impl TruncatedLabel {
@@ -119,7 +120,16 @@ impl TruncatedLabel {
             ink: crate::label_text::LabelInk::Plain,
             full_text: None,
             color: Token::Text,
+            line: crate::label_text::LINE_HEIGHT,
         }
+    }
+
+    /// The tighter line box of two labels stacked in one row as the mock stacks a Timeline
+    /// role's name and its device word ([`crate::metrics::STACKED_LABEL_LINE_HEIGHT`], package
+    /// FU3-KIT K3). Every other label keeps the mock's 1.4 em.
+    pub fn stacked(mut self) -> Self {
+        self.line = crate::label_text::STACKED_LINE_HEIGHT;
+        self
     }
 
     pub fn content_style(mut self, content: bool) -> Self {
@@ -213,6 +223,7 @@ impl RenderOnce for TruncatedLabel {
                 self.color,
                 self.ink,
                 self.weight,
+                self.line,
             ))
     }
 }

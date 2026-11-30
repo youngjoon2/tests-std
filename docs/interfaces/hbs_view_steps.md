@@ -261,4 +261,9 @@ Rows는 요약 명령을 내용 글꼴로 그리고 키워드·역할·멤버·�
 
 - 레일은 패널 바탕이고, 카드 사이와 둘레에 8 DIP(UI 14 기준, 확대를 따른다)를 둔다. 카드의 테는 `BorderVariant`, 고른 카드는 포커스 테다(견본 6판 `.slots3 .list`, `.scard`).
 - 종류 아이콘은 견본의 `KIND_ICON`이다: 동작 `Run`, 창 `Square`, 관측(`expect`, `always`, `never`) 플라스크 `Test`, 대기 `Pause`, call `Link`. 색은 종류의 색이고 카드, 가운데 열 머리, Rows가 같다: 동작 함수색, 창 강조색, 관측 문자열색, 대기 경고색(다이어그램의 대기와 같다), call 키워드색. 종류라서 판정의 성공색을 쓰지 않는다(`ux.md` 3절). Rows의 풀리지 않은 행은 오류 아이콘 그대로다.
-- Timeline 역할 이름 아래의 장치 낱말은 흐린 보조 크기이고, 그 줄 상자가 UI 글꼴의 위·아래 끝(1.3 em)을 담는다. 상자는 이름의 상자와 그만큼 겹쳐 두 줄이 행 높이 안에 들고, 마지막 역할의 `supply`의 꼬리도 역할 목록 안에 그려진다(UIX 소유자 확인 R3). 시험: `tests/steps/fx_lane.rs`의 `the_device_word_under_the_last_role_keeps_its_descenders`.
+- Timeline 역할 이름 아래의 장치 낱말은 흐린 보조 크기이고, 그 줄 상자가 UI 글꼴의 위·아래 끝(1.3 em)을 담는다. 상자는 이름의 상자와 그만큼 겹쳐 두 줄이 행 높이 안에 들고, 마지막 역할의 `supply`의 꼬리도 역할 목록 안에 그려진다(UIX 소유자 확인 R3). 시험: `tests/steps/fx_lane.rs`의 `the_device_word_under_the_last_role_keeps_its_descenders`. 꾸러미 FU3-KIT가 이 우회(`DEVICE_LINE`)를 거뒀다(아래).
+
+## 키트의 줄 상자와 Rows의 행 높이 (꾸러미 FU3-KIT)
+
+- **역할의 두 줄(K3).** Timeline 역할의 이름(내용 글꼴, 함수색)과 그 아래 장치 낱말(흐린 보조)은 키트의 `TruncatedLabel::stacked()`다: 견본 `.tl-lane .rn`의 줄 높이 1.25 em이고, 그 상자가 글리프를 담는다(`hbs_ui.md` 「꾸러미 FU3-KIT」). 역할의 행은 견본의 `.tl-lane`(`VirtualList::with_lane_rows`, 2.4 rem. 앞에는 목록의 2 rem)이고, 역할 목록의 높이는 그 행 높이 × 보이는 역할 수(최대 4)다. 그래서 역할마다 Timeline이 0.4 rem 높아졌다(UI 14에서 5.6 DIP). 장치 낱말의 우회(`DEVICE_LINE`, 1.3 em 상자와 음의 위 여백)는 지웠다. 낱말의 전체는 키트 라벨의 툴팁이다. 시험: `tests/steps/fx_lane.rs`의 `the_device_word_under_the_last_role_keeps_its_descenders`(두 라벨의 상자가 쌓은 줄 상자이고 마지막 역할의 행과 역할 목록 안, UI 14·18·12).
+- **Rows의 행 높이(K4).** 단계 보기의 트리 원천(`Source`, `SlotRows`)은 `TreeRowHeight::Slot`을 준다: Rows의 행은 견본의 `.srow2`, 1.9 rem(UI 14에서 26.6 DIP. 앞에는 키트 트리의 1.6 rem, 22.4 DIP)이다. 다른 트리의 행 높이는 그대로다. 시험: `tests/steps/fx_lane.rs`의 `the_rows_of_a_slot_are_the_mock_s_row_height`(UI 14·18·12), 키트의 `ordinary_rows_are_the_height_their_source_declares`.

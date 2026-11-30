@@ -55,16 +55,13 @@ pub(crate) fn mark_label(
     }
     if let Some((slot, end)) = &mark.lane {
         // `계획 · 상대 · 기준 동작 지령 (start) · 슬롯 n` and then where the lane ends.
-        let head = Words::new()
-            .word(crate::PLAN_POSITION.label_with(lang.labels()))
-            .then()
-            .word(lang.label(crate::PLAN_CLOCK.english, crate::PLAN_CLOCK.korean))
-            .then()
-            .word(lang.label("Anchor", "기준"))
-            .phrase(crate::PlanAnchor::ActionStart.text(lang))
-            .word("(start)")
-            .then()
-            .word(hbs_ui::ui_format!(lang, "Slot {}", "슬롯 {}", slot.0));
+        let head = words::anchored(
+            crate::PlanAnchor::ActionStart.word(),
+            crate::model_language(lang),
+        )
+        .word("(start)")
+        .then()
+        .word(hbs_ui::ui_format!(lang, "Slot {}", "슬롯 {}", slot.0));
         let end = match end {
             Lane::Held => Words::new()
                 .word(hbs_schema::language::StatusWord::ReleasedByEngine.label_with(lang.labels())),
@@ -100,7 +97,7 @@ pub(crate) fn axis_words(
 ) -> (Words, Option<Words>) {
     let language = crate::model_language(lang);
     let main = Words::new()
-        .word(lang.label(crate::PLAN_CLOCK.english, crate::PLAN_CLOCK.korean))
+        .word(lang.label(words::RELATIVE.english, words::RELATIVE.korean))
         .then()
         .phrase(axis.scale().label(lang))
         .then()
@@ -117,7 +114,7 @@ pub(crate) fn axis_words(
 pub(crate) fn axis_caption(lang: hbs_ui::UiLanguage, axis: &hbs_ui::lane::Axis) -> String {
     let (main, lead) = axis_words(lang, axis);
     let words = Words::new()
-        .word(crate::PLAN_POSITION.label_with(lang.labels()))
+        .word(words::POSITION.label_with(lang.labels()))
         .and(main);
     match lead {
         Some(lead) => words.and(lead).text(),

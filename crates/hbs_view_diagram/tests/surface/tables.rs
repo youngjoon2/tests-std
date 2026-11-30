@@ -1,9 +1,10 @@
-use hbs_plan::{Length, LengthUnknown, WindowAnchor};
+use hbs_plan::{
+    Length, LengthUnknown, WindowAnchor,
+    words::{POSITION, RELATIVE},
+};
 use hbs_schema::Nanos;
 use hbs_ui::UiLanguage;
-use hbs_view_diagram::{
-    MarkKind::*, PLAN_CLOCK, PLAN_POSITION, PlanAnchor, PlanInterval, TIMELINE,
-};
+use hbs_view_diagram::{MarkKind::*, PlanAnchor, PlanInterval, TIMELINE};
 const UX: &str = include_str!("../../../../docs/spec/ux.md");
 /// The representation of each mark's Korean target in the table of ux §6, by hand.
 const REPRESENTATIONS: [(&str, &str); 8] = [
@@ -62,7 +63,7 @@ fn marker_rows_and_plan_clock_are_grounded_in_ux() {
         .next()
         .unwrap_or_default();
     assert_eq!(
-        (PLAN_POSITION.phrase().korean, PLAN_CLOCK.korean),
+        (POSITION.phrase().korean, RELATIVE.korean),
         ("계획", "상대")
     );
     assert!(terms.contains("| 위치 | 계획 / ") && terms.contains("상대"));

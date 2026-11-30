@@ -327,16 +327,9 @@ impl TestFormatView {
                 if source == Format::Hbt {
                     // The converter's rows, cells and source lines (package FU3-PLAN).
                     return match Format::csv_table(&doc.text, &r.registry) {
-                        Ok(table) => preview(crate::csv_grid::Grid::converted(
-                            table.rows.iter().map(|row| crate::csv_grid::Converted {
-                                line: row.line,
-                                record: &row.record,
-                                cells: &row.cells,
-                                source: row.source,
-                            }),
-                            &doc.text,
-                            lang,
-                        )),
+                        Ok(table) => {
+                            preview(crate::csv_grid::Grid::converted(&table, &doc.text, lang))
+                        }
                         Err(err) => preview(crate::csv_grid::Grid::refusals(&err, lang)),
                     };
                 }

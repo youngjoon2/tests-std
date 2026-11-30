@@ -1,4 +1,5 @@
 use super::*;
+use hbs_workspace::scenario_file::{CsvRow, CsvTable};
 
 fn show_grid(
     view: &mut TestFormatView,
@@ -19,22 +20,19 @@ fn hand_grid(
     doc: &hbs_text::TextDocument,
     lang: hbs_ui::UiLanguage,
 ) -> crate::csv_grid::Grid {
-    let rows: Vec<([String; 6], String, (usize, usize))> = rows
-        .iter()
-        .map(|(cells, source)| (cells.map(String::from), cells.join(","), *source))
-        .collect();
-    crate::csv_grid::Grid::converted(
-        rows.iter()
+    let table = CsvTable {
+        rows: rows
+            .iter()
             .enumerate()
-            .map(|(i, (cells, record, source))| crate::csv_grid::Converted {
+            .map(|(i, (cells, source))| CsvRow {
                 line: i + 2,
-                record,
-                cells,
+                record: cells.join(","),
+                cells: cells.map(String::from),
                 source: *source,
-            }),
-        doc,
-        lang,
-    )
+            })
+            .collect(),
+    };
+    crate::csv_grid::Grid::converted(&table, doc, lang)
 }
 
 /// Package FU3-PLAN (P2): the grid is the converter's rows. Its cells are the converter's
@@ -46,16 +44,7 @@ fn the_grid_draws_the_converter_s_rows_and_their_source_lines() {
     use hbs_plan::fixtures::{TEXT_CSV_ACTION_EVENT_HBT, csv_action_event_registry};
     let doc = hbs_text::TextDocument::parse(TEXT_CSV_ACTION_EVENT_HBT.as_bytes()).unwrap();
     let table = Format::csv_table(&doc, &csv_action_event_registry()).unwrap();
-    let grid = crate::csv_grid::Grid::converted(
-        table.rows.iter().map(|row| crate::csv_grid::Converted {
-            line: row.line,
-            record: &row.record,
-            cells: &row.cells,
-            source: row.source,
-        }),
-        &doc,
-        hbs_ui::UiLanguage::English,
-    );
+    let grid = crate::csv_grid::Grid::converted(&table, &doc, hbs_ui::UiLanguage::English);
     for (row, converted) in grid.rows.iter().zip(&table.rows) {
         let cells: Vec<&str> = row.cells.iter().map(|c| c.as_str()).collect();
         assert_eq!(cells[0], converted.line.to_string());
@@ -252,16 +241,7 @@ fn the_painted_csv_view_is_the_converter_s_table_and_refusals(cx: &mut gpui::Tes
         TestFormatView::new(doc.id, Format::Hbt, false, docs, None, look, cx)
     });
     w.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(600.)));
-    let grid = crate::csv_grid::Grid::converted(
-        table.rows.iter().map(|row| crate::csv_grid::Converted {
-            line: row.line,
-            record: &row.record,
-            cells: &row.cells,
-            source: row.source,
-        }),
-        &doc.text,
-        hbs_ui::UiLanguage::English,
-    );
+    let grid = crate::csv_grid::Grid::converted(&table, &doc.text, hbs_ui::UiLanguage::English);
     view.update(w, |v, cx| show_grid(v, grid, cx));
     w.run_until_parked();
     w.update(|window, cx| window.draw(cx).clear(cx));

@@ -1884,9 +1884,9 @@ S3-GW1의 사례: P1/P2 순수 함수와 발행 값 일치, 모든 층과 NoDutP
 
 판정 60의 공통 손 기준은 `fixtures/s3/digests/run-import.txt` 판 2다. 명령줄과 작업공간은 같은 테스트 원문에서 `import 'commands.hbt'`를 해석해 파일을 찾고 다섯 구성 줄과 전체 다이제스트를 대조한다.
 
-단계 카드와 다이어그램은 계획 시계의 기준점과 길이를 같은 말로 표시한다. 동작 지령·앞 줄 끝·call 끝·조건 성립·창 시작이 기준점이며, 알 수 없는 길이는 모름과 계획이 준 이유를 보인다. `plan_length_text_in`의 이유 낱말은 `모름(장비 동작)` / `Unknown (device action)`, `모름(조건 대기)` / `Unknown (condition wait)`, `모름(슬롯 n)` / `Unknown (slot n)`, 그리고 사람의 줄(`LengthUnknown::Person`, 꾸러미 FX-ASK2)의 `모름(사람의 답)` / `Unknown (person's answer)`이다. 시험: `tests/derived/fx_ask2.rs`의 `a_person_line_s_length_is_the_unknown_of_the_person_s_answer`.
+단계 카드와 다이어그램은 계획 시계의 기준점과 길이를 같은 말로 표시한다. 동작 지령·앞 줄 끝·call 끝·조건 성립·창 시작이 기준점이며, 알 수 없는 길이는 모름과 계획이 준 이유를 보인다. 그 글을 짓는 곳은 `hbs_plan::words` 하나이고(`hbs_plan.md` 「계획의 낱말」, 꾸러미 FU3-KIT K1), 이 크레이트는 그 모듈을 `plan_words`로 다시 내보낸다(`pub use hbs_plan::words as plan_words`): `hbs_plan`에 닿지 않는 실행 보기가 여기로 닿는다. 길이의 이유 낱말은 `모름(장비 동작)` / `Unknown (device action)`, `모름(조건 대기)` / `Unknown (condition wait)`, `모름(슬롯 n)` / `Unknown (slot n)`, 그리고 사람의 줄(`LengthUnknown::Person`, 꾸러미 FX-ASK2)의 `모름(사람의 답)` / `Unknown (person's answer)`이다. 이 크레이트가 따로 짓던 `plan_length_text_in`, `plan_interval_text_in`, `PlanAnchor`, `PLAN_POSITION`, `PLAN_CLOCK`은 지웠다(FU3-KIT). 사람의 줄의 시험은 `hbs_plan`의 `src/words.rs`로 옮겼다(`a_person_line_s_interval_is_the_unknown_of_the_person_s_answer`).
 
-파생 보기는 `DerivedState::label_in`과 공용 서식 선택, `value_text_in`, 계획의 위치·시계 낱말(`PLAN_POSITION`, `PLAN_CLOCK`)을 함께 쓴다. 문서 열기·저장 오류 원인의 공용 표기는 `document_words`에 있다. 시스템 원문과 남은 임시 파일의 경로·이유를 보존한다.
+파생 보기는 `DerivedState::label_in`과 공용 서식 선택, `value_text_in`, 계획의 위치·시계 낱말(`plan_words::POSITION`, `plan_words::RELATIVE`)을 함께 쓴다. 문서 열기·저장 오류 원인의 공용 표기는 `document_words`에 있다. 시스템 원문과 남은 임시 파일의 경로·이유를 보존한다.
 
 ### 벤치 문서의 설정 (계약 38.3)
 
@@ -1964,7 +1964,7 @@ UI 상태 판 1에서 conversation_choices는 선택 멤버다. 생략한 기존
 
 ### 테스트 파일의 보기·가져오기·내보내기
 
-scenario_file은 Format, convert와 RegistrySnapshot을 다시 내보낸다. format(path)은 알려진 테스트 형식만 돌려준다. read(path, to, registry)는 제한을 검사하고 원본과 같은 형식이면 바이트를 그대로 읽는다. prepare(from, document, to, registry)는 편집 중인 문서의 현재 바이트에 같은 규칙을 적용한다. 두 함수가 돌려주는 (bytes, converted)의 bool은 변환 여부다. publish(path, to, input)은 형식과 한도를 확인한 뒤 Absent 기준으로 게시한다. FileError::message(Language)는 형식·레지스트리·읽기·텍스트·한도·줄별 변환·쓰기 실패를 설명한다. 경쟁으로 이미 생긴 파일의 바이트도 보존한다.
+scenario_file은 Format, convert, RegistrySnapshot과 변환기의 CSV 표 `CsvTable`, `CsvRow`를 다시 내보낸다(`Reason`, `Refusal`도). 표의 두 타입은 꾸러미 FU3-KIT K2가 더했다: `hbs_plan`에 제품 의존이 없는 원문 뷰가 `Format::csv_table`의 값을 이름으로 쓴다. format(path)은 알려진 테스트 형식만 돌려준다. read(path, to, registry)는 제한을 검사하고 원본과 같은 형식이면 바이트를 그대로 읽는다. prepare(from, document, to, registry)는 편집 중인 문서의 현재 바이트에 같은 규칙을 적용한다. 두 함수가 돌려주는 (bytes, converted)의 bool은 변환 여부다. publish(path, to, input)은 형식과 한도를 확인한 뒤 Absent 기준으로 게시한다. FileError::message(Language)는 형식·레지스트리·읽기·텍스트·한도·줄별 변환·쓰기 실패를 설명한다. 경쟁으로 이미 생긴 파일의 바이트도 보존한다.
 
 BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 폼의 검증, 프로필 사슬 오류는 그 언어로 표시한다. saved_bench_files와 RunInputsReason::Input은 다시 표시할 수 있는 LocalizedText를 전달한다.
 
@@ -1973,7 +1973,7 @@ BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 
 화면에 닿는 이 크레이트의 글은 두 화면 언어로 준다. 한국어만 내던 기본 함수는 화면이 쓰지 않아 지웠다.
 
 - `DerivedState::label()`, `PlanAnchor::label()`, `plan_length_text`, `plan_interval_text`, `plan_skip_text`, `structural_edit_text`, `edit_failure_text`, `value_text`, `document_words::create_failed_cause`, `create_refused_cause`를 지웠다. 언어를 받는 `_in` 짝이 남는다.
-- `PLAN_POSITION: StatusWord`(= `StatusWord::Plan`, `ux.md` 3의 선언된 짝)과 `PLAN_CLOCK: Phrase`(`Relative`/`상대`)다. `plan_interval_text_in`의 영어는 `Plan · Relative · Anchor {기준} · Length {길이}`다(단계 카드의 `Plan · Relative · Anchor`와 같은 꼴).
+- `PLAN_POSITION: StatusWord`(= `StatusWord::Plan`, `ux.md` 3의 선언된 짝)과 `PLAN_CLOCK: Phrase`(`Relative`/`상대`)였다. `plan_interval_text_in`의 영어는 `Plan · Relative · Anchor {기준} · Length {길이}`였다(단계 카드의 `Plan · Relative · Anchor`와 같은 꼴). 꾸러미 FU3-KIT가 이 셋을 지웠다: 같은 값과 글은 `plan_words`(`hbs_plan::words`)의 `POSITION`, `RELATIVE`, `interval`이다.
 - `FormAnswer::help_error: Option<Arc<LocalizedText>>`. 원인 낱말: 명령 선언을 찾을 수 없음(Command declaration not found), 스트림 선언을 찾을 수 없음(Stream declaration not found), 팩 명령 선언을 찾을 수 없음(Pack command declaration not found), DUT 절차 이름을 읽지 못함(Could not read the DUT procedure name), 그룹 원문 파일을 읽지 못함(Could not read the group source file), 그룹 이름을 읽지 못함(Could not read the group name), 그룹 정의가 아님(Not a group definition), 그룹 정의가 현재 원문에 없음(The group definition is not in the current source), `그룹 인자 {줄}줄 · {진단}`(`Group argument line {줄} · {진단}`, 진단은 그 언어의 글).
 - `AuthorField::range: Option<(Value, Value)>`. 뷰가 화면 언어로 쓴다(`value_text_in`).
 - `SetupWrite::states_in(Language) -> [(Arc<Path>, String); 2]`(`states()`를 바꿈). 낱말: 작성 전(Before writing), 파일 확인 중(Checking file), 저장 전(Before save), `저장 중`·`저장됨`(선언된 짝 Saving·Saved), `저장 실패 · {원인}`(`Save failed · {원인}`). 원인은 두 언어로 쥔다: 선택한 폴더 안의 파일 이름 필요(A file name in the chosen folder is required), 문서가 닫힘(The document was closed), 문서를 만든 뒤 다른 편집이 있음(The document was edited after it was created), 저장할 문서의 판이 달라짐(The revision of the document to save changed), 만들기·저장의 원인(`document_words`의 `_in`).

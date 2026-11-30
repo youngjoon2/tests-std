@@ -208,10 +208,28 @@ impl Assist {
 ### FX-UI2d · 한 언어 장치의 자리 (판정 96 9절, FX-UI1b 요청 3)
 
 - **호스트 행의 두 언어.** `ConversationRow`는 호스트가 쓴 행의 글을 두 언어의 짝(`HostMessage`)으로 쥔다. `body`는 그 영어다. `body_in(언어)`는 짝에서 그 언어를 읽는다. 사람과 에이전트의 글은 지금처럼 쓴 그대로다. 행의 바이트 한도는 두 언어를 센다(같은 글이면 한 번).
-- **통신 고장.** `HostMessage::transport(머리, 고장)`은 에이전트 통신의 고장(`acp::TransportError`, 계약 42의 `hbs_agent`)을 두 언어의 머리 아래 그 원문으로 쓴다: `<머리> · <operation> · <kind의 철자> · <detail>`, 있으면 ` · <경로>`, ` · <남긴 바이트>`. 통신의 `Display`는 그 둘레에 영어 낱말(`[excerpt: …]`)을 붙이므로 쓰지 않는다.
+- **통신 고장.** `HostMessage::transport(머리, 고장)`은 에이전트 통신의 고장(`acp::TransportError`, 계약 42의 `hbs_agent`)을 두 언어의 머리 아래 `hbs_rpc`의 `Error::said`로 쓴다: `<머리> · <operation> · <detail>`, 있으면 ` · <경로>`, ` · <남긴 바이트>`(UTF-8이 아니면 바이트마다 빈칸과 16진). 통신의 `Display`는 그 둘레에 영어 낱말(`[excerpt: …]`)을 붙이므로 쓰지 않는다. 꾸러미 FU3-KIT K6 앞에는 `<kind의 철자>`(`Debug` 꼴)가 operation 뒤에 있었고 UTF-8이 아닌 바이트를 U+FFFD로 읽었다.
   - 기록 행 「통신 오류」(Transport error)의 본문은 `통신 원문 · …` / `Transport message · …`다.
   - 제어 메시지를 보내지 못한 알림은 `제어 메시지를 보내지 못함 · …`이다.
 - 시험: `src/lib.rs`의 `a_host_row_and_a_transport_fault_read_in_each_language`.
+
+### 통신의 사건과 고장의 글 (꾸러미 FU3-KIT K6)
+
+대화의 통로 글은 `hbs_rpc`의 `said`(`hbs_rpc.md` 「사람이 읽는 글」)가 짓는다. 엔진의 화면과 콘솔, 적합성 실패가 같은 사실에 쓰는 낱말과 같다. 두 언어다.
+
+| 사건 | 기록 행의 머리 | 본문(영어 / 한국어) |
+|---|---|---|
+| `Ended(InputClosed)` | 연결 종료 / Connection closed | `Standard input closed` / `표준 입력이 닫힘` |
+| `Ended(StdoutClosed)` | 연결 종료 | `Standard output closed` / `표준 출력이 닫힘` |
+| `Ended(OwnerDropped)` | 연결 종료 | `Connection owner closed` / `연결 소유자가 닫힘` |
+| `Ended(Fault)`, `Fault` | 연결 종료, 통신 오류 / Transport error | `Transport message · <Error::said>` / `통신 원문 · <Error::said>` |
+| `Dropped` | 통신 오류 | `Discarded messages / faults: <m> / <f>[ or more]` / `버린 메시지 / 형식 위반: <m> / <f>[ 이상]` |
+| `StderrDropped` | 에이전트 표준 오류 / Agent stderr | `Discarded stderr bytes: <n>[ or more]` / `버린 표준 오류 바이트: <n>[ 이상]` |
+
+- 앞에는 같은 사실을 자기 낱말로 지었다: `Input closed` / `입력 닫힘`, `Agent output closed` / `에이전트 출력 닫힘`, `연결 소유자가 닫음`, 머리 `Omitted messages / errors` / `생략된 메시지 / 오류`와 `Omitted stderr bytes` / `생략된 표준 오류 바이트` 아래의 수(하한은 `+`). 끝 사유와 버린 수는 이제 호스트의 두 언어 글(`HostMessage`)이다.
+- 에이전트 요청이 통신에 진 오류(`peer::acp_message`): `Transport`는 `에이전트 통신 실패 · <Error::said>`, `NoResponse`는 `에이전트 응답 없음 · <EndReason::said>`다(영어 `Agent transport failed · …`, `Agent did not respond · …`). 받은 메시지가 있으면 그 원문이 뒤에 붙는다. 앞에는 머리만 보였다.
+- 표준 오류의 글(`Stderr`)과 받은 메시지(`Message`)는 그대로다. 글이 아니라 상대가 쓴 바이트다.
+- 시험: `src/display.rs`의 `the_transport_s_facts_are_said_in_the_words_of_the_engine_and_the_conformance`(표의 행마다 두 언어의 손 글과 `said`의 글), `an_agent_error_of_the_transport_says_the_fault_or_the_end`.
 
 ## 제안의 출처
 

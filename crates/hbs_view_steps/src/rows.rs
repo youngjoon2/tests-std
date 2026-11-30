@@ -208,6 +208,10 @@ impl TreeSource for SlotRows {
     fn has_variable_row_heights(&self) -> bool {
         self.scoped
     }
+    /// The Rows of the steps view are the confirmed mock's `.srow2` (package FU3-KIT K4).
+    fn row_height(&self) -> hbs_ui::tree::TreeRowHeight {
+        hbs_ui::tree::TreeRowHeight::Slot
+    }
 
     fn row_label_style(&self, i: usize) -> hbs_ui::tree::TreeLabelStyle {
         if self.scoped
@@ -255,6 +259,10 @@ impl TreeSource for SlotRows {
 impl TreeSource for Source {
     fn len(&self) -> usize {
         self.rows.len()
+    }
+    /// The same Rows as [`SlotRows`]: the mock's `.srow2` (package FU3-KIT K4).
+    fn row_height(&self) -> hbs_ui::tree::TreeRowHeight {
+        hbs_ui::tree::TreeRowHeight::Slot
     }
     fn row(&self, index: usize) -> Option<TreeRow> {
         self.rows.get(index).cloned()
@@ -652,7 +660,7 @@ impl Builder<'_> {
         let language = crate::model_language(lang);
         let length = move |value| words::length(value, language);
         let interval = move |anchor, value| words::interval(anchor, value, language);
-        let plan = move || Words::new().word(StatusWord::Plan.label_with(lang.labels()));
+        let plan = move || Words::new().word(words::POSITION.label_with(lang.labels()));
         let raw = self.raw(&part.source);
         // The card the walk was in before this part, when this part is a card of its own.
         let mut outer = None;
@@ -951,52 +959,12 @@ fn plan_value(lang: hbs_ui::UiLanguage, value: &PlanValue) -> String {
 mod tests {
     use super::*;
     use hbs_plan::{Length, LengthUnknown, WindowAnchor};
-    use hbs_workspace::{Language, PlanAnchor};
-    fn interval(anchor: PlanAnchor, value: Length) -> String {
-        hbs_workspace::plan_interval_text_in(anchor, value, Language::Korean)
+    use hbs_schema::language::Language;
+    fn interval(anchor: StatusWord, value: Length) -> String {
+        words::interval(anchor, value, Language::Korean).text()
     }
     fn length(value: Length) -> String {
-        hbs_workspace::plan_length_text_in(value, Language::Korean)
-    }
-
-    /// Package FU3-PLAN: the plan's words the views draw (`hbs_plan::words`) are the words the
-    /// other screens write with `hbs_workspace` (the run view, the assembly): every length and
-    /// every anchor's interval in both languages. Catches the two sets of words drifting apart
-    /// while the workspace's still stand beside the plan's.
-    #[test]
-    fn the_plan_s_words_are_the_workspace_s_words() {
-        let lengths = [
-            Length::Known(hbs_schema::Nanos(0)),
-            Length::Known(hbs_schema::Nanos(7)),
-            Length::Known(hbs_schema::Nanos(1_500)),
-            Length::Known(hbs_schema::Nanos(2_000_000)),
-            Length::Known(hbs_schema::Nanos(3_000_000_000)),
-            Length::Unknown(LengthUnknown::Action),
-            Length::Unknown(LengthUnknown::Until),
-            Length::Unknown(LengthUnknown::Slot(hbs_plan::SlotId(2))),
-            Length::Unknown(LengthUnknown::Person),
-        ];
-        let anchors = [
-            (PlanAnchor::Action, StatusWord::ActionCommand),
-            (PlanAnchor::PreviousLine, StatusWord::EndOfPreviousLine),
-            (PlanAnchor::CallEnd, StatusWord::EndOfCall),
-            (PlanAnchor::Condition, StatusWord::ConditionMet),
-            (PlanAnchor::WindowStart, StatusWord::WindowStart),
-        ];
-        for language in [Language::English, Language::Korean] {
-            for value in lengths {
-                assert_eq!(
-                    words::length(value, language),
-                    hbs_workspace::plan_length_text_in(value, language)
-                );
-                for (shared, word) in anchors {
-                    assert_eq!(
-                        words::interval(word, value, language).text(),
-                        hbs_workspace::plan_interval_text_in(shared, value, language)
-                    );
-                }
-            }
-        }
+        words::length(value, Language::Korean)
     }
 
     /// C1/C2 and P3 of package FU3-PLAN: catches converting the end T into T-D, a missing
@@ -1057,15 +1025,15 @@ mod tests {
         assert_eq!(length(Length::Known(hbs_schema::Nanos(0))), "0 ms");
         for (anchor, expected) in [
             (
-                PlanAnchor::Action,
+                StatusWord::ActionCommand,
                 "계획 · 상대 · 기준 동작 지령 · 길이 2 ms",
             ),
             (
-                PlanAnchor::PreviousLine,
+                StatusWord::EndOfPreviousLine,
                 "계획 · 상대 · 기준 앞 줄 끝 · 길이 2 ms",
             ),
             (
-                PlanAnchor::Condition,
+                StatusWord::ConditionMet,
                 "계획 · 상대 · 기준 조건 성립 · 길이 2 ms",
             ),
         ] {
@@ -1075,11 +1043,12 @@ mod tests {
             );
         }
         assert_eq!(
-            hbs_workspace::plan_interval_text_in(
-                PlanAnchor::Action,
+            words::interval(
+                StatusWord::ActionCommand,
                 Length::Known(hbs_schema::Nanos(2_000_000)),
                 Language::English
-            ),
+            )
+            .text(),
             "Plan · Relative · Anchor Action command · Length 2 ms"
         );
         window.anchor = WindowAnchor::Block;

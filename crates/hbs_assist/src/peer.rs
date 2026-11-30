@@ -393,10 +393,21 @@ pub fn acp_message(error: &acp::Error) -> HostMessage {
         }
         K::OptionNotSelectable => Caption::new("Option cannot be selected", "선택할 수 없는 항목"),
     };
-    HostMessage::detail(
-        caption,
-        error.message.as_ref().map_or("", |message| message.raw()),
-    )
+    let raw = error.message.as_ref().map_or("", |message| message.raw());
+    // The transport's fault and the end that took the answer, in `hbs_rpc`'s words of them
+    // (`said`, package FU3-KIT K6), then the incoming message if there is one.
+    let words = match &error.kind {
+        K::Transport(fault) => HostMessage::transport(caption, fault),
+        K::NoResponse(reason) => HostMessage::render(|lang| {
+            format!("{} · {}", lang.text(caption), reason.said(lang.labels()))
+        }),
+        _ => return HostMessage::detail(caption, raw),
+    };
+    if raw.is_empty() {
+        words
+    } else {
+        HostMessage::render(|lang| format!("{} · {raw}", words.text(lang)))
+    }
 }
 fn failed(error: OpenError, line: &Line) -> (bool, Vec<HostMessage>) {
     let reaped = !matches!(

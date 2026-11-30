@@ -52,7 +52,7 @@ impl LiveLine {
 pub(super) fn plan_words(line: Option<usize>) -> LocalizedText {
     use hbs_schema::language::{Language, StatusWord};
     let words = |lang: Language| {
-        let plan = hbs_workspace::PLAN_POSITION.text(lang);
+        let plan = hbs_plan::words::POSITION.text(lang);
         match line {
             Some(number) => {
                 hbs_schema::human_format!(lang, "{plan} · line {number}", "{plan} · {number}줄")
