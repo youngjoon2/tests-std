@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-01 | main@7edf2ef9(origin 같음, 전체 gate PASS 6,715) | 도는 꾸러미: FU3-CONF(n1), 독립 리뷰 FU3-REVIEW 렌즈 A·D. main 76d88d55는 push 전(전체 gate가 적합성 기한 시험으로 FAIL, J82)(아래 「FU3」 절)
+updated: 2026-12-01 | main@baf777ae(origin 같음, 전체 gate PASS 6,722) | 도는 꾸러미: 독립 리뷰 FU3-REVIEW 렌즈 B·C(A·D 끝). 그 뒤 판정과 수정 회차(아래 「FU3」 절)
 
 **지금.** 단계 0~7, 전체 검토와 수정 물결, cmd 준비, 블랙박스 검증, AI 조작과 그 후속, 문서 정리가 모두 main에 들어갔다. 그 뒤 소유자 요청의 DOC-SET(문서 여덟), 소유자 답 L1~L3의 꾸러미 넷, 그리고 소유자 지시 "계정 전환했으니 계속 진행"(2026-11-29)으로 경미한 후속 후보를 정리한 FU 열(아래)이 들어갔다. 이어받는 사람은 main의 `docs/process/handover.md`(이어받기 안내, 기준 `2461e1b`)부터 읽는다. 남은 것은 소유자 확인, 실장비, 소유자의 결정, 하지 않기로 한 계약 변경 후보와 경미한 후속 후보다(이어받기 안내 3절). 새 꾸러미는 소유자의 방향을 받은 뒤에 띄운다.
 
@@ -113,9 +113,9 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | FU3-TOOL | 앱 실행 폴더의 제3자 고지문(UIX J8), gate 자체 시험이 봄 | n4, Opus | merged(main e9141a23. 끝 ff74534b, main 사본 핵심 gate와 자체 시험 408 PASS) | FU3-ENG는 이 main을 합쳐 base를 옮긴다(gate 정책이 바뀜) |
 | FU3-KIT | 계획 낱말 한 곳(`hbs_plan::words`), `CsvTable`·`CsvRow`의 이름, 키트 라벨 줄 상자 1.4 em(글자 아래 잘림), Rows 1.9 rem·Timeline 역할 행 2.4 rem, `hbs_ui/NOTICE.md`, 대화 통로 글(`said`)(J80) | g2, Opus | merged(main 06c63792. 끝 ce116ec9, main 사본 핵심 gate PASS) | — |
 | FU3-LIC | 링크되는 외부 패키지 263개의 라이선스 본문(묶은 본문 161)을 `third-party/`와 앱 실행 폴더 `notices\third-party\`에, 어긋나면 gate 실패, 다시 짓는 `tools\third-party.ps1`(J79) | 물결 2, n4, Opus | merged(main 7edf2ef9. 끝 f2fc1733, main 사본 핵심 gate와 자체 시험 435 PASS. 물결 2의 전체 gate PASS 6,715) | — |
-| FU3-DOC | 문서 정리: 물결 1·2 보고의 문서 몫, 이어받기 안내(기준 7edf2ef), 기능 사양서·실행 구조·코드 지도·설명서·설계 목차 D3·절차 문서(J79, J81) | g1, Opus | merged(main 76d88d55, 아직 push 안 함: 그 판의 전체 gate가 두 번 적합성 기한 시험으로 FAIL, J82) | — |
-| FU3-CONF | 제품 드라이버로 적합성을 돌리는 시험이 gate의 병렬 부하로 기한을 넘김(J78, J82). 시험만 | n1, Opus | running(base 76d88d55) | 인수 → 병합 → 전체 gate → push |
-| FU3-REVIEW | 독립 리뷰: main 66de98ec 이후 전체, 렌즈 A 안전·정직성·계약, B 화면(장면), C 시험과 도구, D 문서와 코드. 구현하지 않은 Opus 검토 에이전트 | g2(읽기) | A·D running(76d88d55), B·C는 FU3-CONF 병합 뒤 | 판정 → 수정 회차 → 병합 |
+| FU3-DOC | 문서 정리: 물결 1·2 보고의 문서 몫, 이어받기 안내(기준 7edf2ef), 기능 사양서·실행 구조·코드 지도·설명서·설계 목차 D3·절차 문서(J79, J81) | g1, Opus | merged(main 76d88d55. 그 판의 전체 gate가 두 번 적합성 기한 시험으로 FAIL → FU3-CONF 뒤 PASS) | — |
+| FU3-CONF | 제품 드라이버로 적합성을 돌리는 시험 열다섯이 같은 시험 바이너리 안에서 혼자 돈다(`hbs_testkit::supervise_alone`), 대역 DLL의 경합(J82, J83). 시험만 | n1, Opus | merged(main baf777ae, 전체 gate PASS 6,722) | — |
+| FU3-REVIEW | 독립 리뷰: main 66de98ec 이후 전체. 렌즈 A 안전·정직성·계약, B 화면(장면), C 시험과 도구, D 문서와 코드. 구현하지 않은 Opus 검토 에이전트 | g2(읽기, B는 장면 빌드) | A(76d88d55) 수정 필요: 차단 1·주요 2·경미 4. D(76d88d55) 수정 필요: 주요 1·경미 6. B·C running(baf777ae) | 판정 → 수정 회차 → 병합 |
 
 ## 소유자 결정 2026-11-29: 토글 스위치의 모서리
 판정 `packages/FR/judgment.md`의 「TGL-SOFT」.
