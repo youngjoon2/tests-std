@@ -238,7 +238,7 @@ async fn a_step_range_and_an_unopened_file_go_to_the_agent_as_copies(cx: &mut Te
     main.draw();
     assert!(crate::lang::painted(
         &mut main,
-        "step 범위 · test Review · step Delay · 줄 4–5"
+        "step 범위 · test Review · step Delay · 4–5줄"
     ));
     assert!(crate::lang::painted(
         &mut main,
