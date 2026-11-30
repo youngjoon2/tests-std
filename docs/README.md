@@ -34,7 +34,7 @@ Most documents are written in Korean. The names of files and sections below are 
 Start with the [studio tour](manual/README.md#화면-둘러보기) for the title bar menus and panel switches. The [UX specification](spec/ux.md) describes the project tree, test views, bundled fonts and appearance settings.
 
 - **Who:** users of the app and test authors.
-- **What:** one Korean manual, [manual/README.md](manual/README.md), with its table of contents at the top. It explains every screen, button and key, the files for boards, benches and packs, the AI assistant, the command line and its exit codes, the state words, troubleshooting and the limits of this version. Behaviour that was not checked to the end is marked as such. The screenshots in [manual/images/](manual/images) are of the stage 5 build in Korean.
+- **What:** one Korean manual, [manual/README.md](manual/README.md), with its table of contents at the top. It explains every screen, button and key, the files for boards, benches and packs, the AI assistant, the command line and its exit codes, the state words, troubleshooting and the limits of this version. Behaviour that was not checked to the end is marked as such. The screenshots in [manual/images/](manual/images) are of main `6217106` in Korean, in the One Dark theme and a 1400×860 window. They are cut from pictures that the UI overhaul's scene tool took with an isolated sample project, `bench-demo` (`problems-demo` for the problems panel photo).
 - **Start with:** [처음 띄우기와 화면 언어](manual/README.md#처음-띄우기와-화면-언어), then [빠른 시작](manual/README.md#빠른-시작), which runs the example without any device.
 
 ### `design/`: the normative design
