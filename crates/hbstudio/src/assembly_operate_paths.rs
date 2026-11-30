@@ -105,6 +105,12 @@ fn final_path(path: &Path) -> std::io::Result<PathBuf> {
                 return Ok(resolved);
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // A dangling link is an existing entry with an unresolved destination.
+                match std::fs::symlink_metadata(at) {
+                    Ok(_) => return Err(error),
+                    Err(missing) if missing.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(other) => return Err(other),
+                }
                 let (Some(parent), Some(name)) = (at.parent(), at.file_name()) else {
                     return Err(error);
                 };
@@ -177,6 +183,14 @@ fn remote_refused(given: &str) -> Words {
 /// path of a project path, the absolute path as given. Reads the disk: run it in the background.
 /// A failure to check names the argument as given (never the conversation folders' own path).
 pub(super) fn check(args: &[PathArg], rules: &PathRules) -> Result<Vec<PathBuf>, Words> {
+    check_with(args, rules, final_path)
+}
+
+fn check_with(
+    args: &[PathArg],
+    rules: &PathRules,
+    final_path: impl Fn(&Path) -> std::io::Result<PathBuf>,
+) -> Result<Vec<PathBuf>, Words> {
     let root = rules.conversations.as_ref().map(|c| final_path(c));
     let mut paths = Vec::new();
     for arg in args {
@@ -197,6 +211,15 @@ pub(super) fn check(args: &[PathArg], rules: &PathRules) -> Result<Vec<PathBuf>,
                 &arg.given,
             ));
         }
+        if !Path::new(&arg.given).is_absolute() {
+            let outside = || with_path(StatusWord::PathOutsideTheProject, &arg.given);
+            let project = rules.project.as_ref().ok_or_else(outside)?;
+            let project =
+                final_path(project).map_err(|e| not_checked(&arg.given, &system_text(&e)))?;
+            if !resolved.starts_with(project) {
+                return Err(outside());
+            }
+        }
         if let Some(recent) = &rules.recent {
             let known = recent
                 .iter()
@@ -213,6 +236,53 @@ pub(super) fn check(args: &[PathArg], rules: &PathRules) -> Result<Vec<PathBuf>,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_arguments_check_the_resolved_destination_including_new_files() {
+        let root = PathBuf::from(r"C:\EXAMPLE\project");
+        let outside = PathBuf::from(r"C:\EXAMPLE\project-other");
+        let rules = PathRules {
+            project: Some(root.clone()),
+            conversations: None,
+            recent: None,
+        };
+        let resolve = |path: &Path| {
+            Ok(match path.strip_prefix(root.join("alias")) {
+                Ok(suffix) => outside.join(suffix),
+                Err(_) => path.to_owned(),
+            })
+        };
+        for kind in [PathKind::Project, PathKind::Either] {
+            for given in ["alias/existing.hbt", "alias/new/sub/test.hbt"] {
+                let arg = PathArg {
+                    kind,
+                    given: given.to_owned(),
+                };
+                assert_eq!(
+                    check_with(&[arg], &rules, resolve),
+                    Err(with_path(StatusWord::PathOutsideTheProject, given))
+                );
+            }
+            let arg = PathArg {
+                kind,
+                given: "tests/a.hbt".into(),
+            };
+            assert_eq!(
+                check_with(&[arg], &rules, resolve),
+                Ok(vec![root.join("tests/a.hbt")])
+            );
+        }
+        for kind in [PathKind::Absolute, PathKind::Either] {
+            let arg = PathArg {
+                kind,
+                given: outside.display().to_string(),
+            };
+            assert_eq!(
+                check_with(&[arg], &rules, resolve),
+                Ok(vec![outside.clone()])
+            );
+        }
+    }
 
     /// Judgment C1: a UNC path, its verbatim form and a device path are refused before any final
     /// path is asked for (nothing connects), with the path as given; a local drive's path is not.
