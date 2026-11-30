@@ -81,6 +81,19 @@ fn place(lang: hbs_ui::UiLanguage, p: &PlaceProblem) -> String {
         ),
     }
 }
+/// The AI's pack issue names a pack location by role. The local manager keeps its path.
+pub fn fact_label(lang: hbs_ui::UiLanguage, p: &P) -> String {
+    if let P::Place(PlaceProblem::Unreadable { place, detail, .. }) = p {
+        return hbs_ui::ui_format!(
+            lang,
+            "{} pack location · {detail}",
+            "{} 팩 자리 · {detail}",
+            place_name(lang, *place)
+        );
+    }
+    label(lang, p)
+}
+
 /// The words the pack manager shows of a registry problem, after `레지스트리 · ` (package AIC-F
 /// fix round 2, H2: the words of `list_packs`' `problems`).
 pub fn label(lang: hbs_ui::UiLanguage, p: &P) -> String {
@@ -280,5 +293,31 @@ pub fn label(lang: hbs_ui::UiLanguage, p: &P) -> String {
                 "이 버전이 모르는 레지스트리 문제",
             )
             .into(),
+    }
+}
+
+#[cfg(test)]
+mod fact_tests {
+    use super::*;
+
+    #[test]
+    fn unreadable_pack_facts_name_the_role_and_keep_the_system_cause() {
+        for (place, name) in [
+            (hbs_catalog::PackPlace::Product, "Product"),
+            (hbs_catalog::PackPlace::User, "User"),
+            (hbs_catalog::PackPlace::Project, "Project"),
+        ] {
+            let path = r"C:\EXAMPLE\private";
+            let issue = P::Place(PlaceProblem::Unreadable {
+                place,
+                path: path.into(),
+                detail: "EXAMPLE system error (5)".into(),
+            });
+            assert_eq!(
+                fact_label(hbs_ui::UiLanguage::English, &issue),
+                format!("{name} pack location · EXAMPLE system error (5)")
+            );
+            assert!(label(hbs_ui::UiLanguage::English, &issue).contains(path));
+        }
     }
 }

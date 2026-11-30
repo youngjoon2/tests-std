@@ -227,7 +227,7 @@ impl Assembly {
 
     /// `list_packs` (3.1): the pack manager's rows of the registry it shows, one per pack and
     /// place, with the manager's words of its state (`hbs_view_packs::pack_state_text_in`), and
-    /// its registry problems' words (`registry_problem_text_in`). While the registry loads the
+    /// its registry problems' words (`registry_problem_fact_in`). While the registry loads the
     /// manager says `찾는 중`: so does the card.
     fn packs_facts(&self, cx: &App) -> Result<PacksFacts, Words> {
         let Some(registries) = self.models.registries() else {
@@ -264,7 +264,7 @@ impl Assembly {
             .problems()
             .iter()
             .map(|problem| {
-                super::render(|lang| hbs_view_packs::registry_problem_text_in(lang, problem))
+                super::render(|lang| hbs_view_packs::registry_problem_fact_in(lang, problem))
             })
             .collect();
         Ok(PacksFacts { packs, problems })

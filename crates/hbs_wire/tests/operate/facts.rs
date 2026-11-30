@@ -615,6 +615,50 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
 }
 
 /// One operation of the row of `facts`.
+#[test]
+fn all_fact_encodings_mask_absolute_paths_including_embedded_and_opaque_fields() {
+    let secret = r"C:\EXAMPLE private\private-leaf";
+    let cases = [
+        Facts::ExportTest {
+            target: text(secret),
+        },
+        Facts::ListPacks(PacksFacts {
+            packs: vec![],
+            problems: vec![words(
+                &format!("problem at {secret}"),
+                r"\\EXAMPLE\share\private-leaf",
+            )],
+        }),
+        Facts::ListRecords(RecordsFacts {
+            total: 1,
+            offset: 0,
+            records: vec![RecordEntry {
+                id: text("record"),
+                started_utc: Fact::Known(text("time")),
+                target: Fact::Known(Source::Simulated),
+                exit_code: None,
+                complete: None,
+                started_by: Fact::Known(Some(StartedByRecord::Unrecognized(
+                    r#"{"source":[{"\u0043:/private-leaf":1}]}"#.into(),
+                ))),
+                unreadable: None,
+            }],
+        }),
+    ];
+    for facts in cases {
+        let op = operation_of(&facts);
+        let approval = if op.grade().needs_approval() {
+            Approval::Asked
+        } else {
+            Approval::None
+        };
+        let outcome = performed(&op, 1, approval, &facts).unwrap();
+        let line = encode_outcome(&id("op:1"), &outcome).unwrap();
+        assert!(!line.contains("private-leaf"), "{}", facts.name());
+        assert!(line.contains("[path withheld]"));
+    }
+}
+
 fn operation_of(facts: &Facts) -> Operation {
     let path = || "tests/a.hbt".to_owned();
     match facts.index() {

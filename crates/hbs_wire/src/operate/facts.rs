@@ -10,6 +10,9 @@
 //! identity, wiring or host name (7's masking): [`Facts::BenchDiscover`] holds the count of what
 //! was found, and [`BenchFact`] the devices' names, types and drivers.
 
+#[path = "fact_privacy.rs"]
+mod privacy;
+
 use std::num::{NonZeroU32, NonZeroU64};
 
 use hbs_record::started_by::{StartedBy, StartedByRecord};
@@ -710,7 +713,7 @@ impl Facts {
     /// The facts object with every item of its page (`cut` `None`), or with the first `cut`
     /// items only (7: a page cut to fit the line).
     fn encode(&self, cut: Option<usize>) -> Result<String, WireError> {
-        json::object(|out| write_facts(self, cut, out))
+        privacy::mask(json::object(|out| write_facts(self, cut, out))?)
     }
 
     /// The number of items a cut counts, for the facts whose page can be cut: the tests of
