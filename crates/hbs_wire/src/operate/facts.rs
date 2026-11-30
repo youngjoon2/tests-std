@@ -10,6 +10,8 @@
 //! identity, wiring or host name (7's masking): [`Facts::BenchDiscover`] holds the count of what
 //! was found, and [`BenchFact`] the devices' names, types and drivers.
 
+#[path = "fact_page.rs"]
+mod page;
 #[path = "fact_privacy.rs"]
 mod privacy;
 
@@ -778,6 +780,10 @@ pub fn performed(
         return Err(too_long(&full));
     };
     let none = outcome(Some(0))?;
+    let paged = matches!(facts, Facts::GetRecord(_) | Facts::ListRecords(_));
+    if paged && items > 0 && !fits(&outcome(Some(1))?)? {
+        return page::single(&facts.encode(Some(1))?, card, approval);
+    }
     if !fits(&none)? {
         return Err(too_long(&none));
     }
@@ -1006,6 +1012,11 @@ fn next_offset(out: &mut Object<'_>, offset: u64, count: usize, total: u64) {
 
 /// A page's bound and its place in its total.
 fn check_page(len: usize, bound: usize, offset: u64, total: u64) -> Result<(), WireError> {
+    if len == 0 && offset < total {
+        return Err(WireError::Unencodable {
+            detail: "empty page before the end of the list".into(),
+        });
+    }
     if len > bound {
         return Err(WireError::Unencodable {
             detail: format!("a page of {len} items, the bound is {bound}"),

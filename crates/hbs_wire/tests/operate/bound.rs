@@ -302,3 +302,75 @@ fn a_result_whose_mcp_line_would_pass_its_bound_is_not_written() {
     assert!(encode_outcome(&widest(), &outcome).unwrap().len() <= CHANNEL_LINE_BYTES);
     assert!(widest_mcp_line(&outcome).len() > MCP_LINE_BYTES);
 }
+
+#[test]
+fn an_oversized_first_record_or_test_is_returned_and_advances() {
+    use hbs_wire::operate::{RecordFacts, RecordTest, Word};
+    let long = "측정".repeat(CHANNEL_LINE_BYTES);
+    let cases = [
+        (
+            Operation::ListRecords { offset: Some(2) },
+            Facts::ListRecords(RecordsFacts {
+                total: 4,
+                offset: 2,
+                records: vec![RecordEntry {
+                    id: text("rec"),
+                    started_utc: Fact::Known(text("time")),
+                    target: Fact::Known(Source::Simulated),
+                    exit_code: Some(12),
+                    complete: Some(false),
+                    started_by: Fact::Known(None),
+                    unreadable: Some(words(&long, "cause")),
+                }],
+            }),
+            "records",
+        ),
+        (
+            Operation::GetRecord {
+                id: "rec".into(),
+                offset: Some(2),
+            },
+            Facts::GetRecord(RecordFacts {
+                id: text("rec"),
+                target: Source::Simulated,
+                dut: text("board"),
+                started_utc: text("time"),
+                started_by: None,
+                complete: false,
+                exit_code: Some(12),
+                flags: vec![],
+                offset: 2,
+                tests: vec![RecordTest {
+                    title: "third".into(),
+                    id: None,
+                    verdict: Word {
+                        spelling: None,
+                        words: words("Passed", "통과"),
+                    },
+                    evidence: vec![words("measured evidence", "측정 근거"); 9000],
+                }],
+                end_states: vec![],
+                total_tests: 4,
+            }),
+            "tests",
+        ),
+    ];
+    for (op, facts, key) in cases {
+        let outcome = performed(&op, 1, Approval::None, &facts).unwrap();
+        let page = facts_of(&outcome);
+        assert_eq!(page["next_offset"], 3, "{key}");
+        assert_eq!(page[key].as_array().unwrap().len(), 1);
+        assert_eq!(page["truncated"], true);
+        assert!(widest_mcp_line(&outcome).len() <= MCP_LINE_BYTES);
+        if key == "tests" {
+            assert_eq!(page["total_tests"], 4);
+            assert_eq!(page[key][0]["evidence_count"], 9000);
+            assert_eq!(page[key][0]["title"], "third");
+        } else {
+            assert_eq!(page["total"], 4);
+            assert_eq!(page[key][0]["exit_code"], 12);
+            let kept = page[key][0]["unreadable"]["en"].as_str().unwrap();
+            assert!(kept.starts_with("측정") && kept.ends_with('…'));
+        }
+    }
+}
