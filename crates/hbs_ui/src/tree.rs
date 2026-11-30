@@ -1148,13 +1148,13 @@ impl Tree {
                     .overflow_hidden();
                 let color = match row_style.detail {
                     TreeDetailStyle::Status { icon, tone } => {
-                        let (foreground, _, border) = tone.colors();
+                        let foreground = tone.foreground();
                         detail_part = detail_part
                             .items_center()
                             .gap(px(metrics.space()))
                             .px(px(metrics.space()))
                             .border(px(metrics.line()))
-                            .border_color(theme.color(border))
+                            .border_color(theme.color(foreground))
                             .child(
                                 div().flex_none().flex().child(
                                     icon.draw(theme, foreground, metrics)
@@ -1696,9 +1696,11 @@ mod presentation_tests {
             cx.update(|window, _| {
                 let bounds = chip.scale(window.scale_factor());
                 let quads = window.painted_quads();
-                assert!(quads.iter().any(
-                    |q| q.bounds == bounds && q.border_color == theme.color(Token::ErrorBorder)
-                ));
+                assert!(
+                    quads
+                        .iter()
+                        .any(|q| q.bounds == bounds && q.border_color == status.color)
+                );
                 assert!(!quads.iter().any(|q| q.bounds == bounds
                     && q.background
                         == gpui::solid_background(theme.color(Token::ErrorBackground))));

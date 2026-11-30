@@ -71,6 +71,9 @@ impl Shell {
         style: UiStyle,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // The button already contributes its own border and padding at each edge.
+        let button_gap = style.metrics.status_item_gap()
+            - px(style.metrics.padding() + style.metrics.line()) * 2.;
         let wrap = div()
             .id(("status-cell", i))
             .flex_shrink_0()
@@ -128,7 +131,8 @@ impl Shell {
                         d.debug_selector(move || format!("shell-dock-selected-{id}"))
                     })
                     .child(button);
-                wrap.debug_selector(move || format!("shell-dock-button-{id}"))
+                wrap.mr(button_gap)
+                    .debug_selector(move || format!("shell-dock-button-{id}"))
                     .child(button)
                     .when(limited, |row| {
                         row.text_size(px(style.metrics.secondary_size()))
@@ -148,7 +152,8 @@ impl Shell {
                     .filter(|count| count.number.as_ref() != "0" || kind.shows_zero());
                 wrap.when_some(count, |wrap, indicator| {
                     let zero = indicator.number.as_ref() == "0";
-                    wrap.debug_selector(move || format!("shell-status-diagnostic-{kind:?}"))
+                    wrap.mr(button_gap)
+                        .debug_selector(move || format!("shell-status-diagnostic-{kind:?}"))
                         .child(
                             Button::new(
                                 ("status-diagnostic", n),
@@ -220,20 +225,22 @@ impl Shell {
                     (ContextChoice::Bench, "status-pick-bench"),
                     (ContextChoice::Target, "status-pick-target"),
                 ][index];
-                wrap.children(self.choice_labels.as_ref().map(|(labels, reason)| {
+                wrap.when_some(self.choice_labels.as_ref(), |wrap, (labels, reason)| {
                     let weak = cx.weak_entity();
-                    Button::new(
-                        id,
-                        context_label(&labels[index], self.choice_restored[index], lang),
-                        &cell.focus,
-                        self.appearance.clone(),
+                    wrap.mr(button_gap).child(
+                        Button::new(
+                            id,
+                            context_label(&labels[index], self.choice_restored[index], lang),
+                            &cell.focus,
+                            self.appearance.clone(),
+                        )
+                        .status_item()
+                        .disabled_reason(reason.clone())
+                        .on_activate(move |_, cx| {
+                            let _ = weak.update(cx, |_, cx| cx.emit(choice));
+                        }),
                     )
-                    .status_item()
-                    .disabled_reason(reason.clone())
-                    .on_activate(move |_, cx| {
-                        let _ = weak.update(cx, |_, cx| cx.emit(choice));
-                    })
-                }))
+                })
                 .into_any_element()
             }
         }
@@ -269,9 +276,6 @@ impl Shell {
                     .flex()
                     .items_center()
                     .flex_shrink_0()
-                    .when(matches!(cell.kind, Slot::Panel(_, _)), |button| {
-                        button.mr(px(style.metrics.rem_pixels(2. / 14.)))
-                    })
                     .when(cell.kind == Slot::Spacer, |spacer| spacer.flex_1())
                     .when(start_group, |group| {
                         group.child(

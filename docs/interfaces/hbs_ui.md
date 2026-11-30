@@ -1843,8 +1843,8 @@ impl Table {
 - **선택의 사건**(결정 9절의 읽기 5). `select`는 선택이 바뀔 때 `Selected`를 보낸다. 키트 목록의
   `select`와 같다. `set_row_count`로 사라진 선택에는 사건이 없다. `set_row_count`는 언제나 `Ok(())`다
   (서명은 그대로다).
-- **스크롤 막대**(읽기 9). 1단계의 표에는 스크롤 막대가 없다(키트 목록의 기본과 같다). `pageup`과
-  `pagedown`은 언제나 받는다. 키트 목록은 스크롤 막대가 있을 때만 받는다.
+- **스크롤 막대**(J56·J57). `Table::with_min_width_rem(width)`는 머리와 본문에 같은 최소 폭을 UI rem으로 준다. 고정 열의 합에 가변 열이 필요로 하는 폭을 더해 정한다. 좁은 창에서는 머리와 본문이 함께 가로로 움직인다. 세로 스크롤은 머리를 고정하고 보이는 행만 만든다. 각 방향의 내용이 넘칠 때만 키트의 `Scrollbar`가 보인다. `pageup`과 `pagedown`은 언제나 받는다.
+- 일반 스크롤 영역은 뷰가 보관하는 `ScrollHandle`을 내용의 `track_scroll`과 `Scrollbar::new(ScrollAxis::Vertical, handle.clone())`에 함께 준다. 같은 상대 위치 부모에서 스크롤 요소 바로 뒤에 `bar.element(style)`을 그린다. 가로는 `ScrollAxis::Horizontal`이다. 스크롤 방향과 직각인 쪽에서는 뷰포트와 막대 부모가 실제로 겹치는 가장자리에 막대가 붙는다.
 - **포인터**(주도 세션의 답) [출발점]. 행을 누르면 그 행을 고른다(`Selected`). 두 번 누르면 그
   행을 활성으로 한다(`Activated`. `enter`와 같다). 휠은 키트 목록처럼 가상 행을 넘긴다.
 - 기록(`frame()`)은 만든 행 수, 머리 행과 열의 경계, 그린 행, 선택한 행, 보이는 영역, 빈 상태다.
@@ -3229,7 +3229,7 @@ pub fn toggle_selector(on: bool, label: &str) -> String;   // "toggle:on:{label}
 
 패널 머리의 단추는 `Button::new(id, "Pause  F6", focus, appearance).icon_only(Icon::Pause)`로 만든다. 꺼진 이유는 `.disabled_reason(Some(reason))`으로 넘기면 실행을 막고 툴팁에 이름·키와 이유가 뜬다. 패널에는 그 이유가 생긴 상태를 남긴다. 진단 수처럼 화면 글을 줄일 때는 `.status_item().icon(icon).icon_color(token).tooltip_label(full_label)`를 쓴다. 상태 표시줄의 패널 전환은 `.icon_only(icon).status_item().selected(selected)`다.
 
-Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`이며 안전 동작은 `Shield`다. 기록·디버그 동작에는 `UpArrow`, `DownArrow`, `GoToStart`, `StepBack`, `Run`, `StepOver`, `StepForward`, `GoToEnd`, `Pause`, `Square`, `Rerun`을 쓸 수 있다. `StatusLabel`은 키·값 줄에서 본문 크기의 맨 글, 상태 표시줄에서 보조 크기의 맨 글을 그린다. 테두리 칩은 `.chip()`으로 지정한다. 편집기 도구 줄은 진단 수와 팩 상태 사이에 `UiMetrics::status_group_gap()`을 두며, `Icon::Pack`과 상태 색조로 팩을 표시한다.
+Lucide 0.577.0의 탐색 아이콘은 `Test`, `Group`, `Device`, `Role`, `Bench`이며 안전 동작은 `Shield`다. 기록·디버그 동작에는 `UpArrow`, `DownArrow`, `GoToStart`, `StepBack`, `Run`, `StepOver`, `StepForward`, `GoToEnd`, `Pause`, `Square`, `Rerun`을 쓸 수 있다. `StatusLabel`은 키·값 줄에서 본문 크기의 맨 글, 상태 표시줄에서 보조 크기의 맨 글을 그린다. 테두리 칩은 `.chip()`으로 지정한다. 칩은 패널 바탕에 상태 글과 같은 색으로 1 DIP 테를 그린다. 경고 테는 One Dark `#DEC184`, One Light `#A48819`다. `UiMetrics::status_item_gap()`은 상태 표시줄에서 이웃한 두 항목의 내용 사이 거리다. 편집기 도구 줄에서 진단 수와 팩 상태를 이만큼 떨어뜨리고, 팩에는 `Icon::Pack`과 상태 색조를 쓴다. `status_group_gap()`은 구분선을 포함하는 무리 사이 거리다.
 
 
 ### 설정 창에 쓰는 입력과 틀

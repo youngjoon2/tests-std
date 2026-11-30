@@ -141,6 +141,12 @@ impl UiMetrics {
     pub fn space(self) -> f32 {
         self.rem_pixels(0.25)
     }
+    /// From one status item's content edge to the next: two padded button edges
+    /// and the strip's two-DIP gap at the default UI size. Borders stay one DIP.
+    pub fn status_item_gap(self) -> Pixels {
+        (px(self.padding()) + px(self.line())) * 2. + self.scaled_px(2.)
+    }
+
     /// Separation between status groups, including the status bar's one-DIP divider.
     pub fn status_group_gap(self) -> Pixels {
         self.scaled_px(8.) + px(self.line())
@@ -208,6 +214,8 @@ mod tests {
                 assert!((actual / reference - font as f32 / 14.).abs() < 0.0001);
             }
             assert_eq!(metrics.padding(), padding);
+            let expected_status_gap = px(16. * font as f32 / 14. + 2.);
+            assert!((metrics.status_item_gap() - expected_status_gap).abs() < px(0.001));
             assert_eq!(metrics.space(), space);
             assert_eq!(metrics.icon_size(), icon);
             assert_eq!(metrics.splitter_hit(), hit);
