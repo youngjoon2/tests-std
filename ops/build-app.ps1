@@ -10,7 +10,8 @@
 #   1. Runs the checks of ops\env.ps1 in the tree's root folder; it stops when one fails.
 #   2. tools\cargo.ps1 build --release --locked, with -p and --bin for each executable below, under
 #      the build-token rules of tools\cargo.ps1 (a shared slot, two jobs, the 30 GB disk check).
-#   3. Checks that the build left each executable in target\release\.
+#   3. Checks that the build left each executable in target\release\, and that the tree has each
+#      folder and each notice below.
 #   4. Removes target\app\ when it is there (that folder only) and lays it out anew:
 #        hbstudio.exe            the app
 #        hbs.exe                 beside hbstudio.exe (hbs_files::engine_path)
@@ -21,11 +22,16 @@
 #        packs\                  a copy of packs\ of this tree (hbs_files::PRODUCT_PACKS)
 #        templates\              a copy of templates\ of this tree (the place Install::templates
 #                                forms; the manual says the driver template packs are there)
+#        notices\                the licenses of the repository and the notices of the
+#                                third-party code, values and files the executables carry, each
+#                                at its path in the tree (policy appFolder.notices; no program
+#                                reads them, they are for the people the folder goes to)
 # Not laid out: the test executables (hbs-sim-faults.exe, hbs-adapter-rig.exe, hbs-peer.exe), and
 # the debugger drivers hbs-driver-gdb.exe and hbs-driver-t32.exe: they run only as a file listed by
 # a debugger pack, from that pack's folder, never from beside hbs.exe.
-# tools\test-gate.ps1 checks that this layout is the one the code forms and that ops\build-app.cmd
-# lays out the same files.
+# The gate (layers stage, policy appFolder) checks that this layout is the one the code forms,
+# that the notices are those of the policy and that ops\build-app.cmd names the same;
+# tools\test-gate.ps1 runs both and checks that they lay out the same files.
 #
 # No option, no setting, no environment variable of its own; no other output folder.
 # Exit code: 0 when target\app\ is laid out; 1 when the shell check, the build or the layout fails,
@@ -48,6 +54,21 @@ $executables = @(
 )
 # The folders copied from the tree's root.
 $folders = @('packs', 'templates')
+# The notices: files of the tree, each copied to its path below target\app\<noticeFolder>\ (the
+# policy entry appFolder.notices of tools\policy\layers.json names them; the gate compares).
+$noticeFolder = 'notices'
+$notices = @(
+    'LICENSE-MIT'
+    'LICENSE-APACHE'
+    'crates/hbs_ui/NOTICE.md'
+    'crates/hbs_ui/assets/LICENSE-ONE-MIT'
+    'crates/hbs_ui/assets/LICENSE-GPUI-APACHE'
+    'crates/hbs_ui/assets/fonts/OFL-IBM.txt'
+    'crates/hbs_ui/assets/fonts/OFL-D2Coding.txt'
+    'crates/hbs_ui/assets/lucide/LICENSE'
+    'crates/hbs_shell/NOTICE.md'
+    'crates/hbs_shell/LICENSE-GPUI-APACHE'
+)
 
 function Get-Reason($Record) {
     # The message of what a .NET call threw, without PowerShell's wrapper around it.
@@ -116,6 +137,12 @@ try {
             throw "[build-app] FAILED: this tree has no folder $folder\; target\app\ was not changed."
         }
     }
+    foreach ($notice in $notices) {
+        $relative = $notice.Replace('/', '\')
+        if (-not (Test-Path -LiteralPath (Join-Path $root $relative) -PathType Leaf)) {
+            throw "[build-app] FAILED: this tree has no file $relative; target\app\ was not changed."
+        }
+    }
 
     if (Test-Path -LiteralPath $app -PathType Leaf) {
         throw '[build-app] FAILED: target\app is a file, not a folder; remove it, then run again.'
@@ -154,6 +181,17 @@ try {
         }
         Write-Host "[build-app] target\app\$folder\ (a copy of $folder\)"
     }
+    foreach ($notice in $notices) {
+        $relative = $notice.Replace('/', '\')
+        $to = Join-Path $app (Join-Path $noticeFolder $relative)
+        try {
+            [void][IO.Directory]::CreateDirectory((Split-Path -Parent $to))
+            [IO.File]::Copy((Join-Path $root $relative), $to)
+        } catch {
+            throw "[build-app] FAILED: copying $relative into target\app\ failed: $(Get-Reason $_); target\app\ is incomplete."
+        }
+    }
+    Write-Host "[build-app] target\app\$noticeFolder\ (the licenses and notices, each at its path in the tree)"
     Write-Host '[build-app] OK: target\app\ is laid out; start target\app\hbstudio.exe'
     $code = 0
 } catch {
