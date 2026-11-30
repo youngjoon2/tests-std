@@ -102,7 +102,9 @@ impl Scene {
             (Self::Author | Self::Bench, _, "dark") => &[0, 4, -2],
             (
                 Self::Menu
+                | Self::Problems
                 | Self::CsvTable
+                | Self::CsvRefused
                 | Self::Steps
                 | Self::Diagram
                 | Self::RunSettings
@@ -110,6 +112,7 @@ impl Scene {
                 | Self::Results
                 | Self::Monitor
                 | Self::Conversation
+                | Self::Review
                 | Self::Packs
                 | Self::Settings
                 | Self::Palette,
@@ -478,5 +481,42 @@ impl Scene {
             Self::Palette => shell.palette().is_some(),
         };
         ready.then(|| app.main_window()).flatten()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Scene;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn capture_matrix_has_96_default_and_23_zoomed_files() {
+        let mut defaults = BTreeSet::new();
+        let mut zoomed = BTreeSet::new();
+        for scene in Scene::ALL {
+            for language in ["en", "ko"] {
+                for theme in ["dark", "light"] {
+                    let zooms = scene.zooms(language, theme);
+                    assert!(zooms.contains(&0), "{} {language} {theme}", scene.name());
+                    for &zoom in zooms {
+                        let files = if zoom == 0 {
+                            &mut defaults
+                        } else {
+                            &mut zoomed
+                        };
+                        assert!(files.insert(scene.capture_name(language, theme, zoom)));
+                    }
+                }
+            }
+        }
+        assert_eq!((defaults.len(), zoomed.len()), (96, 23));
+        assert!(defaults.is_disjoint(&zoomed));
+        for file in [
+            "uc04-csv-refused-en-dark-zoom+4",
+            "uc11-review-en-dark-zoom+4",
+            "uc04-problems-en-dark-zoom+4",
+        ] {
+            assert!(zoomed.contains(file), "{file}");
+        }
     }
 }
