@@ -1,5 +1,5 @@
 # FU3-ENG: engine exit code on control loss (J73), event-driven process tests, console-language conformance reasons, one source for wire fault text, readable manifest read text (owner request 2026-12-01)
-base b93b2d44f4ee6336de3b501f5992fcabe14b56dd
+base e9141a23c24229d353322c002ac1e8fa047b4348
 path crates/hbs_cli/**
 path crates/hbs_engine_client/**
 path crates/hbs_link/**

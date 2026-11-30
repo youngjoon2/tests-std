@@ -1,5 +1,5 @@
 # FU3-LIC: license texts of the linked third-party packages in the repository and the app folder, checked by the gate (dependencies.md 5, judgment J77)
-base BASE_TBD
+base e9141a23c24229d353322c002ac1e8fa047b4348
 path third-party/**
 path docs/architecture/dependencies.md
 protected tools/third-party.ps1
