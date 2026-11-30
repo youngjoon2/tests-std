@@ -1,5 +1,26 @@
 # UIX 진행 기록
 
+## fix-5 UIX-B 기다림
+
+UIX의 현재 끝 커밋은 `dc896ddfcd75814b274d0ce87ae77ad6a77a748b`다. 키트 `6e81b9d8`, F19 `5fbf4cb6`, F6 `fe1de017`, F18의 조립 몫 `dc896ddf`까지 커밋했다. 네 담당 크레이트의 `clippy --all-targets --all-features -- -D warnings`가 통과했다. [Clippy 로그](../../../g1/target/uix/fix5-own-clippy.log) · [새 장면 파일 검증](../../../g1/target/uix/fix5-preview-verified.log)
+
+**F18(C4-N9·A4-N8), 조립·원문 뷰 접점.** 조립은 각 마디의 첫 글자와 `…`에 필요한 폭을 현재 글꼴로 재어 확보하고 경로 전문 툴팁을 유지한다. 실제 CSV 조립 시험은 +4에서 `tests`·`action-event.hbt`·`1`·팩 상태가 보이는 영역에 각각 들어가는지 검사한다. 1600 DIP는 통과했다(그림 없음, `fx_ui1b::chrome::the_zoomed_csv_toolbar_keeps_the_unverified_pack_status_in_view`). 1400 DIP의 `uc04-csv-table-en-dark-zoom+4.png`에서는 `t…` 뒤 파일 마디가 여전히 가려진다. 조립은 `a…`에 필요한 21.06 DIP에 대해 22 DIP를 주었지만, UIX-B 원문 뷰가 74 DIP 경로·범위 영역의 44%인 32.5 DIP로 전체 파일 경로를 자른다. 두 번째 마디의 실제 표시 폭은 0이다. UIX-B는 도구 줄에서 폴더·파일·범위에 자리를 함께 확보하고, 팩 이름이 먼저 줄어도 상태 낱말은 온전히 두어야 한다. [1400 DIP 장면](../../../g1/target/uix/shots/uc04-csv-table-en-dark-zoom+4.png) · [두 폭의 조립 시험](../../../g1/target/uix/fix5-crumb.log)
+
+주도 세션의 UIX-B 완료 통지·병합 후 F13·F16의 뷰 연결과 F18을 포함한 조립을 재검증하고 공통 문서, 119장(기본 96·확대/축소 23) 전체 재촬영, 보통 병렬 핵심 gate, F1~F19 끝 보고를 마친다.
+
+
+## fix-5 설정 F6와 칩 F12 확인
+
+`fe1de017064648635f98d7e63e0cb5212c5f3134`에서 820×520 DIP 설정 창의 단추 입체감 선택지와 Reset을 한 줄에 놓고, 항목이 넘칠 때 오른쪽 열에 세로 막대를 표시했다. 영어 One Dark +4 그림에서 네 선택지와 Reset, 오른쪽 막대, 고정 바닥 줄을 확인했다. 한국어 +4는 그림 없음. `the_depth_choices_and_reset_share_one_row_at_default_and_plus_four`가 영·한 UI 14·18을, `wheel_and_scrollbar_reveal_the_last_setting_above_the_fixed_footer`가 휠과 막대로 마지막 항목까지 이동하는 동작을 확인한다. 설정 시험 96개 통과. [설정 +4](../../../g1/target/uix/shots/uc13-settings-en-dark-zoom+4.png) · [시험](../../../g1/target/uix/fix5-settings.log)
+
+F12는 `uc07-debug-en-dark.png`와 `uc07-debug-en-light.png`에서 실행 상태 칩 네 변을 각각 확인했다. 실제 테는 `#DEC184`·`#A48819`, 안쪽은 인접 패널과 같은 `#2F343E`·`#EBEBEC`다. [One Dark](../../../g1/target/uix/shots/uc07-debug-en-dark.png) · [One Light](../../../g1/target/uix/shots/uc07-debug-en-light.png) · [화소 측정](../../../g1/target/uix/fix5-chip-pixels.log)
+
+
+## fix-5 확대 장면 F19
+
+`5fbf4cb68a7a2bf74b8525fac76897590ddf1ab0`에서 기본 96장과 확대·축소 23장의 파일 이름이 모두 고유한지 시험했다. 추가한 영어 One Dark +4 세 장을 그려 보았다. CSV 거부표, 검토의 삭제·추가 줄, Problems의 진단을 각각 확인했다. [CSV 거부표](../../../g1/target/uix/shots/uc04-csv-refused-en-dark-zoom+4.png) · [검토](../../../g1/target/uix/shots/uc11-review-en-dark-zoom+4.png) · [Problems](../../../g1/target/uix/shots/uc04-problems-en-dark-zoom+4.png) · [촬영 행렬 시험](../../../g1/target/uix/fix5-scenes.log)
+
+
 ## fix-5 키트 인계 · J57·J63
 
 `6e81b9d86bb0a2c83d74f6bfdf3ec8487badb2a8`에서 키트·셸 시험 702개가 통과했다. [시험 로그](../../../g1/target/uix/fix5-kit.log) · [키트 표 계약](../../../g1/docs/interfaces/hbs_ui.md#4617-표-table)

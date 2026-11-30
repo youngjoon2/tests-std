@@ -1,5 +1,12 @@
 # UIX-B 진행
 
+## 마지막 고침 · 2b559804
+
+- 독립 항목 첫 커밋 `4e416105`. 주도 세션이 지정한 키트 `6e81b9d86bb0a2c83d74f6bfdf3ec8487badb2a8`를 `ae78fac5`에서 충돌 없이 병합했다. F1·F2·F13·F16을 연결하고 실제 장면과 함께 검증 중이다.
+- F10 촬영 조립 인계. `hbstudio/examples/uix/scenes.rs`의 uc08-results 준비 조건이 영어 `stopped`를 찾고 있어 J61의 `Stopped` 화면에서 시간 초과했다. 한국어 장면 및 뷰 시험은 별도 확인한다.
+- F17 조립 인계가 필요하다. 모니터 패널 머리의 기존 더 보기 메뉴는 `hbstudio/src/assembly_register.rs`의 `PanelHeader::more`로 연결한다. UIX-B가 `MonitorPanel::manual_limit_menu(&self, cx: &gpui::App) -> Option<hbs_ui::menu::MenuEntry>`와 `MonitorPanel::toggle_manual_limit(&mut self, window: &mut gpui::Window, cx: &mut gpui::Context<Self>)`를 낸다. UIX 조립에서 반환한 항목을 머리의 더 보기에 등록하고 실행 시 같은 패널의 토글을 부르면 된다. 시뮬레이션의 비활성 이유도 항목에 담는다.
+
+
 ## 세 번째 고침 완료 · 45da6acf
 
 - 추가 키트 `b778af9f`를 `6a97ac6a`에서 충돌 없이 병합했다. 최종 뷰 커밋은 `45da6acf422947f06cfa40ff6a849802a3938446`다. Steps 코드 행과 오른쪽 위치, 두 Problems 트리의 빈 아이콘 칸, Explorer·Bench 설명 머리, Results의 근거 이름·시각 열을 연결했다. 확대 Steps의 상세 설명 높이도 조정했다.
