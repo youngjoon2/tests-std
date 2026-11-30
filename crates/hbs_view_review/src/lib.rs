@@ -180,6 +180,10 @@ pub fn diff_text(line: &hbs_assist::DiffLine) -> String {
 /// height that makes only the rows in view (BB-X-6, `AGENTS.md` 11), so a render of a fragment
 /// of many lines makes the text and the element of those few. Its scroll place is the row's: a
 /// fragment chosen next shows its first line. The texts are those the whole list showed.
+///
+/// Each line is the mock's `.diffl` (package FU3-UI): the text in the body colour on the
+/// line's background (`deleted.background`, `created.background`), the band across the whole
+/// width of the detail and the text 12 DIP in.
 fn diff_lines(
     row: usize,
     lines: Arc<[hbs_assist::DiffLine]>,
@@ -194,16 +198,16 @@ fn diff_lines(
                 .filter_map(|index| lines.get(index))
                 .map(|line| {
                     let token = match line.side {
-                        DiffSide::Removed => hbs_ui::theme::Token::Deleted,
-                        DiffSide::Added => hbs_ui::theme::Token::Created,
+                        DiffSide::Removed => hbs_ui::theme::Token::DeletedBackground,
+                        DiffSide::Added => hbs_ui::theme::Token::CreatedBackground,
                     };
                     div()
                         .w_full()
                         .px(style.metrics.scaled_px(12.))
-                        .bg(style.theme.color(token).opacity(0.13))
+                        .bg(style.theme.color(token))
                         .font_family(hbs_ui::metrics::CODE_FONT_FAMILY)
                         .text_size(gpui::px(style.metrics.content_font_size()))
-                        .text_color(style.theme.color(token))
+                        .text_color(style.theme.color(hbs_ui::theme::Token::Text))
                         .whitespace_nowrap()
                         .child(painted.label(diff_text(line)))
                 })
@@ -552,24 +556,33 @@ impl Render for ReviewPanel {
         if let (Some(index), Some(file)) = (preview, new_file) {
             // A new file (contract 59, 4.4 (b)): where it comes from, whether its analysis is
             // stale (package AIC-STALE), its lines (all added), the notes of its analysis.
+            // The lines run across the detail's width; the other parts keep its inset.
+            let inset = style.metrics.scaled_px(12.);
             let mut detail = div()
-                .px(style.metrics.scaled_px(12.))
                 .id("review-detail")
                 .debug_selector(|| "review-detail".into())
-                .children(note_badge(
-                    file.notes.clone(),
-                    self.appearance.clone(),
-                    |words| self.painted.label(words),
-                    style,
-                ))
+                .children(
+                    note_badge(
+                        file.notes.clone(),
+                        self.appearance.clone(),
+                        |words| self.painted.label(words),
+                        style,
+                    )
+                    .map(|badge| div().px(inset).child(badge)),
+                )
                 .flex()
                 .flex_col()
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .child(self.painted.label(new_file_source_text(lang, file)));
+                .child(
+                    div()
+                        .px(inset)
+                        .child(self.painted.label(new_file_source_text(lang, file))),
+                );
             if file.stale {
-                detail = detail.child(stale_line(style, self.painted.label(stale_word(lang))));
+                detail =
+                    detail.child(stale_line(style, self.painted.label(stale_word(lang))).px(inset));
             }
             // Its lines come with the comparison, made off the render.
             if let Some(changes) = self.row_changes(index, cx) {
@@ -583,16 +596,19 @@ impl Render for ReviewPanel {
             content = content.child(detail);
         }
         if let (Some(index), Some(row)) = (preview, active) {
+            let inset = style.metrics.scaled_px(12.);
             let mut detail = div()
-                .px(style.metrics.scaled_px(12.))
                 .id("review-detail")
                 .debug_selector(|| "review-detail".into())
-                .children(note_badge(
-                    row.notes.clone(),
-                    self.appearance.clone(),
-                    |words| self.painted.label(words),
-                    style,
-                ))
+                .children(
+                    note_badge(
+                        row.notes.clone(),
+                        self.appearance.clone(),
+                        |words| self.painted.label(words),
+                        style,
+                    )
+                    .map(|badge| div().px(inset).child(badge)),
+                )
                 .flex()
                 .flex_col()
                 .flex_1()
@@ -611,11 +627,14 @@ impl Render for ReviewPanel {
                     ));
                 }
                 None => {
-                    detail = detail
-                        .child(lang.label("Before", "변경 전"))
-                        .child(row.before.clone())
-                        .child(lang.label("Proposed", "제안"))
-                        .child(row.after.clone());
+                    detail = detail.child(
+                        div()
+                            .px(inset)
+                            .child(lang.label("Before", "변경 전"))
+                            .child(row.before.clone())
+                            .child(lang.label("Proposed", "제안"))
+                            .child(row.after.clone()),
+                    );
                 }
             }
             content = content.child(detail);
@@ -626,11 +645,14 @@ impl Render for ReviewPanel {
             .flex_wrap()
             .items_center()
             .gap(gpui::px(style.metrics.space()));
+        // The mock's review toolbar: a rule under it (package FU3-UI).
         let mut header = div()
             .flex()
             .items_center()
             .gap(gpui::px(style.metrics.space()))
             .px(style.metrics.scaled_px(12.))
+            .border_b_1()
+            .border_color(style.theme.color(hbs_ui::theme::Token::BorderVariant))
             .child(hbs_ui::painted_text(
                 lang.select(self.headings[0].clone(), self.headings[1].clone()),
             ))
@@ -705,13 +727,24 @@ impl Render for ReviewPanel {
         let fragment = preview
             .and_then(|i| self.row_changes(i, cx))
             .map(|c| place_text(lang, &c));
+        // The fragment's head, as the mock's: its place in the secondary size and the muted
+        // colour (design 10: line places are secondary), under the file's name at the depth of
+        // its child rows (`padding: 4px 12px 4px 30px`), then its buttons (package FU3-UI).
         area = area.child(header).child(list).child(
             div()
                 .flex()
                 .justify_between()
                 .items_center()
-                .px(style.metrics.scaled_px(12.))
-                .children(fragment.map(|place| self.painted.label(place)))
+                .pl(style.metrics.scaled_px(30.))
+                .pr(style.metrics.scaled_px(12.))
+                .py(style.metrics.scaled_px(4.))
+                .children(fragment.map(|place| {
+                    div()
+                        .debug_selector(|| "review-fragment-place".into())
+                        .text_size(gpui::px(style.metrics.secondary_size()))
+                        .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                        .child(self.painted.label(place))
+                }))
                 .child(buttons),
         );
         area.child(content)

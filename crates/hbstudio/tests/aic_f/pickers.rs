@@ -56,18 +56,14 @@ async fn the_pickers_files_are_read_as_the_engine_reads_them(cx: &mut TestAppCon
     assert!(shown.contains(&hand("f-profile-board", &[])), "{shown}");
     assert!(shown.contains(&hand("f-profile-child", &[])), "{shown}");
     let bad_path = o.project.join("bad.dut.toml");
-    let [en, ko] =
-        hbs_schema::language::Language::ALL.map(|lang| match hbs_workspace::read_profile_chain_in(
-            &bad_path,
-            &[],
-            lang,
-        ) {
-            Err(error) => error.message_in(lang).replace(
-                &*o.project.join("missing.dut.toml").to_string_lossy(),
-                "missing.dut.toml",
-            ),
-            Ok(_) => panic!("the chain of bad cannot be read"),
-        });
+    let refused = hbs_workspace::read_profile_chain(&bad_path, &[]);
+    let [en, ko] = hbs_schema::language::Language::ALL.map(|lang| match &refused {
+        Err(error) => error.message_in(lang).replace(
+            &*o.project.join("missing.dut.toml").to_string_lossy(),
+            "missing.dut.toml",
+        ),
+        Ok(_) => panic!("the chain of bad cannot be read"),
+    });
     let expected = hand_raw(
         "f-profile-bad",
         &[("EN", &json_text(&en)), ("KO", &json_text(&ko))],

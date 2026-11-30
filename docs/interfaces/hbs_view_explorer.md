@@ -389,3 +389,7 @@ Folders의 뿌리는 펼침표와 폴더 아이콘을 가진 행이다. 하위 �
 프로필을 펼치면 역할 및 시뮬레이션 모델의 뜻을 설명하는 머리를 보인다. 폴더 필터와 빈 안내는 패널의 표준 안쪽 여백을 쓴다.
 
 프로필의 역할과 시뮬레이션 모델 설명 머리는 아이콘 없이 작은 흐린 글로 표시한다.
+
+## 꾸러미 FU3-UI: 폴더 보기 뿌리 행의 표지
+
+폴더 보기의 뿌리 행(프로젝트 이름의 행)은 키트 트리의 행처럼 펼침표를 `icon.muted`로, 펼침표와 폴더 아이콘을 0.85 rem(`UiMetrics::row_icon_size`)으로 1 rem 칸 가운데에 그린다(확정 견본의 `.row .chev`, `.row .ico`, `hbs_ui.md`의 「꾸러미 FU3-UI」). 시험: `tests/explorer/states.rs`의 `the_root_row_of_the_folder_view_draws_the_tree_rows_glyphs`(선택자 `project-root-chevron`, `project-root-icon`).

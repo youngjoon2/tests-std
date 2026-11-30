@@ -10,6 +10,8 @@
 //!   binding of contract 25 must give (`description document`, section 10), and
 //!   `TEXT_PLAN_<ID>`, the hand-written plan text of `fixtures/s2/plans/<id>.plan`.
 //! - [`completion_cases`]: the one hand table of completion.
+//! - [`csv_action_event_registry`]: the registry that maps the hand pair of an action and an
+//!   event in both test formats (`TEXT_CSV_ACTION_EVENT_HBT`, `TEXT_CSV_ACTION_EVENT_CSV`).
 //! - [`plan_every_form`]: a plan with every form of the plan text, for the test of `render`.
 //! - [`check_cases`], [`error_corpus`]: the static checks of contract 25 as files with their
 //!   findings, and the error corpus of design 6.9 with every finding it gives and its ten
@@ -27,6 +29,7 @@
 
 mod checks;
 mod completion;
+mod csv;
 mod forms;
 mod parts;
 mod scenarios;
@@ -43,6 +46,10 @@ pub use checks::{
     runnable_sim_lost_s2,
 };
 pub use completion::{CaseProfile, CaseRegistry, CompletionCase, completion_cases};
+pub use csv::{
+    TEXT_CSV_ACTION_EVENT_CSV, TEXT_CSV_ACTION_EVENT_HBT, csv_action_event_registry, csv_map,
+    csv_wait_map,
+};
 pub use forms::plan_every_form;
 pub use scenarios::{
     plan_fail_current, plan_fail_teardown, plan_foreign_setpoint, plan_limit_static,

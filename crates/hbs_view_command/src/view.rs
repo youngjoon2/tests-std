@@ -848,14 +848,16 @@ impl Render for CommandView {
             )
             .ok()
         });
+        let metrics = self.appearance.read(cx).snapshot().metrics;
+        // The mock's Command panel (`.help { padding: 12px 14px }`, package FU3-UI).
         focus_scope("command", &self.focus, self.appearance.read(cx).snapshot())
+            .debug_selector(|| "command-panel".into())
             .size_full()
             .flex()
             .flex_col()
             .min_h_0()
-            .p(gpui::px(
-                self.appearance.read(cx).snapshot().metrics.padding(),
-            ))
+            .px(metrics.scaled_px(14.))
+            .py(metrics.scaled_px(12.))
             .children(badge)
             .children(notice)
             .children(layer)

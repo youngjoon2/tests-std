@@ -324,13 +324,23 @@ impl TestFormatView {
             let text = if raw {
                 std::borrow::Cow::Borrowed(doc.text.as_str())
             } else if let Some(r) = ready {
+                if source == Format::Hbt {
+                    // The converter's rows, cells and source lines (package FU3-PLAN).
+                    return match Format::csv_table(&doc.text, &r.registry) {
+                        Ok(table) => preview(crate::csv_grid::Grid::converted(
+                            table.rows.iter().map(|row| crate::csv_grid::Converted {
+                                line: row.line,
+                                record: &row.record,
+                                cells: &row.cells,
+                                source: row.source,
+                            }),
+                            &doc.text,
+                            lang,
+                        )),
+                        Err(err) => preview(crate::csv_grid::Grid::refusals(&err, lang)),
+                    };
+                }
                 match convert(&doc.text, source, &r.registry) {
-                    Ok(s) if source == Format::Hbt => {
-                        return preview(crate::csv_grid::Grid::converted(&s, &doc.text, lang));
-                    }
-                    Err(err) if source == Format::Hbt => {
-                        return preview(crate::csv_grid::Grid::refusals(&err, lang));
-                    }
                     Ok(s) => std::borrow::Cow::Owned(s),
                     Err(err) => {
                         return Preview::Text(Lines {
@@ -488,10 +498,15 @@ impl Render for TestFormatView {
             .child(hbs_ui::painted_text(title))
             .child(
                 div()
+                    .debug_selector(|| "format-note".into())
                     .min_w_0()
                     .flex_1()
+                    // The refusal's note stands at the strip's right end (견본 6판 `csvRefusals`);
+                    // the conversion's counts follow its title.
                     .when(grid.refused, |d| {
                         d.flex_basis(gpui::px(style.metrics.rem_pixels(12.)))
+                            .flex()
+                            .justify_end()
                     })
                     .text_size(gpui::px(style.metrics.secondary_size()))
                     .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))

@@ -182,6 +182,18 @@ impl Focusable for SourceView {
     }
 }
 
+/// How much faster the toolbar's other items shrink than the path, the scope and the counts:
+/// the pack name and a layer's words give nearly all their room (down to their ellipsis, the
+/// full words in the tooltip) before the path gives any (`hbs_view_source.md`: room for the
+/// scope and the counts; the pack name narrows first).
+const STATUS_SHRINK: f32 = 1000.;
+
+/// `item` as one of the toolbar's other items, which give their room first (`STATUS_SHRINK`).
+fn yielding<E: gpui::Styled>(mut item: E) -> E {
+    item.style().flex_shrink = Some(STATUS_SHRINK);
+    item
+}
+
 struct SourceToolbar {
     source: Entity<SourceView>,
     path: gpui::AnyView,
@@ -221,14 +233,14 @@ impl SourceView {
             .justify_end()
             .items_center()
             .gap(gap);
+        // The path and the scope take at least their own width (R1 of package FU3-PLAN): they
+        // shrink only when the toolbar has no room for them, after the pack name has given its
+        // room. The spare room goes to the scope's place, which yields it first.
         let mut trail = div()
             .debug_selector(|| "source-toolbar-breadcrumb".into())
             .flex()
             .min_w_0()
-            .flex_1()
-            // Path and scope share spare space once the diagnostic counts and
-            // the full pack status have been laid out.
-            .flex_basis(px(style.metrics.rem_pixels(5.1)))
+            .flex_auto()
             .overflow_hidden()
             .items_center()
             .gap(style.metrics.scaled_px(1.));
@@ -267,10 +279,10 @@ impl SourceView {
             trail.child(
                 div()
                     .min_w_0()
+                    .flex_initial()
                     .when(title.is_some(), |part| {
                         // Two component initials, their ellipses, and the path separator.
                         part.min_w(px(style.metrics.rem_pixels(3.6)))
-                            .max_w(gpui::relative(0.40))
                             .text_color(style.theme.color(Token::TextMuted))
                     })
                     .child(path),
@@ -283,7 +295,7 @@ impl SourceView {
                 .child(
                     div()
                         .flex()
-                        .flex_1()
+                        .flex_auto()
                         .min_w(px(style.metrics.rem_pixels(0.65)))
                         .debug_selector(|| "source-toolbar-scope".into())
                         .child(hbs_ui::TruncatedLabel::new(
@@ -316,8 +328,10 @@ impl SourceView {
             if let StripLabel::Pack { name, state } = label {
                 has_pack_state = true;
                 // Separate flex items keep the actual admission state visible as the path
-                // and pack name surrender space to the fixed toolbar controls.
-                let pack = div()
+                // and pack name surrender space to the fixed toolbar controls. The pack name
+                // gives its room first (`hbs_view_source.md`: the toolbar narrows the pack name
+                // before the path): its group shrinks far faster than the path and the counts.
+                let pack = yielding(div())
                     .flex()
                     .items_center()
                     .gap(gap)
@@ -371,6 +385,9 @@ impl SourceView {
                 StripLabel::Full => Some(full.clone()),
                 StripLabel::IconOnly | StripLabel::Pack { .. } => None,
             };
+            // An icon keeps its size (R2 of package FU3-PLAN): an item of an icon alone does not
+            // shrink, and the icon of an item with words gives no room to them.
+            let icon_only = short.is_none();
             let indicator = div()
                 .id(("source-indicator", i))
                 .debug_selector(move || format!("source-indicator-{i}"))
@@ -379,9 +396,13 @@ impl SourceView {
                 })
                 .flex()
                 .min_w_0()
+                .when(icon_only, |d| d.flex_none())
                 .items_center()
                 .gap(style.metrics.scaled_px(5.))
-                .child(icon.draw_status(style.theme, color, style.metrics))
+                .child(
+                    icon.draw_status(style.theme, color, style.metrics)
+                        .flex_none(),
+                )
                 .when_some(short, |indicator, text| {
                     if matches!(item.kind, StripKind::Count(_)) {
                         indicator.flex_shrink_0().child(
@@ -391,15 +412,23 @@ impl SourceView {
                                 .text_color(style.theme.color(Token::TextMuted)),
                         )
                     } else {
-                        indicator.max_w(px(style.metrics.rem_pixels(11.))).child(
-                            hbs_ui::TruncatedLabel::new(
-                                ("source-strip-item", i),
-                                text,
-                                self.appearance.clone(),
+                        // Its words give their room first, down to their first letter and an
+                        // ellipsis beside the icon; the full words stay in the tooltip.
+                        yielding(indicator)
+                            .min_w(
+                                px(style.metrics.rem_pixels(0.85 + 1.05))
+                                    + style.metrics.scaled_px(5.),
                             )
-                            .secondary()
-                            .with_tooltip(item.text.clone()),
-                        )
+                            .max_w(px(style.metrics.rem_pixels(11.)))
+                            .child(
+                                hbs_ui::TruncatedLabel::new(
+                                    ("source-strip-item", i),
+                                    text,
+                                    self.appearance.clone(),
+                                )
+                                .secondary()
+                                .with_tooltip(item.text.clone()),
+                            )
                     }
                 })
                 .tooltip(move |_, cx| {
@@ -413,23 +442,25 @@ impl SourceView {
                 others.push(indicator.into_any_element());
             }
         }
-        // When the fixed status and controls leave too little room, the counts
-        // wrap under the path. Both lines still fit the shell's toolbar height.
+        // The path, the scope and the counts take their own width and grow into the spare
+        // room, which stands in the scope's place before the counts; they do not claim room the
+        // pack name needs, and the other items give theirs first (R1 of package FU3-PLAN).
+        // Without a scope, when the pack's fixed state leaves too little room, the counts wrap
+        // under the path; both lines still fit the shell's toolbar height. With a scope they
+        // stay on its line, right of it, and the path and the scope narrow to their least width.
         let path_counts = div()
             .flex()
-            .flex_1()
+            .flex_auto()
             .min_w_0()
             .when(has_scope, |group| {
                 group.min_w(px(style.metrics.rem_pixels(5.1)))
             })
             .items_center()
-            .justify_end()
-            .when(has_pack_state, |row| row.flex_wrap())
-            .flex_basis(px(style.metrics.rem_pixels(32.)))
+            .when(has_pack_state && !has_scope, |row| row.flex_wrap())
             .gap_x(gap)
             .line_height(px(style.metrics.rem_pixels(0.98)))
             .child(trail)
-            .when(has_counts, |row| row.child(counts));
+            .when(has_counts, |row| row.child(counts.ml_auto()));
         strip = strip.child(path_counts).children(others);
         strip
             // The breakpoints' words are state words (`ux.md` 3): a label with its icon

@@ -208,3 +208,7 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 근거 행은 영어 evidence 또는 한국어 근거라는 앞말만 흐리게 표시한다. 이어지는 실제 값은 본문색이며 기록 시각은 오른쪽의 작은 보조 열이다.
 
 이력 행은 UTC 시각과 원천으로 시작하고 판정은 오른쪽 칩에 둔다. 홀로 선 정지 칩은 영어 Stopped다.
+
+## 꾸러미 FU3-UI: 이력 행의 펼침 칸
+
+이력은 펼칠 일이 없는 기록의 목록이라 행에 펼침 칸이 없다(`TreeSource::reserve_chevron_space`가 `false`, `hbs_ui.md`의 「꾸러미 FU3-UI」). 행의 글은 행의 안쪽 여백에서 시작한다(견본의 이력 행. 앞에는 UI 14에서 시각이 26 DIP에서 시작했다, UIX의 G7②). 기록 쪽 트리는 그대로다. 시험: `tests/results/history_selection.rs`의 `a_history_row_starts_at_its_padding`.

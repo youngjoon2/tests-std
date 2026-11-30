@@ -32,7 +32,7 @@ pub(super) fn member<'a>(reg: &'a Registry, map: &CsvCommand) -> Result<Member<'
             if let Some(g) = &v.group {
                 return Err((
                     Reason::Structure,
-                    hbs_schema::human_text!("Needs group {}", "그룹 {} 필요", g.as_str()),
+                    hbs_schema::human_text!("needs group {}", "그룹 {} 필요", g.as_str()),
                 ));
             }
             Member {
@@ -45,7 +45,7 @@ pub(super) fn member<'a>(reg: &'a Registry, map: &CsvCommand) -> Result<Member<'
             if let Some(g) = &r.group {
                 return Err((
                     Reason::Structure,
-                    hbs_schema::human_text!("Needs group {}", "그룹 {} 필요", g.as_str()),
+                    hbs_schema::human_text!("needs group {}", "그룹 {} 필요", g.as_str()),
                 ));
             }
             if (map.kind == CsvKind::Event) != (r.class == ReadingClass::Event) {
@@ -175,9 +175,11 @@ pub(super) fn reverse_map<'a>(
             && m.member.as_str() == member
             && !matches!(&m.role,hbs_catalog::CsvRole::Fixed(n) if n.as_str()!=role)
     });
+    // No CSV command for the member: the line resolves, the packs map it to no CSV form
+    // (package FU3-PLAN, J47). The detail names the role and the member, as the line does.
     let map = candidates
         .next()
-        .ok_or_else(|| (Reason::Unresolved, member.into()))?;
+        .ok_or_else(|| (Reason::Unmapped, mapped(role, member).into()))?;
     if candidates.next().is_some() {
         return Err((Reason::Conflict, member.into()));
     }
@@ -187,6 +189,16 @@ pub(super) fn reverse_map<'a>(
     Ok(map)
 }
 
+/// The words of a member the packs map no CSV form for: `role.member`, or the member alone
+/// when no role calls it (a `wait`).
+pub(super) fn mapped(role: &str, member: &str) -> String {
+    if role.is_empty() {
+        member.to_owned()
+    } else {
+        format!("{role}.{member}")
+    }
+}
+
 /// An omitted CSV key has no implied HBT default. Only the map author can
 /// declare that leaving both arguments out preserves their meaning.
 pub(super) fn omissions(map: &CsvCommand, names: impl Fn(&Name) -> bool) -> Result<(), Problem> {
@@ -194,7 +206,7 @@ pub(super) fn omissions(map: &CsvCommand, names: impl Fn(&Name) -> bool) -> Resu
         if !names(target) && !map.omit.contains(key) {
             return Err((
                 Reason::Params,
-                hbs_schema::human_text!("No omission rule for {key}", "{key} 생략 규칙 없음"),
+                hbs_schema::human_text!("no omission rule for {key}", "{key} 생략 규칙 없음"),
             ));
         }
     }

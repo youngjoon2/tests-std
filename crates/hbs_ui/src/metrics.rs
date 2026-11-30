@@ -138,6 +138,22 @@ impl UiMetrics {
     pub fn icon_size(self) -> f32 {
         self.rem_pixels(1.0)
     }
+    /// The glyph of a tree row's chevron and icon, as the confirmed mock's `.row .ico`
+    /// (0.85 rem, about 12 DIP at UI 14). It is drawn centred in the row's
+    /// [`icon_size`](Self::icon_size) slot, so the labels keep their columns (package FU3-UI).
+    pub fn row_icon_size(self) -> f32 {
+        self.rem_pixels(0.85)
+    }
+    /// The information mark after a section's heading, as the mock's `.lsec .info .ico`
+    /// (0.8 rem).
+    pub fn section_info_size(self) -> f32 {
+        self.rem_pixels(0.8)
+    }
+    /// From a section's heading to its information mark, as the mock's `.lsec` gap (6 DIP at
+    /// UI 14).
+    pub fn section_info_gap(self) -> Pixels {
+        self.scaled_px(6.)
+    }
     pub fn space(self) -> f32 {
         self.rem_pixels(0.25)
     }

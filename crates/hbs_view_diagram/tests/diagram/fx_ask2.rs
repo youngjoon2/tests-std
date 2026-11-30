@@ -34,7 +34,9 @@ fn a_person_line_is_a_wait_of_the_person_s_answer_off_the_axis(cx: &mut TestAppC
             mark.interval,
             Some(PlanInterval {
                 anchor: PlanAnchor::PreviousLine,
-                length: person
+                length: person,
+                delay: None,
+                full: false,
             }),
             "line {i}"
         );

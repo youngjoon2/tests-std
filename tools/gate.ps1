@@ -9,7 +9,8 @@
 # links checks the relative links of the Markdown files (tools\lib\links.ps1): every one in full
 # mode; in core mode every link of a changed Markdown file and the links of other Markdown files
 # to a changed path. layers also checks that the app folder of ops\build-app.ps1 and
-# ops\build-app.cmd is the one the product source forms (policy entry appFolder).
+# ops\build-app.cmd is the one the product source forms, with the licenses and notices of what
+# the executables carry (policy entry appFolder).
 # Core mode lints and tests only the workspace crates that own changed files, the crates whose
 # source reads a changed file at compile time (include_str!/include_bytes!; a crate whose reads
 # the scan cannot resolve whenever a file other than a .rs file changed) and the scope's "crate"
@@ -876,12 +877,15 @@ function Resolve-RepoPath([string]$Dir, [string]$Literal) {
     # $Literal taken relative to the repository-relative directory $Dir (both with '/'), as a
     # repository-relative path; $null when it is absolute (a leading '/', a drive or any other
     # colon), leaves the repository or names the repository itself.
-    if ($Literal.Length -eq 0 -or $Literal.StartsWith('/', $script:Ordinal) -or $Literal.IndexOf([char]':') -ge 0) { return $null }
+    # (It and Get-CompileReads use nothing else of this script: tools\test-gate.ps1 defines them
+    # from their text here for the app folder check.)
+    $ordinal = [StringComparison]::Ordinal
+    if ($Literal.Length -eq 0 -or $Literal.StartsWith('/', $ordinal) -or $Literal.IndexOf([char]':') -ge 0) { return $null }
     $segments = New-Object 'Collections.Generic.List[string]'
     if ($Dir.Length -gt 0) { $segments.AddRange([string[]]$Dir.Split([char]'/')) }
     foreach ($part in $Literal.Split([char]'/')) {
-        if ($part.Length -eq 0 -or [string]::Equals($part, '.', $script:Ordinal)) { continue }
-        if ([string]::Equals($part, '..', $script:Ordinal)) {
+        if ($part.Length -eq 0 -or [string]::Equals($part, '.', $ordinal)) { continue }
+        if ([string]::Equals($part, '..', $ordinal)) {
             if ($segments.Count -eq 0) { return $null }
             $segments.RemoveAt($segments.Count - 1)
             continue
@@ -901,12 +905,13 @@ function Get-CompileReads([string[]]$Files, [string[]]$Texts) {
     # path, taken from the file's directory as rustc takes it, stays inside the repository.
     # Otherwise the read is unresolved: rustc takes a path in a macro_rules! body relative to the
     # file that invokes the macro, and the tokens do not tell an escape from a raw string.
+    $ordinal = [StringComparison]::Ordinal
     $reads = New-Object 'Collections.Generic.List[object]'
     $ident = [HbsGate.TokKind]::Ident
     $str = [HbsGate.TokKind]::Str
     for ($f = 0; $f -lt $Files.Count; $f++) {
         $text = $Texts[$f]
-        if ($text.IndexOf('include_str', $script:Ordinal) -lt 0 -and $text.IndexOf('include_bytes', $script:Ordinal) -lt 0) { continue }
+        if ($text.IndexOf('include_str', $ordinal) -lt 0 -and $text.IndexOf('include_bytes', $ordinal) -lt 0) { continue }
         $file = $Files[$f]
         $dir = ''
         $slash = $file.LastIndexOf([char]'/')
@@ -916,7 +921,7 @@ function Get-CompileReads([string[]]$Files, [string[]]$Texts) {
         $n = $toks.Count
         # The bodies of the macro_rules! definitions (their matchers included), as token ranges.
         $bodies = New-Object 'Collections.Generic.List[int[]]'
-        if ($text.IndexOf('macro_rules', $script:Ordinal) -ge 0) {
+        if ($text.IndexOf('macro_rules', $ordinal) -ge 0) {
             for ($k = 0; $k + 3 -lt $n; $k++) {
                 if (-not $toks[$k].IsIdent('macro_rules') -or -not $toks[$k + 1].Is('!') -or $toks[$k + 2].Kind -ne $ident) { continue }
                 if ($match[$k + 3] -gt $k + 3) { $bodies.Add([int[]]@(($k + 3), $match[$k + 3])) }
@@ -924,7 +929,7 @@ function Get-CompileReads([string[]]$Files, [string[]]$Texts) {
         }
         for ($i = 0; $i + 2 -lt $n; $i++) {
             $t = $toks[$i]
-            if ($t.Kind -ne $ident -or -not ([string]::Equals($t.Text, 'include_str', $script:Ordinal) -or [string]::Equals($t.Text, 'include_bytes', $script:Ordinal))) { continue }
+            if ($t.Kind -ne $ident -or -not ([string]::Equals($t.Text, 'include_str', $ordinal) -or [string]::Equals($t.Text, 'include_bytes', $ordinal))) { continue }
             $open = $i + 2
             if (-not $toks[$i + 1].Is('!') -or $match[$open] -le $open) { continue }
             $close = $match[$open]
@@ -1052,10 +1057,15 @@ function Test-Api($Policy, $Model, [string[]]$Files) {
 # source that forms it (Get-AppLayout); each script's lists of executables and folders must hold
 # exactly those names, each executable with the package whose bin target builds it; every
 # executable name that product source (crates\*\src\) forms with with_file_name must be in the
-# layout. The layers stage runs it in every mode when the policy has an appFolder entry.
-# tools\test-gate.ps1 defines these four functions from their text here (they take every input
-# as an argument and use nothing else of this script), checks them on fixtures and uses the
-# layout for its runs of the two scripts with stand-ins.
+# layout. The notices folder of the app folder holds the licenses and notices the policy entry
+# appFolder.notices names, each at its path in the tree (Get-AppNotices): each script's notice
+# list holds exactly those files; every file that product source reads at compile time is a
+# third-party file with its notices or a file of the repository's own places; every crate's
+# NOTICE.md is among them. The layers stage runs it in every mode when the policy has an
+# appFolder entry. tools\test-gate.ps1 defines these functions (and Resolve-RepoPath and
+# Get-CompileReads) from their text here (they take every input as an argument and use nothing
+# else of this script), checks them on fixtures and uses the layout for its runs of the two
+# scripts with stand-ins.
 
 function Find-SourceName([string]$Root, [string]$Relative, [string]$Pattern, [string]$What, $Problems) {
     # The group 'name' of the one match of $Pattern in the repository file $Relative ('' when the
@@ -1159,10 +1169,113 @@ function Get-AppLayout([string]$Root, $Packages, [string[]]$Files) {
     return [pscustomobject]@{ Entries = $entries.ToArray(); Bins = $bins; Packs = $packs; PackIds = $ids; Swept = $swept.ToArray(); Problems = $problems }
 }
 
+function Test-NoticePlace([string]$Path, [string]$Place) {
+    # Whether the repository path $Path is the place $Place of the policy entry appFolder.notices:
+    # '*' stands for any characters inside one name; a place that ends in '/' is a folder and
+    # holds every path below it. Letter case counts, as in git.
+    $pattern = '^' + [regex]::Escape($Place).Replace('\*', '[^/]*')
+    if (-not $Place.EndsWith('/', [StringComparison]::Ordinal)) { $pattern += '$' }
+    return [regex]::IsMatch($Path, $pattern, [Text.RegularExpressions.RegexOptions]::CultureInvariant)
+}
+
+function Get-AppNotices([string]$Root, [string[]]$Files, $Spec, $Problems) {
+    # The notices of the app folder, from the policy entry appFolder.notices ($Spec): Folder (the
+    # folder of target\app\ that holds them), Files (the tree's files laid out there, each at its
+    # path in the tree, in ordinal order), Reads (the include_str!/include_bytes! calls of the .rs
+    # files of $Files under crates\*\src\ but not src\fixtures\, Get-CompileReads), Assets (the
+    # third-party files those calls read, each covered by an entry of assets) and Own (the reads
+    # of files in the repository's own places). $Spec: folder (one name); repository (the
+    # repository's licenses); sources (each crate's NOTICE.md and the licenses it names for
+    # third-party code and values in its source); assets (a list of { files, notices }: the
+    # third-party files product source reads and the notices that cover them); own (the places
+    # whose files are the repository's own). Places and files take '*' inside a name and a
+    # trailing '/' for a folder (Test-NoticePlace). Each problem is added to $Problems.
+    $result = [pscustomobject]@{ Folder = $null; Files = [string[]]@(); Reads = 0; Assets = [string[]]@(); Own = 0 }
+    if ($null -eq $Spec) {
+        $Problems.Add('the policy entry appFolder has no notices entry, so nothing names the licenses and notices the app folder holds')
+        return $result
+    }
+    $lists = @{}
+    foreach ($key in @('repository', 'sources', 'own')) {
+        $values = @()
+        if ($Spec.PSObject.Properties[$key]) { $values = @($Spec.$key) }
+        if (-not $Spec.PSObject.Properties[$key] -or @($values | Where-Object { $_ -isnot [string] -or $_.Length -eq 0 }).Count -gt 0) {
+            $Problems.Add("the policy entry appFolder.notices.$key must be a list of repository paths")
+            $values = @()
+        }
+        $lists[$key] = [string[]]$values
+    }
+    $folder = ''
+    if ($Spec.PSObject.Properties['folder'] -and $Spec.folder -is [string]) { $folder = [string]$Spec.folder }
+    if ($folder -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*$') { $Problems.Add("the policy entry appFolder.notices.folder must be one folder name, not '$folder'") }
+    else { $result.Folder = $folder }
+    $assets = @()
+    $entries = @()
+    if ($Spec.PSObject.Properties['assets']) { $entries = @($Spec.assets) } else { $Problems.Add('the policy entry appFolder.notices.assets must be a list of { files, notices }') }
+    foreach ($entry in $entries) {
+        $named = @(); $notices = @()
+        if ($null -ne $entry -and $entry.PSObject.Properties['files']) { $named = @($entry.files) }
+        if ($null -ne $entry -and $entry.PSObject.Properties['notices']) { $notices = @($entry.notices) }
+        if ($named.Count -eq 0 -or $notices.Count -eq 0 -or @(@($named) + @($notices) | Where-Object { $_ -isnot [string] -or $_.Length -eq 0 }).Count -gt 0) {
+            $Problems.Add('each entry of the policy entry appFolder.notices.assets names its files and its notices (two lists of repository paths)')
+            continue
+        }
+        $assets += [pscustomobject]@{ Files = [string[]]$named; Notices = [string[]]$notices; Used = (New-Object 'bool[]' $named.Count) }
+    }
+
+    # The notices: each is in the tree, and every crate's NOTICE.md is one of them.
+    $noticeSet = New-Object 'Collections.Generic.SortedSet[string]' -ArgumentList ([StringComparer]::Ordinal)
+    foreach ($path in @($lists['repository']) + @($lists['sources'])) { [void]$noticeSet.Add($path) }
+    foreach ($asset in $assets) { foreach ($path in $asset.Notices) { [void]$noticeSet.Add($path) } }
+    $fileSet = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($file in @($Files)) { [void]$fileSet.Add($file) }
+    foreach ($path in $noticeSet) {
+        if (-not $fileSet.Contains($path)) { $Problems.Add("$path, a notice of the app folder (policy appFolder.notices), is not in the tree") }
+    }
+    foreach ($file in @($Files)) {
+        if ($file -cmatch '^crates/[^/]+/(?i:notice\.md)$' -and -not $noticeSet.Contains($file)) { $Problems.Add("$file is not a notice of the app folder (policy appFolder.notices.sources)") }
+    }
+
+    # What product source reads at compile time: a third-party file with its notices, or a file
+    # of the repository's own places. Fixture code (src\fixtures\) is left out: the layers stage
+    # keeps it out of every product build (feature "fixtures").
+    $rs = [string[]]@($Files | Where-Object { $_ -cmatch '^crates/[^/]+/src/' -and $_ -cnotmatch '^crates/[^/]+/src/fixtures/' -and $_.EndsWith('.rs', [StringComparison]::OrdinalIgnoreCase) })
+    $texts = [string[]]@($rs | ForEach-Object { [IO.File]::ReadAllText((Join-Path $Root $_)) })
+    $reads = @(Get-CompileReads $rs $texts)
+    $read3rd = New-Object 'Collections.Generic.SortedSet[string]' -ArgumentList ([StringComparer]::Ordinal)
+    $own = 0
+    foreach ($read in $reads) {
+        if ($null -eq $read.Target) {
+            $Problems.Add("$($read.File):$($read.Line): $($read.Macro)! $($read.Problem), so the gate cannot tell which notice the file it reads needs")
+            continue
+        }
+        $covered = $false
+        foreach ($asset in $assets) {
+            for ($k = 0; $k -lt $asset.Files.Count; $k++) {
+                if (Test-NoticePlace $read.Target $asset.Files[$k]) { $asset.Used[$k] = $true; $covered = $true }
+            }
+        }
+        if ($covered) { [void]$read3rd.Add($read.Target); continue }
+        if (@($lists['own'] | Where-Object { Test-NoticePlace $read.Target $_ }).Count -gt 0) { $own++; continue }
+        $Problems.Add("$($read.File):$($read.Line): $($read.Macro)! reads $($read.Target), which no notice of the app folder covers (policy appFolder.notices.assets) and which is in no place of the repository's own (appFolder.notices.own)")
+    }
+    foreach ($asset in $assets) {
+        for ($k = 0; $k -lt $asset.Files.Count; $k++) {
+            if (-not $asset.Used[$k]) { $Problems.Add("the policy entry appFolder.notices.assets names $($asset.Files[$k]), which no product source under crates/*/src/ reads at compile time") }
+        }
+    }
+    $result.Files = [string[]]@($noticeSet)
+    $result.Reads = $reads.Count
+    $result.Assets = [string[]]@($read3rd)
+    $result.Own = $own
+    return $result
+}
+
 function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
     # The layout each script declares: Ps1 and Cmd, each with Executables (Package, Bin: the
-    # package and the bin target that builds <Bin>.exe) and Folders (copied from the tree's
-    # folders of the same name); $null for a script that is not there or not read.
+    # package and the bin target that builds <Bin>.exe), Folders (copied from the tree's
+    # folders of the same name), NoticeFolder and Notices (the tree's files copied below that
+    # folder at their paths, written with '/'); $null for a script that is not there or not read.
     $ordinal = [StringComparison]::Ordinal
     $result = [pscustomobject]@{ Ps1 = $null; Cmd = $null }
     $path = Join-Path $Root $Ps1
@@ -1171,9 +1284,13 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
         $text = [IO.File]::ReadAllText($path)
         $blocks = [regex]::Matches($text, '(?ms)^\$executables = @\(\r?\n(?<body>.*?)^\)')
         $lists = [regex]::Matches($text, '(?m)^\$folders = @\((?<body>[^)\r\n]*)\)')
+        $noticeFolders = [regex]::Matches($text, "(?m)^\`$noticeFolder = '(?<f>[^'\r\n]*)'\r?$")
+        $noticeBlocks = [regex]::Matches($text, '(?ms)^\$notices = @\(\r?\n(?<body>.*?)^\)')
         if ($blocks.Count -ne 1) { $Problems.Add("$Ps1 lists its executables (`$executables = @( ... )) $($blocks.Count) time(s) in the form the gate reads, not once") }
         if ($lists.Count -ne 1) { $Problems.Add("$Ps1 lists its folders (`$folders = @( ... )) $($lists.Count) time(s) in the form the gate reads, not once") }
-        if ($blocks.Count -eq 1 -and $lists.Count -eq 1) {
+        if ($noticeFolders.Count -ne 1) { $Problems.Add("$Ps1 names its notices folder (`$noticeFolder = '...') $($noticeFolders.Count) time(s) in the form the gate reads, not once") }
+        if ($noticeBlocks.Count -ne 1) { $Problems.Add("$Ps1 lists its notices (`$notices = @( ... )) $($noticeBlocks.Count) time(s) in the form the gate reads, not once") }
+        if ($blocks.Count -eq 1 -and $lists.Count -eq 1 -and $noticeFolders.Count -eq 1 -and $noticeBlocks.Count -eq 1) {
             $entry = New-Object Text.RegularExpressions.Regex("^\s*\[pscustomobject\]@\{\s*Package\s*=\s*'(?<p>[^']+)'\s*;\s*Bin\s*=\s*'(?<b>[^']+)'\s*\}\s*$")
             $executables = @()
             foreach ($line in ($blocks[0].Groups['body'].Value -split '\r?\n')) {
@@ -1183,7 +1300,15 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
                 else { $Problems.Add("$Ps1 has a line in its list of executables that the gate does not read: $($line.Trim())") }
             }
             $folders = @([regex]::Matches($lists[0].Groups['body'].Value, "'(?<f>[^']+)'") | ForEach-Object { $_.Groups['f'].Value })
-            $result.Ps1 = [pscustomobject]@{ Executables = $executables; Folders = $folders }
+            $notice = New-Object Text.RegularExpressions.Regex("^\s*'(?<n>[^']+)'\s*$")
+            $notices = @()
+            foreach ($line in ($noticeBlocks[0].Groups['body'].Value -split '\r?\n')) {
+                if ($line.Trim().Length -eq 0 -or $line.Trim().StartsWith('#', $ordinal)) { continue }
+                $m = $notice.Match($line)
+                if ($m.Success) { $notices += $m.Groups['n'].Value }
+                else { $Problems.Add("$Ps1 has a line in its list of notices that the gate does not read: $($line.Trim())") }
+            }
+            $result.Ps1 = [pscustomobject]@{ Executables = $executables; Folders = $folders; NoticeFolder = $noticeFolders[0].Groups['f'].Value; Notices = [string[]]$notices }
         }
     }
     $path = Join-Path $Root $Cmd
@@ -1196,24 +1321,42 @@ function Read-AppScripts([string]$Root, [string]$Ps1, [string]$Cmd, $Problems) {
             if ($found.Count -ne 1) { $Problems.Add("$Cmd sets $key $($found.Count) time(s) in the form the gate reads (set `"$key=...`"), not once"); continue }
             $values[$key] = @($found[0].Groups['v'].Value.Split([char[]]@(' ', "`t"), [StringSplitOptions]::RemoveEmptyEntries))
         }
-        if ($values.Count -eq 3) {
+        # The notices: their folder, and their paths with '\' (the gate compares them with '/').
+        foreach ($key in @('_hbs_notice_folder', '_hbs_notices')) {
+            $found = [regex]::Matches($text, '(?m)^set "' + $key + '=(?<v>[^"\r\n]*)"\r?$')
+            if ($found.Count -ne 1) { $Problems.Add("$Cmd sets $key $($found.Count) time(s) in the form the gate reads (set `"$key=...`"), not once"); continue }
+            $values[$key] = @($found[0].Groups['v'].Value.Split([char[]]@(' ', "`t"), [StringSplitOptions]::RemoveEmptyEntries))
+        }
+        if ($values.Count -eq 5) {
             $binList = @($values['_hbs_bins']); $packageList = @($values['_hbs_packages'])
+            $folderList = @($values['_hbs_notice_folder'])
+            $notices = @()
+            foreach ($name in @($values['_hbs_notices'])) {
+                if ($name.IndexOf([char]'/') -ge 0) { $Problems.Add("$Cmd names the notice $name with '/'; its paths are written with '\'") }
+                $notices += $name.Replace('\', '/')
+            }
             if ($binList.Count -ne $packageList.Count) { $Problems.Add("$Cmd names $($binList.Count) bin(s) in _hbs_bins and $($packageList.Count) package(s) in _hbs_packages, which pair by position") }
+            elseif ($folderList.Count -ne 1) { $Problems.Add("$Cmd names $($folderList.Count) folder(s) in _hbs_notice_folder, not one") }
             else {
                 $executables = @(for ($k = 0; $k -lt $binList.Count; $k++) { [pscustomobject]@{ Package = [string]$packageList[$k]; Bin = [string]$binList[$k] } })
-                $result.Cmd = [pscustomobject]@{ Executables = $executables; Folders = @($values['_hbs_folders']) }
+                $result.Cmd = [pscustomobject]@{ Executables = $executables; Folders = @($values['_hbs_folders']); NoticeFolder = [string]$folderList[0]; Notices = [string[]]$notices }
             }
         }
     }
     return $result
 }
 
-function Test-AppFolder([string]$Root, $Packages, [string[]]$Files, [string]$Ps1, [string]$Cmd) {
-    # Problems (each a sentence), Layout (Get-AppLayout) and Scripts (Read-AppScripts).
+function Test-AppFolder([string]$Root, $Packages, [string[]]$Files, [string]$Ps1, [string]$Cmd, $Notices) {
+    # Problems (each a sentence), Layout (Get-AppLayout), Notices (Get-AppNotices, from the
+    # policy entry appFolder.notices $Notices) and Scripts (Read-AppScripts).
     $ordinal = [StringComparison]::Ordinal
     $layout = Get-AppLayout $Root $Packages $Files
     $problems = New-Object 'Collections.Generic.List[string]'
     foreach ($problem in $layout.Problems) { $problems.Add($problem) }
+    $noticed = Get-AppNotices $Root $Files $Notices $problems
+    if ($null -ne $noticed.Folder -and @($layout.Entries | Where-Object { [string]::Equals($_.Name, [string]$noticed.Folder, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) {
+        $problems.Add("the notices folder $($noticed.Folder)\ (policy appFolder.notices.folder) has the name of an entry the code finds in the app folder")
+    }
     $scripts = Read-AppScripts $Root $Ps1 $Cmd $problems
     $fileSet = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
     foreach ($file in @($Files)) { [void]$fileSet.Add($file) }
@@ -1259,8 +1402,21 @@ function Test-AppFolder([string]$Root, $Packages, [string[]]$Files, [string]$Ps1
         foreach ($folder in $folders) {
             if (@($folderEntries | Where-Object { [string]::Equals($_.Name, $folder, $ordinal) }).Count -eq 0) { $problems.Add("$($script.Name) copies $folder\, which the code does not find in the app folder") }
         }
+        # The notices: the same folder, and exactly the files of the policy entry.
+        if ($null -ne $noticed.Folder -and -not [string]::Equals([string]$script.Declared.NoticeFolder, [string]$noticed.Folder, $ordinal)) {
+            $problems.Add("$($script.Name) lays out the notices in $($script.Declared.NoticeFolder)\, not in $($noticed.Folder)\ (policy appFolder.notices.folder)")
+        }
+        $listed = [string[]]@($script.Declared.Notices)
+        $distinct = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+        foreach ($name in $listed) { if (-not $distinct.Add($name)) { $problems.Add("$($script.Name) lists the notice $name twice") } }
+        foreach ($name in $noticed.Files) {
+            if (-not $distinct.Contains($name)) { $problems.Add("$($script.Name) does not lay out $name, a notice of the app folder (policy appFolder.notices)") }
+        }
+        foreach ($name in $distinct) {
+            if ([Array]::IndexOf([string[]]$noticed.Files, $name) -lt 0) { $problems.Add("$($script.Name) lays out $name, which is not a notice of the app folder (policy appFolder.notices)") }
+        }
     }
-    return [pscustomobject]@{ Problems = $problems.ToArray(); Layout = $layout; Scripts = $scripts }
+    return [pscustomobject]@{ Problems = $problems.ToArray(); Layout = $layout; Notices = $noticed; Scripts = $scripts }
 }
 
 # ---- scans ----------------------------------------------------------------------------------
@@ -1909,10 +2065,13 @@ try {
         if (-not $appSpec.PSObject.Properties['ps1'] -or -not $appSpec.PSObject.Properties['cmd'] -or -not [string]$appSpec.ps1 -or -not [string]$appSpec.cmd) {
             $errors += 'app folder: the policy entry appFolder must name the two scripts (ps1, cmd)'
         } else {
-            $app = Test-AppFolder $script:TreeRoot @($model.Members | ForEach-Object { $_.Package }) $files ([string]$appSpec.ps1) ([string]$appSpec.cmd)
+            $noticeSpec = $null
+            if ($appSpec.PSObject.Properties['notices']) { $noticeSpec = $appSpec.notices }
+            $app = Test-AppFolder $script:TreeRoot @($model.Members | ForEach-Object { $_.Package }) $files ([string]$appSpec.ps1) ([string]$appSpec.cmd) $noticeSpec
             $errors += @($app.Problems | ForEach-Object { "app folder: $_" })
             $shown = @($app.Layout.Entries | ForEach-Object { if ($_.Kind -eq 'folder') { $_.Name + '\' } else { $_.Name } })
-            $appLine = "[gate] App folder: $($appSpec.ps1) and $($appSpec.cmd) lay out [$($shown -join ', ')] as the code forms them; product packs [$(@($app.Layout.PackIds) -join ', ')]; $($app.Layout.Swept.Count) executable name(s) formed with with_file_name under crates/*/src/, each in the layout"
+            $notices = $app.Notices
+            $appLine = "[gate] App folder: $($appSpec.ps1) and $($appSpec.cmd) lay out [$($shown -join ', ')] as the code forms them, and $($notices.Folder)\ with the $(@($notices.Files).Count) license and notice file(s) of the policy entry appFolder.notices; product packs [$(@($app.Layout.PackIds) -join ', ')]; $($app.Layout.Swept.Count) executable name(s) formed with with_file_name under crates/*/src/, each in the layout; $($notices.Reads) compile-time read(s) under crates/*/src/: $($notices.Own) of files in the repository's own places, the others of $(@($notices.Assets).Count) third-party file(s), each with its notices"
         }
     }
     if ($errors.Count -gt 0) { Stop-Gate $errors "$($errors.Count) layer violation(s) (listed above)" }

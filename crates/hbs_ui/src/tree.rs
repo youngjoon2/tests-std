@@ -121,7 +121,16 @@ pub trait TreeSource {
     fn reserve_icon_space(&self, _index: usize) -> bool {
         false
     }
-    /// Semantic color of the declared row icon. The chevron always retains its neutral color.
+    /// Whether the row keeps the chevron's slot before its icon and label. Every row of a tree
+    /// keeps it, so that leaves line up with the rows that expand; a flat list of leaves, where
+    /// no row ever expands (a history), can give `false` for its rows, which then start at the
+    /// row's padding (package FU3-UI, the mock's history rows). A row that can expand and a
+    /// faulty row keep the slot whatever this answers.
+    fn reserve_chevron_space(&self, _index: usize) -> bool {
+        true
+    }
+    /// Semantic color of the declared row icon. The chevron always keeps its muted color
+    /// (`icon.muted`, the mock's `.row .chev`).
     fn row_icon_color(&self, _index: usize) -> Option<Token> {
         None
     }
@@ -295,6 +304,22 @@ pub struct Tree {
 /// The widest share of a row the label takes while the row has a detail: the label comes
 /// first, the detail gets the rest and is cut with a tooltip (FR-UXA-22).
 const LABEL_SHARE: f32 = 0.6;
+
+/// A row's chevron or icon glyph: the mock's `.row .ico` size ([`UiMetrics::row_icon_size`]),
+/// in a box of that size that the caller centres in the row's icon slot.
+fn row_glyph(
+    icon: Icon,
+    token: Token,
+    theme: crate::theme::Theme,
+    metrics: UiMetrics,
+) -> gpui::Div {
+    let size = px(metrics.row_icon_size());
+    div()
+        .flex_none()
+        .flex()
+        .size(size)
+        .child(icon.draw(theme, token, metrics).size(size))
+}
 
 /// The text of a row a copy gives: its label, then its detail after ` · ` (FR-UXB-13).
 pub fn row_text(row: &TreeRow) -> String {
@@ -935,6 +960,7 @@ impl Tree {
                 depth
             };
             let expanded = row.as_ref().and_then(|row| row.expanded);
+            let chevron_slot = expanded.is_some() || !sound || source.reserve_chevron_space(index);
             let mut chevron = div()
                 .id(("tree-chevron", index))
                 .debug_selector(move || format!("tree-chevron-{index}"))
@@ -944,12 +970,17 @@ impl Tree {
                 .justify_center()
                 .size(px(metrics.icon_size()));
             if let Some(open) = expanded {
-                // The shape tells the state: down when expanded, right when collapsed.
-                chevron = chevron.child(if open { Icon::Down } else { Icon::Next }.draw(
-                    theme,
-                    Token::Icon,
-                    metrics,
-                ));
+                // The shape tells the state: down when expanded, right when collapsed. The
+                // glyph is the mock's muted 0.85 rem chevron, centred in the row's icon slot.
+                chevron = chevron.child(
+                    row_glyph(
+                        if open { Icon::Down } else { Icon::Next },
+                        Token::IconMuted,
+                        theme,
+                        metrics,
+                    )
+                    .debug_selector(move || format!("tree-chevron-glyph-{index}")),
+                );
                 if let Some(id) = row.as_ref().filter(|_| sound).map(|row| row.id.clone()) {
                     chevron = chevron.cursor_pointer().on_click(cx.listener(
                         move |this, _, window, cx| {
@@ -999,16 +1030,19 @@ impl Tree {
                         cx,
                     );
                 }))
-                .child(chevron);
+                .when(chevron_slot, |element| element.child(chevron));
             if let Some(row) = &row {
                 if reserve_icon || (!icon_after_name && row.icon.is_some()) {
                     element = element.child(
                         div()
                             .flex()
                             .flex_none()
+                            .items_center()
+                            .justify_center()
                             .size(px(metrics.icon_size()))
                             .children(row.icon.map(|icon| {
-                                icon.draw(theme, icon_color.unwrap_or(Token::Icon), metrics)
+                                row_glyph(icon, icon_color.unwrap_or(Token::Icon), theme, metrics)
+                                    .debug_selector(move || format!("tree-icon-{index}"))
                             })),
                     );
                 }
@@ -1075,18 +1109,20 @@ impl Tree {
                 if section || description {
                     if icon_after_name && let Some(icon) = row.icon {
                         let appearance = self.appearance.clone();
+                        // The mock's `.lsec`: a 0.8 rem mark 6 DIP after the heading.
                         element = element.child(
                             div()
                                 .id(("tree-section-icon", index))
                                 .debug_selector(move || format!("tree-section-icon-{index}"))
                                 .flex_shrink_0()
+                                .ml(metrics.section_info_gap() - px(metrics.space()))
                                 .child(
                                     icon.draw(
                                         theme,
                                         icon_color.unwrap_or(Token::IconPlaceholder),
                                         metrics,
                                     )
-                                    .size(metrics.scaled_px(10.)),
+                                    .size(px(metrics.section_info_size())),
                                 )
                                 .when_some(full_label, |icon, words| {
                                     icon.tooltip(move |_, cx| {
@@ -1780,5 +1816,139 @@ mod presentation_tests {
             assert!(count.bounds.left() > header.bounds.right());
             assert!((badge.bounds.right() - count.bounds.right()).abs() <= px(1.));
         }
+    }
+
+    /// The `Sections` tree drawn at each UI size of `sizes`, `check` called after each drawing
+    /// with the size.
+    fn at_sizes(
+        cx: &mut gpui::TestAppContext,
+        sizes: &[u8],
+        mut check: impl FnMut(&mut gpui::VisualTestContext, f32),
+    ) {
+        let (tree, cx) = cx.add_window_view(|w, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+            let mut tree = Tree::new("Empty", appearance, 0, cx);
+            tree.set_source(Rc::new(Sections(TreeDetailStyle::Note)), cx);
+            tree
+        });
+        cx.simulate_resize(gpui::size(px(400.), px(180.)));
+        let appearance = tree.read_with(cx, |tree, _| tree.appearance.clone());
+        for &base in sizes {
+            appearance.update(cx, |a, cx| {
+                use crate::metrics::FontSize;
+                a.set_fonts(
+                    FontSize::new(i32::from(base)).unwrap(),
+                    FontSize::CONTENT_DEFAULT,
+                    cx,
+                );
+            });
+            cx.run_until_parked();
+            cx.update(|w, cx| w.draw(cx).clear(cx));
+            check(cx, f32::from(base));
+        }
+    }
+
+    /// Package FU3-UI (owner check 3, the mock's `.row .chev` and `.row .ico`): a row's chevron
+    /// and icon glyphs are 0.85 rem, centred in the row's 1 rem slot, so that the label keeps
+    /// its column. At UI 12, 14 and 18. Catches the 1 rem glyphs of before (the chevron and the
+    /// icons larger than the mock's).
+    #[gpui::test]
+    fn row_glyphs_are_the_mocks_size_in_their_slot(cx: &mut gpui::TestAppContext) {
+        at_sizes(cx, &[12, 14, 18], |cx, rem| {
+            let base = rem;
+            let glyph = px(rem * 0.85);
+            for selector in [
+                "tree-chevron-glyph-0",
+                "tree-chevron-glyph-1",
+                "tree-icon-1",
+                "tree-icon-2",
+            ] {
+                let bounds = cx.debug_bounds(selector).unwrap();
+                assert!(
+                    (bounds.size.width - glyph).abs() <= px(0.5)
+                        && (bounds.size.height - glyph).abs() <= px(0.5),
+                    "{selector} at UI {base}: {bounds:?}"
+                );
+            }
+            let slot = cx.debug_bounds("tree-chevron-1").unwrap();
+            let chevron = cx.debug_bounds("tree-chevron-glyph-1").unwrap();
+            assert!((slot.size.width - px(rem)).abs() <= px(0.5));
+            assert!((slot.center().x - chevron.center().x).abs() <= px(0.5));
+            assert!((slot.center().y - chevron.center().y).abs() <= px(0.5));
+        });
+    }
+
+    /// Package FU3-UI (owner check 3, the mock's `.lsec` and `.lsec .info .ico`): a section's
+    /// information mark is 0.8 rem and stands 6 DIP after its heading. At UI 12, 14 and 18.
+    /// Catches the 10 DIP mark at the row gap of 3.5 DIP of before.
+    #[gpui::test]
+    fn the_section_mark_stands_apart_from_its_heading(cx: &mut gpui::TestAppContext) {
+        at_sizes(cx, &[12, 14, 18], |cx, rem| {
+            let base = rem;
+            let mark = cx.debug_bounds("tree-section-icon-0").unwrap();
+            let heading = cx.debug_bounds("tree-label-0").unwrap();
+            assert!(
+                (mark.size.width - px(rem * 0.8)).abs() <= px(0.5),
+                "mark at UI {base}: {mark:?}"
+            );
+            let gap = mark.left() - heading.right();
+            assert!(
+                (gap - px(6. * rem / 14.)).abs() <= px(0.5),
+                "gap at UI {base}: {gap:?}"
+            );
+        });
+    }
+
+    /// Package FU3-UI (G7 2 of UIX, the mock's history rows): a flat list of leaves that gives
+    /// its rows no chevron slot starts each label at the row's padding; a row of it that can
+    /// expand keeps its chevron. Catches the empty chevron slot of before (a history time began
+    /// 26 DIP in at UI 14) and a slot dropped from a row that expands.
+    #[gpui::test]
+    fn a_flat_list_without_chevron_slots_starts_its_labels_at_the_padding(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        struct Flat;
+        impl TreeSource for Flat {
+            fn len(&self) -> usize {
+                2
+            }
+            fn row(&self, index: usize) -> Option<TreeRow> {
+                (index < 2).then(|| TreeRow {
+                    id: format!("row{index}").into(),
+                    depth: 0,
+                    label: format!("17:4{index} UTC").into(),
+                    detail: None,
+                    icon: None,
+                    expanded: (index == 1).then_some(false),
+                })
+            }
+            fn position(&self, id: &str) -> Option<usize> {
+                ["row0", "row1"].iter().position(|row| *row == id)
+            }
+            fn parent(&self, _: usize) -> Option<usize> {
+                None
+            }
+            fn reserve_chevron_space(&self, _: usize) -> bool {
+                false
+            }
+        }
+        let (tree, cx) = cx.add_window_view(|w, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
+            let mut tree = Tree::new("Empty", appearance, 0, cx);
+            tree.set_source(Rc::new(Flat), cx);
+            tree
+        });
+        cx.simulate_resize(gpui::size(px(300.), px(120.)));
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        let metrics = tree.read_with(cx, |tree, cx| tree.appearance.read(cx).snapshot().metrics);
+        let frame = tree.read_with(cx, |tree, _| tree.frame());
+        let row = frame.rows.iter().find(|row| row.index == 0).unwrap().bounds;
+        let label = cx.debug_bounds("tree-label-0").unwrap();
+        assert!((label.left() - row.left() - px(metrics.padding())).abs() <= px(0.5));
+        assert!(cx.debug_bounds("tree-chevron-0").is_none());
+        let expanding = cx.debug_bounds("tree-chevron-1").unwrap();
+        let after = cx.debug_bounds("tree-label-1").unwrap();
+        assert!(after.left() > expanding.right());
     }
 }

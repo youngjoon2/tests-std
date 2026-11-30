@@ -30,12 +30,18 @@ const BENCH: &str = include_str!("../../../../fixtures/s9/operator/bench-person.
 const REFUSED: &str = include_str!("refused-answer.peer");
 const LATE: &str = include_str!("late-refusal.peer");
 const GENERATION: u64 = 1;
+/// The supervised case's limit: a test constant, not a product timeout.
+const CASE: Duration = Duration::from_secs(90);
+/// The bound of a wait for a line the peer received: longer than the case, so that a line that
+/// never comes is ended by the supervisor at the case limit and no wait of the test decides by
+/// the clock.
+const PAST_THE_CASE: Duration = Duration::from_secs(2 * CASE.as_secs());
 
 fn supervised(name: &str) -> bool {
     supervise(
         name,
         Limits {
-            case: Duration::from_secs(90),
+            case: CASE,
             reap: Duration::from_secs(30),
         },
     ) == Role::Supervisor
@@ -448,7 +454,9 @@ async fn a_limit_reached_while_a_refused_answer_was_on_its_way_sends_timeout(
         .unwrap_or_else(|| panic!("no question"));
     assert_eq!(wait.answering, Some(PersonReply::Yes));
     // The model has queued the answer. Let the peer receive it before the
-    // higher-priority heartbeat releases the refusal from the hand script.
+    // higher-priority heartbeat releases the refusal from the hand script: the event is the
+    // answer's line in the peer's journal (the heartbeat goes on a lane ahead of the answer's,
+    // so sending it before this line would reorder the script).
     let yes_request = LATE
         .lines()
         .filter_map(|line| line.strip_prefix("> "))
@@ -456,7 +464,7 @@ async fn a_limit_reached_while_a_refused_answer_was_on_its_way_sends_timeout(
         .expect("the answer after initialize and start");
     hbs_testkit::wait_for_journal_line(
         &hbs_testkit::peer::journal_path(&run.executable),
-        Duration::from_secs(10),
+        PAST_THE_CASE,
         |line| hbs_wire::control::mask_transcript_line(line).is_ok_and(|sent| sent == yes_request),
     )
     .expect("the peer received the pending answer");

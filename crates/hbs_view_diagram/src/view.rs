@@ -978,23 +978,42 @@ impl Render for DiagramView {
                                 .px(gpui::px(style.metrics.space()))
                                 .child(lang.label("Plan", "계획")),
                         )
+                        // The axis's words in the body step and the hatching's after them in the
+                        // muted secondary step (견본 6판 `.dg-top`), each chunk whole (package
+                        // FU3-PLAN).
                         .child(
                             div().flex_1().min_w_0().children(
                                 self.layout
                                     .as_ref()
-                                    .and_then(|layout| layout.caption_parts.clone())
-                                    .map(|(prefix, status)| {
+                                    .and_then(|layout| layout.caption_words.clone())
+                                    .map(|(main, lead)| {
+                                        let chunk = |chunk: &SharedString| {
+                                            hbs_ui::painted_text(chunk.clone())
+                                                .max_w_full()
+                                                .truncate()
+                                        };
+                                        let words = main.clone();
                                         div()
+                                            .debug_selector(move || {
+                                                hbs_ui::text_selector(&words.join(" "))
+                                            })
                                             .flex()
                                             .flex_wrap()
+                                            .items_baseline()
                                             .gap_x(gpui::px(style.metrics.space()))
-                                            .text_size(gpui::px(style.metrics.secondary_size()))
-                                            .text_color(
-                                                style.theme.color(hbs_ui::theme::Token::TextMuted),
-                                            )
-                                            .child(hbs_ui::painted_text(prefix))
-                                            .children(status.map(|s| {
-                                                hbs_ui::painted_text(s).whitespace_nowrap()
+                                            .children(main.iter().map(chunk))
+                                            .children(lead.iter().flat_map(|lead| {
+                                                lead.iter().map(|word| {
+                                                    chunk(word)
+                                                        .text_size(gpui::px(
+                                                            style.metrics.secondary_size(),
+                                                        ))
+                                                        .text_color(
+                                                            style.theme.color(
+                                                                hbs_ui::theme::Token::TextMuted,
+                                                            ),
+                                                        )
+                                                })
                                             }))
                                     }),
                             ),
@@ -1152,27 +1171,24 @@ impl Render for DiagramView {
                                                 )
                                                 .children(data.ranges[i].clone().map(|index| {
                                                     let mark = &data.marks[index];
-                                                    let label = match data.wrap_words.get(index) {
-                                                        Some(words) => div()
-                                                            .debug_selector({
-                                                                let label = mark.label.clone();
-                                                                move || {
-                                                                    hbs_ui::text_selector(&label)
-                                                                }
-                                                            })
-                                                            .flex()
-                                                            .flex_wrap()
-                                                            .gap_x(gpui::px(style.metrics.space()))
-                                                            .children(words.iter().cloned().map(
-                                                                |word| {
-                                                                    hbs_ui::painted_text(word)
-                                                                        .whitespace_nowrap()
-                                                                },
-                                                            )),
-                                                        None => {
-                                                            hbs_ui::painted_text(mark.label.clone())
-                                                        }
-                                                    };
+                                                    // The mark's words in their chunks, the same
+                                                    // in both languages (package FU3-PLAN).
+                                                    let words = data.wrap_words[index].clone();
+                                                    let label = div()
+                                                        .debug_selector({
+                                                            let label = mark.label.clone();
+                                                            move || hbs_ui::text_selector(&label)
+                                                        })
+                                                        .flex()
+                                                        .flex_wrap()
+                                                        .gap_x(gpui::px(style.metrics.space()))
+                                                        .children(words.iter().cloned().map(
+                                                            |word| {
+                                                                hbs_ui::painted_text(word)
+                                                                    .max_w_full()
+                                                                    .truncate()
+                                                            },
+                                                        ));
                                                     div()
                                                         .px(style.metrics.scaled_px(10.))
                                                         .child(label)

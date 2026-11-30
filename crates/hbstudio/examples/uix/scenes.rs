@@ -96,12 +96,16 @@ impl Scene {
             .ok_or_else(|| format!("Unknown scene: {name}"))
     }
 
-    /// Zoom variants available at one language and theme in the capture matrix.
-    pub fn zooms(self, language: &str, theme: &str) -> &'static [i32] {
-        match (self, language, theme) {
-            (Self::Author | Self::Bench, _, "dark") => &[0, 4, -2],
+    /// Zoom variants available in one theme (either language) of the capture matrix. Every zoomed
+    /// scene has its +4 in both languages and both themes (package FU3-UI); the -2 of the
+    /// source and bench scenes is One Dark in both languages.
+    pub fn zooms(self, theme: &str) -> &'static [i32] {
+        match (self, theme) {
+            (Self::Author | Self::Bench, "dark") => &[0, 4, -2],
             (
-                Self::Menu
+                Self::Author
+                | Self::Bench
+                | Self::Menu
                 | Self::Problems
                 | Self::CsvTable
                 | Self::CsvRefused
@@ -116,8 +120,7 @@ impl Scene {
                 | Self::Packs
                 | Self::Settings
                 | Self::Palette,
-                "en",
-                "dark",
+                _,
             ) => &[0, 4],
             _ => &[0],
         }
@@ -490,13 +493,13 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn capture_matrix_has_96_default_and_23_zoomed_files() {
+    fn capture_matrix_has_96_default_and_72_zoomed_files() {
         let mut defaults = BTreeSet::new();
         let mut zoomed = BTreeSet::new();
         for scene in Scene::ALL {
             for language in ["en", "ko"] {
                 for theme in ["dark", "light"] {
-                    let zooms = scene.zooms(language, theme);
+                    let zooms = scene.zooms(theme);
                     assert!(zooms.contains(&0), "{} {language} {theme}", scene.name());
                     for &zoom in zooms {
                         let files = if zoom == 0 {
@@ -509,14 +512,24 @@ mod tests {
                 }
             }
         }
-        assert_eq!((defaults.len(), zoomed.len()), (96, 23));
+        // 17 scenes at +4 in two languages and two themes, and the source and bench scenes at
+        // -2 in two languages of One Dark.
+        assert_eq!((defaults.len(), zoomed.len()), (96, 17 * 4 + 2 * 2));
         assert!(defaults.is_disjoint(&zoomed));
         for file in [
             "uc04-csv-refused-en-dark-zoom+4",
             "uc11-review-en-dark-zoom+4",
             "uc04-problems-en-dark-zoom+4",
+            "uc07-debug-ko-dark-zoom+4",
+            "uc07-debug-en-light-zoom+4",
+            "uc07-debug-ko-light-zoom+4",
+            "uc04-source-ko-light-zoom+4",
+            "uc09-bench-en-light-zoom+4",
         ] {
             assert!(zoomed.contains(file), "{file}");
+        }
+        for file in ["uc04-source-en-light-zoom-2", "uc01-welcome-en-dark-zoom+4"] {
+            assert!(!zoomed.contains(file), "{file}");
         }
     }
 }
