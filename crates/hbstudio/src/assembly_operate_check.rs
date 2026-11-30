@@ -80,7 +80,15 @@ fn layer_line(layer: CheckLayer, reason: Option<&LayerReason>, profile: Option<&
                 let language = crate::text::model_language(lang);
                 let why = hbs_schema::language::unavailable(
                     language,
-                    &hbs_workspace::layer_reason_with_cause_in(reason, language),
+                    &hbs_workspace::layer_reason_with_paths(reason, language, &|_| {
+                        match reason {
+                            LayerReason::ProjectFile(_) => {
+                                language.label("Project file", "프로젝트 파일")
+                            }
+                            _ => language.label("Profile input", "프로필 입력"),
+                        }
+                        .to_owned()
+                    }),
                 );
                 format!("{label}: {why}")
             }
@@ -456,4 +464,29 @@ fn plan_facts(looked: Looked) -> Result<PlanFacts, Words> {
         plan: hbs_plan::render(plan),
         diagnostics,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_host_diagnostic_names_the_project_file_role_and_keeps_the_system_cause() {
+        let reason = LayerReason::ProjectFile(hbs_workspace::ProjectFileFault::File {
+            path: Path::new(r"C:\EXAMPLE\outside\hbstudio.toml").into(),
+            problem: hbs_workspace::ProjectFileProblem::Unreadable(hbs_workspace::IoFailure {
+                kind: std::io::ErrorKind::PermissionDenied,
+                os_code: None,
+                message: "EXAMPLE access denied".into(),
+            }),
+        });
+        let line = layer_line(CheckLayer::Bench, Some(&reason), None);
+        for (message, role) in [(line.en, "Project file"), (line.ko, "프로젝트 파일")] {
+            assert!(
+                message.contains(role) && message.contains("EXAMPLE access denied"),
+                "{message}"
+            );
+            assert!(!message.contains("outside"), "{message}");
+        }
+    }
 }

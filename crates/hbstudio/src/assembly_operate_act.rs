@@ -9,6 +9,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// `대상이 이미 있음 {target}`: an export never replaces a file (ADR 0045 D 24).
+fn export_location(given: &str, root: Option<&Path>) -> Option<hbs_assist::operate::Text> {
+    let path = Path::new(given);
+    if path.is_absolute() {
+        text(
+            super::look::project_path_of(root, path).unwrap_or_else(|| "export destination".into()),
+        )
+    } else {
+        text(given)
+    }
+}
+
 fn target_exists(target: &str) -> Words {
     render(|lang| {
         hbs_ui::ui_format!(
@@ -452,7 +463,10 @@ impl Assembly {
                     held.operation.clone(),
                     held.approval.unwrap_or(Approval::None),
                 );
-                match (wrote, text(target)) {
+                match (
+                    wrote,
+                    export_location(&target, this.project_root(cx).as_deref()),
+                ) {
                     (Ok(()), Some(target)) => this.finish_facts(
                         card,
                         &operation,
@@ -586,7 +600,10 @@ impl Assembly {
                 {
                     return;
                 }
-                match (wrote, text(given.clone())) {
+                match (
+                    wrote,
+                    export_location(&given, this.project_root(cx).as_deref()),
+                ) {
                     (Ok(()), Some(path)) => this.finish_facts(
                         card,
                         &operation,

@@ -8,6 +8,13 @@ use std::collections::HashMap;
 pub(super) fn store_reason(
     error: &hbs_run_store::StoreError,
 ) -> hbs_schema::language::LocalizedText {
+    store_reason_with_paths(error, &|p| p.display().to_string())
+}
+
+pub(super) fn store_reason_with_paths(
+    error: &hbs_run_store::StoreError,
+    show: &dyn Fn(&Path) -> String,
+) -> hbs_schema::language::LocalizedText {
     match error {
         hbs_run_store::StoreError::MissingLf { number, raw } => {
             hbs_schema::human_text!(
@@ -57,13 +64,13 @@ pub(super) fn store_reason(
         hbs_run_store::StoreError::Create { path, detail }
         | hbs_run_store::StoreError::Read { path, detail }
         | hbs_run_store::StoreError::Write { path, detail } => {
-            hbs_schema::language::LocalizedText::same(format!("{} · {detail}", path.display()))
+            hbs_schema::language::LocalizedText::same(format!("{} · {detail}", show(path)))
         }
         hbs_run_store::StoreError::TooManyLines { path, limit } => {
             hbs_schema::human_text!(
                 "{} · exceeds {limit} lines",
                 "{} · {limit}줄 한도 초과",
-                path.display()
+                show(path)
             )
         }
         // The codec's fault in each language by its own words (`hbs_wire`'s
@@ -81,7 +88,7 @@ pub(super) fn store_reason(
             hbs_schema::human_text!(
                 "Path already exists · {}",
                 "이미 있는 경로 · {}",
-                path.display()
+                show(path)
             )
         }
         hbs_run_store::StoreError::UnknownFields { number, fields } => {
@@ -106,6 +113,13 @@ pub(super) fn store_reason(
         ),
     }
 }
+pub(super) fn record_member(folder: &Path, path: &Path) -> String {
+    path.strip_prefix(folder)
+        .ok()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map_or_else(|| "record".to_owned(), |p| p.display().to_string())
+}
+
 fn failure(path: &Path, error: hbs_run_store::StoreError) -> ResultsError {
     match error {
         hbs_run_store::StoreError::MissingLf { number, raw } => ResultsError::MissingLf {
@@ -120,7 +134,7 @@ fn failure(path: &Path, error: hbs_run_store::StoreError) -> ResultsError {
         },
         other => ResultsError::Read {
             path: path.into(),
-            detail: store_reason(&other),
+            detail: store_reason_with_paths(&other, &|p| record_member(path, p)),
         },
     }
 }
@@ -495,7 +509,7 @@ fn history(out: Arc<Path>) -> HistoryState {
 /// and nothing it would take a record to know. It has no start, no target, no source and no
 /// known size, and it is not a record Studio deletes ([`Runs::select_removal`] refuses it).
 fn unlisted(folder: std::path::PathBuf, error: &hbs_run_store::StoreError) -> RunEntry {
-    let detail = store_reason(error);
+    let detail = store_reason_with_paths(error, &|p| record_member(&folder, p));
     RunEntry {
         owned_bytes: Err(detail.clone()),
         folder: folder.as_path().into(),

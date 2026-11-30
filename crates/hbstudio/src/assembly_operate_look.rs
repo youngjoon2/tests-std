@@ -48,12 +48,11 @@ pub(super) fn chosen_name(path: &Path, suffix: &str) -> Option<String> {
         .filter(|stem| !stem.is_empty())
 }
 
-/// Known project prefixes in model diagnostics are displayed relative to the project.
-fn project_diagnostic(root: Option<&Path>, message: String) -> String {
-    match root {
-        Some(root) => message.replace(root.join("").to_string_lossy().as_ref(), ""),
-        None => message,
-    }
+/// A structured host location in a fact is relative to the project or named by role.
+fn fact_location(root: Option<&Path>, path: &Path, role: &str) -> String {
+    root.and_then(|root| path.strip_prefix(root).ok())
+        .filter(|relative| !relative.as_os_str().is_empty())
+        .map_or_else(|| role.to_owned(), |p| p.display().to_string())
 }
 
 fn both(make: impl Fn(Language) -> String) -> Words {
@@ -696,7 +695,13 @@ impl Assembly {
                     // The results panel's row of a record it could not read: its reason.
                     unreadable: match &entry.state {
                         hbs_runs::EntryState::Unreadable(error) => Some(super::spoken(|lang| {
-                            project_diagnostic(root.as_deref(), error.message_in(lang))
+                            error.message_with_paths(lang, |path| {
+                                fact_location(
+                                    root.as_deref(),
+                                    path,
+                                    lang.label("Run record", "실행 기록"),
+                                )
+                            })
                         })),
                         hbs_runs::EntryState::Recorded { .. } => None,
                     },
@@ -836,14 +841,12 @@ fn profiles_facts(root: &Path, files: &[PathBuf]) -> Result<ProfilesFacts, Words
                     extends,
                 });
             }
-            // Each language's words of the read in that language (a limit's detail is in it).
-            Err(_) => unreadable.push(Unreadable {
+            Err(error) => unreadable.push(Unreadable {
                 path: shown,
                 reason: super::spoken(|lang| {
-                    match hbs_workspace::read_profile_chain_in(path, &[], lang) {
-                        Err(error) => project_diagnostic(Some(root), error.message_in(lang)),
-                        Ok(_) => StatusWord::OutcomeUnknown.text(lang).to_owned(),
-                    }
+                    error.message_with_paths(lang, |path| {
+                        fact_location(Some(root), path, lang.label("DUT profile", "DUT 프로필"))
+                    })
                 }),
             }),
         }
@@ -861,7 +864,7 @@ fn benches_facts(root: &Path, files: &[PathBuf]) -> Result<BenchesFacts, Words> 
     let mut unreadable = Vec::new();
     for path in files {
         let (shown, name) = picked(root, path, ".bench.toml")?;
-        match hbs_workspace::saved_bench_devices(path) {
+        match hbs_workspace::saved_bench_devices(path, Path::new(shown.as_str())) {
             Ok(devices) => {
                 let mut listed = Vec::with_capacity(devices.len());
                 for (device, driver) in devices {
@@ -879,9 +882,7 @@ fn benches_facts(root: &Path, files: &[PathBuf]) -> Result<BenchesFacts, Words> 
             }
             Err(reason) => unreadable.push(Unreadable {
                 path: shown,
-                reason: super::spoken(|lang| {
-                    project_diagnostic(Some(root), reason.text(lang).to_owned())
-                }),
+                reason: super::localized(&reason),
             }),
         }
     }

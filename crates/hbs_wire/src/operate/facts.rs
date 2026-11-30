@@ -15,8 +15,6 @@ mod page;
 #[path = "test_list.rs"]
 mod test_list;
 pub use test_list::TestListPage;
-#[path = "fact_privacy.rs"]
-mod privacy;
 
 use std::num::{NonZeroU32, NonZeroU64};
 
@@ -718,7 +716,7 @@ impl Facts {
     /// The facts object with every item of its page (`cut` `None`), or with the first `cut`
     /// items only (7: a page cut to fit the line).
     fn encode(&self, cut: Option<usize>) -> Result<String, WireError> {
-        privacy::mask(json::object(|out| write_facts(self, cut, out))?)
+        json::object(|out| write_facts(self, cut, out))
     }
 
     /// The number of items a cut counts, for the facts whose page can be cut: the tests of

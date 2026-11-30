@@ -591,7 +591,6 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
             r#"{"status":"requested","via":"ledger"}"#.to_owned(),
         ),
     ];
-    assert_path_is_private(Facts::GetState(look_state())).unwrap();
     let mut rows: Vec<usize> = cases.iter().map(|(facts, _)| facts.index()).collect();
     rows.push(Facts::GetState(look_state()).index());
     rows.push(Facts::GetRun(None).index());
@@ -612,105 +611,39 @@ fn the_facts_of_every_operation_are_the_columns_members_in_order() {
             panic!("not performed");
         };
         assert_eq!(written.get(), expected, "{}", facts.name());
-        assert_path_is_private(facts).unwrap();
     }
-}
-
-/// Exercise every typed route that can carry text; a newly added operation must be classified.
-fn assert_path_is_private(mut facts: Facts) -> Result<(), OperateError> {
-    let path = r"C:\EXAMPLE\private-leaf";
-    let field = || text(path);
-    match &mut facts {
-        Facts::GetState(s) => s.project = Some(field()),
-        Facts::ListTests(s) => s.files[0].path = field(),
-        Facts::GetDiagnostics(s) => s.diagnostics[0].excerpt = path.into(),
-        Facts::GetPlan(s) => s.plan = path.into(),
-        Facts::GetRun(Some(s)) => s.file = field(),
-        Facts::GetRecord(s) => s.dut = field(),
-        Facts::ListRecords(s) => s.records[0].id = field(),
-        Facts::ListPacks(s) => s.problems[0].en = path.into(),
-        Facts::ListProfiles(s) => s.profiles[0].extends.push(field()),
-        Facts::ListBenches(s) => s.benches[0].devices[0].driver = field(),
-        Facts::OpenFolder { project }
-        | Facts::OpenExample { project }
-        | Facts::NewProject { project, .. } => *project = field(),
-        Facts::OpenDocument { path, .. }
-        | Facts::NewTest { path }
-        | Facts::SaveDocument { path }
-        | Facts::ExportRecord { path }
-        | Facts::ReplayPlan { path, .. }
-        | Facts::SetBreakpoint { path, .. } => *path = field(),
-        Facts::ImportTest { target } | Facts::ExportTest { target } => *target = field(),
-        Facts::ChooseDut { profile } => *profile = field(),
-        Facts::ChooseBench { bench } | Facts::BenchConnect { bench, .. } => *bench = field(),
-        Facts::StartSimulation(s) | Facts::StartBenchRun { started: s, .. } => {
-            s.engine_run = field()
-        }
-        Facts::BenchDiscover { driver, .. } => *driver = field(),
-        Facts::BenchPreflight { problems } => problems[0].text.ko = path.into(),
-        Facts::BenchClose { state } => state.ko = path.into(),
-        Facts::SetSetting { value, .. } => *value = SettingInput::Text(path.into()),
-        Facts::GetRun(None)
-        | Facts::ChooseTarget { .. }
-        | Facts::DebugControl
-        | Facts::PauseRun
-        | Facts::StopRun
-        | Facts::MakeSafe { .. } => return Ok(()),
-    }
-    let op = operation_of(&facts);
-    let approval = if op.grade().needs_approval() {
-        Approval::Asked
-    } else {
-        Approval::None
-    };
-    let outcome = performed(&op, 1, approval, &facts)?;
-    let line = encode_outcome(&id("op:1"), &outcome)?;
-    assert!(!line.contains("private-leaf"), "{}", facts.name());
-    assert!(line.contains("[path withheld]"), "{}", facts.name());
-    Ok(())
 }
 
 #[test]
-fn all_fact_encodings_mask_absolute_paths_including_embedded_and_opaque_fields() {
-    let secret = r"C:\EXAMPLE private\private-leaf";
-    let cases = [
-        Facts::ExportTest {
-            target: text(secret),
-        },
-        Facts::ListPacks(PacksFacts {
-            packs: vec![],
-            problems: vec![words(
-                &format!("problem at {secret}"),
-                r"\\EXAMPLE\share\private-leaf",
-            )],
-        }),
-        Facts::ListRecords(RecordsFacts {
-            total: 1,
-            offset: 0,
-            records: vec![RecordEntry {
-                id: text("record"),
-                started_utc: Fact::Known(text("time")),
-                target: Fact::Known(Source::Simulated),
-                exit_code: None,
-                complete: None,
-                started_by: Fact::Known(Some(StartedByRecord::Unrecognized(
-                    r#"{"source":[{"\u0043:/private-leaf":1}]}"#.into(),
-                ))),
-                unreadable: None,
-            }],
-        }),
+fn project_test_titles_survive_both_page_measurement_and_encoding() {
+    let titles = [
+        "Mode // nominal",
+        r"원격:\\EXAMPLE\share\fixture",
+        r"Local C:\EXAMPLE\fixture",
     ];
-    for facts in cases {
-        let op = operation_of(&facts);
-        let approval = if op.grade().needs_approval() {
-            Approval::Asked
-        } else {
-            Approval::None
-        };
-        let outcome = performed(&op, 1, approval, &facts).unwrap();
-        let line = encode_outcome(&id("op:1"), &outcome).unwrap();
-        assert!(!line.contains("private-leaf"), "{}", facts.name());
-        assert!(line.contains("[path withheld]"));
+    let mut page = hbs_wire::operate::TestListPage::new(1).unwrap();
+    assert!(page.file(text("tests/a.hbt"), Basis::Saved, None).unwrap());
+    for title in titles {
+        assert!(
+            page.test(TestEntry {
+                id: None,
+                title: title.to_owned(),
+                tags: Fact::Known(vec![]),
+                line: line(1),
+            })
+            .unwrap()
+        );
+    }
+    let facts = Facts::ListTests(page.finish());
+    let out = performed(&operation_of(&facts), 1, Approval::None, &facts).unwrap();
+    let hbs_wire::operate::Outcome::Performed { facts, .. } = out else {
+        panic!("not performed")
+    };
+    let value: serde_json::Value = serde_json::from_str(facts.get()).unwrap();
+    let rows = value["files"][0]["tests"].as_array().unwrap();
+    assert_eq!(rows.len(), titles.len());
+    for (row, title) in rows.iter().zip(titles) {
+        assert_eq!(row["title"].as_str().unwrap().as_bytes(), title.as_bytes());
     }
 }
 
@@ -978,7 +911,6 @@ fn count(verdict: Word, n: u64) -> VerdictCount {
 fn get_run(run: Option<RunFacts>) -> Result<String, OperateError> {
     let facts = Facts::GetRun(run);
     let outcome = performed(&Operation::GetRun, 1, Approval::None, &facts)?;
-    assert_path_is_private(facts)?;
     let hbs_wire::operate::Outcome::Performed { facts, .. } = outcome else {
         panic!("not performed");
     };

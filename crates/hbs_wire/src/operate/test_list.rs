@@ -24,7 +24,6 @@ impl TestListPage {
     }
 
     fn add(&mut self, json: String, comma: bool) -> Result<bool, OperateError> {
-        let json = privacy::mask(json)?;
         self.channel += json.len() + usize::from(comma);
         self.mcp += json::escaped(&json).len() - 2 + usize::from(comma);
         Ok(self.channel <= crate::operate::CHANNEL_LINE_BYTES

@@ -97,7 +97,7 @@ pub use analysis::{
     CHECK_LAYERS, CheckLayer, DocumentAnalysis, Finding, FixState, Freshness, LayerReason,
     LayerState, Now, OutlineEntry, OutlineKind, PackNote, ProcedureProblem, ProfileProblem,
     ProjectFileFault, ReviewContext, ReviewIssue, SourceToken, TokenClass, TomlTokenClass,
-    freshness, layer_reason_text_in, layer_reason_with_cause_in,
+    freshness, layer_reason_text_in, layer_reason_with_cause_in, layer_reason_with_paths,
 };
 pub use change::{ChangeCause, ChangeSpan, DocumentChange, EditMerge};
 pub use completion::{CompletionItem, CompletionList, CompletionRequest, ItemPack};
