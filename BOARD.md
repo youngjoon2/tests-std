@@ -117,7 +117,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | FU3-CONF | 제품 드라이버로 적합성을 돌리는 시험 열다섯이 같은 시험 바이너리 안에서 혼자 돈다(`hbs_testkit::supervise_alone`), 대역 DLL의 경합(J82, J83). 시험만 | n1, Opus | merged(main baf777ae, 전체 gate PASS 6,722) | — |
 | FU3-REVIEW | 독립 리뷰: main 66de98ec 이후 전체. 렌즈 넷 모두 수정 필요(A 차단 1·주요 2·경미 4, B 주요 2·경미 2, C 주요 2·경미 23, D 주요 1·경미 6). 판정 `packages/FU3-REVIEW/judgment.md`(J84~J87) | — | 끝 | 고침 넷 |
 | FU3-FIX-A | AI 조작 글의 절대 경로(차단 A-F1), 경로 거부의 까닭과 재분석 지점(J85), 실행 파일 이름, 진단의 층 이유, 계약 표면(D-F1), 시험 C-F18~F21·F25 | g1, Opus | running(base baf777ae) | 렌즈 A의 별도 검토 → 병합 |
-| FU3-FIX-B | 도구 줄 겹침(J86), 잘린 덩이 툴팁(J87), 첨부 줄, 팩 글 한 곳, Timeline 역할 크기(J80), 프로젝트 범위 신선도(J81), 뷰 시험 C-F2·F11~F17·F22·F24, 뷰 계약 D-F2·F3 | g2, Opus | running(base baf777ae) | 인수 → 병합 |
+| FU3-FIX-B | 도구 줄 겹침(J86), 잘린 덩이 툴팁(J87), 첨부 줄, 팩 글 한 곳, Timeline 역할 크기(J80), 프로젝트 범위 신선도(J81), 뷰 시험 C-F2·F11~F17·F22·F24, 뷰 계약 D-F2·F3 | g2, Opus | merged(main 3495a78a. 끝 c4ce15c7, main 사본 핵심 gate PASS, J88) | 물결 끝의 전체 gate |
 | FU3-FIX-C | 끝 코드 글(A-F6), 빈 글 채움(A-F7), 감독기 밖 시험(C-F1), gate third-party 배선과 스크립트 시험(C-F3·F4), 심장박동·기다림·끝 코드 시험(C-F5~F10), fixture(C-F23) | n1, Opus | running(base baf777ae) | 인수 → 병합 |
 | FU3-FIX-D | 문서: 설명서 AI 줄(D-F4), lead.md·CLAUDE.md의 Codex 예외(D-F5), 목차(D-F6), 기능 사양서(D-F7), 이어받기 안내의 병합 커밋(J81), FU3-CONF 문서 몫(J83), 고침 셋의 문서 몫 | 그 뒤 | 대기 | 고침 셋 병합 뒤 |
 
