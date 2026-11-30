@@ -25,6 +25,12 @@
 - 시험은 디버그 실행이 끝나기를 기다리는 동안 응답 신호를 보내지 않는다. 실행이 3초 임대보다 길어지면 엔진이 제어 상실로 끝낸다.
 - 기대: 시험이 재려는 사건(사람의 정지)이 실행의 끝을 정하고, 부하가 판정을 바꾸지 않는다.
 
+### L2 팩 적합성 시험의 기한(주도 세션의 FU3-PLAN 인수 gate에서 나옴)
+
+- 주도 세션의 main 사본 핵심 gate(FU3-PLAN 트리, `crate hbs_cli`로 돈 시험)에서 `pack_commands::shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator`가 실패했다(`crates/hbs_cli/tests/pack_commands/mod.rs:163`). 같은 PC에서 다른 빌드와 시험이 함께 돌았다.
+- 관찰: `templates/slcan_can`의 `can@1 base declared_base step 3: conformance_failed (… "outcome_unknown" … "normal open: bus state unconfirmed; absolute exchange deadline" …)`.
+- 기대: 부하가 판정을 바꾸지 않는다(`AGENTS.md` 12절). 제품 기한과 상수는 바꾸지 않는다. 시험 쪽에서 사건으로 정할 수 없으면 그 까닭을 보고에 적는다.
+- 같은 꼴(적합성 연결의 기한 `LIMIT`에 기대는 시험)도 이름을 적는다.
 ## 계약의 문제에 대한 판정 (J75, J76)
 
 - 열린 벤치 연결을 "쥔 것"으로 친 경계: 받아들인다(J75). 계약의 「FU3-ENG가 정함」을 「주도 세션 판정 J75」로 고친다.
