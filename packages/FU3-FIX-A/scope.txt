@@ -1,0 +1,19 @@
+# FU3-FIX-A: independent review fixes, AI operate path words, path containment reasons, run file names, contract surfaces (J84, J85)
+base baf777ae1c651f362e49959613a56c718b08ebd2
+path crates/hbstudio/**
+path crates/hbs_files/**
+path crates/hbs_workspace/**
+path crates/hbs_runs/**
+path crates/hbs_wire/**
+path crates/hbs_assist/**
+path crates/hbs_view_run/**
+path docs/interfaces/hbs_control_mcp.md
+path docs/interfaces/hbs_files.md
+path docs/interfaces/hbs_workspace.md
+path docs/interfaces/hbs_runs.md
+path docs/interfaces/hbs_wire.md
+path docs/interfaces/hbs_view_run.md
+path docs/interfaces/hbstudio.md
+path docs/interfaces/hbs_assist.md
+protected crates/hbstudio/Cargo.toml
+crate hbs_cli
