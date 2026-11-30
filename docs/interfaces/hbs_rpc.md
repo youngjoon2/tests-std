@@ -754,3 +754,23 @@ empty_environment_child_has_exactly_the_os_system_root는 자식의 환경이 �
 ## 5단계 계약 39 · 코드 명령
 
 Server의 역방향 요청은 Connection과 동일한 유한 pending 표와 쓰기 차선을 쓴다. 반대 방향의 요청이 같은 ID를 써도 원래 pending을 완료시키지 않는다. EOF·전송 실패가 남은 요청을 깨우며 호출자가 자동으로 재전송하지 않는다. [손 기준과 묶음 D](hbs_wire.md#32-계약-39--코드-명령의-묶음-d)
+
+## 사람이 읽는 글 (꾸러미 FU3-ENG 수정 회차 F4)
+
+이 크레이트의 값을 사람이 읽는 글은 여기 한 곳에서 짓는다(`src/said.rs`). 앱의 화면(`hbs_engine_client`의 `EngineEnd::detail_in`, `ClientError`의 세부), `hbs_cli`의 콘솔(엔진 제어의 `hbs: Engine control: Unavailable (…)` 줄), `hbs_link`의 적합성 실패와 명령 연결의 `words`가 같은 사실을 같은 낱말로 말하게 하려는 것이다. 앞에는 세 크레이트가 같은 글을 따로 지어 낱말이 갈렸다(`Input closed` / `입력 닫힘`과 `Standard input closed` / `표준 입력이 닫힘`, UTF-8이 아닌 발췌의 꼴 같은 것).
+
+- 이 크레이트는 언어를 고르지 않는다. 사람의 낱말은 `(영어, 한국어)`의 짝이고, 부르는 쪽이 제 언어의 고르개를 준다: `pub type Labels = fn(&'static str, &'static str) -> &'static str`(`hbs_schema`의 `Language::labels()`가 이 꼴이다). 의존은 늘지 않는다.
+- 운영체제와 상대가 쓴 글은 쓴 그대로다. 값의 `Debug` 꼴은 글에 들지 않는다. `ErrorKind`는 부르는 쪽의 분류이지 낱말이 아니라 넣지 않는다.
+
+| 값 | 글 |
+|---|---|
+| `Error::said()` | `<operation> · <detail>`, 경로가 있으면 ` · <path>`, 발췌가 있으면 ` · <발췌>`. UTF-8이 아닌 발췌는 바이트마다 ` <16진 두 자리>`(` · ` 없이). 언어와 상관없다 |
+| `EndReason::said(labels)` | `StdoutClosed` `Standard output closed` / `표준 출력이 닫힘`, `OwnerDropped` `Connection owner closed` / `연결 소유자가 닫힘`, `InputClosed` `Standard input closed` / `표준 입력이 닫힘`, `Fault(error)`는 `error.said()` |
+| `RequestError::said(labels)` | `No response: <끝 사유>` / `응답 없음: <끝 사유>` |
+| `Reaped::said(labels)` | `Exit code <n>` / `종료 코드 <n>`, 코드 없음 `Exit code unknown` / `종료 코드 알 수 없음`, `StillRunning` `Still running after the limit` / `한도가 지나도 실행 중`, `Failed(error)`는 `error.said()` |
+| `StderrLoss::said(labels)` | `Discarded stderr bytes: <n>` / `버린 표준 오류 바이트: <n>`. 넘쳐 아래 한계인 수는 뒤에 ` or more` / ` 이상` |
+| `DropCount::said(labels)` | `Discarded messages / faults: <messages> / <faults>` / `버린 메시지 / 형식 위반: <messages> / <faults>`. 넘침은 위와 같다 |
+| `Event::said(labels)` | 메시지는 받은 줄, stderr는 그 바이트(UTF-8이 아닌 바이트는 U+FFFD), 그 밖은 위의 글 |
+
+- `Display`(`<operation>: <ErrorKind>: <detail> (<path>) [excerpt: …]`)는 그대로다. 그것을 바이트로 지니는 곳(`hbs_link`의 명령 연결이 기록에 주는 `Fault::detail`)이 있어서다.
+- 시험: `said::tests::the_values_of_the_transport_are_said_in_words`(손으로 쓴 글: 두 언어, 발췌의 두 꼴, 아래 한계).

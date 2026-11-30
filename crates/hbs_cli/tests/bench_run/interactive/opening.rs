@@ -242,7 +242,7 @@ fn bus_on_is_recorded_before_the_byte_reply_and_only_an_independent_off_read_cle
     peer.hold_reply(2);
     let mut client = Client::open(&case.folder);
     let id = client.send(c::Method::Connect, &files);
-    peer.wait_received(2);
+    let peer = client.received(peer, 2);
     let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
     let entries = store.bus_opens().unwrap();
     assert_eq!(entries.len(), 1);

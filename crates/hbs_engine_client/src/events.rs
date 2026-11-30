@@ -69,7 +69,12 @@ impl ControlEvents {
                         self.end(EngineEnd::Transport(EndReason::Fault(hbs_rpc::Error {
                             kind: hbs_rpc::ErrorKind::QueueFull,
                             operation: "engine events".into(),
-                            detail: format!("unexpected dropped control events: {count:?}"),
+                            // An error's detail has no language: the count's English words
+                            // (`DropCount::said`), not its `Debug` form (FU3-ENG F4).
+                            detail: format!(
+                                "unexpected dropped control events: {}",
+                                count.said(|english, _| english)
+                            ),
                             path: None,
                             excerpt: Vec::new(),
                         })))

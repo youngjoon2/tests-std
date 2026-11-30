@@ -74,9 +74,8 @@ fn explicit_safety(position: Position) {
         };
         Some(r.run)
     };
-    if end {
-        peer.wait_received(27); // ID?, START, release STOP, device.safe STOP, confirmation STATE?
-    }
+    // ID?, START, release STOP, device.safe STOP, confirmation STATE?
+    let peer = if end { client.received(peer, 27) } else { peer };
     if position == Position::Running {
         while !client
             .notices
@@ -311,7 +310,7 @@ fn an_unwritable_live_record_drives_safety_without_a_tail_or_another_run() {
     let c::StartReply::Started(started) = client.ok(c::Method::Start, &start) else {
         panic!("did not accept selection")
     };
-    peer.wait_received(10);
+    let peer = client.received(peer, 10);
     assert_eq!(store.survivors().unwrap().len(), 1);
     assert_eq!(store.device_locks().unwrap().len(), 1);
     let directory = Path::new(&started.directory);

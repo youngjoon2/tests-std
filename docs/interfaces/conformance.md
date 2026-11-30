@@ -22,11 +22,11 @@ judge(key, vectors, results)는 ConformanceReport를 준다. VectorResult는 정
 
 2절의 실패 글(`StepFailure`의 `detail.text`), 상대의 거부 글, 실행 준비·벡터 자료의 거부 글에 다른 크레이트 값의 `Debug` 꼴이 들지 않는다(handover 3.4 「FU-ENG 남은 것 3」). 앞에는 `hbs_rpc` 오류의 `to_string()`(그 안의 종류도 `Debug` 꼴)과 전송 복호 오류의 `{:?}`가 그대로 들었다.
 
-- `hbs_rpc` 오류는 그 작업과 원문(`hbs_link::words::rpc_error`), 연결의 끝·응답 없음·프로세스의 끝·버린 수는 고른 언어의 글(`end_reason_in`, `request_error_in`, `reaped_in`, `event_in`)이다.
-- 전송의 부호화·복호 오류는 `WireError::message_in`, 값이 선언 타입으로 읽히지 않은 것은 `value_fault_in`, 양의 계산은 `quantity_fault_in`, 벡터 자료의 양은 `QuantityParseError::message_in`이다. 모르는 응답 필드는 이름을 `, `로 잇는다.
+- `hbs_rpc` 오류는 그 작업과 원문, 연결의 끝·응답 없음·프로세스의 끝·버린 수는 고른 언어의 글이고, 모두 `hbs_rpc`가 짓는다(`Error::said`, `EndReason::said` 들, `hbs_rpc.md`의 「사람이 읽는 글」, 수정 회차 F4).
+- 전송의 부호화·복호 오류는 `WireError::message_in`, 값이 선언 타입으로 읽히지 않은 것은 `value_fault_in`(받은 원문), 양의 계산은 `quantity_fault_in`(두 차원, 수의 오류), 벡터 자료의 양은 `QuantityParseError::message_in`이다. 원문의 사실은 남는다(F5). 모르는 응답 필드는 이름을 `, `로 잇는다.
 - 독립 쌍둥이와 다른 값은 `<이름>=<전송 철자>`를 `, `로 잇는다(`independent twin differs: expected …, actual …; received …`). 철자는 인자 노트와 같은 `Run::shown`이다.
 - 원인의 종류, 전송 낱말, 드라이버와 시뮬레이터가 답에 실은 원문은 그대로다. 저장하는 것은 앞처럼 능력별 수준뿐이다.
-- 시험: `hbs_link`의 `words::tests`, 2절의 시험(`independent twin differs`를 담는 실패 글).
+- 시험: `hbs_link`의 `words::tests`, 2절의 시험(`independent twin differs`를 담는 실패 글), 대표 사례의 글(F6): 상대 레지스터의 양(`conformance_peer::modbus`의 `the_peers_register_spelling_and_expected_bytes_are_fx_fmts_hand_bytes`: `1 A`를 볼트 레지스터에 쓰면 `상대: 레지스터의 양: 차원이 다르다: current와 voltage`), 벡터 자료의 양(`vectors::a_quantity_the_vectors_cannot_read_is_said_in_words`: `vector line 5: Unknown unit missing`).
 
 ## 3. 독립성과 이름 붙은 한계
 

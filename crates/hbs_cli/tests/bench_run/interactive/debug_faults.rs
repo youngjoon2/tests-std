@@ -12,7 +12,7 @@ fn exercise(scenario: &str) {
     let case = Case::new(&support::case_folder());
     let journal = case.folder.join("debug-equipment.bytes");
     let device_exits = hbs_testkit::TestSignal::new().unwrap();
-    let peer = if fault == "resumed_late" {
+    let mut peer = if fault == "resumed_late" {
         let exe = case.install.driver_std();
         fs::copy(support::built("hbs-peer.exe"), exe).unwrap();
         fs::write(
@@ -208,8 +208,8 @@ fn exercise(scenario: &str) {
                     args: Vec::new(),
                 },
             );
-            let peer = peer.as_ref().unwrap();
-            peer.wait_received(11);
+            let waited = client.received(peer.take().unwrap(), 11);
+            let peer = peer.insert(waited);
             for op in [
                 c::DebugOperation::Continue,
                 c::DebugOperation::StepIn,

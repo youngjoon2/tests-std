@@ -17,6 +17,7 @@ mod process;
 mod protocol;
 mod queue;
 mod rpc;
+mod said;
 mod server;
 mod stamp;
 mod task;
@@ -38,6 +39,7 @@ pub use rpc::{
     Connection, EndReason, Event, Events, PendingResponse, Receipt, RequestError, StderrLoss,
     connect,
 };
+pub use said::Labels;
 pub use serde_json::value::RawValue;
 pub use server::{Server, serve_stdio};
 pub use stamp::{ProcessStamp, Recorded, RecordedLife, end_recorded, own_stamp, recorded_life};

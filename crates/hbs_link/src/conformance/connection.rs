@@ -1,7 +1,8 @@
 //! Lossless, deadline-bounded process exchanges for the isolated conformance session.
-//! A fault of the transport is said by its words (`crate::words`), never its `Debug` form.
+//! A fault of the transport is said by `hbs_rpc`'s own words of it (`Error::said` and the others),
+//! never its `Debug` form.
 use super::{TunnelCall, peer::Peer};
-use crate::{text::language, words};
+use crate::text::language;
 use futures::{Stream, future::poll_fn};
 use hbs_rpc::{
     Connection, DevicePolicy, Event, Events, Intake, LaunchSpec, Message, MessageKind,
@@ -93,7 +94,7 @@ impl Child {
         ));
         let (connection, events, capture) = wait_until(&mut launch, LIMIT)
             .map_err(|_| human!("process launch deadline", "프로세스를 띄우는 기한이 지났다"))?
-            .map_err(|error| words::rpc_error(&error))?;
+            .map_err(|error| error.said())?;
         Ok(Self {
             connection,
             events,
@@ -121,7 +122,7 @@ impl Child {
         let response = self
             .connection
             .request_in(crate::session::lane(method), method.as_str(), Some(&raw))
-            .map_err(|error| words::rpc_error(&error))?;
+            .map_err(|error| error.said())?;
         Ok(Pending {
             response,
             started: Instant::now(),
@@ -162,10 +163,10 @@ impl Child {
         let mut receipt = self
             .connection
             .notify_in(lane, method.as_str(), Some(&raw))
-            .map_err(|error| words::rpc_error(&error))?;
+            .map_err(|error| error.said())?;
         wait_until(&mut receipt, LIMIT)
             .map_err(|_| human!("notification write deadline", "알림을 쓰는 기한이 지났다"))?
-            .map_err(|error| words::rpc_error(&error))
+            .map_err(|error| error.said())
     }
 
     fn account(&mut self, count: usize) -> Result<(), String> {
@@ -255,15 +256,15 @@ impl Child {
                 return Err(human!(
                     "conformance process stream ended: {}",
                     "적합성 프로세스의 흐름이 끝났다: {}",
-                    words::end_reason_in(&reason, language())
+                    reason.said(language().labels())
                 ));
             }
-            Event::Fault(error) => return Err(words::rpc_error(&error)),
+            Event::Fault(error) => return Err(error.said()),
             Event::Dropped(count) => {
                 return Err(human!(
                     "conformance protocol observation dropped: {}",
                     "적합성 프로토콜 관찰을 버렸다: {}",
-                    words::event_in(&Event::Dropped(count), language())
+                    count.said(language().labels())
                 ));
             }
         }
@@ -288,7 +289,7 @@ impl Child {
             match wait_until(&mut next, left).map_err(|_| request_deadline())? {
                 Ok(event) => self.event(event, reply)?,
                 Err(answer) => {
-                    return answer.map_err(|error| words::request_error_in(&error, language()));
+                    return answer.map_err(|error| error.said(language().labels()));
                 }
             }
         }
@@ -388,7 +389,7 @@ impl Child {
                 Err(answer) => {
                     let answer = match answer {
                         Ok(message) => message.raw().to_owned(),
-                        Err(error) => words::request_error_in(&error, language()),
+                        Err(error) => error.said(language().labels()),
                     };
                     return Err(human!(
                         "request completed before its byte barrier: {}",
@@ -426,7 +427,7 @@ impl Child {
                         .map_err(|_| {
                             human!("EOF stderr deadline", "EOF 뒤 stderr를 받는 기한이 지났다")
                         })?
-                        .map_err(|e| words::rpc_error(&e))?;
+                        .map_err(|e| e.said())?;
                     self.account(bytes.len())?;
                     self.diagnostics = bytes;
                 }
@@ -440,7 +441,7 @@ impl Child {
             other => Err(human!(
                 "EOF process result: {}",
                 "EOF 뒤 프로세스의 결과: {}",
-                words::reaped_in(&other, language())
+                other.said(language().labels())
             )),
         }
     }
@@ -456,8 +457,8 @@ impl Child {
             Err(original) => {
                 let mut end = Box::pin(self.connection.terminate());
                 let result = match wait_until(&mut end, LIMIT) {
-                    Ok(Ok(exit)) => words::reaped_in(&Reaped::Exited(exit), language()),
-                    Ok(Err(error)) => words::rpc_error(&error),
+                    Ok(Ok(exit)) => Reaped::Exited(exit).said(language().labels()),
+                    Ok(Err(error)) => error.said(),
                     Err(_) => language()
                         .label("No end within the limit", "한도 안에 끝나지 않았다")
                         .to_owned(),

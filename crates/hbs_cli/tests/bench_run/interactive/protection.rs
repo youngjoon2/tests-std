@@ -211,7 +211,7 @@ fn safety_requested_while_arming_cancels_the_device_exchange_before_safing() {
     let mut approval = approve(&open);
     approval.unverified_safety = vec!["psu".into()];
     let arm = client.send(c::Method::Arm, &approval);
-    peer.wait_received(awaiting);
+    let peer = client.received(peer, awaiting);
     let safe = client.send(c::Method::MakeSafe, &id);
     // The interrupted arm and the safety request are outstanding together.
     // A response may also arrive while we are observing the phase transition.

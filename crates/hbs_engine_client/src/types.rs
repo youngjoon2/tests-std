@@ -99,44 +99,17 @@ impl ProtocolFault {
         }
     }
 }
-fn rpc_detail(error: &hbs_rpc::Error) -> String {
-    let mut detail = format!("{} · {}", error.operation, error.detail);
-    if let Some(path) = &error.path {
-        detail.push_str(&format!(" · {}", path.display()));
-    }
-    if !error.excerpt.is_empty() {
-        match std::str::from_utf8(&error.excerpt) {
-            Ok(raw) => detail.push_str(&format!(" · {raw}")),
-            Err(_) => {
-                use std::fmt::Write;
-                for byte in &error.excerpt {
-                    let _ = write!(detail, " {byte:02x}");
-                }
-            }
-        }
-    }
-    detail
-}
 impl EngineEnd {
     /// The observed cause in `lang`, independently of any run outcome. There is no default
-    /// language: the displaying layer passes its window's (S7-LANG4).
+    /// language: the displaying layer passes its window's (S7-LANG4). A transport's end is said
+    /// in `hbs_rpc`'s own words of it (`EndReason::said`, package FU3-ENG F4), the one place
+    /// they are made.
     pub fn detail_in(&self, lang: hbs_schema::language::Language) -> String {
         match self {
             Self::Unknown => hbs_schema::language::StatusWord::Unknown.text(lang).into(),
             Self::Remote(error) => remote_detail(lang, error),
             Self::Protocol(fault) => fault.detail_in(lang),
-            Self::Transport(reason) => match reason {
-                hbs_rpc::EndReason::StdoutClosed => lang
-                    .label("Standard output closed", "표준 출력이 닫힘")
-                    .into(),
-                hbs_rpc::EndReason::OwnerDropped => lang
-                    .label("Connection owner closed", "연결 소유자가 닫힘")
-                    .into(),
-                hbs_rpc::EndReason::InputClosed => lang
-                    .label("Standard input closed", "표준 입력이 닫힘")
-                    .into(),
-                hbs_rpc::EndReason::Fault(error) => rpc_detail(error),
-            },
+            Self::Transport(reason) => reason.said(lang.labels()),
         }
     }
 }
@@ -343,7 +316,7 @@ impl ClientError {
     /// language: the displaying layer passes its window's (S7-LANG4).
     pub fn detail_in(&self, lang: hbs_schema::language::Language) -> String {
         match self {
-            Self::Launch(error) | Self::Transport(error) => rpc_detail(error),
+            Self::Launch(error) | Self::Transport(error) => error.said(),
             Self::Protocol(fault) => fault.detail_in(lang),
             Self::Remote(error) => remote_detail(lang, error),
             Self::Ended(reason) => reason.detail_in(lang),

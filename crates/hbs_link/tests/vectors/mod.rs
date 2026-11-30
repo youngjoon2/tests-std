@@ -68,6 +68,15 @@ fn malformed_data_is_not_empty_success_and_bounds_do_not_truncate() {
     assert!(decode_vectors(&format!("{SAMPLE}{body}")).is_err());
 }
 
+/// FU3-ENG E4, F6: a vector's quantity that does not parse is said in the parser's words, with
+/// what was written, not in its `Debug` form. The slip: the parse error's variant and braces.
+#[test]
+fn a_quantity_the_vectors_cannot_read_is_said_in_words() {
+    let error = decode_vectors(&SAMPLE.replace("2 s", "2 missing")).unwrap_err();
+    // Line 5 is the `arg` line; no language is selected in this target, so the words are English.
+    assert_eq!(error.detail, "vector line 5: Unknown unit missing");
+}
+
 #[test]
 fn arguments_and_explicit_safe_entries_keep_the_written_types_and_plan() {
     let text = "hbs-vectors 1\nvector|values|raw@1|group:exchange|*\ninvoke|verb|write\narg|data|bytes|00 ff\narg|count|int|-2\narg|enabled|bool|false\narg|label|text|exact text\narg|mode|word|off\narg|at|address|18446744073709551615\nsafe-plan|7\nentry|0|off|10|20\nhealth\nkick\ncancel\nsubscribe|data\ncredit\nmark\nformat|no twin declaration\nreply|literal answer\nerror|outcome_unknown\nend\n";

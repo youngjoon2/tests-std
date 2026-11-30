@@ -410,8 +410,24 @@ fn exercise(name: &str, heartbeat: bool, closed: bool) {
     );
     let credit = frames.next().unwrap().replace('*', ID) + "\n";
     let finished = hbs_wire::control::Method::Finished.as_str();
+    // The control side's lease (FU3-ENG F3): a heartbeat when it is due, at the app's interval,
+    // whatever the engine writes, until the case's position (the step `Holding`, or the run's end
+    // in the closed case), so that load cannot end the rehearsal before it. From there the
+    // heartbeat case lets the lease run out and the others end the input. Before, no heartbeat
+    // went at all: a start slowed past 3 s lost its control first and took another path.
+    const HEARTBEAT: &[u8] =
+        include_bytes!("../../../../fixtures/s4/control/heartbeat.notification");
+    let interval = Duration::from_millis(500);
+    let mut due = std::time::Instant::now() + interval;
     loop {
-        let bytes = child.read_line();
+        let now = std::time::Instant::now();
+        if now >= due {
+            child.write(HEARTBEAT);
+            due = now + interval;
+        }
+        let Some(bytes) = child.read_line_before(due) else {
+            continue;
+        };
         let line = String::from_utf8_lossy(&bytes);
         if line.contains(finished) {
             assert!(closed, "ended before test position: {line}");

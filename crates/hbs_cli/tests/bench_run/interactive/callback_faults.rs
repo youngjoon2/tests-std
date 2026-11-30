@@ -204,12 +204,21 @@ fn exercise(fault: &str) {
             client.finished
         );
     }
+    // The input ends while the bench is still connected (and, for `eof`, while the run goes):
+    // not the control side's close (J73). A record that cannot be written ends the bench session
+    // itself; once its end is observed, the end of the input finds nothing held (0), whichever
+    // came first being an event, not a race (FU3-ENG F1, as `debug_faults` and `manual` do).
+    let code = if fault == "record" {
+        client.until_closed();
+        Some(0)
+    } else {
+        LOST_WHILE_HELD
+    };
     let ended = client.child.finish();
     drop(locked);
-    // The input ends while the bench is still connected (and, for `eof`, while the run goes).
     assert_eq!(
         ended.exit_code,
-        LOST_WHILE_HELD,
+        code,
         "{fault}: {}",
         String::from_utf8_lossy(&ended.stderr)
     );

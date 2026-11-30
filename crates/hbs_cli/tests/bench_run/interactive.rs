@@ -208,6 +208,38 @@ impl Client {
             }
         }
     }
+    /// Waits until `peer` received `count` bytes while the control stays alive (FU3-ENG F3): the
+    /// wait goes on its own thread, whose end closes a channel, and a heartbeat goes each half
+    /// second meanwhile, as `read` sends them. Before, the wait sent none: a bench or a run held
+    /// by an engine slowed past 3 s lost its control first. The peer comes back, its wait done.
+    fn received(
+        &mut self,
+        peer: hbs_testkit::LoopbackPeer,
+        count: usize,
+    ) -> hbs_testkit::LoopbackPeer {
+        let (done, ended) = std::sync::mpsc::channel::<()>();
+        let waiting = std::thread::spawn(move || {
+            let _done = done;
+            peer.wait_received(count);
+            peer
+        });
+        loop {
+            let now = std::time::Instant::now();
+            if now >= self.next_heartbeat {
+                self.child.write(include_bytes!(
+                    "../../../../fixtures/s4/control/heartbeat.notification"
+                ));
+                self.next_heartbeat = now + Duration::from_millis(500);
+            }
+            match ended.recv_timeout(self.next_heartbeat.saturating_duration_since(now)) {
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        waiting
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    }
     /// Reads until the engine says the bench session ended itself (an observation that it
     /// closed): from then on it holds no open bench (J73).
     fn until_closed(&mut self) {

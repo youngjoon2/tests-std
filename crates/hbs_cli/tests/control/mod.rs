@@ -7,26 +7,50 @@ use hbs_rpc::{
     wait_until,
 };
 use hbs_wire::{control as c, device::Body};
-use std::{ffi::OsString, fs, time::Duration};
+use std::{
+    ffi::OsString,
+    fs,
+    time::{Duration, Instant},
+};
 
 const FROZEN: &str = include_str!("../../../../fixtures/s3/control/c_handshake.transcript");
 const ENGINE: &str = include_str!("../../../../fixtures/s4/control/engine.transcript");
 const BOOT: &str = include_str!("../../../../fixtures/s3/control/c_s1_boot.transcript");
 const RECORD: &str = include_str!("../../../../fixtures/s2/runs/s1_boot.run.jsonl");
 const LIMIT: Duration = Duration::from_secs(30);
-/// How long a test waits for the engine's next event before it gives the engine a heartbeat:
-/// the app's interval (`hbs_engine_client::HEARTBEAT_INTERVAL_MS`), well inside the engine's
-/// 3 s lease.
-const HEARTBEAT_SLICE: Duration = Duration::from_millis(500);
+/// The app's heartbeat interval (`hbs_engine_client::HEARTBEAT_INTERVAL_MS`), well inside the
+/// engine's 3 s lease.
+const HEARTBEAT: Duration = Duration::from_millis(500);
 
-/// One heartbeat of the control side.
-fn heartbeat_now(connection: &Connection) {
-    connection
-        .notify(
-            c::Method::Heartbeat.as_str(),
-            Some(&c::Heartbeat {}.encode().unwrap()),
-        )
-        .unwrap();
+/// The control side's lease: a heartbeat when it is due, whatever else the engine writes, so a
+/// run slowed by load keeps its control and the event a case waits for decides its end (FU3-ENG
+/// F3). Before, a heartbeat went only after a quiet half second (none while progress kept coming
+/// or an answer was awaited), and some cases sent none.
+struct Lease {
+    due: Instant,
+}
+
+impl Lease {
+    fn new() -> Self {
+        Self {
+            due: Instant::now() + HEARTBEAT,
+        }
+    }
+
+    /// Sends the heartbeat when it is due; the time until the next one.
+    fn keep(&mut self, connection: &Connection) -> Duration {
+        let now = Instant::now();
+        if now >= self.due {
+            connection
+                .notify(
+                    c::Method::Heartbeat.as_str(),
+                    Some(&c::Heartbeat {}.encode().unwrap()),
+                )
+                .unwrap();
+            self.due = now + HEARTBEAT;
+        }
+        self.due.saturating_duration_since(now)
+    }
 }
 
 fn sent(text: &str, method: &str) -> Message {
@@ -138,8 +162,10 @@ fn lost_control(heartbeat: bool, immediate: bool) {
         },
     ))
     .unwrap();
+    let mut lease = Lease::new();
     call(
         &mut connection,
+        &mut lease,
         c::Method::Initialize,
         sent(STOP, c::Method::Initialize.as_str())
             .field("params")
@@ -161,7 +187,25 @@ fn lost_control(heartbeat: bool, immediate: bool) {
     if immediate {
         connection.close_stdin();
     }
-    let answer = wait_until(&mut pending, LIMIT).unwrap().unwrap();
+    // The EOF case keeps the lease on time until the simulator's ready line, whatever the engine
+    // writes, so that a run slowed by load is not a heartbeat loss (FU3-ENG E2, F3): the event
+    // decides the loss, not the product's 3 s lease. The heartbeat case lets the lease run out;
+    // the immediate case has no input left to send it on.
+    let keeps = !immediate && !heartbeat;
+    let mut slice = |connection: &Connection| {
+        if keeps {
+            lease.keep(connection)
+        } else {
+            HEARTBEAT
+        }
+    };
+    let until = Instant::now() + LIMIT;
+    let answer = loop {
+        assert!(Instant::now() < until, "no start answer");
+        if let Ok(answer) = wait_until(&mut pending, slice(&connection)) {
+            break answer.unwrap();
+        }
+    };
     let c::StartReply::Started(started) = c::StartReply::decode(answer.field("result").unwrap())
         .unwrap()
         .value
@@ -170,18 +214,11 @@ fn lost_control(heartbeat: bool, immediate: bool) {
     };
     let mut stderr = Vec::new();
     if !immediate {
-        let until = std::time::Instant::now() + LIMIT;
         loop {
-            // The EOF case keeps the control alive until the simulator's ready line, so that a
-            // slow start under load is not a heartbeat loss (FU3-ENG E2): the event decides the
-            // loss, not the product's 3 s lease. The heartbeat case lets the lease run out.
-            let event = match wait_until(&mut events.next(), HEARTBEAT_SLICE) {
+            let event = match wait_until(&mut events.next(), slice(&connection)) {
                 Ok(event) => event.unwrap(),
                 Err(_) => {
-                    assert!(std::time::Instant::now() < until, "no ready line");
-                    if !heartbeat {
-                        heartbeat_now(&connection);
-                    }
+                    assert!(Instant::now() < until, "no ready line");
                     continue;
                 }
             };
@@ -315,8 +352,10 @@ fn the_end_of_the_input_with_no_run_held_ends_the_engine_with_0() {
             },
         ))
         .unwrap();
+        let mut lease = Lease::new();
         call(
             &mut connection,
+            &mut lease,
             c::Method::Initialize,
             sent(STOP, c::Method::Initialize.as_str())
                 .field("params")
@@ -333,7 +372,12 @@ fn the_end_of_the_input_with_no_run_held_ends_the_engine_with_0() {
             start.tests[0].path = "tests/pass.hbt".to_owned();
             start.profile_chain[0].path = "duts/board_a.dut.toml".to_owned();
             start.output_parent = output.to_str().unwrap().to_owned();
-            let answer = call(&mut connection, c::Method::Start, &start.encode().unwrap());
+            let answer = call(
+                &mut connection,
+                &mut lease,
+                c::Method::Start,
+                &start.encode().unwrap(),
+            );
             let c::StartReply::Started(started) =
                 c::StartReply::decode(answer.field("result").unwrap())
                     .unwrap()
@@ -341,13 +385,12 @@ fn the_end_of_the_input_with_no_run_held_ends_the_engine_with_0() {
             else {
                 panic!("{}", answer.raw());
             };
-            let until = std::time::Instant::now() + LIMIT;
+            let until = Instant::now() + LIMIT;
             let finished = loop {
-                match wait_until(&mut events.next(), HEARTBEAT_SLICE) {
-                    Err(_) => {
-                        assert!(std::time::Instant::now() < until, "no run end");
-                        heartbeat_now(&connection);
-                    }
+                assert!(Instant::now() < until, "no run end");
+                let slice = lease.keep(&connection);
+                match wait_until(&mut events.next(), slice) {
+                    Err(_) => {}
                     Ok(Some(Event::Message(message))) if matches!(&message.kind, hbs_rpc::MessageKind::Notification { method } if method == c::Method::Finished.as_str()) =>
                     {
                         break c::Finished::decode(message.field("params").unwrap())
@@ -485,6 +528,7 @@ fn exercise_in(
         },
     ))
     .unwrap();
+    let mut lease = Lease::new();
     let mut replies = std::collections::VecDeque::new();
     let mut active = None;
     let mut stderr = Vec::new();
@@ -521,7 +565,7 @@ fn exercise_in(
                 _ => raw.to_owned(),
             };
             if matches!(message.kind, hbs_rpc::MessageKind::Request { .. }) {
-                let answer = call(&mut connection, method, &params);
+                let answer = call(&mut connection, &mut lease, method, &params);
                 if method == c::Method::Start
                     && let Ok(reply) = c::StartReply::decode(answer.field("result").unwrap())
                     && let c::StartReply::Started(started) = reply.value
@@ -541,20 +585,14 @@ fn exercise_in(
             let actual = if let Some(reply) = replies.pop_front() {
                 reply
             } else {
-                let until = std::time::Instant::now() + LIMIT;
+                let until = Instant::now() + LIMIT;
                 loop {
-                    assert!(std::time::Instant::now() < until, "missing {expected}");
-                    match wait_until(&mut events.next(), Duration::from_millis(500)) {
+                    assert!(Instant::now() < until, "missing {expected}");
+                    let slice = lease.keep(&connection);
+                    match wait_until(&mut events.next(), slice) {
                         Ok(Some(Event::Message(message))) => break message,
                         Ok(Some(Event::Stderr(bytes))) => stderr.extend(bytes),
-                        Err(_) => {
-                            connection
-                                .notify(
-                                    c::Method::Heartbeat.as_str(),
-                                    Some(&c::Heartbeat {}.encode().unwrap()),
-                                )
-                                .unwrap();
-                        }
+                        Err(_) => {}
                         other => panic!("{other:?}"),
                     }
                 }
@@ -741,8 +779,10 @@ fn start_refusals_carry_the_engines_words_in_both_languages() {
             },
         ))
         .unwrap();
+        let mut lease = Lease::new();
         let hello = call(
             &mut connection,
+            &mut lease,
             c::Method::Initialize,
             sent(STOP, c::Method::Initialize.as_str())
                 .field("params")
@@ -751,7 +791,12 @@ fn start_refusals_carry_the_engines_words_in_both_languages() {
         assert!(hello.field("result").is_some(), "{}", hello.raw());
         let mut replies = Vec::new();
         for (start, expected) in &usage {
-            let answer = call(&mut connection, c::Method::Start, &start.encode().unwrap());
+            let answer = call(
+                &mut connection,
+                &mut lease,
+                c::Method::Start,
+                &start.encode().unwrap(),
+            );
             assert_eq!(
                 answer.field("result").map(|result| result.get()),
                 Some(*expected),
@@ -761,6 +806,7 @@ fn start_refusals_carry_the_engines_words_in_both_languages() {
         }
         let load = call(
             &mut connection,
+            &mut lease,
             c::Method::Start,
             &missing.encode().unwrap(),
         );
@@ -842,7 +888,7 @@ fn start_refusals_carry_the_engines_words_in_both_languages() {
         // Another method's body fault keeps its reply the same whatever `--lang` chose; only
         // the engine's stderr line of a notification's fault follows it.
         let bad_run = hbs_rpc::RawValue::from_string(refusal_line("bad_run").into()).unwrap();
-        let stop = call(&mut connection, c::Method::Stop, &bad_run);
+        let stop = call(&mut connection, &mut lease, c::Method::Stop, &bad_run);
         let error = c::ErrorObject::decode(stop.field("error").unwrap()).unwrap();
         assert_eq!(
             error.value.data.kind,
@@ -861,6 +907,7 @@ fn start_refusals_carry_the_engines_words_in_both_languages() {
             refusal_line("notification").replace("EXAMPLE_PARAMS", refusal_line("bad_run"));
         let done = call(
             &mut connection,
+            &mut lease,
             c::Method::Shutdown,
             &c::Shutdown {}.encode().unwrap(),
         );
@@ -908,19 +955,40 @@ fn start_refusals_carry_the_engines_words_in_both_languages() {
     }
 }
 
-fn call(connection: &mut Connection, method: c::Method, params: &hbs_rpc::RawValue) -> Message {
+/// A request and its answer, the lease kept while the answer is awaited.
+fn call(
+    connection: &mut Connection,
+    lease: &mut Lease,
+    method: c::Method,
+    params: &hbs_rpc::RawValue,
+) -> Message {
     let mut pending = connection.request(method.as_str(), Some(params)).unwrap();
-    wait_until(&mut pending, LIMIT).unwrap().unwrap()
+    let until = Instant::now() + LIMIT;
+    loop {
+        assert!(
+            Instant::now() < until,
+            "no answer to {method:?} within the limit"
+        );
+        let slice = lease.keep(connection);
+        if let Ok(answer) = wait_until(&mut pending, slice) {
+            return answer.unwrap();
+        }
+    }
 }
 
-fn notification(events: &mut Events) -> Message {
+/// The engine's next message, the lease kept; the engine writes nothing on its stderr.
+fn notification(connection: &Connection, lease: &mut Lease, events: &mut Events) -> Message {
+    let until = Instant::now() + LIMIT;
     loop {
-        match wait_until(&mut events.next(), LIMIT).unwrap().unwrap() {
-            Event::Message(message) => return message,
-            Event::Stderr(bytes) => {
+        assert!(Instant::now() < until, "no message within the limit");
+        let slice = lease.keep(connection);
+        match wait_until(&mut events.next(), slice) {
+            Err(_) => {}
+            Ok(Some(Event::Message(message))) => return message,
+            Ok(Some(Event::Stderr(bytes))) => {
                 assert!(bytes.is_empty(), "{}", String::from_utf8_lossy(&bytes))
             }
-            other => panic!("{other:?}"),
+            Ok(other) => panic!("{other:?}"),
         }
     }
 }
@@ -954,8 +1022,10 @@ fn real_engine_and_simulator_match_the_control_and_record_references() {
     ))
     .unwrap();
     let initialize = sent(BOOT, c::Method::Initialize.as_str());
+    let mut lease = Lease::new();
     let initialized = call(
         &mut connection,
+        &mut lease,
         c::Method::Initialize,
         initialize.field("params").unwrap(),
     );
@@ -975,7 +1045,12 @@ fn real_engine_and_simulator_match_the_control_and_record_references() {
         .unwrap()
         .to_owned();
     start.output_parent = folder.join("runs").to_str().unwrap().to_owned();
-    let answer = call(&mut connection, c::Method::Start, &start.encode().unwrap());
+    let answer = call(
+        &mut connection,
+        &mut lease,
+        c::Method::Start,
+        &start.encode().unwrap(),
+    );
     observed.push(c::mask_transcript_line(answer.raw()).unwrap());
     let c::StartReply::Started(started) = c::StartReply::decode(answer.field("result").unwrap())
         .unwrap()
@@ -984,7 +1059,7 @@ fn real_engine_and_simulator_match_the_control_and_record_references() {
         panic!("{}", answer.raw());
     };
     for method in [c::Method::Progress, c::Method::Finished] {
-        let message = notification(&mut events);
+        let message = notification(&connection, &mut lease, &mut events);
         assert!(
             matches!(&message.kind, hbs_rpc::MessageKind::Notification { method: got } if got == method.as_str())
         );
@@ -1001,6 +1076,7 @@ fn real_engine_and_simulator_match_the_control_and_record_references() {
     .unwrap();
     let shutdown = call(
         &mut connection,
+        &mut lease,
         c::Method::Shutdown,
         &c::Shutdown {}.encode().unwrap(),
     );

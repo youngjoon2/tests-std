@@ -24,6 +24,8 @@ const SCRIPT: &str = include_str!("../../../../fixtures/s9/operator/person.trans
 const RECORD: &str = include_str!("../../../../fixtures/s9/operator/answered.run.jsonl");
 const TEST: &str = include_str!("../../../../fixtures/s9/operator/project/tests/answered.hbt");
 const LIMIT: Duration = Duration::from_secs(30);
+/// The app's heartbeat interval (`hbs_cli.md` 22.5: the lease is 3 s).
+const HEARTBEAT: Duration = Duration::from_millis(500);
 /// The test file's digest in the transcript's lines: a placeholder (hand-written bytes do not
 /// pin the file's).
 const PLACEHOLDER: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -60,6 +62,8 @@ struct Engine {
     connection: Connection,
     events: Events,
     stderr: Vec<u8>,
+    /// When the next heartbeat is due.
+    heartbeat: Instant,
 }
 
 impl Engine {
@@ -82,15 +86,46 @@ impl Engine {
             connection,
             events,
             stderr: Vec::new(),
+            heartbeat: Instant::now(),
         }
     }
 
+    /// Sends the heartbeat when it is due, whatever else the engine writes: the control owner's
+    /// one real-time bound, at the app's interval, so a run slowed by load keeps its lease
+    /// (FU3-ENG F3; before, a heartbeat went only after a quiet half second, and none while
+    /// progress kept coming or an answer was awaited). The time until the next one.
+    fn keep(&mut self) -> Duration {
+        let now = Instant::now();
+        if now >= self.heartbeat {
+            self.connection
+                .notify(
+                    c::Method::Heartbeat.as_str(),
+                    Some(&c::Heartbeat {}.encode().unwrap()),
+                )
+                .unwrap();
+            self.heartbeat = now + HEARTBEAT;
+        }
+        self.heartbeat.saturating_duration_since(now)
+    }
+
+    /// A request and its answer, the lease kept while the answer is awaited.
     fn call(&mut self, method: c::Method, params: &hbs_rpc::RawValue) -> Message {
         let mut pending = self
             .connection
             .request(method.as_str(), Some(params))
             .unwrap();
-        wait_until(&mut pending, LIMIT).unwrap().unwrap()
+        let until = Instant::now() + LIMIT;
+        loop {
+            assert!(
+                Instant::now() < until,
+                "no answer within the limit: {}",
+                String::from_utf8_lossy(&self.stderr)
+            );
+            let slice = self.keep();
+            if let Ok(answer) = wait_until(&mut pending, slice) {
+                return answer.unwrap();
+            }
+        }
     }
 
     /// The next notification other than progress, the engine kept alive by heartbeats meanwhile.
@@ -102,26 +137,14 @@ impl Engine {
                 "no notification before the limit: {}",
                 String::from_utf8_lossy(&self.stderr)
             );
-            match wait_until(&mut self.events.next(), Duration::from_millis(500)) {
+            let slice = self.keep();
+            match wait_until(&mut self.events.next(), slice) {
                 Ok(Some(Event::Message(message)))
                     if method_of(message.raw()).as_deref()
                         == Some(c::Method::Progress.as_str()) => {}
                 Ok(Some(Event::Message(message))) => return message,
                 Ok(Some(Event::Stderr(bytes))) => self.stderr.extend(bytes),
-                Err(_) => {
-                    wait_until(
-                        &mut self
-                            .connection
-                            .notify(
-                                c::Method::Heartbeat.as_str(),
-                                Some(&c::Heartbeat {}.encode().unwrap()),
-                            )
-                            .unwrap(),
-                        LIMIT,
-                    )
-                    .unwrap()
-                    .unwrap();
-                }
+                Err(_) => {}
                 other => panic!("{other:?}: {}", String::from_utf8_lossy(&self.stderr)),
             }
         }

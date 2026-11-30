@@ -103,11 +103,24 @@ fn not_toml(what: &str, error: &hbs_files::TomlError) -> String {
     format!("{what}: {}", error.message_in(WORDS))
 }
 
-/// The decoder's findings by their messages, in their order.
+/// A byte range as the words of a parse error give it (`TomlError::message_in`): ` <start>..<end>`.
+fn place(start: usize, end: usize) -> String {
+    format!(" {start}..{end}")
+}
+
+/// The decoder's findings in their order, each by its kind's spelling, its byte range and its
+/// message (FU3-ENG F5: a person reads them, and the facts of the finding stay).
 fn findings(what: &str, diagnostics: &[hbs_schema::Diagnostic]) -> String {
     let messages = diagnostics
         .iter()
-        .map(|diagnostic| diagnostic.message_in(WORDS))
+        .map(|diagnostic| {
+            format!(
+                "{}{}: {}",
+                diagnostic.kind.0,
+                place(diagnostic.range.start, diagnostic.range.end),
+                diagnostic.message_in(WORDS)
+            )
+        })
         .collect::<Vec<_>>();
     format!("{what}: {}", messages.join("; "))
 }
@@ -125,7 +138,17 @@ fn unlisted(problems: &[PartProblem]) -> String {
             } => {
                 format!("{file}: not UTF-8 after byte {valid_up_to}")
             }
-            PartProblem::NotToml { file, detail, .. } => format!("{file}: not TOML: {detail}"),
+            PartProblem::NotToml {
+                file,
+                range,
+                detail,
+                ..
+            } => format!(
+                "{file}: TOML syntax{} · parser message: {detail}",
+                range
+                    .map(|range| place(range.start, range.end))
+                    .unwrap_or_default()
+            ),
             PartProblem::Manifest { diagnostics, .. } => findings("pack.toml", diagnostics),
             PartProblem::Findings {
                 file, diagnostics, ..
@@ -396,5 +419,50 @@ mod tests {
             said.starts_with("manifest syntax: TOML syntax") && !said.contains("Syntax {"),
             "{said}"
         );
+        // A listed file that is no TOML keeps the parser's byte range and its text, in the words
+        // of a parse error (FU3-ENG F5). The slip: the range left out.
+        let hbs_files::TomlError::Syntax { range, detail, .. } = error else {
+            panic!("not a syntax error");
+        };
+        let at = range.map(|range| (range.start, range.end));
+        let said = unlisted(&[PartProblem::NotToml {
+            file: "types/c.type.toml".into(),
+            range,
+            detail: detail.clone(),
+            text: "id = ".into(),
+        }]);
+        let (start, end) = at.unwrap();
+        assert_eq!(
+            said,
+            format!(
+                "listed pack files: types/c.type.toml: TOML syntax {start}..{end} · parser message: {detail}"
+            )
+        );
+    }
+
+    /// The decoder's findings of a manifest keep each finding's facts in words (FU3-ENG F5): its
+    /// kind's spelling, its byte range, its message. The slips: the findings' Debug form again,
+    /// the kind or the range left out.
+    #[test]
+    fn a_manifest_finding_keeps_its_kind_and_its_range() {
+        let root = hbs_testkit::scratch_dir("driver-manifest-finding");
+        let folder = root.join("pack");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("pack.toml"), b"EXAMPLE_KEY = 1\n").unwrap();
+        let Err(said) = pack(&folder, "pack.toml") else {
+            panic!("a manifest with an unknown key was taken");
+        };
+        // The unknown key is bytes 0..11 (`EXAMPLE_KEY`); the missing keys are found at the
+        // whole table, the file's 16 bytes.
+        let missing = ["id", "version", "host_api", "license", "files"]
+            .map(|key| format!("; key-missing 0..16: {key}: Missing required key."))
+            .concat();
+        assert_eq!(
+            said,
+            format!(
+                "manifest: key-unknown 0..11: EXAMPLE_KEY: Unknown key at this location.{missing}"
+            )
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
