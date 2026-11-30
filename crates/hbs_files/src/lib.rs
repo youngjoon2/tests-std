@@ -30,7 +30,7 @@ mod driver_descriptors;
 mod excerpt;
 pub mod executable_pack;
 mod held_path;
-pub use held_path::HeldPath;
+pub use held_path::{HeldPath, HeldPathError};
 mod image;
 mod import;
 mod input;
@@ -93,13 +93,13 @@ pub use places::{
 };
 pub use product::{ExpectedPack, PRODUCT_PACK_TABLE, product_state};
 pub use project::{
-    FindProjectError, PROJECT_FILE, find_project, project_pack_place, run_folder_place,
+    FindProjectError, PROJECT_FILE, find_project, project_pack_place, relative_in, run_folder_place,
 };
 pub use run_inputs::{RunInputDigests, RunInputFiles, RunTestFiles, collect_run_inputs};
 #[cfg(windows)]
 pub use save::delete_on_close;
 pub use save::{
     MissingFile, SaveBaseline, SaveFailure, SaveIoFailure, SaveLeftover, SaveStep, SaveTarget,
-    prepare_save, save_file, save_selected,
+    SelectedBaseline, prepare_save, save_file, save_selected,
 };
 pub use save_version::SaveVersion;

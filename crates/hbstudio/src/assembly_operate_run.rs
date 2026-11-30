@@ -517,6 +517,21 @@ impl Assembly {
             held.wait = Wait::Looking;
         }
         let operation = operation.clone();
+        let root = self.project_root(cx);
+        // The replay's refusal, a run input it names by its place in the open project (7).
+        let refused = move |why: &super::super::stage5::StageFailure| {
+            super::render(|lang| {
+                why.notice_text_with_paths(lang, &|path, language| {
+                    super::paths::place_in(
+                        language,
+                        root.as_deref(),
+                        path,
+                        super::paths::role::RUN_INPUT,
+                    )
+                })
+            })
+        };
+        let refused_now = refused.clone();
         let opened = self.open_plan_replay_of(
             doc.id,
             move |this, opened, cx| {
@@ -527,9 +542,7 @@ impl Assembly {
                     return;
                 }
                 if let Err(why) = opened {
-                    let reason =
-                        super::render(|lang| crate::notices::NoticeError::notice_text(&why, lang));
-                    this.could_not(card, reason, cx);
+                    this.could_not(card, refused(&why), cx);
                     return;
                 }
                 let frame = this.run_panel().and_then(|panel| panel.read(cx).replay());
@@ -554,8 +567,7 @@ impl Assembly {
             cx,
         );
         if let Err(why) = opened {
-            let reason = super::render(|lang| crate::notices::NoticeError::notice_text(&why, lang));
-            self.could_not(card, reason, cx);
+            self.could_not(card, refused_now(&why), cx);
         }
     }
 
@@ -609,6 +621,7 @@ impl Assembly {
             debug,
             who,
             bench: arming.is_some(),
+            project: self.project_root(cx),
         };
         if let Err(error) = panel.update(cx, |p, cx| p.start_for_operation(start, cx))
             && self.held(card).is_some()
@@ -716,9 +729,20 @@ impl Assembly {
             };
             self.finish_facts(card, &operation, approval, facts, cx);
         } else if run.phase == hbs_runs::Phase::Ended {
-            // The engine refused the start, or its answer is unknown: the run panel's words.
+            // The engine refused the start, or its answer is unknown: the run panel's words, an
+            // input they name by its place in the open project (7).
+            let root = self.project_root(cx);
             let reason = match &run.outcome {
-                Some(outcome) => super::spoken(|lang| outcome.message_in(lang)),
+                Some(outcome) => super::spoken(|lang| {
+                    outcome.message_with_paths(lang, &|path| {
+                        super::paths::place_in(
+                            lang,
+                            root.as_deref(),
+                            path,
+                            super::paths::role::RUN_INPUT,
+                        )
+                    })
+                }),
                 None => word(StatusWord::OutcomeUnknown),
             };
             self.could_not(card, reason, cx);
@@ -878,7 +902,12 @@ impl Assembly {
                     (None, _) => {
                         let reason = match (bench.error.as_deref(), &snapshot.engine) {
                             (Some(fault), _) => super::spoken(|lang| fault.description_in(lang)),
-                            (None, Err(error)) => super::spoken(|lang| error.message_in(lang)),
+                            // The engine's file by its role (it is in the install, 7).
+                            (None, Err(error)) => super::spoken(|lang| {
+                                hbs_view_run::engine_unavailable_with_paths(lang, error, &|_| {
+                                    hbs_view_run::engine_role(lang)
+                                })
+                            }),
                             (None, Ok(_)) => word(StatusWord::OutcomeUnknown),
                         };
                         self.could_not(card, reason, cx);
@@ -989,11 +1018,13 @@ impl Assembly {
             self.could_not(card, super::misrouted(), cx);
             return;
         };
-        let Some(selected) = self.selected_file(card, 0) else {
+        // The request's file is the workspace's name the check gave (judgment AIC-F's run file,
+        // review FU3 A-F3): `get_run`'s `file` is its project path, as a simulation's is. The
+        // selected file's final name goes to the engine only (`RunChoices::selected_file`).
+        let Some(file) = self.held(card).and_then(|held| held.names.first().cloned()) else {
             self.could_not(card, super::misrouted(), cx);
             return;
         };
-        let file = selected.path().to_owned();
         let scope = scope_of(start.test.as_deref(), start.tag.as_deref());
         let planned = Planned {
             scope,

@@ -4,10 +4,68 @@ use std::io::{self, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
+/// Why a selected path was not held (contract 59, 4.4; judgment J85): the system's error, or
+/// what the check found, each with its own words, never a Rust error kind standing for it. A
+/// final location outside the caller's place is the caller's to judge ([`HeldPath::path`]).
+#[derive(Debug)]
+pub enum HeldPathError {
+    /// A step the system refused, with its error: its text is the system's.
+    System(io::Error),
+    /// The final name of the file's folder, or of the file, changed while the path was
+    /// checked: the name checked is not the name the handles hold.
+    NameChanged,
+    /// The path names a root: there is no parent folder to hold.
+    NoParent,
+    /// The path of a file not there yet has no file name.
+    NoFileName,
+    /// A name of the folder's final path is not a folder.
+    NotAFolder,
+}
+
+impl HeldPathError {
+    /// The cause in `lang`: the system's text as it writes it, or the check's words.
+    pub fn cause_in(&self, lang: hbs_schema::language::Language) -> String {
+        match self {
+            Self::System(error) => error.to_string(),
+            Self::NameChanged => lang
+                .label(
+                    "The name changed while it was checked",
+                    "확인하는 동안 이름이 바뀜",
+                )
+                .to_owned(),
+            Self::NoParent => lang
+                .label("The path has no parent folder", "경로에 상위 폴더가 없음")
+                .to_owned(),
+            Self::NoFileName => lang
+                .label("The path has no file name", "경로에 파일 이름이 없음")
+                .to_owned(),
+            Self::NotAFolder => lang
+                .label(
+                    "A part of the path is not a folder",
+                    "경로의 한 부분이 폴더가 아님",
+                )
+                .to_owned(),
+        }
+    }
+}
+
+impl From<io::Error> for HeldPathError {
+    fn from(error: io::Error) -> Self {
+        Self::System(error)
+    }
+}
+
+/// The selected file: its handle, or the system's error code of the file that was not there.
+#[derive(Debug)]
+enum Selected {
+    Held(Mutex<File>),
+    Absent { code: i32 },
+}
+
 #[derive(Debug)]
 pub struct HeldPath {
     path: PathBuf,
-    file: Option<Mutex<File>>,
+    file: Selected,
     regular_file: bool,
     parent_exists: bool,
     _parents: Vec<File>,
@@ -19,8 +77,12 @@ impl HeldPath {
     }
 
     /// Borrow the validated handle at byte zero. More than one worker may read the selection.
+    /// A selection that was not there answers the system's own "not found" of its open.
     pub fn reader(&self) -> io::Result<MutexGuard<'_, File>> {
-        let file = self.file.as_ref().ok_or(io::ErrorKind::NotFound)?;
+        let file = match &self.file {
+            Selected::Held(file) => file,
+            Selected::Absent { code } => return Err(io::Error::from_raw_os_error(*code)),
+        };
         let mut reader = file
             .lock()
             .map_err(|_| io::Error::other("file reader interrupted"))?;
@@ -38,104 +100,131 @@ impl HeldPath {
     }
 
     pub fn existing(&self) -> bool {
-        self.file.is_some()
+        matches!(self.file, Selected::Held(_))
     }
 
     /// Follow the supplied name once. A comparing save also needs DELETE access to rename
     /// the selected file. No caller reads a byte until it has checked the returned location.
     #[cfg(windows)]
-    pub fn open(path: &Path, for_save: bool) -> io::Result<Self> {
-        use std::fs::OpenOptions;
-        use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
-        use windows::Win32::Storage::FileSystem::{
-            DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
-            FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
-        };
-        let open = |path: &Path, access: u32, flags: u32| {
-            OpenOptions::new()
-                .access_mode(access)
-                .share_mode(FILE_SHARE_READ.0)
-                .custom_flags(flags | FILE_FLAG_BACKUP_SEMANTICS.0)
-                .open(path)
-        };
-        let file = match open(path, 0x8000_0000 | if for_save { DELETE.0 } else { 0 }, 0) {
-            Ok(file) => Some(file),
-            Err(e)
-                if e.kind() == io::ErrorKind::NotFound
-                    && std::fs::symlink_metadata(path)
-                        .is_err_and(|e| e.kind() == io::ErrorKind::NotFound) =>
-            {
-                None
-            }
-            Err(e) => return Err(e),
-        };
-        // A missing file can be published only into an existing directory.
-        let parent = match &file {
-            Some(file) => final_name(file)?.parent().map(Path::to_owned),
-            None => path.parent().map(Path::to_owned),
-        }
-        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-        let mut at = parent.as_path();
-        let mut missing = Vec::new();
-        let directory = loop {
-            match open(at, FILE_READ_ATTRIBUTES.0, 0) {
-                Ok(dir) => break dir,
-                Err(e)
-                    if e.kind() == io::ErrorKind::NotFound
-                        && file.is_none()
-                        && std::fs::symlink_metadata(at)
-                            .is_err_and(|e| e.kind() == io::ErrorKind::NotFound) =>
-                {
-                    missing.push(at.file_name().ok_or(io::ErrorKind::InvalidInput)?);
-                    at = at.parent().ok_or(io::ErrorKind::InvalidInput)?;
-                }
-                Err(e) => return Err(e),
-            }
-        };
-        let physical = final_name(&directory)?;
-        let mut parents = Vec::new();
-        for part in physical.ancestors().collect::<Vec<_>>().into_iter().rev() {
-            let held = open(part, FILE_READ_ATTRIBUTES.0, FILE_FLAG_OPEN_REPARSE_POINT.0)?;
-            let meta = held.metadata()?;
-            if !meta.is_dir() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
-                return Err(io::Error::from(io::ErrorKind::InvalidInput));
-            }
-            parents.push(held);
-        }
-        if final_name(&directory)? != physical {
-            return Err(io::Error::from(io::ErrorKind::InvalidInput));
-        }
-        let path = match &file {
-            Some(file) => {
-                let location = final_name(file)?;
-                if location.parent() != Some(physical.as_path()) {
-                    return Err(io::Error::from(io::ErrorKind::InvalidInput));
-                }
-                location
-            }
-            None => {
-                let mut dest = physical;
-                dest.extend(missing.iter().rev());
-                dest.join(path.file_name().ok_or(io::ErrorKind::InvalidInput)?)
-            }
-        };
-        Ok(Self {
-            path,
-            regular_file: file
-                .as_ref()
-                .map(File::metadata)
-                .transpose()?
-                .is_some_and(|m| m.is_file()),
-            file: file.map(Mutex::new),
-            parent_exists: missing.is_empty(),
-            _parents: parents,
-        })
+    pub fn open(path: &Path, for_save: bool) -> Result<Self, HeldPathError> {
+        open_with(path, for_save, &mut final_name)
     }
 
     #[cfg(not(windows))]
-    pub fn open(_: &Path, _: bool) -> io::Result<Self> {
-        Err(io::ErrorKind::Unsupported.into())
+    pub fn open(_: &Path, _: bool) -> Result<Self, HeldPathError> {
+        Err(HeldPathError::System(io::ErrorKind::Unsupported.into()))
     }
+}
+
+/// [`HeldPath::open`] with the final names of its handles asked of `names` (the system's
+/// [`final_name`] in the product), so a test can say another name at one of its steps.
+#[cfg(windows)]
+fn open_with(
+    path: &Path,
+    for_save: bool,
+    names: &mut dyn FnMut(&File) -> io::Result<PathBuf>,
+) -> Result<HeldPath, HeldPathError> {
+    use std::fs::OpenOptions;
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use windows::Win32::Storage::FileSystem::{
+        DELETE, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ,
+    };
+    let open = |path: &Path, access: u32, flags: u32| {
+        OpenOptions::new()
+            .access_mode(access)
+            .share_mode(FILE_SHARE_READ.0)
+            .custom_flags(flags | FILE_FLAG_BACKUP_SEMANTICS.0)
+            .open(path)
+    };
+    let absent = |at: &Path, error: &io::Error| {
+        error.kind() == io::ErrorKind::NotFound
+            && std::fs::symlink_metadata(at).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+    };
+    let file = match open(path, 0x8000_0000 | if for_save { DELETE.0 } else { 0 }, 0) {
+        Ok(file) => Selected::Held(Mutex::new(file)),
+        Err(error) => match error.raw_os_error() {
+            Some(code) if absent(path, &error) => Selected::Absent { code },
+            _ => return Err(error.into()),
+        },
+    };
+    // A missing file can be published only into an existing directory.
+    let parent = match &file {
+        Selected::Held(file) => names(&*lock(file)?)?.parent().map(Path::to_owned),
+        Selected::Absent { .. } => path.parent().map(Path::to_owned),
+    }
+    .ok_or(HeldPathError::NoParent)?;
+    let mut at = parent.as_path();
+    let mut missing = Vec::new();
+    let directory = loop {
+        match open(at, FILE_READ_ATTRIBUTES.0, 0) {
+            Ok(dir) => break dir,
+            Err(error) if matches!(file, Selected::Absent { .. }) && absent(at, &error) => {
+                // Nothing above is there: the system's answer of the last folder asked.
+                let (Some(name), Some(up)) = (at.file_name(), at.parent()) else {
+                    return Err(error.into());
+                };
+                missing.push(name);
+                at = up;
+            }
+            Err(error) => return Err(error.into()),
+        }
+    };
+    let physical = names(&directory)?;
+    let mut parents = Vec::new();
+    for part in physical.ancestors().collect::<Vec<_>>().into_iter().rev() {
+        let held = open(part, FILE_READ_ATTRIBUTES.0, FILE_FLAG_OPEN_REPARSE_POINT.0)?;
+        holds_a_folder(held.metadata()?.file_attributes())?;
+        parents.push(held);
+    }
+    if names(&directory)? != physical {
+        return Err(HeldPathError::NameChanged);
+    }
+    let path = match &file {
+        Selected::Held(file) => {
+            let location = names(&*lock(file)?)?;
+            if location.parent() != Some(physical.as_path()) {
+                return Err(HeldPathError::NameChanged);
+            }
+            location
+        }
+        Selected::Absent { .. } => {
+            let mut dest = physical;
+            dest.extend(missing.iter().rev());
+            dest.join(path.file_name().ok_or(HeldPathError::NoFileName)?)
+        }
+    };
+    let regular_file = match &file {
+        Selected::Held(file) => lock(file)?.metadata()?.is_file(),
+        Selected::Absent { .. } => false,
+    };
+    Ok(HeldPath {
+        path,
+        regular_file,
+        file,
+        parent_exists: missing.is_empty(),
+        _parents: parents,
+    })
+}
+
+/// The selected file's handle while this thread opens it (nobody else holds it yet).
+#[cfg(windows)]
+fn lock(file: &Mutex<File>) -> io::Result<MutexGuard<'_, File>> {
+    file.lock()
+        .map_err(|_| io::Error::other("file reader interrupted"))
+}
+
+/// A name of the folder's final path, held with these attributes, holds the names below it when
+/// it is a folder. A folder that is also a reparse point (a cloud placeholder, a volume mount
+/// point) is held as any other (judgment J85): the final path the system gave is resolved
+/// already, and whether the location is the caller's is judged on it.
+#[cfg(windows)]
+fn holds_a_folder(attributes: u32) -> Result<(), HeldPathError> {
+    use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
+    if attributes & FILE_ATTRIBUTE_DIRECTORY.0 == 0 {
+        return Err(HeldPathError::NotAFolder);
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -163,5 +252,108 @@ fn final_name(file: &File) -> io::Result<PathBuf> {
             return Ok(OsString::from_wide(&buffer[..count]).into());
         }
         buffer.resize(count + 1, 0);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use hbs_schema::language::Language;
+    use std::fs;
+
+    /// Judgment J85: a folder of the final path that is a reparse point and a folder (a cloud
+    /// placeholder, a mount point) holds the names below it; what is no folder does not.
+    /// Catches the reparse point attribute refused again, and a file taken for a folder.
+    #[test]
+    fn a_folder_that_is_a_reparse_point_holds_the_names_below_it() {
+        use windows::Win32::Storage::FileSystem::{
+            FILE_ATTRIBUTE_ARCHIVE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+        };
+        assert!(holds_a_folder(FILE_ATTRIBUTE_DIRECTORY.0).is_ok());
+        assert!(
+            holds_a_folder(FILE_ATTRIBUTE_DIRECTORY.0 | FILE_ATTRIBUTE_REPARSE_POINT.0).is_ok()
+        );
+        for attributes in [FILE_ATTRIBUTE_ARCHIVE.0, FILE_ATTRIBUTE_REPARSE_POINT.0] {
+            assert!(matches!(
+                holds_a_folder(attributes),
+                Err(HeldPathError::NotAFolder)
+            ));
+        }
+    }
+
+    /// Judgment J85: a final name that is another one when it is asked again (the folder's, then
+    /// the file's) is `NameChanged`, said in both languages without a Rust error kind's words,
+    /// and the same file asked with no change is held at its final name. Catches the second
+    /// look at either name left out, and the refusal said as `invalid input parameter`.
+    #[test]
+    fn a_name_that_changes_while_it_is_checked_is_said_so() {
+        let scratch = hbs_testkit::scratch_dir("held-name-EXAMPLE");
+        let file = scratch.join("sample.hbt");
+        fs::write(&file, b"EXAMPLE").unwrap();
+        let held = HeldPath::open(&file, false).unwrap();
+        assert!(held.existing() && held.is_file());
+        assert_eq!(held.path().file_name(), file.file_name());
+        let physical = held.path().parent().unwrap().to_owned();
+        drop(held);
+        // The asks in order: the file (its folder), the folder, the folder again, the file.
+        for changed in [3, 4] {
+            let mut asked = 0;
+            let mut names = |handle: &File| {
+                asked += 1;
+                let name = final_name(handle)?;
+                Ok(if asked == changed {
+                    physical.join("moved").join(name.file_name().unwrap())
+                } else {
+                    name
+                })
+            };
+            let refused = open_with(&file, false, &mut names).unwrap_err();
+            assert!(matches!(refused, HeldPathError::NameChanged), "{refused:?}");
+            assert_eq!(
+                refused.cause_in(Language::Korean),
+                "확인하는 동안 이름이 바뀜"
+            );
+            let english = refused.cause_in(Language::English);
+            assert_eq!(english, "The name changed while it was checked");
+            assert_ne!(
+                english,
+                io::Error::from(io::ErrorKind::InvalidInput).to_string()
+            );
+        }
+        fs::remove_dir_all(scratch).unwrap();
+    }
+
+    /// A drive's root has no folder above it to hold: `NoParent`, in its own words. Catches a
+    /// root held without its parent chain, or refused with a Rust error kind's text.
+    #[test]
+    fn a_drive_root_has_no_parent_to_hold() {
+        let scratch = hbs_testkit::scratch_dir("held-root-EXAMPLE");
+        let root = scratch.ancestors().last().unwrap().to_owned();
+        let refused = HeldPath::open(&root, false).unwrap_err();
+        assert!(matches!(refused, HeldPathError::NoParent), "{refused:?}");
+        assert_eq!(
+            refused.cause_in(Language::English),
+            "The path has no parent folder"
+        );
+        fs::remove_dir_all(scratch).unwrap();
+    }
+
+    /// A selection that is not there is held by its parent; reading it answers the system's
+    /// own "not found" of its open (its code and text), not a Rust error kind's words. Catches
+    /// `ErrorKind::NotFound` standing for the system's answer.
+    #[test]
+    fn a_missing_selection_reads_as_the_systems_not_found() {
+        let scratch = hbs_testkit::scratch_dir("held-missing-EXAMPLE");
+        let held = HeldPath::open(&scratch.join("missing.hbt"), false).unwrap();
+        assert!(!held.existing() && held.parent_exists() && !held.is_file());
+        let error = held.reader().unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert!(error.raw_os_error().is_some(), "{error:?}");
+        assert_ne!(
+            error.to_string(),
+            io::Error::from(io::ErrorKind::NotFound).to_string()
+        );
+        drop(held);
+        fs::remove_dir_all(scratch).unwrap();
     }
 }

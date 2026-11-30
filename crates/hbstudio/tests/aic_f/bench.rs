@@ -47,9 +47,11 @@ fn choose_bench(o: &mut Operated) -> std::path::PathBuf {
 
 /// `bench_connect` of a bench file that cannot be read (gone from the disk after it was chosen):
 /// the panel's [연결] reads the saved files and stops with the notice that says why; the card
-/// does not perform, with the same words, and the engine received nothing. Catches a card that
-/// waits forever for a connection that was never asked, and one that ends at once with
-/// `연결 안 됨` before the read ended.
+/// does not perform, with the same words but for the file, which the notice names by its path
+/// and the card by its path from the open project (contract 59, 7; review FU3 A-F1), and the
+/// engine received nothing. Catches a card that waits forever for a connection that was never
+/// asked, one that ends at once with `연결 안 됨` before the read ended, and the bench file's
+/// absolute path in the card's words.
 #[gpui::test]
 async fn a_connect_whose_files_cannot_be_read_ends_with_the_notices_words(cx: &mut TestAppContext) {
     if supervised("aic_f::bench::a_connect_whose_files_cannot_be_read_ends_with_the_notices_words")
@@ -63,8 +65,14 @@ async fn a_connect_whose_files_cannot_be_read_ends_with_the_notices_words(cx: &m
     o.send(&hand("c-connect", &[("N", "2")]));
     let outcome = settled(&mut o, 1, true).await.unwrap();
     let reason = could_not_ko(&outcome);
-    assert!(!reason.is_empty());
-    assert_eq!(reason, notice(&o), "the notice's words");
+    assert!(reason.starts_with("desk1.bench.toml · "), "{reason}");
+    let shown = bench.display().to_string();
+    assert_eq!(
+        reason,
+        notice(&o).replacen(&shown, "desk1.bench.toml", 1),
+        "the notice's words"
+    );
+    assert!(!reason.contains(&shown), "{reason}");
     assert!(journal(&o.engine).is_empty(), "nothing went to the engine");
     o.finish();
 }

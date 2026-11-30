@@ -32,6 +32,27 @@ pub(super) enum PathPurpose {
         hbs_schema::Name,
     ),
 }
+/// Why an inspection's files were not made ready: their read (which names the files) or the
+/// station's refusal of them (which names none).
+enum InspectRead {
+    Files(hbs_workspace::BenchFilesError),
+    Station(hbs_schema::language::LocalizedText),
+}
+
+impl InspectRead {
+    /// The words in `lang`, each file named as `show` names it.
+    fn message_in(
+        &self,
+        lang: hbs_schema::language::Language,
+        show: &dyn Fn(&Path) -> String,
+    ) -> String {
+        match self {
+            Self::Files(error) => error.message_with_paths(lang, show),
+            Self::Station(why) => why.text(lang).to_owned(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum InspectStep {
     Reading,
@@ -493,19 +514,25 @@ impl Assembly {
         let work =
             cx.background_spawn(async move { hbs_workspace::saved_bench_files(&bench, &dut) });
         cx.spawn(async move |this, cx| {
-            let result = work.await.and_then(|(b, chain)| {
-                Station::bench_files(
-                    (&b.path, b.digest.hex()),
-                    &chain
-                        .iter()
-                        .map(|i| (i.path.as_ref(), i.digest.hex()))
-                        .collect::<Vec<_>>(),
-                )
-                .map(|mut files| {
-                    files.manual = scope.map(Box::new);
-                    files
-                })
-            });
+            // The files' read names them (the notice by their paths, an operation by their
+            // places); the station's own refusal names none.
+            let result = work
+                .await
+                .map_err(InspectRead::Files)
+                .and_then(|(b, chain)| {
+                    Station::bench_files(
+                        (&b.path, b.digest.hex()),
+                        &chain
+                            .iter()
+                            .map(|i| (i.path.as_ref(), i.digest.hex()))
+                            .collect::<Vec<_>>(),
+                    )
+                    .map(|mut files| {
+                        files.manual = scope.map(Box::new);
+                        files
+                    })
+                    .map_err(InspectRead::Station)
+                });
             let _ = this.update(cx, |this, cx| {
                 let Some(p) = this
                     .bench
@@ -523,9 +550,20 @@ impl Assembly {
                     }
                     Err(e) => {
                         this.bench.inspection = None;
-                        this.inspection_failed(
+                        let root = this.project_root(cx);
+                        let operate = super::operate::spoken(|lang| {
+                            e.message_in(lang, &|path| {
+                                super::operate::bench_input_place(lang, root.as_deref(), path)
+                            })
+                        });
+                        this.inspection_failed_placed(
                             NoticeLevel::Error,
-                            |l| e.text(crate::text::model_language(l)).to_owned(),
+                            |l| {
+                                e.message_in(crate::text::model_language(l), &|path| {
+                                    path.display().to_string()
+                                })
+                            },
+                            operate,
                             cx,
                         );
                     }
@@ -590,9 +628,11 @@ impl Assembly {
         };
         if let Err(e) = r {
             self.bench.inspection = None;
-            self.inspection_failed(
+            let operate = super::operate::station_words(&e);
+            self.inspection_failed_placed(
                 NoticeLevel::Error,
                 |lang| crate::notices::NoticeError::notice_text(&e, lang),
+                operate,
                 cx,
             );
         }
@@ -609,6 +649,18 @@ impl Assembly {
         let reason = super::operate::render(&render);
         self.translated_notice(level, render, cx);
         self.operate_bench_failed(super::operate::BenchPress::Inspection, reason, cx);
+    }
+    /// [`Self::inspection_failed`] whose words name a host location: the notice names it by its
+    /// path, the operation that waits by its place (`operate`, contract 59, 7).
+    fn inspection_failed_placed(
+        &mut self,
+        level: NoticeLevel,
+        render: impl Fn(hbs_ui::UiLanguage) -> String,
+        operate: hbs_assist::operate::Words,
+        cx: &mut Context<Self>,
+    ) {
+        self.translated_notice(level, render, cx);
+        self.operate_bench_failed(super::operate::BenchPress::Inspection, operate, cx);
     }
     /// Whether a press of [연결] or [사전 점검] is between its press and the engine's answer (its
     /// files read, its engine session starting, its preflight sent).
@@ -858,10 +910,13 @@ impl Assembly {
         ) && let Err(e) = self.models.station.update(cx, |s, cx| s.start_session(cx))
         {
             self.bench.discovery = None;
-            self.discovery_failed(
+            let operate = super::operate::station_words(&e);
+            self.translated_notice(
+                NoticeLevel::Error,
                 |lang| crate::notices::NoticeError::notice_text(&e, lang),
                 cx,
             );
+            self.operate_bench_failed(super::operate::BenchPress::Discovery, operate, cx);
             return;
         }
         self.send_discovery(cx);

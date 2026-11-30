@@ -1966,7 +1966,7 @@ UI 상태 판 1에서 conversation_choices는 선택 멤버다. 생략한 기존
 
 scenario_file은 Format, convert, RegistrySnapshot과 변환기의 CSV 표 `CsvTable`, `CsvRow`를 다시 내보낸다(`Reason`, `Refusal`도). 표의 두 타입은 꾸러미 FU3-KIT K2가 더했다: `hbs_plan`에 제품 의존이 없는 원문 뷰가 `Format::csv_table`의 값을 이름으로 쓴다. format(path)은 알려진 테스트 형식만 돌려준다. read(path, to, registry)는 제한을 검사하고 원본과 같은 형식이면 바이트를 그대로 읽는다. prepare(from, document, to, registry)는 편집 중인 문서의 현재 바이트에 같은 규칙을 적용한다. 두 함수가 돌려주는 (bytes, converted)의 bool은 변환 여부다. publish(path, to, input)은 형식과 한도를 확인한 뒤 Absent 기준으로 게시한다. FileError::message(Language)는 형식·레지스트리·읽기·텍스트·한도·줄별 변환·쓰기 실패를 설명한다. 경쟁으로 이미 생긴 파일의 바이트도 보존한다.
 
-BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 폼의 검증, 프로필 사슬 오류는 그 언어로 표시한다. saved_bench_files와 RunInputsReason::Input은 다시 표시할 수 있는 LocalizedText를 전달한다.
+BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 폼의 검증, 프로필 사슬 오류는 그 언어로 표시한다. saved_bench_files와 RunInputsReason::Input은 다시 표시할 수 있는 LocalizedText를 전달한다. 뒤에 바뀜(꾸러미 FU3-FIX-A): 둘은 이제 값을 준다. `saved_bench_files`의 오류는 `BenchFilesError`, `RunInputsReason::Input`은 `InputProblem`이고, 글은 그 `message_in`과 `message_with_paths`가 짓는다(끝의 「꾸러미 FU3-FIX-A」).
 
 ### 화면 언어의 나머지 글 (S7-LANG3, ACC-7.5)
 
@@ -2034,7 +2034,7 @@ BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 
 조립이 AI 조작의 경로 규칙에 지금의 표면을 읽는다. 표면에 더한 것은 셋이다(계약 변경 꾸러미 AIC-F와 그 수정 회차 1).
 
 - **프로필 사슬.** `pub use hbs_files::{ProfileChain, read_profile_chain, read_profile_chain_in}`: 엔진과 실행 설정이 읽는 그 사슬 읽기를 다시 내보낸다. AI 조작 `list_profiles`의 `extends`가 그 부모의 이름이다(G2). 뒤에 바뀜(꾸러미 FU-LIM, main `2461e1b`): `read_profile_chain_in`은 언어가 답을 바꾸지 않는 `read_profile_chain`이다. 넘은 한도가 값(`InputError::Limit`)이고 글은 `message_in(lang)`이 짓는다. 조립이 그것을 부르는 동안 남는다. 뒤에 바뀜(꾸러미 FU3-UI): 다시 내보내기는 `pub use hbs_files::{HeldPath, ProfileChain, read_profile_chain}`이다. `read_profile_chain_in`은 `hbs_files`에서 없어졌고, 그것을 부르던 조립의 시험은 `read_profile_chain`을 부른다.
-- **저장된 벤치 장비.** `saved_bench_devices(bench: &Path) -> Result<Vec<(Name, TypeName)>, LocalizedText>`: 저장된 벤치 파일을 벤치 패널의 검사처럼 읽고(`saved_bench_files`의 한도) 분석처럼 풀어(`hbs_bench::decode_bench`) 장비의 이름과 드라이버 id를 파일의 차례로 준다. 주소, 단위, 신원, 설정은 주지 않는다. AI 조작 `list_benches`의 `devices`다(G3). 시험은 조립의 `aic_f::pickers`.
+- **저장된 벤치 장비.** `saved_bench_devices(bench: &Path, shown: &Path) -> Result<Vec<(Name, TypeName)>, LocalizedText>`: 저장된 벤치 파일을 벤치 패널의 검사처럼 읽고(`saved_bench_files`의 한도) 분석처럼 풀어(`hbs_bench::decode_bench`) 장비의 이름과 드라이버 id를 파일의 차례로 준다. 주소, 단위, 신원, 설정은 주지 않는다. 읽기의 글은 파일을 `shown`으로 말한다(조립이 프로젝트 경로를 준다. 꾸러미 BB2-FIX-FN). AI 조작 `list_benches`의 `devices`다(G3). 시험은 조립의 `aic_f::pickers`.
 
 - **테스트의 줄.** `ProjectSnapshot::test_line(&self, entry: u32, test: usize) -> Option<NonZeroU32>`: 색인의 `FileIndex::Tests`의 `test`번째 테스트의 `test` 줄의 1부터 센 줄(색인이 읽은 저장된 바이트의 것)이다. 색인이 그 테스트를 지니지 않으면 `None`이다. 색인이 이미 파싱한 줄을 지닐 뿐이고(내부의 `Indexed`), `TestEntry`와 `FileIndex`는 그대로다. 탐색의 테스트 행이 가리키는 줄이고, AI 조작 `list_tests`의 `line`이다(`hbs_control_mcp.md` 3.1절). 시험: `tests/index/files.rs`의 `each_test_of_the_index_has_its_line`, `tests/index/rebuild.rs`의 `a_saved_test_file_is_indexed_again`(저장 뒤 다시 읽은 줄).
 
@@ -2191,3 +2191,43 @@ impl ReviewContext {
 ## 소유자 리뷰 회차의 표시
 
 Analysis::project_root는 현재 프로젝트의 뿌리를 반환한다. 파일을 나열하는 뷰는 이 경로 아래에 있는 파일만 상대 경로로 표시한다.
+
+## 꾸러미 BB2-FIX-FN과 FU3-FIX-A: 고른 파일, 자리의 글
+
+AI 조작이 경로 인자로 고른 파일(`HeldPath`, `hbs_files.md`의 「고른 파일」)을 문서와 변환이 그대로 쓰고, 조작의 글이 자리를 열린 프로젝트에서 말하도록(계약 59의 7절, 판정 J84) 값을 준다. 리뷰 FU3의 A-F5와 D-F1이 이 표면을 계약에 적으라고 했다.
+
+```rust
+pub use hbs_files::{HeldPath, HeldPathError, relative_in};
+impl Documents {
+    pub fn open_selected(&mut self, path: &Path, selected: Option<Arc<HeldPath>>, cx) -> Result<OpenRequest, OpenError>;
+    pub fn save_selected(&mut self, id: DocumentId, mode: SaveMode, selected: Option<Arc<HeldPath>>, cx) -> Result<Revision, SaveError>;
+    pub fn create_selected(&mut self, path: &Path, text: Option<TextDocument>, selected: Option<Arc<HeldPath>>, cx) -> Result<CreateRequest, CreateError>;
+    pub fn selected_document(&self, selected: &HeldPath) -> Option<DocumentId>;
+}
+pub mod scenario_file {
+    pub fn read_held(held: &HeldPath, to: Format, registry: Option<&Registry>) -> Result<(Vec<u8>, bool), FileError>;
+    impl FileError { pub fn message_with_paths(&self, lang: Language, show: &dyn Fn(&Path) -> String) -> String; }
+}
+pub fn layer_reason_with_paths(reason: &LayerReason, language: Language, show: &dyn Fn(&Path) -> String) -> String;
+pub mod document_words {
+    pub fn save_cause_text_with_paths(lang: Language, error: &SaveError, show: &dyn Fn(&Path) -> String) -> String;
+    pub fn step_cause_text_with_paths(lang: Language, step: SaveStep, failure: &IoFailure, leftover: Option<&Leftover>, show: &dyn Fn(&Path) -> String) -> String;
+}
+pub enum BenchFilesError { Bench(InputError), Chain(ChainError) }
+impl BenchFilesError { pub fn message_in(&self, lang: Language) -> String; pub fn message_with_paths(&self, lang: Language, show: &dyn Fn(&Path) -> String) -> String; }
+pub fn saved_bench_files(bench: &Path, dut: &Path) -> Result<(AnalysisInput, Vec<AnalysisInput>), BenchFilesError>;
+pub enum RunInputsReason { /* 나머지 그대로 */ Input(Arc<InputProblem>) }
+pub struct InputProblem { pub path: Arc<Path>, pub cause: InputCause }
+#[non_exhaustive] pub enum InputCause { Limit(InputLimitExceeded), Input(InputError), Chain(ChainError), Import { name: String, detail: LocalizedText } }
+impl InputProblem { pub fn message_in(&self, lang: Language) -> String; pub fn message_with_paths(&self, lang: Language, show: &dyn Fn(&Path) -> String) -> String; }
+```
+
+- **문서.** `open_selected`, `save_selected`, `create_selected`는 `open`, `save_with`, `create_with`와 같고, `selected`가 있으면 그 핸들의 최종 위치(`HeldPath::path`)에 묶는다.
+  - 여는 바이트는 그 핸들로 읽는다. 그 사이 링크가 바뀌어도 문서는 검사한 위치의 것이다.
+  - 저장은 `hbs_files::save_selected`로 그 핸들을 비교와 교체에 쓴다. 문서의 파일이 아닌 선택을 받으면 아무것도 쓰지 않고 `SaveError::Io { step: Compare, .. }`로 바로 거부한다.
+  - 새 문서는 확인한 부모에 묶는다. 부모가 없는 선택은 `CreateFailure::ParentMissing`이다.
+  - `selected_document`는 그 최종 위치의 열린 문서다(조립이 탭을 찾는다).
+- **변환.** `read_held`는 `read`와 같고 그 핸들을 한도 있게 읽는다(`hbs_files::read_limited_file`).
+- **자리의 글.** `*_with_paths`는 같은 이름의 글에 각 자리를 `show`가 고른 이름으로 싣는다. 이름 없는 쪽(`message`, `message_in`, `save_cause_text_in`, `step_cause_text_in`, `layer_reason_with_cause_in`)은 `show`가 경로 그대로인 것이다. 층 이유의 모든 갈래가 `show`를 지난다(절차 파일의 경로가 유니코드가 아닌 갈래도. 리뷰 FU3 A-F4).
+- **값으로 주는 실패.** `saved_bench_files`의 실패(`BenchFilesError`)와 실행 입력의 문제(`InputProblem`)는 이제 미리 지은 글이 아니라 값이다. 그 글은 `{파일} · {원인}`이고 원인이 말하는 자리도 `show`를 지난다. import의 갈래는 쓴 이름과 읽기의 글이다(호스트 자리를 싣지 않는다). 사람의 화면은 경로로, AI 조작의 글은 자리로 보인다.
+- **시험.** `analysis.rs`의 `every_location_of_a_layer_reason_is_the_callers_to_name`, `run_inputs.rs`의 `a_run_input_problem_names_its_files_by_the_callers_words`, `document_words.rs`의 `a_failed_save_and_a_file_error_name_their_files_by_the_callers_words`, `tests/documents/open.rs`의 `selected_document_reads_the_handle_after_the_link_changes`(검사한 위치에 묶임, 리뷰 FU3 C-F18), `a_new_document_whose_checked_parent_is_missing_is_not_made`, `a_save_with_the_selection_of_another_file_writes_nothing`(리뷰 FU3 C-F21).

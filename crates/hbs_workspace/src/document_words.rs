@@ -75,6 +75,17 @@ pub fn open_error_text_in(lang: crate::Language, error: &OpenError) -> String {
 /// `열려 있지 않은 문서`, or the step and the system's cause; a temporary file the failed save
 /// could not remove is named after ` · `: `남은 임시 파일 {path}: {원인}`.
 pub fn save_cause_text_in(lang: crate::Language, error: &SaveError) -> String {
+    save_cause_text_with_paths(lang, error, &|path| path.display().to_string())
+}
+
+/// [`save_cause_text_in`] with the temporary file a failed save left named as `show` names it:
+/// an AI operation's words name a place in the open project by its path from the project's
+/// root and any other by its role (contract 59, 7).
+pub fn save_cause_text_with_paths(
+    lang: crate::Language,
+    error: &SaveError,
+    show: &dyn Fn(&std::path::Path) -> String,
+) -> String {
     match error {
         SaveError::ReadOnlyCsv => lang
             .label("CSV source is read-only", "CSV 원문은 읽기 전용")
@@ -112,7 +123,7 @@ pub fn save_cause_text_in(lang: crate::Language, error: &SaveError) -> String {
             failure,
             leftover,
             ..
-        } => step_cause_text_in(lang, *step, failure, leftover.as_ref()),
+        } => step_cause_text_with_paths(lang, *step, failure, leftover.as_ref(), show),
     }
 }
 
@@ -129,6 +140,19 @@ pub fn step_cause_text_in(
     failure: &IoFailure,
     leftover: Option<&Leftover>,
 ) -> String {
+    step_cause_text_with_paths(lang, step, failure, leftover, &|path| {
+        path.display().to_string()
+    })
+}
+
+/// [`step_cause_text_in`] with the temporary file named as `show` names it.
+pub fn step_cause_text_with_paths(
+    lang: crate::Language,
+    step: SaveStep,
+    failure: &IoFailure,
+    leftover: Option<&Leftover>,
+    show: &dyn Fn(&std::path::Path) -> String,
+) -> String {
     let step = match step {
         SaveStep::Compare => lang.label("Could not compare file", "파일을 견주지 못함"),
         SaveStep::WriteTemporary => {
@@ -142,7 +166,7 @@ pub fn step_cause_text_in(
             lang,
             " · Remaining temporary file {}: {}",
             " · 남은 임시 파일 {}: {}",
-            leftover.path.display(),
+            show(&leftover.path),
             io_text_in(lang, &leftover.failure)
         ));
     }
@@ -235,6 +259,53 @@ pub fn form_reasons_in(
             None
         },
     ]
+}
+
+#[cfg(test)]
+mod shown_paths {
+    use super::*;
+    use std::path::Path;
+
+    /// Review FU3 A-F1: the words of a failed save and of a test file's failed conversion name
+    /// each location (the temporary file left, the file read) as the caller's `show` names it,
+    /// in both languages, and keep the system's text. Catches a branch that writes the path
+    /// itself: an AI operation's reason would carry an absolute path.
+    #[test]
+    fn a_failed_save_and_a_file_error_name_their_files_by_the_callers_words() {
+        let outside = Path::new(r"C:\EXAMPLE\outside\.hbs-save-1-1.tmp");
+        let failure = |message: &str| IoFailure {
+            kind: std::io::ErrorKind::PermissionDenied,
+            os_code: Some(5),
+            message: message.into(),
+        };
+        let save = SaveError::Io {
+            step: SaveStep::Replace,
+            failure: failure("EXAMPLE denied"),
+            leftover: Some(Leftover {
+                path: outside.into(),
+                failure: failure("EXAMPLE left"),
+            }),
+        };
+        let read = crate::scenario_file::FileError::Read(hbs_files::InputError::Read {
+            path: Path::new(r"\\?\C:\EXAMPLE\outside\linked.csv").into(),
+            detail: "EXAMPLE read".into(),
+        });
+        let write = crate::scenario_file::FileError::Write(save.clone());
+        for lang in crate::Language::ALL {
+            let show = |_: &Path| "SHOWN".to_owned();
+            for (shown, system) in [
+                (
+                    save_cause_text_with_paths(lang, &save, &show),
+                    "EXAMPLE left",
+                ),
+                (read.message_with_paths(lang, &show), "EXAMPLE read"),
+                (write.message_with_paths(lang, &show), "EXAMPLE left"),
+            ] {
+                assert!(shown.contains("SHOWN") && shown.contains(system), "{shown}");
+                assert!(!shown.contains("outside"), "{shown}");
+            }
+        }
+    }
 }
 
 #[cfg(test)]

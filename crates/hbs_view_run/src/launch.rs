@@ -1,4 +1,4 @@
-use crate::{ConfirmState, RunPanelError, RunServices, WorkStep};
+use crate::{ConfirmState, Placed, RunPanelError, RunServices, WorkStep};
 use gpui::{AppContext, Context, Entity, EventEmitter, Subscription};
 use hbs_runs::{
     EndCause, Phase, RunChoices, RunImage, RunInputFile, RunMoreFile, RunRequest, RunScope, Runs,
@@ -16,6 +16,15 @@ pub(super) fn error(s: hbs_schema::language::LocalizedText) -> RunPanelError {
     RunPanelError::Unavailable(s)
 }
 pub(super) fn reason(lang: hbs_ui::UiLanguage, r: &RunInputsReason) -> String {
+    reason_with_paths(lang, r, &|path, _| path.display().to_string())
+}
+/// [`reason`] with each location named as `show` names it in the words' language.
+pub(super) fn reason_with_paths(
+    lang: hbs_ui::UiLanguage,
+    r: &RunInputsReason,
+    show: &Placed<'_>,
+) -> String {
+    let model = crate::model_language(lang);
     match r {
         RunInputsReason::NotATest => lang.label("not a test file", "테스트 파일이 아님").into(),
         RunInputsReason::Stale => lang.label("stale analysis", "분석이 낡음").into(),
@@ -25,7 +34,7 @@ pub(super) fn reason(lang: hbs_ui::UiLanguage, r: &RunInputsReason) -> String {
             "저장 안 됨 · {}",
             paths
                 .iter()
-                .map(|p| p.display().to_string())
+                .map(|p| show(p, model))
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
@@ -35,10 +44,10 @@ pub(super) fn reason(lang: hbs_ui::UiLanguage, r: &RunInputsReason) -> String {
         RunInputsReason::NoRunFolder => lang
             .label("no run record folder", "실행 기록 폴더가 없음")
             .into(),
-        RunInputsReason::Layer(r) => {
-            hbs_workspace::layer_reason_text_in(r, crate::model_language(lang))
+        RunInputsReason::Layer(r) => hbs_workspace::layer_reason_text_in(r, model),
+        RunInputsReason::Input(problem) => {
+            problem.message_with_paths(model, &|path| show(path, model))
         }
-        RunInputsReason::Input(s) => s.text(crate::model_language(lang)).to_owned(),
         other => hbs_ui::ui_format!(
             lang,
             "value unknown to this version {other:?}",
@@ -390,6 +399,40 @@ impl Launch {
         cx.emit(LaunchEvent::State(w));
     }
     fn fail(&mut self, detail: hbs_schema::language::LocalizedText, cx: &mut Context<Self>) {
+        self.fail_with(detail.clone(), detail, cx);
+    }
+    /// A failure whose words name host locations, `words` made once for the screen (each
+    /// location by its path) and once for an AI operation's start it ends (each by its place in
+    /// the open project, [`crate::operation_place`]: contract 59, 7; judgment J84). The answer
+    /// is the words of whoever started: the operation's while one starts, else the screen's.
+    fn fail_placed(
+        &mut self,
+        words: impl Fn(&Placed<'_>) -> hbs_schema::language::LocalizedText,
+        cx: &mut Context<Self>,
+    ) -> hbs_schema::language::LocalizedText {
+        let screen = words(&|path, _| path.display().to_string());
+        let operation = match &self.operation {
+            Some(start) => {
+                let root = start.project.clone();
+                words(&|path, lang| crate::operation_place(root.as_deref(), path, lang))
+            }
+            None => screen.clone(),
+        };
+        self.fail_with(screen, operation, cx)
+    }
+    /// A failure, its words on the screen `detail`, and to an AI operation's start it ends
+    /// `operation` (the same words, but for the locations they name). The answer is the words
+    /// of whoever started ([`Launch::fail_placed`]).
+    fn fail_with(
+        &mut self,
+        detail: hbs_schema::language::LocalizedText,
+        operation: hbs_schema::language::LocalizedText,
+        cx: &mut Context<Self>,
+    ) -> hbs_schema::language::LocalizedText {
+        let answer = match &self.operation {
+            Some(_) => operation.clone(),
+            None => detail.clone(),
+        };
         self.work = None;
         self.pending = None;
         self.opening = None;
@@ -412,9 +455,10 @@ impl Launch {
             let _ = self.station.update(cx, |s, cx| s.end_session(cx));
         }
         if self.operation.take().is_some() {
-            cx.emit(crate::OperationStep::Failed(detail.clone()));
+            cx.emit(crate::OperationStep::Failed(operation));
         }
         cx.emit(LaunchEvent::Failed(detail));
+        answer
     }
     fn available(&self, cx: &Context<Self>) -> Result<(), RunPanelError> {
         if self.pending.is_some()
@@ -552,27 +596,25 @@ impl Launch {
                 opened.push((path.clone(), id));
                 continue;
             }
-            let opening = self
+            let opening = match self
                 .documents
                 .update(cx, |d, cx| d.open_selected(path, selected, cx))
-                .map_err(|e| {
-                    error(crate::words(|lang| {
-                        format!(
-                            "{} · {}",
-                            path.display(),
-                            hbs_workspace::document_words::open_error_text_in(
-                                crate::model_language(lang),
-                                &e
+            {
+                Ok(opening) => opening,
+                Err(e) => {
+                    let words = |show: &Placed<'_>| {
+                        crate::words(|lang| {
+                            let model = crate::model_language(lang);
+                            format!(
+                                "{} · {}",
+                                show(path, model),
+                                hbs_workspace::document_words::open_error_text_in(model, &e)
                             )
-                        )
-                    }))
-                })
-                .inspect_err(|e| {
-                    let detail = match e {
-                        RunPanelError::Unavailable(text) => text.clone(),
+                        })
                     };
-                    self.fail(detail, cx);
-                })?;
+                    return Err(error(self.fail_placed(words, cx)));
+                }
+            };
             waiting.push((opening, path.clone()));
         }
         let opening = Opening {
@@ -602,33 +644,36 @@ impl Launch {
         // twice), is said and the run does not start.
         let mut documents: Vec<DocumentId> = Vec::new();
         for path in &opening.files {
-            let shown = path.display().to_string();
             let Some(id) = opening
                 .opened
                 .iter()
                 .find(|(opened, _)| opened == path)
                 .map(|(_, id)| *id)
             else {
-                let detail = crate::words(|lang| {
-                    hbs_ui::ui_format!(
-                        lang,
-                        "The chosen test file was not opened · {shown}",
-                        "고른 테스트 파일이 열리지 않음 · {shown}"
-                    )
-                });
-                self.fail(detail.clone(), cx);
-                return Err(error(detail));
+                let words = |show: &Placed<'_>| {
+                    crate::words(|lang| {
+                        let shown = show(path, crate::model_language(lang));
+                        hbs_ui::ui_format!(
+                            lang,
+                            "The chosen test file was not opened · {shown}",
+                            "고른 테스트 파일이 열리지 않음 · {shown}"
+                        )
+                    })
+                };
+                return Err(error(self.fail_placed(words, cx)));
             };
             if documents.contains(&id) {
-                let detail = crate::words(|lang| {
-                    hbs_ui::ui_format!(
-                        lang,
-                        "The same test file is chosen twice · {shown}",
-                        "같은 테스트 파일을 두 번 고름 · {shown}"
-                    )
-                });
-                self.fail(detail.clone(), cx);
-                return Err(error(detail));
+                let words = |show: &Placed<'_>| {
+                    crate::words(|lang| {
+                        let shown = show(path, crate::model_language(lang));
+                        hbs_ui::ui_format!(
+                            lang,
+                            "The same test file is chosen twice · {shown}",
+                            "같은 테스트 파일을 두 번 고름 · {shown}"
+                        )
+                    })
+                };
+                return Err(error(self.fail_placed(words, cx)));
             }
             documents.push(id);
         }
@@ -739,9 +784,9 @@ impl Launch {
                     }
                 }
                 RunInputsState::Unavailable(r) => {
-                    let r = error(crate::words(|lang| reason(lang, &r)));
-                    self.fail(crate::words(|lang| r.text(lang)), cx);
-                    return Err(r);
+                    let words =
+                        |show: &Placed<'_>| crate::words(|lang| reason_with_paths(lang, &r, show));
+                    return Err(error(self.fail_placed(words, cx)));
                 }
                 RunInputsState::Ready(ready) => {
                     // Project and context changes can precede Analysis's delivery of their events.
@@ -758,16 +803,17 @@ impl Launch {
                 let mut saving = HashMap::new();
                 for path in unsaved.iter() {
                     let Some(id) = self.id(path, cx) else {
-                        let r = error(crate::words(|lang| {
-                            hbs_ui::ui_format!(
-                                lang,
-                                "Document to save closed · {}",
-                                "저장할 문서가 닫힘 · {}",
-                                path.display()
-                            )
-                        }));
-                        self.fail(crate::words(|lang| r.text(lang)), cx);
-                        return Err(r);
+                        let words = |show: &Placed<'_>| {
+                            crate::words(|lang| {
+                                hbs_ui::ui_format!(
+                                    lang,
+                                    "Document to save closed · {}",
+                                    "저장할 문서가 닫힘 · {}",
+                                    show(path, crate::model_language(lang))
+                                )
+                            })
+                        };
+                        return Err(error(self.fail_placed(words, cx)));
                     };
                     if saving.contains_key(&id) {
                         continue;
@@ -777,18 +823,21 @@ impl Launch {
                             saving.insert(id, revision);
                         }
                         Err(e) => {
-                            let r = error(crate::words(|lang| {
-                                format!(
-                                    "{} · {}",
-                                    path.display(),
-                                    hbs_workspace::document_words::save_cause_text_in(
-                                        crate::model_language(lang),
-                                        &e
+                            let words = |show: &Placed<'_>| {
+                                crate::words(|lang| {
+                                    let model = crate::model_language(lang);
+                                    format!(
+                                        "{} · {}",
+                                        show(path, model),
+                                        hbs_workspace::document_words::save_cause_text_with_paths(
+                                            model,
+                                            &e,
+                                            &|p| show(p, model)
+                                        )
                                     )
-                                )
-                            }));
-                            self.fail(crate::words(|lang| r.text(lang)), cx);
-                            return Err(r);
+                                })
+                            };
+                            return Err(error(self.fail_placed(words, cx)));
                         }
                     }
                 }
@@ -984,11 +1033,14 @@ impl Launch {
                         Ok(())
                     }
                     Err(e) => {
-                        let r = error(crate::words(|lang| {
-                            e.message_in(crate::model_language(lang))
-                        }));
-                        self.fail(crate::words(|lang| r.text(lang)), cx);
-                        Err(r)
+                        let screen = crate::words(|lang| e.message_in(crate::model_language(lang)));
+                        let operation = crate::words(|lang| {
+                            let model = crate::model_language(lang);
+                            crate::station_error_with_paths(model, &e, &|_| {
+                                crate::engine_role(model)
+                            })
+                        });
+                        Err(error(self.fail_with(screen, operation, cx)))
                     }
                 }
             }
@@ -1036,19 +1088,17 @@ impl Launch {
                 .as_ref()
                 .is_some_and(|o| o.waiting.iter().any(|(r, _)| r == request)) =>
             {
-                self.fail(
+                let words = |show: &Placed<'_>| {
                     crate::words(|lang| {
+                        let model = crate::model_language(lang);
                         format!(
                             "{} · {}",
-                            path.display(),
-                            hbs_workspace::document_words::open_error_text_in(
-                                crate::model_language(lang),
-                                error
-                            )
+                            show(path, model),
+                            hbs_workspace::document_words::open_error_text_in(model, error)
                         )
-                    }),
-                    cx,
-                )
+                    })
+                };
+                self.fail_placed(words, cx);
             }
             DocumentEvent::Saved { id, revision }
                 if self
@@ -1070,20 +1120,22 @@ impl Launch {
                 .as_ref()
                 .is_some_and(|p| p.saving.get(id) == Some(revision)) =>
             {
-                self.fail(
+                let words = |show: &Placed<'_>| {
                     crate::words(|lang| {
+                        let model = crate::model_language(lang);
                         hbs_ui::ui_format!(
                             lang,
                             "Save failed · {}",
                             "저장하지 못함 · {}",
-                            hbs_workspace::document_words::save_cause_text_in(
-                                crate::model_language(lang),
-                                error
+                            hbs_workspace::document_words::save_cause_text_with_paths(
+                                model,
+                                error,
+                                &|p| show(p, model)
                             )
                         )
-                    }),
-                    cx,
-                )
+                    })
+                };
+                self.fail_placed(words, cx);
             }
             DocumentEvent::Closed { id }
                 if self
@@ -1201,10 +1253,17 @@ impl Launch {
                 if self.generation == Some(s.generation) && self.pending.is_some() =>
             {
                 match &s.session {
-                    SessionState::Ended(SessionEnd::Unavailable(reason)) => self.fail(
-                        crate::words(|lang| reason.message_in(crate::model_language(lang))),
-                        cx,
-                    ),
+                    SessionState::Ended(SessionEnd::Unavailable(reason)) => {
+                        let screen =
+                            crate::words(|lang| reason.message_in(crate::model_language(lang)));
+                        let operation = crate::words(|lang| {
+                            let model = crate::model_language(lang);
+                            crate::engine_unavailable_with_paths(model, reason, &|_| {
+                                crate::engine_role(model)
+                            })
+                        });
+                        self.fail_with(screen, operation, cx);
+                    }
                     SessionState::Ended(end) => self.fail(
                         crate::words(|lang| {
                             hbs_ui::ui_format!(

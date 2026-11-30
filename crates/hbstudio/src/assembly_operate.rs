@@ -52,6 +52,9 @@ pub(super) struct Held {
     pub(super) approval: Option<Approval>,
     pub(super) wait: Wait,
     pub(super) files: Vec<Option<Arc<hbs_workspace::HeldPath>>>,
+    /// The workspace's names of the checked paths (`paths::Checked::names`), in the arguments'
+    /// order: what the operation's model work is given (a run's request file among them).
+    pub(super) names: Vec<PathBuf>,
 }
 
 /// What a held card waits for.
@@ -158,6 +161,25 @@ pub(super) fn render(make: impl Fn(UiLanguage) -> String) -> Words {
 pub(super) fn spoken(make: impl Fn(hbs_schema::language::Language) -> String) -> Words {
     let [en, ko] = hbs_schema::language::Language::ALL.map(make);
     Words { en, ko }
+}
+
+/// A station's refusal as an operation's reason: the person's notice's words
+/// (`StationError::message_in`), the engine's file by its role (it is in the install, outside
+/// the open project: contract 59, 7).
+pub(super) fn station_words(error: &hbs_station::StationError) -> Words {
+    spoken(|lang| {
+        hbs_view_run::station_error_with_paths(lang, error, &|_| hbs_view_run::engine_role(lang))
+    })
+}
+
+/// A bench inspection's input file (the bench file, a DUT profile of its chain) as an
+/// operation's words name it: its path from the open project's root, else `벤치 입력` (7).
+pub(super) fn bench_input_place(
+    lang: hbs_schema::language::Language,
+    root: Option<&Path>,
+    path: &Path,
+) -> String {
+    paths::place_in(lang, root, path, paths::role::BENCH_INPUT)
 }
 
 /// The availability of a command as an operation's reason.
@@ -388,6 +410,7 @@ impl Assembly {
             approval,
             wait: Wait::Checking,
             files: Vec::new(),
+            names: Vec::new(),
         });
         if let Err(reason) = self.operation_available(&operation, cx) {
             self.finish_refusal(card, reason, cx);
@@ -494,6 +517,7 @@ impl Assembly {
                 if let Some(held) = &mut self.operate.held {
                     held.wait = Wait::Performing;
                     held.files = paths.files;
+                    held.names.clone_from(&paths.names);
                 }
                 self.perform(card, &operation, approval, paths.names, cx);
             }
@@ -534,8 +558,14 @@ impl Assembly {
                 self.finish(card, Outcome::Unavailable { card, reason }, cx)
             }
             OperationRefusal::RunStart(cause) => {
-                let answer = render(|language| cause.answer_in(language));
-                let clause = render(|language| cause.clause_in(language));
+                // The engine's file by its role: it is in the install, outside the project (7).
+                let engine = |language: UiLanguage| {
+                    hbs_view_run::engine_role(crate::text::model_language(language))
+                };
+                let answer =
+                    render(|language| cause.answer_with_paths(language, &|_| engine(language)));
+                let clause =
+                    render(|language| cause.clause_with_paths(language, &|_| engine(language)));
                 let result = self
                     .models
                     .assist

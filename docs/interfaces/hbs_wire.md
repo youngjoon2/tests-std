@@ -1644,6 +1644,21 @@ pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파�
   - `Halt::line: Option<NonZeroU32>`: 엔진이 줄 없이 알린 멈춤은 `"line":null`이다(실행 패널의 띠는 그때 상태만 보인다).
   - `TestEntry::tags: Fact<Vec<Text>>`: 태그를 알 수 없는 테스트(줄 하나를 파서가 타입 짓지 못함)는 `{"unknown": 글}`이다. 빈 목록으로 쓰지 않는다(7절).
   - 시험: `facts::an_unknown_value_is_never_written_as_a_value`(`documents_outside`의 자리와 수), `get_runs_facts_are_the_columns_members_in_order`(줄 없는 `halt`), `the_facts_of_every_operation_are_the_columns_members_in_order`(알 수 없는 `tags`).
+- **테스트 목록의 쪽과 큰 단독 항목(꾸러미 BB2-FIX-FN, 리뷰 FU3 A-F5·D-F1이 적으라고 한 표면).**
+
+  ```rust
+  pub struct TestListPage { /* 비공개 */ }
+  impl TestListPage {
+      pub fn new(card: u64) -> Result<TestListPage, OperateError>;
+      pub fn file(&mut self, path: Text, basis: Basis, unreadable: Option<Words>) -> Result<bool, OperateError>;
+      pub fn test(&mut self, test: TestEntry) -> Result<bool, OperateError>;
+      pub fn finish(self) -> TestsFacts;
+  }
+  ```
+
+  - `TestListPage`는 `list_tests`의 사실을 파일과 테스트를 하나씩 받으며 짓는다. 항목마다 마지막 답과 같은 JSON 글로 한 번 재고, 두 답 줄(7절의 크기, 가장 긴 id)의 길이를 더해 간다. 더해도 들면 `true`, 처음 넘으면 `false`이고 부르는 쪽은 거기서 멈춘다. 넘은 그 항목은 남긴다: `performed`가 보통의 줄임으로 그 앞까지와 `truncated: true`를 쓴다. 테스트는 마지막 파일이 읽힌 파일일 때만 받는다(아니면 `Unencodable`). 조립은 탐색의 차례로 파일과 그 테스트를 넣는다. 그래서 프로젝트가 아무리 커도 사실은 한도 근처까지만 짓는다(BB2-FN F4: 조회를 배경 실행기에서, 한도까지만).
+  - **큰 단독 항목(`operate/fact_page.rs`, BB2-FN F3).** 쪽의 첫 기록이나 테스트 하나가 그것만으로 줄 한도를 넘으면 그 하나를 단독으로 보낸다: 긴 글은 문자 경계에서 줄이고 끝에 `…`를 붙이며, 줄인 목록은 원래 개수를 `<필드>_count`로 알리고, 결과에 `truncated: true`가 붙는다. `total`은 그대로이고 `next_offset`은 그 항목 뒤다. 그래서 다음 쪽은 언제나 앞으로 간다.
+  - **빈 쪽(리뷰 FU3 C-F20).** `list_records`와 `get_record`의 쪽이 비었는데 그 `offset`이 전체보다 앞이면 `Unencodable`이다(`next_offset`이 제자리를 가리켜 에이전트가 같은 쪽을 다시 묻게 된다). 끝의 빈 쪽은 끝이다. 시험: `facts::facts_and_approval_must_be_the_operations`.
 - **시험**(`tests/operate/`): `ticket`(손 기준의 읽기와 쓰기, 거부 열다섯), `channel`(모든 `p>` 줄의 읽기와 같은 바이트의 쓰기, 손으로 친 값, 손 값으로 쓴 앱의 답이 손 기준의 줄임, 모든 `p<` 줄을 서버 쪽에서 읽고 다시 씀과 종류 열셋, 거부), `tools`(도구 목록과 악수의 바이트, 모든 `tools/call`이 손 기준의 요청이나 오류가 됨, 모든 도구 결과가 앱의 결과 바이트임, 서른다섯 동작의 손 사례 표, 손 기준 스키마의 속성마다 거부), `facts`(손 기준의 `performed` 답 열하나 모두를 손 입력으로 지음, 서른넷 동작의 사실 바이트, `get_run`의 손 사례 넷, 모르는 값, 승인과 동작의 맞음, 가림), `bound`(한도를 넘는 결과의 쪽 줄임과 그 최대성, 이스케이프가 많은 결과가 MCP 답 줄에 맞춰 줄어듦, MCP 답 줄만 넘는 결과는 쓰지 않음, 줄일 수 없는 사실), `tools`의 MCP id 한도(256바이트는 받고 257바이트는 손으로 쓴 -32600 줄).
 
 ### 시작한 쪽: `run.start`의 `requested_by`와 머리의 `started_by`

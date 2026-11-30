@@ -48,6 +48,67 @@ pub(super) fn missing_parent(given: &str) -> Words {
     not_checked_in(given, ["Parent folder missing", "상위 폴더 없음"])
 }
 
+/// How an AI operation's words name a host location (contract 59, 7; judgment J84): its path
+/// from the open project's root when it is below it (`hbs_workspace::relative_in`), else
+/// `role`. The project is the folder the app opened: a project file found above it, and the
+/// records beside that, are outside it.
+pub(super) fn shown(root: Option<&Path>, path: &Path, role: &str) -> String {
+    root.and_then(|root| hbs_workspace::relative_in(root, path))
+        .map_or_else(
+            || role.to_owned(),
+            |relative| relative.display().to_string(),
+        )
+}
+
+/// The roles an AI operation's words name a location outside the open project by, each
+/// `[English, Korean]`.
+pub(super) mod role {
+    pub(in crate::assembly) const RUN_RECORD: [&str; 2] = ["Run record", "실행 기록"];
+    pub(in crate::assembly) const TEMPORARY_FILE: [&str; 2] = ["Temporary file", "임시 파일"];
+    pub(in crate::assembly) const RUN_INPUT: [&str; 2] = ["Run input", "실행 입력"];
+    pub(in crate::assembly) const PROJECT_FILE: [&str; 2] = ["Project file", "프로젝트 파일"];
+    pub(in crate::assembly) const PROFILE_INPUT: [&str; 2] = ["Profile input", "프로필 입력"];
+    pub(in crate::assembly) const DUT_PROFILE: [&str; 2] = ["DUT profile", "DUT 프로필"];
+    pub(in crate::assembly) const BENCH_INPUT: [&str; 2] = ["Bench input", "벤치 입력"];
+}
+
+/// `role` in `lang`.
+pub(super) fn role_in(
+    lang: hbs_schema::language::Language,
+    [english, korean]: [&'static str; 2],
+) -> &'static str {
+    lang.label(english, korean)
+}
+
+/// [`shown`] with `role` in `lang`: the place a location is named by in an AI operation's words
+/// of that language.
+pub(super) fn place_in(
+    lang: hbs_schema::language::Language,
+    root: Option<&Path>,
+    path: &Path,
+    role: [&'static str; 2],
+) -> String {
+    shown(root, path, role_in(lang, role))
+}
+
+/// Why `HeldPath::open` refused the path `given` (judgment J85): `경로를 확인하지 못함 {path}:
+/// {까닭}`, the system's text for a step it refused, the check's own words in each language for
+/// what it found (a name that changed while it was checked, a root, no file name, a part that is
+/// no folder); never a Rust error kind's words.
+fn held_refused(given: &str, error: &hbs_workspace::HeldPathError) -> Words {
+    use hbs_schema::language::Language;
+    match error {
+        hbs_workspace::HeldPathError::System(error) => not_checked(given, &system_text(error)),
+        other => not_checked_in(
+            given,
+            [
+                &other.cause_in(Language::English),
+                &other.cause_in(Language::Korean),
+            ],
+        ),
+    }
+}
+
 fn not_checked(path: &str, system: &str) -> Words {
     not_checked_in(path, [system, system])
 }
@@ -280,7 +341,8 @@ fn checked_with(
             checked.files.push(None);
         } else {
             before_open();
-            let held = hbs_workspace::HeldPath::open(&path, save).map_err(failed)?;
+            let held = hbs_workspace::HeldPath::open(&path, save)
+                .map_err(|e| held_refused(&arg.given, &e))?;
             validate(held.path())?;
             // Keep the workspace spelling of the root for tab and scan lookups.
             // IO receives the held object and its physical destination.
@@ -452,6 +514,81 @@ mod tests {
         );
         assert!(!refused.ko.contains("root-EXAMPLE"), "{}", refused.ko);
     }
+    /// Judgment J85 (review FU3 A-F2): a path the check refuses says why in both languages, the
+    /// check's own words for what it found and the system's text for a step the system refused,
+    /// never a Rust error kind's words (`invalid input parameter`); a drive's root is one. And a
+    /// location an operation's words name is a path from the open project's root or its role.
+    /// Catches the refusal said as `ErrorKind::InvalidInput`, the two languages the same words
+    /// for the check's finding, and an absolute path in a place.
+    #[test]
+    fn a_refused_path_says_why_in_both_languages() {
+        let rust = std::io::Error::from(std::io::ErrorKind::InvalidInput).to_string();
+        for (error, english, korean) in [
+            (
+                hbs_workspace::HeldPathError::NameChanged,
+                "The name changed while it was checked",
+                "확인하는 동안 이름이 바뀜",
+            ),
+            (
+                hbs_workspace::HeldPathError::NoParent,
+                "The path has no parent folder",
+                "경로에 상위 폴더가 없음",
+            ),
+        ] {
+            let words = held_refused("tests/a.hbt", &error);
+            assert_eq!(
+                words.en,
+                format!("Could not check the path tests/a.hbt: {english}")
+            );
+            assert_eq!(
+                words.ko,
+                format!("경로를 확인하지 못함 tests/a.hbt: {korean}")
+            );
+            assert!(!words.en.contains(&rust), "{}", words.en);
+        }
+        let system = std::io::Error::from_raw_os_error(5);
+        let words = held_refused("a.hbt", &hbs_workspace::HeldPathError::System(system));
+        assert_eq!(
+            words.en,
+            format!(
+                "Could not check the path a.hbt: {}",
+                std::io::Error::from_raw_os_error(5)
+            )
+        );
+        let scratch = hbs_testkit::scratch_dir("operate-root-EXAMPLE");
+        let root = scratch.ancestors().last().unwrap().to_owned();
+        let rules = PathRules {
+            project: None,
+            conversations: None,
+            recent: None,
+        };
+        let args = [PathArg {
+            kind: PathKind::Either,
+            given: root.display().to_string(),
+        }];
+        let refused = check(&args, &rules, false).unwrap_err();
+        assert!(
+            refused.ko.ends_with("경로에 상위 폴더가 없음"),
+            "{}",
+            refused.ko
+        );
+        std::fs::remove_dir_all(scratch).unwrap();
+        let project = Path::new(r"C:\EXAMPLE\project");
+        assert_eq!(
+            shown(Some(project), &project.join("a.hbt"), "Role"),
+            "a.hbt"
+        );
+        assert_eq!(
+            shown(
+                Some(project),
+                Path::new(r"C:\EXAMPLE\hbstudio.toml"),
+                "Role"
+            ),
+            "Role"
+        );
+        assert_eq!(shown(None, &project.join("a.hbt"), "Role"), "Role");
+    }
+
     /// Catches a project path that leaves the project (`..`, a drive, a root, `\`, an empty or
     /// `.` name) taken, and a nested plain name refused.
     #[test]

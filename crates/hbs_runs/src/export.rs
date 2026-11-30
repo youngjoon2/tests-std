@@ -46,23 +46,35 @@ pub enum ExportFailure {
 impl ExportFailure {
     /// The failure in `lang`, with the path and the cause.
     pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
+        self.message_with_paths(lang, &|path| path.display().to_string())
+    }
+
+    /// [`ExportFailure::message_in`] with each location it names (the chosen file, the record's
+    /// folder, a run's input copy, a temporary file left) as `show` names it: an AI operation's
+    /// words name a place in the open project by its path from the project's root and any other
+    /// by its role (contract 59, 7; judgment J84).
+    pub fn message_with_paths(
+        &self,
+        lang: hbs_schema::language::Language,
+        show: &dyn Fn(&Path) -> String,
+    ) -> String {
         match self {
             Self::Exists { path, .. } => hbs_schema::human_format!(
                 lang,
                 "A file is already at {}",
                 "{}에 이미 파일이 있음",
-                path.display()
+                show(path)
             ),
             Self::InsideRecord { path, folder } => hbs_schema::human_format!(
                 lang,
                 "Export failed · {} · inside the run record folder {}",
                 "내보내기 실패 · {} · 실행 기록 폴더 {} 안",
-                path.display(),
-                folder.display()
+                show(path),
+                show(folder)
             ),
             Self::Input { digest, cause } => {
                 let why = match cause {
-                    Some(cause) => cause.message_in(lang),
+                    Some(cause) => cause.message_with_paths(lang, show),
                     None => lang
                         .label("not in the record's inputs", "기록의 입력에 없음")
                         .to_owned(),
@@ -107,14 +119,14 @@ impl ExportFailure {
                     lang,
                     "Export failed · {} · {step} · {detail}",
                     "내보내기 실패 · {} · {step} · {detail}",
-                    path.display()
+                    show(path)
                 );
                 if let Some((left, why)) = leftover {
                     text.push_str(&hbs_schema::human_format!(
                         lang,
                         " · temporary file left · {} · {why}",
                         " · 남은 임시 파일 · {} · {why}",
-                        left.display()
+                        show(left)
                     ));
                 }
                 text
@@ -295,5 +307,70 @@ impl Runs {
                 },
             )
         })
+    }
+}
+
+#[cfg(test)]
+mod shown_paths {
+    use super::*;
+
+    /// Review FU3 A-F1 (`export_record`, `get_record`'s test ids): an export's failure names the
+    /// chosen file, the record's folder, the run's input copy and a temporary file left as the
+    /// caller's `show` names them, in both languages, and keeps the system's text; so does a
+    /// refusal's input path in a run's end words. Catches a branch that writes a path itself:
+    /// an AI operation's reason would carry an absolute path.
+    #[test]
+    fn export_failures_and_run_ends_name_their_files_by_the_callers_words() {
+        let outside = |name: &str| std::path::PathBuf::from(r"\\?\C:\EXAMPLE\outside").join(name);
+        let digest = Digest::new(&format!("sha256:{}", "0".repeat(64))).unwrap();
+        let failures = [
+            ExportFailure::InsideRecord {
+                path: outside("r1\\out.csv").into(),
+                folder: outside("r1").into(),
+            },
+            ExportFailure::Input {
+                digest,
+                cause: Some(ResultsError::Read {
+                    path: outside("inputs").into(),
+                    detail: hbs_schema::human_text!("EXAMPLE system", "EXAMPLE system"),
+                }),
+            },
+            ExportFailure::Write {
+                path: outside("out.csv").into(),
+                step: ExportStep::Replace,
+                detail: "EXAMPLE system".into(),
+                leftover: Some((outside(".out.tmp"), "EXAMPLE system".into())),
+            },
+        ];
+        let refused = RunOutcome {
+            cause: EndCause::Refused(hbs_engine_client::NotStarted {
+                target: Known::Unrecognized("EXAMPLE".into()),
+                reason: hbs_engine_client::RefusalData::DigestMismatch {
+                    expected: "e".into(),
+                    actual: "a".into(),
+                    path: Some(outside("a.hbt").display().to_string()),
+                },
+                message: "EXAMPLE".into(),
+                words: None,
+            }),
+            exit: None,
+            results: Err(ResultsError::NoRecord),
+        };
+        for lang in hbs_schema::language::Language::ALL {
+            let show = |_: &Path| "SHOWN".to_owned();
+            for failure in &failures {
+                let shown = failure.message_with_paths(lang, &show);
+                assert!(shown.contains("SHOWN"), "{shown}");
+                assert!(!shown.contains("outside"), "{shown}");
+                if !matches!(failure, ExportFailure::InsideRecord { .. }) {
+                    assert!(shown.contains("EXAMPLE system"), "{shown}");
+                }
+            }
+            let shown = refused.message_with_paths(lang, &show);
+            assert!(
+                shown.contains("SHOWN") && !shown.contains("outside"),
+                "{shown}"
+            );
+        }
     }
 }

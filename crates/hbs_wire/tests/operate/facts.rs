@@ -849,6 +849,32 @@ fn facts_and_approval_must_be_the_operations() {
         Approval::None,
         &over,
     ));
+    // Review FU3 C-F20: an empty page before the end of the list would give its own offset as
+    // the next one (`"records":[],"next_offset":2`), and an agent that follows it would ask the
+    // same page again and again; an empty page at the end is the end. Catches the empty page's
+    // check left out, and an empty last page refused.
+    let empty = |offset, total| {
+        Facts::ListRecords(RecordsFacts {
+            total,
+            offset,
+            records: Vec::new(),
+        })
+    };
+    refused(performed(
+        &Operation::ListRecords { offset: Some(2) },
+        1,
+        Approval::None,
+        &empty(2, 4),
+    ));
+    assert!(
+        performed(
+            &Operation::ListRecords { offset: Some(4) },
+            1,
+            Approval::None,
+            &empty(4, 4),
+        )
+        .is_ok()
+    );
 }
 
 /// What `bench_discover` returns is the count only, and a bench device is its name, type and

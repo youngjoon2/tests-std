@@ -1,5 +1,6 @@
 //! The change operations (contract 59, 3.2): the model work the person's command does, with
 //! the operation's arguments in place of its path window or picker.
+use super::paths::{place_in, role};
 use super::{Wait, look::chosen_name, phrase, render, text};
 use crate::assembly::Assembly;
 use gpui::{AppContext, Context};
@@ -35,9 +36,64 @@ pub(super) fn no_record(id: &str) -> Words {
     render(|lang| hbs_ui::ui_format!(lang, "No record {id}", "기록 없음 {id}"))
 }
 
-/// The file error of a test file's conversion, in both languages.
-fn file_error(error: &hbs_workspace::scenario_file::FileError) -> Words {
-    super::spoken(|lang| error.message(lang))
+/// The file error of a test file's conversion, in both languages, with each file it names as
+/// the operation names it: a selected file by the argument it was given (`given`, the selected
+/// file's final name and the argument), any other by its place in the open project, a temporary
+/// file a failed write left (contract 59, 3's paths and 7).
+fn file_error(
+    error: &hbs_workspace::scenario_file::FileError,
+    given: &[(&Path, &str)],
+    root: Option<&Path>,
+) -> Words {
+    super::spoken(|lang| {
+        error.message_with_paths(lang, &|path| {
+            named(lang, path, given, root, role::TEMPORARY_FILE)
+        })
+    })
+}
+
+/// An export's failure as `export_record` gives it (3's paths, 7): the chosen file (`target`,
+/// its final name) by the argument it was given, the record's store (the record's `folder` and
+/// the input copies beside it) by its place in the open project with the role `실행 기록`, a
+/// temporary file left by its place with the role `임시 파일`.
+fn export_failure(
+    error: &hbs_runs::ExportFailure,
+    target: &Path,
+    given: &str,
+    folder: &Path,
+    root: Option<&Path>,
+) -> Words {
+    let store = folder.parent();
+    super::spoken(|lang| {
+        error.message_with_paths(lang, &|path| {
+            let in_store = store.is_some_and(|store| {
+                path == store || hbs_workspace::relative_in(store, path).is_some()
+            });
+            if path == target {
+                given.to_owned()
+            } else if in_store {
+                place_in(lang, root, path, role::RUN_RECORD)
+            } else {
+                place_in(lang, root, path, role::TEMPORARY_FILE)
+            }
+        })
+    })
+}
+
+/// How an operation's words name `path`: by the argument it was given when it is one of the
+/// files `given` selected for it (its final name and the argument), else by its place in the
+/// open project with `other` as its role.
+fn named(
+    lang: hbs_schema::language::Language,
+    path: &Path,
+    given: &[(&Path, &str)],
+    root: Option<&Path>,
+    other: [&'static str; 2],
+) -> String {
+    match given.iter().find(|(selected, _)| *selected == path) {
+        Some((_, argument)) => (*argument).to_owned(),
+        None => place_in(lang, root, path, other),
+    }
 }
 
 impl Assembly {
@@ -75,7 +131,7 @@ impl Assembly {
                 project, profile, ..
             } => self.open_wizard_for(card, &path, project, profile, cx),
             Operation::OpenExample { .. } => self.open_example_for(card, path, cx),
-            Operation::OpenDocument { .. } => {
+            Operation::OpenDocument { path: given } => {
                 let Some(selected) = self.selected_file(card, 0) else {
                     self.could_not(card, super::misrouted(), cx);
                     return;
@@ -96,14 +152,17 @@ impl Assembly {
                         }
                         self.operate.opened_before = already_open;
                     }
+                    // The file by the project path the operation gave (3's paths).
                     Err(error) => self.could_not(
                         card,
-                        render(|lang| crate::text::open_failed_text_in(lang, &path, &error)),
+                        render(|lang| {
+                            crate::text::open_failed_text_in(lang, Path::new(given), &error)
+                        }),
                         cx,
                     ),
                 }
             }
-            Operation::NewTest { .. } => {
+            Operation::NewTest { path: given } => {
                 let Some(selected) = self.selected_file(card, 0) else {
                     self.could_not(card, super::misrouted(), cx);
                     return;
@@ -111,7 +170,12 @@ impl Assembly {
                 if let Some(held) = &mut self.operate.held {
                     held.wait = Wait::Creating(path.clone());
                 }
-                if let Err(reason) = self.create_document(&path, true, Some(selected), cx) {
+                // The person's notice names the file by its path; the reason, by the project
+                // path the operation gave (3's paths).
+                if let Err(error) = self.create_document(&path, true, Some(selected), cx) {
+                    let reason = render(|lang| {
+                        crate::text::create_refused_text_in(lang, Path::new(given), &error)
+                    });
                     self.could_not(card, reason, cx);
                 }
             }
@@ -159,7 +223,9 @@ impl Assembly {
             Operation::ImportTest { source, target } => {
                 self.import_for(card, source.clone(), target.clone(), cx)
             }
-            Operation::ExportTest { target, .. } => self.export_test_for(card, target.clone(), cx),
+            Operation::ExportTest { source, target } => {
+                self.export_test_for(card, source.clone(), target.clone(), cx)
+            }
             Operation::ExportRecord {
                 id,
                 format,
@@ -337,21 +403,24 @@ impl Assembly {
             self.could_not(card, super::misrouted(), cx);
             return;
         };
+        let root = self.project_root(cx);
         if let Err(error) = hbs_workspace::scenario_file::format_of(from.path()) {
-            self.could_not(card, file_error(&error), cx);
+            let given = [(from.path(), source.as_str())];
+            self.could_not(card, file_error(&error, &given, root.as_deref()), cx);
             return;
         }
         if let Some(held) = &mut self.operate.held {
             held.wait = Wait::Writing;
         }
         let registry = self.format_registry(cx);
+        let argument = source.clone();
         let read = cx.background_spawn(async move {
             let (bytes, _) = hbs_workspace::scenario_file::read_held(
                 &from,
                 Format::Hbt,
                 registry.as_ref().map(|r| r.registry.as_ref()),
             )
-            .map_err(|e| file_error(&e))?;
+            .map_err(|e| file_error(&e, &[(from.path(), argument.as_str())], root.as_deref()))?;
             hbs_text::TextDocument::parse(&bytes).map(Arc::new).map_err(
                 |hbs_text::TextError::InvalidUtf8 { valid_up_to, .. }| {
                     render(|lang| {
@@ -419,7 +488,13 @@ impl Assembly {
     }
 
     /// `export_test` (3.2): the person's export's conversion and write; never over a file.
-    fn export_test_for(&mut self, card: u64, target: String, cx: &mut Context<Self>) {
+    fn export_test_for(
+        &mut self,
+        card: u64,
+        source: String,
+        target: String,
+        cx: &mut Context<Self>,
+    ) {
         let (Some(input), Some(output)) =
             (self.selected_file(card, 0), self.selected_file(card, 1))
         else {
@@ -432,21 +507,30 @@ impl Assembly {
         }
         let open = self.selected_document(Some(&input), cx);
         let registry = self.format_registry(cx);
+        let root = self.project_root(cx);
         if let Some(held) = &mut self.operate.held {
             held.wait = Wait::Writing;
         }
+        let given = target.clone();
         let wrote = cx.background_spawn(async move {
             let selected = registry.as_ref().map(|r| r.registry.as_ref());
-            let (bytes, _) = match &open {
-                Some(doc) => hbs_workspace::scenario_file::prepare(
-                    hbs_workspace::scenario_file::format_of(&doc.path)?,
-                    &doc.text,
-                    Format::Csv,
-                    selected,
-                )?,
-                None => hbs_workspace::scenario_file::read_held(&input, Format::Csv, selected)?,
+            let made = match &open {
+                Some(doc) => hbs_workspace::scenario_file::format_of(&doc.path).and_then(|from| {
+                    hbs_workspace::scenario_file::prepare(from, &doc.text, Format::Csv, selected)
+                }),
+                None => hbs_workspace::scenario_file::read_held(&input, Format::Csv, selected),
             };
-            hbs_workspace::scenario_file::publish(output.path(), Format::Csv, &bytes)
+            made.and_then(|(bytes, _)| {
+                hbs_workspace::scenario_file::publish(output.path(), Format::Csv, &bytes)
+            })
+            .map_err(|error| {
+                // The two files by their arguments, a temporary file left by its place (7).
+                let named = [
+                    (input.path(), source.as_str()),
+                    (output.path(), given.as_str()),
+                ];
+                file_error(&error, &named, root.as_deref())
+            })
         });
         cx.spawn(async move |this, cx| {
             let wrote = wrote.await;
@@ -470,7 +554,7 @@ impl Assembly {
                         cx,
                     ),
                     (Ok(()), None) => this.could_not(card, super::unwritable("target"), cx),
-                    (Err(error), _) => this.could_not(card, file_error(&error), cx),
+                    (Err(reason), _) => this.could_not(card, reason, cx),
                 }
             });
         })
@@ -516,10 +600,17 @@ impl Assembly {
             hbs_assist::operate::RecordFormat::Lines => hbs_runs::ExportKind::Lines,
         };
         let id = id.to_owned();
+        let root = self.project_root(cx);
         let read = cx.background_spawn(async move {
             let physical = super::paths::record_directory(&folder, &id)?;
-            let record = hbs_runs::RunResults::read_from(&physical)
-                .map_err(|error| super::spoken(|lang| error.message_in(lang)))?;
+            // The record's places in the open project (7; judgment J84).
+            let record = hbs_runs::RunResults::read_from(&physical).map_err(|error| {
+                super::spoken(|lang| {
+                    error.message_with_paths(lang, |path| {
+                        place_in(lang, root.as_deref(), path, role::RUN_RECORD)
+                    })
+                })
+            })?;
             Ok((Arc::from(physical), record))
         });
         cx.spawn(async move |this, cx| {
@@ -579,8 +670,9 @@ impl Assembly {
             self.could_not(card, super::misrouted(), cx);
             return;
         };
+        let target: Arc<Path> = Arc::from(selected.path());
         let wrote = self.models.runs.update(cx, |runs, cx| {
-            runs.export_record(folder, results, kind, Arc::from(selected.path()), None, cx)
+            runs.export_record(folder.clone(), results, kind, target.clone(), None, cx)
         });
         cx.spawn(async move |this, cx| {
             let wrote = wrote.await;
@@ -609,7 +701,10 @@ impl Assembly {
                         this.could_not(card, target_exists(&given), cx)
                     }
                     (Err(error), _) => {
-                        this.could_not(card, super::spoken(|lang| error.message_in(lang)), cx)
+                        let root = this.project_root(cx);
+                        let reason =
+                            export_failure(&error, &target, &given, &folder, root.as_deref());
+                        this.could_not(card, reason, cx)
                     }
                 }
             });
@@ -801,10 +896,12 @@ impl Assembly {
                     error,
                 },
             ) if waiting == request => {
-                let (path, error) = (path.clone(), error.clone());
+                // The file by the project path the operation gave (3's paths).
+                let error = error.clone();
+                let given = Path::new(&given);
                 self.could_not(
                     card,
-                    render(|lang| crate::text::open_failed_text_in(lang, &path, &error)),
+                    render(|lang| crate::text::open_failed_text_in(lang, given, &error)),
                     cx,
                 )
             }
@@ -824,10 +921,11 @@ impl Assembly {
                 }
             }
             (Wait::Creating(at), E::CreateFailed { path, failure, .. }) if **path == **at => {
-                let (path, failure) = (path.clone(), failure.clone());
+                let failure = failure.clone();
+                let given = Path::new(&given);
                 self.could_not(
                     card,
-                    render(|lang| crate::text::create_failed_text_in(lang, &path, &failure)),
+                    render(|lang| crate::text::create_failed_text_in(lang, given, &failure)),
                     cx,
                 )
             }
@@ -838,10 +936,17 @@ impl Assembly {
                 None => self.could_not(card, super::unwritable("path"), cx),
             },
             (Wait::Saving(doc), E::SaveFailed { id, error, .. }) if id == doc => {
+                // A temporary file the save left, by its place in the open project (7).
                 let error = error.clone();
+                let root = self.project_root(cx);
                 self.could_not(
                     card,
-                    render(|lang| crate::text::save_error_text_in(lang, &error)),
+                    render(|lang| {
+                        let model = crate::text::model_language(lang);
+                        crate::text::save_error_text_with_paths(lang, &error, &|path| {
+                            place_in(model, root.as_deref(), path, role::TEMPORARY_FILE)
+                        })
+                    }),
                     cx,
                 )
             }
@@ -911,5 +1016,86 @@ impl Assembly {
                     })
                 }
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Review FU3 A-F1 (`export_record`'s `InsideRecord`, `Write`, `Input`): an export's failure
+    /// names the chosen file by the argument given, the record and its input copies by their
+    /// place in the open project (`실행 기록` outside it), a temporary file left by its place
+    /// (`임시 파일` outside it). The open folder is a subfolder of the project, so the record
+    /// store beside the project file above it is outside. Catches a final name (`\\?\…`), the
+    /// record folder or the store written by its path, and the chosen file named by its link's
+    /// destination.
+    #[test]
+    fn an_export_failure_names_the_target_by_its_argument_and_the_store_by_its_place() {
+        let store = Path::new(r"\\?\C:\EXAMPLE\project\.hbstudio\runs");
+        let folder = store.join("r1");
+        let target = Path::new(r"\\?\C:\EXAMPLE\linked-destination\out.csv");
+        let left = Path::new(r"\\?\C:\EXAMPLE\linked-destination\.out.tmp");
+        let root = Path::new(r"C:\EXAMPLE\project\opened");
+        let failures = [
+            hbs_runs::ExportFailure::InsideRecord {
+                path: folder.join("out.csv").into(),
+                folder: folder.as_path().into(),
+            },
+            hbs_runs::ExportFailure::Write {
+                path: target.into(),
+                step: hbs_runs::ExportStep::Replace,
+                detail: "EXAMPLE system".into(),
+                leftover: Some((left.to_owned(), "EXAMPLE system".into())),
+            },
+            hbs_runs::ExportFailure::Input {
+                digest: hbs_schema::Digest::new(&format!("sha256:{}", "0".repeat(64))).unwrap(),
+                cause: Some(hbs_runs::ResultsError::Read {
+                    path: store.into(),
+                    detail: hbs_schema::human_text!("EXAMPLE system", "EXAMPLE system"),
+                }),
+            },
+        ];
+        for failure in &failures {
+            let words = export_failure(failure, target, "out.csv", &folder, Some(root));
+            for message in [&words.en, &words.ko] {
+                assert!(!message.contains(r"C:\EXAMPLE"), "{message}");
+            }
+            let wanted = match failure {
+                hbs_runs::ExportFailure::Write { .. } => ["out.csv", "Temporary file"],
+                _ => ["Run record", "Run record"],
+            };
+            for want in wanted {
+                assert!(words.en.contains(want), "{}", words.en);
+            }
+        }
+        let inside = export_failure(
+            &failures[2],
+            target,
+            "out.csv",
+            &folder,
+            Some(Path::new(r"C:\EXAMPLE\project")),
+        );
+        assert!(inside.en.contains(r".hbstudio\runs"), "{}", inside.en);
+    }
+
+    /// Review FU3 A-F1 (`import_test`, `export_test`): a test file's read failure names the
+    /// selected file by the argument given, never by the final name the selection was held at
+    /// (a link's destination the agent did not give), and a temporary file left outside the
+    /// project by its role. Catches `\\?\…` names and the link's destination in the reason.
+    #[test]
+    fn a_file_error_names_the_selection_by_its_argument() {
+        use hbs_workspace::scenario_file::FileError;
+        let held = Path::new(r"\\?\C:\EXAMPLE\linked-destination\a.csv");
+        let read = FileError::Read(hbs_workspace::InputError::Read {
+            path: held.to_owned(),
+            detail: "EXAMPLE system".into(),
+        });
+        let words = file_error(&read, &[(held, r"C:\EXAMPLE\link\a.csv")], None);
+        for message in [&words.en, &words.ko] {
+            assert!(message.contains(r"C:\EXAMPLE\link\a.csv"), "{message}");
+            assert!(!message.contains("linked-destination"), "{message}");
+            assert!(message.contains("EXAMPLE system"), "{message}");
+        }
     }
 }

@@ -15,11 +15,14 @@
 //!   `replay_plan` (fix round 1, G6, G8).
 //! - `views`: `get_record` as the results view shows the record, `list_packs` as the pack
 //!   manager lists the packs (fix round 2, H1, H2).
+//! - `places`: the places an operation's words name, from an open folder below its project
+//!   (review FU3 A-F1, judgment J84).
 
 mod bench;
 mod breakpoints;
 mod facts;
 mod pickers;
+mod places;
 mod same;
 mod views;
 

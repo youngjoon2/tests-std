@@ -3,6 +3,7 @@
 //! the diagram derive. The facts are made of the same values the panel and the views draw: the
 //! document's published analysis of its current revision, the project check's report, the
 //! analysis' plan. Work in proportion to a document's size runs on the background executor.
+use super::paths::{place_in, role};
 use super::{Held, Wait, phrase, text, unwritable, word};
 use crate::assembly::Assembly;
 use gpui::{AppContext, Context};
@@ -65,8 +66,15 @@ fn text_of(value: &str, member: &str) -> Result<hbs_assist::operate::Text, Words
 
 /// The problems panel's line of a check layer that did not run, `{layer}: 쓸 수 없음({이유})`
 /// (with the cause of a profile that could not be used), or `{layer}: 찾는 중` before the
-/// analysis of the document's revision came; the bench layer names its DUT profile.
-fn layer_line(layer: CheckLayer, reason: Option<&LayerReason>, profile: Option<&Path>) -> Words {
+/// analysis of the document's revision came; the bench layer names its DUT profile. A location
+/// the cause names is a file of the open project by its path from the project's root, any other
+/// by its role, `프로젝트 파일` or `프로필 입력` (contract 59, 7; judgment J84).
+fn layer_line(
+    layer: CheckLayer,
+    reason: Option<&LayerReason>,
+    profile: Option<&Path>,
+    root: Option<&Path>,
+) -> Words {
     let (_, english, korean) = hbs_view_problems::LAYERS[layer.index()];
     super::render(|lang| {
         let name = lang.label(english, korean);
@@ -78,16 +86,14 @@ fn layer_line(layer: CheckLayer, reason: Option<&LayerReason>, profile: Option<&
             None => hbs_ui::ui_format!(lang, "{label}: Searching", "{label}: 찾는 중"),
             Some(reason) => {
                 let language = crate::text::model_language(lang);
+                let role = match reason {
+                    LayerReason::ProjectFile(_) => role::PROJECT_FILE,
+                    _ => role::PROFILE_INPUT,
+                };
                 let why = hbs_schema::language::unavailable(
                     language,
-                    &hbs_workspace::layer_reason_with_paths(reason, language, &|_| {
-                        match reason {
-                            LayerReason::ProjectFile(_) => {
-                                language.label("Project file", "프로젝트 파일")
-                            }
-                            _ => language.label("Profile input", "프로필 입력"),
-                        }
-                        .to_owned()
+                    &hbs_workspace::layer_reason_with_paths(reason, language, &|path| {
+                        place_in(language, root, path, role)
                     }),
                 );
                 format!("{label}: {why}")
@@ -104,6 +110,7 @@ fn checked(
     findings: &[hbs_workspace::Finding],
     layers: &[LayerState; 3],
     profile: Option<&Path>,
+    root: Option<&Path>,
 ) -> Result<(Vec<DiagnosticFact>, Vec<Words>), Words> {
     let mut ordered: Vec<&hbs_workspace::Finding> = findings.iter().collect();
     ordered.sort_by_key(|f| {
@@ -121,7 +128,9 @@ fn checked(
         .iter()
         .filter_map(|(layer, _, _)| match &layers[layer.index()] {
             LayerState::Done => None,
-            LayerState::Unavailable(reason) => Some(layer_line(*layer, Some(reason), profile)),
+            LayerState::Unavailable(reason) => {
+                Some(layer_line(*layer, Some(reason), profile, root))
+            }
         })
         .collect();
     Ok((diagnostics, not_run))
@@ -142,6 +151,8 @@ struct Looked {
     path: hbs_assist::operate::Text,
     text: Arc<TextDocument>,
     analysis: Option<(Arc<DocumentAnalysis>, [hbs_workspace::Freshness; 3])>,
+    /// The open project's root: the words of a layer name its files from it.
+    root: Option<Arc<Path>>,
 }
 
 impl Assembly {
@@ -166,6 +177,7 @@ impl Assembly {
             path: shown,
             text: doc.text.clone(),
             analysis,
+            root: self.project_root(cx),
         })
     }
 
@@ -344,7 +356,7 @@ fn document_facts(looked: Looked) -> Result<DiagnosticsFacts, Words> {
             diagnostics: Vec::new(),
             not_run: hbs_view_problems::LAYERS
                 .iter()
-                .map(|(layer, _, _)| layer_line(*layer, None, None))
+                .map(|(layer, _, _)| layer_line(*layer, None, None, None))
                 .collect(),
         });
     };
@@ -354,6 +366,7 @@ fn document_facts(looked: Looked) -> Result<DiagnosticsFacts, Words> {
         &analysis.findings,
         &analysis.layers,
         analysis.profile.as_deref(),
+        looked.root.as_deref(),
     )?;
     Ok(DiagnosticsFacts {
         scope: DiagnosticScope::Document,
@@ -384,7 +397,8 @@ fn project_facts(
                 layers,
                 profile,
             } => {
-                let (rows, lines) = checked(&path, text, findings, layers, profile.as_deref())?;
+                let (rows, lines) =
+                    checked(&path, text, findings, layers, profile.as_deref(), root)?;
                 diagnostics.extend(rows);
                 not_run.extend(lines.into_iter().map(|line| Words {
                     en: format!("{} · {}", path.as_str(), line.en),
@@ -429,6 +443,7 @@ fn plan_facts(looked: Looked) -> Result<PlanFacts, Words> {
             &[],
             &analysis.layers,
             analysis.profile.as_deref(),
+            looked.root.as_deref(),
         )?;
         if lines.is_empty() {
             return Err(word(StatusWord::OutcomeUnknown));
@@ -532,7 +547,7 @@ mod tests {
                 message: "EXAMPLE access denied".into(),
             }),
         });
-        let line = layer_line(CheckLayer::Bench, Some(&reason), None);
+        let line = layer_line(CheckLayer::Bench, Some(&reason), None, None);
         for (message, role) in [(line.en, "Project file"), (line.ko, "프로젝트 파일")] {
             assert!(
                 message.contains(role) && message.contains("EXAMPLE access denied"),
@@ -540,5 +555,73 @@ mod tests {
             );
             assert!(!message.contains("outside"), "{message}");
         }
+    }
+
+    /// Review FU3 A-F4 (a) and C-F19: a layer's cause names a file of the open project by its
+    /// path from the project's root, the project file at the root and a profile's parent in the
+    /// project alike, and one outside the project (the project's parent, the folder above the
+    /// open one) by its role, `프로필 입력` or `프로젝트 파일`, keeping the system's text. Catches the
+    /// profile branch written with its path (`p.display()`: an absolute path in `not_run`), a
+    /// file of the project named only by its role, and a role for the wrong kind of reason.
+    #[test]
+    fn a_layers_cause_names_project_files_from_the_root_and_others_by_role() {
+        use hbs_workspace::{ChainError, InputError};
+        let root = Path::new(r"C:\EXAMPLE\opened");
+        let read = |path: &Path| InputError::Read {
+            path: path.to_owned(),
+            detail: "EXAMPLE system text".into(),
+        };
+        let profile = |path: &Path| {
+            LayerReason::DutProfileNotLoaded(hbs_workspace::ProfileProblem::Chain(
+                ChainError::Input(read(path)),
+            ))
+        };
+        let project_file = |path: &Path| {
+            LayerReason::ProjectFile(hbs_workspace::ProjectFileFault::File {
+                path: path.into(),
+                problem: hbs_workspace::ProjectFileProblem::Unreadable(hbs_workspace::IoFailure {
+                    kind: std::io::ErrorKind::PermissionDenied,
+                    os_code: None,
+                    message: "EXAMPLE system text".into(),
+                }),
+            })
+        };
+        let cases = [
+            (
+                profile(&root.join("duts").join("base.dut.toml")),
+                r"duts\base.dut.toml",
+            ),
+            (
+                profile(&root.join("..").join("base.dut.toml")),
+                "Profile input",
+            ),
+            (
+                profile(Path::new(r"C:\EXAMPLE\base.dut.toml")),
+                "Profile input",
+            ),
+            (project_file(&root.join("hbstudio.toml")), "hbstudio.toml"),
+            (
+                project_file(Path::new(r"C:\EXAMPLE\hbstudio.toml")),
+                "Project file",
+            ),
+        ];
+        for (reason, shown) in cases {
+            let line = layer_line(CheckLayer::Bench, Some(&reason), None, Some(root));
+            assert!(
+                line.en.contains(shown) && line.en.contains("EXAMPLE system text"),
+                "{}",
+                line.en
+            );
+            for message in [&line.en, &line.ko] {
+                assert!(!message.contains(r"C:\EXAMPLE"), "{message}");
+            }
+        }
+        let outside = layer_line(
+            CheckLayer::Bench,
+            Some(&profile(Path::new(r"C:\EXAMPLE\base.dut.toml"))),
+            None,
+            Some(root),
+        );
+        assert!(outside.ko.contains("프로필 입력"), "{}", outside.ko);
     }
 }

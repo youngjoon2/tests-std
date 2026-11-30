@@ -435,8 +435,8 @@ fn history(out: Arc<Path>) -> HistoryState {
     // other runs stay listed (judgment D-12). Only a root that cannot be read fails the history.
     match hbs_run_store::list_run_folders(&out) {
         Err(error) => HistoryState::Failed {
+            detail: history_reason(&out, &error),
             out,
-            detail: store_reason(&error),
         },
         Ok(listed) => HistoryState::Ready(
             listed
@@ -504,6 +504,21 @@ fn history(out: Arc<Path>) -> HistoryState {
         ),
     }
 }
+/// Why the record folder `out` could not be listed, without `out` itself: whoever shows the
+/// failure names the folder beside it ([`HistoryState::Failed`]'s `out`), a screen by its path
+/// and an AI operation by its place (contract 59, 7). What below it failed is named from it.
+fn history_reason(
+    out: &Path,
+    error: &hbs_run_store::StoreError,
+) -> hbs_schema::language::LocalizedText {
+    match error {
+        hbs_run_store::StoreError::Read { path, detail } if path.as_path() == out => {
+            hbs_schema::language::LocalizedText::same(detail.clone())
+        }
+        other => store_reason_with_paths(other, &|p| record_member(out, p)),
+    }
+}
+
 /// The entry of a folder of the record folder that cannot be listed as a run folder (judgment
 /// D-12: its name is not a run folder's, or its kind could not be read): the store's reason,
 /// and nothing it would take a record to know. It has no start, no target, no source and no
@@ -610,3 +625,33 @@ mod input_reads;
 #[cfg(test)]
 #[path = "../tests/results/record_paths.rs"]
 mod record_paths;
+
+#[cfg(test)]
+mod history_failure {
+    use super::*;
+
+    /// Review FU3 A-F1 (`list_records`): a record folder that cannot be listed fails the history
+    /// with the system's words of that folder, and the folder is not named in them again: its
+    /// shower names it beside them (the screen by its path, an AI operation by its place).
+    /// Catches the folder's absolute path inside the reason, and the system's text lost.
+    #[test]
+    fn a_record_folder_that_cannot_be_listed_is_not_named_in_its_reason() {
+        let scratch = hbs_testkit::scratch_dir("runs-history-unlisted-EXAMPLE");
+        let out = scratch.join("runs");
+        std::fs::write(&out, b"EXAMPLE not a folder").unwrap();
+        let HistoryState::Failed {
+            out: failed,
+            detail,
+        } = history(Arc::from(out.as_path()))
+        else {
+            panic!("the history of a file reads");
+        };
+        assert_eq!(&*failed, out.as_path());
+        for lang in hbs_schema::language::Language::ALL {
+            let text = detail.text(lang);
+            assert!(!text.is_empty());
+            assert!(!text.contains("runs-history-unlisted"), "{text}");
+        }
+        std::fs::remove_dir_all(scratch).unwrap();
+    }
+}

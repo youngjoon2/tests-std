@@ -232,6 +232,31 @@ pub struct Setup<'a> {
 
 /// The app of `setup`, its conversation's operation channel greeted by the server.
 pub async fn operated_as(cx: &mut TestAppContext, setup: Setup<'_>) -> Operated {
+    operated_in(cx, setup, None).await
+}
+
+/// A project above the folder an [`Operated`] app opens (judgment J84): its project file and
+/// files beside it (paths from the project's folder and their bytes).
+pub struct Above<'a> {
+    pub project_file: &'a [u8],
+    pub files: &'a [(&'a str, &'a [u8])],
+}
+
+/// [`operated_as`] whose opened folder (`Operated::project`, with the files of `setup`) is the
+/// folder `sub` of a project folder `example` that holds `above`'s project file and files.
+pub async fn operated_below(
+    cx: &mut TestAppContext,
+    setup: Setup<'_>,
+    above: Above<'_>,
+) -> Operated {
+    operated_in(cx, setup, Some(above)).await
+}
+
+async fn operated_in(
+    cx: &mut TestAppContext,
+    setup: Setup<'_>,
+    above: Option<Above<'_>>,
+) -> Operated {
     let Setup {
         name,
         settings,
@@ -250,7 +275,19 @@ pub async fn operated_as(cx: &mut TestAppContext, setup: Setup<'_>) -> Operated 
             .inputs()
             .with_engine(inputs.engine().unwrap().clone());
     }
-    let project = scratch.root().join("example");
+    let top = scratch.root().join("example");
+    let project = match &above {
+        Some(above) => {
+            scratch.write(&top.join("hbstudio.toml"), above.project_file);
+            for (relative, bytes) in above.files {
+                let mut path = top.clone();
+                path.extend(relative.split('/'));
+                scratch.write(&path, bytes);
+            }
+            top.join("sub")
+        }
+        None => top,
+    };
     scratch.write(&project.join("welcome.hbt"), WELCOME);
     let profile = hbs_workspace::fixtures::example_project().join("duts");
     let dut = fs::read_to_string(profile.join("ecu_a.dut.toml")).unwrap();

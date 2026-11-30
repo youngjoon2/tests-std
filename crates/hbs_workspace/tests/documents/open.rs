@@ -70,8 +70,10 @@ fn selected_document_reads_the_handle_after_the_link_changes(cx: &mut TestAppCon
     let selected = Arc::new(hbs_workspace::HeldPath::open(&link, false).unwrap());
     assert_eq!(selected.path(), fs::canonicalize(&first).unwrap());
     let (docs, events) = documents(cx);
-    docs.update(cx, |docs, cx| docs.open_selected(&link, Some(selected), cx))
-        .unwrap();
+    docs.update(cx, |docs, cx| {
+        docs.open_selected(&link, Some(selected.clone()), cx)
+    })
+    .unwrap();
     fs::remove_file(&link).unwrap();
     std::os::windows::fs::symlink_file(&second, &link).unwrap();
     cx.run_until_parked();
@@ -80,6 +82,15 @@ fn selected_document_reads_the_handle_after_the_link_changes(cx: &mut TestAppCon
         panic!("{received:?}");
     };
     assert_eq!(snapshot(&docs, *id, cx).text.as_bytes(), b"first fixture");
+    // Review FU3 C-F18: the document is bound to the location the handle was checked at
+    // (judgments J69, J72), not to what the link's name resolves to after the change: the
+    // selection finds it. Catches the location resolved again by the link's name (it would be
+    // the other file's) while the bytes still come from the handle.
+    assert_eq!(
+        docs.read_with(cx, |docs, _| docs.selected_document(&selected)),
+        Some(*id)
+    );
+    drop(selected);
     scratch.finish();
 }
 
@@ -337,5 +348,77 @@ fn ids_keep_the_opening_order_and_are_never_reused(cx: &mut TestAppContext) {
         documents.read_with(cx, |documents, _| documents.ids()),
         [second, again]
     );
+    scratch.finish();
+}
+
+/// Review FU3 C-F21 (`create_selected`): a new document whose checked destination has no
+/// parent folder is not made, with `부모 폴더가 없음`, and nothing is made on disk. Catches the
+/// parent's absence skipped (a dirty document bound where its first save cannot go).
+#[gpui::test]
+fn a_new_document_whose_checked_parent_is_missing_is_not_made(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("ws-selected-parent-missing");
+    let base = folder(&scratch.write(&["kept.txt"], b"EXAMPLE"));
+    let path = base.join("missing").join("new.hbt");
+    let selected = Arc::new(hbs_workspace::HeldPath::open(&path, false).unwrap());
+    assert!(!selected.parent_exists() && !selected.existing());
+    let (docs, events) = documents(cx);
+    docs.update(cx, |docs, cx| {
+        docs.create_selected(&path, None, Some(selected), cx)
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let received = events.take();
+    assert!(
+        matches!(
+            received.as_slice(),
+            [DocumentEvent::CreateFailed {
+                failure: hbs_workspace::CreateFailure::ParentMissing,
+                ..
+            }]
+        ),
+        "{received:?}"
+    );
+    assert_eq!(
+        docs.read_with(cx, |docs, _| docs.ids()),
+        Vec::<DocumentId>::new()
+    );
+    assert!(!base.join("missing").exists());
+    scratch.finish();
+}
+
+/// Review FU3 C-F21 (`save_selected`): a save handed the selection of another file than the
+/// document's is refused at once (the comparison step) and writes neither file. Catches the
+/// check left out: the document's text would be saved over the other file through its handle.
+#[gpui::test]
+fn a_save_with_the_selection_of_another_file_writes_nothing(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("ws-selected-save-other");
+    let mine = scratch.write(&["mine.hbt"], b"mine bytes");
+    let other = scratch.write(&["other.hbt"], b"other bytes");
+    let (docs, events) = documents(cx);
+    let id = open(&docs, &events, &mine, cx);
+    let held = Arc::new(hbs_workspace::HeldPath::open(&other, true).unwrap());
+    let answer = docs.update(cx, |docs, cx| {
+        docs.save_selected(
+            id,
+            hbs_workspace::SaveMode::IfUnchanged,
+            Some(held.clone()),
+            cx,
+        )
+    });
+    assert!(
+        matches!(
+            answer,
+            Err(hbs_workspace::SaveError::Io {
+                step: hbs_workspace::SaveStep::Compare,
+                ..
+            })
+        ),
+        "{answer:?}"
+    );
+    cx.run_until_parked();
+    assert_eq!(fs::read(&mine).unwrap(), b"mine bytes");
+    assert_eq!(fs::read(&other).unwrap(), b"other bytes");
+    assert!(snapshot(&docs, id, cx).saving.is_none());
+    drop(held);
     scratch.finish();
 }

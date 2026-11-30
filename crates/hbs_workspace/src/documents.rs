@@ -14,7 +14,7 @@ use crate::{
     DocumentChange, DocumentEvent, DocumentId, DocumentSnapshot, EditFailure, EditMerge, OpenError,
     OpenRequest, ReloadError, SaveError, SaveMode,
 };
-use hbs_files::SaveBaseline as Baseline;
+use hbs_files::SelectedBaseline as Baseline;
 
 /// The largest file `Documents::open` opens, in bytes (GD-15, ER-6). One edit costs time in
 /// proportion to the size of the document; this bound keeps that cost small.
@@ -544,7 +544,7 @@ impl Documents {
                         hbs_files::save_selected(&selected, text.as_bytes(), baseline.borrow())
                     }
                     None => hbs_files::prepare_save(&path).and_then(|target| {
-                        hbs_files::save_file(target, text.as_bytes(), baseline.borrow())
+                        hbs_files::save_file(target, text.as_bytes(), baseline.borrow().into())
                     }),
                 }
                 .map_err(disk::save_error)
