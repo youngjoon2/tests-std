@@ -1481,4 +1481,7 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
     - 지시의 「추측 금지」가 허용한 길이다. 정책 `borrowed`와 목록의 행에 그 사실이 있다.
     - 빌린 MIT 본문에는 저작권자 줄이 없어 남의 이름을 붙이지 않는다.
     - 허용 라이선스 목록 안이라 소유자에게 묻는 일이 아니다(`lead.md` 13절).
-  - 요청 2(절차 문서): 의존성을 바꾸는 계약 꾸러미의 절차에 「`tools\third-party.ps1`을 돌리고 범위에 `path third-party/**`」를 적는다. `docs/process/lead.md` 4절과 `workflow.md`가 그 자리다. FU3-DOC의 범위에 `lead.md`를 더한다.
+  - 요청 2(절차 문서): 의존성을 바꾸는 계약 꾸러미의 절차에 「`tools\third-party.ps1`을 돌리고 범위에 `path third-party/**`」를 적는다. `docs/process/lead.md` 4절과 `workflow.md`가 그 자리다. FU3-DOC의 범위에 `lead.md`를 더한다.- **J80 FU3-KIT 보고의 요청 둘.**
+  - 1. 키트 `Table` 셀의 1 em 줄 높이는 그대로 둔다. 셀은 자기 가림을 쓰고, 기존 시험(`truncated_code_cells_show_every_ink_row_of_underscores_descenders_and_accents`)이 먹을 본다. 결함이 관찰되지 않았다.
+  - 2. Timeline 역할 이름의 크기(견본 `--lbl`)는 독립 리뷰 뒤의 수정 회차에서 함께 다룬다.
+  - 소유자 확인에 더한다: 줄 상자 1.4 em으로 높아진 다섯 곳(환영 목록, 표지 띠, 권한 카드, 벤치 장치 목록, 단계 Timeline)과 +4의 단계 보기 Rows 행 수.
