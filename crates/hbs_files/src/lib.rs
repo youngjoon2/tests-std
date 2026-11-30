@@ -100,4 +100,6 @@ pub use save::{
     MissingFile, SaveBaseline, SaveFailure, SaveIoFailure, SaveLeftover, SaveStep, SaveTarget,
     prepare_save, save_file,
 };
+#[cfg(windows)]
+pub use save::delete_on_close;
 pub use save_version::SaveVersion;

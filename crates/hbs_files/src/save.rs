@@ -402,6 +402,12 @@ fn restore(held: &File, path: &Path, aside: &Path) -> Option<SaveLeftover> {
         })
 }
 
+/// Marks this open file for deletion when its last handle closes. Requires DELETE access.
+#[cfg(windows)]
+pub fn delete_on_close(file: &File) -> io::Result<()> {
+    mark_deleted(file, true)
+}
+
 /// Sets or clears the delete-on-close mark of a file held with DELETE access.
 #[cfg(windows)]
 fn mark_deleted(file: &File, delete: bool) -> io::Result<()> {
