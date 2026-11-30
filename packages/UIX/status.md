@@ -1,5 +1,19 @@
 # UIX 진행 기록
 
+## fix-5 완료 · 병렬 핵심 gate PASS
+
+최종 커밋 `474e40c90214b01d899685f9293fc4489beb32bf`에 모니터 머리 메뉴와 수동 한계의 선택 동작, 영어 Results 촬영 조건, 실패 조립 시험 네 건의 기대값·화면 검증, +4 양쪽 표의 마지막 열과 CSV 원문 툴팁 검증, 공통 문서와 뷰·셸 계약을 담았다. `pkg/UIX` 작업 트리는 깨끗하다. 보통 병렬 핵심 gate에서 조립 381개를 포함해 2,765개 시험이 통과했고 실패·무시·필터 제외는 모두 0개다. [로그](../../../g1/target/uix/fix5-integrated-core.log)
+
+기본 96장·확대/축소 23장을 다시 찍었고, 모니터 머리 메뉴 그림 5장과 설명서 후보 9장을 확인했다. 끝 보고의 F1~F19 각 행에 담당·판정·그림과 필요한 시험을 적었다. 이 꾸러미의 미결 수정은 없다. 다음은 주도 세션의 main 사본 gate와 소유자 확인이다. [끝 보고](report.md) · [최종 갤러리](../../../g1/target/uix/shots/index.html)
+
+## fix-5 통합 촬영 완료
+
+24개 장면의 기본 96장, 확대·축소 23장, 모니터 머리 메뉴 5장을 다시 찍었다. 119개 갤러리 항목과 부속 다섯 그림의 생성 시각·해시·PNG 청크를 확인하고 설명서 후보 아홉 개를 원본과 화소 단위로 대조했다. 실제 창의 `Stopped`와 모니터 머리 메뉴는 두 언어에서 확인했다. 1400 DIP 창의 +4에서 모니터의 Age·Strip과 CSV 마지막 `.hbt` 열이 막대를 끝까지 끌 때 보이며, 다른 거부 행의 원문 칸을 가리키면 들여쓰기를 그대로 표시하는 조립 시험도 통과했다. 최종 병렬 핵심 gate 진행 중. [갤러리](../../../g1/target/uix/shots/index.html) · [촬영 검사](../../../g1/target/uix/fix5-integrated-verified.log) · [설명서 후보](../../../g1/target/uix/fix5-integrated-manual.log)
+
+## fix-5 병합 후 통합 검증
+
+UIX-B `d98a5b46`을 포함한 병합 `e27c93f4`에서 작업을 이어간다. 영어 Results의 실제 창으로 `Stopped`와 앞의 `1 failed`·`2 passed`를 확인했다. 세 기본·확대 영어 그림을 먼저 얻었으며 전체 119장을 다시 촬영하고 있다. 모니터 머리 메뉴 동작과 양언어 비활성 이유, 조립 시험 네 개, 공통 문서와 병렬 핵심 gate를 검증한다. [영어 Results 사전 촬영](../../../g1/target/uix/fix5-results-en-preview.log)
+
 ## fix-5 UIX-B 기다림
 
 UIX의 현재 끝 커밋은 `dc896ddfcd75814b274d0ce87ae77ad6a77a748b`다. 키트 `6e81b9d8`, F19 `5fbf4cb6`, F6 `fe1de017`, F18의 조립 몫 `dc896ddf`까지 커밋했다. 네 담당 크레이트의 `clippy --all-targets --all-features -- -D warnings`가 통과했다. [Clippy 로그](../../../g1/target/uix/fix5-own-clippy.log) · [새 장면 파일 검증](../../../g1/target/uix/fix5-preview-verified.log)
