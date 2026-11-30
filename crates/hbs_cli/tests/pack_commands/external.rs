@@ -167,10 +167,13 @@ fn memory_vectors_in(language: hbs_schema::language::Language) {
         .map(|line| format!("{line}\n"))
         .collect();
     assert!(opening.ends_with("> normal\n"), "{opening}");
-    const ANSWER: &str = r#"{"jsonrpc":"2.0","id":"rpc:2","error":{"code":2,"message":"rejected","data":{"kind":"rejected","detail":"EXAMPLE answer"}}}"#;
+    // The hand error answer of the samples, to the run request `rpc:2` (the samples' is to `rpc:3`).
+    let rejected = support::command_sample("rejected");
+    assert_eq!(rejected.matches("rpc:3").count(), 1, "{rejected}");
+    let answer = rejected.replace("rpc:3", "rpc:2");
     fs::write(
         hbs_testkit::peer::script_path(&exe),
-        format!("{opening}< {ANSWER}\n").replace("@HASH@", digest.hex()),
+        format!("{opening}< {answer}\n").replace("@HASH@", digest.hex()),
     )
     .unwrap();
     out.clear();
@@ -184,11 +187,11 @@ fn memory_vectors_in(language: hbs_schema::language::Language) {
         String::from_utf8_lossy(&err)
     );
     let english = format!(
-        "sample.voltage@1 {} failed · command completion: the command answered with the error rejected: {ANSWER}\n",
+        "sample.voltage@1 {} failed · command completion: the command answered with the error rejected: {answer}\n",
         digest.as_str()
     );
     let korean = format!(
-        "sample.voltage@1 {} failed · 명령의 끝: 명령이 오류 rejected로 답했다: {ANSWER}\n",
+        "sample.voltage@1 {} failed · 명령의 끝: 명령이 오류 rejected로 답했다: {answer}\n",
         digest.as_str()
     );
     let (ended, other) = match language {

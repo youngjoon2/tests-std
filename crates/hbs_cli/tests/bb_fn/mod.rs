@@ -147,13 +147,17 @@ fn a_protocol_mismatch_ends_the_engine_with_2_and_answers_nothing_more() {
     if supervised("bb_fn::a_protocol_mismatch_ends_the_engine_with_2_and_answers_nothing_more") {
         return;
     }
-    let initialize = handshake("> ", 0);
-    assert_eq!(
-        initialize.matches("\"protocol\":1,").count(),
-        1,
-        "{initialize}"
-    );
-    let other = initialize.replace("\"protocol\":1,", "\"protocol\":999,");
+    // The hand handshake's `engine.initialize` with its params encoded by the wire again, of a
+    // protocol number the engine does not speak.
+    let initialize = hbs_rpc::Message::parse(handshake("> ", 0).as_bytes()).unwrap();
+    let params = initialize.field("params").unwrap();
+    let mut body = hbs_wire::control::Initialize::decode(params).unwrap().value;
+    assert_eq!(body.protocol, hbs_wire::control::CONTROL_PROTOCOL);
+    body.protocol = 999;
+    let other = initialize
+        .raw()
+        .replace(params.get(), body.encode().unwrap().get());
+    assert_ne!(other, initialize.raw());
     let shutdown = handshake("> ", 1);
     for lang in [None, Some("en"), Some("ko")] {
         let ended = engine(&[&other, shutdown], lang);
