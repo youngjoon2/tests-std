@@ -38,10 +38,10 @@ hbstudio는 테스트를 직접 실행합니다. 텍스트에서 장비까지 �
 > **시뮬레이션 통과는 실장비 검증이 아닙니다.** 이 저장소는 실험실 장비 없이 만들고 검사합니다. 벤치 쪽 경로(시리얼과 HID 통신, 디버거 드라이버, 첫 무장 실행)는 루프백과 메모리 안의 시험 상대로 자동 시험을 통과했지만, 아직 **실장비 미검증**입니다. [상태](#상태)를 보세요.
 
 <p align="center">
-  <img src="docs/manual/images/welcome.png" width="49%" alt="환영 탭: 시뮬레이션 벤치에서 예제 열기, 내 벤치 설정, 폴더 열기 단추">
-  <img src="docs/manual/images/example-source.png" width="49%" alt="예제 프로젝트를 연 화면: 왼쪽 탐색, 가운데 welcome.hbt 원문, 아래 문제 패널">
+  <img src="docs/manual/images/welcome.png" width="49%" alt="폴더를 열기 전의 환영 탭: 시작 아래의 작업 넷(시뮬레이션 벤치에서 예제 열기, 새 프로젝트, 내 벤치 설정, 폴더 열기)과 최근 폴더 하나">
+  <img src="docs/manual/images/example-source.png" width="49%" alt="견본 프로젝트 bench-demo를 연 화면: 왼쪽 프로젝트 패널, 가운데 boot.hbt 원문, 오른쪽 expect 명령 도움말, 아래 25줄 중단점에서 멈춘 시뮬레이션 실행">
 </p>
-<p align="center"><sub>환영 탭과 원문 보기로 연 예제 프로젝트. 5단계 판의 한국어 화면을 640×480 창에서 찍은 <a href="docs/manual/README.md">사용 설명서</a>의 사진입니다. 그 뒤의 판에서 바뀐 곳은 설명서의 사진 설명에 있습니다.</sub></p>
+<p align="center"><sub>환영 탭과, 견본 프로젝트(<code>bench-demo</code>, 앱의 예제가 아님)의 <code>boot.hbt</code>를 원문 보기로 열고 시뮬레이션 실행을 중단점에서 멈춘 화면. main <code>6217106</code>의 한국어 화면을 One Dark 테마, 1400×860 창에서 찍은 <a href="docs/manual/README.md">사용 설명서</a>의 사진입니다.</sub></p>
 
 ## 기능
 

@@ -38,10 +38,10 @@ hbstudio runs your tests itself. There is one path from text to hardware: a plai
 > **A passing simulation is not a hardware verification.** This repository is built and checked without lab equipment. The bench path (serial and HID communication, the debugger drivers, the first armed run) passes its automated tests against loopback and in-memory peers, but it is **not verified on real hardware** yet. See [Status](#status).
 
 <p align="center">
-  <img src="docs/manual/images/welcome.png" width="49%" alt="The Welcome tab with the buttons to open the example on the simulated bench, set up a bench and open a folder">
-  <img src="docs/manual/images/example-source.png" width="49%" alt="The example project open: explorer on the left, welcome.hbt in the source view, the problems panel below">
+  <img src="docs/manual/images/welcome.png" width="49%" alt="The Welcome tab before a folder is open: the four Start actions (open the example on the simulated bench, new project, set up my bench, open a folder) and one recent folder">
+  <img src="docs/manual/images/example-source.png" width="49%" alt="The sample project bench-demo open: the project panel on the left, boot.hbt in the source view, the command help for expect on the right, a simulated run paused at the breakpoint on line 25 below">
 </p>
-<p align="center"><sub>The Welcome tab and the example project in the source view. Korean UI of the stage 5 build in a 640×480 window, from the <a href="docs/manual/README.md">user manual</a>. Later builds changed some details; the manual's captions say which.</sub></p>
+<p align="center"><sub>The Welcome tab, and a sample project (<code>bench-demo</code>, not the app's example) with <code>boot.hbt</code> in the source view and a simulated run paused at a breakpoint. Korean UI of main <code>6217106</code> in the One Dark theme and a 1400×860 window, from the <a href="docs/manual/README.md">user manual</a>.</sub></p>
 
 ## Features
 
