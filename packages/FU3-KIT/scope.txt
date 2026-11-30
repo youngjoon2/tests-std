@@ -12,3 +12,5 @@ path docs/interfaces/hbs_workspace.md
 path docs/interfaces/hbs_plan.md
 path docs/interfaces/hbs_view_*.md
 path docs/interfaces/hbstudio.md
+path crates/hbs_assist/**
+path docs/interfaces/hbs_assist.md

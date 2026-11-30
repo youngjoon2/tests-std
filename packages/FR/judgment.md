@@ -1466,4 +1466,13 @@ Codex 검토 `packages/BB-X/review.md`(트리 a603a55, 판정 수정 필요, 지
   - 요청 1~4는 물결 2의 FU3-KIT에 넘긴다: `hbs_workspace`의 계획 낱말을 `hbs_plan::words`에 맡겨 중복을 없앰, `CsvTable`·`CsvRow`의 다시 내보내기, 키트 `TruncatedLabel`의 글자 아래 잘림, 키트 Tree의 행 높이.
   - 요청 5(`scenario-csv.md`)는 FU3-DOC에 넘긴다.
   - 사고: 하위 에이전트가 상대 경로로 main 작업 트리에 파일 둘을 썼다가 되돌렸다. 주도 세션이 main이 깨끗함을 확인했다. 띄우는 글에 이미 「자기 worktree 밖, 특히 D:\hbstudio는 고치지 않는다」가 있다. 물결 2부터 「셸의 현재 폴더를 자기 worktree로 두고, 파일 도구에는 절대 경로만 준다」를 더한다.
-- **FU3-TOOL 요청 1(의존성 라이선스 본문).** 물결 2의 FU3-LIC가 한다. `dependencies.md` 5장이 설치본에 넣는다고 정한 것이다. 고정한 판(Cargo.lock)의 소스에서 오프라인으로 옮기고, 허용 의존성 밖의 도구는 들이지 않는다. 요청 2(`hbs_ui/NOTICE.md`의 낡은 두 줄)도 FU3-LIC가 한다.
+- **FU3-TOOL 요청 1(의존성 라이선스 본문).** 물결 2의 FU3-LIC가 한다. `dependencies.md` 5장이 설치본에 넣는다고 정한 것이다. 고정한 판(Cargo.lock)의 소스에서 오프라인으로 옮기고, 허용 의존성 밖의 도구는 들이지 않는다. 요청 2(`hbs_ui/NOTICE.md`의 낡은 두 줄)도 FU3-LIC가 한다.- **J78 FU3-ENG 수정 회차 보고의 요청 둘.**
+  - 1. 적합성의 제품 기한(`hbs_link` 적합성 연결의 `LIMIT` 5 s, 호출 4 s)은 바꾸지 않는다. 상한은 코드 상수이고, 시험을 위해 늦추는 길은 새 설정이 된다(`AGENTS.md` 4절).
+    - 제품 드라이버로 적합성을 돌리는 시험 다섯은 부하가 크면 기한으로 실패할 수 있다. 이것을 알려진 한계로 남긴다(`hbs_cli.md`의 「수정 회차」, 이어받기 안내 3.4절, FU3-DOC).
+    - 전체 gate가 이 꼴로 떨어지면 원인 시험의 이름과 기한 줄을 보고 다시 돌린다.
+  - 2. `hbs_assist` `display.rs`의 전송 글을 `hbs_rpc`의 `said`로 모은다. FU3-KIT의 K6이다(범위에 `hbs_assist`를 더함). FU3-KIT은 FU3-ENG가 main에 들어간 뒤에 띄운다.
+- **FU3-ENG 수정 회차의 인수(ADR 0026, 재검토 없음).** 주도 세션이 `d12dd140..f83ffd86`의 차이를 읽었다.
+  - 끝 코드는 `serve` 하나의 판단(`Ending`)을 지난다. 내부 실패는 stderr에 말하고 그 판단에서 4가 먼저다.
+  - 전송의 사람 글은 `hbs_rpc/src/said.rs` 한 곳이다.
+  - 시험의 심장박동 lease가 진행과 답 기다림 중에도 간다.
+  - 그 뒤 main(e9141a23, FU3-TOOL의 정책 변경 포함)을 가지에 합치고 범위의 base를 옮겨 main 사본 핵심 gate를 돌린다.
