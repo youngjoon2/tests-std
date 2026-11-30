@@ -1,5 +1,6 @@
 //! Dev-only test kit (contract 47, `docs/interfaces/hbs_testkit.md`): the bounded supervisor for
-//! process tests ([`supervise`]), bounded program runs from a supervised worker
+//! process tests ([`supervise`], and [`supervise_alone`] for a case that runs while no other
+//! supervised case of its test process runs), bounded program runs from a supervised worker
 //! ([`run_bounded`]), scratch folders under `target\testkit\` ([`scratch_dir`]) and the file
 //! rules of the replay peer `hbs-peer.exe` ([`peer`]).
 //!
@@ -16,6 +17,7 @@ mod signal;
 mod started;
 mod stderr;
 mod supervisor;
+mod turns;
 
 pub use bounded::{Bounded, run_bounded, run_unread_stdout};
 pub use journal::wait_for_journal_line;
@@ -26,7 +28,7 @@ pub use scratch::scratch_dir;
 pub use signal::TestSignal;
 pub use started::{Started, start_bounded};
 pub use stderr::StreamedStderr;
-pub use supervisor::{Limits, Role, supervise};
+pub use supervisor::{Limits, Role, supervise, supervise_alone};
 
 pub mod measurement;
 #[cfg(windows)]

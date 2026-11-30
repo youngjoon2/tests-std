@@ -5,7 +5,12 @@
 //! limits became [`Limits`], the completion-message wait became a member-list wait
 //! (`job.rs`), and the async helper is gone.
 
-use crate::{job, job::Job, scratch};
+use crate::{
+    job,
+    job::Job,
+    scratch,
+    turns::{Sharing, TURNS},
+};
 use std::{
     fs::{self, File},
     io::{self, ErrorKind, Read, Seek, SeekFrom, Write},
@@ -77,6 +82,10 @@ static ENTERED: AtomicBool = AtomicBool::new(false);
 /// In the worker it waits for the barrier, records the test it entered and returns
 /// [`Role::Worker`].
 ///
+/// The case takes a shared turn of the test process first: it runs beside the other cases
+/// supervised with `supervise`, and waits while a case supervised with [`supervise_alone`] waits
+/// or runs.
+///
 /// # Panics
 ///
 /// With the worker's stdout and stderr tails and what was waited for, when the case limit
@@ -85,16 +94,42 @@ static ENTERED: AtomicBool = AtomicBool::new(false);
 /// `test_name` is not the name of the calling test, and inside a worker when `test_name` is not
 /// the worker's own test.
 pub fn supervise(test_name: &str, limits: Limits) -> Role {
+    supervise_with(test_name, limits, Sharing::Shared)
+}
+
+/// [`supervise`] for a case whose worker runs while no other supervised case of this test
+/// process runs (FU3-CONF): a case whose verdict a product deadline decides, which the load of
+/// the other cases of the process could flip.
+///
+/// Before its worker starts, the case waits until the supervised cases running now have ended
+/// (an event, not a time), and the cases supervised after it wait until it has ended. The wait
+/// is not part of the case limit. The worker side is that of `supervise`. Other test processes
+/// are not held back.
+///
+/// # Panics
+///
+/// As [`supervise`].
+pub fn supervise_alone(test_name: &str, limits: Limits) -> Role {
+    supervise_with(test_name, limits, Sharing::Alone)
+}
+
+fn supervise_with(test_name: &str, limits: Limits, sharing: Sharing) -> Role {
+    let called = if sharing == Sharing::Alone {
+        "supervise_alone"
+    } else {
+        "supervise"
+    };
     match worker_test() {
         Some(own) if own == test_name => {
-            enter_worker(test_name);
+            enter_worker(called, test_name);
             Role::Worker
         }
         Some(own) => panic!(
-            "supervise(\"{test_name}\") was called in the worker of {own}; a worker supervises nothing but its own test"
+            "{called}(\"{test_name}\") was called in the worker of {own}; a worker supervises nothing but its own test"
         ),
         None => {
-            check_calling_test(test_name);
+            check_calling_test(called, test_name);
+            let _turn = TURNS.take(test_name, sharing);
             let case = scratch::scratch_dir("case");
             run_case(test_name, limits, &case);
             Role::Supervisor
@@ -116,22 +151,22 @@ fn worker_test() -> Option<String> {
     })
 }
 
-fn check_calling_test(test_name: &str) {
+fn check_calling_test(called: &str, test_name: &str) {
     let current = std::thread::current();
     match current.name() {
         Some(name) if name == test_name => {}
         Some(name) => panic!(
-            "supervise(\"{test_name}\") was called from test {name}; pass the calling test's own name"
+            "{called}(\"{test_name}\") was called from test {name}; pass the calling test's own name"
         ),
         None => panic!(
-            "supervise(\"{test_name}\") was called from an unnamed thread; call it on the test's own thread"
+            "{called}(\"{test_name}\") was called from an unnamed thread; call it on the test's own thread"
         ),
     }
 }
 
-fn enter_worker(test_name: &str) {
+fn enter_worker(called: &str, test_name: &str) {
     if in_worker() {
-        panic!("supervise(\"{test_name}\") was called twice in its worker");
+        panic!("{called}(\"{test_name}\") was called twice in its worker");
     }
     let mut byte = [0_u8; 1];
     match io::stdin().read_exact(&mut byte) {
@@ -697,6 +732,91 @@ mod tests {
         let (message, case) = inner_case("supervisor::tests::chatty_worker", INNER);
         assert_eq!(message, None);
         assert!(!case.exists(), "{}", case.display());
+    }
+
+    const ALONE_WORKER: &str = "supervisor::tests::alone_worker";
+    const SHARED_WORKER: &str = "supervisor::tests::shared_worker";
+
+    /// Runs `case` on a thread named `test_name`, as libtest names a test's thread, and sends
+    /// its outcome (`Err`: it panicked) on the returned receiver.
+    fn on_test_thread(
+        test_name: &'static str,
+        case: fn(&str, Limits) -> Role,
+    ) -> std::sync::mpsc::Receiver<std::thread::Result<Role>> {
+        let (done, outcome) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name(test_name.to_owned())
+            .spawn(move || {
+                let _ = done.send(panic::catch_unwind(|| case(test_name, INNER)));
+            })
+            .unwrap();
+        outcome
+    }
+
+    #[test]
+    fn the_alone_and_the_shared_cases_take_their_turns_of_the_test_process() {
+        // Mutations: `supervise` takes no turn or an alone one (its case waits beside a held
+        // shared turn, or runs while an alone turn is held), or `supervise_alone` takes no turn
+        // or a shared one (its case runs beside a held shared turn).
+        //
+        // This test is not supervised: it takes turns of this test process (a worker would
+        // supervise nothing but its own test). Its steps run one after another; no other test of
+        // this process takes an alone turn, so the shared cases of the other tests only make the
+        // waits longer. The limits only bound a broken case.
+        const LIMIT: Duration = Duration::from_secs(120);
+        let name = "supervisor::tests::the_alone_and_the_shared_cases_take_their_turns_of_the_test_process";
+        // A shared case runs while another shared turn is held.
+        let held = TURNS.take(name, Sharing::Shared);
+        let shared = on_test_thread(SHARED_WORKER, supervise);
+        match shared.recv_timeout(LIMIT) {
+            Ok(Ok(role)) => assert_eq!(role, Role::Supervisor),
+            Ok(Err(_)) => panic!("the shared case failed beside a held shared turn"),
+            Err(_) => {
+                drop(held);
+                panic!("the shared case did not end beside a held shared turn");
+            }
+        }
+        // An alone case waits for the held shared turn, and runs once it is given back.
+        let alone = on_test_thread(ALONE_WORKER, supervise_alone);
+        let waited = TURNS.seen_waiting(ALONE_WORKER, Sharing::Alone, LIMIT);
+        drop(held);
+        assert!(
+            waited,
+            "the alone case did not wait for the held shared turn"
+        );
+        assert_eq!(
+            alone.recv_timeout(LIMIT).unwrap().unwrap(),
+            Role::Supervisor
+        );
+        // A shared case waits while an alone turn is held, and runs once it is given back.
+        let held = TURNS.take(name, Sharing::Alone);
+        let shared = on_test_thread(SHARED_WORKER, supervise);
+        let waited = TURNS.seen_waiting(SHARED_WORKER, Sharing::Shared, LIMIT);
+        drop(held);
+        assert!(
+            waited,
+            "the shared case did not wait for the held alone turn"
+        );
+        assert_eq!(
+            shared.recv_timeout(LIMIT).unwrap().unwrap(),
+            Role::Supervisor
+        );
+    }
+
+    #[test]
+    fn alone_worker() {
+        if !is_worker_of(ALONE_WORKER) {
+            return;
+        }
+        assert_eq!(supervise_alone(ALONE_WORKER, INNER), Role::Worker);
+    }
+
+    #[test]
+    fn shared_worker() {
+        if !is_worker_of(SHARED_WORKER) {
+            return;
+        }
+        assert_eq!(supervise(SHARED_WORKER, INNER), Role::Worker);
     }
 
     #[test]

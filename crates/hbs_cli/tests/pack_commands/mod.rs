@@ -117,7 +117,7 @@ fn list_reads_versions_of_the_pinned_user_id_and_reports_each_place_without_writ
 #[test]
 fn shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator() {
     hbs_cli::presentation::select(hbs_schema::language::Language::Korean).unwrap();
-    if support::supervised(
+    if support::supervised_alone(
         "pack_commands::shipped_templates_and_demo_pass_against_the_product_driver_and_independent_simulator",
     ) {
         return;
@@ -174,7 +174,7 @@ fn shipped_templates_and_demo_pass_against_the_product_driver_and_independent_si
 #[test]
 fn bad_descriptors_and_wrong_twins_report_the_actual_failure_and_code_adapters_never_start() {
     hbs_cli::presentation::select(hbs_schema::language::Language::Korean).unwrap();
-    if support::supervised(
+    if support::supervised_alone(
         "pack_commands::bad_descriptors_and_wrong_twins_report_the_actual_failure_and_code_adapters_never_start",
     ) {
         return;

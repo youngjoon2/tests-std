@@ -12,7 +12,7 @@ use hbs_engine::RunTarget;
 use hbs_files::fixtures::product_place;
 use hbs_plan::Selection;
 use hbs_record::{Header, InputKind};
-use hbs_testkit::{Bounded, Limits, Role, run_bounded, supervise};
+use hbs_testkit::{Bounded, Limits, Role, run_bounded, supervise, supervise_alone};
 use hbs_wire::record::mask_header;
 
 /// Hand-written response and journal fragments shared by the command process tests.
@@ -62,6 +62,24 @@ pub fn supervised(name: &str) -> bool {
         "Korean library transcript"
     );
     supervise(name, LIMITS) == Role::Supervisor
+}
+
+/// [`supervised`] for a test that runs `hbs pack test` (the conformance session of
+/// `hbs_link`): its worker runs while no other supervised test of this binary runs
+/// (`hbs_testkit::supervise_alone`, package FU3-CONF). The verdict of such a test rests on the
+/// product's deadlines, which the run gives the driver and the command it tests: `device.open`
+/// and the safety calls 5 s, every other call 4 s (`hbs_link`'s `conformance/connection.rs`,
+/// `runner/calls.rs`), the code command's start, exchanges and end 5 s each
+/// (`src/packs/command_test.rs`). The load of the other process tests of this binary made the
+/// driver's exchanges overrun them (judgments J78, J82); those deadlines are the product's and
+/// stay.
+pub fn supervised_alone(name: &str) -> bool {
+    assert_eq!(
+        hbs_cli::presentation::select(hbs_schema::language::Language::Korean),
+        Ok(()),
+        "Korean library transcript"
+    );
+    supervise_alone(name, LIMITS) == Role::Supervisor
 }
 
 /// Runs the real `hbs.exe` at `hbs` with `args` in `cwd` (`run_bounded`, the limits of
