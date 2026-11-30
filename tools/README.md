@@ -12,7 +12,7 @@ command below.
 | `test-gate.ps1` | Self-tests of the gate, the scanner, the link checker, the token scripts, the cmd.exe entries, the app folder scripts, the hook and `ops\worktree.ps1` |
 | `cargo.ps1` | Run cargo under the build-token rules (use it for every ad-hoc cargo command) |
 | `cargo.cmd` | The same from cmd.exe, on the same slots (section "cmd.exe entries") |
-| `..\ops\build-app.ps1`, `..\ops\build-app.cmd` | Build the product executables in release through `cargo.ps1` or `cargo.cmd` and lay out the app folder `target\app\` (section "App folder") |
+| `..\ops\build-app.ps1`, `..\ops\build-app.cmd` | Build the product executables in release through `cargo.ps1` or `cargo.cmd` and lay out the app folder `target\app\`, with the licenses and notices of what the executables carry (section "App folder") |
 | `lib\tokens.ps1` | Build slots, disk check, two jobs (used by `gate.ps1`, `cargo.ps1`, `ops\worktree.ps1`) |
 | `lib\TokenNative.cs` | The job object that ties a slot holder's children to it, loaded by `Add-Type` (C# 5); with `HBS_CARGO_EXE` defined also the token helper of `cargo.cmd` (class `CargoCmd`) |
 | `lib\RustScan.cs` | Rust tokenizer, path checker, module-source checker and test-code finder, loaded by `Add-Type` (C# 5) |
@@ -88,7 +88,7 @@ Stages run cheapest first, so a path or layer problem shows in seconds, not afte
 | paths | yes | no | every changed path since base (committed, index, working tree, untracked) matches the scope; two paths that differ only in letter case are two paths |
 | format | yes | yes | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; ASCII and CRLF in `.cmd` (any letter case, any folder; a lone LF or CR fails; the only exception to LF); no file-system links (junctions, symbolic links); `cargo fmt --all -- --check` |
 | links | changed documents and the links to changed paths | every Markdown file | the relative links of the Markdown files: each names a file or folder of the tree in its letter case, each anchor a heading of the Markdown file it names (section "Markdown links"); external links are not followed |
-| layers | whole tree | whole tree | `cargo metadata` against `policy\layers.json`, path packages outside the workspace, the `fixtures` feature, clippy configuration files, module sources (`#[path]`, `include!`), fixture paths, forbidden-API scan, the app folder of `ops\build-app.*` against the code (section "App folder"); finds the compile-time reads (`include_str!`, `include_bytes!`) and prints the unresolved ones, and each crate's test code for the proof-pack scan |
+| layers | whole tree | whole tree | `cargo metadata` against `policy\layers.json`, path packages outside the workspace, the `fixtures` feature, clippy configuration files, module sources (`#[path]`, `include!`), fixture paths, forbidden-API scan, the app folder of `ops\build-app.*` against the code and its notices against the policy (section "App folder"); finds the compile-time reads (`include_str!`, `include_bytes!`) and prints the unresolved ones, and each crate's test code for the proof-pack scan |
 | scans | whole tree | whole tree | text files the scans cannot read, names, the proof pack's names, wire fields and wire keys, private paths, stage-stub marker, subset marker |
 | dependencies | whole tree | whole tree | cargo-deny licenses and sources (as before, see below) |
 | clippy | selection | workspace | two passes (below), then the compiled-sources check on the compiler's dep-info, compile-time reads included |
@@ -341,9 +341,17 @@ gate; the gate prints how many crates it checked.
   any other value fails `layers`.
 - `testBins.map`: `{ "crate": ["package with the bin or example"] }` for core-mode test runs; core
   mode builds the bins and examples of the listed packages (section "Gate stages").
-- `appFolder`: `{ "ps1": "ops/build-app.ps1", "cmd": "ops/build-app.cmd" }`. With it, `layers`
-  checks in every mode that the two scripts lay out the app folder the code forms (section "App
-  folder"); without it (the self-tests' fixtures) the stage prints that it did not check.
+- `appFolder`: `{ "ps1": "ops/build-app.ps1", "cmd": "ops/build-app.cmd", "notices": { ... } }`. With
+  it, `layers` checks in every mode that the two scripts lay out the app folder the code forms and
+  the notices the entry names (section "App folder"); without it (the self-tests' fixtures) the
+  stage prints that it did not check. `notices` has `folder` (the folder of `target\app\` that holds
+  them, one name), `repository` (the repository's licenses), `sources` (each crate's `NOTICE.md`
+  and the licenses it names for third-party code and values in its source), `assets` (a list of
+  `{ "files": [...], "notices": [...] }`: the third-party files product source reads at compile
+  time and the notices that cover them) and `own` (the places whose files are the repository's
+  own). In `files` and `own`, `*` stands for any characters inside one name, and a place that ends
+  in `/` holds every path below it; letter case counts. A missing `notices`, a missing or
+  malformed key fails `layers`.
 
 ### Forbidden APIs, process spawning and device communication
 
@@ -741,7 +749,7 @@ one another (`docs\architecture\runtime.md` sections 6.2 and 6.3). Then a person
 2. `tools\cargo.ps1` or `tools\cargo.cmd` `build --release --locked`, with `-p <package>` and
    `--bin <bin>` for each executable: the build-token rules of section "Build tokens" (one slot, two
    jobs, the 30 GB disk check). No `-j`, `+toolchain` or `CARGO_TARGET_DIR` of their own.
-3. Each executable must be in `target\release\`.
+3. Each executable must be in `target\release\`, and each copied folder and each notice in the tree.
 4. Only then `target\app\` is removed (that folder only: a junction or symbolic link in it is removed as
    a link and not followed, by `Remove-Tree` in the `.ps1` and `rd /s` in the `.cmd`;
    `[IO.Directory]::Delete` with recursion fails on a junction inside the folder) and laid out anew:
@@ -756,15 +764,35 @@ one another (`docs\architecture\runtime.md` sections 6.2 and 6.3). Then a person
 | `hbs_control_mcp.exe` | bin of `hbs_control_mcp` | the same |
 | `packs\` | a copy of the tree's `packs\` | `hbs_files::PRODUCT_PACKS` beside the app and beside `hbs.exe`; `hbs-driver-std.exe` reads `packs\<id>` for the ids of `hbs_files::PRODUCT_PACK_TABLE` |
 | `templates\` | a copy of the tree's `templates\` | `Install::templates` forms that path; no product code reads it, the manual names it as the place of the driver template packs |
+| `notices\` | the files the policy entry `appFolder.notices` names, each copied to its path in the tree | no program reads it; it is for the people who get the folder (`docs\architecture\dependencies.md` section 5: the notices go with the installation) |
 
+- What `notices\` holds today (`tools\policy\layers.json`, `appFolder.notices`):
+
+  | In `target\app\notices\` | What it is | What it covers |
+  |---|---|---|
+  | `LICENSE-MIT`, `LICENSE-APACHE` | the repository's licenses (ADR 0048) | the repository's code, documents and packs |
+  | `crates\hbs_ui\NOTICE.md` | the kit's sources and notices | the third-party material of `hbs_ui`: the One colors, the Lucide icons, the GPUI adaptations, the fonts with their bytes and SHA-256 |
+  | `crates\hbs_ui\assets\LICENSE-ONE-MIT` | MIT notice of One Dark and One Light | the color values in `hbs_ui` `src/theme.rs` |
+  | `crates\hbs_ui\assets\LICENSE-GPUI-APACHE` | Apache-2.0 of GPUI | the GPUI API adaptations in `hbs_ui` |
+  | `crates\hbs_ui\assets\fonts\OFL-IBM.txt` | SIL Open Font License 1.1, IBM | `IBMPlexSansKR-Regular.ttf`, `IBMPlexSansKR-SemiBold.ttf` (`hbs_ui` `src/fonts.rs`) |
+  | `crates\hbs_ui\assets\fonts\OFL-D2Coding.txt` | SIL Open Font License 1.1, NAVER | `D2Coding.ttf` (`src/fonts.rs`) |
+  | `crates\hbs_ui\assets\lucide\LICENSE` | ISC, with the MIT notice of Feather | every `assets\lucide\*.svg` (`src/icons.rs`) |
+  | `crates\hbs_shell\NOTICE.md`, `crates\hbs_shell\LICENSE-GPUI-APACHE` | the shell's source attribution and Apache-2.0 of GPUI | the GPUI API adaptations in `hbs_shell` |
+
+  Each file keeps its path, so the links of a `NOTICE.md` name its license files there too. The
+  license texts are the repository's files byte for byte; nothing is written anew. Not in it: the
+  licenses of the crates the executables link from crates.io and the Zed repository (`gpui`, `serde`,
+  `windows` and their dependencies); the repository holds no copy of those texts (only the GPUI one,
+  for the adapted code).
 - Not laid out: `hbs-sim-faults.exe`, `hbs-adapter-rig.exe` and `hbs-peer.exe` (tests only), and the
   debugger drivers `hbs-driver-gdb.exe` and `hbs-driver-t32.exe`, which start only as a file listed by
   the debugger pack in whose folder they run (`hbs_files::executable_pack::Files::native_driver`), so a
   copy beside `hbs.exe` would never run.
 - Output: one `[build-app] target\app\<name>` line per item, then `[build-app] OK: target\app\ is laid out;
   start target\app\hbstudio.exe` and exit 0. A failed shell check ends with `[build-app] REFUSED: ...;
-  nothing was built.`, a failed build, a missing executable or a missing source folder with `[build-app]
-  FAILED: ...; target\app\ was not changed.`, a failure while laying out with `[build-app] FAILED: ...;
+  nothing was built.`, a failed build, a missing executable, a missing source folder or a missing notice
+  with `[build-app] FAILED: ...; target\app\ was not changed.` (for a notice: `this tree has no file
+  <path>`), a failure while laying out with `[build-app] FAILED: ...;
   target\app\ is incomplete.` (a program still running from `target\app\` keeps it from being removed);
   all exit 1. An argument is refused with exit 2. No option, setting or environment variable of their
   own, and no other output folder.
@@ -784,6 +812,21 @@ one another (`docs\architecture\runtime.md` sections 6.2 and 6.3). Then a person
   self-tests (`app-folder-*`, `build-app-*`, section "Self-tests") check this check on copies of
   those files, and run both scripts with stand-ins against the same layout, which they take from
   `gate.ps1` (they define its functions from their text there, so the rule is written once).
+- **Notices kept in step** by the same check (`Get-AppNotices` of `gate.ps1`, policy entry
+  `appFolder.notices`, section "Layer policy"): each script names the notices folder (`$noticeFolder`
+  of the `.ps1`, `_hbs_notice_folder` of the `.cmd`) and lists the notices (`$notices`, paths with
+  `/`; `_hbs_notices`, paths with `\`), and the list must hold exactly the files the entry names;
+  each of them must be in the tree; every `crates/*/NOTICE.md` must be among them. Every
+  `include_str!`/`include_bytes!` of the `.rs` files under `crates/*/src/` (not `src/fixtures/`,
+  which no product build compiles; the calls `Get-CompileReads` finds) must read a file of an
+  `assets` entry or of an `own` place, and every `assets` file or pattern must match such a read.
+  A call whose file the scan cannot name fails too: the gate cannot tell which notice it needs.
+  So a notice taken out of a script, the tree or the entry, a third-party file more that the
+  product reads, and an entry that covers nothing each fail `layers` until the scripts, the entry
+  and the notices follow. The line `[gate] App folder: ...` also names the notices folder, how
+  many notices it holds, and how many compile-time reads are of own places and of third-party files.
+  What the check cannot see: third-party code or values copied into source (the One colors, the
+  GPUI adaptations) are covered only because `sources` names their notices.
 
 ## Worktrees and hook
 
@@ -1043,17 +1086,24 @@ the OEM code page, the app folder scripts (the layout read from the code: every 
 executable name formed with `with_file_name` outside it; then for each shell, started from a folder
 below the root over a left-over `target\app\` with a file, a folder and a junction to a folder outside:
 exactly the names the code finds, each executable the bytes of its `target\release\` file, `packs\` and
-`templates\` file for file the repository's, each product pack's `pack.toml`, one cargo start `build -j 2
---release --locked` with the `-p` and `--bin` of each executable, the OK line and exit 0, the junction
-removed and the folder outside kept; cmd.exe keeps the caller's folder; both shells lay out the same
-files; a failing build, a missing executable and a refused shell check leave `target\app\` as it was
-with their last lines and exit 1, the refusal without a cargo start; an argument refused with exit 2),
-the app folder check of the gate (the repository passes; on copies of the files it reads, a renamed
-executable in the code, a changed source line, a new executable name formed with `with_file_name`,
-a `.ps1` lacking an executable, a `.cmd` naming another package and one lacking a folder, and a
-product pack not in the tree fail with their sentences; through the gate, a fixture policy with
-`appFolder` fails `layers` in core mode when the files are not there, and an entry that does not
-name both scripts fails), the Markdown links (heading anchors against a table: punctuation,
+`templates\` file for file the repository's, each product pack's `pack.toml`, `notices\` holding exactly
+the notices of the repository's policy entry at their paths with the repository's bytes, one cargo start
+`build -j 2 --release --locked` with the `-p` and `--bin` of each executable, the OK line and exit 0, the
+junction removed and the folder outside kept; cmd.exe keeps the caller's folder; both shells lay out the
+same files; a failing build, a missing executable, a notice the tree lacks and a refused shell check
+leave `target\app\` as it was with their last lines and exit 1, the refusal without a cargo start; an
+argument refused with exit 2), the app folder check of the gate (the repository passes; on copies of
+the files it reads, with the repository's notices entry, a renamed executable in the code, a changed
+source line, a new executable name formed with `with_file_name`, a `.ps1` lacking an executable, a
+`.cmd` naming another package and one lacking a folder, a product pack not in the tree, a notice taken
+out of the `.ps1`, out of the `.cmd`, out of the tree, and an assets entry taken out of the policy entry
+(its font is then read without a notice, and both scripts lay out a notice the entry no longer names),
+a font more that product source reads, a read whose file the scan cannot name, an assets entry that
+matches no read, a crate's `NOTICE.md` that is no notice, a `.cmd` with another notices folder, no
+notices entry and a malformed one fail with their sentences; an icon more in the Lucide folder is
+covered by its entry and passes; through the gate, a fixture policy with `appFolder` fails `layers`
+in core mode when the files and the notice are not there, an entry that does not name both scripts
+fails, and one without `notices` fails), the Markdown links (heading anchors against a table: punctuation,
 symbols, code spans, links, emphasis, a number that is no decimal digit, Hangul; repeated, closed,
 setext and fenced headings; the forms read and not read, with their lines; a tree whose links of
 every kind pass, with the counts; a tree with each kind of broken link failing by file and line;
@@ -1246,3 +1296,18 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
 40. Core mode builds the bins and the examples of the `testBins.map` packages (FU-TOOL): building a
     package's examples also builds its dev-dependencies, which the bins alone do not need. Full mode
     is unchanged: `cargo test --workspace` builds every example before any test runs.
+41. The notices of the app folder (FU3-TOOL, UIX judgment J8). What a file is under is declared in
+    the policy, not read from its name: `assets` names each third-party file (or a pattern for a
+    folder of one origin, the Lucide icons), `own` the places whose files are the repository's own.
+    A compile-time read that is in neither fails, so a third-party file cannot come in unnoticed
+    outside an own place; one put into an own place (`crates/*/src/`, `templates/`, ...) is not
+    told from the repository's own files. The reads are those of every crate's `src/` (not
+    `src/fixtures/`), not only of the crates the six executables link: the same sweep as the
+    `with_file_name` names, and wider than what is carried today (48 of the 51 workspace
+    packages are linked; the two debugger drivers and `hbs_testkit` are not), never narrower.
+    Test modules under `src/` are read too (the scan does not tell them apart); their files are
+    own. The notices keep their tree paths below `notices\` so that two files of one name
+    (`LICENSE-GPUI-APACHE` of `hbs_ui` and of `hbs_shell`) do not meet and a `NOTICE.md`'s links
+    still resolve. The licenses of the crates.io and Zed dependencies are not laid out: the
+    repository has no copy of their texts, and no license text is written anew here (section "App
+    folder").

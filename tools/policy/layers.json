@@ -396,9 +396,36 @@
     }
   ],
   "appFolder": {
-    "about": "tools/README.md, 'App folder': the layers stage checks in every mode that ops/build-app.ps1 and ops/build-app.cmd lay out the app folder target/app/ as the product source forms it. The source lines it reads are named in Get-AppLayout of tools/gate.ps1; each script's lists of executables (with the package of each bin target) and folders must hold exactly those names, and every executable name formed with with_file_name under crates/*/src/ must be in the layout.",
+    "about": "tools/README.md, 'App folder': the layers stage checks in every mode that ops/build-app.ps1 and ops/build-app.cmd lay out the app folder target/app/ as the product source forms it. The source lines it reads are named in Get-AppLayout of tools/gate.ps1; each script's lists of executables (with the package of each bin target) and folders must hold exactly those names, and every executable name formed with with_file_name under crates/*/src/ must be in the layout. notices: the licenses and notices the app folder holds (Get-AppNotices).",
     "ps1": "ops/build-app.ps1",
-    "cmd": "ops/build-app.cmd"
+    "cmd": "ops/build-app.cmd",
+    "notices": {
+      "about": "UIX judgment J8, dependencies.md 5 (the notices go with the installation). The scripts copy each file below into target/app/<folder>/ at its path in the tree, so the links of a NOTICE.md still name its license files; each script's notice list must hold exactly these files. repository: the repository's licenses (ADR 0048). sources: each crate's NOTICE.md (every crates/*/NOTICE.md must be here) and the licenses it names for third-party code and values in its source (hbs_ui: the One Dark and One Light color values, MIT; the GPUI API adaptations, Apache-2.0; hbs_shell: its GPUI API adaptations). assets: the third-party files product source reads at compile time, each with the notices that cover it (crates/hbs_ui/NOTICE.md and dependencies.md 3, assets). own: the places whose files are the repository's own (MIT OR Apache-2.0). Every include_str!/include_bytes! of the .rs files under crates/*/src/ must read a file of an assets entry or of an own place, and each assets pattern must match such a read. '*' stands for any characters inside one name; a place that ends in '/' holds every path below it.",
+      "folder": "notices",
+      "repository": ["LICENSE-MIT", "LICENSE-APACHE"],
+      "sources": [
+        "crates/hbs_ui/NOTICE.md",
+        "crates/hbs_ui/assets/LICENSE-ONE-MIT",
+        "crates/hbs_ui/assets/LICENSE-GPUI-APACHE",
+        "crates/hbs_shell/NOTICE.md",
+        "crates/hbs_shell/LICENSE-GPUI-APACHE"
+      ],
+      "assets": [
+        {
+          "files": ["crates/hbs_ui/assets/fonts/IBMPlexSansKR-Regular.ttf", "crates/hbs_ui/assets/fonts/IBMPlexSansKR-SemiBold.ttf"],
+          "notices": ["crates/hbs_ui/NOTICE.md", "crates/hbs_ui/assets/fonts/OFL-IBM.txt"]
+        },
+        {
+          "files": ["crates/hbs_ui/assets/fonts/D2Coding.ttf"],
+          "notices": ["crates/hbs_ui/NOTICE.md", "crates/hbs_ui/assets/fonts/OFL-D2Coding.txt"]
+        },
+        {
+          "files": ["crates/hbs_ui/assets/lucide/*.svg"],
+          "notices": ["crates/hbs_ui/NOTICE.md", "crates/hbs_ui/assets/lucide/LICENSE"]
+        }
+      ],
+      "own": ["conformance/", "docs/", "fixtures/", "packs/", "templates/", "crates/*/src/", "crates/*/tests/"]
+    }
   },
   "testBins": {
     "about": "Crates whose integration tests need executables, mostly of other workspace crates: { \"crate\": [\"package with the bin or example\"] }. A crate may name its own package for a test-only executable that its tests run (hbs_adapter: hbs-adapter-rig, N plan OD-44 (a)); cargo builds a package's own bins for its integration tests anyway, so such an entry only builds them earlier. Core mode builds the bins and examples of the listed packages before the tests (hbs_view_bench runs the example approval_session of hbs_cli).",
