@@ -211,6 +211,7 @@ pub struct BenchPanel {
     /// The station's last recovery without a connection, shown with its answer (FX-SAFE).
     recovery: Option<Arc<hbs_station::LedgerRecovery>>,
     ledger_status: SharedString,
+    ledger_value: SharedString,
     /// The icon of the ledger line; `None` while it is searched for.
     ledger_severity: Option<hbs_station::Severity>,
     ledger_read: Option<gpui::Task<()>>,
@@ -318,6 +319,7 @@ impl BenchPanel {
             ledger_searching: false,
             recovery: None,
             ledger_status: lang.label("Searching", "찾는 중").into(),
+            ledger_value: lang.label("Searching", "찾는 중").into(),
             ledger_severity: None,
             ledger_read: None,
             bench_file: None,
@@ -645,17 +647,14 @@ impl BenchPanel {
     fn refresh_ledger_text(&mut self, cx: &App) {
         use hbs_station::{LedgerReading, Severity};
         let lang = self.look.read(cx).snapshot().language;
-        let searching: (SharedString, Option<Severity>) = (
-            lang.label("Energization ledger · Searching", "통전 기록부 · 찾는 중")
-                .into(),
-            None,
-        );
-        (self.ledger_status, self.ledger_severity) = match (&self.machine_root, &self.ledger) {
+        let searching: (SharedString, Option<Severity>) =
+            (lang.label("Searching", "찾는 중").into(), None);
+        (self.ledger_value, self.ledger_severity) = match (&self.machine_root, &self.ledger) {
             _ if self.ledger_searching => searching,
             (None, _) => (
                 lang.label(
-                    "Energization ledger · Unavailable (no store location)",
-                    "통전 기록부 · 쓸 수 없음(저장소 위치 없음)",
+                    "Unavailable (no store location)",
+                    "쓸 수 없음(저장소 위치 없음)",
                 )
                 .into(),
                 Some(Severity::Warning),
@@ -664,12 +663,7 @@ impl BenchPanel {
             (Some(Err(error)), _) => {
                 let error = error.message_in(model_language(lang));
                 (
-                    hbs_ui::ui_format!(
-                        lang,
-                        "Energization ledger · Unavailable ({error})",
-                        "통전 기록부 · 쓸 수 없음({error})"
-                    )
-                    .into(),
+                    hbs_ui::ui_format!(lang, "Unavailable ({error})", "쓸 수 없음({error})").into(),
                     Some(Severity::Warning),
                 )
             }
@@ -677,20 +671,15 @@ impl BenchPanel {
             (_, Some(LedgerReading::Failed(read))) => {
                 let why = lang.select(&read.english, &read.korean);
                 (
-                    hbs_ui::ui_format!(
-                        lang,
-                        "Energization ledger · Unavailable ({why})",
-                        "통전 기록부 · 쓸 수 없음({why})"
-                    )
-                    .into(),
+                    hbs_ui::ui_format!(lang, "Unavailable ({why})", "쓸 수 없음({why})").into(),
                     Some(Severity::Warning),
                 )
             }
             (_, Some(LedgerReading::Read(channels))) => (
                 hbs_ui::ui_format!(
                     lang,
-                    "Energization ledger · Last read: {} channels",
-                    "통전 기록부 · 마지막 조회 {}채널",
+                    "Last read: {} channels",
+                    "마지막 조회 {}채널",
                     channels.len()
                 )
                 .into(),
@@ -701,6 +690,12 @@ impl BenchPanel {
                 }),
             ),
         };
+        self.ledger_status = format!(
+            "{} · {}",
+            lang.label("Energization ledger", "통전 기록부"),
+            self.ledger_value
+        )
+        .into();
     }
     /// The panel's [통전 기록부 다시 읽기]: reads this PC's energization ledger in the background
     /// and gives the station what it read, so the station's availability of "안전 상태로"
@@ -825,10 +820,6 @@ impl Render for BenchPanel {
         let (icon, _) = self
             .ledger_severity
             .map_or((Icon::Search, StatusTone::Info), severity_style);
-        let ledger_value = self
-            .ledger_status
-            .split_once(" · ")
-            .map_or(self.ledger_status.as_str(), |(_, v)| v);
         let ledger_text = self.ledger_status.clone();
         let ledger = div()
             .debug_selector(move || format!("status:{}:{ledger_text}", icon.file_name()))
@@ -839,7 +830,7 @@ impl Render for BenchPanel {
             .child(icon.draw(style.theme, hbs_ui::theme::Token::IconMuted, style.metrics))
             .child(hbs_ui::TruncatedLabel::new(
                 "bench-ledger-value",
-                ledger_value.to_owned(),
+                self.ledger_value.clone(),
                 look.clone(),
             ));
         let summary = style

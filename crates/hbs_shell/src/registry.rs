@@ -1,5 +1,6 @@
 use crate::{Command, Region, SHELL_COMMANDS};
 use gpui::{AnyView, App, Entity, Pixels, Render, ScrollHandle, SharedString, Window};
+use hbs_ui::scrollbar::{ScrollAxis, Scrollbar};
 use std::{cell::Cell, fmt, rc::Rc};
 
 pub(crate) type Factory = Box<dyn FnOnce(&mut Window, &mut App) -> AnyView>;
@@ -29,6 +30,7 @@ type MoreItems = Box<dyn Fn(&App) -> Vec<PanelMenuItem>>;
 pub(crate) struct HeaderTools {
     pub view: AnyView,
     pub scroll: ScrollHandle,
+    pub bar: Scrollbar,
     pub last_overflow: Rc<Cell<Pixels>>,
 }
 
@@ -45,9 +47,11 @@ impl PanelHeader {
         self
     }
     pub fn tools(mut self, view: impl Into<AnyView>) -> Self {
+        let scroll = ScrollHandle::new();
         self.tools = Some(HeaderTools {
             view: view.into(),
-            scroll: ScrollHandle::new(),
+            bar: Scrollbar::new(ScrollAxis::Horizontal, scroll.clone()),
+            scroll,
             last_overflow: Default::default(),
         });
         self

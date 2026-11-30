@@ -36,6 +36,22 @@ pub const CONTEXT_NO_SELECTION: UiPhrase = UiPhrase::new("no selection", "선택
 pub const CONTEXT_NO_CLIPBOARD_TEXT: UiPhrase =
     UiPhrase::new("no text on the clipboard", "클립보드에 글 없음");
 
+/// Why a clipboard command is unavailable in the current editor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClipboardRefusal {
+    NoSelection,
+    NoText,
+}
+
+impl ClipboardRefusal {
+    pub fn phrase(self) -> UiPhrase {
+        match self {
+            Self::NoSelection => CONTEXT_NO_SELECTION,
+            Self::NoText => CONTEXT_NO_CLIPBOARD_TEXT,
+        }
+    }
+}
+
 /// The actions of the four clipboard items, in the order of [`DocumentEditor::clipboard_items`].
 /// The owner does the accepted one with `perform`.
 pub const CONTEXT_CLIPBOARD_ACTIONS: [EditorAction; 4] = [
@@ -79,34 +95,45 @@ fn key_of(action: EditorAction) -> Option<SharedString> {
 }
 
 impl DocumentEditor {
+    /// The reason a clipboard command cannot act on the current selection or clipboard.
+    pub fn clipboard_unavailable(
+        &self,
+        action: EditorAction,
+        cx: &App,
+    ) -> Option<ClipboardRefusal> {
+        match action {
+            EditorAction::Cut | EditorAction::Copy if self.selection.is_empty() => {
+                Some(ClipboardRefusal::NoSelection)
+            }
+            EditorAction::Paste
+                if cx
+                    .read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .is_none() =>
+            {
+                Some(ClipboardRefusal::NoText)
+            }
+            _ => None,
+        }
+    }
+
     /// The four clipboard items of a context menu in the window's language, in the order of
     /// [`CONTEXT_CLIPBOARD_ACTIONS`] (28.18). Cut and copy cannot be chosen with an empty
     /// selection (they would do nothing, 46.7), paste cannot be chosen while the clipboard holds
     /// no text; select all can always be chosen.
     pub fn clipboard_items(&self, cx: &App) -> Vec<ContextItem> {
         let language = self.appearance.read(cx).snapshot().language;
-        let empty = self.selection.is_empty();
-        let pasteable = cx
-            .read_from_clipboard()
-            .and_then(|item| item.text())
-            .is_some();
-        let reason = |phrase: UiPhrase, available: bool| {
-            (!available).then(|| SharedString::from(phrase.text(language)))
-        };
-        [
-            (CONTEXT_CUT, reason(CONTEXT_NO_SELECTION, !empty)),
-            (CONTEXT_COPY, reason(CONTEXT_NO_SELECTION, !empty)),
-            (CONTEXT_PASTE, reason(CONTEXT_NO_CLIPBOARD_TEXT, pasteable)),
-            (CONTEXT_SELECT_ALL, None),
-        ]
-        .into_iter()
-        .zip(CONTEXT_CLIPBOARD_ACTIONS)
-        .map(|((label, unavailable), action)| ContextItem {
-            label: label.text(language).into(),
-            detail: key_of(action),
-            unavailable,
-        })
-        .collect()
+        [CONTEXT_CUT, CONTEXT_COPY, CONTEXT_PASTE, CONTEXT_SELECT_ALL]
+            .into_iter()
+            .zip(CONTEXT_CLIPBOARD_ACTIONS)
+            .map(|(label, action)| ContextItem {
+                label: label.text(language).into(),
+                detail: key_of(action),
+                unavailable: self
+                    .clipboard_unavailable(action, cx)
+                    .map(|why| SharedString::from(why.phrase().text(language))),
+            })
+            .collect()
     }
 
     /// Shows `items` as the context menu for `generation` at the caret place `anchor`, in place

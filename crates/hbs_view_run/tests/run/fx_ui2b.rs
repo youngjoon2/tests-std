@@ -283,3 +283,23 @@ fn rerun_with_another_dut_or_target_says_so_and_changes_nothing(cx: &mut TestApp
     assert_eq!(frame.rerun, frame.start);
     fs::remove_dir_all(temp).unwrap();
 }
+
+#[gpui::test]
+fn an_unknown_running_axis_keeps_its_whole_value_in_the_label(cx: &mut TestAppContext) {
+    let (mut view, _, services, _) = panel(cx);
+    let mut snapshot = fixtures::running();
+    let run = Arc::make_mut(snapshot.current.as_mut().unwrap());
+    let mut frames = run.frames.to_vec();
+    frames[0].kind = Known::Unrecognized("example · detail".into());
+    run.frames = frames.into();
+    view.update(|_, cx| {
+        services
+            .runs()
+            .update(cx, |runs, cx| fixtures::publish(runs, snapshot, cx))
+    });
+    draw(&mut view);
+    assert!(painted(
+        &mut view,
+        "text:이 버전이 모르는 값 example · detail"
+    ));
+}

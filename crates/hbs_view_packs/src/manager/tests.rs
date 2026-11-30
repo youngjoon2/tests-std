@@ -637,3 +637,43 @@ fn pack_list_details_and_action_labels_fit_at_ui14(cx: &mut TestAppContext) {
         }
     }
 }
+
+#[gpui::test]
+fn long_pack_list_shows_its_own_vertical_scrollbar(cx: &mut TestAppContext) {
+    let (panel, view) = cx.add_window_view(|window, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        PacksPanel::new(look, 0, cx)
+    });
+    view.simulate_resize(gpui::size(gpui::px(860.), gpui::px(370.)));
+    for count in [1, 64, 1] {
+        view.update(|_, cx| {
+            panel.update(cx, |panel, cx| {
+                *panel.rows.borrow_mut() = (0..count)
+                    .map(|i| Item {
+                        columns: Some((
+                            format!("example.pack_{i}").into(),
+                            "Product".into(),
+                            "Verified".into(),
+                        )),
+                        label: format!("example.pack_{i}").into(),
+                        icon: Some(Icon::Info),
+                        pack: None,
+                    })
+                    .collect();
+                panel.list.update(cx, |list, cx| list.set_count(count, cx));
+            })
+        });
+        view.run_until_parked();
+        let frame = view.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let panel = panel.read(cx);
+            assert!(panel.details.read(cx).scrollbar_frame().is_none());
+            panel.list.read(cx).scrollbar_frame()
+        });
+        assert_eq!(
+            frame.is_some_and(|f| f.content > f.viewport),
+            count > 1,
+            "count {count}"
+        );
+    }
+}

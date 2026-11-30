@@ -461,6 +461,9 @@ fn the_lane_pane_builds_only_its_visible_rows(cx: &mut TestAppContext) {
     h.draw();
     let frame = h.frame(|view, cx| view.frame(cx));
     assert_eq!(frame.lanes.map(|lanes| lanes.lanes.len()), Some(2_000));
+    // All two thousand windows finish at exactly the same place on this role.
+    assert!(h.cx.debug_bounds("role-window-end:0-0").is_some());
+    assert!(h.cx.debug_bounds("role-window-end:0-1").is_none());
     assert!(
         (1..20).contains(&frame.lane_rows_built),
         "{}",

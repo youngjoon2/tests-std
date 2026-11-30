@@ -1371,9 +1371,9 @@ const REVERTED: [(&str, &str, &str); 23] = [
         r#""단위""#,
     ),
     (
-        "hbs_view_conversation/src/lib.rs",
-        r#"language.label("Base revision", "기준 판")"#,
-        r#"language.label("기준 판")"#,
+        "hbs_view_conversation/src/chip_strip.rs",
+        r#"lang.label("Base revision", "기준 판")"#,
+        r#"lang.label("기준 판")"#,
     ),
     (
         "hbs_view_diagram/src/timeline.rs",

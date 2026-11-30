@@ -169,29 +169,13 @@ impl TreeSource for ExplorerSource {
         }
     }
     fn row_style(&self, index: usize) -> hbs_ui::tree::TreeRowStyle {
-        use hbs_ui::tree::{TreeDetailStyle, TreeRowStyle};
-        let Some(row) = self.inner.rows.get(index) else {
-            return TreeRowStyle::default();
-        };
-        let section = matches!(row.kind, ExplorerRowKind::Section { .. });
-        let selected = row.icon == Some(hbs_ui::icons::Icon::Device)
-            && row.note.as_deref() == Some(self.language.label("Selected", "고름"));
-        TreeRowStyle {
-            section,
-            detail: if section
-                || matches!(row.kind, ExplorerRowKind::File { .. })
-                    && row
-                        .note
-                        .as_ref()
-                        .is_some_and(|n| n.parse::<usize>().is_ok())
-            {
-                TreeDetailStyle::Count
-            } else if selected {
-                TreeDetailStyle::Accent
-            } else {
-                TreeDetailStyle::Note
-            },
-        }
+        self.inner
+            .rows
+            .get(index)
+            .map_or_else(Default::default, |row| hbs_ui::tree::TreeRowStyle {
+                section: matches!(row.kind, ExplorerRowKind::Section { .. }),
+                detail: row.detail_style,
+            })
     }
     fn row_tooltip(&self, index: usize) -> Option<SharedString> {
         match self.inner.rows.get(index)?.kind {

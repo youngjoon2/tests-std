@@ -56,6 +56,21 @@ impl RunStartBlock {
     }
 }
 
+struct PositionRow {
+    axis: SharedString,
+    place: SharedString,
+    full: SharedString,
+}
+
+impl PositionRow {
+    fn new(axis: impl Into<SharedString>, place: impl Into<SharedString>) -> Self {
+        let axis = axis.into();
+        let place = place.into();
+        let full = format!("{axis} · {place}").into();
+        Self { axis, place, full }
+    }
+}
+
 pub struct RunPanel {
     last_notice: Option<hbs_schema::language::LocalizedText>,
     pub(super) services: RunServices,
@@ -66,7 +81,7 @@ pub struct RunPanel {
     pub(super) frame: RunFrame,
     pub(super) snapshot: Arc<RunsSnapshot>,
     launch: Entity<Launch>,
-    positions: Arc<[gpui::SharedString]>,
+    positions: Arc<[PositionRow]>,
     rounds: Option<crate::LoopRounds>,
     /// The facts of the finished run's record beside its status (judgment D-1), made from
     /// `end_basis` when the outcome or the language changes, never while drawing.
@@ -293,7 +308,7 @@ impl RunPanel {
     /// The lines of the running frames as the panel draws them: kind, title, file and line,
     /// and each round with its loop's total (FR-UXB-26, FR-GAP-20 (3)).
     pub fn positions(&self) -> Arc<[gpui::SharedString]> {
-        self.positions.clone()
+        self.positions.iter().map(|row| row.full.clone()).collect()
     }
     /// The facts of the finished run's record the panel shows under its status, with their
     /// icons (judgment D-1, FX-STOP's request 3): each test a person's stop cut
@@ -474,21 +489,20 @@ impl RunPanel {
                             Known::Known(FrameKind::Group) => "group",
                             Known::Known(FrameKind::Step) => "step",
                             Known::Unrecognized(word) => {
-                                return hbs_ui::ui_format!(
-                                    lang,
-                                    "Value unknown to this version {word} · {}",
-                                    "이 버전이 모르는 값 {word} · {}",
-                                    f.title
-                                )
-                                .into();
+                                return PositionRow::new(
+                                    hbs_ui::ui_format!(
+                                        lang,
+                                        "Value unknown to this version {word}",
+                                        "이 버전이 모르는 값 {word}"
+                                    ),
+                                    f.title.to_string(),
+                                );
                             }
                         };
                         // The file and line of the frame (FR-UXB-26), then each round with the
                         // loop's total (FR-GAP-20 (3)): `iteration 37 / 1000`, `37회 / 1000회`.
-                        let mut label = hbs_ui::ui_format!(
-                            lang,
-                            "Running · {kind} · {} · {}",
-                            "실행 중 · {kind} · {} · {}",
+                        let mut label = format!(
+                            "{kind} · {} · {}",
                             f.title,
                             crate::line_place(lang, &r.request, &f.step)
                         );
@@ -504,7 +518,7 @@ impl RunPanel {
                                 totals.as_ref().map(|t| t.get(depth).copied().flatten()),
                             ));
                         }
-                        label.into()
+                        PositionRow::new(lang.label("Running", "실행 중"), label)
                     })
                     .collect()
             })
@@ -1131,12 +1145,6 @@ impl Render for RunPanel {
                 key_width,
             ))
             .when_some(self.frame.debug.as_ref(), |section, debug| {
-                let (time, clock) = debug
-                    .timestamp
-                    .split_once(" · ")
-                    .map_or((debug.timestamp.as_str(), None), |(time, clock)| {
-                        (time, Some(clock))
-                    });
                 section.child(
                     style.section_row_with_label_width(
                         lang.label("Clock", "시계"),
@@ -1146,12 +1154,12 @@ impl Render for RunPanel {
                             .items_center()
                             .gap(gpui::px(style.metrics.space()))
                             .child(
-                                hbs_ui::painted_text(time.to_owned())
+                                hbs_ui::painted_text(debug.time.clone())
                                     .flex_none()
                                     .whitespace_nowrap(),
                             )
-                            .children(clock.map(|clock| {
-                                hbs_ui::painted_text(format!("· {clock}"))
+                            .children(debug.clock_suffix.clone().map(|clock| {
+                                hbs_ui::painted_text(clock)
                                     .flex_none()
                                     .whitespace_nowrap()
                                     .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
@@ -1167,18 +1175,17 @@ impl Render for RunPanel {
                     key_width,
                 ))
             });
-        let run = run.children(self.positions.iter().enumerate().map(|(i, t)| {
-            let (axis, place) = t.split_once(" · ").unwrap_or((t, ""));
-            let position = t.clone();
+        let run = run.children(self.positions.iter().enumerate().map(|(i, row)| {
+            let position = row.full.clone();
             style
                 .section_row_with_label_width(
-                    axis.to_owned(),
+                    row.axis.clone(),
                     hbs_ui::TruncatedLabel::new(
                         ("run-position", i),
-                        place.to_owned(),
+                        row.place.clone(),
                         self.appearance.clone(),
                     )
-                    .with_tooltip(t.clone()),
+                    .with_tooltip(row.full.clone()),
                     key_width,
                 )
                 .debug_selector(move || format!("run-position:{position}"))

@@ -1,6 +1,6 @@
 use crate::{
     LinkState, RecordAction, ResultsEvent, ResultsFrame, ResultsServices, ResultsViewError,
-    record::{self, Item, Items, RowRef},
+    record::{self, HeaderFact, Item, Items, RowRef},
     words,
 };
 use gpui::{
@@ -36,7 +36,7 @@ pub struct ResultsView {
     history: Entity<Tree>,
     rows: Entity<Tree>,
     details: Entity<hbs_ui::list::VirtualList>,
-    detail_items: Rc<RefCell<Arc<[Item]>>>,
+    detail_items: Rc<RefCell<Arc<[HeaderFact]>>>,
     docked_tools: bool,
     export_menu: Entity<hbs_ui::menu::Menu>,
     history_rows: Rc<Items>,
@@ -96,7 +96,7 @@ pub fn create_results(
             tree.allow_marks(cx);
             tree
         });
-        let detail_items = Rc::new(RefCell::new(Arc::<[Item]>::default()));
+        let detail_items = Rc::new(RefCell::new(Arc::<[HeaderFact]>::default()));
         let display = detail_items.clone();
         let copy = detail_items.clone();
         let details = cx.new(|cx| {
@@ -111,10 +111,9 @@ pub fn create_results(
                     let Some(item) = data.get(i) else {
                         return div().into_any_element();
                     };
-                    let (key, value) = item.label.split_once(" · ").unwrap_or(("", &item.label));
                     style
                         .section_row(
-                            key.to_owned(),
+                            item.key.clone(),
                             div()
                                 .flex()
                                 .items_center()
@@ -140,7 +139,7 @@ pub fn create_results(
                                 .child(
                                     hbs_ui::TruncatedLabel::new(
                                         ("record-detail", i),
-                                        value.to_owned(),
+                                        item.value.clone(),
                                         look.clone(),
                                     )
                                     .with_tooltip(item.label.clone()),

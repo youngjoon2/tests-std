@@ -314,7 +314,7 @@ impl ProblemRecord {
 pub(crate) struct Rows {
     lang: hbs_ui::UiLanguage,
     pub files: Arc<[FileGroupRecord]>,
-    root: Option<Arc<Path>>,
+    headers: Arc<[FileHeader]>,
     collapsed: std::collections::HashSet<DocumentId>,
     // A file header, three layer summaries, then its findings in source order.
     starts: Arc<[usize]>,
@@ -322,6 +322,37 @@ pub(crate) struct Rows {
     ids: Arc<[SharedString]>,
     positions: Arc<std::collections::HashMap<String, usize>>,
 }
+#[derive(Clone)]
+struct FileHeader {
+    label: SharedString,
+    detail: SharedString,
+    tooltip: SharedString,
+}
+
+impl FileHeader {
+    fn new(file: &FileGroupRecord, lang: hbs_ui::UiLanguage, root: Option<&Path>) -> Self {
+        let label = root
+            .and_then(|root| file.path.strip_prefix(root).ok())
+            .unwrap_or(&file.path)
+            .to_string_lossy()
+            .replace('\\', "/")
+            .into();
+        let mut detail = file.rows.len().to_string();
+        let mut tooltip = file.path.display().to_string();
+        if let Some(reason) = saved_bytes_text(lang, &file.unsaved) {
+            for field in [&mut detail, &mut tooltip] {
+                field.push_str(" · ");
+                field.push_str(&reason);
+            }
+        }
+        Self {
+            label,
+            detail: detail.into(),
+            tooltip: tooltip.into(),
+        }
+    }
+}
+
 impl Rows {
     pub fn new(
         inputs: &[Input],
@@ -384,8 +415,11 @@ impl Rows {
             .collect();
         Ok(Self {
             lang,
+            headers: files
+                .iter()
+                .map(|file| FileHeader::new(file, lang, root.as_deref()))
+                .collect(),
             files: files.into(),
-            root,
             collapsed,
             starts,
             len,
@@ -395,9 +429,9 @@ impl Rows {
     }
     pub fn file_header(&self, id: &str) -> Option<DocumentId> {
         let (file, offset, _) = self.locate(self.position(id)?)?;
-        (offset == 0).then_some(file.document)
+        (offset == 0).then_some(self.files[file].document)
     }
-    fn locate(&self, index: usize) -> Option<(&FileGroupRecord, usize, usize)> {
+    fn locate(&self, index: usize) -> Option<(usize, usize, usize)> {
         if index >= self.len {
             return None;
         }
@@ -405,15 +439,11 @@ impl Rows {
             .starts
             .partition_point(|s| *s <= index)
             .checked_sub(1)?;
-        Some((
-            &self.files[file],
-            index - self.starts[file],
-            self.starts[file],
-        ))
+        Some((file, index - self.starts[file], self.starts[file]))
     }
     pub fn finding(&self, id: &str) -> Option<(DocumentId, usize)> {
         let (file, offset, _) = self.locate(self.position(id)?)?;
-        Some((file.document, offset.checked_sub(4)?))
+        Some((self.files[file].document, offset.checked_sub(4)?))
     }
 }
 pub(crate) fn layer_text(
@@ -497,27 +527,20 @@ impl TreeSource for Rows {
         self.len
     }
     fn row(&self, index: usize) -> Option<TreeRow> {
-        let (file, offset, _) = self.locate(index)?;
+        let (file_index, offset, _) = self.locate(index)?;
+        let file = &self.files[file_index];
+        if offset == 0 {
+            let header = &self.headers[file_index];
+            return Some(TreeRow {
+                id: self.ids.get(index)?.clone(),
+                depth: 0,
+                label: header.label.clone(),
+                detail: Some(header.detail.clone()),
+                icon: Some(Icon::File),
+                expanded: Some(!self.collapsed.contains(&file.document)),
+            });
+        }
         let (label, detail, icon) = match offset {
-            // A file whose findings were made from saved bytes of open files says so, as the
-            // source view's strip does (FR-UXA-43).
-            0 => (
-                self.root
-                    .as_deref()
-                    .and_then(|root| file.path.strip_prefix(root).ok())
-                    .unwrap_or(&file.path)
-                    .to_string_lossy()
-                    .replace('\\', "/"),
-                Some(
-                    saved_bytes_text(self.lang, &file.unsaved)
-                        .map_or_else(
-                            || file.rows.len().to_string(),
-                            |why| format!("{} · {why}", file.rows.len()),
-                        )
-                        .into(),
-                ),
-                Some(Icon::File),
-            ),
             1..=3 => {
                 let record = &file.layers[offset - 1];
                 let label = match record {
@@ -554,15 +577,16 @@ impl TreeSource for Rows {
         };
         Some(TreeRow {
             id: self.ids.get(index)?.clone(),
-            depth: u16::from(offset != 0),
+            depth: 1,
             label: label.into(),
             detail,
             icon,
-            expanded: (offset == 0).then(|| !self.collapsed.contains(&file.document)),
+            expanded: None,
         })
     }
     fn row_icon_color(&self, index: usize) -> Option<hbs_ui::theme::Token> {
         let (file, offset, _) = self.locate(index)?;
+        let file = &self.files[file];
         let icon = match offset {
             1..=3 => layer_icon(&file.layers[offset - 1]),
             4.. => {
@@ -594,13 +618,9 @@ impl TreeSource for Rows {
     fn row_tooltip(&self, index: usize) -> Option<SharedString> {
         let (file, offset, _) = self.locate(index)?;
         if offset == 0 {
-            let path = file.path.display().to_string();
-            return Some(
-                saved_bytes_text(self.lang, &file.unsaved)
-                    .map_or(path.clone(), |why| format!("{path} · {why}"))
-                    .into(),
-            );
+            return Some(self.headers[file].tooltip.clone());
         }
+        let file = &self.files[file];
         if offset <= 3 {
             return Some(
                 layer_text(

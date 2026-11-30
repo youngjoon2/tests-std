@@ -426,6 +426,7 @@ impl Shell {
                 div()
                     .flex_1()
                     .min_w_0()
+                    .relative()
                     .flex()
                     .items_center()
                     .gap(gap)
@@ -451,7 +452,8 @@ impl Shell {
                             .overflow_x_scroll()
                             .track_scroll(&tools.scroll)
                             .child(div().flex_none().child(tools.view.clone()))
-                    })),
+                    }))
+                    .children(tools.map(|tools| tools.bar.element(style))),
             )
             .child(
                 div()

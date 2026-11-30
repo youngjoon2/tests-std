@@ -157,6 +157,7 @@ impl ConversationPanel {
     }
     pub fn attachment_labels(&mut self, chosen: Vec<AttachmentChoice>, cx: &mut Context<Self>) {
         self.chips = chosen.into();
+        self.prepare_chip_strip(cx);
         cx.notify();
     }
     pub fn attachment_choices(

@@ -627,10 +627,11 @@ impl Assembly {
 
     /// The view the tab `tab` holds: the one way to reach a document's view (49.15).
     pub fn source_view(&self, tab: &TabId) -> Option<Entity<SourceView>> {
-        self.tabs
-            .values()
-            .find(|open| open.tab == *tab)
-            .map(|open| open.view.clone())
+        self.parts
+            .documents
+            .borrow()
+            .get(tab)
+            .map(|doc| doc.source.clone())
     }
 
     /// Steps subview of this tab, once installed by assembly part 3.

@@ -21,13 +21,14 @@ use hbs_shell::{
     RegistrationError, Registry, StatusItem, UNAVAILABLE_NO_DOCUMENT_TAB,
 };
 use hbs_ui::UiAppearance;
+use hbs_ui::editor::{ClipboardRefusal, EditorAction};
 use hbs_ui::icons::Icon;
 use hbs_ui::metrics::FontSize;
 use hbs_ui::theme::ThemeMode;
 use hbs_view_explorer::{
     EXPLORER_TRUNCATED, EXPLORER_UNREADABLE, ExplorerServices, ExplorerView, create_explorer,
 };
-use hbs_view_source::{OUTLINE_TITLE, OutlineView, SourceServices};
+use hbs_view_source::{OUTLINE_TITLE, OutlineView, SourceServices, SourceView};
 use hbs_workspace::{
     ProjectState, SettingKey, SettingState, SettingValue, SettingsFile, SettingsSnapshot,
     ThemeModeSetting,
@@ -132,15 +133,24 @@ pub(super) struct WindowParts {
     pub(super) outline: RefCell<Option<Entity<OutlineView>>>,
     pub(super) command: RefCell<Option<Entity<hbs_view_command::CommandView>>>,
     pub(super) problems: RefCell<Option<Entity<hbs_view_problems::ProblemsView>>>,
-    /// Tabs with named subviews. A script has three, a TOML tab only the source.
-    pub(super) subviews: RefCell<HashMap<hbs_shell::TabId, TabViews>>,
+    /// Live document editors and their optional named subviews, used by command availability.
+    pub(super) documents: RefCell<HashMap<hbs_shell::TabId, DocumentViews>>,
     pub(super) items: RefCell<Vec<(Item, Entity<StatusItemView>)>>,
     /// How many recent folders the assembly holds, for `프로젝트: 최근 폴더 열기`'s check.
     pub(super) recent: Cell<usize>,
     pub(super) recent_paths: RefCell<Vec<gpui::SharedString>>,
 }
 
+pub(super) struct DocumentViews {
+    pub(super) source: Entity<SourceView>,
+    pub(super) kind: Option<TabViews>,
+}
+
 impl WindowParts {
+    pub(super) fn tab_kind(&self, tab: &hbs_shell::TabId) -> Option<TabViews> {
+        self.documents.borrow().get(tab)?.kind
+    }
+
     pub(super) fn new(look: Look) -> WindowParts {
         WindowParts {
             look: Cell::new(look),
@@ -157,7 +167,7 @@ impl WindowParts {
             outline: RefCell::new(None),
             command: RefCell::default(),
             problems: RefCell::default(),
-            subviews: RefCell::default(),
+            documents: RefCell::default(),
             items: RefCell::new(Vec::new()),
             recent: Cell::new(0),
             recent_paths: RefCell::default(),
@@ -204,6 +214,8 @@ pub(super) struct Fixed {
     pub(super) author_dialog: hbs_shell::DialogId,
     pub(super) run_dialog: hbs_shell::DialogId,
     no_engine: OneLine,
+    no_selection: OneLine,
+    no_clipboard_text: OneLine,
     running: OneLine,
     pub(super) no_folder: OneLine,
     pub(super) unreadable: OneLine,
@@ -253,6 +265,8 @@ impl Fixed {
                 .ok_or(RegistrationError::EmptyName)?,
             no_engine: bilingual("engine location unknown", "엔진 자리를 모름")?,
             running: bilingual("running", "실행 중")?,
+            no_selection: phrase(ClipboardRefusal::NoSelection.phrase())?,
+            no_clipboard_text: phrase(ClipboardRefusal::NoText.phrase())?,
             no_folder: bilingual("no open folder", UNAVAILABLE_NO_FOLDER)?,
             unreadable: bilingual("cannot read folder", EXPLORER_UNREADABLE)?,
             no_settings_folder: bilingual(
@@ -1072,8 +1086,11 @@ pub(super) fn availability(
     let tab_kind = context
         .active_tab
         .as_ref()
-        .and_then(|tab| parts.subviews.borrow().get(tab).copied());
-    if matches!(id, super::test_file::SWITCH | super::test_file::EXPORT) {
+        .and_then(|tab| parts.tab_kind(tab));
+    if matches!(
+        id,
+        super::test_file::SHOW_CSV | super::test_file::SWITCH | super::test_file::EXPORT
+    ) {
         return if matches!(tab_kind, Some(TabViews::Script | TabViews::Csv)) {
             Availability::Available
         } else {
@@ -1147,11 +1164,7 @@ pub(super) fn availability(
         return Availability::Unavailable(fixed.no_such_view.clone());
     }
     if id == super::author::COMMAND {
-        return match context
-            .active_tab
-            .as_ref()
-            .and_then(|t| parts.subviews.borrow().get(t).copied())
-        {
+        return match tab_kind {
             Some(TabViews::Script) if models.analysis().is_some() => Availability::Available,
             Some(_) => Availability::Unavailable(fixed.no_such_view.clone()),
             None => Availability::Unavailable(fixed.no_document_tab.clone()),
@@ -1215,10 +1228,10 @@ pub(super) fn availability(
     }
     match id {
         crate::COMMAND_VIEW_SOURCE | crate::COMMAND_VIEW_STEPS | crate::COMMAND_VIEW_DIAGRAM => {
-            let Some(tab) = context.active_tab.as_ref() else {
+            if context.active_tab.is_none() {
                 return Availability::Unavailable(fixed.no_document_tab.clone());
-            };
-            match parts.subviews.borrow().get(tab) {
+            }
+            match tab_kind {
                 Some(TabViews::Script) => Availability::Available,
                 Some(TabViews::Toml | TabViews::Csv) if id == crate::COMMAND_VIEW_SOURCE => {
                     Availability::Available
@@ -1256,11 +1269,32 @@ pub(super) fn availability(
             | SettingsFile::Unreadable(_)
             | SettingsFile::TooLarge { .. } => Availability::Available,
         },
+        super::menu::CUT | super::menu::COPY | super::menu::PASTE => {
+            let documents = parts.documents.borrow();
+            let Some(document) = context
+                .active_tab
+                .as_ref()
+                .and_then(|tab| documents.get(tab))
+            else {
+                return Availability::Unavailable(fixed.no_document_tab.clone());
+            };
+            let action = match id {
+                super::menu::CUT => EditorAction::Cut,
+                super::menu::COPY => EditorAction::Copy,
+                _ => EditorAction::Paste,
+            };
+            match document.source.read(cx).clipboard_unavailable(action, cx) {
+                None => Availability::Available,
+                Some(ClipboardRefusal::NoSelection) => {
+                    Availability::Unavailable(fixed.no_selection.clone())
+                }
+                Some(ClipboardRefusal::NoText) => {
+                    Availability::Unavailable(fixed.no_clipboard_text.clone())
+                }
+            }
+        }
         super::menu::UNDO
         | super::menu::REDO
-        | super::menu::CUT
-        | super::menu::COPY
-        | super::menu::PASTE
         | COMMAND_EDITOR_FIND
         | COMMAND_EDITOR_REPLACE
         | COMMAND_EDITOR_COMPLETIONS

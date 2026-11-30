@@ -327,3 +327,47 @@ fn formats_switch_without_editing_and_both_file_dialogs_use_the_same_conversion(
     drop(h);
     scratch.finish();
 }
+
+#[gpui::test]
+fn view_csv_selects_the_csv_subview_in_both_file_formats(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("view-csv");
+    scratch.write(&scratch.project_path("tests/test.hbt"), HBT.as_bytes());
+    scratch.write(&scratch.project_path("tests/test.csv"), CSV.as_bytes());
+    let mut h = scenario::start_scenario(cx, &scratch, None);
+    let (_, items) = hbstudio::MENU
+        .iter()
+        .find(|(title, _)| title.english == "View")
+        .unwrap();
+    let (_, hbstudio::MenuTarget::Command(show_csv)) = items
+        .iter()
+        .find(|(label, _)| label.english == "CSV")
+        .unwrap()
+    else {
+        panic!("View CSV must dispatch a command")
+    };
+    for (file, expected, other) in [
+        (
+            "tests/test.hbt",
+            "hbstudio.view.test-format",
+            hbstudio::SUBVIEW_SOURCE,
+        ),
+        (
+            "tests/test.csv",
+            hbstudio::SUBVIEW_SOURCE,
+            "hbstudio.view.test-format",
+        ),
+    ] {
+        let doc = scenario::open(&mut h, &scratch, file, NavTarget::Start);
+        for _ in 0..2 {
+            command(&mut h, show_csv);
+            assert_eq!(subview(&h, doc), expected, "{file}");
+        }
+        scenario::press(&mut h, "ctrl-alt-v");
+        h.settle();
+        assert_eq!(subview(&h, doc), other, "{file}");
+        command(&mut h, show_csv);
+        assert_eq!(subview(&h, doc), expected, "{file}");
+    }
+    drop(h);
+    scratch.finish();
+}

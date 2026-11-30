@@ -868,7 +868,7 @@ impl Assembly {
         let named = context
             .active_tab
             .as_ref()
-            .is_some_and(|tab| self.parts.subviews.borrow().contains_key(tab));
+            .is_some_and(|tab| self.parts.tab_kind(tab).is_some());
         let elsewhere = named && context.active_subview.as_ref() != Some(&self.fixed.view_ids[0]);
         if elsewhere && !self.choose_subview(context, 0, window, cx) {
             return;

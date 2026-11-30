@@ -50,6 +50,8 @@ pub struct DebugFrame {
     pub state: SharedString,
     pub position: SharedString,
     pub timestamp: SharedString,
+    pub(super) time: SharedString,
+    pub(super) clock_suffix: Option<SharedString>,
     pub bench_power: Option<SharedString>,
     pub remaining: Option<SharedString>,
     pub actions: [ActionState; 5],
@@ -160,20 +162,23 @@ pub(super) fn frame(lang: hbs_ui::UiLanguage, run: &RunView) -> Option<DebugFram
     } else {
         state
     };
-    let timestamp = match &d.at {
+    let (time, clock_suffix): (SharedString, Option<SharedString>) = match &d.at {
         Some((clock, n)) => {
             let clock = clock_text(lang, clock);
-            // In its largest unit, exactly, with its clock (FR-UXB-26).
-            hbs_ui::ui_format!(
-                lang,
-                "{} · {clock} clock",
-                "{} · {clock} 시계",
-                hbs_runs::time_text::nanos_text(n.0)
+            (
+                hbs_runs::time_text::nanos_text(n.0).into(),
+                Some(hbs_ui::ui_format!(lang, "· {clock} clock", "· {clock} 시계").into()),
             )
         }
-        None => lang
-            .label("Observation time unknown", "관찰 시각 알 수 없음")
-            .into(),
+        None => (
+            lang.label("Observation time unknown", "관찰 시각 알 수 없음")
+                .into(),
+            None,
+        ),
+    };
+    let timestamp = match &clock_suffix {
+        Some(suffix) => format!("{time} {suffix}").into(),
+        None => time.clone(),
     };
     let keep = if run.phase != Phase::Ended
         && held(d)
@@ -193,7 +198,9 @@ pub(super) fn frame(lang: hbs_ui::UiLanguage, run: &RunView) -> Option<DebugFram
         observation: d.clone(),
         state: state_word,
         position: position.into(),
-        timestamp: timestamp.into(),
+        timestamp,
+        time,
+        clock_suffix,
         bench_power: (run.phase != Phase::Ended
             && matches!(&run.request.target, RunTarget::Bench { .. })
             && held(d))

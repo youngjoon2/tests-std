@@ -348,7 +348,8 @@ impl Table {
             }
             return;
         }
-        let page = page_rows(self.frame.borrow().viewport, &self.appearance, cx);
+        let row_height = self.appearance.read(cx).snapshot().metrics.row_height();
+        let page = page_rows(self.frame.borrow().viewport, row_height);
         if let Some(row) = list_key_target(key, self.selected, self.row_count, page)
             && self.select(row, cx).is_ok()
         {
@@ -440,14 +441,11 @@ fn table_cell(width: &ColumnWidth, style: UiStyle, kind: TableHeaderStyle) -> Di
 }
 
 /// The rows a page holds: whole rows of the last painted viewport, at least one.
-pub(crate) fn page_rows(
-    viewport: Option<Bounds<Pixels>>,
-    appearance: &Entity<UiAppearance>,
-    cx: &App,
-) -> usize {
-    let row = appearance.read(cx).snapshot().metrics.row_height();
+pub(crate) fn page_rows(viewport: Option<Bounds<Pixels>>, row_height: f32) -> usize {
     viewport.map_or(1, |viewport| {
-        (f32::from(viewport.size.height) / row).floor().max(1.) as usize
+        (f32::from(viewport.size.height) / row_height)
+            .floor()
+            .max(1.) as usize
     })
 }
 

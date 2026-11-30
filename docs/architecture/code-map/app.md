@@ -1345,6 +1345,7 @@ flowchart TD
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
 | `lib.rs` | 대화 패널 엔티티. 에이전트 고르기, 띄우기 전 확인, 입력란, 기록 행(메시지의 줄, 기록 안의 권한 카드, 조작 카드)을 모델이나 언어가 바뀔 때 짓고 가상 목록으로 그린다. 변경 요약 막대, 키, 고른 행의 복사 | `ConversationPanel`, `ConversationAction`, `ConversationRefusal`, `install_keymap`, `HISTORY_LINE_CHARS`, `HISTORY_ROWS_MIN` |
+| `chip_strip.rs` | 첨부·글꼴·언어가 바뀔 때 칩의 글과 폭을 준비하고 가로 스크롤 범위에 드는 칩을 그린다 | `ChipStrip` |
 | `chips.rs` | 첨부 칩과 첨부 고르기 목록: 파일, step 범위, 열지 않은 파일, 기준 판, 낡음, 가린 필드, 앞 턴의 사본 | `AttachmentChoice`, `StepLabel`, `CarriedCopy`, `ConversationPanel::attachment_choices` |
 | `config.rs` | 에이전트가 준 세션 선택지(모델·모드)의 고르기 목록 | `Options`, `open_options` |
 | `operations.rs` | AI 조작 카드의 줄: 머리, 등급, 인자, 상태와 승인의 낱말과 아이콘, 머리 아래 줄(통로, 설정 11, 늘 허용) | `card_lines`, `state_text`, `state_icon`, `head_lines`, `HeadLine` |

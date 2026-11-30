@@ -74,7 +74,7 @@ pub fn expected_menu() -> [ExpectedMenuGroup; 7] {
                 ("명령 팔레트", Command("hbstudio.show.palette")),
                 ("파일 찾기", Command("shell.finder.file")),
                 ("원문 (.hbt)", Command("hbstudio.editor.view_source")),
-                ("CSV", Command("hbstudio.test.switch-format")),
+                ("CSV", Command("hbstudio.view.csv")),
                 ("단계", Command("hbstudio.editor.view_steps")),
                 ("다이어그램", Command("hbstudio.editor.view_diagram")),
                 ("프로젝트", Command("hbstudio.show.explorer")),
@@ -269,6 +269,7 @@ pub fn expected_explorer_after_open(lang: hbs_ui::UiLanguage) -> Vec<ExplorerRow
             section,
             expanded: true,
         },
+        detail_style: hbs_ui::tree::TreeDetailStyle::Count,
         note: Some(SharedString::new_static(count)),
         icon: Some(Icon::Info),
     };
@@ -280,6 +281,7 @@ pub fn expected_explorer_after_open(lang: hbs_ui::UiLanguage) -> Vec<ExplorerRow
         kind: ExplorerRowKind::File {
             expanded: Some(false),
         },
+        detail_style: hbs_ui::tree::TreeDetailStyle::Count,
         note: Some("1".into()),
         icon: Some(Icon::File),
     };

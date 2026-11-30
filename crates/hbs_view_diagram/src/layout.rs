@@ -683,6 +683,8 @@ pub(crate) struct Visible {
     pub syntax: Arc<[Syntax]>,
     pub blocks: Arc<[bool]>,
     pub marks: Arc<[MarkRecord]>,
+    /// Korean word-wrap boundaries for each mark. English uses the complete label.
+    pub wrap_words: Arc<[Vec<gpui::SharedString>]>,
     pub ranges: Arc<[std::ops::Range<usize>]>,
     pub captions: Arc<[gpui::SharedString]>,
     pub tooltips: Arc<[gpui::SharedString]>,
@@ -701,6 +703,7 @@ impl Visible {
         let mut chain = Vec::new();
         let mut blocks = Vec::new();
         let mut marks = Vec::new();
+        let mut wrap_words = Vec::new();
         let mut ranges = Vec::new();
         let mut captions = Vec::new();
         let mut tooltips = Vec::new();
@@ -755,6 +758,14 @@ impl Visible {
                     .and_then(|n| n.chain.step.as_ref())
                     .map(|s| s.line);
                 mark.label = crate::drawing::mark_label(layout.lang, &mark, stop_line).into();
+                if layout.lang == hbs_ui::UiLanguage::Korean {
+                    wrap_words.push(
+                        mark.label
+                            .split_whitespace()
+                            .map(|word| gpui::SharedString::from(word.to_owned()))
+                            .collect(),
+                    );
+                }
                 marks.push(mark);
             }
             let caption = marks[first..]
@@ -817,6 +828,7 @@ impl Visible {
             blocks: blocks.into(),
             chain: chain.into(),
             marks: marks.into(),
+            wrap_words: wrap_words.into(),
             captions: captions.into(),
             tooltips: tooltips.into(),
             ranges: ranges.into(),

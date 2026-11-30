@@ -200,12 +200,7 @@ impl StepsView {
                                     .relative()
                                     .overflow_hidden()
                                     .when(slot.preview.is_none(), |d| {
-                                        let actions = slot
-                                            .counters
-                                            .iter()
-                                            .find(|(icon, _)| *icon == hbs_ui::icons::Icon::Run)
-                                            .and_then(|(_, n)| n.parse::<usize>().ok())
-                                            .unwrap_or(0);
+                                        let actions = slot.action_ticks;
                                         d.child(
                                             gpui::canvas(
                                                 |_, _, _| {},
@@ -353,7 +348,6 @@ impl StepsView {
                             .when_some(
                                 slot.group.clone().filter(|g| Some(g) != previous),
                                 |d, g| {
-                                    let (name, place) = g.rsplit_once(" · ").unwrap_or((&g, ""));
                                     d.child(
                                         div()
                                             .w_full()
@@ -368,15 +362,15 @@ impl StepsView {
                                                 div().flex_1().min_w_0().child(
                                                     hbs_ui::TruncatedLabel::new(
                                                         ("slot-block", i),
-                                                        name.to_owned(),
+                                                        g.name,
                                                         look.clone(),
                                                     )
                                                     .font_weight(gpui::FontWeight::SEMIBOLD)
-                                                    .with_tooltip(g.clone()),
+                                                    .with_tooltip(g.tooltip),
                                                 ),
                                             )
                                             .child(
-                                                hbs_ui::painted_text(place.to_owned())
+                                                hbs_ui::painted_text(g.place)
                                                     .flex_shrink_0()
                                                     .whitespace_nowrap()
                                                     .text_size(px(size.secondary_size()))

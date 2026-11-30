@@ -573,7 +573,7 @@ impl Render for TestFormatView {
                             ),
                     )
                     .child(style.section_row_with_label_width(
-                        lang.label("CSV row", "CSV 행"),
+                        hbs_ui::ui_format!(lang, "CSV row {}", "CSV {}행", row.cells[0]),
                         style.code_box(row.raw.clone()),
                         gpui::px(90.),
                     ))

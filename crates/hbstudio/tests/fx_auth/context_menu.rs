@@ -255,3 +255,83 @@ fn the_structure_item_of_a_file_that_is_no_test_says_why(cx: &mut TestAppContext
     drop(h);
     scratch.finish();
 }
+
+#[gpui::test]
+fn clipboard_availability_matches_in_edit_menu_and_palette(cx: &mut TestAppContext) {
+    use hbs_ui::UiLanguage;
+
+    let scratch = ScratchApp::new("edit-clipboard-state");
+    language(&scratch, "en");
+    let mut h = start_scenario(cx, &scratch, None);
+    let file = "tests/boot.hbt";
+    scratch.write(&scratch.project_path(file), TEST.as_bytes());
+    let id = open(&mut h, &scratch, file, NavTarget::Start);
+    for (range, clipboard, expected) in [
+        (
+            0..0,
+            "",
+            [
+                Some("Unavailable (no selection)"),
+                Some("Unavailable (no selection)"),
+                Some("Unavailable (no text on the clipboard)"),
+            ],
+        ),
+        (
+            0..4,
+            "",
+            [None, None, Some("Unavailable (no text on the clipboard)")],
+        ),
+        (
+            0..0,
+            "sample",
+            [
+                Some("Unavailable (no selection)"),
+                Some("Unavailable (no selection)"),
+                None,
+            ],
+        ),
+    ] {
+        select(&mut h, id, range);
+        h.cx.write_to_clipboard(gpui::ClipboardItem::new_string(clipboard.into()));
+        h.settle();
+        let mut main = h.main_window();
+        main.draw();
+        let head = main.cx.debug_bounds("menu-head-1").unwrap().center();
+        main.cx.simulate_click(head, Modifiers::none());
+        main.draw();
+        let menu = h.read(|a, cx| a.shell().unwrap().read(cx).menu());
+        for (name, reason) in ["Cut", "Copy", "Paste"].into_iter().zip(expected) {
+            h.read(|_, cx| {
+                let entry = menu
+                    .read(cx)
+                    .entries()
+                    .iter()
+                    .find(|entry| entry.label_in(UiLanguage::English).as_ref() == name)
+                    .unwrap();
+                assert_eq!(
+                    entry.reason_in(UiLanguage::English).map(|s| s.as_ref()),
+                    reason,
+                    "{name}"
+                );
+                assert_eq!(entry.is_enabled(), reason.is_none());
+            });
+        }
+        main.key("escape");
+        let picker = crate::scenario::palette_query(&mut h, "Edit: ");
+        for (name, reason) in ["Cut", "Copy", "Paste"].into_iter().zip(expected) {
+            let label = format!("Edit: {name}");
+            h.read(|_, cx| {
+                let item = picker
+                    .read(cx)
+                    .items()
+                    .iter()
+                    .find(|item| item.label.as_ref() == label)
+                    .unwrap();
+                assert_eq!(item.disabled_reason.as_deref(), reason, "{name}");
+            });
+        }
+        main.key("escape");
+    }
+    drop(h);
+    scratch.finish();
+}

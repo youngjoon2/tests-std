@@ -219,7 +219,8 @@ async fn a_new_file_goes_through_the_review_and_is_written_new_on_accept(cx: &mu
     scratch.write(&scratch.settings_file(), b"language = 'ko'\n");
     let inputs = crate::support::engine::operation_install(&scratch, None);
     let project = scratch.root().join("import-project");
-    scratch.write(&project.join("example.hbt"), QUIET);
+    let existing = format!("{}.hbt", "EXAMPLE_WIDE_".repeat(8));
+    scratch.write(&project.join(&existing), QUIET);
     fs::create_dir_all(project.join("tests")).unwrap();
     let dut = project.join("ecu_a.dut.toml");
     let profiles = hbs_workspace::fixtures::example_project().join("duts");
@@ -278,7 +279,7 @@ async fn a_new_file_goes_through_the_review_and_is_written_new_on_accept(cx: &mu
 
     // Card 2 proposes a quiet file, card 3 a file that is there already.
     importing(&mut h, &model, &mut server, 2, "tests/quiet.hbt", QUIET).await;
-    importing(&mut h, &model, &mut server, 3, "example.hbt", QUIET).await;
+    importing(&mut h, &model, &mut server, 3, &existing, QUIET).await;
     model
         .condition::<AssistEvent>(&h.cx, |m, _| {
             m.review().new_files.iter().all(|f| f.analysed)
@@ -307,6 +308,33 @@ async fn a_new_file_goes_through_the_review_and_is_written_new_on_accept(cx: &mu
             "{row} is drawn"
         );
     }
+    let finding = window
+        .cx
+        .debug_bounds("text:파일이 이미 있음")
+        .expect("the third, unselected file discloses its own first finding");
+    let name = window
+        .cx
+        .debug_bounds(Box::leak(
+            hbs_ui::text_selector(&format!("새 파일 {existing}")).into_boxed_str(),
+        ))
+        .unwrap();
+    let row = review.read_with(&window.cx, |p, cx| {
+        p.list()
+            .read(cx)
+            .frame()
+            .painted
+            .into_iter()
+            .find(|(index, _)| *index == basis.rows.len() + 2)
+            .unwrap()
+            .1
+    });
+    assert!(
+        name.right() <= finding.left()
+            && finding.right() <= row.right()
+            && finding.top() >= row.top()
+            && finding.bottom() <= row.bottom(),
+        "a long path must leave the first finding fully visible: {name:?} {finding:?} {row:?}"
+    );
     let entry = basis.rows.len() + 1;
     review.update(&mut window.cx, |p, cx| {
         p.list().update(cx, |l, cx| l.select(entry, cx).unwrap())
@@ -438,7 +466,7 @@ async fn a_new_file_goes_through_the_review_and_is_written_new_on_accept(cx: &mu
             .new_files
             .is_empty()
     );
-    assert_eq!(fs::read(project.join("example.hbt")).unwrap(), QUIET);
+    assert_eq!(fs::read(project.join(&existing)).unwrap(), QUIET);
     drop(server);
     drop(window);
     drop(h);

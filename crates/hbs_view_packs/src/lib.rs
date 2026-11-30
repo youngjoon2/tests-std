@@ -232,6 +232,7 @@ impl PacksPanel {
                 },
                 cx,
             );
+            list.set_scrollbar(true, cx);
             // Ctrl+C copies the chosen row's words (FR-UXB-13): its id, version and state.
             list.set_copy_text(move |i, _| copied.borrow().get(i).map(|r| r.label.clone()));
             list

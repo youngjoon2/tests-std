@@ -686,9 +686,13 @@ impl Assembly {
         });
         let result = match opened {
             Some(Ok((revealed, steps, diagram))) => {
-                if let Some(kind) = kind {
-                    self.parts.subviews.borrow_mut().insert(tab.clone(), kind);
-                }
+                self.parts.documents.borrow_mut().insert(
+                    tab.clone(),
+                    super::register::DocumentViews {
+                        source: view.clone(),
+                        kind,
+                    },
+                );
                 // A name like `TC.CSV` opens as a plain document: say why it is no test
                 // file (FR-UXA-48).
                 if let Some(found) =
@@ -1160,7 +1164,7 @@ impl Assembly {
             return;
         };
         self.tabs.remove(&id);
-        self.parts.subviews.borrow_mut().remove(tab);
+        self.parts.documents.borrow_mut().remove(tab);
         self.then_close.remove(&id);
         self.prompts.retain(|_, question| question.document != id);
         self.close_document(id, cx);
