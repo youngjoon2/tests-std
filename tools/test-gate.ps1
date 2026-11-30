@@ -1,7 +1,7 @@
 # Self-tests for tools\gate.ps1, tools\lib\RustScan.cs, tools\lib\links.ps1, tools\lib\tokens.ps1, tools\lib\TokenNative.cs
-# (the job object and the helper of tools\cargo.cmd), tools\cargo.ps1, tools\cargo.cmd, ops\env.cmd,
-# ops\setup.cmd, ops\build-app.ps1, ops\build-app.cmd, ops\hooks\pre-commit and ops\worktree.ps1. Run
-# .\ops\env.ps1 first, then:
+# (the job object and the helper of tools\cargo.cmd), tools\cargo.ps1, tools\cargo.cmd, tools\third-party.ps1,
+# ops\env.cmd, ops\setup.cmd, ops\build-app.ps1, ops\build-app.cmd, ops\hooks\pre-commit and ops\worktree.ps1.
+# Run .\ops\env.ps1 first, then:
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
 #
@@ -35,17 +35,24 @@ Add-Type -Path (Join-Path $PSScriptRoot 'lib\RustScan.cs')
 # scan it uses), defined here from its one text in gate.ps1: the cases below check it on
 # fixtures, and the runs of ops\build-app.ps1 and ops\build-app.cmd compare what they lay out
 # with the layout and the notices it reads from the code and the policy. So the rule is written
-# in one place. These functions take every input as an argument.
+# in one place. These functions take every input as an argument. The third-party check
+# (section "third-party licenses" of gate.ps1) is defined the same way, and Write-ThirdParty
+# from tools\third-party.ps1, the writer the gate's check accepts.
 $script:GateFunctions = @('Find-SourceName', 'Get-AppLayout', 'Read-AppScripts', 'Test-AppFolder', 'Test-NoticePlace', 'Get-AppNotices',
-    'Resolve-RepoPath', 'Get-CompileReads')
-$gateTokens = $null
-$gateErrors = $null
-$gateAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'gate.ps1'), [ref]$gateTokens, [ref]$gateErrors)
-if (@($gateErrors).Count -gt 0) { throw "tools\gate.ps1 does not parse: $(@($gateErrors)[0].Message)" }
-foreach ($gateFunction in $script:GateFunctions) {
-    $definitions = @($gateAst.FindAll({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $gateFunction }, $true))
-    if ($definitions.Count -ne 1) { throw "tools\gate.ps1 defines $gateFunction $($definitions.Count) time(s); the self-tests use its one definition" }
-    . ([scriptblock]::Create($definitions[0].Extent.Text))
+    'Resolve-RepoPath', 'Get-CompileReads', 'Read-ThirdPartySpec', 'Get-ThirdPartyRoots', 'Get-ThirdPartyCommand', 'Read-LinkedPackages',
+    'Get-ThirdPartySource', 'Invoke-SourceGit', 'Read-GitEntries', 'Get-GitBlobId', 'Get-LicenseFiles', 'Get-LicenseIds', 'Get-ThirdParty',
+    'Format-ThirdPartyIndex', 'Read-ThirdPartyIndex', 'Test-ThirdParty')
+$script:ScriptFunctions = @{ 'gate.ps1' = $script:GateFunctions; 'third-party.ps1' = @('Write-ThirdParty') }
+foreach ($scriptName in @('gate.ps1', 'third-party.ps1')) {
+    $gateTokens = $null
+    $gateErrors = $null
+    $gateAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $scriptName), [ref]$gateTokens, [ref]$gateErrors)
+    if (@($gateErrors).Count -gt 0) { throw "tools\$scriptName does not parse: $(@($gateErrors)[0].Message)" }
+    foreach ($gateFunction in $script:ScriptFunctions[$scriptName]) {
+        $definitions = @($gateAst.FindAll({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $gateFunction }, $true))
+        if ($definitions.Count -ne 1) { throw "tools\$scriptName defines $gateFunction $($definitions.Count) time(s); the self-tests use its one definition" }
+        . ([scriptblock]::Create($definitions[0].Extent.Text))
+    }
 }
 
 # ---- helpers --------------------------------------------------------------------------------
@@ -2316,6 +2323,251 @@ function Test-AppFolderCases($Inputs, [string[]]$Extra) {
     $spec.folder = 'a\b'
     Assert-AppProblems 'app-folder-notices-entry-shape' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $spec) @(
         'the policy entry appFolder\.notices\.own must be a list of repository paths', "the policy entry appFolder\.notices\.folder must be one folder name, not 'a\\b'")
+
+    # The folder of the license texts of the linked packages: both scripts copy the one the
+    # entry names, the entry is there, and no other notice lies in that folder.
+    $fixture = New-AppFolderFixture 'third-party-ps1' $Extra
+    Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.ps1') "`$thirdParty = 'third-party'" "`$thirdParty = 'licenses'"
+    Assert-AppProblems 'app-folder-ps1-third-party-elsewhere' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+        'ops/build-app\.ps1 copies the license texts of the linked packages from licenses\\, not from third-party\\ \(policy appFolder\.notices\.thirdParty\.folder\)')
+    $fixture = New-AppFolderFixture 'third-party-cmd' $Extra
+    Edit-FixtureText (Join-Path $fixture.Dir 'ops\build-app.cmd') "set `"_hbs_third_party=third-party`"`r`n" ''
+    Assert-AppProblems 'app-folder-cmd-names-no-third-party' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $notices) @(
+        'ops/build-app\.cmd sets _hbs_third_party 0 time\(s\) in the form the gate reads')
+    $fixture = New-AppFolderFixture 'third-party-entry' $Extra
+    $spec = Copy-NoticeSpec $notices
+    $spec.PSObject.Properties.Remove('thirdParty')
+    Assert-AppProblems 'app-folder-no-third-party-entry' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $spec) @(
+        'the policy entry appFolder\.notices has no thirdParty entry')
+    $spec = Copy-NoticeSpec $notices
+    $spec.repository = @($spec.repository) + @('third-party/README.md')
+    Assert-AppProblems 'app-folder-notice-in-the-third-party-folder' (Test-AppFolder $fixture.Dir $packages $fixture.Files $ps1 $cmd $spec) @(
+        'third-party/README\.md, a notice of the app folder \(policy appFolder\.notices\), lies in third-party/')
+}
+
+# ---- third-party licenses (tools\third-party.ps1, third-party\) -----------------------------
+# The gate checks that the folder third-party\ holds what tools\third-party.ps1 writes from
+# Cargo.lock and the package sources (Get-ThirdParty and Test-ThirdParty, defined above from
+# tools\gate.ps1). The cases take what cargo metadata and cargo tree report for this repository
+# (offline, read only) and its policy entry, check the repository's folder, then change a copy
+# of the folder, the lines cargo tree printed, a package's version or the policy entry, and
+# expect the check to name what differs. Write-ThirdParty (defined above from
+# tools\third-party.ps1) writes into a fixture folder.
+
+function Get-RepositoryThirdParty($Layout, $Notices) {
+    # The inputs of the third-party check on this repository: the packages of cargo metadata and
+    # the workspace member ids, the roots of the layout $Layout, the lines cargo tree prints for
+    # them, and the policy entry ($Notices.ThirdParty, Read-ThirdPartySpec). Offline.
+    $roots = @(Get-ThirdPartyRoots $Layout)
+    Push-Location -LiteralPath $script:Repo
+    try {
+        $lock = Get-HbsTokenDir $script:Repo
+        $json = @(Invoke-HbsCargo -Arguments @('metadata', '--format-version', '1', '--all-features', '--locked', '--offline') -LockDir $lock -Worktree $script:Repo -Capture) -join "`n"
+        $lines = @(Invoke-HbsCargo -Arguments (Get-ThirdPartyCommand $roots) -LockDir $lock -Worktree $script:Repo -Capture)
+    } finally { Pop-Location }
+    $metadata = $json | ConvertFrom-Json
+    return [pscustomobject]@{ Packages = @($metadata.packages); Ids = [string[]]@($metadata.workspace_members); Roots = [string[]]$roots; Lines = [string[]]$lines; Third = $Notices.ThirdParty }
+}
+
+function Get-ThirdPartyCheck($Cargo, $Packages, [string[]]$Lines, $Third, [string]$Root, [string[]]$Files) {
+    # What tools\third-party.ps1 would write for the cargo tree lines $Lines and the metadata
+    # packages $Packages (with the roots and member ids of $Cargo, Get-RepositoryThirdParty) under
+    # the policy entry $Third, and the check of the tree $Root (its files $Files) against it:
+    # Problems, Expected (Get-ThirdParty) and Linked.
+    $problems = New-Object 'Collections.Generic.List[string]'
+    $linked = @(Read-LinkedPackages $Lines $Packages $Cargo.Ids $problems)
+    $expected = Get-ThirdParty $Third $linked $Cargo.Roots $problems
+    [void](Test-ThirdParty $Root $Files $Third $expected $problems)
+    return [pscustomobject]@{ Problems = $problems.ToArray(); Expected = $expected; Linked = $linked }
+}
+
+function New-ThirdPartyFixture([string]$Name, [string]$Folder) {
+    # A folder with a copy of the repository's folder $Folder at the same path: Dir and Files (the
+    # copied files as repository paths).
+    $dir = Join-Path $script:Root "third-party\$Name"
+    Copy-Tree (Join-Path $script:Repo $Folder) (Join-Path $dir $Folder)
+    return [pscustomobject]@{ Dir = $dir; Files = [string[]]@(Get-FolderFiles $dir) }
+}
+
+function Test-ThirdPartyCases($Inputs, $Layout, $Notices) {
+    # The repository's folder is what the script writes; a package taken out of the list, another
+    # version in the list or in Cargo.lock, a package more or less in Cargo.lock, a text taken
+    # out of the folder or of its row, a text changed, a file more, another license, and each
+    # broken declaration of borrowed texts fail with their sentences; the writer writes what the
+    # check accepts, the same bytes twice, and refuses a link.
+    $cargo = Get-RepositoryThirdParty $Layout $Notices
+    $third = $cargo.Third
+    $folder = $third.Folder
+    $index = "$folder/README.md"
+    $repoFiles = [string[]]@($Inputs.Files | Where-Object { $_.StartsWith($folder + '/', [StringComparison]::Ordinal) })
+    $check = Get-ThirdPartyCheck $cargo $cargo.Packages $cargo.Lines $third $script:Repo $repoFiles
+    $expected = $check.Expected
+    $textless = @($expected.Rows | Where-Object { @($_.Files).Count -eq 0 })
+    Record 'third-party-repository-holds-what-the-script-writes' ($check.Problems.Count -eq 0 -and $check.Linked.Count -gt 0 -and $expected.Texts -gt 0 -and $textless.Count -eq 0 -and
+        @($repoFiles).Count -eq $expected.Files.Count) "problems: $($check.Problems -join ' | '); packages $($check.Linked.Count), texts $($expected.Texts), rows without a text $($textless.Count), files $(@($repoFiles).Count) of $($expected.Files.Count)"
+    if ($check.Problems.Count -gt 0) { return }
+
+    # A git source's symbolic link is read as the file it names: the Zed crates' LICENSE-APACHE is
+    # the Apache-2.0 text of the Zed repository's root, which the repository also holds as the
+    # notice of the GPUI adaptations (crates/hbs_ui/assets/LICENSE-GPUI-APACHE).
+    $gpui = @($expected.Rows | Where-Object { $_.Name -ceq 'gpui' })
+    $reference = [IO.File]::ReadAllBytes((Join-Path $script:Repo 'crates\hbs_ui\assets\LICENSE-GPUI-APACHE'))
+    $ok = $gpui.Count -eq 1 -and @($gpui[0].Files).Count -eq 1 -and $gpui[0].Files[0].Name -ceq 'LICENSE-APACHE' -and $gpui[0].Files[0].Link -ceq 'LICENSE-APACHE' -and
+        [Convert]::ToBase64String([byte[]]$expected.Files[$gpui[0].Files[0].Text]) -ceq [Convert]::ToBase64String($reference)
+    Record 'third-party-git-link-read-as-the-file-it-names' $ok "gpui rows $($gpui.Count); $(if ($gpui.Count -eq 1) { @($gpui[0].Files | ForEach-Object { "$($_.Name) -> $($_.Text) (link '$($_.Link)')" }) -join ', ' })"
+
+    # The package the list cases change: the first row with license files of its own whose name
+    # appears once; its line in README.md; one of its texts.
+    $seen = New-Object 'Collections.Generic.Dictionary[string,int]' ([StringComparer]::Ordinal)
+    foreach ($each in $expected.Rows) { if ($seen.ContainsKey($each.Name)) { $seen[$each.Name] = $seen[$each.Name] + 1 } else { $seen[$each.Name] = 1 } }
+    $row = @($expected.Rows | Where-Object { -not $_.Borrowed -and $seen[$_.Name] -eq 1 })[0]
+    $label = "$($row.Name) $($row.Version)"
+    $line = @($expected.Index.Split([char]"`n") | Where-Object { $_.StartsWith("| $($row.Name) | $($row.Version) | ", [StringComparison]::Ordinal) })[0]
+    $text = $row.Files[0].Text
+    $name = [regex]::Escape($row.Name); $version = [regex]::Escape($row.Version); $source = [regex]::Escape($row.Source)
+    $fixed = [regex]::Escape($index)
+
+    # The list: a package taken out, another version, another license, a text not named.
+    $fixture = New-ThirdPartyFixture 'lacks-a-package' $folder
+    Edit-FixtureText (Join-Path $fixture.Dir $index) ($line + "`n") ''
+    $problems = New-Object 'Collections.Generic.List[string]'
+    [void](Test-ThirdParty $fixture.Dir $fixture.Files $third $expected $problems)
+    Assert-AppProblems 'third-party-list-lacks-a-package' ([pscustomobject]@{ Problems = $problems.ToArray() }) @(
+        "the product executables link $name $version \($source\) \(Cargo\.lock\), which $fixed does not list")
+
+    $fixture = New-ThirdPartyFixture 'other-version' $folder
+    Edit-FixtureText (Join-Path $fixture.Dir $index) $line $line.Replace("| $($row.Version) |", "| 0.0.0-other |")
+    $problems = New-Object 'Collections.Generic.List[string]'
+    [void](Test-ThirdParty $fixture.Dir $fixture.Files $third $expected $problems)
+    Assert-AppProblems 'third-party-list-names-another-version' ([pscustomobject]@{ Problems = $problems.ToArray() }) @(
+        "$fixed lists $name 0\.0\.0-other \($source\); Cargo\.lock has $name $version for the product executables")
+
+    $fixture = New-ThirdPartyFixture 'other-license' $folder
+    Edit-FixtureText (Join-Path $fixture.Dir $index) $line $line.Replace("| $($row.License) |", '| Other-1.0 |')
+    $problems = New-Object 'Collections.Generic.List[string]'
+    [void](Test-ThirdParty $fixture.Dir $fixture.Files $third $expected $problems)
+    Assert-AppProblems 'third-party-list-gives-another-license' ([pscustomobject]@{ Problems = $problems.ToArray() }) @(
+        "$fixed gives $name $version the license 'Other-1\.0'; its manifest says '$([regex]::Escape($row.License))'")
+
+    $fixture = New-ThirdPartyFixture 'row-lacks-a-text' $folder
+    $link = $text.Substring($folder.Length + 1)
+    $cell = @($line.Split([char]'|'))[5]
+    $kept = [regex]::Replace($cell, '\[[^\]]*\]\(' + [regex]::Escape($link) + '\)(?: \([^)]*\))?(?:, )?', '')
+    Edit-FixtureText (Join-Path $fixture.Dir $index) $line $line.Replace($cell, $kept)
+    $problems = New-Object 'Collections.Generic.List[string]'
+    [void](Test-ThirdParty $fixture.Dir $fixture.Files $third $expected $problems)
+    Assert-AppProblems 'third-party-row-names-no-text' ([pscustomobject]@{ Problems = $problems.ToArray() }) @(
+        "$fixed does not name $([regex]::Escape($text)), the text of $([regex]::Escape($row.Files[0].Name)) for $name $version")
+
+    # The texts: one taken out, one changed, a file more.
+    $fixture = New-ThirdPartyFixture 'lacks-a-text' $folder
+    [IO.File]::Delete((Join-Path $fixture.Dir $text.Replace('/', '\')))
+    $problems = New-Object 'Collections.Generic.List[string]'
+    [void](Test-ThirdParty $fixture.Dir @($fixture.Files | Where-Object { $_ -cne $text }) $third $expected $problems)
+    Assert-AppProblems 'third-party-text-taken-out' ([pscustomobject]@{ Problems = $problems.ToArray() }) @(
+        "$([regex]::Escape($text)), the text of .*$([regex]::Escape($row.Files[0].Name)) of $name $version.*, is not in the tree")
+
+    $fixture = New-ThirdPartyFixture 'text-changed' $folder
+    $changed = Join-Path $fixture.Dir $text.Replace('/', '\')
+    [IO.File]::WriteAllBytes($changed, [byte[]](@([IO.File]::ReadAllBytes($changed)) + @([byte]0x20)))
+    $problems = New-Object 'Collections.Generic.List[string]'
+    [void](Test-ThirdParty $fixture.Dir $fixture.Files $third $expected $problems)
+    Assert-AppProblems 'third-party-text-changed' ([pscustomobject]@{ Problems = $problems.ToArray() }) @(
+        "$([regex]::Escape($text)) is not the bytes of .*$name $version.* in the package source")
+
+    $fixture = New-ThirdPartyFixture 'file-more' $folder
+    Write-Text (Join-Path $fixture.Dir "$folder\texts\0000000000000000.txt") "a text no package names`n"
+    $problems = New-Object 'Collections.Generic.List[string]'
+    [void](Test-ThirdParty $fixture.Dir (@($fixture.Files) + "$folder/texts/0000000000000000.txt") $third $expected $problems)
+    Assert-AppProblems 'third-party-file-more' ([pscustomobject]@{ Problems = $problems.ToArray() }) @(
+        "$([regex]::Escape($folder))/texts/0000000000000000\.txt is no file tools\\third-party\.ps1 writes \(no package names it\)")
+
+    # Cargo.lock: a package less, a package more, another version (the metadata package of the
+    # row with another version, at the same source folder).
+    $lines = @($cargo.Lines | Where-Object { -not $_.StartsWith("$($row.Name) v$($row.Version)", [StringComparison]::Ordinal) })
+    $lockCheck = Get-ThirdPartyCheck $cargo $cargo.Packages $lines $third $script:Repo $repoFiles
+    Assert-AppProblems 'third-party-lock-links-a-package-less' $lockCheck @(
+        "$fixed lists $name $version \($source\), which the product executables do not link \(Cargo\.lock\)")
+
+    $linkedIds = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($package in $check.Linked) { [void]$linkedIds.Add([string]$package.id) }
+    $more = @($cargo.Packages | Where-Object {
+        -not $linkedIds.Contains([string]$_.id) -and [Array]::IndexOf($cargo.Ids, [string]$_.id) -lt 0 -and
+            [string]$_.source -ceq 'registry+https://github.com/rust-lang/crates.io-index' -and (Test-Path -LiteralPath ([IO.Path]::GetDirectoryName([string]$_.manifest_path)))
+    } | Sort-Object -Property name)[0]
+    $lockCheck = Get-ThirdPartyCheck $cargo $cargo.Packages (@($cargo.Lines) + "$($more.name) v$($more.version)") $third $script:Repo $repoFiles
+    Assert-AppProblems 'third-party-lock-links-a-package-more' $lockCheck @(
+        "the product executables link $([regex]::Escape($more.name)) $([regex]::Escape($more.version)) \(crates\.io\) \(Cargo\.lock\), which $fixed does not list")
+
+    $original = @($check.Linked | Where-Object { $_.name -ceq $row.Name })[0]
+    $moved = $original.PSObject.Copy()
+    $moved.version = '99.0.0'
+    $packages = @(@($cargo.Packages | Where-Object { [string]$_.id -cne [string]$original.id }) + $moved)
+    $lines = @($cargo.Lines | ForEach-Object { if ($_.StartsWith("$($row.Name) v$($row.Version)", [StringComparison]::Ordinal)) { "$($row.Name) v99.0.0" + $_.Substring("$($row.Name) v$($row.Version)".Length) } else { $_ } })
+    $lockCheck = Get-ThirdPartyCheck $cargo $packages $lines $third $script:Repo $repoFiles
+    Assert-AppProblems 'third-party-lock-has-another-version' $lockCheck @(
+        "$fixed lists $name $version \($source\); Cargo\.lock has $name 99\.0\.0 for the product executables")
+
+    # The policy entry: a package without a license file left out, one with license files named,
+    # a license its manifest does not name, a lender that is not linked; the entry's shape.
+    $first = @($third.Borrowed)[0]
+    $borrower = @($expected.Rows | Where-Object { $_.Name -ceq $first.Packages[0] })[0]
+    $rest = @(@($third.Borrowed) | Select-Object -Skip 1)
+    $spec = [pscustomobject]@{ Folder = $folder; Borrowed = @(@([pscustomobject]@{ Packages = [string[]]@($first.Packages | Select-Object -Skip 1); From = $first.From; Texts = $first.Texts }) + $rest) }
+    $specCheck = Get-ThirdPartyCheck $cargo $cargo.Packages $cargo.Lines $spec $script:Repo $repoFiles
+    Assert-AppProblems 'third-party-no-license-file-and-no-declaration' $specCheck @(
+        "$([regex]::Escape($borrower.Name)) $([regex]::Escape($borrower.Version)) \(crates\.io\) holds no license file in its source \(its manifest says license '$([regex]::Escape($borrower.License))'\), and the policy entry appFolder\.notices\.thirdParty\.borrowed names no text for it")
+
+    $spec = [pscustomobject]@{ Folder = $folder; Borrowed = @(@([pscustomobject]@{ Packages = [string[]]@(@($first.Packages) + $first.From); From = $first.From; Texts = $first.Texts }) + $rest) }
+    $specCheck = Get-ThirdPartyCheck $cargo $cargo.Packages $cargo.Lines $spec $script:Repo $repoFiles
+    Assert-AppProblems 'third-party-declaration-for-a-package-with-license-files' $specCheck @(
+        "the policy entry appFolder\.notices\.thirdParty\.borrowed names $([regex]::Escape($first.From)), whose source holds license files")
+
+    $wrong = @(@($first.Texts)[0] | ForEach-Object { [pscustomobject]@{ File = $_.File; License = 'Other-1.0' } })
+    $spec = [pscustomobject]@{ Folder = $folder; Borrowed = @(@([pscustomobject]@{ Packages = $first.Packages; From = $first.From; Texts = $wrong }) + $rest) }
+    $specCheck = Get-ThirdPartyCheck $cargo $cargo.Packages $cargo.Lines $spec $script:Repo $repoFiles
+    Assert-AppProblems 'third-party-declaration-of-another-license' $specCheck @(
+        "takes $([regex]::Escape($wrong[0].File)) of $([regex]::Escape($first.From)) as the text of Other-1\.0, which the license '.*' of $([regex]::Escape($first.From)) .* does not name",
+        "gives $([regex]::Escape($borrower.Name)) $([regex]::Escape($borrower.Version)) a text of Other-1\.0, which its license '$([regex]::Escape($borrower.License))' does not name")
+
+    $spec = [pscustomobject]@{ Folder = $folder; Borrowed = @(@([pscustomobject]@{ Packages = $first.Packages; From = 'hbs-not-linked'; Texts = $first.Texts }) + $rest) }
+    $specCheck = Get-ThirdPartyCheck $cargo $cargo.Packages $cargo.Lines $spec $script:Repo $repoFiles
+    Assert-AppProblems 'third-party-declaration-from-a-package-not-linked' $specCheck @(
+        'the policy entry appFolder\.notices\.thirdParty\.borrowed takes texts from hbs-not-linked, which the product executables do not link')
+
+    $problems = New-Object 'Collections.Generic.List[string]'
+    $none = Read-ThirdPartySpec $null $problems
+    $shape = Read-ThirdPartySpec ([pscustomobject]@{ folder = 'a\b'; borrowed = @([pscustomobject]@{ packages = @('x'); from = 'y' }) }) $problems
+    Assert-AppProblems 'third-party-entry-shape' ([pscustomobject]@{ Problems = $problems.ToArray() }) @(
+        'the policy entry appFolder\.notices has no thirdParty entry', "the policy entry appFolder\.notices\.thirdParty\.folder must be one folder name, not 'a\\b'",
+        'each entry of the policy entry appFolder\.notices\.thirdParty\.borrowed names its packages, the package they borrow from and its texts')
+    Record 'third-party-entry-shape-gives-no-entry' ($null -eq $none -and $null -eq $shape) "none: $($null -eq $none); shape: $($null -eq $shape)"
+
+    # The writer: over a folder with files more, it writes the files the check accepts and
+    # removes the rest; again, it changes nothing; a link in the folder is refused untouched.
+    $dir = Join-Path $script:Root 'third-party\write'
+    Write-Text (Join-Path $dir "$folder\texts\stale.txt") "stale`n"
+    Write-Text (Join-Path $dir "$folder\old\x.txt") "old`n"
+    $first = Write-ThirdParty $dir $folder $expected.Files
+    $listing = Get-Listing (Join-Path $dir $folder)
+    $problems = New-Object 'Collections.Generic.List[string]'
+    [void](Test-ThirdParty $dir ([string[]]@(Get-FolderFiles $dir)) $third $expected $problems)
+    $second = Write-ThirdParty $dir $folder $expected.Files
+    $ok = $first.Written -eq $expected.Files.Count -and $first.Removed -eq 2 -and $problems.Count -eq 0 -and $second.Written -eq 0 -and $second.Removed -eq 0 -and
+        (Test-SameList (Get-Listing (Join-Path $dir $folder)) $listing) -and (Test-SameList $listing (Get-Listing (Join-Path $script:Repo $folder)))
+    Record 'third-party-writer-writes-what-the-check-accepts' $ok "first: $($first.Written) written, $($first.Removed) removed; second: $($second.Written) written, $($second.Removed) removed; problems: $($problems -join ' | ')"
+
+    $outside = Join-Path $script:Root 'third-party\outside'
+    Write-Text (Join-Path $outside 'keep.txt') "keep`n"
+    [void](New-Item -ItemType Junction -Path (Join-Path $dir "$folder\link") -Target $outside)
+    $refused = ''
+    try { [void](Write-ThirdParty $dir $folder $expected.Files) } catch { $refused = $_.Exception.Message }
+    Record 'third-party-writer-refuses-a-link' ($refused -match 'is a link; the folder third-party\\ holds no link' -and (Test-Path -LiteralPath (Join-Path $outside 'keep.txt')) -and
+        (Test-Path -LiteralPath (Join-Path $dir "$folder\link"))) "refused: $refused"
+    [IO.Directory]::Delete((Join-Path $dir "$folder\link"))
+
+    $run = Invoke-PsFile (Join-Path $script:Repo 'tools\third-party.ps1') @('now') $script:Repo @{} 'third-party-argument.log'
+    Record 'third-party-script-takes-no-argument' ($run.Code -eq 2 -and $run.Text.TrimEnd() -ceq '[third-party] REFUSED: tools\third-party.ps1 takes no argument.') "exit $($run.Code): $($run.Text)"
 }
 
 function Get-Listing([string]$Dir) {
@@ -2342,9 +2594,16 @@ function Get-OrdinalSet([string[]]$Items) {
 
 function Get-NoticeListing($Notices) {
     # The listing (Get-Listing) the notices folder must have: each notice of $Notices (Get-AppNotices)
-    # at its path, with the SHA-256 of the repository's file, and every folder above one.
+    # at its path, with the SHA-256 of the repository's file, and every folder above one; and the
+    # repository's folder of the license texts of the linked packages ($Notices.ThirdParty), file
+    # for file.
     $sha = [Security.Cryptography.SHA256]::Create()
     $items = New-Object 'Collections.Generic.SortedSet[string]' -ArgumentList ([StringComparer]::Ordinal)
+    if ($null -ne $Notices.ThirdParty) {
+        $folder = $Notices.ThirdParty.Folder
+        [void]$items.Add($folder + '\')
+        foreach ($item in (Get-Listing (Join-Path $script:Repo $folder))) { [void]$items.Add($folder + '\' + $item) }
+    }
     try {
         foreach ($notice in @($Notices.Files)) {
             $relative = $notice.Replace('/', '\')
@@ -2464,18 +2723,22 @@ function Test-BuildApp($Fixture) {
     Record 'build-app-layout-read-from-the-code' ($check.Problems.Count -eq 0) ("layout $(Format-Items $shown), product packs $(Format-Items $layout.PackIds), executable names swept $($layout.Swept.Count), notices in $($notices.Folder)\ $(Format-Items $notices.Files), third-party files read $(@($notices.Assets).Count); " + ($check.Problems -join ' | '))
     if ($check.Problems.Count -gt 0) { return }
     Test-AppFolderCases $inputs @(Get-NoticeInputs $inputs $notices)
+    Test-ThirdPartyCases $inputs $layout $notices
 
     $bin = $Fixture.Bin
     $repo = $Fixture.Repo
     $release = Join-Path $repo 'target\release'
     $app = Join-Path $repo 'target\app'
     foreach ($name in @($layout.Bins.Keys)) { Write-Text (Join-Path $release "$name.exe") "stand-in for $name.exe`n" }
-    # The notices the scripts copy, from the repository into the fixture tree.
+    # The notices the scripts copy, from the repository into the fixture tree, and the folder of
+    # the license texts of the linked packages.
     foreach ($notice in @($notices.Files)) {
         $target = Join-Path $repo $notice.Replace('/', '\')
         [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
         [IO.File]::Copy((Join-Path $script:Repo $notice.Replace('/', '\')), $target, $true)
     }
+    $thirdParty = $notices.ThirdParty.Folder
+    Copy-Tree (Join-Path $script:Repo $thirdParty) (Join-Path $repo $thirdParty)
     $fakeProfile = @{ USERPROFILE = $Fixture.Profile }
     $rustcOk = "when -vV`nout rustc 1.98.1 (48a229cea 2026-09-01)`nout host: x86_64-pc-windows-msvc`nout release: 1.98.1`n"
     Set-Reply $bin 'rustup' "when override list`nout $repo    <TAB>$($script:Pinned)`n"
@@ -2529,6 +2792,13 @@ function Test-BuildApp($Fixture) {
         [IO.File]::Move((Join-Path $repo $lacking), $aside)
         try { $run = Invoke-BuildApp $shell $Fixture @() $fakeProfile "build-app-$shell-no-notice.log" } finally { [IO.File]::Move($aside, (Join-Path $repo $lacking)) }
         Record "build-app-$shell-missing-notice-leaves-the-folder" ($run.Code -eq 1 -and $run.Last -ceq "[build-app] FAILED: this tree has no file $lacking; target\app\ was not changed." -and
+            (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
+
+        # The folder of the license texts of the linked packages, which the tree lacks: the same.
+        $aside = Join-Path $Fixture.Base 'third-party.aside'
+        [IO.Directory]::Move((Join-Path $repo $thirdParty), $aside)
+        try { $run = Invoke-BuildApp $shell $Fixture @() $fakeProfile "build-app-$shell-no-third-party.log" } finally { [IO.Directory]::Move($aside, (Join-Path $repo $thirdParty)) }
+        Record "build-app-$shell-missing-third-party-leaves-the-folder" ($run.Code -eq 1 -and $run.Last -ceq "[build-app] FAILED: this tree has no folder $thirdParty\; target\app\ was not changed." -and
             (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
 
         Set-Reply $bin 'rustc' "when -vV`nout rustc 1.98.1 (48a229cea 2026-09-01)`nout host: x86_64-pc-windows-gnu`nout release: 1.98.1`n"
@@ -3155,17 +3425,19 @@ function Test-GateCases {
 
     # app folder: with an appFolder entry in the policy the layers stage checks the layout of the
     # two scripts against the code and their notices against the entry, in core mode too; this
-    # fixture has neither the code, the scripts nor the notice
+    # fixture has neither the code, the scripts nor the notice, so the license texts of the
+    # linked packages are not checked
     $dir = New-Case 'app-folder'
     $policyFile = Join-Path $dir 'tools\policy\layers.json'
     $policy = [IO.File]::ReadAllText($policyFile)
-    $noticeEntry = '"notices": { "folder": "notices", "repository": ["LICENSE-MIT"], "sources": [], "assets": [], "own": ["crates/*/src/", "crates/*/tests/"] }'
+    $noticeEntry = '"notices": { "folder": "notices", "repository": ["LICENSE-MIT"], "sources": [], "assets": [], "own": ["crates/*/src/", "crates/*/tests/"], "thirdParty": { "folder": "third-party", "borrowed": [] } }'
     Write-Text $policyFile $policy.Replace('"testBins": {', '"appFolder": { "ps1": "ops/build-app.ps1", "cmd": "ops/build-app.cmd", ' + $noticeEntry + ' },' + "`n  " + '"testBins": {')
     $scope = Write-Scope $dir @() -Permissive
     Assert-GateFail 'app-folder-in-the-core-gate' (Invoke-FixtureGate 'app-folder-in-the-core-gate' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
         'app folder: crates/hbs_files/src/places\.rs is not there, so the engine beside the app \(hbs_files::engine_path\) is not read from it',
         'app folder: ops/build-app\.ps1 is not there', 'app folder: ops/build-app\.cmd is not there',
-        'app folder: LICENSE-MIT, a notice of the app folder \(policy appFolder\.notices\), is not in the tree')
+        'app folder: LICENSE-MIT, a notice of the app folder \(policy appFolder\.notices\), is not in the tree',
+        'app folder: the license texts of the linked packages \(third-party/, policy appFolder\.notices\.thirdParty\) are not checked while the layout above has problems')
     Write-Text $policyFile $policy.Replace('"testBins": {', '"appFolder": { "ps1": "ops/build-app.ps1" },' + "`n  " + '"testBins": {')
     Assert-GateFail 'app-folder-entry-names-both-scripts' (Invoke-FixtureGate 'app-folder-entry-names-both-scripts' $dir @('-Mode', 'full')) 'layers' @(
         'app folder: the policy entry appFolder must name the two scripts \(ps1, cmd\)')

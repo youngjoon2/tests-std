@@ -9,8 +9,9 @@ command below.
 | File | What it is |
 |---|---|
 | `gate.ps1` | The gate: `-Mode core` for a package, `-Mode full` for the workspace |
-| `test-gate.ps1` | Self-tests of the gate, the scanner, the link checker, the token scripts, the cmd.exe entries, the app folder scripts, the hook and `ops\worktree.ps1` |
+| `test-gate.ps1` | Self-tests of the gate, the scanner, the link checker, the token scripts, the cmd.exe entries, the app folder scripts, the third-party list and its writer, the hook and `ops\worktree.ps1` |
 | `cargo.ps1` | Run cargo under the build-token rules (use it for every ad-hoc cargo command) |
+| `third-party.ps1` | Write the folder `third-party\` anew from `Cargo.lock` and the package sources cargo keeps, offline: the external packages the product executables link and their license texts (section "Third-party licenses") |
 | `cargo.cmd` | The same from cmd.exe, on the same slots (section "cmd.exe entries") |
 | `..\ops\build-app.ps1`, `..\ops\build-app.cmd` | Build the product executables in release through `cargo.ps1` or `cargo.cmd` and lay out the app folder `target\app\`, with the licenses and notices of what the executables carry (section "App folder") |
 | `lib\tokens.ps1` | Build slots, disk check, two jobs (used by `gate.ps1`, `cargo.ps1`, `ops\worktree.ps1`) |
@@ -50,6 +51,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\cargo.ps1 test -p hbs_
 
 # The app folder target\app\ (release build of the product executables; section "App folder")
 .\ops\build-app.ps1
+
+# The license texts of the linked packages, after Cargo.lock changed (section "Third-party licenses")
+.\tools\third-party.ps1
 ```
 
 The same from cmd.exe (a bare `--` arrives unchanged there):
@@ -88,7 +92,7 @@ Stages run cheapest first, so a path or layer problem shows in seconds, not afte
 | paths | yes | no | every changed path since base (committed, index, working tree, untracked) matches the scope; two paths that differ only in letter case are two paths |
 | format | yes | yes | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; ASCII and CRLF in `.cmd` (any letter case, any folder; a lone LF or CR fails; the only exception to LF); no file-system links (junctions, symbolic links); `cargo fmt --all -- --check` |
 | links | changed documents and the links to changed paths | every Markdown file | the relative links of the Markdown files: each names a file or folder of the tree in its letter case, each anchor a heading of the Markdown file it names (section "Markdown links"); external links are not followed |
-| layers | whole tree | whole tree | `cargo metadata` against `policy\layers.json`, path packages outside the workspace, the `fixtures` feature, clippy configuration files, module sources (`#[path]`, `include!`), fixture paths, forbidden-API scan, the app folder of `ops\build-app.*` against the code and its notices against the policy (section "App folder"); finds the compile-time reads (`include_str!`, `include_bytes!`) and prints the unresolved ones, and each crate's test code for the proof-pack scan |
+| layers | whole tree | whole tree | `cargo metadata` against `policy\layers.json`, path packages outside the workspace, the `fixtures` feature, clippy configuration files, module sources (`#[path]`, `include!`), fixture paths, forbidden-API scan, the app folder of `ops\build-app.*` against the code and its notices against the policy (section "App folder"), the folder `third-party\` against what `cargo tree` reports from `Cargo.lock` and the package sources (section "Third-party licenses"); finds the compile-time reads (`include_str!`, `include_bytes!`) and prints the unresolved ones, and each crate's test code for the proof-pack scan |
 | scans | whole tree | whole tree | text files the scans cannot read, names, the proof pack's names, wire fields and wire keys, private paths, stage-stub marker, subset marker |
 | dependencies | whole tree | whole tree | cargo-deny licenses and sources (as before, see below) |
 | clippy | selection | workspace | two passes (below), then the compiled-sources check on the compiler's dep-info, compile-time reads included |
@@ -348,10 +352,13 @@ gate; the gate prints how many crates it checked.
   them, one name), `repository` (the repository's licenses), `sources` (each crate's `NOTICE.md`
   and the licenses it names for third-party code and values in its source), `assets` (a list of
   `{ "files": [...], "notices": [...] }`: the third-party files product source reads at compile
-  time and the notices that cover them) and `own` (the places whose files are the repository's
-  own). In `files` and `own`, `*` stands for any characters inside one name, and a place that ends
-  in `/` holds every path below it; letter case counts. A missing `notices`, a missing or
-  malformed key fails `layers`.
+  time and the notices that cover them), `own` (the places whose files are the repository's
+  own) and `thirdParty` (`{ "folder": "third-party", "borrowed": [...] }`: the tree's folder of
+  the license texts of the linked packages, which both scripts copy whole below `notices\`, and
+  the texts that packages without a license file carry; section "Third-party licenses"). In
+  `files` and `own`, `*` stands for any characters inside one name, and a place that ends in `/`
+  holds every path below it; letter case counts. A missing `notices` or `thirdParty`, a missing
+  or malformed key fails `layers`.
 
 ### Forbidden APIs, process spawning and device communication
 
@@ -749,7 +756,8 @@ one another (`docs\architecture\runtime.md` sections 6.2 and 6.3). Then a person
 2. `tools\cargo.ps1` or `tools\cargo.cmd` `build --release --locked`, with `-p <package>` and
    `--bin <bin>` for each executable: the build-token rules of section "Build tokens" (one slot, two
    jobs, the 30 GB disk check). No `-j`, `+toolchain` or `CARGO_TARGET_DIR` of their own.
-3. Each executable must be in `target\release\`, and each copied folder and each notice in the tree.
+3. Each executable must be in `target\release\`, and each copied folder, each notice and the folder
+   `third-party\` in the tree.
 4. Only then `target\app\` is removed (that folder only: a junction or symbolic link in it is removed as
    a link and not followed, by `Remove-Tree` in the `.ps1` and `rd /s` in the `.cmd`;
    `[IO.Directory]::Delete` with recursion fails on a junction inside the folder) and laid out anew:
@@ -764,7 +772,7 @@ one another (`docs\architecture\runtime.md` sections 6.2 and 6.3). Then a person
 | `hbs_control_mcp.exe` | bin of `hbs_control_mcp` | the same |
 | `packs\` | a copy of the tree's `packs\` | `hbs_files::PRODUCT_PACKS` beside the app and beside `hbs.exe`; `hbs-driver-std.exe` reads `packs\<id>` for the ids of `hbs_files::PRODUCT_PACK_TABLE` |
 | `templates\` | a copy of the tree's `templates\` | `Install::templates` forms that path; no product code reads it, the manual names it as the place of the driver template packs |
-| `notices\` | the files the policy entry `appFolder.notices` names, each copied to its path in the tree | no program reads it; it is for the people who get the folder (`docs\architecture\dependencies.md` section 5: the notices go with the installation) |
+| `notices\` | the files the policy entry `appFolder.notices` names, each copied to its path in the tree, and a copy of the tree's `third-party\` (`appFolder.notices.thirdParty`) | no program reads it; it is for the people who get the folder (`docs\architecture\dependencies.md` section 5: the notices go with the installation) |
 
 - What `notices\` holds today (`tools\policy\layers.json`, `appFolder.notices`):
 
@@ -778,21 +786,21 @@ one another (`docs\architecture\runtime.md` sections 6.2 and 6.3). Then a person
   | `crates\hbs_ui\assets\fonts\OFL-D2Coding.txt` | SIL Open Font License 1.1, NAVER | `D2Coding.ttf` (`src/fonts.rs`) |
   | `crates\hbs_ui\assets\lucide\LICENSE` | ISC, with the MIT notice of Feather | every `assets\lucide\*.svg` (`src/icons.rs`) |
   | `crates\hbs_shell\NOTICE.md`, `crates\hbs_shell\LICENSE-GPUI-APACHE` | the shell's source attribution and Apache-2.0 of GPUI | the GPUI API adaptations in `hbs_shell` |
+  | `third-party\README.md`, `third-party\texts\*.txt` | the list of the external packages the executables link, with version, source, license expression and license files, and each license text once (section "Third-party licenses") | the crates the executables link from crates.io and the Zed repository (`gpui`, `serde`, `windows` and their dependencies) |
 
-  Each file keeps its path, so the links of a `NOTICE.md` name its license files there too. The
-  license texts are the repository's files byte for byte; nothing is written anew. Not in it: the
-  licenses of the crates the executables link from crates.io and the Zed repository (`gpui`, `serde`,
-  `windows` and their dependencies); the repository holds no copy of those texts (only the GPUI one,
-  for the adapted code).
+  Each file keeps its path, so the links of a `NOTICE.md` name its license files there too, and
+  those of `third-party\README.md` its texts. The license texts are files of the repository or of
+  the package sources byte for byte; nothing is written anew.
 - Not laid out: `hbs-sim-faults.exe`, `hbs-adapter-rig.exe` and `hbs-peer.exe` (tests only), and the
   debugger drivers `hbs-driver-gdb.exe` and `hbs-driver-t32.exe`, which start only as a file listed by
   the debugger pack in whose folder they run (`hbs_files::executable_pack::Files::native_driver`), so a
   copy beside `hbs.exe` would never run.
 - Output: one `[build-app] target\app\<name>` line per item, then `[build-app] OK: target\app\ is laid out;
   start target\app\hbstudio.exe` and exit 0. A failed shell check ends with `[build-app] REFUSED: ...;
-  nothing was built.`, a failed build, a missing executable, a missing source folder or a missing notice
-  with `[build-app] FAILED: ...; target\app\ was not changed.` (for a notice: `this tree has no file
-  <path>`), a failure while laying out with `[build-app] FAILED: ...;
+  nothing was built.`, a failed build, a missing executable, a missing source folder, a missing notice
+  or a missing `third-party\` with `[build-app] FAILED: ...; target\app\ was not changed.` (for a
+  notice: `this tree has no file <path>`; for a folder: `this tree has no folder <name>\`), a failure
+  while laying out with `[build-app] FAILED: ...;
   target\app\ is incomplete.` (a program still running from `target\app\` keeps it from being removed);
   all exit 1. An argument is refused with exit 2. No option, setting or environment variable of their
   own, and no other output folder.
@@ -827,6 +835,84 @@ one another (`docs\architecture\runtime.md` sections 6.2 and 6.3). Then a person
   many notices it holds, and how many compile-time reads are of own places and of third-party files.
   What the check cannot see: third-party code or values copied into source (the One colors, the
   GPUI adaptations) are covered only because `sources` names their notices.
+- **The license texts of the linked packages kept in step**: each script names the folder it
+  copies whole below the notices folder (`$thirdParty` of the `.ps1`, `_hbs_third_party` of the
+  `.cmd`), which must be the folder of `appFolder.notices.thirdParty`; no notice of the entry may
+  lie in that folder. What the folder holds is checked as section "Third-party licenses" says.
+
+## Third-party licenses (`tools\third-party.ps1`, `third-party\`)
+
+`docs\architecture\dependencies.md` section 5 says the notices go with the installation, the
+licenses of the dependencies among them. The folder `third-party\` of the tree holds those, and
+both app folder scripts copy it whole to `target\app\notices\third-party\`.
+
+- **What it lists.** The external packages that a build of the roots compiles for
+  `x86_64-pc-windows-msvc`: their normal dependencies, with the features that build turns on, at
+  the versions of `Cargo.lock`. The roots are the packages whose bin targets make the app
+  folder's executables, read from the layout (`Get-ThirdPartyRoots` on `Get-AppLayout`: `hbs_cli`,
+  `hbs_control_mcp`, `hbs_driver_std`, `hbs_knowledge_mcp`, `hbs_simhost`, `hbstudio`). Workspace
+  members are left out. Procedural macros and the packages they use are in: they are normal
+  dependencies, though they run in the compiler. The list is what
+  `cargo tree --locked --offline --target x86_64-pc-windows-msvc -e normal --prefix none --format {p} -p <root> ...`
+  prints (`Get-ThirdPartyCommand`), each line matched to the package of `cargo metadata` of that
+  name, version and source (`Read-LinkedPackages`). It is not the resolve of `cargo metadata`:
+  that one also turns on the features dev-dependencies ask for (gpui's `test-support`, for
+  example) and so names packages no product build compiles (382 against 263 when this was
+  written).
+- **`README.md`.** What the folder is, then one table row per package in ordinal order of name,
+  version and source: the name, the version, the source (`crates.io`, or the git URL and its
+  commit), the license expression of its manifest as written (`(none in the manifest)` when it
+  has none) and its license files, each a link to its text.
+- **`texts\<hex>.txt`.** Each text once, named by the first 16 hexadecimal digits of its SHA-256
+  (two different texts with the same name are a problem), always with the extension `.txt`: an
+  upstream `LICENSE.md` would otherwise be a Markdown file of the tree, whose links the `links`
+  stage checks and nobody here can fix.
+- **The license files of a package.** In cargo's copy of its source (the folder of its manifest):
+  the files directly in that folder whose names start with `LICENSE`, `LICENCE`, `COPYING`,
+  `COPYRIGHT`, `NOTICE` or `UNLICENSE` (any letter case), and the manifest's `license-file`
+  (`Get-LicenseFiles`). A folder of such a name is a problem (its files are not read). The text is
+  the file's bytes. For a git source, which cargo keeps as a git work tree of the commit, each
+  file must be committed with those bytes (its blob id is compared), and a symbolic link of git
+  (mode 120000; cargo checks it out on Windows as a file holding the path it names) is followed
+  to the file it names in the same commit: the Zed crates' `LICENSE-APACHE` is a link to the Zed
+  repository's root `LICENSE-APACHE`, and their rows say so.
+- **No license file.** A package whose source holds none (some crates on crates.io ship none)
+  carries the license files of another linked package as the policy declares:
+  `appFolder.notices.thirdParty.borrowed`, entries
+  `{ "packages": [...], "from": "<package>", "texts": [{ "file": "LICENSE-MIT", "license": "MIT" }] }`.
+  Each `license` must be an identifier of both the borrower's and the lender's license expression
+  (the words between spaces, parentheses and `/`, without `OR`, `AND` and `WITH <exception>`).
+  Every linked package without a license file must be in an entry and none with one; the lender
+  must be linked in one version, and each `file` must be one of its license files. The row says
+  `none in the package source; borrowed:` and names the lender. Today 14 packages borrow from
+  `serde`: its `LICENSE-MIT` names no copyright holder, so it credits no one wrongly, and its
+  `LICENSE-APACHE` is the Apache-2.0 terms.
+- **The gate** (`layers`, every mode, with the policy entry `appFolder.notices.thirdParty`) runs
+  the `cargo tree` above (no build slot), derives what the script would write (`Get-ThirdParty`)
+  and compares the tree's folder with it (`Test-ThirdParty`). It fails, naming the package with
+  its version and source, when `Cargo.lock` links a package the list lacks, when the list names
+  one the executables do not link, when the versions differ (`third-party/README.md lists x 1.0.0
+  (crates.io); Cargo.lock has x 1.0.1 for the product executables`), when a license expression
+  differs, when a row does not name a text of its package or names another, when a text is not in
+  the tree or is not the bytes of the source, when a file is more, and on each problem of the
+  rules above; when none of these names a difference and `README.md` still differs, it says so.
+  It is not checked while the app layout has problems (the roots would be wrong). The line
+  `[gate] Third-party licenses: ...` gives the roots, the packages by source, the texts and the
+  borrowers.
+- **Writing it** (`tools\third-party.ps1`; people run it, and the contract package that changes a
+  dependency runs it with its `Cargo.lock` change, then the gate). It runs the checks of
+  `ops\env.ps1` in the tree's root, then `cargo metadata --format-version 1 --all-features
+  --locked --offline` and the `cargo tree` above, reads the app layout, derives the folder with
+  the gate's own functions (it defines them from their text in `gate.ps1`) and makes
+  `third-party\` hold exactly that (`Write-ThirdParty`): it writes each file whose bytes differ
+  and removes every other file and the folders left empty; a link in the folder is refused before
+  anything changes. A problem stops it before it writes. Output: `[third-party] OK: N file(s)
+  written, M removed; ...` and exit 0; `[third-party] REFUSED: ...` (the shell check) or
+  `[third-party] FAILED: ...` with the problems above it and exit 1; an argument is refused with
+  exit 2. Two runs on the same inputs give the same bytes; the second writes nothing.
+- **No network.** cargo runs `--offline` and git only reads the work trees cargo keeps. Both need
+  cargo's copies of the sources of every linked package, which a build of the workspace leaves on
+  the PC; a missing one fails `cargo tree` and is not fetched.
 
 ## Worktrees and hook
 
@@ -1087,10 +1173,12 @@ executable name formed with `with_file_name` outside it; then for each shell, st
 below the root over a left-over `target\app\` with a file, a folder and a junction to a folder outside:
 exactly the names the code finds, each executable the bytes of its `target\release\` file, `packs\` and
 `templates\` file for file the repository's, each product pack's `pack.toml`, `notices\` holding exactly
-the notices of the repository's policy entry at their paths with the repository's bytes, one cargo start
+the notices of the repository's policy entry at their paths with the repository's bytes and
+`notices\third-party\` file for file the repository's `third-party\`, one cargo start
 `build -j 2 --release --locked` with the `-p` and `--bin` of each executable, the OK line and exit 0, the
 junction removed and the folder outside kept; cmd.exe keeps the caller's folder; both shells lay out the
-same files; a failing build, a missing executable, a notice the tree lacks and a refused shell check
+same files; a failing build, a missing executable, a notice the tree lacks, a missing `third-party\`
+and a refused shell check
 leave `target\app\` as it was with their last lines and exit 1, the refusal without a cargo start; an
 argument refused with exit 2), the app folder check of the gate (the repository passes; on copies of
 the files it reads, with the repository's notices entry, a renamed executable in the code, a changed
@@ -1100,10 +1188,24 @@ out of the `.ps1`, out of the `.cmd`, out of the tree, and an assets entry taken
 (its font is then read without a notice, and both scripts lay out a notice the entry no longer names),
 a font more that product source reads, a read whose file the scan cannot name, an assets entry that
 matches no read, a crate's `NOTICE.md` that is no notice, a `.cmd` with another notices folder, no
-notices entry and a malformed one fail with their sentences; an icon more in the Lucide folder is
-covered by its entry and passes; through the gate, a fixture policy with `appFolder` fails `layers`
-in core mode when the files and the notice are not there, an entry that does not name both scripts
-fails, and one without `notices` fails), the Markdown links (heading anchors against a table: punctuation,
+notices entry and a malformed one, a `.ps1` copying another third-party folder, a `.cmd` naming
+none, no `thirdParty` entry and a notice inside the third-party folder fail with their sentences; an
+icon more in the Lucide folder is covered by its entry and passes; through the gate, a fixture policy
+with `appFolder` fails `layers` in core mode when the files and the notice are not there and says
+that the third-party folder is not checked, an entry that does not name both scripts fails, and one
+without `notices` fails), the third-party list (on what `cargo metadata` and `cargo tree` report for
+this repository, offline: the repository's `third-party\` is what the script writes and every
+package has a text; gpui's `LICENSE-APACHE`, a symbolic link in git, is read as the Zed root's file,
+the bytes of `crates/hbs_ui/assets/LICENSE-GPUI-APACHE`; on copies of the folder, a row taken out, a
+version and a license changed in a row, a text link taken out of a row, a text deleted, a text with
+one byte more and a file more fail with their sentences; with the cargo tree lines changed, a
+package less, a package more and another version of a package (its metadata copied with another
+version) fail; with the policy entry changed, a package without a license file left out of
+`borrowed`, a package with license files put in, a license neither manifest names and a lender
+that is not linked fail; a missing and a malformed entry fail; `Write-ThirdParty` over a folder
+with a stale file and folder writes what the check accepts, the repository's bytes, removes the two,
+writes nothing the second time, and refuses a junction in the folder untouched;
+`tools\third-party.ps1` refuses an argument with exit 2), the Markdown links (heading anchors against a table: punctuation,
 symbols, code spans, links, emphasis, a number that is no decimal digit, Hangul; repeated, closed,
 setext and fenced headings; the forms read and not read, with their lines; a tree whose links of
 every kind pass, with the counts; a tree with each kind of broken link failing by file and line;
@@ -1308,6 +1410,20 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
     Test modules under `src/` are read too (the scan does not tell them apart); their files are
     own. The notices keep their tree paths below `notices\` so that two files of one name
     (`LICENSE-GPUI-APACHE` of `hbs_ui` and of `hbs_shell`) do not meet and a `NOTICE.md`'s links
-    still resolve. The licenses of the crates.io and Zed dependencies are not laid out: the
-    repository has no copy of their texts, and no license text is written anew here (section "App
-    folder").
+    still resolve. The licenses of the crates.io and Zed dependencies are in `third-party\`
+    (decision 42), which the scripts copy whole.
+42. The license texts of the linked packages (FU3-LIC, judgment J77). What is linked is what
+    `cargo tree -e normal` reports for the roots, with the feature resolution of their build:
+    procedural macros and their dependencies are in (they are normal dependencies; their code
+    runs in the compiler, not in the programs), build dependencies and dev-dependencies are not.
+    The resolve of `cargo metadata` is not used for the set: it turns on what dev-dependencies ask
+    for. A license file is one of the names listed in section "Third-party licenses", directly in
+    the package's folder, or the manifest's `license-file`; a text in a subfolder of a package
+    (`LICENSES/MIT.txt`) is not read, and a folder of a license file's name fails so that it is
+    seen. `AUTHORS` files are not license files. A git source's symbolic link is followed only as
+    git records it (mode 120000), never guessed from the file's content. A package without a
+    license file carries texts only as the policy declares, each with a license both manifests
+    name; the gate cannot tell whether a text is really of that license (the declaration says so,
+    the review sees it). Texts are kept once by their bytes, so two MIT files that differ only in
+    their copyright line are two texts. The list is checked in every mode, like the app folder
+    (decision 39): `cargo tree` takes a few seconds and needs no build.

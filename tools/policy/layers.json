@@ -424,7 +424,23 @@
           "notices": ["crates/hbs_ui/NOTICE.md", "crates/hbs_ui/assets/lucide/LICENSE"]
         }
       ],
-      "own": ["conformance/", "docs/", "fixtures/", "packs/", "templates/", "crates/*/src/", "crates/*/tests/"]
+      "own": ["conformance/", "docs/", "fixtures/", "packs/", "templates/", "crates/*/src/", "crates/*/tests/"],
+      "thirdParty": {
+        "about": "FU3-LIC, judgment J77, dependencies.md 5: the license texts of the external packages the product executables link. folder: the tree's folder that tools/third-party.ps1 writes (README.md, the list of the packages with version, source, license expression and license files; texts/, each license text once) and that both scripts copy whole into target/app/<notices folder>/<folder>/; the layers stage checks that it holds what the script writes (tools/README.md, 'Third-party licenses'). borrowed: the linked packages whose sources hold no license file, each entry with the linked package (from) whose license files they carry and the license each file is the text of, a license identifier of both manifests' expressions. Every linked package without a license file must be in an entry, and none with one. serde lends its texts: its LICENSE-MIT names no copyright holder, so it credits no one wrongly, and its LICENSE-APACHE is the Apache-2.0 terms.",
+        "folder": "third-party",
+        "borrowed": [
+          {
+            "packages": ["accesskit", "accesskit_consumer", "accesskit_windows", "lyon", "lyon_algorithms", "lyon_geom", "lyon_path", "lyon_tessellation", "profiling", "profiling-procmacros", "svg_fmt", "zune-inflate"],
+            "from": "serde",
+            "texts": [{ "file": "LICENSE-APACHE", "license": "Apache-2.0" }, { "file": "LICENSE-MIT", "license": "MIT" }]
+          },
+          {
+            "packages": ["seahash", "taffy"],
+            "from": "serde",
+            "texts": [{ "file": "LICENSE-MIT", "license": "MIT" }]
+          }
+        ]
+      }
     }
   },
   "testBins": {
