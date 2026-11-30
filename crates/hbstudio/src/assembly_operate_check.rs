@@ -471,6 +471,66 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_project_search_failure_reaches_diagnostics_with_its_role_and_cause() {
+        use hbs_workspace::{
+            CheckedFile, CheckedText, FileCheck, FindProjectError, ProjectCheckKey,
+            ProjectCheckReport, ProjectFileFault, ScanState,
+        };
+        let root = Path::new(r"C:\EXAMPLE\ancestor\project");
+        let candidate = root.parent().unwrap().join("hbstudio.toml");
+        let cause = std::io::Error::from_raw_os_error(5).to_string();
+        let reason = LayerReason::ProjectFile(ProjectFileFault::Search(FindProjectError::Read {
+            path: candidate.clone(),
+            detail: cause.clone(),
+        }));
+        let local = hbs_workspace::layer_reason_with_cause_in(
+            &reason,
+            hbs_schema::language::Language::English,
+        );
+        assert!(local.contains(candidate.to_str().unwrap()) && local.contains(&cause));
+        let report = ProjectCheckReport {
+            folder: root.into(),
+            key: ProjectCheckKey {
+                inputs: 1,
+                registry: None,
+                context: 1,
+            },
+            dut: None,
+            limit: 1,
+            left: 0,
+            scan: ScanState::Complete,
+            left_out: Arc::from([]),
+            files: Arc::from([CheckedFile {
+                path: root.join("sample.hbt").into(),
+                source: CheckedText::Disk,
+                check: FileCheck::Checked {
+                    text: Arc::new(TextDocument::parse(b"").unwrap()),
+                    findings: Arc::from([]),
+                    layers: Box::new([
+                        LayerState::Done,
+                        LayerState::Done,
+                        LayerState::Unavailable(reason),
+                    ]),
+                    profile: None,
+                },
+            }]),
+        };
+        let facts = project_facts(&report, Some(root), None).unwrap();
+        let [line] = facts.not_run.as_slice() else {
+            panic!("one unavailable layer")
+        };
+        for (message, role) in [(&line.en, "Project file"), (&line.ko, "프로젝트 파일")] {
+            assert!(
+                message.contains("sample.hbt")
+                    && message.contains(role)
+                    && message.contains(&cause),
+                "{message}"
+            );
+            assert!(!message.contains("ancestor"), "{message}");
+        }
+    }
+
+    #[test]
     fn a_host_diagnostic_names_the_project_file_role_and_keeps_the_system_cause() {
         let reason = LayerReason::ProjectFile(hbs_workspace::ProjectFileFault::File {
             path: Path::new(r"C:\EXAMPLE\outside\hbstudio.toml").into(),

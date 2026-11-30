@@ -1583,7 +1583,7 @@ fn project_file_cause(
             ))
             .to_owned(),
         ProjectFileFault::Search(FindProjectError::Read { path, detail }) => {
-            format!("{}: {detail}", path.display())
+            format!("{}: {detail}", show(path))
         }
         ProjectFileFault::File { path, problem } => match problem {
             // The limit's own words in the screen's language, not the system's message
