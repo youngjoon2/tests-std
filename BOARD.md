@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-30 | main@66de98ec(origin 같음) | 도는 꾸러미: BB2-FIX-FN(Codex w1:p8 g2), BB2-FIX-UI(Codex w1:p2 g1): 두 번째 블랙박스 검토(BB2-UI·BB2-FN, 둘 다 수정 필요, 차단 셋)의 고침. 판정 `packages/BB2/judgment.md`
+updated: 2026-11-30 | main@b93b2d44(origin 같음) | 도는 꾸러미: 없음. 두 번째 블랙박스 검토 BB2와 그 고침 둘이 끝났다(아래 「BB2」 절)
 
 **지금.** 단계 0~7, 전체 검토와 수정 물결, cmd 준비, 블랙박스 검증, AI 조작과 그 후속, 문서 정리가 모두 main에 들어갔다. 그 뒤 소유자 요청의 DOC-SET(문서 여덟), 소유자 답 L1~L3의 꾸러미 넷, 그리고 소유자 지시 "계정 전환했으니 계속 진행"(2026-11-29)으로 경미한 후속 후보를 정리한 FU 열(아래)이 들어갔다. 이어받는 사람은 main의 `docs/process/handover.md`(이어받기 안내, 기준 `2461e1b`)부터 읽는다. 남은 것은 소유자 확인, 실장비, 소유자의 결정, 하지 않기로 한 계약 변경 후보와 경미한 후속 후보다(이어받기 안내 3절). 새 꾸러미는 소유자의 방향을 받은 뒤에 띄운다.
 
@@ -91,6 +91,16 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | UIX | 뼈대, 수정 회차(52a9d8d, main 사본 핵심 gate PASS), 소유자 리뷰 회차(ADR 0054, `packages/UIX/owner-review.md`, `fix-2.md`): 키트·셸·설정 창·환영·메뉴·확대 키·장면·문서 67c0e5c~048ba4a | g1, Codex w1:p2 | merged(main 62171066, 전체 gate PASS, 소유자 답 "지금 병합". fix-6 끝 33110858: 자기 worktree gate PASS(2,769), main 사본 핵심 gate PASS, 앱 다시 지음. G1~G8 고쳐짐(`final-3.md`), 남은 것 R1~R4와 경미 목록 `owner-check.md`. 앞: fix-6 G1~G8, 판정 J65~J67 `owner-review-5.md`. fix-5 끝 474e40c9는 자기 worktree gate PASS(2,765)와 main 사본 핵심 gate PASS, 확인에서 F 17 고쳐짐·2 일부, 소유자의 세 지적 풀림, 새 주요 셋(코드 글꼴 칸의 글자 아래 잘림, 도구 줄 진단 수 붙음, 블록 머리 굵기). 앞: fix-5 마지막 고침 F1~F19, 판정 J56~J64 `owner-review-4.md`. fix-4 끝 2b559804는 자기 worktree gate PASS(시험 2,760)와 main 사본 핵심 gate PASS. 네 번째 대조에서 앞의 고칠 줄 77 가운데 고쳐짐 61·일부 15·그대로 1·나빠짐 0, 새 차이 44(겹침을 뺀 주요 8: +4 배치 여섯, CSV 거부 Original 열, 권한 카드). fix-3 끝 46e83e37은 main 사본 핵심 gate PASS(첫 실행은 `hbs_runs` fx_ask3 (b)의 보낸 순서 경합으로 실패, 다시 PASS). 세 번째 대조에서 앞의 고칠 줄 129 가운데 고쳐짐 94·일부 34·그대로 1·나빠짐 0, 새 차이 39(주요 5), 판정 J45~J55 `owner-review-3.md`) | 끝 보고 → 주도 세션이 견본과 화면별 다시 대조 → main 사본 핵심 gate → 앱 다시 짓기 → 소유자 확인 → 병합 |
 | UIX-B | 내용 화면. 소유자 리뷰 몫(`packages/UIX-B/fix-2.md`) 9e61006e | g2, Codex w1:p8 | merged(UIX에 08850106으로 합친 뒤 main 62171066. fix-6 끝 7cb5c6f2) | 끝나면 UIX가 합치고 마무리 |
 
+## 두 번째 블랙박스 검토 BB2 (끝, 2026-11-30)
+소유자 요청 "기능 및 UI/UX 요구사항서를 코덱스에 넘겨서 블랙박스 검증 및 리뷰진행해줘". 공통 `packages/BB2/common.md`, 판정 `packages/BB2/judgment.md`, 기록 `packages/FR/judgment.md`의 「BB2」.
+
+| id | 내용 | 차선 | 상태 | main |
+|---|---|---|---|---|
+| BB2-UI | 화면과 UX의 블랙박스 40건(맞음 31, 어긋남 2, 확인 못함 7)과 검토, 결함 F1~F13 | g1, Codex w1:p2 | 끝(수정 필요) | — |
+| BB2-FN | 기능의 블랙박스 240건(맞음 210, 어긋남 5, 확인 못함 25)과 검토, 결함 F1~F6(차단 2) | g2, Codex w1:p8 | 끝(수정 필요) | — |
+| BB2-FIX-FN | FN-F1~F6, UI-F8(차단 셋: 프로젝트 밖 경로, 롤백, 경계 검사), 계약 59의 두 줄. 수정 회차 둘(J68~J72), 교차 검토 PASS f9b1ff17 | g2, Codex w1:p8 | merged | 9965fd4b |
+| BB2-FIX-UI | UI-F1~F7, F9~F13, 문서 넷(FS-DUT-10과 설계 10장 표, FS-DUT-6과 설명서, UX §2.1.2, 설명서 CSV). 끝 1ea95dff(자기 gate PASS 3,197, main 사본 핵심 gate PASS) | g1, Codex w1:p2 | merged | b93b2d44(전체 gate PASS 6,663) |
+
 ## 소유자 결정 2026-11-29: 토글 스위치의 모서리
 판정 `packages/FR/judgment.md`의 「TGL-SOFT」.
 
@@ -100,15 +110,16 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 
 ## 경미한 후속 후보
 원천: main `docs/process/handover.md` 3.4절(항목마다 열림·닫힘·하지 않기로 함과 근거, main `2461e1b`의 사진)과 판정 파일의 「FU」 절. 하지 않기로 한 계약 변경 후보 넷(판정 줄의 경계, 기록 판 2의 `evidence_file` 열, 구독 기다림의 장치 프로토콜 멤버, 값 없는 읽기의 원인 꼴)과 안전 쪽 둘(새 파일 제안의 낡음 범위, step 범위 수락 뒤 이어 쓰기)은 그 절에 까닭과 함께 있다.
-- UIX 회차에서 생긴 것(2026-11-30, 아직 꾸러미 없음): ① CSV 변환의 거부 사유 `Unresolved`가 "이 동작에 맞는 CSV 명령이 선언되지 않음"까지 덮는다(`hbs_plan` `scenario_csv/values.rs`의 `reverse_map`, 판정 J47). 진단 축의 고정 낱말과 뜻이 갈린다. ② `hbs_runs` 시험 `runs::fx_ask3::a_limit_reached_while_a_refused_answer_was_on_its_way_sends_timeout`이 바쁠 때 심장박동(따로 나가는 알림)이 앞서 보낸 사람의 답(보통 줄)을 앞질러 대본과 순서가 어긋난다. main 사본 gate에서 한 번 실패하고 다시 돌려 통과했다. ③ 화면의 남은 것: `packages/UIX/owner-check.md`의 R1(기본 크기 CSV 도구 줄의 경로·팩 이름이 자리가 있는데 줄어듦), R2(+4 팩 아이콘 눌림), R3(Timeline `supply` 꼬리 1 px), R4(render 안의 글 자르기 둘)와 3절의 경미 목록(결과 이력의 빈 펼침 칸 G7②는 키트 Tree 선택지가 필요). ④ J67: 계획 글의 덩이를 `hbs_plan`이 구조로 주기. ⑤ MAN-SHOT이 넘긴 것: 설명서 문제 패널 행 글의 표(신선도 낱말 `현재`·`낡음`)와 화면(그 낱말 없음)이 다르다. 낡은 결과가 화면에서 여전히 구분되는지(정직성 3)를 코드로 확인. 팩 관리자의 꺼진 단추 둘에 이유 줄이 하나(경미). ⑥ `hbs_cli` 시험 `peer::tests::without_a_reply_a_simulator_that_writes_without_pause_is_given_up_at_the_limit`가 부하에서 한 번 실패했다(받은 stderr 0. main 66de98ec 전체 gate, 다시 돌려 PASS).
+- UIX 회차에서 생긴 것(2026-11-30, 아직 꾸러미 없음): ① CSV 변환의 거부 사유 `Unresolved`가 "이 동작에 맞는 CSV 명령이 선언되지 않음"까지 덮는다(`hbs_plan` `scenario_csv/values.rs`의 `reverse_map`, 판정 J47). 진단 축의 고정 낱말과 뜻이 갈린다. ② `hbs_runs` 시험 `runs::fx_ask3::a_limit_reached_while_a_refused_answer_was_on_its_way_sends_timeout`이 바쁠 때 심장박동(따로 나가는 알림)이 앞서 보낸 사람의 답(보통 줄)을 앞질러 대본과 순서가 어긋난다. main 사본 gate에서 한 번 실패하고 다시 돌려 통과했다. ③ 화면의 남은 것: `packages/UIX/owner-check.md`의 R1(기본 크기 CSV 도구 줄의 경로·팩 이름이 자리가 있는데 줄어듦), R2(+4 팩 아이콘 눌림), R3(Timeline `supply` 꼬리 1 px), R4(render 안의 글 자르기 둘)와 3절의 경미 목록(결과 이력의 빈 펼침 칸 G7②는 키트 Tree 선택지가 필요). ④ J67: 계획 글의 덩이를 `hbs_plan`이 구조로 주기. ⑤ MAN-SHOT이 넘긴 것: 설명서 문제 패널 행 글의 표(신선도 낱말 `현재`·`낡음`)와 화면(그 낱말 없음)이 다르다. 낡은 결과가 화면에서 여전히 구분되는지(정직성 3)를 코드로 확인. 팩 관리자의 꺼진 단추 둘에 이유 줄이 하나(경미). ⑥ `hbs_cli` 시험 `peer::tests::without_a_reply_a_simulator_that_writes_without_pause_is_given_up_at_the_limit`가 부하에서 한 번 실패했다(받은 stderr 0. main 66de98ec 전체 gate, 다시 돌려 PASS). BB2-FIX-FN(FN-F6)이 이 시험을 사건 촉발로 바꿨다.
+- BB2에서 생긴 것(2026-11-30, 아직 꾸러미 없음): ⑦ 부하에 민감한 프로세스 시험: main 9965fd4b 전체 gate에서 `hbs_cli`의 `bench_run::interactive::recovery::a_recovery_without_a_connection_confirms_by_readback_and_clears_only_that_channel`(Timeout)과 `gate::crash::ending_the_real_engine_keeps_its_simulator_alive_to_finish_the_saved_plan`(대본 줄 없음)이 다른 gate와 겹쳐 돌 때 실패했다. 다음 판 b93b2d44 전체 gate는 PASS. ②⑥과 같은 무리(실시간 기한). ⑧ `docs/interfaces/hbstudio.md`가 실행 파일 판정을 `Path::is_file`로 적는데 코드는 열린 핸들의 `HeldPath::is_file`이다(BB2-FIX-FN 검토의 후속). ⑨ 계획 창의 길이와 응답(UX §3의 덧붙임): 고정 어휘의 뜻이 걸려 소유자 확인으로. ⑩ 엔진의 EOF·heartbeat 만료가 종료 코드 0: 후속 후보. ⑪ 장면 도구의 `uc03-project` 그림은 중단점 줄로 내리는 스크롤이 찍는 순간에 따라 다르다(첫 가시 줄 1 또는 7).
 
 ## 세션
 - 주도 세션: w1:p1 (D:\hbstudio). 구현과 검토는 이 세션이 띄우는 Opus 5.5 에이전트.
-- Codex w1:p2: S47-X, BB-X를 했던 세션. 지금 맡은 것 없음. 대기 중인 세션 w1:p3, w1:p4, w1:p9.
+- Codex w1:p2(g1, 가지 pkg/BB2-FIX-UI), Codex w1:p8(g2, 가지 pkg/BB2-FIX-FN): 맡은 것 없음. 두 세션의 주간 한도는 약 91%(2026-12-07 재설정). 대기 중인 세션 w1:p3, w1:p4, w1:p9.
 
 ## 운영 메모
 - D: 여유 약 570 GB(2026-11-29). cargo는 `tools\cargo.ps1`과 gate로만(빌드 자리 둘, 작업 수 2). gate에 Markdown 링크 단계 `links`가 있다(FU-TOOL): 문서 꾸러미는 따로 링크를 검사하지 않아도 된다. 손으로 돌리는 시험과 clippy에는 `--all-features`(`AGENTS.md` 6절).
-- worktree: g1(pkg/UIX, Codex w1:p2), g2(pkg/UIX-B, Codex w1:p8, base 3ebc42f). 두 세션의 경계는 `packages/UIX-B/brief.md`의 「맡는 것」 표. `hbs_workspace`와 `hbs_workspace.md`만 파일과 절로 나눴다(설정은 UIX). n1(pkg/BB-X), n4(pkg/GEN-V), n5(pkg/GEN-X)는 Codex 때의 검토 worktree이고 깨끗함(target 각 0.5~0.6 GB). 지우는 것은 소유자에게 묻고 한다.
+- worktree: g1(pkg/BB2-FIX-UI, Codex w1:p2), g2(pkg/BB2-FIX-FN, Codex w1:p8). 둘 다 병합되어 깨끗하다. 다음 꾸러미는 main에서 가지를 다시 만든다. n1(pkg/BB-X), n4(pkg/GEN-V), n5(pkg/GEN-X)는 Codex 때의 검토 worktree이고 깨끗함(target 각 0.5~0.6 GB). 지우는 것은 소유자에게 묻고 한다.
 - 하위 에이전트는 조율 폴더에 보고를 쓰지 못한다. 마지막 메시지의 보고 본문을 주도 세션이 `report.md`로 옮긴다. 옮기기 전에 사용자 경로를 가린다.
 - gate 정책이 바뀐 뒤 그 전 base의 꾸러미 트리는 인수 gate에서 낡은 정책으로 걸린다(FU-LANG, FU-RUN2): main을 그 가지에 합치고 범위의 base를 옮긴다.
 - 띄우는 글에 넣는다: 파일은 절대 경로로, 자기 worktree 밖(특히 `D:\hbstudio`)을 고치지 않음(APP-DIR의 변이 시험이 상대 경로로 main 트리의 한 줄을 1분쯤 바꿨다가 되돌린 일, 판정 파일), `.cmd`는 Git Bash로 고치지 않음.
