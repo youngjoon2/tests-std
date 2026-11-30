@@ -260,6 +260,97 @@ fn settings_header_navigation_language_and_footer_fit_the_confirmed_window(
     h.finish();
 }
 
+#[gpui::test]
+fn the_depth_choices_and_reset_share_one_row_at_default_and_plus_four(cx: &mut TestAppContext) {
+    use gpui::{px, size};
+    use hbs_ui::UiLanguage;
+
+    let mut h = SettingsHarness::new(cx, None);
+    h.cx.simulate_resize(size(px(820.), px(520.)));
+    for language in [UiLanguage::English, UiLanguage::Korean] {
+        let appearance = h.appearance.clone();
+        h.cx.update(|_, cx| {
+            appearance.update(cx, |look, cx| look.set_language(language, cx));
+        });
+        for (ui, content) in [(14, 15), (18, 19)] {
+            h.fonts(ui, content);
+            let panel = h.cx.debug_bounds("settings-items").unwrap();
+            let info = h.cx.debug_bounds("settings-info-2").unwrap();
+            let actions = h.cx.debug_bounds("settings-actions-2").unwrap();
+            let reset = h.cx.debug_bounds("settings-reset-2-label").unwrap();
+            assert!(
+                info.right() <= actions.left()
+                    && info.top() < actions.center().y
+                    && actions.center().y < info.bottom(),
+                "{language:?} {ui}: {info:?}, {actions:?}"
+            );
+            let mut right = actions.left();
+            for choice in [
+                "settings-choice-8-label",
+                "settings-choice-9-label",
+                "settings-choice-10-label",
+                "settings-choice-11-label",
+                "settings-reset-2-label",
+            ] {
+                let label = h.cx.debug_bounds(choice).unwrap();
+                assert!(
+                    label.left() >= right
+                        && label.right() <= panel.right()
+                        && label.size.width > px(0.),
+                    "{language:?} {ui}: {choice} {label:?}"
+                );
+                assert!(
+                    (label.center().y - reset.center().y).abs() <= px(1.),
+                    "{language:?} {ui}: {choice} {label:?}, {reset:?}"
+                );
+                right = label.right();
+            }
+        }
+    }
+    h.finish();
+}
+
+#[gpui::test]
+fn wheel_and_scrollbar_reveal_the_last_setting_above_the_fixed_footer(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, ScrollDelta, ScrollEvent, TouchPhase, point, px, size};
+
+    // Each unsupported stored value adds its genuine explanation to the Appearance page.
+    let mut h = SettingsHarness::new(
+        cx,
+        Some(b"language = 'unknown'\ntheme_mode = 'unknown'\nbutton_depth = 'unknown'\n"),
+    );
+    h.cx.simulate_resize(size(px(820.), px(520.)));
+    h.fonts(18, 19);
+    let viewport = h.cx.debug_bounds("settings-items").unwrap();
+    let footer = h.cx.debug_bounds("dialog-footer").unwrap();
+    assert!(viewport.bottom() <= footer.top());
+    let wheel = |h: &mut SettingsHarness, y| {
+        h.cx.simulate_event(ScrollEvent {
+            position: viewport.center(),
+            delta: ScrollDelta::Pixels(point(px(0.), px(y))),
+            modifiers: Modifiers::none(),
+            touch_phase: TouchPhase::Moved,
+            source: gpui::ScrollSource::default(),
+        });
+        h.draw();
+    };
+    let last_is_visible = |h: &mut SettingsHarness| {
+        h.cx.debug_bounds("settings-actions-4")
+            .is_some_and(|last| last.top() >= viewport.top() && last.bottom() <= footer.top())
+    };
+    assert!(!last_is_visible(&mut h));
+    wheel(&mut h, -2000.);
+    assert!(last_is_visible(&mut h));
+    wheel(&mut h, 2000.);
+    assert!(!last_is_visible(&mut h));
+    let end_of_track = point(viewport.right() - px(2.), viewport.bottom() - px(2.));
+    h.cx.simulate_click(end_of_track, Modifiers::none());
+    h.draw();
+    assert!(last_is_visible(&mut h));
+    assert_eq!(h.cx.debug_bounds("dialog-footer"), Some(footer));
+    h.finish();
+}
+
 /// Catches a write that is not shown while it runs, and `저장 중` that stays after it.
 #[gpui::test]
 fn a_write_shows_writing_until_it_ends(cx: &mut TestAppContext) {

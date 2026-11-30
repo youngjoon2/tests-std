@@ -50,10 +50,16 @@ fn navigation_fields_and_section_insets_follow_the_ui_size(cx: &mut gpui::TestAp
             );
         }
     }
-    h.cx.simulate_resize(size(px(700.), px(600.)));
-    h.draw();
-    let nav = h.cx.debug_bounds("settings-navigation").unwrap();
-    assert!((nav.size.width - px(700. * 0.38)).abs() <= px(1.));
+    for (width, font) in [(820., 14), (928., 18), (820., 18), (700., 24)] {
+        h.cx.simulate_resize(size(px(width), px(600.)));
+        h.fonts(font, 15);
+        let nav = h.cx.debug_bounds("settings-navigation").unwrap();
+        let expected = (220. * font as f32 / 14.).min(width * 0.38);
+        assert!(
+            (nav.size.width - px(expected)).abs() <= px(1.),
+            "window {width}, UI {font}: {nav:?}"
+        );
+    }
     h.finish();
 }
 
