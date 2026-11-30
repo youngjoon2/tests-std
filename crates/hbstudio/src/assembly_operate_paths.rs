@@ -96,16 +96,12 @@ pub(super) fn place_in(
 /// what it found (a name that changed while it was checked, a root, no file name, a part that is
 /// no folder); never a Rust error kind's words.
 fn held_refused(given: &str, error: &hbs_workspace::HeldPathError) -> Words {
-    use hbs_schema::language::Language;
     match error {
         hbs_workspace::HeldPathError::System(error) => not_checked(given, &system_text(error)),
-        other => not_checked_in(
-            given,
-            [
-                &other.cause_in(Language::English),
-                &other.cause_in(Language::Korean),
-            ],
-        ),
+        other => {
+            let causes = super::spoken(|lang| other.cause_in(lang));
+            not_checked_in(given, [&causes.en, &causes.ko])
+        }
     }
 }
 
