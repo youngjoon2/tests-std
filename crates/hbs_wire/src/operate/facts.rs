@@ -12,6 +12,9 @@
 
 #[path = "fact_page.rs"]
 mod page;
+#[path = "test_list.rs"]
+mod test_list;
+pub use test_list::TestListPage;
 #[path = "fact_privacy.rs"]
 mod privacy;
 
@@ -1344,6 +1347,37 @@ fn write_state(state: &StateFacts, out: &mut Object<'_>) -> Result<(), WireError
     Ok(())
 }
 
+fn write_test_file(
+    file: &TestFile,
+    tests: &[TestEntry],
+    why: Option<&Words>,
+    item: &mut Object<'_>,
+) -> Result<(), WireError> {
+    item.string("path", file.path.as_str());
+    item.string("basis", file.basis.as_str());
+    item.array("tests", |entries| {
+        for test in tests {
+            entries.object(|entry| write_test(test, entry))?;
+        }
+        Ok(())
+    })?;
+    if let Some(why) = why {
+        words(item, "unreadable", why)?;
+    }
+    Ok(())
+}
+
+fn write_test(test: &TestEntry, entry: &mut Object<'_>) -> Result<(), WireError> {
+    opt_text(entry, "id", &test.id);
+    entry.string("title", &test.title);
+    fact(entry, "tags", &test.tags, |out, key, tags| {
+        texts(out, key, tags);
+        Ok(())
+    })?;
+    entry.number("line", test.line);
+    Ok(())
+}
+
 fn write_tests(
     facts: &TestsFacts,
     cut: Option<usize>,
@@ -1369,29 +1403,7 @@ fn write_tests(
                 left -= take;
                 take
             };
-            items.object(|item| {
-                item.string("path", file.path.as_str());
-                item.string("basis", file.basis.as_str());
-                item.array("tests", |entries| {
-                    for test in tests.iter().take(take) {
-                        entries.object(|entry| {
-                            opt_text(entry, "id", &test.id);
-                            entry.string("title", &test.title);
-                            fact(entry, "tags", &test.tags, |out, key, tags| {
-                                texts(out, key, tags);
-                                Ok(())
-                            })?;
-                            entry.number("line", test.line);
-                            Ok(())
-                        })?;
-                    }
-                    Ok(())
-                })?;
-                if let Some(why) = why {
-                    words(item, "unreadable", why)?;
-                }
-                Ok(())
-            })?;
+            items.object(|item| write_test_file(file, &tests[..take], why, item))?;
         }
         Ok(())
     })?;

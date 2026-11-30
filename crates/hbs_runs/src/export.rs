@@ -168,28 +168,47 @@ impl RunResults {
         &self,
         step: &hbs_schema::StepRef,
     ) -> Result<Option<hbs_schema::Name>, ExportFailure> {
-        let document = match self.input_text(&step.input) {
-            Ok(Some(document)) => document,
-            Ok(None) => {
-                return Err(ExportFailure::Input {
+        self.test_id_lookup()(step)
+    }
+
+    /// A lookup for a group of record tests. Each distinct input copy on this page is indexed once.
+    pub fn test_id_lookup(
+        &self,
+    ) -> impl FnMut(&hbs_schema::StepRef) -> Result<Option<hbs_schema::Name>, ExportFailure> + '_
+    {
+        let mut inputs = std::collections::HashMap::new();
+        move |step| {
+            let ids = match inputs.entry(step.input.clone()) {
+                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    let digest = entry.key();
+                    let document = match self.input_text(digest) {
+                        Ok(Some(document)) => document,
+                        Ok(None) => {
+                            return Err(ExportFailure::Input {
+                                digest: digest.clone(),
+                                cause: None,
+                            });
+                        }
+                        Err(cause) => {
+                            return Err(ExportFailure::Input {
+                                digest: digest.clone(),
+                                cause: Some(cause),
+                            });
+                        }
+                    };
+                    let ids =
+                        hbs_record::test_ids(digest, &document).map_err(ExportFailure::Bytes)?;
+                    entry.insert(ids)
+                }
+            };
+            ids.get(&step.line).cloned().ok_or_else(|| {
+                ExportFailure::Bytes(hbs_record::ExportError::MissingTest {
                     digest: step.input.clone(),
-                    cause: None,
-                });
-            }
-            Err(cause) => {
-                return Err(ExportFailure::Input {
-                    digest: step.input.clone(),
-                    cause: Some(cause),
-                });
-            }
-        };
-        let ids = hbs_record::test_ids(&step.input, &document).map_err(ExportFailure::Bytes)?;
-        ids.get(&step.line).cloned().ok_or_else(|| {
-            ExportFailure::Bytes(hbs_record::ExportError::MissingTest {
-                digest: step.input.clone(),
-                line: step.line,
+                    line: step.line,
+                })
             })
-        })
+        }
     }
 
     /// The export of this record as `kind` (a report of export version 2 in a format, or the line

@@ -43,8 +43,8 @@ pub use hbs_wire::operate::{
     Halt, OperateError as FactsError, PackFact, PackPlace, PacksFacts, PersonLineKind,
     PersonQuestion, PlanFacts, PreflightProblem, ProfileFact, ProfilesFacts, RecordEntry,
     RecordFacts, RecordTest, RecordsFacts, RunFacts, RunSelection, RunStarted, SafeVia, Severity,
-    StateFacts, TestEntry, TestFile, TestFileTests, TestsFacts, Text, TimeLeft, Unreadable,
-    VerdictCount, Word, performed,
+    StateFacts, TestEntry, TestFile, TestFileTests, TestListPage, TestsFacts, Text, TimeLeft,
+    Unreadable, VerdictCount, Word, performed,
 };
 /// The argument types of [`Operation`] and the operation table, for the conversation view that
 /// draws a card's title and arguments and for the tests that build operations (AIC-V fix round

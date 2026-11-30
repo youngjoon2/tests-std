@@ -195,3 +195,43 @@ fn the_evidence_position_is_the_fixed_word_measurement() {
         );
     }
 }
+
+#[test]
+fn a_record_page_formats_only_its_own_verdicts() {
+    let mut events = fixtures::events_suite().into_iter();
+    let EventBody::Header(header) = events.next().unwrap().body else {
+        panic!("header")
+    };
+    let verdicts = events
+        .filter_map(|e| match e.body {
+            EventBody::Verdict(judgement) => Some(RecordedVerdict {
+                number: e.n,
+                source: e.source,
+                judgement,
+                answer: None,
+            }),
+            _ => None,
+        })
+        .collect();
+    let record = RunResults::new(
+        Arc::new(header),
+        Arc::new(fixtures::result_suite()),
+        RecordedDetails {
+            verdicts,
+            ..Default::default()
+        },
+        Arc::from([]),
+        Arc::from([]),
+    );
+    let all = super::evidence_page(&record, 0..record.result().tests.len(), |e| e.number);
+    assert!(all.iter().flatten().count() > 0);
+    for start in 0..=all.len() {
+        let mut formatted = 0;
+        let page = super::evidence_page(&record, start..start + 1, |e| {
+            formatted += 1;
+            e.number
+        });
+        assert_eq!(page, all[start..(start + 1).min(all.len())]);
+        assert_eq!(formatted, page.iter().flatten().count());
+    }
+}

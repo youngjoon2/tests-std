@@ -201,6 +201,13 @@ fn attachment(folder: &Path, n: u64, source: Source, resource: &ResourceEvent) -
     }
 }
 
+impl RunResults {
+    /// Read one saved record on the caller's background worker, without changing the results view.
+    pub fn read_from(folder: &Path) -> Result<Arc<Self>, ResultsError> {
+        record(folder)
+    }
+}
+
 pub(super) fn record(folder: &Path) -> Result<Arc<RunResults>, ResultsError> {
     read_record(folder, hbs_run_store::read_input)
 }

@@ -252,6 +252,24 @@ fn refusal_text(error: OperateError) -> hbs_assist::HostMessage {
     super::assist::operate_refusal(error)
 }
 
+fn facts_outcome(card: u64, operation: &Operation, approval: Approval, facts: &Facts) -> Outcome {
+    match performed(operation, card, approval, facts) {
+        Ok(outcome) => outcome,
+        Err(error) => Outcome::CouldNotPerform {
+            card,
+            approval,
+            reason: fact_error_words(error),
+        },
+    }
+}
+
+fn fact_error_words(error: FactsError) -> Words {
+    match error {
+        FactsError::LineTooLong { bytes } => too_long(bytes),
+        other => unwritable(&other.to_string()),
+    }
+}
+
 impl Assembly {
     /// The subscriptions of the operations, made with the window's.
     pub(super) fn operate_events(&mut self, cx: &mut Context<Self>) -> Vec<Subscription> {
@@ -493,21 +511,7 @@ impl Assembly {
         facts: Facts,
         cx: &mut Context<Self>,
     ) {
-        let outcome = match performed(operation, card, approval, &facts) {
-            Ok(outcome) => outcome,
-            Err(FactsError::LineTooLong { bytes }) => Outcome::CouldNotPerform {
-                card,
-                approval,
-                reason: too_long(bytes),
-            },
-            // A value the codec does not write: the phrase in each language, the codec's own
-            // words as its detail.
-            Err(other) => Outcome::CouldNotPerform {
-                card,
-                approval,
-                reason: unwritable(&other.to_string()),
-            },
-        };
+        let outcome = facts_outcome(card, operation, approval, &facts);
         self.finish(card, outcome, cx);
     }
 

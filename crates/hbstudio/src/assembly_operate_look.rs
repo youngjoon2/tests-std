@@ -7,8 +7,8 @@ use hbs_assist::operate::{
     Approval, Basis, BenchFact, BenchState, BenchesFacts, Choice, DeviceFact, DocumentState,
     EndState, Fact, Facts, Frame, Halt, Operation, PackFact, PackPlace, PacksFacts, PersonLineKind,
     PersonQuestion, ProfileFact, ProfilesFacts, RecordEntry, RecordFacts, RecordTest, RecordsFacts,
-    RunFacts, RunSelection, RunTargetChoice, StateFacts, TestEntry, TestFile, TestFileTests,
-    TestsFacts, Text, TimeLeft, Unreadable, VerdictCount, Word, Words,
+    RunFacts, RunSelection, RunTargetChoice, StateFacts, TestEntry, TestListPage, TestsFacts, Text,
+    TimeLeft, Unreadable, VerdictCount, Word, Words,
 };
 use hbs_schema::language::{Language, StatusWord};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -68,11 +68,68 @@ impl Assembly {
                 .records_facts(offset.unwrap_or(0), cx)
                 .map(Facts::ListRecords),
             Operation::GetRecord { id, offset } => {
-                self.record_facts_for(card, operation, approval, id, offset.unwrap_or(0), cx);
+                let history = self.models.runs.read(cx).snapshot();
+                let id = id.clone();
+                let offset = offset.unwrap_or(0);
+                self.look_in_background(
+                    card,
+                    operation.clone(),
+                    approval,
+                    move || {
+                        let entry = match &history.history {
+                            hbs_runs::HistoryState::Ready(entries) => entries.iter().find(|e| {
+                                e.folder.file_name().and_then(|name| name.to_str()) == Some(&id)
+                            }),
+                            _ => None,
+                        }
+                        .ok_or_else(|| super::Outcome::Unavailable {
+                            card,
+                            reason: super::act::no_record(&id),
+                        })?;
+                        let exit_code = match entry.state {
+                            hbs_runs::EntryState::Recorded { exit, .. } => Some(exit as i64),
+                            _ => None,
+                        };
+                        let results = hbs_runs::RunResults::read_from(&entry.folder)
+                            .map_err(|error| super::spoken(|lang| error.message_in(lang)));
+                        results
+                            .and_then(|results| record_facts(&id, &results, exit_code, offset))
+                            .map(Facts::GetRecord)
+                            .map_err(|reason| super::Outcome::CouldNotPerform {
+                                card,
+                                approval,
+                                reason,
+                            })
+                    },
+                    cx,
+                );
                 return;
             }
             Operation::ListTests { .. } => {
-                self.tests_facts(paths.first(), cx).map(Facts::ListTests)
+                let snapshot = self.scanned(cx);
+                let only = paths.first().cloned();
+                self.look_in_background(
+                    card,
+                    operation.clone(),
+                    approval,
+                    move || {
+                        snapshot
+                            .ok_or_else(|| {
+                                phrase("Searching", hbs_view_explorer::EXPLORER_SCANNING)
+                            })
+                            .and_then(|snapshot| {
+                                Self::tests_facts(card, &snapshot, only.as_deref())
+                            })
+                            .map(Facts::ListTests)
+                            .map_err(|reason| super::Outcome::CouldNotPerform {
+                                card,
+                                approval,
+                                reason,
+                            })
+                    },
+                    cx,
+                );
+                return;
             }
             Operation::ListProfiles | Operation::ListBenches => {
                 self.picker_facts_for(card, operation, approval, cx);
@@ -92,12 +149,14 @@ impl Assembly {
     /// bytes (the explorer's, OD-30: `basis` `saved`, its `저장된 내용 기준` too), each test at the
     /// line of its `test` line in those bytes; a file not indexed yet or not readable is the
     /// explorer's note of it, tags not known are not known.
-    fn tests_facts(&self, only: Option<&PathBuf>, cx: &App) -> Result<TestsFacts, Words> {
-        let Some(snapshot) = self.scanned(cx) else {
-            return Err(phrase("Searching", hbs_view_explorer::EXPLORER_SCANNING));
-        };
-        let root = snapshot.root().clone();
-        let mut files = Vec::new();
+    fn tests_facts(
+        card: u64,
+        snapshot: &hbs_workspace::ProjectSnapshot,
+        only: Option<&Path>,
+    ) -> Result<TestsFacts, Words> {
+        let root = snapshot.root();
+        let codec = super::fact_error_words;
+        let mut page = TestListPage::new(card).map_err(codec)?;
         for (number, entry) in (0u32..).zip(snapshot.entries()) {
             if snapshot.kind(number) != Some(hbs_workspace::FileKind::Test) {
                 continue;
@@ -106,60 +165,56 @@ impl Assembly {
             if only.is_some_and(|only| *only != at) {
                 continue;
             }
-            let path = project_path_of(Some(&*root), &at)
+            let path = project_path_of(Some(root), &at)
                 .and_then(text)
                 .ok_or_else(|| unwritable("files[].path"))?;
-            let tests = match snapshot.index(number) {
-                Some(hbs_workspace::FileIndex::Tests(tests)) => {
-                    let mut read = Vec::with_capacity(tests.len());
-                    for (at, test) in tests.iter().enumerate() {
-                        read.push(TestEntry {
-                            id: match &test.key {
-                                hbs_workspace::TestKey::Id(id) => {
-                                    Some(text(&**id).ok_or_else(|| unwritable("tests[].id"))?)
-                                }
-                                hbs_workspace::TestKey::Title(_) => None,
-                            },
-                            title: test.title.to_string(),
-                            tags: match &test.tags {
-                                hbs_workspace::Tags::Known(names) => Fact::Known(
-                                    names
-                                        .iter()
-                                        .map(|name| text(&**name))
-                                        .collect::<Option<Vec<_>>>()
-                                        .ok_or_else(|| unwritable("tests[].tags"))?,
-                                ),
-                                hbs_workspace::Tags::Unknown => Fact::Unknown(phrase(
-                                    "Could not read tags",
-                                    hbs_view_explorer::EXPLORER_TAGS_UNKNOWN,
-                                )),
-                            },
-                            line: snapshot
-                                .test_line(number, at)
-                                .ok_or_else(|| unwritable("tests[].line"))?,
-                        });
-                    }
-                    TestFileTests::Read(read)
-                }
-                Some(hbs_workspace::FileIndex::Unreadable(error)) => {
-                    TestFileTests::Unreadable(super::render(|lang| {
-                        hbs_view_explorer::open_error_note(lang, error)
-                            .as_ref()
-                            .to_owned()
-                    }))
-                }
-                _ => TestFileTests::Unreadable(phrase(
-                    "Searching",
-                    hbs_view_explorer::EXPLORER_SCANNING,
-                )),
+            let index = snapshot.index(number);
+            let unreadable = match index {
+                Some(hbs_workspace::FileIndex::Tests(_)) => None,
+                Some(hbs_workspace::FileIndex::Unreadable(error)) => Some(super::render(|lang| {
+                    hbs_view_explorer::open_error_note(lang, error)
+                        .as_ref()
+                        .to_owned()
+                })),
+                _ => Some(phrase("Searching", hbs_view_explorer::EXPLORER_SCANNING)),
             };
-            files.push(TestFile {
-                path,
-                basis: Basis::Saved,
-                tests,
-            });
+            if !page.file(path, Basis::Saved, unreadable).map_err(codec)? {
+                break;
+            }
+            if let Some(hbs_workspace::FileIndex::Tests(tests)) = index {
+                for (at, test) in tests.iter().enumerate() {
+                    let entry = TestEntry {
+                        id: match &test.key {
+                            hbs_workspace::TestKey::Id(id) => {
+                                Some(text(&**id).ok_or_else(|| unwritable("tests[].id"))?)
+                            }
+                            hbs_workspace::TestKey::Title(_) => None,
+                        },
+                        title: test.title.to_string(),
+                        tags: match &test.tags {
+                            hbs_workspace::Tags::Known(names) => Fact::Known(
+                                names
+                                    .iter()
+                                    .map(|name| text(&**name))
+                                    .collect::<Option<Vec<_>>>()
+                                    .ok_or_else(|| unwritable("tests[].tags"))?,
+                            ),
+                            hbs_workspace::Tags::Unknown => Fact::Unknown(phrase(
+                                "Could not read tags",
+                                hbs_view_explorer::EXPLORER_TAGS_UNKNOWN,
+                            )),
+                        },
+                        line: snapshot
+                            .test_line(number, at)
+                            .ok_or_else(|| unwritable("tests[].line"))?,
+                    };
+                    if !page.test(entry).map_err(codec)? {
+                        return Ok(page.finish());
+                    }
+                }
+            }
         }
-        Ok(TestsFacts { files })
+        Ok(page.finish())
     }
 
     /// `list_profiles`, `list_benches` (3.1): the files of the status bar's pickers (the scan's
@@ -270,67 +325,32 @@ impl Assembly {
         Ok(PacksFacts { packs, problems })
     }
 
-    /// `get_record` (3.1): the record of the history `id` names as the results view reads it
-    /// (`Runs::read_record`, which leaves the view as it is), one page of its tests from
-    /// `offset`: each test's verdict as the results view words it, its id as the CSV export
-    /// names it (`RunResults::test_id`), its evidence rows as the view draws them
-    /// (`hbs_view_results::tests_evidence_in`); the tests an end left unrun after them with their
-    /// `미평가` word; the end states with the view's words.
-    fn record_facts_for(
+    /// Project only the requested facts and encode their bounded reply on the background worker.
+    fn look_in_background(
         &mut self,
         card: u64,
-        operation: &Arc<Operation>,
+        operation: Arc<Operation>,
         approval: Approval,
-        id: &str,
-        offset: u64,
+        build: impl FnOnce() -> Result<Facts, super::Outcome> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        let Some(folder) = self.record_folder(id, cx) else {
-            let reason = super::act::no_record(id);
-            self.finish(
-                card,
-                hbs_assist::operate::Outcome::Unavailable { card, reason },
-                cx,
-            );
-            return;
-        };
-        // The exit code the results panel's history row holds.
-        let exit_code = match &self.models.runs.read(cx).snapshot().history {
-            hbs_runs::HistoryState::Ready(entries) => entries
-                .iter()
-                .find(|entry| entry.folder == folder)
-                .and_then(|entry| match &entry.state {
-                    hbs_runs::EntryState::Recorded { exit, .. } => Some(*exit as i64),
-                    hbs_runs::EntryState::Unreadable(_) => None,
-                }),
-            _ => None,
-        };
         if let Some(held) = &mut self.operate.held {
             held.wait = super::Wait::Looking;
         }
-        let read = self
-            .models
-            .runs
-            .update(cx, |runs, cx| runs.read_record(&folder, cx));
-        let id = id.to_owned();
-        let operation = operation.clone();
+        let work = cx.background_spawn(async move {
+            match build() {
+                Ok(facts) => super::facts_outcome(card, &operation, approval, &facts),
+                Err(outcome) => outcome,
+            }
+        });
         cx.spawn(async move |this, cx| {
-            let made = match read.await {
-                Ok(results) => record_facts(&id, &results, exit_code, offset),
-                Err(error) => Err(super::spoken(|lang| error.message_in(lang))),
-            };
+            let outcome = work.await;
             let _ = this.update(cx, |this, cx| {
                 if this
                     .held(card)
-                    .is_none_or(|held| !matches!(held.wait, super::Wait::Looking))
+                    .is_some_and(|held| matches!(held.wait, super::Wait::Looking))
                 {
-                    return;
-                }
-                match made {
-                    Ok(facts) => {
-                        this.finish_facts(card, &operation, approval, Facts::GetRecord(facts), cx)
-                    }
-                    Err(reason) => this.could_not(card, reason, cx),
+                    this.finish(card, outcome, cx);
                 }
             });
         })
@@ -694,10 +714,11 @@ fn record_facts(
     let folded = results.result();
     let total = folded.tests.len() + folded.not_run.len();
     let start = usize::try_from(offset).unwrap_or(usize::MAX).min(total);
-    let [evidence_en, evidence_ko] = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean]
-        .map(|lang| hbs_view_results::tests_evidence_in(lang, results));
-    let test_id = |step: &hbs_schema::StepRef| -> Result<Option<Text>, Words> {
-        match results.test_id(step) {
+    let end = total.min(start.saturating_add(TEST_PAGE));
+    let mut evidence = hbs_view_results::test_page_evidence(results, start..end).into_iter();
+    let mut lookup = results.test_id_lookup();
+    let mut test_id = |step: &hbs_schema::StepRef| -> Result<Option<Text>, Words> {
+        match lookup(step) {
             Ok(Some(name)) => Ok(Some(
                 text(name.as_str()).ok_or_else(|| unwritable("tests[].id"))?,
             )),
@@ -706,7 +727,7 @@ fn record_facts(
         }
     };
     let mut tests = Vec::new();
-    for at in start..total.min(start.saturating_add(TEST_PAGE)) {
+    for at in start..end {
         if let Some(test) = folded.tests.get(at) {
             let verdict = Word {
                 spelling: text(test.verdict.kind().as_str()),
@@ -715,17 +736,14 @@ fn record_facts(
                         .unwrap_or_else(|| hbs_runs::verdict_text_in(lang, test.verdict))
                 }),
             };
-            let en = evidence_en.get(at).cloned().unwrap_or_default();
-            let ko = evidence_ko.get(at).cloned().unwrap_or_default();
+            let rows = evidence
+                .next()
+                .ok_or_else(|| unwritable("tests[].evidence"))?;
             tests.push(RecordTest {
                 title: test.title.clone(),
                 id: test_id(&test.step)?,
                 verdict,
-                evidence: en
-                    .into_iter()
-                    .zip(ko)
-                    .map(|(en, ko)| Words { en, ko })
-                    .collect(),
+                evidence: rows.into_iter().map(|[en, ko]| Words { en, ko }).collect(),
             });
         } else if let Some(unrun) = folded.not_run.get(at - folded.tests.len()) {
             tests.push(RecordTest {

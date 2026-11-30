@@ -374,3 +374,30 @@ fn an_oversized_first_record_or_test_is_returned_and_advances() {
         }
     }
 }
+
+#[test]
+fn streamed_test_rows_stop_after_the_first_overflow_and_match_the_full_prefix() {
+    use hbs_wire::operate::TestListPage;
+    let mut full = escaped_tests(400);
+    let file = full.files.pop().unwrap();
+    let TestFileTests::Read(rows) = file.tests else {
+        panic!("read")
+    };
+    let mut page = TestListPage::new(1).unwrap();
+    assert!(page.file(file.path, file.basis, None).unwrap());
+    let mut visited = 0;
+    for row in rows {
+        visited += 1;
+        if !page.test(row).unwrap() {
+            break;
+        }
+    }
+    let got = facts_of(&list_tests(page.finish()).unwrap());
+    let expected = facts_of(&list_tests(escaped_tests(400)).unwrap());
+    assert_eq!(got, expected);
+    assert_eq!(
+        visited,
+        got["files"][0]["tests"].as_array().unwrap().len() + 1
+    );
+    assert!(visited < 400);
+}

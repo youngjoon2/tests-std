@@ -283,7 +283,7 @@ AI가 시작하는 실행(`start_simulation`, `start_bench_run`, `replay_plan`)�
 - **단계와 원천.** 실행과 기록의 사실에는 단계 낱말(`stage`: `시뮬레이션 실행` / `벤치 실행`)과 역할의 원천이 붙는다. 시뮬레이션 통과를 벤치 통과로 말하지 않는다.
 - **가림.** 벤치 파일의 주소, 시리얼, 장비 신원, 배선, 호스트 이름은 어떤 사실에도 싣지 않는다(설계 9장, AST-8과 같은 규칙). 탐색이 찾은 것도 그렇다(`bench_discover`는 수만 돌려준다). 프로젝트 밖의 절대 경로도 싣지 않는다(3절의 경로).
 - **크기.** 결과는 두 줄에 실린다: 앱의 답 줄(통로, 6.3절의 `CHANNEL_LINE_BYTES`, id는 가장 긴 `op:<n>`으로 잰다)과 서버의 MCP 답 줄(결과 글을 이스케이프해 실은 줄, 6.5절의 `MCP_LINE_BYTES`, id의 몫은 `MCP_ID_BYTES`로 잰다). 둘 가운데 하나라도 한도를 넘으면 목록을 앞에서부터 든 만큼으로 줄이고 그것을 말한다. 자르고 아무 말 없이 두지 않는다(판정 AIC-W 수정 회차 1의 W3, W4).
-  - 쪽으로 주는 결과(`offset`·`next_offset`이 있는 `list_records`, `get_record`)는 더 짧은 쪽과 그 `next_offset`(빠진 첫 항목)으로 말한다. `truncated`는 없다.
+  - 쪽으로 주는 결과(`offset`·`next_offset`이 있는 `list_records`, `get_record`)는 더 짧은 쪽과 그 `next_offset`(빠진 첫 항목)으로 말한다. 첫 항목 자체를 줄인 단독 쪽에는 `truncated: true`가 붙는다.
   - 쪽이 없는 결과(`list_tests`, `get_diagnostics`)는 `truncated`가 참이다. `list_tests`는 테스트 하나를 한 항목으로, 테스트가 없는 파일과 읽지 못한 파일을 한 항목으로 센다(파일의 차례대로, 자른 자리의 파일은 앞의 테스트만).
   - 줄일 목록이 없는 결과가 넘거나, 항목이 하나도 없는 목록도 넘으면 그 결과를 쓰지 않는다(`hbs_wire::operate::performed`의 `LineTooLong`). 조립은 그 카드를 `수행하지 못함`으로 끝내고 `could_not_perform`으로 답한다. 이유는 `결과가 줄 한도를 넘음 ({n}바이트)` / `The result exceeds the line bound ({n} bytes)`이고 `{n}`은 `LineTooLong`의 바이트 수다(AIC-P 회차 2의 P4). 줄일 목록이 있는 결과는 쪽 줄임이 맞추므로 이 갈래는 줄일 목록이 없는 조회(`get_plan` 같은 것)에서만 난다. 바꿈·실행·벤치·안전 쪽의 사실은 받은 인자(경로, 이름)와 닫힌 철자, 낱말, 수 몇 개라 크기가 인자로 정해진다. 그 인자는 `MCP_LINE_BYTES` 안의 MCP 줄로 왔으므로, 인자 자체가 줄 한도에 가까울 때(답의 글 안에서 두 번 이스케이프되는 역슬래시가 많은 절대 경로)만 이 갈래에 닿고, 그때도 같은 `could_not_perform`이다. `ux.md`의 자리는 3절의 「AI 조작의 이유 글」이다(문서 꾸러미 AIC-DOC가 옮겼다).
 
