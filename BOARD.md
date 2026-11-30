@@ -109,10 +109,10 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 |---|---|---|---|---|
 | FU3-PLAN | J47 CSV 대응 없음의 사유(`Unmapped`), J67·review-2 F10 계획·변환의 구조를 뷰에(`hbs_plan::words`, `csv_table`), 동작 아래 창의 표기(J74), R1~R3, 단계·다이어그램·CSV 거부 화면의 경미 | g1, Opus | merged(main fd9a222e. 끝 569927ec, 자기 gate PASS, main 사본 핵심 gate는 첫 실행에서 `hbs_cli` 팩 적합성 시험의 기한으로 FAIL(FU3-ENG L2로 넘김), 다시 PASS. 이의 셋과 요청 넷은 J77) | 물결 끝의 전체 gate |
 | FU3-UI | 견본과의 경미(트리·패널·검토·팩·아래 패널·권한 카드·확대 장면), 낡은 결과의 구분, 꺼진 동작마다 이유, 장면 결정성, fx_ask3·operate 시험의 사건 촉발, 작은 글과 `read_profile_chain_in` 거두기, `hbstudio.md`의 `Path::is_file` | g2, Opus | merged(main 0a894965. 끝 90f307f1, 자기 gate PASS 2,404, main 사본 핵심 gate PASS. 이의 셋 받아들임: 환영의 빈 상태, +4의 DUT 이름, 팩 관리자의 같은 이유 한 줄) | 물결 끝의 전체 gate |
-| FU3-ENG | 엔진 끝 코드(J73, J75, J76), 부하에 민감한 `hbs_cli` 시험, 콘솔 언어의 적합성 이유, `WireError` 글 한 곳, 매니페스트 읽기 글 | n1, Opus | 수정 회차(별도 검토 수정 필요: F1~F8, 주도 세션의 L1·L2, `fix.md`). 끝 d12dd140 | 수정 → main 합치기 → 핵심 gate → 병합 |
+| FU3-ENG | 엔진 끝 코드(J73, J75, J76), 부하에 민감한 `hbs_cli` 시험, 콘솔 언어의 적합성 이유, `WireError` 글 한 곳, 매니페스트 읽기 글 | n1, Opus | 수정 회차(별도 검토 수정 필요: F1~F8, 주도 세션의 L1·L2, `fix.md`). 끝 d12dd140 | 수정 끝 f83ffd86(주도 세션이 차이를 읽음, J78) → main e9141a23 합치기(에이전트) → main 사본 핵심 gate → 병합 |
 | FU3-TOOL | 앱 실행 폴더의 제3자 고지문(UIX J8), gate 자체 시험이 봄 | n4, Opus | merged(main e9141a23. 끝 ff74534b, main 사본 핵심 gate와 자체 시험 408 PASS) | FU3-ENG는 이 main을 합쳐 base를 옮긴다(gate 정책이 바뀜) |
-| FU3-KIT | 계획 낱말 한 곳(`hbs_workspace` → `hbs_plan::words`), `CsvTable`·`CsvRow`의 이름, 키트 `TruncatedLabel`의 글자 아래 잘림, Rows 행 높이, `hbs_ui/NOTICE.md`의 낡은 두 줄(J77) | 물결 2, g2 | 대기 | 물결 1의 전체 gate PASS 뒤 |
-| FU3-LIC | 링크되는 의존성의 라이선스 본문을 저장소와 앱 실행 폴더에, 어긋나면 gate 실패(dependencies.md 5장, FU3-TOOL 요청 1) | 물결 2, n4 | 대기 | 물결 1의 전체 gate PASS 뒤 |
+| FU3-KIT | 계획 낱말 한 곳(`hbs_workspace` → `hbs_plan::words`), `CsvTable`·`CsvRow`의 이름, 키트 `TruncatedLabel`의 글자 아래 잘림, Rows 행 높이, `hbs_ui/NOTICE.md`의 낡은 두 줄(J77) | 물결 2, g2 | 대기 | FU3-ENG 병합 뒤(K6이 `hbs_rpc`의 `said`를 쓴다) |
+| FU3-LIC | 링크되는 의존성의 라이선스 본문을 저장소와 앱 실행 폴더에, 어긋나면 gate 실패(dependencies.md 5장, FU3-TOOL 요청 1) | 물결 2, n4, Opus | running(base e9141a23) | 인수 → 병합 |
 | FU3-DOC | 문서 정리: 설명서·기능 사양서·코드 지도·이어받기 안내·설계 목차 D3 등을 BB2와 FU3 뒤의 코드에 맞춤. 물결 1·2 보고의 「문서에 고칠 것」 | 물결 3 | 대기 | 물결 2 병합 뒤 |
 | 독립 리뷰 | main 66de98ec 이후 전체(BB2 고침, FU3, 문서)를 구현하지 않은 Opus 검토 에이전트가 렌즈별로 | — | 대기 | FU3-DOC 병합 뒤 |
 
