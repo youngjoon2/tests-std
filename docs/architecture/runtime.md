@@ -1,6 +1,6 @@
 # 실행 구조
 
-main `20eff48` 기준. 뒤의 병합이 바꾼 자리는 그 자리에 꾸러미와 main 커밋을 적었다(두 번째 블랙박스 검토의 고침 BB2-FIX와 남은 후속의 정리 FU3의 몫은 꾸러미 FU3-DOC이 main `7edf2ef9`의 코드로 맞췄다).
+main `20eff48` 기준. 뒤의 병합이 바꾼 자리는 그 자리에 꾸러미와 main 커밋을 적었다(두 번째 블랙박스 검토의 고침 BB2-FIX와 남은 후속의 정리 FU3의 몫은 꾸러미 FU3-DOC이 main `7edf2ef9`의 코드로 맞췄다. 독립 리뷰 FU3-REVIEW 뒤의 고침 FU3-CONF, FU3-FIX-B, FU3-FIX-C, FU3-FIX-A의 몫은 꾸러미 FU3-FIX-D가 main `899fadf5`의 코드로 맞췄다).
 
 지금 트리가 실제로 도는 방식을 한데 적은 지도다: 떠 있는 프로세스와 그것을 띄우는 자리(1절), 프로세스 사이의 통로(2절), 프로세스마다의 스레드(3절), 사용자의 동작 하나가 지나는 크레이트(4절), 디스크에 남는 상태(5절), 빌드와 설치 배치(6절), 시계(7절). 규범이 아니다. 지켜야 할 규칙은 [overview.md](overview.md)의 DR-1~DR-8과 I1~I15이고, 뜻과 이유는 [설계](../design/README.md)와 계약 문서(`docs/interfaces/`)에 있다. 여기서는 그 절로 링크하고, 코드가 규칙을 어디서 지키는지만 번호로 가리킨다. 크레이트 안의 파일마다의 지도는 [code-map/pure.md](code-map/pure.md), [code-map/io.md](code-map/io.md), [code-map/app.md](code-map/app.md)이고, 그 색인은 [code-map/README.md](code-map/README.md)다.
 
@@ -70,8 +70,8 @@ flowchart TD
 - **고아 어댑터.** 엔진이 강제로 끝나 남은 `SafeOnEof` 어댑터는 다음에 장비를 잠그기 전에 처리한다: 벤치 연결, 탐침, 연결 없는 안전화, 명령줄 벤치 실행이 `hbs_cli` `src/bench/mod.rs`의 `before_lock`을 지나고, 거기서 `OrphanRecovery`(`src/machine.rs`)가 기록된 신원(PID와 생성 시각)으로 그 프로세스 하나만 `hbs_rpc::end_recorded`로 끝낸다. 이 함수를 `hbs_rpc`와 `hbs_cli` 밖에서 부르지 못하게 gate의 `api` 규칙 `end-recorded-cli-only`가 본다. 엔진(`Cooperative`)의 신원은 주지 않는다.
 - **엔진 모드의 끝 코드.** 세션이 어떻게 끝났는지를 말하고, `hbs_cli` `src/engine_control.rs`의 `serve`가 한 판단(`Ending`)으로 정한다(꾸러미 FU3-ENG, main `5c763369`, 주도 세션 판정 J73·J75·J76, [hbs_cli.md 22.5](../interfaces/hbs_cli.md#225-엔진-제어와-콘솔)).
   - 0(`Closed`): 제어 쪽이 세션을 닫은 끝. 한가할 때 `engine.shutdown`에 답한 끝과, 쥔 것이 없을 때의 제어 EOF다. 쥔 것(`holds`)은 시작을 받아 `run.finished`나 시작 거부를 아직 보내지 않은 실행과, 열기 중을 포함한 열린 벤치 연결이다. 앱의 정상 닫기(`end_session`, 벤치는 `bench.close` 뒤)가 여기에 든다.
-  - 2(`Errored`): 프로토콜 판 불일치, 받을 수 없는 제어 줄(`protocol_fault`), 제어 출력 실패(`output_failed`), 쥔 것이 있을 때의 제어 EOF, 심장박동 만료(실행이 없어도), 엔진 내부의 실패. 유휴 벤치 연결의 끝 상태가 확인되지 않아도 2다(J75. 그 상태는 통전 기록부가 지닌다).
-  - 4(`Unconfirmed`, `src/stage_three.rs`의 `EngineCode`): 제어 상실이나 내부 실패가 끊은 실행의 접힌 끝 코드가 4이거나 내부 실패의 오류 코드가 4일 때. 다른 코드보다 먼저다(J76).
+  - 2(`Errored`): 프로토콜 판 불일치, 받을 수 없는 제어 줄(`protocol_fault`), 제어 출력 실패(`output_failed`), 쥔 것이 있을 때의 제어 EOF, 심장박동 만료(실행이 없어도), 실행을 쥐지 않은 차례의 엔진 내부의 실패(열린 벤치만 쥔 때도). 유휴 벤치 연결의 끝 상태가 확인되지 않아도 2다(J75. 그 상태는 통전 기록부가 지닌다).
+  - 4(`Unconfirmed`, `src/stage_three.rs`의 `EngineCode`): 제어 상실이 끊은 실행의 접힌 끝 코드가 4일 때, 내부 실패가 실행을 쥔 차례에 일어나 그 실행의 끝을 읽지 않았을 때(루프의 차례마다 `Ending::turn`이 실행을 쥐었는지 알린다. 꾸러미 FU3-FIX-C, main `c9fed135`, 리뷰 A-F6, 판정 J90), 내부 실패의 오류 코드가 4일 때. 다른 코드보다 먼저다(J76).
   - 앞에는 제어 EOF와 심장박동 만료가 실행을 끊어도 0이었다. 앱(`hbs_engine_client`, `hbs_station`)은 이 코드를 해석하지 않고 세션의 끝에 「종료 코드 N」으로 보인다.
 
 ## 2. 통로와 프로토콜
@@ -246,7 +246,7 @@ flowchart TD
 
 ### 4.8 결과와 기록 읽기와 내보내기
 
-1. 이력: `hbs_runs` `src/load.rs`가 백그라운드에서 `<프로젝트>\.hbstudio\runs`를 나열한다(`hbs_run_store::list_run_folders`).
+1. 이력: `hbs_runs` `src/load.rs`가 백그라운드에서 `<프로젝트>\.hbstudio\runs`를 나열한다(`hbs_run_store::list_run_folders`). 나열하지 못하면 `HistoryState::Failed`이고 그 까닭(`history_reason`)은 기록 폴더를 다시 싣지 않는다. 결과 패널은 `쓸 수 없음({기록 폴더}: {원인})`으로, AI 조작은 기록 폴더를 그 자리(프로젝트 안이면 상대 경로, 밖이면 `실행 기록`)로 말한다(꾸러미 FU3-FIX-A, main `899fadf5`, [hbs_control_mcp.md 7절](../interfaces/hbs_control_mcp.md#7-돌려주는-사실의-꼴과-언어)).
 2. 기록 하나: `hbs_run_store::fold_run_to_torn`(흐르는 읽기, 줄 상한) → `hbs_record`의 접기 → 결과 보기(`hbs_view_results`). 결과는 기록의 투영이다. 꼬리가 없으면 미완이다. 결과에서 원문 줄로 가는 것은 `hbstudio` `src/assembly_nav_line.rs`다.
 3. 내보내기(화면): `hbs_view_results` `src/view/export.rs` → `hbs_runs` `src/export.rs` → `hbs_run_store::write_export`. 원자 저장이고, 사람이 바꿔 쓰기에 동의하지 않으면 있는 파일을 덮지 않는다. 바이트는 `hbs export`와 같다.
 4. 내보내기(명령줄): `hbs export <실행 폴더> --format junit|csv|csv-lines` → `hbs_cli` `src/export.rs`. 실행 폴더의 `run.jsonl`과 그 위 폴더의 `inputs\`만 읽어 stdout에 쓴다. 테스트 id는 저장한 입력 사본에서 다이제스트를 확인하고 읽는다.
@@ -284,13 +284,14 @@ flowchart TD
 
 1. 에이전트의 `tools/call` → `hbs_control_mcp.exe`(`src/server.rs`)가 이름과 인자의 꼴만 보고(`hbs_wire::operate::Operation`) `operate.request`를 파이프로 보낸다.
 2. 앱 쪽 끝의 스레드 `hbs_control_mcp channel` → `hbs_assist` `src/operate/link.rs`의 `drive` → `src/operate/cards.rs`: 조작마다 카드 하나. 한 번에 하나이고 진행 중인 턴의 것만 받는다.
-3. `OperateEvent::Check` → `hbstudio` `src/assembly_operate.rs`(`operate_event`, `begin_check`): 사람의 명령과 같은 가용성 함수를 지나고, 그다음 경로 검사(`src/assembly_operate_paths.rs`: 프로젝트 밖과 대화 폴더 안의 경로를 거부)를 한다. 쓸 수 없으면 사람에게 보이는 그 이유를 그대로 `unavailable`로 돌려준다.
+3. `OperateEvent::Check` → `hbstudio` `src/assembly_operate.rs`(`operate_event`, `begin_check`): 사람의 명령과 같은 가용성 함수를 지나고, 그다음 경로 검사(`src/assembly_operate_paths.rs`: 프로젝트 밖과 대화 폴더 안의 경로를 거부)를 한다. 파일은 연 핸들(`hbs_files::HeldPath`)의 최종 위치로 판정하고, 조상 폴더의 재분석 지점 속성만으로는 거부하지 않으며, 거부의 까닭은 두 언어다(`held_refused`, 판정 J85). 쓸 수 없으면 사람에게 보이는 그 이유를 그대로 `unavailable`로 돌려준다.
 4. 승인: 조회와 안전 쪽(첫 정지, 일시 정지, 안전 상태로)은 승인이 없다. 바꿈, 실행, 벤치는 카드의 [허용]이나 [거부]를 기다린다. "이 대화에서 늘 허용"은 그 동작 하나를 그 대화 동안 허용한다. 설정 11(`agent_operations_without_approval`, 기본 꺼짐)이 켜지면 카드가 기다리지 않고 기록으로만 남는다.
 5. 수행: `OperateEvent::Perform` → `src/assembly_operate_act.rs`(바꿈), `src/assembly_operate_run.rs`(실행, 벤치, 안전 쪽), `src/assembly_operate_look.rs`와 `src/assembly_operate_check.rs`(조회) → 사람의 명령이 부르는 것과 같은 모델 메서드. 실행의 시작은 `run.start`에 `requested_by`를 싣고, 엔진은 그것을 기록 머리의 `started_by`에 적는다.
 6. AI가 시작하는 벤치 실행: 설정 11과 늘 허용과 상관없이 실행마다 사람의 확인이 뜬다. 무장되지 않은 벤치는 무장 대화상자, 사람이 무장한 세션은 벤치 실행 확인(`hbs_view_bench` `src/run_confirm.rs`)이다. 사람이 확인하기 전에는 엔진에 시작이 가지 않는다.
 7. 답: `performed`, `unavailable`, `refused`, `could_not_perform`, `withdrawn` 가운데 하나 → 파이프 → 서버 → MCP 결과. 수행의 결과는 그 동작이 화면에서 이룬 첫 사실까지다(실행은 엔진이 시작을 받아들인 때까지).
 
 - 지키는 규칙: DR-8. 사람만의 동작(무장 확인의 응답, 벤치 실행 확인, 변경 검토의 수락, 팩 설치와 허용, 허가 발급, 정지 유지, 두 번째 정지 같은 것)에는 도구가 없다.
+- 글의 자리(판정 J84, J91): 조작이 짓는 글은 열린 프로젝트(앱이 연 폴더) 아래의 자리를 상대 경로로(`hbs_files::relative_in`), 그 밖을 역할 이름으로(`src/assembly_operate_paths.rs`의 `role` 일곱, `hbs_view_run`의 `engine_place`의 `엔진 프로그램`·`엔진 폴더`), 인자로 고른 파일을 받은 인자로 말한다. 화면은 같은 실패를 경로로 보인다. 운영체제의 글만 그대로다([hbs_control_mcp.md 7절](../interfaces/hbs_control_mcp.md#7-돌려주는-사실의-꼴과-언어)의 「글의 자리」).
 - 규범: [설계 9장](../design/09-ai.md)의 「조작」, [ADR 0045](../adr/0045-ai-agent-operates-the-app.md), [hbs_control_mcp.md 3절](../interfaces/hbs_control_mcp.md#3-동작-표), [4절](../interfaces/hbs_control_mcp.md#4-승인과-설정-11), [5절](../interfaces/hbs_control_mcp.md#5-차례-턴-취소-끝), [8절](../interfaces/hbs_control_mcp.md#8-기록에서-시작한-쪽), [hbstudio.md 「AI 조작의 조립」](../interfaces/hbstudio.md#ai-조작의-조립-계약-59-adr-0045).
 - 검증: ACC-7.8~7.16 자동 시험으로 확인(창 없는 앱 시험, 재생 상대, 실장비 없음). 실제 에이전트와의 왕복과 실물 창은 소유자 확인 필요다.
 

@@ -171,7 +171,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | 무장과 무인 실행 허가 (FS-ENG-5, FS-ENG-11) | `hbs_engine`, `hbs_machine_store` | `crates/hbs_engine/src/arming.rs`, `crates/hbs_view_bench/src/approval.rs`, `crates/hbs_machine_store/src/write.rs` | [pure.md](pure.md#hbs_engine), [app.md](app.md#hbs_view_bench), [io.md](io.md#hbs_machine_store) |
 | 종료 경로의 안전 계획과 어댑터 호스팅 (FS-ENG-6, FS-ENG-14) | `hbs_engine`, `hbs_link` | `crates/hbs_engine/src/ladder.rs`, `crates/hbs_link/src/host.rs`, `crates/hbs_adapter/src/service/ending.rs` | [pure.md](pure.md#hbs_engine), [io.md](io.md#hbs_link), [io.md](io.md#hbs_adapter) |
 | 안전 상태로와 연결 없는 안전화 (FS-ENG-7, FS-ENG-8) | `hbs_shell`, `hbs_cli` | `crates/hbs_shell/src/keymap.rs`, `crates/hbs_station/src/recovery.rs`, `crates/hbs_cli/src/bench/recovery.rs` | [app.md](app.md#hbs_shell), [app.md](app.md#hbs_station), [io.md](io.md#hbs_cli) |
-| 제어 통로와 실행 입력 다이제스트 (FS-ENG-10, FS-ENG-13) | `hbs_cli`, `hbs_engine_client` | `crates/hbs_cli/src/engine_control.rs`(엔진의 끝 코드는 `Ending`과 `holds`의 한 판단, 꾸러미 FU3-ENG), `crates/hbs_engine_client/src/lib.rs`, `crates/hbs_cli/src/run_inputs.rs`. 전송의 사람 글은 `crates/hbs_rpc/src/said.rs` | [io.md](io.md#hbs_cli), [io.md](io.md#hbs_engine_client), [io.md](io.md#hbs_rpc) |
+| 제어 통로와 실행 입력 다이제스트 (FS-ENG-10, FS-ENG-13) | `hbs_cli`, `hbs_engine_client` | `crates/hbs_cli/src/engine_control.rs`(엔진의 끝 코드는 `Ending`과 `holds`의 한 판단, 꾸러미 FU3-ENG. 세션의 차례마다 실행을 쥐었는지를 `Ending::turn`이 적고, 실행을 쥔 차례의 내부 실패는 4다, 꾸러미 FU3-FIX-C, main `c9fed135`), `crates/hbs_engine_client/src/lib.rs`, `crates/hbs_cli/src/run_inputs.rs`. 전송의 사람 글은 `crates/hbs_rpc/src/said.rs` | [io.md](io.md#hbs_cli), [io.md](io.md#hbs_engine_client), [io.md](io.md#hbs_rpc) |
 | 벤치 실행 (FS-ENG-15) | `hbs_cli`, `hbs_engine` | `crates/hbs_cli/src/bench/drive.rs`, `crates/hbs_cli/src/bench/execute.rs`, `crates/hbs_engine/src/engine.rs` | [io.md](io.md#hbs_cli), [pure.md](pure.md#hbs_engine) |
 
 ### 3.8 시뮬레이션 (SIM)
@@ -242,7 +242,7 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | 기능 | 주된 크레이트 | 주된 파일 | 지도 |
 |---|---|---|---|
 | gate와 빌드 토큰 (FS-QLT-1, FS-QLT-2) | 없음(`tools/`) | `tools/gate.ps1`, `tools/policy/layers.json`, `tools/cargo.ps1`. 앱 실행 폴더는 `ops/build-app.ps1`, 그 고지문의 외부 패키지 목록은 `tools/third-party.ps1`(꾸러미 FU3-TOOL, FU3-LIC) | [tools/README.md](../../../tools/README.md) |
-| 반응성 측정과 프로세스 시험 도구 (FS-QLT-3, FS-QLT-4) | `hbstudio`, `hbs_testkit` | `crates/hbstudio/examples/studio_measure/main.rs`, `crates/hbs_testkit/src/supervisor.rs`, `crates/hbs_testkit/src/main.rs` | [app.md](app.md#hbstudio), [io.md](io.md#hbs_testkit) |
+| 반응성 측정과 프로세스 시험 도구 (FS-QLT-3, FS-QLT-4) | `hbstudio`, `hbs_testkit` | `crates/hbstudio/examples/studio_measure/main.rs`, `crates/hbs_testkit/src/supervisor.rs`(`supervise`, 그리고 같은 시험 프로세스의 다른 감독된 사례 없이 혼자 도는 `supervise_alone`), `crates/hbs_testkit/src/turns.rs`(그 차례, 꾸러미 FU3-CONF, main `baf777ae`), `crates/hbs_testkit/src/main.rs` | [app.md](app.md#hbstudio), [io.md](io.md#hbs_testkit) |
 
 ## 4. 고치는 법
 
