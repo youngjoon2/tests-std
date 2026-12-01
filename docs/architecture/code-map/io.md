@@ -1,6 +1,6 @@
 # 코드 지도: IO 크레이트, 창 없는 실행 파일, 시험 도구, 데이터 폴더
 
-main `20eff48` 기준. 이 파일의 개수(파일 수, 줄 수)는 모두 그 커밋의 트리에서 센 것이다. 줄 수는 `.rs` 파일의 줄 수 합이다. 예외는 [packs/std](#packsstd) 절의 `pack.toml` 행과 개정의 선례다: main `1b556ee`(꾸러미 LIC가 std를 0.7.1로 올렸다)의 트리로 맞췄다. 후속 정리 꾸러미(FU-GA `2dbda47`부터 FU-LIM `2461e1b`까지)가 바꾼 자리도 꾸러미 FU-DOC이 main `2461e1b`의 코드로 맞췄고 그 자리마다 꾸러미와 main 커밋을 적었다. 남은 후속의 정리(FU3-UI `0a89496`부터 FU3-LIC `7edf2ef`까지)가 바꾼 자리는 꾸러미 FU3-DOC이 main `7edf2ef`의 코드로 맞췄다. 개수는 다시 세지 않았다.
+main `20eff48` 기준. 이 파일의 개수(파일 수, 줄 수)는 모두 그 커밋의 트리에서 센 것이다. 줄 수는 `.rs` 파일의 줄 수 합이다. 예외는 [packs/std](#packsstd) 절의 `pack.toml` 행과 개정의 선례다: main `1b556ee`(꾸러미 LIC가 std를 0.7.1로 올렸다)의 트리로 맞췄다. 후속 정리 꾸러미(FU-GA `2dbda47`부터 FU-LIM `2461e1b`까지)가 바꾼 자리도 꾸러미 FU-DOC이 main `2461e1b`의 코드로 맞췄고 그 자리마다 꾸러미와 main 커밋을 적었다. 남은 후속의 정리(FU3-UI `0a89496`부터 FU3-LIC `7edf2ef`까지)가 바꾼 자리는 꾸러미 FU3-DOC이 main `7edf2ef`의 코드로 맞췄다. 개수는 다시 세지 않았다. 그 뒤의 병합(FU3-CONF `baf777ae`와 독립 리뷰 뒤의 고침 FU3-FIX-B `3495a78a`, FU3-FIX-C `c9fed135`, FU3-FIX-A `899fadf5`)이 바꾼 자리는 꾸러미 FU3-FIX-D가 main `899fadf5`의 코드로 맞췄고, 이때도 개수는 다시 세지 않았다.
 
 이 파일은 IO 계층 열둘, 창 없는 실행 파일 다섯, 개발 전용 `hbs_testkit`, 그리고 시험과 실행이 읽는 데이터 폴더 넷(`packs/`, `templates/`, `conformance/`, `fixtures/`)이 코드의 어느 파일에 있는지를 적는다. 지켜야 할 것(경로, 계층, DR-1~DR-8, I1~I15)은 [overview.md](../overview.md), 크레이트의 책임은 [설계 11장](../../design/11-modules.md), 계약 목록은 [interfaces.md](../interfaces.md)에 있다. 여기서는 되풀이하지 않고 가리킨다.
 
@@ -154,7 +154,7 @@ flowchart LR
 
 - 한 크레이트: `.\tools\cargo.ps1 test -p <크레이트> --all-features`. fixture 모듈이 `fixtures` 기능 뒤에 있어서 `--all-features`가 필요하다([fixtures/README.md](../../../fixtures/README.md)의 "Rust fixture").
 - 다른 패키지의 실행 파일을 띄우는 시험은 그 실행 파일이 먼저 지어져 있어야 한다. 목록은 `layers.json`의 `testBins.map`이다. 핵심 gate가 그것을 먼저 짓는다: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode core -Scope <scope.txt>`. 손으로 돌릴 때는 `.\tools\cargo.ps1 build -p <패키지> --bins --all-features`를 먼저 한다.
-- 프로세스를 띄우는 시험은 모두 `hbs_testkit::supervise` 아래에서 돈다(TS-11). 시험이 쓰는 폴더는 `target\testkit\` 아래의 `scratch_dir`다.
+- 프로세스를 띄우는 시험은 모두 `hbs_testkit::supervise` 아래에서 돈다(TS-11). 판정을 제품의 기한이 정하는 사례는 `hbs_testkit::supervise_alone`으로 같은 시험 프로세스의 다른 감독된 사례가 돌지 않는 동안 돈다(꾸러미 FU3-CONF, main `baf777ae`). 시험이 쓰는 폴더는 `target\testkit\` 아래의 `scratch_dir`다.
 - 크레이트마다 통합 시험 대상은 `tests/` 바로 아래의 `.rs` 파일 하나다(`layers.json`의 `integrationTests`. 예외는 없다: 마지막 예외였던 `hbs_rpc`의 셋을 꾸러미 FU-TOOL이 `tests/hbs_rpc.rs` 하나로 모았다, main `e7fef78`). 시험 모듈은 그 파일이 선언하는 하위 폴더에 있다.
 
 ## hbs_rpc
@@ -188,7 +188,7 @@ flowchart LR
 | `containment.rs` | 이 프로세스가 든 Job의 관찰 | `Containment`, `containment` |
 | `json.rs` | 얕은 객체 읽기(겹친 키 거부) | `object_fields`, `ObjectError` |
 | `error.rs` | 오류 값 | `Error`, `ErrorKind` |
-| `said.rs` | 이 크레이트의 값을 사람이 읽는 글로 짓는 한 곳(꾸러미 FU3-ENG, main `5c76336`): 오류(`<동작> · <세부>`, 경로와 받은 줄의 발췌. UTF-8이 아닌 발췌는 16진), 끝 사유(`Standard input closed` / `표준 입력이 닫힘` 들), 응답 없음, 회수, 버린 표준 오류 바이트와 메시지. 두 언어의 짝을 부르는 쪽의 고르개(`Labels`)로 고르고, 이 크레이트는 언어를 고르지 않는다. `Debug` 꼴이 없다. 엔진(`hbs_cli` 콘솔), 앱(`hbs_engine_client`, `hbs_assist`), 적합성(`hbs_link`)이 같은 낱말을 쓴다. 단위 시험이 있다 | `Labels`, `Error::said`, `EndReason::said`, `RequestError::said`, `Reaped::said`, `StderrLoss::said`, `DropCount::said`, `Event::said` |
+| `said.rs` | 이 크레이트의 값을 사람이 읽는 글로 짓는 한 곳(꾸러미 FU3-ENG, main `5c76336`): 오류(`<동작> · <세부>`, 경로와 받은 줄의 발췌. UTF-8이 아닌 발췌는 16진), 끝 사유(`Standard input closed` / `표준 입력이 닫힘` 들), 응답 없음, 회수, 버린 표준 오류 바이트와 메시지. 두 언어의 짝을 부르는 쪽의 고르개(`Labels`)로 고르고, 이 크레이트는 언어를 고르지 않는다. `Debug` 꼴이 없다. 엔진(`hbs_cli` 콘솔), 앱(`hbs_engine_client`, `hbs_assist`), 적합성(`hbs_link`)이 같은 낱말을 쓴다. `Error::said_with_paths`는 `said`와 같은 글에 오류의 경로(띄우기 검사의 프로그램이나 작업 폴더)를 부르는 쪽의 `show`가 고른 이름으로 싣는다: AI 조작의 글이 그 경로를 자리로 말한다(계약 59의 7절, 꾸러미 FU3-FIX-A 2회차, main `899fadf5`. 시험 `process.rs`의 `a_missing_working_folder_is_the_path_of_its_refusal`). 단위 시험이 있다 | `Labels`, `Error::said`, `Error::said_with_paths`, `EndReason::said`, `RequestError::said`, `Reaped::said`, `StderrLoss::said`, `DropCount::said`, `Event::said` |
 | `task.rs` | 이름 붙은 스레드에서 일 하나를 돌리고 결과를 future로 받기 | 내부 `background` |
 | `platform.rs`, `windows.rs`, `windows/identity.rs` | 플랫폼 몫: Windows의 Job, 띄우기, 핸들로만 하는 신원 관찰(프로세스 이름 검색 없음). Windows 밖은 지원 안 함 오류 | 내부 |
 | `mcp/mod.rs`, `mcp/wire.rs`, `mcp/tests.rs` | stdio MCP 클라이언트(초기화, `tools/list`, `tools/call`)와 개정별 MCP 전송 규칙, 단위 시험 | `McpClient`, `McpEvents`, `MAX_TOOLS`, `MAX_TOOL_PAGES` |
@@ -286,13 +286,13 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `codec.rs` | TOML 문서를 범위 있는 트리로. 무엇이 TOML인지는 `toml_edit`가 정하고, 범위는 계약 14의 규칙을 따른다 | `parse_toml`, `TomlError` |
 | `patch.rs` | 범위 패치: 편집 하나는 바꾼 바이트 범위 하나이고 그 밖은 그대로다 | `patch_set_value`, `patch_insert_key`, `patch_remove_key`, `patch_append_table`, `TomlScalar` |
 | `input.rs` | 실행 입력 파일의 정확한 바이트와 다이제스트, 경로 규칙, 읽기 오류와 그 두 언어 글. 넘은 한도는 값 `InputError::Limit { path, exceeded }`이고 `운영체제 원문`은 운영체제의 I/O 오류(`Read`)에만 붙는다(꾸러미 FU-LIM, main `2461e1b`) | `read_input`, `InputFile`, `InputError`, `resolve_sibling`, `profile_beside`, `profile_name_of` |
-| `limits.rs` | 입력 한도 표 하나(크기는 본문을 읽기 전에, 줄 길이는 UTF-8 확인 뒤에)와 넘은 한도의 값(`InputLimitExceeded`, 글은 `message_in`의 두 언어) | `INPUT_LIMITS`, `InputClass`, `read_input_limited`, `check_input_limits`, `InputLimitExceeded`, `TEXT_INPUT_BYTES_MAX`, `TEXT_INPUT_LINE_MAX` |
+| `limits.rs` | 입력 한도 표 하나(크기는 본문을 읽기 전에, 줄 길이는 UTF-8 확인 뒤에)와 넘은 한도의 값(`InputLimitExceeded`, 글은 `message_in`의 두 언어). `read_limited_file`은 열린 핸들을 `read_limited_exact`와 같은 한도로 읽는다(AI 조작이 고른 파일, 꾸러미 BB2-FIX-FN, main `9965fd4`) | `INPUT_LIMITS`, `InputClass`, `read_input_limited`, `read_limited_exact`, `read_limited_file`, `check_input_limits`, `InputLimitExceeded`, `TEXT_INPUT_BYTES_MAX`, `TEXT_INPUT_LINE_MAX` |
 | `digests.rs` | 다이제스트: 파일, 타입 집합, 팩, 레지스트리 내용, 실행 입력. 모두 `sha256:`과 소문자 16진수 64자 | `digest`, `registry_digest`, `pack_digest`, `registry_content_digest`, `run_inputs_digest` |
 | `run_inputs.rs` | 저장된 파일에서 실행 다이제스트의 입력을 계약 50의 차례로 짓기 | `collect_run_inputs`, `RunInputFiles`, `RunInputDigests` |
 | `excerpt.rs` | 한 바이트의 발췌: 줄, 열, 그 줄의 글 | `excerpt`, `excerpt_at`, `EXCERPT_WIDTH` |
 | `chain.rs` | `extends`로 잇는 DUT 프로필 사슬을 정확한 바이트로 읽기 | `read_profile_chain`, `ProfileChain`, `PROFILE_CHAIN_MAX` |
 | `decode_chain.rs` | 읽은 사슬(잎이 먼저)의 공통 복호 | `decode_profile_chain` |
-| `project.rs` | 프로젝트 뿌리(`hbstudio.toml`이 든 가장 가까운 폴더), 프로젝트 팩 자리, 기록 폴더 자리 | `find_project`, `project_pack_place`, `run_folder_place`, `PROJECT_FILE` |
+| `project.rs` | 프로젝트 뿌리(`hbstudio.toml`이 든 가장 가까운 폴더), 프로젝트 팩 자리, 기록 폴더 자리. `relative_in(root, path)`는 `path`가 폴더 `root` 아래이면 그 뒤의 이름들(`path`가 쓴 그대로)이고 아니면 `None`이다: 이름은 대소문자 없이 견주고, `\\?\` 접두어는 그 보통 꼴과 같은 드라이브·공유이며, `..`가 든 경로와 `root` 자신은 `None`이다. 디스크를 보지 않는다. AI 조작의 글이 열린 프로젝트의 자리를 이것으로 말한다(계약 59의 7절 「글의 자리」, 판정 J84, 꾸러미 FU3-FIX-A, main `899fadf5`). 단위 시험이 있다 | `find_project`, `project_pack_place`, `run_folder_place`, `relative_in`, `PROJECT_FILE` |
 | `discover.rs` | 제품, 사용자, 프로젝트 자리의 팩을 매니페스트로 찾기. 링크를 따라가지 않는다 | `discover_packs`, `PLACE_PACKS_MAX`, `MANIFEST_BYTES_MAX` |
 | `load.rs` | 레지스트리 부분 적재: 발견, 나열된 파일 읽기, 다이제스트, 타입 파일 해석. 선택과 복호는 `hbs_catalog::Registry::build` | `load_registry`, `load_registry_with_drivers`, `load_pack_test`, `read_pack_files` |
 | `driver_descriptors.rs` | 기술 파일 하나를 읽고 해석해 순수 복호기와 호스트 타입 검사에 건네기 | `LoadedRegistry`, `LoadedDescriptor`, `ProgramDriver` |
@@ -301,11 +301,11 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `image.rs`, `image/symbols.rs` | 이미지가 싣는 구간 읽기(ELF, Intel HEX, 선언한 바이너리)와 ELF 기호 | `image_segments`, `ImageFormat`, `IMAGE_BYTES_MAX`, `elf_object` |
 | `import.rs` | test 파일의 import 하나: 경로 규칙과 읽기 | `read_import`, `import_source` |
 | `kind.rs` | 파일 이름으로 문서 종류를 고르는 표(내용을 읽지 않는다) | `kind_of`, `FileKind` |
-| `save.rs` | 원자적 저장 하나(`hbs fmt`, 문서, PC 저장소가 함께 쓴다) | `prepare_save`, `save_file`, `SaveTarget`, `SaveFailure` |
+| `save.rs` | 원자적 저장 하나(`hbs fmt`, 문서, PC 저장소가 함께 쓴다). AI 조작이 고른 파일의 저장 `save_selected`는 고른 핸들을 비교와 교체에 쓰고(꾸러미 BB2-FIX-FN, main `9965fd4`), 기준은 비교하는 것 `SelectedBaseline`(`Unchanged`, `Absent`, `Seen`. `Replace`가 없다)만 받는다. `From`으로 `SaveBaseline`이 된다(꾸러미 FU3-FIX-A, main `899fadf5`). `delete_on_close`(Windows)는 DELETE 권한이 있는 핸들에 닫힐 때 지움을 건다. 단위 시험이 있다 | `prepare_save`, `save_file`, `save_selected`, `SelectedBaseline`, `SaveBaseline`, `delete_on_close`, `SaveTarget`, `SaveFailure` |
 | `save_version.rs` | 편집기가 쓰는 불투명 디스크 판 | `SaveVersion` |
 | `rename.rs` | 열린 핸들로 하는, 덮어쓰지 않는 이름 바꾸기 | `rename_handle_no_replace` |
 | `debugger_layout.rs` | 팩이 적은 디버거 대상의 사실(레지스터, 데이터 구역). 제품 이름에서 아무것도 추론하지 않는다 | `Layout`, `Register`, `DataRegion` |
-| `held_path.rs` | AI 조작에서 연 파일의 최종 위치와 부모 핸들을 유지 | `HeldPath` |
+| `held_path.rs` | AI 조작에서 연 파일의 최종 위치와 부모 핸들을 유지. 열지 못한 까닭은 값 `HeldPathError`(`System`, `NameChanged`, `NoParent`, `NoFileName`, `NotAFolder`)이고 `cause_in`이 두 언어의 까닭을 짓는다: `System`은 운영체제의 글, 나머지는 확인이 찾은 사실의 고정 글이다(판정 J85, 꾸러미 FU3-FIX-A, main `899fadf5`). 비공개 `open_with`는 최종 이름을 묻는 함수를 받아 시험이 그것을 바꿔 끼운다. `holds_a_folder`는 조상의 속성을 본다: 폴더 속성이 있으면 재분석 지점 속성이 함께 있어도 붙든다. 단위 시험이 있다 | `HeldPath`, `HeldPath::open`, `HeldPathError`, `HeldPathError::cause_in` |
 | `executable_pack.rs`, `executable_pack/install.rs`, `executable_pack/install/windows.rs` | 실행 드라이버 팩의 정확한 매니페스트·스크립트·탑재 파일 고정과, 사용자 폴더로의 설치 | `Files`, `Interpreter`, `VendorLibrary`, `install_to`, `INSTALL_BYTES_MAX` |
 | `fixtures/mod.rs` | 손 fixture(`fixtures` 기능 뒤) | `product_place`, `frozen_product_place`, `example_project`, `demo_project`, `ELF_ECU_A` |
 
@@ -438,7 +438,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 
 - `reach` 규칙이 이 크레이트를 `hbs_cli`만 링크하게 한다(DR-4).
 - `device.invoke`를 짓는 타입은 가드의 `CheckedCall`과 터널 전용 적합성 호출 둘뿐이다([설계 11장](../../design/11-modules.md), [quality-rules.md](../quality-rules.md)의 HB-11). `lib.rs`, `conformance.rs`, `fixtures.rs`의 `compile_fail` 문서 시험이 우회로를 막는다. 원시 호출 API를 더하지 않는다.
-- 적합성의 실패 글, 바이트 상대의 거부 글, 실행 준비·판정·벡터 자료의 거부 글은 프로세스의 콘솔 언어(`text::language()`, `hbs.exe`의 `--lang`) 하나로 짓는다. `conformance.rs`의 모듈 안 매크로 `human!`(영어 틀, 한국어 틀)이 `hbs_schema::human_format!`을 감싼다. 원인의 종류, 전송 낱말, 줄의 꼴, 드라이버와 시뮬레이터의 원문은 언어와 상관없이 그대로다(꾸러미 FU-ENG, main `6ca81d7`, [conformance.md](../../interfaces/conformance.md) 2절). 다른 크레이트의 값은 `Debug` 꼴이 아니라 그 글로 싣는다: 전송의 사건과 오류는 `hbs_rpc`의 `said`, 복호 오류는 `WireError::message_in`, 값과 양은 `words.rs`(꾸러미 FU3-ENG, main `5c76336`). 적합성 연결의 기한 `conformance/connection.rs`의 `LIMIT`(5 s)과 호출 4 s(`runner/calls.rs`)는 제품 상수이고, 제품 드라이버로 돌리는 적합성 시험은 부하가 크면 그 기한으로 실패할 수 있다(판정 J78, 알려진 한계).
+- 적합성의 실패 글, 바이트 상대의 거부 글, 실행 준비·판정·벡터 자료의 거부 글은 프로세스의 콘솔 언어(`text::language()`, `hbs.exe`의 `--lang`) 하나로 짓는다. `conformance.rs`의 모듈 안 매크로 `human!`(영어 틀, 한국어 틀)이 `hbs_schema::human_format!`을 감싼다. 원인의 종류, 전송 낱말, 줄의 꼴, 드라이버와 시뮬레이터의 원문은 언어와 상관없이 그대로다(꾸러미 FU-ENG, main `6ca81d7`, [conformance.md](../../interfaces/conformance.md) 2절). 다른 크레이트의 값은 `Debug` 꼴이 아니라 그 글로 싣는다: 전송의 사건과 오류는 `hbs_rpc`의 `said`, 복호 오류는 `WireError::message_in`, 값과 양은 `words.rs`(꾸러미 FU3-ENG, main `5c76336`). 적합성 연결의 기한 `conformance/connection.rs`의 `LIMIT`(5 s)과 호출 4 s(`runner/calls.rs`)는 제품 상수다. 그 기한에 판정이 기대는 프로세스 시험(`tests/conformance_process`, 그리고 `hbs_cli`의 `hbs pack test` 시험)은 같은 시험 프로세스의 다른 감독된 사례 없이 혼자 돈다(`hbs_testkit::supervise_alone`, 꾸러미 FU3-CONF, main `baf777ae`, 판정 J83. 앞에는 부하로 그 기한에 실패할 수 있는 알려진 한계였다, 판정 J78·J82). 다른 프로세스의 부하는 막지 않는다.
 - 적합성 상대는 드라이버의 코덱을 링크하지 않는다. 독립성과 이름 붙은 한계는 [conformance.md](../../interfaces/conformance.md) 3절이다. 적합성 통과는 자기 시뮬레이션과의 일치이고 실장비 검증이 아니다.
 - 스레드: `host.rs`, `worker.rs`. 한 끝점의 기다림이 다른 끝점을 막지 않는다.
 - `testBins.map`: `hbs_simhost`, `hbs_testkit`, `hbs_driver_std`.
@@ -454,7 +454,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | 실행 파일 | 없음 |
 | 계약 | 33d와 37(벤치 제어): [hbs_engine_client.md](../../interfaces/hbs_engine_client.md). 메시지는 [hbs_wire.md](../../interfaces/hbs_wire.md) 25절 |
 | 책임(설계 11장) | 모델 계층이 엔진에 닿는 유일한 길 |
-| `src` | 7 파일, 1573줄 |
+| `src` | 8 파일, 1808줄 |
 
 **의존.** 순수: [hbs_schema](pure.md#hbs_schema). IO: `hbs_rpc`, `hbs_wire`. 외부: `futures`. 쓰는 쪽: 모델의 [hbs_station](app.md#hbs_station), [hbs_runs](app.md#hbs_runs).
 
@@ -466,7 +466,8 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `requests.rs` | 요청: 악수(시뮬레이션, 벤치), 시작, 디버그 시작과 조작, 사람의 답, 멈춤, 심장박동, 내리기 | `handshake`, `handshake_bench`, `start`, `start_debug`, `debug_control`, `answer_person`, `stop`, `heartbeat`, `shutdown` |
 | `events.rs` | 엔진이 보낸 줄을 차례대로 사건으로. 통로 끝은 받은 줄을 다 준 뒤에 하나 | `next_event` |
 | `state.rs` | 클라이언트 상태: 진행 중 실행, 모니터, 디버그 토큰, 사람의 물음 | 내부 |
-| `types.rs` | 모델과 주고받는 값. 엔진이 쓴 메시지는 손대지 않는다. 사람의 글: `EngineEnd::detail_in`의 통로 끝과 `ClientError`의 통신 고장은 `hbs_rpc`의 `said`, `ProtocolFault`의 몸 고장은 `WireError::message_in` 뒤에 받은 줄이다(꾸러미 FU3-ENG, main `5c76336`. 이 크레이트가 따로 짓던 글과 `rpc_detail`은 없앴다) | `ClientEvent`, `ClientError`, `StartOutcome`, `EngineEnd`, `EngineEnd::detail_in`, `ProtocolFault` |
+| `types.rs` | 모델과 주고받는 값. 엔진이 쓴 메시지는 손대지 않는다. 사람의 글: `EngineEnd::detail_in`의 통로 끝과 `ClientError`의 통신 고장은 `hbs_rpc`의 `said`, `ProtocolFault`의 몸 고장은 `WireError::message_in` 뒤에 받은 줄이다(꾸러미 FU3-ENG, main `5c76336`. 이 크레이트가 따로 짓던 글과 `rpc_detail`은 없앴다). AI 조작의 글: `detail_with(lang, places)`가 같은 글을 짓되 엔진의 글(오류 답의 `message`·`detail`·`reason`, 받은 줄, 전송 오류의 발췌)과 전송 오류의 경로를 `Places`로 짓는다(꾸러미 FU3-FIX-E, 판정 J91). `detail_in`은 `Places::Written`이다 | `ClientEvent`, `ClientError`, `StartOutcome`, `EngineEnd`, `EngineEnd::detail_in`, `detail_with`, `ProtocolFault` |
+| `places.rs` | 엔진이 쓴 글 속 호스트 자리(판정 J91): 글이 적은 절대 경로를 찾아(그대로 쓴 꼴, `Debug`·JSON의 따옴표 글 꼴, 최종 이름, 공유) 부르는 쪽이 고른 이름으로 바꾼다. `Written`은 아무것도 바꾸지 않는다(사람의 화면) | `Places`, `Places::path`, `Places::engine`, `engine_words_with_paths` |
 | `bench.rs` | 벤치 제어 trait(관찰의 권위는 엔진이다. 잃은 답을 다시 보내지 않는다) | `BenchControl`, `manage_pack` |
 | `codec.rs` | 몸 코덱은 `hbs_wire`의 것이고, 여기서는 보고된 모르는 멤버만 본다 | 내부 |
 
@@ -478,7 +479,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 - `reach` 규칙: 모델 크레이트는 이 크레이트를 지나서만 `hbs_engine`에 닿는다. 대화와 검토 뷰(`hbs_view_conversation`, `hbs_view_review`)는 이 크레이트에 닿지 않는다.
 - `testBins.map`: `hbs_cli`, `hbs_simhost`, `hbs_testkit`. `tests/real/`은 실제 `hbs.exe`와 `hbs-sim.exe`를 띄운다.
 
-**시험.** 대상 `tests/hbs_engine_client.rs`와 `protocol`, `replay`(재생 상대의 손 대화록), `real`, `bench`, `credit`, `live`, `person`, `run_monitor`, `support`. fixture 폴더: `fixtures/s2`, `s3`, `s4`, `s5`, `s9`. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_engine_client --all-features`, 그리고 모델의 `hbs_station`, `hbs_runs`.
+**시험.** 대상 `tests/hbs_engine_client.rs`와 `protocol`, `replay`(재생 상대의 손 대화록), `real`, `bench`, `credit`, `live`, `person`, `run_monitor`, `support`. `tests/real/`의 `begin_cycle_debug`는 디버그 시작(`start_debug`)의 답을 심장박동을 제때 보내며 기다리고(`Lease::answered`) 그 `Lease`를 사례에 넘긴다(꾸러미 FU3-FIX-C, main `c9fed135`, 리뷰 C-F6). fixture 폴더: `fixtures/s2`, `s3`, `s4`, `s5`, `s9`. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_engine_client --all-features`, 그리고 모델의 `hbs_station`, `hbs_runs`.
 
 ## hbs_adapter
 
@@ -753,7 +754,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `fmt.rs` | `hbs fmt`: `hbs_script`의 표준 꼴로 저장, 또는 `--check` | `fmt`, `FmtCode` |
 | `export.rs` | `hbs export`: 저장한 기록과 내용 주소의 입력을 읽어 JUnit, CSV, 줄 단위 CSV | `export_record`, `Exported` |
 | `stage_three.rs` | 계약 52의 입구: 엔진 모드, 콘솔 실행, `pack`, `probe`, `safe`, 콘솔 신호. 엔진 모드의 끝 코드 `EngineCode`(`Closed` 0, `Errored` 2, `Unconfirmed` 4. 4는 꾸러미 FU3-ENG가 더했다) | `engine`, `engine_at`, `engine_stdio`, `run_console`, `pack_test`, `pack_enable`, `pack_list`, `probe`, `safe`, `ConsoleSignal`, `EngineCode` |
-| `engine_control.rs` | 엔진 모드의 제어 소유자: 제어 통로를 읽고 답한다. 장비 답을 기다리지 않고 기록을 쓰지 않는다. 끝 코드는 `serve`(판단)와 `serving`(세션)이 나눠, 제어 상실과 내부 실패를 모두 한 판단 `Ending`에 모은다: 통로 고장, 심장박동 만료, 쥔 것(`holds`: 끝을 알리지 않은 실행, 열린 벤치 연결)이 끊겼는지, 끊긴 실행의 접힌 코드가 4인지. 단위 시험 `ending_tests`(꾸러미 FU3-ENG, main `5c76336`, 판정 J73·J75·J76). 콘솔의 `Engine control: Unavailable (Transport message: …)` 줄은 `hbs_rpc`의 `said`다 | `error_message_in`, `Ending`, `holds` |
+| `engine_control.rs`, `engine_control/serve_tests.rs` | 엔진 모드의 제어 소유자: 제어 통로를 읽고 답한다. 장비 답을 기다리지 않고 기록을 쓰지 않는다. 끝 코드는 `serve`(판단)와 `serving`(세션)이 나눠, 제어 상실과 내부 실패를 모두 한 판단 `Ending`에 모은다: 통로 고장, 심장박동 만료, 쥔 것(`holds`: 끝을 알리지 않은 실행, 열린 벤치 연결)이 끊겼는지, 끊긴 실행의 접힌 코드가 4인지. 단위 시험 `ending_tests`(꾸러미 FU3-ENG, main `5c76336`, 판정 J73·J75·J76). 세션의 차례마다 `Ending::turn`이 엔진이 실행을 쥐었는지를 적고, 실행을 쥔 차례의 내부 실패는 그 실행의 끝을 읽지 않은 것이라 4로 끝난다(앞에는 2. 꾸러미 FU3-FIX-C, main `c9fed135`, 리뷰 A-F6, 판정 J90). `serve_tests.rs`는 이 시험 실행 파일의 프로세스를 엔진으로 띄워 `serve`를 지나는 프로세스 시험 `an_internal_failure_while_a_run_is_held_ends_the_engine_with_4`다(실행 갱신의 차례를 어기는 실행 일꾼). 콘솔의 `Engine control: Unavailable (Transport message: …)` 줄은 `hbs_rpc`의 `said`다 | `error_message_in`, `Ending`, `Ending::turn`, `holds` |
 | `engine_output.rs` | 엔진 모드의 stderr: 한도 있는 큐와 따로 도는 쓰기 스레드 | `EngineDiagnostics` |
 | `run_bridge.rs`, `run_bridge/debug.rs`, `run_bridge/person.rs` | 제어 소유자와 실행 일꾼 하나 사이의 한도 있는 통신: 진행, 디버그 조작, 사람의 물음과 답 | 내부 |
 | `monitor.rs` | 받은 관찰을 모니터 묶음으로 투영(벤치 연결과 시뮬레이션 실행이 함께 씀). 읽기를 계획하지 않는다 | 내부 |
@@ -815,6 +816,8 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | 공용 | `support` | 경로, 설치 배치, 프로젝트 파일 |
 
 - 실행이나 열린 벤치를 기다리는 프로세스 시험의 제어 쪽은 앱처럼 0.5 s마다 심장박동을 제때 보낸다(진행 사건이 이어져도, 답이나 상대의 바이트를 기다리는 동안에도. `tests/control`, `tests/fx_stop`, `fx_pause`, `fx_start`, `fx_ask2`, `fx_live`, `fx_simmon`, `tests/gate/rehearsal.rs`, `tests/bench_run/interactive`의 `Client::journal_line`과 `Client::received`). 심장박동 만료를 보는 사례만 보내지 않는다. 기록을 쓰지 못해 세션이 스스로 끝나는 사례는 `Client::until_closed`로 닫힘을 본 뒤 입력을 닫는다. 데모 팩의 응답 기한 200 ms에 기대는 `recovery` 셋은 그 기한을 늘린 복사본(`Case::patient_driver`)으로 돈다(꾸러미 FU3-ENG, [hbs_cli.md](../../interfaces/hbs_cli.md)의 「꾸러미 FU3-ENG」).
+- 사건이 정하는 시험(꾸러미 FU3-FIX-C, main `c9fed135`, 리뷰 C-F5~C-F8, [hbs_cli.md](../../interfaces/hbs_cli.md)의 「꾸러미 FU3-FIX-C」). `tests/control`의 `lost_control`은 입력을 곧바로 닫는 사례 밖에서는 입력의 끝 사례도 심장박동 사례도 시뮬레이터의 준비 줄까지 심장박동을 제때 보내고, 심장박동 사례는 그 뒤에 보내지 않는다(앞에는 심장박동 사례가 처음부터 보내지 않았다). `an_unread_control_pipe_cannot_block_the_run_safety_worker`의 입력은 첫 요청이 엔진이 모르는 메서드(그 바이트 그대로의 답이 파이프보다 크다)이고 그 뒤는 실행을 쥔 동안 `busy`로 거부되는 `engine.shutdown`이며, 요청마다 심장박동이 따른다. 그래서 엔진이 받기 큐(사건 16개, `hbs_rpc::EVENT_CAPACITY`)를 따라가고 세션은 보내기 큐가 차서(`output_failed`) 끝난다. `tests/bench_run/interactive.rs`의 `Client::journal_line(path, awaited, matches)`는 기다리는 줄의 이름 `awaited`를 받고, `JOURNAL_WAIT`(= `support::PROGRAM.case`, 60 s) 안에 그 줄이 오지 않으면 일지 경로와 그 이름으로 실패한다.
+- 판정을 제품의 기한이 정하는 적합성 시험(`hbs pack test`의 `tests/pack_commands`, `tests/fx_conf`)은 `support::supervised_alone`(`hbs_testkit::supervise_alone`)으로 같은 시험 프로세스의 다른 감독된 사례 없이 혼자 돈다(꾸러미 FU3-CONF, main `baf777ae`, 판정 J82·J83).
 
 fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자리는 `hbs_files::fixtures::product_place()`로 받는다. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_cli --all-features`(먼저 `testBins.map`의 실행 파일을 짓는다), 그리고 `hbs_engine_client`, 앱의 `hbstudio` 시험.
 
@@ -890,7 +893,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
 | `main.rs` | 적재, 신원, `hbs_adapter::serve`. 적재 실패도 프로토콜 답 하나로 | |
-| `load.rs` | 인자, 나열된 팩 바이트와 선언한 타입. 의미 검증은 호스트에 남는다. 읽지 못한 글은 `Debug` 꼴이 아니다(꾸러미 FU3-ENG, main `5c76336`): 매니페스트는 `manifest read: ` 뒤에 `InputError::message_in`의 글(`<경로> · <크기와 한도의 글>`이나 `<경로> · OS message: <원문>`), TOML이 아니면 `TomlError::message_in`, 디코더의 발견은 `<종류> <시작>..<끝>: <메시지>`, 나열한 파일은 `<파일>: <까닭>`. 드라이버는 언어를 고르지 않아 영어다. `type declarations: {:?}` 하나는 남았다 | `arguments`, `load`, `Loaded` |
+| `load.rs` | 인자, 나열된 팩 바이트와 선언한 타입. 의미 검증은 호스트에 남는다. 읽지 못한 글은 `Debug` 꼴이 아니다(꾸러미 FU3-ENG, main `5c76336`): 매니페스트는 `manifest read: ` 뒤에 `InputError::message_in`의 글(`<경로> · <크기와 한도의 글>`이나 `<경로> · OS message: <원문>`), TOML이 아니면 `TomlError::message_in`, 디코더의 발견은 `<종류> <시작>..<끝>: <메시지>`, 나열한 파일은 `<파일>: <까닭>`. 드라이버는 언어를 고르지 않아 영어다. `type declarations: {:?}` 하나는 남았다. TOML이 아닌 나열한 파일의 글 `<파일>: TOML syntax <시작>..<끝> · parser message: <메시지>`(해석기가 범위를 주지 않으면 자리 없음)는 도움 함수 `syntax`가 짓고, 단위 시험은 손으로 지은 값만 쓴다(해석기를 돌리지 않는다. 꾸러미 FU3-FIX-C, main `c9fed135`, 리뷰 C-F23) | `arguments`, `load`, `Loaded` |
 | `driver.rs` | 드라이버: `hbs_adapter`의 `Device` 구현, 열기와 제어 | `Driver` |
 | `config.rs` | 주소와 설정을 명시적으로 고르기(짐작한 전송이나 암묵의 시리얼 값 없음) | `OpenConfig`, `Address`, `open` |
 | `action.rs` | 고른 끝점, 멤버, 선언한 데이터 타입만 묶기 | `Action`, `Reply` |
@@ -1008,8 +1011,9 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 
 | 파일 | 하는 일 | 대표 |
 |---|---|---|
-| `lib.rs` | 표면 | `supervise`, `Limits`, `Role`, `run_bounded`, `start_bounded`, `scratch_dir`, `TestSignal`, `loopback_peer` |
-| `supervisor.rs` | 한도 있는 감독기(TS-11): 시험 사례 하나가 자기 Windows Job 안의 일꾼 프로세스로 다시 돌고, 일꾼이 통과해야 통과한다 | `supervise`, `Limits`, `Role` |
+| `lib.rs` | 표면 | `supervise`, `supervise_alone`, `Limits`, `Role`, `run_bounded`, `start_bounded`, `scratch_dir`, `TestSignal`, `loopback_peer` |
+| `supervisor.rs` | 한도 있는 감독기(TS-11): 시험 사례 하나가 자기 Windows Job 안의 일꾼 프로세스로 다시 돌고, 일꾼이 통과해야 통과한다. 감독 쪽은 일꾼을 띄우기 전에 시험 프로세스의 차례를 받는다: `supervise`는 공유 차례, `supervise_alone`은 혼자 차례다(꾸러미 FU3-CONF, main `baf777ae`). 차례를 기다린 시간은 사례 한도에 들지 않는다 | `supervise`, `supervise_alone`, `Limits`, `Role` |
+| `turns.rs` | 시험 프로세스 하나의 감독된 사례들의 차례(꾸러미 FU3-CONF): 공유 차례끼리는 함께 쥐고, 혼자 차례는 쥔 차례가 없을 때 하나씩 받는다. 혼자 차례가 기다리거나 쥐어진 동안 새 공유 차례는 기다려서, 뒤에 온 공유 사례가 혼자 사례를 밀어내지 않는다. 기다림은 차례를 돌려주는 사건으로 끝나고(시계 없음), panic한 사례의 차례도 돌아온다. 다른 시험 프로세스는 막지 않는다. 단위 시험이 있다 | 내부 `Turns`, `Sharing`, `TURNS` |
 | `job.rs` | Windows Job 객체: 감독기와 `run_bounded`의 소유 나무. 완료 메시지 대신 구성원 목록을 본다 | 내부 |
 | `bounded.rs` | 감독된 일꾼에서 프로그램 하나를 인자 벡터로 한도 있게 돌리기 | `run_bounded`, `run_unread_stdout`, `Bounded` |
 | `started.rs` | stdout 표지 뒤에 뿌리만 끝낼 수 있는 한도 있는 나무 | `start_bounded`, `Started` |
@@ -1021,9 +1025,9 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 | `peer.rs` | 재생 상대의 파일 규칙: 대본 꼴, 지시, 종료 코드 | `script_path`, `journal_path`, `SCRIPT_FORMAT`, `EXIT_BEYOND_SCRIPT`, `DIRECTIVE_CAPTURE` |
 | `main.rs`, `replay_script.rs` | `hbs-peer.exe`: k번째로 받은 줄에 대본의 k번째 요청 줄의 답 줄을 원시 바이트로 답하고 그 뒤의 지시를 따른다. JSON을 모른다. `replay_script.rs`는 대본의 바이트 문법 | |
 | `measurement.rs` | 창 없는 측정 프로그램이 함께 쓰는 통계와 빌드 식별 | `Stats`, `commit` |
-| `t32_standin.rs` | 계약 40 ABI의 독립 상대(시험 라이브러리 안의 상태만, 벤더 코드 없음, 포트와 장비 없음) | |
+| `t32_standin.rs` | 계약 40 ABI의 독립 상대(시험 라이브러리 안의 상태만, 벤더 코드 없음, 포트와 장비 없음). 호출은 시험이 고른 것(`trace32-test.fault`)을 먼저 읽고 그 뒤에 사건 줄(`trace32-test.events`)을 쓴다: 사건을 본 시험이 쓴 다음 선택은 다음 호출을 바꾸고 이 호출을 바꾸지 않는다(꾸러미 FU3-CONF, main `baf777ae`) | |
 
-**입구.** 프로세스를 띄우는 시험은 `supervise`로 감싸고, 안에서 `run_bounded`나 `start_bounded`로 띄우고, `scratch_dir`에 쓴다. 상대가 필요하면 `hbs-peer.exe`와 `peer::script_path`, 바이트 상대는 `loopback_peer`.
+**입구.** 프로세스를 띄우는 시험은 `supervise`로 감싸고, 안에서 `run_bounded`나 `start_bounded`로 띄우고, `scratch_dir`에 쓴다. 판정을 제품의 기한이 정하는 사례는 `supervise` 대신 `supervise_alone`으로 감싼다([hbs_testkit.md](../../interfaces/hbs_testkit.md) 18절). 상대가 필요하면 `hbs-peer.exe`와 `peer::script_path`, 바이트 상대는 `loopback_peer`.
 
 **주의.**
 
