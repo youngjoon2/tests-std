@@ -3245,7 +3245,7 @@ function Test-PackageApp($Fixture, $Layout, $Notices, $Drivers) {
                 if (-not (Test-SameList $listing.Files $appFiles)) { $problems += "the ZIP's files are not those of target\app\ ($($listing.Files.Count) and $($appFiles.Count))" }
                 if (@($listing.Names | Where-Object { $_.Contains('\') }).Count -gt 0) { $problems += "an entry name holds \: $(Format-Items $listing.Names)" }
                 if (@($listing.Files | Where-Object { $_.StartsWith('DEV-BUILD.txt ', [StringComparison]::Ordinal) }).Count -gt 0) { $problems += 'the ZIP holds DEV-BUILD.txt' }
-                $want = (Get-Sha256Hex $zip) + "  $name"
+                $want = (Get-Sha256Hex ([IO.File]::ReadAllBytes($zip))) + "  $name"
                 $sums = "$zip.sha256"
                 if (-not (Test-Path -LiteralPath $sums -PathType Leaf)) { $problems += "there is no $name.sha256" }
                 elseif ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($sums)) -cne $want) { $problems += "$name.sha256 holds '$([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($sums)))', not '$want'" }
@@ -3319,11 +3319,6 @@ function Test-PackageApp($Fixture, $Layout, $Notices, $Drivers) {
     }
 }
 
-function Get-Sha256Hex([string]$Path) {
-    # The SHA-256 of the file $Path in lowercase hex.
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try { return ([BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($Path))).Replace('-', '')).ToLowerInvariant() } finally { $sha.Dispose() }
-}
 
 function Test-CmdEntry {
     $fixture = New-CmdFixture
