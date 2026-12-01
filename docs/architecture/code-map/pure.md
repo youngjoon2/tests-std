@@ -451,7 +451,7 @@ flowchart TD
 | `sequence.rs` | 범위 안 줄의 차례가 쥐는 것: `energize-unset`, `left-held`, `stop-without-start`, `start-duplicate` | (내부) `LineWalk`, `Owner` | 4.13 |
 | `node.rs` | 계획의 노드: 실행 줄마다 무엇이 되는지, 창, 판정 줄, 값, 실행이 채우는 이름 | `PlanNode`, `PlanNodeKind`, `PlanValue`, `PlanWindow`, `WindowAnchor`, `Observation`, `PlanTestExpr`, `SlotId`, `Invoke` | 3 |
 | `plan.rs` | 계획 IR과 실행 전 문. 필드가 비공개라 이 크레이트 밖에서 계획을 짓거나 바꾸지 못한다 | `Plan`(`into_runnable`), `RunnablePlan`, `PlanRole`, `PlanTest`, `FileScope`, `SourceMap`, `RoleSafe` | 2, 3, 6.1 |
-| `kind.rs` | 결합 층 지적의 고정 이름과 심각도, 파일 하나의 결합이 모으는 지적 | `PlanKind` | 4.9, 4.12 |
+| `kind.rs` | 결합 층 지적의 고정 이름과 심각도, 파일 하나의 결합이 모으는 지적. 종류는 매크로 `kinds!`의 선언 하나에 철자와 함께 있고, 그 선언에서 `PlanKind::ALL`(모든 종류, 선언의 차례로 한 번씩)과 `as_str`이 생긴다. 그래서 `ALL`은 종류를 빠뜨리지 못한다. 종류를 손 목록으로 아는 시험은 그 목록을 `ALL`에 댄다(꾸러미 BB3-FIX-PROP, 판정 J108. 시험 `tests/scenarios/binding/properties`의 `the_list_of_kinds_holds_every_kind_of_the_crate`) | `PlanKind`, `PlanKind::ALL`, (내부) `kinds!` | 2, 4.9, 4.12 |
 | `message.rs` | 줄에서 낱말이 오는 지적의 사람이 읽는 문장. 설계 6.9절의 줄이 규범이다 | (내부) `unresolved_type`, `unit_missing` | 4.13.3 |
 | `limits.rs` | 계획의 상한. 넘은 파일은 그 지적을 받고, 계획을 몰래 자르지 않는다 | `MAX_REPEAT`, `MAX_LOOP_DEPTH`, `MAX_EACH_VALUES`, `MAX_PLAN_NODES` | 4.10 |
 | `record_lines.rs` | 한 테스트가 기록 한 개에 담기는 줄보다 많이 쓸 것을 실행 전에 알린다. 아래로만 센다 | `warn_record_lines` | 4.12 |

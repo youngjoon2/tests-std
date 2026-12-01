@@ -166,7 +166,8 @@ pub struct Preflight { pub refusals: Vec<Refusal>, pub notes: Vec<Refusal>, pub 
 pub struct Refusal { pub kind: PreflightKind, pub source: Option<SourceMap>, pub subject: String }
 #[non_exhaustive] pub enum PreflightKind { CannotSimulate, DutModelMissing, ImageMissing, ImageUnreadable,
     ImageDigestMismatch, ImageOutsideRegions, ImageNoSegments, IdentifyUnbound, RoleNotWired,
-    DriverTypeMismatch, GroupNotOffered, DriverNotEnabled, NotSupportedYet }     // + Copy. 행 r1이 둘을 더했다
+    DriverTypeMismatch, GroupNotOffered, DriverNotEnabled, VerificationUnavailable, CodeHostUnavailable,
+    TestNameAmbiguous, ModelRoleUnknown, ModelNameUnknown }                       // + Copy. 행 r1이 둘을 더했다. NotSupportedYet은 뒤에 없어짐(S47-X, S5-N4)
 impl PreflightKind { pub fn as_str(&self) -> &'static str; }                    // 행 j0. 진짜(6.3절)
 pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight; // 실제(R), S2-N9b
 pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile, selection: &Selection) -> Vec<Refusal>;   // S2-RF-N 행 r1, 6.4절. FX-GEN2: 선택
@@ -180,12 +181,13 @@ pub fn identity_check(condition: &Condition, plan: &Plan, registry: &Registry) -
 
 // 진단 종류 (kind.rs)
 pub enum PlanKind { /* 4.12절의 표 */ }                                          // + Copy
-impl PlanKind { pub fn as_str(&self) -> &'static str; pub fn severity(self) -> Severity; }
+impl PlanKind { pub const ALL: &[PlanKind]; pub fn as_str(&self) -> &'static str; pub fn severity(self) -> Severity; }   // ALL: BB3-FIX-PROP
 ```
 
 - `Plan`과 `RunnablePlan`의 필드는 비공개다. 계획을 부분에서 짓거나 고치는 공개 함수는 없다. 계획을 짓는 것은 `build`, `build_run`과 `fixtures`뿐이다. `RunnablePlan::with_images`는 이미지 사실만, `with_selected`는 고른 테스트만 바꾼다(행 j0).
 - 이 계약의 타입에는 `Display` 구현이 없다. 진단의 `message`는 그 진단을 낸 크레이트의 것이다: 결합의 진단은 이 크레이트가, 그대로 옮겨 오는 스크립트의 진단은 `hbs_script`가 쓴다. 그 글은 계약이 아니다(4.9절). 사람이 읽는 계획의 글은 `render`(5절)다.
-- `PlanKind::NotSupportedYet`은 코드 명령(설계 5장, 계약 39)에만 쓴다(계획 C-7, 부록 A 4.6절의 9): 조건과 `let`의 원천 `call …`이다. S2-N9a 앞에는 결합이 아직 계획하지 않던 꼴에도 썼다(4.2절). 철자는 `hbs_script`의 같은 갈래와 같다.
+- `PlanKind::NotSupportedYet`(`not-supported-yet`)은 뒤에 없어짐(S47-X, S5-N4). 그 전에는 코드 명령(설계 5장, 계약 39)에만 썼다(계획 C-7, 부록 A 4.6절의 9): 조건과 `let`의 원천 `call …`이다. S2-N9a 앞에는 결합이 아직 계획하지 않던 꼴에도 썼다(4.2절). 철자는 `hbs_script`의 같은 갈래와 같았다(그 갈래도 없어졌다, `hbs_script.md` 16.3절). S5-N4가 결합에 코드 명령을 넣으면서(「5단계 계약 39 · 코드 명령」 절) 같은 자리의 종류는 `PlanKind::CallOutputUnavailable`(`call-output-unavailable`)이 되었다. 조건이나 `let`의 원천 `call NAME`에서 읽을 출력 하나가 정해지지 않으면 그 줄에 선다(4.12절).
+- `PlanKind::ALL`은 이 크레이트의 모든 종류를 선언의 차례로 한 번씩 든다(꾸러미 BB3-FIX-PROP, 판정 J108). `kind.rs`는 종류를 한 자리에서 철자와 함께 선언하고, 그 선언에서 `ALL`과 `as_str`이 함께 생긴다. 그래서 `ALL`은 종류를 빠뜨리지 못한다. 종류를 제 손 목록으로 아는 시험은 그 목록을 `ALL`에 대어 본다(`tests/scenarios/binding/properties`의 `the_list_of_kinds_holds_every_kind_of_the_crate`). 종류가 더해졌는데 손 목록이 그것을 빠뜨리면 무작위 입력이 그 종류에 닿기를 기다리지 않고 그 시험이 실패한다. 손 목록이 `source-not-sampled`를 빠뜨려 VENDOR의 gate가 실패한 가장 작은 생성 파일은 같은 모듈의 고정 사례다(`the_smallest_file_the_vendor_gate_failed_on_keeps_the_properties`).
 
 ### 2.1 넓힘의 골격과 모양 바뀜
 
@@ -207,7 +209,7 @@ impl PlanKind { pub fn as_str(&self) -> &'static str; pub fn severity(self) -> S
 | `PlanKind`에 계약 25의 종류(4.12절). `severity()`가 공개 | 없음(`PlanKind`를 빠짐없이 가리는 하류의 `match`는 없다) |
 
 - `hbs_engine`은 계약 21의 꼴만 돌린다. `src/fit.rs`가 계획을 엔진 자신의 1단계 모양(`Role`, `Invoke`, `Window`, `Observer`, `Observation`, `TestExpr`)으로 낮추고, 그 밖의 꼴(파일 범위의 `setup`·`teardown`, 둘째 창, 지연, `full`, `never`, `hold`, `let`, 쓴 그대로가 아닌 값, 레벨이 아닌 읽기, 위치나 안전 상태가 없는 역할, 머리의 감시·건너뜀·`on fail continue`)이 든 계획은 "이 단계에 없음"(`EngineError::NotInThisStage`, 행 i1, `hbs_engine.md` 16.2절)이다. 1단계의 꼴 가운데 선언과 맞지 않는 계획만 1단계처럼 `ContextMismatch`(계획의 첫 역할이나 프로필 이름)다. `src/run.rs`와 `src/judge.rs`는 그 모양을 쓴다. 그 꼴의 실행은 계약 29d(행 i1)와 S2-N14다.
-- 넓힘이 바꾼 1단계 시험은 이름 하나뿐이다: `tests/cases/`의 사례 `later_forms_have_the_script_findings_only`가 `later_forms_are_not_supported_yet_by_the_binding`이 되었다. S2-N4a 뒤로 그 꼴에는 스크립트의 진단이 없고 결합의 `not-supported-yet`만 있다(꾸러미 S2-C 결정 16절). 기대는 그대로다.
+- 넓힘이 바꾼 1단계 시험은 이름 하나뿐이다: `tests/cases/`의 사례 `later_forms_have_the_script_findings_only`가 `later_forms_are_not_supported_yet_by_the_binding`이 되었다. S2-N4a 뒤로 그 꼴에는 스크립트의 진단이 없고 결합의 `not-supported-yet`만 있다(꾸러미 S2-C 결정 16절). 기대는 그대로다. (결합의 `not-supported-yet`은 뒤에 없어짐(S47-X, S5-N4). 4.12절.)
 
 ## 3. 계획 IR
 
@@ -299,7 +301,7 @@ impl PlanKind { pub fn as_str(&self) -> &'static str; pub fn severity(self) -> S
 - `test` 줄마다 `PlanTest` 하나. 테스트 범위의 `setup`, 본문, `teardown`의 줄이 각 목록이 된다. 머리 줄(`id`, `tags`, `duts`, `needs`, `on fail`, `watch`)은 4.10절의 7과 14다. 머리 줄이 없으면 값은 비고 `on_fail`은 `Stop`이다.
 - 파일 범위의 `setup`, `teardown`은 그 파일 범위(`FileScope`)의 목록이다(3.1절).
 - `about`과 `hbt` 줄은 노드가 되지 않는다. 스크립트가 `Broken`, `Uninterpreted`로 둔 줄은 노드가 되지 않고 진단을 새로 받지 않는다: 스크립트의 진단이 그대로 계획에 온다.
-- **뒤 계약의 꼴(꾸러미 S2-C 계획 W-2, W-4).** S2-N9a 앞에 결합이 줄, 조건, 값의 `not-supported-yet`으로 답하던 꼴(계약 22의 새 줄 종류, 벤더 동작, 머무름 `for D`, 읽기의 인자, `$`인 원천, 원천만 쓴 조건, `contains`, `matches`, 문자열, 허용 오차, `0x`·`0b` 수, 바이트, `$` 참조, 맨 앞 값)은 S2-N9a가 묶는다(4.10절). 남은 것은 코드 명령의 `not-supported-yet` 하나다(2절). 그 꼴을 박아 둔 시험(`tests/cases`, `tests/handover`, `tests/safe_forms`, `tests/properties`)은 S2-N9a가 새 답으로 옮겼다(13.4절).
+- **뒤 계약의 꼴(꾸러미 S2-C 계획 W-2, W-4).** S2-N9a 앞에 결합이 줄, 조건, 값의 `not-supported-yet`으로 답하던 꼴(계약 22의 새 줄 종류, 벤더 동작, 머무름 `for D`, 읽기의 인자, `$`인 원천, 원천만 쓴 조건, `contains`, `matches`, 문자열, 허용 오차, `0x`·`0b` 수, 바이트, `$` 참조, 맨 앞 값)은 S2-N9a가 묶는다(4.10절). 남은 것은 코드 명령의 `not-supported-yet` 하나였다(2절). 그것도 뒤에 없어짐(S47-X, S5-N4): 결합이 코드 명령을 묶고, 출력 하나가 정해지지 않는 원천 `call …`은 `call-output-unavailable`이다(4.12절). 그 꼴을 박아 둔 시험(`tests/cases`, `tests/handover`, `tests/safe_forms`, `tests/properties`)은 S2-N9a가 새 답으로 옮겼다(13.4절).
 - 테스트가 하나도 없는 파일은 테스트가 없는 계획이다. 진단이 없으면 돌 수 있다.
 
 ### 4.3 동작 줄
@@ -478,7 +480,7 @@ impl Listed<'_> { pub fn name(&self) -> &Name; }
 | `eq-needs-tolerance` | error | 양에 허용 오차 없는 `==`, `!=` | 연산자 |
 | `window-from-send` | warning | 지연 없이 동작 줄에 붙은 창의 `always`. 계약 25: `never`도 | 키워드 |
 | `duration-not-whole-ns` | error | ns의 정수배가 아닌 시간 | 값 |
-| `not-supported-yet` | error | 코드 명령(설계 5장, 계약 39): 조건과 `let`의 원천 `call …`. S2-N9a 앞에는 1단계의 결합이 계획하지 않던 꼴(4.2절)이었다 | 그 줄의 노드 범위 |
+| `call-output-unavailable` | error | 조건이나 `let`의 원천 `call NAME`에서 읽을 출력 하나가 정해지지 않는다: 레지스트리가 그 이름의 명령을 찾지 못하거나 둘 이상 찾았거나, 찾은 명령이 코드 명령이 아니거나 출력을 정확히 하나 선언하지 않았다(계약 39, S47-X의 S5-N4, `src/observe.rs`). 이 자리의 `not-supported-yet`(코드 명령. S2-N9a 앞에는 1단계의 결합이 계획하지 않던 꼴, 4.2절)은 뒤에 없어짐(S47-X, S5-N4) | 그 줄의 노드 범위 |
 
 계약 25가 더한 종류(정확한 규칙은 정적 검사의 절이 적는다. 4.13절):
 
@@ -846,12 +848,14 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 | `DriverTypeMismatch` | `driver-type-mismatch` |
 | `GroupNotOffered` | `group-not-offered` |
 | `DriverNotEnabled` | `driver-not-enabled` |
-| `NotSupportedYet` | `not-supported-yet` |
+| `VerificationUnavailable` | `verification-unavailable` |
+| `CodeHostUnavailable` | `code-host-unavailable` |
 | `TestNameAmbiguous` | `test-name-ambiguous` |
 | `ModelRoleUnknown` | `model-role-unknown` |
 | `ModelNameUnknown` | `model-name-unknown` |
 
-- 철자는 진단 종류(4.12절)처럼 소문자와 `-`다. `not-supported-yet`은 결합의 같은 철자와 같은 글이고 둘을 가르는 것은 단계다: 결합의 진단은 `refused`의 `diagnostics`에 층과 함께, 사전 점검의 거절은 `refusals`에 층 없이 선다.
+- 철자는 진단 종류(4.12절)처럼 소문자와 `-`다. `test-name-ambiguous`는 결합의 종류와 철자가 같고 둘을 가르는 것은 단계다: 결합의 진단은 `refused`의 `diagnostics`에 층과 함께, 사전 점검의 거절은 `refusals`에 층 없이 선다.
+- 이 표의 `NotSupportedYet`(`not-supported-yet`, 코드 명령)은 뒤에 없어짐(S47-X, S5-N4). 그 자리에 `CodeHostUnavailable`이 섰다(6.2.1절). `VerificationUnavailable`은 「N6의 실장비 검증 요구」 절이다.
 - **층.** 사전 점검의 거절에는 층(`hbs_schema::Layer`)이 없다. `Layer`의 셋(`syntax`, `structure`, `binding`)은 계획을 짓는 검사의 층이고 사전 점검은 그 뒤의 단계다(설계 1장의 규칙 3, 7장). 기록에서는 `refusals`라는 목록이 그 단계다.
 - **원천이 없는 거절.** `Refusal::source`가 `None`인 거절(프로필의 이미지, 역할의 타입에 쌍둥이가 없음처럼 테스트 파일의 줄이 아니라 프로필이나 대상에 대한 것)은 기록에 자리 없이 선다: 입력, 위치, 범위를 적지 않고 `subject`만 그것을 이름 짓는다. 자리를 지어내지 않는다. 원천이 있는 거절은 그 파일(`Plan::files`의 다이제스트)과 범위의 시작 위치와 범위를 싣는다.
 - 주석(`notes`)은 거절이 아니고 `refused` 줄에 들지 않는다.
@@ -942,12 +946,12 @@ pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile, sel
 
 2단계의 단계 골격(계획 C-1)이 `NotInThisStage`를 값으로 돌려주는 자리는 이 크레이트에 남지 않았다(부록 A 4.6절의 9). 3단계 계약 25 넓힘의 함수 다섯도 S3-N9p가 구현하여 단계 갈래가 없다(18.7절). S2-N9a가 `build`(프로필이나 파일이 없는 입력), `build_run`, `close_imports`, `complete`의 골격과 `PlanKind::NotInThisStage`, `ImportTarget::NotInThisStage`, `CandidateKind::NotInThisStage`를, S2-N9b가 `preflight`의 골격과 `PreflightKind::NotInThisStage`를 없앴다. 그 표식이 없다는 것은 단계 끝 gate(`-Mode full -StageEnd`)가 `legacy/` 밖의 모든 `.rs` 파일에서 본다(`tools/README.md`). S2-N9b 뒤 `tests/skeleton/`의 시험 하나가 `src/`의 모든 파일(`fixtures/checks.rs` 포함)을 손으로 나열해 같은 것을 보았고, 단계 끝 손질 S2-D3이 그 시험을 지웠다: 표식의 낱말을 글로 적은 그 시험이 단계 끝 gate에 걸리고, gate가 하는 일의 좁은 사본이었다.
 
-정적 검사(4.12절, 4.13절)도 S2-N9b가 채웠다. 아직 열린 것: 편집 영향(OD-37). 코드 명령은 5단계(계약 39)다.
+정적 검사(4.12절, 4.13절)도 S2-N9b가 채웠다. 아직 열린 것: 편집 영향(OD-37). 코드 명령은 5단계(계약 39)였고, S47-X(S5-N4)가 결합과 사전 점검에 넣었다.
 
 | 없는 것 | 어디서 오나 |
 |---|---|
 | 편집 영향 | 아직 열려 있다(OD-37) |
-| 코드 명령의 실행 | 5단계(계약 39). 결합은 줄의 `not-supported-yet`이고 사전 점검은 `NotSupportedYet`이다 |
+| 코드 명령의 실행 | 5단계(계약 39). 이 행이 적던 결합의 `not-supported-yet`과 사전 점검의 `NotSupportedYet`은 뒤에 없어짐(S47-X, S5-N4): 결합은 「5단계 계약 39 · 코드 명령」 절과 4.12절의 `call-output-unavailable`, 사전 점검은 6.2.1절이다 |
 | 폼·투영의 앱 소비, 닿는 그룹·설정 검사의 CLI 소비 | 본문은 S3-N9p 완료, 소비는 S3-GW1·S3-GW2·S3-N6·S3-ON |
 | 폼 값의 `벤더 고유` 칸을 채우기, 기술 파일을 타입에 대는 검사, 벤더 동작의 결합 | 3단계의 계약 35(S3-C3a d)와 S3-N9d(18.3절의 규칙 7) |
 
@@ -999,7 +1003,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 ### 13.3 S2-N9a와 S2-N9b가 닫은 것
 
 - S2-N9a: 닫았다(13.4절). 시나리오 계획의 진단 가운데 정적 검사의 것(`left-held`, `stimulus-unconfirmed`)과 관측자의 `effective_period`는 S2-N9b가 그 검사와 함께 닫았다: S2-N9a는 노드, 역할, 슬롯, 결합 진단을 견주었다.
-- S2-N9b: 닫았다(13.5절). 정적 검사(부록 A 4.6절, `fixtures/s2/checks/`, 그 자료는 4.13.6절), 4.10절의 24가 넘긴 판단(`needs-hold`, `order-on-word`, `effective_period`), 말뭉치의 결합 줄과 `boot.messages`, 넘겨받은 검사, 사전 점검. 골격이 없어졌다. `PlanKind::NotSupportedYet`은 코드 명령에만 남고 시험이 그것을 묶는다.
+- S2-N9b: 닫았다(13.5절). 정적 검사(부록 A 4.6절, `fixtures/s2/checks/`, 그 자료는 4.13.6절), 4.10절의 24가 넘긴 판단(`needs-hold`, `order-on-word`, `effective_period`), 말뭉치의 결합 줄과 `boot.messages`, 넘겨받은 검사, 사전 점검. 골격이 없어졌다. `PlanKind::NotSupportedYet`은 코드 명령에만 남고 시험이 그것을 묶는다. (`PlanKind::NotSupportedYet`은 뒤에 없어짐(S47-X, S5-N4). 그 자리는 `PlanKind::CallOutputUnavailable`이다, 4.12절.)
 
 ### 13.4 S2-N9a가 닫은 것
 
@@ -1020,7 +1024,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 
 새 시험은 `tests/scenarios/binding/checks/`(정적 검사)와 `tests/preflight/`(사전 점검)이다.
 
-- `tests/checks`: 사례 서른다섯마다 통과 파일은 진단이 없고 돌며, 실패 파일은 `.diag`의 진단(종류, 범위, 심각도, 층, 데이터)을 낸다. 말뭉치 두 파일이 `.diag`를 내고, 줄의 글(D-27 뒤로 아홉 줄, 4.13.3절)이 `boot.messages`의 글이다. 검사 파일, 말뭉치, 코드 명령에서 `not-supported-yet`은 코드 명령에만 선다.
+- `tests/checks`: 사례 서른다섯마다 통과 파일은 진단이 없고 돌며, 실패 파일은 `.diag`의 진단(종류, 범위, 심각도, 층, 데이터)을 낸다. 말뭉치 두 파일이 `.diag`를 내고, 줄의 글(D-27 뒤로 아홉 줄, 4.13.3절)이 `boot.messages`의 글이다. 검사 파일, 말뭉치, 코드 명령에서 `not-supported-yet`은 코드 명령에만 선다. (`not-supported-yet`은 뒤에 없어짐(S47-X, S5-N4). 그 시험 `not_supported_yet_is_a_code_command_s_alone`은 지금 `call-output-unavailable`을 본다.)
 - `binding::scenarios`: 2단계 시나리오 열 개의 `build`가 `plan_<id>()`와 통째로 같고 `render`가 `.plan` 글과 바이트로 같다. 시나리오마다 정적 검사의 경고가 그 fixture의 것뿐이다.
 - `binding::checks`: 실효 주기(창, `watch`, `wait until`, 사건과 창 밖 읽기와 창 안 `let`은 없음), `needs-hold`의 꼴과 그 글의 머무름, `order-on-word`의 자리(확인, 창, 낱말의 슬롯, `in`), `window-too-short`(전형 지연, `T - D`, 같으면 받음, 반복 값), 차례의 검사(파일 범위와 테스트들의 상태, 멈춘 핸들의 `stop`, `attach`, 그룹의 핸들과 상태 쌍, 펼침이 둘이어도 한 번), `energize-unset`의 차례, 실행의 안전 차례, 프로필 없는 `RoleSafe::NotKnown`, `unguarded-not-allowed`.
 - `tests/preflight`: `PreflightKind`마다 사례(`CannotSimulate`은 쌍둥이 없는 타입, 항목 없는 멤버, 엔진이 스스로 읽는 확인 읽기, 사건을 읽는 모델 조건), 이미지 다섯 갈래와 경로로 쓴 이미지, 벤치 넷, 풀리지 않은 줄과 코드 명령은 사전 점검에 닿지 않음, 선택.
@@ -1122,7 +1126,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 | 57 | `role-conflict`의 같음과 공유 파일의 진단(4.10절의 23) | OD-66 (a) |
 | 58 | `files`가 빈 입력은 아무것도 없는 계획이다(4절) | 범위를 둘 문서가 없다 |
 | 59 | `source-mismatch`인 파일은 아무것도 묶지 않는다(4.10절의 11) | 1단계의 15절 23 |
-| 60 | 코드 명령(`not-supported-yet`)은 조건과 `let`의 원천 `call …`이다. `call` 줄의 이름이 레지스트리의 멤버 명령이면 `unresolved`다 | 부록 A 4.9절. 계약 26의 `CommandKind`에 코드 명령이 없다 |
+| 60 | 코드 명령(`not-supported-yet`)은 조건과 `let`의 원천 `call …`이다. `call` 줄의 이름이 레지스트리의 멤버 명령이면 `unresolved`다. (`not-supported-yet`은 뒤에 없어짐(S47-X, S5-N4). 원천 `call …`의 출력 하나가 정해지지 않으면 `call-output-unavailable`이다, 4.12절.) | 부록 A 4.9절. 계약 26의 `CommandKind`에 코드 명령이 없다 |
 | 61 | 닫힘이 자른 줄과 그 뒤의 줄은 `ImportTarget::Unreadable`(상한을 적은 글)이다(7절) | `ImportTarget`에 "자름"이 없다. `limit()`이 자리를 말한다 |
 | 62 | 완성의 줄 머리의 역할: 프로필이 있으면 프로필의 역할(프로필 차례), 없으면 `uses` 줄의 역할, 그룹 안에서는 역할 매개변수. 키워드와 역할이 서는 자리는 15절의 96~98이다(계약 27 행 b) | 8절, 결정 29절의 7 |
 | 63 | 완성의 빠진 인자: 필수 인자만, 선언 차례 | 설계 5장의 "빠진 필수 인자" |
