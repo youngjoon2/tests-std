@@ -1,5 +1,5 @@
 # FU3-FIX-E: engine-written words in AI operate texts follow the places rule (review lens A re-review R-F1, R-F2, judgment J91)
-base BASE_TBD
+base 899fadf574a10fc94906b6a97545a4dfd4b88f1a
 path crates/hbs_cli/**
 path crates/hbs_runs/**
 path crates/hbs_engine_client/**
