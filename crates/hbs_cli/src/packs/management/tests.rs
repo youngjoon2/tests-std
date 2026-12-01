@@ -167,6 +167,12 @@ fn a_folders_stated_digest_is_checked_before_anything_is_written() {
     fs::remove_dir_all(tmp).unwrap();
 }
 
+/// The zip of `fixtures/s10/pack_archive`, as Windows PowerShell 5.1's `Compress-Archive` wrote it
+/// from the folder beside it (pack `example` 1.0.0 in one top folder, `\` between names, DEFLATE).
+/// Test code reads the data file; the fixture code of `hbs_files` is for its own `tests/` only.
+const COMPRESSED: &[u8] =
+    include_bytes!("../../../../../fixtures/s10/pack_archive/compress-archive.zip");
+
 /// ADR 0060: an archive is inspected and installed with its SHA-256. Without it, or with
 /// another, nothing is read further and nothing is left; a refused zip leaves no staging folder
 /// and no user place; with it the inspection names the archive (place `input`, subject
@@ -176,19 +182,13 @@ fn a_folders_stated_digest_is_checked_before_anything_is_written() {
 /// gone staging folder, and an archive permitted.
 #[test]
 fn an_archive_is_inspected_and_installed_only_with_its_digest_and_leaves_no_staging() {
-    use hbs_files::fixtures::zip::{ZipEntry, manifest, zip};
     use hbs_wire::control::{DigestMatch, DigestSubject};
     let tmp = hbs_testkit::scratch_dir("pack-archive");
     let install = Install::beside(&tmp.join("hbs.exe")).with_user_packs(tmp.join("user"));
     let root = StoreRoot::new(tmp.join("store")).unwrap();
-    let bytes = zip(&[
-        ZipEntry::folder("example/"),
-        ZipEntry::stored("example/pack.toml", &manifest(&["notes.bin"])),
-        ZipEntry::deflated("example/notes.bin", b"listed"),
-    ]);
     let archive = tmp.join("example-1.0.0.zip");
-    fs::write(&archive, &bytes).unwrap();
-    let digest = hbs_files::digest(&bytes);
+    fs::write(&archive, COMPRESSED).unwrap();
+    let digest = hbs_files::digest(COMPRESSED);
     let stated = |op: Op, digest: Option<&str>| PackAction {
         operation: Known::Known(op),
         expected_digest: digest.map(str::to_owned),
@@ -219,7 +219,7 @@ fn an_archive_is_inspected_and_installed_only_with_its_digest_and_leaves_no_stag
         digest: digest.as_str().into(),
     };
     assert_eq!(seen.digest_match.as_ref(), Some(&same));
-    assert_eq!(seen.inspection.as_ref().unwrap().files.len(), 2);
+    assert_eq!(seen.inspection.as_ref().unwrap().files.len(), 3);
     assert!(left(&tmp).is_empty(), "{:?}", left(&tmp));
     for op in [Op::Enable, Op::Develop, Op::Disable] {
         let mut asked = stated(op, Some(digest.as_str()));
@@ -237,29 +237,32 @@ fn an_archive_is_inspected_and_installed_only_with_its_digest_and_leaves_no_stag
     assert_eq!(Path::new(&installed.folder), folder);
     assert_eq!(installed.pin, seen.pin);
     assert_eq!(installed.digest_match, Some(same));
-    assert_eq!(fs::read(folder.join("notes.bin")).unwrap(), b"listed");
+    assert_eq!(
+        fs::read(folder.join("sub/data.txt")).unwrap(),
+        b"EXAMPLE0001\n"
+    );
     assert_eq!(left(&tmp), ["user"]);
-    // A refused zip, its digest stated: nothing more in the user place, no staging folder.
-    let mut refused = vec![
-        ZipEntry::stored("pack.toml", &manifest(&["notes.bin"])),
-        ZipEntry::stored("notes.bin", b"listed"),
-        ZipEntry::stored("extra.bin", b"x"),
-    ];
-    for change in 0..2 {
-        if change == 1 {
-            refused.truncate(2);
-            refused[1].flags = 1;
-        }
-        let bytes = zip(&refused);
+    // A refused zip, its digest stated: nothing more in the user place, no staging folder. The
+    // same bytes with the encryption flag of the first central record, then cut short.
+    let central = COMPRESSED
+        .windows(4)
+        .position(|w| w == b"PK\x01\x02")
+        .unwrap();
+    let mut encrypted = COMPRESSED.to_vec();
+    encrypted[central + 8] |= 1;
+    for (case, bytes) in [
+        ("encrypted", encrypted),
+        ("cut", COMPRESSED[..COMPRESSED.len() - 30].to_vec()),
+    ] {
         fs::write(&archive, &bytes).unwrap();
         let digest = hbs_files::digest(&bytes);
         let error =
             words(apply(&stated(Op::Inspect, Some(digest.as_str())), &install, &root).unwrap_err());
         assert!(
             error.starts_with("pack archive refused: "),
-            "{change}: {error}"
+            "{case}: {error}"
         );
-        assert_eq!(left(&tmp), ["user"]);
+        assert_eq!(left(&tmp), ["user"], "{case}");
         assert_eq!(fs::read_dir(tmp.join("user/example")).unwrap().count(), 1);
     }
     fs::remove_dir_all(tmp).unwrap();
