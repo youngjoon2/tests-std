@@ -148,3 +148,9 @@
   - 요청 1을 받아들인다: 모든 `tools\`·`ops\` `.ps1`에 「catch 절 셋 이상 금지」. gate의 형식 단계 규칙으로 두는 작은 꾸러미(PS1-CATCH)를 다음 물결에 낸다.
   - 탐색 중의 `git stash list`는 읽기뿐이라 문제 삼지 않는다. 쓰기는 그대로 금지다.
 - **J118 (PKX 보고 58664a77).** 구현을 받아들인다: `miniz_oxide` 0.9.1, 역슬래시 읽기, 엄격한 읽기, 두 벌 풀기. 범위 파일 7행은 주도 세션의 잘못이다(P2-C와 같은 실수, `dependencies.md`는 보호 경로가 아니다). 앱 [적합성 시험]은 IMP의 새 후보다. main 합침은 ONB-2·P2-C 뒤에 한다.
+- **J119 (LOAD 보고 25eee54e).** 받아들인다.
+  - 셋 모두 시험이 시간에 기댄 탓이었다. 제품과 감독기 기한은 원인이 아니다.
+  - 계약 47의 표면 변경(`run_unread_stdout` → `start_unread_stdout`/`Unread`)을 받아들인다.
+  - 남은 부하 시험은 두 꾸러미로 나눠 정해 둔 차례(P2-C, PKX, 전체 gate) 뒤에 낸다:
+    - LOAD-2: 데모 팩 200 ms 계열 `bench_run`/`safety`/`streams`의 여덟을 `patient_driver` 쪽으로
+    - LOAD-3: `hbstudio` 시험 넷(3 s 임대와 gpui 시험 시계, J78·J82)
