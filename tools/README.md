@@ -906,13 +906,23 @@ both app folder scripts copy it whole to `target\app\notices\third-party\`.
   the gate's own functions (it defines them from their text in `gate.ps1`) and makes
   `third-party\` hold exactly that (`Write-ThirdParty`): it writes each file whose bytes differ
   and removes every other file and the folders left empty; a link in the folder is refused before
-  anything changes. A problem stops it before it writes. Output: `[third-party] OK: N file(s)
-  written, M removed; ...` and exit 0; `[third-party] REFUSED: ...` (the shell check) or
-  `[third-party] FAILED: ...` with the problems above it and exit 1; an argument is refused with
-  exit 2. Two runs on the same inputs give the same bytes; the second writes nothing.
-- **No network.** cargo runs `--offline` and git only reads the work trees cargo keeps. Both need
-  cargo's copies of the sources of every linked package, which a build of the workspace leaves on
-  the PC; a missing one fails `cargo tree` and is not fetched.
+  anything changes, and so is a name there that differs only in letter case from one it writes
+  (`README.MD`, `Texts\`, `Third-Party\`): Windows opens the two names as one file, so the file
+  would be taken for the one it writes and then removed as a file more
+  (`[third-party] FAILED: writing third-party\ failed: third-party/README.MD differs only in letter
+  case from third-party/README.md, a name it writes ...`). A problem stops it before it writes.
+  Output: `[third-party] OK: N file(s) written, M removed; ...` and exit 0;
+  `[third-party] REFUSED: ...` (the shell check) or `[third-party] FAILED: ...` with the problems
+  above it and exit 1; an argument is refused with exit 2. Two runs on the same inputs give the
+  same bytes; the second writes nothing.
+- **Network.** `tools\third-party.ps1` reaches none: its `cargo metadata` and `cargo tree` run
+  `--offline`, and git only reads the work trees cargo keeps. They need cargo's copies of the
+  package sources; a missing one fails the script and is not fetched. The gate's check runs the
+  same `cargo tree --offline`, on the metadata of the `layers` stage, whose
+  `cargo metadata --format-version 1 --all-features --locked` runs without `--offline`, as the
+  gate's builds do: cargo downloads the sources of what `Cargo.lock` names that the PC lacks. So a
+  gate run leaves on the PC the sources the script reads. `tools\test-gate.ps1` checks that the
+  commands named here are the ones the two scripts run.
 
 ## Worktrees and hook
 
@@ -1180,8 +1190,9 @@ junction removed and the folder outside kept; cmd.exe keeps the caller's folder;
 same files; a failing build, a missing executable, a notice the tree lacks, a missing `third-party\`
 and a refused shell check
 leave `target\app\` as it was with their last lines and exit 1, the refusal without a cargo start; an
-argument refused with exit 2), the app folder check of the gate (the repository passes; on copies of
-the files it reads, with the repository's notices entry, a renamed executable in the code, a changed
+argument and an empty one (`""`) refused with exit 2 before any start, in both shells), the app
+folder check of the gate (the repository passes; on copies of the files it reads, with the
+repository's notices entry, a renamed executable in the code, a changed
 source line, a new executable name formed with `with_file_name`, a `.ps1` lacking an executable, a
 `.cmd` naming another package and one lacking a folder, a product pack not in the tree, a notice taken
 out of the `.ps1`, out of the `.cmd`, out of the tree, and an assets entry taken out of the policy entry
@@ -1204,14 +1215,19 @@ version) fail; with the policy entry changed, a package without a license file l
 `borrowed`, a package with license files put in, a license neither manifest names and a lender
 that is not linked fail; a missing and a malformed entry fail; `Write-ThirdParty` over a folder
 with a stale file and folder writes what the check accepts, the repository's bytes, removes the two,
-writes nothing the second time, and refuses a junction in the folder untouched;
-`tools\third-party.ps1` refuses an argument with exit 2), the third-party list whole on a fixture
-tree (a gate case whose app folder layout has no problem and whose members link no external
+writes nothing the second time, and refuses untouched a junction in the folder and a name in another
+letter case, naming both names: a file (`README.MD`), a folder below the folder (`Texts\`) and the
+folder itself (`THIRD-PARTY\`); `tools\third-party.ps1` refuses an argument with exit 2; the commands
+of the `Network` paragraph above are the ones the scripts run: the two cargo calls of
+`tools\third-party.ps1` with `--offline`, the one `cargo metadata` of the gate without), the
+third-party list whole on a fixture tree (a gate case whose app folder layout has no problem and
+whose members link no external
 package: `tools\third-party.ps1` over a stale text writes `README.md` alone, naming the roots
 `hbs_cli, hbstudio`, with its OK line; the core gate passes with its `[gate] App folder:` and
 `[gate] Third-party licenses:` lines; a text more in the folder fails `layers` with its
 `third-party:` sentence; the script stops before it writes, the folder unchanged, on a `borrowed`
-entry that names packages not linked and on a layout problem; with a path package outside the
+entry that names packages not linked, on a layout problem, and on `README.MD` in place of `README.md`,
+with exit 1 and the line that names both; with a path package outside the
 workspace that builds `hbs.exe` and that only a member without an executable uses, the script
 writes nothing, where a list of every member's graph or a layout of every package would fail),
 the Markdown links (heading anchors against a table: punctuation,

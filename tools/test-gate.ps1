@@ -2566,8 +2566,77 @@ function Test-ThirdPartyCases($Inputs, $Layout, $Notices) {
         (Test-Path -LiteralPath (Join-Path $dir "$folder\link"))) "refused: $refused"
     [IO.Directory]::Delete((Join-Path $dir "$folder\link"))
 
+    # A name that differs only in letter case from one the writer writes (review FN-F17): Windows
+    # opens the two as one file, so README.MD would be taken for README.md and then removed as a
+    # file more, and files would land under Texts\ or THIRD-PARTY\, which git and the gate keep
+    # apart. Each is refused with its names before anything changes: a file, a folder below the
+    # folder, the folder itself.
+    $readmeBytes = [byte[]]$expected.Files[$index]
+    $textName = $text.Substring($text.LastIndexOf([char]'/') + 1)
+    $upper = $folder.ToUpperInvariant()
+    $cases = @(
+        [pscustomobject]@{ Name = 'file'; File = "$folder\README.MD"; Bytes = $readmeBytes; Clash = "$folder/README.MD differs only in letter case from $index, a name it writes" }
+        [pscustomobject]@{ Name = 'folder'; File = "$folder\Texts\$textName"; Bytes = [byte[]]$expected.Files[$text]; Clash = "$folder/Texts differs only in letter case from $folder/texts, a name it writes" }
+        [pscustomobject]@{ Name = 'top-folder'; File = "$upper\README.md"; Bytes = $readmeBytes; Clash = "$upper\ differs only in letter case from $folder\, the folder it writes" }
+    )
+    foreach ($case in $cases) {
+        $caseDir = Join-Path $script:Root "third-party\case-$($case.Name)"
+        Write-Bytes (Join-Path $caseDir $case.File) $case.Bytes
+        $before = Get-Listing $caseDir
+        $refused = ''
+        try { [void](Write-ThirdParty $caseDir $folder $expected.Files) } catch { $refused = $_.Exception.Message }
+        $after = Get-Listing $caseDir
+        Record "third-party-writer-refuses-a-$($case.Name)-in-another-letter-case" ($refused.Contains($case.Clash) -and $refused.EndsWith(', then run again', [StringComparison]::Ordinal) -and
+            (Test-SameList $after $before)) "refused: '$refused'; listing before $(Format-Items $before), after $(Format-Items $after)"
+    }
+
     $run = Invoke-PsFile (Join-Path $script:Repo 'tools\third-party.ps1') @('now') $script:Repo @{} 'third-party-argument.log'
     Record 'third-party-script-takes-no-argument' ($run.Code -eq 2 -and $run.Text.TrimEnd() -ceq '[third-party] REFUSED: tools\third-party.ps1 takes no argument.') "exit $($run.Code): $($run.Text)"
+
+    Test-ThirdPartyNetwork
+}
+
+function Get-CargoArguments([string]$Script, [string]$Command) {
+    # The argument lists of the calls of $Command in tools\$Script, as written: an array of string
+    # constants, or the list of Get-ThirdPartyCommand (defined above from tools\gate.ps1) for the
+    # roots hbs_cli and hbstudio; $null for any other form.
+    $tokens = $null
+    $errors = $null
+    $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $Script), [ref]$tokens, [ref]$errors)
+    $calls = @($ast.FindAll({ param($node) $node -is [Management.Automation.Language.CommandAst] -and $node.GetCommandName() -ceq $Command }, $true))
+    $lists = @()
+    foreach ($call in $calls) {
+        $value = $null
+        for ($k = 1; $k -lt $call.CommandElements.Count; $k++) {
+            $element = $call.CommandElements[$k]
+            if ($element -is [Management.Automation.Language.CommandParameterAst]) { continue }
+            if ($element.Extent.Text -match '^\(Get-ThirdPartyCommand ') { $value = [string[]]@(Get-ThirdPartyCommand @('hbs_cli', 'hbstudio')) }
+            else { try { $value = [string[]]@($element.SafeGetValue()) } catch { $value = $null } }
+            break
+        }
+        $lists += ,$value
+    }
+    return ,$lists
+}
+
+function Test-ThirdPartyNetwork {
+    # What tools\README.md ("Third-party licenses", "Network") says of the network (review FN-F18):
+    # tools\third-party.ps1 runs cargo only offline (its metadata command as the README names it,
+    # and the cargo tree of the check); the gate's layers stage runs cargo metadata once, as the
+    # README names it, without --offline.
+    $readme = [regex]::Replace([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'README.md')), '\s+', ' ')
+    $bullet = [regex]::Match($readme, '- \*\*Network\.\*\* .*?(?= - \*\*| ## |$)').Value
+    $scriptCalls = Get-CargoArguments 'third-party.ps1' 'Invoke-HbsCargo'
+    $gateCalls = Get-CargoArguments 'gate.ps1' 'Invoke-GateCargo'
+    $metadata = @($scriptCalls | Where-Object { $null -ne $_ -and $_[0] -ceq 'metadata' })
+    $tree = @($scriptCalls | Where-Object { $null -ne $_ -and $_[0] -ceq 'tree' })
+    $offline = @($scriptCalls | Where-Object { $null -eq $_ -or [Array]::IndexOf([string[]]$_, '--offline') -lt 0 })
+    $gate = @($gateCalls | Where-Object { $null -ne $_ -and $_[0] -ceq 'metadata' })
+    $ok = $scriptCalls.Count -eq 2 -and $metadata.Count -eq 1 -and $tree.Count -eq 1 -and $offline.Count -eq 0 -and
+        $readme.Contains('`cargo ' + ($metadata[0] -join ' ') + '`') -and $bullet.Contains('`tools\third-party.ps1` reaches none') -and
+        $gate.Count -eq 1 -and [Array]::IndexOf([string[]]$gate[0], '--offline') -lt 0 -and $bullet.Contains('`cargo ' + ($gate[0] -join ' ') + '` runs without `--offline`')
+    $shown = @(foreach ($list in @($scriptCalls) + @($gate)) { if ($null -eq $list) { '(not read)' } else { $list -join ' ' } })
+    Record 'third-party-network-as-the-readme-says' $ok "script and gate metadata: $(Format-Items $shown); README bullet found: $($bullet.Length -gt 0)"
 }
 
 function Get-Listing([string]$Dir) {
@@ -2811,6 +2880,13 @@ function Test-BuildApp($Fixture) {
         Clear-Calls $bin
         $run = Invoke-BuildApp $shell $Fixture @('now') $fakeProfile "build-app-$shell-argument.log"
         Record "build-app-$shell-takes-no-argument" ($run.Code -eq 2 -and $run.Last -ceq "[build-app] REFUSED: ops\build-app.$shell takes no argument." -and
+            @(Get-Calls $bin 'cargo').Count -eq 0 -and @(Get-Calls $bin 'rustc').Count -eq 0 -and (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
+
+        # An empty argument ("") is one too, in both shells (review FN-F19: cmd.exe's %~1 drops
+        # its quotes, so the .cmd took it for none and built).
+        Clear-Calls $bin
+        $run = Invoke-BuildApp $shell $Fixture @('""') $fakeProfile "build-app-$shell-empty-argument.log"
+        Record "build-app-$shell-takes-no-empty-argument" ($run.Code -eq 2 -and $run.Last -ceq "[build-app] REFUSED: ops\build-app.$shell takes no argument." -and
             @(Get-Calls $bin 'cargo').Count -eq 0 -and @(Get-Calls $bin 'rustc').Count -eq 0 -and (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
     }
 }
@@ -3556,6 +3632,22 @@ function Test-ThirdPartyTreeCases {
         (Test-SameList $after $before)) "exit $($run.Code): $($run.Last); listing before $(Format-Items $before), after $(Format-Items $after)"
     Edit-FixtureText $places 'pub fn engine_place(executable: &Path)' 'pub fn engine_path(executable: &Path)'
     if (Test-Path -LiteralPath $more) { [IO.File]::Delete($more) }
+
+    # README.md in another letter case (review FN-F17): the script names the two names, exits 1
+    # and leaves the folder as it is (it took README.MD for README.md, then removed it as a file
+    # more and said OK).
+    $bytes = [IO.File]::ReadAllBytes($readme)
+    $other = Join-Path $folder 'README.MD'
+    [IO.File]::Delete($readme)
+    [IO.File]::WriteAllBytes($other, $bytes)
+    $before = Get-Listing $folder
+    $run = Invoke-FixtureThirdParty 'third-party-script-refuses-another-letter-case' $dir
+    $after = Get-Listing $folder
+    Record 'third-party-script-refuses-another-letter-case' ($run.Code -eq 1 -and
+        $run.Last -ceq '[third-party] FAILED: writing third-party\ failed: third-party/README.MD differs only in letter case from third-party/README.md, a name it writes (Windows opens the two names as one): rename or remove it, then run again' -and
+        (Test-SameList $after $before)) "exit $($run.Code): $($run.Last); listing before $(Format-Items $before), after $(Format-Items $after)"
+    if (Test-Path -LiteralPath $other) { [IO.File]::Delete($other) }
+    [IO.File]::WriteAllBytes($readme, $bytes)
 
     # The roots and the members: a path package outside the workspace, with a bin target hbs, that
     # only a member which builds no executable uses. A list of every member's graph would name it

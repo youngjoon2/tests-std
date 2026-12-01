@@ -39,11 +39,15 @@ rem
 rem No option, no setting, no environment variable of its own; no other output folder.
 rem Exit code: 0 when target\app\ is laid out; 1 when the shell check, the build or the layout fails,
 rem with a last line "[build-app] REFUSED: ..." or "[build-app] FAILED: ..." that says why (target\app\
-rem is not touched before the build has succeeded); 2 when it is given an argument (it takes none).
+rem is not touched before the build has succeeded); 2 when it is given an argument (it takes none,
+rem an empty one ("") among them).
 rem
 rem Keep this file ASCII only, with CRLF line ends (the gate's format stage checks both).
 setlocal EnableExtensions DisableDelayedExpansion
 if not "%~1"=="" goto :argument
+rem An empty argument ("") is one too: the line above drops its quotes, the line below keeps them.
+set "_hbs_argument=%1"
+if defined _hbs_argument goto :argument
 for %%I in ("%~dp0..") do set "_hbs_root=%%~fI"
 if "%_hbs_root:~-1%"=="\" set "_hbs_root=%_hbs_root%."
 set "_hbs_release=%_hbs_root%\target\release"
