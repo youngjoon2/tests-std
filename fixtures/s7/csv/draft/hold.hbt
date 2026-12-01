@@ -1,0 +1,9 @@
+uses example.bench main
+test 1
+  step 1
+    # 켜기
+    main.on
+  unconverted hold 'main.off'
+test 2
+  step 1
+    main.off

@@ -1,0 +1,7 @@
+uses example.bench main
+test 1
+  step 1
+    unconverted slot '1,1,On,,0,'
+    unconverted unresolved '1,1,Mystery,,0,'
+  step 2
+    main.off

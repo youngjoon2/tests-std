@@ -297,6 +297,12 @@ fn parts_of_node(source: &str, kind: &NodeKind, into: &mut Vec<Token>) {
             }
         }
         NodeKind::ArgumentLine(args) => parts_of_arguments(source, args, into),
+        // `unconverted` is a fixed piece (`Keyword`), the reason a word of the line's place
+        // like the word after `on fail`, and the row a raw text.
+        NodeKind::Unconverted(line) => {
+            part(into, line.reason.range, TokenClass::Keyword);
+            part(into, line.original.range, TokenClass::Text);
+        }
         // The keyword alone, or a line that is not typed (read by `node_tokens`).
         NodeKind::Setup
         | NodeKind::Teardown

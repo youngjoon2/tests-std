@@ -1,13 +1,25 @@
 //! Loss-aware interchange between HBT source and six-column test CSV. The input
 //! remains the caller's immutable document even when several rows cannot convert.
+//!
+//! [`convert`] is the strict conversion of ADR 0038: a file converts whole or not at all.
+//! [`draft`] is the draft import of ADR 0056: the slots that convert are written as the strict
+//! conversion writes them, and every other row stays an `unconverted` line with its original;
+//! [`reconvert`] converts such a line again.
 mod cells;
+mod draft;
 mod forward;
 mod reverse;
 mod state;
 mod values;
 
+pub use draft::{
+    Draft, ReconvertRefusal, Reconverted, draft, reconvert, unconverted_line, unconverted_lines,
+    unconverted_reason,
+};
+
 use hbs_catalog::{CsvLookup, Registry};
 use hbs_schema::language::{Language, StatusWord};
+use hbs_script::UnconvertedReason;
 use hbs_text::TextDocument;
 
 pub const HEADER: &str = "TC#,Sequence,Command,Params,WindowTime,Description";
@@ -67,6 +79,30 @@ impl Reason {
         }
     }
 }
+/// The words of the reason of an `unconverted` line in `language` (ADR 0056, `ux.md` 3): the
+/// refusal's reason words where the reason is one ([`Reason::label`]), and the two fixed words
+/// of a draft alone (`StatusWord::AnotherRowOfTheSlot`, `StatusWord::HoldingNotReleased`).
+pub fn unconverted_label(reason: UnconvertedReason, language: Language) -> &'static str {
+    match reason {
+        UnconvertedReason::Unresolved => Reason::Unresolved.label(language),
+        UnconvertedReason::Param => Reason::Params.label(language),
+        UnconvertedReason::Conflict => Reason::Conflict.label(language),
+        UnconvertedReason::Structure => Reason::Structure.label(language),
+        UnconvertedReason::Timing => Reason::Timing.label(language),
+        UnconvertedReason::Declaration => Reason::Declaration.label(language),
+        UnconvertedReason::Slot => StatusWord::AnotherRowOfTheSlot.text(language),
+        UnconvertedReason::Hold => StatusWord::HoldingNotReleased.text(language),
+    }
+}
+
+/// The word of a document that holds `count` `unconverted` lines (ADR 0056, `ux.md` 3):
+/// `초안(변환 안 된 줄 <n>)` / `Draft (<n> unconverted lines)` with the count.
+pub fn draft_label(count: usize, language: Language) -> String {
+    StatusWord::DraftUnconvertedLines
+        .text(language)
+        .replace("<n>", &count.to_string())
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refusal {
     pub line: usize,

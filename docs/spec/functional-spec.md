@@ -881,6 +881,16 @@ DUT의 시뮬레이션 모델이 쌍둥이들을 잇는다.
 - **근거.** UI-16, HBT-1. [ADR 0038](../adr/0038-csv-format-view-convert-import-export.md). [`scenario-csv.md`](../interfaces/scenario-csv.md), [scenario-and-export.md](scenario-and-export.md). 설명서 [CSV 형식으로 보기와 변환](../manual/README.md#csv-형식으로-보기와-변환).
 - **크레이트.** [`hbs_plan`], [`hbs_workspace`], [`hbs_view_source`], [`hbs_catalog`], [`hbstudio`].
 
+#### FS-EDT-15
+
+옛 CSV 테스트 파일을 초안 `.hbt`로 가져온다. 바뀌지 않은 행은 원문을 지닌 「변환 안 된 줄」로 남고, 그런 줄이 남은 동안 그 파일은 돌지 않는다(꾸러미 CSVD, ADR 0056).
+
+- **입구.** 명령줄 `hbs convert <test.csv> <new.hbt> --draft`(`--draft` 없이는 엄격한 변환). 앱의 「테스트 파일 가져오기」의 초안 갈래와 빠른 수정 「이 줄 다시 변환」은 꾸러미 CSVD-G가 단다.
+- **규칙과 한계.** 슬롯(TC#, Sequence)은 통째로 바뀐다: 모든 행이 바뀌고 슬롯의 시간이 `.hbt` 꼴을 가질 때만 엄격한 변환의 줄이고, 아니면 그 슬롯의 모든 행이 `unconverted <이유> '<원문>'` 줄이다. 이유는 `unresolved`, `param`, `conflict`, `structure`, `timing`, `declaration`, `slot`(같은 슬롯의 다른 행이 바뀌지 않음), `hold`(테스트가 잡은 보유를 놓지 않고 끝남, 원문 대신 해제 명령)다. 원문은 CSV 행과 바이트가 같다. 엄격한 변환이 되는 파일의 초안은 그 결과와 바이트가 같다. 형식 오류가 있는 CSV, 한도를 넘는 CSV, 팩의 대응표를 읽지 못하는 경우에는 초안이 없다. 그런 줄마다 정적 검사가 `unconverted-line`(풀리지 않음)을 내어 정적 검사, 사전 점검, 시뮬레이션, 벤치가 모두 거부된다(건너뛰거나 고르지 않은 테스트의 줄도). 다시 변환은 그 줄의 슬롯을 지금 대응표로 다시 보고 그 줄들만 바꾼다(필요한 `uses`와 `hold` 줄을 더할 뿐, `hold` 줄은 사람이 지운다). 초안은 CSV로 다시 내보내지 않는다(`변환할 수 없음`). 팩 대응표 판 2는 `kind = "call"`(역할 없는 그룹·코드 명령), `const`, `words`, `unit`, 기대의 범위(`expected_min`, `expected_max`)를 더하고 판 1은 그대로 읽는다. std 팩의 대응표는 판 1 그대로다. `hbs convert`는 새 파일이 있으면 쓰지 않고, 끝 코드는 0(모두 바뀜), 1(변환 안 된 줄이 든 초안), 2(만들지 않음)다. AI의 가져오기는 초안을 쓰지 않는다.
+- **검증.** 자동 시험으로 확인: `crates/hbs_plan/tests/csv_draft`(초안의 바이트, 이유마다의 손 짝, 원문의 속성 시험, 계획의 거부, 슬롯, 다시 변환의 국소성 속성 시험, 판 2 규칙의 두 방향), `crates/hbs_script/tests/unconverted`(꼴, 자리, 원문의 속성 시험), `crates/hbs_catalog/tests/csv_map`(판 2의 해석과 거부), `crates/hbs_cli/tests/convert`(명령줄). 화면은 CSVD-G의 몫이다.
+- **근거.** [ADR 0056](../adr/0056-csv-draft-import.md), [ADR 0038](../adr/0038-csv-format-view-convert-import-export.md). [`scenario-csv.md`](../interfaces/scenario-csv.md) 「대응표 판 2」, 「초안 가져오기」. 설명서 [CSV 초안으로 가져오기](../manual/README.md#csv-초안으로-가져오기).
+- **크레이트.** [`hbs_script`], [`hbs_catalog`], [`hbs_plan`], [`hbs_cli`].
+
 ### 1.10 검사 (CHK)
 
 요구: [1.10절](requirements.md#110-검사-chk).
@@ -1607,7 +1617,8 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | FS-AST-4 | 사본 폴더는 한 층이다 | 설명서 |
 | FS-AST-10 | 조작 카드는 대화 기록의 끝에 놓이고 도구 행 곁에 놓이지 않는다. 카드에는 상태 줄만 있다. 대화를 닫으면 카드도 보이지 않는다 | 설명서 |
 | FS-AST-13 | 실행 중의 AI 정지·디버그 조작과 벤치 실행 확인의 답은 기록에 없다. `hbs run`의 결과 줄과 내보낸 문서에 시작한 쪽이 없다 | 설명서 |
-| FS-EDT-14 | `.csv` 파일은 보기만. std 팩은 대기만 대응하고 장비 동작과 기대 행은 CSV를 읽으면 `풀리지 않음`, `.hbt`에서 바꾸면 `대응 없음`이다. setup, teardown, 그룹, 반복, `always`, `never`, import, 태그, 사람의 줄은 옮기지 못한다. 부분 변환은 없다 | `packs/std/csv-map.toml` |
+| FS-EDT-14 | `.csv` 파일은 보기만. std 팩은 대기만 대응하고 장비 동작과 기대 행은 CSV를 읽으면 `풀리지 않음`, `.hbt`에서 바꾸면 `대응 없음`이다. setup, teardown, 그룹, 반복, `always`, `never`, import, 태그, 사람의 줄은 옮기지 못한다. 엄격한 변환에 부분 변환은 없다(CSV에서 `.hbt`로는 초안이 있다, FS-EDT-15) | `packs/std/csv-map.toml` |
+| FS-EDT-15 | 슬롯 하나가 한 행 때문에 통째로 변환 안 된 줄이 된다. 다시 변환은 그 슬롯의 자리만 보므로, 슬롯의 일부를 손으로 고쳐 쓴 뒤에는 결과를 보장하지 않는다. `hold` 줄은 해제가 나중에 바뀐 뒤에도 사람이 지운다. 읽히지 않는 행(형식 오류, `Params` 칸의 문법)이 하나라도 있으면 초안이 없다. 화면의 갈래는 아직 없다(CSVD-G) | [ADR 0056](../adr/0056-csv-draft-import.md)의 결과 |
 | FS-EXE-4 | 명령줄은 표준 출력에만 쓴다. 팩 그룹 파일의 줄은 줄 단위 CSV에서 글과 경계가 비고 JUnit·CSV에서 `expected`가 빈다. 판정 줄의 경계를 기록에 적지 않는다 | `crates/hbs_cli/src/command.rs`의 `export_args` |
 | FS-PCK-5 | `modbus_rtu`에서 답 없는 `kick`을 막는 규칙이 없다(보류). 제품 드라이버로 돌리는 적합성의 기한(열기와 안전 호출 5 s, 호출 4 s, 코드 명령의 띄우기·교환·끝 각 5 s)은 제품 상수라, PC의 부하가 크면 사용자의 `hbs pack test`도 그 기한으로 실패할 수 있다(판정 J78). 저장소의 그 시험들은 같은 시험 실행 파일 안에서 혼자 돌아(`hbs_testkit::supervise_alone`) 서로의 부하로는 뒤집히지 않지만, 다른 프로세스의 부하는 막지 않는다(판정 J83, [`hbs_cli.md`](../interfaces/hbs_cli.md)의 「꾸러미 FU3-CONF」) | 설명서 [프로젝트 팩](../manual/README.md#프로젝트-팩)의 「지금의 한계」. 기한은 `crates/hbs_link/src/conformance/connection.rs`의 `LIMIT`, `crates/hbs_link/src/conformance/runner/calls.rs`의 `deadline_ms`, `crates/hbs_cli/src/packs/command_test.rs`의 `LIMIT` |
 | FS-PCK-3 | `개발 중` 지정은 앱에서만. 고정하지 않은 프로젝트 팩의 문제는 `hbs check`의 종료 코드에 세지 않는다 | 설명서 |

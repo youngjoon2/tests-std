@@ -1,0 +1,17 @@
+uses example.bench main
+test 1
+  step 1
+    # 전원
+    main.on
+  step 2
+    wait 20 ms
+  step 3
+    main.set level=3 mode=slow
+  step 4
+    within 30 ms full
+      # 가장자리
+      expect main.edge in 1V .. 2V
+  step 5
+    call example.cycle count=2 off_time=100ms
+  step 6
+    main.off

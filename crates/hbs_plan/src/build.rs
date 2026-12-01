@@ -121,6 +121,7 @@ pub fn build_run_selected(
             binder.imports();
             parts = Some(binder.bind_file());
             binder.report_undeclared();
+            unconverted_lines(&mut binder);
         }
         // The roles: the run's set is the union; a role bound otherwise is a conflict, which
         // names the earlier test file whose binding stands (S2-C decisions 39 item 2).
@@ -255,6 +256,32 @@ fn safe_order(binder: &mut Binder<'_>, input: &PlanInput<'_>, names: bool, fresh
                 .findings
                 .report_with(0, PlanKind::SafeOrderIncomplete, start, data(&role.role));
         }
+    }
+}
+
+/// ADR 0056: every `unconverted` line of the test file is `unconverted-line` on its node range,
+/// at any depth and in any test, one the run skips or does not select too, so that no plan of
+/// a file that holds one runs on any target. The binding gives such a line no node.
+fn unconverted_lines(binder: &mut Binder<'_>) {
+    let Some(unit) = binder.units.first() else {
+        return;
+    };
+    let mut found = Vec::new();
+    let mut stack: Vec<&hbs_script::Node> = unit.source.script.nodes.iter().rev().collect();
+    while let Some(node) = stack.pop() {
+        if let hbs_script::NodeKind::Unconverted(line) = &node.kind {
+            found.push((node.range, line.reason.value));
+        }
+        stack.extend(node.children.iter().rev());
+    }
+    for (range, reason) in found {
+        binder.findings.report_message(
+            0,
+            PlanKind::UnconvertedLine,
+            range,
+            DiagnosticData::None,
+            crate::message::unconverted(reason),
+        );
     }
 }
 

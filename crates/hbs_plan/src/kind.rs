@@ -209,6 +209,9 @@ kinds! {
         AskWhileWatching => "ask-while-watching",
         /// The same for an `operator` line.
         OperatorWhileWatching => "operator-while-watching",
+        /// ADR 0056: an `unconverted` line of a CSV draft, anywhere in the test file. Its row
+        /// did not convert; while one is left no plan of the file runs, on any target.
+        UnconvertedLine => "unconverted-line",
     }
 }
 
@@ -219,7 +222,9 @@ impl PlanKind {
     /// incomplete safe order are warnings; a vendor action is a hint; the rest are errors.
     pub fn severity(self) -> Severity {
         match self {
-            PlanKind::Unresolved | PlanKind::TypeAmbiguous => Severity::Unresolved,
+            PlanKind::Unresolved | PlanKind::TypeAmbiguous | PlanKind::UnconvertedLine => {
+                Severity::Unresolved
+            }
             PlanKind::WindowFromSend
             | PlanKind::NeedsHold
             | PlanKind::EnergizeUnset
@@ -587,6 +592,10 @@ impl PlanKind {
             PlanKind::OperatorWhileWatching => Phrase::new(
                 "An operator step cannot run while a watch of the test is armed (the body of a test with a watch line): a watch does not wait for a person. Write it in the setup or the teardown.",
                 "`watch`가 무장된 동안(`watch` 줄이 있는 테스트의 본문)에는 `operator`를 쓰지 않는다. 감시는 사람을 기다리지 않는다. 준비나 정리에 써라",
+            ),
+            PlanKind::UnconvertedLine => Phrase::new(
+                "Unresolved. A CSV row of the draft did not convert. Convert it again or write it in .hbt. Execution is unavailable.",
+                "풀리지 않음: 변환 안 된 CSV 행이다. 다시 변환하거나 .hbt로 고쳐 쓴다. 줄은 그대로 두고 실행은 거부한다",
             ),
         }
     }

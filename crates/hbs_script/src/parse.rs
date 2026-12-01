@@ -429,6 +429,15 @@ impl<'d> Reader<'d> {
             };
             return Err((kind, range));
         }
+        // Section 19.1 (ADR 0056): a group takes no `unconverted` line at any depth. A group is
+        // called from many places, and the line stands for a row of one test.
+        let in_group = self
+            .chain
+            .iter()
+            .any(|&node| matches!(self.pending[node].kind, NodeKind::Group(_)));
+        if head == Head::Unconverted && in_group {
+            return Err((PlainKind::ChildNotAllowed, range));
+        }
         // Section 17.3: `,` is a piece of its own after the `in` of a `for each` line and on
         // an `in` line.
         let commas_after = match head {
@@ -664,11 +673,13 @@ impl<'d> Reader<'d> {
 }
 
 /// The lines a block holds (section 19.1): the item lines are every line that does something
-/// in a body, the body lines add `step`.
+/// in a body, the body lines add `step`. The `unconverted` line of a CSV draft stands where an
+/// item stands (ADR 0056); a window takes no item, and a group none at any depth (`form`).
 fn is_item(head: Head) -> bool {
     matches!(
         head,
         Head::Action
+            | Head::Unconverted
             | Head::Keyword(
                 Keyword::Ask
                     | Keyword::Operator
@@ -748,6 +759,7 @@ pub(crate) fn typed_head(kind: &NodeKind) -> Option<Head> {
         Broken | Uninterpreted => return None,
         Action(_) => return Some(Head::Action),
         ArgumentLine(_) => return Some(Head::ArgumentLine),
+        Unconverted(_) => return Some(Head::Unconverted),
         Ask(_) => Keyword::Ask,
         Operator(_) => Keyword::Operator,
         Version(_) => Keyword::Hbt,

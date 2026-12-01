@@ -1239,6 +1239,12 @@ Write-Output "held=$both one=$one none=$none stays=$stays again=$again"
         # while another process took and released a slot 3000 times). Made deterministic: the
         # holder releases its slot while a reader still has the file open, so Windows keeps the
         # file in the delete-pending state, where it exists but can be neither opened nor created.
+        # Asked more often than the 32 calls for which Windows PowerShell 5.1 interprets a function
+        # before it runs a compiled form (built on another thread): every answer must be the same.
+        # Until TOK the compiled form of the slot read ran the wrong catch clause and answered free,
+        # so this case failed whenever the run had looked at slots often enough before it (a run that
+        # waited for a real slot looks at both every 2 s). When that compile ends is up to the other
+        # thread; the next case keeps the code that the compiled form runs wrongly out of the file.
         $path = Join-Path $dir 'slot-1.lock'
         $holder = [IO.FileStream]::new($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read, 4096, [IO.FileOptions]::DeleteOnClose)
         $reader = $null
@@ -1247,17 +1253,37 @@ Write-Output "held=$both one=$one none=$none stays=$stays again=$again"
             $holder.Write($bytes, 0, $bytes.Length); $holder.Flush()
             $reader = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
             $holder.Dispose()
-            $state = $null; $stateError = ''
-            try { $state = Get-HbsSlotState $path } catch { $stateError = $_.Exception.Message }
+            $answers = @(); $stateError = ''
+            try {
+                for ($look = 0; $look -lt 40; $look++) {
+                    $state = Get-HbsSlotState $path
+                    $answers += ($state.State + ' (' + $state.Note + ')')
+                }
+            } catch { $stateError = $_.Exception.Message }
+            $other = @($answers | Where-Object { $_ -cne 'busy (being released)' })
             $message = ''
             try { $c = Enter-HbsBuildToken -LockDir $dir -Worktree $script:Root -Command 'c' -Slots 1 -TimeoutSeconds 1 -PollSeconds 1 6>$null }
             catch { $message = $_.Exception.Message }
-            Record 'tokens-vanishing-slot-file-is-busy' ($null -ne $state -and $state.State -eq 'busy' -and $null -eq $c -and
-                $message -match '^No build slot became free within 1 s\. Holders: slot-1: owner unknown, being released$') "state: $(if ($state) { $state.State }) $stateError; wait: $message"
+            Record 'tokens-vanishing-slot-file-is-busy' ($answers.Count -eq 40 -and $other.Count -eq 0 -and $null -eq $c -and
+                $message -match '^No build slot became free within 1 s\. Holders: slot-1: owner unknown, being released$') (
+                "$($answers.Count) of 40 looks answered, $($other.Count) not busy (being released): $(@($other | Select-Object -Unique) -join ', ') $stateError; wait: $message")
         } finally {
             $holder.Dispose()
             if ($null -ne $reader) { $reader.Dispose() }
         }
+
+        # No try in lib\tokens.ps1 has more than two catch clauses: once Windows PowerShell 5.1 has
+        # compiled a function, a try with three or more runs an earlier clause for a match on the
+        # third or a later one (the slot read sorted its open failures that way until TOK).
+        $parseTokens = $null
+        $parseErrors = $null
+        $tokensAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'lib\tokens.ps1'), [ref]$parseTokens, [ref]$parseErrors)
+        $tries = @($tokensAst.FindAll({ param($node) $node -is [Management.Automation.Language.TryStatementAst] }, $true))
+        $crowded = @($tries | Where-Object { $_.CatchClauses.Count -gt 2 } | ForEach-Object { "line $($_.Extent.StartLineNumber): $($_.CatchClauses.Count) catch clauses" })
+        Record 'tokens-no-try-with-three-catch-clauses' (@($parseErrors).Count -eq 0 -and $tries.Count -gt 0 -and $crowded.Count -eq 0) (
+            "$(@($parseErrors).Count) parse errors, $($tries.Count) try statements; " + ($crowded -join '; '))
+
+        # After the reader closes, Windows removes the file: free again.
         $state = Get-HbsSlotState $path
         $c = Enter-HbsBuildToken -LockDir $dir -Worktree $script:Root -Command 'c' -Slots 1 -TimeoutSeconds 1 -PollSeconds 1 6>$null
         Record 'tokens-vanished-slot-file-is-free' ($state.State -eq 'free' -and $c.Slot -eq 1) "state $($state.State), slot $($c.Slot)"

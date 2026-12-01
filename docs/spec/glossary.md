@@ -160,6 +160,8 @@
 | 고정 문구 | 풀리지 않음 | `unresolved` | 레지스트리에서 찾지 못한 명령 줄과 그 진단의 심각도다. 별도의 심각도다. 줄은 그대로 두고 실행은 거부한다 | 5장, 6.9절 |
 | 변환 | 변환할 수 없음(이유) | cannot convert | 줄의 뜻을 다른 테스트 형식(CSV)에 그대로 옮길 수 없다. 이유와 함께 보인다. 이유의 낱말은 변환기의 한 표다(`hbs_plan::scenario_csv::Reason::label`) | 6장, [ux.md](ux.md) 3절 |
 | 변환 | 대응 없음 | `Unmapped`, No mapping | 변환할 수 없음의 이유 하나. 줄은 풀리지만 팩이 그 동작·읽기·대기 또는 인자에 CSV 꼴(명령, 키)을 선언하지 않았다. 세부는 `역할.동작`이다. 레지스트리가 이름을 선언하지 않은 `풀리지 않음`과 다른 낱말이다(판정 J47) | [ux.md](ux.md) 3절 |
+| 변환 | 초안 가져오기 | draft import, `scenario_csv::draft` | 옛 CSV 테스트 파일을 `.hbt`로 가져오되, 모든 행이 바뀌는 슬롯만 바꾸고 다른 행은 원문을 지닌 변환 안 된 줄로 남기는 것. 엄격한 변환 곁의 갈래이고 엄격한 변환이 되는 파일의 초안은 그 결과와 같다 | [ADR 0056](../adr/0056-csv-draft-import.md), [scenario-csv.md](../interfaces/scenario-csv.md) |
+| 변환 | 변환 안 된 줄 | `unconverted`, Unconverted line | 초안에서 바뀌지 않은 CSV 행을 원문 그대로 지닌 줄 `unconverted <이유> '<원문>'`. 이유는 닫힌 낱말 여덟이다. 그런 줄이 남은 동안 그 파일은 `unconverted-line`(풀리지 않음)으로 어떤 대상으로도 돌지 않는다. 다시 변환하거나 `.hbt`로 고쳐 쓴다 | [ADR 0056](../adr/0056-csv-draft-import.md), 6장, [ux.md](ux.md) 3절 |
 | AI 조작 | 가용성 확인 중 | checking availability | 앱이 받은 조작의 가용성을 사람의 명령과 같은 함수로 보는 중이다 | 계약 59 |
 | AI 조작 | 허용 기다림 | awaiting approval | 바꿈·실행·벤치 조작이 카드에서 사람의 [허용]을 기다린다 | 9장, [ADR 0045](../adr/0045-ai-agent-operates-the-app.md) |
 | AI 조작 승인 | 허용됨 / 늘 허용(이 대화) / 승인 없이 진행 | `asked` / `kind_allowed` / `without_approval` | 카드의 둘째 축이고 상태 뒤에 붙는다. 사람이 이 카드에서 허용했다 / 사람이 그 동작을 이 대화 동안 허용했다 / 설정 11이 켜져 있었다 | 9장, 계약 59 |
