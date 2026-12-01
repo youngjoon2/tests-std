@@ -96,8 +96,12 @@ impl Client {
         }
     }
     fn open(folder: &Path) -> Self {
+        Self::open_beside(folder, &mut [])
+    }
+    /// [`Client::open`] while the sessions of `others` keep their leases ([`Client::read_beside`]).
+    fn open_beside(folder: &Path, others: &mut [&mut Client]) -> Self {
         let mut client = Self::start(folder);
-        let hello: c::Initialized = client.ok(
+        let hello: c::Initialized = client.ok_beside(
             c::Method::Initialize,
             &c::Initialize {
                 protocol: c::CONTROL_PROTOCOL,
@@ -107,6 +111,7 @@ impl Client {
                     version: "example".into(),
                 },
             },
+            others,
         );
         assert_eq!(
             hello.targets,
@@ -117,16 +122,32 @@ impl Client {
         );
         client
     }
+    /// Sends the heartbeat when it is due at `now`; when the next one is due.
+    fn keep(&mut self, now: std::time::Instant) -> std::time::Instant {
+        if now >= self.next_heartbeat {
+            self.child.write(include_bytes!(
+                "../../../../fixtures/s4/control/heartbeat.notification"
+            ));
+            self.next_heartbeat = now + Duration::from_millis(500);
+        }
+        self.next_heartbeat
+    }
     fn read(&mut self) -> Message {
+        self.read_beside(&mut [])
+    }
+    /// [`Client::read`] while the sessions of `others` keep their leases: each gets its heartbeat
+    /// when it is due, as the app sends one to each engine it holds. A case that talks to a second
+    /// engine while the first holds an open bench needs it: the first's lease (3 s, the product's)
+    /// does not wait for the second's start and answers (package LOAD). Only this client's
+    /// output is read; the output of the others waits until they read again.
+    fn read_beside(&mut self, others: &mut [&mut Client]) -> Message {
         loop {
             let now = std::time::Instant::now();
-            if now >= self.next_heartbeat {
-                self.child.write(include_bytes!(
-                    "../../../../fixtures/s4/control/heartbeat.notification"
-                ));
-                self.next_heartbeat = now + Duration::from_millis(500);
+            let mut until = self.keep(now);
+            for other in others.iter_mut() {
+                until = until.min(other.keep(now));
             }
-            let Some(line) = self.child.read_line_before(self.next_heartbeat) else {
+            let Some(line) = self.child.read_line_before(until) else {
                 continue;
             };
             if !line.starts_with(b"{") {
@@ -237,13 +258,8 @@ impl Client {
         });
         loop {
             let now = std::time::Instant::now();
-            if now >= self.next_heartbeat {
-                self.child.write(include_bytes!(
-                    "../../../../fixtures/s4/control/heartbeat.notification"
-                ));
-                self.next_heartbeat = now + Duration::from_millis(500);
-            }
-            match ended.recv_timeout(self.next_heartbeat.saturating_duration_since(now)) {
+            let due = self.keep(now);
+            match ended.recv_timeout(due.saturating_duration_since(now)) {
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                 Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             }
@@ -276,12 +292,24 @@ impl Client {
         id
     }
     fn call(&mut self, method: c::Method, body: &impl Body) -> Message {
+        self.call_beside(method, body, &mut [])
+    }
+    /// [`Client::call`] while the sessions of `others` keep their leases ([`Client::read_beside`]).
+    fn call_beside(
+        &mut self,
+        method: c::Method,
+        body: &impl Body,
+        others: &mut [&mut Client],
+    ) -> Message {
         let id = self.send(method, body);
-        self.response(id)
+        self.response_beside(id, others)
     }
     fn response(&mut self, id: u32) -> Message {
+        self.response_beside(id, &mut [])
+    }
+    fn response_beside(&mut self, id: u32, others: &mut [&mut Client]) -> Message {
         loop {
-            let msg = self.read();
+            let msg = self.read_beside(others);
             if let MessageKind::Response {
                 id: Id::Number(number),
                 ..
@@ -293,14 +321,33 @@ impl Client {
         }
     }
     fn ok<T: Body>(&mut self, method: c::Method, body: &impl Body) -> T {
-        let msg = self.call(method, body);
+        self.ok_beside(method, body, &mut [])
+    }
+    /// [`Client::ok`] while the sessions of `others` keep their leases ([`Client::read_beside`]).
+    fn ok_beside<T: Body>(
+        &mut self,
+        method: c::Method,
+        body: &impl Body,
+        others: &mut [&mut Client],
+    ) -> T {
+        let msg = self.call_beside(method, body, others);
         let raw = msg
             .field("result")
             .unwrap_or_else(|| panic!("unexpected rejection for {method:?}: {}", msg.raw()));
         T::decode(raw).unwrap().value
     }
     fn refused(&mut self, method: c::Method, body: &impl Body) -> c::ErrorObject {
-        let msg = self.call(method, body);
+        self.refused_beside(method, body, &mut [])
+    }
+    /// [`Client::refused`] while the sessions of `others` keep their leases
+    /// ([`Client::read_beside`]).
+    fn refused_beside(
+        &mut self,
+        method: c::Method,
+        body: &impl Body,
+        others: &mut [&mut Client],
+    ) -> c::ErrorObject {
+        let msg = self.call_beside(method, body, others);
         c::ErrorObject::decode(
             msg.field("error")
                 .unwrap_or_else(|| panic!("expected refusal: {}", msg.raw())),

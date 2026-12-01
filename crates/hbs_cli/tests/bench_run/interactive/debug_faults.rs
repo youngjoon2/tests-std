@@ -38,7 +38,14 @@ fn exercise(scenario: &str) {
         .unwrap();
         None
     } else {
-        case.driver();
+        // The manual read is held at the peer while the debug controls are refused: the demo
+        // pack's 200 ms reply deadline ended it first on a loaded machine (package LOAD). With 30 s
+        // the call's deadline (5 s, the product's) bounds it.
+        if fault == "manual_overlap" {
+            case.patient_driver();
+        } else {
+            case.driver();
+        }
         const END: &[(usize, &[u8])] = &[(12, b"STOPPED\n"), (12, b"STOPPED\n")];
         const FAILED_READ: &[(usize, &[u8])] =
             &[(7, b"BAD\n"), (12, b"STOPPED\n"), (12, b"STOPPED\n")];
@@ -80,7 +87,12 @@ fn exercise(scenario: &str) {
     let opened: c::BenchObservation =
         client.ok(c::Method::Connect, &inputs(&case, req.bench.clone()));
     let armed: c::BenchObservation = client.ok(c::Method::Arm, &approve(&opened));
-    let start = super::safety::run_request(&case, &req, armed.session);
+    let registry = if fault == "manual_overlap" {
+        super::safety::PATIENT_REGISTRY
+    } else {
+        super::safety::REGISTRY
+    };
+    let start = super::safety::run_request_with(&case, &req, armed.session, registry);
     let step = StepRef {
         input: hbs_files::digest(&fs::read(&start.tests[0].path).unwrap()),
         line: 4,

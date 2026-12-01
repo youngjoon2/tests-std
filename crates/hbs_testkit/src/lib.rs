@@ -1,8 +1,9 @@
 //! Dev-only test kit (contract 47, `docs/interfaces/hbs_testkit.md`): the bounded supervisor for
 //! process tests ([`supervise`], and [`supervise_alone`] for a case that runs while no other
 //! supervised case of its test process runs), bounded program runs from a supervised worker
-//! ([`run_bounded`]), scratch folders under `target\testkit\` ([`scratch_dir`]) and the file
-//! rules of the replay peer `hbs-peer.exe` ([`peer`]).
+//! ([`run_bounded`], [`start_bounded`], and [`start_unread_stdout`] for a program whose stdout
+//! stays unread), scratch folders under `target\testkit\` ([`scratch_dir`]) and the file rules of
+//! the replay peer `hbs-peer.exe` ([`peer`]).
 //!
 //! Windows only. It depends on no `hbs_` crate and knows nothing about the product. It is used
 //! only as a dev-dependency.
@@ -10,6 +11,7 @@
 mod bounded;
 mod job;
 mod journal;
+mod lines;
 mod loopback;
 pub mod peer;
 mod scratch;
@@ -18,8 +20,9 @@ mod started;
 mod stderr;
 mod supervisor;
 mod turns;
+mod unread;
 
-pub use bounded::{Bounded, run_bounded, run_closed_stdout, run_unread_stdout};
+pub use bounded::{Bounded, run_bounded, run_closed_stdout};
 pub use journal::wait_for_journal_line;
 pub use loopback::{
     Exchange, LoopbackPeer, loopback_disconnect, loopback_lines, loopback_peer, probe_loopback_port,
@@ -29,6 +32,7 @@ pub use signal::TestSignal;
 pub use started::{Started, start_bounded};
 pub use stderr::StreamedStderr;
 pub use supervisor::{Limits, Role, supervise, supervise_alone};
+pub use unread::{Unread, start_unread_stdout};
 
 pub mod measurement;
 #[cfg(windows)]

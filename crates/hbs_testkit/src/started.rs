@@ -4,17 +4,23 @@ use crate::{
     Bounded, Limits,
     bounded::{self, Delivery},
     job::{self, Job},
+    lines::{Captured, Line},
 };
 use std::{
     ffi::OsString,
-    io::{self, Read, Write},
+    io::{self, Write},
     os::windows::io::AsRawHandle,
     path::{Path, PathBuf},
-    process::Child,
+    process::{Child, ChildStdin},
     sync::mpsc::{self, Receiver, SyncSender},
     thread,
     time::Instant,
 };
+
+/// The largest piece of input one write queues.
+const INPUT_CHUNK_MAX: usize = 1024 * 1024;
+/// Pieces of input queued ahead of the pipe's writer.
+const INPUT_QUEUE: usize = 16;
 
 /// Starts a supervised program, writes the supplied input and keeps its input pipe open
 /// until finish. Its process tree has the same ownership as run_bounded.
@@ -26,29 +32,11 @@ pub fn start_bounded(
     limits: Limits,
 ) -> Started {
     let (job, mut child, start) = bounded::spawn_owned("start_bounded", program, args, cwd);
-    let (close, closed) = mpsc::sync_channel::<Vec<u8>>(16);
-    let (sent, input) = mpsc::channel();
-    let mut pipe = child
+    let pipe = child
         .stdin
         .take()
         .unwrap_or_else(|| panic!("start_bounded: no stdin pipe"));
-    let bytes = stdin.to_vec();
-    thread::Builder::new()
-        .name("start_bounded stdin".to_owned())
-        .spawn(move || {
-            let mut result = pipe.write_all(&bytes).and_then(|()| pipe.flush());
-            if result.is_ok() {
-                while let Ok(bytes) = closed.recv() {
-                    result = pipe.write_all(&bytes).and_then(|()| pipe.flush());
-                    if result.is_err() {
-                        break;
-                    }
-                }
-            }
-            drop(pipe);
-            let _ = sent.send(result);
-        })
-        .unwrap_or_else(|error| panic!("start_bounded: starting the stdin writer failed: {error}"));
+    let (close, input) = input_writer("start_bounded", pipe, stdin.to_vec());
     let stdout = child
         .stdout
         .take()
@@ -66,12 +54,51 @@ pub fn start_bounded(
         limits,
         input,
         close: Some(close),
-        stdout: capture(stdout),
+        stdout: Captured::start(stdout, "start_bounded", "stdout"),
         stderr: bounded::drain(stderr, "stderr"),
-        bytes: Vec::new(),
-        output_end: None,
         marker_called: false,
-        consumed: 0,
+    }
+}
+
+/// Writes `first`, then each queued piece, to the program's stdin on its own thread; the pipe
+/// closes once the sender is dropped. The receiver gets how the writing ended.
+pub(crate) fn input_writer(
+    caller: &str,
+    mut pipe: ChildStdin,
+    first: Vec<u8>,
+) -> (SyncSender<Vec<u8>>, Receiver<io::Result<()>>) {
+    let (close, closed) = mpsc::sync_channel::<Vec<u8>>(INPUT_QUEUE);
+    let (sent, input) = mpsc::channel();
+    thread::Builder::new()
+        .name(format!("{caller} stdin"))
+        .spawn(move || {
+            let mut result = pipe.write_all(&first).and_then(|()| pipe.flush());
+            if result.is_ok() {
+                while let Ok(bytes) = closed.recv() {
+                    result = pipe.write_all(&bytes).and_then(|()| pipe.flush());
+                    if result.is_err() {
+                        break;
+                    }
+                }
+            }
+            drop(pipe);
+            let _ = sent.send(result);
+        })
+        .unwrap_or_else(|error| panic!("{caller}: starting the stdin writer failed: {error}"));
+    (close, input)
+}
+
+/// Queues `bytes` for the input writer without waiting: why it could not, if it could not.
+pub(crate) fn queue_input(
+    input: Option<&SyncSender<Vec<u8>>>,
+    bytes: &[u8],
+) -> Result<(), &'static str> {
+    if bytes.len() > INPUT_CHUNK_MAX {
+        return Err("input chunk exceeds 1 MiB");
+    }
+    match input.map(|input| input.try_send(bytes.to_vec())) {
+        Some(Ok(())) => Ok(()),
+        _ => Err("input queue is full or closed"),
     }
 }
 
@@ -85,63 +112,17 @@ pub struct Started {
     limits: Limits,
     close: Option<SyncSender<Vec<u8>>>,
     input: Receiver<io::Result<()>>,
-    stdout: Receiver<Chunk>,
+    stdout: Captured,
     stderr: Receiver<io::Result<Vec<u8>>>,
-    bytes: Vec<u8>,
-    output_end: Option<io::Result<()>>,
     marker_called: bool,
-    consumed: usize,
-}
-
-enum Chunk {
-    Bytes(Vec<u8>),
-    End(io::Result<()>),
-}
-
-fn capture(mut pipe: impl Read + Send + 'static) -> Receiver<Chunk> {
-    let (send, receive) = mpsc::sync_channel(16);
-    thread::Builder::new()
-        .name("start_bounded stdout".to_owned())
-        .spawn(move || {
-            let mut buffer = [0; 8192];
-            loop {
-                match pipe.read(&mut buffer) {
-                    Ok(0) => {
-                        let _ = send.send(Chunk::End(Ok(())));
-                        break;
-                    }
-                    Ok(count) => {
-                        if send.send(Chunk::Bytes(buffer[..count].to_vec())).is_err() {
-                            break;
-                        }
-                    }
-                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                    Err(error) => {
-                        let _ = send.send(Chunk::End(Err(error)));
-                        break;
-                    }
-                }
-            }
-        })
-        .unwrap_or_else(|error| {
-            panic!("start_bounded: starting the stdout reader failed: {error}")
-        });
-    receive
 }
 
 impl Started {
     /// Queue bytes to the already supervised process. At most 16 chunks of 1 MiB can be
     /// pending. Full/closed input is a bounded failure, never a blocking host write.
     pub fn write(&mut self, bytes: &[u8]) {
-        if bytes.len() > 1024 * 1024 {
-            self.abort("input chunk exceeds 1 MiB");
-        }
-        let sent = self
-            .close
-            .as_ref()
-            .map(|input| input.try_send(bytes.to_vec()));
-        if !matches!(sent, Some(Ok(()))) {
-            self.abort("input queue is full or closed");
+        if let Err(problem) = queue_input(self.close.as_ref(), bytes) {
+            self.abort(problem);
         }
     }
 
@@ -157,30 +138,15 @@ impl Started {
     /// stays buffered. EOF and the original supervision deadline still fail the case.
     pub fn read_line_before(&mut self, until: Instant) -> Option<Vec<u8>> {
         let deadline = job::deadline_after(self.start, self.limits.case);
-        loop {
-            if let Some(offset) = self.bytes[self.consumed..]
-                .iter()
-                .position(|byte| *byte == b'\n')
-            {
-                if offset >= 1024 * 1024 {
-                    self.abort("output line exceeds 1 MiB");
-                }
-                let end = self.consumed + offset + 1;
-                let line = self.bytes[self.consumed..end].to_vec();
-                self.consumed = end;
-                return Some(line);
-            }
-            if self.bytes.len() - self.consumed >= 1024 * 1024 {
-                self.abort("output line exceeds 1 MiB");
-            }
-            if self.output_end.is_some() {
-                self.abort("stdout ended before the next line");
-            }
-            if !self.receive(until.min(deadline)) {
+        match self.stdout.line(until.min(deadline)) {
+            Line::Full(line) => Some(line),
+            Line::TooLong => self.abort("output line exceeds 1 MiB"),
+            Line::Ended => self.abort("stdout ended before the next line"),
+            Line::NotYet => {
                 if Instant::now() >= deadline {
                     self.abort("case deadline before the next output line");
                 }
-                return None;
+                None
             }
         }
     }
@@ -191,18 +157,11 @@ impl Started {
             self.abort("expected a nonempty marker on stdout");
         }
         let deadline = job::deadline_after(self.start, self.limits.case);
-        loop {
-            if self
-                .bytes
-                .windows(marker.len())
-                .any(|window| window == marker)
-            {
-                break;
-            }
-            if self.output_end.is_some() {
+        while !self.stdout.holds(marker) {
+            if self.stdout.ended() {
                 self.abort("the root's stdout closed before the marker appeared");
             }
-            if !self.receive(deadline) {
+            if !self.stdout.receive(deadline) {
                 self.abort("the case limit passed before the marker appeared on the root's stdout");
             }
         }
@@ -299,41 +258,12 @@ impl Started {
         }
     }
 
-    fn receive(&mut self, deadline: Instant) -> bool {
-        match self
-            .stdout
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-        {
-            Ok(Chunk::Bytes(bytes)) => {
-                if self.bytes.len().saturating_add(bytes.len()) > 16 * 1024 * 1024 {
-                    self.output_end = Some(Err(io::Error::other("captured stdout exceeds 16 MiB")));
-                } else {
-                    self.bytes.extend(bytes);
-                }
-            }
-            Ok(Chunk::End(result)) => self.output_end = Some(result),
-            Err(mpsc::RecvTimeoutError::Timeout) => return false,
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                self.output_end = Some(Err(io::Error::other(
-                    "stdout reader ended without a result",
-                )))
-            }
-        }
-        true
-    }
-
     fn collect(
         &mut self,
         deadline: Instant,
     ) -> (Delivery<Vec<u8>>, Delivery<Vec<u8>>, Delivery<()>) {
-        while self.output_end.is_none() && self.receive(deadline) {}
-        let stdout = match self.output_end.take() {
-            Some(Ok(())) => Delivery::Done(Ok(std::mem::take(&mut self.bytes))),
-            Some(Err(error)) => Delivery::Done(Err(error)),
-            None => Delivery::StillOpen,
-        };
         (
-            stdout,
+            self.stdout.collect(deadline),
             bounded::collect(&self.stderr, deadline),
             bounded::collect(&self.input, deadline),
         )
@@ -376,7 +306,10 @@ impl Started {
     }
 }
 
-fn delivery_problem(
+/// The first problem of the output and the input once the tree was reaped: an output that did not
+/// close or could not be read, or input whose writing failed other than by the program closing
+/// its input.
+pub(crate) fn delivery_problem(
     stdout: &Delivery<Vec<u8>>,
     stderr: &Delivery<Vec<u8>>,
     input: &Delivery<()>,
