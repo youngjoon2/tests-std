@@ -61,6 +61,24 @@ fn every_kind_has_its_fixed_name() {
     assert_eq!(names.len(), KINDS.len(), "two kinds share a name");
 }
 
+/// Every kind of the crate (`PlanKind::ALL`) has a fixed name of lower-case words joined by
+/// hyphens, and no two kinds share one: a diagnostic's `kind` names one kind. Catches a spelling
+/// copied to a second kind of the declaration.
+#[test]
+fn every_kind_of_the_crate_has_its_own_fixed_name() {
+    let mut names: Vec<&str> = PlanKind::ALL.iter().map(PlanKind::as_str).collect();
+    for name in &names {
+        assert!(
+            name.split('-')
+                .all(|word| !word.is_empty() && word.bytes().all(|b| b.is_ascii_lowercase())),
+            "{name}"
+        );
+    }
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), PlanKind::ALL.len(), "two kinds share a name");
+}
+
 #[test]
 fn the_subset_boundary_keeps_the_spelling_of_the_script_layer() {
     // One spelling for "valid HBT 1, not in this stage's subset" across the layers (plan C-7).

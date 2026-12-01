@@ -19,8 +19,10 @@ use proptest::test_runner::TestRunner;
 
 use super::support::{Declarations, FileOf, every_node};
 
-/// Every kind of the crate. A spelling of the binding layer that is not here fails the test.
-const KINDS: [PlanKind; 68] = [
+/// Every kind of the crate, written out here. A spelling of the binding layer that is not here
+/// fails the test; `the_list_of_kinds_holds_every_kind_of_the_crate` holds the list to
+/// `PlanKind::ALL`.
+const KINDS: [PlanKind; 75] = [
     PlanKind::RoleUndeclared,
     PlanKind::RoleTypeMismatch,
     PlanKind::RoleDuplicate,
@@ -89,6 +91,13 @@ const KINDS: [PlanKind; 68] = [
     PlanKind::TemperatureScales,
     PlanKind::RatioOfTemperature,
     PlanKind::ToleranceBelowZero,
+    PlanKind::TestNameAmbiguous,
+    PlanKind::WindowReversed,
+    PlanKind::RecordLinesExceeded,
+    PlanKind::SourceNotSampled,
+    PlanKind::PatternInvalid,
+    PlanKind::AskWhileWatching,
+    PlanKind::OperatorWhileWatching,
 ];
 
 /// The kinds after which a line keeps its part: judgments of bound values (limits, a declared
@@ -423,6 +432,61 @@ proptest! {
     fn every_generated_file_of_the_full_grammar_keeps_the_properties(text in file()) {
         check(&text);
     }
+}
+
+/// `KINDS` holds every kind of the crate, each once. A kind the crate adds and the list leaves
+/// out fails here, not only when a generated file happens to make it (J108: the list missed
+/// `source-not-sampled`, and the gate failed on some random files). Catches a kind of
+/// `PlanKind::ALL` that is not in the list, and a kind the list holds twice in place of one.
+#[test]
+fn the_list_of_kinds_holds_every_kind_of_the_crate() {
+    let missing: Vec<&str> = PlanKind::ALL
+        .iter()
+        .filter(|kind| !KINDS.contains(*kind))
+        .map(PlanKind::as_str)
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "kinds of the crate the list leaves out: {missing:?}"
+    );
+    assert_eq!(
+        KINDS.len(),
+        PlanKind::ALL.len(),
+        "a kind the list holds twice"
+    );
+}
+
+/// The smallest generated file the gate of package VENDOR failed on (J108), as proptest gave
+/// it: `expect $v` in a window under the loop is `source-not-sampled` on `$v`.
+const SMALLEST_FAILED: &str = concat!(
+    "uses supply main\n",
+    "uses console uart\n",
+    "group k\n",
+    "  param psu supply\n",
+    "  psu.off\n",
+    "test Calls\n",
+    "  call k psu=main\n",
+    "  repeat 2\n",
+    "    call k psu=main\n",
+    "  for each v in 9 V, 12 V\n",
+    "    main.set voltage=$v limit=2A\n",
+    "    within 1 s\n",
+    "      expect $v > 1 V\n",
+);
+
+/// The file keeps the properties. It still makes `source-not-sampled`, so the case keeps its
+/// point. Catches a list of kinds without `source-not-sampled` ("is no kind of the crate").
+#[test]
+fn the_smallest_file_the_vendor_gate_failed_on_keeps_the_properties() {
+    let declarations = Declarations::ecu_a_with_b();
+    let file = super::support::written(SMALLEST_FAILED, 'd');
+    let plan = declarations.build(&[file.source()], &[]);
+    let binding = super::support::binding_of(&plan, &file.document);
+    assert!(
+        binding.contains(&super::support::at(13, "$v", "source-not-sampled")),
+        "{binding:?}"
+    );
+    check(SMALLEST_FAILED);
 }
 
 #[test]

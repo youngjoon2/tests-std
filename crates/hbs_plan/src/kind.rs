@@ -4,264 +4,215 @@
 use hbs_schema::{Diagnostic, DiagnosticData, DiagnosticKind, Layer, LimitNote, Severity};
 use hbs_text::ByteRange;
 
-/// A kind of finding of the binding layer. [`PlanKind::as_str`] is the fixed name that a
-/// [`Diagnostic`] of this crate carries in its `kind`. Severity, layer and range of each kind
-/// are in the description document (section 4.12). Diagnostics of the script keep their own
-/// kinds; a spelling both crates use is told apart by its layer (section 4.12).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PlanKind {
-    /// A `uses` line names a role the DUT profile does not declare.
-    RoleUndeclared,
-    /// The DUT profile gives the role another type than the `uses` line.
-    RoleTypeMismatch,
-    /// A second `uses` line for a role of the file.
-    RoleDuplicate,
-    /// An action or a condition names a role no `uses` line of the file declares.
-    RoleUnknown,
-    /// A type, verb or reading the registry or the type does not have.
-    Unresolved,
-    /// A bare type name that two majors of the registry have.
-    TypeAmbiguous,
-    /// A `needs` group the type does not have, the DUT role does not need, or a member of such
-    /// a group used on the role.
-    GroupMissing,
-    /// A primary (unnamed) value where the verb declares no primary parameter.
-    PrimaryUndeclared,
-    /// A named argument the verb does not declare.
-    ArgUnknown,
-    /// A required argument the line does not give.
-    ArgMissing,
-    /// An argument the line gives twice.
-    ArgDuplicate,
-    /// A number without a unit where a quantity is declared.
-    UnitMissing,
-    /// A unit word the unit table does not have.
-    UnitUnknown,
-    /// A quantity of another dimension than the declared one.
-    DimensionMismatch,
-    /// A value that does not fit the declared value type.
-    ValueType,
-    /// A limit-bound value outside the role's binding. Carries its limit note.
-    LimitExceeded,
-    /// A limit-bound value below zero.
-    LimitNegative,
-    /// A limit kind the role has no binding for.
-    LimitUnbound,
-    /// A field the reading does not have.
-    FieldUnknown,
-    /// A left operand of a form the `.hbt` context does not take (a bare name).
-    OperandNotAllowed,
-    /// `==` or `!=` on a quantity without a tolerance.
-    EqNeedsTolerance,
-    /// Warning: an `always` or a `never` in a window without a delay under an action judges
-    /// from the send instant.
-    WindowFromSend,
-    /// A duration that is not a whole number of nanoseconds.
-    DurationNotWholeNs,
-    /// No single declared value can be bound at this call site.
-    CallOutputUnavailable,
-    /// An event read outside a window (`expect`, `let`).
-    NeedsWindow,
-    /// A condition without a test ("it occurs") on a level.
-    OccursNeedsEvent,
-    /// `wait until` on an event.
-    WaitUntilEvent,
-    /// `for D` on an event.
-    HoldOnEvent,
-    /// `always` on an event, in a window or as `watch always`: an event is an instant, so
-    /// whether it holds through the whole span cannot be judged.
-    AlwaysOnEvent,
-    /// Warning: a level compared by a range or an order in a window without `for`.
-    NeedsHold,
-    /// An ordered comparison or a range on a value that has no order: anything but a quantity,
-    /// an integer or an address (a word, a text, a `bool`, bytes, a path, a role, a unit).
-    OrderOnWord,
-    /// A second `let` of one name in one scope.
-    LetDuplicate,
-    /// A `$name` that names no `param`, loop variable or `let`.
-    RefUnknown,
-    /// A `$name` whose value's type does not fit the place.
-    RefType,
-    /// A value outside the declared range of a parameter.
-    RangeExceeded,
-    /// A path written as a `"..."` string.
-    PathNeedsRaw,
-    /// A `$dut.<path>` that a profile of the run or of a `duts` line does not hold. Carries the
-    /// profile.
-    DutValueMissing,
-    /// A `duts` name for which the caller supplied no profile: no profile of that name is
-    /// there (judgment D-21: a warning; the test runs on the other profiles).
-    DutProfileUnknown,
-    /// A `duts` name whose profile the loader could not read or resolve (judgment D-21: a
-    /// warning with the loader's reason).
-    DutProfileUnreadable,
-    /// A `needs` feature no profile of the test declares.
-    FeatureMissing,
-    /// An `import` whose file is missing or is not text.
-    ImportMissing,
-    /// An `import` whose path differs from the name on disk in letter case.
-    ImportCase,
-    /// An `import` whose written path is not a relative path with `/`.
-    ImportPath,
-    /// An `import` whose file could not be read.
-    ImportUnreadable,
-    /// Files that import each other.
-    ImportCycle,
-    /// Two visible groups of one name.
-    GroupDuplicate,
-    /// A group that calls itself through its calls.
-    GroupRecursion,
-    /// Group calls deeper than `hbs_catalog::MAX_CALL_DEPTH`, or more nodes than
-    /// `MAX_PLAN_NODES`.
-    ExpansionLimit,
-    /// A `call` whose expanded lines have an error or an unresolved name.
-    CallHasErrors,
-    /// A group with a `step` called inside a `step`.
-    StepInStep,
-    /// A `repeat` count above `MAX_REPEAT`, loops deeper than `MAX_LOOP_DEPTH`, or more `for
-    /// each` values than `MAX_EACH_VALUES`.
-    RepeatLimit,
-    /// One role bound to two types or two safe positions by two test files of one run.
-    RoleConflict,
-    /// Warning: a line that energizes without an earlier setting of the role.
-    EnergizeUnset,
-    /// Warning: a window shorter than the declared latency or the effective poll period.
-    WindowTooShort,
-    /// Warning: a holding or a handle left at the end of its scope; the engine releases it.
-    LeftHeld,
-    /// `stop` or `attach` of a handle no `start` holds.
-    StopWithoutStart,
-    /// A `start` of a handle that is held already.
-    StartDuplicate,
-    /// An `unguarded` verb the profile's `allow_unguarded` does not list.
-    UnguardedNotAllowed,
-    /// Hint: a vendor action.
-    VendorAction,
-    /// Warning: a `never` after a stimulus the declarations cannot confirm.
-    StimulusUnconfirmed,
-    /// The role's `safe` word is no position of its type.
-    SafeWordUnknown,
-    /// The role names no `safe` word where its type has positions and no default.
-    SafeWordMissing,
-    /// The profile's `safe_order` names a role the profile does not have.
-    SafeOrderUnknown,
-    /// Warning: the profile's `safe_order` leaves out a role of the run.
-    SafeOrderIncomplete,
-    /// The script's line ids are not of the given document.
-    SourceMismatch,
-    /// Two temperatures of different scales meet (a value and a limit).
-    TemperatureScales,
-    /// A ratio tolerance on a temperature.
-    RatioOfTemperature,
-    /// A tolerance below zero.
-    ToleranceBelowZero,
-    /// The title of a test is the `id` of another test of the file: `--test` with that name
-    /// would not tell the two apart (D-16).
-    TestNameAmbiguous,
-    /// A window `within D .. T` whose start `D` is later than its end `T`.
-    WindowReversed,
-    /// GEN-R-19: a test whose run writes more record lines than a record holds, counted from
-    /// its plan as a lower bound ([`warn_record_lines`](crate::warn_record_lines)).
-    RecordLinesExceeded,
-    /// FR judgment D-4: a `$name` or a `call` as the source of a line that reads its source
-    /// over time (a line of a window, a `wait until`, a `watch`). A name holds one value for
-    /// the run and a code command's output has no sample instants; design 6.4 to 6.6 give such
-    /// a line no meaning, so the plan refuses it rather than the engine.
-    SourceNotSampled,
-    /// The `pattern` input of a derived reading the extractor `number` reads is not a pattern
-    /// (`{}` exactly once, `hbs_catalog::extract`), or is not known when the plan is made (a
-    /// `$name`). The engine takes values out of the reading's items by that pattern (FX-ENG3).
-    PatternInvalid,
-    /// Package FX-ASK1: an `ask` line in the body of a test with a `watch` line, or a `call` of
-    /// a group whose first person line is an `ask` there. A watch is armed through the body
-    /// (design 6.6) and a person's answer may take until the pause limit.
-    AskWhileWatching,
-    /// The same for an `operator` line.
-    OperatorWhileWatching,
+/// Declares the kinds: the enum with its variants in order, `ALL` with every kind in that order,
+/// and `as_str` with each kind's fixed name. A kind is added in this one place, so the list of
+/// every kind cannot leave it out (package BB3-FIX-PROP).
+macro_rules! kinds {
+    (
+        $(#[$meta:meta])*
+        pub enum $name:ident {
+            $( $(#[$variant_meta:meta])* $variant:ident => $spelling:literal, )+
+        }
+    ) => {
+        $(#[$meta])*
+        pub enum $name {
+            $( $(#[$variant_meta])* $variant, )+
+        }
+
+        impl $name {
+            /// Every kind of the crate, each once, in declaration order. A list of the kinds
+            /// kept elsewhere (a test's own list) is checked against this one.
+            pub const ALL: &[$name] = &[$($name::$variant,)+];
+
+            /// The fixed name of the kind.
+            pub fn as_str(&self) -> &'static str {
+                match self {
+                    $($name::$variant => $spelling,)+
+                }
+            }
+        }
+    };
+}
+
+kinds! {
+    /// A kind of finding of the binding layer. [`PlanKind::as_str`] is the fixed name that a
+    /// [`Diagnostic`] of this crate carries in its `kind`. Severity, layer and range of each kind
+    /// are in the description document (section 4.12). Diagnostics of the script keep their own
+    /// kinds; a spelling both crates use is told apart by its layer (section 4.12).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum PlanKind {
+        /// A `uses` line names a role the DUT profile does not declare.
+        RoleUndeclared => "role-undeclared",
+        /// The DUT profile gives the role another type than the `uses` line.
+        RoleTypeMismatch => "role-type-mismatch",
+        /// A second `uses` line for a role of the file.
+        RoleDuplicate => "role-duplicate",
+        /// An action or a condition names a role no `uses` line of the file declares.
+        RoleUnknown => "role-unknown",
+        /// A type, verb or reading the registry or the type does not have.
+        Unresolved => "unresolved",
+        /// A bare type name that two majors of the registry have.
+        TypeAmbiguous => "type-ambiguous",
+        /// A `needs` group the type does not have, the DUT role does not need, or a member of such
+        /// a group used on the role.
+        GroupMissing => "group-missing",
+        /// A primary (unnamed) value where the verb declares no primary parameter.
+        PrimaryUndeclared => "primary-undeclared",
+        /// A named argument the verb does not declare.
+        ArgUnknown => "arg-unknown",
+        /// A required argument the line does not give.
+        ArgMissing => "arg-missing",
+        /// An argument the line gives twice.
+        ArgDuplicate => "arg-duplicate",
+        /// A number without a unit where a quantity is declared.
+        UnitMissing => "unit-missing",
+        /// A unit word the unit table does not have.
+        UnitUnknown => "unit-unknown",
+        /// A quantity of another dimension than the declared one.
+        DimensionMismatch => "dimension-mismatch",
+        /// A value that does not fit the declared value type.
+        ValueType => "value-type",
+        /// A limit-bound value outside the role's binding. Carries its limit note.
+        LimitExceeded => "limit-exceeded",
+        /// A limit-bound value below zero.
+        LimitNegative => "limit-negative",
+        /// A limit kind the role has no binding for.
+        LimitUnbound => "limit-unbound",
+        /// A field the reading does not have.
+        FieldUnknown => "field-unknown",
+        /// A left operand of a form the `.hbt` context does not take (a bare name).
+        OperandNotAllowed => "operand-not-allowed",
+        /// `==` or `!=` on a quantity without a tolerance.
+        EqNeedsTolerance => "eq-needs-tolerance",
+        /// Warning: an `always` or a `never` in a window without a delay under an action judges
+        /// from the send instant.
+        WindowFromSend => "window-from-send",
+        /// A duration that is not a whole number of nanoseconds.
+        DurationNotWholeNs => "duration-not-whole-ns",
+        /// No single declared value can be bound at this call site.
+        CallOutputUnavailable => "call-output-unavailable",
+        /// An event read outside a window (`expect`, `let`).
+        NeedsWindow => "needs-window",
+        /// A condition without a test ("it occurs") on a level.
+        OccursNeedsEvent => "occurs-needs-event",
+        /// `wait until` on an event.
+        WaitUntilEvent => "wait-until-event",
+        /// `for D` on an event.
+        HoldOnEvent => "hold-on-event",
+        /// `always` on an event, in a window or as `watch always`: an event is an instant, so
+        /// whether it holds through the whole span cannot be judged.
+        AlwaysOnEvent => "always-on-event",
+        /// Warning: a level compared by a range or an order in a window without `for`.
+        NeedsHold => "needs-hold",
+        /// An ordered comparison or a range on a value that has no order: anything but a quantity,
+        /// an integer or an address (a word, a text, a `bool`, bytes, a path, a role, a unit).
+        OrderOnWord => "order-on-word",
+        /// A second `let` of one name in one scope.
+        LetDuplicate => "let-duplicate",
+        /// A `$name` that names no `param`, loop variable or `let`.
+        RefUnknown => "ref-unknown",
+        /// A `$name` whose value's type does not fit the place.
+        RefType => "ref-type",
+        /// A value outside the declared range of a parameter.
+        RangeExceeded => "range-exceeded",
+        /// A path written as a `"..."` string.
+        PathNeedsRaw => "path-needs-raw",
+        /// A `$dut.<path>` that a profile of the run or of a `duts` line does not hold. Carries the
+        /// profile.
+        DutValueMissing => "dut-value-missing",
+        /// A `duts` name for which the caller supplied no profile: no profile of that name is
+        /// there (judgment D-21: a warning; the test runs on the other profiles).
+        DutProfileUnknown => "dut-profile-unknown",
+        /// A `duts` name whose profile the loader could not read or resolve (judgment D-21: a
+        /// warning with the loader's reason).
+        DutProfileUnreadable => "dut-profile-unreadable",
+        /// A `needs` feature no profile of the test declares.
+        FeatureMissing => "feature-missing",
+        /// An `import` whose file is missing or is not text.
+        ImportMissing => "import-missing",
+        /// An `import` whose path differs from the name on disk in letter case.
+        ImportCase => "import-case",
+        /// An `import` whose written path is not a relative path with `/`.
+        ImportPath => "import-path",
+        /// An `import` whose file could not be read.
+        ImportUnreadable => "import-unreadable",
+        /// Files that import each other.
+        ImportCycle => "import-cycle",
+        /// Two visible groups of one name.
+        GroupDuplicate => "group-duplicate",
+        /// A group that calls itself through its calls.
+        GroupRecursion => "group-recursion",
+        /// Group calls deeper than `hbs_catalog::MAX_CALL_DEPTH`, or more nodes than
+        /// `MAX_PLAN_NODES`.
+        ExpansionLimit => "expansion-limit",
+        /// A `call` whose expanded lines have an error or an unresolved name.
+        CallHasErrors => "call-has-errors",
+        /// A group with a `step` called inside a `step`.
+        StepInStep => "step-in-step",
+        /// A `repeat` count above `MAX_REPEAT`, loops deeper than `MAX_LOOP_DEPTH`, or more `for
+        /// each` values than `MAX_EACH_VALUES`.
+        RepeatLimit => "repeat-limit",
+        /// One role bound to two types or two safe positions by two test files of one run.
+        RoleConflict => "role-conflict",
+        /// Warning: a line that energizes without an earlier setting of the role.
+        EnergizeUnset => "energize-unset",
+        /// Warning: a window shorter than the declared latency or the effective poll period.
+        WindowTooShort => "window-too-short",
+        /// Warning: a holding or a handle left at the end of its scope; the engine releases it.
+        LeftHeld => "left-held",
+        /// `stop` or `attach` of a handle no `start` holds.
+        StopWithoutStart => "stop-without-start",
+        /// A `start` of a handle that is held already.
+        StartDuplicate => "start-duplicate",
+        /// An `unguarded` verb the profile's `allow_unguarded` does not list.
+        UnguardedNotAllowed => "unguarded-not-allowed",
+        /// Hint: a vendor action.
+        VendorAction => "vendor-action",
+        /// Warning: a `never` after a stimulus the declarations cannot confirm.
+        StimulusUnconfirmed => "stimulus-unconfirmed",
+        /// The role's `safe` word is no position of its type.
+        SafeWordUnknown => "safe-word-unknown",
+        /// The role names no `safe` word where its type has positions and no default.
+        SafeWordMissing => "safe-word-missing",
+        /// The profile's `safe_order` names a role the profile does not have.
+        SafeOrderUnknown => "safe-order-unknown",
+        /// Warning: the profile's `safe_order` leaves out a role of the run.
+        SafeOrderIncomplete => "safe-order-incomplete",
+        /// The script's line ids are not of the given document.
+        SourceMismatch => "source-mismatch",
+        /// Two temperatures of different scales meet (a value and a limit).
+        TemperatureScales => "temperature-scales",
+        /// A ratio tolerance on a temperature.
+        RatioOfTemperature => "ratio-of-temperature",
+        /// A tolerance below zero.
+        ToleranceBelowZero => "tolerance-below-zero",
+        /// The title of a test is the `id` of another test of the file: `--test` with that name
+        /// would not tell the two apart (D-16).
+        TestNameAmbiguous => "test-name-ambiguous",
+        /// A window `within D .. T` whose start `D` is later than its end `T`.
+        WindowReversed => "window-reversed",
+        /// GEN-R-19: a test whose run writes more record lines than a record holds, counted from
+        /// its plan as a lower bound ([`warn_record_lines`](crate::warn_record_lines)).
+        RecordLinesExceeded => "record-lines-exceeded",
+        /// FR judgment D-4: a `$name` or a `call` as the source of a line that reads its source
+        /// over time (a line of a window, a `wait until`, a `watch`). A name holds one value for
+        /// the run and a code command's output has no sample instants; design 6.4 to 6.6 give such
+        /// a line no meaning, so the plan refuses it rather than the engine.
+        SourceNotSampled => "source-not-sampled",
+        /// The `pattern` input of a derived reading the extractor `number` reads is not a pattern
+        /// (`{}` exactly once, `hbs_catalog::extract`), or is not known when the plan is made (a
+        /// `$name`). The engine takes values out of the reading's items by that pattern (FX-ENG3).
+        PatternInvalid => "pattern-invalid",
+        /// Package FX-ASK1: an `ask` line in the body of a test with a `watch` line, or a `call` of
+        /// a group whose first person line is an `ask` there. A watch is armed through the body
+        /// (design 6.6) and a person's answer may take until the pause limit.
+        AskWhileWatching => "ask-while-watching",
+        /// The same for an `operator` line.
+        OperatorWhileWatching => "operator-while-watching",
+    }
 }
 
 impl PlanKind {
-    /// The fixed name of the kind.
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            PlanKind::RoleUndeclared => "role-undeclared",
-            PlanKind::RoleTypeMismatch => "role-type-mismatch",
-            PlanKind::RoleDuplicate => "role-duplicate",
-            PlanKind::RoleUnknown => "role-unknown",
-            PlanKind::Unresolved => "unresolved",
-            PlanKind::TypeAmbiguous => "type-ambiguous",
-            PlanKind::GroupMissing => "group-missing",
-            PlanKind::PrimaryUndeclared => "primary-undeclared",
-            PlanKind::ArgUnknown => "arg-unknown",
-            PlanKind::ArgMissing => "arg-missing",
-            PlanKind::ArgDuplicate => "arg-duplicate",
-            PlanKind::UnitMissing => "unit-missing",
-            PlanKind::UnitUnknown => "unit-unknown",
-            PlanKind::DimensionMismatch => "dimension-mismatch",
-            PlanKind::ValueType => "value-type",
-            PlanKind::LimitExceeded => "limit-exceeded",
-            PlanKind::LimitNegative => "limit-negative",
-            PlanKind::LimitUnbound => "limit-unbound",
-            PlanKind::FieldUnknown => "field-unknown",
-            PlanKind::OperandNotAllowed => "operand-not-allowed",
-            PlanKind::EqNeedsTolerance => "eq-needs-tolerance",
-            PlanKind::WindowFromSend => "window-from-send",
-            PlanKind::DurationNotWholeNs => "duration-not-whole-ns",
-            PlanKind::CallOutputUnavailable => "call-output-unavailable",
-            PlanKind::NeedsWindow => "needs-window",
-            PlanKind::OccursNeedsEvent => "occurs-needs-event",
-            PlanKind::WaitUntilEvent => "wait-until-event",
-            PlanKind::HoldOnEvent => "hold-on-event",
-            PlanKind::AlwaysOnEvent => "always-on-event",
-            PlanKind::NeedsHold => "needs-hold",
-            PlanKind::OrderOnWord => "order-on-word",
-            PlanKind::LetDuplicate => "let-duplicate",
-            PlanKind::RefUnknown => "ref-unknown",
-            PlanKind::RefType => "ref-type",
-            PlanKind::RangeExceeded => "range-exceeded",
-            PlanKind::PathNeedsRaw => "path-needs-raw",
-            PlanKind::DutValueMissing => "dut-value-missing",
-            PlanKind::DutProfileUnknown => "dut-profile-unknown",
-            PlanKind::DutProfileUnreadable => "dut-profile-unreadable",
-            PlanKind::FeatureMissing => "feature-missing",
-            PlanKind::ImportMissing => "import-missing",
-            PlanKind::ImportCase => "import-case",
-            PlanKind::ImportPath => "import-path",
-            PlanKind::ImportUnreadable => "import-unreadable",
-            PlanKind::ImportCycle => "import-cycle",
-            PlanKind::GroupDuplicate => "group-duplicate",
-            PlanKind::GroupRecursion => "group-recursion",
-            PlanKind::ExpansionLimit => "expansion-limit",
-            PlanKind::CallHasErrors => "call-has-errors",
-            PlanKind::StepInStep => "step-in-step",
-            PlanKind::RepeatLimit => "repeat-limit",
-            PlanKind::RoleConflict => "role-conflict",
-            PlanKind::EnergizeUnset => "energize-unset",
-            PlanKind::WindowTooShort => "window-too-short",
-            PlanKind::LeftHeld => "left-held",
-            PlanKind::StopWithoutStart => "stop-without-start",
-            PlanKind::StartDuplicate => "start-duplicate",
-            PlanKind::UnguardedNotAllowed => "unguarded-not-allowed",
-            PlanKind::VendorAction => "vendor-action",
-            PlanKind::StimulusUnconfirmed => "stimulus-unconfirmed",
-            PlanKind::SafeWordUnknown => "safe-word-unknown",
-            PlanKind::SafeWordMissing => "safe-word-missing",
-            PlanKind::SafeOrderUnknown => "safe-order-unknown",
-            PlanKind::SafeOrderIncomplete => "safe-order-incomplete",
-            PlanKind::SourceMismatch => "source-mismatch",
-            PlanKind::TemperatureScales => "temperature-scales",
-            PlanKind::RatioOfTemperature => "ratio-of-temperature",
-            PlanKind::ToleranceBelowZero => "tolerance-below-zero",
-            PlanKind::TestNameAmbiguous => "test-name-ambiguous",
-            PlanKind::WindowReversed => "window-reversed",
-            PlanKind::RecordLinesExceeded => "record-lines-exceeded",
-            PlanKind::SourceNotSampled => "source-not-sampled",
-            PlanKind::PatternInvalid => "pattern-invalid",
-            PlanKind::AskWhileWatching => "ask-while-watching",
-            PlanKind::OperatorWhileWatching => "operator-while-watching",
-        }
-    }
-
     /// The severity of the kind (description document, section 4.12): a name the registry or
     /// the type does not resolve is unresolved; the send-instant window, a level without a
     /// hold, an unset energize, a short window, a holding left, an unconfirmed stimulus and an

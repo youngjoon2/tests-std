@@ -180,12 +180,13 @@ pub fn identity_check(condition: &Condition, plan: &Plan, registry: &Registry) -
 
 // 진단 종류 (kind.rs)
 pub enum PlanKind { /* 4.12절의 표 */ }                                          // + Copy
-impl PlanKind { pub fn as_str(&self) -> &'static str; pub fn severity(self) -> Severity; }
+impl PlanKind { pub const ALL: &[PlanKind]; pub fn as_str(&self) -> &'static str; pub fn severity(self) -> Severity; }   // ALL: BB3-FIX-PROP
 ```
 
 - `Plan`과 `RunnablePlan`의 필드는 비공개다. 계획을 부분에서 짓거나 고치는 공개 함수는 없다. 계획을 짓는 것은 `build`, `build_run`과 `fixtures`뿐이다. `RunnablePlan::with_images`는 이미지 사실만, `with_selected`는 고른 테스트만 바꾼다(행 j0).
 - 이 계약의 타입에는 `Display` 구현이 없다. 진단의 `message`는 그 진단을 낸 크레이트의 것이다: 결합의 진단은 이 크레이트가, 그대로 옮겨 오는 스크립트의 진단은 `hbs_script`가 쓴다. 그 글은 계약이 아니다(4.9절). 사람이 읽는 계획의 글은 `render`(5절)다.
 - `PlanKind::NotSupportedYet`은 코드 명령(설계 5장, 계약 39)에만 쓴다(계획 C-7, 부록 A 4.6절의 9): 조건과 `let`의 원천 `call …`이다. S2-N9a 앞에는 결합이 아직 계획하지 않던 꼴에도 썼다(4.2절). 철자는 `hbs_script`의 같은 갈래와 같다.
+- `PlanKind::ALL`은 이 크레이트의 모든 종류를 선언의 차례로 한 번씩 든다(꾸러미 BB3-FIX-PROP, 판정 J108). `kind.rs`는 종류를 한 자리에서 철자와 함께 선언하고, 그 선언에서 `ALL`과 `as_str`이 함께 생긴다. 그래서 `ALL`은 종류를 빠뜨리지 못한다. 종류를 제 손 목록으로 아는 시험은 그 목록을 `ALL`에 대어 본다(`tests/scenarios/binding/properties`의 `the_list_of_kinds_holds_every_kind_of_the_crate`). 종류가 더해졌는데 손 목록이 그것을 빠뜨리면 무작위 입력이 그 종류에 닿기를 기다리지 않고 그 시험이 실패한다. 손 목록이 `source-not-sampled`를 빠뜨려 VENDOR의 gate가 실패한 가장 작은 생성 파일은 같은 모듈의 고정 사례다(`the_smallest_file_the_vendor_gate_failed_on_keeps_the_properties`).
 
 ### 2.1 넓힘의 골격과 모양 바뀜
 
