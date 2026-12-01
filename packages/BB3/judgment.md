@@ -182,3 +182,15 @@
   - Windows 그래프에 드는 출처는 gate의 deny 검사(`deny.toml`의 `[sources]`)가 허락해야 한다.
   - 주도 세션이 `lead.md` 4절의 그 줄을 병합 뒤 고친다.
 - **`hbs_plan` 시험 주석의 틀린 이력 글(PROP 요청).** 동작과 무관하다. 이어받기 안내의 열린 줄로 둔다.
+
+## BB3 끝 (2026-12-01)
+
+- main `65d7fee1`, 전체 gate PASS(시험 6,828, 실패 0), 자체 시험 488 PASS, push.
+- 병합된 것:
+  - BB3-FIX-OP, UI, FN(별도 검토 PASS), TOOL
+  - REST, DOC, TAIL(수정 회차 셋)
+  - VENDOR, VENDOR-DOC, PROP
+- 남은 것:
+  - BB3-UI의 A: 장면 그림. 화면 잠김으로 보류 중이다(J97).
+  - 소유자 확인: 이어받기 안내 3.1
+  - 열린 경미 줄: 이어받기 안내 3.4
