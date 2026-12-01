@@ -123,6 +123,10 @@ until_ns
 at_ns
 digest_exclusions
 needs_interpreter
+# PKX (ADR 0060, hbs_wire.md, the pack manager's stated digest): the request's stated digest and the
+# report's matched one. Their member `subject` is a common word and is in wire-keys.txt; `digest` is too.
+expected_digest
+digest_match
 # FX-LIVE (FR-GAP-5, FR-UXB-1; hbs_wire.md, the inspection of a debug halt): the distinctive
 # members of run.debug_changed's `inspection`. The generic ones are in wire-keys.txt.
 held_omitted

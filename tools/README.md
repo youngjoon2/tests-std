@@ -490,6 +490,14 @@ Each rule's roots are `std`, `core`, `alloc` and the first segment of each of it
   message, or synthesises input (`SetForegroundWindow`, `ShowWindow`, `FindWindowW`, `PostMessageW`,
   `SendMessageW`, `SendInput`, `keybd_event`, ...). `Win32_UI_WindowsAndMessaging` is on for
   `hbs_cli` only for the power notifications; a message-only window for them stays possible.
+- **inflate-in-files** (every crate except `hbs_files`, tests included; ADR 0060, package PKX,
+  `docs\architecture\dependencies.md` 1): no path of `miniz_oxide`, the DEFLATE decoder of a pack
+  archive. The one-segment path matches every path of the crate by prefix, as in `knowledge`.
+  `hbs_files::executable_pack::archive` is the one reader of a zip: it checks the stated SHA-256
+  first, reads the zip strictly and stages the pack for the folder install's checks, so every
+  other crate reaches decompression only through it. A crate that declares the dependency in its
+  manifest without naming it in code is not seen here; manifests are protected paths, and the
+  lead's review sees them (`dependencies.md` 2).
 - **Clippy, spawn** (type-resolved, every crate except `@spawn`): the root `clippy.toml` has a
   `# BEGIN spawn-ban` ... `# END spawn-ban` block with `disallowed-methods`
   (`std::process::Command::{new, spawn, output, status}`) and `disallowed-types`
