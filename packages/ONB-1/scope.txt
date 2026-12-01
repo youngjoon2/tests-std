@@ -1,0 +1,21 @@
+# ONB-1: setup and build entry points (IMP-001, 002, 012, 010 diagnosis; J112)
+base 65d7fee10590ca84e0e6adeef56905405802574a
+protected ops/setup.cmd
+protected ops/env.ps1
+protected ops/env.cmd
+protected ops/worktree.ps1
+protected ops/hooks/pre-commit
+protected ops/build-app.ps1
+protected ops/build-app.cmd
+protected tools/cargo.ps1
+protected tools/cargo.cmd
+protected tools/vendor.ps1
+protected tools/gate.ps1
+protected tools/test-gate.ps1
+protected tools/README.md
+protected rust-toolchain.toml
+protected .cargo/config.toml
+protected AGENTS.md
+protected docs/process/setup.md
+path README.md
+path README.ko.md

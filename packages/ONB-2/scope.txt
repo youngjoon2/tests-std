@@ -1,0 +1,18 @@
+# ONB-2: app folder dev build, portable ZIP, debugger packs and their guidance (IMP-003, 013; J112)
+base 65d7fee10590ca84e0e6adeef56905405802574a
+protected ops/build-app.ps1
+protected ops/build-app.cmd
+protected ops/package-app.ps1
+protected ops/package-app.cmd
+protected tools/test-gate.ps1
+protected tools/README.md
+protected tools/policy/layers.json
+protected docs/process/setup.md
+path packs/**
+path templates/**
+path crates/**
+path docs/interfaces/**
+path docs/manual/README.md
+path docs/spec/**
+path docs/architecture/runtime.md
+path docs/architecture/code-map/**
