@@ -124,3 +124,4 @@ Start with the [studio tour](manual/README.md#화면-둘러보기) for the title
 | [tools/README.md](../tools/README.md) | The gate and its stages, the scope file, the build slots, the policies (English) |
 | [fixtures/README.md](../fixtures/README.md) | The rules and owners of the hand-written test data |
 | [crates/hbs_ui/NOTICE.md](../crates/hbs_ui/NOTICE.md), [crates/hbs_shell/NOTICE.md](../crates/hbs_shell/NOTICE.md) | Third-party sources and licenses (English) |
+| [third-party/README.md](../third-party/README.md) | The external packages the programs of the app folder link, with their versions, sources and license texts (`texts/`). Written by `tools/third-party.ps1`, never by hand (English) |

@@ -124,3 +124,4 @@ hbstudio의 문서를 폴더마다 안내합니다: 무엇이 들었는지, 누�
 | [tools/README.md](../tools/README.md) | gate와 그 단계, 범위 파일, 빌드 자리, 정책(영어) |
 | [fixtures/README.md](../fixtures/README.md) | 손으로 만든 시험 데이터의 규칙과 주인 |
 | [crates/hbs_ui/NOTICE.md](../crates/hbs_ui/NOTICE.md), [crates/hbs_shell/NOTICE.md](../crates/hbs_shell/NOTICE.md) | 제3자 출처와 라이선스(영어) |
+| [third-party/README.md](../third-party/README.md) | 앱 실행 폴더의 프로그램이 링크하는 외부 패키지의 목록(판, 출처)과 라이선스 본문(`texts/`). 손으로 고치지 않는 `tools/third-party.ps1`의 생성물(영어) |
