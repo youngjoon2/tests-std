@@ -20,7 +20,7 @@
 | 6 | 되돌릴 수 없는 일을 권장값으로 하지 않는다(가지와 태그의 삭제, 커밋되지 않은 것이 있는 worktree의 제거 등) | 소유자의 답을 기다린다(13절) |
 | 7 | `git stash`, gc, prune, main의 강제 push를 하지 않는다. 툴체인을 설치하거나 지우지 않는다 | |
 | 8 | 데스크톱에 입력을 합성하지 않고, 화면을 읽는 도구를 쓰지 않고, GUI 프로그램을 띄우지 않고, 실장비를 찾지 않는다. 예외는 [ADR 0051](../adr/0051-ui-overhaul-in-one-codex-session.md)의 GUI 실물 확인(찍기만)을 허락한 꾸러미의 리뷰다: 그 꾸러미의 worktree에서 지은 창을 띄우고 그 창 하나만 찍는다 | 소유자 확인 지점에 올린다(12절) |
-| 9 | 다른 세션에 일을 보내지 않는다. 피벗 전의 세션과 worktree는 얼어 있다. 예외는 소유자 지시로 구현을 맡은 Codex 세션이다: [ADR 0033](../adr/0033-codex-session-for-stage-3.md)의 S3-X, [ADR 0035](../adr/0035-stages-4-to-7-in-one-codex-session.md)의 S47-X(정리의 코드 몫과 4~7단계), [ADR 0051](../adr/0051-ui-overhaul-in-one-codex-session.md)의 UIX(화면 다듬기). 지시나 판정의 경로를 든 글을 herdr의 `agent prompt`로 보낸다 | 에이전트를 띄운다 |
+| 9 | 다른 세션에 일을 보내지 않는다. 피벗 전의 세션과 worktree는 얼어 있다. 예외는 소유자 지시로 구현을 맡은 Codex 세션이다: [ADR 0033](../adr/0033-codex-session-for-stage-3.md)의 S3-X, [ADR 0035](../adr/0035-stages-4-to-7-in-one-codex-session.md)의 S47-X(정리의 코드 몫과 4~7단계), [ADR 0051](../adr/0051-ui-overhaul-in-one-codex-session.md)의 UIX(화면 다듬기의 뼈대), 소유자가 더 연 둘째 Codex 세션의 UIX-B(내용 화면, 소유자 지시 2026-11-29. 소유자 리뷰 회차의 고침은 두 세션이 나눠 했다, [ADR 0054](../adr/0054-owner-review-of-the-ui-overhaul-and-zoom-keys.md)의 결정 6), 같은 두 Codex 세션의 두 번째 블랙박스 검토 BB2와 그 고침 BB2-FIX(소유자 지시 2026-11-30). 설계 [README](../design/README.md)의 D3와 같다. 지시나 판정의 경로를 든 글을 herdr의 `agent prompt`로 보낸다 | 에이전트를 띄운다 |
 
 ## 2. 세션을 시작할 때
 
