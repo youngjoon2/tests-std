@@ -1,6 +1,7 @@
 # Self-tests for tools\gate.ps1, tools\lib\RustScan.cs, tools\lib\links.ps1, tools\lib\tokens.ps1, tools\lib\TokenNative.cs
 # (the job object and the helper of tools\cargo.cmd), tools\cargo.ps1, tools\cargo.cmd, tools\third-party.ps1,
-# ops\env.cmd, ops\setup.cmd, ops\build-app.ps1, ops\build-app.cmd, ops\hooks\pre-commit and ops\worktree.ps1.
+# tools\vendor.ps1, ops\env.cmd, ops\setup.cmd, ops\build-app.ps1, ops\build-app.cmd, ops\hooks\pre-commit and
+# ops\worktree.ps1.
 # Run .\ops\env.ps1 first, then:
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
@@ -40,10 +41,14 @@ Add-Type -Path (Join-Path $PSScriptRoot 'lib\RustScan.cs')
 # from tools\third-party.ps1, the writer the gate's check accepts.
 $script:GateFunctions = @('Find-SourceName', 'Get-AppLayout', 'Read-AppScripts', 'Test-AppFolder', 'Test-NoticePlace', 'Get-AppNotices',
     'Resolve-RepoPath', 'Get-CompileReads', 'Read-ThirdPartySpec', 'Get-ThirdPartyRoots', 'Get-ThirdPartyCommand', 'Read-LinkedPackages',
-    'Get-ThirdPartySource', 'Invoke-SourceGit', 'Read-GitEntries', 'Get-GitBlobId', 'Get-LicenseFiles', 'Get-LicenseIds', 'Get-ThirdParty',
-    'Format-ThirdPartyIndex', 'Read-ThirdPartyIndex', 'Test-ThirdParty')
-$script:ScriptFunctions = @{ 'gate.ps1' = $script:GateFunctions; 'third-party.ps1' = @('Write-ThirdParty') }
-foreach ($scriptName in @('gate.ps1', 'third-party.ps1')) {
+    'Get-ThirdPartySource', 'Get-LicenseFiles', 'Get-LicenseIds', 'Get-ThirdParty', 'Format-ThirdPartyIndex', 'Read-ThirdPartyIndex', 'Test-ThirdParty',
+    'Read-CargoLock', 'Get-VendorSource', 'Format-VendorConfig', 'Format-VendorJsonString', 'Format-VendorChecksum', 'Read-VendorChecksum',
+    'Get-VendorIgnore', 'Get-VendorTreeCommand', 'Get-VendorFileHash', 'Test-VendorFiles', 'Test-VendorShape')
+# The vendored sources (section "vendored sources" of gate.ps1, tools\vendor.ps1): the gate's check
+# above, and the steps of the script that compose what it writes (its cargo calls aside).
+$script:ScriptFunctions = @{ 'gate.ps1' = $script:GateFunctions; 'third-party.ps1' = @('Write-ThirdParty')
+    'vendor.ps1' = @('Invoke-SourceGit', 'Read-GitEntries', 'Get-GitBlobId', 'Get-CopiedFiles', 'Get-LinkedBytes', 'Get-VendorContent') }
+foreach ($scriptName in @('gate.ps1', 'third-party.ps1', 'vendor.ps1')) {
     $gateTokens = $null
     $gateErrors = $null
     $gateAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $scriptName), [ref]$gateTokens, [ref]$gateErrors)
@@ -420,6 +425,62 @@ pub fn field_len() -> usize {
 
 $script:PureCrates = @('hbs_text', 'hbs_schema', 'hbs_script', 'hbs_catalog')
 
+# .cargo\config.toml as tools\vendor.ps1 writes it for a lock without git sources (section "vendored
+# sources" of gate.ps1, Format-VendorConfig), written out by hand: the fixtures' lock names no
+# external package, or only crates.io ones from vendor\.
+$script:FixtureCargoConfig = @'
+# Written by tools\vendor.ps1 from Cargo.lock; the gate checks that it is this text (tools\README.md,
+# "Vendored sources"). Cargo takes every external package from vendor\ and never uses the network
+# (ADR 0055). Builds on this PC run with two jobs (little free memory; design chapter 12);
+# tools\cargo.ps1 and tools\gate.ps1 also pass "-j 2" explicitly.
+[build]
+jobs = 2
+
+[net]
+offline = true
+
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "vendor"
+
+'@
+$script:FixtureCargoConfig = $script:FixtureCargoConfig.Replace("`r`n", "`n").TrimEnd("`n") + "`n"
+
+# vendor\.gitignore as tools\vendor.ps1 writes it (Get-VendorIgnore), by hand.
+$script:FixtureVendorIgnore = "# Written by tools\vendor.ps1. The package sources below this folder are kept as cargo vendor copies`n" +
+    "# them: no ignore rule of the repository applies to them (tools\README.md, `"Vendored sources`").`n!*`n"
+$script:EmptySha = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+
+function Get-Sha256Hex([byte[]]$Bytes) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($Bytes)).Replace('-', '').ToLowerInvariant() } finally { $sha.Dispose() }
+}
+
+function Write-FixturePackage([string]$Dir, [string]$Folder, $Files, [string]$Package, $Links = @{}) {
+    # A package folder vendor\$Folder\ in the tree $Dir as tools\vendor.ps1 lays one out, made by
+    # hand: $Files (path -> text, written as UTF-8) and .cargo-checksum.json written out here, the
+    # SHA-256 of each file in ordinal order of the paths, the files that were links of git ($Links,
+    # path -> repository path) and the package checksum $Package ('' for null). The paths hold no
+    # character JSON escapes.
+    $paths = [string[]]@($Files.Keys)
+    [Array]::Sort($paths, [StringComparer]::Ordinal)
+    $entries = @()
+    foreach ($path in $paths) {
+        $bytes = $script:Utf8.GetBytes([string]$Files[$path])
+        Write-Bytes (Join-Path $Dir "vendor\$Folder\$($path.Replace('/', '\'))") $bytes
+        $entries += '"' + $path + '":"' + (Get-Sha256Hex $bytes) + '"'
+    }
+    $text = '{"files":{' + ($entries -join ',') + '}'
+    $linkPaths = [string[]]@($Links.Keys)
+    [Array]::Sort($linkPaths, [StringComparer]::Ordinal)
+    if ($linkPaths.Count -gt 0) { $text += ',"links":{' + (@($linkPaths | ForEach-Object { '"' + $_ + '":"' + $Links[$_] + '"' }) -join ',') + '}' }
+    $tail = 'null'
+    if ($Package.Length -gt 0) { $tail = '"' + $Package + '"' }
+    Write-Bytes (Join-Path $Dir "vendor\$Folder\.cargo-checksum.json") $script:Utf8.GetBytes($text + ',"package":' + $tail + '}')
+}
+
 function Write-CrateManifest([string]$Dir, [string]$Name, [string[]]$Deps, [string]$Extra = '') {
     $lines = @('[package]', "name = `"$Name`"", 'version = "0.1.0"', 'edition = "2024"', 'publish = false', '', '[dependencies]')
     $lines += @($Deps | ForEach-Object { $_ + ' = { path = "../' + $_ + '" }' })
@@ -435,7 +496,7 @@ resolver = "3"
 members = [
 $list
 ]
-exclude = ["vendor"]
+exclude = ["extern"]
 
 [workspace.lints.clippy]
 unwrap_used = "deny"
@@ -456,6 +517,9 @@ function New-Template([string]$Name, [string]$Source) {
     }
     Write-FixturePolicy $dir
     Write-Text (Join-Path $dir '.gitignore') "target/`n"
+    # The fixture's lock names no external package: .cargo\config.toml is the text tools\vendor.ps1
+    # writes for no git source (written out here by hand; the gate's vendor stage compares).
+    Write-Text (Join-Path $dir '.cargo\config.toml') $script:FixtureCargoConfig
     Write-WorkspaceManifest $dir @($script:Crates.Keys)
     foreach ($name in $script:Crates.Keys) {
         Write-CrateManifest $dir $name $script:Crates[$name].Deps
@@ -2013,6 +2077,19 @@ function Test-SetupCmd($Fixture) {
     $run = Invoke-CmdLine 'ops\setup.cmd bogus' $repo $fakeProfile 'setup-cmd-argument.log'
     Record 'setup-cmd-refuses-other-arguments' ($run.Code -eq 2 -and $run.Text -match '^\[setup\] REFUSED: ops\\setup\.cmd takes no argument \(check only\) or apply\.') "exit $($run.Code): $($run.Text)"
 
+    # An empty argument ("") is one too, alone and after apply (J99, as ops\build-app.cmd): cmd.exe's
+    # %~1 drops the quotes, and the script took "" for no argument and checked, or applied. Refused
+    # like any other argument, before anything runs or changes.
+    $before = Get-SetupState $repo
+    foreach ($case in @([pscustomobject]@{ Name = 'an-empty-argument'; Line = 'ops\setup.cmd ""' }, [pscustomobject]@{ Name = 'an-empty-argument-after-apply'; Line = 'ops\setup.cmd apply ""' })) {
+        Clear-Calls $bin
+        $run = Invoke-CmdLine $case.Line $repo $fakeProfile "setup-cmd-$($case.Name).log"
+        $calls = @(Get-Calls $bin 'rustup') + @(Get-Calls $bin 'rustc')
+        Record "setup-cmd-refuses-$($case.Name)" ($run.Code -eq 2 -and $run.Text -ceq '[setup] REFUSED: ops\setup.cmd takes no argument (check only) or apply.' -and $calls.Count -eq 0) (
+            "exit $($run.Code): $($run.Text); $($calls.Count) call(s) of rustup or rustc")
+    }
+    Record 'setup-cmd-empty-argument-changes-nothing' ([string]::Equals((Get-SetupState $repo), $before, [StringComparison]::Ordinal)) 'the git configuration, the hook or rustup changed'
+
     # Check only, with a toolchain that is missing: one line per item with what to do, nothing changed.
     Set-Reply $bin 'rustup' $missing
     Clear-Calls $bin
@@ -2407,9 +2484,10 @@ function Test-ThirdPartyCases($Inputs, $Layout, $Notices) {
         @($repoFiles).Count -eq $expected.Files.Count) "problems: $($check.Problems -join ' | '); packages $($check.Linked.Count), texts $($expected.Texts), rows without a text $($textless.Count), files $(@($repoFiles).Count) of $($expected.Files.Count)"
     if ($check.Problems.Count -gt 0) { return }
 
-    # A git source's symbolic link is read as the file it names: the Zed crates' LICENSE-APACHE is
-    # the Apache-2.0 text of the Zed repository's root, which the repository also holds as the
-    # notice of the GPUI adaptations (crates/hbs_ui/assets/LICENSE-GPUI-APACHE).
+    # A git source's symbolic link holds below vendor\ the file it names, and its row says so: the
+    # Zed crates' LICENSE-APACHE is the Apache-2.0 text of the Zed repository's root, which the
+    # repository also holds as the notice of the GPUI adaptations
+    # (crates/hbs_ui/assets/LICENSE-GPUI-APACHE).
     $gpui = @($expected.Rows | Where-Object { $_.Name -ceq 'gpui' })
     $reference = [IO.File]::ReadAllBytes((Join-Path $script:Repo 'crates\hbs_ui\assets\LICENSE-GPUI-APACHE'))
     $ok = $gpui.Count -eq 1 -and @($gpui[0].Files).Count -eq 1 -and $gpui[0].Files[0].Name -ceq 'LICENSE-APACHE' -and $gpui[0].Files[0].Link -ceq 'LICENSE-APACHE' -and
@@ -2620,10 +2698,10 @@ function Get-CargoArguments([string]$Script, [string]$Command) {
 }
 
 function Test-ThirdPartyNetwork {
-    # What tools\README.md ("Third-party licenses", "Network") says of the network (review FN-F18):
-    # tools\third-party.ps1 runs cargo only offline (its metadata command as the README names it,
-    # and the cargo tree of the check); the gate's layers stage runs cargo metadata once, as the
-    # README names it, without --offline.
+    # What tools\README.md ("Third-party licenses", "Network") says of the network (review FN-F18,
+    # then J98): tools\third-party.ps1 runs cargo only offline (its metadata command as the README
+    # names it, and the cargo tree of the check); the gate's vendor stage runs cargo metadata once,
+    # as the README names it, with --offline; the repository's .cargo\config.toml runs cargo offline.
     $readme = [regex]::Replace([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'README.md')), '\s+', ' ')
     $bullet = [regex]::Match($readme, '- \*\*Network\.\*\* .*?(?= - \*\*| ## |$)').Value
     $scriptCalls = Get-CargoArguments 'third-party.ps1' 'Invoke-HbsCargo'
@@ -2632,11 +2710,23 @@ function Test-ThirdPartyNetwork {
     $tree = @($scriptCalls | Where-Object { $null -ne $_ -and $_[0] -ceq 'tree' })
     $offline = @($scriptCalls | Where-Object { $null -eq $_ -or [Array]::IndexOf([string[]]$_, '--offline') -lt 0 })
     $gate = @($gateCalls | Where-Object { $null -ne $_ -and $_[0] -ceq 'metadata' })
+    $config = [IO.File]::ReadAllText((Join-Path $script:Repo '.cargo\config.toml'))
     $ok = $scriptCalls.Count -eq 2 -and $metadata.Count -eq 1 -and $tree.Count -eq 1 -and $offline.Count -eq 0 -and
         $readme.Contains('`cargo ' + ($metadata[0] -join ' ') + '`') -and $bullet.Contains('`tools\third-party.ps1` reaches none') -and
-        $gate.Count -eq 1 -and [Array]::IndexOf([string[]]$gate[0], '--offline') -lt 0 -and $bullet.Contains('`cargo ' + ($gate[0] -join ' ') + '` runs without `--offline`')
+        $gate.Count -eq 1 -and [Array]::IndexOf([string[]]$gate[0], '--offline') -ge 0 -and $bullet.Contains('`cargo ' + ($gate[0] -join ' ') + '` runs with `--offline`') -and
+        $config -cmatch '(?m)^\[net\]\noffline = true$'
     $shown = @(foreach ($list in @($scriptCalls) + @($gate)) { if ($null -eq $list) { '(not read)' } else { $list -join ' ' } })
-    Record 'third-party-network-as-the-readme-says' $ok "script and gate metadata: $(Format-Items $shown); README bullet found: $($bullet.Length -gt 0)"
+    Record 'third-party-network-as-the-readme-says' $ok "script and gate metadata: $(Format-Items $shown); README bullet found: $($bullet.Length -gt 0); config offline: $($config -cmatch '(?m)^\[net\]\noffline = true$')"
+
+    # tools\vendor.ps1: each of its cargo commands says --offline (cargo vendor, and cargo metadata
+    # and cargo tree with its work folder in the place of vendor\ or on vendor\).
+    $tokens = $null
+    $errors = $null
+    $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'vendor.ps1'), [ref]$tokens, [ref]$errors)
+    $calls = @($ast.FindAll({ param($node) $node -is [Management.Automation.Language.CommandAst] -and $node.GetCommandName() -ceq 'Invoke-HbsCargo' }, $true))
+    $online = @($calls | Where-Object { $_.Extent.Text.IndexOf("'--offline'", [StringComparison]::Ordinal) -lt 0 -and $_.Extent.Text.IndexOf('Get-VendorTreeCommand', [StringComparison]::Ordinal) -lt 0 })
+    Record 'vendor-script-runs-cargo-offline' ($calls.Count -eq 5 -and $online.Count -eq 0 -and [Array]::IndexOf((Get-VendorTreeCommand), '--offline') -ge 0) (
+        "$($calls.Count) cargo call(s); without --offline: $(Format-Items @($online | ForEach-Object { $_.Extent.Text }))")
 }
 
 function Get-Listing([string]$Dir) {
@@ -2914,6 +3004,319 @@ function Test-CmdEntry {
     }
 }
 
+# ---- vendored sources (gate.ps1 "vendored sources", tools\vendor.ps1) -------------------------
+# The gate's check of vendor\ and .cargo\config.toml (Test-VendorFiles, Test-VendorShape) on
+# hand-made folders and texts; the steps of tools\vendor.ps1 that compose vendor\ (Get-VendorContent
+# on a hand-made cargo vendor output, Get-LinkedBytes on a hand-made git repository) and the check
+# accepting what they write; the repository's own vendor\; the script's argument. The vendor stage
+# as a whole runs on a fixture workspace in Test-VendorGateCases (from Test-GateCases).
+
+$script:VendorCommit = '0123456789abcdef0123456789abcdef01234567'
+$script:VendorGit = "git+https://example.invalid/probe.git?rev=$($script:VendorCommit)#$($script:VendorCommit)"
+$script:VendorSum = '1111111111111111111111111111111111111111111111111111111111111111'
+$script:VendorLock = @'
+# This file is automatically @generated by Cargo.
+# It is not intended for manual editing.
+version = 4
+
+[[package]]
+name = "hbs_text"
+version = "0.1.0"
+dependencies = [
+ "probe_git",
+ "probe_mit",
+]
+
+[[package]]
+name = "probe_git"
+version = "0.2.0"
+source = "@GIT@"
+
+[[package]]
+name = "probe_mit"
+version = "0.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "@SUM@"
+'@
+$script:VendorLock = $script:VendorLock.Replace("`r`n", "`n").Replace('@GIT@', $script:VendorGit).Replace('@SUM@', $script:VendorSum)
+# .cargo\config.toml for that lock, by hand: the one git source after crates.io.
+$script:VendorConfig = $script:FixtureCargoConfig.Replace('[source.vendored-sources]', (
+        "[source.`"git+https://example.invalid/probe.git?rev=$($script:VendorCommit)`"]`ngit = `"https://example.invalid/probe.git`"`n" +
+        "rev = `"$($script:VendorCommit)`"`nreplace-with = `"vendored-sources`"`n`n[source.vendored-sources]"))
+$script:VendorMit = [ordered]@{ 'Cargo.toml' = "[package]`nname = `"probe_mit`"`nversion = `"0.0.1`"`nedition = `"2024`"`nlicense = `"MIT`"`n"
+    'LICENSE' = "Fixture MIT text.`n"; 'src/lib.rs' = "//! Synthetic external crate.`npub fn probe() -> usize {`n    1`n}`n" }
+$script:VendorGitFiles = [ordered]@{ 'Cargo.toml' = "[package]`nname = `"probe_git`"`nversion = `"0.2.0`"`nedition = `"2024`"`nlicense = `"MIT`"`n"
+    'LICENSE' = "Fixture root license text.`n"; 'src/lib.rs' = "//! Synthetic external crate.`n" }
+
+function New-VendorTree([string]$Name, [switch]$GitManifestOnly) {
+    # A tree as tools\vendor.ps1 leaves it for $script:VendorLock, made by hand: probe_mit with its
+    # sources and the lock's checksum; probe_git with its sources and LICENSE recorded as a link of
+    # git, or (-GitManifestOnly) with its manifest and an empty stand-in for its library;
+    # vendor\.gitignore and .cargo\config.toml.
+    $dir = Join-Path $script:Root "vendor\$Name"
+    Write-FixturePackage $dir 'probe_mit-0.0.1' $script:VendorMit $script:VendorSum
+    if ($GitManifestOnly) { Write-FixturePackage $dir 'probe_git-0.2.0' ([ordered]@{ 'Cargo.toml' = $script:VendorGitFiles['Cargo.toml']; 'src/lib.rs' = '' }) '' }
+    else { Write-FixturePackage $dir 'probe_git-0.2.0' $script:VendorGitFiles '' @{ 'LICENSE' = 'LICENSE-ROOT' } }
+    Write-Text (Join-Path $dir 'vendor\.gitignore') $script:FixtureVendorIgnore
+    Write-Text (Join-Path $dir '.cargo\config.toml') $script:VendorConfig
+    return $dir
+}
+
+function Get-VendorCheck([string]$Dir, [string[]]$Hidden = @()) {
+    # Test-VendorFiles on the tree $Dir as git would list it (every file below vendor\ but
+    # $Hidden): Problems and Result.
+    $files = @(Get-FolderFiles $Dir | Where-Object { $_.StartsWith('vendor/', [StringComparison]::Ordinal) -and [Array]::IndexOf($Hidden, $_) -lt 0 })
+    $config = $null
+    $configPath = Join-Path $Dir '.cargo\config.toml'
+    if ([IO.File]::Exists($configPath)) { $config = [IO.File]::ReadAllText($configPath) }
+    $problems = New-Object 'Collections.Generic.List[string]'
+    $result = Test-VendorFiles $Dir $script:VendorLock ([string[]]$files) $config $problems
+    return [pscustomobject]@{ Problems = $problems.ToArray(); Result = $result }
+}
+
+function New-VendorMetadata([string]$Dir, [string]$Base, [bool]$GitTest) {
+    # What cargo metadata reports for $script:VendorLock with the packages in $Base below the tree
+    # $Dir (vendor, or a cargo vendor output): the member hbs_text and the two packages, each
+    # with its lib target (probe_git also a test target when $GitTest). Packages and Ids.
+    $member = [pscustomobject]@{ id = 'path+file:///fixture/crates/hbs_text#0.1.0'; name = 'hbs_text'; version = '0.1.0'; source = $null; manifest_path = (Join-Path $Dir 'crates\hbs_text\Cargo.toml'); targets = @() }
+    $packages = @($member)
+    foreach ($spec in @(@('probe_mit', '0.0.1', 'registry+https://github.com/rust-lang/crates.io-index'), @('probe_git', '0.2.0', $script:VendorGit))) {
+        $root = Join-Path $Dir "$Base\$($spec[0])-$($spec[1])"
+        $targets = @([pscustomobject]@{ name = $spec[0]; kind = @('lib'); src_path = (Join-Path $root 'src\lib.rs') })
+        if ($GitTest -and $spec[0] -ceq 'probe_git') { $targets += [pscustomobject]@{ name = 'probe'; kind = @('test'); src_path = (Join-Path $root 'tests\probe.rs') } }
+        $packages += [pscustomobject]@{ id = "$($spec[2])#$($spec[0])@$($spec[1])"; name = $spec[0]; version = $spec[1]; source = $spec[2]; manifest_path = (Join-Path $root 'Cargo.toml'); targets = $targets }
+    }
+    return [pscustomobject]@{ Packages = $packages; Ids = [string[]]@($member.id) }
+}
+
+function Test-VendorCases {
+    # Read-CargoLock and Get-VendorSource.
+    $problems = New-Object 'Collections.Generic.List[string]'
+    $locked = @(Read-CargoLock $script:VendorLock $problems)
+    $git = Get-VendorSource $script:VendorGit
+    $branch = Get-VendorSource 'git+https://example.invalid/b.git?branch=main#0123456789abcdef0123456789abcdef01234567'
+    Record 'vendor-lock-and-sources-read' ($problems.Count -eq 0 -and $locked.Count -eq 3 -and $locked[0].Source -ceq '' -and $locked[1].Source -ceq $script:VendorGit -and
+        $null -eq $locked[1].Checksum -and $locked[2].Checksum -ceq $script:VendorSum -and (Get-VendorSource $locked[2].Source).Kind -ceq 'registry' -and
+        $git.Kind -ceq 'git' -and $git.Key -ceq "git+https://example.invalid/probe.git?rev=$($script:VendorCommit)" -and $git.Spec -ceq 'rev' -and
+        $branch.Key -ceq 'git+https://example.invalid/b.git?branch=main' -and $null -eq (Get-VendorSource 'registry+https://example.invalid/index') -and
+        $null -eq (Get-VendorSource 'sparse+https://index.crates.io/')) "problems $($problems -join ' | '); packages $($locked.Count); git $($git.Key)"
+    Record 'vendor-config-is-the-text' ([string]::Equals((Format-VendorConfig @($git, $git) 'vendor'), $script:VendorConfig, [StringComparison]::Ordinal) -and
+        [string]::Equals((Format-VendorConfig @() 'vendor'), $script:FixtureCargoConfig, [StringComparison]::Ordinal)) 'Format-VendorConfig differs from the text written out by hand'
+
+    # .cargo-checksum.json: the one form, read back; any other text is no form.
+    $sum = 'e' * 64
+    $text = '{"files":{"a\"b":"' + $sum + '","src/lib.rs":"' + $script:EmptySha + '"},"links":{"LICENSE":"LICENSE-ROOT"},"package":"' + $script:VendorSum + '"}'
+    $read = Read-VendorChecksum $text
+    $files = New-Object 'Collections.Generic.SortedDictionary[string,string]' ([StringComparer]::Ordinal)
+    $files['src/lib.rs'] = $script:EmptySha
+    $files['a"b'] = $sum
+    $links = New-Object 'Collections.Generic.SortedDictionary[string,string]' ([StringComparer]::Ordinal)
+    $links['LICENSE'] = 'LICENSE-ROOT'
+    Record 'vendor-checksum-form-round-trip' ($null -ne $read -and $read.Files.Count -eq 2 -and $read.Files['a"b'] -ceq $sum -and $read.Links['LICENSE'] -ceq 'LICENSE-ROOT' -and
+        $read.Package -ceq $script:VendorSum -and [string]::Equals((Format-VendorChecksum $files $links $script:VendorSum), $text, [StringComparison]::Ordinal) -and
+        [string]::Equals((Format-VendorChecksum $files @{} $null), ('{"files":{"a\"b":"' + $sum + '","src/lib.rs":"' + $script:EmptySha + '"},"package":null}'), [StringComparison]::Ordinal)) (
+        "read: $($null -ne $read); formatted: $(Format-VendorChecksum $files $links $script:VendorSum)")
+    $others = @(
+        $text.Replace('":"', '": "'), ($text + "`n"), $text.Replace($sum, $sum.ToUpperInvariant()),
+        ('{"files":{"src/lib.rs":"' + $script:EmptySha + '","a\"b":"' + $sum + '"},"package":null}'),
+        ('{"files":{"a":"' + $sum + '","a":"' + $sum + '"},"package":null}'), ('{"package":null,"files":{}}'),
+        ('{"$comment":"x","files":{},"package":null}'), ('{"files":{"a":"' + $sum.Substring(1) + '"},"package":null}'))
+    $accepted = @($others | Where-Object { $null -ne (Read-VendorChecksum $_) })
+    Record 'vendor-checksum-other-texts-are-no-form' ($accepted.Count -eq 0) "accepted: $(Format-Items $accepted)"
+
+    # The check on a tree as the script leaves it, then each departure from it.
+    $check = Get-VendorCheck (New-VendorTree 'accepts')
+    Record 'vendor-check-accepts-the-layout' ($check.Problems.Count -eq 0 -and @($check.Result.Packages).Count -eq 2 -and @($check.Result.Git).Count -eq 1 -and
+        $check.Result.Files -eq 6 -and @($check.Result.Packages | Where-Object { $_.Name -ceq 'probe_git' })[0].Links['LICENSE'] -ceq 'LICENSE-ROOT') "problems: $($check.Problems -join ' | '); files $($check.Result.Files)"
+    $cases = @(
+        [pscustomobject]@{ Name = 'one-byte-changed'; Hidden = @(); Change = { param($d) Edit-FixtureText (Join-Path $d 'vendor\probe_mit-0.0.1\src\lib.rs') '    1' '    2' }
+            Patterns = @('vendor/probe_mit-0\.0\.1/src/lib\.rs does not have the bytes its \.cargo-checksum\.json lists \(SHA-256 [0-9a-f]{64}, listed [0-9a-f]{64}\)') }
+        [pscustomobject]@{ Name = 'package-missing'; Hidden = @(); Change = { param($d) [IO.Directory]::Delete((Join-Path $d 'vendor\probe_mit-0.0.1'), $true) }
+            Patterns = @('vendor/probe_mit-0\.0\.1/ is missing: Cargo\.lock names probe_mit 0\.0\.1 \(crates\.io\); run tools\\vendor\.ps1') }
+        [pscustomobject]@{ Name = 'folder-more'; Hidden = @(); Change = { param($d) Write-Text (Join-Path $d 'vendor\stray-1.0.0\Cargo.toml') "[package]`n" }
+            Patterns = @('vendor/stray-1\.0\.0/ is no package of Cargo\.lock: tools\\vendor\.ps1 removes it') }
+        [pscustomobject]@{ Name = 'root-file-more'; Hidden = @(); Change = { param($d) Write-Text (Join-Path $d 'vendor\README.md') "x`n" }
+            Patterns = @('vendor/README\.md is no file tools\\vendor\.ps1 writes') }
+        [pscustomobject]@{ Name = 'file-not-listed'; Hidden = @(); Change = { param($d) Write-Text (Join-Path $d 'vendor\probe_mit-0.0.1\src\more.rs') "x`n" }
+            Patterns = @('vendor/probe_mit-0\.0\.1/src/more\.rs is not listed in its \.cargo-checksum\.json') }
+        [pscustomobject]@{ Name = 'listed-file-missing'; Hidden = @(); Change = { param($d) [IO.File]::Delete((Join-Path $d 'vendor\probe_git-0.2.0\src\lib.rs')) }
+            Patterns = @('vendor/probe_git-0\.2\.0/src/lib\.rs is listed in its \.cargo-checksum\.json and is not in the tree') }
+        [pscustomobject]@{ Name = 'package-checksum'; Hidden = @(); Change = { param($d) Write-FixturePackage $d 'probe_mit-0.0.1' $script:VendorMit ('2' * 64) }
+            Patterns = @("vendor/probe_mit-0\.0\.1/\.cargo-checksum\.json gives the package checksum $('2' * 64); Cargo\.lock has $($script:VendorSum) for probe_mit 0\.0\.1") }
+        [pscustomobject]@{ Name = 'not-the-form'; Hidden = @(); Change = { param($d) Edit-FixtureText (Join-Path $d 'vendor\probe_mit-0.0.1\.cargo-checksum.json') '{"files":{' '{ "files":{' }
+            Patterns = @('vendor/probe_mit-0\.0\.1/\.cargo-checksum\.json is not in the form tools\\vendor\.ps1 writes') }
+        [pscustomobject]@{ Name = 'links-of-a-crates-io-package'; Hidden = @(); Change = { param($d) Write-FixturePackage $d 'probe_mit-0.0.1' $script:VendorMit $script:VendorSum @{ 'LICENSE' = 'LICENSE-ROOT' } }
+            Patterns = @('vendor/probe_mit-0\.0\.1/\.cargo-checksum\.json records LICENSE as a symbolic link of git, and probe_mit 0\.0\.1 does not come from a git source') }
+        [pscustomobject]@{ Name = 'git-rules-file'; Hidden = @(); Change = { param($d) $files = [ordered]@{}; foreach ($k in $script:VendorMit.Keys) { $files[$k] = $script:VendorMit[$k] }; $files['.gitattributes'] = "* text`n"; Write-FixturePackage $d 'probe_mit-0.0.1' $files $script:VendorSum }
+            Patterns = @('vendor/probe_mit-0\.0\.1/\.gitattributes would be read by git as rules for the files beside it') }
+        [pscustomobject]@{ Name = 'hidden-by-git'; Hidden = @('vendor/probe_mit-0.0.1/LICENSE'); Change = { param($d) }
+            Patterns = @('vendor/probe_mit-0\.0\.1/LICENSE is on disk, and git does not list it \(an ignore rule hides it\)') }
+        [pscustomobject]@{ Name = 'ignore-missing'; Hidden = @(); Change = { param($d) [IO.File]::Delete((Join-Path $d 'vendor\.gitignore')) }
+            Patterns = @('vendor/\.gitignore is missing: run tools\\vendor\.ps1') }
+        [pscustomobject]@{ Name = 'config-missing'; Hidden = @(); Change = { param($d) [IO.File]::Delete((Join-Path $d '.cargo\config.toml')) }
+            Patterns = @('\.cargo/config\.toml is missing: run tools\\vendor\.ps1') }
+        [pscustomobject]@{ Name = 'config-without-the-git-source'; Hidden = @(); Change = { param($d) Write-Text (Join-Path $d '.cargo\config.toml') $script:FixtureCargoConfig }
+            Patterns = @('\.cargo/config\.toml is not the text tools\\vendor\.ps1 writes for the sources of Cargo\.lock') }
+        [pscustomobject]@{ Name = 'link-refused'; Hidden = @(); Change = { param($d) Write-Text (Join-Path $script:Root 'vendor\outside\x.txt') "x`n"; [void](New-Item -ItemType Junction -Path (Join-Path $d 'vendor\probe_mit-0.0.1\linked') -Target (Join-Path $script:Root 'vendor\outside')) }
+            Patterns = @('vendor/probe_mit-0\.0\.1/linked is a link; vendor/ holds no link') }
+    )
+    foreach ($case in $cases) {
+        $dir = New-VendorTree $case.Name
+        & $case.Change $dir
+        Assert-AppProblems "vendor-check-$($case.Name)" (Get-VendorCheck $dir $case.Hidden) $case.Patterns
+    }
+
+    # What cargo reads there: a package the build compiles keeps its sources, any other only its
+    # manifest and empty stand-ins (Test-VendorShape, with what cargo metadata and cargo tree say).
+    $shapeCases = @(
+        [pscustomobject]@{ Name = 'accepts-the-layout'; Change = { param($d) }; Patterns = @() }
+        [pscustomobject]@{ Name = 'code-of-a-package-not-built'; Change = { param($d) Write-FixturePackage $d 'probe_git-0.2.0' ([ordered]@{ 'Cargo.toml' = $script:VendorGitFiles['Cargo.toml']; 'src/lib.rs' = "pub fn x() {}`n" }) '' }
+            Patterns = @('vendor/probe_git-0\.2\.0/src/lib\.rs is not empty: probe_git 0\.2\.0 is not compiled by the build of the workspace for x86_64-pc-windows-msvc') }
+        [pscustomobject]@{ Name = 'file-more-of-a-package-not-built'; Change = { param($d) Write-FixturePackage $d 'probe_git-0.2.0' ([ordered]@{ 'Cargo.toml' = $script:VendorGitFiles['Cargo.toml']; 'LICENSE' = 'x'; 'src/lib.rs' = '' }) '' }
+            Patterns = @('vendor/probe_git-0\.2\.0/LICENSE is more than tools\\vendor\.ps1 keeps of probe_git 0\.2\.0, which the build of the workspace for x86_64-pc-windows-msvc does not compile') }
+        [pscustomobject]@{ Name = 'stand-in-missing'; Change = { param($d) Write-FixturePackage $d 'probe_git-0.2.0' ([ordered]@{ 'Cargo.toml' = $script:VendorGitFiles['Cargo.toml'] }) '' }
+            Patterns = @('vendor/probe_git-0\.2\.0/src/lib\.rs is missing: probe_git 0\.2\.0 keeps the source of its lib target probe_git') }
+        [pscustomobject]@{ Name = 'read-elsewhere'; Change = { param($d) }; Elsewhere = $true
+            Patterns = @('cargo reads probe_mit 0\.0\.1 from .*elsewhere.*, not from vendor/probe_mit-0\.0\.1/ \(\.cargo/config\.toml\)') }
+    )
+    foreach ($case in $shapeCases) {
+        $dir = New-VendorTree "shape-$($case.Name)" -GitManifestOnly
+        & $case.Change $dir
+        $check = Get-VendorCheck $dir
+        $base = 'vendor'
+        if ($case.PSObject.Properties['Elsewhere']) { $base = 'elsewhere' }
+        $metadata = New-VendorMetadata $dir $base $false
+        $problems = New-Object 'Collections.Generic.List[string]'
+        $shape = Test-VendorShape $dir $check.Result $metadata.Packages $metadata.Ids @('hbs_text v0.1.0 (C:\fixture\crates\hbs_text)', 'probe_mit v0.0.1') $problems
+        if ($case.Patterns.Count -eq 0) {
+            Record "vendor-shape-$($case.Name)" ($check.Problems.Count -eq 0 -and $problems.Count -eq 0 -and $shape.Built -eq 1 -and $shape.Manifests -eq 1 -and $shape.StandIns -eq 1) (
+                "check: $($check.Problems -join ' | '); shape: $($problems -join ' | '); built $($shape.Built), manifests $($shape.Manifests), stand-ins $($shape.StandIns)")
+        } else {
+            Assert-AppProblems "vendor-shape-$($case.Name)" ([pscustomobject]@{ Problems = @($check.Problems) + @($problems.ToArray()) }) $case.Patterns
+        }
+    }
+
+    # The script's composition (Get-VendorContent) on a hand-made cargo vendor output: probe_mit,
+    # which the build compiles, keeps every file; probe_git, which it does not, its manifest and an
+    # empty stand-in for each target. Written with Write-ThirdParty, the check accepts it; a second
+    # writing changes nothing.
+    $compose = Join-Path $script:Root 'vendor\compose'
+    $cargoDir = Join-Path $compose 'cargo'
+    foreach ($pair in @(@('probe_mit-0.0.1', $script:VendorMit), @('probe_git-0.2.0', $script:VendorGitFiles))) {
+        foreach ($path in $pair[1].Keys) { Write-Text (Join-Path $cargoDir "$($pair[0])\$($path.Replace('/', '\'))") $pair[1][$path] }
+        Write-Text (Join-Path $cargoDir "$($pair[0])\.cargo-checksum.json") '{"$comment":"cargo vendor wrote its own; the script writes it anew","files":{},"package":null}'
+    }
+    Write-Text (Join-Path $cargoDir 'probe_git-0.2.0\tests\probe.rs') "#[test]`nfn probe() {}`n"
+    $problems = New-Object 'Collections.Generic.List[string]'
+    $metadata = New-VendorMetadata $compose 'cargo' $true
+    $origins = New-Object 'Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
+    $content = Get-VendorContent $cargoDir @(Read-CargoLock $script:VendorLock $problems) $metadata.Packages $metadata.Ids @('probe_mit v0.0.1') $origins $problems
+    $tree = Join-Path $compose 'tree'
+    Write-Text (Join-Path $tree '.cargo\config.toml') $script:VendorConfig
+    $first = Write-ThirdParty $tree 'vendor' $content.Files
+    $second = Write-ThirdParty $tree 'vendor' $content.Files
+    $check = Get-VendorCheck $tree
+    $shapeProblems = New-Object 'Collections.Generic.List[string]'
+    $treeMetadata = New-VendorMetadata $tree 'vendor' $true
+    $shape = Test-VendorShape $tree $check.Result $treeMetadata.Packages $treeMetadata.Ids @('probe_mit v0.0.1') $shapeProblems
+    $gitFiles = @(Get-FolderFiles (Join-Path $tree 'vendor\probe_git-0.2.0'))
+    Record 'vendor-script-writes-what-the-check-accepts' ($problems.Count -eq 0 -and $check.Problems.Count -eq 0 -and $shapeProblems.Count -eq 0 -and $content.Built -eq 1 -and
+        $content.Manifests -eq 1 -and $content.StandIns -eq 2 -and $second.Written -eq 0 -and $second.Removed -eq 0 -and $first.Written -eq $content.Files.Count) (
+        "compose: $($problems -join ' | '); check: $($check.Problems -join ' | '); shape: $($shapeProblems -join ' | '); built $($content.Built), manifests $($content.Manifests), stand-ins $($content.StandIns); written $($first.Written) then $($second.Written)")
+    Record 'vendor-script-keeps-no-code-of-a-package-not-built' ((Test-SameList $gitFiles @('.cargo-checksum.json', 'Cargo.toml', 'src/lib.rs', 'tests/probe.rs')) -and
+        (New-Object IO.FileInfo (Join-Path $tree 'vendor\probe_git-0.2.0\src\lib.rs')).Length -eq 0 -and (New-Object IO.FileInfo (Join-Path $tree 'vendor\probe_git-0.2.0\tests\probe.rs')).Length -eq 0 -and
+        [IO.File]::ReadAllText((Join-Path $tree 'vendor\probe_mit-0.0.1\src\lib.rs')) -ceq $script:VendorMit['src/lib.rs']) "probe_git holds $(Format-Items $gitFiles)"
+
+    # A symbolic link of git in cargo's checkout of a git source (Get-LinkedBytes): on Windows the
+    # checkout holds the link's text; the script takes the bytes of the file it names in the same
+    # commit and that file's repository path, and names a link to no file of the commit.
+    $repo = Join-Path $script:Root 'vendor\git-source'
+    New-FixtureRepo $repo
+    [void](Invoke-FixtureGit $repo @('config', 'core.symlinks', 'false'))
+    Write-Text (Join-Path $repo 'LICENSE-ROOT') "Fixture root license text.`n"
+    Write-Text (Join-Path $repo 'pkg\Cargo.toml') "[package]`nname = `"probe_git`"`n"
+    [void](Invoke-FixtureGit $repo @('add', 'LICENSE-ROOT', 'pkg/Cargo.toml'))
+    foreach ($link in @(@('pkg/LICENSE', '../LICENSE-ROOT'), @('pkg/LICENSE-BROKEN', '../NOPE'))) {
+        [IO.File]::WriteAllText((Join-Path $repo $link[0].Replace('/', '\')), $link[1], [Text.Encoding]::ASCII)
+        $blob = (Invoke-FixtureGit $repo @('hash-object', '-w', $link[0])).Trim()
+        [void](Invoke-FixtureGit $repo @('update-index', '--add', '--cacheinfo', "120000,$blob,$($link[0])"))
+    }
+    [void](Invoke-FixtureGit $repo @('commit', '-q', '-m', 'a package with links of git'))
+    $problems = New-Object 'Collections.Generic.List[string]'
+    $linked = Get-LinkedBytes (Join-Path $repo 'pkg') @('Cargo.toml', 'LICENSE', 'LICENSE-BROKEN') $problems
+    $want = [IO.File]::ReadAllBytes((Join-Path $repo 'LICENSE-ROOT'))
+    Record 'vendor-script-takes-the-file-a-git-link-names' ($linked.Count -eq 1 -and $linked.ContainsKey('LICENSE') -and $linked['LICENSE'].Target -ceq 'LICENSE-ROOT' -and
+        [Convert]::ToBase64String([byte[]]$linked['LICENSE'].Bytes) -ceq [Convert]::ToBase64String($want) -and $problems.Count -eq 1 -and
+        $problems[0] -match 'pkg/LICENSE-BROKEN in .* is a symbolic link in git to NOPE, which is not a file of the same commit') "linked $(Format-Items @($linked.Keys)); problems: $($problems -join ' | ')"
+
+    # The repository: vendor\ and .cargo\config.toml are what the script writes, as far as the check
+    # sees without cargo (the gate's vendor stage adds what cargo reads there).
+    $listed = Invoke-Native 'git' @('-C', $script:Repo, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'vendor') ''
+    $repoFiles = @($listed.Text.Split([char]0) | Where-Object { $_.Length -gt 0 -and [IO.File]::Exists((Join-Path $script:Repo $_)) })
+    $problems = New-Object 'Collections.Generic.List[string]'
+    $result = Test-VendorFiles $script:Repo ([IO.File]::ReadAllText((Join-Path $script:Repo 'Cargo.lock'))) ([string[]]$repoFiles) ([IO.File]::ReadAllText((Join-Path $script:Repo '.cargo\config.toml'))) $problems
+    Record 'vendor-repository-holds-what-the-script-writes' ($listed.Code -eq 0 -and $problems.Count -eq 0 -and @($result.Packages).Count -gt 0 -and $result.Files -gt 0) (
+        "problems: $(@($problems | Select-Object -First 5) -join ' | '); packages $(@($result.Packages).Count), files $($result.Files)")
+
+    $run = Invoke-PsFile (Join-Path $script:Repo 'tools\vendor.ps1') @('now') $script:Repo @{} 'vendor-argument.log'
+    Record 'vendor-script-takes-no-argument' ($run.Code -eq 2 -and $run.Text.TrimEnd() -ceq '[vendor] REFUSED: tools\vendor.ps1 takes no argument.') "exit $($run.Code): $($run.Text)"
+}
+
+function Test-VendorGateCases {
+    # The gate's vendor stage on a fixture workspace (J98, acceptance 2): vendor\ as tools\vendor.ps1
+    # lays it out passes the whole core gate; one changed byte, a package taken out, code in a
+    # package the build does not compile, a .cargo\config.toml that is not the script's text, and a
+    # change below vendor\ that the scope does not name with its own entry each fail. probe_mit is a
+    # normal dependency of hbs_wire on every target, so its sources stay; probe_unix one on unix
+    # targets only, so it keeps its manifest and an empty stand-in for its library.
+    $dir = New-Case 'vendor'
+    $mit = [ordered]@{ 'Cargo.toml' = "[package]`nname = `"probe_mit`"`nversion = `"0.0.0`"`nedition = `"2024`"`nlicense = `"MIT`"`n"; 'LICENSE' = "Fixture MIT text.`n"
+        'src/lib.rs' = "//! Synthetic external crate.`npub fn probe() -> usize {`n    1`n}`n" }
+    $unix = [ordered]@{ 'Cargo.toml' = "[package]`nname = `"probe_unix`"`nversion = `"0.0.0`"`nedition = `"2024`"`nlicense = `"MIT`"`n`n[lib]`npath = `"src/lib.rs`"`n"; 'src/lib.rs' = '' }
+    Write-FixturePackage $dir 'probe_mit-0.0.0' $mit ''
+    Write-FixturePackage $dir 'probe_unix-0.0.0' $unix ''
+    Write-Text (Join-Path $dir 'vendor\.gitignore') $script:FixtureVendorIgnore
+    Write-CrateManifest $dir 'hbs_wire' @('hbs_text', 'probe_mit') "`n[target.'cfg(unix)'.dependencies]`nprobe_unix = `"=0.0.0`"`n"
+    $manifest = Join-Path $dir 'crates\hbs_wire\Cargo.toml'
+    Write-Text $manifest ([IO.File]::ReadAllText($manifest).Replace('probe_mit = { path = "../probe_mit" }', 'probe_mit = "=0.0.0"'))
+    Invoke-FixtureCargo $dir @('generate-lockfile', '--offline')
+    Format-Case $dir
+    $scope = Write-Scope $dir @('path vendor/**') -Permissive
+    Assert-GatePass 'vendor-stage-passes' (Invoke-FixtureGate 'vendor-stage-passes' $dir @('-Mode', 'core', '-Scope', $scope)) @(
+        ('\[gate\] Vendored sources: vendor/ holds the 2 external package\(s\) of Cargo\.lock \(2 from crates\.io, 0 from 0 git source\(s\)\): 1 with their sources \(what a build of the ' +
+            'workspace compiles for x86_64-pc-windows-msvc: normal, build and dev dependencies, all features\), 1 with their manifest and 1 empty stand-in\(s\)'),
+        '\[gate\] Note: workspace-wide files changed \(.*file\(s\) below vendor/\)')
+
+    $lib = Join-Path $dir 'vendor\probe_mit-0.0.0\src\lib.rs'
+    Edit-FixtureText $lib '    1' '    2'
+    Assert-GateFail 'vendor-stage-one-byte-changed' (Invoke-FixtureGate 'vendor-stage-one-byte-changed' $dir @('-Mode', 'core', '-Scope', $scope)) 'vendor' @(
+        'vendor/probe_mit-0\.0\.0/src/lib\.rs does not have the bytes its \.cargo-checksum\.json lists')
+    Edit-FixtureText $lib '    2' '    1'
+
+    $aside = Join-Path $script:Root ('vendor-aside' + $script:RunTag)
+    [IO.Directory]::Move((Join-Path $dir 'vendor\probe_mit-0.0.0'), $aside)
+    Assert-GateFail 'vendor-stage-package-missing' (Invoke-FixtureGate 'vendor-stage-package-missing' $dir @('-Mode', 'core', '-Scope', $scope)) 'vendor' @(
+        'vendor/probe_mit-0\.0\.0/ is missing: Cargo\.lock names probe_mit 0\.0\.0 \(crates\.io\); run tools\\vendor\.ps1')
+    [IO.Directory]::Move($aside, (Join-Path $dir 'vendor\probe_mit-0.0.0'))
+
+    Write-FixturePackage $dir 'probe_unix-0.0.0' ([ordered]@{ 'Cargo.toml' = $unix['Cargo.toml']; 'src/lib.rs' = "pub fn unix() {}`n" }) ''
+    Assert-GateFail 'vendor-stage-code-of-a-package-not-built' (Invoke-FixtureGate 'vendor-stage-code-of-a-package-not-built' $dir @('-Mode', 'core', '-Scope', $scope)) 'vendor' @(
+        'vendor/probe_unix-0\.0\.0/src/lib\.rs is not empty: probe_unix 0\.0\.0 is not compiled by the build of the workspace for x86_64-pc-windows-msvc')
+    Write-FixturePackage $dir 'probe_unix-0.0.0' $unix ''
+
+    $config = Join-Path $dir '.cargo\config.toml'
+    Edit-FixtureText $config 'offline = true' 'offline = false'
+    # (This scope names the changed .cargo/config.toml, a protected path, so that paths passes.)
+    $configScope = Write-Scope $dir @('path vendor/**') -Permissive
+    Assert-GateFail 'vendor-stage-config-not-the-text' (Invoke-FixtureGate 'vendor-stage-config-not-the-text' $dir @('-Mode', 'core', '-Scope', $configScope)) 'vendor' @(
+        '\.cargo/config\.toml is not the text tools\\vendor\.ps1 writes for the sources of Cargo\.lock')
+    Edit-FixtureText $config 'offline = false' 'offline = true'
+
+    $wide = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'paths-vendor-needs-its-own-entry' (Invoke-FixtureGate 'paths-vendor-needs-its-own-entry' $dir @('-Mode', 'core', '-Scope', $wide)) 'paths' @(
+        "protected path not authorized: vendor/probe_mit-0\.0\.0/Cargo\.toml is below vendor/, which needs the scope entry 'path vendor/\*\*' itself")
+}
+
 # ---- gate cases -----------------------------------------------------------------------------
 
 function Test-ListCases {
@@ -2950,10 +3353,10 @@ function Test-ListCases {
     Write-Text (Join-Path $dir 'crates\hbs_files\src\lib.rs') "//! Fixture.`npub fn files() -> usize {`n    hbs_link::field_len()`n}`n"
     Write-CrateManifest $dir 'hbs_extra' @()
     Write-Text (Join-Path $dir 'crates\hbs_extra\src\lib.rs') "//! Fixture.`npub fn extra() {}`n"
-    Write-Text (Join-Path $dir 'vendor\ext\Cargo.toml') "[package]`nname = `"probe_ext`"`nversion = `"0.0.0`"`nedition = `"2024`"`nlicense = `"MIT`"`n`n[workspace]`n"
-    Write-Text (Join-Path $dir 'vendor\ext\src\lib.rs') "//! Synthetic external crate.`n"
-    Write-CrateManifest $dir 'hbs_text' @() "`n[dev-dependencies]`nprobe_ext = { path = `"../../vendor/ext`" }`n"
-    Add-Text (Join-Path $dir 'crates\hbs_text\Cargo.toml') "`n[build-dependencies]`nprobe_ext = { path = `"../../vendor/ext`" }`n"
+    Write-Text (Join-Path $dir 'extern\ext\Cargo.toml') "[package]`nname = `"probe_ext`"`nversion = `"0.0.0`"`nedition = `"2024`"`nlicense = `"MIT`"`n`n[workspace]`n"
+    Write-Text (Join-Path $dir 'extern\ext\src\lib.rs') "//! Synthetic external crate.`n"
+    Write-CrateManifest $dir 'hbs_text' @() "`n[dev-dependencies]`nprobe_ext = { path = `"../../extern/ext`" }`n"
+    Add-Text (Join-Path $dir 'crates\hbs_text\Cargo.toml') "`n[build-dependencies]`nprobe_ext = { path = `"../../extern/ext`" }`n"
     Write-WorkspaceManifest $dir (@($script:Crates.Keys) + @('hbs_files', 'hbs_extra'))
     Invoke-FixtureCargo $dir @('generate-lockfile', '--offline')
     Format-Case $dir
@@ -2964,7 +3367,7 @@ function Test-ListCases {
         'hbs_link is linked only by hbs_cli: hbs_files -> hbs_link',
         'pure crate hbs_text has an external build dependency: probe_ext',
         'pure crate hbs_text has an external dev-dependency outside the policy list .*: probe_ext',
-        'path package probe_ext \(vendor/ext\) is not a workspace member; used by hbs_text')
+        'path package probe_ext \(extern/ext\) is not a workspace member; used by hbs_text')
 
     # API: pure crate through an alias, a module import, spawning outside hbs_rpc, an extern
     # block, device communication outside hbs_transport
@@ -3652,7 +4055,7 @@ function Test-ThirdPartyTreeCases {
     # The roots and the members: a path package outside the workspace, with a bin target hbs, that
     # only a member which builds no executable uses. A list of every member's graph would name it
     # (a path package that is no member), and a layout of every package would have two hbs.exe.
-    Write-Text (Join-Path $dir 'vendor\ext\Cargo.toml') @'
+    Write-Text (Join-Path $dir 'extern\ext\Cargo.toml') @'
 [package]
 name = "probe_ext"
 version = "0.0.0"
@@ -3665,8 +4068,8 @@ path = "src/main.rs"
 
 [workspace]
 '@
-    Write-Text (Join-Path $dir 'vendor\ext\src\lib.rs') "//! Synthetic external crate.`n"
-    Write-Text (Join-Path $dir 'vendor\ext\src\main.rs') "fn main() {}`n"
+    Write-Text (Join-Path $dir 'extern\ext\src\lib.rs') "//! Synthetic external crate.`n"
+    Write-Text (Join-Path $dir 'extern\ext\src\main.rs') "fn main() {}`n"
     Write-Text (Join-Path $dir 'crates\hbs_catalog\Cargo.toml') @'
 [package]
 name = "hbs_catalog"
@@ -3676,7 +4079,7 @@ publish = false
 
 [dependencies]
 hbs_schema = { path = "../hbs_schema" }
-probe_ext = { path = "../../vendor/ext" }
+probe_ext = { path = "../../extern/ext" }
 
 [lints]
 workspace = true
@@ -3759,7 +4162,7 @@ function Test-GateCases {
     Write-Text (Join-Path $dir 'docs\other.md') "# Other`n`n## Part one`n`n## Part two`n"
     Assert-GatePass 'links-core-pass' (Invoke-FixtureGate 'links-core-pass' $dir @('-Mode', 'core', '-Scope', $scope)) @(
         'Links: 2 of 3 Markdown file\(s\): every link of the 2 changed, and the links to a changed path in 0 other\(s\); 3 relative link\(s\) checked, 1 with an anchor; 0 external',
-        '\[gate\] Clippy: no crate selected', '\[gate\] PASS \(core: inputs, toolchain, paths, format, links, layers, scans, dependencies, clippy, tests\)')
+        '\[gate\] Clippy: no crate selected', '\[gate\] PASS \(core: inputs, toolchain, paths, format, links, vendor, layers, scans, dependencies, clippy, tests\)')
 
     # app folder: with an appFolder entry in the policy the layers stage checks the layout of the
     # two scripts against the code and their notices against the entry, in core mode too; this
@@ -3788,7 +4191,7 @@ function Test-GateCases {
     Test-ThirdPartyTreeCases
 
     # layers: a crate depends on a path package beside the tree, which no scan reads (review case
-    # external-path-dep; the layers case has one inside the tree, under vendor/)
+    # external-path-dep; the layers case has one inside the tree, under extern/)
     $dir = New-Case 'outside-package'
     $beside = 'beside-package' + $script:RunTag
     Write-Text (Join-Path $script:Root "$beside\old_plan\Cargo.toml") "[package]`nname = `"old_plan`"`nversion = `"0.0.0`"`nedition = `"2024`"`nlicense = `"MIT`"`n`n[workspace]`n"
@@ -3834,7 +4237,7 @@ function Test-GateCases {
     $scope = Write-Scope $dir @() -Permissive
     Assert-GateFail 'compiled-outside-and-unscanned' (Invoke-FixtureGate 'compiled-outside-and-unscanned' $dir @('-Mode', 'core', '-Scope', $scope)) 'clippy' @(
         '\[gate\] Layers: ', 'Unresolved read: hbs_wire: crates/hbs_wire/src/lib\.rs:\d+: include_str! argument is not one string literal',
-        ('hbs_wire compiles [^\r\n]*\\' + [regex]::Escape($beside) + '\\old\.txt, which is not among the files the scans cover \(outside the repository, ignored by git, or under target/\)'),
+        ('hbs_wire compiles [^\r\n]*\\' + [regex]::Escape($beside) + '\\old\.txt, which is not among the files the scans cover \(outside the repository, ignored by git, under target/ or below vendor/\)'),
         'hbs_wire compiles crates/hbs_wire/src/secret\.txt, which is not among the files the scans cover',
         'hbs_wire compiles crates/hbs_wire/src/secret\.rs, which its source scans do not read',
         'FAIL \[clippy\]: 3 compiled file\(s\) outside the scanned sources \(listed above\)')
@@ -4042,7 +4445,7 @@ mod tests {
         "Proof pack $($names.Pack): \d+ text file\(s\) read in .*; 3 name\(s\) in test code allowed, 0 line\(s\) refused",
         'Links: 0 of 0 Markdown file\(s\): every link of the 0 changed, and the links to a changed path in 0 other\(s\); 0 relative link\(s\) checked',
         '\[gate\] App folder: not checked \(no appFolder entry in the policy\)',
-        'Layers: 7 workspace crate\(s\) checked', '\[gate\] PASS \(core: inputs, toolchain, paths, format, links, layers, scans, dependencies, clippy, tests\)')
+        'Layers: 7 workspace crate\(s\) checked', '\[gate\] PASS \(core: inputs, toolchain, paths, format, links, vendor, layers, scans, dependencies, clippy, tests\)')
 
     # tests: before the tests core mode builds the bins and the examples of the packages that
     # testBins lists for a selected crate. hbs_wire's test needs an example of hbs_link, which is
@@ -4300,20 +4703,22 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
     Assert-GatePass 'format-cmd-passes' (Invoke-FixtureGate 'format-cmd-pass' $dir @('-Mode', 'core', '-Scope', $scope))
 
     # dependencies: a forbidden license reaches cargo-deny through the metadata rewrite. The
-    # package comes from a vendored copy that replaces crates.io (a directory source), because
-    # path packages outside the workspace fail the layers stage.
+    # package comes from vendor\ as tools\vendor.ps1 lays it out (the template's .cargo\config.toml
+    # takes crates.io from there), because path packages outside the workspace fail the layers
+    # stage. The vendor stage passes it: it checks the folder, cargo-deny the license.
     $dir = New-Case 'license'
-    Write-Text (Join-Path $dir 'vendor\probe_gpl\Cargo.toml') "[package]`nname = `"probe_gpl`"`nversion = `"0.0.0`"`nedition = `"2024`"`nlicense = `"GPL-3.0-only`"`n"
-    Write-Text (Join-Path $dir 'vendor\probe_gpl\src\lib.rs') "//! Synthetic external crate.`n"
-    Write-Text (Join-Path $dir 'vendor\probe_gpl\.cargo-checksum.json') "{`"files`":{},`"package`":null}`n"
-    Write-Text (Join-Path $dir '.cargo\config.toml') "[source.crates-io]`nreplace-with = `"fixture-vendor`"`n`n[source.fixture-vendor]`ndirectory = `"vendor`"`n"
+    Write-FixturePackage $dir 'probe_gpl-0.0.0' ([ordered]@{ 'Cargo.toml' = "[package]`nname = `"probe_gpl`"`nversion = `"0.0.0`"`nedition = `"2024`"`nlicense = `"GPL-3.0-only`"`n"; 'src/lib.rs' = "//! Synthetic external crate.`n" }) ''
+    Write-Text (Join-Path $dir 'vendor\.gitignore') $script:FixtureVendorIgnore
     Write-CrateManifest $dir 'hbs_wire' @('hbs_text', 'probe_gpl')
     $manifest = Join-Path $dir 'crates\hbs_wire\Cargo.toml'
     Write-Text $manifest ([IO.File]::ReadAllText($manifest).Replace('probe_gpl = { path = "../probe_gpl" }', 'probe_gpl = "=0.0.0"'))
     Invoke-FixtureCargo $dir @('generate-lockfile', '--offline')
     Format-Case $dir
-    $scope = Write-Scope $dir @() -Permissive
-    Assert-GateFail 'dependencies-license' (Invoke-FixtureGate 'dependencies-license' $dir @('-Mode', 'core', '-Scope', $scope)) 'dependencies' @('(?s)rejected.*GPL-3\.0-only')
+    $scope = Write-Scope $dir @('path vendor/**') -Permissive
+    Assert-GateFail 'dependencies-license' (Invoke-FixtureGate 'dependencies-license' $dir @('-Mode', 'core', '-Scope', $scope)) 'dependencies' @('(?s)rejected.*GPL-3\.0-only',
+        '\[gate\] Vendored sources: vendor/ holds the 1 external package\(s\) of Cargo\.lock \(1 from crates\.io, 0 from 0 git source\(s\)\): 1 with their sources')
+
+    Test-VendorGateCases
 
     # full mode: the stage-stub marker and a subset marker outside its stage-end crate pass
     # without -StageEnd (Test-ListCases has the stage-end cases). The crates have fixture modules
@@ -4336,7 +4741,7 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
         '(?m)^> cargo build -j 2 --workspace --bins --locked --message-format=json\r?$',
         'Executables built with default features: probe \(hbs_link\); [1-9]\d* workspace crate\(s\) built, none with fixtures on; that build took [0-9.,]+ s',
         'cargo test -j 2 --workspace',
-        '\[gate\] PASS \(full: inputs, toolchain, format, links, layers, scans, dependencies, clippy, tests\)')
+        '\[gate\] PASS \(full: inputs, toolchain, format, links, vendor, layers, scans, dependencies, clippy, tests\)')
     # The same tree without the stage-stub marker and the subset marker outside the stage-end
     # crate passes at stage end: the marker in the stage-end crate stays.
     $lib = Join-Path $dir 'crates\hbs_text\src\lib.rs'
@@ -4345,7 +4750,7 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
     Write-Text $lib $libText.Replace($outside, '')
     Assert-GatePass 'full-stage-end-pass' (Invoke-FixtureGate 'full-stage-end-pass' $dir @('-Mode', 'full', '-StageEnd')) @(
         "marker $($names.Marker) found 0 time", "Subset marker $($names.Subset) found 1 time\(s\), 0 outside \[$($names.SubsetCrate)\]",
-        '\[gate\] PASS \(full, stage-end: inputs, toolchain, format, links, layers, scans, dependencies, clippy, tests\)')
+        '\[gate\] PASS \(full, stage-end: inputs, toolchain, format, links, vendor, layers, scans, dependencies, clippy, tests\)')
 
     # full mode: an executable that cargo skips in the default-feature build (its
     # required-features are off by default; none of them reaches fixtures, so layers passes)
@@ -4433,6 +4838,7 @@ try {
     Test-Hook
     Test-WorktreeScript
     Test-CmdEntry
+    Test-VendorCases
     New-Template 'template' $script:Repo
     Test-ListCases
     Test-GateCases

@@ -46,6 +46,7 @@
 |---|---|---|
 | git 로컬 설정 | `D:\hbstudio\.git\config` | `git -C D:\hbstudio config --local --list` |
 | MSVC 툴체인과 cargo-deny | rustup과 cargo의 홈 | `rustup toolchain list` |
+| 외부 패키지의 원본(레지스트리 캐시, git 체크아웃) | cargo의 홈. 빌드와 gate는 읽지 않는다(`vendor\`, 6절). `Cargo.lock`이 바뀔 때 `tools\vendor.ps1`이 읽는다 | `tools\vendor.ps1`이 없는 패키지를 cargo의 오류로 알린다 |
 | 폴더별 툴체인 override | rustup의 홈 | `rustup override list` |
 | worktree | `D:\hbstudio\.git\worktrees` | `git -C D:\hbstudio worktree list` |
 | 커밋 hook의 설치본 | `D:\hbstudio\.git\hooks\pre-commit` | 5절 |
@@ -166,7 +167,14 @@ tools\cargo.cmd clean
 - `notices\`에는 저장소의 라이선스 둘, 실행 파일이 싣는 제3자 코드·값·파일의 고지문(트리의 경로 그대로, 목록은 정책 `tools\policy\layers.json`의 `appFolder.notices`), 그리고 트리의 `third-party\`를 옮긴 `notices\third-party\`(링크되는 외부 패키지의 목록과 라이선스 본문)가 든다(꾸러미 FU3-TOOL, FU3-LIC).
 - 돌릴 때마다 `target\app\`을 지우고 새로 꾸린다. 지우는 것은 그 폴더 안뿐이다. 빌드가 실패하거나 트리에 고지문이나 `third-party\`가 없으면 폴더를 건드리지 않는다. 마지막 줄이 `[build-app] OK: …`, `[build-app] REFUSED: …`, `[build-app] FAILED: …` 가운데 하나이고, 종료 코드는 0, 1(인자를 주면 2)이다.
 - 배치와 넣지 않는 것(디버거 드라이버, 시험 전용 실행 파일)은 [실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절에 있다. 그 배치와 고지문이 코드와 정책과 같은지는 gate의 `layers` 단계(정책 `appFolder`)가 보고, 두 스크립트를 실제로 돌려 꾸린 폴더는 `tools\test-gate.ps1`의 `build-app-*`가 본다.
-- `Cargo.lock`이 링크되는 외부 패키지나 그 판을 바꾸면 `.\tools\third-party.ps1`(인자 없음, 네트워크 없이 cargo가 받아 둔 소스를 읽는다)을 돌려 `third-party\`를 다시 쓴다. 그러지 않으면 gate의 `layers` 단계가 실패한다([tools/README.md](../../tools/README.md) "Third-party licenses").
+- `Cargo.lock`이 링크되는 외부 패키지나 그 판을 바꾸면 `.\tools\vendor.ps1`로 `vendor\`를 다시 지은 뒤 `.\tools\third-party.ps1`(인자 없음, 네트워크 없이 `vendor\`의 소스를 읽는다)을 돌려 `third-party\`를 다시 쓴다. 그러지 않으면 gate의 `vendor` 단계나 `layers` 단계가 실패한다([tools/README.md](../../tools/README.md) "Vendored sources", "Third-party licenses").
+
+**외부 패키지의 소스.** 빌드가 쓰는 외부 패키지의 소스는 저장소의 `vendor\`에 있다(소유자 지시 2026-12-01, 판정 J98, [ADR 0055](../adr/0055-vendored-dependencies.md)). GitHub이나 crates.io에 닿지 못하는 PC도 받은 트리만으로 빌드한다.
+
+- `.cargo\config.toml`이 crates.io와 `Cargo.lock`의 git 출처를 모두 `vendor\`로 바꿔 쥐고 `[net] offline = true`로 돈다. 그래서 `tools\cargo.ps1`, `tools\cargo.cmd`, gate, `ops\build-app.*`의 cargo가 모두 `vendor\`만 읽는다. 없는 패키지는 cargo의 오류로 실패하고 내려받지 않는다.
+- `vendor\`에는 `Cargo.lock`의 외부 패키지마다 폴더(`<이름>-<판>`) 하나가 있다. Windows 빌드(작업공간 전체, `x86_64-pc-windows-msvc`, normal·build·dev 의존, 모든 기능)가 컴파일하는 패키지는 `cargo vendor`가 복사한 소스 그대로다. 나머지는 cargo의 해석에 필요한 `Cargo.toml`과, 타깃마다 소스 자리의 빈 파일만 있다. 그래서 MPL·GPL 코드는 저장소에 들지 않는다.
+- `vendor\`는 `tools\vendor.ps1`이 `Cargo.lock`과 이 PC의 cargo 캐시에서 오프라인으로 짓고, 손으로 고치지 않는다. gate의 `vendor` 단계가 그 꼴과 각 파일의 SHA-256을 오프라인으로 확인한다.
+- `vendor\`는 보호 경로다. 범위 파일이 `path vendor/**`를 그대로 적어야 바꿀 수 있다(`path **`로는 안 된다). `Cargo.lock`을 바꾸는 꾸러미는 같은 꾸러미에서 `vendor\`를 다시 짓는다. 그 꾸러미가 새 패키지를 받는 동안만 `.cargo\config.toml`의 `[net]`과 `[source...]`를 빼고 네트워크를 쓴다. 다시 짓는 스크립트가 설정을 되돌려 쓴다(절차는 tools/README.md "Vendored sources").
 - cmd.exe에서는 `ops\build-app.cmd`다(11절).
 
 ## 7. 꾸러미 worktree 만들기와 지우기
@@ -244,6 +252,7 @@ rustup override list
 
 - `--no-self-update`를 빼지 않는다. 이 옵션 없이 설치했을 때 rustup이 스스로 갱신하는 도중에 같은 스크립트가 cargo를 불러서, cargo bin 폴더의 프록시 실행 파일들이 0바이트로 남은 적이 있다. 같은 증상을 만나면 그 폴더에서 크기가 0인 exe를 찾는다. rustup 갱신과 cargo 호출을 한 스크립트에 이어 쓰지 않는다.
 - 위의 `cargo install`은 작업공간을 빌드하지 않는 준비 명령이라 토큰 스크립트를 거치지 않는다. 다른 cargo가 돌지 않을 때 한다. 설치된 cargo-deny가 0.20.2가 아니면 `tools\README.md`의 dependencies 단계 설명을 다시 확인한다.
+- 외부 패키지의 소스는 저장소의 `vendor\`에 있으므로 다시 받지 않는다(6절). 네트워크가 필요한 것은 위의 툴체인과 cargo-deny 설치뿐이고, 그것도 없이 하는 길은 12절에 있다.
 - `cmd.exe`에서는 2, 4(툴체인 설치와 `D:\hbstudio`의 override), 5를 `ops\setup.cmd apply`가 한다(11절). 먼저 `ops\setup.cmd`로 무엇이 없는지 보고, 툴체인 설치는 소유자의 승인을 받은 뒤 `apply`를 부른다. cargo-deny의 설치는 하지 않는다(gate에만 필요하고, gate는 PowerShell이다).
 
 ```bat
@@ -284,3 +293,28 @@ ops\setup.cmd apply
 
 - `ops\env.cmd`와 `ops\setup.cmd`는 rustup과 git의 답을 콘솔의 코드 페이지로 읽는다. `ops\env.ps1`, `ops\worktree.ps1`과 같다. 그래서 저장소의 경로에 ASCII가 아닌 글자가 있으면 override 확인과 hook 위치가 맞지 않을 수 있다(그때는 거부하거나 `missing`으로 찍는다). `tools\cargo.cmd`의 도우미와 `tools\lib\tokens.ps1`은 빌드 자리의 폴더를 UTF-8로 읽으므로 두 쪽이 같은 자리를 쓴다.
 - `.cmd` 파일은 ASCII이고 줄 끝이 CRLF다. 고칠 때 줄 끝을 바꾸지 않는다(gate의 형식 단계가 본다).
+
+## 12. 네트워크 없는 PC
+
+판정 J98([ADR 0055](../adr/0055-vendored-dependencies.md))로 외부 패키지의 소스는 저장소의 `vendor\`에 있다(6절). 받은 트리에 더해 필요한 것은 Rust 1.98.1 MSVC 툴체인, MSVC와 Windows SDK, git뿐이다. 이 셋은 저장소에 담지 않는다: Rust 툴체인의 오프라인 설치본은 GitHub의 파일 크기 한도를 넘고 Git LFS는 GitHub를 거치며, MSVC와 Windows SDK는 Microsoft 라이선스다. 아래는 이 꾸러미(VENDOR, 2026-12-01)가 조사한 길이다. 이 PC에는 네트워크 없는 PC가 없어서 표시한 곳은 실제로 해 보지 않았다.
+
+| 무엇 | 길 | 확인 |
+|---|---|---|
+| 저장소 | `git clone`이나 `git bundle` 파일, 또는 폴더째 복사. 받은 뒤 3절의 git 로컬 설정을 한다 | 이 PC에서 확인: 빈 cargo 홈으로 네트워크 없이 gate(전체), 빌드, 시험, `ops\build-app.ps1`이 된다(꾸러미 VENDOR 보고) |
+| git | Git for Windows 설치 파일(오프라인으로 돈다) | 해 보지 않음 |
+| MSVC와 Windows SDK | 네트워크가 되는 PC에서 Visual Studio Build Tools의 오프라인 배치(`vs_buildtools.exe --layout <폴더> --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended`)를 만들어 옮기고, 그 폴더의 설치 파일로 설치한다(Microsoft가 문서로 내는 길) | 해 보지 않음 |
+| rustup | `rustup-init.exe`를 옮겨 `--default-toolchain none`으로 설치한다. 툴체인을 받지 않으므로 네트워크가 필요 없다 | 해 보지 않음 |
+| Rust 1.98.1 MSVC | 아래 "툴체인 폴더 옮기기" | `ops\env.ps1`, `ops\env.cmd`, `ops\setup.cmd`가 받아들이는 길(아래) |
+| cargo-deny 0.20.2(gate에만 필요) | `cargo install`은 crates.io에서 받는다. 설치된 PC의 `%USERPROFILE%\.cargo\bin\cargo-deny.exe`(이 PC에서 약 8.4 MB)를 같은 자리에 옮긴다 | 해 보지 않음 |
+
+**툴체인 폴더 옮기기.** rustup은 `%USERPROFILE%\.rustup\toolchains\` 아래 폴더 하나를 툴체인 하나로 읽는다. 폴더 이름이 툴체인 이름이다.
+
+1. 툴체인이 설치된 PC에서 `%USERPROFILE%\.rustup\toolchains\1.98.1-x86_64-pc-windows-msvc\`를 통째로 옮긴다. rustfmt와 clippy가 든 폴더다(이 PC에서 768 MB. 그 가운데 `lib\rustlib\x86_64-unknown-linux-gnu\` 154 MB는 이 저장소의 빌드가 쓰지 않는다).
+2. 네트워크 없는 PC에서 rustup을 설치한 뒤(위 표), 그 폴더를 같은 이름으로 `%USERPROFILE%\.rustup\toolchains\`에 둔다.
+3. `rustup toolchain list`에 `1.98.1-x86_64-pc-windows-msvc`가 나오면 저장소 뿌리에서 `rustup override set 1.98.1-x86_64-pc-windows-msvc --path <저장소 뿌리>`를 한다. `ops\setup.cmd apply`도 툴체인이 있으면 설치하지 않고 override만 건다(10절, 11절).
+4. 그다음은 4절과 같다. `ops\env.ps1`(또는 `ops\env.cmd`)의 확인은 이 PC와 같은 것을 본다: `%USERPROFILE%\.cargo\bin\cargo.exe`(rustup의 프록시), 그 폴더를 덮는 `1.98.1-x86_64-pc-windows-msvc` override, `rustc -vV`의 판과 호스트.
+
+**받아들이지 않는 길.** Rust의 단독 설치본(`rust-1.98.1-x86_64-pc-windows-msvc.msi` 같은 것)은 rustup 없이 `Program Files` 아래에 설치하고 PATH에 넣는다. `ops\env.ps1`, `ops\env.cmd`, `ops\setup.cmd`는 이것을 받아들이지 않는다: 셋 다 `%USERPROFILE%\.cargo\bin`의 `cargo.exe`·`rustup.exe`와 이름이 정확히 `1.98.1-x86_64-pc-windows-msvc`인 rustup override를 요구한다. 단독 설치본을 `rustup toolchain link`로 rustup에 붙여도 그 이름은 쓸 수 없다(rustup이 표준 채널 이름과 같은 사용자 툴체인 이름을 거부한다. rustup 1.29.3의 `rustup toolchain link --help`). 이 길을 열려면 세 스크립트를 바꿔야 하고, 그것은 주도 세션이 정한다.
+
+- 네트워크 없는 PC에서 cargo를 툴체인 파일만 있는 폴더(override가 덮지 않는 곳)에서 띄우면 rustup은 `rust-toolchain.toml`을 따라 툴체인을 받으려 하고 실패한다. 4절대로 저장소 안에서 `ops\env.ps1`을 거친다.
+- `Cargo.lock`을 바꾸는 일(의존성 추가, 판 올리기)은 새 패키지를 받아야 하므로 네트워크가 되는 PC에서 한다(6절).

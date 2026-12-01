@@ -33,13 +33,18 @@ rem     --path <repository root>.
 rem It never installs git, rustup, Visual Studio or a Windows SDK, never changes the machine's
 rem default toolchain, never updates rustup itself, downloads nothing itself and never runs cargo.
 rem Exit code: 0 when everything is in place (cargo-deny is not counted), 1 when something is
-rem missing or could not be checked, 2 when it cannot run (a wrong argument).
+rem missing or could not be checked, 2 when it cannot run (a wrong argument; an empty one ("")
+rem is one, also after apply).
 rem
 rem Keep this file ASCII only, with CRLF line ends (the gate's format stage checks both).
 setlocal EnableExtensions DisableDelayedExpansion
 set "_hbs_mode=check"
-if "%~1"=="" goto :mode_known
-if /i "%~1"=="apply" if "%~2"=="" (set "_hbs_mode=apply" & goto :mode_known)
+rem An empty argument ("") is one too: the two lines below keep the quotes of each argument,
+rem so "" is defined there (ops\build-app.cmd reads its arguments the same way).
+set "_hbs_first=%1"
+set "_hbs_second=%2"
+if not defined _hbs_first goto :mode_known
+if /i "%~1"=="apply" if not defined _hbs_second (set "_hbs_mode=apply" & goto :mode_known)
 echo [setup] REFUSED: ops\setup.cmd takes no argument (check only) or apply.
 exit /b 2
 

@@ -101,10 +101,10 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
   - 그래프 밖의 패키지(lock에만 있는 다른 OS 전용 패키지)는 검사하지 않는다. 그렇다고 허용 목록에 드는 것은 아니다.
   - 다른 OS를 지원하게 되면 다시 본다.
 - 고지문(의존성 라이선스, One 테마의 MIT 고지, Lucide의 ISC 고지, 두 글꼴의 OFL 1.1 본문, 고쳐 쓴 Apache-2.0 코드의 출처)은 설치본에 포함한다. 설치본은 앱 실행 폴더 `target\app\`이고 고지문은 그 `notices\`에 든다([tools/README.md](../../tools/README.md)의 「App folder」).
-  - **의존성 라이선스.** 제품 실행 파일 여섯이 링크하는 외부 패키지마다 이름, 판, 출처, 매니페스트의 라이선스 식, 그 패키지 소스에 든 라이선스 파일의 본문이 저장소의 [third-party/](../../third-party/README.md)에 있다. 대상은 `x86_64-pc-windows-msvc`, 보통 의존, 제품이 켜는 기능이고 판은 `Cargo.lock`의 것이다. 본문은 cargo가 받아 둔 소스의 파일을 바이트 그대로 옮긴 것이고, 같은 본문은 한 번만 둔다. 앱 실행 폴더에는 `notices\third-party\`로 통째로 든다.
+  - **의존성 라이선스.** 제품 실행 파일 여섯이 링크하는 외부 패키지마다 이름, 판, 출처, 매니페스트의 라이선스 식, 그 패키지 소스에 든 라이선스 파일의 본문이 저장소의 [third-party/](../../third-party/README.md)에 있다. 대상은 `x86_64-pc-windows-msvc`, 보통 의존, 제품이 켜는 기능이고 판은 `Cargo.lock`의 것이다. 본문은 cargo가 읽는 소스(저장소의 `vendor\`, 6장)의 파일을 바이트 그대로 옮긴 것이고, 같은 본문은 한 번만 둔다. 앱 실행 폴더에는 `notices\third-party\`로 통째로 든다.
   - **라이선스 파일이 없는 패키지.** 소스에 라이선스 파일이 없는 패키지는 그 사실과 매니페스트의 라이선스 식을 목록에 적는다. 본문은 정책(`tools/policy/layers.json`의 `appFolder.notices.thirdParty.borrowed`)이 정한, 같은 라이선스인 다른 링크 패키지의 파일을 싣고 목록이 그 사실을 적는다.
   - **어긋남.** gate의 `layers` 단계가 `cargo tree`(오프라인)로 링크되는 패키지를 다시 구해 목록과 견준다. 패키지가 더해지거나 빠지거나, 판이나 라이선스 식이 바뀌거나, 본문이 빠지거나 바이트가 다르면 실패한다.
-  - **다시 짓기.** 의존성을 바꾸는 계약 꾸러미는 `Cargo.lock`을 바꾼 뒤 `tools\third-party.ps1`로 이 폴더를 다시 짓는다. 네트워크를 쓰지 않는다. 쓰는 법은 [tools/README.md](../../tools/README.md)의 「Third-party licenses」에 있다.
+  - **다시 짓기.** 의존성을 바꾸는 계약 꾸러미는 `Cargo.lock`을 바꾼 뒤 `tools\vendor.ps1`로 `vendor\`를, `tools\third-party.ps1`로 이 폴더를 다시 짓는다. 두 스크립트 모두 네트워크를 쓰지 않는다. 쓰는 법은 [tools/README.md](../../tools/README.md)의 「Vendored sources」와 「Third-party licenses」에 있다.
   - **나머지 고지문.** One의 MIT, Lucide의 ISC, 두 글꼴의 OFL 1.1, GPUI 개작의 Apache-2.0과 두 `NOTICE.md`는 정책 `appFolder.notices`가 적은 파일이다. 트리의 경로 그대로 `notices\`에 든다.
 - 팩의 `license` 칸(SPDX)은 팩 작성자가 적는 표시이고 이 목록의 검사 대상이 아니다. 화면은 그 값을 그대로 보인다.
 
@@ -118,12 +118,24 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 
 그 밖의 git 출처와 다른 레지스트리는 허용하지 않는다. gpui의 lock에는 Windows 그래프에 들어오지 않는 git 출처가 더 있다. 허용 출처가 아니며, Windows 그래프 밖이라 검사 범위에 들지 않는다(5장). 외부 코드를 저장소에 옮겨 쓰는 경우의 규칙은 [quality-rules.md](quality-rules.md) 9장에 있다.
 
+**저장소에 담은 소스**(소유자 지시 2026-12-01, 판정 J98, [ADR 0055](../adr/0055-vendored-dependencies.md)). 위 출처에서 온 패키지의 소스는 저장소의 `vendor\`에 있고, cargo는 그곳만 읽는다(`.cargo\config.toml`, 오프라인). 출처를 바꾸는 것이 아니다. `Cargo.lock`, `cargo metadata`, gate의 출처 검사는 위의 출처를 그대로 본다.
+
+| 무엇 | 규칙 |
+|---|---|
+| 담는 패키지 | `Cargo.lock`의 외부 패키지 전부(crates.io, git). 폴더 `vendor\<이름>-<판>\` 하나씩 |
+| 소스를 담는 것 | 작업공간 전체를 `x86_64-pc-windows-msvc`로 빌드할 때(normal·build·dev 의존, 모든 기능) 컴파일되는 패키지. `cargo vendor`가 복사한 파일을 바이트 그대로 담는다. git 출처의 심볼릭 링크는 같은 커밋에서 그것이 가리키는 파일의 바이트를 담는다. 그 코드는 모두 5장의 검사 그래프 안에 있다 |
+| 매니페스트만 담는 것 | 나머지(다른 OS 전용, 어느 빌드도 켜지 않는 기능 뒤의 것). cargo가 lock 전체를 해석하는 데 필요한 `Cargo.toml`과, 타깃마다 소스 자리의 빈 파일만 둔다. 그래서 lock에 있는 MPL-2.0(`cbindgen`, `dwrote`, `option-ext`)과 GPL·LGPL을 고를 수 있는 패키지(`r-efi`, `self_cell`)의 코드는 저장소에 없다 |
+| 짓는 것 | `tools\vendor.ps1`이 `Cargo.lock`과 cargo의 캐시에서 오프라인으로 짓는다. 손으로 고치지 않는다. `Cargo.lock`을 바꾸는 꾸러미는 같은 꾸러미에서 다시 짓는다 |
+| 확인 | gate의 `vendor` 단계: 패키지 폴더의 집합, 파일마다 SHA-256, 매니페스트만 담는 꼴, `.cargo\config.toml`의 글. 라이선스는 `dependencies` 단계의 cargo-deny가 본다 |
+| 라이선스 파일 | 패키지마다 자기 라이선스 파일을 그대로 지닌다. 앱 실행 폴더의 고지문은 `third-party\`가 이것을 읽어 만든다(5장) |
+
 ## 7. Zed 크레이트 규칙
 
 소유자 결정 D5다.
 
 - Zed 저장소에서 쓸 수 있는 것은 Apache-2.0인 크레이트뿐이다: `gpui` 계열과 `sum_tree`, `collections`, `util`, `refineable`, `http_client`. 직접 의존으로 선언할 수 있는 것은 1장의 표에 있는 것뿐이고, 나머지는 2장의 절차로 받는다.
 - gpui가 끌어오는 같은 저장소의 전이 의존(Apache-2.0)은 lock에 들어와도 된다. 직접 의존으로 쓰지 않는다.
+- `vendor\`에 담기는 Zed 크레이트는 lock에 있는 것(21개, 모두 Apache-2.0)뿐이다. Windows 빌드가 컴파일하는 14개는 소스를, 나머지 7개는 매니페스트와 빈 대역 파일만 담는다(6장). GPL인 Zed 크레이트는 lock에 없으므로 담기지도 않는다.
 - GPL인 Zed 크레이트에는 의존하지 않고, 그 소스를 열지도 옮기지도 않는다. 목록은 `quality-rules.md` LC-2에 있다. 목록에 없는 크레이트는 열기 전에 그 `Cargo.toml`의 license 칸을 확인한다.
 - Zed의 화면을 따를 때의 근거는 동작과 공개 문서다([zed-reference.md](../spec/zed-reference.md)). 에디터, 완성, 탭, 명령 팔레트도 같다.
 - 드라이버와 기술 파일을 쓸 때도 같다. GPL 드라이버 소스를 열지 않고 벤더의 공개 설명서만 근거로 삼는다(LC-6).

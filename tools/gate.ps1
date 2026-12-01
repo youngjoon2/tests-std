@@ -5,19 +5,26 @@
 #
 # The last line printed is "[gate] PASS (...)" or "[gate] FAIL [<stage>]: <reason>"; the exit code
 # is 0 or 1 accordingly. Stages run cheapest first:
-#   inputs, toolchain, paths (core only), format, links, layers, scans, dependencies, clippy, tests.
+#   inputs, toolchain, paths (core only), format, links, vendor, layers, scans, dependencies,
+#   clippy, tests.
 # links checks the relative links of the Markdown files (tools\lib\links.ps1): every one in full
 # mode; in core mode every link of a changed Markdown file and the links of other Markdown files
-# to a changed path. layers also checks that the app folder of ops\build-app.ps1 and
-# ops\build-app.cmd is the one the product source forms, with the licenses and notices of what
-# the executables carry, and that the folder third-party\ holds the license texts of the
-# packages the executables link, as tools\third-party.ps1 writes them (policy entry appFolder).
+# to a changed path. vendor checks that the folder vendor\ and .cargo\config.toml are what
+# tools\vendor.ps1 writes from Cargo.lock (section "vendored sources"); every cargo command reads
+# the external packages from there, offline. layers also checks that the app folder of
+# ops\build-app.ps1 and ops\build-app.cmd is the one the product source forms, with the licenses
+# and notices of what the executables carry, and that the folder third-party\ holds the license
+# texts of the packages the executables link, as tools\third-party.ps1 writes them (policy entry
+# appFolder).
 # Core mode lints and tests only the workspace crates that own changed files, the crates whose
 # source reads a changed file at compile time (include_str!/include_bytes!; a crate whose reads
 # the scan cannot resolve whenever a file other than a .rs file changed) and the scope's "crate"
-# entries; layers and scans always cover the whole tree. No folder is excepted: every stage
-# reads every file of the tree by the same rules. No workspace crate may compile a file that the
-# scans do not cover (outside the repository, ignored by git, under target\) or depend on a path
+# entries; layers and scans always cover the whole tree. One folder is excepted: vendor\ holds the
+# sources of external packages as their authors wrote them, and only the vendor stage reads it (and
+# cargo-deny, through cargo); every other stage reads every other file of the tree by the same
+# rules. Changes below vendor\ need the scope entry "path vendor/**" itself (vendor\ is
+# protected; a wider glob does not cover it). No workspace crate may compile a file that the
+# scans do not cover (outside the repository, ignored by git, under target\ or vendor\) or depend on a path
 # package outside the workspace (layers: path packages and #[path]/include! targets; clippy:
 # the compiler's dep-info). Clippy runs twice: non-test targets with every relied-on lint
 # forbidden (-F), then all targets with the unwrap family denied (tests may allow it) and the
@@ -53,6 +60,12 @@ $script:Utf8 = New-Object Text.UTF8Encoding($false)
 $script:ProtectedPatterns = @('**/Cargo.toml', 'Cargo.lock', 'deny.toml', 'rust-toolchain.toml',
     'rustfmt.toml', '**/clippy.toml', '.cargo/**', 'tools/**', 'ops/**', 'AGENTS.md', 'CLAUDE.md',
     '.gitattributes', 'docs/process/**', 'docs/design/**', 'docs/adr/**')
+# The folder of the vendored sources (section "vendored sources"). It is protected too, but as one
+# folder: tools\vendor.ps1 writes thousands of files there at once, so a scope authorizes a change
+# below it with the entry "path vendor/**" itself (no wider glob), not with exact paths.
+$script:VendorFolder = 'vendor'
+
+function Test-VendorPath([string]$Path) { return $Path.StartsWith($script:VendorFolder + '/', $script:OrdinalIgnoreCase) }
 
 # ---- text comparison ------------------------------------------------------------------------
 # Paths and policy text are compared ordinally (character by character). The culture-aware
@@ -244,10 +257,10 @@ function Test-ScopeGlob([string]$Value) {
 # ---- tree files -----------------------------------------------------------------------------
 
 function Get-TreeFiles {
-    # Tracked and untracked non-ignored files that exist on disk, in every folder of the tree:
-    # the files that format, layers and scans cover.
+    # Tracked and untracked non-ignored files that exist on disk, in every folder of the tree: the
+    # files that format, layers and scans cover (those below vendor\ go to the vendor stage).
     $paths = @(Get-UniquePaths @(Get-GitPaths @('ls-files', '-z', '--cached', '--others', '--exclude-standard')))
-    return @($paths | Where-Object { Test-Path -LiteralPath (Join-Path $script:TreeRoot $_) -PathType Leaf })
+    return @($paths | Where-Object { [IO.File]::Exists((Join-Path $script:TreeRoot $_)) })
 }
 
 # Text files the scans read (policy decision 27). A file that starts with one of these byte order
@@ -1439,6 +1452,432 @@ function Test-AppFolder([string]$Root, $Packages, [string[]]$Files, [string]$Ps1
     return [pscustomobject]@{ Problems = $problems.ToArray(); Layout = $layout; Notices = $noticed; Scripts = $scripts }
 }
 
+# ---- vendored sources -----------------------------------------------------------------------
+# The external packages of Cargo.lock lie in the folder vendor\ of the tree, and cargo takes them
+# from there only: .cargo\config.toml replaces crates.io and every git source of the lock with that
+# folder and runs offline (ADR 0055; tools\README.md, "Vendored sources"). tools\vendor.ps1 writes
+# the folder and the configuration file from Cargo.lock and cargo's own copy of the sources (cargo
+# vendor, offline). The vendor stage checks, offline, that the tree holds what it writes:
+# - vendor\ holds one folder <name>-<version> for each package of Cargo.lock that has a source, no
+#   other folder, and beside them .gitignore (Get-VendorIgnore) and nothing else; every file below
+#   it is one git lists (no ignore rule of the repository hides one) and no link;
+# - each folder holds .cargo-checksum.json as the script writes it (Format-VendorChecksum): the
+#   SHA-256 of each other file of the folder, no file more or less, and the package's checksum of
+#   Cargo.lock (null for a git source); each file has the bytes listed; no .gitignore or
+#   .gitattributes (git would read them as rules for the files beside them);
+# - .cargo\config.toml is the text Format-VendorConfig writes for the git sources of the lock;
+# - with cargo reading vendor\ (Test-VendorShape): cargo metadata reads each package from its
+#   folder; a package that a build of the workspace compiles for x86_64-pc-windows-msvc (cargo
+#   tree, Get-VendorTreeCommand: normal, build and dev dependencies, all features) keeps its
+#   sources; any other package holds its manifest and an empty file at the source path of each of
+#   its targets, so cargo reads the same package and no code of it is in the tree.
+# Not seen offline: whether the bytes of a file are those of the package's archive on crates.io
+# or of the git commit. Cargo.lock holds the SHA-256 of the archive, and the tree holds the files,
+# not the archive. One changed byte fails (the SHA-256 listed); a file changed together with its
+# line in .cargo-checksum.json does not. tools\vendor.ps1, run where cargo keeps the sources,
+# writes each file anew, and git shows what differs.
+# tools\vendor.ps1 and tools\test-gate.ps1 define these functions from their text here; they take
+# every input as an argument and use nothing else of this script.
+
+function Read-CargoLock([string]$Text, $Problems) {
+    # The packages of the Cargo.lock text $Text in file order: Name, Version, Source ('' for a
+    # package without one: a workspace member) and Checksum ($null when the lock holds none). A
+    # package without a name or a version is a problem added to $Problems.
+    $ordinal = [StringComparison]::Ordinal
+    $packages = New-Object 'Collections.Generic.List[object]'
+    $current = $null
+    $shape = New-Object Text.RegularExpressions.Regex('^(?<key>name|version|source|checksum) = "(?<value>[^"\\]*)"$')
+    foreach ($raw in $Text.Split([char]"`n")) {
+        $line = $raw.TrimEnd([char]"`r")
+        if ([string]::Equals($line, '[[package]]', $ordinal)) {
+            $current = [pscustomobject]@{ Name = ''; Version = ''; Source = ''; Checksum = $null }
+            $packages.Add($current)
+            continue
+        }
+        if ($line.StartsWith('[', $ordinal)) { $current = $null; continue }
+        if ($null -eq $current) { continue }
+        $m = $shape.Match($line)
+        if (-not $m.Success) { continue }
+        $key = $m.Groups['key'].Value
+        $value = $m.Groups['value'].Value
+        if ([string]::Equals($key, 'name', $ordinal)) { $current.Name = $value }
+        elseif ([string]::Equals($key, 'version', $ordinal)) { $current.Version = $value }
+        elseif ([string]::Equals($key, 'source', $ordinal)) { $current.Source = $value }
+        else { $current.Checksum = $value }
+    }
+    foreach ($package in $packages) {
+        if ($package.Name.Length -eq 0 -or $package.Version.Length -eq 0) { $Problems.Add("Cargo.lock has a package without a name or a version (name '$($package.Name)', version '$($package.Version)')") }
+    }
+    return $packages.ToArray()
+}
+
+function Get-VendorSource([string]$Source) {
+    # How tools\vendor.ps1 takes the packages of the lock source $Source: Kind 'registry' for
+    # crates.io; Kind 'git' with Key (the source without its commit, as cargo names it in its
+    # configuration), Url, Spec ('rev', 'branch', 'tag' or '' for the default branch) and Value;
+    # $null for any other source (no other registry is vendored).
+    if ([string]::Equals($Source, 'registry+https://github.com/rust-lang/crates.io-index', [StringComparison]::Ordinal)) {
+        return [pscustomobject]@{ Kind = 'registry'; Key = ''; Url = ''; Spec = ''; Value = '' }
+    }
+    $m = [regex]::Match($Source, '^git\+(?<url>[A-Za-z][A-Za-z0-9+.-]*://[^?#\s"\\]+)(?:\?(?<spec>rev|branch|tag)=(?<value>[^#&\s"\\]+))?#(?<commit>[0-9a-f]{40}|[0-9a-f]{64})$')
+    if (-not $m.Success) { return $null }
+    $key = 'git+' + $m.Groups['url'].Value
+    $spec = ''
+    $value = ''
+    if ($m.Groups['spec'].Success) {
+        $spec = $m.Groups['spec'].Value
+        $value = $m.Groups['value'].Value
+        $key += "?$spec=$value"
+    }
+    return [pscustomobject]@{ Kind = 'git'; Key = $key; Url = $m.Groups['url'].Value; Spec = $spec; Value = $value }
+}
+
+function Format-VendorConfig($GitSources, [string]$Directory) {
+    # The text of .cargo\config.toml (LF line ends) for the git sources $GitSources of the lock
+    # (Get-VendorSource, Kind 'git'), each once, in ordinal order of their keys: two build jobs,
+    # offline, crates.io and each git source replaced with the directory source $Directory (the
+    # file names vendor; tools\vendor.ps1 also names its own work folder this way, with '/').
+    $sources = New-Object 'Collections.Generic.SortedDictionary[string,object]' ([StringComparer]::Ordinal)
+    foreach ($source in @($GitSources)) { if (-not $sources.ContainsKey($source.Key)) { $sources[$source.Key] = $source } }
+    $lines = New-Object 'Collections.Generic.List[string]'
+    $lines.Add('# Written by tools\vendor.ps1 from Cargo.lock; the gate checks that it is this text (tools\README.md,')
+    $lines.Add('# "Vendored sources"). Cargo takes every external package from vendor\ and never uses the network')
+    $lines.Add('# (ADR 0055). Builds on this PC run with two jobs (little free memory; design chapter 12);')
+    $lines.Add('# tools\cargo.ps1 and tools\gate.ps1 also pass "-j 2" explicitly.')
+    $lines.Add('[build]')
+    $lines.Add('jobs = 2')
+    $lines.Add('')
+    $lines.Add('[net]')
+    $lines.Add('offline = true')
+    $lines.Add('')
+    $lines.Add('[source.crates-io]')
+    $lines.Add('replace-with = "vendored-sources"')
+    foreach ($source in $sources.Values) {
+        $lines.Add('')
+        $lines.Add("[source.`"$($source.Key)`"]")
+        $lines.Add("git = `"$($source.Url)`"")
+        if ($source.Spec.Length -gt 0) { $lines.Add("$($source.Spec) = `"$($source.Value)`"") }
+        $lines.Add('replace-with = "vendored-sources"')
+    }
+    $lines.Add('')
+    $lines.Add('[source.vendored-sources]')
+    $lines.Add("directory = `"$Directory`"")
+    return ($lines.ToArray() -join "`n") + "`n"
+}
+
+function Format-VendorJsonString([string]$Text) {
+    # $Text as a JSON string: '"' and '\' escaped, control characters as \u00XX, the rest as is.
+    $builder = New-Object Text.StringBuilder
+    [void]$builder.Append('"')
+    foreach ($c in $Text.ToCharArray()) {
+        if ($c -eq [char]'"' -or $c -eq [char]'\') { [void]$builder.Append('\').Append($c) }
+        elseif ([int]$c -lt 0x20) { [void]$builder.Append(('\u{0:x4}' -f [int]$c)) }
+        else { [void]$builder.Append($c) }
+    }
+    return $builder.Append('"').ToString()
+}
+
+function Format-VendorChecksum($Files, $Links, $Package) {
+    # The text of a package folder's .cargo-checksum.json as tools\vendor.ps1 writes it, in the
+    # form cargo's directory source reads: the SHA-256 of each other file of the folder ($Files:
+    # path below the folder with '/' -> 64 lowercase hexadecimal digits); when $Links holds any,
+    # the files that are symbolic links in their git source, each -> the repository path of the
+    # file whose bytes it holds (cargo reads no such entry and passes over it); the package's
+    # checksum of Cargo.lock ($Package, or $null). Paths in ordinal order; no space, no line end.
+    $objects = @()
+    foreach ($map in @($Files, $Links)) {
+        $paths = New-Object 'Collections.Generic.List[string]'
+        if ($null -ne $map) { foreach ($path in @($map.Keys)) { $paths.Add([string]$path) } }
+        $sorted = $paths.ToArray()
+        [Array]::Sort($sorted, [StringComparer]::Ordinal)
+        $objects += ,@(foreach ($path in $sorted) { (Format-VendorJsonString $path) + ':' + (Format-VendorJsonString ([string]$map[$path])) })
+    }
+    $text = '{"files":{' + ($objects[0] -join ',') + '}'
+    if (@($objects[1]).Count -gt 0) { $text += ',"links":{' + ($objects[1] -join ',') + '}' }
+    # (PowerShell names are not case-sensitive: a local $package would be the parameter.)
+    $tail = 'null'
+    if ($null -ne $Package) { $tail = '"' + [string]$Package + '"' }
+    return $text + ',"package":' + $tail + '}'
+}
+
+function Read-VendorChecksum([string]$Text) {
+    # The files, the links and the package checksum of a .cargo-checksum.json text in the form
+    # Format-VendorChecksum writes: Files (path -> SHA-256), Links (path -> repository path; empty
+    # when the text has none), both ordinal, and Package ($null for null); $null for any other text.
+    $string = '"(?<{0}>(?:[^"\\\x00-\x1f]|\\["\\]|\\u[0-9a-f]{{4}})*)"'
+    $entry = New-Object Text.RegularExpressions.Regex(('\G,?' + ($string -f 'key') + ':' + ($string -f 'value')))
+    $escape = New-Object Text.RegularExpressions.Regex('\\(?:u(?<code>[0-9a-f]{4})|(?<char>["\\]))')
+    $unescape = {
+        param([string]$Raw)
+        return $escape.Replace($Raw, {
+                param($found)
+                if ($found.Groups['code'].Success) { return [string][char][Convert]::ToInt32($found.Groups['code'].Value, 16) }
+                return $found.Groups['char'].Value
+            })
+    }
+    $maps = @{}
+    $at = 0
+    foreach ($name in @('files', 'links')) {
+        $head = '{"' + $name + '":{'
+        if (-not [string]::Equals($name, 'files', [StringComparison]::Ordinal)) { $head = ',"' + $name + '":{' }
+        $map = New-Object 'Collections.Generic.SortedDictionary[string,string]' ([StringComparer]::Ordinal)
+        $maps[$name] = $map
+        if ($Text.Length -lt $at + $head.Length -or -not [string]::Equals($Text.Substring($at, $head.Length), $head, [StringComparison]::Ordinal)) {
+            if ([string]::Equals($name, 'files', [StringComparison]::Ordinal)) { return $null }
+            continue
+        }
+        $at += $head.Length
+        while ($at -lt $Text.Length -and $Text[$at] -ne [char]'}') {
+            $m = $entry.Match($Text, $at)
+            if (-not $m.Success) { return $null }
+            $key = & $unescape $m.Groups['key'].Value
+            if ($map.ContainsKey($key)) { return $null }
+            $map[$key] = & $unescape $m.Groups['value'].Value
+            $at += $m.Length
+        }
+        $at++
+    }
+    $last = [regex]::Match($Text.Substring([Math]::Min($at, $Text.Length)), '^,"package":(?:null|"(?<package>[0-9a-f]{64})")\}$')
+    if (-not $last.Success) { return $null }
+    foreach ($hash in $maps['files'].Values) { if ($hash -cnotmatch '^[0-9a-f]{64}$') { return $null } }
+    $sum = $null
+    if ($last.Groups['package'].Success) { $sum = $last.Groups['package'].Value }
+    # Only the one form: the same files, links and package give the same text.
+    if (-not [string]::Equals((Format-VendorChecksum $maps['files'] $maps['links'] $sum), $Text, [StringComparison]::Ordinal)) { return $null }
+    return [pscustomobject]@{ Files = $maps['files']; Links = $maps['links']; Package = $sum }
+}
+
+function Get-VendorIgnore {
+    # The text of vendor\.gitignore as tools\vendor.ps1 writes it. Its one rule keeps every file
+    # below vendor\ visible to git whatever the repository's rules say: the root .gitignore ignores
+    # every folder named target, and a package may hold one (cc holds src\target\).
+    return ("# Written by tools\vendor.ps1. The package sources below this folder are kept as cargo vendor copies`n" +
+        "# them: no ignore rule of the repository applies to them (tools\README.md, `"Vendored sources`").`n" +
+        "!*`n")
+}
+
+function Get-VendorTreeCommand {
+    # The cargo arguments that print each package a build of the workspace compiles for
+    # x86_64-pc-windows-msvc, one per line: normal, build and dev dependencies, all features. What
+    # the gate's clippy and tests stages and ops\build-app.ps1 build is a part of it.
+    return [string[]]@('tree', '--workspace', '--locked', '--offline', '--target', 'x86_64-pc-windows-msvc', '-e', 'normal,build,dev',
+        '--all-features', '--prefix', 'none', '--format', '{p}')
+}
+
+function Get-VendorFileHash([string]$Path, $Sha) {
+    # The SHA-256 of the file $Path (lowercase hexadecimal), with the hash object $Sha.
+    $stream = [IO.File]::OpenRead($Path)
+    try { return [BitConverter]::ToString($Sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() } finally { $stream.Dispose() }
+}
+
+function Test-VendorFiles([string]$Root, [string]$LockText, [string[]]$Files, $ConfigText, $Problems) {
+    # Checks, without cargo, the folder vendor\ of the tree $Root against the Cargo.lock text
+    # $LockText: $Files are the repository paths below vendor/ that git lists (tracked, and
+    # untracked not ignored, that are on disk); $ConfigText is the text of .cargo\config.toml
+    # ($null when it is missing). Each problem is added to $Problems. Returns Packages (each lock
+    # package with a source: Name, Version, Source, Checksum, Kind, Dir, and Files and Links as its
+    # .cargo-checksum.json lists them, the paths below its folder -> the SHA-256, -> the repository
+    # path a symbolic link of git names; $null when that file is not read), Git (the git sources),
+    # Files and Bytes (what vendor\ holds).
+    $ordinal = [StringComparison]::Ordinal
+    $folder = 'vendor'
+    $before = $Problems.Count
+    $lockProblems = New-Object 'Collections.Generic.List[string]'
+    $locked = @(Read-CargoLock $LockText $lockProblems)
+    foreach ($problem in $lockProblems) { $Problems.Add($problem) }
+    $packages = New-Object 'Collections.Generic.List[object]'
+    $byDir = New-Object 'Collections.Generic.Dictionary[string,object]' ([StringComparer]::OrdinalIgnoreCase)
+    $git = New-Object 'Collections.Generic.List[object]'
+    $gitKeys = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($lock in $locked) {
+        if ($lock.Source.Length -eq 0) { continue }
+        $source = Get-VendorSource $lock.Source
+        if ($null -eq $source) { $Problems.Add("Cargo.lock takes $($lock.Name) $($lock.Version) from $($lock.Source), a source tools\vendor.ps1 does not vendor (crates.io and git sources only)"); continue }
+        $dir = "$($lock.Name)-$($lock.Version)"
+        $package = [pscustomobject]@{ Name = $lock.Name; Version = $lock.Version; Source = $lock.Source; Checksum = $lock.Checksum; Kind = $source.Kind; Dir = $dir; Files = $null; Links = $null }
+        if ($byDir.ContainsKey($dir)) { $Problems.Add("Cargo.lock has $($lock.Name) $($lock.Version) from $($byDir[$dir].Source) and from $($lock.Source); both would be the folder $folder/$dir/"); continue }
+        $byDir[$dir] = $package
+        $packages.Add($package)
+        if ([string]::Equals($source.Kind, 'git', $ordinal) -and $gitKeys.Add($source.Key)) { $git.Add($source) }
+    }
+
+    # .cargo\config.toml: the text the script writes for these sources.
+    $config = Format-VendorConfig $git.ToArray() $folder
+    if ($null -eq $ConfigText) { $Problems.Add('.cargo/config.toml is missing: run tools\vendor.ps1, which writes it') }
+    elseif (-not [string]::Equals($ConfigText, $config, $ordinal)) {
+        $Problems.Add('.cargo/config.toml is not the text tools\vendor.ps1 writes for the sources of Cargo.lock (crates.io and each git source taken from vendor/, offline): run it')
+    }
+
+    # The files below vendor\ by package folder; vendor\.gitignore; nothing else.
+    $listed = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    $groups = New-Object 'Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+    $ignore = $false
+    foreach ($path in @($Files)) {
+        [void]$listed.Add($path)
+        if (-not $path.StartsWith($folder + '/', $ordinal)) { $Problems.Add("$path is not below $folder/ as the tree writes it (another letter case)"); continue }
+        $rest = $path.Substring($folder.Length + 1)
+        $slash = $rest.IndexOf([char]'/')
+        if ($slash -lt 0) {
+            if ([string]::Equals($rest, '.gitignore', $ordinal)) { $ignore = $true }
+            else { $Problems.Add("$path is no file tools\vendor.ps1 writes: $folder/ holds one folder for each package of Cargo.lock and .gitignore") }
+            continue
+        }
+        $dir = $rest.Substring(0, $slash)
+        if (-not $groups.ContainsKey($dir)) { $groups[$dir] = New-Object 'Collections.Generic.List[string]' }
+        $groups[$dir].Add($rest.Substring($slash + 1))
+    }
+    $ignorePath = Join-Path $Root "$folder\.gitignore"
+    if ($packages.Count -gt 0) {
+        if (-not $ignore) { $Problems.Add("$folder/.gitignore is missing: run tools\vendor.ps1, which writes it") }
+        elseif (-not [string]::Equals([IO.File]::ReadAllText($ignorePath, (New-Object Text.UTF8Encoding($false))), (Get-VendorIgnore), $ordinal)) {
+            $Problems.Add("$folder/.gitignore is not the text tools\vendor.ps1 writes: run it")
+        }
+    } elseif ($ignore) { $Problems.Add("$folder/.gitignore is there, and Cargo.lock names no external package: tools\vendor.ps1 writes nothing below $folder/ then") }
+
+    # What is on disk below vendor\: no link, and every file one git lists.
+    $base = Join-Path $Root $folder
+    if ([IO.Directory]::Exists($base)) {
+        $pending = New-Object 'Collections.Generic.Stack[IO.DirectoryInfo]'
+        $pending.Push((New-Object IO.DirectoryInfo $base))
+        while ($pending.Count -gt 0) {
+            $dir = $pending.Pop()
+            if (($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { $Problems.Add("$($dir.FullName.Substring($Root.Length + 1).Replace('\', '/')) is a link; $folder/ holds no link"); continue }
+            foreach ($entry in $dir.GetFileSystemInfos()) {
+                if ($entry -is [IO.DirectoryInfo]) { $pending.Push($entry); continue }
+                $relative = $entry.FullName.Substring($Root.Length + 1).Replace('\', '/')
+                if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { $Problems.Add("$relative is a link; $folder/ holds no link"); continue }
+                if (-not $listed.Contains($relative)) { $Problems.Add("$relative is on disk, and git does not list it (an ignore rule hides it): tools\vendor.ps1 writes $folder/.gitignore so that none does") }
+            }
+        }
+    }
+
+    # Each package's folder: .cargo-checksum.json, and each file with the bytes it lists.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $fileCount = 0
+    $bytes = [int64]0
+    try {
+        foreach ($package in $packages) {
+            $label = "$($package.Name) $($package.Version)"
+            $shown = Get-ThirdPartySource $package.Source
+            if ($null -eq $shown) { $shown = $package.Source }
+            if (-not $groups.ContainsKey($package.Dir)) {
+                $Problems.Add("$folder/$($package.Dir)/ is missing: Cargo.lock names $label ($shown); run tools\vendor.ps1")
+                continue
+            }
+            $inner = $groups[$package.Dir].ToArray()
+            $checksumPath = Join-Path $base "$($package.Dir)\.cargo-checksum.json"
+            if ([Array]::IndexOf([string[]]$inner, '.cargo-checksum.json') -lt 0) { $Problems.Add("$folder/$($package.Dir)/.cargo-checksum.json is missing: run tools\vendor.ps1"); continue }
+            $text = $null
+            try { $text = (New-Object Text.UTF8Encoding($false, $true)).GetString([IO.File]::ReadAllBytes($checksumPath)) } catch [Text.DecoderFallbackException] { $text = $null }
+            $checksum = $null
+            if ($null -ne $text) { $checksum = Read-VendorChecksum $text }
+            if ($null -eq $checksum) { $Problems.Add("$folder/$($package.Dir)/.cargo-checksum.json is not in the form tools\vendor.ps1 writes: run it"); continue }
+            $package.Files = $checksum.Files
+            $package.Links = $checksum.Links
+            foreach ($name in $checksum.Links.Keys) {
+                if (-not [string]::Equals($package.Kind, 'git', $ordinal)) { $Problems.Add("$folder/$($package.Dir)/.cargo-checksum.json records $name as a symbolic link of git, and $label does not come from a git source"); break }
+                if (-not $checksum.Files.ContainsKey($name)) { $Problems.Add("$folder/$($package.Dir)/.cargo-checksum.json records $name as a symbolic link of git, and does not list that file") }
+            }
+            # The package checksum: Cargo.lock's for a crates.io package, none for a git source.
+            $want = $null
+            if ([string]::Equals($package.Kind, 'registry', $ordinal)) { $want = $package.Checksum }
+            $have = $checksum.Package
+            $same = ($null -eq $have -and $null -eq $want) -or ($null -ne $have -and $null -ne $want -and [string]::Equals($have, $want, $ordinal))
+            if (-not $same) {
+                $shownHave = 'null'; if ($null -ne $have) { $shownHave = $have }
+                $shownWant = 'none'; if ($null -ne $want) { $shownWant = $want }
+                $Problems.Add("$folder/$($package.Dir)/.cargo-checksum.json gives the package checksum $shownHave; Cargo.lock has $shownWant for $label")
+            }
+            $present = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+            foreach ($name in $inner) {
+                if ([string]::Equals($name, '.cargo-checksum.json', $ordinal)) { continue }
+                [void]$present.Add($name)
+                $leaf = $name.Substring($name.LastIndexOf([char]'/') + 1)
+                if ($leaf -match '^(?i:\.gitignore|\.gitattributes)$') {
+                    $Problems.Add("$folder/$($package.Dir)/$name would be read by git as rules for the files beside it; tools\vendor.ps1 takes no package that holds one")
+                }
+                if (-not $checksum.Files.ContainsKey($name)) { $Problems.Add("$folder/$($package.Dir)/$name is not listed in its .cargo-checksum.json"); continue }
+                $full = Join-Path $base "$($package.Dir)\$($name.Replace('/', '\'))"
+                $hash = Get-VendorFileHash $full $sha
+                $fileCount++
+                $bytes += (New-Object IO.FileInfo $full).Length
+                if (-not [string]::Equals($hash, $checksum.Files[$name], $ordinal)) {
+                    $Problems.Add("$folder/$($package.Dir)/$name does not have the bytes its .cargo-checksum.json lists (SHA-256 $hash, listed $($checksum.Files[$name]))")
+                }
+            }
+            foreach ($name in $checksum.Files.Keys) {
+                if (-not $present.Contains($name)) { $Problems.Add("$folder/$($package.Dir)/$name is listed in its .cargo-checksum.json and is not in the tree") }
+            }
+        }
+    } finally { $sha.Dispose() }
+    foreach ($dir in $groups.Keys) {
+        if (-not $byDir.ContainsKey($dir)) { $Problems.Add("$folder/$dir/ is no package of Cargo.lock: tools\vendor.ps1 removes it") }
+        elseif (-not [string]::Equals($byDir[$dir].Dir, $dir, $ordinal)) { $Problems.Add("$folder/$dir/ differs only in letter case from $folder/$($byDir[$dir].Dir)/, the folder of $($byDir[$dir].Name) $($byDir[$dir].Version)") }
+    }
+    return [pscustomobject]@{ Packages = $packages.ToArray(); Git = $git.ToArray(); Files = $fileCount; Bytes = $bytes; Clean = ($Problems.Count -eq $before) }
+}
+
+function Test-VendorShape([string]$Root, $Vendor, $Packages, [string[]]$WorkspaceIds, [string[]]$TreeLines, $Problems) {
+    # Checks the packages of $Vendor (Test-VendorFiles) against what cargo reports while it reads
+    # vendor\: cargo metadata ($Packages, $WorkspaceIds) reads each from its folder; a package the
+    # build of the workspace compiles (the cargo tree lines $TreeLines of Get-VendorTreeCommand)
+    # keeps its sources, and any other holds its manifest (Cargo.toml) and an empty file at the
+    # source path of each of its targets, nothing else. Each problem is added to $Problems.
+    # Returns Built, Manifests (the packages that hold only their manifest) and StandIns.
+    $ordinal = [StringComparison]::Ordinal
+    $empty = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+    $folder = 'vendor'
+    # Packages without a source (the members, and path packages, which the layers stage judges)
+    # are not in vendor\.
+    $members = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($id in @($WorkspaceIds)) { [void]$members.Add($id) }
+    foreach ($package in @($Packages)) { if ([string]::IsNullOrEmpty([string]$package.source)) { [void]$members.Add([string]$package.id) } }
+    $built = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($package in @(Read-LinkedPackages $TreeLines $Packages ([string[]]@($members)) $Problems)) { [void]$built.Add([string]$package.id) }
+    $vendored = New-Object 'Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+    foreach ($package in @($Vendor.Packages)) { $vendored[$package.Name + [char]0 + $package.Version + [char]0 + $package.Source] = $package }
+    $manifests = 0
+    $standIns = 0
+    foreach ($package in @($Packages)) {
+        if ($members.Contains([string]$package.id)) { continue }
+        $label = "$($package.name) $($package.version)"
+        $key = [string]$package.name + [char]0 + [string]$package.version + [char]0 + [string]$package.source
+        if (-not $vendored.ContainsKey($key)) { $Problems.Add("cargo metadata names $label from $($package.source), which Cargo.lock does not name"); continue }
+        $entry = $vendored[$key]
+        $dir = [IO.Path]::GetDirectoryName([string]$package.manifest_path)
+        $want = Join-Path $Root "$folder\$($entry.Dir)"
+        if (-not [string]::Equals($dir.TrimEnd('\'), $want, [StringComparison]::OrdinalIgnoreCase)) {
+            $Problems.Add("cargo reads $label from $dir, not from $folder/$($entry.Dir)/ (.cargo/config.toml)")
+            continue
+        }
+        if ($built.Contains([string]$package.id) -or $null -eq $entry.Files) { continue }
+        # A package the build does not compile: its manifest and an empty stand-in for each target.
+        $manifests++
+        $expected = New-Object 'Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
+        $expected['Cargo.toml'] = 'the manifest'
+        foreach ($target in @($package.targets)) {
+            $path = [string]$target.src_path
+            if (-not $path.StartsWith($dir + '\', [StringComparison]::OrdinalIgnoreCase)) { $Problems.Add("the $(@($target.kind) -join ', ') target $($target.name) of $label has its source outside its folder: $path"); continue }
+            $relative = $path.Substring($dir.Length + 1).Replace('\', '/')
+            if ($expected.ContainsKey($relative)) { continue }
+            $expected[$relative] = "the source of its $(@($target.kind) -join ', ') target $($target.name)"
+            $standIns++
+        }
+        foreach ($name in $entry.Files.Keys) {
+            if (-not $expected.ContainsKey($name)) {
+                $Problems.Add("$folder/$($entry.Dir)/$name is more than tools\vendor.ps1 keeps of $label, which the build of the workspace for x86_64-pc-windows-msvc does not compile: its manifest and an empty file at the source path of each of its targets")
+            } elseif (-not [string]::Equals($name, 'Cargo.toml', $ordinal) -and -not [string]::Equals($entry.Files[$name], $empty, $ordinal)) {
+                $Problems.Add("$folder/$($entry.Dir)/$name is not empty: $label is not compiled by the build of the workspace for x86_64-pc-windows-msvc, so its targets' sources are empty stand-ins")
+            }
+        }
+        foreach ($name in $expected.Keys) {
+            if (-not $entry.Files.ContainsKey($name)) { $Problems.Add("$folder/$($entry.Dir)/$name is missing: $label keeps $($expected[$name])") }
+        }
+        if ($null -ne $entry.Links -and $entry.Links.Count -gt 0) { $Problems.Add("$folder/$($entry.Dir)/.cargo-checksum.json records symbolic links of git, and $label keeps only its manifest and empty stand-ins") }
+    }
+    return [pscustomobject]@{ Built = $built.Count; Manifests = $manifests; StandIns = $standIns }
+}
+
 # ---- third-party licenses -------------------------------------------------------------------
 # The external packages the product executables link and the license texts their sources hold
 # (docs\architecture\dependencies.md 5: the notices go with the installation; tools\README.md,
@@ -1451,13 +1890,12 @@ function Test-AppFolder([string]$Root, $Packages, [string[]]$Files, [string]$Ps1
 # dependencies (procedural macros and what they use among them), the features a build of those
 # packages turns on. Its feature resolution is the build's; the resolve of cargo metadata also
 # turns on the features dev-dependencies ask for, so it names packages the product never
-# compiles. cargo tree runs offline; the cargo metadata of the layers stage runs without
-# --offline, as the builds do, and downloads the sources the PC lacks (tools\third-party.ps1
-# runs both offline; tools\README.md, "Third-party licenses"). A text is the bytes of a file of
-# the package's source as cargo keeps it: the files directly in its folder named LICENSE*,
-# LICENCE*, COPYING*, COPYRIGHT*, NOTICE* or UNLICENSE* (any letter case) and the manifest's
-# license-file; for a git source the bytes git committed, a symbolic link of git followed to
-# the file it names in the same commit.
+# compiles. Every cargo command runs offline and reads the sources from vendor\ (section
+# "vendored sources"). A text is the bytes of a file of the package's source as cargo reads it
+# there: the files directly in its folder named LICENSE*, LICENCE*, COPYING*, COPYRIGHT*,
+# NOTICE* or UNLICENSE* (any letter case) and the manifest's license-file; for a file that is a
+# symbolic link in a git source, tools\vendor.ps1 put there the bytes of the file it names in
+# the same commit.
 # A package whose source holds no license file takes the files of another linked package that
 # the policy declares (borrowed), each with the license it is the text of. tools\test-gate.ps1
 # and tools\third-party.ps1 define these functions from their text here; they take every input
@@ -1533,7 +1971,8 @@ function Get-ThirdPartyCommand([string[]]$Packages) {
 }
 
 function Read-LinkedPackages([string[]]$Lines, $Packages, [string[]]$WorkspaceIds, $Problems) {
-    # The external packages that the lines of cargo tree (Get-ThirdPartyCommand) name: for each,
+    # The external packages that the lines of cargo tree (Get-ThirdPartyCommand,
+    # Get-VendorTreeCommand) name: for each,
     # the cargo metadata package ($Packages) of that name, version and source, once, sorted by
     # name, version and source (ordinal). A line is "<name> v<version>", then in parentheses
     # "proc-macro", the source unless it is crates.io (a git URL with its commit cut short, or
@@ -1605,61 +2044,20 @@ function Get-ThirdPartySource([string]$Source) {
     return $null
 }
 
-function Invoke-SourceGit([string]$Dir, [string[]]$Arguments) {
-    # A read-only git command in the folder $Dir of a package source that cargo keeps as a git
-    # work tree: Code, Out (stdout lines) and Err (stderr lines).
-    $previous = $ErrorActionPreference
-    $out = New-Object 'Collections.Generic.List[string]'
-    $err = New-Object 'Collections.Generic.List[string]'
-    try {
-        $ErrorActionPreference = 'Continue'
-        & git -C $Dir @Arguments 2>&1 | ForEach-Object {
-            if ($_ -is [Management.Automation.ErrorRecord]) { $err.Add($_.Exception.Message) } else { $out.Add([string]$_) }
-        }
-        $code = $LASTEXITCODE
-    } finally { $ErrorActionPreference = $previous }
-    return [pscustomobject]@{ Code = $code; Out = $out.ToArray(); Err = $err.ToArray() }
-}
-
-function Read-GitEntries([string]$Top, [string[]]$Paths) {
-    # The entries git records for the repository paths $Paths in the work tree $Top: path ->
-    # Mode (120000 for a symbolic link) and Id (the blob); $null when git fails.
-    $entries = New-Object 'Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
-    $run = Invoke-SourceGit $Top (@('--literal-pathspecs', 'ls-files', '-s', '-z', '--') + @($Paths))
-    if ($run.Code -ne 0) { return $null }
-    foreach ($record in (@($run.Out) -join "`n").Split([char]0)) {
-        $m = [regex]::Match($record, '^(?<mode>[0-7]{6}) (?<id>[0-9a-f]{40}|[0-9a-f]{64}) [0-3]\t(?<path>.+)$')
-        if ($m.Success) { $entries[$m.Groups['path'].Value] = [pscustomobject]@{ Mode = $m.Groups['mode'].Value; Id = $m.Groups['id'].Value } }
-    }
-    return $entries
-}
-
-function Get-GitBlobId([byte[]]$Bytes, [int]$Length) {
-    # The id git gives a blob of $Bytes: the SHA-1 (an id of 40 hexadecimal digits) or, in a
-    # repository of the SHA-256 object format (64), the SHA-256 of "blob <size>", NUL, the bytes.
-    $head = [Text.Encoding]::ASCII.GetBytes("blob $($Bytes.Length)" + [char]0)
-    $all = New-Object byte[] ($head.Length + $Bytes.Length)
-    [Array]::Copy($head, $all, $head.Length)
-    [Array]::Copy($Bytes, 0, $all, $head.Length, $Bytes.Length)
-    if ($Length -eq 64) { $hash = [Security.Cryptography.SHA256]::Create() } else { $hash = [Security.Cryptography.SHA1]::Create() }
-    try { return [BitConverter]::ToString($hash.ComputeHash($all)).Replace('-', '').ToLowerInvariant() } finally { $hash.Dispose() }
-}
-
 function Get-LicenseFiles($Package, $Problems) {
-    # The license files of the source of the cargo metadata package $Package, as cargo keeps it
-    # (the folder of its manifest): the files directly in that folder whose names start with
-    # LICENSE, LICENCE, COPYING, COPYRIGHT, NOTICE or UNLICENSE (any letter case), and the
-    # manifest's license-file. Each: Path (in the package, with '/'), Bytes and Link (for a git
-    # source whose file is a symbolic link in git, the repository path of the file it names,
-    # whose bytes these are; '' otherwise), in ordinal order of Path. For a git source the bytes
-    # must be those git committed. A folder of such a name, a file that is not there, and a git
-    # file that is not committed or names a file outside the commit, are problems.
-    $ordinal = [StringComparison]::Ordinal
+    # The license files of the source of the cargo metadata package $Package, as cargo reads it
+    # (the folder of its manifest, below vendor\): the files directly in that folder whose names
+    # start with LICENSE, LICENCE, COPYING, COPYRIGHT, NOTICE or UNLICENSE (any letter case), and
+    # the manifest's license-file. Each: Path (in the package, with '/'), Bytes and Link, in
+    # ordinal order of Path. A file that is a symbolic link in a git source holds there the bytes
+    # of the file it names in the same commit, and the folder's .cargo-checksum.json records the
+    # repository path of that file (tools\vendor.ps1): Link is it, '' for any other file. A folder
+    # of such a name and a file that is not there are problems.
     $label = "$($Package.name) $($Package.version)"
     $files = New-Object 'Collections.Generic.List[object]'
     $dir = [IO.Path]::GetDirectoryName([string]$Package.manifest_path)
     if (-not [IO.Directory]::Exists($dir)) {
-        $Problems.Add("the source of $label is not where cargo keeps it on this PC, so its license files are not read")
+        $Problems.Add("the source of $label is not where cargo reads it ($dir), so its license files are not read")
         return $files.ToArray()
     }
     $names = New-Object 'Collections.Generic.SortedSet[string]' -ArgumentList ([StringComparer]::Ordinal)
@@ -1679,53 +2077,16 @@ function Get-LicenseFiles($Package, $Problems) {
             $Problems.Add("the manifest of $label names the license-file $declared, which is not a file of its source")
         } else { [void]$names.Add($relative) }
     }
-    if (-not ([string]$Package.source).StartsWith('git+', $ordinal)) {
-        foreach ($name in $names) { $files.Add([pscustomobject]@{ Path = $name; Bytes = [IO.File]::ReadAllBytes((Join-Path $dir $name.Replace('/', '\'))); Link = '' }) }
-        return $files.ToArray()
-    }
-    # A git source: cargo keeps the commit as a git work tree; take what git committed.
-    $top = Invoke-SourceGit $dir @('rev-parse', '--show-toplevel')
-    $prefix = Invoke-SourceGit $dir @('rev-parse', '--show-prefix')
-    if ($top.Code -ne 0 -or $prefix.Code -ne 0 -or @($top.Out).Count -ne 1) {
-        $Problems.Add("the git source of $label is not a git work tree on this PC (git rev-parse failed: $(@($top.Err) + @($prefix.Err) -join ' '))")
-        return $files.ToArray()
-    }
-    $topDir = $top.Out[0].Trim().Replace('/', '\')
-    $within = (@($prefix.Out) -join '').Trim()
-    $wanted = @($names | ForEach-Object { $within + $_ })
-    $entries = $null
-    if ($wanted.Count -gt 0) {
-        $entries = Read-GitEntries $topDir $wanted
-        if ($null -eq $entries) { $Problems.Add("git ls-files failed in the git source of $label"); return $files.ToArray() }
+    $links = $null
+    $record = Join-Path $dir '.cargo-checksum.json'
+    if ([IO.File]::Exists($record)) {
+        $checksum = Read-VendorChecksum ([IO.File]::ReadAllText($record, (New-Object Text.UTF8Encoding($false))))
+        if ($null -ne $checksum) { $links = $checksum.Links }
     }
     foreach ($name in $names) {
-        $path = $within + $name
-        if (-not $entries.ContainsKey($path)) { $Problems.Add("$name of $label is not a file of the commit its git source is at"); continue }
-        $entry = $entries[$path]
         $link = ''
-        if ([string]::Equals($entry.Mode, '120000', $ordinal)) {
-            $blob = Invoke-SourceGit $topDir @('cat-file', 'blob', $entry.Id)
-            $parent = ''
-            if ($path.LastIndexOf([char]'/') -ge 0) { $parent = $path.Substring(0, $path.LastIndexOf([char]'/')) }
-            $target = $null
-            if ($blob.Code -eq 0) { $target = Resolve-RepoPath $parent ((@($blob.Out) -join "`n").Trim()) }
-            if ($null -eq $target) { $Problems.Add("$name of $label is a symbolic link in git that names no file of its repository"); continue }
-            $named = Read-GitEntries $topDir @($target)
-            if ($null -eq $named -or -not $named.ContainsKey($target)) { $Problems.Add("$name of $label is a symbolic link in git to $target, which is not a file of the same commit"); continue }
-            $entry = $named[$target]
-            $path = $target
-            $link = $target
-        }
-        if (-not [string]::Equals($entry.Mode, '100644', $ordinal) -and -not [string]::Equals($entry.Mode, '100755', $ordinal)) {
-            $Problems.Add("$name of $label is no file in git (mode $($entry.Mode))")
-            continue
-        }
-        $bytes = [IO.File]::ReadAllBytes((Join-Path $topDir $path.Replace('/', '\')))
-        if (-not [string]::Equals((Get-GitBlobId $bytes $entry.Id.Length), $entry.Id, $ordinal)) {
-            $Problems.Add("the bytes of $path in the git source of $label on this PC are not those git committed")
-            continue
-        }
-        $files.Add([pscustomobject]@{ Path = $name; Bytes = $bytes; Link = $link })
+        if ($null -ne $links -and $links.ContainsKey($name)) { $link = [string]$links[$name] }
+        $files.Add([pscustomobject]@{ Path = $name; Bytes = [IO.File]::ReadAllBytes((Join-Path $dir $name.Replace('/', '\'))); Link = $link })
     }
     return $files.ToArray()
 }
@@ -2420,7 +2781,7 @@ function Test-CompiledSources($DepInfo, [string]$WorkspaceRoot, $Model, [string[
                     }
                 } elseif ($null -eq $treePath) {
                     # Outside the repository, ignored by git or under target/: no scan reads it.
-                    $errors += "$($entry.Package) compiles $shown, which is not among the files the scans cover (outside the repository, ignored by git, or under target/)"
+                    $errors += "$($entry.Package) compiles $shown, which is not among the files the scans cover (outside the repository, ignored by git, under target/ or below vendor/)"
                 } else {
                     if ((Test-WorkspaceWide $treePath) -or [string]::Equals((Get-SelectionOwner $Model $treePath), $entry.Package, $script:Ordinal)) { continue }
                     if (Test-Unresolved $entry.Package) { [void]$unchecked.Add($entry.Package); continue }
@@ -2563,7 +2924,12 @@ try {
     if ($Mode -eq 'core') {
         Start-Stage 'paths'
         $errors = @()
+        $vendorScoped = Test-In ($script:VendorFolder + '/**') $scopeInfo.Paths
         foreach ($path in $changed) {
+            if (Test-VendorPath $path) {
+                if (-not $vendorScoped) { $errors += "protected path not authorized: $path is below $($script:VendorFolder)/, which needs the scope entry 'path $($script:VendorFolder)/**' itself (a wider glob does not cover it)" }
+                continue
+            }
             $protected = Test-Protected $path
             if ($protected) {
                 if (-not (Test-In $path $scopeInfo.Protected)) {
@@ -2580,13 +2946,17 @@ try {
     }
 
     Start-Stage 'format'
-    $files = @(Get-TreeFiles)
+    # The files below vendor\ go to the vendor stage only; every other stage reads the rest.
+    $treeFiles = @(Get-TreeFiles)
+    $vendorFiles = @($treeFiles | Where-Object { Test-VendorPath $_ })
+    $files = @($treeFiles | Where-Object { -not (Test-VendorPath $_) })
+    $changedOutside = @($changed | Where-Object { -not (Test-VendorPath $_) })
     Test-SourceFormat $files
     [void](Invoke-GateCargo @('fmt', '--all', '--', '--check'))
 
     Start-Stage 'links'
     if ($Mode -eq 'full') { $links = Test-MarkdownLinks -Root $script:TreeRoot -Files $files -All }
-    else { $links = Test-MarkdownLinks -Root $script:TreeRoot -Files $files -Changed $changed }
+    else { $links = Test-MarkdownLinks -Root $script:TreeRoot -Files $files -Changed $changedOutside }
     $which = "every one of $($links.Documents) Markdown file(s)"
     if ($Mode -eq 'core') { $which = "$($links.Checked) of $($links.Documents) Markdown file(s): every link of the $($links.Changed) changed, and the links to a changed path in $($links.Linking) other(s)" }
     $linkLine = "[gate] Links: $which; $($links.Links) relative link(s) checked, $($links.Anchors) with an anchor; $($links.External) external link(s) not followed (no network)"
@@ -2596,12 +2966,31 @@ try {
     }
     Write-Host $linkLine
 
-    Start-Stage 'layers'
-    # Without --offline, as the builds below: cargo downloads the sources of what Cargo.lock names
-    # that the PC lacks (tools\README.md, "Third-party licenses", says so; tools\test-gate.ps1
-    # checks the two agree).
-    $metadataText = (Invoke-GateCargo @('metadata', '--format-version', '1', '--all-features', '--locked') -Capture) -join "`n"
+    Start-Stage 'vendor'
+    # First without cargo: the folders, the bytes each .cargo-checksum.json lists and the
+    # configuration that sends cargo there; then what cargo reads from them.
+    $lockPath = Join-Path $script:TreeRoot 'Cargo.lock'
+    if (-not [IO.File]::Exists($lockPath)) { throw 'Cargo.lock is missing; the vendor stage checks vendor/ against it.' }
+    $configPath = Join-Path $script:TreeRoot '.cargo\config.toml'
+    $configText = $null
+    if ([IO.File]::Exists($configPath)) { $configText = [IO.File]::ReadAllText($configPath, $script:Utf8) }
+    $vendorProblems = New-Object 'Collections.Generic.List[string]'
+    $vendor = Test-VendorFiles $script:TreeRoot ([IO.File]::ReadAllText($lockPath, $script:Utf8)) $vendorFiles $configText $vendorProblems
+    if ($vendorProblems.Count -gt 0) { Stop-Gate $vendorProblems.ToArray() "$($vendorProblems.Count) problem(s) in vendor/ or .cargo/config.toml (listed above); tools\vendor.ps1 writes both from Cargo.lock" }
+    # Offline, as every cargo step: the sources are in vendor\ (.cargo\config.toml); tools\README.md,
+    # "Vendored sources", says so and tools\test-gate.ps1 checks the two agree.
+    $metadataText = (Invoke-GateCargo @('metadata', '--format-version', '1', '--all-features', '--locked', '--offline') -Capture) -join "`n"
     $metadata = $metadataText | ConvertFrom-Json
+    $buildLines = @(Invoke-GateCargo (Get-VendorTreeCommand) -Capture)
+    $shape = Test-VendorShape $script:TreeRoot $vendor @($metadata.packages) ([string[]]@($metadata.workspace_members)) $buildLines $vendorProblems
+    if ($vendorProblems.Count -gt 0) { Stop-Gate $vendorProblems.ToArray() "$($vendorProblems.Count) problem(s) in vendor/ against what cargo reads there (listed above); tools\vendor.ps1 writes it from Cargo.lock" }
+    $fromGit = @($vendor.Packages | Where-Object { [string]::Equals($_.Kind, 'git', $script:Ordinal) }).Count
+    Write-Host ("[gate] Vendored sources: $($script:VendorFolder)/ holds the $(@($vendor.Packages).Count) external package(s) of Cargo.lock ($(@($vendor.Packages).Count - $fromGit) from crates.io, $fromGit from $(@($vendor.Git).Count) git source(s)): " +
+        "$($shape.Built) with their sources (what a build of the workspace compiles for x86_64-pc-windows-msvc: normal, build and dev dependencies, all features), " +
+        "$($shape.Manifests) with their manifest and $($shape.StandIns) empty stand-in(s) for their targets' sources; $($vendor.Files) file(s), " +
+        ('{0:N1} MB' -f ($vendor.Bytes / 1MB)) + ', each with the SHA-256 its .cargo-checksum.json lists; .cargo/config.toml takes every source from there, offline')
+
+    Start-Stage 'layers'
     $model = Get-WorkspaceModel $metadata
     $memberNames = @($model.Members | ForEach-Object { $_.Name })
     $errors = @()
@@ -2667,9 +3056,11 @@ try {
         $selection = @('--workspace')
         Write-Host '[gate] Selection: whole workspace'
     } else {
+        # A change below vendor\ is a change of every crate's dependencies, as one of Cargo.lock
+        # (workspace-wide, noted below); no crate owns or reads those files (compiled sources).
         $owners = @()
         $pathOwner = New-OrdinalTable
-        foreach ($path in $changed) {
+        foreach ($path in $changedOutside) {
             $owner = Get-SelectionOwner $model $path
             $pathOwner[$path] = $owner
             if ($owner) { $owners += $owner }
@@ -2682,7 +3073,7 @@ try {
             $hits = @()
             foreach ($read in @($script:CompileReads[$member.Name])) {
                 if ($null -eq $read.Target) { continue }
-                foreach ($path in $changed) {
+                foreach ($path in $changedOutside) {
                     if ([string]::Equals($read.Target, $path, $script:OrdinalIgnoreCase) -and
                         -not [string]::Equals($pathOwner[$path], $member.Name, $script:Ordinal)) { $hits += $path }
                 }
@@ -2694,11 +3085,13 @@ try {
         # changed file except a .rs file outside its own directory (the compiled-sources check
         # refuses those), so it is selected when a changed file is not a .rs file.
         $unresolved = @(Get-UniquePaths @($model.Members | Where-Object { Test-Unresolved $_.Name } | ForEach-Object { [string]$_.Name }))
-        $notRust = @($changed | Where-Object { -not (Test-RustFile $_) })
+        $notRust = @($changedOutside | Where-Object { -not (Test-RustFile $_) })
         $unresolvedSelected = @()
         if ($notRust.Count -gt 0) { $unresolvedSelected = $unresolved }
         $selected = @(Select-Distinct (@($owners) + @($scopeInfo.Crates) + $readerNames + $unresolvedSelected))
-        $workspaceWide = @($changed | Where-Object { Test-WorkspaceWide $_ })
+        $workspaceWide = @($changedOutside | Where-Object { Test-WorkspaceWide $_ })
+        $vendorChanged = @($changed).Count - @($changedOutside).Count
+        if ($vendorChanged -gt 0) { $workspaceWide += "$vendorChanged file(s) below $($script:VendorFolder)/" }
         $readerText = @(foreach ($name in $readerNames) { "$name ($(@($readers[$name]) -join ', '))" }) -join ', '
         Write-Host (Hide-BannedTerms ("[gate] Selection: owners of changed files [$($owners -join ', ')]; crate entries [$($scopeInfo.Crates -join ', ')]; " +
             "readers of changed files [$readerText]; unresolved readers [$($unresolvedSelected -join ', ')]"))

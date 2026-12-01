@@ -229,6 +229,7 @@ HB는 피벗 전 절의 머리글자를 그대로 둔 것이다. HB-1과 HB-2는
 | LC-4 | Zed의 모양, 구성, 동작을 따르고 코드는 직접 쓴다(D5). One Dark와 One Light는 색 값만 가져오고 MIT 고지 "Copyright (c) 2014 GitHub Inc."를 적는다. 아이콘은 upstream Lucide 원본에서 가져오고 Lucide의 ISC와 Feather 유래분의 MIT를 함께 고지한다 | 검토 |
 | LC-5 | 출처를 모르는 코드를 붙여 넣지 않는다. 외부에서 가져온 코드는 보고서에 출처와 라이선스를 적는다 | 검토 |
 | LC-6 | 기술 파일과 드라이버를 쓸 때 GPL 드라이버 소스(sigrok, OpenOCD 등)를 열지 않는다. 벤더의 공개 설명서만 근거로 삼는다 | 검토 |
+| LC-7 | 외부 패키지의 소스는 `vendor\`에만 두고 `tools\vendor.ps1`이 지은 꼴 그대로 둔다(J98, [ADR 0055](../adr/0055-vendored-dependencies.md)). 손으로 고치지 않는다. Windows 빌드가 컴파일하지 않는 패키지는 매니페스트와 빈 대역 파일만 두므로 그 코드(MPL·GPL 포함)는 저장소에 없다. 담은 코드는 저자의 글 그대로라서 LN-5, LN-7, FX-1, NM의 검사를 받지 않는다 | gate(vendor 단계): 패키지 폴더, SHA-256, 매니페스트만 담는 꼴, `.cargo\config.toml`. gate(라이선스): 담은 코드의 라이선스 |
 
 ## 10. lint와 소스 형식 (LN)
 
@@ -238,7 +239,7 @@ HB는 피벗 전 절의 머리글자를 그대로 둔 것이다. HB-1과 HB-2는
 | LN-2 | clippy 경고는 0건이다. 크레이트별 금지 목록을 지킨다 | gate(clippy), gate(금지 API) |
 | LN-3 | 시험 밖에서 `unwrap`, `expect`, `dbg!`, `todo!`를 쓰지 않는다. `#[ignore]`로 통과시키지 않는다 | gate(clippy): 시험 밖의 `unwrap`, `expect`, `dbg!`, `todo!`. 소스에서 끌 수 없다. `#[ignore]`는 검토 |
 | LN-4 | lint를 끄는 표시(allow)에는 이유를 적는다 | 검토 |
-| LN-5 | 소스 파일의 줄바꿈은 LF다. git은 아무것도 변환하지 않는다(`.gitattributes`가 `* -text`). 바이트가 중요한 fixture는 TS-8을 따른다. 예외는 `.cmd` 파일이다: 줄 끝이 CRLF다. cmd.exe가 LF만 있는 일괄 파일에서 레이블을 잘못 찾는다([ADR 0044](../adr/0044-build-from-cmd.md)) | gate(fmt): `.rs`, `.toml`, PowerShell과 C# 소스, 정책 파일, hook의 LF. `.cmd`의 CRLF(따로 있는 LF나 CR이 실패다). 그 밖의 파일(문서, fixture)은 검토 |
+| LN-5 | 소스 파일의 줄바꿈은 LF다. git은 아무것도 변환하지 않는다(`.gitattributes`가 `* -text`). 바이트가 중요한 fixture는 TS-8을 따른다. 예외는 `.cmd` 파일이다: 줄 끝이 CRLF다. cmd.exe가 LF만 있는 일괄 파일에서 레이블을 잘못 찾는다([ADR 0044](../adr/0044-build-from-cmd.md)). `vendor\`의 외부 소스는 저자의 바이트 그대로다(LC-7) | gate(fmt): `vendor\` 밖의 `.rs`, `.toml`, PowerShell과 C# 소스, 정책 파일, hook의 LF. `.cmd`의 CRLF(따로 있는 LF나 CR이 실패다). 그 밖의 파일(문서, fixture)은 검토 |
 | LN-6 | gate는 MSVC 호스트에서 돌린다. gate가 호스트를 먼저 확인한다 | gate(호스트 확인) |
 | LN-7 | `.ps1` 파일과 `.cmd` 파일은 ASCII로만 쓴다 | gate(fmt) |
 

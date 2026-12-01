@@ -9,19 +9,22 @@
 # It writes the tree it lies in, whatever the current folder, and in this order:
 #   1. Runs the checks of ops\env.ps1 in the tree's root folder; it stops when one fails.
 #   2. cargo metadata --offline --locked (the packages, their license expressions and the
-#      folders where cargo keeps their sources), and the app folder's executables with the
-#      packages that build them, as the gate reads them from the code (Get-AppLayout).
+#      folders where cargo reads their sources: below vendor\, .cargo\config.toml), and the app
+#      folder's executables with the packages that build them, as the gate reads them from the
+#      code (Get-AppLayout).
 #   3. cargo tree --offline --locked for those packages (Get-ThirdPartyCommand): what their build
 #      compiles for x86_64-pc-windows-msvc, normal dependencies, the features that build turns on.
-#   4. Reads each external package's license files from its source and the borrowed texts the
-#      policy declares (tools\policy\layers.json, appFolder.notices.thirdParty; Get-ThirdParty).
-#      A problem stops it before it writes anything.
+#   4. Reads each external package's license files from its folder below vendor\ (a file that is
+#      a symbolic link in a git source holds there the bytes of the file it names, and the
+#      folder's .cargo-checksum.json says which file that is; tools\vendor.ps1) and the borrowed
+#      texts the policy declares (tools\policy\layers.json, appFolder.notices.thirdParty;
+#      Get-ThirdParty). A problem stops it before it writes anything.
 #   5. Makes third-party\ hold exactly README.md and texts\*.txt (Write-ThirdParty below): writes
 #      each file whose bytes differ and removes every other file there. The same Cargo.lock and
 #      sources give the same bytes. A link there, or a name that differs only in letter case from
 #      one it writes (README.MD, Texts\, Third-Party\), stops it before it changes anything.
-# It uses no network: cargo runs offline and git only reads the work trees cargo keeps for git
-# sources. The rules are the gate's own: it defines their functions from their text in
+# It uses no network: cargo runs offline and reads the sources from vendor\. The rules are the
+# gate's own: it defines their functions from their text in
 # tools\gate.ps1, so the layers stage accepts what it writes. tools\test-gate.ps1 defines
 # Write-ThirdParty from its text here.
 #
@@ -141,8 +144,8 @@ try {
     $gateAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'gate.ps1'), [ref]$gateTokens, [ref]$gateErrors)
     if (@($gateErrors).Count -gt 0) { throw "tools\gate.ps1 does not parse: $(@($gateErrors)[0].Message)" }
     foreach ($gateFunction in @('Find-SourceName', 'Get-AppLayout', 'Resolve-RepoPath', 'Read-ThirdPartySpec', 'Get-ThirdPartyRoots', 'Get-ThirdPartyCommand',
-            'Read-LinkedPackages', 'Get-ThirdPartySource', 'Invoke-SourceGit', 'Read-GitEntries', 'Get-GitBlobId', 'Get-LicenseFiles', 'Get-LicenseIds',
-            'Get-ThirdParty', 'Format-ThirdPartyIndex')) {
+            'Read-LinkedPackages', 'Get-ThirdPartySource', 'Format-VendorJsonString', 'Format-VendorChecksum', 'Read-VendorChecksum', 'Get-LicenseFiles',
+            'Get-LicenseIds', 'Get-ThirdParty', 'Format-ThirdPartyIndex')) {
         $definitions = @($gateAst.FindAll({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $gateFunction }, $true))
         if ($definitions.Count -ne 1) { throw "tools\gate.ps1 defines $gateFunction $($definitions.Count) time(s); this script uses its one definition" }
         . ([scriptblock]::Create($definitions[0].Extent.Text))
