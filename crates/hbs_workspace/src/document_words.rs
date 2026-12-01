@@ -7,17 +7,21 @@ use std::fmt::Debug;
 /// The phrase of a value this version does not know (`ux.md` 3, FB-2).
 pub const UNKNOWN_VALUE: &str = "이 버전이 모르는 값";
 
-/// The cause a system failure shows: its message without the white space around it; when
-/// that is empty, `시스템 오류 {code}`; when there is no code either, the kind's spelling.
-/// The message is shown as given and nobody reads meaning from it (ER-2).
+/// The cause a system failure shows (ER-2, judgment J85). A failure with the system's error
+/// code shows the system's text without the white space around it, or `시스템 오류 {code}` when
+/// that is empty: the same in both languages, shown as given, and nobody reads meaning from it.
+/// A failure without a code is no system's (the standard library's or this app's own English
+/// words): it has no system text, `시스템의 글 없음`, and neither those words nor the kind's
+/// spelling stand in that place.
 pub fn io_text_in(lang: crate::Language, failure: &IoFailure) -> String {
+    let Some(code) = failure.os_code else {
+        return lang.label("No system text", "시스템의 글 없음").to_owned();
+    };
     let message = failure.message.trim();
-    if !message.is_empty() {
-        message.to_owned()
-    } else if let Some(code) = failure.os_code {
+    if message.is_empty() {
         hbs_schema::human_format!(lang, "System error {code}", "시스템 오류 {code}")
     } else {
-        format!("{:?}", failure.kind)
+        message.to_owned()
     }
 }
 
@@ -305,6 +309,66 @@ mod shown_paths {
                 assert!(!shown.contains("outside"), "{shown}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod system_text {
+    use super::*;
+    use crate::Language::{English, Korean};
+
+    /// Judgment J85 (package BB3-FIX-TAIL N2): a failure the system gave shows the system's
+    /// text, trimmed, the same in both languages (`시스템 오류 {code}` when it gave none); a
+    /// failure without the system's code (the standard library's own error, this app's
+    /// English) shows `시스템의 글 없음` / `No system text`. Catches the kind's `Debug` spelling
+    /// (`NotFound`) or the standard library's English (`entity not found`) said where the
+    /// system's text belongs, the fixed word in one language only, and a system's text dropped.
+    #[test]
+    fn a_cause_is_the_systems_text_or_no_system_text() {
+        let from = |error: std::io::Error| IoFailure {
+            kind: error.kind(),
+            os_code: error.raw_os_error(),
+            message: error.to_string(),
+        };
+        let system = std::io::Error::from_raw_os_error(2);
+        let text = system.to_string();
+        let failure = from(system);
+        assert_eq!(
+            [English, Korean].map(|lang| io_text_in(lang, &failure)),
+            [text.clone(), text]
+        );
+        let padded = IoFailure {
+            message: "  EXAMPLE system text \r\n".into(),
+            ..failure.clone()
+        };
+        assert_eq!(io_text_in(Korean, &padded), "EXAMPLE system text");
+        let empty = IoFailure {
+            message: " ".into(),
+            ..failure
+        };
+        assert_eq!(
+            [English, Korean].map(|lang| io_text_in(lang, &empty)),
+            ["System error 2", "시스템 오류 2"]
+        );
+        let rust = std::io::Error::from(std::io::ErrorKind::NotFound);
+        let rust_text = rust.to_string();
+        let app = std::io::Error::other("EXAMPLE words of the app");
+        for failure in [from(rust), from(app)] {
+            let said = [English, Korean].map(|lang| io_text_in(lang, &failure));
+            assert_eq!(said, ["No system text", "시스템의 글 없음"]);
+            for text in said {
+                assert!(
+                    !text.contains("NotFound") && !text.contains(&rust_text),
+                    "{text}"
+                );
+            }
+        }
+        let blank = IoFailure {
+            kind: std::io::ErrorKind::NotFound,
+            os_code: None,
+            message: String::new(),
+        };
+        assert_eq!(io_text_in(English, &blank), "No system text");
     }
 }
 

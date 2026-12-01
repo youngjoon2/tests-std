@@ -416,7 +416,7 @@ FX-BRK의 명령 넷은 조립 자신의 표 `COMMANDS_BRK`(`src/commands_brk.rs
 
 | 함수 | 글 |
 |---|---|
-| `io_text_in(lang, f)` | 시스템의 글에서 앞뒤 공백을 지운 것. 비었으면 `시스템 오류 {code}`, 코드도 없으면 `ErrorKind`의 철자. 뜻을 읽지 않는다(ER-2) |
+| `io_text_in(lang, f)` | 운영체제의 오류 코드가 있으면 시스템의 글에서 앞뒤 공백을 지운 것이고, 비었으면 `시스템 오류 {code}`다. 코드가 없으면 시스템이 준 오류가 아니라서 `시스템의 글 없음`이다: 표준 라이브러리나 앱이 지은 영어 글과 `ErrorKind`의 철자를 싣지 않는다(판정 J85, 꾸러미 BB3-FIX-TAIL. 앞 판은 코드가 없어도 그 글을 실었고, 글도 비면 `ErrorKind`의 철자였다). 뜻을 읽지 않는다(ER-2) |
 | `unknown_text_in(lang, v)` | `이 버전이 모르는 값 {v의 Debug}`(FB-2) |
 | `open_error_text_in` | `NotAbsolute` → `절대 경로가 아님`, `Io(f)` → `io_text_in(lang, f)`, `InvalidUtf8 { valid_up_to }` → `UTF-8이 아님: {valid_up_to + 1}바이트째`, `TooLarge { bytes, limit }` → `한도를 넘음: {bytes}바이트, 한도 {limit}바이트`(ER-6), `LineTooLong { line, bytes, limit }` → `줄이 너무 긺: {line}줄 {bytes}바이트, 한도 {limit}바이트`(GD-21, 결정 21절의 5, S2-G7), `Buffer(EditError::Exhausted)` → `버퍼에 남은 번호가 없음`(다시 읽기에만 온다, 같은 결정, S2-G7), 그 밖의 `Buffer`와 모르는 갈래 → `unknown_text_in`(FB-2) |
 | `open_failed_text_in(lang, p, e)` | `열지 못함: {p}: {open_error_text_in(lang, e)}` |

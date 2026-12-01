@@ -60,15 +60,21 @@ fn the_changed_on_disk_question_has_its_words_answers_and_cancel() {
 }
 
 /// Catches a system cause that is dropped, padded, or replaced by the code while there is a
-/// message, and a cause that is empty when the system gave no message.
+/// message, a cause that is empty when the system gave no message, and (judgment J85, package
+/// BB3-FIX-TAIL) a failure the system did not give said with the kind's spelling (`NotFound`)
+/// or with its own English instead of `시스템의 글 없음`.
 #[test]
-fn io_text_is_the_message_else_the_code_else_the_kind() {
+fn io_text_is_the_message_else_the_code_else_no_system_text() {
     assert_eq!(
         io_text(&failure("  지정된 파일을 찾을 수 없습니다. \r\n", Some(2))),
         "지정된 파일을 찾을 수 없습니다."
     );
     assert_eq!(io_text(&failure(" ", Some(2))), "시스템 오류 2");
-    assert_eq!(io_text(&failure("", None)), "NotFound");
+    assert_eq!(io_text(&failure("", None)), "시스템의 글 없음");
+    assert_eq!(
+        io_text(&failure("entity not found", None)),
+        "시스템의 글 없음"
+    );
     assert_eq!(unknown_text(&7u8), "이 버전이 모르는 값 7");
 }
 
@@ -139,10 +145,19 @@ fn save_causes_name_the_step_the_cause_and_a_leftover() {
         (
             SaveError::Io {
                 step: SaveStep::Compare,
-                failure: failure("잠김", None),
+                failure: failure("잠김", Some(33)),
                 leftover: None,
             },
             "파일을 견주지 못함: 잠김",
+        ),
+        (
+            // A failure the system did not give (judgment J85): no system text.
+            SaveError::Io {
+                step: SaveStep::Compare,
+                failure: failure("invalid input parameter", None),
+                leftover: None,
+            },
+            "파일을 견주지 못함: 시스템의 글 없음",
         ),
         (
             SaveError::Io {

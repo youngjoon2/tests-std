@@ -275,7 +275,7 @@ mod tests {
     /// (`NotAFolder`). Holding it does not keep its name (judgment J101). Catches the reparse
     /// point attribute refused again, and a file taken for a folder.
     #[test]
-    fn a_folder_that_is_a_reparse_point_holds_the_names_below_it() {
+    fn a_folder_that_is_a_reparse_point_is_held_as_a_folder() {
         use windows::Win32::Storage::FileSystem::{
             FILE_ATTRIBUTE_ARCHIVE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
         };

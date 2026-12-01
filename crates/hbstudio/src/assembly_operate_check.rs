@@ -543,7 +543,7 @@ mod tests {
             path: Path::new(r"C:\EXAMPLE\outside\hbstudio.toml").into(),
             problem: hbs_workspace::ProjectFileProblem::Unreadable(hbs_workspace::IoFailure {
                 kind: std::io::ErrorKind::PermissionDenied,
-                os_code: None,
+                os_code: Some(5),
                 message: "EXAMPLE access denied".into(),
             }),
         });
@@ -581,7 +581,7 @@ mod tests {
                 path: path.into(),
                 problem: hbs_workspace::ProjectFileProblem::Unreadable(hbs_workspace::IoFailure {
                     kind: std::io::ErrorKind::PermissionDenied,
-                    os_code: None,
+                    os_code: Some(5),
                     message: "EXAMPLE system text".into(),
                 }),
             })
