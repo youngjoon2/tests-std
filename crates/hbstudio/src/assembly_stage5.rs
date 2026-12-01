@@ -127,7 +127,9 @@ impl crate::notices::NoticeError for StageFailure {
             StageFailure::NoSourceEditor => lang
                 .label("No source editor", "원문 편집기 없음")
                 .to_owned(),
-            StageFailure::NoRecord => lang.label("No record chosen", "고른 기록 없음").to_owned(),
+            StageFailure::NoRecord => lang
+                .label("No record selected", "고른 기록 없음")
+                .to_owned(),
             StageFailure::NoRun => hbs_schema::language::StatusWord::NoActiveRun
                 .text(crate::text::model_language(lang))
                 .to_owned(),
@@ -765,7 +767,9 @@ mod failure_words {
     use crate::notices::NoticeError;
     use hbs_ui::UiLanguage::{English, Korean};
 
-    /// Catches a stage-5 notice of the assembly's own words in one language only.
+    /// Catches a stage-5 notice of the assembly's own words in one language only, and the
+    /// English of `고른 기록 없음` other than the glossary's and `ux.md` 3's `No record selected`
+    /// (package BB3-FIX-TAIL: it was `No record chosen`).
     #[test]
     fn the_stage_five_notices_are_in_both_languages() {
         let cases: [(&dyn NoticeError, &str, &str); 4] = [
@@ -781,7 +785,7 @@ mod failure_words {
             ),
             (
                 &StageFailure::NoRecord,
-                "No record chosen",
+                "No record selected",
                 "고른 기록 없음",
             ),
             (&StageFailure::NoRun, "No active run", "진행 중인 실행 없음"),

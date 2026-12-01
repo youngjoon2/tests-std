@@ -119,6 +119,12 @@ mod tests {
         made::fill(file, bytes)
     }
 
+    /// A write the system refuses as a full disk (`ERROR_DISK_FULL`): its text is the cause the
+    /// words show; an error no system gave would show `시스템의 글 없음` (judgment J85).
+    fn disk_full() -> io::Error {
+        io::Error::from_raw_os_error(112)
+    }
+
     /// Catches a failed write that leaves the half-made folder under the example's name, so
     /// that the next try is refused as "already exists" (FR-ALL-19, FR-UXA-38 (a)).
     #[test]
@@ -126,7 +132,7 @@ mod tests {
         let parent = hbs_testkit::scratch_dir("example-failed-write");
         let mut fail_third = |path: &Path, file: &mut File, bytes: &[u8]| {
             if path.ends_with("c.hbt") {
-                Err(io::Error::other("EXAMPLE disk full"))
+                Err(disk_full())
             } else {
                 made::fill(file, bytes)
             }
@@ -135,7 +141,7 @@ mod tests {
             panic!("the failed write was not reported");
         };
         assert!(
-            error.english.ends_with("c.hbt · EXAMPLE disk full"),
+            error.english.ends_with(&format!("c.hbt · {}", disk_full())),
             "{error:?}"
         );
         assert_eq!(error.english, error.korean);
@@ -189,7 +195,7 @@ mod tests {
             if path.ends_with("b.toml") {
                 // A file this call did not write keeps the folder from being removed.
                 fs::write(path.with_file_name("stray.txt"), b"x")?;
-                Err(io::Error::other("EXAMPLE refused"))
+                Err(io::Error::from_raw_os_error(5))
             } else {
                 made::fill(file, bytes)
             }
@@ -198,7 +204,7 @@ mod tests {
             panic!("the failed write was not reported");
         };
         let root = parent.join(EXAMPLE_FOLDER);
-        let cause = "b.toml · EXAMPLE refused";
+        let cause = format!("b.toml · {}", io::Error::from_raw_os_error(5));
         assert!(
             error
                 .korean
@@ -238,7 +244,7 @@ mod tests {
                 refused.push(fs::rename(&theirs, &mine).is_err());
                 refused.push(fs::remove_file(&mine).is_err());
                 refused.push(fs::write(&mine, b"THEIRS").is_err());
-                return Err(io::Error::other("EXAMPLE disk full"));
+                return Err(disk_full());
             }
             made::fill(file, bytes)
         };
@@ -251,7 +257,7 @@ mod tests {
             Ok(bytes) => assert_eq!(bytes, b"THEIRS"),
             Err(error) => panic!("the other writer's file is gone: {error}"),
         }
-        let cause = format!("c.hbt · EXAMPLE disk full · 남은 폴더 {}: ", root.display());
+        let cause = format!("c.hbt · {} · 남은 폴더 {}: ", disk_full(), root.display());
         assert!(error.korean.contains(&cause), "{error:?}");
         assert!(!error.korean.contains("남은 파일"), "{error:?}");
         if let Err(error) = fs::remove_dir_all(&parent) {
@@ -273,7 +279,7 @@ mod tests {
             if path.ends_with("b.toml") {
                 file.write_all(b"par")?;
                 fs::create_dir(made::aside(path))?;
-                return Err(io::Error::other("EXAMPLE disk full"));
+                return Err(disk_full());
             }
             made::fill(file, bytes)
         };
@@ -285,7 +291,7 @@ mod tests {
             (&error.korean, "남은 파일", "남은 폴더"),
             (&error.english, "Remaining file", "Remaining folder"),
         ] {
-            let start = format!("{0} · EXAMPLE disk full · {file} {0}: ", b.display());
+            let start = format!("{0} · {1} · {file} {0}: ", b.display(), disk_full());
             assert!(text.starts_with(&start), "{text}");
             let folder = format!(" · {folder} {}: ", root.display());
             assert!(text.contains(&folder), "{text}");

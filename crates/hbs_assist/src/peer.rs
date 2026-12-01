@@ -228,12 +228,12 @@ async fn emit(output: &mut Tx, event: PeerEvent) -> bool {
     future::poll_fn(|cx| output.poll_ready(cx)).await.is_ok() && output.try_send(event).is_ok()
 }
 pub fn workspace_error(error: &hbs_agent::WorkspaceError) -> HostMessage {
-    let (label, raw) = workspace_words(error);
-    HostMessage::detail(label, &raw)
+    HostMessage::detail_in(workspace_label(error), |lang| workspace_raw(error, lang))
 }
-fn workspace_words(error: &hbs_agent::WorkspaceError) -> (Caption, String) {
+/// The caption of a conversation workspace's error.
+pub(crate) fn workspace_label(error: &hbs_agent::WorkspaceError) -> Caption {
     use hbs_agent::WorkspaceErrorKind::*;
-    let label = match &error.kind {
+    match &error.kind {
         InvalidRoot | InvalidName => Caption::new("Invalid workspace path", "작업 폴더 경로 오류"),
         DuplicateName | DuplicateDocument(_) => {
             Caption::new("Duplicate attachment", "첨부가 중복됨")
@@ -246,14 +246,21 @@ fn workspace_words(error: &hbs_agent::WorkspaceError) -> (Caption, String) {
         CleanupIncomplete => {
             Caption::new("Directory cleanup incomplete", "폴더 정리를 마치지 못함")
         }
-        Io(e) => {
-            return (
-                Caption::new("Workspace I/O error", "작업 폴더 입출력 오류"),
-                format!("{} · {}", error.path.display(), e.message),
-            );
-        }
-    };
-    (label, error.path.display().to_string())
+        Io(_) => Caption::new("Workspace I/O error", "작업 폴더 입출력 오류"),
+    }
+}
+/// The words after the caption of a conversation workspace's error in `lang`: its path, and for
+/// a failed step ` · ` and its cause (`io_cause_in`: the system's text, or `시스템의 글 없음` for
+/// an error no system gave, judgment J85).
+pub(crate) fn workspace_raw(error: &hbs_agent::WorkspaceError, lang: crate::Language) -> String {
+    match &error.kind {
+        hbs_agent::WorkspaceErrorKind::Io(failure) => format!(
+            "{} · {}",
+            error.path.display(),
+            crate::host_message::io_cause_in(lang, failure)
+        ),
+        _ => error.path.display().to_string(),
+    }
 }
 pub fn resync_error(error: &hbs_agent::ResyncError) -> HostMessage {
     use hbs_agent::ResyncErrorKind as Kind;
@@ -312,7 +319,9 @@ pub fn collected_proposal(
             Caption::new("Copy exceeds size limit", "사본 크기가 한도를 넘음"),
             format!("{size} B / {limit} B"),
         ),
-        DocumentResult::Unreadable(e) => workspace_words(&e),
+        // Its words may hold a fixed word of each language (`시스템의 글 없음`): the refusal
+        // keeps the error, and its words are made in the language they are shown in.
+        DocumentResult::Unreadable(e) => return Err(ReviewRefusal::Workspace(Box::new(e))),
         DocumentResult::Unchanged => return Ok(None),
         DocumentResult::Proposal(proposal) => return Ok(Some(proposal)),
     };
@@ -710,6 +719,68 @@ mod display_tests {
         assert_eq!(
             shown.text(crate::Language::Korean),
             "EXAMPLE · 보호된 프로필 키 · DUT.사용자"
+        );
+    }
+
+    /// Judgment J85 (package BB3-FIX-TAIL N4): a conversation workspace's failed step says the
+    /// system's text when the system gave the error, and `시스템의 글 없음` in each language when
+    /// it did not (the standard library's or this app's English), in the conversation's notes
+    /// and in an unreadable copy's review row alike. Catches the error's own English (`entity
+    /// not found`, an app's words) said where the system's text belongs, and the fixed word in
+    /// one language only.
+    #[test]
+    fn a_workspace_failure_says_the_systems_text_or_no_system_text() {
+        let path = PathBuf::from("example.txt");
+        let io = |error: std::io::Error| WorkspaceError {
+            path: path.clone(),
+            kind: WorkspaceErrorKind::Io(error.into()),
+        };
+        let words = |error: &WorkspaceError| {
+            let note = workspace_error(error);
+            let row = crate::refusal_message(
+                &collected_proposal(DocumentResult::Unreadable(error.clone())).unwrap_err(),
+            );
+            [crate::Language::English, crate::Language::Korean].map(|lang| {
+                assert_eq!(note.text(lang), row.text(lang));
+                note.text(lang).to_owned()
+            })
+        };
+        let system = std::io::Error::from_raw_os_error(5).to_string();
+        assert_eq!(
+            words(&io(std::io::Error::from_raw_os_error(5))),
+            [
+                format!("Workspace I/O error · example.txt · {system}"),
+                format!("작업 폴더 입출력 오류 · example.txt · {system}"),
+            ]
+        );
+        let rust = std::io::Error::from(std::io::ErrorKind::NotFound);
+        let rust_text = rust.to_string();
+        for error in [rust, std::io::Error::other("EXAMPLE words of the app")] {
+            let said = words(&io(error));
+            assert_eq!(
+                said,
+                [
+                    "Workspace I/O error · example.txt · No system text",
+                    "작업 폴더 입출력 오류 · example.txt · 시스템의 글 없음",
+                ]
+            );
+            for text in said {
+                assert!(
+                    !text.contains(&rust_text) && !text.contains("EXAMPLE words"),
+                    "{text}"
+                );
+            }
+        }
+        let link = WorkspaceError {
+            path: path.clone(),
+            kind: WorkspaceErrorKind::Link,
+        };
+        assert_eq!(
+            words(&link),
+            [
+                "Linked file or directory · example.txt",
+                "링크된 파일 또는 폴더 · example.txt"
+            ]
         );
     }
 }

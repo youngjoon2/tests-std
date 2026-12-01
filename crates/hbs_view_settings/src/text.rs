@@ -279,13 +279,19 @@ pub fn broken_text_in(lang: hbs_ui::UiLanguage, position: Option<(u32, u32)>) ->
 }
 
 /// The banner of a file that exists and could not be read [ours]:
-/// `설정 파일을 읽지 못함: {system's text}`.
+/// `설정 파일을 읽지 못함: {system's text}`. The cause is `hbs_workspace`'s `io_text_in`
+/// (judgment J85): the system's text when the system gave the error, `시스템의 글 없음` when it
+/// did not (the standard library's or the app's English is no system's text).
 pub fn unreadable_text_in(lang: hbs_ui::UiLanguage, failure: &IoFailure) -> String {
+    let model = match lang {
+        hbs_ui::UiLanguage::English => hbs_workspace::Language::English,
+        hbs_ui::UiLanguage::Korean => hbs_workspace::Language::Korean,
+    };
     hbs_ui::ui_format!(
         lang,
         "Could not read settings file: {}",
         "설정 파일을 읽지 못함: {}",
-        failure.message
+        hbs_workspace::document_words::io_text_in(model, failure)
     )
 }
 

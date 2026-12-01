@@ -98,7 +98,7 @@ impl Documents {
 | `DocumentId` | `Documents` 하나 안의 열린 문서 하나 | 서비스가 고른다. 한 `Documents`에서 다시 쓰이지 않는다(닫은 뒤에도). 같음과 해시만 있고 순서가 없다 |
 | `OpenRequest` | `open` 한 번의 번호 | 한 `Documents`에서 다시 쓰이지 않는다. 같음과 해시만 있다 |
 | `DOCUMENT_MAX_BYTES` | 여는 파일의 가장 큰 크기(바이트) | 2 MiB = 2 097 152. 설정이 아니다 |
-| `IoFailure` | 실패한 파일 조작에 대해 시스템이 말한 것 | `kind`는 `std::io::Error::kind()`, `os_code`는 `raw_os_error()`, `message`는 그 오류의 글이다. 글은 계약이 아니다 |
+| `IoFailure` | 실패한 파일 조작에 대해 시스템이 말한 것 | `kind`는 `std::io::Error::kind()`, `os_code`는 `raw_os_error()`, `message`는 그 오류의 글이다. 글은 계약이 아니다. 화면의 원인(`document_words::io_text_in`)은 `os_code`가 있을 때만 그 글이고, 없으면 `시스템의 글 없음`이다(판정 J85, 끝의 「꾸러미 BB3-FIX-TAIL」) |
 | `OpenError` | 열지 못한 까닭 | 3.1절 |
 | `EditFailure` | 편집, 되돌리기, 다시 하기가 아무것도 바꾸지 않은 까닭 | 3.3절, 3.4절 |
 | `SaveStep` | 저장이 실패한 걸음 | 3.7절 |
@@ -592,7 +592,7 @@ pub const NEW_PROJECT_EDITORCONFIG: &str; // 세 줄 "[*.hbt]", "indent_style = 
   5. `.gitignore`: `.hbstudio/runs/` 한 줄. 설계 7장("프로젝트를 만들 때 `.hbstudio\runs\`를 git에서 빼는 줄을 넣는다")이고 예제와 같은 바이트다.
   6. `.editorconfig`: 설계 6.10("새 프로젝트에는 `.editorconfig`가 들어가고")이다. 설계 6.2의 규칙만 적는다: `[*.hbt]`의 `indent_style = space`, `indent_size = 2`(들여쓰기는 공백, 도구는 2칸).
 - **시작 테스트.** 고른 역할만 부르고 타입이 선언한 동사와 읽기만 쓴다. 역할의 안전 상태(타입의 고정된 `safe = { verb, confirm }`, 또는 역할이 고른 위치, 없으면 타입의 기본 위치)가 동사를 보내면, 그 역할마다 `<r>.<동사>` 한 줄과 `expect <r>.<확인 조건>` 한 줄이다. 확인 조건은 타입의 `confirm`을 역할 앞에 붙여 쓴 것이다(`expect main.output == off`). 그래서 판정 줄이 역할마다 하나이고, 모든 동작이 안전 쪽이다(`de_energize`). 위치가 아무것도 보내지 않는 역할(debugger의 기본 `leave`)과 안전 상태가 없는 타입의 역할은 부르지 않고 `uses` 줄도 없다. 판정 줄이 하나도 없으면 `시작 테스트가 확인할 안전 상태가 있는 역할이 없음`으로 거부한다(설계 6.7: 판정 줄이 없는 테스트는 판정 없음이다). 제목은 `Safe state`다.
-- **자리(`new_project_place`).** 프로젝트 폴더는 `<폴더>\<이름>`이다: 사람이 폴더를 고르고 프로젝트에 이름을 준다(예제가 고른 폴더 아래에 만들어지는 것과 같은 자리). 파일 형식에 프로젝트 이름의 필드는 없다. 이름은 설계 6.2의 이름 꼴이다. 거부: `절대 폴더 경로 필요`, `프로젝트 이름 형식이 아님 {이름}: …`, `폴더 없음 · {폴더}`, `폴더가 아님 · {경로}`(파일이나 링크), `폴더가 비어 있지 않음 · {경로}`, 시스템 오류(`{경로} · {시스템의 글}`). 없거나 빈 폴더만 받는다. 아무것도 쓰지 않는다. 배경 실행기에서 부른다.
+- **자리(`new_project_place`).** 프로젝트 폴더는 `<폴더>\<이름>`이다: 사람이 폴더를 고르고 프로젝트에 이름을 준다(예제가 고른 폴더 아래에 만들어지는 것과 같은 자리). 파일 형식에 프로젝트 이름의 필드는 없다. 이름은 설계 6.2의 이름 꼴이다. 거부: `절대 폴더 경로 필요`, `프로젝트 이름 형식이 아님 {이름}: …`, `폴더 없음 · {폴더}`, `폴더가 아님 · {경로}`(파일이나 링크), `폴더가 비어 있지 않음 · {경로}`, 시스템 오류(`{경로} · {시스템의 글}`. 운영체제의 오류 코드가 없으면 `{경로} · 시스템의 글 없음`, 판정 J85). 없거나 빈 폴더만 받는다. 아무것도 쓰지 않는다. 배경 실행기에서 부른다.
 - **쓰기(`create_new_project`).** 자리를 같은 규칙으로 다시 본다(그 사이 생긴 파일도 거부한다). 없는 폴더는 만들고, 파일마다 새 파일로 쓴다(`create_new`: 그 사이 생긴 파일을 바꾸지 않고 실패한다). 통째로 만들거나 아무것도 남기지 않는다(FR-ALL-19, 예제와 같다): 쓰지 못하면 이 호출이 만든 파일과, 이 호출이 만든 폴더면 그 폴더를 지우고 첫 원인을 돌려준다. 원래 있던 빈 폴더는 남는다. 숨은 저장은 없다: 마법사의 마지막 단계에서 사람이 [만들기]를 누를 때만 부른다.
   - **만든 것만 지움(꾸러미 BB-FG, BB-X-5·BB-X-9).** 파일과 지우기의 규칙은 예제와 같은 `made` 모듈이다(「작성 화면의 고침 (FX-UI1, 판정 96)」 절의 예제 만들기 항목). 만든 파일은 만들기가 끝날 때까지 열어 두고 읽기만 나눈다: 그동안 다른 작성자는 그 파일을 쓰거나, 이름을 바꾸거나, 다른 파일로 바꾸거나, 지울 수 없다(그 열기가 거부된다). 그래서 그 이름의 파일은 이 호출이 만든 것이다. 바이트를 다 쓰지 못한 파일도 만든 파일이다. 되돌리기는 만든 파일마다 그 파일의 핸들로(이름으로가 아니라, `hbs_files::rename_handle_no_replace`) 곁의 `<이름>.hbs-rollback`으로 옮기고, 같은 핸들로 삭제를 예약한다. 마지막 핸들이 닫히면 해당 파일이 지워진다. 다른 작성자가 쓰는 이름을 이름으로 지우지 않는다. 옮기거나 지우지 못한 파일은 남고, 첫 원인 뒤에 `남은 파일 {경로}: {원인}`(`Remaining file {path}: {cause}`, 남은 자리)으로 알린다. 원래 있던 빈 폴더에서도 그렇다: 같은 자리에 다시 만들면 `폴더가 비어 있지 않음 · {경로}`로 거부되고, 그 까닭이 앞 실패의 글에 있다. 이 호출이 만든 폴더를 지우지 못하면 `남은 폴더 {경로}: {원인}`(`Remaining folder {path}: {cause}`, 전에는 `남은 폴더 {경로 · 원인}`)이다. 예제와 같은 꼴이다. 원인 글은 시스템의 글이고 두 언어에서 같다.
 - 시험: 이 크레이트의 `tests/new_project`의 `the_new_project_is_the_hand_reference`(손 기준 `fixtures/s9/new_project/`와 바이트로 같고 폴더에 그 여섯뿐), `the_types_offered_are_the_registrys_with_why_one_cannot_be_chosen`, `the_start_test_sends_each_role_to_its_declared_safe_state`, `the_writer_refuses_what_the_declarations_do_not_hold`, `the_place_is_an_absent_or_empty_folder`, `src/new_project/place.rs`의 단위 시험 넷(쓰기 실패 뒤 아무것도 남지 않음, 원래 있던 빈 폴더는 남음, BB-X-5의 `another_writers_file_is_not_removed`: 없던 폴더와 있던 빈 폴더에서 만들기 동안 다른 작성자가 만든 파일을 바꾸려 하면 거부되고 그 파일이 바이트 그대로 남음, BB-X-9의 `a_made_file_left_in_a_folder_that_was_there_is_named`: 있던 빈 폴더에서 쓰다 실패하고 지우지 못한 파일의 경로와 원인, 다시 만들기의 거부).
@@ -1977,7 +1977,7 @@ BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 
 - `FormAnswer::help_error: Option<Arc<LocalizedText>>`. 원인 낱말: 명령 선언을 찾을 수 없음(Command declaration not found), 스트림 선언을 찾을 수 없음(Stream declaration not found), 팩 명령 선언을 찾을 수 없음(Pack command declaration not found), DUT 절차 이름을 읽지 못함(Could not read the DUT procedure name), 그룹 원문 파일을 읽지 못함(Could not read the group source file), 그룹 이름을 읽지 못함(Could not read the group name), 그룹 정의가 아님(Not a group definition), 그룹 정의가 현재 원문에 없음(The group definition is not in the current source), `그룹 인자 {줄}줄 · {진단}`(`Group argument line {줄} · {진단}`, 진단은 그 언어의 글).
 - `AuthorField::range: Option<(Value, Value)>`. 뷰가 화면 언어로 쓴다(`value_text_in`).
 - `SetupWrite::states_in(Language) -> [(Arc<Path>, String); 2]`(`states()`를 바꿈). 낱말: 작성 전(Before writing), 파일 확인 중(Checking file), 저장 전(Before save), `저장 중`·`저장됨`(선언된 짝 Saving·Saved), `저장 실패 · {원인}`(`Save failed · {원인}`). 원인은 두 언어로 쥔다: 선택한 폴더 안의 파일 이름 필요(A file name in the chosen folder is required), 문서가 닫힘(The document was closed), 문서를 만든 뒤 다른 편집이 있음(The document was edited after it was created), 저장할 문서의 판이 달라짐(The revision of the document to save changed), 만들기·저장의 원인(`document_words`의 `_in`).
-- `create_welcome_example`의 오류는 `LocalizedText`다: 절대 폴더 경로 필요(An absolute folder path is required). 시스템 오류는 경로와 시스템의 글 그대로 두 언어에서 같다.
+- `create_welcome_example`의 오류는 `LocalizedText`다: 절대 폴더 경로 필요(An absolute folder path is required). 시스템 오류는 경로와 시스템의 글 그대로 두 언어에서 같다. 운영체제의 오류 코드가 없는 오류는 그 자리가 `시스템의 글 없음` / `No system text`다(판정 J85, 꾸러미 BB3-FIX-TAIL).
 - `ProjectError`의 한국어 `Display`를 지웠다(10절 1번: 오류 열거에는 `Display`가 없다).
 - 팩 판을 읽지 못한 저장소 형식 오류의 `detail`은 팩이 쓴 값 그대로(`{팩 id}: {판}`)이고 낱말이 없다.
 - `layer_reason_text_in`의 `ProfileNotLoaded`, `PackGroups`는 다른 갈래와 같은 짝의 꼴이다.
@@ -2231,3 +2231,17 @@ impl InputProblem { pub fn message_in(&self, lang: Language) -> String; pub fn m
 - **자리의 글.** `*_with_paths`는 같은 이름의 글에 각 자리를 `show`가 고른 이름으로 싣는다. 이름 없는 쪽(`message`, `message_in`, `save_cause_text_in`, `step_cause_text_in`, `layer_reason_with_cause_in`)은 `show`가 경로 그대로인 것이다. 층 이유의 모든 갈래가 `show`를 지난다(절차 파일의 경로가 유니코드가 아닌 갈래도. 리뷰 FU3 A-F4).
 - **값으로 주는 실패.** `saved_bench_files`의 실패(`BenchFilesError`)와 실행 입력의 문제(`InputProblem`)는 이제 미리 지은 글이 아니라 값이다. 그 글은 `{파일} · {원인}`이고 원인이 말하는 자리도 `show`를 지난다. import의 갈래는 쓴 이름과 읽기의 글이다(호스트 자리를 싣지 않는다). 사람의 화면은 경로로, AI 조작의 글은 자리로 보인다.
 - **시험.** `analysis.rs`의 `every_location_of_a_layer_reason_is_the_callers_to_name`, `run_inputs.rs`의 `a_run_input_problem_names_its_files_by_the_callers_words`, `document_words.rs`의 `a_failed_save_and_a_file_error_name_their_files_by_the_callers_words`, `tests/documents/open.rs`의 `selected_document_reads_the_handle_after_the_link_changes`(검사한 위치에 묶임, 리뷰 FU3 C-F18), `a_new_document_whose_checked_parent_is_missing_is_not_made`, `a_save_with_the_selection_of_another_file_writes_nothing`(리뷰 FU3 C-F21).
+
+## 꾸러미 BB3-FIX-TAIL: 시스템의 글이 없는 실패 (판정 J85, J105)
+
+- **원인의 글.** `document_words::io_text_in(lang, failure)`은 실패의 원인 글이다. 열기, 다시 읽기, 만들기, 저장의 걸음과 남은 임시 파일, 폴더 훑기, 설정과 화면 상태 파일, 프로젝트 파일, 예제와 새 프로젝트 만들기가 이 글을 쓴다.
+  - 운영체제의 오류 코드(`os_code`)가 있으면 시스템의 글이다: `message`에서 앞뒤 공백을 지운 것이고, 비었으면 `시스템 오류 {code}` / `System error {code}`다. 두 언어에서 같고 뜻을 읽지 않는다(ER-2).
+  - 코드가 없으면 시스템이 준 오류가 아니다(표준 라이브러리나 앱이 지은 영어 글). 원인은 `시스템의 글 없음` / `No system text`이고, 그 영어 글도 `ErrorKind`의 철자도 그 자리에 싣지 않는다(`ux.md` 3의 「경로를 확인하지 못한 까닭」과 같은 규칙).
+  - 앞 판: 글이 있으면 코드와 상관없이 그 글이었다. 글도 코드도 없으면 `ErrorKind`의 `Debug` 철자(`NotFound` 같은 것)였다.
+- **코드 없는 실패가 생기는 곳.** 이 크레이트와 `hbs_files`가 시스템에 묻지 않고 지은 오류다. 그 원인은 이제 `시스템의 글 없음`이다.
+  - 문서의 파일이 아닌 선택으로 저장할 때: `파일을 견주지 못함: 시스템의 글 없음`. 앞 판은 `invalid input parameter`였다.
+  - 임시 파일 번호가 다 쓰였을 때: `임시 파일을 쓰지 못함: 시스템의 글 없음`. 앞 판은 `temporary file numbers are used up`이었다.
+  - 이름을 바꿀 자리가 절대 경로가 아니거나 NUL 글자가 있을 때(`hbs_files::rename_handle_no_replace`).
+  - 화면 상태 파일을 옮길 이름이 없을 때.
+  - 표준 라이브러리가 시스템에 묻기 전에 거부한 경로(NUL 글자).
+- **시험.** `document_words.rs`의 `system_text::a_cause_is_the_systems_text_or_no_system_text`가 두 언어로 코드 있음과 없음을 함께 본다. `hbstudio`의 `tests/surface/text.rs`의 `io_text_is_the_message_else_the_code_else_no_system_text`도 같은 것을 본다.

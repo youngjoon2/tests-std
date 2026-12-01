@@ -143,8 +143,9 @@ fn not_a_folder(path: &Path) -> LocalizedText {
     hbs_schema::human_text!("Not a folder · {}", "폴더가 아님 · {}", path.display())
 }
 
-/// The system's words for a failure at `path`: the same in both languages but for an empty
-/// message (`hbs_workspace::document_words::io_text_in`).
+/// The system's words for a failure at `path` (`hbs_workspace::document_words::io_text_in`):
+/// the system's text, the same in both languages, or `시스템 오류 {code}` for an empty one; a
+/// failure the system did not give says `시스템의 글 없음` in each language (judgment J85).
 fn system(path: &Path, failure: &io::Error) -> LocalizedText {
     let failure = io_failure(failure);
     LocalizedText::render(|lang| format!("{} · {}", path.display(), io_text_in(lang, &failure)))
@@ -272,7 +273,8 @@ mod tests {
                     refused.push(fs::rename(&theirs, &mine).is_err());
                     refused.push(fs::remove_file(&mine).is_err());
                     refused.push(fs::write(&mine, b"THEIRS").is_err());
-                    return Err(io::Error::other("EXAMPLE disk full"));
+                    // The system's refusal of a full disk (`ERROR_DISK_FULL`).
+                    return Err(io::Error::from_raw_os_error(112));
                 }
                 made::fill(file, bytes)
             };
@@ -314,7 +316,8 @@ mod tests {
             if path.ends_with("b.toml") {
                 file.write_all(b"par")?;
                 fs::create_dir(made::aside(path))?;
-                return Err(io::Error::other("EXAMPLE disk full"));
+                // The system's refusal of a full disk (`ERROR_DISK_FULL`): its text is the cause.
+                return Err(io::Error::from_raw_os_error(112));
             }
             made::fill(file, bytes)
         };
@@ -322,11 +325,12 @@ mod tests {
             panic!("the failed write was not reported");
         };
         let b = root.join("b.toml");
+        let full = io::Error::from_raw_os_error(112);
         for (text, file) in [
             (&failure.korean, "남은 파일"),
             (&failure.english, "Remaining file"),
         ] {
-            let said = format!("{0} · EXAMPLE disk full · {file} {0}: ", b.display());
+            let said = format!("{0} · {full} · {file} {0}: ", b.display());
             assert!(text.starts_with(&said), "{text}");
             assert!(!text.contains("남은 폴더") && !text.contains("Remaining folder"));
         }

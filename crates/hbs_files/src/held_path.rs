@@ -1,4 +1,9 @@
-//! A file selected for an operation, and the directory handles keeping its final name stable.
+//! A file selected for an operation: its handle, and the handles of the folders of its final
+//! path. The folders' handles are opened to read attributes only and do not keep a folder from
+//! being renamed (judgment J101): the names are not held stable. What holds is "written where it
+//! was checked, or refused", and it comes from asking the final names again once every handle
+//! is open (`HeldPathError::NameChanged`); the assembly asks again by checking the path once
+//! more right before it performs (contract 59, 4.1).
 use std::fs::File;
 use std::io::{self, Seek};
 use std::path::{Path, PathBuf};
@@ -216,10 +221,12 @@ fn lock(file: &Mutex<File>) -> MutexGuard<'_, File> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// A name of the folder's final path, held with these attributes, holds the names below it when
-/// it is a folder. A folder that is also a reparse point (a cloud placeholder, a volume mount
-/// point) is held as any other (judgment J85): the final path the system gave is resolved
-/// already, and whether the location is the caller's is judged on it.
+/// A name of the folder's final path, opened with these attributes, is held when it is a folder:
+/// its handle is kept while the selection is, but it does not keep the folder from being renamed
+/// (judgment J101); a change is found by asking the final names again (`NameChanged`). A folder
+/// that is also a reparse point (a cloud placeholder, a volume mount point) is held as any other
+/// (judgment J85): the final path the system gave is resolved already, and whether the location
+/// is the caller's is judged on it.
 #[cfg(windows)]
 fn holds_a_folder(attributes: u32) -> Result<(), HeldPathError> {
     use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
@@ -264,10 +271,11 @@ mod tests {
     use std::fs;
 
     /// Judgment J85: a folder of the final path that is a reparse point and a folder (a cloud
-    /// placeholder, a mount point) holds the names below it; what is no folder does not.
-    /// Catches the reparse point attribute refused again, and a file taken for a folder.
+    /// placeholder, a mount point) is held as any other folder; what is no folder is not
+    /// (`NotAFolder`). Holding it does not keep its name (judgment J101). Catches the reparse
+    /// point attribute refused again, and a file taken for a folder.
     #[test]
-    fn a_folder_that_is_a_reparse_point_holds_the_names_below_it() {
+    fn a_folder_that_is_a_reparse_point_is_held_as_a_folder() {
         use windows::Win32::Storage::FileSystem::{
             FILE_ATTRIBUTE_ARCHIVE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
         };

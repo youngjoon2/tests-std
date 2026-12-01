@@ -189,6 +189,14 @@ pub(super) fn bench_input_place(
     paths::place_in(lang, root, path, paths::role::BENCH_INPUT)
 }
 
+/// `경로를 확인하지 못함 {path}: {까닭}` for a step on `path` that failed with `error` (contract 59,
+/// 4.4; judgment J85): the cause is the system's text, or `시스템의 글 없음` for an error no system
+/// gave, never a Rust error kind's words. The words of the operations' path check, which the
+/// review's analysis of a new file says too.
+pub(super) fn not_checked(path: &str, error: &std::io::Error) -> Words {
+    paths::not_checked(path, error)
+}
+
 /// The availability of a command as an operation's reason.
 pub(super) fn reason_of(available: Availability) -> Result<(), Words> {
     match available {

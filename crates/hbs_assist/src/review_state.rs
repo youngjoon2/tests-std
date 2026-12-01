@@ -140,6 +140,10 @@ fn refusal_in(reason: &ReviewRefusal, lang: crate::Language) -> (Caption, String
                 .join("\n"),
         ),
         R::Explained(caption, raw) => (*caption, raw.clone()),
+        R::Workspace(error) => (
+            crate::peer::workspace_label(error),
+            crate::peer::workspace_raw(error, lang),
+        ),
         R::NoAnalysis(raw) => (
             Caption::new(
                 "Unavailable (analysis unavailable)",
