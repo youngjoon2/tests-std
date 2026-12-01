@@ -353,8 +353,8 @@ flowchart TD
 | `lib.rs` | 두 패널이 함께 쓰는 대화·검토 모델의 뿌리(계약 42). entity, 대화와 검토의 스냅샷, 사건, 대화 단계, 띄우기 확인의 표. `hbs_agent`의 띄우기 줄과 `acp`를 다시 내보낸다 | `Assist`, `ConversationSnapshot`, `ReviewSnapshot`, `AssistEvent`, `Phase`, `LaunchTicket`, `Assist::ask_to_launch`, `Assist::accept_launch` |
 | `session.rs` | 열기, 턴, 취소, 권한 결정, 닫기의 상태 전이. 열기나 턴은 그 주인만 끝낸다 | `Turn`, `PermissionCard`, `Assist::begin_prompt`, `Assist::observe_turn`, `Assist::finish_turn`, `Assist::request_cancel`, `Assist::decide` |
 | `display.rs` | ACP 표시 사건을 기록 행으로 쌓는다. 행 수와 바이트에 한도가 있다. 통신의 사건(끝 사유, 고장, 버린 수)은 `hbs_rpc`의 `said`가 짓는 글로 「연결 종료」, 「통신 오류」, 「에이전트 표준 오류」 행에 놓는다(꾸러미 FU3-KIT, main `06c6379`. `acp`가 다시 내보낸 `hbs_rpc`의 타입이라 직접 의존은 없다) | `ConversationRow`, `Caption`, `MAX_ROWS`, `TRANSPORT_MESSAGE` |
-| `host_message.rs` | 호스트가 쓰는 두 언어의 글. 통신의 고장은 `Error::said`의 원문을 싣는다 | `HostMessage`, `HostMessage::transport` |
-| `peer.rs` | 사람이 확인한 대화 하나의 배경 일. 대화 폴더, 에이전트 열기(조작 서버와 함께), 턴 몰기, 사본 회수, 오류의 낱말. 통신에 진 요청은 까닭을 싣는다: `에이전트 통신 실패 · <Error::said>`, `에이전트 응답 없음 · <EndReason::said>`(꾸러미 FU3-KIT) | `Peer`, `Peer::start_with_control`, `PeerCommand`, `PeerEvent`, `PeerEvents`, `collected_proposal`, `acp_message` |
+| `host_message.rs` | 호스트가 쓰는 두 언어의 글. 통신의 고장은 `Error::said`의 원문을 싣는다. 실패한 파일 걸음의 원인 `io_cause_in`(비공개)은 운영체제의 오류 코드가 있을 때만 그 글이고, 없으면 `시스템의 글 없음` / `No system text`다(판정 J85·J106, 꾸러미 BB3-FIX-TAIL). `detail_in`은 언어마다 다른 원문을 머리말 뒤에 잇는다 | `HostMessage`, `HostMessage::transport` |
+| `peer.rs` | 사람이 확인한 대화 하나의 배경 일. 대화 폴더, 에이전트 열기(조작 서버와 함께), 턴 몰기, 사본 회수, 오류의 낱말. 통신에 진 요청은 까닭을 싣는다: `에이전트 통신 실패 · <Error::said>`, `에이전트 응답 없음 · <EndReason::said>`(꾸러미 FU3-KIT). 작업 폴더의 오류는 `workspace_label`과 `workspace_raw`가 짓는다(`작업 폴더 입출력 오류 · {경로} · {원인}`, 원인은 `io_cause_in`). 읽지 못한 사본은 검토 거부 `ReviewRefusal::Workspace`로 그 오류 값을 넘긴다(꾸러미 BB3-FIX-TAIL) | `Peer`, `Peer::start_with_control`, `PeerCommand`, `PeerEvent`, `PeerEvents`, `collected_proposal`, `acp_message` |
 | `review.rs` | 바뀐 범위를 양쪽 문서의 의미 단위(테스트 헤더, setup, teardown, 그룹, step, TOML의 키와 테이블)로 묶는다 | `Fragment`, `script_fragments` |
 | `review/layout.rs` | 파서가 정한 줄의 소속. 묶기와 부분 적용의 검사에 쓴다 | `Layout` |
 | `review_state.rs` | 검토의 불변 판. 파일, 행, 줄 비교, 변경 요약, 남은 제안, 새 파일 행, 거부의 글, 검토의 거절과 턴의 끝 | `ReviewFile`, `ReviewRow`, `RowChanges`, `ReviewSummary`, `NewFileRow`, `ReviewSnapshot::prepare`, `ReviewSnapshot::changes`, `Assist::reject_review` |
@@ -364,7 +364,7 @@ flowchart TD
 | `profile_attachment.rs` | DUT 프로필에서 고칠 수 있는 값만의 사본과 되돌려 놓기 | `ProfileAttachment`, `profile_attachment::hidden_fields` |
 | `step_attachment.rs` | step 범위의 사본(첫 줄 하나와 step의 바이트)과 문서 전체 제안으로 되돌리기 | `StepRange`, `step_attachment::step_at`, `StepAttachment`, `StepAttachment::whole`, `StepAttachment::continued` |
 | `step_attachment/tests.rs` | `step_attachment.rs`의 단위 시험 | 없음 |
-| `unopened.rs` | 탭이 열지 않은 파일을 탭 문서의 한도 아래에서 읽는다(`hbs_files`). 넘으면 자르지 않고 거부한다 | `read_unopened`, `UnopenedFile`, `ATTACHMENT_LIMITS` |
+| `unopened.rs` | 탭이 열지 않은 파일을 탭 문서의 한도 아래에서 읽는다(`hbs_files`). 넘으면 자르지 않고 거부한다. 읽지 못하면 `파일을 읽지 못함 · {원인}`이고 원인은 `io_cause_in`이다(꾸러미 BB3-FIX-TAIL). 단위 시험이 있다 | `read_unopened`, `UnopenedFile`, `ATTACHMENT_LIMITS` |
 | `operate.rs` | AI 조작(계약 59)의 표면. 카드, 카드 상태, 사람의 답, 기다림, 새 파일 제안, 통로 상태, 스냅샷, 사건, 오류. `hbs_wire::operate`의 동작·결과·사실 타입과 `Channel`을 다시 내보낸다 | `OperateSnapshot`, `OperationCard`, `CardState`, `CardAnswer`, `OperateEvent`, `OperateError`, `ChannelState`, `Operation`, `Outcome`, `performed` |
 | `operate/cards.rs` | 카드의 차례. 받기, 승인, 기다림, 끝, 철회, 턴과 통로와 대화의 끝, 카드 한도 | `Assist::attach_operations`, `Assist::card_available`, `Assist::answer_card`, `Assist::finish_operation`, `Assist::revoke_allowed`, `CARDS_MAX` |
 | `operate/link.rs` | 통로가 모델에 오는 `Link`와 채널을 모는 배경 일 `drive`, 답을 쓰는 채널의 스레드 | `Link`, `Link::ready`, `drive`, `DELIVERIES` |

@@ -30,7 +30,8 @@ pub struct UnopenedFile {
 
 /// Reads `path` under [`ATTACHMENT_LIMITS`]. A file over a limit is refused with the limit's
 /// words (`쓸 수 없음(입력 한도): 크기 …바이트, 한도 …바이트`), a file that is not UTF-8 with
-/// the byte where it stops being so, a failed read with the system's words.
+/// the byte where it stops being so, a failed read with the system's words: `파일을 읽지 못함 ·
+/// {시스템의 글}`, or `시스템의 글 없음` for an error no system gave (judgment J85).
 pub fn read_unopened(path: &Path) -> Result<UnopenedFile, HostMessage> {
     let file =
         hbs_files::read_limited_exact(path, ATTACHMENT_LIMITS).map_err(|failure| match failure
@@ -39,10 +40,13 @@ pub fn read_unopened(path: &Path) -> Result<UnopenedFile, HostMessage> {
             .cloned()
         {
             Some(exceeded) => HostMessage::render(move |lang| exceeded.message_in(lang)),
-            None => HostMessage::detail(
-                Caption::new("Could not read the file", "파일을 읽지 못함"),
-                &hbs_agent::IoFailure::from(failure).message,
-            ),
+            None => {
+                let failure = hbs_agent::IoFailure::from(failure);
+                HostMessage::detail_in(
+                    Caption::new("Could not read the file", "파일을 읽지 못함"),
+                    move |lang| crate::host_message::io_cause_in(lang, &failure),
+                )
+            }
         })?;
     let text = TextDocument::parse(&file.bytes).map_err(
         |TextError::InvalidUtf8 { valid_up_to, .. }| {
@@ -62,4 +66,54 @@ pub fn read_unopened(path: &Path) -> Result<UnopenedFile, HostMessage> {
         digest: file.digest,
         revision: buffer.revision(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hbs_schema::language::Language::{English, Korean};
+
+    /// Judgment J85 (package BB3-FIX-TAIL N4): a file that could not be read says `파일을 읽지
+    /// 못함 · {시스템의 글}` when the system refused the read (a file that is not there), the same
+    /// text in both languages, and `시스템의 글 없음` in each language for an error no system gave
+    /// (the standard library's refusal of a name with a NUL). Catches the standard library's
+    /// English (`strings passed to WinAPI cannot contain NULs`) said as the system's text, and
+    /// the fixed word in one language only.
+    #[test]
+    fn a_file_not_read_says_the_systems_text_or_no_system_text() {
+        let said = |path: &Path| {
+            let Err(refused) = read_unopened(path) else {
+                panic!("{} was read", path.display());
+            };
+            [English, Korean].map(|lang| refused.text(lang).to_owned())
+        };
+        let scratch = hbs_testkit::scratch_dir("unopened-missing-EXAMPLE");
+        let missing = scratch.join("missing.hbt");
+        let system = std::fs::File::open(&missing).unwrap_err();
+        assert!(system.raw_os_error().is_some(), "{system:?}");
+        let system = system.to_string();
+        assert_eq!(
+            said(&missing),
+            [
+                format!("Could not read the file · {system}"),
+                format!("파일을 읽지 못함 · {system}"),
+            ]
+        );
+        let nul = Path::new("C:\\EXAMPLE\u{0}.hbt");
+        let rust = std::fs::File::open(nul).unwrap_err();
+        assert!(rust.raw_os_error().is_none(), "{rust:?}");
+        let rust = rust.to_string();
+        let words = said(nul);
+        assert_eq!(
+            words,
+            [
+                "Could not read the file · No system text",
+                "파일을 읽지 못함 · 시스템의 글 없음",
+            ]
+        );
+        for text in words {
+            assert!(!text.contains(&rust), "{text}");
+        }
+        std::fs::remove_dir_all(scratch).unwrap();
+    }
 }

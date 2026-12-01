@@ -25,7 +25,7 @@ UC-6.2 흐름 1의 「열린 `.hbt` 파일이나 step 범위」와 연 폴더 �
 - **step 범위.** `step_attachment::step_at(문서, 줄)`은 그 줄을 담는 가장 안쪽의 `step` 블록이다. test 안의 step만이고, 그 밖의 줄(머리 줄, setup, teardown, step 사이의 줄)은 `None`이다. `StepRange`는 test의 제목, step의 제목(없으면 `None`), `step` 줄의 `LineId`, 첫 줄과 끝 줄(1부터), 바이트 범위다. 범위는 검토 단위와 같은 `hbs_script::review_blocks`의 것이다: 그 step에 붙은 위 주석, 그 줄들, 끝 줄의 줄 끝.
 - **사본.** `StepAttachment::new(원본, 범위, 파일 이름)`의 사본은 첫 줄 하나와 그 범위의 바이트 그대로다. 첫 줄은 스크립트 주석이고 에이전트에게 쓰는 글이라 영어다: `# hbstudio: lines <a>-<b> of <파일> (test <T>, step <S>), base <원본의 다이제스트>. The lines below this one take the place of those lines. Keep this line as it is.` 제목 없는 step은 `untitled step`이다. 첫 줄의 줄 끝은 step의 첫 줄을 따른다(CRLF 또는 LF). 사본의 이름은 `step_attachment::copy_name`의 `<줄기>.lines-<a>-<b><.확장자>`다.
 - **되돌려 놓기.** `StepAttachment::whole(제안)`은 사본의 제안을 문서 전체의 제안으로 바꾼다: 기준은 원본이고, 대상은 원본의 그 범위 자리에 사본의 첫 줄 아래 바이트를 넣은 것이다(`merge`). 그래서 검토는 지금처럼 문서 전체를 step 단위로 본다(조각과 반영). 범위가 줄 끝으로 끝났는데 사본의 마지막 줄에 줄 끝이 없으면 범위의 줄 끝으로 닫는다. 그래야 범위 다음 줄이 제 줄로 남는다. 첫 줄이 바뀐 사본은 거부한다: `사본의 step 범위 첫 줄이 바뀜` / `The first line of the step range copy changed`. 이 사본이 아닌 바이트의 제안은 `낡음`이다.
-- **열지 않은 파일.** `unopened::read_unopened(경로)`는 IO 계층(`hbs_files::read_limited_exact`)으로 `ATTACHMENT_LIMITS` 아래에서 읽는다. 그 한도는 탭이 여는 문서의 한도(`hbs_workspace::DOCUMENT_MAX_BYTES`, `LINE_MAX_BYTES`)와 같은 두 수다. 열린 문서가 아닌 첨부도 같은 한도를 받는다. 잘라서 읽지 않는다. 거부의 글은 셋이다: 한도를 넘으면 `쓸 수 없음(입력 한도): 크기 <n>바이트, 한도 <m>바이트`(줄이면 `<l>행 길이 …`), UTF-8이 아니면 `UTF-8이 아님: <n>바이트째`, 읽지 못하면 `파일을 읽지 못함 · <시스템의 글>`. 돌려주는 `UnopenedFile`은 글, 바이트의 다이제스트, 그 글로 만든 버퍼의 판이다. 이 판은 그 버퍼 밖에서 뜻이 없다. 조립은 첨부를 판이 아니라 바이트로 문서에 묶는다.
+- **열지 않은 파일.** `unopened::read_unopened(경로)`는 IO 계층(`hbs_files::read_limited_exact`)으로 `ATTACHMENT_LIMITS` 아래에서 읽는다. 그 한도는 탭이 여는 문서의 한도(`hbs_workspace::DOCUMENT_MAX_BYTES`, `LINE_MAX_BYTES`)와 같은 두 수다. 열린 문서가 아닌 첨부도 같은 한도를 받는다. 잘라서 읽지 않는다. 거부의 글은 셋이다: 한도를 넘으면 `쓸 수 없음(입력 한도): 크기 <n>바이트, 한도 <m>바이트`(줄이면 `<l>행 길이 …`), UTF-8이 아니면 `UTF-8이 아님: <n>바이트째`, 읽지 못하면 `파일을 읽지 못함 · <시스템의 글>`. `<시스템의 글>`은 운영체제의 오류 코드가 있을 때만 그 글이고, 코드가 없으면(표준 라이브러리나 앱이 지은 영어 글) 두 언어의 `시스템의 글 없음` / `No system text`다(판정 J85, J106, 꾸러미 BB3-FIX-TAIL. 앞 판은 코드가 없어도 그 오류의 영어 글을 실었다). 돌려주는 `UnopenedFile`은 글, 바이트의 다이제스트, 그 글로 만든 버퍼의 판이다. 이 판은 그 버퍼 밖에서 뜻이 없다. 조립은 첨부를 판이 아니라 바이트로 문서에 묶는다.
 - **판 바꾸기.** `ReviewedDocument::measured_in(판)`은 같은 기준 바이트의 같은 검토를 다른 버퍼의 판으로 잰 것이다. 열지 않은 파일의 검토를, 같은 바이트로 그 파일을 연 탭의 문서에 묶을 때 쓴다. 바이트가 같은지는 부르는 쪽이 본다.
 - 시험: `src/step_attachment/tests.rs`의 `the_step_of_a_selected_line_is_its_innermost_step_with_its_test_lines_and_bytes`, `the_copy_is_one_first_line_and_the_step_bytes_and_the_edit_goes_back_in_place`, `a_crlf_step_keeps_its_line_endings`, `the_copy_name_holds_the_lines`. 읽기와 한도, 대역 에이전트에 가는 사본은 `hbstudio`의 `tests/fx_ai`가 본다.
 
@@ -238,3 +238,18 @@ impl Assist {
 ### 대화의 말머리 (ADR 0054, J38)
 
 사람이 보낸 말과 ACP의 사람 발화는 `You` / `나`로 표시한다. 응답 행의 두 언어 말머리는 그 요청을 승인했을 때의 제공자 이름이다. 요청 밖의 세션 알림은 확인한 같은 세션의 이름을 사용한다. 제공자를 모르는 발화는 `Unknown` / `알 수 없음`을 사용한다. 생각, 도구 보고, 권한 요청, 호스트 메시지는 각각의 말머리를 유지한다. 이후의 제공자 선택은 이미 발행한 행의 말머리를 바꾸지 않는다.
+
+## 꾸러미 BB3-FIX-TAIL: 실패한 파일 걸음의 원인 (판정 J85, J106)
+
+- **원인의 글.** 파일 걸음이 실패한 원인은 운영체제의 오류 코드가 있을 때만 그 시스템의 글이다. 앞뒤 공백을 지우고, 비었으면 `시스템 오류 {code}`다. 두 언어에서 같다.
+  - 코드가 없으면 시스템이 준 오류가 아니다(표준 라이브러리나 `hbs_agent`가 지은 영어 글). 원인은 두 언어의 `시스템의 글 없음` / `No system text`다.
+  - 비공개 `host_message::io_cause_in`이 짓는다. `hbs_workspace`의 `document_words::io_text_in`과 같은 규칙이다.
+  - 앞 판은 코드와 상관없이 `hbs_agent::IoFailure::message`를 그대로 실었다.
+- **쓰는 곳.**
+  - 열지 않은 파일의 읽기(`unopened::read_unopened`): `파일을 읽지 못함 · {원인}`
+  - 대화 작업 폴더의 입출력 오류(`peer::workspace_error`): `작업 폴더 입출력 오류 · {경로} · {원인}`. 사본의 준비, 회수, 정리, 지식 사본, 조작 표의 실패가 이것으로 보인다.
+  - 읽지 못한 사본의 검토 거부: 같은 글이다.
+- **검토 거부의 갈래 `ReviewRefusal::Workspace(Box<hbs_agent::WorkspaceError>)`.** 상자에 담아 다른 거부의 크기를 늘리지 않는다. 회수한 사본을 읽지 못한 거부(`peer::collected_proposal`의 `DocumentResult::Unreadable`)는 이제 미리 지은 글(`Explained`)이 아니라 그 오류 값이다. 원인이 두 언어의 고정 낱말일 수 있어서다. 그 글(`refusal_message`)은 대화 알림의 `workspace_error`와 같다.
+- **시험.**
+  - `src/peer.rs`의 `a_workspace_failure_says_the_systems_text_or_no_system_text`: 코드 있음, 표준 라이브러리 오류, 앱의 오류를 두 언어로 본다. 대화 알림과 검토 행이 같은 글인지도 본다.
+  - `src/unopened.rs`의 `a_file_not_read_says_the_systems_text_or_no_system_text`: 없는 파일은 운영체제의 글이고, NUL이 든 경로는 `시스템의 글 없음`이다.

@@ -60,6 +60,19 @@ impl HostMessage {
             login: None,
         }
     }
+    /// [`Self::detail`] with the raw words `raw` gives in each language: a raw text that holds a
+    /// fixed word of its own (`시스템의 글 없음`, [`io_cause_in`]).
+    pub(crate) fn detail_in(label: Caption, raw: impl Fn(Language) -> String) -> Self {
+        Self::render(|lang| {
+            let raw = raw(lang);
+            let label = lang.text(label);
+            if raw.is_empty() {
+                label.to_owned()
+            } else {
+                format!("{label} · {raw}")
+            }
+        })
+    }
     pub fn login(agent: crate::Agent, home: Option<&std::path::Path>) -> Self {
         let mut message = Self::detail(
             Caption::new("vendor CLI login required", "벤더 CLI에서 로그인 필요"),
@@ -93,5 +106,23 @@ impl HostMessage {
     }
     pub fn unavailable(&self, lang: Language) -> String {
         hbs_schema::language::unavailable(lang, self.text(lang))
+    }
+}
+
+/// The cause a failed file step is said with in `lang` (judgment J85, `ux.md` 3): with the
+/// system's error code, the system's text without the white space around it (`시스템 오류
+/// {code}` when it is empty), the same in both languages; without a code the error is no
+/// system's (the standard library's or this app's own English), and the cause is `시스템의 글
+/// 없음`, never those words nor the kind's spelling. The rule of `hbs_workspace`'s
+/// `document_words::io_text_in`.
+pub(crate) fn io_cause_in(lang: Language, failure: &hbs_agent::IoFailure) -> String {
+    let Some(code) = failure.raw_os_error else {
+        return lang.label("No system text", "시스템의 글 없음").to_owned();
+    };
+    let message = failure.message.trim();
+    if message.is_empty() {
+        hbs_schema::human_format!(lang, "System error {code}", "시스템 오류 {code}")
+    } else {
+        message.to_owned()
     }
 }

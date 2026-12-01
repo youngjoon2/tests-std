@@ -31,6 +31,11 @@ pub enum ReviewRefusal {
     Syntax(Vec<hbs_schema::language::LocalizedText>),
     NoAnalysis(hbs_schema::language::LocalizedText),
     Explained(crate::Caption, String),
+    /// The agent's copy could not be read: the conversation workspace's error, said with its
+    /// caption and its path, and for a failed step the system's text or `시스템의 글 없음`
+    /// (`peer::workspace_raw`, judgment J85). Boxed: the error (a path and the system's text)
+    /// would otherwise make every refusal as large as itself.
+    Workspace(Box<hbs_agent::WorkspaceError>),
     NoSelection,
     UnknownFragment,
     Stale,
