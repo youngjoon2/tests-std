@@ -300,6 +300,9 @@ vocabulary! {
     // Why the conversation's operation channel ended (contract 59, 6); a failed pipe adds `: `
     // and the system's text.
     ChannelClosed => ("Channel closed", "통로가 닫힘"),
+    // The bench setup wizard's Driver step for the type the product's debugger pack templates
+    // implement, while no driver of the registry implements it (package ONB-2, IMP-003).
+    NoDebuggerPack => ("No debugger pack", "디버거 팩 없음"),
 }
 
 /// Render the reason inside the fixed two-language availability label.

@@ -1,7 +1,7 @@
 # Self-tests for tools\gate.ps1, tools\lib\RustScan.cs, tools\lib\links.ps1, tools\lib\tokens.ps1, tools\lib\TokenNative.cs
 # (the job object and the helper of tools\cargo.cmd), tools\cargo.ps1, tools\cargo.cmd, tools\third-party.ps1,
-# tools\vendor.ps1, ops\env.cmd, ops\setup.cmd, ops\build-app.ps1, ops\build-app.cmd, ops\hooks\pre-commit and
-# ops\worktree.ps1.
+# tools\vendor.ps1, ops\env.cmd, ops\setup.cmd, ops\build-app.ps1, ops\build-app.cmd, ops\package-app.ps1,
+# ops\package-app.cmd, ops\hooks\pre-commit and ops\worktree.ps1.
 # Run .\ops\env.ps1 first, then:
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
@@ -1635,7 +1635,7 @@ function New-CmdFixture {
     $base = Join-Path $script:Root 'cmd x (y)'
     $repo = Join-Path $base 'repo'
     New-FixtureRepo $repo
-    foreach ($relative in @('ops\env.cmd', 'ops\env.ps1', 'ops\setup.cmd', 'ops\build-app.cmd', 'ops\build-app.ps1', 'ops\hooks\pre-commit', 'tools\cargo.cmd', 'tools\cargo.ps1', 'tools\lib\TokenNative.cs', 'tools\lib\tokens.ps1')) {
+    foreach ($relative in @('ops\env.cmd', 'ops\env.ps1', 'ops\setup.cmd', 'ops\build-app.cmd', 'ops\build-app.ps1', 'ops\package-app.cmd', 'ops\package-app.ps1', 'ops\hooks\pre-commit', 'tools\cargo.cmd', 'tools\cargo.ps1', 'tools\lib\TokenNative.cs', 'tools\lib\tokens.ps1')) {
         $target = Join-Path $repo $relative
         [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
         [IO.File]::Copy((Join-Path $script:Repo $relative), $target)
@@ -1643,7 +1643,8 @@ function New-CmdFixture {
     # What ops\build-app.ps1 and ops\build-app.cmd copy into the app folder.
     foreach ($folder in @('packs', 'templates')) { Copy-Tree (Join-Path $script:Repo $folder) (Join-Path $repo $folder) }
     Write-Text (Join-Path $repo '.gitignore') "target/`n"
-    Write-Text (Join-Path $repo 'Cargo.toml') "[workspace]`nresolver = `"2`"`nmembers = [`"argdump`"]`n"
+    # The version ops\package-app.ps1 and ops\package-app.cmd name the ZIP by.
+    Write-Text (Join-Path $repo 'Cargo.toml') "[workspace]`nresolver = `"2`"`nmembers = [`"argdump`"]`n`n[workspace.package]`nversion = `"7.8.9`"`n"
     Write-Text (Join-Path $repo 'argdump\Cargo.toml') "[package]`nname = `"argdump`"`nversion = `"0.1.0`"`nedition = `"2021`"`npublish = false`n"
     Write-Text (Join-Path $repo 'argdump\src\main.rs') @'
 //! Fixture program of tools/test-gate.ps1: prints each argument as UTF-16 code units in hex.
@@ -1695,7 +1696,7 @@ function Test-CmdStatic {
     $source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'lib\TokenNative.cs'))
     $regions = [regex]::Matches($source, '(?s)#if HBS_CARGO_EXE(.*?)#endif')
     foreach ($region in $regions) { if ($region.Groups[1].Value -match '(?i)powershell|pwsh') { $hits += 'lib\TokenNative.cs (HBS_CARGO_EXE)' } }
-    Record 'cmd-scripts-name-no-powershell' ($names -ceq 'build-app.cmd,cargo.cmd,env.cmd,setup.cmd' -and $regions.Count -eq 2 -and $hits.Count -eq 0) "scripts: $names; helper regions: $($regions.Count); naming PowerShell: $($hits -join ', ')"
+    Record 'cmd-scripts-name-no-powershell' ($names -ceq 'build-app.cmd,cargo.cmd,env.cmd,package-app.cmd,setup.cmd' -and $regions.Count -eq 2 -and $hits.Count -eq 0) "scripts: $names; helper regions: $($regions.Count); naming PowerShell: $($hits -join ', ')"
 }
 
 function Test-EnvCmd($Fixture) {
@@ -2777,35 +2778,128 @@ function Get-NoticeListing($Notices) {
     return ,([string[]]@($items))
 }
 
-function Get-AppProblems([string]$App, $Layout, [string]$Release, $Notices) {
+function Read-DebuggerDrivers([string]$Root) {
+    # The debugger drivers each app folder script copies into the folder of a debugger pack
+    # template (ops\build-app.ps1 $debuggerDrivers, ops\build-app.cmd _hbs_debuggers): Ps1 and Cmd,
+    # each a list of { Package; Bin; Template } in the script's order ($null for a script whose
+    # list is not read), and Problems.
+    $problems = New-Object 'Collections.Generic.List[string]'
+    $result = [pscustomobject]@{ Ps1 = $null; Cmd = $null; Problems = $problems }
+    $text = [IO.File]::ReadAllText((Join-Path $Root 'ops\build-app.ps1'))
+    $blocks = [regex]::Matches($text, '(?ms)^\$debuggerDrivers = @\(\r?\n(?<body>.*?)^\)')
+    if ($blocks.Count -ne 1) { $problems.Add("ops/build-app.ps1 lists its debugger drivers (`$debuggerDrivers = @( ... )) $($blocks.Count) time(s), not once") }
+    else {
+        $entry = New-Object Text.RegularExpressions.Regex("^\s*\[pscustomobject\]@\{\s*Package\s*=\s*'(?<p>[^']+)'\s*;\s*Bin\s*=\s*'(?<b>[^']+)'\s*;\s*Template\s*=\s*'(?<t>[^']+)'\s*\}\s*$")
+        $drivers = @()
+        foreach ($line in ($blocks[0].Groups['body'].Value -split '\r?\n')) {
+            if ($line.Trim().Length -eq 0 -or $line.Trim().StartsWith('#', [StringComparison]::Ordinal)) { continue }
+            $m = $entry.Match($line)
+            if ($m.Success) { $drivers += [pscustomobject]@{ Package = $m.Groups['p'].Value; Bin = $m.Groups['b'].Value; Template = $m.Groups['t'].Value } }
+            else { $problems.Add("ops/build-app.ps1 has a line in its list of debugger drivers that is not read: $($line.Trim())") }
+        }
+        $result.Ps1 = $drivers
+    }
+    $text = [IO.File]::ReadAllText((Join-Path $Root 'ops\build-app.cmd'))
+    $found = [regex]::Matches($text, '(?m)^set "_hbs_debuggers=(?<v>[^"\r\n]*)"\r?$')
+    if ($found.Count -ne 1) { $problems.Add("ops/build-app.cmd sets _hbs_debuggers $($found.Count) time(s), not once") }
+    else {
+        $drivers = @()
+        foreach ($triple in @($found[0].Groups['v'].Value.Split([char[]]@(' ', "`t"), [StringSplitOptions]::RemoveEmptyEntries))) {
+            $parts = $triple.Split(':')
+            if ($parts.Count -ne 3 -or @($parts | Where-Object { $_.Length -eq 0 }).Count -gt 0) { $problems.Add("ops/build-app.cmd names the debugger driver '$triple', not <package>:<bin>:<template>"); continue }
+            $drivers += [pscustomobject]@{ Package = $parts[0]; Bin = $parts[1]; Template = $parts[2] }
+        }
+        $result.Cmd = $drivers
+    }
+    return $result
+}
+
+function Get-TemplateProblems($Drivers, $Layout, [string]$Root, [string[]]$Files) {
+    # How the debugger drivers $Drivers (Read-DebuggerDrivers) differ from the workspace and the
+    # templates of the tree $Root (its files $Files, repository paths): each bin target belongs to
+    # its package (cargo metadata, $Layout.Bins); each template is a folder of templates\ whose
+    # pack.toml lists <bin>.exe in files and runs it (run = { program = "<bin>.exe" }); and every
+    # template whose pack.toml runs an executable that a bin target of the workspace builds is one
+    # of $Drivers, with that bin. No bin or template twice.
+    $problems = @()
+    $bins = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    $templates = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($driver in @($Drivers)) {
+        if (-not $bins.Add($driver.Bin)) { $problems += "the debugger driver $($driver.Bin) is listed twice" }
+        if (-not $templates.Add($driver.Template)) { $problems += "the template $($driver.Template) is named for two debugger drivers" }
+        $owner = $null
+        if (-not $Layout.Bins.TryGetValue([string]$driver.Bin, [ref]$owner)) { $problems += "no bin target of the workspace builds $($driver.Bin).exe" }
+        elseif (-not [string]::Equals($owner, [string]$driver.Package, [StringComparison]::Ordinal)) { $problems += "the bin target $($driver.Bin) belongs to $owner, not $($driver.Package)" }
+        $manifest = "templates/$($driver.Template)/pack.toml"
+        if ([Array]::IndexOf([string[]]$Files, $manifest) -lt 0) { $problems += "the tree has no $manifest"; continue }
+        $text = [IO.File]::ReadAllText((Join-Path $Root $manifest.Replace('/', '\')))
+        $exe = [regex]::Escape("`"$($driver.Bin).exe`"")
+        if ($text -cnotmatch "(?m)^files = \[[^\]\r\n]*$exe") { $problems += "$manifest does not list $($driver.Bin).exe in files" }
+        if ($text -cnotmatch "(?m)^run = \{ program = $exe \}\r?$") { $problems += "$manifest does not run $($driver.Bin).exe" }
+    }
+    foreach ($manifest in @($Files | Where-Object { $_ -cmatch '^templates/[^/]+/pack\.toml$' })) {
+        $text = [IO.File]::ReadAllText((Join-Path $Root $manifest.Replace('/', '\')))
+        foreach ($run in [regex]::Matches($text, '(?m)^run = \{ program = "(?<p>[^"]+)\.exe" \}\r?$')) {
+            $template = $manifest.Split('/')[1]
+            if ($Layout.Bins.ContainsKey($run.Groups['p'].Value) -and @(@($Drivers) | Where-Object { $_.Template -ceq $template -and $_.Bin -ceq $run.Groups['p'].Value }).Count -eq 0) {
+                $problems += "$manifest runs $($run.Groups['p'].Value).exe, a bin target of the workspace, and no debugger driver of the scripts puts it there"
+            }
+        }
+    }
+    return $problems
+}
+
+# The text of DEV-BUILD.txt in the app folder of a dev build (both scripts write these bytes).
+$script:DevMarkerText = "dev build: this app folder was laid out from the dev profile of cargo, target\debug\`r`nfor checks on this PC only, not for distribution`r`nops\package-app.ps1 and ops\package-app.cmd pack a release build`r`n"
+
+function Get-AppProblems([string]$App, $Layout, [string]$Output, $Notices, $Drivers, [string]$Marker) {
     # How the app folder $App differs from the layout the code finds and the notices of the policy
-    # entry ($Notices, Get-AppNotices): names, kinds, the built files, the copied folders and the
-    # notices with their bytes.
+    # entry ($Notices, Get-AppNotices): names, kinds, the built files of the build's output folder
+    # $Output, the copied folders and the notices with their bytes. templates\ is the tree's
+    # templates\ with each debugger driver of $Drivers (Read-DebuggerDrivers) in its template's
+    # folder, the bytes of <Output>\<bin>.exe. $Marker: the text DEV-BUILD.txt holds in a dev build;
+    # '' for a release build, whose folder has no such file.
     if (-not (Test-Path -LiteralPath $App -PathType Container)) { return @('there is no target\app\') }
     $problems = @()
     $actual = [string[]]@([IO.Directory]::GetFileSystemEntries($App) | ForEach-Object { [IO.Path]::GetFileName($_) })
     $expected = [string[]]@(@($Layout.Entries | ForEach-Object { $_.Name }) + @($Notices.Folder))
+    if ($Marker) { $expected += 'DEV-BUILD.txt' }
     foreach ($name in $expected) { if ([Array]::IndexOf($actual, $name) -lt 0) { $problems += "it lacks $name" } }
     foreach ($name in $actual) { if ([Array]::IndexOf($expected, $name) -lt 0) { $problems += "it holds $name, which the code does not find" } }
-    foreach ($entry in $Layout.Entries) {
-        $path = Join-Path $App $entry.Name
-        if ($entry.Kind -eq 'file') {
-            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
-            $built = Join-Path $Release $entry.Name
-            if (-not (Test-Path -LiteralPath $built -PathType Leaf) -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) -cne [Convert]::ToBase64String([IO.File]::ReadAllBytes($built))) {
-                $problems += "$($entry.Name) is not the built target\release\$($entry.Name)"
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        foreach ($entry in $Layout.Entries) {
+            $path = Join-Path $App $entry.Name
+            if ($entry.Kind -eq 'file') {
+                if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+                $built = Join-Path $Output $entry.Name
+                if (-not (Test-Path -LiteralPath $built -PathType Leaf) -or [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) -cne [Convert]::ToBase64String([IO.File]::ReadAllBytes($built))) {
+                    $problems += "$($entry.Name) is not the built $built"
+                }
+            } elseif (Test-Path -LiteralPath $path -PathType Container) {
+                if (-not $entry.From) { continue }
+                $got = Get-Listing $path
+                $want = Get-Listing (Join-Path $script:Repo $entry.From)
+                if ([string]::Equals($entry.Name, 'templates', [StringComparison]::Ordinal)) {
+                    foreach ($driver in @($Drivers)) {
+                        $built = Join-Path $Output ($driver.Bin + '.exe')
+                        if (Test-Path -LiteralPath $built -PathType Leaf) {
+                            $want = @($want) + @("$($driver.Template)\$($driver.Bin).exe " + [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($built))).Replace('-', ''))
+                        } else {
+                            $problems += "there is no built $built"
+                        }
+                    }
+                    $want = [string[]]$want
+                    [Array]::Sort($want, [StringComparer]::Ordinal)
+                }
+                if (-not (Test-SameList $got $want)) {
+                    $problems += "$($entry.Name)\ is not a copy of the repository's $($entry.From)\ (with the debugger drivers in their templates' folders) ($($got.Count) entries, $($want.Count) wanted)"
+                }
+            } else {
+                $problems += "$($entry.Name) is not a folder"
             }
-        } elseif (Test-Path -LiteralPath $path -PathType Container) {
-            if (-not $entry.From) { continue }
-            $got = Get-Listing $path
-            $want = Get-Listing (Join-Path $script:Repo $entry.From)
-            if (-not (Test-SameList $got $want)) {
-                $problems += "$($entry.Name)\ is not a copy of the repository's $($entry.From)\ ($($got.Count) entries, $($want.Count) wanted)"
-            }
-        } else {
-            $problems += "$($entry.Name) is not a folder"
         }
-    }
+    } finally { $sha.Dispose() }
     foreach ($id in $Layout.PackIds) {
         if (-not (Test-Path -LiteralPath (Join-Path $App "$($Layout.Packs)\$id\pack.toml") -PathType Leaf)) { $problems += "it lacks the product pack $($Layout.Packs)\$id\pack.toml" }
     }
@@ -2819,17 +2913,26 @@ function Get-AppProblems([string]$App, $Layout, [string]$Release, $Notices) {
     } else {
         $problems += "$($Notices.Folder) is not a folder"
     }
+    $markerPath = Join-Path $App 'DEV-BUILD.txt'
+    if ($Marker -and (Test-Path -LiteralPath $markerPath -PathType Leaf)) {
+        $bytes = [IO.File]::ReadAllBytes($markerPath)
+        if ([Convert]::ToBase64String($bytes) -cne [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($Marker))) {
+            $problems += "DEV-BUILD.txt holds other bytes: '$([Text.Encoding]::ASCII.GetString($bytes))'"
+        }
+    }
     return $problems
 }
 
-function Get-BuildCallProblems($Calls, $Layout) {
-    # How the one cargo start differs from a release build of the bin targets that make the layout's
-    # executables, each with its package.
+function Get-BuildCallProblems($Calls, $Layout, $Drivers, [bool]$Dev) {
+    # How the one cargo start differs from a release build (a dev build: $Dev) of the bin targets
+    # that make the layout's executables and the debugger drivers $Drivers, each with its package.
     $Calls = @($Calls)
     if ($Calls.Count -ne 1) { return @("cargo started $($Calls.Count) time(s), not once") }
     $arguments = [string[]]@($Calls[0].Arguments)
     $problems = @()
-    $head = @('build', '-j', [string]$HbsCargoJobs, '--release', '--locked')
+    $head = @('build', '-j', [string]$HbsCargoJobs)
+    if (-not $Dev) { $head += '--release' }
+    $head += '--locked'
     if ($arguments.Count -lt $head.Count -or -not (Test-SameList ([string[]]$arguments[0..($head.Count - 1)]) $head)) { $problems += "cargo got $(Format-Items $arguments)" }
     $packages = @(); $bins = @(); $other = @()
     for ($k = $head.Count; $k -lt $arguments.Count; $k++) {
@@ -2844,33 +2947,56 @@ function Get-BuildCallProblems($Calls, $Layout) {
         $wantBins += $bin
         $wantPackages += $Layout.Bins[$bin]
     }
+    foreach ($driver in @($Drivers)) { $wantBins += $driver.Bin; $wantPackages += $driver.Package }
     if (-not (Test-SameList (Get-OrdinalSet $bins) (Get-OrdinalSet $wantBins)) -or $bins.Count -ne (Get-OrdinalSet $bins).Count) { $problems += "cargo built the bins $(Format-Items $bins), not $(Format-Items (Get-OrdinalSet $wantBins))" }
     if (-not (Test-SameList (Get-OrdinalSet $packages) (Get-OrdinalSet $wantPackages))) { $problems += "cargo built the packages $(Format-Items $packages), not $(Format-Items (Get-OrdinalSet $wantPackages))" }
     if ($other.Count -gt 0) { $problems += "cargo got other arguments too: $(Format-Items $other)" }
     return $problems
 }
 
-function Invoke-BuildApp([string]$Shell, $Fixture, [string[]]$Arguments, [hashtable]$Environment, [string]$LogName) {
-    # One run of ops\build-app.<Shell> of the fixture, from a folder below the tree's root: its exit
-    # code, its output, its last [build-app] line and (cmd) the calling session's folder after it.
+function Invoke-OpsScript([string]$Name, [string]$Shell, $Fixture, [string[]]$Arguments, [hashtable]$Environment, [string]$LogName) {
+    # One run of ops\<Name>.<Shell> of the fixture, from a folder below the tree's root: its exit
+    # code, its output, its last [<Name>] line and (cmd) the calling session's folder after it.
     $cwd = Join-Path $Fixture.Repo 'sub dir'
     [void][IO.Directory]::CreateDirectory($cwd)
     $after = $cwd
     if ($Shell -eq 'ps1') {
-        $run = Invoke-PsFile (Join-Path $Fixture.Repo 'ops\build-app.ps1') $Arguments $cwd $Environment $LogName
+        $run = Invoke-PsFile (Join-Path $Fixture.Repo "ops\$Name.ps1") $Arguments $cwd $Environment $LogName
         $code = $run.Code
     } else {
-        $line = '"' + (Join-Path $Fixture.Repo 'ops\build-app.cmd') + '"'
+        $line = '"' + (Join-Path $Fixture.Repo "ops\$Name.cmd") + '"'
         foreach ($argument in $Arguments) { $line += ' ' + $argument }
         $run = Invoke-CmdLine ($line + ' & echo [exit=!errorlevel!] [cwd=!CD!]') $cwd $Environment $LogName -Delayed
         $tail = [regex]::Match($run.Text, '(?m)^\[exit=(\d+)\] \[cwd=(.*?)\] *$')
         $code = -1; $after = ''
         if ($tail.Success) { $code = [int]$tail.Groups[1].Value; $after = $tail.Groups[2].Value }
     }
-    $lines = @($run.Text -split "`n" | Where-Object { $_.StartsWith('[build-app] ', [StringComparison]::Ordinal) })
+    $lines = @($run.Text -split "`n" | Where-Object { $_.StartsWith("[$Name] ", [StringComparison]::Ordinal) })
     $last = ''
     if ($lines.Count -gt 0) { $last = $lines[$lines.Count - 1].TrimEnd() }
     return [pscustomobject]@{ Code = $code; Text = $run.Text; Last = $last; Cwd = $after }
+}
+
+function Invoke-BuildApp([string]$Shell, $Fixture, [string[]]$Arguments, [hashtable]$Environment, [string]$LogName) {
+    return (Invoke-OpsScript 'build-app' $Shell $Fixture $Arguments $Environment $LogName)
+}
+
+function Test-DebuggerLinks($Layout, $Notices, $Drivers) {
+    # The debugger drivers the app folder carries link no external package that the six roots of
+    # the layout do not link: so the license texts of notices\third-party\ (which the gate checks
+    # for those roots) cover them too. cargo tree, offline, as the third-party check reads it.
+    $cargo = Get-RepositoryThirdParty $Layout $Notices
+    $packages = [string[]](Get-OrdinalSet ([string[]]@(@($Drivers) | ForEach-Object { $_.Package })))
+    Push-Location -LiteralPath $script:Repo
+    try {
+        $lines = @(Invoke-HbsCargo -Arguments (Get-ThirdPartyCommand $packages) -LockDir (Get-HbsTokenDir $script:Repo) -Worktree $script:Repo -Capture)
+    } finally { Pop-Location }
+    $problems = New-Object 'Collections.Generic.List[string]'
+    $covered = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($package in @(Read-LinkedPackages $cargo.Lines $cargo.Packages $cargo.Ids $problems)) { [void]$covered.Add("$($package.name) $($package.version) $($package.source)") }
+    $linked = @(Read-LinkedPackages $lines $cargo.Packages $cargo.Ids $problems)
+    $outside = @($linked | Where-Object { -not $covered.Contains("$($_.name) $($_.version) $($_.source)") } | ForEach-Object { "$($_.name) $($_.version)" })
+    Record 'build-app-debugger-drivers-link-only-what-the-notices-cover' ($problems.Count -eq 0 -and $linked.Count -gt 0 -and $covered.Count -gt 0 -and $outside.Count -eq 0) "packages $(Format-Items $packages): $($linked.Count) linked, $($covered.Count) covered; not covered: $(Format-Items $outside); $($problems -join ' | ')"
 }
 
 function Test-BuildApp($Fixture) {
@@ -2884,11 +3010,36 @@ function Test-BuildApp($Fixture) {
     Test-AppFolderCases $inputs @(Get-NoticeInputs $inputs $notices)
     Test-ThirdPartyCases $inputs $layout $notices
 
+    # The debugger drivers: both scripts name the same ones, each a bin of its package that the
+    # pack.toml of its template lists and runs, and every template that runs a workspace bin is
+    # among them (ONB-2, IMP-003).
+    $read = Read-DebuggerDrivers $script:Repo
+    $drivers = $read.Ps1
+    $named = @($read.Problems)
+    if ($null -ne $read.Ps1 -and $null -ne $read.Cmd) {
+        $ps1Names = [string[]]@($read.Ps1 | ForEach-Object { "$($_.Package):$($_.Bin):$($_.Template)" })
+        $cmdNames = [string[]]@($read.Cmd | ForEach-Object { "$($_.Package):$($_.Bin):$($_.Template)" })
+        if (-not (Test-SameList $ps1Names $cmdNames)) { $named += "ops/build-app.ps1 names $(Format-Items $ps1Names), ops/build-app.cmd $(Format-Items $cmdNames)" }
+        $named += @(Get-TemplateProblems $drivers $layout $script:Repo $inputs.Files)
+    }
+    Record 'build-app-debugger-drivers-named-alike-and-run-by-their-templates' ($named.Count -eq 0 -and @($drivers).Count -gt 0) "drivers $(Format-Items @(@($drivers) | ForEach-Object { "$($_.Bin) in templates\$($_.Template)\" })); $($named -join ' | ')"
+    # The same check on a template that runs another bin, and on one that lists none.
+    $other = @(@($drivers) | ForEach-Object { [pscustomobject]@{ Package = $_.Package; Bin = $_.Bin; Template = $_.Template } })
+    if ($other.Count -gt 0) { $other[0].Template = 'ascii_relay' }
+    Assert-AppProblems 'build-app-debugger-driver-in-a-template-that-does-not-run-it' ([pscustomobject]@{ Problems = @(Get-TemplateProblems $other $layout $script:Repo $inputs.Files) }) @(
+        'templates/ascii_relay/pack\.toml does not list hbs-driver-[a-z0-9]+\.exe in files', 'templates/[a-z0-9_]+/pack\.toml runs hbs-driver-[a-z0-9]+\.exe, a bin target of the workspace, and no debugger driver of the scripts puts it there')
+    if ($named.Count -gt 0) { return }
+    Test-DebuggerLinks $layout $notices $drivers
+
     $bin = $Fixture.Bin
     $repo = $Fixture.Repo
     $release = Join-Path $repo 'target\release'
+    $debug = Join-Path $repo 'target\debug'
     $app = Join-Path $repo 'target\app'
-    foreach ($name in @($layout.Bins.Keys)) { Write-Text (Join-Path $release "$name.exe") "stand-in for $name.exe`n" }
+    foreach ($name in @($layout.Bins.Keys)) {
+        Write-Text (Join-Path $release "$name.exe") "stand-in for $name.exe`n"
+        Write-Text (Join-Path $debug "$name.exe") "dev stand-in for $name.exe`n"
+    }
     # The notices the scripts copy, from the repository into the fixture tree, and the folder of
     # the license texts of the linked packages.
     foreach ($notice in @($notices.Files)) {
@@ -2906,6 +3057,7 @@ function Test-BuildApp($Fixture) {
     $outside = Join-Path $Fixture.Base 'outside the app'
     $kept = Join-Path $outside 'keep.txt'
     $okLine = '[build-app] OK: target\app\ is laid out; start target\app\hbstudio.exe'
+    $devLine = '[build-app] OK: target\app\ is laid out from a dev build (not for distribution); start target\app\hbstudio.exe'
 
     $listings = @{}
     foreach ($shell in @('ps1', 'cmd')) {
@@ -2917,7 +3069,7 @@ function Test-BuildApp($Fixture) {
         [void](New-Item -ItemType Junction -Path (Join-Path $app 'link') -Target $outside)
         Clear-Calls $bin
         $run = Invoke-BuildApp $shell $Fixture @() $fakeProfile "build-app-$shell.log"
-        $problems = @(Get-AppProblems $app $layout $release $notices) + @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $layout)
+        $problems = @(Get-AppProblems $app $layout $release $notices $drivers '') + @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $layout $drivers $false)
         Record "build-app-$shell-lays-out-what-the-code-finds" ($run.Code -eq 0 -and $run.Last -ceq $okLine -and $problems.Count -eq 0) "exit $($run.Code); $($problems -join '; '); $($run.Text)"
         Record "build-app-$shell-removes-only-inside-the-app-folder" ((Test-Path -LiteralPath $kept -PathType Leaf) -and -not (Test-Path -LiteralPath (Join-Path $app 'link'))) "kept outside: $(Test-Path -LiteralPath $kept); link left: $(Test-Path -LiteralPath (Join-Path $app 'link'))"
         $listings[$shell] = Get-Listing $app
@@ -2926,10 +3078,28 @@ function Test-BuildApp($Fixture) {
     $same = Test-SameList $listings['ps1'] $listings['cmd']
     Record 'build-app-both-shells-lay-out-the-same-files' ($same -and $listings['ps1'].Count -gt 0) "ps1: $($listings['ps1'].Count) entries, cmd: $($listings['cmd'].Count) entries"
 
+    # The dev build (IMP-013): cargo's dev profile, the executables of target\debug\, the same
+    # layout and DEV-BUILD.txt; a release build after it leaves no DEV-BUILD.txt.
+    $devListings = @{}
+    foreach ($shell in @('ps1', 'cmd')) {
+        Clear-Calls $bin
+        $run = Invoke-BuildApp $shell $Fixture @('dev') $fakeProfile "build-app-$shell-dev.log"
+        $problems = @(Get-AppProblems $app $layout $debug $notices $drivers $script:DevMarkerText) + @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $layout $drivers $true)
+        Record "build-app-$shell-dev-lays-out-a-dev-build-that-says-so" ($run.Code -eq 0 -and $run.Last -ceq $devLine -and $problems.Count -eq 0) "exit $($run.Code); $($problems -join '; '); $($run.Text)"
+        $devListings[$shell] = Get-Listing $app
+        Clear-Calls $bin
+        $run = Invoke-BuildApp $shell $Fixture @() $fakeProfile "build-app-$shell-after-dev.log"
+        $problems = @(Get-AppProblems $app $layout $release $notices $drivers '')
+        Record "build-app-$shell-release-after-dev-holds-no-dev-marker" ($run.Code -eq 0 -and $run.Last -ceq $okLine -and $problems.Count -eq 0 -and (Test-SameList (Get-Listing $app) $listings[$shell])) "exit $($run.Code); $($problems -join '; ')"
+    }
+    Record 'build-app-both-shells-lay-out-the-same-dev-files' ((Test-SameList $devListings['ps1'] $devListings['cmd']) -and $devListings['ps1'].Count -gt $listings['ps1'].Count) "ps1: $($devListings['ps1'].Count) entries, cmd: $($devListings['cmd'].Count) entries"
+
     # The failures leave target\app\ as it was and say why.
     # The last executable of the layout that a bin target builds (so the case runs also while the
     # code names one that none builds, which the cases above report).
     $missing = @($layout.Entries | Where-Object { $_.Kind -eq 'file' -and (Test-Path -LiteralPath (Join-Path $release $_.Name) -PathType Leaf) })[-1].Name
+    $lastDriver = @($drivers)[-1]
+    $refusal = "takes no argument (a release build) or the one argument dev (a dev build)."
     foreach ($shell in @('ps1', 'cmd')) {
         $before = Get-Listing $app
         Set-Reply $bin 'cargo' "when *`nexit 7`n"
@@ -2943,6 +3113,20 @@ function Test-BuildApp($Fixture) {
         [IO.File]::Move((Join-Path $release $missing), $aside)
         try { $run = Invoke-BuildApp $shell $Fixture @() $fakeProfile "build-app-$shell-not-built.log" } finally { [IO.File]::Move($aside, (Join-Path $release $missing)) }
         Record "build-app-$shell-missing-executable-leaves-the-folder" ($run.Code -eq 1 -and $run.Last -ceq "[build-app] FAILED: the build left no target\release\$missing; target\app\ was not changed." -and
+            (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
+
+        # A debugger driver the dev build did not leave, and a template the tree lacks.
+        $driverExe = "$($lastDriver.Bin).exe"
+        $aside = Join-Path $Fixture.Base "$driverExe.aside"
+        [IO.File]::Move((Join-Path $debug $driverExe), $aside)
+        try { $run = Invoke-BuildApp $shell $Fixture @('dev') $fakeProfile "build-app-$shell-no-debugger-driver.log" } finally { [IO.File]::Move($aside, (Join-Path $debug $driverExe)) }
+        Record "build-app-$shell-missing-debugger-driver-leaves-the-folder" ($run.Code -eq 1 -and $run.Last -ceq "[build-app] FAILED: the build left no target\debug\$driverExe; target\app\ was not changed." -and
+            (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
+        $template = "templates\$($lastDriver.Template)\pack.toml"
+        $aside = Join-Path $Fixture.Base 'template.aside'
+        [IO.File]::Move((Join-Path $repo $template), $aside)
+        try { $run = Invoke-BuildApp $shell $Fixture @() $fakeProfile "build-app-$shell-no-template.log" } finally { [IO.File]::Move($aside, (Join-Path $repo $template)) }
+        Record "build-app-$shell-missing-debugger-template-leaves-the-folder" ($run.Code -eq 1 -and $run.Last -ceq "[build-app] FAILED: this tree has no file $template; target\app\ was not changed." -and
             (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
 
         # A notice the tree lacks: the run says which and leaves target\app\ as it was.
@@ -2967,18 +3151,178 @@ function Test-BuildApp($Fixture) {
         Record "build-app-$shell-shell-check-refusal-builds-nothing" ($run.Code -eq 1 -and $run.Last.StartsWith('[build-app] REFUSED: ', [StringComparison]::Ordinal) -and $run.Last.EndsWith('; nothing was built.', [StringComparison]::Ordinal) -and
             $run.Text -match 'Wrong toolchain \(release: 1\.98\.1 / host: x86_64-pc-windows-gnu\)' -and @(Get-Calls $bin 'cargo').Count -eq 0 -and (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
 
-        Clear-Calls $bin
-        $run = Invoke-BuildApp $shell $Fixture @('now') $fakeProfile "build-app-$shell-argument.log"
-        Record "build-app-$shell-takes-no-argument" ($run.Code -eq 2 -and $run.Last -ceq "[build-app] REFUSED: ops\build-app.$shell takes no argument." -and
-            @(Get-Calls $bin 'cargo').Count -eq 0 -and @(Get-Calls $bin 'rustc').Count -eq 0 -and (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
-
-        # An empty argument ("") is one too, in both shells (review FN-F19: cmd.exe's %~1 drops
-        # its quotes, so the .cmd took it for none and built).
-        Clear-Calls $bin
-        $run = Invoke-BuildApp $shell $Fixture @('""') $fakeProfile "build-app-$shell-empty-argument.log"
-        Record "build-app-$shell-takes-no-empty-argument" ($run.Code -eq 2 -and $run.Last -ceq "[build-app] REFUSED: ops\build-app.$shell takes no argument." -and
-            @(Get-Calls $bin 'cargo').Count -eq 0 -and @(Get-Calls $bin 'rustc').Count -eq 0 -and (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
+        # Another argument than dev is refused before anything runs: a word, an empty argument (""),
+        # dev in other letters, and anything after dev, an empty one too (review FN-F19: cmd.exe's
+        # %~1 drops the quotes of "", so the .cmd once took it for none and built).
+        foreach ($case in @(
+                [pscustomobject]@{ Name = "build-app-$shell-takes-no-argument"; Arguments = @('now') }
+                [pscustomobject]@{ Name = "build-app-$shell-takes-no-empty-argument"; Arguments = @('""') }
+                [pscustomobject]@{ Name = "build-app-$shell-takes-dev-in-lower-case-only"; Arguments = @('DEV') }
+                [pscustomobject]@{ Name = "build-app-$shell-takes-nothing-after-dev"; Arguments = @('dev', 'dev') }
+                [pscustomobject]@{ Name = "build-app-$shell-takes-no-empty-argument-after-dev"; Arguments = @('dev', '""') })) {
+            Clear-Calls $bin
+            $run = Invoke-BuildApp $shell $Fixture $case.Arguments $fakeProfile "$($case.Name).log"
+            Record $case.Name ($run.Code -eq 2 -and $run.Last -ceq "[build-app] REFUSED: ops\build-app.$shell $refusal" -and
+                @(Get-Calls $bin 'cargo').Count -eq 0 -and @(Get-Calls $bin 'rustc').Count -eq 0 -and (Test-SameList (Get-Listing $app) $before)) "exit $($run.Code): $($run.Text)"
+        }
     }
+    Test-PackageApp $Fixture $layout $notices $drivers
+}
+
+function Get-ZipListing([string]$Zip) {
+    # The files of the ZIP $Zip as Get-Listing gives a folder's files (the path with \ and the
+    # SHA-256), in ordinal order (Files), and the names of all its entries as written (Names).
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $files = New-Object 'Collections.Generic.List[string]'
+    $names = New-Object 'Collections.Generic.List[string]'
+    $archive = [IO.Compression.ZipFile]::OpenRead($Zip)
+    try {
+        foreach ($entry in $archive.Entries) {
+            $names.Add($entry.FullName)
+            if ($entry.FullName.EndsWith('/', [StringComparison]::Ordinal)) { continue }
+            $stream = $entry.Open()
+            try { $hash = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') } finally { $stream.Dispose() }
+            $files.Add($entry.FullName.Replace('/', '\') + ' ' + $hash)
+        }
+    } finally {
+        $archive.Dispose()
+        $sha.Dispose()
+    }
+    $array = $files.ToArray()
+    [Array]::Sort($array, [StringComparer]::Ordinal)
+    return [pscustomobject]@{ Files = [string[]]$array; Names = [string[]]$names.ToArray() }
+}
+
+function Get-FileListing([string]$Dir) {
+    # The files of Get-Listing $Dir (no folder lines).
+    $all = Get-Listing $Dir
+    return ,([string[]]@($all | Where-Object { -not $_.EndsWith('\', [StringComparison]::Ordinal) }))
+}
+
+function Test-PackageApp($Fixture, $Layout, $Notices, $Drivers) {
+    # ops\package-app.ps1 and ops\package-app.cmd (IMP-013, decision C of J112) in the cmd.exe
+    # fixture after the build-app cases: each builds the release app folder through its build-app
+    # (stand-in cargo), names the ZIP by the version of the fixture's Cargo.toml (7.8.9), writes it
+    # and its SHA-256, unpacks it into target\dist\check\ and starts hbs.exe help there (the
+    # stand-in program records the start). The ZIP holds the files of target\app\ with their
+    # bytes, never a dev build's folder.
+    $bin = $Fixture.Bin
+    $repo = $Fixture.Repo
+    $release = Join-Path $repo 'target\release'
+    $app = Join-Path $repo 'target\app'
+    $dist = Join-Path $repo 'target\dist'
+    $check = Join-Path $dist 'check'
+    $manifest = Join-Path $repo 'Cargo.toml'
+    $original = [IO.File]::ReadAllText($manifest)
+    $fakeProfile = @{ USERPROFILE = $Fixture.Profile }
+    # hbs.exe of the build: a program that runs, so that the check can start it; and one that
+    # runs and ends with exit 3.
+    $hbs = Join-Path $release 'hbs.exe'
+    $textHbs = [IO.File]::ReadAllBytes($hbs)
+    [IO.File]::Copy($script:StandInExe, $hbs, $true)
+    $failing = Join-Path $Fixture.Base 'standin\exit3.exe'
+    Write-Text (Join-Path $Fixture.Base 'standin\exit3.cs') "// Fixture program of tools/test-gate.ps1: ends with exit 3.`npublic static class ExitThree { public static int Main() { return 3; } }`n"
+    $built = Invoke-Native $script:Csc @('/nologo', '/noconfig', "/out:$failing", (Join-Path $Fixture.Base 'standin\exit3.cs')) 'package-app-exit3-build.log'
+    if ($built.Code -ne 0) { throw "The exit-3 program did not build: $($built.Text)" }
+    Set-Reply $bin 'cargo' "when *`nexit 0`n"
+    $zips = @{}
+    try {
+        foreach ($shell in @('ps1', 'cmd')) {
+            $version = '7.8.9'
+            $name = "hbstudio-$version.zip"
+            $zip = Join-Path $dist $name
+            # A dev build's app folder first: packing replaces it with a release build.
+            $dev = Invoke-BuildApp $shell $Fixture @('dev') $fakeProfile "package-app-$shell-dev-first.log"
+            Clear-Calls $bin
+            $run = Invoke-OpsScript 'package-app' $shell $Fixture @() $fakeProfile "package-app-$shell.log"
+            $problems = @()
+            if ($dev.Code -ne 0) { $problems += "the dev build before it failed: $($dev.Text)" }
+            $appFiles = Get-FileListing $app
+            if (Test-Path -LiteralPath $zip -PathType Leaf) {
+                $listing = Get-ZipListing $zip
+                if (-not (Test-SameList $listing.Files $appFiles)) { $problems += "the ZIP's files are not those of target\app\ ($($listing.Files.Count) and $($appFiles.Count))" }
+                if (@($listing.Names | Where-Object { $_.Contains('\') }).Count -gt 0) { $problems += "an entry name holds \: $(Format-Items $listing.Names)" }
+                if (@($listing.Files | Where-Object { $_.StartsWith('DEV-BUILD.txt ', [StringComparison]::Ordinal) }).Count -gt 0) { $problems += 'the ZIP holds DEV-BUILD.txt' }
+                $want = (Get-Sha256Hex $zip) + "  $name"
+                $sums = "$zip.sha256"
+                if (-not (Test-Path -LiteralPath $sums -PathType Leaf)) { $problems += "there is no $name.sha256" }
+                elseif ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($sums)) -cne $want) { $problems += "$name.sha256 holds '$([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($sums)))', not '$want'" }
+                $zips[$shell] = $listing.Files
+            } else {
+                $problems += "there is no target\dist\$name"
+            }
+            $problems += @(Get-AppProblems $app $Layout $release $Notices $Drivers '')
+            $problems += @(Get-BuildCallProblems @(Get-Calls $bin 'cargo') $Layout $Drivers $false)
+            # The unpacked copy: the files of target\app\ (and the stand-in's record of its start),
+            # where hbs.exe help was started once, in that folder.
+            if (Test-Path -LiteralPath $check -PathType Container) {
+                $checkFiles = Get-FileListing $check
+                $unpacked = [string[]]@($checkFiles | Where-Object { -not $_.StartsWith('calls\', [StringComparison]::Ordinal) })
+                if (-not (Test-SameList $unpacked $appFiles)) { $problems += "target\dist\check\ holds $($unpacked.Count) files, not the $($appFiles.Count) of target\app\" }
+                $helped = @(Get-Calls $check 'hbs')
+                if ($helped.Count -ne 1 -or -not (Test-SameList $helped[0].Arguments @('help')) -or -not [string]::Equals($helped[0].Cwd, $check, [StringComparison]::OrdinalIgnoreCase)) {
+                    $problems += "hbs.exe was started $($helped.Count) time(s) in target\dist\check\, not once with help there: $(@($helped | ForEach-Object { "$(Format-Items $_.Arguments) in $($_.Cwd)" }) -join '; ')"
+                }
+            } else {
+                $problems += 'there is no target\dist\check\'
+            }
+            $okLine = "[package-app] OK: target\dist\$name holds the app folder of a release build, version $version; its SHA-256 is in target\dist\$name.sha256"
+            Record "package-app-$shell-packs-a-release-build-and-checks-the-zip" ($run.Code -eq 0 -and $run.Last -ceq $okLine -and $problems.Count -eq 0) "exit $($run.Code); $($problems -join '; '); $($run.Text)"
+            if ($shell -eq 'cmd') { Record 'package-app-cmd-keeps-the-callers-folder' ([string]::Equals($run.Cwd, (Join-Path $repo 'sub dir'), [StringComparison]::OrdinalIgnoreCase)) "folder after the call: $($run.Cwd)" }
+        }
+        Record 'package-app-both-shells-pack-the-same-files' ($zips.Count -eq 2 -and (Test-SameList $zips['ps1'] $zips['cmd']) -and @($zips['ps1']).Count -gt 0) "ps1: $(@($zips['ps1']).Count) files, cmd: $(@($zips['cmd']).Count) files"
+
+        foreach ($shell in @('ps1', 'cmd')) {
+            # The version is the text of [workspace.package] version, and nothing else names the ZIP.
+            [IO.File]::WriteAllText($manifest, $original.Replace('version = "7.8.9"', 'version = "7.8.10-rc.1+b2"'), $script:Utf8)
+            $run = Invoke-OpsScript 'package-app' $shell $Fixture @() $fakeProfile "package-app-$shell-other-version.log"
+            Record "package-app-$shell-names-the-zip-by-the-cargo-version" ($run.Code -eq 0 -and (Test-Path -LiteralPath (Join-Path $dist 'hbstudio-7.8.10-rc.1+b2.zip') -PathType Leaf) -and
+                $run.Last -ceq '[package-app] OK: target\dist\hbstudio-7.8.10-rc.1+b2.zip holds the app folder of a release build, version 7.8.10-rc.1+b2; its SHA-256 is in target\dist\hbstudio-7.8.10-rc.1+b2.zip.sha256') "exit $($run.Code): $($run.Text)"
+            [IO.File]::WriteAllText($manifest, $original.Replace('version = "7.8.9"', 'version = "7 8"'), $script:Utf8)
+            $run = Invoke-OpsScript 'package-app' $shell $Fixture @() $fakeProfile "package-app-$shell-bad-version.log"
+            Record "package-app-$shell-refuses-a-version-it-cannot-name-a-file-by" ($run.Code -eq 1 -and $run.Last -ceq "[package-app] FAILED: the version '7 8' of the tree's Cargo.toml has other characters than A-Z, a-z, 0-9 and . + -; nothing was packed.") "exit $($run.Code): $($run.Text)"
+            [IO.File]::WriteAllText($manifest, $original.Replace("[workspace.package]`n", "[workspace.other]`n"), $script:Utf8)
+            $run = Invoke-OpsScript 'package-app' $shell $Fixture @() $fakeProfile "package-app-$shell-no-version.log"
+            Record "package-app-$shell-refuses-a-tree-without-a-version" ($run.Code -eq 1 -and $run.Last -ceq "[package-app] FAILED: the tree's Cargo.toml has no version line in [workspace.package]; nothing was packed.") "exit $($run.Code): $($run.Text)"
+            [IO.File]::WriteAllText($manifest, $original, $script:Utf8)
+
+            # A build that fails packs nothing.
+            if (Test-Path -LiteralPath $dist) { Remove-Item -LiteralPath $dist -Recurse -Force }
+            Set-Reply $bin 'cargo' "when *`nexit 7`n"
+            $run = Invoke-OpsScript 'package-app' $shell $Fixture @() $fakeProfile "package-app-$shell-build-fails.log"
+            Set-Reply $bin 'cargo' "when *`nexit 0`n"
+            Record "package-app-$shell-build-failure-packs-nothing" ($run.Code -eq 1 -and $run.Last -ceq "[package-app] FAILED: ops\build-app.$shell ended with exit 1 (the lines above say why); nothing was packed." -and
+                -not (Test-Path -LiteralPath $dist)) "exit $($run.Code): $($run.Text)"
+
+            # hbs.exe of the unpacked copy ends with another exit code: the check fails and keeps
+            # the copy.
+            [IO.File]::Copy($failing, $hbs, $true)
+            try { $run = Invoke-OpsScript 'package-app' $shell $Fixture @() $fakeProfile "package-app-$shell-help-fails.log" } finally { [IO.File]::Copy($script:StandInExe, $hbs, $true) }
+            Record "package-app-$shell-check-fails-when-hbs-help-fails" ($run.Code -eq 1 -and $run.Last -ceq '[package-app] FAILED: target\dist\check\hbs.exe help did not end with exit 0 (exit 3); target\dist\check\ holds the unpacked copy.' -and
+                (Test-Path -LiteralPath (Join-Path $check 'hbs.exe') -PathType Leaf)) "exit $($run.Code): $($run.Text)"
+
+            # An argument is refused before anything runs.
+            foreach ($case in @(
+                    [pscustomobject]@{ Name = "package-app-$shell-takes-no-argument"; Argument = 'now' }
+                    [pscustomobject]@{ Name = "package-app-$shell-takes-no-empty-argument"; Argument = '""' })) {
+                Clear-Calls $bin
+                $run = Invoke-OpsScript 'package-app' $shell $Fixture @($case.Argument) $fakeProfile "$($case.Name).log"
+                Record $case.Name ($run.Code -eq 2 -and $run.Last -ceq "[package-app] REFUSED: ops\package-app.$shell takes no argument." -and
+                    @(Get-Calls $bin 'cargo').Count -eq 0) "exit $($run.Code): $($run.Text)"
+            }
+        }
+    } finally {
+        [IO.File]::WriteAllText($manifest, $original, $script:Utf8)
+        [IO.File]::WriteAllBytes($hbs, $textHbs)
+    }
+}
+
+function Get-Sha256Hex([string]$Path) {
+    # The SHA-256 of the file $Path in lowercase hex.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($Path))).Replace('-', '')).ToLowerInvariant() } finally { $sha.Dispose() }
 }
 
 function Test-CmdEntry {

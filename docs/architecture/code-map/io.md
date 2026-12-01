@@ -950,7 +950,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 
 **주의.** 스레드: `session.rs`. 시험의 GDB 상대는 `hbs_testkit`의 루프백 상대다(실제 GDB 서버나 대상 없음). 전송과 적합성의 범위는 [hbs_driver_gdb.md](../../interfaces/hbs_driver_gdb.md)다.
 
-**시험.** 대상 `tests/framing.rs`와 `native`. fixture 폴더: `fixtures/s3`, `s5`(`s5/debugger/`), `conformance/debugger@1.vectors`. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_driver_gdb --all-features`.
+**시험.** 대상 `tests/framing.rs`와 `native`, `template`(디버거 팩 템플릿 `templates/rsp_debugger/`의 매니페스트와 빈 배치, 그 폴더에서 나열된 이름으로만 시작하는 것, 꾸러미 ONB-2). fixture 폴더: `fixtures/s3`, `s5`(`s5/debugger/`), `conformance/debugger@1.vectors`, `templates/rsp_debugger/`. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_driver_gdb --all-features`.
 
 ## hbs_driver_t32
 
@@ -985,7 +985,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 
 **주의.** 시험의 TRACE32는 `hbs_testkit`의 cdylib 대역(`hbs_testkit.dll`, `t32_standin.rs`)이다. 벤더 DLL을 열지 않는다. 구현한 호출과 범위는 [hbs_driver_t32.md](../../interfaces/hbs_driver_t32.md)의 "구현한 호출과 범위" 절이다.
 
-**시험.** 대상 `tests/states.rs`와 `native`. fixture 폴더: `fixtures/s3`, `s5`, `conformance/debugger@1.vectors`. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_driver_t32 --all-features`.
+**시험.** 대상 `tests/states.rs`와 `native`, `template`(디버거 팩 템플릿 `templates/t32_debugger/`의 매니페스트, 빈 배치와 다이제스트가 아닌 자리 표시, 시험용 DLL의 다이제스트를 적은 템플릿이 열리는 것, 꾸러미 ONB-2). fixture 폴더: `fixtures/s3`, `s5`, `conformance/debugger@1.vectors`, `templates/t32_debugger/`. 고친 뒤: `.\tools\cargo.ps1 test -p hbs_driver_t32 --all-features`.
 
 ## hbs_testkit
 
@@ -1070,7 +1070,7 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 
 ### templates
 
-설치 폴더의 `templates\`에 실리는 제품 데이터다. 팩 발견 자리 밖이어서 레지스트리와 std 다이제스트에 들지 않는다. 기술 파일 템플릿 여덟과 Python 참조 어댑터 하나는 모두 `템플릿(미검증)`이다(각 파일의 머리 줄). 표준과 지은 값의 경계는 [conformance.md](../../interfaces/conformance.md) 6절이다. 기술 파일 템플릿 여덟의 파일과 팩 다이제스트의 손 기준은 `fixtures/s4/transport/templates.digests`(판 4. `file|` 28줄과 `pack|` 8줄, 꾸러미 FU-ENG가 판 3에 `conformance/debugger@1.vectors`의 줄을 더했다, main `6ca81d7`)이고, `python_relay`와 `welcome`은 거기에 들지 않는다. 코드에서 설치 자리를 가리키는 것은 `Install::templates`다.
+설치 폴더의 `templates\`에 실리는 제품 데이터다. 팩 발견 자리 밖이어서 레지스트리와 std 다이제스트에 들지 않는다. 기술 파일 템플릿 여덟, Python 참조 어댑터 하나, 디버거 팩 템플릿 둘은 모두 `템플릿(미검증)`이다(각 파일의 머리 줄). 앱 실행 폴더(`ops\build-app.*`)는 디버거 팩 템플릿의 폴더에 그 드라이버 실행 파일을 넣는다(꾸러미 ONB-2). 표준과 지은 값의 경계는 [conformance.md](../../interfaces/conformance.md) 6절이다. 기술 파일 템플릿 여덟의 파일과 팩 다이제스트의 손 기준은 `fixtures/s4/transport/templates.digests`(판 4. `file|` 28줄과 `pack|` 8줄, 꾸러미 FU-ENG가 판 3에 `conformance/debugger@1.vectors`의 줄을 더했다, main `6ca81d7`)이고, `python_relay`와 `welcome`은 거기에 들지 않는다. 코드에서 설치 자리를 가리키는 것은 `Install::templates`다.
 
 | 폴더 | 내용 | 읽는 곳 |
 |---|---|---|
@@ -1080,9 +1080,11 @@ fixture 폴더: `fixtures/s1`~`s5`, `s7`~`s10`과 `templates/`. 제품 팩 자�
 | `modbus_relay` | `pack.toml`, `relay.driver.toml`: `relay@1`, 시리얼, Modbus | `hbs_cli`의 `tests/conformance_data`, `tests/pack_commands`. `hbs_driver_std`의 `tests/runtime` |
 | `modbus_tcp_supply` | `pack.toml`, `supply.driver.toml`: `supply@1`, Modbus TCP, 지은 레지스터 지도 | `hbs_cli`의 `tests/conformance_data`, `tests/fx_conf` |
 | `python_relay` | `pack.toml`, `adapter.py`: `relay@1`, TCP, 코드 드라이버(인터프리터 `python`)와 메모리 터널용 `[driver.test_peer]` | `hbs_cli`의 `tests/pack_commands/external.rs` |
+| `rsp_debugger` | `pack.toml`, `target.toml`: `debugger@1`, TCP, 실행 드라이버 `hbs-driver-gdb.exe`(앱 실행 폴더에서 함께 든다), 아무것도 선언하지 않은 타깃 배치 | `hbs_driver_gdb`의 `tests/template`. `hbs_view_bench`의 `tests/setup`(안내의 표, 프로젝트 팩 자리에 복사한 팩) |
 | `scpi_serial_supply` | `pack.toml`, `supply.driver.toml`: `supply@1`, 시리얼, SCPI | `hbs_cli`의 `tests/conformance_data`, `tests/pack_commands` |
 | `scpi_supply` | `pack.toml`, `supply.driver.toml`: `supply@1`, TCP, SCPI | `hbs_cli`의 `tests/conformance_data`, `tests/pack_commands`. `hbs_driver_std`의 `tests/runtime` |
 | `slcan_can` | `pack.toml`, `can.driver.toml`: `can@1`, 시리얼, SLCAN | `hbs_cli`의 `tests/conformance_data`, `tests/pack_commands`, `tests/bench_run/commands.rs`. `hbs_driver_std`의 `tests/codecs`, `tests/runtime` |
+| `t32_debugger` | `pack.toml`, `target.toml`: `debugger@1`, TCP, 실행 드라이버 `hbs-driver-t32.exe`(같다), `api_sha256`의 자리 표시, 아무것도 선언하지 않은 타깃 배치 | `hbs_driver_t32`의 `tests/template`. `hbs_view_bench`의 `tests/setup`(안내의 표) |
 | `welcome` | `hbstudio.toml`, `board.dut.toml`, `board.sim.toml`, `welcome.hbt`: 환영 쪽의 예제 프로젝트(콘솔 `uart` 하나) | `hbs_workspace`의 `src/example.rs`가 `include_bytes!`로 싣는다. `hbs_cli`의 `tests/fx_eng3` |
 
 고칠 때: 파일의 머리 줄(`# hbs-descriptor <판> - 템플릿(미검증)`, 표준의 근거)과 표의 구분을 지킨다. 바이트를 바꾸면 `fixtures/s4/transport/templates.digests`가 함께 바뀌므로 계약 변경 꾸러미의 일이다([fixtures/README.md](../../../fixtures/README.md)의 3단계 절 "templates").

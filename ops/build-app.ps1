@@ -1,17 +1,21 @@
-# Build the product executables in release and lay out the app folder target\app\ of this tree,
-# the way the programs find one another. There is no installer (docs\architecture\runtime.md 6.2, 6.3).
+# Build the product executables and lay out the app folder target\app\ of this tree, the way the
+# programs find one another. There is no installer (docs\architecture\runtime.md 6.2, 6.3).
 #
-#   .\ops\build-app.ps1
-#   powershell -NoProfile -ExecutionPolicy Bypass -File ops\build-app.ps1
+#   .\ops\build-app.ps1          a release build (cargo's release profile, target\release\)
+#   .\ops\build-app.ps1 dev      a dev build (cargo's dev profile, target\debug\), for quick checks
+#   powershell -NoProfile -ExecutionPolicy Bypass -File ops\build-app.ps1 [dev]
 #
-# Then start target\app\hbstudio.exe. ops\build-app.cmd does the same from cmd.exe.
+# Then start target\app\hbstudio.exe. ops\build-app.cmd does the same from cmd.exe, with the same
+# argument. ops\package-app.ps1 and ops\package-app.cmd pack a release build into a ZIP.
 #
 # It builds the tree it lies in, whatever the current folder, and in this order:
 #   1. Runs the checks of ops\env.ps1 in the tree's root folder; it stops when one fails.
-#   2. tools\cargo.ps1 build --release --locked, with -p and --bin for each executable below, under
-#      the build-token rules of tools\cargo.ps1 (a shared slot, two jobs, the 30 GB disk check).
-#   3. Checks that the build left each executable in target\release\, and that the tree has each
-#      folder and each notice below and the folder third-party\.
+#   2. tools\cargo.ps1 build --release --locked (dev: build --locked), with -p and --bin for each
+#      executable and each debugger driver below, under the build-token rules of tools\cargo.ps1
+#      (a shared slot, two jobs, the 30 GB disk check).
+#   3. Checks that the build left each executable and each debugger driver in target\release\
+#      (dev: target\debug\), and that the tree has each folder and each notice below, the folder
+#      third-party\ and the pack.toml of each debugger pack template.
 #   4. Removes target\app\ when it is there (that folder only) and lays it out anew:
 #        hbstudio.exe            the app
 #        hbs.exe                 beside hbstudio.exe (hbs_files::engine_path)
@@ -21,26 +25,34 @@
 #        hbs_control_mcp.exe     beside hbs.exe (the same)
 #        packs\                  a copy of packs\ of this tree (hbs_files::PRODUCT_PACKS)
 #        templates\              a copy of templates\ of this tree (the place Install::templates
-#                                forms; the manual says the driver template packs are there)
+#                                forms; the manual says the driver template packs are there),
+#                                and in the folder of each debugger pack template the debugger
+#                                driver that template lists: templates\rsp_debugger\
+#                                hbs-driver-gdb.exe and templates\t32_debugger\hbs-driver-t32.exe.
+#                                A debugger driver runs only as a file its pack lists, from that
+#                                pack's folder, never from beside hbs.exe; so the template folder
+#                                is a whole debugger pack that a person copies into a project's
+#                                pack place, completes for the target and allows (the manual,
+#                                "Debugger packs").
 #        notices\                the licenses of the repository and the notices of the
 #                                third-party code, values and files the executables carry, each
 #                                at its path in the tree, and a copy of third-party\: the license
 #                                texts of the packages the executables link (policy
 #                                appFolder.notices; no program reads them, they are for the
 #                                people the folder goes to)
-# Not laid out: the test executables (hbs-sim-faults.exe, hbs-adapter-rig.exe, hbs-peer.exe), and
-# the debugger drivers hbs-driver-gdb.exe and hbs-driver-t32.exe: they run only as a file listed by
-# a debugger pack, from that pack's folder, never from beside hbs.exe.
+#        DEV-BUILD.txt           only in a dev build: says so, and that the folder is not for
+#                                distribution
+# Not laid out: the test executables (hbs-sim-faults.exe, hbs-adapter-rig.exe, hbs-peer.exe).
 # The gate (layers stage, policy appFolder) checks that this layout is the one the code forms,
 # that the notices are those of the policy, that third-party\ holds what tools\third-party.ps1
 # writes and that ops\build-app.cmd names the same; tools\test-gate.ps1 runs both and checks
-# that they lay out the same files.
+# that they lay out the same files, the debugger drivers in their templates' folders among them.
 #
-# No option, no setting, no environment variable of its own; no other output folder.
+# No setting and no environment variable of its own; no other output folder.
 # Exit code: 0 when target\app\ is laid out; 1 when the shell check, the build or the layout fails,
 # with a last line "[build-app] REFUSED: ..." or "[build-app] FAILED: ..." that says why (target\app\
-# is not touched before the build has succeeded); 2 when it is given an argument (it takes none,
-# an empty one ("") among them).
+# is not touched before the build has succeeded); 2 when it is given another argument than dev, an
+# empty one ("") among them, or more than one.
 #
 # Keep this file ASCII only: Windows PowerShell 5.1 reads a UTF-8 file without BOM as ANSI.
 
@@ -58,6 +70,13 @@ $executables = @(
 )
 # The folders copied from the tree's root.
 $folders = @('packs', 'templates')
+# The debugger drivers: the package and the bin target that builds each one, and the debugger
+# pack template below templates\ whose pack.toml lists and runs <bin>.exe; each is copied into
+# that template's folder of the app folder (tools\test-gate.ps1 checks that the template lists it).
+$debuggerDrivers = @(
+    [pscustomobject]@{ Package = 'hbs_driver_gdb'; Bin = 'hbs-driver-gdb'; Template = 'rsp_debugger' }
+    [pscustomobject]@{ Package = 'hbs_driver_t32'; Bin = 'hbs-driver-t32'; Template = 't32_debugger' }
+)
 # The notices: files of the tree, each copied to its path below target\app\<noticeFolder>\ (the
 # policy entry appFolder.notices of tools\policy\layers.json names them; the gate compares).
 $noticeFolder = 'notices'
@@ -77,6 +96,13 @@ $notices = @(
 # name, copied whole to target\app\<noticeFolder>\<thirdParty>\ (policy
 # appFolder.notices.thirdParty; tools\third-party.ps1 writes the folder, the gate checks it).
 $thirdParty = 'third-party'
+# The file a dev build's app folder holds, and its lines (ops\build-app.cmd writes the same bytes).
+$devMarker = 'DEV-BUILD.txt'
+$devLines = @(
+    'dev build: this app folder was laid out from the dev profile of cargo, target\debug\'
+    'for checks on this PC only, not for distribution'
+    'ops\package-app.ps1 and ops\package-app.cmd pack a release build'
+)
 
 function Get-Reason($Record) {
     # The message of what a .NET call threw, without PowerShell's wrapper around it.
@@ -120,13 +146,17 @@ function Copy-Folder([string]$From, [string]$To) {
     }
 }
 
-if ($args.Count -gt 0) {
-    Write-Host '[build-app] REFUSED: ops\build-app.ps1 takes no argument.'
+# No argument: a release build. The one argument dev (exactly, in lower case): a dev build.
+if ($args.Count -gt 1 -or ($args.Count -eq 1 -and -not [string]::Equals([string]$args[0], 'dev', [StringComparison]::Ordinal))) {
+    Write-Host '[build-app] REFUSED: ops\build-app.ps1 takes no argument (a release build) or the one argument dev (a dev build).'
     exit 2
 }
+$dev = $args.Count -eq 1
 
 $root = Split-Path -Parent $PSScriptRoot
-$release = Join-Path $root 'target\release'
+$built = 'release'
+if ($dev) { $built = 'debug' }
+$output = Join-Path $root "target\$built"
 $app = Join-Path $root 'target\app'
 $code = 1
 Push-Location -LiteralPath $root
@@ -137,18 +167,20 @@ try {
         throw "[build-app] REFUSED: $($_.Exception.Message); nothing was built."
     }
 
-    $arguments = @('build', '--release', '--locked')
-    foreach ($executable in $executables) { $arguments += @('-p', $executable.Package) }
-    foreach ($executable in $executables) { $arguments += @('--bin', $executable.Bin) }
+    $arguments = @('build')
+    if (-not $dev) { $arguments += '--release' }
+    $arguments += '--locked'
+    foreach ($executable in @($executables) + @($debuggerDrivers)) { $arguments += @('-p', $executable.Package) }
+    foreach ($executable in @($executables) + @($debuggerDrivers)) { $arguments += @('--bin', $executable.Bin) }
     & (Join-Path $root 'tools\cargo.ps1') @arguments
-    $built = $LASTEXITCODE
-    if ($built -ne 0) {
-        throw "[build-app] FAILED: the build failed (tools\cargo.ps1 exit $built); target\app\ was not changed."
+    $status = $LASTEXITCODE
+    if ($status -ne 0) {
+        throw "[build-app] FAILED: the build failed (tools\cargo.ps1 exit $status); target\app\ was not changed."
     }
-    foreach ($executable in $executables) {
-        $file = Join-Path $release ($executable.Bin + '.exe')
+    foreach ($executable in @($executables) + @($debuggerDrivers)) {
+        $file = Join-Path $output ($executable.Bin + '.exe')
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
-            throw "[build-app] FAILED: the build left no target\release\$($executable.Bin).exe; target\app\ was not changed."
+            throw "[build-app] FAILED: the build left no target\$built\$($executable.Bin).exe; target\app\ was not changed."
         }
     }
     foreach ($folder in $folders) {
@@ -164,6 +196,12 @@ try {
     }
     if (-not (Test-Path -LiteralPath (Join-Path $root $thirdParty) -PathType Container)) {
         throw "[build-app] FAILED: this tree has no folder $thirdParty\; target\app\ was not changed."
+    }
+    foreach ($driver in $debuggerDrivers) {
+        $relative = "templates\$($driver.Template)\pack.toml"
+        if (-not (Test-Path -LiteralPath (Join-Path $root $relative) -PathType Leaf)) {
+            throw "[build-app] FAILED: this tree has no file $relative; target\app\ was not changed."
+        }
     }
 
     if (Test-Path -LiteralPath $app -PathType Leaf) {
@@ -181,9 +219,9 @@ try {
     foreach ($executable in $executables) {
         $name = $executable.Bin + '.exe'
         try {
-            [IO.File]::Copy((Join-Path $release $name), (Join-Path $app $name))
+            [IO.File]::Copy((Join-Path $output $name), (Join-Path $app $name))
         } catch {
-            throw "[build-app] FAILED: copying target\release\$name into target\app\ failed: $(Get-Reason $_); target\app\ is incomplete."
+            throw "[build-app] FAILED: copying target\$built\$name into target\app\ failed: $(Get-Reason $_); target\app\ is incomplete."
         }
         Write-Host "[build-app] target\app\$name"
     }
@@ -194,6 +232,16 @@ try {
             throw "[build-app] FAILED: copying $folder\ into target\app\ failed: $(Get-Reason $_); target\app\ is incomplete."
         }
         Write-Host "[build-app] target\app\$folder\ (a copy of $folder\)"
+    }
+    foreach ($driver in $debuggerDrivers) {
+        $name = $driver.Bin + '.exe'
+        $to = "templates\$($driver.Template)\$name"
+        try {
+            [IO.File]::Copy((Join-Path $output $name), (Join-Path $app $to))
+        } catch {
+            throw "[build-app] FAILED: copying target\$built\$name into target\app\$to failed: $(Get-Reason $_); target\app\ is incomplete."
+        }
+        Write-Host "[build-app] target\app\$to (the driver of the debugger pack template $($driver.Template))"
     }
     foreach ($notice in $notices) {
         $relative = $notice.Replace('/', '\')
@@ -211,7 +259,17 @@ try {
         throw "[build-app] FAILED: copying $thirdParty\ into target\app\ failed: $(Get-Reason $_); target\app\ is incomplete."
     }
     Write-Host "[build-app] target\app\$noticeFolder\ (the licenses and notices, each at its path in the tree, and a copy of $thirdParty\)"
-    Write-Host '[build-app] OK: target\app\ is laid out; start target\app\hbstudio.exe'
+    if ($dev) {
+        try {
+            [IO.File]::WriteAllText((Join-Path $app $devMarker), (($devLines | ForEach-Object { $_ + "`r`n" }) -join ''), [Text.Encoding]::ASCII)
+        } catch {
+            throw "[build-app] FAILED: writing target\app\$devMarker failed: $(Get-Reason $_); target\app\ is incomplete."
+        }
+        Write-Host "[build-app] target\app\$devMarker (a dev build, not for distribution)"
+        Write-Host '[build-app] OK: target\app\ is laid out from a dev build (not for distribution); start target\app\hbstudio.exe'
+    } else {
+        Write-Host '[build-app] OK: target\app\ is laid out; start target\app\hbstudio.exe'
+    }
     $code = 0
 } catch {
     $message = $_.Exception.Message
