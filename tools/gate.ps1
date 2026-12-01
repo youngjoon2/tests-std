@@ -1451,10 +1451,13 @@ function Test-AppFolder([string]$Root, $Packages, [string[]]$Files, [string]$Ps1
 # dependencies (procedural macros and what they use among them), the features a build of those
 # packages turns on. Its feature resolution is the build's; the resolve of cargo metadata also
 # turns on the features dev-dependencies ask for, so it names packages the product never
-# compiles. Both run offline. A text is the bytes of a file of the package's source as cargo
-# keeps it: the files directly in its folder named LICENSE*, LICENCE*, COPYING*, COPYRIGHT*,
-# NOTICE* or UNLICENSE* (any letter case) and the manifest's license-file; for a git source the
-# bytes git committed, a symbolic link of git followed to the file it names in the same commit.
+# compiles. cargo tree runs offline; the cargo metadata of the layers stage runs without
+# --offline, as the builds do, and downloads the sources the PC lacks (tools\third-party.ps1
+# runs both offline; tools\README.md, "Third-party licenses"). A text is the bytes of a file of
+# the package's source as cargo keeps it: the files directly in its folder named LICENSE*,
+# LICENCE*, COPYING*, COPYRIGHT*, NOTICE* or UNLICENSE* (any letter case) and the manifest's
+# license-file; for a git source the bytes git committed, a symbolic link of git followed to
+# the file it names in the same commit.
 # A package whose source holds no license file takes the files of another linked package that
 # the policy declares (borrowed), each with the license it is the text of. tools\test-gate.ps1
 # and tools\third-party.ps1 define these functions from their text here; they take every input
@@ -2594,6 +2597,9 @@ try {
     Write-Host $linkLine
 
     Start-Stage 'layers'
+    # Without --offline, as the builds below: cargo downloads the sources of what Cargo.lock names
+    # that the PC lacks (tools\README.md, "Third-party licenses", says so; tools\test-gate.ps1
+    # checks the two agree).
     $metadataText = (Invoke-GateCargo @('metadata', '--format-version', '1', '--all-features', '--locked') -Capture) -join "`n"
     $metadata = $metadataText | ConvertFrom-Json
     $model = Get-WorkspaceModel $metadata

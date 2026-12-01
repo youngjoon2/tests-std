@@ -18,7 +18,8 @@
 #      A problem stops it before it writes anything.
 #   5. Makes third-party\ hold exactly README.md and texts\*.txt (Write-ThirdParty below): writes
 #      each file whose bytes differ and removes every other file there. The same Cargo.lock and
-#      sources give the same bytes.
+#      sources give the same bytes. A link there, or a name that differs only in letter case from
+#      one it writes (README.MD, Texts\, Third-Party\), stops it before it changes anything.
 # It uses no network: cargo runs offline and git only reads the work trees cargo keeps for git
 # sources. The rules are the gate's own: it defines their functions from their text in
 # tools\gate.ps1, so the layers stage accepts what it writes. tools\test-gate.ps1 defines
@@ -38,13 +39,34 @@ function Write-ThirdParty([string]$Root, [string]$Folder, $Files) {
     # Makes the folder $Folder of the tree $Root hold exactly $Files (repository path -> bytes,
     # each below $Folder/): writes each file whose bytes differ, removes every other file below
     # it, then the folders left empty. A link (junction or symbolic link) below it is refused
-    # before anything changes, never followed. Returns Written and Removed.
+    # before anything changes, never followed. So is a file or folder whose name differs only in
+    # letter case from one it writes ($Folder itself among them): Windows opens the two names as
+    # one, so the file would be taken for the one it writes and then removed as a file more, or
+    # the files would land under the other name, which git and the gate keep apart. Returns
+    # Written and Removed.
     $ordinal = [StringComparison]::Ordinal
     $base = Join-Path $Root $Folder
     if (Test-Path -LiteralPath $base -PathType Leaf) { throw "$Folder is a file, not a folder; remove it, then run again" }
+    # The names it writes, the folders below $Folder that hold them, without letter case.
+    $wanted = New-Object 'Collections.Generic.Dictionary[string,string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($path in $Files.Keys) {
+        if (-not $path.StartsWith($Folder + '/', $ordinal)) { throw "$path is not below $Folder/" }
+        if ($wanted.ContainsKey($path)) { throw "$($wanted[$path]) and $path differ only in letter case, which Windows takes for one file" }
+        $wanted[$path] = $path
+        for ($at = $path.IndexOf('/', $Folder.Length + 1); $at -ge 0; $at = $path.IndexOf('/', $at + 1)) {
+            $parent = $path.Substring(0, $at)
+            if (-not $wanted.ContainsKey($parent)) { $wanted[$parent] = $parent }
+        }
+    }
     $existing = New-Object 'Collections.Generic.List[string]'
     $folders = New-Object 'Collections.Generic.List[string]'
+    $clashes = New-Object 'Collections.Generic.List[string]'
     if (Test-Path -LiteralPath $base) {
+        foreach ($held in (New-Object IO.DirectoryInfo $Root).GetDirectories()) {
+            if ([string]::Equals($held.Name, $Folder, [StringComparison]::OrdinalIgnoreCase) -and -not [string]::Equals($held.Name, $Folder, $ordinal)) {
+                $clashes.Add("$($held.Name)\ differs only in letter case from $Folder\, the folder it writes")
+            }
+        }
         $pending = New-Object 'Collections.Generic.Stack[IO.DirectoryInfo]'
         $pending.Push((New-Object IO.DirectoryInfo $base))
         while ($pending.Count -gt 0) {
@@ -52,15 +74,23 @@ function Write-ThirdParty([string]$Root, [string]$Folder, $Files) {
             if (($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "$($dir.FullName.Substring($Root.Length + 1)) is a link; the folder $Folder\ holds no link" }
             if ($dir.FullName.Length -gt $base.Length) { $folders.Add($dir.FullName) }
             foreach ($entry in $dir.GetFileSystemInfos()) {
+                $relative = $entry.FullName.Substring($Root.Length + 1).Replace('\', '/')
+                if ($wanted.ContainsKey($relative) -and -not [string]::Equals($wanted[$relative], $relative, $ordinal)) {
+                    $clashes.Add("$relative differs only in letter case from $($wanted[$relative]), a name it writes")
+                }
                 if ($entry -is [IO.DirectoryInfo]) { $pending.Push($entry); continue }
                 if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "$($entry.FullName.Substring($Root.Length + 1)) is a link; the folder $Folder\ holds no link" }
-                $existing.Add($entry.FullName.Substring($Root.Length + 1).Replace('\', '/'))
+                $existing.Add($relative)
             }
         }
     }
+    if ($clashes.Count -gt 0) {
+        $what = 'it'
+        if ($clashes.Count -gt 1) { $what = 'them' }
+        throw "$($clashes -join '; ') (Windows opens the two names as one): rename or remove $what, then run again"
+    }
     $written = 0
     foreach ($path in $Files.Keys) {
-        if (-not $path.StartsWith($Folder + '/', $ordinal)) { throw "$path is not below $Folder/" }
         $target = Join-Path $Root $path.Replace('/', '\')
         $bytes = [byte[]]$Files[$path]
         if ([IO.File]::Exists($target) -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($target)) -ceq [Convert]::ToBase64String($bytes)) { continue }

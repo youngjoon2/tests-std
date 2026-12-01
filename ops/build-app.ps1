@@ -39,7 +39,8 @@
 # No option, no setting, no environment variable of its own; no other output folder.
 # Exit code: 0 when target\app\ is laid out; 1 when the shell check, the build or the layout fails,
 # with a last line "[build-app] REFUSED: ..." or "[build-app] FAILED: ..." that says why (target\app\
-# is not touched before the build has succeeded); 2 when it is given an argument (it takes none).
+# is not touched before the build has succeeded); 2 when it is given an argument (it takes none,
+# an empty one ("") among them).
 #
 # Keep this file ASCII only: Windows PowerShell 5.1 reads a UTF-8 file without BOM as ANSI.
 
