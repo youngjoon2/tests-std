@@ -1534,19 +1534,18 @@ function Get-VendorSource([string]$Source) {
 
 function Format-VendorConfig($GitSources, [string]$Directory) {
     # The text of .cargo\config.toml (LF line ends) for the git sources $GitSources of the lock
-    # (Get-VendorSource, Kind 'git'), each once, in ordinal order of their keys: two build jobs,
-    # offline, crates.io and each git source replaced with the directory source $Directory (the
-    # file names vendor; tools\vendor.ps1 also names its own work folder this way, with '/').
+    # (Get-VendorSource, Kind 'git'), each once, in ordinal order of their keys: offline, crates.io
+    # and each git source replaced with the directory source $Directory (the file names vendor;
+    # tools\vendor.ps1 also names its own work folder this way, with '/'). It sets no build jobs:
+    # a plain cargo build takes cargo's default for the PC, and the two jobs of the multi-worktree
+    # arrangement are passed by the scripts that keep its rules (tools\README.md, "Build tokens").
     $sources = New-Object 'Collections.Generic.SortedDictionary[string,object]' ([StringComparer]::Ordinal)
     foreach ($source in @($GitSources)) { if (-not $sources.ContainsKey($source.Key)) { $sources[$source.Key] = $source } }
     $lines = New-Object 'Collections.Generic.List[string]'
     $lines.Add('# Written by tools\vendor.ps1 from Cargo.lock; the gate checks that it is this text (tools\README.md,')
     $lines.Add('# "Vendored sources"). Cargo takes every external package from vendor\ and never uses the network')
-    $lines.Add('# (ADR 0055). Builds on this PC run with two jobs (little free memory; design chapter 12);')
-    $lines.Add('# tools\cargo.ps1 and tools\gate.ps1 also pass "-j 2" explicitly.')
-    $lines.Add('[build]')
-    $lines.Add('jobs = 2')
-    $lines.Add('')
+    $lines.Add('# (ADR 0055). No build jobs here: a plain cargo build takes cargo''s default for the PC. The gate,')
+    $lines.Add('# and tools\cargo.ps1 and tools\cargo.cmd in the multi-worktree arrangement, pass "-j 2" themselves.')
     $lines.Add('[net]')
     $lines.Add('offline = true')
     $lines.Add('')

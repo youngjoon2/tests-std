@@ -12,10 +12,13 @@
 # branch pkg/<package id>. A worktree must never sit inside the integration tree: cargo merges
 # .cargo configuration from parent folders.
 #
-# Toolchain: rust-toolchain.toml fixes only the version; rustup would pick the machine default
-# host (GNU) for a new folder. Add therefore runs
-#   rustup override set <channel>-x86_64-pc-windows-msvc --path <worktree>
-# and then checks rustc -vV inside the worktree. Remove unsets that override.
+# Toolchain: rust-toolchain.toml names the whole toolchain, host included, so rustup picks it in
+# any folder of a tree whose file says so. A lane may start at a base commit from before that file
+# named the host (it named only the version, and rustup took the machine default host, GNU, for
+# it), so Add still pins each lane with
+#   rustup override set <channel of rust-toolchain.toml beside this script> --path <worktree>
+# and then checks rustc -vV inside the worktree. Remove unsets that override. The override is a
+# rule of this arrangement only; a clone or a source bundle needs none.
 #
 # Keep this file ASCII only: Windows PowerShell 5.1 reads a UTF-8 file without BOM as ANSI.
 [CmdletBinding()]
@@ -102,9 +105,12 @@ try {
     if (-not (Test-Git @('-C', $main, 'cat-file', '-e', ($Base + '^{commit}')))) { throw "Base $Base is not a commit in $main." }
     $branch = "pkg/$Package"
     if (Test-Git @('-C', $main, 'show-ref', '--verify', '--quiet', "refs/heads/$branch")) { throw "Branch $branch already exists." }
-    $channel = [regex]::Match([IO.File]::ReadAllText((Join-Path $main 'rust-toolchain.toml')), '(?m)^channel\s*=\s*"([^"]+)"').Groups[1].Value
+    $channel = [regex]::Match([IO.File]::ReadAllText((Join-Path $repo 'rust-toolchain.toml')), '(?m)^channel\s*=\s*"([^"]+)"').Groups[1].Value
     if (-not $channel) { throw 'Cannot read the toolchain channel from rust-toolchain.toml.' }
-    $toolchain = "$channel-$HostTriple"
+    $named = [regex]::Match($channel, '^(?<release>[0-9]+\.[0-9]+\.[0-9]+)-' + [regex]::Escape($HostTriple) + '$')
+    if (-not $named.Success) { throw "rust-toolchain.toml names the toolchain '$channel'; this script needs <version>-$HostTriple." }
+    $toolchain = $channel
+    $release = $named.Groups['release'].Value
     $free = Assert-HbsFreeSpace $wtRoot ([int64]$HbsTokenMinFreeGB * 1GB)
     Write-Host ("[worktree] free space {0}" -f (Format-HbsGB $free))
 
@@ -129,12 +135,12 @@ try {
             $info = (@(& rustc -vV) -join "`n")
             if ($LASTEXITCODE -ne 0) { throw "rustc -vV failed in $path" }
         } finally { Pop-Location }
-        $release = [regex]::Match($info, '(?m)^release: (.+)$').Groups[1].Value
+        $releaseLine = [regex]::Match($info, '(?m)^release: (.+)$').Groups[1].Value
         $hostLine = [regex]::Match($info, '(?m)^host: (.+)$').Groups[1].Value
-        if ($release -ne $channel -or $hostLine -ne $HostTriple) {
-            throw "Toolchain in $path is $release / $hostLine; expected $channel / $HostTriple. Check: rustup override list"
+        if ($releaseLine -ne $release -or $hostLine -ne $HostTriple) {
+            throw "Toolchain in $path is $releaseLine / $hostLine; expected $release / $HostTriple. Check: rustup override list"
         }
-        Write-Host "[worktree] toolchain in ${path}: $release / $hostLine"
+        Write-Host "[worktree] toolchain in ${path}: $releaseLine / $hostLine"
     }
     Write-Host "[worktree] $Action done: $path on $branch at $Base$(if ($DryRun) { ' (dry run)' })"
     exit 0
