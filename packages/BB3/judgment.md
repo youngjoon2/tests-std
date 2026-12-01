@@ -84,3 +84,13 @@
 - `hbs_engine_client`의 `Lease` 사본은 열어 둔다.
 - 조작 서버의 인자 오류는 1로 둔다(계약 59 6.1절).
 - 수정 회차 뒤 BB3-FN의 Fable 검토 에이전트가 `e63f52ee..`의 차이를 본다(J95). 보는 곳은 `engine_control.rs`와 `said.rs`다.
+
+## J101 BB3-FIX-OP 보고(517d6b61, 자기 gate PASS)
+
+- 받아들인다.
+- 내보내기 대상이 확인 때 이미 있으면 승인 전 `unavailable`로 답한다. 계약 59 §4.1(쓸 수 없으면 묻지 않는다)과 맞다. 확인 뒤 생긴 대상만 `could_not_perform`이다.
+- `HeldPath`가 쥔 조상 폴더 핸들이 그 폴더의 이름 바꾸기를 막지 않는다는 관찰을 받아들인다.
+  - 지키는 성질은 「확인한 자리에 쓰거나, 아니면 거부한다」이다. 그 성질은 수행 직전 최종 이름을 다시 묻는 데(`NameChanged`)서 온다.
+  - 「이름을 안정되게 쥔다」는 계약·설명 글은 그 사실대로 고친다. 몫은 BB3-FIX-DOC다(`hbs_files.md`와 글이 든 곳).
+  - `NameChanged` 거부를 보는 시험이 없으면 열린 줄로 둔다.
+- 부하에서 한 번 흔들린 `fx_brk::debug::a_breakpoint_removed_in_the_list_is_gone_from_the_run`은 이어받기 안내의 열린 줄이다.
