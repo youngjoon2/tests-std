@@ -9,9 +9,10 @@ command below.
 | File | What it is |
 |---|---|
 | `gate.ps1` | The gate: `-Mode core` for a package, `-Mode full` for the workspace |
-| `test-gate.ps1` | Self-tests of the gate, the scanner, the link checker, the token scripts, the cmd.exe entries, the app folder scripts, the third-party list and its writer, the hook and `ops\worktree.ps1` |
+| `test-gate.ps1` | Self-tests of the gate, the scanner, the link checker, the token scripts, the cmd.exe entries, the app folder scripts, the third-party list and its writer, the vendored sources and their script, the hook and `ops\worktree.ps1` |
 | `cargo.ps1` | Run cargo under the build-token rules (use it for every ad-hoc cargo command) |
-| `third-party.ps1` | Write the folder `third-party\` anew from `Cargo.lock` and the package sources cargo keeps, offline: the external packages the product executables link and their license texts (section "Third-party licenses") |
+| `third-party.ps1` | Write the folder `third-party\` anew from `Cargo.lock` and the package sources in `vendor\`, offline: the external packages the product executables link and their license texts (section "Third-party licenses") |
+| `vendor.ps1` | Write the folder `vendor\` and `.cargo\config.toml` anew from `Cargo.lock` and cargo's own copy of the package sources, offline: the sources every build reads, so a clone builds without network (section "Vendored sources") |
 | `cargo.cmd` | The same from cmd.exe, on the same slots (section "cmd.exe entries") |
 | `..\ops\build-app.ps1`, `..\ops\build-app.cmd` | Build the product executables in release through `cargo.ps1` or `cargo.cmd` and lay out the app folder `target\app\`, with the licenses and notices of what the executables carry (section "App folder") |
 | `lib\tokens.ps1` | Build slots, disk check, two jobs (used by `gate.ps1`, `cargo.ps1`, `ops\worktree.ps1`) |
@@ -52,7 +53,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\cargo.ps1 test -p hbs_
 # The app folder target\app\ (release build of the product executables; section "App folder")
 .\ops\build-app.ps1
 
-# The license texts of the linked packages, after Cargo.lock changed (section "Third-party licenses")
+# The vendored package sources and the cargo configuration, after Cargo.lock changed (section
+# "Vendored sources"); then the license texts of the linked packages (section "Third-party licenses")
+.\tools\vendor.ps1
 .\tools\third-party.ps1
 ```
 
@@ -89,11 +92,12 @@ Stages run cheapest first, so a path or layer problem shows in seconds, not afte
 |---|---|---|---|
 | inputs | yes | yes | arguments, `-Tree` is a top-level working tree, scope file parsing, base is a commit and an ancestor of HEAD |
 | toolchain | yes | yes | cargo on PATH, `rustc -vV` is 1.98.1 / x86_64-pc-windows-msvc; `CARGO_TARGET_DIR`, `RUSTUP_TOOLCHAIN`, `CLIPPY_CONF_DIR` unset |
-| paths | yes | no | every changed path since base (committed, index, working tree, untracked) matches the scope; two paths that differ only in letter case are two paths |
-| format | yes | yes | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; ASCII and CRLF in `.cmd` (any letter case, any folder; a lone LF or CR fails; the only exception to LF); no file-system links (junctions, symbolic links); `cargo fmt --all -- --check` |
-| links | changed documents and the links to changed paths | every Markdown file | the relative links of the Markdown files: each names a file or folder of the tree in its letter case, each anchor a heading of the Markdown file it names (section "Markdown links"); external links are not followed |
-| layers | whole tree | whole tree | `cargo metadata` against `policy\layers.json`, path packages outside the workspace, the `fixtures` feature, clippy configuration files, module sources (`#[path]`, `include!`), fixture paths, forbidden-API scan, the app folder of `ops\build-app.*` against the code and its notices against the policy (section "App folder"), the folder `third-party\` against what `cargo tree` reports from `Cargo.lock` and the package sources (section "Third-party licenses"); finds the compile-time reads (`include_str!`, `include_bytes!`) and prints the unresolved ones, and each crate's test code for the proof-pack scan |
-| scans | whole tree | whole tree | text files the scans cannot read, names, the proof pack's names, wire fields and wire keys, private paths, stage-stub marker, subset marker |
+| paths | yes | no | every changed path since base (committed, index, working tree, untracked) matches the scope; two paths that differ only in letter case are two paths; a path below `vendor/` needs the scope entry `path vendor/**` itself |
+| format | yes | yes | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; ASCII and CRLF in `.cmd` (any letter case, any folder but `vendor/`; a lone LF or CR fails; the only exception to LF); no file-system links (junctions, symbolic links); `cargo fmt --all -- --check` |
+| links | changed documents and the links to changed paths | every Markdown file | the relative links of the Markdown files outside `vendor/`: each names a file or folder of the tree (not one below `vendor/`) in its letter case, each anchor a heading of the Markdown file it names (section "Markdown links"); external links are not followed |
+| vendor | whole tree | whole tree | `vendor\` and `.cargo\config.toml` against `Cargo.lock`: the package folders, each `.cargo-checksum.json` and the bytes it lists, the configuration text; then, with `cargo metadata` and `cargo tree` reading `vendor\`, which packages keep their sources and which only their manifest (section "Vendored sources") |
+| layers | whole tree | whole tree | the `cargo metadata` of the `vendor` stage against `policy\layers.json`, path packages outside the workspace, the `fixtures` feature, clippy configuration files, module sources (`#[path]`, `include!`), fixture paths, forbidden-API scan, the app folder of `ops\build-app.*` against the code and its notices against the policy (section "App folder"), the folder `third-party\` against what `cargo tree` reports from `Cargo.lock` and the package sources (section "Third-party licenses"); finds the compile-time reads (`include_str!`, `include_bytes!`) and prints the unresolved ones, and each crate's test code for the proof-pack scan |
+| scans | whole tree but `vendor/` | whole tree but `vendor/` | text files the scans cannot read, names, the proof pack's names, wire fields and wire keys, private paths, stage-stub marker, subset marker |
 | dependencies | whole tree | whole tree | cargo-deny licenses and sources (as before, see below) |
 | clippy | selection | workspace | two passes (below), then the compiled-sources check on the compiler's dep-info, compile-time reads included |
 | tests | selection | workspace | first builds the executables the tests need (core mode: the bins and examples of the `testBins.map` packages; full mode: every bin, then once more with default features, which must build them without fixture code, judged by cargo's report of what it built), then `cargo test --all-features --locked` |
@@ -214,15 +218,18 @@ line says how many reads of files outside their crate it checked and which crate
   extension `.rs` is matched in any letter case (Windows opens `Foo.RS` for `mod foo;`); a folder
   prefix (`crates/hbs_wire/`, a crate's `target/`, `tests/`, `src/fixtures/`) only as written, so a
   variant in another letter case is scanned, not skipped.
-- **No folder is excepted** (ACC-7.1). Every stage covers every file of the tree by the same rules:
-  a file under `legacy/` or any other folder is checked for its format, scanned and, when a crate
-  compiles it, checked as a file anywhere else. The exceptions that remain belong to single rules
-  (`names.json` itself for the names, `crates\hbs_wire\` and the `except` crates for the wire names,
-  the proof pack's `except` globs). What the scans do not cover is what lies outside the
-  repository, what git ignores, and `target\`, and no workspace crate may use it: a path package
-  that is not a workspace member fails `layers` wherever it lies, a `#[path]` or `include!` that
-  leaves the crate fails `layers`, and a compiled file that the scans do not cover fails the
-  compiled-sources check of `clippy`.
+- **One folder is excepted: `vendor\`** (ACC-7.1 for the rest; J98, ADR 0055). Every stage covers
+  every other file of the tree by the same rules: a file under `legacy/` or any other folder is
+  checked for its format, scanned and, when a crate compiles it, checked as a file anywhere else.
+  `vendor\` holds the sources of external packages as their authors wrote them (their own line
+  ends, encodings, names, links in their documents), which nobody here edits: only the `vendor`
+  stage reads it, and cargo-deny sees its packages through cargo (`dependencies`). The exceptions
+  that remain belong to single rules (`names.json` itself for the names, `crates\hbs_wire\` and the
+  `except` crates for the wire names, the proof pack's `except` globs). What the scans do not cover
+  is what lies outside the repository, what git ignores, `target\` and `vendor\`, and no workspace
+  crate may use it: a path package that is not a workspace member fails `layers` wherever it lies,
+  a `#[path]` or `include!` that leaves the crate fails `layers`, and a compiled file that the
+  scans do not cover fails the compiled-sources check of `clippy`.
 - **Policy source.** The policy, `deny.toml` and the scanner come from the repository that holds the
   `gate.ps1` being run; `-Tree` only says which working tree to check.
 - **Builds.** Every cargo step goes through `lib\tokens.ps1` with `CARGO_INCREMENTAL=0` and two jobs.
@@ -230,6 +237,10 @@ line says how many reads of files outside their crate it checked and which crate
   package as private, also external ones, so the gate clears `publish` only for non-workspace package
   ids in an in-memory copy of the metadata and passes that copy to `cargo deny check licenses sources`
   (Windows target, all features, normal, build and dev dependencies). License exception files are refused.
+  Its graph holds every package whose sources `vendor\` keeps (what a build compiles for that
+  target is a part of what that resolve names), so the code in `vendor\` is under the allowed
+  licenses; cargo metadata reports the sources of the lock (crates.io, the git URLs), not
+  `vendor\`, so the sources check is as before.
 
 ## Markdown links (`links` stage, `lib\links.ps1`)
 
@@ -299,6 +310,13 @@ crate hbs_schema
 Protected set (matched case-insensitively): `**/Cargo.toml`, `Cargo.lock`, `deny.toml`,
 `rust-toolchain.toml`, `rustfmt.toml`, `**/clippy.toml`, `.cargo/**`, `tools/**`, `ops/**`, `AGENTS.md`,
 `CLAUDE.md`, `.gitattributes`, `docs/process/**`, `docs/design/**`, `docs/adr/**`.
+
+`vendor/` is protected as one folder (J98): `tools\vendor.ps1` writes thousands of files there at
+once, so no exact entry names them. A change below it (any letter case) is authorized only by the
+entry `path vendor/**` itself (or `path vendor/`); a wider glob such as `path **` does not cover
+it (`protected path not authorized: vendor/x-1.0.0/Cargo.toml is below vendor/, which needs the
+scope entry 'path vendor/**' itself`). A package that changes `Cargo.lock` runs `tools\vendor.ps1`
+and names `vendor/**` and `.cargo/config.toml` in its scope.
 
 All scope errors are listed together; the gate stops in `inputs` before any build.
 
@@ -703,7 +721,7 @@ building, testing and running work from `cmd.exe` alone (ADR 0044). The gate, th
 
 | Entry | What it does |
 |---|---|
-| `ops\setup.cmd` | Checks every prerequisite where the build looks for it and prints one line each (`ok`, `missing`, `unchecked`, `info`) with what to do; changes nothing. `ops\setup.cmd apply` first sets what the repository can set itself, then checks again. Exit 0 when everything is in place, 1 otherwise, 2 for a wrong argument |
+| `ops\setup.cmd` | Checks every prerequisite where the build looks for it and prints one line each (`ok`, `missing`, `unchecked`, `info`) with what to do; changes nothing. `ops\setup.cmd apply` first sets what the repository can set itself, then checks again. Exit 0 when everything is in place, 1 otherwise, 2 for a wrong argument (an empty one, `""`, is one, also after `apply`) |
 | `ops\env.cmd` | The checks of `ops\env.ps1` in the same order and with the same OK line; on success the calling session keeps the cargo bin folder first on PATH, `GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=never`. A failed check prints `[env.cmd] REFUSED: <reason>`, exits 1 and leaves the session as it was |
 | `tools\cargo.cmd` | The rules of `cargo.ps1` on the same slots; `[cargo.cmd] REFUSED: <reason>` and exit 2 when it refuses, otherwise cargo's exit code |
 | `ops\build-app.cmd` | What `ops\build-app.ps1` does (section "App folder"), through `ops\env.cmd` and `tools\cargo.cmd`, with the same layout and the same last lines and exit codes; the calling session keeps its folder and its environment |
@@ -840,6 +858,96 @@ one another (`docs\architecture\runtime.md` sections 6.2 and 6.3). Then a person
   `.cmd`), which must be the folder of `appFolder.notices.thirdParty`; no notice of the entry may
   lie in that folder. What the folder holds is checked as section "Third-party licenses" says.
 
+## Vendored sources (`tools\vendor.ps1`, `vendor\`, `.cargo\config.toml`)
+
+The owner asked (2026-12-01) that the repository carry the third-party sources, so that a PC that
+cannot reach GitHub or crates.io builds from a clone (J98, ADR 0055). The toolchain and MSVC stay
+outside (`docs\process\setup.md` 12).
+
+- **What cargo reads.** `.cargo\config.toml` replaces crates.io and every git source of
+  `Cargo.lock` with the directory source `vendor\` and sets `[net] offline = true`. Every cargo
+  command (`tools\cargo.ps1`, `tools\cargo.cmd`, the gate, `ops\build-app.*`, the scripts here)
+  takes the external packages from `vendor\`; a package missing there is cargo's error, never a
+  download. `Cargo.lock` keeps the packages' own sources, and `cargo metadata` and `cargo tree`
+  still name them (crates.io, the git URLs).
+- **What `vendor\` holds.** One folder `<name>-<version>` for each package of `Cargo.lock` that
+  has a source, `.gitignore`, nothing else (when this was written: 636 packages, 598 from crates.io
+  and 38 from six git repositories).
+  - A package that a build of the workspace compiles for `x86_64-pc-windows-msvc` keeps every file
+    `cargo vendor` copies, with its bytes (309 packages). That build is what
+    `cargo tree --workspace --locked --offline --target x86_64-pc-windows-msvc -e normal,build,dev --all-features --prefix none --format {p}`
+    names (`Get-VendorTreeCommand`); what the gate's `clippy` and `tests` stages and
+    `ops\build-app.*` build is a part of it. `cargo vendor` writes a git package's `Cargo.toml` in
+    the normalized form `cargo package` writes (the original inherits from its own workspace) and
+    leaves out what `cargo package` leaves out. A file that is a symbolic link in a git source
+    (mode 120000; cargo's checkout on Windows holds the link's text) holds the bytes of the file it
+    names in the same commit: the Zed crates' `LICENSE-APACHE` are such links.
+  - Any other package (for other operating systems, or behind features no build turns on; 327)
+    keeps only its `Cargo.toml` and an empty file at the source path of each of its targets (1249
+    such stand-ins). Cargo needs both: it resolves the whole `Cargo.lock`, reads every manifest,
+    and finds the targets of a manifest published without target paths by the files there. So it
+    reads the same package with the same targets, and none of its code is in the tree: the MPL-2.0
+    packages of the lock (`cbindgen`, `dwrote`, `option-ext`) and those that offer GPL or LGPL
+    among other licenses (`r-efi`, `self_cell`) are among them.
+  - Each folder's `.cargo-checksum.json` is one line without spaces,
+    `{"files":{...},"links":{...},"package":...}`: the SHA-256 of each other file of the folder in
+    ordinal order of the paths; for the files that were links of git, the repository path of the
+    file each names (`links`, only when there are any; cargo reads no such entry and passes over
+    it; the third-party list says so in their rows); the package's checksum of `Cargo.lock` for a
+    crates.io package, `null` for a git one. Cargo compares `package` with `Cargo.lock` and, when
+    it builds a package, each file with its SHA-256.
+  - `vendor\.gitignore` holds `!*`: no ignore rule of the repository applies below `vendor\` (the
+    root `.gitignore` ignores every folder named `target`, and `cc` holds `src\target\`). A package
+    that held its own `.gitignore` or `.gitattributes` would give git rules for the files beside
+    it, so the script refuses one (none does today) and the gate fails on one.
+- **Writing it** (`tools\vendor.ps1`, no argument). Run where cargo keeps the sources of the lock
+  (its registry cache and git checkouts, as on the development PC). It runs the checks of
+  `ops\env.ps1` in the tree's root, then:
+  1. `cargo vendor --locked --offline --versioned-dirs` into `target\vendor-work\cargo\` (made
+     anew). `cargo vendor` leaves the `[source]` entries of the configuration aside, so it reads
+     cargo's cache, never `vendor\`; it says where it took each package from.
+  2. `cargo metadata` and the `cargo tree` above with that folder in the place of `vendor\`
+     (`--config`): each package's targets, and what the build compiles.
+  3. Composes each folder as above; for a link of git it reads the commit in cargo's checkout and
+     checks the bytes against the blob id git records. A problem stops it before anything changes.
+  4. Makes `vendor\` hold exactly that (`Write-ThirdParty` of `tools\third-party.ps1`: writes each
+     file whose bytes differ, removes every other file, refuses a link or a name in another letter
+     case) and writes `.cargo\config.toml` (`Format-VendorConfig`).
+  5. Checks the result as the gate's `vendor` stage does.
+
+  Output: the counts and `[vendor] OK: N file(s) written, M removed below vendor\, ...` with exit 0;
+  `[vendor] REFUSED: ...` (the shell check) or `[vendor] FAILED: ...` with the problems above it
+  and exit 1; an argument is refused with exit 2. Two runs on the same inputs give the same bytes;
+  the second writes nothing. It takes about a minute and a half here.
+- **Changing a dependency.** Cargo resolves against `vendor\`, where a new package is not. The
+  package that changes `Cargo.lock` takes the `[net]` and `[source...]` entries out of
+  `.cargo\config.toml` while it changes the manifests and the lock and lets cargo fetch the new
+  packages (the one step that uses the network), then runs `tools\vendor.ps1` (offline, from
+  cargo's cache; it writes the configuration back), `tools\third-party.ps1` and the gate, and
+  names `vendor/**`, `.cargo/config.toml` and `third-party/**` in its scope.
+- **The gate** (`vendor` stage, every mode, after `links`). First without cargo
+  (`Test-VendorFiles`): `Cargo.lock` against the folders, each `.cargo-checksum.json` in the one
+  form and with the lock's package checksum, each file with the SHA-256 listed and none more or
+  less, `vendor\.gitignore`, no link below `vendor\`, every file one git lists, and
+  `.cargo\config.toml` the text the script writes. Then `cargo metadata --offline` (the metadata
+  the later stages use) and the `cargo tree` above, reading `vendor\` (`Test-VendorShape`): cargo
+  reads each package from its folder; a package the build does not compile holds only its manifest
+  and empty stand-ins at its targets' source paths. Sentences, for example:
+  `vendor/x-1.0.0/src/lib.rs does not have the bytes its .cargo-checksum.json lists (SHA-256 ..., listed ...)`,
+  `vendor/x-1.0.0/ is missing: Cargo.lock names x 1.0.0 (crates.io); run tools\vendor.ps1`,
+  `vendor/y-1.0.0/src/lib.rs is not empty: y 1.0.0 is not compiled by the build of the workspace for x86_64-pc-windows-msvc, ...`.
+  The line `[gate] Vendored sources: ...` gives the packages by source, how many keep their
+  sources, how many their manifest, the stand-ins, the files and the megabytes.
+- **What the check cannot see.** Whether a file's bytes are those of the package's archive on
+  crates.io or of the git commit: `Cargo.lock` holds the SHA-256 of the archive, and the tree holds
+  the files, not the archive. One changed byte fails (the SHA-256 listed); a file changed together
+  with its line in `.cargo-checksum.json` does not. `tools\vendor.ps1`, run where cargo keeps the
+  sources, writes every file anew from them, and git shows what differs.
+- **The rest of the gate.** `format`, `links`, the file checks of `layers`, `scans` and the
+  compiled-sources check read every file of the tree but those below `vendor\` (no workspace crate
+  may compile one). Core mode notes a change below `vendor\` as workspace-wide, like one of
+  `Cargo.lock`. Scope: `vendor/` is protected as one folder (section "Scope file").
+
 ## Third-party licenses (`tools\third-party.ps1`, `third-party\`)
 
 `docs\architecture\dependencies.md` section 5 says the notices go with the installation, the
@@ -867,14 +975,15 @@ both app folder scripts copy it whole to `target\app\notices\third-party\`.
   (two different texts with the same name are a problem), always with the extension `.txt`: an
   upstream `LICENSE.md` would otherwise be a Markdown file of the tree, whose links the `links`
   stage checks and nobody here can fix.
-- **The license files of a package.** In cargo's copy of its source (the folder of its manifest):
-  the files directly in that folder whose names start with `LICENSE`, `LICENCE`, `COPYING`,
-  `COPYRIGHT`, `NOTICE` or `UNLICENSE` (any letter case), and the manifest's `license-file`
-  (`Get-LicenseFiles`). A folder of such a name is a problem (its files are not read). The text is
-  the file's bytes. For a git source, which cargo keeps as a git work tree of the commit, each
-  file must be committed with those bytes (its blob id is compared), and a symbolic link of git
-  (mode 120000; cargo checks it out on Windows as a file holding the path it names) is followed
-  to the file it names in the same commit: the Zed crates' `LICENSE-APACHE` is a link to the Zed
+- **The license files of a package.** In the copy of its source that cargo reads, its folder
+  below `vendor\` (the folder of its manifest; section "Vendored sources"): the files directly in
+  that folder whose names start with `LICENSE`, `LICENCE`, `COPYING`, `COPYRIGHT`, `NOTICE` or
+  `UNLICENSE` (any letter case), and the manifest's `license-file` (`Get-LicenseFiles`). A folder
+  of such a name is a problem (its files are not read). The text is the file's bytes. A symbolic
+  link of git in a git source (mode 120000; cargo checks it out on Windows as a file holding the
+  path it names) holds there the bytes of the file it names in the same commit, and the folder's
+  `.cargo-checksum.json` records that file's repository path (`tools\vendor.ps1` checks both
+  against git when it writes the folder): the Zed crates' `LICENSE-APACHE` is a link to the Zed
   repository's root `LICENSE-APACHE`, and their rows say so.
 - **No license file.** A package whose source holds none (some crates on crates.io ship none)
   carries the license files of another linked package as the policy declares:
@@ -900,7 +1009,7 @@ both app folder scripts copy it whole to `target\app\notices\third-party\`.
   `[gate] Third-party licenses: ...` gives the roots, the packages by source, the texts and the
   borrowers.
 - **Writing it** (`tools\third-party.ps1`; people run it, and the contract package that changes a
-  dependency runs it with its `Cargo.lock` change, then the gate). It runs the checks of
+  dependency runs it with its `Cargo.lock` change, after `tools\vendor.ps1`, then the gate). It runs the checks of
   `ops\env.ps1` in the tree's root, then `cargo metadata --format-version 1 --all-features
   --locked --offline` and the `cargo tree` above, reads the app layout, derives the folder with
   the gate's own functions (it defines them from their text in `gate.ps1`) and makes
@@ -915,14 +1024,14 @@ both app folder scripts copy it whole to `target\app\notices\third-party\`.
   `[third-party] REFUSED: ...` (the shell check) or `[third-party] FAILED: ...` with the problems
   above it and exit 1; an argument is refused with exit 2. Two runs on the same inputs give the
   same bytes; the second writes nothing.
-- **Network.** `tools\third-party.ps1` reaches none: its `cargo metadata` and `cargo tree` run
-  `--offline`, and git only reads the work trees cargo keeps. They need cargo's copies of the
-  package sources; a missing one fails the script and is not fetched. The gate's check runs the
-  same `cargo tree --offline`, on the metadata of the `layers` stage, whose
-  `cargo metadata --format-version 1 --all-features --locked` runs without `--offline`, as the
-  gate's builds do: cargo downloads the sources of what `Cargo.lock` names that the PC lacks. So a
-  gate run leaves on the PC the sources the script reads. `tools\test-gate.ps1` checks that the
-  commands named here are the ones the two scripts run.
+- **Network.** None, for the script and for the gate. Cargo reads every package source from
+  `vendor\` and runs offline (`.cargo\config.toml`, section "Vendored sources"), and each of their
+  cargo commands also says `--offline`: `tools\third-party.ps1` reaches none, with its
+  `cargo metadata` and `cargo tree` above; the gate's check runs the same `cargo tree --offline`,
+  on the metadata of the `vendor` stage, whose
+  `cargo metadata --format-version 1 --all-features --locked --offline` runs with `--offline`. A
+  source missing from `vendor\` fails the gate's `vendor` stage and is never fetched.
+  `tools\test-gate.ps1` checks that the commands named here are the ones the two scripts run.
 
 ## Worktrees and hook
 
@@ -1016,7 +1125,9 @@ workspaces (crates named after policy crates, no external dependencies, no gpui)
 repository, so a fixture gate uses the fixture's policy and its own slot folder.
 
 - **Fixture policy.** A fixture gets copies of the code under test (`gate.ps1`, `cargo.ps1`, `lib\`)
-  and of `deny.toml`, `rustfmt.toml` and `.gitattributes`. Its policy is hand-made by
+  and of `deny.toml`, `rustfmt.toml` and `.gitattributes`; its `.cargo\config.toml` is the text
+  `tools\vendor.ps1` writes for a lock without git sources, written out by hand (the fixtures' locks
+  name no external package, or crates.io ones from a hand-made `vendor\`). Its policy is hand-made by
   `test-gate.ps1` and never copied from the repository: `policy\layers.json` (the fixture crates and
   the API rule entries the cases use), `policy\names.json` (fixture terms), `policy\wire-fields.txt`,
   `policy\wire-keys.txt`, `policy\clippy-pure.toml` and the `clippy.toml` files that must match it.
@@ -1171,7 +1282,8 @@ released while read, owner records that are none, the disk threshold, each side 
 record), sharing (a `.ps1` holder and a `cmd.exe` holder take the two slots; a third `.ps1` holder times out
 naming both, a third `cmd.exe` build waits naming both and does not start until a slot frees; the helper
 killed without its process tree ends its stand-in build before its slot is free; no slot left; `cargo.ps1`
-releasing its slot when cargo fails), `ops\setup.cmd` (a wrong argument; check only: one line per item in
+releasing its slot when cargo fails), `ops\setup.cmd` (a wrong argument, and an empty one (`""`) alone
+and after `apply`, refused with exit 2 before rustup or rustc runs, nothing changed; check only: one line per item in
 order with what to do, nothing changed in the fixture, the hook or rustup, also with the real toolchain and
 on this repository, where the exit code follows the lines; apply: the three missing git settings, the hook
 and the toolchain install reach the fixture and the stand-in, the override is not set without the
@@ -1219,7 +1331,9 @@ writes nothing the second time, and refuses untouched a junction in the folder a
 letter case, naming both names: a file (`README.MD`), a folder below the folder (`Texts\`) and the
 folder itself (`THIRD-PARTY\`); `tools\third-party.ps1` refuses an argument with exit 2; the commands
 of the `Network` paragraph above are the ones the scripts run: the two cargo calls of
-`tools\third-party.ps1` with `--offline`, the one `cargo metadata` of the gate without), the
+`tools\third-party.ps1` with `--offline`, the one `cargo metadata` of the gate with it, the
+repository's `.cargo\config.toml` offline, and every cargo call of `tools\vendor.ps1` with
+`--offline`), the
 third-party list whole on a fixture tree (a gate case whose app folder layout has no problem and
 whose members link no external
 package: `tools\third-party.ps1` over a stale text writes `README.md` alone, naming the roots
@@ -1230,6 +1344,23 @@ entry that names packages not linked, on a layout problem, and on `README.MD` in
 with exit 1 and the line that names both; with a path package outside the
 workspace that builds `hbs.exe` and that only a member without an executable uses, the script
 writes nothing, where a list of every member's graph or a layout of every package would fail),
+the vendored sources (on hand-made texts: `Cargo.lock` and the sources read, `.cargo\config.toml`
+and `.cargo-checksum.json` as the script writes them and every other form of the latter refused;
+on a hand-made tree as the script leaves it: the check passes, and one changed byte, a package
+missing, a folder more, a file more at the top of `vendor\`, a file not listed, a listed file
+missing, another package checksum, another form, a link record of a crates.io package, a
+`.gitattributes`, a file git does not list, no `vendor\.gitignore`, no or another
+`.cargo\config.toml` and a junction each fail with their sentences; with what cargo metadata and
+cargo tree report, a package the build does not compile with code, with a file more, without a
+stand-in, and a package read from elsewhere fail; the script's composition on a hand-made
+`cargo vendor` output keeps every file of a built package and only the manifest and empty
+stand-ins of the other, the check accepts what `Write-ThirdParty` writes of it and a second
+writing changes nothing; on a hand-made git repository a link of git gives the bytes of the file it
+names and its path, and a link to no file is named; the repository's `vendor\` passes the check;
+the script refuses an argument; through the gate on a fixture workspace with a crates.io package
+built and one for unix only, the core gate passes with its `[gate] Vendored sources:` line, and one
+changed byte, a package taken out, code in the unix-only package and another `.cargo\config.toml`
+fail `vendor`, and a scope with `path **` but not `path vendor/**` fails `paths`),
 the Markdown links (heading anchors against a table: punctuation,
 symbols, code spans, links, emphasis, a number that is no decimal digit, Hangul; repeated, closed,
 setext and fenced headings; the forms read and not read, with their lines; a tree whose links of
@@ -1317,6 +1448,9 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
 18. The stage-stub marker is searched in `.rs` files only, so documentation may name it.
 19. No folder is excepted from any stage (ACC-7.1): a file under any folder meets the same rules
     as a file anywhere else in `paths`, `format`, `layers`, `scans` and the compiled-sources check.
+    The one exception since J98 (ADR 0055) is `vendor/`, the external package sources: only the
+    `vendor` stage and cargo-deny read it, and `paths` authorizes it by its own entry
+    (section "Vendored sources").
 20. One integration test target per crate is enforced. `hbs_rpc` was exempt with three targets until
     FU-TOOL gathered them into `tests\hbs_rpc.rs` (the same tests, named by their module paths);
     no crate is exempt now.
