@@ -1702,12 +1702,13 @@ pub fn unconverted_lines(script: &Script) -> Vec<(LineId, UnconvertedReason)>;
 pub fn unconverted_line(reason: UnconvertedReason, original: &str) -> String;
 pub fn unconverted_reason(reason: &Reason) -> Option<UnconvertedReason>;
 pub fn unconverted_label(reason: UnconvertedReason, language: Language) -> &'static str;
+pub fn draft_label(count: usize, language: Language) -> String;
 ```
 
 - **`draft`.** CSV의 초안이다. `text`는 LF로 끝나는 줄들이고, `converted`는 `.hbt` 줄이 된 CSV 행의 수, `unconverted`는 자리가 있는 이유마다의 수를 `UnconvertedReason::ALL`의 차례로 준다(`hold`는 해제 명령마다 하나). `unconverted_lines()`는 그 합이다. 거절은 초안이 없는 CSV의 것이고 엄격한 변환과 같은 `Refusal`이다: 입력의 한도, 대응표 선언 오류(`admit`), 읽히지 않는 행(`cells::read`의 `Syntax`와 `Params`), 슬롯의 대기 넘침(`Limit`), 출력의 한도. 엄격한 변환이 성공하는 CSV의 `text`는 `convert`의 바이트다.
 - **슬롯.** `forward`의 한 함수(`operations`, `shape`)가 엄격한 변환과 초안이 함께 쓰는 슬롯이다. 엄격한 변환의 거절과 그 차례는 꾸러미 CSVD 앞과 같다. 보유(`state::Holdings`)는 엄격한 변환에서는 행마다, 초안에서는 바뀐 슬롯의 행만 센다(`state::Effect`).
 - **`unconverted_reason`.** 거부 이유를 자리의 낱말로 바꾼다: `Unresolved`→`Unresolved`, `Params`→`Param`, `Conflict`→`Conflict`, `Structure`→`Structure`, `Timing`→`Timing`, `Declaration`→`Declaration`. `Syntax`, `Limit`, `Unmapped`은 `None`이다(초안이 없다). `Slot`과 `Hold`는 거부 이유가 아니라 초안이 정한다.
-- **`unconverted_label`.** 이유의 화면 낱말이다. 거부 이유가 있는 낱말은 `Reason::label`과 같고, 둘은 따로다: `Slot`은 `Another row of the slot` / `슬롯의 다른 행`, `Hold`는 `Holding not released` / `놓지 않은 보유`(`ux.md` 3절).
+- **`unconverted_label`.** 이유의 화면 낱말이다. 거부 이유가 있는 낱말은 `Reason::label`과 같고, 둘은 따로다: `Slot`은 `Another row of the slot` / `슬롯의 다른 행`, `Hold`는 `Holding not released` / `놓지 않은 보유`(`ux.md` 3절). 그 둘과 문서의 낱말은 고정 어휘다(수정 회차 1, 판정 J114): `StatusWord::AnotherRowOfTheSlot`, `StatusWord::HoldingNotReleased`, 줄의 이름 `StatusWord::UnconvertedLine`(`변환 안 된 줄` / `Unconverted line`, `unconverted-line`의 글이 든다), 문서의 낱말 `StatusWord::DraftUnconvertedLines`(`초안(변환 안 된 줄 <n>)` / `Draft (<n> unconverted lines)`). `draft_label(count: usize, language: Language) -> String`이 그 낱말에 수를 넣는다(탭 표시, `hbs convert --draft`의 요약 줄 머리).
 - **`unconverted_line`.** 들여쓰기 없는 자리 줄 `unconverted <낱말> '<원문>'`(`'`는 `''`)이다.
 - **`unconverted_lines`.** 문서의 `unconverted` 줄을 줄 차례로 준다. 탭 표시의 수(`초안(변환 안 된 줄 <n>)`)와 문제로 가는 길이 이것이다.
 - **`reconvert`.** 자리 줄 `line`을 지금 대응표로 다시 본다(같은 부모 아래, 원문의 TC#와 Sequence가 같은 자리를 함께). 풀리면 `Reconverted`: `patches`는 그 스냅샷의 패치이고 문서 차례이며 겹치지 않는다(첫 자리 줄의 내용 자리에 슬롯의 줄, 다른 자리 줄은 줄째 지움, 선언되지 않은 역할의 `uses` 줄, 테스트가 놓지 않게 된 보유의 `hold` 줄). `rows`는 바뀐 행, `uses`와 `holds`는 더한 줄의 수다. `NotUnconverted`: 그 줄이 자리 줄이 아니거나 이 스냅샷의 줄이 아니다. `Hold`: `hold` 줄이다. `Refused`: 슬롯이 아직 바뀌지 않는다. 거절마다 그 행의 줄(`.hbt`의 줄 번호)과 원문(CSV 행)을 지니고, 문서는 그대로다. 결과를 적용한 문서는 같은 CSV를 그 대응표로 처음부터 초안으로 만든 것과 같다(시험이 본다).

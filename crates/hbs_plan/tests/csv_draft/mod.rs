@@ -314,6 +314,27 @@ fn the_reasons_have_their_words() {
         unconverted_line(R::Timing, "1,1,A,,0,it's"),
         "unconverted timing '1,1,A,,0,it''s'"
     );
+    // The two words of a draft alone and the word of a draft are fixed words (`ux.md` 3,
+    // `StatusWord`, fix round 1 of CSVD).
+    use hbs_schema::language::StatusWord;
+    for language in Language::ALL {
+        assert_eq!(
+            unconverted_label(R::Slot, language),
+            StatusWord::AnotherRowOfTheSlot.text(language)
+        );
+        assert_eq!(
+            unconverted_label(R::Hold, language),
+            StatusWord::HoldingNotReleased.text(language)
+        );
+    }
+    assert_eq!(
+        hbs_plan::scenario_csv::draft_label(3, Language::Korean),
+        "초안(변환 안 된 줄 3)"
+    );
+    assert_eq!(
+        hbs_plan::scenario_csv::draft_label(0, Language::English),
+        "Draft (0 unconverted lines)"
+    );
 }
 
 /// The DUT profile of the draft fixtures: one role `main` of type `example.bench`.

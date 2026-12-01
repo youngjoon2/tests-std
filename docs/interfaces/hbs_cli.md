@@ -2306,7 +2306,7 @@ CSV 테스트 파일을 새 `.hbt` 파일로 만든다. 엄격한 변환(ADR 003
 | `unconverted` 줄이 든 초안을 만들었다. 그 파일은 다시 변환하거나 고쳐 쓰기 전에는 돌지 않는다 | 1 | `out`의 요약 줄 |
 | 아무것도 만들지 않았다 | 2 | 아래 |
 
-- 요약 줄: `Draft · <새 파일> · rows converted <n> · unconverted lines <m> (<이유> <수>, …)` / `초안 · <새 파일> · 바뀐 행 <n> · 변환 안 된 줄 <m>(<이유> <수>, …)`. 이유는 `UnconvertedReason::ALL`의 차례이고 낱말은 `scenario_csv::unconverted_label`(`ux.md` 3절)이다. 자리가 없으면 괄호가 없다.
+- 요약 줄: `Draft (<m> unconverted lines) · <새 파일> · rows converted <n> · <이유> <수>, …` / `초안(변환 안 된 줄 <m>) · <새 파일> · 바뀐 행 <n> · <이유> <수>, …`. 머리는 고정 낱말 `초안(변환 안 된 줄 <n>)` / `Draft (<n> unconverted lines)`(`StatusWord::DraftUnconvertedLines`, `scenario_csv::draft_label`)이다. 이유는 `UnconvertedReason::ALL`의 차례이고 낱말은 `scenario_csv::unconverted_label`(`ux.md` 3절)이다. 자리가 없으면 이유 부분이 없다: `초안(변환 안 된 줄 0) · <새 파일> · 바뀐 행 <n>`. 수정 회차 1(판정 J114) 앞에는 머리가 `초안`이고 끝에 `변환 안 된 줄 <m>(…)`가 왔다.
 - 새 파일이 있음: `hbs: <새 파일>: the file already exists. Not written` / `hbs: <새 파일>: 파일이 이미 있다. 쓰지 않았다`. 저장 사이에 생긴 파일도 이 글이다.
 - 변환하지 않음: 거절 줄 다음에 `hbs: <CSV 파일>: not converted (<n> listed above). Nothing written` / `hbs: <CSV 파일>: 변환하지 않았다(위에 적은 <n>개). 아무것도 쓰지 않았다`.
 - 저장 실패: 19.8절의 `save_failed`와 남은 임시 파일의 글(`fmt`와 같다).

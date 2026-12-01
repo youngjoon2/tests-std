@@ -217,13 +217,20 @@ fn convert_makes_the_strict_conversion_or_the_draft() {
     assert_eq!(
         drafted.out,
         format!(
-            "초안 · {} · 바뀐 행 1 · 변환 안 된 줄 1(풀리지 않음 1)\n",
+            "초안(변환 안 된 줄 1) · {} · 바뀐 행 1 · 풀리지 않음 1\n",
             destination.display()
         )
     );
     // The draft of a CSV whose rows all convert is the strict conversion, and ends with 0.
     let again = case.convert("밖/좋은 파일.csv", "프로젝트/tests/초안.hbt", true);
     assert_eq!(again.code, ConvertCode::Converted);
+    assert_eq!(
+        again.out,
+        format!(
+            "초안(변환 안 된 줄 0) · {} · 바뀐 행 2\n",
+            case.path("프로젝트/tests/초안.hbt").display()
+        )
+    );
     assert_eq!(
         fs::read(case.path("프로젝트/tests/초안.hbt")).unwrap(),
         fs::read(case.path("프로젝트/tests/좋은 파일.hbt")).unwrap()

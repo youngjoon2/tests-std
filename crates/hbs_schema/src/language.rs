@@ -281,6 +281,13 @@ vocabulary! {
     AgentError => ("Agent error", "에이전트 오류"),
     ExplicitlyPermitted => ("Explicitly permitted", "명시 허용"),
     CannotConvert => ("Cannot convert", "변환할 수 없음"),
+    // The CSV draft import (ADR 0056): the line a CSV row that did not convert stays as, the
+    // word of a document that holds such lines (`<n>` is their count), and the two reasons of a
+    // draft alone (the others are the refusal's reasons).
+    UnconvertedLine => ("Unconverted line", "변환 안 된 줄"),
+    DraftUnconvertedLines => ("Draft (<n> unconverted lines)", "초안(변환 안 된 줄 <n>)"),
+    AnotherRowOfTheSlot => ("Another row of the slot", "슬롯의 다른 행"),
+    HoldingNotReleased => ("Holding not released", "놓지 않은 보유"),
     NoOperator => ("No operator", "운영자 없음"),
     OperatorDidNotAnswerInTime => ("Operator did not answer in time", "운영자 응답 시간 넘김"),
     // Why an AI operation's argument is not taken (contract 59, 4.4); the path follows the word

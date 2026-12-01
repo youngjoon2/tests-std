@@ -163,8 +163,9 @@ fn not_converted(path: &Path, count: usize) -> String {
     )
 }
 
-/// The one line of a draft (`hbs_cli.md` 23.2): the new file, the rows that converted, and the
-/// `unconverted` lines with their count for each reason, in the reasons' order.
+/// The one line of a draft (`hbs_cli.md` 23.3): the fixed word of a draft with its count of
+/// `unconverted` lines (`ux.md` 3), the new file, the rows that converted, and the count of each
+/// reason, in the reasons' order.
 fn summary(
     path: &Path,
     draft: &scenario_csv::Draft,
@@ -180,17 +181,16 @@ fn summary(
             )
         })
         .collect();
-    let total = draft.unconverted_lines();
+    let head = scenario_csv::draft_label(draft.unconverted_lines(), language);
     let reasons = if reasons.is_empty() {
         String::new()
     } else {
-        let open = language.label(" (", "(");
-        format!("{open}{})", reasons.join(", "))
+        format!(" · {}", reasons.join(", "))
     };
     hbs_schema::human_format!(
         language,
-        "Draft · {} · rows converted {} · unconverted lines {total}{reasons}",
-        "초안 · {} · 바뀐 행 {} · 변환 안 된 줄 {total}{reasons}",
+        "{head} · {} · rows converted {}{reasons}",
+        "{head} · {} · 바뀐 행 {}{reasons}",
         path.display(),
         draft.converted
     )

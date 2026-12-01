@@ -80,8 +80,8 @@ impl Reason {
     }
 }
 /// The words of the reason of an `unconverted` line in `language` (ADR 0056, `ux.md` 3): the
-/// refusal's reason words where the reason is one ([`Reason::label`]), and the two words of a
-/// draft alone.
+/// refusal's reason words where the reason is one ([`Reason::label`]), and the two fixed words
+/// of a draft alone (`StatusWord::AnotherRowOfTheSlot`, `StatusWord::HoldingNotReleased`).
 pub fn unconverted_label(reason: UnconvertedReason, language: Language) -> &'static str {
     match reason {
         UnconvertedReason::Unresolved => Reason::Unresolved.label(language),
@@ -90,9 +90,17 @@ pub fn unconverted_label(reason: UnconvertedReason, language: Language) -> &'sta
         UnconvertedReason::Structure => Reason::Structure.label(language),
         UnconvertedReason::Timing => Reason::Timing.label(language),
         UnconvertedReason::Declaration => Reason::Declaration.label(language),
-        UnconvertedReason::Slot => language.label("Another row of the slot", "슬롯의 다른 행"),
-        UnconvertedReason::Hold => language.label("Holding not released", "놓지 않은 보유"),
+        UnconvertedReason::Slot => StatusWord::AnotherRowOfTheSlot.text(language),
+        UnconvertedReason::Hold => StatusWord::HoldingNotReleased.text(language),
     }
+}
+
+/// The word of a document that holds `count` `unconverted` lines (ADR 0056, `ux.md` 3):
+/// `초안(변환 안 된 줄 <n>)` / `Draft (<n> unconverted lines)` with the count.
+pub fn draft_label(count: usize, language: Language) -> String {
+    StatusWord::DraftUnconvertedLines
+        .text(language)
+        .replace("<n>", &count.to_string())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

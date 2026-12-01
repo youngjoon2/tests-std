@@ -38,7 +38,7 @@
     - 기대의 범위: `params`가 `expected_min`과 `expected_max`를 둘 다 쓰면 `in 낮은 .. 높은`이다. 하나만, 또는 `expected`와 함께는 선언 오류다.
     - 대응이 여럿이면 판 1처럼 대응 충돌이다(초안 4.3의 "대응 없음"이 아니다: 그 말은 값 하나를 말할 수 없는 경우에 쓴다).
 12. **명령줄.** `hbs convert <test.csv> <new.hbt> [--draft]`를 더한다(`hbs_cli.md` 23절). 초안은 "변환 명령에 `--draft`"라고 적었지만 그 명령이 없었다. 레지스트리는 새 파일 자리의 것이다(20.4절의 A2·A3). 끝 코드: 0은 만들었고 모든 행이 바뀌었다, 1은 `unconverted` 줄이 든 초안을 만들었다, 2는 아무것도 만들지 않았다. 있는 파일을 덮어쓰지 않는다.
-13. **낱말(ADR 0038 결정 9를 넓힌다).** 변환 안 된 줄 / Unconverted line, 초안(변환 안 된 줄 <n>) / Draft (<n> unconverted lines), 슬롯의 다른 행 / Another row of the slot, 놓지 않은 보유 / Holding not released. 나머지 이유 낱말은 거부 이유의 낱말 그대로다(`ux.md` 3절).
+13. **낱말(ADR 0038 결정 9를 넓힌다).** 변환 안 된 줄 / Unconverted line, 초안(변환 안 된 줄 <n>) / Draft (<n> unconverted lines), 슬롯의 다른 행 / Another row of the slot, 놓지 않은 보유 / Holding not released. 넷은 고정 어휘다: `ux.md` 3절의 한 행이고 `hbs_schema::StatusWord`의 `UnconvertedLine`, `DraftUnconvertedLines`, `AnotherRowOfTheSlot`, `HoldingNotReleased`다(수정 회차 1, 판정 J114). 그 낱말을 쓰는 자리(`unconverted_label`, `draft_label`, `unconverted-line`의 글, `hbs convert --draft`의 요약 줄)가 그것에서 짓는다. 나머지 이유 낱말은 거부 이유의 낱말 그대로다.
 14. **그대로인 것.** 형식 판 `hbt 1`, 전송 필드, 기록 판, 기준 대화록, std 팩의 대응표(판 1), AI의 `import_test`(초안 갈래를 쓰지 않는다), 엄격한 변환과 CSV 보기의 토글.
 
 ## 근거

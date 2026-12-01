@@ -5017,7 +5017,7 @@ hbs.exe convert <test.csv> <new.hbt> [--draft]
 ```
 
 - `--draft` 없이는 엄격한 변환입니다: 한 줄이라도 바꾸지 못하면 파일을 만들지 않고, 줄마다 `<CSV 파일>:<줄> · 변환할 수 없음(<이유>: <세부>) · <원문>`과 마지막 줄 `hbs: <CSV 파일>: 변환하지 않았다(위에 적은 <n>개). 아무것도 쓰지 않았다`를 표준 오류에 씁니다(`--lang ko`일 때. 기본인 영어로는 `Cannot convert`, `hbs: <CSV 파일>: not converted (<n> listed above). Nothing written`).
-- `--draft`는 초안을 만들고 표준 출력에 한 줄을 씁니다: `Draft · <새 파일> · rows converted <n> · unconverted lines <m> (Unresolved 1, …)`(`--lang ko`: `초안 · <새 파일> · 바뀐 행 <n> · 변환 안 된 줄 <m>(풀리지 않음 1, …)`)([CSV 초안으로 가져오기](#csv-초안으로-가져오기)).
+- `--draft`는 초안을 만들고 표준 출력에 한 줄을 씁니다: `Draft (<m> unconverted lines) · <새 파일> · rows converted <n> · Unresolved 1, …`(`--lang ko`: `초안(변환 안 된 줄 <m>) · <새 파일> · 바뀐 행 <n> · 풀리지 않음 1, …`)([CSV 초안으로 가져오기](#csv-초안으로-가져오기)).
 - 팩 대응표는 새 파일의 자리가 든 프로젝트에서 읽습니다(`hbs check`가 그 자리의 테스트 파일에 읽는 것과 같은 제품·사용자·프로젝트 팩). CSV 파일은 프로젝트 밖에 있어도 됩니다.
 - 새 파일이 이미 있으면 쓰지 않습니다: `hbs: <새 파일>: the file already exists. Not written`(`--lang ko`: `hbs: <새 파일>: 파일이 이미 있다. 쓰지 않았다`).
 - 종료 코드: 0은 만들었고 모든 행이 바뀌었음, 1은 변환 안 된 줄이 든 초안을 만들었음(그 파일은 아직 돌지 않습니다), 2는 아무것도 만들지 않았음(거부, 읽기 실패, 있는 파일, 쓰기 실패)입니다. 사용법 오류도 2입니다.
