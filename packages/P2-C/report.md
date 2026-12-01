@@ -1,24 +1,15 @@
-# P2-C 보고 (수정 회차 1)
+# P2-C 보고 (수정 회차 2)
 - rev: 23 | package: P2-C | status: done
-- branch: pkg/P2-C | commit: 09aed7ab10167edec8a0b406519d372f3ed86f57 | gate: PASS(공식 범위)
+- branch: pkg/P2-C | commit: 8cd44e02c9b2acd3516b9fff28f4d1c7f3da7799 | gate: PASS(공식 범위)
 
-> 주도 세션이 옮김(요약): 에이전트의 마지막 메시지. 1회차는 `report-1.md`. 커밋: 811eda0c(main 7cdbb496 합침, 충돌 없음), 09aed7ab(N3 문서).
+> 주도 세션이 옮김(요약). 앞 보고는 `report-1.md`와 그 다음 판. 이 회차 커밋: fd22e00d(main 67c119a1 합침), 8cd44e02(`hbs_schema.md` 기록).
 
-## 변경 요약
-- **N1.** 공식 범위로 핵심 gate PASS.
-- **N2.** main 합침, 충돌 없음.
-- **N3.** `docs/design/README.md`(표와 「2단계 개선의 계약」 묶음), `AGENTS.md`(Rev 23, 5절 표에 `cmd_calc`, 규칙 9: text·schema·rpc·wire·adapter에만 의존, 정규식은 `cmd_calc`에만), 설계 11장 규칙 9를 정책과 같게, `tools/README.md`(reach의 `hbs_cmd_calc`, api 규칙 `regex-only-in-calc`), `interfaces.md` 3.8절(새 번호 없이 앞 계약을 넓히는 표, 판 메모), `runtime.md` 1.2·6.1(계약만 있는 실행 파일 `hbs-cmd-calc.exe`, `packs\calc\bin\`).
-
-## gate 출력
-```n[gate] PASS (core: inputs, toolchain, paths, format, links, vendor, layers, scans, dependencies, clippy, tests)
-```
-자체 시험: 552 통과, 1 실패(`tokens-vanishing-slot-file-is-busy`, TOK 조사 중).
-
-## 남은 것
-- 골격 `NotInThisStage` 15곳은 LB-N·SUITE-N1이 지운다. 손 바이트 시험은 구현 꾸러미. `hbs_cmd_calc`·`packs/calc`·regex·vendor는 CALC-N2. 요구 행은 리드. ADR 색인 0056은 나중 병합 쪽.
+- **N4.** 충돌 둘: ADR 색인(0055 → 0056 → 0057~0059), `hbs_catalog.md`(main의 CSVD 판 뒤에 이 가지의 두 절). 자동으로 합쳐진 열여섯 파일은 두 쪽이 더한 줄이 하나도 빠지지 않음을 기계로 확인. `StatusWord`: CSVD 넷, 이 가지 다섯, ONB-2 하나가 `ux.md` 두 표와 같은 차례. `hbs_schema.md`에 「2단계 개선의 낱말(P2-C)」과 7장 라벨 표(`BenchLayer`, `StopOn`).
+- 핵심 gate PASS(공식 범위), 자체 시험 `[test-gate] PASS (590 passed, 0 failed)`.
+- 남은 것: `NotInThisStage` 15곳(LB-N, SUITE-N1), 손 바이트 시험(구현 꾸러미), `hbs_cmd_calc`·calc 팩·regex(CALC-N2), `Origin::Computed`(CALC-N1), 요구 행(리드).
 
 ## 리드에게 요청
 1. `interfaces.md` 3.8절 상태 칸에 병합 커밋.
 2. 이어받기 안내.
 
-REPORT P2-C 09aed7ab10167edec8a0b406519d372f3ed86f57 gate=PASS
+REPORT P2-C 8cd44e02c9b2acd3516b9fff28f4d1c7f3da7799 gate=PASS
