@@ -92,7 +92,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\ops\worktree.ps1
 
   빠뜨리면 gate의 `vendor` 단계나 `layers` 단계가 어긋남으로 실패한다. 새 패키지를 받는 동안만 네트워크를 쓰는 절차는 `tools\README.md`의 "Vendored sources"에 있고, 목록은 같은 문서의 "Third-party licenses"다([ADR 0055](../adr/0055-vendored-dependencies.md)).
 
-  **받기 단계의 네트워크(주도 세션의 결정, 판정 J109).** `Cargo.lock`을 바꾸는 꾸러미는 그 `brief.md`가 받기 단계를 명시해 허락할 때만 네트워크를 쓴다. 받는 곳은 `deny.toml`의 `[sources]`가 허락한 출처뿐이다: crates.io의 색인과, `rev`로 고정한 git 출처(`allow-git`). 받는 동안만 `.cargo\config.toml`의 `[net]`과 `[source…]`를 빼고, 끝나면 `tools\vendor.ps1`이 그 글을 다시 쓴다(`tools\README.md`의 "Vendored sources"). 시험이 바깥 네트워크를 쓰지 않는다는 [AGENTS.md](../../AGENTS.md) 3절은 그대로다.
+  **받기 단계의 네트워크(주도 세션의 결정, 판정 J109).** `Cargo.lock`을 바꾸는 꾸러미는 그 `brief.md`가 받기 단계를 명시해 허락할 때만 네트워크를 쓴다. 받는 곳은 crates.io의 색인과, 바뀐 `Cargo.lock`이 커밋(`rev`)으로 고정한 git 출처뿐이다. 그 가운데 Windows 그래프에 드는 출처는 `deny.toml`의 `[sources]`(`allow-registry`, `allow-git`)가 허락해야 하고, gate의 deny 검사가 그것을 본다(판정 J111). 받는 동안만 `.cargo\config.toml`의 `[net]`과 `[source…]`를 빼고, 끝나면 `tools\vendor.ps1`이 그 글을 다시 쓴다(`tools\README.md`의 "Vendored sources"). 시험이 바깥 네트워크를 쓰지 않는다는 [AGENTS.md](../../AGENTS.md) 3절은 그대로다.
 - 계약의 초안도 에이전트가 쓴다. 수락은 주도 세션이 한다. 수락한 뒤 전체 gate를 돌린다.
 - 계약이 병합되기 전에는 그 계약에 기대는 꾸러미를 띄우지 않는다. 병합하면 [interfaces.md](../architecture/interfaces.md)의 상태를 "골격 병합"으로 고친다.
 - 병합된 계약을 바꾸는 것은 계약 변경 꾸러미뿐이다. 기능 꾸러미에 끼워 넣지 않는다. 기준 파일을 다시 만드는 것도 계약 변경 꾸러미뿐이다.
