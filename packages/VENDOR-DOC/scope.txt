@@ -1,0 +1,10 @@
+# VENDOR-DOC: guide and documents after the vendored sources (AGENTS.md Rev 22, lead.md, ACC-7.1, code map, spec, manual, runtime, handover; J108)
+base 6288a5398534e2d3d918556a2ff37f0560ff7403
+protected AGENTS.md
+protected docs/process/lead.md
+protected docs/process/handover.md
+path docs/spec/requirements.md
+path docs/spec/functional-spec.md
+path docs/manual/README.md
+path docs/architecture/runtime.md
+path docs/architecture/code-map/**

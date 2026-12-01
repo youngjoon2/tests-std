@@ -1,0 +1,4 @@
+# BB3-FIX-PROP: hbs_plan property test knows every plan diagnostic kind (J108)
+base 6288a5398534e2d3d918556a2ff37f0560ff7403
+path crates/hbs_plan/**
+path docs/interfaces/hbs_plan.md
