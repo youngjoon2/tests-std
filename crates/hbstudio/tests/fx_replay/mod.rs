@@ -96,6 +96,29 @@ fn replay(h: &AppHarness) -> Option<ReplayFrame> {
     h.cx.read(|cx| panel.read(cx).replay())
 }
 
+/// The run panel, brought forward without the focus and drawn, shows the replay's clock row
+/// `words` (`<key> · <clock>`), whose key is the plan's position word in `language`
+/// (`hbs_plan::words::POSITION`, through `hbs_workspace::plan_words`). BB3-FIX-REST after BB3-UI
+/// F6: the panel's key is made where the plan's words are made, not written apart.
+fn plan_row_drawn(h: &mut AppHarness, language: hbs_ui::UiLanguage, words: &str) {
+    let key = hbs_workspace::plan_words::POSITION.label_with(language.labels());
+    assert!(
+        words.starts_with(&format!("{key} · ")),
+        "{words} after {key}"
+    );
+    let shell = editor::shell(h);
+    let mut main = h.main_window();
+    main.update(|window, cx| {
+        shell.update(cx, |shell, cx| {
+            shell.activate_panel(hbstudio::PANEL_RUN, false, window, cx)
+        })
+    })
+    .unwrap_or_else(|error| panic!("showing the run panel: {error:?}"));
+    main.draw();
+    let selector: &'static str = Box::leak(format!("run-plan-row:{words}").into_boxed_str());
+    assert!(main.cx.debug_bounds(selector).is_some(), "{selector}");
+}
+
 /// Where the replay stands: the file name and the line, as the panel's frame holds them.
 fn place(h: &AppHarness) -> Option<(String, u32)> {
     let frame = replay(h)?;
@@ -225,11 +248,13 @@ fn key_of(operation: &str) -> &'static str {
 /// walk it cell by cell of the replay table, into the group file and out of it, to the end of
 /// the plan; there the steps are off with `계획 끝` and Pause with `진행 중인 실행 없음`, and
 /// Shift+F5 ends the replay. The panel says `계획 재생 · 계획 · <파일> · <n>줄` with the clock
-/// `상대`; the source's gutter has the running position's mark on that line and its strip, the
-/// step cards and the diagram say `계획 · <n>줄`, and the shared selection is on it. Catches
-/// keys that still do nothing without a run, a walk in another order than the table's (a Step
-/// Over that enters the call, a Step Out that leaves the test instead of the group), a place
-/// shown as `실행 중`, a mark left in a file the replay left, and a stop that leaves the mark.
+/// `상대`, in its row keyed by the plan's word `계획`; the source's gutter has the running
+/// position's mark on that line and its strip, the step cards and the diagram say
+/// `계획 · <n>줄`, and the shared selection is on it. Catches keys that still do nothing without
+/// a run, a walk in another order than the table's (a Step Over that enters the call, a Step Out
+/// that leaves the test instead of the group), a place shown as `실행 중`, a mark left in a file
+/// the replay left, a stop that leaves the mark, and a row key written apart from the plan's
+/// words (BB3-FIX-REST).
 #[gpui::test]
 fn the_debug_keys_walk_a_plan_replay_of_the_test_file_by_the_replay_table(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("fx-replay-walk");
@@ -246,6 +271,11 @@ fn the_debug_keys_walk_a_plan_replay_of_the_test_file_by_the_replay_table(cx: &m
     let frame = replay(&h).unwrap_or_else(|| panic!("no replay"));
     assert_eq!(frame.position.as_ref(), "계획 재생 · 계획 · boot.hbt · 8줄");
     assert_eq!(frame.clock.as_ref(), "계획 시간 · 상대 시계");
+    plan_row_drawn(
+        &mut h,
+        hbs_ui::UiLanguage::Korean,
+        "계획 · 계획 시간 · 상대 시계",
+    );
     assert!(!frame.stale);
     assert_eq!(source_mark(&h, boot), (Some(8), Some("계획 · 8줄".into())));
     let marked = Some("계획 · 8줄".to_owned());
@@ -412,6 +442,11 @@ fn an_edit_makes_the_replay_stale_and_its_steps_are_refused_with_the_reason(
         "Plan replay · Plan · boot.hbt · line 9"
     );
     assert_eq!(frame.clock.as_ref(), "Plan time · Relative clock");
+    plan_row_drawn(
+        &mut h,
+        hbs_ui::UiLanguage::English,
+        "Plan · Plan time · Relative clock",
+    );
     assert_eq!(
         source_mark(&h, boot),
         (Some(9), Some("Plan · line 9".into()))

@@ -1237,11 +1237,12 @@ pub(super) fn availability(
             }
             match tab_kind {
                 Some(TabViews::Script) => Availability::Available,
-                // A TOML tab's source is its text, the way back from its form (FR-UXA-17).
+                // `보기: 원문` (the menu's `원문`, J102) picks the tab's own source: the `.hbt`
+                // text of a test tab, and a TOML tab's text, the way back from its form
+                // (FR-UXA-17).
                 Some(TabViews::Toml) if id == crate::COMMAND_VIEW_SOURCE => Availability::Available,
-                // `보기: 원문` is the `.hbt` source (the menu's `원문 (.hbt)`): a `.csv` tab has no
-                // `.hbt` source, so the command does not pick its CSV text under that name (J96
-                // 8). The CSV text of a `.csv` tab is `보기: CSV`.
+                // A `.csv` tab's text is no source of that name: the command is off there and
+                // the CSV text of a `.csv` tab is `보기: CSV` (J96 8).
                 Some(TabViews::Toml | TabViews::Csv) => {
                     Availability::Unavailable(fixed.no_such_view.clone())
                 }

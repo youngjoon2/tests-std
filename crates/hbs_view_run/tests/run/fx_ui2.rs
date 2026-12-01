@@ -215,11 +215,11 @@ fn stop_is_off_with_its_reason_while_a_stop_awaits_its_reply_and_while_starting(
     }
 }
 
-/// Thirty accepted lines: more than the list's box shows.
-fn many_lines(file: &hbs_runs::RunInputFile) -> ReviewedRunInput {
+/// `count` accepted lines of `file`; thirty are more than the list's box shows.
+fn accepted_lines(file: &hbs_runs::RunInputFile, count: u32) -> ReviewedRunInput {
     ReviewedRunInput {
         file: file.clone(),
-        lines: (1..=30)
+        lines: (1..=count)
             .map(|n| ReviewedLine {
                 file: file.clone(),
                 line: std::num::NonZeroU32::new(n).unwrap(),
@@ -230,11 +230,20 @@ fn many_lines(file: &hbs_runs::RunInputFile) -> ReviewedRunInput {
     }
 }
 
-#[gpui::test]
-fn a_rerun_confirmation_asks_to_be_revealed_and_its_lines_are_read_to_the_end_by_keys(
+/// A drawn run panel whose rerun of the last run (the saved test, simulated) asks to confirm
+/// `count` accepted lines, before the rerun: the window, the panel, the station of its engine (a
+/// missing program) and the scratch folder.
+fn rerun_review(
     cx: &mut TestAppContext,
+    name: &str,
+    count: u32,
+) -> (
+    VisualTestContext,
+    gpui::Entity<hbs_view_run::RunPanel>,
+    gpui::Entity<Station>,
+    PathBuf,
 ) {
-    let temp = hbs_testkit::scratch_dir("run-rerun-review");
+    let temp = hbs_testkit::scratch_dir(name);
     let place = EnginePlace::new(Arc::<Path>::from(temp.join("missing.exe").as_path())).unwrap();
     let station = cx.new(|cx| Station::new(Some(place), cx));
     let engine = station.clone();
@@ -292,9 +301,18 @@ fn a_rerun_confirmation_asks_to_be_revealed_and_its_lines_are_read_to_the_end_by
     v.update(|_, cx| {
         svc.runs().update(cx, |r, cx| {
             fixtures::publish(r, snapshot, cx);
-            r.note_reviewed(many_lines(&test), cx);
+            r.note_reviewed(accepted_lines(&test, count), cx);
         })
     });
+    draw(&mut v);
+    (v, panel, engine, temp)
+}
+
+#[gpui::test]
+fn a_rerun_confirmation_asks_to_be_revealed_and_its_lines_are_read_to_the_end_by_keys(
+    cx: &mut TestAppContext,
+) {
+    let (mut v, panel, engine, temp) = rerun_review(cx, "run-rerun-review", 30);
     let revealed = Rc::new(std::cell::Cell::new(0));
     let count = revealed.clone();
     let _watch = v.update(|_, cx| {
@@ -302,7 +320,6 @@ fn a_rerun_confirmation_asks_to_be_revealed_and_its_lines_are_read_to_the_end_by
             count.set(count.get() + 1)
         })
     });
-    draw(&mut v);
     v.update(|w, cx| panel.update(cx, |p, cx| p.rerun(w, cx)))
         .unwrap();
     draw(&mut v);
@@ -339,4 +356,50 @@ fn a_rerun_confirmation_asks_to_be_revealed_and_its_lines_are_read_to_the_end_by
     draw(&mut v);
     assert!(!painted(&mut v, "  accepted line 06"));
     fs::remove_dir_all(temp).unwrap();
+}
+
+/// BB3-FIX-REST (`ux.md` 4, J57; the same failure as BB3-UI F1): thirty accepted lines are
+/// taller than their 180 DIP box and scroll with the kit's vertical bar over the box, at the
+/// top first and at the end after End; one line fits its box and shows no bar, and a closed
+/// confirmation has none. Catches the list of lines that scrolled without a bar before, and a
+/// bar drawn over a list that fits.
+#[gpui::test]
+fn accepted_lines_taller_than_their_box_show_the_kit_bar(cx: &mut TestAppContext) {
+    for (count, scrolls) in [(30, true), (1, false)] {
+        let (mut v, panel, _, temp) = rerun_review(cx, "run-review-bar", count);
+        let bar = |v: &mut VisualTestContext| v.update(|_, cx| panel.read(cx).review_scrollbar(cx));
+        v.update(|w, cx| panel.update(cx, |p, cx| p.rerun(w, cx)))
+            .unwrap();
+        draw(&mut v);
+        assert!(painted(&mut v, "  accepted line 01"), "{count}");
+        if scrolls {
+            let frame = bar(&mut v).expect("thirty lines scroll with a bar");
+            let shown = v
+                .debug_bounds("reviewed-run-lines")
+                .unwrap_or_else(|| panic!("no list of lines"));
+            assert!(frame.content > frame.viewport, "{frame:?}");
+            assert_eq!(frame.offset, 0., "{frame:?}");
+            assert!(
+                frame.track.top() >= shown.top() && frame.track.bottom() <= shown.bottom(),
+                "{frame:?} outside {shown:?}"
+            );
+            assert!(
+                frame.track.right() <= shown.right() && frame.track.left() >= shown.left(),
+                "{frame:?} outside {shown:?}"
+            );
+            v.simulate_keystrokes("end");
+            draw(&mut v);
+            let end = bar(&mut v).expect("the bar at the last line");
+            assert!(
+                (end.offset - (end.content - end.viewport)).abs() < 1.,
+                "{end:?}"
+            );
+        } else {
+            assert!(bar(&mut v).is_none(), "one line fits its box");
+        }
+        v.simulate_keystrokes("escape");
+        draw(&mut v);
+        assert!(bar(&mut v).is_none(), "{count}: a closed confirmation");
+        fs::remove_dir_all(temp).unwrap();
+    }
 }

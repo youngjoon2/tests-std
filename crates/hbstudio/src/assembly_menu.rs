@@ -143,7 +143,8 @@ pub const MENU: [MenuSection; 7] = [
                 MenuTarget::Command(hbs_shell::FILE_FINDER),
             ),
             (
-                UiPhrase::new("Source (.hbt)", "원문 (.hbt)"),
+                // The palette's `View: Source`: the tab's own source, `.hbt` or TOML (J102).
+                UiPhrase::new("Source", "원문"),
                 MenuTarget::Command(crate::COMMAND_VIEW_SOURCE),
             ),
             (
