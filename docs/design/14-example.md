@@ -451,3 +451,73 @@ test Marker in RAM
 - 경로 마디 `step:1`은 그 테스트의 첫 `step`이다. step의 마디는 2단계의 계약 25가 더했다([hbs_schema.md](../interfaces/hbs_schema.md) 8.3절).
 
 배너가 끝내 오지 않으면 그 `expect`가 실패하고, 같은 창의 전류 판정은 따로 남고, 두 번째 테스트는 그대로 돈다(테스트는 서로 독립이다). 파일 teardown이 타깃을 멈추고 릴레이를 열고 출력을 끈다. 끝 상태표는 채널마다 확인됨 또는 지령됨(확인 불가)을 적는다. 안전 위치가 아무것도 보내지 않는 `probe`(`leave`)는 끝 상태표에 들지 않고, 안전 계획을 저장한 기록 줄이 그 위치를 이유로 적는다([3장](03-device-types.md)).
+
+**2단계 개선: 로컬 층, 실행 묶음, 계산.** 위의 파일은 바뀌지 않는다. 아래는 그 위에 더하는 파일이다([ADR 0057](../adr/0057-local-bench-layer.md), [0058](../adr/0058-run-suites.md), [0059](../adr/0059-calc-code-commands.md)).
+
+**벤치의 로컬 층** `benches\desk3.bench.local.toml`. 커밋하지 않는다(프로젝트의 `.gitignore`에 `*.bench.local.toml`). 이 PC의 전원 장치는 다른 주소와 시리얼이고, 콘솔은 다른 USB 직렬 변환기다. 위의 `desk3.bench.toml`(`schema = 1`)은 그대로 유효하고, 이 층이 쓴 키가 이긴다. 그 밖의 키(드라이버, 배선, 릴레이의 설정)는 공용 층의 것이다. 이 블록은 `fixtures\s11\bench_layers\example\`의 파일과 바이트로 같다.
+
+```toml
+schema = 1
+bench = "desk3"
+
+[device.psu1]
+address = "tcp:192.0.2.20:5555"
+expect  = { model = "DP832", serial = "EXAMPLE0102" }
+
+[device.con1]
+address = "serial:usb=FFFF:0002:EXAMPLE0102"
+```
+
+- 벤치 명령은 진단 출력 첫머리에 `hbs: 벤치 로컬 층: benches\desk3.bench.local.toml`을 쓴다. 무장 대화상자와 벤치 패널은 `psu1`의 주소와 기대 신원, `con1`의 주소를 `벤치 로컬 층`으로, 나머지를 `벤치 파일`로 보인다.
+- `expect`에 `serial`을 더했으므로 신원 메모가 달라지고 안전 지문이 달라진다. 이 PC에서 처음 무장할 때 그 차이가 보인다. 주소만 바뀐 `con1`은 지문을 바꾸지 않고 장비 잠금의 키만 바꾼다.
+- 팀이 주소 없이 커밋하려면 공용 층을 `schema = 2`로 두고 `address`를 뺀다. 그때 로컬 층이 없는 PC에서 그 장비는 `쓸 수 없음(주소 없음)`이고, 정적 검사와 시뮬레이션은 그대로 돈다.
+
+**실행 묶음** `suites\nightly.suite.toml`. 두 테스트 파일을 공통 준비 한 번으로 돌리고, 실패가 나면 그 뒤를 미평가(묶음 중단)로 둔다.
+
+```toml
+schema = 1
+name = "nightly"
+scope = "common.hbt"
+stop_on = ["fail"]
+duts = ["../duts/ecu_a.dut.toml"]
+
+[[entry]]
+file = "../tests/boot.hbt"
+test = ["Boot banner and current"]
+
+[[entry]]
+file = "../tests/s2_flash.hbt"
+```
+
+묶음 범위 `suites\common.hbt`는 파일 범위의 준비와 정리만 지닌다. `boot.hbt`의 파일 `setup`은 그 뒤에 돈다.
+
+```
+import '../commands/power.hbt'
+uses supply main
+uses relay ign
+
+setup
+  call power_up psu=main sw=ign limit=2A
+
+teardown
+  ign.open
+  main.off
+```
+
+`hbs run --suite suites\nightly.suite.toml --simulated --out runs\`는 `ecu_a` 한 프로필로 기록 하나를 쓴다(묶음이 `duts`를 선언했으므로 `--dut`를 함께 주면 사용법 오류다). 묶음 정리는 준비에 들어갔으면 언제나 돈다.
+
+**계산.** 언어는 그대로이고, 펌웨어가 말한 전압과 계측기가 잰 전압의 차를 제품 팩 `calc`의 코드 명령으로 판정한다.
+
+```
+uart.send_line text="stat?"
+  within 1 s
+    let line = uart.line contains "STAT"
+let v_fw = call calc.capture_number text=$line pattern='VBAT=(\d+) mV' unit=mV
+let v_dmm = main.voltage
+let dv = call calc.abs_diff a=$v_dmm b=$v_fw
+expect $dv <= 100 mV
+```
+
+- `calc.abs_diff`의 `b`는 `like:a`다: 계획이 `$v_fw`(mV)와 `$v_dmm`(V)이 같은 차원인지 보고, 출력 `dv`는 전압이다. 값은 `a`의 단위로 정확히 계산한다.
+- 기록의 `command_value`와 `let` 줄은 출처 `computed`와 입력의 출처를 적는다: `a`는 측정, `b`는 그 값을 낸 `uart.line`의 측정. 결과 화면은 `계산(측정에서)`으로 보인다. 어느 입력이 지령(미확인)이었다면 판정은 판정 불가(약한 근거)다.
+- 시뮬레이션에서는 `calc`의 명령이 `host_only`로 돈다. 장비에 닿지 않으므로 쌍둥이가 받는 호출은 없다.

@@ -94,6 +94,15 @@ pub enum BenchKind {
     UnitInManifest,
     /// A word that the key's closed list does not hold (an effect class, an origin).
     WordUnknown,
+    /// A key of a bench's local layer that the shared layer owns: `name`, `wiring`, `dut` at
+    /// the root, `driver` in a device (contract change P2-C, ADR 0057).
+    LocalKeyNotAllowed,
+    /// A device of a bench's local layer that the shared layer does not declare (P2-C).
+    LocalDeviceUnknown,
+    /// The answer of a decoder of this contract change before its package fills it (the
+    /// local layer and the suite file, `hbs_bench.md` 33.3 and 34.1). Its range is `0..0`.
+    /// Packages LB-N and SUITE-N1 remove it with the last skeleton.
+    NotInThisStage,
 }
 
 impl BenchKind {
@@ -138,6 +147,9 @@ impl BenchKind {
             BenchKind::KeyConflict => "key-conflict",
             BenchKind::UnitInManifest => "unit-in-manifest",
             BenchKind::WordUnknown => "word-unknown",
+            BenchKind::LocalKeyNotAllowed => "local-key-not-allowed",
+            BenchKind::LocalDeviceUnknown => "local-device-unknown",
+            BenchKind::NotInThisStage => "not-in-this-stage",
         }
     }
 
@@ -176,7 +188,8 @@ impl BenchKind {
             | BenchKind::ExtendsNeedsChain
             | BenchKind::FileNotListed
             | BenchKind::IdNamespace
-            | BenchKind::FeaturesDropped => Layer::Binding,
+            | BenchKind::FeaturesDropped
+            | BenchKind::LocalDeviceUnknown => Layer::Binding,
             BenchKind::KeyUnknown
             | BenchKind::KeyMissing
             | BenchKind::ValueType
@@ -194,7 +207,9 @@ impl BenchKind {
             | BenchKind::AddressRangeOrder
             | BenchKind::KeyConflict
             | BenchKind::UnitInManifest
-            | BenchKind::WordUnknown => Layer::Structure,
+            | BenchKind::WordUnknown
+            | BenchKind::LocalKeyNotAllowed
+            | BenchKind::NotInThisStage => Layer::Structure,
         }
     }
 
@@ -339,6 +354,18 @@ impl BenchKind {
             BenchKind::WordUnknown => Phrase::new(
                 "This value is not a recognized word for the key.",
                 "이 키가 받는 낱말이 아니다",
+            ),
+            BenchKind::LocalKeyNotAllowed => Phrase::new(
+                "The local layer cannot set this key. The shared bench file owns it.",
+                "로컬 층은 이 키를 쓸 수 없다. 공용 벤치 파일의 키다",
+            ),
+            BenchKind::LocalDeviceUnknown => Phrase::new(
+                "The shared bench file declares no device of this name.",
+                "공용 벤치 파일에 그 이름의 장비가 없다",
+            ),
+            BenchKind::NotInThisStage => Phrase::new(
+                "Not in this stage: the contract is merged and its package has not filled it.",
+                "이 단계에 없음: 계약은 병합되었고 구현 꾸러미가 아직 채우지 않았다",
             ),
         }
     }

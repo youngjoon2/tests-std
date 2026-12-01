@@ -29,8 +29,8 @@ pub use diagnostic::{
     Decoded, Diagnostic, DiagnosticData, DiagnosticKind, Layer, Severity, Spanned,
 };
 pub use label::{
-    ClockName, EffectClass, InconclusiveReason, NotEvaluatedReason, Origin, SkipReason, Source,
-    Verdict, VerdictKind,
+    BenchLayer, ClockName, EffectClass, InconclusiveReason, NotEvaluatedReason, Origin, SkipReason,
+    Source, StopOn, Verdict, VerdictKind,
 };
 pub use name::{Name, TypeId, TypeName};
 pub use note::{Detail, LimitNote};

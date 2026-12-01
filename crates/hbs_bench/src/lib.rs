@@ -19,6 +19,10 @@
 //! ([`TransportAddress`]), a device's identity state ([`identity_state`]), where the minimum
 //! of an intersected limit came from ([`EffectiveLimit::min_from`]) and the declared format of
 //! an image ([`ImageFormat`]).
+//!
+//! Contract change P2-C adds two file models whose decoders are skeletons until their packages
+//! fill them: the local layer of a bench ([`local`], ADR 0057) and the run suite file
+//! ([`suite`], ADR 0058).
 
 mod profile_edit;
 pub use profile_edit::{ProfileEditError, ProfileKeyChange, profile_edit};
@@ -33,11 +37,13 @@ mod fingerprint;
 mod identity;
 mod kind;
 mod layer;
+pub mod local;
 mod manifest;
 mod model;
 mod profile;
 mod project;
 mod read;
+pub mod suite;
 pub mod template;
 mod wiring;
 

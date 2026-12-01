@@ -1,0 +1,11 @@
+hbs-lines 1 bundle D
+{"outcome":"done","outputs":{"value":{"value":"0.1","unit":"V","origin":"computed"}}}
+{"outcome":"done","outputs":{"value":{"value":"10","as":"int","origin":"computed"}}}
+{"outcome":"done","outputs":{"value":{"value":true,"as":"bool","origin":"computed"}}}
+{"outcome":"done","outputs":{"value":{"value":"dec","origin":"computed"}}}
+{"outcome":"failed","outputs":{},"detail":"no_capture"}
+{"outcome":"done","outputs":{"value":{"value":"0.1","unit":"V","origin":"computed","t":[0,0],"clock":"virtual"}}}
+{"outcome":"done","outputs":{"value":{"value":"12","unit":"V","origin":"measured"}}}
+{"outcome":"done","outputs":{},"detail":"no_capture"}
+{"id":"rpc:1","jsonrpc":"2.0","method":"host.invoke","params":{"parent":"rpc:2","role":"psu","member":"voltage","args":{}}}
+{"error":{"code":2,"message":"rejected","data":{"kind":"rejected","detail":"computed_command"}},"id":"rpc:1","jsonrpc":"2.0"}

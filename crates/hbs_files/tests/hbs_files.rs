@@ -16,6 +16,7 @@
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
 
+mod bench_layers;
 #[cfg(feature = "fixtures")]
 mod chains;
 mod data_files;

@@ -1732,3 +1732,30 @@ pub fn draft_label(count: usize, language: Language) -> String;
 - `window(WindowAnchor, delay, end, full, Language) -> Words`: 창의 글(설계 6.5절, `ux.md` 3절 「계획 구간의 기준」). 동작 아래 창은 끝과 지연을 응답에서 재고 지령부터 응답까지가 계획이 모르는 구간임을 말한다: `계획 · 상대 · 기준 동작 지령 · 응답 뒤 3 s까지 · 지령부터 응답까지, 모름(장비 동작)`, 지연이 있으면 `… · 응답 뒤 200 ms부터 1 s까지 · …` / `Plan · Relative · Anchor Action command · Until 3 s after the response · Command to response, Unknown (device action)`, `From 200 ms to 1 s after the response`. call 아래와 블록 자리의 창은 `계획 · 상대 · 기준 call 끝 · 길이 1 s · 시작 200 ms`다. `full`이면 끝에 ` · full`.
 - `command_to_response(Language)`(`지령부터 응답까지, 모름(장비 동작)` / `Command to response, Unknown (device action)`)와 `hatched(Language)`(`빗금: …`): 빗금의 글. 상수 `RELATIVE`, `COMMAND_TO_RESPONSE`, `HATCHED`가 그 말이다.
 - 한 곳(꾸러미 FU3-KIT K1): `hbs_workspace`의 `plan_length_text_in`, `plan_interval_text_in`, `PlanAnchor`, `PLAN_POSITION`, `PLAN_CLOCK`을 지웠다. 그 둘을 견주던 지킴 시험(단계 보기의 `the_plan_s_words_are_the_workspace_s_words`)도 거뒀다. 실행 보기(계획 재생의 머리 `계획 재생 · 계획`과 `계획 시간 · 상대 시계`), 조립(원문 보기의 `계획 · n줄`), 단계 보기, 다이어그램이 이 모듈의 `POSITION`, `RELATIVE`, `anchored`, `interval`, `window`를 쓴다. 시험: `src/words.rs`의 `the_head_of_a_plan_interval_is_its_position_clock_and_anchor`(두 언어), `a_person_line_s_interval_is_the_unknown_of_the_person_s_answer`(`hbs_workspace`의 `tests/derived/fx_ask2.rs`에서 옮김).
+
+## P2-C · 실행 묶음의 계획 (계약 변경 P2-C, ADR 0058)
+
+[ADR 0058](../adr/0058-run-suites.md)의 계획 몫이다. 묶음 파일의 복호는 `hbs_bench.md` 34절, 엔진의 정책은 `hbs_engine.md`의 「실행 묶음」이다. 구현은 꾸러미 SUITE-N1이다.
+
+- **입력.** 복호한 묶음, 해석한 범위 파일(있으면), 항목의 파일을 항목 차례로, 레지스트리, 실행 프로필 하나. 프로필 축(`duts`나 여러 `--dut`)은 프로필마다 따로 계획한다(지금의 규칙).
+- **범위 노드.** 묶음 범위는 계획의 맨 바깥 범위 노드다. 범위 파일의 파일 범위 `setup`은 그 노드의 준비, `teardown`은 정리다. 그 줄의 단계 참조는 범위 파일의 입력 다이제스트와 줄, 경로 `["suite","setup"]`·`["suite","teardown"]`(그 아래 `call:<줄>`, `iter:<i>`)다(`hbs_schema`의 경로 마디 `suite`, SUITE-N1). 항목 파일의 노드와 단계 참조는 묶음 밖에서 계획한 같은 파일의 것과 같다: 경로가 `file`로 시작한다.
+- **차례.** 묶음 준비, 그다음 항목마다(항목 차례) 그 파일의 계획(파일 준비, 고른 테스트, 파일 정리), 그다음 묶음 정리. 항목의 `tags`와 `tests`는 그 파일에만 거는 선택이고 뜻은 `Selection`(계약 25) 그대로다. 묶음 실행의 `Selection` 전체는 비어 있다.
+- **범위 파일의 규칙.** 범위 파일이 지닐 수 있는 것은 `uses`, `import`, 그룹, 파일 범위의 `setup`/`teardown`이다. `test`가 있으면 그 줄마다 `suite-scope-test`다(error, structure, 범위는 그 줄의 머리 키워드 `test`). 범위 파일의 `uses`와 그 준비·정리의 줄은 늘 적용되는 줄이다: 그 역할은 실행 프로필에 있어야 하고(4.10절의 역할 규칙), 결합의 모든 검사(한계, 단위, 자원, 안전 순서의 경고)를 받는다.
+- **이름.** 범위 파일의 `let`과 그룹은 그 파일 안에서만 보인다. 항목 파일의 `$이름`이 범위 파일의 `let`을 가리키지 않는다(가리키면 지금처럼 `ref-unknown`). 범위의 보유는 묶음 정리까지 유지된다(16.10절의 범위 규칙을 바깥 노드에 그대로).
+- **빈 항목.** 항목의 선택이 그 파일의 어느 테스트도 고르지 않으면 경고 `suite-entry-empty`다(warning, binding, 범위는 묶음 파일의 그 항목의 `file` 값). 그 항목의 파일 준비와 정리는 돌지 않는다(고른 테스트가 없는 파일과 같다).
+- **입력과 다이제스트.** 계획이 읽은 입력은 `hbs_files.md` 41.2·41.3절의 차례다. 계획은 다이제스트를 계산하지 않는다(지금처럼 IO 계층이 준다).
+- **진단 종류.** `PlanKind`에 `SuiteScopeTest`(`suite-scope-test`)와 `SuiteEntryEmpty`(`suite-entry-empty`)를 더한다. `PlanKind::ALL`의 선언 하나에 든다(꾸러미 BB3-FIX-PROP의 속성 시험이 그것으로 모든 종류를 안다).
+- **손 기준.** `fixtures/s11/suites/refused/scope_test.suite.toml`과 `scope_test.hbt`, `scope_test.diag`(`suite-scope-test`의 위치와 범위). 받는 묶음은 `fixtures/s11/suites/project/suites/`이고 그 기대 기록이 `nightly.run.jsonl`이다.
+
+## P2-C · 따르는 차원과 계산 출처 (계약 변경 P2-C, ADR 0059)
+
+[ADR 0059](../adr/0059-calc-code-commands.md)의 결합 몫이다. 선언의 모델은 `hbs_catalog.md`의 「넓힌 코드 명령」, 실행은 `hbs_engine.md`의 「계산 코드 명령」이다. 구현은 꾸러미 CALC-N1이다.
+
+- **`quantity` 인자.** 양인 값(리터럴, 양의 `$이름`, 양의 `$dut.` 값)을 받는다. 양이 아닌 값은 `value-type`이다. 그 호출에서 그 인자의 차원은 받은 값의 차원이다.
+- **`like:<a>` 인자.** 받은 값의 차원이 그 호출에서 `<a>`가 받은 값의 차원과 같아야 한다. 다르면 그 인자의 값에 `dimension-mismatch`다. `<a>`의 값이 지적을 받았으면 따르는 인자는 보지 않는다(지적을 받은 값에 기대는 확인은 하지 않는다).
+- **출력의 타입.** `like = "<a>"`의 출력은 `<a>`가 받은 값의 차원의 양이다. `like_unit = "<u>"`의 출력은 `<u>`가 받은 단위의 차원의 양이고, `<u>`의 값은 계획 때 아는 단위여야 한다(리터럴 단위나 단위인 `$dut.` 값). 실행 때의 `$이름`이면 `value-type`이다. `type`의 출력은 그 타입이다. 그래서 `let dv = call calc.abs_diff a=$v b=11900mV` 뒤의 `expect $dv <= 200 mV`는 전압끼리의 비교로 검사된다.
+- **허용 오차 없는 `==`.** 출력이 `int`, `bool`, `text`, 열거인 코드 명령은 `==`를 허용 오차 없이 쓴다(`eq-needs-tolerance`는 양에만). `expect call calc.bits value=$reg mask=0xF0 shift=4 == 3`은 지적이 없다.
+- **창.** 창 안의 `call`은 지금처럼 `source-not-sampled`다. 계산은 창 밖의 줄이다.
+- **시뮬레이션.** `calc`의 명령은 `host_only`이므로 시뮬레이션의 사전 점검이 허락을 세운다(6.2.1절, D-8): 제품 자리의 `calc`가 이 PC에서 허락된 상태여야 한다. 허락하지 못하면 지금처럼 `code-host-unavailable`이다.
+- **진단.** 이 절은 새 종류를 더하지 않는다(`dimension-mismatch`, `value-type`, 그리고 선언의 진단 `like-unknown`, `computed-mixed`, `computed-reaches-device`는 레지스트리의 것).
+- **손 기준.** `fixtures/s11/calc/calc.hbt`(지적 없이 묶이고 돈다). 따르는 차원의 거부 사례는 CALC-N1이 결합 시험에 쓴다(`a=1V b=1A`의 `dimension-mismatch`, `like_unit`의 실행 때 단위).

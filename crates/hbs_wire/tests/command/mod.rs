@@ -110,3 +110,25 @@ fn missing_parent_duplicate_role_and_zero_deadline_are_refused_and_unknown_field
     .unwrap();
     assert_eq!(req.unknown_fields, ["extra"]);
 }
+
+/// Contract change P2-C (`hbs_wire.md`, "P2-C"): a computed output holds the parts of its
+/// value's spelling and no time or clock, and the refusal of a computed command's callback has
+/// the contract's detail. Catches a renamed refusal spelling and a computed output that is
+/// built as an observed one (the two kinds must stay apart).
+#[test]
+fn the_computed_output_types_hold_their_parts() {
+    use hbs_wire::RawJson;
+    use hbs_wire::command::{CALLBACK_REFUSED_COMPUTED, CommandOutput, ComputedValue};
+
+    let raw = serde_json::value::RawValue::from_string("\"0.1\"".to_owned()).unwrap();
+    let value = ComputedValue {
+        value: RawJson::new(raw),
+        unit: Some("V".to_owned()),
+        kind: None,
+    };
+    assert_eq!(value.value.get(), "\"0.1\"");
+    let output = CommandOutput::Computed(value.clone());
+    assert!(matches!(&output, CommandOutput::Computed(held) if *held == value));
+    assert!(!matches!(output, CommandOutput::Observed(_)));
+    assert_eq!(CALLBACK_REFUSED_COMPUTED, "computed_command");
+}

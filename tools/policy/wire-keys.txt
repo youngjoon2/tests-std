@@ -355,3 +355,13 @@ by
 # lines (`step`, `text`, `t` and `clock` are listed above). The bare word stays free, so
 # hbs_assist's "answer" (a kind of agent message piece, no JSON key) is not refused.
 answer
+
+# Contract change P2-C (ADR 0057-0059): the engine control member of a bench's local layer and of a
+# suite start, the record header's stop policy, and the argument of an entry of the computed inputs
+# (from of command_value, detail, layer and unavailable are listed above). The words stay free:
+# hbs_bench reads the TOML keys suite and stop_on of a suite file, and bench_local is a spelling of
+# the record's input kind.
+bench_local
+suite
+stop_on
+arg

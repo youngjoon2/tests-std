@@ -369,7 +369,10 @@ gate; the gate prints how many crates it checked.
   server, design rule 8) never reaches the engine (`hbs_engine`, `hbs_engine_client`, `hbs_link`,
   `hbs_cli`), the device side (`hbs_transport`, `hbs_adapter`, `hbs_machine_store`, the drivers), the
   stores (`hbs_files`, `hbs_run_store`), `hbs_agent`, `hbs_knowledge_mcp`, model or UI crates;
-  `hbs_testkit` never reaches `hbs_wire`.
+  `hbs_cmd_calc` (the calc command program, design rule 9, ADR 0059) never reaches the engine
+  (`hbs_engine`, `hbs_engine_client`, `hbs_link`, `hbs_cli`), the simulator (`hbs_sim`, `hbs_simhost`),
+  the device side (`hbs_transport`, `hbs_machine_store`, the drivers), the stores (`hbs_files`,
+  `hbs_run_store`), model or UI crates; `hbs_testkit` never reaches `hbs_wire`.
 - `integrationTests`: at most one integration test target per crate (design chapter 12 artifact policy);
   `exempt` lists none (`hbs_rpc`, the last pre-pivot exception, has one target `tests\hbs_rpc.rs`
   since FU-TOOL).
@@ -467,6 +470,12 @@ Each rule's roots are `std`, `core`, `alloc` and the first segment of each of it
   `std::net`. The crate's only way to the app is the conversation's named pipe; the general spawn, ffi
   and device rules apply too (so `windows::Win32::Networking` and extern blocks stay refused). File
   writes are not listed: the app's end of the channel writes nothing, and the review sees the server.
+- **regex-only-in-calc** (every crate except `hbs_cmd_calc`, tests included; design rule 9, ADR 0059,
+  `dependencies.md` regex row): no path of a regular expression crate (`regex`, `regex_lite`,
+  `regex_automata`, `regex_syntax`, `fancy_regex`, `pcre2`, `onig`). The language's `matches` (a
+  wildcard anchored at both ends) and the descriptor templates keep their own grammars. The dependency
+  itself comes with package CALC-N2 (the manifests are protected); the rule holds whatever manifest
+  names a regex crate.
 - **machine-store-app** (`hbs_workspace`, tests included; G plan OD-41 (a), first step): no path of
   `hbs_machine_store`. The one-segment path matches every path of the crate by prefix, as in
   `knowledge`. The edge `hbs_workspace` → `hbs_machine_store` reaches the store's whole surface
@@ -1641,7 +1650,11 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
     dependencies (`hbs_rpc`, `hbs_wire`, and `hbs_record` for tests), the `reach` rule above, and the
     api rule `control-mcp` (no `std::process`, no launching API of `hbs_rpc`, no `std::net`), plus the
     general spawn, ffi and device rules. Not encoded: that the server and the app's end only carry
-    messages and judge nothing (the review sees it).
+    messages and judge nothing (the review sees it). `hbs_cmd_calc` rule 9 is enforced as: the crate
+    row's dependencies (`hbs_text`, `hbs_schema`, `hbs_rpc`, `hbs_wire`, `hbs_adapter` for the stdio
+    loop and its end at EOF), the `reach` rule above, the api rule `regex-only-in-calc` for every other
+    crate, plus the general spawn, ffi and device rules. Not encoded: that the program computes from its
+    arguments only and sends no host callbacks (the host refuses them, `hbs_wire.md` bundle D, P2-C).
 16. The name scan matches the old identifiers as substrings (so a new identifier that merely starts with one would be
     flagged) and the old CSV column name as a whole word. The bare words for "stand-in", "mock" and "job"
     from the stage-0 list are not scanned: they have current meanings (the Windows job object in

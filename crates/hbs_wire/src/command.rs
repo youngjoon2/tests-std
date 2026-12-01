@@ -2,8 +2,8 @@
 //! identifiers belong to JSON-RPC. A callback also names its enclosing command
 //! request so a late callback cannot act on the next invocation.
 
-use crate::Known;
-use crate::device::{ArgValue, Direction, Outcome, ValueOut};
+use crate::device::{ArgValue, Direction, Outcome, ValueKind, ValueOut};
+use crate::{Known, RawJson};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
@@ -65,4 +65,29 @@ pub struct Record {
     pub parent: String,
     pub label: String,
     pub value: ArgValue,
+}
+
+/// The `detail` of the error answer to a callback of a computed command (contract change P2-C,
+/// ADR 0059; `hbs_wire.md`, "P2-C"): such a command reaches no device, so the host refuses its
+/// `host.invoke`, `host.wait` and `host.record` with the kind `rejected` and this detail.
+pub const CALLBACK_REFUSED_COMPUTED: &str = "computed_command";
+
+/// An output of a computed command (`origin` `computed`, P2-C): the value's spelling of section
+/// 4.1 (`unit` for a quantity, `as` for an integer, a text or a truth value, neither for a word)
+/// and no time and clock. A computed value has no device time; its time is the moment the
+/// engine took the result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComputedValue {
+    pub value: RawJson,
+    pub unit: Option<String>,
+    pub kind: Option<Known<ValueKind>>,
+}
+
+/// One output of a `command.run` result as P2-C widens it: an output with a device origin and
+/// its time ([`ValueOut`], as before), or a computed one ([`ComputedValue`]). Package CALC-N1
+/// makes `Finished::outputs` a list of these, adds `Finished::detail` and the codec.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandOutput {
+    Observed(ValueOut),
+    Computed(ComputedValue),
 }

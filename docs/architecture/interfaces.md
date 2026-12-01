@@ -32,7 +32,7 @@
 
 ## 3. 계약 목록
 
-번호는 다시 쓰지 않는다. 59는 7단계 뒤의 AI 조작(3.7절)이다. 1~12는 피벗 전 등록부의 번호다. 3, 4, 10만 남았고 나머지 크레이트는 `legacy\`로 갔다가 3단계 끝에 지웠다. 6단계가 셋(`hbs_agent`, `hbs_knowledge_mcp`, `hbs_view_conversation`)을 새 계약으로 가져왔고 `legacy\`는 7단계에 없어졌다(원천은 태그 `pre-pivot`). 새 계약은 13부터다. 43~47은 1단계의 계약이지만 나중에 더해서 번호가 뒤다(ADR 0024). 48~50은 2단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0028](../adr/0028-stage-2-contract-decisions.md)의 F). 51~58은 3단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 B). "문서" 칸은 `docs\interfaces\` 아래의 파일이고, 계약이 병합될 때 생긴다.
+번호는 다시 쓰지 않는다. 59는 7단계 뒤의 AI 조작(3.7절)이다. 2단계 개선(3.8절)은 새 번호 없이 앞 계약을 넓힌다. 1~12는 피벗 전 등록부의 번호다. 3, 4, 10만 남았고 나머지 크레이트는 `legacy\`로 갔다가 3단계 끝에 지웠다. 6단계가 셋(`hbs_agent`, `hbs_knowledge_mcp`, `hbs_view_conversation`)을 새 계약으로 가져왔고 `legacy\`는 7단계에 없어졌다(원천은 태그 `pre-pivot`). 새 계약은 13부터다. 43~47은 1단계의 계약이지만 나중에 더해서 번호가 뒤다(ADR 0024). 48~50은 2단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0028](../adr/0028-stage-2-contract-decisions.md)의 F). 51~58은 3단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 B). "문서" 칸은 `docs\interfaces\` 아래의 파일이고, 계약이 병합될 때 생긴다.
 
 ### 3.1 유지한 계약
 
@@ -150,6 +150,26 @@
 - 계약 41의 규칙(지식 서버에는 프로세스, 네트워크, 쓰기가 없다)은 그대로다. 조작은 따로 둔 서버다.
 - 계약 42의 "앱에는 AI를 위한 연결·무장·실행 호출 표면이 없다"는 계약 59가 바꾼다: AI의 조작은 사람의 명령과 같은 길이고, 무장 확인, AI 벤치 실행마다의 확인, 수락은 사람만이다. 모델 계층(`hbs_assist`)은 지금처럼 엔진에 닿지 않는다.
 - 계약 33(엔진 제어)의 `run.start`에 선택 멤버 `requested_by`, 계약 53(기록)의 머리에 선택 멤버 `started_by`를 자라는 규칙(5장)으로 더한다. `PROTOCOL`과 `RECORD_VERSION`은 오르지 않는다.
+
+### 3.8 2단계 개선: 벤치의 로컬 층, 실행 묶음, 계산 코드 명령 ([ADR 0057](../adr/0057-local-bench-layer.md)~[0059](../adr/0059-calc-code-commands.md))
+
+새 번호 없이 앞 계약을 넓힌다. 계약은 계약 변경 꾸러미 P2-C 하나가 썼고, 구현은 로컬 층 LB-N(별도 검토)·LB-G, 실행 묶음 SUITE-N1(별도 검토)·SUITE-N2·SUITE-G, 계산 코드 명령 CALC-N1(별도 검토)·CALC-N2·CALC-G다. 손 기준은 `fixtures/s11/`이다.
+
+| 넓히는 계약 | 무엇 | 크레이트 | 문서 | 상태 |
+|---|---|---|---|---|
+| 23, 35 | 벤치의 로컬 층: 공용 층 `schema = 2`(주소 선택), 로컬 층 `<이름>.bench.local.toml`의 복호와 두 층의 합침, 진단 종류 `local-key-not-allowed`·`local-device-unknown`, 두 층의 읽기 | `hbs_bench`(`local`), `hbs_files`(`bench_layers`) | `hbs_bench.md` 33절, `hbs_files.md` 41절 | 골격(P2-C) |
+| 23 | 실행 묶음 파일 `<이름>.suite.toml`의 복호, 파일 종류, 실행 입력 다이제스트의 줄 `suite`·`suite_scope` | `hbs_bench`(`suite`), `hbs_files` | `hbs_bench.md` 34절, `hbs_files.md` 41절 | 골격(P2-C) |
+| 24, 26, 35 | 넓힌 코드 명령 선언: 인자 `quantity`·`like:<인자>`, 출력 `type`·`like`·`like_unit`, 출처 `computed`, `command_vectors` | `hbs_bench`(매니페스트), `hbs_catalog` | `hbs_bench.md` 35절, `hbs_catalog.md`의 「넓힌 코드 명령」 | 계약(P2-C) |
+| 25 | 묶음 범위의 계획 노드(경로 마디 `suite`, `suite-scope-test`, `suite-entry-empty`), 따르는 차원과 계산 출처의 정적 검사 | `hbs_plan` | `hbs_plan.md`의 P2-C 두 절 | 계약(P2-C) |
+| 32a | 중단 정책(`StopOn`)과 묶음 범위의 실행, 계산 코드 명령의 실행(약한 근원은 판정 불가) | `hbs_engine` | `hbs_engine.md`의 P2-C 두 절 | 계약(P2-C) |
+| 33, 39 | 엔진 제어의 `bench_local`, 근거 출처 `bench_local`, `no_address`, `run.start`의 `suite`, 묶음 D의 계산 출력(시각 없음)과 `detail`, 계산 명령의 콜백 거부 | `hbs_wire` | `hbs_wire.md`의 「P2-C」 | 골격(P2-C) |
+| 53 | 기록 판 5: 두 층의 입력과 장비마다의 층, 묶음 머리와 `suite_stop` 줄, 근원 `from`·`computed_from`, 출처 `computed` | `hbs_record`, `hbs_wire`(기록 몫) | `hbs_record.md`의 「기록 판 5」 | 골격(P2-C) |
+| 50, 52 | 명령줄: `--suite`, 로컬 층의 진단 줄, 사전 점검의 주소 없음, 여러 폴더의 내보내기 | `hbs_cli` | `hbs_cli.md`의 P2-C 세 절 | 계약(P2-C) |
+| 39 | 계산 코드 명령 팩 `calc`(명령 열둘, 실패의 까닭 여덟)와 그 프로그램, 손 계산 벡터 | `hbs_cmd_calc`(새, CALC-N2가 만든다), `packs\calc` | `hbs_catalog.md`의 「계산 코드 명령 팩 `calc`」, `conformance.md`의 「손 계산 벡터」 | 계약(P2-C) |
+| 36, 37, 38 | 상태 낱말(출처 `계산`, 근거의 출처 `벤치 로컬 층`, `묶음 중단`, `묶음 준비 실패`, `주소 없음`)과 라벨(`BenchLayer`, `StopOn`), 모델과 화면의 몫 | `hbs_schema`, `hbs_station`, `hbs_runs`, `hbs_view_bench`, `hbs_view_run`, `hbs_view_results`, `hbs_view_explorer` | [ux.md](../spec/ux.md) 3절, [glossary.md](../spec/glossary.md), 각 크레이트 문서의 P2-C 절 | 골격(P2-C: `hbs_schema`의 낱말과 라벨), 모델과 화면은 계약 |
+
+- "골격"은 설명 문서와 컴파일되는 골격(몸은 「이 단계에 없음」)과 fixture가 있는 행이고, "계약"은 설명 문서와 fixture만 있는 행이다. 골격의 「이 단계에 없음」은 구현 꾸러미가 지운다.
+- `PROTOCOL`, `CONTROL_PROTOCOL`, 팩의 `host_api`(`^1`)는 오르지 않는다. 묶음 D의 동결(5장)을 고친다: 계산 출력에는 `t`와 `clock`이 없고 답에 `detail?`이 있다. 앞 판의 호스트는 그 답을 알아듣지 못한 답으로 받는다. 기록 판은 판 5의 멤버를 처음 쓰는 구현 꾸러미가 올린다.
 
 ## 4. 유지한 계약의 보장
 
@@ -285,7 +305,7 @@
 - 묶음 B를 2단계 끝에 동결했다(2026-11-22, 계약 29). 이름 붙인 한계는 `hbs_wire.md` 14절이다.
 - 묶음 C를 3단계 끝에 동결했다(2026-11-23, 계약 33). 덮는 것, 이름 붙인 한계, 자라는 규칙은 `hbs_wire.md` 14.2절이다.
 - 4단계가 묶음 C에 더한 것(벤치 제어, 후보 조회, 벤치 관찰 알림)은 4단계 끝에 동결했다(2026-11-24). 기록은 `hbs_wire.md` 29~31절이다. 3단계 동결 바이트는 클라이언트가 `bench_control`을 밝히지 않으면 그대로다(S3-C 판정 77절의 6).
-- 묶음 D(계약 39: `command.run`, `host.invoke`, `host.wait`, `host.record`)와 5단계가 제어 통로에 더한 것(디버그, 모니터, 수동 조작, 팩 관리)은 5단계 끝에 동결했다(2026-11-24, S3-C 판정 80절의 10·12). 기록은 `hbs_wire.md` 32·33절이고 손 대화록은 `fixtures\s5\`다. 앞 묶음의 동결 바이트는 그대로다.
+- 묶음 D(계약 39: `command.run`, `host.invoke`, `host.wait`, `host.record`)와 5단계가 제어 통로에 더한 것(디버그, 모니터, 수동 조작, 팩 관리)은 5단계 끝에 동결했다(2026-11-24, S3-C 판정 80절의 10·12). 기록은 `hbs_wire.md` 32·33절이고 손 대화록은 `fixtures\s5\`다. 앞 묶음의 동결 바이트는 그대로다. 2단계 개선이 묶음 D를 고친다(계산 출력과 `detail`, [ADR 0059](../adr/0059-calc-code-commands.md), `hbs_wire.md`의 「P2-C」, 3.8절). 32절의 요청과 앞의 답은 바이트 그대로다.
 - 묶음 C는 3단계에 실제 소비자가 있는 멤버만 정의한다. 프로세스를 지나지 못한 멤버는 동결 기록에 이름 붙은 한계로 적는다(묶음 B 14.1절 전례). 제어 메시지 "안전 상태로"는 3단계에 두지 않고 4단계에 자라는 규칙으로 더한다([ADR 0032](../adr/0032-stage-3-contract-decisions.md) I의 4).
 - 묶음 B 한계 4와 8을 닫아 바뀌는 기록 바이트는 아래 자라는 규칙의 이름 붙은 예외다. `RECORD_VERSION`과 판 줄은 오르지 않고, 바뀐 사례의 기준은 `fixtures\s3\runs\`에 새로 쓰며 1·2단계 파일은 얼린 기준으로 남는다(ADR 0032의 K).
 - 동결한 묶음의 메시지를 바꾸면 기준 대화록과 기준 파일의 판 필드가 함께 바뀐다.

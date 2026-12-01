@@ -1521,3 +1521,155 @@ desk3 relay1의 settings `{ baud = 9600, dtr = false, rts = false }`는 relay8�
 profile_edit는 같은 원문의 파서 트리와 바이트를 앞뒤 한 쌍씩 받아 두 스냅샷에서 의미 경로를 대조한다. 결과는 바뀐 키마다 경로, 앞뒤 범위(추가는 앞이 없고 삭제는 뒤가 없다), 허용 여부다. 뿌리 features와 var 테이블의 직접 변수 키를 허용한다. 설명 글은 유효한 TOML 주석으로 고칠 수 있다. 현재 DUT 파일의 키 표에는 설명을 저장하는 별도 키가 없다. 임의의 새 키에는 허용을 부여하지 않는다. 역할·한계·영역·안전 정책과 배선 등은 이름 변경과 삭제까지 보호한다. 키 철자를 바꾼 편집도 검사한다. 주석 안의 문자열을 키로 취급하지 않는다. 트리 범위 불일치, 문법 오류와 대상이 모호한 경우는 수락 거절이다.
 
 한 수락에 허용 키와 보호 키가 함께 있으면 편집 전체가 거절된다. 검토 모델은 조각을 뽑은 뒤 실제로 적용할 전체 바이트를 다시 파싱해 이 규칙을 검사한다. 배열과 여러 줄 값은 하나의 값으로 취급한다. 판정 82절의 표와 손 사례는 fixtures/s6/review/profile.cases에 있다.
+
+## 33. 로컬 벤치 층 (계약 변경 P2-C, ADR 0057)
+
+[ADR 0057](../adr/0057-local-bench-layer.md)의 순수 몫이다. 파일을 읽는 것은 `hbs_files`(`hbs_files.md`의 「로컬 벤치 층의 짝 파일」), 엔진 제어의 몸은 `hbs_wire.md`의 「P2-C」, 기록은 `hbs_record.md`의 「기록 판 5」다. 구현은 꾸러미 LB-N이고 안전 별도 검토를 받는다.
+
+### 33.1 공용 층의 판 2 (`decode_bench`)
+
+- `schema`는 1이나 2다. 그 밖의 정수는 `schema-unknown`(4절과 같다).
+- 판 1은 19절 그대로다: `address`가 필수다.
+- 판 2는 `[device.<이름>]`의 `address`가 선택이다. 그 밖의 키, 확인, 진단은 판 1과 같다.
+- 모델: `Device::address`가 `Option<Spanned<Address>>`가 된다(LB-N). 판 1 파일의 복호한 값에서는 언제나 `Some`이다. `None`은 "공용 층이 주소를 쓰지 않음"이고 기본 주소로 채우지 않는다.
+
+### 33.2 로컬 층 파일 (`decode_bench_local`)
+
+`<이름>.bench.local.toml`의 트리를 복호한다. `expected_name`은 파일 이름에서 `.bench.local.toml`을 뺀 것이다.
+
+| 키 | TOML 값 | 필수 | 모델 | 확인 |
+|---|---|---|---|---|
+| `schema` | 정수 | 예 | 남지 않는다 | 1이 아니면 `schema-unknown`(로컬 층의 판은 공용 층의 판과 따로 센다) |
+| `bench` | 글 | 예 | `bench` | 이름이 아니면 `name-invalid`. `expected_name`과 다르면 `name-mismatch` |
+| `device` | 표 | 아니오 | `devices`: 항목마다 장비 하나, 키 순서 | 아래 |
+| `name`, `wiring`, `dut` | | | | `local-key-not-allowed`(공용 층의 키다) |
+| 그 밖 | | | | `key-unknown` |
+
+`[device.<이름>]`(이름은 이름이어야 한다, `name-invalid`):
+
+| 키 | TOML 값 | 모델 | 확인 |
+|---|---|---|---|
+| `address` | 글 | `address` | 19절과 같다(`address-invalid`) |
+| `unit` | 정수 | `unit` | 19절과 같다 |
+| `expect` | 글의 표 | `expect` | 19절과 같다. 빈 표 `{}`도 선언이다: 공용 층의 기대를 지운다 |
+| `settings` | 표 | `settings` | 19절과 같다 |
+| `driver` | | | `local-key-not-allowed` |
+| 그 밖 | | | `key-unknown` |
+
+- 넷 모두 선택이다. 쓰지 않은 키는 "이 층이 쓰지 않음"(`None`)이고 공용 층의 값이 남는다.
+- 장비 표가 비어도(`[device.psu1]`만) 받는다. 아무것도 바꾸지 않는다.
+- 범위: `local-key-not-allowed`와 `key-unknown`은 그 키의 범위(표 머리 `[wiring]`이면 그 안의 `wiring`), `name-mismatch`는 `bench` 값의 범위(따옴표 포함)다.
+
+### 33.3 합침 (`layer_bench`)
+
+`layer_bench(shared, local)`는 공용 층의 복호한 값과 로컬 층의 복호한 값(없으면 `None`)을 합친다. 진짜 본문은 LB-N이 넣는다.
+
+1. `local`이 `None`이면 답은 `shared` 그대로이고 모든 장비의 층은 값이 있는 키마다 `Shared`다.
+2. 로컬 층의 `bench`가 공용 층의 `name`과 다르면 `name-mismatch`(로컬 파일의 `bench` 값 범위)이고 값이 없다. 파일 이름의 규칙(33.2)이 같은 것을 보므로, 손으로 지은 값에서만 서는 진단이다.
+3. 로컬 층의 장비가 공용 층에 없으면 `local-device-unknown`(error, binding, 로컬 파일의 그 장비 키 `[device.<이름>]`의 이름 범위)이고 값이 없다.
+4. 그 밖에는 장비마다, 키(`address`, `unit`, `expect`, `settings`)마다, 로컬 층이 쓴 키는 로컬 층의 값과 층 `Local`, 쓰지 않은 키는 공용 층의 값과 층 `Shared`다. 두 층 모두 값이 없는 키는 값도 층도 없다(`None`). 표 안을 합치지 않는다.
+5. 장비, 배선, 프로필별 배선의 차례와 내용은 공용 층의 것이다. 합친 벤치를 다시 복호하지 않는다: 로컬 층의 키는 공용 층의 같은 키와 같은 규칙으로 이미 확인되었다.
+6. 같은 입력은 같은 답이다. 진단의 범위는 로컬 파일의 것이다.
+
+```rust
+pub mod local {                                    // hbs_bench::local (골격: P2-C, 몸: LB-N)
+    pub const LOCAL_SUFFIX: &str = ".bench.local.toml";
+    // 층은 hbs_schema::BenchLayer { Shared, Local }(철자 shared local, 기록과 한 표)
+    pub struct BenchLocal { pub bench: Spanned<Name>, pub devices: Vec<LocalDevice> }
+    pub struct LocalDevice { pub name: Spanned<Name>, pub address: Option<Spanned<Address>>, pub unit: Option<u32>,
+        pub expect: Option<Vec<(Name, String)>>, pub settings: Option<TreeTable> }
+    pub struct DeviceLayers { pub device: Name, pub address: Option<BenchLayer>, pub unit: Option<BenchLayer>,
+        pub expect: Option<BenchLayer>, pub settings: Option<BenchLayer> }
+    pub struct LayeredBench { pub bench: Bench, pub layers: Vec<DeviceLayers> }   // layers: bench.devices의 차례
+    pub fn decode_bench_local(tree: &Tree, expected_name: Option<&str>) -> Decoded<BenchLocal>;   // S
+    pub fn layer_bench(shared: &Bench, local: Option<&BenchLocal>) -> Decoded<LayeredBench>;       // S
+}
+```
+
+`S`는 이 판의 골격이다: 진단 `not-in-this-stage`(error, structure, 범위 `0..0`) 하나와 값 `None`을 답한다. LB-N이 진짜 본문으로 바꾸고 그 갈래와 종류를 없앤다(12절의 앞 판과 같은 길).
+
+### 33.4 주소가 없는 장비
+
+- 복호와 합침은 주소 없음을 지적하지 않는다: 정적 검사와 시뮬레이션은 벤치의 주소를 보지 않는다.
+- 연결, 탐침, 벤치 실행의 사전 점검, 연결 없는 안전화(`hbs safe`, `bench.recover`)는 합친 장비의 `address`가 `None`이면 그 장비를 열지 않고 `쓸 수 없음(주소 없음)`으로 보인다(엔진 제어의 근거 `unavailable` `no_address`, `hbs_wire.md`의 「P2-C」). 벤치 실행은 배선된 장비 하나라도 주소가 없으면 시작하지 않는다(20절의 O5와 같은 뜻: 줄인 실행이 없다). 다른 장비나 기본 주소로 세우지 않는다.
+
+### 33.5 안전 지문과 잠금
+
+22절의 글 규칙은 바뀌지 않는다. 지문을 짓는 쪽(엔진 호스트)이 합친 벤치로 신원 메모(`identity` 줄)와 배선(`wire` 줄)을 짓는다. 그래서 로컬 층의 `expect`가 바뀌면 신원 상태나 그 원문이 바뀌어 글이 바뀌고, `address`, `unit`, `settings`만 바뀌면 글은 그대로다. 장비 잠금의 키는 합친 주소의 정규형이다(31.2절, 설계 7장).
+
+### 33.6 진단 (이 절의 종류)
+
+| 종류 | 심각도 | 층 | 범위 | 내는 곳 |
+|---|---|---|---|---|
+| `local-key-not-allowed` | error | structure | 그 키 | 33.2절 |
+| `local-device-unknown` | error | binding | 로컬 파일의 장비 이름 | 33.3절 |
+| `not-in-this-stage` | error | structure | `0..0` | 33.3절과 34절의 골격(LB-N, SUITE-N1이 없앤다) |
+
+`BenchKind`의 갈래는 `LocalKeyNotAllowed`, `LocalDeviceUnknown`, `NotInThisStage`이고, 셋을 더해 41개다(28절의 37개에 FX 꾸러미들이 더한 하나, 이 절의 셋).
+
+### 33.7 fixture와 시험
+
+손 기준은 `fixtures/s11/bench_layers/`다(`fixtures/README.md`의 그 절).
+
+- 받는 두 층: `desk3.bench.toml`(판 2)과 `desk3.bench.local.toml`. 합친 값과 층의 기대는 `layered.cases`다(`<장비>|<키>|<층>|<값>`, 층 `none`은 두 층 모두 주소 없음).
+- 설계 14장의 로컬 층: `example/desk3.bench.local.toml`은 설계 14장의 블록과 바이트로 같고(`tests/example`의 `the_local_layer_of_design_14_is_its_fixture`), `fixtures/s2/example/benches/desk3.bench.toml`(판 1) 위에 놓인다.
+- 거부하는 로컬 층 여섯: `refused/<경우>/desk3.bench.local.toml`과 `expected.diag`(`hbs-diag 1`의 한 줄: 위치, 심각도, 층, 종류, 범위).
+- 이 판의 시험: `tests/kind`(종류 41개의 철자), `tests/skeleton`의 `the_local_layer_and_the_suite_decoders_are_skeletons`(골격의 답), `tests/example`의 설계 14장 블록. 동작의 시험(표마다 행마다, 합침의 표, 거부 여섯의 진단)은 LB-N이 쓴다.
+
+## 34. 실행 묶음 파일 (계약 변경 P2-C, ADR 0058)
+
+[ADR 0058](../adr/0058-run-suites.md)의 복호 몫이다. 묶음을 계획으로 낮추는 것은 `hbs_plan.md`의 「실행 묶음」, 엔진의 중단 정책은 `hbs_engine.md`의 「실행 묶음」이다. 구현은 꾸러미 SUITE-N1이다.
+
+### 34.1 키 (`decode_suite`)
+
+`<이름>.suite.toml`의 트리를 복호한다. `expected_name`은 파일 이름에서 `.suite.toml`을 뺀 것이다. 경로는 묶음 파일의 폴더에서의 상대 경로이고 `/`로 나눈다: `\`, 드라이브와 `:`, 앞의 `/`, 빈 조각이 있으면 `path-form`이다. `..` 조각은 받는다(항목은 보통 `../tests/`에 있다). 경로를 푸는 것은 `hbs_files::resolve_sibling`이다.
+
+| 키 | TOML 값 | 필수 | 모델 | 확인 |
+|---|---|---|---|---|
+| `schema` | 정수 | 예 | 남지 않는다 | 4절과 같다 |
+| `name` | 글 | 예 | `name` | 이름이 아니면 `name-invalid`, `expected_name`과 다르면 `name-mismatch` |
+| `scope` | 글 | 아니오 | `scope`: 경로 글 그대로 | 경로 규칙 |
+| `stop_on` | 글의 배열 | 아니오 | `stop_on`, 쓴 차례 | 낱말은 `hbs_schema::StopOn`의 `fail`, `inconclusive`, `error`. 아니면 그 원소에 `word-unknown`. 겹치면 뒤의 원소에 `member-duplicate`. 쓰지 않았거나 `[]`이면 빈 목록이고 둘은 같은 뜻이다(기본은 빈 목록, 소유자 답) |
+| `duts` | 글의 배열 | 아니오 | `duts`: 경로 글, 쓴 차례 | 경로 규칙. 겹치면 `member-duplicate`. `[]`는 `duts`를 쓰지 않은 것과 다르다: 프로필이 없는 묶음이라 실행할 수 없고, 복호가 그 값에 `value-out-of-range`를 낸다 |
+| `entry` | 표의 배열 | 예 | `entries`, 파일 차례 | 아래. 하나도 없으면(키 없음) `key-missing` |
+| 그 밖 | | | | `key-unknown` |
+
+`[[entry]]`:
+
+| 키 | TOML 값 | 필수 | 모델 | 확인 |
+|---|---|---|---|---|
+| `file` | 글 | 예 | `file` | 경로 규칙. 앞 항목과 같은 글이면 `member-duplicate`(값의 범위) |
+| `tags` | 글의 배열 | 아니오 | `tags` | 이름이어야 한다(`name-invalid`). `--tag`와 같은 뜻 |
+| `test` | 글의 배열 | 아니오 | `tests` | 글 그대로. `--test`와 같은 뜻(id나 제목) |
+| 그 밖 | | | | `key-unknown` |
+
+- 같은 파일의 두 항목을 받지 않는 까닭: 두 번 돌린 같은 줄은 같은 단계 참조를 가져 기록이 그 둘을 가르지 못한다.
+- 항목의 선택이 그 파일의 어느 테스트도 고르지 않는 것은 복호가 보지 않는다(파일을 읽지 않는다). 계획이 경고한다(`hbs_plan.md`).
+
+```rust
+pub mod suite {                                    // hbs_bench::suite (골격: P2-C, 몸: SUITE-N1)
+    pub const SUITE_SUFFIX: &str = ".suite.toml";
+    pub struct Suite { pub name: Name, pub scope: Option<Spanned<String>>, pub stop_on: Vec<StopOn>,
+        pub duts: Option<Vec<Spanned<String>>>, pub entries: Vec<SuiteEntry> }
+    pub struct SuiteEntry { pub file: Spanned<String>, pub tags: Vec<Name>, pub tests: Vec<String> }
+    pub fn decode_suite(tree: &Tree, expected_name: Option<&str>) -> Decoded<Suite>;              // S
+}
+// hbs_schema::StopOn { Fail, Inconclusive, Error }: ALL, as_str, parse, stops(&Verdict) -> bool (진짜)
+```
+
+`StopOn::stops`는 진짜 본문이다: `Fail`은 판정 `실패`, `Inconclusive`는 `판정 불가(이유)`(이유가 무엇이든), `Error`는 `오류`에 참이다. 그 밖의 판정(통과, 미평가, 건너뜀, 중단, 판정 없음)에는 어느 낱말도 참이 아니다: 중단과 미평가는 이미 실행을 끊은 끝이고, 건너뜀과 판정 없음은 판정한 것이 없다.
+
+### 34.2 fixture와 시험
+
+손 기준은 `fixtures/s11/suites/`다. 받는 묶음 `project/suites/nightly.suite.toml`과 범위 `common.hbt`, 그 실행의 기대 기록 `nightly.run.jsonl`, 거부하는 묶음 다섯과 `.diag`(`scope_test`의 진단은 계획의 것이고 범위는 `scope_test.hbt`의 것이다). 이 판의 시험은 33.7절의 골격 시험이다. 동작의 시험은 SUITE-N1이 쓴다.
+
+## 35. 넓힌 코드 명령 선언 (계약 변경 P2-C, ADR 0059)
+
+24절의 `[[command]]` 코드 꼴과 뿌리 키를 넓힌다. 앞의 매니페스트는 모두 그대로 유효하고 같은 값으로 복호된다. 선언을 레지스트리에 묶는 규칙은 `hbs_catalog.md`의 「넓힌 코드 명령」이다. 구현은 꾸러미 CALC-N1이다.
+
+- **뿌리의 `command_vectors`.** 선택, 경로 하나. 경로 규칙과 `file-not-listed`는 24절 그대로다. 코드 명령이 하나도 없는 매니페스트에 있으면 `key-unknown`이다. 모델 `PackManifest::command_vectors: Option<Spanned<String>>`.
+- **출력.** `outputs.<이름>`의 키는 `unit`(글, 지금 그대로), `type`(글), `like`(글, 이름), `like_unit`(글, 이름), `origin`(필수), `class`(필수)다. `unit`, `type`, `like`, `like_unit` 가운데 둘 이상이면 뒤에 쓴 키에 `key-conflict`다. 하나도 없으면 복호는 지적하지 않는다(지금처럼 레지스트리의 `unit-missing`). `like`와 `like_unit`의 값이 이름이 아니면 `name-invalid`다. 이름이 그 명령의 인자인지, `type`의 낱말이 아는 것인지는 레지스트리가 본다.
+- **출처 `computed`.** `origin`의 낱말에 `computed`가 더해진다(`hbs_schema::Origin::Computed`, CALC-N1). 그 밖의 낱말은 지금처럼 `word-unknown`이다. 역할, 효과, 출력의 섞임 규칙은 레지스트리가 본다(`computed-reaches-device`, `computed-mixed`).
+- **인자.** `params.<이름>.type`의 낱말은 복호가 읽지 않는다(지금 그대로). 레지스트리가 `quantity`와 `like:<인자>`를 더해 읽는다.
+- 모델(CALC-N1이 바꾼다): `OutputSchema`에 `kind: OutputKind`(`Unit(String)`, `Type(Spanned<String>)`, `Like(Spanned<Name>)`, `LikeUnit(Spanned<Name>)`, 쓰지 않으면 `None`)가 `unit` 자리를 대신한다. 손 fixture의 값(`fixtures`)은 그 꾸러미가 함께 고친다.
+- 손 기준: `fixtures/s11/calc/pack.toml`(받는 선언 열둘), `refused/two_kinds.pack.toml`(이 절의 `key-conflict`). 나머지 넷은 레지스트리의 진단이다.

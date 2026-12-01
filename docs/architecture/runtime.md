@@ -55,6 +55,12 @@ flowchart TD
 | `hbs-adapter-rig.exe` | `hbs_adapter` | 런타임을 어댑터 프로세스에 올려 그 크레이트 자기 시험을 돌린다 |
 | `hbs-peer.exe` | `hbs_testkit` | 재생 상대. 곁의 대본(`.script`)대로 원문 바이트로 답하고 받은 줄을 일지(`.journal`)에 적는다. `hbs_rpc`를 쓰지 않는다 |
 
+계약만 있고 트리에 아직 없는 실행 파일이 하나 있다(계약 변경 P2-C, [ADR 0059](../adr/0059-calc-code-commands.md)). 크레이트와 팩 폴더를 짓는 것은 꾸러미 CALC-N2다.
+
+| 실행 파일 | 크레이트 | 띄우는 쪽과 통로 |
+|---|---|---|
+| `hbs-cmd-calc.exe` | `hbs_cmd_calc` | 제품 팩 `calc`의 계산 코드 명령 프로그램이다. 자리는 `packs\calc\bin\`이고, 매니페스트의 명령마다 `run = { program = "bin/hbs-cmd-calc.exe" }`다(`fixtures/s11/calc/pack.toml`). 위의 「코드 명령 프로세스」와 같은 자리에서 같은 규칙으로 뜬다: 팩 폴더, `ExplicitOnly`(빈 목록), `OwnedTree`, 묶음 D. 인자만으로 값을 내고 호스트 콜백을 쓰지 않는다(호스트가 `computed_command`로 거부한다). stdin EOF에서 스스로 끝난다([hbs_catalog.md 「계산 코드 명령 팩 `calc`」](../interfaces/hbs_catalog.md#계산-코드-명령-팩-calc-계약-변경-p2-c-adr-0059), [hbs_wire.md 「P2-C」](../interfaces/hbs_wire.md#p2-c-로컬-벤치-층-실행-묶음-계산-출력-계약-변경-p2-c-adr-005700580059)) |
+
 ### 1.3 수명과 끝
 
 | 짝 | 정상 끝 | 상대가 죽거나 EOF가 오면 | 강제로 끝내는 길 |
@@ -384,6 +390,7 @@ flowchart TD
 | `hbs_control_mcp` | `hbs_control_mcp.exe` | 제품 |
 | `hbs_adapter` | `hbs-adapter-rig.exe` | 시험 |
 | `hbs_testkit` | `hbs-peer.exe` | 시험 |
+| `hbs_cmd_calc` | `hbs-cmd-calc.exe` | 제품 팩 `calc`의 프로그램. 계약만 있고 꾸러미 CALC-N2가 짓는다(1.2절). 설치 배치에서는 `packs\calc\bin\`에 놓이고 `hbs.exe` 곁에 놓이지 않는다 |
 
 - 빌드 결과는 worktree의 `target\debug\`나 `target\release\`다. `CARGO_TARGET_DIR`은 쓰지 않고, `ops\env.ps1`과 `ops\env.cmd`가 그것이 설정돼 있으면 거부한다. 뿌리 `Cargo.toml`에는 `[profile.dev]`만 있고 `[profile.release]`는 없다.
 - `cargo build -p hbstudio`는 그 꾸러미의 실행 파일 `hbstudio.exe`만 짓는다. 엔진, 시뮬레이터, 드라이버, 서버는 그 꾸러미들을 따로 지어야 생긴다. 전체 gate는 `cargo build --workspace --bins`로 모든 실행 파일을 짓고(dev 프로필), 시험은 `--all-features`로 지어 fixture 코드가 링크된 실행 파일을 쓴다. 기본 기능으로 fixture 없이 지어지는지는 전체 gate가 따로 본다([tools/README.md 「Gate stages」](../../tools/README.md#gate-stages)).

@@ -350,3 +350,11 @@ pub const PREFLIGHT_SPELLINGS_WITHOUT_A_WORD: [&str; 20];                       
 - **글.** `StoreError::Line { number, error }`의 이유(`load.rs`의 `store_reason`)는 `<n>행 · 기록 줄이 아님(<글>)` / `Line <n> · Not a record line (<words>)`이고, `<글>`은 `error.message_in(lang)`이다(`hbs_wire.md`의 「꾸러미 FU-LANG: `WireError`의 두 언어 글」). 전에는 `Debug` 철자(`NotObject`, `Missing { field: "step" }`)였다. 예: `3행 · 기록 줄이 아님(멤버가 없다: step)` / `Line 3 · Not a record line (Missing member: step)`, `3행 · 기록 줄이 아님(쓸 수 없는 값: an Int value)` / `Line 3 · Not a record line (Unsupported value: an Int value)`.
 - **의존.** 이 크레이트의 일반 의존에는 `hbs_wire`가 없다(`Cargo.toml`은 그대로다). 값은 `hbs_run_store::StoreError`가 싣고, 고유 메서드라 크레이트를 이름 짓지 않고 부른다.
 - **시험.** `tests/results/input_reads.rs`(`load`의 단위 시험)의 `a_line_that_is_no_record_line_is_said_in_both_languages`: 다섯 갈래의 두 언어 이유를 손으로 쓴 글과 견준다.
+
+## P2-C · 실행 묶음과 계산 출처 (계약 변경 P2-C, ADR 0058·0059)
+
+구현은 꾸러미 SUITE-G(묶음)와 CALC-G(계산 출처)다.
+
+- **묶음의 시작.** 실행 설정의 「무엇을」이 묶음 파일이면 모델은 `run.start`에 `suite`를 싣고 `tests`를 항목 차례로, `selection`을 비워, `input_sha256` 하나로 보낸다(`hbs_wire.md`의 「P2-C」). 묶음이 `duts`를 선언했으면 실행 설정의 DUT 고르기는 그 목록이고 다른 프로필을 고를 수 없다. 프로필 여럿이면 지금의 프로필 축처럼 프로필마다 실행 하나다.
+- **결과.** 기록의 접기 결과에 묶음 중단(`suite_stop`, `not_run` `suite_stopped`)과 묶음 준비 실패가 든다. 결과 모델은 항목별 묶음(항목의 파일과 그 테스트)을 낸다.
+- **계산 출처.** 결과의 줄이 출처 `computed`이면 근원(`from`, `computed_from`)을 함께 지닌다. 낱말은 `계산` / `Computed`이고, 근원이 있으면 `계산(<출처 낱말들>에서)`(근원의 출처 낱말을 출처 축의 차례로 ` · `로 잇는다: `계산(측정에서)`, `계산(설정값 되읽기 · 측정에서)`) / `Computed (from <words>)`다. 근원이 `[]`이면 `계산`이다.

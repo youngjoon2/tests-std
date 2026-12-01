@@ -393,3 +393,11 @@ Folders의 뿌리는 펼침표와 폴더 아이콘을 가진 행이다. 하위 �
 ## 꾸러미 FU3-UI: 폴더 보기 뿌리 행의 표지
 
 폴더 보기의 뿌리 행(프로젝트 이름의 행)은 키트 트리의 행처럼 펼침표를 `icon.muted`로, 펼침표와 폴더 아이콘을 0.85 rem(`UiMetrics::row_icon_size`)으로 1 rem 칸 가운데에 그린다(확정 견본의 `.row .chev`, `.row .ico`, `hbs_ui.md`의 「꾸러미 FU3-UI」). 시험: `tests/explorer/states.rs`의 `the_root_row_of_the_folder_view_draws_the_tree_rows_glyphs`(선택자 `project-root-chevron`, `project-root-icon`).
+
+## P2-C · 묶음 파일과 로컬 층 파일 (계약 변경 P2-C, ADR 0057·0058)
+
+구현은 꾸러미 SUITE-G와 LB-G다.
+
+- `*.suite.toml`은 `실행 묶음` / `Run suites` 무리에 든다. 행은 묶음의 이름과 항목 수다(`nightly · 항목 2`). 읽지 못한 묶음은 지금의 읽지 못한 파일처럼 `Warning`이다.
+- `*.bench.local.toml`은 그 벤치 행의 자식으로 `이 PC` / `This PC`이라는 행이다(파일 이름을 따로 무리 짓지 않는다). 공용 층 없이 로컬 층만 있으면 그 행은 `Warning`과 `공용 층 없음` / `No shared layer`이다.
+- `hbs_files::kind_of`의 새 종류(`FileKind::Suite`, `FileKind::BenchLocal`)가 행의 아이콘을 고른다: 묶음은 목록, 로컬 층은 벤치의 아이콘과 같다(`ux.md` 3절의 「라벨의 아이콘」에 그 꾸러미가 적는다).

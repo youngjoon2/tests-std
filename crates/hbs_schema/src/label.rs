@@ -338,3 +338,112 @@ impl Verdict {
         }
     }
 }
+
+/// The layer of a bench that wrote a value (ADR 0057): the shared bench file the team commits
+/// (`벤치 파일`) or this PC's local layer (`벤치 로컬 층`). The bench model (`hbs_bench::local`)
+/// and the record (`hbs_record::version5`, record version 5) use the one spelling table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BenchLayer {
+    Shared,
+    Local,
+}
+
+spellings!(BenchLayer {
+    Shared => "shared",
+    Local => "local",
+});
+
+impl BenchLayer {
+    /// The two layers, shared first.
+    pub const ALL: [BenchLayer; 2] = [BenchLayer::Shared, BenchLayer::Local];
+}
+
+/// A word of a run suite's stop policy (`stop_on`, ADR 0058): after a test whose verdict the
+/// word names has ended, the suite's remaining selected tests are not run (`hbs_bench.md` 34,
+/// `hbs_record.md` record version 5). The spellings are the verdict words they name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StopOn {
+    Fail,
+    Inconclusive,
+    Error,
+}
+
+spellings!(StopOn {
+    Fail => "fail",
+    Inconclusive => "inconclusive",
+    Error => "error",
+});
+
+impl StopOn {
+    /// The three words, in the order of the spelling table.
+    pub const ALL: [StopOn; 3] = [StopOn::Fail, StopOn::Inconclusive, StopOn::Error];
+
+    /// Whether a test of this verdict stops the suite: `Fail` for 실패, `Inconclusive` for
+    /// 판정 불가 whatever its reason, `Error` for 오류. No word names the other verdicts:
+    /// 중단 and 미평가 already end with a cut run, and 통과, 건너뜀 and 판정 없음 judged nothing
+    /// that fails.
+    pub fn stops(&self, verdict: &Verdict) -> bool {
+        matches!(
+            (self, verdict),
+            (StopOn::Fail, Verdict::Fail)
+                | (StopOn::Inconclusive, Verdict::Inconclusive(_))
+                | (StopOn::Error, Verdict::Error)
+        )
+    }
+}
+
+#[cfg(test)]
+mod stop_on_tests {
+    use super::*;
+
+    /// The bench layers are spelled `shared` and `local` (`hbs_record.md`, record version 5) and
+    /// read back. Catches a renamed spelling and a parse of another letter case.
+    #[test]
+    fn each_bench_layer_reads_back() {
+        let spelled: Vec<&str> = BenchLayer::ALL.iter().map(BenchLayer::as_str).collect();
+        assert_eq!(spelled, ["shared", "local"]);
+        for layer in BenchLayer::ALL {
+            assert_eq!(BenchLayer::parse(layer.as_str()), Some(layer));
+        }
+        assert_eq!(BenchLayer::parse("Local"), None);
+    }
+
+    /// The words are the verdict spellings of `hbs_bench.md` 34 and each reads back as itself.
+    /// Catches a renamed word, a parse of another case, and a word that stops on a verdict it
+    /// does not name (a `Fail` that stops on an error, an `Error` that stops on an abort).
+    #[test]
+    fn each_stop_word_reads_back_and_stops_on_its_own_verdict_only() {
+        let words: Vec<&str> = StopOn::ALL.iter().map(StopOn::as_str).collect();
+        assert_eq!(words, ["fail", "inconclusive", "error"]);
+        for word in StopOn::ALL {
+            assert_eq!(StopOn::parse(word.as_str()), Some(word));
+            assert_eq!(
+                VerdictKind::parse(word.as_str()).map(|kind| kind.as_str()),
+                Some(word.as_str())
+            );
+        }
+        assert_eq!(StopOn::parse("Fail"), None);
+        assert_eq!(StopOn::parse("warn"), None);
+        let verdicts = [
+            Verdict::Pass,
+            Verdict::Fail,
+            Verdict::Inconclusive(InconclusiveReason::WeakOrigin),
+            Verdict::NotEvaluated(NotEvaluatedReason::EarlierFailure),
+            Verdict::Error,
+            Verdict::Skipped(SkipReason::NotApplicable),
+            Verdict::Aborted,
+            Verdict::NoVerdict,
+        ];
+        for word in StopOn::ALL {
+            let stopping: Vec<VerdictKind> = verdicts
+                .iter()
+                .filter(|verdict| word.stops(verdict))
+                .map(Verdict::kind)
+                .collect();
+            let named = VerdictKind::parse(word.as_str())
+                .into_iter()
+                .collect::<Vec<_>>();
+            assert_eq!(stopping, named, "{word:?}");
+        }
+    }
+}

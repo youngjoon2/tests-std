@@ -1,0 +1,12 @@
+uses supply main
+
+test Supply voltage matches its setpoint
+  id calc_diff
+  setup
+    main.set voltage=12V limit=2A
+    main.on
+  let v = main.voltage
+  let dv = call calc.abs_diff a=$v b=11900mV
+  expect $dv <= 200 mV
+  teardown
+    main.off
