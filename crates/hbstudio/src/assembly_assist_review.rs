@@ -265,25 +265,39 @@ fn exists_refusal(target: &str) -> ReviewRefusal {
         target.to_owned(),
     )
 }
+/// Whether nothing is at the target `target` of a new file (contract 59, 4.4 (b)), as `found`,
+/// the system's answer for its path, says: a file there is `파일이 이미 있음`. A step that failed
+/// otherwise than "not found" cannot tell, and the analysis is unavailable with the words of the
+/// operations' path check, `경로를 확인하지 못함 {target}: {까닭}`: the cause is the system's text,
+/// or `시스템의 글 없음` for an error no system gave (judgment J85), never a Rust error kind's.
+fn nothing_at<T>(target: &str, found: std::io::Result<T>) -> Result<(), ReviewRefusal> {
+    match found {
+        Ok(_) => Err(exists_refusal(target)),
+        Err(found) if found.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(found) => {
+            let words = crate::assembly::operate::not_checked(target, &found);
+            Err(ReviewRefusal::NoAnalysis(
+                hbs_schema::language::LocalizedText {
+                    english: words.en,
+                    korean: words.ko,
+                },
+            ))
+        }
+    }
+}
 /// The review's analysis of a new file (contract 59, 4.4 (b)) by the function a review takes:
-/// nothing may be at its path; the file is one more test root of the plan, compared with an
-/// empty base, so every energizing or raised line is a new one. With `sites` the raised lines
-/// are collected for the next run's confirmation.
+/// nothing may be at its path ([`nothing_at`]); the file is one more test root of the plan,
+/// compared with an empty base, so every energizing or raised line is a new one. With `sites`
+/// the raised lines are collected for the next run's confirmation.
 fn assess_new(
     context: ReviewContext,
     file: &NewFile,
     sites: Option<&mut Sites>,
 ) -> Result<Assessment, ReviewRefusal> {
-    match std::fs::symlink_metadata(file.selected.path()) {
-        Ok(_) => return Err(exists_refusal(&file.target)),
-        Err(found) if found.kind() == std::io::ErrorKind::NotFound => {}
-        Err(found) => {
-            return Err(ReviewRefusal::Explained(
-                Caption::new("Could not check the path", "경로를 확인하지 못함"),
-                format!("{} · {:?}", file.target, found.kind()),
-            ));
-        }
-    }
+    nothing_at(
+        &file.target,
+        std::fs::symlink_metadata(file.selected.path()),
+    )?;
     let mut check = Check::new(context)?;
     let empty = Arc::new(empty_base());
     check.roots.push((file.path.clone(), empty.clone()));
@@ -1427,6 +1441,69 @@ mod reviewed_line_tests {
             reviewed_lines(&before, &after, Sites::default(), profile)
                 .unwrap()
                 .is_none()
+        );
+    }
+}
+
+#[cfg(test)]
+mod new_file_target {
+    use super::*;
+    use hbs_schema::language::Language::{English, Korean};
+
+    /// Judgment J85 (package BB3-FIX-TAIL): a new file's target the system could not check is
+    /// said with the operations' words `경로를 확인하지 못함 {target}: {까닭}`, in both languages:
+    /// the system's text for an error the system gave, `시스템의 글 없음` for one it did not (the
+    /// standard library's refusal of a name with a NUL). A target that is there is `파일이 이미
+    /// 있음`, and one the system did not find is free. Catches the cause said as the error kind's
+    /// `Debug` spelling (`PermissionDenied`, `InvalidInput`), the standard library's English in
+    /// the system text's place, and the fixed word in one language only.
+    #[test]
+    fn a_target_that_could_not_be_checked_says_the_systems_text() {
+        let said = |found: std::io::Error| {
+            let refused = nothing_at::<()>("tests/a.hbt", Err(found)).unwrap_err();
+            let message = hbs_assist::refusal_message(&refused);
+            [English, Korean].map(|lang| message.text(lang).to_owned())
+        };
+        let system = std::io::Error::from_raw_os_error(5).to_string();
+        let words = said(std::io::Error::from_raw_os_error(5));
+        assert_eq!(
+            words,
+            [
+                format!(
+                    "Unavailable (analysis unavailable) · Could not check the path tests/a.hbt: \
+                     {system}"
+                ),
+                format!("쓸 수 없음(검사할 수 없음) · 경로를 확인하지 못함 tests/a.hbt: {system}"),
+            ]
+        );
+        for word in &words {
+            assert!(!word.contains("PermissionDenied"), "{word}");
+        }
+        let rust = std::fs::symlink_metadata("C:\\EXAMPLE\u{0}.hbt").unwrap_err();
+        assert!(rust.raw_os_error().is_none(), "{rust:?}");
+        let rust_text = rust.to_string();
+        let words = said(rust);
+        assert_eq!(
+            words,
+            [
+                "Unavailable (analysis unavailable) · Could not check the path tests/a.hbt: No \
+                 system text",
+                "쓸 수 없음(검사할 수 없음) · 경로를 확인하지 못함 tests/a.hbt: 시스템의 글 없음",
+            ]
+        );
+        for word in &words {
+            assert!(
+                !word.contains("InvalidInput") && !word.contains(&rust_text),
+                "{word}"
+            );
+        }
+        assert_eq!(
+            nothing_at("tests/a.hbt", Ok(())),
+            Err(exists_refusal("tests/a.hbt"))
+        );
+        assert_eq!(
+            nothing_at::<()>("tests/a.hbt", Err(std::io::Error::from_raw_os_error(2))),
+            Ok(())
         );
     }
 }

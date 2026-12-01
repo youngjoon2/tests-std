@@ -163,7 +163,7 @@ fn held_refused(given: &str, error: &hbs_workspace::HeldPathError) -> Words {
 
 /// `경로를 확인하지 못함 {path}: {까닭}` for a step that failed with `error`: its system's text
 /// ([`system_text`]).
-fn not_checked(path: &str, error: &std::io::Error) -> Words {
+pub(super) fn not_checked(path: &str, error: &std::io::Error) -> Words {
     let [english, korean] = system_text(error);
     not_checked_in(path, [&english, &korean])
 }
