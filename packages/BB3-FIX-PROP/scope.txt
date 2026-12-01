@@ -2,3 +2,4 @@
 base 6288a5398534e2d3d918556a2ff37f0560ff7403
 path crates/hbs_plan/**
 path docs/interfaces/hbs_plan.md
+path docs/architecture/code-map/pure.md
