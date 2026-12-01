@@ -783,6 +783,7 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | `agent-started.run.jsonl` | 머리의 `record` 4 | 머리에 `started_by`가 든 기록. `fixtures/s9/operator/answered.run.jsonl`의 머리에 멤버 하나를 손으로 더했고 본문은 그 파일과 바이트로 같다 |
 
 - 값: 경로는 가짜 `C:\EXAMPLE\…`, 에이전트 이름은 `example-agent`, 벤치는 `desk1`, 프로젝트는 `example`, `bench_a`다(규칙 6).
+- 읽는 시험: `hbs_control_mcp`의 `tests/control_mcp.rs`가 모든 파일의 꼴을 본다(JSON-RPC의 차례와 취소, 도구 목록이 `hbs_wire::operate::OPERATIONS`와 같음, 도구 결과의 글이 앱의 답과 같음, `! card` 줄이 상태·승인의 두 축이고 그 끝이 다음 답과 같음, 표와 인사의 비밀, 기록과 시작의 `started_by`). 서버·앱 쪽 끝·모델·조립의 바이트와 차례는 구현 꾸러미(AIC-C 계획의 W, M, A, R, P)가 이 파일로 본다.
 
 ## 2단계 개선의 폴더 (`fixtures/s11/`)
 
@@ -827,4 +828,3 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | `record-version.cases` | 첫 줄 `hbs-record-version 2` | 판 1·3·4·5의 머리 앞부분 |
 
 - 값: 주소는 `192.0.2.x`, `localhost`, 시리얼은 `EXAMPLE01xx`, USB 식별은 `FFFF:000n`이다(규칙 6).
-- 읽는 시험: `hbs_control_mcp`의 `tests/control_mcp.rs`가 모든 파일의 꼴을 본다(JSON-RPC의 차례와 취소, 도구 목록이 `hbs_wire::operate::OPERATIONS`와 같음, 도구 결과의 글이 앱의 답과 같음, `! card` 줄이 상태·승인의 두 축이고 그 끝이 다음 답과 같음, 표와 인사의 비밀, 기록과 시작의 `started_by`). 서버·앱 쪽 끝·모델·조립의 바이트와 차례는 구현 꾸러미(AIC-C 계획의 W, M, A, R, P)가 이 파일로 본다.

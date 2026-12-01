@@ -1900,6 +1900,8 @@ Registry::from_static_declarations는 장비 타입·단위·고정 주판·명�
 
 선택한 팩이 선언한 CSV 명령 대응표를 순수 데이터로 제공한다. 별칭, 종류, 역할과 인자는 [CSV 형식 계약](scenario-csv.md)에 따른다.
 
+CsvCommand는 원문 선언의 바이트 range, names, kind, device, member, role, params와 생략이 선언된 CSV 키 집합 omit를 가진다. CsvKind는 Wait, Action, Event, LevelEnd이다. CsvRole은 None, Fixed(Name), Parameter(Name)이다. ManifestPart.csv_map은 Option<CsvMapFile>이고 CsvMapFile은 원문 text와 해석 결과 declarations를 가진다. CsvMap은 Result<Vec<CsvCommand>, Box<Diagnostic>>이다. decode_csv_map은 TOML Tree를 읽고 csv_diagnostic은 원문 범위와 두 언어의 오류를 묶는다. Registry::csv_commands가 주는 CsvCommands에서 entries와 errors를 읽고 named로 대소문자를 구분하지 않는 별칭을 찾는다. CsvLookup::Unresolved와 Conflict는 각각 제공자 없음과 복수 대응이다.
+
 ## 넓힌 코드 명령 (계약 변경 P2-C, ADR 0059)
 
 [ADR 0059](../adr/0059-calc-code-commands.md)의 레지스트리 몫이다. 매니페스트의 키는 `hbs_bench.md` 35절, 인자의 결합과 따르는 차원의 정적 검사는 `hbs_plan.md`의 「따르는 차원과 계산 출처」, 실행은 `hbs_engine.md`의 「계산 코드 명령」이다. 구현은 꾸러미 CALC-N1이다. 앞의 선언(고정 단위의 출력, 고정 차원의 인자, 장비의 출처)은 모두 같은 `CommandDef`로 묶인다.
@@ -2003,6 +2005,4 @@ Registry::from_static_declarations는 장비 타입·단위·고정 주판·명�
 
 ### 시험(구현 꾸러미)
 
-CALC-N1: 넓힌 선언의 표마다 행마다, 받는 선언 열둘의 `CommandDef`, 거부 넷의 진단. CALC-N2: 벡터 모두 통과, 실패의 까닭, `calc.run.jsonl`과 같은 기록, EOF에서 스스로 끝남, 정규식 크레이트가 이 크레이트에만 있음(gate의 `regex-only-in-calc`).
-
-CsvCommand는 원문 선언의 바이트 range, names, kind, device, member, role, params와 생략이 선언된 CSV 키 집합 omit를 가진다. CsvKind는 Wait, Action, Event, LevelEnd이다. CsvRole은 None, Fixed(Name), Parameter(Name)이다. ManifestPart.csv_map은 Option<CsvMapFile>이고 CsvMapFile은 원문 text와 해석 결과 declarations를 가진다. CsvMap은 Result<Vec<CsvCommand>, Box<Diagnostic>>이다. decode_csv_map은 TOML Tree를 읽고 csv_diagnostic은 원문 범위와 두 언어의 오류를 묶는다. Registry::csv_commands가 주는 CsvCommands에서 entries와 errors를 읽고 named로 대소문자를 구분하지 않는 별칭을 찾는다. CsvLookup::Unresolved와 Conflict는 각각 제공자 없음과 복수 대응이다.
+CALC-N1: 넓힌 선언의 표마다 행마다, 받는 선언 열둘의 `CommandDef`, 거부 다섯(`fixtures/s11/calc/refused/`)의 진단. CALC-N2: 벡터 모두 통과, 실패의 까닭, `calc.run.jsonl`과 같은 기록, EOF에서 스스로 끝남, 정규식 크레이트가 이 크레이트에만 있음(gate의 `regex-only-in-calc`).
