@@ -2,7 +2,8 @@
 
 - **공통.** 먼저 `D:\hbstudio-wt\coord\packages\FU3\common.md`를 끝까지 읽는다. 이 꾸러미는 GUI를 띄우지 않는다. 코드는 고치지 않는다(문서 꾸러미).
 - **worktree.** `D:\hbstudio-wt\g2`, 가지 `pkg/FU3-FIX-D`, base는 `scope.txt`의 `base`(독립 리뷰의 고침 셋이 든 main)다.
-- **판정.** `D:\hbstudio-wt\coord\packages\FU3-REVIEW\judgment.md`의 FU3-FIX-D 줄과, 조율 가지 `packages/FR/judgment.md`의 J84~J90이다.
+- **판정.** `D:\hbstudio-wt\coord\packages\FU3-REVIEW\judgment.md`의 FU3-FIX-D 줄과, 조율 가지 `packages/FR/judgment.md`의 J84~J91이다.
+- **함께 도는 꾸러미.** FU3-FIX-E(g1)가 엔진이 쓴 글의 자리(J91)를 고친다. 계약 문서(`docs/interfaces/`)는 이 꾸러미의 범위가 아니다. 설명서와 기능 사양서는 J91의 규칙(엔진이 쓴 글도 「글의 자리」를 따름)으로 적는다.
 
 ## 문제와 목표
 

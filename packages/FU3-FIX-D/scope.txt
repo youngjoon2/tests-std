@@ -3,7 +3,6 @@ base BASE_TBD
 path docs/manual/**
 path docs/spec/**
 path docs/architecture/**
-path docs/interfaces/**
 path docs/README.md
 path docs/README.ko.md
 path README.md
