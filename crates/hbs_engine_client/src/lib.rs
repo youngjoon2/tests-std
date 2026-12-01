@@ -45,9 +45,9 @@ pub use hbs_wire::control::{
     ObserverEntry, ObserverMode, TargetEntry,
 };
 pub use hbs_wire::control::{
-    DigestExclusion, ManualCompletion, PackAction, PackArgv, PackConflict, PackGrant,
-    PackInspection, PackMember, PackOperation, PackPin, PackReport, PackTransport,
-    PackVerification, ReportPlace, ReportState, VerificationLevel,
+    DigestExclusion, DigestMatch, DigestSubject, ManualCompletion, PackAction, PackArgv,
+    PackConflict, PackGrant, PackInspection, PackMember, PackOperation, PackPin, PackReport,
+    PackTransport, PackVerification, ReportPlace, ReportState, VerificationLevel,
 };
 /// The engine's error reply that `ClientError::Remote` carries, so that a model can name its
 /// kind and its words.

@@ -784,3 +784,15 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 
 - 값: 경로는 가짜 `C:\EXAMPLE\…`, 에이전트 이름은 `example-agent`, 벤치는 `desk1`, 프로젝트는 `example`, `bench_a`다(규칙 6).
 - 읽는 시험: `hbs_control_mcp`의 `tests/control_mcp.rs`가 모든 파일의 꼴을 본다(JSON-RPC의 차례와 취소, 도구 목록이 `hbs_wire::operate::OPERATIONS`와 같음, 도구 결과의 글이 앱의 답과 같음, `! card` 줄이 상태·승인의 두 축이고 그 끝이 다음 답과 같음, 표와 인사의 비밀, 기록과 시작의 `started_by`). 서버·앱 쪽 끝·모델·조립의 바이트와 차례는 구현 꾸러미(AIC-C 계획의 W, M, A, R, P)가 이 파일로 본다.
+
+### s10/control/pack-digest.transcript, s10/pack_archive (꾸러미 PKX, ADR 0060)
+
+팩 설치의 기대 다이제스트와 zip의 기준이다.
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `control/pack-digest.transcript` | `hbs-transcript 1 control` | `pack.manage`의 `expected_digest`와 답의 `digest_match`: zip의 검사와 그 답(`archive`), 폴더의 설치와 그 답(`pack`). 손으로 썼다. 다이제스트는 꼴만 맞춘 자리 표시 값(`sha256:1111…`)이다. 읽는 시험: `hbs_wire`의 `tests/control`(`a_stated_digest_and_its_match_cross_with_their_bytes`) |
+| `pack_archive/example-1.0.0/`(`pack.toml`, `notes.txt`, `sub/data.txt`) | `pack.toml`의 판 `1.0.0`. UTF-8, LF | zip을 지은 팩 폴더. 손으로 썼다 |
+| `pack_archive/compress-archive.zip` | 없음(바이트, 749바이트) | 위 폴더로 Windows PowerShell 5.1의 `Compress-Archive -Path <폴더> -DestinationPath <zip>`이 지은 zip 그대로다(시험 대상 코드가 아니다). 이름은 `\` 구분자, 하나의 맨 위 폴더, DEFLATE. SHA-256은 `Get-FileHash -Algorithm SHA256`의 `0e9845fbbae643f2d73f3cf2695e60d9753fe31bafc53a9e1cc09c133cb38cc7`이고 읽는 시험 `hbs_files`의 `tests/archive`(`an_archive_of_compress_archive_stages_as_the_folder_it_was_made_from`)가 그 값을 적는다 |
+
+- 손으로 짓는 그 밖의 zip은 파일이 아니라 시험 코드의 바이트다(`hbs_files::fixtures::zip`, 레코드와 DEFLATE 비트를 손으로 짓는 빌더).

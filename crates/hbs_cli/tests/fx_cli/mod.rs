@@ -85,7 +85,7 @@ fn help_shows_every_command_and_usage_line_in_the_chosen_language() {
             // FX-MEAS2: the line report of FX-MEAS too.
             "Usage: hbs export <run-folder> --format junit|csv|csv-lines",
             "Usage: hbs engine",
-            "Usage: hbs pack test <folder> | enable <folder> [--interpreter <absolute path>] | list [<project folder>]",
+            "Usage: hbs pack test <folder> | enable <folder> [--interpreter <absolute path>] | dev <project pack folder> [--interpreter <absolute path>] | disable <pack id> | list [<project folder>] | digest <folder or zip> | install <folder or zip> --expect <digest>",
             "Usage: hbs probe --bench <file> [--redacted]",
             "Usage: hbs safe --bench <file>",
             "Usage: hbs permit list [--format csv]",
@@ -99,7 +99,7 @@ fn help_shows_every_command_and_usage_line_in_the_chosen_language() {
             "사용법: hbs plan <test.hbt> --dut <file.dut.toml> [--test <id 또는 제목>]... [--tag <태그>]...",
             "사용법: hbs export <실행 폴더> --format junit|csv|csv-lines",
             "사용법: hbs engine",
-            "사용법: hbs pack test <폴더> | enable <폴더> [--interpreter <절대 경로>] | list [<프로젝트 폴더>]",
+            "사용법: hbs pack test <폴더> | enable <폴더> [--interpreter <절대 경로>] | dev <프로젝트 팩 폴더> [--interpreter <절대 경로>] | disable <팩 id> | list [<프로젝트 폴더>] | digest <폴더 또는 zip> | install <폴더 또는 zip> --expect <다이제스트>",
             "사용법: hbs probe --bench <파일> [--redacted]",
             "사용법: hbs safe --bench <파일>",
             "사용법: hbs permit list [--format csv]",

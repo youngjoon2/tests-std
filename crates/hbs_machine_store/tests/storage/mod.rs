@@ -698,6 +698,50 @@ fn two_development_folders_and_the_ordinary_content_grant_can_be_revoked_indepen
     fs::remove_dir_all(temp).unwrap();
 }
 
+/// `hbs pack disable <id>` (package PKX, ADR 0060): one write takes away every grant of the pack
+/// (ordinary grants of two versions, a development grant) in the order recorded and keeps every
+/// grant of another pack; with none left the answer is empty and the file is not written.
+/// Catches a grant of the pack left behind, another pack's grant taken, and a write without a
+/// change.
+#[test]
+fn disabling_a_pack_everywhere_takes_each_of_its_grants_and_nothing_else() {
+    let (temp, root) = scratch();
+    let store = writer(&root);
+    let ordinary = fixtures::trust_record().entries.remove(0);
+    let mut newer = ordinary.clone();
+    newer.version.minor += 1;
+    let mut development = ordinary.clone();
+    development.development_folder = Some(
+        temp.join("project/.hbstudio/packs")
+            .join(ordinary.pack.as_str()),
+    );
+    let mut other = ordinary.clone();
+    other.pack = hbs_schema::fixtures::type_name("other");
+    for entry in [&ordinary, &other, &newer, &development] {
+        store.enable_pack(entry.clone()).unwrap();
+    }
+    let removed = store.disable_pack_everywhere(&ordinary.pack).unwrap();
+    assert_eq!(removed, [ordinary.clone(), newer, development]);
+    let left = TrustReader::open(root.clone())
+        .unwrap()
+        .read_trust()
+        .unwrap()
+        .entries;
+    assert_eq!(left, [other]);
+    let file = root.as_path().join(FileKind::Trust.filename());
+    let before = fs::metadata(&file).unwrap().modified().unwrap();
+    let bytes = fs::read(&file).unwrap();
+    assert!(
+        store
+            .disable_pack_everywhere(&ordinary.pack)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+    assert_eq!(fs::metadata(&file).unwrap().modified().unwrap(), before);
+    fs::remove_dir_all(temp).unwrap();
+}
+
 #[test]
 fn a_hand_bus_open_pins_every_member_omits_the_empty_array_and_rejects_duplicate_units() {
     use serde_json::{Value, json};

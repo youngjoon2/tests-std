@@ -300,6 +300,11 @@ vocabulary! {
     // Why the conversation's operation channel ended (contract 59, 6); a failed pipe adds `: `
     // and the system's text.
     ChannelClosed => ("Channel closed", "통로가 닫힘"),
+    // A stated digest held against the bytes read (ADR 0060): a pack folder's digest, or the
+    // SHA-256 of a pack archive, which an archive's install needs.
+    DigestMatches => ("Digest matches", "다이제스트 일치"),
+    DigestMismatch => ("Digest mismatch", "다이제스트 불일치"),
+    UnavailableNoExpectedDigest => ("Unavailable (no expected digest)", "쓸 수 없음(기대 다이제스트 없음)"),
 }
 
 /// Render the reason inside the fixed two-language availability label.

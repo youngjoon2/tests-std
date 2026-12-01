@@ -40,7 +40,8 @@
 | 명령 정의 | `[[command]]` | 테스트 어휘 한 항목: 주 버전이 붙은 id, 타입 있는 인자, 시간 성질, 효과, 내놓는 값 | 2장, 5장 |
 | 그룹 | `group` | 스크립트 언어로 쓴 인자 있는 줄 묶음. `call`로 부른다. 능력 그룹과 다른 말이다 | 5장, 6.8절 |
 | 코드 명령 | `command.run` | 팩 프로세스가 구현하는 명령 | 4장, 5장 |
-| 팩 | `pack.toml` | 확장 단위. 드라이버, 장비 타입, 명령, 단위를 더하는 폴더. 폴더로만 설치한다(zip은 받지 않는다, [ADR 0039](../adr/0039-full-review-owner-bundles.md)) | 2장, 4장 |
+| 팩 | `pack.toml` | 확장 단위. 드라이버, 장비 타입, 명령, 단위를 더하는 폴더. 폴더나 zip에서 설치한다. zip은 기대 다이제스트가 필수다([ADR 0060](../adr/0060-pack-install-ux-and-zip.md). [ADR 0039](../adr/0039-full-review-owner-bundles.md)의 zip 거부를 고쳤다) | 2장, 4장 |
+| 기대 다이제스트 | `expected_digest`, `--expect` | 팩을 설치하는 사람이 적은 다이제스트. 폴더면 팩 다이제스트, zip이면 파일의 SHA-256이다. 보내는 쪽이 `hbs pack digest`로 준다. 엔진이 읽은 바이트와 같으면 `다이제스트 일치`이고 받은 바이트가 그 값의 바이트라는 뜻뿐이다. 서명도 허용도 검증 수준도 아니다(ADR 0060) | 4장 |
 | 프로젝트 팩 | `<프로젝트>\.hbstudio\packs\<id>\` | 프로젝트 안에 두어 테스트와 함께 다니는 팩. 허용은 PC마다다 | 4장 |
 | 타입 파일 | `*.type.toml`, `[[type]]` | 장비 타입 하나를 선언하는 팩의 파일. 매니페스트의 `[[type]]`이 가리킨다. 그 팩이 선언한 단위는 그 팩의 모든 타입 파일에서 보인다 | 3장, 4장 |
 | 매니페스트 | manifest, `pack.toml` | 팩이 가진 것을 정적으로 선언하는 파일. 유일한 원천이다 | 4장 |
@@ -206,6 +207,7 @@
 | 드라이버(능력별) | 이 장비에서 동작·안전 검증 | action- and safety-verified on this device | 사람이 DUT를 떼고 동작 탐침을 돌렸다 | 4장 |
 | 팩 | 코드 없음 / 개발 중 / 허용 뒤 바뀜 / 템플릿(미검증) | no code / in development / changed since enabled / template (unverified) | 팩 관리자의 표시 | 4장, 10장 |
 | 팩 | 허용 안 됨 | not enabled | 이 PC에서 허용되지 않은 팩이다. 2단계에는 코드 없는 팩이 이 상태에서도 선언을 카탈로그, 정적 검사, 시뮬레이션 실행에 주고, 그 선언을 보이는 곳마다 이 낱말이 팩과 함께 붙는다. 코드 있는 팩은 아무것도 주지 않는다 | 4장, [ADR 0028](../adr/0028-stage-2-contract-decisions.md) |
+| 팩 | 다이제스트 일치 / 다이제스트 불일치 / 쓸 수 없음(기대 다이제스트 없음) | digest matches / digest mismatch / unavailable (no expected digest) | 사람이 적은 기대 다이제스트와 엔진이 읽은 바이트를 견준 결과다. 일치는 받은 바이트가 그 값의 바이트라는 뜻뿐이고 서명도 허용도 검증 수준도 아니다. 불일치는 두 값을 보이고 아무것도 쓰지 않는다. zip은 기대 다이제스트가 없으면 쓸 수 없다 | 4장, [ADR 0060](../adr/0060-pack-install-ux-and-zip.md) |
 | 통전 기록부 | 통전 가능성 남음 | may still be energized | 통전 기록부에 아직 지우지 못한 의도가 남은 채널. 벤치·장비·끝점·채널·역할 이름과 함께 보인다. 실제 통전의 확인이나 측정이 아니다 | 7장, 계약 51, [ux.md](ux.md) 3절 |
 
 호출의 결과와 오류는 프로토콜의 값이다: 결과 `done` / `rejected` / `failed`, 오류 `not_sent` / `rejected` / `outcome_unknown` / `io` / `unsupported` / `out_of_range`(4장).

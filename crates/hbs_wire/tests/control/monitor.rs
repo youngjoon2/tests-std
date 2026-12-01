@@ -275,3 +275,69 @@ fn pack_inspection_returns_the_argv_boundaries_and_grants_match_exact_content() 
     check(req, enable);
     assert!(lines.next().is_none());
 }
+
+/// ADR 0060: the stated digest of a request (`expected_digest`) and the matched digest of a
+/// report (`digest_match`), from the hand transcript `fixtures/s10/control/pack-digest.transcript`
+/// (an archive's inspection, a folder's install). Each line reads to its values and writes back
+/// to its bytes; a digest not of the one text form is refused both ways; a request without the
+/// member keeps the bytes of before (the stage-5 transcript above). Catches the member dropped,
+/// written in another place, or read without its form.
+#[test]
+fn a_stated_digest_and_its_match_cross_with_their_bytes() {
+    use hbs_wire::control::{DigestMatch, DigestSubject};
+    let mut lines = include_str!("../../../../fixtures/s10/control/pack-digest.transcript")
+        .lines()
+        .skip(1);
+    let digest = |c: char| format!("sha256:{}", c.to_string().repeat(64));
+    let inspect = body(lines.next().unwrap()).unwrap();
+    let query = PackAction::decode(&raw(inspect)).unwrap().value;
+    assert_eq!(query.operation, Known::Known(PackOperation::Inspect));
+    assert_eq!(query.expected_digest, Some(digest('1')));
+    assert!(query.folder.ends_with(".zip"));
+    check(query.clone(), inspect);
+    let report = body(lines.next().unwrap()).unwrap();
+    let seen = PackReport::decode(&raw(report)).unwrap().value;
+    assert_eq!(
+        seen.digest_match,
+        Some(DigestMatch {
+            subject: Known::Known(DigestSubject::Archive),
+            digest: digest('1'),
+        })
+    );
+    assert_eq!(seen.place, Known::Known(ReportPlace::Input));
+    check(seen.clone(), report);
+    let install = body(lines.next().unwrap()).unwrap();
+    let req = PackAction::decode(&raw(install)).unwrap().value;
+    assert_eq!(req.operation, Known::Known(PackOperation::Install));
+    assert_eq!(req.expected_digest, Some(digest('2')));
+    check(req, install);
+    let installed = body(lines.next().unwrap()).unwrap();
+    let done = PackReport::decode(&raw(installed)).unwrap().value;
+    assert_eq!(
+        done.digest_match.as_ref().map(|m| &m.subject),
+        Some(&Known::Known(DigestSubject::Pack))
+    );
+    check(done, installed);
+    assert!(lines.next().is_none());
+    // The one text form, both ways.
+    for wrong in ["1111", "sha256:ABCD", &digest('1').to_uppercase()] {
+        assert!(PackAction::decode(&raw(&inspect.replace(&digest('1'), wrong))).is_err());
+        assert!(PackReport::decode(&raw(&report.replace(&digest('1'), wrong))).is_err());
+        let mut bad = query.clone();
+        bad.expected_digest = Some(wrong.to_owned());
+        assert!(bad.encode().is_err());
+        let mut bad = seen.clone();
+        if let Some(m) = bad.digest_match.as_mut() {
+            m.digest = wrong.to_owned();
+        }
+        assert!(bad.encode().is_err());
+    }
+    // An unknown subject is a value, not a refusal.
+    let other = PackReport::decode(&raw(&report.replace("\"archive\"", "\"bundle\"")))
+        .unwrap()
+        .value;
+    assert_eq!(
+        other.digest_match.map(|m| m.subject),
+        Some(Known::Unrecognized("bundle".into()))
+    );
+}

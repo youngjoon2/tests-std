@@ -307,7 +307,8 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `debugger_layout.rs` | 팩이 적은 디버거 대상의 사실(레지스터, 데이터 구역). 제품 이름에서 아무것도 추론하지 않는다 | `Layout`, `Register`, `DataRegion` |
 | `held_path.rs` | AI 조작에서 연 파일의 최종 위치와 부모 핸들을 유지. 열지 못한 까닭은 값 `HeldPathError`(`System`, `NameChanged`, `NoParent`, `NoFileName`, `NotAFolder`)이고 `cause_in`이 두 언어의 까닭을 짓는다: `System`은 운영체제의 글, 나머지는 확인이 찾은 사실의 고정 글이다(판정 J85, 꾸러미 FU3-FIX-A, main `899fadf5`). 비공개 `open_with`는 최종 이름을 묻는 함수를 받아 시험이 그것을 바꿔 끼운다. `holds_a_folder`는 조상의 속성을 본다: 폴더 속성이 있으면 재분석 지점 속성이 함께 있어도 그 핸들을 쥔다. 쥔 조상 핸들은 속성만 읽는 열기라 그 폴더의 이름 바꾸기를 막지 않는다. 확인한 자리에 쓰거나 거부하는 성질은 최종 이름을 다시 묻는 데(`NameChanged`)서 온다(판정 J101, [hbs_files.md](../../interfaces/hbs_files.md)의 「고른 파일」). `lock`은 독 든 잠금을 `PoisonError::into_inner`로 받는다: 핸들을 쥔 채 패닉한 읽는 쪽이 있어도 `reader`는 같은 핸들을 0 바이트에 되감아 주고, 이 크레이트가 지은 영어 글(앞 판의 `file reader interrupted`)이 없다(검토 BB3-FN의 F11, 꾸러미 BB3-FIX-OP). 단위 시험이 있다(`a_folder_that_is_a_reparse_point_is_held_as_a_folder`, `a_name_that_changes_while_it_is_checked_is_said_so`, `a_reader_that_panicked_leaves_the_selection_readable` 들. 첫째의 앞 이름은 「아래 이름을 붙든다」고 말해 판정 J105가 바꿨다) | `HeldPath`, `HeldPath::open`, `HeldPath::reader`, `HeldPathError`, `HeldPathError::cause_in` |
 | `executable_pack.rs`, `executable_pack/install.rs`, `executable_pack/install/windows.rs` | 실행 드라이버 팩의 정확한 매니페스트·스크립트·탑재 파일 고정과, 사용자 폴더로의 설치 | `Files`, `Interpreter`, `VendorLibrary`, `install_to`, `INSTALL_BYTES_MAX` |
-| `fixtures/mod.rs` | 손 fixture(`fixtures` 기능 뒤) | `product_place`, `frozen_product_place`, `example_project`, `demo_project`, `ELF_ECU_A` |
+| `executable_pack/archive.rs` | 팩 zip(ADR 0060): 고정 핸들로 읽고 기대 SHA-256을 먼저 견주기, 엄격한 zip 읽기(끝 레코드, 이어진 레코드, 로컬과 중앙의 일치, 방식·플래그·이름·종류·크기), 매니페스트로 목록 견주기, `miniz_oxide`의 `inflate::core`로 선언 크기의 버퍼에 풀기와 CRC-32, 준비 폴더에 쓰고 지우기. 압축 해제는 이 파일에만 있다 | `stage`, `archive_digest`, `is_archive`, `Staged`, `ArchiveError`, `Refusal`, `ARCHIVE_BYTES_MAX`, `ENTRY_BYTES_MAX` |
+| `fixtures/mod.rs`, `fixtures/zip.rs` | 손 fixture(`fixtures` 기능 뒤). `zip.rs`는 시험의 zip 바이트를 레코드와 DEFLATE 비트로 손으로 짓는다(읽는 쪽을 부르지 않는다) | `product_place`, `frozen_product_place`, `example_project`, `demo_project`, `ELF_ECU_A`, `zip::{ZipEntry, zip, central, bomb, manifest}` |
 
 **입구.** TOML은 `parse_toml`과 `patch_*`. 실행 입력은 `read_input`, `collect_run_inputs`, `run_inputs_digest`. 레지스트리는 `load_registry`(제품 팩 상태는 그 안에서 `product_state`). 자리는 `app_places`, `find_project`. 이미지는 `image_segments`. 저장은 `save_file`.
 
@@ -378,7 +379,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 |---|---|---|
 | `lib.rs` | 모듈 셋(`format`, `read`, `write`)과 `fixtures` | |
 | `read.rs` | 앱이 쓸 수 있는 유일한 표면: 저장 뿌리, 신뢰 기록 읽기, 팩 상태 | `StoreRoot`, `product_root`, `TrustReader`, `read_trust`, `pack_states`, `pack_states_in_project` |
-| `write.rs` | 호스트 전용 표면: 팩 허용과 철회, 적합성 결과, 허가 발급과 읽기, 장비 잠금, 버스 열기 의도, 통전 기록 | `MachineStore`, `open_writer`, `enable_pack`, `record_conformance`, `issue_permit`, `read_permits`, `acquire_device`, `release_device`, `intend_bus_open`, `settle_bus_open`, `survivors` |
+| `write.rs` | 호스트 전용 표면: 팩 허용과 철회(한 팩의 모든 허용을 거두는 `disable_pack_everywhere`, 꾸러미 PKX), 적합성 결과, 허가 발급과 읽기, 장비 잠금, 버스 열기 의도, 통전 기록 | `MachineStore`, `open_writer`, `enable_pack`, `disable_pack_everywhere`, `record_conformance`, `issue_permit`, `read_permits`, `acquire_device`, `release_device`, `intend_bus_open`, `settle_bus_open`, `survivors` |
 | `records.rs` | 저장하는 값(전송 메시지도 프로세스 핸들도 아니다) | `TrustRecord`, `ConformanceResult`, `Permit`, `DeviceKey`, `DeviceLock`, `RecoveryPlan`, `Survivor` |
 | `format.rs` | 파일 종류와 판 철자(이 저장소의 JSON 스키마, `hbs_wire` 것이 아니다) | `FileKind`, `FORMAT_REVISION`, `VERSION_MEMBER` |
 | `codec.rs` | 엄격한 판 있는 저장 JSON. 모르는 판은 원문 그대로 보존 | 내부 |
@@ -725,6 +726,10 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `pack test` | `hbs pack test <folder>` | `PackTest` | `pack_test` | `packs/testing.rs`, `packs/projection.rs`, `packs/command_test.rs` | 22.6 |
 | `pack enable` | `hbs pack enable <folder> [--interpreter <절대 경로>]` | `PackEnable` | `pack_enable` | `packs/trust.rs` | 22.6 |
 | `pack list` | `hbs pack list [<프로젝트 폴더>]` | `PackList` | `pack_list` | `packs/trust.rs` | 22.6 |
+| `pack dev` | `hbs pack dev <프로젝트 팩 폴더> [--interpreter <절대 경로>]` | `PackDevelop` | `pack_develop` | `packs/trust.rs` | 「꾸러미 PKX」 |
+| `pack disable` | `hbs pack disable <팩 id>` | `PackDisable` | `pack_disable` | `packs/trust.rs` | 「꾸러미 PKX」 |
+| `pack digest` | `hbs pack digest <폴더 또는 zip>` | `PackDigest` | `pack_digest` | `packs/install.rs` | 「꾸러미 PKX」 |
+| `pack install` | `hbs pack install <폴더 또는 zip> --expect <다이제스트>` | `PackInstall` | `pack_install` | `packs/install.rs`, `packs/management.rs` | 「꾸러미 PKX」 |
 | `probe` | `hbs probe --bench <file> [--redacted]` | `Probe` | `probe` | `bench/mod.rs`, `probe_report.rs` | 22.6, "5단계 · 가린 탐침 보고" |
 | `safe` | `hbs safe --bench <file>` | `Safe` | `safe` | `bench/recovery.rs` | "벤치 실행과 단독 명령" |
 | `permit list` | `hbs permit list [--format csv]` | `PermitList` | `permit_list` | `permits.rs` | "FR 수정 FX-CLI2" |
@@ -784,8 +789,9 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `bench/recovery.rs` | `hbs safe --bench`와 `bench.recover`: 끊긴 실행이 기록한 계획만 다시 실행 | `safe` |
 | `packs/mod.rs` | 호스트의 팩 명령(저장 뿌리와 설치 경로는 명시 입력) | 내부 |
 | `packs/testing.rs`, `packs/projection.rs`, `packs/command_test.rs` | `hbs pack test`: 선언한 스키마만 적합성 사례로, 코드 명령 팩의 프로토콜 적합성. 메모리 벡터의 까닭은 콘솔 언어이고 연결 고장은 `hbs_link::command::Fault`의 `words`다(꾸러미 FU3-ENG). 카탈로그의 고장은 그 철자(`projection.rs`) | 내부 |
-| `packs/trust.rs` | `hbs pack enable`과 `hbs pack list`: 사람의 확인, 신뢰 기록. `pack list <폴더>`는 위의 프로젝트를 찾기 전에 `given_folder`가 그 경로가 폴더인지 보고, 아니면(없는 경로, 파일) `쓸 수 없음(폴더 없음)` / `Unavailable (No such folder)`로 아무것도 쓰지 않고 2다(검토 BB3-FN의 F8, 꾸러미 BB3-FIX-FN. 앞에는 프로젝트 안의 없는 폴더가 부모 프로젝트의 팩을 0으로 보였다) | 내부 `given_folder` |
-| `packs/management.rs`, `packs/management/tests.rs` | 엔진 모드의 팩 관리자: 게시와 신뢰 변경 | 내부 |
+| `packs/trust.rs` | `hbs pack enable`, `hbs pack dev`(같은 확인에 개발 중 기록, 프로젝트 자리만), `hbs pack disable`(그 팩의 허용을 모두 거둠)과 `hbs pack list`: 사람의 확인, 신뢰 기록. `pack list <폴더>`는 위의 프로젝트를 찾기 전에 `given_folder`가 그 경로가 폴더인지 보고, 아니면(없는 경로, 파일) `쓸 수 없음(폴더 없음)` / `Unavailable (No such folder)`로 아무것도 쓰지 않고 2다(검토 BB3-FN의 F8, 꾸러미 BB3-FIX-FN. 앞에는 프로젝트 안의 없는 폴더가 부모 프로젝트의 팩을 0으로 보였다) | 내부 `given_folder` |
+| `packs/management.rs`, `packs/management/tests.rs` | 엔진 모드의 팩 관리자: 게시와 신뢰 변경. 기대 다이제스트(`expected_digest`)를 견주고(`stated`, `mismatch`), zip은 `from_archive`가 준비 폴더로 풀어 같은 길(`act`)로 검사·설치한 뒤 준비 폴더를 지운다(ADR 0060) | 내부 |
+| `packs/install.rs` | `hbs pack digest`와 `hbs pack install --expect`: 폴더의 팩 다이제스트나 zip의 SHA-256을 짓고 견준 뒤 `management::apply`로 검사와 설치 | 내부 |
 | `packs/command.rs`, `packs/command/host.rs`, `packs/command/values.rs` | 실행의 코드 명령 호스트 하나(벤치와 시뮬레이션이 함께 씀): 팩마다 연결, 콜백을 엔진 입력으로, 값 검사. 엔진과 기록에 주는 고장의 글은 `Fault::detail`이라 바이트가 앞과 같다(`values.rs`의 `run`, `invoked`, `finished_on`, 꾸러미 FU3-ENG). 인코딩하지 못한 값의 고장은 `hbs_link`의 `Fault::unencodable`을 부른다(꾸러미 BB3-FIX-FN: 이 파일의 사본을 지웠다) | 내부 |
 | `fixtures/console_tests.rs`, `fixtures/protection_tests.rs` | 단위 시험 파일(`#[path]`로 `console.rs`, `bench/observation.rs`가 포함). `fixtures` 기능 모듈이 아니다 | |
 

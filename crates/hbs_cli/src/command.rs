@@ -123,6 +123,11 @@ pub enum Command {
     PackTest(crate::PackTestRequest),
     PackEnable(crate::PackEnableRequest),
     PackList(crate::PackListRequest),
+    /// `hbs pack dev <folder>` (ADR 0060): `pack enable` that records the folder in development.
+    PackDevelop(crate::PackEnableRequest),
+    PackDigest(crate::PackDigestRequest),
+    PackInstall(crate::PackInstallRequest),
+    PackDisable(crate::PackDisableRequest),
     Probe(crate::ProbeRequest),
     Safe(crate::SafeRequest),
     /// `hbs permit list [--format csv]` (FR-GAP-1): the unattended permits of this PC's store.

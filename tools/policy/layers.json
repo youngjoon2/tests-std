@@ -393,6 +393,17 @@
       "paths": ["hbs_wire::device::Invoke", "hbs_wire::device::Method::DeviceInvoke"],
       "macros": [],
       "idents": ["into_parts"]
+    },
+    {
+      "name": "inflate-in-files",
+      "about": "ADR 0060 (owner judgment J113 1, package PKX), dependencies.md 1: the DEFLATE decoder of a pack archive (miniz_oxide) is named only by hbs_files, whose executable_pack::archive reads the zip, checks its stated digest and stages the pack; the decompression of every other path goes through that one reader. The one-segment path matches every path of the crate by prefix, tests included.",
+      "appliesTo": ["*"],
+      "except": ["hbs_files"],
+      "moduleImports": "resolve",
+      "ffi": "allow",
+      "paths": ["miniz_oxide"],
+      "macros": [],
+      "idents": []
     }
   ],
   "appFolder": {

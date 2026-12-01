@@ -134,7 +134,8 @@ main `72ad54d`(`72ad54dc359b943dd1f20426fa46497c5d8f423b`) 기준이다(뒤의 �
 | 기능 | 주된 크레이트 | 주된 파일 | 지도 |
 |---|---|---|---|
 | 팩 매니페스트와 팩의 자리 (FS-PCK-1, FS-PCK-2) | `hbs_bench`, `hbs_files` | `crates/hbs_bench/src/manifest.rs`, `crates/hbs_files/src/discover.rs`, `crates/hbs_bench/src/project.rs` | [pure.md](pure.md#hbs_bench), [io.md](io.md#hbs_files) |
-| 신뢰 기록, 팩 관리자, `hbs pack enable`·`list` (FS-PCK-3, FS-PCK-4, FS-PCK-10) | `hbs_machine_store`, `hbs_view_packs`, `hbs_cli` | `crates/hbs_machine_store/src/write.rs`, `crates/hbs_view_packs/src/manager.rs`, `crates/hbs_cli/src/packs/trust.rs` | [io.md](io.md#hbs_machine_store), [app.md](app.md#hbs_view_packs), [io.md](io.md#hbs_cli) |
+| 신뢰 기록, 팩 관리자, `hbs pack enable`·`dev`·`disable`·`list`·`digest`·`install` (FS-PCK-3, FS-PCK-4, FS-PCK-10) | `hbs_machine_store`, `hbs_view_packs`, `hbs_cli` | `crates/hbs_machine_store/src/write.rs`, `crates/hbs_view_packs/src/manager.rs`, `crates/hbs_cli/src/packs/trust.rs`, `crates/hbs_cli/src/packs/install.rs` | [io.md](io.md#hbs_machine_store), [app.md](app.md#hbs_view_packs), [io.md](io.md#hbs_cli) |
+| 팩 zip 설치와 기대 다이제스트 ([ADR 0060](../../adr/0060-pack-install-ux-and-zip.md)) | `hbs_files`, `hbs_cli`, `hbs_wire` | `crates/hbs_files/src/executable_pack/archive.rs`, `crates/hbs_cli/src/packs/management.rs`, `crates/hbs_wire/src/bodies/packs.rs` | [io.md](io.md#hbs_files), [io.md](io.md#hbs_cli), [io.md](io.md#hbs_wire) |
 | 적합성 시험과 참조 팩 (FS-PCK-5, FS-PCK-8, FS-PCK-9) | `hbs_link`, `hbs_cli` | `crates/hbs_link/src/conformance/runner.rs`, `crates/hbs_cli/src/packs/testing.rs`, `templates/python_relay/adapter.py` | [io.md](io.md#hbs_link), [io.md](io.md#hbs_cli), [io.md](io.md#templates) |
 | 장비 프로토콜과 argv 띄우기 (FS-PCK-6, FS-PCK-7) | `hbs_wire`, `hbs_rpc` | `crates/hbs_wire/src/device.rs`, `crates/hbs_rpc/src/device.rs`, `crates/hbs_rpc/src/process.rs` | [io.md](io.md#hbs_wire), [io.md](io.md#hbs_rpc) |
 

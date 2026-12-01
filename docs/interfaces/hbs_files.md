@@ -1141,7 +1141,7 @@ load_pack_test(product, found, id)는 설치된 제품 자리와 이미 읽은 F
 
 Windows 팩 게시와 실행 기록 격리는 열린 파일 또는 폴더의 핸들을 받는 `rename_handle_no_replace`를 함께 사용한다. 호출자가 목적지의 부모 경로를 고정하며, 기존 목적지가 있으면 실패한다.
 
-폴더를 고르면 매니페스트와 나열된 파일을 읽는 동안 그 경로를 고정한다. 매니페스트 포함 4096개, 나열된 바이트의 합계 256 MiB, 각 용도의 기존 파일 상한을 적용한다. 절대 경로, 상위·빈 성분, Windows 별칭이나 같은 대소문자 무시 경로, 재분석 지점, 비정규 파일 및 압축 입력은 거부한다. 사용자 팩 자리의 새 id/판 폴더에 완성된 바이트만 게시하며 기존 판과 충돌하면 기존 내용은 그대로 둔다. 설치와 실행 허용은 각각 명시한 요청으로만 한다.
+폴더를 고르면 매니페스트와 나열된 파일을 읽는 동안 그 경로를 고정한다. 매니페스트 포함 4096개, 나열된 바이트의 합계 256 MiB, 각 용도의 기존 파일 상한을 적용한다. 절대 경로, 상위·빈 성분, Windows 별칭이나 같은 대소문자 무시 경로, 재분석 지점, 비정규 파일 및 압축 입력은 거부한다. 뒤에 바뀜(꾸러미 PKX, ADR 0060): `.zip` 파일은 폴더로 읽지 않고(`Files::for_install`은 `a zip archive is not a pack folder · an archive installs with its expected digest`로 거부한다) 아래 「팩 zip 설치」의 길로 준비 폴더에 풀린 뒤 이 검사를 그대로 지난다. 사용자 팩 자리의 새 id/판 폴더에 완성된 바이트만 게시하며 기존 판과 충돌하면 기존 내용은 그대로 둔다. 설치와 실행 허용은 각각 명시한 요청으로만 한다.
 
 사용자 자리에서는 한 id의 여러 판을 각각 게시할 수 있다. 게시 대상 id와 판이 이미 차 있으면 저장된 바이트를 보존하고 설치를 거부한다.
 
@@ -1177,7 +1177,7 @@ Windows 팩 게시와 실행 기록 격리는 열린 파일 또는 폴더의 핸
 - `Replace` 기준은 덮어쓰는 이름 바꾸기 한 번이라 그 앞(옛 바이트)이나 뒤(새 바이트)만 있다. `Absent`와 비교할 때 없던 대상에는 옛 바이트가 없다.
 - 시험: `save::tests::a_process_ended_at_any_moment_of_a_replacement_keeps_the_last_saved_bytes`. 이 시험 실행 파일을 자식으로 다시 띄워 저장의 각 걸음 사이(위 표의 다섯 자리, 쓰기 가능한 대상의 넷과 읽기 전용 대상의 넷)에서 밖에서 끝내고(`hbs_testkit`의 `end_root_after`), 폴더에 남은 파일을 모두 그 바이트와 함께 본다.
 
-**라이브러리 글의 언어(FR-FNB-15).** 실행 팩 설치(`executable_pack`)와 저장의 고정 글은 영어다(`compressed input is not supported · a pack folder is required`, `conflicts with an installed version of the pack` 따위). 언어를 고른 호스트가 그 갈래를 옮길 수 없는 글은 받은 그대로 보인다.
+**라이브러리 글의 언어(FR-FNB-15).** 실행 팩 설치(`executable_pack`)와 저장의 고정 글은 영어다(`a zip archive is not a pack folder · an archive installs with its expected digest`(꾸러미 PKX 앞에는 `compressed input is not supported · a pack folder is required`), `conflicts with an installed version of the pack` 따위). 언어를 고른 호스트가 그 갈래를 옮길 수 없는 글은 받은 그대로 보인다.
 
 ## 꾸러미 FU-LIM: 한도 있는 읽기가 넘은 한도를 값으로
 
@@ -1229,3 +1229,39 @@ impl ChainError { pub fn message_with_paths(&self, lang: Language, show: &dyn Fn
 - **자리의 이름(판정 J84).** `relative_in(root, path)`는 `path`가 폴더 `root` 아래이면 그 뒤의 이름들(`path`가 쓴 그대로)을, 아니면 `None`이다. 둘 다 드라이브나 공유의 절대 경로여야 한다. 이름은 대소문자 없이 견주고, `\\?\C:\`·`\\?\UNC\`는 그 보통 꼴과 같은 드라이브·공유다. 디스크를 보지 않는다: 한쪽에만 있는 링크, 연결점, 짧은 이름은 다른 자리다. `root` 자신, 밖의 경로, 상대 경로, 다른 접두어, `..`가 든 경로는 `None`이다(`.`은 경로의 조각이 아니다). AI 조작의 글이 열린 프로젝트의 자리를 이것으로 말한다(계약 59의 7절).
 - **자리를 고르는 글.** `message_with_paths`는 `message_in`과 같은 글에 각 자리를 `show`가 고른 이름으로 싣는다. `message_in`은 `show`가 경로 그대로인 것이다.
 - **시험.** `held_path.rs`: `a_folder_that_is_a_reparse_point_is_held_as_a_folder`(앞 이름은 「그 아래 이름을 붙든다」고 말했다. 쥔 핸들은 그 아래 이름을 붙들지 않으므로(J101) 판정 J105가 이름을 바꿨다), `a_name_that_changes_while_it_is_checked_is_said_so`, `a_drive_root_has_no_parent_to_hold`, `a_missing_selection_reads_as_the_systems_not_found`. `save.rs`: `a_selected_save_answers_every_baseline_it_takes`, `a_link_at_the_name_is_compared_as_itself_not_its_target`(새 이름 자리의 링크는 따라가지 않고 링크 자신으로 견준다, 리뷰 FU3 C-F21). `project.rs`: `a_path_below_the_root_is_named_from_it_and_any_other_is_not`.
+
+## 팩 zip 설치 (꾸러미 PKX, [ADR 0060](../adr/0060-pack-install-ux-and-zip.md))
+
+압축 해제는 이 크레이트에만 있다(`executable_pack::archive`, 의존 `miniz_oxide` =0.9.1의 `inflate::core`, 기본 기능 없이. `tools/policy/layers.json`의 api 규칙 `inflate-in-files`).
+
+```rust
+pub mod executable_pack::archive {
+    pub const ARCHIVE_BYTES_MAX: u64;      // INSTALL_BYTES_MAX + 16 MiB = 272 MiB
+    pub const ARCHIVE_ENTRIES_MAX: usize;  // 2 × INSTALL_MEMBERS_MAX = 8192
+    pub const ENTRY_BYTES_MAX: u64;        // PACK_PAYLOAD_LIMITS.bytes = 64 MiB
+    pub fn is_archive(path: &Path) -> bool;                       // `.zip`(대소문자 무시)이고 폴더가 아님
+    pub fn archive_digest(path: &Path) -> Result<Digest, ArchiveError>;
+    pub fn stage(archive: &Path, expected: &Digest, parent: &Path) -> Result<Staged, ArchiveError>;
+    pub struct Staged;   // folder(), discard() -> Result<(), ArchiveError>; 버리면 같은 것을 답 없이 지운다
+    pub enum ArchiveError { Read, TooLarge, DigestMismatch { expected, actual }, Refused(Refusal), Staging, Cleanup }
+    pub enum Refusal { NotZip, AmbiguousEnd, Zip64, MultiDisk, Layout, Truncated, TooManyEntries, Encrypted, Method, Flags, NameEncoding, Path, Duplicate, FileFolder, Link, Special, Folder, HeaderMismatch, EntryTooLarge, TotalTooLarge, Larger, Smaller, Corrupt, Crc, NoManifest, Manifest, Unlisted, Missing }
+}
+```
+
+**차례(`stage`).** 디스크에 쓰는 것은 마지막 걸음뿐이다.
+
+1. **바이트와 다이제스트.** 절대 경로(상대 성분 없음)를 쓰기를 막고 링크를 따라가지 않는 핸들 하나로 연다(폴더 설치의 `pin`과 같다. 다른 핸들이 쓰는 중이면 열지 못하고 `Read`다). 크기가 `ARCHIVE_BYTES_MAX`를 넘으면 읽기 전에 `TooLarge`다. 끝까지 읽은 바이트의 SHA-256이 `expected`와 다르면 `DigestMismatch { expected, actual }`이고 그 뒤는 하지 않는다.
+2. **zip의 꼴.** 끝 레코드는 주석이 바이트의 끝에 닿는 것 하나다(없으면 `NotZip`, 둘이면 `AmbiguousEnd`). ZIP64 표지(크기·오프셋 `0xFFFFFFFF`, 항목 수 `0xFFFF`, ZIP64 끝 위치자, 덧붙임 필드 id 1)는 `Zip64`, 디스크 번호가 0이 아니면 `MultiDisk`다. 중앙 디렉터리는 끝 레코드에서 끝나고, 로컬 레코드는 바이트 0부터 중앙 디렉터리의 시작까지 빈틈과 겹침 없이 이어진다(데이터 서술자는 그 데이터 바로 뒤, 서명이 있어도 없어도 된다). 어기면 `Layout { at }`이다. 로컬 레코드의 플래그·방식·이름이 중앙 레코드와 같아야 하고, 크기와 CRC도 같아야 한다(서술자를 쓰는 항목은 0도 된다). 어기면 `HeaderMismatch`다.
+3. **항목.** 플래그 0·6·13은 `Encrypted`, 1·2·3·11 밖의 플래그는 `Flags`, 방식 0(stored)과 8(deflate) 밖은 `Method`다. 이름은 ASCII이거나 플래그 11로 표시한 UTF-8이다(`NameEncoding`). 이름은 `/`로 나눈 상대 경로이고 각 성분이 폴더 설치의 이름 규칙(빈 이름, `.`, `..`, 끝의 점·빈칸, 제어 문자, `<>:"/\|?*`, `CON`·`COM1` 같은 장치 이름)을 지난다. 절대 경로와 드라이브도 여기서 `Path`다. 이름의 `\`는 검사 전에 `/`로 읽는다(Windows PowerShell 5.1의 `Compress-Archive`가 쓰는 꼴. Windows의 이름에는 `\`가 없다). 거부의 글은 아카이브의 철자 그대로다. 대소문자만 다른 이름이나 폴더 철자는 `Duplicate`, 파일이면서 다른 항목의 폴더인 경로는 `FileFolder`다. 외부 속성의 Unix 링크와 재분석 지점(`0x400`)은 `Link`, 일반 파일·폴더가 아닌 것은 `Special`, 데이터가 있는 폴더 항목은 `Folder`다.
+4. **크기.** 파일 항목은 `INSTALL_MEMBERS_MAX`개까지, 항목 전체는 `ARCHIVE_ENTRIES_MAX`개까지다(`TooManyEntries`). 선언 크기는 항목마다 `ENTRY_BYTES_MAX`(`EntryTooLarge`), 합계 `INSTALL_BYTES_MAX`(`TotalTooLarge`)까지이고 데이터를 읽기 전에 본다.
+5. **팩.** `pack.toml`은 뿌리에 있거나, 모든 항목이 든 하나의 맨 위 폴더에 있다(아니면 `NoManifest`). 매니페스트는 폴더 설치처럼 한도를 보고 해석하고 복호하고 목록을 검사한다(`Manifest { detail }`, 두 언어). 아카이브의 파일은 모두 매니페스트가 나열한 것이어야 하고(`Unlisted`), 나열한 파일은 모두 아카이브에 있어야 하며(`Missing`), 폴더 항목은 나열한 파일의 폴더여야 한다(`Unlisted`).
+6. **내용.** 모든 파일을 풀어 본다. stored는 데이터가 선언 크기와 같아야 한다. deflate는 선언 크기의 버퍼에 푼다: 더 나오려 하면 그 자리에서 멈추고 `Larger`(크기 폭탄), 덜 나오면 `Smaller { actual }`, 스트림이 데이터 안에서 끝나지 않거나 데이터를 다 쓰지 않거나 깨졌으면 `Corrupt`다. 결과의 CRC-32가 다르면 `Crc`다. 여기까지 디스크에는 아무것도 없다.
+7. **준비 폴더.** `parent` 아래 새 폴더 `.hbs-archive-<프로세스>-<n>`을 만들고(있으면 실패), 파일을 다시 풀어 `create_new`로 쓴다. 쓰다가 실패하면 만든 파일과 폴더를 거꾸로 지우고 `Staging { path, detail, cleanup }`이다(`cleanup`은 지우지 못한 것).
+
+**호출자의 몫(`hbs_cli`의 `pack.manage`).** 준비 폴더를 `Files::for_install`로 읽어 폴더 설치의 검사(고정 핸들, 재분석 지점, 나열 파일, 상한, 팩 다이제스트)를 그대로 지나고, 게시는 `install_to`다. 읽은 `Files`를 놓은 뒤 `discard`가 만든 것만 거꾸로 지운다(없어진 것은 지운 것으로 본다). 그 오류는 `Cleanup`이다.
+
+**글.** `ArchiveError::message_in(lang)`과 `Refusal::message_in(lang)`은 두 언어다. `DigestMismatch`는 `다이제스트 불일치: 기대 <값>, 실제 <값>` / `Digest mismatch: expected <value>, actual <value>`(ux 3절의 낱말), `Refused`는 `팩 아카이브 거부: <이유>` / `pack archive refused: <reason>`이다. 이유는 항목 이름을 아카이브의 철자 그대로 싣는다.
+
+**픽스처.** `fixtures::zip`(기능 `fixtures`)은 시험이 쓰는 zip 바이트를 손으로 짓는다: 레코드를 필드마다(`ZipEntry`, `zip`, `central`), DEFLATE를 비트마다(stored 블록, 고정 Huffman의 글자, 길이 258·거리 1의 되풀이 `bomb`), CRC-32는 표 없이 비트마다(읽는 쪽과 나누는 것이 없다). 읽는 쪽을 부르지 않는다.
+
+**시험.** `tests/archive`: `a_checked_archive_stages_the_listed_files_and_reads_as_the_folder`(뿌리, 맨 위 폴더, 데이터 서술자. 손으로 만든 같은 폴더와 팩 다이제스트가 같고 지운 뒤 남는 것이 없다), `each_refused_archive_names_its_reason_and_writes_nothing`(경로 탈출 여섯, 나열 밖 파일·폴더, 빠진 파일, 암호 셋, 다른 방식, 플래그, 크기의 차와 폭탄과 상한, CRC, 링크·재분석 지점·특수, 이름, ZIP64, 겹침·빈틈·앞붙음, 로컬 이름, 매니페스트 없음. 각각 그 이유이고 준비 자리가 그대로다), `the_stated_digest_is_checked_first_and_names_both_values`, `the_refusals_are_said_in_each_language`, `an_archive_is_a_zip_file_read_only_while_no_one_writes_it`, `an_archive_of_compress_archive_stages_as_the_folder_it_was_made_from`(`fixtures/s10/pack_archive/compress-archive.zip`: `Compress-Archive`가 그 곁의 폴더로 지은 zip 그대로. `\` 구분자, 맨 위 폴더, 그 도구의 DEFLATE 블록). `src/executable_pack/archive.rs`의 `the_crc_is_the_crc_of_zip`(검사 값 `0xCBF43926`).

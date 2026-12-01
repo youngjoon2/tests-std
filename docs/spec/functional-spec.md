@@ -201,8 +201,8 @@ TRACE32 디버거 드라이버 `hbs-driver-t32.exe`가 사용자의 원격 API D
 
 팩은 사람이 이 PC에서 허용해야 돈다(신뢰 기록).
 
-- **입구.** 명령줄 `hbs pack enable <folder> [--interpreter <absolute path>]`, 팩 관리자의 [허용]과 [개발 중으로 지정].
-- **규칙과 한계.** 허용은 사용자와 PC마다이고 나열한 파일의 내용 해시에 묶인다. 파일이 바뀌면 `허용 뒤 바뀜`이 되어 다시 꺼진다. `개발 중`인 프로젝트 팩은 고쳐도 허용이 풀리지 않는다. 이 지정은 앱에만 있고 명령줄에는 없다. 허용 안 된 팩의 타입과 그룹은 검사와 시뮬레이션에 쓰이지만 드라이버와 코드 명령은 거절된다(`driver-not-enabled`, `code-host-unavailable`). 화면은 샌드박스가 있다고 말하지 않는다.
+- **입구.** 명령줄 `hbs pack enable <folder> [--interpreter <absolute path>]`, `hbs pack dev <project pack folder> [--interpreter <absolute path>]`, `hbs pack disable <pack id>`(꾸러미 PKX), 팩 관리자의 [허용]과 [개발 중으로 지정].
+- **규칙과 한계.** 허용은 사용자와 PC마다이고 나열한 파일의 내용 해시에 묶인다. 파일이 바뀌면 `허용 뒤 바뀜`이 되어 다시 꺼진다. `개발 중`인 프로젝트 팩은 고쳐도 허용이 풀리지 않고, 무인 허가에는 쓸 수 없다. 이 지정은 앱과 명령줄 `hbs pack dev`에 있다(팩 id를 입력받고, 프로젝트 자리 밖은 거부한다). `hbs pack disable <id>`는 이 PC의 그 팩의 허용과 개발 중을 모두 거두고 거둔 항목마다 한 줄을 쓴다(없으면 1, 쓰기 없음). 허용 안 된 팩의 타입과 그룹은 검사와 시뮬레이션에 쓰이지만 드라이버와 코드 명령은 거절된다(`driver-not-enabled`, `code-host-unavailable`). 화면은 샌드박스가 있다고 말하지 않는다.
 - **검증.** ACC-3.21 자동 시험으로 확인(제품 자리 확인 몫). 신뢰 기록 자체는 수용 항목 없음. 시험: `crates/hbs_cli/tests/pack_commands/`, `crates/hbs_machine_store/tests/storage/mod.rs`.
 - **근거.** PCK-5. 설계 [4장](../design/04-packs.md). [`hbs_machine_store.md`](../interfaces/hbs_machine_store.md). 설명서 [허용](../manual/README.md#허용).
 - **크레이트.** [`hbs_machine_store`], [`hbs_cli`], [`hbs_view_packs`], [`hbs_workspace`].
@@ -211,8 +211,8 @@ TRACE32 디버거 드라이버 `hbs-driver-t32.exe`가 사용자의 원격 API D
 
 팩 관리자와 팩 확인 창으로 팩을 설치하고, 상태를 보고, 허용한다.
 
-- **입구.** 가운데 영역의 **팩 관리자** 탭(`hbstudio.panel.packs`). [폴더에서 설치…]를 열어 폴더와 인터프리터를 입력하고 [폴더 검사], [이 판 설치]를 실행한다. 고른 팩의 상세 머리에서 [허용]·[허용 해제]와 꺼진 이유를 본다. 꺼진 단추마다 자기 이유를 툴팁에 지니고 곁의 줄에도 보이며, 허용과 허용 해제의 이유가 같으면 그 줄은 하나다(꾸러미 FU3-UI). [개발 중으로 지정]과 [새로 고침]은 더 보기에서 연다.
-- **규칙과 한계.** 마켓과 갱신이 없다. 폴더로만 설치하고 zip 같은 압축 파일은 받지 않는다. 입력 칸은 팩 폴더의 절대 경로만 받고 `..`, `.` 성분을 거부한다. 매니페스트가 나열한 파일은 폴더 안의 상대 경로여야 하고, 재분석 지점(링크)을 거부한다. 폴더 고르기 창이 없다. 팩을 고르면 상세의 Pack, Drivers, Types 구역에서 선언과 개수를 본다. 두 구역이 나란히 들어가지 않으면 목록 아래에 상세를 둔다. 이때에도 상태 아이콘, 설치 상태 낱말과 입력 칸의 너비를 유지한다. 드라이버의 능력별 검증 수준과 Files 목록은 [폴더 검사]의 답에서 읽는다. 선언에 검증 자료가 없으면 폴더 검사를 안내한다. 확인 창은 실행 줄, 인터프리터, 통신 수단, 라이선스, 해시, 해시가 덮지 못하는 것, 「샌드박스 없음」을 보인다. 팩 설치와 허용은 사람만 한다(AI 도구 없음).
+- **입구.** 가운데 영역의 **팩 관리자** 탭(`hbstudio.panel.packs`). [팩 설치…]를 열어 폴더나 zip과 인터프리터를 입력하거나 [찾아보기…]·[zip 찾아보기…]·[찾아보기…](인터프리터)로 고르고, 기대 다이제스트를 적고, [폴더 검사], [이 판 설치]를 실행한다(꾸러미 PKX). 명령줄은 `hbs pack digest <folder or zip>`과 `hbs pack install <folder or zip> --expect <digest>`다. 고른 팩의 상세 머리에서 [허용]·[허용 해제]와 꺼진 이유를 본다. 꺼진 단추마다 자기 이유를 툴팁에 지니고 곁의 줄에도 보이며, 허용과 허용 해제의 이유가 같으면 그 줄은 하나다(꾸러미 FU3-UI). [개발 중으로 지정]과 [새로 고침]은 더 보기에서 연다.
+- **규칙과 한계.** 마켓과 갱신이 없다. 폴더나 zip에서 설치한다(ADR 0060). zip은 stored와 deflate만 받고 아카이브 SHA-256 기대값이 필수다(없으면 `쓸 수 없음(기대 다이제스트 없음)`). 다이제스트를 먼저 견주고, 엄격히 읽고(암호, 다른 압축 방식, ZIP64, 여러 권, 겹치거나 빈틈 있는 레코드, 링크, 설치할 수 없는 이름, 나열되지 않은 파일, 선언 크기 64 MiB·합계 256 MiB의 상한과 실제와의 차를 거부. 이름의 `\`는 `/`로 읽는다), 준비 폴더에 풀어 폴더 설치의 검사를 지나 게시하고, 준비 폴더를 지운다. 폴더의 기대 다이제스트는 선택이고 팩 다이제스트다. 다르면 `다이제스트 불일치`와 두 값이고 아무것도 쓰지 않는다. 같으면 `다이제스트 일치`와 「서명이 아니다」를 상세와 확인 창에 보인다. 명령줄의 설치는 `--expect`가 늘 필수이고 불일치는 1이다. 입력 칸은 절대 경로만 받고 `..`, `.` 성분을 거부한다. 매니페스트가 나열한 파일은 폴더 안의 상대 경로여야 하고, 재분석 지점(링크)을 거부한다. 고르기 창은 폴더 열기와 같은 시스템 경로 창이다. 팩을 고르면 상세의 Pack, Drivers, Types 구역에서 선언과 개수를 본다. 두 구역이 나란히 들어가지 않으면 목록 아래에 상세를 둔다. 이때에도 상태 아이콘, 설치 상태 낱말과 입력 칸의 너비를 유지한다. 드라이버의 능력별 검증 수준과 Files 목록은 [폴더 검사]의 답에서 읽는다. 선언에 검증 자료가 없으면 폴더 검사를 안내한다. 확인 창은 실행 줄, 인터프리터, 통신 수단, 라이선스, 해시, 해시가 덮지 못하는 것, 「샌드박스 없음」을 보인다. 팩 설치와 허용은 사람만 한다(AI 도구 없음).
 - **검증.** 수용 항목 없음. 화면은 ACC-5.6 소유자 확인 필요. 시험: `crates/hbs_view_packs/src/manager/tests.rs`, `crates/hbstudio/tests/run/stage_five.rs`.
 - **근거.** UI-6, PCK-4, PCK-10. 설계 [10장](../design/10-ui.md). [`hbs_view_packs.md`](../interfaces/hbs_view_packs.md). 설명서 [팩 관리자](../manual/README.md#팩-관리자).
 - **크레이트.** [`hbs_view_packs`], [`hbs_station`], [`hbs_cli`], [`hbstudio`].
@@ -1437,6 +1437,10 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | `pack test` | `<folder>` | 적합성 시험 | 0 모든 벡터 통과, 1 벡터 실패, 2 오류 | 22.6절 | 입구 `stage_three.rs`(`pack_test`), `packs/testing.rs`, `packs/command_test.rs` | FS-PCK-5 |
 | `pack enable` | `<folder> [--interpreter <absolute path>]` | 이 PC에서 팩 허용(팩 id를 입력받는다) | 0 허용함, 1 읽은 줄이 팩 id가 아니거나 입력이 끝남, 2 오류 | 22.6절 | 입구 `stage_three.rs`(`pack_enable`), `packs/trust.rs` | FS-PCK-3 |
 | `pack list` | `[<project folder>]` | 팩 자리와 상태 | 0 보임, 2 오류(폴더가 아닌 경로 포함) | 22.6절 | 입구 `stage_three.rs`(`pack_list`), `packs/trust.rs` | FS-PCK-10 |
+| `pack dev` | `<project pack folder> [--interpreter <absolute path>]` | 프로젝트 팩을 개발 중으로 허용(팩 id를 입력받는다) | 0 기록함, 1 읽은 줄이 팩 id가 아니거나 입력이 끝남, 2 오류(프로젝트 자리 밖 포함) | 「꾸러미 PKX」 | 입구 `stage_three.rs`(`pack_develop`), `packs/trust.rs` | FS-PCK-3 |
+| `pack disable` | `<pack id>` | 이 PC의 그 팩의 허용과 개발 중을 모두 거둠 | 0 거둠, 1 허용 기록 없음, 2 오류 | 「꾸러미 PKX」 | 입구 `stage_three.rs`(`pack_disable`), `packs/trust.rs` | FS-PCK-3 |
+| `pack digest` | `<folder or zip>` | 기대 다이제스트로 줄 값(폴더의 팩 다이제스트, zip의 SHA-256) | 0 출력, 2 오류 | 「꾸러미 PKX」 | 입구 `stage_three.rs`(`pack_digest`), `packs/install.rs` | FS-PCK-4 |
+| `pack install` | `<folder or zip> --expect <digest>` | 사용자 자리에 설치(허용이 아니다) | 0 설치함, 1 다이제스트 불일치(쓰기 없음), 2 오류 | 「꾸러미 PKX」 | 입구 `stage_three.rs`(`pack_install`), `packs/install.rs`, `packs/management.rs` | FS-PCK-4 |
 | `probe` | `--bench <file> [--redacted]` | 읽기 전용 탐침(실제 장비를 연다) | 0 모든 질의에 답함, 1 답하지 않은 질의, 2 오류 | 22.6절, 「5단계 · 가린 탐침 보고」 | 입구 `stage_three.rs`(`probe`), `bench/mod.rs`, `probe_report.rs` | FS-TYP-12 |
 | `safe` | `--bench <file>` | 통전 기록부의 채널을 안전으로(실제 장비를 연다) | 0 모두 확인됨이나 항목 없음, 2 명령 오류, 4 미확인·지령 못 함·맞지 않은 항목 | 「벤치 실행과 단독 명령」 | 입구 `stage_three.rs`(`safe`), `bench/recovery.rs` | FS-ENG-8 |
 | `permit list` | `[--format csv]` | 이 PC의 무인 실행 허가 | 0 보임, 2 오류 | 「FR 수정 FX-CLI2」 | `permits.rs` | FS-ENG-11 |
@@ -1564,7 +1568,7 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | FS-DUT-5 | 벤치 실행, 디버그 실행, `hbs plan`은 프로필 하나다 | `main.rs`의 `plan` 사용법 줄 |
 | FS-EXE-6 | 디버그 실행은 파일 하나와 프로필 하나. 이미지 바꿔치기는 첫째 프로필의 이미지만, 시스템 파일 창으로만. [마지막 실행 다시]는 실행 패널에만. 시작 중인 실행은 정지할 수 없다. OS 알림이 없다 | 설명서 |
 | FS-SIM-4 | 코드 명령을 부르는 시뮬레이션은 실제 속도로 시작하지 않는다. 구독이 살아 있는 기다림 안의 값은 그 기다림의 벽시간 뒤에 화면에 닿는다 | 설명서. 실제 속도의 동작은 `crates/hbs_cli/src/pace.rs` |
-| FS-PCK-4 | 폴더로만 설치하고 zip 설치가 없다(zip 경로를 적었을 때의 글은 확인하지 않음). 폴더 고르기 창이 없어 절대 경로를 적는다 | 설명서 |
+| FS-PCK-4 | zip은 stored와 deflate만이고 ZIP64·여러 권·암호를 받지 않는다(그런 zip을 만드는 도구의 출력은 거부된다). 앱에는 [적합성 시험]이 없다(`hbs pack test`). 시스템 경로 창의 실물은 소유자 확인 필요 | ADR 0060, `crates/hbs_files/src/executable_pack/archive.rs` |
 | FS-DUT-10 | 값의 나이가 늘 「나이 알 수 없음」. 장비 행에 동작이 없다. 통전 기록부는 정해진 때에만 읽는다. 화면에 이 PC에 저장된 허가의 목록이 없다(벤치 패널은 이 앱 실행에서 발급한 허가만 보인다) | `crates/hbs_view_bench/src/rows.rs` |
 | FS-ENG-8 | 연결 없이 안전 상태로는 실장비 미검증이다 | 설명서 |
 | FS-DUT-6 | 장비 신원은 기대값까지. 끝점 이름을 고를 수 없고 끝점을 넣은 배선을 거부한다 | `crates/hbs_view_bench/src/setup.rs` |
@@ -1590,7 +1594,7 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | FS-EDT-14 | `.csv` 파일은 보기만. std 팩은 대기만 대응하고 장비 동작과 기대 행은 CSV를 읽으면 `풀리지 않음`, `.hbt`에서 바꾸면 `대응 없음`이다. setup, teardown, 그룹, 반복, `always`, `never`, import, 태그, 사람의 줄은 옮기지 못한다. 부분 변환은 없다 | `packs/std/csv-map.toml` |
 | FS-EXE-4 | 명령줄은 표준 출력에만 쓴다. 팩 그룹 파일의 줄은 줄 단위 CSV에서 글과 경계가 비고 JUnit·CSV에서 `expected`가 빈다. 판정 줄의 경계를 기록에 적지 않는다 | `crates/hbs_cli/src/command.rs`의 `export_args` |
 | FS-PCK-5 | `modbus_rtu`에서 답 없는 `kick`을 막는 규칙이 없다(보류). 제품 드라이버로 돌리는 적합성의 기한(열기와 안전 호출 5 s, 호출 4 s, 코드 명령의 띄우기·교환·끝 각 5 s)은 제품 상수라, PC의 부하가 크면 사용자의 `hbs pack test`도 그 기한으로 실패할 수 있다(판정 J78). 저장소의 그 시험들은 같은 시험 실행 파일 안에서 혼자 돌아(`hbs_testkit::supervise_alone`) 서로의 부하로는 뒤집히지 않지만, 다른 프로세스의 부하는 막지 않는다(판정 J83, [`hbs_cli.md`](../interfaces/hbs_cli.md)의 「꾸러미 FU3-CONF」) | 설명서 [프로젝트 팩](../manual/README.md#프로젝트-팩)의 「지금의 한계」. 기한은 `crates/hbs_link/src/conformance/connection.rs`의 `LIMIT`, `crates/hbs_link/src/conformance/runner/calls.rs`의 `deadline_ms`, `crates/hbs_cli/src/packs/command_test.rs`의 `LIMIT` |
-| FS-PCK-3 | `개발 중` 지정은 앱에서만. 고정하지 않은 프로젝트 팩의 문제는 `hbs check`의 종료 코드에 세지 않는다 | 설명서 |
+| FS-PCK-3 | `hbs pack disable <id>`는 그 팩의 모든 판·자리·폴더의 허용을 한꺼번에 거둔다(하나씩은 팩 관리자의 [허용 해제]). 고정하지 않은 프로젝트 팩의 문제는 `hbs check`의 종료 코드에 세지 않는다 | 설명서 |
 | FS-ENG-13 | 유휴 상태로 연 벤치 연결이 제어 상실로 끊겨 끝 상태를 확인하지 못해도 엔진의 끝 코드는 4가 아니라 2다. 그 상태는 통전 기록부가 지닌다(판정 J75. 앞의 「종료 코드가 정해지지 않음」은 꾸러미 FU3-ENG가 닫았다). 제어 출력을 쓰지 못한 끝의 stderr 줄은 쓰지 못한 프레임을 발췌로 실어 끝의 LF가 들고 `)`가 다음 줄에 선다(판정 J103의 N2, 열림) | [`hbs_cli.md`](../interfaces/hbs_cli.md) 22.5절, 설명서 [hbs engine](../manual/README.md#hbs-engine) |
 | FS-AST-9 | 엔진이 쓴 글 속에서 프로젝트 밖 경로의 끝을 가를 수 없으면 뒤 낱말까지 역할 이름 하나로 말한다: 쌍점 없이 이어진 실패 낱말(판정 J94의 E-F2)과 경로 둘 사이의 낱말(`hbs: <경로 A> and <경로 B> are in different projects`, 검토 BB3-FN의 F12)이 묻힐 수 있다. 경로의 조각은 남지 않는다. 확인한 경로를 쥔 조상 폴더의 핸들은 그 폴더의 이름 바꾸기를 막지 않는다(판정 J101: 확인한 자리에 쓰거나 거부한다) | 계약 59 7절의 「묻히는 낱말」, [`hbs_files.md`](../interfaces/hbs_files.md)의 「고른 파일」 |
 | FS-EDT-1 | 붙여넣기의 가용성은 앱 창이 활성인 채 활성이 되지 않은 프로그램이 쓴 클립보드를 다음 활성이나 붙여넣기까지 모른다 | `crates/hbs_ui/src/clipboard.rs` |

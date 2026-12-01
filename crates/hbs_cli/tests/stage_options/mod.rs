@@ -111,6 +111,7 @@ fn stage_options_validate_declarations_conflicts_and_preserve_equal_signs() {
         parse_args(&args(&["pack", "list"])).unwrap(),
         Command::PackList(_)
     ));
+    pkx_forms();
     assert!(matches!(
         parse_args(&args(&["safe", "--bench", "bench"])).unwrap(),
         Command::Safe(_)
@@ -119,6 +120,98 @@ fn stage_options_validate_declarations_conflicts_and_preserve_equal_signs() {
         parse_args(&args(&["probe", "--bench", "bench"])).unwrap(),
         Command::Probe(_)
     ));
+}
+
+/// Package PKX (ADR 0060, `hbs_cli.md` 「꾸러미 PKX」): the forms of `pack dev | digest |
+/// install | disable`. `--expect` is required and is one digest of the one text form; `dev`
+/// takes `--interpreter` as `enable` does and `digest` takes none; `disable` takes a pack id.
+/// Catches an install without its stated digest, a malformed digest taken, and an option of one
+/// form taken by another.
+fn pkx_forms() {
+    let digest = format!("sha256:{}", "a".repeat(64));
+    assert_eq!(
+        parse_args(&args(&[
+            "pack",
+            "install",
+            "C:/example/pack.zip",
+            "--expect",
+            &digest
+        ])),
+        Ok(Command::PackInstall(hbs_cli::PackInstallRequest {
+            source: "C:/example/pack.zip".into(),
+            expected: hbs_schema::Digest::new(&digest).unwrap(),
+        }))
+    );
+    assert_eq!(
+        parse_args(&args(&["pack", "install", "C:/example/pack.zip"])),
+        Err(UsageError::Missing { option: "--expect" })
+    );
+    for wrong in ["a".repeat(64), "sha256:ABC".into(), digest.to_uppercase()] {
+        assert_eq!(
+            parse_args(&args(&["pack", "install", "folder", "--expect", &wrong])),
+            Err(UsageError::InvalidValue {
+                option: "--expect",
+                argument: wrong.clone().into(),
+            })
+        );
+    }
+    assert_eq!(
+        parse_args(&args(&[
+            "pack", "install", "folder", "--expect", &digest, "--expect", &digest
+        ])),
+        Err(UsageError::Repeated { option: "--expect" })
+    );
+    assert_eq!(
+        parse_args(&args(&["pack", "digest", "folder"])),
+        Ok(Command::PackDigest(hbs_cli::PackDigestRequest {
+            source: "folder".into()
+        }))
+    );
+    for (command, option) in [
+        ("digest", "--expect"),
+        ("digest", "--interpreter"),
+        ("dev", "--expect"),
+        ("enable", "--expect"),
+        ("disable", "--interpreter"),
+    ] {
+        assert_eq!(
+            parse_args(&args(&["pack", command, "folder", option, "x"])),
+            Err(UsageError::Unknown {
+                argument: option.into()
+            }),
+            "{command} {option}"
+        );
+    }
+    assert_eq!(
+        parse_args(&args(&[
+            "pack",
+            "dev",
+            "folder",
+            "--interpreter",
+            "C:/example/runtime.exe"
+        ])),
+        Ok(Command::PackDevelop(hbs_cli::PackEnableRequest {
+            folder: "folder".into(),
+            interpreter: Some("C:/example/runtime.exe".into()),
+        }))
+    );
+    assert_eq!(
+        parse_args(&args(&["pack", "disable", "acme.relay8"])),
+        Ok(Command::PackDisable(hbs_cli::PackDisableRequest {
+            id: hbs_schema::fixtures::type_name("acme.relay8"),
+        }))
+    );
+    assert_eq!(
+        parse_args(&args(&["pack", "disable", "not an id"])),
+        Err(UsageError::NotAName {
+            option: "<id>",
+            argument: "not an id".into(),
+        })
+    );
+    assert_eq!(
+        parse_args(&args(&["pack", "disable"])),
+        Err(UsageError::Missing { option: "<id>" })
+    );
 }
 
 #[test]

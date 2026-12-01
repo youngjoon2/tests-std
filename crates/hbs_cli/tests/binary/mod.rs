@@ -113,7 +113,7 @@ fn every_usage_error_is_its_message_and_the_usage_line_with_code_2() {
         (
             words(&["pack", "t.hbt"]),
             "hbs: 알 수 없는 인자: t.hbt",
-            "사용법: hbs pack test <폴더> | enable <폴더> [--interpreter <절대 경로>] | list [<프로젝트 폴더>]",
+            "사용법: hbs pack test <폴더> | enable <폴더> [--interpreter <절대 경로>] | dev <프로젝트 팩 폴더> [--interpreter <절대 경로>] | disable <팩 id> | list [<프로젝트 폴더>] | digest <폴더 또는 zip> | install <폴더 또는 zip> --expect <다이제스트>",
         ),
         (
             words(&["check", "t.hbt"]),
