@@ -174,3 +174,11 @@
 - 받아들인다. 속성 시험이 빠뜨린 종류는 하나가 아니라 일곱이었다. 이제 `PlanKind::ALL`(선언 하나에서 생김)이 그 목록을 지킨다.
 - 요청 1(`hbs_plan.md`의 없어진 `NotSupportedYet`)은 받아들여 수정 회차 1에서 문서와 코드 지도를 고친다.
 - 이어받기 안내의 닫힘 줄은 주도 세션이 병합 뒤 작은 상태 갱신으로 적는다.
+
+## J111 VENDOR-DOC·BB3-FIX-PROP 수정 회차 보고
+
+- VENDOR-DOC(323aa750)와 BB3-FIX-PROP(3248df45)을 받아들인다.
+- **받기 단계의 출처(VENDOR-DOC 요청 1).** 규칙을 사실에 맞춰 넓힌다. 받는 곳은 crates.io와, 바뀐 `Cargo.lock`이 커밋(`rev`)으로 고정한 git 출처다.
+  - Windows 그래프에 드는 출처는 gate의 deny 검사(`deny.toml`의 `[sources]`)가 허락해야 한다.
+  - 주도 세션이 `lead.md` 4절의 그 줄을 병합 뒤 고친다.
+- **`hbs_plan` 시험 주석의 틀린 이력 글(PROP 요청).** 동작과 무관하다. 이어받기 안내의 열린 줄로 둔다.
