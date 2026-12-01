@@ -94,3 +94,15 @@
   - 「이름을 안정되게 쥔다」는 계약·설명 글은 그 사실대로 고친다. 몫은 BB3-FIX-DOC다(`hbs_files.md`와 글이 든 곳).
   - `NameChanged` 거부를 보는 시험이 없으면 열린 줄로 둔다.
 - 부하에서 한 번 흔들린 `fx_brk::debug::a_breakpoint_removed_in_the_list_is_gone_from_the_run`은 이어받기 안내의 열린 줄이다.
+
+## J102 BB3-FIX-UI 보고(712fd84f, 자기 gate PASS)
+
+- 받아들인다.
+- **요청 1.** `hbs_view_run`에 막대 없는 두 곳과 `Plan`/`계획`이 남았다. 새 꾸러미 BB3-FIX-REST가 한다. `hbs_view_run`은 BB3-FIX-OP의 범위였으므로, OP와 UI가 병합된 main에서 시작한다.
+- **요청 2.** 메뉴 「보기 → 원문 (.hbt)」의 이름은 팔레트 명령과 같은 `원문` / `Source`로 바꾼다.
+  - `.hbt` 탭에서는 `.hbt` 원문, TOML 탭에서는 TOML 원문(FR-UXA-17)을 고른다.
+  - `.csv` 탭에서는 꺼진다(J96의 8).
+  - 이름이 탭의 원문 종류를 단정하지 않으므로 TOML 탭에서도 맞다. BB3-FIX-REST가 한다.
+- **요청 3.** `crates/hbstudio/Cargo.toml` 예제 주석의 장 수도 BB3-FIX-REST가 고친다(보호 경로를 범위에 적음).
+- **요청 4.** OP가 `ux.md`에 더한 이유 낱말을 용어집에 넣는 일은 BB3-FIX-DOC가 한다.
+- **소유자 확인.** 새 막대의 모양과 +4 레인 높이는 BB3-UI의 A(장면 그림, J97)에서 함께 본다.
