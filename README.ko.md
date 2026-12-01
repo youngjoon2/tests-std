@@ -218,9 +218,9 @@ Usage: hbs permit list [--format csv]
 ### 필요한 것
 
 - Windows 10이나 11, x64.
-- git, 그리고 `%USERPROFILE%\.cargo\bin`의 rustup.
+- `%USERPROFILE%\.cargo\bin`의 rustup, 그리고 클론이면 git. `.git`이 없는 소스 묶음(트리를 압축 파일로 받은 것 같은)에는 git이 필요 없습니다.
 - Visual Studio 2022 Build Tools의 *C++를 사용한 데스크톱 개발*(MSVC와 Windows SDK). 앱의 release 빌드는 gpui의 셰이더 때문에 SDK의 `fxc.exe`도 씁니다.
-- 툴체인은 고정입니다: Rust 1.98.1, MSVC 호스트([`rust-toolchain.toml`](rust-toolchain.toml)과 저장소 폴더의 rustup override).
+- 툴체인은 고정입니다: Rust 1.98.1, MSVC 호스트. [`rust-toolchain.toml`](rust-toolchain.toml)이 호스트까지 적은 이름을 적으므로 rustup은 기계 기본 호스트와 상관없이 트리의 모든 폴더에서 그 툴체인을 고릅니다. rustup override는 필요 없습니다.
 - 실험실 장비는 필요 없습니다.
 
 ### 처음 한 번 준비하기(명령 프롬프트)
@@ -232,7 +232,7 @@ ops\setup.cmd
 ops\setup.cmd apply
 ```
 
-`ops\setup.cmd`는 필요조건을 모두 확인하고 아무것도 바꾸지 않습니다. `ops\setup.cmd apply`는 git 로컬 설정을 하고, 커밋 hook을 설치하고, rustup으로 고정 툴체인과 rustfmt·clippy를 설치하고, 저장소 뿌리의 override를 겁니다. git, rustup, Visual Studio, Windows SDK는 설치하지 않습니다.
+폴더 이름과 가지는 무엇이든 됩니다. `ops\setup.cmd`는 필요조건을 모두 확인하고 아무것도 바꾸지 않습니다. `ops\setup.cmd apply`는 (저장소이면) git 로컬 설정을 하고 rustup으로 고정 툴체인과 rustfmt·clippy를 설치합니다. 커밋 hook은 개발 PC의 여러 worktree 운영 배치에서만 설치하고, override는 걸지 않습니다. git, rustup, Visual Studio, Windows SDK는 설치하지 않습니다. `.git`이 없는 트리에서는 그 사실을 한 줄로 알리고 나머지를 확인합니다. 마지막 줄들은 PowerShell 실행 정책(그룹 정책 포함)을 읽어 이 PC에서 `.ps1` 진입점, gate, 명령 프롬프트 길이 도는지 알립니다. 정책은 바꾸지 않습니다. 그룹 정책이 AllSigned인 PC에서는 빌드·시험·실행을 명령 프롬프트 길로 하고 gate는 다른 PC에서 돌립니다.
 
 ### 빌드와 시험
 
@@ -252,9 +252,10 @@ tools\cargo.cmd build --release -p hbstudio
 tools\cargo.cmd test -p hbs_text --all-features
 ```
 
-- `env`가 먼저 셸을 확인합니다(Rust 1.98.1 MSVC 호스트, override). 어긋나면 이유를 보이고 멈춥니다.
+- `env`가 먼저 셸을 확인합니다(현재 폴더가 트리 안인지, 그곳에서 rustup이 고르는 툴체인, Rust 1.98.1 MSVC 호스트). 어긋나면 이유를 보이고 멈춥니다.
 - 빌드에는 네트워크가 필요 없습니다. 외부 패키지의 소스가 저장소의 `vendor\` 폴더에 있고, cargo는 오프라인으로 그 폴더만 읽습니다(`.cargo\config.toml`, [ADR 0055](docs/adr/0055-vendored-dependencies.md)). 그 폴더에 없는 패키지는 내려받지 않고 cargo의 오류가 됩니다. 툴체인, MSVC, Windows SDK, git은 저장소에 없습니다. 네트워크 없는 PC는 [`docs/process/setup.md`](docs/process/setup.md#12-네트워크-없는-pc) 12절대로 설치합니다.
-- cargo는 `tools\cargo.ps1`이나 `tools\cargo.cmd`로만 돌립니다. 모든 worktree가 빌드 자리 둘을 나눠 쓰고 작업 수는 2이며, 드라이브 여유가 30 GB 아래면 빌드를 거부합니다.
+- 클론이나 소스 묶음에서는 `cargo build`를 그대로 써도 되고, 작업 수는 cargo가 PC에 맞게 고릅니다. `tools\cargo.ps1`과 `tools\cargo.cmd`는 여러 worktree 운영 배치가 아니라는 것을 한 줄로 알리고 cargo를 인자 그대로 돌립니다.
+- 개발 PC의 여러 worktree 운영 배치(`hbstudio`와 그 곁의 `hbstudio-wt`)에서는 cargo를 `tools\cargo.ps1`이나 `tools\cargo.cmd`로만 돌립니다. 모든 worktree가 빌드 자리 둘을 나눠 쓰고 작업 수는 2이며, 드라이브 여유가 30 GB 아래면 빌드를 거부합니다([`docs/process/setup.md`](docs/process/setup.md#0-어디서-시작하는가) 0절).
 - PowerShell 프롬프트에서는 cargo의 구분자를 따옴표로 씁니다: `.\tools\cargo.ps1 clippy -p hbs_text --all-targets --all-features '--' -D warnings`.
 
 gate는 PowerShell에서만 돕니다. 마지막 줄이 `[gate] PASS (…)`나 `[gate] FAIL [<단계>]: <이유>`입니다:
@@ -278,7 +279,7 @@ ops\build-app.cmd
 
 그다음 `target\app\hbstudio.exe`를 띄웁니다. 프로그램은 PATH가 아니라 자리로 서로를 찾고, 이 폴더에는 그 자리의 것이 있습니다: `hbstudio.exe`는 자기 폴더의 `hbs.exe`를 띄우고, `hbs.exe`는 옆에 있는 `hbs-sim.exe`, `hbs-driver-std.exe`, 제품 팩 폴더 `packs\`(이 저장소 [`packs/`](packs)의 사본)를 씁니다. AI 도우미는 같은 자리의 `hbs_knowledge_mcp.exe`가, AI 조작은 `hbs_control_mcp.exe`가 있어야 합니다. `templates\`는 [`templates/`](templates)의 사본으로, 복사해 쓰는 드라이버 템플릿 팩입니다. `notices\`에는 라이선스가 듭니다: 저장소의 라이선스 둘, 실행 파일이 싣는 제3자 코드·값·파일의 고지문(`NOTICE.md` 파일과 그것이 적은 글꼴·아이콘·색·GPUI의 라이선스, 트리의 경로 그대로), 그리고 [`third-party/`](third-party/README.md)의 사본 `notices\third-party\`(실행 파일이 링크하는 외부 패키지의 목록과 라이선스 본문)입니다. 어느 프로그램도 그 폴더를 읽지 않습니다. 폴더를 받는 사람을 위한 것입니다. `.\tools\cargo.ps1 build --release -p hbstudio`만으로는 `hbstudio.exe` 하나만 생깁니다.
 
-- 스크립트는 먼저 `env`처럼 셸을 확인하고, `tools\cargo.ps1`이나 `tools\cargo.cmd`로 짓습니다(`build --release --locked`, 같은 빌드 자리).
+- 스크립트는 먼저 `env`처럼 셸을 확인하고, `tools\cargo.ps1`이나 `tools\cargo.cmd`로 짓습니다(`build --release --locked`. 운영 배치에서는 같은 빌드 자리). `.git`이 없는 소스 묶음에서도 됩니다.
 - 돌릴 때마다 `target\app\`을 새로 꾸리고, 그 밖은 지우지 않습니다. 빌드가 실패하거나 트리에 고지문이나 `third-party\`가 없으면 폴더는 그대로 두고, 마지막 줄이 이유를 말하며 종료 코드는 0이 아닙니다.
 - 디버거 드라이버 `hbs-driver-gdb.exe`와 `hbs-driver-t32.exe`는 넣지 않습니다. 그 드라이버는 자기를 나열한 디버거 팩의 폴더에서만 돕니다.
 

@@ -82,6 +82,7 @@ gate가 `tools/policy/layers.json`으로 검사한다.
 - Windows 11, Windows PowerShell 5.1(`&&`, `||`, 삼항 연산자 없음). `.ps1`은 ASCII로만 쓴다.
 - 새 셸에서는 먼저 자기 worktree 안에서 `.\ops\env.ps1`을 실행한다(셸 상태가 남지 않는 도구에서는 같은 호출 안에서). Rust 1.98.1 MSVC인지 확인한다. 실패하면 고치지 말고 보고한다. 툴체인을 설치하거나 지우지 않는다.
 - cargo는 토큰 스크립트로만 돌린다: `.\tools\cargo.ps1 test -p <크레이트> --all-features`. 시험과 `clippy --all-targets`는 gate처럼 `--all-features`를 붙인다. 기능 `fixtures` 없이는 열일곱 크레이트의 시험 대상이 `compile_error!`로 멈추고(text, schema, script, catalog, bench, plan, engine, record, workspace, ui, shell, view_source, view_steps, view_command, view_problems, view_diagram, `hbstudio`), 다른 크레이트의 `fixtures` 시험(runs, view_bench의 `approval`, link의 적합성 두 무리 같은 것)은 말없이 빠진다(`tools/README.md`의 Commands). 빌드 자리는 모든 worktree에 둘, 작업 수는 2다. `-j`를 바꾸지 않는다. 자리를 기다리는 것은 정상이다. 드라이브 여유가 30 GB 아래면 `REFUSED`이고 그때는 보고한다. 프롬프트에서는 구분자를 `'--'`로 쓴다.
+- 빌드 자리, `-j 2`, 30 GB 문턱, 커밋 hook, 차선의 override는 이 PC의 여러 worktree 운영 배치(`hbstudio` 뿌리와 곁의 `hbstudio-wt`)의 규칙이고 그대로다. 그 밖의 클론과 압축 묶음에는 걸리지 않는다(`docs\process\setup.md` 0절).
 - cargo와 gate는 자기 worktree에서만, 한 번에 하나만, Git Bash를 거치지 않고 PowerShell에서 직접 돌린다.
 - 외부 패키지의 소스는 저장소의 `vendor\`에 있다. cargo는 오프라인으로 그곳만 읽는다(`.cargo\config.toml`, [ADR 0055](docs/adr/0055-vendored-dependencies.md)). 네트워크 없이 빌드한다.
 - 생성물(빌드 산출물, 내려받은 것, 실행 기록, 임시 파일)은 전부 자기 worktree의 `target\` 아래에 둔다.

@@ -217,9 +217,9 @@ From the acceptance checklist, [`docs/spec/requirements.md` chapter 4](docs/spec
 ### Requirements
 
 - Windows 10 or 11, x64.
-- git, and rustup in `%USERPROFILE%\.cargo\bin`.
+- rustup in `%USERPROFILE%\.cargo\bin`, and git for a clone. A source bundle without `.git` (for example from a ZIP of the tree) needs no git.
 - Visual Studio 2022 Build Tools with *Desktop development with C++* (MSVC and the Windows SDK). Release builds of the app also use the SDK's `fxc.exe` for gpui's shaders.
-- The toolchain is pinned: Rust 1.98.1 with the MSVC host ([`rust-toolchain.toml`](rust-toolchain.toml) and a rustup override for the repository folder).
+- The toolchain is pinned: Rust 1.98.1 with the MSVC host. [`rust-toolchain.toml`](rust-toolchain.toml) names the whole toolchain, host included, so rustup picks it in every folder of the tree whatever the machine's default host is; no rustup override is needed.
 - No lab equipment.
 
 ### Prepare once (Command Prompt)
@@ -231,7 +231,7 @@ ops\setup.cmd
 ops\setup.cmd apply
 ```
 
-`ops\setup.cmd` checks every prerequisite and changes nothing. `ops\setup.cmd apply` sets the local git settings, installs the commit hook, has rustup install the pinned toolchain with rustfmt and clippy, and sets the override for the repository root. It never installs git, rustup, Visual Studio or a Windows SDK.
+Any folder name and any branch work. `ops\setup.cmd` checks every prerequisite and changes nothing. `ops\setup.cmd apply` sets the local git settings (in a repository) and has rustup install the pinned toolchain with rustfmt and clippy; it installs the commit hook only in the multi-worktree arrangement of the development PC, and sets no override. It never installs git, rustup, Visual Studio or a Windows SDK. In a tree without `.git` it says so in one line and checks the rest. Its last lines read the PowerShell execution policy (group policy included) and say whether the `.ps1` entry points, the gate and the Command Prompt path run on this PC; it changes nothing there. Where group policy is AllSigned, build, test and run go by the Command Prompt path, and the gate runs on another PC.
 
 ### Build and test
 
@@ -251,9 +251,10 @@ tools\cargo.cmd build --release -p hbstudio
 tools\cargo.cmd test -p hbs_text --all-features
 ```
 
-- `env` checks the shell first (Rust 1.98.1 with the MSVC host, the override in place) and stops with the reason when something is off.
+- `env` checks the shell first (the current folder inside the tree, the toolchain rustup picks there, Rust 1.98.1 with the MSVC host) and stops with the reason when something is off.
 - The build needs no network. The sources of the external packages are in the repository's `vendor\` folder, and cargo reads only that folder, offline (`.cargo\config.toml`, [ADR 0055](docs/adr/0055-vendored-dependencies.md)); a package missing there is cargo's error, never a download. The toolchain, MSVC, the Windows SDK and git are not in the repository: a PC without network installs them as [`docs/process/setup.md`](docs/process/setup.md#12-네트워크-없는-pc) section 12 says.
-- Run cargo only through `tools\cargo.ps1` or `tools\cargo.cmd`: all worktrees share two build slots with two jobs each, and a build is refused when the drive has less than 30 GB free.
+- In a clone or a bundle, `cargo build` works as is and takes cargo's default number of jobs for the PC; `tools\cargo.ps1` and `tools\cargo.cmd` say in one line that the tree is not the multi-worktree arrangement and run cargo as given.
+- In the multi-worktree arrangement of the development PC (`hbstudio` with `hbstudio-wt` beside it) run cargo only through `tools\cargo.ps1` or `tools\cargo.cmd`: all worktrees share two build slots with two jobs each, and a build is refused when the drive has less than 30 GB free ([`docs/process/setup.md`](docs/process/setup.md#0-어디서-시작하는가) section 0).
 - From a PowerShell prompt, quote cargo's separator: `.\tools\cargo.ps1 clippy -p hbs_text --all-targets --all-features '--' -D warnings`.
 
 The gate runs from PowerShell only. Its last line is `[gate] PASS (…)` or `[gate] FAIL [<stage>]: <reason>`:
@@ -277,7 +278,7 @@ ops\build-app.cmd
 
 Then start `target\app\hbstudio.exe`. The programs find one another by place, never through PATH, and the folder holds what they look for: `hbstudio.exe` starts the `hbs.exe` in its own folder; `hbs.exe` uses the `hbs-sim.exe`, the `hbs-driver-std.exe` and the product pack folder `packs\` (a copy of this repository's [`packs/`](packs)) beside it; the AI assistant needs `hbs_knowledge_mcp.exe` there, and AI operation `hbs_control_mcp.exe`. `templates\` is a copy of [`templates/`](templates), the driver template packs to copy from. `notices\` holds the licenses: the repository's two, the notices of the third-party code, values and files the executables carry (the `NOTICE.md` files with the font, icon, color and GPUI licenses they name, each at its path in the tree), and `notices\third-party\`, a copy of [`third-party/`](third-party/README.md): the list of the external packages the executables link, with their license texts. No program reads that folder; it is for the people who get the folder. `.\tools\cargo.ps1 build --release -p hbstudio` alone builds only `hbstudio.exe`.
 
-- The script checks the shell first, as `env` does, and builds through `tools\cargo.ps1` or `tools\cargo.cmd` (`build --release --locked`, the same build slots).
+- The script checks the shell first, as `env` does, and builds through `tools\cargo.ps1` or `tools\cargo.cmd` (`build --release --locked`; in the multi-worktree arrangement, the same build slots). It works in a source bundle without `.git` too.
 - Each run lays out `target\app\` anew and removes nothing outside it. When the build fails, or the tree lacks a notice or `third-party\`, the folder is left as it was; the last line says why, and the exit code is not 0.
 - The debugger drivers `hbs-driver-gdb.exe` and `hbs-driver-t32.exe` are not in it: they run only from the folder of a debugger pack that lists them.
 
