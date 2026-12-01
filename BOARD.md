@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-12-01 | main@fddf8d78(BB3-FIX-OP·UI 병합, push 전) | 도는 꾸러미: BB3-FIX-FN(main 사본 gate), BB3-FIX-REST(g1). BB3-FIX-TOOL은 물결의 마지막에 병합. 다음: VENDOR, BB3-FIX-DOC. BB3-UI의 A는 보류(화면 잠김)
+updated: 2026-12-01 | main@5c68526e(BB3-FIX-OP·UI·FN 병합, push 전) | 도는 꾸러미: BB3-FIX-TOOL(main 사본 gate, 그다음 병합), BB3-FIX-REST(g1). 다음: VENDOR, BB3-FIX-DOC, 전체 gate와 push. BB3-UI의 A는 보류(화면 잠김)
 
 **지금.** 단계 0~7, 전체 검토와 수정 물결, cmd 준비, 블랙박스 검증, AI 조작과 그 후속, 문서 정리가 모두 main에 들어갔다. 그 뒤 소유자 요청의 DOC-SET(문서 여덟), 소유자 답 L1~L3의 꾸러미 넷, 그리고 소유자 지시 "계정 전환했으니 계속 진행"(2026-11-29)으로 경미한 후속 후보를 정리한 FU 열(아래)이 들어갔다. 이어받는 사람은 main의 `docs/process/handover.md`(이어받기 안내, 기준 `2461e1b`)부터 읽는다. 남은 것은 소유자 확인, 실장비, 소유자의 결정, 하지 않기로 한 계약 변경 후보와 경미한 후속 후보다(이어받기 안내 3절). 새 꾸러미는 소유자의 방향을 받은 뒤에 띄운다.
 
@@ -135,7 +135,7 @@ ADR 0051(누가, 어떻게, GUI 실물 확인은 찍기만), ADR 0052(화면 설
 | BB3-UI | 화면 리뷰(B) 주요 4·경미 8. 장면 그림(A)은 화면 잠김으로 못 함 | g1, Fable | B 끝(수정 필요), A 보류(J97) | 소유자가 화면을 풀면 그때 main으로 A |
 | BB3-FIX-OP | AI 조작과 글의 자리: FN-F3=UI-F2, FN-F4, FN-F5=UI-F3, UI-F4, FN-F11·F14·F16, UI-F9·F11의 조작 몫, J96의 6·7·12 | g2, Opus | merged(main 9b07295a. 끝 517d6b61, main 사본 핵심 gate PASS, J101) | — |
 | BB3-FIX-UI | 화면: UI-F1, F5~F12, J96의 8·9·10 | g1, Opus | merged(main fddf8d78. 끝 712fd84f, main 사본 핵심 gate PASS, J102) | — |
-| BB3-FIX-FN | 기능: FN-F1·F2·F6~F10·F13·F15·F16, 중복, J96의 1~5 | n1, Opus | 보고(25b22d63) → 수정 회차 1 df284be9(N1, 자기 gate PASS, J100) → 별도 검토 PASS(Fable, J103) → main 사본 핵심 gate | 별도 검토(BB3-FN의 Fable 에이전트) |
+| BB3-FIX-FN | 기능: FN-F1·F2·F6~F10·F13·F15·F16, 중복, J96의 1~5 | n1, Opus | 보고(25b22d63) → 수정 회차 1 df284be9(N1, 자기 gate PASS, J100) → 별도 검토 PASS(Fable, J103) → merged(main 5c68526e, main 사본 핵심 gate PASS) | — |
 | BB3-FIX-TOOL | 도구: FN-F17~F19 | n4, Opus | 보고(a8abfd7a, 자기 gate·자체 시험 448 PASS, J99) | 물결의 마지막에 병합 |
 | VENDOR | 외부 패키지 소스를 `vendor/`에(Windows 빌드에 쓰이는 것만 코드, 나머지는 매니페스트만), cargo는 오프라인, gate가 지킴, 툴체인 오프라인 설치의 문서(J98) | n5, Opus | 물결 뒤 | 주도 세션이 받음, 전체 gate |
 | BB3-FIX-REST | `hbs_view_run`의 막대 둘과 계획 낱말, 메뉴 「보기 → 원문」의 이름(J102), 예제 주석 | g1, Opus | 진행(base fddf8d78) | 주도 세션이 받음 |
