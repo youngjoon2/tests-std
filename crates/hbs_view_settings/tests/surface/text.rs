@@ -258,6 +258,47 @@ fn a_write_that_did_not_store_its_key_names_the_cause() {
     );
 }
 
+/// Judgment J85 (package BB3-FIX-TAIL N5): a settings file that could not be read says the
+/// system's text when the system gave the error, the same in both languages, and `시스템의 글
+/// 없음` / `No system text` when no system did (the standard library's or the app's English, an
+/// error without the system's code). Catches that English (`entity not found`) said where the
+/// system's text belongs, and the fixed word in one language only.
+#[test]
+fn an_unreadable_file_says_the_systems_text_or_no_system_text() {
+    use hbs_ui::UiLanguage::{English, Korean};
+    use hbs_view_settings::unreadable_text_in;
+    let system = std::io::Error::from_raw_os_error(5).to_string();
+    let given = IoFailure {
+        kind: ErrorKind::PermissionDenied,
+        os_code: Some(5),
+        message: system.clone(),
+    };
+    assert_eq!(
+        [English, Korean].map(|lang| unreadable_text_in(lang, &given)),
+        [
+            format!("Could not read settings file: {system}"),
+            format!("설정 파일을 읽지 못함: {system}"),
+        ]
+    );
+    let rust = std::io::Error::from(ErrorKind::NotFound).to_string();
+    let none = IoFailure {
+        kind: ErrorKind::NotFound,
+        os_code: None,
+        message: rust.clone(),
+    };
+    let said = [English, Korean].map(|lang| unreadable_text_in(lang, &none));
+    assert_eq!(
+        said,
+        [
+            "Could not read settings file: No system text",
+            "설정 파일을 읽지 못함: 시스템의 글 없음",
+        ]
+    );
+    for text in said {
+        assert!(!text.contains(&rust), "{text}");
+    }
+}
+
 #[test]
 fn a_file_that_cannot_be_used_is_worded_by_its_state() {
     assert_eq!(broken_text(None), "설정 파일 오류");

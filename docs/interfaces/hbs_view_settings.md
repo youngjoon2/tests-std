@@ -187,7 +187,7 @@ impl SettingsView {
 | `refusal_text_in` | `Io(f)` → 시스템의 글, `ChangedOnDisk` → `디스크의 설정 파일이 바뀜`, `Patch(NotAScalar)`, `Patch(NotATable)` → `여기서는 고칠 수 없음`(`hbs_files.md` 21의 "부르는 쪽은 '여기서는 고칠 수 없음'을 보인다", S2-G6), 이 판이 모르는 갈래 → `이 버전이 모르는 값 {철자}`(설정 쓰기가 만나지 않는 다른 `Patch` 셋도: 철자는 `Patch(KeyExists)`처럼 `Debug`의 글) |
 | `not_stored_text_in` | `저장하지 못함: {refusal_text_in}` (`ux.md` 11) |
 | `broken_text_in(lang, p)` | `설정 파일 오류`, 자리가 있으면 `설정 파일 오류: {줄}줄 {칸}칸`(1부터) |
-| `unreadable_text_in(lang, f)` | `설정 파일을 읽지 못함: {시스템의 글}` |
+| `unreadable_text_in(lang, f)` | `설정 파일을 읽지 못함: {시스템의 글}`. `{시스템의 글}`은 `hbs_workspace::document_words::io_text_in`이다: 운영체제의 오류 코드가 있으면 그 글이고, 없으면 두 언어의 `시스템의 글 없음` / `No system text`다(판정 J85, J107, 꾸러미 BB3-FIX-TAIL. 앞 판은 코드가 없어도 `IoFailure::message`를 실었다). 같은 꼴이 남은 `path_reason_text_in`, `refusal_text_in`, `write_failure_text_in`(`IoFailure::message` 그대로)은 이어받기 안내 3.4절의 열린 줄이다 |
 | `too_large_text_in(lang, size, limit)` | `설정 파일이 너무 큼: {size}바이트, 한도 {limit}바이트` |
 | `no_folder_text_in(lang, e)` | `설정 폴더를 알 수 없음`(`ux.md` 11)`: 시스템 오류 {code}`, `NoCall` → `설정 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음`(결정 22절, S2-G6), 이 판이 모르는 갈래 → `설정 폴더를 알 수 없음: 이 버전이 모르는 값 {철자}`. `Unavailable`의 물은 폴더와 시스템의 글은 배너의 둘째 줄이다(49.6) |
 | `no_folder_reason_in(lang, e)` | 상태 막대의 `Unavailable (settings folder unavailable: system error {code})`에 들어가는 이유. 설정 배너의 독립 문구는 `no_folder_text_in`에서 읽는다. |
