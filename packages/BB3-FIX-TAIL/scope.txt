@@ -14,3 +14,6 @@ path docs/spec/glossary.md
 path docs/spec/functional-spec.md
 path crates/hbs_assist/**
 path docs/interfaces/hbs_assist.md
+path crates/hbs_view_settings/**
+path docs/interfaces/hbs_view_settings.md
+protected docs/process/handover.md
