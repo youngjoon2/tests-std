@@ -17,3 +17,7 @@ path docs/interfaces/hbstudio.md
 path docs/interfaces/hbs_assist.md
 protected crates/hbstudio/Cargo.toml
 crate hbs_cli
+path crates/hbs_station/**
+path crates/hbs_rpc/**
+path docs/interfaces/hbs_station.md
+path docs/interfaces/hbs_rpc.md
