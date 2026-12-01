@@ -9,7 +9,9 @@
 # It builds the tree it lies in, whatever the current folder, and in this order:
 #   1. Runs the checks of ops\env.ps1 in the tree's root folder; it stops when one fails.
 #   2. tools\cargo.ps1 build --release --locked, with -p and --bin for each executable below, under
-#      the build-token rules of tools\cargo.ps1 (a shared slot, two jobs, the 30 GB disk check).
+#      the rules of tools\cargo.ps1 for the tree: in the multi-worktree arrangement a shared slot,
+#      two jobs and the 30 GB disk check; in any other tree (a clone, or a source bundle without
+#      .git, which needs no git at all) cargo as given.
 #   3. Checks that the build left each executable in target\release\, and that the tree has each
 #      folder and each notice below and the folder third-party\.
 #   4. Removes target\app\ when it is there (that folder only) and lays it out anew:

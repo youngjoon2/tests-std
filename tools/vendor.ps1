@@ -31,7 +31,8 @@
 #   5. Makes vendor\ hold exactly those folders and vendor\.gitignore (Get-VendorIgnore), with
 #      Write-ThirdParty of tools\third-party.ps1 (writes each file whose bytes differ, removes every
 #      other file there, refuses a link or a name in another letter case before it changes
-#      anything), then writes .cargo\config.toml (Format-VendorConfig).
+#      anything), then writes .cargo\config.toml (Format-VendorConfig: offline, every source of the
+#      lock taken from vendor\, and no build jobs, so a plain cargo build takes cargo's default).
 #   6. Checks the result as the gate's vendor stage does (Test-VendorFiles; cargo metadata and
 #      cargo tree on vendor\; Test-VendorShape) and prints what vendor\ holds.
 # A problem in steps 1 to 4 stops it before vendor\ or .cargo\config.toml change. It uses no
