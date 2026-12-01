@@ -1,0 +1,6 @@
+# TOK: the flaky build slot self-test tokens-vanishing-slot-file-is-busy (cause and deterministic fix)
+base 7cdbb49651f0db8c48ace2f520a4f5eecd72647b
+protected tools/lib/tokens.ps1
+protected tools/lib/TokenNative.cs
+protected tools/test-gate.ps1
+protected tools/README.md
