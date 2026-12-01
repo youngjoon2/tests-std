@@ -50,6 +50,16 @@ DUT나 벤치를 고르지 않고 [사전 점검 시작]이나 [연결](모니�
 - 의존: 이 크레이트가 `hbs_catalog`에 의존한다(뷰 → 순수, `layers.json`).
 - 시험: `tests/setup`의 `wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery`(데모 드라이버의 `serial`과 거부, 빈 채널·안전 위치 목록과 거부의 차례), `declared_channels_and_safe_positions_are_picked_and_an_identity_without_a_query_is_refused`(`acme.relay8`의 채널 1~8과 `relay@1`의 `open`·`closed`, `identify = "none"`의 거부, 쓴 배선 `relay1.3`과 `safe = "open"`), `the_safe_positions_are_offered_with_the_default_marked`.
 
+#### ONB-2 · 디버거 팩이 없을 때의 안내 (IMP-003)
+
+드라이버 단계는 고른 타입이 제품의 디버거 팩 템플릿이 구현하는 타입이고 그 타입의 드라이버가 없으면 그 사실과 설치 길을 보인다.
+
+- **조건.** 고른 타입이 `DEBUGGER_TYPE`(`debugger@1`, `src/setup.rs`의 상수)이다. 이 상수는 선언이다: 제품의 두 디버거 드라이버(`hbs-driver-gdb`, `hbs-driver-t32`)가 시작할 때 받는 타입이고, 두 템플릿의 `implements`다. 이름이 비슷한 다른 타입에는 쓰지 않는다. 그리고 레지스트리의 선택된 팩 어느 것도(`Registry::packs`의 `selected`) 그 타입을 구현하는 드라이버를 선언하지 않는다. 기술 파일 드라이버와 실행 드라이버를 모두 센다(`PackEntry::drivers`). 마법사의 드라이버 목록(`RegistryReady::bench_drivers`)은 기술 파일 드라이버만 담으므로 그 목록으로는 정하지 않는다. 그 타입의 드라이버를 선언한 팩이 있으면(이 PC에서 허용하지 않았어도) 안내는 없다.
+- **보이는 것.** 칸 아래에 키트의 상태 부품으로 `Warning` 아이콘과 고정 낱말 `디버거 팩 없음` / `No debugger pack`(`StatusWord::NoDebuggerPack`, `ux.md` 3), 그 아래에 보조 크기의 흐린 글로 설치 길: `설치: 앱 폴더의 템플릿 하나를 프로젝트의 .hbstudio\packs\ 아래 팩 id의 폴더로 복사하고({템플릿}), target.toml에 타깃을 적고 팩 관리자에서 허용하세요. 그 드라이버의 장비는 이 마법사가 고르지 않으니 벤치 파일에 적으세요(설명서 「디버거 팩」)` / `To install: copy a template of the app folder to the folder of its pack id below the project's .hbstudio\packs\ ({templates}), declare the target in target.toml and allow the pack in the pack manager; then write the device of its driver in the bench file, which this wizard does not offer (manual, "Debugger packs")`. `{템플릿}`은 `DEBUGGER_TEMPLATES`(폴더, 팩 id, 상대의 두 언어 이름)에서 `templates\<폴더>\ → <팩 id>\ · <상대>`를 쉼표로 이은 것이다(`rsp_debugger` · `example.rsp_debugger` · GDB 원격 서버, `t32_debugger` · `example.t32_debugger` · TRACE32).
+- **[다음].** 안내가 있는 동안 드라이버 단계의 [다음]은 칸의 글과 상관없이 `드라이버 · 쓸 수 없음(디버거 팩 없음)`으로 거부하고 그 단계에 남는다.
+- **만드는 때.** 안내는 단계의 목록을 지을 때(`offer_all`: 단계를 보일 때, 레지스트리가 바뀔 때, 화면 언어가 바뀔 때) 짓고 render는 그린다. 그려진 자리의 디버그 선택자는 `bench-setup-debugger-pack`이다.
+- 시험: `tests/setup`의 `the_driver_step_says_no_debugger_pack_and_how_to_install_one`(frozen std의 `debugger@1`: 빈 목록, 두 언어의 낱말과 설치 길, 그려짐, 빈 글과 친 이름의 거부, `relay@1`에는 없음, 언어를 바꾸면 곧바로 따름), `a_copied_debugger_template_ends_the_missing_pack_guidance`(템플릿을 프로젝트 팩 자리에 복사하면 허용 전에도 안내가 없고, 목록은 비고 [다음]은 `드라이버 선택 필요`), `the_guidance_names_the_shipped_debugger_templates`(표의 폴더와 id와 타입이 `templates/`의 두 매니페스트와 같다).
+
 ## 38.3 벤치 문서
 
 벤치 쪽은 선택한 문서와 레지스트리 판에 맞춰 현재 장비의 설정 스키마를 읽는다. 장비와 키마다 선언된 타입·범위·기본값, 실제 문서 값과 원문을 구별한다. 같은 이름의 드라이버가 여럿이거나 스키마가 없으면 그 사실을 표시한다. 선언 없는 키에는 원문과 파일 열기를 제공한다.

@@ -187,6 +187,73 @@ impl SetupField {
     }
 }
 
+/// The type the product's debugger pack templates implement (package ONB-2, IMP-003): the type
+/// that `hbs-driver-gdb` and `hbs-driver-t32` take at their start, as a declaration. The Driver
+/// step's guidance is for this type alone, never for a type whose name only looks like it.
+const DEBUGGER_TYPE: &str = "debugger@1";
+/// The debugger pack templates the app folder carries, each complete with its driver
+/// (`target\app\templates\<folder>\`, laid out by `ops\build-app.ps1` and `ops\build-app.cmd`):
+/// the folder, the pack id (the folder name a project's pack place needs) and what the driver
+/// talks to, in English and Korean. `tests/setup` holds this table to the templates' manifests.
+const DEBUGGER_TEMPLATES: [(&str, &str, &str, &str); 2] = [
+    (
+        "rsp_debugger",
+        "example.rsp_debugger",
+        "GDB remote server",
+        "GDB 원격 서버",
+    ),
+    ("t32_debugger", "example.t32_debugger", "TRACE32", "TRACE32"),
+];
+
+/// What the Driver step says when no debugger pack is installed: the fixed word `디버거 팩
+/// 없음` / `No debugger pack` and the way to install one from the app folder's templates. Made
+/// outside render, when the step's offers are made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DebuggerGuidance {
+    word: SharedString,
+    install: SharedString,
+}
+
+/// The guidance for `kind` when it is [`DEBUGGER_TYPE`] and no driver of a selected pack of
+/// `registry` implements it: no descriptor driver and no executable one (the debugger drivers
+/// are executable drivers, which the wizard's driver list does not hold). `None` for any other
+/// type, and while a pack declares a driver of the type, allowed on this PC or not.
+fn missing_debugger_pack(
+    lang: UiLanguage,
+    kind: &TypeId,
+    registry: &hbs_catalog::Registry,
+) -> Option<DebuggerGuidance> {
+    if TypeId::parse(DEBUGGER_TYPE).as_ref() != Some(kind)
+        || registry
+            .packs()
+            .iter()
+            .filter(|pack| pack.selected)
+            .flat_map(|pack| &pack.drivers)
+            .any(|driver| driver.implements.contains(kind))
+    {
+        return None;
+    }
+    let templates = DEBUGGER_TEMPLATES
+        .iter()
+        .map(|(folder, id, english, korean)| {
+            let what = lang.label(english, korean);
+            format!("templates\\{folder}\\ → {id}\\ · {what}")
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(DebuggerGuidance {
+        word: hbs_schema::language::StatusWord::NoDebuggerPack
+            .label_with(lang.labels())
+            .into(),
+        install: hbs_ui::ui_format!(
+            lang,
+            "To install: copy a template of the app folder to the folder of its pack id below the project's .hbstudio\\packs\\ ({templates}), declare the target in target.toml and allow the pack in the pack manager; then write the device of its driver in the bench file, which this wizard does not offer (manual, \"Debugger packs\")",
+            "설치: 앱 폴더의 템플릿 하나를 프로젝트의 .hbstudio\\packs\\ 아래 팩 id의 폴더로 복사하고({templates}), target.toml에 타깃을 적고 팩 관리자에서 허용하세요. 그 드라이버의 장비는 이 마법사가 고르지 않으니 벤치 파일에 적으세요(설명서 「디버거 팩」)"
+        )
+        .into(),
+    })
+}
+
 /// A name a picker offers, with what its declaration or the discovery says beside it, and why
 /// it cannot be chosen (a driver of a pack this PC does not allow).
 #[derive(Clone, Debug)]
@@ -338,6 +405,9 @@ pub struct BenchSetupWizard {
     found: Option<Arc<[DiscoveryCandidate]>>,
     status: SharedString,
     added: SharedString,
+    /// The Driver step's guidance while no debugger pack is installed for the chosen type
+    /// ([`missing_debugger_pack`]); made with the step's offers.
+    debugger: Option<DebuggerGuidance>,
     writer: Option<Entity<SetupWrite>>,
     draft: Rc<()>,
     /// The body's scroll place and its vertical bar: a step whose rows are taller than the
@@ -437,6 +507,7 @@ impl BenchSetupWizard {
             found: None,
             status: "".into(),
             added: "".into(),
+            debugger: None,
             writer: None,
             draft: Rc::new(()),
             body_bar: hbs_ui::scrollbar::Scrollbar::new(
@@ -723,6 +794,13 @@ impl BenchSetupWizard {
         for field in SetupField::ALL.into_iter().filter(|f| f.picks()) {
             self.offer(field, cx);
         }
+        self.debugger = self.debugger_guidance(cx);
+    }
+    /// [`missing_debugger_pack`] for the type the Type step chose, with the registry's drivers.
+    fn debugger_guidance(&self, cx: &App) -> Option<DebuggerGuidance> {
+        let kind = self.chosen.kind.as_ref()?;
+        let ready = self.ready(cx)?;
+        missing_debugger_pack(self.lang(cx), kind, &ready.snapshot().registry)
     }
     fn input_rejected(&mut self, error: InputError, cx: &mut Context<Self>) {
         let lang = self.lang(cx);
@@ -877,17 +955,22 @@ impl BenchSetupWizard {
         let ready = self
             .ready(cx)
             .ok_or(lang.label("Registry not ready", "레지스트리 준비 안 됨"))?;
+        let kind = self
+            .chosen
+            .kind
+            .as_ref()
+            .ok_or(lang.label("Device type selection required", "장비 타입 선택 필요"))?;
+        // No driver of the debugger type at all: no name can pass, and what is missing is a
+        // pack (the guidance under the step says how to install one).
+        if let Some(missing) = missing_debugger_pack(lang, kind, &ready.snapshot().registry) {
+            return Err(refused(lang, SetupField::Driver, &missing.word));
+        }
         let text = self.value(SetupField::Driver, cx);
         if text.is_empty() {
             return Err(lang
                 .label("Driver selection required", "드라이버 선택 필요")
                 .into());
         }
-        let kind = self
-            .chosen
-            .kind
-            .as_ref()
-            .ok_or(lang.label("Device type selection required", "장비 타입 선택 필요"))?;
         let driver = ready
             .bench_drivers()
             .iter()
@@ -1723,6 +1806,32 @@ impl Render for BenchSetupWizard {
                 "A TCP address is typed: tcp:<host>:<port>",
                 "TCP 주소는 직접 적음: tcp:<호스트>:<포트>",
             ));
+        }
+        // No debugger pack for the chosen type: the fixed word and how to install one (ONB-2).
+        if self.step == SetupStep::Driver
+            && let Some(missing) = &self.debugger
+        {
+            let mut guidance = div()
+                .debug_selector(|| "bench-setup-debugger-pack".into())
+                .flex()
+                .flex_col()
+                .gap(gap)
+                .px(gap);
+            if let Some(label) = crate::state_label(
+                missing.word.clone(),
+                (hbs_ui::icons::Icon::Warning, hbs_ui::StatusTone::Warning),
+                &self.look,
+            ) {
+                guidance = guidance.child(label);
+            }
+            root = root.child(
+                guidance.child(
+                    div()
+                        .text_size(gpui::px(style.metrics.secondary_size()))
+                        .text_color(style.theme.color(hbs_ui::theme::Token::TextMuted))
+                        .child(hbs_ui::painted_text(missing.install.clone())),
+                ),
+            );
         }
         let mut buttons = div()
             .flex()

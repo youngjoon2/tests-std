@@ -275,6 +275,8 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 
 지금 실리는 기술 파일 템플릿은 여덟 팩이다: `ascii_relay`, `hex_relay`, `hid_relay`, `modbus_relay`, `modbus_tcp_supply`, `scpi_serial_supply`, `scpi_supply`, `slcan_can`. 그 파일과 팩 다이제스트의 손 기준은 `fixtures/s4/transport/templates.digests`(`hbs-conformance-digests 4`)다: `file|<경로>|sha256:<값>` 28줄(`conformance/`의 벡터 일곱, `s3/conformance/`의 다섯, 템플릿 열여섯)과 `pack|<id>|sha256:<값>` 8줄. 판 3은 FX-CONF가 여덟째 `templates/modbus_tcp_supply`(`템플릿(미검증)`, std `supply@1`, Modbus TCP)의 두 파일과 팩을 더한 판이다. 판 4는 FU-ENG가 `conformance/debugger@1.vectors`의 줄을 더한 판이다: 그 파일은 판 3 앞(S5-C2)부터 실렸고 `hbs_link`의 `builtin_vectors`가 싣지만 판 3까지 줄이 없었다. 그 줄의 값은 `Get-FileHash -Algorithm SHA256`과 `certutil -hashfile <파일> SHA256` 두 도구로 따로 계산해 같았다. `hbs_cli`의 `tests/conformance_data/`가 판, 줄 수, 파일마다의 다이제스트와 `conformance/`의 파일마다 줄이 있는지를 보고, `hbs_driver_std`의 `tests/runtime/`이 팩 다이제스트를 찾아 쓴다. 표준과 지은 값의 경계는 `docs/interfaces/conformance.md` 6절이다.
 
+기술 파일이 아닌 템플릿도 있다. Python 참조 어댑터 `python_relay`와, 꾸러미 ONB-2가 더한 디버거 팩 템플릿 둘(`rsp_debugger`: `hbs-driver-gdb.exe`, `t32_debugger`: `hbs-driver-t32.exe`)이다. 디버거 팩 템플릿은 `pack.toml`과 `target.toml`만 저장소에 있고, 나열한 드라이버 실행 파일은 앱 실행 폴더(`ops\build-app.*`)가 지어 그 폴더에 넣는다. 셋 다 `templates.digests` 밖이다. 디버거 팩 템플릿의 바이트는 손 다이제스트가 아니라 시험이 본다: 매니페스트의 꼴과 빈 타깃 배치는 `hbs_driver_gdb`·`hbs_driver_t32`의 `tests/template/`이, 마법사 안내의 표는 `hbs_view_bench`의 `tests/setup/`이, 실행 파일을 넣는 자리는 gate 자체 시험의 `build-app-debugger-*`가 본다.
+
 ### demo
 
 `s3/demo/`는 demo 0.2.0이다. 타입·명령·DUT·모델·테스트는 s2의 같은 바이트이고 프로젝트 고정은 =0.2.0이다. 기술 파일은 지은 ASCII fan 명령, serial/tcp 선언, 안전 stop, 명시 sim, 벤더 indicator와 사건 alarm 구독을 가진다. 실장비 검증은 없다. `demo-pack.md` 12절이 뜻과 한계를 정한다.

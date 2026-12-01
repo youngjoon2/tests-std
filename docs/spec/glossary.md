@@ -208,6 +208,7 @@
 | 드라이버(능력별) | 이 장비에서 동작·안전 검증 | action- and safety-verified on this device | 사람이 DUT를 떼고 동작 탐침을 돌렸다 | 4장 |
 | 팩 | 코드 없음 / 개발 중 / 허용 뒤 바뀜 / 템플릿(미검증) | no code / in development / changed since enabled / template (unverified) | 팩 관리자의 표시 | 4장, 10장 |
 | 팩 | 허용 안 됨 | not enabled | 이 PC에서 허용되지 않은 팩이다. 2단계에는 코드 없는 팩이 이 상태에서도 선언을 카탈로그, 정적 검사, 시뮬레이션 실행에 주고, 그 선언을 보이는 곳마다 이 낱말이 팩과 함께 붙는다. 코드 있는 팩은 아무것도 주지 않는다 | 4장, [ADR 0028](../adr/0028-stage-2-contract-decisions.md) |
+| 팩 | 디버거 팩 없음 | no debugger pack | 벤치 설정 마법사의 드라이버 단계에서 고른 타입이 제품의 디버거 팩 템플릿이 구현하는 `debugger@1`이고, 레지스트리의 어느 팩도 그 타입의 드라이버를 선언하지 않았다. 설치 길(앱 폴더 `templates\`의 템플릿을 프로젝트 팩 자리로 복사, `target.toml`, 허용)과 함께 보인다. 디버거 팩은 그 템플릿에서 꾸린, `debugger@1`의 실행 드라이버를 담은 팩이다 | 4장, [ux.md](ux.md) 3절, 꾸러미 ONB-2 |
 | 통전 기록부 | 통전 가능성 남음 | may still be energized | 통전 기록부에 아직 지우지 못한 의도가 남은 채널. 벤치·장비·끝점·채널·역할 이름과 함께 보인다. 실제 통전의 확인이나 측정이 아니다 | 7장, 계약 51, [ux.md](ux.md) 3절 |
 
 호출의 결과와 오류는 프로토콜의 값이다: 결과 `done` / `rejected` / `failed`, 오류 `not_sent` / `rejected` / `outcome_unknown` / `io` / `unsupported` / `out_of_range`(4장).

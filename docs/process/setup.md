@@ -211,12 +211,16 @@ tools\cargo.cmd clean
 
 ```powershell
 .\ops\build-app.ps1
+.\ops\build-app.ps1 dev
+.\ops\package-app.ps1
 ```
 
-- 스크립트가 놓인 worktree를 짓는다. 그 뿌리에서 `env.ps1`의 확인을 거친 뒤 `tools\cargo.ps1 build --release --locked`로 제품 실행 파일 여섯을 짓고(운영 배치에서는 빌드 자리 하나를 위의 규칙대로 잡는다. git이 없는 압축 묶음에서도 된다), worktree의 `target\app\`에 `hbstudio.exe`, `hbs.exe`, `hbs-sim.exe`, `hbs-driver-std.exe`, `hbs_knowledge_mcp.exe`, `hbs_control_mcp.exe`, `packs\`, `templates\`, `notices\`를 꾸린다. 그다음 `target\app\hbstudio.exe`를 띄운다.
+- 스크립트가 놓인 worktree를 짓는다. 그 뿌리에서 `env.ps1`의 확인을 거친 뒤 `tools\cargo.ps1 build --release --locked`로 제품 실행 파일 여섯과 디버거 드라이버 둘을 짓고(운영 배치에서는 빌드 자리 하나를 위의 규칙대로 잡는다. git이 없는 압축 묶음에서도 된다), worktree의 `target\app\`에 `hbstudio.exe`, `hbs.exe`, `hbs-sim.exe`, `hbs-driver-std.exe`, `hbs_knowledge_mcp.exe`, `hbs_control_mcp.exe`, `packs\`, `templates\`, `notices\`를 꾸린다. 디버거 드라이버는 `templates\`의 디버거 팩 템플릿 폴더에 든다(`templates\rsp_debugger\hbs-driver-gdb.exe`, `templates\t32_debugger\hbs-driver-t32.exe`, 꾸러미 ONB-2). 그다음 `target\app\hbstudio.exe`를 띄운다.
+- **개발 빌드(꾸러미 ONB-2).** 인자 `dev`는 cargo의 dev 프로필로 짓고(`target\debug\`) 같은 배치를 꾸린다. release보다 빨리 끝나 고친 것을 띄워 볼 때 쓴다. 그 폴더에는 `DEV-BUILD.txt`가 있어 개발 빌드이고 배포용이 아님을 밝힌다. 다른 인자는 종료 코드 2로 거부한다.
+- **배포 ZIP(꾸러미 ONB-2, 소유자 결정 C).** `.\ops\package-app.ps1`(cmd.exe에서는 `ops\package-app.cmd`)은 release로 `target\app\`을 새로 꾸린 뒤 `target\dist\hbstudio-<판>.zip`과 `.zip.sha256`을 쓰고, 빈 폴더 `target\dist\check\`에 풀어 파일과 바이트가 같은지와 `hbs.exe help`가 돌고 0으로 끝나는지 확인한다. 판은 뿌리 `Cargo.toml`의 `[workspace.package]` `version`이고 git이 없어도 정해진다. 설치 프로그램과 서명은 없다([tools/README.md](../../tools/README.md) "Portable ZIP").
 - `notices\`에는 저장소의 라이선스 둘, 실행 파일이 싣는 제3자 코드·값·파일의 고지문(트리의 경로 그대로, 목록은 정책 `tools\policy\layers.json`의 `appFolder.notices`), 그리고 트리의 `third-party\`를 옮긴 `notices\third-party\`(링크되는 외부 패키지의 목록과 라이선스 본문)가 든다(꾸러미 FU3-TOOL, FU3-LIC).
 - 돌릴 때마다 `target\app\`을 지우고 새로 꾸린다. 지우는 것은 그 폴더 안뿐이다. 빌드가 실패하거나 트리에 고지문이나 `third-party\`가 없으면 폴더를 건드리지 않는다. 마지막 줄이 `[build-app] OK: …`, `[build-app] REFUSED: …`, `[build-app] FAILED: …` 가운데 하나이고, 종료 코드는 0, 1(인자를 주면 2)이다.
-- 배치와 넣지 않는 것(디버거 드라이버, 시험 전용 실행 파일)은 [실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절에 있다. 그 배치와 고지문이 코드와 정책과 같은지는 gate의 `layers` 단계(정책 `appFolder`)가 보고, 두 스크립트를 실제로 돌려 꾸린 폴더는 `tools\test-gate.ps1`의 `build-app-*`가 본다.
+- 배치와 넣지 않는 것(시험 전용 실행 파일), 디버거 팩 템플릿은 [실행 구조](../architecture/runtime.md#63-소스-빌드에서-실행-폴더로) 6.3절에 있다. 그 배치와 고지문이 코드와 정책과 같은지는 gate의 `layers` 단계(정책 `appFolder`)가 보고, 두 스크립트를 실제로 돌려 꾸린 폴더(디버거 드라이버와 개발 빌드 포함)는 `tools\test-gate.ps1`의 `build-app-*`가, 배포 ZIP은 `package-app-*`가 본다.
 - `Cargo.lock`이 링크되는 외부 패키지나 그 판을 바꾸면 `.\tools\vendor.ps1`로 `vendor\`를 다시 지은 뒤 `.\tools\third-party.ps1`(인자 없음, 네트워크 없이 `vendor\`의 소스를 읽는다)을 돌려 `third-party\`를 다시 쓴다. 그러지 않으면 gate의 `vendor` 단계나 `layers` 단계가 실패한다([tools/README.md](../../tools/README.md) "Vendored sources", "Third-party licenses").
 
 **외부 패키지의 소스.** 빌드가 쓰는 외부 패키지의 소스는 저장소의 `vendor\`에 있다(소유자 지시 2026-12-01, 판정 J98, [ADR 0055](../adr/0055-vendored-dependencies.md)). GitHub이나 crates.io에 닿지 못하는 PC도 받은 트리만으로 빌드한다.
@@ -225,7 +229,7 @@ tools\cargo.cmd clean
 - `vendor\`에는 `Cargo.lock`의 외부 패키지마다 폴더(`<이름>-<판>`) 하나가 있다. Windows 빌드(작업공간 전체, `x86_64-pc-windows-msvc`, normal·build·dev 의존, 모든 기능)가 컴파일하는 패키지는 `cargo vendor`가 복사한 소스 그대로다. 나머지는 cargo의 해석에 필요한 `Cargo.toml`과, 타깃마다 소스 자리의 빈 파일만 있다. 그래서 MPL·GPL 코드는 저장소에 들지 않는다.
 - `vendor\`는 `tools\vendor.ps1`이 `Cargo.lock`과 이 PC의 cargo 캐시에서 오프라인으로 짓고, 손으로 고치지 않는다. gate의 `vendor` 단계가 그 꼴과 각 파일의 SHA-256을 오프라인으로 확인한다.
 - `vendor\`는 보호 경로다. 범위 파일이 `path vendor/**`를 그대로 적어야 바꿀 수 있다(`path **`로는 안 된다). `Cargo.lock`을 바꾸는 꾸러미는 같은 꾸러미에서 `vendor\`를 다시 짓는다. 그 꾸러미가 새 패키지를 받는 동안만 `.cargo\config.toml`의 `[net]`과 `[source...]`를 빼고 네트워크를 쓴다. 다시 짓는 스크립트가 설정을 되돌려 쓴다(절차는 tools/README.md "Vendored sources").
-- cmd.exe에서는 `ops\build-app.cmd`다(11절).
+- cmd.exe에서는 `ops\build-app.cmd`(개발 빌드는 `ops\build-app.cmd dev`)와 `ops\package-app.cmd`다(11절).
 
 ## 7. 꾸러미 worktree 만들기와 지우기
 
@@ -322,7 +326,8 @@ ops\setup.cmd apply
 | 필요조건 확인과 저장소가 할 수 있는 준비 | `ops\setup.cmd`, `ops\setup.cmd apply` |
 | 셸 준비 | `ops\env.cmd` |
 | 빌드, 시험, 실행, 정리 | `tools\cargo.cmd build`, `test`, `run`, `clean` 등. 빌드 자리는 PowerShell 쪽과 같은 둘이다 |
-| 앱 실행 폴더 `target\app\` | `ops\build-app.cmd`. `ops\build-app.ps1`과 같은 확인, 같은 빌드, 같은 배치다(6절). PowerShell을 부르지 않는다 |
+| 앱 실행 폴더 `target\app\` | `ops\build-app.cmd`(개발 빌드는 `ops\build-app.cmd dev`). `ops\build-app.ps1`과 같은 확인, 같은 빌드, 같은 배치다(6절). PowerShell을 부르지 않는다 |
+| 배포 ZIP `target\dist\hbstudio-<판>.zip` | `ops\package-app.cmd`. `ops\package-app.ps1`과 같은 차례, 같은 파일이다(6절). Windows의 `tar.exe`, `certutil.exe`, `fc.exe`를 쓰고 PowerShell을 부르지 않는다 |
 
 | 안 되는 것 | 이유 |
 |---|---|
@@ -341,7 +346,7 @@ ops\setup.cmd apply
 4. 저장소 뿌리에서 `ops\setup.cmd`를 부른다. 줄마다 `ok`, `missing`, `unchecked`, `info`와 할 일이 나온다. 아무것도 바꾸지 않는다(검사 파일은 `target\hbs-setup\` 아래에만 쓴다). rustup과 rustc는 `RUSTUP_AUTO_INSTALL=0`으로 돌아 스스로 툴체인을 설치하지 않는다. `active toolchain` 줄은 트리의 뿌리에서 `rustup show active-toolchain`이 고정 툴체인을 고르는지 본다. 끝의 네 줄은 PowerShell 실행 정책의 진단이다(0절. `info`라 종료 코드에 세지 않는다).
 5. `ops\setup.cmd apply`를 부른다. 저장소이면 git 로컬 설정 넷, 운영 배치이면 hook, 그리고 고정 툴체인과 rustfmt·clippy(`--no-self-update`. rustup이 툴체인을 내려받는다)를 한다. rustup override는 걸지 않는다. 이미 맞는 것은 건드리지 않는다. 끝에 다시 확인해 `[setup] READY`면 종료 코드 0이다.
 6. 저장소 안에서 `ops\env.cmd`를 부르고 `tools\cargo.cmd`로 빌드한다. 예: `tools\cargo.cmd test -p hbs_text --all-features`, `tools\cargo.cmd build --release -p hbstudio`.
-7. 앱을 띄우려면 `ops\build-app.cmd`로 앱 실행 폴더를 꾸리고 `target\app\hbstudio.exe`를 띄운다. 스크립트가 `ops\env.cmd`의 확인과 `tools\cargo.cmd build --release --locked`를 스스로 한다. `build --release -p hbstudio`만으로는 `hbstudio.exe` 하나만 생기고, 곁에 `hbs.exe`가 없으면 앱의 엔진 세션은 쓸 수 없다([실행 구조](../architecture/runtime.md#62-설치-배치와-찾는-규칙) 6.2절).
+7. 앱을 띄우려면 `ops\build-app.cmd`로 앱 실행 폴더를 꾸리고 `target\app\hbstudio.exe`를 띄운다. 스크립트가 `ops\env.cmd`의 확인과 `tools\cargo.cmd build --release --locked`를 스스로 한다. `build --release -p hbstudio`만으로는 `hbstudio.exe` 하나만 생기고, 곁에 `hbs.exe`가 없으면 앱의 엔진 세션은 쓸 수 없다([실행 구조](../architecture/runtime.md#62-설치-배치와-찾는-규칙) 6.2절). 빨리 띄워 보려면 `ops\build-app.cmd dev`(개발 빌드), 다른 PC에 가져가려면 `ops\package-app.cmd`(배포 ZIP)다.
 
 - `ops\env.cmd`, `ops\setup.cmd`와 `tools\cargo.cmd`의 운영 배치 판별은 rustup과 git의 답을 콘솔의 코드 페이지로 읽는다. `ops\worktree.ps1`과 같다(`ops\env.ps1`의 rustup 답과 `tools\cargo.ps1`의 git 답은 UTF-8로 읽는다). 그래서 저장소의 경로에 ASCII가 아닌 글자가 있으면 rustup의 답과 hook 위치가 맞지 않을 수 있다(그때는 거부하거나 `missing`으로 찍는다). `tools\cargo.cmd`는 그때 운영 배치를 알아보지 못하면 그 사실과 이유를 한 줄로 찍는다. `tools\cargo.cmd`의 도우미와 `tools\lib\tokens.ps1`은 빌드 자리의 폴더를 UTF-8로 읽으므로 두 쪽이 같은 자리를 쓴다.
 - `.cmd` 파일은 ASCII이고 줄 끝이 CRLF다. 고칠 때 줄 끝을 바꾸지 않는다(gate의 형식 단계가 본다).

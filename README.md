@@ -266,21 +266,25 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
 
 ### Running a build
 
-There is no installer in this repository. One command builds the product executables in release and lays out the app folder `target\app\` of your worktree:
+There is no installer in this repository. One command builds the product executables in release and lays out the app folder `target\app\` of your worktree; with the argument `dev` it builds them in cargo's dev profile instead, faster, for checks on your PC:
 
 ```powershell
 .\ops\build-app.ps1
+.\ops\build-app.ps1 dev
 ```
 
 ```bat
 ops\build-app.cmd
+ops\build-app.cmd dev
 ```
 
-Then start `target\app\hbstudio.exe`. The programs find one another by place, never through PATH, and the folder holds what they look for: `hbstudio.exe` starts the `hbs.exe` in its own folder; `hbs.exe` uses the `hbs-sim.exe`, the `hbs-driver-std.exe` and the product pack folder `packs\` (a copy of this repository's [`packs/`](packs)) beside it; the AI assistant needs `hbs_knowledge_mcp.exe` there, and AI operation `hbs_control_mcp.exe`. `templates\` is a copy of [`templates/`](templates), the driver template packs to copy from. `notices\` holds the licenses: the repository's two, the notices of the third-party code, values and files the executables carry (the `NOTICE.md` files with the font, icon, color and GPUI licenses they name, each at its path in the tree), and `notices\third-party\`, a copy of [`third-party/`](third-party/README.md): the list of the external packages the executables link, with their license texts. No program reads that folder; it is for the people who get the folder. `.\tools\cargo.ps1 build --release -p hbstudio` alone builds only `hbstudio.exe`.
+Then start `target\app\hbstudio.exe`. The programs find one another by place, never through PATH, and the folder holds what they look for: `hbstudio.exe` starts the `hbs.exe` in its own folder; `hbs.exe` uses the `hbs-sim.exe`, the `hbs-driver-std.exe` and the product pack folder `packs\` (a copy of this repository's [`packs/`](packs)) beside it; the AI assistant needs `hbs_knowledge_mcp.exe` there, and AI operation `hbs_control_mcp.exe`. `templates\` is a copy of [`templates/`](templates), the driver template packs to copy from; the two debugger pack templates there carry their driver (`templates\rsp_debugger\hbs-driver-gdb.exe` for a GDB server, `templates\t32_debugger\hbs-driver-t32.exe` for TRACE32). `notices\` holds the licenses: the repository's two, the notices of the third-party code, values and files the executables carry (the `NOTICE.md` files with the font, icon, color and GPUI licenses they name, each at its path in the tree), and `notices\third-party\`, a copy of [`third-party/`](third-party/README.md): the list of the external packages the executables link, with their license texts. No program reads that folder; it is for the people who get the folder. `.\tools\cargo.ps1 build --release -p hbstudio` alone builds only `hbstudio.exe`.
 
 - The script checks the shell first, as `env` does, and builds through `tools\cargo.ps1` or `tools\cargo.cmd` (`build --release --locked`; in the multi-worktree arrangement, the same build slots). It works in a source bundle without `.git` too.
 - Each run lays out `target\app\` anew and removes nothing outside it. When the build fails, or the tree lacks a notice or `third-party\`, the folder is left as it was; the last line says why, and the exit code is not 0.
-- The debugger drivers `hbs-driver-gdb.exe` and `hbs-driver-t32.exe` are not in it: they run only from the folder of a debugger pack that lists them.
+- A dev build's folder holds `DEV-BUILD.txt`, which says so: it is not for distribution. A run without `dev` lays the folder out anew, without that file.
+- The debugger drivers `hbs-driver-gdb.exe` and `hbs-driver-t32.exe` are not beside `hbs.exe`: they run only from the folder of a debugger pack that lists them. Each comes in its pack template; copy that folder into a project's `.hbstudio\packs\`, declare the target in its `target.toml` and allow it in the pack manager (the manual's [디버거 팩](docs/manual/README.md#디버거-팩), debugger packs).
+- To take the app to another PC, `.\ops\package-app.ps1` (`ops\package-app.cmd`) lays out a release build and packs it into `target\dist\hbstudio-<version>.zip` with its SHA-256 in `hbstudio-<version>.zip.sha256`; the version is that of `[workspace.package]` in `Cargo.toml`. It unpacks the ZIP into an empty folder and checks the files and `hbs.exe help` there. There is no installer and no signature ([`tools/README.md`](tools/README.md), Portable ZIP).
 
 From there, the manual's [빠른 시작](docs/manual/README.md#빠른-시작) (quick start) walks through the first run; from the command line, `target\app\hbs.exe` runs the example of [A first test](#a-first-test).
 

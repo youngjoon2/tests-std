@@ -55,74 +55,58 @@ fn rig(cx: &mut TestAppContext, name: &str) -> Rig {
 /// `fixtures/s2/digests/registry.txt` gives it, over the frozen std 0.3.0 product place (its
 /// `relay@1` lets a role name the safe position `open` or `closed`, no default).
 fn relay_rig(cx: &mut TestAppContext, name: &str) -> Rig {
-    rig_of(
-        cx,
-        name,
-        &[
-            (
-                "std/pack.toml",
-                include_bytes!("../../../../fixtures/s4/frozen-product/packs/std/pack.toml"),
-            ),
-            (
-                "std/types/can.type.toml",
-                include_bytes!(
-                    "../../../../fixtures/s4/frozen-product/packs/std/types/can.type.toml"
-                ),
-            ),
-            (
-                "std/types/console.type.toml",
-                include_bytes!(
-                    "../../../../fixtures/s4/frozen-product/packs/std/types/console.type.toml"
-                ),
-            ),
-            (
-                "std/types/debugger.type.toml",
-                include_bytes!(
-                    "../../../../fixtures/s4/frozen-product/packs/std/types/debugger.type.toml"
-                ),
-            ),
-            (
-                "std/types/raw.type.toml",
-                include_bytes!(
-                    "../../../../fixtures/s4/frozen-product/packs/std/types/raw.type.toml"
-                ),
-            ),
-            (
-                "std/types/relay.type.toml",
-                include_bytes!(
-                    "../../../../fixtures/s4/frozen-product/packs/std/types/relay.type.toml"
-                ),
-            ),
-            (
-                "std/types/supply.type.toml",
-                include_bytes!(
-                    "../../../../fixtures/s4/frozen-product/packs/std/types/supply.type.toml"
-                ),
-            ),
-        ],
-        &[
-            (
-                "hbstudio.toml",
-                include_bytes!("../../../../fixtures/s2/example/hbstudio.toml"),
-            ),
-            (
-                ".hbstudio/packs/acme.relay8/pack.toml",
-                include_bytes!(
-                    "../../../../fixtures/s2/example/.hbstudio/packs/acme.relay8/pack.toml"
-                ),
-            ),
-            (
-                ".hbstudio/packs/acme.relay8/relay8.driver.toml",
-                include_bytes!(
-                    "../../../../fixtures/s2/example/.hbstudio/packs/acme.relay8/relay8.driver.toml"
-                ),
-            ),
-        ],
-        Some(
-            br#"{"store_revision":1,"admissions":[{"pack_name":"acme.relay8","pack_version":"0.1.0","pack_place":"project","listed_digest":"sha256:fb83c270307ec430c5da10dc8524d5acae4818cc004d8c4bf8d6e6c522563e05","interpreter_path":null}]}"#,
-        ),
-    )
+    rig_of(cx, name, &FROZEN_STD, &RELAY_PROJECT, Some(RELAY_TRUST))
 }
+/// The frozen std 0.3.0 product place of [`relay_rig`] (its types include `debugger@1`).
+const FROZEN_STD: [(&str, &[u8]); 7] = [
+    (
+        "std/pack.toml",
+        include_bytes!("../../../../fixtures/s4/frozen-product/packs/std/pack.toml"),
+    ),
+    (
+        "std/types/can.type.toml",
+        include_bytes!("../../../../fixtures/s4/frozen-product/packs/std/types/can.type.toml"),
+    ),
+    (
+        "std/types/console.type.toml",
+        include_bytes!("../../../../fixtures/s4/frozen-product/packs/std/types/console.type.toml"),
+    ),
+    (
+        "std/types/debugger.type.toml",
+        include_bytes!("../../../../fixtures/s4/frozen-product/packs/std/types/debugger.type.toml"),
+    ),
+    (
+        "std/types/raw.type.toml",
+        include_bytes!("../../../../fixtures/s4/frozen-product/packs/std/types/raw.type.toml"),
+    ),
+    (
+        "std/types/relay.type.toml",
+        include_bytes!("../../../../fixtures/s4/frozen-product/packs/std/types/relay.type.toml"),
+    ),
+    (
+        "std/types/supply.type.toml",
+        include_bytes!("../../../../fixtures/s4/frozen-product/packs/std/types/supply.type.toml"),
+    ),
+];
+/// The example project with its pack `acme.relay8` of [`relay_rig`].
+const RELAY_PROJECT: [(&str, &[u8]); 3] = [
+    (
+        "hbstudio.toml",
+        include_bytes!("../../../../fixtures/s2/example/hbstudio.toml"),
+    ),
+    (
+        ".hbstudio/packs/acme.relay8/pack.toml",
+        include_bytes!("../../../../fixtures/s2/example/.hbstudio/packs/acme.relay8/pack.toml"),
+    ),
+    (
+        ".hbstudio/packs/acme.relay8/relay8.driver.toml",
+        include_bytes!(
+            "../../../../fixtures/s2/example/.hbstudio/packs/acme.relay8/relay8.driver.toml"
+        ),
+    ),
+];
+/// The trust record that allows `acme.relay8` for its listed digest.
+const RELAY_TRUST: &[u8] = br#"{"store_revision":1,"admissions":[{"pack_name":"acme.relay8","pack_version":"0.1.0","pack_place":"project","listed_digest":"sha256:fb83c270307ec430c5da10dc8524d5acae4818cc004d8c4bf8d6e6c522563e05","interpreter_path":null}]}"#;
 /// A project folder of the files `project`, a product place of the files `product` (paths below
 /// each), a trust store holding `trust` when given, the registry over them and the station's
 /// hand-driven peer; the wizard writes into an empty `workspace` folder.
@@ -939,6 +923,178 @@ fn a_body_lower_than_its_rows_shows_the_kit_bar(cx: &mut TestAppContext) {
         frame.track.top() >= body.top() && frame.track.bottom() <= body.bottom(),
         "{frame:?} outside {body:?}"
     );
+}
+
+/// The relay rig with the debugger pack template `templates/rsp_debugger` copied into the
+/// project's pack place under its pack id, as the manual and the guidance say, a stand-in for
+/// the driver beside it, and no trust record for it.
+fn debugger_rig(cx: &mut TestAppContext, name: &str) -> Rig {
+    let mut project = RELAY_PROJECT.to_vec();
+    project.extend([
+        (
+            ".hbstudio/packs/example.rsp_debugger/pack.toml",
+            include_bytes!("../../../../templates/rsp_debugger/pack.toml").as_slice(),
+        ),
+        (
+            ".hbstudio/packs/example.rsp_debugger/target.toml",
+            include_bytes!("../../../../templates/rsp_debugger/target.toml").as_slice(),
+        ),
+        (
+            ".hbstudio/packs/example.rsp_debugger/hbs-driver-gdb.exe",
+            b"stand-in for hbs-driver-gdb.exe".as_slice(),
+        ),
+    ]);
+    rig_of(cx, name, &FROZEN_STD, &project, Some(RELAY_TRUST))
+}
+
+fn guidance(
+    v: &mut VisualTestContext,
+    wizard: &Entity<BenchSetupWizard>,
+) -> Option<(String, String)> {
+    v.update(|_, cx| {
+        wizard
+            .read(cx)
+            .debugger
+            .as_ref()
+            .map(|g| (g.word.to_string(), g.install.to_string()))
+    })
+}
+
+/// Whether the wizard draws the guidance now.
+fn guidance_drawn(v: &mut VisualTestContext) -> bool {
+    v.update(|w, cx| w.draw(cx).clear(cx));
+    v.debug_bounds("bench-setup-debugger-pack").is_some()
+}
+
+/// ONB-2 (IMP-003): the type the product's debugger pack templates implement (`debugger@1`, of
+/// the frozen std) while no pack declares a driver of it. The Driver step offers no driver and
+/// shows, in the window's language, the fixed word `디버거 팩 없음` / `No debugger pack` with
+/// how to install a template of the app folder; [Next] refuses with the word, empty or with a
+/// name typed. The same wizard on `relay@1`, whose driver the project's pack declares, shows no
+/// guidance, and the guidance is drawn on the Driver step only. Catches guidance that is
+/// missing, names another place, shows for a type that has a driver, stays in the old language
+/// after the language changes, or is not drawn.
+#[gpui::test]
+fn the_driver_step_says_no_debugger_pack_and_how_to_install_one(cx: &mut TestAppContext) {
+    let rig = relay_rig(cx, "bench-wizard-debugger");
+    let (wizard, mut v) = open(cx, &rig);
+    let korean = (
+        "디버거 팩 없음".to_owned(),
+        "설치: 앱 폴더의 템플릿 하나를 프로젝트의 .hbstudio\\packs\\ 아래 팩 id의 폴더로 복사하고(templates\\rsp_debugger\\ → example.rsp_debugger\\ · GDB 원격 서버, templates\\t32_debugger\\ → example.t32_debugger\\ · TRACE32), target.toml에 타깃을 적고 팩 관리자에서 허용하세요. 그 드라이버의 장비는 이 마법사가 고르지 않으니 벤치 파일에 적으세요(설명서 「디버거 팩」)".to_owned(),
+    );
+    let english = (
+        "No debugger pack".to_owned(),
+        "To install: copy a template of the app folder to the folder of its pack id below the project's .hbstudio\\packs\\ (templates\\rsp_debugger\\ → example.rsp_debugger\\ · GDB remote server, templates\\t32_debugger\\ → example.t32_debugger\\ · TRACE32), declare the target in target.toml and allow the pack in the pack manager; then write the device of its driver in the bench file, which this wizard does not offer (manual, \"Debugger packs\")".to_owned(),
+    );
+
+    // A type with a driver: no guidance.
+    type_in(&mut v, &wizard, SetupField::Type, "relay@1");
+    next(&mut v, &wizard);
+    assert_eq!(step(&mut v, &wizard), SetupStep::Driver);
+    assert_eq!(guidance(&mut v, &wizard), None);
+    assert!(!guidance_drawn(&mut v));
+
+    // The debugger type with no driver: nothing offered, the word and the way, drawn.
+    v.update(|w, cx| wizard.update(cx, |s, cx| s.back_to(SetupStep::Type, w, cx)));
+    type_in(&mut v, &wizard, SetupField::Type, "debugger@1");
+    next(&mut v, &wizard);
+    assert_eq!(step(&mut v, &wizard), SetupStep::Driver);
+    assert!(offers(&mut v, &wizard, SetupField::Driver).is_empty());
+    assert_eq!(guidance(&mut v, &wizard), Some(korean.clone()));
+    assert!(guidance_drawn(&mut v));
+    for typed in ["", "example.rsp_debugger"] {
+        type_in(&mut v, &wizard, SetupField::Driver, typed);
+        next(&mut v, &wizard);
+        assert_eq!(step(&mut v, &wizard), SetupStep::Driver);
+        assert_eq!(
+            message(&mut v, &wizard),
+            "드라이버 · 쓸 수 없음(디버거 팩 없음)"
+        );
+    }
+
+    // The window's language changes: the guidance follows at once, and [Next] says the same.
+    v.update(|_, cx| {
+        let look = wizard.read(cx).look.clone();
+        look.update(cx, |a, cx| a.set_language(UiLanguage::English, cx));
+    });
+    v.run_until_parked();
+    assert_eq!(guidance(&mut v, &wizard), Some(english));
+    assert!(guidance_drawn(&mut v));
+    next(&mut v, &wizard);
+    assert_eq!(
+        message(&mut v, &wizard),
+        "Driver · Unavailable (No debugger pack)"
+    );
+
+    // Back on the type step the guidance is not drawn.
+    v.update(|w, cx| wizard.update(cx, |s, cx| s.back_to(SetupStep::Type, w, cx)));
+    assert!(!guidance_drawn(&mut v));
+}
+
+/// ONB-2: with the template copied into the project's pack place as the guidance says (and not
+/// yet allowed on this PC), a pack of the registry declares a driver of the debugger type: no
+/// `디버거 팩 없음`. Its driver is an executable driver, which the wizard's list does not hold
+/// (the guidance sends the device to the bench file), so the list stays empty and [Next] asks
+/// for a driver as before. Catches guidance that stays while a debugger pack is there, and a
+/// pack the registry did not read (the case would then prove nothing).
+#[gpui::test]
+fn a_copied_debugger_template_ends_the_missing_pack_guidance(cx: &mut TestAppContext) {
+    let rig = debugger_rig(cx, "bench-wizard-debugger-pack");
+    let (wizard, mut v) = open(cx, &rig);
+    let read = v.update(|_, cx| {
+        let registries = wizard.read(cx).services.registries.read(cx);
+        let state = registries.state();
+        let RegistryState::Ready(ready) = state.as_ref() else {
+            return None;
+        };
+        ready
+            .snapshot()
+            .registry
+            .packs()
+            .iter()
+            .find(|p| p.id.as_str() == "example.rsp_debugger")
+            .map(|p| (p.selected, p.state, p.drivers.len()))
+    });
+    assert_eq!(read, Some((true, hbs_catalog::PackState::NotEnabled, 1)));
+    type_in(&mut v, &wizard, SetupField::Type, "debugger@1");
+    next(&mut v, &wizard);
+    assert_eq!(step(&mut v, &wizard), SetupStep::Driver);
+    assert_eq!(guidance(&mut v, &wizard), None);
+    assert!(!guidance_drawn(&mut v));
+    assert!(offers(&mut v, &wizard, SetupField::Driver).is_empty());
+    next(&mut v, &wizard);
+    assert_eq!(step(&mut v, &wizard), SetupStep::Driver);
+    assert_eq!(message(&mut v, &wizard), "드라이버 선택 필요");
+}
+
+/// The guidance names the debugger pack templates the repository ships: each folder of
+/// [`DEBUGGER_TEMPLATES`] holds a template of that pack id that implements [`DEBUGGER_TYPE`].
+/// Catches a template renamed or given another id or type while the guidance still sends people
+/// to the old one.
+#[test]
+fn the_guidance_names_the_shipped_debugger_templates() {
+    let manifests = [
+        (
+            "rsp_debugger",
+            include_str!("../../../../templates/rsp_debugger/pack.toml"),
+        ),
+        (
+            "t32_debugger",
+            include_str!("../../../../templates/t32_debugger/pack.toml"),
+        ),
+    ];
+    assert_eq!(
+        DEBUGGER_TEMPLATES.map(|t| t.0),
+        manifests.map(|m| m.0),
+        "the guidance and the templates name the same folders, in this order"
+    );
+    for ((folder, id, ..), (_, manifest)) in DEBUGGER_TEMPLATES.iter().zip(manifests) {
+        assert!(manifest.contains(&format!("\nid = \"{id}\"\n")), "{folder}");
+        assert!(
+            manifest.contains(&format!("\nimplements = [\"{DEBUGGER_TYPE}\"]\n")),
+            "{folder}"
+        );
+    }
 }
 
 /// The numbered segment must have room for its whole label in each window language.
