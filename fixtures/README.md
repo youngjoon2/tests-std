@@ -783,4 +783,48 @@ AI 조작 통로의 손 기준이다. 계약 59(`docs/interfaces/hbs_control_mcp
 | `agent-started.run.jsonl` | 머리의 `record` 4 | 머리에 `started_by`가 든 기록. `fixtures/s9/operator/answered.run.jsonl`의 머리에 멤버 하나를 손으로 더했고 본문은 그 파일과 바이트로 같다 |
 
 - 값: 경로는 가짜 `C:\EXAMPLE\…`, 에이전트 이름은 `example-agent`, 벤치는 `desk1`, 프로젝트는 `example`, `bench_a`다(규칙 6).
+
+## 2단계 개선의 폴더 (`fixtures/s11/`)
+
+개선 계획 2단계(IMP-009, 005, 008)의 기준이다. 계약 변경 꾸러미 P2-C가 손으로 썼다([ADR 0057](../docs/adr/0057-local-bench-layer.md), [0058](../docs/adr/0058-run-suites.md), [0059](../docs/adr/0059-calc-code-commands.md)). 모두 UTF-8, LF, BOM 없음이고, 시험 대상 코덱이 낸 것을 옮기지 않았다(규칙 2). 다이제스트는 `Get-FileHash -Algorithm SHA256`으로, 실행 입력 다이제스트는 해시한 글을 꾸러미 worktree의 `target\` 아래에 써서 같은 도구로 셌다. 파일마다의 뜻과 그것을 보는 시험은 주인 계약의 절에 있다.
+
+### s11/bench_layers (ADR 0057, `hbs_bench.md` 33절)
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `desk3.bench.toml` | `schema = 2` | 공용 층. `psu1`, `relay1`, `con1`에 주소가 없다 |
+| `desk3.bench.local.toml` | `schema = 1`(로컬 층) | 받는 로컬 층: `psu1`의 `address`·`expect`, `relay1`의 `address`·`settings` |
+| `layered.cases` | 첫 줄 `hbs-bench-layers 1` | 두 층을 합친 기대 값과 층: `<장비>\|<키>\|<층>\|<값>`. 층은 `shared`, `local`, 두 층 모두 없는 `address`는 `none`(그 장비는 `쓸 수 없음(주소 없음)`). 값의 표는 `키=값`을 쓴 차례로 `,`로 잇는다 |
+| `example/desk3.bench.local.toml` | `schema = 1` | 설계 14장의 로컬 층 블록과 바이트로 같다. `fixtures/s2/example/benches/desk3.bench.toml`(`schema = 1`) 위에 놓인다 |
+| `refused/<경우>/desk3.bench.local.toml`, `expected.diag` | `hbs-diag 1` | 거부하는 로컬 층 여섯: `driver`(장비의 `driver`), `wiring`(뿌리의 `[wiring]`), `unknown_device`(공용 층에 없는 장비), `bench_name`(`bench`가 다름), `unknown_key`(모르는 키), `schema`(판 2) |
+| `control.lines` | `hbs-lines 1 control` | 엔진 제어의 몸: `bench_local`이 있는 입력, 없는 입력, 출처 `bench_local`의 주소 근거, 주소 없음의 근거, 출처 `bench_local`의 신원 근거, `bench_local_mismatch` 오류 |
+
+### s11/suites (ADR 0058, `hbs_bench.md` 34절)
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `project/suites/nightly.suite.toml`, `project/suites/common.hbt` | `schema = 1` | 받는 묶음: 범위 `common.hbt`(준비 `main.set`, 정리 `main.off`), `stop_on = ["fail"]`, 항목 `../tests/fail_current.hbt`와 `../tests/pass.hbt`. 시험은 `project/`에 `fixtures/s1/project/`의 `tests/`와 `duts/`를 더해 프로젝트를 짓는다 |
+| `nightly.run.jsonl` | 머리의 `record` 5 | 그 묶음을 `hbs run --suite suites/nightly.suite.toml --dut duts/board_a.dut.toml --simulated`가 쓰는 기록(가린 머리). 첫 테스트가 실패해 둘째는 `not_run`(`suite_stopped`)이다. 첫 테스트의 줄은 `fixtures/s2/runs/a_fail_current.run.jsonl`의 줄과 `n`만 다르다. 종료 코드는 1이다 |
+| `refused/*.suite.toml`, `*.diag` | `hbs-diag 1` | 거부하는 묶음: `stop_word`(`stop_on`의 모르는 낱말), `duplicate_entry`(같은 파일 두 번), `name`(파일 이름과 다른 `name`), `path_form`(`\` 경로), `scope_test`(범위 파일 `scope_test.hbt`에 `test`가 있다: 계획의 진단, 범위는 `.hbt`의 것) |
+| `start.lines` | `hbs-lines 1 control` | `run.start`의 몸 넷: 받는 묶음의 시작, `test_inputs`가 든 시작(읽기의 거부), 선택이 비지 않은 시작(엔진의 `usage`), 항목과 다른 `tests`(엔진의 `usage`) |
+
+### s11/calc (ADR 0059, `hbs_catalog.md`의 「계산 코드 명령 팩 `calc`」)
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `pack.toml` | 매니페스트(`host_api = "^1"`) | 제품 팩 `calc`의 매니페스트: 받는 넓힌 선언 열둘. 꾸러미 CALC-N2가 `packs/calc/pack.toml`로 바이트 그대로 싣는다 |
+| `calc.vectors.toml` | `schema = 1` | 손 계산 벡터(`[[case]]`: `command`, `args`, `outputs` 또는 `failed`). 꾸러미 CALC-N2가 `packs/calc/vectors/calc.vectors.toml`로 바이트 그대로 싣는다 |
+| `refused/*.pack.toml`, `*.diag` | `hbs-diag 1` | 거부하는 선언 다섯: `two_kinds`(`unit`과 `type`), `like_unknown`(없는 인자를 따름), `computed_roles`(계산 출력과 역할·효과), `computed_mixed`(계산과 측정 출력), `output_type`(모르는 타입 낱말) |
+| `calc.transcript` | `hbs-transcript 1` | 묶음 D의 손 대화록: 계산한 차(시각 없는 출력)와 0 나눗셈의 실패(`detail`) |
+| `variants.lines` | `hbs-lines 1 bundle D` | 묶음 D의 몸: 받는 계산 출력 넷과 실패, 거부하는 꼴 셋(시각이 든 계산 출력, 시각이 없는 측정 출력, `done`의 `detail`), 계산 명령의 콜백과 그 거부 답 |
+| `calc.hbt`, `calc.run.jsonl` | 머리의 `record` 5 | `calc.abs_diff`로 판정하는 테스트와 그 시뮬레이션 기록. 머리의 `@REGISTRY@`, `@INPUT@`, `@CALC_PACK@`는 자리 표시다: 제품 자리의 `calc` 팩 다이제스트는 빌드한 실행 파일이 덮으므로 시험이 실제 값을 자리 표시로 바꿔 견준다 |
+
+### s11/record5 (`hbs_record.md`의 「기록 판 5」)
+
+| 파일 | 판, 꼴 | 무엇 |
+|---|---|---|
+| `v5.lines` | `hbs-lines 1 record` | 판 5의 줄 가운데 위 기록에 없는 꼴: 두 층의 입력과 장비마다의 층이 든 벤치 실행의 머리, 흐름 `suite_setup_failed`, 계획 값만 받은 계산(`from` `[]`), 계산 값의 이름 복사, 약한 근원의 판정 불가 |
+| `record-version.cases` | 첫 줄 `hbs-record-version 2` | 판 1·3·4·5의 머리 앞부분 |
+
+- 값: 주소는 `192.0.2.x`, `localhost`, 시리얼은 `EXAMPLE01xx`, USB 식별은 `FFFF:000n`이다(규칙 6).
 - 읽는 시험: `hbs_control_mcp`의 `tests/control_mcp.rs`가 모든 파일의 꼴을 본다(JSON-RPC의 차례와 취소, 도구 목록이 `hbs_wire::operate::OPERATIONS`와 같음, 도구 결과의 글이 앱의 답과 같음, `! card` 줄이 상태·승인의 두 축이고 그 끝이 다음 답과 같음, 표와 인사의 비밀, 기록과 시작의 `started_by`). 서버·앱 쪽 끝·모델·조립의 바이트와 차례는 구현 꾸러미(AIC-C 계획의 W, M, A, R, P)가 이 파일로 본다.

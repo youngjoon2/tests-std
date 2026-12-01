@@ -1,0 +1,6 @@
+schema = 1
+bench = "desk3"
+
+[device.relay1]
+address = "serial:usb=FFFF:0001:EXAMPLE0001"
+channel = 3

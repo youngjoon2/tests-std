@@ -1,0 +1,6 @@
+schema = 1
+name = "stop_word"
+stop_on = ["warn"]
+
+[[entry]]
+file = "../tests/pass.hbt"

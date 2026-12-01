@@ -1,0 +1,2 @@
+hbs-diag 1
+5:1 error structure local-key-not-allowed 42..48

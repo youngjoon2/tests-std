@@ -1483,6 +1483,86 @@ pub mod started_by {
   - 낱말은 `hbs_schema`의 `StatusWord`다: `StartedByAnAiAgent`(ux 3의 「시작 · AI 에이전트」), 승인 축의 셋, 모르는 철자의 `ValueUnknownToThisVersion`. 모르는 철자의 행 머리(`시작` / `Started`)는 `StartedByAnAiAgent`의 ` · ` 앞이다(FB-2). 이름은 기록의 철자(`claude`)가 아니다.
   - 시험: `src/started_by.rs`의 `the_words_of_who_started_the_run_are_ux_3s_and_only_proceeding_without_approval_warns`(손으로 적은 아홉 값과 모르는 철자, 두 언어, `warns`). 세 길의 바이트가 전과 같음은 `hbs_view_results`의 `tests/results/started_by.rs`, `hbstudio`의 `assembly_operate.rs`의 `the_run_panels_started_by_row_keeps_its_words_and_icon`, `hbs_cli`의 `src/export.rs`의 `the_note_of_who_started_the_run_is_the_results_row_after_the_export_head`와 `tests/aic_cli`가 본다.
 
+### 기록 판 5: 로컬 벤치 층, 실행 묶음, 계산 출처 (계약 변경 P2-C, ADR 0057·0058·0059)
+
+2단계 개선의 기록 몫을 판 하나로 모은다(계획 `IMP\plan.md` 6절: 3단계의 세션·집계·아티팩트·비밀은 판 6). 바이트는 `hbs_wire.md`의 「P2-C」, 손 기준은 `fixtures/s11/`이다.
+
+**판.** `RECORD_VERSION`은 5가 된다. 올리는 것은 물결 2에서 판 5의 멤버를 처음 쓰는 구현 꾸러미다(LB-N, CALC-N1, SUITE-N1 가운데 먼저 병합하는 것): 그 꾸러미가 `RECORD_VERSION = 5`, `RECORD_VERSIONS_READ = [1, 2, 3, 4, 5]`, 판 1·3·4 기준을 쓰는 쪽과 견주는 시험의 머리 앞부분(`fixtures/s11/record5/record-version.cases`)을 바꾼다. 판 5는 내보낸 적이 없는 판이므로 뒤의 두 꾸러미가 같은 판에 자기 몫을 더한다(FX-CLI5의 전례). 이 계약 꾸러미의 코드는 판 4를 쓴다: 손 기준과, 새 라벨의 타입과 철자만 있다(아래 「표면」).
+
+**판 1~4.** 기록과 기준 기록의 바이트는 그대로이고 지금처럼 접힌다. 판 5의 새 줄, 새 멤버, 새 철자는 판 1~4의 기록에 자리가 없다: `Misplaced`(머리의 것이면 `n: 0`). 판 5의 기록이 새 멤버를 하나도 쓰지 않으면(묶음도 로컬 층도 계산도 없는 실행) 그 본문의 바이트는 판 4의 것과 같고 머리의 `record`만 다르다.
+
+**철자 표.** 판 5가 4.3절의 닫힌 표에 더하는 것이다.
+
+| 라벨 | 더하는 철자 | 뜻 |
+|---|---|---|
+| `InputKind` | `bench bench_local suite suite_scope` | 벤치 실행의 공용 층 파일, 로컬 층 파일. 묶음 실행의 묶음 파일, 범위 파일 |
+| `ScopeKind` | `suite_setup suite_teardown` | 묶음 범위의 준비와 정리 |
+| `Flow` | `suite_setup_failed` | 묶음 준비가 실패해 본문에 들지 않은 테스트(`file_setup_failed`와 같은 꼴) |
+| `NotRunReason` | `suite_stopped` | `stop_on`이 멈추게 한 뒤에 남은 선택 테스트. 그 끝을 적은 줄은 `suite_stop`이다(`has_own_line`) |
+| `ScopeSeg`(경로 마디) | `suite` | 묶음 범위의 줄의 첫 마디: `["suite","setup"]`, `["suite","teardown"]`과 그 아래 `call:<줄>`, `iter:<i>` |
+| `Origin`(`hbs_schema`) | `computed` | 계산 값의 출처(ADR 0059). 사다리(`rank`) 밖이다 |
+| `BenchLayer`(새 라벨, `hbs_schema`) | `shared local` | 벤치 값을 쓴 층(ADR 0057). 벤치 모델(`hbs_bench::local`)과 같은 표다 |
+| `StopOn`(새 라벨, `hbs_schema`) | `fail inconclusive error` | 묶음의 중단 정책 |
+
+**머리.**
+
+| 멤버 | 자리 | 뜻 |
+|---|---|---|
+| `inputs[]`의 `bench`, `bench_local` | 벤치 실행: `dut` 사슬 뒤, `import` 앞. `bench` 하나, 로컬 층이 있으면 `bench_local` 하나 | 공용 층과 로컬 층의 정확한 바이트(입력 저장소). 실행 입력 다이제스트에는 들지 않는다(`hbs_files.md` 41.3) |
+| `inputs[]`의 `suite`, `suite_scope` | 묶음 실행: 맨 앞. `suite` 하나, 범위가 있으면 `suite_scope` 하나 | 묶음 파일과 범위 파일. 범위 파일의 `import` 닫힘은 `import`로 테스트 파일들의 닫힘 앞에 든다. 실행 입력 다이제스트에 든다 |
+| `bench.devices[].layer?` | `reported` 뒤 | 객체 `{address?, unit?, expect?, settings?}`(이 차례). 값이 있는 키마다 그 층(`shared`, `local`). 판 5의 벤치 실행에는 장비마다 있다. 없으면 판 5 앞의 기록이다 |
+| `suite?` | 머리의 끝(`started_by?` 뒤) | `{name, in, stop_on}`. `name`은 묶음의 이름, `in`은 묶음 파일의 다이제스트(`inputs`의 `suite`와 같다), `stop_on`은 낱말 목록(비어도 `[]`로 있다). 묶음 실행에만 있다 |
+
+**새 줄.**
+
+| `k` | 멤버 | 타입과 뜻 |
+|---|---|---|
+| `suite_stop` | `step`, `verdict`, `at`, `clock` | `SuiteStopEvent`. 판정이 `stop_on`에 드는 테스트가 끝났다. `step`은 그 테스트의 단계(`[file, test:<k>]`), `verdict`는 그 테스트의 판정 철자(`fail`, `inconclusive`, `error`), `at`·`clock`은 엔진 시계다. 그 테스트의 `leave` 바로 뒤에 쓴다 |
+
+**줄의 새 멤버.**
+
+| `k` | 바뀐 것 | 뜻 |
+|---|---|---|
+| `command_value` | `origin?` 뒤에 `from?` | 출처가 `computed`일 때만 있다: 인자의 근원 출처 `[{arg, origin}]` |
+| `let` | `origin` 뒤에 `computed_from?` | 출처가 `computed`일 때만 있다. 꼴은 `from`과 같다. `let`의 `from`은 이름 복사의 근원 이름(판 2)이라 같은 이름을 쓰지 않는다. 계산 값의 `let`에는 `evidence`와 `clock`이 없다(계산 값에는 장비의 시각이 없다) |
+| `verdict` | `origin?` 뒤에 `computed_from?` | 판정한 값의 출처가 `computed`일 때만 있다. 그 줄에는 `window`, `evidence`, `clock`이 없고 `samples`는 1이다 |
+
+- **근원의 목록.** 원소는 `{arg, origin}`이고 인자의 선언 차례다. 출처가 있는 값을 받은 인자만 든다(리터럴, `$dut.` 값, 반복 변수는 출처가 없다). 계산 값을 받은 인자는 그 값의 근원들로 푼다: 한 인자에 원소가 여럿일 수 있고, 한 인자 안의 차례는 `hbs_schema::Origin`의 철자 표의 차례이며, 같은 (인자, 출처)는 한 번이다. 그래서 `computed`는 원소의 `origin`이 되지 않는다. 출처 있는 인자가 하나도 없으면 `[]`다.
+- **약한 근원.** 근원에 `unknown`이나 `commanded_unconfirmed`가 있는 값의 조건은 참도 거짓도 아니다: 판정 불가(`weak_origin`). 그 판정 줄에는 값이 없고 `origin` `computed`와 `computed_from`이 있다(5.2절의 「판정 불가」: 약한 근거면 `origin`).
+- **이름 복사.** `let y = $x`의 `x`가 계산 값이면 `y`의 줄은 `from` `x`, `origin` `computed`, `computed_from`(그 값의 것 그대로)이다.
+
+**접기(판 5에서만).**
+
+1. `suite_stop`은 기록에 하나까지이고, 그 단계의 테스트의 `leave` 바로 뒤에 열린 범위 밖에서 선다. `verdict`는 그 테스트를 접은 판정과 같고 머리 `suite.stop_on`에 그 낱말이 있어야 한다. 어긋나면 `Misplaced`다. 결과는 `RunResult::suite_stop`이다.
+2. `not_run`의 `suite_stopped`는 `suite_stop` 뒤에만 선다(규칙 5를 넓힘). 그 테스트는 `미평가(묶음 중단)`이다.
+3. `suite_setup`·`suite_teardown` 범위와 경로 마디 `suite`는 머리에 `suite`가 있는 기록에만 선다. `suite_setup`은 어느 테스트의 `enter`보다 앞, `suite_teardown`은 모든 테스트의 `leave`(와 `not_run`) 뒤다. 묶음 준비의 실패는 `RunResult::suite_setup_failed`를 세우고, 그 뒤의 선택 테스트는 `enter`와 `leave` `suite_setup_failed`로 나가 `Error`(`suite_setup_failed`)다(`file_setup_failed`와 같은 규칙). 묶음 정리의 실패는 정리 실패다(`cleanup_failures`).
+4. 출처 `computed`의 줄에 그 근원 멤버(`from`, `computed_from`)가 없거나, 다른 출처의 줄에 있으면 `Misplaced`다. 접기는 값을 읽어 판정하지 않는다(6.4절).
+5. 머리의 `bench.devices[].layer`, `suite`, 입력 종류의 새 철자는 결과를 바꾸지 않는다(접기는 머리에서 판, 대상, `suite.stop_on`만 읽는다).
+
+**종료 코드(7절).** 판 5의 `not_run` `suite_stopped`는 2를 주지 않는다: 선언한 정책대로 끝난 실행이고 끊긴 실행이 아니다. 그래서 `stop_on = ["fail"]`이고 첫 테스트가 실패해 멈춘 묶음은 1이다. 그 밖의 규칙(4가 먼저, 그 밖의 `not_run`은 2)은 그대로다.
+
+**내보내기.** 판 번호는 그대로다(묶음 없는 기록의 바이트가 그대로다). 묶음 기록의 JUnit은 `<properties>`의 `dut_model` 뒤(시뮬레이션이 아니면 `dut_digest` 뒤)에 `<property>` 둘: `suite`(묶음 이름), `suite_digest`(묶음 파일의 다이제스트 글). CSV는 열을 더하지 않는다. `suite_stopped`의 돌지 않은 테스트는 다른 `not_run`처럼 한 행이다(`verdict` `not_evaluated`, `reason` `suite_stopped`, JUnit `skipped`). 계산 값을 결정한 줄의 `origin`은 `computed`다. 여러 기록을 한 보고서로 내는 것은 `hbs_cli.md`의 「실행 묶음」이다.
+
+**표면(이 꾸러미, 진짜 철자).**
+
+```rust
+// hbs_schema::BenchLayer { Shared, Local }: + Copy. ALL, as_str, parse: shared local (벤치 모델과 한 철자 표)
+// hbs_schema::StopOn { Fail, Inconclusive, Error }: ALL, as_str, parse, stops (hbs_bench.md 34.1)
+pub mod version5 {                                 // hbs_record::version5
+    pub struct DeviceLayers { pub address: Option<BenchLayer>, pub unit: Option<BenchLayer>,
+        pub expect: Option<BenchLayer>, pub settings: Option<BenchLayer> }        // 머리 장비의 `layer`. + Copy, Default
+    pub struct SuiteHeader { pub name: Name, pub input: Digest, pub stop_on: Vec<StopOn> }       // 머리의 `suite`
+    pub struct SuiteStopEvent { pub step: StepRef, pub verdict: Verdict, pub at: Nanos, pub clock: ClockName }
+    pub struct ComputedInput { pub arg: Name, pub origin: Origin }                // `from`, `computed_from`의 원소
+}
+```
+
+기존 타입의 멤버와 갈래(`Header::suite`, `DeviceIdentity::layer`, `EventBody::SuiteStop`, `InputKind`·`ScopeKind`·`Flow`·`NotRunReason`의 갈래, `CommandValue::from`, `LetEvent::computed_from`, `VerdictEvent::computed_from`, `RunResult::suite_stop`·`suite_setup_failed`)는 그 몫의 구현 꾸러미가 더한다: 지금 더하면 이 크레이트 밖의 구조체 식과 빠짐없는 `match`가 깨지고(「시작한 쪽」의 전례), 접기의 규칙 없이 갈래만 서기 때문이다. `hbs_schema::Origin::Computed`는 CALC-N1이 더한다.
+
+**손 기준.** `fixtures/s11/suites/nightly.run.jsonl`(묶음 실행), `fixtures/s11/calc/calc.run.jsonl`(계산, 머리의 자리 표시는 `fixtures/README.md`), `fixtures/s11/record5/v5.lines`(그 밖의 꼴), `fixtures/s11/record5/record-version.cases`.
+
+**시험(이 판).** `src/version5.rs`의 `the_spellings_of_version_5_are_the_contracts`(층이 없는 장비의 값, 멈춤 낱말), `hbs_schema`의 `src/label.rs`의 `each_bench_layer_reads_back`과 `each_stop_word_reads_back_and_stops_on_its_own_verdict_only`(새 라벨의 철자와 읽기, `stops`). 접기, 종료 코드, 내보내기의 시험은 그 몫의 구현 꾸러미가 쓴다: `tests/fold/mod.rs`의 판 5 읽기와 판 1~4의 `Misplaced`, `nightly.run.jsonl`의 결과와 종료 1, `v5.lines`의 줄마다의 접기.
+
 ## 내보내기 판 2 (FX-ENG1, FR-VER-13·GEN-X-08·GEN-R-18)
 
 `EXPORT_VERSION`은 2다. 판 1(아래 절)의 규칙은 그대로이고 아래를 더한다. 언어 옵션은 여전히 바이트에 영향을 주지 않는다.

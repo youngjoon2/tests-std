@@ -308,3 +308,14 @@ fn every_range_of_the_manifest_and_the_project_file_holds_its_value() {
         "\"=0.1.0\""
     );
 }
+
+/// Contract change P2-C (`hbs_bench.md` 33.7): design 14's local layer (TOML block 9, after the
+/// code command of block 8) is the hand file of `fixtures/s11/bench_layers/example/`, byte for
+/// byte. Catches a design block and its fixture that drift apart, and a block put before block
+/// 8 (the indices above would move).
+#[test]
+fn the_local_layer_of_design_14_is_its_fixture() {
+    const LOCAL: &str =
+        include_str!("../../../../fixtures/s11/bench_layers/example/desk3.bench.local.toml");
+    assert_eq!(LOCAL, design_block(9), "desk3.bench.local.toml");
+}

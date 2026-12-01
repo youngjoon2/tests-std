@@ -1,0 +1,5 @@
+schema = 1
+bench = "desk3"
+
+[wiring]
+main = "psu1.ch2"

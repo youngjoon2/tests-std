@@ -28,6 +28,7 @@
 | IO | `hbs_agent`, `hbs_knowledge_mcp` | ACP 클라이언트와 변경 제안, 조회 전용 지식 통로 |
 | IO | `hbs_control_mcp` | AI 조작 통로: 에이전트가 띄우는 stdio MCP 서버(실행 파일)와, 대화마다 앱이 여는 이름 있는 파이프의 앱 쪽 끝(`hbs_assist`가 쓴다). 판단은 앱이 한다([ADR 0045](../adr/0045-ai-agent-operates-the-app.md), 계약 59) |
 | 실행 파일 | `hbs_cli`(`hbs.exe`), `hbs_simhost`(`hbs-sim.exe`), `hbs_driver_std`, `hbs_driver_gdb`, `hbs_driver_t32` | 엔진과 CLI, 시뮬레이터 호스트, 기술 파일 실행기, GDB RSP 드라이버, TRACE32 드라이버 |
+| 실행 파일 | `hbs_cmd_calc`(`hbs-cmd-calc.exe`) | 제품 팩 `calc`의 계산 코드 명령 프로그램. 묶음 D를 stdio로 말하고 인자만으로 값을 낸다. 장비, 엔진, 저장소, 모델, UI에 닿지 않는다. 정규식 크레이트는 이 크레이트에만 있다([ADR 0059](../adr/0059-calc-code-commands.md)). 계층 표에는 계약 P2-C가 넣고 크레이트는 꾸러미 CALC-N2가 만든다 |
 | 모델 | `hbs_workspace` | 문서, 판, 선택, 파일 IO, 파생 계획, 레지스트리 공급, 설정 |
 | 모델 | `hbs_station` | 엔진 세션, 장비, 무장, 모니터, 수동 조작 |
 | 모델 | `hbs_runs` | 실행 제어, 결과, 디버그 연결 |
@@ -50,6 +51,7 @@
 6. `hbs_sim`과 `hbs_simhost`는 `hbs_driver_std`에 의존하지 않고, 쌍둥이 쪽은 기술 파일을 해석하지 않는다(`hbs_bench`의 기술 파일·템플릿 파서 모듈에 닿지 않는다). 둘은 `hbs_bench`에 의존하므로 크레이트 간선이 아니라 `api` 규칙이 이것을 본다. 그 규칙은 기술 파일 계약(35)의 행이 병합될 때 들어온다([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 O).
 7. `hbs_knowledge_mcp`는 규칙을 그대로 지킨다: 프로세스, 네트워크, 쓰기가 없다.
 8. `hbs_control_mcp`에는 프로세스 띄우기와 네트워크가 없다. 엔진, 장비, 에이전트, 모델, UI 크레이트에 닿지 않고, 앱에 닿는 길은 그 대화의 조작 통로(이름 있는 파이프)뿐이다. 앱 쪽에서 그것을 쓰는 것은 `hbs_assist`뿐이고, 조작을 하는 것은 사람의 명령과 같은 길의 조립이다([ADR 0045](../adr/0045-ai-agent-operates-the-app.md)). gate의 `reach` 규칙과 `api` 규칙 `control-mcp`가 본다.
+9. `hbs_cmd_calc`는 `hbs_schema`, `hbs_rpc`, `hbs_wire`에만 의존하고 장비, 엔진, 링크, 저장소, 모델, UI 크레이트에 닿지 않는다(`reach` 규칙). 정규식 크레이트 `regex`는 이 크레이트만 쓴다(`api` 규칙 `regex-only-in-calc`, [ADR 0059](../adr/0059-calc-code-commands.md)).
 
 **Rust 방식(Zed를 따른다).** `AGENTS.md` 11절에 적는다. 별도 검토가 붙는 꾸러미(장비 안전과 프로토콜에 닿는 크레이트)에서는 검토 에이전트가 확인하고, 그 밖의 꾸러미는 단계 끝마다 두는 단계 전체의 검토가 본다([ADR 0026](../adr/0026-light-process-and-stage-3-first.md)).
 

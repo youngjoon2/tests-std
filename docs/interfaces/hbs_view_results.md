@@ -213,3 +213,10 @@ impl ResultsView { pub fn set_path_guard(&mut self, guard: PathGuard); }
 ## 꾸러미 FU3-UI: 이력 행의 펼침 칸
 
 이력은 펼칠 일이 없는 기록의 목록이라 행에 펼침 칸이 없다(`TreeSource::reserve_chevron_space`가 `false`, `hbs_ui.md`의 「꾸러미 FU3-UI」). 행의 글은 행의 안쪽 여백에서 시작한다(견본의 이력 행. 앞에는 UI 14에서 시각이 26 DIP에서 시작했다, UIX의 G7②). 기록 쪽 트리는 그대로다. 시험: `tests/results/history_selection.rs`의 `a_history_row_starts_at_its_padding`.
+
+## P2-C · 항목별 묶음과 계산 출처 (계약 변경 P2-C, ADR 0058·0059)
+
+구현은 꾸러미 SUITE-G와 CALC-G다.
+
+- **항목별 묶음.** 묶음 실행의 결과는 항목마다 무리를 짓는다: 머리 `<항목의 파일>`, 그 아래 그 파일의 테스트. 묶음 중단의 줄(`suite_stop`)은 그 테스트 행 뒤에 `묶음 중단 · <판정>` / `Suite stopped · <verdict>`(`Warning`)로 보이고, 그 뒤의 돌지 않은 테스트는 `미평가(묶음 중단)`(`Info`)이다. 묶음 준비 실패는 테스트마다 `오류(묶음 준비 실패)`(`Error`)다.
+- **계산 출처.** 판정 행과 `let` 행의 출처 칸은 출처가 `computed`이면 `계산(<근원>에서)`이다(`hbs_runs.md`의 「P2-C」). 툴팁은 인자마다 근원을 줄로 보인다: `<인자> · <출처 낱말>`. 약한 근원의 판정 불가는 지금의 `판정 불가(약한 근거)` 그대로이고 툴팁이 약한 근원의 인자를 보인다.

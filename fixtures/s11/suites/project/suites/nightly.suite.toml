@@ -1,0 +1,10 @@
+schema = 1
+name = "nightly"
+scope = "common.hbt"
+stop_on = ["fail"]
+
+[[entry]]
+file = "../tests/fail_current.hbt"
+
+[[entry]]
+file = "../tests/pass.hbt"

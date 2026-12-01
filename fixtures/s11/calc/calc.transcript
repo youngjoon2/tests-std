@@ -1,0 +1,7 @@
+hbs-transcript 1 calc in a simulation run: a computed difference and a failed ratio on the pack's one connection
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"*"},"manifest_sha256":"@HASH@"}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"hbs-cmd-calc","version":"*"},"manifest_sha256":"@HASH@"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"command.run","params":{"command":"calc.abs_diff@1","args":{"a":{"value":"12","unit":"V"},"b":{"value":"11900","unit":"mV"}},"roles":{},"deadline_ms":5000}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"outcome":"done","outputs":{"value":{"value":"0.1","unit":"V","origin":"computed"}}}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"command.run","params":{"command":"calc.ratio@1","args":{"a":{"value":"1","unit":"V"},"b":{"value":"0","unit":"V"}},"roles":{},"deadline_ms":5000}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"outcome":"failed","outputs":{},"detail":"division_by_zero"}}

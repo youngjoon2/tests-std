@@ -1900,4 +1900,109 @@ Registry::from_static_declarations는 장비 타입·단위·고정 주판·명�
 
 선택한 팩이 선언한 CSV 명령 대응표를 순수 데이터로 제공한다. 별칭, 종류, 역할과 인자는 [CSV 형식 계약](scenario-csv.md)에 따른다.
 
+## 넓힌 코드 명령 (계약 변경 P2-C, ADR 0059)
+
+[ADR 0059](../adr/0059-calc-code-commands.md)의 레지스트리 몫이다. 매니페스트의 키는 `hbs_bench.md` 35절, 인자의 결합과 따르는 차원의 정적 검사는 `hbs_plan.md`의 「따르는 차원과 계산 출처」, 실행은 `hbs_engine.md`의 「계산 코드 명령」이다. 구현은 꾸러미 CALC-N1이다. 앞의 선언(고정 단위의 출력, 고정 차원의 인자, 장비의 출처)은 모두 같은 `CommandDef`로 묶인다.
+
+**인자 타입 낱말(코드 명령의 `params.<이름>.type`에서만).**
+
+| 낱말 | 뜻 | 확인 |
+|---|---|---|
+| `quantity` | 어느 차원이든 양 하나. 받은 값의 차원이 그 호출의 그 인자의 차원이다 | `range`와 `default`를 받지 않는다(차원이 정해지지 않았다): 있으면 `value-type` |
+| `like:<인자>` | `<인자>`가 받은 값과 같은 차원의 양 | `<인자>`가 그 명령의 인자가 아니거나, 양(`quantity`, `like:…`, 차원 낱말)의 인자가 아니거나, 자기 자신이거나, `like:`를 따라 고리를 이루면 `like-unknown`. `range`와 `default`를 받지 않는다 |
+
+그 밖의 낱말(차원 낱말, `int`, `bool`, `text`, `bytes`, `address`, `path`, `image`, `unit`, 열거 `(낱말|…)`)은 27절 그대로다. 두 낱말은 타입 파일과 그룹의 `param`에서는 낱말이 아니다(`value-type`): 따르는 차원은 코드 명령의 몫이다.
+
+**출력.**
+
+| 선언 | 출력의 타입 | 확인 |
+|---|---|---|
+| `unit = "<기호>"` | 그 단위의 차원의 양(지금 그대로) | `unit-unknown` |
+| `type`: `"int"`, `"bool"`, `"text"`, 열거 `"(낱말\|…)"` | 단위 없는 그 타입 | 다른 낱말은 `value-type`(범위는 `type`의 값) |
+| `like = "<인자>"` | 그 인자가 받은 값의 차원의 양. 단위는 팩이 그 차원 안에서 고른다 | 그 인자가 양의 인자가 아니면 `like-unknown` |
+| `like_unit = "<인자>"` | 그 `unit` 인자가 받은 단위의 양 | 그 인자의 타입이 `unit`이 아니면 `like-unknown` |
+| 넷 다 없음 | | `unit-missing`(지금 그대로) |
+
+**출처 `computed`.**
+
+- 한 명령의 출력은 모두 `computed`이거나 모두 아니다. 섞이면 `computed-mixed`(범위는 명령의 `id` 값)다.
+- `computed` 출력의 명령은 `roles`와 `effects`가 비어야 한다. 아니면 `computed-reaches-device`(범위는 `id` 값)다. 그런 명령은 장비에 닿는 길이 없으므로 효과 등급이 없고, 가드가 볼 호출이 없다.
+- `computed`는 출처의 사다리 밖이다(`Origin::rank`가 그것을 다른 출처와 견주지 않는다). 계산 출력의 대조는 같음이다(`hbs_engine.md`).
+- `class`는 지금처럼 `level`이나 `event`다. `calc`는 `level`을 쓴다.
+
+**진단(`CatalogKind`에 더하는 셋).**
+
+| 종류 | 심각도 | 층 | 범위 |
+|---|---|---|---|
+| `like-unknown` | error | binding | 따르는 인자를 쓴 값(`like:<인자>`의 `type` 값, 또는 출력의 `like`·`like_unit` 값) |
+| `computed-mixed` | error | binding | 명령의 `id` 값 |
+| `computed-reaches-device` | error | binding | 명령의 `id` 값 |
+
+**모델(CALC-N1).** `CodeParameter`와 `CodeOutput`(`code_command.rs`)이 넓힌 꼴을 지니고, `Param`에 따르는 차원(`Follow::AnyQuantity`, `Follow::Like(Name)`), `Output`에 출력의 꼴(`OutputShape::Fixed(Unit)`, `Typed(ValueType)`, `Like(Name)`, `LikeUnit(Name)`)이 더해진다. 이름은 그 꾸러미가 정하고 이 절에 적는다. 앞의 선언으로 지은 `CommandDef`의 값은 바뀌지 않는다.
+
+**손 기준.** `fixtures/s11/calc/pack.toml`(받는 선언 열둘, 다음 절), `refused/like_unknown.pack.toml`, `refused/computed_roles.pack.toml`, `refused/computed_mixed.pack.toml`, `refused/output_type.pack.toml`(이 절의 진단, `.diag`에 위치와 범위).
+
+## 계산 코드 명령 팩 `calc` (계약 변경 P2-C, ADR 0059)
+
+제품 팩 `calc`(`packs\calc\`, 판 `1.0.0`, `host_api = "^1"`, 라이선스 `MIT OR Apache-2.0`)와 그 프로그램 `hbs_cmd_calc`(`hbs-cmd-calc.exe`)의 계약이다. 매니페스트는 `fixtures/s11/calc/pack.toml`의 바이트 그대로이고 CALC-N2가 `packs/calc/pack.toml`로 싣는다(나열한 파일: `pack.toml`, `bin/hbs-cmd-calc.exe`, `vectors/calc.vectors.toml`). 제품 자리의 확인(기대 다이제스트)은 ONB-2가 정하는 길을 따른다: 실행 파일이 빌드마다 다르므로 std의 표처럼 고정한 다이제스트로 확인할 수 없다(CALC-N2가 그 길을 쓰고 이 절에 적는다).
+
+### 명령
+
+모든 명령은 `sim = "host_only"`이고 역할과 효과가 없으며 출력은 `value` 하나, 출처 `computed`, 부류 `level`이다.
+
+| id | 인자 | 출력 | 값 |
+|---|---|---|---|
+| `calc.diff@1` | `a: quantity`, `b: like:a` | like `a` | `a − b` |
+| `calc.sum@1` | `a: quantity`, `b: like:a` | like `a` | `a + b` |
+| `calc.abs_diff@1` | `a: quantity`, `b: like:a` | like `a` | `a − b`의 절댓값 |
+| `calc.scale@1` | `value: quantity`, `factor: ratio` | like `value` | `value × factor`(비율의 순수한 수: `150 %`는 1.5) |
+| `calc.ratio@1` | `a: quantity`, `b: like:a` | `%` | `a ÷ b × 100` |
+| `calc.power@1` | `voltage: voltage`, `current: current` | `W` | `voltage × current` |
+| `calc.resistance@1` | `voltage: voltage`, `current: current` | `ohm` | `voltage ÷ current` |
+| `calc.from_count@1` | `count: int`, `lsb: quantity` | like `lsb` | `count × lsb` |
+| `calc.bits@1` | `value: int`, `mask: int`, `shift: int`(범위 `0 .. 127`, 기본 `0`) | `int` | `(value AND mask) >> shift` |
+| `calc.matches@1` | `text: text`, `pattern: text` | `bool` | 정규식이 글의 어디든 맞으면 참 |
+| `calc.capture_number@1` | `text: text`, `pattern: text`, `unit: unit` | like_unit `unit` | 첫 맞음의 캡처 무리 하나를 십진수로 읽은 그 단위의 양 |
+| `calc.capture_int@1` | `text: text`, `pattern: text`, `base: (dec\|hex)`(기본 `dec`) | `int` | 첫 맞음의 캡처 무리 하나를 그 진법으로 읽은 정수 |
+
+### 수와 단위
+
+- 수는 `hbs_schema::Decimal`(가수 `i128`, 자릿수 `Decimal::MAX_SCALE`까지)과 정수 `i128`로 정확히 계산한다. 부동소수를 거치지 않는다. 담지 못하면 실패 `overflow`다.
+- **단위.** `diff`, `sum`, `abs_diff`의 결과는 `a`의 단위다: `b`를 `a`의 단위로 정확히 바꾼다(배율의 비가 유한 십진수여야 한다. `1 min`과 `1 s`는 `1 s`가 `1/60 min`이라 실패 `inexact_unit`). `scale`과 `from_count`의 결과는 그 양 인자(`value`, `lsb`)의 단위다. `ratio`, `power`, `resistance`는 기준 단위로 바꿔 계산하고 선언한 단위(`%`, `W`, `ohm`)로 낸다.
+- **온도.** 온도의 영점은 배율로 말할 수 없다(`hbs_schema.md` 4절). 단위가 다른 두 온도(`degC`와 `K`)의 `diff`, `sum`, `abs_diff`, 그리고 온도의 `scale`, `ratio`는 실패 `temperature`다. 같은 단위 두 온도의 차와 합은 된다.
+- **나눗셈.** `ratio`와 `resistance`는 유효숫자 12자리로 짝수 쪽 반올림이다. 0으로 나누면 실패 `division_by_zero`다.
+- **결과의 철자.** 값의 정규형이다: 소수부 끝의 0을 지우고, 소수부가 없으면 소수점이 없고, 0은 `0`이고 `-0`이 없다(`3.00`이 아니라 `3`, `21.50`이 아니라 `21.5`). 계산에는 사람이 쓴 자릿수가 없으므로 같은 계산이 같은 바이트를 낸다.
+- **비트.** `value`와 `mask`는 0 이상이어야 하고 `shift`는 0~127이다. 아니면 실패 `out_of_range`다.
+
+### 정규식
+
+- 크레이트는 `regex`다(선형 시간, 역참조와 둘러보기가 없다. 문법은 그 크레이트 판의 문법이다). 패턴은 코드 상수 크기 한도 안에서 컴파일한다. 컴파일하지 못하면 실패 `pattern_invalid`다.
+- `matches`는 맞음을 찾는다(양 끝을 고정하지 않는다: 언어의 `matches`와 다르다. 이름이 같은 까닭은 도움말이 적는다).
+- `capture_number`와 `capture_int`의 패턴은 캡처 무리가 정확히 하나여야 한다. 아니면 `pattern_invalid`다. 맞음이 없거나 그 무리가 맞음에 들지 않으면 `no_capture`다.
+- `capture_number`는 그 무리의 글을 `Decimal::parse`의 문법으로 읽는다(부호, 소수점. 앞자리 0은 받는다: 장비가 쓴 글이다). 아니면 `not_a_number`다.
+- `capture_int`는 `dec`이면 선택 부호와 십진 숫자, `hex`이면 선택 `0x`·`0X`와 16진 숫자(대소문자)다. 앞자리 0을 받는다. 아니면 `not_a_number`, `i128`에 담지 못하면 `overflow`다.
+
+### 실패와 그 까닭
+
+실패한 호출은 `outcome` `failed`, 빈 `outputs`, `detail`에 까닭 낱말 하나다(묶음 D의 「P2-C」). 낱말은 닫힌 표다: `overflow`, `division_by_zero`, `inexact_unit`, `temperature`, `out_of_range`, `pattern_invalid`, `no_capture`, `not_a_number`. 0, 빈 글, 거짓으로 바꾸지 않는다. 엔진은 그 줄을 이유가 보이는 오류로 남긴다(`let`이면 그 이름에 값이 없다).
+
+### 손 계산 벡터 (`command_vectors`)
+
+`fixtures/s11/calc/calc.vectors.toml`이 기준이고 CALC-N2가 `packs/calc/vectors/calc.vectors.toml`로 싣는다. 꼴(팩이 `command_vectors`로 나열하는 파일 모두의 꼴):
+
+| 키 | 값 | 뜻 |
+|---|---|---|
+| `schema` | 1 | 판 |
+| `[[case]]` | 표의 배열 | 사례 하나 |
+| `case.command` | 글 | 그 팩이 선언한 코드 명령의 id(`<이름>@<major>`) |
+| `case.args` | 표 | 인자 이름마다 묶음 D의 값 꼴(`{ value = "12000", unit = "mV" }`, `{ value = "3", as = "int" }`, `{ value = true, as = "bool" }`, `{ value = "…", as = "text" }`, `{ value = "mV", as = "unit" }`, 낱말 `{ value = "dec" }`) |
+| `case.outputs` | 표 | 기대한 출력 이름마다 같은 꼴의 값. 출처는 선언의 것(`calc`는 `computed`)이라 적지 않는다 |
+| `case.failed` | 글 | 기대한 실패의 까닭 낱말. `outputs`와 정확히 하나만 있다 |
+
+`hbs pack test`는 사례마다 `command.run` 하나를 보내고 답의 `outcome`, 출력의 값(바이트가 아니라 값의 철자: 정규형의 수, 단위 기호, `as`), 출처, 시각 없음, `detail`의 낱말을 견준다(`conformance.md`의 「손 계산 벡터」). 손 계산 벡터는 31개이고 명령마다 하나 이상이며 까닭 여덟 가운데 일곱(`overflow`는 손으로 쓸 수 있는 작은 사례가 없어 CALC-N2의 단위 시험이 본다)을 덮는다.
+
+### 시험(구현 꾸러미)
+
+CALC-N1: 넓힌 선언의 표마다 행마다, 받는 선언 열둘의 `CommandDef`, 거부 넷의 진단. CALC-N2: 벡터 모두 통과, 실패의 까닭, `calc.run.jsonl`과 같은 기록, EOF에서 스스로 끝남, 정규식 크레이트가 이 크레이트에만 있음(gate의 `regex-only-in-calc`).
+
 CsvCommand는 원문 선언의 바이트 range, names, kind, device, member, role, params와 생략이 선언된 CSV 키 집합 omit를 가진다. CsvKind는 Wait, Action, Event, LevelEnd이다. CsvRole은 None, Fixed(Name), Parameter(Name)이다. ManifestPart.csv_map은 Option<CsvMapFile>이고 CsvMapFile은 원문 text와 해석 결과 declarations를 가진다. CsvMap은 Result<Vec<CsvCommand>, Box<Diagnostic>>이다. decode_csv_map은 TOML Tree를 읽고 csv_diagnostic은 원문 범위와 두 언어의 오류를 묶는다. Registry::csv_commands가 주는 CsvCommands에서 entries와 errors를 읽고 named로 대소문자를 구분하지 않는 별칭을 찾는다. CsvLookup::Unresolved와 Conflict는 각각 제공자 없음과 복수 대응이다.

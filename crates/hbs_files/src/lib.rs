@@ -20,6 +20,7 @@
 //! This is the only crate that computes a digest (`docs/architecture/quality-rules.md` RS-8).
 //! The pure crates receive `Digest` values and trees.
 
+pub mod bench_layers;
 mod chain;
 mod codec;
 pub mod debugger_layout;

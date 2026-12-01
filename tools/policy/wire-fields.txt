@@ -253,3 +253,18 @@ make_safe
 # (`breakpoint.stops_at`), never by its bare name (package AIC-STALE).
 documents_outside
 stops_at
+
+# Contract change P2-C (ADR 0057-0059; hbs_wire.md, section P2-C): the record's lines of the
+# suite stop and of the computed inputs, the engine control refusal of a local bench layer the
+# client saw otherwise, the evidence of a device without an address, the start refusals of a
+# suite and the refusal of a computed command's callback. Their other members are common keys
+# (wire-keys.txt).
+computed_from
+suite_stop
+bench_local_mismatch
+no_address
+suite_selection
+suite_entries
+suite_duts
+suite_invalid
+computed_command

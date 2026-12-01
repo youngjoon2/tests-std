@@ -233,7 +233,7 @@ flowchart LR
 | `device.rs`, `device/bundle_c.rs`, `device/settings.rs` | 장비 프로토콜 묶음 A, B, C의 메서드와 몸, 선언한 타입에 대는 값 변환(호스트 쪽과 시뮬레이터 쪽), 장비 대화록의 가림, 기술 파일 설정 사전 | `Method`, `Body`, `Initialize`, `DeviceOpen`, `Invoke`, `value_to_wire`, `value_from_wire`, `arg_from_wire`, `event_from_wire`, `mask_transcript_line`, `Cancel`, `Kick`, `Health`, `settings_from_wire` |
 | `discovery.rs` | 장비를 열지 않는 후보 조회의 몸 | `DiscoveryQuery`, `DiscoveryResult`, `CANDIDATES_MAX` |
 | `control.rs`, `control/shapes.rs`, `control/bench.rs`, `control/debug.rs`, `control/monitor.rs`, `control/packs.rs`, `control/person.rs` | 엔진 제어 프로토콜(계약 33c와 넓힘)의 몸: 시작, 멈춤, 심장박동, 진행, 벤치 세션, 디버그, 수동 조작과 모니터, 팩 관리, 사람의 줄. 제어 대화록의 가림 | `CONTROL_PROTOCOL`, `Start`, `StartReply`, `Heartbeat`, `Progress`, `BenchConnection`, `BenchRecovery`, `DebugStart`, `ManualRequest`, `MonitorUpdate`, `PackReport`, `PersonAsked`, `MASKED_TRANSCRIPT_FIELDS`, `mask_transcript_line` |
-| `command.rs` | 묶음 D(코드 명령, 계약 39)의 메서드와 몸 | `Method`, `Run`, `Invoke`, `Finished` |
+| `command.rs` | 묶음 D(코드 명령, 계약 39)의 메서드와 몸. 계약 변경 P2-C가 계산 출력의 타입(시각 없음)과 계산 명령의 콜백 거부 철자를 더했다. `Finished`가 그것을 지니는 코덱은 CALC-N1이다 | `Method`, `Run`, `Invoke`, `Finished`, `ComputedValue`, `CommandOutput`, `CALLBACK_REFUSED_COMPUTED` |
 | `bodies.rs`와 `bodies/` 아래 열(`bench_control.rs`, `bench_control/evidence.rs`, `bundle_c.rs`, `command.rs`, `control.rs`, `debug_control.rs`, `discovery.rs`, `monitor_control.rs`, `packs.rs`, `person_control.rs`) | 위 몸들의 코덱: 계약 표의 차례로 쓰고, 이 판이 모르는 멤버를 경로로 보고하며 읽는다 | 내부 trait `Shape` |
 | `record.rs` | 기록 줄(`run.jsonl`) 한 줄의 부호화와 복호, 기록의 단위 표, 머리 가림 | `encode_line`, `decode_line`, `unit_table`, `mask_header`, `MASKED_HEADER_FIELDS` |
 | `line_read.rs`, `line_read/stage_three.rs`, `line_read/started_by.rs` | 기록 줄 읽기(멤버 차례 자유, 모르는 멤버는 경로로 보고) | 내부 |
@@ -290,6 +290,7 @@ fixture 폴더: `fixtures/s1`, `s2`, `s3`, `s4`, `s5`, `s6`, `s7`, `s9`, `s10`. 
 | `digests.rs` | 다이제스트: 파일, 타입 집합, 팩, 레지스트리 내용, 실행 입력. 모두 `sha256:`과 소문자 16진수 64자 | `digest`, `registry_digest`, `pack_digest`, `registry_content_digest`, `run_inputs_digest` |
 | `run_inputs.rs` | 저장된 파일에서 실행 다이제스트의 입력을 계약 50의 차례로 짓기 | `collect_run_inputs`, `RunInputFiles`, `RunInputDigests` |
 | `excerpt.rs` | 한 바이트의 발췌: 줄, 열, 그 줄의 글 | `excerpt`, `excerpt_at`, `EXCERPT_WIDTH` |
+| `bench_layers.rs` | 벤치의 두 층(계약 변경 P2-C, ADR 0057): 공용 층과 그 곁의 로컬 층의 자리와 읽기. 골격(`BenchLayerError::NotInThisStage`)이고 LB-N이 채운다 | `bench_layers::read_bench_layers`, `bench_layers::bench_local_beside`, `bench_layers::BenchLayerFiles`, `bench_layers::LocalExpect`, `bench_layers::BenchLayerError` |
 | `chain.rs` | `extends`로 잇는 DUT 프로필 사슬을 정확한 바이트로 읽기 | `read_profile_chain`, `ProfileChain`, `PROFILE_CHAIN_MAX` |
 | `decode_chain.rs` | 읽은 사슬(잎이 먼저)의 공통 복호 | `decode_profile_chain` |
 | `project.rs` | 프로젝트 뿌리(`hbstudio.toml`이 든 가장 가까운 폴더), 프로젝트 팩 자리, 기록 폴더 자리. `relative_in(root, path)`는 `path`가 폴더 `root` 아래이면 그 뒤의 이름들(`path`가 쓴 그대로)이고 아니면 `None`이다: 이름은 대소문자 없이 견주고, `\\?\` 접두어는 그 보통 꼴과 같은 드라이브·공유이며, `..`가 든 경로와 `root` 자신은 `None`이다. 디스크를 보지 않는다. AI 조작의 글이 열린 프로젝트의 자리를 이것으로 말한다(계약 59의 7절 「글의 자리」, 판정 J84, 꾸러미 FU3-FIX-A, main `899fadf5`). 단위 시험이 있다 | `find_project`, `project_pack_place`, `run_folder_place`, `relative_in`, `PROJECT_FILE` |

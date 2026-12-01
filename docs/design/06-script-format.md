@@ -76,7 +76,7 @@ test 전원을 넣으면 부팅한다
 - **범위와 허용 오차.** `lo .. hi`는 양 끝을 포함한다. `v +- tol`의 tol은 같은 차원의 양이면 절대값, `%`이면 v에 대한 비율이다. `+-` 앞뒤는 띄운다.
 - **글자.** `"텍스트"`의 탈출은 `\" \\ \n \r \t \xNN`(NN은 7F 이하)이다. `'원문'`에는 탈출이 없고 작은따옴표는 `''`로 쓴다. 바이트는 `hex"DE AD BE EF"`다. `true`, `false`, 열거 낱말(맨 낱말)이 있다.
 - **경로.** 경로와 이미지 인자는 `'원문'`으로만 쓴다. 큰따옴표로 쓴 Windows 경로는 `\r`, `\t`가 다른 글자로 읽히므로 오류다. 상대 경로는 그 경로가 적힌 파일의 폴더가 기준이고 구분자는 `/`다. TOML 파일도 같은 규칙이다.
-- **참조.** `$이름`은 `param`, 반복 변수, `let` 값을 읽는다. `$dut.<경로>`는 이번 실행의 DUT 프로필을 TOML 경로 그대로 읽는다: `$dut.rail.vbat.nominal`, `$dut.var.boot_banner`, `$dut.image.app`. 값 자리의 맨 낱말은 열거 낱말, 역할, 핸들뿐이다. 횟수와 시간 자리에도 참조를 쓴다(`repeat $dut.var.soak_count`). 산술과 글자 합성은 없다.
+- **참조.** `$이름`은 `param`, 반복 변수, `let` 값을 읽는다. `$dut.<경로>`는 이번 실행의 DUT 프로필을 TOML 경로 그대로 읽는다: `$dut.rail.vbat.nominal`, `$dut.var.boot_banner`, `$dut.image.app`. 값 자리의 맨 낱말은 열거 낱말, 역할, 핸들뿐이다. 횟수와 시간 자리에도 참조를 쓴다(`repeat $dut.var.soak_count`). 산술과 글자 합성은 없다. 차, 비, 전력, 비트 필드, 정규식 같은 계산은 제품 팩 `calc`의 코드 명령으로 하고 그 값을 `let`으로 받는다(6.4절의 값의 흐름, [ADR 0059](../adr/0059-calc-code-commands.md)).
 
 ## 6.4 파일의 구조
 
@@ -126,6 +126,20 @@ values  = value { "," value }
       let v_fw = uart.number pattern="VBAT={} mV" unit=mV   # 펌웨어가 말한 값
   expect main.voltage == $v_fw +- 100 mV                   # 계측기가 잰 값과 견준다
   expect call acme.adc_read ch=1 in 1.1 V .. 1.3 V          # 코드 명령의 출력을 바로 판정한다
+  ```
+
+- **계산.** 언어에는 산술이 없다. 제품 팩 `calc`의 코드 명령이 인자에서 값을 계산하고, 그 값의 출처는 계산이며 입력의 출처를 함께 지닌다(`계산(측정에서)`). 문법은 그대로 `call`과 `let`이다. 따르는 차원(`like`)은 계획이 정적으로 검사하므로 `$dv`는 전압이고 `100 mV`와 견준다. 창 안에서는 `call`을 쓰지 않는다(`source-not-sampled`, 그대로). 사건 사이의 시간차는 없다: 증거의 시각은 값이 아니다([ADR 0059](../adr/0059-calc-code-commands.md)).
+
+  ```
+  uart.send_line text="stat?"
+    within 1 s
+      let line = uart.line contains "STAT"
+  let v_fw = call calc.capture_number text=$line pattern='VBAT=(\d+) mV' unit=mV
+  let v_dmm = main.voltage
+  let dv = call calc.abs_diff a=$v_dmm b=$v_fw
+  expect $dv <= 100 mV
+  let reg = probe.read32 addr=0x40021000
+  expect call calc.bits value=$reg mask=0xF0 shift=4 == 3
   ```
 
 ## 6.5 창과 시간
@@ -192,6 +206,11 @@ values  = value { "," value }
 - **실패 뒤.** 기대가 실패하면 그 step의 남은 줄은 미평가다. 기본(`on fail stop`)은 남은 step도 미평가로 두고 정리로 간다. 테스트 머리에 `on fail continue`를 쓰면 다음 step을 돈다. 오류와 `watch` 위반은 언제나 정리로 간다(O9).
 - **테스트의 setup과 teardown.** setup이 실패하면 테스트는 오류다. teardown은 테스트에 들어갔으면 언제나 돈다. 자기 실패를 넘어 계속하고 기한이 있다.
 - **파일의 setup과 teardown.** 이 파일에서 고른 테스트들의 앞뒤로 한 번씩 돈다. 한 번 굽고 전원을 넣은 뒤 작은 테스트 스무 개를 돌릴 수 있다. 파일 setup이 잡은 자원은 파일 범위가 소유하고 테스트 사이에 유지된다. 파일 setup이 실패하면 그 파일의 테스트는 전부 오류("파일 준비 실패")이고 파일 teardown이 돈다.
+- **실행 묶음.** 파일 사이의 공통 준비·정리와 중단 정책은 실행 묶음 파일(`*.suite.toml`)이 선언한다. 언어는 바뀌지 않는다([ADR 0058](../adr/0058-run-suites.md)).
+  - 묶음 범위(`scope`)는 `uses`, `import`, 그룹, 파일 범위의 `setup`/`teardown`만 든 `.hbt`다. `test`가 있으면 오류다. 그 setup은 첫 항목의 파일 setup 앞에 한 번, teardown은 마지막 항목의 파일 teardown 뒤에 한 번 돈다(setup에 들어갔으면 언제나). 잡은 자원은 파일 사이에 유지된다. 묶음 범위의 `let`은 그 파일의 줄만 읽는다.
+  - 묶음 setup이 실패하면 모든 선택 테스트가 오류("묶음 준비 실패")이고 묶음 teardown이 돈다.
+  - `stop_on`(낱말 `fail`, `inconclusive`, `error`. 기본은 빈 목록)에 드는 판정의 테스트가 끝나면 그 뒤의 선택 테스트는 미평가("묶음 중단")다. 들어간 파일의 teardown과 묶음 teardown은 돈다. 종료 코드는 판정이 정한다: 묶음 중단은 실행을 끊은 것(2)이 아니다.
+  - 한 프로필의 묶음 실행은 실행 하나, 기록 하나다. 프로필 축(아래)은 묶음에도 그대로다. 묶음이 `duts`를 선언하면 그 목록이 프로필 축이고, 명령줄의 `--dut`와 겹치면 거부한다.
 - **자원.** `start … as 이름`은 `stop 이름`까지 자원을 잡는다. 상태 쌍(on/off, close/open)은 (역할, 채널)을 잡는다. 범위(테스트, 파일)를 나갈 때 남은 것은 엔진이 타입의 안전 상태로 역순으로 놓고 "엔진이 해제"를 경고로 기록한다. 그룹이 시작한 자원은 그 그룹이 놓아야 한다. 콘솔 출력 전체를 결과에 붙이려면 `start uart.capture as log`와 `attach log`를 쓴다.
 - **감시.** `watch never uart.line contains "PANIC"`, `watch always main.voltage in 11 V .. 13 V`. 계획에 폴링 주기를 적고, 그보다 짧은 변화는 놓칠 수 있다고 밝힌다.
 - **적용 범위.** `duts a b`는 이 테스트가 해당하는 DUT 프로필의 목록이다. 실행의 프로필이 목록에 없으면 건너뜀("해당 없음")이다. 실행 하나는 프로필 하나(실행의 프로필)로 돈다. 여러 프로필은 프로필마다 따로 실행한다(아래 프로필 축). `needs 기능`은 없으면 건너뜀과 이유를 낸다.

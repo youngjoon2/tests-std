@@ -1,0 +1,13 @@
+id = "lab"
+version = "1.0.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "bin/lab.exe"]
+
+[[command]]
+id = "lab.read_diff@1"
+run = { program = "bin/lab.exe" }
+params = { b = { type = "voltage" } }
+outputs = { value = { unit = "V", origin = "computed", class = "level" } }
+roles = { psu = "supply" }
+effects = ["observe"]

@@ -1,0 +1,156 @@
+schema = 1
+
+[[case]]
+command = "calc.diff@1"
+args = { a = { value = "12000", unit = "mV" }, b = { value = "11.9", unit = "V" } }
+outputs = { value = { value = "100", unit = "mV" } }
+
+[[case]]
+command = "calc.diff@1"
+args = { a = { value = "12", unit = "V" }, b = { value = "11900", unit = "mV" } }
+outputs = { value = { value = "0.1", unit = "V" } }
+
+[[case]]
+command = "calc.diff@1"
+args = { a = { value = "1", unit = "V" }, b = { value = "1.5", unit = "V" } }
+outputs = { value = { value = "-0.5", unit = "V" } }
+
+[[case]]
+command = "calc.diff@1"
+args = { a = { value = "1", unit = "min" }, b = { value = "1", unit = "s" } }
+failed = "inexact_unit"
+
+[[case]]
+command = "calc.diff@1"
+args = { a = { value = "25", unit = "degC" }, b = { value = "300", unit = "K" } }
+failed = "temperature"
+
+[[case]]
+command = "calc.sum@1"
+args = { a = { value = "1.5", unit = "V" }, b = { value = "250", unit = "mV" } }
+outputs = { value = { value = "1.75", unit = "V" } }
+
+[[case]]
+command = "calc.abs_diff@1"
+args = { a = { value = "1", unit = "V" }, b = { value = "1.5", unit = "V" } }
+outputs = { value = { value = "0.5", unit = "V" } }
+
+[[case]]
+command = "calc.scale@1"
+args = { value = { value = "3.3", unit = "V" }, factor = { value = "150", unit = "%" } }
+outputs = { value = { value = "4.95", unit = "V" } }
+
+[[case]]
+command = "calc.ratio@1"
+args = { a = { value = "1", unit = "V" }, b = { value = "4", unit = "V" } }
+outputs = { value = { value = "25", unit = "%" } }
+
+[[case]]
+command = "calc.ratio@1"
+args = { a = { value = "1", unit = "V" }, b = { value = "3", unit = "V" } }
+outputs = { value = { value = "33.3333333333", unit = "%" } }
+
+[[case]]
+command = "calc.ratio@1"
+args = { a = { value = "1", unit = "V" }, b = { value = "0", unit = "V" } }
+failed = "division_by_zero"
+
+[[case]]
+command = "calc.power@1"
+args = { voltage = { value = "12", unit = "V" }, current = { value = "250", unit = "mA" } }
+outputs = { value = { value = "3", unit = "W" } }
+
+[[case]]
+command = "calc.resistance@1"
+args = { voltage = { value = "5", unit = "V" }, current = { value = "2", unit = "mA" } }
+outputs = { value = { value = "2500", unit = "ohm" } }
+
+[[case]]
+command = "calc.resistance@1"
+args = { voltage = { value = "1", unit = "V" }, current = { value = "3", unit = "A" } }
+outputs = { value = { value = "0.333333333333", unit = "ohm" } }
+
+[[case]]
+command = "calc.resistance@1"
+args = { voltage = { value = "1", unit = "V" }, current = { value = "0", unit = "mA" } }
+failed = "division_by_zero"
+
+[[case]]
+command = "calc.from_count@1"
+args = { count = { value = "2048", as = "int" }, lsb = { value = "0.5", unit = "mV" } }
+outputs = { value = { value = "1024", unit = "mV" } }
+
+[[case]]
+command = "calc.from_count@1"
+args = { count = { value = "-3", as = "int" }, lsb = { value = "2", unit = "mA" } }
+outputs = { value = { value = "-6", unit = "mA" } }
+
+[[case]]
+command = "calc.bits@1"
+args = { value = { value = "165", as = "int" }, mask = { value = "240", as = "int" }, shift = { value = "4", as = "int" } }
+outputs = { value = { value = "10", as = "int" } }
+
+[[case]]
+command = "calc.bits@1"
+args = { value = { value = "165", as = "int" }, mask = { value = "15", as = "int" }, shift = { value = "0", as = "int" } }
+outputs = { value = { value = "5", as = "int" } }
+
+[[case]]
+command = "calc.bits@1"
+args = { value = { value = "-1", as = "int" }, mask = { value = "15", as = "int" }, shift = { value = "0", as = "int" } }
+failed = "out_of_range"
+
+[[case]]
+command = "calc.matches@1"
+args = { text = { value = "STAT VBAT=11900 mV", as = "text" }, pattern = { value = 'VBAT=\d+', as = "text" } }
+outputs = { value = { value = true, as = "bool" } }
+
+[[case]]
+command = "calc.matches@1"
+args = { text = { value = "STAT", as = "text" }, pattern = { value = "VBAT", as = "text" } }
+outputs = { value = { value = false, as = "bool" } }
+
+[[case]]
+command = "calc.matches@1"
+args = { text = { value = "STAT", as = "text" }, pattern = { value = "(", as = "text" } }
+failed = "pattern_invalid"
+
+[[case]]
+command = "calc.capture_number@1"
+args = { text = { value = "STAT VBAT=11900 mV", as = "text" }, pattern = { value = 'VBAT=(\d+) mV', as = "text" }, unit = { value = "mV", as = "unit" } }
+outputs = { value = { value = "11900", unit = "mV" } }
+
+[[case]]
+command = "calc.capture_number@1"
+args = { text = { value = "T=21.50C", as = "text" }, pattern = { value = 'T=([0-9.]+)C', as = "text" }, unit = { value = "degC", as = "unit" } }
+outputs = { value = { value = "21.5", unit = "degC" } }
+
+[[case]]
+command = "calc.capture_number@1"
+args = { text = { value = "STAT", as = "text" }, pattern = { value = 'VBAT=(\d+)', as = "text" }, unit = { value = "mV", as = "unit" } }
+failed = "no_capture"
+
+[[case]]
+command = "calc.capture_number@1"
+args = { text = { value = "V=1.2.3", as = "text" }, pattern = { value = 'V=([0-9.]+)', as = "text" }, unit = { value = "V", as = "unit" } }
+failed = "not_a_number"
+
+[[case]]
+command = "calc.capture_number@1"
+args = { text = { value = "STAT VBAT=11900 mV", as = "text" }, pattern = { value = 'VBAT=\d+', as = "text" }, unit = { value = "mV", as = "unit" } }
+failed = "pattern_invalid"
+
+[[case]]
+command = "calc.capture_int@1"
+args = { text = { value = "ID=0042", as = "text" }, pattern = { value = 'ID=(\d+)', as = "text" }, base = { value = "dec" } }
+outputs = { value = { value = "42", as = "int" } }
+
+[[case]]
+command = "calc.capture_int@1"
+args = { text = { value = "REG=0x1F", as = "text" }, pattern = { value = 'REG=(0x[0-9A-Fa-f]+)', as = "text" }, base = { value = "hex" } }
+outputs = { value = { value = "31", as = "int" } }
+
+[[case]]
+command = "calc.capture_int@1"
+args = { text = { value = "REG=ff", as = "text" }, pattern = { value = 'REG=([0-9a-f]+)', as = "text" }, base = { value = "hex" } }
+outputs = { value = { value = "255", as = "int" } }

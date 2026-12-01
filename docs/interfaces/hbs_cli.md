@@ -2541,3 +2541,82 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
   - 앞에는 모든 요청이 그 바이트를 그대로 답받았다. 엔진이 읽는 쪽보다 느려, 요청마다 사건 하나(심장박동)를 더하면 받기 큐(사건 16개, `hbs_rpc::EVENT_CAPACITY`)가 먼저 넘쳤다(`protocol_fault`. 이 꾸러미에서 관찰: 요청마다 하나면 1회 중 1회, 넷마다 하나면 4회 중 1회). 이제 답이 엔진에 싸고 요청은 읽는 쪽에 크므로 엔진이 받기 큐를 따라간다(6회와 동시 4회 모두 통과).
 - **기다림의 이름(C-F8).** `tests/bench_run/interactive.rs`의 `Client::journal_line`은 기다리는 줄의 이름을 받고, `JOURNAL_WAIT`(소유자 프로세스의 한도 `support::PROGRAM.case`, 60 s) 안에 그 줄이 오지 않으면 일지 경로와 그 이름으로 실패한다. 앞에는 한도가 사례의 감독 한도(120 s)와 같고 더 늦게 재기 시작해, 감독기가 이름 없이 먼저 끝냈다.
 - 제품의 기한과 상수는 바꾸지 않았다(판정 J78).
+
+## P2-C · 로컬 벤치 층 (계약 변경 P2-C, ADR 0057)
+
+구현은 꾸러미 LB-N이다(안전 별도 검토).
+
+- **명령.** 벤치를 쓰는 명령 넷: `hbs run … --bench <파일>`, `hbs check … --bench <파일>`(20.5.2절), `hbs probe --bench <파일>`, `hbs safe --bench <파일>`. 옵션은 그대로이고 새 옵션은 없다.
+- **읽기.** 명령은 `hbs_files::read_bench_layers(<파일>, None, &LocalExpect::Unchecked)`로 두 층을 읽고(`hbs_files.md` 41.1), `hbs_bench`의 `decode_bench`, `decode_bench_local`, `layer_bench`로 합친다(33절). 그 뒤의 길(사전 점검, 잠금, 열기, 탐침, 안전화, 기록)은 합친 벤치를 쓴다.
+- **첫 줄.** 읽기에 성공한 뒤, 그 명령의 다른 어떤 줄보다 먼저 stderr에 한 줄을 쓴다. 바이트는 계약이다(8절의 규칙, `<경로>`는 `Path::display`의 글).
+
+  | 경우 | 메시지 | English |
+  |---|---|---|
+  | 로컬 층이 있음 | `hbs: 벤치 로컬 층: <경로>` | `hbs: bench local layer: <path>` |
+  | 로컬 층이 없음 | `hbs: 벤치 로컬 층: 없음` | `hbs: bench local layer: none` |
+
+- **오류(종료 2, 장비에 닿기 전).**
+
+  | 오류 | 메시지 | English |
+  |---|---|---|
+  | 공용 층의 이름이 `<이름>.bench.toml`이 아님(`NotBenchName`) | `hbs: <경로>: 벤치 파일의 이름이 아니다(<이름>.bench.toml)` | `hbs: <path>: not a bench file name (<name>.bench.toml)` |
+  | 로컬 층을 읽지 못함(`Local`) | `hbs: 벤치 로컬 층 <경로>: 쓸 수 없음(<이유>)` | `hbs: bench local layer <path>: unavailable (<reason>)` |
+  | 로컬 층의 진단 | 다른 TOML 입력처럼 진단 줄(7.3절), 그다음 `hbs: 벤치 로컬 층 <경로>: 쓸 수 없음(문제 <n>개)` | `hbs: bench local layer <path>: unavailable (<n> problems)` |
+
+  `<이유>`는 `InputError`의 글이다(지금의 적재 오류와 같은 글, 8.2절).
+- **주소가 없는 장비.** 벤치 실행의 사전 점검이 그 장비를 거부한다: 사전 점검의 거절 줄 `hbs: [사전 점검] <장비>: 쓸 수 없음(주소 없음)` / `hbs: [Preflight] <device>: Unavailable (no address)`, 그 장비를 열지 않고 종료 2(지금의 벤치 사전 점검 거절과 같은 길, 판정 47). `hbs probe`는 그 장비의 줄에 같은 글을 쓰고 질의하지 않는다(답하지 않은 질의로 세지 않는다: 그 장비는 쓸 수 없다). `hbs safe`는 기록부 항목을 그 장비에 맞추지 않는다(29.1절의 「맞지 않은 이 벤치의 항목」).
+- **기록 머리.** 벤치 실행의 머리 `inputs`에 `bench`(공용 층)와, 로컬 층이 있으면 `bench_local`을 `dut` 사슬 뒤에 넣고 두 파일을 입력 저장소에 둔다(20.8절의 표를 넓힘). 실행 입력 다이제스트의 줄에는 넣지 않는다(20.8절의 「이미지 파일과 벤치 파일」 그대로). 머리 `bench.devices[]`의 `layer`는 `layer_bench`의 층이다. 이것은 판 5의 머리다(`hbs_record.md`).
+- **엔진 모드.** `bench.preflight`·`bench.connect`의 `bench_local`을 `LocalExpect`로 옮겨 같은 읽기를 쓴다(`Absent`는 멤버 없음, `Present(d)`는 멤버의 다이제스트). 다르면 `bench_local_mismatch`다(`hbs_wire.md`의 「P2-C」). `bench.recover`는 `Unchecked`다.
+- **시험(LB-N).** 스크래치 프로젝트에서: 두 층의 첫 줄(있음, 없음, 두 언어), 읽지 못한 로컬 층의 종료 2와 장비에 닿지 않음, 로컬 층의 진단, 주소 없는 장비의 사전 점검 거절(포트를 열지 않음: 메모리 상대와 연습 세션), 머리의 두 입력과 장비의 층, 로컬 층의 `expect`가 바꾼 지문, 주소만 바꾼 잠금 키.
+
+## P2-C · 실행 묶음 (계약 변경 P2-C, ADR 0058)
+
+구현은 꾸러미 SUITE-N1(실행과 기록), SUITE-N2(명령줄과 내보내기)다.
+
+### 명령줄
+
+```
+hbs run --suite <묶음 파일> [--dut <파일>…] ( --simulated | --bench <파일> --arm <허가 id> ) [--image <이름>=<경로>…] [--require verified] --out <폴더>
+hbs check --suite <묶음 파일> [--dut <파일>…] [--bench <파일>]
+hbs plan --suite <묶음 파일> --dut <파일>
+```
+
+- `--suite`는 한 번이다(두 번이면 `Repeated`). 테스트 파일 인자, `--tag`, `--test`와 함께 주면 `Conflict`다(둘째에 쓴 쪽의 자리에서, 22.2절의 꼴): 파일과 선택은 묶음의 항목이 정한다.
+- 묶음이 `duts`를 선언했으면 `--dut`를 주지 않는다: 주면 사용법 오류 `SuiteDeclaresDuts`(아래 표). 그때 프로필 축은 묶음의 `duts`다(20.3.1절의 규칙 그대로: 둘 이상이면 시뮬레이션만, 벤치는 하나). 선언하지 않았으면 `--dut`가 지금처럼 필요하다(`Missing { option: "--dut" }`).
+- 묶음 파일, 범위 파일, 항목 파일, `duts`의 경로는 `hbs_files::resolve_sibling`으로 묶음 파일의 폴더에서 푼다.
+- 읽기와 적재의 오류(묶음 파일을 읽지 못함, 복호의 진단, 항목 파일을 읽지 못함)는 지금의 적재 오류의 길이다(종료 2, 실행 폴더 없음, 8.2절).
+
+| 오류 | 메시지 | English | 종료 |
+|---|---|---|---|
+| `SuiteDeclaresDuts` | `hbs: 묶음 <경로>이 DUT 프로필을 선언했다. --dut를 함께 쓰지 않는다` | `hbs: suite <path> declares its DUT profiles; do not also give --dut` | 2 |
+
+### 실행과 기록
+
+- 계획은 `hbs_plan.md`의 「실행 묶음의 계획」, 엔진은 `hbs_engine.md`의 「실행 묶음」이다. 한 프로필의 묶음 실행은 실행 폴더 하나, 기록 하나다.
+- **기록 머리의 입력**(20.8절의 표를 넓힘, 판 5): 맨 앞에 `suite`(묶음 파일, 받은 경로를 푼 글), 범위가 있으면 `suite_scope`, 그다음 항목 차례의 `test`, `dut` 사슬, `sim`, `import`(범위 파일의 닫힘이 먼저, 그다음 항목 차례로), `procedure`, `listed_dut`, `type`. 실행 입력 다이제스트는 `hbs_files.md` 41.3절의 줄이다. 머리 끝의 `suite`는 `{name, in, stop_on}`이다.
+- **결과 줄(7.1절).** 지금과 같다. `not_run` `suite_stopped`의 테스트는 판정 낱말 `미평가(묶음 중단)` / `Not evaluated (Suite stopped)`의 줄이다. 묶음 준비가 실패한 실행의 테스트는 `오류(묶음 준비 실패)` / `Error (Suite setup failed)`다. 실행 단위 요약 줄은 묶음의 이름을 단다: `[시뮬레이션 실행] 묶음 nightly · …`(꼴은 SUITE-N2가 7.1절에 적는다).
+- **종료 코드.** 기록의 접기가 정한다(`hbs_record.md`의 「기록 판 5」): 묶음 중단은 2를 주지 않는다. 프로필 축의 종료 코드 규칙(20.7.1절)은 그대로다.
+- **손 기준.** `fixtures/s11/suites/nightly.run.jsonl`: `fixtures/s11/suites/project/`에 `fixtures/s1/project/`의 `tests/`와 `duts/`를 더한 프로젝트에서 `hbs run --suite suites/nightly.suite.toml --dut duts/board_a.dut.toml --simulated --out runs`의 기록(가린 머리 밖 바이트가 같다, 종료 1).
+
+### 엔진 제어의 묶음 시작
+
+엔진 모드는 `run.start`의 `suite`(`hbs_wire.md`의 「P2-C」)를 위의 실행으로 돌린다: 묶음 파일을 읽고 다이제스트를 대고, `tests`가 항목을 푼 경로와 같고, `selection`이 비었고, 묶음의 `duts`가 있으면 사슬의 잎이 그 가운데 하나인지 본다. 아니면 실행 폴더 전에 `usage`(`suite_selection`, `suite_entries`, `suite_duts`, `suite_invalid`)다. 실행 입력 다이제스트는 `input_sha256` 하나다.
+
+### 여러 기록의 내보내기
+
+`hbs export <실행 폴더>… --format junit|csv|csv-lines`. 폴더를 하나 이상 받는다(프로필 축의 묶음 실행이 프로필마다 기록을 쓴다).
+
+- 폴더 하나의 바이트는 지금 그대로다(기록 내보내기 절).
+- 둘 이상이면 모든 폴더를 먼저 읽고 확인한다. 하나라도 실패하면 아무것도 쓰지 않고 그 폴더와 원인으로 종료 2다. 같은 폴더(받은 글이 같은 것)를 두 번 주면 `Repeated`다.
+- JUnit: 첫 줄 `<?xml version="1.0" encoding="UTF-8"?>`, 그다음 `<testsuites>`, 폴더마다(받은 차례) 그 폴더 하나의 내보내기에서 첫 줄(XML 선언)을 뺀 줄들을 각 줄 앞에 빈칸 둘을 붙여, 그다음 `</testsuites>`. 줄 끝은 지금과 같다.
+- CSV와 줄 단위 CSV: 머리 행 하나, 그다음 폴더마다(받은 차례) 그 폴더 하나의 내보내기에서 머리 행을 뺀 행들.
+- 알림 줄(꼬리 없는 기록, 시작한 쪽, 찢긴 마지막 줄)은 폴더마다 지금 규칙으로 stderr에 쓰고 폴더의 경로를 앞에 단다.
+- 사용법 줄: `Usage: hbs export <run-folder>... --format junit|csv|csv-lines` / `사용법: hbs export <실행 폴더>… --format junit|csv|csv-lines`.
+- 묶음 기록의 JUnit에는 `suite`, `suite_digest` 속성이 있다(`hbs_record.md`의 「기록 판 5」).
+- **시험(SUITE-N2).** 폴더 하나의 바이트가 그대로임(기존 손 기준), 둘의 JUnit·CSV·줄 단위 CSV(손으로 쓴 기대), 하나가 실패하면 아무것도 쓰지 않음, 같은 폴더 두 번, 두 언어의 사용법 줄.
+
+## P2-C · 계산 코드 명령 (계약 변경 P2-C, ADR 0059)
+
+- 호스트의 몫은 「5단계 계약 39 · 코드 명령」과 「코드 명령 호스트 하나」의 길 그대로다. 더하는 것: 계산 명령의 콜백 거부(`computed_command`), 계산 출력의 대조와 시각(엔진이 받은 순간), 결과의 `detail`을 엔진에 넘김(`hbs_wire.md`의 「P2-C」, `hbs_engine.md`의 「계산 코드 명령」). 구현은 CALC-N1이다.
+- `hbs pack test <팩 폴더>`는 팩이 `command_vectors`를 나열했으면 그 손 계산 벡터를 돌린다(`conformance.md`의 「손 계산 벡터」). 형식 벡터(「코드 명령 팩의 실행·적합성」)는 그대로 돈다. 손 계산 벡터의 줄은 사례마다 `<명령> 사례 <k> 통과` / `<command> case <k> passed`, 실패는 `<명령> 사례 <k> 실패 · <까닭>` / `<command> case <k> failed · <reason>`이고 실패가 하나라도 있으면 종료 1이다(22.4절의 `Failed`). 구현은 CALC-N2다.
+- 제품 팩 `calc`의 자리와 프로그램(`packs\calc\`, `hbs-cmd-calc.exe`)과 앱 폴더 꾸리기는 CALC-N2가 4절과 앱 폴더 표에 적는다.

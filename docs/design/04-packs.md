@@ -19,6 +19,8 @@ MCP는 장비 프로토콜로 쓰지 않는다. 단위, 출처, 세션 소유, �
   - 벤더 동작은 기술 파일 드라이버가 기술 파일의 `[verb.<벤더>.<동작>]`에 선언한다. 벤더 이름은 선언한 팩 id의 첫 조각이다. 적재기가 그 선언을 레지스트리의 평범한 값으로 옮기고, 완성과 결합이 같은 곳을 읽는다. 코드 드라이버의 꼴은 5단계의 코드 명령 계약과 함께 온다(N OD-76).
 - `[[type]]`: `file`(타입 파일의 경로).
 - `[[command]]`: 그룹 명령은 `id`(`<팩>.<그룹>@<major>`)와 `file`(그 그룹을 쓴 `.hbt` 파일의 경로)이다. 코드 명령은 `id`, `run`, `params`, `outputs`, `roles`, `effects`, `sim`이다([14장](14-example.md)의 예).
+  - 코드 명령의 출력은 `unit`(고정 단위), `type`(`int`, `bool`, `text`, 열거), `like = "<인자>"`(그 양 인자의 차원), `like_unit = "<인자>"`(그 `unit` 인자가 준 단위) 가운데 하나를 쓴다. 인자 타입 낱말에는 `quantity`(어느 차원이든)와 `like:<인자>`(그 인자와 같은 차원)가 있다. 출처 `origin = "computed"`는 계산만 하는 명령의 것이다: 역할과 효과를 선언하지 않고, 호스트는 그 명령의 콜백을 받지 않는다([5장](05-command-model.md), [ADR 0059](../adr/0059-calc-code-commands.md)).
+  - 선택 키 `command_vectors`(뿌리, 나열한 파일 하나)는 코드 명령의 손 계산 벡터다. `hbs pack test`가 그것을 돌린다([hbs_catalog.md](../interfaces/hbs_catalog.md)의 「계산 코드 명령 팩 `calc`」, `conformance.md`).
 - `[[unit]]`: 2단계에는 받지 않는다. 그 키는 진단 `unit-in-manifest`를 받고, 팩 단위는 그 단위를 쓰는 타입 파일에 선언한다([3장](03-device-types.md)). 매니페스트의 단위는 아직 열린 결정이다([hbs_bench.md](../interfaces/hbs_bench.md) 24절).
 - 매니페스트의 경로는 모두 팩 폴더에서의 상대 경로이고 `/`로 나눈다. `\`, `..` 조각, 드라이브와 `:`, 앞의 `/`, 빈 조각이 든 경로는 받지 않는다(`path-form`). 경로는 `files`에 나열되어야 한다([hbs_bench.md](../interfaces/hbs_bench.md) 24절).
 - `run`은 `{ program = "bin/adapter.exe" }` 또는 `{ interpreter = "python", args = ["adapter.py"] }`다. 인터프리터 경로는 팩별로 이 PC의 신뢰 기록에 적는다(허용 대화상자에서 고른다). PATH 검색, `.cmd`, `.bat`는 없다. Python은 고정 인자(`-X utf8 -u -B`)로 띄운다. 환경 변수는 호스트가 명시한 것만 넘긴다. 작업 폴더는 팩 폴더다. stdout에는 프로토콜 줄만 온다. 그 밖의 줄은 세고 버리며, 반복되면 그 장비는 "응답 없음"이 된다.
@@ -43,7 +45,7 @@ MCP는 장비 프로토콜로 쓰지 않는다. 단위, 출처, 세션 소유, �
   device.safe       {device, deadline_ms}                      -> {channels:[{endpoint, channel, commanded}]}   # 저장된 안전 계획을 실행한다
   device.health     {device}                                   -> {status, detail?}
   device.close      {device}        shutdown {}
-  command.run       {command, args, roles, deadline_ms}        -> {outcome, outputs}        # 코드 명령 팩
+  command.run       {command, args, roles, deadline_ms}        -> {outcome, outputs, detail?}   # 코드 명령 팩. 계산 출력에는 t와 clock이 없다
   sim.advance       {to_ns}                                    -> {delivered_through_ns}    # 시뮬레이터 호스트만
 어댑터 -> 엔진
   device.event      {subscription, seq, items:[{t:[ns|null,ns], clock, origin, data}], through_ns?, clock?}   # credit 안에서. through_ns는 워터마크
@@ -62,6 +64,7 @@ MCP는 장비 프로토콜로 쓰지 않는다. 단위, 출처, 세션 소유, �
 - 구독을 끝내는 메시지는 없다. 구독은 실행 끝까지 있고, `device.close`가 그 장치의 구독을 모두 끝낸다.
 - 시각에는 시계 이름이 붙고 값에는 출처가 붙는다. 그래서 `device.event`의 항목마다 `clock`과 `origin`이 있고, `through_ns`를 실은 메시지는 그 시각의 시계를 메시지의 `clock`으로 말하며, 장벽의 답도 `clock`을 적는다. 이른 쪽 경계를 모르는 시각은 `null`이다([hbs_wire.md](../interfaces/hbs_wire.md) 17.1절과 17.2절).
 - 코드 명령은 장비 핸들을 갖지 않는다.
+- 계산 코드 명령(출처 `computed`)의 답은 장비의 시각을 싣지 않는다. 엔진이 받은 시각이 그 값의 시각이다. 실패한 답의 까닭은 선택 멤버 `detail`에 글로 실린다([hbs_wire.md](../interfaces/hbs_wire.md) 32절, [ADR 0059](../adr/0059-calc-code-commands.md)).
 
 **수명주기.**
 
@@ -104,6 +107,7 @@ MCP는 장비 프로토콜로 쓰지 않는다. 단위, 출처, 세션 소유, �
 - 가장 작은 코드 드라이버는 `pack.toml`과 참조 어댑터 한 파일(Python, 의존성 없음)이다. 이 파일은 제품이 템플릿으로 싣는다. 실제 줄 수를 재고, 빈 폴더에서 시작해 적합성 시험을 통과하는 것이 5단계 수용 기준이다.
 - 가장 작은 명령은 `commands\` 아래 `.hbt` 파일의 `group`이다.
 - 코드 명령은 `command.run`과 호스트 콜백이다.
+- 제품은 계산 코드 명령 팩 `calc`(`packs\calc\`, 프로그램 `hbs-cmd-calc.exe`)를 싣는다: 차, 합, 절대 차, 배율, 비, 전력, 저항, 개수의 물리량, 비트 필드, 정규식 매칭, 숫자와 정수 뽑기. 모두 `sim = "host_only"`이고 역할이 없으며 출처는 계산이다. 다른 팩과 같은 매니페스트, 같은 묶음 D, 같은 `hbs pack test`를 쓴다([ADR 0059](../adr/0059-calc-code-commands.md)).
 
 **장비 없이 시험하기.** `hbs pack test <폴더>`가 다음을 돌린다.
 
@@ -112,6 +116,6 @@ MCP는 장비 프로토콜로 쓰지 않는다. 단위, 출처, 세션 소유, �
 - 타입 있는 오류, 기한, 취소.
 - 안전 계획 저장, `device.safe`, EOF 세 경우(한가할 때, 호출이 막혀 있을 때, flash 도중).
 
-시뮬레이터와 `[sim]` 상대는 드라이버나 호스트의 응답 파서와 인코더로 답을 만들지 않는다. 기술 파일의 템플릿 글을 타입 있는 템플릿으로 읽는 해석은 드라이버와 상대가 함께 쓴다(`hbs_bench`). 그 공유 해석의 결함은 템플릿 말뭉치, 손으로 지은 기술 파일 fixture, 실리는 템플릿의 표준 바이트 기대값이 잡는다. 바깥 팩에는 그 손 바이트가 없고, 적합성 계약이 그 한계를 이름으로 적는다([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 P). 기술 파일의 템플릿 언어(타입 있는 자리표시, 응답 해석, `[sim]`)에는 문법, 위치 규칙, 오류 말뭉치가 있다(3단계 계약 35). 정규식 엔진은 쓰지 않는다.
+시뮬레이터와 `[sim]` 상대는 드라이버나 호스트의 응답 파서와 인코더로 답을 만들지 않는다. 기술 파일의 템플릿 글을 타입 있는 템플릿으로 읽는 해석은 드라이버와 상대가 함께 쓴다(`hbs_bench`). 그 공유 해석의 결함은 템플릿 말뭉치, 손으로 지은 기술 파일 fixture, 실리는 템플릿의 표준 바이트 기대값이 잡는다. 바깥 팩에는 그 손 바이트가 없고, 적합성 계약이 그 한계를 이름으로 적는다([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 P). 기술 파일의 템플릿 언어(타입 있는 자리표시, 응답 해석, `[sim]`)에는 문법, 위치 규칙, 오류 말뭉치가 있다(3단계 계약 35). 정규식 엔진은 쓰지 않는다. 정규식은 계산 팩의 프로그램 `hbs_cmd_calc` 하나에만 있고(선형 시간 엔진, [ADR 0059](../adr/0059-calc-code-commands.md)), 언어의 `matches`와 템플릿은 그대로다.
 
 검증 수준은 능력별로 올라간다. `hbs pack test`를 통과하면 "자기 시뮬레이션과 일치"다. 실장비에서 읽기 전용 탐침(`hbs probe`)을 돌리면 "이 장비에서 읽기 검증"이다. 사람이 DUT를 떼고 무장한 뒤 동작 탐침(가장 낮은 설정값, 켜기, 안전 상태, 되읽기 확인)을 돌려야 "이 장비에서 동작·안전 검증"이다. 현재 해시로 안전·EOF 벡터를 통과하지 못한 드라이버는 `observe`만 된다. 사람이 무장할 때 장비별로 풀 수 있다. 아무도 만져 보지 못한 기술 파일은 "템플릿(미검증)"으로 싣는다. 지원 드라이버로 싣는 것은 소유자가 검증한 것뿐이다.

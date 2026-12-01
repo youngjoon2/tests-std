@@ -1638,6 +1638,17 @@ gate가 형식, 계층, 이름과 전송 필드의 훑기, 의존성, clippy, �
 | ACC-0.4 | O8의 답과 O1의 기본값·기한이 문서에 적혔다 | 소유자 확인(2026-11-19) |
 | ACC-0.5 | `pre-pivot` 태그가 있다 | 자동 시험으로 확인(2026-11-19) |
 
+### 4.6 계약은 있고 구현은 아직인 것 (2단계 개선, 계약 변경 P2-C)
+
+계약, 손 기준, 골격만 병합된 기능이다. 1절의 기능이 아니다: 동작은 물결 2의 구현 꾸러미가 넣고, 그때 1절에 `FS-…` ID를 붙인다. 골격 함수는 「이 단계에 없음」(`NotInThisStage`)을 답한다.
+
+| 기능 | 계약 | 구현 꾸러미 | 지금 판에서 |
+|---|---|---|---|
+| 로컬 벤치 층: 공용 층 `<이름>.bench.toml`과 이 PC의 `<이름>.bench.local.toml`, 값마다의 층, 주소 없음 | [ADR 0057](../adr/0057-local-bench-layer.md), `hbs_bench.md` 33절, `hbs_files.md` 41절, `hbs_wire.md`·`hbs_cli.md`의 「P2-C」 | LB-N(안전 별도 검토), LB-G | 벤치는 한 파일이고 `address`가 필수다. `*.bench.local.toml`은 읽지 않는다 |
+| 실행 묶음: `*.suite.toml`, 묶음 범위, `stop_on`, `hbs run`·`check`·`plan`의 `--suite`, 여러 기록의 내보내기 | [ADR 0058](../adr/0058-run-suites.md), `hbs_bench.md` 34절, `hbs_plan.md`·`hbs_engine.md`·`hbs_cli.md`의 「P2-C」 | SUITE-N1(별도 검토), SUITE-N2, SUITE-G | `--suite`는 모르는 인자다. `hbs export`는 폴더 하나다 |
+| 계산 코드 명령: 제품 팩 `calc`(열둘), 출력 타입·따르는 차원·출처 `계산`, 손 계산 벡터 | [ADR 0059](../adr/0059-calc-code-commands.md), `hbs_bench.md` 35절, `hbs_catalog.md`의 「넓힌 코드 명령」·「계산 코드 명령 팩 `calc`」, `conformance.md`의 「손 계산 벡터」 | CALC-N1(별도 검토), CALC-N2, CALC-G | 코드 명령의 출력은 단위 있는 양뿐이고 `origin = "computed"`는 `word-unknown`이다. `packs\calc\`가 없다 |
+| 기록 판 5 | `hbs_record.md`의 「기록 판 5」 | 위의 첫 구현 꾸러미가 판을 올린다 | 쓰는 판은 4다 |
+
 ## 5. 수용 항목에서 기능으로
 
 [수용 체크리스트](requirements.md#4-수용-체크리스트)의 항목마다 그것이 나오는 기능과 4절의 자리다. 1절의 검증 칸에서 모았다.

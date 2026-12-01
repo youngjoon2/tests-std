@@ -1,11 +1,13 @@
 //! The fixed names of the decode kinds (the description document, decode kinds). The stage
 //! markers `not-supported-yet` and `not-in-this-stage` left with the wave package of the crate
-//! (S2-N7); the exhaustive match below would not compile with either.
+//! (S2-N7). Contract change P2-C brought `not-in-this-stage` back for the skeletons of the
+//! local layer and the suite file (`hbs_bench.md` 33.6), with the two kinds of the local layer;
+//! packages LB-N and SUITE-N1 remove the marker again.
 
 use hbs_bench::BenchKind;
 
 /// Every kind with its name, written by hand from the description document.
-const KINDS: [(BenchKind, &str); 38] = [
+const KINDS: [(BenchKind, &str); 41] = [
     (BenchKind::KeyUnknown, "key-unknown"),
     (BenchKind::KeyMissing, "key-missing"),
     (BenchKind::ValueType, "value-type"),
@@ -44,6 +46,9 @@ const KINDS: [(BenchKind, &str); 38] = [
     (BenchKind::KeyConflict, "key-conflict"),
     (BenchKind::UnitInManifest, "unit-in-manifest"),
     (BenchKind::WordUnknown, "word-unknown"),
+    (BenchKind::LocalKeyNotAllowed, "local-key-not-allowed"),
+    (BenchKind::LocalDeviceUnknown, "local-device-unknown"),
+    (BenchKind::NotInThisStage, "not-in-this-stage"),
 ];
 
 #[test]
@@ -106,7 +111,10 @@ fn the_table_holds_every_kind() {
             | BenchKind::VersionInvalid
             | BenchKind::KeyConflict
             | BenchKind::UnitInManifest
-            | BenchKind::WordUnknown => {}
+            | BenchKind::WordUnknown
+            | BenchKind::LocalKeyNotAllowed
+            | BenchKind::LocalDeviceUnknown
+            | BenchKind::NotInThisStage => {}
         }
     }
 }
