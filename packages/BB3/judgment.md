@@ -106,3 +106,11 @@
 - **요청 3.** `crates/hbstudio/Cargo.toml` 예제 주석의 장 수도 BB3-FIX-REST가 고친다(보호 경로를 범위에 적음).
 - **요청 4.** OP가 `ux.md`에 더한 이유 낱말을 용어집에 넣는 일은 BB3-FIX-DOC가 한다.
 - **소유자 확인.** 새 막대의 모양과 +4 레인 높이는 BB3-UI의 A(장면 그림, J97)에서 함께 본다.
+
+## J103 BB3-FIX-FN 별도 검토(PASS, df284be9)
+
+- 원 지적 열하나는 모두 해결이다. 새 경미 셋:
+  - **N1.** `hbs_cli.md` 22.5의 읽기 고장 줄을 사실대로 고친다: 쥔 것이 없으면 `Ended(Fault)`만으로 온 끝은 같은 stderr 줄과 0이다. 몫은 BB3-FIX-DOC다.
+  - **N2.** 출력 실패 줄의 LF는 열린 줄이다.
+  - **N3.** 부하에서 흔들리는 `control::an_unread_control_pipe_cannot_block_the_run_safety_worker`는 J78·J82 쪽의 열린 줄이다. 전체 gate에서 떨어지면 그때 판단한다.
+- 병합: main 사본 핵심 gate PASS 뒤에 한다.
