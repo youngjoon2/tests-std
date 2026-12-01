@@ -1,17 +1,24 @@
 #!/bin/sh
-# Ties each worktree to the branches it may commit on (tools/README.md, "Worktrees and hook").
+# Ties each worktree of the multi-worktree arrangement to the branches it may commit on
+# (tools/README.md, "Worktrees and hook"). Outside that arrangement it allows every commit.
 # Source of truth: ops/hooks/pre-commit in the repository. Install it into the shared hooks folder
 # with: powershell -NoProfile -ExecutionPolicy Bypass -File ops\worktree.ps1 -Action Hook
 # All worktrees of the repository use that one hooks folder.
 #
+# The arrangement: the common git folder is a folder named .git, the folder that holds it (the
+# main working tree, the integration tree) is named hbstudio, and a folder named hbstudio-wt lies
+# beside that one. The names are compared without letter case. Any other repository (a clone in a
+# folder of another name, or one named hbstudio with no hbstudio-wt beside it) is not the
+# arrangement, and this hook allows every commit there, on any branch.
+#
+# In the arrangement:
 #   <main>                         (the integration tree, D:\hbstudio)  -> main only
 #   <main parent>\hbstudio-wt\coord                                       -> coord only
 #   <main parent>\hbstudio-wt\n<digits>, ...\g<digits>  (package lanes)   -> pkg/<id> only
 #   dev-a, dev-b, dev-c, dev-d, review, review-<n>  (pre-pivot, frozen)   -> no commits
 #   anything else                                                         -> refused
-# The main working tree is the folder that holds the common .git folder. A worktree is accepted
-# only in the hbstudio-wt folder beside that tree, and only when that tree is named hbstudio.
-# A detached HEAD is refused everywhere.
+# A worktree is accepted only in the hbstudio-wt folder beside the integration tree. A detached
+# HEAD is refused everywhere in the arrangement.
 
 top=$(git rev-parse --show-toplevel) || exit 1
 common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
@@ -20,15 +27,25 @@ branch=$(git symbolic-ref --quiet --short HEAD || echo "(detached HEAD)")
 name=$(basename "$top")
 parent=$(basename "$(dirname "$top")")
 
+lower() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
+}
+
 refuse() {
   echo "pre-commit: $1" >&2
   echo "pre-commit: see tools/README.md, section 'Worktrees and hook'." >&2
   exit 1
 }
 
+main=$(dirname "$common")
+holder=$(dirname "$main")
+holder=${holder%/}
+[ "$(lower "$(basename "$common")")" = ".git" ] || exit 0
+[ "$(lower "$(basename "$main")")" = "hbstudio" ] || exit 0
+[ -d "$holder/hbstudio-wt" ] || exit 0
+
 if [ "$gitdir" = "$common" ]; then
-  # The main working tree.
-  [ "$name" = "hbstudio" ] || refuse "unknown main tree '$top'; the integration tree is named hbstudio."
+  # The integration tree.
   [ "$branch" = "main" ] || refuse "the integration tree commits only on main, not on '$branch'."
   exit 0
 fi
@@ -40,13 +57,10 @@ case "$name" in
 esac
 
 [ "$parent" = "hbstudio-wt" ] || refuse "worktree '$top' is not in the hbstudio-wt folder next to the integration tree."
-[ "$(basename "$common")" = ".git" ] || refuse "cannot find the integration tree of '$top': the common git folder '$common' is not a .git folder."
-main=$(dirname "$common")
-[ "$(basename "$main")" = "hbstudio" ] || refuse "worktree '$top' belongs to '$main'; the integration tree is named hbstudio."
 # Windows paths: compare without letter case.
-beside=$(dirname "$main" | tr '[:upper:]' '[:lower:]')
-holder=$(dirname "$(dirname "$top")" | tr '[:upper:]' '[:lower:]')
-[ "$holder" = "$beside" ] || refuse "worktree '$top' is not in the hbstudio-wt folder next to the integration tree '$main'."
+beside=$(lower "$(dirname "$main")")
+here=$(lower "$(dirname "$(dirname "$top")")")
+[ "$here" = "$beside" ] || refuse "worktree '$top' is not in the hbstudio-wt folder next to the integration tree '$main'."
 
 case "$name" in
   coord)

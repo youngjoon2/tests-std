@@ -1,3 +1,6 @@
+# The full toolchain name, host included: rustup takes this toolchain in every folder of the tree,
+# whatever the machine's default host is (docs\process\setup.md, section 4). ops\env.ps1,
+# ops\env.cmd, ops\setup.cmd and ops\worktree.ps1 name the same toolchain.
 [toolchain]
-channel = "1.98.1"
+channel = "1.98.1-x86_64-pc-windows-msvc"
 components = ["rustfmt", "clippy"]
