@@ -718,6 +718,14 @@ In the arrangement:
   process still reads it (delete pending), counts as free or busy for that round and never stops the
   wait with an error. A slot file without a readable owner record counts as busy while it is younger
   than 30 seconds (a holder may still be writing it) and stale after that.
+- The `.ps1` side sorts a failed open of a slot file by the exception's type in one catch clause, and
+  no try in `lib\tokens.ps1` has more than two catch clauses. Windows PowerShell 5.1 interprets a
+  function for its first 32 calls and then runs a compiled form, built on another thread; that form
+  runs an earlier clause of a try with three or more catch clauses for a match on the third or a later
+  one. Until TOK the slot read had a clause per type, so once a process had looked at slots more than
+  32 times (a wait looks at both every 2 s) a delete-pending slot counted as free (the create that
+  followed failed, so the slot still counted as taken) and a locked one as being released; the
+  self-test case `tokens-vanishing-slot-file-is-busy` failed in runs that had waited for a real slot.
 - Waits up to 60 minutes, printing the holders when it starts waiting and every minute; then fails with
   the holders listed.
 - Refuses before taking a slot when the drive that holds the worktree has less than **30 GB** free, and
@@ -1336,7 +1344,9 @@ slots, third waits and times out, release, stale owner by start time and by exit
 another process, killed holder frees its slot, a holder killed without its process tree ends its
 stand-in build before its slot is free, the job set to end its processes only while a slot is held,
 the holder staying in the job after its last slot and the next slot setting it again, a
-slot file released while another process reads it (delete pending: busy, never an error), slot files
+slot file released while another process reads it (delete pending: busy, never an error, the same in
+each of 40 looks in a row, past the 32 calls after which PowerShell runs the compiled form of the slot
+read), no try in `lib\tokens.ps1` with more than two catch clauses, slot files
 without an owner record, disk threshold, the 30 GB and two-slot constants, `-j`
 handling, no slot for `fmt` and `metadata`, the wrapper's refusal and its stderr, on a fixture laid out
 as the multi-worktree arrangement so that they do not depend on where the repository lies); the hook (in the arrangement each worktree kind and
