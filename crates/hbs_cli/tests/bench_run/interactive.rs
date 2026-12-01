@@ -32,6 +32,11 @@ const MARK: &str = "EXAMPLE_INTERACTIVE_OWNER";
 /// control side. A session a case ends with `bench.close` and `engine.shutdown`, or by the end
 /// of its input after the bench closed, is 0.
 const LOST_WHILE_HELD: Option<i64> = Some(2);
+/// How long [`Client::journal_line`] waits for its line: the bound of the owner process it
+/// talks to (`support::PROGRAM`), half the case's supervision (`support::LIMITS`), so that a
+/// line that never comes is named before the supervisor ends the case. A test constant: it only
+/// bounds a broken case (TS-14).
+const JOURNAL_WAIT: Duration = support::PROGRAM.case;
 #[test]
 fn control_owner() {
     if !std::env::args().any(|a| a == MARK) {
@@ -186,25 +191,32 @@ impl Client {
             return message;
         }
     }
-    /// Waits for the journal line `matches` at `path` while the control stays alive: a heartbeat
-    /// each half second, as `read` and the app send them (FU3-ENG E2). The line is the event the
-    /// case waits for; without the heartbeats a start slowed down by load ran out the engine's 3 s
-    /// lease first and the case took another path. Bounded by the case's supervision.
-    fn journal_line(&mut self, path: &Path, matches: impl Fn(&str) -> bool) {
-        let until = std::time::Instant::now() + support::LIMITS.case;
+    /// Waits for the journal line `matches` (`awaited` names it) at `path` while the control
+    /// stays alive: a heartbeat each half second, as `read` and the app send them (FU3-ENG E2).
+    /// The line is the event the case waits for; without the heartbeats a start slowed down by
+    /// load ran out the engine's 3 s lease first and the case took another path. A line that
+    /// never comes fails the case within [`JOURNAL_WAIT`], naming the journal and the line, before
+    /// the supervisor's case limit ends it unnamed (review C-F8).
+    fn journal_line(&mut self, path: &Path, awaited: &str, matches: impl Fn(&str) -> bool) {
+        let until = std::time::Instant::now() + JOURNAL_WAIT;
         loop {
             match hbs_testkit::wait_for_journal_line(path, Duration::from_millis(500), &matches) {
                 Ok(()) => return,
-                Err(error)
-                    if error.kind() == std::io::ErrorKind::TimedOut
-                        && std::time::Instant::now() < until =>
-                {
+                Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
+                    assert!(
+                        std::time::Instant::now() < until,
+                        "{}: no journal line {awaited} within {JOURNAL_WAIT:?}: {error}",
+                        path.display()
+                    );
                     self.child.write(include_bytes!(
                         "../../../../fixtures/s4/control/heartbeat.notification"
                     ));
                     self.next_heartbeat = std::time::Instant::now() + Duration::from_millis(500);
                 }
-                Err(error) => panic!("{}: {error}", path.display()),
+                Err(error) => panic!(
+                    "{}: waiting for the line {awaited}: {error}",
+                    path.display()
+                ),
             }
         }
     }

@@ -3350,6 +3350,252 @@ mod tests {
         '2 names\.json problem\(s\) \(listed above\)')
 }
 
+# ---- third-party licenses on a fixture tree (gate.ps1 layers, tools\third-party.ps1) --------
+# The layers stage runs the third-party check on what it reads itself: the cargo tree of the
+# packages whose bin targets build the app folder's executables, the packages and members of the
+# metadata, the tree's files; it reports each problem as "third-party: ..." and prints the line
+# "[gate] Third-party licenses: ...". tools\third-party.ps1 takes the same steps and writes
+# third-party\ only when every step succeeded. The cases above give those functions their inputs;
+# these run both scripts whole (review C-F3, C-F4). The fixture is a gate case whose app folder
+# layout has no problem: the members hbstudio and hbs_cli build the six executables the code finds,
+# the product source lines the layout reads are text at their places (their crates are not
+# members: the gate reads the lines, nothing compiles them), the two scripts lay out that layout,
+# the notice is in the tree. The members link no external package, so third-party\ holds its
+# README.md alone, which names the roots.
+
+$script:ThirdPartyTreeLines = [ordered]@{
+    'crates/hbs_files/src/places.rs' = @'
+//! Fixture text of the app folder's places (tools/test-gate.ps1): the gate reads these lines.
+pub const PRODUCT_PACKS: &str = "packs";
+
+pub fn engine_path(executable: &Path) -> PathBuf {
+    executable.with_file_name("hbs.exe")
+}
+
+pub fn app_places(executable: &Path) -> AppPlaces {
+    AppPlaces {
+        product_packs: executable.with_file_name(PRODUCT_PACKS),
+    }
+}
+'@
+    'crates/hbs_files/src/fixtures/mod.rs' = @'
+//! Fixture text of the product pack place in the repository (tools/test-gate.ps1).
+pub fn product_place() -> PathBuf {
+    repository().join("packs")
+}
+'@
+    'crates/hbs_files/src/product.rs' = @'
+//! Fixture text of the product pack table (tools/test-gate.ps1).
+pub const PRODUCT_PACK_TABLE: &[ExpectedPack] = &[ExpectedPack { id: "std" }];
+'@
+    'crates/hbs_cli/src/install.rs' = @'
+//! Fixture text of the install layout (tools/test-gate.ps1): the gate reads these lines.
+use hbs_files::PRODUCT_PACKS;
+
+const SIM_HOST: &str = "hbs-sim.exe";
+
+pub fn beside(executable: &Path) -> Install {
+    Install {
+        packs: executable.with_file_name(PRODUCT_PACKS),
+        sim_host: executable.with_file_name(SIM_HOST),
+        driver_std: executable.with_file_name("hbs-driver-std.exe"),
+        templates: executable.with_file_name("templates"),
+    }
+}
+'@
+    'crates/hbstudio/src/inputs.rs' = @'
+//! Fixture text of the app's places beside the engine (tools/test-gate.ps1).
+pub fn conversation_places(engine: &Engine) -> Places {
+    Places {
+        knowledge_executable: engine.path().with_file_name("hbs-knowledge.exe"),
+        operate_executable: engine.path().with_file_name("hbs-operate.exe"),
+    }
+}
+'@
+    'crates/hbs_workspace/src/folders.rs' = @'
+//! Fixture text of the app's engine (tools/test-gate.ps1).
+pub fn app_places(executable: &Path) -> Places {
+    Places {
+        engine: Arc::from(hbs_files::engine_path(executable)),
+    }
+}
+'@
+    'crates/hbs_driver_std/src/load.rs' = @'
+//! Fixture text of the product packs beside the driver (tools/test-gate.ps1).
+pub fn product_pack(install: &Path, expected: &ExpectedPack) -> PathBuf {
+    install.join(hbs_files::PRODUCT_PACKS).join(expected.id)
+}
+'@
+    'ops/build-app.ps1' = @'
+# Fixture text of the app folder's layout (tools/test-gate.ps1): the gate reads these lists.
+$executables = @(
+    [pscustomobject]@{ Package = 'hbstudio'; Bin = 'hbstudio' }
+    [pscustomobject]@{ Package = 'hbs_cli'; Bin = 'hbs' }
+    [pscustomobject]@{ Package = 'hbs_cli'; Bin = 'hbs-sim' }
+    [pscustomobject]@{ Package = 'hbs_cli'; Bin = 'hbs-driver-std' }
+    [pscustomobject]@{ Package = 'hbs_cli'; Bin = 'hbs-knowledge' }
+    [pscustomobject]@{ Package = 'hbs_cli'; Bin = 'hbs-operate' }
+)
+$folders = @('packs', 'templates')
+$noticeFolder = 'notices'
+$notices = @(
+    'LICENSE-MIT'
+)
+$thirdParty = 'third-party'
+'@
+    'packs/std/pack.toml' = "# stand-in`n"
+    'LICENSE-MIT' = "Fixture license text.`n"
+}
+
+$script:ThirdPartyTreeCmd = @'
+@echo off
+rem Fixture text of the app folder's layout (tools/test-gate.ps1): the gate reads these lines.
+set "_hbs_bins=hbstudio hbs hbs-sim hbs-driver-std hbs-knowledge hbs-operate"
+set "_hbs_packages=hbstudio hbs_cli hbs_cli hbs_cli hbs_cli hbs_cli"
+set "_hbs_folders=packs templates"
+set "_hbs_notice_folder=notices"
+set "_hbs_notices=LICENSE-MIT"
+set "_hbs_third_party=third-party"
+'@
+
+function New-ThirdPartyTree {
+    # The gate case of the section above, committed: Dir and the policy text (Policy) its cases
+    # change and restore.
+    $dir = New-Case 'third-party-tree'
+    foreach ($relative in $script:ThirdPartyTreeLines.Keys) { Write-Text (Join-Path $dir $relative.Replace('/', '\')) $script:ThirdPartyTreeLines[$relative] }
+    # cmd.exe scripts are ASCII with CRLF line ends (the format stage).
+    [IO.File]::WriteAllText((Join-Path $dir 'ops\build-app.cmd'), $script:ThirdPartyTreeCmd.Replace("`r`n", "`n").Replace("`n", "`r`n"), [Text.Encoding]::ASCII)
+    foreach ($relative in @('ops\env.ps1', 'tools\third-party.ps1')) {
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent (Join-Path $dir $relative)))
+        [IO.File]::Copy((Join-Path $script:Repo $relative), (Join-Path $dir $relative))
+    }
+    Write-CrateManifest $dir 'hbs_cli' @()
+    foreach ($bin in @('hbs', 'hbs-sim', 'hbs-driver-std', 'hbs-knowledge', 'hbs-operate')) { Write-Text (Join-Path $dir "crates\hbs_cli\src\bin\$bin.rs") "fn main() {}`n" }
+    Write-CrateManifest $dir 'hbstudio' @()
+    Write-Text (Join-Path $dir 'crates\hbstudio\src\main.rs') "fn main() {}`n"
+    Write-WorkspaceManifest $dir (@($script:Crates.Keys) + @('hbs_cli', 'hbstudio'))
+    $policyFile = Join-Path $dir 'tools\policy\layers.json'
+    $policy = [IO.File]::ReadAllText($policyFile)
+    $member = '"hbs_testkit": { "layer": "dev", "deps": [] }'
+    $notices = '"notices": { "folder": "notices", "repository": ["LICENSE-MIT"], "sources": [], "assets": [], "own": ["crates/*/src/", "crates/*/tests/"], "thirdParty": { "folder": "third-party", "borrowed": [] } }'
+    foreach ($anchor in @($member, '"testBins": {')) { if ($policy.IndexOf($anchor, [StringComparison]::Ordinal) -lt 0) { throw "the fixture policy has no $anchor; the third-party tree cases must follow it" } }
+    $policy = $policy.Replace($member, $member + ",`n    " + '"hbstudio": { "layer": "exe", "deps": [] }')
+    $policy = $policy.Replace('"testBins": {', '"appFolder": { "ps1": "ops/build-app.ps1", "cmd": "ops/build-app.cmd", ' + $notices + ' },' + "`n  " + '"testBins": {')
+    Write-Text $policyFile $policy
+    Invoke-FixtureCargo $dir @('generate-lockfile', '--offline')
+    Format-Case $dir
+    [void](Invoke-FixtureGit $dir @('add', '-A'))
+    [void](Invoke-FixtureGit $dir @('commit', '-q', '-m', 'an app folder layout without problems'))
+    return [pscustomobject]@{ Dir = $dir; Policy = $policy }
+}
+
+function Invoke-FixtureThirdParty([string]$Name, [string]$Dir) {
+    # One run of the fixture's tools\third-party.ps1 as a person starts it: Code, Text and Last (its
+    # last line).
+    $run = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Dir 'tools\third-party.ps1')) ($Name + $script:RunTag + '.log')
+    $last = @($run.Text -split "`n" | Where-Object { $_.Trim().Length -gt 0 })[-1]
+    return [pscustomobject]@{ Code = $run.Code; Text = $run.Text; Last = ([string]$last).TrimEnd() }
+}
+
+function Test-ThirdPartyTreeCases {
+    $tree = New-ThirdPartyTree
+    $dir = $tree.Dir
+    $folder = Join-Path $dir 'third-party'
+    $readme = Join-Path $folder 'README.md'
+    $policyFile = Join-Path $dir 'tools\policy\layers.json'
+    $roots = 'a build of the packages hbs_cli, hbstudio compiles'
+
+    # The script writes the folder: README.md, which names the roots and no package, and nothing
+    # else (the stale text there before is removed).
+    Write-Text (Join-Path $folder 'texts\stale.txt') "stale`n"
+    $run = Invoke-FixtureThirdParty 'third-party-script-writes-the-folder' $dir
+    $listing = Get-Listing $folder
+    $text = ''
+    if (Test-Path -LiteralPath $readme) { $text = [IO.File]::ReadAllText($readme) }
+    $ok = $run.Code -eq 0 -and $run.Last -ceq '[third-party] OK: 1 file(s) written, 1 removed; the other files were already so' -and
+        $run.Text -match '\[third-party\] third-party\\ lists 0 package\(s\) \(\) with 0 license text\(s\); 0 package\(s\) carry borrowed texts' -and
+        $listing.Count -eq 1 -and $listing[0].StartsWith('README.md ', [StringComparison]::Ordinal) -and $text.Contains($roots) -and $text.Contains('**How many.** 0 packages')
+    Record 'third-party-script-writes-the-folder' $ok "exit $($run.Code): $($run.Last); listing $(Format-Items $listing); roots named: $($text.Contains($roots)) (log: logs\third-party-script-writes-the-folder$($script:RunTag).log)"
+    if (-not $ok) { return }
+    [void](Invoke-FixtureGit $dir @('add', '-A'))
+    [void](Invoke-FixtureGit $dir @('commit', '-q', '-m', 'the third-party folder the script writes'))
+    $head = (Invoke-FixtureGit $dir @('rev-parse', 'HEAD')).Trim()
+    $scope = Write-Scope $dir @("base $head", 'path third-party/**')
+
+    # The gate's layers stage: the app folder line and the third-party line, and PASS.
+    Assert-GatePass 'third-party-in-the-core-gate' (Invoke-FixtureGate 'third-party-in-the-core-gate' $dir @('-Mode', 'core', '-Scope', $scope)) @(
+        '\[gate\] App folder: ops/build-app\.ps1 and ops/build-app\.cmd lay out \[hbstudio\.exe, hbs\.exe, hbs-sim\.exe, hbs-driver-std\.exe, hbs-knowledge\.exe, hbs-operate\.exe, packs\\, templates\\\] as the code forms them',
+        '\[gate\] Third-party licenses: third-party/ lists the 0 external package\(s\) that a build of \[hbs_cli, hbstudio\] links \(Cargo\.lock; .*\): ; 0 license text\(s\), each the bytes of a file of a package source, 1 file\(s\) compared')
+
+    # A file more in the folder: the gate names it as a third-party problem and fails layers.
+    $more = Join-Path $folder 'texts\0000000000000000.txt'
+    Write-Text $more "a text no package names`n"
+    Assert-GateFail 'third-party-file-more-in-the-core-gate' (Invoke-FixtureGate 'third-party-file-more-in-the-core-gate' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
+        'third-party: third-party/texts/0000000000000000\.txt is no file tools\\third-party\.ps1 writes \(no package names it\)')
+
+    # The script stops before it writes when a step has a problem: the folder keeps the file more.
+    Write-Text $more "a text no package names`n"
+    $before = Get-Listing $folder
+    Write-Text $policyFile $tree.Policy.Replace('"borrowed": []', '"borrowed": [ { "packages": ["probe_borrower"], "from": "probe_lender", "texts": [ { "file": "LICENSE", "license": "MIT" } ] } ]')
+    $run = Invoke-FixtureThirdParty 'third-party-script-stops-on-a-problem' $dir
+    $after = Get-Listing $folder
+    Record 'third-party-script-stops-on-a-problem' ($run.Code -eq 1 -and $run.Last -ceq '[third-party] FAILED: 2 problem(s), listed above; third-party\ was not changed.' -and
+        $run.Text -match '\[third-party\]   the policy entry appFolder\.notices\.thirdParty\.borrowed takes texts from probe_lender, which the product executables do not link' -and
+        (Test-SameList $after $before)) "exit $($run.Code): $($run.Last); listing before $(Format-Items $before), after $(Format-Items $after)"
+    Write-Text $policyFile $tree.Policy
+
+    Write-Text $more "a text no package names`n"
+    $before = Get-Listing $folder
+    $places = Join-Path $dir 'crates\hbs_files\src\places.rs'
+    Edit-FixtureText $places 'pub fn engine_path(executable: &Path)' 'pub fn engine_place(executable: &Path)'
+    $run = Invoke-FixtureThirdParty 'third-party-script-stops-on-the-layout' $dir
+    $after = Get-Listing $folder
+    Record 'third-party-script-stops-on-the-layout' ($run.Code -eq 1 -and
+        $run.Last -match '^\[third-party\] FAILED: the app folder''s layout has \d+ problem\(s\), listed above \(the gate''s layers stage reports them too\); third-party\\ was not changed\.$' -and
+        $run.Text -match '\[third-party\]   crates/hbs_files/src/places\.rs forms the engine beside the app \(hbs_files::engine_path\) 0 time\(s\)' -and
+        (Test-SameList $after $before)) "exit $($run.Code): $($run.Last); listing before $(Format-Items $before), after $(Format-Items $after)"
+    Edit-FixtureText $places 'pub fn engine_place(executable: &Path)' 'pub fn engine_path(executable: &Path)'
+    if (Test-Path -LiteralPath $more) { [IO.File]::Delete($more) }
+
+    # The roots and the members: a path package outside the workspace, with a bin target hbs, that
+    # only a member which builds no executable uses. A list of every member's graph would name it
+    # (a path package that is no member), and a layout of every package would have two hbs.exe.
+    Write-Text (Join-Path $dir 'vendor\ext\Cargo.toml') @'
+[package]
+name = "probe_ext"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+
+[[bin]]
+name = "hbs"
+path = "src/main.rs"
+
+[workspace]
+'@
+    Write-Text (Join-Path $dir 'vendor\ext\src\lib.rs') "//! Synthetic external crate.`n"
+    Write-Text (Join-Path $dir 'vendor\ext\src\main.rs') "fn main() {}`n"
+    Write-Text (Join-Path $dir 'crates\hbs_catalog\Cargo.toml') @'
+[package]
+name = "hbs_catalog"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+hbs_schema = { path = "../hbs_schema" }
+probe_ext = { path = "../../vendor/ext" }
+
+[lints]
+workspace = true
+'@
+    Invoke-FixtureCargo $dir @('generate-lockfile', '--offline')
+    $run = Invoke-FixtureThirdParty 'third-party-script-takes-the-roots-and-the-members' $dir
+    $after = Get-Listing $folder
+    Record 'third-party-script-takes-the-roots-and-the-members' ($run.Code -eq 0 -and $run.Last -ceq '[third-party] OK: 0 file(s) written, 0 removed; the other files were already so' -and
+        $after.Count -eq 1 -and [IO.File]::ReadAllText($readme).Contains($roots)) "exit $($run.Code): $($run.Last); listing $(Format-Items $after)"
+}
+
 function Test-GateCases {
     $names = $script:FixtureNames
 
@@ -3444,6 +3690,10 @@ function Test-GateCases {
     Write-Text $policyFile $policy.Replace('"testBins": {', '"appFolder": { "ps1": "ops/build-app.ps1", "cmd": "ops/build-app.cmd" },' + "`n  " + '"testBins": {')
     Assert-GateFail 'app-folder-entry-names-the-notices' (Invoke-FixtureGate 'app-folder-entry-names-the-notices' $dir @('-Mode', 'full')) 'layers' @(
         'app folder: the policy entry appFolder has no notices entry')
+
+    # app folder without problems: the third-party check of the layers stage and the whole of
+    # tools\third-party.ps1 on a fixture tree (Test-ThirdPartyTreeCases)
+    Test-ThirdPartyTreeCases
 
     # layers: a crate depends on a path package beside the tree, which no scan reads (review case
     # external-path-dep; the layers case has one inside the tree, under vendor/)

@@ -86,7 +86,9 @@ fn faults(position: Position) {
             ))
         };
         let log = hbs_testkit::peer::journal_path(exe);
-        client.journal_line(&log, |line| method_of(line) == Some(method));
+        client.journal_line(&log, method.as_str(), |line| {
+            method_of(line) == Some(method)
+        });
         if fault == Fault::ControlEof {
             client.child.close_input();
         } else {
@@ -328,7 +330,9 @@ fn a_body_reply_delivered_after_cancel_cannot_confirm_safety_or_rearm_the_sessio
         panic!("run did not start")
     };
     let log = hbs_testkit::peer::journal_path(exe);
-    client.journal_line(&log, |line| method_of(line) == Some(Method::DeviceInvoke));
+    client.journal_line(&log, Method::DeviceInvoke.as_str(), |line| {
+        method_of(line) == Some(Method::DeviceInvoke)
+    });
     let safe: c::BenchObservation = client.ok(c::Method::MakeSafe, &id);
     assert_eq!(
         safe.state,

@@ -294,15 +294,8 @@ impl<'a> Vector<'a> {
                 ));
             }
         };
-        // The engine's refusal: its kind and its text, as the engine wrote them.
-        hbs_engine::command::prepare(params, args).map_err(|refused| {
-            why!(
-                "callback arguments refused ({}): {}",
-                "콜백 인자를 거부했다({}): {}",
-                refused.kind,
-                refused.text.as_deref().unwrap_or_default()
-            )
-        })?;
+        hbs_engine::command::prepare(params, args)
+            .map_err(|refused| arguments_refused(&refused))?;
         if self.loss && self.invokes > 1 {
             return Err(why!(
                 "another device invocation after lost reply",
@@ -367,6 +360,35 @@ impl hbs_link::command::MemoryCallbacks for Vector<'_> {
         Ok(())
     }
 }
+/// The engine's refusal of a callback's arguments: its kind and its text, as the engine wrote
+/// them. A refusal without a text is said with its kind alone (no empty text after a colon,
+/// honesty rule 6).
+fn arguments_refused(refused: &hbs_schema::Detail) -> LocalizedText {
+    match refused.text.as_deref() {
+        Some(text) => why!(
+            "callback arguments refused ({}): {}",
+            "콜백 인자를 거부했다({}): {}",
+            refused.kind,
+            text
+        ),
+        None => why!(
+            "callback arguments refused ({})",
+            "콜백 인자를 거부했다({})",
+            refused.kind
+        ),
+    }
+}
+
+/// The end of an invocation that gave no result, in the host's words around the connection's
+/// (`CompletionError::words`), in each language.
+fn completion_failed(error: &CompletionError) -> LocalizedText {
+    let end = error.words();
+    LocalizedText {
+        english: format!("command completion: {}", end.english),
+        korean: format!("명령의 끝: {}", end.korean),
+    }
+}
+
 /// Values below are format stimuli used only on the memory callback connection.
 fn stimulus(f: &ReadingField) -> Result<Value, LocalizedText> {
     match &f.value_type {
@@ -475,14 +497,7 @@ fn exercise(
                         )
                         .map_err(|fault| format!("{}: {raw}", said(fault)))?;
                     }
-                    Err(e) => {
-                        let end = console(e.words());
-                        return Err(console(why!(
-                            "command completion: {}",
-                            "명령의 끝: {}",
-                            end
-                        )));
-                    }
+                    Err(e) => return Err(console(completion_failed(&e))),
                 }
                 return Ok(v.invokes);
             }
@@ -498,10 +513,42 @@ fn exercise(
 mod tests {
     use super::*;
 
+    /// Review A-F7: the engine's refusal of a callback's arguments says its kind and its text as
+    /// the engine wrote them, and a refusal without a text says its kind alone. The slips: the
+    /// missing text shown as an empty one after a colon (`unwrap_or_default`, before the fix),
+    /// the text or the kind left out, one language for both.
+    #[test]
+    fn a_refusal_of_callback_arguments_shows_its_text_only_when_it_has_one() {
+        let with = hbs_schema::Detail {
+            kind: "out_of_range".into(),
+            text: Some("EXAMPLE engine text".into()),
+        };
+        assert_eq!(
+            arguments_refused(&with),
+            LocalizedText {
+                english: "callback arguments refused (out_of_range): EXAMPLE engine text".into(),
+                korean: "콜백 인자를 거부했다(out_of_range): EXAMPLE engine text".into(),
+            }
+        );
+        let without = hbs_schema::Detail {
+            kind: "rejected".into(),
+            text: None,
+        };
+        assert_eq!(
+            arguments_refused(&without),
+            LocalizedText {
+                english: "callback arguments refused (rejected)".into(),
+                korean: "콜백 인자를 거부했다(rejected)".into(),
+            }
+        );
+    }
+
     /// FU3-ENG E3, E4: the reasons this host words itself have both languages, and the end of an
     /// invocation without a result is said by its words, the command's answer as received. The
     /// slips: an English-only reason, a reason in another reason's words, the completion's
-    /// `Debug` form (`Remote(..)`, `Malformed(..)`).
+    /// `Debug` form (`Remote(..)`, `Malformed(..)`), the host's words around the connection's
+    /// in the other language. The console line of such a vector, through `hbs pack test`, is
+    /// `tests/pack_commands/external.rs` (review C-F10).
     #[test]
     fn the_reasons_of_a_failed_vector_have_both_languages_and_no_debug_form() {
         let remote = CompletionError::Remote(
@@ -525,7 +572,20 @@ mod tests {
             why!("EXAMPLE words", "EXAMPLE 글"),
         ));
         assert_eq!(lost.words().korean, "EXAMPLE 글");
-        for words in [remote.words(), malformed.words(), lost.words()] {
+        assert_eq!(
+            completion_failed(&lost),
+            LocalizedText {
+                english: "command completion: EXAMPLE words".into(),
+                korean: "명령의 끝: EXAMPLE 글".into(),
+            }
+        );
+        for words in [
+            remote.words(),
+            malformed.words(),
+            lost.words(),
+            completion_failed(&remote),
+            completion_failed(&malformed),
+        ] {
             for text in [&words.english, &words.korean] {
                 assert!(
                     !text.contains("Remote")

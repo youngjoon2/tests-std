@@ -144,7 +144,9 @@ fn exercise(fault: &str) {
     let mut locked = None;
     match fault {
         "record" => {
-            client.journal_line(&pack_log, |l| l.contains("sample.spin_sample"));
+            client.journal_line(&pack_log, "naming sample.spin_sample", |l| {
+                l.contains("sample.spin_sample")
+            });
             let file = fs::File::options()
                 .read(true)
                 .write(true)
@@ -155,7 +157,7 @@ fn exercise(fault: &str) {
             signal.set().unwrap();
         }
         "late" => {
-            client.journal_line(&pack_log, |l| {
+            client.journal_line(&pack_log, "the late answer (late-next)", |l| {
                 let hand = include_str!("../../../../../fixtures/s5/control/command.transcript")
                     .lines()
                     .last()
@@ -172,12 +174,12 @@ fn exercise(fault: &str) {
             );
         }
         _ => {
-            client.journal_line(&device_log, |l| l.contains("speed"));
+            client.journal_line(&device_log, "naming speed", |l| l.contains("speed"));
             if fault == "child" {
                 signal.set().unwrap();
             }
             if fault == "device_declined" {
-                client.journal_line(&pack_log, |s| {
+                client.journal_line(&pack_log, "naming inner and EXAMPLE_REFUSAL", |s| {
                     s.contains("inner") && s.contains("EXAMPLE_REFUSAL")
                 });
                 let _: c::BenchObservation = client.ok(

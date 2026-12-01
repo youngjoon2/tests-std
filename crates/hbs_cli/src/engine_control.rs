@@ -435,13 +435,22 @@ struct Ending {
     /// sent) or an open bench connection. Its end is the loss's, not the control side's.
     held: bool,
     /// A run the loss cut off folded to exit code 4: an end state not confirmed or a record not
-    /// complete (design 7: 4 before any other code); or an internal failure whose own code is 4.
+    /// complete (design 7: 4 before any other code); an internal failure whose own code is 4; or
+    /// a run an internal failure cut off, whose end the engine did not read.
     unconfirmed: bool,
     /// An internal failure ended the session early ([`serve`]).
     failed: bool,
+    /// The engine held a run (its start taken, its `run.finished` not yet sent) as the current
+    /// turn of its session began ([`Ending::turn`]).
+    running: bool,
 }
 
 impl Ending {
+    /// A turn of the session begins, the engine holding a run (`running`) or not.
+    fn turn(&mut self, running: bool) {
+        self.running = running;
+    }
+
     /// The loss `loss`, met while the engine held a run or an open bench connection (`held`).
     fn lost(&mut self, loss: ControlLoss, held: bool) {
         self.fault |= errs(loss);
@@ -461,15 +470,17 @@ impl Ending {
     }
 
     /// An internal failure that ended the session, with its own exit code (`CliError::exit_code`).
+    /// A run held as the failing turn began is cut off unread: the session ends without its
+    /// `run.finished` and the fold of its record, so its end is not confirmed (A-F6, J73, J76).
     fn failed(&mut self, code: hbs_record::ExitCode) {
         self.failed = true;
-        self.unconfirmed |= code == hbs_record::ExitCode::Unconfirmed;
+        self.unconfirmed |= code == hbs_record::ExitCode::Unconfirmed || self.running;
     }
 
-    /// The code: 4 for a run the loss cut off whose end is not confirmed, or a failure whose own
-    /// code is 4; 2 for a fault of the channel, an expired heartbeat, a loss that cut off a run or
-    /// an open bench, or another failure; 0 for the end of the input while the engine held
-    /// nothing (the control side closed the session).
+    /// The code: 4 for a run the loss cut off whose end is not confirmed, a run an internal
+    /// failure cut off, or a failure whose own code is 4; 2 for a fault of the channel, an
+    /// expired heartbeat, a loss that cut off a run or an open bench, or another failure; 0 for
+    /// the end of the input while the engine held nothing (the control side closed the session).
     fn code(self) -> EngineCode {
         if self.unconfirmed {
             EngineCode::Unconfirmed
@@ -701,8 +712,9 @@ pub(crate) fn engine_with(
 /// The engine mode: the session, then the code it ends with by the one judgment of J73
 /// ([`Ending`]). An internal failure that ends the session early (a worker that failed, a run
 /// update out of its order) is said on stderr, as `hbs.exe` says an error, and passes through
-/// the same judgment: its own 4, or that of a run a loss cut off, comes before any other code
-/// (design 7, FU3-ENG F2); otherwise it is 2, never a closed session.
+/// the same judgment: its own 4, the 4 of a run a loss cut off, and the 4 of a run the failure
+/// itself cut off (the session ends without reading that run's end) come before any other code
+/// (design 7, FU3-ENG F2, A-F6); otherwise it is 2, never a closed session.
 fn serve(
     install: &Install,
     pipe: (Server, Events),
@@ -747,6 +759,8 @@ fn serving(
     let mut last_receipt = None;
     let mut run_first = false;
     loop {
+        // An internal failure of this turn (a `?` below) cuts off the run held now (A-F6).
+        ending.turn(active.is_some());
         if holds(&active, &bench) && lost.is_none() && last_heartbeat.elapsed() >= HEARTBEAT_LIMIT {
             lost = Some(ControlLoss::HeartbeatExpired);
             ending.lost(ControlLoss::HeartbeatExpired, true);
@@ -1466,16 +1480,19 @@ mod ending_tests {
     //! process tests reach each row with the real engine: `tests/control` (a run cut off by the
     //! end of the input and by an expired heartbeat, the end of the input with no run),
     //! `tests/bench_run/interactive.rs` (an open bench), `tests/gate/rehearsal.rs` (a rehearsal
-    //! whose end is not confirmed), `tests/bb_fn` (a line the engine cannot take).
+    //! whose end is not confirmed), `tests/bb_fn` (a line the engine cannot take, a protocol
+    //! mismatch), [`serve_tests`](super::serve_tests) (an internal failure while a run is held).
     use super::*;
 
-    /// FU3-ENG F2: an internal failure passes through the same judgment. The slips: a failure's
-    /// own 2 hiding the unconfirmed end of the run a loss cut off (2 where 4), a failure's 4 lost
-    /// (2 where 4), a failure read as a closed session (0 where 2).
+    /// FU3-ENG F2, A-F6: an internal failure passes through the same judgment. The slips: a
+    /// failure's own 2 hiding the unconfirmed end of the run a loss cut off (2 where 4), a
+    /// failure's 4 lost (2 where 4), a failure read as a closed session (0 where 2), the run the
+    /// failure itself cut off ended as an interruption whose end was read (2 where 4), a run that
+    /// had ended before the failing turn still taken as cut off (4 where 2).
     #[test]
     fn an_internal_failure_ends_by_the_same_judgment_and_4_comes_first() {
         use hbs_record::ExitCode::{Errored, Unconfirmed};
-        let failed = |losses: &[(ControlLoss, bool)], folded: Option<u8>, own| {
+        let failed = |losses: &[(ControlLoss, bool)], folded: Option<u8>, running: bool, own| {
             let mut ending = Ending::default();
             for (loss, held) in losses {
                 ending.lost(*loss, *held);
@@ -1483,23 +1500,48 @@ mod ending_tests {
             if let Some(code) = folded {
                 ending.finished(code);
             }
+            ending.turn(running);
             ending.failed(own);
             ending.code()
         };
-        assert_eq!(failed(&[], None, Errored), EngineCode::Errored);
-        assert_eq!(failed(&[], None, Unconfirmed), EngineCode::Unconfirmed);
+        assert_eq!(failed(&[], None, false, Errored), EngineCode::Errored);
         assert_eq!(
-            failed(&[(ControlLoss::Eof, true)], Some(4), Errored),
+            failed(&[], None, false, Unconfirmed),
             EngineCode::Unconfirmed
         );
         assert_eq!(
-            failed(&[(ControlLoss::Eof, false)], None, Errored),
+            failed(&[(ControlLoss::Eof, true)], Some(4), false, Errored),
+            EngineCode::Unconfirmed
+        );
+        assert_eq!(
+            failed(&[(ControlLoss::Eof, false)], None, false, Errored),
             EngineCode::Errored
         );
         assert_eq!(
-            failed(&[(ControlLoss::ProtocolFault, true)], Some(2), Errored),
+            failed(
+                &[(ControlLoss::ProtocolFault, true)],
+                Some(2),
+                false,
+                Errored
+            ),
             EngineCode::Errored
         );
+        assert_eq!(failed(&[], None, true, Errored), EngineCode::Unconfirmed);
+        assert_eq!(
+            failed(
+                &[(ControlLoss::HeartbeatExpired, true)],
+                None,
+                true,
+                Errored
+            ),
+            EngineCode::Unconfirmed
+        );
+        // A turn that began with no run held: a run that ended before it is not cut off.
+        let mut ending = Ending::default();
+        ending.turn(true);
+        ending.turn(false);
+        ending.failed(Errored);
+        assert_eq!(ending.code(), EngineCode::Errored);
     }
 
     fn after(losses: &[(ControlLoss, bool)], folded: Option<u8>) -> EngineCode {
@@ -1558,6 +1600,9 @@ mod ending_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod serve_tests;
 
 #[cfg(test)]
 mod start_refusals {

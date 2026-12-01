@@ -1205,7 +1205,16 @@ version) fail; with the policy entry changed, a package without a license file l
 that is not linked fail; a missing and a malformed entry fail; `Write-ThirdParty` over a folder
 with a stale file and folder writes what the check accepts, the repository's bytes, removes the two,
 writes nothing the second time, and refuses a junction in the folder untouched;
-`tools\third-party.ps1` refuses an argument with exit 2), the Markdown links (heading anchors against a table: punctuation,
+`tools\third-party.ps1` refuses an argument with exit 2), the third-party list whole on a fixture
+tree (a gate case whose app folder layout has no problem and whose members link no external
+package: `tools\third-party.ps1` over a stale text writes `README.md` alone, naming the roots
+`hbs_cli, hbstudio`, with its OK line; the core gate passes with its `[gate] App folder:` and
+`[gate] Third-party licenses:` lines; a text more in the folder fails `layers` with its
+`third-party:` sentence; the script stops before it writes, the folder unchanged, on a `borrowed`
+entry that names packages not linked and on a layout problem; with a path package outside the
+workspace that builds `hbs.exe` and that only a member without an executable uses, the script
+writes nothing, where a list of every member's graph or a layout of every package would fail),
+the Markdown links (heading anchors against a table: punctuation,
 symbols, code spans, links, emphasis, a number that is no decimal digit, Hangul; repeated, closed,
 setext and fenced headings; the forms read and not read, with their lines; a tree whose links of
 every kind pass, with the counts; a tree with each kind of broken link failing by file and line;

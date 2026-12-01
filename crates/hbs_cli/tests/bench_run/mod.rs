@@ -956,11 +956,16 @@ fn an_unknown_permit_is_refused_before_any_open_and_is_not_recorded() {
 
 /// FR-FNB-4: a simulation run given this PC's store reads the trust record of its project
 /// pack: the header names the pack in development and flags it. Before the fix a simulation
-/// run read no trust record and the pack was `not_enabled` without the flag.
+/// run read no trust record and the pack was `not_enabled` without the flag. The run starts the
+/// real simulator and waits for its answers, so the case runs in a supervised worker (TS-11, the
+/// same form as review C-F1).
 #[test]
 fn a_simulation_run_records_the_trusted_state_of_its_packs() {
+    if support::supervised("bench_run::a_simulation_run_records_the_trusted_state_of_its_packs") {
+        return;
+    }
     use hbs_record::{EventBody, PackItem, RunFlag};
-    let folder = hbs_testkit::scratch_dir("simulation-trust");
+    let folder = support::case_folder();
     let case = Case::new(&folder);
     let mut trust = f::trust_demo_v2();
     trust.entries[0].development_folder =
@@ -1002,5 +1007,4 @@ fn a_simulation_run_records_the_trusted_state_of_its_packs() {
             .iter()
             .any(|f| f == RunFlag::DevelopmentPack.as_str())
     );
-    fs::remove_dir_all(folder).unwrap();
 }

@@ -474,7 +474,7 @@ fn manual_exchange_refusals_timeout_driver_exit_and_control_eof_preserve_the_ori
             c::Method::Manual,
             &request(&open, &root, c::ManualKind::Read, "speed"),
         );
-        client.journal_line(&log, |l| l.contains("speed"));
+        client.journal_line(&log, "naming speed", |l| l.contains("speed"));
         let expected = match fault {
             "device_reject" => LineOutcome::DeviceRejected,
             "adapter_reject" => LineOutcome::AdapterRejected,
