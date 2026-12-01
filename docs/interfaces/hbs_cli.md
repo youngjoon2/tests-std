@@ -2579,3 +2579,23 @@ pub use export::{ExportKind, export_record, torn_note};   // lib.rs. ExportKind�
   - 앞에는 모든 요청이 그 바이트를 그대로 답받았다. 엔진이 읽는 쪽보다 느려, 요청마다 사건 하나(심장박동)를 더하면 받기 큐(사건 16개, `hbs_rpc::EVENT_CAPACITY`)가 먼저 넘쳤다(`protocol_fault`. 이 꾸러미에서 관찰: 요청마다 하나면 1회 중 1회, 넷마다 하나면 4회 중 1회). 이제 답이 엔진에 싸고 요청은 읽는 쪽에 크므로 엔진이 받기 큐를 따라간다(6회와 동시 4회 모두 통과).
 - **기다림의 이름(C-F8).** `tests/bench_run/interactive.rs`의 `Client::journal_line`은 기다리는 줄의 이름을 받고, `JOURNAL_WAIT`(소유자 프로세스의 한도 `support::PROGRAM.case`, 60 s) 안에 그 줄이 오지 않으면 일지 경로와 그 이름으로 실패한다. 앞에는 한도가 사례의 감독 한도(120 s)와 같고 더 늦게 재기 시작해, 감독기가 이름 없이 먼저 끝냈다.
 - 제품의 기한과 상수는 바꾸지 않았다(판정 J78).
+- 뒤에 바뀜(꾸러미 LOAD): 읽지 않는 제어 파이프 시험은 입력을 한 번에 쓰지 않는다. 아래 「꾸러미 LOAD」.
+
+## 꾸러미 LOAD: 부하에서 흔들리던 시험 셋 (판정 J103의 N3)
+
+셋 모두 원인은 시험이 시간에 기댄 것이었다. 제품(엔진, 제어 통로)과 감독기의 기한은 원인이 아니다. 엔진 끝 코드 표(J73·J75·J76), 계약, 제품의 기한과 상수는 바꾸지 않았다. 감독기(`hbs_testkit`의 `supervisor.rs`)의 panic은 작업자가 실패했다는 보고이고, 실패의 자리는 작업자의 panic이다.
+
+- **`tests/control`의 `an_unread_control_pipe_cannot_block_the_run_safety_worker`(속도 가정).**
+  - 관찰: 부하에서 `output_failed`가 아니라 `protocol_fault`로 끝났다. 엔진의 stderr: `receive events · event capacity exceeded or receiver dropped; transport stopped · {"jsonrpc":"2.0","method":"engine.heartbeat","params":{}}`. 입력 전부(요청 34개와 심장박동 32개)를 한 번에 써서, 엔진의 주 스레드가 stdin을 읽는 스레드를 따라가야만 받기 큐(16)가 넘치지 않았다. 받기 큐가 넘치면 연결이 끝나는 것은 계약 10대로다.
+  - 고침: `hbs_testkit::start_unread_stdout`(`hbs_testkit.md` 14절)으로 stdout을 읽지 않은 채 입력을 묶음으로 쓴다. 묶음 끝에 엔진이 모르는 알림(`EXAMPLE_PROBE`, 손으로 쓴 줄 `tests/control/probe.notification`)을 두고, 엔진이 그것을 stderr에 말한 뒤에(사건) 다음 묶음을 쓴다. 그래서 받기 큐에는 한 묶음(많아야 14개)만 있다.
+    - 첫 묶음: `engine.initialize`, 시작, 모르는 메서드의 200 kB 요청(쓰는 쪽이 그 답에서 멈춘다), 심장박동, 알림.
+    - 다음 묶음마다: `engine.shutdown` 열둘(`busy`), 심장박동, 알림. 둘째 묶음이 보내기 큐(16)를 채운다(`output_failed`).
+    - 엔진은 그 뒤 제어를 읽지 않으므로 그 묶음의 알림은 말해지지 않고, stderr는 프로세스와 함께 끝난다. 셋째 묶음까지 받으면 출력이 실패하지 않은 것이라 시험이 실패한다.
+    - 보던 성질(기록의 `ControlLost(output_failed)`, 마지막 `Tail`, 끝 코드 2)은 그대로다.
+  - 남은 실시간 경계는 제품의 것이다: 심장박동 기한 3 s(묶음마다 하나를 보낸다), 시뮬레이터 답 기한 10 s(`HostLimits::PRODUCT.sim_reply`: 붙잡힌 교환이 그 안에 출력 실패를 만나야 한다). 묶음은 셋이다.
+- **`tests/bench_run/interactive/opening.rs`의 `a_competing_connect_preserves_the_first_owners_lock_and_device`(시간 가정).**
+  - 관찰: 부하에서 둘째 엔진의 연결이 잠금으로 거부되지 않고 `open tcp: AddressUnavailable`(10061)로 실패했다. 시험이 둘째 엔진을 띄우고 그 답을 기다리는 동안 첫째에 심장박동을 보내지 않았다. 열린 벤치를 쥔 첫째는 3 s 뒤 제어를 잃고 벤치를 안전화해 잠금을 놓았다. 그러면 둘째는 장비를 열려 했고, 루프백 상대는 연결을 하나만 받는다. 첫째의 stdout이 닫기 전에 끝나는 실패도 같은 뿌리다.
+  - 고침: `Client::read_beside`(와 `open_beside`, `call_beside`, `ok_beside`, `refused_beside`)는 둘째를 기다리는 동안 첫째에도 제때 심장박동을 보낸다(앱이 쥔 엔진마다 보내듯). 둘째의 끝(`finish`)은 첫째가 벤치를 닫은 뒤로 옮겼다: 그때부터 첫째는 쥔 것이 없다. 남은 실시간 경계는 제품의 심장박동 기한 3 s뿐이다.
+- **`tests/bench_run/interactive/debug_faults.rs`의 `pending_manual_read_refuses_four_resume_operations_without_closing_the_debug_session`(시간 가정).**
+  - 원인: 상대가 수동 읽기(`SPEED?`)의 답을 붙잡은 채 시험이 재개 조작 넷의 거부를 하나씩 받았다. 드라이버의 교환 기한은 `min(호출 기한, 지금 + reply_timeout)`이고 데모 팩의 `reply_timeout`은 200 ms다. 부하로 넷의 왕복이 200 ms를 넘으면 수동 읽기가 기한으로 끝나 `Done`이 아니었다(그 사례의 `manual.outcome` 단언).
+  - 고침: 이 사례는 `Case::patient_driver`(응답 기한 30 s, 꾸러미 FU3-ENG E2)를 쓰고, 그 팩의 레지스트리 다이제스트를 손으로 다시 지었다(`interactive/safety.rs`의 `PATIENT_REGISTRY`. `sha256sum`과 PowerShell의 .NET SHA-256 둘로 계산했고, 같은 방법이 앞의 `REGISTRY`를 다시 낸다). 남은 실시간 경계는 호출 기한 5 s(제품 상수 `CALL_DEADLINE_MS`)다: 넷의 왕복이 그 안이어야 한다. 넷을 한꺼번에 보낼 수는 없다. 엔진은 디버그 조작을 하나씩 받고, 앞의 것이 답받기 전의 것은 `busy`(`debug_control_pending`)로 거부한다.

@@ -383,19 +383,35 @@ fn the_end_of_the_input_with_no_run_held_ends_the_engine_with_0() {
     }
 }
 
+/// A notification the engine does not know, by hand: the engine says it on its stderr with the
+/// line as received (`hbs: Engine control: Unavailable (<line>)`), once it has taken every event
+/// before it. `EXAMPLE_BATCH` names the batch of input it ends. The line ends with its LF.
+const PROBE: &str = include_str!("probe.notification");
+/// The `engine.shutdown` requests of one later batch of the unread pipe's input.
+const REFUSED_PER_BATCH: usize = 12;
+/// The most later batches the unread pipe's case writes. The second always fills the send queue
+/// (16); a third that the engine still takes means its output never failed.
+const BATCHES_MAX: usize = 3;
+
 /// An actual pipe is left unread; no in-memory error substitutes for a full server queue.
 ///
 /// The event that ends the session is the full send queue (`output_failed`), whatever the load
-/// (review C-F7, FU3-ENG F3). The first padded request has a method the engine does not know: it
-/// answers with the request's own bytes, more than the pipe holds, so its writer stops there.
-/// Each later one is an `engine.shutdown`, which the engine refuses as `busy` while it holds the
-/// run, without reading its body: a small answer queued behind the stopped writer, until the
-/// queue is full. A heartbeat follows each request, so the lease is kept while the engine reads
-/// its input: the product's 3 s lease cannot run out first. Those answers are cheap for the
-/// engine and each request is 200 kB for its reader, so the engine keeps up with its receive
-/// queue (16 events, `hbs_rpc::EVENT_CAPACITY`). Before, every request was echoed back: the
-/// engine fell behind its reader, and one more event per request (a heartbeat) overflowed that
-/// queue first (`protocol_fault`).
+/// (review C-F7, FU3-ENG F3, judgment J103 N3, package LOAD). The engine's stdout stays unread
+/// (`hbs_testkit::start_unread_stdout`) and its input goes in batches, each ended by a [`PROBE`].
+/// A batch goes only after the engine said the probe of the one before on its stderr, so its
+/// receive queue (16 events, `hbs_rpc::EVENT_CAPACITY`) never holds more than one batch, at most
+/// 14 events: the speed of the engine against its reader cannot overflow it.
+/// - The first batch: `engine.initialize`, the start, and a request of a method the engine does
+///   not know. The engine answers that with the request's own 200 kB, more than the pipe holds, so
+///   its writer stops there.
+/// - Each later batch: twelve `engine.shutdown`, which the engine refuses as `busy` while it holds
+///   the run, without reading their body: small answers queued behind the stopped writer, until
+///   the send queue (16) is full. The second batch fills it.
+/// - A heartbeat in each batch keeps the lease (3 s, the product's) while the batches go.
+///
+/// Once its output failed the engine reads no more control: the probe of that batch is never said,
+/// and its stderr ends with the process. Before, the whole input went at once, and only the engine
+/// keeping up with its reader kept the receive queue from overflowing first (`protocol_fault`).
 #[test]
 fn an_unread_control_pipe_cannot_block_the_run_safety_worker() {
     if support::supervised("control::an_unread_control_pipe_cannot_block_the_run_safety_worker") {
@@ -422,30 +438,57 @@ fn an_unread_control_pipe_cannot_block_the_run_safety_worker() {
         original.field("params").unwrap().get(),
         start.encode().unwrap().get(),
     );
+    let padded = include_str!("../../../../fixtures/s3/control/unknown_padded.request");
+    let heartbeat = include_str!("../../../../fixtures/s4/control/heartbeat.notification");
+    let probe = |batch: usize| PROBE.replace("EXAMPLE_BATCH", &batch.to_string());
+    let mut engine = hbs_testkit::start_unread_stdout(
+        &executable,
+        &["engine".into()],
+        &project,
+        support::PROGRAM,
+    );
     let mut input = format!(
         "{}\n{request}\n",
         sent(STOP, c::Method::Initialize.as_str()).raw(),
     );
-    let padded = include_str!("../../../../fixtures/s3/control/unknown_padded.request")
-        .replace("EXAMPLE_PADDING", &"x".repeat(200_000));
-    for id in 3..35 {
-        let request = padded.replace("EXAMPLE_ID", &id.to_string());
-        if id == 3 {
-            input.push_str(&request);
-        } else {
-            input.push_str(&request.replace("EXAMPLE_UNKNOWN", c::Method::Shutdown.as_str()));
-        }
-        input.push_str(include_str!(
-            "../../../../fixtures/s4/control/heartbeat.notification"
-        ));
-    }
-    let ran = hbs_testkit::run_unread_stdout(
-        &executable,
-        &["engine".into()],
-        &project,
-        input.as_bytes(),
-        support::PROGRAM,
+    input.push_str(
+        &padded
+            .replace("EXAMPLE_ID", "3")
+            .replace("EXAMPLE_PADDING", &"x".repeat(200_000)),
     );
+    input.push_str(heartbeat);
+    input.push_str(&probe(0));
+    engine.write(input.as_bytes());
+    assert!(
+        said(&mut engine, &probe(0)),
+        "the engine's stderr ended before it took the first batch"
+    );
+    let mut id = 4;
+    let mut batches = 0;
+    loop {
+        assert!(
+            batches < BATCHES_MAX,
+            "the engine took {BATCHES_MAX} batches of {REFUSED_PER_BATCH} refused requests: its output never failed"
+        );
+        batches += 1;
+        let mut input = String::new();
+        for _ in 0..REFUSED_PER_BATCH {
+            input.push_str(
+                &padded
+                    .replace("EXAMPLE_ID", &id.to_string())
+                    .replace("EXAMPLE_UNKNOWN", c::Method::Shutdown.as_str())
+                    .replace("EXAMPLE_PADDING", ""),
+            );
+            id += 1;
+        }
+        input.push_str(heartbeat);
+        input.push_str(&probe(batches));
+        engine.write(input.as_bytes());
+        if !said(&mut engine, &probe(batches)) {
+            break;
+        }
+    }
+    let ran = engine.finish();
     assert_eq!(
         ran.exit_code,
         Some(2),
@@ -458,6 +501,18 @@ fn an_unread_control_pipe_cannot_block_the_run_safety_worker() {
         record.events.last().map(|event| &event.body),
         Some(hbs_record::EventBody::Tail)
     ));
+}
+
+/// Reads the engine's stderr up to the line that holds `probe` (without its LF): true when the
+/// engine said it, false when its stderr ended first.
+fn said(engine: &mut hbs_testkit::Unread, probe: &str) -> bool {
+    let probe = probe.trim_end().as_bytes();
+    while let Some(line) = engine.stderr_line() {
+        if line.windows(probe.len()).any(|bytes| bytes == probe) {
+            return true;
+        }
+    }
+    false
 }
 
 fn exercise(

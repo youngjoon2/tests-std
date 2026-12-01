@@ -1,10 +1,33 @@
 use super::*;
 
+/// The registry digest of the case project: the lines `pack demo 0.2.0 sha256:<demo pack>`,
+/// `pack std 0.7.1 sha256:<std pack>` and `pin demo.fan 1`, sorted by their bytes. A pack digest
+/// is that of its sorted lines `file <path> sha256:<file>` of the files its manifest lists.
+pub(super) const REGISTRY: &str =
+    "48a34e57f5c18dd25587ab8afc59caca03ca5a55f564094af93eab53a972939e";
+/// [`REGISTRY`] with the demo pack of [`Case::patient_driver`], whose `fan.driver.toml` says
+/// `reply_timeout = "30 s"` where the fixture says `"200 ms"` (demo pack
+/// `9b0d8d478553ec46f6863804864e7f7217756222189dc31bdf0aed6705fd6b53`). Computed by hand with two
+/// tools, `sha256sum` and .NET's SHA-256 in PowerShell, which both give [`REGISTRY`] for the
+/// fixture as it is (package LOAD).
+pub(super) const PATIENT_REGISTRY: &str =
+    "b67a7f2f4972493ba73cbd2bfed0f46af5d2ac1ef3e918bf4ebf0c0a2aa2833c";
+
 pub(super) fn run_request(case: &Case, req: &BenchRunRequest, generation: u64) -> c::Start {
+    run_request_with(case, req, generation, REGISTRY)
+}
+
+/// [`run_request`] for the registry digest `registry` ([`REGISTRY`], [`PATIENT_REGISTRY`]).
+pub(super) fn run_request_with(
+    case: &Case,
+    req: &BenchRunRequest,
+    generation: u64,
+    registry: &str,
+) -> c::Start {
     let test = pin(&req.run.tests[0].path);
     let dut = pin(&case.project.join("duts/rig_a.dut.toml"));
     let bytes = format!(
-        "test sha256:{}\ndut sha256:{}\nregistry sha256:48a34e57f5c18dd25587ab8afc59caca03ca5a55f564094af93eab53a972939e\n",
+        "test sha256:{}\ndut sha256:{}\nregistry sha256:{registry}\n",
         test.sha256, dut.sha256
     );
     c::Start {

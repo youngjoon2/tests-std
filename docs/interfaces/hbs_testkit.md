@@ -41,6 +41,7 @@ pub fn supervise_alone(test_name: &str, limits: Limits) -> Role; // 18절(FU3-CO
 
 #[derive(Clone, Debug, PartialEq, Eq)] pub struct Bounded { pub exit_code: Option<i64>, pub stdout: Vec<u8>, pub stderr: Vec<u8> }
 pub fn run_bounded(program: &Path, args: &[OsString], cwd: &Path, stdin: &[u8], limits: Limits) -> Bounded;
+pub fn start_unread_stdout(program: &Path, args: &[OsString], cwd: &Path, limits: Limits) -> Unread; // 14절(LOAD)
 
 pub fn scratch_dir(prefix: &str) -> PathBuf;
 
@@ -487,11 +488,33 @@ TestSignal은 프로세스 사이의 수동 해제 사건이다. new는 PID·순
 
 ## 14. 읽기를 멈춘 제어 상대 (N4e 작은 계약 보완)
 
-run_unread_stdout(program, argv, cwd, stdin, Limits)는 run_bounded와 같은 감독·배타 Job·사례/거두기 상한을 사용한다. 준 stdin 바이트를 쓰고 뿌리 종료까지 입력 파이프를 열어 두며, stdout은 뿌리가 끝날 때까지 읽지 않는다. stderr는 계속 수집한다. 뿌리 종료 뒤 남은 트리를 거두고 stdout·stderr와 종료 코드를 돌린다. 바깥 프로그램이나 실제 포트를 쓰는 표면이 아니다. 생성물은 작업자의 target 사례 폴더뿐이다.
+뒤에 바뀜(꾸러미 LOAD, 판정 J103의 N3): 처음의 `run_unread_stdout(program, argv, cwd, stdin, Limits)`는 입력 전부를 한 번에 쓰고 stderr를 끝에만 돌려, 시험이 입력의 속도를 프로그램의 사건에 맞출 길이 없었다. 그 함수를 지우고 아래 도우미로 바꿨다.
+
+```rust
+pub fn start_unread_stdout(program: &Path, args: &[OsString], cwd: &Path, limits: Limits) -> Unread;
+impl Unread {
+    pub fn write(&mut self, bytes: &[u8]);
+    pub fn stderr_line(&mut self) -> Option<Vec<u8>>;
+    pub fn finish(self) -> Bounded;
+}
+```
+
+1. 띄우기와 소유는 `run_bounded`(4절)와 같다: 장벽을 지난 작업자 안에서만, `.exe`로 끝나는 절대 경로만, 멈춘 채 짓고 프로그램만의 Job에 넣은 뒤 깨운다. 감독 바깥의 부름, 프로그램의 꼴, 띄우기 실패의 panic도 같다(문구의 함수 이름은 `start_unread_stdout`).
+2. stdout은 프로그램이 끝날 때까지 읽지 않는다. 파이프가 차면 프로그램의 stdout 쓰기가 기다린다(읽기를 멈춘 제어 쪽). stdin은 `finish`까지 열려 있고 EOF를 짓지 않는다.
+3. `write(bytes)`: 입력 조각을 줄에 세운다. 따로 된 스레드가 차례대로 쓴다. 조각 1 MiB, 대기 16개이며 넘으면 실패다(`Started::write`, 15절과 같다). 시험의 쓰기가 막히지 않는다.
+4. `stderr_line()`: 프로그램의 다음 stderr 줄(LF로 끝난 원시 바이트, LF 포함)을 기다린다(사건). stderr가 끝나면(그것을 쥔 프로세스가 모두 닫으면) `None`이다. 마지막 LF 뒤의 바이트는 줄로 돌려주지 않고 `finish`의 stderr에만 있다. 1 MiB를 넘는 줄, 읽지 못한 stderr, 사례 한도가 먼저 온 것은 트리를 거둔 뒤의 panic이다(`the case limit passed before the next stderr line`).
+5. `finish()`: 입력을 연 채 프로그램(뿌리)이 사례 한도 안에 끝나기를 기다린다. 그때부터 stdout을 읽기 시작하고, 입력을 닫고, 남은 트리를 거두기 한도 안에 거둔다(남겨 둔 프로세스는 실패가 아니다). 그다음 출력이 닫히고 입력 쓰기가 끝나야 한다(4절의 7, 프로그램이 입력을 닫은 것은 실패가 아니다). 돌려주는 `Bounded`는 뿌리의 종료 코드, stdout의 바이트 전부, stderr의 바이트 전부(이미 돌려준 줄 포함)다. 어긋나면 `the case limit passed before the program exited`나 4절의 문구로 panic한다.
+6. 핸들을 `finish` 없이 놓으면 Job이 트리를 끝낸다(kill-on-close).
+
+쓰는 곳: `hbs_cli`의 `tests/control`(`an_unread_control_pipe_cannot_block_the_run_safety_worker`). 시험(`tests/cases/unread.rs`):
+- `stderr_lines_pace_the_input_and_finish_returns_every_byte_and_the_code`: 입력 조각과 stderr 줄의 차례, stderr의 끝의 `None`, 마지막 LF 뒤의 바이트, `finish`의 stderr 전부, 끝난 뒤에 읽은 stdout, 종료 코드.
+- `a_program_whose_stdout_is_full_does_not_end_its_write_while_it_runs`: 파이프보다 큰 stdout 쓰기 한 번 뒤에 스스로 끝나는 프로그램은 끝나지 않고, 사례 한도(5 s)가 그 기다림을 끝낸다. stdout을 도중에 읽으면 쓰기가 끝나 프로그램이 스스로 끝나므로 실패한다. stdout이 막힌 동안에도 stderr 줄은 온다.
+- `the_case_limit_ends_a_stderr_wait_and_an_exit_wait_after_reaping_the_tree`, `outside_a_worker_it_refuses_to_start_anything`.
+- 문 닫힌 시험: `talking_program`, `filling_program`. 바깥 프로그램이나 실제 포트를 쓰는 표면이 아니다. 생성물은 작업자의 target 사례 폴더뿐이다.
 
 run_closed_stdout(program, argv, cwd, stdin, Limits)(꾸러미 BB3-FIX-FN)는 run_bounded와 같은 감독·배타 Job·사례/거두기 상한을 사용하고, 프로그램에 입력을 한 바이트도 쓰기 전에 stdout 파이프의 읽는 쪽을 닫는다. 그 뒤에 프로그램이 stdout에 쓰는 것은 모두 실패한다(읽는 쪽이 사라진 제어 쪽). 입력에 답해서만 쓰는 프로그램(엔진 모드)은 모든 쓰기가 실패하고, 읽기 전에 쓰는 프로그램은 닫기와 경합할 수 있다. stdin은 run_bounded처럼 쓰고 닫고, stderr는 수집하며, 돌려주는 stdout은 비어 있다. 쓰는 곳: hbs_cli의 tests/bb3_fn(엔진의 마지막 답을 쓰지 못함). 시험: tests/cases/run_bounded.rs의 a_closed_stdout_fails_the_programs_first_write(대역 hbs-peer가 받은 줄을 일지에 남기고 답을 쓰지 못해 EXIT_IO로 끝난다).
 
-N4e의 실제 engine stdout 과부하 시험이 이 도우미를 사용한다. 제어 출력 큐가 찰 때 기록에 output_failed가 남고 안전 작업자가 꼬리까지 끝내야 한다. EOF를 먼저 넣거나 stdout을 버리는 읽기 스레드로 막힘을 숨기는 변이를 잡는다. 걸린 OS 파이프를 푸는 것은 소유 트리의 종료이며 sleep이나 데스크톱 입력을 쓰지 않는다.
+N4e의 실제 engine stdout 과부하 시험이 이 도우미를 사용한다. 제어 출력 큐가 찰 때 기록에 output_failed가 남고 안전 작업자가 꼬리까지 끝내야 한다. EOF를 먼저 넣거나 stdout을 버리는 읽기 스레드로 막힘을 숨기는 변이를 잡는다(stdout을 읽으면 엔진의 출력이 실패하지 않아 시험이 정한 묶음 수를 넘는다). 시험은 입력을 묶음으로 쓰고, 묶음마다 엔진이 그 묶음 끝의 모르는 알림을 stderr에 말한 뒤에 다음 묶음을 쓴다: 엔진의 받기 큐에는 한 묶음만 있다(`hbs_cli.md`의 「꾸러미 LOAD」). 걸린 OS 파이프를 푸는 것은 소유 트리의 종료이며 sleep이나 데스크톱 입력을 쓰지 않는다.
 
 ## 15. 감독된 프로세스와 사건별 대화 (N5c 작은 계약 보완)
 
