@@ -277,7 +277,7 @@ fn pulse_registry(commands: Vec<CsvCommand>) -> Registry {
 
 /// The CSV command `Receive` of the event `input.edge` of `alpha.pulse@1`, with `params`, each
 /// key of which may be left out.
-fn receive(params: Vec<hbs_catalog::CsvParam>) -> CsvCommand {
+fn receive(params: Vec<(String, hbs_catalog::CsvTarget)>) -> CsvCommand {
     let name = |s| Name::new(s).unwrap_or_else(|| panic!("invalid hand name {s}"));
     CsvCommand {
         range: hbs_text::ByteRange { start: 0, end: 0 },
@@ -286,7 +286,7 @@ fn receive(params: Vec<hbs_catalog::CsvParam>) -> CsvCommand {
         device: hbs_schema::TypeId::parse("alpha.pulse@1"),
         member: name("edge"),
         role: CsvRole::Fixed(name("input")),
-        omit: params.iter().filter_map(|p| p.key()).map(|k| k.key.clone()).collect(),
+        omit: params.iter().map(|(key, _)| key.clone()).collect(),
         params,
     }
 }

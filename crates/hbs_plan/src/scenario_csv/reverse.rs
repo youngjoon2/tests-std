@@ -362,8 +362,9 @@ impl Writer<'_> {
                 self.holdings.apply(effect, line, original);
                 Ok(row)
             }
-            // Version 2 (ADR 0056): a call of a group or a code command that takes no role.
-            (NodeKind::Call(call), None) => self.call_row(call),
+            // Version 2 (ADR 0056): a call of a group or a code command that takes no role, when
+            // a pack maps a command of its name. A call no map names has no CSV form, as before.
+            (NodeKind::Call(call), None) if self.mapped_call(call) => self.call_row(call),
             (NodeKind::Expect(j), Some((delay, ms))) if j.hold.is_none() => {
                 let Operand::Reading {
                     role,
@@ -463,6 +464,13 @@ impl Writer<'_> {
         let row = self.params_of(map, &decl, Some(role), &label, args, primary, expected)?;
         self.used.insert(role.clone());
         Ok((map.names[0].clone(), row))
+    }
+
+    /// Whether a CSV command of the packs' maps calls a command of the name `call` names.
+    fn mapped_call(&self, call: &hbs_script::Call) -> bool {
+        self.reg.csv_commands().entries().iter().any(
+            |m| matches!(&m.kind, CsvKind::Call(id) if id.name == call.name.value),
+        )
     }
 
     /// `call NAME …` (version 2, ADR 0056): the call resolves to one group or code command of
@@ -572,7 +580,7 @@ impl Writer<'_> {
 
 /// The `.hbt` name of the map's key for `name` (`expected`, `expected_min`, `expected_max`).
 fn key_name<'m>(map: &'m CsvCommand, name: &str) -> Option<&'m Name> {
-    map.key_for(name).map(|key| &key.name)
+    map.key_for(name).map(|key| key.name)
 }
 
 /// The roles a line and the lines under it read or act on.

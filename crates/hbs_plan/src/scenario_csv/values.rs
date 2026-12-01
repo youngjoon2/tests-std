@@ -123,7 +123,7 @@ fn declared_names(map: &CsvCommand, m: &Member<'_>) -> Result<(), Problem> {
     let expects = matches!(map.kind, CsvKind::Event | CsvKind::LevelEnd);
     for key in map.keys() {
         let special = expects && expected_name(key.name.as_str()) && m.expected.is_some();
-        if !m.params.iter().any(|p| p.name == key.name) && !special {
+        if !m.params.iter().any(|p| p.name == *key.name) && !special {
             return Err((Reason::Declaration, key.name.as_str().into()));
         }
     }
@@ -188,7 +188,7 @@ pub(super) fn from_cell(raw: &str, ty: &ValueType, reg: &Registry) -> Result<Str
 /// number where a unit is given, is a parameter error: no word and no unit is guessed.
 pub(super) fn from_key(
     raw: &str,
-    key: &CsvKey,
+    key: CsvKey<'_>,
     ty: &ValueType,
     reg: &Registry,
 ) -> Result<String, Problem> {
@@ -201,7 +201,7 @@ pub(super) fn from_key(
             .ok_or_else(invalid)?;
         return from_cell(word.as_str(), ty, reg).map_err(|_| invalid());
     }
-    if let Some(unit) = &key.unit {
+    if let Some(unit) = key.unit {
         if !matches!(hbs_catalog::hbt_value(raw), Some(ValueExpr::Number(_))) {
             return Err(invalid());
         }
@@ -294,7 +294,7 @@ pub(super) fn to_cell(
 pub(super) fn key_cell(
     doc: &TextDocument,
     expr: &Spanned<ValueExpr>,
-    key: &CsvKey,
+    key: CsvKey<'_>,
     ty: &ValueType,
     reg: &Registry,
 ) -> Result<Option<String>, Problem> {
@@ -310,7 +310,7 @@ pub(super) fn key_cell(
             _ => None,
         });
     }
-    if let Some(unit) = &key.unit {
+    if let Some(unit) = key.unit {
         let raw = doc.text(expr.range).unwrap_or("");
         let Value::Quantity(quantity) = crate::value::literal(expr, ty, reg.units())
             .map_err(|_| (Reason::Params, raw.into()))?
@@ -319,7 +319,7 @@ pub(super) fn key_cell(
         };
         // The number as written when the unit is the key's; else the exact number in it.
         if let ValueExpr::Quantity { unit: written, .. } = &expr.value
-            && written.value == *unit
+            && written.value == unit
         {
             let number = doc
                 .text(ByteRange {
@@ -442,7 +442,7 @@ pub(super) fn mapped(role: &str, member: &str) -> String {
 /// declare that leaving both arguments out preserves their meaning.
 pub(super) fn omissions(map: &CsvCommand, names: impl Fn(&Name) -> bool) -> Result<(), Problem> {
     for key in map.keys() {
-        if !names(&key.name) && !map.omit.contains(&key.key) {
+        if !names(key.name) && !map.omit.contains(key.key) {
             let key = &key.key;
             return Err((
                 Reason::Params,

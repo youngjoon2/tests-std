@@ -271,7 +271,7 @@ fn operation(
             continue;
         }
         let entry = map.key(key).ok_or_else(|| invalid(key))?;
-        let name = &entry.name;
+        let name = entry.name;
         let ty = values::expected_type(&member, name).ok_or_else(|| invalid(key))?;
         let value = values::from_key(val, entry, ty, reg)?;
         let expects = matches!(map.kind, CsvKind::Event | CsvKind::LevelEnd);

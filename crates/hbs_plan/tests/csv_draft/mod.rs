@@ -27,9 +27,12 @@ macro_rules! pair {
     };
 }
 
-/// One hand pair per reason: the CSV, its draft, the count of each reason, and the rows that
-/// convert.
-fn reasons() -> Vec<(&'static str, &'static str, &'static str, Vec<(R, usize)>, usize)> {
+/// One hand pair of a reason: its name, the CSV, its draft, the count of each reason, and the
+/// rows that convert.
+type ReasonCase = (&'static str, &'static str, &'static str, Vec<(R, usize)>, usize);
+
+/// One hand pair per reason.
+fn reasons() -> Vec<ReasonCase> {
     let (u, uc, uh) = pair!("unresolved");
     let (p, pc, ph) = pair!("param");
     let (c, cc, ch) = pair!("conflict");
@@ -148,6 +151,57 @@ fn a_csv_that_does_not_read_has_no_draft() {
             "{text}: {refused:?}"
         );
         assert!(refused.iter().all(|r| strict.contains(r)), "{text}");
+    }
+}
+
+proptest! {
+    /// CSVD-N acceptance 1, as a property: for any CSV of rows that may or may not convert, the
+    /// draft is the strict conversion's bytes whenever that converts; otherwise it has an
+    /// `unconverted` line, and every row is either converted or such a line. The slips these
+    /// catch: a draft that differs from the strict conversion of a file that converts, a row
+    /// lost from both counts.
+    #[test]
+    fn the_draft_of_a_file_that_converts_is_the_strict_conversion(
+        rows in proptest::collection::vec(
+            (
+                1u32..3,
+                1u32..4,
+                proptest::sample::select(vec![
+                    "Wait,waitTime=4,0,",
+                    "Mode,level=2;speed=SLOW,0,모드",
+                    "Ramp,to=3,0,",
+                    "Ramp,to=x,0,",
+                    "On,,0,",
+                    "Off,,0,",
+                    "Edge,lo=1;hi=2,9,",
+                    "Mystery,,0,",
+                    "PulseLong,,0,",
+                ]),
+            ),
+            0..8,
+        ),
+    ) {
+        let reg = registry_csv_draft();
+        let written: Vec<String> = rows
+            .iter()
+            .map(|(tc, slot, rest)| format!("{tc},{slot},{rest}"))
+            .collect();
+        let text = csv_of(&written, "\n");
+        let made = draft(&doc(&text), &reg).unwrap_or_else(|e| panic!("{e:?}"));
+        match convert(&doc(&text), Format::Csv, &reg) {
+            Ok(strict) => {
+                prop_assert_eq!(&made.text, &strict);
+                prop_assert_eq!(made.unconverted_lines(), 0);
+            }
+            Err(_) => prop_assert!(made.unconverted_lines() > 0, "{}", made.text),
+        }
+        let rows_kept: usize = made
+            .unconverted
+            .iter()
+            .filter(|(reason, _)| *reason != R::Hold)
+            .map(|(_, n)| n)
+            .sum();
+        prop_assert_eq!(made.converted + rows_kept, rows.len());
     }
 }
 
@@ -639,14 +693,38 @@ fn what_version_2_cannot_say_is_refused_with_its_cause() {
             "{row}"
         );
     }
-    let missing = hbs_catalog::fixtures::registry_csv_draft();
+    // A call no map names has no CSV form, as before version 2; a map's call of a command the
+    // registry does not have is unresolved.
     let call = "test 1\n  step 1\n    call example.other count=1\n";
     assert_eq!(
-        convert(&doc(call), Format::Hbt, &missing)
+        convert(&doc(call), Format::Hbt, &reg)
             .unwrap_err()
             .iter()
             .map(|r| r.reason.clone())
             .collect::<Vec<_>>(),
-        [Reason::Unresolved]
+        [Reason::Structure]
+    );
+    let absent = CsvCommand {
+        kind: CsvKind::Call(hbs_catalog::CommandId {
+            name: hbs_schema::TypeName::new("example.absent").unwrap_or_else(|| panic!("name")),
+            major: Some(1),
+        }),
+        device: None,
+        role: CsvRole::None,
+        names: vec!["Absent".to_owned()],
+        ..mystery()
+    };
+    let with_absent = registry_csv_draft_with(vec![absent]);
+    assert_eq!(
+        convert(
+            &doc(&format!("{header}\n1,1,Absent,,0,\n")),
+            Format::Csv,
+            &with_absent
+        )
+        .unwrap_err()
+        .iter()
+        .map(|r| (r.reason.clone(), r.detail.clone()))
+        .collect::<Vec<_>>(),
+        [(Reason::Unresolved, "example.absent@1".to_owned())]
     );
 }

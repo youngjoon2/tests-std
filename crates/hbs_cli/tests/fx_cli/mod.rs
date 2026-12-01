@@ -66,7 +66,7 @@ fn layout(case: &Path) -> (PathBuf, PathBuf) {
 /// FX-CLI3 (FX-CLI2 request 1): the list and the lines name `permit` too, after `safe`. Every
 /// line is held whole, so a command left out of the list, a usage line missing or out of its
 /// place, or a line of the other language is caught. Before FX-CLI3 there were 11 lines and no
-/// `permit`.
+/// `permit`; package CSVD (ADR 0056) added `convert` after `export`, 13 lines.
 #[test]
 fn help_shows_every_command_and_usage_line_in_the_chosen_language() {
     if supervised("fx_cli::help_shows_every_command_and_usage_line_in_the_chosen_language") {

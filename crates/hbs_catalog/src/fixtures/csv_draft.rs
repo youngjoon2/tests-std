@@ -10,8 +10,8 @@ use hbs_script::fixtures::{compare, condition, word};
 use super::builders::{param, reading, reading_field, safe_state, verb};
 use crate::registry::Content;
 use crate::{
-    CommandDef, CommandId, CommandKind, CommandOrigin, CsvCommand, CsvCommands, CsvKey, CsvKind,
-    CsvParam, CsvRole, DeviceType, Effects, PackEntry, PackPlace, PackState, ReadingClass,
+    CommandDef, CommandId, CommandKind, CommandOrigin, CsvCommand, CsvCommands, CsvKind, CsvRole,
+    CsvSource, CsvTarget, DeviceType, Effects, PackEntry, PackPlace, PackState, ReadingClass,
     Registry, SafeDecl, Verb,
 };
 
@@ -106,13 +106,34 @@ pub fn tree_csv_draft_map() -> Tree {
     tree.finish()
 }
 
-fn key(csv: &str, hbt: &str) -> CsvParam {
-    CsvParam::Key(CsvKey {
-        key: csv.to_owned(),
-        name: name(hbt),
-        unit: None,
-        words: Vec::new(),
-    })
+fn key(csv: &str, hbt: &str) -> (String, CsvTarget) {
+    (csv.to_owned(), CsvTarget::cell(name(hbt)))
+}
+
+fn cell(csv: &str, hbt: &str, unit: Option<&str>, words: &[(&str, &str)]) -> (String, CsvTarget) {
+    (
+        csv.to_owned(),
+        CsvTarget {
+            name: name(hbt),
+            source: CsvSource::Cell {
+                unit: unit.map(str::to_owned),
+                words: words
+                    .iter()
+                    .map(|(spelling, word)| ((*spelling).to_owned(), name(word)))
+                    .collect(),
+            },
+        },
+    )
+}
+
+fn constant(hbt: &str, value: &str) -> (String, CsvTarget) {
+    (
+        hbt.to_owned(),
+        CsvTarget {
+            name: name(hbt),
+            source: CsvSource::Constant(value.to_owned()),
+        },
+    )
 }
 
 /// The command of `bench-map.toml` for `alias`: an action of `example.bench@1` with the role
@@ -134,14 +155,7 @@ fn bench_command(alias: &str, kind: CsvKind, member: &str) -> CsvCommand {
 /// range of its element of the array of tables: its `[[command]]` header (rule 6 of the tree
 /// ranges, `hbs_schema.md`), found here by the header's place in the text.
 pub fn csv_draft_commands() -> Vec<CsvCommand> {
-    let unit = |csv: &str, hbt: &str, unit: &str| {
-        CsvParam::Key(CsvKey {
-            key: csv.to_owned(),
-            name: name(hbt),
-            unit: Some(unit.to_owned()),
-            words: Vec::new(),
-        })
-    };
+    let unit = |csv: &str, hbt: &str, unit: &str| cell(csv, hbt, Some(unit), &[]);
     let mut commands = vec![
         CsvCommand {
             names: vec!["Wait".to_owned(), "WaitTime".to_owned()],
@@ -157,15 +171,7 @@ pub fn csv_draft_commands() -> Vec<CsvCommand> {
         CsvCommand {
             params: vec![
                 key("level", "level"),
-                CsvParam::Key(CsvKey {
-                    key: "speed".to_owned(),
-                    name: name("mode"),
-                    unit: None,
-                    words: vec![
-                        ("FAST".to_owned(), name("fast")),
-                        ("SLOW".to_owned(), name("slow")),
-                    ],
-                }),
+                cell("speed", "mode", None, &[("FAST", "fast"), ("SLOW", "slow")]),
             ],
             ..bench_command("Mode", CsvKind::Action, "set")
         },
@@ -174,17 +180,11 @@ pub fn csv_draft_commands() -> Vec<CsvCommand> {
             ..bench_command("Ramp", CsvKind::Action, "ramp")
         },
         CsvCommand {
-            params: vec![CsvParam::Const {
-                name: name("width"),
-                value: "10ms".to_owned(),
-            }],
+            params: vec![constant("width", "10ms")],
             ..bench_command("PulseShort", CsvKind::Action, "pulse")
         },
         CsvCommand {
-            params: vec![CsvParam::Const {
-                name: name("width"),
-                value: "100ms".to_owned(),
-            }],
+            params: vec![constant("width", "100ms")],
             ..bench_command("PulseLong", CsvKind::Action, "pulse")
         },
         CsvCommand {

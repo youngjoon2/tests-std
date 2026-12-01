@@ -3,7 +3,7 @@
 //! values each version takes and refuses.
 
 use hbs_catalog::fixtures::{csv_draft_commands, tree_csv_draft_map};
-use hbs_catalog::{CsvKind, CsvParam, decode_csv_map};
+use hbs_catalog::{CsvKind, CsvSource, decode_csv_map};
 use hbs_schema::Tree;
 use hbs_schema::fixtures::{TreeBuilder, TreeItem};
 
@@ -265,6 +265,14 @@ fn a_plain_key_of_version_2_has_no_unit_and_no_words() {
         .find(|c| c.names == ["Mode"])
         .unwrap_or_else(|| panic!("no Mode"));
     let level = mode.key("level").unwrap_or_else(|| panic!("no level"));
-    assert_eq!((level.unit.as_deref(), level.words.len()), (None, 0));
-    assert!(matches!(mode.params[1], CsvParam::Key(ref k) if k.words.len() == 2));
+    assert_eq!((level.unit, level.words.len()), (None, 0));
+    assert!(matches!(&mode.params[1].1.source, CsvSource::Cell { words, .. } if words.len() == 2));
+    // The tuple of version 1 stays: the key and the target's name.
+    assert_eq!(
+        mode.params
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect::<Vec<_>>(),
+        [("level", "level"), ("speed", "mode")]
+    );
 }

@@ -29,47 +29,59 @@ pub enum CsvRole {
     Parameter(Name),
 }
 
-/// One argument of a CSV command's map (`params`, and since version 2 `const`).
+/// What one key of a command's map gives: the `.hbt` argument a CSV key of `params` reads
+/// into, or (version 2 `const`) an argument the map gives one value.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CsvParam {
-    /// A CSV key read into the argument `name` (or into `duration_ms`, `expected`,
-    /// `expected_min`, `expected_max`), in the order `params` writes them.
-    Key(CsvKey),
-    /// Version 2 `const`: an argument the map gives one value, written in `.hbt` spelling. It
-    /// has no CSV key; the CSV row has no cell for it.
-    Const { name: Name, value: String },
-}
-
-/// One CSV key of a map and the argument it is.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CsvKey {
-    /// The key as the `Params` cell writes it.
-    pub key: String,
-    /// The `.hbt` argument, or one of the four names of a wait and an expectation.
+pub struct CsvTarget {
+    /// The `.hbt` argument, or one of the names of a wait and an expectation (`duration_ms`,
+    /// `expected`, `expected_min`, `expected_max`).
     pub name: Name,
-    /// Version 2 `unit`: the unit word a bare number of this key takes in `.hbt` (`"ms"`).
-    pub unit: Option<String>,
-    /// Version 2 `words`: the CSV spellings of this key and the `.hbt` words they are, in the
-    /// order written. Empty when the key has no word table.
-    pub words: Vec<(String, Name)>,
+    pub source: CsvSource,
 }
 
-impl CsvParam {
-    /// The CSV key, when the argument has one.
-    pub fn key(&self) -> Option<&CsvKey> {
-        match self {
-            CsvParam::Key(key) => Some(key),
-            CsvParam::Const { .. } => None,
+/// Where the value of a [`CsvTarget`] comes from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CsvSource {
+    /// The CSV key's cell of the row. Version 2 may give it the unit word a bare number takes
+    /// in `.hbt` (`unit`) or its spellings and the `.hbt` words they are (`words`, in the order
+    /// written); version 1 gives neither.
+    Cell {
+        unit: Option<String>,
+        words: Vec<(String, Name)>,
+    },
+    /// Version 2 `const`: the value in `.hbt` spelling. The key is the argument's name; the
+    /// row has no cell for it.
+    Constant(String),
+}
+
+impl CsvTarget {
+    /// The target of a CSV key without a unit or words: what every key of version 1 is.
+    pub fn cell(name: Name) -> CsvTarget {
+        CsvTarget {
+            name,
+            source: CsvSource::Cell {
+                unit: None,
+                words: Vec::new(),
+            },
         }
     }
 
-    /// The `.hbt` name of the argument.
-    pub fn name(&self) -> &Name {
-        match self {
-            CsvParam::Key(key) => &key.name,
-            CsvParam::Const { name, .. } => name,
-        }
+    /// The name of the argument.
+    pub fn as_str(&self) -> &str {
+        self.name.as_str()
     }
+}
+
+/// One CSV key of a map, as [`CsvCommand::keys`] gives it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CsvKey<'a> {
+    /// The key as the `Params` cell writes it.
+    pub key: &'a str,
+    pub name: &'a Name,
+    /// Version 2 `unit`.
+    pub unit: Option<&'a str>,
+    /// Version 2 `words`; empty when the key has no word table.
+    pub words: &'a [(String, Name)],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,34 +94,47 @@ pub struct CsvCommand {
     pub member: Name,
     pub role: CsvRole,
     pub omit: BTreeSet<String>,
-    pub params: Vec<CsvParam>,
+    /// Each key of the map with its target, in the order written: the CSV keys of `params`,
+    /// then the arguments of `const` (version 2), each keyed by its own name.
+    pub params: Vec<(String, CsvTarget)>,
 }
 
 impl CsvCommand {
-    /// The CSV keys of the map, in order.
-    pub fn keys(&self) -> impl Iterator<Item = &CsvKey> {
-        self.params.iter().filter_map(CsvParam::key)
+    /// The CSV keys of the map (`params`), in order.
+    pub fn keys(&self) -> impl Iterator<Item = CsvKey<'_>> {
+        self.params
+            .iter()
+            .filter_map(|(key, target)| match &target.source {
+                CsvSource::Cell { unit, words } => Some(CsvKey {
+                    key,
+                    name: &target.name,
+                    unit: unit.as_deref(),
+                    words,
+                }),
+                CsvSource::Constant(_) => None,
+            })
     }
 
     /// The map of the CSV key `key`.
-    pub fn key(&self, key: &str) -> Option<&CsvKey> {
+    pub fn key(&self, key: &str) -> Option<CsvKey<'_>> {
         self.keys().find(|entry| entry.key == key)
     }
 
-    /// The map whose `.hbt` name is `name`.
-    pub fn key_for(&self, name: &str) -> Option<&CsvKey> {
+    /// The CSV key whose `.hbt` name is `name`.
+    pub fn key_for(&self, name: &str) -> Option<CsvKey<'_>> {
         self.keys().find(|entry| entry.name.as_str() == name)
     }
 
     /// The constant arguments (version 2 `const`), in order.
     pub fn constants(&self) -> impl Iterator<Item = (&Name, &str)> {
-        self.params.iter().filter_map(|param| match param {
-            CsvParam::Const { name, value } => Some((name, value.as_str())),
-            CsvParam::Key(_) => None,
-        })
+        self.params
+            .iter()
+            .filter_map(|(_, target)| match &target.source {
+                CsvSource::Constant(value) => Some((&target.name, value.as_str())),
+                CsvSource::Cell { .. } => None,
+            })
     }
 }
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CsvMapFile {
     pub declarations: CsvMap,
@@ -305,7 +330,7 @@ fn declaration(
         if !members.insert(s) {
             return Err("params (1:1)");
         }
-        keys.push(CsvKey {
+        keys.push(Keyed {
             key: e.key.clone(),
             name: Name::new(s).ok_or("params")?,
             unit: None,
@@ -343,7 +368,7 @@ fn declaration(
             }
         }
     }
-    let mut params: Vec<CsvParam> = Vec::new();
+    let mut constants: Vec<(String, CsvTarget)> = Vec::new();
     if version >= 2 {
         // `unit`: a CSV key of `params` and one unit word.
         if let Some(value) = field("unit") {
@@ -402,7 +427,7 @@ fn declaration(
                     "expected" | "duration_ms" | EXPECTED_MIN | EXPECTED_MAX
                 );
                 let given = keys.iter().any(|k| k.name == name)
-                    || params.iter().any(|p| *p.name() == name)
+                    || constants.iter().any(|(_, c)| c.name == name)
                     || matches!(&role, CsvRole::Parameter(n) if *n == name);
                 if kind == CsvKind::Wait
                     || reserved
@@ -412,15 +437,30 @@ fn declaration(
                 {
                     return Err("const / params");
                 }
-                params.push(CsvParam::Const {
-                    name,
-                    value: text.clone(),
-                });
+                constants.push((
+                    e.key.clone(),
+                    CsvTarget {
+                        name,
+                        source: CsvSource::Constant(text.clone()),
+                    },
+                ));
             }
         }
     }
-    let mut all: Vec<CsvParam> = keys.into_iter().map(CsvParam::Key).collect();
-    all.extend(params);
+    let mut params: Vec<(String, CsvTarget)> = keys
+        .into_iter()
+        .map(|k| {
+            let target = CsvTarget {
+                name: k.name,
+                source: CsvSource::Cell {
+                    unit: k.unit,
+                    words: k.words,
+                },
+            };
+            (k.key, target)
+        })
+        .collect();
+    params.extend(constants);
     Ok(CsvCommand {
         range,
         names,
@@ -429,8 +469,16 @@ fn declaration(
         device,
         member,
         role,
-        params: all,
+        params,
     })
+}
+
+/// A CSV key of `params` while its command is read.
+struct Keyed {
+    key: String,
+    name: Name,
+    unit: Option<String>,
+    words: Vec<(String, Name)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

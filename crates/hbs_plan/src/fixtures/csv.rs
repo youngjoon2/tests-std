@@ -3,20 +3,13 @@
 //! (`Wait`, `Send`, `Receive`). The converter's tests and the CSV table of the source view use
 //! the same values (package FU3-PLAN).
 
-use hbs_catalog::{
-    CsvCommand, CsvKey, CsvKind, CsvMapFile, CsvParam, CsvRole, Registry, TypeFilePart,
-};
+use hbs_catalog::{CsvCommand, CsvKind, CsvMapFile, CsvRole, CsvTarget, Registry, TypeFilePart};
 use hbs_schema::fixtures::{TreeBuilder, TreeItem, digest, name};
 use hbs_schema::{TypeId, UnitTable};
 
 /// The map of the CSV key `key` to the argument `hbt`, without a unit or words.
-pub fn csv_key(key: &str, hbt: &str) -> CsvParam {
-    CsvParam::Key(CsvKey {
-        key: key.to_owned(),
-        name: name(hbt),
-        unit: None,
-        words: Vec::new(),
-    })
+pub fn csv_key(key: &str, hbt: &str) -> (String, CsvTarget) {
+    (key.to_owned(), CsvTarget::cell(name(hbt)))
 }
 
 /// `fixtures/s7/csv/action-event.hbt`: an action, a wait, an action with arguments and an event
