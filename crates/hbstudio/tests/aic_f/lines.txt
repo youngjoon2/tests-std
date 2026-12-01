@@ -81,3 +81,4 @@ p-export-test {"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"e
 p-open {"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"open_document","arguments":{"path":"missing.hbt"}}}
 p-start-bad {"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"start_simulation","arguments":{"file":"bad.hbt"}}}
 p-new-nodir {"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"new_test","arguments":{"path":"nodir/new.hbt"}}}
+p-start-main {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"start_simulation","arguments":{"file":"main.hbt"}}}

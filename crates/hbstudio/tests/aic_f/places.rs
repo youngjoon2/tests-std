@@ -5,7 +5,7 @@
 //! are in the folder above it (the project file is found upward): those are outside the open
 //! project. The operations run on the person's path, through the real operation server.
 use super::{facts, hand_raw, settled};
-use crate::aic_p::{Above, LIMITS, Operated, Setup, operated_below};
+use crate::aic_p::{Above, LIMITS, Operated, Setup, operated_below, operated_with};
 use gpui::TestAppContext;
 use hbs_assist::operate::Outcome;
 
@@ -157,5 +157,68 @@ async fn the_files_an_operation_names_are_named_by_their_arguments(cx: &mut Test
         ]
     );
     assert!(!o.project.join("nodir").exists());
+    o.finish();
+}
+
+/// Judgment C4 (contract 59, 4.4; fix round 2, J89 N1): a run an AI operation starts saves
+/// nothing for the person. `start_simulation` of a test file whose imported file is open with
+/// unsaved edits is unavailable with `저장 안 된 편집 lib.hbt` (the file by its project path); the
+/// file on disk and its unsaved edits stay, and nothing starts. Catches the run panel saving the
+/// person's edit before the run (its start of a person's run), and the edit's absolute path in
+/// the reason.
+#[gpui::test]
+async fn an_operations_run_saves_no_unsaved_input_of_the_person(cx: &mut TestAppContext) {
+    if supervised("aic_f::places::an_operations_run_saves_no_unsaved_input_of_the_person") {
+        return;
+    }
+    let main: &[u8] = b"import 'lib.hbt'\ntest Main\n  step Wait\n    wait 1 ms\n";
+    let lib: &[u8] = b"group idle\n  step Wait\n    wait 1 ms\n";
+    let mut o = operated_with(
+        cx,
+        "aic-f-places-unsaved",
+        b"language = 'ko'\n",
+        None,
+        &[("main.hbt", main), ("lib.hbt", lib)],
+        None,
+    )
+    .await;
+    let path = o.project.join("lib.hbt");
+    o.h.update(|a, cx| a.open_document(&path, hbs_workspace::NavTarget::Start, cx));
+    o.h.settle();
+    let docs = o.h.read(|a, _| a.models().documents().clone());
+    let id = docs.read_with(&o.h.cx, |d, _| {
+        d.ids()
+            .into_iter()
+            .find(|id| d.snapshot(*id).is_some_and(|s| *s.path == *path))
+            .unwrap()
+    });
+    docs.update(&mut o.h.cx, |d, cx| {
+        let revision = d.snapshot(id).unwrap().revision;
+        d.edit(
+            id,
+            revision,
+            &[hbs_text::Patch {
+                range: hbs_text::ByteRange { start: 0, end: 0 },
+                text: "# edited\n".into(),
+            }],
+            hbs_workspace::EditMerge::NewStep,
+            cx,
+        )
+    })
+    .unwrap();
+    o.h.settle();
+    let outcome = call(&mut o, 1, "p-start-main").await;
+    let Outcome::Unavailable { reason, .. } = &outcome else {
+        panic!("not unavailable: {outcome:?}");
+    };
+    assert_eq!(reason.en, "Unsaved edits lib.hbt");
+    assert_eq!(reason.ko, "저장 안 된 편집 lib.hbt");
+    assert_eq!(std::fs::read(&path).unwrap(), lib, "the file on disk stays");
+    assert!(docs.read_with(&o.h.cx, |d, _| d.snapshot(id).unwrap().dirty));
+    let runs = o.h.read(|a, _| a.models().runs().unwrap().clone());
+    assert!(
+        runs.read_with(&o.h.cx, |r, _| r.snapshot().current.is_none()),
+        "nothing started"
+    );
     o.finish();
 }

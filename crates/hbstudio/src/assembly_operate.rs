@@ -163,12 +163,15 @@ pub(super) fn spoken(make: impl Fn(hbs_schema::language::Language) -> String) ->
     Words { en, ko }
 }
 
-/// A station's refusal as an operation's reason: the person's notice's words
-/// (`StationError::message_in`), the engine's file by its role (it is in the install, outside
-/// the open project: contract 59, 7).
-pub(super) fn station_words(error: &hbs_station::StationError) -> Words {
+/// A station's refusal as an operation's reason: the person's notice's words made with each
+/// location by its place in the open project `root` (`StationError::message_with_paths`,
+/// `hbs_view_run::engine_place`: the engine's file and its folder are in the install, contract
+/// 59, 7).
+pub(super) fn station_words(error: &hbs_station::StationError, root: Option<&Path>) -> Words {
     spoken(|lang| {
-        hbs_view_run::station_error_with_paths(lang, error, &|_| hbs_view_run::engine_role(lang))
+        error.message_with_paths(lang, &|path| {
+            hbs_view_run::engine_place(lang, root, hbs_view_run::station_engine(error), path)
+        })
     })
 }
 
@@ -558,14 +561,23 @@ impl Assembly {
                 self.finish(card, Outcome::Unavailable { card, reason }, cx)
             }
             OperationRefusal::RunStart(cause) => {
-                // The engine's file by its role: it is in the install, outside the project (7).
-                let engine = |language: UiLanguage| {
-                    hbs_view_run::engine_role(crate::text::model_language(language))
+                // The locations it names by their places: the engine's file and its folder are
+                // in the install, outside the project (7).
+                let root = self.project_root(cx);
+                let place = |language: UiLanguage, path: &Path| {
+                    hbs_view_run::engine_place(
+                        crate::text::model_language(language),
+                        root.as_deref(),
+                        cause.engine(),
+                        path,
+                    )
                 };
-                let answer =
-                    render(|language| cause.answer_with_paths(language, &|_| engine(language)));
-                let clause =
-                    render(|language| cause.clause_with_paths(language, &|_| engine(language)));
+                let answer = render(|language| {
+                    cause.answer_with_paths(language, &|path| place(language, path))
+                });
+                let clause = render(|language| {
+                    cause.clause_with_paths(language, &|path| place(language, path))
+                });
                 let result = self
                     .models
                     .assist

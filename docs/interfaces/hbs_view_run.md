@@ -236,15 +236,15 @@ impl RunStartBlock {
     pub fn clause_in(&self, lang: UiLanguage) -> String;
     pub fn answer_with_paths(&self, lang: UiLanguage, show: &dyn Fn(&Path) -> String) -> String;   // FU3-FIX-A
     pub fn clause_with_paths(&self, lang: UiLanguage, show: &dyn Fn(&Path) -> String) -> String;   // FU3-FIX-A
+    pub fn engine(&self) -> Option<&Path>;                                                         // FU3-FIX-A 2회차
 }
 // 꾸러미 FU3-FIX-A: AI 조작의 글이 자리를 말하는 함수
 pub fn run_inputs_reason_with_paths(lang: UiLanguage, reason: &RunInputsReason, show: &dyn Fn(&Path, Language) -> String) -> String;
-pub fn engine_role(lang: Language) -> String;   // `Engine program` / `엔진 프로그램`
-pub fn engine_unavailable_with_paths(lang: Language, reason: &EngineUnavailable, show: &dyn Fn(&Path) -> String) -> String;
-pub fn station_error_with_paths(lang: Language, error: &StationError, show: &dyn Fn(&Path) -> String) -> String;
+pub fn engine_place(lang: Language, root: Option<&Path>, engine: Option<&Path>, path: &Path) -> String;   // 2회차
+pub fn station_engine(error: &StationError) -> Option<&Path>;                                              // 2회차
 ```
 
-`RunStartBlock`은 다른 실행 진행 중, 엔진 사용 불가, 열린 세션을 구분한다. 같은 판정에서 `answer_in(lang)`은 조작에 대한 독립 답을, `clause_in(lang)`은 꺼진 단추와 조작 카드에 쓸 이유를 준다. 예를 들어 동시 시작을 거절하면 전송은 `Another run is in progress`, 화면은 `Unavailable (another run is in progress)`이다. 엔진 경로와 운영체제 원문도 각 표기에서 그대로 보존한다. 뒤에 바뀜(꾸러미 FU3-FIX-A): AI 조작에 주는 표기(`answer_with_paths`, `clause_with_paths`)는 엔진 경로를 `엔진 프로그램` / `Engine program`으로 말한다(아래 「조작의 시작: 고른 파일과 글의 자리」). 화면의 표기는 그대로다.
+`RunStartBlock`은 다른 실행 진행 중, 엔진 사용 불가, 열린 세션을 구분한다. 같은 판정에서 `answer_in(lang)`은 조작에 대한 독립 답을, `clause_in(lang)`은 꺼진 단추와 조작 카드에 쓸 이유를 준다. 예를 들어 동시 시작을 거절하면 전송은 `Another run is in progress`, 화면은 `Unavailable (another run is in progress)`이다. 엔진 경로와 운영체제 원문도 각 표기에서 그대로 보존한다. 뒤에 바뀜(꾸러미 FU3-FIX-A): AI 조작에 주는 표기(`answer_with_paths`, `clause_with_paths`)는 엔진의 원인이 말하는 자리를 `show`가 고른 이름으로 싣는다. 글은 정거장의 것이다(`EngineUnavailable::message_with_paths`, `StationError::reason_with_paths`, `hbs_station.md`). 조작은 `engine_place`로 자리를 고른다(아래 「조작의 시작: 고른 파일과 글의 자리」). 화면의 표기는 그대로다.
 
 - **판단의 나눔.** 패널의 [시작]·[정지]의 판단을 함수로 나눴다(`plan.md` 「가용성 판단의 자리」). 단추와 키와 `shell.run.start`·`shell.run.stop`이 같은 함수를 지나고, AI 조작 `start_simulation`·`start_bench_run`·`stop_run`이 그 두 언어를 받는다. 사람의 동작은 바뀌지 않았다.
 - **조작의 시작.** `start_for_operation`은 [시작]의 판단을 본 뒤 실행 설정의 길(`Launch`: 입력, 저장, 수락한 줄의 실행 전 확인, 세션, `Runs::start_with`)로 파일 하나와 작업공간의 DUT 프로필·대상을 시작한다. 실행 전 확인은 다시 실행처럼 패널에 뜨고(`confirm`이 조작의 시작이면 `review_for_rerun`을 지녀 `RevealReview`를 낸다. 수정 회차의 F1), 차례는 `OperationStep`이다. `OperationStart::bench`는 그 동작의 대상이다: 실행 바로 전의 대상이 다르면 시작하지 않고 `OperationStep::Unavailable(대상 · …)`이다(F3). `who`의 `started_by`가 시작의 `requested_by`가 된다. 사람의 시작은 지금 그대로 멤버가 없다.
@@ -258,8 +258,10 @@ pub fn station_error_with_paths(lang: Language, error: &StationError, show: &dyn
 
 - **고른 파일.** `OperationStart::selected`는 조립이 검사한 파일의 핸들이다(`hbs_files.md`의 「고른 파일」). 일반 파일의 핸들이 아니면(부모만 확인한 선택) `start_operation`은 아무것도 시작하지 않고 `프로젝트에 없는 파일` / `No such file in the project`로 거부한다. 문서는 그 핸들의 최종 위치로 찾고 열며(`Documents::selected_document`, `open_selected`), 시작 줄의 파일 경로는 그 최종 이름이다(`RunChoices::selected_file`). 요청의 파일(`file`)은 작업공간의 이름 그대로다. 핸들은 시작이 엔진의 답을 받을 때까지 쥔다.
 - **글의 자리(판정 J84).** 조작의 시작이 실패하면 패널은 같은 실패를 두 번 짓는다: 화면의 글은 자리를 경로로, 조작에 알리는 글(`OperationStep::Failed`와 `start_for_operation`의 `Err`)은 자리를 `operation_place`로 말한다. 열린 프로젝트(`project`, 앱이 연 폴더) 아래의 자리는 그 뿌리에서의 상대 경로이고(`hbs_workspace::relative_in`), 그 밖은 `실행 입력` / `Run input`이다. 그런 실패는 테스트 파일을 열지 못함, 고른 파일이 열리지 않음, 같은 파일을 두 번 고름, 실행 입력의 까닭(`RunInputsReason`의 저장 안 된 입력과 입력의 문제), 저장할 문서가 닫힘, 입력의 저장 실패(남은 임시 파일)다. 사람의 시작은 지금 그대로 화면의 글이다.
-- **엔진의 파일.** 엔진을 쓸 수 없는 까닭(`EngineUnavailable`, `StationError::Unavailable`, `SessionEnd::Unavailable`, `RunStartBlock::Engine`)은 조작의 글에서 엔진의 파일을 `엔진 프로그램` / `Engine program`으로 말한다. 글은 정거장의 것이고(`message_in`, `reason_in`), 그 글에 든 엔진 경로(운영체제가 띄우지 못한 프로그램의 경로로 되풀이되는 것도)만 그 역할 이름이 된다. `start_for_operation`이 [시작]의 판단으로 거부하는 글도 그렇다. `show`가 경로 그대로이면 정거장의 글과 같다.
-- **시험.** `src/lib.rs`의 `an_engines_file_is_named_by_its_role_in_an_operations_words`, `a_run_input_is_named_from_the_open_project_or_by_its_role`. 끝에서 끝은 `hbstudio`의 `tests/aic_f/places.rs`(UTF-8이 아닌 테스트 파일의 `start_simulation`)다.
+- **엔진의 자리(2회차, 판정 J89의 N2·N3).** 엔진을 쓸 수 없는 까닭(`EngineUnavailable`, `StationError::Unavailable`, `SessionEnd::Unavailable`, `RunStartBlock::Engine`)의 조작 글은 정거장이 자리를 받아 짓는다(`message_with_paths`, `reason_with_paths`, `hbs_station.md`). 글 속 철자를 바꿔 끼우지 않는다. 자리는 `engine_place`가 고른다: 열린 프로젝트 아래면 뿌리에서의 상대 경로, 엔진의 파일이면 `엔진 프로그램` / `Engine program`, 그 밖은 `엔진 폴더` / `Engine folder`다. 그 밖의 자리는 띄우기 검증이 싣는 작업 폴더뿐이다(`hbs_engine_client::launch`가 프로그램의 폴더에서 띄운다, `hbs_rpc.md`). `start_for_operation`이 [시작]의 판단으로 거부하는 글도 그렇다. `show`가 경로 그대로이면 정거장의 글(`message_in`, `reason_in`)과 같다.
+- **저장 안 된 입력(2회차, 판정 J89의 N1, 계약 59 4.4절 C4).** 조작의 시작은 사람 대신 저장하지 않는다. 실행 입력의 어느 문서에 저장 안 된 편집이 있으면(`RunInputsReason::Unsaved`가 모은 문서: 테스트 파일과 그것이 가져오는 파일, 절차 파일 같은 것) `Launch`는 저장하지 않고 `OperationStep::Unavailable(저장 안 된 편집 {자리})`로 끝낸다. 자리는 위의 `operation_place`이고 여럿이면 `, `로 잇는다. 화면의 글은 같은 까닭을 경로로 말한다. 사람의 시작은 지금 그대로 먼저 저장한다(EXE-8).
+- **시작의 답.** `start_for_operation`의 `Err`는 시작이 시작되기 전의 거부다([시작]의 판단, 일반 파일이 아닌 고른 파일, 고르지 않은 DUT 프로필). 시작이 시작된 뒤의 끝(실패, 쓸 수 없음, 시작됨)은 `OperationStep`이 말하고 호출은 `Ok`다. 실행 설정의 길이 같은 갱신 안에서 끝나도 그렇다.
+- **시험.** `src/lib.rs`의 `an_engines_locations_are_named_by_their_places_in_an_operations_words`, `a_run_input_is_named_from_the_open_project_or_by_its_role`. 끝에서 끝은 `hbstudio`의 `tests/aic_f/places.rs`다: UTF-8이 아닌 테스트 파일의 `start_simulation`, 가져온 파일에 저장 안 된 편집이 있는 `start_simulation`(`an_operations_run_saves_no_unsaved_input_of_the_person`).
 
 ## 내용 화면 배치 (UIX-B)
 

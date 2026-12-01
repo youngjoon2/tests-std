@@ -902,12 +902,21 @@ impl Assembly {
                     (None, _) => {
                         let reason = match (bench.error.as_deref(), &snapshot.engine) {
                             (Some(fault), _) => super::spoken(|lang| fault.description_in(lang)),
-                            // The engine's file by its role (it is in the install, 7).
-                            (None, Err(error)) => super::spoken(|lang| {
-                                hbs_view_run::engine_unavailable_with_paths(lang, error, &|_| {
-                                    hbs_view_run::engine_role(lang)
+                            // The locations it names by their places (the engine's file and
+                            // its folder are in the install, 7).
+                            (None, Err(error)) => {
+                                let root = self.project_root(cx);
+                                super::spoken(|lang| {
+                                    error.message_with_paths(lang, &|path| {
+                                        hbs_view_run::engine_place(
+                                            lang,
+                                            root.as_deref(),
+                                            error.path(),
+                                            path,
+                                        )
+                                    })
                                 })
-                            }),
+                            }
                             (None, Ok(_)) => word(StatusWord::OutcomeUnknown),
                         };
                         self.could_not(card, reason, cx);

@@ -307,14 +307,15 @@ impl Launch {
             mode: start.debug.then_some(false),
         };
         self.operation = Some(start);
-        let started = self.confirm(choice, cx);
-        if let Err(e) = &started
+        if let Err(RunPanelError::Unavailable(why)) = self.confirm(choice, cx)
             && self.operation.take().is_some()
         {
-            let RunPanelError::Unavailable(why) = e;
-            cx.emit(crate::OperationStep::Failed(why.clone()));
+            cx.emit(crate::OperationStep::Failed(why));
         }
-        started
+        // Once the start began, its end is told by its step (`Failed`, `Unavailable` or
+        // `Started`), also when it ends at once: its operation answers as that step says (an
+        // unavailable input is no failure, judgment J89). The call answers the refusals before.
+        Ok(())
     }
     /// Why the operation's start cannot run on `target`: another target than its own.
     fn wrong_target(
@@ -344,6 +345,33 @@ impl Launch {
         if operation.is_some() {
             cx.emit(crate::OperationStep::Unavailable(why));
         }
+    }
+    /// The open project's root of the operation whose start runs, for its words' places.
+    fn operation_root(&self) -> Option<Arc<Path>> {
+        self.operation
+            .as_ref()
+            .and_then(|start| start.project.clone())
+    }
+    /// [`Launch::operation_unavailable`] whose words name host locations, made for the screen
+    /// (by their paths) and for the operation (by their places, [`crate::operation_place`]).
+    /// The answer is the operation's words.
+    fn operation_unavailable_placed(
+        &mut self,
+        words: impl Fn(&Placed<'_>) -> hbs_schema::language::LocalizedText,
+        cx: &mut Context<Self>,
+    ) -> hbs_schema::language::LocalizedText {
+        let screen = words(&|path, _| path.display().to_string());
+        let root = self
+            .operation
+            .as_ref()
+            .and_then(|start| start.project.clone());
+        let operation = words(&|path, lang| crate::operation_place(root.as_deref(), path, lang));
+        let started = self.operation.take();
+        self.fail(screen, cx);
+        if started.is_some() {
+            cx.emit(crate::OperationStep::Unavailable(operation.clone()));
+        }
+        operation
     }
     /// The operation's start began a run with `id`.
     fn operation_started(&mut self, id: hbs_runs::RunId, cx: &mut Context<Self>) {
@@ -799,6 +827,27 @@ impl Launch {
             }
         }
         match unsaved.is_empty() {
+            // Judgment C4 (contract 59, 4.4; J89): a run an AI operation starts saves nothing for
+            // the person. Any input of the run with unsaved edits leaves it unavailable, each
+            // input named by its place in the open project; a person's start saves them first.
+            false if self.operation.is_some() => {
+                let words = |show: &Placed<'_>| {
+                    crate::words(|lang| {
+                        let model = crate::model_language(lang);
+                        let places = unsaved
+                            .iter()
+                            .map(|path| show(path, model))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        hbs_ui::ui_format!(
+                            lang,
+                            "Unsaved edits {places}",
+                            "저장 안 된 편집 {places}"
+                        )
+                    })
+                };
+                Err(error(self.operation_unavailable_placed(words, cx)))
+            }
             false => {
                 let mut saving = HashMap::new();
                 for path in unsaved.iter() {
@@ -1034,10 +1083,16 @@ impl Launch {
                     }
                     Err(e) => {
                         let screen = crate::words(|lang| e.message_in(crate::model_language(lang)));
+                        let root = self.operation_root();
                         let operation = crate::words(|lang| {
                             let model = crate::model_language(lang);
-                            crate::station_error_with_paths(model, &e, &|_| {
-                                crate::engine_role(model)
+                            e.message_with_paths(model, &|path| {
+                                crate::engine_place(
+                                    model,
+                                    root.as_deref(),
+                                    crate::station_engine(&e),
+                                    path,
+                                )
                             })
                         });
                         Err(error(self.fail_with(screen, operation, cx)))
@@ -1256,10 +1311,11 @@ impl Launch {
                     SessionState::Ended(SessionEnd::Unavailable(reason)) => {
                         let screen =
                             crate::words(|lang| reason.message_in(crate::model_language(lang)));
+                        let root = self.operation_root();
                         let operation = crate::words(|lang| {
                             let model = crate::model_language(lang);
-                            crate::engine_unavailable_with_paths(model, reason, &|_| {
-                                crate::engine_role(model)
+                            reason.message_with_paths(model, &|path| {
+                                crate::engine_place(model, root.as_deref(), reason.path(), path)
                             })
                         });
                         self.fail_with(screen, operation, cx);

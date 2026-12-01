@@ -145,6 +145,23 @@ SessionEnd::message_in(Language)은 종료 코드, 코드가 없는 끝, 닫힘,
 - `BenchFault::description_in(Language)`(`description()`을 바꿈): 응답의 연결 세대 불일치(Reply connection generation mismatch), 연결 세대 불일치(Connection generation mismatch), 없음(None). 통로 오류는 `ClientError::detail_in`이다.
 - `SessionEnd`의 한국어 `Display`, `BenchSnapshot::status()`·`safety_request_unavailable()`, `StatusWord::word()`, `status_text`(모두 한국어를 고르던 기본)를 지웠다. 화면은 `message_in`, `status_in`, `safety_request_unavailable_in`, `word_in`, `status_text_in`에 화면 언어를 준다.
 - 엔진 시작 실패(S7-LANG4): `EngineUnavailable::SpawnFailed { path, error: Arc<ClientError> }`는 띄우기의 오류 값을 쥔다(전에는 한국어로 지은 `detail: Arc<str>`). `EngineUnavailable::message_in(Language)`가 `Could not start engine: {경로}: {원인}`/`엔진을 띄울 수 없음: {경로}: {원인}`으로 보이고 원인은 `ClientError::detail_in`의 같은 언어다. `EngineUnavailable`의 한국어 `Display`와 `bench_reason`의 다시 내보내기를 지웠다. 시험: `tests/session/mod.rs`의 `a_failed_engine_start_is_worded_in_the_language_asked_for`.
+- 자리를 받아 짓는 글(꾸러미 FU3-FIX-A 2회차, 판정 J89의 N2·N3). AI 조작의 글은 호스트의 자리를 열린 프로젝트 밖의 절대 경로로 싣지 않는다(계약 59 7절). 그래서 엔진을 쓸 수 없는 까닭의 글은 그 글이 말하는 자리마다 부르는 쪽이 준 이름으로도 짓는다.
+
+  ```rust
+  impl EngineUnavailable {
+      pub fn message_with_paths(&self, lang: Language, show: &dyn Fn(&Path) -> String) -> String;
+      pub fn path(&self) -> Option<&Path>;   // 엔진의 파일(`Missing`, `SpawnFailed`의 `path`). `NoPlace`는 없음
+  }
+  impl StationError {
+      pub fn reason_with_paths(&self, lang: Language, show: &dyn Fn(&Path) -> String) -> String;
+      pub fn message_with_paths(&self, lang: Language, show: &dyn Fn(&Path) -> String) -> String;
+  }
+  impl SessionEnd {
+      pub fn message_with_paths(&self, lang: Language, show: &dyn Fn(&Path) -> String) -> String;
+  }
+  ```
+
+  자리는 엔진의 파일(`Missing`, `SpawnFailed`의 `path`)과, 띄우기의 오류(`ClientError::Launch`, `ClientError::Transport`)가 싣는 경로(띄운 프로그램이나 띄우기 검증이 본 작업 폴더, `hbs_rpc::Error::said_with_paths`)다. 그 밖의 원인은 `ClientError::detail_in`의 글 그대로다. `show`가 경로 그대로이면 `message_in`, `reason_in`과 같다. `message_in`과 `reason_in`은 이 함수에 경로를 주어 짓는다. 자리의 이름은 부르는 쪽이 고른다(`hbs_view_run.md`의 `engine_place`). 시험: `src/lib.rs`의 `an_engines_words_name_its_locations_as_the_caller_names_them`(없는 엔진과 띄우기 검증이 거부한 엔진: 경로를 주면 같은 글, 자리를 주면 엔진의 경로가 글에 없음).
 
 ## FX-UI2 · 발급한 무인 실행 허가 (판정 96, FR-GAP-1)
 

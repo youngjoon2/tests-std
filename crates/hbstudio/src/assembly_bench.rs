@@ -628,7 +628,7 @@ impl Assembly {
         };
         if let Err(e) = r {
             self.bench.inspection = None;
-            let operate = super::operate::station_words(&e);
+            let operate = super::operate::station_words(&e, self.project_root(cx).as_deref());
             self.inspection_failed_placed(
                 NoticeLevel::Error,
                 |lang| crate::notices::NoticeError::notice_text(&e, lang),
@@ -910,7 +910,7 @@ impl Assembly {
         ) && let Err(e) = self.models.station.update(cx, |s, cx| s.start_session(cx))
         {
             self.bench.discovery = None;
-            let operate = super::operate::station_words(&e);
+            let operate = super::operate::station_words(&e, self.project_root(cx).as_deref());
             self.translated_notice(
                 NoticeLevel::Error,
                 |lang| crate::notices::NoticeError::notice_text(&e, lang),
