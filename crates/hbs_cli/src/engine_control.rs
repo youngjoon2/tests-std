@@ -189,11 +189,39 @@ fn refuse(
         .map_err(|error| failure(error.to_string()))
 }
 
+/// Closes the control output after the answers already accepted and waits for the last of them,
+/// `receipt`, to be written. A write that failed is said in the transport's words after their
+/// caption, as the engine says a fault of its channel ([`transport_words`]); before (BB3 FN-F2),
+/// in the error's `Display`, whose kind is a `Debug` spelling.
 fn finish_output(server: &Server, mut receipt: hbs_rpc::Receipt) -> Result<(), CliError> {
     server.close_output();
     hbs_rpc::wait_until(&mut receipt, FINAL_WRITE_LIMIT)
         .map_err(|_| failure("control output did not finish before its deadline"))?
-        .map_err(|error| failure(error.to_string()))
+        .map_err(|error| failure(transport_words(&error)))
+}
+
+/// A fault of the control channel in the transport's own words (`hbs_rpc`'s `said`, FU3-ENG F4)
+/// after their caption, in the console's language: `Transport message: <operation> · <detail>…`.
+fn transport_words(error: &hbs_rpc::Error) -> String {
+    crate::console_format!("Transport message: {}", "통신 원문: {}", error.said())
+}
+
+/// The engine's line of an event of its control input that ends its reading, or `None` for the
+/// end of the input by its close (`EndReason::InputClosed` and the other ends that are no
+/// fault): a fault, the end of the input by a fault (a read that failed, a reader that stopped,
+/// FN-F13 of BB3: before, that end said nothing), and an event the engine does not take.
+fn loss_line(event: &Event) -> Option<String> {
+    let reason = match event {
+        Event::Fault(error) | Event::Ended(hbs_rpc::EndReason::Fault(error)) => {
+            transport_words(error)
+        }
+        Event::Ended(_) => return None,
+        other => other.said(crate::presentation::label),
+    };
+    Some(crate::console_format!(
+        "hbs: Engine control: Unavailable ({reason})",
+        "hbs: 엔진 제어: 쓸 수 없음({reason})"
+    ))
 }
 
 /// The run request of a start, or why the start cannot be one in both languages (FX-CLI3).
@@ -443,6 +471,11 @@ struct Ending {
     /// The engine held a run (its start taken, its `run.finished` not yet sent) as the current
     /// turn of its session began ([`Ending::turn`]).
     running: bool,
+    /// A loss was met while the engine held a start it had not yet answered ([`Ending::awaiting`]):
+    /// whether that loss cut a run off is known when the start is answered. A run folder made
+    /// for it ([`Ending::started`]) is a run the loss cut off; a start refused before its folder
+    /// ([`Ending::rejected`]) held nothing (judgment J96 2, J73).
+    awaiting: bool,
 }
 
 impl Ending {
@@ -456,6 +489,23 @@ impl Ending {
         self.fault |= errs(loss);
         self.expired |= loss == ControlLoss::HeartbeatExpired;
         self.held |= held;
+    }
+
+    /// A loss met while the engine held a start it had not yet answered: held only once that
+    /// start's run folder comes.
+    fn awaiting(&mut self) {
+        self.awaiting = true;
+    }
+
+    /// The start held when a loss came was answered `started`: the loss cut its run off.
+    fn started(&mut self) {
+        self.held |= self.awaiting;
+        self.awaiting = false;
+    }
+
+    /// The start held when a loss came was refused before its run folder: it held nothing.
+    fn rejected(&mut self) {
+        self.awaiting = false;
     }
 
     /// The `run.finished` of a run the loss cut off, with the exit code of its folded record.
@@ -481,10 +531,12 @@ impl Ending {
     /// failure cut off, or a failure whose own code is 4; 2 for a fault of the channel, an
     /// expired heartbeat, a loss that cut off a run or an open bench, or another failure; 0 for
     /// the end of the input while the engine held nothing (the control side closed the session).
+    /// A start whose answer never came after the loss counts as held (the safe side; only an
+    /// internal failure ends the session before that answer, and then the code is 4).
     fn code(self) -> EngineCode {
         if self.unconfirmed {
             EngineCode::Unconfirmed
-        } else if self.fault || self.expired || self.held || self.failed {
+        } else if self.fault || self.expired || self.held || self.awaiting || self.failed {
             EngineCode::Errored
         } else {
             EngineCode::Closed
@@ -492,9 +544,24 @@ impl Ending {
     }
 }
 
-/// Whether the engine holds what a loss of the control cuts off ([`Ending::held`]).
+/// Whether the engine holds a run or an open bench connection: what the heartbeat is measured
+/// for (`hbs_cli.md` 22.5, J75), a start not yet answered included.
 fn holds(active: &Option<Active>, bench: &Option<Service>) -> bool {
     active.is_some() || bench.as_ref().is_some_and(Service::connected)
+}
+
+/// Tells `ending` of the loss `loss` met now (J73, J75, J96 2): held is a run whose start was
+/// answered or an open bench connection; a start not yet answered is [`Ending::awaiting`], held
+/// only once its run folder comes.
+fn lose(ending: &mut Ending, loss: ControlLoss, active: &Option<Active>, bench: &Option<Service>) {
+    let answered = active.as_ref().is_some_and(|run| run.started.is_some());
+    ending.lost(
+        loss,
+        answered || bench.as_ref().is_some_and(Service::connected),
+    );
+    if active.as_ref().is_some_and(|run| run.started.is_none()) {
+        ending.awaiting();
+    }
 }
 
 /// The control loss an end or a fault of the control channel is (`hbs_cli.md` 22.5, FR-FNB-13):
@@ -776,8 +843,16 @@ fn serving(
             service.lose(loss);
         }
         if lost.is_some() && active.is_none() && bench.is_none() {
-            if let Some(receipt) = last_receipt {
-                let _closed = finish_output(&server, receipt);
+            // The last answers must reach the control side: one that cannot be written is the
+            // output's fault, 2 whatever the loss before it said (`hbs_cli.md` 22.5, J73; BB3
+            // FN-F2: before, it was dropped, and the end of the input with nothing held ended
+            // with 0). A failure of an output already lost is that loss, said once.
+            if let Some(receipt) = last_receipt
+                && let Err(error) = finish_output(&server, receipt)
+                && lost != Some(ControlLoss::OutputFailed)
+            {
+                crate::text::say(err, &error_message(&error));
+                ending.lost(ControlLoss::OutputFailed, false);
             }
             return Ok(());
         }
@@ -1296,42 +1371,24 @@ fn serving(
                     }
                 }
             }
-            Ready::Control(Some(Event::Ended(reason))) => {
-                let loss = control_loss(&Event::Ended(reason));
-                ending.lost(loss, holds(&active, &bench));
-                lost = Some(loss);
-                if let Some(active) = &active {
-                    active.bridge.signal(Signal::Lost(loss));
-                }
-                None
-            }
             Ready::Control(None) => {
-                ending.lost(ControlLoss::Eof, holds(&active, &bench));
+                lose(ending, ControlLoss::Eof, &active, &bench);
                 lost = Some(ControlLoss::Eof);
                 if let Some(active) = &active {
                     active.bridge.signal(Signal::Lost(ControlLoss::Eof));
                 }
                 None
             }
+            // Every other event ends the reading of the control: the end of the input, a fault,
+            // an event the engine does not take. Its line is the transport's own words
+            // (`hbs_rpc`'s `said`, FU3-ENG F4), the same as the app's and the conformance's; the
+            // end of the input by its close has none ([`loss_line`]).
             Ready::Control(Some(event)) => {
-                // The transport's own words of the event (`hbs_rpc`'s `said`, FU3-ENG F4), the
-                // same as the app's and the conformance's; a fault after its caption.
-                let reason = match &event {
-                    Event::Fault(e) | Event::Ended(hbs_rpc::EndReason::Fault(e)) => {
-                        let said = e.said();
-                        crate::console_format!("Transport message: {}", "통신 원문: {}", said)
-                    }
-                    other => other.said(crate::presentation::label),
-                };
-                crate::text::say(
-                    err,
-                    &crate::console_format!(
-                        "hbs: Engine control: Unavailable ({reason})",
-                        "hbs: 엔진 제어: 쓸 수 없음({reason})"
-                    ),
-                );
+                if let Some(line) = loss_line(&event) {
+                    crate::text::say(err, &line);
+                }
                 let loss = control_loss(&event);
-                ending.lost(loss, holds(&active, &bench));
+                lose(ending, loss, &active, &bench);
                 lost = Some(loss);
                 if let Some(active) = &active {
                     active.bridge.signal(Signal::Lost(loss));
@@ -1376,6 +1433,8 @@ fn serving(
                     .as_mut()
                     .ok_or_else(|| failure("started without active run"))?;
                 run.started = Some(started.clone());
+                // A loss met while this start was not yet answered cut its run off (J96 2).
+                ending.started();
                 let id = run
                     .start_id
                     .take()
@@ -1389,6 +1448,8 @@ fn serving(
                 let id = run
                     .start_id
                     .ok_or_else(|| failure("rejection after started"))?;
+                // A start refused before its run folder held nothing (J96 2, J73).
+                ending.rejected();
                 Some(respond(
                     &server,
                     &id,
@@ -1461,7 +1522,7 @@ fn serving(
                 Ok(receipt) => last_receipt = Some(receipt),
                 Err(error) => {
                     crate::text::say(err, &error_message(&error));
-                    ending.lost(ControlLoss::OutputFailed, holds(&active, &bench));
+                    lose(ending, ControlLoss::OutputFailed, &active, &bench);
                     lost = Some(ControlLoss::OutputFailed);
                     if let Some(active) = &active {
                         active
@@ -1598,6 +1659,84 @@ mod ending_tests {
             .map(|c| c as u8),
             [0, 2, 4]
         );
+    }
+
+    /// J96 2 (BB3-FIX-FN): a loss met while a start was not yet answered cut a run off only once
+    /// that start's run folder came. The slips: a start refused before its folder taken as a held
+    /// run (2 where 0, before the fix when the end of the input came first), a start that made
+    /// its folder taken as nothing held (0 where 2), its unconfirmed end lost (2 where 4), a
+    /// start answered before the loss counted again, and an unanswered start counted as nothing.
+    #[test]
+    fn a_loss_while_a_start_is_unanswered_waits_for_its_answer() {
+        use ControlLoss::{Eof, HeartbeatExpired};
+        let awaiting = |loss| {
+            let mut ending = Ending::default();
+            ending.lost(loss, false);
+            ending.awaiting();
+            ending
+        };
+        let mut refused = awaiting(Eof);
+        refused.rejected();
+        assert_eq!(refused.code(), EngineCode::Closed);
+        let mut started = awaiting(Eof);
+        started.started();
+        assert_eq!(started.code(), EngineCode::Errored);
+        started.finished(hbs_record::ExitCode::Unconfirmed as u8);
+        assert_eq!(started.code(), EngineCode::Unconfirmed);
+        assert_eq!(awaiting(Eof).code(), EngineCode::Errored);
+        // An expired heartbeat is 2 whatever the start's answer (`hbs_cli.md` 22.5).
+        let mut expired = awaiting(HeartbeatExpired);
+        expired.rejected();
+        assert_eq!(expired.code(), EngineCode::Errored);
+        // A start answered before the loss: no later answer is awaited.
+        let mut before = Ending::default();
+        before.started();
+        before.lost(Eof, false);
+        before.rejected();
+        assert_eq!(before.code(), EngineCode::Closed);
+    }
+
+    /// FN-F13 of BB3: the end of the control input by a fault (a read that failed, a reader that
+    /// stopped) is said on stderr in the transport's words after their caption, as a fault event
+    /// is; the end of the input by its close says nothing. Before, the arm of every end caught
+    /// the end by a fault first and said nothing. The slips: that end said nothing again, a fault
+    /// said in other words, the close said.
+    #[test]
+    fn the_end_of_the_input_by_a_fault_is_said_and_its_close_is_not() {
+        crate::presentation::korean_transcript();
+        let fault = |kind, operation: &str, detail: &str| hbs_rpc::Error {
+            kind,
+            operation: operation.into(),
+            detail: detail.into(),
+            path: None,
+            excerpt: Vec::new(),
+        };
+        let stopped = fault(
+            hbs_rpc::ErrorKind::Worker,
+            "serve stdin",
+            "the stdin reader stopped before the input ended",
+        );
+        let line = "hbs: 엔진 제어: 쓸 수 없음(통신 원문: serve stdin · the stdin reader stopped before the input ended)";
+        for event in [
+            Event::Ended(hbs_rpc::EndReason::Fault(stopped.clone())),
+            Event::Fault(stopped),
+        ] {
+            assert_eq!(loss_line(&event).as_deref(), Some(line), "{event:?}");
+        }
+        let read = fault(hbs_rpc::ErrorKind::Read, "stdin", "EXAMPLE system text");
+        let ended = Event::Ended(hbs_rpc::EndReason::Fault(read));
+        assert_eq!(
+            loss_line(&ended).as_deref(),
+            Some("hbs: 엔진 제어: 쓸 수 없음(통신 원문: stdin · EXAMPLE system text)")
+        );
+        assert_eq!(control_loss(&ended), ControlLoss::Eof);
+        for closed in [
+            hbs_rpc::EndReason::InputClosed,
+            hbs_rpc::EndReason::StdoutClosed,
+            hbs_rpc::EndReason::OwnerDropped,
+        ] {
+            assert_eq!(loss_line(&Event::Ended(closed)), None);
+        }
     }
 }
 

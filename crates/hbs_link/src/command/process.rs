@@ -14,7 +14,7 @@ use hbs_rpc::{
 };
 use hbs_schema::language::LocalizedText;
 use hbs_wire::{
-    Known, PROTOCOL, WireError,
+    Known, PROTOCOL,
     command::{Finished, Run},
     device::{self, Body, ErrorData, ErrorKind, ErrorObject, Initialize, Initialized, PeerInfo},
 };
@@ -86,13 +86,7 @@ pub struct PackProcess {
 fn transport(error: &hbs_rpc::Error) -> Fault {
     Fault::kept(error.to_string(), LocalizedText::same(error.said()))
 }
-/// A body the codec refused to encode: its `Debug` as the detail, the codec's words.
-fn unencodable(error: &WireError) -> Fault {
-    Fault::kept(
-        format!("{error:?}"),
-        LocalizedText::render(|lang| error.message_in(lang)),
-    )
-}
+
 /// A request whose answer was lost with its connection: its `Debug` as the detail.
 fn unanswered(error: &RequestError) -> Fault {
     Fault::kept(
@@ -246,7 +240,7 @@ impl PackProcess {
             manifest_sha256: program.manifest_sha256.clone(),
         }
         .encode()
-        .map_err(|e| unencodable(&e))?;
+        .map_err(|e| Fault::unencodable(&e))?;
         let mut hello = connection
             .request(device::Method::Initialize.as_str(), Some(&body))
             .map_err(|e| transport(&e))?
@@ -287,7 +281,7 @@ impl PackProcess {
         if self.closed || self.pending.is_some() {
             return Err(busy());
         }
-        let params = run.encode().map_err(|e| unencodable(&e))?;
+        let params = run.encode().map_err(|e| Fault::unencodable(&e))?;
         let pending = self
             .connection
             .request(hbs_wire::command::Method::Run.as_str(), Some(&params))
@@ -434,7 +428,7 @@ fn refusal(conn: &Connection, id: &Id, kind: ErrorKind, why: &str) -> Result<(),
             detail: Some(why.into()),
         },
     };
-    let raw = error.encode().map_err(|e| unencodable(&e))?;
+    let raw = error.encode().map_err(|e| Fault::unencodable(&e))?;
     conn.respond(id, Outcome::Error(&raw))
         .map_err(|e| transport(&e))?;
     Ok(())
@@ -477,16 +471,17 @@ mod tests {
                 "stdin · EXAMPLE system text".into()
             )
         );
-        // base: `format!("{e:?}")`.
-        let fault = unencodable(&WireError::Missing { field: "frames" });
+        // base: `format!("{e:?}")`. The words are the codec's, written here by hand (BB3
+        // FN-F16: before, the expected words were the codec's function again, which no slip of
+        // those words could fail).
+        let fault = Fault::unencodable(&hbs_wire::WireError::Missing { field: "frames" });
         assert_eq!(fault.detail, "Missing { field: \"frames\" }");
         assert_eq!(
-            fault.words.text(English),
-            WireError::Missing { field: "frames" }.message_in(English)
-        );
-        assert_eq!(
-            fault.words.text(Korean),
-            WireError::Missing { field: "frames" }.message_in(Korean)
+            words(&fault),
+            (
+                "Missing member: frames".into(),
+                "멤버가 없다: frames".into()
+            )
         );
         // base: `format!("{e:?}")` of the request's error.
         let fault = unanswered(&RequestError::NoResponse(EndReason::StdoutClosed));
@@ -524,27 +519,31 @@ mod tests {
             )
         );
         // base: `message.raw().into()`, and `reply.raw().to_owned()` twice.
-        for fault in [
-            received("EXAMPLE line"),
-            no_result("EXAMPLE line"),
-            unrecognized_initialize("EXAMPLE line"),
+        for (fault, english, korean) in [
+            (received("EXAMPLE line"), "EXAMPLE line", "EXAMPLE line"),
+            (
+                no_result("EXAMPLE line"),
+                "the command's initialize answer has no result: EXAMPLE line",
+                "명령의 initialize 답에 결과가 없다: EXAMPLE line",
+            ),
+            (
+                unrecognized_initialize("EXAMPLE line"),
+                "unrecognized initialize answer of the command: EXAMPLE line",
+                "알아듣지 못한 명령의 initialize 답: EXAMPLE line",
+            ),
         ] {
             assert_eq!(fault.detail, "EXAMPLE line");
-            assert!(fault.words.text(Korean).contains("EXAMPLE line"));
+            assert_eq!(words(&fault), (english.into(), korean.into()));
         }
-        assert_eq!(
-            words(&no_result("EXAMPLE line")),
-            (
-                "the command's initialize answer has no result: EXAMPLE line".into(),
-                "명령의 initialize 답에 결과가 없다: EXAMPLE line".into()
-            )
-        );
         // base: `e.detail`.
         let fault = refused_run("EXAMPLE_spelling".into());
         assert_eq!(fault.detail, "EXAMPLE_spelling");
         assert_eq!(
-            fault.words.text(Korean),
-            "명령의 실행을 거부했다(EXAMPLE_spelling)"
+            words(&fault),
+            (
+                "the command's run was refused (EXAMPLE_spelling)".into(),
+                "명령의 실행을 거부했다(EXAMPLE_spelling)".into()
+            )
         );
         // base: `format!("command process did not exit cleanly: {other:?}")`.
         let fault = unclean_exit(&Reaped::Exited(Exit { code: Some(3) }));
@@ -572,21 +571,42 @@ mod tests {
                 "명령이 끝난 뒤: 연결 소유자가 닫힘".into()
             )
         );
-        // base: the literal (and `format!` with the answer) of each site.
-        for (fault, detail) in [
-            (relative_launch(), "command launch requires absolute paths"),
-            (handshake_closed(), "command handshake stream closed"),
+        // base: the literal (and `format!` with the answer) of each site; the Korean words by
+        // hand.
+        for (fault, detail, korean) in [
+            (
+                relative_launch(),
+                "command launch requires absolute paths",
+                "명령을 띄우려면 절대 경로가 필요하다",
+            ),
+            (
+                handshake_closed(),
+                "command handshake stream closed",
+                "명령의 악수 중에 사건 흐름이 닫혔다",
+            ),
             (
                 mismatch("EXAMPLE line"),
                 "command initialization mismatch: EXAMPLE line",
+                "명령의 초기화가 맞지 않는다: EXAMPLE line",
             ),
-            (busy(), "command pack unavailable or busy"),
-            (events_closed(), "command event stream closed"),
-            (no_callback(), "callback has no active request"),
+            (
+                busy(),
+                "command pack unavailable or busy",
+                "명령 팩을 쓸 수 없거나 바쁘다",
+            ),
+            (
+                events_closed(),
+                "command event stream closed",
+                "명령의 사건 흐름이 닫혔다",
+            ),
+            (
+                no_callback(),
+                "callback has no active request",
+                "콜백에 걸린 요청이 없다",
+            ),
         ] {
             assert_eq!(fault.detail, detail);
-            assert_eq!(fault.words.text(English), detail);
-            assert_ne!(fault.words.text(Korean), detail);
+            assert_eq!(words(&fault), (detail.into(), korean.into()));
         }
     }
 }

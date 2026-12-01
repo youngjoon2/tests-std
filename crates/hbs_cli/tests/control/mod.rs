@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-use crate::support;
+use crate::support::{self, HEARTBEAT, Lease};
 use futures::{StreamExt, executor::block_on};
 use hbs_rpc::{
     Connection, DevicePolicy, Environment, Event, Events, Intake, LaunchSpec, Message, Termination,
@@ -18,40 +18,6 @@ const ENGINE: &str = include_str!("../../../../fixtures/s4/control/engine.transc
 const BOOT: &str = include_str!("../../../../fixtures/s3/control/c_s1_boot.transcript");
 const RECORD: &str = include_str!("../../../../fixtures/s2/runs/s1_boot.run.jsonl");
 const LIMIT: Duration = Duration::from_secs(30);
-/// The app's heartbeat interval (`hbs_engine_client::HEARTBEAT_INTERVAL_MS`), well inside the
-/// engine's 3 s lease.
-const HEARTBEAT: Duration = Duration::from_millis(500);
-
-/// The control side's lease: a heartbeat when it is due, whatever else the engine writes, so a
-/// run slowed by load keeps its control and the event a case waits for decides its end (FU3-ENG
-/// F3). Before, a heartbeat went only after a quiet half second (none while progress kept coming
-/// or an answer was awaited), and some cases sent none.
-struct Lease {
-    due: Instant,
-}
-
-impl Lease {
-    fn new() -> Self {
-        Self {
-            due: Instant::now() + HEARTBEAT,
-        }
-    }
-
-    /// Sends the heartbeat when it is due; the time until the next one.
-    fn keep(&mut self, connection: &Connection) -> Duration {
-        let now = Instant::now();
-        if now >= self.due {
-            connection
-                .notify(
-                    c::Method::Heartbeat.as_str(),
-                    Some(&c::Heartbeat {}.encode().unwrap()),
-                )
-                .unwrap();
-            self.due = now + HEARTBEAT;
-        }
-        self.due.saturating_duration_since(now)
-    }
-}
 
 fn sent(text: &str, method: &str) -> Message {
     text.lines().filter_map(|line| line.strip_prefix("> ")).map(|line| Message::parse(line.as_bytes()).unwrap())

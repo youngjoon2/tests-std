@@ -6,7 +6,7 @@
 use super::support::{
     LIMITS, PROGRAM_LIMITS, assert_holds, ended_process, lifetime_file, panic_message,
 };
-use hbs_testkit::{Limits, Role, peer, run_bounded, scratch_dir, supervise};
+use hbs_testkit::{Limits, Role, peer, run_bounded, run_closed_stdout, scratch_dir, supervise};
 use std::{
     ffi::OsString,
     fs,
@@ -114,6 +114,37 @@ fn it_feeds_stdin_and_returns_the_exit_code_and_the_output() {
         stderr.starts_with("replay peer: reading the script "),
         "{stderr}"
     );
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// `run_closed_stdout`: the read end of stdout is gone before the program is given its input, so
+/// its first write fails; stdin is still fed and stderr collected. The peer reads its line, its
+/// reply cannot be written, and it ends with its I/O code and the cause on stderr. Catches a
+/// stdout that is still read (the reply would arrive and the code be 7), one closed only after
+/// the input (a race the peer could win), and stderr or stdin lost on the way.
+#[test]
+fn a_closed_stdout_fails_the_programs_first_write() {
+    if supervise(
+        "cases::run_bounded::a_closed_stdout_fails_the_programs_first_write",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let folder = scratch_dir("closed");
+    let program = folder.join("stand-in.exe");
+    fs::copy(env!("CARGO_BIN_EXE_hbs-peer"), &program).unwrap();
+    fs::write(
+        peer::script_path(&program),
+        "hbs-transcript 1 test\n> one\n< reply one\n! exit 7\n",
+    )
+    .unwrap();
+    let bounded = run_closed_stdout(&program, &[], &folder, b"a\n", PROGRAM_LIMITS);
+    assert_eq!(bounded.exit_code, Some(i64::from(peer::EXIT_IO)));
+    assert_eq!(bounded.stdout, b"");
+    assert!(!bounded.stderr.is_empty());
+    // The line reached the peer through stdin before its reply failed.
+    assert_eq!(fs::read(peer::journal_path(&program)).unwrap(), b"a\n");
     fs::remove_dir_all(folder).unwrap();
 }
 

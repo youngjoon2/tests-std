@@ -6,7 +6,7 @@
 //! `hbs run` console of a stopped run is held in `src/run.rs` (its `stop` tests), where the
 //! console's Stop can be put to the run without a console event.
 
-use crate::support;
+use crate::support::{self, Lease};
 use futures::{StreamExt, executor::block_on};
 use hbs_record::{ControlLoss, EventBody, ExitCode, NotRunReason, StopKind, exit_code};
 use hbs_rpc::{
@@ -42,40 +42,6 @@ fn sent(text: &str, method: c::Method) -> Message {
             matches!(&message.kind, hbs_rpc::MessageKind::Request { method: got, .. } if got == method.as_str())
         })
         .unwrap_or_else(|| panic!("missing {}", method.as_str()))
-}
-
-/// The control owner's one real-time bound (`hbs_cli.md` 22.5): a heartbeat each `HEARTBEAT`,
-/// the app's interval, sent when it is due whatever else the engine writes, so that a run slowed
-/// by load keeps its lease and the person's stop, not the load, decides the run's end (FU3-ENG
-/// L1, F3). Before, a heartbeat went only after a quiet half second: a run whose progress kept
-/// coming, or a wait for an answer, sent none and lost its control at 3 s.
-const HEARTBEAT: Duration = Duration::from_millis(500);
-
-struct Lease {
-    due: Instant,
-}
-
-impl Lease {
-    fn new() -> Self {
-        Self {
-            due: Instant::now(),
-        }
-    }
-
-    /// Sends the heartbeat when it is due; the time until the next one.
-    fn keep(&mut self, connection: &Connection) -> Duration {
-        let now = Instant::now();
-        if now >= self.due {
-            connection
-                .notify(
-                    c::Method::Heartbeat.as_str(),
-                    Some(&c::Heartbeat {}.encode().unwrap()),
-                )
-                .unwrap();
-            self.due = now + HEARTBEAT;
-        }
-        self.due.saturating_duration_since(now)
-    }
 }
 
 /// A request and its answer, the lease kept while the answer is awaited.

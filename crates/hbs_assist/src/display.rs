@@ -495,7 +495,8 @@ mod transport_tests {
     /// and console and the conformance give the same fact, in both languages. Catches the
     /// conversation's own words again (`Input closed` / `입력 닫힘`, `생략된 메시지 / 오류`, a
     /// count with `+`), a fault's kind in its `Debug` spelling, and an excerpt that is not UTF-8
-    /// read as text instead of its bytes.
+    /// read as text instead of its bytes. Those bytes come after the separator ` · ` the other
+    /// parts have (package BB3-FIX-FN, J96 5: before, straight after the path).
     #[test]
     fn the_transport_s_facts_are_said_in_the_words_of_the_engine_and_the_conformance() {
         let mut dropped = acp::TransportEvent::Dropped(Default::default());
@@ -536,8 +537,8 @@ mod transport_tests {
             (
                 acp::TransportEvent::Fault(fault(&[0xff, 0x01])),
                 TRANSPORT_ERROR,
-                "Transport message · stdin · EXAMPLE system text · EXAMPLE.exe ff 01",
-                "통신 원문 · stdin · EXAMPLE system text · EXAMPLE.exe ff 01",
+                "Transport message · stdin · EXAMPLE system text · EXAMPLE.exe · ff 01",
+                "통신 원문 · stdin · EXAMPLE system text · EXAMPLE.exe · ff 01",
             ),
             (
                 dropped,

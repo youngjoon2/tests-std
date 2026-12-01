@@ -26,20 +26,45 @@ pub fn value_fault_in(fault: &hbs_wire::device::ValueFault, lang: Language) -> S
 }
 
 /// The word of a dimension: the product's word (design 6.8, judgment D-24), a pack's qualified
-/// name, and for the two product dimensions without a word, what they measure.
-fn dimension(dimension: &Dimension) -> String {
+/// name, and for the two product dimensions without a word, what they measure. A dimension none
+/// of those name (one this crate does not know yet: `Dimension` is non-exhaustive) is named by
+/// the units of the product table that measure it ([`by_units`]), so which one it is stays
+/// seen (BB3 FN-F15: before, every such dimension was the one phrase `dimension without a word`).
+fn dimension(dimension: &Dimension, lang: Language) -> String {
     if let Dimension::Pack(name) = dimension {
         return name.as_str().to_owned();
     }
-    if let Some(word) = UnitTable::product().dimension_name(dimension) {
+    let table = UnitTable::product();
+    if let Some(word) = table.dimension_name(dimension) {
         return word.to_owned();
     }
     match dimension {
         Dimension::Data => "data".to_owned(),
         Dimension::DataRate => "data rate".to_owned(),
-        // Every other dimension has a word above.
-        _ => "dimension without a word".to_owned(),
+        other => by_units(other, &table, lang),
     }
+}
+
+/// A dimension named by the symbols of the units of `table` that measure it, in the table's
+/// order: `the dimension of V, mV` / `V, mV의 차원`. A dimension of no unit of the table has
+/// neither word nor unit to be named by, and says so.
+fn by_units(dimension: &Dimension, table: &UnitTable, lang: Language) -> String {
+    let symbols: Vec<&str> = table
+        .units()
+        .iter()
+        .filter(|unit| unit.dimension == *dimension)
+        .map(|unit| unit.symbol.as_str())
+        .collect();
+    if symbols.is_empty() {
+        return lang
+            .label(
+                "a dimension without a word or a unit",
+                "낱말도 단위도 없는 차원",
+            )
+            .to_owned();
+    }
+    let symbols = symbols.join(", ");
+    hbs_schema::human_format!(lang, "the dimension of {symbols}", "{symbols}의 차원")
 }
 
 /// A decimal calculation or text without a result, in `lang`, with the byte where a text stops
@@ -75,8 +100,8 @@ pub fn quantity_fault_in(fault: &QuantityError, lang: Language) -> String {
             lang,
             "different dimensions: {} and {}",
             "차원이 다르다: {}와 {}",
-            dimension(left),
-            dimension(right)
+            dimension(left, lang),
+            dimension(right, lang)
         ),
         QuantityError::Number(number) => hbs_schema::human_format!(
             lang,
@@ -175,6 +200,19 @@ mod tests {
             ),
             "temperatures in degC and K are not converted"
         );
+        let pack = Dimension::Pack(
+            hbs_schema::TypeName::new("acme.speed").unwrap_or_else(|| panic!("hand name")),
+        );
+        assert_eq!(
+            quantity_fault_in(
+                &QuantityError::DimensionMismatch {
+                    left: pack,
+                    right: Dimension::Pressure
+                },
+                Korean
+            ),
+            "차원이 다르다: acme.speed와 pressure"
+        );
         for fault in [
             DecimalError::TooPrecise,
             DecimalError::Overflow,
@@ -186,6 +224,40 @@ mod tests {
                 !words.contains("Number(") && !words.contains("Too") && !words.contains('{'),
                 "{words}"
             );
+        }
+    }
+
+    /// FN-F15 of BB3: a dimension without a word is named by the units that measure it, so
+    /// which one it is stays seen; one without a unit says it has neither. The words are by
+    /// hand, in the product table's order. The slips: one phrase for every such dimension again
+    /// (before), units of another dimension, the languages swapped.
+    #[test]
+    fn a_dimension_without_a_word_is_named_by_its_units() {
+        let table = UnitTable::product();
+        assert_eq!(
+            by_units(&Dimension::Voltage, &table, English),
+            "the dimension of uV, mV, V, kV"
+        );
+        assert_eq!(
+            by_units(&Dimension::Data, &table, Korean),
+            "bit, byte, kB, MB의 차원"
+        );
+        let pack = Dimension::Pack(
+            hbs_schema::TypeName::new("acme.speed").unwrap_or_else(|| panic!("hand name")),
+        );
+        assert_eq!(
+            by_units(&pack, &table, English),
+            "a dimension without a word or a unit"
+        );
+        assert_eq!(by_units(&pack, &table, Korean), "낱말도 단위도 없는 차원");
+        // Every dimension this crate knows has its word, not the units' phrase.
+        for (known, word) in [
+            (Dimension::Voltage, "voltage"),
+            (Dimension::Inductance, "inductance"),
+            (Dimension::Data, "data"),
+            (Dimension::DataRate, "data rate"),
+        ] {
+            assert_eq!(dimension(&known, Korean), word);
         }
     }
 }

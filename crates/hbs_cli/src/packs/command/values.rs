@@ -10,7 +10,7 @@ use hbs_engine::{
 use hbs_link::command::{CallbackBody, Fault};
 use hbs_schema::{ClockName, Detail, Name, Nanos, Origin, TimeInterval, Value};
 use hbs_wire::{
-    Known, WireError,
+    Known,
     command::{Finished, Run},
     device::{self, Outcome},
 };
@@ -20,14 +20,6 @@ macro_rules! fault {
     ($english:literal, $korean:literal $(, $arg:expr)* $(,)?) => {
         Fault::said(hbs_schema::human_text!($english, $korean $(, $arg)*))
     };
-}
-
-/// A value the codec refused: its `Debug` the detail of before, the codec's words for a person.
-fn unencodable(error: &WireError) -> Fault {
-    Fault::kept(
-        format!("{error:?}"),
-        hbs_schema::language::LocalizedText::render(|lang| error.message_in(lang)),
-    )
 }
 
 pub(crate) fn run(launch: &Launch, now: Nanos) -> Result<Run, Fault> {
@@ -51,7 +43,7 @@ pub(crate) fn run(launch: &Launch, now: Nanos) -> Result<Run, Fault> {
             .map(|(n, v)| {
                 device::value_to_wire(v)
                     .map(|w| (n.as_str().into(), w))
-                    .map_err(|e| unencodable(&e))
+                    .map_err(|e| Fault::unencodable(&e))
             })
             .collect::<Result<_, _>>()?,
     })
@@ -105,7 +97,7 @@ pub(crate) fn invoked(reply: &CallReply) -> Result<device::Invoked, Fault> {
             .map(|v| {
                 device::value_out_to_wire(&v.value, v.origin, v.t, v.clock)
                     .map(|w| (v.name.as_str().into(), w))
-                    .map_err(|e| unencodable(&e))
+                    .map_err(|e| Fault::unencodable(&e))
             })
             .collect::<Result<_, _>>()?,
     })

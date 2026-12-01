@@ -15,6 +15,9 @@ use hbs_record::{Header, InputKind};
 use hbs_testkit::{Bounded, Limits, Role, run_bounded, supervise, supervise_alone};
 use hbs_wire::record::mask_header;
 
+mod lease;
+pub use lease::{HEARTBEAT, Lease};
+
 /// Hand-written response and journal fragments shared by the command process tests.
 pub fn command_sample(key: &str) -> &'static str {
     let mut lines = include_str!("../../../../fixtures/s5/control/command-checks.lines").lines();

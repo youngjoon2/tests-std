@@ -209,9 +209,21 @@ impl Fault {
     pub fn kept(detail: String, words: LocalizedText) -> Self {
         Self { detail, words }
     }
+
+    /// A value the codec refused to encode: its `Debug` as the detail (the bytes the record kept
+    /// before FU3-ENG), the codec's words for a person. The one maker of this fault, for the
+    /// command connection and the run host's values (`hbs_cli`'s `packs/command/values.rs`);
+    /// before BB3-FIX-FN each had its own copy.
+    pub fn unencodable(error: &WireError) -> Self {
+        Self::kept(
+            format!("{error:?}"),
+            LocalizedText::render(|lang| error.message_in(lang)),
+        )
+    }
 }
 
 use hbs_schema::language::LocalizedText;
+use hbs_wire::WireError;
 
 mod process;
 pub use process::{CompletionError, PackProcess, PackProgram, ProcessEvent};

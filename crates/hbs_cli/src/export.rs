@@ -89,14 +89,28 @@ impl Exported {
     }
 }
 
+/// The folder that holds the run folder `folder`, spelled from `folder` as the caller gave it
+/// (BB3 FN-F7: the paths of a cause are the command's spelling): its parent, or `folder\..` when
+/// its last part is no name (`.`, `..`). `None` when the run folder (`absolute`, its absolute
+/// form) has no parent.
+fn parent_as_given(folder: &Path, absolute: &Path) -> Option<std::path::PathBuf> {
+    absolute.parent()?;
+    match (folder.file_name(), folder.parent()) {
+        (Some(_), Some(parent)) => Some(parent.to_path_buf()),
+        _ => Some(folder.join("..")),
+    }
+}
+
 /// Writes the export of the record in `folder` to `out`: a report of export version 2, or the
 /// line report (the lines gathered as the record is folded line by line), both made by
-/// `hbs_record::export_report`, as the results screen's are (FX-MEAS2). The paths in a cause are spelled as the caller gave `folder`; the inputs are read from
-/// the parent of its absolute form. A record whose last line was cut without its LF (judgment
-/// D-11) is exported up to its whole lines as an incomplete run; a record of whole lines without
-/// its tail line is exported as the incomplete run it is (BB-X-2). The answer names either, and
-/// who the header says started the run (AIC-CLI), for the caller to show; a failed export
-/// answers only its cause.
+/// `hbs_record::export_report`, as the results screen's are (FX-MEAS2). The record and the inputs
+/// are read through paths spelled from `folder` as the caller gave it, so the paths in a cause are
+/// that spelling (the manual's 「hbs export」; BB3 FN-F7: before, they were absolute): the
+/// record `<folder>\run.jsonl`, the inputs in the folder above it ([`parent_as_given`]). A
+/// record whose last line was cut without its LF (judgment D-11) is exported up to its whole
+/// lines as an incomplete run; a record of whole lines without its tail line is exported as the
+/// incomplete run it is (BB-X-2). The answer names either, and who the header says started the
+/// run (AIC-CLI), for the caller to show; a failed export answers only its cause.
 pub fn export_record(
     folder: &Path,
     format: impl Into<ExportKind>,
@@ -107,16 +121,17 @@ pub fn export_record(
     let absolute = std::path::absolute(folder)?;
     let mut lines = RecordLines::new();
     let mut whole: u64 = 0;
-    let run = fold_run_to_torn(&absolute, |event| {
+    let run = fold_run_to_torn(folder, |event| {
         whole += 1;
         if kind == ExportKind::Lines {
             lines.push(event);
         }
     })
     .map_err(|error| io::Error::other(cause(&error, &record)))?;
+    let parent = parent_as_given(folder, &absolute);
     let load = |digest: &hbs_schema::Digest| {
-        let inputs = absolute
-            .parent()
+        let inputs = parent
+            .as_deref()
             .ok_or_else(|| ExportError::InputUnavailable {
                 digest: digest.clone(),
                 detail: crate::presentation::label(

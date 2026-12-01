@@ -275,17 +275,83 @@ fn image_override_hash_is_recorded_and_a_profile_pin_still_refuses_it() {
     );
 }
 
+/// The manual's 「이미지 바꿔치기」 as product behavior (BB3 FN-F16: before, this test read the
+/// manual for four words and passed whatever the product did). An override replaces only an
+/// image the first profile declares: a name it does not declare is refused before any run folder
+/// (`--image`, the name in its words). An override whose file is not there is a preflight
+/// refusal of the test that loads the image (`$dut.image.app`, `image-missing` on the name), and
+/// the record's header then holds no image: it names an image by its digest, and a file not read
+/// has none. Catches an undeclared name taken (the override dropped unseen), a folder made
+/// for it, a missing file passed over, and a header that names an image it did not read.
 #[test]
-fn image_override_instructions_identify_the_plan_reference_and_recorded_digest() {
-    let manual = include_str!("../../../../docs/manual/README.md");
-    let section = manual
-        .split_once("#### 이미지 바꿔치기")
-        .unwrap()
-        .1
-        .split("#### ")
-        .next()
-        .unwrap();
-    for term in ["$dut.image.", "sha256", "기록 머리", "사용하지 않는"] {
-        assert!(section.contains(term), "missing {term}");
+fn an_image_override_replaces_only_a_declared_image_and_is_checked_where_the_plan_loads_it() {
+    let root = hbs_testkit::scratch_dir("bb3-image-override");
+    let project = root.join("project");
+    support::copy_tree(&hbs_files::fixtures::example_project(), &project);
+    let installed = root.join("installed");
+    support::product_packs(&installed);
+    let install = Install::beside(&installed.join("hbs.exe"));
+    let dut = project.join("duts/ecu_a.dut.toml");
+    let out = root.join("runs");
+    let mut request = support::request(&project.join("tests/s2_flash.hbt"), &dut, &out);
+    request.images.push(ImageOverride {
+        name: Name::new("nosuch").unwrap(),
+        path: project.join("build/ecu_a/app.elf"),
+    });
+    let ran = run(
+        &request,
+        &install,
+        &HostLimits::PRODUCT,
+        "1",
+        &mut Vec::new(),
+        &mut Vec::new(),
+    );
+    match ran {
+        Err(hbs_cli::CliError::RunOption {
+            option: "--image",
+            detail,
+        }) => assert!(detail.contains("nosuch"), "{detail}"),
+        other => panic!("{other:?}"),
     }
+    assert!(!out.exists());
+    request.images[0] = ImageOverride {
+        name: Name::new("app").unwrap(),
+        path: root.join("not-there.elf"),
+    };
+    let (mut said, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(
+        run(
+            &request,
+            &install,
+            &HostLimits::PRODUCT,
+            "1",
+            &mut said,
+            &mut err
+        )
+        .unwrap(),
+        ExitCode::Errored,
+        "{}",
+        String::from_utf8_lossy(&err)
+    );
+    let events = support::record_lines(&support::run_folder(&out))
+        .iter()
+        .map(|line| {
+            hbs_wire::record::decode_line(line, &UnitTable::product())
+                .unwrap()
+                .value
+                .body
+        })
+        .collect::<Vec<_>>();
+    assert!(events.iter().any(|event| matches!(event, EventBody::Refused(refused) if refused.stage == RefusalStage::Preflight && refused.preflight.iter().any(|reason| reason.kind == "image-missing"))), "{events:?}");
+    let EventBody::Header(header) = &events[0] else {
+        panic!("missing header")
+    };
+    assert!(
+        header
+            .images
+            .iter()
+            .all(|image| image.name.as_str() != "app"),
+        "{:?}",
+        header.images
+    );
 }

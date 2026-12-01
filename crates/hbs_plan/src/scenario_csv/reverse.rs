@@ -396,6 +396,10 @@ impl Writer<'_> {
             .roles
             .get(role)
             .ok_or_else(|| (Reason::Unresolved, role.as_str().into()))?;
+        // The line resolves before its CSV form is looked for (`hbs_plan.md` 1680, J47; BB3
+        // FN-F1): a member or an argument the type does not declare is unresolved whatever the
+        // packs map, and only a line that resolves can have no mapping.
+        values::declared(self.reg, kind, id, role.as_str(), member, args)?;
         let map = values::reverse_map(self.reg, kind, Some(id), role.as_str(), member.as_str())?;
         let decl = values::member(self.reg, map)?;
         let mut kv = Vec::new();

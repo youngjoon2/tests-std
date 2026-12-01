@@ -18,6 +18,7 @@
 
 mod aic_cli;
 mod args;
+mod bb3_fn;
 mod bb_fn;
 mod fx_cli2;
 
